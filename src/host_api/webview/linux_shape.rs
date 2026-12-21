@@ -30,7 +30,7 @@ impl OverlayCut {
                 .iter()
                 .map(|r| [px(r.x), px(r.y), px(r.width), px(r.height)])
                 .collect(),
-            cuts_paint: request.mode == crate::state::webview_overlay::OverlayMode::Opaque,
+            cuts_paint: request.mode == crate::state::pointer::webview_overlay::OverlayMode::Opaque,
             host_takes_pointer: request.host_takes_pointer,
         }
     }

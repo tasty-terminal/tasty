@@ -5,8 +5,8 @@ use super::process_start::round;
 use super::*;
 use crate::app::dispatch::host_events::{observe_window_focus, surface};
 use crate::core::host_event::PendingHostEvent;
-use crate::state::input_destination::InputDestination;
-use crate::view::main::ime::ImeRoute;
+use crate::state::focusing::input_destination::InputDestination;
+use crate::view::main::keys::ime::ImeRoute;
 use winit::event::Ime;
 
 const PLUGIN: &str = "com.example.composition";
@@ -103,21 +103,23 @@ fn closing_a_composing_surface_is_the_end_its_subscribers_see() {
 /// 것은 조합을 끊지 않는다.
 #[test]
 fn converting_a_composing_surface_separates_its_compositions() {
-    use crate::view::main::ime_events::tests::{Seen, compose, told};
+    use crate::view::main::keys::ime_events::tests::{Seen, compose, told};
     let (mut session, mut journal) = boot();
     let mut state = crate::state::tests::test_state().0;
-    let mut reader = crate::runtime::surface_registry::test_definition("reader");
+    let mut reader = crate::runtime::surfaces::surface_registry::test_definition("reader");
     reader.capabilities.mirror_content = true;
     reader.create = Arc::new(|id, _, _| {
-        Ok(crate::runtime::surface_registry::PreparedKind::local(
-            Box::new(crate::model::AttachMeshSurface::new(
-                id,
-                "reader",
-                PLUGIN.into(),
-                "reader".into(),
-                false,
+        Ok(
+            crate::runtime::surfaces::surface_registry::PreparedKind::local(Box::new(
+                crate::model::AttachMeshSurface::new(
+                    id,
+                    "reader",
+                    PLUGIN.into(),
+                    "reader".into(),
+                    false,
+                ),
             )),
-        ))
+        )
     });
     session.runtime.surface_registry.register(reader);
     let created = send(

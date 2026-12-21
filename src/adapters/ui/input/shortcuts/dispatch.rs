@@ -2,7 +2,7 @@
 
 use super::captured::NodeCommands;
 use crate::adapters::ui::input::key_level::KeyLevel;
-use crate::runtime::engine_read::EngineRead;
+use crate::runtime::engine::engine_read::EngineRead;
 
 use crate::intent::RefreshTrigger;
 use crate::view::main::MainView;
@@ -36,7 +36,7 @@ impl DeferredPaletteAction {
 
 use super::keybinding::CellGeometry;
 use super::{send_app_event, target_explorer_surface_id};
-use crate::state::command_target::CommandTarget;
+use crate::state::focusing::command_target::CommandTarget;
 
 impl MainView {
     /// KeybindingSettings의 field_id로 액션을 실행한다. 알 수 없는 ID는 false다.
@@ -138,7 +138,7 @@ impl MainView {
                 send_app_event(proxy, crate::AppEvent::OpenSettings);
             }
             "toggle_notifications" => {
-                crate::adapters::ui::notification::toggle_from_shortcut(
+                crate::adapters::ui::notices::notification::toggle_from_shortcut(
                     state,
                     "toggle_notifications",
                 );
@@ -223,7 +223,7 @@ impl MainView {
             "new_display_window" => {
                 state.dialogs.displays.pending = Some(crate::app::display::Request::New)
             }
-            "display_windows" => crate::adapters::ui::popup::display_windows::open(state),
+            "display_windows" => crate::adapters::ui::popup::kinds::display_windows::open(state),
             "new_window" => send_app_event(
                 proxy,
                 crate::AppEvent::CreateWindow(crate::app::event::WindowRequestOrigin::User, None),
@@ -270,7 +270,7 @@ impl MainView {
                     let rename = crate::state::RenameTarget::WorkspaceName {
                         workspace_id: ws.id,
                     };
-                    crate::adapters::ui::rename_popup::open(
+                    crate::adapters::ui::menus::rename_popup::open(
                         state,
                         engine,
                         rename,
@@ -284,7 +284,7 @@ impl MainView {
                     let rename = crate::state::RenameTarget::WorkspaceSubtitle {
                         workspace_id: ws.id,
                     };
-                    crate::adapters::ui::rename_popup::open(
+                    crate::adapters::ui::menus::rename_popup::open(
                         state,
                         engine,
                         rename,
@@ -378,12 +378,12 @@ impl MainView {
             "toggle_workflow_list" => Self::toggle_workflow_list_popup(state, target),
             "open_port_scanner" => Self::open_tool_popup(
                 state,
-                crate::adapters::ui::popup::port_scanner::PORT_SCANNER_POPUP_ID,
+                crate::adapters::ui::popup::kinds::port_scanner::PORT_SCANNER_POPUP_ID,
                 "open_port_scanner",
             ),
             "open_remote_tool" => Self::open_tool_popup(
                 state,
-                crate::adapters::ui::popup::remote_tool::REMOTE_TOOL_POPUP_ID,
+                crate::adapters::ui::popup::kinds::remote_tool::REMOTE_TOOL_POPUP_ID,
                 "open_remote_tool",
             ),
             "open_tutorial" => Self::open_tool_popup(
@@ -507,7 +507,7 @@ impl MainView {
     /// 등록이 없거나 파일을 못 읽어도 매칭된 키는 소비해 다른 액션으로 넘어가지 않게 한다.
     fn dispatch_script_shortcut(
         &mut self,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
+        engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
         script_id: &str,
     ) {
         let Some(entry) = engine.settings.scripts.get(script_id) else {

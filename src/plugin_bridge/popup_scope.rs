@@ -188,11 +188,9 @@ pub(crate) fn focus_opened_popup(
         ),
     );
     window.popups.set_plugin_scope_visible(instance_id, true);
-    window
-        .popups
-        .set_focus(Some(crate::adapters::ui::popup::focus::PopupNode::Plugin(
-            instance_id,
-        )));
+    window.popups.set_focus(Some(
+        crate::adapters::ui::popup::key_input::focus::PopupNode::Plugin(instance_id),
+    ));
 }
 
 /// 열린 플러그인 팝업 인스턴스마다 소유 플러그인과 결속 범위. 매 프레임 그리기 전과 파일 피커 요청 직전에 다시 만든다.

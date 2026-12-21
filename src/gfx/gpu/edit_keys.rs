@@ -101,7 +101,7 @@ impl LineEntry<WindowEvent> for WindowEvent {
 }
 
 #[cfg(debug_assertions)]
-impl<E> LineEntry<E> for crate::view::main::debug_input::DebugInput {
+impl<E> LineEntry<E> for crate::view::main::keys::debug_input::DebugInput {
     fn line_item(&self, _at: Instant) -> LineItem<E> {
         LineItem::Debug(self.clone())
     }
@@ -1060,7 +1060,7 @@ pub(crate) enum Replayed<E> {
     Event(E, Option<EditKey>, Option<Instant>),
     /// A queued debug injection. It runs through the window's injection entry again.
     #[cfg(debug_assertions)]
-    Debug(crate::view::main::debug_input::DebugInput),
+    Debug(crate::view::main::keys::debug_input::DebugInput),
 }
 
 /// Runs a finished hold's line through a window's own event handling, in order: the released key

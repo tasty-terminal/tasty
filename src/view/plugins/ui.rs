@@ -362,7 +362,7 @@ pub fn draw_plugins_panel(
     }
 
     // 폴더 선택 창이 키 주인이면 앞에 그리는 창 위젯은 그 키를 보지 않는다. 키는 그 창을 그리기 전에 돌려놓는다.
-    crate::adapters::ui::popup::body_keys::with_body_keys(ctx, widget_keys, || {
+    crate::adapters::ui::popup::key_input::body_keys::with_body_keys(ctx, widget_keys, || {
         egui::TopBottomPanel::top("plugins_header")
             .exact_height(th.plugins_header_height().value())
             .frame(header_frame(ctx, &th))

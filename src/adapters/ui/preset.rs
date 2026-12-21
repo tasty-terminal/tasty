@@ -29,7 +29,7 @@ use tasty_ui_widgets::{ControlSize, IconButton, IconButtonVariant};
 
 use toolbar::{apply_toolbar_actions, draw_toolbar_editing, draw_toolbar_view};
 
-use crate::adapters::ui::icons;
+use crate::adapters::ui::chrome::icons;
 use crate::adapters::ui::input::shortcuts::any_binding_pressed_egui;
 use crate::adapters::ui::{ToastKind, ToastManager, ToastScope};
 use crate::i18n::{t, t_count};

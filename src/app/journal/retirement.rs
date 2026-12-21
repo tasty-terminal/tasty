@@ -1,7 +1,7 @@
 //! A discarded slot is durably retired before its process owners are released or reused.
 use super::*;
-use crate::runtime::journal_product::EngineBinding;
-use crate::runtime::layout_stream::{DisplayId, LayoutStream};
+use crate::runtime::journaling::journal_product::EngineBinding;
+use crate::runtime::journaling::layout_stream::{DisplayId, LayoutStream};
 
 pub(super) struct PendingRetirement {
     binding: EngineBinding,
@@ -184,7 +184,7 @@ impl JournalApplication {
                     retirement.ticket = Some(ticket);
                     self.next_ticket += 1;
                 }
-                Err(crate::runtime::journal_product::SubmitError::Busy) => break,
+                Err(crate::runtime::journaling::journal_product::SubmitError::Busy) => break,
                 Err(error) => return Err(format!("retirement submission failed: {error:?}")),
             }
         }
@@ -229,7 +229,7 @@ impl JournalApplication {
                     }
                     self.next_ticket += 1;
                 }
-                Err(crate::runtime::journal_product::SubmitError::Busy) => break,
+                Err(crate::runtime::journaling::journal_product::SubmitError::Busy) => break,
                 Err(error) => {
                     return Err(format!("layout retirement submission failed: {error:?}"));
                 }
@@ -331,7 +331,7 @@ mod tests {
         let mut settings = crate::settings::Settings::default();
         crate::app::journal::test_shell::use_quiet_shell(&mut settings);
         let mut session = EngineSession::new_with_ids_and_settings(
-            crate::runtime::engine_session::EngineSessionSpec {
+            crate::runtime::engine::engine_session::EngineSessionSpec {
                 cols: 80,
                 rows: 24,
                 waker: Arc::new(|| {}),
@@ -443,7 +443,7 @@ mod tests {
         let mut settings = crate::settings::Settings::default();
         crate::app::journal::test_shell::use_quiet_shell(&mut settings);
         let mut session = EngineSession::new_with_ids_and_settings(
-            crate::runtime::engine_session::EngineSessionSpec {
+            crate::runtime::engine::engine_session::EngineSessionSpec {
                 cols: 80,
                 rows: 24,
                 waker: Arc::new(|| {}),
@@ -499,7 +499,7 @@ mod tests {
         let mut settings = crate::settings::Settings::default();
         crate::app::journal::test_shell::use_quiet_shell(&mut settings);
         let mut session = EngineSession::new_with_ids_and_settings(
-            crate::runtime::engine_session::EngineSessionSpec {
+            crate::runtime::engine::engine_session::EngineSessionSpec {
                 cols: 80,
                 rows: 24,
                 waker: Arc::new(|| {}),

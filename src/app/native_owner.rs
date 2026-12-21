@@ -87,7 +87,7 @@ struct Domain {
     tool_registry_dirty: bool,
     window_calls: ipc::WindowCalls,
     effects: Vec<(
-        crate::runtime::engine_session::EngineId,
+        crate::runtime::engine::engine_session::EngineId,
         crate::ipc::request_scope::RequestOutputs,
     )>,
 }

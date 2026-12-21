@@ -4,7 +4,7 @@ use std::sync::Weak;
 
 use winit::window::WindowId;
 
-use crate::runtime::engine_session::EngineId;
+use crate::runtime::engine::engine_session::EngineId;
 use crate::state::MainViewState;
 
 impl super::super::App {

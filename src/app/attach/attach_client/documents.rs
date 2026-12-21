@@ -3,7 +3,7 @@
 
 use crate::model::{DeferredPlugin, EmptySurface, Surface};
 use crate::remote::mirror_role;
-use crate::runtime::surface_registry::{KindCapabilities, SurfaceKindRegistry};
+use crate::runtime::surfaces::surface_registry::{KindCapabilities, SurfaceKindRegistry};
 use serde_json::Value;
 use tasty_host_plugin::manager::HostEventDelivery;
 use tasty_plugin_protocol::EventScope::System as SYSTEM;
@@ -148,7 +148,7 @@ pub(super) fn emit_to_owner(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::runtime::surface_registry::SurfaceKindRegistry;
+    use crate::runtime::surfaces::surface_registry::SurfaceKindRegistry;
 
     fn register(registry: &SurfaceKindRegistry, kind: &str, content: bool, viewer: bool) {
         let decl = serde_json::from_value(serde_json::json!({

@@ -76,8 +76,11 @@ fn import_slot(home: &TempHome) -> Vec<(u32, tasty_core::DataRef)> {
         .iter()
         .map(|tab| tab.surfaces[0])
         .collect();
-    let model =
-        crate::runtime::journal::load(&store, &crate::runtime::journal::engine_stream(1)).unwrap();
+    let model = crate::runtime::journaling::journal::load(
+        &store,
+        &crate::runtime::journaling::journal::engine_stream(1),
+    )
+    .unwrap();
     ids.into_iter()
         .map(|id| (id, model.surfaces[&id].data.unwrap()))
         .collect()
@@ -137,7 +140,7 @@ fn boot() -> (JournalApplication, EngineSession, StallBudget) {
     settings.general.restore_layout = true;
     settings.general.restore_surface_content = true;
     let mut session = EngineSession::new_with_ids_and_settings(
-        crate::runtime::engine_session::EngineSessionSpec {
+        crate::runtime::engine::engine_session::EngineSessionSpec {
             cols: 80,
             rows: 24,
             waker: Arc::new(|| {}),
@@ -185,7 +188,7 @@ fn is_placeholder(session: &EngineSession, surface: u32) -> bool {
     session.surface_object(surface).is_some_and(|owner| {
         owner
             .as_any()
-            .is::<crate::runtime::surface_restorer::JournalPlaceholder>()
+            .is::<crate::runtime::surfaces::surface_restorer::JournalPlaceholder>()
     })
 }
 

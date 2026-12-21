@@ -116,7 +116,8 @@ impl JournalApplication {
             .and_then(|surface| {
                 surface
                     .as_any()
-                    .downcast_ref::<crate::runtime::surface_restorer::JournalPlaceholder>()
+                    .downcast_ref::<crate::runtime::surfaces::surface_restorer::JournalPlaceholder>(
+                    )
             })
             .is_some_and(|placeholder| placeholder.kind == "terminal");
         if !terminal {

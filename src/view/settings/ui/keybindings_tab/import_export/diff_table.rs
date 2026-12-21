@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use tasty_type_appearance::theme::Theme;
 use tasty_ui_widgets::checkbox;
 
-use crate::adapters::ui::icons;
+use crate::adapters::ui::chrome::icons;
 use crate::i18n::{t, t_fmt2};
 
 use super::model::{Group, RowKey};

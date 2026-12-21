@@ -45,7 +45,7 @@
 
 ## 상태 모델의 상태 목록
 
-[상태 모델](../concepts/state-model/index.md)은 코드의 상태 목록을 표 두 개로 옮겨 적는다. surface 문서의 활성화 단계 전이 표는 `crates/tasty-core/src/evolve/lifecycle.rs`의 `phase_transition`과 `crates/tasty-core/src/operation.rs`의 `ActivationPhase`, workspace 문서의 연결 상태 표는 `src/app/attach/auto_attach/row_use.rs`의 `row_state_name`과 `src/runtime/engine_read.rs`의 `remote_row_state`가 실물이다. 코드의 전이나 상태 문자열을 바꾸면 두 표도 함께 고친다.
+[상태 모델](../concepts/state-model/index.md)은 코드의 상태 목록을 표 두 개로 옮겨 적는다. surface 문서의 활성화 단계 전이 표는 `crates/tasty-core/src/evolve/lifecycle.rs`의 `phase_transition`과 `crates/tasty-core/src/operation.rs`의 `ActivationPhase`, workspace 문서의 연결 상태 표는 `src/app/attach/auto_attach/row_use.rs`의 `row_state_name`과 `src/runtime/engine/engine_read.rs`의 `remote_row_state`가 실물이다. 코드의 전이나 상태 문자열을 바꾸면 두 표도 함께 고친다.
 
 ## 플러그인 버전 검사의 비교 위치
 

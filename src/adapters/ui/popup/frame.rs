@@ -9,7 +9,7 @@ const ON_CLOSE_DRAIN_MAX_ROUNDS: u32 = 8;
 fn drain_on_close_hooks(
     ctx: &egui::Context,
     state: &mut MainViewState,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
 ) {
     drain_on_close_hooks_with_lookup(ctx, state, engine, |id| {
         crate::adapters::ui::popup::defs::find(id).and_then(|def| def.on_close)
@@ -19,7 +19,7 @@ fn drain_on_close_hooks(
 /// 여닫기 술어. 팝업을 열 범위와 덮음 값을 돌려주고, 없으면 닫는다.
 type OpenWhen = fn(
     &MainViewState,
-    &crate::runtime::engine_read::EngineRead<'_>,
+    &crate::runtime::engine::engine_read::EngineRead<'_>,
 ) -> Option<crate::adapters::ui::popup::open_when::DrivenOpen>;
 
 /// 술어로 열 때의 인스턴스 데이터.
@@ -33,15 +33,15 @@ const OPEN_WHEN: [(
     OpenWhen,
     OpenWhenPayload,
 ); 1] = [(
-    crate::adapters::ui::popup::remote_row::REMOTE_ROW_POPUP_ID,
-    crate::adapters::ui::popup::remote_row::open_when,
-    crate::adapters::ui::popup::remote_row::payload_for,
+    crate::adapters::ui::popup::kinds::remote_row::REMOTE_ROW_POPUP_ID,
+    crate::adapters::ui::popup::kinds::remote_row::open_when,
+    crate::adapters::ui::popup::kinds::remote_row::payload_for,
 )];
 
 /// 상태 술어가 여닫는 팝업을 같은 프레임에 맞춘다.
 pub(crate) fn sync_open_when(
     state: &mut MainViewState,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
 ) {
     for (id, open_when, payload) in OPEN_WHEN {
         let want = open_when(state, engine);
@@ -51,47 +51,50 @@ pub(crate) fn sync_open_when(
 }
 
 /// 대상 생존 판정. 범위가 살아 있으면 참일 때만 팝업을 남긴다.
-type TargetAlive = fn(&MainViewState, &crate::runtime::engine_read::EngineRead<'_>) -> bool;
+type TargetAlive = fn(&MainViewState, &crate::runtime::engine::engine_read::EngineRead<'_>) -> bool;
 
 /// 범위와 작용 대상이 다른 팝업(대상이 보이는 상위 자리로 여는 팝업)과 그 대상 생존 판정.
 /// 범위가 살아 있어도 대상이 사라지면 닫는다. 범위가 보이지 않으면 그리기 단계의 대상 검사가 돌지 않으므로
 /// 이 판정은 그리기와 무관하게 정리 단계에서 한다.
 const TARGET_CHECKS: [(crate::adapters::ui::popup::PopupId, TargetAlive); 2] = [
     (
-        crate::adapters::ui::popup::preset_apply::APPLY_TAB_POPUP_ID,
-        crate::adapters::ui::popup::preset_apply::tab_popup_target_alive,
+        crate::adapters::ui::popup::kinds::preset_apply::APPLY_TAB_POPUP_ID,
+        crate::adapters::ui::popup::kinds::preset_apply::tab_popup_target_alive,
     ),
     (
-        crate::adapters::ui::popup::preset_apply::APPLY_PANE_POPUP_ID,
-        crate::adapters::ui::popup::preset_apply::pane_popup_target_alive,
+        crate::adapters::ui::popup::kinds::preset_apply::APPLY_PANE_POPUP_ID,
+        crate::adapters::ui::popup::kinds::preset_apply::pane_popup_target_alive,
     ),
 ];
 
 /// 인스턴스 데이터로 작용 대상 생존을 판정한다.
 type InstanceTargetAlive = fn(
     &crate::adapters::ui::popup::PopupPayload,
-    &crate::runtime::engine_read::EngineRead<'_>,
+    &crate::runtime::engine::engine_read::EngineRead<'_>,
 ) -> bool;
 
 /// 인스턴스마다 작용 대상이 다른 팝업과 그 대상 생존 판정. 대상은 인스턴스 데이터에 있다.
 const INSTANCE_TARGET_CHECKS: [(crate::adapters::ui::popup::PopupId, InstanceTargetAlive); 3] = [
     (
-        crate::adapters::ui::rename_popup::RENAME_POPUP_ID,
-        crate::adapters::ui::dialog::rename_popup_target_alive,
+        crate::adapters::ui::menus::rename_popup::RENAME_POPUP_ID,
+        crate::adapters::ui::menus::dialog::rename_popup_target_alive,
     ),
     (
-        crate::adapters::ui::popup::confirm_force_detach_workspace::CONFIRM_FORCE_DETACH_WORKSPACE_POPUP_ID,
-        crate::adapters::ui::popup::confirm_force_detach_workspace::target_alive,
+        crate::adapters::ui::popup::kinds::confirm_force_detach_workspace::CONFIRM_FORCE_DETACH_WORKSPACE_POPUP_ID,
+        crate::adapters::ui::popup::kinds::confirm_force_detach_workspace::target_alive,
     ),
     (
-        crate::adapters::ui::popup::confirm_close_remote::CONFIRM_CLOSE_REMOTE_POPUP_ID,
-        crate::adapters::ui::popup::confirm_close_remote::target_alive,
+        crate::adapters::ui::popup::kinds::confirm_close_remote::CONFIRM_CLOSE_REMOTE_POPUP_ID,
+        crate::adapters::ui::popup::kinds::confirm_close_remote::target_alive,
     ),
 ];
 
 /// 범위 대상이나 작용 대상이 사라진 열린 팝업을 닫는다. 매 프레임 그리기 전에 돈다.
 /// 닫힌 팝업은 closed_queue에 들어가 같은 프레임의 on_close 훅이 대상·대기 상태를 비운다.
-fn close_orphans(state: &mut MainViewState, engine: &crate::runtime::engine_read::EngineRead<'_>) {
+fn close_orphans(
+    state: &mut MainViewState,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
+) {
     let window = state.window_key.get();
     state.popups.refresh_layout(window, engine);
     state.popups.close_scope_orphans();
@@ -126,7 +129,7 @@ fn close_orphans(state: &mut MainViewState, engine: &crate::runtime::engine_read
 fn drain_on_close_hooks_with_lookup(
     ctx: &egui::Context,
     state: &mut MainViewState,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     lookup: impl Fn(crate::adapters::ui::popup::PopupId) -> Option<PopupCloseHook>,
 ) {
     let mut round = 0u32;
@@ -159,8 +162,8 @@ pub(crate) fn frame_press(
     state: &mut MainViewState,
     engine: &crate::core::CoreState,
     layout: Option<&crate::adapters::ui::LayoutContext>,
-) -> Option<crate::adapters::ui::popup::route::RoutedPress> {
-    use crate::adapters::ui::popup::route::RoutedPress;
+) -> Option<crate::adapters::ui::popup::key_input::route::RoutedPress> {
+    use crate::adapters::ui::popup::key_input::route::RoutedPress;
     let (pos, button) = RoutedPress::egui_press(ctx)?;
     let snapshot = match state.press_snapshot {
         Some(snapshot) => snapshot,
@@ -177,13 +180,13 @@ pub(crate) fn frame_press(
 pub(crate) fn draw_popup_layer(
     ctx: &egui::Context,
     state: &mut MainViewState,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     draw_ctx: &crate::adapters::ui::LayoutContext,
 ) {
     // intent-exempt: 저장된 원격 행의 연결 팝업은 연결 상태를 따라 매 프레임 열고 닫는다. 사용자 포커스는 옮기지 않는다.
-    crate::adapters::ui::popup::remote_row::sync(state, engine, draw_ctx);
+    crate::adapters::ui::popup::kinds::remote_row::sync(state, engine, draw_ctx);
     sync_open_when(state, engine);
-    crate::adapters::ui::modifier_hint_overlay::sync(ctx, state, engine);
+    crate::adapters::ui::overlays::modifier_hint_overlay::sync(ctx, state, engine);
 
     // intent-exempt: 매 프레임 번역·크기를 렌더링 전에 갱신한다. Intent 큐는 한 프레임 지연을 만든다.
     for def in crate::adapters::ui::popup::defs::all_defs() {
@@ -217,9 +220,9 @@ pub(crate) fn draw_popup_layer(
     }
 
     // 바에서 연 도구 메뉴는 이번 패스의 항목 자리와 지금 크기로 다시 놓는다. 입력 판정보다 앞이다.
-    crate::adapters::ui::sidebar::tools::follow_tools_anchor(ctx, state, engine.settings);
+    crate::adapters::ui::chrome::sidebar::tools::follow_tools_anchor(ctx, state, engine.settings);
     // 알림 팝업은 단축키가 연 첫 패스에 자리를 정하고, 매 프레임 room(타이틀바 아래 창) 안에 둔다.
-    crate::adapters::ui::notification::follow_notifications(ctx, state);
+    crate::adapters::ui::notices::notification::follow_notifications(ctx, state);
 
     // intent-exempt: 범위 대상이나 작용 대상이 사라진 팝업의 수명 정리. 포커스·선택은 바꾸지 않는다.
     close_orphans(state, engine);
@@ -241,7 +244,7 @@ pub(crate) fn draw_popup_layer(
     let mut popups = std::mem::replace(&mut state.popups, crate::adapters::ui::PopupManager::new());
 
     // content_fn이 state를 가변 대여하므로 plugin 팝업 영역(상자와 덮는 범위)을 미리 복사한다.
-    let plugin_occluders: Vec<crate::adapters::ui::popup::occlusion::Occluder> =
+    let plugin_occluders: Vec<crate::adapters::ui::popup::key_input::occlusion::Occluder> =
         state.popup_paint.plugin.regions().copied().collect();
 
     state.restore_notices.drawn = None;
@@ -249,7 +252,7 @@ pub(crate) fn draw_popup_layer(
         ctx,
         &mut |cx, ui| {
             // 창의 메뉴 슬롯만 넘긴다. 본문은 창 상태나 엔진을 직접 받지 않는다.
-            if cx.id == crate::adapters::ui::fallback_menu::ID {
+            if cx.id == crate::adapters::ui::menus::fallback_menu::ID {
                 return state
                     .dialogs
                     .fallback_menu
@@ -294,7 +297,7 @@ pub(crate) fn draw_popup_layer(
     state.popup_layers = draw_result.layers;
     state.popup_paint.host.boxes = draw_result.hit_rects;
     state.popup_paint.host_outline_scopes =
-        crate::adapters::ui::restore_notice::outline_scopes(&popups, ctx.screen_rect());
+        crate::adapters::ui::notices::restore_notice::outline_scopes(&popups, ctx.screen_rect());
     // 대상 목록은 host 팝업이 먼저 채우고 plugin 팝업·드롭다운이 뒤에 더한다.
     state
         .webview_overlay
@@ -306,7 +309,7 @@ pub(crate) fn draw_popup_layer(
         (Some(stacked), Some(drawn)) => Some(stacked.union(drawn)),
         (stacked, drawn) => stacked.or(drawn),
     };
-    crate::adapters::ui::modifier_hint_overlay::persist_released(
+    crate::adapters::ui::overlays::modifier_hint_overlay::persist_released(
         state,
         engine,
         &draw_result.released,
@@ -329,7 +332,7 @@ pub(crate) fn draw_popup_layer(
     for (iid, reason) in dispatch_closed {
         crate::input::tree::dispatch::close_popup(
             state,
-            super::focus::PopupNode::Host(iid),
+            super::key_input::focus::PopupNode::Host(iid),
             reason,
         );
     }
@@ -363,7 +366,7 @@ mod on_close_drain_tests {
     fn plain_hook(
         _ctx: &egui::Context,
         _state: &mut MainViewState,
-        _engine: &crate::runtime::engine_read::EngineRead<'_>,
+        _engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
         _closed: &ClosedPopup,
     ) {
         PLAIN_HOOK_FIRES.fetch_add(1, Ordering::SeqCst);
@@ -397,7 +400,7 @@ mod on_close_drain_tests {
         fn hook_a(
             _ctx: &egui::Context,
             state: &mut MainViewState,
-            _engine: &crate::runtime::engine_read::EngineRead<'_>,
+            _engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
             _closed: &ClosedPopup,
         ) {
             A_FIRES.fetch_add(1, Ordering::SeqCst);
@@ -406,7 +409,7 @@ mod on_close_drain_tests {
         fn hook_b(
             _ctx: &egui::Context,
             _state: &mut MainViewState,
-            _engine: &crate::runtime::engine_read::EngineRead<'_>,
+            _engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
             _closed: &ClosedPopup,
         ) {
             B_FIRES.fetch_add(1, Ordering::SeqCst);
@@ -442,7 +445,7 @@ mod on_close_drain_tests {
         fn looping_hook(
             _ctx: &egui::Context,
             state: &mut MainViewState,
-            _engine: &crate::runtime::engine_read::EngineRead<'_>,
+            _engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
             _closed: &ClosedPopup,
         ) {
             LOOP_FIRES.fetch_add(1, Ordering::SeqCst);

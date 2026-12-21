@@ -12,7 +12,7 @@ use crate::adapters::ui::surface::{
 };
 use crate::i18n::{t, t_fmt};
 use crate::model::WorkflowDirection;
-use crate::runtime::engine_read::EngineRead;
+use crate::runtime::engine::engine_read::EngineRead;
 
 use std::time::{Duration, Instant};
 use tasty_ui_widgets::{GraphChromeAction, GraphData, GraphView};

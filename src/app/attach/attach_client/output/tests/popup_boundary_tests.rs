@@ -97,7 +97,7 @@ fn shape(remotes: &[u32]) -> (Value, Vec<Value>) {
 
 /// 이 모양의 delta 하나가 예약하는 ID 만큼 은행에 넣는다.
 fn supply_for(
-    ids: &crate::runtime::id_reservations::IdReservations,
+    ids: &crate::runtime::journaling::id_reservations::IdReservations,
     (tree, surfaces): (Value, Vec<Value>),
     base: u64,
 ) {

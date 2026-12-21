@@ -7,7 +7,7 @@ use tasty_ipc::caller::CallerContext;
 use tasty_ipc::protocol::JsonRpcResponse;
 
 use crate::app::services::AppServices;
-use crate::runtime::engine_access::EngineMut;
+use crate::runtime::engine::engine_access::EngineMut;
 
 use super::super::memory::mark_durability;
 use super::agent_turn::{required_str, session_surface};

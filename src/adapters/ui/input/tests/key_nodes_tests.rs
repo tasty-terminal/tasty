@@ -3,19 +3,19 @@
 //! 단축키는 기본값과 겹치지 않는 조합으로 묶는다.
 
 use super::*;
+use crate::adapters::ui::chrome::search_bar::SEARCH_BAR_POPUP_ID;
 use crate::adapters::ui::input::key_level::PathLevels;
 use crate::adapters::ui::input::key_route::{KeyEnd, KeyReceiver};
 use crate::adapters::ui::popup::{PopupInstanceId, PopupScope};
-use crate::adapters::ui::search_bar::SEARCH_BAR_POPUP_ID;
 use crate::state::RequestContext;
-use crate::state::focus_node::FocusNode;
+use crate::state::focusing::focus_node::FocusNode;
 use winit::keyboard::{KeyCode, NamedKey, PhysicalKey};
 
 /// `toggle_settings`(engine) = Ctrl+F5, `toggle_notifications`(Window) = Ctrl+F6, `new_tab`(Pane) = Ctrl+F7,
 /// `fullscreen_stage_exit` = Ctrl+F8 로 묶은 장면.
 fn scene() -> (
     RequestContext,
-    crate::runtime::engine_session::EngineSession,
+    crate::runtime::engine::engine_session::EngineSession,
 ) {
     crate::i18n::init("en");
     let (state, mut session) = crate::state::tests::test_state();
@@ -26,7 +26,11 @@ fn scene() -> (
     (state, session)
 }
 
-fn bind(session: &mut crate::runtime::engine_session::EngineSession, field: &str, combo: &str) {
+fn bind(
+    session: &mut crate::runtime::engine::engine_session::EngineSession,
+    field: &str,
+    combo: &str,
+) {
     let engine = session.borrow_mut();
     assert!(
         engine.runtime.settings.keybindings.set_field(field, combo),
@@ -110,14 +114,14 @@ fn open_focused(state: &mut RequestContext, id: &'static str) -> PopupInstanceId
         .expect("열린다");
     assert_eq!(
         state.popup_focus(),
-        Some(crate::adapters::ui::popup::focus::PopupNode::Host(iid))
+        Some(crate::adapters::ui::popup::key_input::focus::PopupNode::Host(iid))
     );
     iid
 }
 
 #[test]
 fn escape_yielded_by_a_child_popup_reaches_the_actual_parent() {
-    use crate::adapters::ui::popup::explorer_conflict::EXPLORER_CONFLICT_POPUP_ID;
+    use crate::adapters::ui::popup::kinds::explorer_conflict::EXPLORER_CONFLICT_POPUP_ID;
     use crate::input::tree::dispatch::at_popup;
     let (mut state, session) = scene();
     let engine = session.read();
@@ -146,7 +150,7 @@ fn open_search(state: &mut RequestContext, read: &EngineRead<'_>) -> (PopupInsta
     state.normalize_focus(read);
     assert_eq!(
         state.focus_node(read),
-        FocusNode::Popup(crate::adapters::ui::popup::focus::PopupNode::Host(iid))
+        FocusNode::Popup(crate::adapters::ui::popup::key_input::focus::PopupNode::Host(iid))
     );
     (iid, sid)
 }
@@ -184,7 +188,10 @@ fn quit_minimize_under_a_startup_notice_runs_only_on_macos() {
         )
     };
     assert!(runs(&state), "without a notice");
-    open_focused(&mut state, crate::adapters::ui::info_modal::INFO_MODAL_ID);
+    open_focused(
+        &mut state,
+        crate::adapters::ui::notices::info_modal::INFO_MODAL_ID,
+    );
     assert_eq!(runs(&state), cfg!(target_os = "macos"), "under the notice");
 }
 
@@ -606,7 +613,7 @@ fn a_bound_key_owner_is_the_start_node() {
     assert!(matches!(state.focus_node(&read), FocusNode::Surface(_)));
     assert_eq!(
         crate::adapters::ui::input::key_path::key_start_node(&state, &read),
-        FocusNode::Popup(crate::adapters::ui::popup::focus::PopupNode::Host(iid))
+        FocusNode::Popup(crate::adapters::ui::popup::key_input::focus::PopupNode::Host(iid))
     );
     let down = (Key::Named(NamedKey::ArrowDown), KeyCode::ArrowDown);
     assert_eq!(
@@ -680,7 +687,7 @@ fn the_key_feed_binds_the_receiver_not_the_live_popup() {
     assert_eq!(state.window_feeds_key(b, false, true), Some(true));
     assert_eq!(
         state.popups.bound_input_key_owner(),
-        Some(crate::adapters::ui::popup::focus::PopupNode::Host(iid))
+        Some(crate::adapters::ui::popup::key_input::focus::PopupNode::Host(iid))
     );
 }
 
@@ -693,7 +700,7 @@ fn a_receiver_surface_picks_its_own_input_branch() {
     let sid = state.focused_surface_id(&read).expect("포커스 surface");
     assert_eq!(
         state.surface_input_destination(&read, sid),
-        crate::state::input_destination::InputDestination::Terminal(sid)
+        crate::state::focusing::input_destination::InputDestination::Terminal(sid)
     );
     assert_eq!(
         state.surface_input_destination(&read, sid),

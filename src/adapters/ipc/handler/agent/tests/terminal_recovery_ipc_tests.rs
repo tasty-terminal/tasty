@@ -114,7 +114,7 @@ fn exercise(queued: bool) {
 
 fn cancel(
     core: &crate::app::services::AppServices,
-    engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+    engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>,
     params: &serde_json::Value,
     queued: bool,
 ) -> tasty_ipc::protocol::JsonRpcResponse {

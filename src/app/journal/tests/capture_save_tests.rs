@@ -32,7 +32,7 @@ fn journal_capture_handoff_waits_for_file_receipt_before_original_response() {
         #[cfg(feature = "gui")]
         engine: EngineId::for_test(),
         #[cfg(feature = "gui")]
-        binding: crate::runtime::journal_product::EngineBinding {
+        binding: crate::runtime::journaling::journal_product::EngineBinding {
             journal_id: "test".into(),
             stream: "test".into(),
             incarnation: 1,

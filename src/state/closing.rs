@@ -1,6 +1,6 @@
 //! View-only user close projection. Runtime ownership remains with the journal.
 use super::MainViewState;
-use crate::runtime::engine_read::EngineRead;
+use crate::runtime::engine::engine_read::EngineRead;
 use std::collections::BTreeSet;
 
 impl MainViewState {

@@ -29,7 +29,7 @@ pub(crate) use debug_tabs::DebugTabsApplied;
 pub(crate) use keybindings_tab::PluginBundleContext;
 pub use keybindings_tab::{KeyCapture, capture_any_key, capture_bare_key, capture_winit_key_combo};
 
-use crate::adapters::ui::popup::file_picker::FILE_PICKER_POPUP_ID;
+use crate::adapters::ui::popup::kinds::file_picker::FILE_PICKER_POPUP_ID;
 use crate::adapters::ui::popup::{
     PopupDecl, PopupDef, PopupId, PopupManager, PopupOutsideClick, popup_size,
 };
@@ -791,7 +791,7 @@ pub fn draw_settings_panel(ctx: &egui::Context, panel: SettingsPanelCtx<'_>) -> 
     l1_sep.color = th.separator.to_egui_premultiplied();
 
     // 팝업이 이 패스 키 주인이면 앞에 그리는 창 위젯은 그 키를 보지 않는다. 키는 팝업 그리기 전에 돌려놓는다.
-    crate::adapters::ui::popup::body_keys::with_body_keys(ctx, widget_keys, || {
+    crate::adapters::ui::popup::key_input::body_keys::with_body_keys(ctx, widget_keys, || {
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(th.bg_panel().to_egui()))
             .show(ctx, |ui| {
@@ -989,7 +989,7 @@ pub fn draw_settings_panel(ctx: &egui::Context, panel: SettingsPanelCtx<'_>) -> 
         ui_state.popups.draw_view_local(ctx, &mut |cx, ui, _| {
             if cx.id == FILE_PICKER_POPUP_ID {
                 let drawn = chooser.draw(ui, &th, &mut cx.keys);
-                crate::adapters::ui::popup::file_picker::report_hidden_crumbs_menu(
+                crate::adapters::ui::popup::kinds::file_picker::report_hidden_crumbs_menu(
                     ui,
                     cx.instance,
                     drawn.child_menu,
@@ -1015,7 +1015,7 @@ pub fn draw_settings_panel(ctx: &egui::Context, panel: SettingsPanelCtx<'_>) -> 
                     }
                 });
                 // 키보드 적용(Enter·Y)과 거부(N)는 키 통로로 읽는다(이번 패스 키 주인만 받는다).
-                use crate::adapters::ui::popup::keys::BasicKey;
+                use crate::adapters::ui::popup::key_input::keys::BasicKey;
                 if cx.keys.consume(BasicKey::Confirm)
                     || cx.keys.consume_key(egui::Modifiers::NONE, egui::Key::Y)
                 {
@@ -1027,7 +1027,7 @@ pub fn draw_settings_panel(ctx: &egui::Context, panel: SettingsPanelCtx<'_>) -> 
                 // 적용 표지를 세운 패스의 Esc 는 쓴 것이다. 다음 패스 표지 처리가 적용을 먼저 정한다.
                 if *accepted {
                     cx.keys
-                        .consume(crate::adapters::ui::popup::keys::BasicKey::Escape);
+                        .consume(crate::adapters::ui::popup::key_input::keys::BasicKey::Escape);
                 }
             }
             false
@@ -1662,7 +1662,7 @@ fn draw_l2_sidebar(
             tasty_ui_widgets::Input::new()
                 .placeholder(placeholder)
                 .icon(&|ui, rect, c| {
-                    crate::adapters::ui::icons::SEARCH
+                    crate::adapters::ui::chrome::icons::SEARCH
                         .image(rect.width(), c)
                         .paint_at(ui, rect)
                 })

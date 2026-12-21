@@ -43,7 +43,7 @@ impl SessionList {
             Item = (
                 Option<u64>,
                 crate::ipc::request_scope::RequestScope,
-                crate::runtime::engine_access::EngineRef<'a>,
+                crate::runtime::engine::engine_access::EngineRef<'a>,
             ),
         >,
     ) -> JsonRpcResponse {
@@ -226,7 +226,7 @@ impl App {
         F: FnMut(
             &crate::app::services::AppServices,
             &mut crate::state::MainViewState,
-            &mut crate::runtime::engine_access::EngineMut<'_>,
+            &mut crate::runtime::engine::engine_access::EngineMut<'_>,
             serde_json::Value,
         ) -> JsonRpcResponse,
     {
@@ -240,7 +240,7 @@ impl App {
         F: FnMut(
             &crate::app::services::AppServices,
             &mut crate::state::MainViewState,
-            &mut crate::runtime::engine_access::EngineMut<'_>,
+            &mut crate::runtime::engine::engine_access::EngineMut<'_>,
             serde_json::Value,
         ) -> JsonRpcResponse,
     {
@@ -254,7 +254,7 @@ impl App {
         F: FnMut(
             &crate::app::services::AppServices,
             &mut crate::state::MainViewState,
-            &mut crate::runtime::engine_access::EngineMut<'_>,
+            &mut crate::runtime::engine::engine_access::EngineMut<'_>,
             serde_json::Value,
         ) -> JsonRpcResponse,
     {
@@ -279,7 +279,7 @@ impl App {
         F: FnMut(
             &crate::app::services::AppServices,
             &mut crate::state::MainViewState,
-            &mut crate::runtime::engine_access::EngineMut<'_>,
+            &mut crate::runtime::engine::engine_access::EngineMut<'_>,
             serde_json::Value,
         ) -> JsonRpcResponse,
     {

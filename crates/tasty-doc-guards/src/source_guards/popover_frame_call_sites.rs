@@ -487,7 +487,7 @@ fn combo_rows(src: &str) -> (Vec<usize>, usize) {
 }
 
 /// 목록 행을 호출자 클로저로 받는 ComboBox 도우미를 쓰는 파일과 그 호출 문자열.
-const HELPER_COMBO_FILE: &str = "src/adapters/ui/popup/remote_tool.rs";
+const HELPER_COMBO_FILE: &str = "src/adapters/ui/popup/kinds/remote_tool.rs";
 const HELPER_COMBO_CALL: &str = "combo(";
 /// 공용 옵션 행 함수.
 const SHARED_ROWS: &[&str] = &["menu_option", "menu_option_value"];

@@ -11,9 +11,9 @@ pub(crate) use tasty_attach_host::router::reject_attach;
 use tasty_utils::local_path::LocalPathExt as _;
 
 use super::transfer_spool::{Spool, TransferOwner};
-use crate::runtime::engine_access::EngineMut;
+use crate::runtime::engine::engine_access::EngineMut;
 
-use crate::runtime::engine_access::EngineRef;
+use crate::runtime::engine::engine_access::EngineRef;
 use std::collections::HashMap;
 
 use crate::core::attach::{AttachClientId, AttachError};
@@ -715,13 +715,13 @@ impl EngineRef<'_> {
 /// 그 kind가 같은 plugin 소유의 egui-mesh로 등록돼 있어야 한다. plugin ID 목록은 보지 않는다.
 /// 반환값의 rejected는 비터미널 목록과 합쳐 placeholder로 처리해야 한다.
 pub(crate) fn mesh_mirror_candidates<'a>(
-    registry: &crate::runtime::surface_registry::SurfaceKindRegistry,
+    registry: &crate::runtime::surfaces::surface_registry::SurfaceKindRegistry,
     class: &'a AttachSurfaceClass,
 ) -> (Vec<(SurfaceId, &'a str, &'a str)>, Vec<SurfaceId>) {
     let mut whitelisted = Vec::new();
     let mut rejected = Vec::new();
     for (sid, kind, plugin_id) in &class.mesh_candidates {
-        if crate::runtime::surface_registry::egui_mesh::is_registered_egui_mesh_kind(
+        if crate::runtime::surfaces::surface_registry::egui_mesh::is_registered_egui_mesh_kind(
             registry, kind, plugin_id,
         ) {
             whitelisted.push((*sid, kind.as_str(), plugin_id.as_str()));
@@ -741,7 +741,7 @@ type ContentMirrorSplit<'a> = (
 /// model이 수집한 content 후보 중 소유 plugin이 `mirror_content`를 선언한 kind만 원문으로 보낸다.
 /// 다른 webview 계열 kind의 URL을 파일 경로로 취급하지 않는다. 거절된 ID는 placeholder로 처리한다.
 pub(crate) fn content_mirror_candidates<'a>(
-    registry: &crate::runtime::surface_registry::SurfaceKindRegistry,
+    registry: &crate::runtime::surfaces::surface_registry::SurfaceKindRegistry,
     class: &'a AttachSurfaceClass,
 ) -> ContentMirrorSplit<'a> {
     let mut whitelisted = Vec::new();
@@ -760,7 +760,7 @@ pub(crate) fn content_mirror_candidates<'a>(
 mod content_mirror_candidate_tests {
     use super::content_mirror_candidates;
     use crate::model::AttachSurfaceClass;
-    use crate::runtime::surface_registry::SurfaceKindRegistry;
+    use crate::runtime::surfaces::surface_registry::SurfaceKindRegistry;
     use std::path::PathBuf;
 
     /// (plugin, kind, 선언) 목록을 remote kind로 등록한 등록부.
@@ -863,8 +863,8 @@ mod content_mirror_candidate_tests {
 mod mesh_mirror_candidate_tests {
     use super::mesh_mirror_candidates;
     use crate::model::AttachSurfaceClass;
-    use crate::runtime::surface_registry::SurfaceKindRegistry;
-    use crate::runtime::surface_registry::egui_mesh::register_egui_mesh_kind;
+    use crate::runtime::surfaces::surface_registry::SurfaceKindRegistry;
+    use crate::runtime::surfaces::surface_registry::egui_mesh::register_egui_mesh_kind;
     use tasty_plugin_manifest::{HOST_API_VERSION, SurfaceKindDecl};
 
     fn decl(kind: &str) -> SurfaceKindDecl {
@@ -917,16 +917,16 @@ mod mesh_mirror_candidate_tests {
 
 #[cfg(test)]
 mod mesh_descriptor_display_name_tests {
-    use crate::runtime::egui_mesh_surface::EguiMeshSurface;
+    use crate::runtime::surfaces::egui_mesh_surface::EguiMeshSurface;
 
     pub(super) fn engine_with_mesh_surface(
         kind: &'static str,
         plugin_id: &str,
         display_name: &str,
-    ) -> (crate::runtime::engine_session::EngineSession, usize) {
+    ) -> (crate::runtime::engine::engine_session::EngineSession, usize) {
         let term_waker: tasty_terminal::Waker = std::sync::Arc::new(|| {});
         let mut engine_session =
-            crate::runtime::engine_session::EngineSession::new(80, 24, term_waker).unwrap();
+            crate::runtime::engine::engine_session::EngineSession::new(80, 24, term_waker).unwrap();
         let mut engine = engine_session.borrow_mut();
         let decl: tasty_plugin_manifest::SurfaceKindDecl =
             serde_json::from_value(serde_json::json!({
@@ -937,7 +937,7 @@ mod mesh_descriptor_display_name_tests {
             }))
             .unwrap();
         assert!(
-            crate::runtime::surface_registry::egui_mesh::register_egui_mesh_kind(
+            crate::runtime::surfaces::surface_registry::egui_mesh::register_egui_mesh_kind(
                 &engine.runtime.surface_registry,
                 plugin_id,
                 &decl,
@@ -1115,7 +1115,7 @@ mod bulk_capacity_tests {
     }
 }
 
-impl crate::runtime::engine_access::EngineMut<'_> {
+impl crate::runtime::engine::engine_access::EngineMut<'_> {
     /// surface를 점유하고 화면 snapshot과 이후 출력을 보낸다. 거절하면 attach_error와 Detach를 보낸다.
     /// hub는 연결을 등록한 허브여야 한다. forwarder는 채널 EOF 또는 다음 push의 끊김 결과로 종료한다.
     pub fn attach_surface_for_stream(
@@ -1128,7 +1128,7 @@ impl crate::runtime::engine_access::EngineMut<'_> {
             && !self.as_ref().is_surface_deferred(surface_id)
         {
             if let Some((kind, plugin_id)) = self.as_ref().find_mesh_surface_info(surface_id)
-                && crate::runtime::surface_registry::egui_mesh::is_registered_egui_mesh_kind(
+                && crate::runtime::surfaces::surface_registry::egui_mesh::is_registered_egui_mesh_kind(
                     &self.runtime.surface_registry,
                     &kind,
                     &plugin_id,
@@ -1309,7 +1309,7 @@ impl crate::runtime::engine_access::EngineMut<'_> {
     }
 }
 
-impl crate::runtime::engine_access::EngineMut<'_> {
+impl crate::runtime::engine::engine_access::EngineMut<'_> {
     /// 서버가 관측한 전경 이름의 변화분을 mirror에 보낸다. mirror에는 조회할 로컬 PTY가 없다.
     pub fn forward_surface_foreground(&mut self, hub: &StreamHub) {
         for (client_id, surface_id, name) in self.surface_foreground_forwards() {
@@ -1323,7 +1323,7 @@ impl crate::runtime::engine_access::EngineMut<'_> {
     }
 }
 
-impl crate::runtime::engine_access::EngineMut<'_> {
+impl crate::runtime::engine::engine_access::EngineMut<'_> {
     fn build_workspace_descriptor(
         &self,
         idx: usize,
@@ -1355,7 +1355,7 @@ impl EngineRef<'_> {
         // one into a mesh input target by sending a context directly.
         let object = self.surface_object(surface)?;
         let (kind, owner) = object.attach_mesh_info()?;
-        if !crate::runtime::surface_registry::egui_mesh::is_registered_egui_mesh_kind(
+        if !crate::runtime::surfaces::surface_registry::egui_mesh::is_registered_egui_mesh_kind(
             &self.runtime.surface_registry,
             kind,
             owner,

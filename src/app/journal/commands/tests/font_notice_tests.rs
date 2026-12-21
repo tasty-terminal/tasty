@@ -4,7 +4,7 @@
 //! 새 프로세스에서 혼자 돈다. `App` 을 만드는 데 X11 디스플레이가 필요하다.
 
 use super::*;
-use crate::adapters::ui::font_judge::fixtures::not_a_font;
+use crate::adapters::ui::fonts::font_judge::fixtures::not_a_font;
 use crate::app::App;
 use crate::app::settings::font_rejection::SETTINGS_SAVE_MENU;
 use crate::app::settings::settings_change::test_support::{ProbeStorage, core_with};

@@ -1,6 +1,6 @@
 use super::end_pointer;
-use crate::adapters::ui::popup::window_input_test_support::WindowInput;
-use crate::adapters::ui::popup::{PopupManager, frame_keys::InputCuts};
+use crate::adapters::ui::popup::key_input::window_input_test_support::WindowInput;
+use crate::adapters::ui::popup::{PopupManager, key_input::frame_keys::InputCuts};
 
 /// 위젯이 입력을 받는 화면. `Area`의 첫 패스는 크기만 재고, 누름은 앞 패스의 위젯 자리로 판정하므로 먼저 두 번 그린다.
 fn ready() -> egui::Context {
@@ -354,7 +354,7 @@ fn a_late_release_after_the_pointer_ended_is_not_a_click() {
 /// 창이 하듯 팝업의 동작과 포인터를 끝내고 몫마다 그리면, Then 크기 조절도 이동도 시작하지 않는다.
 #[test]
 fn ending_the_pointer_keeps_a_popup_from_resizing_in_a_waiting_segment() {
-    use crate::adapters::ui::popup::{defs, remote_tool::REMOTE_TOOL_POPUP_ID};
+    use crate::adapters::ui::popup::{defs, kinds::remote_tool::REMOTE_TOOL_POPUP_ID};
     use crate::model::{PhysicalPx, PhysicalRect, popup_kind::PopupScope};
     crate::i18n::init("en");
     let size = egui::vec2(1600.0, 900.0);
@@ -437,7 +437,9 @@ enum Waiting {
 /// 키 관리자를 지나는 입력 한 벌을 몫마다 그려 패스별로 키 주인이 본 사건을 적는다. `end`면 도중에 포인터를 끝낸다.
 /// 끼운 사건은 적지 않으므로 끝내지 않은 대조와 같아야 한다. 패스마다 두 끊은 자리 목록도 비교한다.
 fn keyed_passes(waiting: Waiting, end: bool) -> Vec<Vec<String>> {
-    use crate::adapters::ui::popup::{body_keys, defs, remote_tool::REMOTE_TOOL_POPUP_ID};
+    use crate::adapters::ui::popup::{
+        defs, key_input::body_keys, kinds::remote_tool::REMOTE_TOOL_POPUP_ID,
+    };
     use crate::model::{PhysicalPx, PhysicalRect, popup_kind::PopupScope};
     crate::i18n::init("en");
     let (mut state, mut session) = crate::state::tests::test_state();

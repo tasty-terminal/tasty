@@ -6,7 +6,7 @@ use super::super::require_pane_id;
 
 pub fn handle_tab_list(
     presentation: &(impl crate::model::StructurePresentation + ?Sized),
-    engine: &crate::runtime::engine_access::EngineRef<'_>,
+    engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
     id: serde_json::Value,
     params: &serde_json::Value,
 ) -> JsonRpcResponse {

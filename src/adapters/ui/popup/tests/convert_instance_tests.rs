@@ -7,7 +7,7 @@ use crate::state::RequestContext;
 
 fn reopen(
     state: &mut RequestContext,
-    session: &mut crate::runtime::engine_session::EngineSession,
+    session: &mut crate::runtime::engine::engine_session::EngineSession,
     surface_id: u32,
 ) {
     let mut engine = session.borrow_mut();
@@ -122,7 +122,7 @@ fn draw_with_key(key: egui::Key, focused: [bool; 2]) -> [&'static str; 2] {
                     id: CONVERT_POPUP_ID,
                     instance: PopupInstanceId::NONE,
                     focused: focused[i],
-                    keys: crate::adapters::ui::popup::keys::PopupKeys::new(
+                    keys: crate::adapters::ui::popup::key_input::keys::PopupKeys::new(
                         ctx,
                         focused[i],
                         crate::adapters::ui::popup::PopupKeyboard::Keys,
@@ -190,7 +190,7 @@ fn the_convert_body_leaves_escape_to_the_popup_layer() {
 /// 변환 내용 한 장면. 문맥을 이어 써서 클릭처럼 여러 프레임에 걸친 입력을 넣는다. 대상은 왼쪽 surface(101)다.
 struct Content {
     ctx: egui::Context,
-    session: crate::runtime::engine_session::EngineSession,
+    session: crate::runtime::engine::engine_session::EngineSession,
     target: ConvertPayload,
     edits: crate::adapters::ui::input::edit_key::EditBindings,
 }
@@ -255,7 +255,7 @@ impl Content {
         };
         let out = self.ctx.run(raw, |ctx| {
             egui::CentralPanel::default().show(ctx, |ui| {
-                let mut keys = crate::adapters::ui::popup::keys::PopupKeys::new(
+                let mut keys = crate::adapters::ui::popup::key_input::keys::PopupKeys::new(
                     ctx,
                     true,
                     crate::adapters::ui::popup::PopupKeyboard::Keys,
@@ -267,16 +267,16 @@ impl Content {
         });
         (
             chosen,
-            crate::adapters::ui::popup::window_input_test_support::painted_texts(&out),
+            crate::adapters::ui::popup::key_input::window_input_test_support::painted_texts(&out),
         )
     }
 }
 
 fn press(ctx: &egui::Context, key: egui::Key, held: Option<Held>) -> egui::Event {
-    crate::adapters::ui::popup::window_input_test_support::held_press(ctx, key, held)
+    crate::adapters::ui::popup::key_input::window_input_test_support::held_press(ctx, key, held)
 }
 
-use crate::adapters::ui::popup::window_input_test_support::Held;
+use crate::adapters::ui::popup::key_input::window_input_test_support::Held;
 
 /// T-9a: Given 첫 항목을 고른 변환 팝업, When 수식키 없는 Enter 를 누르면, Then 그 항목으로 바꾼다.
 #[test]
@@ -353,9 +353,11 @@ fn a_click_overrides_a_letter_shortcut() {
     let mut c = Content::new(None);
     let [(_, _, a), (second, label, _)] = c.two_shortcuts();
     let (_, texts) = c.frame(Vec::new());
-    let at = crate::adapters::ui::popup::window_input_test_support::painted_at(&texts, &label)
-        .expect("second item label is painted")
-        .center();
+    let at = crate::adapters::ui::popup::key_input::window_input_test_support::painted_at(
+        &texts, &label,
+    )
+    .expect("second item label is painted")
+    .center();
     let button = |pressed| egui::Event::PointerButton {
         pos: at,
         button: egui::PointerButton::Primary,

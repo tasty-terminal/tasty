@@ -10,7 +10,7 @@ use winit::window::WindowId;
 
 use super::*;
 use crate::adapters::ui::popup::PopupScope;
-use crate::adapters::ui::popup::focus::PopupNode;
+use crate::adapters::ui::popup::key_input::focus::PopupNode;
 use crate::app::engine_registry::EngineRegistry;
 
 const PLUGIN: &str = "com.example.surface-popup";
@@ -20,7 +20,12 @@ const A: u64 = 1;
 const B: u64 = 2;
 
 /// surface `SID` 하나를 가진 세션. `owner` 가 있으면 그 plugin 의 webview surface, 없으면 plugin 객체가 없는 잎이다.
-fn session(owner: Option<&str>) -> (MainViewState, crate::runtime::engine_session::EngineSession) {
+fn session(
+    owner: Option<&str>,
+) -> (
+    MainViewState,
+    crate::runtime::engine::engine_session::EngineSession,
+) {
     use tasty_core::{DomainEvent as E, SurfaceSpec};
     let events = vec![
         E::CategoryCreated {
@@ -81,7 +86,7 @@ fn attach(
     reg.attach_window(
         WindowId::from(wid),
         id,
-        crate::state::focus_node::WindowFocus::new(),
+        crate::state::focusing::focus_node::WindowFocus::new(),
     );
     states.insert(WindowId::from(wid), state);
 }

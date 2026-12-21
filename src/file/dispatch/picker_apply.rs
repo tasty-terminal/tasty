@@ -3,7 +3,7 @@
 use crate::app::services::AppServices;
 use crate::file::dispatch::DispatchTarget;
 use crate::file::format::{DetectorId, FileTarget};
-use crate::runtime::engine_access::EngineMut;
+use crate::runtime::engine::engine_access::EngineMut;
 use crate::state::{FileHandlerPickerResult, RequestContext};
 
 pub(crate) fn apply_identify_result(
@@ -160,11 +160,14 @@ pub(super) mod tests {
     use super::*;
 
     /// 직접 쓰지 않는 port도 AppServices 생성에 필요하므로 CLI 시험과 같은 검사 대역을 쓴다.
-    pub(in crate::file::dispatch) fn build_test_core()
-    -> (AppServices, crate::runtime::engine_session::EngineSession) {
+    pub(in crate::file::dispatch) fn build_test_core() -> (
+        AppServices,
+        crate::runtime::engine::engine_session::EngineSession,
+    ) {
         let waker: tasty_terminal::Waker = Arc::new(|| {});
         let engine_session =
-            crate::runtime::engine_session::EngineSession::new(80, 24, waker).expect("engine");
+            crate::runtime::engine::engine_session::EngineSession::new(80, 24, waker)
+                .expect("engine");
         let core = crate::adapters::ipc::handler::cli_entry_tests::test_core();
         (core, engine_session)
     }
@@ -205,8 +208,9 @@ pub(super) mod tests {
             },
         );
 
-        let picker = crate::adapters::ui::popup::file_handler_picker::opened_picker(&mut state)
-            .expect("picker popup should open with fallback candidates, not stay empty");
+        let picker =
+            crate::adapters::ui::popup::kinds::file_handler_picker::opened_picker(&mut state)
+                .expect("picker popup should open with fallback candidates, not stay empty");
         assert!(
             !picker.candidates.is_empty(),
             "fallback candidates should be non-empty when the system has other handlers"

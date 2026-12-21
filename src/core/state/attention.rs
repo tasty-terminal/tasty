@@ -1,6 +1,6 @@
 //! Surface의 attention은 알림 패널과 별도 상태다. 생성은 raise_attention,
 //! 로컬 사용자 확인은 clear_attention_local을 거친다. mirror는 서버 push만 반영한다.
-use crate::runtime::engine_access::EngineMut;
+use crate::runtime::engine::engine_access::EngineMut;
 
 use std::collections::HashMap;
 use std::time::Instant;
@@ -290,7 +290,7 @@ impl EngineMut<'_> {
     }
 }
 
-impl crate::runtime::engine_read::EngineRead<'_> {
+impl crate::runtime::engine::engine_read::EngineRead<'_> {
     pub(crate) fn attention_kind(&self, id: u32) -> Option<AttentionKind> {
         self.live.attention.kind_of(id)
     }
@@ -308,12 +308,12 @@ impl crate::runtime::engine_read::EngineRead<'_> {
 mod tests {
     use super::{AttentionKind, AttentionLevel, effects_of};
 
-    fn state() -> crate::runtime::engine_session::EngineSession {
+    fn state() -> crate::runtime::engine::engine_session::EngineSession {
         crate::state::tests::test_state().1
     }
 
     /// 같은 surface의 알림을 별개 항목으로 검사하기 위해 합치기 시간을 0으로 둔다.
-    fn state_no_coalesce() -> crate::runtime::engine_session::EngineSession {
+    fn state_no_coalesce() -> crate::runtime::engine::engine_session::EngineSession {
         let mut s_session = state();
         let s = s_session.borrow_mut();
         s.live.notifications = crate::notification::NotificationStore::with_coalesce_ms(0);
@@ -715,7 +715,7 @@ mod tests {
     }
 
     /// 실제 attach 없이 workspace의 mirror 플래그로 분기만 검사한다.
-    fn mirror_state() -> (crate::runtime::engine_session::EngineSession, u32) {
+    fn mirror_state() -> (crate::runtime::engine::engine_session::EngineSession, u32) {
         let mut s_session = crate::state::tests::test_mirror_state().1;
         let s = s_session.borrow_mut();
         let sid = s

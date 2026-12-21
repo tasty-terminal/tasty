@@ -1,5 +1,5 @@
 //@ why: 형제 모듈(press)에서 비공개 필드 구조체 ScopePath를 리터럴로 만들면 E0451로 실패한다
-//@ target: src/adapters/ui/popup/press.rs
+//@ target: src/adapters/ui/popup/key_input/press.rs
 //@ package: tasty
 //@ expect: fail E0451
 #[allow(dead_code)]

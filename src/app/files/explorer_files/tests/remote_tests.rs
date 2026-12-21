@@ -48,7 +48,7 @@ fn start(
         sessions,
         Start {
             window: winit::window::WindowId::from(1u64),
-            engine: crate::runtime::engine_session::EngineId::for_test(),
+            engine: crate::runtime::engine::engine_session::EngineId::for_test(),
             workspace: ws,
             target: request.target,
             operation: request.operation,
@@ -437,7 +437,7 @@ fn a_waiting_create_or_rename_resumes_editing_once_its_request_is_gone() {
             user(),
         )
         .expect("받아야 한다");
-    let mut waiting_rename = crate::adapters::ui::rename_popup::RenamePayload::new(
+    let mut waiting_rename = crate::adapters::ui::menus::rename_popup::RenamePayload::new(
         crate::state::RenameTarget::NewCategory,
         String::new(),
     );
@@ -446,14 +446,14 @@ fn a_waiting_create_or_rename_resumes_editing_once_its_request_is_gone() {
         host: "build-eu".into(),
         done: false,
     });
-    crate::adapters::ui::rename_popup::open_for_test(
+    crate::adapters::ui::menus::rename_popup::open_for_test(
         &mut state,
         waiting_rename,
         crate::model::popup_kind::PopupScope::Window,
         None,
     );
     let rename_waits = |state: &crate::state::MainViewState| {
-        crate::adapters::ui::rename_popup::instances(state).any(|r| r.waiting.is_some())
+        crate::adapters::ui::menus::rename_popup::instances(state).any(|r| r.waiting.is_some())
     };
     assert!(rename_waits(&state));
     let waiting = |state: &crate::state::MainViewState| {

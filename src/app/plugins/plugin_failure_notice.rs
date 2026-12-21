@@ -6,7 +6,7 @@ use tasty_host_plugin::manager::{FailureKind, FailureReport};
 
 use crate::notification::NotificationLevel;
 use crate::plugin::PluginManager;
-use crate::runtime::engine_access::EngineMut;
+use crate::runtime::engine::engine_access::EngineMut;
 
 /// 쌓인 실패 보고를 이 engine의 알림으로 옮긴다. 옮긴 건수를 돌려준다.
 pub(crate) fn report_plugin_failures(mgr: &mut PluginManager, engine: &mut EngineMut<'_>) -> usize {

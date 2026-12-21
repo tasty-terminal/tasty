@@ -187,7 +187,7 @@ impl crate::state::MainViewState {
     /// 문맥(cwd·mirror)을 받도록 건다. kind 에 변환 입력 팝업이 없으면 걸지 않고 false 다.
     pub(in crate::state) fn defer_convert_input(
         &mut self,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
+        engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
         kind: &str,
         pending: PendingId,
     ) -> bool {
@@ -213,7 +213,7 @@ impl crate::state::MainViewState {
     /// 입력이므로 제자리 변환 표시(`surface_id`)는 넣지 않는다. kind 는 지금 다시 찾는다.
     pub(crate) fn open_deferred_convert_input(
         &mut self,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
+        engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
         kind: &str,
         local: u32,
     ) -> bool {

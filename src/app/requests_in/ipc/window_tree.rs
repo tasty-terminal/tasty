@@ -1,5 +1,5 @@
 use crate::app::{App, event::IpcCompletion};
-use crate::runtime::layout_stream::LayoutStream;
+use crate::runtime::journaling::layout_stream::LayoutStream;
 use serde_json::json;
 
 impl App {

@@ -987,7 +987,7 @@ pub(crate) mod tests {
     fn app_layer_audit_handlers_answer_after_the_writer() {
         let _home = crate::test_support::TastyHomeGuard::new();
         let core = writer_core();
-        let registry = crate::runtime::surface_registry::SurfaceKindRegistry::new();
+        let registry = crate::runtime::surfaces::surface_registry::SurfaceKindRegistry::new();
         for method in ["plugin.audit_query", "plugin.audit_summary"] {
             let response = crate::ipc::handler::extensions::plugin::dispatch_readonly(
                 &core,
@@ -1034,7 +1034,7 @@ pub(crate) mod tests {
         );
         let answer = answer_outside_the_router(&core, grant);
         assert_eq!(answer.result.expect("granted")["added"], json!(true));
-        let registry = crate::runtime::surface_registry::SurfaceKindRegistry::new();
+        let registry = crate::runtime::surfaces::surface_registry::SurfaceKindRegistry::new();
         let listed = crate::ipc::handler::extensions::plugin::dispatch_readonly(
             &core,
             None,
@@ -1066,7 +1066,7 @@ pub(crate) mod tests {
     fn a_reply_parked_outside_a_reply_path_fails_the_guard() {
         let _home = crate::test_support::TastyHomeGuard::new();
         let core = writer_core();
-        let registry = crate::runtime::surface_registry::SurfaceKindRegistry::new();
+        let registry = crate::runtime::surfaces::surface_registry::SurfaceKindRegistry::new();
         let placeholder = crate::ipc::handler::extensions::plugin::dispatch_readonly(
             &core,
             None,

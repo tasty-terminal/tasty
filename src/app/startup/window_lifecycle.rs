@@ -70,7 +70,7 @@ pub(in super::super) fn boot_grid_for_size(
     layout: &tasty_bay_layout::BayLayout,
     size: winit::dpi::PhysicalSize<u32>,
 ) -> (usize, usize) {
-    let terminal_rect = crate::adapters::ui::bay::initial_terminal_area(
+    let terminal_rect = crate::adapters::ui::chrome::bay::initial_terminal_area(
         tasty_type_geometry::length::PhysicalPx(size.width as f32),
         tasty_type_geometry::length::PhysicalPx(size.height as f32),
         layout,
@@ -81,7 +81,7 @@ pub(in super::super) fn boot_grid_for_size(
 
 /// Plugin kinds needed by the committed startup tree.
 pub(in crate::app) fn boot_plugin_kinds(
-    engine: &crate::runtime::engine_access::EngineRef<'_>,
+    engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
 ) -> Vec<String> {
     engine
         .local_workspaces()
@@ -93,7 +93,7 @@ pub(in crate::app) fn boot_plugin_kinds(
                 .and_then(|surface| {
                     surface
                         .as_any()
-                        .downcast_ref::<crate::runtime::surface_restorer::JournalPlaceholder>()
+                        .downcast_ref::<crate::runtime::surfaces::surface_restorer::JournalPlaceholder>()
                 })
                 .filter(|surface| {
                     surface.kind != "terminal"
@@ -119,7 +119,7 @@ pub(in super::super) struct FirstBootEngine {
     pub(in super::super) memory_access: tasty_memory::writer::MemoryAccess,
     pub(in super::super) runner_registry: Arc<tasty_task_runtime::RunnerRegistry>,
     pub(in super::super) layout_slot: crate::core::layout_persistence::LayoutSlotId,
-    pub(in super::super) registries: crate::runtime::registries::RuntimeRegistries,
+    pub(in super::super) registries: crate::runtime::engine::registries::RuntimeRegistries,
     /// `begin_boot`가 저장에 넣은 최종 snapshot. 저장 결과와 관계없이 engine은 이 값으로 시작한다.
     pub(in super::super) settings: crate::settings::Settings,
     #[cfg(debug_assertions)]
@@ -132,7 +132,7 @@ pub(in super::super) fn build_engine_and_plugins(
     boot: FirstBootEngine,
     gauges: crate::app::services::PluginGauges,
 ) -> anyhow::Result<(
-    crate::runtime::engine_session::EngineSession,
+    crate::runtime::engine::engine_session::EngineSession,
     plugin::PluginManager,
 )> {
     // 엔진이 첫 셸을 만들기 전에 활성 플러그인의 상속 환경변수 제거 규칙을 반영한다.
@@ -160,7 +160,7 @@ fn additional_window_task_scope(
 
 fn build_core_state_first_boot(
     boot: FirstBootEngine,
-) -> anyhow::Result<crate::runtime::engine_session::EngineSession> {
+) -> anyhow::Result<crate::runtime::engine::engine_session::EngineSession> {
     let FirstBootEngine {
         setup_finished: _,
         memory_access,
@@ -178,8 +178,8 @@ fn build_core_state_first_boot(
     // 실행 owner 준비만 잰다. journal 선택·복원은 포함하지 않는다. scrollback GC는 창마다 하지 않고 부팅 때 전체 슬롯을 대상으로 한다.
     let t_engine = std::time::Instant::now();
     let waker: crate::terminal::Waker = factory.make_default_waker();
-    let mut engine = crate::runtime::engine_session::EngineSession::new_with_ids(
-        crate::runtime::engine_session::EngineSessionSpec {
+    let mut engine = crate::runtime::engine::engine_session::EngineSession::new_with_ids(
+        crate::runtime::engine::engine_session::EngineSessionSpec {
             cols,
             rows,
             waker,
@@ -212,7 +212,7 @@ fn build_core_state_first_boot(
 /// 활성 플러그인의 상속 환경변수 제거 규칙을 그 셸부터 적용한다.
 fn prepare_plugin_manager(
     factory: crate::waker::SharedWakerFactory,
-    registries: &crate::runtime::registries::RuntimeRegistries,
+    registries: &crate::runtime::engine::registries::RuntimeRegistries,
     gauges: crate::app::services::PluginGauges,
     setup_finished: bool,
 ) -> plugin::PluginManager {
@@ -294,7 +294,7 @@ impl App {
         &mut self,
         (cols, rows): (usize, usize),
         settings: &crate::settings::Settings,
-        display: Option<crate::runtime::layout_stream::DisplayId>,
+        display: Option<crate::runtime::journaling::layout_stream::DisplayId>,
     ) -> anyhow::Result<()> {
         let factory: crate::waker::SharedWakerFactory = self.terminal_waker();
         let layout_slot = display.is_none().then(|| self.claim_free_layout_slot());
@@ -323,8 +323,8 @@ impl App {
                 let t_engine = std::time::Instant::now();
                 // 기본 workspace 생성부터 ID를 발급하므로 기존 발급기를 생성 전에 주입한다.
                 let waker: crate::terminal::Waker = factory.make_default_waker();
-                let mut engine = crate::runtime::engine_session::EngineSession::for_window(
-                    crate::runtime::engine_session::EngineSessionSpec {
+                let mut engine = crate::runtime::engine::engine_session::EngineSession::for_window(
+                    crate::runtime::engine::engine_session::EngineSessionSpec {
                         cols,
                         rows,
                         waker,
@@ -399,7 +399,7 @@ impl App {
                 .tool_registry
                 .set_surface_popups(mgr.plugin_surface_popup_ids());
             // 이후 목록 갱신을 기다리지 않고 첫 화면부터 플러그인 명령을 표시한다.
-            state.dialogs.surface_menus = crate::view::main::plugin_menu::catalog(mgr);
+            state.dialogs.surface_menus = crate::view::main::menus::plugin_menu::catalog(mgr);
             state.palette_plugin_commands = mgr.plugin_palette_commands();
             state.tutorial.set_plugin_guides(
                 &super::super::plugins::plugin_glue::palette_commands::tutorial_guides(mgr),
@@ -431,7 +431,7 @@ impl App {
     /// 새 engine을 창에 배정하기 전 임시 관계로 둔다. 임시 engine은 하나뿐이다.
     pub(crate) fn install_pending_engine(
         &mut self,
-        engine: crate::runtime::engine_session::EngineSession,
+        engine: crate::runtime::engine::engine_session::EngineSession,
     ) {
         if self.engines.insert_pending(engine).is_err() {
             tracing::error!("pending engine already present; dropping the new engine");
@@ -554,7 +554,7 @@ impl App {
         &mut self,
         gpu: GpuState,
         mut state: crate::state::MainViewState,
-        engine: crate::runtime::engine_session::EngineId,
+        engine: crate::runtime::engine::engine_session::EngineId,
         window: Arc<Window>,
         origin: WindowRequestOrigin,
     ) {
@@ -649,9 +649,9 @@ impl App {
         event_loop: &winit::event_loop::ActiveEventLoop,
         origin: WindowRequestOrigin,
         display: Option<(
-            crate::runtime::layout_stream::DisplayId,
+            crate::runtime::journaling::layout_stream::DisplayId,
             bool,
-            Option<crate::runtime::engine_session::EngineId>,
+            Option<crate::runtime::engine::engine_session::EngineId>,
         )>,
         pop: Option<tasty_core::EntityId>,
     ) -> Result<winit::window::WindowId, String> {
@@ -745,7 +745,7 @@ impl App {
             let layout = if display.is_some() {
                 Default::default()
             } else {
-                crate::adapters::ui::bay::boot_layout(&settings)
+                crate::adapters::ui::chrome::bay::boot_layout(&settings)
             };
             self.ensure_engine_and_plugins(
                 boot_grid_size(&gpu, &layout),
@@ -761,7 +761,7 @@ impl App {
                 .engines
                 .session_mut(engine)
                 .ok_or("pending engine is unavailable")?;
-            use crate::runtime::journal_product::EngineSelection;
+            use crate::runtime::journaling::journal_product::EngineSelection;
             let selection = if let Some(request) = plugin {
                 session.first_plugin_surface = Some((request.decl.kind, request.params));
                 EngineSelection::FreshHeadless
@@ -799,7 +799,7 @@ impl App {
         };
 
         if let Some(invalid) = invalid_theme_name {
-            crate::adapters::ui::info_modal::show_info_modal(
+            crate::adapters::ui::notices::info_modal::show_info_modal(
                 &mut state,
                 build_theme_fallback_modal(&invalid),
             );
@@ -839,14 +839,14 @@ impl App {
         }
 
         if let Some(view) = self.notice_window_mut() {
-            let modal = crate::adapters::ui::info_modal::InfoModal {
+            let modal = crate::adapters::ui::notices::info_modal::InfoModal {
                 review: None,
                 title: crate::i18n::t(target.title_key()).to_string(),
                 body: body.clone(),
                 extra_buttons: Vec::new(),
                 style: tasty_ui_widgets::InfoModalStyle::Plain,
             };
-            crate::adapters::ui::info_modal::show_info_modal(&mut view.state, modal);
+            crate::adapters::ui::notices::info_modal::show_info_modal(&mut view.state, modal);
         } else {
             tracing::error!(
                 "no main window to surface the window-creation failure notice ({context})"
@@ -883,8 +883,8 @@ fn normalize_window_settings(
 
 pub(in super::super) fn build_theme_fallback_modal(
     invalid_theme_name: &str,
-) -> crate::adapters::ui::info_modal::InfoModal {
-    crate::adapters::ui::info_modal::InfoModal {
+) -> crate::adapters::ui::notices::info_modal::InfoModal {
+    crate::adapters::ui::notices::info_modal::InfoModal {
         review: None,
         title: crate::i18n::t("theme_error.title").to_string(),
         body: crate::i18n::t_fmt("theme_error.body", invalid_theme_name),
@@ -939,8 +939,8 @@ fn new_window_attributes(origin: WindowRequestOrigin) -> winit::window::WindowAt
         .with_title(title)
         .with_inner_size(winit::dpi::LogicalSize::new(1280, 720))
         .with_min_inner_size(winit::dpi::LogicalSize::new(
-            crate::adapters::ui::bay::MIN_WINDOW_SIZE.0,
-            crate::adapters::ui::bay::MIN_WINDOW_SIZE.1,
+            crate::adapters::ui::chrome::bay::MIN_WINDOW_SIZE.0,
+            crate::adapters::ui::chrome::bay::MIN_WINDOW_SIZE.1,
         ));
     if let Some(icon) = crate::app_icon::winit_window_icon() {
         attrs = attrs.with_window_icon(Some(icon));

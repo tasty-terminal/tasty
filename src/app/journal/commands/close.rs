@@ -13,7 +13,7 @@ pub(super) enum Cause {
 pub(super) struct Request {
     #[cfg(feature = "gui")]
     pub engine: EngineId,
-    pub binding: crate::runtime::journal_product::EngineBinding,
+    pub binding: crate::runtime::journaling::journal_product::EngineBinding,
     pub target: tasty_core::CloseTarget,
     pub response: JsonRpcResponse,
     pub not_closed: JsonRpcResponse,
@@ -391,7 +391,7 @@ impl Request {
     pub fn input(
         &self,
         session: &EngineSession,
-        view: Option<&crate::runtime::journal_product::CompletionView>,
+        view: Option<&crate::runtime::journaling::journal_product::CompletionView>,
     ) -> Result<Work, String> {
         if !self.capture_undo {
             return Ok(Work::PutPayload(
@@ -459,12 +459,12 @@ impl Request {
             binding: self.binding.clone(),
             target: self.target,
             display_name,
-            surfaces: crate::runtime::surface_capture::capture_selected(
+            surfaces: crate::runtime::surfaces::surface_capture::capture_selected(
                 session,
                 Some(&selected),
                 false,
             )?,
-            restore: crate::runtime::surface_capture::RestoreLookup::of(session),
+            restore: crate::runtime::surfaces::surface_capture::RestoreLookup::of(session),
         })
     }
     pub fn stored(&self, input: tasty_core::DataRef) -> Work {
@@ -593,8 +593,9 @@ impl JournalApplication {
             .saturating_sub(held)
             .saturating_sub(base)
             .saturating_sub(32 + 12 * surfaces.len());
-        let omitted =
-            crate::runtime::surface_capture::add_history_within(session, surfaces, budget)?;
+        let omitted = crate::runtime::surfaces::surface_capture::add_history_within(
+            session, surfaces, budget,
+        )?;
         if omitted.is_empty() {
             return Ok(());
         }

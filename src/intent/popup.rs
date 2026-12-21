@@ -13,7 +13,7 @@ use crate::state::RequestContext;
 #[cfg(feature = "gui")]
 pub fn handle(
     state: &mut RequestContext,
-    engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+    engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>,
     intent: &DispatchedIntent,
 ) {
     #[cfg(feature = "gui")]
@@ -127,8 +127,8 @@ pub fn handle(
 /// 키를 누른 뒤 대상이 닫혔거나 다른 kind 로 바뀌었거나 다시 만들어졌으면 신호를 내지 않는다.
 #[cfg(feature = "gui")]
 fn enqueue_refresh(
-    engine: &mut crate::runtime::engine_access::EngineMut<'_>,
-    target: &crate::runtime::surface_binding::SurfaceBinding,
+    engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>,
+    target: &crate::runtime::surfaces::surface_binding::SurfaceBinding,
     kind: &str,
     trigger: super::RefreshTrigger,
 ) {
@@ -158,8 +158,8 @@ fn enqueue_refresh(
 /// (플러그인 값 → 설정 값 → 선언 기본값)을 초기 기준으로 싣는다. 설정은 바꾸지 않는다.
 #[cfg(feature = "gui")]
 fn enqueue_zoom(
-    engine: &mut crate::runtime::engine_access::EngineMut<'_>,
-    target: &crate::runtime::surface_binding::SurfaceBinding,
+    engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>,
+    target: &crate::runtime::surfaces::surface_binding::SurfaceBinding,
     kind: &str,
     change: crate::app::engine_action::ZoomChange,
     trigger: super::RefreshTrigger,
@@ -177,7 +177,8 @@ fn enqueue_zoom(
         .surface_registry
         .get_live(kind)
         .is_some_and(|def| {
-            def.rendering == crate::runtime::surface_registry::RegisteredRendering::Webview
+            def.rendering
+                == crate::runtime::surfaces::surface_registry::RegisteredRendering::Webview
         });
     let zoom = webview.then(|| {
         crate::app::webview::webview_sync::resolve_webview_settings(&current, target.surface_id())
@@ -251,7 +252,8 @@ fn open(
         return None;
     }
     if by_user
-        && request.id == crate::adapters::ui::popup::command_palette::COMMAND_PALETTE_POPUP_ID
+        && request.id
+            == crate::adapters::ui::popup::kinds::command_palette::COMMAND_PALETTE_POPUP_ID
     {
         // 사용자가 여는 팔레트는 창을 덮지 않는 Tools 메뉴를 대신한다. 메뉴를 먼저 닫고 팔레트가 키를 받는다.
         for menu in MENUS_THE_PALETTE_REPLACES {
@@ -270,7 +272,7 @@ fn open(
         })
     {
         return child.and_then(|node| match node {
-            crate::adapters::ui::popup::focus::PopupNode::Host(id) => Some(id),
+            crate::adapters::ui::popup::key_input::focus::PopupNode::Host(id) => Some(id),
             _ => None,
         });
     }
@@ -322,7 +324,7 @@ pub(crate) fn reopen_for_test(state: &mut RequestContext, request: &OpenRequest)
 #[cfg(all(test, feature = "gui"))]
 pub(crate) fn apply_pending(
     state: &mut RequestContext,
-    session: &mut crate::runtime::engine_session::EngineSession,
+    session: &mut crate::runtime::engine::engine_session::EngineSession,
 ) {
     let mut engine = session.borrow_mut();
     for intent in state.take_pending_intents() {
@@ -337,7 +339,7 @@ mod tests {
 
     fn make_state() -> (
         RequestContext,
-        crate::runtime::engine_session::EngineSession,
+        crate::runtime::engine::engine_session::EngineSession,
     ) {
         let (mut state, engine_session) = crate::state::tests::test_state();
         state.popups.register(PopupState::new(
@@ -594,7 +596,7 @@ mod tests {
 
     fn open_passive(
         state: &mut RequestContext,
-        engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+        engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>,
     ) {
         handle(
             state,
@@ -742,7 +744,7 @@ mod tests {
     /// 부모 범위를 따르는 child 선언 하나와, 서로 다른 surface에 연 부모 둘.
     fn parent_child_state() -> (
         RequestContext,
-        crate::runtime::engine_session::EngineSession,
+        crate::runtime::engine::engine_session::EngineSession,
         crate::adapters::ui::popup::PopupInstanceId,
         crate::adapters::ui::popup::PopupInstanceId,
     ) {
@@ -778,7 +780,8 @@ mod tests {
         let mut request = OpenRequest::new("child_popup", scope).with_payload(
             crate::adapters::ui::popup::PopupPayload::ExplorerConflict { surface_id },
         );
-        request.parent = Some(crate::adapters::ui::popup::focus::PopupNode::Host(parent));
+        request.parent =
+            Some(crate::adapters::ui::popup::key_input::focus::PopupNode::Host(parent));
         request
     }
 

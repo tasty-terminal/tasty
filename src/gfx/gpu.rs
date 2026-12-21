@@ -33,7 +33,7 @@ mod window_cursor;
 mod window_layers;
 mod window_pass;
 
-use crate::runtime::engine_read::EngineRead;
+use crate::runtime::engine::engine_read::EngineRead;
 #[cfg(test)]
 pub(crate) use egui_bridge::keep_screen_while_minimized;
 use std::sync::Arc;
@@ -128,13 +128,13 @@ impl BootFont {
         self.grid_for_size(window.inner_size(), layout)
     }
 
-    /// [`Self::grid`]의 창 크기 꼴. GPU 경로(`boot_grid_for_size`)와 같은 [`initial_terminal_area`](crate::adapters::ui::bay::initial_terminal_area)를 쓴다.
+    /// [`Self::grid`]의 창 크기 꼴. GPU 경로(`boot_grid_for_size`)와 같은 [`initial_terminal_area`](crate::adapters::ui::chrome::bay::initial_terminal_area)를 쓴다.
     fn grid_for_size(
         &self,
         size: winit::dpi::PhysicalSize<u32>,
         layout: &tasty_bay_layout::BayLayout,
     ) -> (usize, usize) {
-        let area = crate::adapters::ui::bay::initial_terminal_area(
+        let area = crate::adapters::ui::chrome::bay::initial_terminal_area(
             PhysicalPx(size.width as f32),
             PhysicalPx(size.height as f32),
             layout,
@@ -219,7 +219,7 @@ pub struct GpuState {
     /// 마지막으로 적용한 터미널 폰트 설정. 달라졌을 때만 update_font를 호출한다.
     pub(super) last_term_font_sig: String,
     /// Tracks per-surface egui font signatures so we re-register only on change.
-    pub(super) surface_font_state: crate::adapters::ui::font_registry::SurfaceFontState,
+    pub(super) surface_font_state: crate::adapters::ui::fonts::font_registry::SurfaceFontState,
     /// surface별 Renderer·디코드 캐시. TextureId 충돌을 피하며 레이아웃에서 사라지면 정리한다.
     pub(in crate::gfx::gpu) egui_mesh_targets:
         std::collections::HashMap<u32, egui_mesh_prepare::EguiMeshRenderTarget>,
@@ -271,7 +271,7 @@ pub struct GpuState {
     pub(super) layout_resweep_pending: bool,
     /// egui 입력 큐를 끊은 자리들(`cut_egui_input_here`). 패스마다 앞 자리 하나에서 나눠 뒤 사건을 그다음 패스로
     /// 넘긴다.
-    pub(super) egui_input_cuts: crate::adapters::ui::popup::frame_keys::InputCuts,
+    pub(super) egui_input_cuts: crate::adapters::ui::popup::key_input::frame_keys::InputCuts,
     /// 창 커서를 직접 기본으로 되돌렸고 egui-winit은 아직 모른다(`window_cursor`).
     window_cursor_reset: bool,
     /// 타이틀바 닫기 등을 해당 창의 AppEvent로 보내는 proxy.
@@ -466,7 +466,8 @@ impl GpuState {
             overlay_surface: None,
             scale_factor,
             last_term_font_sig,
-            surface_font_state: crate::adapters::ui::font_registry::SurfaceFontState::default(),
+            surface_font_state:
+                crate::adapters::ui::fonts::font_registry::SurfaceFontState::default(),
             egui_mesh_targets: std::collections::HashMap::new(),
             egui_mesh_popup_targets: std::collections::HashMap::new(),
             egui_mesh_banner_targets: std::collections::HashMap::new(),
@@ -616,7 +617,7 @@ impl GpuState {
         };
 
         // 이름 있는 폰트 family를 첫 렌더 전에 등록한다.
-        crate::adapters::ui::font_registry::refresh_surface_fonts(
+        crate::adapters::ui::fonts::font_registry::refresh_surface_fonts(
             &self.egui_ctx,
             &engine.settings.appearance,
             &mut self.surface_font_state,
@@ -873,7 +874,7 @@ impl GpuState {
     fn resolve_cursor_icon(
         &self,
         state: &MainViewState,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
+        engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
         terminal_rect: PhysicalRect,
         link_hover: Option<(u32, &tasty_terminal_link::LinkHighlight)>,
     ) -> Option<egui::CursorIcon> {
@@ -896,7 +897,7 @@ impl GpuState {
                 px,
                 py,
                 terminal_rect,
-                crate::state::mouse::divider_hit_threshold_physical(self.scale_factor),
+                crate::state::pointer::mouse::divider_hit_threshold_physical(self.scale_factor),
             );
         }
         if link_hover.is_some() && state.pending_resize_cursor.is_none() {
@@ -909,7 +910,7 @@ impl GpuState {
     fn render_fullscreen_stage(
         &mut self,
         state: &mut MainViewState,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
+        engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
         window: &Window,
         surface: NativeSurface,
     ) -> PreparedFrame {
@@ -1015,7 +1016,7 @@ impl GpuState {
     }
 
     fn compute_terminal_rect(&self, layout: &tasty_bay_layout::BayLayout) -> PhysicalRect {
-        crate::adapters::ui::bay::window_work_area(
+        crate::adapters::ui::chrome::bay::window_work_area(
             PhysicalPx(self.size.width as f32),
             PhysicalPx(self.size.height as f32),
             layout,
@@ -1026,7 +1027,7 @@ impl GpuState {
     fn prepare_layout(
         &self,
         state: &MainViewState,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
+        engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
         terminal_rect: PhysicalRect,
     ) -> (Vec<(u32, PhysicalRect)>, Vec<PhysicalRect>, Option<u32>) {
         let workspace = state.active_workspace(engine);
@@ -1224,9 +1225,9 @@ mod tests {
             font,
             signature,
         };
-        let layout = crate::adapters::ui::bay::boot_layout(&settings);
+        let layout = crate::adapters::ui::chrome::bay::boot_layout(&settings);
         let size = PhysicalSize::new(1280, 800);
-        let area = crate::adapters::ui::bay::work_area(
+        let area = crate::adapters::ui::chrome::bay::work_area(
             super::PhysicalPx(1280.0),
             super::PhysicalPx(800.0),
             &layout,

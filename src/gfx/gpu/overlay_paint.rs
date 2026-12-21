@@ -11,7 +11,7 @@
 
 use egui::epaint::ClippedShape;
 
-use crate::state::webview_overlay::OverlayTarget;
+use crate::state::pointer::webview_overlay::OverlayTarget;
 
 /// Clone the main window order, including dropdowns registered by a popup.
 pub(super) fn ordered_layers(
@@ -115,7 +115,7 @@ impl super::GpuState {
                 {
                     self.detach_overlay_surface();
                     state.webview_overlay.host =
-                        crate::state::webview_overlay::OverlayHostSlot::FailedThisEpisode;
+                        crate::state::pointer::webview_overlay::OverlayHostSlot::FailedThisEpisode;
                     tracing::warn!("WebView overlay bitmap failed, falling back to opaque: {e}");
                 }
                 #[cfg(not(windows))]
@@ -253,7 +253,7 @@ impl super::GpuState {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::state::webview_overlay::TargetKind;
+    use crate::state::pointer::webview_overlay::TargetKind;
 
     fn er(x: f32, y: f32, w: f32, h: f32) -> egui::Rect {
         egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(w, h))

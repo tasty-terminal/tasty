@@ -5,10 +5,10 @@
 //! 나머지 설정은 번호 오버레이와 같은 [`switch_target_for`]로 대상을 고른다.
 //! 사용자 포커스를 바꾸는 동작이므로 사용자 키 입력에서만 호출하며 release IPC에는 노출하지 않는다.
 
-use crate::runtime::engine_read::EngineRead;
+use crate::runtime::engine::engine_read::EngineRead;
 use winit::keyboard::{Key, ModifiersState};
 
-use crate::adapters::ui::switch_overlay::{SwitchTarget, switch_target_for};
+use crate::adapters::ui::overlays::switch_overlay::{SwitchTarget, switch_target_for};
 use crate::settings::KeybindingSettings;
 use tasty_key_match::matches_binding;
 
@@ -96,7 +96,7 @@ impl NumericSwitch {
         self,
         state: &mut crate::state::MainViewState,
         engine: &EngineRead<'_>,
-        target: &crate::state::command_target::CommandTarget,
+        target: &crate::state::focusing::command_target::CommandTarget,
     ) -> bool {
         use NumericAxis::*;
         use SwitchSlot::*;
@@ -142,7 +142,7 @@ pub(super) fn apply_numeric_key(
     kb: &KeybindingSettings,
     key: &Key,
     mods: ModifiersState,
-    target: &crate::state::command_target::CommandTarget,
+    target: &crate::state::focusing::command_target::CommandTarget,
 ) -> bool {
     NumericSwitch::capture(
         kb,
@@ -157,7 +157,7 @@ pub(super) fn apply_numeric_key(
 fn step_target_workspace(
     state: &mut crate::state::MainViewState,
     engine: &EngineRead<'_>,
-    target: &crate::state::command_target::CommandTarget,
+    target: &crate::state::focusing::command_target::CommandTarget,
     delta: isize,
 ) -> bool {
     target
@@ -170,7 +170,7 @@ fn step_target_workspace(
 fn step_target_category(
     state: &mut crate::state::MainViewState,
     engine: &EngineRead<'_>,
-    target: &crate::state::command_target::CommandTarget,
+    target: &crate::state::focusing::command_target::CommandTarget,
     delta: isize,
 ) -> bool {
     target

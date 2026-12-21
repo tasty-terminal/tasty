@@ -2,9 +2,9 @@
 //! Windows 는 대상과 관계없이 IME 를 허용하므로 이 판정을 읽지 않는다.
 
 use crate::adapters::ui::popup::PopupKeyboard;
-use crate::adapters::ui::popup::focus::PopupNode;
+use crate::adapters::ui::popup::key_input::focus::PopupNode;
 use crate::state::MainViewState;
-use crate::state::focus_node::FocusNode;
+use crate::state::focusing::focus_node::FocusNode;
 
 /// IME 허용을 정하는 대상. 창의 지금 포커스 노드에서 만든다(`ime_target`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

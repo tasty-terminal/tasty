@@ -3,7 +3,7 @@
 use tasty_type_appearance::theme::Theme;
 use tasty_ui_widgets::{Button, ButtonVariant, ControlSize};
 
-use crate::adapters::ui::icons;
+use crate::adapters::ui::chrome::icons;
 
 use super::paint::glyph_at;
 

@@ -78,7 +78,7 @@ impl JournalApplication {
     pub(crate) fn unresolved_remote_anchor<'a>(
         &self,
         ticket: u64,
-        engines: impl IntoIterator<Item = crate::runtime::engine_access::EngineRef<'a>>,
+        engines: impl IntoIterator<Item = crate::runtime::engine::engine_access::EngineRef<'a>>,
     ) -> String {
         let Some(pending) = self.commands.pending.get(&ticket) else {
             return "workspace not found".into();
@@ -328,7 +328,7 @@ impl JournalApplication {
 /// 원격 kind 변환의 cwd. 명시 cwd가 먼저다. 기준이 없으면 이 서버의 설정으로 변환할 surface의 cwd를 잇고
 /// (fallback), 명시한 기준이 있으면 그 기준의 cwd를 로컬 규칙(`local_surface_cwd`)으로 잇는다.
 pub(super) fn convert_cwd(
-    engine: &crate::runtime::engine_access::EngineRef<'_>,
+    engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
     surface: u32,
     cwd: Option<&str>,
     inherit_cwd: Option<&InheritCwd>,
@@ -390,7 +390,7 @@ pub(super) fn check_inherit_cwd(
 
 /// 원격 파일을 여는 변환은 원격 호스트가 경로를 검사한다. 실패하면 원래 문서를 유지한다.
 fn missing_document_file(
-    registry: &crate::runtime::surface_registry::SurfaceKindRegistry,
+    registry: &crate::runtime::surfaces::surface_registry::SurfaceKindRegistry,
     surface_kind: &str,
     params: &serde_json::Value,
 ) -> Option<String> {
@@ -440,7 +440,7 @@ pub(super) fn workspace_closed(response: &JsonRpcResponse) -> Option<bool> {
 pub(crate) fn deliver_result(
     remote: RemoteReply,
     response: JsonRpcResponse,
-    engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+    engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>,
     plugins: Option<&mut crate::plugin::PluginManager>,
     hub: &StreamHub,
 ) {
@@ -633,7 +633,7 @@ mod correlation_tests {
 
     #[test]
     fn remote_conversion_checks_the_live_document_declaration() {
-        use crate::runtime::surface_registry::{
+        use crate::runtime::surfaces::surface_registry::{
             KindSource, PresetFieldInput, PresetFieldSpec, PresetFieldTarget, SurfaceKindRegistry,
             test_definition,
         };

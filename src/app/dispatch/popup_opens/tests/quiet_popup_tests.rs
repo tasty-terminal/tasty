@@ -2,9 +2,9 @@
 //! 열기·그리기·앞으로 올리기는 앱과 같은 함수를 거친다.
 
 use super::*;
-use crate::adapters::ui::popup::focus::PopupNode;
+use crate::adapters::ui::chrome::sidebar::full::webview_notice_cards;
+use crate::adapters::ui::popup::key_input::focus::PopupNode;
 use crate::adapters::ui::popup::{PopupScope, PopupState};
-use crate::adapters::ui::sidebar::full::webview_notice_cards;
 use crate::app::dispatch::plugin_popup_events::drain_plugin_popup_events;
 
 fn decl(fields: serde_json::Value) -> tasty_plugin_protocol::popup_decl::PopupDecl {
@@ -24,7 +24,7 @@ fn decl(fields: serde_json::Value) -> tasty_plugin_protocol::popup_decl::PopupDe
 fn open(
     mgr: &mut PluginManager,
     state: &mut MainViewState,
-    session: &mut crate::runtime::engine_session::EngineSession,
+    session: &mut crate::runtime::engine::engine_session::EngineSession,
     popup: &str,
     keyboard: &str,
 ) -> u64 {
@@ -35,7 +35,7 @@ fn open(
 fn open_declared(
     mgr: &mut PluginManager,
     state: &mut MainViewState,
-    session: &mut crate::runtime::engine_session::EngineSession,
+    session: &mut crate::runtime::engine::engine_session::EngineSession,
     popup: &str,
     fields: serde_json::Value,
     target_surface: Option<u32>,
@@ -142,7 +142,7 @@ fn assert_hole_or_target(state: &MainViewState, id: u64, hole: Option<f32>, case
         .collect();
     let expected = hole.map(|border| {
         // 구멍은 egui가 그리는 픽셀 경계에 맞춘 상자에서 시작한다.
-        let painted = crate::state::webview_overlay::painted_box(rect, 1.0).expand(border);
+        let painted = crate::state::pointer::webview_overlay::painted_box(rect, 1.0).expand(border);
         (
             painted.min.x,
             painted.min.y,
@@ -280,7 +280,7 @@ fn all_hole_edges(
         height: crate::model::PhysicalPx(4000.0),
     };
     let cards = webview_notice_cards(&state, ppp);
-    let holes = crate::state::webview_edges::notice_clip_holes(page, &cards);
+    let holes = crate::state::pointer::webview_edges::notice_clip_holes(page, &cards);
     let edges = holes.iter().map(|hole| {
         let (left, top) = (hole.x + page.x, hole.y + page.y);
         [left.0, top.0, (left + hole.width).0, (top + hole.height).0]

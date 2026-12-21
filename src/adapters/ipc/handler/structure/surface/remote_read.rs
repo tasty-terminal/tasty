@@ -8,7 +8,7 @@
 use serde_json::Value;
 use tasty_ipc::protocol::JsonRpcResponse;
 
-use crate::runtime::engine_access::EngineMut;
+use crate::runtime::engine::engine_access::EngineMut;
 
 pub(crate) fn screen_text(
     #[cfg_attr(

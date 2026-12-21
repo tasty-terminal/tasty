@@ -1190,11 +1190,11 @@ mod tests {
         use tasty_ui_widgets::workflow_kind_icon as kind_icon;
         assert_eq!(
             kind_icon("agent").uri,
-            crate::adapters::ui::icons::AGENT.uri
+            crate::adapters::ui::chrome::icons::AGENT.uri
         );
         assert_eq!(
             kind_icon("unknown").uri,
-            crate::adapters::ui::icons::TERM.uri
+            crate::adapters::ui::chrome::icons::TERM.uri
         );
     }
 

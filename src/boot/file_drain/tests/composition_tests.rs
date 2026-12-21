@@ -3,7 +3,7 @@ use crate::app::{
     App, plugins::plugin_file_lifecycle::shutdown_tests as cases,
     preset_shutdown_tests::make_headless,
 };
-use crate::runtime::engine_session::EngineSession;
+use crate::runtime::engine::engine_session::EngineSession;
 
 pub(in crate::boot) fn engine(app: &App) -> EngineSession {
     cases::shared_engine(app)

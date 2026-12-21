@@ -12,7 +12,7 @@ use crate::core::PendingMarkdownContentForward;
 /// 로컬 mirror surface ID로 원문을 요청한다. 원격 ID 변환은 attach 세션 매핑을 사용한다.
 /// 대상 세션이 없으면 App의 요청 처리 단계에서 플러그인에 ok:false 결과를 보낸다.
 pub fn handle_content_request(
-    engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+    engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>,
     id: serde_json::Value,
     params: &serde_json::Value,
     caller: &tasty_ipc::caller::CallerContext,
@@ -63,7 +63,7 @@ pub fn handle_content_request(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::runtime::surface_registry::KindCapabilities;
+    use crate::runtime::surfaces::surface_registry::KindCapabilities;
     use tasty_ipc::caller::CallerContext;
 
     fn plugin(id: &str) -> CallerContext {
@@ -74,7 +74,7 @@ mod tests {
 
     /// 로컬 mirror 문서 surface `id`를 `owner` plugin 소유로 둔다.
     fn document(
-        engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+        engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>,
         id: u32,
         owner: &str,
         mirror_content: bool,
@@ -96,7 +96,7 @@ mod tests {
     fn content_request_queues_and_returns_nonzero_request_id() {
         let waker: tasty_terminal::Waker = std::sync::Arc::new(|| {});
         let mut engine_session =
-            crate::runtime::engine_session::EngineSession::new(80, 24, waker).unwrap();
+            crate::runtime::engine::engine_session::EngineSession::new(80, 24, waker).unwrap();
         let mut engine = engine_session.borrow_mut();
         let resp = handle_content_request(
             &mut engine,
@@ -134,7 +134,7 @@ mod tests {
     fn content_request_carries_the_agent_origin() {
         let waker: tasty_terminal::Waker = std::sync::Arc::new(|| {});
         let mut engine_session =
-            crate::runtime::engine_session::EngineSession::new(80, 24, waker).unwrap();
+            crate::runtime::engine::engine_session::EngineSession::new(80, 24, waker).unwrap();
         let mut engine = engine_session.borrow_mut();
         let resp = handle_content_request(
             &mut engine,
@@ -150,7 +150,7 @@ mod tests {
     fn automatic_and_agent_fetches_are_not_user_waits() {
         let waker: tasty_terminal::Waker = std::sync::Arc::new(|| {});
         let mut session =
-            crate::runtime::engine_session::EngineSession::new(80, 24, waker).unwrap();
+            crate::runtime::engine::engine_session::EngineSession::new(80, 24, waker).unwrap();
         let mut engine = session.borrow_mut();
         document(&mut engine, 7, "com.example.notes", true);
         for (params, expected) in [
@@ -188,7 +188,7 @@ mod tests {
     fn malformed_params_return_invalid_params_without_panicking_or_enqueueing() {
         let waker: tasty_terminal::Waker = std::sync::Arc::new(|| {});
         let mut session =
-            crate::runtime::engine_session::EngineSession::new(80, 24, waker).unwrap();
+            crate::runtime::engine::engine_session::EngineSession::new(80, 24, waker).unwrap();
         let mut engine = session.borrow_mut();
         for params in [
             json!(null),
@@ -227,7 +227,7 @@ mod tests {
     fn content_request_without_surface_id_is_invalid_params() {
         let waker: tasty_terminal::Waker = std::sync::Arc::new(|| {});
         let mut engine_session =
-            crate::runtime::engine_session::EngineSession::new(80, 24, waker).unwrap();
+            crate::runtime::engine::engine_session::EngineSession::new(80, 24, waker).unwrap();
         let mut engine = engine_session.borrow_mut();
         let resp =
             handle_content_request(&mut engine, json!(1), &json!({}), &CallerContext::local());
@@ -246,7 +246,7 @@ mod tests {
     fn only_the_owner_of_a_content_document_starts_a_user_wait() {
         let waker: tasty_terminal::Waker = std::sync::Arc::new(|| {});
         let mut session =
-            crate::runtime::engine_session::EngineSession::new(80, 24, waker).unwrap();
+            crate::runtime::engine::engine_session::EngineSession::new(80, 24, waker).unwrap();
         let mut engine = session.borrow_mut();
         document(&mut engine, 7, "com.example.notes", true);
         document(&mut engine, 8, "com.example.notes", false);

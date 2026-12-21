@@ -2,7 +2,7 @@
 
 use crate::app::App;
 use crate::plugin::PluginManager;
-use crate::runtime::engine_access::EngineMut;
+use crate::runtime::engine::engine_access::EngineMut;
 use crate::state::MainViewState;
 
 impl App {
@@ -22,7 +22,8 @@ pub(crate) fn open_pending_popups<'a>(
 ) {
     for (state, engine) in sessions {
         // 생성이 끝난 초안에 걸어 둔 명령을 먼저 실행해 그 팝업 요청도 이번에 연다.
-        let notices = crate::adapters::ui::tools_menu::run_deferred_tools(state, &engine.read());
+        let notices =
+            crate::adapters::ui::menus::tools_menu::run_deferred_tools(state, &engine.read());
         let drained = std::mem::take(&mut state.pending_popup_opens);
         let Some(mgr) = mgr.as_deref_mut() else {
             continue;

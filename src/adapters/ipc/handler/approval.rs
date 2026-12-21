@@ -202,7 +202,7 @@ pub(crate) fn publish_capability_elevation_at(
 pub(crate) fn publish_capability_elevation(
     core: &mut crate::app::services::AppServices,
     window: &mut crate::ipc::request_scope::GateScope,
-    engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+    engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>,
     agent_id: &str,
     method: &str,
     permission: &str,

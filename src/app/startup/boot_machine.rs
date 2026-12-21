@@ -180,7 +180,7 @@ impl App {
         let font = gpu
             .is_none()
             .then(|| crate::gpu::BootFont::for_window(&window, &settings.appearance));
-        let layout = crate::adapters::ui::bay::boot_layout(&settings);
+        let layout = crate::adapters::ui::chrome::bay::boot_layout(&settings);
         let (cols, rows) = match (&gpu, &font) {
             (Some(gpu), _) => crate::app::startup::window_lifecycle::boot_grid_size(gpu, &layout),
             (_, Some(font)) => font.grid(&window, &layout),
@@ -327,7 +327,7 @@ impl App {
         let mut work = self.state.boot.take().expect("native bootstrap");
         work.grid(super::super::startup::window_lifecycle::boot_grid_size(
             &boot.gpu,
-            &crate::adapters::ui::bay::boot_layout(&work.progress.settings),
+            &crate::adapters::ui::chrome::bay::boot_layout(&work.progress.settings),
         ));
         work.advance(
             &mut self.engines.sessions,
@@ -376,7 +376,7 @@ impl App {
         &mut self,
     ) -> Result<
         Option<(
-            crate::runtime::engine_session::EngineSession,
+            crate::runtime::engine::engine_session::EngineSession,
             crate::plugin::PluginManager,
         )>,
         (),
@@ -404,7 +404,7 @@ impl App {
         boot: BootResources,
         progress: BootProgress,
         effects: Vec<(
-            crate::runtime::engine_session::EngineId,
+            crate::runtime::engine::engine_session::EngineId,
             crate::ipc::request_scope::RequestOutputs,
         )>,
         event_loop: &ActiveEventLoop,
@@ -531,9 +531,9 @@ impl App {
         invalid_theme_name: Option<String>,
     ) {
         if let Some(invalid) = invalid_theme_name {
-            crate::adapters::ui::info_modal::show_info_modal(
+            crate::adapters::ui::notices::info_modal::show_info_modal(
                 state,
-                crate::adapters::ui::info_modal::InfoModal {
+                crate::adapters::ui::notices::info_modal::InfoModal {
                     review: None,
                     title: crate::i18n::t("theme_error.title").to_string(),
                     body: crate::i18n::t_fmt("theme_error.body", &invalid),
@@ -554,9 +554,9 @@ impl App {
         if !crate::macos_permissions::wants_permission_notice() {
             return;
         }
-        crate::adapters::ui::info_modal::show_info_modal(
+        crate::adapters::ui::notices::info_modal::show_info_modal(
             state,
-            crate::adapters::ui::info_modal::InfoModal {
+            crate::adapters::ui::notices::info_modal::InfoModal {
                 review: None,
                 title: crate::i18n::t("macos_permissions.notice.title").to_string(),
                 body: crate::macos_permissions::permission_notice_body(
@@ -654,7 +654,7 @@ impl App {
                         );
                         work.grid(super::super::startup::window_lifecycle::boot_grid_for_size(
                             &boot.gpu,
-                            &crate::adapters::ui::bay::boot_layout(&work.progress.settings),
+                            &crate::adapters::ui::chrome::bay::boot_layout(&work.progress.settings),
                             accepted,
                         ));
                     }
@@ -680,15 +680,16 @@ impl App {
 
 /// 권한 안내 모달에 붙는 버튼. 시스템 설정이 아니라 Tasty의 권한 화면으로 보낸다.
 #[cfg(all(target_os = "macos", feature = "gui"))]
-fn permission_notice_buttons() -> Vec<crate::adapters::ui::info_modal::InfoModalButton> {
-    vec![crate::adapters::ui::info_modal::InfoModalButton {
+fn permission_notice_buttons() -> Vec<crate::adapters::ui::notices::info_modal::InfoModalButton> {
+    vec![crate::adapters::ui::notices::info_modal::InfoModalButton {
         label: crate::i18n::t("macos_permissions.notice.open_settings").to_string(),
-        action: crate::adapters::ui::info_modal::InfoModalButtonAction::OpenPermissionSettings,
+        action:
+            crate::adapters::ui::notices::info_modal::InfoModalButtonAction::OpenPermissionSettings,
     }]
 }
 
 #[cfg(not(all(target_os = "macos", feature = "gui")))]
-fn permission_notice_buttons() -> Vec<crate::adapters::ui::info_modal::InfoModalButton> {
+fn permission_notice_buttons() -> Vec<crate::adapters::ui::notices::info_modal::InfoModalButton> {
     Vec::new()
 }
 

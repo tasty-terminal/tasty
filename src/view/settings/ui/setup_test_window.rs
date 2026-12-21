@@ -75,7 +75,8 @@ impl Window {
         mut events: Vec<egui::Event>,
     ) -> (egui::FullOutput, Option<bool>) {
         // 설정 창처럼 이 프레임의 키 주인을 먼저 정하고 Esc를 그 팝업에 넘긴다.
-        let record = crate::adapters::ui::popup::window_keys::WindowFocusRecord::read(&self.ctx);
+        let record =
+            crate::adapters::ui::popup::key_input::window_keys::WindowFocusRecord::read(&self.ctx);
         let owner = self.state.popups.window_key_owner(&self.ctx, record);
         self.state
             .popups

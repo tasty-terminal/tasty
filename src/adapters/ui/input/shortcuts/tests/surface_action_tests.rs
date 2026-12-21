@@ -3,7 +3,7 @@
 use super::{
     PaletteRun, Received, hold_for_draft, run_held_action, run_palette_action, run_received_key,
 };
-use crate::adapters::ui::tools_menu::run_deferred_tools;
+use crate::adapters::ui::menus::tools_menu::run_deferred_tools;
 use crate::intent::Intent;
 use crate::intent::RefreshTrigger::Shortcut;
 use crate::state::attach_pending::deferred::{CommandSurfaceTarget, settle_first_created};
@@ -129,7 +129,7 @@ fn a_held_action_is_not_run_on_a_surface_of_another_kind() {
 /// 한 workspace 에 터미널 탭 둘(surface 11, 12).
 pub(crate) fn two_tabs() -> (
     crate::state::MainViewState,
-    crate::runtime::engine_session::EngineSession,
+    crate::runtime::engine::engine_session::EngineSession,
 ) {
     use tasty_core::{DomainEvent as E, SurfaceSpec};
     let mut events = vec![
@@ -250,21 +250,24 @@ fn a_palette_action_for_another_kind_does_not_follow_a_later_focus() {
 /// html 탭 하나(surface 1).
 fn html_tab() -> (
     crate::state::MainViewState,
-    crate::runtime::engine_session::EngineSession,
+    crate::runtime::engine::engine_session::EngineSession,
 ) {
     webview_tab(
         "html",
-        crate::runtime::surface_registry::KindCapabilities::fixture("html", "com.tasty.html"),
+        crate::runtime::surfaces::surface_registry::KindCapabilities::fixture(
+            "html",
+            "com.tasty.html",
+        ),
     )
 }
 
 /// WebView kind `kind` 의 탭 하나(surface 1). 그 surface 는 `capabilities` 를 싣는다.
 fn webview_tab(
     kind: &'static str,
-    capabilities: crate::runtime::surface_registry::KindCapabilities,
+    capabilities: crate::runtime::surfaces::surface_registry::KindCapabilities,
 ) -> (
     crate::state::MainViewState,
-    crate::runtime::engine_session::EngineSession,
+    crate::runtime::engine::engine_session::EngineSession,
 ) {
     use tasty_core::{DomainEvent as E, SurfaceSpec};
     let model = crate::state::tests::test_model(vec![
@@ -329,7 +332,7 @@ fn a_palette_address_focus_on_html_goes_to_its_address_band() {
 /// 띠를 끈 html 은 받지 않는다.
 #[test]
 fn the_address_focus_follows_the_declared_address_band() {
-    use crate::runtime::surface_registry::KindCapabilities;
+    use crate::runtime::surfaces::surface_registry::KindCapabilities;
     for (kind, address_band) in [("web", true), ("html", false)] {
         let capabilities = KindCapabilities {
             address_band,
@@ -931,7 +934,7 @@ fn a_webview_key_with_a_host_command_runs_only_the_global_shortcut() {
 /// html 이 아니어도 그 surface 의 띠에 포커스를 요청한다.
 #[test]
 fn a_webview_address_key_follows_the_declared_address_band() {
-    use crate::runtime::surface_registry::KindCapabilities;
+    use crate::runtime::surfaces::surface_registry::KindCapabilities;
     use winit::keyboard::{Key, ModifiersState, NamedKey};
     let capabilities = KindCapabilities {
         address_band: true,

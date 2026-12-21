@@ -2,11 +2,11 @@
 //! surface 12 (S) on the right, under one pane split.
 use super::*;
 use crate::adapters::ui::popup::PopupScope;
-use crate::adapters::ui::popup::command_palette::COMMAND_PALETTE_POPUP_ID;
+use crate::adapters::ui::popup::kinds::command_palette::COMMAND_PALETTE_POPUP_ID;
 use crate::intent::OpenRequest;
 use crate::model::{PhysicalPx, PhysicalRect};
-use crate::runtime::engine_session::EngineSession;
-use crate::state::popup_pointer::PointerLayer;
+use crate::runtime::engine::engine_session::EngineSession;
+use crate::state::pointer::popup_pointer::PointerLayer;
 
 fn two_panes() -> (MainViewState, EngineSession) {
     use tasty_core::{DomainEvent as E, SurfaceSpec};
@@ -184,7 +184,7 @@ fn a_release_goes_to_the_press_node_not_the_sibling_under_the_pointer() {
     let (mut state, session) = two_panes();
     let engine = session.read();
     let t = leaf(&engine, 11);
-    let mut grabs = crate::state::pointer_grabs::PointerGrabs::default();
+    let mut grabs = crate::state::pointer::pointer_grabs::PointerGrabs::default();
     grabs.hold_node(winit::event::MouseButton::Left, PointerHit::Surface(t));
     let from = grabs.node_of(winit::event::MouseButton::Left).unwrap();
     let facts = facts(&engine, &state, false);

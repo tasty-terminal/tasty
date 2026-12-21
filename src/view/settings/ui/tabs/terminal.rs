@@ -1,7 +1,7 @@
 use tasty_ui_widgets::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Input};
 
 use super::choice::{Choice, choice_select};
-use crate::adapters::ui::icons;
+use crate::adapters::ui::chrome::icons;
 use crate::i18n::t;
 use crate::settings::Settings;
 use tasty_settings::ShellPathStatus;

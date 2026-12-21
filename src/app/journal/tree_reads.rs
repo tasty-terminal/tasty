@@ -1,8 +1,8 @@
 //! Join live view snapshots to saved layouts by stream, never by workspace name or focus.
 use super::*;
 use crate::app::event::IpcCompletion;
-use crate::runtime::journal_product::LayoutCut;
-use crate::runtime::layout_stream::LayoutStream;
+use crate::runtime::journaling::journal_product::LayoutCut;
+use crate::runtime::journaling::layout_stream::LayoutStream;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 

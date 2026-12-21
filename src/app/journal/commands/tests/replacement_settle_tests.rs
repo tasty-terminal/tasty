@@ -6,7 +6,7 @@
 use super::*;
 use crate::plugin_bridge::host_cmd::HostCmd;
 use crate::plugin_bridge::remote_surface::RemoteSurface;
-use crate::runtime::effect_runner::{INSTALL_FAULT, InstallFault};
+use crate::runtime::journaling::effect_runner::{INSTALL_FAULT, InstallFault};
 
 const PLUGIN: &str = "com.test.replacement-settle";
 
@@ -161,7 +161,8 @@ fn a_failure_after_the_swap_withdraws_the_candidate_and_marks_only_its_target() 
         "neither the retired owner nor the withdrawn candidate is live"
     );
     assert!(
-        crate::runtime::surface_restorer::recovery_blocked_reason(&session, surface).is_some(),
+        crate::runtime::surfaces::surface_restorer::recovery_blocked_reason(&session, surface)
+            .is_some(),
         "the target whose owner is gone is shown as unavailable"
     );
     assert_eq!(
@@ -535,7 +536,8 @@ fn release_engine_keeping(
     let until = Instant::now() + std::time::Duration::from_secs(10);
     // holds_by_every 로 바꾸지 않는다. 완료는 poll_engine_release 의 반환값으로만 보이고 그 poll 은 소유자
     // 회수를 함께 진행해, 기한 뒤 진행 없이 관측할 저장 상태가 없다.
-    while !crate::runtime::resource_retirement::poll_engine_release(&mut session, None) {
+    while !crate::runtime::journaling::resource_retirement::poll_engine_release(&mut session, None)
+    {
         assert!(
             Instant::now() < until,
             "the engine release never finishes while an unreturned adoption exists: {}",
@@ -639,7 +641,8 @@ fn released_engine_leaves_only_a_childless_unreturned_root() {
     assert!(journal.release_halted_resources(&mut session, None));
     let until = Instant::now() + std::time::Duration::from_secs(10);
     // The release finishes only through poll_engine_release, which also advances the owner reclaim.
-    while !crate::runtime::resource_retirement::poll_engine_release(&mut session, None) {
+    while !crate::runtime::journaling::resource_retirement::poll_engine_release(&mut session, None)
+    {
         assert!(Instant::now() < until, "the engine release never finishes");
         tasty_utils::time::sleep(std::time::Duration::from_millis(10));
     }
@@ -650,7 +653,11 @@ fn released_engine_leaves_only_a_childless_unreturned_root() {
         .insert_pending(other)
         .unwrap_or_else(|_| panic!("the registry has no other pending engine"));
     let window = winit::window::WindowId::from(1u64);
-    engines.attach_window(window, other, crate::state::focus_node::WindowFocus::new());
+    engines.attach_window(
+        window,
+        other,
+        crate::state::focusing::focus_node::WindowFocus::new(),
+    );
     let other_paths = |engines: &EngineRegistry| -> Vec<(tasty_core::TreePath, RootId)> {
         let core = &engines.get(other).expect("windowed engine").core;
         core.workspaces()
@@ -674,7 +681,10 @@ fn released_engine_leaves_only_a_childless_unreturned_root() {
     drop(engines.finish_retiring(id).expect("released owner"));
 
     assert_eq!(engines.unreturned_process_ids(), vec![Some(pid)]);
-    let roots: Vec<(RootId, Option<crate::runtime::engine_session::EngineId>)> = engines
+    let roots: Vec<(
+        RootId,
+        Option<crate::runtime::engine::engine_session::EngineId>,
+    )> = engines
         .roots()
         .map(|(root, session)| (root, session.map(|session| session.id)))
         .collect();
@@ -811,7 +821,7 @@ fn a_held_private_candidate_keeps_its_sent_installation_waiting() {
 fn settle_child_save(
     journal: &mut JournalApplication,
     session: &mut EngineSession,
-    ticket: &crate::runtime::child_terminal::Ticket,
+    ticket: &crate::runtime::terminals::child_terminal::Ticket,
 ) {
     let mut stall = StallBudget::new(journal);
     loop {
@@ -829,7 +839,7 @@ fn settle_child_save(
 /// 준 설치만 그 값으로 덮어 파일에 쓴다.
 #[test]
 fn a_cwd_respawn_install_keeps_a_nickname_set_after_preparation_unless_named() {
-    use crate::runtime::child_terminal::{ChildEntry, ParentKey};
+    use crate::runtime::terminals::child_terminal::{ChildEntry, ParentKey};
     let _home = crate::test_support::TastyHomeGuard::new();
     let (mut session, mut journal) = boot();
     let parent = terminal_workspace(&mut journal, &mut session);
@@ -924,7 +934,7 @@ fn a_cwd_respawn_install_keeps_a_nickname_set_after_preparation_unless_named() {
 /// 필드 차이로만 옮기면 차이가 비어 old를 쓰지 않고 new가 남는다.
 #[test]
 fn a_cwd_respawn_naming_the_saved_nickname_wins_over_an_earlier_pending_set_nickname() {
-    use crate::runtime::child_terminal::{ChildEntry, ParentKey};
+    use crate::runtime::terminals::child_terminal::{ChildEntry, ParentKey};
     let _home = crate::test_support::TastyHomeGuard::new();
     let (mut session, mut journal) = boot();
     let parent = terminal_workspace(&mut journal, &mut session);
@@ -991,7 +1001,7 @@ fn a_cwd_respawn_naming_the_saved_nickname_wins_over_an_earlier_pending_set_nick
 
 /// 부모 surface에 nickname `old`로 저장된 자식 하나를 두고 (부모, 자식 surface)를 돌려준다.
 fn child_named_old(journal: &mut JournalApplication, session: &mut EngineSession) -> (u32, u32) {
-    use crate::runtime::child_terminal::ChildEntry;
+    use crate::runtime::terminals::child_terminal::ChildEntry;
     let parent = terminal_workspace(journal, session);
     let child = terminal_workspace(journal, session);
     session.runtime.child_terminals.register_child(
@@ -1026,7 +1036,7 @@ fn settled_nickname(
     session: &mut EngineSession,
     parent: u32,
 ) -> (Option<String>, Option<String>) {
-    use crate::runtime::child_terminal::ParentKey;
+    use crate::runtime::terminals::child_terminal::ParentKey;
     let flush = session.runtime.child_terminals.submit().expect("admitted");
     settle_child_save(journal, session, &flush);
     let shown = session
@@ -1052,7 +1062,7 @@ fn settled_nickname(
 /// 접수하면, 실패한 temp는 조회 값에도 이후 저장에도 남지 않고 final이 남는다.
 #[test]
 fn a_failed_respawn_nickname_does_not_return_over_a_later_cwd_respawn_nickname() {
-    use crate::runtime::child_terminal::ParentKey;
+    use crate::runtime::terminals::child_terminal::ParentKey;
     let _home = crate::test_support::TastyHomeGuard::new();
     let (mut session, mut journal) = boot();
     let (parent, _) = child_named_old(&mut journal, &mut session);
@@ -1093,7 +1103,7 @@ fn a_failed_respawn_nickname_does_not_return_over_a_later_cwd_respawn_nickname()
 /// 접수하면, 두 저장이 모두 성공한 뒤 요청 순서대로 뒤에 명시한 old가 남는다.
 #[test]
 fn a_respawn_naming_the_saved_nickname_wins_over_an_earlier_pending_set_nickname() {
-    use crate::runtime::child_terminal::ParentKey;
+    use crate::runtime::terminals::child_terminal::ParentKey;
     let _home = crate::test_support::TastyHomeGuard::new();
     let (mut session, mut journal) = boot();
     let (parent, child) = child_named_old(&mut journal, &mut session);

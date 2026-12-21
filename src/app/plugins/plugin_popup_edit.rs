@@ -17,7 +17,7 @@ use super::super::frame::edit_key_replay::ReplayStep;
 use crate::adapters::ui::input::edit_key::EditKey;
 use crate::plugin::PluginManager;
 use crate::plugin::manager::{PluginCopyTarget, PluginEditRequest};
-use crate::view::main::plugin_popup_keys::PluginEditAsk;
+use crate::view::main::keys::plugin_popup_keys::PluginEditAsk;
 
 /// 창 view가 남긴 플러그인 편집을 어떻게 처리할지.
 #[derive(Debug)]

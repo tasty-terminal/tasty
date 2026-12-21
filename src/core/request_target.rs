@@ -19,7 +19,7 @@ pub(crate) enum Kind {
     Category,
 }
 
-use crate::runtime::engine_access::EngineRef;
+use crate::runtime::engine::engine_access::EngineRef;
 
 impl Kind {
     pub(crate) fn label(self) -> &'static str {
@@ -501,7 +501,8 @@ mod tests {
         use crate::hook_runtime::global::HookCondition;
         let waker: tasty_terminal::Waker = std::sync::Arc::new(|| {});
         let mut engine_session =
-            crate::runtime::engine_session::EngineSession::new(80, 24, waker).expect("engine");
+            crate::runtime::engine::engine_session::EngineSession::new(80, 24, waker)
+                .expect("engine");
         let engine = engine_session.borrow_mut();
         let id = engine.hooks.add_global_hook(
             HookCondition::Interval(std::time::Duration::from_secs(60)),
@@ -531,12 +532,13 @@ mod tests {
     fn an_engine_owns_the_pty_ids_it_reclaimed_but_not_unknown_ones() {
         let waker: tasty_terminal::Waker = std::sync::Arc::new(|| {});
         let mut engine_session =
-            crate::runtime::engine_session::EngineSession::new(80, 24, waker).expect("engine");
+            crate::runtime::engine::engine_session::EngineSession::new(80, 24, waker)
+                .expect("engine");
         let engine = engine_session.borrow_mut();
-        let base = crate::runtime::terminal_store::PTY_ID_BASE;
+        let base = crate::runtime::terminals::terminal_store::PTY_ID_BASE;
         engine.runtime.terminals.record_reclaim(
             base + 3,
-            crate::runtime::terminal_store::PtyReclaimReason::IdleTimeout {
+            crate::runtime::terminals::terminal_store::PtyReclaimReason::IdleTimeout {
                 timeout: std::time::Duration::from_secs(5),
             },
         );

@@ -3,12 +3,12 @@
 //! `webview_sync::webview_binding_current`(시험은 그 결과를 `bound` 로 넘긴다)가 거른다. 장면은 왼쪽 pane 에 A(11),
 //! 오른쪽 pane 에 탭 두 개 B(12, 표시)·C(13)이고, A 범위 검색 바가 포커스를 가진다.
 
+use crate::adapters::ui::chrome::search_bar::SEARCH_BAR_POPUP_ID;
 use crate::adapters::ui::popup::PopupScope;
-use crate::adapters::ui::popup::focus::PopupNode;
-use crate::adapters::ui::search_bar::SEARCH_BAR_POPUP_ID;
+use crate::adapters::ui::popup::key_input::focus::PopupNode;
 use crate::host_api::webview::keys::{WebViewKeyBridge, WebViewKeySink};
 use crate::state::MainViewState;
-use crate::state::focus_node::FocusNode;
+use crate::state::focusing::focus_node::FocusNode;
 
 const A: u32 = 11;
 const B: u32 = 12;
@@ -17,7 +17,7 @@ const RIGHT_PANE: u32 = 2;
 
 fn scene() -> (
     MainViewState,
-    crate::runtime::engine_session::EngineSession,
+    crate::runtime::engine::engine_session::EngineSession,
     PopupNode,
 ) {
     use tasty_core::{DomainEvent as E, SurfaceSpec};

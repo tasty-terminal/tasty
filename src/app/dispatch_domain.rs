@@ -20,11 +20,11 @@ use crate::view::ui::View as _;
 /// 창 View와 MainViewState는 처리 시점에 [`resolve`](crate::app::window_access::EngineScanMut::resolve)로 찾는다.
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum DispatchSource {
-    Engine(crate::runtime::engine_session::EngineId),
+    Engine(crate::runtime::engine::engine_session::EngineId),
 }
 
 impl DispatchSource {
-    pub(crate) fn engine(self) -> crate::runtime::engine_session::EngineId {
+    pub(crate) fn engine(self) -> crate::runtime::engine::engine_session::EngineId {
         let Self::Engine(id) = self;
         id
     }
@@ -313,7 +313,7 @@ impl App {
     /// journal 완료 뒤 요청한 창에서 이어 할 일. 창이 없는 engine이면 없다.
     fn view_continuation(
         &mut self,
-        id: crate::runtime::engine_session::EngineId,
+        id: crate::runtime::engine::engine_session::EngineId,
         after_create: Option<crate::intent::CreateFollowup>,
         tutorial_preparation: Option<std::sync::Weak<()>>,
     ) -> Option<crate::app::journal::commands::IntentViewContinuation> {
@@ -719,7 +719,7 @@ impl App {
                     );
                     return;
                 };
-                changes.push(crate::runtime::journal_product::StreamCommand {
+                changes.push(crate::runtime::journaling::journal_product::StreamCommand {
                     stream: binding.stream.clone(),
                     command: tasty_core::StructuralCommand::ResetCategories,
                 });
@@ -866,7 +866,7 @@ impl App {
     /// 서로 다른 호스트 사건은 `merge: Separate`로 넣어 앞 알림과 합치지 않는다.
     pub(crate) fn cascade_notification_pushed(
         &mut self,
-        destination: crate::runtime::engine_session::EngineId,
+        destination: crate::runtime::engine::engine_session::EngineId,
         push: crate::app::command::NotificationPush,
     ) {
         let crate::app::command::NotificationPush {

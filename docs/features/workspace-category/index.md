@@ -3,7 +3,7 @@
 - **Status**: Done
 - **주체**: AI Agent (CRUD·소속 변경, IPC/CLI 양면) · 로컬 사용자 (사이드바 그룹·전환·생성/이름변경/삭제, 토글 on 시)
 - **설계**: [포커스 정책 (운영 상세)](../../design/policies/focus.md)
-- **코드**: `crates/tasty-model/src/layout/workspace_category.rs`, journal category 입력 해석 `src/app/journal/commands/category.rs`, 순수 구조 판단 `crates/tasty-core/src/command.rs`, legacy schema `src/core/layout_persistence/schema.rs`, `src/adapters/ipc/handler/structure/workspace_category.rs`, `crates/tasty-cli/src/commands/workspace_category.rs`, `src/adapters/ui/popup/preset_apply.rs` 및 preset 입력 준비 `src/runtime/preset_plan.rs`.
+- **코드**: `crates/tasty-model/src/layout/workspace_category.rs`, journal category 입력 해석 `src/app/journal/commands/category.rs`, 순수 구조 판단 `crates/tasty-core/src/command.rs`, legacy schema `src/core/layout_persistence/schema.rs`, `src/adapters/ipc/handler/structure/workspace_category.rs`, `crates/tasty-cli/src/commands/workspace_category.rs`, `src/adapters/ui/popup/kinds/preset_apply.rs` 및 preset 입력 준비 `src/runtime/preset_plan.rs`.
 - **화면**: 설정 토글 on 시 사이드바가 카테고리 섹션으로 그룹 렌더. 확장 사이드바는 밴드형 헤더(bg-app 면 + 상/하 hairline, chevron+대문자 캡스 라벨(secondary)+우측 워크스페이스 카운트, 접힘 토글)+소속 행. 우클릭 컨텍스트 메뉴(헤더/배경/행)로 생성/이름변경/삭제/카테고리 이동. 드래그로 다른 카테고리 이동. **카테고리 modifier 조합(`category_switch_modifier`, 기본 Ctrl+Shift) 홀드** 시 카테고리 헤더 우측에 숫자 키캡이 뜨고, 숫자로 그 카테고리로 전환한다. 갤러리 specimen: Layouts › Sidebar(그룹), Overlays › Workspace categories(다이얼로그), Overlays › Switch-number overlay › Category switch(modifier held — 부제가 기본 조합을 설정 기본값에서 파생해 표기).
 
 ## 목적
@@ -63,7 +63,7 @@
 
 "카테고리로 이동"의 하위 메뉴에는 현재 카테고리를 뺀 나머지가 사이드바 순서대로 있다. 기본 카테고리는
 "워크스페이스"로 표시한다. 옮길 다른 카테고리가 없으면 "카테고리로 이동"은 제자리에 비활성으로 남는다.
-로컬 행, 저장된 원격 행, 에이전트가 만든 mirror 행이 모두 같다(`src/view/main/category_menu.rs`).
+로컬 행, 저장된 원격 행, 에이전트가 만든 mirror 행이 모두 같다(`src/view/main/menus/category_menu.rs`).
 GTK 메뉴를 열 수 없는 Linux 환경에서는 Tasty가 메뉴를 직접 그리며, 하위 메뉴 대신 비활성 머리글 아래에
 대상을 평면 목록으로 보인다([하위 메뉴](../../dev-guide/context-menu.md#하위-메뉴)).
 

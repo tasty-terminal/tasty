@@ -1,7 +1,7 @@
 //! Accepted remote file requests outlive their Views; UI effects require the original observer.
 mod preparation;
 mod retention;
-use crate::adapters::ui::popup::remote_tool::{self, AttachForm, PasskeyForm, ProfileForm};
+use crate::adapters::ui::popup::kinds::remote_tool::{self, AttachForm, PasskeyForm, ProfileForm};
 use crate::app::remote::remote_file_commands as files;
 use crate::view::ui::View as _;
 use std::sync::{

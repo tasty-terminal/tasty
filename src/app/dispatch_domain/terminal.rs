@@ -75,7 +75,7 @@ impl App {
         let key_terminal = {
             let core = engine.read();
             match state.focus_node(&core) {
-                crate::state::focus_node::FocusNode::SettingsRequest => None,
+                crate::state::focusing::focus_node::FocusNode::SettingsRequest => None,
                 _ => state.key_focus_surface(&core),
             }
         };
@@ -342,7 +342,7 @@ impl App {
 /// 셸 통합 안내 배너. 정의의 TTL을 그대로 따르므로 동작이 없는 이 배너는 스스로 닫힌다.
 fn shell_integration_hint_banner(surface_id: u32) -> crate::adapters::ui::BannerState {
     crate::adapters::ui::BannerState::from_def(
-        &crate::adapters::ui::banner::defs::SHELL_INTEGRATION_MISSING,
+        &crate::adapters::ui::notices::banner::defs::SHELL_INTEGRATION_MISSING,
         crate::adapters::ui::BannerScope::Surface(surface_id),
     )
 }
@@ -361,7 +361,7 @@ fn bell_sound_due(
 #[cfg(test)]
 mod tests {
     use crate::adapters::ui::BannerScope;
-    use crate::adapters::ui::banner::defs;
+    use crate::adapters::ui::notices::banner::defs;
 
     #[test]
     fn shell_integration_hint_opens_a_ten_second_ttl_banner() {

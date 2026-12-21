@@ -11,8 +11,8 @@
 //! 한계: 다른 이름의 변수에 담은 id, 함수 호출을 거친 비교, 해시맵 조회는 잡지 못한다.
 //! 같은 팝업끼리 찾는 비교(`p.id == id`)는 양쪽이 모두 변수라 걸리지 않는다.
 //!
-//! 대상 범위: `src/adapters/ui/popup.rs`와 `src/adapters/ui/popup/` 바로 아래 파일 중 공용 코드다.
-//! 팝업 하나의 모듈(자기 id 상수를 문자열로 정의하는 파일)과 하위 디렉터리, `*_tests.rs`는 뺀다.
+//! 대상 범위: `src/adapters/ui/popup.rs`와 `src/adapters/ui/popup/`·`popup/key_input/` 바로 아래 파일 중 공용 코드다.
+//! 팝업 하나의 모듈(자기 id 상수를 문자열로 정의하는 파일, `popup/kinds/`)과 그 밖의 하위 디렉터리, `*_tests.rs`는 뺀다.
 //! 팝업 모듈이 자기 id나 닫을 대상 id를 비교하는 것은 조회·열기 대상 지정이라 허용한다.
 
 use std::path::Path;
@@ -25,14 +25,27 @@ use tasty_doc_guards::source_text::mask_comments;
 const POPUP_DIR: &str = "src/adapters/ui/popup";
 const POPUP_ROOT_FILE: &str = "src/adapters/ui/popup.rs";
 
+/// 팝업 층의 키·포커스·포인터 판정을 묶은 하위 모듈. 팝업 공용 코드라 함께 검사한다.
+const KEY_INPUT_DIR: &str = "src/adapters/ui/popup/key_input";
+
 const POPUP_DIR_FLOOR: Floor = Floor {
-    min: 25,
-    measured: 32,
-    measured_on: "2026-11-16",
+    min: 20,
+    measured: 27,
+    measured_on: "2026-12-21",
     counted_on: CountedOn::Tree(
-        "c9a443c66 — git ls-tree로 src/adapters/ui/popup 바로 아래 엔트리 32개(파일 27, 디렉터리 5)를 셌다. 선언 표 시험 파일이 더해져 33이 된다.",
+        "c5bec42e9 위에서 팝업 모듈을 kinds·key_input으로 묶은 트리 — src/adapters/ui/popup 바로 아래 엔트리 27개(파일 18, 디렉터리 9)를 셌다.",
     ),
-    why_this_gap: "팝업 모듈 몇 개가 하위 디렉터리로 묶이거나 합쳐져도 통과하도록 7개를 남겼다. 25 미만이면 루트를 잘못 잡았거나 read_dir이 실패한 것이므로 다시 잰다.",
+    why_this_gap: "공용 모듈 몇 개가 하위 디렉터리로 묶이거나 합쳐져도 통과하도록 7개를 남겼다. 20 미만이면 루트를 잘못 잡았거나 read_dir이 실패한 것이므로 다시 잰다.",
+};
+
+const KEY_INPUT_DIR_FLOOR: Floor = Floor {
+    min: 9,
+    measured: 14,
+    measured_on: "2026-12-21",
+    counted_on: CountedOn::Tree(
+        "c5bec42e9 위에서 팝업 모듈을 kinds·key_input으로 묶은 트리 — src/adapters/ui/popup/key_input 바로 아래 엔트리 14개(파일 13, 디렉터리 1)를 셌다.",
+    ),
+    why_this_gap: "판정 모듈 몇 개가 합쳐져도 통과하도록 5개를 남겼다. 9 미만이면 루트를 잘못 잡았거나 read_dir이 실패한 것이므로 다시 잰다.",
 };
 
 fn is_ident_char(c: char) -> bool {
@@ -173,8 +186,17 @@ fn defines_own_popup_id(src: &str) -> bool {
 }
 
 fn scanned_files(root: &Path) -> Vec<(String, String)> {
-    let entries = entries_with_floor(&root.join_local(POPUP_DIR), root, &POPUP_DIR_FLOOR, 120)
+    let mut entries = entries_with_floor(&root.join_local(POPUP_DIR), root, &POPUP_DIR_FLOOR, 120)
         .unwrap_or_else(|why| panic!("{why}"));
+    entries.extend(
+        entries_with_floor(
+            &root.join_local(KEY_INPUT_DIR),
+            root,
+            &KEY_INPUT_DIR_FLOOR,
+            120,
+        )
+        .unwrap_or_else(|why| panic!("{why}")),
+    );
     let mut out = Vec::new();
     let root_file = std::fs::read_to_string(root.join_local(POPUP_ROOT_FILE))
         .unwrap_or_else(|e| panic!("{POPUP_ROOT_FILE} 를 읽을 수 없다: {e}"));

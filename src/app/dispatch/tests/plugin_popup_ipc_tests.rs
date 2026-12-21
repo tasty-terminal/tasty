@@ -842,7 +842,7 @@ mod app_level {
                     assert!(!state.popups.plugin_scope_visible(instance));
                     assert_ne!(
                         state.popups.focus(),
-                        Some(crate::adapters::ui::popup::focus::PopupNode::Plugin(
+                        Some(crate::adapters::ui::popup::key_input::focus::PopupNode::Plugin(
                             instance
                         ))
                     );
@@ -985,7 +985,9 @@ mod app_level {
 
 #[test]
 fn closing_a_hidden_owner_retires_its_expanded_plugin_descendants_once() {
-    use crate::adapters::ui::popup::{PopupCloseReason, PopupScope, PopupState, focus::PopupNode};
+    use crate::adapters::ui::popup::{
+        PopupCloseReason, PopupScope, PopupState, key_input::focus::PopupNode,
+    };
     use crate::intent::OpenRequest;
     let mut mgr = scope_manager();
     let stub = mgr.attach_caller_stub_for_test(SCOPE_PLUGIN);

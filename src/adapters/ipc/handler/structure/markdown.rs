@@ -25,7 +25,7 @@ struct NavigateReq {
 pub fn handle_navigate(
     out: &mut crate::ipc::window_port::IntentOutbox,
     window: &mut dyn crate::ipc::window_port::IpcWindow,
-    engine: &crate::runtime::engine_access::EngineRef<'_>,
+    engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
     caller: &tasty_ipc::caller::CallerContext,
     id: serde_json::Value,
     params: serde_json::Value,

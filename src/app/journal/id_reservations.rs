@@ -34,7 +34,7 @@ impl JournalApplication {
                         .ok_or("execution ID ticket exhausted")?;
                     self.execution_id_requests.insert(ticket, session.id);
                 }
-                Err(crate::runtime::journal_product::SubmitError::Busy) => break,
+                Err(crate::runtime::journaling::journal_product::SubmitError::Busy) => break,
                 Err(error) => {
                     return Err(format!("execution ID reservation unavailable: {error:?}"));
                 }

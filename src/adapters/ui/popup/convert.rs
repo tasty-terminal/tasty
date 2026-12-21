@@ -1,7 +1,7 @@
-use crate::adapters::ui::icons;
+use crate::adapters::ui::chrome::icons;
 use crate::adapters::ui::popup::{self, PopupChoice};
 use crate::i18n::t;
-use crate::runtime::engine_read::EngineRead;
+use crate::runtime::engine::engine_read::EngineRead;
 use crate::state::MainViewState;
 use crate::theme;
 use crate::theme::Theme;
@@ -69,7 +69,7 @@ const DEFAULT_KIND_COUNT: usize = 5;
 /// 등록한 직후나 UI 배율이 바뀐 직후 자동으로 popup 크기가 맞춰진다.
 pub fn convert_popup_sizer(
     _state: &MainViewState,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     payload: &popup::PopupPayload,
 ) -> egui::Vec2 {
     let target = payload_of(payload).map(|p| p.surface_id);
@@ -173,7 +173,7 @@ struct ConvertItem {
 
 /// 팝업에 나열할 항목 — 대상 surface 의 현재 kind 는 바꿀 대상이 아니라 뺀다.
 fn listed_kinds(
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     target: Option<u32>,
 ) -> Vec<ConvertItem> {
     let current = target.and_then(|id| current_surface_kind(engine, id));
@@ -242,7 +242,7 @@ fn without_current(items: Vec<ConvertItem>, current: Option<&str>) -> Vec<Conver
 /// - shortcut: 비워 둔다. 현재 kind 를 뺀 뒤 [`assign_shortcuts`]가 배정한다.
 /// - icon: registry 의 아이콘 이름. 없으면 FILE.
 fn enumerate_convertible_kinds(
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
 ) -> Vec<ConvertItem> {
     let snapshot = engine.surface_registry.kinds_snapshot();
     let mut kinds: Vec<&'static str> = snapshot
@@ -281,7 +281,10 @@ fn enumerate_convertible_kinds(
     items
 }
 
-fn resolve_label(engine: &crate::runtime::engine_read::EngineRead<'_>, kind: &str) -> String {
+fn resolve_label(
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
+    kind: &str,
+) -> String {
     let popup_key = format!("convert_popup.{kind}");
     let tr = t(&popup_key);
     if tr != popup_key.as_str() {
@@ -386,11 +389,11 @@ pub fn draw_convert_view(
 /// 키 입력은 포커스를 가진 인스턴스(`keys`)만 읽는다. 다른 surface의 변환 팝업이 같은 키에 반응하지 않는다.
 pub fn draw_convert_content(
     ui: &mut egui::Ui,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     target: &mut ConvertPayload,
-    keys: &mut popup::keys::PopupKeys,
+    keys: &mut popup::key_input::keys::PopupKeys,
 ) -> Option<ConvertResult> {
-    use popup::keys::BasicKey;
+    use popup::key_input::keys::BasicKey;
     let internal_items = listed_kinds(engine, Some(target.surface_id));
     let count = internal_items.len();
 
@@ -529,7 +532,7 @@ fn item_action(engine: &EngineRead<'_>, item: &ConvertItem) -> ConvertAction {
         .unwrap_or_else(|| action_for_kind(engine, item.kind))
 }
 fn action_for_kind(
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     kind: &str,
 ) -> ConvertAction {
     if kind == "terminal" {
@@ -581,7 +584,7 @@ fn letter_key_to_char(key: &egui::Key) -> Option<char> {
 /// Get the current surface kind for a specific surface ID.
 /// Split tab의 leaf surface도 정확히 식별한다.
 fn current_surface_kind(
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     surface_id: u32,
 ) -> Option<&'static str> {
     for ws in &engine.workspaces() {

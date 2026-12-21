@@ -9,7 +9,7 @@ use tasty_ui_widgets::{
     CollapsedPlacement, collapsed_frame_sizes, fits_bounds, place_collapsed_at,
 };
 
-use super::focus::PopupNode;
+use super::key_input::focus::PopupNode;
 use super::{PopupFit, PopupInstanceId, PopupManager, PopupScope, PopupState};
 use crate::adapters::ui::LayoutContext;
 
@@ -76,24 +76,29 @@ pub(crate) struct CollapsedDraw {
 
 /// 접힌 팝업의 WebView 오버레이 대상. 펼친 상자 대신 버튼 프레임을 페이지 위에 합성한다.
 pub(crate) fn collapsed_overlay_target(
-    kind: crate::state::webview_overlay::TargetKind,
+    kind: crate::state::pointer::webview_overlay::TargetKind,
     layer: egui::LayerId,
     frame: egui::Rect,
     clip: egui::Rect,
     look: &CollapsedDraw,
     ppp: f32,
-) -> crate::state::webview_overlay::OverlayTarget {
+) -> crate::state::pointer::webview_overlay::OverlayTarget {
     let th = crate::theme::theme();
     let shadow = if look.on_scrim {
         th.shadow_modal()
     } else {
         th.shadow_popover()
     };
-    crate::state::webview_overlay::OverlayTarget {
+    crate::state::pointer::webview_overlay::OverlayTarget {
         kind,
         layer,
         rect: frame,
-        opaque_rect: crate::state::webview_overlay::outlined_box(frame, th.border_width, clip, ppp),
+        opaque_rect: crate::state::pointer::webview_overlay::outlined_box(
+            frame,
+            th.border_width,
+            clip,
+            ppp,
+        ),
         paint_rect: (frame + shadow.to_egui().margin()).intersect(clip),
         scrim: look.scrim,
     }
@@ -124,14 +129,14 @@ pub(crate) fn draw_collapsed(
     frame: CollapsedPlacement,
     clip: egui::Rect,
     look: CollapsedDraw,
-    keys: &mut super::keys::PopupKeys,
+    keys: &mut super::key_input::keys::PopupKeys,
 ) -> bool {
     if let Some(scrim) = look.scrim {
         ctx.layer_painter(layer_id)
             .with_clip_rect(clip)
             .rect_filled(scrim, 0.0, th.scrim().to_egui());
     }
-    let keyed = keys.consume_fresh(super::keys::BasicKey::Expand);
+    let keyed = keys.consume_fresh(super::key_input::keys::BasicKey::Expand);
     // 범위로 잘려 그리지 않은 자리는 아래 위젯의 것이므로 보이는 부분만 클릭을 받게 등록한다. 보이는 부분이 없으면
     // 등록하지 않는다. Area 는 직전 프레임의 크기로 자기 자리를 등록하므로 이번에 보이는 부분으로 자르고, 클릭은
     // 안에서 이번 크기로 받는다.
@@ -228,7 +233,7 @@ pub(crate) fn paint_host_bar(
     th: &tasty_type_appearance::theme::Theme,
     layer_id: egui::LayerId,
     bar: HostBar,
-    keys: &mut super::keys::PopupKeys,
+    keys: &mut super::key_input::keys::PopupKeys,
 ) -> bool {
     let title = host_bar_rect(bar.box_rect);
     let cr = bar.radius as u8;
@@ -279,7 +284,7 @@ pub(crate) fn collapse_button(
     th: &tasty_type_appearance::theme::Theme,
     layer_id: egui::LayerId,
     slot: CollapseSlot,
-    keys: &mut super::keys::PopupKeys,
+    keys: &mut super::key_input::keys::PopupKeys,
 ) -> bool {
     let CollapseSlot { id, rect, hovered } = slot;
     let out = tasty_ui_widgets::popup_collapse_button(
@@ -299,7 +304,7 @@ pub(crate) fn collapse_button(
     if let Some(err) = out.glyph_error {
         tracing::warn!("popup collapse button glyph failed to load: {err}");
     }
-    out.focused && keys.consume_fresh(super::keys::BasicKey::Expand)
+    out.focused && keys.consume_fresh(super::key_input::keys::BasicKey::Expand)
 }
 
 impl PopupManager {
@@ -371,7 +376,7 @@ impl PopupState {
     pub(crate) fn escape_releases_focus(&self) -> bool {
         !self.expanded()
             && !self.child_open
-            && !crate::adapters::ui::menu_keys::is_menu_popup(self.id)
+            && !crate::adapters::ui::menus::menu_keys::is_menu_popup(self.id)
     }
 
     /// 이 인스턴스가 받은 bare Esc 하나를 사건 시점 상태에 적용하고 그 Esc 가 포커스를 푸는지(`escape_releases_focus`)
@@ -382,7 +387,7 @@ impl PopupState {
     /// 않고 본문을 그린 뒤의 값을 둔다.
     pub(crate) fn receive_escape(&mut self) -> bool {
         let releases = self.escape_releases_focus();
-        if !crate::adapters::ui::menu_keys::is_menu_popup(self.id) {
+        if !crate::adapters::ui::menus::menu_keys::is_menu_popup(self.id) {
             self.child_open = false;
         }
         releases

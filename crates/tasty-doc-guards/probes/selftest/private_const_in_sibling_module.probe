@@ -1,5 +1,5 @@
 //@ why: 형제 모듈에서 비공개 연관 상수 ScopePath::WINDOW를 읽으면 E0624로 실패한다
-//@ target: src/adapters/ui/popup/press.rs
+//@ target: src/adapters/ui/popup/key_input/press.rs
 //@ package: tasty
 //@ expect: fail E0624
 #[allow(dead_code)]

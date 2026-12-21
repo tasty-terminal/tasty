@@ -55,7 +55,7 @@ fn names(store: &ExplorerViewStore, sid: u32) -> Vec<String> {
 /// 다른 explorer 를 다시 읽게 했으면 true.
 fn run(
     state: &mut crate::state::MainViewState,
-    engine: &crate::runtime::engine_session::EngineSession,
+    engine: &crate::runtime::engine::engine_session::EngineSession,
     sid: u32,
     operation: Operation,
 ) -> bool {

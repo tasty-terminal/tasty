@@ -174,8 +174,10 @@ pub(crate) struct App {
     #[cfg(feature = "gui")]
     pub(crate) display_relations: display::relations::Relations,
     #[cfg(feature = "gui")]
-    pub(crate) display_queue:
-        std::collections::HashMap<crate::runtime::layout_stream::DisplayId, display::Request>,
+    pub(crate) display_queue: std::collections::HashMap<
+        crate::runtime::journaling::layout_stream::DisplayId,
+        display::Request,
+    >,
     #[cfg(feature = "gui")]
     plugin_windows: plugins::plugin_windows::Book,
     #[cfg(feature = "gui")]

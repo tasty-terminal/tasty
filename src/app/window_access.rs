@@ -6,7 +6,7 @@
 //! 창 ID로 고른 engine 접근은 `window_pairs`·`window_pair`로 MainView와 engine을 함께 빌린다.
 //! engine 소유 구조가 바뀌면 이 두 타입과 [`engines_mut!`]를 함께 고친다.
 
-use crate::runtime::engine_access::{EngineMut, EngineRef};
+use crate::runtime::engine::engine_access::{EngineMut, EngineRef};
 use std::collections::{HashMap, HashSet};
 
 use winit::window::WindowId;
@@ -14,7 +14,7 @@ use winit::window::WindowId;
 use crate::app::App;
 use crate::app::engine_registry::{EngineRegistry, ResolvedRoot, SplitById};
 use crate::core::layout_persistence::LayoutSlotId;
-use crate::runtime::engine_session::EngineId;
+use crate::runtime::engine::engine_session::EngineId;
 use crate::state::MainViewState;
 use crate::view;
 use crate::view::main::MainView;
@@ -591,7 +591,7 @@ mod tests {
         name: &str,
     ) -> (
         crate::state::RequestContext,
-        crate::runtime::engine_session::EngineSession,
+        crate::runtime::engine::engine_session::EngineSession,
     ) {
         use tasty_core::DomainEvent as E;
         static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1_000_000);
@@ -622,7 +622,9 @@ mod tests {
             },
         ]))
     }
-    fn engine_with_workspace_name(name: &str) -> crate::runtime::engine_session::EngineSession {
+    fn engine_with_workspace_name(
+        name: &str,
+    ) -> crate::runtime::engine::engine_session::EngineSession {
         named_fixture(name).1
     }
 
@@ -782,7 +784,7 @@ mod tests {
 
     fn with_pending(
         reg: &mut EngineRegistry,
-        engine: crate::runtime::engine_session::EngineSession,
+        engine: crate::runtime::engine::engine_session::EngineSession,
     ) -> EngineId {
         reg.insert_pending(engine)
             .unwrap_or_else(|_| panic!("임시 engine이 이미 있다"))
@@ -841,7 +843,7 @@ mod tests {
         reg.attach_window(
             WindowId::from(1u64),
             id,
-            crate::state::focus_node::WindowFocus::new(),
+            crate::state::focusing::focus_node::WindowFocus::new(),
         );
         let views = HashMap::new();
         let scan = EngineScan::from_fields(&views, &reg);
@@ -905,12 +907,12 @@ mod tests {
         reg.attach_window(
             WindowId::from(1u64),
             windowed,
-            crate::state::focus_node::WindowFocus::new(),
+            crate::state::focusing::focus_node::WindowFocus::new(),
         );
         let retiring = with_pending(&mut reg, engine_with_workspace_name("r"));
         assert!(reg.begin_retiring_pending(retiring));
         let pending = with_pending(&mut reg, engine_with_workspace_name("tmp"));
-        let gone = crate::runtime::engine_session::EngineId::for_test();
+        let gone = crate::runtime::engine::engine_session::EngineId::for_test();
         let mut views = HashMap::new();
         let mut scan = EngineScanMut::from_fields(&mut views, &mut reg);
         let ctx = scan.reborrow().resolve(ids[1]).expect("parked 루트");
@@ -938,7 +940,11 @@ mod tests {
         let (state, engine_session) = named_fixture("p1");
         let p1 = with_pending(&mut reg, engine_session);
         let w = WindowId::from(1u64);
-        reg.attach_window(w, p1, crate::state::focus_node::WindowFocus::new());
+        reg.attach_window(
+            w,
+            p1,
+            crate::state::focusing::focus_node::WindowFocus::new(),
+        );
         let mut scan = EngineScanMut::from_fields(&mut views, &mut reg);
         assert_eq!(scan.reborrow().park(w, state), Some(p1));
         let (first, _) = scan.reborrow().unpark_first_main().expect("보관한 항목");
@@ -950,7 +956,7 @@ mod tests {
         reg.attach_window(
             WindowId::from(2u64),
             first,
-            crate::state::focus_node::WindowFocus::new(),
+            crate::state::focusing::focus_node::WindowFocus::new(),
         );
         let mut scan = EngineScanMut::from_fields(&mut views, &mut reg);
         let (second, _) = scan.reborrow().unpark_first_main().expect("보관한 항목");
@@ -958,7 +964,7 @@ mod tests {
         reg.attach_window(
             WindowId::from(3u64),
             second,
-            crate::state::focus_node::WindowFocus::new(),
+            crate::state::focusing::focus_node::WindowFocus::new(),
         );
         assert!(
             EngineScanMut::from_fields(&mut views, &mut reg)
@@ -1023,7 +1029,11 @@ mod tests {
         );
 
         let w = WindowId::from(1u64);
-        reg.attach_window(w, p0, crate::state::focus_node::WindowFocus::new());
+        reg.attach_window(
+            w,
+            p0,
+            crate::state::focusing::focus_node::WindowFocus::new(),
+        );
         let mut scan = EngineScanMut::from_fields(&mut views, &mut reg);
         scan.reborrow().park(w, view_restore);
         let (_, e) = scan

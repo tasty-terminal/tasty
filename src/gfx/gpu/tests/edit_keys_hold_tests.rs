@@ -590,7 +590,7 @@ fn tab() -> egui::Event {
 /// The labels of a released line in order: window events by their name, debug injections as text.
 #[cfg(debug_assertions)]
 fn line_labels(release: Release<Ev>) -> Vec<String> {
-    use crate::view::main::debug_input::DebugInput;
+    use crate::view::main::keys::debug_input::DebugInput;
     release
         .split()
         .1
@@ -609,7 +609,7 @@ fn line_labels(release: Release<Ev>) -> Vec<String> {
 #[cfg(debug_assertions)]
 #[test]
 fn a_debug_input_takes_its_place_in_the_hold_line() {
-    use crate::view::main::debug_input::DebugInput;
+    use crate::view::main::keys::debug_input::DebugInput;
     let mut ui = Ui::new();
     let mut state = EditKeyState::<Ev>::default();
     let pending = vec![egui::Event::Text("z".into())];
@@ -637,7 +637,7 @@ fn a_debug_input_takes_its_place_in_the_hold_line() {
 #[cfg(debug_assertions)]
 #[test]
 fn a_debug_input_without_a_line_runs_now() {
-    use crate::view::main::debug_input::DebugInput;
+    use crate::view::main::keys::debug_input::DebugInput;
     let mut state = EditKeyState::<Ev>::default();
     assert!(!front(
         &mut state,
@@ -650,12 +650,12 @@ fn a_debug_input_without_a_line_runs_now() {
 
 /// A debug pointer press, as the window entry hands it over.
 #[cfg(debug_assertions)]
-fn debug_press() -> crate::view::main::debug_input::DebugInput {
-    crate::view::main::debug_input::DebugInput::Pointer {
+fn debug_press() -> crate::view::main::keys::debug_input::DebugInput {
+    crate::view::main::keys::debug_input::DebugInput::Pointer {
         fx: 0.5,
         fy: 0.5,
         surface_id: None,
-        action: crate::view::main::debug_input::InjectPointer::Button {
+        action: crate::view::main::keys::debug_input::InjectPointer::Button {
             button: winit::event::MouseButton::Left,
             pressed: true,
         },
@@ -665,8 +665,8 @@ fn debug_press() -> crate::view::main::debug_input::DebugInput {
 
 /// A debug key press, as the window entry hands it over.
 #[cfg(debug_assertions)]
-fn debug_key() -> crate::view::main::debug_input::DebugInput {
-    crate::view::main::debug_input::DebugInput::Key {
+fn debug_key() -> crate::view::main::keys::debug_input::DebugInput {
+    crate::view::main::keys::debug_input::DebugInput::Key {
         key: egui::Key::A,
         pressed: true,
         modifiers: None,
@@ -721,7 +721,7 @@ fn a_debug_key_after_unsettled_input_waits_for_its_pass() {
     assert!(matches!(
         release.split().1[..],
         [LineItem::Debug(
-            crate::view::main::debug_input::DebugInput::Key {
+            crate::view::main::keys::debug_input::DebugInput::Key {
                 key: egui::Key::A,
                 ..
             }

@@ -1,6 +1,6 @@
 use super::*;
-use crate::adapters::ui::popup::body_keys::with_body_keys;
-use crate::adapters::ui::popup::window_keys::WindowFocusRecord;
+use crate::adapters::ui::popup::key_input::body_keys::with_body_keys;
+use crate::adapters::ui::popup::key_input::window_keys::WindowFocusRecord;
 use crate::adapters::ui::preset::demo_layout::DemoLayout;
 use serde_json::json;
 
@@ -128,7 +128,7 @@ fn escape_in_the_chooser_does_not_cancel_the_surface_settings() {
 // ── preset 창 키 주인(W1). 시험은 preset `render`의 그리기·열기 순서(설정 화면 → 찾아보기 요청을 꺼내 열기 →
 // 파일 선택 창)를 따르고, 직전 패스 뒤 포커스 기록으로 정한 값을 패스마다 넣는다. ──
 
-use crate::adapters::ui::popup::window_keys::focusable_at_text;
+use crate::adapters::ui::popup::key_input::window_keys::focusable_at_text;
 use crate::view::file_chooser::WindowFileChooser;
 
 struct PresetPass {

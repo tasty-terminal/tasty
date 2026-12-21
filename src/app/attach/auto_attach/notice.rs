@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use tasty_remote::refusal::RowNoticeKind;
 
-use crate::adapters::ui::attach_notice::AttachNoticeView;
+use crate::adapters::ui::notices::attach_notice::AttachNoticeView;
 use crate::app::App;
 use crate::view::ui::View as _;
 

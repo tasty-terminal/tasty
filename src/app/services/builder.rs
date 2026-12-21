@@ -182,7 +182,7 @@ impl AppServicesBuilder {
             .tasty_config()
             .map(|path| path.join_local("file-handlers.toml"));
         let registries =
-            crate::runtime::registries::RuntimeRegistries::new(registry_config.as_deref());
+            crate::runtime::engine::registries::RuntimeRegistries::new(registry_config.as_deref());
         if let Some(writer) = self.file_writer.as_ref() {
             crate::app::files::file_consumers::attach(&registries, writer.writer.handle());
         }

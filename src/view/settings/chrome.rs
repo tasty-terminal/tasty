@@ -386,7 +386,7 @@ fn draw_bar(
     takes_keys: bool,
 ) -> titlebar::TitlebarDrawResult {
     props.popup_owns_keys = !takes_keys;
-    crate::adapters::ui::popup::body_keys::with_body_keys(ctx, takes_keys, || {
+    crate::adapters::ui::popup::key_input::body_keys::with_body_keys(ctx, takes_keys, || {
         titlebar::draw_titlebar_view(ctx, &props)
     })
 }

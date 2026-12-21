@@ -12,8 +12,8 @@ impl FocusedSurfaceType {
     /// 등록된 kind의 capability를 조회한다. Terminal·None과 미등록 kind는 false다.
     pub fn kind_capability(
         &self,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
-        f: impl Fn(&crate::runtime::kind_catalog::KindMetadata) -> bool,
+        engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
+        f: impl Fn(&crate::runtime::surfaces::kind_catalog::KindMetadata) -> bool,
     ) -> bool {
         match self {
             Self::Kind(k) => engine

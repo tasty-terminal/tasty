@@ -3,7 +3,7 @@
 //! available after later View saves and restarts.
 use super::stall_budget::StallBudget;
 use super::*;
-use crate::runtime::journal_product::view_record::StoredView;
+use crate::runtime::journaling::journal_product::view_record::StoredView;
 use tasty_utils::local_path::LocalPathExt as _;
 
 fn poll_until(
@@ -28,7 +28,7 @@ fn new_session() -> EngineSession {
     settings.general.shell = "/bin/sh".into();
     settings.general.startup_command = String::new();
     EngineSession::new_with_ids_and_settings(
-        crate::runtime::engine_session::EngineSessionSpec {
+        crate::runtime::engine::engine_session::EngineSessionSpec {
             cols: 80,
             rows: 24,
             waker: Arc::new(|| {}),
@@ -136,7 +136,8 @@ fn current_view(home: &std::path::Path) -> Vec<u8> {
 }
 
 fn preserved_views(home: &std::path::Path) -> Vec<(String, Vec<u8>)> {
-    let directory = crate::runtime::journal_product::view_record::damaged_directory(home);
+    let directory =
+        crate::runtime::journaling::journal_product::view_record::damaged_directory(home);
     let Ok(entries) = std::fs::read_dir(directory) else {
         return Vec::new();
     };
@@ -370,7 +371,8 @@ fn a_view_manifest_without_its_snapshot_row_falls_back_to_the_default_selection(
 }
 
 fn preserved_snapshots(home: &std::path::Path) -> Vec<Vec<u8>> {
-    let directory = crate::runtime::journal_product::view_record::damaged_directory(home);
+    let directory =
+        crate::runtime::journaling::journal_product::view_record::damaged_directory(home);
     let mut files: Vec<_> = std::fs::read_dir(directory)
         .unwrap()
         .map(|entry| entry.unwrap().path())
@@ -427,7 +429,8 @@ fn an_existing_copy_that_cannot_be_read_is_not_reused_as_the_preserved_copy() {
     let mut journal = open(&mut session);
     assert_eq!(journal.take_notices().len(), 1);
     drop(journal);
-    let directory = crate::runtime::journal_product::view_record::damaged_directory(&home);
+    let directory =
+        crate::runtime::journaling::journal_product::view_record::damaged_directory(&home);
     let first: Vec<_> = std::fs::read_dir(&directory)
         .unwrap()
         .map(|entry| entry.unwrap().path())

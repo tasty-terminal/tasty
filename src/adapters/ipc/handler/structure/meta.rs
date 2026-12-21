@@ -1,7 +1,7 @@
 use serde_json::json;
 
 use crate::app::services::AppServices;
-use crate::runtime::engine_access::EngineMut;
+use crate::runtime::engine::engine_access::EngineMut;
 use tasty_ipc::protocol::JsonRpcResponse;
 
 use super::super::require_surface_id;
@@ -193,7 +193,7 @@ mod tests {
 
     fn call(
         core: &mut AppServices,
-        engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+        engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>,
         state: &mut crate::state::RequestContext,
         method: &str,
         surface_id: u32,
@@ -213,7 +213,7 @@ mod tests {
 
     fn set(
         core: &mut AppServices,
-        engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+        engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>,
         state: &mut crate::state::RequestContext,
         surface_id: u32,
     ) -> JsonRpcResponse {

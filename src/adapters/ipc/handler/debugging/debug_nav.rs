@@ -4,7 +4,7 @@
 #![cfg(debug_assertions)]
 
 use super::super::pipeline::params::{self, p_try};
-use crate::runtime::engine_access::EngineMut;
+use crate::runtime::engine::engine_access::EngineMut;
 use serde_json::json;
 use tasty_model::TabSwitch;
 
@@ -14,7 +14,7 @@ use tasty_ipc::protocol::JsonRpcResponse;
 /// 사용자의 탭 전환을 재현한다.
 pub(in super::super) fn handle_debug_switch_tab(
     state: &mut RequestContext,
-    engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+    engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>,
     id: serde_json::Value,
     params: &serde_json::Value,
 ) -> JsonRpcResponse {

@@ -4,8 +4,8 @@
 use super::page_geometry::{edge_reserved, page_bounds};
 use crate::model::{PhysicalPx, PhysicalRect};
 use crate::plugin_bridge::remote_surface::RemoteSurface;
-use crate::runtime::surface_registry::KindCapabilities;
-use crate::runtime::surface_registry::webview_kind;
+use crate::runtime::surfaces::surface_registry::KindCapabilities;
+use crate::runtime::surfaces::surface_registry::webview_kind;
 
 fn leaf(y: f32, height: f32) -> PhysicalRect {
     PhysicalRect {

@@ -135,7 +135,7 @@ fn default_depth() -> String {
 pub fn handle_dispatch(
     out: &mut crate::ipc::window_port::IntentOutbox,
     window: &mut dyn crate::ipc::window_port::IpcWindow,
-    engine: &crate::runtime::engine_access::EngineRef<'_>,
+    engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
     caller: &tasty_ipc::caller::CallerContext,
     id: serde_json::Value,
     params: serde_json::Value,
@@ -219,7 +219,7 @@ pub fn handle_dispatch(
 #[cfg(feature = "gui")]
 pub(in super::super) fn dispatch_origin_of(
     window: &mut dyn crate::ipc::window_port::IpcWindow,
-    engine: &crate::runtime::engine_access::EngineRef<'_>,
+    engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
     caller: &tasty_ipc::caller::CallerContext,
     owner_popup_instance: Option<u64>,
     origin_surface_id: Option<u32>,

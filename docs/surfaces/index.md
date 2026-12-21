@@ -24,7 +24,7 @@ Surface 종류(kind)마다 명세를 한 곳에 둔다. host 내장인지 번들
 | `image` | [image](image/index.md) | 번들 plugin `com.tasty.image` | `egui-mesh` |
 | `html` | [html](html/index.md) — 로컬 문서·Linux 원격 파일 entry | 번들 plugin `com.tasty.html` | `webview` |
 
-- host 내장 5종은 `register_builtin_kinds`(`src/runtime/surface_registry/builtins.rs`)가 부팅 때 등록한다.
+- host 내장 5종은 `register_builtin_kinds`(`src/runtime/surfaces/surface_registry/builtins.rs`)가 부팅 때 등록한다.
 - plugin kind는 매니페스트(공식 플러그인 레포의 `crates/tasty-plugin-<id>/tasty-plugin.toml`)의 `[[surface_kinds]]`가 선언하고, plugin이 연결된 뒤 host가 등록한다. 실제로 등록된 kind와 렌더 경로는 `tasty list surface-kinds`(IPC `surface.kinds`)가 런타임 기준으로 알려 준다. 헤드리스도 `webview`·`remote`·`egui-mesh` kind를 GUI와 같이 등록한다([작업 영역](../features/work-area/index.md#surface-종류)).
 
 번들 plugin의 다른 기여(파일 핸들러, CLI, 설정 페이지, popup)는 그 plugin이 제공하는 surface 문서에 함께 적는다. plugin 목록과 surface가 없는 plugin은 [번들 플러그인](../plugins/index.md)에 있다.

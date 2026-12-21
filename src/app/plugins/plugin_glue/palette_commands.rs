@@ -29,7 +29,7 @@ impl App {
         let menus = self
             .plugin_manager
             .as_ref()
-            .map(crate::view::main::plugin_menu::catalog)
+            .map(crate::view::main::menus::plugin_menu::catalog)
             .unwrap_or_default();
         let (commands, guides) = match self.plugin_manager.as_ref() {
             Some(mgr) => (mgr.plugin_palette_commands(), tutorial_guides(mgr)),

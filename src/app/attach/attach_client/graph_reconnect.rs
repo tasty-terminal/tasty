@@ -3,7 +3,7 @@ use crate::{
     app::App,
     model::RemoteBinding,
     request_runs::{RunGuard, RunState},
-    runtime::engine_session::EngineId,
+    runtime::engine::engine_session::EngineId,
 };
 
 #[derive(Debug, Clone)]

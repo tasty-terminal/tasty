@@ -54,7 +54,7 @@ egui는 위젯 사이에 `item_spacing`을 추가하므로 명시한 간격과 �
 | 대상(mono caption) | 15.4(caption 11 × 1.4), old-attach는 WarnBadge 16 | 18.375(`selectable_text`의 텍스트 편집 상자 여백) |
 | tasty/port 캡션 | 15.4 | 18(`kit::caption`을 둔 가로 줄의 최소 높이 `interact_size.y`) |
 
-공용 `remote_list_row`는 호출자가 그린 내용의 높이를 따른다. 셋째 줄은 본체가 `selectable_label`(`src/adapters/ui/popup/remote_tool.rs`), 갤러리가 `kit::caption`(`crates/tasty-gallery/src/catalog/components/remote.rs`)으로 그려 서로 다르다. 본체 행 높이는 재지 않았다.
+공용 `remote_list_row`는 호출자가 그린 내용의 높이를 따른다. 셋째 줄은 본체가 `selectable_label`(`src/adapters/ui/popup/kinds/remote_tool.rs`), 갤러리가 `kit::caption`(`crates/tasty-gallery/src/catalog/components/remote.rs`)으로 그려 서로 다르다. 본체 행 높이는 재지 않았다.
 
 520×460 기본 프레임의 목록 높이는 332다. 프레임 안쪽 높이 458(460 − 테두리 1×2)에서 머리 48, 탭 36, add-bar 42를 뺀 값이다. 네 행 합은 333.5라 목록을 1.5 넘고, 갤러리 Attach 표본에 세로 스크롤바가 생긴다. 캡처에서 정수 픽셀로 찍힌 구분선 간격 84·83은 행 83.375가 반올림된 값이라 이 산식과 맞는다. 정본도 목록이 프레임보다 길면 스크롤한다.
 
@@ -92,7 +92,7 @@ sizer가 있는 팝업은 등록 시 default_size에 UI 배율을 곱하지 않�
 
 본문 테이블이 팝업보다 넓어져도 footer가 밀려나서는 안 된다. 열별 최소폭과 가변 여부는 공용 `PortsColumn`(`crates/tasty-ui-widgets/src/ports_table.rs`)이 정한다. 가변 열은 Process 하나이며 공용 Table 의 `TableColumnWidth::Flex`로 넘겨 남은 폭을 모두 받는다. Address 는 `port-addr-col-min-width` 폭에 고정된다. 최소폭 합이 본문보다 크면 `Table::horizontal_scroll(true)`로 본문만 가로 스크롤한다. 시안 Table 의 열 옵션 `minWidth`(고정 열은 `width`가 곧 하한)를 옮긴 것이다.
 
-footer는 팝업 전체폭 사각형에 고정하고 sticky 헤더는 스크롤 콘텐츠와 수평으로 함께 이동한다. 열별 값은 `ports_table.rs`, 배치는 `src/adapters/ui/popup/port_scanner.rs`를 따른다.
+footer는 팝업 전체폭 사각형에 고정하고 sticky 헤더는 스크롤 콘텐츠와 수평으로 함께 이동한다. 열별 값은 `ports_table.rs`, 배치는 `src/adapters/ui/popup/kinds/port_scanner.rs`를 따른다.
 
 <a id="port_scanner--테이블-헤더-th-배경mantle은-painter-로-직접-칠한다"></a>
 
@@ -248,7 +248,7 @@ State 셀은 `status_dot`(점 `status_dot_size` 8 + `space-xs` 4 + caption 11px 
 - **처방**: `field_label` 이 `allocate_ui_with_layout(112px, right_to_left)` 로 고정폭 우측정렬
   컬럼을 흉내(`LABEL_COL_WIDTH=112`). hint/error 는 `112 + columnGap(12)` 만큼 들여써 입력
   컬럼에 정렬.
-- **근거**: `src/adapters/ui/popup/remote_tool.rs`.
+- **근거**: `src/adapters/ui/popup/kinds/remote_tool.rs`.
 
 ## 설정 라벨 열 — 왼쪽 정렬 자식 영역은 내용 폭으로 줄어든다
 
@@ -291,7 +291,7 @@ State 셀은 `status_dot`(점 `status_dot_size` 8 + `space-xs` 4 + caption 11px 
   flex justify 가 없다.
 - **처방**: `Layout::right_to_left(Align::Center)` 로 우측부터 배치(먼저 add 한 위젯이 우측
   끝). port_scanner footer·remote_tool form 액션이 이 패턴.
-- **근거**: `src/adapters/ui/popup/remote_tool.rs`, `crates/tasty-gallery/src/catalog/components/
+- **근거**: `src/adapters/ui/popup/kinds/remote_tool.rs`, `crates/tasty-gallery/src/catalog/components/
   port_scanner.rs`. (우측 기준 레이아웃을 ui 폭 확장과 무관하게 고정하는 건 위 port_scanner
   footer 항목 참고.)
 
@@ -339,7 +339,7 @@ State 셀은 `status_dot`(점 `status_dot_size` 8 + `space-xs` 4 + caption 11px 
   하나면 시퀀스가 없으므로 역전될 것이 없다. 여러 키캡의 조합(chord)은 RTL 밖에서 그린다.
 - **근거**: 우측 Kbd 를 그리는 두 자리가 모두 이 형태다 —
   `crates/tasty-gallery/src/catalog/components/modifier_hint.rs`(`hint_row`, 행 키캡은
-  `sec.chord` 접두를 뗀 leaf 한 개) 와 `src/adapters/ui/modifier_hint_overlay.rs`(`draw_row`,
+  `sec.chord` 접두를 뗀 leaf 한 개) 와 `src/adapters/ui/overlays/modifier_hint_overlay.rs`(`draw_row`,
   `binding_leaf` 가 modifier 를 벗긴 leaf 한 개). 조합 전체를 보여주는 자리는 RTL 밖의
   `chord_head` 이고, 그래서 `kbd_parts` 가 부모 RTL 을 상속해도 뒤집힐 시퀀스가 없다.
   폭을 재서 spacer 로 미는 방식은 채택되지 않았다(그런 헬퍼는 저장소에 없다).
@@ -409,7 +409,7 @@ State 셀은 `status_dot`(점 `status_dot_size` 8 + `space-xs` 4 + caption 11px 
   - 사이드바는 draw 단계에서 **egui `ctx.input(|i| i.modifiers)`** 를 읽는다. winit→egui raw_input 으로 들어온
     **실제 사용자 입력만** 반영하며, IPC/에이전트가 raw_input에 사용자 입력을 주입하는 release API는 없다.
     egui 는 비-macOS 의 Win·Super 를 모르므로 그 상태는 `tasty_key_match::super_held` 로 따로 받는다.
-- **처방**: 공통 모듈 `src/adapters/ui/switch_overlay.rs` 에 ① modifier↔대상 판정
+- **처방**: 공통 모듈 `src/adapters/ui/overlays/switch_overlay.rs` 에 ① modifier↔대상 판정
   (`switch_target_for`, 단축키 처리와 같은 함수; 사이드바용 얇은 래퍼 `workspace_switch_held`·
   `category_switch_held`) ② 탭 바용 키캡 painter(`paint_keycap`·`appear_fade`) 를 모은다. wrapper 가 **순수 view props 로 전달**(view 는 settings
   비의존 유지, model-view-split).
@@ -418,7 +418,7 @@ State 셀은 `status_dot`(점 `status_dot_size` 8 + `space-xs` 4 + caption 11px 
   스냅샷(`Tab` 대상일 때 focused pane id 동봉)에서 `switch_overlay_pane: Option<u32>` 를 뽑아
   `PaneTabBarsProps` 로 넘기고, view 는 `tab_keycap_for(kb, switch_overlay_pane, pane_id, i)` 로 매칭되는
   pane 에서만 키캡(비-focused pane 은 held 여도 아이콘 유지). 사이드바는 워크스페이스 전역 전환이라
-  pane 한정이 없어 `src/adapters/ui/sidebar/full.rs` 가 `workspace_switch_held` bool 을 구해 넘긴다.
+  pane 한정이 없어 `src/adapters/ui/chrome/sidebar/full.rs` 가 `workspace_switch_held` bool 을 구해 넘긴다.
 - **근거**: `tab_bar.rs` (`PaneTabBarsProps.switch_overlay_pane`), `src/state/layout/accessors.rs`
   (`switch_overlay()`·`update_switch_overlay()`), `switch_overlay.rs` (`tab_keycap_for`). 사이드바의
   `workspace_digit`·`category_digit` 는 `crates/tasty-sidebar/src/keycap.rs` 에 있고, 사이드바는
@@ -428,7 +428,7 @@ State 셀은 `status_dot`(점 `status_dot_size` 8 + `space-xs` 4 + caption 11px 
 
 ## command_palette — 키캡은 본체·갤러리가 **같은 `Kbd` 함수**를 부른다
 
-본체(`src/adapters/ui/popup/command_palette.rs`)와 갤러리는 같은 공용 `tasty_ui_widgets::menu_item_kbd`로 행을 그린다. 키캡은 그 안의 좌표 기반 함수가 그리며, inline `kbd_parts`와 같은 토큰 및 `kbd_item_widths` 계산을 사용한다.
+본체(`src/adapters/ui/popup/kinds/command_palette.rs`)와 갤러리는 같은 공용 `tasty_ui_widgets::menu_item_kbd`로 행을 그린다. 키캡은 그 안의 좌표 기반 함수가 그리며, inline `kbd_parts`와 같은 토큰 및 `kbd_item_widths` 계산을 사용한다.
 
 일반 메뉴의 고정폭 단축키 텍스트는 `menu_item`, 키캡 조합은 `menu_item_kbd`로 구분한다. 기존 텍스트 호출자의 인자 형식을 바꾸지 않는다. 키캡은 `kbd-size` 16·`kbd-padding-x` 4·`kbd-gap` 4·`kbd-font-size` 10을 따르며 28px 행의 높이와 정렬을 유지한다.
 
@@ -508,7 +508,7 @@ State 셀은 `status_dot`(점 `status_dot_size` 8 + `space-xs` 4 + caption 11px 
 
 ## Explorer — 검색 결과 메뉴
 
-갤러리 `explorer-context`의 search result 메뉴는 시안대로 Open · 들어 있는 폴더에서 보기(`folderOpen` 글리프) · 구분선 · Copy path를 그린다. 본체의 검색 결과 메뉴는 같은 순서로 열기 · 들어 있는 폴더에서 보기 · 구분선을 맨 앞에 둔다(`src/view/main/explorer_show_in_folder.rs`). 차이는 셋이다.
+갤러리 `explorer-context`의 search result 메뉴는 시안대로 Open · 들어 있는 폴더에서 보기(`folderOpen` 글리프) · 구분선 · Copy path를 그린다. 본체의 검색 결과 메뉴는 같은 순서로 열기 · 들어 있는 폴더에서 보기 · 구분선을 맨 앞에 둔다(`src/view/main/menus/explorer_show_in_folder.rs`). 차이는 셋이다.
 
 - **글리프**: 본체 메뉴는 네이티브 메뉴라서 행에 글리프가 없다.
 - **나머지 행**: 본체는 구분선 뒤에 Copy path부터 이어지는 일반 파일 메뉴의 행을 그대로 둔다. 시안 표본은 Copy path 한 행만 그리지만, 시안(`gallery/explorer-ops/remaining-states.jsx`)은 네이티브 메뉴에서 이 나머지 행을 두고 글리프를 쓰지 않는 것으로 정했다. 그래서 글리프와 나머지 행은 본체를 고칠 차이가 아니다.
@@ -576,7 +576,7 @@ State 셀은 `status_dot`(점 `status_dot_size` 8 + `space-xs` 4 + caption 11px 
 
 탭 제목의 NeedsInput은 `tab_fg_needs_input()`, Completion은 `tab_fg_completion()`을 사용한다(각각 attention-needs-input·attention-completion). 입력 요청과 작업 완료를 구분하는 색이며 별도의 값 보존 예외를 두지 않는다.
 
-구현은 `src/adapters/ui/tab_bar/tab.rs`의 `text_color`와 `AttentionKind` 분기다. 값과 대응은 [토큰 매핑](design-token-mapping.md#attention-kind--needsinputcompletion-surface-highlight-docs/dev-guide/agent-runner.md), [갤러리 대응표](design-gallery-mapping.md#attention-kind--needsinput-배지dot테두리탭-제목-surfaces-docs/dev-guide/agent-runner.md)를 따른다.
+구현은 `src/adapters/ui/chrome/tab_bar/tab.rs`의 `text_color`와 `AttentionKind` 분기다. 값과 대응은 [토큰 매핑](design-token-mapping.md#attention-kind--needsinputcompletion-surface-highlight-docs/dev-guide/agent-runner.md), [갤러리 대응표](design-gallery-mapping.md#attention-kind--needsinput-배지dot테두리탭-제목-surfaces-docs/dev-guide/agent-runner.md)를 따른다.
 
 <a id="pluginavatar--색은-갈래가-하나뿐이고-글리프는-상한에서-잘린다-2026-09-08"></a>
 

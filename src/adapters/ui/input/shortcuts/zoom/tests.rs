@@ -13,7 +13,7 @@ const PLUGIN: &str = "com.example.zoomdoc";
 type KindLock = std::sync::MutexGuard<'static, ()>;
 
 fn kind_lock() -> KindLock {
-    crate::runtime::surface_registry::webview_kind::WEBVIEW_KIND_TEST_LOCK
+    crate::runtime::surfaces::surface_registry::webview_kind::WEBVIEW_KIND_TEST_LOCK
         .lock()
         .unwrap_or_else(|p| p.into_inner())
 }
@@ -21,7 +21,7 @@ fn kind_lock() -> KindLock {
 /// `kind` 를 `rendering`·`zoomable` 로 이 engine 의 레지스트리에 플러그인 kind 로 등록한다. WebView 면 설정 출처도 기록한다.
 /// 호출자는 [`kind_lock`] 을 쥐고 있어야 한다.
 fn register(
-    engine: &crate::runtime::engine_access::EngineMut<'_>,
+    engine: &crate::runtime::engine::engine_access::EngineMut<'_>,
     kind: &str,
     rendering: &str,
     zoomable: bool,
@@ -35,7 +35,7 @@ fn register(
     .expect("test SurfaceKindDecl");
     if rendering == "egui-mesh" {
         assert!(
-            crate::runtime::surface_registry::egui_mesh::register_egui_mesh_kind(
+            crate::runtime::surfaces::surface_registry::egui_mesh::register_egui_mesh_kind(
                 &engine.runtime.surface_registry,
                 PLUGIN,
                 &decl,
@@ -45,7 +45,11 @@ fn register(
         return;
     }
     if rendering == "webview" {
-        crate::runtime::surface_registry::webview_kind::register_webview_kind(PLUGIN, &decl, &[]);
+        crate::runtime::surfaces::surface_registry::webview_kind::register_webview_kind(
+            PLUGIN,
+            &decl,
+            &[],
+        );
     }
     let (tx, _rx) = std::sync::mpsc::channel();
     crate::plugin_bridge::remote_kind::register_remote_kind(
@@ -65,7 +69,7 @@ fn plugin_surface(
     zoomable: bool,
 ) -> (
     crate::state::MainViewState,
-    crate::runtime::engine_session::EngineSession,
+    crate::runtime::engine::engine_session::EngineSession,
     KindLock,
 ) {
     use tasty_core::{DomainEvent as E, SurfaceSpec};
@@ -111,7 +115,7 @@ fn plugin_surface(
 
 fn zoom(
     state: &mut crate::state::MainViewState,
-    engine: &crate::runtime::engine_access::EngineMut<'_>,
+    engine: &crate::runtime::engine::engine_access::EngineMut<'_>,
     action: ZoomAction,
     trigger: RefreshTrigger,
 ) -> bool {
@@ -122,7 +126,7 @@ fn zoom(
 /// 쌓인 intent 를 처리해 낸 확대 요청 (surface, change, trigger, zoom). 설정 변경 intent 가 없어야 한다.
 fn requests(
     state: &mut crate::state::MainViewState,
-    engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+    engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>,
 ) -> Vec<(u32, &'static str, &'static str, Option<f64>)> {
     let intents = state.take_pending_intents();
     assert!(
@@ -288,7 +292,8 @@ fn an_agent_origin_zoom_request_emits_nothing() {
     let mut engine = session.borrow_mut();
     drop(engine.take_pending_host_events());
     let target =
-        crate::runtime::surface_binding::SurfaceBinding::capture(&engine.read(), SID).unwrap();
+        crate::runtime::surfaces::surface_binding::SurfaceBinding::capture(&engine.read(), SID)
+            .unwrap();
     let intent = UiIntent::RequestSurfaceZoom {
         target,
         kind: "zoomdoc-agent".into(),
@@ -305,7 +310,7 @@ fn an_agent_origin_zoom_request_emits_nothing() {
 #[test]
 fn the_builtin_explorer_still_changes_its_font_setting() {
     let (mut state, mut session, _sid, _dir) = crate::state::tests::explorer_fixture(false);
-    let _lock = crate::runtime::surface_registry::webview_kind::WEBVIEW_KIND_TEST_LOCK
+    let _lock = crate::runtime::surfaces::surface_registry::webview_kind::WEBVIEW_KIND_TEST_LOCK
         .lock()
         .unwrap_or_else(|p| p.into_inner());
     let decl: tasty_plugin_manifest::SurfaceKindDecl = serde_json::from_value(serde_json::json!({
@@ -315,10 +320,16 @@ fn the_builtin_explorer_still_changes_its_font_setting() {
         "zoomable": true,
     }))
     .expect("test SurfaceKindDecl");
-    crate::runtime::surface_registry::webview_kind::register_webview_kind(PLUGIN, &decl, &[]);
+    crate::runtime::surfaces::surface_registry::webview_kind::register_webview_kind(
+        PLUGIN,
+        &decl,
+        &[],
+    );
     assert!(
-        crate::runtime::surface_registry::webview_kind::webview_settings_source("explorer")
-            .is_some(),
+        crate::runtime::surfaces::surface_registry::webview_kind::webview_settings_source(
+            "explorer"
+        )
+        .is_some(),
         "전제: explorer 이름의 WebView 설정 출처가 있다"
     );
     let engine = session.borrow_mut();
@@ -375,7 +386,7 @@ fn a_zoom_held_for_a_plugin_draft_keeps_its_trigger() {
     ));
     assert!(state.take_pending_intents().is_empty(), "초안에 걸어 둔다");
     crate::state::attach_pending::deferred::settle_first_created(&mut state, engine.core, SID);
-    crate::adapters::ui::tools_menu::run_deferred_tools(&mut state, &read);
+    crate::adapters::ui::menus::tools_menu::run_deferred_tools(&mut state, &read);
     drop(read);
     assert_eq!(
         requests(&mut state, &mut engine),

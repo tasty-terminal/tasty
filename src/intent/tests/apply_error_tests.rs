@@ -6,7 +6,7 @@ use super::*;
 fn fixture() -> (
     crate::app::services::AppServices,
     crate::state::RequestContext,
-    crate::runtime::engine_session::EngineSession,
+    crate::runtime::engine::engine_session::EngineSession,
 ) {
     let (state, engine_session) = crate::state::tests::test_state();
     (
@@ -31,10 +31,12 @@ fn user() -> IntentOrigin {
 #[test]
 fn a_withdrawn_kind_refusal_toasts_only_for_the_user() {
     let (_core, mut state, _engine_session) = fixture();
-    let err = anyhow::Error::new(crate::runtime::surface_registry::SurfaceKindWithdrawn {
-        kind: "markdown".to_string(),
-        plugin_id: "com.tasty.markdown".to_string(),
-    });
+    let err = anyhow::Error::new(
+        crate::runtime::surfaces::surface_registry::SurfaceKindWithdrawn {
+            kind: "markdown".to_string(),
+            plugin_id: "com.tasty.markdown".to_string(),
+        },
+    );
     report_apply_error(Some(&mut state), &agent(), FailureContext::General, &err);
     assert_eq!(
         state.toasts.len(),

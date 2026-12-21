@@ -23,7 +23,7 @@ use winit::window::{Window, WindowId};
 use super::xkeys::XKeys;
 use crate::app::App;
 use crate::app::publication_input::DeferredEvent;
-use crate::runtime::engine_session::EngineId;
+use crate::runtime::engine::engine_session::EngineId;
 use crate::state::MainViewState;
 
 const WAIT: Duration = Duration::from_secs(10);
@@ -108,7 +108,7 @@ impl Rig {
     /// `state`·`session` 을 그 창의 View 로 가진 App 을 만들고, 보이는 창을 열어 키보드 포커스를 준다.
     pub(super) fn open(
         state: MainViewState,
-        session: crate::runtime::engine_session::EngineSession,
+        session: crate::runtime::engine::engine_session::EngineSession,
         mgr: crate::plugin::PluginManager,
         stub: CallerStub,
     ) -> Self {
@@ -125,7 +125,7 @@ impl Rig {
             app.engines.attach_window(
                 WindowId::from(u64::MAX - 1),
                 pending,
-                crate::state::focus_node::WindowFocus::new(),
+                crate::state::focusing::focus_node::WindowFocus::new(),
             );
         }
         let mut state = state;
@@ -422,7 +422,7 @@ impl Rig {
     /// 창 상태와 그 engine 읽기를 함께 빌린다.
     pub(super) fn with_state<R>(
         &mut self,
-        f: impl FnOnce(&mut MainViewState, &crate::runtime::engine_read::EngineRead<'_>) -> R,
+        f: impl FnOnce(&mut MainViewState, &crate::runtime::engine::engine_read::EngineRead<'_>) -> R,
     ) -> R {
         let read = self.app.engines.read(self.engine).expect("engine");
         let state = &mut self
@@ -437,7 +437,7 @@ impl Rig {
     }
 
     /// 창의 정규화한 포커스 노드.
-    pub(super) fn focus(&mut self) -> crate::state::focus_node::FocusNode {
+    pub(super) fn focus(&mut self) -> crate::state::focusing::focus_node::FocusNode {
         self.with_state(|state, read| {
             state.normalize_focus(read);
             state.focus_node(read)

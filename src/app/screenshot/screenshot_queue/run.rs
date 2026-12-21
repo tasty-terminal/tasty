@@ -9,9 +9,9 @@ use std::path::PathBuf;
 
 use super::{ItemId, Place, QueueEvent, ScreenshotQueue};
 use crate::app::App;
-use crate::runtime::engine_access::EngineMut;
-use crate::runtime::engine_session::EngineId;
-use crate::runtime::surface_binding::SurfaceBinding;
+use crate::runtime::engine::engine_access::EngineMut;
+use crate::runtime::engine::engine_session::EngineId;
+use crate::runtime::surfaces::surface_binding::SurfaceBinding;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct Ticket(u64);
@@ -389,7 +389,7 @@ impl App {
                 outcome: TicketOutcome::Rejected(PasteRejection::Shutdown),
             });
         }
-        use crate::adapters::ui::capture_queue::{Action, ID};
+        use crate::adapters::ui::overlays::capture_queue::{Action, ID};
         for main in self.view.views.values_mut().filter_map(|v| v.as_main_mut()) {
             match main.state.dialogs.capture_queue.action.take() {
                 Some(Action::Remove(id)) => {

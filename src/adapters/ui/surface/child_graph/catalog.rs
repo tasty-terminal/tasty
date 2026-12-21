@@ -1,12 +1,12 @@
 //! A display snapshot of open and parked windows. The picker never includes non-terminal leaves.
 use crate::i18n::{t, t_fmt};
-use crate::runtime::engine_session::EngineId;
+use crate::runtime::engine::engine_session::EngineId;
 use crate::{
     core::state::child_liveness::ChildLiveness,
     runtime::{
-        child_graph::{self, ChildGraph, NodeId},
-        child_terminal::Relations,
-        engine_read::EngineRead,
+        engine::engine_read::EngineRead,
+        terminals::child_graph::{self, ChildGraph, NodeId},
+        terminals::child_terminal::Relations,
     },
 };
 use std::{

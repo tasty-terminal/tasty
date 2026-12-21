@@ -47,7 +47,7 @@ pub(crate) mod wiring;
 #[cfg(feature = "gui")]
 use crate::App;
 #[cfg(not(feature = "gui"))]
-use crate::runtime::engine_access::EngineMut;
+use crate::runtime::engine::engine_access::EngineMut;
 use crate::{cli, hooks};
 
 /// 런타임과 같은 로그 보존 정책을 적용하고 필요하면 VACUUM·WAL 축소를 시도한다.
@@ -532,7 +532,7 @@ fn bootstrap_engine(
     app: &mut crate::app::App,
     boot_settings: &crate::settings::Settings,
     factory: crate::waker::SharedWakerFactory,
-) -> anyhow::Result<crate::runtime::engine_session::EngineSession> {
+) -> anyhow::Result<crate::runtime::engine::engine_session::EngineSession> {
     // The engine and file writer share the already normalized boot snapshot.
     app.services
         .submit_settings_save(boot_settings.clone(), None, None);
@@ -544,8 +544,8 @@ fn bootstrap_engine(
         tracing::warn!("{notice}");
     }
     // 헤드리스는 슬롯을 점유하지 않으며 레이아웃을 저장·복원하지 않는다.
-    let mut engine = crate::runtime::engine_session::EngineSession::for_journal(
-        crate::runtime::engine_session::EngineSessionSpec {
+    let mut engine = crate::runtime::engine::engine_session::EngineSession::for_journal(
+        crate::runtime::engine::engine_session::EngineSessionSpec {
             cols: 80,
             rows: 24,
             waker: base_waker,
@@ -561,7 +561,7 @@ fn bootstrap_engine(
     app.journal
         .begin_engine(
             &engine,
-            crate::runtime::journal_product::EngineSelection::FreshHeadless,
+            crate::runtime::journaling::journal_product::EngineSelection::FreshHeadless,
         )
         .map_err(anyhow::Error::msg)?;
     while engine.journal_binding.is_none() || !app.journal.is_ready(engine.id) {
@@ -644,7 +644,7 @@ fn wait_for_event(
 fn dispatch_headless_event(
     app: &mut crate::app::App,
     state: &mut crate::state::RequestContext,
-    session: &mut crate::runtime::engine_session::EngineSession,
+    session: &mut crate::runtime::engine::engine_session::EngineSession,
     waker: &crate::adapters::production::headless_waker::HeadlessWaker,
     event: crate::AppEvent,
 ) -> std::ops::ControlFlow<()> {
@@ -708,7 +708,7 @@ fn dispatch_headless_event(
 #[cfg(not(feature = "gui"))]
 fn deliver_headless_recovery_notices(
     app: &mut crate::app::App,
-    session: &mut crate::runtime::engine_session::EngineSession,
+    session: &mut crate::runtime::engine::engine_session::EngineSession,
 ) {
     let notices = app.journal.take_notices();
     for notice in crate::app::journal::notices::merge_same_level(notices) {
@@ -728,12 +728,12 @@ fn deliver_headless_recovery_notices(
 fn handle_headless_journal_ready(
     app: &mut crate::app::App,
     state: &mut crate::state::RequestContext,
-    session: &mut crate::runtime::engine_session::EngineSession,
+    session: &mut crate::runtime::engine::engine_session::EngineSession,
     waker: &crate::adapters::production::headless_waker::HeadlessWaker,
 ) -> std::ops::ControlFlow<()> {
     app.journal.update_completion_view(
         session.id,
-        crate::runtime::journal_product::CompletionView::capture(
+        crate::runtime::journaling::journal_product::CompletionView::capture(
             &session.core_state,
             &state.navigation,
         ),
@@ -1071,7 +1071,7 @@ fn run_headless(
 #[cfg(not(feature = "gui"))]
 fn drain_headless_publication(
     app: &mut crate::app::App,
-    session: &mut crate::runtime::engine_session::EngineSession,
+    session: &mut crate::runtime::engine::engine_session::EngineSession,
 ) {
     let mut deadline = None;
     while app
@@ -1100,7 +1100,7 @@ fn drain_headless_publication(
 #[cfg(not(feature = "gui"))]
 fn finish_headless_shutdown(
     app: &mut crate::app::App,
-    session: &mut crate::runtime::engine_session::EngineSession,
+    session: &mut crate::runtime::engine::engine_session::EngineSession,
 ) {
     app.services.webhooks.begin_shutdown();
     app.services.queue_notices.begin_shutdown();
@@ -1122,7 +1122,7 @@ fn finish_headless_shutdown(
             .journal
             .release_halted_resources(session, app.plugin_manager.as_mut());
         let resources = retained
-            && crate::runtime::resource_retirement::poll_engine_release(
+            && crate::runtime::journaling::resource_retirement::poll_engine_release(
                 session,
                 app.plugin_manager.as_mut(),
             );
@@ -1202,8 +1202,8 @@ mod journal_event_tests {
         let mut settings = crate::settings::Settings::default();
         settings.general.shell = "/bin/sh".into();
         settings.general.startup_command = "exec sleep 60".into();
-        let mut session = crate::runtime::engine_session::EngineSession::for_journal(
-            crate::runtime::engine_session::EngineSessionSpec {
+        let mut session = crate::runtime::engine::engine_session::EngineSession::for_journal(
+            crate::runtime::engine::engine_session::EngineSessionSpec {
                 cols: 80,
                 rows: 24,
                 waker: waker.waker_factory().make_default_waker(),
@@ -1219,7 +1219,7 @@ mod journal_event_tests {
         app.journal
             .begin_engine(
                 &session,
-                crate::runtime::journal_product::EngineSelection::FreshHeadless,
+                crate::runtime::journaling::journal_product::EngineSelection::FreshHeadless,
             )
             .unwrap();
         let mut state = crate::state::CommandContext::new(
@@ -1230,8 +1230,9 @@ mod journal_event_tests {
         // 기다리는 깨움은 모두 저널 worker 가 보낸다. 부하로 worker 의 fsync 가 늦어진 시간은 세지 않고
         // worker 가 잠들어 있던 시간을 센다. 깨움이 와도 되돌리지 않고 두 단계를 합쳐 누적하며, 정리 기한을
         // 기다리는 동안도 worker 는 잠들어 있으므로 센다(docs/dev-guide/unit-test-isolation.md).
-        let mut stall =
-            crate::runtime::journal_product::stall_budget::StallBudget::new(&app.journal);
+        let mut stall = crate::runtime::journaling::journal_product::stall_budget::StallBudget::new(
+            &app.journal,
+        );
         while !app.journal.is_ready(session.id) {
             let event = match events.try_recv() {
                 Ok(event) => event,

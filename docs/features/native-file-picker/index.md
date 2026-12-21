@@ -3,7 +3,7 @@
 - **Status**: Implemented
 - **주체**: 로컬 사용자 (Tools 메뉴 트리거 · 탭 스트립 메뉴 "새 HTML..." 트리거 · 설정·플러그인·프리셋의 로컬 파일/폴더 선택 · 이미지 다른 이름으로 저장) + plugin(`file_picker.trigger` IPC — plugin 호출자 전용, CLI·agent 는 `-32016`)
 - **설계**: [원격 attach (Remote attach)](../remote-attach/index.md) (attach 커스텀 이벤트 채널 + 하이브리드 신뢰 모델), [내부 팝업 시스템](../../design/systems/popup.md) (plugin 트리거 — 즉시 ack + 이벤트 push). 관련: [파일 핸들러 (File handler)](../file-handler/index.md)(옛 `fs.pick_file` 제거 — 이 피커가 그 자리를 대신한다)
-- **코드**: `src/adapters/ui/popup/file_picker.rs`(팝업 입력·결과 적용), `crates/tasty-ui-widgets/src/file_picker.rs`(표시 데이터와 그리기), `src/core/fs_list.rs`(공유 디렉토리 나열), `src/app/files/local_reads.rs`(로컬 읽기 실행), `src/adapters/ui/file_open_tool.rs`(Tools 메뉴·단축키 호출자 — 열기와 결과 적용), `src/adapters/ui/new_tab_picker.rs`(탭 스트립 메뉴 "새 HTML..." 호출자 — 열기와 결과 적용, 진입은 `src/view/main/redraw.rs`의 `apply_pane_menu_selection`), `src/adapters/ipc/handler/extensions/file_picker.rs`(`file_picker.trigger` — plugin 호출자, `"file_picker.result"` push), `src/app/dispatch/file_picker.rs`(결과를 꺼내 호출자에게 넘기는 drain), `src/remote/server/content_queries.rs`(서버측 `handle_list_dir_request`), `src/app/attach/attach_client/wire.rs`(client 원격 파싱 + `MirrorEvent::ListDirResult`), `crates/tasty-attach-host/src/stream_hub.rs`(`ListDirRequestMsg` 분류), `tasty-official-plugins/crates/tasty-plugin-markdown/src/popup.rs`(파일 열기 팝업 Browse caller), `tasty-official-plugins/crates/tasty-plugin-markdown/src/browse.rs`(주소창 폴더 버튼 caller), `tasty-official-plugins/crates/tasty-plugin-image/src/picker.rs`(이미지 저장 경로 caller), `src/adapters/ipc/handler/extensions/picker_proofs.rs`(확정 선택의 사용자 출처 증명), `src/view/file_chooser.rs`(Settings·Plugins·Preset의 로컬 전용 재사용)
+- **코드**: `src/adapters/ui/popup/kinds/file_picker.rs`(팝업 입력·결과 적용), `crates/tasty-ui-widgets/src/file_picker.rs`(표시 데이터와 그리기), `src/core/fs_list.rs`(공유 디렉토리 나열), `src/app/files/local_reads.rs`(로컬 읽기 실행), `src/adapters/ui/menus/file_open_tool.rs`(Tools 메뉴·단축키 호출자 — 열기와 결과 적용), `src/adapters/ui/menus/new_tab_picker.rs`(탭 스트립 메뉴 "새 HTML..." 호출자 — 열기와 결과 적용, 진입은 `src/view/main/redraw.rs`의 `apply_pane_menu_selection`), `src/adapters/ipc/handler/extensions/file_picker.rs`(`file_picker.trigger` — plugin 호출자, `"file_picker.result"` push), `src/app/dispatch/file_picker.rs`(결과를 꺼내 호출자에게 넘기는 drain), `src/remote/server/content_queries.rs`(서버측 `handle_list_dir_request`), `src/app/attach/attach_client/wire.rs`(client 원격 파싱 + `MirrorEvent::ListDirResult`), `crates/tasty-attach-host/src/stream_hub.rs`(`ListDirRequestMsg` 분류), `tasty-official-plugins/crates/tasty-plugin-markdown/src/popup.rs`(파일 열기 팝업 Browse caller), `tasty-official-plugins/crates/tasty-plugin-markdown/src/browse.rs`(주소창 폴더 버튼 caller), `tasty-official-plugins/crates/tasty-plugin-image/src/picker.rs`(이미지 저장 경로 caller), `src/adapters/ipc/handler/extensions/picker_proofs.rs`(확정 선택의 사용자 출처 증명), `src/view/file_chooser.rs`(Settings·Plugins·Preset의 로컬 전용 재사용)
 - **화면**: 없음 (popup 은 갤러리 specimen `crates/tasty-gallery/src/catalog/components/file_picker.rs` 로 시각 확인)
 
 ## 목적
@@ -38,9 +38,9 @@ workspace, 찾지 못하면 호출자가 고른 workspace 의 `Workspace.mirror`
 surface 가 없으면 그 workspace 에서 이 창이 선택한 surface(없으면 첫 surface)다. 피커는 받은 위치를
 `FilePickerData.mirror_ws_id: Option<u32>`(`Some` 이면 원격)로만 쓴다.
 
-- **Tools 메뉴·단축키**(`src/adapters/ui/file_open_tool.rs::open`): 출발 surface 는 focus surface,
+- **Tools 메뉴·단축키**(`src/adapters/ui/menus/file_open_tool.rs::open`): 출발 surface 는 focus surface,
   없으면 활성 workspace 다.
-- **탭 스트립 빈 곳 메뉴의 새 HTML...**(`src/adapters/ui/new_tab_picker.rs::open`): 메뉴를 연 pane 의
+- **탭 스트립 빈 곳 메뉴의 새 HTML...**(`src/adapters/ui/menus/new_tab_picker.rs::open`): 메뉴를 연 pane 의
   선택 탭 cwd 에서 출발하고(로컬 pane 은 로컬, mirror workspace 의 pane 은 그 원격 목록), 필터는 `html`·`htm`·`svg` 다. 메뉴를 연 pane 이 mirror workspace 에
   속하고 그 연결이 HTML entry viewer 를 협상하지 않았거나 client 에 등록된 그 kind 가 `opens_url`·`mirror_viewer` 중
   하나라도 선언하지 않았으면 피커를 열지 않고 `explorer.state.remote_open_unsupported` 토스트만 띄운다. 그 상태의 html 은 mirror 에서
@@ -116,8 +116,8 @@ forward/tap 도 동반 — file picker 뿐 아니라 mirror 연결 자체가 끊
 
 | 호출자 | 결과 처리 | 위치 |
 |---|---|---|
-| Tools 메뉴·단축키 | 로컬 경로마다 `DomainIntent::DispatchFile { depth: Deep, origin_surface_id: None, dispatch_origin: User, result_place: Pane(<피커를 연 pane>) }` 를 `from_user_menu("file_picker_confirm")` 로 보내 파일 핸들러로 연다. 결과 탭은 피커를 열 때의 pane 에 열린다. 피커가 열린 동안 포커스가 옮겨져도 그 pane 이고, 그 pane 이 닫혔으면 열지 않는다. 그 pane 이 mirror workspace 의 pane 이면 탭 대신 새 로컬 workspace 에 연다([파일 핸들러의 열 수 없는 자리](../file-handler/index.md#열-수-없는-자리)). 원격 경로는 위치 확정 때 정한 mirror surface 를 `origin_surface_id` 로 실은 같은 `DispatchFile` 로 원격 파일을 연다(원격 탐색기 더블클릭과 같은 경로). 원격에 열 수 있는 핸들러가 없으면 기존 안내가 뜬다. 클립보드는 바꾸지 않는다. | `src/adapters/ui/file_open_tool.rs::apply_outcome` |
-| 탭 스트립 "새 HTML..." | 경로마다 `DomainIntent::CreateTab { pane_id, kind: "html", surface_params: {"url": 경로}, activate: true }` 를 사용자 컨텍스트 메뉴 출처로 보낸다. pane 은 ID 로 고정하므로 피커가 열린 동안 활성 pane·탭·workspace 가 바뀌어도 메뉴를 연 pane 에 만든다. 그 pane 이 닫혔거나 원격 pane 의 mirror projection 이 바뀌었으면 아무것도 만들지 않는다. | `src/adapters/ui/new_tab_picker.rs::apply_outcome` |
+| Tools 메뉴·단축키 | 로컬 경로마다 `DomainIntent::DispatchFile { depth: Deep, origin_surface_id: None, dispatch_origin: User, result_place: Pane(<피커를 연 pane>) }` 를 `from_user_menu("file_picker_confirm")` 로 보내 파일 핸들러로 연다. 결과 탭은 피커를 열 때의 pane 에 열린다. 피커가 열린 동안 포커스가 옮겨져도 그 pane 이고, 그 pane 이 닫혔으면 열지 않는다. 그 pane 이 mirror workspace 의 pane 이면 탭 대신 새 로컬 workspace 에 연다([파일 핸들러의 열 수 없는 자리](../file-handler/index.md#열-수-없는-자리)). 원격 경로는 위치 확정 때 정한 mirror surface 를 `origin_surface_id` 로 실은 같은 `DispatchFile` 로 원격 파일을 연다(원격 탐색기 더블클릭과 같은 경로). 원격에 열 수 있는 핸들러가 없으면 기존 안내가 뜬다. 클립보드는 바꾸지 않는다. | `src/adapters/ui/menus/file_open_tool.rs::apply_outcome` |
+| 탭 스트립 "새 HTML..." | 경로마다 `DomainIntent::CreateTab { pane_id, kind: "html", surface_params: {"url": 경로}, activate: true }` 를 사용자 컨텍스트 메뉴 출처로 보낸다. pane 은 ID 로 고정하므로 피커가 열린 동안 활성 pane·탭·workspace 가 바뀌어도 메뉴를 연 pane 에 만든다. 그 pane 이 닫혔거나 원격 pane 의 mirror projection 이 바뀌었으면 아무것도 만들지 않는다. | `src/adapters/ui/menus/new_tab_picker.rs::apply_outcome` |
 | plugin `file_picker.trigger` | 요청한 plugin 에 `"file_picker.result"` 만 보낸다. 호스트는 경로로 아무것도 열지 않는다. | `src/adapters/ipc/handler/extensions/file_picker.rs::deliver_result` |
 | 설정 창 파일 선택 | 연 화면(`consumer`)이 경로를 받아 입력칸 채우기·내보내기·가져오기에 쓴다. | `src/view/settings/ui.rs::apply_file_chooser_outcomes` |
 
@@ -183,7 +183,7 @@ forward/tap 도 동반 — file picker 뿐 아니라 mirror 연결 자체가 끊
 크기·수정일 열 폭은 `fp-size-col-width`(68)·`fp-modified-col-width`(108) 토큰이며 UI 배율을 따른다.
 말줄임은 표시만 바꾼다 — 선택·더블클릭·확정은 전체 파일명을 사용한다. 열 배치는
 [갤러리 매핑](../../design/systems/design-gallery-mapping.md)의 `FpRow`를 따른다.
-`src/adapters/ui/popup/file_picker/tests/layout_tests.rs`의 `filenames_stay_inside_the_name_column_at_default_width`와
+`src/adapters/ui/popup/kinds/file_picker/tests/layout_tests.rs`의 `filenames_stay_inside_the_name_column_at_default_width`와
 `filenames_stay_inside_the_name_column_at_narrow_width`는
 기본·좁은 popup에서 긴 이름과 짧은 이름의 실제 galley가 콘텐츠 안에 있고 크기·수정일과
 겹치지 않는지 검사한다.
@@ -237,7 +237,7 @@ micro 대문자로 쓰고, 열 위치는 행과 같은 계산을 써서 값 바�
   전체이고, 접는 판단은 그리는 순간에만 한다 — `…` 메뉴가 숨긴 조상을 열 수 있는 이유다.
 - **footer 행**: 이름 행은 라벨(고정폭, 줄지 않음) + 이름 칸(남은 폭), 버튼 행은 오른쪽 끝에서 확정 ·
   취소 순으로 자리 잡는다. 줄어드는 것은 이름 칸뿐이다.
-- **고정 수단**: `src/adapters/ui/popup/file_picker/tests/layout_tests.rs` 가 popup 매니저와 같은
+- **고정 수단**: `src/adapters/ui/popup/kinds/file_picker/tests/layout_tests.rs` 가 popup 매니저와 같은
   조건(콘텐츠 사각형 고정 · 그 사각형으로 clip)으로 한 프레임을 헤드리스로 그리고, 칠해진 버튼 라벨이
   보이는 영역 안에 온전히 들어갔는지를 경로 깊이 · 성분 길이 · 모드(열기/저장/덮어쓰기) · popup 크기
   조합마다 확인한다. 깊은 경로에서 root · `…` · 마지막 두 성분이 보이고 숨긴 성분이 안 칠해지는 것도
@@ -588,15 +588,15 @@ view 는 `FilePickerProps` 만 받고 `FilePickerAction` 만 돌려주므로 상
 ## 구현
 
 - 표시 입력과 그리기는 `crates/tasty-ui-widgets/src/file_picker.rs`에서 관리한다. 같은 디렉터리 아래 `file_picker/path_bar.rs`는 경로와 숨은 조상 메뉴를, `file_picker/footer.rs`는 이름 입력과 버튼을 그린다.
-- 본체의 `src/adapters/ui/popup/file_picker.rs`가 키를 배분하고 표시 결과를 팝업 동작으로 적용한다. X 버튼으로 닫을 때도 `PopupDef.on_close`에서 취소 결과를 전달한다. 창과 함께 그렸을 때의 배치는 `src/adapters/ui/popup/file_picker/tests/layout_tests.rs`가 검증한다.
+- 본체의 `src/adapters/ui/popup/kinds/file_picker.rs`가 키를 배분하고 표시 결과를 팝업 동작으로 적용한다. X 버튼으로 닫을 때도 `PopupDef.on_close`에서 취소 결과를 전달한다. 창과 함께 그렸을 때의 배치는 `src/adapters/ui/popup/kinds/file_picker/tests/layout_tests.rs`가 검증한다.
 - 공유 나열: `src/core/fs_list.rs`(`DirEntryInfo`/`read_dir_entries`/`sort_entries`/`human_size`/
   `format_modified`) — `src/adapters/ui/surface/explorer/view.rs`(Explorer surface)와 공유.
-- 로컬 읽기: `src/ports/directory.rs`(폴더별 요청·응답), `src/app/files/local_reads.rs`(워커 배정과 실행), `src/adapters/ui/popup/file_picker/instances.rs`(팝업별 결과 반영).
+- 로컬 읽기: `src/ports/directory.rs`(폴더별 요청·응답), `src/app/files/local_reads.rs`(워커 배정과 실행), `src/adapters/ui/popup/kinds/file_picker/instances.rs`(팝업별 결과 반영).
   설정 창은 `src/view/file_chooser.rs`(`reload`/`accept_read`)가 같은 요청을 쓴다.
-- 피커 열기: `src/adapters/ui/popup/file_picker.rs`(`open`, `FilePickerOpenedBy`), 위치 결정은
+- 피커 열기: `src/adapters/ui/popup/kinds/file_picker.rs`(`open`, `FilePickerOpenedBy`), 위치 결정은
   `file_picker/location.rs`(`locate`). `ensure_available`이 열린 요청과 미전달 결과를 보호하며 `open`도 같은 검사를 수행한다.
-- 호출자: `src/adapters/ui/file_open_tool.rs`(Tools 메뉴 `BuiltinAction::FilePicker` 와 단축키
-  `open_file_picker_tool` 이 함께 쓰는 `open`/`apply_outcome`), `src/adapters/ui/new_tab_picker.rs`
+- 호출자: `src/adapters/ui/menus/file_open_tool.rs`(Tools 메뉴 `BuiltinAction::FilePicker` 와 단축키
+  `open_file_picker_tool` 이 함께 쓰는 `open`/`apply_outcome`), `src/adapters/ui/menus/new_tab_picker.rs`
   ("새 HTML..." 의 `open`/`apply_outcome`), `src/adapters/ipc/handler/extensions/file_picker.rs`(`file_picker.trigger` —
   plugin 트리거, `deliver_result` 로 `"file_picker.result"` unicast, docs/design/systems/popup.md),
   `crates/tasty-ipc/src/method_meta.rs`(`file_picker.trigger` → `FsRead`).
@@ -631,10 +631,10 @@ view 는 `FilePickerProps` 만 받고 `FilePickerAction` 만 돌려주므로 상
 - 테스트: `crates/tasty-attach-host/src/stream_hub.rs`(`pump_inbound_classifies_list_dir_request`),
   `src/core/fs_list.rs`(`human_size_units`/`sort_dirs_first`/`read_dir_entries_lists_files_and_dirs`),
   `src/remote/server/content_queries.rs`(`list_dir_entries_wire_capped_tests` — byte-budget truncation),
-  `src/adapters/ui/popup/file_picker.rs`(`path_helper_tests` — POSIX/Windows 원격 경로 처리 +
-  `matches_filters_*` 확장자 필터), `src/adapters/ui/popup/file_picker/tests/admission_tests.rs`(세 호출자 사이 재진입 · 미전달 확정/취소 · requester/범위 · 원래 결과의 한 번 소비), `src/adapters/ui/popup/file_picker/tests/pure_return_tests.rs`(호출자별 확정이
-  경로 배열과 식별자만 남김 · 취소 · popup 출처 · 위치 결정), `src/adapters/ui/tests/file_open_tool_tests.rs`(로컬·원격
-  열기 · surface 대체 · workspace 소멸 · 취소 · 늦은 결과), `src/adapters/ui/tests/new_tab_picker_tests.rs`(pane 고정 ·
+  `src/adapters/ui/popup/kinds/file_picker.rs`(`path_helper_tests` — POSIX/Windows 원격 경로 처리 +
+  `matches_filters_*` 확장자 필터), `src/adapters/ui/popup/kinds/file_picker/tests/admission_tests.rs`(세 호출자 사이 재진입 · 미전달 확정/취소 · requester/범위 · 원래 결과의 한 번 소비), `src/adapters/ui/popup/kinds/file_picker/tests/pure_return_tests.rs`(호출자별 확정이
+  경로 배열과 식별자만 남김 · 취소 · popup 출처 · 위치 결정), `src/adapters/ui/menus/tests/file_open_tool_tests.rs`(로컬·원격
+  열기 · surface 대체 · workspace 소멸 · 취소 · 늦은 결과), `src/adapters/ui/menus/tests/new_tab_picker_tests.rs`(pane 고정 ·
   pane 닫힘 · 경로별 탭 · 늦은 결과 · mirror pane 거절), `src/app/dispatch/tests/file_picker_tests.rs`(plugin 결과
   payload · 한 번만 꺼냄), `src/adapters/ipc/handler/extensions/file_picker.rs`(`tests` —
   trigger 성공/requester 기록/busy 거부/filters 전달, 실제 `MainViewState`/`CoreState` fixture),
@@ -642,7 +642,7 @@ view 는 `FilePickerProps` 만 받고 `FilePickerAction` 만 돌려주므로 상
   `tests/attach_list_dir_loopback.rs`(실제 서버 인스턴스 상대 loopback 왕복 3 종 — 성공/디렉토리
   없음 에러/attach 점유 없는 client 거부), `src/view/file_chooser.rs`(`tests` — 설정 창
   재사용의 확정·필터·이동·읽기 실패·저장 이름 검증·외부 닫힘 · 저장 모드의 단일 확정 대상·선택 해제·
-  덮어쓰기 판정·더블클릭), `src/adapters/ui/popup/file_picker/tests/layout_tests.rs`(헤드리스 렌더로 footer
+  덮어쓰기 판정·더블클릭), `src/adapters/ui/popup/kinds/file_picker/tests/layout_tests.rs`(헤드리스 렌더로 footer
   버튼 무잘림 · 깊은 경로 가운데 생략 · 짧은 경로 비생략 · 모든 조상이 칠해지거나 `…` 뒤에 있음).
 
 로컬 목록은 App read worker에 제출하고 현재 파일 선택 세션의 receipt로 결과를 받는다. 이동·닫기·재개방으로 receipt가 교체되면 이전 결과를 버린다. 로딩 중에도 메인 이벤트 루프는 파일시스템 읽기를 기다리지 않는다. 원격 연결의 8초 soft timeout은 로컬 읽기에 적용하지 않는다.
@@ -685,6 +685,6 @@ Open/Save는 기존640×480을 유지한다. 최소폭320과 3언어 안내 줄�
 `src/view/settings/ui/tests/file_chooser_popup_tests.rs`(크기·Esc·draft 보존),
 `src/view/plugins/ui/add/tests/folder_tests.rs`(기존 검증 연결), `src/view/plugins/ui/add.rs`(미인증 미리보기의 Esc 보존)와 `src/view/plugins/ui/tests.rs`(제거 확인 Esc 순서),
 `src/adapters/ui/preset/surface_settings/tests/browse_tests.rs`(필드/세대/rename/kind/leaf),
-`src/adapters/ui/popup/file_picker/tests/folder_tests.rs`(plugin `mode: "folder"` 의 현재/선택 폴더 확정, 파일 행·Loading 거절)를 검사한다.
+`src/adapters/ui/popup/kinds/file_picker/tests/folder_tests.rs`(plugin `mode: "folder"` 의 현재/선택 폴더 확정, 파일 행·Loading 거절)를 검사한다.
 공용 footer의 3언어·너비·비활성 잉크는 `crates/tasty-ui-widgets/src/folder_picker/tests.rs`,
 갤러리 ID 정합은 `crates/tasty-gallery/tests/specimen_smoke.rs`에서 검사한다.

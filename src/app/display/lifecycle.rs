@@ -1,6 +1,6 @@
 use super::Request;
 use crate::app::event::{IpcCompletion, WindowRequestOrigin};
-use crate::runtime::layout_stream::DisplayId;
+use crate::runtime::journaling::layout_stream::DisplayId;
 use crate::{App, AppEvent};
 use winit::event_loop::ActiveEventLoop;
 
@@ -8,7 +8,7 @@ impl App {
     pub(crate) fn display_owner_id(
         &self,
         id: DisplayId,
-    ) -> Option<crate::runtime::engine_session::EngineId> {
+    ) -> Option<crate::runtime::engine::engine_session::EngineId> {
         self.engines
             .all_sessions()
             .find(|s| s.persistence.display == Some(id))
@@ -148,7 +148,7 @@ impl App {
 
 impl App {
     pub(crate) fn update_display_lists(&mut self, event_loop: &ActiveEventLoop) {
-        use crate::adapters::ui::popup::display_windows::ID;
+        use crate::adapters::ui::popup::kinds::display_windows::ID;
         let mut requests = Vec::new();
         let mut open = Vec::new();
         for (wid, view) in &mut self.view.views {

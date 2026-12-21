@@ -22,7 +22,7 @@ fn core() -> Core {
 }
 fn call(
     core: &Core,
-    session: &mut crate::runtime::engine_session::EngineSession,
+    session: &mut crate::runtime::engine::engine_session::EngineSession,
     id: u64,
     params: Value,
 ) -> JsonRpcResponse {

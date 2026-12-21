@@ -4,7 +4,7 @@
 //! 설치 여부를 직접 검사하지 않으며 배너 표시나 자동 설정 변경은 여기서 하지 않는다.
 //! 창에 배너를 이미 보여줬는지는 창 상태가 기록한다.
 
-use crate::runtime::engine_access::EngineMut;
+use crate::runtime::engine::engine_access::EngineMut;
 
 /// 정상 셸의 첫 프롬프트를 기다리기 위한 최소 시간. 늦은 출력의 오탐까지 막지는 못한다.
 #[cfg(any(feature = "gui", test))]
@@ -113,9 +113,9 @@ impl EngineMut<'_> {
 #[cfg(test)]
 mod tests {
 
-    fn engine() -> crate::runtime::engine_session::EngineSession {
+    fn engine() -> crate::runtime::engine::engine_session::EngineSession {
         let waker: tasty_terminal::Waker = std::sync::Arc::new(|| {});
-        crate::runtime::engine_session::EngineSession::new(80, 24, waker).expect("engine")
+        crate::runtime::engine::engine_session::EngineSession::new(80, 24, waker).expect("engine")
     }
 
     #[test]

@@ -47,13 +47,13 @@ fn session_index(app: &App, workspace: u32) -> Option<usize> {
 pub(super) fn resyncing_agent_mirror(
     event_loop: &winit::event_loop::EventLoop<crate::AppEvent>,
     port: u16,
-) -> (App, crate::runtime::engine_session::EngineId) {
+) -> (App, crate::runtime::engine::engine_session::EngineId) {
     let mut app = crate::app::preset_shutdown_tests::make_gui(event_loop.create_proxy());
     if let Some(pending) = app.engines.pending_id() {
         app.engines.attach_window(
             winit::window::WindowId::from(u64::MAX - 1),
             pending,
-            crate::state::focus_node::WindowFocus::new(),
+            crate::state::focusing::focus_node::WindowFocus::new(),
         );
     }
     let (state, mut engine) = crate::state::tests::test_state();

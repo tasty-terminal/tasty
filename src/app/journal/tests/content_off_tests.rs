@@ -82,7 +82,7 @@ fn boot(restore_content: bool) -> (JournalApplication, EngineSession, StallBudge
     settings.general.restore_layout = true;
     settings.general.restore_surface_content = restore_content;
     let mut session = EngineSession::new_with_ids_and_settings(
-        crate::runtime::engine_session::EngineSessionSpec {
+        crate::runtime::engine::engine_session::EngineSessionSpec {
             cols: 80,
             rows: 24,
             waker: Arc::new(|| {}),
@@ -149,7 +149,7 @@ fn is_placeholder(session: &EngineSession, surface: u32) -> bool {
     session.surface_object(surface).is_some_and(|owner| {
         owner
             .as_any()
-            .is::<crate::runtime::surface_restorer::JournalPlaceholder>()
+            .is::<crate::runtime::surfaces::surface_restorer::JournalPlaceholder>()
     })
 }
 

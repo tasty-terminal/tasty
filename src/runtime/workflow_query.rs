@@ -1,5 +1,5 @@
 //! Bounded read requests and receipts. No store, worker or mutable engine escapes to a View.
-use super::journal_product::EngineBinding;
+use super::journaling::journal_product::EngineBinding;
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::sync::{Arc, Weak, mpsc};

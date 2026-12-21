@@ -1,6 +1,6 @@
 use super::paste::{self, PasteDelivery, PasteRequest};
 use super::{ImageJobRejected, ImageWorker, MAX_HELD_BYTES, MAX_JOBS};
-use crate::runtime::surface_binding::SurfaceBinding;
+use crate::runtime::surfaces::surface_binding::SurfaceBinding;
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 use tasty_utils::local_path::LocalPathExt as _;
@@ -179,7 +179,7 @@ fn a_discarded_saved_file_is_removed() {
 }
 
 fn terminal_with_sink(
-    engine: &mut crate::runtime::engine_session::EngineSession,
+    engine: &mut crate::runtime::engine::engine_session::EngineSession,
     sid: u32,
 ) -> mpsc::Receiver<Vec<u8>> {
     let (tx, rx) = mpsc::channel();
@@ -286,7 +286,7 @@ fn a_terminal_minimized_while_the_image_saves_receives_nothing() {
     let sid = engine.read().workspace_at(0).unwrap().all_surface_ids()[0];
     let input = terminal_with_sink(&mut engine, sid);
     let target = SurfaceBinding::capture(&engine.read(), sid).expect("binding");
-    let set = |engine: &mut crate::runtime::engine_session::EngineSession, mode| {
+    let set = |engine: &mut crate::runtime::engine::engine_session::EngineSession, mode| {
         engine.borrow_mut().live.display_modes.set(sid, mode);
     };
 

@@ -7,11 +7,11 @@ use super::key_level::{
     FieldLevel, KEYBINDING_LEVELS, KeyLevel, NumericAxis, PathLevels, shortcut_allowed,
 };
 use crate::adapters::ui::popup::PopupScope;
-use crate::adapters::ui::popup::focus::PopupNode;
+use crate::adapters::ui::popup::key_input::focus::PopupNode;
 use crate::core::CoreState;
 use crate::settings::KeybindingSettings;
 use crate::state::MainViewState;
-use crate::state::focus_node::FocusNode;
+use crate::state::focusing::focus_node::FocusNode;
 
 /// 범위 노드의 level.
 pub(crate) fn scope_level(scope: &PopupScope) -> KeyLevel {
@@ -65,7 +65,7 @@ pub(crate) fn popup_place(
 /// 팝업은 붙은 범위부터다. 단축키는 명령 대상(`command_target`)에서 실행되므로, 팝업이 붙은 범위의 조상 가운데 명령
 /// 대상의 같은 level 노드와 다른 노드(다른 surface 의 검색 띠를 누른 경우 등)는 경로에 넣지 않는다.
 fn popup_scope_levels(state: &MainViewState, core: &CoreState, node: PopupNode) -> Vec<KeyLevel> {
-    use crate::adapters::ui::popup::route::{path_of_command_target, path_of_scope};
+    use crate::adapters::ui::popup::key_input::route::{path_of_command_target, path_of_scope};
     match popup_place(state, node) {
         Some(place) if !place.expanded => {
             let anchor = path_of_scope(core, &place.scope);
@@ -101,7 +101,7 @@ pub(crate) fn start_scope_levels(
     core: &CoreState,
     start: FocusNode,
 ) -> Vec<KeyLevel> {
-    let notice = || crate::adapters::ui::restore_notice::has_keyboard_focus(&state.popups);
+    let notice = || crate::adapters::ui::notices::restore_notice::has_keyboard_focus(&state.popups);
     match start {
         FocusNode::SettingsRequest | FocusNode::Stage => Vec::new(),
         FocusNode::Popup(node) => popup_scope_levels(state, core, node),

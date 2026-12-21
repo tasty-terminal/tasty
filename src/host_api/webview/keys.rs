@@ -1756,7 +1756,7 @@ mod tests {
     /// 좌우 두 pane(surface 11·12)의 창 상태. 포커스는 왼쪽 11 이다.
     pub(super) fn two_surfaces() -> (
         crate::state::MainViewState,
-        crate::runtime::engine_session::EngineSession,
+        crate::runtime::engine::engine_session::EngineSession,
     ) {
         use tasty_core::{DomainEvent as E, SurfaceSpec};
         let mut events = vec![
@@ -1834,9 +1834,9 @@ mod tests {
     /// 본문이다. 대조: A 포커스 획득 하나만이면 검색 바 포커스는 남는다.
     #[test]
     fn consecutive_native_presses_apply_the_press_transition_one_by_one() {
+        use crate::adapters::ui::chrome::search_bar::SEARCH_BAR_POPUP_ID;
         use crate::adapters::ui::popup::PopupScope;
-        use crate::adapters::ui::search_bar::SEARCH_BAR_POPUP_ID;
-        use crate::state::focus_node::FocusNode;
+        use crate::state::focusing::focus_node::FocusNode;
         let presses = |order: &[(u32, bool)]| {
             let (mut state, mut session) = two_surfaces();
             let engine = session.borrow_mut();
@@ -1851,7 +1851,9 @@ mod tests {
             state.normalize_focus(engine.core);
             assert_eq!(
                 state.focus_node(engine.core),
-                FocusNode::Popup(crate::adapters::ui::popup::focus::PopupNode::Host(bar))
+                FocusNode::Popup(
+                    crate::adapters::ui::popup::key_input::focus::PopupNode::Host(bar)
+                )
             );
             let bridge = paste_bridge(11);
             for &(sid, click) in order {
@@ -1884,7 +1886,7 @@ mod tests {
     /// becomeFirstResponder)은 주소 띠를 놓지 않는다.
     #[test]
     fn a_native_page_press_releases_the_address_band_of_another_page() {
-        use crate::state::focus_node::FocusNode;
+        use crate::state::focusing::focus_node::FocusNode;
         let (mut state, mut session) = two_surfaces();
         let engine = session.borrow_mut();
         state.html_address.set_focused_for_test(11);
@@ -1921,7 +1923,7 @@ mod tests {
     #[test]
     fn a_cover_over_the_pressed_page_wins_the_press_transition() {
         use crate::adapters::ui::popup::{PopupScope, PopupState};
-        use crate::state::focus_node::FocusNode;
+        use crate::state::focusing::focus_node::FocusNode;
         const COVER: crate::adapters::ui::popup::PopupId = "native_press_cover";
         let (mut state, mut session) = two_surfaces();
         let engine = session.borrow_mut();
@@ -1948,7 +1950,7 @@ mod tests {
         );
         assert_eq!(
             state.focus_node(engine.core),
-            FocusNode::Popup(crate::adapters::ui::popup::focus::PopupNode::Host(cover))
+            FocusNode::Popup(crate::adapters::ui::popup::key_input::focus::PopupNode::Host(cover))
         );
         let phys = unknown_physical();
         assert!(bridge.blocks_edit_key(12, &ch("v"), &phys, alt_mod()));
@@ -1960,10 +1962,10 @@ mod tests {
     /// 장면 3: 창 전체 덮개가 포커스 노드인 채 늦게 온 B 본문 누름은 덮개가 가진다. 노드는 덮개이고 밑 선택은 A 다.
     #[test]
     fn a_native_body_press_uses_the_window_press_transition() {
-        use crate::adapters::ui::popup::focus::PopupNode;
+        use crate::adapters::ui::chrome::search_bar::SEARCH_BAR_POPUP_ID;
+        use crate::adapters::ui::popup::key_input::focus::PopupNode;
         use crate::adapters::ui::popup::{PopupScope, PopupState};
-        use crate::adapters::ui::search_bar::SEARCH_BAR_POPUP_ID;
-        use crate::state::focus_node::FocusNode;
+        use crate::state::focusing::focus_node::FocusNode;
         fn press(state: &mut crate::state::MainViewState, core: &crate::core::CoreState, sid: u32) {
             let bridge = paste_bridge(11);
             bridge.note_press(sid);

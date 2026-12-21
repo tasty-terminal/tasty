@@ -13,7 +13,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use super::close_ticket::PopupLifetimes;
-use super::focus::PopupNode;
+use super::key_input::focus::PopupNode;
 use super::{
     CloseTicket, PopupId, PopupInstanceId, PopupInstances, PopupManager, PopupScope, PopupState,
 };
@@ -125,7 +125,7 @@ impl Entry {
         &self,
         scope: &PopupScope,
         pass: u64,
-        paint: &super::occlusion::PopupPaint,
+        paint: &super::key_input::occlusion::PopupPaint,
     ) -> PopupInput {
         match &self.content {
             Content::Host(p) => PopupInput::host(p),
@@ -280,9 +280,9 @@ impl PopupLists {
     }
 
     fn layout_key(&self, scope: &PopupScope) -> Option<NodeKey> {
-        self.layout
-            .as_ref()
-            .and_then(|(window, index)| super::route::layout_owner_key(*window, index, scope))
+        self.layout.as_ref().and_then(|(window, index)| {
+            super::key_input::route::layout_owner_key(*window, index, scope)
+        })
     }
 
     fn layout_owner(&self, scope: &PopupScope) -> Rc<LayoutOwner> {
@@ -350,7 +350,7 @@ impl PopupLists {
 
     fn layout_holds(&self, key: NodeKey, scope: &PopupScope) -> bool {
         self.layout.as_ref().is_some_and(|(window, index)| {
-            super::route::layout_owner_holds(*window, index, key, scope)
+            super::key_input::route::layout_owner_holds(*window, index, key, scope)
         })
     }
 
@@ -838,7 +838,7 @@ impl PopupManager {
     pub(crate) fn input_node(
         &self,
         node: PopupNode,
-        paint: &super::occlusion::PopupPaint,
+        paint: &super::key_input::occlusion::PopupPaint,
     ) -> Option<PopupInput> {
         let address = self.popups.address(node)?;
         let entry = self.popups.list(address).get(address.path.last()?)?;
@@ -849,9 +849,9 @@ impl PopupManager {
     /// but neither a paint record nor an instance number can create an eligible node.
     pub(crate) fn top_input_cover(
         &self,
-        path: &super::route::ScopePath,
+        path: &super::key_input::route::ScopePath,
         above: Option<u64>,
-        paint: &super::occlusion::PopupPaint,
+        paint: &super::key_input::occlusion::PopupPaint,
     ) -> Option<PopupNode> {
         let mut best = None;
         let mut pending = Vec::new();
@@ -1025,10 +1025,10 @@ impl PopupManager {
                 PopupNode::Host(id) => {
                     if matches!(node, PopupNode::Plugin(_))
                         && let Some(data) = self.instance_mut(id).and_then(|popup| {
-                            super::file_picker::instances::picker_of_mut(&mut popup.payload)
+                            super::kinds::file_picker::instances::picker_of_mut(&mut popup.payload)
                         })
                     {
-                        super::file_picker::instances::cancel_with_parent(data);
+                        super::kinds::file_picker::instances::cancel_with_parent(data);
                     }
                     self.close_instance_with(id, super::PopupCloseReason::ParentClosed, record);
                 }

@@ -109,7 +109,7 @@ fn session(slot: Option<u32>) -> EngineSession {
     settings.general.startup_command = String::new();
     settings.general.restore_layout = true;
     EngineSession::new_with_ids_and_settings(
-        crate::runtime::engine_session::EngineSessionSpec {
+        crate::runtime::engine::engine_session::EngineSessionSpec {
             cols: 80,
             rows: 24,
             waker: Arc::new(|| {}),
@@ -227,7 +227,7 @@ fn the_worker_refuses_to_open_a_damaged_slot() {
                     resume: true,
                 },
                 normal_category_name: String::new(),
-                surface_floor: crate::runtime::journal_product::SurfaceFloor::Fixed(0),
+                surface_floor: crate::runtime::journaling::journal_product::SurfaceFloor::Fixed(0),
             },
         })
         .unwrap();
@@ -309,7 +309,7 @@ fn a_view_save_waits_while_a_slot_is_damaged() {
     );
     let workspace = first.core_state.local_workspaces()[0].id;
     journal.queue_view(
-        crate::runtime::journal_product::view_record::StoredView::capture(
+        crate::runtime::journaling::journal_product::view_record::StoredView::capture(
             first.journal_binding.clone().unwrap(),
             &first.core_state,
             Some(workspace),
@@ -365,8 +365,8 @@ fn a_skipped_snapshot_row_survives_view_saves_and_restarts() {
     let snapshot = {
         let mut store = tasty_event_store::EventStore::open(&home.database(), JOURNAL_ID).unwrap();
         let epoch = store.acquire_writer().unwrap();
-        let models = crate::runtime::journal::load_all(&store).unwrap();
-        crate::runtime::journal::save_snapshot(&mut store, epoch, &models).unwrap()
+        let models = crate::runtime::journaling::journal::load_all(&store).unwrap();
+        crate::runtime::journaling::journal::save_snapshot(&mut store, epoch, &models).unwrap()
     };
     rusqlite::Connection::open(home.database())
         .unwrap()
@@ -400,7 +400,7 @@ fn a_skipped_snapshot_row_survives_view_saves_and_restarts() {
         assert_eq!(journal.take_notices().len(), 1, "every start warns");
         let workspace = first.core_state.local_workspaces()[0].id;
         journal.queue_view(
-            crate::runtime::journal_product::view_record::StoredView::capture(
+            crate::runtime::journaling::journal_product::view_record::StoredView::capture(
                 first.journal_binding.clone().unwrap(),
                 &first.core_state,
                 Some(workspace),

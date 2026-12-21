@@ -1,7 +1,7 @@
 //! Shared fixtures for attach regression scenarios.
 
 use crate::model::Workspace;
-use crate::runtime::engine_session::{EngineId, EngineSession};
+use crate::runtime::engine::engine_session::{EngineId, EngineSession};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -13,13 +13,13 @@ use tasty_terminal::Terminal;
 pub(crate) fn apply_control_event_in_window(
     sess: &mut AttachClientSession,
     state: &mut crate::state::MainViewState,
-    engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+    engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>,
     event: &Value,
 ) {
     super::output::tests::apply_control_event_in_window(sess, state, engine, event);
 }
 
-pub(crate) fn supply_ids(engine: &crate::runtime::engine_access::EngineMut<'_>) {
+pub(crate) fn supply_ids(engine: &crate::runtime::engine::engine_access::EngineMut<'_>) {
     engine
         .runtime
         .ids
@@ -40,8 +40,8 @@ pub(crate) fn supply_ids(engine: &crate::runtime::engine_access::EngineMut<'_>) 
         .unwrap();
 }
 
-pub(super) fn test_ids() -> crate::runtime::id_reservations::ReservedIds {
-    let bank = crate::runtime::id_reservations::IdReservations::default();
+pub(super) fn test_ids() -> crate::runtime::journaling::id_reservations::ReservedIds {
+    let bank = crate::runtime::journaling::id_reservations::IdReservations::default();
     let kinds = [
         tasty_core::IdKind::Workspace,
         tasty_core::IdKind::Pane,
@@ -206,7 +206,7 @@ pub(crate) fn settle_transport_end(
 
 /// 실제 kind 등록 경로를 사용하며 플러그인 프로세스 대신 채널 수신자로 명령을 확인한다.
 pub(super) fn register_markdown_kind(
-    engine: &crate::runtime::engine_access::EngineMut<'_>,
+    engine: &crate::runtime::engine::engine_access::EngineMut<'_>,
     plugin_id: &str,
 ) -> std::sync::mpsc::Receiver<crate::plugin_bridge::host_cmd::HostCmd> {
     let decl: crate::plugin::manifest::SurfaceKindDecl =
@@ -304,9 +304,9 @@ pub(super) const MARKDOWN_PLUGIN_ID: &str = "com.tasty.markdown";
 pub(super) fn merge_through_unplaced(
     old_map: &HashMap<u32, u32>,
     surfaces: &[Value],
-    ids: &crate::runtime::id_reservations::ReservedIds,
+    ids: &crate::runtime::journaling::id_reservations::ReservedIds,
     frame_tx: &tasty_remote::client_session::SharedFrameSender,
-    engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+    engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>,
 ) -> anyhow::Result<super::survivors::SurvivorMapping> {
     let mut objects = super::mirror_objects::MirrorObjects::open(engine, old_map);
     let mapping = super::survivors::merge_survivor_mapping(
@@ -332,9 +332,9 @@ pub(super) fn reconnect_through_unplaced(
     resize_sync: &mut tasty_remote::resize_sync::ResizeSync,
     resize_acks: bool,
     surfaces: &[Value],
-    ids: &crate::runtime::id_reservations::ReservedIds,
+    ids: &crate::runtime::journaling::id_reservations::ReservedIds,
     frame_tx: &tasty_remote::client_session::SharedFrameSender,
-    engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+    engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>,
 ) -> anyhow::Result<super::survivors::SurvivorMapping> {
     let mut objects = super::mirror_objects::MirrorObjects::open(engine, remote_to_local);
     let mapping = super::survivors::install_reconnected_survivors(
@@ -356,7 +356,7 @@ pub(super) fn reconnect_through_unplaced(
 pub(super) fn place_through_unplaced(
     workspace: &mut Workspace,
     remote_to_local: &HashMap<u32, u32>,
-    engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+    engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>,
 ) {
     let mut objects = super::mirror_objects::MirrorObjects::open(engine, remote_to_local);
     objects.place(engine, workspace);

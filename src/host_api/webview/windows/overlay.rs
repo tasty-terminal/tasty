@@ -9,7 +9,7 @@ use windows::Win32::Graphics::Gdi::{
 use super::super::overlay::{OverlayApplyError, OverlayRequest, WebViewOverlayBackend};
 use super::super::window_region::RegionUpdate;
 use super::PlatformWebView;
-use crate::state::webview_overlay::{OverlayMode, OverlayPaintSource};
+use crate::state::pointer::webview_overlay::{OverlayMode, OverlayPaintSource};
 
 impl PlatformWebView {
     /// 보관한 구멍과 지금 HWND 크기로 창 region을 맞춘다. 바뀐 것이 없거나 적용에 성공하면 true다.

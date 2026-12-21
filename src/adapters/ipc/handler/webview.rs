@@ -8,7 +8,7 @@ use tasty_ipc::protocol::JsonRpcResponse;
 /// 문서 변경을 attach 클라이언트에 알린다. 대상과 허용 종류는 attach_runtime이 검사한다.
 #[cfg(feature = "gui")]
 fn notify_content_changed(
-    engine: &crate::runtime::engine_access::EngineRef<'_>,
+    engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
     surface: &crate::plugin_bridge::remote_surface::RemoteSurface,
     sid: u32,
 ) {
@@ -24,7 +24,7 @@ fn notify_content_changed(
 /// 외부 호출도 URL을 설정할 수 있지만 소유 플러그인이 쓴 페이지의 클릭만
 /// 파일 열기의 사용자 행동으로 인정한다(docs/features/file-handler/index.md).
 pub fn handle_set_url(
-    engine: &crate::runtime::engine_access::EngineRef<'_>,
+    engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
     caller: &tasty_ipc::caller::CallerContext,
     id: Value,
     params: &Value,
@@ -146,7 +146,7 @@ pub(crate) fn parse_set_zoom(params: &Value) -> Result<(u32, Option<f64>), ZoomR
 /// 창을 모르는 공용 함수라 GUI·헤드리스 플러그인 호출 진입부가 함께 부른다. surface 가 이 engine 에 없으면 `None` 이다.
 /// 대상 kind 가 지금 등록된 정의에서 WebView 렌더링이 아니거나 호출 플러그인이 소유자가 아니면 거절한다.
 pub(crate) fn set_plugin_zoom(
-    engine: &crate::runtime::engine_access::EngineRef<'_>,
+    engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
     plugin_id: &str,
     sid: u32,
     zoom: Option<f64>,
@@ -158,7 +158,8 @@ pub(crate) fn set_plugin_zoom(
         .surface_registry
         .get_live(surface.kind())
         .is_some_and(|def| {
-            def.rendering == crate::runtime::surface_registry::RegisteredRendering::Webview
+            def.rendering
+                == crate::runtime::surfaces::surface_registry::RegisteredRendering::Webview
         });
     let remote = surface
         .as_any()
@@ -202,7 +203,7 @@ mod tests {
         sole_markdown: bool,
     ) -> (
         crate::state::RequestContext,
-        crate::runtime::engine_session::EngineSession,
+        crate::runtime::engine::engine_session::EngineSession,
     ) {
         use tasty_core::{DomainEvent as E, Placement, Ratio, SplitSpec, SurfaceSpec};
         let mut events = vec![
@@ -268,7 +269,7 @@ mod tests {
                         "markdown".into(),
                     )
                     .with_capabilities(
-                        crate::runtime::surface_registry::KindCapabilities::fixture(
+                        crate::runtime::surfaces::surface_registry::KindCapabilities::fixture(
                             "markdown",
                             "com.tasty.markdown",
                         ),
@@ -281,7 +282,7 @@ mod tests {
 
     fn focused_surface_id(
         state: &crate::state::RequestContext,
-        engine: &crate::runtime::engine_access::EngineRef<'_>,
+        engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
     ) -> u32 {
         let ws = engine
             .workspace_at(state.active_workspace_index(engine))
@@ -296,12 +297,15 @@ mod tests {
             .unwrap()
     }
 
-    fn set_url(engine: &crate::runtime::engine_access::EngineRef<'_>, sid: u32) -> JsonRpcResponse {
+    fn set_url(
+        engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
+        sid: u32,
+    ) -> JsonRpcResponse {
         set_url_as(engine, &tasty_ipc::caller::CallerContext::local(), sid)
     }
 
     fn set_url_as(
-        engine: &crate::runtime::engine_access::EngineRef<'_>,
+        engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
         caller: &tasty_ipc::caller::CallerContext,
         sid: u32,
     ) -> JsonRpcResponse {
@@ -320,7 +324,7 @@ mod tests {
     }
 
     fn remote_surface<'a>(
-        engine: &'a crate::runtime::engine_access::EngineRef<'_>,
+        engine: &'a crate::runtime::engine::engine_access::EngineRef<'_>,
         sid: u32,
     ) -> &'a crate::plugin_bridge::remote_surface::RemoteSurface {
         engine
@@ -579,7 +583,7 @@ mod tests {
     }
 
     fn zoom_as(
-        engine: &crate::runtime::engine_access::EngineRef<'_>,
+        engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
         plugin: &str,
         sid: u32,
         zoom: Value,
@@ -602,7 +606,7 @@ mod tests {
             "rendering": "webview",
         }))
         .expect("test SurfaceKindDecl");
-        crate::runtime::surface_registry::webview_kind::register_webview_kind(
+        crate::runtime::surfaces::surface_registry::webview_kind::register_webview_kind(
             "com.tasty.markdown",
             &decl,
             &[],
@@ -617,7 +621,7 @@ mod tests {
         let engine = engine_session.borrow_mut();
         let sid = focused_surface_id(&state, &engine.as_ref());
         let owner = "com.tasty.markdown";
-        let held = |engine: &crate::runtime::engine_access::EngineRef<'_>| {
+        let held = |engine: &crate::runtime::engine::engine_access::EngineRef<'_>| {
             remote_surface(engine, sid).plugin_zoom()
         };
         let first = recorded(zoom_as(&engine.as_ref(), owner, sid, json!(130.0)));
@@ -683,9 +687,10 @@ mod tests {
     #[test]
     fn set_zoom_needs_a_kind_rendered_as_a_webview_now() {
         let (_state, mut engine_session) = fixture(1, false);
-        let _lock = crate::runtime::surface_registry::webview_kind::WEBVIEW_KIND_TEST_LOCK
-            .lock()
-            .unwrap_or_else(|p| p.into_inner());
+        let _lock =
+            crate::runtime::surfaces::surface_registry::webview_kind::WEBVIEW_KIND_TEST_LOCK
+                .lock()
+                .unwrap_or_else(|p| p.into_inner());
         reregister_markdown_source();
         let engine = engine_session.borrow_mut();
         let markdown = 2;
@@ -714,8 +719,10 @@ mod tests {
             tx,
         );
         assert!(
-            crate::runtime::surface_registry::webview_kind::webview_settings_source("markdown")
-                .is_some(),
+            crate::runtime::surfaces::surface_registry::webview_kind::webview_settings_source(
+                "markdown"
+            )
+            .is_some(),
             "전제: WebView 설정 출처는 남아 있다"
         );
         assert!(matches!(
@@ -728,9 +735,10 @@ mod tests {
     #[test]
     fn resolved_zoom_prefers_the_plugin_value_over_the_setting() {
         let (state, mut engine_session) = fixture(0, true);
-        let _lock = crate::runtime::surface_registry::webview_kind::WEBVIEW_KIND_TEST_LOCK
-            .lock()
-            .unwrap_or_else(|p| p.into_inner());
+        let _lock =
+            crate::runtime::surfaces::surface_registry::webview_kind::WEBVIEW_KIND_TEST_LOCK
+                .lock()
+                .unwrap_or_else(|p| p.into_inner());
         reregister_markdown_source();
         let engine = engine_session.borrow_mut();
         let sid = focused_surface_id(&state, &engine.as_ref());
@@ -740,7 +748,7 @@ mod tests {
             "zoom",
             crate::settings::PluginSettingValue::Number(150.0),
         );
-        let resolved = |engine: &crate::runtime::engine_access::EngineRef<'_>| {
+        let resolved = |engine: &crate::runtime::engine::engine_access::EngineRef<'_>| {
             crate::app::webview::webview_sync::resolve_webview_settings(engine, sid).zoom_percent
         };
         assert_eq!(resolved(&engine.as_ref()), 150.0);

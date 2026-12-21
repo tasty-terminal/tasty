@@ -7,7 +7,7 @@ use crate::app::App;
 use crate::app::requests_in::ipc::IpcStep;
 use crate::ipc::protocol::JsonRpcResponse;
 use crate::ipc::server::{IpcCommand, send_response};
-use crate::view::main::debug_input::{DebugEntered, DebugInput, ScrollUnit};
+use crate::view::main::keys::debug_input::{DebugEntered, DebugInput, ScrollUnit};
 use crate::view::ui::View;
 
 /// `window_id` 를 지정한 포인터 주입에 `surface_id` 가 함께 왔다. 창 종류와 관계없이 `-32602` 로 거절한다.

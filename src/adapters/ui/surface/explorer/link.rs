@@ -5,7 +5,7 @@
 
 use tasty_type_appearance::theme::Theme;
 
-use crate::adapters::ui::icons::{self, Icon};
+use crate::adapters::ui::chrome::icons::{self, Icon};
 use crate::core::fs_list::{DirEntryInfo, EntryLink};
 use crate::i18n::t;
 

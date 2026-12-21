@@ -229,7 +229,7 @@ fn mark_unavailable(
     reason: &str,
 ) -> Option<Box<dyn crate::model::Surface>> {
     let descriptor = session.core_state.find_surface_by_id(surface)?;
-    let placeholder = crate::runtime::surface_restorer::JournalPlaceholder {
+    let placeholder = crate::runtime::surfaces::surface_restorer::JournalPlaceholder {
         id: surface,
         kind: descriptor.kind.clone(),
         data: None,

@@ -41,7 +41,7 @@ impl JournalApplication {
         let kept_regardless = cause == CaptureCause::PreserveClose
             && matches!(
                 layout,
-                crate::runtime::layout_stream::LayoutStream::Display(_)
+                crate::runtime::journaling::layout_stream::LayoutStream::Display(_)
             );
         if self.is_halted() || !(session.runtime.settings.general.restore_layout || kept_regardless)
         {
@@ -100,7 +100,7 @@ impl JournalApplication {
                 continue;
             };
             let generation = candidate.dirty_generation.clone();
-            let surfaces = match crate::runtime::surface_capture::capture(session) {
+            let surfaces = match crate::runtime::surfaces::surface_capture::capture(session) {
                 Ok(surfaces) => surfaces,
                 Err(error) => {
                     self.capture_failed(session, &error);
@@ -111,14 +111,14 @@ impl JournalApplication {
             let work = Work::Capture {
                 binding,
                 surfaces,
-                restore: crate::runtime::surface_capture::RestoreLookup::of(session),
+                restore: crate::runtime::surfaces::surface_capture::RestoreLookup::of(session),
                 drop_uncaptured_scrollback: !session
                     .runtime
                     .settings
                     .general
                     .restore_surface_content,
             };
-            let size = crate::runtime::journal_product::request_size(&work);
+            let size = crate::runtime::journaling::journal_product::request_size(&work);
             if size > tasty_ipc::admission::QUEUED_BYTES_LIMIT {
                 self.reject_oversized(session, candidate, "capture", size as u64);
                 self.capture_requests.remove(&id);
@@ -128,7 +128,7 @@ impl JournalApplication {
                 .captures
                 .values()
                 .filter_map(|capture| capture.work.as_ref())
-                .map(crate::runtime::journal_product::request_size)
+                .map(crate::runtime::journaling::journal_product::request_size)
                 .fold(0usize, usize::saturating_add);
             // Bytes held by in-flight captures are released when they finish, so this rejection
             // is temporary and the next dirty tick retries.
@@ -165,7 +165,7 @@ impl JournalApplication {
                 work,
             }) {
                 Ok(()) => {}
-                Err((crate::runtime::journal_product::SubmitError::Busy, request)) => {
+                Err((crate::runtime::journaling::journal_product::SubmitError::Busy, request)) => {
                     capture.work = Some(request.work);
                     break;
                 }
@@ -186,7 +186,7 @@ impl JournalApplication {
     ) -> Option<CaptureRejection> {
         let candidate = CaptureRejection {
             dirty_generation: session.persistence.dirty.generation(),
-            lower_bound: crate::runtime::surface_capture::content_lower_bound(session),
+            lower_bound: crate::runtime::surfaces::surface_capture::content_lower_bound(session),
         };
         if self.capture_rejections.get(&id).is_some_and(|rejected| {
             rejected
@@ -276,7 +276,7 @@ pub(crate) struct PresetCaptureCompletion {
     #[cfg(feature = "gui")]
     pub(crate) engine: EngineId,
     #[cfg(feature = "gui")]
-    pub(crate) binding: crate::runtime::journal_product::EngineBinding,
+    pub(crate) binding: crate::runtime::journaling::journal_product::EngineBinding,
     pub(crate) reply: PresetCaptureReply,
     pub(crate) result: Result<(crate::intent::ClonedPreset, String), String>,
 }
@@ -284,11 +284,11 @@ struct PendingPresetCapture {
     #[cfg(feature = "gui")]
     engine: EngineId,
     #[cfg(feature = "gui")]
-    binding: crate::runtime::journal_product::EngineBinding,
+    binding: crate::runtime::journaling::journal_product::EngineBinding,
     reply: PresetCaptureReply,
     work: Option<Work>,
     weight: usize,
-    _lease: crate::runtime::journal_payload::PayloadReadLease,
+    _lease: crate::runtime::journaling::journal_payload::PayloadReadLease,
 }
 #[derive(Default)]
 pub(super) struct PresetCaptures {
@@ -323,9 +323,9 @@ impl JournalApplication {
     #[allow(clippy::too_many_arguments)] // reason: 두 호출부가 서로 다른 엔진 핸들(EngineSession / EngineMut)에서 EngineRef 임시값을 만들어 넘긴다 — 공용 구조체로 묶으면 호출부마다 임시값을 let 으로 끌어올려야 해서 호출부만 복잡해진다
     pub(crate) fn queue_preset_capture_borrowed(
         &mut self,
-        engine: &crate::runtime::engine_access::EngineRef<'_>,
+        engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
         engine_id: EngineId,
-        binding: crate::runtime::journal_product::EngineBinding,
+        binding: crate::runtime::journaling::journal_product::EngineBinding,
         presentation: &dyn crate::model::StructurePresentation,
         kind: tasty_presets::PresetKind,
         source: u32,
@@ -398,11 +398,14 @@ impl JournalApplication {
                 work,
             }) {
                 Ok(()) => break,
-                Err((crate::runtime::journal_product::SubmitError::Busy, request)) => {
+                Err((crate::runtime::journaling::journal_product::SubmitError::Busy, request)) => {
                     pending.work = Some(request.work);
                     break;
                 }
-                Err((crate::runtime::journal_product::SubmitError::TooLarge, _request)) => {
+                Err((
+                    crate::runtime::journaling::journal_product::SubmitError::TooLarge,
+                    _request,
+                )) => {
                     rejected.push(*ticket);
                 }
                 Err((error, request)) => {
@@ -555,7 +558,7 @@ impl JournalApplication {
 #[cfg(feature = "gui")]
 pub(crate) struct PresetCaptureNotice {
     pub(crate) engine: EngineId,
-    pub(crate) binding: crate::runtime::journal_product::EngineBinding,
+    pub(crate) binding: crate::runtime::journaling::journal_product::EngineBinding,
     pub(crate) origin: crate::intent::IntentOrigin,
     pub(crate) view: std::sync::Weak<()>,
     pub(crate) result: Result<(tasty_presets::PresetKind, String), String>,
@@ -564,7 +567,7 @@ pub(crate) struct PendingPresetSave {
     #[cfg(feature = "gui")]
     engine: EngineId,
     #[cfg(feature = "gui")]
-    binding: crate::runtime::journal_product::EngineBinding,
+    binding: crate::runtime::journaling::journal_product::EngineBinding,
     reply: Option<PresetCaptureReply>,
     state: PresetSaveState,
 }

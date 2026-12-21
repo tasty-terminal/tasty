@@ -1,10 +1,10 @@
 use super::*;
 use crate::adapters::ui::input::key_level::KeyLevel;
-use crate::adapters::ui::popup::command_palette::COMMAND_PALETTE_POPUP_ID;
+use crate::adapters::ui::popup::kinds::command_palette::COMMAND_PALETTE_POPUP_ID;
 use crate::adapters::ui::popup::{PopupCloseReason, PopupScope};
 use crate::input::tree::links::test_link;
 use crate::intent::OpenRequest;
-use crate::state::focus_node::FocusNode;
+use crate::state::focusing::focus_node::FocusNode;
 
 pub(super) fn escape() -> InputEvent {
     InputEvent::Key(crate::adapters::ui::input::key_route::RouteKey {
@@ -138,7 +138,7 @@ fn a_surface_default_cannot_retake_focus_from_the_popup_opened_by_its_handler() 
                 if cx.level() == Some(KeyLevel::Surface) {
                     let own = cx.reach_self().unwrap();
                     let request = OpenRequest::new(
-                        crate::adapters::ui::search_bar::SEARCH_BAR_POPUP_ID,
+                        crate::adapters::ui::chrome::search_bar::SEARCH_BAR_POPUP_ID,
                         scope.clone(),
                     );
                     let node = cx.open_own(&request, true).unwrap();
@@ -165,7 +165,7 @@ fn a_registered_surface_receives_its_own_mutable_object_when_ids_collide() {
     use crate::adapters::ui::input::{key_class::KeyEventValue, key_nodes::PreparedKey};
     use crate::input::tree::{WindowAccess, handlers::KeyEvent};
     use crate::plugin_bridge::remote_surface::RemoteSurface;
-    use crate::runtime::surface_registry::test_definition;
+    use crate::runtime::surfaces::surface_registry::test_definition;
     use winit::keyboard::{Key, KeyCode, ModifiersState, NamedKey, PhysicalKey};
 
     fn wrong(
@@ -284,7 +284,7 @@ fn a_registered_surface_receives_its_own_mutable_object_when_ids_collide() {
     };
     use crate::adapters::ui::input::key_nodes::KeyDecision;
     use crate::adapters::ui::input::key_route::KeyReceiver;
-    use crate::state::held_keys::{HeldRoute, KeyPhase, PressNode};
+    use crate::state::focusing::held_keys::{HeldRoute, KeyPhase, PressNode};
 
     state.note_press_node(
         &session.core_state,
@@ -325,7 +325,7 @@ fn replacing_a_mirror_drops_its_pending_focus_and_repeat_even_when_all_domain_id
     use crate::adapters::ui::input::key_nodes::KeyDecision;
     use crate::adapters::ui::input::key_route::KeyReceiver;
     use crate::input::tree::WindowAccess;
-    use crate::state::held_keys::{HeldRoute, KeyPhase};
+    use crate::state::focusing::held_keys::{HeldRoute, KeyPhase};
 
     let (mut state, mut session) = crate::state::tests::test_state();
     let core = &mut session.core_state;

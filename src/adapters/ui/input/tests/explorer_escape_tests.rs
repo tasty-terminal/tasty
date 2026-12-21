@@ -11,7 +11,7 @@ use winit::keyboard::{KeyCode, NamedKey, PhysicalKey};
 
 struct Scene {
     state: RequestContext,
-    session: crate::runtime::engine_session::EngineSession,
+    session: crate::runtime::engine::engine_session::EngineSession,
     sid: u32,
     root: std::path::PathBuf,
     notifications: PopupInstanceId,
@@ -216,7 +216,7 @@ fn escape_passes_over_an_attached_popup_declared_without_keys() {
 #[test]
 fn a_host_popup_declared_without_keys_is_not_an_escape_candidate() {
     let mut s = scene();
-    let hint = crate::adapters::ui::modifier_hint_overlay::MODIFIER_HINT_POPUP_ID;
+    let hint = crate::adapters::ui::overlays::modifier_hint_overlay::MODIFIER_HINT_POPUP_ID;
     let hint = s
         .state
         .popups

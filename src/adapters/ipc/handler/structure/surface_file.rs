@@ -1,6 +1,6 @@
 //! 명시한 종류와 일치하는 파일 화면을 찾는다.
 
-use crate::runtime::engine_access::EngineRef;
+use crate::runtime::engine::engine_access::EngineRef;
 use serde_json::{Value, json};
 
 use tasty_ipc::protocol::JsonRpcResponse;
@@ -45,7 +45,7 @@ fn collect_files(
             };
             let path = if let Some(mesh) =
                 item.as_any()
-                    .downcast_ref::<crate::runtime::egui_mesh_surface::EguiMeshSurface>()
+                    .downcast_ref::<crate::runtime::surfaces::egui_mesh_surface::EguiMeshSurface>()
             {
                 mesh.file.clone()
             } else {
@@ -98,13 +98,15 @@ mod tests {
             ]));
         owner.install_surface_object(
             1,
-            Box::new(crate::runtime::egui_mesh_surface::EguiMeshSurface::new(
-                1,
-                "drawing",
-                "org.example.drawing".into(),
-                "drawing".into(),
-                Some("/image.png".into()),
-            )),
+            Box::new(
+                crate::runtime::surfaces::egui_mesh_surface::EguiMeshSurface::new(
+                    1,
+                    "drawing",
+                    "org.example.drawing".into(),
+                    "drawing".into(),
+                    Some("/image.png".into()),
+                ),
+            ),
         );
         assert!(kind(&json!({}), &json!(1)).is_err());
         assert_eq!(

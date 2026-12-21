@@ -8,7 +8,7 @@ use tasty_remote::client_session::MirrorStructureIds;
 struct Fixture {
     navigation: crate::state::navigation::SelectionScratch,
     structure_ids: MirrorStructureIds,
-    ids: crate::runtime::id_reservations::ReservedIds,
+    ids: crate::runtime::journaling::id_reservations::ReservedIds,
 }
 
 impl Default for Fixture {

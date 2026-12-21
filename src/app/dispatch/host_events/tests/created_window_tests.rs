@@ -11,7 +11,7 @@ const OTHER_WINDOW: u64 = 7;
 
 /// engine을 창 하나에 붙인 registry. 발행 경로가 보는 창 목록과 같은 순회를 쓴다.
 fn registry_with_window(
-    engine: crate::runtime::engine_session::EngineSession,
+    engine: crate::runtime::engine::engine_session::EngineSession,
     window: u64,
 ) -> EngineRegistry {
     let mut reg = EngineRegistry::default();
@@ -21,7 +21,7 @@ fn registry_with_window(
     reg.attach_window(
         WindowId::from(window),
         id,
-        crate::state::focus_node::WindowFocus::new(),
+        crate::state::focusing::focus_node::WindowFocus::new(),
     );
     reg
 }
@@ -59,7 +59,7 @@ fn only_the_window_that_owns_the_workspace_is_reported() {
     reg.attach_window(
         WindowId::from(WINDOW),
         id,
-        crate::state::focus_node::WindowFocus::new(),
+        crate::state::focusing::focus_node::WindowFocus::new(),
     );
     assert_eq!(
         window_id_at_emission(&reg, &[OTHER_WINDOW, WINDOW], ws),

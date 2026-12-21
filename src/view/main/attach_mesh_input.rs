@@ -110,14 +110,14 @@ impl MainView {
     /// 변경된 영역·테마·포커스와 누적 입력을 App의 네트워크 전송 큐에 넣는다.
     pub(super) fn forward_attach_mesh_context(
         &mut self,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
+        engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     ) {
         let terminal_rect = self.compute_terminal_rect();
         let ppp = self.base.gpu.scale_factor();
         // 원격 plugin에 알리는 focused 값은 이 프레임의 키 포커스다(`state::key_focus`).
         let key_focus = self.state.frame_key_focus();
         #[cfg(target_os = "linux")]
-        super::ime::cancel_hidden_mirror_preedit(self, key_focus);
+        super::keys::ime::cancel_hidden_mirror_preedit(self, key_focus);
         let modifiers = self.mesh_modifiers();
         let current_theme = self.mesh_theme_snapshot(engine);
 
@@ -137,7 +137,7 @@ impl MainView {
             let w = rect.width.value().round().max(1.0) as u32;
             let h = rect.height.value().round().max(1.0) as u32;
             let geom = (w, h, ppp.to_bits());
-            let is_focused = crate::state::key_focus::told_focused(key_focus, sid);
+            let is_focused = crate::state::focusing::key_focus::told_focused(key_focus, sid);
 
             let st = self.attach_mesh_input.entry(sid).or_default();
             let frame = engine.attach_mesh_frames.get(sid);
@@ -154,7 +154,8 @@ impl MainView {
             }
             let geom_changed = st.last_geom != Some(geom);
             let theme_changed = st.last_theme.as_ref() != Some(&current_theme);
-            let focus_changed = crate::state::key_focus::focus_changed(st.last_focused, is_focused);
+            let focus_changed =
+                crate::state::focusing::key_focus::focus_changed(st.last_focused, is_focused);
             let has_input = !st.events.is_empty();
 
             let mut context = None;
@@ -183,7 +184,7 @@ impl MainView {
             }
             if (context.is_some() || input.is_some())
                 && let Some(target) =
-                    crate::runtime::surface_binding::SurfaceBinding::capture(engine, sid)
+                    crate::runtime::surfaces::surface_binding::SurfaceBinding::capture(engine, sid)
             {
                 self.state.dispatch_intent(
                     crate::intent::Intent::Frame(

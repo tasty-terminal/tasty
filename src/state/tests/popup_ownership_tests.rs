@@ -3,7 +3,7 @@
 use super::tests::test_state;
 use crate::adapters::ui::LayoutContext;
 use crate::adapters::ui::popup::PopupManager;
-use crate::adapters::ui::popup::file_picker::FILE_PICKER_POPUP_ID;
+use crate::adapters::ui::popup::kinds::file_picker::FILE_PICKER_POPUP_ID;
 use crate::adapters::ui::popup::{PopupScope, defs};
 use crate::app::dispatch::plugin_popup_events::cancel_child_file_picker;
 use crate::state::{
@@ -42,7 +42,7 @@ fn state_with_picker(owner: Option<u64>) -> RequestContext {
         }),
         filters: Vec::new(),
     };
-    crate::adapters::ui::popup::file_picker::instances::install_for_test(
+    crate::adapters::ui::popup::kinds::file_picker::instances::install_for_test(
         &mut state,
         PopupScope::Window,
         data,
@@ -53,7 +53,7 @@ fn state_with_picker(owner: Option<u64>) -> RequestContext {
 /// 닫힌 피커의 결과. 닫기 훅이 하는 일을 시험에서 대신 한다.
 fn settled(state: &mut RequestContext) -> crate::state::FinishedFilePicker {
     for closed in state.popups.take_closed_queue() {
-        crate::adapters::ui::popup::file_picker::instances::finish(state, &closed);
+        crate::adapters::ui::popup::kinds::file_picker::instances::finish(state, &closed);
     }
     state
         .dialogs
@@ -114,7 +114,7 @@ fn closing_an_unrelated_plugin_popup_leaves_the_picker_alone() {
     let mut state = state_with_picker(Some(OWNER_IID));
     cancel_child_file_picker(&mut state, &[(OWNER_IID + 1, PopupCloseReason::Escape)]);
     assert!(
-        crate::adapters::ui::popup::file_picker::instances::current(&mut state)
+        crate::adapters::ui::popup::kinds::file_picker::instances::current(&mut state)
             .unwrap()
             .result
             .is_none()
@@ -124,7 +124,7 @@ fn closing_an_unrelated_plugin_popup_leaves_the_picker_alone() {
 #[test]
 fn cascade_cleanup_does_not_overwrite_a_settled_result() {
     let mut state = state_with_picker(Some(OWNER_IID));
-    crate::adapters::ui::popup::file_picker::instances::current_mut(&mut state)
+    crate::adapters::ui::popup::kinds::file_picker::instances::current_mut(&mut state)
         .unwrap()
         .result = Some(FilePickerResult::Confirmed {
         paths: vec!["/tmp/a.md".to_string()],
@@ -151,7 +151,7 @@ fn successful_cascade_cleanup_severs_the_owner_link() {
 #[test]
 fn a_settled_result_keeps_the_owner_link_for_the_loss_warning() {
     let mut state = state_with_picker(Some(OWNER_IID));
-    crate::adapters::ui::popup::file_picker::instances::current_mut(&mut state)
+    crate::adapters::ui::popup::kinds::file_picker::instances::current_mut(&mut state)
         .unwrap()
         .result = Some(FilePickerResult::Confirmed {
         paths: vec!["/tmp/a.md".to_string()],
@@ -176,7 +176,7 @@ fn tools_menu_picker_survives_plugin_popup_closes() {
     let mut state = state_with_picker(None);
     cancel_child_file_picker(&mut state, &[(OWNER_IID, PopupCloseReason::Escape)]);
     assert!(
-        crate::adapters::ui::popup::file_picker::instances::current(&mut state)
+        crate::adapters::ui::popup::kinds::file_picker::instances::current(&mut state)
             .unwrap()
             .result
             .is_none()

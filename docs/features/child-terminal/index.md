@@ -3,7 +3,7 @@
 - **Status**: Implemented
 - **주체**: AI Agent
 - **설계**: [Attach 메커니즘](../../dev-guide/attach-behavior.md) (soft 점유 소비자)
-- **코드**: `src/runtime/child_terminal.rs` (registry) · `src/adapters/ipc/handler/terminals/terminal.rs` (IPC) · `crates/tasty-cli/src/commands/terminal.rs` (CLI)
+- **코드**: `src/runtime/terminals/child_terminal.rs` (registry) · `src/adapters/ipc/handler/terminals/terminal.rs` (IPC) · `crates/tasty-cli/src/commands/terminal.rs` (CLI)
 - **화면**: 없음 — headless 전용 (자식은 일반 terminal surface 로 렌더; soft 점유 테두리는 [surface-highlight](../surface-highlight/index.md)/점유 계약)
 
 ## 새 자식의 대상 워크스페이스
@@ -116,7 +116,7 @@ adopt는 새 PTY를 만들지 않고 기존 surface를 자식으로 등록한다
 못한다. 이미 저장된 순환은 끊지 않는다. 시작 읽기가 그 surface를 경고 로그로 남기고, 사슬을 걷는 쪽이
 지난 surface를 기억해 멈춘다. 검사에서 거절하면 registry는 변경하지 않는다. 통과하면 관계를 파일에 저장하고,
 저장이 끝난 뒤 soft 점유를 설정하고 답한다. 저장이 실패하면 점유하지 않고 오류로 답한다. 저장하는 사이
-대상이 닫히거나 바뀌었으면 관계만 저장됐다는 오류로 답한다(`src/runtime/child_terminal/effects.rs`).
+대상이 닫히거나 바뀌었으면 관계만 저장됐다는 오류로 답한다(`src/runtime/terminals/child_terminal/effects.rs`).
 
 release는 자식 관계와 soft 점유만 제거하고 탭은 남긴다. registry에서 제거해 저장하고,
 저장이 끝난 뒤 부모까지 확인하는 `release_soft(child, parent)`로 점유를 해제한다. 따라서 hard
@@ -260,7 +260,7 @@ Codex에는 이 출력 스캐너가 없으므로 같은 감시가 있다고 설�
 추가 프로세스 스냅샷은 없다. 전경 프로그램 이름은 1Hz 일괄 폴링이 이미 채우는
 `foreground_names` 캐시에서만 읽는다 — 자식마다 `Terminal::foreground_process_info()`
 를 개별 호출하면 O(surfaces × processes) 를 되살리는 회귀다
-(`src/runtime/terminal_activity.rs` 폴링 주석).
+(`src/runtime/terminals/terminal_activity.rs` 폴링 주석).
 
 ## 인터페이스
 

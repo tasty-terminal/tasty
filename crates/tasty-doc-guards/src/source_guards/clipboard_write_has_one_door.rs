@@ -512,7 +512,7 @@ fn protocol_writes_and_image_copies_elsewhere_are_found() {
                self.0.copy_selection_text(t);\n\
                }\n";
     for rel in [
-        "src/view/main/clipboard.rs",
+        "src/view/main/pointer/clipboard.rs",
         "src/file/drag/wayland/owner.rs",
         "src/clipboard/files/other.rs",
     ] {

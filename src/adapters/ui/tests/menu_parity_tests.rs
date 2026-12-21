@@ -1,7 +1,7 @@
 //! 도구 메뉴와 직접 그리는 우클릭 메뉴에 같은 항목을 주고, 같은 키와 포인터 입력에 같은 행이 활성이 되고
 //! 같은 항목이 골라지는지 비교한다. 활성 행은 화면에 그린 `surface-active` 채움으로 읽는다.
 
-use super::menu_test_support::{AT, Ev, KINDS, Kind, Window};
+use super::menus::menu_test_support::{AT, Ev, KINDS, Kind, Window};
 
 const TOOLS: [&str; 2] = ["Parity tool one", "Parity tool two"];
 

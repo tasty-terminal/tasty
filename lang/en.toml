@@ -1036,7 +1036,7 @@ default_title = "Notification"
 # headless PTY 회수 알림. {} 는 쉼표로 이은 PTY ID 목록이다.
 pty_idle_timeout_title = "Headless PTY stopped"
 pty_idle_timeout_body = "Tasty ended the process of PTY {} because the idle timeout chosen at spawn passed without a read, write, or state call."
-# 보존 기간은 src/runtime/terminal_store/standalone.rs 의 EXITED_RETENTION 과 같아야 한다.
+# 보존 기간은 src/runtime/terminals/terminal_store/standalone.rs 의 EXITED_RETENTION 과 같아야 한다.
 pty_exited_removed_title = "Exited headless PTYs removed"
 pty_exited_removed_body = "PTY {} had already exited. Its exit result was kept for 5 minutes and has been removed."
 

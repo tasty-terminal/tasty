@@ -1,7 +1,7 @@
 //! A terminal child starts on the spawner, so a held start neither blocks another engine nor
 //! pauses observation, and every started child reaches an exact owner whatever arrives first.
 use super::*;
-use crate::runtime::effect_runner::{SPAWN_QUEUE_CAPACITY, spawn_test_job};
+use crate::runtime::journaling::effect_runner::{SPAWN_QUEUE_CAPACITY, spawn_test_job};
 
 type Receiver = std::sync::mpsc::Receiver<JsonRpcResponse>;
 
@@ -81,7 +81,7 @@ fn create(journal: &mut JournalApplication, id: u64) -> Receiver {
 
 fn second_engine(first: &mut EngineSession, journal: &mut JournalApplication) -> EngineSession {
     let mut second = EngineSession::new_with_ids_and_settings(
-        crate::runtime::engine_session::EngineSessionSpec {
+        crate::runtime::engine::engine_session::EngineSessionSpec {
             cols: 80,
             rows: 24,
             waker: Arc::new(|| {}),
@@ -162,7 +162,7 @@ fn a_full_spawner_refuses_a_creation_before_anything_starts() {
     let (mut session, mut journal) = boot();
     let held = journal.spawner.hold();
     let executed = journal.spawner.executed();
-    let lease = crate::runtime::journal_product::EffectLease {
+    let lease = crate::runtime::journaling::journal_product::EffectLease {
         effect_id: "filler".into(),
         operation: tasty_core::OperationId("filler".into()),
         stream: "structure:slot-1".into(),
@@ -287,7 +287,7 @@ fn a_released_engine_waits_for_the_child_that_was_still_starting() {
         "creation reaches the spawner",
         |journal, _| preparing(journal, engine),
     );
-    let mut release = crate::runtime::resource_retirement::EngineRelease::default();
+    let mut release = crate::runtime::journaling::resource_retirement::EngineRelease::default();
     let keys: Vec<_> = journal.creations.keys().copied().collect();
     for key in keys {
         journal
@@ -494,7 +494,7 @@ fn a_window_opened_on_a_kind_creates_its_first_tab_like_a_new_tab() {
         ("terminal", none, serde_json::json!({}), "Shell"),
     ]) {
         let mut window = EngineSession::new_with_ids_and_settings(
-            crate::runtime::engine_session::EngineSessionSpec {
+            crate::runtime::engine::engine_session::EngineSessionSpec {
                 cols: 80,
                 rows: 24,
                 waker: Arc::new(|| {}),
@@ -509,7 +509,7 @@ fn a_window_opened_on_a_kind_creates_its_first_tab_like_a_new_tab() {
         )
         .unwrap();
         let received = Arc::new(std::sync::Mutex::new(Vec::new()));
-        let mut reader = crate::runtime::surface_registry::test_definition(KIND);
+        let mut reader = crate::runtime::surfaces::surface_registry::test_definition(KIND);
         reader.name_from_param = Some("file".into());
         reader.default_params = defaults
             .iter()
@@ -525,15 +525,17 @@ fn a_window_opened_on_a_kind_creates_its_first_tab_like_a_new_tab() {
             log.lock()
                 .unwrap()
                 .push((cwd.map(std::path::Path::to_path_buf), params));
-            Ok(crate::runtime::surface_registry::PreparedKind::local(
-                Box::new(crate::model::AttachMeshSurface::new(
-                    id,
-                    KIND,
-                    "com.example.reader".into(),
-                    KIND.into(),
-                    false,
+            Ok(
+                crate::runtime::surfaces::surface_registry::PreparedKind::local(Box::new(
+                    crate::model::AttachMeshSurface::new(
+                        id,
+                        KIND,
+                        "com.example.reader".into(),
+                        KIND.into(),
+                        false,
+                    ),
                 )),
-            ))
+            )
         });
         window.runtime.surface_registry.register(reader);
         if kind != "terminal" {

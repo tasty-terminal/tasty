@@ -24,7 +24,7 @@ fn fixture(
     extra: Vec<E>,
 ) -> (
     crate::state::RequestContext,
-    crate::runtime::engine_session::EngineSession,
+    crate::runtime::engine::engine_session::EngineSession,
 ) {
     let mut events = vec![
         E::CategoryCreated {

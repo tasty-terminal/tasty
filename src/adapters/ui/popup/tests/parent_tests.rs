@@ -25,7 +25,7 @@ fn open_child(
     scope: PopupScope,
 ) -> PopupInstanceId {
     let mut request = OpenRequest::new(CHILD_ID, scope).at(egui::pos2(520.0, 520.0));
-    request.parent = Some(crate::adapters::ui::popup::focus::PopupNode::Host(parent));
+    request.parent = Some(crate::adapters::ui::popup::key_input::focus::PopupNode::Host(parent));
     mgr.open_request(&request, true).expect("child opens")
 }
 
@@ -63,7 +63,7 @@ fn a_child_takes_the_scope_of_its_parent() {
     );
     assert_eq!(
         mgr.parent_of(mgr.instance(child).unwrap()),
-        Some(crate::adapters::ui::popup::focus::PopupNode::Host(parent))
+        Some(crate::adapters::ui::popup::key_input::focus::PopupNode::Host(parent))
     );
 }
 
@@ -159,7 +159,7 @@ fn dropping_a_live_slot_delivers_its_payload_and_releases_the_key() {
 
 #[test]
 fn reopening_a_host_under_its_plugin_descendant_rejects_the_cycle_before_taking_the_payload() {
-    use super::focus::PopupNode;
+    use super::key_input::focus::PopupNode;
     let mut mgr = manager();
     let parent = OpenRequest::new(PARENT_ID, PopupScope::Window)
         .with_payload(PopupPayload::Search { surface_id: 7 });

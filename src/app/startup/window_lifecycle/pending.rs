@@ -3,7 +3,7 @@
 mod popup_layout;
 
 use super::*;
-use crate::runtime::engine_session::EngineId;
+use crate::runtime::engine::engine_session::EngineId;
 use crate::view::ui::View as _;
 
 pub(crate) struct PendingWindow {
@@ -148,7 +148,7 @@ impl App {
                     continue;
                 }
             }
-            if crate::runtime::resource_retirement::poll_engine_release(
+            if crate::runtime::journaling::resource_retirement::poll_engine_release(
                 session,
                 self.plugin_manager.as_mut(),
             ) {
@@ -202,7 +202,7 @@ impl App {
                     crate::app::journal::CaptureCause::PreserveClose,
                 );
                 self.journal.queue_view(
-                    crate::runtime::journal_product::view_record::StoredView::capture(
+                    crate::runtime::journaling::journal_product::view_record::StoredView::capture(
                         binding.clone(),
                         &session.core_state,
                         active,
@@ -388,7 +388,7 @@ impl App {
             }
         };
         if let Some(theme) = pending.invalid_theme_name {
-            crate::adapters::ui::info_modal::show_info_modal(
+            crate::adapters::ui::notices::info_modal::show_info_modal(
                 &mut state,
                 build_theme_fallback_modal(&theme),
             );

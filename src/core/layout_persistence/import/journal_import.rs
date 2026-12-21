@@ -41,7 +41,7 @@ pub(crate) fn import(
         )
         .into());
     }
-    let exported = crate::runtime::journal_payload::legacy_export::capture(
+    let exported = crate::runtime::journaling::journal_payload::legacy_export::capture(
         request.source,
         request.model,
         request.view,
@@ -163,7 +163,8 @@ pub(crate) fn import(
         stream.clone(),
     )?;
     let journal_id = destination.journal_id().to_owned();
-    let restore_key = crate::runtime::layout_stream::LayoutStream::Slot(request.slot).view_key();
+    let restore_key =
+        crate::runtime::journaling::layout_stream::LayoutStream::Slot(request.slot).view_key();
     let result = destination.commit_with_restore_checkpoint(&commit, |batch| {
         journal::apply_all(&mut models, batch)
             .map_err(|error| StoreError::Corrupt(error.to_string()))?;
@@ -171,7 +172,7 @@ pub(crate) fn import(
             .streams
             .get(stream.as_str())
             .ok_or_else(|| StoreError::Corrupt("imported stream missing".into()))?;
-        let binding = crate::runtime::journal_product::EngineBinding {
+        let binding = crate::runtime::journaling::journal_product::EngineBinding {
             journal_id,
             stream: stream.0.clone(),
             incarnation: model.engine_incarnation,
@@ -179,7 +180,7 @@ pub(crate) fn import(
             published_cut: model.applied.batch,
             revision: model.applied.revision,
         };
-        let saved = crate::runtime::journal_product::view_record::StoredView::imported(
+        let saved = crate::runtime::journaling::journal_product::view_record::StoredView::imported(
             binding,
             view.clone(),
         );

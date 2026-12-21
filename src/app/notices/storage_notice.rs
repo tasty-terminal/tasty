@@ -3,7 +3,7 @@
 //! 알림 저장소는 첫 engine이 준비된 뒤에 생기므로 호출자는 그 시점에 한 번 부른다.
 
 use crate::notification::NotificationLevel;
-use crate::runtime::engine_access::EngineMut;
+use crate::runtime::engine::engine_access::EngineMut;
 
 /// memory.db 대신 임시 메모리 저장소로 실행 중이면 원인과 영향을 담은 경고 알림을 하나 남긴다.
 /// 대체 표시(`durable: false`, `degraded`)는 저장소가 따로 유지하며 여기서 바꾸지 않는다.
@@ -45,7 +45,7 @@ mod tests {
     use super::*;
 
     /// 알림 출처로 쓸 기본 workspace가 있는 engine.
-    fn engine() -> crate::runtime::engine_session::EngineSession {
+    fn engine() -> crate::runtime::engine::engine_session::EngineSession {
         crate::state::tests::test_state().1
     }
 

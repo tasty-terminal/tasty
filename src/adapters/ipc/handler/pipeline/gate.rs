@@ -25,7 +25,7 @@ use super::super::CheckedRequest;
 use super::super::observe::telemetry::{self, TriggeredCap};
 use crate::app::services::AppServices;
 use crate::app::services::session::{SessionJudgement, lookup_failed, peek_in, resolve_in};
-use crate::runtime::engine_access::EngineMut;
+use crate::runtime::engine::engine_access::EngineMut;
 use crate::state::RequestContext;
 
 /// 세션 판정 복합 연산을 넣는 최대 횟수. 그 뒤에는 쓰기 없는 읽기로 판정한다.

@@ -125,7 +125,7 @@ fn frame_with(
     drop(ctx.run(input, |ctx| {
         egui::CentralPanel::default().show(ctx, |ui| {
             // 관리자 없이 그리므로 키 주인 통로는 시험이 정한다. Esc 취소는 관리자 중앙 단계 몫이라 여기서 생기지 않는다.
-            let mut keys = crate::adapters::ui::popup::keys::PopupKeys::new(
+            let mut keys = crate::adapters::ui::popup::key_input::keys::PopupKeys::new(
                 ctx,
                 true,
                 crate::adapters::ui::popup::PopupKeyboard::Text,

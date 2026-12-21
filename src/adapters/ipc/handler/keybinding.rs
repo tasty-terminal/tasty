@@ -7,7 +7,7 @@ use tasty_ipc::protocol::JsonRpcResponse;
 /// webview 페이지는 host 키 설정을 받지 않으므로 페이지가 직접 처리하는 동작의 조합을
 /// 이 조회로 읽어 문서에 넣는다. 저장 형식의 바인딩 문자열을 그대로 돌려준다.
 pub fn handle_query(
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     id: Value,
     params: &Value,
 ) -> JsonRpcResponse {

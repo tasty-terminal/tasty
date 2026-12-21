@@ -9,7 +9,7 @@ use crate::ipc::{
     server::{IpcCommand, send_response},
 };
 #[cfg(not(feature = "gui"))]
-use crate::runtime::engine_session::EngineSession;
+use crate::runtime::engine::engine_session::EngineSession;
 #[cfg(feature = "gui")]
 use crate::view::ui::View;
 #[derive(Default)]
@@ -213,7 +213,7 @@ impl App {
     }
     pub(crate) fn queue_preset_capture_intent(
         &mut self,
-        engine: crate::runtime::engine_session::EngineId,
+        engine: crate::runtime::engine::engine_session::EngineId,
         kind: tasty_presets::PresetKind,
         source: u32,
         presentation: &crate::model::StructurePresentationSnapshot,

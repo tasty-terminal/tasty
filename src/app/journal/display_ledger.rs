@@ -1,7 +1,7 @@
 //! 디스플레이 윈도우 레이아웃 장부. 메인 슬롯 장부(`known_slots`)와 같은 모양으로 디스플레이 stream마다
 //! 은퇴·손상 여부와 보관 목록 요약을 든다. 은퇴하거나 손상된 번호도 장부에 남아 다시 발급되지 않는다.
 
-use crate::runtime::layout_stream::DisplayId;
+use crate::runtime::journaling::layout_stream::DisplayId;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// 보관 목록 한 줄의 글. 디스플레이 윈도우가 담은 워크스페이스의 이름과 부제다.

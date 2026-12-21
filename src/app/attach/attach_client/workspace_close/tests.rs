@@ -6,7 +6,7 @@ use tasty_remote::outbound::Remote;
 use tasty_remote::pending_connection::ConnectionTicket;
 
 fn mirror(
-    engine: crate::runtime::engine_session::EngineId,
+    engine: crate::runtime::engine::engine_session::EngineId,
     reconnect: Option<(u32, tasty_remote::connection::ConnectionEpoch)>,
 ) -> PendingMirrorInstall {
     PendingMirrorInstall {
@@ -165,7 +165,9 @@ fn saved_row_workspace(id: u32, saved: bool) -> crate::model::Workspace {
 /// 저장 행과 에이전트 mirror의 workspace ID. 시험 엔진의 로컬 workspace·pane·tab·surface는 모두 같은 ID 하나를 쓰고,
 /// 그 값은 같은 시험 바이너리의 다른 시험이 fixture를 몇 번 불렀는지에 따라 달라진다. 고정 ID는 그 값과 겹치면
 /// 조회가 로컬 항목으로 풀리므로, 두 mirror의 ID 네 개씩(`saved_row_workspace`)이 로컬 ID와 겹치지 않게 그 값에서 띄운다.
-fn mirror_ids_beside_local(session: &crate::runtime::engine_session::EngineSession) -> (u32, u32) {
+fn mirror_ids_beside_local(
+    session: &crate::runtime::engine::engine_session::EngineSession,
+) -> (u32, u32) {
     let local = session.core_state.local_workspaces()[0].id;
     (local + 100, local + 200)
 }

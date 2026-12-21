@@ -34,7 +34,7 @@ Tasty는 본 바이너리(`src/`)와 65 개 크레이트(`crates/*`)로 구성�
 
 순수 구조 계층인 `tasty-core`는 Command/Event·JournalModel·decide/evolve와 CoreState projection을 소유하며 GUI·PTY·SQL을 직접 의존하지 않는다. `tasty-event-store`는 저장 계약, `tasty-task-runtime`은 작업 실행·완료 대기를 맡는다. root의 App/runtime adapter가 저장·실행·View를 조립한다(이 문서).
 
-View에는 `EngineRead`, 실행 adapter에는 `EngineRef`/`EngineMut`를 전달한다. Core에 View 전체나 상위 EngineSession을 넘기지 않는다. `src/core`에 남은 호스트 adapter를 pure domain crate와 같은 소유자로 보지 않는다. PTY 출력 처리·resize·이벤트 수집·유휴 회수의 Engine 실행 메서드는 `src/runtime/pty.rs`에 있으며 TerminalStore 원본을 사용한다. 구조 실행과 IPC의 대여·요청 값은 [App·Engine·View 상태 소유권](../dev-guide/app-state-ownership.md)을 따른다.
+View에는 `EngineRead`, 실행 adapter에는 `EngineRef`/`EngineMut`를 전달한다. Core에 View 전체나 상위 EngineSession을 넘기지 않는다. `src/core`에 남은 호스트 adapter를 pure domain crate와 같은 소유자로 보지 않는다. PTY 출력 처리·resize·이벤트 수집·유휴 회수의 Engine 실행 메서드는 `src/runtime/terminals/pty.rs`에 있으며 TerminalStore 원본을 사용한다. 구조 실행과 IPC의 대여·요청 값은 [App·Engine·View 상태 소유권](../dev-guide/app-state-ownership.md)을 따른다.
 
 manifest와 source 경계 검사는 실제 feature 통합·플랫폼 빌드·동작 검증을 대신하지 않는다. 옛 경로와 mutable Core 필드를 전제한 fixture는 현재 소유 계약에 맞춰 별도로 정합해야 한다.
 

@@ -1,7 +1,7 @@
 //! 원격 mirror의 전경 프로세스 이름. 로컬 PTY가 없어 서버 push로 받는다.
 //! 1Hz 로컬 폴링이 `live.foreground_names`를 통째로 덮어쓰므로 저장소를 따로 둔다.
 
-use crate::runtime::engine_access::EngineMut;
+use crate::runtime::engine::engine_access::EngineMut;
 use std::collections::HashMap;
 
 /// mirror surface별 원격 전경 이름과 그 세대. 세대 규칙은 로컬 폴링과 같다.
@@ -120,11 +120,11 @@ impl EngineMut<'_> {
 
 #[cfg(test)]
 mod tests {
-    fn engine() -> crate::runtime::engine_session::EngineSession {
+    fn engine() -> crate::runtime::engine::engine_session::EngineSession {
         crate::state::tests::test_state().1
     }
 
-    fn first_surface(e: &crate::runtime::engine_access::EngineMut<'_>) -> u32 {
+    fn first_surface(e: &crate::runtime::engine::engine_access::EngineMut<'_>) -> u32 {
         e.workspace_at(0)
             .expect("workspace index is valid")
             .all_surface_ids()[0]

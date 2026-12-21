@@ -1,11 +1,11 @@
 //! Engine-owned attach receivers. No forwarding thread outlives its grant or physical terminal.
-use crate::runtime::engine_access::EngineMut;
+use crate::runtime::engine::engine_access::EngineMut;
 use std::sync::Weak;
 use tasty_ipc::stream::{StreamControl, StreamFrame, StreamTag, encode_mux};
 use tasty_ipc::stream_hub::{PushResult, ReceiptedPaste, StreamHub};
 
 use tasty_attach_host::terminal::TerminalHost;
-impl TerminalHost for crate::runtime::terminal_store::TerminalStore {
+impl TerminalHost for crate::runtime::terminals::terminal_store::TerminalStore {
     type Generation = tasty_terminal::ResourceGeneration;
     type Subscription = tasty_terminal::AttachStreamSubscription;
     fn generation(&self, id: u32) -> Option<Self::Generation> {
@@ -54,7 +54,7 @@ impl Subscription {
     fn is_current(
         &self,
         grant: Option<&crate::core::attach::AttachLock>,
-        terminals: &crate::runtime::terminal_store::TerminalStore,
+        terminals: &crate::runtime::terminals::terminal_store::TerminalStore,
     ) -> bool {
         self.owns_stream(grant)
             && TerminalHost::generation(terminals, self.surface) == Some(self.generation)

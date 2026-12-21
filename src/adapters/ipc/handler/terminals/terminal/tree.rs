@@ -12,9 +12,9 @@ use tasty_ipc::protocol::JsonRpcResponse;
 
 use super::super::super::pipeline::params::optional_parent;
 use super::{liveness_fields, remote_child_fields};
-use crate::runtime::child_graph::{self, ChildGraph, Diagnostic, Node, NodeId};
-use crate::runtime::child_terminal::ParentKey;
-use crate::runtime::engine_access::EngineMut;
+use crate::runtime::engine::engine_access::EngineMut;
+use crate::runtime::terminals::child_graph::{self, ChildGraph, Diagnostic, Node, NodeId};
+use crate::runtime::terminals::child_terminal::ParentKey;
 
 /// `open_surfaces` 는 라우터가 붙인 모든 창·parked 세션의 열린 surface 다. 없으면(헤드리스) 이 engine 의
 /// 것을 쓴다. 다른 창에 열린 노드는 이 engine 이 관측하지 못하므로 상태 필드를 싣지 않는다.

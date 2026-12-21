@@ -3,10 +3,10 @@
 //! 띠 kind의 프레임은 leaf 위쪽 포커스 띠 행 아래에서 시작한다. 띠 행은 plugin 입력 영역이 아니다.
 
 use crate::model::PhysicalRect;
-use crate::runtime::engine_read::EngineRead;
+use crate::runtime::engine::engine_read::EngineRead;
 
 use super::MainViewState;
-use super::pointer_grabs::{Grab, PointerGrabs};
+use super::pointer::pointer_grabs::{Grab, PointerGrabs};
 
 /// 프레임을 그리는 쪽. 로컬 plugin이 그리는 surface와 attach로 받은 원격 surface다.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -31,7 +31,7 @@ pub(crate) fn frame_rect(
     scale_factor: f32,
 ) -> PhysicalRect {
     if reserves_edge {
-        super::surface_focus::below_edge(theme, leaf, scale_factor)
+        super::focusing::surface_focus::below_edge(theme, leaf, scale_factor)
     } else {
         leaf
     }
@@ -230,7 +230,7 @@ impl MainViewState {
             } else {
                 continue;
             };
-            let reserves = super::surface_focus::reserves_edge(engine, r.id);
+            let reserves = super::focusing::surface_focus::reserves_edge(engine, r.id);
             let rect = frame_rect(&theme, r.rect, reserves, scale_factor);
             out.push(MeshFrameRegion {
                 id: r.id,

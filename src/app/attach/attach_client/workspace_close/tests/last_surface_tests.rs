@@ -1,7 +1,7 @@
 //! 화면이 mirror로 바로 보내는 서피스 닫기(`Intent::ForwardMirror`)가 저장된 원격 행을 비울 때 확인을 거치는지
 //! 실제 `App` dispatch로 잰다. 새 프로세스에서 혼자 돈다(`test_rig`).
 
-use crate::adapters::ui::popup::confirm_close_remote::{
+use crate::adapters::ui::popup::kinds::confirm_close_remote::{
     CONFIRM_CLOSE_REMOTE_POPUP_ID, CloseResend, PendingCloseRemote,
 };
 use crate::app::App;
@@ -36,7 +36,7 @@ fn connected_row(event_loop: &winit::event_loop::EventLoop<crate::AppEvent>) -> 
     app
 }
 
-fn row_engine(app: &App) -> crate::runtime::engine_session::EngineId {
+fn row_engine(app: &App) -> crate::runtime::engine::engine_session::EngineId {
     app.saved_remote_row_engine(ROW).expect("the row engine")
 }
 
@@ -81,7 +81,8 @@ fn opened_confirm(app: &mut App) -> Option<PendingCloseRemote> {
                 if request.id == CONFIRM_CLOSE_REMOTE_POPUP_ID =>
             {
                 request.payload.peek(|payload| {
-                    crate::adapters::ui::popup::confirm_close_remote::pending_of(payload).cloned()
+                    crate::adapters::ui::popup::kinds::confirm_close_remote::pending_of(payload)
+                        .cloned()
                 })
             }
             _ => None,
@@ -145,7 +146,7 @@ fn the_last_surface_close_of_a_saved_row_asks_before_it_is_sent() {
     // 확인: 이 팝업 출처로 다시 보낸 요청은 묻지 않고 한 번 나간다.
     let resend = {
         let context = app.engines_mut().resolve(engine).expect("the parked row");
-        crate::adapters::ui::popup::confirm_close_remote::confirm(context.state, &pending);
+        crate::adapters::ui::popup::kinds::confirm_close_remote::confirm(context.state, &pending);
         context.state.take_pending_intents()
     };
     assert_eq!(resend.len(), 1);
@@ -234,7 +235,9 @@ fn confirmed_forwards(app: &App) -> (usize, usize) {
         .pending_intent_origins()
         .into_iter()
         .filter(|(method, _)| method == "intent.remote-structural")
-        .map(|(_, origin)| crate::adapters::ui::popup::confirm_close_remote::is_confirmed(&origin))
+        .map(|(_, origin)| {
+            crate::adapters::ui::popup::kinds::confirm_close_remote::is_confirmed(&origin)
+        })
         .collect();
     (
         origins.iter().filter(|confirmed| **confirmed).count(),

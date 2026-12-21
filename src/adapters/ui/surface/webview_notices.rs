@@ -4,7 +4,7 @@
 //! 붙이고 허용 수단을 주지 않는 조합을 만들지 않기 위해서다. 그 밖의 안내(받는 문서의 크기 안내)는
 //! `inset_notices`가 맡는다. 주소 띠(`address_band`)와는 독립이고, 띠는 수신 표시만 그린다.
 
-use crate::runtime::surface_registry::KindCapabilities;
+use crate::runtime::surfaces::surface_registry::KindCapabilities;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct WebviewChromeTargets {

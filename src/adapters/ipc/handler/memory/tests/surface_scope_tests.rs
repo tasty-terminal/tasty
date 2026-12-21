@@ -11,7 +11,7 @@ use crate::app::services::AppServices;
 struct Fixture {
     core: AppServices,
     state: crate::state::RequestContext,
-    session: crate::runtime::engine_session::EngineSession,
+    session: crate::runtime::engine::engine_session::EngineSession,
 }
 
 impl Fixture {
@@ -195,7 +195,7 @@ fn an_import_into_a_closed_surface_scope_is_refused_and_stores_nothing() {
 fn an_import_into_the_pty_id_space_is_refused_and_stores_nothing() {
     let mut fx = Fixture::new();
     let (open, _) = fx.open_and_gone();
-    let pty = crate::runtime::terminal_store::PTY_ID_BASE;
+    let pty = crate::runtime::terminals::terminal_store::PTY_ID_BASE;
     let refused = fx.call(
         "memory.import",
         json!({ "entries": [
@@ -215,7 +215,7 @@ fn an_import_into_the_pty_id_space_is_refused_and_stores_nothing() {
 }
 
 /// 지정한 surface 하나만 가진 engine. 다른 engine과 surface ID가 겹치지 않게 ID를 받는다.
-fn engine_with_surface(surface: u32) -> crate::runtime::engine_session::EngineSession {
+fn engine_with_surface(surface: u32) -> crate::runtime::engine::engine_session::EngineSession {
     use tasty_core::DomainEvent as E;
     crate::state::tests::test_state_from_model(crate::state::tests::test_model(vec![
         E::CategoryCreated {

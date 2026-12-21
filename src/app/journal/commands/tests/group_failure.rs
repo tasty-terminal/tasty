@@ -30,7 +30,7 @@ fn fail_all_and_late_group_finished_leave_one_response_per_original_ticket() {
         pending.queued = None;
         pending.request.params = serde_json::Value::Null;
     }
-    let first = ResultValue::Executed(crate::runtime::command_executor::Executed {
+    let first = ResultValue::Executed(crate::runtime::journaling::command_executor::Executed {
         command_id: "committed-b1".into(),
         status: tasty_event_store::CommandStatus::Completed,
         response: Some(
@@ -40,7 +40,7 @@ fn fail_all_and_late_group_finished_leave_one_response_per_original_ticket() {
             ))
             .unwrap(),
         ),
-        source: crate::runtime::command_executor::Source::Committed { batch: Some(1) },
+        source: crate::runtime::journaling::command_executor::Source::Committed { batch: Some(1) },
     });
     assert!(
         journal

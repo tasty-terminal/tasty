@@ -101,7 +101,7 @@ impl MeshMirrorRegistry {
 
 /// 점유권·연결·surface 세대가 모두 유효한 구독에만 회신한다. 로컬 요청은 원래 소비자에게 남긴다.
 pub(crate) fn route_edit_outcomes(
-    engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+    engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>,
     outcomes: &mut Vec<PluginEditOutcome>,
 ) {
     if outcomes.is_empty() {

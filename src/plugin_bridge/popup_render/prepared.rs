@@ -6,7 +6,7 @@ use super::{MeshSnap, SnapDisplay, mesh_snapshots, place_visible, scrim_plan};
 use crate::adapters::ui::LayoutContext;
 use crate::adapters::ui::popup::{
     self, display,
-    occlusion::{Occluder, PluginClip},
+    key_input::occlusion::{Occluder, PluginClip},
 };
 use crate::app::plugins::plugin_display::PluginDisplay;
 use crate::state::RequestContext;
@@ -41,7 +41,7 @@ pub(crate) fn prepare_plugin_popups(
             ))
         })
         .collect();
-    let pointer = crate::adapters::ui::popup::route::RoutedPress::egui_press(ctx)
+    let pointer = crate::adapters::ui::popup::key_input::route::RoutedPress::egui_press(ctx)
         .map(|(pos, _)| state.press_snapshot.map_or(pos, |s| s.pos))
         .or_else(|| ctx.input(|i| i.pointer.hover_pos()));
     let placed = place_visible(
@@ -84,10 +84,12 @@ impl PreparedPopups {
         state.popup_paint.plugin.covers.clear();
         state.popup_paint.plugin_clips.clear();
         for ((snap, rect), cover) in self.placed.iter().zip(&self.scrims.0) {
-            let owner = self
-                .live_plugins
-                .get(&snap.instance_id)
-                .map(|(_, key)| (popup::focus::PopupNode::Plugin(snap.instance_id), *key));
+            let owner = self.live_plugins.get(&snap.instance_id).map(|(_, key)| {
+                (
+                    popup::key_input::focus::PopupNode::Plugin(snap.instance_id),
+                    *key,
+                )
+            });
             state.popup_paint.plugin.boxes.push(Occluder {
                 owner,
                 rect: *rect,

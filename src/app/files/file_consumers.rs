@@ -9,7 +9,7 @@ use tasty_utils::batch_writer::{Handle, RequestReceipt};
 
 use super::super::files::file_writer::{self, FileExecutor, FileRequest};
 use crate::core::file_snapshot::{PendingSave, Snapshot, Submit};
-use crate::runtime::registries::RuntimeRegistries;
+use crate::runtime::engine::registries::RuntimeRegistries;
 
 struct Pending(RequestReceipt<FileExecutor>);
 impl PendingSave for Pending {

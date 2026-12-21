@@ -172,7 +172,7 @@ pub(crate) enum AppEvent {
         origin: std::sync::Weak<()>,
         paste: Option<(
             super::screenshot::screenshot_queue::run::PasteMode,
-            crate::runtime::surface_binding::SurfaceBinding,
+            crate::runtime::surfaces::surface_binding::SurfaceBinding,
         )>,
     },
     /// 원격 업로드 결과를 받아 처음 지정한 mirror surface에 경로를 붙여넣는다.

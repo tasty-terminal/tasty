@@ -5,7 +5,7 @@
 mod fixed_input;
 mod spawn_targets;
 mod tree;
-use crate::runtime::engine_access::{EngineMut, EngineRef};
+use crate::runtime::engine::engine_access::{EngineMut, EngineRef};
 use fixed_input::respawn_options;
 pub(crate) use fixed_input::{input_response, prepare_input};
 use serde_json::{Value, json};
@@ -13,7 +13,7 @@ pub(crate) use spawn_targets::handle_spawn_targets;
 pub(crate) use tree::route_tree;
 
 use crate::core::state::child_liveness::ChildLiveness;
-use crate::runtime::child_terminal::{ChildEntry, ParentKey};
+use crate::runtime::terminals::child_terminal::{ChildEntry, ParentKey};
 use tasty_ipc::protocol::JsonRpcResponse;
 
 use super::super::pipeline::params::{optional_parent, require_u32};
@@ -41,7 +41,7 @@ fn parent_label(parent: &ParentKey) -> String {
 /// child는 surface ID가 아니라 부모별 index다. 잘못 지정했으면 올바른 인자를 안내한다.
 /// 두 번호가 겹칠 수 있으므로 surface ID로 자동 해석하지 않는다.
 pub(crate) fn child_not_found_message(
-    reg: &crate::runtime::child_terminal::ChildTerminalRegistry,
+    reg: &crate::runtime::terminals::child_terminal::ChildTerminalRegistry,
     parent: &ParentKey,
     given: u32,
 ) -> String {
@@ -133,9 +133,9 @@ fn resolve_parent(
 fn submit_rejected_response(
     id: Value,
     surface_id: u32,
-    rejected: crate::runtime::pending_submit::SubmitRejected,
+    rejected: crate::runtime::terminals::pending_submit::SubmitRejected,
 ) -> JsonRpcResponse {
-    use crate::runtime::pending_submit::SubmitRejected;
+    use crate::runtime::terminals::pending_submit::SubmitRejected;
     match rejected {
         SubmitRejected::QueueFull => JsonRpcResponse::error(
             id,
@@ -459,7 +459,7 @@ pub(crate) fn handle_adopt(
 
 /// `target` 이 `parent` 의 surface 부모 사슬에 있는지. 저장된 순환에서도 끝나게 지난 surface 를 기억한다.
 fn is_ancestor(
-    children: &crate::runtime::child_terminal::ChildTerminalRegistry,
+    children: &crate::runtime::terminals::child_terminal::ChildTerminalRegistry,
     target: u32,
     parent: u32,
 ) -> bool {
@@ -824,7 +824,7 @@ pub(crate) fn handle_set_nickname(
         nickname.clone(),
     ) {
         Ok(ticket) => ticket,
-        Err(crate::runtime::child_terminal::NicknameRefused::ChildChanged) => {
+        Err(crate::runtime::terminals::child_terminal::NicknameRefused::ChildChanged) => {
             return JsonRpcResponse::internal_error(
                 id,
                 format!(
@@ -834,7 +834,7 @@ pub(crate) fn handle_set_nickname(
                 ),
             );
         }
-        Err(crate::runtime::child_terminal::NicknameRefused::NotAdmitted(error)) => {
+        Err(crate::runtime::terminals::child_terminal::NicknameRefused::NotAdmitted(error)) => {
             return JsonRpcResponse::internal_error(id, error);
         }
     };
@@ -858,7 +858,7 @@ pub(crate) fn handle_set_nickname(
 fn finish_mutation(
     core: &crate::app::services::AppServices,
     id: Value,
-    receipt: crate::runtime::child_terminal::Ticket,
+    receipt: crate::runtime::terminals::child_terminal::Ticket,
     value: Value,
 ) -> JsonRpcResponse {
     core.reply_with_file(
@@ -930,10 +930,12 @@ mod tests {
         let response = super::handle_set_nickname(&core, engine, id, params);
         wait_mutation(&core, engine, response)
     }
-    fn engine() -> crate::runtime::engine_session::EngineSession {
+    fn engine() -> crate::runtime::engine::engine_session::EngineSession {
         engine_with_extra(&[])
     }
-    pub(super) fn engine_with_extra(ids: &[u32]) -> crate::runtime::engine_session::EngineSession {
+    pub(super) fn engine_with_extra(
+        ids: &[u32],
+    ) -> crate::runtime::engine::engine_session::EngineSession {
         use tasty_core::{DomainEvent as E, SurfaceSpec};
         let mut events = vec![
             E::CategoryCreated {
@@ -994,7 +996,7 @@ mod tests {
 
     #[test]
     fn child_not_found_points_at_index_when_given_a_surface_id() {
-        let mut reg = crate::runtime::child_terminal::ChildTerminalRegistry::default();
+        let mut reg = crate::runtime::terminals::child_terminal::ChildTerminalRegistry::default();
         reg.register_child(3157, child(3204, 31));
         let msg = child_not_found_message(&reg, &3157.into(), 3204);
         assert!(msg.contains("child_surface_id, not a child index"), "{msg}");
@@ -1003,7 +1005,7 @@ mod tests {
 
     #[test]
     fn child_not_found_points_at_other_parent() {
-        let mut reg = crate::runtime::child_terminal::ChildTerminalRegistry::default();
+        let mut reg = crate::runtime::terminals::child_terminal::ChildTerminalRegistry::default();
         reg.register_child(9000, child(3204, 4));
         let msg = child_not_found_message(&reg, &3157.into(), 3204);
         assert!(msg.contains("under a different parent"), "{msg}");
@@ -1012,7 +1014,7 @@ mod tests {
 
     #[test]
     fn child_not_found_lists_valid_indices() {
-        let mut reg = crate::runtime::child_terminal::ChildTerminalRegistry::default();
+        let mut reg = crate::runtime::terminals::child_terminal::ChildTerminalRegistry::default();
         for i in 0..3 {
             reg.register_child(3157, child(100 + i, i));
         }
@@ -1023,7 +1025,7 @@ mod tests {
 
     #[test]
     fn child_not_found_reports_empty_parent() {
-        let reg = crate::runtime::child_terminal::ChildTerminalRegistry::default();
+        let reg = crate::runtime::terminals::child_terminal::ChildTerminalRegistry::default();
         let msg = child_not_found_message(&reg, &3157.into(), 0);
         assert!(msg.contains("no children registered"), "{msg}");
     }
@@ -1544,7 +1546,7 @@ mod tests {
 
     /// tell의 거절 순서와 wake 횟수를 관측한다. 본문은 기본 surface의 detached 터미널 sink로 본다.
     fn tell_fixture() -> (
-        crate::runtime::engine_session::EngineSession,
+        crate::runtime::engine::engine_session::EngineSession,
         std::sync::Arc<std::sync::atomic::AtomicUsize>,
         std::sync::mpsc::Receiver<Vec<u8>>,
     ) {
@@ -1575,13 +1577,11 @@ mod tests {
         let (mut session, wakes, rx) = tell_fixture();
         let mut e = session.borrow_mut();
         let generation = e.runtime.terminals.generation(1).expect("generation");
-        for _ in 0..crate::runtime::pending_submit::MAX_PENDING {
+        for _ in 0..crate::runtime::terminals::pending_submit::MAX_PENDING {
             let ack = tasty_terminal::Terminal::new_detached(4, 2).send_key_with_ack("x");
-            e.runtime
-                .pending_submits
-                .push(crate::runtime::pending_submit::PendingSubmit::new(
-                    1, generation, ack,
-                ));
+            e.runtime.pending_submits.push(
+                crate::runtime::terminals::pending_submit::PendingSubmit::new(1, generation, ack),
+            );
         }
 
         let err = tell(&mut e, 1).error.expect("full queue must refuse");
@@ -1589,7 +1589,7 @@ mod tests {
         assert_eq!(err.message, "terminal submission queue is full");
         assert_eq!(
             e.runtime.pending_submits.len(),
-            crate::runtime::pending_submit::MAX_PENDING
+            crate::runtime::terminals::pending_submit::MAX_PENDING
         );
         assert_eq!(wakes.load(std::sync::atomic::Ordering::SeqCst), 0);
         assert!(rx.try_iter().next().is_none());
@@ -2247,7 +2247,7 @@ mod tests {
             .all_surface_ids()[0];
         // 파일 writer가 붙지 않은 registry는 저장 명령을 접수하지 않는다(초기 읽기 대기로 거절).
         e.runtime.child_terminals =
-            crate::runtime::child_terminal::ChildTerminalRegistry::default();
+            crate::runtime::terminals::child_terminal::ChildTerminalRegistry::default();
         e.runtime
             .child_terminals
             .register_child(parent, child(5915, 0));
@@ -2282,10 +2282,10 @@ mod tests {
         let path = tasty_utils::path::tasty_home()
             .expect("isolated test home")
             .join_local("child-terminals-write-order.json");
-        let hub = crate::runtime::child_terminal::Hub::new(Some(path.clone()));
+        let hub = crate::runtime::terminals::child_terminal::Hub::new(Some(path.clone()));
         hub.test_attach_writer();
         e.runtime.child_terminals =
-            crate::runtime::child_terminal::ChildTerminalRegistry::from_hub(&hub);
+            crate::runtime::terminals::child_terminal::ChildTerminalRegistry::from_hub(&hub);
         e.runtime
             .child_terminals
             .register_child(parent, child(5919, 0));
@@ -2361,9 +2361,10 @@ mod tests {
         let path = tasty_utils::path::tasty_home()
             .map(|home| home.join_local("child-terminals-two-windows.json"));
         assert!(path.is_some(), "isolated test home");
-        let hub = crate::runtime::child_terminal::Hub::new(path);
+        let hub = crate::runtime::terminals::child_terminal::Hub::new(path);
         hub.test_attach_writer();
-        let mut other = crate::runtime::child_terminal::ChildTerminalRegistry::from_hub(&hub);
+        let mut other =
+            crate::runtime::terminals::child_terminal::ChildTerminalRegistry::from_hub(&hub);
         other.register_child(external("codex:w"), child(7777, 0));
         let ticket = other.submit().expect("other window save admitted");
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
@@ -2381,7 +2382,7 @@ mod tests {
         // 이미 떠 있는 client 는 다른 client 의 저장을 자기 저장 결과로만 받는다. 저장 뒤에 붙인 client 는
         // 그 파일 상태로 시작하므로, 다른 창이 기록한 자식을 이 창이 보는 모양이 된다.
         e.runtime.child_terminals =
-            crate::runtime::child_terminal::ChildTerminalRegistry::from_hub(&hub);
+            crate::runtime::terminals::child_terminal::ChildTerminalRegistry::from_hub(&hub);
         let resp = handle_set_nickname(
             &mut e,
             json!(1),

@@ -28,8 +28,8 @@ mod view_writes;
 #[cfg(feature = "gui")]
 pub(crate) mod window_inputs;
 
-use crate::runtime::engine_session::{EngineId, EngineSession};
-use crate::runtime::journal_product::{
+use crate::runtime::engine::engine_session::{EngineId, EngineSession};
+use crate::runtime::journaling::journal_product::{
     Completion, EngineSelection, JournalWorker, Request, ResultValue, Work,
 };
 #[cfg(feature = "gui")]
@@ -51,7 +51,7 @@ struct Opening {
     selection: EngineSelection,
     ticket: Option<u64>,
     projected: bool,
-    surface_floor: crate::runtime::journal_product::SurfaceFloor,
+    surface_floor: crate::runtime::journaling::journal_product::SurfaceFloor,
     select_available_slot: bool,
 }
 
@@ -71,7 +71,7 @@ pub(crate) struct JournalApplication {
     mirror_moves: Vec<(u32, EngineId, EngineId)>,
     worker: JournalWorker,
     /// Starts claimed terminal candidates so a slow child start does not block the App.
-    spawner: crate::runtime::effect_runner::TerminalSpawner,
+    spawner: crate::runtime::journaling::effect_runner::TerminalSpawner,
     commands: commands::Commands,
     captures: std::collections::BTreeMap<u64, capture::PendingCapture>,
     preset_captures: capture::PresetCaptures,
@@ -84,7 +84,8 @@ pub(crate) struct JournalApplication {
     changed_engines: std::collections::HashSet<EngineId>,
     #[cfg(feature = "gui")]
     popup_publications: Vec<PopupPublication>,
-    completion_views: HashMap<EngineId, crate::runtime::journal_product::CompletionView>,
+    completion_views:
+        HashMap<EngineId, crate::runtime::journaling::journal_product::CompletionView>,
     #[cfg(feature = "gui")]
     completion_windows: HashMap<EngineId, super::engine_registry::WindowAttachment>,
     /// 엔진의 workspace 를 보여 주는 창마다의 터미널 영역. split 의 탐색기 하한 판정에만 쓰며 journal 에
@@ -116,7 +117,7 @@ pub(crate) struct JournalApplication {
     started: bool,
     /// 저널을 열지 못한 이유. 부팅 오류 화면이 문구를 고를 때 읽는다.
     #[cfg(feature = "gui")]
-    startup_failure: Option<crate::runtime::journal_product::StartupFailure>,
+    startup_failure: Option<crate::runtime::journaling::journal_product::StartupFailure>,
     runtime_epoch: Option<u64>,
     next_ticket: u64,
     command_submissions: unowned::CommandSubmissions,
@@ -138,7 +139,7 @@ pub(crate) struct JournalApplication {
     #[cfg(feature = "gui")]
     ephemeral_home: Option<tempfile::TempDir>,
     #[cfg(feature = "gui")]
-    boot_release: Option<crate::runtime::resource_retirement::EngineRelease>,
+    boot_release: Option<crate::runtime::journaling::resource_retirement::EngineRelease>,
 }
 
 /// 원본 저널을 연 실패의 원인을 파일에서 확인할 수 있는 만큼만 가린다. 읽을 권한이 없으면
@@ -174,14 +175,16 @@ fn journal_read_cause(database: &std::path::Path) -> notices::NoticeCause {
 const SHUTDOWN_JOURNAL_DEADLINE: std::time::Duration = std::time::Duration::from_secs(15);
 
 impl JournalApplication {
-    pub(crate) fn metrics_handle(&self) -> Arc<crate::runtime::journal_product::JournalMetrics> {
+    pub(crate) fn metrics_handle(
+        &self,
+    ) -> Arc<crate::runtime::journaling::journal_product::JournalMetrics> {
         self.worker.metrics_handle()
     }
 
     pub(crate) fn update_completion_view(
         &mut self,
         id: EngineId,
-        view: crate::runtime::journal_product::CompletionView,
+        view: crate::runtime::journaling::journal_product::CompletionView,
     ) {
         self.completion_views.insert(id, view);
     }
@@ -207,10 +210,11 @@ impl JournalApplication {
         wake: Arc<dyn Fn() + Send + Sync>,
         writer_lock: Option<tasty_event_store::WriterLock>,
     ) -> anyhow::Result<Self> {
-        let database = crate::runtime::journal_product::journal_database_path(&home);
+        let database = crate::runtime::journaling::journal_product::journal_database_path(&home);
         let worker = JournalWorker::spawn_with(home, wake.clone(), writer_lock)
             .map_err(anyhow::Error::msg)?;
-        let spawner = crate::runtime::effect_runner::TerminalSpawner::spawn(wake.clone())?;
+        let spawner =
+            crate::runtime::journaling::effect_runner::TerminalSpawner::spawn(wake.clone())?;
         Ok(Self {
             worker,
             spawner,
@@ -293,7 +297,8 @@ impl JournalApplication {
     ) -> anyhow::Result<()> {
         let original = tasty_utils::path::tasty_home()
             .ok_or_else(|| anyhow::anyhow!("data home unavailable for structure journal"))?;
-        let database = crate::runtime::journal_product::journal_database_path(&original);
+        let database =
+            crate::runtime::journaling::journal_product::journal_database_path(&original);
         let temporary = tempfile::Builder::new()
             .prefix("tasty-ephemeral-journal-")
             .tempdir()?;
@@ -347,7 +352,7 @@ impl JournalApplication {
         {
             return Err("display layout must be claimed by the opening engine".into());
         }
-        let surface_floor = crate::runtime::journal_product::SurfaceFloor::of(session);
+        let surface_floor = crate::runtime::journaling::journal_product::SurfaceFloor::of(session);
         self.restorations.register(session.id);
         self.opening.insert(
             session.id,
@@ -445,10 +450,10 @@ impl JournalApplication {
     }
 
     /// 적재하지 못한 범위를 경고로 남긴다. 손상된 stream마다, 건너뛴 snapshot은 한 번.
-    fn report_load_damage(&mut self, damage: &crate::runtime::journal::LoadReport) {
+    fn report_load_damage(&mut self, damage: &crate::runtime::journaling::journal::LoadReport) {
         for (stream, cause) in &damage.damaged {
-            let slot = crate::runtime::layout_stream::LayoutStream::parse(stream)
-                .and_then(crate::runtime::layout_stream::LayoutStream::slot)
+            let slot = crate::runtime::journaling::layout_stream::LayoutStream::parse(stream)
+                .and_then(crate::runtime::journaling::layout_stream::LayoutStream::slot)
                 .map(|slot| slot.to_string());
             let name = slot.as_deref().unwrap_or(stream.as_str());
             self.notices.push(notices::RecoveryNotice::warning(
@@ -469,9 +474,9 @@ impl JournalApplication {
     fn report_binding_issue(
         &mut self,
         engine: EngineId,
-        issue: &crate::runtime::journal_product::BindingIssue,
+        issue: &crate::runtime::journaling::journal_product::BindingIssue,
     ) {
-        use crate::runtime::journal_product::BindingIssue;
+        use crate::runtime::journaling::journal_product::BindingIssue;
         let notice = match issue {
             BindingIssue::ViewUnreadable {
                 layout,
@@ -739,7 +744,7 @@ impl JournalApplication {
         {
             return Ok(());
         }
-        let selected = crate::runtime::surface_restorer::initial_terminal_selection(
+        let selected = crate::runtime::surfaces::surface_restorer::initial_terminal_selection(
             &session.core_state,
             self.restored_views.get(&id),
         );
@@ -801,7 +806,7 @@ impl JournalApplication {
             return Err("resource publication is halted".into());
         }
         if let Some(reason) =
-            crate::runtime::surface_restorer::recovery_blocked_reason(session, surface)
+            crate::runtime::surfaces::surface_restorer::recovery_blocked_reason(session, surface)
         {
             return Err(reason.to_owned());
         }
@@ -901,9 +906,9 @@ impl JournalApplication {
     /// 저널 worker가 다른 프로세스가 같은 홈을 쓰고 있어 시작하지 못했다.
     #[cfg(feature = "gui")]
     pub(crate) fn home_in_use(&self) -> bool {
-        self.startup_failure
-            .as_ref()
-            .is_some_and(crate::runtime::journal_product::StartupFailure::is_home_in_use)
+        self.startup_failure.as_ref().is_some_and(
+            crate::runtime::journaling::journal_product::StartupFailure::is_home_in_use,
+        )
     }
 
     pub(crate) fn is_ready(&self, id: EngineId) -> bool {
@@ -923,7 +928,7 @@ impl JournalApplication {
     #[cfg(feature = "gui")]
     pub(crate) fn queue_view(
         &mut self,
-        view: crate::runtime::journal_product::view_record::StoredView,
+        view: crate::runtime::journaling::journal_product::view_record::StoredView,
     ) {
         if !self.is_halted() {
             if let Err(error) = self.view_writes.queue(view) {

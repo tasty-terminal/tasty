@@ -7,7 +7,7 @@ mod tests;
 use crate::app::engine_action::{SettingsPatch, ZoomChange};
 use crate::intent::RefreshTrigger;
 use crate::state::attach_pending::deferred::{CommandSurfaceTarget, DeferredCommand};
-use crate::state::command_target::CommandTarget;
+use crate::state::focusing::command_target::CommandTarget;
 use crate::view::main::MainView;
 
 /// 키 입력과 명령 팔레트가 공유하는 줌 동작.
@@ -35,7 +35,7 @@ impl MainView {
     /// kind 로 판정해 걸어 두고, 생성된 surface 에 같은 판정으로 적용한다.
     pub(crate) fn apply_zoom(
         state: &mut crate::state::MainViewState,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
+        engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
         action: ZoomAction,
         target: &CommandTarget,
         trigger: RefreshTrigger,
@@ -73,7 +73,7 @@ enum ZoomRoute {
 /// `kind` 의 줌 경로. 줌 대상이 아니면 없다. 판정은 지금 등록된 정의의 `zoomable` 과 kind 출처다. 플러그인의 WebView
 /// 설정 출처는 보지 않으므로 같은 이름의 출처가 남아 있어도 host 내장 kind 는 글꼴 설정으로 간다.
 fn zoom_route(
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     kind: &str,
     change: ZoomChange,
 ) -> Option<ZoomRoute> {
@@ -85,8 +85,8 @@ fn zoom_route(
     }
     let def = engine.surface_registry.get(kind).filter(|d| d.zoomable)?;
     Some(match def.source {
-        crate::runtime::surface_registry::KindSource::Plugin(_) => ZoomRoute::Plugin,
-        crate::runtime::surface_registry::KindSource::HostBuiltin => {
+        crate::runtime::surfaces::surface_registry::KindSource::Plugin(_) => ZoomRoute::Plugin,
+        crate::runtime::surfaces::surface_registry::KindSource::HostBuiltin => {
             ZoomRoute::Font(SettingsPatch::FontSize {
                 kind: Some(kind.to_string()),
                 change,
@@ -99,7 +99,7 @@ fn zoom_route(
 /// 지금의 세대·kind 로 고정해 넘긴다.
 fn zoom_surface(
     state: &mut crate::state::MainViewState,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     sid: u32,
     kind: &str,
     change: ZoomChange,
@@ -115,7 +115,7 @@ fn zoom_surface(
         }
         Some(ZoomRoute::Plugin) => {
             let Some(target) =
-                crate::runtime::surface_binding::SurfaceBinding::capture(engine, sid)
+                crate::runtime::surfaces::surface_binding::SurfaceBinding::capture(engine, sid)
             else {
                 return false;
             };
@@ -136,7 +136,7 @@ fn zoom_surface(
 /// 초안이 만들 kind 가 줌 대상이면 줌을 걸어 둔다. 대상이 아니면 걸지 않고 false 다.
 fn hold_zoom_for_draft(
     state: &mut crate::state::MainViewState,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     pending: crate::state::attach_pending::PendingId,
     change: ZoomChange,
     trigger: RefreshTrigger,
@@ -170,7 +170,7 @@ fn hold_zoom_for_draft(
 /// 초안에 건 줌을 생성된 `sid` 에 적용한다. 접수 때와 kind 가 다르면 적용하지 않고 버린다.
 pub(crate) fn run_held_zoom(
     state: &mut crate::state::MainViewState,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     change: ZoomChange,
     kind: &str,
     trigger: RefreshTrigger,

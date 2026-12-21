@@ -34,11 +34,11 @@ Tab은 구조 트리에서 하위 레이아웃 하나와 이름, 그리고 구�
 
 ### busy와 attention 집계
 
-탭바는 탭마다 `Tab::all_surface_ids`로 하위 레이아웃의 모든 surface를 모은다(`src/adapters/ui/tab_bar.rs`).
+탭바는 탭마다 `Tab::all_surface_ids`로 하위 레이아웃의 모든 surface를 모은다(`src/adapters/ui/chrome/tab_bar.rs`).
 
 - busy는 그 집합의 OR이다(`compute_tab_is_busy`). 선택되지 않은 surface도 포함한다. 판정은 [busy 표시 정책](../../design/policies/busy-indicator.md#집계--or)을 따른다.
 - attention은 그 집합에서 가장 높은 kind다(`attention_dominant_kind`). `NeedsInput`이 `Completion`보다 높다.
-- 두 값은 따로 그린다. 제목색은 attention이 정하고, busy는 별도 점이다. 제목색의 우선순위는 `NeedsInput`, `Completion`, 활성 탭, hover, 기본 순서다(`src/adapters/ui/tab_bar/tab.rs`의 `tab_fill_and_ink`). 표시 규칙의 정본은 [Surface Highlight](../../features/surface-highlight/index.md#표시)다.
+- 두 값은 따로 그린다. 제목색은 attention이 정하고, busy는 별도 점이다. 제목색의 우선순위는 `NeedsInput`, `Completion`, 활성 탭, hover, 기본 순서다(`src/adapters/ui/chrome/tab_bar/tab.rs`의 `tab_fill_and_ink`). 표시 규칙의 정본은 [Surface Highlight](../../features/surface-highlight/index.md#표시)다.
 - 원격 생성 대기 탭은 busy·attention이 없다.
 
 ## 전이

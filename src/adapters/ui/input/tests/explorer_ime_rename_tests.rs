@@ -150,14 +150,14 @@ fn rename_only_consumes_its_enter_and_keeps_other_editor_and_popup_keys() {
 #[test]
 fn rename_owner_requires_current_focused_explorer_entry_popup_and_respects_other_popups() {
     use crate::adapters::ui::popup::PopupState;
-    use crate::runtime::surface_binding::SurfaceBinding;
+    use crate::runtime::surfaces::surface_binding::SurfaceBinding;
     use crate::state::RenameTarget;
     let (mut state, engine) = crate::state::tests::test_state();
     let read = engine.read();
     let sid = read.workspace_at(0).unwrap().all_surface_ids()[0];
     // Target admission uses a real current binding; no filesystem or surface factory runs here.
     let entry = || {
-        crate::adapters::ui::rename_popup::RenamePayload::new(
+        crate::adapters::ui::menus::rename_popup::RenamePayload::new(
             RenameTarget::ExplorerEntry {
                 surface_id: sid,
                 path: "owned-fixture.txt".into(),
@@ -166,7 +166,7 @@ fn rename_owner_requires_current_focused_explorer_entry_popup_and_respects_other
             String::new(),
         )
     };
-    crate::adapters::ui::rename_popup::open_for_test(
+    crate::adapters::ui::menus::rename_popup::open_for_test(
         &mut state,
         entry(),
         crate::model::popup_kind::PopupScope::Window,
@@ -187,11 +187,9 @@ fn rename_owner_requires_current_focused_explorer_entry_popup_and_respects_other
     state
         .popups
         .mount_plugin_for_test(9, crate::model::popup_kind::PopupScope::Window);
-    state
-        .popups
-        .set_focus(Some(crate::adapters::ui::popup::focus::PopupNode::Plugin(
-            9,
-        )));
+    state.popups.set_focus(Some(
+        crate::adapters::ui::popup::key_input::focus::PopupNode::Plugin(9),
+    ));
     assert_eq!(rename_input_owner(&state, &read), None);
     state.popups.detach_plugin(9);
     state.popups.set_focused("rename", true);
@@ -208,7 +206,7 @@ fn rename_owner_requires_current_focused_explorer_entry_popup_and_respects_other
     assert_eq!(rename_input_owner(&state, &read), None);
     state.popups.close("other");
     state.popups.close("rename");
-    crate::adapters::ui::rename_popup::open_for_test(
+    crate::adapters::ui::menus::rename_popup::open_for_test(
         &mut state,
         entry(),
         crate::model::popup_kind::PopupScope::Window,
@@ -219,7 +217,7 @@ fn rename_owner_requires_current_focused_explorer_entry_popup_and_respects_other
         Some(owner),
         "reopening changes ownership"
     );
-    for rename in crate::adapters::ui::rename_popup::instances_mut(&mut state) {
+    for rename in crate::adapters::ui::menus::rename_popup::instances_mut(&mut state) {
         rename.target = RenameTarget::TabName { tab_id: 1 };
     }
     assert_eq!(
@@ -235,19 +233,19 @@ fn rename_owner_requires_current_focused_explorer_entry_popup_and_respects_other
 /// raises a pressed popup has not run, so B keeps the highest sequence.
 struct TwoRenames {
     state: crate::state::MainViewState,
-    session: crate::runtime::engine_session::EngineSession,
+    session: crate::runtime::engine::engine_session::EngineSession,
     a: crate::adapters::ui::popup::PopupInstanceId,
     b: crate::adapters::ui::popup::PopupInstanceId,
 }
 
 fn two_renames_with_a_pressed() -> TwoRenames {
-    use crate::adapters::ui::popup::occlusion::Occluder;
-    use crate::runtime::surface_binding::SurfaceBinding;
+    use crate::adapters::ui::popup::key_input::occlusion::Occluder;
+    use crate::runtime::surfaces::surface_binding::SurfaceBinding;
     use crate::state::RenameTarget;
     let (mut state, session) = crate::state::tests::two_pane_fixture();
     let read = session.read();
     let mut open = |sid: u32| {
-        let entry = crate::adapters::ui::rename_popup::RenamePayload::new(
+        let entry = crate::adapters::ui::menus::rename_popup::RenamePayload::new(
             RenameTarget::ExplorerEntry {
                 surface_id: sid,
                 path: "owned-fixture.txt".into(),
@@ -255,7 +253,7 @@ fn two_renames_with_a_pressed() -> TwoRenames {
             },
             String::new(),
         );
-        crate::adapters::ui::rename_popup::open_for_test(
+        crate::adapters::ui::menus::rename_popup::open_for_test(
             &mut state,
             entry,
             crate::model::popup_kind::PopupScope::Surface(sid),
@@ -279,8 +277,8 @@ fn two_renames_with_a_pressed() -> TwoRenames {
     state.take_press_snapshot(&read, egui::pos2(70.0, 70.0), egui::PointerButton::Primary);
     assert_eq!(
         state.focus_node(&read),
-        crate::state::focus_node::FocusNode::Popup(
-            crate::adapters::ui::popup::focus::PopupNode::Host(a)
+        crate::state::focusing::focus_node::FocusNode::Popup(
+            crate::adapters::ui::popup::key_input::focus::PopupNode::Host(a)
         ),
         "the press moves focus to A"
     );
@@ -352,8 +350,8 @@ fn closing_another_rename_keeps_the_composition_owner() {
     );
     assert_eq!(
         state.focus_node(&read),
-        crate::state::focus_node::FocusNode::Popup(
-            crate::adapters::ui::popup::focus::PopupNode::Host(a)
+        crate::state::focusing::focus_node::FocusNode::Popup(
+            crate::adapters::ui::popup::key_input::focus::PopupNode::Host(a)
         ),
         "A keeps focus"
     );

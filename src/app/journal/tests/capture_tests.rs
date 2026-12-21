@@ -9,7 +9,7 @@ fn bootstrapped() -> (JournalApplication, EngineSession, u32) {
     settings.general.restore_layout = true;
     settings.general.restore_surface_content = true;
     let mut session = EngineSession::new_with_ids_and_settings(
-        crate::runtime::engine_session::EngineSessionSpec {
+        crate::runtime::engine::engine_session::EngineSessionSpec {
             cols: 80,
             rows: 24,
             waker: Arc::new(|| {}),
@@ -302,7 +302,7 @@ fn view_write_failures_reach_the_engine_as_one_warning() {
     let workspace = session.core_state.local_workspaces()[0].name.clone();
     let threshold = u64::from(super::save_failures::REPEATED_FAILURES);
     for ticket in 0..threshold + 2 {
-        let view = crate::runtime::journal_product::view_record::StoredView::capture(
+        let view = crate::runtime::journaling::journal_product::view_record::StoredView::capture(
             binding.clone(),
             &session.core_state,
             None,
@@ -391,7 +391,7 @@ fn save_warnings_reach_the_notification_store_once_per_cause() {
     }
     let binding = session.journal_binding.clone().unwrap();
     for _ in 0..threshold {
-        let view = crate::runtime::journal_product::view_record::StoredView::capture(
+        let view = crate::runtime::journaling::journal_product::view_record::StoredView::capture(
             binding.clone(),
             &session.core_state,
             None,

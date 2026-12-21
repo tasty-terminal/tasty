@@ -1,7 +1,7 @@
 //! 파일 피커는 범위마다 하나씩 열린다. 다른 범위의 요청은 막지 않고, 결과와 목록 응답은 각자의 요청으로 간다.
 
 use super::handle_trigger;
-use crate::adapters::ui::popup::file_picker::instances;
+use crate::adapters::ui::popup::kinds::file_picker::instances;
 use crate::adapters::ui::popup::{PopupScope, defs};
 use crate::state::{FilePickerResult, RequestContext};
 use serde_json::json;
@@ -16,7 +16,7 @@ fn plugin() -> CallerContext {
 }
 
 /// 두 pane 의 surface 를 (왼쪽, 오른쪽) 으로 돌려준다.
-fn surfaces(engine: &crate::runtime::engine_read::EngineRead<'_>) -> (u32, u32) {
+fn surfaces(engine: &crate::runtime::engine::engine_read::EngineRead<'_>) -> (u32, u32) {
     let ids = engine.workspace_at(0).unwrap().all_surface_ids();
     assert!(ids.len() >= 2, "two panes");
     (ids[0], ids[1])
@@ -25,7 +25,7 @@ fn surfaces(engine: &crate::runtime::engine_read::EngineRead<'_>) -> (u32, u32) 
 /// `sid` 에서 출발한 피커를 요청하고 쌓인 열기 요청을 반영한다. 응답을 돌려준다.
 fn trigger_from(
     state: &mut RequestContext,
-    engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+    engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>,
     sid: u32,
 ) -> tasty_ipc::protocol::JsonRpcResponse {
     let response = handle_trigger(
@@ -225,10 +225,10 @@ fn draw_two_pickers_with_key(key: egui::Key, keys: [bool; 2]) -> [&'static str; 
                 );
                 ui.scope_builder(egui::UiBuilder::new().id_salt(i).max_rect(area), |ui| {
                     let mut cx = PopupCx {
-                        id: crate::adapters::ui::popup::file_picker::FILE_PICKER_POPUP_ID,
+                        id: crate::adapters::ui::popup::kinds::file_picker::FILE_PICKER_POPUP_ID,
                         instance: iids[i],
                         focused: keys[i],
-                        keys: crate::adapters::ui::popup::keys::PopupKeys::new(
+                        keys: crate::adapters::ui::popup::key_input::keys::PopupKeys::new(
                             ui.ctx(),
                             keys[i],
                             crate::adapters::ui::popup::PopupKeyboard::Text,
@@ -238,7 +238,7 @@ fn draw_two_pickers_with_key(key: egui::Key, keys: [bool; 2]) -> [&'static str; 
                         .with_window_route(keys[i]),
                         payload,
                     };
-                    let action = crate::adapters::ui::popup::file_picker::draw_file_picker(
+                    let action = crate::adapters::ui::popup::kinds::file_picker::draw_file_picker(
                         ui,
                         |intent| state.dispatch_intent(intent),
                         &read,

@@ -50,12 +50,12 @@ pub(super) fn mirror_id_needs(
     Ok(needs)
 }
 pub(super) fn lease_mirror_ids(
-    ids: &crate::runtime::id_reservations::IdReservations,
+    ids: &crate::runtime::journaling::id_reservations::IdReservations,
     wake: &tasty_terminal::Waker,
     tree: &Value,
     surfaces: usize,
     new_workspace: bool,
-) -> anyhow::Result<crate::runtime::id_reservations::ReservedIds> {
+) -> anyhow::Result<crate::runtime::journaling::id_reservations::ReservedIds> {
     let result = ids.lease(&mirror_id_needs(tree, surfaces, new_workspace)?);
     wake();
     result.map_err(anyhow::Error::new)
@@ -66,7 +66,7 @@ fn build_pane_from_json(
     structure_ids: &mut MirrorStructureIds,
     navigation: &mut crate::state::navigation::SelectionScratch,
     p: &Value,
-    ids: &crate::runtime::id_reservations::ReservedIds,
+    ids: &crate::runtime::journaling::id_reservations::ReservedIds,
     map: &HashMap<u32, u32>,
     term: &HashSet<u32>,
     mesh: &HashMap<u32, MirrorMeshInfo>,
@@ -153,7 +153,7 @@ fn build_pane_node(
     structure_ids: &mut MirrorStructureIds,
     navigation: &mut crate::state::navigation::SelectionScratch,
     node: &Value,
-    ids: &crate::runtime::id_reservations::ReservedIds,
+    ids: &crate::runtime::journaling::id_reservations::ReservedIds,
     map: &HashMap<u32, u32>,
     term: &HashSet<u32>,
     mesh: &HashMap<u32, MirrorMeshInfo>,
@@ -239,7 +239,7 @@ pub(super) fn build_mirror_workspace(
     ws_id: u32,
     name: &str,
     tree: &Value,
-    ids: &crate::runtime::id_reservations::ReservedIds,
+    ids: &crate::runtime::journaling::id_reservations::ReservedIds,
     map: &HashMap<u32, u32>,
     term: &HashSet<u32>,
     mesh: &HashMap<u32, MirrorMeshInfo>,
@@ -327,7 +327,7 @@ pub(super) fn build_mirror_workspace(
 }
 
 struct MirrorLayoutSources<'a> {
-    ids: &'a crate::runtime::id_reservations::ReservedIds,
+    ids: &'a crate::runtime::journaling::id_reservations::ReservedIds,
     map: &'a HashMap<u32, u32>,
     term: &'a HashSet<u32>,
     mesh: &'a HashMap<u32, MirrorMeshInfo>,

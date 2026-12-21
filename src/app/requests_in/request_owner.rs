@@ -99,9 +99,9 @@ impl crate::app::engine_registry::SessionRoots {
         order: impl Iterator<Item = WindowId> + Clone + 'a,
         main_window_count: usize,
         focus: Option<WindowId>,
-        fixed: Option<crate::runtime::engine_session::EngineId>,
+        fixed: Option<crate::runtime::engine::engine_session::EngineId>,
         request: &crate::ipc::protocol::JsonRpcRequest,
-    ) -> Result<crate::runtime::engine_session::EngineId, String> {
+    ) -> Result<crate::runtime::engine::engine_session::EngineId, String> {
         let named = request_resource_id(&request.method, &request.params);
         let owner =
             self.request_window(order, main_window_count, &request.method, &request.params)?;
@@ -356,7 +356,7 @@ mod tests {
     /// `workspace` 창으로 가서 그 창 핸들러가 인자 오류를 내거나, 이름 모호 오류를 받는다.
     #[test]
     fn a_meta_call_with_an_unusable_surface_id_keeps_the_workspace_fallback() {
-        let pty = crate::runtime::terminal_store::PTY_ID_BASE;
+        let pty = crate::runtime::terminals::terminal_store::PTY_ID_BASE;
         let unusable = [
             serde_json::json!({ "surface_id": u64::from(u32::MAX) + 1, "workspace": "main" }),
             serde_json::json!({ "surface_id": pty, "workspace": "main" }),

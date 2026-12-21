@@ -1,7 +1,7 @@
 //! 복원·저장 중 사용자에게 알릴 사실. App이 알림 항목과 창 오른쪽 위의 비포커스 안내로 옮긴다.
 //! 일부 자료만 잃은 경우는 경고, 복원 자료 전체를 읽지 못했거나 저장이 멈춘 경우는 오류와 안내다.
 use crate::notification::NotificationLevel;
-use crate::runtime::engine_session::EngineId;
+use crate::runtime::engine::engine_session::EngineId;
 
 /// 비포커스 안내의 종류. 디자인의 restore(복원 자료를 읽지 못함)와 같은 틀을 쓰는 실행 중
 /// halt(저장 실패로 변경 적용을 멈춤)다. halt는 입력도 받지 않으므로 재시작이 필요하다고 적는다.

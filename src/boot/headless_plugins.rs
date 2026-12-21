@@ -5,7 +5,7 @@
 use tasty_host_plugin::manager::PendingPluginCall;
 
 use crate::app::App;
-use crate::runtime::engine_access::{EngineMut, EngineRef};
+use crate::runtime::engine::engine_access::{EngineMut, EngineRef};
 use crate::state::RequestContext;
 
 /// 조회에 필요한 매니저와 설치 목록을 준비한다. 플러그인 설치·프로세스 실행은 하지 않는다.
@@ -33,7 +33,7 @@ pub(crate) struct MetadataRegistries {
     pub(crate) file_format: std::sync::Arc<crate::file::format::FileFormatRegistry>,
     pub(crate) file_handler: std::sync::Arc<crate::file::handler::FileHandlerRegistry>,
     pub(crate) surface_registry:
-        std::sync::Arc<crate::runtime::surface_registry::SurfaceKindRegistry>,
+        std::sync::Arc<crate::runtime::surfaces::surface_registry::SurfaceKindRegistry>,
 }
 
 /// 엔진 없이 매니저를 준비한다. 부팅은 엔진이 첫 셸을 만들기 전에 이 경로를 쓴다.
@@ -365,7 +365,7 @@ fn register_hook_events(
 
 fn register_surface_kinds(
     mgr: &mut crate::plugin::PluginManager,
-    registry: &std::sync::Arc<crate::runtime::surface_registry::SurfaceKindRegistry>,
+    registry: &std::sync::Arc<crate::runtime::surfaces::surface_registry::SurfaceKindRegistry>,
     hello_pairs: &[(String, String)],
 ) {
     let host_cmd_tx = mgr.host_cmd_tx.clone();
@@ -386,7 +386,7 @@ fn register_surface_kinds(
 
 /// remote·webview·egui-mesh를 모두 등록한다. 서버는 원문·제어를 제공하고 실제 렌더는 클라이언트가 할 수 있다.
 fn register_one_surface_kind(
-    registry: &std::sync::Arc<crate::runtime::surface_registry::SurfaceKindRegistry>,
+    registry: &std::sync::Arc<crate::runtime::surfaces::surface_registry::SurfaceKindRegistry>,
     plugin_id: &str,
     manifest: &crate::plugin::Manifest,
     decl: &crate::plugin::manifest::SurfaceKindDecl,
@@ -394,7 +394,7 @@ fn register_one_surface_kind(
 ) {
     match decl.rendering {
         crate::plugin::manifest::SurfaceKindRendering::Webview => {
-            crate::runtime::surface_registry::webview_kind::register_webview_kind(
+            crate::runtime::surfaces::surface_registry::webview_kind::register_webview_kind(
                 plugin_id,
                 decl,
                 &manifest.contributes.settings_pages,
@@ -415,7 +415,7 @@ fn register_one_surface_kind(
             );
         }
         crate::plugin::manifest::SurfaceKindRendering::EguiMesh => {
-            crate::runtime::surface_registry::egui_mesh::register_egui_mesh_kind(
+            crate::runtime::surfaces::surface_registry::egui_mesh::register_egui_mesh_kind(
                 registry,
                 plugin_id,
                 decl,
@@ -501,7 +501,7 @@ fn defer_plugin_preset_capture_headless(
 /// 원격 client가 요청한 구조 변경의 결과를 그 client에 보낸다.
 pub(super) fn deliver_remote_results(
     app: &mut crate::app::App,
-    session: &mut crate::runtime::engine_session::EngineSession,
+    session: &mut crate::runtime::engine::engine_session::EngineSession,
 ) {
     for (remote, response) in app.journal.take_remote_results() {
         if remote.engine == session.id {

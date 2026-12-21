@@ -1,7 +1,7 @@
 use serde_json::json;
 
 use super::super::pipeline::params;
-use crate::runtime::engine_access::EngineRef;
+use crate::runtime::engine::engine_access::EngineRef;
 use tasty_ipc::protocol::JsonRpcResponse;
 use tasty_ipc::stream::InheritCwd;
 
@@ -37,7 +37,7 @@ pub(crate) fn remote_row_to_json(
 
 /// 저장된 원격 행의 연결 상태. 저장된 행이 아니면 null이다.
 fn remote_state(
-    engine: &crate::runtime::engine_access::EngineRef<'_>,
+    engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
     ws: &crate::model::Workspace,
 ) -> serde_json::Value {
     if ws.remote_row.is_none() {
@@ -52,7 +52,7 @@ fn remote_state(
 
 pub fn handle_workspace_list(
     window: &dyn crate::ipc::window_port::IpcWindow,
-    engine: &crate::runtime::engine_access::EngineRef<'_>,
+    engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
     id: serde_json::Value,
 ) -> JsonRpcResponse {
     let workspaces: Vec<_> = engine

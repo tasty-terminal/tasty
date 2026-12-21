@@ -285,7 +285,7 @@ fn option_binding_matches_win_super_on_non_macos() {
 
 fn fresh_state() -> (
     crate::state::MainViewState,
-    crate::runtime::engine_session::EngineSession,
+    crate::runtime::engine::engine_session::EngineSession,
 ) {
     fixture(false)
 }
@@ -294,7 +294,7 @@ fn fixture(
     categories: bool,
 ) -> (
     crate::state::MainViewState,
-    crate::runtime::engine_session::EngineSession,
+    crate::runtime::engine::engine_session::EngineSession,
 ) {
     use tasty_core::{DomainEvent as E, SurfaceSpec};
     let mut events = vec![E::CategoryCreated {
@@ -1151,11 +1151,11 @@ fn palette_copy_mode_request_is_consumed_in_the_same_dispatch() {
 
 fn apply_zoom_key(
     state: &mut crate::state::MainViewState,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     kb: &crate::settings::KeybindingSettings,
     key: &Key,
     mods: ModifiersState,
-    target: &crate::state::command_target::CommandTarget,
+    target: &crate::state::focusing::command_target::CommandTarget,
 ) -> bool {
     let commands = super::captured::HostCommands::capture(kb, Default::default(), true, key, mods);
     super::zoom::ZoomAction::from_commands(

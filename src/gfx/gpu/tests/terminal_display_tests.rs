@@ -1,7 +1,7 @@
 //! Draw a terminal through both product GPU paths using only detached display data.
 use super::GpuState;
 use crate::model::{PhysicalPx, PhysicalRect};
-use crate::state::surface_focus::TerminalFocusPaint;
+use crate::state::focusing::surface_focus::TerminalFocusPaint;
 use crate::state::terminal_view::{TerminalDisplay, TerminalPaintRegion};
 use std::sync::Arc;
 use tasty_terminal::{Terminal, TerminalViewport};

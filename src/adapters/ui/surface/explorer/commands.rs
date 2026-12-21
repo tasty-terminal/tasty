@@ -46,19 +46,19 @@ fn toggles<'a>(view: &ExplorerView, hidden_tip: &'a str) -> [ExplorerToggle<'a>;
     [
         ExplorerToggle {
             command: ExplorerCommand::Find,
-            icon: crate::adapters::ui::icons::SEARCH,
+            icon: crate::adapters::ui::chrome::icons::SEARCH,
             label: t("explorer.command.find"),
             active: view.find.is_some(),
         },
         ExplorerToggle {
             command: ExplorerCommand::TogglePreview,
-            icon: crate::adapters::ui::icons::COLUMNS,
+            icon: crate::adapters::ui::chrome::icons::COLUMNS,
             label: t("explorer.preview.toggle"),
             active: view.preview.open,
         },
         ExplorerToggle {
             command: ExplorerCommand::ToggleHidden,
-            icon: crate::adapters::ui::icons::EYE,
+            icon: crate::adapters::ui::chrome::icons::EYE,
             label: hidden_tip,
             active: view.hidden.show,
         },

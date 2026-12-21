@@ -10,7 +10,7 @@ fn new_session() -> EngineSession {
     settings.general.shell = "/bin/sh".into();
     settings.general.startup_command = String::new();
     EngineSession::new_with_ids_and_settings(
-        crate::runtime::engine_session::EngineSessionSpec {
+        crate::runtime::engine::engine_session::EngineSessionSpec {
             cols: 80,
             rows: 24,
             waker: Arc::new(|| {}),

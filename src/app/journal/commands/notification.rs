@@ -9,7 +9,7 @@ pub(super) enum Notification {
 impl Notification {
     pub(super) fn resolve(
         self,
-        engine: &crate::runtime::engine_access::EngineRef<'_>,
+        engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
         presentation: &dyn crate::model::StructurePresentation,
     ) -> Option<PendingHostEvent> {
         match self {

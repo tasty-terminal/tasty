@@ -12,7 +12,7 @@ use crate::core::child_parent::ParentKey;
 use crate::remote::agent_children as agents;
 #[cfg(feature = "gui")]
 use crate::remote::agent_children::client::{CALL_REPLY_LIMIT, Call, CallState, Outgoing};
-use crate::runtime::engine_access::EngineMut;
+use crate::runtime::engine::engine_access::EngineMut;
 
 pub(crate) fn handle_agent_method(
     #[cfg_attr(

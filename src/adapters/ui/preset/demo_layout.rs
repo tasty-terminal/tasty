@@ -9,9 +9,11 @@ use tasty_presets::{
 use tasty_type_appearance::theme::Theme;
 use tasty_type_geometry::length::LogicalPx;
 
-use crate::adapters::ui::icons::{self, Icon};
+use crate::adapters::ui::chrome::icons::{self, Icon};
 use crate::i18n::t;
-use crate::runtime::surface_registry::{PresetFieldInput, PresetFieldSpec, PresetFieldTarget};
+use crate::runtime::surfaces::surface_registry::{
+    PresetFieldInput, PresetFieldSpec, PresetFieldTarget,
+};
 
 mod surface_draft;
 pub use surface_draft::{LeafDraft, LeafLocation};
@@ -85,7 +87,7 @@ impl KindCatalog {
     /// - `HIDDEN_EDIT_KINDS`(`empty`) 는 제외.
     /// - 순서: builtin 우선([`EDIT_KINDS`] 순), 그 외 plugin kind 는 알파벳순.
     /// - 표시명: registry `display_name_i18n_key` 번역 우선, 미번역/미등록이면 capitalize.
-    pub fn from_registry(registry: &crate::runtime::kind_catalog::KindCatalog) -> Self {
+    pub fn from_registry(registry: &crate::runtime::surfaces::kind_catalog::KindCatalog) -> Self {
         let mut snapshot = registry.kinds_snapshot();
         snapshot.retain(|(kind, _)| !HIDDEN_EDIT_KINDS.contains(kind));
         snapshot.sort_by_key(|(kind, _)| {
@@ -2307,9 +2309,11 @@ mod tests {
 
     #[test]
     fn plugin_fields_follow_the_live_schema_and_preserve_custom_param_keys() {
-        use crate::runtime::surface_registry::{KindSource, SurfaceKindRegistry, test_definition};
+        use crate::runtime::surfaces::surface_registry::{
+            KindSource, SurfaceKindRegistry, test_definition,
+        };
         let registry = std::sync::Arc::new(SurfaceKindRegistry::new());
-        let live = crate::runtime::kind_catalog::KindCatalog::new(registry.clone());
+        let live = crate::runtime::surfaces::kind_catalog::KindCatalog::new(registry.clone());
         let mut def = test_definition("blueprint");
         def.source = KindSource::Plugin("org.example.blueprint".into());
         let mut file = KindCatalog::test_catalog().fields("image").remove(0);

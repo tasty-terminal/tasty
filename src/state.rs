@@ -4,8 +4,6 @@ pub(crate) mod attach_pending;
 pub(crate) mod branch;
 #[cfg(feature = "gui")]
 mod closing;
-#[cfg(feature = "gui")]
-pub(crate) mod command_target;
 #[cfg(all(test, feature = "gui"))]
 #[path = "state/tests/convert_input_popup_tests.rs"]
 mod convert_input_popup_tests;
@@ -16,25 +14,9 @@ mod dialogs;
 #[cfg(feature = "gui")]
 pub(crate) mod display;
 #[cfg(feature = "gui")]
-mod escape_gate;
-#[cfg(feature = "gui")]
 mod events;
-#[cfg(feature = "gui")]
-pub(crate) mod explorer_clipboard_slot;
-#[cfg(feature = "gui")]
-pub(crate) mod explorer_history;
-#[cfg(feature = "gui")]
-pub(crate) mod explorer_menu;
-#[cfg(feature = "gui")]
-mod explorer_ops;
-#[cfg(feature = "gui")]
-pub(crate) mod explorer_os_clipboard;
-#[cfg(feature = "gui")]
-mod explorer_path;
-#[cfg(feature = "gui")]
-mod focus;
-#[cfg(feature = "gui")]
-pub(crate) mod focus_node;
+pub(crate) mod explorer;
+pub(crate) mod focusing;
 #[cfg(feature = "gui")]
 mod frame_layout;
 #[cfg(all(test, feature = "gui"))]
@@ -42,16 +24,6 @@ mod frame_layout;
 mod fullscreen_stage_tests;
 #[cfg(feature = "gui")]
 mod handler_recent;
-#[cfg(feature = "gui")]
-pub(crate) mod held_keys;
-#[cfg(feature = "gui")]
-pub(crate) mod input_destination;
-#[cfg(feature = "gui")]
-pub(crate) mod key_focus;
-#[cfg(feature = "gui")]
-pub(crate) mod key_focus_exits;
-#[cfg(feature = "gui")]
-pub(crate) mod key_focus_give;
 mod layout;
 #[cfg(all(test, feature = "gui"))]
 #[path = "state/tests/layout_sweep_tests.rs"]
@@ -60,33 +32,19 @@ mod layout_sweep_tests;
 pub(crate) mod loading;
 #[cfg(feature = "gui")]
 pub(crate) mod mesh_frames;
-pub mod mouse;
-#[cfg(feature = "gui")]
-pub(crate) mod pointer_grabs;
+pub(crate) mod pointer;
 #[cfg(all(test, feature = "gui"))]
 #[path = "state/tests/popup_close_tests.rs"]
 mod popup_close_tests;
-#[cfg(feature = "gui")]
-mod popup_key_owner;
 #[cfg(all(test, feature = "gui"))]
 #[path = "state/tests/popup_ownership_tests.rs"]
 mod popup_ownership_tests;
 #[cfg(feature = "gui")]
-pub(crate) mod popup_pointer;
-#[cfg(feature = "gui")]
 pub(crate) mod preset_catalog;
 #[cfg(feature = "gui")]
 mod shell_integration_hint;
-#[cfg(any(feature = "gui", test))]
-pub(crate) mod surface_focus;
-#[cfg(feature = "gui")]
-pub(crate) mod surface_tab;
 #[cfg(test)]
 pub(crate) mod tests;
-#[cfg(feature = "gui")]
-pub(crate) mod webview_edges;
-#[cfg(feature = "gui")]
-pub(crate) mod webview_overlay;
 
 // 팔레트 매칭은 헤드리스 시험에서도 검사한다.
 #[cfg(any(feature = "gui", test))]
@@ -127,7 +85,7 @@ use crate::core::CoreState;
 use crate::model::LogicalPx;
 #[cfg(any(feature = "gui", test))]
 use crate::model::PhysicalPx;
-use crate::runtime::engine_read::EngineRead;
+use crate::runtime::engine::engine_read::EngineRead;
 
 #[cfg(feature = "gui")]
 mod main;
@@ -221,7 +179,7 @@ impl RequestContext {
             #[cfg(feature = "gui")]
             window_key,
             #[cfg(feature = "gui")]
-            window_focus: focus_node::WindowFocus::new(),
+            window_focus: focusing::focus_node::WindowFocus::new(),
             #[cfg(feature = "gui")]
             composition: None,
             #[cfg(feature = "gui")]
@@ -255,7 +213,7 @@ impl RequestContext {
             #[cfg(feature = "gui")]
             display_window: false,
             #[cfg(feature = "gui")]
-            bay_layout: crate::adapters::ui::bay::boot_layout(engine.settings),
+            bay_layout: crate::adapters::ui::chrome::bay::boot_layout(engine.settings),
             #[cfg(feature = "gui")]
             sidebar_visible: [true; 2],
             #[cfg(feature = "gui")]
@@ -264,7 +222,7 @@ impl RequestContext {
             bottom_bar_visible: true,
             #[cfg(feature = "gui")]
             sidebar_collapse_source: [
-                Some(crate::adapters::ui::bars::CollapseSource::Header),
+                Some(crate::adapters::ui::chrome::bars::CollapseSource::Header),
                 None,
             ],
             #[cfg(feature = "gui")]
@@ -294,8 +252,8 @@ impl RequestContext {
             #[cfg(feature = "gui")]
             switch_overlay: None,
             #[cfg(feature = "gui")]
-            modifier_hint: crate::adapters::ui::modifier_hint_overlay::ModifierHintRuntime::default(
-            ),
+            modifier_hint:
+                crate::adapters::ui::overlays::modifier_hint_overlay::ModifierHintRuntime::default(),
             #[cfg(feature = "gui")]
             tutorial: Default::default(),
             #[cfg(feature = "gui")]
@@ -413,9 +371,10 @@ impl RequestContext {
             #[cfg(feature = "gui")]
             search: crate::search_state::SearchState::new(),
             #[cfg(feature = "gui")]
-            port_scan: crate::adapters::ui::popup::port_scanner::PortScanState::Idle,
+            port_scan: crate::adapters::ui::popup::kinds::port_scanner::PortScanState::Idle,
             #[cfg(feature = "gui")]
-            port_favorites_scan: crate::adapters::ui::popup::port_scanner::PortScanState::Idle,
+            port_favorites_scan:
+                crate::adapters::ui::popup::kinds::port_scanner::PortScanState::Idle,
             #[cfg(feature = "gui")]
             port_filter: Default::default(),
             #[cfg(feature = "gui")]
@@ -728,7 +687,7 @@ impl RequestContext {
     #[cfg(feature = "gui")]
     pub fn has_input_dialog_open(&self) -> bool {
         self.popups
-            .is_open(crate::adapters::ui::rename_popup::RENAME_POPUP_ID)
+            .is_open(crate::adapters::ui::menus::rename_popup::RENAME_POPUP_ID)
     }
 
     /// 이름 바꾸기 입력 대화상자가 창의 포커스 노드라 키를 받는지. 열려 있기만 하고 포커스를 잃은 대화상자(다른 범위를
@@ -739,7 +698,7 @@ impl RequestContext {
         {
             self.popups
                 .host_key_owner()
-                .is_some_and(|p| p.id == crate::adapters::ui::rename_popup::RENAME_POPUP_ID)
+                .is_some_and(|p| p.id == crate::adapters::ui::menus::rename_popup::RENAME_POPUP_ID)
         }
         #[cfg(not(feature = "gui"))]
         {
@@ -774,7 +733,7 @@ impl RequestContext {
         let host_popup_focused = self.popups.has_focused()
             || self.popups.bound_input_key_owner().is_some()
             || (self.tutorial.active.is_some() && self.tutorial.keyboard_focus)
-            || crate::adapters::ui::restore_notice::has_keyboard_focus(&self.popups);
+            || crate::adapters::ui::notices::restore_notice::has_keyboard_focus(&self.popups);
         #[cfg(not(feature = "gui"))]
         let host_popup_focused = false;
         keyboard_overlay_open(
@@ -788,10 +747,9 @@ impl RequestContext {
     /// plugin 팝업의 목록에 열린 자식이 있으면 바깥 클릭으로 부모를 닫지 않는다.
     #[cfg(feature = "gui")]
     pub(crate) fn plugin_popup_has_open_child(&self, instance_id: u64) -> bool {
-        self.popups
-            .has_open_child(crate::adapters::ui::popup::focus::PopupNode::Plugin(
-                instance_id,
-            ))
+        self.popups.has_open_child(
+            crate::adapters::ui::popup::key_input::focus::PopupNode::Plugin(instance_id),
+        )
     }
 
     /// 같은 화면 위의 egui 오버레이 때문에 네이티브 WebView를 가려야 하는지 판단한다.
@@ -800,7 +758,7 @@ impl RequestContext {
         // 모달은 별도 OS 창이므로 열기 요청이나 활성 모달 상태를 이 화면의 가림 조건에 넣지 않는다.
         let open = self
             .popups
-            .is_open(crate::adapters::ui::rename_popup::RENAME_POPUP_ID)
+            .is_open(crate::adapters::ui::menus::rename_popup::RENAME_POPUP_ID)
             || self.plugin_popup_open
             || self.html_address.file_menu_open();
         // 무대가 열려도 OS 자식 WebView는 그대로 남으므로 표시를 명시적으로 꺼야 한다.
@@ -813,7 +771,7 @@ impl RequestContext {
     /// 호출자는 화면을 다시 그리도록 dirty를 설정해야 한다.
     #[cfg(feature = "gui")]
     pub fn open_fullscreen_stage(&mut self, id: &str) -> bool {
-        let Some(def) = crate::adapters::ui::fullscreen::defs::find(id) else {
+        let Some(def) = crate::adapters::ui::overlays::fullscreen::defs::find(id) else {
             return false;
         };
         if self
@@ -824,7 +782,8 @@ impl RequestContext {
             return true;
         }
         self.close_fullscreen_stage();
-        self.fullscreen_stage = Some(crate::adapters::ui::fullscreen::StageState { id: def.id() });
+        self.fullscreen_stage =
+            Some(crate::adapters::ui::overlays::fullscreen::StageState { id: def.id() });
         true
     }
 
@@ -841,7 +800,9 @@ impl RequestContext {
     }
 
     #[cfg(feature = "gui")]
-    pub fn fullscreen_stage_id(&self) -> Option<crate::adapters::ui::fullscreen::StageId> {
+    pub fn fullscreen_stage_id(
+        &self,
+    ) -> Option<crate::adapters::ui::overlays::fullscreen::StageId> {
         self.fullscreen_stage.as_ref().map(|s| s.id)
     }
 

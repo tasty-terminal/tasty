@@ -1,6 +1,6 @@
 //! A journal poll or mirror operation settles the plugin popups whose scope disappeared in it.
 use crate::app::App;
-use crate::runtime::engine_session::EngineId;
+use crate::runtime::engine::engine_session::EngineId;
 use std::collections::HashSet;
 use std::sync::Arc;
 use tasty_core::TreeIndex;

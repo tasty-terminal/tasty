@@ -8,7 +8,7 @@ use tasty_utils::local_path::LocalPathExt as _;
 
 use crate::adapters::ui::surface::explorer::view::LoadState;
 use crate::model::{ExplorerPanel, ExplorerTab, PhysicalRect};
-use crate::runtime::engine_session::EngineSession;
+use crate::runtime::engine::engine_session::EngineSession;
 use crate::state::{PendingNativeMenu, RequestContext};
 
 const W: f32 = 800.0;

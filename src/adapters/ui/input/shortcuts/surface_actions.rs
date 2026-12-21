@@ -3,8 +3,8 @@
 //! 같은 함수로 실행한다.
 
 use crate::intent::UiIntent;
-use crate::runtime::engine_read::EngineRead;
-use crate::runtime::surface_registry::KindCapabilities;
+use crate::runtime::engine::engine_read::EngineRead;
+use crate::runtime::surfaces::surface_registry::KindCapabilities;
 use crate::state::MainViewState;
 use crate::state::attach_pending::deferred::{CommandSurfaceTarget, DeferredCommand};
 
@@ -18,7 +18,7 @@ pub(crate) fn find_on(
     match engine.find_surface_by_id(sid).map(|s| s.kind()) {
         Some("explorer") => state.open_explorer_find(sid),
         Some("terminal") => {
-            crate::adapters::ui::search_bar::open_or_focus_for(state, Some(sid), source)
+            crate::adapters::ui::chrome::search_bar::open_or_focus_for(state, Some(sid), source)
         }
         _ => return false,
     }
@@ -72,7 +72,7 @@ pub(crate) fn explorer_view_on(
         }
         return;
     }
-    crate::adapters::ui::popup::explorer_properties::open_for_shortcut(
+    crate::adapters::ui::popup::kinds::explorer_properties::open_for_shortcut(
         state,
         engine.is_mirror_surface(sid),
         sid,
@@ -216,7 +216,7 @@ pub(crate) fn hold_for_draft(
 pub(crate) fn held_for_draft(
     state: &mut MainViewState,
     engine: &EngineRead<'_>,
-    target: &crate::state::command_target::CommandTarget,
+    target: &crate::state::focusing::command_target::CommandTarget,
     action_id: &str,
 ) -> bool {
     let target = target.surface;

@@ -8,8 +8,8 @@
 //! 설치가 실패한 뒤에도 같은 기준이다. 이전 맵은 실패 갈래마다 키를 빼지 않았으므로 id 집합은 그대로이고,
 //! 그 id 객체가 든 잎의 id가 객체 id이며, 대표 노드(`node_of_surface`)가 따로 남아 있어야 한다.
 use super::*;
-use crate::runtime::effect_runner::{INSTALL_FAULT, InstallFault, PreparedLeaf};
-use crate::runtime::surface_restorer::JournalPlaceholder;
+use crate::runtime::journaling::effect_runner::{INSTALL_FAULT, InstallFault, PreparedLeaf};
+use crate::runtime::surfaces::surface_restorer::JournalPlaceholder;
 use std::collections::BTreeSet;
 
 /// (잎 칸에 객체가 든 id, 트리의 잎 id, 트리 밖 보관의 id).

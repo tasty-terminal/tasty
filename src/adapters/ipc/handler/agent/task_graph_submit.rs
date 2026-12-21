@@ -9,7 +9,7 @@ use tasty_ipc::protocol::JsonRpcResponse;
 use super::super::memory::mark_durability;
 use super::{agent_err_to_response, now_ms, reply_task, workspace_id_param};
 use crate::app::services::AppServices;
-use crate::runtime::engine_access::EngineMut;
+use crate::runtime::engine::engine_access::EngineMut;
 
 /// 그래프를 검증만 한다. 저장소는 바꾸지 않는다.
 pub fn handle_task_graph_validate(

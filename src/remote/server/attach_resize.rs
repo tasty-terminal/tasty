@@ -4,7 +4,7 @@
 //! 협상 규칙: docs/dev-guide/attach-behavior.md#리사이즈-전파-mirror-geometry.
 
 use crate::core::attach::AttachClientId;
-use crate::runtime::engine_access::EngineMut;
+use crate::runtime::engine::engine_access::EngineMut;
 use tasty_ipc::stream::{StreamControl, StreamFrame, StreamTag};
 use tasty_ipc::stream_hub::{PushResult, StreamHub};
 

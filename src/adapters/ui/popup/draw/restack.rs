@@ -44,7 +44,7 @@ pub(crate) fn order_drawn_popups(ctx: &egui::Context, state: &crate::state::Main
             .webview_overlay
             .targets
             .iter()
-            .filter(|t| t.kind == crate::state::webview_overlay::TargetKind::Dropdown)
+            .filter(|t| t.kind == crate::state::pointer::webview_overlay::TargetKind::Dropdown)
             .map(|t| t.layer),
     );
 }

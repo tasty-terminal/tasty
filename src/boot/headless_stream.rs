@@ -5,7 +5,7 @@
 #![cfg(not(feature = "gui"))]
 
 use crate::app::App;
-use crate::runtime::engine_access::EngineMut;
+use crate::runtime::engine::engine_access::EngineMut;
 use crate::state::RequestContext;
 use tasty_ipc::stream_hub::{PumpOutcome, StreamClientId, StreamHub};
 

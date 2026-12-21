@@ -5,7 +5,7 @@
 use winit::window::WindowId;
 
 use crate::app::App;
-use crate::view::main::debug_input::{DebugEntered, DebugInput};
+use crate::view::main::keys::debug_input::{DebugEntered, DebugInput};
 use crate::view::ui::View;
 
 impl App {

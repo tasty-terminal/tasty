@@ -1,6 +1,6 @@
 use crate::app::plugins::plugin_display::PluginDisplay;
 use crate::app::webview::webview_sync::key_release::{Bindings, publish_before_gtk_pump};
-use crate::runtime::engine_read::EngineRead;
+use crate::runtime::engine::engine_read::EngineRead;
 use crate::view::ui::View;
 use tasty_presets::PresetKind;
 
@@ -68,7 +68,7 @@ pub(crate) fn focus_observed_effect(
     window_focused: bool,
 ) -> Option<crate::app::frame::frame_effect::InputEffect> {
     let sid = state.frame_key_focus()?;
-    let target = crate::runtime::surface_binding::SurfaceBinding::capture(engine, sid)?;
+    let target = crate::runtime::surfaces::surface_binding::SurfaceBinding::capture(engine, sid)?;
     Some(
         crate::app::frame::frame_effect::InputEffect::FocusObserved {
             target,
@@ -191,7 +191,7 @@ impl MainView {
     /// 이미 확정된 텍스트 선택과 vi 복사 모드는 유지한다.
     fn sync_fullscreen_stage_transition(
         &mut self,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
+        engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     ) {
         let active = self.state.fullscreen_stage_active();
         if active == self.stage_was_active {
@@ -328,10 +328,10 @@ impl MainView {
             self.hovered_link = None;
         }
         let picker_open =
-            crate::adapters::ui::popup::file_handler_picker::open_pickers(&self.state)
+            crate::adapters::ui::popup::kinds::file_handler_picker::open_pickers(&self.state)
                 .next()
                 .is_some();
-        crate::adapters::ui::link_remote_tip::sync(
+        crate::adapters::ui::notices::link_remote_tip::sync(
             &mut self.state.link_remote_tip,
             self.hovered_link
                 .as_ref()
@@ -470,7 +470,9 @@ impl MainView {
             let targets = attach_full_reqs
                 .into_iter()
                 .filter_map(|surface| {
-                    crate::runtime::surface_binding::SurfaceBinding::capture(engine, surface)
+                    crate::runtime::surfaces::surface_binding::SurfaceBinding::capture(
+                        engine, surface,
+                    )
                 })
                 .collect();
             self.state.dispatch_intent(
@@ -515,7 +517,7 @@ impl MainView {
     /// 숨겨진 surface의 출력도 읽되 redraw만 생략한다.
     pub(crate) fn is_surface_visible(
         &self,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
+        engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
         surface_id: u32,
     ) -> bool {
         self.state.shows_any_surface(engine, &[surface_id])
@@ -539,14 +541,14 @@ impl MainView {
         // Linux/GTK 에서만 그 둘의 출처가 갈린다(winit vs GDK) — 깨지면 경고한다.
 
         #[cfg(debug_assertions)]
-        super::debug_menu::answer_or_return!(self, engine, items, cont);
+        super::menus::debug_menu::answer_or_return!(self, engine, items, cont);
         // TrackPopupMenu는 중첩 메시지 루프를 돈다.
         #[cfg(windows)]
         crate::host_api::webview::entering_nested_message_loop();
         match show_context_menu(self.base.winit.as_ref(), x as f64, y as f64, items) {
             #[cfg(target_os = "linux")]
             MenuOutcome::Unavailable => {
-                use crate::adapters::ui::fallback_menu::{ID, Menu};
+                use crate::adapters::ui::menus::fallback_menu::{ID, Menu};
                 let (menu, pos) = Menu::new(&self.base.gpu.egui_ctx, items, egui::pos2(x, y));
                 self.state.dialogs.fallback_menu = Some(menu);
                 let req = crate::intent::OpenRequest::new(
@@ -581,7 +583,7 @@ impl MainView {
         if !self
             .state
             .popups
-            .is_open(crate::adapters::ui::fallback_menu::ID)
+            .is_open(crate::adapters::ui::menus::fallback_menu::ID)
             && let Some(cont) = self.fallback_cont.take()
         {
             let choice = self
@@ -613,10 +615,10 @@ impl MainView {
     /// 결과는 다음 poll_pending_native_menu에서 회수한다.
     pub(crate) fn dismiss_pending_native_menu(&mut self) -> bool {
         if self.fallback_cont.is_some() {
-            use crate::adapters::ui::popup::{PopupCloseReason, focus::PopupNode};
+            use crate::adapters::ui::popup::{PopupCloseReason, key_input::focus::PopupNode};
             self.state.dialogs.fallback_menu = None;
             if let Some(instance) = self.state.popups.instance_for(
-                crate::adapters::ui::fallback_menu::ID,
+                crate::adapters::ui::menus::fallback_menu::ID,
                 &crate::model::popup_kind::PopupScope::Window,
             ) {
                 crate::input::tree::dispatch::close_popup(
@@ -663,7 +665,7 @@ impl MainView {
 
         // debug에서는 실제 native 메뉴 없이 egui의 메뉴 요청을 관찰하거나, 열 메뉴의 종류를 기록한다.
         #[cfg(debug_assertions)]
-        super::debug_menu::capture_or_note!(self, pending);
+        super::menus::debug_menu::capture_or_note!(self, pending);
 
         match pending {
             PendingNativeMenu::Tab {
@@ -776,7 +778,7 @@ impl MainView {
     /// 탭 ID 를 잡지 못하면(`tab_id` None) 이동 묶음을 붙이지 않는다.
     pub(super) fn build_tab_context_menu_items(
         &mut self,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
+        engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
         pane_id: u32,
         tab_index: usize,
         tab_id: Option<u32>,
@@ -832,7 +834,7 @@ impl MainView {
     /// mirror의 탭 이동은 원격으로 보내고, 그 외에는 로컬 탭 순서를 변경한다.
     fn move_tab_via_mirror_or_local(
         &mut self,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
+        engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
         pane_id: u32,
         from_index: usize,
         to_index: usize,
@@ -869,7 +871,7 @@ impl MainView {
     /// scope 로 `rename` 팝업을 dispatch.
     fn rename_tab(
         &mut self,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
+        engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
         pane_id: u32,
         tab_index: usize,
     ) {
@@ -956,7 +958,7 @@ impl MainView {
                     .from_user_context_menu(),
                 );
             }
-            Some(4) => crate::adapters::ui::new_tab_picker::open(
+            Some(4) => crate::adapters::ui::menus::new_tab_picker::open(
                 &mut self.state,
                 engine,
                 pane_id,
@@ -995,7 +997,7 @@ impl MainView {
         x: f32,
         y: f32,
     ) {
-        let target = super::menu_target::WorkspaceMenuTarget::capture(engine, ws_idx);
+        let target = super::menus::menu_target::WorkspaceMenuTarget::capture(engine, ws_idx);
         let (items, move_targets) =
             Self::build_workspace_context_menu_items(self.state.move_slot.get(), engine, ws_idx);
         self.open_native_menu(engine, x, y, &items, move |this, engine, result| {
@@ -1089,14 +1091,14 @@ impl MainView {
                         .workspace_at(ws_idx)
                         .expect("workspace index is valid")
                         .id;
-                    crate::adapters::ui::popup::confirm_force_detach_workspace::open(
+                    crate::adapters::ui::popup::kinds::confirm_force_detach_workspace::open(
                         &mut this.state,
                         ws_id,
                     );
                 }
                 Some(100) => {
                     // 새 카테고리 생성 다이얼로그.
-                    crate::adapters::ui::category_actions::open_new_category_dialog(
+                    crate::adapters::ui::menus::category_actions::open_new_category_dialog(
                         &mut this.state,
                         engine,
                     );
@@ -1106,7 +1108,7 @@ impl MainView {
                 }
                 Some(id) => {
                     if let Some(ws) = engine.workspace_at(ws_idx) {
-                        super::saved_row_menu::handle(&mut this.state, ws.id, id);
+                        super::menus::saved_row_menu::handle(&mut this.state, ws.id, id);
                     }
                 }
                 _ => {}
@@ -1119,7 +1121,7 @@ impl MainView {
     /// 대응한다(카테고리 토글이 꺼져 있으면 빈 벡터).
     pub(super) fn build_workspace_context_menu_items(
         pending_move: Option<crate::state::PendingMove>,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
+        engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
         ws_idx: usize,
     ) -> (
         Vec<crate::platform::native_menu::MenuItem>,
@@ -1161,7 +1163,7 @@ impl MainView {
         {
             items.push(menu_row(14, "context_menu.pop_out_workspace"));
         }
-        let (category_items, move_targets) = super::category_menu::items(engine, ws_idx);
+        let (category_items, move_targets) = super::menus::category_menu::items(engine, ws_idx);
         items.extend(category_items);
 
         if let Some(ws) = engine.workspace_at(ws_idx) {
@@ -1170,8 +1172,8 @@ impl MainView {
         }
 
         // 카테고리 토글 상태와 무관하게 "닫기"는 항상 최하단.
-        match super::saved_row_menu::saved_row_state(engine, ws_idx) {
-            Some(state) => items.extend(super::saved_row_menu::saved_row_menu_items(state)),
+        match super::menus::saved_row_menu::saved_row_state(engine, ws_idx) {
+            Some(state) => items.extend(super::menus::saved_row_menu::saved_row_menu_items(state)),
             None => items.extend(workspace_close_menu_items(
                 engine.workspace_at(ws_idx).is_some_and(|ws| ws.mirror),
             )),
@@ -1184,11 +1186,11 @@ impl MainView {
     /// 팝업을 열었으면 true다.
     fn open_rename_dialog(
         &mut self,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
+        engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
         target: crate::state::RenameTarget,
         current_value: String,
     ) -> bool {
-        crate::adapters::ui::rename_popup::open(
+        crate::adapters::ui::menus::rename_popup::open(
             &mut self.state,
             engine,
             target,
@@ -1202,7 +1204,7 @@ impl MainView {
     /// 참고) 그대로 받는다.
     fn move_workspace_to_category(
         &mut self,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
+        engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
         ws_idx: usize,
         move_targets: &[crate::model::WorkspaceCategoryId],
         id: u32,
@@ -1226,7 +1228,7 @@ impl MainView {
 
     fn handle_workspace_category_header_native_menu(
         &mut self,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
+        engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
         cat_id: crate::model::WorkspaceCategoryId,
         x: f32,
         y: f32,
@@ -1261,7 +1263,7 @@ impl MainView {
                     // 원격 워크스페이스 추가 팝업 — 카테고리 헤더 우클릭 진입(사용자 조작).
                     open_window_popup(
                         &mut this.state,
-                        crate::adapters::ui::popup::remote_attach::REMOTE_ATTACH_POPUP_ID,
+                        crate::adapters::ui::popup::kinds::remote_attach::REMOTE_ATTACH_POPUP_ID,
                     );
                 }
                 Some(5) => {
@@ -1271,20 +1273,20 @@ impl MainView {
                     open_apply_workspace_popup(&mut this.state);
                 }
                 Some(1) => {
-                    crate::adapters::ui::category_actions::open_rename_category_dialog(
+                    crate::adapters::ui::menus::category_actions::open_rename_category_dialog(
                         &mut this.state,
                         engine,
                         cat_id,
                     );
                 }
                 Some(2) => {
-                    crate::adapters::ui::category_actions::open_delete_category_confirm(
+                    crate::adapters::ui::menus::category_actions::open_delete_category_confirm(
                         &mut this.state,
                         cat_id,
                     );
                 }
                 Some(100) => {
-                    crate::adapters::ui::category_actions::open_new_category_dialog(
+                    crate::adapters::ui::menus::category_actions::open_new_category_dialog(
                         &mut this.state,
                         engine,
                     );
@@ -1296,7 +1298,7 @@ impl MainView {
 
     fn handle_sidebar_background_native_menu(
         &mut self,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
+        engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
         x: f32,
         y: f32,
     ) {
@@ -1319,7 +1321,7 @@ impl MainView {
             &items,
             move |this, engine, result| match result {
                 Some(100) => {
-                    crate::adapters::ui::category_actions::open_new_category_dialog(
+                    crate::adapters::ui::menus::category_actions::open_new_category_dialog(
                         &mut this.state,
                         engine,
                     );
@@ -1327,7 +1329,7 @@ impl MainView {
                 Some(2) => {
                     open_window_popup(
                         &mut this.state,
-                        crate::adapters::ui::popup::remote_attach::REMOTE_ATTACH_POPUP_ID,
+                        crate::adapters::ui::popup::kinds::remote_attach::REMOTE_ATTACH_POPUP_ID,
                     );
                 }
                 _ => {}
@@ -1391,7 +1393,8 @@ impl MainView {
                     );
                 }
                 Some(2) => {
-                    let hint = crate::adapters::ui::toast::binding_hint(engine.settings, "copy");
+                    let hint =
+                        crate::adapters::ui::notices::toast::binding_hint(engine.settings, "copy");
                     this.copy_selection_with_hint(engine, hint);
                 }
                 Some(3) => {
@@ -1439,7 +1442,7 @@ impl MainView {
 
     fn handle_surface_native_menu(
         &mut self,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
+        engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
         surface_id: u32,
         x: f32,
         y: f32,
@@ -1497,7 +1500,8 @@ impl MainView {
         let is_mirror = engine.is_mirror_surface(surface_id);
         let refusal = engine.explorer_write_refusal(surface_id);
         // 메뉴를 연 surface 세대를 고정한다. 그 사이 닫히거나 바뀐 surface에는 결과를 적용하지 않는다.
-        let binding = crate::runtime::surface_binding::SurfaceBinding::capture(engine, surface_id);
+        let binding =
+            crate::runtime::surfaces::surface_binding::SurfaceBinding::capture(engine, surface_id);
         let mut items = self.with_show_in_folder(
             surface_id,
             &paths,
@@ -1509,7 +1513,7 @@ impl MainView {
                 if refusal.is_none() {
                     self.explorer_menu_paste_row(engine, surface_id)
                 } else {
-                    crate::state::explorer_os_clipboard::PasteRow::Disabled(None)
+                    crate::state::explorer::explorer_os_clipboard::PasteRow::Disabled(None)
                 },
                 (is_mirror, refusal.as_deref()),
             ),
@@ -1517,11 +1521,11 @@ impl MainView {
         if is_empty_target {
             self.push_explorer_history_items(surface_id, is_mirror, &mut items);
         }
-        crate::state::explorer_menu::attach_shortcut_hints(&mut items, engine.settings);
+        crate::state::explorer::explorer_menu::attach_shortcut_hints(&mut items, engine.settings);
         self.open_native_menu(engine, x, y, &items, move |this, engine, result| {
             // 경로 복사·복사·루트 설정은 파일시스템을 바꾸지 않아 같은 explorer 인지만 본다.
             let read_only = matches!(result, Some(1 | 10 | 61 | 70));
-            if !crate::state::explorer_menu::explorer_menu_admits(
+            if !crate::state::explorer::explorer_menu::explorer_menu_admits(
                 binding.as_ref(),
                 engine,
                 read_only,
@@ -1534,7 +1538,10 @@ impl MainView {
                     let hint = if is_empty_target {
                         Vec::new()
                     } else {
-                        crate::adapters::ui::toast::binding_hint(engine.settings, "copy_path")
+                        crate::adapters::ui::notices::toast::binding_hint(
+                            engine.settings,
+                            "copy_path",
+                        )
                     };
                     this.explorer_menu_copy_path(surface_id, &paths, &cwd, is_empty_target, hint)
                 }
@@ -1573,7 +1580,7 @@ impl MainView {
                 ),
                 Some(60) => this.explorer_menu_open_in_new_tab(engine, surface_id, &paths),
                 Some(61) => this.explorer_menu_set_root(engine, surface_id, &paths),
-                Some(70) => crate::adapters::ui::popup::explorer_properties::open_from_menu(
+                Some(70) => crate::adapters::ui::popup::kinds::explorer_properties::open_from_menu(
                     &mut this.state,
                     engine.is_mirror_surface(surface_id),
                     surface_id,
@@ -1596,7 +1603,7 @@ impl MainView {
         multi: bool,
         is_empty_target: bool,
         is_folder: bool,
-        paste: crate::state::explorer_os_clipboard::PasteRow,
+        paste: crate::state::explorer::explorer_os_clipboard::PasteRow,
         (is_mirror, refusal): (bool, Option<&str>),
     ) -> Vec<crate::platform::native_menu::MenuItem> {
         use crate::platform::native_menu::MenuItem;
@@ -1607,7 +1614,7 @@ impl MainView {
         };
         // 붙여넣기 행. 쓰기 거절 이유가 먼저이고, 그다음 출처 이유, 빈 목록은 이유 없이 꺼진다.
         let paste_row = |key: &str| {
-            use crate::state::explorer_os_clipboard::PasteRow;
+            use crate::state::explorer::explorer_os_clipboard::PasteRow;
             match (refusal, paste) {
                 (Some(_), _) | (None, PasteRow::Enabled) => write_row(12, key),
                 (None, PasteRow::Disabled(None)) => MenuItem::disabled(12, crate::i18n::t(key)),
@@ -1722,7 +1729,7 @@ impl MainView {
     /// [`ExplorerClipboard::pastes_into`](crate::state::ExplorerClipboard::pastes_into) 가 막는다.
     pub(crate) fn explorer_menu_set_clipboard(
         &mut self,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
+        engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
         surface_id: u32,
         paths: &[std::path::PathBuf],
         cut: bool,
@@ -1733,9 +1740,9 @@ impl MainView {
         let Some(source) = crate::state::ExplorerPathSource::of_surface(engine, surface_id) else {
             return false;
         };
-        if let crate::state::explorer_os_clipboard::FileCopyOutcome::InternalOnly(error) = self
-            .state
-            .explorer_set_clipboard(paths.to_vec(), cut, source)
+        if let crate::state::explorer::explorer_os_clipboard::FileCopyOutcome::InternalOnly(error) =
+            self.state
+                .explorer_set_clipboard(paths.to_vec(), cut, source)
         {
             tracing::debug!(kind = ?std::mem::discriminant(&error), "file copy retained in app slot");
             let (key, kind) = error.files_feedback(crate::clipboard::error::FileClipboardOp::Copy);
@@ -1752,7 +1759,7 @@ impl MainView {
     /// 붙여넣기 (아이템 12). 컨텍스트 메뉴와 키보드 단축키 양쪽에서 공유한다. 요청을 접수했을 때만 true다.
     pub(crate) fn explorer_menu_paste(
         &mut self,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
+        engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
         surface_id: u32,
         paths: &[std::path::PathBuf],
         cwd: &std::path::Path,
@@ -1771,7 +1778,7 @@ impl MainView {
     /// 휴지통으로 이동 (아이템 30, 가역적이라 별도 확인 모달 없음).
     fn explorer_menu_trash(
         &mut self,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
+        engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
         surface_id: u32,
         paths: &[std::path::PathBuf],
     ) {
@@ -1792,7 +1799,7 @@ impl MainView {
     /// 시스템에서 열기 (아이템 20).
     fn explorer_menu_open_in_system(
         &mut self,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
+        engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
         surface_id: u32,
         paths: &[std::path::PathBuf],
         cwd: &std::path::Path,
@@ -1820,10 +1827,10 @@ impl MainView {
     /// 이름 변경 (아이템 40).
     pub(crate) fn explorer_menu_rename(
         &mut self,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
+        engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
         surface_id: u32,
         paths: &[std::path::PathBuf],
-        binding: crate::runtime::surface_binding::SurfaceBinding,
+        binding: crate::runtime::surfaces::surface_binding::SurfaceBinding,
     ) -> bool {
         // (docs/features/remote-attach/index.md) 원격 쓰기를 알리지 않은 서버의 mirror explorer 는 파일을 바꾸지 않는다.
         // 이 가드가 먼저 막아 rename 팝업(`draw_rename_popup`) 자체가 열리지 않는다.
@@ -1854,14 +1861,14 @@ impl MainView {
     /// 즐겨찾기 추가 (아이템 50) — 대상: 단일 폴더면 그 폴더, 빈 영역이면 cwd.
     fn explorer_menu_add_favorite(
         &mut self,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
+        engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
         surface_id: u32,
         paths: &[std::path::PathBuf],
         cwd: &std::path::Path,
         is_empty_target: bool,
     ) {
         let Some(binding) =
-            crate::runtime::surface_binding::SurfaceBinding::capture(engine, surface_id)
+            crate::runtime::surfaces::surface_binding::SurfaceBinding::capture(engine, surface_id)
         else {
             return;
         };
@@ -1950,11 +1957,12 @@ impl MainView {
         items.push(menu_row(61, "explorer.context_menu.set_as_root"));
         items.push(MenuItem::separator());
         items.push(menu_row(1, "explorer.context_menu.remove_from_favorites"));
-        let binding = crate::runtime::surface_binding::SurfaceBinding::capture(engine, surface_id);
+        let binding =
+            crate::runtime::surfaces::surface_binding::SurfaceBinding::capture(engine, surface_id);
         self.open_native_menu(engine, x, y, &items, move |this, engine, result| {
             // 메뉴가 열려 있는 동안 explorer surface 가 닫히거나 바뀌었을 수 있다.
             // 루트 설정은 파일시스템을 바꾸지 않아 같은 explorer 인지만 본다.
-            if !crate::state::explorer_menu::explorer_menu_admits(
+            if !crate::state::explorer::explorer_menu::explorer_menu_admits(
                 binding.as_ref(),
                 engine,
                 result == Some(61),
@@ -2021,7 +2029,7 @@ impl MainView {
 
     fn handle_new_workspace_button_native_menu(
         &mut self,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
+        engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
         x: f32,
         y: f32,
     ) {
@@ -2044,7 +2052,7 @@ impl MainView {
                 Some(2) => {
                     open_window_popup(
                         &mut this.state,
-                        crate::adapters::ui::popup::remote_attach::REMOTE_ATTACH_POPUP_ID,
+                        crate::adapters::ui::popup::kinds::remote_attach::REMOTE_ATTACH_POPUP_ID,
                     );
                 }
                 _ => {}
@@ -2054,7 +2062,7 @@ impl MainView {
 
     fn handle_new_tab_button_native_menu(
         &mut self,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
+        engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
         pane_id: u32,
         x: f32,
         y: f32,
@@ -2102,7 +2110,7 @@ fn open_pane_preset_popup(
     kind: PresetKind,
 ) {
     state.select_pane(engine, pane_id);
-    crate::adapters::ui::popup::preset_apply::open_for_pane(
+    crate::adapters::ui::popup::kinds::preset_apply::open_for_pane(
         state,
         engine,
         kind,
@@ -2130,7 +2138,7 @@ fn open_apply_workspace_popup(state: &mut crate::state::MainViewState) {
         .clear(PresetKind::Workspace);
     open_window_popup(
         state,
-        crate::adapters::ui::popup::preset_apply::APPLY_WORKSPACE_POPUP_ID,
+        crate::adapters::ui::popup::kinds::preset_apply::APPLY_WORKSPACE_POPUP_ID,
     );
 }
 
@@ -2609,8 +2617,8 @@ mod tests {
         items
     }
 
-    fn paste_of(has_clip: bool) -> crate::state::explorer_os_clipboard::PasteRow {
-        use crate::state::explorer_os_clipboard::PasteRow;
+    fn paste_of(has_clip: bool) -> crate::state::explorer::explorer_os_clipboard::PasteRow {
+        use crate::state::explorer::explorer_os_clipboard::PasteRow;
         if has_clip {
             PasteRow::Enabled
         } else {
@@ -2621,7 +2629,7 @@ mod tests {
     /// 붙여넣기 행(12)의 (활성, 툴팁).
     fn explorer_menu_paste_row(
         is_empty_target: bool,
-        paste: crate::state::explorer_os_clipboard::PasteRow,
+        paste: crate::state::explorer::explorer_os_clipboard::PasteRow,
         refusal: Option<&str>,
     ) -> (bool, Option<String>) {
         let items = super::MainView::build_explorer_context_menu(
@@ -2673,7 +2681,7 @@ mod tests {
             assert_eq!(
                 explorer_menu_paste_row(
                     is_empty_target,
-                    crate::state::explorer_os_clipboard::PasteRow::Disabled(Some(why)),
+                    crate::state::explorer::explorer_os_clipboard::PasteRow::Disabled(Some(why)),
                     None
                 ),
                 (false, Some(crate::i18n::t(why).to_string()))
@@ -2682,7 +2690,7 @@ mod tests {
             for paste in [
                 paste_of(false),
                 paste_of(true),
-                crate::state::explorer_os_clipboard::PasteRow::Disabled(Some(why)),
+                crate::state::explorer::explorer_os_clipboard::PasteRow::Disabled(Some(why)),
             ] {
                 assert_eq!(
                     explorer_menu_paste_row(is_empty_target, paste, Some("reason")),

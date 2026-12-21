@@ -13,7 +13,9 @@ pub(crate) enum WindowRole {
 }
 
 impl WindowRole {
-    pub(crate) fn for_display(id: Option<crate::runtime::layout_stream::DisplayId>) -> Self {
+    pub(crate) fn for_display(
+        id: Option<crate::runtime::journaling::layout_stream::DisplayId>,
+    ) -> Self {
         if id.is_some() {
             Self::Display
         } else {

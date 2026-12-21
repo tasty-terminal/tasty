@@ -8,7 +8,9 @@ use serde_json::{Value, json};
 
 use crate::ipc::protocol::JsonRpcResponse;
 use crate::state::RequestContext;
-use crate::state::webview_overlay::{OverlayHostSlot, OverlayMode, OverlayPaintSource, TargetKind};
+use crate::state::pointer::webview_overlay::{
+    OverlayHostSlot, OverlayMode, OverlayPaintSource, TargetKind,
+};
 
 fn mode_name(mode: OverlayMode) -> &'static str {
     match mode {

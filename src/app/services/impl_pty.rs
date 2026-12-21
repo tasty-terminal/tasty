@@ -1,7 +1,7 @@
 //! PTY 출력을 읽고 터미널 이벤트·크기 변경을 처리한다.
 
 use super::*;
-use crate::runtime::engine_access::EngineMut;
+use crate::runtime::engine::engine_access::EngineMut;
 
 impl AppServices {
     /// 지정 터미널의 출력을 읽고 engine에 쌓인 터미널 이벤트를 처리한다. GUI·헤드리스가 함께 사용한다.
@@ -215,7 +215,7 @@ impl AppServices {
         targets: Vec<crate::app::frame::frame_effect::LayoutTarget>,
         origin: tasty_model::banner_kind::BannerOrigin,
     ) {
-        use crate::runtime::terminal_store::LayoutSizeOutcome;
+        use crate::runtime::terminals::terminal_store::LayoutSizeOutcome;
         for target in targets {
             let sid = target.surface_id;
             // 점유 client가 정한 크기를 서버 창 레이아웃으로 덮지 않는다.

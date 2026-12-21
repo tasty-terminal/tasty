@@ -2,7 +2,7 @@
 use crate::core::CoreState;
 
 #[cfg(any(feature = "gui", test))]
-use crate::runtime::engine_read::EngineRead;
+use crate::runtime::engine::engine_read::EngineRead;
 use crate::state::RequestContext;
 
 /// 닫기 요청 출처. 복원 사본 저장, surface.closed의 reason, 계측 구분값을 정한다.
@@ -33,7 +33,7 @@ impl RequestContext {
     #[cfg(feature = "gui")]
     pub(crate) fn recreate_workspace_if_empty(
         &mut self,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
+        engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
         context: &str,
     ) -> bool {
         if !engine.workspaces().is_empty() {
@@ -63,7 +63,7 @@ impl RequestContext {
     #[cfg(any(feature = "gui", debug_assertions, test))]
     pub fn switch_workspace(
         &mut self,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
+        engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
         index: usize,
     ) {
         if index < engine.workspaces().len() {
@@ -89,7 +89,7 @@ impl RequestContext {
     #[cfg(feature = "gui")]
     pub(crate) fn reveal_surface(
         &mut self,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
+        engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
         surface_id: u32,
     ) -> bool {
         let Some((index, pane_id)) = engine.find_workspace_index_for_surface(surface_id) else {
@@ -118,7 +118,7 @@ impl RequestContext {
     #[cfg(any(feature = "gui", test))]
     pub fn switch_to_category(
         &mut self,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
+        engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
         section_idx: usize,
     ) -> bool {
         let Some(cat) = engine.categories().get(section_idx).map(|c| c.id) else {
@@ -174,7 +174,7 @@ impl RequestContext {
     #[cfg(feature = "gui")]
     pub(crate) fn switch_workspace_in_category_of(
         &mut self,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
+        engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
         from: usize,
         local_idx: usize,
     ) -> bool {
@@ -200,7 +200,7 @@ impl RequestContext {
     #[cfg(test)]
     pub fn next_workspace_in_active_category(
         &mut self,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
+        engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     ) {
         let from = self.active_workspace_index(engine);
         self.step_workspace_from(engine, from, 1);
@@ -211,7 +211,7 @@ impl RequestContext {
     #[cfg(any(feature = "gui", test))]
     pub(crate) fn step_workspace_from(
         &mut self,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
+        engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
         from: usize,
         delta: isize,
     ) -> bool {
@@ -227,7 +227,7 @@ impl RequestContext {
     #[cfg(test)]
     pub fn prev_workspace_in_active_category(
         &mut self,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
+        engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     ) {
         let from = self.active_workspace_index(engine);
         self.step_workspace_from(engine, from, -1);
@@ -288,12 +288,12 @@ impl RequestContext {
     /// 활성 workspace 의 카테고리에서 다음 카테고리로 순환한다. 사용자 키 입력은 명령 대상 workspace 로
     /// `step_category_from` 을 부르고, 이 함수는 시험만 쓴다.
     #[cfg(test)]
-    pub fn next_category(&mut self, engine: &crate::runtime::engine_read::EngineRead<'_>) {
+    pub fn next_category(&mut self, engine: &crate::runtime::engine::engine_read::EngineRead<'_>) {
         self.step_category_from(engine, self.active_workspace_index(engine), 1);
     }
 
     #[cfg(test)]
-    pub fn prev_category(&mut self, engine: &crate::runtime::engine_read::EngineRead<'_>) {
+    pub fn prev_category(&mut self, engine: &crate::runtime::engine::engine_read::EngineRead<'_>) {
         self.step_category_from(engine, self.active_workspace_index(engine), -1);
     }
 
@@ -302,7 +302,7 @@ impl RequestContext {
     #[cfg(any(feature = "gui", test))]
     pub(crate) fn step_category_from(
         &mut self,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
+        engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
         from: usize,
         delta: isize,
     ) -> bool {
@@ -354,7 +354,7 @@ impl RequestContext {
     #[cfg(feature = "gui")]
     pub fn close_active_workspace(
         &mut self,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
+        engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     ) -> bool {
         self.close_workspace_at(
             engine,
@@ -369,7 +369,7 @@ impl RequestContext {
     #[cfg(any(feature = "gui", debug_assertions))]
     pub fn close_workspace_at(
         &mut self,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
+        engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
         ws_idx: usize,
         origin: WorkspaceCloseOrigin,
     ) -> bool {

@@ -100,7 +100,7 @@ fn a_start_follows_the_creation_of_its_surface_and_reaches_subscribers() {
 
 /// 이 파일의 시험은 세대를 보지 않으므로 살아 있는 터미널의 것을 쓴다.
 fn start(
-    engine: &crate::runtime::engine_access::EngineMut<'_>,
+    engine: &crate::runtime::engine::engine_access::EngineMut<'_>,
     surface_id: u32,
 ) -> PendingHostEvent {
     let live = engine.workspace_at(0).expect("workspace").all_surface_ids()[0];
@@ -122,7 +122,7 @@ fn exit(surface_id: u32) -> PendingHostEvent {
 /// App과 같이 세션 하나를 발행한다. `waiting`이면 생성 알림을 아직 기다린다.
 fn deliver(
     services: &crate::app::services::AppServices,
-    session: &mut crate::runtime::engine_session::EngineSession,
+    session: &mut crate::runtime::engine::engine_session::EngineSession,
     waiting: bool,
 ) -> Vec<PendingHostEvent> {
     super::drain_host_events(

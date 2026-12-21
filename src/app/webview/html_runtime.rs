@@ -1,7 +1,7 @@
 //! App-owned navigation proofs bind native WebView activity to the original View and document source.
 use crate::plugin_bridge::remote_surface::RemoteSurface;
-use crate::runtime::engine_access::EngineRef;
-use crate::runtime::surface_binding::SurfaceBinding;
+use crate::runtime::engine::engine_access::EngineRef;
+use crate::runtime::surfaces::surface_binding::SurfaceBinding;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, Weak};
 
@@ -33,7 +33,10 @@ impl NativeWebviewBinding {
                 .and_then(|m| m.body_store().native_binding()),
         })
     }
-    pub(crate) fn current(&self, engine: &crate::runtime::engine_access::EngineRef<'_>) -> bool {
+    pub(crate) fn current(
+        &self,
+        engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
+    ) -> bool {
         #[cfg(any(target_os = "linux", target_os = "macos", windows))]
         if let Some(owner) = &self.http {
             let Some(session) = owner.upgrade() else {
@@ -63,7 +66,7 @@ impl NativeWebviewBinding {
     }
     pub(crate) fn current_surface(
         &self,
-        engine: &crate::runtime::engine_access::EngineRef<'_>,
+        engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
     ) -> bool {
         self.target.current(engine)
             && engine
@@ -279,10 +282,12 @@ mod tests {
             )))
         };
         let mut remote = RemoteSurface::new(sid, "html", "com.tasty.html".into(), "html".into())
-            .with_capabilities(crate::runtime::surface_registry::KindCapabilities::fixture(
-                "html",
-                "com.tasty.html",
-            ));
+            .with_capabilities(
+                crate::runtime::surfaces::surface_registry::KindCapabilities::fixture(
+                    "html",
+                    "com.tasty.html",
+                ),
+            );
         remote.html_mirror = Some(mirror());
         engine.install_surface_object(sid, Box::new(remote));
         let binding = NativeWebviewBinding::capture(&engine.as_ref(), sid).unwrap();

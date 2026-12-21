@@ -4,7 +4,7 @@
 use crate::core::attach::OccupancyError;
 use crate::core::child_parent::ParentKey;
 
-impl crate::runtime::engine_access::EngineMut<'_> {
+impl crate::runtime::engine::engine_access::EngineMut<'_> {
     /// 같은 parent는 라벨을 갱신하고 다른 점유자가 있으면 오류다. 대상 ID는 호출자가 지정한다.
     pub fn occupy_soft(
         &mut self,
@@ -60,9 +60,9 @@ impl crate::runtime::engine_access::EngineMut<'_> {
 mod tests {
     use crate::core::child_parent::ParentKey;
 
-    fn engine() -> crate::runtime::engine_session::EngineSession {
+    fn engine() -> crate::runtime::engine::engine_session::EngineSession {
         let waker: tasty_terminal::Waker = std::sync::Arc::new(|| {});
-        crate::runtime::engine_session::EngineSession::new(80, 24, waker).expect("engine")
+        crate::runtime::engine::engine_session::EngineSession::new(80, 24, waker).expect("engine")
     }
 
     #[test]

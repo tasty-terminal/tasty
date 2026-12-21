@@ -2,7 +2,7 @@ use serde_json::{Value, json};
 
 use crate::adapters::ipc::handler::pipeline::params::{self, p_try};
 use crate::app::services::AppServices;
-use crate::runtime::engine_access::EngineMut;
+use crate::runtime::engine::engine_access::EngineMut;
 use tasty_ipc::caller::CallerContext;
 use tasty_ipc::protocol::JsonRpcResponse;
 
@@ -121,7 +121,7 @@ pub fn handle_barrier_state(
 /// 완료까지 기다리지 않고 현재 barrier 상태를 반환한다.
 pub fn handle_barrier_await(
     core: &AppServices,
-    engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+    engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>,
     caller: &CallerContext,
     id: Value,
     params: &Value,

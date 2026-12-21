@@ -1,4 +1,4 @@
-use crate::runtime::engine_access::{EngineMut, EngineRef};
+use crate::runtime::engine::engine_access::{EngineMut, EngineRef};
 #[cfg(test)]
 use tasty_terminal::Waker;
 
@@ -84,7 +84,7 @@ impl EngineRef<'_> {
     /// @settings.explorer_view_mode와 전달된 @home을 해석하고 알 수 없는 @ 토큰은 경고 후 건너뛴다.
     pub(crate) fn apply_kind_default_params(
         &self,
-        def: &crate::runtime::surface_registry::SurfaceKindDef,
+        def: &crate::runtime::surfaces::surface_registry::SurfaceKindDef,
         params: &mut serde_json::Value,
         home: Option<&std::path::Path>,
     ) -> bool {
@@ -193,7 +193,7 @@ impl EngineMut<'_> {
 
 #[cfg(test)]
 mod runtime_counter_tests {
-    use crate::runtime::counters::RuntimeCounters;
+    use crate::runtime::engine::counters::RuntimeCounters;
 
     #[test]
     fn two_engines_do_not_hand_out_the_same_hook_id() {
@@ -242,9 +242,9 @@ mod runtime_counter_tests {
 #[cfg(test)]
 mod default_params_tests {
 
-    fn engine() -> crate::runtime::engine_session::EngineSession {
+    fn engine() -> crate::runtime::engine::engine_session::EngineSession {
         let waker: tasty_terminal::Waker = std::sync::Arc::new(|| {});
-        crate::runtime::engine_session::EngineSession::new(80, 24, waker).expect("engine")
+        crate::runtime::engine::engine_session::EngineSession::new(80, 24, waker).expect("engine")
     }
 
     #[test]
@@ -334,19 +334,20 @@ mod engine_creation_failure_tests {
 
     #[test]
     fn engine_initialization_does_not_execute_the_configured_shell() {
-        let owner = crate::runtime::engine_session::EngineSession::new_with_ids_and_settings(
-            crate::runtime::engine_session::EngineSessionSpec {
-                cols: 80,
-                rows: 24,
-                waker: std::sync::Arc::new(|| {}),
-                shared_ids: None,
-                layout_slot: None,
-                memory: tasty_memory::writer::MemoryAccess::inline(in_memory()),
-                runner_registry: registry(),
-            },
-            bogus_shell_settings(),
-        )
-        .expect("session initialization precedes shell execution");
+        let owner =
+            crate::runtime::engine::engine_session::EngineSession::new_with_ids_and_settings(
+                crate::runtime::engine::engine_session::EngineSessionSpec {
+                    cols: 80,
+                    rows: 24,
+                    waker: std::sync::Arc::new(|| {}),
+                    shared_ids: None,
+                    layout_slot: None,
+                    memory: tasty_memory::writer::MemoryAccess::inline(in_memory()),
+                    runner_registry: registry(),
+                },
+                bogus_shell_settings(),
+            )
+            .expect("session initialization precedes shell execution");
         assert!(owner.core_state.workspaces().is_empty());
         assert_eq!(owner.runtime.terminals.iter().count(), 0);
     }
@@ -358,8 +359,8 @@ mod engine_creation_failure_tests {
         settings.general.restore_layout = false;
         let shared = registry();
         let mut engine_session =
-            crate::runtime::engine_session::EngineSession::new_with_ids_and_settings(
-                crate::runtime::engine_session::EngineSessionSpec {
+            crate::runtime::engine::engine_session::EngineSession::new_with_ids_and_settings(
+                crate::runtime::engine::engine_session::EngineSessionSpec {
                     cols: 80,
                     rows: 24,
                     waker,

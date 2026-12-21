@@ -61,8 +61,9 @@ fn an_expired_request_takes_down_only_its_own_wait() {
         .workspace_at(0)
         .expect("workspace index is valid")
         .all_surface_ids()[0];
-    let target = crate::runtime::surface_binding::SurfaceBinding::capture(&engine.read(), surface)
-        .expect("the surface exists");
+    let target =
+        crate::runtime::surfaces::surface_binding::SurfaceBinding::capture(&engine.read(), surface)
+            .expect("the surface exists");
     let t0 = Instant::now();
     let mut sessions = vec![session_with_requests(t0)];
     let epoch = sessions[0].transport.frame_tx.epoch();

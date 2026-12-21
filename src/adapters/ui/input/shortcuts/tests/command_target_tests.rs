@@ -2,10 +2,10 @@
 
 use super::command_target_gone;
 use super::surface_actions::tests::two_tabs;
-use crate::adapters::ui::popup::command_palette::enabled_tests::press_enter_with_query;
+use crate::adapters::ui::popup::kinds::command_palette::enabled_tests::press_enter_with_query;
 use crate::state::attach_pending::deferred::CommandSurfaceTarget;
 use crate::state::command_palette::PaletteCommand;
-use crate::state::command_target::CommandTarget;
+use crate::state::focusing::command_target::CommandTarget;
 use crate::state::tests::select_pending_draft;
 use crate::view::main::MainView;
 use tasty_presets::PresetKind;
@@ -13,7 +13,7 @@ use tasty_presets::PresetKind;
 /// 지금 보이는 탭 id.
 fn visible_tab(
     state: &crate::state::MainViewState,
-    read: &crate::runtime::engine_read::EngineRead<'_>,
+    read: &crate::runtime::engine::engine_read::EngineRead<'_>,
 ) -> u32 {
     state.command_target(read).tab.expect("visible tab")
 }
@@ -21,7 +21,7 @@ fn visible_tab(
 /// 팔레트에서 Enter 로 `label_key` 의 내장 명령을 고르고, 큐에 넣은 명령 대상을 꺼낸다.
 fn choose_host_command(
     state: &mut crate::state::MainViewState,
-    read: &crate::runtime::engine_read::EngineRead<'_>,
+    read: &crate::runtime::engine::engine_read::EngineRead<'_>,
     id: &str,
     label_key: &str,
 ) -> CommandTarget {
@@ -196,7 +196,7 @@ fn a_palette_command_whose_tab_closed_makes_no_request() {
 #[test]
 fn palette_preset_and_close_pane_keep_the_enter_pane() {
     use super::keybinding::PresetApplyScope;
-    use crate::adapters::ui::popup::preset_apply::PresetApplyTarget;
+    use crate::adapters::ui::popup::kinds::preset_apply::PresetApplyTarget;
     let (mut state, session) = crate::state::tests::two_pane_fixture();
     let read = session.read();
     let ws = read.workspace_at(0).expect("workspace");
@@ -241,7 +241,7 @@ fn palette_preset_and_close_pane_keep_the_enter_pane() {
 #[test]
 fn a_tab_preset_targets_the_command_tab_and_skips_a_draft() {
     use super::keybinding::PresetApplyScope;
-    use crate::adapters::ui::popup::preset_apply::PresetApplyTarget;
+    use crate::adapters::ui::popup::kinds::preset_apply::PresetApplyTarget;
     let (mut state, session) = two_tabs();
     let read = session.read();
     state.goto_tab_in_pane(&read, 0);
@@ -447,8 +447,8 @@ fn palette_edit_paths_run_on_the_enter_surface() {
     }
     assert!(!dispatch.contains("self.run_copy(engine)"));
     const COPY_PASTE: &str = include_str!("../copy_paste.rs");
-    const CLIPBOARD: &str = include_str!("../../../../../view/main/clipboard.rs");
-    const PLUGIN_KEYS: &str = include_str!("../../../../../view/main/plugin_surface_keys.rs");
+    const CLIPBOARD: &str = include_str!("../../../../../view/main/pointer/clipboard.rs");
+    const PLUGIN_KEYS: &str = include_str!("../../../../../view/main/keys/plugin_surface_keys.rs");
     for (src, name) in [
         (COPY_PASTE, "run_copy_on"),
         (COPY_PASTE, "run_explorer_action_on"),
@@ -511,7 +511,7 @@ fn a_new_workspace_is_dropped_only_when_its_bound_workspace_is_gone() {
 /// workspace 1 에 터미널 탭 11·12(pane 1), workspace 2 에 탭 21(pane 2). 모델 포커스는 workspace 2 다.
 fn two_workspaces() -> (
     crate::state::MainViewState,
-    crate::runtime::engine_session::EngineSession,
+    crate::runtime::engine::engine_session::EngineSession,
 ) {
     use tasty_core::{DomainEvent as E, SurfaceSpec};
     let mut events = vec![E::CategoryCreated {
@@ -716,7 +716,7 @@ fn the_webview_key_entry_binds_the_receiving_surface() {
 /// 활성이다.
 fn two_categories() -> (
     crate::state::MainViewState,
-    crate::runtime::engine_session::EngineSession,
+    crate::runtime::engine::engine_session::EngineSession,
 ) {
     use tasty_core::{DomainEvent as E, SurfaceSpec};
     let mut events = Vec::new();
@@ -758,9 +758,9 @@ fn two_categories() -> (
 /// 설정에서 `want` 전환으로 판정되는 modifier 조합(ctrl, shift, alt, extra).
 fn switch_held(
     kb: &crate::settings::KeybindingSettings,
-    want: crate::adapters::ui::switch_overlay::SwitchTarget,
+    want: crate::adapters::ui::overlays::switch_overlay::SwitchTarget,
 ) -> [bool; 4] {
-    use crate::adapters::ui::switch_overlay::switch_target_for;
+    use crate::adapters::ui::overlays::switch_overlay::switch_target_for;
     (0..16u8)
         .map(|bits| [0, 1, 2, 3].map(|i| bits & (1 << i) != 0))
         .find(|[c, s, a, o]| switch_target_for(kb, *c, *s, *a, *o) == Some(want))
@@ -770,7 +770,7 @@ fn switch_held(
 /// workspace 1(카테고리 0)의 surface 10 이 받은 전환 키를 처리한 뒤의 활성 workspace 인덱스.
 fn received_switch(
     kb: &crate::settings::KeybindingSettings,
-    want: crate::adapters::ui::switch_overlay::SwitchTarget,
+    want: crate::adapters::ui::overlays::switch_overlay::SwitchTarget,
     key: &str,
 ) -> usize {
     let [ctrl, shift, alt, extra] = switch_held(kb, want);
@@ -818,7 +818,7 @@ fn received_switch(
 /// 활성 workspace(카테고리 1)를 기준으로 하면 인덱스 3 으로 간다.
 #[test]
 fn a_received_workspace_switch_uses_the_receiving_workspace() {
-    use crate::adapters::ui::switch_overlay::SwitchTarget;
+    use crate::adapters::ui::overlays::switch_overlay::SwitchTarget;
     let kb = crate::settings::KeybindingSettings::default();
     for key in [
         kb.workspace_next_key(),
@@ -837,7 +837,7 @@ fn a_received_workspace_switch_uses_the_receiving_workspace() {
 /// 섹션 번호로 정하므로 어느 workspace 가 받았어도 같은 카테고리로 간다.
 #[test]
 fn a_received_category_switch_uses_the_receiving_workspace() {
-    use crate::adapters::ui::switch_overlay::SwitchTarget;
+    use crate::adapters::ui::overlays::switch_overlay::SwitchTarget;
     let kb = crate::settings::KeybindingSettings::default();
     assert_eq!(
         received_switch(&kb, SwitchTarget::Category, kb.category_next_key()),
@@ -869,7 +869,7 @@ fn a_bar_toggle_key_folds_only_its_own_bar_when_it_is_on() {
     assert!(kb.set_field("toggle_top_bar", "ctrl+shift+f7"));
     assert!(kb.set_field("toggle_bottom_bar", "ctrl+shift+f8"));
     let press = |state: &mut crate::state::MainViewState,
-                 read: &crate::runtime::engine_read::EngineRead<'_>,
+                 read: &crate::runtime::engine::engine_read::EngineRead<'_>,
                  key: NamedKey| {
         MainView::match_sidebar_bindings(
             state,
@@ -915,7 +915,7 @@ fn a_sidebar_toggle_key_folds_only_its_own_sidebar_when_it_is_on() {
     assert!(kb.set_field("toggle_left_sidebar", "ctrl+shift+f5"));
     assert!(kb.set_field("toggle_right_sidebar", "ctrl+shift+f6"));
     let press = |state: &mut crate::state::MainViewState,
-                 read: &crate::runtime::engine_read::EngineRead<'_>,
+                 read: &crate::runtime::engine::engine_read::EngineRead<'_>,
                  key: NamedKey| {
         MainView::match_sidebar_bindings(
             state,
@@ -962,7 +962,7 @@ fn a_received_webview_bar_key_folds_only_the_bar_that_is_on() {
     assert!(kb.set_field("toggle_bottom_bar", "ctrl+shift+f8"));
     let policy = super::webview_claims::webview_shortcut_policy(&kb, Default::default(), false);
     let receive = |state: &mut crate::state::MainViewState,
-                   read: &crate::runtime::engine_read::EngineRead<'_>,
+                   read: &crate::runtime::engine::engine_read::EngineRead<'_>,
                    key: NamedKey| {
         let received = policy
             .capture(

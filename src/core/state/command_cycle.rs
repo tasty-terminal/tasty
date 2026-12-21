@@ -2,7 +2,7 @@
 //! (`D;0` → `A`), 같은 PTY 연결에서 프롬프트(A)를 그린 적이 없을 때의 D는 셸 시작 보고로 보고 명령
 //! 완료로 세지 않는다. respawn은 새 연결이므로 새 셸의 시작 D도 같은 규칙으로 걸러진다.
 
-use crate::runtime::engine_access::EngineMut;
+use crate::runtime::engine::engine_access::EngineMut;
 
 impl EngineMut<'_> {
     /// 프롬프트(A)를 그렸다. 이 연결의 다음 D가 명령 완료가 된다.
@@ -22,9 +22,9 @@ impl EngineMut<'_> {
 
 #[cfg(test)]
 mod tests {
-    fn engine() -> crate::runtime::engine_session::EngineSession {
+    fn engine() -> crate::runtime::engine::engine_session::EngineSession {
         let waker: tasty_terminal::Waker = std::sync::Arc::new(|| {});
-        crate::runtime::engine_session::EngineSession::new(80, 24, waker).expect("engine")
+        crate::runtime::engine::engine_session::EngineSession::new(80, 24, waker).expect("engine")
     }
 
     #[test]

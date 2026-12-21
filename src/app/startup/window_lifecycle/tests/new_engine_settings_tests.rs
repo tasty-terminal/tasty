@@ -62,9 +62,9 @@ fn a_new_engine_keeps_the_submitted_value_after_the_save_fails() {
 
     let chosen = settings_for_new_engine(saves.latest(), Settings::load);
     // 제품 생성자를 지나야 생성자 안에서 파일을 다시 읽는 회귀도 검출된다.
-    let registries = crate::runtime::registries::RuntimeRegistries::new(None);
-    let engine = crate::runtime::engine_session::EngineSession::new_with_ids(
-        crate::runtime::engine_session::EngineSessionSpec {
+    let registries = crate::runtime::engine::registries::RuntimeRegistries::new(None);
+    let engine = crate::runtime::engine::engine_session::EngineSession::new_with_ids(
+        crate::runtime::engine::engine_session::EngineSessionSpec {
             cols: 80,
             rows: 24,
             waker: Arc::new(|| {}),

@@ -8,14 +8,14 @@
 
 surface 우클릭 컨텍스트 메뉴는 surface 종류에 따라 생산 경로가 갈린다:
 
-- **terminal**: winit의 `src/view/main/mouse.rs::handle_right_button`이 메뉴를 만든다.
+- **terminal**: winit의 `src/view/main/pointer/mouse.rs::handle_right_button`이 메뉴를 만든다.
   이 함수가 mouse-tracking 위임 여부도 판단한다(docs/surfaces/terminal/index.md).
   `terminal_menu_open_state`는 **Linux에서는 release**, **macOS/Windows에서는 press**에 메뉴를 연다.
   Linux에서는 버튼을 누른 상태로 GTK `popup_at_rect()`를 호출하면 메뉴가 표시되지 않을 수 있다.
   macOS/Windows의 `show_context_menu`는 `MenuOutcome::Ready`를 동기적으로 반환하므로
   기존 press 시점을 사용한다. Linux도 입력을 받는 곳은 winit이며, 메뉴를 여는 시점만 다르다.
 - **terminal 링크 위**: `handle_right_button`은 mouse-tracking 위임보다 링크를 먼저 확인한다.
-  링크 위라면 `PendingNativeMenu::TerminalLink`를 설정하고(`src/view/main/link_menu.rs`),
+  링크 위라면 `PendingNativeMenu::TerminalLink`를 설정하고(`src/view/main/menus/link_menu.rs`),
   press와 release를 터미널에 전달하지 않는다. 메뉴를 여는 시점은 위 플랫폼별 규칙을 따르지만,
   링크 정보는 press 때 저장한다. Linux에서 release까지 기다리는 동안 hover 대상이 바뀌어도
   처음 누른 링크의 메뉴를 열기 위해서다. 명세는 [terminal-link](../features/terminal-link/index.md)를 참고한다.
@@ -111,7 +111,7 @@ PendingNativeMenu::MyMenu { data, x, y } => {
 - 자식이 0개인 부모는 비활성으로 보인다(`MenuItem::is_active`).
 - 펼치는 방향은 OS가 정한다. 방향을 지정하는 API는 없다.
 
-워크스페이스 메뉴의 "카테고리로 이동"(`src/view/main/category_menu.rs`)이 하위 메뉴를 쓴다.
+워크스페이스 메뉴의 "카테고리로 이동"(`src/view/main/menus/category_menu.rs`)이 하위 메뉴를 쓴다.
 
 `fallback_menu`도 같은 항목을 하위 메뉴로 펼친다. 펼치는 방향과 조작은
 [아래 절](#tasty가-직접-그리는-메뉴)에 있다.
@@ -143,7 +143,7 @@ PendingNativeMenu::MyMenu { data, x, y } => {
 - 본문은 고른 행이나 본문 높이가 바뀔 때만 고른 행이 다 보이게 스크롤한다. 고른 행이 그대로인 ↓·Tab은 사용자가
   스크롤한 자리를 바꾸지 않는다.
 - 한 행이라도 아이콘이 있으면 모든 행에 아이콘 자리를 둔다. 라벨의 왼쪽 끝이 맞는다.
-- 본문은 키를 읽지 않는다. 바인딩은 `src/adapters/ui/menu_keys.rs`에 있고 팝업의 키 경로가 판정한 누름만 넘긴다. 두 메뉴가
+- 본문은 키를 읽지 않는다. 바인딩은 `src/adapters/ui/menus/menu_keys.rs`에 있고 팝업의 키 경로가 판정한 누름만 넘긴다. 두 메뉴가
   여기의 `show` 하나로 본문을 그린다.
 - 메뉴가 열려 있어도 egui 포커스는 열기 전의 자리(위젯 또는 없음)에 그대로 있다. egui는 위젯을 그리기 전, 패스를
   시작할 때 Tab·화살표·Esc로 포커스를 옮기거나 놓는다. 그래서 메뉴가 받는 몫에서는 이 키들을 패스가 시작된 뒤에
@@ -300,5 +300,5 @@ feature 에 없으므로, 둘 중 하나라도 빠지면 이름 필터에 **실�
 1. `PendingNativeMenu` variant 추가(좌표 `x/y` 필수).
 2. egui `secondary_clicked()` → `pending_native_menu` 설정.
 3. `process_pending_native_menu()` 에 match 분기 → 핸들러에서 `open_native_menu(x, y, &items, cont)` 호출(`show_context_menu` 직접 호출 금지).
-4. 대상은 인덱스가 아니라 ID로 캡처하고, continuation 시작부에서 현재 위치를 다시 찾는다. 메뉴가 열려 있는 동안 에이전트가 대상을 닫거나 순서를 바꿀 수 있다. 사라졌으면 반환한다. workspace·탭 메뉴는 `src/view/main/menu_target.rs`의 `WorkspaceMenuTarget`·`TabMenuTarget`을 쓴다.
+4. 대상은 인덱스가 아니라 ID로 캡처하고, continuation 시작부에서 현재 위치를 다시 찾는다. 메뉴가 열려 있는 동안 에이전트가 대상을 닫거나 순서를 바꿀 수 있다. 사라졌으면 반환한다. workspace·탭 메뉴는 `src/view/main/menus/menu_target.rs`의 `WorkspaceMenuTarget`·`TabMenuTarget`을 쓴다.
 5. 항목 텍스트는 `crate::i18n::t()` + `lang/{en,ko,ja,zh-Hans}.toml` 키 추가.

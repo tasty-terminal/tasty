@@ -8,7 +8,7 @@ mod placement;
 pub(crate) mod remote;
 
 #[cfg(feature = "gui")]
-use crate::runtime::engine_access::{EngineMut, EngineRef};
+use crate::runtime::engine::engine_access::{EngineMut, EngineRef};
 use std::path::PathBuf;
 
 #[cfg(feature = "gui")]
@@ -220,7 +220,7 @@ impl PickerOrigin {
 )]
 pub(crate) fn open_picker_from_read(
     state: &mut RequestContext,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     target: DispatchTarget,
     detector: Option<DetectorId>,
     candidates: Vec<FileHandler>,
@@ -249,7 +249,7 @@ pub(crate) fn open_picker_from_read(
 )]
 pub(crate) fn open_picker_adjusted(
     state: &mut RequestContext,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     target: DispatchTarget,
     detector: Option<DetectorId>,
     candidates: Vec<FileHandler>,
@@ -258,7 +258,7 @@ pub(crate) fn open_picker_adjusted(
     policy: FileDispatchPolicy,
     adjust: impl FnOnce(&mut crate::state::FileHandlerPickerData),
 ) {
-    use crate::adapters::ui::popup::file_handler_picker::{PICKER_POPUP_ID, picker_of_mut};
+    use crate::adapters::ui::popup::kinds::file_handler_picker::{PICKER_POPUP_ID, picker_of_mut};
     let FileDispatchPolicy {
         dispatch_origin,
         ignore_size_limit,
@@ -328,7 +328,7 @@ pub(crate) fn open_picker_adjusted(
         remote_host: None,
         remote_reconnecting: false,
         opened_in,
-        row_link: crate::adapters::ui::popup::remote_row::picker_row_link(engine, opened_in),
+        row_link: crate::adapters::ui::popup::kinds::remote_row::picker_row_link(engine, opened_in),
     };
     set_picker_origin(&mut picker, engine, origin.dispatch_origin());
     adjust(&mut picker);
@@ -354,7 +354,7 @@ pub(crate) fn open_picker_adjusted(
 #[cfg(feature = "gui")]
 pub(crate) fn set_picker_origin(
     picker: &mut crate::state::FileHandlerPickerData,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     origin_surface_id: Option<u32>,
 ) {
     picker.origin_surface_id = origin_surface_id;
@@ -365,7 +365,7 @@ pub(crate) fn set_picker_origin(
             .map(|workspace| workspace.id);
     }
     picker.row_link =
-        crate::adapters::ui::popup::remote_row::picker_row_link(engine, picker.opened_in);
+        crate::adapters::ui::popup::kinds::remote_row::picker_row_link(engine, picker.opened_in);
 }
 
 /// 최근 목록과 후보 양쪽에서 대상에 맞지 않는 항목을 빼고 중복 후보를 제거한다.

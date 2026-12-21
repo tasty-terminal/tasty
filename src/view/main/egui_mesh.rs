@@ -17,7 +17,7 @@ use crate::app::plugins::plugin_display::PluginDisplay;
 use crate::model::{PhysicalPx, PhysicalRect};
 use crate::plugin_bridge::MeshForwardCommon;
 use crate::state::mesh_frames::{MeshButtonRoute, MeshButtonStage, MeshPress, MeshSide};
-use crate::state::pointer_grabs::{EndedPress, Grab};
+use crate::state::pointer::pointer_grabs::{EndedPress, Grab};
 
 use super::MainView;
 use crate::view::ui::View as _;
@@ -75,7 +75,7 @@ impl MainView {
     /// 판정과 전달은 [`route_mesh_button`]이 한다. 이 메서드는 조건 없이 그 단계로 넘긴다.
     pub(super) fn forward_recorded_mesh_release(
         &mut self,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
+        engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
         button: MouseButton,
         button_state: ElementState,
     ) -> bool {
@@ -86,7 +86,7 @@ impl MainView {
     /// 중이면 로컬 mesh로 보내지 않는다. 보냈으면 `true`다.
     pub(super) fn try_forward_mesh_button(
         &mut self,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
+        engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
         button: MouseButton,
         button_state: ElementState,
     ) -> bool {
@@ -96,7 +96,7 @@ impl MainView {
     /// 창 상태로 [`MeshButtonWindow`]를 만들어 [`route_mesh_button`]에 넘기고, 사건을 가져갔으면 다시 그린다.
     fn forward_mesh_button(
         &mut self,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
+        engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
         button: MouseButton,
         button_state: ElementState,
         pass: MeshPass,
@@ -136,7 +136,7 @@ impl MainView {
     /// 대상에서 뺀다. 프레임 요청·컨텍스트 크기는 이 목록을 쓰지 않는다.
     pub(super) fn mesh_regions(
         &self,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
+        engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     ) -> Vec<crate::state::mesh_frames::MeshFrameRegion> {
         let terminal_rect = self.compute_terminal_rect();
         let mut regions =
@@ -149,7 +149,7 @@ impl MainView {
     /// wire에 전달할 색·is_light·UI 배율. 현재 reduced_motion은 포함하지 않는다.
     pub(super) fn mesh_theme_snapshot(
         &self,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
+        engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     ) -> ThemeWire {
         let theme = crate::theme::theme();
         ThemeWire {
@@ -257,7 +257,7 @@ impl MainView {
     /// 포커스된 EguiMeshSurface의 ID. 다른 종류에는 입력을 전달하지 않는다.
     pub(crate) fn focused_egui_mesh_surface_id(
         &self,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
+        engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     ) -> Option<u32> {
         let sid = self.state.focused_surface_id(engine)?;
         let surface = engine.find_surface_by_id(sid)?;
@@ -398,7 +398,7 @@ impl MainView {
     /// 이 창의 surface가 무효화됐으면 다음 컨텍스트 전송을 요청한다. 다른 창의 ID는 무시한다.
     pub(crate) fn mark_surface_invalidated(
         &mut self,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
+        engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
         surface_id: u32,
     ) -> bool {
         let exists = self
@@ -420,7 +420,7 @@ impl MainView {
     /// [`MainView::prepare_render_inputs`]가 렌더 준비(`prepare_surface_frame`) 전에 부른다.
     pub(super) fn forward_egui_mesh_context(
         &mut self,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
+        engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
         mgr: PluginDisplay<'_>,
     ) {
         let terminal_rect = self.compute_terminal_rect();
@@ -482,7 +482,7 @@ impl MainView {
                 &plugin_id,
             );
             let is_focused = focused == Some(sid);
-            let told = crate::state::key_focus::told_focused(key_focus, sid);
+            let told = crate::state::focusing::key_focus::told_focused(key_focus, sid);
             // 전송을 생략할 프레임도 IME 위치는 필요하므로 조기 반환 전에 갱신한다.
             if is_focused
                 && let Some(ime) = mgr.egui_mesh_frame(sid).and_then(|f| f.ime_cursor.as_ref())
@@ -501,7 +501,8 @@ impl MainView {
                     });
             let theme_changed = st.common.theme_changed(&current_theme);
             let need_full = st.common.pending_full;
-            let focus_changed = crate::state::key_focus::focus_changed(st.last_focused, told);
+            let focus_changed =
+                crate::state::focusing::key_focus::focus_changed(st.last_focused, told);
             let invalidated = st.invalidated;
 
             if !(geom_changed
@@ -536,7 +537,7 @@ impl MainView {
                 need_full_textures: need_full,
             };
             if let Some(target) =
-                crate::runtime::surface_binding::SurfaceBinding::capture(engine, sid)
+                crate::runtime::surfaces::surface_binding::SurfaceBinding::capture(engine, sid)
                 && let Some(registration) = engine.surface_registry.get_live(kind)
             {
                 self.state.dispatch_intent(
@@ -582,7 +583,7 @@ impl MainView {
                 need_full_textures: true,
             };
             if let Some(target) =
-                crate::runtime::surface_binding::SurfaceBinding::capture(engine, *sid)
+                crate::runtime::surfaces::surface_binding::SurfaceBinding::capture(engine, *sid)
                 && let Some(kind) = engine.core.find_surface_by_id(*sid)
                 && let Some(registration) = engine.surface_registry.get_live(&kind.kind)
             {
@@ -644,7 +645,7 @@ pub(super) enum MeshPass {
 /// 창 버튼 사건 하나에 mesh 판정·전달이 쓰는 창 상태. MainView와 시험이 같은 [`route_mesh_button`]을 거친다.
 pub(super) struct MeshButtonWindow<'a> {
     pub(super) regions: &'a [crate::state::mesh_frames::MeshFrameRegion],
-    pub(super) presses: &'a mut crate::state::pointer_grabs::PointerGrabs,
+    pub(super) presses: &'a mut crate::state::pointer::pointer_grabs::PointerGrabs,
     pub(super) local: &'a mut std::collections::HashMap<u32, MeshForwardState>,
     pub(super) attach:
         &'a mut std::collections::HashMap<u32, super::attach_mesh_input::AttachMeshForwardState>,
@@ -761,7 +762,7 @@ pub(super) fn end_mesh_presses(
 /// 누른 채인 leaf로 가는 포인터 이동 사건. 보낸 논리 좌표 `at`을 누름 기록에 남겨 창 밖 뗌이 같은 좌표로 간다.
 /// 로컬·attach 이동 전달이 함께 쓴다.
 pub(super) fn pointer_moved_event(
-    presses: &mut crate::state::pointer_grabs::PointerGrabs,
+    presses: &mut crate::state::pointer::pointer_grabs::PointerGrabs,
     press: MeshPress,
     (x, y): (f32, f32),
 ) -> RawInputEventWire {

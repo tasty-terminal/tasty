@@ -5,7 +5,7 @@ fn boot() -> (EngineSession, JournalApplication) {
     let mut settings = crate::settings::Settings::default();
     crate::app::journal::test_shell::use_quiet_shell(&mut settings);
     let mut session = EngineSession::new_with_ids_and_settings(
-        crate::runtime::engine_session::EngineSessionSpec {
+        crate::runtime::engine::engine_session::EngineSessionSpec {
             cols: 80,
             rows: 24,
             waker: Arc::new(|| {}),
@@ -214,7 +214,7 @@ fn a_halt_keeps_a_ready_forward_from_being_sent() {
             super::forward::FORWARD_ENDED,
         )),
     };
-    let lease = crate::runtime::journal_product::EffectLease {
+    let lease = crate::runtime::journaling::journal_product::EffectLease {
         effect_id: "effect".into(),
         operation: tasty_core::OperationId("operation".into()),
         stream: "structure:slot-1".into(),

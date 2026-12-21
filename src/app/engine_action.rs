@@ -1,7 +1,7 @@
 //! Non-journal execution requests carry targets observed by a View, never a mutable Engine borrow.
 //! 여기의 일반 명령은 일반 dispatch만 실행한다. 프레임 단계 효과는 `super::frame_effect`에 있다.
-use crate::runtime::engine_access::EngineMut;
-use crate::runtime::surface_binding::SurfaceBinding;
+use crate::runtime::engine::engine_access::EngineMut;
+use crate::runtime::surfaces::surface_binding::SurfaceBinding;
 
 impl SurfaceBinding {
     #[cfg(feature = "gui")]
@@ -583,14 +583,14 @@ mod tests {
     }
 
     fn engine_with(
-        registries: &crate::runtime::registries::RuntimeRegistries,
-    ) -> crate::runtime::engine_session::EngineSession {
+        registries: &crate::runtime::engine::registries::RuntimeRegistries,
+    ) -> crate::runtime::engine::engine_session::EngineSession {
         let memory: std::sync::Arc<std::sync::Mutex<dyn tasty_memory::MemoryStorage>> =
             std::sync::Arc::new(std::sync::Mutex::new(
                 tasty_memory::MemoryStore::open_in_memory().expect("in-memory store"),
             ));
-        crate::runtime::engine_session::EngineSession::for_journal(
-            crate::runtime::engine_session::EngineSessionSpec {
+        crate::runtime::engine::engine_session::EngineSession::for_journal(
+            crate::runtime::engine::engine_session::EngineSessionSpec {
                 cols: 80,
                 rows: 24,
                 waker: std::sync::Arc::new(|| {}),
@@ -606,7 +606,7 @@ mod tests {
     }
 
     fn favorites_writer(
-        registries: &crate::runtime::registries::RuntimeRegistries,
+        registries: &crate::runtime::engine::registries::RuntimeRegistries,
     ) -> crate::app::files::file_writer::FileWriterParts {
         let parts = crate::app::files::file_writer::start(
             std::sync::Arc::new(tasty_settings::FileSettingsStorage),
@@ -619,7 +619,7 @@ mod tests {
         parts
     }
 
-    fn wait_favorites(registries: &crate::runtime::registries::RuntimeRegistries) {
+    fn wait_favorites(registries: &crate::runtime::engine::registries::RuntimeRegistries) {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         // poll 은 끝난 저장 영수증만 거두므로 기한 뒤 관측에서도 거둔 뒤 읽는다.
         assert!(
@@ -653,11 +653,12 @@ mod tests {
         // Engine test owners push nested thread-local homes; retain the registry's actual file.
         let explorer_path =
             crate::core::explorer_favorites::ExplorerFavorites::config_path().unwrap();
-        let registries = crate::runtime::registries::RuntimeRegistries::new(None);
+        let registries = crate::runtime::engine::registries::RuntimeRegistries::new(None);
         let mut writer = favorites_writer(&registries);
         let mut first = engine_with(&registries);
         let mut second = engine_with(&registries);
-        let add = |session: &mut crate::runtime::engine_session::EngineSession, name: &str| {
+        let add = |session: &mut crate::runtime::engine::engine_session::EngineSession,
+                   name: &str| {
             EngineAction::AddExplorerFavorite {
                 path: crate::test_support::abs_path(name),
                 label: String::new(),
@@ -712,12 +713,13 @@ mod tests {
         let _home = crate::test_support::IsolatedHome::new();
         // Engine test owners push nested thread-local homes; retain the registry's actual file.
         let port_path = crate::core::port_favorites::PortFavorites::config_path().unwrap();
-        let registries = crate::runtime::registries::RuntimeRegistries::new(None);
+        let registries = crate::runtime::engine::registries::RuntimeRegistries::new(None);
         let mut writer = favorites_writer(&registries);
         let mut first = engine_with(&registries);
         let mut second = engine_with(&registries);
         let localhost: std::net::IpAddr = "127.0.0.1".parse().expect("address");
-        let toggle = |session: &mut crate::runtime::engine_session::EngineSession, port: u16| {
+        let toggle = |session: &mut crate::runtime::engine::engine_session::EngineSession,
+                      port: u16| {
             EngineAction::TogglePortFavorite {
                 address: localhost,
                 port,

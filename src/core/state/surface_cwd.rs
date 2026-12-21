@@ -1,6 +1,6 @@
 //! 원격 cwd를 로컬 파일 작업에 잘못 쓰지 않도록 출처를 구분한다.
 
-use crate::runtime::engine_access::{EngineMut, EngineRef};
+use crate::runtime::engine::engine_access::{EngineMut, EngineRef};
 use std::path::PathBuf;
 
 /// 원격 호스트의 cwd. 표시·전송·원격 조회용이며 로컬 Path 변환을 제공하지 않는다.
@@ -132,7 +132,7 @@ impl EngineMut<'_> {
 mod tests {
     use super::{RemoteCwd, SurfaceCwd};
 
-    fn engine() -> crate::runtime::engine_session::EngineSession {
+    fn engine() -> crate::runtime::engine::engine_session::EngineSession {
         crate::state::tests::test_state().1
     }
 

@@ -1,7 +1,7 @@
 //! 중단 뒤 원격 client가 보내는 요청과 중단 전에 남긴 점유·버퍼의 표본. GUI와 헤드리스 시험이 같은 것을 쓴다.
 use crate::app::App;
 use crate::remote::server;
-use crate::runtime::engine_access::EngineMut;
+use crate::runtime::engine::engine_access::EngineMut;
 use serde_json::{Value, json};
 use tasty_ipc::html_http;
 use tasty_ipc::html_transfer::{self, HtmlRequest, TransferId};
@@ -212,7 +212,7 @@ impl Viewer {
         let page = reqwest::Url::from_file_path(&page).expect("an absolute path");
         let page = page.as_str();
         for (surface, url) in SURFACES.into_iter().zip([URL, page, page]) {
-            let capabilities = crate::runtime::surface_registry::KindCapabilities {
+            let capabilities = crate::runtime::surfaces::surface_registry::KindCapabilities {
                 address_band: true,
                 remote_http_serve: true,
                 ..Default::default()

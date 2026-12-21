@@ -1,7 +1,7 @@
 //! 서버는 attach 점유 중인 터미널의 표시용 사본을 주기적으로 갱신한다.
 //! PTY를 가진 원본은 유지하고 GUI는 이 사본을 읽기 전용으로 그린다. 갱신 주기는 호출부 타이머가 정한다.
 
-use crate::runtime::engine_access::EngineMut;
+use crate::runtime::engine::engine_access::EngineMut;
 use tasty_selection::TextSelection;
 use tasty_terminal::{ContentCut, Terminal};
 
@@ -119,8 +119,8 @@ fn redraw_keeping_selection(
 
 #[cfg(test)]
 mod tests {
-    use crate::runtime::engine_access::EngineMut;
-    use crate::runtime::engine_session::EngineSession;
+    use crate::runtime::engine::engine_access::EngineMut;
+    use crate::runtime::engine::engine_session::EngineSession;
     use tasty_selection::{SelectionMode, SelectionPoint, TextSelection};
     use tasty_terminal::Terminal;
     use tasty_type_geometry::length::PhysicalPx;

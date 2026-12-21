@@ -26,11 +26,11 @@ use super::{
     ForwardedKeyConsumer, ForwardedKeyOutcome, NativeInputConsumer, consume_native_inputs,
     forwarded_key_target, native_refresh_outcome,
 };
-use crate::adapters::ui::popup::command_palette::COMMAND_PALETTE_POPUP_ID;
-use crate::adapters::ui::popup::focus::PopupNode;
+use crate::adapters::ui::popup::key_input::focus::PopupNode;
+use crate::adapters::ui::popup::kinds::command_palette::COMMAND_PALETTE_POPUP_ID;
 use crate::plugin::PluginManager;
 use crate::state::MainViewState;
-use crate::state::focus_node::FocusNode;
+use crate::state::focusing::focus_node::FocusNode;
 use crate::view::main::MainView;
 use crate::webview::WebViewKeyEvent;
 
@@ -41,7 +41,7 @@ const PLUGIN_COMBO: &str = "ctrl+alt+y";
 /// 키를 받은 WebView 가 있는 창 하나.
 struct Window {
     state: MainViewState,
-    session: crate::runtime::engine_session::EngineSession,
+    session: crate::runtime::engine::engine_session::EngineSession,
     /// 제품 즉시 요청 처리(`dispatch_state_intents`)가 받는 App 서비스.
     core: crate::app::services::AppServices,
     mgr: Option<PluginManager>,

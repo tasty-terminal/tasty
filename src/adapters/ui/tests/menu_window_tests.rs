@@ -2,7 +2,7 @@
 
 use egui::{Id, Key};
 
-use super::menu_test_support::{
+use super::menus::menu_test_support::{
     AFTER, BACK_TAB, BEHIND, Ev, FILES, KINDS, Kind, PANE_SURFACES, SCREEN, Window, key,
 };
 use crate::intent::OpenRequest;
@@ -1162,7 +1162,7 @@ fn a_tools_menu_longer_than_the_window_is_drawn_in_the_room_it_was_measured_for(
     w.passes(2);
     w.open(Kind::Tools);
     w.passes(12);
-    let room = crate::adapters::ui::sidebar::tools::room(&w.ctx);
+    let room = crate::adapters::ui::chrome::sidebar::tools::room(&w.ctx);
     let outer = w.menu_box();
     assert!(
         (outer.top() - room.top()).abs() < 0.01,

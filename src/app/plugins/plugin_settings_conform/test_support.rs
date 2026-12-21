@@ -253,9 +253,9 @@ pub(crate) mod gui {
     /// `n` 을 `value` 로 둔 엔진.
     pub(crate) fn engine_with(
         value: PluginSettingValue,
-    ) -> crate::runtime::engine_session::EngineSession {
+    ) -> crate::runtime::engine::engine_session::EngineSession {
         let mut session =
-            crate::runtime::engine_session::EngineSession::new(80, 24, Arc::new(|| {}))
+            crate::runtime::engine::engine_session::EngineSession::new(80, 24, Arc::new(|| {}))
                 .expect("engine");
         session.runtime.settings = super::settings_with(value);
         session

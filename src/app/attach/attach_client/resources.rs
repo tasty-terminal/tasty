@@ -4,7 +4,7 @@ use super::mirror_objects::MirrorObjects;
 use crate::ipc::stream;
 use crate::ipc::stream::StreamTag;
 use crate::model::{EmptySurface, Workspace};
-use crate::runtime::engine_access::EngineMut;
+use crate::runtime::engine::engine_access::EngineMut;
 use serde_json::Value;
 use std::sync::Arc;
 use tasty_remote::client_session::{OutFrame, SharedFrameSender};
@@ -19,7 +19,7 @@ pub(super) fn make_mirror_surface(
     cols: usize,
     rows: usize,
     frame_tx: &SharedFrameSender,
-    terminals: &mut crate::runtime::terminal_store::TerminalStore,
+    terminals: &mut crate::runtime::terminals::terminal_store::TerminalStore,
     observe_output: bool,
 ) {
     let mut mirror = Terminal::new_detached(cols, rows);
@@ -111,7 +111,7 @@ pub(super) fn bind_mirror_input(
         reconnect.then(|| frame_tx.began_at()),
     );
 }
-impl crate::runtime::engine_access::EngineMut<'_> {
+impl crate::runtime::engine::engine_access::EngineMut<'_> {
     /// Remote placeholders materialize on the App side and never enter the local journal.
     pub(crate) fn reify_displayed_mirror_resources(&mut self, selected: &[u32]) {
         for id in selected {

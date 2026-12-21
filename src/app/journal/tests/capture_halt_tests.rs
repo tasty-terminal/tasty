@@ -14,7 +14,7 @@ pub(in crate::app::journal) fn bootstrapped() -> (
     let mut settings = crate::settings::Settings::default();
     crate::app::journal::test_shell::use_quiet_shell(&mut settings);
     let mut session = EngineSession::new_with_ids_and_settings(
-        crate::runtime::engine_session::EngineSessionSpec {
+        crate::runtime::engine::engine_session::EngineSessionSpec {
             cols: 80,
             rows: 24,
             waker: Arc::new(|| {}),

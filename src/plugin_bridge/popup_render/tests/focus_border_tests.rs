@@ -7,9 +7,11 @@
 
 use super::tests::{instance, layout_with_surface};
 use super::*;
-use crate::adapters::ui::popup::focus::PopupNode;
-use crate::adapters::ui::popup::occlusion::PopupKeyOwner;
-use crate::adapters::ui::popup::window_input_test_support::{WindowInput, surface_marks};
+use crate::adapters::ui::popup::key_input::focus::PopupNode;
+use crate::adapters::ui::popup::key_input::occlusion::PopupKeyOwner;
+use crate::adapters::ui::popup::key_input::window_input_test_support::{
+    WindowInput, surface_marks,
+};
 use crate::adapters::ui::popup::{PopupInstanceId, PopupInstances, PopupState};
 use crate::painted_test_support::Painted;
 use egui::Modifiers;
@@ -20,7 +22,7 @@ const SIZE: Vec2 = Vec2::new(1280.0, 900.0);
 /// plugin 팝업 1과, 있으면 host 팝업 X가 열린 장면.
 struct Scene {
     state: crate::state::RequestContext,
-    session: crate::runtime::engine_session::EngineSession,
+    session: crate::runtime::engine::engine_session::EngineSession,
     mgr: crate::plugin::PluginManager,
     ctx: Context,
     layout: LayoutContext,
@@ -519,7 +521,7 @@ fn a_collapsed_plugin_frame_shows_focus_with_its_inner_line_and_its_ring() {
         );
         seen.push((
             label,
-            crate::adapters::ui::popup::window_input_test_support::collapsed_marks(
+            crate::adapters::ui::popup::key_input::window_input_test_support::collapsed_marks(
                 &out, frame.rect,
             ),
         ));

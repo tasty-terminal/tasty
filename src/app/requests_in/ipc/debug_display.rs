@@ -3,7 +3,7 @@ use crate::app::display::Request;
 use crate::app::event::IpcCompletion;
 use crate::app::requests_in::ipc::IpcStep;
 use crate::ipc::server::IpcCommand;
-use crate::runtime::layout_stream::DisplayId;
+use crate::runtime::journaling::layout_stream::DisplayId;
 
 impl App {
     pub(super) fn debug_display(&mut self, cmd: &IpcCommand) -> IpcStep {

@@ -1,5 +1,5 @@
 //! Terminal input uses the existing application-list editor and settings switch.
-use crate::adapters::ui::icons;
+use crate::adapters::ui::chrome::icons;
 use crate::i18n::t;
 use crate::settings::Settings;
 use tasty_ui_widgets::{

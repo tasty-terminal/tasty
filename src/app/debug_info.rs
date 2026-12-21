@@ -7,7 +7,7 @@ use crate::state::MainViewState;
 
 pub fn collect(
     state: &MainViewState,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     gpu: Option<&GpuState>,
     ime_active: bool,
 ) -> Value {
@@ -73,7 +73,7 @@ pub fn collect(
     ] {
         info.insert(
             key.into(),
-            json!(crate::adapters::ui::bay::sidebar_width(
+            json!(crate::adapters::ui::chrome::bay::sidebar_width(
                 &state.bay_layout,
                 side
             )),
@@ -115,9 +115,9 @@ mod tests {
         assert_eq!(info["right_sidebar_width"], 0.0);
         assert!(info.get("sidebar_width").is_none() && info.get("sidebar_side").is_none());
 
-        let mut bars = crate::adapters::ui::bars::sidebar_on("right");
+        let mut bars = crate::adapters::ui::chrome::bars::sidebar_on("right");
         bars.right.width = "wide".to_string();
-        state.settle_bay_layout(&crate::adapters::ui::bay::with_bars(&bars));
+        state.settle_bay_layout(&crate::adapters::ui::chrome::bay::with_bars(&bars));
         let info = super::collect(&state, &engine, None, false);
         assert_eq!(info["left_sidebar_width"], 0.0);
         assert_eq!(info["right_sidebar_width"], 256.0);
@@ -125,12 +125,12 @@ mod tests {
         // 두 사이드바는 따로 읽히고, 오른쪽만 접으면 오른쪽만 0이다.
         bars.left.on = true;
         bars.left.width = "narrow".to_string();
-        state.settle_bay_layout(&crate::adapters::ui::bay::with_bars(&bars));
+        state.settle_bay_layout(&crate::adapters::ui::chrome::bay::with_bars(&bars));
         let info = super::collect(&state, &engine, None, false);
         assert_eq!(info["left_sidebar_width"], 176.0);
         assert_eq!(info["right_sidebar_width"], 256.0);
         state.sidebar_visible[1] = false;
-        state.settle_bay_layout(&crate::adapters::ui::bay::with_bars(&bars));
+        state.settle_bay_layout(&crate::adapters::ui::chrome::bay::with_bars(&bars));
         let info = super::collect(&state, &engine, None, false);
         assert_eq!(info["left_sidebar_width"], 176.0);
         assert_eq!(info["right_sidebar_width"], 0.0);
@@ -150,7 +150,7 @@ mod tests {
 
         settings.bars.top.on = true;
         settings.bars.bottom.on = true;
-        let band = f64::from(crate::adapters::ui::bay::band_thickness(&settings).value());
+        let band = f64::from(crate::adapters::ui::chrome::bay::band_thickness(&settings).value());
         state.settle_bay_layout(&settings);
         let info = super::collect(&state, &engine, None, false);
         assert_eq!(info["top_bar_height"], band);

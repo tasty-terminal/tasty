@@ -18,7 +18,7 @@ use tasty_ui_widgets::{
 };
 
 use super::remote_transfer::row_separator;
-use crate::adapters::ui::icons;
+use crate::adapters::ui::chrome::icons;
 use crate::i18n::{t, t_fmt};
 use crate::settings::Settings;
 

@@ -14,7 +14,7 @@ impl RequestContext {
         &mut self,
         surface_exists: impl Fn(u32) -> bool,
     ) -> Vec<PendingHostEvent> {
-        use crate::state::key_focus_exits::KeyFocusMove;
+        use crate::state::focusing::key_focus_exits::KeyFocusMove;
         self.take_key_focus_moves()
             .into_iter()
             .filter_map(|m| match m {

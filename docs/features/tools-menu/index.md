@@ -3,7 +3,7 @@
 - **Status**: Implemented
 - **주체**: 로컬 사용자 (원격 접속 사용자는 mirror 로 봄)
 - **설계**: 없음
-- **코드**: `src/adapters/ui/tools_menu.rs`, `src/adapters/ui/sidebar/tools.rs`
+- **코드**: `src/adapters/ui/menus/tools_menu.rs`, `src/adapters/ui/chrome/sidebar/tools.rs`
 - **화면**: [아래 절](#화면)
 
 ## 목적
@@ -89,11 +89,11 @@
 
 ## 구현
 
-- `src/adapters/ui/tools_menu.rs` — `BUILTIN_TOOLS`, `draw_tools_menu`, `run_tool`(입력 시점 대상으로 실행하거나 초안에 걸어 둔다), `invoke_tool_on`, `run_deferred_tools`, `measure`.
+- `src/adapters/ui/menus/tools_menu.rs` — `BUILTIN_TOOLS`, `draw_tools_menu`, `run_tool`(입력 시점 대상으로 실행하거나 초안에 걸어 둔다), `invoke_tool_on`, `run_deferred_tools`, `measure`.
 - `crates/tasty-ui-widgets/src/menu_body.rs` — 메뉴 본문(`MenuBody::tools`). 크기 계산, 행, 스크롤, 고른 항목, 포인터 처리를 [우클릭 메뉴](../../dev-guide/context-menu.md#tasty가-직접-그리는-메뉴)와 함께 쓴다. 갤러리 예제도 같은 함수를 부른다.
-- `src/adapters/ui/menu_keys.rs` — 두 메뉴의 키 바인딩. 판정한 누름만 본문에 넘긴다.
+- `src/adapters/ui/menus/menu_keys.rs` — 두 메뉴의 키 바인딩. 판정한 누름만 본문에 넘긴다.
 - `src/state/attach_pending/deferred.rs` — 생성 대기 초안에 건 명령의 보관과 정산(`DeferredCommands`), 명령 대상(`CommandSurfaceTarget`).
-- `src/adapters/ui/sidebar/tools.rs` — `open_tools_menu` (도구 버튼 → 메뉴 popup). 열기 전에 `measure_on_open`으로 크기를 재고, 그리는 동안에도 매 프레임 다시 재어 플러그인 항목 변화를 따른다. 고른 항목은 자리가 아니라 도구의 이름(내장은 `label_key`, 플러그인은 `ToolItem::key`)으로 이어 간다.
+- `src/adapters/ui/chrome/sidebar/tools.rs` — `open_tools_menu` (도구 버튼 → 메뉴 popup). 열기 전에 `measure_on_open`으로 크기를 재고, 그리는 동안에도 매 프레임 다시 재어 플러그인 항목 변화를 따른다. 고른 항목은 자리가 아니라 도구의 이름(내장은 `label_key`, 플러그인은 `ToolItem::key`)으로 이어 간다.
 - 플러그인 항목: `MainViewState::tool_registry` (plugin `[[contributes.tool]]` 동기화).
 
 ## 화면

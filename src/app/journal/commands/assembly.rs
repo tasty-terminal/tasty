@@ -33,7 +33,7 @@ impl JournalApplication {
             binding,
             target_pane,
             scope,
-            shell: crate::runtime::journal_product::ShellRecipe {
+            shell: crate::runtime::journaling::journal_product::ShellRecipe {
                 executable: shell.shell,
                 arguments: shell.args,
                 environment: shell.envs,

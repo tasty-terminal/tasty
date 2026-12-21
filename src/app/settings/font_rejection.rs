@@ -4,7 +4,9 @@
 
 use std::collections::HashSet;
 
-use crate::adapters::ui::font_judge::{RejectedValue, judge_saved_fonts, saved_font_targets};
+use crate::adapters::ui::fonts::font_judge::{
+    RejectedValue, judge_saved_fonts, saved_font_targets,
+};
 use crate::intent::{IntentOrigin, UserSource};
 use crate::settings::AppearanceSettings;
 
@@ -90,7 +92,7 @@ fn is_settings_save(origin: &IntentOrigin) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::adapters::ui::font_judge::fixtures::{
+    use crate::adapters::ui::fonts::font_judge::fixtures::{
         VALID, negative_height, not_a_font, without_table,
     };
     use crate::intent::AgentSource;

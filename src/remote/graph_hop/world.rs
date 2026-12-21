@@ -1,7 +1,7 @@
 //! The server traverses relationships across windows, retaining evidence from each owning engine.
 use crate::{
     core::state::child_liveness::ChildLiveness,
-    runtime::{child_terminal::Relations, engine_access::EngineRef},
+    runtime::{engine::engine_access::EngineRef, terminals::child_terminal::Relations},
 };
 use std::collections::{HashMap, HashSet};
 #[derive(Default)]

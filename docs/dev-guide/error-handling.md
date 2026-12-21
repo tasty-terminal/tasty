@@ -245,7 +245,7 @@ plugin 이 `host.call(...)` 로 호스트를 부르다 실패했을 때 그 실�
 
 죽은 surface 에 훅이 도착하는 것 자체는 close 순서 때문에 가능하다 — 닫기가
 확정되면 호스트가 surface 와 터미널을 먼저 엔진에서 떼고(`ResourceRetirement::capture`) 그 다음 PTY 를
-회수하므로(`src/runtime/resource_retirement.rs`), PTY 사망 뒤에 도착하는 훅은 이미 없는
+회수하므로(`src/runtime/journaling/resource_retirement.rs`), PTY 사망 뒤에 도착하는 훅은 이미 없는
 surface 를 가리킨다.
 
 호출 실패가 드물어도 뒤따르는 로컬 정리는 필요하다. 훅 명령은 `|| true`로 감싸져

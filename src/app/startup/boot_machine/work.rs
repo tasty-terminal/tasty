@@ -7,7 +7,7 @@ use crate::app::services::AppServices;
 use crate::app::startup::window_lifecycle::FirstBootEngine;
 use crate::app::{journal::JournalApplication, settings::settings_change};
 use crate::ipc::request_scope::RequestOutputs;
-use crate::runtime::engine_session::{EngineId, EngineSession};
+use crate::runtime::engine::engine_session::{EngineId, EngineSession};
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::Instant;
 

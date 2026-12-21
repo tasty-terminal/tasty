@@ -5,8 +5,8 @@
 
 use super::edit_key::EditBindings;
 use super::key_level::{KeyLevel, PathLevels};
-use crate::adapters::ui::popup::focus::PopupNode;
-use crate::adapters::ui::popup::keys::{BasicKey, consumes_key};
+use crate::adapters::ui::popup::key_input::focus::PopupNode;
+use crate::adapters::ui::popup::key_input::keys::{BasicKey, consumes_key};
 use crate::adapters::ui::popup::{PopupEscape, PopupInstanceId, PopupKeyboard};
 
 /// egui surface(explorer·workflow graph) 내용이 조상 바인딩에 양보하는지. 겹침 측정(키 경로 시험의

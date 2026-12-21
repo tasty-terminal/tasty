@@ -97,7 +97,7 @@ pub(crate) struct Query {
     pub workspace: u32,
     pub admitted: std::time::Instant,
     pub epoch: ConnectionEpoch,
-    pub target: crate::runtime::surface_binding::SurfaceBinding,
+    pub target: crate::runtime::surfaces::surface_binding::SurfaceBinding,
 }
 #[derive(Default)]
 pub(crate) struct AttachPending {

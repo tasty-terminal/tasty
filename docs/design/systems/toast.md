@@ -1,6 +1,6 @@
 # 토스트 시스템
 
-Toast는 “복사됨”, “저장됨”처럼 사용자 조작의 결과를 잠깐 표시한 뒤 사라지는 알림이다. `PopupManager` 가 아니라 별도 `ToastManager`(`src/adapters/ui/toast.rs`)로 관리된다. 용어 구분은 [concepts/ubiquitous-language](../../concepts/ubiquitous-language.md).
+Toast는 “복사됨”, “저장됨”처럼 사용자 조작의 결과를 잠깐 표시한 뒤 사라지는 알림이다. `PopupManager` 가 아니라 별도 `ToastManager`(`src/adapters/ui/notices/toast.rs`)로 관리된다. 용어 구분은 [concepts/ubiquitous-language](../../concepts/ubiquitous-language.md).
 
 ## Popup 과의 차이
 
@@ -177,7 +177,7 @@ Metal이 카드를 표시하기 전에 WebKit이 마스크를 바꾸면 창 배�
 - `toast_fade_alpha(age, lifetime, reduced_motion)` — 페이드 곡선. `Duration` 둘만 받아
   어떤 상태 타입도 안 본다.
 
-**상태**는 `src/adapters/ui/toast.rs` 에 남는다 — host 를 봐야 하는 것들이다.
+**상태**는 `src/adapters/ui/notices/toast.rs` 에 남는다 — host 를 봐야 하는 것들이다.
 
 - `ToastKind` — Info / Success / Warning / Error. 정본은
   `crates/tasty-type-appearance/src/toast_kind.rs` 이고 여기는 재수출이다.

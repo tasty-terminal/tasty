@@ -60,7 +60,7 @@ fn refused(e: RemoteAllowError) -> Outcome {
 }
 
 pub(crate) fn handle_html_remote_allow(
-    engine: &crate::runtime::engine_access::EngineRef<'_>,
+    engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
     id: Value,
     params: &Value,
 ) -> JsonRpcResponse {

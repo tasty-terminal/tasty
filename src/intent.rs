@@ -98,7 +98,7 @@ pub enum SavedRowAction {
 pub enum Intent {
     #[cfg(feature = "gui")]
     MouseCaptureHint {
-        target: crate::runtime::surface_binding::SurfaceBinding,
+        target: crate::runtime::surfaces::surface_binding::SurfaceBinding,
         foreground_generation: u64,
         view: std::sync::Weak<()>,
     },
@@ -330,7 +330,7 @@ pub enum UiIntent {
     TogglePopup(OpenRequest),
     #[cfg(feature = "gui")]
     RequestFileStep {
-        target: crate::runtime::surface_binding::SurfaceBinding,
+        target: crate::runtime::surfaces::surface_binding::SurfaceBinding,
         kind: String,
         forward: bool,
     },
@@ -338,7 +338,7 @@ pub enum UiIntent {
     /// 처리 시점에 같은 세대·kind 가 아니면 버린다(닫기·변환 뒤 다른 대상에 보내지 않는다).
     #[cfg(feature = "gui")]
     RequestSurfaceRefresh {
-        target: crate::runtime::surface_binding::SurfaceBinding,
+        target: crate::runtime::surfaces::surface_binding::SurfaceBinding,
         kind: String,
         trigger: RefreshTrigger,
     },
@@ -346,7 +346,7 @@ pub enum UiIntent {
     /// 그 surface 로 `surface.zoom_requested` 를 낸다. 대상·kind 고정과 처리 시점 확인은 새로고침 요청과 같다.
     #[cfg(feature = "gui")]
     RequestSurfaceZoom {
-        target: crate::runtime::surface_binding::SurfaceBinding,
+        target: crate::runtime::surfaces::surface_binding::SurfaceBinding,
         kind: String,
         change: crate::app::engine_action::ZoomChange,
         trigger: RefreshTrigger,
@@ -534,7 +534,7 @@ pub struct OpenRequest {
     pub focus: bool,
     /// 이 인스턴스를 연 부모 팝업. 부모가 닫히면 함께 닫힌다.
     #[cfg(feature = "gui")]
-    pub(crate) parent: Option<crate::adapters::ui::popup::focus::PopupNode>,
+    pub(crate) parent: Option<crate::adapters::ui::popup::key_input::focus::PopupNode>,
     /// 인스턴스 데이터. 새 인스턴스를 열거나 다시 열 때 이 값으로 채운다.
     #[cfg(feature = "gui")]
     pub payload: crate::adapters::ui::popup::PayloadSlot,
@@ -584,7 +584,7 @@ impl OpenRequest {
 
     /// 연 plugin 팝업을 적는다. 피커가 그 팝업과 함께 펼쳐지고 접힌다.
     pub fn with_plugin_parent(mut self, parent: Option<u64>) -> Self {
-        self.parent = parent.map(crate::adapters::ui::popup::focus::PopupNode::Plugin);
+        self.parent = parent.map(crate::adapters::ui::popup::key_input::focus::PopupNode::Plugin);
         self
     }
 

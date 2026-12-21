@@ -23,9 +23,9 @@ capture spool file between the queued buffer and SQLite. The captured buffer, te
 serialization scratch and SQLite allocations can coexist; queue weights are not a hard process-RSS
 limit or a count of physical copies.
 
-The main implementations are `src/runtime/surface_capture.rs`,
+The main implementations are `src/runtime/surfaces/surface_capture.rs`,
 `crates/tasty-terminal/src/handle.rs`, `crates/tasty-terminal/src/disk_scrollback.rs`,
-`src/app/journal/capture.rs`, `src/runtime/journal_product/worker/capture.rs` and
+`src/app/journal/capture.rs`, `src/runtime/journaling/journal_product/worker/capture.rs` and
 `crates/tasty-event-store/src/payload.rs`. [Journal metrics](journal-metrics.md) distinguishes queue,
 execution, publication and actual SQL COMMIT timing. Worker execution excludes subsequent publication
 and maintenance; a complete capture round trip includes them. These overlapping intervals must not

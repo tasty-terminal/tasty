@@ -146,7 +146,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
     note(
         ui,
         theme,
-        "Like the body tab strip (src/adapters/ui/tab_bar/tab.rs), this spec draws every tab \
+        "Like the body tab strip (src/adapters/ui/chrome/tab_bar/tab.rs), this spec draws every tab \
          icon and the resting close in text-secondary, active or not; the close shows on the \
          active tab here (hover is left out of the static specimen).",
     );

@@ -1,5 +1,7 @@
 //! App owns scan workers and result channels; Views retain only presentation and request identity.
-use crate::adapters::ui::popup::port_scanner::{PortRowView, ScanSnapshot, SourceTag, format_addr};
+use crate::adapters::ui::popup::kinds::port_scanner::{
+    PortRowView, ScanSnapshot, SourceTag, format_addr,
+};
 use crate::view::ui::View;
 use std::collections::HashSet;
 use std::sync::{Weak, mpsc};

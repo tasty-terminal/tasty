@@ -291,7 +291,8 @@ fn a_desync_detaches_once_renews_the_stream_and_sums_later_notices() {
     sess.transport.frame_tx = tx;
     let mut plugin_manager: Option<crate::plugin::PluginManager> = None;
 
-    let read = |engine: &crate::runtime::engine_access::EngineRef<'_>, expect: Option<String>| {
+    let read = |engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
+                expect: Option<String>| {
         engine
             .runtime
             .terminals

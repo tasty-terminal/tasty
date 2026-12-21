@@ -3,7 +3,7 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::adapters::ui::popup::transfer::{TransferError, TransferErrorKind, TransferRow};
+use crate::adapters::ui::popup::kinds::transfer::{TransferError, TransferErrorKind, TransferRow};
 use crate::app::App;
 use crate::view::ui::View as _;
 
@@ -177,7 +177,7 @@ impl App {
         for m in msgs {
             for w in self.view.views.values_mut() {
                 if let Some(main) = w.as_main_mut()
-                    && let Some(row) = crate::adapters::ui::popup::transfer::progress_row_mut(
+                    && let Some(row) = crate::adapters::ui::popup::kinds::transfer::progress_row_mut(
                         &mut main.state,
                         m.id,
                     )
@@ -204,7 +204,7 @@ impl App {
             return;
         };
         if let Some(main) = self.view.views.get_mut(&wid).and_then(|w| w.as_main_mut()) {
-            crate::adapters::ui::popup::transfer::begin_progress_row(
+            crate::adapters::ui::popup::kinds::transfer::begin_progress_row(
                 &mut main.state,
                 TransferRow {
                     id: transfer_id,
@@ -333,7 +333,7 @@ impl App {
         }
         if let Some(main) = self.view.views.get_mut(&wid).and_then(|w| w.as_main_mut()) {
             if let Some((_, _, generation)) = target.surface {
-                crate::view::main::clipboard::dispatch_bound_paste(
+                crate::view::main::pointer::clipboard::dispatch_bound_paste(
                     main,
                     surface_id,
                     generation,
@@ -357,7 +357,10 @@ impl App {
         if let Some(wid) = wid
             && let Some(main) = self.view.views.get_mut(&wid).and_then(|w| w.as_main_mut())
         {
-            crate::adapters::ui::popup::transfer::finish_progress_row(&mut main.state, transfer_id);
+            crate::adapters::ui::popup::kinds::transfer::finish_progress_row(
+                &mut main.state,
+                transfer_id,
+            );
             main.mark_dirty();
         }
     }
@@ -374,7 +377,7 @@ impl App {
     ) {
         let surface_window = self.find_main_with_surface(surface_id);
         let wid = surface_window.or_else(|| self.find_main_with_workspace(mirror_ws_id));
-        let scope = crate::adapters::ui::popup::transfer::upload_error_scope(
+        let scope = crate::adapters::ui::popup::kinds::transfer::upload_error_scope(
             surface_id,
             surface_window.is_some(),
             mirror_ws_id,
@@ -391,7 +394,7 @@ impl App {
             return;
         };
         if let Some(main) = self.view.views.get_mut(&wid).and_then(|w| w.as_main_mut()) {
-            crate::adapters::ui::popup::transfer::push_error(
+            crate::adapters::ui::popup::kinds::transfer::push_error(
                 &mut main.state,
                 TransferError {
                     scope,

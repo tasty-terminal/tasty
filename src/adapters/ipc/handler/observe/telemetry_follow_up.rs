@@ -8,7 +8,7 @@ use std::sync::Mutex;
 
 use super::super::observe::telemetry::{self, TriggeredCap};
 use crate::app::services::AppServices;
-use crate::runtime::engine_access::EngineMut;
+use crate::runtime::engine::engine_access::EngineMut;
 use crate::state::RequestContext;
 
 /// RSS 자기 보고 하나.

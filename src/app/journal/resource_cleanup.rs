@@ -183,7 +183,7 @@ impl JournalApplication {
                 work,
             }) {
                 Ok(()) => {}
-                Err((crate::runtime::journal_product::SubmitError::Busy, request)) => {
+                Err((crate::runtime::journaling::journal_product::SubmitError::Busy, request)) => {
                     entry.queued = Some(request.work)
                 }
                 Err((error, _)) => {

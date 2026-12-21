@@ -2,7 +2,7 @@
 
 use crate::app::engine_action::EngineAction;
 use crate::model::{ExplorerPanel, ExplorerPreview, PhysicalRect};
-use crate::runtime::engine_session::EngineSession;
+use crate::runtime::engine::engine_session::EngineSession;
 use crate::state::RequestContext;
 use egui::{Event, Modifiers, PointerButton, pos2, vec2};
 use tasty_type_geometry::length::{LogicalPx, PhysicalPx};

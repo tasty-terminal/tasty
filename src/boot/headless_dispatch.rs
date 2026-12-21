@@ -6,14 +6,14 @@
 use crate::app::App;
 use crate::ipc::handler::pipeline::gate::GateProgress;
 use crate::ipc::server::send_response;
-use crate::runtime::engine_access::EngineMut;
+use crate::runtime::engine::engine_access::EngineMut;
 use crate::state::RequestContext;
 
 /// GUI와 같은 IPC 회차 예산을 사용한다. 요청이 만든 Intent는 응답 전에 적용한다.
 pub(crate) fn pump_ipc(
     app: &mut App,
     state: &mut RequestContext,
-    session: &mut crate::runtime::engine_session::EngineSession,
+    session: &mut crate::runtime::engine::engine_session::EngineSession,
 ) -> std::ops::ControlFlow<()> {
     if advance_request_gates(app, state, session).is_break() {
         return std::ops::ControlFlow::Break(());
@@ -54,7 +54,7 @@ pub(crate) fn pump_ipc(
 pub(crate) fn advance_request_gates(
     app: &mut App,
     state: &mut RequestContext,
-    session: &mut crate::runtime::engine_session::EngineSession,
+    session: &mut crate::runtime::engine::engine_session::EngineSession,
 ) -> std::ops::ControlFlow<()> {
     while let Some(gated) = app.gate_queue.pop_ready(&app.services) {
         match gated {
@@ -87,7 +87,7 @@ pub(crate) fn advance_request_gates(
 /// Tell the plugin host which surfaces admitted closes may retire (see the GUI counterpart).
 pub(crate) fn sync_closing_surfaces(
     app: &mut App,
-    session: &crate::runtime::engine_session::EngineSession,
+    session: &crate::runtime::engine::engine_session::EngineSession,
 ) {
     if let Some(plugins) = app.plugin_manager.as_mut() {
         plugins.set_closing_surfaces(app.journal.closing_surfaces(&[session]));
@@ -97,7 +97,7 @@ pub(crate) fn sync_closing_surfaces(
 fn dispatch_command(
     app: &mut App,
     state: &mut RequestContext,
-    session: &mut crate::runtime::engine_session::EngineSession,
+    session: &mut crate::runtime::engine::engine_session::EngineSession,
     cmd: crate::ipc::server::IpcCommand,
     mut progress: GateProgress,
     resumed: bool,
@@ -440,7 +440,7 @@ fn intercept_app_layer(
 #[cfg(debug_assertions)]
 fn intercept_debug_app_layer(
     app: &mut App,
-    engine: &crate::runtime::engine_access::EngineRef<'_>,
+    engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
     cmd: &crate::ipc::server::IpcCommand,
 ) -> Option<Intercepted> {
     let rpc_id = cmd.request.id.clone().unwrap_or(serde_json::Value::Null);
@@ -501,7 +501,7 @@ fn intercept_debug_app_layer(
 #[cfg(not(feature = "gui"))]
 fn forward_to_plugin_namespace(
     app: &mut App,
-    engine: &crate::runtime::engine_access::EngineRef<'_>,
+    engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
     caller: &crate::ipc::caller::CallerContext,
     cmd: &crate::ipc::server::IpcCommand,
 ) -> bool {
@@ -568,7 +568,7 @@ mod namespace_forward_tests {
         let mut app = crate::app::App::new_headless(waker.journal_waker(), None, None, None)
             .expect("headless app");
         let mut session =
-            crate::runtime::engine_session::EngineSession::new(80, 24, Arc::new(|| {}))
+            crate::runtime::engine::engine_session::EngineSession::new(80, 24, Arc::new(|| {}))
                 .expect("engine");
         let mut state = crate::state::RequestContext::new(
             &session.as_ref().read(),
@@ -670,7 +670,7 @@ mod app_layer_reply_tests {
             "writer 있는 구성이어야 한다"
         );
         let mut session =
-            crate::runtime::engine_session::EngineSession::new(80, 24, Arc::new(|| {}))
+            crate::runtime::engine::engine_session::EngineSession::new(80, 24, Arc::new(|| {}))
                 .expect("engine");
         let mut state = crate::state::RequestContext::new(
             &session.as_ref().read(),

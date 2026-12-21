@@ -3,7 +3,7 @@
 pub(crate) mod popup_activations;
 use super::window_port::{IntentOutbox, IpcWindow};
 #[cfg(feature = "gui")]
-use crate::runtime::engine_access::EngineRef;
+use crate::runtime::engine::engine_access::EngineRef;
 use crate::{core::CoreState, model::StructurePresentation};
 /// Inputs and deferred output for a single admission attempt. This value owns no window handle.
 pub(crate) struct GateScope {
@@ -199,7 +199,7 @@ impl RequestOutputs {
     #[cfg(feature = "gui")]
     pub(crate) fn apply_terminal_marks(
         &mut self,
-        engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+        engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>,
     ) {
         self.intents.apply_terminal_marks(engine);
     }
@@ -237,7 +237,7 @@ impl GateOutputs {
             }));
         #[cfg(feature = "gui")]
         for (record, belonging) in self.approvals {
-            crate::adapters::ui::popup::approval::enqueue_approval(
+            crate::adapters::ui::popup::kinds::approval::enqueue_approval(
                 state, engine, &record, belonging,
             );
         }

@@ -74,7 +74,7 @@ impl crate::app::App {
     /// mirror 대상 구조 변경이면 원격에 보낼 op다. 요청한 창의 View 선택과 client 설정으로 cwd 상속 원본을 싣는다.
     pub(crate) fn mirror_forward_op(
         &mut self,
-        id: crate::runtime::engine_session::EngineId,
+        id: crate::runtime::engine::engine_session::EngineId,
         intent: &DomainIntent,
     ) -> Option<tasty_ipc::stream::StructuralOp> {
         if let Some(context) = self.engines_mut().resolve(id) {

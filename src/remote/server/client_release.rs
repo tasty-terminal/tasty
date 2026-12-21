@@ -1,6 +1,6 @@
 //! 끊긴 attach client가 쥐고 있던 점유와 버퍼의 해제.
 use crate::core::attach::AttachClientId;
-use crate::runtime::engine_access::EngineMut;
+use crate::runtime::engine::engine_access::EngineMut;
 
 impl EngineMut<'_> {
     /// 끊긴 client의 점유와 연결별 버퍼를 놓는다. 메모리와 임시 파일만 해제하므로 구조 저널이 중단된 동안에도 부른다.

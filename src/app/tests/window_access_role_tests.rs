@@ -660,17 +660,22 @@ enum CloseRoute {
 
 impl CloseRoute {
     /// 이 창의 engine이 닫을 때 이 길로 가게 한다.
-    fn take(self, session: &mut crate::runtime::engine_session::EngineSession, stream: &str) {
+    fn take(
+        self,
+        session: &mut crate::runtime::engine::engine_session::EngineSession,
+        stream: &str,
+    ) {
         session.runtime.settings.general.restore_layout = self == Self::Preserve;
-        session.journal_binding =
-            (self != Self::Release).then(|| crate::runtime::journal_product::EngineBinding {
+        session.journal_binding = (self != Self::Release).then(|| {
+            crate::runtime::journaling::journal_product::EngineBinding {
                 journal_id: "journal".into(),
                 stream: stream.into(),
                 incarnation: 1,
                 runtime_epoch: 1,
                 published_cut: Some(1),
                 revision: Some(1),
-            });
+            }
+        });
     }
 }
 
@@ -693,10 +698,10 @@ fn close_composing_windows(route: CloseRoute) {
                 .get_mut(&id)
                 .and_then(|view| view.main_in_mut(RoleScope::Workspace))
                 .expect("a MainView");
-            crate::view::main::ime_events::tests::compose(
+            crate::view::main::keys::ime_events::tests::compose(
                 &mut main.state,
                 &session.borrow_mut().read(),
-                crate::state::input_destination::InputDestination::Terminal(surface),
+                crate::state::focusing::input_destination::InputDestination::Terminal(surface),
             );
             let start = ("ime.composition_start".to_owned(), u64::from(surface));
             if start_told {
@@ -789,7 +794,7 @@ fn closing_an_unbound_window_ends_its_composition_once() {
 /// 남아 그 조합을 끝내고, 그 뒤에는 쌓이지 않는다.
 #[test]
 fn closing_a_window_keeps_what_other_windows_have_not_seen() {
-    use crate::state::input_destination::InputDestination;
+    use crate::state::focusing::input_destination::InputDestination;
     if crate::test_support::rerun_alone(
         module_path!(),
         "closing_a_window_keeps_what_other_windows_have_not_seen",
@@ -810,7 +815,7 @@ fn closing_a_window_keeps_what_other_windows_have_not_seen() {
             };
             let view = app.view.views.get_mut(&id).expect("the window");
             let main = view.main_in_mut(RoleScope::Workspace).expect("a MainView");
-            crate::view::main::ime_events::tests::compose(
+            crate::view::main::keys::ime_events::tests::compose(
                 &mut main.state,
                 &session.borrow_mut().read(),
                 InputDestination::Terminal(surface),
@@ -843,7 +848,10 @@ fn closing_a_window_keeps_what_other_windows_have_not_seen() {
 }
 
 /// 창의 첫 surface와 그 engine.
-fn first_surface(app: &App, id: WindowId) -> (crate::runtime::engine_session::EngineId, u32) {
+fn first_surface(
+    app: &App,
+    id: WindowId,
+) -> (crate::runtime::engine::engine_session::EngineId, u32) {
     let engine = app.engines.of_window(id).expect("window engine");
     let core = app.engines.get(engine).expect("session").core;
     let workspace = core.workspace_at(0).expect("workspace");
@@ -888,10 +896,10 @@ fn closing_a_window_keeps_the_order_of_other_windows() {
                 session.runtime.pending_lifecycle_events.push(closed);
                 let view = app.view.views.get_mut(&id).expect("the window");
                 let main = view.main_in_mut(RoleScope::Workspace).expect("a MainView");
-                crate::view::main::ime_events::tests::compose(
+                crate::view::main::keys::ime_events::tests::compose(
                     &mut main.state,
                     &session.borrow_mut().read(),
-                    crate::state::input_destination::InputDestination::Terminal(surface),
+                    crate::state::focusing::input_destination::InputDestination::Terminal(surface),
                 );
                 tabs.push((engine, surface));
             }
@@ -1088,10 +1096,10 @@ fn closing_a_window_tells_a_composition_whose_surface_moved_away() {
         assert!(!session.core_state.has_surface(MOVED));
         let view = app.view.views.get_mut(&ids[0]).expect("the window");
         let main = view.main_in_mut(RoleScope::Workspace).expect("a MainView");
-        crate::view::main::ime_events::tests::compose(
+        crate::view::main::keys::ime_events::tests::compose(
             &mut main.state,
             &session.borrow_mut().read(),
-            crate::state::input_destination::InputDestination::Terminal(MOVED),
+            crate::state::focusing::input_destination::InputDestination::Terminal(MOVED),
         );
         app.request_close_window(ids[0], active);
         let expected = [
@@ -1132,8 +1140,8 @@ fn a_missing_cwd_refuses_a_new_plugin_window_but_not_the_open_one() {
             manifest,
         }]);
         let stub = manager.attach_caller_stub_for_test(PLUGIN);
-        let mut kind = crate::runtime::surface_registry::test_definition("viewer");
-        kind.source = crate::runtime::surface_registry::KindSource::Plugin(PLUGIN.into());
+        let mut kind = crate::runtime::surfaces::surface_registry::test_definition("viewer");
+        kind.source = crate::runtime::surfaces::surface_registry::KindSource::Plugin(PLUGIN.into());
         let (engine, _) = first_surface(app, ids[0]);
         let session = app.engines.session_mut(engine).expect("session");
         session.borrow_mut().runtime.surface_registry.register(kind);

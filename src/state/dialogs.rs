@@ -148,13 +148,13 @@ impl<T> std::ops::DerefMut for Queued<T> {
 /// 대화상자·팝업의 임시 상태. 새 항목은 RequestContext 최상위 대신 여기에 둔다.
 pub struct DialogState {
     #[cfg(feature = "gui")]
-    pub(crate) capture_queue: crate::adapters::ui::capture_queue::Panel,
+    pub(crate) capture_queue: crate::adapters::ui::overlays::capture_queue::Panel,
     #[cfg(feature = "gui")]
     pub(crate) plugin_window_requests: Vec<(String, String, bool)>,
     #[cfg(feature = "gui")]
-    pub(crate) surface_menus: crate::view::main::plugin_menu::Catalog,
+    pub(crate) surface_menus: crate::view::main::menus::plugin_menu::Catalog,
     #[cfg(feature = "gui")]
-    pub(crate) fallback_menu: Option<crate::adapters::ui::fallback_menu::Menu>,
+    pub(crate) fallback_menu: Option<crate::adapters::ui::menus::fallback_menu::Menu>,
     pub(crate) pending_native_menu: Option<PendingNativeMenu>,
     pub(crate) tab_drag: Option<TabDragState>,
     pub(crate) ws_drag: Option<WsDragState>,
@@ -178,20 +178,21 @@ pub struct DialogState {
     pub(crate) pending_preset_window_selection: Option<(tasty_presets::PresetKind, String)>,
     /// 프리셋 적용 팝업마다의 선택. 탭·pane 팝업이 함께 열릴 수 있어 종류별로 둔다.
     pub(crate) preset_picker_selection:
-        crate::adapters::ui::popup::preset_apply::PresetPickerSelection,
+        crate::adapters::ui::popup::kinds::preset_apply::PresetPickerSelection,
     /// 복사 모드 진입 요청. 후속 단축키 처리에서 포커스를 확인한다.
     pub(crate) pending_enter_copy_mode: bool,
     /// 워크스페이스 프리셋 적용 대상 카테고리. 적용할 때 소비하고 닫을 때 지운다.
     pub(crate) preset_apply_target_category: Option<crate::model::WorkspaceCategoryId>,
     /// 탭·pane 프리셋 적용 대상. 팝업마다 열 때 정하고 그 팝업이 닫힐 때 지운다.
     #[cfg(feature = "gui")]
-    pub(crate) preset_apply_targets: crate::adapters::ui::popup::preset_apply::PresetApplyTargets,
+    pub(crate) preset_apply_targets:
+        crate::adapters::ui::popup::kinds::preset_apply::PresetApplyTargets,
     /// 이 창에 보이는 저장된 원격 행 연결 팝업. 매 프레임 활성 workspace 에 맞춰 연다.
-    pub(crate) remote_row_popup: crate::adapters::ui::popup::remote_row::RemoteRowPopupState,
+    pub(crate) remote_row_popup: crate::adapters::ui::popup::kinds::remote_row::RemoteRowPopupState,
     /// 실행하기로 확인한 변경된 Lua 스크립트. 확인 팝업이 닫힐 때 옮기고 App이 프레임 시작에 처리한다.
     pub(crate) approved_script: Option<PendingScriptConfirm>,
     /// "다운로드 후 실행" 대화상자·큰 파일 확인과 이 창에서 시작한 다운로드.
-    pub(crate) download_run: crate::adapters::ui::popup::download_run::DownloadRunState,
+    pub(crate) download_run: crate::adapters::ui::popup::kinds::download_run::DownloadRunState,
 }
 
 /// 변경된 Lua 소스를 실행하기 전 사용자 확인에 사용하는 상태.
@@ -597,11 +598,11 @@ pub enum RenameTarget {
     ExplorerEntry {
         surface_id: u32,
         path: std::path::PathBuf,
-        binding: crate::runtime::surface_binding::SurfaceBinding,
+        binding: crate::runtime::surfaces::surface_binding::SurfaceBinding,
     },
     /// 확인할 때까지 처음 선택한 explorer 세대를 고정한다.
     ExplorerAddFavorite {
-        binding: crate::runtime::surface_binding::SurfaceBinding,
+        binding: crate::runtime::surfaces::surface_binding::SurfaceBinding,
         path: std::path::PathBuf,
     },
     NewCategory,

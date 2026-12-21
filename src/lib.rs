@@ -73,8 +73,8 @@ use tasty_terminal as terminal;
 pub use tasty_themes as theme;
 pub use tasty_utils::path as paths;
 
-pub(crate) use crate::runtime::output_observer;
-pub(crate) use crate::runtime::surface_registry::meta as surface_meta;
+pub(crate) use crate::runtime::surfaces::surface_registry::meta as surface_meta;
+pub(crate) use crate::runtime::terminals::output_observer;
 pub(crate) use adapters::cli;
 pub(crate) use adapters::ipc;
 pub(crate) use adapters::plugin;

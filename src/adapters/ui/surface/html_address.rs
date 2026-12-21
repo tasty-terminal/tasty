@@ -77,7 +77,7 @@ pub(crate) struct HtmlAddressSource<'a> {
     pub home: Option<&'a Path>,
     /// mirror workspace의 html leaf. 수신 모델이 없는 placeholder에는 띠를 숨긴다.
     pub mirror: bool,
-    pub received: Option<&'a crate::runtime::html_receive::ReceiveSnapshot>,
+    pub received: Option<&'a crate::runtime::surfaces::html_receive::ReceiveSnapshot>,
     /// 주소 칸 끝 원격 콘텐츠 표지. 원격 안내가 화면에 있으면 호출자가 `None`을 넣는다.
     pub remote_marker: Option<tasty_ui_widgets::HtmlRemoteMarkerKind>,
     /// 화면 문서가 `http(s)` 페이지다. allowed 표지 툴팁이 페이지 문구를 쓴다.

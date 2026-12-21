@@ -1,5 +1,5 @@
 //! Received-design size decisions and page state; all transport effects remain App-owned.
-use crate::runtime::html_receive::{ReceiveAction, ReceiveActionKind, ReceiveSnapshot};
+use crate::runtime::surfaces::html_receive::{ReceiveAction, ReceiveActionKind, ReceiveSnapshot};
 use tasty_type_appearance::theme::Theme;
 
 use tasty_ui_widgets::{

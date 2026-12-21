@@ -1,7 +1,7 @@
 //! Creation inputs are fixed only after the original key misses. Factories run after effect commit.
 use super::*;
-use crate::runtime::journal_product::{EngineBinding, PreparationInput, ShellRecipe};
-use crate::runtime::pending_submit::ChildInput;
+use crate::runtime::journaling::journal_product::{EngineBinding, PreparationInput, ShellRecipe};
+use crate::runtime::terminals::pending_submit::ChildInput;
 use tasty_core::{CreationDestination, CreationPlan, IdKind, SurfaceSpec};
 
 pub(super) struct Request {
@@ -84,7 +84,7 @@ impl Request {
         let category = 0;
         let shell = crate::core::state::ShellConfig::from_settings(&session.runtime.settings);
         let display_index = core.workspaces().len();
-        let tab_name = crate::runtime::surface_registry::new_tab_name(
+        let tab_name = crate::runtime::surfaces::surface_registry::new_tab_name(
             &session.runtime.surface_registry,
             kind,
             cwd.as_deref(),
@@ -205,7 +205,7 @@ impl Request {
                     .as_mut()
                     .ok_or_else(|| bad("adoption input missing".into()))?;
                 input.shell = None;
-                input.adopt = Some(crate::runtime::journal_product::AdoptRecipe {
+                input.adopt = Some(crate::runtime::journaling::journal_product::AdoptRecipe {
                     pty_id: pty,
                     resource_generation: owner.generation().value(),
                     runtime_epoch: result.binding.runtime_epoch,
@@ -649,7 +649,7 @@ impl JournalApplication {
                     Work::PutPowerOn(
                         input,
                         resource.plan.surface.id,
-                        crate::runtime::surface_capture::RestoreLookup::of(session),
+                        crate::runtime::surfaces::surface_capture::RestoreLookup::of(session),
                     )
                 } else {
                     work

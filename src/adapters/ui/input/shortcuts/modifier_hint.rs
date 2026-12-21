@@ -206,7 +206,7 @@ fn build_hint_sections_for(
     let tab_combo = Combo::parse_modifiers(&kb.tab_switch_modifier);
     let ws_combo = Combo::parse_modifiers(&kb.workspace_switch_modifier);
     let cat_combo = Combo::parse_modifiers(&kb.category_switch_modifier);
-    // 클릭 판정(src/view/main/mouse.rs)과 같은 변환으로 실제 클릭 키의 토큰 조합을 구한다. macOS의 alt는 Option 줄이다.
+    // 클릭 판정(src/view/main/pointer/mouse.rs)과 같은 변환으로 실제 클릭 키의 토큰 조합을 구한다. macOS의 alt는 Option 줄이다.
     let link_combo =
         tasty_key_match::link_click_combo_for(LinkModifier::parse(link_click_modifier), macos);
     for sec in &mut sections {

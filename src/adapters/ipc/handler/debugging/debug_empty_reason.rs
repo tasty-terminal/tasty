@@ -6,7 +6,7 @@ use serde_json::json;
 use tasty_ipc::protocol::JsonRpcResponse;
 
 use crate::model::{EmptyCause, EmptyReason, EmptySurface};
-use crate::runtime::engine_access::EngineMut;
+use crate::runtime::engine::engine_access::EngineMut;
 
 /// `debug.surface.set_empty_reason` — `{ surface_id, cause, plugin_id, plugin_name }`. 대상이 빈 자리
 /// (`EmptySurface`)일 때만 사유를 채운다. 빈 자리를 새로 만들지 않으며, 사유는 저장되지 않는다.
@@ -72,7 +72,7 @@ mod tests {
     const WAIT: u32 = 12;
     const SLOT: u32 = 13;
 
-    fn engine_with_slots() -> crate::runtime::engine_session::EngineSession {
+    fn engine_with_slots() -> crate::runtime::engine::engine_session::EngineSession {
         let mut events = vec![
             E::CategoryCreated {
                 id: 0,
@@ -115,22 +115,24 @@ mod tests {
         );
         session.install_surface_object(
             SLOT,
-            Box::new(crate::runtime::surface_restorer::JournalPlaceholder {
-                id: SLOT,
-                kind: "markdown".into(),
-                data: None,
-                creation_seed: None,
-                activation: None,
-                attempts: 0,
-                failure: None,
-                recovery_blocked: false,
-            }),
+            Box::new(
+                crate::runtime::surfaces::surface_restorer::JournalPlaceholder {
+                    id: SLOT,
+                    kind: "markdown".into(),
+                    data: None,
+                    creation_seed: None,
+                    activation: None,
+                    attempts: 0,
+                    failure: None,
+                    recovery_blocked: false,
+                },
+            ),
         );
         session
     }
 
     fn set(
-        session: &mut crate::runtime::engine_session::EngineSession,
+        session: &mut crate::runtime::engine::engine_session::EngineSession,
         params: serde_json::Value,
     ) -> tasty_ipc::protocol::JsonRpcResponse {
         let mut engine = session.borrow_mut();
@@ -147,7 +149,7 @@ mod tests {
     }
 
     fn reason_of(
-        session: &crate::runtime::engine_session::EngineSession,
+        session: &crate::runtime::engine::engine_session::EngineSession,
         id: u32,
     ) -> Option<crate::model::EmptyReason> {
         session
@@ -218,7 +220,7 @@ mod tests {
     #[test]
     fn a_debug_reason_is_not_saved() {
         let mut session = engine_with_slots();
-        let before = crate::runtime::surface_capture::capture(&session).expect("capture");
+        let before = crate::runtime::surfaces::surface_capture::capture(&session).expect("capture");
         assert!(
             set(&mut session, params(WAIT, "plugin_disabled"))
                 .error
@@ -229,8 +231,8 @@ mod tests {
                 .error
                 .is_none()
         );
-        let after = crate::runtime::surface_capture::capture(&session).expect("capture");
-        let bytes = |c: &[crate::runtime::surface_capture::CapturedSurface]| {
+        let after = crate::runtime::surfaces::surface_capture::capture(&session).expect("capture");
+        let bytes = |c: &[crate::runtime::surfaces::surface_capture::CapturedSurface]| {
             c.iter()
                 .map(|s| (s.surface, s.bytes.clone()))
                 .collect::<Vec<_>>()

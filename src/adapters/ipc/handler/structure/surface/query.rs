@@ -1,7 +1,7 @@
 use serde_json::json;
 
 use crate::adapters::ipc::handler::pipeline::params::{self, p_try};
-use crate::runtime::engine_access::EngineRef;
+use crate::runtime::engine::engine_access::EngineRef;
 use tasty_ipc::protocol::JsonRpcResponse;
 
 use super::require_surface_id;
@@ -139,7 +139,7 @@ fn mouse_tracking_report(
     hard_occupied: bool,
     capture_disabled: bool,
 ) -> serde_json::Value {
-    let effective = crate::state::mouse::effective_click_tracking_decision(
+    let effective = crate::state::pointer::mouse::effective_click_tracking_decision(
         hard_occupied,
         capture_disabled,
         terminal_mode,
@@ -476,7 +476,7 @@ mod tests {
     fn a_mirror_reports_the_pushed_name_without_a_pid() {
         let (_, mut session) = crate::state::tests::test_state();
         let mut e = session.borrow_mut();
-        let ask = |e: &crate::runtime::engine_access::EngineMut<'_>| {
+        let ask = |e: &crate::runtime::engine::engine_access::EngineMut<'_>| {
             handle_foreground_process(&e.as_ref(), json!(1), &json!({ "surface_id": 4242 }))
                 .result
                 .expect("success")

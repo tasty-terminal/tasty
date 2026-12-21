@@ -280,7 +280,7 @@ mirror 워크스페이스는 "통째로 원격" 인 원격 워크스페이스의
 
 - **점유 상속 (필수 불변식)**: forward 로 원격에 **새로 생긴 터미널은 그 workspace 의 hard 점유를 상속**한다("workspace 전체가 remote" 유지 — docs/dev-guide/attach-behavior.md 은 점유가 surface 생성 방식과 무관함을 못박는다).
   점유는 attach 시점 멤버 스냅샷으로 끝나는 게 아니라, 구조 변경으로 늘어난 멤버까지 확장돼야 한다.
-  서버의 구조 관측(`src/runtime/structure_observation.rs`)이 그 workspace 에서 준비된 새 터미널을 `OccupancyRegistry::add_workspace_member` 로 `surface_locks`(→`is_hard_occupied`: 서버 입력차단·resize sweep skip·readonly) + `surface_to_workspace`(→`feed_attached_workspace_input`/`apply_attached_workspace_resize` 의 holder 검증)에 같은 holder 로 등록한다.
+  서버의 구조 관측(`src/runtime/journaling/structure_observation.rs`)이 그 workspace 에서 준비된 새 터미널을 `OccupancyRegistry::add_workspace_member` 로 `surface_locks`(→`is_hard_occupied`: 서버 입력차단·resize sweep skip·readonly) + `surface_to_workspace`(→`feed_attached_workspace_input`/`apply_attached_workspace_resize` 의 holder 검증)에 같은 holder 로 등록한다.
   이 등록이 빠지면 새 surface 가 비점유로 남아 (1) host 창 sweep 이 자기 grid 로 되돌리는 레터박스 (2) 점유 미표시 (3) client 입력·resize 거부가 발생한다.
   - 생성도 점유 차단 대상이다. `tasty claude/codex spawn`은 `terminal.spawn` →
     구조 journal(`src/app/journal/commands/child.rs`)로 탭을 만든다. 로컬 호출로 생성한 직후
@@ -345,7 +345,7 @@ move-surface 는 **source/target 이 같은 mirror workspace 안에 있을 때�
 
 ### 저장된 원격 행의 메뉴와 닫기
 
-저장된 원격 행의 우클릭 메뉴는 일반 workspace 메뉴 끝에 연결 묶음과 닫기 묶음을 둔다(`src/view/main/saved_row_menu.rs`). 카테고리가 꺼져 있어도 열린다. 켜짐 규칙과 문구 키는 갤러리 표본과 같은 `tasty_ui_widgets::remote_row_menu`가 정한다. 할 수 없는 항목은 숨기지 않고 끈다.
+저장된 원격 행의 우클릭 메뉴는 일반 workspace 메뉴 끝에 연결 묶음과 닫기 묶음을 둔다(`src/view/main/menus/saved_row_menu.rs`). 카테고리가 꺼져 있어도 열린다. 켜짐 규칙과 문구 키는 갤러리 표본과 같은 `tasty_ui_widgets::remote_row_menu`가 정한다. 할 수 없는 항목은 숨기지 않고 끈다.
 
 | 항목 | 켜지는 상태 | 동작 |
 |---|---|---|
@@ -356,7 +356,7 @@ move-surface 는 **source/target 이 같은 mirror workspace 안에 있을 때�
 
 - 행의 상태는 App이 engine마다 싣는 `remote.row_states`를 읽는다(`EngineRead::remote_row_state`). 세션 단계가 `Connected`여도 손실 뒤 재동기화(Resync)로 소켓을 놓은 동안은 재연결 중으로 본다.
 - `close_workspace` 단축키를 저장된 원격 행에서 누르면 로컬에서 닫기와 같다(`state::layout::workspace::close_workspace_at`).
-- **원격 닫기 확인**(`src/adapters/ui/popup/confirm_close_remote.rs`): Window 범위, scrim 가운데, 폭 `info-modal-width`(440)다. 경고 글리프와 제목(행 이름), 본문(프로필), Cancel(기본 포커스)과 위험 버튼을 그린다. Esc·Cancel 은 닫기만 하고 아무것도 보내지 않으며, 바깥 클릭으로는 닫히지 않는다. 콘텐츠는 갤러리와 같은 `tasty_ui_widgets::close_remote_confirm`이다.
+- **원격 닫기 확인**(`src/adapters/ui/popup/kinds/confirm_close_remote.rs`): Window 범위, scrim 가운데, 폭 `info-modal-width`(440)다. 경고 글리프와 제목(행 이름), 본문(프로필), Cancel(기본 포커스)과 위험 버튼을 그린다. Esc·Cancel 은 닫기만 하고 아무것도 보내지 않으며, 바깥 클릭으로는 닫히지 않는다. 콘텐츠는 갤러리와 같은 `tasty_ui_widgets::close_remote_confirm`이다.
 - 사용자가 보낸 구조 요청이 저장된 원격 행을 비우면(workspace 닫기, 또는 지우는 surface가 그 workspace의 전부인 탭·pane·surface 닫기) dispatch가 요청을 보내지 않고 같은 확인을 연다(`workspace_close::saved_row_close`). 마지막 탭·pane 닫기에서 열리면 본문 앞에 `remote.row.close_remote.last` 한 줄을 더한다. 확인하면 담아 둔 요청을 이 팝업 출처(`UserSource::Menu("confirm_close_remote")`)로 다시 보내고, dispatch는 그 출처를 다시 묻지 않는다. 에이전트 요청(IPC `workspace.close` 등)은 묻지 않고 서버로 보낸다.
 - 명령 팔레트·단축키의 서피스 닫기는 mirror 구조 요청(`Intent::ForwardMirror`의 `CloseSurface`)을 App에 바로 넘긴다. 그 surface가 저장된 원격 행의 마지막이면 dispatch가 원격에 보내기 전에 같은 확인을 열고(`workspace_close::forwarded_saved_row_close`), 확인하기 전에는 원격에 아무것도 보내지 않는다. 확인하면 같은 요청을 같은 로컬 포커스 후보와 함께 다시 보낸다. 이 경로의 탭·pane 닫기는 그 부모의 마지막이면 서버가 적용하지 않으므로 묻지 않는다.
 - 다른 곳(다른 client, 원격 Tasty)에서 원격 workspace가 닫히면 행은 남고 안내로 이유를 보인다. 메뉴의 Connect·Reconnect는 비활성이고, 연결 팝업의 버튼은 켜진 Close locally다(아래 "연결 팝업").
@@ -395,7 +395,7 @@ move-surface 는 **source/target 이 같은 mirror workspace 안에 있을 때�
 
 연결되지 않은 저장된 원격 행은 toast 대신 연결 팝업과 표지로 상태를 보인다. 재연결 시작·성공·포기는 toast 를 띄우지 않는다. 팝업 내용과 표지는 갤러리 "Saved remote workspace" 절과 같은 공용 위젯이다.
 
-- **연결 팝업**(`src/adapters/ui/popup/remote_row.rs`, 내용은 `tasty_ui_widgets::remote_row_popup`): 행이 연결되지 않은 동안 그 workspace 범위로 workspace 영역 가운데에 뜨고, 연결되면 닫힌다. 포커스를 가져가지 않고 바깥 클릭으로 닫히지 않는다. 폭은 360(배율 적용, workspace 영역보다 넓으면 줄인다)이다.
+- **연결 팝업**(`src/adapters/ui/popup/kinds/remote_row.rs`, 내용은 `tasty_ui_widgets::remote_row_popup`): 행이 연결되지 않은 동안 그 workspace 범위로 workspace 영역 가운데에 뜨고, 연결되면 닫힌다. 포커스를 가져가지 않고 바깥 클릭으로 닫히지 않는다. 폭은 360(배율 적용, workspace 영역보다 넓으면 줄인다)이다.
   - 이번 실행에서 형상이 있었던 행은 마지막 화면 위에 scrim 을 깔고 띄운다(같은 `remote_row` 팝업을 범위를 덮는 모양으로 연다). scrim 이 포인터를 받아 아래 터미널은 hover·클릭을 받지 않고, scrim 이 덮일 때 그 행에서 연 파일 핸들러 picker 와 링크 툴팁을 닫는다. picker 는 연 요청의 출처 workspace 를 기록한다. 사용자 조작은 그때의 활성 workspace, 출처 surface 를 준 요청(IPC `file_handler.dispatch` 의 `origin_surface_id` 등)은 그 surface 의 workspace 다. 연결돼 있던 저장 행이 끊기면 사용자가 다른 workspace 에 있어도 그 행에서 연 picker 를 그때 닫는다. picker 는 열 때 그 행의 연결 여부를 함께 기록하므로, 한 번도 그려지기 전에 끊겨도 첫 동기화에서 닫힌다. 이미 끊긴 행에서 연 picker 와 로컬 workspace 에서 연 picker 는 남는다. 형상이 없던 행은 빈 workspace 에 scrim 없이 띄운다(`remote_row` 의 선언 모양). 연 동안 행이 끊겨 모양이 바뀌면 팝업을 닫고 다른 모양으로 다시 연다.
   - 제목과 본문은 상태에 따라 연결 중, 연결 전, 연결 실패(이유), 재연결 중, 재연결 포기, 사용자가 끊음, 원격이 끊음, 보류, 다른 곳에서 닫힘(`remote.row.popup.closed_title`) 중 하나다. 갈래는 `popup_kind` 가 정한다.
   - 원격이 끊음은 이번 실행에서 원격 Tasty 가 그 행을 강제로 끊은 경우다. 제목은 사용자가 끊음과 같은 Disconnected 이고 본문은 `remote.row.popup.server_body` 다. 보류는 그 행이 끊긴 것이 아니라 같은 원격 workspace 의 강제 끊김 표지로 막힌 경우다. 본문은 `remote.row.popup.held_body` 이고 제목은 마지막 화면 위면 Disconnected, 빈 workspace 면 Not connected 다. 원격이 끊은 행이나 보류된 행을 사용자가 직접 끊으면 사용자가 끊음 문구로 보인다. 첫 연결 중이거나 아직 붙지 않은 행(빈 workspace)을 사용자가 끊어도 같다. 빈 workspace 모양 그대로 제목 Disconnected, 본문 `remote.row.popup.user_body_stay`, 연결 버튼이 보이고, 사이드바 상태어는 disconnected 다(IPC `remote_state` 는 `not_connected`).
@@ -603,7 +603,7 @@ Remote는 원 attempt의 SSH 취소와 터널 회수를 요청하고 worker의 �
 - **생성 왕복 중 / 실패는 행 안에서** 표현한다. 팝업의 `start_create`는 생성 중이거나 준비되지 않았으면 요청을 추가하지 않고, 준비된 요청 ID로 `BrowserRequest::Create`를 큐에 넣는다. App은 원 engine·window·View identity를 확인한 뒤 Remote에 실행을 맡긴다. 진행 중 attempt는 팝업이 아니라 `tasty_remote::browser`의 세션이 소유하며, 생성 워커에는 프로필, 조회한 인스턴스 ID, 원 attempt token을 넘긴다. Remote도 진행 중 attempt가 있으면 새 생성을 오류로 거절한다.
   생성 대기는 Remote의 `poll_browsers`가 10초 경과 시 취소하고 실패 값으로 돌린다. 5초 `PROBE_TIMEOUT`은 요청 채널의 시간 제한이며, 포트 발견과 터널을 합친 전체의 상한은 아니다. 취소 요청을 worker 종료·회수 완료로 간주하지 않는다.
   생성 중에는 행의 글리프가 스피너로, 라벨이 "워크스페이스 만드는 중…"으로 바뀌고 확정 버튼은 비활성이다. 아래 목록은 이름을 `text-muted`로 읽을 수 있게 두고 선택만 막는다. App이 원 View를 확인하고 팝업이 같은 요청 ID인지 확인한 결과만 표시한다. 실패하면 행 하단에 원격 메시지와 "다시 시도"가 붙고, 응답에 유효한 워크스페이스 ID가 없으면 `remote_attach.create_failed_generic`로 안내한다. **팝업은 열린 채 기존 목록을 유지한다.**
-  실행·시간 제한은 [`browser.rs`](../../../crates/tasty-remote/src/browser.rs)와 [`browse.rs`](../../../crates/tasty-remote/src/browse.rs), 원 View 전달은 [`remote_browser.rs`](../../../src/app/remote/remote_browser.rs), 요청·표시 값은 [`remote_attach.rs`](../../../src/adapters/ui/popup/remote_attach.rs)가 담당한다.
+  실행·시간 제한은 [`browser.rs`](../../../crates/tasty-remote/src/browser.rs)와 [`browse.rs`](../../../crates/tasty-remote/src/browse.rs), 원 View 전달은 [`remote_browser.rs`](../../../src/app/remote/remote_browser.rs), 요청·표시 값은 [`remote_attach.rs`](../../../src/adapters/ui/popup/kinds/remote_attach.rs)가 담당한다.
 
 **알려진 제약 (이 경로 한정)**:
 
@@ -817,13 +817,13 @@ bulk 파일 전송과 mirror 터미널 이미지 붙여넣기 업로드에 대�
 - 런타임/스냅샷: `src/remote/server.rs`(서버측 수신, transport 무관 loopback), `src/remote/readonly.rs`(서버측 readonly mirror), `src/app/attach/attach_poll.rs`(3초 tick).
 - 저장된 원격 행의 연결·재연결: `src/app/attach/auto_attach.rs`(행을 띄우면 SSH 터널 + GUI mirror, 재연결 시간 창).
 - IPC: `src/adapters/ipc/handler/remote/attach.rs`(`attach.*`). 원격 브라우징/attach IPC는 `src/app/requests_in/ipc/app_methods/remote.rs`와 `src/app/attach/auto_attach.rs`를 거친다. `src/app/attach/attach_client.rs`는 원 engine/attempt에 연결된 결과를 Remote projection에 설치한다. IPC 경로는 사용자 선택을 옮기지 않는다.
-- GUI picker: `src/adapters/ui/popup/remote_attach.rs`가 `BrowserRequest`를 보내고 `src/app/remote/remote_browser.rs`가 원 browse owner를 확인해 연결한다. Connect는 원 engine/View의 mirror 설치 target에 사용자 활성화 의도를 고정한다.
+- GUI picker: `src/adapters/ui/popup/kinds/remote_attach.rs`가 `BrowserRequest`를 보내고 `src/app/remote/remote_browser.rs`가 원 browse owner를 확인해 연결한다. Connect는 원 engine/View의 mirror 설치 target에 사용자 활성화 의도를 고정한다.
   새 원격 workspace 생성도 같은 browser 요청/결과 경계를 사용한다.
   갤러리 specimen 진입점·치수 상수: `crates/tasty-gallery/src/catalog/components/remote_attach.rs`(loaded / 새 행 5상태 / 우측 pane 상태).
   자식 `remote_attach/new_row.rs`는 새 행 5상태, `panes.rs`는 좌우 pane 조립, `rows.rs`는 프로필·workspace 행과 공용 dot 슬롯을 담당한다.
-- mirror 비영속: 로컬 journal 모델과 Remote projection을 분리하며, 호환 export는 `src/runtime/journal_payload/legacy_export.rs`에서 로컬 모델만 읽는다.
-- mirror 이미지 붙여넣기 → 원격 업로드: `src/view/main/clipboard.rs`(이미지 분기에서 `Workspace.mirror` 판정 → 원 target을 담은 `EngineAction::ImageUpload`를 보내고 App이 해당 `RemoteState.pending_image_uploads`에 PNG 요청을 보관, 비-mirror 는 기존 로컬 PNG 경로 유지), `src/app/attach/image_upload.rs`(`poll_image_uploads`: 큐 drain → 백그라운드 `upload_file_over_bulk` → 결과 채널 → `dispatch_paste`(원격 경로 삽입) 또는 전송 실패 팝업 승격). 업로드 API 는 `src/app/attach/attach_client/bulk.rs::upload_file_over_bulk`(bulk 클라 송신, 동기 블로킹).
-- 전송 진행/실패 팝업: 호스트 팝업 `src/adapters/ui/popup/transfer.rs`(`TRANSFER_PROGRESS_POPUP_ID`/`TRANSFER_ERROR_POPUP_ID`, `TransferProgress`/`TransferRow`/`TransferError` + draw/sizer), PopupDef 등록 `defs.rs`(둘 다 headless scrim; progress `close_on_outside_click=false`), scrim/bg 매칭 `popup.rs`·`popup/draw.rs`, 진행 행은 surface 범위 인스턴스 데이터(`PopupPayload::TransferProgress`), 실패 큐는 범위별 인스턴스 데이터(`PopupPayload::TransferError`), 실패 닫기 훅 `PopupDef.on_close`(`transfer.rs`의 `on_close_transfer_error`).
+- mirror 비영속: 로컬 journal 모델과 Remote projection을 분리하며, 호환 export는 `src/runtime/journaling/journal_payload/legacy_export.rs`에서 로컬 모델만 읽는다.
+- mirror 이미지 붙여넣기 → 원격 업로드: `src/view/main/pointer/clipboard.rs`(이미지 분기에서 `Workspace.mirror` 판정 → 원 target을 담은 `EngineAction::ImageUpload`를 보내고 App이 해당 `RemoteState.pending_image_uploads`에 PNG 요청을 보관, 비-mirror 는 기존 로컬 PNG 경로 유지), `src/app/attach/image_upload.rs`(`poll_image_uploads`: 큐 drain → 백그라운드 `upload_file_over_bulk` → 결과 채널 → `dispatch_paste`(원격 경로 삽입) 또는 전송 실패 팝업 승격). 업로드 API 는 `src/app/attach/attach_client/bulk.rs::upload_file_over_bulk`(bulk 클라 송신, 동기 블로킹).
+- 전송 진행/실패 팝업: 호스트 팝업 `src/adapters/ui/popup/kinds/transfer.rs`(`TRANSFER_PROGRESS_POPUP_ID`/`TRANSFER_ERROR_POPUP_ID`, `TransferProgress`/`TransferRow`/`TransferError` + draw/sizer), PopupDef 등록 `defs.rs`(둘 다 headless scrim; progress `close_on_outside_click=false`), scrim/bg 매칭 `popup.rs`·`popup/draw.rs`, 진행 행은 surface 범위 인스턴스 데이터(`PopupPayload::TransferProgress`), 실패 큐는 범위별 인스턴스 데이터(`PopupPayload::TransferError`), 실패 닫기 훅 `PopupDef.on_close`(`transfer.rs`의 `on_close_transfer_error`).
   진행률 전달: `upload_file_over_bulk` 의 `on_progress(sent,total)` 콜백(bulk 송신 경로 침범 최소) → 이미지 업로드 워커가 `transfer_progress` 채널 + `AppEvent::TransferProgressTick`(`event.rs`/`event_handler.rs`) → `image_upload.rs`(`begin/drain/finish_transfer_progress_row`, `push_transfer_error`, `format_rate`; 실패 분류는 `BULK_REJECT_PREFIX` 접두로 거부 vs 전송에러).
   갤러리 specimen `crates/tasty-gallery/src/catalog/components/transfer.rs`(progress/error 2종).
   i18n `[transfer.progress]`/`[transfer.error]`.

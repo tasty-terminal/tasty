@@ -6,10 +6,10 @@ use std::sync::Arc;
 
 use winit::keyboard::{Key, KeyCode, ModifiersState, NamedKey, PhysicalKey};
 
+use crate::adapters::ui::chrome::search_bar::SEARCH_BAR_POPUP_ID;
 use crate::adapters::ui::input::key_class::KeyEventValue;
 use crate::adapters::ui::popup::PopupScope;
-use crate::adapters::ui::popup::command_palette::COMMAND_PALETTE_POPUP_ID;
-use crate::adapters::ui::search_bar::SEARCH_BAR_POPUP_ID;
+use crate::adapters::ui::popup::kinds::command_palette::COMMAND_PALETTE_POPUP_ID;
 use crate::plugin::PluginManager;
 use crate::state::MainViewState;
 
@@ -31,7 +31,12 @@ const COMMANDS: [(&str, &str, &str); 6] = [
 ];
 
 /// 같은 pane 에 plugin surface A(첫 탭)와 터미널 B(둘째 탭)가 있는 창. `focus` 탭을 고른다.
-fn scene(focus: u32) -> (MainViewState, crate::runtime::engine_session::EngineSession) {
+fn scene(
+    focus: u32,
+) -> (
+    MainViewState,
+    crate::runtime::engine::engine_session::EngineSession,
+) {
     use tasty_core::{DomainEvent as E, SurfaceSpec};
     crate::i18n::init("en");
     let mut events = vec![
@@ -129,7 +134,7 @@ fn letter_a() -> (Key, KeyCode) {
 /// 값을 읽는다.
 fn winit_key(
     state: &mut MainViewState,
-    session: &mut crate::runtime::engine_session::EngineSession,
+    session: &mut crate::runtime::engine::engine_session::EngineSession,
     mgr: &mut PluginManager,
     key: (Key, KeyCode),
     mods: ModifiersState,
@@ -141,7 +146,7 @@ fn winit_key(
 /// App 이 winit 키 하나의 출발 노드를 정할 때 창이 함께 정하는 plugin 단계 값(정규화 → 끊기 → `settle_key`).
 fn settle_winit_key(
     state: &mut MainViewState,
-    session: &mut crate::runtime::engine_session::EngineSession,
+    session: &mut crate::runtime::engine::engine_session::EngineSession,
     manager: &PluginManager,
     (logical, code): (Key, KeyCode),
     mods: ModifiersState,
@@ -151,10 +156,11 @@ fn settle_winit_key(
 ) {
     let engine = session.borrow_mut();
     state.normalize_focus(&engine.read());
-    crate::view::main::input_segment::key_focus(
+    crate::view::main::keys::input_segment::key_focus(
         state,
         &engine.read(),
-        &mut crate::adapters::ui::popup::window_input_test_support::WindowInput::default(),
+        &mut crate::adapters::ui::popup::key_input::window_input_test_support::WindowInput::default(
+        ),
     );
     let value = KeyEventValue {
         logical: &logical,
@@ -194,7 +200,7 @@ fn settle_winit_key(
 
 fn run_plugin_step(
     state: &mut MainViewState,
-    session: &mut crate::runtime::engine_session::EngineSession,
+    session: &mut crate::runtime::engine::engine_session::EngineSession,
     mgr: &mut PluginManager,
     (settled, mut bindings): (
         crate::adapters::ui::input::key_nodes::SettledKey,
@@ -215,7 +221,7 @@ fn run_plugin_step(
 /// 포커스를 먼저 정규화한다(`forwarded_key_target`).
 fn forwarded_key(
     state: &mut MainViewState,
-    session: &mut crate::runtime::engine_session::EngineSession,
+    session: &mut crate::runtime::engine::engine_session::EngineSession,
     mgr: &mut PluginManager,
     (logical, _): (Key, KeyCode),
     mods: ModifiersState,
@@ -270,7 +276,7 @@ fn names(state: &mut MainViewState) -> Vec<String> {
 /// 창 범위 명령 팔레트(범위를 덮는 `Text` 팝업)를 `scope`에 포커스로 연다.
 fn open_palette(
     state: &mut MainViewState,
-    session: &crate::runtime::engine_session::EngineSession,
+    session: &crate::runtime::engine::engine_session::EngineSession,
     scope: PopupScope,
 ) {
     state
@@ -280,14 +286,14 @@ fn open_palette(
     state.normalize_focus(&session.read());
     assert!(matches!(
         state.focus_node(&session.read()),
-        crate::state::focus_node::FocusNode::Popup(_)
+        crate::state::focusing::focus_node::FocusNode::Popup(_)
     ));
 }
 
 /// `sid` 에 붙은 검색 띠(덮지 않는 `Text` 팝업)를 포커스로 연다.
 fn open_search(
     state: &mut MainViewState,
-    session: &crate::runtime::engine_session::EngineSession,
+    session: &crate::runtime::engine::engine_session::EngineSession,
     sid: u32,
 ) {
     state
@@ -301,7 +307,7 @@ fn open_search(
     state.normalize_focus(&session.read());
     assert!(matches!(
         state.focus_node(&session.read()),
-        crate::state::focus_node::FocusNode::Popup(_)
+        crate::state::focusing::focus_node::FocusNode::Popup(_)
     ));
 }
 
@@ -381,7 +387,8 @@ fn a_key_after_a_bare_escape_on_the_search_bar_runs_its_plugin_global_command() 
     let mut mgr = manager();
     open_search(&mut state, &session, B);
     let ctx = egui::Context::default();
-    let mut input = crate::adapters::ui::popup::window_input_test_support::WindowInput::default();
+    let mut input =
+        crate::adapters::ui::popup::key_input::window_input_test_support::WindowInput::default();
     assert!(
         input.escape(&ctx, &mut state, &session.read(), true),
         "창이 Esc 를 처리하고 사건 시점에 포커스를 푼다"
@@ -477,7 +484,7 @@ fn an_ignoring_popup_lets_a_bare_escape_reach_the_plugin_command() {
     state
         .popups
         .open_centered_focused(
-            crate::adapters::ui::popup::explorer_conflict::EXPLORER_CONFLICT_POPUP_ID,
+            crate::adapters::ui::popup::kinds::explorer_conflict::EXPLORER_CONFLICT_POPUP_ID,
             PopupScope::Window,
         )
         .expect("충돌 질문이 열린다");
@@ -504,7 +511,7 @@ fn a_tutorial_keeps_a_bare_escape_from_a_plugin_command() {
     assert!(state.tutorial.keyboard_focus);
     assert_eq!(
         state.focus_node(&session.read()),
-        crate::state::focus_node::FocusNode::Tutorial
+        crate::state::focusing::focus_node::FocusNode::Tutorial
     );
     assert!(!winit_key(
         &mut state,
@@ -697,7 +704,7 @@ fn explorer_draft_claims_rename_and_trash_only_on_its_pending_surface() {
 #[test]
 fn plugin_popup_shortcut_uses_its_own_surface_when_another_tab_is_selected() {
     use crate::adapters::ui::input::key_level::BindingSite;
-    use crate::adapters::ui::popup::{PopupEscape, PopupKeyboard, focus::PopupNode};
+    use crate::adapters::ui::popup::{PopupEscape, PopupKeyboard, key_input::focus::PopupNode};
     use tasty_plugin_manifest::{PopupContribute, PopupRendering, PopupScopeDecl};
     let (mut state, mut session) = scene(B);
     let mut manager = manager();
@@ -799,7 +806,7 @@ fn a_global_command_without_its_required_surface_returns_the_press_to_the_text_p
         Some((
             KeyReceiver::Popup(iid),
             crate::input::tree::InputPort::Popup(
-                crate::adapters::ui::popup::focus::PopupNode::Host(iid)
+                crate::adapters::ui::popup::key_input::focus::PopupNode::Host(iid)
             )
         ))
     );

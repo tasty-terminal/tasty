@@ -8,8 +8,8 @@ use super::app_level::{
 use super::halt_tests::Hold;
 use crate::app::App;
 use crate::ipc::protocol::JsonRpcResponse;
-use crate::runtime::engine_session::{EngineSession, EngineSessionSpec};
-use crate::runtime::journal_product::EngineSelection;
+use crate::runtime::engine::engine_session::{EngineSession, EngineSessionSpec};
+use crate::runtime::journaling::journal_product::EngineSelection;
 use serde_json::{Value, json};
 use std::sync::{Arc, mpsc::Receiver};
 use std::time::{Duration, Instant};

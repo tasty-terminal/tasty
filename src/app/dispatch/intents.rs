@@ -3,8 +3,8 @@
 use crate::app::App;
 use crate::app::window_access::{DispatchCtx, engines_mut};
 use crate::ipc;
-use crate::runtime::engine_access::EngineMut;
-use crate::runtime::engine_session::EngineId;
+use crate::runtime::engine::engine_access::EngineMut;
+use crate::runtime::engine::engine_session::EngineId;
 use crate::view::ui::View;
 
 enum IntentClass {
@@ -222,7 +222,7 @@ impl App {
             state.banners.push_from(
                 (&intent.origin).into(),
                 crate::adapters::ui::BannerState::from_def(
-                    &crate::adapters::ui::banner::defs::MOUSE_CAPTURE,
+                    &crate::adapters::ui::notices::banner::defs::MOUSE_CAPTURE,
                     crate::adapters::ui::BannerScope::Surface(surface),
                 )
                 .with_origin_generation(*foreground_generation),
@@ -259,7 +259,7 @@ impl App {
             }
             Err(error) => tracing::warn!("approval response failed: {error}"),
         }
-        crate::adapters::ui::popup::approval::submission_handled(state);
+        crate::adapters::ui::popup::kinds::approval::submission_handled(state);
     }
     fn report_intent_dispatch_error(message: &'static str) {
         tracing::error!("{message}");

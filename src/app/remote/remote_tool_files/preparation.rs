@@ -1,5 +1,5 @@
 //! Form values become explicit field deltas; no disk read or write occurs here.
-use crate::adapters::ui::popup::remote_tool::{self, AttachForm, PasskeyForm, ProfileForm};
+use crate::adapters::ui::popup::kinds::remote_tool::{self, AttachForm, PasskeyForm, ProfileForm};
 use crate::app::remote::remote_file_commands::Request;
 use crate::i18n::t;
 use tasty_remote_profiles::{

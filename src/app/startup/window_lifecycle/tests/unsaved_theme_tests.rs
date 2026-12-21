@@ -406,7 +406,7 @@ fn categories_enabled(app: &App) -> bool {
 
 /// 저널에 등록한 엔진 하나를 보관한다.
 fn park_journal_engine(app: &mut App) {
-    use crate::runtime::engine_session::{EngineSession, EngineSessionSpec};
+    use crate::runtime::engine::engine_session::{EngineSession, EngineSessionSpec};
     use std::sync::{Arc, Mutex};
     let mut settings = Settings::default();
     crate::app::journal::test_shell::use_quiet_shell(&mut settings);
@@ -425,7 +425,7 @@ fn park_journal_engine(app: &mut App) {
         settings,
     )
     .expect("engine");
-    let selection = crate::runtime::journal_product::EngineSelection::Slot {
+    let selection = crate::runtime::journaling::journal_product::EngineSelection::Slot {
         slot: 1,
         resume: false,
     };

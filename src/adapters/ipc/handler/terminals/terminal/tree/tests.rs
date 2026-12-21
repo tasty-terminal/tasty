@@ -1,7 +1,7 @@
 use super::super::handle_children;
 use super::super::tests::{child, engine_with_extra, ok};
 use super::*;
-use crate::runtime::child_terminal::ParentKey;
+use crate::runtime::terminals::child_terminal::ParentKey;
 #[cfg(feature = "gui")]
 use std::time::Instant;
 

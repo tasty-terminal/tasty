@@ -89,7 +89,7 @@ pub(crate) struct ViewCtx<'a> {
     /// 현재 모달 View 가 활성 상태인지. true면 비모달 View 는 입력을 차단해야 한다.
     pub(crate) modal_active: bool,
     /// 이 창에 연결된 engine. App이 engine registry의 창 루트에서 찾아 넘긴다. 모달 View는 None이다.
-    pub(crate) engine: Option<crate::runtime::engine_read::EngineRead<'a>>,
+    pub(crate) engine: Option<crate::runtime::engine::engine_read::EngineRead<'a>>,
 }
 
 /// 열린 모달의 종류. 창을 열 때 기록해 debug 조회에서 모달을 구분한다.

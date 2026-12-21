@@ -1,7 +1,7 @@
 //! 설정된 키바인딩을 그룹 순서대로 비교해 처음 매칭된 액션을 실행한다.
 //! 그룹 순서도 충돌 우선순위에 영향을 준다.
 
-use crate::runtime::engine_read::EngineRead;
+use crate::runtime::engine::engine_read::EngineRead;
 
 use crate::intent::{Intent, UiIntent};
 use crate::model::SplitDirection;
@@ -9,7 +9,7 @@ use crate::view::main::MainView;
 
 use super::captured::NodeCommands;
 use super::{send_app_event, target_explorer_surface_id};
-use crate::state::command_target::CommandTarget;
+use crate::state::focusing::command_target::CommandTarget;
 
 /// 같은 창·프레임에서 얻은 셀 크기와 배율을 함께 전달한다.
 #[derive(Clone, Copy)]
@@ -224,7 +224,7 @@ impl MainView {
 
     fn match_panel_bindings(
         state: &mut crate::state::MainViewState,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
+        engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
         t: &CommandTarget,
         commands: NodeCommands<'_>,
         proxy: &winit::event_loop::EventLoopProxy<crate::AppEvent>,
@@ -234,7 +234,10 @@ impl MainView {
             return true;
         }
         if commands.has("toggle_notifications") {
-            crate::adapters::ui::notification::toggle_from_shortcut(state, "toggle_notifications");
+            crate::adapters::ui::notices::notification::toggle_from_shortcut(
+                state,
+                "toggle_notifications",
+            );
             return true;
         }
         if commands.has("toggle_child_graph") {
@@ -321,7 +324,7 @@ impl MainView {
 
     fn match_focus_bindings(
         state: &mut crate::state::MainViewState,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
+        engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
         t: &CommandTarget,
         commands: NodeCommands<'_>,
     ) -> bool {
@@ -342,7 +345,7 @@ impl MainView {
 
     pub(super) fn match_sidebar_bindings(
         state: &mut crate::state::MainViewState,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
+        engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
         commands: NodeCommands<'_>,
     ) -> bool {
         // 꺼진 바의 명령은 아무것도 하지 않고 키를 다음 처리자로 넘긴다.
@@ -451,7 +454,7 @@ impl MainView {
     /// 실제 캡처는 App의 백그라운드 작업이 수행한다.
     fn match_capture_bindings(
         state: &mut crate::state::MainViewState,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
+        engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
         t: &CommandTarget,
         commands: NodeCommands<'_>,
         proxy: &winit::event_loop::EventLoopProxy<crate::AppEvent>,
@@ -488,7 +491,7 @@ impl MainView {
             return true;
         }
         if commands.has("display_windows") {
-            crate::adapters::ui::popup::display_windows::open(state);
+            crate::adapters::ui::popup::kinds::display_windows::open(state);
             return true;
         }
         if commands.has("new_window") {
@@ -525,7 +528,7 @@ impl MainView {
 
     pub(super) fn match_rename_bindings(
         state: &mut crate::state::MainViewState,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
+        engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
         t: &CommandTarget,
         commands: NodeCommands<'_>,
     ) -> bool {
@@ -557,7 +560,7 @@ impl MainView {
                 let target = crate::state::RenameTarget::WorkspaceName {
                     workspace_id: ws.id,
                 };
-                crate::adapters::ui::rename_popup::open(
+                crate::adapters::ui::menus::rename_popup::open(
                     state,
                     engine,
                     target,
@@ -573,7 +576,7 @@ impl MainView {
 
     pub(super) fn match_explorer_bindings(
         state: &mut crate::state::MainViewState,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
+        engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
         t: &CommandTarget,
         commands: NodeCommands<'_>,
     ) -> bool {
@@ -682,7 +685,7 @@ impl MainView {
             state.dispatch_intent(
                 UiIntent::TogglePopup(
                     crate::intent::OpenRequest::new(
-                        crate::adapters::ui::popup::command_palette::COMMAND_PALETTE_POPUP_ID,
+                        crate::adapters::ui::popup::kinds::command_palette::COMMAND_PALETTE_POPUP_ID,
                         crate::model::popup_kind::PopupScope::Window,
                     )
                     .centered()
@@ -709,7 +712,7 @@ impl MainView {
 
     fn match_copy_rename_bindings(
         state: &mut crate::state::MainViewState,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
+        engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
         t: &CommandTarget,
         commands: NodeCommands<'_>,
     ) -> bool {
@@ -725,7 +728,7 @@ impl MainView {
                 let target = crate::state::RenameTarget::WorkspaceSubtitle {
                     workspace_id: ws.id,
                 };
-                crate::adapters::ui::rename_popup::open(
+                crate::adapters::ui::menus::rename_popup::open(
                     state,
                     engine,
                     target,
@@ -749,7 +752,7 @@ impl MainView {
         if commands.has("open_port_scanner") {
             Self::open_tool_popup(
                 state,
-                popup::port_scanner::PORT_SCANNER_POPUP_ID,
+                popup::kinds::port_scanner::PORT_SCANNER_POPUP_ID,
                 "open_port_scanner",
             );
             return true;
@@ -757,7 +760,7 @@ impl MainView {
         if commands.has("open_remote_tool") {
             Self::open_tool_popup(
                 state,
-                popup::remote_tool::REMOTE_TOOL_POPUP_ID,
+                popup::kinds::remote_tool::REMOTE_TOOL_POPUP_ID,
                 "open_remote_tool",
             );
             return true;
@@ -813,7 +816,7 @@ impl MainView {
         let Some(workspace) = t.workspace_index(engine) else {
             return;
         };
-        crate::adapters::ui::file_open_tool::open_at(
+        crate::adapters::ui::menus::file_open_tool::open_at(
             state,
             engine,
             t.surface_id(),
@@ -841,7 +844,7 @@ impl MainView {
 
     pub(crate) fn toggle_child_graph_popup(
         state: &mut crate::state::MainViewState,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
+        engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
         t: &CommandTarget,
     ) {
         let Some(sid) = t.surface_id() else {
@@ -868,7 +871,7 @@ impl MainView {
         state.dispatch_intent(
             UiIntent::TogglePopup(
                 crate::intent::OpenRequest::new(
-                    crate::adapters::ui::popup::workflow_list::WORKFLOW_LIST_POPUP_ID,
+                    crate::adapters::ui::popup::kinds::workflow_list::WORKFLOW_LIST_POPUP_ID,
                     crate::adapters::ui::popup::PopupScope::Workspace(workspace_id),
                 )
                 .centered()
@@ -899,7 +902,7 @@ impl MainView {
             None => None,
             Some(mode) => {
                 let Some(target) = target.surface_id().and_then(|sid| {
-                    crate::runtime::surface_binding::SurfaceBinding::capture(engine, sid)
+                    crate::runtime::surfaces::surface_binding::SurfaceBinding::capture(engine, sid)
                 }) else {
                     return;
                 };
@@ -917,7 +920,7 @@ impl MainView {
 
     pub(crate) fn queue_screenshot_to_clipboard(
         state: &mut crate::state::MainViewState,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
+        engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
         t: &CommandTarget,
     ) {
         // 초안에는 아직 surface 가 없다. 생성 뒤 찍으면 사용자가 보지 않은 화면이 된다.
@@ -934,7 +937,7 @@ impl MainView {
             ws.mirror.then_some(ws.id)
         });
         let target = t.surface_id().and_then(|surface| {
-            crate::runtime::surface_binding::SurfaceBinding::capture(engine, surface)
+            crate::runtime::surfaces::surface_binding::SurfaceBinding::capture(engine, surface)
         });
         state.dispatch_intent(
             crate::intent::Intent::Engine(crate::app::engine_action::EngineAction::Screenshot {
@@ -955,7 +958,7 @@ impl MainView {
         scope: PresetApplyScope,
         t: &CommandTarget,
     ) {
-        use crate::adapters::ui::popup::preset_apply;
+        use crate::adapters::ui::popup::kinds::preset_apply;
         use tasty_presets::PresetKind;
         let (kind, action) = match scope {
             PresetApplyScope::Workspace => {

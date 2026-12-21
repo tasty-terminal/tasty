@@ -5,8 +5,8 @@
 //! 일반 dispatch는 프레임 밖에서 만든 효과(창 resize 이벤트의 grid 등)도 적용한다. 프레임 사이에는
 //! 모든 단계가 이미 지났기 때문이다. 단계 순서는 docs/design/flows/action-dispatch.md를 따른다.
 use crate::core::origin::IntentOrigin;
-use crate::runtime::engine_access::EngineMut;
-use crate::runtime::surface_binding::SurfaceBinding;
+use crate::runtime::engine::engine_access::EngineMut;
+use crate::runtime::surfaces::surface_binding::SurfaceBinding;
 
 /// 프레임 단계. 선언 순서가 실행 순서다.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -60,7 +60,7 @@ pub(crate) enum InputEffect {
     LocalMesh {
         target: SurfaceBinding,
         plugin: String,
-        registration: crate::runtime::kind_catalog::Registration,
+        registration: crate::runtime::surfaces::kind_catalog::Registration,
         bootstrap: Option<(String, Option<String>, String)>,
         params: tasty_plugin_protocol::protocol::SurfaceSetContextParams,
     },
@@ -74,8 +74,8 @@ pub(crate) enum InputEffect {
 
 #[derive(Clone, Debug)]
 pub(crate) enum DrawEffect {
-    Html(crate::runtime::html_script::HtmlAction),
-    HtmlReceive(crate::runtime::html_receive::ReceiveAction),
+    Html(crate::runtime::surfaces::html_script::HtmlAction),
+    HtmlReceive(crate::runtime::surfaces::html_receive::ReceiveAction),
     PluginDisplay(super::super::plugins::plugin_display::PluginDisplayRequest),
     RemoteMeshFull { targets: Vec<SurfaceBinding> },
 }
@@ -212,7 +212,7 @@ impl InputEffect {
                 .and_then(|surface| {
                     surface
                         .as_any()
-                        .downcast_ref::<crate::runtime::egui_mesh_surface::EguiMeshSurface>()
+                        .downcast_ref::<crate::runtime::surfaces::egui_mesh_surface::EguiMeshSurface>()
                 })
                 .map(|surface| surface.retirement_binding.clone())
             else {
@@ -302,7 +302,7 @@ impl DrawEffect {
 mod tests {
     use super::{FrameEffect, InputEffect};
     use crate::core::state::attention::AttentionKind;
-    use crate::runtime::surface_binding::SurfaceBinding;
+    use crate::runtime::surfaces::surface_binding::SurfaceBinding;
 
     /// 창이 OS 포커스를 잃은 동안 그린 포커스 surface는 attention을 지우지 않는다.
     #[test]

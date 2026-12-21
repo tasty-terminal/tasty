@@ -2,11 +2,11 @@ use crate::adapters::ui::input::key_level::{KeyLevel, PathLevels};
 use crate::adapters::ui::input::key_path::{
     levels_from, popup_place, scope_level, start_scope_levels,
 };
-use crate::adapters::ui::popup::focus::PopupNode;
+use crate::adapters::ui::popup::key_input::focus::PopupNode;
 use crate::adapters::ui::popup::{PopupInputAddress, PopupManager, PopupScope};
 use crate::core::CoreState;
 use crate::state::MainViewState;
-use crate::state::focus_node::FocusNode;
+use crate::state::focusing::focus_node::FocusNode;
 use tasty_core::{NodeAddress, NodeKind, TreeNodeId};
 use tasty_model::NodeKey;
 
@@ -98,7 +98,7 @@ impl KeyPath {
     pub(crate) fn capture(state: &MainViewState, core: &CoreState, start: FocusNode) -> Self {
         let index = core.tree_snapshot();
         let mut positions = Vec::new();
-        let notice = crate::adapters::ui::restore_notice::focused_notice(&state.popups);
+        let notice = crate::adapters::ui::notices::restore_notice::focused_notice(&state.popups);
         let popup = match start {
             FocusNode::Popup(node) => Some(node),
             FocusNode::Stage | FocusNode::SettingsRequest => None,

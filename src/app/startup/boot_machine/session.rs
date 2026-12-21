@@ -6,7 +6,7 @@ use super::{
 };
 use crate::app::command::CoreEvent;
 use crate::app::journal::JournalApplication;
-use crate::runtime::engine_session::EngineSession;
+use crate::runtime::engine::engine_session::EngineSession;
 use std::time::{Duration, Instant};
 
 pub(in crate::app) struct SessionBoot<'a> {
@@ -58,7 +58,7 @@ impl SessionBoot<'_> {
         progress.phase = BootPhase::WaitingJournal;
         match self.journal.begin_first_gui_engine(
             self.session,
-            crate::runtime::journal_product::EngineSelection::Slot { slot, resume },
+            crate::runtime::journaling::journal_product::EngineSelection::Slot { slot, resume },
         ) {
             Ok(()) => Ok(false),
             Err(error) => self.storage_error(error),

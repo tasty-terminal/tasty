@@ -114,7 +114,7 @@ impl CommandIndex {
         phase: char,
         payload: &str,
     ) {
-        if !crate::runtime::terminal_store::is_surface_id_space(surface_id) {
+        if !crate::runtime::terminals::terminal_store::is_surface_id_space(surface_id) {
             return;
         }
         let now = unix_ms_now();
@@ -353,7 +353,7 @@ mod tests {
 
     #[test]
     fn headless_pty_ids_are_not_indexed() {
-        use crate::runtime::terminal_store::PTY_ID_BASE;
+        use crate::runtime::terminals::terminal_store::PTY_ID_BASE;
 
         let (mem, access) = store();
         let mut idx = CommandIndex::new();

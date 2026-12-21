@@ -127,7 +127,7 @@ pub(crate) fn trigger_caps_in(
 pub(crate) fn fire_triggered_caps(
     core: &mut AppServices,
     window: &mut crate::ipc::request_scope::GateScope,
-    engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+    engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>,
     triggered: &[TriggeredCap],
 ) {
     for t in triggered {
@@ -140,7 +140,7 @@ pub(crate) fn fire_triggered_caps(
 pub(crate) fn observe_ipc_call(
     core: &AppServices,
     window: &mut crate::ipc::request_scope::GateScope,
-    engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+    engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>,
     ev: &TelemetryEvent,
     method: &str,
     params: &Value,
@@ -172,7 +172,7 @@ fn detect_anomalies_after_ipc(
 pub(crate) fn record_rss_sample(
     core: &AppServices,
     window: &mut crate::ipc::request_scope::GateScope,
-    engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+    engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>,
     agent: &str,
     rss_bytes: u64,
     ts: u64,

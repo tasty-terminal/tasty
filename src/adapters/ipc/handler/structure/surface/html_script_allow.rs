@@ -99,7 +99,7 @@ fn optional_str<'a>(
 }
 
 pub(crate) fn handle_html_script_allow(
-    engine: &crate::runtime::engine_access::EngineRef<'_>,
+    engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
     id: Value,
     params: &Value,
 ) -> JsonRpcResponse {

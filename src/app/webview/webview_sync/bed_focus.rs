@@ -1,8 +1,8 @@
 //! 바탕 kind WebView의 페이지에 바탕 포커스 상태를 넘긴다. 값은 마지막으로 낸 프레임이 focused 바탕을 칠한
 //! surface(`MainViewState::shown_bed_focus`, 키 포커스와 점유로 정함)이고, 페이지 쪽 계약은 `crate::webview::bed_focus`에 있다.
 
-use crate::runtime::surface_registry::KindCapabilities;
-use crate::state::surface_focus::{FocusMark, focus_mark};
+use crate::runtime::surfaces::surface_registry::KindCapabilities;
+use crate::state::focusing::surface_focus::{FocusMark, focus_mark};
 use crate::view::MainView;
 use crate::webview::PlatformWebView;
 
@@ -27,7 +27,7 @@ fn to_send(
 /// surface가 받는 값. 받지 않는 surface면 `None`이다.
 fn wanted(
     view: &MainView,
-    engine: &crate::runtime::engine_access::EngineRef<'_>,
+    engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
     sid: u32,
 ) -> Option<bool> {
     let remote = find_remote_surface(view, engine, sid)?;
@@ -149,7 +149,7 @@ fn record(view: &mut MainView, sid: u32, sent: Option<BedFocusRecord>) {
 /// 새 WebView에 첫 문서를 싣기 전에 상태를 둔다. 포커스를 알면 첫 렌더부터 그 값이다.
 pub(super) fn apply_initial(
     view: &mut MainView,
-    engine: &crate::runtime::engine_access::EngineRef<'_>,
+    engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
     sid: u32,
     wv: &PlatformWebView,
 ) {
@@ -159,7 +159,10 @@ pub(super) fn apply_initial(
 
 /// 상태가 바뀌었거나 앞 전달이 실패한 WebView에만 다시 둔다. 숨긴 WebView도 갱신해 다시 보일 때 숨기기 전
 /// 값을 쓰지 않는다.
-pub(super) fn sync(view: &mut MainView, engine: &crate::runtime::engine_access::EngineRef<'_>) {
+pub(super) fn sync(
+    view: &mut MainView,
+    engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
+) {
     let sids: Vec<u32> = view.webviews.keys().copied().collect();
     for sid in sids {
         let wanted = wanted(view, engine, sid);
@@ -177,7 +180,7 @@ mod tests {
     use std::cell::{Cell, RefCell};
 
     use super::{BedFocusRecord, BedFocusSink, MAX_RETRIES, receives, step, to_send};
-    use crate::runtime::surface_registry::KindCapabilities;
+    use crate::runtime::surfaces::surface_registry::KindCapabilities;
 
     /// 시험에서 번들 선언을 대신하는 능력.
     fn caps(kind: &str, plugin: &str) -> KindCapabilities {

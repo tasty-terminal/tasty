@@ -31,7 +31,7 @@ fn describe(reply: &HttpReply) -> String {
     serde_json::to_string(reply).unwrap()
 }
 struct Host {
-    session: Option<crate::runtime::engine_session::EngineSession>,
+    session: Option<crate::runtime::engine::engine_session::EngineSession>,
     hub: StreamHub,
     rx: SinkReceiver,
     wake: Arc<std::sync::atomic::AtomicUsize>,
@@ -40,7 +40,7 @@ impl Host {
     fn new(url: &str) -> Self {
         let wake = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let notified = wake.clone();
-        let mut session = crate::runtime::engine_session::EngineSession::new(
+        let mut session = crate::runtime::engine::engine_session::EngineSession::new(
             80,
             24,
             Arc::new(move || {
@@ -54,10 +54,12 @@ impl Host {
             "com.tasty.html".into(),
             "fixture".into(),
         )
-        .with_capabilities(crate::runtime::surface_registry::KindCapabilities::fixture(
-            "html",
-            "com.tasty.html",
-        ));
+        .with_capabilities(
+            crate::runtime::surfaces::surface_registry::KindCapabilities::fixture(
+                "html",
+                "com.tasty.html",
+            ),
+        );
         surface.set_webview_url(Some(url.into()), None, true);
         session.install_surface_object_in_new_leaf(1, Box::new(surface));
         session

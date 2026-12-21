@@ -1,8 +1,8 @@
 //! forward 외의 구조 변경을 attach holder에 보내고, 찾지 못한 forward 대상의 오류를 정한다.
 
 use crate::core::attach::AttachClientId;
-use crate::runtime::engine_access::EngineMut;
-use crate::runtime::engine_access::EngineRef;
+use crate::runtime::engine::engine_access::EngineMut;
+use crate::runtime::engine::engine_access::EngineRef;
 use tasty_ipc::stream::StructuralOp;
 use tasty_ipc::stream::{StreamFrame, StreamTag};
 use tasty_ipc::stream_hub::PushResult;

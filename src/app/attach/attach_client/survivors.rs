@@ -11,14 +11,14 @@ use super::mirror_objects::MirrorObjects;
 use super::projection::{MirrorMarkdownLeaves, MirrorMeshInfo};
 use super::resources::make_mirror_surface;
 use crate::model::{EmptySurface, ExplorerPanel, TerminalSurface};
-use crate::runtime::engine_access::EngineMut;
+use crate::runtime::engine::engine_access::EngineMut;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use tasty_remote::client_session::SharedFrameSender;
 
 fn mirror_descriptor_kind<'a>(
     s: &'a Value,
-    registry: &crate::runtime::surface_registry::SurfaceKindRegistry,
+    registry: &crate::runtime::surfaces::surface_registry::SurfaceKindRegistry,
 ) -> &'a str {
     match s.get("role").and_then(Value::as_str) {
         Some(role @ ("terminal" | "explorer")) => role,
@@ -52,7 +52,7 @@ fn mirrored_kind(surface: &dyn crate::model::Surface) -> &str {
 fn apply_reconnect_terminal_sizes(
     remote_to_local: &HashMap<u32, u32>,
     surfaces: &[Value],
-    terminals: &mut crate::runtime::terminal_store::TerminalStore,
+    terminals: &mut crate::runtime::terminals::terminal_store::TerminalStore,
 ) {
     for s in surfaces {
         if s.get("role").and_then(|v| v.as_str()) != Some("terminal") {
@@ -93,7 +93,7 @@ pub(super) fn install_reconnected_survivors(
     resize_sync: &mut tasty_remote::resize_sync::ResizeSync,
     resize_acks: bool,
     surfaces: &[Value],
-    ids: &crate::runtime::id_reservations::ReservedIds,
+    ids: &crate::runtime::journaling::id_reservations::ReservedIds,
     frame_tx: &SharedFrameSender,
     objects: &mut MirrorObjects,
     engine: &mut EngineMut<'_>,
@@ -127,7 +127,7 @@ pub(super) fn keep_terminal_resize_state(
 pub(super) fn merge_survivor_mapping(
     old_map: &HashMap<u32, u32>,
     surfaces: &[Value],
-    ids: &crate::runtime::id_reservations::ReservedIds,
+    ids: &crate::runtime::journaling::id_reservations::ReservedIds,
     frame_tx: &SharedFrameSender,
     objects: &mut MirrorObjects,
     engine: &mut EngineMut<'_>,

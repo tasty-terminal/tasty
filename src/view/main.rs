@@ -2,67 +2,31 @@ mod attach_mesh_input;
 #[cfg(all(test, target_os = "linux"))]
 #[path = "main/tests/bay_frame_tests.rs"]
 mod bay_frame_tests;
-mod category_menu;
-pub(crate) mod clipboard;
-#[cfg(debug_assertions)]
-pub(crate) mod debug_input;
-#[cfg(debug_assertions)]
-pub(crate) mod debug_menu;
-mod display_menu;
-mod divider_drag;
-mod edit_keys;
 mod egui_mesh;
-mod explorer_create;
-mod explorer_history;
-mod explorer_os_items;
-mod explorer_show_in_folder;
-mod file_drag;
-mod file_drop;
 mod fullscreen_window;
-mod html_address_keys;
 mod html_content;
-pub(crate) mod input_segment;
-mod key_event_steps;
-pub(crate) mod keyboard;
-mod link_menu;
+pub(crate) mod keys;
 mod local_reads;
-mod menu_target;
-mod mouse;
-mod move_menu;
-pub(crate) mod plugin_menu;
-pub(crate) mod plugin_popup_keys;
-mod plugin_surface_keys;
-mod pointer_end;
-mod preset_actions;
+pub(crate) mod menus;
+pub(crate) mod pointer;
 pub(crate) mod redraw;
 pub(crate) mod role;
-mod saved_row_menu;
-pub(crate) mod selection;
 mod shutdown;
-mod sub_key;
-mod titlebar_press;
-pub(crate) mod vi_copy;
-mod vi_key_node;
-#[cfg(target_os = "linux")]
-mod x11_drop;
 
-pub(crate) mod ime;
-pub(crate) mod ime_events;
-mod ime_owner;
 #[cfg(target_os = "linux")]
 pub(crate) use fullscreen_window::window_size_is_locked;
 
-pub(crate) use divider_drag::DividerDrag;
-pub(crate) use html_address_keys::address_keymap_receives;
+pub(crate) use keys::html_address_keys::address_keymap_receives;
+pub(crate) use pointer::divider_drag::DividerDrag;
 
-use crate::runtime::engine_read::EngineRead;
+use crate::runtime::engine::engine_read::EngineRead;
 use std::sync::Arc;
 
 use winit::event::WindowEvent;
 use winit::keyboard::ModifiersState;
 
 use crate::AppEvent;
-use crate::adapters::ui::popup::frame_keys::Incoming;
+use crate::adapters::ui::popup::key_input::frame_keys::Incoming;
 use crate::clipboard::terminal::TerminalClipboard;
 use crate::gpu::GpuState;
 use crate::model::{PhysicalPx, PhysicalRect};
@@ -79,15 +43,15 @@ pub struct MainView {
     pub(crate) sub_targets: Vec<crate::app::engine_registry::WindowAttachment>,
     pub(crate) state: MainViewState,
     #[cfg(target_os = "linux")]
-    xdnd_pointer: Option<std::sync::Arc<x11_drop::Pointer>>,
+    xdnd_pointer: Option<std::sync::Arc<pointer::x11_drop::Pointer>>,
     pub(crate) cursor_position: Option<winit::dpi::PhysicalPosition<f64>>,
     /// 마지막 창 안 좌표. 창 밖에서 도착한 버튼 뗌에 쓴다.
     last_drag_position: Option<winit::dpi::PhysicalPosition<f64>>,
     pub(crate) dragging_divider: Option<DividerDrag>,
     pub(crate) clipboard: TerminalClipboard,
     /// The terminal paste still being read from a foreign Wayland selection.
-    pub(crate) pending_terminal_paste: Option<clipboard::PendingPaste>,
-    terminal_paste_key: Option<clipboard::PasteKey>,
+    pub(crate) pending_terminal_paste: Option<pointer::clipboard::PendingPaste>,
+    terminal_paste_key: Option<pointer::clipboard::PasteKey>,
     /// The edit a replayed key was already judged as (`edit_keys.rs`). Set by App only while it
     /// replays that key.
     pub(crate) edit_replay: Option<crate::adapters::ui::input::edit_key::EditKey>,
@@ -97,10 +61,10 @@ pub struct MainView {
     /// 지금 키 사건의 App plugin 단계 값(게이트·경로 level). 단계 4 와 같은 자리에서 한 번 정한다
     /// (`key_nodes::settle_key`).
     key_bindings: crate::adapters::ui::input::key_level::BindingPlan,
-    held_popup_edit: Option<edit_keys::HeldPopupEdit>,
+    held_popup_edit: Option<keys::edit_keys::HeldPopupEdit>,
     /// 지금 키 사건이 반복 누름이면 창의 누름 표가 그 판정을 어떻게 바꿨는지(`state::held_keys`). 단계 4 와 같은
     /// 자리에서 정하고, 편집 판정·단축키 단계가 읽는다.
-    pub(crate) held_route: crate::state::held_keys::HeldRoute,
+    pub(crate) held_route: crate::state::focusing::held_keys::HeldRoute,
     /// 지금 키 사건이 egui 입력에 실은 bare Esc 누름인지(단계 8 적재 결과). 단계 4 에서 지우고 egui 적재가 적으며 단계
     /// 11 Esc 적용(`apply_escape_key_event`)이 읽는다.
     pub(crate) escape_fed: bool,
@@ -110,14 +74,14 @@ pub struct MainView {
     pub(crate) key_settled: bool,
     /// An edit key a plugin popup's field should try (`plugin_popup_keys.rs`). App takes it right
     /// after the event and holds the original key until the plugin replies.
-    pub(crate) plugin_edit_ask: Option<plugin_popup_keys::PluginEditAsk>,
-    pub(crate) ime_request_target: Option<ime::CompositionTarget>,
+    pub(crate) plugin_edit_ask: Option<keys::plugin_popup_keys::PluginEditAsk>,
+    pub(crate) ime_request_target: Option<keys::ime::CompositionTarget>,
     #[cfg(target_os = "linux")]
     pub(crate) explorer_ime_keys: crate::adapters::ui::input::explorer_ime::ExplorerImeKeys,
     pub(crate) proxy: winit::event_loop::EventLoopProxy<AppEvent>,
     pub(crate) presentation: tasty_view::main_view::MainView,
     pub(crate) left_mouse_down: bool,
-    pub(crate) file_drag: file_drag::Gesture,
+    pub(crate) file_drag: pointer::file_drag::Gesture,
     /// Shift로 TUI 입력을 우회해 시작한 로컬 선택. 드래그 중 Shift를 떼도 release까지 유지한다.
     pub(crate) left_select_bypass: bool,
     /// 링크 열기로 소비한 누름인지. 해당 뗌도 TUI에 보내지 않아 단독 release로 링크가 다시 열리는 것을 막는다.
@@ -211,7 +175,7 @@ pub struct MainView {
     pub(crate) debug_captured_menu: Option<crate::state::PendingNativeMenu>,
     /// debug IPC가 둔 다음 native 메뉴의 응답. 실제 사용자 우클릭과 release 빌드에는 사용하지 않는다.
     #[cfg(debug_assertions)]
-    pub(crate) debug_menu_answer: Option<debug_menu::MenuAnswer>,
+    pub(crate) debug_menu_answer: Option<menus::debug_menu::MenuAnswer>,
     /// `process_pending_native_menu`가 지금 여는 메뉴의 종류. 응답을 그 종류에만 쓰는 데 사용한다.
     #[cfg(debug_assertions)]
     pub(crate) debug_opening_menu: Option<&'static str>,
@@ -236,7 +200,7 @@ pub(crate) struct HoveredLink {
     pub uri: String,
     pub highlight: crate::terminal_link::LinkHighlight,
     /// mirror 의 파일 경로 링크이면 원격 위치 툴팁의 자리와 호스트 글자. 로컬·URL 은 None.
-    pub remote_tip: Option<crate::adapters::ui::link_remote_tip::LinkRemoteAnchor>,
+    pub remote_tip: Option<crate::adapters::ui::notices::link_remote_tip::LinkRemoteAnchor>,
 }
 
 /// 마지막 mesh hover 대상. 로컬·원격 경로가 배타적이므로 하나만 보관하고 대상 변경 때 PointerGone을 보낸다.
@@ -250,7 +214,7 @@ pub(crate) enum MeshHoverTarget {
 /// `MainView::compute_terminal_rect`다.
 fn terminal_rect_of(gpu: &GpuState, layout: &tasty_bay_layout::BayLayout) -> PhysicalRect {
     let size = gpu.size();
-    crate::adapters::ui::bay::window_work_area(
+    crate::adapters::ui::chrome::bay::window_work_area(
         PhysicalPx(size.width as f32),
         PhysicalPx(size.height as f32),
         layout,
@@ -275,7 +239,7 @@ impl MainView {
         let base = ViewBase::new(gpu, window);
         state.webview_identity = base.state.identity();
         let clipboard = TerminalClipboard::new(&base.winit, display_owner.clone());
-        let file_drag = file_drag::Gesture::new(base.winit.clone(), display_owner);
+        let file_drag = pointer::file_drag::Gesture::new(base.winit.clone(), display_owner);
         Self {
             base,
             role: role::WindowRole::Main,
@@ -390,21 +354,21 @@ impl MainView {
     /// 현재 preedit이 있으면 원래 surface에 확정 전송하고 IME 상태를 리셋한다.
     /// 단축키 소비/포커스 전환 직전에 호출.
     pub(crate) fn flush_ime_preedit(&mut self, engine: &EngineRead<'_>) {
-        ime::flush_preedit(self, engine);
+        keys::ime::flush_preedit(self, engine);
     }
 
     /// 현재 preedit을 PTY로 보내지 않고 버린다.
     /// 팝업/오버레이가 열릴 때 사용.
     pub(crate) fn clear_ime_preedit(
         &mut self,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
+        engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     ) {
-        ime::clear_preedit(self, engine);
+        keys::ime::clear_preedit(self, engine);
     }
 
     /// PTY 출력 처리 후 cursor가 움직였을 수 있을 때 preedit anchor를 재계산한다.
     pub(crate) fn recalc_ime_preedit_anchor(&mut self, engine: &EngineRead<'_>) {
-        ime::recalc_anchor(self, engine);
+        keys::ime::recalc_anchor(self, engine);
     }
 
     /// 조합 입력 대상과 같은 순서로 plugin 팝업·mesh surface·터미널의 IME 후보창 위치를 고른다.
@@ -669,7 +633,7 @@ impl MainView {
     /// 키가 없으면 없다.
     pub(super) fn held_key(
         event: &WindowEvent,
-    ) -> Option<(egui::Key, crate::state::held_keys::KeyPhase)> {
+    ) -> Option<(egui::Key, crate::state::focusing::held_keys::KeyPhase)> {
         let WindowEvent::KeyboardInput { event: key, .. } = event else {
             return None;
         };
@@ -677,7 +641,7 @@ impl MainView {
             |k| {
                 (
                     k,
-                    crate::state::held_keys::KeyPhase::of(
+                    crate::state::focusing::held_keys::KeyPhase::of(
                         key.state == winit::event::ElementState::Pressed,
                         key.repeat,
                     ),
@@ -793,8 +757,10 @@ impl MainView {
 
     pub(crate) fn resize_native_surface(&mut self, font: &crate::settings::EffectiveFont) {
         let rescaled = self.sync_terminal_scale(font);
-        self.state.titlebar_rect =
-            titlebar_press::titlebar_rect_after_rescale(self.state.titlebar_rect, rescaled);
+        self.state.titlebar_rect = pointer::titlebar_press::titlebar_rect_after_rescale(
+            self.state.titlebar_rect,
+            rescaled,
+        );
         let new_size = self.window_surface_size();
         self.base.gpu.resize(new_size);
     }
@@ -935,7 +901,8 @@ impl MainView {
             _ => {}
         }
         let key_settled = std::mem::take(&mut self.key_settled);
-        let mut host = key_event_steps::MainInputHost::new(self, engine, &mut ctx.plugin_bindings);
+        let mut host =
+            keys::key_event_steps::MainInputHost::new(self, engine, &mut ctx.plugin_bindings);
         tasty_view::main_view::MainView::handle_event(
             &mut host,
             event,
@@ -1073,11 +1040,11 @@ impl sealed::Sealed for MainView {}
 impl MainView {
     pub(super) fn record_typing_intent(
         &mut self,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
+        engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
         surface: u32,
     ) {
         if let Some(target) =
-            crate::runtime::surface_binding::SurfaceBinding::capture(engine, surface)
+            crate::runtime::surfaces::surface_binding::SurfaceBinding::capture(engine, surface)
         {
             self.state.dispatch_intent(
                 crate::intent::Intent::Engine(

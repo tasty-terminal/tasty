@@ -5,7 +5,7 @@ mod setup;
 mod tests;
 
 use super::{html_http as core, html_http_server as bridge};
-use crate::runtime::engine_access::{EngineMut, EngineRef};
+use crate::runtime::engine::engine_access::{EngineMut, EngineRef};
 use authority::Authority;
 use std::{
     collections::HashMap,

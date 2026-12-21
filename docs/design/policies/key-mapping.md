@@ -335,7 +335,7 @@ surface의 입력칸(주소·이름), 설정·Preset·Plugins·종료 확인 창
 - 메인 창의 편집 키는 경로 키다. 편집 대상은 그 키의 수신자다([입력 계층의 경로 키](../../architecture/input-layer.md#경로-키),
   `edit_target`). `Keys` 팝업이 포커스여도 편집 키는 그 팝업이 쓰지 않아 경로를 올라가고, 경로가 끝난 노드(단축키·
   surface)가 받는다. 경로가 surface 에 닿지 않고 끝나면(덮는 팝업이 버린 키, Window 범위 팝업) plugin surface 편집도 없다. 뗌처럼 경로 키가 아닌 사건은 오버레이 게이트와 키 주인 plugin 팝업으로 정한다.
-- 플러그인 팝업이 키를 받으면 메인 창이 egui-winit 보다 먼저 판정한다(`src/view/main/plugin_popup_keys.rs`). 키를 받는
+- 플러그인 팝업이 키를 받으면 메인 창이 egui-winit 보다 먼저 판정한다(`src/view/main/keys/plugin_popup_keys.rs`). 키를 받는
   팝업은 그 키의 수신자인 plugin 팝업이다. 플러그인 붙여넣기 대상도 같은 값이다. 호스트는 팝업 안 입력칸의 선택을 모르므로
   `Act`를 내지 않는다.
   - 바인딩이 없으면 `NoBinding`이다. egui-winit 기본 편집 키는 egui-winit 이 `Cut`·`Copy`·`Paste`로 바꿔 그 팝업에 간다.
@@ -348,7 +348,7 @@ surface의 입력칸(주소·이름), 설정·Preset·Plugins·종료 확인 창
     전에 그 팝업이 열려 있고 그 창의 키를 지금도 받는지 확인한다. 키 소유자가 바뀌었으면(다른 plugin 팝업이나 호스트 팝업이
     위로 왔다) 그 보류는 원래 키 재생과 복사 없이 끝나고 회신은 버려진다.
 - 플러그인 egui-mesh surface 가 키를 받으면 팝업 판정 다음, 호스트 입력칸 판정 앞에서 판정한다
-  (`src/view/main/plugin_surface_keys.rs`). 키의 수신자가 호스트 egui 노드(팝업·모달·무대)이면 판정하지 않는다.
+  (`src/view/main/keys/plugin_surface_keys.rs`). 키의 수신자가 호스트 egui 노드(팝업·모달·무대)이면 판정하지 않는다.
   - 회신을 약속한 플러그인의 로컬 surface 만 판정한다. 약속 여부와 그 surface 의 플러그인은 직전 렌더가 기록한 값을 키
     시점에 읽는다. 판정은 팝업과 같다(바인딩 없음은 `NoBinding`, 빈 클립보드의 붙여넣기는 `Pass`, 그 밖은 원래 키를 App 에
     맡겨 요청과 보류로 바꾼다). 넘긴 키는 플러그인에 `Key`로 간다. 예외로 `egui_paste` kind 의 surface 는 글자가 없어도
@@ -389,7 +389,7 @@ surface의 입력칸(주소·이름), 설정·Preset·Plugins·종료 확인 창
 
 ## 팝업 기본 조작 키
 
-팝업의 기본 조작(Esc·Enter·Space·화살표·Tab·Shift+Tab)은 키 코드를 직접 비교하지 않고 단축키와 같은 바인딩 판정(`tasty_key_match`)으로 읽는다(`src/adapters/ui/popup/keys.rs` 의 `BasicKey`).
+팝업의 기본 조작(Esc·Enter·Space·화살표·Tab·Shift+Tab)은 키 코드를 직접 비교하지 않고 단축키와 같은 바인딩 판정(`tasty_key_match`)으로 읽는다(`src/adapters/ui/popup/key_input/keys.rs` 의 `BasicKey`).
 
 - 바인딩은 고정 값이다(`escape`, `enter`, 펼침은 `enter`·`space`, `up`·`down`·`left`·`right`, `tab`, `shift+tab`). ESC·Enter 같은 기본 조작이라 설정 단축키 탭에 노출하지 않는다.
 - 수식키는 정확히 같아야 맞는다. Ctrl+Enter·Alt+↓·Shift+Esc 는 기본 조작이 아니다. 창의 Esc 판정도 수식키 없는 Escape 만 받는다(`tasty_key_match::is_window_escape`). 수식키가 붙은 조합을 쓰는 팝업(검색 바의 Shift+Enter 같은 이전 결과)은 그 조합을 따로 읽는다.
@@ -413,7 +413,7 @@ macOS 사용자를 위한 표시 커스터마이징: `GeneralSettings::{alt,opti
 
 "symbol" 표시에는 두 경로가 있다. `format_display`·`format_display_parts`는 `⌘`·`⌥`·`⇧` 문자를 반환한다. 명령 팔레트·상태바·단축키 탭 등에서 이 문자열을 쓰며, egui 폰트에 U+2325(⌥) 글리프가 없으면 빈 사각형으로 보일 수 있다. 아직 해결되지 않은 문제다.
 
-설정의 3개 표시 방식 드롭다운과 modifier-hint의 키캡(`combo_keycap_parts`, `src/adapters/ui/modifier_hint_overlay.rs`)은 `tasty_icons::{CMD_KEY,OPTION_KEY,SHIFT_KEY}`와 `tasty_ui_widgets::{KbdKey,kbd_parts}`로 벡터 아이콘을 그린다. 이 경로는 글꼴의 해당 글리프를 필요로 하지 않는다.
+설정의 3개 표시 방식 드롭다운과 modifier-hint의 키캡(`combo_keycap_parts`, `src/adapters/ui/overlays/modifier_hint_overlay.rs`)은 `tasty_icons::{CMD_KEY,OPTION_KEY,SHIFT_KEY}`와 `tasty_ui_widgets::{KbdKey,kbd_parts}`로 벡터 아이콘을 그린다. 이 경로는 글꼴의 해당 글리프를 필요로 하지 않는다.
 
 ### 이식 시 `extra` 처리
 
@@ -570,7 +570,7 @@ macOS·Wayland 에서는 항상 `false` 로 들어와 동작이 바뀌지 않으
   `src/app/event_handler.rs`(`App::window_event` 진입부 게이트),
   `crates/tasty-view/src/double_tap.rs`(`DoubleTapDetector::reset`).
 - 편집 키 판정: `crates/tasty-view/src/edit_key.rs`(판정 함수), `src/adapters/ui/input/edit_key.rs`(보류·재생), `src/gfx/gpu/edit_keys.rs`(host egui 판정·결과·
-  Wayland), `src/view/main/edit_keys.rs`(메인 창 입구), `src/app/frame/edit_key_replay.rs`(메인 창 재생·보조 창 바인딩),
+  Wayland), `src/view/main/keys/edit_keys.rs`(메인 창 입구), `src/app/frame/edit_key_replay.rs`(메인 창 재생·보조 창 바인딩),
   `src/app/plugins/plugin_edit_holds.rs`(플러그인 입력칸 보류·회신 분배).
 - 텍스트 입력과 겹치는 경우의 처리: `src/adapters/ui/surface/explorer/type_ahead.rs`
   (`unmodified_binding_chars`).

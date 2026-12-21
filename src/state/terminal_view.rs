@@ -1,5 +1,5 @@
 //! Per-window display positions and owned terminal frames shown at each position.
-use crate::runtime::engine_read::EngineRead;
+use crate::runtime::engine::engine_read::EngineRead;
 use std::collections::HashMap;
 use tasty_terminal::{ContentCut, TerminalViewport};
 
@@ -44,8 +44,8 @@ impl TerminalViewports {
         key_focus: Option<u32>,
     ) -> Option<TerminalPaintRegion> {
         let terminal = engine.visible_terminal(id)?;
-        let focus = super::surface_focus::TerminalFocusPaint::of(
-            super::surface_focus::bed_focused(key_focus, id, &engine.live.occupancy),
+        let focus = super::focusing::surface_focus::TerminalFocusPaint::of(
+            super::focusing::surface_focus::bed_focused(key_focus, id, &engine.live.occupancy),
             || terminal.should_suppress_cursor_during_output(),
         );
         let display = self.display(engine, id)?;

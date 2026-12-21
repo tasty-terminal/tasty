@@ -1,7 +1,7 @@
 //! Register actual App documents with the connection table only after the browser's first Begin.
 use super::*;
 use crate::plugin_bridge::remote_surface::RemoteSurface;
-use crate::{app::webview::http_session::HttpSession, runtime::engine_access::EngineMut};
+use crate::{app::webview::http_session::HttpSession, runtime::engine::engine_access::EngineMut};
 use std::sync::Arc;
 use tasty_remote::client_session::AttachClientSession;
 
@@ -56,7 +56,8 @@ pub(super) fn synchronize(sess: &mut AttachClientSession, engine: &mut EngineMut
         };
         // 원격 콘텐츠 허용은 그 viewer kind를 등록한 plugin의 설정을 따른다.
         let settings = crate::webview::HtmlWebViewSettings::resolve(
-            crate::runtime::surface_registry::webview_kind::webview_settings_source(kind).as_ref(),
+            crate::runtime::surfaces::surface_registry::webview_kind::webview_settings_source(kind)
+                .as_ref(),
             &engine.runtime.settings,
         );
         let allow_remote_content = settings.allow_remote_content;

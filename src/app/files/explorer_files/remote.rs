@@ -28,7 +28,7 @@ pub(super) struct RemoteJob {
     /// 보낸 연결. 바뀌거나 끝나면 결과가 오지 않는다.
     epoch: ConnectionEpoch,
     pub(super) window: winit::window::WindowId,
-    pub(super) engine: crate::runtime::engine_session::EngineId,
+    pub(super) engine: crate::runtime::engine::engine_session::EngineId,
     pub(super) target: Target,
     affected: Affected,
     pub(super) shared: Arc<Shared>,
@@ -203,7 +203,7 @@ fn send(sess: &AttachClientSession, msg: &ExplorerOpMsg) -> bool {
 /// 원격 작업을 시작하는 데 필요한 요청 정보.
 pub(super) struct Start {
     pub(super) window: winit::window::WindowId,
-    pub(super) engine: crate::runtime::engine_session::EngineId,
+    pub(super) engine: crate::runtime::engine::engine_session::EngineId,
     pub(super) workspace: u32,
     pub(super) target: Target,
     pub(super) operation: Operation,

@@ -1,7 +1,7 @@
 //! `debug.inject_egui_key`의 요청 읽기. 포커스된 메인 창 입구와 `window_id` 입구가 같이 쓴다.
 //! 사용자 입력 재현이므로 release에는 두지 않는다.
 
-use crate::view::main::debug_input::DebugInput;
+use crate::view::main::keys::debug_input::DebugInput;
 
 /// 요청의 `key`(기본 `Escape`)·`pressed`(기본 누름)·`modifiers`로 만든 키 주입 하나. 넣는 일은 그 창의 주입 입구가
 /// 한다(`App::enter_debug_input`). `modifiers`를 주면 그 창의 유지 수식 키를 바꾸고, 생략하면 유지 상태를 그대로
@@ -28,10 +28,10 @@ pub(super) fn key_input(params: &serde_json::Value) -> Result<Option<DebugInput>
 /// `injected: false`이고, 넣었으면 실제로 넣은 것을 `pushed`에 싣는다.
 #[cfg(test)]
 fn egui_key_body(
-    sink: &mut dyn crate::view::main::debug_input::EguiKeySink,
+    sink: &mut dyn crate::view::main::keys::debug_input::EguiKeySink,
     params: &serde_json::Value,
 ) -> Result<serde_json::Value, String> {
-    use crate::view::main::debug_input::{DebugEntered, push_egui_key};
+    use crate::view::main::keys::debug_input::{DebugEntered, push_egui_key};
     Ok(match key_input(params)? {
         Some(DebugInput::Key {
             key,
@@ -48,8 +48,8 @@ fn egui_key_body(
 mod tests {
     use super::{egui_key_body, key_input};
     use crate::app::requests_in::ipc::window_required::read_egui_modifiers;
-    use crate::view::main::debug_input::DebugInput;
-    use crate::view::main::debug_input::EguiKeySink;
+    use crate::view::main::keys::debug_input::DebugInput;
+    use crate::view::main::keys::debug_input::EguiKeySink;
     use serde_json::json;
 
     /// 창 하나의 egui 입력 상태를 대신한다. 클립보드를 읽은 횟수를 센다.

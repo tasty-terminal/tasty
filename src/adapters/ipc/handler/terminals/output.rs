@@ -1,7 +1,7 @@
 //! 출력 관찰의 조회·변경은 Core의 observer_* 함수를 통해 수행한다.
 
 use super::super::pipeline::params::{self, p_try};
-use crate::runtime::engine_access::{EngineMut, EngineRef};
+use crate::runtime::engine::engine_access::{EngineMut, EngineRef};
 use std::path::PathBuf;
 
 use serde_json::{Value, json};

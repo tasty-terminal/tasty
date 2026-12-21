@@ -15,7 +15,7 @@ use tasty_ipc::terminal_read::{
     OUTPUT_CHUNK, RESULT_BUDGET, ReadFrom, ReadOp, ReadOutcome, TerminalReadMsg,
 };
 
-use crate::runtime::engine_access::EngineMut;
+use crate::runtime::engine::engine_access::EngineMut;
 
 /// 요청이 이 engine 의 터미널을 가리키면 처리하고 true 다. 대상 터미널이 이 engine 에 없으면 false 를
 /// 돌려 호출자가 다음 engine 을 보게 한다. 점유하지 않은 연결의 요청은 어느 engine 에서든 거절한다.

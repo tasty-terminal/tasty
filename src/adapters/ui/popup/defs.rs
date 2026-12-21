@@ -59,7 +59,7 @@ pub fn all_defs() -> &'static [PopupDef] {
     let notice_width = th.notice_column_width().value();
         vec![
             PopupDef {
-                id: crate::adapters::ui::capture_queue::ID,
+                id: crate::adapters::ui::overlays::capture_queue::ID,
                 keymap: None,
                 decl: PopupDecl {
                     covers_scope:false,
@@ -69,7 +69,7 @@ pub fn all_defs() -> &'static [PopupDef] {
                     shell:PopupShell::Panel,
                     shadow:PopupShadow::Popover,
                     content_margin:PopupContentMargin::None,
-                    ..host_decl(popup_size(crate::adapters::ui::capture_queue::size(&unzoomed)))
+                    ..host_decl(popup_size(crate::adapters::ui::overlays::capture_queue::size(&unzoomed)))
                 },
                 title_key:"screenshot_queue.title",
                 fullscreen_stage:None,
@@ -95,18 +95,18 @@ pub fn all_defs() -> &'static [PopupDef] {
                     content_margin: PopupContentMargin::None,
                     // 사이드바 클릭은 AtFocused로 열어 포커스를 준다. 단축키는 지금 Default로 열어
                     // 포커스를 주지 않는다(열기 경로 사이의 불일치).
-                    ..host_decl(popup_size(crate::adapters::ui::notification::notifications_popup_size()))
+                    ..host_decl(popup_size(crate::adapters::ui::notices::notification::notifications_popup_size()))
                 },
                 title_key: "notification_panel.window_title",
                 fullscreen_stage: Some(
-                    crate::adapters::ui::fullscreen::notifications::NOTIFICATIONS_STAGE_ID,
+                    crate::adapters::ui::overlays::fullscreen::notifications::NOTIFICATIONS_STAGE_ID,
                 ),
                 title_fn: None,
-                sizer: Some(crate::adapters::ui::notification::notifications_popup_sizer),
+                sizer: Some(crate::adapters::ui::notices::notification::notifications_popup_sizer),
                 drag_region: None,
                 on_open: None,
-                draw_fn: |ui, state, engine, _| crate::adapters::ui::notification::draw_notification_content(
-                    ui, &crate::adapters::ui::notification::panel_entries(engine), false, |request| request.apply(state, engine),
+                draw_fn: |ui, state, engine, _| crate::adapters::ui::notices::notification::draw_notification_content(
+                    ui, &crate::adapters::ui::notices::notification::panel_entries(engine), false, |request| request.apply(state, engine),
                 ),
                 // Preserve the expanded row and popup scroll position across reopen.
                 #[cfg(debug_assertions)]
@@ -139,7 +139,7 @@ pub fn all_defs() -> &'static [PopupDef] {
                 on_close: None,
             },
             PopupDef {
-                id: super::explorer_conflict::EXPLORER_CONFLICT_POPUP_ID,
+                id: super::kinds::explorer_conflict::EXPLORER_CONFLICT_POPUP_ID,
                 keymap: None,
                 decl: PopupDecl {
                     outside_click: PopupOutsideClick::Unfocus,
@@ -149,43 +149,43 @@ pub fn all_defs() -> &'static [PopupDef] {
                     escape: PopupEscape::Ignore,
                     // 질문을 띄운 칸마다 따로 연다. 칸은 인스턴스 데이터다.
                     instances: PopupInstances::PerScopeTarget,
-                    ..host_decl(popup_size(super::explorer_conflict::default_size()))
+                    ..host_decl(popup_size(super::kinds::explorer_conflict::default_size()))
                 },
                 title_key: "explorer.conflict.popup_title",
                 fullscreen_stage: None,
                 title_fn: None,
-                sizer: Some(super::explorer_conflict::sizer),
+                sizer: Some(super::kinds::explorer_conflict::sizer),
                 drag_region: None,
                 on_open: None,
-                draw_fn: |ui, state, _, cx| super::explorer_conflict::draw(
+                draw_fn: |ui, state, _, cx| super::kinds::explorer_conflict::draw(
                     ui,
                     &mut state.explorer_views,
                     cx,
                 ),
                 #[cfg(debug_assertions)]
                 debug_payload: None,
-                on_close: Some(super::explorer_conflict::on_close),
+                on_close: Some(super::kinds::explorer_conflict::on_close),
             },
             PopupDef {
-                id: super::script_confirm::SCRIPT_CONFIRM_POPUP_ID,
+                id: super::kinds::script_confirm::SCRIPT_CONFIRM_POPUP_ID,
                 keymap: None,
                 decl: PopupDecl {
                     outside_click: PopupOutsideClick::Unfocus,
                     chrome: PopupChrome::TitleBar,
                     drag_handle: PopupDragHandle::TitleBar,
                     content_margin: PopupContentMargin::None,
-                    ..host_decl(popup_size(super::script_confirm::script_confirm_default_size()))
+                    ..host_decl(popup_size(super::kinds::script_confirm::script_confirm_default_size()))
                 },
                 title_key: "script.confirm.title",
                 fullscreen_stage: None,
                 title_fn: None,
-                sizer: Some(super::script_confirm::script_confirm_sizer),
+                sizer: Some(super::kinds::script_confirm::script_confirm_sizer),
                 drag_region: None,
                 on_open: None,
-                draw_fn: |ui, _, _, cx| super::script_confirm::draw_script_confirm_popup(ui, cx),
+                draw_fn: |ui, _, _, cx| super::kinds::script_confirm::draw_script_confirm_popup(ui, cx),
                 #[cfg(debug_assertions)]
                 debug_payload: None,
-                on_close: Some(super::script_confirm::on_close_script_confirm_popup),
+                on_close: Some(super::kinds::script_confirm::on_close_script_confirm_popup),
             },
             PopupDef {
                 id: "rename",
@@ -200,16 +200,16 @@ pub fn all_defs() -> &'static [PopupDef] {
                     keyboard: PopupKeyboard::Text,
                     // 범위(대상이 보이는 자리)마다 따로 연다. 대상·입력은 인스턴스 데이터다.
                     instances: PopupInstances::PerScopeTarget,
-                    ..host_decl(popup_size(crate::adapters::ui::dialog::rename_popup_default_size()))
+                    ..host_decl(popup_size(crate::adapters::ui::menus::dialog::rename_popup_default_size()))
                 },
                 title_key: "rename_dialog.tab_heading",
                 fullscreen_stage: None,
-                title_fn: Some(crate::adapters::ui::dialog::rename_popup_title),
-                sizer: Some(crate::adapters::ui::dialog::rename_popup_sizer),
+                title_fn: Some(crate::adapters::ui::menus::dialog::rename_popup_title),
+                sizer: Some(crate::adapters::ui::menus::dialog::rename_popup_sizer),
                 drag_region: None,
                 on_open: None,
-                draw_fn: |ui, state, engine, cx| crate::adapters::ui::dialog::draw_rename_popup(
-                    ui, |target, buffer| crate::adapters::ui::dialog::submit_rename(state, engine, target, buffer), engine, cx,
+                draw_fn: |ui, state, engine, cx| crate::adapters::ui::menus::dialog::draw_rename_popup(
+                    ui, |target, buffer| crate::adapters::ui::menus::dialog::submit_rename(state, engine, target, buffer), engine, cx,
                 ),
                 // 대상·입력·원격 대기는 인스턴스 데이터라 닫으면 함께 사라진다.
                 #[cfg(debug_assertions)]
@@ -218,7 +218,7 @@ pub fn all_defs() -> &'static [PopupDef] {
             },
             // 탐색기 Properties — 그 탐색기 칸 범위, 머리를 직접 그린다(글리프 · 이름 · 닫기).
             PopupDef {
-                id: super::explorer_properties::EXPLORER_PROPERTIES_POPUP_ID,
+                id: super::kinds::explorer_properties::EXPLORER_PROPERTIES_POPUP_ID,
                 keymap: None,
                 decl: PopupDecl {
                     outside_click: PopupOutsideClick::Unfocus,
@@ -229,16 +229,16 @@ pub fn all_defs() -> &'static [PopupDef] {
                     escape: PopupEscape::Close,
                     // 탐색기 칸마다 따로 연다. 항목과 읽기는 인스턴스 데이터다.
                     instances: PopupInstances::PerScopeTarget,
-                    ..host_decl(popup_size(super::explorer_properties::default_size()))
+                    ..host_decl(popup_size(super::kinds::explorer_properties::default_size()))
                 },
                 title_key: "explorer.properties.title",
                 fullscreen_stage: None,
                 title_fn: None,
-                sizer: Some(super::explorer_properties::sizer),
+                sizer: Some(super::kinds::explorer_properties::sizer),
                 drag_region: None,
                 on_open: None,
-                draw_fn: |ui, state, engine, cx| super::explorer_properties::draw(
-                    ui, super::explorer_properties::property_view(cx.payload, &state.explorer_views), &engine.settings.general.explorer_props_time_format, cx,
+                draw_fn: |ui, state, engine, cx| super::kinds::explorer_properties::draw(
+                    ui, super::kinds::explorer_properties::property_view(cx.payload, &state.explorer_views), &engine.settings.general.explorer_props_time_format, cx,
                     |action, props| action.apply(props, state, engine),
                 ),
                 // 항목과 읽기는 인스턴스 데이터라 닫으면 함께 사라지고 세기도 멈춘다.
@@ -248,7 +248,7 @@ pub fn all_defs() -> &'static [PopupDef] {
             },
             PopupDef {
                 id: "search_bar",
-                keymap: Some(crate::adapters::ui::search_bar::keymap),
+                keymap: Some(crate::adapters::ui::chrome::search_bar::keymap),
                 decl: PopupDecl {
                     covers_scope: false,
                     outside_click: PopupOutsideClick::Unfocus,
@@ -261,24 +261,24 @@ pub fn all_defs() -> &'static [PopupDef] {
                     fit: PopupFit::Shrink,
                     // 검색어 입력칸이 글자를 편집한다.
                     keyboard: PopupKeyboard::Text,
-                    ..host_decl(popup_size(crate::adapters::ui::search_bar::search_bar_default_size()))
+                    ..host_decl(popup_size(crate::adapters::ui::chrome::search_bar::search_bar_default_size()))
                 },
                 title_key: "search.placeholder",
                 fullscreen_stage: None,
                 title_fn: None,
-                sizer: Some(crate::adapters::ui::search_bar::search_bar_sizer),
+                sizer: Some(crate::adapters::ui::chrome::search_bar::search_bar_sizer),
                 drag_region: None,
                 on_open: None,
-                draw_fn: |ui, state, engine, cx| crate::adapters::ui::search_bar::draw_search_bar(
-                    ui, crate::adapters::ui::search_bar::search_target(cx.payload, state, engine),
+                draw_fn: |ui, state, engine, cx| crate::adapters::ui::chrome::search_bar::draw_search_bar(
+                    ui, crate::adapters::ui::chrome::search_bar::search_target(cx.payload, state, engine),
                     &mut state.search, &mut state.terminal_views, engine, cx,
                 ),
                 #[cfg(debug_assertions)]
                 debug_payload: None,
-                on_close: Some(crate::adapters::ui::search_bar::on_close_search_bar),
+                on_close: Some(crate::adapters::ui::chrome::search_bar::on_close_search_bar),
             },
             PopupDef {
-                id:super::display_windows::ID,
+                id:super::kinds::display_windows::ID,
                 keymap:None,
                 decl: PopupDecl {
                     outside_click:PopupOutsideClick::Unfocus,
@@ -290,15 +290,15 @@ pub fn all_defs() -> &'static [PopupDef] {
                 },
                 title_key:"display_window.list_title",
                 fullscreen_stage:None,title_fn:None,
-                sizer:Some(super::display_windows::size),
+                sizer:Some(super::kinds::display_windows::size),
                 drag_region:None,on_open:None,
-                draw_fn:|ui,state,_,_|super::display_windows::draw(ui,&mut state.dialogs.displays),
+                draw_fn:|ui,state,_,_|super::kinds::display_windows::draw(ui,&mut state.dialogs.displays),
                 #[cfg(debug_assertions)]
                 debug_payload:None,
                 on_close:None,
             },
             PopupDef {
-                id: crate::adapters::ui::info_modal::INFO_MODAL_ID,
+                id: crate::adapters::ui::notices::info_modal::INFO_MODAL_ID,
                 keymap: None,
                 decl: PopupDecl {
                     outside_click: PopupOutsideClick::Unfocus,
@@ -313,17 +313,17 @@ pub fn all_defs() -> &'static [PopupDef] {
                 },
                 title_key: "button.ok",
                 fullscreen_stage: None,
-                title_fn: Some(crate::adapters::ui::info_modal::info_modal_title),
-                sizer: Some(crate::adapters::ui::info_modal::info_modal_sizer),
+                title_fn: Some(crate::adapters::ui::notices::info_modal::info_modal_title),
+                sizer: Some(crate::adapters::ui::notices::info_modal::info_modal_sizer),
                 drag_region: None,
                 on_open: None,
-                draw_fn: |ui, state, _, cx| crate::adapters::ui::info_modal::draw_info_modal(ui, &mut state.dialogs.permission_settings_requested, cx),
+                draw_fn: |ui, state, _, cx| crate::adapters::ui::notices::info_modal::draw_info_modal(ui, &mut state.dialogs.permission_settings_requested, cx),
                 #[cfg(debug_assertions)]
                 debug_payload: None,
-                on_close: Some(crate::adapters::ui::info_modal::on_close_info_modal),
+                on_close: Some(crate::adapters::ui::notices::info_modal::on_close_info_modal),
             },
             PopupDef {
-                id: super::approval::APPROVAL_POPUP_ID,
+                id: super::kinds::approval::APPROVAL_POPUP_ID,
                 keymap: None,
                 decl: PopupDecl {
                     covers_scope: false,
@@ -343,11 +343,11 @@ pub fn all_defs() -> &'static [PopupDef] {
                 },
                 title_key: "approval.popup.title",
                 fullscreen_stage: None,
-                title_fn: Some(super::approval::approval_popup_title),
-                sizer: Some(super::approval::approval_popup_sizer),
+                title_fn: Some(super::kinds::approval::approval_popup_title),
+                sizer: Some(super::kinds::approval::approval_popup_sizer),
                 drag_region: None,
                 on_open: None,
-                draw_fn: |ui, state, _, cx| super::approval::draw_approval_popup(
+                draw_fn: |ui, state, _, cx| super::kinds::approval::draw_approval_popup(
                     ui,
                     state.approval_inbox.front().cloned(),
                     |intent| state.dispatch_intent(intent),
@@ -355,10 +355,10 @@ pub fn all_defs() -> &'static [PopupDef] {
                 ),
                 #[cfg(debug_assertions)]
                 debug_payload: None,
-                on_close: Some(super::approval::on_close_approval_popup),
+                on_close: Some(super::kinds::approval::on_close_approval_popup),
             },
             PopupDef {
-                id: super::file_handler_picker::PICKER_POPUP_ID,
+                id: super::kinds::file_handler_picker::PICKER_POPUP_ID,
                 keymap: None,
                 decl: PopupDecl {
                     // scrim 클릭으로는 안 닫힌다 — 닫힘은 Esc 와 Cancel 뿐이다.
@@ -369,23 +369,23 @@ pub fn all_defs() -> &'static [PopupDef] {
                     shell: PopupShell::Panel,
                     // 선택 대상과 기다리는 요청은 인스턴스 데이터다. 범위마다 따로 연다.
                     instances: PopupInstances::PerScopeTarget,
-                    ..host_decl(popup_size(super::file_handler_picker::picker_default_size()))
+                    ..host_decl(popup_size(super::kinds::file_handler_picker::picker_default_size()))
                 },
                 title_key: "file_handler.picker.title",
                 fullscreen_stage: None,
                 // 자체 헤더가 있으므로 공통 타이틀바를 추가하지 않는다.
                 title_fn: None,
-                sizer: Some(super::file_handler_picker::picker_sizer),
+                sizer: Some(super::kinds::file_handler_picker::picker_sizer),
                 drag_region: Some(panel_header_drag_strip),
                 on_open: None,
-                draw_fn: |ui, _, engine, cx| super::file_handler_picker::draw_file_handler_picker(ui, engine, cx),
+                draw_fn: |ui, _, engine, cx| super::kinds::file_handler_picker::draw_file_handler_picker(ui, engine, cx),
                 #[cfg(debug_assertions)]
                 debug_payload: None,
-                on_close: Some(super::file_handler_picker::on_close_file_handler_picker),
+                on_close: Some(super::kinds::file_handler_picker::on_close_file_handler_picker),
             },
             PopupDef {
-                id: super::file_picker::FILE_PICKER_POPUP_ID,
-                keymap: Some(super::file_picker::list_keys::keymap),
+                id: super::kinds::file_picker::FILE_PICKER_POPUP_ID,
+                keymap: Some(super::kinds::file_picker::list_keys::keymap),
                 decl: PopupDecl {
                     outside_click: PopupOutsideClick::Unfocus,
                     // 위젯이 제목·닫기 헤더를 직접 그리므로 셸 타이틀바를 두지 않는다.
@@ -403,16 +403,16 @@ pub fn all_defs() -> &'static [PopupDef] {
                 title_key: "filepicker.title",
                 fullscreen_stage: None,
                 title_fn: None,
-                sizer: Some(super::file_picker::picker_sizer),
+                sizer: Some(super::kinds::file_picker::picker_sizer),
                 drag_region: Some(panel_header_drag_strip),
                 on_open: None,
-                draw_fn: |ui, state, engine, cx| super::file_picker::draw_file_picker(ui, |intent| state.dispatch_intent(intent), engine, cx),
+                draw_fn: |ui, state, engine, cx| super::kinds::file_picker::draw_file_picker(ui, |intent| state.dispatch_intent(intent), engine, cx),
                 #[cfg(debug_assertions)]
                 debug_payload: None,
-                on_close: Some(super::file_picker::on_close_file_picker),
+                on_close: Some(super::kinds::file_picker::on_close_file_picker),
             },
             PopupDef {
-                id: super::port_scanner::PORT_SCANNER_POPUP_ID,
+                id: super::kinds::port_scanner::PORT_SCANNER_POPUP_ID,
                 keymap: None,
                 decl: PopupDecl {
                     outside_click: PopupOutsideClick::Close,
@@ -432,16 +432,16 @@ pub fn all_defs() -> &'static [PopupDef] {
                 sizer: None,
                 drag_region: Some(panel_header_drag_strip),
                 on_open: None,
-                draw_fn: |ui, state, engine, cx| super::port_scanner::draw_port_scanner_popup(
+                draw_fn: |ui, state, engine, cx| super::kinds::port_scanner::draw_port_scanner_popup(
                     ui, (&mut state.port_scan, &mut state.port_favorites_scan), &mut state.port_filter, &state.navigation, engine, cx.instance, cx.payload,
                 ).finish(|intent| state.dispatch_intent(intent)),
                 // 닫힌 경로(사유)에 따라 스캔 상태를 남길지 정한다.
                 #[cfg(debug_assertions)]
                 debug_payload: None,
-                on_close: Some(super::port_scanner_close::on_close_port_scanner_popup),
+                on_close: Some(super::kinds::port_scanner_close::on_close_port_scanner_popup),
             },
             PopupDef {
-                id: super::command_palette::COMMAND_PALETTE_POPUP_ID,
+                id: super::kinds::command_palette::COMMAND_PALETTE_POPUP_ID,
                 keymap: None,
                 decl: PopupDecl {
                     outside_click: PopupOutsideClick::Close,
@@ -458,21 +458,21 @@ pub fn all_defs() -> &'static [PopupDef] {
                 title_key: "command_palette.heading",
                 fullscreen_stage: None,
                 title_fn: None,
-                sizer: Some(super::command_palette::command_palette_sizer),
+                sizer: Some(super::kinds::command_palette::command_palette_sizer),
                 drag_region: None,
-                on_open: Some(super::command_palette::on_open_command_palette_popup),
-                draw_fn: |ui, state, engine, cx| super::command_palette::draw_command_palette_popup(
-                    ui, super::command_palette::palette_rows(state, engine, super::command_palette::query_of(cx.payload)), cx,
-                ).finish(|cmd| super::command_palette::submit_command(state, engine, cmd)),
+                on_open: Some(super::kinds::command_palette::on_open_command_palette_popup),
+                draw_fn: |ui, state, engine, cx| super::kinds::command_palette::draw_command_palette_popup(
+                    ui, super::kinds::command_palette::palette_rows(state, engine, super::kinds::command_palette::query_of(cx.payload)), cx,
+                ).finish(|cmd| super::kinds::command_palette::submit_command(state, engine, cmd)),
                 #[cfg(debug_assertions)]
                 debug_payload: None,
                 on_close: None,
             },
             // 소속 워크스페이스는 여는 시점의 WithScope에서 지정한다.
-            super::hub_install::definition(&unzoomed),
+            super::kinds::hub_install::definition(&unzoomed),
             super::child_graph::definition(&unzoomed),
             PopupDef {
-                id: super::workflow_list::WORKFLOW_LIST_POPUP_ID,
+                id: super::kinds::workflow_list::WORKFLOW_LIST_POPUP_ID,
                 keymap: None,
                 decl: PopupDecl {
                     // 그래프 pan 드래그가 창 밖에서 끝나는 일이 흔하다 — 바깥 클릭으로
@@ -492,10 +492,10 @@ pub fn all_defs() -> &'static [PopupDef] {
                 title_key: "workflow_list.title",
                 fullscreen_stage: None,
                 title_fn: None,
-                sizer: Some(super::workflow_list::workflow_list_sizer),
+                sizer: Some(super::kinds::workflow_list::workflow_list_sizer),
                 drag_region: None,
                 on_open: None,
-                draw_fn: |ui, state, engine, cx| super::workflow_list::draw_workflow_list_popup(
+                draw_fn: |ui, state, engine, cx| super::kinds::workflow_list::draw_workflow_list_popup(
                     ui,
                     state.active_workspace_index(engine),
                     |surface| state.reveal_surface(engine, surface),
@@ -507,7 +507,7 @@ pub fn all_defs() -> &'static [PopupDef] {
                 on_close: None,
             },
             PopupDef {
-                id: super::remote_tool::REMOTE_TOOL_POPUP_ID,
+                id: super::kinds::remote_tool::REMOTE_TOOL_POPUP_ID,
                 keymap: None,
                 decl: PopupDecl {
                     outside_click: PopupOutsideClick::Unfocus,
@@ -527,14 +527,14 @@ pub fn all_defs() -> &'static [PopupDef] {
                 sizer: None,
                 drag_region: Some(panel_header_drag_strip),
                 on_open: None,
-                draw_fn: |ui, state, _, cx| super::remote_tool::draw_remote_tool_popup(ui, state.webview_identity.clone(), &mut state.remote_tool_filter, cx),
+                draw_fn: |ui, state, _, cx| super::kinds::remote_tool::draw_remote_tool_popup(ui, state.webview_identity.clone(), &mut state.remote_tool_filter, cx),
                 #[cfg(debug_assertions)]
                 debug_payload: None,
                 // 양식은 인스턴스 데이터라 닫힘 기록과 함께 사라지고, 접수된 저장은 닫아도 끝낸다.
                 on_close: None,
             },
             PopupDef {
-                id: super::remote_attach::REMOTE_ATTACH_POPUP_ID,
+                id: super::kinds::remote_attach::REMOTE_ATTACH_POPUP_ID,
                 keymap: None,
                 decl: PopupDecl {
                     outside_click: PopupOutsideClick::Unfocus,
@@ -551,19 +551,19 @@ pub fn all_defs() -> &'static [PopupDef] {
                 drag_region: None,
                 on_open: None,
                 draw_fn: |ui, state, engine, cx| {
-                    let local = super::remote_attach::local_target(state, engine);
-                    super::remote_attach::draw_remote_attach_popup(
-                        ui, state.webview_identity.clone(), |request| super::remote_attach::enqueue(state, request), cx, local,
+                    let local = super::kinds::remote_attach::local_target(state, engine);
+                    super::kinds::remote_attach::draw_remote_attach_popup(
+                        ui, state.webview_identity.clone(), |request| super::kinds::remote_attach::enqueue(state, request), cx, local,
                     )
                 },
                 #[cfg(debug_assertions)]
                 debug_payload: None,
-                on_close: Some(super::remote_attach::on_close_remote_attach_popup),
+                on_close: Some(super::kinds::remote_attach::on_close_remote_attach_popup),
             },
             // 원격 전송 진행 — surface마다 하나, scrim 중앙 headless, close_on_outside_click=false
             // (전송 중 실수 dismiss 방지), 모든 행 완료 시 draw_fn 이 self-close.
             PopupDef {
-                id: super::transfer::TRANSFER_PROGRESS_POPUP_ID,
+                id: super::kinds::transfer::TRANSFER_PROGRESS_POPUP_ID,
                 keymap: None,
                 decl: PopupDecl {
                     instances: PopupInstances::PerScopeTarget,
@@ -579,10 +579,10 @@ pub fn all_defs() -> &'static [PopupDef] {
                 title_key: "transfer.progress.title",
                 fullscreen_stage: None,
                 title_fn: None,
-                sizer: Some(super::transfer::transfer_progress_sizer),
+                sizer: Some(super::kinds::transfer::transfer_progress_sizer),
                 drag_region: None,
                 on_open: None,
-                draw_fn: |ui, _, _, cx| super::transfer::draw_transfer_progress(ui, cx),
+                draw_fn: |ui, _, _, cx| super::kinds::transfer::draw_transfer_progress(ui, cx),
                 #[cfg(debug_assertions)]
                 debug_payload: None,
                 on_close: None,
@@ -590,7 +590,7 @@ pub fn all_defs() -> &'static [PopupDef] {
             // 원격 전송 실패 — scrim 중앙 headless, 기본 dismiss(Esc/scrim). Retry 는
             // 전송 중 실패만(draw_fn 이 판정). danger-fill 버튼 금지.
             PopupDef {
-                id: super::transfer::TRANSFER_ERROR_POPUP_ID,
+                id: super::kinds::transfer::TRANSFER_ERROR_POPUP_ID,
                 keymap: None,
                 decl: PopupDecl {
                     outside_click: PopupOutsideClick::Close,
@@ -605,63 +605,63 @@ pub fn all_defs() -> &'static [PopupDef] {
                 title_key: "transfer.error.title",
                 fullscreen_stage: None,
                 title_fn: None,
-                sizer: Some(super::transfer::transfer_error_sizer),
+                sizer: Some(super::kinds::transfer::transfer_error_sizer),
                 drag_region: None,
                 on_open: None,
-                draw_fn: |ui, state, engine, cx| super::transfer::draw_transfer_error(
-                    ui, super::transfer::retry_target(cx.payload, engine), |intent| state.dispatch_intent(intent), cx,
+                draw_fn: |ui, state, engine, cx| super::kinds::transfer::draw_transfer_error(
+                    ui, super::kinds::transfer::retry_target(cx.payload, engine), |intent| state.dispatch_intent(intent), cx,
                 ),
                 #[cfg(debug_assertions)]
                 debug_payload: None,
-                on_close: Some(super::transfer::on_close_transfer_error),
+                on_close: Some(super::kinds::transfer::on_close_transfer_error),
             },
             // 다운로드 후 실행 대화상자 — Esc·바깥 클릭은 Cancel 과 같다.
             PopupDef {
-                id: super::download_run::DOWNLOAD_RUN_POPUP_ID,
+                id: super::kinds::download_run::DOWNLOAD_RUN_POPUP_ID,
                 keymap: None,
                 decl: PopupDecl {
                     outside_click: PopupOutsideClick::Close,
                     chrome: PopupChrome::Headless,
                     drag_handle: PopupDragHandle::None,
-                    ..host_decl(popup_size(super::download_run::download_run_default_size()))
+                    ..host_decl(popup_size(super::kinds::download_run::download_run_default_size()))
                 },
                 title_key: "download_run.dialog.title",
                 fullscreen_stage: None,
                 title_fn: None,
-                sizer: Some(super::download_run::download_run_sizer),
+                sizer: Some(super::kinds::download_run::download_run_sizer),
                 drag_region: None,
                 on_open: None,
-                draw_fn: |ui, state, _, _| super::download_run::draw_download_run(ui, &mut state.dialogs.download_run.ask)
-                    .finish(|ask| super::download_run::start_confirmed(state, ask)),
+                draw_fn: |ui, state, _, _| super::kinds::download_run::draw_download_run(ui, &mut state.dialogs.download_run.ask)
+                    .finish(|ask| super::kinds::download_run::start_confirmed(state, ask)),
                 #[cfg(debug_assertions)]
                 debug_payload: None,
-                on_close: Some(super::download_run::on_close_download_run),
+                on_close: Some(super::kinds::download_run::on_close_download_run),
             },
             // 1 MiB 초과 확인 — 답하지 않고 닫으면(Cancel·Esc·바깥 클릭) 그 다운로드를 취소한다.
             PopupDef {
-                id: super::download_run::DOWNLOAD_RUN_LARGE_POPUP_ID,
+                id: super::kinds::download_run::DOWNLOAD_RUN_LARGE_POPUP_ID,
                 keymap: None,
                 decl: PopupDecl {
                     outside_click: PopupOutsideClick::Close,
                     chrome: PopupChrome::Headless,
                     drag_handle: PopupDragHandle::None,
-                    ..host_decl(popup_size(super::download_run::download_run_default_size()))
+                    ..host_decl(popup_size(super::kinds::download_run::download_run_default_size()))
                 },
                 title_key: "download_run.large.title",
                 fullscreen_stage: None,
                 title_fn: None,
-                sizer: Some(super::download_run::download_run_large_sizer),
+                sizer: Some(super::kinds::download_run::download_run_large_sizer),
                 drag_region: None,
                 on_open: None,
-                draw_fn: |ui, state, _, _| super::download_run::draw_download_run_large(ui, &mut state.dialogs.download_run),
+                draw_fn: |ui, state, _, _| super::kinds::download_run::draw_download_run_large(ui, &mut state.dialogs.download_run),
                 #[cfg(debug_assertions)]
                 debug_payload: None,
-                on_close: Some(super::download_run::on_close_download_run_large),
+                on_close: Some(super::kinds::download_run::on_close_download_run_large),
             },
             // 다운로드 진행 — Esc 로 닫고 바깥 클릭은 포커스만 푼다. 닫아도 다운로드는 계속 받고, 닫을 때 받던
             // 다운로드만 받는 동안에는 다시 열지 않는다(`on_close_download_run_progress`). 멈추는 것은 Stop download 하나다.
             PopupDef {
-                id: super::download_run::DOWNLOAD_RUN_PROGRESS_POPUP_ID,
+                id: super::kinds::download_run::DOWNLOAD_RUN_PROGRESS_POPUP_ID,
                 keymap: None,
                 decl: PopupDecl {
                     outside_click: PopupOutsideClick::Unfocus,
@@ -670,21 +670,21 @@ pub fn all_defs() -> &'static [PopupDef] {
                     escape: PopupEscape::Close,
                     // 수신을 시작하면 open_centered로 열려 포커스를 받지 않는다.
                     focus_on_open: false,
-                    ..host_decl(popup_size(super::download_run::download_run_default_size()))
+                    ..host_decl(popup_size(super::kinds::download_run::download_run_default_size()))
                 },
                 title_key: "transfer.progress.title_download_run",
                 fullscreen_stage: None,
                 title_fn: None,
-                sizer: Some(super::download_run::download_run_progress_sizer),
+                sizer: Some(super::kinds::download_run::download_run_progress_sizer),
                 drag_region: None,
                 on_open: None,
-                draw_fn: |ui, state, _, _| super::download_run::draw_download_run_progress(ui, &mut state.dialogs.download_run),
+                draw_fn: |ui, state, _, _| super::kinds::download_run::draw_download_run_progress(ui, &mut state.dialogs.download_run),
                 #[cfg(debug_assertions)]
                 debug_payload: None,
-                on_close: Some(super::download_run::on_close_download_run_progress),
+                on_close: Some(super::kinds::download_run::on_close_download_run_progress),
             },
             PopupDef {
-                id: super::preset_apply::APPLY_WORKSPACE_POPUP_ID,
+                id: super::kinds::preset_apply::APPLY_WORKSPACE_POPUP_ID,
                 keymap: None,
                 decl: PopupDecl {
                     outside_click: PopupOutsideClick::Close,
@@ -700,16 +700,16 @@ pub fn all_defs() -> &'static [PopupDef] {
                 on_open: None,
                 draw_fn: |ui, state, engine, cx| {
                     let kind = tasty_presets::PresetKind::Workspace;
-                    super::preset_apply::draw_apply_popup(
+                    super::kinds::preset_apply::draw_apply_popup(
                         ui, &state.preset_store.list(kind), state.dialogs.preset_picker_selection.slot_mut(kind), &mut cx.keys,
-                    ).finish(|name| super::preset_apply::submit_preset(state, engine, kind, name))
+                    ).finish(|name| super::kinds::preset_apply::submit_preset(state, engine, kind, name))
                 },
                 #[cfg(debug_assertions)]
                 debug_payload: None,
-                on_close: Some(super::preset_apply::on_close_apply_workspace_popup),
+                on_close: Some(super::kinds::preset_apply::on_close_apply_workspace_popup),
             },
             PopupDef {
-                id: super::preset_apply::APPLY_TAB_POPUP_ID,
+                id: super::kinds::preset_apply::APPLY_TAB_POPUP_ID,
                 keymap: None,
                 decl: PopupDecl {
                     outside_click: PopupOutsideClick::Close,
@@ -725,16 +725,16 @@ pub fn all_defs() -> &'static [PopupDef] {
                 on_open: None,
                 draw_fn: |ui, state, engine, cx| {
                     let kind = tasty_presets::PresetKind::Tab;
-                    super::preset_apply::draw_apply_popup(
+                    super::kinds::preset_apply::draw_apply_popup(
                         ui, &state.preset_store.list(kind), state.dialogs.preset_picker_selection.slot_mut(kind), &mut cx.keys,
-                    ).finish(|name| super::preset_apply::submit_preset(state, engine, kind, name))
+                    ).finish(|name| super::kinds::preset_apply::submit_preset(state, engine, kind, name))
                 },
                 #[cfg(debug_assertions)]
                 debug_payload: None,
-                on_close: Some(super::preset_apply::on_close_apply_tab_popup),
+                on_close: Some(super::kinds::preset_apply::on_close_apply_tab_popup),
             },
             PopupDef {
-                id: super::preset_apply::APPLY_PANE_POPUP_ID,
+                id: super::kinds::preset_apply::APPLY_PANE_POPUP_ID,
                 keymap: None,
                 decl: PopupDecl {
                     outside_click: PopupOutsideClick::Close,
@@ -750,17 +750,17 @@ pub fn all_defs() -> &'static [PopupDef] {
                 on_open: None,
                 draw_fn: |ui, state, engine, cx| {
                     let kind = tasty_presets::PresetKind::Pane;
-                    super::preset_apply::draw_apply_popup(
+                    super::kinds::preset_apply::draw_apply_popup(
                         ui, &state.preset_store.list(kind), state.dialogs.preset_picker_selection.slot_mut(kind), &mut cx.keys,
-                    ).finish(|name| super::preset_apply::submit_preset(state, engine, kind, name))
+                    ).finish(|name| super::kinds::preset_apply::submit_preset(state, engine, kind, name))
                 },
                 #[cfg(debug_assertions)]
                 debug_payload: None,
-                on_close: Some(super::preset_apply::on_close_apply_pane_popup),
+                on_close: Some(super::kinds::preset_apply::on_close_apply_pane_popup),
             },
             PopupDef {
                 id: "tools_menu",
-                keymap: Some(crate::adapters::ui::menu_keys::keymap),
+                keymap: Some(crate::adapters::ui::menus::menu_keys::keymap),
                 decl: PopupDecl {
                     covers_scope: false,
                     outside_click: PopupOutsideClick::Close,
@@ -770,17 +770,17 @@ pub fn all_defs() -> &'static [PopupDef] {
                     shell: PopupShell::Menu,
                     shadow: PopupShadow::Popover,
                     anchor: PopupAnchor::AtPoint,
-                    ..host_decl(popup_size(crate::adapters::ui::tools_menu::tools_menu_default_size()))
+                    ..host_decl(popup_size(crate::adapters::ui::menus::tools_menu::tools_menu_default_size()))
                 },
                 title_key: "tools_menu.title",
                 fullscreen_stage: None,
                 title_fn: None,
-                sizer: Some(crate::adapters::ui::tools_menu::tools_menu_sizer),
+                sizer: Some(crate::adapters::ui::menus::tools_menu::tools_menu_sizer),
                 drag_region: None,
                 on_open: None,
                 draw_fn: |ui, state, engine, cx| {
                     let target = state.command_target(engine);
-                    crate::adapters::ui::tools_menu::draw_tools_menu(ui, &state.tool_registry, target.surface, cx.payload, &mut cx.keys, cx.instance)
+                    crate::adapters::ui::menus::tools_menu::draw_tools_menu(ui, &state.tool_registry, target.surface, cx.payload, &mut cx.keys, cx.instance)
                         .finish(|choice| choice.apply(state, engine, &target))
                 },
                 // pending_open_preset_window는 App이 처리하는 요청이며 팝업이 닫힐 때 지우지 않는다.
@@ -789,8 +789,8 @@ pub fn all_defs() -> &'static [PopupDef] {
                 on_close: None,
             },
             PopupDef {
-                id: crate::adapters::ui::fallback_menu::ID,
-                keymap: Some(crate::adapters::ui::menu_keys::keymap),
+                id: crate::adapters::ui::menus::fallback_menu::ID,
+                keymap: Some(crate::adapters::ui::menus::menu_keys::keymap),
                 decl: PopupDecl {
                     covers_scope: false,
                     outside_click: PopupOutsideClick::Close,
@@ -813,7 +813,7 @@ pub fn all_defs() -> &'static [PopupDef] {
                 on_close: None,
             },
             PopupDef {
-                id: crate::adapters::ui::mouse_capture_menu::MOUSE_CAPTURE_BANNER_MENU_POPUP_ID,
+                id: crate::adapters::ui::menus::mouse_capture_menu::MOUSE_CAPTURE_BANNER_MENU_POPUP_ID,
                 keymap: None,
                 decl: PopupDecl {
                     covers_scope: false,
@@ -826,15 +826,15 @@ pub fn all_defs() -> &'static [PopupDef] {
                     anchor: PopupAnchor::AtPoint,
                     // 배너가 있는 surface마다 따로 연다. 대상은 인스턴스 데이터다.
                     instances: PopupInstances::PerScopeTarget,
-                    ..host_decl(popup_size(crate::adapters::ui::mouse_capture_menu::menu_default_size()))
+                    ..host_decl(popup_size(crate::adapters::ui::menus::mouse_capture_menu::menu_default_size()))
                 },
                 title_key: "popup.mouse_capture_banner_menu.title",
                 fullscreen_stage: None,
                 title_fn: None,
-                sizer: Some(crate::adapters::ui::mouse_capture_menu::menu_sizer),
+                sizer: Some(crate::adapters::ui::menus::mouse_capture_menu::menu_sizer),
                 drag_region: None,
                 on_open: None,
-                draw_fn: |ui, state, engine, cx| crate::adapters::ui::mouse_capture_menu::draw_menu(ui, cx.payload, |id| engine.foreground_name(id))
+                draw_fn: |ui, state, engine, cx| crate::adapters::ui::menus::mouse_capture_menu::draw_menu(ui, cx.payload, |id| engine.foreground_name(id))
                     .finish(|choice| choice.apply(state)),
                 // 대상·크기는 인스턴스 데이터라 닫으면 함께 사라진다.
                 #[cfg(debug_assertions)]
@@ -842,47 +842,47 @@ pub fn all_defs() -> &'static [PopupDef] {
                 on_close: None,
             },
             PopupDef {
-                id: super::confirm_delete_category::CONFIRM_DELETE_CATEGORY_POPUP_ID,
+                id: super::kinds::confirm_delete_category::CONFIRM_DELETE_CATEGORY_POPUP_ID,
                 keymap: None,
                 decl: PopupDecl {
                     outside_click: PopupOutsideClick::Close,
                     chrome: PopupChrome::Headless,
                     drag_handle: PopupDragHandle::None,
-                    ..host_decl(popup_size(super::confirm_delete_category::confirm_delete_category_default_size()))
+                    ..host_decl(popup_size(super::kinds::confirm_delete_category::confirm_delete_category_default_size()))
                 },
                 title_key: "workspace_category.delete_confirm_title",
                 fullscreen_stage: None,
-                title_fn: Some(super::confirm_delete_category::confirm_delete_category_title),
-                sizer: Some(super::confirm_delete_category::confirm_delete_category_sizer),
+                title_fn: Some(super::kinds::confirm_delete_category::confirm_delete_category_title),
+                sizer: Some(super::kinds::confirm_delete_category::confirm_delete_category_sizer),
                 drag_region: None,
                 on_open: None,
-                draw_fn: |ui, state, engine, cx| super::confirm_delete_category::draw_confirm_delete_category(ui, |intent| state.dispatch_intent(intent), engine, cx),
+                draw_fn: |ui, state, engine, cx| super::kinds::confirm_delete_category::draw_confirm_delete_category(ui, |intent| state.dispatch_intent(intent), engine, cx),
                 #[cfg(debug_assertions)]
                 debug_payload: None,
                 on_close: None,
             },
             PopupDef {
-                id: super::confirm_force_detach_workspace::CONFIRM_FORCE_DETACH_WORKSPACE_POPUP_ID,
+                id: super::kinds::confirm_force_detach_workspace::CONFIRM_FORCE_DETACH_WORKSPACE_POPUP_ID,
                 keymap: None,
                 decl: PopupDecl {
                     outside_click: PopupOutsideClick::Close,
                     chrome: PopupChrome::Headless,
                     drag_handle: PopupDragHandle::None,
-                    ..host_decl(popup_size(super::confirm_force_detach_workspace::confirm_force_detach_workspace_default_size()))
+                    ..host_decl(popup_size(super::kinds::confirm_force_detach_workspace::confirm_force_detach_workspace_default_size()))
                 },
                 title_key: "attach.force_detach_confirm_title",
                 fullscreen_stage: None,
                 title_fn: Some(
-                    super::confirm_force_detach_workspace::confirm_force_detach_workspace_title,
+                    super::kinds::confirm_force_detach_workspace::confirm_force_detach_workspace_title,
                 ),
                 sizer: Some(
-                    super::confirm_force_detach_workspace::confirm_force_detach_workspace_sizer,
+                    super::kinds::confirm_force_detach_workspace::confirm_force_detach_workspace_sizer,
                 ),
                 drag_region: None,
                 on_open: None,
-                draw_fn: |ui, state, engine, cx| super::confirm_force_detach_workspace::draw_confirm_force_detach_workspace(
+                draw_fn: |ui, state, engine, cx| super::kinds::confirm_force_detach_workspace::draw_confirm_force_detach_workspace(
                     ui,
-                    |id| super::confirm_force_detach_workspace::apply_force_detach(state, engine, id),
+                    |id| super::kinds::confirm_force_detach_workspace::apply_force_detach(state, engine, id),
                     engine,
                     cx,
                 ),
@@ -892,24 +892,24 @@ pub fn all_defs() -> &'static [PopupDef] {
             },
             // 저장된 원격 행을 원격에서 닫기 전 확인 — Window 범위, scrim 가운데, 머리를 직접 그린다.
             PopupDef {
-                id: super::confirm_close_remote::CONFIRM_CLOSE_REMOTE_POPUP_ID,
+                id: super::kinds::confirm_close_remote::CONFIRM_CLOSE_REMOTE_POPUP_ID,
                 keymap: None,
                 decl: PopupDecl {
                     // 파괴적 확인이라 Esc·Cancel 로만 닫는다. 바깥 클릭은 무시한다.
                     outside_click: PopupOutsideClick::Unfocus,
                     chrome: PopupChrome::Headless,
                     drag_handle: PopupDragHandle::None,
-                    ..host_decl(popup_size(super::confirm_close_remote::confirm_close_remote_default_size()))
+                    ..host_decl(popup_size(super::kinds::confirm_close_remote::confirm_close_remote_default_size()))
                 },
                 title_key: "remote.row.close_remote.confirm",
                 fullscreen_stage: None,
-                title_fn: Some(super::confirm_close_remote::confirm_close_remote_title),
-                sizer: Some(super::confirm_close_remote::confirm_close_remote_sizer),
+                title_fn: Some(super::kinds::confirm_close_remote::confirm_close_remote_title),
+                sizer: Some(super::kinds::confirm_close_remote::confirm_close_remote_sizer),
                 drag_region: None,
                 on_open: None,
-                draw_fn: |ui, state, engine, cx| super::confirm_close_remote::draw_confirm_close_remote(
+                draw_fn: |ui, state, engine, cx| super::kinds::confirm_close_remote::draw_confirm_close_remote(
                     ui,
-                    |pending| super::confirm_close_remote::confirm(state, pending),
+                    |pending| super::kinds::confirm_close_remote::confirm(state, pending),
                     engine,
                     cx,
                 ),
@@ -917,7 +917,7 @@ pub fn all_defs() -> &'static [PopupDef] {
                 debug_payload: None,
                 on_close: None,
             },
-            super::remote_row::def(),
+            super::kinds::remote_row::def(),
             PopupDef {
                 id: crate::adapters::ui::tutorial::topic_popup::TUTORIAL_TOPICS_POPUP_ID,
                 keymap: None,
@@ -945,7 +945,7 @@ pub fn all_defs() -> &'static [PopupDef] {
                 on_close: Some(crate::adapters::ui::tutorial::topic_popup::on_close),
             },
             PopupDef {
-                id: crate::adapters::ui::modifier_hint_overlay::MODIFIER_HINT_POPUP_ID,
+                id: crate::adapters::ui::overlays::modifier_hint_overlay::MODIFIER_HINT_POPUP_ID,
                 keymap: None,
                 decl: PopupDecl {
                     covers_scope: false,
@@ -972,10 +972,10 @@ pub fn all_defs() -> &'static [PopupDef] {
                 title_key: "settings.accessibility.modifier_hint",
                 fullscreen_stage: None,
                 title_fn: None,
-                sizer: Some(crate::adapters::ui::modifier_hint_overlay::default_size),
-                drag_region: Some(crate::adapters::ui::modifier_hint_overlay::drag_strip),
+                sizer: Some(crate::adapters::ui::overlays::modifier_hint_overlay::default_size),
+                drag_region: Some(crate::adapters::ui::overlays::modifier_hint_overlay::drag_strip),
                 on_open: None,
-                draw_fn: |ui, state, engine, _| crate::adapters::ui::modifier_hint_overlay::draw_hint_popup(
+                draw_fn: |ui, state, engine, _| crate::adapters::ui::overlays::modifier_hint_overlay::draw_hint_popup(
                     ui,
                     &mut state.modifier_hint,
                     engine.settings,
@@ -986,7 +986,7 @@ pub fn all_defs() -> &'static [PopupDef] {
             },
             // 복원 실패·저장 멈춤 안내. 안내마다 인스턴스 하나를 안내 열에 연 순서로 쌓는다.
             PopupDef {
-                id: crate::adapters::ui::restore_notice::RESTORE_NOTICE_POPUP_ID,
+                id: crate::adapters::ui::notices::restore_notice::RESTORE_NOTICE_POPUP_ID,
                 keymap: None,
                 decl: PopupDecl {
                     // 나타날 때나 눌러도 팝업 포커스를 받지 않고 다른 팝업 아래에 그린다. 안쪽 컨트롤의
@@ -1006,16 +1006,16 @@ pub fn all_defs() -> &'static [PopupDef] {
                     instances: PopupInstances::Multi,
                     ..host_decl(popup_size(egui::vec2(
                         notice_width,
-                        crate::adapters::ui::restore_notice::UNMEASURED_HEIGHT.value(),
+                        crate::adapters::ui::notices::restore_notice::UNMEASURED_HEIGHT.value(),
                     )))
                 },
                 title_key: "notice.restore_failed_title",
                 fullscreen_stage: None,
                 title_fn: None,
-                sizer: Some(crate::adapters::ui::restore_notice::notice_size),
+                sizer: Some(crate::adapters::ui::notices::restore_notice::notice_size),
                 drag_region: None,
                 on_open: None,
-                draw_fn: |ui, state, _, cx| crate::adapters::ui::restore_notice::draw_notice_popup(
+                draw_fn: |ui, state, _, cx| crate::adapters::ui::notices::restore_notice::draw_notice_popup(
                     ui,
                     state.pass_notice() == Some(cx.instance),
                     &mut state.restore_notices.drawn,
@@ -1023,7 +1023,7 @@ pub fn all_defs() -> &'static [PopupDef] {
                 ),
                 #[cfg(debug_assertions)]
                 debug_payload: None,
-                on_close: Some(crate::adapters::ui::restore_notice::on_close_notice),
+                on_close: Some(crate::adapters::ui::notices::restore_notice::on_close_notice),
             },
         ]
     })

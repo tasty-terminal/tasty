@@ -2,7 +2,7 @@
 //! 저장 완료의 창 표시 요청은 origin에 따르며 자원 생성은 이 모듈에서 실행하지 않는다.
 
 use super::{DispatchedIntent, Intent};
-use crate::runtime::engine_access::{EngineMut, EngineRef};
+use crate::runtime::engine::engine_access::{EngineMut, EngineRef};
 
 pub use crate::app::preset::preset_commands::Ticket as MutationTicket;
 pub use tasty_presets::OwnedPreset as ClonedPreset;

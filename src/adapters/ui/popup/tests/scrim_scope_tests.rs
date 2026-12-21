@@ -46,7 +46,7 @@ fn layout_of(surface_rects: Vec<(u32, egui::Rect)>) -> LayoutContext {
 
 fn prepared() -> (
     MainViewState,
-    crate::runtime::engine_session::EngineSession,
+    crate::runtime::engine::engine_session::EngineSession,
     Ids,
 ) {
     use tasty_core::{DomainEvent as E, SurfaceSpec};
@@ -97,7 +97,7 @@ fn prepared() -> (
 /// 한 프레임을 그려 나온 도형을 그대로 돌려준다.
 fn painted_shapes(
     state: &mut MainViewState,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     ids: Ids,
 ) -> Vec<egui::epaint::ClippedShape> {
     let ctx = egui::Context::default();
@@ -114,7 +114,7 @@ fn painted_shapes(
 /// 한 프레임을 그려 scrim 색으로 칠해진 사각형들의 rect 를 모은다.
 fn scrim_rects(
     state: &mut MainViewState,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     ids: Ids,
 ) -> Vec<egui::Rect> {
     let scrim = egui::Color32::from(crate::theme::theme().scrim());
@@ -162,7 +162,7 @@ fn a_parent_and_its_child_picker_share_one_scrim() {
         .popups
         .open_request(&super::convert::open_request(ids.surface), true);
     state.popups.open_centered_focused(
-        super::file_picker::FILE_PICKER_POPUP_ID,
+        super::kinds::file_picker::FILE_PICKER_POPUP_ID,
         PopupScope::Surface(ids.surface),
     );
     let rects = scrim_rects(&mut state, &engine.read(), ids);
@@ -234,7 +234,7 @@ fn frame_with(
     ctx: &egui::Context,
     raw: egui::RawInput,
     state: &mut MainViewState,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     layout: &LayoutContext,
 ) {
     drop(ctx.run(raw, |ctx| draw_popup_layer(ctx, state, engine, layout)));
@@ -437,7 +437,7 @@ fn workspace_layout(ids: Ids) -> LayoutContext {
 /// 한 프레임을 그려 scrim 사각형과 그 팝업의 사각형을 돌려준다.
 fn scrim_and_rect(
     state: &mut MainViewState,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     layout: &LayoutContext,
     id: &'static str,
 ) -> (Vec<egui::Rect>, egui::Rect) {

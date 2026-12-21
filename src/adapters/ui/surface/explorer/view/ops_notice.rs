@@ -9,7 +9,7 @@ use tasty_type_appearance::toast_kind::ToastKind;
 use tasty_ui_widgets::{ButtonVariant, ResultAction, ResultCardProps, result_card};
 
 use super::{OpsState, glyph, in_cell_area};
-use crate::adapters::ui::icons;
+use crate::adapters::ui::chrome::icons;
 use crate::i18n::t;
 
 /// 받지 않은 요청의 이유.

@@ -40,7 +40,7 @@ pub(super) fn run_window(
     // 창 `render`처럼 직전 패스 뒤 포커스 기록으로 키 주인을 정해 패스마다 넣는다.
     let owner = ui_state.folder_chooser.key_owner(
         ctx,
-        crate::adapters::ui::popup::window_keys::WindowFocusRecord::read(ctx),
+        crate::adapters::ui::popup::key_input::window_keys::WindowFocusRecord::read(ctx),
     );
     // 창 `render`처럼 W1 값을 넣고 bare Esc 는 사건 입구처럼 키 주인에 넘긴다.
     crate::view::window_input::WindowPopups::window_popups(&mut ui_state.folder_chooser)
@@ -167,7 +167,7 @@ fn draw_window_sized(
     };
     let owner = ui_state.folder_chooser.key_owner(
         ctx,
-        crate::adapters::ui::popup::window_keys::WindowFocusRecord::read(ctx),
+        crate::adapters::ui::popup::key_input::window_keys::WindowFocusRecord::read(ctx),
     );
     // 창 `render`처럼 W1 값을 넣고 bare Esc 는 사건 입구처럼 키 주인에 넘긴다.
     crate::view::window_input::WindowPopups::window_popups(&mut ui_state.folder_chooser)
@@ -183,7 +183,7 @@ fn next_owner(
 ) -> Option<crate::adapters::ui::popup::PopupInstanceId> {
     ui_state.folder_chooser.key_owner(
         ctx,
-        crate::adapters::ui::popup::window_keys::WindowFocusRecord::read(ctx),
+        crate::adapters::ui::popup::key_input::window_keys::WindowFocusRecord::read(ctx),
     )
 }
 
@@ -226,7 +226,7 @@ fn uninstall_confirm_ignores_escape_over_an_outside_focus_under_the_chooser() {
     let mut actions = Vec::new();
     open_chooser(&mut state);
     let out = draw_window(&ctx, &snapshot, &mut state, &mut actions);
-    let filter = crate::adapters::ui::popup::window_keys::focusable_at_text(
+    let filter = crate::adapters::ui::popup::key_input::window_keys::focusable_at_text(
         &ctx,
         &out,
         t("plugins.filter_placeholder"),

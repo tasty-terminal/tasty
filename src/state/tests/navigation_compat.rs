@@ -4,7 +4,7 @@ fn navigation_fixture(
     categories: &[u32],
 ) -> (
     RequestContext,
-    crate::runtime::engine_session::EngineSession,
+    crate::runtime::engine::engine_session::EngineSession,
 ) {
     use tasty_core::DomainEvent as E;
     let mut events = Vec::new();

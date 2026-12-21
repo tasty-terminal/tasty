@@ -171,7 +171,7 @@ pub(crate) struct ClientState {
         std::collections::HashMap<u32, Vec<crate::core::explorer_favorites::ExplorerFavorite>>,
     #[cfg(feature = "gui")]
     pub(crate) pending_favorites: Vec<(
-        crate::runtime::surface_binding::SurfaceBinding,
+        crate::runtime::surfaces::surface_binding::SurfaceBinding,
         tasty_ipc::favorites::Change,
     )>,
     /// 로컬 mirror ID → 서버 workspace ID. 표시 이름과 서버 ID를 분리한다.
@@ -500,7 +500,7 @@ impl RemoteState {
 }
 
 #[cfg(feature = "gui")]
-impl crate::runtime::engine_access::EngineMut<'_> {
+impl crate::runtime::engine::engine_access::EngineMut<'_> {
     pub(crate) fn publish_explorer_navigation(&self, id: u32) {
         if let Some(panel) = self
             .surface_object(id)
@@ -538,7 +538,7 @@ mod tests {
     #[test]
     fn the_explorer_remote_sentences_pick_the_no_host_form_for_an_empty_host() {
         use super::{ExplorerRemoteHost, explorer_write_refusal};
-        use crate::adapters::ui::dialog::renaming_line;
+        use crate::adapters::ui::menus::dialog::renaming_line;
         use crate::adapters::ui::surface::explorer::create::remote_waiting;
         let host = |label: &str, needs_update| ExplorerRemoteHost {
             favorites_allowed: false,

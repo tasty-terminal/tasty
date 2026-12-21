@@ -53,7 +53,7 @@ pub(crate) fn take_outcomes(
 pub(crate) fn take_outcome(
     state: &mut MainViewState,
 ) -> Option<(FilePickerOutcome, Option<FilePickerRequester>)> {
-    use crate::adapters::ui::popup::file_picker::instances;
+    use crate::adapters::ui::popup::kinds::file_picker::instances;
     let settled: Vec<_> = instances::open_pickers(state)
         .filter(|(_, data)| data.result.is_some())
         .map(|(iid, _)| iid)
@@ -87,8 +87,8 @@ pub(crate) fn deliver_outcome(
     requester: Option<&FilePickerRequester>,
     outcome: &FilePickerOutcome,
 ) {
-    crate::adapters::ui::file_open_tool::apply_outcome(state, engine, outcome);
-    crate::adapters::ui::new_tab_picker::apply_outcome(state, engine, outcome);
+    crate::adapters::ui::menus::file_open_tool::apply_outcome(state, engine, outcome);
+    crate::adapters::ui::menus::new_tab_picker::apply_outcome(state, engine, outcome);
     if let Some(req) = requester {
         crate::adapters::ipc::handler::extensions::file_picker::deliver_result(
             plugin_manager,

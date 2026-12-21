@@ -2,7 +2,7 @@
 //! `attach_error`이고, 준비가 끝난 뒤에 풀면 지금처럼 `force_detached`인지 본다.
 use super::{PendingAttach, Target, begin, poll};
 use crate::app::journal::JournalApplication;
-use crate::runtime::engine_session::EngineSession;
+use crate::runtime::engine::engine_session::EngineSession;
 use serde_json::Value;
 use tasty_ipc::stream::StreamTag;
 use tasty_ipc::stream_hub::{SinkReceiver, StreamHub};

@@ -4,7 +4,7 @@ use crate::adapters::ui::input::key_level::PathLevels;
 use crate::adapters::ui::input::key_path::{focus_path_levels, path_keybindings};
 use crate::intent::Intent;
 use crate::model::{PhysicalRect, SplitDirection};
-use crate::runtime::engine_read::EngineRead;
+use crate::runtime::engine::engine_read::EngineRead;
 use crate::settings::KeybindingSettings;
 use crate::view::main::MainView;
 
@@ -41,7 +41,7 @@ impl MainView {
                     return true;
                 }
                 "toggle_notifications" => {
-                    crate::adapters::ui::notification::toggle_from_shortcut(
+                    crate::adapters::ui::notices::notification::toggle_from_shortcut(
                         &mut self.state,
                         "toggle_notifications_double_tap",
                     );
@@ -183,7 +183,7 @@ impl MainView {
 
     fn run_double_tap_focus_action(
         &mut self,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
+        engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
         action: &str,
     ) -> bool {
         match action {

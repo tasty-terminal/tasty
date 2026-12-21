@@ -6,8 +6,8 @@ use super::popup::handle;
 use super::{OpenRequest, UiIntent};
 use crate::adapters::ui::input::key_nodes::path_receiver;
 use crate::adapters::ui::input::key_route::KeyReceiver;
-use crate::adapters::ui::popup::command_palette::COMMAND_PALETTE_POPUP_ID;
-use crate::adapters::ui::popup::window_input_test_support::window_key_decision_of;
+use crate::adapters::ui::popup::key_input::window_input_test_support::window_key_decision_of;
+use crate::adapters::ui::popup::kinds::command_palette::COMMAND_PALETTE_POPUP_ID;
 use crate::model::popup_kind::PopupScope;
 
 /// 팔레트 단축키(기본 preset 의 Ctrl+Shift+P).

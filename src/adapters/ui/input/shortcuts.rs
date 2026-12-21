@@ -42,7 +42,7 @@ pub(crate) use webview_edit::{
 };
 pub(crate) use zoom::run_held_zoom;
 
-use crate::state::command_target::CommandTarget;
+use crate::state::focusing::command_target::CommandTarget;
 pub(crate) use tasty_key_match::{
     any_binding_pressed_egui, consume_binding_egui, matches_any_binding, physical_key_to_logical,
     shortcut_lookup_key, super_held,
@@ -59,7 +59,7 @@ pub(crate) fn send_app_event(proxy: &EventLoopProxy<crate::AppEvent>, event: cra
 /// 새 workspace는 활성 대상의 카테고리를 상속한다. 빈 engine이면 None으로 normal을 사용한다.
 pub(crate) fn focused_workspace_category(
     state: &crate::state::MainViewState,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
 ) -> Option<crate::model::WorkspaceCategoryId> {
     if engine.workspaces().is_empty() {
         return None;
@@ -71,7 +71,7 @@ pub(crate) fn focused_workspace_category(
 /// 입력 때 생성 대기 초안이 선택돼 있었으면 닫을 대상이 없으므로 workspace 로 넘어가지 않고 로그만 남긴다.
 pub(crate) fn close_pane_action(
     state: &mut crate::state::MainViewState,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     target: &CommandTarget,
 ) {
     if ignores_close_for_draft(target, "close_pane") {
@@ -87,7 +87,7 @@ pub(crate) fn close_pane_action(
 /// [`command_target_gone`] 이 먼저 버린다.
 pub(crate) fn new_workspace_action(
     state: &mut crate::state::MainViewState,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     target: &CommandTarget,
 ) {
     let category = target.find_workspace(engine).map(|ws| ws.category);
@@ -106,7 +106,7 @@ pub(crate) fn new_workspace_action(
 /// 입력 때 생성 대기 초안이 선택돼 있었으면 `close_pane` 과 같이 아무것도 닫지 않는다.
 pub(crate) fn close_active_action(
     state: &mut crate::state::MainViewState,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     target: &CommandTarget,
 ) {
     if let Some(id) = target.draft
@@ -125,20 +125,24 @@ pub(crate) fn close_active_action(
 /// `rename_tab` 액션. 명령 대상 탭의 이름 바꾸기 팝업을 연다. 키와 팔레트가 함께 쓴다.
 pub(crate) fn open_tab_rename(
     state: &mut crate::state::MainViewState,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     target: &CommandTarget,
 ) {
     if let Some((rename, current_name)) = state.tab_rename_in(engine, target) {
-        crate::adapters::ui::rename_popup::open(state, engine, rename, current_name, |intent| {
-            intent.from_user_shortcut("rename_tab")
-        });
+        crate::adapters::ui::menus::rename_popup::open(
+            state,
+            engine,
+            rename,
+            current_name,
+            |intent| intent.from_user_shortcut("rename_tab"),
+        );
     }
 }
 
 /// `close_surface` 액션. 대상 surface, pane, workspace 순서로 닫을 수 있는 첫 대상을 닫는다.
 pub(crate) fn close_surface_action(
     state: &mut crate::state::MainViewState,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     target: &CommandTarget,
 ) {
     if let Some(id) = target.draft
@@ -154,7 +158,7 @@ pub(crate) fn close_surface_action(
 /// 대상 workspace 를 사용자 닫기로 닫는다.
 pub(crate) fn close_target_workspace(
     state: &mut crate::state::MainViewState,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     target: &CommandTarget,
 ) -> bool {
     target.workspace_index(engine).is_some_and(|index| {
@@ -167,7 +171,7 @@ pub(crate) fn close_target_workspace(
 /// 로그를 남긴다.
 pub(crate) fn command_target_gone(
     state: &crate::state::MainViewState,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     action_id: &str,
     target: &CommandTarget,
 ) -> bool {
@@ -226,7 +230,7 @@ fn ignores_close_for_draft(target: &CommandTarget, action: &str) -> bool {
 
 /// 대상 surface 가 탐색기면 그 id.
 fn target_explorer_surface_id(
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     target: &CommandTarget,
 ) -> Option<u32> {
     let sid = target.surface_id()?;
@@ -236,7 +240,7 @@ fn target_explorer_surface_id(
 /// 포커스 surface 의 탐색기. 생성 대기 초안이 선택돼 있으면 포커스 surface 가 없으므로 없다.
 fn focused_explorer_panel<'a>(
     state: &crate::state::MainViewState,
-    engine: &crate::runtime::engine_read::EngineRead<'a>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'a>,
 ) -> Option<&'a crate::model::ExplorerPanel> {
     let focused = state.focused_surface_id(engine)?;
     engine.find_surface_by_id(focused)?.explorer()
@@ -244,7 +248,7 @@ fn focused_explorer_panel<'a>(
 
 pub(crate) fn focused_explorer_surface_id(
     state: &crate::state::MainViewState,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
 ) -> Option<u32> {
     focused_explorer_panel(state, engine).map(|p| p.id)
 }
@@ -269,7 +273,7 @@ pub(crate) fn explorer_composition_list_key(
 /// 미리보기 토글·Properties 단축키. 대상 탐색기만 바꾼다.
 fn explorer_view_shortcut(
     state: &mut crate::state::MainViewState,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     target: &CommandTarget,
     action: &str,
 ) {
@@ -282,7 +286,7 @@ fn explorer_view_shortcut(
 /// 그릴 때 준다.
 fn explorer_nav_shortcut(
     state: &mut crate::state::MainViewState,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     target: &CommandTarget,
     action: &str,
 ) {
@@ -305,7 +309,7 @@ fn explorer_nav_shortcut(
 /// 주소창 포커스 단축키를 대상 html surface의 주소 띠에 준다. 처리했으면 참이다.
 fn html_focus_address_shortcut(
     state: &mut crate::state::MainViewState,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     target: &CommandTarget,
 ) -> bool {
     target
@@ -317,7 +321,7 @@ fn html_focus_address_shortcut(
 /// 하지 않아 이력이 비어 있다.
 fn explorer_history_shortcut(
     state: &mut crate::state::MainViewState,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     target: &CommandTarget,
     action: &str,
 ) {
@@ -338,7 +342,7 @@ fn explorer_history_shortcut(
 /// 포커스된 탐색기의 주소창이나 이름 입력이 키를 받고 있다. 그동안 목록 단축키는 글자 편집에 양보한다.
 pub(crate) fn focused_explorer_typing(
     state: &crate::state::MainViewState,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
 ) -> bool {
     focused_explorer_surface_id(state, engine)
         .and_then(|sid| state.explorer_views.get(sid))
@@ -349,7 +353,7 @@ pub(crate) fn focused_explorer_typing(
 /// 처리하지 않는다. 대상 surface 가 없으면 false 를 돌려 키를 다른 경로에 남긴다.
 pub(super) fn request_target_surface_refresh(
     state: &mut crate::state::MainViewState,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     target: &CommandTarget,
     trigger: crate::intent::RefreshTrigger,
 ) -> bool {
@@ -366,7 +370,7 @@ pub(super) fn request_target_surface_refresh(
 /// 탐색기는 host 가 처리자라 여기서 한 번 새로고침한다. surface 가 없으면 false 다.
 pub(crate) fn request_surface_refresh(
     state: &mut crate::state::MainViewState,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     sid: u32,
     trigger: crate::intent::RefreshTrigger,
 ) -> bool {
@@ -377,7 +381,9 @@ pub(crate) fn request_surface_refresh(
     else {
         return false;
     };
-    let Some(target) = crate::runtime::surface_binding::SurfaceBinding::capture(engine, sid) else {
+    let Some(target) =
+        crate::runtime::surfaces::surface_binding::SurfaceBinding::capture(engine, sid)
+    else {
         return false;
     };
     if kind == "explorer" {
@@ -401,7 +407,7 @@ pub(crate) fn request_surface_refresh(
 
 fn file_step(
     state: &mut crate::state::MainViewState,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     command: &CommandTarget,
     action: &str,
 ) -> bool {
@@ -412,7 +418,7 @@ fn file_step(
 }
 fn file_step_on(
     state: &mut crate::state::MainViewState,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     sid: u32,
     action: &str,
 ) -> bool {
@@ -432,7 +438,9 @@ fn file_step_on(
     if !kind.capabilities.bed_focus {
         return false;
     }
-    let Some(target) = crate::runtime::surface_binding::SurfaceBinding::capture(engine, sid) else {
+    let Some(target) =
+        crate::runtime::surfaces::surface_binding::SurfaceBinding::capture(engine, sid)
+    else {
         return false;
     };
     state.dispatch_intent(

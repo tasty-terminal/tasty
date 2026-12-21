@@ -76,7 +76,7 @@ fn practice_event(core: &CoreState, created: &CreatedStructure) -> Option<Practi
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::adapters::ui::tab_bar::{TabBarAction, apply_tab_bar_actions};
+    use crate::adapters::ui::chrome::tab_bar::{TabBarAction, apply_tab_bar_actions};
     use crate::state::tests::two_pane_fixture;
 
     #[test]

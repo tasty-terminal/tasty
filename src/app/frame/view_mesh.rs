@@ -6,7 +6,7 @@ use tasty_plugin_protocol::protocol::{RawInputWire, SurfaceSetContextParams};
 /// 아직 한 번도 렌더하지 않은 surface만 초기 생성·컨텍스트를 보낸다.
 /// 기존 surface의 새 구독·복구 요청은 pending_full에 넣고 해당 tick의 중계를 생략한다.
 pub(in super::super) fn relay_subscribed_mesh(
-    engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+    engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>,
     mgr: &PluginManager,
     stream_hub: &StreamHub,
 ) -> Vec<MeshViewUpdate> {
@@ -40,7 +40,7 @@ pub(in super::super) fn relay_subscribed_mesh(
             let Some(ms) = engine.surface_object(sid).and_then(|surface| {
                 surface
                     .as_any()
-                    .downcast_ref::<crate::runtime::egui_mesh_surface::EguiMeshSurface>()
+                    .downcast_ref::<crate::runtime::surfaces::egui_mesh_surface::EguiMeshSurface>()
             }) else {
                 engine.remote.host.mesh_mirror.remove(sid);
                 continue;
@@ -126,7 +126,7 @@ pub(in super::super) enum MeshViewUpdate {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::runtime::egui_mesh_surface::EguiMeshSurface;
+    use crate::runtime::surfaces::egui_mesh_surface::EguiMeshSurface;
     use std::sync::Arc;
     use tasty_terminal::waker_factory::NoopWakerFactory;
 
@@ -136,7 +136,7 @@ mod tests {
     fn subscribed_engine(
         client_id: crate::core::attach::AttachClientId,
         hub: &StreamHub,
-    ) -> (crate::runtime::engine_session::EngineSession, u32) {
+    ) -> (crate::runtime::engine::engine_session::EngineSession, u32) {
         use tasty_core::{DomainEvent as E, SurfaceSpec};
         let surface_id = client_id;
         let model = crate::state::tests::test_model(vec![
@@ -166,7 +166,7 @@ mod tests {
         ]);
         let (_, mut engine_session) = crate::state::tests::test_state_from_model(model);
         let mut engine = engine_session.borrow_mut();
-        crate::runtime::surface_registry::egui_mesh::register_test_mesh_owner(
+        crate::runtime::surfaces::surface_registry::egui_mesh::register_test_mesh_owner(
             &engine.runtime.surface_registry,
             "com.example.demo",
         );

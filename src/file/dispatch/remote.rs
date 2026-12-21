@@ -6,8 +6,8 @@ use crate::app::services::AppServices;
 use crate::file::dispatch::{DispatchTarget, FileDispatchOrigin};
 use crate::file::format::{DetectorId, FileTarget};
 use crate::file::handler::{FileHandler, HandlerAction};
-use crate::runtime::engine_access::{EngineMut, EngineRef};
-use crate::runtime::engine_read::EngineRead;
+use crate::runtime::engine::engine_access::{EngineMut, EngineRef};
+use crate::runtime::engine::engine_read::EngineRead;
 use crate::state::RequestContext;
 
 /// 원격에 열 수 있는 핸들러가 없는 까닭. "다운로드 후 실행" 대화상자의 제목과 설명을 고른다.
@@ -102,7 +102,8 @@ fn kind_block(engine: &EngineRead<'_>, kind: &str, origin: Option<u32>) -> Optio
         return (!negotiated).then_some(RemoteOpenBlock::ViewerNotNegotiated);
     }
     let mirrors = def.capabilities.mirror_content
-        || def.rendering == crate::runtime::surface_registry::RegisteredRendering::EguiMesh;
+        || def.rendering
+            == crate::runtime::surfaces::surface_registry::RegisteredRendering::EguiMesh;
     (!mirrors).then_some(RemoteOpenBlock::NoLocalHandler)
 }
 
@@ -316,7 +317,7 @@ fn report_unsupported(
             target = %target.display(),
             "no file handler can open this remote file; not executed",
         ),
-        (_, Some((workspace, host))) => crate::adapters::ui::popup::download_run::ask(
+        (_, Some((workspace, host))) => crate::adapters::ui::popup::kinds::download_run::ask(
             state,
             workspace,
             origin_surface_id,

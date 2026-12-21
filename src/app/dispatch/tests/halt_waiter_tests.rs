@@ -10,7 +10,7 @@ use super::halt_tests::halt_reply;
 use crate::app::App;
 use crate::app::event::{AppEvent, IpcCompletion, WindowRequestOrigin};
 use crate::ipc::protocol::{JsonRpcError, JsonRpcResponse};
-use crate::runtime::engine_session::EngineId;
+use crate::runtime::engine::engine_session::EngineId;
 use serde_json::json;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
@@ -319,7 +319,7 @@ fn a_window_being_opened_is_failed_when_the_halt_interrupts_a_pause() {
 /// View 저장 번호가 바닥나 중단돼도 접수한 구조 요청은 오류를 한 번씩 받는다.
 #[test]
 fn accepted_requests_are_answered_when_the_view_sequence_runs_out() {
-    use crate::runtime::journal_product::{EngineBinding, view_record::StoredView};
+    use crate::runtime::journaling::journal_product::{EngineBinding, view_record::StoredView};
     alone!("accepted_requests_are_answered_when_the_view_sequence_runs_out");
     let mut events = crate::x11_test_loop::x11_event_loop();
     let mut app = app(&events);

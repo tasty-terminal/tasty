@@ -4,7 +4,7 @@ use super::*;
 /// html surface에 문서 단위 스크립트 허용을 붙인다(docs/surfaces/html/index.md). 첫 로드 전에 sandbox 값을 맞춘다.
 pub(super) fn attach_script_gate(
     view: &MainView,
-    engine: &crate::runtime::engine_access::EngineRef<'_>,
+    engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
     sid: u32,
     wv: &crate::webview::PlatformWebView,
     settings: &crate::webview::HtmlWebViewSettings,

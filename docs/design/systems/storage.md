@@ -150,7 +150,7 @@ fallback에서 memory.db를 쓰는 memory·agent·approval·surface.meta·teleme
 ### 터미널 출력 observer 의 memory sink — 저장 계약
 
 `output.observe_start`의 memory sink는 파싱한 항목을 `memory.db`에 쓴다.
-`src/runtime/output_observer/memory_sink.rs`가 채널에 쌓인 항목을 최대 256건씩 꺼내 [memory writer](storage-contract.md#저장-실행기)에 독립 요청 묶음(`Batch`, `Independent`) 하나로 넣는다. 함께 꺼낸 항목은 commit 한 번으로 저장된다. sink는 결과를 기다리지 않고 다음 항목을 받으며, 끝난 결과는 접수 순서대로 거둔다.
+`src/runtime/terminals/output_observer/memory_sink.rs`가 채널에 쌓인 항목을 최대 256건씩 꺼내 [memory writer](storage-contract.md#저장-실행기)에 독립 요청 묶음(`Batch`, `Independent`) 하나로 넣는다. 함께 꺼낸 항목은 commit 한 번으로 저장된다. sink는 결과를 기다리지 않고 다음 항목을 받으며, 끝난 결과는 접수 순서대로 거둔다.
 
 - **키**: `global` 범위에 `tasty.observer.<id>.<ms>.<seq>`로 저장하고 owner는 `_host`다. `<ms>`는 묶음을 만든 시각의 밀리초, `<seq>`는 sink별로 0부터 세는 순번이며 최소 6자리로 표시한다. 같은 밀리초의 여러 항목은 순번으로 구분한다. 시계가 역행하지 않고 순번이 6자리 범위에 있으면 키의 정렬 순서가 도착 순서와 같아 `memory.list --prefix tasty.observer.<id>.`로 시간순 조회할 수 있다(저장·보존 설계). 모든 항목이 자기 키를 받으므로 같은 키로 합쳐지는 기록은 없다.
 - **`max_records`**: 저장이 확정된 키만 순서대로 기억하고 최근 N건을 넘으면 넘친 옛 키의 삭제를 다음 묶음에 싣는다. 채널이 끊기면 남은 삭제를 마지막 묶음으로 보낸다. 이미 없는 키는 조용히 넘어가고 그 밖의 삭제 실패는 경고만 남긴다. 삭제한 키는 다시 시도하지 않으므로 N건보다 많이 남을 수 있다. 확정 여부를 모르는 기록도 세지 않으므로 그만큼 더 남을 수 있다. 재시작하면 이 목록은 비워지며 이전 실행이 남긴 키에는 이 상한을 적용하지 않는다.

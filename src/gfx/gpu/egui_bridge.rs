@@ -2,7 +2,7 @@ use winit::window::Window;
 
 use crate::adapters::ui;
 use crate::model::{PhysicalPx, PhysicalRect};
-use crate::runtime::engine_read::EngineRead;
+use crate::runtime::engine::engine_read::EngineRead;
 use crate::settings::EffectiveFont;
 use crate::state::MainViewState;
 use tasty_font::FontRequest;
@@ -77,7 +77,7 @@ fn enforce_foreground_z_order(
     let Some(banner_layer) = banner_layer else {
         return;
     };
-    let status_bar = ui::status_bar::status_bar_layer_id();
+    let status_bar = ui::chrome::status_bar::status_bar_layer_id();
     ctx.set_sublayer(banner_layer, status_bar);
     for &layer in tab_bar_layers {
         ctx.set_sublayer(banner_layer, layer);
@@ -155,12 +155,15 @@ impl GpuState {
             state,
             |raw_input| keep_screen_while_minimized(raw_input, minimized),
             |ctx, state| {
-                crate::state::webview_overlay::begin_frame(ctx, &mut state.webview_overlay);
+                crate::state::pointer::webview_overlay::begin_frame(
+                    ctx,
+                    &mut state.webview_overlay,
+                );
                 // 팝업 층보다 먼저 그리는 화면. 창이 이번 프레임 키를 팝업 키 주인에 묶었으면 이 화면들은 그 키를 보지
                 // 않는다(팝업이 처리한 Esc 가 탐색기 찾기 입력란 등으로 새지 않는다).
                 let surfaces_take_keys = state.surfaces_take_keys();
                 let mut tab_bar_layers = Vec::new();
-                crate::adapters::ui::popup::body_keys::with_body_keys(
+                crate::adapters::ui::popup::key_input::body_keys::with_body_keys(
                     ctx,
                     surfaces_take_keys,
                     || {
@@ -179,7 +182,12 @@ impl GpuState {
                         );
                         // 탭 바가 탭과 높이를 고친 뒤 띠 leaf를 모은다. 링 두 가지와 띠가 이 목록을 함께 읽는다.
                         // attention 링은 층(Middle)으로 쌓이므로 탭 바 뒤에 그려도 순서는 그대로다.
-                        ui::surface_focus_edge::collect(state, engine, pane_rects, scale_factor);
+                        ui::overlays::surface_focus_edge::collect(
+                            state,
+                            engine,
+                            pane_rects,
+                            scale_factor,
+                        );
                         ui::draw_surface_highlights(
                             ctx,
                             state,
@@ -189,7 +197,7 @@ impl GpuState {
                         );
                         ui::draw_egui_panels(ctx, state, engine, pane_rects, scale_factor);
                         // 탭 바와 점유 테두리 뒤에 그려 대상 rect에서 가장 마지막에 둔다.
-                        let move_mark = ui::move_source::resolve(
+                        let move_mark = ui::overlays::move_source::resolve(
                             state.move_slot.get(),
                             &state.navigation,
                             engine,
@@ -199,9 +207,13 @@ impl GpuState {
                             Some(&state.layout_previews),
                             scale_factor,
                         );
-                        ui::move_source::draw_move_source_ring(ctx, move_mark, scale_factor);
+                        ui::overlays::move_source::draw_move_source_ring(
+                            ctx,
+                            move_mark,
+                            scale_factor,
+                        );
                         ui::draw_status_bar(ctx, state, engine, terminal_rect, scale_factor);
-                        ui::link_remote_tip::draw(ctx, state, scale_factor);
+                        ui::notices::link_remote_tip::draw(ctx, state, scale_factor);
                     },
                 );
                 // Publish this pass's plugin geometry before host pointer handling.
@@ -243,7 +255,7 @@ impl GpuState {
                     .popups
                     .finish_pass_focus(ctx, &state.plugin_drawn_covers);
                 // plugin 본문 영역이 정해진 뒤 띠를 칠한다. 쌓임은 층이 정하므로 늦게 칠해도 팝업 아래다.
-                ui::surface_focus_edge::paint(
+                ui::overlays::surface_focus_edge::paint(
                     ctx,
                     state,
                     plugin_manager,
@@ -251,7 +263,8 @@ impl GpuState {
                     scale_factor,
                 );
                 // 배너 카드가 이번 프레임 자리를 정한 뒤 그린다. 카드와 겹치면 그리지 않는다.
-                let reopen_layers = ui::sidebar::reopen::draw_reopen_tabs(ctx, state, scale_factor);
+                let reopen_layers =
+                    ui::chrome::sidebar::reopen::draw_reopen_tabs(ctx, state, scale_factor);
                 enforce_foreground_z_order(
                     ctx,
                     state.banner_layer,
@@ -265,7 +278,7 @@ impl GpuState {
                     engine,
                     plugin_manager,
                 );
-                ui::drop_overlay::draw_drop_overlay(
+                ui::notices::drop_overlay::draw_drop_overlay(
                     ctx,
                     state,
                     engine,
@@ -274,11 +287,11 @@ impl GpuState {
                 );
                 // attach 대기는 이번 프레임에 그린 배너·검색 막대 아래의 안내 열에서,
                 // 그 열에 그린 안내 아래에 잇는다.
-                let notice_column = ui::attach_loading::NoticeColumnPlace {
+                let notice_column = ui::notices::attach_loading::NoticeColumnPlace {
                     top: state.restore_notices.column_top,
                     occupied: state.restore_notices.column,
                 };
-                ui::attach_loading::draw(
+                ui::notices::attach_loading::draw(
                     ctx,
                     state,
                     engine,
@@ -287,9 +300,9 @@ impl GpuState {
                     notice_column,
                 );
 
-                crate::state::webview_overlay::end_frame(ctx, &mut state.webview_overlay);
+                crate::state::pointer::webview_overlay::end_frame(ctx, &mut state.webview_overlay);
                 ui::popup::order_drawn_popups(ctx, state);
-                crate::state::webview_overlay::prepare_paint_job(
+                crate::state::pointer::webview_overlay::prepare_paint_job(
                     &mut state.webview_overlay,
                     has_overlay_surface,
                     surface_size,
@@ -510,7 +523,7 @@ impl super::input_pass::InputPassHost<MainViewState> for MainPass<'_> {
     fn cuts_and_raw_left(
         &mut self,
     ) -> (
-        &mut crate::adapters::ui::popup::frame_keys::InputCuts,
+        &mut crate::adapters::ui::popup::key_input::frame_keys::InputCuts,
         usize,
     ) {
         let raw_left = self.gpu.egui_state.egui_input().events.len();
@@ -561,7 +574,7 @@ mod tests {
             enforce_foreground_z_order(
                 ctx,
                 Some(layer_of("banner_layer")),
-                &[ui::tab_bar::pane_tab_bar_layer(1)],
+                &[ui::chrome::tab_bar::pane_tab_bar_layer(1)],
                 &[],
             );
         });
@@ -584,7 +597,7 @@ mod tests {
         let ctx = egui::Context::default();
         let point = egui::pos2(5.0, 5.0);
         let rect = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(10.0, 10.0));
-        let reopen = ui::sidebar::reopen::reopen_layer_id(0);
+        let reopen = ui::chrome::sidebar::reopen::reopen_layer_id(0);
 
         drop(ctx.run(Default::default(), |ctx| {
             register_area(ctx, "sidebar_reopen_tab", rect);
@@ -594,8 +607,8 @@ mod tests {
             enforce_foreground_z_order(
                 ctx,
                 Some(layer_of("banner_layer")),
-                &[ui::tab_bar::pane_tab_bar_layer(1)],
-                &[ui::sidebar::reopen::reopen_layer_id(0)],
+                &[ui::chrome::tab_bar::pane_tab_bar_layer(1)],
+                &[ui::chrome::sidebar::reopen::reopen_layer_id(0)],
             );
         }));
         assert_eq!(reopen, layer_of("sidebar_reopen_tab"));
@@ -609,7 +622,7 @@ mod tests {
             enforce_foreground_z_order(
                 ctx,
                 Some(layer_of("banner_layer")),
-                &[ui::tab_bar::pane_tab_bar_layer(1)],
+                &[ui::chrome::tab_bar::pane_tab_bar_layer(1)],
                 &[],
             );
         }));
@@ -623,8 +636,8 @@ mod tests {
         let ctx = egui::Context::default();
         let point = egui::pos2(5.0, 5.0);
         let rect = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(10.0, 10.0));
-        let reopen = ui::sidebar::reopen::reopen_layer_id(0);
-        let pending = ui::tab_bar::pending_pane_tab_bar_layer(9);
+        let reopen = ui::chrome::sidebar::reopen::reopen_layer_id(0);
+        let pending = ui::chrome::tab_bar::pending_pane_tab_bar_layer(9);
 
         drop(ctx.run(Default::default(), |ctx| {
             register_area(ctx, "workspace_status_bar", rect);
@@ -634,13 +647,13 @@ mod tests {
                 ctx,
                 Some(layer_of("banner_layer")),
                 &[],
-                &[ui::sidebar::reopen::reopen_layer_id(0)],
+                &[ui::chrome::sidebar::reopen::reopen_layer_id(0)],
             );
         }));
         assert_eq!(ctx.layer_id_at(point), Some(reopen));
 
         for (name, layer) in [
-            ("pane_tabs_2", ui::tab_bar::pane_tab_bar_layer(2)),
+            ("pane_tabs_2", ui::chrome::tab_bar::pane_tab_bar_layer(2)),
             ("pending", pending),
         ] {
             drop(ctx.run(Default::default(), |ctx| {
@@ -658,7 +671,7 @@ mod tests {
                     ctx,
                     Some(layer_of("banner_layer")),
                     &[layer],
-                    &[ui::sidebar::reopen::reopen_layer_id(0)],
+                    &[ui::chrome::sidebar::reopen::reopen_layer_id(0)],
                 );
             }));
             assert_eq!(ctx.layer_id_at(point), Some(reopen), "{name}");
@@ -670,15 +683,17 @@ mod tests {
     fn bay_pass(
         ctx: &egui::Context,
         state: &mut crate::state::MainViewState,
-        read: &crate::runtime::engine_read::EngineRead<'_>,
+        read: &crate::runtime::engine::engine_read::EngineRead<'_>,
         terminal: crate::model::PhysicalRect,
         visible: bool,
     ) -> Vec<egui::LayerId> {
         let screen = egui::vec2(1280.0, 800.0);
-        let bars = crate::adapters::ui::bars::sidebar_on("right");
+        let bars = crate::adapters::ui::chrome::bars::sidebar_on("right");
         state.sidebar_visible = [visible; 2];
-        state.bay_layout =
-            ui::bay::main_layout(visible, &crate::adapters::ui::bay::with_bars(&bars));
+        state.bay_layout = ui::chrome::bay::main_layout(
+            visible,
+            &crate::adapters::ui::chrome::bay::with_bars(&bars),
+        );
         state.banner_layer = Some(layer_of("banner_layer"));
         let pane_rects = state.pane_rects(read, state.active_workspace(read), terminal, 1.0);
         let raw = egui::RawInput {
@@ -690,7 +705,7 @@ mod tests {
             layers = ui::draw_pane_tab_bars(ctx, state, read, &pane_rects, terminal, 1.0);
             let banner = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1.0, 1.0));
             register_area(ctx, "banner_layer", banner);
-            let reopen = ui::sidebar::reopen::draw_reopen_tabs(ctx, state, 1.0);
+            let reopen = ui::chrome::sidebar::reopen::draw_reopen_tabs(ctx, state, 1.0);
             enforce_foreground_z_order(ctx, state.banner_layer, &layers, &reopen);
         }));
         layers
@@ -745,7 +760,7 @@ mod tests {
         assert_eq!(pending.right(), 1280.0, "{pending:?}");
 
         let layers = bay_pass(&ctx, &mut state, &read, terminal, false);
-        let pending_layer = ui::tab_bar::pending_pane_tab_bar_layer(id.0);
+        let pending_layer = ui::chrome::tab_bar::pending_pane_tab_bar_layer(id.0);
         assert!(layers.contains(&pending_layer), "{layers:?}");
         let strip = egui::Rect::from_min_size(
             pending.min,
@@ -760,7 +775,7 @@ mod tests {
         assert_eq!(state.sidebar_reopen_shown[1], Some(tab));
         assert_eq!(
             ctx.layer_id_at(point),
-            Some(ui::sidebar::reopen::reopen_layer_id(1))
+            Some(ui::chrome::sidebar::reopen::reopen_layer_id(1))
         );
 
         bay_pass(&ctx, &mut state, &read, terminal, true);
@@ -787,7 +802,7 @@ mod tests {
                 ctx,
                 Some(layer_of("banner_layer")),
                 &[],
-                &[ui::sidebar::reopen::reopen_layer_id(0)],
+                &[ui::chrome::sidebar::reopen::reopen_layer_id(0)],
             );
         }));
         assert_eq!(ctx.layer_id_at(point), Some(layer_of("some_popup")));

@@ -343,7 +343,7 @@ fn build(
     structure_ids: &mut MirrorStructureIds,
     tree: &serde_json::Value,
     map: &HashMap<u32, u32>,
-    ids: &crate::runtime::id_reservations::ReservedIds,
+    ids: &crate::runtime::journaling::id_reservations::ReservedIds,
 ) -> crate::model::Workspace {
     let mut navigation = crate::state::navigation::SelectionScratch::default();
     let term: HashSet<u32> = map.values().copied().collect();

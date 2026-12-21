@@ -2,7 +2,7 @@
 
 - **Status**: Implemented. 네이티브 Wayland 경로는 `DISPLAY`가 없거나 그 X 서버에 시험 연결하지 못한 환경에만 쓰이며 아래 한계가 있다. XWayland 경로는 GNOME 실험 기능의 논리 배율에서 흐리게 보이는 한계가 있다([XWayland 경로의 한계](#xwayland-경로의-한계)).
 - **주체**: 로컬 사용자
-- **코드**: 판정 `src/boot/display_backend.rs`, 데이터 장치 `src/file/drag/wayland.rs`·`src/file/drag/wayland/`, egui 연결 `src/gfx/gpu/text_selection.rs`, 터미널 연결 `src/clipboard/terminal.rs`·`src/view/main/clipboard.rs`, 호출 `src/boot/event_loop.rs`, 두 번째 실행이 보내는 값 `src/boot/single_instance/second.rs`, GTK 초기화 결과 `crates/tasty-platform/src/gtk_init.rs`, 안내 타일 `crates/tasty-ui-widgets/src/webview_page_tile.rs`
+- **코드**: 판정 `src/boot/display_backend.rs`, 데이터 장치 `src/file/drag/wayland.rs`·`src/file/drag/wayland/`, egui 연결 `src/gfx/gpu/text_selection.rs`, 터미널 연결 `src/clipboard/terminal.rs`·`src/view/main/pointer/clipboard.rs`, 호출 `src/boot/event_loop.rs`, 두 번째 실행이 보내는 값 `src/boot/single_instance/second.rs`, GTK 초기화 결과 `crates/tasty-platform/src/gtk_init.rs`, 안내 타일 `crates/tasty-ui-widgets/src/webview_page_tile.rs`
 
 ## 선택 규칙
 

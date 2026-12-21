@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use tasty_ipc::protocol::JsonRpcResponse;
 
 pub fn handle_set_cwd(
-    engine: &crate::runtime::engine_access::EngineRef<'_>,
+    engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
     id: Value,
     params: &Value,
 ) -> JsonRpcResponse {

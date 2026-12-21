@@ -7,7 +7,7 @@
 
 use super::tests::{instance, layout_with_surface};
 use super::*;
-use crate::adapters::ui::popup::window_input_test_support::WindowInput;
+use crate::adapters::ui::popup::key_input::window_input_test_support::WindowInput;
 use crate::adapters::ui::popup::{PopupCloseReason as HostClose, PopupInstanceId, defs};
 use crate::gfx::gpu::text_selection::HeldPastes;
 use crate::intent::OpenRequest;
@@ -42,7 +42,7 @@ pub(crate) fn plugin_block(id: u64) -> LayerId {
         Order::Foreground,
         plugin_shell(id)
             .id
-            .with(crate::adapters::ui::popup::focus::COVER_BLOCK),
+            .with(crate::adapters::ui::popup::key_input::focus::COVER_BLOCK),
     )
 }
 
@@ -57,7 +57,7 @@ pub(crate) fn host_block(id: crate::adapters::ui::popup::PopupId, iid: PopupInst
         Order::Foreground,
         host_area(id, iid)
             .id
-            .with(crate::adapters::ui::popup::focus::COVER_BLOCK),
+            .with(crate::adapters::ui::popup::key_input::focus::COVER_BLOCK),
     )
 }
 
@@ -84,7 +84,7 @@ pub(crate) struct Seen {
 /// 메인 창 장면. host 정의를 모두 등록하고 plugin 매니저는 비어 있다.
 pub(crate) struct Scene {
     pub(crate) state: crate::state::RequestContext,
-    pub(crate) session: crate::runtime::engine_session::EngineSession,
+    pub(crate) session: crate::runtime::engine::engine_session::EngineSession,
     pub(crate) mgr: crate::plugin::PluginManager,
     pub(crate) ctx: Context,
     pub(crate) input: WindowInput,
@@ -234,7 +234,7 @@ impl Scene {
                 seen.start_floor = ctx.memory(|m| m.top_modal_layer());
                 seen.start_focus = ctx.memory(|m| m.focused());
                 let take = state.surfaces_take_keys();
-                crate::adapters::ui::popup::body_keys::with_body_keys(ctx, take, || {
+                crate::adapters::ui::popup::key_input::body_keys::with_body_keys(ctx, take, || {
                     egui::CentralPanel::default().show(ctx, |ui| {
                         let [a, b] = side;
                         ui.add(egui::TextEdit::singleline(a).id(Id::new(SIDE_A)));
@@ -827,7 +827,7 @@ fn refolding_or_hiding_an_expanded_plugin_cover_returns_tab_to_the_window() {
 /// 닫음 → plugin 막이.
 #[test]
 fn removing_the_top_cover_floors_the_next_pass_on_the_cover_below() {
-    use crate::adapters::ui::popup::command_palette::COMMAND_PALETTE_POPUP_ID;
+    use crate::adapters::ui::popup::kinds::command_palette::COMMAND_PALETTE_POPUP_ID;
     // (a)
     let mut s = Scene::new();
     let palette = s.open_host(COMMAND_PALETTE_POPUP_ID);
@@ -893,7 +893,7 @@ fn removing_the_top_cover_floors_the_next_pass_on_the_cover_below() {
 /// 패스에 다시 허용되는지 기록한다.
 #[test]
 fn a_cover_opened_with_the_plugin_close_floors_its_first_pass() {
-    use crate::adapters::ui::popup::remote_tool::REMOTE_TOOL_POPUP_ID;
+    use crate::adapters::ui::popup::kinds::remote_tool::REMOTE_TOOL_POPUP_ID;
     let mut s = Scene::new();
     let fg = LayerId::new(Order::Foreground, Id::new("plugin_cover_floor_status"));
     let mut allowed = Vec::new();
@@ -956,11 +956,9 @@ fn collapsed_plugin_with_a_focused_view_button(
         Vec2::new(200.0, 120.0),
     ));
     s.add_plugin(P, PopupScopeDecl::Surface, false);
-    s.state
-        .popups
-        .set_focus(Some(crate::adapters::ui::popup::focus::PopupNode::Plugin(
-            P,
-        )));
+    s.state.popups.set_focus(Some(
+        crate::adapters::ui::popup::key_input::focus::PopupNode::Plugin(P),
+    ));
     for _ in 0..3 {
         s.pass_with(&mut each);
     }
@@ -1193,7 +1191,7 @@ fn host_hit_testing_and_plugin_paint_share_the_current_placement() {
             assert_eq!(!state.popup_paint.plugin.covers.is_empty(), visible);
             if visible {
                 let region = state.popup_pointer_target(point).unwrap();
-                let node = crate::adapters::ui::popup::focus::PopupNode::Plugin(P);
+                let node = crate::adapters::ui::popup::key_input::focus::PopupNode::Plugin(P);
                 assert_eq!(
                     region.live_owner(&state.popups),
                     Some((node, state.popups.plugin_node_key(P).unwrap()))

@@ -66,7 +66,7 @@ impl LayoutPreviews {
         scale: f32,
     ) -> Option<DividerInfo> {
         let (x, y) = position;
-        let threshold = crate::state::mouse::divider_hit_threshold_physical(scale);
+        let threshold = crate::state::pointer::mouse::divider_hit_threshold_physical(scale);
         if !self.has(core, target) {
             return tree.find_divider_at(x, y, rect, threshold, scale);
         }

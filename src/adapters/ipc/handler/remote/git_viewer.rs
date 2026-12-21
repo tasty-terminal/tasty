@@ -27,7 +27,7 @@ struct GitViewerQueryReq {
 }
 
 pub fn handle_query(
-    engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+    engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>,
     id: serde_json::Value,
     params: &serde_json::Value,
     caller: &tasty_ipc::caller::CallerContext,
@@ -80,7 +80,7 @@ mod tests {
     fn the_caller_plugin_is_the_requester_of_a_git_query() {
         let waker: tasty_terminal::Waker = std::sync::Arc::new(|| {});
         let mut session =
-            crate::runtime::engine_session::EngineSession::new(80, 24, waker).unwrap();
+            crate::runtime::engine::engine_session::EngineSession::new(80, 24, waker).unwrap();
         let mut engine = session.borrow_mut();
         let params = json!({"kind": "snapshot", "local_surface_id": 7, "consumer": 41});
         let plugin = CallerContext::Plugin {

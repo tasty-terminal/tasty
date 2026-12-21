@@ -14,7 +14,8 @@ impl JournalApplication {
         self.halted.get_or_insert_with(|| failure.to_owned());
         self.worker.abort_without_checkpoint();
         self.release_halted_resources(session, plugins.as_deref_mut());
-        let complete = crate::runtime::resource_retirement::poll_engine_release(session, plugins);
+        let complete =
+            crate::runtime::journaling::resource_retirement::poll_engine_release(session, plugins);
         // Ownership has left every runtime map. Preserve incomplete receipts separately so
         // a failed plugin reply does not prevent the empty terminal session from opening.
         let has_unreturned = session
@@ -36,8 +37,9 @@ impl JournalApplication {
         session.engine_release = None;
         session.core_state = crate::core::CoreState::new_base();
         session.remote.client.row_tokens.clear();
-        session.persistence =
-            crate::runtime::engine_session::EnginePersistence::new(session.persistence.slot);
+        session.persistence = crate::runtime::engine::engine_session::EnginePersistence::new(
+            session.persistence.slot,
+        );
         session.runtime.ids = Default::default();
         session.runtime.pending_submits.clear();
         session.runtime.pending_scrollback_inject.clear();

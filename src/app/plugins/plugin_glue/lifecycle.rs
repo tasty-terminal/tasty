@@ -17,7 +17,7 @@ use tasty_utils::local_path::LocalPathExt as _;
 pub(super) use tasty_host_plugin::package_files::copy_dir_recursive;
 
 fn register_plugin_surface_kinds(
-    registry: &crate::runtime::surface_registry::SurfaceKindRegistry,
+    registry: &crate::runtime::surfaces::surface_registry::SurfaceKindRegistry,
     plugin_id: &str,
     pkg: &PluginPackage,
     tx: &std::sync::mpsc::Sender<crate::plugin_bridge::host_cmd::HostCmd>,
@@ -35,7 +35,7 @@ fn register_plugin_surface_kinds(
                 "remote"
             }
             SurfaceKindRendering::Webview => {
-                crate::runtime::surface_registry::webview_kind::register_webview_kind(
+                crate::runtime::surfaces::surface_registry::webview_kind::register_webview_kind(
                     plugin_id,
                     decl,
                     &pkg.manifest.contributes.settings_pages,
@@ -50,7 +50,7 @@ fn register_plugin_surface_kinds(
             }
             SurfaceKindRendering::EguiMesh => {
                 // 거절된 선언은 등록 이벤트를 내지 않는다. 이유는 등록 함수가 warn으로 남긴다.
-                if !crate::runtime::surface_registry::egui_mesh::register_egui_mesh_kind(
+                if !crate::runtime::surfaces::surface_registry::egui_mesh::register_egui_mesh_kind(
                     registry,
                     plugin_id,
                     decl,
@@ -229,7 +229,7 @@ impl App {
 /// Register engine-visible types and hooks immediately. The GUI can deliver the
 /// returned notifications when it next owns the window.
 pub(in crate::app) fn register_plugin_hellos(
-    registries: &crate::runtime::registries::RuntimeRegistries,
+    registries: &crate::runtime::engine::registries::RuntimeRegistries,
     manager: Option<&mut crate::plugin::PluginManager>,
     hello_pairs: Vec<(String, String)>,
 ) -> Vec<CoreEvent> {
@@ -339,7 +339,7 @@ rendering = "egui-mesh"
 
     #[test]
     fn custom_egui_mesh_kind_registers_and_conflict_emits_no_event() {
-        let registry = crate::runtime::surface_registry::SurfaceKindRegistry::new();
+        let registry = crate::runtime::surfaces::surface_registry::SurfaceKindRegistry::new();
         let (tx, _rx) = std::sync::mpsc::channel();
         let first = package("com.example.first", "widget");
         let events = register_plugin_surface_kinds(&registry, "com.example.first", &first, &tx);

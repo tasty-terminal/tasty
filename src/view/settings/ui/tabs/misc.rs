@@ -10,7 +10,7 @@ use tasty_ui_widgets::{
     script_trigger_add_control, script_trigger_menu,
 };
 
-use crate::adapters::ui::icons;
+use crate::adapters::ui::chrome::icons;
 use crate::i18n::t;
 use crate::settings::{AUTO_TRIGGER_EVENTS, AutoTrigger, KeybindingSettings, Settings, hash_file};
 

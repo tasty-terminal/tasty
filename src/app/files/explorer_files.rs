@@ -17,7 +17,7 @@ use job::leftover::Leftover;
 use job::{OpKind, Report, Shared, UndoStep};
 
 use crate::explorer_ui::view::ops::Refused;
-use crate::runtime::surface_binding::SurfaceBinding;
+use crate::runtime::surfaces::surface_binding::SurfaceBinding;
 use crate::view::ui::View;
 use std::collections::VecDeque;
 use std::path::PathBuf;
@@ -399,7 +399,7 @@ impl crate::state::MainViewState {
     /// 요청을 대기열에 받았을 때만 true다(가득 찬 대기열·너무 큰 요청은 거절 알림 뒤 false).
     pub(crate) fn request_explorer_file(
         &mut self,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
+        engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
         surface: u32,
         operation: Operation,
         origin: crate::intent::IntentOrigin,
@@ -410,7 +410,7 @@ impl crate::state::MainViewState {
     /// 클립보드와 무관한 사용자 작업(드래그·다시 시도·되돌리기)을 요청한다.
     pub(crate) fn request_explorer_file_direct(
         &mut self,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
+        engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
         surface: u32,
         operation: Operation,
         origin: crate::intent::IntentOrigin,
@@ -420,7 +420,7 @@ impl crate::state::MainViewState {
     /// [`Self::request_explorer_file_direct`] 와 같고, 받은 요청의 번호를 돌려준다.
     pub(crate) fn request_explorer_file_numbered(
         &mut self,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
+        engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
         surface: u32,
         operation: Operation,
         origin: crate::intent::IntentOrigin,
@@ -430,7 +430,7 @@ impl crate::state::MainViewState {
     /// 한 번의 누름으로 넣은 요청들의 결과를 그 칸에서 카드 하나로 모은다.
     pub(crate) fn group_explorer_requests(
         &mut self,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
+        engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
         surface: u32,
         requests: Vec<u64>,
     ) {
@@ -448,7 +448,7 @@ impl crate::state::MainViewState {
     /// 이력의 단계를 되돌리거나 다시 실행하는 요청. 요청하지 못했으면 단계를 돌려준다.
     pub(crate) fn request_explorer_history(
         &mut self,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
+        engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
         surface: u32,
         operation: Operation,
         origin: crate::intent::IntentOrigin,
@@ -462,7 +462,7 @@ impl crate::state::MainViewState {
     /// 받지 않으면 그대로 둔다.
     fn enqueue_explorer_file(
         &mut self,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
+        engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
         surface: u32,
         operation: Operation,
         origin: crate::intent::IntentOrigin,
@@ -557,7 +557,7 @@ impl crate::state::MainViewState {
 
 struct Job {
     window: winit::window::WindowId,
-    engine: crate::runtime::engine_session::EngineId,
+    engine: crate::runtime::engine::engine_session::EngineId,
     target: Target,
     affected: Affected,
     shared: Arc<Shared>,
@@ -637,7 +637,7 @@ impl Drop for ExplorerFiles {
 }
 struct Finished {
     window: winit::window::WindowId,
-    engine: crate::runtime::engine_session::EngineId,
+    engine: crate::runtime::engine::engine_session::EngineId,
     /// 원격 작업이면 그 mirror workspace.
     remote: Option<u32>,
     target: Target,
@@ -683,7 +683,7 @@ impl Target {
     }
     fn clipboard_is_current(
         &self,
-        slot: &crate::state::explorer_clipboard_slot::ExplorerClipboardSlot,
+        slot: &crate::state::explorer::explorer_clipboard_slot::ExplorerClipboardSlot,
     ) -> bool {
         self.clipboard.as_ref().is_none_or(|old| {
             slot.get()
@@ -694,7 +694,7 @@ impl Target {
     /// 그 사이 닫혀도 해야 하므로 View 와 무관하게 앱 상태로 처리한다.
     fn settle_cut(
         &self,
-        slot: &crate::state::explorer_clipboard_slot::ExplorerClipboardSlot,
+        slot: &crate::state::explorer::explorer_clipboard_slot::ExplorerClipboardSlot,
         os: &crate::clipboard::files::Handle,
         success: bool,
     ) {
@@ -703,7 +703,7 @@ impl Target {
             && self.clipboard_is_current(slot)
             && let Some(clip) = slot.take()
         {
-            crate::state::explorer_os_clipboard::cut_consumed(os, &clip);
+            crate::state::explorer::explorer_os_clipboard::cut_consumed(os, &clip);
         }
     }
     /// 시험용: 앱이 하는 순서대로 잘라내기를 정리한 뒤 View 에 반영한다.
@@ -1006,7 +1006,7 @@ fn spawn_local(
     wake: winit::event_loop::EventLoopProxy<crate::AppEvent>,
     (window, engine): (
         winit::window::WindowId,
-        crate::runtime::engine_session::EngineId,
+        crate::runtime::engine::engine_session::EngineId,
     ),
     request: Request,
     shared: Arc<Shared>,

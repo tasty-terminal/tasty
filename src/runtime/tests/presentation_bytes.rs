@@ -7,9 +7,9 @@ use tasty_core::{DomainEvent as E, Placement, Ratio, SplitSpec, SurfaceSpec};
 use tasty_model::SplitDirection;
 
 use crate::model::{StructurePresentation, StructurePresentationSnapshot};
-use crate::runtime::engine_access::ObservedPresentation;
-use crate::runtime::journal_product::EngineBinding;
-use crate::runtime::journal_product::view_record::StoredView;
+use crate::runtime::engine::engine_access::ObservedPresentation;
+use crate::runtime::journaling::journal_product::EngineBinding;
+use crate::runtime::journaling::journal_product::view_record::StoredView;
 
 fn tab(id: u32, pane: u32, index: usize, surface: u32) -> E {
     E::TabCreated {

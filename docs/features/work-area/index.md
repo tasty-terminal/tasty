@@ -3,7 +3,7 @@
 - **Status**: Implemented
 - **주체**: 로컬 사용자(GUI 직접) · AI Agent(IPC/CLI 로 ID 지정 조작) · 원격 접속 사용자(surface/workspace 점유)
 - **설계**: 없음
-- **코드**: `crates/tasty-model/` (`workspace.rs`/`pane.rs`/`tab.rs`/`surface_layout.rs`/`pane_tree.rs`), `crates/tasty-core/src/tree/state.rs` (`CoreState`), `src/runtime/engine_session.rs` (`EngineSession`), `crates/tasty-model/src/layout/selection.rs` (트리 노드의 선택 칸), `src/state/layout/navigation.rs` (View 선택 연산 `NavigationState`), `src/state/layout/` (`workspace.rs`/`pane.rs`/`tab.rs` 요청 구성)
+- **코드**: `crates/tasty-model/` (`workspace.rs`/`pane.rs`/`tab.rs`/`surface_layout.rs`/`pane_tree.rs`), `crates/tasty-core/src/tree/state.rs` (`CoreState`), `src/runtime/engine/engine_session.rs` (`EngineSession`), `crates/tasty-model/src/layout/selection.rs` (트리 노드의 선택 칸), `src/state/layout/navigation.rs` (View 선택 연산 `NavigationState`), `src/state/layout/` (`workspace.rs`/`pane.rs`/`tab.rs` 요청 구성)
 - **화면**: [아래 절](#화면)
 
 ## 목적
@@ -52,8 +52,8 @@ Pane 은 **독립적인 탭 바를 가진 화면 영역**이다. Workspace 안�
 
 - 필드: `id` · `tabs: Vec<Tab>`. 탭 바 가로 스크롤은 도메인 Pane과 별도로 View가 pane ID별 논리 픽셀 값으로 소유한다.
 - 탭 동작: 추가(사용자 생성은 새 탭 선택, 에이전트 생성은 선택 유지) · 닫기(**마지막 탭은 못 닫음** — 구조 명령의 `close_facts`가 거절한다) · 전환 · 이동. 선택 탭은 Pane 구조가 아니라 pane 노드의 선택 칸에 있고 닫기·이동 뒤에도 살아 있는 선택 ID를 유지한다. 상태 축과 전이는 [pane 상태 모델](../../concepts/state-model/pane.md)에 있다.
-- **활성 탭 추종 스크롤**: 탭이 많아 탭 바에 좌우 화살표가 뜬 상태에서 전환(단축키·클릭 공통)하거나 pane 이 리사이즈돼 활성 탭이 뷰포트 밖으로 밀려나면 View의 pane ID별 `tab_bar_scroll`을 자동 보정해 다시 보이게 한다(`src/adapters/ui/tab_bar.rs` `TabBarAction::AutoScrollToActiveTab`). 활성 인덱스/지오메트리가 실제로 바뀐 시점에만 보정하므로, 사용자가 화살표로 수동 스크롤해 둔 상태(활성 탭 불변)는 덮어쓰지 않는다.
-- **키보드 정지점 아님**: 탭 바의 탭·닫기·스크롤 표지·+·오른쪽 아이콘은 포인터 입력만 받는다. Tab·Shift+Tab 포커스가 들르지 않고 포커스 링도 그리지 않으며, 키 입력은 pane 내용으로 간다(디자인 소스 vendor/README.md "States via overlays", `src/adapters/ui/tab_bar.rs` `POINTER_CLICK`).
+- **활성 탭 추종 스크롤**: 탭이 많아 탭 바에 좌우 화살표가 뜬 상태에서 전환(단축키·클릭 공통)하거나 pane 이 리사이즈돼 활성 탭이 뷰포트 밖으로 밀려나면 View의 pane ID별 `tab_bar_scroll`을 자동 보정해 다시 보이게 한다(`src/adapters/ui/chrome/tab_bar.rs` `TabBarAction::AutoScrollToActiveTab`). 활성 인덱스/지오메트리가 실제로 바뀐 시점에만 보정하므로, 사용자가 화살표로 수동 스크롤해 둔 상태(활성 탭 불변)는 덮어쓰지 않는다.
+- **키보드 정지점 아님**: 탭 바의 탭·닫기·스크롤 표지·+·오른쪽 아이콘은 포인터 입력만 받는다. Tab·Shift+Tab 포커스가 들르지 않고 포커스 링도 그리지 않으며, 키 입력은 pane 내용으로 간다(디자인 소스 vendor/README.md "States via overlays", `src/adapters/ui/chrome/tab_bar.rs` `POINTER_CLICK`).
 - 분할(상위): `PaneNode::split_pane_in_place` 로 Pane 을 좌우/상하로 쪼갠다. 새 Pane 의 PTY 는 구조 변경 *전에* 미리 생성(트리가 빈 store 상태를 보지 않도록).
 
 ### Tab — 하위 레이아웃 (탭 종속)
@@ -219,10 +219,10 @@ source 별 `source_cwd()` 는 [cwd 정책](../../design/policies/cwd.md). 이 �
 
 ## 구현
 
-- 도메인 모델: `crates/tasty-model/` — `Workspace`(`workspace.rs`) · `Pane`+`PaneNode`(`pane.rs`/`pane_tree.rs`, 상위 레이아웃) · `Tab`(`tab.rs`) · `SurfaceLayout`(`surface_layout.rs`, 하위 레이아웃) · `SurfaceDescriptor` 값(`surface_descriptor.rs`)과 leaf 의 실행 객체 칸(`surface_leaf.rs`). 실행 `Surface` trait 은 `crates/tasty-model/`, 구체 surface 의 일부는 host 에 있고, 만든 객체는 leaf 의 칸이 소유한다. markdown/image 는 별도 domain 타입이 아니라 image 는 host `src/runtime/egui_mesh_surface.rs`의 `EguiMeshSurface`(plugin 공용 mesh surface), markdown 은 `src/plugin_bridge/remote_surface.rs` 의 `RemoteSurface`(webview)로 구현된다.
+- 도메인 모델: `crates/tasty-model/` — `Workspace`(`workspace.rs`) · `Pane`+`PaneNode`(`pane.rs`/`pane_tree.rs`, 상위 레이아웃) · `Tab`(`tab.rs`) · `SurfaceLayout`(`surface_layout.rs`, 하위 레이아웃) · `SurfaceDescriptor` 값(`surface_descriptor.rs`)과 leaf 의 실행 객체 칸(`surface_leaf.rs`). 실행 `Surface` trait 은 `crates/tasty-model/`, 구체 surface 의 일부는 host 에 있고, 만든 객체는 leaf 의 칸이 소유한다. markdown/image 는 별도 domain 타입이 아니라 image 는 host `src/runtime/surfaces/egui_mesh_surface.rs`의 `EguiMeshSurface`(plugin 공용 mesh surface), markdown 은 `src/plugin_bridge/remote_surface.rs` 의 `RemoteSurface`(webview)로 구현된다.
 - 이진 트리 공통: `binary_tree.rs` (`BinaryTree` trait — Pane/Surface 양쪽이 구현).
-- 보유/동작: `crates/tasty-core/src/tree/state.rs`의 `CoreState`는 확정 구조를 제공하고, `src/runtime/engine_session.rs`의 `EngineSession`은 `runtime`·`remote`·`live`를 소유한다. 실행 surface 객체는 `CoreState` 구조 트리 leaf 의 칸, registry 는 `EngineRuntime`, 점유는 `live.occupancy`에 있다. `src/state/layout/`의 `workspace.rs`/`pane.rs`/`tab.rs`는 View 요청을 구성한다.
-- 종류 레지스트리: `src/runtime/surface_registry/` (`register_builtin_kinds`, egui-mesh 등록 `egui_mesh.rs`), RemoteSurface: `src/plugin_bridge/remote_kind.rs`.
+- 보유/동작: `crates/tasty-core/src/tree/state.rs`의 `CoreState`는 확정 구조를 제공하고, `src/runtime/engine/engine_session.rs`의 `EngineSession`은 `runtime`·`remote`·`live`를 소유한다. 실행 surface 객체는 `CoreState` 구조 트리 leaf 의 칸, registry 는 `EngineRuntime`, 점유는 `live.occupancy`에 있다. `src/state/layout/`의 `workspace.rs`/`pane.rs`/`tab.rs`는 View 요청을 구성한다.
+- 종류 레지스트리: `src/runtime/surfaces/surface_registry/` (`register_builtin_kinds`, egui-mesh 등록 `egui_mesh.rs`), RemoteSurface: `src/plugin_bridge/remote_kind.rs`.
 
 ## 화면
 

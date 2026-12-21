@@ -12,7 +12,7 @@ use tasty_type_geometry::length::LogicalPx;
 
 use super::state_screen;
 use super::view::{DirEntryInfo, ExplorerView, human_size};
-use crate::adapters::ui::icons;
+use crate::adapters::ui::chrome::icons;
 use crate::app::files::local_reads::{
     self, MAX_DECODE_ALLOC, MAX_IMAGE_SIDE, PREVIEW_MAX_BYTES, PreviewData, Query, ReadRequests,
     TooLarge,
@@ -214,7 +214,7 @@ fn split_panel(
     let panel = egui::Rect::from_min_max(egui::pos2(full.right() - width, full.top()), full.max);
     let edge_x = panel.left() - line / 2.0;
 
-    let hit = crate::state::mouse::DIVIDER_HIT_THRESHOLD.value();
+    let hit = crate::state::pointer::mouse::DIVIDER_HIT_THRESHOLD.value();
     let grip = egui::Rect::from_min_max(
         egui::pos2(edge_x - hit, full.top()),
         egui::pos2(edge_x + hit, full.bottom()),
@@ -329,7 +329,7 @@ fn several_header(several: Several) -> (String, String) {
             several.count as u64,
             &[&several.count.to_string()],
         ),
-        crate::adapters::ui::popup::explorer_properties::kinds_text(files, several.folders),
+        crate::adapters::ui::popup::kinds::explorer_properties::kinds_text(files, several.folders),
     )
 }
 
@@ -782,7 +782,8 @@ mod tests {
             }
             let mut events = vec![];
             if modal {
-                let mut cuts = crate::adapters::ui::popup::frame_keys::InputCuts::default();
+                let mut cuts =
+                    crate::adapters::ui::popup::key_input::frame_keys::InputCuts::default();
                 let mut popups = crate::adapters::ui::PopupManager::new();
                 crate::gfx::gpu::pointer_end::end_pointer(
                     &ctx,

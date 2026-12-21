@@ -15,7 +15,7 @@ use crate::app::plugins::plugin_settings_conform::test_support::{self as plugin,
 
 struct Fixture {
     app: crate::app::App,
-    session: crate::runtime::engine_session::EngineSession,
+    session: crate::runtime::engine::engine_session::EngineSession,
     state: crate::state::RequestContext,
     dir: PathBuf,
     _home: crate::test_support::IsolatedHome,
@@ -25,8 +25,9 @@ struct Fixture {
 fn fixture(enabled: bool) -> Fixture {
     let guard = crate::test_support::IsolatedHome::new();
     // 시험 빌드의 엔진은 이 스레드에 제 홈을 세운다. 매니저는 그 홈에서 플러그인을 찾는다.
-    let mut session = crate::runtime::engine_session::EngineSession::new(80, 24, Arc::new(|| {}))
-        .expect("engine");
+    let mut session =
+        crate::runtime::engine::engine_session::EngineSession::new(80, 24, Arc::new(|| {}))
+            .expect("engine");
     let (events_tx, _events) = mpsc::channel();
     let waker = crate::adapters::production::headless_waker::HeadlessWaker::new(events_tx);
     let mut app = crate::app::App::new_headless(waker.journal_waker(), None, None, None)

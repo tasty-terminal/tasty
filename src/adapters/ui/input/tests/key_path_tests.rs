@@ -164,9 +164,9 @@ fn a_surface_focus_path_has_every_level_and_the_latch_has_none() {
 #[cfg(feature = "gui")]
 #[test]
 fn a_popup_on_another_surface_keeps_only_the_shared_levels() {
+    use crate::adapters::ui::chrome::search_bar::SEARCH_BAR_POPUP_ID;
     use crate::adapters::ui::popup::PopupScope;
-    use crate::adapters::ui::popup::focus::PopupNode;
-    use crate::adapters::ui::search_bar::SEARCH_BAR_POPUP_ID;
+    use crate::adapters::ui::popup::key_input::focus::PopupNode;
     crate::i18n::init("en");
     let (mut state, mut session) = crate::state::tests::two_pane_fixture();
     let engine = session.borrow_mut();

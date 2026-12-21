@@ -95,7 +95,7 @@ fn block(shell: egui::LayerId) -> egui::LayerId {
         shell.order,
         shell
             .id
-            .with(crate::adapters::ui::popup::focus::COVER_BLOCK),
+            .with(crate::adapters::ui::popup::key_input::focus::COVER_BLOCK),
     )
 }
 

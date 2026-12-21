@@ -1,7 +1,7 @@
 //! Attach waits for selected terminal activations while retaining its original holder/registration.
 use crate::app::journal::{ActivationOutcome, ActivationReceipt, JournalApplication};
-use crate::runtime::engine_access::EngineMut;
-use crate::runtime::engine_session::{EngineId, EngineSession};
+use crate::runtime::engine::engine_access::EngineMut;
+use crate::runtime::engine::engine_session::{EngineId, EngineSession};
 pub(crate) use tasty_attach_host::router::Target;
 use tasty_ipc::stream_hub::StreamHub;
 struct Leaf {
@@ -136,7 +136,7 @@ pub(crate) fn begin(
                     .and_then(|value| {
                         value
                             .as_any()
-                            .downcast_ref::<crate::runtime::surface_restorer::JournalPlaceholder>()
+                            .downcast_ref::<crate::runtime::surfaces::surface_restorer::JournalPlaceholder>()
                     })
                     .is_some_and(|value| value.kind == "terminal");
             if !terminal {

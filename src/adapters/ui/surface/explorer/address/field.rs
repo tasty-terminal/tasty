@@ -10,7 +10,7 @@ use tasty_ui_widgets::{PathField, PathFieldOutcome, PathFieldPending};
 
 use super::super::ExplorerAction;
 use super::super::view::ExplorerView;
-use crate::adapters::ui::icons;
+use crate::adapters::ui::chrome::icons;
 use crate::i18n::t;
 
 /// 경로를 편집해 Enter·Go로 이동하는 공용 PathField. 최근 디렉터리를 후보로 전달한다.

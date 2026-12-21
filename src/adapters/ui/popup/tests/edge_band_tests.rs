@@ -1,10 +1,10 @@
 //! 테두리로 크기를 바꾸는 팝업(`resize_handle: Edges`) 전부에 켠 테두리 띠의 누름 결과. 포트 스캐너와 원격 도구를
 //! 제품 본문으로 그려, 띠 위 버튼·스크롤바 손잡이·콘텐츠 없는 자리를 끌었을 때 팝업 사각형이 어떻게 되는지 본다.
 
-use crate::adapters::ui::popup::port_scanner::{
+use crate::adapters::ui::popup::kinds::port_scanner::{
     PORT_SCANNER_POPUP_ID, PortRowView, PortScanState, ScanScope, SourceTag,
 };
-use crate::adapters::ui::popup::remote_tool::REMOTE_TOOL_POPUP_ID;
+use crate::adapters::ui::popup::kinds::remote_tool::REMOTE_TOOL_POPUP_ID;
 use crate::adapters::ui::popup::{PopupId, defs};
 use crate::model::popup_kind::PopupScope;
 
@@ -14,7 +14,7 @@ const SCREEN: egui::Vec2 = egui::vec2(1600.0, 900.0);
 fn pass(
     ctx: &egui::Context,
     state: &mut crate::state::MainViewState,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     events: Vec<egui::Event>,
 ) -> egui::FullOutput {
     let term = crate::model::PhysicalRect {
@@ -40,7 +40,7 @@ fn pass(
 fn frame(
     ctx: &egui::Context,
     state: &mut crate::state::MainViewState,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     events: Vec<egui::Event>,
 ) -> Vec<(String, egui::Rect)> {
     pass(ctx, state, engine, events)
@@ -69,7 +69,7 @@ fn press(pos: egui::Pos2, pressed: bool) -> egui::Event {
 fn drag(
     ctx: &egui::Context,
     state: &mut crate::state::MainViewState,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     from: egui::Pos2,
     by: egui::Vec2,
 ) {
@@ -110,7 +110,7 @@ fn rows() -> Vec<PortRowView> {
 fn open(
     ctx: &egui::Context,
     state: &mut crate::state::MainViewState,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     id: PopupId,
 ) -> Vec<(String, egui::Rect)> {
     for def in defs::all_defs() {
@@ -230,7 +230,7 @@ fn port_scanner_band_beside_the_filter_resizes() {
 fn cursor_at(
     ctx: &egui::Context,
     state: &mut crate::state::MainViewState,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     at: egui::Pos2,
 ) -> egui::CursorIcon {
     pass(ctx, state, engine, vec![egui::Event::PointerMoved(at)]);

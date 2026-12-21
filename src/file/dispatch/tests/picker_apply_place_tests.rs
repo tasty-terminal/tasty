@@ -18,7 +18,7 @@ fn user(result_place: FileResultPlace) -> FileDispatchPolicy {
 
 fn resolved_pane(
     state: &crate::state::RequestContext,
-    engine: &crate::runtime::engine_session::EngineSession,
+    engine: &crate::runtime::engine::engine_session::EngineSession,
     intent: &DispatchedIntent,
 ) -> Option<u32> {
     match resolve(state, &engine.as_ref(), &intent.body, &intent.origin).expect("resolve") {
@@ -83,7 +83,7 @@ fn a_result_tab_whose_pane_is_gone_is_dropped() {
 fn the_file_picker_sends_its_local_result_to_the_pane_it_was_opened_from() {
     let (mut state, engine_session) = crate::state::tests::two_pane_fixture();
     state.select_pane(&engine_session.core_state, 10);
-    crate::adapters::ui::file_open_tool::open(&mut state, &engine_session.read());
+    crate::adapters::ui::menus::file_open_tool::open(&mut state, &engine_session.read());
     state.take_pending_intents();
     let request = state
         .dialogs
@@ -93,7 +93,7 @@ fn the_file_picker_sends_its_local_result_to_the_pane_it_was_opened_from() {
         .expect("the picker request is kept");
     assert_eq!(request.pane, Some(10));
     state.select_pane(&engine_session.core_state, 20);
-    crate::adapters::ui::file_open_tool::apply_outcome(
+    crate::adapters::ui::menus::file_open_tool::apply_outcome(
         &mut state,
         &engine_session.core_state,
         &crate::state::FilePickerOutcome {
@@ -128,7 +128,7 @@ fn the_handler_picker_keeps_the_result_place() {
         crate::file::dispatch::PickerOrigin::ShownIn(101),
         user(FileResultPlace::Pane(10)),
     );
-    let picker = crate::adapters::ui::popup::file_handler_picker::opened_picker(&mut state)
+    let picker = crate::adapters::ui::popup::kinds::file_handler_picker::opened_picker(&mut state)
         .expect("picker opens");
     assert_eq!(picker.result_place, FileResultPlace::Pane(10));
     assert_eq!(picker.origin_surface_id, None);
@@ -166,14 +166,14 @@ fn a_local_terminal_link_names_its_pane_as_the_result_place() {
 /// 모두 창(MainView·App) 메서드라 시험 상태에서 부를 수 없어 소스로 확인한다.
 #[test]
 fn window_input_paths_name_the_result_place() {
-    let drop = include_str!("../../../view/main/file_drop.rs");
+    let drop = include_str!("../../../view/main/pointer/file_drop.rs");
     assert!(drop.contains(
         "drop_result_place(\n            hit.and_then(|sid| engine.find_pane_for_surface(sid)),\n            pane_at,\n        );"
     ));
     assert!(drop.contains(".pane_at_position(engine, x, y, terminal_rect, scale_factor);"));
     assert!(drop.contains("                    origin_surface_id: None,\n"));
     assert!(drop.contains("                    result_place,\n"));
-    let mouse = include_str!("../../../view/main/mouse.rs");
+    let mouse = include_str!("../../../view/main/pointer/mouse.rs");
     assert!(mouse.contains(
         "                            hovered.surface_id,\n                            engine.find_pane_for_surface(hovered.surface_id),"
     ));

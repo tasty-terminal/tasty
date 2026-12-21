@@ -5,8 +5,8 @@
 //! 식별만 바꿔 가며 같은 홈의 저장소를 쓰고 읽는다.
 use crate::app::journal::stall_budget::StallBudget;
 use crate::app::journal::{EngineSession, JournalApplication};
-use crate::runtime::journal_product::EngineSelection;
-use crate::runtime::layout_stream::DisplayId;
+use crate::runtime::journaling::journal_product::EngineSelection;
+use crate::runtime::journaling::layout_stream::DisplayId;
 use std::sync::Arc;
 use tasty_utils::local_path::LocalPathExt as _;
 
@@ -14,7 +14,7 @@ fn session() -> EngineSession {
     let mut settings = crate::settings::Settings::default();
     crate::app::journal::test_shell::use_quiet_shell(&mut settings);
     EngineSession::new_with_ids_and_settings(
-        crate::runtime::engine_session::EngineSessionSpec {
+        crate::runtime::engine::engine_session::EngineSessionSpec {
             cols: 80,
             rows: 24,
             waker: Arc::new(|| {}),

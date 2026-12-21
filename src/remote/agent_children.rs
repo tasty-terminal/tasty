@@ -30,7 +30,7 @@ use tasty_ipc::stream::{StreamFrame, StreamTag};
 use tasty_ipc::stream_hub::{StreamClientId, StreamHub};
 
 use crate::core::child_parent::ParentKey;
-use crate::runtime::engine_access::EngineRef;
+use crate::runtime::engine::engine_access::EngineRef;
 
 pub(crate) use state::PluginNoticeStatus;
 use state::{Begin, Decl, Server, error};
@@ -72,7 +72,7 @@ pub(crate) fn origin_of_parent(key: &str) -> Option<u64> {
 
 /// 원격 출처 자식이면 그 출처 번호.
 pub(crate) fn origin_of_child(
-    children: &crate::runtime::child_terminal::ChildTerminalRegistry,
+    children: &crate::runtime::terminals::child_terminal::ChildTerminalRegistry,
     surface: u32,
 ) -> Option<u64> {
     match children.parent_of_child(surface)? {
@@ -87,7 +87,7 @@ fn origin_children(engine: &EngineRef<'_>, origin: u64) -> Vec<(u32, u32)> {
 }
 
 fn registry_origin_children(
-    children: &crate::runtime::child_terminal::ChildTerminalRegistry,
+    children: &crate::runtime::terminals::child_terminal::ChildTerminalRegistry,
     origin: u64,
 ) -> Vec<(u32, u32)> {
     children
@@ -142,7 +142,7 @@ pub(crate) fn driving_plugin() -> Option<String> {
 /// 현재 holder 연결에 묶여 있고, 자식을 만든 plugin 이어야 한다. 서버 로컬 사용자·다른 plugin 은 해당하지 않는다.
 pub(crate) fn may_drive(
     occupancy: &crate::core::attach::OccupancyRegistry,
-    children: &crate::runtime::child_terminal::ChildTerminalRegistry,
+    children: &crate::runtime::terminals::child_terminal::ChildTerminalRegistry,
     surface: u32,
 ) -> bool {
     let Some(plugin) = DRIVING_PLUGIN.with(|p| p.borrow().clone()) else {
@@ -153,7 +153,7 @@ pub(crate) fn may_drive(
 
 pub(crate) fn may_drive_as(
     occupancy: &crate::core::attach::OccupancyRegistry,
-    children: &crate::runtime::child_terminal::ChildTerminalRegistry,
+    children: &crate::runtime::terminals::child_terminal::ChildTerminalRegistry,
     surface: u32,
     plugin: &str,
 ) -> bool {
@@ -166,7 +166,7 @@ pub(crate) fn may_drive_as(
 /// 원격 출처 자식의 출처 번호와 그 workspace 의 지금 holder. 서버 상태를 잠그기 전에 registry·점유로만 정한다.
 fn drive_origin(
     occupancy: &crate::core::attach::OccupancyRegistry,
-    children: &crate::runtime::child_terminal::ChildTerminalRegistry,
+    children: &crate::runtime::terminals::child_terminal::ChildTerminalRegistry,
     surface: u32,
 ) -> Option<(u64, u32)> {
     let origin = origin_of_child(children, surface)?;
@@ -698,7 +698,7 @@ mod tests {
     #[cfg(all(unix, feature = "gui"))]
     #[test]
     fn a_restart_does_not_hand_saved_children_to_the_origin_issued_with_the_same_number() {
-        use crate::runtime::child_terminal::{ChildEntry, ChildTerminalRegistry, Hub};
+        use crate::runtime::terminals::child_terminal::{ChildEntry, ChildTerminalRegistry, Hub};
         let _home = tasty_test_support::IsolatedHome::new();
         let now = Instant::now();
         let mut server = Server::new();

@@ -66,10 +66,10 @@ impl App {
             && !main
                 .state
                 .popups
-                .is_open(crate::adapters::ui::popup::hub_install::ID)
+                .is_open(crate::adapters::ui::popup::kinds::hub_install::ID)
             && let Some(url) = crate::boot::hub_link::take()
         {
-            crate::adapters::ui::popup::hub_install::open(&mut main.state, url);
+            crate::adapters::ui::popup::kinds::hub_install::open(&mut main.state, url);
             self.dispatch_pending_intents();
         }
         self.poll_port_scans();
@@ -297,7 +297,7 @@ impl App {
         // 같은 프레임 동기화가 정한 모드·그림 위치로 창 단위 오버레이 host 를 맞춘다.
         if !view.webviews.is_empty()
             || view.state.webview_overlay.host
-                == crate::state::webview_overlay::OverlayHostSlot::Attached
+                == crate::state::pointer::webview_overlay::OverlayHostSlot::Attached
         {
             let instance = self.gpu_instance.clone();
             self.with_native_resources(|views, adapter| {
@@ -347,7 +347,7 @@ impl App {
 /// 효과는 이 프레임의 해당 drain이, 일반 명령은 다음 일반 dispatch가 처리한다.
 fn apply_frame_effects(
     state: &mut crate::state::MainViewState,
-    session: &mut crate::runtime::engine_session::EngineSession,
+    session: &mut crate::runtime::engine::engine_session::EngineSession,
     plugins: Option<&crate::plugin::PluginManager>,
     reached: FramePhase,
 ) {
@@ -399,8 +399,11 @@ mod tests {
             .workspace_at(0)
             .expect("workspace index is valid")
             .all_surface_ids()[0];
-        let target = crate::runtime::surface_binding::SurfaceBinding::capture(&session.read(), sid)
-            .expect("binding");
+        let target = crate::runtime::surfaces::surface_binding::SurfaceBinding::capture(
+            &session.read(),
+            sid,
+        )
+        .expect("binding");
         session
             .borrow_mut()
             .raise_attention(sid, AttentionKind::NeedsInput);
@@ -584,7 +587,7 @@ mod tests {
     /// html 탭 하나와 스크립트가 있는 확정 문서를 만든다. 배너가 허용을 기다린다.
     fn state_with_html_document() -> (
         crate::state::RequestContext,
-        crate::runtime::engine_session::EngineSession,
+        crate::runtime::engine::engine_session::EngineSession,
         u32,
     ) {
         use tasty_core::{DomainEvent as E, SurfaceSpec};
@@ -621,10 +624,12 @@ mod tests {
             "com.tasty.html".into(),
             "html".into(),
         )
-        .with_capabilities(crate::runtime::surface_registry::KindCapabilities::fixture(
-            "html",
-            "com.tasty.html",
-        ));
+        .with_capabilities(
+            crate::runtime::surfaces::surface_registry::KindCapabilities::fixture(
+                "html",
+                "com.tasty.html",
+            ),
+        );
         remote.with_html_script(|st| {
             st.on_host_load_requested();
             st.on_load_started();
@@ -646,7 +651,7 @@ mod tests {
     }
 
     fn take_reload_request(
-        session: &mut crate::runtime::engine_session::EngineSession,
+        session: &mut crate::runtime::engine::engine_session::EngineSession,
         sid: u32,
     ) -> bool {
         session
@@ -664,7 +669,7 @@ mod tests {
     fn an_allow_drawn_this_frame_reaches_the_gate_before_native_sync() {
         use crate::app::frame::frame_effect::DrawEffect;
         use crate::intent::Intent;
-        use crate::runtime::html_script::HtmlActionKind;
+        use crate::runtime::surfaces::html_script::HtmlActionKind;
 
         let (mut state, mut session, sid) = state_with_html_document();
         let allow = session
@@ -690,7 +695,7 @@ mod tests {
     fn an_allow_without_a_user_origin_is_refused() {
         use crate::app::frame::frame_effect::DrawEffect;
         use crate::intent::Intent;
-        use crate::runtime::html_script::HtmlActionKind;
+        use crate::runtime::surfaces::html_script::HtmlActionKind;
 
         let (mut state, mut session, sid) = state_with_html_document();
         let allow = session

@@ -537,7 +537,7 @@ fn a_selected_subfolder_hit_is_what_preview_and_properties_act_on() {
         "the preview shows the picked result"
     );
     assert_eq!(
-        crate::adapters::ui::popup::explorer_properties::shortcut_paths(Some(&view), root),
+        crate::adapters::ui::popup::kinds::explorer_properties::shortcut_paths(Some(&view), root),
         vec![hit.path.clone()],
         "the properties shortcut opens the picked result, not the folder"
     );
@@ -549,7 +549,7 @@ fn a_selected_subfolder_hit_is_what_preview_and_properties_act_on() {
 
     view.selected.clear();
     assert_eq!(
-        crate::adapters::ui::popup::explorer_properties::shortcut_paths(Some(&view), root),
+        crate::adapters::ui::popup::kinds::explorer_properties::shortcut_paths(Some(&view), root),
         vec![root.to_path_buf()],
         "with nothing picked the shortcut opens the current folder"
     );

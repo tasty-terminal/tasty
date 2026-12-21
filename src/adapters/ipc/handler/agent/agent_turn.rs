@@ -10,7 +10,7 @@ use tasty_task_runtime::agent_turns::{
 };
 
 use crate::app::services::AppServices;
-use crate::runtime::engine_access::EngineMut;
+use crate::runtime::engine::engine_access::EngineMut;
 
 use super::{reply_task, task_id_param, workspace_id_param};
 

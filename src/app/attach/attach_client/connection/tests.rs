@@ -3,7 +3,7 @@ use crate::app::attach::attach_client::tests::supply_ids;
 use crate::app::engine_registry::EngineRegistry;
 use crate::app::window_access::EngineScanMut;
 use crate::model::Workspace;
-use crate::runtime::engine_session::EngineId;
+use crate::runtime::engine::engine_session::EngineId;
 use std::collections::HashMap;
 use tasty_terminal::Terminal;
 
@@ -12,7 +12,7 @@ use crate::state::MainViewState;
 
 fn open_mirror_popup(
     state: &mut MainViewState,
-    engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+    engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>,
     surface: u32,
 ) -> PopupInstanceId {
     state.reconcile_presentation(engine);
@@ -334,8 +334,8 @@ fn finishing_a_reconnect_rereads_that_mirrors_explorers() {
 /// 끝을 남기지 않는다.
 #[test]
 fn removing_a_mirror_workspace_ends_its_composition() {
-    use crate::state::input_destination::InputDestination;
-    use crate::view::main::ime_events::tests::{Seen, compose, told};
+    use crate::state::focusing::input_destination::InputDestination;
+    use crate::view::main::keys::ime_events::tests::{Seen, compose, told};
     let (mut state, mut session) = crate::state::tests::test_state();
     let mut engine = session.borrow_mut();
     supply_ids(&engine);

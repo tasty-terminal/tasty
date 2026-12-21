@@ -5,7 +5,7 @@
 #[cfg(test)]
 mod tests;
 
-use crate::runtime::engine_access::EngineRef;
+use crate::runtime::engine::engine_access::EngineRef;
 use serde_json::json;
 use tasty_presets::{PanePreset, PresetKind, TabPreset, WorkspacePreset};
 

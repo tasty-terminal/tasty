@@ -19,7 +19,7 @@ use crate::app::App;
 use crate::app::window_access::engines_mut;
 use crate::remote::agent_children::client::{Adopted, CallState, Outgoing};
 use crate::remote::agent_children::{self as agents};
-use crate::runtime::engine_access::EngineMut;
+use crate::runtime::engine::engine_access::EngineMut;
 
 /// plugin 수신 메서드의 응답 대기. 메인 루프는 기다리지 않고 다음 pump 에서 거둔다.
 enum Waiting {
@@ -39,7 +39,7 @@ static WAITING: Mutex<Vec<Waiting>> = Mutex::new(Vec::new());
 /// 새 자식 등록의 child registry 영수증.
 struct Adopting {
     call_id: u64,
-    pending: Vec<(u32, u32, crate::runtime::child_terminal::Ticket)>,
+    pending: Vec<(u32, u32, crate::runtime::terminals::child_terminal::Ticket)>,
     /// 등록 요청부터 거절된 자식(로컬, 원격).
     failed: Vec<(u32, u32)>,
 }
@@ -646,7 +646,7 @@ fn adopt(sess: &AttachClientSession, engine: &mut EngineMut<'_>, ws: u32) {
                 );
                 continue;
             };
-            let entry = crate::runtime::child_terminal::ChildEntry {
+            let entry = crate::runtime::terminals::child_terminal::ChildEntry {
                 child_surface_id: local,
                 index: 0,
                 cwd: None,

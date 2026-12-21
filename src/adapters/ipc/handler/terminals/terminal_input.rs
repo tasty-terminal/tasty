@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 use crate::ipc::caller::CallerContext;
 use crate::ipc::protocol::JsonRpcResponse;
 use crate::ipc::window_port::IntentOutbox;
-use crate::runtime::engine_read::EngineRead;
+use crate::runtime::engine::engine_read::EngineRead;
 
 /// 플러그인의 입력 기본값 초기화를 on_start 밖에서 부르면 돌려주는 도메인 오류 코드.
 pub const OUTSIDE_PLUGIN_START: i32 = -32024;

@@ -9,7 +9,7 @@ use tasty_tutorial::{OverlayLayout, TutorialAction};
 use crate::adapters::ui::LayoutContext;
 use crate::intent::UiIntent;
 use crate::state::MainViewState;
-use crate::state::focus_node::FocusNode;
+use crate::state::focusing::focus_node::FocusNode;
 use tasty_type_appearance::theme::Theme;
 
 pub fn open_catalog(state: &mut MainViewState) {
@@ -39,7 +39,7 @@ pub fn interrupt_and_reopen(state: &mut MainViewState) {
 pub fn draw_tutorial_overlay(
     ctx: &egui::Context,
     state: &mut MainViewState,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     layout: &LayoutContext,
     content: egui::Rect,
     theme: &Theme,
@@ -107,7 +107,9 @@ pub fn draw_tutorial_overlay(
             SidebarAnchor::Plugins,
             SidebarAnchor::Settings,
         ]
-        .map(|anchor| crate::adapters::ui::bars::tutorial_anchor(ctx, engine.settings, anchor)),
+        .map(|anchor| {
+            crate::adapters::ui::chrome::bars::tutorial_anchor(ctx, engine.settings, anchor)
+        }),
         categories_enabled: engine.settings.general.workspace_categories_enabled,
         content,
         pane,

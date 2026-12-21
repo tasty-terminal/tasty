@@ -1,6 +1,6 @@
 use super::*;
-use crate::runtime::journal_product::EffectLease;
-use crate::runtime::resource_retirement::EngineRelease;
+use crate::runtime::journaling::journal_product::EffectLease;
+use crate::runtime::journaling::resource_retirement::EngineRelease;
 
 fn lease() -> EffectLease {
     EffectLease {
@@ -118,11 +118,11 @@ fn publication_keeps_the_original_owner_with_either_completion_order() {
 }
 
 fn executed() -> ResultValue {
-    ResultValue::Executed(crate::runtime::command_executor::Executed {
+    ResultValue::Executed(crate::runtime::journaling::command_executor::Executed {
         command_id: "reply".into(),
         status: tasty_event_store::CommandStatus::Completed,
         response: None,
-        source: crate::runtime::command_executor::Source::Committed { batch: None },
+        source: crate::runtime::journaling::command_executor::Source::Committed { batch: None },
     })
 }
 
@@ -136,7 +136,7 @@ fn synthesized_uncertain_discard_keeps_one_outstanding_request_per_creation() {
     let worker = JournalWorker::spawn(home.path().to_owned(), Arc::new(|| {})).unwrap();
     let spawner = effect_runner::TerminalSpawner::spawn(Arc::new(|| {})).unwrap();
     let mut session = EngineSession::new(80, 24, Arc::new(|| {})).unwrap();
-    let binding = crate::runtime::journal_product::EngineBinding {
+    let binding = crate::runtime::journaling::journal_product::EngineBinding {
         journal_id: "journal".into(),
         stream: "structure:slot-1".into(),
         incarnation: 1,
@@ -175,7 +175,7 @@ fn synthesized_uncertain_discard_keeps_one_outstanding_request_per_creation() {
             reason,
         },
     ));
-    let view = crate::runtime::journal_product::CompletionView::default();
+    let view = crate::runtime::journaling::journal_product::CompletionView::default();
     creation
         .poll_cleanup(&worker, view.clone(), &mut session)
         .unwrap();

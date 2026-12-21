@@ -134,7 +134,7 @@ impl ExplorerImeKeys {
 
 fn rename_input_owner(
     state: &crate::state::MainViewState,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
 ) -> Option<InputOwner> {
     if state.fullscreen_stage_active()
         || state.has_settings_open_request()
@@ -143,8 +143,8 @@ fn rename_input_owner(
         return None;
     }
     // 포커스 노드인 rename host 인스턴스 하나에서 소유 여부와 payload 를 함께 읽는다.
-    let crate::state::focus_node::FocusNode::Popup(
-        crate::adapters::ui::popup::focus::PopupNode::Host(iid),
+    let crate::state::focusing::focus_node::FocusNode::Popup(
+        crate::adapters::ui::popup::key_input::focus::PopupNode::Host(iid),
     ) = state.focus_node(engine)
     else {
         return None;
@@ -152,8 +152,8 @@ fn rename_input_owner(
     let popup = state
         .popups
         .instance(iid)
-        .filter(|p| p.id == crate::adapters::ui::rename_popup::RENAME_POPUP_ID)?;
-    let rename = crate::adapters::ui::rename_popup::payload_of(&popup.payload)?;
+        .filter(|p| p.id == crate::adapters::ui::menus::rename_popup::RENAME_POPUP_ID)?;
+    let rename = crate::adapters::ui::menus::rename_popup::payload_of(&popup.payload)?;
     if rename.waiting.is_some() {
         return None;
     }
@@ -211,13 +211,15 @@ impl crate::App {
 /// `bound_input_key_owner`, 복원 안내 키 포커스, 입력 대화상자, plugin 키 주인)이 모두 거짓일 때.
 fn ime_explorer_surface(
     state: &crate::state::MainViewState,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
 ) -> Option<u32> {
-    let crate::state::focus_node::FocusNode::Surface(Some(sid)) = state.focus_node(engine) else {
+    let crate::state::focusing::focus_node::FocusNode::Surface(Some(sid)) =
+        state.focus_node(engine)
+    else {
         return None;
     };
     if state.popups.bound_input_key_owner().is_some()
-        || crate::adapters::ui::restore_notice::has_keyboard_focus(&state.popups)
+        || crate::adapters::ui::notices::restore_notice::has_keyboard_focus(&state.popups)
         || state.input_dialog_owns_keys()
         || state.plugin_popup_owns_keys()
     {
@@ -231,7 +233,7 @@ fn ime_explorer_surface(
 /// 사건 경로(`MainView::settle_key_event`)를 거치지 않으므로 판정 전에 그 경로와 같이 포커스를 정규화한다.
 fn raw_key_owner(
     state: &mut crate::state::MainViewState,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
 ) -> Option<InputOwner> {
     state.normalize_focus(engine);
     let state = &*state;
@@ -256,7 +258,7 @@ impl crate::view::main::MainView {
     /// `waiting` 은 그 창 보류 줄(창의 편집·정착 줄, App 플러그인 편집 보류 줄)에 선 가장 이른 사건의 도착 시각이다.
     pub(crate) fn observe_explorer_raw_key(
         &mut self,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
+        engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
         event: &RawKeyEvent,
         waiting: Option<Instant>,
     ) {
@@ -269,7 +271,7 @@ impl crate::view::main::MainView {
 
     pub(crate) fn consume_explorer_ime_key(
         &mut self,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
+        engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
         event: &WindowEvent,
     ) -> bool {
         match event {

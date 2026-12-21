@@ -17,7 +17,7 @@ pub fn draw_general_tab(ui: &mut egui::Ui, settings: &mut Settings, languages: &
     vspace(ui, th.spacing_sm);
 
     let alert = |ui: &mut egui::Ui, rect: egui::Rect, c: egui::Color32| {
-        crate::adapters::ui::icons::ALERT_TRIANGLE
+        crate::adapters::ui::chrome::icons::ALERT_TRIANGLE
             .image(rect.height(), c)
             .paint_at(ui, rect);
     };

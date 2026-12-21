@@ -4,7 +4,7 @@
 
 fn test_state() -> (
     crate::state::RequestContext,
-    crate::runtime::engine_session::EngineSession,
+    crate::runtime::engine::engine_session::EngineSession,
 ) {
     use tasty_core::{DomainEvent as E, SurfaceSpec};
     crate::state::tests::test_state_from_model(crate::state::tests::test_model(vec![
@@ -39,18 +39,18 @@ fn test_state() -> (
     ]))
 }
 use crate::adapters::ui::draw_popups;
-use crate::adapters::ui::info_modal::{INFO_MODAL_ID, InfoModal};
-use crate::adapters::ui::popup::approval::APPROVAL_POPUP_ID;
-use crate::adapters::ui::popup::command_palette::COMMAND_PALETTE_POPUP_ID;
-use crate::adapters::ui::popup::confirm_delete_category::CONFIRM_DELETE_CATEGORY_POPUP_ID;
-use crate::adapters::ui::popup::confirm_force_detach_workspace::CONFIRM_FORCE_DETACH_WORKSPACE_POPUP_ID;
-use crate::adapters::ui::popup::file_handler_picker::PICKER_POPUP_ID;
-use crate::adapters::ui::popup::file_picker::FILE_PICKER_POPUP_ID;
-use crate::adapters::ui::popup::port_scanner::{
+use crate::adapters::ui::notices::info_modal::{INFO_MODAL_ID, InfoModal};
+use crate::adapters::ui::popup::kinds::approval::APPROVAL_POPUP_ID;
+use crate::adapters::ui::popup::kinds::command_palette::COMMAND_PALETTE_POPUP_ID;
+use crate::adapters::ui::popup::kinds::confirm_delete_category::CONFIRM_DELETE_CATEGORY_POPUP_ID;
+use crate::adapters::ui::popup::kinds::confirm_force_detach_workspace::CONFIRM_FORCE_DETACH_WORKSPACE_POPUP_ID;
+use crate::adapters::ui::popup::kinds::file_handler_picker::PICKER_POPUP_ID;
+use crate::adapters::ui::popup::kinds::file_picker::FILE_PICKER_POPUP_ID;
+use crate::adapters::ui::popup::kinds::port_scanner::{
     PORT_SCANNER_POPUP_ID, PortRowView, PortScanState, SourceTag,
 };
-use crate::adapters::ui::popup::preset_apply::APPLY_WORKSPACE_POPUP_ID;
-use crate::adapters::ui::popup::transfer::{
+use crate::adapters::ui::popup::kinds::preset_apply::APPLY_WORKSPACE_POPUP_ID;
+use crate::adapters::ui::popup::kinds::transfer::{
     TRANSFER_ERROR_POPUP_ID, TRANSFER_PROGRESS_POPUP_ID, TransferError, TransferProgress,
     queued_errors,
 };
@@ -129,14 +129,14 @@ fn close_button_point(popup_pos: egui::Pos2, popup_size: egui::Vec2) -> egui::Po
 /// 프레임 키 주인에게 넘어가, 본문 뒤 중앙 단계가 그 선언으로 닫는다.
 fn through_the_window(
     state: &mut crate::state::RequestContext,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     mut raw: egui::RawInput,
 ) -> egui::RawInput {
     if raw
         .events
         .iter()
-        .any(crate::adapters::ui::popup::body_keys::is_escape_press)
-        && !crate::adapters::ui::popup::window_input_test_support::window_escape_step(
+        .any(crate::adapters::ui::popup::key_input::body_keys::is_escape_press)
+        && !crate::adapters::ui::popup::key_input::window_input_test_support::window_escape_step(
             state,
             engine,
             &mut raw.events,
@@ -152,7 +152,7 @@ fn through_the_window(
 fn run_frame(
     raw: egui::RawInput,
     state: &mut crate::state::RequestContext,
-    engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+    engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>,
 ) {
     let ctx = egui::Context::default();
     let raw = through_the_window(state, &engine.read(), raw);
@@ -164,7 +164,7 @@ fn run_frame(
 fn primed_popup_geometry(
     id: PopupId,
     state: &mut crate::state::RequestContext,
-    engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+    engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>,
 ) -> (egui::Pos2, egui::Vec2) {
     run_frame(empty_input(), state, engine);
     let p = state.popups.get_mut(id).expect("popup registered");
@@ -284,9 +284,9 @@ fn convert_surface_close_intent_drops_the_instance_data() {
 fn rename_escape_close_clears_dialog_state() {
     let (mut state, mut engine_session) = test_state();
     let mut engine = engine_session.borrow_mut();
-    crate::adapters::ui::rename_popup::open_for_test(
+    crate::adapters::ui::menus::rename_popup::open_for_test(
         &mut state,
-        crate::adapters::ui::rename_popup::RenamePayload::new(
+        crate::adapters::ui::menus::rename_popup::RenamePayload::new(
             RenameTarget::NewCategory,
             "abc".to_string(),
         ),
@@ -297,16 +297,16 @@ fn rename_escape_close_clears_dialog_state() {
     run_frame(key_input(egui::Key::Escape), &mut state, &mut engine);
 
     assert!(!state.popups.is_open(RENAME_POPUP_ID));
-    assert!(!crate::adapters::ui::rename_popup::data_left(&state));
+    assert!(!crate::adapters::ui::menus::rename_popup::data_left(&state));
 }
 
 #[test]
 fn rename_x_button_close_clears_dialog_state() {
     let (mut state, mut engine_session) = test_state();
     let mut engine = engine_session.borrow_mut();
-    crate::adapters::ui::rename_popup::open_for_test(
+    crate::adapters::ui::menus::rename_popup::open_for_test(
         &mut state,
-        crate::adapters::ui::rename_popup::RenamePayload::new(
+        crate::adapters::ui::menus::rename_popup::RenamePayload::new(
             RenameTarget::NewCategory,
             "abc".to_string(),
         ),
@@ -322,7 +322,7 @@ fn rename_x_button_close_clears_dialog_state() {
     );
 
     assert!(!state.popups.is_open(RENAME_POPUP_ID));
-    assert!(!crate::adapters::ui::rename_popup::data_left(&state));
+    assert!(!crate::adapters::ui::menus::rename_popup::data_left(&state));
 }
 
 // 타이틀바와 바깥 클릭 닫기가 없는 진행 팝업은 빈 rows로 내용의 Close를 유도한다.
@@ -348,7 +348,7 @@ fn transfer_progress_with_no_rows_closes_itself() {
 /// 가진 팝업으로 열린다.
 #[test]
 fn transfer_progress_close_intent_drops_its_rows() {
-    use crate::adapters::ui::popup::transfer::{begin_progress_row, progress_row_mut};
+    use crate::adapters::ui::popup::kinds::transfer::{begin_progress_row, progress_row_mut};
     let (mut state, mut engine_session) = test_state();
     let mut engine = engine_session.borrow_mut();
     begin_progress_row(&mut state, xfer_row(1, 7));
@@ -385,7 +385,7 @@ fn xfer_err(name: &str) -> TransferError {
         name: name.to_string(),
         reason: "boom".to_string(),
         retry: None,
-        kind: crate::adapters::ui::popup::transfer::TransferErrorKind::Upload,
+        kind: crate::adapters::ui::popup::kinds::transfer::TransferErrorKind::Upload,
     }
 }
 
@@ -399,7 +399,7 @@ fn open_errors(state: &mut crate::state::RequestContext, names: &[&str]) {
         state,
         TRANSFER_ERROR_POPUP_ID,
         crate::adapters::ui::popup::PopupPayload::TransferError(
-            crate::adapters::ui::popup::transfer::TransferErrorQueue { items },
+            crate::adapters::ui::popup::kinds::transfer::TransferErrorQueue { items },
         ),
     );
 }
@@ -593,7 +593,7 @@ fn port_scanner_outside_click_close_preserves_scan_results() {
             state: tasty_portscan::PortState::Listen,
             favorited: false,
         }],
-        scope: crate::adapters::ui::popup::port_scanner::ScanScope::Tasty,
+        scope: crate::adapters::ui::popup::kinds::port_scanner::ScanScope::Tasty,
     };
     state.popups.open_at_focused(
         PORT_SCANNER_POPUP_ID,
@@ -627,7 +627,7 @@ fn info_modal_entry(body: &str) -> InfoModal {
 /// 사용자 출처 안내들을 차례로 담은 안내 인스턴스 데이터.
 fn info_modal_payload(bodies: &[&str]) -> crate::adapters::ui::popup::PopupPayload {
     crate::adapters::ui::popup::PopupPayload::InfoModal(
-        crate::adapters::ui::info_modal::InfoModalQueue {
+        crate::adapters::ui::notices::info_modal::InfoModalQueue {
             items: bodies.iter().map(|b| info_modal_entry(b).into()).collect(),
             body_height: None,
         },
@@ -752,7 +752,7 @@ fn confirm_delete_category_close_intent_drops_its_target_at_once() {
 /// client 7이 워크스페이스를 hard 점유하고 확인 팝업이 열린 상태를 만든다.
 fn occupied_workspace_with_popup(
     state: &mut crate::state::RequestContext,
-    engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+    engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>,
 ) -> (crate::model::WorkspaceId, Vec<u32>) {
     let ws_id = engine.workspace_at(0).expect("workspace index is valid").id;
     let members = engine
@@ -923,7 +923,7 @@ fn confirm_force_detach_confirm_queues_the_original_grant_without_releasing_it()
         .unwrap()
         .1
         .granted_seq;
-    crate::adapters::ui::popup::confirm_force_detach_workspace::apply_force_detach(
+    crate::adapters::ui::popup::kinds::confirm_force_detach_workspace::apply_force_detach(
         &mut state,
         &engine.read(),
         ws_id,
@@ -958,7 +958,7 @@ fn confirm_force_detach_applied_intent_releases_and_notifies_the_holder() {
         .acquire_workspace(ws_id, &members, &members, holder)
         .expect("workspace is free in the fixture");
 
-    crate::adapters::ui::popup::confirm_force_detach_workspace::apply_force_detach(
+    crate::adapters::ui::popup::kinds::confirm_force_detach_workspace::apply_force_detach(
         &mut state,
         &engine.read(),
         ws_id,
@@ -1019,7 +1019,7 @@ fn confirm_force_detach_for_an_unheld_workspace_detaches_nothing() {
     let (mut state, mut owner) = test_state();
     let mut engine = owner.borrow_mut();
     let (ws_id, _) = occupied_workspace_with_popup(&mut state, &mut engine);
-    crate::adapters::ui::popup::confirm_force_detach_workspace::apply_force_detach(
+    crate::adapters::ui::popup::kinds::confirm_force_detach_workspace::apply_force_detach(
         &mut state,
         &engine.read(),
         u32::MAX,
@@ -1033,7 +1033,7 @@ fn confirm_force_detach_for_an_unheld_workspace_detaches_nothing() {
 #[test]
 fn a_closed_confirm_leaves_no_target_behind() {
     use crate::adapters::ui::popup::PopupPayload;
-    use crate::adapters::ui::popup::confirm_close_remote::{
+    use crate::adapters::ui::popup::kinds::confirm_close_remote::{
         CONFIRM_CLOSE_REMOTE_POPUP_ID, PendingCloseRemote,
     };
     let (mut state, mut owner) = test_state();
@@ -1207,7 +1207,7 @@ fn file_picker_escape_close_marks_cancelled() {
 fn run_frames(
     inputs: Vec<egui::RawInput>,
     state: &mut crate::state::RequestContext,
-    engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+    engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>,
 ) -> egui::Context {
     let ctx = egui::Context::default();
     for raw in inputs {
@@ -1236,7 +1236,7 @@ fn pointer_input(pos: egui::Pos2, pressed: Option<bool>) -> egui::RawInput {
 /// 뷰가 첫 프레임에 보고한 file picker 헤더 줄.
 fn file_picker_header_rect(
     state: &mut crate::state::RequestContext,
-    engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+    engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>,
 ) -> egui::Rect {
     let ctx = run_frames(vec![empty_input()], state, engine);
     let picker = state
@@ -1244,7 +1244,7 @@ fn file_picker_header_rect(
         .get_mut(FILE_PICKER_POPUP_ID)
         .map(|p| p.instance)
         .expect("an open picker");
-    crate::adapters::ui::popup::header_drag::reported(&ctx, picker)
+    crate::adapters::ui::popup::key_input::header_drag::reported(&ctx, picker)
         .expect("file picker 뷰가 헤더 줄을 보고해야 한다")
 }
 
@@ -1358,7 +1358,7 @@ fn finished_file_picker_results(state: &crate::state::MainViewState) -> Vec<File
 }
 
 fn push_approval(
-    _engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+    _engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>,
     state: &mut crate::state::RequestContext,
     id: &str,
 ) {
@@ -1399,7 +1399,10 @@ fn approval_with_an_empty_inbox_closes_with_its_comment() {
     open_with_payload(
         &mut state,
         APPROVAL_POPUP_ID,
-        crate::adapters::ui::popup::approval::ShownApproval::drafted("req-1", "draft comment"),
+        crate::adapters::ui::popup::kinds::approval::ShownApproval::drafted(
+            "req-1",
+            "draft comment",
+        ),
     );
 
     run_frame(empty_input(), &mut state, &mut engine);
@@ -1541,9 +1544,9 @@ fn approval_close_intent_now_refires_open_popup() {
 fn close_intent_now_clears_cleanup_after_next_frame() {
     let (mut state, mut engine_session) = test_state();
     let mut engine = engine_session.borrow_mut();
-    crate::adapters::ui::rename_popup::open_for_test(
+    crate::adapters::ui::menus::rename_popup::open_for_test(
         &mut state,
-        crate::adapters::ui::rename_popup::RenamePayload::new(
+        crate::adapters::ui::menus::rename_popup::RenamePayload::new(
             RenameTarget::NewCategory,
             "abc".to_string(),
         ),
@@ -1558,16 +1561,16 @@ fn close_intent_now_clears_cleanup_after_next_frame() {
     crate::intent::popup::handle(&mut state, &mut engine, &dispatched);
 
     assert!(!state.popups.is_open(RENAME_POPUP_ID));
-    assert!(!crate::adapters::ui::rename_popup::data_left(&state));
+    assert!(!crate::adapters::ui::menus::rename_popup::data_left(&state));
 
     run_frame(empty_input(), &mut state, &mut engine);
 
-    assert!(!crate::adapters::ui::rename_popup::data_left(&state));
+    assert!(!crate::adapters::ui::menus::rename_popup::data_left(&state));
 }
 
 #[test]
 fn accepting_a_tab_preset_keeps_the_open_workspace_preset_category() {
-    use crate::adapters::ui::popup::preset_apply::{APPLY_TAB_POPUP_ID, open_for_pane};
+    use crate::adapters::ui::popup::kinds::preset_apply::{APPLY_TAB_POPUP_ID, open_for_pane};
     use tasty_presets::{
         OwnedPreset, PresetChange, PresetKind, PresetStore, PresetSurface, PresetSurfaceLayout,
         PresetTab, TabPreset,
@@ -1751,9 +1754,9 @@ fn the_next_transfer_error_opens_in_its_own_surface() {
     let mut closed = crate::adapters::ui::popup::ClosedPopup::test(TRANSFER_ERROR_POPUP_ID);
     closed.scope = PopupScope::Surface(7);
     closed.payload = crate::adapters::ui::popup::PopupPayload::TransferError(
-        crate::adapters::ui::popup::transfer::TransferErrorQueue { items },
+        crate::adapters::ui::popup::kinds::transfer::TransferErrorQueue { items },
     );
-    crate::adapters::ui::popup::transfer::on_close_transfer_error(
+    crate::adapters::ui::popup::kinds::transfer::on_close_transfer_error(
         &egui::Context::default(),
         &mut state,
         &engine.read(),
@@ -1774,7 +1777,7 @@ fn the_next_transfer_error_opens_in_its_own_surface() {
 /// 차례를 기다린다. When 한 surface의 실패를 닫으면, Then 다른 surface의 팝업은 그대로다.
 #[test]
 fn failures_in_two_surfaces_wait_in_their_own_popups() {
-    use crate::adapters::ui::popup::transfer::push_error;
+    use crate::adapters::ui::popup::kinds::transfer::push_error;
     use crate::model::popup_kind::PopupScope;
     let (mut state, mut engine_session) = crate::state::tests::two_pane_fixture();
     let mut engine = engine_session.borrow_mut();
@@ -1834,8 +1837,8 @@ fn failures_in_two_surfaces_wait_in_their_own_popups() {
     );
 }
 
-fn xfer_row(id: u64, surface_id: u32) -> crate::adapters::ui::popup::transfer::TransferRow {
-    crate::adapters::ui::popup::transfer::TransferRow {
+fn xfer_row(id: u64, surface_id: u32) -> crate::adapters::ui::popup::kinds::transfer::TransferRow {
+    crate::adapters::ui::popup::kinds::transfer::TransferRow {
         id,
         surface_id,
         name: "x".into(),
@@ -1847,7 +1850,7 @@ fn xfer_row(id: u64, surface_id: u32) -> crate::adapters::ui::popup::transfer::T
 
 /// surface별 진행 팝업 인스턴스가 가진 행 id.
 fn progress_rows_by_surface(state: &crate::state::RequestContext) -> Vec<(u32, Vec<u64>)> {
-    use crate::adapters::ui::popup::transfer::TRANSFER_PROGRESS_POPUP_ID;
+    use crate::adapters::ui::popup::kinds::transfer::TRANSFER_PROGRESS_POPUP_ID;
     use crate::model::popup_kind::PopupScope;
     let mut out: Vec<(u32, Vec<u64>)> = state
         .popups
@@ -1873,7 +1876,7 @@ fn progress_rows_by_surface(state: &crate::state::RequestContext) -> Vec<(u32, V
 /// surface의 업로드는 그 surface에 자기 팝업을 연다. 행이 끝나면 그 surface의 팝업만 닫힌다.
 #[test]
 fn the_upload_progress_stays_in_the_surface_it_opened_in() {
-    use crate::adapters::ui::popup::transfer::{
+    use crate::adapters::ui::popup::kinds::transfer::{
         TRANSFER_PROGRESS_POPUP_ID, begin_progress_row, finish_progress_row,
     };
     let (mut state, _engine_session) = test_state();
@@ -1900,7 +1903,7 @@ fn the_upload_progress_stays_in_the_surface_it_opened_in() {
 /// 다른 surface의 팝업과 행은 그대로다.
 #[test]
 fn uploads_in_two_surfaces_show_two_progress_popups_with_their_own_rows() {
-    use crate::adapters::ui::popup::transfer::{
+    use crate::adapters::ui::popup::kinds::transfer::{
         TRANSFER_PROGRESS_POPUP_ID, begin_progress_row, progress_row_mut,
     };
     use crate::model::popup_kind::PopupScope;
@@ -1946,7 +1949,7 @@ fn uploads_in_two_surfaces_show_two_progress_popups_with_their_own_rows() {
 /// 업로드 실패는 surface 가 있으면 그 surface, 닫혔으면 그 mirror workspace 범위로 알린다.
 #[test]
 fn an_upload_failure_falls_back_to_its_mirror_workspace() {
-    use crate::adapters::ui::popup::transfer::upload_error_scope;
+    use crate::adapters::ui::popup::kinds::transfer::upload_error_scope;
     use crate::model::popup_kind::PopupScope;
     assert_eq!(
         upload_error_scope(7, true, 3, true),
@@ -1962,7 +1965,7 @@ fn an_upload_failure_falls_back_to_its_mirror_workspace() {
 /// 실패 항목은 재시도 내용과 함께 큐에 남고 그 항목의 범위로 실패 팝업을 연다.
 #[test]
 fn a_pushed_failure_opens_in_its_own_scope() {
-    use crate::adapters::ui::popup::transfer::push_error;
+    use crate::adapters::ui::popup::kinds::transfer::push_error;
     use crate::model::popup_kind::PopupScope;
     let (mut state, _engine_session) = test_state();
     let mut err = xfer_err("a.png");

@@ -38,8 +38,11 @@ fn across_content(
         WidgetKind::Toolbar => BarWidgetKind::Toolbar,
         WidgetKind::Workspaces => return 0.0,
     };
-    let specs =
-        crate::adapters::ui::bars::toolbar_items(items, WorkAreaSide::Below, badges.plugins);
+    let specs = crate::adapters::ui::chrome::bars::toolbar_items(
+        items,
+        WorkAreaSide::Below,
+        badges.plugins,
+    );
     // 재기만 하므로 화면 밖 Ui에서 글꼴만 쓴다.
     let ui = egui::Ui::new(
         ctx.clone(),

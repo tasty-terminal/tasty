@@ -2,7 +2,7 @@
 
 use egui::{Context, Id, LayerId, Order, Rect};
 
-use crate::adapters::ui::popup::focus::WindowCover;
+use crate::adapters::ui::popup::key_input::focus::WindowCover;
 
 /// plugin 팝업 인스턴스의 셸 레이어.
 pub(super) fn shell_layer(instance_id: u64) -> LayerId {
@@ -18,7 +18,7 @@ fn block_layer(shell: LayerId) -> LayerId {
         shell.order,
         shell
             .id
-            .with(crate::adapters::ui::popup::focus::COVER_BLOCK),
+            .with(crate::adapters::ui::popup::key_input::focus::COVER_BLOCK),
     )
 }
 
@@ -43,7 +43,11 @@ pub(super) fn push_popup_layers(
     cover: Option<Rect>,
 ) -> Option<LayerId> {
     let block = cover.map(|scope| {
-        crate::adapters::ui::popup::press::block_pointer(ctx, block_layer(shell).id, scope)
+        crate::adapters::ui::popup::key_input::press::block_pointer(
+            ctx,
+            block_layer(shell).id,
+            scope,
+        )
     });
     if let Some(layer) = block {
         layers.push((z, layer));

@@ -21,8 +21,8 @@ mod resize_delivery_tests;
 
 use crate::app::App;
 use crate::app::window_access::engines_mut;
-use crate::runtime::engine_access::{EngineMut, EngineRef};
-use crate::runtime::engine_session::EngineSession;
+use crate::runtime::engine::engine_access::{EngineMut, EngineRef};
+use crate::runtime::engine::engine_session::EngineSession;
 use crate::state::PendingHostEvent;
 
 pub(crate) fn take_current_host_events(engine: &mut EngineMut<'_>) -> Vec<PendingHostEvent> {
@@ -115,7 +115,7 @@ fn settle_process_events(
 /// 쌓인 이벤트만 훑으므로 조용한 회차에는 하는 일이 없다.
 pub(crate) fn compositions_living_elsewhere<'a, I>(
     sessions: impl Fn() -> I,
-) -> Vec<(crate::runtime::engine_session::EngineId, u32)>
+) -> Vec<(crate::runtime::engine::engine_session::EngineId, u32)>
 where
     I: Iterator<Item = &'a EngineSession>,
 {
@@ -170,7 +170,7 @@ impl App {
     /// 그 창 안의 순서가 바뀌므로 정규 발행에 맡긴다. 닫기 큐는 정규 발행에서도 늘 먼저 나가므로 모두 내도 된다.
     pub(crate) fn publish_before_window_close(
         &mut self,
-        closing: crate::runtime::engine_session::EngineId,
+        closing: crate::runtime::engine::engine_session::EngineId,
     ) {
         if self.journal.is_halted() || self.journal.pauses_observation() {
             return;

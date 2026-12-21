@@ -93,7 +93,7 @@ impl App {
     }
 
     fn finish_startup_plugin_updates(&mut self, result: Result<BuiltinUpgradeReport, Failure>) {
-        use crate::adapters::ui::info_modal::{InfoModal, show_info_modal};
+        use crate::adapters::ui::notices::info_modal::{InfoModal, show_info_modal};
         use crate::view::ui::View;
         let message = match result {
             Err(error) if error.message == t("plugin_auth.canceled") => return,

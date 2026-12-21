@@ -4,7 +4,7 @@
 파일 모양과 판정 규칙은 `crates/tasty-doc-guards/src/in_crate_probe.rs` 머리 주석에 있다. 확장자를 `.rs`로 두지
 않는 것은 소스 가드가 이 본문을 제품 소스로 세지 않게 하려는 것이다.
 
-- `selftest/`: 지금 있는 `ScopePath`(비공개 필드, `src/adapters/ui/popup/route.rs`)로 실행기를 확인한다. 같은
+- `selftest/`: 지금 있는 `ScopePath`(비공개 필드, `src/adapters/ui/popup/key_input/route.rs`)로 실행기를 확인한다. 같은
   리터럴이 정의 모듈 안에서는 컴파일되고 형제 모듈에서는 E0451로 실패한다. 위치가 결과를 바꾼다는 대조다.
 - `u2a/`: 처리기 문맥 타입(E2-9 (1)~(7))을 실제 처리기 모듈 `src/input/tree/handlers.rs` 끝에 붙여 잰다. 실패
   프로브마다 같은 자리의 통과 대조(자기 Reach로 포커스·닫기, 자기 팝업 열기, Flow를 돌려주는 surface 처리기)를 둔다.

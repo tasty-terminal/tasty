@@ -13,7 +13,7 @@ use super::{
 };
 use crate::model::{PhysicalPx, PhysicalRect};
 use crate::state::mesh_frames::{MeshFrameRegion, MeshPress, MeshSide};
-use crate::state::pointer_grabs::PointerGrabs;
+use crate::state::pointer::pointer_grabs::PointerGrabs;
 use crate::view::main::attach_mesh_input::AttachMeshForwardState;
 
 /// `id` leaf. 세로 `y`부터 높이 50, 너비 100(물리 px).
@@ -642,7 +642,7 @@ fn an_ended_press_is_no_click_after_another_button_was_released() {
 /// Given 터미널이나 위 층이 받은 누름, When 누름을 끝내면, Then mesh leaf에는 아무것도 가지 않는다.
 #[test]
 fn ending_other_presses_sends_nothing_to_a_leaf() {
-    use crate::state::pointer_grabs::Grab;
+    use crate::state::pointer::pointer_grabs::Grab;
     let mut w = Window::default();
     w.presses.press(Left, Grab::Content { report: Some(1) });
     w.presses.press(Right, Grab::Above);

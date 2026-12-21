@@ -43,9 +43,10 @@ integer = true
 }
 
 /// 플러그인 설정 `n` 을 `value` 로 둔 엔진.
-fn engine_with(value: PluginSettingValue) -> crate::runtime::engine_session::EngineSession {
-    let mut session = crate::runtime::engine_session::EngineSession::new(80, 24, Arc::new(|| {}))
-        .expect("engine");
+fn engine_with(value: PluginSettingValue) -> crate::runtime::engine::engine_session::EngineSession {
+    let mut session =
+        crate::runtime::engine::engine_session::EngineSession::new(80, 24, Arc::new(|| {}))
+            .expect("engine");
     session
         .runtime
         .settings

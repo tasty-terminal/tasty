@@ -11,7 +11,7 @@ use super::super::memory::mark_durability;
 use super::task_graph_view::{workflow_response, workflow_summary_json};
 use super::{agent_err_to_response, now_ms, reply_task, workspace_id_param};
 use crate::app::services::AppServices;
-use crate::runtime::engine_access::EngineMut;
+use crate::runtime::engine::engine_access::EngineMut;
 
 /// workflow 실행을 검증하고 원자 묶음 하나로 접수한다. 검증에 실패하면 아무것도 남지 않는다.
 /// job 열기는 접수 뒤의 판정이 한다. 요청의 멱등 키는 실행 머리의 `request_key` 로 남는다.

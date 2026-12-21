@@ -1,6 +1,6 @@
 use serde_json::json;
 
-use crate::runtime::engine_access::EngineRef;
+use crate::runtime::engine::engine_access::EngineRef;
 use tasty_ipc::protocol::JsonRpcResponse;
 
 pub(crate) fn handle_surface_list(
@@ -162,7 +162,7 @@ fn add_restore_fields(surface: &dyn crate::model::Surface, entry: &mut serde_jso
     }
     let Some(slot) = surface
         .as_any()
-        .downcast_ref::<crate::runtime::surface_restorer::JournalPlaceholder>()
+        .downcast_ref::<crate::runtime::surfaces::surface_restorer::JournalPlaceholder>()
     else {
         return;
     };
@@ -179,7 +179,7 @@ mod empty_reason_tests;
 mod tests {
     use tasty_core::{DomainEvent as E, Placement, Ratio, SplitSpec, SurfaceSpec};
 
-    use crate::runtime::surface_restorer::JournalPlaceholder;
+    use crate::runtime::surfaces::surface_restorer::JournalPlaceholder;
 
     const ALONE: u32 = 11;
     const SPLIT: u32 = 21;

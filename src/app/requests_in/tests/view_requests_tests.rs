@@ -8,8 +8,8 @@ use tasty_utils::test_wait::holds_by;
 use winit::event_loop::ActiveEventLoop;
 use winit::window::WindowId;
 
-use crate::adapters::ui::popup::port_scanner::{PortScanState, ScanScope, ScanSnapshot};
-use crate::adapters::ui::popup::{remote_attach, remote_tool};
+use crate::adapters::ui::popup::kinds::port_scanner::{PortScanState, ScanScope, ScanSnapshot};
+use crate::adapters::ui::popup::{kinds::remote_attach, kinds::remote_tool};
 use crate::app::App;
 use crate::app::attach::auto_attach::test_rig::restore_hidden_window;
 use crate::app::files::file_writer::settle::HANG_LIMIT;

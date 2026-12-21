@@ -4,8 +4,8 @@ use tasty_ipc::stream::{SplitAxis, StructuralOp};
 
 pub(super) fn local_op(
     request: &JsonRpcRequest,
-    session: &crate::runtime::engine_access::EngineRef<'_>,
-    view: &crate::runtime::journal_product::CompletionView,
+    session: &crate::runtime::engine::engine_access::EngineRef<'_>,
+    view: &crate::runtime::journaling::journal_product::CompletionView,
 ) -> Option<StructuralOp> {
     let core = session.core;
     let pane_anchor = |id| {
@@ -221,7 +221,7 @@ impl crate::app::App {
             .get(&ticket)
             .is_some_and(|pending| {
                 matches!(&pending.reply, Reply::Intent { origin, .. }
-                if crate::adapters::ui::popup::confirm_close_remote::is_confirmed(origin))
+                if crate::adapters::ui::popup::kinds::confirm_close_remote::is_confirmed(origin))
             });
         let candidates =
             serde_json::from_value::<Vec<u32>>(request.params["close_focus_candidates"].clone())

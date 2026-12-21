@@ -7,7 +7,7 @@
 use super::super::linux_shape::OverlayCut;
 use super::super::overlay::{OverlayApplyError, OverlayRequest, WebViewOverlayBackend};
 use super::PlatformWebView;
-use crate::state::webview_overlay::{OverlayMode, OverlayPaintSource};
+use crate::state::pointer::webview_overlay::{OverlayMode, OverlayPaintSource};
 
 impl WebViewOverlayBackend for PlatformWebView {
     fn overlay_support(&self) -> OverlayMode {

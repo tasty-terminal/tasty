@@ -16,7 +16,7 @@ fn more_than_one_channel_capacity_of_captures_are_read_without_halting_bootstrap
     ));
     let runners = Arc::new(tasty_task_runtime::RunnerRegistry::new());
     let mut session = EngineSession::new_with_ids_and_settings(
-        crate::runtime::engine_session::EngineSessionSpec {
+        crate::runtime::engine::engine_session::EngineSessionSpec {
             cols: 80,
             rows: 24,
             waker: Arc::new(|| {}),
@@ -60,9 +60,9 @@ fn more_than_one_channel_capacity_of_captures_are_read_without_halting_bootstrap
             .iter()
             .map(|tab| {
                 let sid = tab.surfaces[0];
-                let model = crate::runtime::journal::load(
+                let model = crate::runtime::journaling::journal::load(
                     &store,
-                    &crate::runtime::journal::engine_stream(1),
+                    &crate::runtime::journaling::journal::engine_stream(1),
                 )
                 .unwrap();
                 (sid, model.surfaces[&sid].data.unwrap())
@@ -192,7 +192,7 @@ fn selected_terminal_restores_capture_while_other_tabs_remain_resource_free() {
     settings.general.shell = "/bin/sh".into();
     settings.general.startup_command = String::new();
     let mut session = EngineSession::new_with_ids_and_settings(
-        crate::runtime::engine_session::EngineSessionSpec {
+        crate::runtime::engine::engine_session::EngineSessionSpec {
             cols: 80,
             rows: 24,
             waker: Arc::new(|| {}),
@@ -287,7 +287,7 @@ fn selected_terminal_restores_capture_while_other_tabs_remain_resource_free() {
                 .surface_object(sid)
                 .unwrap()
                 .as_any()
-                .is::<crate::runtime::surface_restorer::JournalPlaceholder>()
+                .is::<crate::runtime::surfaces::surface_restorer::JournalPlaceholder>()
         );
     }
     assert_eq!(journal.restorations.ready(session.id).len(), 2);
@@ -314,7 +314,7 @@ fn large_generic_capture_waits_for_registration_and_reaches_restore_factory_unch
     ));
     let runners = Arc::new(tasty_task_runtime::RunnerRegistry::new());
     let mut session = EngineSession::new_with_ids_and_settings(
-        crate::runtime::engine_session::EngineSessionSpec {
+        crate::runtime::engine::engine_session::EngineSessionSpec {
             cols: 80,
             rows: 24,
             waker: Arc::new(|| {}),
@@ -391,7 +391,7 @@ fn large_generic_capture_waits_for_registration_and_reaches_restore_factory_unch
             .surface_object(sid)
             .unwrap()
             .as_any()
-            .is::<crate::runtime::surface_restorer::JournalPlaceholder>()
+            .is::<crate::runtime::surfaces::surface_restorer::JournalPlaceholder>()
     );
     let (sender, receiver) = std::sync::mpsc::channel();
     let declaration=serde_json::from_value(serde_json::json!({"kind":"late-restore","display_name_i18n_key":"surface.kind.markdown","rendering":"remote"})).unwrap();
@@ -445,7 +445,7 @@ fn product_slot_import_preserves_null_restore_and_does_not_reimport_modified_leg
     .unwrap();
     let runners = Arc::new(tasty_task_runtime::RunnerRegistry::new());
     let mut session = EngineSession::new_with_ids_and_settings(
-        crate::runtime::engine_session::EngineSessionSpec {
+        crate::runtime::engine::engine_session::EngineSessionSpec {
             cols: 80,
             rows: 24,
             waker: Arc::new(|| {}),
@@ -591,7 +591,7 @@ fn a_selected_restore_whose_shell_cannot_start_records_its_failure_on_the_placeh
     settings.general.shell = shell.to_string_lossy().into_owned();
     settings.general.startup_command = String::new();
     let mut session = EngineSession::new_with_ids_and_settings(
-        crate::runtime::engine_session::EngineSessionSpec {
+        crate::runtime::engine::engine_session::EngineSessionSpec {
             cols: 80,
             rows: 24,
             waker: Arc::new(|| {}),
@@ -650,7 +650,7 @@ fn a_selected_restore_whose_shell_cannot_start_records_its_failure_on_the_placeh
         let surface = session.surface_object(sid).unwrap();
         let placeholder = surface
             .as_any()
-            .downcast_ref::<crate::runtime::surface_restorer::JournalPlaceholder>()
+            .downcast_ref::<crate::runtime::surfaces::surface_restorer::JournalPlaceholder>()
             .expect("the failed restore keeps its placeholder");
         (placeholder.attempts, placeholder.failure.clone())
     };
@@ -659,7 +659,8 @@ fn a_selected_restore_whose_shell_cannot_start_records_its_failure_on_the_placeh
         journal.poll_bootstrap(&mut [&mut session], None).unwrap();
         journal.poll_restore_bootstrap(&session).unwrap();
         if journal.is_ready(session.id)
-            && placeholder(&session).0 >= crate::runtime::surface_restorer::MAX_ACTIVATION_ATTEMPTS
+            && placeholder(&session).0
+                >= crate::runtime::surfaces::surface_restorer::MAX_ACTIVATION_ATTEMPTS
         {
             break;
         }
@@ -669,7 +670,7 @@ fn a_selected_restore_whose_shell_cannot_start_records_its_failure_on_the_placeh
     let (attempts, failure) = placeholder(&session);
     assert_eq!(
         attempts,
-        crate::runtime::surface_restorer::MAX_ACTIVATION_ATTEMPTS,
+        crate::runtime::surfaces::surface_restorer::MAX_ACTIVATION_ATTEMPTS,
         "automatic retries stop at the cap"
     );
     let failure = failure.expect("the known failure is recorded on the placeholder");

@@ -17,7 +17,7 @@ use tasty_memory::{HOST_OWNER, MemoryStorage};
 use tasty_utils::test_wait::holds_by_every;
 
 use crate::app::services::AppServices;
-use crate::runtime::engine_access::EngineMut;
+use crate::runtime::engine::engine_access::EngineMut;
 
 const READY_TASKS: usize = 4;
 /// 핸들러가 돌아오지 않아도 장벽을 푸는 상한. 메인 join 이 되살아나면 이 상한으로 풀린다.

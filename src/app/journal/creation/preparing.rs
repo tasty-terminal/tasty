@@ -1,7 +1,7 @@
 //! Preparation of a claimed candidate. A terminal child starts on the spawner while the App keeps
 //! observing; the candidate stays private until the spawned result meets its engine again.
 use super::*;
-use crate::runtime::effect_runner::{
+use crate::runtime::journaling::effect_runner::{
     Begun, PendingCandidate, PendingSpawn, PreparationFailure, PreparedMaterialization,
     SpawnCompletion, TerminalSpawner,
 };
@@ -16,7 +16,7 @@ pub(super) enum Preparing {
         pending: PendingSpawn,
     },
     Discarding {
-        lease: crate::runtime::journal_product::EffectLease,
+        lease: crate::runtime::journaling::journal_product::EffectLease,
         reason: String,
         retirement: tasty_terminal::PtyRetirement,
         started: std::time::Instant,
@@ -27,7 +27,7 @@ impl Preparing {
     /// The engine release owns whatever the spawner eventually returns.
     pub(super) fn retain_for_release(
         self,
-        release: &mut crate::runtime::resource_retirement::EngineRelease,
+        release: &mut crate::runtime::journaling::resource_retirement::EngineRelease,
     ) {
         match self {
             Self::Spawning { pending, .. } => release.retain_spawn(pending),
@@ -47,7 +47,7 @@ impl Creation {
         worker: &JournalWorker,
         session: &mut EngineSession,
         spawner: &TerminalSpawner,
-        claimed: crate::runtime::journal_product::ClaimedPreparation,
+        claimed: crate::runtime::journaling::journal_product::ClaimedPreparation,
     ) -> Result<Stage, String> {
         let lease = claimed.lease.clone();
         let binding = ExecutionBinding {
@@ -103,7 +103,7 @@ impl Creation {
     fn preparation_failed(
         &mut self,
         worker: &JournalWorker,
-        lease: crate::runtime::journal_product::EffectLease,
+        lease: crate::runtime::journaling::journal_product::EffectLease,
         failure: PreparationFailure,
     ) -> Result<Stage, String> {
         let reason = failure.reason;

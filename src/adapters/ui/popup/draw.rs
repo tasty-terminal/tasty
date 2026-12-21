@@ -17,9 +17,9 @@ use crate::theme;
 use tasty_type_geometry::length::LogicalPx;
 use tasty_ui_widgets::elide_popup_title as elide_for_width;
 
-use super::keys::PopupKeys;
-use super::occlusion::{Occluder, PointOwnership, covers_point, point_ownership};
-use super::route::RoutedPress;
+use super::key_input::keys::PopupKeys;
+use super::key_input::occlusion::{Occluder, PointOwnership, covers_point, point_ownership};
+use super::key_input::route::RoutedPress;
 use super::{
     PopupAction, PopupCloseReason, PopupCx, PopupDrawResult, PopupId, PopupInstanceId,
     PopupManager, PopupScope, PopupShadow, PopupShell, ResizeEdges,
@@ -108,7 +108,7 @@ pub(super) fn title_icon_button(
     painter: &egui::Painter,
     th: &tasty_type_appearance::theme::Theme,
     rect: egui::Rect,
-    icon: crate::adapters::ui::icons::Icon,
+    icon: crate::adapters::ui::chrome::icons::Icon,
     hovered: bool,
     primary_down: bool,
 ) {
@@ -234,11 +234,13 @@ impl PopupManager {
         // 본문이 낸 결과. 셸 닫기(`closed`)와 따로 호출자에게 돌려준다.
         let mut actions: Vec<(PopupInstanceId, PopupAction)> = Vec::new();
         let mut bring_front: Option<PopupInstanceId> = None;
-        let mut fullscreen_requested: Option<crate::adapters::ui::fullscreen::StageId> = None;
+        let mut fullscreen_requested: Option<crate::adapters::ui::overlays::fullscreen::StageId> =
+            None;
         let mut layers: Vec<egui::LayerId> = Vec::new();
         // 포커스를 받는 팝업의 레이어. 호출자가 plugin 팝업과의 순서를 정할 때 쓴다.
         let mut ranked_layers: Vec<(u64, egui::LayerId)> = Vec::new();
-        let mut overlay_targets: Vec<crate::state::webview_overlay::OverlayTarget> = Vec::new();
+        let mut overlay_targets: Vec<crate::state::pointer::webview_overlay::OverlayTarget> =
+            Vec::new();
 
         // 누른 프레임에는 상자 안 판정도 누름 스냅샷의 좌표를 쓴다. 바깥 누름과 같은 점이다.
         let pointer_pos = press
@@ -271,9 +273,9 @@ impl PopupManager {
         let handed_escape = if frame_keys.host.is_some() {
             self.take_handed_escape()
         } else {
-            super::body_keys::HandedEscape::default()
+            super::key_input::body_keys::HandedEscape::default()
         };
-        let handed_escape = super::body_keys::hand_escape(ctx, &handed_escape);
+        let handed_escape = super::key_input::body_keys::hand_escape(ctx, &handed_escape);
         // 이번 패스 키 주인이 받은 Esc 가 있는지와, 그 본문이 Esc 를 소비했는지.
         let pass_escape = !handed_escape.is_empty();
         let mut escape_consumed = false;
@@ -287,7 +289,7 @@ impl PopupManager {
         let mut hovered_collapse: Option<PopupInstanceId> = None;
         let mut hovered_fullscreen: Option<(
             PopupInstanceId,
-            crate::adapters::ui::fullscreen::StageId,
+            crate::adapters::ui::overlays::fullscreen::StageId,
         )> = None;
         let mut hovered_resize: Option<(PopupInstanceId, ResizeEdges)> = None;
         // 매니저가 등록한 크기 조절 위젯(그립·테두리 띠)이 누름을 가진 인스턴스.
@@ -386,12 +388,12 @@ impl PopupManager {
                 // 정하지 않은 누름만 여기서 같은 함수로 정한다.
                 bring_front = Some(iid);
                 if !press.focus_decided {
-                    self.focus_on_press(Some(super::focus::PopupNode::Host(iid)));
+                    self.focus_on_press(Some(super::key_input::focus::PopupNode::Host(iid)));
                 }
             } else if let Some(iid) = scrim_focus {
                 bring_front = Some(iid);
                 if !press.focus_decided {
-                    self.focus_on_press(Some(super::focus::PopupNode::Host(iid)));
+                    self.focus_on_press(Some(super::key_input::focus::PopupNode::Host(iid)));
                 }
             } else if !press.focus_decided {
                 self.focus_on_press(None);
@@ -548,7 +550,7 @@ impl PopupManager {
             .filter(|_| {
                 !matches!(
                     frame_keys.owner,
-                    Some(super::occlusion::PopupKeyOwner::Plugin(_))
+                    Some(super::key_input::occlusion::PopupKeyOwner::Plugin(_))
                 )
             })
             .map(|p| p.instance);
@@ -570,8 +572,11 @@ impl PopupManager {
                         area_id_of(popup.id, popup.instance),
                     );
                     if let Some(cover) = popup.cover_rect(draw_ctx, screen_rect) {
-                        let block =
-                            super::press::block_pointer(ctx, layer_id.id.with(COVER_BLOCK), cover);
+                        let block = super::key_input::press::block_pointer(
+                            ctx,
+                            layer_id.id.with(COVER_BLOCK),
+                            cover,
+                        );
                         layers.push(block);
                         ranked_layers.push((popup.z_seq, block));
                     }
@@ -587,7 +592,7 @@ impl PopupManager {
                             .filter(|r| !tasty_egui_theme::overlay_edge::scrim_skipped(*r, &pages)),
                         on_scrim: popup.look.covers_scope,
                         ring: shown_focus == Some(popup.instance),
-                        border: super::focus_border::judge(
+                        border: super::key_input::focus_border::judge(
                             popup.arrange.takes_focus,
                             &placement,
                             shown_focus == Some(popup.instance),
@@ -595,7 +600,7 @@ impl PopupManager {
                     };
                     if !popup.passive && popup.arrange.takes_focus {
                         overlay_targets.push(super::display::collapsed_overlay_target(
-                            crate::state::webview_overlay::TargetKind::HostPopup,
+                            crate::state::pointer::webview_overlay::TargetKind::HostPopup,
                             layer_id,
                             frame.rect,
                             scope_clip,
@@ -622,7 +627,7 @@ impl PopupManager {
                 // 보기 버튼은 Esc 를 쓰지 않는다.
                 if pass_escape
                     && keys_at_start == Some(popup.instance)
-                    && let Some(close) = super::escape_step::central_close(
+                    && let Some(close) = super::key_input::escape_step::central_close(
                         popup.escape,
                         &[],
                         &PopupAction::None,
@@ -670,7 +675,11 @@ impl PopupManager {
                 egui::LayerId::new(egui::Order::Foreground, area_id_of(popup_id, popup_iid));
             // 덮는 범위의 아래 위젯 입력은 팝업 바로 아래 막는 레이어가 받는다.
             if let Some(cover) = popup.cover_rect(draw_ctx, screen_rect) {
-                let block = super::press::block_pointer(ctx, layer_id.id.with(COVER_BLOCK), cover);
+                let block = super::key_input::press::block_pointer(
+                    ctx,
+                    layer_id.id.with(COVER_BLOCK),
+                    cover,
+                );
                 layers.push(block);
                 ranked_layers.push((popup.z_seq, block));
             }
@@ -710,11 +719,11 @@ impl PopupManager {
             }
             // 포커스를 받지 않는 팝업은 WebView에 구멍을 내서 보이므로 합성 대상이 아니다.
             if !popup.passive && popup.arrange.takes_focus {
-                overlay_targets.push(crate::state::webview_overlay::OverlayTarget {
-                    kind: crate::state::webview_overlay::TargetKind::HostPopup,
+                overlay_targets.push(crate::state::pointer::webview_overlay::OverlayTarget {
+                    kind: crate::state::pointer::webview_overlay::TargetKind::HostPopup,
                     layer: layer_id,
                     rect: popup_rect,
-                    opaque_rect: crate::state::webview_overlay::outlined_box(
+                    opaque_rect: crate::state::pointer::webview_overlay::outlined_box(
                         popup_rect,
                         th.border_width,
                         scope_clip,
@@ -726,7 +735,7 @@ impl PopupManager {
             }
             if !shell_by_content {
                 // 테두리는 셸 자기 토큰이거나, 키 포커스를 보이는 셸이면 키 소유에 따른 쌍의 값이다.
-                let border = super::focus_border::judge(
+                let border = super::key_input::focus_border::judge(
                     popup.arrange.takes_focus,
                     &placement,
                     shown_focus == Some(popup_iid),
@@ -813,7 +822,7 @@ impl PopupManager {
                         &painter,
                         &th,
                         rect,
-                        crate::adapters::ui::icons::FIT,
+                        crate::adapters::ui::chrome::icons::FIT,
                         hovered,
                         primary_down,
                     );
@@ -854,7 +863,7 @@ impl PopupManager {
                         &painter,
                         &th,
                         close_btn_rect,
-                        crate::adapters::ui::icons::CLOSE,
+                        crate::adapters::ui::chrome::icons::CLOSE,
                         hovered_close == Some(popup_iid),
                         primary_down,
                     );
@@ -908,7 +917,7 @@ impl PopupManager {
                                 let mut cx = PopupCx {
                                     id: popup.id,
                                     instance: popup.instance,
-                                    focused: super::frame_keys::receives_frame_keys(
+                                    focused: super::key_input::frame_keys::receives_frame_keys(
                                         keys_at_start,
                                         popup.instance,
                                     ),
@@ -934,20 +943,21 @@ impl PopupManager {
                                 cx.keys = keys;
                                 let child_open = escape_here
                                     && super::child_popup_ids::child_popup_open(ctx, cx.instance);
-                                let action =
-                                    super::body_keys::with_body_keys(ctx, takes_keys, || {
-                                        content_fn(&mut cx, ui)
-                                    });
+                                let action = super::key_input::body_keys::with_body_keys(
+                                    ctx,
+                                    takes_keys,
+                                    || content_fn(&mut cx, ui),
+                                );
                                 popup.child_open =
                                     super::child_popup_ids::child_popup_open(ctx, cx.instance);
                                 escape_consumed |= escape_here
                                     && cx.keys.consumed().contains(
-                                        &super::keys::ConsumedKey::Basic(
-                                            super::keys::BasicKey::Escape,
+                                        &super::key_input::keys::ConsumedKey::Basic(
+                                            super::key_input::keys::BasicKey::Escape,
                                         ),
                                     );
                                 let close = if escape_here && expanded {
-                                    if super::escape_step::central_refold(
+                                    if super::key_input::escape_step::central_refold(
                                         cx.keys.consumed(),
                                         &action,
                                         child_open,
@@ -956,7 +966,7 @@ impl PopupManager {
                                     }
                                     None
                                 } else if escape_here {
-                                    super::escape_step::central_close(
+                                    super::key_input::escape_step::central_close(
                                         popup.escape,
                                         cx.keys.consumed(),
                                         &action,
@@ -1107,7 +1117,7 @@ impl PopupManager {
         if let Some(iid) = bring_front {
             self.bring_to_front(iid);
         }
-        super::body_keys::withdraw_escape(ctx, &handed_escape, escape_consumed);
+        super::key_input::body_keys::withdraw_escape(ctx, &handed_escape, escape_consumed);
         if let Some(iid) = expand_requested {
             self.expand(iid);
         }
@@ -1118,7 +1128,8 @@ impl PopupManager {
         PopupDrawResult {
             #[cfg(test)]
             closed: closed_ids,
-            press_occluder: press.and_then(|p| super::occlusion::top_at(occluders.iter(), p.pos)),
+            press_occluder: press
+                .and_then(|p| super::key_input::occlusion::top_at(occluders.iter(), p.pos)),
             actions,
             covers,
             #[cfg(test)]
@@ -1212,8 +1223,10 @@ mod tests {
     #[test]
     fn popup_shell_fill_keeps_the_default_tag_visible() {
         let th = theme::theme();
-        let shell: egui::Color32 =
-            declared_bg(super::super::file_handler_picker::PICKER_POPUP_ID, &th);
+        let shell: egui::Color32 = declared_bg(
+            super::super::kinds::file_handler_picker::PICKER_POPUP_ID,
+            &th,
+        );
         let tag: egui::Color32 = th.tag_bg().into();
         assert_ne!(
             shell, tag,
@@ -1257,7 +1270,10 @@ mod tests {
             colors.apply_partial(&partial);
             let th =
                 tasty_type_appearance::theme::Theme::with_colors(colors, is_light.unwrap_or(false));
-            let shell = declared_bg(super::super::workflow_list::WORKFLOW_LIST_POPUP_ID, &th);
+            let shell = declared_bg(
+                super::super::kinds::workflow_list::WORKFLOW_LIST_POPUP_ID,
+                &th,
+            );
             assert_eq!(shell, egui::Color32::from(th.bg_panel()));
             assert_ne!(
                 shell,
@@ -1273,8 +1289,8 @@ mod tests {
     fn file_picker_shell_keeps_the_secondary_button_visible() {
         let th = theme::theme();
         for id in [
-            super::super::file_picker::FILE_PICKER_POPUP_ID,
-            super::super::explorer_properties::EXPLORER_PROPERTIES_POPUP_ID,
+            super::super::kinds::file_picker::FILE_PICKER_POPUP_ID,
+            super::super::kinds::explorer_properties::EXPLORER_PROPERTIES_POPUP_ID,
         ] {
             let shell: egui::Color32 = declared_bg(id, &th);
             let fill: egui::Color32 = th.button_secondary_bg().into();
@@ -1451,7 +1467,7 @@ mod tests {
         assert!(decl_of("convert_surface").covers_scope);
         assert!(decl_of("command_palette").covers_scope);
         assert!(
-            decl_of(super::super::file_picker::FILE_PICKER_POPUP_ID).covers_scope,
+            decl_of(super::super::kinds::file_picker::FILE_PICKER_POPUP_ID).covers_scope,
             "picker 는 자기 범위를 덮는다. 부모와 같은 범위면 scrim 은 한 번만 칠한다"
         );
     }

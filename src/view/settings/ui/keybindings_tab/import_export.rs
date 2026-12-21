@@ -24,7 +24,7 @@ use tasty_type_appearance::theme::Theme;
 use tasty_type_geometry::length::LogicalPx;
 use tasty_ui_widgets::{Button, ButtonVariant, ControlSize, DrillDown, DrillDownView};
 
-use crate::adapters::ui::icons;
+use crate::adapters::ui::chrome::icons;
 use crate::i18n::{t, t_fmt};
 use crate::settings::{KeybindingSettings, Settings};
 use crate::settings_ui::PluginShortcutSnapshot;

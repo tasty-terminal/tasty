@@ -1,5 +1,7 @@
 //! Viewer-mirror leaves (`mirror_viewer`) are exposed only after viewer negotiation on the current registration.
-use crate::{plugin_bridge::remote_surface::RemoteSurface, runtime::engine_access::EngineRef};
+use crate::{
+    plugin_bridge::remote_surface::RemoteSurface, runtime::engine::engine_access::EngineRef,
+};
 impl EngineRef<'_> {
     pub(super) fn project_html_entry_roles(
         &self,
@@ -43,14 +45,16 @@ impl EngineRef<'_> {
 
 /// viewer로 알릴 kind. client의 viewer는 문서 출처(`address_band`일 때만 기록)와 서버의 HTTP·하위 파일
 /// 제공(`remote_http_serve`)을 받아야 보이므로, 셋을 모두 선언한 kind만 알린다.
-fn announces_viewer(capabilities: &crate::runtime::surface_registry::KindCapabilities) -> bool {
+fn announces_viewer(
+    capabilities: &crate::runtime::surfaces::surface_registry::KindCapabilities,
+) -> bool {
     capabilities.mirror_viewer && capabilities.remote_http_serve && capabilities.address_band
 }
 
 #[cfg(test)]
 mod tests {
     use super::announces_viewer;
-    use crate::runtime::surface_registry::KindCapabilities;
+    use crate::runtime::surfaces::surface_registry::KindCapabilities;
 
     /// `mirror_viewer`만 선언하면 서버가 출처·HTTP를 줄 수 없어 viewer로 알리지 않는다.
     #[test]

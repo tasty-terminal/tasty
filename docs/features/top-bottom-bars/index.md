@@ -3,7 +3,7 @@
 - **Status**: Implemented
 - **주체**: 로컬 사용자
 - **설계**: 없음
-- **코드**: `crates/tasty-settings/src/bars/`(설정과 위젯 목록 해석 `resolve.rs`), `src/adapters/ui/bay.rs`(배치), `src/adapters/ui/bars.rs`(본체 래퍼), `crates/tasty-sidebar/src/bar.rs`(공용 뷰)
+- **코드**: `crates/tasty-settings/src/bars/`(설정과 위젯 목록 해석 `resolve.rs`), `src/adapters/ui/chrome/bay.rs`(배치), `src/adapters/ui/chrome/bars.rs`(본체 래퍼), `crates/tasty-sidebar/src/bar.rs`(공용 뷰)
 - **화면**: [아래 절](#화면)
 
 ## 목적
@@ -86,8 +86,8 @@
 ## 구현
 
 - 설정: `crates/tasty-settings/src/bars/`(`BandSettings`, `CornerSettings`, 위젯 항목 `widget.rs`, 네 변·도구 모음 해석 `BarsSettings::resolve`와 디스크 정규화 `BarsSettings::normalize_bars`, `resolve.rs`). 디스크 정규화와 라이브 값 해석이 같은 해석 함수를 쓴다.
-- 배치: `src/adapters/ui/bay.rs`(`main_layout_shown`, `BarsShown`, `band_thickness`, `bay_rect`), 프레임 확정 `src/state/frame_layout.rs`(`settle_bay_layout`).
-- 그리기: `src/adapters/ui/bars.rs`(`draw_bars`, 도구 모음 항목 `toolbar_items`, 사이드바 입력 `SidebarWidgets`, `tutorial_anchor`), 공용 뷰 `crates/tasty-sidebar/src/bar.rs`(`draw_bar_view`). 갤러리 표본도 같은 공용 뷰를 쓴다.
+- 배치: `src/adapters/ui/chrome/bay.rs`(`main_layout_shown`, `BarsShown`, `band_thickness`, `bay_rect`), 프레임 확정 `src/state/frame_layout.rs`(`settle_bay_layout`).
+- 그리기: `src/adapters/ui/chrome/bars.rs`(`draw_bars`, 도구 모음 항목 `toolbar_items`, 사이드바 입력 `SidebarWidgets`, `tutorial_anchor`), 공용 뷰 `crates/tasty-sidebar/src/bar.rs`(`draw_bar_view`). 갤러리 표본도 같은 공용 뷰를 쓴다.
 
 ## 화면
 

@@ -54,7 +54,7 @@ journal은 같은 generation 안에서 아래 전이만 받는다(`crates/tasty-
 
 ### busy
 
-busy는 로컬 terminal에 대해 시스템 폴링(`refresh_busy_surfaces`, `src/runtime/terminal_activity.rs`)이 판정하고 집합 전체를 교체한다. 판정 조건과 갱신 주기는 [busy 표시 정책](../../design/policies/busy-indicator.md)에 있다. mirror surface의 busy는 서버가 보낸 값을 별도 집합에 둔다. 조회 `is_surface_busy`는 두 집합 중 하나라도 있으면 true다. non-terminal surface는 항상 busy가 아니다.
+busy는 로컬 terminal에 대해 시스템 폴링(`refresh_busy_surfaces`, `src/runtime/terminals/terminal_activity.rs`)이 판정하고 집합 전체를 교체한다. 판정 조건과 갱신 주기는 [busy 표시 정책](../../design/policies/busy-indicator.md)에 있다. mirror surface의 busy는 서버가 보낸 값을 별도 집합에 둔다. 조회 `is_surface_busy`는 두 집합 중 하나라도 있으면 true다. non-terminal surface는 항상 busy가 아니다.
 
 busy가 false라는 것은 "작업이 끝났다"나 "성공했다"는 뜻이 아니다. 셸 프롬프트로 돌아왔거나 출력이 2초 넘게 없었다는 관측이다.
 
@@ -81,7 +81,7 @@ busy가 false라는 것은 "작업이 끝났다"나 "성공했다"는 뜻이 아
 | surface 닫기 `forget_closed_surface` | 닫힌 surface | 그 surface의 lock·멤버 매핑·soft 제거. 같은 workspace의 다른 멤버는 유지 | — |
 | 사용자 포커스 `reconcile_soft_occupancy_on_focus` | 대표 점유가 soft이고 parent surface가 트리에 없음 | soft 제거 | External parent는 이 경로로 정리하지 않는다 |
 
-점유를 거는 획득 함수(`acquire_soft`·`acquire`·`acquire_workspace`·`occupy_workspace_soft`)는 다른 tier의 표도 확인하고, 다른 점유자나 다른 tier의 점유와 충돌하면 거절한다. 같은 점유자가 이미 가진 점유를 다시 요청하면 성공한다. 그래서 한 surface에 soft와 hard가 함께 걸리지 않는다. 대표 점유 조회 `occupancy_of`는 hard, workspace soft, surface soft 순서로 읽고, `forget_closed_surface`는 모든 표에서 그 surface를 지운다. 점유 규칙은 [주체](../actors.md#점유-occupation-모델)가 정본이다. 자식 spawn은 새로 만든 surface에 soft를 건다(`src/runtime/effect_runner/installation.rs`).
+점유를 거는 획득 함수(`acquire_soft`·`acquire`·`acquire_workspace`·`occupy_workspace_soft`)는 다른 tier의 표도 확인하고, 다른 점유자나 다른 tier의 점유와 충돌하면 거절한다. 같은 점유자가 이미 가진 점유를 다시 요청하면 성공한다. 그래서 한 surface에 soft와 hard가 함께 걸리지 않는다. 대표 점유 조회 `occupancy_of`는 hard, workspace soft, surface soft 순서로 읽고, `forget_closed_surface`는 모든 표에서 그 surface를 지운다. 점유 규칙은 [주체](../actors.md#점유-occupation-모델)가 정본이다. 자식 spawn은 새로 만든 surface에 soft를 건다(`src/runtime/journaling/effect_runner/installation.rs`).
 
 ### 자식 상태
 
@@ -118,7 +118,7 @@ PTY·busy·자식 상태는 terminal의 축이다. 다른 kind에는 필수 공�
 |---|---|---|---|---|
 | 없음 | 생성 명령 확정 | leaf 생김, 활성화 `Ready` 또는 `Deferred`, 실행 객체 또는 복원 자리 | 생성 거절(예: 분할 공간 부족)이면 구조 불변 | 탭 하위 레이아웃 변경. 사용자 생성이면 새 surface 선택, 에이전트 생성이면 선택 불변([포커스 정책](../../design/policies/focus.md#에이전트가-만든-탭과-선택)) |
 | 복원 자리 | 부팅 활성화, 화면 표시, `tasty wake` | 목표 kind 실행 객체 | 실패하면 `attempts` 증가. 5회 연속이면 자동 재시도 중지 | 없음 |
-| leaf 있음 | 닫기 확정 | leaf 제거. `cleanup_surface_observations`(`src/runtime/surface_cleanup.rs`)가 busy·전경 관측·점유·표시 모드·mirror 관측과 attention을 정리 | hard 점유 대상은 UI 닫기에서 거절한다. IPC 경계는 [포커스 정책](../../design/policies/focus.md#hard-점유-대상의-닫기-보호) | 마지막 surface면 탭, 이어서 pane·workspace 닫기로 올라간다 |
+| leaf 있음 | 닫기 확정 | leaf 제거. `cleanup_surface_observations`(`src/runtime/surfaces/surface_cleanup.rs`)가 busy·전경 관측·점유·표시 모드·mirror 관측과 attention을 정리 | hard 점유 대상은 UI 닫기에서 거절한다. IPC 경계는 [포커스 정책](../../design/policies/focus.md#hard-점유-대상의-닫기-보호) | 마지막 surface면 탭, 이어서 pane·workspace 닫기로 올라간다 |
 | 실행 객체 있음 | 변환 | kind 변경 | 변환 규칙은 [surface 변환](../../features/convert-surface/index.md) | 없음 |
 | 일반 | 최소화 명령 | 최소화. 로컬 본문 그리기와 로컬 본문 입력만 끊는다 | 없는 surface면 거절, 기록을 남기지 않는다 | 없음 |
 | 최소화 | 일반 명령 | 일반 | 없는 surface면 거절 | 없음 |

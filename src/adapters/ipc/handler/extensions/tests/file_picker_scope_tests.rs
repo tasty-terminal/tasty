@@ -1,5 +1,5 @@
 use super::handle_trigger;
-use crate::adapters::ui::popup::{PopupScope, file_picker::FILE_PICKER_POPUP_ID};
+use crate::adapters::ui::popup::{PopupScope, kinds::file_picker::FILE_PICKER_POPUP_ID};
 use crate::adapters::ui::{
     LayoutContext,
     popup::{defs, frame::draw_popup_layer},
@@ -33,7 +33,7 @@ fn request(
     make: impl FnOnce(u32) -> (Vec<(u64, PopupInstance, Option<u32>)>, serde_json::Value),
 ) -> (
     RequestContext,
-    crate::runtime::engine_session::EngineSession,
+    crate::runtime::engine::engine_session::EngineSession,
     tasty_ipc::protocol::JsonRpcResponse,
 ) {
     let (mut state, mut engine_session) = test_state();
@@ -69,7 +69,7 @@ fn trigger(
     owner: Option<u64>,
 ) -> (
     RequestContext,
-    crate::runtime::engine_session::EngineSession,
+    crate::runtime::engine::engine_session::EngineSession,
 ) {
     let (state, session, response) = request(|sid| {
         (
@@ -93,7 +93,7 @@ fn picker_scope(state: &mut RequestContext) -> PopupScope {
 fn refused(response: &tasty_ipc::protocol::JsonRpcResponse, state: &RequestContext) {
     assert_eq!(response.error.as_ref().map(|e| e.code), Some(-32602));
     assert!(
-        crate::adapters::ui::popup::file_picker::instances::latest(state).is_none(),
+        crate::adapters::ui::popup::kinds::file_picker::instances::latest(state).is_none(),
         "picker opened"
     );
     assert!(!state.popups.is_open(FILE_PICKER_POPUP_ID));
@@ -288,7 +288,7 @@ fn opening_the_picker_from_an_expanded_parent_popup_opens_it_expanded() {
     // 제품 순서대로 host 팝업 층(실제 정의 본문과 닫기 훅)을 그린 뒤 plugin 팝업을 그린다. host 판정은 직전 패스
     // plugin 렌더가 적은 부모 표시를 읽는다.
     let draw = |state: &mut RequestContext,
-                session: &mut crate::runtime::engine_session::EngineSession,
+                session: &mut crate::runtime::engine::engine_session::EngineSession,
                 events| {
         let raw = egui::RawInput {
             events,
@@ -320,12 +320,13 @@ fn opening_the_picker_from_an_expanded_parent_popup_opens_it_expanded() {
         state.close_input_pass(&ctx);
         state.press_snapshot = None;
     };
-    let frame = |state: &mut RequestContext,
-                 session: &mut crate::runtime::engine_session::EngineSession| {
-        draw(state, session, vec![]);
-    };
+    let frame =
+        |state: &mut RequestContext,
+         session: &mut crate::runtime::engine::engine_session::EngineSession| {
+            draw(state, session, vec![]);
+        };
     let click = |state: &mut RequestContext,
-                 session: &mut crate::runtime::engine_session::EngineSession,
+                 session: &mut crate::runtime::engine::engine_session::EngineSession,
                  pos| {
         draw(state, session, vec![egui::Event::PointerMoved(pos)]);
         let button = |pressed| egui::Event::PointerButton {
@@ -378,7 +379,7 @@ fn opening_the_picker_from_an_expanded_parent_popup_opens_it_expanded() {
         modifiers: egui::Modifiers::NONE,
     }];
     assert!(
-        crate::adapters::ui::popup::window_input_test_support::window_escape_step(
+        crate::adapters::ui::popup::key_input::window_input_test_support::window_escape_step(
             &mut state,
             &session.read(),
             &mut events,
@@ -402,7 +403,7 @@ fn opening_the_picker_from_an_expanded_parent_popup_opens_it_expanded() {
     );
     assert_eq!(
         state.popup_key_owner(),
-        Some(crate::adapters::ui::popup::occlusion::PopupKeyOwner::Plugin(7)),
+        Some(crate::adapters::ui::popup::key_input::occlusion::PopupKeyOwner::Plugin(7)),
         "a picker its parent's button stands for takes no keys"
     );
 
@@ -439,7 +440,7 @@ fn opening_the_picker_from_an_expanded_parent_popup_opens_it_expanded() {
         .collapse_btn_rect()
         .expect("an expanded picker has a collapse button");
     let press_frame = |state: &mut RequestContext,
-                       session: &mut crate::runtime::engine_session::EngineSession,
+                       session: &mut crate::runtime::engine::engine_session::EngineSession,
                        pos: egui::Pos2| {
         let raw = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
@@ -553,14 +554,14 @@ fn assert_hidden_gates(state: &mut RequestContext) {
     assert!(!matches!(
         state.frame_key_owner,
         Some(Some(
-            crate::adapters::ui::popup::occlusion::PopupKeyOwner::Host
+            crate::adapters::ui::popup::key_input::occlusion::PopupKeyOwner::Host
         ))
     ));
     assert!(state.popups.take_closed_ids().is_empty());
 }
 
 fn assert_work_preserved(state: &RequestContext, dir: &str, request: u64) {
-    let data = crate::adapters::ui::popup::file_picker::instances::latest(state).unwrap();
+    let data = crate::adapters::ui::popup::kinds::file_picker::instances::latest(state).unwrap();
     assert_eq!(data.selected, ["draft.md"]);
     assert_eq!(data.current_dir, dir);
     assert_eq!(data.requester.as_ref().unwrap().request_id, request);
@@ -590,7 +591,8 @@ fn assert_hidden_child_round_trip(user_focused: bool) {
     // 범위 대상이 사라진 팝업은 그리기 전에 닫히므로 엔진에 있는 surface를 쓴다.
     let sid = state.focused_surface_id(&engine).expect("surface");
     assert_eq!(picker_scope(&mut state), PopupScope::Surface(sid));
-    let data = crate::adapters::ui::popup::file_picker::instances::current_mut(&mut state).unwrap();
+    let data =
+        crate::adapters::ui::popup::kinds::file_picker::instances::current_mut(&mut state).unwrap();
     data.selected = vec!["draft.md".into()];
     data.load = crate::state::FpLoadState::Loading {
         request_id: 123,
@@ -682,7 +684,7 @@ fn assert_hidden_child_round_trip(user_focused: bool) {
     assert_visible_gates(&state, user_focused);
     assert_eq!(state.popup_paint.host.boxes[0].z_seq, z);
     assert_eq!(
-        crate::adapters::ui::popup::file_picker::instances::current(&mut state)
+        crate::adapters::ui::popup::kinds::file_picker::instances::current(&mut state)
             .unwrap()
             .selected,
         ["draft.md"]
@@ -703,7 +705,7 @@ fn closing_a_hidden_parent_closes_the_shell_without_waiting_for_draw() {
         [FILE_PICKER_POPUP_ID]
     );
     assert!(matches!(
-        crate::adapters::ui::popup::file_picker::instances::picker_of(&closed[0].payload)
+        crate::adapters::ui::popup::kinds::file_picker::instances::picker_of(&closed[0].payload)
             .unwrap()
             .result,
         Some(crate::state::FilePickerResult::Cancelled)
@@ -773,7 +775,7 @@ fn escape_on_left_with_right_picker(press_escape: bool) {
         state.normalize_focus(&engine.read());
         assert_eq!(
             state.focus_node(&engine.read()),
-            crate::state::focus_node::FocusNode::Surface(Some(L))
+            crate::state::focusing::focus_node::FocusNode::Surface(Some(L))
         );
         assert_eq!(
             state.window_feeds_egui(false, true),
@@ -782,7 +784,7 @@ fn escape_on_left_with_right_picker(press_escape: bool) {
         );
         let mut pending = Vec::new();
         assert!(
-            !crate::adapters::ui::popup::window_input_test_support::window_escape_step(
+            !crate::adapters::ui::popup::key_input::window_input_test_support::window_escape_step(
                 &mut state,
                 &engine.read(),
                 &mut pending,
@@ -822,7 +824,7 @@ fn escape_on_left_with_right_picker(press_escape: bool) {
     }
     assert!(state.popups.is_open(FILE_PICKER_POPUP_ID), "picker closed");
     assert!(
-        crate::adapters::ui::popup::file_picker::instances::current(&mut state)
+        crate::adapters::ui::popup::kinds::file_picker::instances::current(&mut state)
             .unwrap()
             .result
             .is_none()
@@ -897,8 +899,8 @@ fn other_requests_leave_the_bound_scopes_alone() {
 /// 목록은 닫지 않는다. 글자는 저장 모드 이름 칸만 읽으므로 여기서는 창 게이트가 피커에 키를 묶는지로 잰다.
 #[test]
 fn a_window_picker_takes_the_first_escape_before_an_open_notification_list() {
-    use crate::adapters::ui::popup::focus::PopupNode;
-    use crate::state::focus_node::FocusNode;
+    use crate::adapters::ui::popup::key_input::focus::PopupNode;
+    use crate::state::focusing::focus_node::FocusNode;
     crate::i18n::init("en");
     let (mut state, mut engine_session) = test_state();
     let mut engine = engine_session.borrow_mut();
@@ -951,7 +953,7 @@ fn a_window_picker_takes_the_first_escape_before_an_open_notification_list() {
     };
     let ctx = egui::Context::default();
     let layer_frame = |state: &mut RequestContext,
-                       engine: &crate::runtime::engine_read::EngineRead<'_>,
+                       engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
                        events: Vec<egui::Event>| {
         let raw = egui::RawInput {
             screen_rect: Some(screen),
@@ -981,7 +983,7 @@ fn a_window_picker_takes_the_first_escape_before_an_open_notification_list() {
         modifiers: egui::Modifiers::NONE,
     };
     let mut pending = vec![escape];
-    crate::adapters::ui::popup::window_input_test_support::window_escape_step(
+    crate::adapters::ui::popup::key_input::window_input_test_support::window_escape_step(
         &mut state,
         &engine.read(),
         &mut pending,
@@ -1015,7 +1017,7 @@ fn a_window_picker_takes_the_first_escape_before_an_open_notification_list() {
 /// 본문의 이름 칸에 들어간다(덮인 알림 목록이 받지 않는다).
 #[test]
 fn a_window_save_picker_body_receives_the_letters_over_an_open_notification_list() {
-    use crate::adapters::ui::popup::window_input_test_support::WindowInput;
+    use crate::adapters::ui::popup::key_input::window_input_test_support::WindowInput;
     crate::i18n::init("en");
     let (mut state, mut engine_session) = test_state();
     let mut engine = engine_session.borrow_mut();
@@ -1064,7 +1066,7 @@ fn a_window_save_picker_body_receives_the_letters_over_an_open_notification_list
     let mut input = WindowInput::default();
     // 창의 egui 패스 하나(`GpuState::run_main_pass`).
     let pass = |state: &mut RequestContext,
-                engine: &crate::runtime::engine_read::EngineRead<'_>,
+                engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
                 input: &mut WindowInput| {
         let raw = egui::RawInput {
             screen_rect: Some(screen),
@@ -1117,7 +1119,7 @@ fn a_window_save_picker_body_receives_the_letters_over_an_open_notification_list
     while !input.is_empty() {
         pass(&mut state, &engine.read(), &mut input);
     }
-    let picker = crate::adapters::ui::popup::file_picker::instances::current(&mut state)
+    let picker = crate::adapters::ui::popup::kinds::file_picker::instances::current(&mut state)
         .expect("피커가 열려 있다");
     assert_eq!(
         picker.save_name.as_deref(),

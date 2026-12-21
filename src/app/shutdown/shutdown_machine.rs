@@ -304,7 +304,7 @@ impl App {
                         self.journal.retire_engine(session.id, binding, false);
                     }
                 }
-                let sessions: Vec<&crate::runtime::engine_session::EngineSession> =
+                let sessions: Vec<&crate::runtime::engine::engine_session::EngineSession> =
                     self.engines.all_sessions().collect();
                 retire_kept_layouts_at_shutdown(
                     &mut self.journal,
@@ -761,7 +761,7 @@ mod plugin_file_shutdown_tests;
 pub(crate) fn retire_kept_layouts_at_shutdown(
     journal: &mut crate::app::journal::JournalApplication,
     latest: Option<&crate::settings::Settings>,
-    sessions: &[&crate::runtime::engine_session::EngineSession],
+    sessions: &[&crate::runtime::engine::engine_session::EngineSession],
     load: impl FnOnce() -> crate::settings::Settings,
 ) {
     let restore_layout = match (latest, sessions.first()) {

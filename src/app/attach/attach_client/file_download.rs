@@ -1,6 +1,8 @@
 //! 원격 파일 다운로드의 송신과 결과 처리. 대기 상태는 [`crate::remote::file_download::client`] 에 있다.
 
-use crate::adapters::ui::popup::download_run::{DOWNLOAD_RUN_LARGE_POPUP_ID, report_failure};
+use crate::adapters::ui::popup::kinds::download_run::{
+    DOWNLOAD_RUN_LARGE_POPUP_ID, report_failure,
+};
 use crate::app::App;
 use crate::remote::file_download::client::{self as downloads, Event, Failure, SessionView};
 use crate::state::MainViewState;
@@ -79,7 +81,9 @@ impl App {
     /// 1 MiB 를 넘는 파일을 그 다운로드를 시작한 창에서 묻는다. 창에서 시작하지 않았으면 기록만 한다.
     fn ask_download_size(&mut self, id: u64, name: String, size: u64) {
         let asked = self.with_download_owner(id, |state| {
-            crate::adapters::ui::popup::download_run::queue_large_confirm(state, id, name, size);
+            crate::adapters::ui::popup::kinds::download_run::queue_large_confirm(
+                state, id, name, size,
+            );
         });
         if !asked {
             tracing::info!(id, size, "remote file download waits for confirmation");
@@ -113,7 +117,10 @@ impl App {
             let Some(main) = view.as_main_mut() else {
                 continue;
             };
-            if crate::adapters::ui::popup::download_run::sync_progress(&mut main.state, &progress) {
+            if crate::adapters::ui::popup::kinds::download_run::sync_progress(
+                &mut main.state,
+                &progress,
+            ) {
                 main.mark_dirty();
             }
         }

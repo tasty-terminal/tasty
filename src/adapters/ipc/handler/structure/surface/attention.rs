@@ -8,7 +8,7 @@ use super::require_surface_id;
 
 /// 명시한 surface의 attention을 completion/needs_input/null로 반환한다.
 pub(crate) fn handle_attention_get(
-    engine: &crate::runtime::engine_access::EngineRef<'_>,
+    engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
     id: serde_json::Value,
     params: &serde_json::Value,
 ) -> JsonRpcResponse {
@@ -35,7 +35,7 @@ pub(crate) fn handle_attention_get(
 /// mirror의 해제 전달은 실제 포커스나 로컬 알림 읽음 같은 사용자 확인에서만 허용한다(docs/features/surface-highlight/index.md).
 pub(crate) fn handle_attention_clear(
     out: &mut crate::ipc::window_port::IntentOutbox,
-    engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+    engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>,
     id: serde_json::Value,
     params: &serde_json::Value,
 ) -> JsonRpcResponse {

@@ -3,7 +3,7 @@ use super::*;
 
 pub(super) struct Spawn {
     request: create::Request,
-    receipt: crate::runtime::child_terminal::Ticket,
+    receipt: crate::runtime::terminals::child_terminal::Ticket,
 }
 impl Spawn {
     pub(super) fn weight(&self) -> usize {
@@ -14,7 +14,7 @@ impl Spawn {
 pub(super) fn resolve_spawn(
     request: &JsonRpcRequest,
     session: &mut EngineSession,
-    view: &crate::runtime::journal_product::CompletionView,
+    view: &crate::runtime::journaling::journal_product::CompletionView,
     pending: &mut Option<Spawn>,
     caller_plugin: Option<&str>,
 ) -> Result<Option<create::Request>, JsonRpcResponse> {
@@ -175,7 +175,7 @@ pub(super) fn resolve_spawn(
         .map_err(|reason| JsonRpcResponse::internal_error(id.clone(), reason))?;
     let index = 0;
     let command = optional_str(input, "command");
-    let recipe = crate::runtime::journal_product::ChildRecipe {
+    let recipe = crate::runtime::journaling::journal_product::ChildRecipe {
         parent,
         index,
         workspace,
@@ -199,10 +199,13 @@ pub(super) fn resolve_spawn(
     // This private plan receives its child name only after the reservation receipt.
     result.shape = create::Shape::Child { index, workspace };
     result.activate = false;
-    result.one_shot_input = command.map(|body| crate::runtime::pending_submit::ChildInput {
-        body: crate::app::requests_in::terminal_input::tell_payload(&body),
-        holder: holder.map(Box::new),
-    });
+    result.one_shot_input =
+        command.map(
+            |body| crate::runtime::terminals::pending_submit::ChildInput {
+                body: crate::app::requests_in::terminal_input::tell_payload(&body),
+                holder: holder.map(Box::new),
+            },
+        );
     *pending = Some(Spawn {
         request: result,
         receipt,
@@ -312,7 +315,7 @@ pub(super) fn resolve_respawn(
         .id;
     let command = optional_str(input, "command");
     result.input.as_mut().expect("fresh preparation").child =
-        Some(crate::runtime::journal_product::ChildRecipe {
+        Some(crate::runtime::journaling::journal_product::ChildRecipe {
             parent,
             index,
             workspace,
@@ -326,16 +329,16 @@ pub(super) fn resolve_respawn(
             replacing: true,
         });
     result.shape = create::Shape::ChildRespawn { index };
-    result.one_shot_input =
-        command.map(|body| crate::runtime::pending_submit::ChildInput { body, holder: None });
+    result.one_shot_input = command
+        .map(|body| crate::runtime::terminals::pending_submit::ChildInput { body, holder: None });
     Ok(result)
 }
 
 /// 자식 터미널의 시작 폴더. 명시 cwd, 원격 holder 가 고른 원본, 이 서버 View 의 선택 순서로 정한다.
 /// 이 서버의 `inherit_cwd` 설정은 View 선택에만 적용한다. 원본을 고른 요청자는 이미 자기 설정으로 판단했다.
 pub(super) fn launch_cwd(
-    engine: &crate::runtime::engine_access::EngineRef<'_>,
-    view: &crate::runtime::journal_product::CompletionView,
+    engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
+    view: &crate::runtime::journaling::journal_product::CompletionView,
     pane: u32,
     explicit: Option<&str>,
     source: super::create_spec::CwdSource,
@@ -435,20 +438,21 @@ mod tests {
     /// 숫자 부모로 기록된 이전 journal 레코드도 그대로 읽힌다.
     #[test]
     fn a_child_recipe_with_a_numeric_parent_still_reads() {
-        let recipe: crate::runtime::journal_product::ChildRecipe = serde_json::from_value(json!({
-            "parent": 513, "index": 2, "workspace": 1, "runtime_epoch": 4,
-            "cwd": null, "role": "worker", "nickname": null, "has_command": true
-        }))
-        .expect("legacy recipe");
+        let recipe: crate::runtime::journaling::journal_product::ChildRecipe =
+            serde_json::from_value(json!({
+                "parent": 513, "index": 2, "workspace": 1, "runtime_epoch": 4,
+                "cwd": null, "role": "worker", "nickname": null, "has_command": true
+            }))
+            .expect("legacy recipe");
         assert_eq!(recipe.parent, ParentKey::Surface(513));
         assert!(!recipe.replacing);
-        let external = crate::runtime::journal_product::ChildRecipe {
+        let external = crate::runtime::journaling::journal_product::ChildRecipe {
             parent: ParentKey::External("codex:t".into()),
             ..recipe
         };
         let value = serde_json::to_value(&external).unwrap();
         assert_eq!(value["parent"], json!("codex:t"));
-        let back: crate::runtime::journal_product::ChildRecipe =
+        let back: crate::runtime::journaling::journal_product::ChildRecipe =
             serde_json::from_value(value).unwrap();
         assert_eq!(back.parent, external.parent);
     }
@@ -458,7 +462,7 @@ mod tests {
     /// 꺼낸다) 그 경우는 실제 설치 시험(`replacement_settle_tests.rs`)이 맡는다.
     #[test]
     fn a_cwd_respawn_keeps_a_nickname_changed_after_preparation() {
-        use crate::runtime::child_terminal::ChildEntry;
+        use crate::runtime::terminals::child_terminal::ChildEntry;
         use tasty_core::{DomainEvent as E, SurfaceSpec};
         let _home = crate::test_support::TastyHomeGuard::new();
         let cwd = tempfile::tempdir().expect("cwd");
@@ -492,14 +496,15 @@ mod tests {
         let (_state, mut session) =
             crate::state::tests::test_state_from_model(crate::state::tests::test_model(events));
         // 준비는 journal 결합의 runtime_epoch를 recipe에 싣는다. 시험 세션에는 결합이 없어 하나 붙인다.
-        session.journal_binding = Some(crate::runtime::journal_product::EngineBinding {
-            journal_id: "journal".into(),
-            stream: "slot".into(),
-            incarnation: 1,
-            runtime_epoch: 1,
-            published_cut: Some(1),
-            revision: Some(1),
-        });
+        session.journal_binding =
+            Some(crate::runtime::journaling::journal_product::EngineBinding {
+                journal_id: "journal".into(),
+                stream: "slot".into(),
+                incarnation: 1,
+                runtime_epoch: 1,
+                published_cut: Some(1),
+                revision: Some(1),
+            });
         let parent = ParentKey::Surface(1);
         let cases: [(Option<&str>, Option<&str>); 2] =
             [(Some("renamed"), Some("renamed")), (None, None)];
@@ -554,7 +559,7 @@ mod tests {
     /// 구조 요청으로 처리하는 kill과 cwd respawn도 틀린 `--child`에 올바른 번호를 안내한다.
     #[test]
     fn a_wrong_child_number_names_the_right_one_for_kill_and_cwd_respawn() {
-        use crate::runtime::child_terminal::ChildEntry;
+        use crate::runtime::terminals::child_terminal::ChildEntry;
         let _home = crate::test_support::TastyHomeGuard::new();
         let cwd = tempfile::tempdir().unwrap();
         let (_state, mut session) = crate::state::tests::test_state();

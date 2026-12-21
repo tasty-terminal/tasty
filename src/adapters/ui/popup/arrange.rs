@@ -1,12 +1,12 @@
 //! 선언이 정하는 배치·포커스 규칙: 포커스를 받지 않는 팝업, 그립으로만 바꾸는 크기, 안내 열,
 //! 위에 붙은 팝업이 차지한 띠.
 
-use super::occlusion::PluginClip;
+use super::key_input::occlusion::PluginClip;
 use super::{
     PopupAnchor, PopupDecl, PopupFit, PopupInstanceId, PopupKeyboard, PopupManager,
     PopupResizeHandle, PopupState, ResizeEdges,
 };
-use crate::state::webview_overlay::painted_box;
+use crate::state::pointer::webview_overlay::painted_box;
 use tasty_type_geometry::length::LogicalPx;
 
 /// 인스턴스가 선언에서 받아 두는 배치·포커스 값.
@@ -177,9 +177,9 @@ impl PopupManager {
     pub(crate) fn plugin_cuts_webview_hole(
         &self,
         id: u64,
-        paint: &super::occlusion::PopupPaint,
+        paint: &super::key_input::occlusion::PopupPaint,
     ) -> bool {
-        let node = super::focus::PopupNode::Plugin(id);
+        let node = super::key_input::focus::PopupNode::Plugin(id);
         let Some(input) = self.input_node(node, paint) else {
             return false;
         };
@@ -200,18 +200,22 @@ impl PopupManager {
     /// `pixels_per_point`는 그릴 때의 배율이다.
     pub(crate) fn quiet_popup_rects(
         &self,
-        paint: &super::occlusion::PopupPaint,
+        paint: &super::key_input::occlusion::PopupPaint,
         pixels_per_point: f32,
     ) -> Vec<egui::Rect> {
         let border = crate::theme::theme().border_width;
         let painted = |rect: egui::Rect, outline_scope: Option<egui::Rect>| match outline_scope {
-            Some(scope) => {
-                crate::state::webview_overlay::outlined_box(rect, border, scope, pixels_per_point)
-            }
+            Some(scope) => crate::state::pointer::webview_overlay::outlined_box(
+                rect,
+                border,
+                scope,
+                pixels_per_point,
+            ),
             None => rect,
         };
         let plugin = paint.plugin.boxes.iter().filter_map(|shown| {
-            let (super::focus::PopupNode::Plugin(id), _) = shown.live_owner(self)? else {
+            let (super::key_input::focus::PopupNode::Plugin(id), _) = shown.live_owner(self)?
+            else {
                 return None;
             };
             if !self.plugin_cuts_webview_hole(id, paint) {

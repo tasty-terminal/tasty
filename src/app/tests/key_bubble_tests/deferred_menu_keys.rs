@@ -1,6 +1,6 @@
 //! 메뉴가 열린 채 저널 게시로 보류된 키는 그사이 창을 다시 그려도 그 메뉴가 받는다.
 use super::{S, open_rig};
-use crate::adapters::ui::fallback_menu::{ID, Menu};
+use crate::adapters::ui::menus::fallback_menu::{ID, Menu};
 use crate::model::popup_kind::PopupScope;
 use crate::platform::native_menu::MenuItem;
 

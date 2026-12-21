@@ -22,7 +22,7 @@ pub struct RemoteSurface {
     /// Copied from the owner's declaration, independent of later kind registration.
     pub(crate) lazy_webview: bool,
     /// 등록한 kind가 선언한 host 기능 능력. 생성·복원 때 정의에서 받는다.
-    pub capabilities: crate::runtime::surface_registry::KindCapabilities,
+    pub capabilities: crate::runtime::surfaces::surface_registry::KindCapabilities,
     /// 플러그인에서 받은 snapshot. 저장·복원에 사용한다.
     pub snapshot_cache: Arc<Mutex<Option<Value>>>,
     /// 플러그인 응답으로 갱신하는 표시 이름.
@@ -368,7 +368,7 @@ impl RemoteSurface {
     /// 등록한 kind의 능력을 싣는다. 생성 인자를 읽는 [`Self::with_initial_file`]보다 먼저 부른다.
     pub fn with_capabilities(
         mut self,
-        capabilities: crate::runtime::surface_registry::KindCapabilities,
+        capabilities: crate::runtime::surfaces::surface_registry::KindCapabilities,
     ) -> Self {
         self.capabilities = capabilities;
         self

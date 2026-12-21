@@ -44,8 +44,8 @@ impl MainViewState {
         let layout = if self.display_window {
             Default::default()
         } else {
-            crate::adapters::ui::bay::main_layout_shown(
-                crate::adapters::ui::bay::BarsShown {
+            crate::adapters::ui::chrome::bay::main_layout_shown(
+                crate::adapters::ui::chrome::bay::BarsShown {
                     left: self.sidebar_visible[0],
                     right: self.sidebar_visible[1],
                     top: self.top_bar_visible,
@@ -58,10 +58,11 @@ impl MainViewState {
         self.bay_layout = layout;
         // 다시 여는 탭은 그 사이드바 접기 버튼의 마지막 높이에 선다. 원천(머리 행 버튼, 첫 Collapse 항목)이 설정으로
         // 바뀌면 그 사이드바의 옛 기록을 버린다. 꺼진 사이드바는 원천이 없다.
-        for side in crate::adapters::ui::bay::SIDEBAR_SIDES {
-            let slot = crate::adapters::ui::bay::sidebar_slot(side);
+        for side in crate::adapters::ui::chrome::bay::SIDEBAR_SIDES {
+            let slot = crate::adapters::ui::chrome::bay::sidebar_slot(side);
             let source = self.bay_layout.bay(side).and_then(|_| {
-                crate::adapters::ui::bars::SidebarWidgets::of(settings, side, 0).collapse_source()
+                crate::adapters::ui::chrome::bars::SidebarWidgets::of(settings, side, 0)
+                    .collapse_source()
             });
             if source != self.sidebar_collapse_source[slot] {
                 self.sidebar_reopen_along[slot] = None;

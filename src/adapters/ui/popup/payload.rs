@@ -14,15 +14,15 @@ pub enum PopupPayload {
         surface_id: u32,
     },
     /// 마우스 캡처 배너 더보기 메뉴의 대상과 열 때 잰 크기.
-    MouseCaptureMenu(crate::adapters::ui::mouse_capture_menu::MenuPayload),
+    MouseCaptureMenu(crate::adapters::ui::menus::mouse_capture_menu::MenuPayload),
     /// 파일 작업 충돌 질문을 띄운 탐색기 칸.
     ExplorerConflict {
         surface_id: u32,
     },
     /// 이름 바꾸기의 대상·입력·원격 대기.
-    Rename(Box<crate::adapters::ui::rename_popup::RenamePayload>),
+    Rename(Box<crate::adapters::ui::menus::rename_popup::RenamePayload>),
     /// 탐색기 Properties가 연 항목과 진행 중인 읽기.
-    ExplorerProperties(Box<super::explorer_properties::ExplorerProperties>),
+    ExplorerProperties(Box<super::kinds::explorer_properties::ExplorerProperties>),
     /// 파일 피커의 탐색·선택 상태와 결과를 받을 요청.
     FilePicker(Box<crate::state::FilePickerData>),
     /// 파일 처리기 선택의 대상·후보·고른 결과와 기다리는 요청.
@@ -32,8 +32,8 @@ pub enum PopupPayload {
     /// 점유를 강제로 풀지 확인할 workspace.
     ConfirmForceDetach(crate::model::WorkspaceId),
     /// 원격에서 닫기 전 확인을 기다리는 닫기 요청.
-    HubInstall(Box<super::hub_install::Review>),
-    ConfirmCloseRemote(Box<super::confirm_close_remote::PendingCloseRemote>),
+    HubInstall(Box<super::kinds::hub_install::Review>),
+    ConfirmCloseRemote(Box<super::kinds::confirm_close_remote::PendingCloseRemote>),
     /// 도구 메뉴의 크기(테두리 제외)와 활성 행. 크기는 열 때와 그릴 때 지금 항목으로 잰다.
     ToolsMenu {
         size: egui::Vec2,
@@ -43,27 +43,27 @@ pub enum PopupPayload {
     ScriptConfirm(Box<crate::state::PendingScriptConfirm>),
     /// workflow 목록의 검색·필터·보기 상태.
     ChildGraph(Box<crate::adapters::ui::surface::child_graph::ChildView>),
-    WorkflowList(Box<super::workflow_list::WorkflowListState>),
+    WorkflowList(Box<super::kinds::workflow_list::WorkflowListState>),
     /// 원격 도구의 탭·양식·조회 상태.
-    RemoteTool(Box<super::remote_tool::UiState>),
+    RemoteTool(Box<super::kinds::remote_tool::UiState>),
     /// 원격 연결에서 고른 프로필·목록·진행 상태.
-    RemoteAttach(Box<super::remote_attach::UiState>),
+    RemoteAttach(Box<super::kinds::remote_attach::UiState>),
     /// 포트 스캐너의 상태 필터 드롭다운에서 고르는 중인 선택.
-    PortScanner(super::port_scanner::OpenStateFilter),
+    PortScanner(super::kinds::port_scanner::OpenStateFilter),
     /// 승인 팝업이 보이는 요청과 그 코멘트.
-    Approval(super::approval::ShownApproval),
+    Approval(super::kinds::approval::ShownApproval),
     /// 명령 팔레트의 검색어와 선택.
     CommandPalette(crate::state::command_palette::PaletteInput),
     /// 저장된 원격 행 연결 팝업의 행과 모양.
-    RemoteRow(super::remote_row::RemoteRowPayload),
+    RemoteRow(super::kinds::remote_row::RemoteRowPayload),
     /// 차례를 기다리는 안내와 맨 앞 안내의 잰 본문 높이.
-    InfoModal(crate::adapters::ui::info_modal::InfoModalQueue),
+    InfoModal(crate::adapters::ui::notices::info_modal::InfoModalQueue),
     /// 이 surface에서 진행 중인 전송 행.
-    TransferProgress(super::transfer::TransferProgress),
+    TransferProgress(super::kinds::transfer::TransferProgress),
     /// 이 범위에서 차례를 기다리는 전송 실패.
-    TransferError(super::transfer::TransferErrorQueue),
+    TransferError(super::kinds::transfer::TransferErrorQueue),
     /// 복원 안내 한 장과 직전 프레임에 잰 높이.
-    RestoreNotice(Box<crate::adapters::ui::restore_notice::NoticePayload>),
+    RestoreNotice(Box<crate::adapters::ui::notices::restore_notice::NoticePayload>),
 }
 
 impl PopupPayload {

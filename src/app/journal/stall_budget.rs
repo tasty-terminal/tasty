@@ -1,6 +1,6 @@
 //! journal 시험의 정체 감지([`StallBudget`])를 저널 애플리케이션 단위로 쓴다.
 
-pub(super) use crate::runtime::journal_product::stall_budget::StallBudget;
+pub(super) use crate::runtime::journaling::journal_product::stall_budget::StallBudget;
 
 use super::JournalApplication;
 

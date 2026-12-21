@@ -55,11 +55,11 @@ impl App {
     /// 창에 붙을 때까지 띄우지 않는다. 오류 알림 항목은 따로 남으므로 안내를 잃지 않는다.
     fn show_restore_notice(
         &mut self,
-        destination: crate::runtime::engine_session::EngineId,
+        destination: crate::runtime::engine::engine_session::EngineId,
         popup: &notices::NoticePopup,
     ) {
         self.next_restore_notice_id = self.next_restore_notice_id.wrapping_add(1);
-        let entry = crate::adapters::ui::restore_notice::RestoreNoticeEntry {
+        let entry = crate::adapters::ui::notices::restore_notice::RestoreNoticeEntry {
             id: self.next_restore_notice_id,
             title: popup.title().to_owned(),
             cause: popup.cause.text().to_owned(),
@@ -68,7 +68,7 @@ impl App {
             body: self.notice_body(popup),
         };
         if let Some(ctx) = crate::app::window_access::engines_mut!(self).resolve(destination) {
-            crate::adapters::ui::restore_notice::push(ctx.state, entry);
+            crate::adapters::ui::notices::restore_notice::push(ctx.state, entry);
         }
     }
 
@@ -119,7 +119,7 @@ fn recovery_targets_the_empty_engine_even_with_another_workspace() {
         app.engines.attach_window(
             WindowId::from(u64::MAX - 1),
             pending,
-            crate::state::focus_node::WindowFocus::new(),
+            crate::state::focusing::focus_node::WindowFocus::new(),
         );
     }
     let (state, session) = crate::state::tests::test_state_from_model(Default::default());
@@ -128,8 +128,11 @@ fn recovery_targets_the_empty_engine_even_with_another_workspace() {
         .insert_pending(session)
         .unwrap_or_else(|_| panic!("unexpected pending engine"));
     let wid = WindowId::from(u64::MAX - 2);
-    app.engines
-        .attach_window(wid, target, crate::state::focus_node::WindowFocus::new());
+    app.engines.attach_window(
+        wid,
+        target,
+        crate::state::focusing::focus_node::WindowFocus::new(),
+    );
     assert_eq!(app.engines.park(wid, state), Some(target));
     app.pending_recovery_notices.push(RecoveryNotice::warning(
         Some(target),

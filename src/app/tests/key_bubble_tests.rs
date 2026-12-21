@@ -24,11 +24,11 @@ use std::sync::Arc;
 
 use winit::keyboard::KeyCode;
 
-use crate::adapters::ui::popup::command_palette::COMMAND_PALETTE_POPUP_ID;
-use crate::adapters::ui::popup::focus::PopupNode;
+use crate::adapters::ui::popup::key_input::focus::PopupNode;
+use crate::adapters::ui::popup::kinds::command_palette::COMMAND_PALETTE_POPUP_ID;
 use crate::plugin::PluginManager;
 use crate::state::MainViewState;
-use crate::state::focus_node::FocusNode;
+use crate::state::focusing::focus_node::FocusNode;
 use rig::{Rig, Step};
 use tasty_host_plugin::manager::CallerStub;
 
@@ -51,7 +51,12 @@ const COMMANDS: [(&str, &str, &str, &str); 4] = [
     ("opener", "global", "ctrl+f11", "viewer"),
 ];
 
-fn fixture(focus: u32) -> (MainViewState, crate::runtime::engine_session::EngineSession) {
+fn fixture(
+    focus: u32,
+) -> (
+    MainViewState,
+    crate::runtime::engine::engine_session::EngineSession,
+) {
     use tasty_core::DomainEvent as E;
     crate::i18n::init("en");
     let mut events = crate::state::tests::two_pane_events();
@@ -89,7 +94,11 @@ fn fixture(focus: u32) -> (MainViewState, crate::runtime::engine_session::Engine
 }
 
 /// `sid` 가 있는 pane 을 고르고 그 탭으로 간다. 포커스를 다시 정규화한다.
-fn select(state: &mut MainViewState, read: &crate::runtime::engine_read::EngineRead<'_>, sid: u32) {
+fn select(
+    state: &mut MainViewState,
+    read: &crate::runtime::engine::engine_read::EngineRead<'_>,
+    sid: u32,
+) {
     let (pane, tab) = match sid {
         S => (10, 0),
         P => (10, 1),
@@ -620,8 +629,8 @@ fn plugin_popup_receives_native_text_edits_once_without_sending_them_to_a_termin
 }
 
 fn open_search_field(rig: &mut Rig) -> crate::adapters::ui::popup::PopupInstanceId {
+    use crate::adapters::ui::chrome::search_bar::SEARCH_BAR_POPUP_ID;
     use crate::adapters::ui::popup::{PopupPayload, PopupScope};
-    use crate::adapters::ui::search_bar::SEARCH_BAR_POPUP_ID;
     rig.state()
         .popups
         .open_request(
@@ -645,7 +654,7 @@ fn focus_popup(rig: &mut Rig, node: PopupNode) {
 #[test]
 #[ignore = "requires the isolated X11 E2E display and a GPU adapter"]
 fn ime_commit_stays_with_the_popup_where_preedit_started() {
-    use crate::adapters::ui::search_bar::SEARCH_BAR_POPUP_ID;
+    use crate::adapters::ui::chrome::search_bar::SEARCH_BAR_POPUP_ID;
     use winit::event::{Ime, WindowEvent};
     let _home = crate::test_support::IsolatedHome::new();
     let mut rig = open_rig(S);

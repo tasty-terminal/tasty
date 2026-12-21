@@ -199,7 +199,7 @@ impl crate::app::App {
     /// 경로를 입력하지 못한 파일은 여기서 결과와 함께 버려져 회수된다.
     fn deliver_saved_paste(
         &mut self,
-        engine: crate::runtime::engine_session::EngineId,
+        engine: crate::runtime::engine::engine_session::EngineId,
         request: &paste::PasteRequest,
         file: paste::SavedFile,
     ) {

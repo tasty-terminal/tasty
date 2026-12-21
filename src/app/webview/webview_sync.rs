@@ -22,8 +22,8 @@ pub(crate) use settings::resolve_webview_settings;
 
 use crate::plugin::PluginManager;
 use crate::plugin_bridge::remote_surface::RemoteSurface;
-use crate::runtime::engine_access::EngineMut;
-use crate::runtime::engine_access::EngineRef;
+use crate::runtime::engine::engine_access::EngineMut;
+use crate::runtime::engine::engine_access::EngineRef;
 use crate::view::MainView;
 use crate::view::main::redraw::{
     MAX_WEBVIEW_CREATE_ATTEMPTS, REVEAL_PENDING_WARN_AFTER, describe_webview_url,
@@ -242,7 +242,7 @@ use collection::collect_html_surfaces;
 /// 허용 직후의 재로드, 사용자 탐색, 에이전트 히스토리 이동, debug 로드 중지를 native webview에 전달한다.
 fn apply_webview_requests(
     view: &mut MainView,
-    engine: &crate::runtime::engine_access::EngineRef<'_>,
+    engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
 ) {
     for (sid, wv) in &view.webviews {
         #[cfg(any(target_os = "linux", target_os = "macos", windows))]
@@ -285,7 +285,7 @@ fn apply_webview_requests(
 /// 사용자 탐색 큐를 먼저, 에이전트 히스토리 큐를 다음에 비운다. 각 큐 안에서는 들어온 순서다.
 fn apply_navigation_queues(
     view: &mut MainView,
-    engine: &crate::runtime::engine_access::EngineRef<'_>,
+    engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
 ) {
     for (sid, nav) in std::mem::take(&mut view.state.webview_user_nav) {
         apply_user_nav(view, engine, sid, nav);
@@ -395,7 +395,7 @@ fn record_webview_failure(
 /// URL scheme이 있으면 페이지를 열고, 없으면 HTML 본문으로 로드한다.
 fn load_initial_url(
     view: &mut MainView,
-    engine: &crate::runtime::engine_access::EngineRef<'_>,
+    engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
     sid: u32,
     wv: &crate::webview::PlatformWebView,
     url: Option<&String>,
@@ -442,7 +442,7 @@ fn note_reveal_pending(view: &mut MainView, pending: &[(u32, crate::webview::Nav
 /// 복구할 방법이 없다. 주소로 연 페이지는 사용자가 이동한 위치를 덮지 않도록 그대로 둔다.
 fn forget_ended_host_documents(
     view: &mut MainView,
-    engine: &crate::runtime::engine_access::EngineRef<'_>,
+    engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
 ) {
     let ended: Vec<u32> = view
         .webviews
@@ -464,7 +464,7 @@ fn forget_ended_host_documents(
 
 fn resync_webview_urls(
     view: &mut MainView,
-    engine: &crate::runtime::engine_access::EngineRef<'_>,
+    engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
     all_html_ids: &[u32],
 ) {
     forget_ended_host_documents(view, engine);
@@ -531,7 +531,7 @@ fn page_input_yields_to_band(_view: &MainView, _sid: u32) -> bool {
 /// updates bounds and visibility based on active workspace/tab.
 fn sync_webviews(
     view: &mut MainView,
-    engine: &crate::runtime::engine_access::EngineRef<'_>,
+    engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
     mut plugin_manager: Option<&mut PluginManager>,
     proofs: &super::super::webview::html_runtime::NavigationProofs,
 ) {
@@ -734,7 +734,7 @@ fn sync_webviews(
         let under_toast = hidden_under_toast(active_physical.get(sid), &cover_rects, || {
             wv.receives_keyboard_input()
         });
-        let wants_reveal = crate::state::webview_overlay::reveal_wanted(
+        let wants_reveal = crate::state::pointer::webview_overlay::reveal_wanted(
             overlay_mode,
             overlay_open,
             active_html.contains_key(sid),
@@ -945,7 +945,7 @@ fn find_remote_surface<'e>(
 /// Find the URL for an Html panel by surface ID.
 fn find_webview_url(
     view: &MainView,
-    engine: &crate::runtime::engine_access::EngineRef<'_>,
+    engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
     surface_id: u32,
 ) -> Option<String> {
     find_surface_anywhere(view, engine, surface_id)?
@@ -965,7 +965,7 @@ fn message_owner<'e>(
 
 fn note_host_webview_load(
     view: &MainView,
-    engine: &crate::runtime::engine_access::EngineRef<'_>,
+    engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
     sid: u32,
 ) {
     if let Some(rs) = find_remote_surface(view, engine, sid) {
@@ -979,7 +979,7 @@ fn note_host_webview_load(
 
 fn update_html_script_banners(
     view: &mut MainView,
-    engine: &crate::runtime::engine_access::EngineRef<'_>,
+    engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
     all_html_ids: &[u32],
 ) {
     note_user_selection(view, engine);
@@ -998,7 +998,10 @@ fn update_html_script_banners(
     view.html_script_phases = phases;
 }
 
-fn note_user_selection(view: &mut MainView, engine: &crate::runtime::engine_access::EngineRef<'_>) {
+fn note_user_selection(
+    view: &mut MainView,
+    engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
+) {
     let focused = view.state.focused_surface_id(engine);
     let selected = match view.html_script_seen_focus.replace(focused) {
         Some(prev) if prev != focused => focused,
@@ -1015,7 +1018,7 @@ fn note_user_selection(view: &mut MainView, engine: &crate::runtime::engine_acce
 
 fn update_html_script_banner(
     view: &MainView,
-    engine: &crate::runtime::engine_access::EngineRef<'_>,
+    engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
     sid: u32,
 ) -> Option<BannerPhase> {
     let rs = find_remote_surface(view, engine, sid).filter(|rs| rs.capabilities.script_gate)?;
@@ -1062,10 +1065,10 @@ fn covered_by_any(
 mod toast_cover_tests {
     use super::{covered_by_any, hidden_under_toast};
     use crate::model::{PhysicalPx, PhysicalRect};
-    use crate::state::webview_overlay::OverlayMode;
+    use crate::state::pointer::webview_overlay::OverlayMode;
 
     fn reveal_wanted(overlay_open: bool, active: bool, under_toast: bool) -> bool {
-        crate::state::webview_overlay::reveal_wanted(
+        crate::state::pointer::webview_overlay::reveal_wanted(
             OverlayMode::Hide,
             overlay_open,
             active,
@@ -1136,14 +1139,14 @@ mod toast_cover_tests {
         let observed = hidden_under_toast(Some(&page), &cover, || holds.get());
         // W2 회수(`release_webview_key_focus`)가 이 관측 뒤에 L 의 OS 키 포커스를 놓는다.
         holds.set(false);
-        assert!(crate::state::webview_overlay::reveal_wanted(
+        assert!(crate::state::pointer::webview_overlay::reveal_wanted(
             OverlayMode::Opaque,
             true,
             true,
             observed
         ));
         let next = hidden_under_toast(Some(&page), &cover, || holds.get());
-        assert!(!crate::state::webview_overlay::reveal_wanted(
+        assert!(!crate::state::pointer::webview_overlay::reveal_wanted(
             OverlayMode::Opaque,
             true,
             true,
@@ -1183,10 +1186,10 @@ mod toast_cover_tests {
     #[test]
     fn the_toast_rule_holds_in_every_overlay_mode() {
         for mode in [OverlayMode::Opaque, OverlayMode::Transparent] {
-            assert!(!crate::state::webview_overlay::reveal_wanted(
+            assert!(!crate::state::pointer::webview_overlay::reveal_wanted(
                 mode, true, true, true
             ));
-            assert!(!crate::state::webview_overlay::reveal_wanted(
+            assert!(!crate::state::pointer::webview_overlay::reveal_wanted(
                 mode, false, true, true
             ));
         }

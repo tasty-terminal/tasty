@@ -5,7 +5,7 @@ use crate::file::format::{DetectorId, DetectorInfo};
 use crate::i18n::t;
 
 use super::draw_intro_block;
-use crate::adapters::ui::icons;
+use crate::adapters::ui::chrome::icons;
 use tasty_ui_widgets::{
     Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Input, TagVariant, Tooltip,
     tooltip_hover_delay_elapsed, vspace,

@@ -3,7 +3,7 @@ use super::{PLUGIN, manager};
 use crate::app::App;
 use crate::app::attach::auto_attach::test_rig::{ROW, app_with_saved_row, event_loop};
 use crate::app::journal::PopupPublication;
-use crate::runtime::engine_session::EngineId;
+use crate::runtime::engine::engine_session::EngineId;
 use std::sync::Arc;
 use tasty_host_plugin::manager::CallerStub;
 use winit::event_loop::EventLoop;
@@ -157,8 +157,8 @@ fn a_journal_poll_restores_scopes_and_distinguishes_acked_from_failed_removals()
 fn a_removed_row_defers_its_picker_to_the_orphan_pass_and_cancels_a_surviving_picker_at_once() {
     use crate::adapters::ui::popup::{
         PopupCloseReason, PopupScope,
-        file_picker::{FILE_PICKER_POPUP_ID, instances},
-        focus::PopupNode,
+        key_input::focus::PopupNode,
+        kinds::file_picker::{FILE_PICKER_POPUP_ID, instances},
     };
     if crate::test_support::rerun_alone(
         module_path!(),

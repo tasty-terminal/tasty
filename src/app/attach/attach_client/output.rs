@@ -49,8 +49,8 @@ use super::user_waits;
 use crate::app::App;
 use crate::app::window_access::engines_mut;
 use crate::ipc::stream::StreamTag;
-use crate::runtime::engine_access::EngineMut;
-use crate::runtime::engine_session::EngineId;
+use crate::runtime::engine::engine_access::EngineMut;
+use crate::runtime::engine::engine_session::EngineId;
 use crate::state::navigation::SelectionScratch;
 use crate::view::ui::View as _;
 use apply_event::apply_one_mirror_event;
@@ -541,8 +541,8 @@ fn apply_mirror_events(
             });
             if let Err(error) = admission {
                 if matches!(
-                    error.downcast_ref::<crate::runtime::id_reservations::ReservationError>(),
-                    Some(crate::runtime::id_reservations::ReservationError::Pending)
+                    error.downcast_ref::<crate::runtime::journaling::id_reservations::ReservationError>(),
+                    Some(crate::runtime::journaling::id_reservations::ReservationError::Pending)
                 ) {
                     let mut tail = vec![ev];
                     tail.extend(remaining);

@@ -2,10 +2,10 @@
 
 #![cfg(debug_assertions)]
 
-use crate::runtime::engine_access::EngineMut;
+use crate::runtime::engine::engine_access::EngineMut;
 use serde_json::json;
 
-use crate::adapters::ui::tools_menu::ToolRun;
+use crate::adapters::ui::menus::tools_menu::ToolRun;
 use crate::plugin::manifest::ToolAction;
 use crate::plugin::tool_registry::ToolSource;
 use crate::state::RequestContext;
@@ -76,12 +76,19 @@ pub fn handle_invoke(
             window_id.clone(),
             params["origin"] == "user",
         ));
-        crate::adapters::ui::tools_menu::note_plugin_tool(state, &item);
+        crate::adapters::ui::menus::tools_menu::note_plugin_tool(state, &item);
         return JsonRpcResponse::success(id, json!({"invoked":key}));
     }
     let read = engine.read();
     let target = state.command_target(&read);
-    match crate::adapters::ui::tools_menu::run_tool(state, &read, &item, &target, None, |_| {}) {
+    match crate::adapters::ui::menus::tools_menu::run_tool(
+        state,
+        &read,
+        &item,
+        &target,
+        None,
+        |_| {},
+    ) {
         Err(blocked) => JsonRpcResponse::error(
             id,
             -32602,
@@ -144,7 +151,7 @@ mod tests {
     /// 팔레트로 A 를 고른 뒤 debug.tool.invoke 로 B 를 넣으면 같은 초안에서 A, B 순서로 실행한다.
     #[test]
     fn a_palette_command_then_a_debug_tool_run_in_input_order() {
-        use crate::adapters::ui::popup::command_palette::enabled_tests as palette;
+        use crate::adapters::ui::popup::kinds::command_palette::enabled_tests as palette;
         let (mut state, mut session) = palette::palette_with_popup_command();
         state.tool_registry.set_plugin_items(vec![ToolItem {
             source: ToolSource::Plugin {
@@ -170,7 +177,7 @@ mod tests {
         assert!(response.error.is_none(), "{:?}", response.error);
         let read = engine.read();
         crate::state::attach_pending::deferred::settle_first_created(&mut state, &read, anchor);
-        crate::adapters::ui::tools_menu::run_deferred_tools(&mut state, &read);
+        crate::adapters::ui::menus::tools_menu::run_deferred_tools(&mut state, &read);
         let order: Vec<_> = state
             .pending_popup_opens
             .iter()

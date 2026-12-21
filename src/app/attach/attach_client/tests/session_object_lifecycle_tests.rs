@@ -13,8 +13,8 @@ use super::tests::{
 };
 use crate::app::App;
 use crate::app::attach::auto_attach::test_rig::{ROW, binding, event_loop};
-use crate::runtime::engine_access::EngineMut;
-use crate::runtime::engine_session::EngineId;
+use crate::runtime::engine::engine_access::EngineMut;
+use crate::runtime::engine::engine_session::EngineId;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use tasty_remote::client_session::{MirrorStructureIds, SessionState};
 use winit::window::WindowId;
@@ -73,7 +73,7 @@ fn mirror_objects_follow_the_map_through_disconnect_reconnect_and_cleanup() {
         app.engines.attach_window(
             WindowId::from(u64::MAX - 1),
             pending,
-            crate::state::focus_node::WindowFocus::new(),
+            crate::state::focusing::focus_node::WindowFocus::new(),
         );
     }
 
@@ -122,7 +122,7 @@ fn mirror_objects_follow_the_map_through_disconnect_reconnect_and_cleanup() {
     app.engines.attach_window(
         WindowId::from(u64::MAX - 2),
         id,
-        crate::state::focus_node::WindowFocus::new(),
+        crate::state::focusing::focus_node::WindowFocus::new(),
     );
     // 창 View 없이 engine을 다루도록 park한다. 세션 정리는 제품의 parked 경로로 그 workspace를 찾는다.
     let (state, _) = crate::state::tests::test_state();

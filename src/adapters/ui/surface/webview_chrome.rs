@@ -6,7 +6,7 @@
 use tasty_type_appearance::theme::Theme;
 use tasty_ui_widgets::WebviewPageState;
 
-use crate::state::surface_focus::FocusMark;
+use crate::state::focusing::surface_focus::FocusMark;
 use crate::theme;
 use crate::webview::NavState;
 
@@ -100,7 +100,7 @@ fn page_state<'a>(
 #[cfg(test)]
 mod tests {
     use super::{WebviewTile, chrome_caption};
-    use crate::state::surface_focus::FocusMark;
+    use crate::state::focusing::surface_focus::FocusMark;
     use tasty_type_appearance::theme::Theme;
 
     fn latte() -> Theme {

@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use crate::adapters::ipc::handler::pipeline::params::{self, p_try};
-use crate::runtime::engine_access::EngineMut;
+use crate::runtime::engine::engine_access::EngineMut;
 use serde_json::{Value, json};
 
 use crate::app::services::AppServices;

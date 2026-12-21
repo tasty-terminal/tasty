@@ -3,7 +3,7 @@
 //! Explicit GUI/debug routes run separately after the engine phase.
 
 #[cfg(feature = "gui")]
-use crate::runtime::engine_access::EngineRef;
+use crate::runtime::engine::engine_access::EngineRef;
 
 use crate::core::CoreState;
 use crate::intent::DispatchedIntent;
@@ -75,7 +75,7 @@ impl IntentOutbox {
     #[cfg(feature = "gui")]
     pub(super) fn apply_terminal_marks(
         &mut self,
-        engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+        engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>,
     ) {
         self.0.retain(|effect| {
             if let EffectBody::Domain(intent) = &effect.body

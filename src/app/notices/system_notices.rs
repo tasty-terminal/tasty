@@ -2,7 +2,7 @@
 
 use super::super::App;
 use crate::app::dispatch_domain::DispatchSource;
-use crate::runtime::engine_session::EngineId;
+use crate::runtime::engine::engine_session::EngineId;
 
 impl App {
     /// surface를 지정한 알림은 그 surface의 workspace가 받는다. 나머지와 surface가 사라진 알림은

@@ -357,7 +357,7 @@ fn a_child_of_an_expanded_parent_expands_and_folds_with_it() {
     let child = mgr
         .open_request(
             &OpenRequest {
-                parent: Some(crate::adapters::ui::popup::focus::PopupNode::Host(parent)),
+                parent: Some(crate::adapters::ui::popup::key_input::focus::PopupNode::Host(parent)),
                 ..OpenRequest::new(CHILD, PopupScope::Surface(R)).focused()
             },
             true,
@@ -367,7 +367,7 @@ fn a_child_of_an_expanded_parent_expands_and_folds_with_it() {
     assert!(mgr.instance(child).unwrap().expanded());
     assert!(mgr.refold(child));
     let (_, drawn) = frame(&mut mgr, &ctx, 200.0, vec![]);
-    let hidden = crate::adapters::ui::popup::focus::PopupNode::Host(child);
+    let hidden = crate::adapters::ui::popup::key_input::focus::PopupNode::Host(child);
     assert!(mgr.instance(child).unwrap().box_rect().is_none());
     assert!(!drawn.covers.iter().chain(&drawn.hit_rects).any(|region| {
         region
@@ -396,7 +396,7 @@ fn a_child_too_big_for_a_fitting_parent_folds_alone() {
     let child = mgr
         .open_request(
             &OpenRequest {
-                parent: Some(crate::adapters::ui::popup::focus::PopupNode::Host(parent)),
+                parent: Some(crate::adapters::ui::popup::key_input::focus::PopupNode::Host(parent)),
                 ..OpenRequest::new(CHILD, PopupScope::Surface(R)).focused()
             },
             true,

@@ -12,7 +12,7 @@ const SURFACE_HOLDER: u32 = 5;
 
 fn scene() -> (
     crate::state::RequestContext,
-    crate::runtime::engine_session::EngineSession,
+    crate::runtime::engine::engine_session::EngineSession,
 ) {
     use tasty_core::{DomainEvent as E, SurfaceSpec};
     let mut events = vec![E::CategoryCreated {
@@ -64,7 +64,7 @@ fn scene() -> (
 
 fn call(
     state: &mut crate::state::RequestContext,
-    session: &mut crate::runtime::engine_session::EngineSession,
+    session: &mut crate::runtime::engine::engine_session::EngineSession,
     method: &str,
 ) -> JsonRpcResponse {
     let mut core = super::super::super::cli_entry_tests::test_core_builder()
@@ -92,7 +92,7 @@ fn call(
 
 fn overview(
     state: &mut crate::state::RequestContext,
-    session: &mut crate::runtime::engine_session::EngineSession,
+    session: &mut crate::runtime::engine::engine_session::EngineSession,
 ) -> WorkspaceOverview {
     let resp = call(state, session, "workspace.overview");
     let result = resp

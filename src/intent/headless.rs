@@ -12,7 +12,7 @@ use crate::core::AttentionKind;
 #[cfg(test)]
 use crate::core::CoreState;
 use crate::intent::{DispatchedIntent, Intent};
-use crate::runtime::engine_access::EngineMut;
+use crate::runtime::engine::engine_access::EngineMut;
 use crate::state::RequestContext;
 
 /// 한 번에 처리할 묶음 수. 처리 중 명령이 계속 추가돼도 루프를 빠져나올 수 있게 한다.
@@ -428,7 +428,7 @@ mod tests {
     fn fixture() -> (
         AppServices,
         RequestContext,
-        crate::runtime::engine_session::EngineSession,
+        crate::runtime::engine::engine_session::EngineSession,
         u32,
     ) {
         let (state, mut engine_session) = crate::state::tests::test_state();

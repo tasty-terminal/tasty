@@ -17,7 +17,7 @@ impl MirrorAttempts {
     pub(crate) fn rebind_row(
         &mut self,
         row: u32,
-        source: crate::runtime::engine_session::EngineId,
+        source: crate::runtime::engine::engine_session::EngineId,
         target: &PendingMirrorInstall,
     ) {
         for p in self
@@ -180,7 +180,7 @@ mod tests {
     use super::*;
 
     fn target(
-        engine: crate::runtime::engine_session::EngineId,
+        engine: crate::runtime::engine::engine_session::EngineId,
         row: Option<u32>,
     ) -> PendingMirrorInstall {
         PendingMirrorInstall {

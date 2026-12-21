@@ -21,7 +21,7 @@ fn controls(rx: &tasty_ipc::stream_hub::SinkReceiver) -> Vec<(String, Option<u64
 }
 
 /// Busy 타이머가 한 번 돌 때 서버가 하는 상태 전송.
-fn busy_tick(session: &mut crate::runtime::engine_session::EngineSession, hub: &StreamHub) {
+fn busy_tick(session: &mut crate::runtime::engine::engine_session::EngineSession, hub: &StreamHub) {
     let mut engine = session.borrow_mut();
     engine.forward_busy_activity(hub);
     engine.forward_attention(hub);

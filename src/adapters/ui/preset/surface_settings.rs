@@ -12,9 +12,11 @@ use tasty_type_appearance::theme::Theme;
 use tasty_ui_widgets::tokens::STRUCT_GAP_3;
 use tasty_ui_widgets::{Button, ButtonVariant, Input, SelectOption, select_by_id};
 
-use crate::adapters::ui::icons;
+use crate::adapters::ui::chrome::icons;
 use crate::i18n::{t, t_fmt};
-use crate::runtime::surface_registry::{PresetFieldInput, PresetFieldSpec, PresetFieldTarget};
+use crate::runtime::surfaces::surface_registry::{
+    PresetFieldInput, PresetFieldSpec, PresetFieldTarget,
+};
 
 use super::demo_layout::{KindCatalog, LeafDraft, LeafLocation};
 

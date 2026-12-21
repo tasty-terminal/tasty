@@ -13,8 +13,8 @@ mod sub_events;
 pub(crate) enum Request {
     New,
     PopOut(tasty_core::EntityId),
-    Open(crate::runtime::layout_stream::DisplayId),
-    Delete(crate::runtime::layout_stream::DisplayId),
+    Open(crate::runtime::journaling::layout_stream::DisplayId),
+    Delete(crate::runtime::journaling::layout_stream::DisplayId),
 }
 
 #[cfg(feature = "gui")]

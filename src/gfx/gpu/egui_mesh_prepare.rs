@@ -99,7 +99,7 @@ impl MeshShapes {
     }
 
     /// 포커스 띠가 비울 본문. [`composed_body`]가 합성하지 않는 경우를 뺀다.
-    fn composed(&self) -> Option<crate::adapters::ui::surface_focus_edge::ComposedPopup> {
+    fn composed(&self) -> Option<crate::adapters::ui::overlays::surface_focus_edge::ComposedPopup> {
         composed_body(self.has_content, self.ppp, &self.primitives)
     }
 
@@ -609,7 +609,7 @@ fn composed_body(
     has_content: bool,
     ppp: f32,
     primitives: &[ClippedPrimitive],
-) -> Option<crate::adapters::ui::surface_focus_edge::ComposedPopup> {
+) -> Option<crate::adapters::ui::overlays::surface_focus_edge::ComposedPopup> {
     if !has_content || ppp <= 0.0 {
         return None;
     }
@@ -619,7 +619,7 @@ fn composed_body(
         .filter(|r| r.is_positive())
         .collect();
     (!clips.is_empty())
-        .then_some(crate::adapters::ui::surface_focus_edge::ComposedPopup { ppp, clips })
+        .then_some(crate::adapters::ui::overlays::surface_focus_edge::ComposedPopup { ppp, clips })
 }
 
 impl GpuState {
@@ -628,7 +628,7 @@ impl GpuState {
     /// primitive 없음)은 넣지 않는다. 포커스 띠가 host 팝업 아래에서 이 영역만 비운다.
     pub(super) fn composed_popups(
         &self,
-    ) -> HashMap<u64, crate::adapters::ui::surface_focus_edge::ComposedPopup> {
+    ) -> HashMap<u64, crate::adapters::ui::overlays::surface_focus_edge::ComposedPopup> {
         self.egui_mesh_popup_targets
             .iter()
             .filter_map(|(iid, t)| t.shapes.composed().map(|body| (*iid, body)))
@@ -1411,7 +1411,7 @@ mod tests {
     /// 필요해 이 시험 밖이다.
     #[test]
     fn the_edge_hole_and_the_composite_clip_match_in_each_frame() {
-        use crate::adapters::ui::surface_focus_edge::composited_bodies;
+        use crate::adapters::ui::overlays::surface_focus_edge::composited_bodies;
         let ppp = 1.75;
         // 논리 (120, 40)에 놓인 100x100 팝업.
         let region = PhysicalRect {

@@ -2,7 +2,7 @@
 use objc2::DefinedClass;
 
 use super::PlatformWebView;
-use crate::state::webview_overlay::{OverlayMode, OverlayPaintSource};
+use crate::state::pointer::webview_overlay::{OverlayMode, OverlayPaintSource};
 use crate::webview::overlay::{OverlayApplyError, OverlayRequest, WebViewOverlayBackend};
 
 /// 불투명 모드는 팝업 상자를 layer mask 구멍으로 빼 주 표면이 그린 팝업을 보인다(그림 위치 주 표면). 투명

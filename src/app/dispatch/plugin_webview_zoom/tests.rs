@@ -12,7 +12,7 @@ fn markdown_session(
     sid: u32,
 ) -> (
     crate::state::MainViewState,
-    crate::runtime::engine_session::EngineSession,
+    crate::runtime::engine::engine_session::EngineSession,
 ) {
     use tasty_core::{DomainEvent as E, SurfaceSpec};
     let events = vec![
@@ -56,7 +56,7 @@ fn markdown_session(
 
 fn attach(
     reg: &mut EngineRegistry,
-    session: crate::runtime::engine_session::EngineSession,
+    session: crate::runtime::engine::engine_session::EngineSession,
     wid: u64,
 ) {
     let id = reg
@@ -65,7 +65,7 @@ fn attach(
     reg.attach_window(
         WindowId::from(wid),
         id,
-        crate::state::focus_node::WindowFocus::new(),
+        crate::state::focusing::focus_node::WindowFocus::new(),
     );
 }
 
@@ -103,7 +103,7 @@ fn a_parked_surface_records_the_value_and_uses_it_after_resuming() {
     reg.attach_window(
         WindowId::from(5),
         id,
-        crate::state::focus_node::WindowFocus::new(),
+        crate::state::focusing::focus_node::WindowFocus::new(),
     );
     let engine = reg
         .window_engine(WindowId::from(5))

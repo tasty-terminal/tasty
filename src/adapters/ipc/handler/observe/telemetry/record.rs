@@ -70,7 +70,7 @@ fn store_events(
 pub fn handle_record(
     core: &mut AppServices,
     window: &mut dyn crate::ipc::window_port::IpcWindow,
-    engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+    engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>,
     caller: &CallerContext,
     id: Value,
     params: &Value,
@@ -103,7 +103,7 @@ pub fn handle_record(
 pub fn handle_record_batch(
     core: &mut AppServices,
     window: &mut dyn crate::ipc::window_port::IpcWindow,
-    engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+    engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>,
     caller: &CallerContext,
     id: Value,
     params: &Value,

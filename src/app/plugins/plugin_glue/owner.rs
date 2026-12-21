@@ -2,7 +2,7 @@
 //! 저널의 원래 kind와 id는 유지하고 실행 객체만 교체한다.
 use crate::app::App;
 use crate::model::{DeferredPlugin, EmptyCause, EmptyReason, EmptySurface};
-use crate::runtime::engine_session::EngineSession;
+use crate::runtime::engine::engine_session::EngineSession;
 use crate::view::ui::View as _;
 
 fn replace(session: &mut EngineSession, id: u32, surface: Box<dyn crate::model::Surface>) {
@@ -173,7 +173,7 @@ impl App {
     /// 플러그인을 부르지 않는 정리만 한다. 플러그인 창과 자식이 열린 팝업은 남으므로 멈춘 소유자 목록을 비우지 않고,
     /// `drain_stopped_owners`가 나중에 나머지를 정리할 수 있게 둔다. 다시 불러도 이미 치운 화면은 그리지 않는다.
     pub(crate) fn clear_stopped_owners_while_halted(&mut self) {
-        use crate::adapters::ui::popup::focus::PopupNode;
+        use crate::adapters::ui::popup::key_input::focus::PopupNode;
         use tasty_plugin_protocol::BannerCloseReason;
         let Some(manager) = self.plugin_manager.as_mut() else {
             return;

@@ -344,7 +344,7 @@ fn an_explicit_reconnect_after_a_stopped_loss_fails_as_an_ordinary_reconnect() {
 /// 구조 변경은 예약을 기다린다.
 fn park_the_rows_with_a_delta_waiting_for_ids(
     app: &mut App,
-) -> crate::runtime::engine_session::EngineId {
+) -> crate::runtime::engine::engine_session::EngineId {
     let (state, _) = crate::state::tests::test_state();
     let engine = app
         .engines
@@ -393,7 +393,7 @@ fn park_the_rows_with_a_delta_waiting_for_ids(
 /// 재연결 중, 멈춤 남음). ID 를 공급한 뒤 둘째 회차: 구조 변경이 적용되고 정한 멈춤이 끊긴 행으로 끝낸다.
 fn assert_the_stop_waits_one_round_for_the_ids(
     app: &mut App,
-    engine: crate::runtime::engine_session::EngineId,
+    engine: crate::runtime::engine::engine_session::EngineId,
 ) {
     app.apply_attach_client_output();
     assert!(

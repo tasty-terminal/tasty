@@ -15,10 +15,10 @@ use tasty_event_store::{
 use tasty_model::WorkspaceId;
 
 use super::common::{JOURNAL, db_path};
-use crate::runtime::command_executor::{
+use crate::runtime::journaling::command_executor::{
     ExecError, Executed, Executor, JournalDecider, MAX_DECIDE_ATTEMPTS, Request, Source,
 };
-use crate::runtime::journal;
+use crate::runtime::journaling::journal;
 
 #[derive(Debug, Clone, PartialEq)]
 enum Cmd {
@@ -160,22 +160,24 @@ impl JournalDecider for Fake {
         _state: &JournalModel,
         _command: &Cmd,
         decision: &Decision<DomainEvent, NewEffect>,
-    ) -> Result<crate::runtime::command_executor::CommandRecordPlan, String> {
+    ) -> Result<crate::runtime::journaling::command_executor::CommandRecordPlan, String> {
         let pending = !decision.effects.is_empty();
-        Ok(crate::runtime::command_executor::CommandRecordPlan {
-            status: if pending {
-                tasty_event_store::CommandStatus::InProgress
-            } else {
-                tasty_event_store::CommandStatus::Completed
+        Ok(
+            crate::runtime::journaling::command_executor::CommandRecordPlan {
+                status: if pending {
+                    tasty_event_store::CommandStatus::InProgress
+                } else {
+                    tasty_event_store::CommandStatus::Completed
+                },
+                response: if pending {
+                    None
+                } else {
+                    Some(decision.response.clone())
+                },
+                command_updates: Vec::new(),
+                effect_transitions: Vec::new(),
             },
-            response: if pending {
-                None
-            } else {
-                Some(decision.response.clone())
-            },
-            command_updates: Vec::new(),
-            effect_transitions: Vec::new(),
-        })
+        )
     }
 
     fn encode(&self, event: &DomainEvent) -> Result<OpaquePayload, String> {

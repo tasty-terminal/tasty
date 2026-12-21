@@ -46,7 +46,7 @@ impl LayoutContext {
 /// 현재 상태와 레이아웃으로 팝업·토스트·배너가 공유할 영역 정보를 만든다.
 pub(crate) fn build_layout_context(
     state: &crate::state::MainViewState,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     pane_rects: &[(u32, crate::model::PhysicalRect)],
     terminal_rect: crate::model::PhysicalRect,
     scale_factor: f32,
@@ -142,7 +142,7 @@ mod held_scopes {
             width: PhysicalPx(1240.),
             height: PhysicalPx(860.),
         };
-        let layout = |engine: &crate::runtime::engine_session::EngineSession| {
+        let layout = |engine: &crate::runtime::engine::engine_session::EngineSession| {
             let read = engine.read();
             let panes = state.pane_rects(&read, state.active_workspace(&read), bounds, 1.);
             build_layout_context(&state, &read, &panes, bounds, 1.)

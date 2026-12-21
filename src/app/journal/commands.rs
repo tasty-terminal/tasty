@@ -32,8 +32,8 @@ mod workspace;
 
 use super::*;
 use crate::ipc::protocol::{JsonRpcRequest, JsonRpcResponse};
-use crate::runtime::journal_product::JournalError;
-use crate::runtime::journal_product::{Admission, ResponsePlan, StreamCommand};
+use crate::runtime::journaling::journal_product::JournalError;
+use crate::runtime::journaling::journal_product::{Admission, ResponsePlan, StreamCommand};
 use std::sync::mpsc::SyncSender;
 
 const MAX_PENDING: usize = 64;
@@ -74,7 +74,10 @@ pub(crate) struct IntentViewContinuation {
     #[cfg(feature = "gui")]
     pub(crate) tutorial_preparation: Option<std::sync::Weak<()>>,
     #[cfg(feature = "gui")]
-    pub(crate) tutorial_surface: Option<(u32, crate::runtime::surface_binding::SurfaceBinding)>,
+    pub(crate) tutorial_surface: Option<(
+        u32,
+        crate::runtime::surfaces::surface_binding::SurfaceBinding,
+    )>,
 }
 
 #[cfg(feature = "gui")]
@@ -457,7 +460,7 @@ impl JournalApplication {
         let bytes = serde_json::to_vec(request)
             .expect("JSON request serializes")
             .len()
-            + crate::runtime::journal_product::request_size(&work)
+            + crate::runtime::journaling::journal_product::request_size(&work)
             + reply_weight(&reply);
         let held: usize = self
             .commands
@@ -554,11 +557,11 @@ impl JournalApplication {
                     pending.in_flight = true;
                     self.command_submissions.record(*ticket, kind);
                 }
-                Err((crate::runtime::journal_product::SubmitError::Busy, request)) => {
+                Err((crate::runtime::journaling::journal_product::SubmitError::Busy, request)) => {
                     pending.queued = Some(request.work);
                     break;
                 }
-                Err((crate::runtime::journal_product::SubmitError::TooLarge, _)) => {
+                Err((crate::runtime::journaling::journal_product::SubmitError::TooLarge, _)) => {
                     if pending.admitted {
                         pending.queued = Some(Work::CancelAdmission);
                     } else {
@@ -1013,7 +1016,7 @@ fn pending_weight(pending: &Pending) -> usize {
                     pending
                         .queued
                         .as_ref()
-                        .map_or(0, crate::runtime::journal_product::request_size),
+                        .map_or(0, crate::runtime::journaling::journal_product::request_size),
                 )
                 .saturating_add(pending.fixed.as_ref().map_or(0, |commands| {
                     serde_json::to_vec(commands)

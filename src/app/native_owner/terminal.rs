@@ -4,7 +4,7 @@
 use super::{Domain, DomainWake};
 use crate::app::command::CoreEvent;
 use crate::app::engine_registry::SessionOutput;
-use crate::runtime::engine_session::EngineId;
+use crate::runtime::engine::engine_session::EngineId;
 use std::collections::VecDeque;
 use std::sync::Mutex;
 

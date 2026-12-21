@@ -308,8 +308,8 @@ mod runs {
         Issue, PasteMode, PasteRejection, StartPaste, TicketEnd, TicketOutcome, issue_into,
     };
     use crate::app::screenshot::screenshot_queue::{ItemId, ItemOpError, Place, QueueEvent};
-    use crate::runtime::engine_session::EngineSession;
-    use crate::runtime::surface_binding::SurfaceBinding;
+    use crate::runtime::engine::engine_session::EngineSession;
+    use crate::runtime::surfaces::surface_binding::SurfaceBinding;
     use std::sync::mpsc;
     use tasty_utils::local_path::LocalPathExt as _;
 

@@ -1,6 +1,6 @@
 //! Capture both endpoints before a close can remove their relationship.
 use crate::app::App;
-use crate::runtime::engine_session::EngineId;
+use crate::runtime::engine::engine_session::EngineId;
 use crate::state::display::pins::Selection;
 use std::time::{Duration, Instant};
 use tasty_plugin_protocol::events::payloads::{RelayDirection, RelayEvent, WindowRelayed};

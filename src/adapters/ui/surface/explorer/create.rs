@@ -345,9 +345,9 @@ pub(super) fn name_row(
         return;
     };
     let glyph = if create.folder {
-        crate::adapters::ui::icons::FOLDER
+        crate::adapters::ui::chrome::icons::FOLDER
     } else {
-        crate::adapters::ui::icons::FILE
+        crate::adapters::ui::chrome::icons::FILE
     };
     let before = create.edit.buf.clone();
     let first_frame = create.edit.initial_selection.is_some();

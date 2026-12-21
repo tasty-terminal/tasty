@@ -3,7 +3,7 @@
 #![cfg(debug_assertions)]
 
 use super::super::pipeline::params::{self, p_try};
-use crate::runtime::engine_access::EngineMut;
+use crate::runtime::engine::engine_access::EngineMut;
 use serde_json::json;
 
 use crate::state::RequestContext;
@@ -12,7 +12,7 @@ use tasty_ipc::protocol::JsonRpcResponse;
 use super::super::require_surface_id;
 
 pub(in super::super) fn require_input_simulation(
-    engine: &crate::runtime::engine_access::EngineRef<'_>,
+    engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
     id: &serde_json::Value,
 ) -> Result<(), JsonRpcResponse> {
     if !engine.runtime.input_simulation_enabled {
@@ -232,7 +232,7 @@ pub(in super::super) fn handle_debug_host_popup_close(
 #[cfg(all(debug_assertions, feature = "gui"))]
 pub(in super::super) fn handle_debug_modhint_hold(
     state: &mut RequestContext,
-    engine: &crate::runtime::engine_access::EngineRef<'_>,
+    engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
     id: serde_json::Value,
     params: &serde_json::Value,
 ) -> JsonRpcResponse {
@@ -251,7 +251,7 @@ pub(in super::super) fn handle_debug_modhint_hold(
     }
     let theme = crate::theme::theme();
     let reduced_motion = engine.runtime.settings.accessibility.reduced_motion;
-    let dump = crate::adapters::ui::modifier_hint_overlay::debug_state_json(
+    let dump = crate::adapters::ui::overlays::modifier_hint_overlay::debug_state_json(
         &state.modifier_hint,
         &engine.runtime.settings,
         &theme,
@@ -264,12 +264,12 @@ pub(in super::super) fn handle_debug_modhint_hold(
 #[cfg(all(debug_assertions, feature = "gui"))]
 pub(in super::super) fn handle_debug_modhint_state(
     state: &RequestContext,
-    engine: &crate::runtime::engine_access::EngineRef<'_>,
+    engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
     id: serde_json::Value,
 ) -> JsonRpcResponse {
     let theme = crate::theme::theme();
     let reduced_motion = engine.runtime.settings.accessibility.reduced_motion;
-    let dump = crate::adapters::ui::modifier_hint_overlay::debug_state_json(
+    let dump = crate::adapters::ui::overlays::modifier_hint_overlay::debug_state_json(
         &state.modifier_hint,
         &engine.runtime.settings,
         &theme,
@@ -286,7 +286,7 @@ pub(in super::super) fn handle_debug_banner_list(
     state: &RequestContext,
     id: serde_json::Value,
 ) -> JsonRpcResponse {
-    let defs: Vec<_> = crate::adapters::ui::banner::defs::all_defs()
+    let defs: Vec<_> = crate::adapters::ui::notices::banner::defs::all_defs()
         .iter()
         .map(|def| {
             json!({
@@ -300,10 +300,10 @@ pub(in super::super) fn handle_debug_banner_list(
         .banners
         .shown_banners()
         .map(|b| {
-            let identity = |entry:&crate::adapters::ui::banner::BannerInstance| {
+            let identity = |entry:&crate::adapters::ui::notices::banner::BannerInstance| {
                 let instance_id=entry.instance_id.0;
                 match &entry.content{
-                    crate::adapters::ui::banner::BannerContentSource::PluginMesh {plugin_id,banner_id,..}=>json!({"kind":"plugin","banner_id":banner_id,"plugin_id":plugin_id,"instance_id":instance_id}),
+                    crate::adapters::ui::notices::banner::BannerContentSource::PluginMesh {plugin_id,banner_id,..}=>json!({"kind":"plugin","banner_id":banner_id,"plugin_id":plugin_id,"instance_id":instance_id}),
                     _=>json!({"kind":"host","banner_id":entry.id,"instance_id":instance_id}),
                 }
             };
@@ -322,7 +322,7 @@ pub(in super::super) fn handle_debug_banner_list(
                 .card_rect(&b.scope, &b.key())
                 .map(|r| json!({ "x": r.min.x, "y": r.min.y, "w": r.width(), "h": r.height() }));
             let content_rect = match &b.content {
-                crate::adapters::ui::banner::BannerContentSource::PluginMesh {..} => state
+                crate::adapters::ui::notices::banner::BannerContentSource::PluginMesh {..} => state
                     .plugin_mesh_banner_regions
                     .iter()
                     .find(|(inst, _)| *inst == b.instance_id.0)
@@ -334,8 +334,8 @@ pub(in super::super) fn handle_debug_banner_list(
                             "h": r.height.value(),
                         })
                     }),
-                crate::adapters::ui::banner::BannerContentSource::Host
-                | crate::adapters::ui::banner::BannerContentSource::AttachSizeSync { .. } => None,
+                crate::adapters::ui::notices::banner::BannerContentSource::Host
+                | crate::adapters::ui::notices::banner::BannerContentSource::AttachSizeSync { .. } => None,
             };
             json!({
                 "id": b.id,
@@ -376,7 +376,7 @@ pub(in super::super) fn handle_debug_banner_show(
     let Some(scope_token) = params.get("scope").and_then(|v| v.as_str()) else {
         return JsonRpcResponse::invalid_params(id, "Missing required 'scope' parameter");
     };
-    let Some(def) = crate::adapters::ui::banner::defs::find(banner_id) else {
+    let Some(def) = crate::adapters::ui::notices::banner::defs::find(banner_id) else {
         return JsonRpcResponse::error(id, -32602, format!("banner '{banner_id}' not found"));
     };
     let Some(scope) = crate::adapters::ui::BannerScope::from_token(scope_token) else {
@@ -404,7 +404,7 @@ pub(in super::super) fn handle_debug_banner_close(
     let Some(banner_id) = params.get("banner_id").and_then(|v| v.as_str()) else {
         return JsonRpcResponse::invalid_params(id, "Missing required 'banner_id' parameter");
     };
-    let Some(def) = crate::adapters::ui::banner::defs::find(banner_id) else {
+    let Some(def) = crate::adapters::ui::notices::banner::defs::find(banner_id) else {
         return JsonRpcResponse::error(id, -32602, format!("banner '{banner_id}' not found"));
     };
     let closed = state.banners.close_by_id(def.id);

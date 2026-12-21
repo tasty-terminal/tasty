@@ -3,12 +3,12 @@
 //! 시점 노드로 입력을 끊고 누름을 적용한다. 몫은 관리자가 가진다(`PopupManager::cut_window_segment`). 계약:
 //! `docs/architecture/input-layer.md`의 "별도 창 입력 패스".
 
-use crate::adapters::ui::fullscreen::StageId;
+use crate::adapters::ui::overlays::fullscreen::StageId;
 use crate::adapters::ui::popup::PopupManager;
-use crate::adapters::ui::popup::frame_keys::{Incoming, InputCuts};
-use crate::adapters::ui::popup::window_segments::{WindowKey, WindowReceiver};
+use crate::adapters::ui::popup::key_input::frame_keys::{Incoming, InputCuts};
+use crate::adapters::ui::popup::key_input::window_segments::{WindowKey, WindowReceiver};
 use crate::gfx::gpu::input_pass::InputPassState;
-use crate::view::main::input_segment::EguiPressSink;
+use crate::view::main::keys::input_segment::EguiPressSink;
 
 /// 팝업 관리자를 가진 별도 창 상태.
 pub(crate) trait WindowPopups {
@@ -77,7 +77,7 @@ impl<T: WindowPopups> InputPassState for WindowPass<'_, T> {
     fn close_input_pass(&mut self, ctx: &egui::Context) {
         let popups = self.state.window_popups();
         if popups.close_key_pass() {
-            crate::adapters::ui::popup::body_keys::release_escape(ctx);
+            crate::adapters::ui::popup::key_input::body_keys::release_escape(ctx);
         }
         popups.close_window_segment(ctx);
     }
@@ -232,9 +232,9 @@ pub(crate) fn inject_window_key<S>(
     key: egui::Key,
     pressed: bool,
     modifiers: Option<egui::Modifiers>,
-) -> crate::view::main::debug_input::PushedKey
+) -> crate::view::main::keys::debug_input::PushedKey
 where
-    S: EguiPressSink + crate::view::main::debug_input::EguiKeySink,
+    S: EguiPressSink + crate::view::main::keys::debug_input::EguiKeySink,
 {
     let route = crate::adapters::ui::input::key_route::RouteKey {
         key: Some(key),
@@ -256,7 +256,7 @@ where
         WindowKey::Current
     };
     let (events, pushed) =
-        crate::view::main::debug_input::egui_key_load(sink, key, pressed, modifiers);
+        crate::view::main::keys::debug_input::egui_key_load(sink, key, pressed, modifiers);
     if !events.is_empty() {
         load_window_debug(ctx, popups, sink, incoming, Some(window_key), events);
     }
@@ -275,7 +275,7 @@ fn load_window_debug<S>(
     events: Vec<egui::Event>,
 ) -> bool
 where
-    S: EguiPressSink + crate::view::main::debug_input::EguiKeySink,
+    S: EguiPressSink + crate::view::main::keys::debug_input::EguiKeySink,
 {
     let receiver = settle_window_input(sink, ctx, popups, incoming, key);
     if receiver.is_some_and(|r| r.egui_node().is_none()) {
@@ -296,16 +296,19 @@ pub(crate) fn inject_window_pointer<S>(
     popups: &mut PopupManager,
     sink: &mut S,
     pos: egui::Pos2,
-    action: crate::view::main::debug_input::InjectPointer,
+    action: crate::view::main::keys::debug_input::InjectPointer,
     modifiers: Option<egui::Modifiers>,
 ) where
-    S: EguiPressSink + crate::view::main::debug_input::EguiKeySink,
+    S: EguiPressSink + crate::view::main::keys::debug_input::EguiKeySink,
 {
     if let Some(m) = modifiers {
         sink.hold_modifiers(m);
     }
-    let mut events =
-        crate::view::main::debug_input::pointer_events(pos, action, modifiers.unwrap_or_default());
+    let mut events = crate::view::main::keys::debug_input::pointer_events(
+        pos,
+        action,
+        modifiers.unwrap_or_default(),
+    );
     let press = events
         .iter()
         .position(|e| matches!(e, egui::Event::PointerButton { pressed: true, .. }));
@@ -326,12 +329,14 @@ pub(crate) fn enter_managed_window_debug<S>(
     ctx: &egui::Context,
     popups: &mut PopupManager,
     sink: &mut S,
-    input: crate::view::main::debug_input::DebugInput,
-) -> crate::view::main::debug_input::DebugEntered
+    input: crate::view::main::keys::debug_input::DebugInput,
+) -> crate::view::main::keys::debug_input::DebugEntered
 where
-    S: EguiPressSink + crate::view::main::debug_input::EguiKeySink + WindowEguiPos,
+    S: EguiPressSink + crate::view::main::keys::debug_input::EguiKeySink + WindowEguiPos,
 {
-    use crate::view::main::debug_input::{DebugEntered, DebugInput, text_reaches_egui_as_typed};
+    use crate::view::main::keys::debug_input::{
+        DebugEntered, DebugInput, text_reaches_egui_as_typed,
+    };
     let current = Some(WindowKey::Current);
     match input {
         DebugInput::Key {
@@ -383,7 +388,7 @@ pub(crate) trait WindowEguiPos {
 #[cfg(debug_assertions)]
 impl WindowEguiPos for crate::gpu::GpuState {
     fn egui_pos(&self, fx: f32, fy: f32) -> egui::Pos2 {
-        crate::view::main::debug_input::window_egui_pos(self, fx, fy)
+        crate::view::main::keys::debug_input::window_egui_pos(self, fx, fy)
     }
 }
 
@@ -395,9 +400,9 @@ impl WindowEguiPos for crate::gpu::GpuState {
 #[cfg(debug_assertions)]
 pub(crate) fn enter_window_debug<V: crate::view::ui::View + ?Sized>(
     view: &mut V,
-    input: crate::view::main::debug_input::DebugInput,
-) -> crate::view::main::debug_input::DebugEntered {
-    use crate::view::main::debug_input::{
+    input: crate::view::main::keys::debug_input::DebugInput,
+) -> crate::view::main::keys::debug_input::DebugEntered {
+    use crate::view::main::keys::debug_input::{
         DebugEntered, DebugInput, push_egui_key, push_egui_pointer, push_egui_text,
     };
     let handed = view

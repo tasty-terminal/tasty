@@ -16,7 +16,7 @@ const LIMIT: Duration = Duration::from_secs(30);
 struct Rig {
     app: crate::app::App,
     state: crate::state::RequestContext,
-    session: crate::runtime::engine_session::EngineSession,
+    session: crate::runtime::engine::engine_session::EngineSession,
     stub: tasty_host_plugin::manager::CallerStub,
     events: mpsc::Receiver<crate::AppEvent>,
     waker: crate::adapters::production::headless_waker::HeadlessWaker,
@@ -38,8 +38,9 @@ impl Rig {
         );
         let stub = manager.attach_caller_stub_for_test(CALLER);
         app.plugin_manager = Some(manager);
-        let session = crate::runtime::engine_session::EngineSession::new(80, 24, Arc::new(|| {}))
-            .expect("engine");
+        let session =
+            crate::runtime::engine::engine_session::EngineSession::new(80, 24, Arc::new(|| {}))
+                .expect("engine");
         let mut state = crate::state::RequestContext::new(
             &session.as_ref().read(),
             app.services.preset_store.clone(),

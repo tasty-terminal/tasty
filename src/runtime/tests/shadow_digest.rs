@@ -1,11 +1,11 @@
 //! 구조 digest: 같은 stream의 여러 재구성 경로가 같은 digest를 내고, 구조를 바꾸면 digest가 달라진다.
 
-use crate::runtime::journal_payload::StoreBytes;
+use crate::runtime::journaling::journal_payload::StoreBytes;
 use tasty_core::{DataRef, DomainEvent, JournalModel, Pane, Ratio, SplitTree};
 use tasty_event_store::EventStore;
 
 use super::common::{commit_events, db_path, open, scenario, stream};
-use crate::runtime::journal::{full_replay, load, load_all, save_snapshot};
+use crate::runtime::journaling::journal::{full_replay, load, load_all, save_snapshot};
 use tasty_core::canonical::{CanonData, Canonical, IdMode, SkipData, differences};
 
 fn canonical(store: &EventStore, model: &JournalModel) -> Canonical {
@@ -38,7 +38,7 @@ fn every_replay_path_gives_the_same_digest() {
     // 같은 이벤트를 저장소 없이 한 batch씩 적용한 모델.
     let mut folded = JournalModel::default();
     for batch in store.read_batches_after(None, usize::MAX).expect("batches") {
-        crate::runtime::journal::apply(&mut folded, &stream(), &batch).expect("apply");
+        crate::runtime::journaling::journal::apply(&mut folded, &stream(), &batch).expect("apply");
     }
 
     let digest = canonical(&store, &fast).digest();

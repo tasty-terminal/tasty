@@ -27,21 +27,21 @@ fn state_fixture(
     extra: Vec<E>,
 ) -> (
     crate::state::RequestContext,
-    crate::runtime::engine_session::EngineSession,
+    crate::runtime::engine::engine_session::EngineSession,
 ) {
     crate::state::tests::test_state_from_model(crate::state::tests::test_model(fixture_events(
         ids, extra,
     )))
 }
 #[cfg(feature = "gui")]
-fn fixture(ids: Vec<u32>, extra: Vec<E>) -> crate::runtime::engine_session::EngineSession {
+fn fixture(ids: Vec<u32>, extra: Vec<E>) -> crate::runtime::engine::engine_session::EngineSession {
     state_fixture(ids, extra).1
 }
 
 /// One owner's tree: a session built from the fixture events, changed afterwards only by
 /// incremental projection of further events, as the product changes a committed tree.
 pub(super) struct Tree {
-    session: crate::runtime::engine_session::EngineSession,
+    session: crate::runtime::engine::engine_session::EngineSession,
     model: tasty_core::JournalModel,
 }
 

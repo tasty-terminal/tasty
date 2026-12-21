@@ -4,7 +4,7 @@ use crate::ipc::{
     handler::build_engine_tree, protocol::JsonRpcResponse, request_scope::RequestScope,
     window_port::IpcWindow,
 };
-use crate::runtime::engine_access::EngineRef;
+use crate::runtime::engine::engine_access::EngineRef;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 

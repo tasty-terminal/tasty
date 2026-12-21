@@ -1,7 +1,7 @@
 //! Convert a preset into fixed values. This code never creates a kind, PTY, or live tree.
 use crate::intent::ClonedPreset;
-use crate::runtime::engine_access::EngineRef;
-use crate::runtime::journal_product::{PreparationInput, ShellRecipe};
+use crate::runtime::engine::engine_access::EngineRef;
+use crate::runtime::journaling::journal_product::{PreparationInput, ShellRecipe};
 use std::collections::BTreeMap;
 use tasty_core::{
     AssemblyDestination, ClosedSnapshot, CreationAssembly, EntityId, IdKind, Pane, Ratio,
@@ -67,10 +67,11 @@ impl Builder<'_, '_> {
                     self.engine
                         .apply_kind_default_params(definition, &mut params, None);
                     if cwd.is_none() {
-                        cwd = crate::runtime::surface_registry::PresetFieldSpec::derive_cwd(
-                            &definition.preset_fields,
-                            &params,
-                        );
+                        cwd =
+                            crate::runtime::surfaces::surface_registry::PresetFieldSpec::derive_cwd(
+                                &definition.preset_fields,
+                                &params,
+                            );
                     }
                 }
                 let shell = if surface.kind == "terminal" {
@@ -151,7 +152,7 @@ impl Builder<'_, '_> {
         let layout = self.layout(id, &preset.layout)?;
         let first = first_surface(&preset.layout);
         let name = preset.explicit_name.clone().unwrap_or_else(|| {
-            crate::runtime::surface_registry::default_tab_name_for_kind(
+            crate::runtime::surfaces::surface_registry::default_tab_name_for_kind(
                 &first.kind,
                 first.cwd.as_deref().map(std::path::Path::new),
                 &first.params,

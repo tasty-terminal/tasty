@@ -594,7 +594,7 @@ mod tests {
             };
             let owner = ui_state.folder_chooser.key_owner(
                 &ctx,
-                crate::adapters::ui::popup::window_keys::WindowFocusRecord::read(&ctx),
+                crate::adapters::ui::popup::key_input::window_keys::WindowFocusRecord::read(&ctx),
             );
             // 창 `render`처럼 W1 값을 넣고 bare Esc 는 사건 입구처럼 키 주인에 넘긴다.
             crate::view::window_input::WindowPopups::window_popups(&mut ui_state.folder_chooser)
@@ -697,7 +697,7 @@ mod tests {
         let mut frame = |state: &mut PluginsUiState, events: Vec<egui::Event>| {
             let owner = state.folder_chooser.key_owner(
                 &ctx,
-                crate::adapters::ui::popup::window_keys::WindowFocusRecord::read(&ctx),
+                crate::adapters::ui::popup::key_input::window_keys::WindowFocusRecord::read(&ctx),
             );
             // 창 `render`처럼 W1 값을 넣고 bare Esc 는 사건 입구처럼 키 주인에 넘긴다.
             let mut events = events;
@@ -728,7 +728,9 @@ mod tests {
                 .folder_chooser
                 .key_owner(
                     &ctx,
-                    crate::adapters::ui::popup::window_keys::WindowFocusRecord::read(&ctx)
+                    crate::adapters::ui::popup::key_input::window_keys::WindowFocusRecord::read(
+                        &ctx
+                    )
                 )
                 .is_some(),
             "the chooser owns the keys before the Esc frame"
@@ -758,7 +760,7 @@ mod tests {
     ) {
         let owner = state.folder_chooser.key_owner(
             ctx,
-            crate::adapters::ui::popup::window_keys::WindowFocusRecord::read(ctx),
+            crate::adapters::ui::popup::key_input::window_keys::WindowFocusRecord::read(ctx),
         );
         // 창 `render`처럼 W1 값을 넣고 bare Esc 는 사건 입구처럼 키 주인에 넘긴다.
         let mut events = events;
@@ -802,7 +804,7 @@ mod tests {
     ) -> Option<crate::adapters::ui::popup::PopupInstanceId> {
         state.folder_chooser.key_owner(
             ctx,
-            crate::adapters::ui::popup::window_keys::WindowFocusRecord::read(ctx),
+            crate::adapters::ui::popup::key_input::window_keys::WindowFocusRecord::read(ctx),
         )
     }
 

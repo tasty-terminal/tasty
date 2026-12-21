@@ -41,7 +41,7 @@ fn a_parked_mirror_gets_one_context_in_the_round_of_its_invalidation() {
         app.engines.attach_window(
             WindowId::from(u64::MAX - 1),
             pending,
-            crate::state::focus_node::WindowFocus::new(),
+            crate::state::focusing::focus_node::WindowFocus::new(),
         );
     }
     let (session, sid) =

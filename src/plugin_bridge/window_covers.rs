@@ -6,7 +6,7 @@
 //! 결속·펼침은 판정하는 순간의 창 상태를 읽는다.
 
 use crate::adapters::ui::LayoutContext;
-use crate::adapters::ui::popup::focus::WindowCover;
+use crate::adapters::ui::popup::key_input::focus::WindowCover;
 use crate::adapters::ui::popup::{PopupManager, PopupScope};
 use crate::state::RequestContext;
 use tasty_host_plugin::PopupInstance;
@@ -81,7 +81,7 @@ pub(crate) fn window_covers(state: &RequestContext) -> Vec<WindowCover> {
 /// egui may hand focus to the next widget on the following pass. Carry only the
 /// same owner's Tab boundary across that handoff, never across a pointer press.
 pub(crate) fn constrain_tab(state: &RequestContext, ctx: &egui::Context) {
-    use crate::adapters::ui::popup::focus::PopupNode;
+    use crate::adapters::ui::popup::key_input::focus::PopupNode;
     let pass = &state.cover_pass;
     let marker = egui::Id::new("partial_cover_tab_handoff");
     let pending = ctx.data_mut(|data| data.remove_temp::<Option<egui::LayerId>>(marker).flatten());

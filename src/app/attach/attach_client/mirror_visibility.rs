@@ -2,7 +2,7 @@
 //! (docs/design/policies/render-on-draw.md). 판정은 보낼 때의 창 상태를 직접 읽는다.
 
 use crate::app::App;
-use crate::runtime::terminal_store::TerminalStore;
+use crate::runtime::terminals::terminal_store::TerminalStore;
 use std::collections::{HashMap, HashSet};
 
 impl App {
@@ -115,7 +115,7 @@ impl MirrorView {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::runtime::terminal_store::PTY_ID_BASE;
+    use crate::runtime::terminals::terminal_store::PTY_ID_BASE;
     use std::sync::{Arc, atomic::AtomicU32};
     use tasty_terminal::Terminal;
 

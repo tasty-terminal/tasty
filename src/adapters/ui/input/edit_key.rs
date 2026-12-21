@@ -34,7 +34,7 @@ pub(crate) enum LineItem<E> {
     Event(E, Instant),
     /// debug 입력 주입 하나(`debug_input::DebugInput`). 재생 때 그 창의 debug 주입 입구를 다시 지난다.
     #[cfg(debug_assertions)]
-    Debug(crate::view::main::debug_input::DebugInput),
+    Debug(crate::view::main::keys::debug_input::DebugInput),
 }
 
 impl<E> LineItem<E> {

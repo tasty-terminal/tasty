@@ -405,7 +405,7 @@ fn the_input_that_pressed_save_keeps_it_waiting() {
             }
             _ => {
                 let out = window.pass(Vec::new());
-                let save = crate::adapters::ui::popup::window_keys::focusable_at_text(
+                let save = crate::adapters::ui::popup::key_input::window_keys::focusable_at_text(
                     &window.ctx,
                     &out,
                     t("button.save"),

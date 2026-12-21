@@ -3,7 +3,7 @@
 - **Status**: Implemented
 - **주체**: 로컬 사용자 (우클릭 컨텍스트 메뉴 — `서피스 이동` → `서피스를 이곳으로 이동`, 탭 헤더 `탭 이동` → `탭을 이곳으로 이동`, 탭 헤더 `페인 이동` → `페인을 이곳으로 이동`)
 - **설계**: 없음
-- **코드**: 명시 이동 요청 `src/app/command.rs`, journal 이동·교체 해석 `src/app/journal/commands/replacement.rs`, 순수 구조 교체 `crates/tasty-core/src/replacement.rs`, 원 자원 회수 `src/runtime/resource_retirement.rs`, 사용자 선택 보정 `src/state/layout/navigation.rs`.
+- **코드**: 명시 이동 요청 `src/app/command.rs`, journal 이동·교체 해석 `src/app/journal/commands/replacement.rs`, 순수 구조 교체 `crates/tasty-core/src/replacement.rs`, 원 자원 회수 `src/runtime/journaling/resource_retirement.rs`, 사용자 선택 보정 `src/state/layout/navigation.rs`.
 - **화면**: OS 네이티브 컨텍스트 메뉴 (`PendingNativeMenu::TerminalSurface`/`Surface`/`Tab`), 대기 대상의 점선 링과 move 글리프([이동 대기 표시](#이동-대기-표시)). 갤러리 Layouts › Move source highlight
 
 ## 목적
@@ -14,12 +14,12 @@
 
 ### 사용자 트리거 (두 단계)
 
-- 어떤 surface 든 "빈 공간"(특정 대상이 없는 영역)을 우클릭하면 `[surface 전용 항목] + 구분선 + [서피스 이동] + [서피스를 이곳으로 이동]` OS 메뉴가 뜬다. `서피스를 이곳으로 이동` 은 늘 있고 옮길 서피스가 대기 중일 때만 켜지며, 그 밖에는 꺼진 채 보인다([지금 할 수 없는 액션](../../design/policies/unavailable-actions.md)). 자기 자신이 대기 중이어도 켜지고 고르면 슬롯만 비운다(아래 가드). 켜는 조건의 정본은 `push_surface_move_items`(`src/view/main/move_menu.rs`)와 그 시험이다. 이 메뉴는 `TerminalSurface`·`Surface` 두 메뉴다. explorer 는 아래처럼 위치별 전용 메뉴를 띄운다.
+- 어떤 surface 든 "빈 공간"(특정 대상이 없는 영역)을 우클릭하면 `[surface 전용 항목] + 구분선 + [서피스 이동] + [서피스를 이곳으로 이동]` OS 메뉴가 뜬다. `서피스를 이곳으로 이동` 은 늘 있고 옮길 서피스가 대기 중일 때만 켜지며, 그 밖에는 꺼진 채 보인다([지금 할 수 없는 액션](../../design/policies/unavailable-actions.md)). 자기 자신이 대기 중이어도 켜지고 고르면 슬롯만 비운다(아래 가드). 켜는 조건의 정본은 `push_surface_move_items`(`src/view/main/menus/move_menu.rs`)와 그 시험이다. 이 메뉴는 `TerminalSurface`·`Surface` 두 메뉴다. explorer 는 아래처럼 위치별 전용 메뉴를 띄운다.
 - **서피스 이동**: 그 surface 의 id 를 단일 대기 슬롯 `move_slot` 에 `PendingMove::Surface(id)` 로 넣고, 그 surface 영역(`ToastScope::Surface`)에 "서피스를 잘라냈습니다…" Info 토스트(`toast.surface_cut`)를 띄운다. 도메인 변경이 아니라 UI 핸들러에서 슬롯만 설정 — 사용자 조작이므로 release 경로다.
 - **대기 슬롯**은 앱 전체에서 하나다. 워크스페이스·페인·탭·서피스 중 하나를 지정하면 이전 지정을 덮어쓴다. 슬롯에는 종류와 ID를 담고, 실행하거나 모든 윈도우와 보관 중인 세션에서 대상이 사라지면 비운다. 로컬 항목은 다른 윈도우에서도 교체할 수 있다.
 - **서피스를 이곳으로 이동**: 슬롯의 source(A) 를 우클릭한 위치의 target(B) 로 이동시키는 `DomainIntent::MoveSurface { source_surface_id, target_surface_id }` 를 `from_user_context_menu` origin 으로 발행한다.
 - surface 종류에 따라 두 생산 경로가 있다 — 타입은 `PendingNativeMenu::TerminalSurface`(terminal, selection-copy 항목이 있어 별도 variant) / `Surface`(비-terminal)로 나뉘지만, "서피스 이동"/"서피스를 이곳으로 이동" 두 항목은 두 variant 모두에 동일하게 뜬다:
-  - **terminal**(winit, `src/view/main/mouse.rs`) — winit 경로는 **terminal 전용**이다. mouse-tracking 위임(docs/surfaces/terminal/index.md) 미해당 시 terminal surface 메뉴를 낸다. 비-terminal 은 winit 이 메뉴를 만들지 않고 egui 프레임에 위임(`return`)한다.
+  - **terminal**(winit, `src/view/main/pointer/mouse.rs`) — winit 경로는 **terminal 전용**이다. mouse-tracking 위임(docs/surfaces/terminal/index.md) 미해당 시 terminal surface 메뉴를 낸다. 비-terminal 은 winit 이 메뉴를 만들지 않고 egui 프레임에 위임(`return`)한다.
   - **비-terminal surface**(explorer/empty/markdown/image/mesh/webview chrome/remote) — **egui 패널 단일 경로**(`emit_surface_menu_fallback`, `src/adapters/ui/egui_panels.rs`)가 release 시점 `secondary_clicked()` 를 패널 논리 rect 와 대조해 surface 를 식별하고 메뉴를 낸다. explorer 는 예외적으로 `apply_explorer_action` 이 위치별 `Explorer`/`ExplorerFavorite` 를 먼저 슬롯에 선점하며, fallback 은 `is_none()` 가드로 이를 존중한다(한 프레임 한 메뉴, 중복 메뉴 없음). explorer 위에서 슬롯이 비었으면 fallback 은 `Surface` 대신 빈 영역 `Explorer` 메뉴를 세우거나, 빈 영역 메뉴를 열지 않는 폴더면 메뉴를 세우지 않는다([context-menu](../../dev-guide/context-menu.md)).
 
 ### replace 시맨틱과 cascade
@@ -27,7 +27,7 @@
 `Replacement::simulate`(`crates/tasty-core/src/replacement.rs`)가 한 번의 확정으로 두 가지를 함께 수행한다:
 
 1. **A detach** — A 의 leaf 를 트리에서 떼어 낸다. **A 의 Terminal/store/scrollback 은 만지지 않는다**(PTY 보존). A 가 split 안 leaf 면 형제를 끌어올리고, tab/pane/workspace 의 유일한 surface 였으면 빈 탭·페인·워크스페이스도 차례로 없앤다.
-2. **B replace** — target 탭에서 B leaf 를 ID 로 찾아 A 로 바꾼다. 사라진 surface 는 `RetirementPlan` 에 실리고 `ResourceRetirement`(`src/runtime/resource_retirement.rs`)가 PTY 종료와 자원 정리를 한다. 닫은 항목 히스토리에는 남기지 않는다.
+2. **B replace** — target 탭에서 B leaf 를 ID 로 찾아 A 로 바꾼다. 사라진 surface 는 `RetirementPlan` 에 실리고 `ResourceRetirement`(`src/runtime/journaling/resource_retirement.rs`)가 PTY 종료와 자원 정리를 한다. 닫은 항목 히스토리에는 남기지 않는다.
 
 이동 후 순 surface 수는 1 감소(A,B → A). 로컬에서는 tab·pane·workspace를 넘어 이동할 수 있다. mirror에서는 같은 mirror workspace 안의 이동만 원격에 전달하며 로컬과 원격 경계를 넘는 이동은 막는다([원격 구조 변경](../remote-attach/index.md#mirror-워크스페이스-내-구조-변경)).
 
@@ -52,7 +52,7 @@
 1. **source detach** — source `Tab` 객체를 그대로 떼어 낸다(탭 ID·이름·surface ID·Terminal·scrollback 유지, Terminal store 미접촉). 같은 페인에 다른 탭이 있으면 탭만 빠지고(활성 탭은 같은 탭을 계속 가리킴), 유일 탭이면 페인을 없애고, 워크스페이스의 유일 페인이면 워크스페이스를 제거한다.
 2. **target replace** — target 탭을 ID 로 다시 찾아(같은 페인에서 source 가 앞에 있었다면 인덱스가 줄어듦) 같은 인덱스에 source 탭을 넣는다. target 이 활성 탭이었다면 옮긴 탭이 활성 탭이 된다. 교체된 target 탭의 모든 surface 는 `RetirementPlan` 에 실어 서피스 이동과 같은 경로로 정리한다. 닫은 항목 히스토리에는 남기지 않는다.
 
-이벤트의 닫힌 탭 목록에는 target 탭만 들어가고 source 탭은 들어가지 않는다. source 가 떠나 사라진 페인·워크스페이스는 닫힌 목록에 들어간다. `tab.closed` 알림은 target 탭이 있던 페인(`RetirementPlan::tab_parents`)으로 나가며, source 페인이 함께 사라져도 그 페인 소속으로 잘못 나가지 않는다. 옮긴 탭의 `tab.moved` 는 확정 전후의 소속 페인을 비교해 한 번 낸다(`src/runtime/structure_observation.rs`. 같은 페인 안 교체면 나지 않는다). 탭이 다른 윈도우로 옮겨지는 경우는 이 비교에 들지 않는다.
+이벤트의 닫힌 탭 목록에는 target 탭만 들어가고 source 탭은 들어가지 않는다. source 가 떠나 사라진 페인·워크스페이스는 닫힌 목록에 들어간다. `tab.closed` 알림은 target 탭이 있던 페인(`RetirementPlan::tab_parents`)으로 나가며, source 페인이 함께 사라져도 그 페인 소속으로 잘못 나가지 않는다. 옮긴 탭의 `tab.moved` 는 확정 전후의 소속 페인을 비교해 한 번 낸다(`src/runtime/journaling/structure_observation.rs`. 같은 페인 안 교체면 나지 않는다). 탭이 다른 윈도우로 옮겨지는 경우는 이 비교에 들지 않는다.
 
 source 또는 target 워크스페이스가 mirror 면 로컬 실행을 막는다(`mirror_workspace_index_for_structural`). 원격으로 전달하는 `StructuralOp` 는 없어 mirror 안의 탭 이동은 지원하지 않는다.
 

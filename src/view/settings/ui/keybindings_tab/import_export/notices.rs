@@ -8,7 +8,7 @@ use tasty_ui_widgets::{
     parse_failure_body_ink, parse_failure_ink,
 };
 
-use crate::adapters::ui::icons;
+use crate::adapters::ui::chrome::icons;
 use crate::i18n::{t, t_count, t_fmt, t_fmt2};
 
 use super::paint::glyph_at;

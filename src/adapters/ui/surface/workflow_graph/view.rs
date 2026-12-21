@@ -2,7 +2,7 @@
 //! 보이는 surface만 다음 조회 시각을 내보내고 호스트가 나머지 타이머를 취소한다.
 //! 이동·배율·선택·레이아웃 캐시는 공통 [`GraphView`]가 가진다.
 
-use crate::runtime::engine_read::EngineRead;
+use crate::runtime::engine::engine_read::EngineRead;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 

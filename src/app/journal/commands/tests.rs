@@ -105,7 +105,8 @@ fn category_wire_results_and_rejections_survive_deletion_and_worker_restart() {
     let release_deadline = Instant::now() + Duration::from_secs(5);
     // holds_by_every 로 바꾸지 않는다. 완료는 이 poll 의 반환값으로만 보이고 poll 은 종료 진행(재제출·회수)을
     // 함께 돌아, 기한 뒤 진행 없이 관측할 저장 상태가 없다.
-    while !crate::runtime::resource_retirement::poll_engine_release(&mut session, None) {
+    while !crate::runtime::journaling::resource_retirement::poll_engine_release(&mut session, None)
+    {
         assert!(
             Instant::now() < release_deadline,
             "old test resources were not reaped"
@@ -166,7 +167,7 @@ fn boot_with(
     let mut settings = crate::settings::Settings::default();
     crate::app::journal::test_shell::use_quiet_shell(&mut settings);
     let mut session = EngineSession::new_with_ids_and_settings(
-        crate::runtime::engine_session::EngineSessionSpec {
+        crate::runtime::engine::engine_session::EngineSessionSpec {
             cols: 80,
             rows: 24,
             waker: Arc::new(|| {}),
@@ -231,7 +232,7 @@ fn boot_with(
 #[test]
 fn oversized_admission_and_resolution_do_not_halt_other_requests() {
     let (mut session, mut journal) = boot();
-    let too_big = "x".repeat(crate::runtime::journal_product::MAX_COMMAND_INPUT_BYTES);
+    let too_big = "x".repeat(crate::runtime::journaling::journal_product::MAX_COMMAND_INPUT_BYTES);
     let rx = send(
         &mut journal,
         request(
@@ -493,9 +494,11 @@ fn committed_publication_failure_halts_readers_and_fails_all_pending_replies() {
         &binding.journal_id,
     )
     .unwrap();
-    let model =
-        crate::runtime::journal::load(&store, &tasty_event_store::StreamId::new(&binding.stream))
-            .unwrap();
+    let model = crate::runtime::journaling::journal::load(
+        &store,
+        &tasty_event_store::StreamId::new(&binding.stream),
+    )
+    .unwrap();
     assert!(
         model
             .categories
@@ -1024,7 +1027,7 @@ fn a_failed_public_factory_completes_the_request_without_halting_the_engine() {
 fn an_unfinished_external_effect_blocks_its_engine_but_not_another_engine() {
     let (mut first, mut journal) = boot();
     let mut second = EngineSession::new_with_ids_and_settings(
-        crate::runtime::engine_session::EngineSessionSpec {
+        crate::runtime::engine::engine_session::EngineSessionSpec {
             cols: 80,
             rows: 24,
             waker: Arc::new(|| {}),
@@ -1158,7 +1161,7 @@ fn store_waiting_effect_input(
     held_ticket: u64,
     stall: &mut StallBudget,
 ) -> tasty_core::DataRef {
-    use crate::runtime::journal_product::{Completion, Request as WorkerRequest};
+    use crate::runtime::journaling::journal_product::{Completion, Request as WorkerRequest};
     journal
         .worker
         .submit(WorkerRequest {

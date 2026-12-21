@@ -3,7 +3,7 @@
 
 use super::connection::{remove_mirror_workspace_from_engine, remove_mirror_workspace_from_parked};
 use crate::app::App;
-use crate::runtime::engine_session::EngineId;
+use crate::runtime::engine::engine_session::EngineId;
 use crate::view::ui::View as _;
 use std::collections::HashMap;
 use tasty_remote::client_session::SessionState;

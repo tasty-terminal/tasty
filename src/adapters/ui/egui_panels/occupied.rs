@@ -7,7 +7,7 @@ pub(crate) fn draw_occupied_overlays(
     state: &mut crate::state::MainViewState,
     active_ws: usize,
     tab_bar_h: tasty_type_geometry::length::PhysicalPx,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     pane_rects: &[(u32, PhysicalRect)],
     scale_factor: f32,
 ) {
@@ -43,7 +43,8 @@ pub(crate) fn draw_occupied_overlays(
                     .max(tasty_type_geometry::length::PhysicalPx(1.0)),
             };
             for r in state.tab_surface_regions(engine, tab, content_rect, scale_factor) {
-                let Some(mark) = crate::adapters::ui::surface_rings::occupancy_mark(engine, r.id)
+                let Some(mark) =
+                    crate::adapters::ui::overlays::surface_rings::occupancy_mark(engine, r.id)
                 else {
                     continue;
                 };
@@ -68,14 +69,16 @@ pub(crate) fn draw_occupied_overlays(
     // 장식 테두리는 입력을 받는 Area 대신 painter로 그려 터미널·구분선 입력을 가로채지 않는다.
     // 페인 탭 바 레이어에 그려 팝업 아래에 두고, 뒤에 그리는 이동 링이 이 테두리를 덮게 한다.
     for o in occ.iter().filter(|o| o.edge) {
-        let painter =
-            ctx.layer_painter(crate::adapters::ui::tab_bar::pane_tab_bar_layer(o.pane_id));
+        let painter = ctx.layer_painter(crate::adapters::ui::chrome::tab_bar::pane_tab_bar_layer(
+            o.pane_id,
+        ));
         let rect = egui::Rect::from_min_size(egui::pos2(o.x, o.y), egui::vec2(o.w, o.h));
         // 포커스 띠 leaf는 띠 행 아래만 칠한다. 행 안의 링은 띠가 다시 칠한다.
-        let painter = match crate::adapters::ui::surface_focus_edge::ring_clip(state, o.sid) {
-            Some(clip) => painter.with_clip_rect(clip),
-            None => painter,
-        };
+        let painter =
+            match crate::adapters::ui::overlays::surface_focus_edge::ring_clip(state, o.sid) {
+                Some(clip) => painter.with_clip_rect(clip),
+                None => painter,
+            };
         painter.rect_stroke(
             rect,
             0.0,

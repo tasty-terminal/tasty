@@ -13,7 +13,7 @@ use tasty_ui_widgets::{
 };
 
 use super::ExplorerView;
-use crate::adapters::ui::icons;
+use crate::adapters::ui::chrome::icons;
 use crate::app::files::explorer_files::history::UndoOf;
 use crate::app::files::explorer_files::job::leftover::Leftover;
 use crate::app::files::explorer_files::job::{

@@ -17,7 +17,7 @@ pub(super) enum UncertainOwner {
     FailedInstallation(Box<Withdrawn>),
     Installed(Installed),
     Discard {
-        lease: crate::runtime::journal_product::EffectLease,
+        lease: crate::runtime::journaling::journal_product::EffectLease,
         retirement: Option<tasty_terminal::PtyRetirement>,
         discard_committed: bool,
         reason: String,
@@ -51,7 +51,7 @@ impl UncertainOwner {
 
     pub(super) fn retain_for_release(
         self,
-        release: &mut crate::runtime::resource_retirement::EngineRelease,
+        release: &mut crate::runtime::journaling::resource_retirement::EngineRelease,
     ) {
         match self {
             Self::EngineOwned => {}
@@ -153,7 +153,7 @@ impl Uncertain {
     }
     pub(super) fn retain_for_release(
         self,
-        release: &mut crate::runtime::resource_retirement::EngineRelease,
+        release: &mut crate::runtime::journaling::resource_retirement::EngineRelease,
     ) {
         self.owner.retain_for_release(release);
     }
@@ -161,7 +161,7 @@ impl Uncertain {
 
 /// One record per entry into uncertainty. The reason never carries input bodies.
 pub(super) fn log_uncertain(
-    lease: &crate::runtime::journal_product::EffectLease,
+    lease: &crate::runtime::journaling::journal_product::EffectLease,
     phase: &str,
     reason: &str,
 ) {
@@ -214,7 +214,7 @@ impl Creation {
     pub(super) fn poll_reconciliation(
         &mut self,
         worker: &JournalWorker,
-        view: crate::runtime::journal_product::CompletionView,
+        view: crate::runtime::journaling::journal_product::CompletionView,
         session: &mut EngineSession,
     ) -> Result<(), String> {
         let Stage::Uncertain(uncertain) = &mut self.stage else {
@@ -265,7 +265,7 @@ impl Creation {
     /// Builds the reconciliation from the retained owner's receipts, if they are complete.
     fn reconciliation_work(
         &self,
-        view: crate::runtime::journal_product::CompletionView,
+        view: crate::runtime::journaling::journal_product::CompletionView,
         session: &EngineSession,
     ) -> Result<Option<Work>, String> {
         let Stage::Uncertain(uncertain) = &self.stage else {

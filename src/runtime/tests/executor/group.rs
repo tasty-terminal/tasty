@@ -1,10 +1,10 @@
 use super::*;
-use crate::runtime::command_executor::GroupCommand;
+use crate::runtime::journaling::command_executor::GroupCommand;
 
 fn group(
     executor: &Executor<Fake>,
     requests: &[Request<Cmd>],
-) -> crate::runtime::command_executor::GroupExecution<Reject> {
+) -> crate::runtime::journaling::command_executor::GroupExecution<Reject> {
     executor.execute_group(requests.len(), |index, _, _| {
         Ok(GroupCommand::Ready(requests[index].clone()))
     })

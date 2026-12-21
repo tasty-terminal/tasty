@@ -85,7 +85,7 @@ pub(crate) fn start_json(status: Option<&tasty_host_plugin::manager::StartStatus
 /// declared_rendering은 선언 값이고 effective_rendering은 이 플러그인 소유로 등록된 경로다.
 /// 다른 소유자가 같은 kind를 등록했다면 registered는 false이고 registered_by로 그 소유자를 알린다.
 fn surface_kind_json(
-    registry: &crate::runtime::surface_registry::SurfaceKindRegistry,
+    registry: &crate::runtime::surfaces::surface_registry::SurfaceKindRegistry,
     plugin_id: &str,
     k: &tasty_plugin_manifest::SurfaceKindDecl,
 ) -> Value {
@@ -93,7 +93,7 @@ fn surface_kind_json(
     let owner = def.as_ref().map(|d| d.source.clone());
     let mine = matches!(
         &owner,
-        Some(crate::runtime::surface_registry::KindSource::Plugin(id)) if id == plugin_id
+        Some(crate::runtime::surfaces::surface_registry::KindSource::Plugin(id)) if id == plugin_id
     );
     json!({
         "kind": k.kind,
@@ -107,15 +107,15 @@ fn surface_kind_json(
             None
         },
         "registered_by": owner.as_ref().map(|o| match o {
-            crate::runtime::surface_registry::KindSource::HostBuiltin => "host",
-            crate::runtime::surface_registry::KindSource::Plugin(id) => id.as_str(),
+            crate::runtime::surfaces::surface_registry::KindSource::HostBuiltin => "host",
+            crate::runtime::surfaces::surface_registry::KindSource::Plugin(id) => id.as_str(),
         }),
     })
 }
 
 pub fn handle_show(
     mgr: Option<&PluginManager>,
-    registry: &crate::runtime::surface_registry::SurfaceKindRegistry,
+    registry: &crate::runtime::surfaces::surface_registry::SurfaceKindRegistry,
     id: Value,
     params: &Value,
 ) -> JsonRpcResponse {
@@ -383,7 +383,7 @@ pub fn is_readonly_method(method: &str) -> bool {
 pub fn dispatch_readonly(
     core: &crate::app::services::AppServices,
     mgr: Option<&PluginManager>,
-    registry: &crate::runtime::surface_registry::SurfaceKindRegistry,
+    registry: &crate::runtime::surfaces::surface_registry::SurfaceKindRegistry,
     method: &str,
     id: Value,
     params: &Value,
@@ -451,8 +451,8 @@ mod tests {
     // 미등록 선언과 다른 소유자가 이미 등록한 경우를 확인한다. 정상 등록 경로는 포함하지 않는다.
     #[test]
     fn a_declaration_that_did_not_register_says_so() {
-        let registry = crate::runtime::surface_registry::SurfaceKindRegistry::new();
-        crate::runtime::surface_registry::register_builtin_kinds(&registry);
+        let registry = crate::runtime::surfaces::surface_registry::SurfaceKindRegistry::new();
+        crate::runtime::surfaces::surface_registry::register_builtin_kinds(&registry);
         let decl = |kind: &str| -> tasty_plugin_manifest::SurfaceKindDecl {
             serde_json::from_value(json!({
                 "kind": kind,
@@ -496,7 +496,7 @@ mod tests {
                 "plugin.show",
                 handle_show(
                     None,
-                    &crate::runtime::surface_registry::SurfaceKindRegistry::new(),
+                    &crate::runtime::surfaces::surface_registry::SurfaceKindRegistry::new(),
                     id(),
                     &params,
                 ),

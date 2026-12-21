@@ -1,7 +1,7 @@
 //! Only the dispatcher can bind a handler to a layout, popup, or surface.
 use super::path::{KeyPath, Position};
 use crate::adapters::ui::input::key_level::KeyLevel;
-use crate::adapters::ui::popup::focus::PopupNode;
+use crate::adapters::ui::popup::key_input::focus::PopupNode;
 use crate::adapters::ui::popup::{PopupCloseReason, PopupManager};
 use crate::core::CoreState;
 use crate::state::MainViewState;

@@ -19,7 +19,7 @@ use tasty_ui_widgets::{
     switch, tag, vspace,
 };
 
-use crate::adapters::ui::icons;
+use crate::adapters::ui::chrome::icons;
 use crate::adapters::ui::input::shortcuts::consume_binding_egui;
 use crate::hook_handler::config::UserHookHandlerActionDecl;
 use crate::hook_handler::registry::UserHookHandlerUpsertDecl;

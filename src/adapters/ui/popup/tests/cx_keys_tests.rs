@@ -96,7 +96,7 @@ fn owner_state() -> PopupState {
 }
 
 fn restore_notice_def() -> &'static PopupDef {
-    defs::find(crate::adapters::ui::restore_notice::RESTORE_NOTICE_POPUP_ID)
+    defs::find(crate::adapters::ui::notices::restore_notice::RESTORE_NOTICE_POPUP_ID)
         .expect("restore notice is declared")
 }
 

@@ -3,7 +3,7 @@ use crate::core::CoreState;
 #[cfg(feature = "gui")]
 use crate::model::{PaneId, PhysicalPx, PhysicalRect, SurfaceRegion};
 #[cfg(feature = "gui")]
-use crate::runtime::engine_read::EngineRead;
+use crate::runtime::engine::engine_read::EngineRead;
 
 use crate::state::RequestContext;
 
@@ -258,7 +258,7 @@ impl RequestContext {
     #[cfg(feature = "gui")]
     pub fn resize_all(
         &mut self,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
+        engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
         terminal_rect: PhysicalRect,
         cell_width: f32,
         cell_height: f32,
@@ -304,7 +304,7 @@ impl RequestContext {
                             swept_drawn.insert(region.id);
                         }
                         if let Some(binding) =
-                            crate::runtime::surface_binding::SurfaceBinding::capture(
+                            crate::runtime::surfaces::surface_binding::SurfaceBinding::capture(
                                 engine, region.id,
                             )
                         {

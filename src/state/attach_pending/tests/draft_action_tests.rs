@@ -95,8 +95,8 @@ fn a_draft_reselected_from_another_pane_targets_its_own_pane() {
 /// 탭 하나에 surface 11·13, 11 을 고른 채 초안을 만들어 입력 대상을 얻은 뒤 13 을 고른 장면.
 pub(crate) fn split_tab_with_a_draft() -> (
     crate::state::MainViewState,
-    crate::runtime::engine_session::EngineSession,
-    crate::state::command_target::CommandTarget,
+    crate::runtime::engine::engine_session::EngineSession,
+    crate::state::focusing::command_target::CommandTarget,
     impl Sized,
 ) {
     use tasty_core::{DomainEvent as E, SurfaceSpec};
@@ -158,7 +158,7 @@ pub(crate) fn split_tab_with_a_draft() -> (
 
 fn selected_surface(
     state: &crate::state::MainViewState,
-    read: &crate::runtime::engine_read::EngineRead<'_>,
+    read: &crate::runtime::engine::engine_read::EngineRead<'_>,
 ) -> Option<u32> {
     let pane = read.find_pane_by_id(1).expect("pane");
     state.navigation.surface_id(&pane.tabs[0])

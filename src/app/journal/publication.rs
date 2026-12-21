@@ -1,6 +1,6 @@
 //! Bounded worker completion pump and atomic installation before publication acknowledgement.
 use super::*;
-use crate::runtime::layout_stream::LayoutStream;
+use crate::runtime::journaling::layout_stream::LayoutStream;
 
 impl JournalApplication {
     pub(super) fn poll_initial(
@@ -287,7 +287,7 @@ impl JournalApplication {
                 _ => tasty_core::JournalModel::default(),
             };
             projection::bootstrap::initialize(&mut session.core_state, &model)?;
-            crate::runtime::surface_restorer::initialize_instances(session, &model);
+            crate::runtime::surfaces::surface_restorer::initialize_instances(session, &model);
             opening.projected = resumed;
         }
         drop(bootstrap);
@@ -332,10 +332,13 @@ impl JournalApplication {
     #[cfg(feature = "gui")]
     fn forget_child_relations_of_unknown_slots(
         &self,
-        occupied: &[(crate::runtime::engine_session::EngineId, Option<u32>)],
+        occupied: &[(
+            crate::runtime::engine::engine_session::EngineId,
+            Option<u32>,
+        )],
         sessions: &mut [&mut EngineSession],
     ) {
-        let mut keep = crate::runtime::child_terminal::KeepOwners {
+        let mut keep = crate::runtime::terminals::child_terminal::KeepOwners {
             slots: self
                 .known_slots
                 .iter()
@@ -375,7 +378,7 @@ impl JournalApplication {
         &mut self,
         batch: tasty_core::StreamBatch,
         before: std::collections::BTreeMap<String, tasty_core::JournalModel>,
-        engine_binding: Option<crate::runtime::journal_product::EngineBinding>,
+        engine_binding: Option<crate::runtime::journaling::journal_product::EngineBinding>,
         sessions: &mut [&mut EngineSession],
         mut plugins: Option<&mut crate::plugin::PluginManager>,
     ) -> Result<(), String> {
@@ -469,9 +472,10 @@ impl JournalApplication {
             if let tasty_core::DomainEvent::OperationPrepared { operation } = &event.event
                 && operation.retirement.is_some()
             {
-                let retirement = crate::runtime::resource_retirement::ResourceRetirement::capture(
-                    session, operation,
-                )?;
+                let retirement =
+                    crate::runtime::journaling::resource_retirement::ResourceRetirement::capture(
+                        session, operation,
+                    )?;
                 session
                     .pending_resource_retirements
                     .insert(operation.id.clone(), retirement);
@@ -491,7 +495,7 @@ impl JournalApplication {
         session: &mut EngineSession,
         predecessor: &tasty_core::JournalModel,
         domain: &tasty_core::DomainBatch,
-        leaf: crate::runtime::effect_runner::PreparedLeaf,
+        leaf: crate::runtime::journaling::effect_runner::PreparedLeaf,
     ) -> Result<(), String> {
         let id = leaf
             .surface
@@ -507,7 +511,7 @@ impl JournalApplication {
         let deferred = leaf
             .surface
             .as_any()
-            .is::<crate::runtime::surface_restorer::JournalPlaceholder>();
+            .is::<crate::runtime::surfaces::surface_restorer::JournalPlaceholder>();
         // The committed descriptor above proves the leaf exists, so the object always finds it.
         drop(session.put_surface_object(id, leaf.surface));
         if deferred {
@@ -516,7 +520,8 @@ impl JournalApplication {
             if let Some(placeholder) = session.surface_object_mut(id).and_then(|surface| {
                 surface
                     .as_any_mut()
-                    .downcast_mut::<crate::runtime::surface_restorer::JournalPlaceholder>()
+                    .downcast_mut::<crate::runtime::surfaces::surface_restorer::JournalPlaceholder>(
+                    )
             }) {
                 let value = after
                     .surfaces
@@ -526,9 +531,10 @@ impl JournalApplication {
                 placeholder.creation_seed = value.creation_seed;
                 placeholder.activation = value.activation;
             }
-            if let Some(request) = crate::runtime::surface_restorer::describe(&session.as_ref())
-                .into_iter()
-                .find(|request| request.surface_id == id)
+            if let Some(request) =
+                crate::runtime::surfaces::surface_restorer::describe(&session.as_ref())
+                    .into_iter()
+                    .find(|request| request.surface_id == id)
             {
                 self.restorations.stage(session.id, request);
             }
@@ -575,7 +581,7 @@ impl JournalApplication {
         for (key, installation) in installations {
             let retiring = session
                 .surface_object(installation.surface_id())
-                .map(crate::runtime::effect_runner::RetiringKind::capture);
+                .map(crate::runtime::journaling::effect_runner::RetiringKind::capture);
             self.creations
                 .get_mut(&key)
                 .expect("materialization request")
@@ -677,7 +683,7 @@ impl JournalApplication {
         session: &mut EngineSession,
         batch: &tasty_core::StreamBatch,
         before: &std::collections::BTreeMap<String, tasty_core::JournalModel>,
-        engine_binding: Option<&crate::runtime::journal_product::EngineBinding>,
+        engine_binding: Option<&crate::runtime::journaling::journal_product::EngineBinding>,
         plugins: Option<&mut crate::plugin::PluginManager>,
     ) -> Result<(), String> {
         let opening = self.opening.get_mut(&session.id);
@@ -723,7 +729,7 @@ impl JournalApplication {
             let mut after = predecessor.clone();
             tasty_core::evolve(&mut after, &domain).map_err(|error| error.to_string())?;
             projection::bootstrap::initialize(&mut session.core_state, &after)?;
-            crate::runtime::surface_restorer::initialize_instances(session, &after);
+            crate::runtime::surfaces::surface_restorer::initialize_instances(session, &after);
             opening.projected = true;
         } else {
             self.apply_live_batch(session, predecessor, &domain, &stream, plugins)?;
@@ -820,11 +826,11 @@ impl JournalApplication {
         }
         if !opening.projected {
             projection::bootstrap::initialize(&mut session.core_state, &bound.model)?;
-            crate::runtime::surface_restorer::initialize_instances(session, &bound.model);
+            crate::runtime::surfaces::surface_restorer::initialize_instances(session, &bound.model);
         }
         self.restored_views.insert(
             session.id,
-            crate::runtime::restored_presentation::presentation(
+            crate::runtime::surfaces::restored_presentation::presentation(
                 &session.core_state,
                 bound.imported_view,
             ),
@@ -852,7 +858,9 @@ impl JournalApplication {
             self.creations
                 .insert((session.id, creation.ticket), creation);
         } else {
-            for restoration in crate::runtime::surface_restorer::describe(&session.as_ref()) {
+            for restoration in
+                crate::runtime::surfaces::surface_restorer::describe(&session.as_ref())
+            {
                 self.restorations.stage(session.id, restoration);
             }
         }
@@ -863,7 +871,7 @@ impl JournalApplication {
     fn accept_finished(
         &mut self,
         ticket: u64,
-        result: Result<ResultValue, crate::runtime::journal_product::JournalError>,
+        result: Result<ResultValue, crate::runtime::journaling::journal_product::JournalError>,
         sessions: &mut [&mut EngineSession],
         plugins: Option<&mut crate::plugin::PluginManager>,
     ) -> Result<(), String> {

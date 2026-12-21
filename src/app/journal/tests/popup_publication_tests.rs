@@ -1,6 +1,6 @@
 //! The popup boundary sees the live tree even when publication fails after mutation.
 use super::*;
-use crate::runtime::journal_product::EngineBinding;
+use crate::runtime::journaling::journal_product::EngineBinding;
 use crate::state::tests::{test_model, test_state_from_model, two_pane_events};
 use std::collections::BTreeMap;
 use tasty_core::{DomainEvent, JournalModel, RecordedEvent, StreamBatch};

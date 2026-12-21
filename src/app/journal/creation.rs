@@ -3,9 +3,11 @@ mod preparing;
 mod settle;
 mod uncertain;
 use super::*;
-use crate::runtime::effect_runner::{self, ExecutionBinding, Installed};
-use crate::runtime::journal_product::{Admission, PreparationInput, ShellRecipe, StreamCommand};
-use crate::runtime::pending_submit::ChildInput;
+use crate::runtime::journaling::effect_runner::{self, ExecutionBinding, Installed};
+use crate::runtime::journaling::journal_product::{
+    Admission, PreparationInput, ShellRecipe, StreamCommand,
+};
+use crate::runtime::terminals::pending_submit::ChildInput;
 use tasty_core::{
     CreationDestination, CreationPlan, IdKind, OperationId, PreparationResult, StructuralCommand,
     StructuralResult, SurfaceSpec,
@@ -27,12 +29,12 @@ pub(crate) type ActivationReceipt = std::sync::Arc<std::sync::OnceLock<Activatio
 
 pub(super) struct Creation {
     pub(super) ticket: u64,
-    binding: crate::runtime::journal_product::EngineBinding,
+    binding: crate::runtime::journaling::journal_product::EngineBinding,
     input: PreparationInput,
     fixed_plan: Option<CreationPlan>,
     requested_restore: Option<(u32, Option<u64>)>,
     receipt: ActivationReceipt,
-    restore_retry: Option<crate::runtime::surface_restorer::RestoreInput>,
+    restore_retry: Option<crate::runtime::surfaces::surface_restorer::RestoreInput>,
     restore_failure: Option<String>,
     stage: Stage,
     public: bool,
@@ -110,7 +112,7 @@ enum Stage {
     },
     Rejected {
         discard_committed: bool,
-        lease: crate::runtime::journal_product::EffectLease,
+        lease: crate::runtime::journaling::journal_product::EffectLease,
         reason: String,
         retirement: Option<tasty_terminal::PtyRetirement>,
         answered: bool,
@@ -169,7 +171,7 @@ impl Creation {
     }
     pub(super) fn committed(
         ticket: u64,
-        binding: crate::runtime::journal_product::EngineBinding,
+        binding: crate::runtime::journaling::journal_product::EngineBinding,
         worker: &JournalWorker,
         operation: OperationId,
     ) -> Result<Self, String> {
@@ -296,7 +298,7 @@ impl Creation {
         ticket: u64,
         session: &EngineSession,
         _worker: &JournalWorker,
-        request: crate::runtime::surface_restorer::RestoreInput,
+        request: crate::runtime::surfaces::surface_restorer::RestoreInput,
     ) -> Result<Self, String> {
         let binding = session
             .journal_binding
@@ -372,7 +374,7 @@ impl Creation {
                 self.in_flight = Some(in_flight);
                 Ok(true)
             }
-            Err((crate::runtime::journal_product::SubmitError::Busy, request)) => {
+            Err((crate::runtime::journaling::journal_product::SubmitError::Busy, request)) => {
                 self.queued = Some(request.work);
                 Ok(false)
             }
@@ -389,11 +391,11 @@ impl Creation {
     ) -> Result<bool, String> {
         let value = match value {
             ResultValue::Stored(record) if !matches!(self.stage, Stage::Admit) => {
-                ResultValue::Executed(crate::runtime::command_executor::Executed {
+                ResultValue::Executed(crate::runtime::journaling::command_executor::Executed {
                     command_id: record.command_id,
                     status: record.status,
                     response: record.response,
-                    source: crate::runtime::command_executor::Source::Stored,
+                    source: crate::runtime::journaling::command_executor::Source::Stored,
                 })
             }
             other => other,
@@ -448,7 +450,7 @@ impl Creation {
                             kind: self.input.kind.clone(),
                             data: None,
                         },
-                        tab_name: crate::runtime::surface_registry::new_tab_name(
+                        tab_name: crate::runtime::surfaces::surface_registry::new_tab_name(
                             &session.runtime.surface_registry,
                             &self.input.kind,
                             self.input.cwd.as_deref(),
@@ -716,17 +718,17 @@ impl Creation {
     pub(super) fn failed_restore(
         &mut self,
         session: &mut EngineSession,
-    ) -> Option<crate::runtime::surface_restorer::RestoreInput> {
+    ) -> Option<crate::runtime::surfaces::surface_restorer::RestoreInput> {
         let reason = self.restore_failure.take()?;
         let request = self.restore_retry.take()?;
         let placeholder = session
             .surface_object_mut(request.surface_id)?
             .as_any_mut()
-            .downcast_mut::<crate::runtime::surface_restorer::JournalPlaceholder>()?;
+            .downcast_mut::<crate::runtime::surfaces::surface_restorer::JournalPlaceholder>()?;
         placeholder.attempts = placeholder.attempts.saturating_add(1);
         placeholder.failure = Some(reason);
         // Retain the old content/seed, but stop automatic retries at the legacy terminal cap.
-        (placeholder.attempts < crate::runtime::surface_restorer::MAX_ACTIVATION_ATTEMPTS)
+        (placeholder.attempts < crate::runtime::surfaces::surface_restorer::MAX_ACTIVATION_ATTEMPTS)
             .then_some(request)
     }
     pub(super) fn join_restore(
@@ -756,7 +758,7 @@ impl Creation {
     }
     pub(super) fn retain_for_release(
         mut self,
-        release: &mut crate::runtime::resource_retirement::EngineRelease,
+        release: &mut crate::runtime::journaling::resource_retirement::EngineRelease,
     ) {
         match std::mem::replace(&mut self.stage, Stage::Transition) {
             Stage::Installing { installed, .. }
@@ -842,7 +844,7 @@ impl Creation {
     pub(super) fn poll_cleanup(
         &mut self,
         worker: &JournalWorker,
-        view: crate::runtime::journal_product::CompletionView,
+        view: crate::runtime::journaling::journal_product::CompletionView,
         session: &mut EngineSession,
     ) -> Result<(), String> {
         if !self.flush(worker)? {

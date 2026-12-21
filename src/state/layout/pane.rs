@@ -1,5 +1,5 @@
 #[cfg(any(feature = "gui", test))]
-use crate::runtime::engine_read::EngineRead;
+use crate::runtime::engine::engine_read::EngineRead;
 
 use crate::state::RequestContext;
 
@@ -10,7 +10,7 @@ impl RequestContext {
     #[cfg(any(feature = "gui", debug_assertions))]
     pub(crate) fn refuse_if_hard_occupied(
         &mut self,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
+        engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
         targets: impl IntoIterator<Item = u32>,
     ) -> bool {
         let Some(_occupied) = targets
@@ -143,7 +143,7 @@ impl RequestContext {
     pub(crate) fn close_pane_in(
         &mut self,
         engine: &EngineRead<'_>,
-        target: &crate::state::command_target::CommandTarget,
+        target: &crate::state::focusing::command_target::CommandTarget,
     ) -> bool {
         let Some(ws) = target.find_workspace(engine) else {
             return false;
@@ -198,7 +198,7 @@ impl RequestContext {
     pub(crate) fn close_surface_in(
         &mut self,
         engine: &EngineRead<'_>,
-        target: &crate::state::command_target::CommandTarget,
+        target: &crate::state::focusing::command_target::CommandTarget,
     ) -> bool {
         let Some(ws) = target.find_workspace(engine) else {
             return false;

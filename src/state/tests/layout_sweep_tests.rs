@@ -5,7 +5,7 @@ use crate::model::{PhysicalPx, PhysicalRect};
 
 fn sweep(
     state: &mut super::RequestContext,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
 ) -> Vec<LayoutTarget> {
     let rect = PhysicalRect {
         x: PhysicalPx(0.0),

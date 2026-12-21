@@ -1,6 +1,6 @@
 //! File writer drain after the headless producers have stopped.
 use crate::app::{App, shutdown::writer_drain::WriterDrain};
-use crate::runtime::engine_session::EngineSession;
+use crate::runtime::engine::engine_session::EngineSession;
 
 #[cfg(all(test, target_os = "linux"))]
 pub(super) fn drain(app: &mut App) {

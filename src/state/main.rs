@@ -30,15 +30,18 @@ impl PendingMoveSlot {
         mut engines: impl Iterator<Item = &'a crate::core::CoreState>,
     ) {
         if let Some(item) = self.get()
-            && !engines.any(|e| crate::adapters::ui::move_source::workspace_of(e, item).is_some())
+            && !engines.any(|e| {
+                crate::adapters::ui::overlays::move_source::workspace_of(e, item).is_some()
+            })
         {
             self.set(None);
         }
     }
     #[cfg(test)]
     pub(crate) fn local(&self, engine: &crate::core::CoreState) -> Option<PendingMove> {
-        self.get()
-            .filter(|item| crate::adapters::ui::move_source::workspace_of(engine, *item).is_some())
+        self.get().filter(|item| {
+            crate::adapters::ui::overlays::move_source::workspace_of(engine, *item).is_some()
+        })
     }
 }
 use super::*;
@@ -52,9 +55,9 @@ pub struct MainViewState {
     pub(crate) window_key: tasty_model::OwnedNodeKey,
     /// 이 View 창의 포커스 칸. 창 루트가 같은 칸을 든다(`focus_node::WindowFocus`).
     #[cfg(feature = "gui")]
-    pub(crate) window_focus: focus_node::WindowFocus,
+    pub(crate) window_focus: focusing::focus_node::WindowFocus,
     #[cfg(feature = "gui")]
-    pub(crate) composition: Option<focus_node::Composition>,
+    pub(crate) composition: Option<focusing::focus_node::Composition>,
     pub(crate) layout_previews: layout_preview::LayoutPreviews,
     pub(crate) attach_pending: attach_pending::AttachPending,
     #[cfg(feature = "gui")]
@@ -106,7 +109,8 @@ pub struct MainViewState {
     /// 사이드바의 다시 여는 탭은 기본 자리에 선다. 프레임 앞 배치 확정(`settle_bay_layout`)이 정하고, 원천이 바뀌면 그
     /// 사이드바의 `sidebar_reopen_along`을 버린다.
     #[cfg(feature = "gui")]
-    pub(crate) sidebar_collapse_source: [Option<crate::adapters::ui::bars::CollapseSource>; 2],
+    pub(crate) sidebar_collapse_source:
+        [Option<crate::adapters::ui::chrome::bars::CollapseSource>; 2],
     /// 직전 패스에 상단바(0)·하단바(1)의 다시 여는 탭을 보이게 그린 사각형.
     #[cfg(feature = "gui")]
     pub(crate) bar_reopen_shown: [Option<egui::Rect>; 2],
@@ -142,7 +146,8 @@ pub struct MainViewState {
     pub(crate) notifications_place_pending: bool,
     /// 바의 Tools 항목이 연 도구 메뉴의 출처. 메뉴가 열린 동안 매 프레임 그 항목 자리로 메뉴를 다시 놓는다.
     #[cfg(feature = "gui")]
-    pub(crate) tools_menu_anchor: Option<crate::adapters::ui::sidebar::tools::ToolsMenuAnchor>,
+    pub(crate) tools_menu_anchor:
+        Option<crate::adapters::ui::chrome::sidebar::tools::ToolsMenuAnchor>,
     /// 창 가장자리의 리사이즈 방향. egui가 커서 모양을 덮어쓰므로 프레임 안에서 적용한다.
     /// Windows/Linux의 장식 없는 창에서 사용하며 콘텐츠·오버레이 위에서는 해제한다.
     #[cfg(feature = "gui")]
@@ -153,10 +158,12 @@ pub struct MainViewState {
     pub(crate) recheck_resize_cursor: bool,
     /// 누른 수식키에 맞는 탭·워크스페이스 전환 대상. 창 포커스를 잃으면 해제한다.
     #[cfg(feature = "gui")]
-    pub(crate) switch_overlay: Option<crate::adapters::ui::switch_overlay::SwitchOverlayState>,
+    pub(crate) switch_overlay:
+        Option<crate::adapters::ui::overlays::switch_overlay::SwitchOverlayState>,
     /// 단축키 안내의 누름·숨김·드래그 상태. 영속 위치·크기는 Settings::modifier_hint에 있다.
     #[cfg(feature = "gui")]
-    pub(crate) modifier_hint: crate::adapters::ui::modifier_hint_overlay::ModifierHintRuntime,
+    pub(crate) modifier_hint:
+        crate::adapters::ui::overlays::modifier_hint_overlay::ModifierHintRuntime,
     /// 튜토리얼의 진행 상태와 시작 요청. 사용자 입력과 렌더 경로에서 사용한다.
     #[cfg(feature = "gui")]
     pub(crate) tutorial: tasty_tutorial::TutorialRuntime,
@@ -177,10 +184,10 @@ pub struct MainViewState {
     pub(crate) popups: crate::adapters::ui::PopupManager,
     /// 창마다 하나씩 표시하는 전체화면 무대. 영속화하지 않는다.
     #[cfg(feature = "gui")]
-    pub(crate) fullscreen_stage: Option<crate::adapters::ui::fullscreen::StageState>,
+    pub(crate) fullscreen_stage: Option<crate::adapters::ui::overlays::fullscreen::StageState>,
     /// 닫힌 무대의 on_close 처리 대기열. close_fullscreen_stage가 추가하고 렌더 경로가 꺼낸다.
     #[cfg(feature = "gui")]
-    pub(crate) stage_closed_queue: Vec<crate::adapters::ui::fullscreen::StageId>,
+    pub(crate) stage_closed_queue: Vec<crate::adapters::ui::overlays::fullscreen::StageId>,
     /// 무대 표시 중 미룬 기본 grid 갱신. 종료 후 첫 프레임에서 배율을 다시 맞출 때 사용한다.
     #[cfg(feature = "gui")]
     pub(crate) stage_deferred_grid_resync: bool,
@@ -199,22 +206,22 @@ pub struct MainViewState {
     /// popup: Idle → Loading (background thread + mpsc channel) → Ready / Failed.
     /// Reset to `Idle` when the popup closes.
     #[cfg(feature = "gui")]
-    pub(crate) port_scan: crate::adapters::ui::popup::port_scanner::PortScanState,
+    pub(crate) port_scan: crate::adapters::ui::popup::kinds::port_scanner::PortScanState,
     /// System-wide scan backing the favorites section's LISTEN/NONE badges.
     /// Independent of `port_scan`'s scope (Tasty/System) — always a full
     /// `scan_all()`, kicked only while at least one favorite is registered.
     /// Reset to `Idle` when the popup closes.
     #[cfg(feature = "gui")]
-    pub(crate) port_favorites_scan: crate::adapters::ui::popup::port_scanner::PortScanState,
+    pub(crate) port_favorites_scan: crate::adapters::ui::popup::kinds::port_scanner::PortScanState,
     /// 포트 스캐너의 검색어·정렬·열·적용한 상태 필터. 팝업을 닫거나 창을 없앴다가 다시 열어도 유지한다.
     #[cfg(feature = "gui")]
-    pub(crate) port_filter: crate::adapters::ui::popup::port_scanner::FilterState,
+    pub(crate) port_filter: crate::adapters::ui::popup::kinds::port_scanner::FilterState,
     /// 원격 도구 프로필 목록에서 숨긴 프로토콜. 비어 있으면 모두 표시한다. `port_filter`처럼 유지한다.
     #[cfg(feature = "gui")]
     pub(crate) remote_tool_filter: std::collections::HashSet<String>,
     /// 응답을 기다리는 승인 요청. 승인 팝업이 맨 앞 요청을 보인다.
     #[cfg(feature = "gui")]
-    pub(crate) approval_inbox: crate::adapters::ui::popup::approval::ApprovalInbox,
+    pub(crate) approval_inbox: crate::adapters::ui::popup::kinds::approval::ApprovalInbox,
     /// Command palette UI state — query buffer, selection cursor, and a pending
     /// dispatch slot that MainView drains each frame.
     #[cfg(feature = "gui")]
@@ -230,13 +237,13 @@ pub struct MainViewState {
     pub(crate) branch_cache: branch::BranchCache,
     /// 연결하지 못한 저장된 원격 행의 안내 사본. 행 표지와 연결 팝업이 읽는다. 안내는 App이 넘긴다.
     #[cfg(feature = "gui")]
-    pub(crate) attach_notices: crate::adapters::ui::attach_notice::AttachNotices,
+    pub(crate) attach_notices: crate::adapters::ui::notices::attach_notice::AttachNotices,
     /// 창 오른쪽 위 안내 열의 복원 실패·저장 멈춤 안내. 내용은 App이 넘긴다.
     #[cfg(feature = "gui")]
-    pub(crate) restore_notices: crate::adapters::ui::restore_notice::RestoreNotices,
+    pub(crate) restore_notices: crate::adapters::ui::notices::restore_notice::RestoreNotices,
     /// mirror 터미널 크기 동기화 실패의 배너 상태. 실패 목록은 App이 넘긴다.
     #[cfg(feature = "gui")]
-    pub(crate) attach_size_syncs: crate::adapters::ui::attach_size_sync::AttachSizeSyncs,
+    pub(crate) attach_size_syncs: crate::adapters::ui::notices::attach_size_sync::AttachSizeSyncs,
     /// 이 창에서 셸 통합 안내 배너를 이미 띄운 surface. 안내 요청을 한 번만 보내는 판단은 Core가 한다.
     #[cfg(feature = "gui")]
     pub(crate) shell_integration_hint_shown: std::collections::HashSet<u32>,
@@ -253,7 +260,8 @@ pub struct MainViewState {
     pub(crate) banner_hovered: bool,
     /// mirror 파일 경로 링크 위의 원격 위치 툴팁. 렌더 직전에 hover 링크에서 맞춘다.
     #[cfg(feature = "gui")]
-    pub(crate) link_remote_tip: Option<crate::adapters::ui::link_remote_tip::LinkRemoteTipState>,
+    pub(crate) link_remote_tip:
+        Option<crate::adapters::ui::notices::link_remote_tip::LinkRemoteTipState>,
     /// 현재 프레임에 그리는 호스트 팝업의 순번과 레이어. plugin 팝업과 그리기 순서를 정할 때 쓴다.
     #[cfg(feature = "gui")]
     pub(crate) popup_layers: Vec<(u64, egui::LayerId)>,
@@ -263,27 +271,27 @@ pub struct MainViewState {
     pub(crate) plugin_popup_layers: Vec<(u64, egui::LayerId)>,
     /// native WebView 위에 뜬 egui 대상 팝업의 영역과 모드. docs/design/systems/webview.md.
     #[cfg(feature = "gui")]
-    pub(crate) webview_overlay: crate::state::webview_overlay::OverlayFrame,
+    pub(crate) webview_overlay: crate::state::pointer::webview_overlay::OverlayFrame,
     /// Geometry of the last host and plugin paint, addressed to their runtime nodes.
     #[cfg(feature = "gui")]
-    pub(crate) popup_paint: crate::adapters::ui::popup::occlusion::PopupPaint,
+    pub(crate) popup_paint: crate::adapters::ui::popup::key_input::occlusion::PopupPaint,
     /// 이번 프레임 창 덮개 후보의 입력(`plugin_bridge::window_covers`). 프레임마다 그리기 전에 둔다.
     #[cfg(feature = "gui")]
     pub(crate) cover_pass: crate::plugin_bridge::window_covers::CoverPass,
     /// 이번 egui 패스에 그린 plugin 창 덮개. plugin 그리기가 비우고 채우며 메인 창 패스 끝이 읽는다.
     #[cfg(feature = "gui")]
-    pub(crate) plugin_drawn_covers: Vec<crate::adapters::ui::popup::focus::WindowCover>,
+    pub(crate) plugin_drawn_covers: Vec<crate::adapters::ui::popup::key_input::focus::WindowCover>,
     /// winit 이 누름을 처리할 때 남긴 누르기 직전 포커스. 그 누름을 처리한 egui 프레임이 끝나면 비운다.
     #[cfg(feature = "gui")]
-    pub(crate) press_snapshot: Option<crate::adapters::ui::popup::route::PressSnapshot>,
+    pub(crate) press_snapshot: Option<crate::adapters::ui::popup::key_input::route::PressSnapshot>,
     /// 이번 그리기 몫의 포커스 노드. 그 몫에 처음 든 키 사건 시점의 포커스 노드이고, 누름만 든 몫은 끊어 닫을 때의
     /// 포커스 노드다(`cut_key_frame`). 키가 들지 않고 끊기지도 않은 몫은 `None` 이고 지금 포커스 노드를 쓴다
     /// (`pass_focus_node`).
     #[cfg(feature = "gui")]
-    pub(crate) segment_focus: Option<crate::state::focus_node::FocusNode>,
+    pub(crate) segment_focus: Option<crate::state::focusing::focus_node::FocusNode>,
     /// The composing field’s node and whether focus had moved when its input arrived.
     #[cfg(feature = "gui")]
-    pub(crate) segment_ime: Option<(focus_node::FocusedNode, bool)>,
+    pub(crate) segment_ime: Option<(focusing::focus_node::FocusedNode, bool)>,
     /// Concrete leaf assigned to egui during this input segment.
     #[cfg(feature = "gui")]
     pub(crate) segment_surface: Option<tasty_model::NodeKey>,
@@ -293,11 +301,11 @@ pub struct MainViewState {
     /// 몫 위젯의 IME 출력이 어느 노드의 것인지 읽는다. egui 가 내부 패스를 두 번 돌리면 최종 IME 출력을 낸 내부 패스의
     /// 값이다(`ime_output_source`).
     #[cfg(feature = "gui")]
-    pub(crate) closed_segment_focus: Option<crate::state::focus_node::FocusNode>,
+    pub(crate) closed_segment_focus: Option<crate::state::focusing::focus_node::FocusNode>,
     /// 최종 IME 출력을 낸 egui 내부 패스의 그린 몫 노드(`InputPassState::note_pass_ime`). 패스 콜백 끝이 적고, egui 실행
     /// 뒤 `settle_ime_source` 가 꺼내 `closed_segment_focus` 로 둔다. IME 출력을 낸 내부 패스가 없으면 `None` 이다.
     #[cfg(feature = "gui")]
-    pub(crate) ime_output_source: Option<Option<crate::state::focus_node::FocusNode>>,
+    pub(crate) ime_output_source: Option<Option<crate::state::focusing::focus_node::FocusNode>>,
     /// W2 회수 기록: 이번 구간에 OS 키 포커스 회수를 부른 WebView surface(`webview_sync::key_release`). 재회수를
     /// 막지 않는다.
     #[cfg(feature = "gui")]
@@ -308,7 +316,7 @@ pub struct MainViewState {
     pub(crate) webview_key_focus_due: bool,
     /// OS 키 포커스 주기의 사건 기록(`webview_sync::key_give`).
     #[cfg(feature = "gui")]
-    pub(crate) webview_key_give: crate::state::key_focus_give::KeyFocusGive,
+    pub(crate) webview_key_give: crate::state::focusing::key_focus_give::KeyFocusGive,
     /// 이번 그리기 몫 키들의 사건 시점 복원 안내(안쪽 포커스를 가진 인스턴스, 없으면 `Some(None)`,
     /// `cut_key_frame`). 키가 없는 몫은 `None` 이다.
     #[cfg(feature = "gui")]
@@ -341,13 +349,13 @@ pub struct MainViewState {
     /// 그리기들의 `press_snapshot`·`segment_focus` 가 된다.
     #[cfg(feature = "gui")]
     pub(crate) segments_after_cut:
-        std::collections::VecDeque<crate::state::focus_node::SegmentAfterCut>,
+        std::collections::VecDeque<crate::state::focusing::focus_node::SegmentAfterCut>,
     /// 이번 프레임의 키 주인. host 팝업 그리기가 이번 프레임 범위·표시 판정 뒤 한 번 정하고(`decide_frame_key_owner`),
     /// host 본문과 뒤에 그리는 plugin 팝업 렌더가 같은 값을 쓴다. 그리는 중 host 팝업이 닫혀도 바뀌지 않는다.
     /// plugin 렌더가 꺼내 비운다. `None`이면 이번 프레임에 정하지 않았다.
     #[cfg(feature = "gui")]
     pub(crate) frame_key_owner:
-        Option<Option<crate::adapters::ui::popup::occlusion::PopupKeyOwner>>,
+        Option<Option<crate::adapters::ui::popup::key_input::occlusion::PopupKeyOwner>>,
     /// 그리기 전에 만든 이번 프레임 plugin 팝업 instance id(`sync_plugin_popup_scopes`). 키 주인을
     /// 정할 때 이번 프레임 범위가 보이는 것만 plugin 후보로 삼는다. 키 주인을 정하며 꺼내 비운다.
     #[cfg(feature = "gui")]
@@ -426,11 +434,11 @@ pub struct MainViewState {
 
     /// 창의 누름 표: 뗌이 오지 않은 누름과 그 누름을 받은 노드, egui 적재 여부(`state::held_keys`).
     #[cfg(feature = "gui")]
-    pub(crate) held_presses: super::held_keys::HeldPresses,
+    pub(crate) held_presses: super::focusing::held_keys::HeldPresses,
 
     /// Explorer의 파일 복사·잘라내기 목록. 앱의 모든 창이 같은 슬롯을 쓰며 로컬 경로는 OS 파일 클립보드에도 올린다. 저장하지 않는다.
     #[cfg(feature = "gui")]
-    pub(crate) explorer_clipboard: super::explorer_clipboard_slot::ExplorerClipboardSlot,
+    pub(crate) explorer_clipboard: super::explorer::explorer_clipboard_slot::ExplorerClipboardSlot,
     /// OS 파일 클립보드. 시험 빌드에서는 메모리 대역이다.
     #[cfg(feature = "gui")]
     pub(crate) file_clipboard: crate::clipboard::files::Handle,
@@ -458,8 +466,11 @@ pub struct MainViewState {
 
     /// 팔레트에서 선택한 플러그인 명령과 선택한 시점의 대상. App이 매니저에 전달한다.
     #[cfg(feature = "gui")]
-    pub(crate) pending_plugin_command_invokes:
-        Vec<(String, String, super::command_target::CommandTarget)>,
+    pub(crate) pending_plugin_command_invokes: Vec<(
+        String,
+        String,
+        super::focusing::command_target::CommandTarget,
+    )>,
 
     /// 도구 메뉴에서 선택한 이벤트 대기열. App이 매니저에 전달한다.
     #[cfg(feature = "gui")]
@@ -469,7 +480,7 @@ pub struct MainViewState {
     pub(crate) pending_host_events: Vec<crate::core::host_event::PendingHostEvent>,
     /// 이 창이 시작을 알린 IME 조합.
     #[cfg(feature = "gui")]
-    pub(crate) ime_composition: crate::view::main::ime_events::CompositionEvents,
+    pub(crate) ime_composition: crate::view::main::keys::ime_events::CompositionEvents,
 
     /// App이 열 플러그인 팝업 요청.
     #[cfg(feature = "gui")]
@@ -509,20 +520,20 @@ pub struct MainViewState {
 
     /// 이번 프레임에 포커스 띠를 칠할 leaf. 탭 바 갱신 뒤 한 번 모으고 링과 띠가 함께 읽는다.
     #[cfg(feature = "gui")]
-    pub(crate) surface_focus_edges: Vec<crate::state::surface_focus::FocusEdgeLeaf>,
+    pub(crate) surface_focus_edges: Vec<crate::state::focusing::surface_focus::FocusEdgeLeaf>,
 
     /// 프레임마다 정한 host 키 포커스 값(`state::key_focus`). 칠하기·강조 해제·mesh·plugin 통지가 읽는다.
     #[cfg(feature = "gui")]
-    pub(crate) key_focus: crate::state::key_focus::KeyFocusFrames,
+    pub(crate) key_focus: crate::state::focusing::key_focus::KeyFocusFrames,
 
     /// 화면에 낸 프레임의 키 포커스 값과 마지막으로 알린 값(`state::key_focus_exits`). plugin `surface.unfocused` 감지가 읽는다.
     #[cfg(feature = "gui")]
-    pub(crate) key_focus_exits: crate::state::key_focus_exits::KeyFocusExits,
+    pub(crate) key_focus_exits: crate::state::focusing::key_focus_exits::KeyFocusExits,
 
     /// 버튼마다 그 누름을 받은 곳(창 테두리·위 층·mesh leaf·아래 내용). 뗌과 누른 채 이동은 포인터 위치와 관계없이
     /// 이 표가 정한 곳으로 간다(`state::pointer_grabs`).
     #[cfg(feature = "gui")]
-    pub(crate) pointer_grabs: crate::state::pointer_grabs::PointerGrabs,
+    pub(crate) pointer_grabs: crate::state::pointer::pointer_grabs::PointerGrabs,
 
     /// 키 포커스가 있는 플러그인 팝업의 IME 캐럿(창 물리 좌표).
     /// PopupPaintFrame에서 받은 값을 렌더 때 갱신하며 MainView가 OS 후보창 위치에 사용한다.

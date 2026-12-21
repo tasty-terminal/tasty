@@ -10,7 +10,7 @@ use crate::state::FileHandlerPickerResult;
 
 fn fixture() -> (
     crate::state::RequestContext,
-    crate::runtime::engine_session::EngineSession,
+    crate::runtime::engine::engine_session::EngineSession,
 ) {
     use tasty_core::{DomainEvent as E, SurfaceSpec};
     let mut events = vec![E::CategoryCreated {
@@ -84,7 +84,8 @@ fn take_picker_open_request(
     assert_eq!(pending[0].origin.is_agent(), agent);
     match &pending[0].body {
         crate::intent::Intent::Ui(crate::intent::UiIntent::ReopenPopup(request))
-            if request.id == crate::adapters::ui::popup::file_handler_picker::PICKER_POPUP_ID =>
+            if request.id
+                == crate::adapters::ui::popup::kinds::file_handler_picker::PICKER_POPUP_ID =>
         {
             match request.payload.take() {
                 crate::adapters::ui::popup::PopupPayload::HandlerPicker(picker) => *picker,
@@ -304,7 +305,9 @@ fn identify_and_picker_keep_origin_and_cancel_or_missing_target_do_not_dispatch(
             result_place: Default::default(),
         },
     );
-    assert!(crate::adapters::ui::popup::file_handler_picker::opened_picker(&mut state).is_none());
+    assert!(
+        crate::adapters::ui::popup::kinds::file_handler_picker::opened_picker(&mut state).is_none()
+    );
     let h = engine
         .runtime
         .file_handler
@@ -470,7 +473,7 @@ fn agent_dispatch_without_a_matching_handler_opens_no_picker() {
                 },
             );
             assert!(
-                crate::adapters::ui::popup::file_handler_picker::opened_picker(&mut state)
+                crate::adapters::ui::popup::kinds::file_handler_picker::opened_picker(&mut state)
                     .is_none()
             );
             assert!(state.pending_intents.is_empty());

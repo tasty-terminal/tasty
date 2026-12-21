@@ -1,6 +1,6 @@
 //! App binds Remote browse tickets to the requesting engine and View incarnation.
 use super::super::App;
-use crate::adapters::ui::popup::remote_attach::receive_update;
+use crate::adapters::ui::popup::kinds::remote_attach::receive_update;
 use tasty_remote::browser::BrowserUpdate;
 #[derive(Clone, Debug)]
 pub(crate) enum BrowserRequest {
@@ -26,7 +26,7 @@ pub(crate) enum BrowserRequest {
     },
 }
 pub(crate) struct BrowserTarget {
-    engine: crate::runtime::engine_session::EngineId,
+    engine: crate::runtime::engine::engine_session::EngineId,
     /// 요청한 창 상태의 표지. 창은 필요할 때 이 표지로 찾는다(보관 중이면 없다).
     view: std::sync::Weak<()>,
     /// 이 창에서 고른 attach 프로필 이름. 연결한 mirror의 호스트 글자가 된다.
@@ -36,7 +36,7 @@ pub(crate) struct BrowserTarget {
 impl App {
     pub(crate) fn remote_browser_request(
         &mut self,
-        engine: crate::runtime::engine_session::EngineId,
+        engine: crate::runtime::engine::engine_session::EngineId,
         request: BrowserRequest,
     ) -> Result<(), String> {
         let id = match &request {
@@ -166,7 +166,7 @@ impl App {
     fn queue_popup_mirror(
         &mut self,
         id: u64,
-        engine: crate::runtime::engine_session::EngineId,
+        engine: crate::runtime::engine::engine_session::EngineId,
         existing: Option<u32>,
         profile: Option<String>,
         workspace: u32,
@@ -249,7 +249,7 @@ impl App {
     fn browser_target_is_current(
         &self,
         id: u64,
-        engine: crate::runtime::engine_session::EngineId,
+        engine: crate::runtime::engine::engine_session::EngineId,
     ) -> bool {
         self.state.remote_browsers.get(&id).is_some_and(|target| {
             target.engine == engine && self.view_state_engine(&target.view) == Some(engine)

@@ -132,7 +132,7 @@ fn explorer_state(
     dir: &Path,
 ) -> (
     crate::state::RequestContext,
-    crate::runtime::engine_session::EngineSession,
+    crate::runtime::engine::engine_session::EngineSession,
     u32,
 ) {
     let (mut state, engine) = crate::state::tests::test_state();

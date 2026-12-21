@@ -49,7 +49,7 @@ pub fn draw_my_popup(
     cx: &mut PopupCx<'_>,              // 인스턴스 id·포커스·키 통로·인스턴스 데이터
 ) -> PopupAction {
     // Esc 는 관리자가 선언 `escape` 로 처리한다(아래 `escape` 행). 본문은 기본 조작을 키 통로로 읽는다.
-    if cx.keys.consume(crate::adapters::ui::popup::keys::BasicKey::Confirm) {
+    if cx.keys.consume(crate::adapters::ui::popup::key_input::keys::BasicKey::Confirm) {
         // None | Close | CloseBy(사유) | ReleaseFocus
         return PopupAction::Close;
     }
@@ -156,7 +156,7 @@ state.dispatch_intent(
 | `shadow` | Modal / Popover | Modal | 셸 그림자 토큰(`draw::shadow_token`) |
 | `content_margin` | Default / None | Default | 콘텐츠 둘레 공통 여백(`space-xs`). 구역별 여백을 직접 두는 팝업은 `None` |
 
-"없음" 인 속성은 선언 값과 실제 동작이 다를 수 있다. 그때 동작은 오른쪽 칸이 적은 코드가 정한다. `decl_table_tests.rs` 가 등록된 팝업 39개(정의 38개와 설정 창의 단축키 충돌 확인)의 scrim·그림자·여백·셸 색과 `keyboard`·`escape`·`outside_click`·`focus_on_open` 값을 표로 고정한다. 팝업 공용 코드(`popup.rs`, `popup/` 바로 아래의 공용 파일)에서 팝업 id 를 비교해 그리기 값을 정하면 `popup_attributes_are_declared` 가 실패한다.
+"없음" 인 속성은 선언 값과 실제 동작이 다를 수 있다. 그때 동작은 오른쪽 칸이 적은 코드가 정한다. `decl_table_tests.rs` 가 등록된 팝업 39개(정의 38개와 설정 창의 단축키 충돌 확인)의 scrim·그림자·여백·셸 색과 `keyboard`·`escape`·`outside_click`·`focus_on_open` 값을 표로 고정한다. 팝업 공용 코드(`popup.rs`, `popup/`·`popup/key_input/` 바로 아래의 공용 파일)에서 팝업 id 를 비교해 그리기 값을 정하면 `popup_attributes_are_declared` 가 실패한다.
 
 등록 함수는 각 본문에 그릴 데이터와 허용한 동작만 넘긴다. 프리셋 선택과 다운로드 확인처럼 결정을 내리면 닫는 본문은 `PopupChoice<T>`로 선택값을 돌려준다. `Submit`은 선택한 작업을 한 번 실행하고 팝업을 닫는다. 포트 즐겨찾기처럼 같은 화면에서 값을 바꾸는 `Update`는 작업 뒤에도 팝업을 열어 둔다. 다운로드 확인은 사용자가 확인한 파일 요청을 함께 넘긴다.
 
@@ -305,7 +305,7 @@ if cx.keys.consume(BasicKey::Confirm) { /* apply */ }
 밀려난 행의 라벨·pill·상태 dot 이 리스트 경계 밖(팝업 바깥까지)에 그려진다. 목록이 짧아
 스크롤이 생기지 않는 동안은 증상이 없어 늦게 발견된다.
 
-- 적용 예: `src/adapters/ui/popup/remote_attach.rs` 의 프로필/워크스페이스 행 — 가로
+- 적용 예: `src/adapters/ui/popup/kinds/remote_attach.rs` 의 프로필/워크스페이스 행 — 가로
   truncate 가드 목적으로 좁히되 뷰포트 clip 은 그대로 남는다.
 - `ScrollArea` **를 감싸는** 컨테이너 `Ui` 에 컨테이너 rect 를 그대로 거는 것은 이 함정이
   아니다 — 그 rect 는 부모 clip 안이고, `ScrollArea` 가 그 안에서 자기 뷰포트로 다시

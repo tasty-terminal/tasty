@@ -1,6 +1,8 @@
 //! 창이 자기 `PopupManager`에 연 파일 피커 정의의 인스턴스와 그 결과 보관.
 use super::{FileChooserMode, FileChooserOutcome, LocalFileChooser};
-use crate::adapters::ui::popup::file_picker::{FILE_PICKER_POPUP_ID, report_hidden_crumbs_menu};
+use crate::adapters::ui::popup::kinds::file_picker::{
+    FILE_PICKER_POPUP_ID, report_hidden_crumbs_menu,
+};
 use crate::adapters::ui::popup::{PopupManager, defs};
 use std::path::PathBuf;
 use tasty_type_geometry::length::LogicalPx;
@@ -118,7 +120,7 @@ impl WindowFileChooser {
     pub(crate) fn key_owner(
         &self,
         ctx: &egui::Context,
-        record: crate::adapters::ui::popup::window_keys::WindowFocusRecord,
+        record: crate::adapters::ui::popup::key_input::window_keys::WindowFocusRecord,
     ) -> Option<crate::adapters::ui::popup::PopupInstanceId> {
         self.popups.window_key_owner(ctx, record)
     }

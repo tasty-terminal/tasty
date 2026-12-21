@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use tasty_type_appearance::theme::Theme;
 
 use super::view::DirEntryInfo;
-use crate::adapters::ui::icons::Icon;
+use crate::adapters::ui::chrome::icons::Icon;
 use crate::app::files::local_reads::{self, PREVIEW_MAX_BYTES, Query, ReadRequests};
 use crate::core::fs_list::ContentKey;
 

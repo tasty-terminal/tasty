@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use tasty_model::{ExplorerViewMode, SortColumn};
 
-use crate::runtime::surface_binding::SurfaceBinding;
+use crate::runtime::surfaces::surface_binding::SurfaceBinding;
 
 /// 활성 내부 탭 또는 내부 탭 목록에 적용할 변경. 내부 탭은 index로 고른다.
 #[derive(Clone, Debug, PartialEq, Eq)]

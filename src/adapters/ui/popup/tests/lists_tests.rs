@@ -4,7 +4,7 @@
 mod ownership_walk;
 
 use super::*;
-use crate::adapters::ui::popup::{PopupCloseReason, PopupManager, focus::PopupNode};
+use crate::adapters::ui::popup::{PopupCloseReason, PopupManager, key_input::focus::PopupNode};
 use crate::intent::OpenRequest;
 use std::collections::HashSet;
 

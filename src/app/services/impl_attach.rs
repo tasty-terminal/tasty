@@ -1,8 +1,8 @@
 //! attach 점유 중 로컬 입력을 차단하고 headless PTY를 surface로 옮긴다.
 
 use super::*;
-use crate::runtime::engine_access::EngineMut;
-use crate::runtime::terminal_input_access::TerminalInputAccess;
+use crate::runtime::engine::engine_access::EngineMut;
+use crate::runtime::terminals::terminal_input_access::TerminalInputAccess;
 
 /// 한 surface에 입력을 쓴 결과. 원격 점유와 대상 부재를 구분한다.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -89,9 +89,9 @@ mod attach_block_tests {
     use super::*;
     use crate::app::command::SendPayload;
 
-    fn test_engine() -> crate::runtime::engine_session::EngineSession {
+    fn test_engine() -> crate::runtime::engine::engine_session::EngineSession {
         let waker: tasty_terminal::Waker = std::sync::Arc::new(|| {});
-        crate::runtime::engine_session::EngineSession::new(80, 24, waker).expect("engine")
+        crate::runtime::engine::engine_session::EngineSession::new(80, 24, waker).expect("engine")
     }
 
     #[test]

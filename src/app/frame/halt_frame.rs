@@ -98,7 +98,7 @@ impl App {
         self.collect_restore_notice_acknowledgements();
         for view in self.view.views.values_mut() {
             if let Some(main) = view.as_main_mut()
-                && crate::adapters::ui::restore_notice::has_undrawn(&main.state)
+                && crate::adapters::ui::notices::restore_notice::has_undrawn(&main.state)
             {
                 crate::view::ui::View::mark_dirty(main);
                 main.base.winit.request_redraw();
@@ -227,7 +227,7 @@ impl App {
                 let Some(engine) = self.engines.window_read(id) else {
                     return;
                 };
-                let shown = crate::adapters::ui::restore_notice::count(&main.state);
+                let shown = crate::adapters::ui::notices::restore_notice::count(&main.state);
                 main.base.state.dirty = true;
                 // halt 화면은 `prepare_redraw`를 거치지 않는다. PTY 격자와 기본 격자는 그대로 두고 배치만 정한다.
                 main.state.settle_bay_layout(engine.settings);
@@ -248,7 +248,7 @@ impl App {
                     );
                 }
                 // 이번 프레임에서 닫힌 안내는 다음 프레임에서 지워진다.
-                crate::adapters::ui::restore_notice::count(&main.state) != shown
+                crate::adapters::ui::notices::restore_notice::count(&main.state) != shown
             }
             WindowEvent::CursorMoved { position, .. } => {
                 let ppp = main.base.gpu.egui_pixels_per_point();

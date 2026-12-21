@@ -1,7 +1,7 @@
 //! 튜토리얼 목록 팝업의 키 입력(↓·Enter 는 수식키 없는 누름만 받는다)과 선택 행의 그린 색.
 
 use super::*;
-use crate::adapters::ui::popup::window_input_test_support::{
+use crate::adapters::ui::popup::key_input::window_input_test_support::{
     Held, OwnerBody, draw_owner_body, held_press,
 };
 

@@ -189,8 +189,10 @@ fn local_tab_reorder_keeps_the_fixed_tab_identity_between_queued_moves() {
         &binding.journal_id,
     )
     .unwrap();
-    let model =
-        crate::runtime::journal::load(&store, &tasty_event_store::StreamId::new(&binding.stream))
-            .unwrap();
+    let model = crate::runtime::journaling::journal::load(
+        &store,
+        &tasty_event_store::StreamId::new(&binding.stream),
+    )
+    .unwrap();
     assert_eq!(model.panes[&pane_id].tabs, tabs);
 }

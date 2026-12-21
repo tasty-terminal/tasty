@@ -1,6 +1,6 @@
 //! Publish both halves before the shared batch acknowledgement.
 use super::*;
-use crate::runtime::layout_stream::LayoutStream;
+use crate::runtime::journaling::layout_stream::LayoutStream;
 use std::collections::BTreeMap;
 use tasty_core::{DomainBatch, DomainEvent, JournalModel, StreamBatch};
 impl JournalApplication {
@@ -14,7 +14,7 @@ impl JournalApplication {
             .journal_binding
             .as_ref()
             .ok_or("missing pop-out source binding")?;
-        target.journal_binding = Some(crate::runtime::journal_product::EngineBinding {
+        target.journal_binding = Some(crate::runtime::journaling::journal_product::EngineBinding {
             journal_id: binding.journal_id.clone(),
             stream: layout.stream_name(),
             incarnation: 1,

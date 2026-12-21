@@ -15,7 +15,7 @@ use tasty_ipc::protocol::JsonRpcResponse;
 use super::require_surface_id;
 use crate::model::{NavState, Surface};
 use crate::plugin_bridge::remote_surface::RemoteSurface;
-use crate::runtime::surface_registry::KindCapabilities;
+use crate::runtime::surfaces::surface_registry::KindCapabilities;
 
 /// 문서 주소와 탐색(주소 띠가 하는 일)의 대상. kind가 `address_band`를 선언해야 한다.
 pub(super) fn address_band(capabilities: &KindCapabilities) -> bool {
@@ -30,7 +30,7 @@ pub(super) fn script_gate(capabilities: &KindCapabilities) -> bool {
 /// params의 surface_id로 `wanted` 능력을 선언한 kind의 surface를 찾는다. 없거나 선언하지 않았으면
 /// invalid params로 답한다.
 pub(super) fn find_html<'a>(
-    engine: &'a crate::runtime::engine_access::EngineRef<'_>,
+    engine: &'a crate::runtime::engine::engine_access::EngineRef<'_>,
     id: &Value,
     params: &Value,
     wanted: fn(&KindCapabilities) -> bool,
@@ -56,7 +56,7 @@ pub(super) fn find_html<'a>(
 }
 
 pub(crate) fn handle_html_script(
-    engine: &crate::runtime::engine_access::EngineRef<'_>,
+    engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
     id: Value,
     params: &Value,
 ) -> JsonRpcResponse {
@@ -70,7 +70,7 @@ pub(crate) fn handle_html_script(
 }
 
 pub(crate) fn handle_html_nav(
-    engine: &crate::runtime::engine_access::EngineRef<'_>,
+    engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
     id: Value,
     params: &Value,
 ) -> JsonRpcResponse {

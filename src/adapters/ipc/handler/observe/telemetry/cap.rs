@@ -75,7 +75,7 @@ pub(super) fn cap_to_json(cap: &CostCap) -> Value {
 
 pub fn handle_cap_set(
     core: &AppServices,
-    _engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+    _engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>,
     _caller: &CallerContext,
     id: Value,
     params: &Value,
@@ -366,7 +366,7 @@ pub(super) fn cap_matches_untriggered(cap: &CostCap, ev: &TelemetryEvent) -> boo
 pub(super) fn fire_cap_action(
     core: &mut AppServices,
     window: &mut crate::ipc::request_scope::GateScope,
-    engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+    engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>,
     cap: &CostCap,
     current: f64,
 ) {
@@ -425,7 +425,7 @@ pub(super) fn cap_approval_text(
 pub(super) fn fire_require_approval(
     core: &mut AppServices,
     window: &mut crate::ipc::request_scope::GateScope,
-    engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+    engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>,
     cap: &CostCap,
     current: f64,
 ) {

@@ -4,10 +4,10 @@
 use super::handle_trigger;
 use crate::adapters::ui::LayoutContext;
 use crate::adapters::ui::popup::defs;
-use crate::adapters::ui::popup::file_picker::FILE_PICKER_POPUP_ID;
-use crate::adapters::ui::popup::occlusion::PopupKeyOwner;
+use crate::adapters::ui::popup::key_input::occlusion::PopupKeyOwner;
+use crate::adapters::ui::popup::kinds::file_picker::FILE_PICKER_POPUP_ID;
 use crate::plugin_bridge::popup_scope::sync_plugin_popup_scopes;
-use crate::runtime::engine_session::EngineSession;
+use crate::runtime::engine::engine_session::EngineSession;
 use crate::state::RequestContext;
 use crate::state::tests::test_state;
 use serde_json::json;
@@ -244,7 +244,7 @@ fn the_picker_collapse_button_hands_the_keys_to_the_parent_view_button() {
 /// (키 주인 Host) plugin 부모가 키를 가진 안정 패스는 피커가 보이는 동안 없다.
 #[test]
 fn a_picker_shown_over_the_window_without_the_keys_keeps_its_own_border() {
-    use crate::adapters::ui::popup::focus::PopupNode;
+    use crate::adapters::ui::popup::key_input::focus::PopupNode;
     use crate::adapters::ui::popup::{PopupScope, PopupState};
     use crate::intent::OpenRequest;
     const CHILD: crate::adapters::ui::popup::PopupId = "fold_focus_test_picker_child";
@@ -276,7 +276,7 @@ fn a_picker_shown_over_the_window_without_the_keys_keeps_its_own_border() {
         .focused_surface_id(&scene.session.borrow_mut().read())
         .expect("surface");
     let mut request = OpenRequest::new(CHILD, PopupScope::Surface(sid)).focused();
-    request.parent = Some(crate::adapters::ui::popup::focus::PopupNode::Host(picker));
+    request.parent = Some(crate::adapters::ui::popup::key_input::focus::PopupNode::Host(picker));
     let child = scene
         .state
         .popups
@@ -297,7 +297,7 @@ fn a_picker_shown_over_the_window_without_the_keys_keeps_its_own_border() {
     assert_eq!(p.placement_scope(), PopupScope::Window);
     assert_eq!(
         scene.state.popups.parent_of(p),
-        Some(crate::adapters::ui::popup::focus::PopupNode::Plugin(PARENT))
+        Some(crate::adapters::ui::popup::key_input::focus::PopupNode::Plugin(PARENT))
     );
     let frame = p.box_rect().expect("the picker box is drawn");
     let outer: Vec<egui::Color32> = crate::painted_test_support::Painted::from_output(&out)

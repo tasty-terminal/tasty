@@ -225,7 +225,7 @@ fn hand_over(
             "not delivered: {}; checking the instance record and the writer lock again",
             failure.reason
         ));
-        let database = crate::runtime::journal_product::journal_database_path(home);
+        let database = crate::runtime::journaling::journal_product::journal_database_path(home);
         match tasty_event_store::preempt_writer_lock(&database) {
             Ok(tasty_event_store::WriterPreempt::Acquired(lock)) => {
                 return Handover::BootNormally(lock);
@@ -275,7 +275,7 @@ enum Waited {
 /// 그 자체가 대기 간격이 된다.
 fn wait_for_instance(home: &Path, log: &LaunchLog) -> Waited {
     let deadline = Instant::now() + BOOT_WAIT;
-    let database = crate::runtime::journal_product::journal_database_path(home);
+    let database = crate::runtime::journaling::journal_product::journal_database_path(home);
     let mut last_reason = String::new();
     loop {
         match instance_file::read_state(home) {
@@ -900,7 +900,8 @@ mod tests {
         // B는 기한(10초)을 기다리지 않고 기록·잠금을 다시 확인해 스스로 부팅해야 한다(유실 0).
         let home = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(home.path().join_local("structure")).unwrap();
-        let database = crate::runtime::journal_product::journal_database_path(home.path());
+        let database =
+            crate::runtime::journaling::journal_product::journal_database_path(home.path());
         let Ok(tasty_event_store::WriterPreempt::Acquired(lock)) =
             tasty_event_store::preempt_writer_lock(&database)
         else {

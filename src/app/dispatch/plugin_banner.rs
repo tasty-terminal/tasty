@@ -2,7 +2,7 @@
 use super::surface_popups::plugin_surface_owner_in;
 use crate::adapters::ui::{BannerScope, BannerState};
 use crate::app::App;
-use crate::runtime::engine_access::EngineRef;
+use crate::runtime::engine::engine_access::EngineRef;
 use crate::view::ui::View as _;
 use tasty_plugin_protocol::{BannerCloseReason, BannerTarget};
 

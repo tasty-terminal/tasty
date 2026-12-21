@@ -39,9 +39,16 @@ fn reject_bad_params(cmd: &IpcCommand, msg: &str) -> IpcStep {
 #[cfg(debug_assertions)]
 pub(super) fn read_pointer_params(
     p: &serde_json::Value,
-    unit: crate::view::main::debug_input::ScrollUnit,
-) -> Result<(f32, f32, crate::view::main::debug_input::InjectPointer), String> {
-    use crate::view::main::debug_input::InjectPointer;
+    unit: crate::view::main::keys::debug_input::ScrollUnit,
+) -> Result<
+    (
+        f32,
+        f32,
+        crate::view::main::keys::debug_input::InjectPointer,
+    ),
+    String,
+> {
+    use crate::view::main::keys::debug_input::InjectPointer;
 
     // 좌표는 비율로 받으며 여기서 0..1 범위로 제한하지는 않는다.
     let fx = params::read_f64(p, "fx")?.unwrap_or(0.5) as f32;
@@ -119,8 +126,8 @@ pub(super) fn read_egui_modifiers(
 #[cfg(debug_assertions)]
 fn read_menu_answer(
     p: &serde_json::Value,
-) -> Result<crate::view::main::debug_menu::MenuAnswer, String> {
-    use crate::view::main::debug_menu::{MENU_KINDS, MenuAnswer, MenuChoice};
+) -> Result<crate::view::main::menus::debug_menu::MenuAnswer, String> {
+    use crate::view::main::menus::debug_menu::{MENU_KINDS, MenuAnswer, MenuChoice};
     let menu = p.get("menu").and_then(|v| v.as_str()).unwrap_or_default();
     let Some(menu) = MENU_KINDS.iter().copied().find(|k| *k == menu) else {
         return Err(format!("'menu' must be one of {}", MENU_KINDS.join(", ")));
@@ -186,7 +193,7 @@ impl App {
         focused_id: winit::window::WindowId,
         echo: impl Fn(serde_json::Value) -> serde_json::Value,
     ) -> Option<IpcStep> {
-        use crate::view::main::debug_input::{DebugInput, ScrollUnit};
+        use crate::view::main::keys::debug_input::{DebugInput, ScrollUnit};
         let params = &cmd.request.params;
         let input = match cmd.request.method.as_str() {
             // winit 이벤트 대신 egui 입력 큐에 넣어 popup 입력 전달을 시험한다.
@@ -235,7 +242,7 @@ impl App {
         let entered = match input {
             Some(input) => self.enter_debug_input(focused_id, input)?,
             // 매핑할 수 없는 키 이름(`debug_egui_key::key_input`)은 입구에 닿지 않는다.
-            None => crate::view::main::debug_input::DebugEntered::Done(false),
+            None => crate::view::main::keys::debug_input::DebugEntered::Done(false),
         };
         let response = host_ipc::protocol::JsonRpcResponse::success(
             cmd.request.id.clone().unwrap_or(serde_json::Value::Null),
@@ -287,7 +294,7 @@ impl App {
         }
         #[cfg(debug_assertions)]
         if cmd.request.method == "debug.inject_window_mouse" {
-            use crate::view::main::debug_input::ScrollUnit;
+            use crate::view::main::keys::debug_input::ScrollUnit;
             let params = &cmd.request.params;
             let Some(unit) = ScrollUnit::from_name(
                 params
@@ -351,7 +358,7 @@ impl App {
                 .or(w.debug_captured_menu.as_ref());
             let body = match menu {
                 Some(menu) => {
-                    let (kind, surface_id) = crate::view::main::debug_menu::menu_kind(menu);
+                    let (kind, surface_id) = crate::view::main::menus::debug_menu::menu_kind(menu);
                     let mut obj = serde_json::json!({ "present": true, "kind": kind });
                     if let Some(sid) = surface_id {
                         obj["surface_id"] = serde_json::json!(sid);
@@ -419,10 +426,16 @@ impl App {
             );
             // 띠 kind면 띠 행의 아래 경계(물리 px), 아니면 null. 주소 띠 높이(물리 px)는 그 아래에 더한다.
             let edge_bottom = rect
-                .filter(|_| crate::state::surface_focus::reserves_edge(&engine.read(), surface_id))
+                .filter(|_| {
+                    crate::state::focusing::surface_focus::reserves_edge(&engine.read(), surface_id)
+                })
                 .map(|r| {
-                    crate::state::surface_focus::edge_rows(&crate::theme::theme(), r, scale_factor)
-                        .bottom
+                    crate::state::focusing::surface_focus::edge_rows(
+                        &crate::theme::theme(),
+                        r,
+                        scale_factor,
+                    )
+                    .bottom
                 });
             let content_top = w.html_content_top(surface_id, f64::from(scale_factor));
             let response = host_ipc::protocol::JsonRpcResponse::success(

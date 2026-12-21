@@ -362,14 +362,14 @@ pub(crate) fn retirement_has_an_independent_poll_wake(make: impl FnOnce() -> App
 
 /// C1 and W are admitted behind a held writer command, so neither can finish until `release`.
 struct HeldReceipts {
-    engine: crate::runtime::engine_session::EngineSession,
-    child: crate::runtime::child_terminal::Ticket,
+    engine: crate::runtime::engine::engine_session::EngineSession,
+    child: crate::runtime::terminals::child_terminal::Ticket,
     webhook: crate::webhook::registry::Receipt,
     held: command::Ticket<()>,
     release: mpsc::Sender<()>,
 }
 fn hold_child_and_webhook(app: &App) -> HeldReceipts {
-    use crate::runtime::child_terminal::ParentKey;
+    use crate::runtime::terminals::child_terminal::ParentKey;
     use crate::webhook::lifetime::{Lifetime, Limit, Persistence};
     app.services.registries.child_terminals.wait_bootstrap();
     let mut engine = shared_engine(app);
@@ -423,7 +423,7 @@ fn hold_child_and_webhook(app: &App) -> HeldReceipts {
 /// Every receipt is ready before the drain starts, so this does not depend on writer timing.
 pub(crate) fn ready_receipts_precede_l1_continuation(
     make: impl FnOnce() -> App,
-    drain: impl FnOnce(&mut App, crate::runtime::engine_session::EngineSession),
+    drain: impl FnOnce(&mut App, crate::runtime::engine::engine_session::EngineSession),
 ) {
     let _home = crate::test_support::IsolatedHome::new();
     let mut app = make();
@@ -483,7 +483,7 @@ pub(crate) fn ready_receipts_precede_l1_continuation(
 /// Nothing may be lost: each original reply still has to arrive before the drain returns.
 pub(crate) fn mixed_child_webhook_and_plugin_pipeline(
     make: impl FnOnce() -> App,
-    drain: impl FnOnce(&mut App, crate::runtime::engine_session::EngineSession),
+    drain: impl FnOnce(&mut App, crate::runtime::engine::engine_session::EngineSession),
 ) {
     let _home = crate::test_support::IsolatedHome::new();
     let mut app = make();
@@ -594,8 +594,8 @@ pub(crate) fn mixed_child_webhook_and_plugin_pipeline(
     cleanup(&mut app);
 }
 
-pub(crate) fn shared_engine(app: &App) -> crate::runtime::engine_session::EngineSession {
-    use crate::runtime::engine_session::{EngineSession, EngineSessionSpec};
+pub(crate) fn shared_engine(app: &App) -> crate::runtime::engine::engine_session::EngineSession {
+    use crate::runtime::engine::engine_session::{EngineSession, EngineSessionSpec};
     EngineSession::for_journal(
         EngineSessionSpec {
             cols: 80,

@@ -59,7 +59,9 @@ impl JournalApplication {
             self.completion_windows.insert(id, input.attachment);
             self.update_completion_view(
                 id,
-                crate::runtime::journal_product::CompletionView::capture(core, &selection),
+                crate::runtime::journaling::journal_product::CompletionView::capture(
+                    core, &selection,
+                ),
             );
             let Some(workspace) = core.workspace_at(navigation.workspace_index(&core.workspaces()))
             else {

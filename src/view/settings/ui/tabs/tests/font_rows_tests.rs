@@ -1,7 +1,7 @@
 //! 글꼴 행의 오류 줄을 실제 격자로 잰다. 파일을 읽는 판정과 미리보기 등록까지 호출 경로 그대로 지난다.
 
 use super::*;
-use crate::adapters::ui::font_judge::fixtures::{
+use crate::adapters::ui::fonts::font_judge::fixtures::{
     RENAMED_FAMILY, VALID, negative_height, not_a_font, renamed, without_table,
 };
 use tasty_utils::local_path::LocalPathExt as _;

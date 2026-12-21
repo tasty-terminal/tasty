@@ -71,7 +71,7 @@ pub(in crate::app) fn refuse_missing_cwd(cwd: Option<&std::path::Path>) -> Resul
 
 /// 없는 키에 종류의 기본값을 넣는다. 명시 cwd 가 있으면 @home 기본값이 그 cwd 를 가리지 않게 홈을 주지 않는다.
 fn fill_new_tab_defaults(
-    engine: &crate::runtime::engine_access::EngineRef<'_>,
+    engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
     kind: &str,
     params: &mut serde_json::Value,
     has_cwd: bool,
@@ -84,7 +84,7 @@ fn fill_new_tab_defaults(
 
 /// 종류를 정해 연 창의 첫 surface 인자를 `tab.create` 와 같은 규칙으로 채운다.
 pub(in crate::app::journal) fn complete_first_surface_params(
-    engine: &crate::runtime::engine_access::EngineRef<'_>,
+    engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
     kind: &str,
     params: &mut serde_json::Value,
     has_cwd: bool,
@@ -162,7 +162,7 @@ impl CwdSource {
 /// 원격 요청이 명시한 상속 원본의 cwd. 로컬 상속과 같이 `local_surface_cwd`로 읽는다(비터미널은
 /// `source_cwd`). 모르면 None이고 그 뒤로는 kind 기본 규칙이다. 규칙은 `workspace.create`와 같다.
 pub(super) fn named_source_cwd(
-    engine: &crate::runtime::engine_access::EngineRef<'_>,
+    engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
     surface: u32,
 ) -> Option<std::path::PathBuf> {
     crate::ipc::handler::structure::workspace::named_source_cwd(engine, surface).flatten()
@@ -171,7 +171,7 @@ pub(super) fn named_source_cwd(
 /// View가 pane에서 고른 탭의 선택 surface. 기록이 없거나 낡았으면 첫 탭·첫 surface다.
 pub(super) fn selected_in_view(
     core: &crate::core::CoreState,
-    view: &crate::runtime::journal_product::CompletionView,
+    view: &crate::runtime::journaling::journal_product::CompletionView,
     pane: u32,
 ) -> Option<u32> {
     let pane = core.find_pane_by_id(pane)?;
@@ -306,8 +306,8 @@ impl Spec {
 impl Spec {
     pub fn from_public(
         request: &crate::ipc::protocol::JsonRpcRequest,
-        engine: &crate::runtime::engine_access::EngineRef<'_>,
-        view: &crate::runtime::journal_product::CompletionView,
+        engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
+        view: &crate::runtime::journaling::journal_product::CompletionView,
         source: CwdSource,
     ) -> Result<Self, crate::ipc::protocol::JsonRpcResponse> {
         use crate::ipc::{handler::pipeline::params, protocol::JsonRpcResponse};
@@ -512,14 +512,15 @@ mod tests {
     #[test]
     fn a_live_pane_cannot_replace_a_lost_file_dispatch_anchor() {
         let mut session = crate::state::tests::test_state().1;
-        session.journal_binding = Some(crate::runtime::journal_product::EngineBinding {
-            journal_id: "journal".into(),
-            stream: "slot".into(),
-            incarnation: 1,
-            runtime_epoch: 1,
-            published_cut: Some(1),
-            revision: Some(1),
-        });
+        session.journal_binding =
+            Some(crate::runtime::journaling::journal_product::EngineBinding {
+                journal_id: "journal".into(),
+                stream: "slot".into(),
+                incarnation: 1,
+                runtime_epoch: 1,
+                published_cut: Some(1),
+                revision: Some(1),
+            });
         let ws = session.core_state.workspace_at(0).unwrap();
         let live = ws.all_surface_ids()[0];
         let target = session.core_state.find_pane_for_surface(live).unwrap();
@@ -605,8 +606,8 @@ mod tests {
         assert_eq!(params, json!({"file": "a.md"}));
     }
 
-    fn view() -> crate::runtime::journal_product::CompletionView {
-        crate::runtime::journal_product::CompletionView {
+    fn view() -> crate::runtime::journaling::journal_product::CompletionView {
+        crate::runtime::journaling::journal_product::CompletionView {
             mirror_count: 0,
             focused_panes: Default::default(),
             selected_tabs: Default::default(),
@@ -616,7 +617,7 @@ mod tests {
 
     #[test]
     fn file_open_uses_a_live_file_kind_and_the_targets_path_base() {
-        use crate::runtime::surface_registry::{KindSource, test_definition};
+        use crate::runtime::surfaces::surface_registry::{KindSource, test_definition};
         let (mut state, mut session) = crate::state::tests::test_state();
         let mut engine = session.borrow_mut();
         let mirror = crate::state::tests::add_mirror_test_workspace(&mut state, &mut engine);

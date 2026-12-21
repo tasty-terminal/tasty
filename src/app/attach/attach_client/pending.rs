@@ -3,7 +3,7 @@
 use super::projection::mirror_id_needs;
 use super::wire::mirror_event_from_control;
 use crate::app::App;
-use crate::runtime::engine_session::EngineId;
+use crate::runtime::engine::engine_session::EngineId;
 use crate::view::ui::View as _;
 use std::sync::Arc;
 use tasty_remote::pending_connection::{ConnectionTarget, ConnectionTicket};
@@ -438,8 +438,8 @@ impl App {
             });
             if let Err(error) = admission {
                 if matches!(
-                    error.downcast_ref::<crate::runtime::id_reservations::ReservationError>(),
-                    Some(crate::runtime::id_reservations::ReservationError::Pending)
+                    error.downcast_ref::<crate::runtime::journaling::id_reservations::ReservationError>(),
+                    Some(crate::runtime::journaling::id_reservations::ReservationError::Pending)
                 ) {
                     (engine.runtime.waker)();
                     continue;

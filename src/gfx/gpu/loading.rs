@@ -46,7 +46,7 @@ impl GpuState {
                     let top_pad = ((ui.available_height() - content_height) / 2.0).max(0.0);
                     ui.add_space(top_pad);
                     ui.vertical_centered(|ui| {
-                        crate::adapters::ui::brand::draw_wordmark(
+                        crate::adapters::ui::chrome::brand::draw_wordmark(
                             ui,
                             &th,
                             th.loading_screen_wordmark_icon_size(),

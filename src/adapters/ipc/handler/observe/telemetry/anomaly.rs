@@ -13,7 +13,7 @@ pub(super) use crate::app::telemetry::persist_anomaly;
 
 pub(in crate::adapters::ipc::handler) fn fire_anomaly_notification(
     window: &mut crate::ipc::request_scope::GateScope,
-    engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+    engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>,
     anomaly: &Anomaly,
 ) {
     if !crate::app::settings::anomaly_settings::should_notify(

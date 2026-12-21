@@ -2,7 +2,7 @@
 use super::forward::find_mirror_session_and_remote_id;
 use crate::app::App;
 use crate::ipc::stream::StructuralOp;
-use crate::runtime::engine_session::EngineId;
+use crate::runtime::engine::engine_session::EngineId;
 use crate::state::attach_pending::waits::{Wait, WaitKind};
 use crate::state::attach_pending::{Query, QueryConsumer};
 use std::collections::HashMap;
@@ -24,9 +24,10 @@ impl App {
         let workspace = session.state.local_workspace;
         let epoch = session.transport.frame_tx.epoch();
         for (_, main, engine) in self.engines_mut().window_pairs() {
-            let Some(target) =
-                crate::runtime::surface_binding::SurfaceBinding::capture(&engine.read(), surface)
-            else {
+            let Some(target) = crate::runtime::surfaces::surface_binding::SurfaceBinding::capture(
+                &engine.read(),
+                surface,
+            ) else {
                 continue;
             };
             let queries = &mut main.state.attach_pending.queries;
@@ -116,7 +117,7 @@ impl App {
                 }
             }
             for (_, picker) in
-                crate::adapters::ui::popup::file_picker::instances::open_pickers(&main.state)
+                crate::adapters::ui::popup::kinds::file_picker::instances::open_pickers(&main.state)
             {
                 if let Some(workspace) = picker.mirror_ws_id
                     && waits.contains_key(&workspace)

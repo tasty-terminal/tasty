@@ -24,7 +24,7 @@ const NEVER: u32 = 1_100_099;
 
 struct Fixture {
     app: crate::app::App,
-    session: crate::runtime::engine_session::EngineSession,
+    session: crate::runtime::engine::engine_session::EngineSession,
     state: crate::state::RequestContext,
     caller: tasty_host_plugin::manager::CallerStub,
     next_call: u64,

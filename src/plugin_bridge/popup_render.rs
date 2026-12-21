@@ -15,8 +15,8 @@ use tasty_plugin_protocol::{
 
 use crate::adapters::ui::LayoutContext;
 use crate::adapters::ui::popup::display::{self, CollapsedDraw};
-use crate::adapters::ui::popup::occlusion::{Occluder, PointOwnership, point_ownership};
-use crate::adapters::ui::popup::{self, PopupManager, PopupScope, press};
+use crate::adapters::ui::popup::key_input::occlusion::{Occluder, PointOwnership, point_ownership};
+use crate::adapters::ui::popup::{self, PopupManager, PopupScope, key_input::press};
 use crate::app::plugins::plugin_display::PluginDisplay;
 use crate::model::LogicalPx;
 use crate::plugin::manifest::PopupAnchor;
@@ -44,7 +44,7 @@ fn default_popup_size() -> Vec2 {
 pub fn draw_plugin_popups(
     ctx: &Context,
     state: &mut RequestContext,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     plugin_manager: Option<PluginDisplay<'_>>,
     layout: Option<&LayoutContext>,
 ) {
@@ -56,12 +56,12 @@ pub fn draw_plugin_popups(
 pub(crate) fn draw_prepared_plugin_popups(
     ctx: &Context,
     state: &mut RequestContext,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     plugin_manager: Option<PluginDisplay<'_>>,
     layout: Option<&LayoutContext>,
     prepared: PreparedPopups,
 ) {
-    use crate::adapters::ui::popup::body_keys::{hand_escape, withdraw_escape};
+    use crate::adapters::ui::popup::key_input::body_keys::{hand_escape, withdraw_escape};
     // 창이 plugin 키 주인 몫으로 egui 입력에서 뺀 원래 Esc 사건. 렌더가 키 주인 팝업에만 키를 보내므로 렌더하는
     // 동안 넣는다. host 키 주인 몫은 host 그리기가 이미 꺼냈다. egui 의 사건 순서·눌린 키 상태는 넣은 사건으로
     // 갱신하고, 선언이 그 Esc 를 내용에 보내지 않으면 렌더가 wire 에서 그 누름만 건너뛴다.
@@ -76,7 +76,7 @@ pub(crate) fn draw_prepared_plugin_popups(
 fn push_overlay_target(
     state: &mut RequestContext,
     id: u64,
-    target: impl FnOnce() -> crate::state::webview_overlay::OverlayTarget,
+    target: impl FnOnce() -> crate::state::pointer::webview_overlay::OverlayTarget,
 ) {
     if !state
         .popups
@@ -89,10 +89,10 @@ fn push_overlay_target(
 fn draw_plugin_popups_with_keys(
     ctx: &Context,
     state: &mut RequestContext,
-    _engine: &crate::runtime::engine_read::EngineRead<'_>,
+    _engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     plugin_manager: Option<PluginDisplay<'_>>,
     layout: Option<&LayoutContext>,
-    put: &crate::adapters::ui::popup::body_keys::PutEscape,
+    put: &crate::adapters::ui::popup::key_input::body_keys::PutEscape,
     mut prepared: PreparedPopups,
 ) {
     // plugin Esc 는 창이 사건마다 그 수식키로 판정해 넘긴 Esc 가 있을 때다. egui 입력을 다시 읽지 않는다.
@@ -162,7 +162,7 @@ fn draw_plugin_popups_with_keys(
         .iter()
         .find(|(s, _)| {
             !matches!(s.display, SnapDisplay::Collapsed(_))
-                && crate::adapters::ui::popup::frame_keys::receives_frame_keys(
+                && crate::adapters::ui::popup::key_input::frame_keys::receives_frame_keys(
                     key_target,
                     s.instance_id,
                 )
@@ -204,7 +204,7 @@ fn draw_plugin_popups_with_keys(
         &_engine.settings.keybindings,
     );
     let shell_keys = |takes_keys: bool| {
-        crate::adapters::ui::popup::keys::PopupKeys::new(
+        crate::adapters::ui::popup::key_input::keys::PopupKeys::new(
             ctx,
             takes_keys,
             crate::adapters::ui::popup::PopupKeyboard::Keys,
@@ -221,7 +221,7 @@ fn draw_plugin_popups_with_keys(
         }
     };
     for (idx, (snap, rect)) in placed.iter().enumerate() {
-        let node = popup::focus::PopupNode::Plugin(snap.instance_id);
+        let node = popup::key_input::focus::PopupNode::Plugin(snap.instance_id);
         let Some(input) = state.popups.input_node(node, &state.popup_paint) else {
             continue;
         };
@@ -243,7 +243,7 @@ fn draw_plugin_popups_with_keys(
                 .plugin_drawn_covers
                 .push(window_cover(snap.instance_id, snap.z_seq));
         }
-        let has_key_focus = crate::adapters::ui::popup::frame_keys::receives_frame_keys(
+        let has_key_focus = crate::adapters::ui::popup::key_input::frame_keys::receives_frame_keys(
             key_target,
             snap.instance_id,
         );
@@ -256,7 +256,7 @@ fn draw_plugin_popups_with_keys(
                 .then_some(scope_rect),
                 on_scrim: snap.layout.covers_scope,
                 ring: has_key_focus,
-                border: crate::adapters::ui::popup::focus_border::judge(
+                border: crate::adapters::ui::popup::key_input::focus_border::judge(
                     input.takes_focus,
                     &snap.scope,
                     has_key_focus,
@@ -264,7 +264,7 @@ fn draw_plugin_popups_with_keys(
             };
             push_overlay_target(state, snap.instance_id, || {
                 display::collapsed_overlay_target(
-                    crate::state::webview_overlay::TargetKind::PluginPopup,
+                    crate::state::pointer::webview_overlay::TargetKind::PluginPopup,
                     layer_id,
                     frame.rect,
                     scope_rect,
@@ -341,13 +341,16 @@ fn draw_plugin_popups_with_keys(
         let shadow = edge.shadow(&th, th.shadow_modal()).to_egui();
         painter.add(shadow.as_shape(rect, radius));
         push_overlay_target(state, snap.instance_id, || {
-            let target_rect =
-                crate::state::webview_overlay::plugin_box(layer_id, rect, &prev_plugin_rects);
-            crate::state::webview_overlay::OverlayTarget {
-                kind: crate::state::webview_overlay::TargetKind::PluginPopup,
+            let target_rect = crate::state::pointer::webview_overlay::plugin_box(
+                layer_id,
+                rect,
+                &prev_plugin_rects,
+            );
+            crate::state::pointer::webview_overlay::OverlayTarget {
+                kind: crate::state::pointer::webview_overlay::TargetKind::PluginPopup,
                 layer: layer_id,
                 rect: target_rect,
-                opaque_rect: crate::state::webview_overlay::outlined_box(
+                opaque_rect: crate::state::pointer::webview_overlay::outlined_box(
                     target_rect,
                     th.border_width,
                     scope_rect,
@@ -374,7 +377,7 @@ fn draw_plugin_popups_with_keys(
             Stroke::new(
                 th.border_width.value(),
                 // 배치 범위로 판정하므로 창 위로 펼친 팝업은 자기 토큰이다.
-                crate::adapters::ui::popup::focus_border::judge(
+                crate::adapters::ui::popup::key_input::focus_border::judge(
                     input.takes_focus,
                     &snap.scope,
                     has_key_focus,
@@ -575,7 +578,7 @@ fn route_press(
     box_rect: Rect,
     cover_rect: Rect,
     occluders: &[Occluder],
-    press: Option<&crate::adapters::ui::popup::route::RoutedPress>,
+    press: Option<&crate::adapters::ui::popup::key_input::route::RoutedPress>,
 ) {
     let Some(press) = press else {
         return;
@@ -834,13 +837,9 @@ fn apply_escape(state: &mut RequestContext, instance: u64, escape: EscapeAction)
         EscapeAction::Close => state
             .plugin_popup_closes
             .push((instance, PopupCloseReason::Escape)),
-        EscapeAction::Unfocus => {
-            state
-                .popups
-                .unfocus_node(crate::adapters::ui::popup::focus::PopupNode::Plugin(
-                    instance,
-                ))
-        }
+        EscapeAction::Unfocus => state.popups.unfocus_node(
+            crate::adapters::ui::popup::key_input::focus::PopupNode::Plugin(instance),
+        ),
         EscapeAction::None | EscapeAction::Ignore => {}
     }
 }
@@ -900,7 +899,7 @@ fn collect_mesh_popup_input(
                 Event::PointerGone => event_pos = None,
                 _ => {}
             }
-            if crate::adapters::ui::popup::body_keys::is_escape_press(ev) {
+            if crate::adapters::ui::popup::key_input::body_keys::is_escape_press(ev) {
                 presses += 1;
                 if let Some((_, put)) = skip.iter().find(|(n, _)| *n == presses - 1) {
                     debug_assert_eq!(put, ev, "건너뛰는 누름은 넘긴 사건이다");
@@ -1441,14 +1440,14 @@ mod tests {
             assert_eq!(
                 view.popups
                     .input_node(
-                        crate::adapters::ui::popup::focus::PopupNode::Plugin(1),
+                        crate::adapters::ui::popup::key_input::focus::PopupNode::Plugin(1),
                         &view.popup_paint
                     )
                     .is_some_and(|p| p.placed),
                 owned
             );
             view.popups
-                .set_focus(Some(popup::focus::PopupNode::Plugin(1)));
+                .set_focus(Some(popup::key_input::focus::PopupNode::Plugin(1)));
             assert_eq!(view.popup_focus().is_some(), owned);
         }
     }
@@ -2191,7 +2190,7 @@ mod tests {
     /// 남긴다.
     fn focused_plugin_popup() -> (
         crate::state::RequestContext,
-        crate::runtime::engine_session::EngineSession,
+        crate::runtime::engine::engine_session::EngineSession,
         crate::plugin::PluginManager,
         Context,
     ) {
@@ -2217,11 +2216,9 @@ mod tests {
                 Modifiers::NONE,
             );
         }
-        state
-            .popups
-            .set_focus(Some(crate::adapters::ui::popup::focus::PopupNode::Plugin(
-                1,
-            )));
+        state.popups.set_focus(Some(
+            crate::adapters::ui::popup::key_input::focus::PopupNode::Plugin(1),
+        ));
         (state, session, mgr, ctx)
     }
 
@@ -2229,7 +2226,7 @@ mod tests {
     fn escape_pass(
         ctx: &Context,
         state: &mut crate::state::RequestContext,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
+        engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
         mgr: &crate::plugin::PluginManager,
         events: Vec<Event>,
         modifiers: Modifiers,
@@ -2249,7 +2246,7 @@ mod tests {
     fn pass_in(
         ctx: &Context,
         state: &mut crate::state::RequestContext,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
+        engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
         mgr: &crate::plugin::PluginManager,
         events: Vec<Event>,
         modifiers: Modifiers,
@@ -2290,14 +2287,15 @@ mod tests {
     fn window_escape_pass(
         ctx: &Context,
         state: &mut crate::state::RequestContext,
-        session: &mut crate::runtime::engine_session::EngineSession,
+        session: &mut crate::runtime::engine::engine_session::EngineSession,
         mgr: &crate::plugin::PluginManager,
         event_mods: Modifiers,
         pass_mods: Modifiers,
     ) -> (bool, Vec<Event>) {
         let engine = session.borrow_mut();
         let mut input =
-            crate::adapters::ui::popup::window_input_test_support::WindowInput::default();
+            crate::adapters::ui::popup::key_input::window_input_test_support::WindowInput::default(
+            );
         let handled = input.escape_with(ctx, state, &engine.read(), true, event_mods);
         assert!(input.escape_fed(), "Esc 는 egui 큐에 실린다");
         let events = input.take_pass(state, ctx);
@@ -2372,7 +2370,7 @@ mod tests {
     /// 선언 Esc 가 `escape` 인 plugin 팝업 하나(id 1)의 장면과 그 레이아웃.
     struct PluginScene {
         state: crate::state::RequestContext,
-        session: crate::runtime::engine_session::EngineSession,
+        session: crate::runtime::engine::engine_session::EngineSession,
         mgr: crate::plugin::PluginManager,
         ctx: Context,
         layout: LayoutContext,
@@ -2419,12 +2417,9 @@ mod tests {
             layout,
         };
         scene.pass(Vec::new());
-        scene
-            .state
-            .popups
-            .set_focus(Some(crate::adapters::ui::popup::focus::PopupNode::Plugin(
-                1,
-            )));
+        scene.state.popups.set_focus(Some(
+            crate::adapters::ui::popup::key_input::focus::PopupNode::Plugin(1),
+        ));
         drop(scene.state.take_pending_intents());
         scene
     }
@@ -2451,7 +2446,7 @@ mod tests {
             events.push(esc_press(held));
             let handled = {
                 let engine = self.session.borrow_mut();
-                crate::adapters::ui::popup::window_input_test_support::window_escape_step(
+                crate::adapters::ui::popup::key_input::window_input_test_support::window_escape_step(
                     &mut self.state,
                     &engine.read(),
                     &mut events,
@@ -2495,7 +2490,7 @@ mod tests {
 
         fn focused(&self) -> bool {
             self.state.popups.focus()
-                == Some(crate::adapters::ui::popup::focus::PopupNode::Plugin(1))
+                == Some(crate::adapters::ui::popup::key_input::focus::PopupNode::Plugin(1))
         }
 
         fn closed(&self) -> bool {
@@ -2791,7 +2786,9 @@ mod tests {
             let presses: Vec<usize> = list
                 .iter()
                 .enumerate()
-                .filter(|(_, e)| crate::adapters::ui::popup::body_keys::is_escape_press(e))
+                .filter(|(_, e)| {
+                    crate::adapters::ui::popup::key_input::body_keys::is_escape_press(e)
+                })
                 .map(|(n, _)| n)
                 .collect();
             assert_eq!(presses.len(), 1, "{what}: {list:?}");
@@ -2921,7 +2918,7 @@ mod tests {
     /// `draw_plugin_popups`).
     struct KeyWireScene {
         state: crate::state::RequestContext,
-        session: crate::runtime::engine_session::EngineSession,
+        session: crate::runtime::engine::engine_session::EngineSession,
         mgr: crate::plugin::PluginManager,
         ctx: Context,
         layout: LayoutContext,
@@ -2962,7 +2959,7 @@ mod tests {
 
     fn key_wire_scene(
         state: crate::state::RequestContext,
-        session: crate::runtime::engine_session::EngineSession,
+        session: crate::runtime::engine::engine_session::EngineSession,
         mgr: crate::plugin::PluginManager,
         layout: LayoutContext,
     ) -> KeyWireScene {
@@ -3007,7 +3004,7 @@ mod tests {
         /// plugin 팝업 `id` 를 창의 포커스 노드로 둔다.
         fn focus(&mut self, id: u64) {
             self.state.popups.set_focus(Some(
-                crate::adapters::ui::popup::focus::PopupNode::Plugin(id),
+                crate::adapters::ui::popup::key_input::focus::PopupNode::Plugin(id),
             ));
         }
 

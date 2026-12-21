@@ -3,7 +3,7 @@
 //! 사라졌으면 다른 대상으로 넘기지 않고 버린다.
 use crate::app::command::{ConvertSurfaceTarget, DomainIntent};
 use crate::intent::{ConvertTarget, Intent, IntentOrigin};
-use crate::runtime::engine_access::EngineRef;
+use crate::runtime::engine::engine_access::EngineRef;
 use crate::state::RequestContext;
 
 /// `resolve` 결과.

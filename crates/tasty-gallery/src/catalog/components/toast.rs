@@ -100,7 +100,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
     vspace(ui, theme.spacing_xs);
     ui.label(
         egui::RichText::new(
-            "Wrapper: src/adapters/ui/toast.rs::ToastManager::draw (상태 관리 + view 호출)",
+            "Wrapper: src/adapters/ui/notices/toast.rs::ToastManager::draw (상태 관리 + view 호출)",
         )
         .small()
         .family(prose.clone())

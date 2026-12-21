@@ -36,7 +36,7 @@ pub(crate) fn preempt_home_writer_lock() -> HomeWriterLock {
     {
         return HomeWriterLock::Held(home);
     }
-    let database = crate::runtime::journal_product::journal_database_path(&home);
+    let database = crate::runtime::journaling::journal_product::journal_database_path(&home);
     match tasty_event_store::preempt_writer_lock(&database) {
         Ok(tasty_event_store::WriterPreempt::Acquired(lock)) => HomeWriterLock::Acquired {
             lock,

@@ -1,9 +1,9 @@
 //! 로컬 터미널 이미지 붙여넣기. PNG 파일 저장은 worker 가 하고, 경로 입력은 완료 시 원 대상을
 //! 다시 확인한 App 이 한다. 원격 mirror 의 이미지 붙여넣기는 `image_upload` 가 따로 맡는다.
 
-use crate::runtime::engine_access::EngineMut;
-use crate::runtime::engine_session::EngineId;
-use crate::runtime::surface_binding::SurfaceBinding;
+use crate::runtime::engine::engine_access::EngineMut;
+use crate::runtime::engine::engine_session::EngineId;
+use crate::runtime::surfaces::surface_binding::SurfaceBinding;
 use tasty_utils::local_path::LocalPathExt as _;
 
 /// 붙여넣기 시점에 고정한 저장 요청. engine 이 App 에 넘기기 전까지 들고 있는 값이다.

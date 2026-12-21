@@ -1,5 +1,5 @@
 //! App owns bounded workflow workers and validates live workspace ownership before publishing results.
-use crate::runtime::engine_session::EngineId;
+use crate::runtime::engine::engine_session::EngineId;
 use crate::runtime::workflow_query::{
     BindingKey, PendingRead, ReadError, ReadResult, ReadTicket, WorkspaceSnapshot,
 };

@@ -333,7 +333,7 @@ fn begin_queues_the_request_then_holds_the_key_or_tracks_a_keyless_edit() {
 /// 않고 원래 키를 한 번 재생한다(그 읽기는 `begin_plugin_field_edit`이 거둔다).
 #[test]
 fn a_pending_paste_awaits_only_where_a_reply_is_promised() {
-    use crate::view::main::plugin_popup_keys::AwaitedPaste;
+    use crate::view::main::keys::plugin_popup_keys::AwaitedPaste;
     let mut mgr = mgr();
     let pending = |ask: PluginEditAsk, tag, format_paste| PluginEditAsk {
         edit: EditKey::Paste,

@@ -4,7 +4,7 @@ use super::*;
 /// 활성 surface의 영역은 플랫폼에 넘길 논리 좌표와 egui 툴팁 배치에 쓸 물리 사각형을 함께 돌려준다.
 pub(super) fn collect_html_surfaces(
     view: &MainView,
-    engine: &crate::runtime::engine_access::EngineRef<'_>,
+    engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
     scale_factor: f64,
 ) -> HtmlSurfaces {
     let terminal_rect = view.compute_terminal_rect();
@@ -23,8 +23,10 @@ pub(super) fn collect_html_surfaces(
     // 표시·포커스·bounds는 그대로 둔다.
     // 다시 여는 탭과 그 툴팁, 사이드바가 작업 영역 쪽으로 띄운 툴팁도 WebView 위에 서야 하므로 안내 카드와 같은 구멍을
     // 낸다. 보이게 그린 패스에만 값이 있다.
-    let mut notice_cards =
-        crate::adapters::ui::sidebar::full::webview_notice_cards(&view.state, scale_factor as f32);
+    let mut notice_cards = crate::adapters::ui::chrome::sidebar::full::webview_notice_cards(
+        &view.state,
+        scale_factor as f32,
+    );
     // Keep the keyed WebView alive. Clip only painted cards, leaving stack gaps interactive.
     notice_cards.extend(
         view.state
@@ -77,7 +79,7 @@ pub(super) fn collect_html_surfaces(
                             content_rect,
                             scale_factor as f32,
                         ));
-                        crate::state::webview_edges::host_input_zones(
+                        crate::state::pointer::webview_edges::host_input_zones(
                             &dividers,
                             crate::model::PhysicalPx(window.width as f32),
                             crate::model::PhysicalPx(window.height as f32),
@@ -113,7 +115,7 @@ pub(super) fn collect_html_surfaces(
                             // 패널 바깥쪽 변에는 divider 드래그 영역만큼 여백을 둔다.
                             // egui chrome도 같은 여백 안쪽으로 내용을 자른다.
                             let [left, right, bottom] =
-                                crate::state::webview_edges::webview_edge_inset(
+                                crate::state::pointer::webview_edges::webview_edge_inset(
                                     leaf_rect,
                                     content_rect,
                                     scale_factor as f32,
@@ -158,7 +160,7 @@ pub(super) fn collect_html_surfaces(
                                     height: window_rect.height,
                                 }]
                             } else {
-                                crate::state::webview_edges::webview_input_holes(
+                                crate::state::pointer::webview_edges::webview_input_holes(
                                     window_rect,
                                     &input_zones,
                                 )
@@ -166,7 +168,7 @@ pub(super) fn collect_html_surfaces(
                             active_holes.insert(sid, holes);
                             active_clips.insert(
                                 sid,
-                                crate::state::webview_edges::notice_clip_holes(
+                                crate::state::pointer::webview_edges::notice_clip_holes(
                                     window_rect,
                                     &notice_cards,
                                 ),

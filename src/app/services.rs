@@ -6,7 +6,7 @@ use crate::ports::{
     clipboard::ClipboardSystem, clock::Clock, home::HomeDirectory,
     notification_sound::NotificationSoundPlayer,
 };
-use crate::runtime::engine_access::{EngineMut, EngineRef};
+use crate::runtime::engine::engine_access::{EngineMut, EngineRef};
 use std::sync::{Arc, Mutex, OnceLock};
 #[cfg(test)]
 use tasty_memory::MemoryStorage;
@@ -27,13 +27,14 @@ mod shutdown_observation;
 /// 프로세스가 공유하는 port와 저장소 핸들. 창별 데이터는 CoreState에 있다.
 #[allow(dead_code)] // 이유: 일부 port는 아직 읽지 않지만 AppServicesBuilder가 같은 port 묶음을 주입하는 인터페이스를 유지한다.
 pub(crate) struct AppServices {
-    pub(crate) registries: crate::runtime::registries::RuntimeRegistries,
+    pub(crate) registries: crate::runtime::engine::registries::RuntimeRegistries,
     /// Process-wide services. Engine and View owners carry neither copies nor lookup authority.
     #[cfg(feature = "gui")]
     pub(crate) navigation_proofs: Arc<crate::app::webview::html_runtime::NavigationProofs>,
     /// 모든 창이 함께 쓰는 Explorer 복사·잘라내기 목록. 창의 View 상태를 만들 때 같은 슬롯을 넘긴다.
     #[cfg(feature = "gui")]
-    pub(crate) explorer_clipboard: crate::state::explorer_clipboard_slot::ExplorerClipboardSlot,
+    pub(crate) explorer_clipboard:
+        crate::state::explorer::explorer_clipboard_slot::ExplorerClipboardSlot,
     /// OS 파일 클립보드. 창마다 같은 핸들을 넘기고, 창이 닫힌 뒤 끝난 잘라내기도 이것으로 정리한다.
     #[cfg(feature = "gui")]
     pub(crate) file_clipboard: crate::clipboard::files::Handle,
@@ -70,7 +71,7 @@ pub(crate) struct AppServices {
     pub(crate) host_ipc_injector: Arc<OnceLock<tasty_ipc::host_call::HostIpcInjector>>,
 
     /// Journal worker가 갱신하는 캐시만 공유한다. worker 없는 시험 구성에는 없다.
-    journal_metrics: Option<Arc<crate::runtime::journal_product::JournalMetrics>>,
+    journal_metrics: Option<Arc<crate::runtime::journaling::journal_product::JournalMetrics>>,
 
     /// 이 인스턴스가 bind한 IPC·웹훅 포트. 포트가 필요한 곳은 여기서 읽는다.
     pub(crate) ports: Arc<crate::runtime_ports::RuntimePorts>,
@@ -663,7 +664,7 @@ impl AppServices {
     /// App 소유 journal의 캐시를 연결한다. 저장소나 executor를 공유하지 않는다.
     pub(crate) fn with_journal_metrics(
         mut self,
-        metrics: Arc<crate::runtime::journal_product::JournalMetrics>,
+        metrics: Arc<crate::runtime::journaling::journal_product::JournalMetrics>,
     ) -> Self {
         self.journal_metrics = Some(metrics);
         self
@@ -671,7 +672,7 @@ impl AppServices {
 
     pub(crate) fn journal_metrics_snapshot(
         &self,
-    ) -> Option<crate::runtime::journal_product::JournalMetricsSnapshot> {
+    ) -> Option<crate::runtime::journaling::journal_product::JournalMetricsSnapshot> {
         self.journal_metrics
             .as_ref()
             .map(|metrics| metrics.snapshot())

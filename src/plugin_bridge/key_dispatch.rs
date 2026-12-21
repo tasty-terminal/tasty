@@ -14,7 +14,7 @@ use crate::shortcuts::matches_any_binding;
 
 pub fn focused_plugin_surface(
     state: &crate::state::RequestContext,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
 ) -> Option<(String, u32)> {
     // 생성 대기 초안이 선택돼 있으면 포커스 surface 가 없다. 초안 뒤의 기존 탭을 보지 않는다.
     let sid = state.focused_surface_id(engine)?;
@@ -31,7 +31,7 @@ pub fn focused_plugin_surface(
 
 /// `sid` 가 plugin 소유 surface 면 그 plugin 과 surface.
 pub fn plugin_surface(
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     sid: u32,
 ) -> Option<(String, u32)> {
     let remote = engine.find_surface_by_id(sid)?.remote_webview()?;

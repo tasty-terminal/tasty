@@ -8,7 +8,7 @@ use crate::ipc::protocol::{JsonRpcRequest, JsonRpcResponse};
 use crate::ipc::request_scope::{RequestOutputs, RequestPresentation};
 use crate::ipc::server::{IpcCommand, send_response};
 use crate::ipc::window_port::IpcWindow;
-use crate::runtime::engine_session::EngineId;
+use crate::runtime::engine::engine_session::EngineId;
 use std::collections::VecDeque;
 
 pub(in crate::app) struct WindowCall {

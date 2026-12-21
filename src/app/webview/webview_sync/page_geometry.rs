@@ -12,7 +12,7 @@ pub(super) fn edge_reserved(
         .as_any()
         .downcast_ref::<RemoteSurface>()
         .is_some_and(|remote| {
-            crate::state::surface_focus::webview_reserves_edge(
+            crate::state::focusing::surface_focus::webview_reserves_edge(
                 remote.kind_static,
                 remote.capabilities,
             )
@@ -20,7 +20,11 @@ pub(super) fn edge_reserved(
     if !reserves {
         return 0.0;
     }
-    let below = crate::state::surface_focus::below_edge(&crate::theme::theme(), leaf, scale_factor);
+    let below = crate::state::focusing::surface_focus::below_edge(
+        &crate::theme::theme(),
+        leaf,
+        scale_factor,
+    );
     f64::from((below.y - leaf.y).value())
 }
 

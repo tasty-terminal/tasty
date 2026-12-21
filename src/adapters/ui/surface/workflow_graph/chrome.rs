@@ -10,7 +10,7 @@ use tasty_ui_widgets::{
 };
 
 use super::model::{RunnerBadgeData, WorkflowData, WorkflowGraphData};
-use crate::adapters::ui::icons;
+use crate::adapters::ui::chrome::icons;
 use crate::i18n::{t, t_count, t_fmt, t_fmt2};
 
 /// 헤더·크롬에서 나온 조작.

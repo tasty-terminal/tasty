@@ -1,6 +1,6 @@
 //! Engine timer adapters provide terminal observations to the hook runtime.
 use crate::core::host_event::PendingHostEvent;
-use crate::runtime::engine_access::EngineMut;
+use crate::runtime::engine::engine_access::EngineMut;
 
 impl EngineMut<'_> {
     pub(crate) fn poll_global_hooks(&mut self) {

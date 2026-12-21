@@ -194,7 +194,9 @@ mod one_notch_per_context {
         };
         let mut seen = f32::NAN;
         let _frame = ctx.run(wheel_input(mods, Some(pos2(10.0, 10.0))), |ctx| {
-            seen = crate::adapters::ui::modifier_hint_overlay::modifier_free_wheel_y(ctx, rect);
+            seen = crate::adapters::ui::overlays::modifier_hint_overlay::modifier_free_wheel_y(
+                ctx, rect,
+            );
         });
         assert_eq!(seen, NOTCH, "overlay 가 다른 거리로 스크롤한다");
     }

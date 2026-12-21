@@ -308,7 +308,7 @@ pub(crate) struct PopupEditBindings {
 
 #[derive(Default)]
 pub(crate) struct BindingPlan {
-    pub(crate) target: crate::state::command_target::CommandTarget,
+    pub(crate) target: crate::state::focusing::command_target::CommandTarget,
     pub(crate) host: crate::shortcuts::captured::HostCommands,
     pub(crate) sites: Vec<BindingSite>,
     pub(crate) fallback: Option<super::key_route::Routed>,

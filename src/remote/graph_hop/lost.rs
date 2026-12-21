@@ -18,7 +18,7 @@ pub(super) struct LostLinks(VecDeque<Lost>);
 
 pub(crate) fn disconnected<'a>(
     session: &AttachClientSession,
-    engines: impl Iterator<Item = crate::runtime::engine_access::EngineRef<'a>>,
+    engines: impl Iterator<Item = crate::runtime::engine::engine_access::EngineRef<'a>>,
 ) {
     let ws = session.state.local_workspace;
     let mut parents = HashSet::new();

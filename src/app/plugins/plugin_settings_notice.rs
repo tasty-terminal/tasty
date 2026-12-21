@@ -16,7 +16,7 @@ use tasty_plugin_manifest::{SettingValue, SettingsItemDecl, SettingsPageContribu
 
 use crate::app::plugins::plugin_settings_conform::ConformedPlugin;
 use crate::notification::NotificationLevel;
-use crate::runtime::engine_access::EngineMut;
+use crate::runtime::engine::engine_access::EngineMut;
 
 /// 옮기기를 기다리는 경고 하나.
 #[derive(Debug, Clone, PartialEq)]

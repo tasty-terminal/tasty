@@ -1,6 +1,6 @@
 //! A saved remote workspace has one durable row but owns a live mirror outside the local model.
 use super::*;
-use crate::runtime::layout_stream::LayoutStream;
+use crate::runtime::journaling::layout_stream::LayoutStream;
 use std::collections::BTreeMap;
 use tasty_core::{DomainBatch, DomainEvent, JournalModel, StreamBatch};
 

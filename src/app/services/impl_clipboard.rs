@@ -1,7 +1,7 @@
 //! OSC 52 클립보드 읽기 요청을 처리한다.
 
 use super::*;
-use crate::runtime::engine_access::EngineMut;
+use crate::runtime::engine::engine_access::EngineMut;
 
 /// 결과를 기다리는 OSC 52 읽기 질의.
 #[cfg(feature = "gui")]

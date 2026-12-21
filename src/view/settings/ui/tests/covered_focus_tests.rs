@@ -3,7 +3,7 @@
 //! 하네스로 실제 설정 창(`draw_settings_panel`)을 그린다.
 
 use super::*;
-use crate::adapters::ui::popup::window_input_test_support::click_widget_at;
+use crate::adapters::ui::popup::key_input::window_input_test_support::click_widget_at;
 use crate::view::window_input::tests::Harness;
 
 /// 지금 egui 포커스 위젯이 직전 패스에 그려진 레이어 층. 포커스가 없으면 None 이다.

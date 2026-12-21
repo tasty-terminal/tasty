@@ -39,8 +39,8 @@ epaint 의 `serde` feature 가 꺼져 있어 paint 타입은 JSON 직렬화가 �
 | host→plugin set_context + 입력 forward | `src/view/main/egui_mesh.rs` |
 | paint_frame 수신 라우팅 / 송신 헬퍼 | `crates/tasty-host-plugin/src/manager/{pump,events,buffer}.rs` |
 | 보조 핸들 채널 (shared buffer 핸들 전송) | host `crates/tasty-host-plugin/src/handle_channel.rs` · plugin `crates/tasty-plugin-sdk/src/handle_channel.rs` · 매핑 `crates/tasty-shm/` |
-| host 측 surface stand-in | `src/runtime/egui_mesh_surface.rs` |
-| 화이트리스트 + api_version gate + registry 등록 | `src/runtime/surface_registry/egui_mesh.rs` |
+| host 측 surface stand-in | `src/runtime/surfaces/egui_mesh_surface.rs` |
+| 화이트리스트 + api_version gate + registry 등록 | `src/runtime/surfaces/surface_registry/egui_mesh.rs` |
 | 소비자 | [공식 플러그인 레포](https://github.com/tasty-terminal/tasty-official-plugins)의 image 플러그인 |
 
 ### 보조 핸들 채널 — shared buffer 를 plugin 에 넘기는 전송 (크로스플랫폼)
@@ -504,7 +504,7 @@ forward 루프는 frame 이 없는 채널을 조용히 건너뛰므로, host std
 ## 개방 정책
 
 plugin ID 와 무관하다. 번들 plugin 과 커스텀 plugin 은 같은 조건으로 egui-mesh surface kind 를
-등록한다. `register_egui_mesh_kind`(`src/runtime/surface_registry/egui_mesh.rs`)의 조건은 다음과 같다.
+등록한다. `register_egui_mesh_kind`(`src/runtime/surfaces/surface_registry/egui_mesh.rs`)의 조건은 다음과 같다.
 
 - 매니페스트 `api_version` 이 호스트의 `HOST_API_VERSION`과 호환된다. 매니페스트 검증이 이미
   같은 값을 요구하므로 설치된 plugin 은 보통 통과한다. 실행 중 선언한 egui-mesh popup도
@@ -565,7 +565,7 @@ plugin 이 그린 mesh 를 자기 화면에 렌더하고, 자기 입력을 원�
   탭/워크스페이스에 있어 로컬 target 목록에 전혀 없어 plugin 이 그 surface_id 자체를 모름)인
   경우뿐 — 이때 App이 runtime surface의 메타데이터와 원 등록 binding을 읽어
   최소 `surface.create` + `set_context` bootstrap을 보낸다. attach 진입에서 종류·plugin을
-  판별하는 조회는 `EngineRef::find_mesh_surface_info` (`src/runtime/pty.rs`)이며
+  판별하는 조회는 `EngineRef::find_mesh_surface_info` (`src/runtime/terminals/pty.rs`)이며
   `src/remote/server.rs`의 `attach_surface_for_stream`이 사용한다. 이미 렌더 중인 surface 에 새 구독(또는 명시 재전송 요청)이
   들어와 전체 텍스처가 필요하면, 직접 보내지 않고 로컬 `MeshForwardState::set_pending_full`로
   위임해 다음 tick 의 authoritative loop 가 `need_full_textures` 를 실어 보내게 한다(그
@@ -592,7 +592,7 @@ plugin 이 그린 mesh 를 자기 화면에 렌더하고, 자기 입력을 원�
   규칙은 로컬 경로와 **완전히 동일**하게 client 에서도 적용된다 — 다만 복구 요청
   (`need_full_textures`)이 로컬 IPC 대신 `StreamControl::MeshFullResendRequest` 네트워크
   프레임으로 나간다는 점만 다르다.
-- **surface stand-in**: 로컬 `EguiMeshSurface`(`src/runtime/egui_mesh_surface.rs`)의
+- **surface stand-in**: 로컬 `EguiMeshSurface`(`src/runtime/surfaces/egui_mesh_surface.rs`)의
   attach 대응은 `AttachMeshSurface`(`crates/tasty-model/src/surface/attach_mesh_surface.rs`) —
   plugin 콘텐츠(예: image 파일 경로)를 소유하지 않는 순수 표시용 stand-in이라 `file` 필드가
   없다(원격이 이미 콘텐츠를 소유·bootstrap 한 상태이므로 client 가 재전달할 게 없다).
@@ -766,7 +766,7 @@ egui 0.31 `TextEdit` 의 Commit 분기는 `Enabled`/`Preedit` 에서 세워지�
 `Preedit` 수신 시 `Enabled` 를 합성하는 등)는 egui-winit 이 이미 흡수해 ctx 에 넣으므로 수집기는
 갈래 구분 없이 그대로 옮긴다.
 
-**편집 키는 egui 에 가기 전에 판정된다.** 창의 키 처리(`src/view/main/plugin_popup_keys.rs`)가 같은 판정으로
+**편집 키는 egui 에 가기 전에 판정된다.** 창의 키 처리(`src/view/main/keys/plugin_popup_keys.rs`)가 같은 판정으로
 키를 받는 popup 이 plugin popup 일 때 `copy`·`cut`·`paste` 바인딩을 egui-winit 보다 먼저 판정한다
 ([편집 키 판정 — 플러그인 입력칸](../design/policies/key-mapping.md#플러그인-입력칸)). 회신을 약속한 plugin 이면 원래 키를
 보류하고 `EditRequest` 를 다음 렌더의 그 popup 입력 끝에 붙인다(`MainViewState::plugin_popup_edit_requests`). 그 밖의
@@ -775,7 +775,7 @@ egui 0.31 `TextEdit` 의 Commit 분기는 `Enabled`/`Preedit` 에서 세워지�
 복사·잘라내기를 보낸 창은 instance 별 순번(`MainViewState::plugin_popup_edit_sent`)으로 기록하고, 그 popup 의
 `CopyText` 결과는 가장 최근에 보낸 창이 쓴다([클립보드](../features/clipboard/index.md#플러그인-팝업-입력칸의-붙여넣기복사잘라내기)).
 
-winit IME 이벤트를 터미널 PTY 로 보내지 않는 차단은 `src/view/main/ime.rs` 의
+winit IME 이벤트를 터미널 PTY 로 보내지 않는 차단은 `src/view/main/keys/ime.rs` 의
 `keyboard_overlay_open()` 분기가 담당한다 — 그 경로는 popup 으로 forward 하지 **않는다**.
 이벤트는 이미 host egui ctx 에 들어가 있고, popup 으로 나르는 것은 위 수집기 하나뿐이다
 (두 곳에서 나르면 이중 처리가 된다).
@@ -915,7 +915,7 @@ App 의 `flush_banner_closes`(`src/app/dispatch/plugin_banner.rs`)가 꺼내
 | 실행 중 선언 | `crates/tasty-plugin-protocol/src/protocol.rs` (`BannerDecl` / `BannerTarget`) |
 | plugin SDK 헬퍼 | `crates/tasty-plugin-sdk/src/egui_surface.rs` (`EguiMeshBanner`) |
 | host 라우팅 (banner_mesh_frames / set_context 송신) | `crates/tasty-host-plugin/src/manager/{pump,events,buffer,banner}.rs` |
-| host 셸·큐·content 분기 | `src/adapters/ui/banner.rs` (`BannerContentSource` / `BannerKey`) |
+| host 셸·큐·content 분기 | `src/adapters/ui/notices/banner.rs` (`BannerContentSource` / `BannerKey`) |
 | host 입력 forward + 영역 수집 + 잘린 본문 툴팁 | `src/plugin_bridge/banner_render.rs` |
 | host open/close 처리와 소유 검증 | `src/app/dispatch/plugin_banner.rs` |
 | host 합성 (decode + 전용 Renderer) | `src/gfx/gpu/egui_mesh_prepare.rs` (`render_banner_body`) |

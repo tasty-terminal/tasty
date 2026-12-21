@@ -6,10 +6,10 @@ use crate::app::command::DomainIntent;
 use crate::app::creation_intent::{Resolved, resolve};
 use crate::intent::{DispatchedIntent, Intent, StructureTarget};
 use crate::model::SplitDirection;
-use crate::runtime::engine_read::EngineRead;
-use crate::runtime::engine_session::EngineSession;
+use crate::runtime::engine::engine_read::EngineRead;
+use crate::runtime::engine::engine_session::EngineSession;
 use crate::state::MainViewState;
-use crate::state::command_target::CommandTarget;
+use crate::state::focusing::command_target::CommandTarget;
 
 /// pane 10(탐색기 101, 루트 A)과 pane 20(탐색기 201, 루트 B). 포커스는 pane 20 이다.
 fn two_explorer_panes() -> (
@@ -303,7 +303,7 @@ type Input = fn(&mut MainViewState, &EngineSession);
 /// 처리 전에 그 surface 의 cwd 가 바뀌면 새 값을 쓰고, 그 탭이 닫혔으면 pane 은 그대로 두고 상속하지 않는다.
 #[test]
 fn a_new_terminal_tab_reads_the_cwd_of_its_source_when_processed() {
-    use crate::adapters::ui::tab_bar::{TabBarAction, apply_tab_bar_actions};
+    use crate::adapters::ui::chrome::tab_bar::{TabBarAction, apply_tab_bar_actions};
     let inputs: [(&str, Input); 3] = [
         ("shortcut", |s, e| {
             let read = e.read();
@@ -403,7 +403,7 @@ fn new_workspace_inherits_the_cwd_of_the_surface_chosen_at_input() {
 #[test]
 fn tools_menu_open_surface_opens_in_the_pane_of_its_surface() {
     let (mut state, engine, _, _) = two_explorer_panes();
-    let item = crate::adapters::ui::tools_menu::command_item(
+    let item = crate::adapters::ui::menus::tools_menu::command_item(
         "p",
         "c",
         crate::plugin::manifest::ToolAction::OpenSurface {
@@ -414,8 +414,15 @@ fn tools_menu_open_surface_opens_in_the_pane_of_its_surface() {
     let target = state
         .command_target_for_surface(&read, 101)
         .expect("surface 101");
-    crate::adapters::ui::tools_menu::run_tool(&mut state, &read, &item, &target, None, |_| {})
-        .expect("runs");
+    crate::adapters::ui::menus::tools_menu::run_tool(
+        &mut state,
+        &read,
+        &item,
+        &target,
+        None,
+        |_| {},
+    )
+    .expect("runs");
     drop(read);
     let open = state
         .take_pending_intents()
@@ -559,7 +566,7 @@ fn a_forwarded_pane_creation_carries_the_cwd_source_chosen_at_input() {
 /// 탭 바의 새 탭 버튼도 누른 pane 에서 그때 선택된 surface 를 원격 cwd 원본으로 싣는다.
 #[test]
 fn a_tab_bar_new_tab_carries_the_cwd_source_of_its_pane() {
-    use crate::adapters::ui::tab_bar::{TabBarAction, apply_tab_bar_actions};
+    use crate::adapters::ui::chrome::tab_bar::{TabBarAction, apply_tab_bar_actions};
     use crate::app::services::impl_mirror::{ClientCwd, build_mirror_forward_op};
     use tasty_ipc::stream::InheritCwd;
     let (mut state, engine) = crate::state::tests::two_pane_fixture();

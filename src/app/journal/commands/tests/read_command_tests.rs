@@ -4,7 +4,7 @@ use super::*;
 
 fn second_engine(first: &EngineSession, journal: &mut JournalApplication) -> EngineSession {
     let second = EngineSession::new_with_ids_and_settings(
-        crate::runtime::engine_session::EngineSessionSpec {
+        crate::runtime::engine::engine_session::EngineSessionSpec {
             cols: 80,
             rows: 24,
             waker: Arc::new(|| {}),

@@ -9,7 +9,7 @@ use crate::model::Surface;
 use crate::plugin::manifest::SurfaceKindDecl;
 use crate::plugin_bridge::host_cmd::HostCmd;
 use crate::plugin_bridge::remote_surface::RemoteSurface;
-use crate::runtime::surface_registry::{
+use crate::runtime::surfaces::surface_registry::{
     KindCapabilities, KindSource, RegisteredRendering, SurfaceKindDef, SurfaceKindRegistry,
 };
 
@@ -37,7 +37,7 @@ pub fn register_remote_kind(
     decl: &SurfaceKindDecl,
     host_cmd_tx: Sender<HostCmd>,
 ) {
-    if crate::runtime::surface_registry::builtins::is_host_builtin_kind(&decl.kind) {
+    if crate::runtime::surfaces::surface_registry::builtins::is_host_builtin_kind(&decl.kind) {
         tracing::warn!(
             "plugin '{}' declared remote kind '{}' which is a host builtin; ignoring \
              (host-rendered surface takes precedence)",
@@ -55,8 +55,9 @@ pub fn register_remote_kind(
     let plugin_id_for_restore = plugin_id_owned;
     let tx_create = host_cmd_tx.clone();
     let tx_restore = host_cmd_tx;
-    let preset_fields =
-        crate::runtime::surface_registry::PresetFieldSpec::from_decls(&decl.preset_fields);
+    let preset_fields = crate::runtime::surfaces::surface_registry::PresetFieldSpec::from_decls(
+        &decl.preset_fields,
+    );
     let preset_fields_for_create = preset_fields.clone();
     let preset_fields_for_restore = preset_fields.clone();
     let lazy = decl.lazy_webview;
@@ -81,11 +82,12 @@ pub fn register_remote_kind(
                     .with_initial_file(params);
             // 선언한 파일 경로에서 얻은 cwd를 상속 cwd보다 우선한다.
             // 이 값은 호스트 source_cwd용이며 플러그인에 보내는 cwd는 원래 인자를 유지한다.
-            let surface_cwd = crate::runtime::surface_registry::PresetFieldSpec::derive_cwd(
-                &preset_fields_for_create,
-                params,
-            )
-            .or_else(|| cwd.map(std::path::PathBuf::from));
+            let surface_cwd =
+                crate::runtime::surfaces::surface_registry::PresetFieldSpec::derive_cwd(
+                    &preset_fields_for_create,
+                    params,
+                )
+                .or_else(|| cwd.map(std::path::PathBuf::from));
             surface.set_cwd(surface_cwd);
             // cwd가 정해진 뒤 다시 기록해 상대 경로 url을 그 cwd 기준으로 푼다.
             surface.set_html_source(params.get("url").and_then(serde_json::Value::as_str));
@@ -99,14 +101,16 @@ pub fn register_remote_kind(
                 handles,
             };
             let sender = tx_create.clone();
-            Ok(crate::runtime::surface_registry::PreparedKind::deferred(
-                Box::new(surface),
-                Box::new(move || {
-                    sender.send(command).map_err(|error| {
-                        anyhow::anyhow!("RemoteSurfaceCreated host command failed: {error}")
-                    })
-                }),
-            ))
+            Ok(
+                crate::runtime::surfaces::surface_registry::PreparedKind::deferred(
+                    Box::new(surface),
+                    Box::new(move || {
+                        sender.send(command).map_err(|error| {
+                            anyhow::anyhow!("RemoteSurfaceCreated host command failed: {error}")
+                        })
+                    }),
+                ),
+            )
         }),
         restore: Arc::new(move |sid, cwd, data| {
             let surface = RemoteSurface::new(
@@ -119,7 +123,7 @@ pub fn register_remote_kind(
             .with_capabilities(capabilities);
             // 생성과 같은 규칙으로 저장 자료의 파일에서 cwd를 얻고, 없으면 저장한 cwd를 쓴다.
             surface.set_cwd(
-                crate::runtime::surface_registry::PresetFieldSpec::derive_cwd(
+                crate::runtime::surfaces::surface_registry::PresetFieldSpec::derive_cwd(
                     &preset_fields_for_restore,
                     data,
                 )
@@ -136,14 +140,16 @@ pub fn register_remote_kind(
                 handles,
             };
             let sender = tx_restore.clone();
-            Ok(crate::runtime::surface_registry::PreparedKind::deferred(
-                Box::new(surface),
-                Box::new(move || {
-                    sender.send(command).map_err(|error| {
-                        anyhow::anyhow!("RemoteSurfaceRestored host command failed: {error}")
-                    })
-                }),
-            ))
+            Ok(
+                crate::runtime::surfaces::surface_registry::PreparedKind::deferred(
+                    Box::new(surface),
+                    Box::new(move || {
+                        sender.send(command).map_err(|error| {
+                            anyhow::anyhow!("RemoteSurfaceRestored host command failed: {error}")
+                        })
+                    }),
+                ),
+            )
         }),
         snapshot: Arc::new(|s: &dyn Surface| {
             let any = s.as_any();

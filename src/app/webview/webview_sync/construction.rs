@@ -3,7 +3,7 @@ use super::*;
 
 pub(super) fn create_missing_webviews(
     view: &mut MainView,
-    engine: &crate::runtime::engine_access::EngineRef<'_>,
+    engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
     all_html_ids: &[u32],
     active_html: &std::collections::HashMap<u32, crate::webview::WebViewBounds>,
     scale_factor: f64,
@@ -105,7 +105,7 @@ fn awaits_replacement(failed: bool, native_owner_current: bool) -> bool {
 
 fn construct(
     view: &mut MainView,
-    engine: &crate::runtime::engine_access::EngineRef<'_>,
+    engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
     sid: u32,
     active_html: &std::collections::HashMap<u32, crate::webview::WebViewBounds>,
     scale_factor: f64,

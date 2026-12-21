@@ -3,7 +3,7 @@
 
 use std::time::Instant;
 
-use crate::runtime::engine_read::EngineRead;
+use crate::runtime::engine::engine_read::EngineRead;
 
 /// 그래프 뷰 하나의 데이터 소스. workflow 그래프는 `WorkflowGraphSource`가 구현한다.
 pub trait GraphSource {

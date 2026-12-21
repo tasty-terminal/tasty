@@ -81,7 +81,7 @@ pub struct SolvedStack { pub spans: Vec<StackSpan>, pub content: LogicalPx, pub 
 
 ## 메인 창
 
-메인 창의 배치는 `src/adapters/ui/bay.rs`가 만든다.
+메인 창의 배치는 `src/adapters/ui/chrome/bay.rs`가 만든다.
 
 - `main_layout_shown`이 바마다의 보임(`BarsShown`: 왼쪽·오른쪽 사이드바·상단바·하단바)과 설정 전체(`Settings`)에서 배치를
   만든다. `main_layout`·`boot_layout`은 상·하 바를 보임으로 두는 단축이다.
@@ -115,7 +115,7 @@ pub struct SolvedStack { pub spans: Vec<StackSpan>, pub content: LogicalPx, pub 
   루트 UI(id `workspace_sidebar`)를 만들고, 그 아래에 공용 뷰 `tasty_sidebar::show_bay`가 사각형을 `round_ui`로 맞춘
   Bay UI를 열어 그 사각형으로 자른다. 이 id 계층은 egui `SidePanel`과 같아서 안쪽 스크롤 상태와 위젯 id가 패널로
   그리던 때와 같고, 루트가 `Area`가 아니라 크기 재는 패스와 영역 응답이 없다. 상단바·하단바도 같은 방식으로 바마다
-  루트 id를 따로 두고 그린다(`src/adapters/ui/bars.rs`). 구분선은 공용 뷰 `tasty_sidebar::paint_bay_separator`가 그
+  루트 id를 따로 두고 그린다(`src/adapters/ui/chrome/bars.rs`). 구분선은 공용 뷰 `tasty_sidebar::paint_bay_separator`가 그
   사각형의 작업 영역 쪽 변 전체에 `Middle` 층으로 긋는다. 모서리를 가진 바가 창 끝까지 이어지므로 바끼리 겹쳐
   그리지 않는다. 갤러리 표본도 같은 공용 뷰를 쓴다.
 - `Ui::new` 루트는 egui가 남은 자리로 보는 사각형을 줄이지 않는다. 그래서 바를 그리기 앞에 같은 변·같은 두께의 빈

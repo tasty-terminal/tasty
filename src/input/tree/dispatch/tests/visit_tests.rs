@@ -9,11 +9,11 @@
 //! 재연결 억제는 이웃 `tests` 에 있다.
 
 use super::*;
-use crate::adapters::ui::popup::command_palette::COMMAND_PALETTE_POPUP_ID;
+use crate::adapters::ui::chrome::search_bar::SEARCH_BAR_POPUP_ID;
+use crate::adapters::ui::popup::kinds::command_palette::COMMAND_PALETTE_POPUP_ID;
 use crate::adapters::ui::popup::{PopupId, PopupScope};
-use crate::adapters::ui::search_bar::SEARCH_BAR_POPUP_ID;
 use crate::intent::OpenRequest;
-use crate::state::focus_node::FocusNode;
+use crate::state::focusing::focus_node::FocusNode;
 use tasty_core::TreeNodeId;
 
 const S: u32 = 101;
@@ -37,7 +37,10 @@ fn visit(cx: &NodeCx<'_>) -> Visit {
     }
 }
 
-fn scene() -> (MainViewState, crate::runtime::engine_session::EngineSession) {
+fn scene() -> (
+    MainViewState,
+    crate::runtime::engine::engine_session::EngineSession,
+) {
     let (mut state, session) = crate::state::tests::two_pane_fixture();
     for def in crate::adapters::ui::popup::defs::all_defs() {
         state.popups.register_def(def, 1.0);

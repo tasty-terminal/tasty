@@ -52,7 +52,7 @@ impl App {
                     .get_live(surface.kind())
                     .is_some_and(|def| {
                         def.rendering
-                            == crate::runtime::surface_registry::RegisteredRendering::Webview
+                            == crate::runtime::surfaces::surface_registry::RegisteredRendering::Webview
                     })
             {
                 break;

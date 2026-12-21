@@ -307,7 +307,7 @@ pub(crate) fn sync_surface_resize_events_timer(
             Tick::SurfaceResizeEvents,
             at,
             now,
-            crate::runtime::surface_sizes::RESIZE_EVENT_INTERVAL,
+            crate::runtime::surfaces::surface_sizes::RESIZE_EVENT_INTERVAL,
             Precision::Strict,
         ),
         None => hub.cancel(Tick::SurfaceResizeEvents),

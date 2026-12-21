@@ -361,7 +361,9 @@ impl HtmlWebViewSettings {
     /// webview kind의 설정 출처에서 값을 정한다. 사용자가 저장한 값이 기본값보다 우선한다.
     /// 출처가 없는 kind는 호스트 기본값을 쓴다. 저장된 값의 타입이 다르면 기본값으로 본다.
     pub fn resolve(
-        source: Option<&crate::runtime::surface_registry::webview_kind::WebViewSettingsSource>,
+        source: Option<
+            &crate::runtime::surfaces::surface_registry::webview_kind::WebViewSettingsSource,
+        >,
         settings: &crate::settings::Settings,
     ) -> Self {
         use crate::settings::PluginSettingValue;
@@ -433,7 +435,7 @@ impl HtmlWebViewSettings {
 #[cfg(test)]
 mod settings_resolve_tests {
     use super::{ColorScheme, HtmlWebViewSettings};
-    use crate::runtime::surface_registry::webview_kind::{
+    use crate::runtime::surfaces::surface_registry::webview_kind::{
         WebViewSettingDefaults, WebViewSettingsSource,
     };
     use crate::settings::{PluginSettingValue, Settings};

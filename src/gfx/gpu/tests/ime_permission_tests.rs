@@ -2,14 +2,17 @@
 //! 출력은 방금 그린 몫이 같은 인스턴스일 때만 쓴다.
 
 use super::{ImeTarget, ime_allowed, ime_target, window_ime_allowed};
-use crate::adapters::ui::popup::command_palette::COMMAND_PALETTE_POPUP_ID;
-use crate::adapters::ui::popup::focus::PopupNode;
+use crate::adapters::ui::popup::key_input::focus::PopupNode;
+use crate::adapters::ui::popup::kinds::command_palette::COMMAND_PALETTE_POPUP_ID;
 use crate::adapters::ui::popup::{PopupEscape, PopupInstanceId, PopupKeyboard, PopupScope, defs};
 use crate::intent::OpenRequest;
 use crate::state::MainViewState;
-use crate::state::focus_node::FocusNode;
+use crate::state::focusing::focus_node::FocusNode;
 
-fn state() -> (MainViewState, crate::runtime::engine_session::EngineSession) {
+fn state() -> (
+    MainViewState,
+    crate::runtime::engine::engine_session::EngineSession,
+) {
     crate::i18n::init("en");
     let (mut state, session) = crate::state::tests::test_state();
     for def in defs::all_defs() {

@@ -1,6 +1,8 @@
 //! Materialize per-binding state and drive metadata/credit/scan effects on the owning connection.
 use super::lock_mirror;
-use crate::{plugin_bridge::remote_surface::RemoteSurface, runtime::engine_access::EngineMut};
+use crate::{
+    plugin_bridge::remote_surface::RemoteSurface, runtime::engine::engine_access::EngineMut,
+};
 use std::sync::{
     Arc,
     atomic::{AtomicU64, Ordering},

@@ -1,5 +1,5 @@
 //! Private transfer staging bounds memory without imposing a new maximum file size.
-use crate::runtime::engine_access::EngineRef;
+use crate::runtime::engine::engine_access::EngineRef;
 use std::{
     fs::File,
     io::{Seek, Write},

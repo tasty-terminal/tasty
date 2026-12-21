@@ -17,7 +17,7 @@ fn local_fixture(
     split_surface: bool,
 ) -> (
     crate::state::RequestContext,
-    crate::runtime::engine_session::EngineSession,
+    crate::runtime::engine::engine_session::EngineSession,
 ) {
     use tasty_core::{DomainEvent as E, Placement, Ratio, SplitSpec, SurfaceSpec};
     let spec = |id| SurfaceSpec {
@@ -279,7 +279,7 @@ fn surface_preview_is_shared_by_hit_testing_dividers_and_move_source_mark() {
             )
             .is_some()
     );
-    let mark = crate::adapters::ui::move_source::resolve(
+    let mark = crate::adapters::ui::overlays::move_source::resolve(
         Some(crate::state::PendingMove::Surface(1000)),
         &state.navigation,
         core,
@@ -291,7 +291,7 @@ fn surface_preview_is_shared_by_hit_testing_dividers_and_move_source_mark() {
     )
     .unwrap();
     assert!(
-        matches!(mark, crate::adapters::ui::move_source::MoveSourceMark::Ring { rect: marked, .. } if marked.approx_eq(&after))
+        matches!(mark, crate::adapters::ui::overlays::move_source::MoveSourceMark::Ring { rect: marked, .. } if marked.approx_eq(&after))
     );
     let x = before.x.value() + (before.width.value() + after.width.value()) / 2.0;
     state.focus_surface_at_position(core, x, content.y.value() + 10.0, rect(), 1.5);

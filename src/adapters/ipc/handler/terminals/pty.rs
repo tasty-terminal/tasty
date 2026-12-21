@@ -4,7 +4,7 @@
 //! PTY_ID_BASE 이상의 ID를 사용해 surface ID와 구분하고 회수할 때 내용과 물리 owner를 함께 제거한다.
 
 use super::super::pipeline::params::{self, p_try};
-use crate::runtime::engine_access::EngineMut;
+use crate::runtime::engine::engine_access::EngineMut;
 use std::time::Instant;
 
 use serde_json::{Value, json};
@@ -300,16 +300,16 @@ pub(crate) mod tests {
     use super::*;
     use tasty_terminal::PtyPhase;
 
-    fn engine() -> crate::runtime::engine_session::EngineSession {
+    fn engine() -> crate::runtime::engine::engine_session::EngineSession {
         let waker: tasty_terminal::Waker = std::sync::Arc::new(|| {});
-        let mut session =
-            crate::runtime::engine_session::EngineSession::new(80, 24, waker).expect("engine");
+        let mut session = crate::runtime::engine::engine_session::EngineSession::new(80, 24, waker)
+            .expect("engine");
         isolate_shell(&mut session);
         session
     }
 
     /// 호스트 로그인 셸에 기대지 않게 시험 셸을 고정한다(docs/dev-guide/unit-test-isolation.md).
-    fn isolate_shell(session: &mut crate::runtime::engine_session::EngineSession) {
+    fn isolate_shell(session: &mut crate::runtime::engine::engine_session::EngineSession) {
         #[cfg(unix)]
         {
             session.runtime.settings.general.shell = "/bin/sh".into();
@@ -448,7 +448,7 @@ pub(crate) mod tests {
     /// 실패 시 owner 상태와 화면 꼬리를 수집한다. raw 읽기/쓰기 바이트 계수는 없다.
     /// 화면과 에코 비교는 관측 보조 자료이며 자식의 생사나 실행 이력을 보장하지 않는다.
     fn observed_pty_state(
-        engine: &crate::runtime::engine_access::EngineRef<'_>,
+        engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
         pty_id: u32,
         sent: &str,
     ) -> String {
@@ -585,7 +585,7 @@ pub(crate) mod tests {
         let resp = handle_spawn(&mut c, &mut e, &caller, json!(1), &json!({}));
         let spawned = ok(resp);
         let pty_id = spawned["pty_id"].as_u64().unwrap() as u32;
-        assert!(pty_id >= crate::runtime::terminal_store::PTY_ID_BASE);
+        assert!(pty_id >= crate::runtime::terminals::terminal_store::PTY_ID_BASE);
 
         let listed = ok(handle_list(&mut e, json!(2)));
         let arr = listed["ptys"].as_array().unwrap();
@@ -670,7 +670,7 @@ pub(crate) mod tests {
         let mut e_session = engine();
         let mut e = e_session.borrow_mut();
         let (mut c, _home) = core();
-        e.runtime.terminals = crate::runtime::terminal_store::TerminalStore::new(
+        e.runtime.terminals = crate::runtime::terminals::terminal_store::TerminalStore::new(
             std::sync::Arc::new(std::sync::atomic::AtomicU32::new(u32::MAX)),
         );
         let resp = handle_spawn(
@@ -758,7 +758,7 @@ pub(crate) mod tests {
     fn write_read_wait_on_unknown_id_errors() {
         let mut e_session = engine();
         let mut e = e_session.borrow_mut();
-        let bogus = crate::runtime::terminal_store::PTY_ID_BASE + 999;
+        let bogus = crate::runtime::terminals::terminal_store::PTY_ID_BASE + 999;
         assert_eq!(
             handle_write(&mut e, json!(1), &json!({ "id": bogus, "text": "x" }))
                 .error
@@ -996,9 +996,10 @@ pub(crate) mod tests {
             crate::i18n::t("notification.pty_idle_timeout_title")
         );
 
-        let expected =
-            crate::runtime::terminal_store::PtyReclaimReason::IdleTimeout { timeout: LIMIT }
-                .describe(limited);
+        let expected = crate::runtime::terminals::terminal_store::PtyReclaimReason::IdleTimeout {
+            timeout: LIMIT,
+        }
+        .describe(limited);
         let params = json!({ "id": limited, "text": "x" });
         for message in [
             error_message(handle_wait(&mut e, json!(3), &params)),

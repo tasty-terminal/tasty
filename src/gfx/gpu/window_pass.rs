@@ -5,7 +5,7 @@ use winit::window::Window;
 
 use super::GpuState;
 use super::input_pass::{InputPassHost, run_input_pass};
-use crate::adapters::ui::popup::frame_keys::InputCuts;
+use crate::adapters::ui::popup::key_input::frame_keys::InputCuts;
 use crate::view::window_input::{WindowPass, WindowPopups};
 
 impl GpuState {

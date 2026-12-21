@@ -6,8 +6,8 @@ use crate::app::frame::frame_effect::GeometryEffect;
 use crate::core::origin::IntentOrigin;
 use crate::intent::Intent;
 use crate::model::{PhysicalPx, PhysicalRect};
-use crate::runtime::engine_session::EngineSession;
-use crate::runtime::surface_sizes::RESIZE_EVENT_INTERVAL;
+use crate::runtime::engine::engine_session::EngineSession;
+use crate::runtime::surfaces::surface_sizes::RESIZE_EVENT_INTERVAL;
 use crate::state::{PendingHostEvent, RequestContext};
 
 const PLUGIN: &str = "com.example.resize";

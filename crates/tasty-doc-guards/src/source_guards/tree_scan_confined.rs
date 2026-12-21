@@ -94,7 +94,7 @@ fn activation_target_and_screen_position_use_the_index() {
 
 #[test]
 fn popup_scope_paths_read_tree_paths() {
-    let rel = "src/adapters/ui/popup/route.rs";
+    let rel = "src/adapters/ui/popup/key_input/route.rs";
     let src = read(rel);
     for signature in [
         "pub(crate) fn path_of_focus(",

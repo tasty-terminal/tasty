@@ -550,7 +550,7 @@ pub(crate) mod test_support {
     pub(crate) fn settle(
         core: &mut crate::app::services::AppServices,
         state: &mut crate::state::RequestContext,
-        engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+        engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>,
         intents: Vec<crate::intent::DispatchedIntent>,
     ) -> tasty_ipc::protocol::JsonRpcResponse {
         for intent in intents {

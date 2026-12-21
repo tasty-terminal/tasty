@@ -1,6 +1,6 @@
 //! Bounded restore inputs retain their ticket until completion, including after cancellation.
 use super::*;
-use crate::runtime::surface_restorer::RestoreInput;
+use crate::runtime::surfaces::surface_restorer::RestoreInput;
 
 #[derive(Default)]
 pub(super) struct Restorations {
@@ -143,7 +143,7 @@ impl Restorations {
                     *next_ticket = next;
                     self.reads.insert(ticket, (engine, input));
                 }
-                Err(crate::runtime::journal_product::SubmitError::Busy) => {
+                Err(crate::runtime::journaling::journal_product::SubmitError::Busy) => {
                     self.queue.push_front((engine, input));
                     break;
                 }
@@ -172,7 +172,9 @@ impl Restorations {
         }
         let outcome = match result.as_ref().map_err(Clone::clone)? {
             ResultValue::Payload { reference, bytes } => {
-                crate::runtime::surface_restorer::accept_payload(&mut input, *reference, bytes)
+                crate::runtime::surfaces::surface_restorer::accept_payload(
+                    &mut input, *reference, bytes,
+                )
             }
             ResultValue::PayloadUnavailable { reason, .. } => Err(reason.clone()),
             _ => return Err("restore payload request returned another value".into()),
@@ -204,7 +206,8 @@ impl Restorations {
             .and_then(|surface| {
                 surface
                     .as_any()
-                    .downcast_ref::<crate::runtime::surface_restorer::JournalPlaceholder>()
+                    .downcast_ref::<crate::runtime::surfaces::surface_restorer::JournalPlaceholder>(
+                    )
             })
             .map(|current| current.data.or(current.creation_seed));
         let Some(current) = current else {
@@ -221,7 +224,7 @@ impl Restorations {
             surface = input.surface_id,
             "restoring surface capture changed while reading; reading the new capture"
         );
-        if let Some(fresh) = crate::runtime::surface_restorer::describe(&session.as_ref())
+        if let Some(fresh) = crate::runtime::surfaces::surface_restorer::describe(&session.as_ref())
             .into_iter()
             .find(|fresh| fresh.surface_id == input.surface_id)
         {
@@ -249,7 +252,7 @@ impl Restorations {
             workspace,
             "surface restore data could not be read; starting it empty: {cause}"
         );
-        crate::runtime::surface_restorer::discard_payload(input);
+        crate::runtime::surfaces::surface_restorer::discard_payload(input);
         if let Some(reference) = input.reference {
             self.preserve.push_back(reference);
         }
@@ -284,7 +287,7 @@ impl Restorations {
                     *next_ticket = next;
                     self.preserving.insert(ticket);
                 }
-                Err(crate::runtime::journal_product::SubmitError::Busy) => {
+                Err(crate::runtime::journaling::journal_product::SubmitError::Busy) => {
                     self.preserve.push_front(reference);
                     break;
                 }

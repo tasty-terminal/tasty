@@ -5,7 +5,7 @@ use super::*;
 /// (변경 없으면 backend 호출 0 — 매 프레임 호출 회피).
 pub(super) fn reapply_changed_settings(
     view: &mut MainView,
-    engine: &crate::runtime::engine_access::EngineRef<'_>,
+    engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
     revealed: &[u32],
 ) {
     for (&sid, wv) in &view.webviews {
@@ -25,13 +25,13 @@ pub(super) fn reapply_changed_settings(
 /// 생성·재동기화와 `surface.zoom_requested`의 `zoom`이 이 함수 하나로 배율을 정한다.
 /// html의 문서 단위 스크립트 허용은 이 값을 전역 sandbox로 받아 backend 게이트가 적용한다(docs/surfaces/html/index.md).
 pub(crate) fn resolve_webview_settings(
-    engine: &crate::runtime::engine_access::EngineRef<'_>,
+    engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
     surface_id: u32,
 ) -> crate::webview::HtmlWebViewSettings {
     let surface = engine.find_surface_by_id(surface_id);
-    let source = surface
-        .map(|s| s.kind())
-        .and_then(crate::runtime::surface_registry::webview_kind::webview_settings_source);
+    let source = surface.map(|s| s.kind()).and_then(
+        crate::runtime::surfaces::surface_registry::webview_kind::webview_settings_source,
+    );
     let mut settings =
         crate::webview::HtmlWebViewSettings::resolve(source.as_ref(), &engine.runtime.settings);
     if let Some(zoom) = surface

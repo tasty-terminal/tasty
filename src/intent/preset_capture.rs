@@ -2,9 +2,9 @@
 //! Neither phase activates a terminal/plugin or copies runtime IDs into the preset wire format.
 use crate::intent::ClonedPreset;
 use crate::model::{EmptySurface, Pane, PaneNode, SplitDirection, SurfaceLayout, Tab};
-use crate::runtime::engine_access::EngineRef;
-use crate::runtime::journal_payload::SavedSurfaceSource;
-use crate::runtime::surface_registry::SurfaceKindRegistry;
+use crate::runtime::engine::engine_access::EngineRef;
+use crate::runtime::journaling::journal_payload::SavedSurfaceSource;
+use crate::runtime::surfaces::surface_registry::SurfaceKindRegistry;
 use tasty_presets::{
     PanePreset, PresetKind, PresetPane, PresetPaneNode, PresetSplitDirection, PresetSurface,
     PresetSurfaceLayout, PresetTab, TabPreset, WorkspacePreset,
@@ -55,11 +55,15 @@ impl PresetCaptureDraft {
         store: &tasty_event_store::EventStore,
     ) -> Result<(ClonedPreset, String), String> {
         let mut resolved = std::collections::BTreeMap::new();
-        let mut remaining = crate::runtime::journal_product::MAX_PRESET_CAPTURE_BYTES;
+        let mut remaining = crate::runtime::journaling::journal_product::MAX_PRESET_CAPTURE_BYTES;
         for (index, source) in &self.pending {
             resolved.insert(
                 *index,
-                crate::runtime::journal_payload::preset_surface(store, source, &mut remaining)?,
+                crate::runtime::journaling::journal_payload::preset_surface(
+                    store,
+                    source,
+                    &mut remaining,
+                )?,
             );
         }
         let mut index = 0;
@@ -226,8 +230,8 @@ impl Builder<'_, '_> {
             .ok_or("preset surface instance missing")?;
         if let Some(lazy) = owner
             .as_any()
-            .downcast_ref::<crate::runtime::surface_restorer::JournalPlaceholder>()
-        {
+            .downcast_ref::<crate::runtime::surfaces::surface_restorer::JournalPlaceholder>(
+        ) {
             self.pending.push((
                 index,
                 SavedSurfaceSource {

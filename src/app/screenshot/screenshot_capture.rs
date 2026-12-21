@@ -23,7 +23,7 @@ pub(crate) enum CaptureDestination {
 }
 
 pub(crate) struct ScreenshotCaptureOutcome {
-    pub(crate) engine: crate::runtime::engine_session::EngineId,
+    pub(crate) engine: crate::runtime::engine::engine_session::EngineId,
     pub(crate) destination: CaptureDestination,
     pub(crate) source_view: Option<std::sync::Weak<()>>,
     pub(crate) remote_target: Option<crate::app::attach::attach_client::RemoteTarget>,
@@ -73,7 +73,7 @@ impl App {
             return;
         };
         if main.state.fullscreen_stage_id()
-            != Some(crate::adapters::ui::capture_queue::selector::ID)
+            != Some(crate::adapters::ui::overlays::capture_queue::selector::ID)
         {
             if main.state.dialogs.capture_queue.selector.take().is_some() {
                 self.screenshot_queue.end_capture_session(session.id);
@@ -130,7 +130,7 @@ impl App {
 
     fn start_screenshot_capture(
         &mut self,
-        engine: crate::runtime::engine_session::EngineId,
+        engine: crate::runtime::engine::engine_session::EngineId,
         mirror_ws_id: Option<u32>,
         origin_view: std::sync::Weak<()>,
         destination: CaptureDestination,
@@ -185,7 +185,7 @@ impl App {
 
     fn spawn_screenshot_capture(
         &mut self,
-        engine: crate::runtime::engine_session::EngineId,
+        engine: crate::runtime::engine::engine_session::EngineId,
         source_view: Option<std::sync::Weak<()>>,
         remote_target: Option<crate::app::attach::attach_client::RemoteTarget>,
         worker_destination: WorkerDestination,
@@ -259,7 +259,7 @@ impl App {
         {
             main.state.dialogs.capture_queue.selector = None;
             if main.state.fullscreen_stage_id()
-                == Some(crate::adapters::ui::capture_queue::selector::ID)
+                == Some(crate::adapters::ui::overlays::capture_queue::selector::ID)
             {
                 main.state.close_fullscreen_stage();
             }
@@ -308,7 +308,7 @@ impl App {
                     ..
                 }) = result
                 {
-                    use crate::adapters::ui::capture_queue::selector;
+                    use crate::adapters::ui::overlays::capture_queue::selector;
                     if let Some(main) = source_window
                         .and_then(|w| self.view.views.get_mut(&w))
                         .and_then(|v| v.as_main_mut())
@@ -337,7 +337,7 @@ impl App {
                     .and_then(|v| v.as_main())
                     .is_some_and(|main| {
                         main.state.fullscreen_stage_id()
-                            == Some(crate::adapters::ui::capture_queue::selector::ID)
+                            == Some(crate::adapters::ui::overlays::capture_queue::selector::ID)
                             && main
                                 .state
                                 .dialogs

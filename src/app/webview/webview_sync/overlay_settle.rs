@@ -8,14 +8,16 @@
 /// 그림 위치가 오버레이 창인 모드는 창 단위 host 가 낼 수 있는 상한까지 한 단계씩 낮춘다. 붙은 host 의
 /// 상한은 `attached_ceiling` 으로 필요할 때만 묻는다. 주 표면에 그리는 모드는 host 와 관계없다.
 pub(super) fn settle_overlay<B: crate::webview::overlay::WebViewOverlayBackend>(
-    frame: &mut crate::state::webview_overlay::OverlayFrame,
+    frame: &mut crate::state::pointer::webview_overlay::OverlayFrame,
     overlay_open: bool,
     blocked: bool,
     views: &[(&B, Option<crate::model::PhysicalRect>)],
     scale_factor: f64,
-    attached_ceiling: impl FnOnce() -> Option<crate::state::webview_overlay::OverlayMode>,
-) -> crate::state::webview_overlay::OverlayMode {
-    use crate::state::webview_overlay::{ModeInputs, OverlayMode, select_mode, webview_regions};
+    attached_ceiling: impl FnOnce() -> Option<crate::state::pointer::webview_overlay::OverlayMode>,
+) -> crate::state::pointer::webview_overlay::OverlayMode {
+    use crate::state::pointer::webview_overlay::{
+        ModeInputs, OverlayMode, select_mode, webview_regions,
+    };
     let active: Vec<(&B, crate::model::PhysicalRect)> = views
         .iter()
         .filter_map(|(wv, rect)| rect.map(|r| (*wv, r)))
@@ -56,7 +58,7 @@ pub(super) fn settle_overlay<B: crate::webview::overlay::WebViewOverlayBackend>(
             let request = crate::webview::overlay::OverlayRequest {
                 mode,
                 regions: &regions,
-                host_takes_pointer: crate::state::webview_overlay::input_goes_to_host(
+                host_takes_pointer: crate::state::pointer::webview_overlay::input_goes_to_host(
                     mode,
                     overlay_open,
                 ),
@@ -92,13 +94,13 @@ pub(super) fn settle_overlay<B: crate::webview::overlay::WebViewOverlayBackend>(
 /// 그림 위치가 오버레이 창인 동안 host 상한보다 높으면 한 단계 낮추고 그 모드의 그림 위치를 다시 본다.
 /// 상한은 처음 필요할 때 한 번만 묻는다. `None` 은 아직 모르는 것이라 낮추지 않는다.
 fn lower_to_ceiling(
-    mut mode: crate::state::webview_overlay::OverlayMode,
+    mut mode: crate::state::pointer::webview_overlay::OverlayMode,
     source_of: impl Fn(
-        crate::state::webview_overlay::OverlayMode,
-    ) -> crate::state::webview_overlay::OverlayPaintSource,
-    ceiling: impl FnOnce() -> Option<crate::state::webview_overlay::OverlayMode>,
-) -> crate::state::webview_overlay::OverlayMode {
-    use crate::state::webview_overlay::{OverlayMode, OverlayPaintSource};
+        crate::state::pointer::webview_overlay::OverlayMode,
+    ) -> crate::state::pointer::webview_overlay::OverlayPaintSource,
+    ceiling: impl FnOnce() -> Option<crate::state::pointer::webview_overlay::OverlayMode>,
+) -> crate::state::pointer::webview_overlay::OverlayMode {
+    use crate::state::pointer::webview_overlay::{OverlayMode, OverlayPaintSource};
     let mut ceiling = Some(ceiling);
     let mut known = None;
     while mode != OverlayMode::Hide && source_of(mode) == OverlayPaintSource::OverlaySurface {
@@ -121,10 +123,10 @@ fn lower_to_ceiling(
 /// 고른 모드의 그림 위치. 활성 WebView 가 모두 주 표면에 맡기면 주 표면이다. 하나라도 오버레이 창을 쓰면
 /// 오버레이 창이다. 오버레이 창은 주 표면 위에 덮이므로 구멍 방식 페이지 위에도 팝업이 보인다.
 fn paint_source<'a, B: crate::webview::overlay::WebViewOverlayBackend + 'a>(
-    mode: crate::state::webview_overlay::OverlayMode,
+    mode: crate::state::pointer::webview_overlay::OverlayMode,
     active: impl IntoIterator<Item = &'a B>,
-) -> crate::state::webview_overlay::OverlayPaintSource {
-    use crate::state::webview_overlay::OverlayPaintSource;
+) -> crate::state::pointer::webview_overlay::OverlayPaintSource {
+    use crate::state::pointer::webview_overlay::OverlayPaintSource;
     let all_main = active
         .into_iter()
         .all(|wv| wv.overlay_paint_source(mode) == OverlayPaintSource::MainSurface);
@@ -137,7 +139,7 @@ fn paint_source<'a, B: crate::webview::overlay::WebViewOverlayBackend + 'a>(
 
 /// 한 동기화의 드러내기 입력. `planned` 는 정렬한 드러낼 후보, `pages` 는 그 egui 논리 사각형이다.
 pub(super) struct RevealFrame<'a> {
-    pub mode: crate::state::webview_overlay::OverlayMode,
+    pub mode: crate::state::pointer::webview_overlay::OverlayMode,
     pub overlay_open: bool,
     pub planned: &'a [u32],
     pub pages: Vec<egui::Rect>,
@@ -149,12 +151,12 @@ pub(super) struct RevealFrame<'a> {
 /// 위치·페이지·표면 크기의 그림이 present 됐을 때만 드러낸다. 아니면 모두 숨긴 채 그 페이지를 다음 프레임
 /// 그리기에 넘긴다. 드러낸 surface id 와 다시 그려야 하는지를 돌려준다.
 pub(super) fn settle_reveal<'a, W: 'a>(
-    overlay: &mut crate::state::webview_overlay::OverlayFrame,
+    overlay: &mut crate::state::pointer::webview_overlay::OverlayFrame,
     frame: RevealFrame<'_>,
     webviews: impl IntoIterator<Item = (&'a u32, &'a W)>,
     set_visible: impl Fn(&W, bool),
 ) -> (Vec<u32>, bool) {
-    use crate::state::webview_overlay::{OverlayMode, overlay_reveal_ready};
+    use crate::state::pointer::webview_overlay::{OverlayMode, overlay_reveal_ready};
     let ready = overlay_reveal_ready(
         frame.mode,
         overlay.paint_source,
@@ -182,7 +184,7 @@ pub(super) fn settle_reveal<'a, W: 'a>(
 /// 그림이 아직 준비되지 않았으면 다시 그리기를 요청한다.
 pub(super) fn apply_reveal(
     view: &mut crate::view::MainView,
-    mode: crate::state::webview_overlay::OverlayMode,
+    mode: crate::state::pointer::webview_overlay::OverlayMode,
     overlay_open: bool,
     active: &std::collections::HashMap<u32, crate::model::PhysicalRect>,
     mut planned: Vec<u32>,
@@ -223,7 +225,7 @@ pub(super) fn apply_reveal(
 /// 불투명 모드에서 드러낼 페이지를 다음 프레임 그리기에 넘긴다. 바뀌면 상자 가장자리를 다시 그린다.
 fn publish_opaque_pages(
     view: &mut crate::view::MainView,
-    mode: crate::state::webview_overlay::OverlayMode,
+    mode: crate::state::pointer::webview_overlay::OverlayMode,
     active: &std::collections::HashMap<u32, crate::model::PhysicalRect>,
     revealed: &[u32],
     scale_factor: f64,
@@ -233,7 +235,7 @@ fn publish_opaque_pages(
         .filter_map(|sid| active.get(sid))
         .map(|r| r.to_logical(scale_factor as f32))
         .collect();
-    let pages = crate::state::webview_overlay::opaque_pages(mode, &logical);
+    let pages = crate::state::pointer::webview_overlay::opaque_pages(mode, &logical);
     if view.state.webview_overlay.pages != pages {
         view.state.webview_overlay.pages = pages;
         crate::view::ui::View::mark_dirty(view);
@@ -244,7 +246,9 @@ fn publish_opaque_pages(
 mod tests {
     use super::settle_overlay;
     use crate::model::{PhysicalPx, PhysicalRect};
-    use crate::state::webview_overlay::{OverlayFrame, OverlayMode, OverlayTarget, TargetKind};
+    use crate::state::pointer::webview_overlay::{
+        OverlayFrame, OverlayMode, OverlayTarget, TargetKind,
+    };
     use crate::webview::overlay::fake::FakeOverlayBackend;
 
     fn rect(x: f32, y: f32, w: f32, h: f32) -> PhysicalRect {
@@ -431,9 +435,9 @@ mod tests {
 
     impl Window<'_> {
         fn render(&mut self, has_overlay_surface: bool, presented: Option<[u32; 2]>) {
-            crate::state::webview_overlay::begin_frame(&self.ctx, &mut self.frame);
+            crate::state::pointer::webview_overlay::begin_frame(&self.ctx, &mut self.frame);
             self.frame.targets = self.targets.clone();
-            crate::state::webview_overlay::prepare_paint_job(
+            crate::state::pointer::webview_overlay::prepare_paint_job(
                 &mut self.frame,
                 has_overlay_surface,
                 SIZE,
@@ -442,7 +446,8 @@ mod tests {
                     Vec::new()
                 },
             );
-            let main = crate::state::webview_overlay::take_main_surface_job(&mut self.frame);
+            let main =
+                crate::state::pointer::webview_overlay::take_main_surface_job(&mut self.frame);
             let overlay = self.frame.paint_job.take();
             let Some(size) = presented else { return };
             // 오버레이 창 job 은 오버레이 pass 가, 주 표면 job 은 주 pass present 뒤 렌더가 기록한다.
@@ -485,7 +490,7 @@ mod tests {
     /// 페이지를 드러내고, 그 뒤로는 다시 그리기를 요청하지 않는다. present 전과 크기가 바뀐 present 는 기록이 아니다.
     #[test]
     fn a_main_surface_opaque_backend_reveals_pages_without_an_overlay_surface() {
-        use crate::state::webview_overlay::OverlayPaintSource;
+        use crate::state::pointer::webview_overlay::OverlayPaintSource;
         let wv = FakeOverlayBackend {
             support: OverlayMode::Opaque,
             paint_source: OverlayPaintSource::MainSurface,
@@ -523,7 +528,7 @@ mod tests {
     /// 드러낸다. 활성 WebView 중 하나라도 오버레이 창을 쓰면 그 프레임의 그림 위치는 오버레이 창이다.
     #[test]
     fn an_overlay_surface_backend_still_waits_for_the_overlay_pass() {
-        use crate::state::webview_overlay::OverlayPaintSource;
+        use crate::state::pointer::webview_overlay::OverlayPaintSource;
         let wv = FakeOverlayBackend {
             support: OverlayMode::Opaque,
             ..FakeOverlayBackend::default()

@@ -6,7 +6,7 @@ pub(super) struct MainWindowLayers<'a> {
     pub gpu: &'a mut GpuState,
     pub state: &'a mut MainViewState,
     pub surfaces: Option<&'a SurfaceFrame>,
-    pub overlay_job: Option<crate::state::webview_overlay::OverlayPaintJob>,
+    pub overlay_job: Option<crate::state::pointer::webview_overlay::OverlayPaintJob>,
 }
 impl WindowLayers for MainWindowLayers<'_> {
     type Terminals = TerminalPassCost;
@@ -64,8 +64,9 @@ impl WindowLayers for MainWindowLayers<'_> {
         }
     }
     fn overlay(&mut self, ppp: f32) {
-        self.overlay_job =
-            crate::state::webview_overlay::take_main_surface_job(&mut self.state.webview_overlay);
+        self.overlay_job = crate::state::pointer::webview_overlay::take_main_surface_job(
+            &mut self.state.webview_overlay,
+        );
         self.gpu.paint_webview_overlay(self.state, ppp);
     }
     fn free_textures(&mut self, textures: &egui::TexturesDelta) {

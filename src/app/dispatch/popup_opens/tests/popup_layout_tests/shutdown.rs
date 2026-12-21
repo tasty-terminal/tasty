@@ -64,7 +64,7 @@ fn saving_layout_detaches_parked_popup_nodes_and_leaves_their_wire_instances_for
 
 /// The checkpoint deadline drives a real journal halt with work still waiting to be written.
 fn halt_journal(app: &mut App, engine: EngineId) {
-    use crate::runtime::journal_product::{EngineBinding, view_record::StoredView};
+    use crate::runtime::journaling::journal_product::{EngineBinding, view_record::StoredView};
     let binding = EngineBinding {
         journal_id: "popup-halt".into(),
         stream: "structure:slot-1".into(),

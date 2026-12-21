@@ -4,7 +4,7 @@
 //! 그린 뒤 팝업을 그린다.
 
 use super::*;
-use crate::adapters::ui::popup::window_segments::{WindowKey, WindowReceiver};
+use crate::adapters::ui::popup::key_input::window_segments::{WindowKey, WindowReceiver};
 use crate::adapters::ui::popup::{PopupId, PopupScope, PopupState};
 use crate::gfx::gpu::input_pass::{InputPassHost, run_input_pass};
 use crate::gfx::gpu::text_selection::HeldPastes;
@@ -143,7 +143,7 @@ fn child_menu(
 fn draw(ctx: &egui::Context, pass: &mut WindowPass<'_, TestWindow>) {
     let window = &mut *pass.state;
     let takes = window.popups.window_widget_takes_keys(ctx);
-    crate::adapters::ui::popup::body_keys::with_body_keys(ctx, takes, || {
+    crate::adapters::ui::popup::key_input::body_keys::with_body_keys(ctx, takes, || {
         egui::CentralPanel::default().show(ctx, |ui| {
             if sees_x(ui) {
                 window.saw_x.push("w");
@@ -890,7 +890,7 @@ impl EguiPressSink for Injection<'_> {
 }
 
 #[cfg(debug_assertions)]
-impl crate::view::main::debug_input::EguiKeySink for Injection<'_> {
+impl crate::view::main::keys::debug_input::EguiKeySink for Injection<'_> {
     fn held_modifiers(&self) -> egui::Modifiers {
         self.held
     }
@@ -942,7 +942,7 @@ fn inject_after_a_press(
 fn queued_escapes(h: &Harness) -> usize {
     h.queue
         .iter()
-        .filter(|e| crate::adapters::ui::popup::body_keys::is_escape_press(e))
+        .filter(|e| crate::adapters::ui::popup::key_input::body_keys::is_escape_press(e))
         .count()
 }
 
@@ -1063,8 +1063,8 @@ impl WindowEguiPos for Injection<'_> {
 fn inject_debug(
     h: &mut Harness,
     w: &mut TestWindow,
-    input: crate::view::main::debug_input::DebugInput,
-) -> crate::view::main::debug_input::DebugEntered {
+    input: crate::view::main::keys::debug_input::DebugInput,
+) -> crate::view::main::keys::debug_input::DebugEntered {
     let ctx = h.ctx.clone();
     let mut sink = Injection {
         harness: h,
@@ -1075,12 +1075,15 @@ fn inject_debug(
 
 /// 창 egui 좌표 `pos` 의 debug 버튼 누름(`pressed`) 또는 뗌.
 #[cfg(debug_assertions)]
-fn debug_button(pos: egui::Pos2, pressed: bool) -> crate::view::main::debug_input::DebugInput {
-    crate::view::main::debug_input::DebugInput::Pointer {
+fn debug_button(
+    pos: egui::Pos2,
+    pressed: bool,
+) -> crate::view::main::keys::debug_input::DebugInput {
+    crate::view::main::keys::debug_input::DebugInput::Pointer {
         fx: pos.x / 800.0,
         fy: pos.y / 600.0,
         surface_id: None,
-        action: crate::view::main::debug_input::InjectPointer::Button {
+        action: crate::view::main::keys::debug_input::InjectPointer::Button {
             button: winit::event::MouseButton::Left,
             pressed,
         },
@@ -1089,8 +1092,8 @@ fn debug_button(pos: egui::Pos2, pressed: bool) -> crate::view::main::debug_inpu
 }
 
 #[cfg(debug_assertions)]
-fn debug_x() -> crate::view::main::debug_input::DebugInput {
-    crate::view::main::debug_input::DebugInput::Key {
+fn debug_x() -> crate::view::main::keys::debug_input::DebugInput {
+    crate::view::main::keys::debug_input::DebugInput::Key {
         key: egui::Key::X,
         pressed: true,
         modifiers: None,
@@ -1108,7 +1111,7 @@ fn a_debug_press_on_a_popup_moves_the_node_for_the_next_debug_key() {
     let b = w.center("b");
     assert_eq!(
         inject_debug(&mut h, &mut w, debug_button(b, true)),
-        crate::view::main::debug_input::DebugEntered::Done(true)
+        crate::view::main::keys::debug_input::DebugEntered::Done(true)
     );
     inject_debug(&mut h, &mut w, debug_button(b, false));
     inject_debug(&mut h, &mut w, debug_x());
@@ -1137,10 +1140,10 @@ fn a_debug_text_after_a_debug_press_on_a_popup_reaches_its_field() {
     let b = w.center("b");
     inject_debug(&mut h, &mut w, debug_button(b, true));
     inject_debug(&mut h, &mut w, debug_button(b, false));
-    let text = crate::view::main::debug_input::DebugInput::Text("t".into());
+    let text = crate::view::main::keys::debug_input::DebugInput::Text("t".into());
     assert_eq!(
         inject_debug(&mut h, &mut w, text),
-        crate::view::main::debug_input::DebugEntered::Done(true)
+        crate::view::main::keys::debug_input::DebugEntered::Done(true)
     );
     h.drain(&mut w);
     assert_eq!((w.text("a1"), w.text("b")), ("", "t"));
@@ -1290,8 +1293,10 @@ fn a_replayed_press_moves_the_node_and_the_keys_behind_it_reach_its_popup() {
 
 /// 자식 메뉴를 연 장면에서 메뉴 행 하나(`at`)에 egui 포커스를 주고 패스를 모두 그린다. 그 행의 id 를 돌려준다.
 fn focus_child_row(h: &mut Harness, w: &mut TestWindow, at: egui::Pos2) -> egui::Id {
-    let row = crate::adapters::ui::popup::window_input_test_support::click_widget_at(&h.ctx, at)
-        .expect("menu row");
+    let row = crate::adapters::ui::popup::key_input::window_input_test_support::click_widget_at(
+        &h.ctx, at,
+    )
+    .expect("menu row");
     h.ctx.memory_mut(|m| m.request_focus(row));
     h.drain(w);
     assert_eq!(
@@ -1333,11 +1338,12 @@ fn closing_a_parent_right_after_a_shift_tab_into_its_child_releases_that_focus()
         h.drain(&mut w);
         h.drain(&mut w);
         let a = w.popups.instances_of(A).next().expect("A").instance;
-        let upper = crate::adapters::ui::popup::window_input_test_support::click_widget_at(
-            &h.ctx,
-            CHILD_MENU_POS + egui::vec2(20.0, 20.0),
-        )
-        .expect("upper row");
+        let upper =
+            crate::adapters::ui::popup::key_input::window_input_test_support::click_widget_at(
+                &h.ctx,
+                CHILD_MENU_POS + egui::vec2(20.0, 20.0),
+            )
+            .expect("upper row");
         focus_child_row(&mut h, &mut w, CHILD_MENU_POS + egui::vec2(20.0, 60.0));
         h.key_with(&mut w, egui::Key::Tab, egui::Modifiers::SHIFT, None);
         h.drain(&mut w);

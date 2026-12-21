@@ -117,7 +117,7 @@ fn the_window_sorts_plugin_reads_before_host_pastes() {
         )),
         "기다리는 동안 폴링이 멈춘다"
     );
-    let popup = squash(include_str!("../../../view/main/plugin_popup_keys.rs"));
+    let popup = squash(include_str!("../../../view/main/keys/plugin_popup_keys.rs"));
     assert!(
         popup.contains(&squash(
             "let replies = self.state.plugin_popup_replies.contains(&instance);"

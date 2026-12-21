@@ -1,5 +1,5 @@
 use super::*;
-use crate::runtime::child_graph::{self, NodeId};
+use crate::runtime::terminals::child_graph::{self, NodeId};
 use tasty_ipc::graph_hop::{MAX_NODES, Node};
 
 fn key(id: &NodeId) -> Option<NodeKey> {

@@ -1,6 +1,6 @@
 //! 창이 포인터 사건을 더 받지 못하게 될 때 egui의 포인터 상태를 끝낸다.
 use super::GpuState;
-use crate::adapters::ui::popup::{PopupManager, frame_keys::InputCuts};
+use crate::adapters::ui::popup::{PopupManager, key_input::frame_keys::InputCuts};
 
 const BUTTONS: [egui::PointerButton; egui::NUM_POINTER_BUTTONS] = [
     egui::PointerButton::Primary,

@@ -2,7 +2,7 @@
 
 #[cfg(feature = "gui")]
 use crate::model::SurfaceId;
-use crate::runtime::engine_access::{EngineMut, EngineRef};
+use crate::runtime::engine::engine_access::{EngineMut, EngineRef};
 use tasty_ipc::stream::outbound::{Listing, Markdown, ServerReply};
 use tasty_ipc::stream::{StreamFrame, StreamTag};
 #[cfg(feature = "gui")]
@@ -86,7 +86,7 @@ use list_dir_wire::{list_dir_entries_wire_capped, listing_volume};
 /// worktree_path가 있으면 그 경로를 쓰고, 없으면 서버 터미널에서 cwd를 조회한다.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn handle_git_query_request(
-    engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+    engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>,
     hub: &StreamHub,
     client_id: u32,
     request_id: u64,
@@ -376,7 +376,7 @@ pub(crate) fn handle_markdown_content_request(
 pub(crate) fn notify_markdown_changed(
     attach: &crate::core::attach::OccupancyRegistry,
     remote: &crate::remote::state::RemoteState,
-    capabilities: crate::runtime::surface_registry::KindCapabilities,
+    capabilities: crate::runtime::surfaces::surface_registry::KindCapabilities,
     surface_id: SurfaceId,
 ) -> usize {
     if !(capabilities.mirror_content || capabilities.mirror_viewer) {
@@ -560,7 +560,7 @@ mod markdown_content_tests {
 mod markdown_changed_tests {
     use super::notify_markdown_changed;
     use crate::core::attach::OccupancyRegistry;
-    use crate::runtime::surface_registry::KindCapabilities;
+    use crate::runtime::surfaces::surface_registry::KindCapabilities;
 
     /// 시험에서 번들 선언을 대신하는 능력.
     fn caps(kind: &str, plugin: &str) -> KindCapabilities {
@@ -658,8 +658,8 @@ mod content_request_tests {
     #[test]
     fn a_declared_third_party_kind_serves_its_file_like_markdown() {
         let waker: tasty_terminal::Waker = std::sync::Arc::new(|| {});
-        let mut session =
-            crate::runtime::engine_session::EngineSession::new(80, 24, waker).expect("engine");
+        let mut session = crate::runtime::engine::engine_session::EngineSession::new(80, 24, waker)
+            .expect("engine");
         let mut engine = session.borrow_mut();
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join_local("a.txt");
@@ -759,9 +759,10 @@ mod git_query_tests {
         assert_eq!(wire["is_current"], true);
     }
 
-    fn test_engine() -> crate::runtime::engine_session::EngineSession {
+    fn test_engine() -> crate::runtime::engine::engine_session::EngineSession {
         let term_waker: tasty_terminal::Waker = std::sync::Arc::new(|| {});
-        crate::runtime::engine_session::EngineSession::new(80, 24, term_waker).expect("engine")
+        crate::runtime::engine::engine_session::EngineSession::new(80, 24, term_waker)
+            .expect("engine")
     }
 
     #[test]

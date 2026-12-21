@@ -21,8 +21,8 @@ use crate::adapters::ui::input::key_level::{
     BindingMatches, BindingPlan, BindingSite, KeyLevel, PathLevels,
 };
 use crate::adapters::ui::input::key_route::{KeyNode, KeyReceiver, RouteKey, Routed};
-use crate::adapters::ui::popup::focus::PopupNode;
-use crate::runtime::engine_read::EngineRead;
+use crate::adapters::ui::popup::key_input::focus::PopupNode;
+use crate::runtime::engine::engine_read::EngineRead;
 use crate::state::MainViewState;
 
 pub(crate) enum WindowAccess<'a> {

@@ -23,7 +23,7 @@ pub(crate) enum ReplayStep<E> {
     Input(E, Instant),
     /// 줄 선 debug 주입. 그 창의 주입 입구 맨 앞의 보류 검사부터 다시 거친다([`App::enter_debug_input`]).
     #[cfg(debug_assertions)]
-    Debug(crate::view::main::debug_input::DebugInput),
+    Debug(crate::view::main::keys::debug_input::DebugInput),
 }
 
 /// 풀린 보류의 재생 순서. 원래 키가 먼저이고, 줄 선 입력은 받은 순서대로 창 입력 처음부터 다시 거친다. 재생 중 새

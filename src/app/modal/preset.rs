@@ -50,7 +50,7 @@ impl App {
             );
             crate::app::preset::preset_editor::capture(&store)
         };
-        let registry = Some(crate::runtime::kind_catalog::KindCatalog::new(
+        let registry = Some(crate::runtime::surfaces::kind_catalog::KindCatalog::new(
             self.services.registries.surface_registry.clone(),
         ));
         let window_id = window.id();

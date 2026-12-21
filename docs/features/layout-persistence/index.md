@@ -14,7 +14,7 @@
 - **Status**: Implemented
 - **주체**: 로컬 사용자 (설정 토글)
 - **설계**: [포커스 정책 (운영 상세)](../../design/policies/focus.md) — 슬롯 점유 모델
-- **코드**: `src/app/journal.rs`, `src/runtime/journal_product/view_record.rs`, legacy 입력 `src/core/layout_persistence/`
+- **코드**: `src/app/journal.rs`, `src/runtime/journaling/journal_product/view_record.rs`, legacy 입력 `src/core/layout_persistence/`
 - **화면**: 없음 (앱 시작 시 자동 복원)
 
 ## 목적
@@ -148,7 +148,7 @@ Parked engine은 슬롯을 점유하지만 윈도우 ID가 없어 `window.list`�
 
 ### 디스플레이 윈도우 레이아웃 저장
 
-디스플레이 윈도우 레이아웃은 메인 슬롯과 섞이지 않는 자기 stream을 쓴다. 이름은 `LayoutStream`(`src/runtime/layout_stream.rs`) 하나가 만들고 해석한다.
+디스플레이 윈도우 레이아웃은 메인 슬롯과 섞이지 않는 자기 stream을 쓴다. 이름은 `LayoutStream`(`src/runtime/journaling/layout_stream.rs`) 하나가 만들고 해석한다.
 
 | 대상 | 메인 창 | 디스플레이 윈도우 |
 |---|---|---|

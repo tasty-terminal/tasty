@@ -2,12 +2,12 @@ mod navigation_compat;
 use super::*;
 #[cfg(feature = "gui")]
 use crate::model::SplitDirection;
-use crate::runtime::engine_access::EngineMut;
+use crate::runtime::engine::engine_access::EngineMut;
 
 // 다른 상태·팝업 시험도 같은 engine/RequestContext 구성을 사용한다.
 pub(crate) fn test_state() -> (
     RequestContext,
-    crate::runtime::engine_session::EngineSession,
+    crate::runtime::engine::engine_session::EngineSession,
 ) {
     let memory: std::sync::Arc<std::sync::Mutex<dyn tasty_memory::MemoryStorage>> =
         std::sync::Arc::new(std::sync::Mutex::new(
@@ -21,7 +21,7 @@ pub(crate) fn test_state_with_memory(
     memory: std::sync::Arc<std::sync::Mutex<dyn tasty_memory::MemoryStorage>>,
 ) -> (
     RequestContext,
-    crate::runtime::engine_session::EngineSession,
+    crate::runtime::engine::engine_session::EngineSession,
 ) {
     state_fixture(memory, false, None)
 }
@@ -30,7 +30,7 @@ pub(crate) fn test_state_with_memory(
 #[cfg(feature = "gui")]
 pub(crate) fn select_pending_draft(
     state: &mut RequestContext,
-    read: &crate::runtime::engine_read::EngineRead<'_>,
+    read: &crate::runtime::engine::engine_read::EngineRead<'_>,
 ) -> impl Sized + use<> {
     select_pending_draft_of_kind(state, read, "terminal")
 }
@@ -39,7 +39,7 @@ pub(crate) fn select_pending_draft(
 #[cfg(feature = "gui")]
 pub(crate) fn select_pending_draft_of_kind(
     state: &mut RequestContext,
-    read: &crate::runtime::engine_read::EngineRead<'_>,
+    read: &crate::runtime::engine::engine_read::EngineRead<'_>,
     kind: &str,
 ) -> impl Sized + use<> {
     let kind = kind.to_string();
@@ -57,7 +57,7 @@ pub(crate) fn select_pending_draft_of_kind(
 #[cfg(feature = "gui")]
 pub(crate) fn select_pending_draft_for<F: FnOnce(u32) -> crate::ipc::stream::StructuralOp>(
     state: &mut RequestContext,
-    read: &crate::runtime::engine_read::EngineRead<'_>,
+    read: &crate::runtime::engine::engine_read::EngineRead<'_>,
     op: F,
 ) -> impl Sized + use<F> {
     let anchor = state
@@ -83,7 +83,7 @@ pub(crate) fn select_pending_draft_for<F: FnOnce(u32) -> crate::ipc::stream::Str
 /// A display-only mirror fixture; transport/materialization tests install a real Remote session.
 pub(crate) fn test_mirror_state() -> (
     RequestContext,
-    crate::runtime::engine_session::EngineSession,
+    crate::runtime::engine::engine_session::EngineSession,
 ) {
     state_fixture(
         std::sync::Arc::new(std::sync::Mutex::new(
@@ -98,7 +98,7 @@ pub(crate) fn test_state_from_model(
     model: tasty_core::JournalModel,
 ) -> (
     RequestContext,
-    crate::runtime::engine_session::EngineSession,
+    crate::runtime::engine::engine_session::EngineSession,
 ) {
     state_fixture(
         std::sync::Arc::new(std::sync::Mutex::new(
@@ -136,22 +136,23 @@ fn state_fixture(
     model: Option<tasty_core::JournalModel>,
 ) -> (
     RequestContext,
-    crate::runtime::engine_session::EngineSession,
+    crate::runtime::engine::engine_session::EngineSession,
 ) {
     let waker: tasty_terminal::Waker = std::sync::Arc::new(|| {});
-    let mut engine = crate::runtime::engine_session::EngineSession::new_with_ids_and_settings(
-        crate::runtime::engine_session::EngineSessionSpec {
-            cols: 80,
-            rows: 24,
-            waker,
-            shared_ids: None,
-            layout_slot: None,
-            memory: tasty_memory::writer::MemoryAccess::inline(memory),
-            runner_registry: std::sync::Arc::new(tasty_task_runtime::RunnerRegistry::new()),
-        },
-        crate::settings::Settings::default(),
-    )
-    .unwrap();
+    let mut engine =
+        crate::runtime::engine::engine_session::EngineSession::new_with_ids_and_settings(
+            crate::runtime::engine::engine_session::EngineSessionSpec {
+                cols: 80,
+                rows: 24,
+                waker,
+                shared_ids: None,
+                layout_slot: None,
+                memory: tasty_memory::writer::MemoryAccess::inline(memory),
+                runner_registry: std::sync::Arc::new(tasty_task_runtime::RunnerRegistry::new()),
+            },
+            crate::settings::Settings::default(),
+        )
+        .unwrap();
     // Read/presentation fixtures seed canonical facts without executing a shell or a factory.
     // Tests of actual creation, input delivery or retirement use their journal/PTY harness instead.
     static NEXT_FIXTURE_ID: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
@@ -225,10 +226,10 @@ fn state_fixture(
     .expect("test SurfaceKindDecl");
     // 전역 WebView kind 표를 사용하는 다른 시험과 같은 락으로 등록을 보호한다.
     {
-        let _g = crate::runtime::surface_registry::webview_kind::WEBVIEW_KIND_TEST_LOCK
+        let _g = crate::runtime::surfaces::surface_registry::webview_kind::WEBVIEW_KIND_TEST_LOCK
             .lock()
             .unwrap_or_else(|p| p.into_inner());
-        crate::runtime::surface_registry::webview_kind::register_webview_kind(
+        crate::runtime::surfaces::surface_registry::webview_kind::register_webview_kind(
             "com.tasty.markdown",
             &decl,
             &[],
@@ -477,7 +478,7 @@ fn server_push_apply_is_not_blocked_by_the_mirror_gate() {
 #[cfg(feature = "gui")] // gui 어댑터(divider / tab_bar / egui 좌표)를 직접 부르는 테스트
 #[test]
 fn occupancy_suppresses_completion_highlight() {
-    use crate::adapters::ui::divider::regions_from_state;
+    use crate::adapters::ui::chrome::divider::regions_from_state;
     use crate::core::AttentionKind;
     use crate::model::{PhysicalPx, PhysicalRect};
 
@@ -520,7 +521,7 @@ fn occupancy_suppresses_completion_highlight() {
 #[cfg(feature = "gui")] // gui 어댑터(divider / tab_bar / egui 좌표)를 직접 부르는 테스트
 #[test]
 fn needs_input_not_suppressed_by_occupancy() {
-    use crate::adapters::ui::divider::regions_from_state;
+    use crate::adapters::ui::chrome::divider::regions_from_state;
     use crate::core::AttentionKind;
     use crate::model::{PhysicalPx, PhysicalRect};
 
@@ -570,7 +571,7 @@ pub(crate) fn explorer_fixture(
     mirror: bool,
 ) -> (
     RequestContext,
-    crate::runtime::engine_session::EngineSession,
+    crate::runtime::engine::engine_session::EngineSession,
     u32,
     std::path::PathBuf,
 ) {
@@ -846,7 +847,7 @@ pub(crate) fn two_pane_events() -> Vec<tasty_core::DomainEvent> {
 #[cfg(feature = "gui")]
 pub(crate) fn two_pane_fixture() -> (
     RequestContext,
-    crate::runtime::engine_session::EngineSession,
+    crate::runtime::engine::engine_session::EngineSession,
 ) {
     let (mut state, session) = test_state_from_model(test_model(two_pane_events()));
     state.navigation.select_pane(
@@ -860,7 +861,7 @@ pub(crate) fn two_pane_fixture() -> (
 #[cfg(feature = "gui")] // gui 어댑터(divider / tab_bar / egui 좌표)를 직접 부르는 테스트
 #[test]
 fn switch_tab_on_other_pane_moves_focus() {
-    use crate::adapters::ui::tab_bar::{TabBarAction, apply_tab_bar_actions};
+    use crate::adapters::ui::chrome::tab_bar::{TabBarAction, apply_tab_bar_actions};
 
     let (mut state, mut engine_session) = two_pane_fixture();
     let engine = engine_session.borrow_mut();
@@ -889,7 +890,7 @@ fn switch_tab_on_other_pane_moves_focus() {
 #[cfg(feature = "gui")] // gui 어댑터(divider / tab_bar / egui 좌표)를 직접 부르는 테스트
 #[test]
 fn focus_pane_action_moves_focus_without_switching_tab() {
-    use crate::adapters::ui::tab_bar::{TabBarAction, apply_tab_bar_actions};
+    use crate::adapters::ui::chrome::tab_bar::{TabBarAction, apply_tab_bar_actions};
 
     let (mut state, mut engine_session) = two_pane_fixture();
     let engine = engine_session.borrow_mut();
@@ -942,7 +943,7 @@ fn focus_pane_action_moves_focus_without_switching_tab() {
 #[cfg(feature = "gui")] // gui 어댑터(divider / tab_bar / egui 좌표)를 직접 부르는 테스트
 #[test]
 fn scroll_left_and_right_on_other_pane_move_focus() {
-    use crate::adapters::ui::tab_bar::{TabBarAction, apply_tab_bar_actions};
+    use crate::adapters::ui::chrome::tab_bar::{TabBarAction, apply_tab_bar_actions};
 
     for action_of in [
         (|pane_id| TabBarAction::ScrollLeft { pane_id }) as fn(u32) -> TabBarAction,
@@ -973,7 +974,7 @@ fn scroll_left_and_right_on_other_pane_move_focus() {
 #[cfg(feature = "gui")] // gui 어댑터(divider / tab_bar / egui 좌표)를 직접 부르는 테스트
 #[test]
 fn context_menu_actions_do_not_move_focus() {
-    use crate::adapters::ui::tab_bar::{TabBarAction, apply_tab_bar_actions};
+    use crate::adapters::ui::chrome::tab_bar::{TabBarAction, apply_tab_bar_actions};
 
     let (mut state, mut engine_session) = two_pane_fixture();
     let engine = engine_session.borrow_mut();

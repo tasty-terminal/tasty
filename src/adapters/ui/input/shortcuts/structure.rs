@@ -8,11 +8,11 @@
 
 use crate::intent::{Intent, StructureTarget};
 use crate::model::SplitDirection;
-use crate::runtime::engine_read::EngineRead;
+use crate::runtime::engine::engine_read::EngineRead;
 use crate::state::MainViewState;
 use crate::state::attach_pending::Creation;
 use crate::state::attach_pending::deferred::{DeferredCommand, HeldStructure};
-use crate::state::command_target::CommandTarget;
+use crate::state::focusing::command_target::CommandTarget;
 
 /// 명령이 다루는 단위.
 #[derive(Clone, Copy)]

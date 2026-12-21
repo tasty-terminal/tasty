@@ -2,7 +2,7 @@
 //! native 자식이 키를 받는 경우는 backend가 직접 실행하고, 여기서는 host 창이 키를 받았거나
 //! 명령 팔레트에서 실행한 경우를 처리한다. 계약: `docs/design/systems/webview.md`.
 
-use crate::runtime::engine_read::EngineRead;
+use crate::runtime::engine::engine_read::EngineRead;
 use crate::view::main::MainView;
 use crate::webview::WebViewEditAction;
 use winit::keyboard::{Key, ModifiersState};

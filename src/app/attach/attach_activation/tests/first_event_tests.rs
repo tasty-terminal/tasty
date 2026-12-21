@@ -1,7 +1,7 @@
 //! 점유를 잡고 descriptor를 보내기 전에 생긴 일이 첫 Control보다 앞서지 않고, 빠지지도 않는지 본다.
 use super::{PendingAttach, Target, begin, poll};
 use crate::app::journal::JournalApplication;
-use crate::runtime::engine_session::EngineSession;
+use crate::runtime::engine::engine_session::EngineSession;
 use serde_json::{Value, json};
 use tasty_ipc::stream::{StreamFrame, StreamTag};
 use tasty_ipc::stream_hub::{SinkReceiver, StreamHub};

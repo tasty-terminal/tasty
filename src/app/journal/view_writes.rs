@@ -1,6 +1,6 @@
 //! View checkpoints coalesce queued values without replacing an already accepted write.
 use super::*;
-use crate::runtime::journal_product::view_record::StoredView;
+use crate::runtime::journaling::journal_product::view_record::StoredView;
 use std::collections::HashSet;
 
 #[derive(Default)]
@@ -88,7 +88,7 @@ impl ViewWrites {
                     *next_ticket = next;
                     self.inflight.insert(ticket, view);
                 }
-                Err(crate::runtime::journal_product::SubmitError::Busy) => {
+                Err(crate::runtime::journaling::journal_product::SubmitError::Busy) => {
                     self.queued.insert(stream, view);
                     break;
                 }
@@ -169,7 +169,7 @@ mod tests {
     use super::*;
     fn view(incarnation: u64) -> StoredView {
         StoredView::capture(
-            crate::runtime::journal_product::EngineBinding {
+            crate::runtime::journaling::journal_product::EngineBinding {
                 journal_id: "journal-test".into(),
                 stream: "structure:slot-1".into(),
                 incarnation,

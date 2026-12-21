@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use super::Operation;
 use super::history::UndoOf;
 use super::job::{Report, Shared, Snapshot};
-use crate::adapters::ui::popup::explorer_conflict::EXPLORER_CONFLICT_POPUP_ID;
+use crate::adapters::ui::popup::kinds::explorer_conflict::EXPLORER_CONFLICT_POPUP_ID;
 use crate::explorer_ui::view::ops::{Running, result_is_timed};
 use crate::state::MainViewState;
 use crate::view::ui::View;
@@ -242,7 +242,7 @@ fn sync_job(
     (window, surface, engine): (
         winit::window::WindowId,
         u32,
-        crate::runtime::engine_session::EngineId,
+        crate::runtime::engine::engine_session::EngineId,
     ),
     shared: &Arc<Shared>,
     seen: &mut ProgressSeen,
@@ -334,7 +334,7 @@ pub(super) fn resume_unanswered_rename(state: &mut MainViewState, running: &[u64
         .map(|r| r.id)
         .collect();
     let mut resumed = false;
-    for rename in crate::adapters::ui::rename_popup::instances_mut(state) {
+    for rename in crate::adapters::ui::menus::rename_popup::instances_mut(state) {
         let Some(id) = rename
             .waiting
             .as_ref()
@@ -374,7 +374,7 @@ pub(super) fn resume_unanswered_permissions(state: &mut MainViewState, running: 
         .map(|r| r.id)
         .collect();
     let mut resumed = false;
-    for props in crate::adapters::ui::popup::explorer_properties::instances_mut(state) {
+    for props in crate::adapters::ui::popup::kinds::explorer_properties::instances_mut(state) {
         let Some(id) = props.perm_request() else {
             continue;
         };
@@ -415,7 +415,7 @@ fn settle_in_window<'a, V: 'a>(
     result: Result<(), String>,
 ) -> Option<&'a mut V> {
     let view = views.into_iter().find(|(id, _)| **id == window)?.1;
-    let props = crate::adapters::ui::popup::explorer_properties::instances_mut(state(view))
+    let props = crate::adapters::ui::popup::kinds::explorer_properties::instances_mut(state(view))
         .find(|props| props.perm_request() == Some(request))?;
     props.settle_perm(request, Some(result));
     Some(view)
@@ -435,7 +435,7 @@ pub(super) fn close_renamed(registry: &mut crate::view::ViewRegistry, request: u
 
 /// 지금 기다리는 이름 변경이 `request` 일 때만 끝났다고 표시한다. 다른 요청의 응답은 무시한다.
 pub(crate) fn mark_rename_done(state: &mut MainViewState, request: u64) -> bool {
-    let waiting = crate::adapters::ui::rename_popup::instances_mut(state)
+    let waiting = crate::adapters::ui::menus::rename_popup::instances_mut(state)
         .filter_map(|rename| rename.waiting.as_mut())
         .find(|waiting| waiting.request == request);
     match waiting {
@@ -492,7 +492,7 @@ fn sync_queues(state: &mut MainViewState) -> bool {
 pub(crate) fn open_conflict(state: &mut MainViewState, surface: u32, source: &'static str) {
     state.dispatch_intent(
         crate::intent::UiIntent::OpenPopup(
-            crate::adapters::ui::popup::explorer_conflict::open_request(surface),
+            crate::adapters::ui::popup::kinds::explorer_conflict::open_request(surface),
         )
         .from_user_menu(source),
     );
@@ -526,14 +526,14 @@ mod tests {
         assert!(seen.update(snap, true));
     }
 
-    use crate::adapters::ui::popup::explorer_properties::ExplorerProperties;
+    use crate::adapters::ui::popup::kinds::explorer_properties::ExplorerProperties;
     use std::collections::HashMap;
     use winit::window::WindowId;
 
     /// 두 창이 각자 센 같은 요청 번호 2 로 권한 적용을 기다린다.
     fn two_windows_waiting() -> (
         HashMap<WindowId, MainViewState>,
-        crate::runtime::engine_session::EngineSession,
+        crate::runtime::engine::engine_session::EngineSession,
     ) {
         let (mut first, engine) = crate::state::tests::test_state();
         let store = Arc::new(Mutex::new(tasty_presets::PresetStore::load_default()));
@@ -551,7 +551,7 @@ mod tests {
 
     /// Properties 인스턴스를 그 데이터로 연다. 같은 칸에 열려 있으면 데이터만 바꾼다.
     fn install(state: &mut MainViewState, props: ExplorerProperties) {
-        use crate::adapters::ui::popup::explorer_properties::EXPLORER_PROPERTIES_POPUP_ID;
+        use crate::adapters::ui::popup::kinds::explorer_properties::EXPLORER_PROPERTIES_POPUP_ID;
         let scope = crate::model::popup_kind::PopupScope::Surface(props.surface_id_for_test());
         let payload = crate::adapters::ui::popup::PopupPayload::ExplorerProperties(Box::new(props));
         match state
@@ -573,7 +573,7 @@ mod tests {
         views[&WindowId::from(window)]
             .popups
             .instances_of(
-                crate::adapters::ui::popup::explorer_properties::EXPLORER_PROPERTIES_POPUP_ID,
+                crate::adapters::ui::popup::kinds::explorer_properties::EXPLORER_PROPERTIES_POPUP_ID,
             )
             .find_map(|p| match &p.payload {
                 crate::adapters::ui::popup::PopupPayload::ExplorerProperties(props) => {
@@ -638,11 +638,9 @@ mod tests {
         assert_eq!(props(&views, 2).perm_request(), Some(2));
 
         // 창 1 의 팝업이 닫혔다. 창 2 는 같은 번호라도 건드리지 않는다.
-        views
-            .get_mut(&WindowId::from(1))
-            .unwrap()
-            .popups
-            .close(crate::adapters::ui::popup::explorer_properties::EXPLORER_PROPERTIES_POPUP_ID);
+        views.get_mut(&WindowId::from(1)).unwrap().popups.close(
+            crate::adapters::ui::popup::kinds::explorer_properties::EXPLORER_PROPERTIES_POPUP_ID,
+        );
         assert!(!settle(&mut views, 1, 2, Ok(())));
         assert_eq!(props(&views, 2).perm_request(), Some(2));
 

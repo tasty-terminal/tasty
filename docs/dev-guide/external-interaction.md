@@ -69,7 +69,7 @@ tasty 가 단일라인 tell 을 본문과 제출 `\r` 을 **한 문자열(`"{msg
 
 - **호스트 `terminal.tell` 에 중앙화됐다** — `src/app/requests_in/terminal_input.rs` 의 `tell_payload`(개행
   유무와 무관하게 `\r` 미포함 본문만 만든다. 멀티라인은 bracketed paste 로 감싼다)가 본문을 만들고,
-  같은 파일의 `tell` 이 `TerminalInputAccess::write_then_submit`(`src/runtime/pending_submit.rs`)으로 본문을 한
+  같은 파일의 `tell` 이 `TerminalInputAccess::write_then_submit`(`src/runtime/terminals/pending_submit.rs`)으로 본문을 한
   write 로 보낸 뒤 제출 `\r` 을 예약한다. engine poll 이 본문 write 완료(최대 5초)와 20ms 뒤 같은
   연결에만 별도 `\r` write 를 보낸다. 요청 decode 와 오류 매핑은
   `src/adapters/ipc/handler/terminals/terminal.rs` 의 `handle_tell` 이 맡는다. 이 경로가 유일한 구현이다.

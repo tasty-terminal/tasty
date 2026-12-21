@@ -1,6 +1,6 @@
 use serde_json::json;
 
-use crate::runtime::engine_access::EngineMut;
+use crate::runtime::engine::engine_access::EngineMut;
 use tasty_ipc::output_cursor;
 use tasty_ipc::protocol::JsonRpcResponse;
 
@@ -10,7 +10,7 @@ use tasty_terminal::OUTPUT_RETENTION_MAX_BYTES;
 
 pub(crate) fn handle_set_mark(
     out: &mut crate::ipc::window_port::IntentOutbox,
-    engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+    engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>,
     id: serde_json::Value,
     params: &serde_json::Value,
 ) -> JsonRpcResponse {

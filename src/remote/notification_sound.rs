@@ -1,6 +1,6 @@
 //! 새 알림의 소리를 서버와 attach client 중 어디서 낼지 정한다.
 
-use crate::runtime::engine_access::EngineMut;
+use crate::runtime::engine::engine_access::EngineMut;
 use tasty_ipc::stream::{StreamControl, StreamFrame, StreamTag};
 use tasty_ipc::stream_hub::PushResult;
 
@@ -139,7 +139,7 @@ mod tests {
     /// workspace 둘(각 surface 하나)인 엔진.
     fn two_workspaces() -> (
         crate::state::RequestContext,
-        crate::runtime::engine_session::EngineSession,
+        crate::runtime::engine::engine_session::EngineSession,
     ) {
         use tasty_core::{DomainEvent as E, SurfaceSpec};
         let mut events = vec![E::CategoryCreated {

@@ -15,7 +15,7 @@ fn stacked(
     top: &str,
 ) -> (
     crate::state::RequestContext,
-    crate::runtime::engine_session::EngineSession,
+    crate::runtime::engine::engine_session::EngineSession,
 ) {
     use tasty_core::{DomainEvent as E, Placement, Ratio, SplitSpec, SurfaceSpec};
     let spec = |id, kind: &str| SurfaceSpec {

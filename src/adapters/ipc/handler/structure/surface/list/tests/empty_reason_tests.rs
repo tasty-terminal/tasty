@@ -29,7 +29,7 @@ fn deferred() -> DeferredPlugin {
 /// 사유 있음/없음 × deferred 있음/없음의 네 빈 자리를 탭 하나씩에 둔 엔진.
 fn four_empties() -> (
     crate::state::RequestContext,
-    crate::runtime::engine_session::EngineSession,
+    crate::runtime::engine::engine_session::EngineSession,
 ) {
     let mut events = vec![
         E::CategoryCreated {
@@ -157,7 +157,7 @@ fn every_cause_round_trips_through_its_code() {
 #[test]
 fn capture_leaves_the_reason_out() {
     let (_state, session) = four_empties();
-    let captured = crate::runtime::surface_capture::capture(&session).expect("capture");
+    let captured = crate::runtime::surfaces::surface_capture::capture(&session).expect("capture");
     let bytes = |id: u32| {
         captured
             .iter()
@@ -174,8 +174,8 @@ fn capture_leaves_the_reason_out() {
 /// 종류 바꾸기와 재시작 복원이 빈 자리를 다시 만들 때 쓰는 등록 정의는 사유 없는 새 객체를 만든다.
 #[test]
 fn recreated_empty_surfaces_have_no_reason() {
-    let registry = crate::runtime::surface_registry::SurfaceKindRegistry::new();
-    crate::runtime::surface_registry::register_builtin_kinds(&registry);
+    let registry = crate::runtime::surfaces::surface_registry::SurfaceKindRegistry::new();
+    crate::runtime::surfaces::surface_registry::register_builtin_kinds(&registry);
     let def = registry.get("empty").expect("empty kind");
     let created = (def.create)(PLAIN, None, &serde_json::json!({}))
         .expect("create")

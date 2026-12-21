@@ -7,10 +7,10 @@ use std::collections::BTreeMap;
 
 use crate::app::command::SendPayload;
 use crate::app::services::impl_attach::SurfaceSendOutcome;
-use crate::runtime::child_terminal::{ChildEntry, ParentKey};
-use crate::runtime::engine_access::EngineRef;
-use crate::runtime::pending_submit::SubmitRejected;
-use crate::runtime::terminal_input_access::TerminalInputAccess;
+use crate::runtime::engine::engine_access::EngineRef;
+use crate::runtime::terminals::child_terminal::{ChildEntry, ParentKey};
+use crate::runtime::terminals::pending_submit::SubmitRejected;
+use crate::runtime::terminals::terminal_input_access::TerminalInputAccess;
 use tasty_terminal::ResourceGeneration;
 
 /// 대상 surface별로 고정 시점의 터미널 세대. 세대가 없으면 그 대상은 실행하지 않는다.

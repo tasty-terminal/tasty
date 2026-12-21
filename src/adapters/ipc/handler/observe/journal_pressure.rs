@@ -1,5 +1,7 @@
 //! Journal-only serializer. The process pressure router owns supplying its cached handle.
-use crate::runtime::journal_product::{JournalMetricsSnapshot, observability::WorkCounts};
+use crate::runtime::journaling::journal_product::{
+    JournalMetricsSnapshot, observability::WorkCounts,
+};
 use serde_json::{Value, json};
 use tasty_event_store::{JOURNAL_LATENCY_BOUNDS_US, JournalDurationSnapshot};
 
@@ -95,7 +97,7 @@ mod tests {
 
     #[test]
     fn router_missing_worker_is_null_and_live_cache_survives_worker_stop() {
-        use crate::runtime::journal_product::{Completion, JournalWorker};
+        use crate::runtime::journaling::journal_product::{Completion, JournalWorker};
         use std::sync::Arc;
         let _home = crate::test_support::TastyHomeGuard::new();
         let mut core = super::super::super::cli_entry_tests::test_core();
@@ -136,7 +138,7 @@ mod tests {
     #[test]
     fn missing_and_unobserved_are_distinct_and_snapshot_is_nonconsuming() {
         assert!(snapshot_json(None).is_null());
-        let metrics = crate::runtime::journal_product::JournalMetrics::default();
+        let metrics = crate::runtime::journaling::journal_product::JournalMetrics::default();
         let s = metrics.snapshot();
         let v = snapshot_json(Some(&s));
         assert!(v["store"].is_null());

@@ -16,7 +16,7 @@ pub(super) fn boot() -> (EngineSession, JournalApplication) {
     settings.general.restore_layout = true;
     settings.general.restore_surface_content = true;
     let mut session = EngineSession::new_with_ids_and_settings(
-        crate::runtime::engine_session::EngineSessionSpec {
+        crate::runtime::engine::engine_session::EngineSessionSpec {
             cols: 80,
             rows: 24,
             waker: Arc::new(|| {}),
@@ -519,7 +519,7 @@ fn a_remote_user_close_takes_the_same_history_budget() {
 
 #[test]
 fn optional_snapshot_failure_still_retires_the_exact_user_close_and_warns() {
-    use crate::runtime::journal_product::{Completion, Request};
+    use crate::runtime::journaling::journal_product::{Completion, Request};
     let (mut session, mut journal) = boot();
     let (workspace, terminals) = workspace_with_terminals(&mut journal, &mut session, 1);
     user_close_workspace(&mut journal, &session, workspace);

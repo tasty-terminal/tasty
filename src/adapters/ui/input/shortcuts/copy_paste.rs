@@ -1,9 +1,9 @@
 //! Copy/Paste 단축키.
 
-use crate::runtime::engine_read::EngineRead;
+use crate::runtime::engine::engine_read::EngineRead;
 
 use crate::view::main::MainView;
-use crate::view::main::selection::should_copy_via_focused_selection;
+use crate::view::main::pointer::selection::should_copy_via_focused_selection;
 use crate::view::ui::View as _;
 
 /// 단축키와 명령 팔레트가 공유하는 탐색기 파일 액션.
@@ -71,10 +71,10 @@ impl MainView {
     /// 파일 작업은 context menu와 같은 함수를 호출해 충돌·잘못된 붙여넣기 처리를 공유한다.
     pub(super) fn handle_explorer_shortcut(
         &mut self,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
+        engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
         commands: super::captured::NodeCommands<'_>,
         edit_judged: bool,
-        target: &crate::state::command_target::CommandTarget,
+        target: &crate::state::focusing::command_target::CommandTarget,
     ) -> bool {
         for id in [
             "select_all",
@@ -136,7 +136,7 @@ impl MainView {
     /// 거절·붙여넣을 목록 없음은 false). 파일 작업은 요청 접수를 한 것으로 보고, 그 뒤 실패는 작업 알림이 맡는다.
     pub(crate) fn run_explorer_action_on(
         &mut self,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
+        engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
         action: ExplorerAction,
         sid: Option<u32>,
     ) -> bool {
@@ -247,10 +247,10 @@ impl MainView {
         let pasted = self.paste_to_terminal_on(engine, sid);
         // 하지 않은 붙여넣기도 실패 토스트를 띄웠을 수 있다.
         self.mark_dirty();
-        if pasted == crate::view::main::clipboard::TerminalPaste::NotDelivered {
+        if pasted == crate::view::main::pointer::clipboard::TerminalPaste::NotDelivered {
             return false;
         }
-        if pasted == crate::view::main::clipboard::TerminalPaste::Delivered {
+        if pasted == crate::view::main::pointer::clipboard::TerminalPaste::Delivered {
             self.record_paste_typing(engine, sid, at);
         }
         true
@@ -265,7 +265,7 @@ impl MainView {
     ) {
         if let Some(sid) = sid
             && let Some(target) =
-                crate::runtime::surface_binding::SurfaceBinding::capture(engine, sid)
+                crate::runtime::surfaces::surface_binding::SurfaceBinding::capture(engine, sid)
         {
             self.state.dispatch_intent(
                 crate::intent::Intent::Engine(

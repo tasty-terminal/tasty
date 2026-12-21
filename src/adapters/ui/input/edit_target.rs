@@ -5,7 +5,7 @@
 //! Esc 처리로 가므로 어느 편집 대상도 아니다(`Routed::escape`). 계약: `docs/design/policies/key-mapping.md`.
 
 use super::key_nodes::KeyDecision;
-use crate::adapters::ui::popup::focus::PopupNode;
+use crate::adapters::ui::popup::key_input::focus::PopupNode;
 use crate::input::tree::InputPort;
 
 /// A settled press uses only the editor assigned by its visited node. Releases and IME

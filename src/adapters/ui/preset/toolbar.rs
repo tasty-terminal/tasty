@@ -5,8 +5,8 @@ use tasty_presets::PresetKind;
 use tasty_type_appearance::theme::Theme;
 use tasty_ui_widgets::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant};
 
-use crate::adapters::ui::icons;
-use crate::adapters::ui::toast::{ToastKind, ToastManager, ToastScope};
+use crate::adapters::ui::chrome::icons;
+use crate::adapters::ui::notices::toast::{ToastKind, ToastManager, ToastScope};
 use crate::i18n::t;
 
 use super::{

@@ -12,7 +12,7 @@ use crate::state::RequestContext;
 use crate::webview::WebViewUserNav;
 
 fn find_html_surface<'a>(
-    engine: &'a crate::runtime::engine_access::EngineRef<'_>,
+    engine: &'a crate::runtime::engine::engine_access::EngineRef<'_>,
     sid: u32,
     id: &Value,
 ) -> Result<&'a RemoteSurface, JsonRpcResponse> {
@@ -37,7 +37,7 @@ fn find_html_surface<'a>(
 /// `open`은 주소 표시줄 입력처럼 해석을 마친 주소(`file://`·`http(s)://`)만 받는다.
 pub(in super::super) fn handle_history(
     state: &mut RequestContext,
-    engine: &crate::runtime::engine_access::EngineRef<'_>,
+    engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
     id: Value,
     params: &Value,
 ) -> JsonRpcResponse {

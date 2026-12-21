@@ -4,7 +4,7 @@ use tasty_html_script::{Fingerprint, ScriptDetection, ScriptScan};
 /// 플러그인 프로세스 없이 html kind를 등록하고 html 탭을 연다.
 pub(in crate::adapters::ipc::handler::structure::surface) fn state_with_html_tab() -> (
     crate::state::RequestContext,
-    crate::runtime::engine_session::EngineSession,
+    crate::runtime::engine::engine_session::EngineSession,
     u32,
 ) {
     use tasty_core::{DomainEvent as E, SurfaceSpec};
@@ -51,7 +51,7 @@ pub(in crate::adapters::ipc::handler::structure::surface) fn state_with_html_tab
             Box::new(
                 RemoteSurface::new(sid, kind, format!("com.tasty.{kind}"), kind.into())
                     .with_capabilities(
-                        crate::runtime::surface_registry::KindCapabilities::fixture(
+                        crate::runtime::surfaces::surface_registry::KindCapabilities::fixture(
                             kind,
                             &format!("com.tasty.{kind}"),
                         ),
@@ -63,14 +63,14 @@ pub(in crate::adapters::ipc::handler::structure::surface) fn state_with_html_tab
 }
 
 fn html_script_of(
-    engine: &crate::runtime::engine_access::EngineMut<'_>,
+    engine: &crate::runtime::engine::engine_access::EngineMut<'_>,
     sid: u32,
 ) -> JsonRpcResponse {
     handle_html_script(&engine.as_ref(), json!(1), &json!({ "surface_id": sid }))
 }
 
 pub(in crate::adapters::ipc::handler::structure::surface) fn html_surface<'a>(
-    engine: &'a crate::runtime::engine_access::EngineMut<'_>,
+    engine: &'a crate::runtime::engine::engine_access::EngineMut<'_>,
     sid: u32,
 ) -> &'a RemoteSurface {
     engine
@@ -222,7 +222,10 @@ fn rejects_a_missing_surface_and_a_non_html_surface() {
     );
 }
 
-fn html_nav_of(engine: &crate::runtime::engine_access::EngineMut<'_>, sid: u32) -> JsonRpcResponse {
+fn html_nav_of(
+    engine: &crate::runtime::engine::engine_access::EngineMut<'_>,
+    sid: u32,
+) -> JsonRpcResponse {
     handle_html_nav(&engine.as_ref(), json!(1), &json!({ "surface_id": sid }))
 }
 
@@ -293,7 +296,7 @@ fn an_unchanged_nav_info_does_not_report_a_change() {
 /// 스크립트 게이트 IPC는 kind 이름이 아니라 `script_gate` 선언을 본다.
 #[test]
 fn the_script_gate_follows_the_declaration_not_the_kind_name() {
-    use crate::runtime::surface_registry::KindCapabilities;
+    use crate::runtime::surfaces::surface_registry::KindCapabilities;
     let (_state, mut engine_session, _) = state_with_html_tab();
     let mut engine = engine_session.borrow_mut();
     for (sid, script_gate) in [(3, true), (4, false)] {

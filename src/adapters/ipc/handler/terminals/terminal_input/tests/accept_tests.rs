@@ -39,7 +39,7 @@ fn accept(
 fn apply(
     core: &mut crate::app::services::AppServices,
     state: &mut crate::state::RequestContext,
-    engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+    engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>,
     accepted: crate::ipc::handler::Accepted,
 ) {
     for intent in accepted.into_intents() {
@@ -51,7 +51,7 @@ fn changed(response: &JsonRpcResponse) -> Value {
     response.result.as_ref().expect("a success reply")["changed"].clone()
 }
 
-fn initialized(engine: &crate::runtime::engine_access::EngineMut<'_>) -> bool {
+fn initialized(engine: &crate::runtime::engine::engine_access::EngineMut<'_>) -> bool {
     engine
         .runtime
         .settings

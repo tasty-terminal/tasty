@@ -94,9 +94,11 @@ fn apply_result(
         return;
     }
     // 아직 열린 picker 중 같은 요청을 기다리는 것에만 반영한다.
-    let Some(picker) = crate::adapters::ui::popup::file_picker::instances::waiting_for_listing(
-        host.state, request_id,
-    ) else {
+    let Some(picker) =
+        crate::adapters::ui::popup::kinds::file_picker::instances::waiting_for_listing(
+            host.state, request_id,
+        )
+    else {
         return;
     };
     if ok {

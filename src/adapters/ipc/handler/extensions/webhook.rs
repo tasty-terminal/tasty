@@ -300,7 +300,7 @@ pub fn handle_unregister(
 pub fn handle_config(
     core: &crate::app::services::AppServices,
     out: &mut crate::ipc::window_port::IntentOutbox,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     id: serde_json::Value,
     params: &serde_json::Value,
 ) -> JsonRpcResponse {

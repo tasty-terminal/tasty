@@ -61,7 +61,7 @@ fn tool() -> ToolItem {
 /// 한 프레임을 그리고 이 창에 놓인 plugin 팝업 인스턴스를 돌려준다.
 fn drawn(
     state: &mut MainViewState,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     mgr: &PluginManager,
 ) -> Vec<u64> {
     drawn_in(state, engine, mgr, None)
@@ -69,7 +69,7 @@ fn drawn(
 
 fn drawn_in(
     state: &mut MainViewState,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     mgr: &PluginManager,
     layout: Option<&crate::adapters::ui::LayoutContext>,
 ) -> Vec<u64> {
@@ -79,7 +79,7 @@ fn drawn_in(
 /// egui는 접힌 팝업을 처음 그리는 프레임에 크기만 재므로 두 프레임을 그린다.
 fn drawn_on(
     state: &mut MainViewState,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     mgr: &PluginManager,
     layout: Option<&crate::adapters::ui::LayoutContext>,
     screen: Vec2,
@@ -93,7 +93,7 @@ fn drawn_on(
 fn frame_on(
     ctx: &Context,
     state: &mut MainViewState,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     mgr: &PluginManager,
     layout: Option<&crate::adapters::ui::LayoutContext>,
     screen: Vec2,
@@ -123,7 +123,7 @@ fn placed(state: &MainViewState) -> Vec<u64> {
             state
                 .popups
                 .input_node(
-                    crate::adapters::ui::popup::focus::PopupNode::Plugin(id),
+                    crate::adapters::ui::popup::key_input::focus::PopupNode::Plugin(id),
                     &state.popup_paint,
                 )
                 .is_some_and(|p| p.placed)
@@ -141,7 +141,7 @@ fn a_window_popup_opened_by_a_tool_is_drawn_only_in_the_window_where_it_was_ente
         let read = engine.read();
         let target = a.command_target(&read);
         let surface = a.focused_surface_id(&read);
-        crate::adapters::ui::tools_menu::invoke_tool_on(
+        crate::adapters::ui::menus::tools_menu::invoke_tool_on(
             &mut a,
             &read,
             &tool(),
@@ -207,7 +207,7 @@ fn reopening_from_another_window_keeps_the_first_window() {
 /// 없다(포커스 노드는 그 창에 그리는 팝업만 될 수 있다).
 #[test]
 fn reopening_from_another_window_does_not_take_that_windows_focus() {
-    use crate::adapters::ui::popup::focus::PopupNode;
+    use crate::adapters::ui::popup::key_input::focus::PopupNode;
     let (mut mgr, _stub) = manager();
     let (mut a, mut a_session) = crate::state::tests::test_state();
     let (mut b, mut b_session) = crate::state::tests::test_state();
@@ -215,7 +215,7 @@ fn reopening_from_another_window_does_not_take_that_windows_focus() {
         b.popups.register_def(def, 1.0);
     }
     let request = crate::intent::OpenRequest::new(
-        crate::adapters::ui::popup::command_palette::COMMAND_PALETTE_POPUP_ID,
+        crate::adapters::ui::popup::kinds::command_palette::COMMAND_PALETTE_POPUP_ID,
         crate::adapters::ui::popup::PopupScope::Window,
     )
     .focused();
@@ -255,7 +255,7 @@ fn reopening_from_another_window_does_not_take_that_windows_focus() {
 /// 요청도 창의 포커스를 바꾼다고 보지 않는다. 같은 팝업이 `text` 선언이면 둘 다 포커스를 받는다.
 #[test]
 fn a_popup_declared_without_keys_never_becomes_the_focus_node() {
-    use crate::adapters::ui::popup::focus::PopupNode;
+    use crate::adapters::ui::popup::key_input::focus::PopupNode;
     for (keyboard, takes) in [("none", false), ("text", true)] {
         let (mut mgr, _stub) = manager();
         let decl =
@@ -322,7 +322,9 @@ fn a_popup_declared_without_keys_never_becomes_the_focus_node() {
 /// 되지 않는다. 자식 host 팝업을 닫은 뒤에도 그 부모가 포커스를 얻지 않는다.
 #[test]
 fn a_cover_declared_without_keys_leaves_the_focus_where_it_is() {
-    use crate::adapters::ui::popup::{PopupEscape, PopupKeyboard, PopupScope, focus::PopupNode};
+    use crate::adapters::ui::popup::{
+        PopupEscape, PopupKeyboard, PopupScope, key_input::focus::PopupNode,
+    };
     for (keyboard, takes) in [(PopupKeyboard::None, false), (PopupKeyboard::Keys, true)] {
         let (mut state, mut session) = crate::state::tests::test_state();
         let id = 42;
@@ -360,13 +362,13 @@ fn a_cover_declared_without_keys_leaves_the_focus_where_it_is() {
 
 fn open_tool_in(
     state: &mut MainViewState,
-    session: &mut crate::runtime::engine_session::EngineSession,
+    session: &mut crate::runtime::engine::engine_session::EngineSession,
 ) {
     let engine = session.borrow_mut();
     let read = engine.read();
     let target = state.command_target(&read);
     let surface = state.focused_surface_id(&read);
-    crate::adapters::ui::tools_menu::invoke_tool_on(
+    crate::adapters::ui::menus::tools_menu::invoke_tool_on(
         state,
         &read,
         &tool(),
@@ -471,7 +473,7 @@ fn closing_a_window_sends_a_cancelled_result_for_the_child_picker_of_its_popup()
         .map(|(id, _)| id)
         .next()
         .expect("opened");
-    crate::adapters::ui::popup::file_picker::instances::install_for_test(
+    crate::adapters::ui::popup::kinds::file_picker::instances::install_for_test(
         &mut a,
         PopupScope::Window,
         child_picker(owner),
@@ -535,7 +537,7 @@ fn closing_a_window_cancels_the_child_picker_its_popup_opened_in_another_window(
         .map(|(id, _)| id)
         .next()
         .expect("opened");
-    crate::adapters::ui::popup::file_picker::instances::install_for_test(
+    crate::adapters::ui::popup::kinds::file_picker::instances::install_for_test(
         &mut b,
         PopupScope::Window,
         child_picker(owner),
@@ -546,7 +548,7 @@ fn closing_a_window_cancels_the_child_picker_its_popup_opened_in_another_window(
     // 다음 프레임: 남은 창의 닫기 큐를 비우고, 닫기 훅이 결과를 채우고, App이 결과를 배달한다.
     drain_plugin_popup_events(std::iter::once(&mut b), Some(&mut mgr));
     for closed in b.popups.take_closed_queue() {
-        crate::adapters::ui::popup::file_picker::instances::finish(&mut b, &closed);
+        crate::adapters::ui::popup::kinds::file_picker::instances::finish(&mut b, &closed);
     }
     let finished = crate::app::dispatch::file_picker::take_outcomes(&mut b);
     assert_eq!(finished.len(), 1, "the picker in the other window closed");
@@ -585,7 +587,9 @@ mod popup_layout_tests;
 #[cfg(target_os = "linux")]
 #[test]
 fn picker_request_before_the_first_frame_finds_the_owner_in_the_second_parked_root() {
-    use crate::adapters::ui::popup::{file_picker::FILE_PICKER_POPUP_ID, focus::PopupNode};
+    use crate::adapters::ui::popup::{
+        key_input::focus::PopupNode, kinds::file_picker::FILE_PICKER_POPUP_ID,
+    };
     use crate::ipc::caller::CallerContext;
     use crate::ipc::handler::{Handled, pipeline::gate};
     if crate::test_support::rerun_alone(
@@ -601,7 +605,7 @@ fn picker_request_before_the_first_frame_finds_the_owner_in_the_second_parked_ro
         app.engines.attach_window(
             winit::window::WindowId::from(11),
             pending,
-            crate::state::focus_node::WindowFocus::new(),
+            crate::state::focusing::focus_node::WindowFocus::new(),
         );
     }
     let (first, first_session) = crate::state::tests::test_state();
@@ -649,8 +653,8 @@ fn picker_request_before_the_first_frame_finds_the_owner_in_the_second_parked_ro
 #[test]
 fn closing_a_host_or_plugin_parent_closes_its_mixed_subtree_with_one_wire_close_per_plugin() {
     use crate::adapters::ui::popup::{
-        PopupCloseReason, PopupPayload, PopupScope, file_picker::FILE_PICKER_POPUP_ID,
-        focus::PopupNode,
+        PopupCloseReason, PopupPayload, PopupScope, key_input::focus::PopupNode,
+        kinds::file_picker::FILE_PICKER_POPUP_ID,
     };
     use crate::app::dispatch::plugin_popup_events::drain_plugin_popup_events;
     use crate::intent::OpenRequest;
@@ -725,7 +729,8 @@ fn closing_a_host_or_plugin_parent_closes_its_mixed_subtree_with_one_wire_close_
             .unwrap();
         assert_eq!(closed.reason, PopupCloseReason::ParentClosed);
         let data =
-            crate::adapters::ui::popup::file_picker::instances::picker_of(&closed.payload).unwrap();
+            crate::adapters::ui::popup::kinds::file_picker::instances::picker_of(&closed.payload)
+                .unwrap();
         assert_eq!(data.result, Some(crate::state::FilePickerResult::Cancelled));
         let sent: Vec<_> = stub
             .drain_requests()

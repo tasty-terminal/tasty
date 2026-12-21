@@ -8,7 +8,7 @@ use crate::state::MainViewState;
 pub fn drawn_by_view(
     _ui: &mut egui::Ui,
     _state: &mut MainViewState,
-    _engine: &crate::runtime::engine_read::EngineRead<'_>,
+    _engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     _cx: &mut PopupCx<'_>,
 ) -> PopupAction {
     PopupAction::None
@@ -31,7 +31,7 @@ impl PopupManager {
             &mut |cx, ui| {
                 if content(cx, ui, Some(cx.instance) == key_owner) {
                     // 그 패스에 남은 Esc 는 끝낸 콘텐츠가 쓴 것이다. 중앙 단계가 Escape 로 다시 닫지 않는다.
-                    cx.keys.consume(super::keys::BasicKey::Escape);
+                    cx.keys.consume(super::key_input::keys::BasicKey::Escape);
                     done.push(cx.instance);
                 }
             },

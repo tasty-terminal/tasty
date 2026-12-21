@@ -206,8 +206,8 @@ fn merge_survivor_mapping_cleans_up_stale_terminal_on_convert_to_mesh() {
 /// 원격 구조 변경으로 사라진 surface에는 닫기 알림이 없으므로, 조합 중이었으면 그 끝을 낸다.
 #[test]
 fn merge_survivor_mapping_ends_the_composition_of_a_remotely_closed_surface() {
-    use crate::state::input_destination::InputDestination;
-    use crate::view::main::ime_events::tests::{Seen, compose, told};
+    use crate::state::focusing::input_destination::InputDestination;
+    use crate::view::main::keys::ime_events::tests::{Seen, compose, told};
     let (mut state, mut session) = crate::state::tests::test_state();
     let mut engine = session.borrow_mut();
     supply_ids(&engine);
@@ -247,8 +247,8 @@ const REMOTE_TEN: u32 = 9_003;
 /// 원격 surface 10의 descriptor 하나를 병합한다. `kind`가 `terminal`이 아니면 mesh다.
 fn merge_ten(
     kind: &str,
-    ids: &crate::runtime::id_reservations::ReservedIds,
-    engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+    ids: &crate::runtime::journaling::id_reservations::ReservedIds,
+    engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>,
 ) {
     let surface = if kind == "terminal" {
         serde_json::json!({"remote_id": 10, "role": "terminal", "cols": 80, "rows": 24})
@@ -266,8 +266,8 @@ fn merge_ten(
 
 /// 원격 surface 10을 실제 터미널 객체로 트리에 놓는다.
 fn place_ten(
-    ids: &crate::runtime::id_reservations::ReservedIds,
-    engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+    ids: &crate::runtime::journaling::id_reservations::ReservedIds,
+    engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>,
 ) {
     let mut workspace = crate::model::Workspace::new_with_terminal_marker(
         9_000,
@@ -288,8 +288,8 @@ fn place_ten(
 /// 조합을 새로 시작한다. 종류가 그대로인 갱신은 client가 모르는 종류라도 조합을 끊지 않는다.
 #[test]
 fn merge_survivor_mapping_ends_the_composition_when_the_remote_kind_changes() {
-    use crate::state::input_destination::InputDestination;
-    use crate::view::main::ime_events::tests::{Seen, compose, told};
+    use crate::state::focusing::input_destination::InputDestination;
+    use crate::view::main::keys::ime_events::tests::{Seen, compose, told};
     let (mut state, mut session) = crate::state::tests::test_state();
     let mut engine = session.borrow_mut();
     supply_ids(&engine);
@@ -328,8 +328,8 @@ fn merge_survivor_mapping_ends_the_composition_when_the_remote_kind_changes() {
 /// 먼저 나가고, 새 조합은 발행 때 끝나지 않는다.
 #[test]
 fn a_composition_begun_before_the_kind_change_is_told_stays_apart() {
-    use crate::state::input_destination::InputDestination;
-    use crate::view::main::ime_events::tests::{Seen, commit_to, compose, told};
+    use crate::state::focusing::input_destination::InputDestination;
+    use crate::view::main::keys::ime_events::tests::{Seen, commit_to, compose, told};
     let start = || Seen::Start(REMOTE_TEN);
     let end = || Seen::End(REMOTE_TEN);
     for (before, committed) in [(true, false), (false, false), (true, true), (false, true)] {
@@ -874,7 +874,7 @@ fn reconnect_install_forgets_the_old_foreground_but_a_structural_merge_keeps_it(
 fn explorer_fixture(
     engine: &mut EngineMut<'_>,
 ) -> (
-    crate::runtime::id_reservations::ReservedIds,
+    crate::runtime::journaling::id_reservations::ReservedIds,
     SharedFrameSender,
     Vec<Value>,
     SurvivorMapping,
@@ -1214,7 +1214,7 @@ fn a_workflow_graph_placeholder_restores_its_target_and_the_old_names_do_not() {
 
 #[test]
 fn resize_failure_after_reconnect_uses_the_original_attach_origin() {
-    use crate::adapters::ui::{BannerManager, attach_size_sync::AttachSizeSyncs};
+    use crate::adapters::ui::{BannerManager, notices::attach_size_sync::AttachSizeSyncs};
     use crate::app::attach::attach_client::{resize_sync::size_failure, tests::test_session};
     use tasty_model::banner_kind::BannerOrigin;
     use tasty_remote::resize_sync::RESIZE_ACK_TIMEOUT;

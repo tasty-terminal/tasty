@@ -4,7 +4,7 @@ use crate::i18n::t;
 use tasty_ipc::protocol::JsonRpcResponse;
 
 pub fn handle_notification_list(
-    engine: &crate::runtime::engine_access::EngineRef<'_>,
+    engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
     id: serde_json::Value,
 ) -> JsonRpcResponse {
     let notifications: Vec<_> = engine
@@ -40,7 +40,7 @@ pub(crate) fn latest_notifications(mut rows: Vec<serde_json::Value>) -> Vec<serd
 
 pub fn handle_notification_create(
     out: &mut crate::ipc::window_port::IntentOutbox,
-    engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+    engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>,
     id: serde_json::Value,
     params: &serde_json::Value,
 ) -> JsonRpcResponse {
@@ -228,7 +228,7 @@ mod tests {
         let a = a_session.borrow_mut();
         let (_state_b, mut b_session) = crate::state::tests::test_state();
         let b = b_session.borrow_mut();
-        let ids = crate::runtime::counters::RuntimeCounters::new();
+        let ids = crate::runtime::engine::counters::RuntimeCounters::new();
         a.live.notifications =
             crate::notification::NotificationStore::with_counter(0, ids.notification_counter());
         b.live.notifications =

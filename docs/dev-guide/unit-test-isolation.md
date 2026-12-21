@@ -444,7 +444,7 @@ CI 는 `.github/workflows/crossplatform-check.yml` 의 `check-headless` 잡이 �
   교착 없이 실패했다. 호출 안에서 시험 스레드가 직접 하는 작업(디버그 빌드에서 64 MiB 응답 크기
   계산 한 번에 수 초)이 기한에 들어갔고, 같은 디스크를 쓰는 다른 프로세스 때문에 worker의
   fsync가 몇 초씩 늦어졌다(worker가 `D` 상태로 ext4 저널 커밋을 기다렸다). 지금은
-  `StallBudget`(`src/runtime/journal_product/stall_budget.rs`)이 폴링 사이에 쉰 시간 가운데 worker가 잠든
+  `StallBudget`(`src/runtime/journaling/journal_product/stall_budget.rs`)이 폴링 사이에 쉰 시간 가운데 worker가 잠든
   상태(`S`)였던 시간만 10초 한도로 센다. 실행 중(`R`)이거나 끊을 수 없는 대기(`D`)인 시간은 세지
   않는다. 응답을 잃었거나 잠금을 기다리며 멈춘 worker는 잠들어 있으므로 그대로 10초 안에
   실패한다. 쉬지 않고 도는 worker는 벽시계 상한 300초로 잡는다. worker 상태는 Linux의

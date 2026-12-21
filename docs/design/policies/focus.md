@@ -44,7 +44,7 @@ pane·surface 분할선 hit 띠를 좌클릭하면 포커스를 옮기지 않고
 
 우클릭 메뉴는 `pane_id`·`tab_index`로 대상을 전달하므로 포커스를 옮기지 않는다. 이 동작은 사용자가 GUI에서 직접 클릭한 결과이며, 에이전트가 포커스를 바꾸지 못하게 하는 IPC 규칙과는 별개다.
 
-구현은 `src/adapters/ui/tab_bar.rs`의 `TabBarAction::focus_target_pane`과 `src/adapters/ui/tab_bar/apply.rs`의 `apply_tab_bar_actions`에 있다.
+구현은 `src/adapters/ui/chrome/tab_bar.rs`의 `TabBarAction::focus_target_pane`과 `src/adapters/ui/chrome/tab_bar/apply.rs`의 `apply_tab_bar_actions`에 있다.
 
 ## 사용자 입력 명령의 대상 결속
 
@@ -372,9 +372,9 @@ markdown과 image는 kind 이름과 등록한 플러그인 id를 함께 본다. 
 
 워크스페이스 팝업의 workflow 그래프는 surface가 아니므로 캔버스가 `workflow-canvas-bg` 그대로다.
 
-**포커스는 선택이 아니라 host 키 포커스다.** surface는 선택된 surface이면서 키가 그 본문이나 그 surface의 chrome(html 주소 띠)에 있을 때만 focused다. 키를 가진 팝업(범위·scrim과 무관), 무대, 복원 안내 안쪽 컨트롤, 튜토리얼 말풍선이 키를 가지면 focused surface가 없다. 복원 안내는 열리기만 하고 키를 가져가지 않으면 아무것도 바꾸지 않는다. 키를 가져가지 않는 팝업(agent가 연 passive 팝업, 컨텍스트 메뉴, Select·autocomplete 목록, 툴팁)은 아무것도 바꾸지 않는다. 판정은 `MainViewState::key_focus_surface`(`src/state/key_focus.rs`) 하나다. 이 판정은 창의 포커스 노드(`focus_node`, 키 경로의 출발점이 읽는 값)를 surface로 옮기는 대응표(`key_focus_of`)라 순서를 따로 판정하지 않는다. 설정 창 열기 요청은 선택 surface, 선택이 아닌 surface의 주소 띠는 없음으로 옮긴다. 이번 몫 키를 받은 팝업과 사건 시점 몫 값은 키 하나·몫 하나의 수신자라 대응표가 읽지 않는다. 이 값은 프레임마다 첫머리에 한 번 정한 값을 바탕·띠·터미널 커서·검색 잉크, 완료·입력 대기 강조 해제와 고아 soft 점유 정리, egui-mesh·attach mesh에 알리는 focused 값이 함께 읽는다. 키 포커스 값은 프레임 첫머리에 한 번 정하고, 그리기를 마칠 때 지금 값이 그 값과 다르면 다음 프레임을 그린다(`finish_redraw`의 `key_focus_moved_since_frame`). 그래서 프레임을 시작할 때 이미 키를 가진 팝업은 그 프레임부터 모든 표시와 동작이 따르고, 그리기 도중 키를 얻은 팝업(탭 바의 Find 버튼이 검색 바에 포커스를 주는 경우, 그리기 중 탭 전환)은 다음 프레임부터 따른다. 그 사이 한 프레임은 이미 정한 값으로 칠하므로 팝업 띠와 surface 표지가 함께 켜질 수 있다. 팝업 띠의 판정은 입력용(`popup_focus`)이라 프레임 값을 읽지 않는다. WebView 바탕과 plugin `surface.focused`·`surface.unfocused`는 화면에 낸 프레임의 값을 따른다. 입력 판단(`pass_key_node`, 팝업 키 주인)은 이 값을 읽지 않는다.
+**포커스는 선택이 아니라 host 키 포커스다.** surface는 선택된 surface이면서 키가 그 본문이나 그 surface의 chrome(html 주소 띠)에 있을 때만 focused다. 키를 가진 팝업(범위·scrim과 무관), 무대, 복원 안내 안쪽 컨트롤, 튜토리얼 말풍선이 키를 가지면 focused surface가 없다. 복원 안내는 열리기만 하고 키를 가져가지 않으면 아무것도 바꾸지 않는다. 키를 가져가지 않는 팝업(agent가 연 passive 팝업, 컨텍스트 메뉴, Select·autocomplete 목록, 툴팁)은 아무것도 바꾸지 않는다. 판정은 `MainViewState::key_focus_surface`(`src/state/focusing/key_focus.rs`) 하나다. 이 판정은 창의 포커스 노드(`focus_node`, 키 경로의 출발점이 읽는 값)를 surface로 옮기는 대응표(`key_focus_of`)라 순서를 따로 판정하지 않는다. 설정 창 열기 요청은 선택 surface, 선택이 아닌 surface의 주소 띠는 없음으로 옮긴다. 이번 몫 키를 받은 팝업과 사건 시점 몫 값은 키 하나·몫 하나의 수신자라 대응표가 읽지 않는다. 이 값은 프레임마다 첫머리에 한 번 정한 값을 바탕·띠·터미널 커서·검색 잉크, 완료·입력 대기 강조 해제와 고아 soft 점유 정리, egui-mesh·attach mesh에 알리는 focused 값이 함께 읽는다. 키 포커스 값은 프레임 첫머리에 한 번 정하고, 그리기를 마칠 때 지금 값이 그 값과 다르면 다음 프레임을 그린다(`finish_redraw`의 `key_focus_moved_since_frame`). 그래서 프레임을 시작할 때 이미 키를 가진 팝업은 그 프레임부터 모든 표시와 동작이 따르고, 그리기 도중 키를 얻은 팝업(탭 바의 Find 버튼이 검색 바에 포커스를 주는 경우, 그리기 중 탭 전환)은 다음 프레임부터 따른다. 그 사이 한 프레임은 이미 정한 값으로 칠하므로 팝업 띠와 surface 표지가 함께 켜질 수 있다. 팝업 띠의 판정은 입력용(`popup_focus`)이라 프레임 값을 읽지 않는다. WebView 바탕과 plugin `surface.focused`·`surface.unfocused`는 화면에 낸 프레임의 값을 따른다. 입력 판단(`pass_key_node`, 팝업 키 주인)은 이 값을 읽지 않는다.
 
-**값은 키 포커스와 점유가 정한다.** 바탕 값은 키 포커스 surface이고 내용을 숨기는 점유가 아닐 때 focus 값이다(`surface_focus::bed_focused`). 터미널 PTY 커서도 같은 값을 따르고 출력 중 억제는 그대로다(`surface_focus::TerminalFocusPaint`). egui-mesh·attach mesh surface가 받는 `focused` 불리언은 점유와 무관하게 그 프레임의 키 포커스만 따르고, 값이 바뀔 때 알린다(`key_focus::told_focused`). plugin `surface.focused` 이벤트는 이 불리언과 다르다. payload는 `surface_id`·`prev_surface_id`이고, 화면에 낸 프레임에서 키 포커스가 어느 surface로 들어간 진입만 알린다(제출된 키 포커스 진입, [이벤트 목록](../../reference/event-catalog.md)). 키 포커스가 plugin surface를 떠나는 전이는 `surface.unfocused`(payload `surface_id`·`next_surface_id`)가 알린다. 같은 낸 프레임 값을 읽고 키 포커스 판정은 다시 하지 않으며, plugin surface인지도 그 surface를 낸 프레임에서 정한다. 감지할 때 레이아웃에서 사라진 surface에는 어떤 경로로 사라졌든 내지 않는다. 로컬에서 닫힌 surface는 `surface.closed`가 알리고, 원격 쪽 변경으로 사라진 attach webview mirror 문서는 `surface.closed`를 내지 않고 그 plugin에 `surface.destroy` 요청을 보낸다. 정확한 조건은 [이벤트 목록](../../reference/event-catalog.md)과 `src/state/key_focus_exits.rs`에 있다.
+**값은 키 포커스와 점유가 정한다.** 바탕 값은 키 포커스 surface이고 내용을 숨기는 점유가 아닐 때 focus 값이다(`surface_focus::bed_focused`). 터미널 PTY 커서도 같은 값을 따르고 출력 중 억제는 그대로다(`surface_focus::TerminalFocusPaint`). egui-mesh·attach mesh surface가 받는 `focused` 불리언은 점유와 무관하게 그 프레임의 키 포커스만 따르고, 값이 바뀔 때 알린다(`key_focus::told_focused`). plugin `surface.focused` 이벤트는 이 불리언과 다르다. payload는 `surface_id`·`prev_surface_id`이고, 화면에 낸 프레임에서 키 포커스가 어느 surface로 들어간 진입만 알린다(제출된 키 포커스 진입, [이벤트 목록](../../reference/event-catalog.md)). 키 포커스가 plugin surface를 떠나는 전이는 `surface.unfocused`(payload `surface_id`·`next_surface_id`)가 알린다. 같은 낸 프레임 값을 읽고 키 포커스 판정은 다시 하지 않으며, plugin surface인지도 그 surface를 낸 프레임에서 정한다. 감지할 때 레이아웃에서 사라진 surface에는 어떤 경로로 사라졌든 내지 않는다. 로컬에서 닫힌 surface는 `surface.closed`가 알리고, 원격 쪽 변경으로 사라진 attach webview mirror 문서는 `surface.closed`를 내지 않고 그 plugin에 `surface.destroy` 요청을 보낸다. 정확한 조건은 [이벤트 목록](../../reference/event-catalog.md)과 `src/state/focusing/key_focus_exits.rs`에 있다.
 
 - WebView가 받는 값은 bed kind의 바탕 값 하나다(`set_bed_focused`, `src/app/webview/webview_sync/bed_focus.rs`). 키 포커스이고 내용을 숨기는 점유가 아닐 때만 참이라 hard 점유 중에는 키 포커스가 있어도 거짓이다. 점유와 무관한 host focused 통지는 WebView에 없고, html·edge kind WebView는 이 값도 받지 않는다.
 - 키 포커스 surface가 없으면(키를 가진 팝업 아래, attach 대기 선택) 모든 바탕이 unfocus 값이다.
@@ -391,7 +391,7 @@ markdown과 image는 kind 이름과 등록한 플러그인 id를 함께 본다. 
 
 ## 코드 위치
 
-- Surface 포커스 표현: 키 포커스 판정과 프레임 값은 `src/state/key_focus.rs`, 판정과 분류는 `src/state/surface_focus.rs`(띠 예약 `reserves_edge`·`below_edge`), 띠 칠하기는 `src/adapters/ui/surface_focus_edge.rs`, 링 판정은 `src/adapters/ui/surface_rings.rs`, mesh 프레임 영역은 `src/state/mesh_frames.rs`, 바탕 값 접근은 `tasty_ui_widgets::surface_bed`, chrome 타일의 바탕 선택은 `src/adapters/ui/surface/webview_chrome.rs`의 `WebviewTile`이고, 타일 그리기는 그 바탕을 받는 `tasty_ui_widgets::webview_page_tile`이다.
+- Surface 포커스 표현: 키 포커스 판정과 프레임 값은 `src/state/focusing/key_focus.rs`, 판정과 분류는 `src/state/focusing/surface_focus.rs`(띠 예약 `reserves_edge`·`below_edge`), 띠 칠하기는 `src/adapters/ui/overlays/surface_focus_edge.rs`, 링 판정은 `src/adapters/ui/overlays/surface_rings.rs`, mesh 프레임 영역은 `src/state/mesh_frames.rs`, 바탕 값 접근은 `tasty_ui_widgets::surface_bed`, chrome 타일의 바탕 선택은 `src/adapters/ui/surface/webview_chrome.rs`의 `WebviewTile`이고, 타일 그리기는 그 바탕을 받는 `tasty_ui_widgets::webview_page_tile`이다.
 
 - `active_modal_id()` / `modal_active` 게이트: `src/app/event_handler.rs`(`self.view.active_modal_id()`), View 디스패치.
 - focus 대상 해석 / `TASTY_SURFACE_ID` / `this`: `crates/tasty-cli/src/request.rs`.
@@ -400,7 +400,7 @@ markdown과 image는 kind 이름과 등록한 플러그인 id를 함께 본다. 
 - 다시 실행 요청: 두 번째 프로세스는 `src/boot/single_instance/second.rs`, 실행 중 쪽 판단은 `plan_activation`(`src/app/startup/external_activation.rs`), OS 활성화 요청은 `crates/tasty-platform/src/window_activation.rs`.
 - 탭 생성의 선택 분기: `DomainIntent::CreateTab`의 `activate`를 Core 결과에 연결하고 App adapter가 사용자 continuation으로 처리한다. 값을 정하는 진입점은 App journal 명령 admission의 호출자 · `src/app/creation_intent.rs` · `open_surface_tab`(`src/file/dispatch.rs`).
 - 워크스페이스 close의 origin: View producer는 `src/state/layout/workspace.rs`, 실제 원 reply/origin 분류와 retirement 계획은 `src/app/journal/commands/close.rs`다.
-- 워크스페이스 제거 후 뒷정리: 확정 닫기의 `workspace.closed` 전달은 App의 완료 후처리이며 workspace 범위 memory 정리는 `ResourceRetirement`의 metadata 정리(`src/runtime/resource_retirement.rs`).
+- 워크스페이스 제거 후 뒷정리: 확정 닫기의 `workspace.closed` 전달은 App의 완료 후처리이며 workspace 범위 memory 정리는 `ResourceRetirement`의 metadata 정리(`src/runtime/journaling/resource_retirement.rs`).
 
 외부 소켓의 전 창 합산·namespace·App 조기 응답도 일반 handler와 같은 진입 검사와 허용된 요청의 사용량 집계를 한 번 거친다. 검사 완료 요청을 하위 라우터에 전달하므로 라우팅 층 수만큼 예산이 소비되지 않는다. [호스트 호출 계약](../../dev-guide/plugin-permissions.md).
 

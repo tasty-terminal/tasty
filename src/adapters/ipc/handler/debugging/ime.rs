@@ -1,9 +1,9 @@
 use serde_json::json;
 
 use super::super::pipeline::params::{self, p_try};
-use crate::runtime::engine_access::EngineMut;
+use crate::runtime::engine::engine_access::EngineMut;
 use crate::view::main::MainView;
-use crate::view::main::ime as window_ime;
+use crate::view::main::keys::ime as window_ime;
 use tasty_ipc::protocol::JsonRpcResponse;
 
 /// IME 상태는 창마다 다르므로 MainView를 직접 받아 입력을 재현한다.

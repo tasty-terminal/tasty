@@ -111,7 +111,7 @@ fn shutdown_stops_waiting_for_publication_at_its_first_deadline() {
 const RETIRED_SURFACE: u32 = 900;
 
 struct WriterEngine {
-    session: crate::runtime::engine_session::EngineSession,
+    session: crate::runtime::engine::engine_session::EngineSession,
     store: std::sync::Arc<std::sync::Mutex<dyn tasty_memory::MemoryStorage>>,
     access: tasty_memory::writer::MemoryAccess,
     writer: tasty_memory::writer::MemoryWriter<tasty_memory::writer::WriterStore>,
@@ -138,9 +138,12 @@ impl WriterEngine {
         )
         .expect("memory writer");
         let access = tasty_memory::writer::MemoryAccess::writer(writer.handle(), changes);
-        let mut session =
-            crate::runtime::engine_session::EngineSession::new(80, 24, std::sync::Arc::new(|| {}))
-                .expect("engine");
+        let mut session = crate::runtime::engine::engine_session::EngineSession::new(
+            80,
+            24,
+            std::sync::Arc::new(|| {}),
+        )
+        .expect("engine");
         session.runtime.use_memory_writer(access.clone());
         Self {
             session,
@@ -196,12 +199,12 @@ impl WriterEngine {
     fn retire(&mut self, operation: &OperationId) {
         self.session.pending_resource_retirements.insert(
             operation.clone(),
-            crate::runtime::resource_retirement::ResourceRetirement::awaiting_metadata_for_test(
+            crate::runtime::journaling::resource_retirement::ResourceRetirement::awaiting_metadata_for_test(
                 vec![tasty_core::EntityId {
                     kind: tasty_core::IdKind::Surface,
                     id: RETIRED_SURFACE,
                 }],
-                crate::runtime::journal_product::EffectLease {
+                crate::runtime::journaling::journal_product::EffectLease {
                     effect_id: "retire-effect".into(),
                     operation: operation.clone(),
                     stream: "structure:slot-1".into(),
@@ -336,11 +339,11 @@ fn uncertain_cleanup_notifies_once_and_keeps_its_owner() {
     engine.retire(&operation);
     let ticket = *journal.resource_cleanups.keys().next().unwrap();
     let result = Ok(ResultValue::Executed(
-        crate::runtime::command_executor::Executed {
+        crate::runtime::journaling::command_executor::Executed {
             command_id: "reply".into(),
             status: tasty_event_store::CommandStatus::Completed,
             response: None,
-            source: crate::runtime::command_executor::Source::Committed { batch: None },
+            source: crate::runtime::journaling::command_executor::Source::Committed { batch: None },
         },
     ));
     assert!(

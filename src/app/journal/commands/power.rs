@@ -2,7 +2,7 @@
 //! resource only after the replacement has been prepared and committed.
 use super::*;
 use crate::core::layout_persistence::import::surface_data::SurfaceData;
-use crate::runtime::surface_capture::{capture_selected, decode_power};
+use crate::runtime::surfaces::surface_capture::{capture_selected, decode_power};
 use base64::Engine;
 use serde_json::{Value, json};
 
@@ -85,7 +85,7 @@ fn stop(session: &EngineSession, id: u32) -> Result<Recipe, JsonRpcResponse> {
             }
             SurfaceData::Generic {
                 data,
-                cwd: crate::runtime::surface_capture::saved_cwd(owner),
+                cwd: crate::runtime::surfaces::surface_capture::saved_cwd(owner),
             }
         }
     };

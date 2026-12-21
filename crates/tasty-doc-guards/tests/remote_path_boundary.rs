@@ -43,7 +43,7 @@ fn explorer_entries_and_drops_keep_remote_syntax() {
 
 #[test]
 fn picker_keeps_native_operations_in_local_branches() {
-    let src = include_str!("../../../src/adapters/ui/popup/file_picker/paths.rs");
+    let src = include_str!("../../../src/adapters/ui/popup/kinds/file_picker/paths.rs");
     let mut count = 0;
     for branch in src.split("if let Some(syntax) = syntax {").skip(1) {
         let remote = branch.split_once("} else {").unwrap().0;

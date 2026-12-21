@@ -10,15 +10,15 @@ use std::collections::{HashMap, VecDeque};
 
 use winit::window::WindowId;
 
-use crate::runtime::engine_access::{EngineMut, EngineRef};
-use crate::runtime::engine_session::{EngineId, EngineSession};
+use crate::runtime::engine::engine_access::{EngineMut, EngineRef};
+use crate::runtime::engine::engine_session::{EngineId, EngineSession};
 use crate::state::MainViewState;
 
 /// UI-thread state associated with an attached window or a parked session.
 /// The order and lifetime of engine sessions come solely from SessionRoots.
 #[derive(Default)]
 struct ViewBindings {
-    focus: HashMap<WindowId, crate::state::focus_node::WindowFocus>,
+    focus: HashMap<WindowId, crate::state::focusing::focus_node::WindowFocus>,
     parked: VecDeque<(EngineId, MainViewState)>,
 }
 
@@ -96,7 +96,7 @@ pub(super) struct SessionRoots {
     retiring: HashMap<EngineId, RetiringRoot>,
     /// 창 없는 루트: 원 standalone 등록으로 돌아가지 못한 채 engine이 해제된 채택 프로세스.
     /// 종료하지 않고 App이 끝날 때까지 보관한다. workspace 자식이 없다.
-    unreturned: Vec<crate::runtime::resource_retirement::UnreturnedStandalone>,
+    unreturned: Vec<crate::runtime::journaling::resource_retirement::UnreturnedStandalone>,
     /// 부모 색인: engine → 그 세션을 소유한 루트. 위 루트 넷과 같은 연산 안에서 고친다.
     root_of: HashMap<EngineId, RootId>,
 }
@@ -324,13 +324,16 @@ impl EngineRegistry {
     }
 
     /// Presentation receives a read capability without borrowing the session mutably.
-    pub(crate) fn read(&self, id: EngineId) -> Option<crate::runtime::engine_read::EngineRead<'_>> {
+    pub(crate) fn read(
+        &self,
+        id: EngineId,
+    ) -> Option<crate::runtime::engine::engine_read::EngineRead<'_>> {
         self.session(id).map(EngineSession::read)
     }
     pub(crate) fn window_read(
         &self,
         window: WindowId,
-    ) -> Option<crate::runtime::engine_read::EngineRead<'_>> {
+    ) -> Option<crate::runtime::engine::engine_read::EngineRead<'_>> {
         self.read(self.of_window(window)?)
     }
 
@@ -389,7 +392,7 @@ impl EngineRegistry {
         &mut self,
         wid: WindowId,
         id: EngineId,
-        focus: crate::state::focus_node::WindowFocus,
+        focus: crate::state::focusing::focus_node::WindowFocus,
     ) {
         let session = if self.pending_id() == Some(id) {
             self.sessions.pending.take()
@@ -521,7 +524,7 @@ impl EngineRegistry {
         self.sessions
             .unreturned
             .iter()
-            .map(crate::runtime::resource_retirement::UnreturnedStandalone::process_id)
+            .map(crate::runtime::journaling::resource_retirement::UnreturnedStandalone::process_id)
             .collect()
     }
 
@@ -656,7 +659,7 @@ impl EngineRegistry {
     pub(crate) fn journal_binding(
         &self,
         id: EngineId,
-    ) -> Option<&crate::runtime::journal_product::EngineBinding> {
+    ) -> Option<&crate::runtime::journaling::journal_product::EngineBinding> {
         self.session(id)?.journal_binding.as_ref()
     }
 
@@ -830,7 +833,7 @@ impl EngineRegistry {
     pub(crate) fn window_focus(
         &self,
         wid: WindowId,
-    ) -> Option<&crate::state::focus_node::WindowFocus> {
+    ) -> Option<&crate::state::focusing::focus_node::WindowFocus> {
         self.views.focus.get(&wid)
     }
 
@@ -868,7 +871,7 @@ pub(crate) struct RelationIds {
 /// parked 자료가 남아 있어도 그것을 보여 주던 View는 사라졌으므로, 그 View의 선택을 기다리던
 /// 요청은 지금 끝낸다. 복원한 창의 picker는 그대로 쓸 수 있고 그 선택은 결과를 남기지 않는다.
 fn end_view_bound_runs(state: &mut MainViewState) {
-    let pickers = crate::adapters::ui::popup::file_handler_picker::pickers_mut(state)
+    let pickers = crate::adapters::ui::popup::kinds::file_handler_picker::pickers_mut(state)
         .filter_map(|picker| picker.run.take())
         .collect::<Vec<_>>();
     for guard in pickers {
@@ -891,7 +894,10 @@ mod tests {
 
     fn test_engine(
         slot: Option<u32>,
-    ) -> (MainViewState, crate::runtime::engine_session::EngineSession) {
+    ) -> (
+        MainViewState,
+        crate::runtime::engine::engine_session::EngineSession,
+    ) {
         let (state, mut engine_session) = crate::state::tests::test_state();
         let engine = engine_session.borrow_mut();
         engine.persistence.slot = slot;
@@ -935,7 +941,11 @@ mod tests {
                 .insert_pending(fresh)
                 .unwrap_or_else(|_| panic!("임시 engine이 남아 있다")),
         };
-        reg.attach_window(w, id, crate::state::focus_node::WindowFocus::new());
+        reg.attach_window(
+            w,
+            id,
+            crate::state::focusing::focus_node::WindowFocus::new(),
+        );
         id
     }
 
@@ -1016,7 +1026,7 @@ mod tests {
             opened_in: None,
             row_link: None,
         };
-        crate::adapters::ui::popup::file_handler_picker::open_for_test(
+        crate::adapters::ui::popup::kinds::file_handler_picker::open_for_test(
             &mut state,
             crate::model::popup_kind::PopupScope::Window,
             data,
@@ -1029,9 +1039,10 @@ mod tests {
         // 복원한 창에서 picker를 계속 쓸 수 있다.
         let (_, restored) = reg.unpark_first_main().unwrap();
         assert_eq!(window_key, restored.window_key.get());
-        let (_, picker) = crate::adapters::ui::popup::file_handler_picker::open_pickers(&restored)
-            .next()
-            .unwrap();
+        let (_, picker) =
+            crate::adapters::ui::popup::kinds::file_handler_picker::open_pickers(&restored)
+                .next()
+                .unwrap();
         assert!(picker.run.is_none());
     }
 
@@ -1039,14 +1050,18 @@ mod tests {
     fn main_reopen_skips_parked_displays_and_preserves_their_view() {
         let mut reg = EngineRegistry::default();
         let mut display = test_engine(None).1;
-        display.persistence.display = Some(crate::runtime::layout_stream::DisplayId(4));
+        display.persistence.display = Some(crate::runtime::journaling::layout_stream::DisplayId(4));
         let d = open_window(&mut reg, wid(1), display);
         let m = open_window(&mut reg, wid(2), test_engine(Some(1)).1);
         reg.park(wid(1), test_engine(None).0);
         reg.park(wid(2), test_engine(None).0);
         assert_eq!(reg.unpark_first_main().unwrap().0, m);
         assert!(reg.unpark_engine(d).is_none());
-        reg.attach_window(wid(3), m, crate::state::focus_node::WindowFocus::new());
+        reg.attach_window(
+            wid(3),
+            m,
+            crate::state::focusing::focus_node::WindowFocus::new(),
+        );
         assert!(reg.unpark_first_main().is_none());
         assert_eq!(reg.unpark_engine(d).unwrap().0, d);
         assert_relations_partition_sessions(&reg);
@@ -1084,7 +1099,7 @@ mod tests {
         reg.attach_window(
             wid(4),
             pending,
-            crate::state::focus_node::WindowFocus::new(),
+            crate::state::focusing::focus_node::WindowFocus::new(),
         );
 
         // Retirement first removes the View relation; the process owner remains until release.

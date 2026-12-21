@@ -17,7 +17,7 @@ use super::{
     ImportError, ImportMapping, ImportOutcome, ImportedView, ScrollbackSource, import_slot,
 };
 use crate::model::{PaneId, SurfaceId, WorkspaceCategoryId};
-use crate::runtime::journal::{self, engine_stream};
+use crate::runtime::journaling::journal::{self, engine_stream};
 
 const JOURNAL: &str = "journal-import-test";
 
@@ -502,7 +502,7 @@ fn each_slot_goes_to_its_own_engine_stream_with_global_ids() {
         one.surfaces
             .keys()
             .chain(two.surfaces.keys())
-            .all(|id| *id < crate::runtime::terminal_store::PTY_ID_BASE)
+            .all(|id| *id < crate::runtime::terminals::terminal_store::PTY_ID_BASE)
     );
 }
 

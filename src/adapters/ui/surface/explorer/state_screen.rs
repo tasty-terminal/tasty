@@ -15,7 +15,7 @@ use tasty_ui_widgets::{ButtonVariant, StateGlyph as WidgetGlyph, StateScreenView
 use super::ExplorerAction;
 use super::find::FindScreen;
 use super::view::{ExplorerView, LoadState};
-use crate::adapters::ui::icons::{self, Icon};
+use crate::adapters::ui::chrome::icons::{self, Icon};
 use crate::i18n::t;
 
 /// 상태 화면의 글리프 — 아이콘 또는 Spinner.

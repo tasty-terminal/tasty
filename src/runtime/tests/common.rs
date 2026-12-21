@@ -10,7 +10,7 @@ use tasty_event_store::{
 };
 use tasty_model::SplitDirection;
 
-use crate::runtime::journal::{engine_stream, to_payload};
+use crate::runtime::journaling::journal::{engine_stream, to_payload};
 
 pub(super) const JOURNAL: &str = "journal-runtime-test";
 

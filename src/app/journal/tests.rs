@@ -16,7 +16,7 @@ fn application_bootstrap_commits_default_structure_before_installing_its_real_pt
     .unwrap();
     crate::surface_meta::SurfaceMetaStore::set(
         &mut *memory.lock().unwrap(),
-        crate::runtime::terminal_store::PTY_ID_BASE + 4,
+        crate::runtime::terminals::terminal_store::PTY_ID_BASE + 4,
         "restore.command",
         "PTY-SPACE",
     )
@@ -26,7 +26,7 @@ fn application_bootstrap_commits_default_structure_before_installing_its_real_pt
     settings.general.shell = "/bin/sh".into();
     settings.general.startup_command = "printf 'BOOTSTRAP-%s\\n' JOURNAL; exec sleep 60".into();
     let mut session = EngineSession::new_with_ids_and_settings(
-        crate::runtime::engine_session::EngineSessionSpec {
+        crate::runtime::engine::engine_session::EngineSessionSpec {
             cols: 80,
             rows: 24,
             waker: Arc::new(|| {}),
@@ -66,7 +66,7 @@ fn application_bootstrap_commits_default_structure_before_installing_its_real_pt
     assert!(session.pending_materializations.is_empty());
     let sid = session.core_state.local_workspaces()[0].all_surface_ids()[0];
     assert!(
-        sid > 17 && sid < crate::runtime::terminal_store::PTY_ID_BASE,
+        sid > 17 && sid < crate::runtime::terminals::terminal_store::PTY_ID_BASE,
         "new durable IDs exceed metadata scopes without entering the standalone PTY namespace: {sid}"
     );
     let terminal = session.runtime.terminals.get(sid).unwrap();
@@ -96,7 +96,7 @@ fn failed_metadata_scope_read_rejects_bootstrap_instead_of_reserving_from_zero()
     ));
     let runners = Arc::new(tasty_task_runtime::RunnerRegistry::new());
     let session = EngineSession::new_with_ids_and_settings(
-        crate::runtime::engine_session::EngineSessionSpec {
+        crate::runtime::engine::engine_session::EngineSessionSpec {
             cols: 80,
             rows: 24,
             waker: Arc::new(|| {}),
@@ -147,7 +147,7 @@ fn failed_metadata_scope_read_rejects_bootstrap_instead_of_reserving_from_zero()
 #[test]
 fn resumed_bootstrap_forgets_child_relations_of_slots_that_cannot_reopen() {
     let session = EngineSession::new_with_ids_and_settings(
-        crate::runtime::engine_session::EngineSessionSpec {
+        crate::runtime::engine::engine_session::EngineSessionSpec {
             cols: 80,
             rows: 24,
             waker: Arc::new(|| {}),
@@ -220,7 +220,7 @@ fn resumed_bootstrap_forgets_child_relations_of_slots_that_cannot_reopen() {
     }
     assert_eq!(session.persistence.slot, Some(1));
     session.runtime.child_terminals.flush_for_test();
-    let on_disk = crate::runtime::child_terminal::ChildTerminalRegistry::load();
+    let on_disk = crate::runtime::terminals::child_terminal::ChildTerminalRegistry::load();
     let children = |parent: u32| on_disk.list_children(&parent.into()).len();
     assert_eq!(
         [children(7), children(513), children(1026), children(1540)],

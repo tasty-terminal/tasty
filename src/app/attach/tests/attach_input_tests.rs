@@ -22,7 +22,7 @@ fn receipted(client: u32, sequence: u64, surface: u32, token: u64) -> (u32, Inpu
 fn app_with_parked_session<T>(
     event_loop: &winit::event_loop::EventLoop<crate::AppEvent>,
     setup: impl FnOnce(
-        &mut crate::runtime::engine_access::EngineMut<'_>,
+        &mut crate::runtime::engine::engine_access::EngineMut<'_>,
         &tasty_ipc::stream_hub::StreamHub,
     ) -> T,
 ) -> (crate::app::App, T) {
@@ -31,7 +31,7 @@ fn app_with_parked_session<T>(
         app.engines.attach_window(
             WindowId::from(u64::MAX - 1),
             pending,
-            crate::state::focus_node::WindowFocus::new(),
+            crate::state::focusing::focus_node::WindowFocus::new(),
         );
     }
     let hub = app.stream_hub.clone();
@@ -44,7 +44,7 @@ fn app_with_parked_session<T>(
     app.engines.attach_window(
         WindowId::from(u64::MAX - 3),
         empty_id,
-        crate::state::focus_node::WindowFocus::new(),
+        crate::state::focusing::focus_node::WindowFocus::new(),
     );
     let (state, _) = crate::state::tests::test_state();
     app.engines
@@ -59,7 +59,7 @@ fn app_with_parked_session<T>(
     app.engines.attach_window(
         WindowId::from(u64::MAX - 2),
         id,
-        crate::state::focus_node::WindowFocus::new(),
+        crate::state::focusing::focus_node::WindowFocus::new(),
     );
     // 창 View가 없는 engine은 순회에 들지 않으므로 park한다. 메인 루프는 parked engine도 본다.
     let (state, _) = crate::state::tests::test_state();

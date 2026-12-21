@@ -19,7 +19,7 @@ APPLY_PATH_FILES = []
 # CoreState 구조가 아닌 같은 이름의 데이터를 다루는 곳. 파일은 접두 일치, 함수는 정확 일치다.
 EXCLUDED_PREFIXES = [
     # TerminalStore 자체 구현. 호출자의 insert를 센다.
-    "src/runtime/terminal_store.rs",
+    "src/runtime/terminals/terminal_store.rs",
     # 저널 importer의 중간 구조를 채운다.
     "src/core/layout_persistence/import.rs",
     # 프리셋 저장소와 미리보기 모델을 편집한다.
@@ -93,11 +93,11 @@ BOUNDARY_CALLS = re.compile(
     r"replace_mirror_workspace|remove_mirror_workspace|apply_workspace_display_order)\s*\(")
 BOUNDARY_LIMITS = {
     # Committed replay and predecessor reconstruction.
-    ("src/runtime/journal.rs", "apply_all", "evolve_streams"): 1,
-    ("src/runtime/journal_product/worker.rs", "publish", "evolve_streams"): 1,
+    ("src/runtime/journaling/journal.rs", "apply_all", "evolve_streams"): 1,
+    ("src/runtime/journaling/journal_product/worker.rs", "publish", "evolve_streams"): 1,
     # Pure candidate models for deciding a batch/completion.
-    ("src/runtime/journal_product/decider.rs", "decide_changes", "evolve"): 1,
-    ("src/runtime/journal_product/decider/completion.rs", "projected_after", "evolve"): 1,
+    ("src/runtime/journaling/journal_product/decider.rs", "decide_changes", "evolve"): 1,
+    ("src/runtime/journaling/journal_product/decider/completion.rs", "projected_after", "evolve"): 1,
     # Private leaves of the same publication pump: bootstrap, live projection and
     # validation copies. Preserve the former totals (bootstrap 3, apply 1, evolve 2).
     ("src/app/journal/publication.rs", "accept_bootstrap", "projection::bootstrap::initialize"): 1,
@@ -114,7 +114,7 @@ BOUNDARY_LIMITS = {
     ("src/app/attach/attach_client/connection.rs", "install_reconnected_mirror", "replace_mirror_workspace"): 1,
     ("src/app/attach/attach_client/output.rs", "apply_mirror_structural_delta", "replace_mirror_workspace"): 1,
     ("src/app/attach/attach_client/connection.rs", "remove_mirror_workspace_from_engine", "remove_mirror_workspace"): 1,
-    ("src/runtime/structure_observation.rs", "replace_mirror_workspace", "replace_mirror_workspace"): 1,
+    ("src/runtime/journaling/structure_observation.rs", "replace_mirror_workspace", "replace_mirror_workspace"): 1,
     ("src/app/journal/commands/display.rs", "apply", "apply_workspace_display_order"): 1,
     # Canonical crate's pure batch validation and live projection validation.
     ("crates/tasty-core/src/command.rs", "decide_structure", "evolve"): 1,
@@ -126,7 +126,7 @@ BOUNDARY_LIMITS = {
     ("crates/tasty-core/src/transform/projection/transfer.rs", "apply_mirror_transfer", "remove_mirror_workspace"): 1,
     ("crates/tasty-core/src/transform/projection/transfer.rs", "apply_mirror_transfer", "push_mirror_workspace"): 1,
     # Read-only reconstruction on a temporary CoreState, never the live session.
-    ("src/runtime/journal_product/worker/layout_trees.rs", "rows", "projection::bootstrap::initialize"): 1,
+    ("src/runtime/journaling/journal_product/worker/layout_trees.rs", "rows", "projection::bootstrap::initialize"): 1,
     ("crates/tasty-core/src/transform/projection.rs", "preflight", "evolve"): 1,
     ("crates/tasty-core/src/streams.rs", "evolve_streams", "evolve"): 1,
 }

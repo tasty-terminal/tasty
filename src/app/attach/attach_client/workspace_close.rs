@@ -239,7 +239,8 @@ fn empties_saved_row(
 
 /// 사용자 요청만 묻는다. 확인에서 다시 온 요청과 에이전트 요청은 바로 보낸다.
 fn asks_before_close(origin: &crate::intent::IntentOrigin) -> bool {
-    origin.is_user() && !crate::adapters::ui::popup::confirm_close_remote::is_confirmed(origin)
+    origin.is_user()
+        && !crate::adapters::ui::popup::kinds::confirm_close_remote::is_confirmed(origin)
 }
 
 impl App {
@@ -260,7 +261,7 @@ impl App {
     /// 요청과 에이전트 요청은 바로 보낸다.
     pub(crate) fn hold_saved_row_close(
         &mut self,
-        id: crate::runtime::engine_session::EngineId,
+        id: crate::runtime::engine::engine_session::EngineId,
         origin: &crate::intent::IntentOrigin,
         intent: &crate::app::command::DomainIntent,
     ) -> bool {
@@ -275,7 +276,7 @@ impl App {
             return false;
         };
         if let Some(context) = self.engines_mut().resolve(id) {
-            crate::adapters::ui::popup::confirm_close_remote::open(
+            crate::adapters::ui::popup::kinds::confirm_close_remote::open(
                 context.state,
                 close,
                 intent.clone(),
@@ -288,7 +289,7 @@ impl App {
     /// 판정한다. 확인하면 같은 요청을 같은 포커스 후보와 함께 다시 보낸다.
     pub(crate) fn hold_forwarded_saved_row_close(
         &mut self,
-        id: crate::runtime::engine_session::EngineId,
+        id: crate::runtime::engine::engine_session::EngineId,
         origin: &crate::intent::IntentOrigin,
         op: &StructuralOp,
         close_focus_candidates: &[u32],
@@ -304,7 +305,7 @@ impl App {
             return false;
         };
         if let Some(context) = self.engines_mut().resolve(id) {
-            crate::adapters::ui::popup::confirm_close_remote::open_forward(
+            crate::adapters::ui::popup::kinds::confirm_close_remote::open_forward(
                 context.state,
                 close,
                 op.clone(),
@@ -334,7 +335,7 @@ impl App {
     /// 보내지 않은 서버 닫기를 요청한 창에 알린다. 에이전트 요청은 로그만 남긴다.
     pub(crate) fn report_workspace_close_refusal(
         &mut self,
-        engine: crate::runtime::engine_session::EngineId,
+        engine: crate::runtime::engine::engine_session::EngineId,
         origin: &crate::intent::IntentOrigin,
         refusal: CloseRefusal,
     ) {

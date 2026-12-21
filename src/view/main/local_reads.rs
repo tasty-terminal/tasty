@@ -1,6 +1,6 @@
 use super::MainView;
 use crate::{
-    adapters::ui::popup::file_picker, app::files::local_reads::ReadRequests, view::ui::View,
+    adapters::ui::popup::kinds::file_picker, app::files::local_reads::ReadRequests, view::ui::View,
 };
 
 impl MainView {
@@ -17,8 +17,9 @@ impl MainView {
             changed |= preview.poll(owner);
         }
         changed |= file_picker::instances::poll_local_reads(&mut self.state, owner);
-        changed |= crate::adapters::ui::popup::explorer_properties::poll(&mut self.state, owner);
-        if !crate::adapters::ui::popup::script_confirm::busy(&self.state)
+        changed |=
+            crate::adapters::ui::popup::kinds::explorer_properties::poll(&mut self.state, owner);
+        if !crate::adapters::ui::popup::kinds::script_confirm::busy(&self.state)
             && let Some(result) = self
                 .state
                 .script_reads
@@ -41,7 +42,7 @@ impl MainView {
                     }
                 }
                 Ok(read) => {
-                    crate::adapters::ui::popup::script_confirm::open(
+                    crate::adapters::ui::popup::kinds::script_confirm::open(
                         &mut self.state,
                         crate::state::PendingScriptConfirm {
                             script_id: request.script_id,

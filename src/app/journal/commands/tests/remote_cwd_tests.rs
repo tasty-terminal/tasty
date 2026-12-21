@@ -7,7 +7,7 @@ use tasty_utils::local_path::LocalPathExt as _;
 /// workspace 1: pane 10(탭 101 = A, 탭 102 = B, 탭 103 = E), pane 20(탭 201). workspace 2: pane 30(탭 301).
 /// A·B는 서로 다른 실제 폴더를 cwd로 아는 터미널이다. 나머지는 각자 실제 폴더를 root로 가진 explorer다.
 struct Fixture {
-    session: crate::runtime::engine_session::EngineSession,
+    session: crate::runtime::engine::engine_session::EngineSession,
     roots: std::collections::HashMap<u32, std::path::PathBuf>,
     _dir: tempfile::TempDir,
 }
@@ -96,8 +96,8 @@ fn fixture() -> Fixture {
 }
 
 /// 서버 View는 pane 10에서 탭 A를 고르고 있다.
-fn server_view_on_a() -> crate::runtime::journal_product::CompletionView {
-    crate::runtime::journal_product::CompletionView {
+fn server_view_on_a() -> crate::runtime::journaling::journal_product::CompletionView {
+    crate::runtime::journaling::journal_product::CompletionView {
         mirror_count: 0,
         focused_panes: [(1, 10)].into_iter().collect(),
         selected_tabs: [(10, A)].into_iter().collect(),
@@ -347,7 +347,7 @@ fn the_server_checks_the_named_source() {
 #[test]
 fn an_agent_creation_carries_the_client_view_selection() {
     let mut fixture = fixture();
-    let client_view = crate::runtime::journal_product::CompletionView {
+    let client_view = crate::runtime::journaling::journal_product::CompletionView {
         mirror_count: 0,
         focused_panes: [(1, 10)].into_iter().collect(),
         selected_tabs: [(10, B)].into_iter().collect(),
@@ -462,7 +462,7 @@ fn window_engine(
     dir: &std::path::Path,
 ) -> (
     crate::state::RequestContext,
-    crate::runtime::engine_session::EngineSession,
+    crate::runtime::engine::engine_session::EngineSession,
 ) {
     use tasty_core::DomainEvent as Event;
     let mut events = vec![

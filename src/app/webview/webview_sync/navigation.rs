@@ -72,7 +72,7 @@ fn perform_received_reload(
 /// User navigation marks only a load that actually starts.
 pub(super) fn apply_user_nav(
     view: &MainView,
-    engine: &crate::runtime::engine_access::EngineRef<'_>,
+    engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
     sid: u32,
     nav: crate::webview::WebViewUserNav,
 ) {
@@ -115,7 +115,7 @@ pub(super) fn apply_user_nav(
 /// Agent reload keeps host origin while requesting a fresh received entry.
 pub(super) fn apply_agent_history_step(
     view: &MainView,
-    engine: &crate::runtime::engine_access::EngineRef<'_>,
+    engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
     sid: u32,
     step: crate::webview::WebViewHistoryStep,
 ) {
@@ -183,10 +183,12 @@ mod tests {
             1
         );
         let mut remote = RemoteSurface::new(7, "html", "com.tasty.html".into(), "html".into())
-            .with_capabilities(crate::runtime::surface_registry::KindCapabilities::fixture(
-                "html",
-                "com.tasty.html",
-            ));
+            .with_capabilities(
+                crate::runtime::surfaces::surface_registry::KindCapabilities::fixture(
+                    "html",
+                    "com.tasty.html",
+                ),
+            );
         remote.html_mirror = Some(Arc::new(Mutex::new(mirror)));
         remote.with_html_script(|state| {
             *state = HtmlScriptState::new(true);

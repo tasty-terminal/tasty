@@ -1,4 +1,4 @@
-use crate::runtime::engine_access::{EngineMut, EngineRef};
+use crate::runtime::engine::engine_access::{EngineMut, EngineRef};
 impl EngineRef<'_> {
     #[cfg(feature = "gui")]
     pub(crate) fn mirror_workspace_index_for_structural(

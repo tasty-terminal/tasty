@@ -39,7 +39,7 @@ impl Drop for GateRegistration {
 struct Fixture {
     _gate: GateRegistration,
     app: crate::app::App,
-    session: crate::runtime::engine_session::EngineSession,
+    session: crate::runtime::engine::engine_session::EngineSession,
     state: crate::state::RequestContext,
     _home: crate::test_support::IsolatedHome,
 }
@@ -55,8 +55,9 @@ fn fixture((owner, prefix): (&'static str, &str)) -> Fixture {
         Arc::new(crate::file::format::FileFormatRegistry::new()),
         Arc::new(crate::file::handler::FileHandlerRegistry::new()),
     ));
-    let session = crate::runtime::engine_session::EngineSession::new(80, 24, Arc::new(|| {}))
-        .expect("engine");
+    let session =
+        crate::runtime::engine::engine_session::EngineSession::new(80, 24, Arc::new(|| {}))
+            .expect("engine");
     let state = crate::state::RequestContext::new(
         &session.as_ref().read(),
         app.services.preset_store.clone(),

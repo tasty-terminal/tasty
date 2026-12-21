@@ -3,7 +3,7 @@
 use tasty_type_appearance::theme::Theme;
 use tasty_type_geometry::length::LogicalPx;
 
-use crate::adapters::ui::icons;
+use crate::adapters::ui::chrome::icons;
 
 /// 안내문 — 12 muted, max-width `measure`.
 pub(super) fn intro(ui: &mut egui::Ui, th: &Theme, measure: LogicalPx, text: &str) {

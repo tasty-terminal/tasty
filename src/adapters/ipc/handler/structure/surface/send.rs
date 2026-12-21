@@ -1,5 +1,5 @@
 use crate::adapters::ipc::handler::pipeline::params::require_u32;
-use crate::runtime::engine_access::EngineMut;
+use crate::runtime::engine::engine_access::EngineMut;
 use serde_json::json;
 
 use tasty_ipc::protocol::JsonRpcResponse;

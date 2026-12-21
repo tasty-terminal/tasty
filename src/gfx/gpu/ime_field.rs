@@ -1,6 +1,6 @@
 //! egui collapses a TextEdit's preedit selection when it loses widget focus. Keep that
 //! range for a continuation addressed to the same live node, without moving window focus.
-use crate::state::{MainViewState, focus_node::FocusedNode};
+use crate::state::{MainViewState, focusing::focus_node::FocusedNode};
 use egui::{Context, Event, ImeEvent, text::CCursorRange, text_edit::TextEditState};
 
 impl super::GpuState {

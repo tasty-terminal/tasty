@@ -101,7 +101,7 @@ class CurrentEntryBoundary(unittest.TestCase):
             self.assertEqual(len(self.hits(f"fn paint() {{ {call} }}", path)), 1)
 
     def test_layout_reader_may_only_bootstrap_once(self):
-        path = "src/runtime/journal_product/worker/layout_trees.rs"
+        path = "src/runtime/journaling/journal_product/worker/layout_trees.rs"
         call = "projection::bootstrap::initialize(core, model);"
         self.assertFalse(self.hits(f"fn rows() {{ {call} }}", path))
         self.assertEqual(len(self.hits(f"fn rows() {{ {call} {call} }}", path)), 1)

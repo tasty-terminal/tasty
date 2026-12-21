@@ -8,7 +8,7 @@
 //! 주 창 최소화·작업 공간·다른 앱과의 순서는 묻지 않는다. OS host 가 주 창에 묶여(Linux managed
 //! transient, macOS 자식, Windows 소유 창) 함께 따라가는 것이 host 계약이다.
 
-use crate::state::webview_overlay::{
+use crate::state::pointer::webview_overlay::{
     OverlayFrame, OverlayHostSlot, OverlayMode, OverlayPaintSource,
 };
 use crate::webview::overlay_host::{OverlayHostError, OverlayNativeHost};
@@ -205,7 +205,7 @@ mod tests {
     use crate::gpu::overlay_surface::OverlaySurfaceParts;
     use crate::gpu::overlay_surface::fake::{FakeHost, FakeSurface, Log, config};
     use crate::model::{PhysicalPx, PhysicalRect};
-    use crate::state::webview_overlay::{OverlayTarget, TargetKind};
+    use crate::state::pointer::webview_overlay::{OverlayTarget, TargetKind};
     use crate::webview::overlay::fake::FakeOverlayBackend;
     use crate::webview::overlay_host::HostComposite;
 
@@ -397,7 +397,7 @@ mod tests {
         }
 
         fn render(&mut self) {
-            use crate::state::webview_overlay as o;
+            use crate::state::pointer::webview_overlay as o;
             o::begin_frame(&self.ctx, &mut self.frame);
             if self.open {
                 self.frame.targets = self.targets.clone();

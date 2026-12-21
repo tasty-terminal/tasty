@@ -381,7 +381,7 @@ fn keyboard_tab_navigation_uses_the_same_real_and_pending_order_as_the_strip() {
 #[cfg(feature = "gui")]
 #[test]
 fn clicking_a_live_tab_with_a_creation_outstanding_keeps_the_late_surface_from_taking_focus() {
-    use crate::adapters::ui::tab_bar::{TabBarAction, apply_tab_bar_actions};
+    use crate::adapters::ui::chrome::tab_bar::{TabBarAction, apply_tab_bar_actions};
     for result_first in [true, false] {
         let (mut state, engine) = crate::state::tests::test_mirror_state();
         let read = engine.read();

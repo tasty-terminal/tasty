@@ -1,15 +1,15 @@
 //! Compare both Views' owning trees with the application-wide popup declaration index.
 use super::{PLUGIN, child_picker, manager};
 use crate::adapters::ui::popup::{
-    PopupInstanceId, PopupPayload, PopupScope, PopupState, file_picker::FILE_PICKER_POPUP_ID,
-    focus::PopupNode,
+    PopupInstanceId, PopupPayload, PopupScope, PopupState, key_input::focus::PopupNode,
+    kinds::file_picker::FILE_PICKER_POPUP_ID,
 };
 use crate::app::dispatch::plugin_popup_events::{close_retired_window, drain_plugin_popup_events};
 use crate::app::engine_registry::EngineRegistry;
 use crate::intent::OpenRequest;
 use crate::plugin::PluginManager;
 use crate::plugin_bridge::popup_scope::mount_opened_popup;
-use crate::runtime::engine_session::EngineSession;
+use crate::runtime::engine::engine_session::EngineSession;
 use crate::state::MainViewState;
 use std::collections::{BTreeMap, HashSet};
 

@@ -28,7 +28,7 @@ fn commit(st: &mut HtmlScriptState, url: &str, scan: Option<ScriptScan>) {
 /// 요청 하나를 처리하고 포커스·선택이 그대로인지 확인한다.
 fn allow(
     state: &mut crate::state::RequestContext,
-    engine: &crate::runtime::engine_access::EngineMut<'_>,
+    engine: &crate::runtime::engine::engine_access::EngineMut<'_>,
     params: Value,
 ) -> JsonRpcResponse {
     let focus_before = state.focused_surface_id(engine);

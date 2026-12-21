@@ -4,7 +4,7 @@ use tasty_ui_widgets::{
     Button, ButtonVariant, ControlSize, Input, SettingsRow, settings_label_column, vspace,
 };
 
-use crate::adapters::ui::icons;
+use crate::adapters::ui::chrome::icons;
 use crate::i18n::t;
 use crate::settings::Settings;
 

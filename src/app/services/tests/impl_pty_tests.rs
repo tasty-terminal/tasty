@@ -3,7 +3,7 @@ use crate::app::command::CoreEvent;
 /// 셸 통합이 보내는 바이트를 surface에 넣고 drain해 명령 완료 이벤트 수를 센다.
 fn completions(
     core: &mut crate::app::services::AppServices,
-    engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+    engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>,
     sid: u32,
     bytes: &[u8],
 ) -> usize {
@@ -329,7 +329,8 @@ fn a_global_drain_reports_changed_surfaces_for_the_visibility_check() {
         .expect("surface");
     let other = crate::state::tests::add_mirror_test_workspace(&mut state, &mut engine);
     state.set_active_workspace_index(&engine.read(), 0);
-    let mut drain = |engine: &mut crate::runtime::engine_access::EngineMut<'_>, sid: u32| {
+    let mut drain = |engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>,
+                     sid: u32| {
         // 앞선 출력의 dirty 표지를 먼저 비운다.
         core.process_all_pty_output(engine);
         engine
@@ -398,14 +399,14 @@ fn osc52_on_a_terminal_delivered_to_an_attach_client_leaves_the_server_clipboard
     let client = hub.alloc_id();
     let _rx = hub.register(client);
     engine.attach_surface_for_stream(sid, client, &hub);
-    let owned = |engine: &crate::runtime::engine_access::EngineMut<'_>| {
+    let owned = |engine: &crate::runtime::engine::engine_access::EngineMut<'_>| {
         engine
             .find_terminal_by_id(sid)
             .is_some_and(|t| t.has_effects_owner_stream())
     };
     assert!(!owned(&engine), "선언 전 구독");
 
-    let mut run = |engine: &mut crate::runtime::engine_access::EngineMut<'_>| {
+    let mut run = |engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>| {
         engine
             .find_terminal_by_id_mut(sid)
             .unwrap()

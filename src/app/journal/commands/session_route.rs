@@ -240,7 +240,7 @@ impl JournalApplication {
             return None;
         }
         if let Some(session) = session {
-            let empty = crate::runtime::journal_product::CompletionView::default();
+            let empty = crate::runtime::journaling::journal_product::CompletionView::default();
             let view = self.completion_views.get(&id).unwrap_or(&empty);
             let engine = session.as_ref();
             if let Some(op) = super::forwarding::local_op(request, &engine, view)

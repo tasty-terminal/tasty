@@ -51,10 +51,10 @@ impl App {
 /// 남겨 두면 배너를 띄운 프로그램이 아닌 다음 프로그램(또는 이름 없음)에 설정을 저장한다.
 fn close_stale_mouse_capture_banners(
     state: &mut crate::state::MainViewState,
-    core_state: &crate::runtime::engine_read::EngineRead<'_>,
+    core_state: &crate::runtime::engine::engine_read::EngineRead<'_>,
 ) {
     use crate::adapters::ui::BannerScope;
-    use crate::adapters::ui::banner::defs::BANNER_MOUSE_CAPTURE;
+    use crate::adapters::ui::notices::banner::defs::BANNER_MOUSE_CAPTURE;
 
     let stale: Vec<BannerScope> = state
         .banners
@@ -82,7 +82,7 @@ fn close_mouse_capture_menu_for(
     scope: &crate::adapters::ui::BannerScope,
 ) {
     use crate::adapters::ui::BannerScope;
-    use crate::adapters::ui::mouse_capture_menu::MOUSE_CAPTURE_BANNER_MENU_POPUP_ID;
+    use crate::adapters::ui::menus::mouse_capture_menu::MOUSE_CAPTURE_BANNER_MENU_POPUP_ID;
 
     let BannerScope::Surface(sid) = scope else {
         return;
@@ -103,10 +103,10 @@ fn close_mouse_capture_menu_for(
 #[cfg(test)]
 mod tests {
     use super::close_stale_mouse_capture_banners;
-    use crate::adapters::ui::banner::defs::BANNER_MOUSE_CAPTURE;
-    use crate::adapters::ui::mouse_capture_menu::{
+    use crate::adapters::ui::menus::mouse_capture_menu::{
         MOUSE_CAPTURE_BANNER_MENU_POPUP_ID, open_targets,
     };
+    use crate::adapters::ui::notices::banner::defs::BANNER_MOUSE_CAPTURE;
     use crate::adapters::ui::{BannerScope, BannerState};
 
     /// surface `sid` 에 foreground 세대 `generation` 의 캡처 배너를 띄우고 그 배너의 메뉴를 연다.
@@ -115,7 +115,7 @@ mod tests {
             BannerState::persistent(BANNER_MOUSE_CAPTURE, BannerScope::Surface(sid))
                 .with_origin_generation(generation),
         );
-        let menu = crate::adapters::ui::mouse_capture_menu::MenuPayload {
+        let menu = crate::adapters::ui::menus::mouse_capture_menu::MenuPayload {
             surface_id: sid,
             trigger_rect: egui::Rect::NOTHING,
             unknown: false,

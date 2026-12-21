@@ -4,7 +4,7 @@ impl crate::view::main::MainView {
     /// 전환 프레임이 그리고, 그 뒤 블록 출력은 처음부터 다시 보류한다.
     pub(crate) fn forget_hidden_sync_holds(
         &mut self,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
+        engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     ) {
         if self.base.state.sync_hold.is_empty() {
             return;

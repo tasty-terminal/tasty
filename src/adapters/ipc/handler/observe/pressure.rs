@@ -94,7 +94,7 @@ use tasty_ipc::protocol::JsonRpcResponse;
 /// 읽기 전용 진단 조회. engine에서는 주입된 스트림 허브를 얻는다.
 pub(in super::super) fn handle_system_pressure(
     core: &crate::app::services::AppServices,
-    engine: &crate::runtime::engine_access::EngineRef<'_>,
+    engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
     id: serde_json::Value,
 ) -> JsonRpcResponse {
     let mut body = snapshot_json(
@@ -976,7 +976,7 @@ mod tests {
 
         let call = |core: &mut crate::app::services::AppServices,
                     state: &mut crate::state::RequestContext,
-                    engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+                    engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>,
                     method: &str,
                     params: serde_json::Value,
                     key: Option<&str>| {

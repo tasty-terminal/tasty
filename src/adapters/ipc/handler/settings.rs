@@ -3,7 +3,7 @@
 use super::pipeline::params::{self, p_try};
 use serde_json::{Value, json};
 
-use crate::runtime::engine_read::EngineRead;
+use crate::runtime::engine::engine_read::EngineRead;
 use tasty_ipc::caller::CallerContext;
 use tasty_ipc::protocol::JsonRpcResponse;
 
@@ -78,9 +78,9 @@ mod tests {
     use std::sync::Arc;
     use tasty_settings::PluginSettingValue;
 
-    fn engine() -> crate::runtime::engine_session::EngineSession {
+    fn engine() -> crate::runtime::engine::engine_session::EngineSession {
         let waker: tasty_terminal::Waker = std::sync::Arc::new(|| {});
-        crate::runtime::engine_session::EngineSession::new(80, 24, waker).expect("engine")
+        crate::runtime::engine::engine_session::EngineSession::new(80, 24, waker).expect("engine")
     }
 
     fn plugin_caller(plugin_id: &str) -> CallerContext {

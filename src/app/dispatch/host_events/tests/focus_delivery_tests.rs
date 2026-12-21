@@ -2,7 +2,7 @@
 //! `surface::emit_focused`를 지나 `surface.*`를 구독한 플러그인에 어떤 키와 payload로 가는지 본다.
 
 use crate::adapters::ui::popup::PopupScope;
-use crate::runtime::engine_session::EngineSession;
+use crate::runtime::engine::engine_session::EngineSession;
 use crate::state::{PendingHostEvent, RequestContext};
 
 const PLUGIN: &str = "com.example.focus";
@@ -81,13 +81,15 @@ fn subscribers_receive_unfocused_and_focused_around_a_popup() {
     let (mut state, mut session) = crate::state::tests::two_pane_fixture();
     session.install_surface_object(
         201,
-        Box::new(crate::runtime::egui_mesh_surface::EguiMeshSurface::new(
-            201,
-            "demo",
-            "com.example.demo".into(),
-            "Mesh".into(),
-            None,
-        )),
+        Box::new(
+            crate::runtime::surfaces::egui_mesh_surface::EguiMeshSurface::new(
+                201,
+                "demo",
+                "com.example.demo".into(),
+                "Mesh".into(),
+                None,
+            ),
+        ),
     );
     let (mut mgr, stub) = subscribed_manager();
     show(&mut state, &mut session);

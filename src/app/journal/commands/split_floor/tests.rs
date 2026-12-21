@@ -48,7 +48,10 @@ fn split(direction: SplitDirection) -> SplitSpec {
 
 /// pane 10 하나, 탭 100 에 surface 1000(`first`). `stacked` 이면 그 아래에 surface 1001(`second`)을
 /// 0.5 로 쌓는다.
-fn session(first: &str, stacked: Option<&str>) -> crate::runtime::engine_session::EngineSession {
+fn session(
+    first: &str,
+    stacked: Option<&str>,
+) -> crate::runtime::engine::engine_session::EngineSession {
     let mut events = vec![
         E::CategoryCreated {
             id: 0,

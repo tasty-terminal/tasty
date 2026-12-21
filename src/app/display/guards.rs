@@ -1,4 +1,4 @@
-use crate::runtime::engine_session::EnginePersistence;
+use crate::runtime::engine::engine_session::EnginePersistence;
 
 pub(crate) const SINGLE_WORKSPACE: &str = "a display window holds exactly one workspace";
 

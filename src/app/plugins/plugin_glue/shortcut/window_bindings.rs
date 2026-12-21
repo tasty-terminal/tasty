@@ -2,13 +2,13 @@
 
 use crate::adapters::ui::input::key_level::{BindingMatches, BindingSite, KeyLevel, PathLevels};
 use crate::adapters::ui::popup::PopupScope;
-use crate::adapters::ui::popup::focus::PopupNode;
+use crate::adapters::ui::popup::key_input::focus::PopupNode;
 use crate::input::tree::KeyPath;
 use crate::plugin::{PluginManager, manifest::ToolAction};
 use crate::plugin_bridge::key_dispatch;
-use crate::runtime::{engine_access::EngineMut, engine_read::EngineRead};
+use crate::runtime::{engine::engine_access::EngineMut, engine::engine_read::EngineRead};
 use crate::state::{
-    MainViewState, attach_pending::deferred::InvokedNotice, command_target::CommandTarget,
+    MainViewState, attach_pending::deferred::InvokedNotice, focusing::command_target::CommandTarget,
 };
 use winit::keyboard::{Key, ModifiersState};
 
@@ -199,12 +199,12 @@ impl WindowPluginBindings {
     ) -> bool {
         let Some(command) = command else { return false };
         if let Some(action) = command.action {
-            let item = crate::adapters::ui::tools_menu::command_item(
+            let item = crate::adapters::ui::menus::tools_menu::command_item(
                 &command.notice.plugin_id,
                 &command.notice.command_id,
                 action,
             );
-            let result = crate::adapters::ui::tools_menu::run_tool(
+            let result = crate::adapters::ui::menus::tools_menu::run_tool(
                 state,
                 engine,
                 &item,

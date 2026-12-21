@@ -25,7 +25,7 @@ impl App {
                     .workspace_at(view.state.active_workspace_index(&engine))
                     .map(|workspace| workspace.id);
                 captures.push(
-                    crate::runtime::journal_product::view_record::StoredView::capture(
+                    crate::runtime::journaling::journal_product::view_record::StoredView::capture(
                         binding.clone(),
                         &engine,
                         active,
@@ -42,7 +42,7 @@ impl App {
                     .workspace_at(state.active_workspace_index(&engine))
                     .map(|workspace| workspace.id);
                 captures.push(
-                    crate::runtime::journal_product::view_record::StoredView::capture(
+                    crate::runtime::journaling::journal_product::view_record::StoredView::capture(
                         binding.clone(),
                         &engine,
                         active,
@@ -81,7 +81,7 @@ impl App {
 /// engine 하나의 저장 예약 시각. 저장 자격은 슬롯이 아니라 영속 레이아웃 stream(슬롯이나 디스플레이)이다.
 pub(crate) fn layout_dirty_since(
     restore_layout: bool,
-    persistence: &crate::runtime::engine_session::EnginePersistence,
+    persistence: &crate::runtime::engine::engine_session::EnginePersistence,
 ) -> Option<std::time::Instant> {
     schedulable_dirty_since(
         restore_layout,
@@ -135,18 +135,18 @@ mod schedulable_dirty_tests {
     #[test]
     fn display_save_eligibility_follows_stream() {
         use super::layout_dirty_since;
-        let mut headless = crate::runtime::engine_session::EnginePersistence::new(None);
+        let mut headless = crate::runtime::engine::engine_session::EnginePersistence::new(None);
         headless.dirty.mark_dirty();
         assert_eq!(layout_dirty_since(true, &headless), None, "headless engine");
-        let mut display = crate::runtime::engine_session::EnginePersistence::new(None);
-        display.display = Some(crate::runtime::layout_stream::DisplayId(1));
+        let mut display = crate::runtime::engine::engine_session::EnginePersistence::new(None);
+        display.display = Some(crate::runtime::journaling::layout_stream::DisplayId(1));
         display.dirty.mark_dirty();
         assert!(
             layout_dirty_since(true, &display).is_some(),
             "a display layout has no slot but still saves"
         );
         assert_eq!(layout_dirty_since(false, &display), None);
-        let mut main = crate::runtime::engine_session::EnginePersistence::new(Some(2));
+        let mut main = crate::runtime::engine::engine_session::EnginePersistence::new(Some(2));
         main.dirty.mark_dirty();
         assert!(layout_dirty_since(true, &main).is_some());
     }

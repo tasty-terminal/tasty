@@ -226,14 +226,14 @@ pub enum PendingHostEvent {
     },
     #[cfg(feature = "gui")]
     FileStepRequested {
-        target: crate::runtime::surface_binding::SurfaceBinding,
+        target: crate::runtime::surfaces::surface_binding::SurfaceBinding,
         kind: String,
         forward: bool,
     },
     /// 사용자가 surface 에 보낸 새로고침 요청. 전달 직전에 같은 세대·kind 인지 다시 확인한다.
     #[cfg(feature = "gui")]
     SurfaceRefreshRequested {
-        target: crate::runtime::surface_binding::SurfaceBinding,
+        target: crate::runtime::surfaces::surface_binding::SurfaceBinding,
         kind: String,
         /// `shortcut` 또는 `palette`.
         trigger: &'static str,
@@ -241,7 +241,7 @@ pub enum PendingHostEvent {
     /// 사용자가 플러그인 surface 에 보낸 확대 요청. 전달 규칙은 새로고침 요청과 같다.
     #[cfg(feature = "gui")]
     SurfaceZoomRequested {
-        target: crate::runtime::surface_binding::SurfaceBinding,
+        target: crate::runtime::surfaces::surface_binding::SurfaceBinding,
         kind: String,
         /// `in`, `out`, `reset` 중 하나.
         change: &'static str,
@@ -255,8 +255,8 @@ pub enum PendingHostEvent {
 /// 새로고침·확대 요청 대상이 키를 누른 시점의 세대·kind 그대로인가. 닫기·변환·재생성 뒤에는 거짓이다.
 #[cfg(feature = "gui")]
 pub(crate) fn refresh_target_current(
-    engine: &crate::runtime::engine_access::EngineRef<'_>,
-    target: &crate::runtime::surface_binding::SurfaceBinding,
+    engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
+    target: &crate::runtime::surfaces::surface_binding::SurfaceBinding,
     kind: &str,
 ) -> bool {
     target.current(engine)

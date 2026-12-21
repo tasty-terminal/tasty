@@ -9,7 +9,7 @@ fn scene(
     surface_scoped: bool,
 ) -> (
     crate::state::MainViewState,
-    crate::runtime::engine_session::EngineSession,
+    crate::runtime::engine::engine_session::EngineSession,
 ) {
     scene_on(crate::state::tests::test_mirror_state(), surface_scoped)
 }
@@ -18,12 +18,12 @@ fn scene(
 fn scene_on(
     (mut state, mut session): (
         crate::state::MainViewState,
-        crate::runtime::engine_session::EngineSession,
+        crate::runtime::engine::engine_session::EngineSession,
     ),
     surface_scoped: bool,
 ) -> (
     crate::state::MainViewState,
-    crate::runtime::engine_session::EngineSession,
+    crate::runtime::engine::engine_session::EngineSession,
 ) {
     if surface_scoped {
         state
@@ -38,7 +38,7 @@ fn scene_on(
     }))
     .expect("kind decl");
     assert!(
-        crate::runtime::surface_registry::egui_mesh::register_egui_mesh_kind(
+        crate::runtime::surfaces::surface_registry::egui_mesh::register_egui_mesh_kind(
             &session.borrow_mut().runtime.surface_registry,
             PLUGIN,
             &decl,
@@ -80,7 +80,7 @@ fn draft_request_opens_on_the_created_surface(surface_scoped: bool) {
     assert!(state.pending_popup_opens.is_empty());
     assert_eq!(state.attach_pending.deferred.waiting_for(pending), 1);
     crate::state::attach_pending::deferred::settle_first_created(&mut state, &read, anchor);
-    let notices = crate::adapters::ui::tools_menu::run_deferred_tools(&mut state, &read);
+    let notices = crate::adapters::ui::menus::tools_menu::run_deferred_tools(&mut state, &read);
     assert!(notices.is_empty());
     assert_eq!(state.pending_popup_opens.len(), 1);
     let open = &state.pending_popup_opens[0];
@@ -117,7 +117,9 @@ fn a_draft_request_is_dropped_when_the_creation_fails() {
     state.attach_pending.result(&epoch, 0, None, false);
     state.attach_pending.retain(&read);
     assert_eq!(state.attach_pending.deferred.waiting_for(pending), 0);
-    assert!(crate::adapters::ui::tools_menu::run_deferred_tools(&mut state, &read).is_empty());
+    assert!(
+        crate::adapters::ui::menus::tools_menu::run_deferred_tools(&mut state, &read).is_empty()
+    );
     assert!(state.pending_popup_opens.is_empty());
 }
 

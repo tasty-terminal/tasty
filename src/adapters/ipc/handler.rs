@@ -52,7 +52,7 @@ pub(crate) use pipeline::deferred::{Accepted, Handled, ReplyTo};
 pub(crate) use pipeline::gate::check_request;
 pub(crate) use terminals::terminal_input::refuse_outside_plugin_start;
 
-use crate::runtime::engine_access::EngineMut;
+use crate::runtime::engine::engine_access::EngineMut;
 use std::borrow::Cow;
 
 use serde_json::json;
@@ -382,7 +382,7 @@ fn should_rate_limit(caller: &CallerContext, method: &str) -> bool {
 #[cfg(feature = "gui")]
 pub(crate) fn display_plugin_rss_anomalies(
     state: &mut RequestContext,
-    engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+    engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>,
     anomalies: &[tasty_telemetry::Anomaly],
 ) {
     let mut scope = crate::ipc::request_scope::GateScope::capture(state, engine);
@@ -402,7 +402,7 @@ pub(crate) fn display_plugin_rss_anomalies(
 /// 대상이 없거나 파라미터가 잘못되면 실제 핸들러가 오류를 반환하도록 넘긴다.
 /// 대상을 생략한 preset.apply는 적용 코드와 같게 이 창의 활성 workspace를 대상으로 본다.
 pub(crate) fn hard_occupied_structural_guard(
-    engine: &crate::runtime::engine_access::EngineRef<'_>,
+    engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
     active_ws_idx: usize,
     method: &str,
     params: &serde_json::Value,
@@ -518,7 +518,7 @@ pub(crate) fn hard_occupied_denial(ws_id: u32, id: &serde_json::Value) -> JsonRp
 /// spawn은 holder가 forward하는 구조 변경에 포함되지 않아 이 위치에서 거절해도 된다.
 /// 나머지 mirror 구조 변경은 원격 전달을 허용하므로 mirror 검사를 공통 라우터에 넣지 않는다(docs/dev-guide/attach-behavior.md).
 pub(crate) fn spawn_target_guard(
-    engine: &crate::runtime::engine_access::EngineRef<'_>,
+    engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
     pane_id: u32,
     id: &serde_json::Value,
 ) -> Option<JsonRpcResponse> {
@@ -1393,7 +1393,7 @@ pub(crate) fn surface_id_param(params: &serde_json::Value) -> Result<u32, String
         Some(raw) => raw,
         None => return Err("missing 'surface_id'".to_owned()),
     };
-    if !crate::runtime::terminal_store::is_surface_id_space(raw) {
+    if !crate::runtime::terminals::terminal_store::is_surface_id_space(raw) {
         return Err(format!(
             "'surface_id' {raw} is inside the headless PTY id space"
         ));
@@ -1420,7 +1420,7 @@ pub(crate) fn caller_surface_id(params: &serde_json::Value) -> Option<u32> {
 /// 서버 capability는 창별로 재사용하는 system_info_fields가 아닌 이 응답에만 추가한다.
 fn handle_system_info(
     window: &dyn IpcWindow,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     id: serde_json::Value,
 ) -> JsonRpcResponse {
     let mut info = system_info_fields(engine, window.active_workspace_index(engine));
@@ -1448,9 +1448,9 @@ pub(crate) fn host_capabilities() -> serde_json::Value {
 pub(crate) fn window_info_fields(
     window: winit::window::WindowId,
     focused: bool,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     active: usize,
-    display: Option<crate::runtime::layout_stream::DisplayId>,
+    display: Option<crate::runtime::journaling::layout_stream::DisplayId>,
 ) -> serde_json::Value {
     let mut info = system_info_fields(engine, active);
     info["kind"] = json!(crate::view::main::role::WindowRole::for_display(display).as_str());
@@ -1465,7 +1465,7 @@ pub(crate) fn window_info_fields(
 /// its workspace IDs so an observation never silently looks like a global count.
 /// window.list reuses the same fields beside the OS window ID.
 pub(crate) fn system_info_fields(
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     active_workspace: usize,
 ) -> serde_json::Value {
     json!(tasty_ipc::stream::rpc::SystemInfo {
@@ -1481,7 +1481,7 @@ pub(crate) fn system_info_fields(
 
 fn handle_tree(
     window: &dyn IpcWindow,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     id: serde_json::Value,
     params: &serde_json::Value,
 ) -> JsonRpcResponse {
@@ -1509,7 +1509,7 @@ fn handle_tree(
 pub(crate) fn build_engine_tree(
     presentation: &dyn crate::model::StructurePresentation,
     active_workspace: usize,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
 ) -> Vec<serde_json::Value> {
     engine
         .workspaces()
@@ -1542,7 +1542,7 @@ pub(crate) fn build_engine_tree(
 }
 
 fn handle_is_typing(
-    engine: &crate::runtime::engine_access::EngineRef<'_>,
+    engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
     id: serde_json::Value,
     params: &serde_json::Value,
 ) -> JsonRpcResponse {
@@ -1594,7 +1594,7 @@ fn handle_send_wait_idle(
 #[cfg(test)]
 mod require_surface_id_tests {
     use super::require_surface_id;
-    use crate::runtime::terminal_store::PTY_ID_BASE;
+    use crate::runtime::terminals::terminal_store::PTY_ID_BASE;
     use serde_json::json;
 
     #[test]

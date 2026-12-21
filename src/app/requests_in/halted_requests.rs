@@ -1,7 +1,7 @@
 //! 구조 저널이 중단된 뒤 원격 client가 새로 보낸 요청. 실행하지 않고 거절만 보낸다. GUI와 헤드리스가 함께 쓴다.
 use crate::app::App;
 use crate::remote::server;
-use crate::runtime::engine_access::EngineMut;
+use crate::runtime::engine::engine_access::EngineMut;
 use tasty_ipc::explorer_op::{ExplorerOpMsg, RefusedOp};
 use tasty_ipc::html_transfer::HtmlRequest;
 use tasty_ipc::stream_hub::{

@@ -7,7 +7,7 @@ use tasty_event_store::{
 };
 
 use super::common::{commit_events, db_path, new_event, open, scenario, stream};
-use crate::runtime::journal::{
+use crate::runtime::journaling::journal::{
     JournalError, engine_stream, full_replay, load, load_all, save_snapshot,
 };
 

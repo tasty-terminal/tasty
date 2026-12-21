@@ -2,7 +2,7 @@
 
 use crate::app::App;
 use crate::plugin::PluginManager;
-use crate::runtime::engine_access::EngineRef;
+use crate::runtime::engine::engine_access::EngineRef;
 use crate::state::MainViewState;
 
 impl App {
@@ -67,7 +67,7 @@ pub(crate) fn plugin_surface_owner_in(engine: &EngineRef<'_>, surface_id: u32) -
     if let Some(rs) = any.downcast_ref::<crate::plugin_bridge::remote_surface::RemoteSurface>() {
         return Some(rs.plugin_id.clone());
     }
-    any.downcast_ref::<crate::runtime::egui_mesh_surface::EguiMeshSurface>()
+    any.downcast_ref::<crate::runtime::surfaces::egui_mesh_surface::EguiMeshSurface>()
         .map(|ms| ms.plugin_id.clone())
 }
 

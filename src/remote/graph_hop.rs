@@ -196,7 +196,7 @@ pub(crate) fn missing(peer: Peer, id: u64) {
     state().router.answer(peer, id, Err(Gap::Gone));
 }
 pub(crate) fn answer(
-    engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+    engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>,
     peer: Peer,
     id: u64,
     query: &Query,

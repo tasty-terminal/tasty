@@ -15,7 +15,7 @@ use tasty_ipc::stream_hub::{PushResult, StreamHub};
 /// 구독이 dirty이면 context를 보내고, 전송하지 않은 프레임이 있으면 client에 전달한다.
 /// 두 조건은 독립적으로 확인한다. 창이 있는 engine에는 사용하지 않는다.
 pub(crate) fn forward_mesh_frames_for_engine(
-    engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+    engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>,
     mgr: &PluginManager,
     stream_hub: &StreamHub,
 ) {
@@ -30,7 +30,7 @@ pub(crate) fn forward_mesh_frames_for_engine(
         let Some(ms) = engine.surface_object(sid).and_then(|surface| {
             surface
                 .as_any()
-                .downcast_ref::<crate::runtime::egui_mesh_surface::EguiMeshSurface>()
+                .downcast_ref::<crate::runtime::surfaces::egui_mesh_surface::EguiMeshSurface>()
         }) else {
             engine.remote.host.mesh_mirror.remove(sid);
             continue;
@@ -93,7 +93,7 @@ pub(crate) fn forward_mesh_frames_for_engine(
 
 /// 이미 만들어진 새 프레임을 attach client에 전달한다. context는 보내지 않는다.
 pub(crate) fn relay_mesh_frame_if_new(
-    engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+    engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>,
     mgr: &PluginManager,
     stream_hub: &StreamHub,
     sid: u32,
@@ -120,7 +120,7 @@ pub(crate) fn relay_mesh_frame_if_new(
         .surface_object(sid)
         .and_then(|s| {
             s.as_any()
-                .downcast_ref::<crate::runtime::egui_mesh_surface::EguiMeshSurface>()
+                .downcast_ref::<crate::runtime::surfaces::egui_mesh_surface::EguiMeshSurface>()
         })
         .map(|s| s.plugin_id.clone());
     engine.remote.host.mesh_mirror.offer_edits(
@@ -226,7 +226,7 @@ pub(crate) fn relay_mesh_frame_if_new(
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::runtime::egui_mesh_surface::EguiMeshSurface;
+    use crate::runtime::surfaces::egui_mesh_surface::EguiMeshSurface;
     use std::sync::Arc;
     use tasty_terminal::waker_factory::NoopWakerFactory;
 
@@ -234,7 +234,7 @@ pub(crate) mod tests {
     pub(crate) fn make_parked_engine(
         client_id: AttachClientId,
         hub: &StreamHub,
-    ) -> (crate::runtime::engine_session::EngineSession, u32) {
+    ) -> (crate::runtime::engine::engine_session::EngineSession, u32) {
         use tasty_core::{DomainEvent as E, SurfaceSpec};
         let surface_id = client_id;
         let model = crate::state::tests::test_model(vec![
@@ -264,7 +264,7 @@ pub(crate) mod tests {
         ]);
         let (_, mut engine_session) = crate::state::tests::test_state_from_model(model);
         let mut engine = engine_session.borrow_mut();
-        crate::runtime::surface_registry::egui_mesh::register_test_mesh_owner(
+        crate::runtime::surfaces::surface_registry::egui_mesh::register_test_mesh_owner(
             &engine.runtime.surface_registry,
             "com.example.demo",
         );
@@ -312,7 +312,7 @@ pub(crate) mod tests {
         let stream_hub = StreamHub::new();
         let _receivers = [stream_hub.register(101), stream_hub.register(202)];
 
-        let mut parked: Vec<(crate::runtime::engine_session::EngineSession, u32)> = vec![
+        let mut parked: Vec<(crate::runtime::engine::engine_session::EngineSession, u32)> = vec![
             make_parked_engine(101, &stream_hub),
             make_parked_engine(202, &stream_hub),
         ];

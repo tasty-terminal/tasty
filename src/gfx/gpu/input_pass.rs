@@ -3,8 +3,8 @@
 //! 같다. 패스 입력 꺼내기(끊은 자리에서 나누고 편집 보류에 알린 뒤 도착한 붙여넣기를 합치기)와 egui 실행은 주체가 한다.
 //! 몫을 여닫는 창 상태는 `InputPassState`다.
 
-use crate::adapters::ui::fullscreen::StageId;
-use crate::adapters::ui::popup::frame_keys::InputCuts;
+use crate::adapters::ui::overlays::fullscreen::StageId;
+use crate::adapters::ui::popup::key_input::frame_keys::InputCuts;
 use crate::gfx::gpu::text_selection::HeldPastes;
 use crate::state::MainViewState;
 
@@ -109,8 +109,8 @@ impl InputPassState for MainViewState {
     /// 노드가 받는다. 닫힌 팝업에 묶인 몫은 어느 팝업이었는지와 관계없이 어디에서도 처리하지 않는다.
     fn keys_leave_focus(&self) -> bool {
         self.popups.frame_key_owner_closed()
-            || matches!(self.segment_focus, Some(crate::state::focus_node::FocusNode::Popup(node))
-                if crate::adapters::ui::menu_keys::is_menu(&self.popups, node))
+            || matches!(self.segment_focus, Some(crate::state::focusing::focus_node::FocusNode::Popup(node))
+                if crate::adapters::ui::menus::menu_keys::is_menu(&self.popups, node))
     }
 
     fn fullscreen_stage_id(&self) -> Option<StageId> {
@@ -184,7 +184,7 @@ fn take_navigation(
                 ..
             }
         );
-        let navigation = navigation || (scoped_tab && matches!(event, egui::Event::Key { key: Tab, modifiers, .. } if crate::state::surface_tab::plain_tab(*modifiers)));
+        let navigation = navigation || (scoped_tab && matches!(event, egui::Event::Key { key: Tab, modifiers, .. } if crate::state::focusing::surface_tab::plain_tab(*modifiers)));
         if navigation {
             held.push((index, event.clone()));
         }

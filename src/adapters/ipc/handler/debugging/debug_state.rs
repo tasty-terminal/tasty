@@ -41,7 +41,7 @@ pub(in super::super) fn handle_ui_state(
     let host_popup_focused = false;
     #[cfg(feature = "gui")]
     let restore_notice_focused =
-        crate::adapters::ui::restore_notice::has_keyboard_focus(&state.popups);
+        crate::adapters::ui::notices::restore_notice::has_keyboard_focus(&state.popups);
     #[cfg(not(feature = "gui"))]
     let restore_notice_focused = false;
 
@@ -137,7 +137,7 @@ pub(in super::super) fn handle_ui_state(
 pub(in super::super) fn handle_debug_settings_apply(
     core: &crate::app::services::AppServices,
     state: &mut RequestContext,
-    engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+    engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>,
     id: serde_json::Value,
     params: &serde_json::Value,
 ) -> JsonRpcResponse {

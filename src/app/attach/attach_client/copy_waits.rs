@@ -85,7 +85,7 @@ impl App {
                 );
             }
         };
-        let here = |engine: &crate::runtime::engine_access::EngineMut<'_>| -> Vec<u32> {
+        let here = |engine: &crate::runtime::engine::engine_access::EngineMut<'_>| -> Vec<u32> {
             failures
                 .iter()
                 .copied()
@@ -153,7 +153,7 @@ impl App {
     /// 창 engine에 있는 진행 중 복사를 workspace별 대기로 모은다.
     pub(super) fn attach_copy_waits(
         copies: &crate::remote::copy_progress::CopyProgress,
-        engine: &crate::runtime::engine_access::EngineMut<'_>,
+        engine: &crate::runtime::engine::engine_access::EngineMut<'_>,
     ) -> HashMap<u32, Vec<Wait>> {
         let mut waits: HashMap<u32, Vec<Wait>> = HashMap::new();
         for (surface, since) in copies.waits() {

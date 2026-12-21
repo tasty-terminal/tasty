@@ -232,7 +232,7 @@ fn the_settings_escape_goes_to_the_focused_of_conflict_and_chooser() {
 // ── 별도 창 키 주인(W1). 시험은 창 `render`처럼 직전 패스 뒤 포커스 기록으로 값을 정해 패스마다 넣는다. ──
 
 use crate::adapters::ui::popup::PopupInstanceId;
-use crate::adapters::ui::popup::window_keys::{WindowFocusRecord, focusable_at_text};
+use crate::adapters::ui::popup::key_input::window_keys::{WindowFocusRecord, focusable_at_text};
 
 fn key_event(key: egui::Key, modifiers: egui::Modifiers) -> egui::Event {
     egui::Event::Key {
@@ -1622,12 +1622,14 @@ fn escape_and_a_confirm_click_in_one_pass_cancel_the_chooser() {
 /// 키 주인 충돌 질문에 `held` 를 붙인 `key` 한 패스와 빈 패스를 넣는다. (적용됐는지, 열린 채인지, 대기가 남았는지).
 fn conflict_after_key(
     key: egui::Key,
-    held: Option<crate::adapters::ui::popup::window_input_test_support::Held>,
+    held: Option<crate::adapters::ui::popup::key_input::window_input_test_support::Held>,
 ) -> (bool, bool, bool) {
     let (mut p, mut st) = conflicting_panel();
     let ctx = egui::Context::default();
     let (combo, _) = conflict_shown(&ctx, &mut p, &mut st);
-    let press = crate::adapters::ui::popup::window_input_test_support::held_press(&ctx, key, held);
+    let press = crate::adapters::ui::popup::key_input::window_input_test_support::held_press(
+        &ctx, key, held,
+    );
     drop(panel_pass(&ctx, &mut p, &mut st, keys_input(vec![press])));
     drop(panel_pass(&ctx, &mut p, &mut st, screen_input()));
     (
@@ -1658,7 +1660,7 @@ fn bare_enter_y_and_n_answer_the_conflict() {
 /// 그대로다.
 #[test]
 fn modified_enter_y_and_n_are_ignored_by_the_conflict() {
-    use crate::adapters::ui::popup::window_input_test_support::Held;
+    use crate::adapters::ui::popup::key_input::window_input_test_support::Held;
     for held in Held::ALL {
         for key in [egui::Key::Enter, egui::Key::Y, egui::Key::N] {
             assert_eq!(
@@ -1691,7 +1693,7 @@ fn chooser_pass(
             owned |= owns_keys;
             // 제품(`settings::ui`)과 같이 숨은 경로 메뉴를 선택기 인스턴스의 자식 팝업으로 보고한다.
             let drawn = chooser.draw(ui, &th, &mut cx.keys);
-            crate::adapters::ui::popup::file_picker::report_hidden_crumbs_menu(
+            crate::adapters::ui::popup::kinds::file_picker::report_hidden_crumbs_menu(
                 ui,
                 cx.instance,
                 drawn.child_menu,
@@ -1708,7 +1710,7 @@ fn chooser_pass(
 /// 주인이고, 누른 위젯이 이름 입력칸이며, 패스 끝 egui 포커스가 그 입력칸에 남는다. 뗀 다음 패스에도 그대로다.
 #[test]
 fn a_press_on_the_save_name_keeps_its_focus() {
-    use crate::adapters::ui::popup::window_input_test_support::click_widget_at;
+    use crate::adapters::ui::popup::key_input::window_input_test_support::click_widget_at;
     let mut st = SettingsUiState::new();
     st.open_file_chooser(
         CONSUMER,
@@ -1811,7 +1813,7 @@ fn chooser_with_a_crumb_focused_by(
     outside: &mut dyn FnMut(&mut egui::Ui),
     reverse: bool,
 ) -> (tempfile::TempDir, egui::Id) {
-    use crate::adapters::ui::popup::window_input_test_support::{
+    use crate::adapters::ui::popup::key_input::window_input_test_support::{
         click_widget_at, painted_at, painted_texts,
     };
     let root = tempfile::tempdir().expect("임시 폴더");

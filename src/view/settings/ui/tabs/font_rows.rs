@@ -7,10 +7,10 @@ use tasty_type_appearance::theme::Theme;
 use tasty_type_geometry::length::LogicalPx;
 use tasty_ui_widgets::{FieldErrorLine, Input, field_error_state};
 
-use crate::adapters::ui::font_judge::{
+use crate::adapters::ui::fonts::font_judge::{
     FontLookup, FontOrigin, FontRenderer, FontVerdict, judge_font,
 };
-use crate::adapters::ui::font_registry::RejectedFont;
+use crate::adapters::ui::fonts::font_registry::RejectedFont;
 use crate::i18n::t;
 use crate::settings::{AppearanceSettings, EffectiveFont};
 
@@ -85,7 +85,7 @@ impl PreviewFonts {
         if self.is_loaded(slot_name, eff) {
             return egui::FontFamily::Name(slot_name.into());
         }
-        let build = crate::adapters::ui::font_registry::build_font_definitions(
+        let build = crate::adapters::ui::fonts::font_registry::build_font_definitions(
             appearance,
             Some((slot_name, eff)),
         );

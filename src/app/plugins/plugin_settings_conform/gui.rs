@@ -9,7 +9,7 @@ use crate::app::App;
 use crate::app::journal::JournalApplication;
 use crate::app::services::AppServices;
 use crate::plugin::PluginManager;
-use crate::runtime::engine_session::EngineSession;
+use crate::runtime::engine::engine_session::EngineSession;
 use crate::view::ui::View as _;
 
 impl App {

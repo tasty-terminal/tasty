@@ -2,7 +2,7 @@
 //! 있는 최고 모드(ceiling)를 정한다. 계약은 docs/design/systems/webview.md 의 "창 단위 오버레이 host" 절과
 //! docs/dev-guide/gpu-rendering.md 의 "WebView 오버레이 pass" 절이다.
 
-use crate::state::webview_overlay::OverlayMode;
+use crate::state::pointer::webview_overlay::OverlayMode;
 use crate::webview::overlay_host::{HostComposite, OverlayHostError, OverlayNativeHost};
 
 /// 오버레이 표면과 그 host. `surface` 를 먼저 선언해 host 보다 먼저 drop 한다. host 가 보유한 부모 창

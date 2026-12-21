@@ -13,7 +13,7 @@ use super::resources::{markdown_content_failure, push_markdown_content_result};
 use super::wire::send_control_frame;
 use crate::app::App;
 use crate::ipc::stream::{AttachRequest, InheritCwd, StreamControl, StreamTag, StructuralOp};
-use crate::runtime::engine_session::EngineId;
+use crate::runtime::engine::engine_session::EngineId;
 use crate::state::attach_pending::QueryConsumer;
 use std::collections::HashMap;
 use tasty_remote::client_session::{AttachClientSession, SessionState, SharedFrameSender};
@@ -485,7 +485,7 @@ impl App {
 /// A worker result may use only the engine, mapping and connection that accepted its request.
 #[derive(Clone)]
 pub(crate) struct RemoteTarget {
-    pub(crate) engine: crate::runtime::engine_session::EngineId,
+    pub(crate) engine: crate::runtime::engine::engine_session::EngineId,
     pub(crate) workspace: u32,
     pub(crate) surface: Option<(u32, u32, tasty_terminal::ResourceGeneration)>,
     pub(crate) sender: SharedFrameSender,

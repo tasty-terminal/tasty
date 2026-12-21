@@ -19,7 +19,7 @@ pub(crate) enum DeferredEvent {
 #[cfg(feature = "gui")]
 #[derive(Clone)]
 pub(crate) struct InputTarget {
-    engine: crate::runtime::engine_session::EngineId,
+    engine: crate::runtime::engine::engine_session::EngineId,
     surface: Option<u32>,
     resource: Option<tasty_terminal::ResourceGeneration>,
     remote: Option<crate::plugin_bridge::host_cmd::SurfaceBinding>,
@@ -641,7 +641,7 @@ impl crate::app::App {
             selection.dragging = false;
         }
         if main.presentation.ime_preedit.is_some() {
-            crate::view::main::ime::discard_native_preedit(main);
+            crate::view::main::keys::ime::discard_native_preedit(main);
         }
         main.end_composition_event();
         main.presentation.ime_preedit = None;

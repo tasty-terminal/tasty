@@ -1,6 +1,6 @@
 //! Workspace workflow reads are scoped to the holder at admission and again at delivery.
 use super::*;
-use crate::runtime::engine_access::EngineMut;
+use crate::runtime::engine::engine_access::EngineMut;
 use std::sync::Arc;
 use std::time::Duration;
 use tasty_ipc::graph_hop::WorkspaceWorkflow;

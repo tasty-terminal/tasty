@@ -1,6 +1,6 @@
 use crate::file::{format::FileFormatRegistry, handler::FileHandlerRegistry};
 use crate::hook_handler::registry::HookHandlerRegistry;
-use crate::runtime::registries::file_rules::FileRules;
+use crate::runtime::engine::registries::file_rules::FileRules;
 use std::sync::{Arc, Mutex};
 use tasty_utils::local_path::LocalPathExt as _;
 

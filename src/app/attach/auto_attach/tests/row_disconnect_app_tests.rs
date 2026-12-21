@@ -160,7 +160,7 @@ fn a_row_disconnected_while_first_connecting_shows_the_user_kind() {
         .find(|ws| ws.id == ROW)
         .expect("the row");
     assert_eq!(
-        crate::adapters::ui::popup::remote_row::wanted(&read, ws),
+        crate::adapters::ui::popup::kinds::remote_row::wanted(&read, ws),
         Some(false)
     );
     let copy = tasty_ui_widgets::remote_row_popup_copy(
@@ -639,7 +639,7 @@ fn popup_kind_of(app: &mut App, row: u32) -> tasty_ui_widgets::RemoteRowPopupKin
     let engine = app.saved_remote_row_engine(row).expect("the row engine");
     let session = app.engines.get(engine).expect("the row engine");
     let read = session.read();
-    crate::adapters::ui::popup::remote_row::popup_kind(
+    crate::adapters::ui::popup::kinds::remote_row::popup_kind(
         read.remote_row_state(row),
         read.remote_row_view(row),
         false,
@@ -888,8 +888,9 @@ fn removed_saved_rows(app: &App) -> Vec<u64> {
 
 /// 다른 곳에서 닫힌 행의 연결 팝업을 누른 것처럼 팝업이 고른 동작을 그 행 ID 로 보낸다.
 fn press_popup_button(app: &mut App, row: u32) -> crate::intent::SavedRowAction {
-    let action =
-        crate::adapters::ui::popup::remote_row::remote_row_popup_action(popup_kind_of(app, row));
+    let action = crate::adapters::ui::popup::kinds::remote_row::remote_row_popup_action(
+        popup_kind_of(app, row),
+    );
     assert!(app.take_saved_row_intent(&crate::intent::Intent::SavedRow {
         workspace_id: row,
         action,
@@ -909,7 +910,7 @@ fn closing_a_closed_row_from_its_popup(with_shape: bool) {
     let plain_kind = popup_kind_of(&mut app, PLAIN_ROW);
     assert_ne!(plain_kind, K::Closed);
     assert_eq!(
-        crate::adapters::ui::popup::remote_row::remote_row_popup_action(plain_kind),
+        crate::adapters::ui::popup::kinds::remote_row::remote_row_popup_action(plain_kind),
         A::Connect,
         "the same button of a plainly disconnected row connects"
     );

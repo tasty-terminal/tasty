@@ -6,7 +6,7 @@ use serde_json::json;
 use tasty_ipc::protocol::JsonRpcResponse;
 
 pub(crate) fn handle_surface_kinds(
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     id: serde_json::Value,
 ) -> JsonRpcResponse {
     let mut kinds: Vec<serde_json::Value> = engine

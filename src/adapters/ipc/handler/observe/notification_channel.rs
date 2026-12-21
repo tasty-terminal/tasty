@@ -1,6 +1,6 @@
 //! Notification acknowledgment uses the same source attention policy as the panel.
 use crate::notification::UnreadCounts;
-use crate::runtime::engine_access::EngineMut;
+use crate::runtime::engine::engine_access::EngineMut;
 use serde_json::{Value, json};
 use tasty_ipc::protocol::JsonRpcResponse;
 

@@ -9,7 +9,7 @@ use winit::keyboard::{Key, ModifiersState};
 
 use super::copy_paste::ExplorerAction;
 use crate::adapters::ui::surface::explorer::view::cursor::Step;
-use crate::runtime::engine_read::EngineRead;
+use crate::runtime::engine::engine_read::EngineRead;
 use crate::view::main::MainView;
 use crate::view::ui::View as _;
 
@@ -287,7 +287,7 @@ impl MainView {
         paths.sort();
         match action {
             ExplorerAction::Rename if paths.len() == 1 => {
-                crate::runtime::surface_binding::SurfaceBinding::capture(engine, sid)
+                crate::runtime::surfaces::surface_binding::SurfaceBinding::capture(engine, sid)
                     .is_some_and(|binding| self.explorer_menu_rename(engine, sid, &paths, binding))
             }
             ExplorerAction::Trash if !paths.is_empty() => {

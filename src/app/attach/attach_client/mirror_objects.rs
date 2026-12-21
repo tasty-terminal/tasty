@@ -19,7 +19,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::plugin_bridge::remote_surface::RemoteSurface;
-use crate::runtime::engine_access::EngineMut;
+use crate::runtime::engine::engine_access::EngineMut;
 use tasty_model::{PaneNode, Surface, SurfaceLeaf, Workspace};
 
 type Objects = Vec<Box<dyn Surface>>;

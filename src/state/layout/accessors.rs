@@ -1,7 +1,7 @@
 //! 활성 워크스페이스·pane·surface 접근. 워크스페이스가 없을 수 있는 호출자는 Option 또는 빈 목록 검사를 사용한다.
 
 #[cfg(feature = "gui")]
-use crate::runtime::engine_read::EngineRead;
+use crate::runtime::engine::engine_read::EngineRead;
 #[cfg(feature = "gui")]
 use tasty_terminal::Terminal;
 
@@ -265,7 +265,7 @@ impl RequestContext {
     #[cfg(feature = "gui")]
     pub(crate) fn switch_overlay(
         &self,
-    ) -> Option<crate::adapters::ui::switch_overlay::SwitchOverlayState> {
+    ) -> Option<crate::adapters::ui::overlays::switch_overlay::SwitchOverlayState> {
         self.switch_overlay
     }
 
@@ -281,7 +281,7 @@ impl RequestContext {
         alt: bool,
         option: bool,
     ) -> bool {
-        use crate::adapters::ui::switch_overlay::{
+        use crate::adapters::ui::overlays::switch_overlay::{
             SwitchOverlayState, SwitchTarget, switch_target_for,
         };
         let next = switch_target_for(kb, ctrl, shift, alt, option)

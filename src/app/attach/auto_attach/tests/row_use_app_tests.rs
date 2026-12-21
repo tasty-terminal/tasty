@@ -1,7 +1,7 @@
 //! 행 판정을 실제 `App` 의 행 상태로 잰다. 새 프로세스에서 혼자 돈다(`test_rig`).
 
 use super::*;
-use crate::adapters::ui::popup::remote_row::popup_kind;
+use crate::adapters::ui::popup::kinds::remote_row::popup_kind;
 use crate::app::attach::attach_client::workspace_close::MirrorDisconnect;
 use crate::app::attach::auto_attach::test_rig::{ROW, app_with_saved_row, event_loop};
 use tasty_ui_widgets::{RemoteRowPopupKind, RemoteRowState};
@@ -418,7 +418,7 @@ fn park_and_reopen_while_installing(user: bool) {
     app.engines.attach_window(
         winit::window::WindowId::from(u64::MAX - 3),
         reopened,
-        crate::state::focus_node::WindowFocus::new(),
+        crate::state::focusing::focus_node::WindowFocus::new(),
     );
     assert_ne!(app.row_state_name(ROW), "connecting");
     // 다시 보이게 된 행을 막는 진행 중 표지가 없어, 보이게 된 프레임에 새 첫 연결로 간다.

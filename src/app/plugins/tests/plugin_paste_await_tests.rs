@@ -496,9 +496,9 @@ fn an_arrival_of_another_read_is_dropped() {
 /// debug 포인터 주입 하나(`action`).
 #[cfg(debug_assertions)]
 fn debug_pointer(
-    action: crate::view::main::debug_input::InjectPointer,
-) -> crate::view::main::debug_input::DebugInput {
-    crate::view::main::debug_input::DebugInput::Pointer {
+    action: crate::view::main::keys::debug_input::InjectPointer,
+) -> crate::view::main::keys::debug_input::DebugInput {
+    crate::view::main::keys::debug_input::DebugInput::Pointer {
         fx: 0.5,
         fy: 0.5,
         surface_id: None,
@@ -514,10 +514,12 @@ fn debug_pointer(
 fn a_debug_button_press_ends_a_paste_await() {
     let (mut mgr, mut holds, now) = (mgr(), PluginEditHolds::default(), Instant::now());
     await_paste(&mut holds, &mut mgr, true, false, now);
-    let press = debug_pointer(crate::view::main::debug_input::InjectPointer::Button {
-        button: winit::event::MouseButton::Left,
-        pressed: true,
-    });
+    let press = debug_pointer(
+        crate::view::main::keys::debug_input::InjectPointer::Button {
+            button: winit::event::MouseButton::Left,
+            pressed: true,
+        },
+    );
     assert!(holds.interrupt_await(window(), &press).is_some());
     assert!(holds.await_deadline().is_none(), "기다림이 남았다");
 }
@@ -528,7 +530,7 @@ fn a_debug_button_press_ends_a_paste_await() {
 fn a_debug_pointer_move_keeps_a_paste_await() {
     let (mut mgr, mut holds, now) = (mgr(), PluginEditHolds::default(), Instant::now());
     await_paste(&mut holds, &mut mgr, true, false, now);
-    let moved = debug_pointer(crate::view::main::debug_input::InjectPointer::Move);
+    let moved = debug_pointer(crate::view::main::keys::debug_input::InjectPointer::Move);
     assert!(holds.interrupt_await(window(), &moved).is_none());
     assert!(holds.await_deadline().is_some());
 }

@@ -16,7 +16,7 @@ use super::window_input::{
 use crate::adapters::ui::input::edit_key::EditKey;
 use crate::adapters::ui::input::key_level::PathLevels;
 use crate::adapters::ui::popup::PopupManager;
-use crate::adapters::ui::popup::window_segments::WindowReceiver;
+use crate::adapters::ui::popup::key_input::window_segments::WindowReceiver;
 use crate::double_tap::{DoubleTapDetector, DoubleTapKey};
 
 /// 별도 창의 GPU 와 팝업 관리자. 관리자가 없는 창(종료 확인)은 `None` 이고 노드는 창 위젯 하나다.
@@ -373,8 +373,8 @@ mod tests {
 
         /// 수식키 없는 키 누름 하나를 제품 단계(사건 입구 끊기·egui 적재·결속·창 자체 처리)로 넘긴다.
         fn key(&mut self, key: egui::Key) -> ViewAction {
-            use crate::adapters::ui::popup::frame_keys::Incoming;
-            use crate::view::main::input_segment::EguiPressSink;
+            use crate::adapters::ui::popup::key_input::frame_keys::Incoming;
+            use crate::view::main::keys::input_segment::EguiPressSink;
             let incoming = if key == egui::Key::Escape {
                 Incoming::Escape
             } else {
@@ -402,7 +402,7 @@ mod tests {
                 WindowKeyNode {
                     settle: move |w: &mut PopupWindow, key: &egui::Key| {
                         let ctx = w.h.ctx.clone();
-                        let key = crate::adapters::ui::popup::window_segments::WindowKey::Path {
+                        let key = crate::adapters::ui::popup::key_input::window_segments::WindowKey::Path {
                             key: crate::adapters::ui::input::key_route::RouteKey {
                                 key: Some(*key),
                                 modifiers: egui::Modifiers::NONE,
@@ -484,8 +484,8 @@ mod tests {
         /// Shift 누름·뗌 하나를 제품 단계(사건 입구 끊기·단계 4 수신 노드·단계 11 맨 앞 더블탭 자리·창 자체 처리)로
         /// 넘긴다. 수식키 단독 누름·뗌은 지금 경로로 남는 사건이다.
         fn shift(&mut self, pressed: bool) -> ViewAction {
-            use crate::adapters::ui::popup::frame_keys::Incoming;
-            use crate::adapters::ui::popup::window_segments::WindowKey;
+            use crate::adapters::ui::popup::key_input::frame_keys::Incoming;
+            use crate::adapters::ui::popup::key_input::window_segments::WindowKey;
             let mut steps = window_steps(
                 self,
                 None,
@@ -642,9 +642,9 @@ mod tests {
         /// 키 하나(`modifiers`, 창 자체 처리 바인딩에 맞으면 `own`)를 제품 단계(단계 4 → 적재 게이트 → egui 적재 →
         /// 결속 → 창 자체 처리)로 넘긴다.
         fn key(&mut self, key: egui::Key, modifiers: egui::Modifiers, own: bool) -> ViewAction {
-            use crate::adapters::ui::popup::frame_keys::Incoming;
-            use crate::adapters::ui::popup::window_segments::WindowKey;
-            use crate::view::main::input_segment::EguiPressSink;
+            use crate::adapters::ui::popup::key_input::frame_keys::Incoming;
+            use crate::adapters::ui::popup::key_input::window_segments::WindowKey;
+            use crate::view::main::keys::input_segment::EguiPressSink;
             let route = crate::adapters::ui::input::key_route::RouteKey {
                 key: Some(key),
                 modifiers,
@@ -731,7 +731,7 @@ mod tests {
         drop(window.key(egui::Key::Escape, egui::Modifiers::NONE, false));
         assert_eq!((window.loaded, window.own), (0, 0));
         assert!(
-            crate::view::main::input_segment::EguiPressSink::queued_events(&mut window.h)
+            crate::view::main::keys::input_segment::EguiPressSink::queued_events(&mut window.h)
                 .is_empty()
         );
     }
@@ -746,7 +746,7 @@ mod tests {
         drop(window.key(egui::Key::Escape, egui::Modifiers::NONE, false));
         assert_eq!((window.loaded, window.own), (0, 0));
         assert!(
-            crate::view::main::input_segment::EguiPressSink::queued_events(&mut window.h)
+            crate::view::main::keys::input_segment::EguiPressSink::queued_events(&mut window.h)
                 .is_empty()
         );
     }
@@ -845,8 +845,8 @@ mod tests {
         /// `window_edit_target`·`window_key_judgement` → egui 적재 → 창 자체 처리, 창이 그 Esc 를 바인딩으로 쓴다)로
         /// 넘긴다.
         fn escape(&mut self, replayed: Option<EditKey>) -> ViewAction {
-            use crate::adapters::ui::popup::frame_keys::Incoming;
-            use crate::adapters::ui::popup::window_segments::WindowKey;
+            use crate::adapters::ui::popup::key_input::frame_keys::Incoming;
+            use crate::adapters::ui::popup::key_input::window_segments::WindowKey;
             use crate::gfx::gpu::edit_keys::{
                 ClipText, EditKeyOwner, EguiKey, KeyCx, window_key_judgement,
             };

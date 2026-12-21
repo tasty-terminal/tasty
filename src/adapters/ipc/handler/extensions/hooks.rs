@@ -1,6 +1,6 @@
 use super::super::pipeline::params::require_u32;
 use super::super::pipeline::params::{self, p_try};
-use crate::runtime::engine_access::{EngineMut, EngineRef};
+use crate::runtime::engine::engine_access::{EngineMut, EngineRef};
 use serde_json::json;
 use tasty_hooks::HookEvent;
 

@@ -1,6 +1,6 @@
 //! A committed remote enqueue keeps its exact connection lease until the result is durable.
 use super::*;
-use crate::runtime::journal_product::EffectLease;
+use crate::runtime::journaling::journal_product::EffectLease;
 use tasty_core::{OperationId, OperationOutcome};
 
 pub(crate) struct Draft {
@@ -99,7 +99,7 @@ impl JournalApplication {
                 work,
             }) {
                 Ok(()) => {}
-                Err((crate::runtime::journal_product::SubmitError::Busy, request)) => {
+                Err((crate::runtime::journaling::journal_product::SubmitError::Busy, request)) => {
                     forward.queued = Some(request.work)
                 }
                 Err((error, _)) => {

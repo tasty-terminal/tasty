@@ -15,10 +15,10 @@
 use super::dispatch::{self, Flow, InputEvent, LayoutAccess, NodeCx, Outcome};
 use super::path::KeyPath;
 use crate::adapters::ui::input::key_level::KeyLevel;
-use crate::adapters::ui::popup::focus::PopupNode;
+use crate::adapters::ui::popup::key_input::focus::PopupNode;
 use crate::core::CoreState;
 use crate::state::MainViewState;
-use crate::state::focus_node::FocusNode;
+use crate::state::focusing::focus_node::FocusNode;
 use tasty_model::NodeKey;
 
 /// The deepest node under a pointer position, chosen by the read-only descent. Each layout variant

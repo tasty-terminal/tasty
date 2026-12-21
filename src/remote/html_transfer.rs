@@ -8,7 +8,7 @@ use crate::{
     model::Surface,
     plugin_bridge::remote_surface::RemoteSurface,
     remote::{html_files::Entry, transfer_spool::TransferOwner},
-    runtime::engine_access::{EngineMut, EngineRef},
+    runtime::engine::engine_access::{EngineMut, EngineRef},
 };
 use base64::Engine;
 use std::{

@@ -8,7 +8,7 @@ use crate::app::App;
 use crate::app::requests_in::ipc::IpcStep;
 use crate::ipc::protocol::JsonRpcResponse;
 use crate::ipc::server::{IpcCommand, send_response};
-use crate::view::main::debug_input::DebugInput;
+use crate::view::main::keys::debug_input::DebugInput;
 
 /// 요청의 편집 하나를 egui 이벤트로 만든다. 붙여넣기에는 비어 있지 않은 `text`가 있어야 한다.
 fn clipboard_event(op: &str, text: Option<&str>) -> Result<egui::Event, String> {

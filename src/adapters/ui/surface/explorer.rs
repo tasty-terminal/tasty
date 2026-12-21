@@ -26,7 +26,7 @@ use tasty_model::{ExplorerPanel, ExplorerViewMode, SortColumn, SortDir};
 use tasty_type_appearance::theme::Theme;
 use tasty_ui_widgets::{Table, TableSortDir, tree_row, tree_row_cut, tree_row_with_tail_fg};
 
-use crate::adapters::ui::icons::{self, Icon};
+use crate::adapters::ui::chrome::icons::{self, Icon};
 use crate::core::explorer_favorites as favorites;
 pub(crate) use crate::core::file_kind::is_image_ext;
 use crate::i18n::{t, t_fmt};

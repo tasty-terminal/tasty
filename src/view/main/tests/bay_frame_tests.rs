@@ -5,7 +5,7 @@ use crate::app::frame::frame_effect::{FrameEffect, GeometryEffect};
 use std::sync::Arc;
 use winit::event::{ElementState, MouseButton};
 
-fn paint(view: &mut MainView, read: &crate::runtime::engine_read::EngineRead<'_>) {
+fn paint(view: &mut MainView, read: &crate::runtime::engine::engine_read::EngineRead<'_>) {
     let base = &mut view.base;
     let native = base.gpu.begin_native_frame();
     let frame = base
@@ -54,7 +54,7 @@ fn bay_product_frame() {
         .unwrap()
     });
     let (state, mut session) = crate::state::tests::test_mirror_state();
-    session.runtime.settings.bars = ui::bars::sidebar_on("right");
+    session.runtime.settings.bars = ui::chrome::bars::sidebar_on("right");
     let mut view = MainView::new(gpu, state, window, events.create_proxy(), None);
     let engine = session.as_ref();
     let read = engine.read();
@@ -99,7 +99,7 @@ fn bay_product_frame() {
         .state
         .pending_regions(&read, view.compute_terminal_rect(), 1.0)[0]
         .0;
-    let pending = ui::tab_bar::pending_pane_tab_bar_layer(id.0);
+    let pending = ui::chrome::tab_bar::pending_pane_tab_bar_layer(id.0);
     let banner = view.state.banner_layer.expect("banner layer");
     // egui clears sublayer relations at the end of the pass.
     // Assert after submission so a failed check never unwinds through a live GPU frame.
@@ -121,7 +121,7 @@ fn bay_product_frame() {
     let point = egui::pos2(tab.right() - 2.0, tab.center().y);
     assert_eq!(
         ctx.layer_id_at(point),
-        Some(ui::sidebar::reopen::reopen_layer_id(1))
+        Some(ui::chrome::sidebar::reopen::reopen_layer_id(1))
     );
     view.cursor_position = Some(winit::dpi::PhysicalPosition::new(
         point.x as f64,

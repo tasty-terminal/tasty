@@ -3,11 +3,11 @@
 
 use super::structure;
 use super::structure_tests::resolved;
-use crate::adapters::ui::tools_menu::run_deferred_tools;
+use crate::adapters::ui::menus::tools_menu::run_deferred_tools;
 use crate::app::command::DomainIntent;
 use crate::intent::{Intent, StructureTarget};
 use crate::model::SplitDirection;
-use crate::runtime::engine_session::EngineSession;
+use crate::runtime::engine::engine_session::EngineSession;
 use crate::state::MainViewState;
 use crate::state::attach_pending::deferred::settle_first_created;
 
@@ -292,7 +292,7 @@ fn a_held_structure_command_of_a_failed_draft_is_dropped() {
 /// 다른 초안이 선택돼 있어도 대상을 직접 가리키는 입력(탭 바 새 탭 버튼)은 거절하지 않는다.
 #[test]
 fn a_command_on_an_explicit_target_is_not_held_by_a_selected_draft() {
-    use crate::adapters::ui::tab_bar::{TabBarAction, apply_tab_bar_actions};
+    use crate::adapters::ui::chrome::tab_bar::{TabBarAction, apply_tab_bar_actions};
     let (mut state, engine, anchor, id, _draft) = draft_scene(split_pane_op);
     let read = engine.read();
     let pane = read.find_pane_for_surface(anchor).expect("anchor pane");
@@ -312,7 +312,7 @@ fn a_command_on_an_explicit_target_is_not_held_by_a_selected_draft() {
 }
 
 fn open_surface_item() -> crate::plugin::tool_registry::ToolItem {
-    crate::adapters::ui::tools_menu::command_item(
+    crate::adapters::ui::menus::tools_menu::command_item(
         "com.example.viewer",
         "open",
         crate::plugin::manifest::ToolAction::OpenSurface {
@@ -347,7 +347,7 @@ fn opens_explorer_at(intent: &crate::intent::DispatchedIntent, pane: u32, source
 /// 초안이 대상이면 초안이 기댄 pane 에 지금 열고 cwd 원본은 초안 뒤 surface 다. 실행하므로 알린다.
 #[test]
 fn an_open_surface_command_for_a_draft_on_its_pane_opens_there_now() {
-    use crate::adapters::ui::tools_menu::{ToolRun, run_tool};
+    use crate::adapters::ui::menus::tools_menu::{ToolRun, run_tool};
     for op in [new_tab_op, split_surface_op] {
         let (mut state, engine, anchor, id, _draft) = draft_scene(op);
         let read = engine.read();
@@ -379,7 +379,7 @@ fn an_open_surface_command_for_a_draft_on_its_pane_opens_there_now() {
 /// 생성된 surface 의 pane 에 연다.
 #[test]
 fn an_open_surface_command_for_a_pane_draft_waits_and_notifies_when_run() {
-    use crate::adapters::ui::tools_menu::{ToolRun, run_tool};
+    use crate::adapters::ui::menus::tools_menu::{ToolRun, run_tool};
     let (mut state, engine, anchor, id, _draft) = draft_scene(split_pane_op);
     let read = engine.read();
     let pane = read.find_pane_for_surface(anchor).expect("anchor pane");
@@ -412,7 +412,7 @@ fn an_open_surface_command_for_a_pane_draft_waits_and_notifies_when_run() {
 /// 대상 초안이 이미 끝났으면 surface 열기는 실행하지도 알리지도 않는다. 팔레트가 Enter 뒤 늦게 실행해도 같다.
 #[test]
 fn an_open_surface_command_for_a_finished_draft_is_neither_run_nor_announced() {
-    use crate::adapters::ui::tools_menu::{ToolBlocked, run_tool};
+    use crate::adapters::ui::menus::tools_menu::{ToolBlocked, run_tool};
     let (mut state, engine, _anchor, id, _draft) = draft_scene(new_tab_op);
     let read = engine.read();
     let target = state.command_target(&read);
@@ -503,7 +503,7 @@ fn a_palette_open_surface_for_a_draft_keeps_the_cwd_source_chosen_at_enter() {
 fn a_selected_draft_keeps_its_pane_tab_and_surface_shortcuts() {
     use crate::adapters::ui::input::key_level::KeyLevel;
     use crate::adapters::ui::input::key_path::{allows, focus_path_levels, path_keybindings};
-    use crate::state::focus_node::FocusNode;
+    use crate::state::focusing::focus_node::FocusNode;
     use winit::keyboard::{Key, ModifiersState, SmolStr};
     let (mut state, engine) = crate::state::tests::test_mirror_state();
     let read = engine.read();

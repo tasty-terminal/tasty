@@ -730,7 +730,7 @@ mod tests {
     #[test]
     fn real_settings_rows_keep_text_focus_across_injected_frames() {
         use super::super::{draw_general_tab, draw_terminal_tab};
-        use crate::adapters::ui::popup::window_input_test_support::click_widget_at;
+        use crate::adapters::ui::popup::key_input::window_input_test_support::click_widget_at;
         use egui::{Event, RawInput, Rect, Shape};
         for (field, text) in [
             ("general", "50"),

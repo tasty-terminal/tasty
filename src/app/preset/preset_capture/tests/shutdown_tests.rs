@@ -38,9 +38,9 @@ pub(crate) fn run_case(
     let (sender, receiver) = mpsc::sync_channel(2);
     let completion = PresetCaptureCompletion {
         #[cfg(feature = "gui")]
-        engine: crate::runtime::engine_session::EngineId::for_test(),
+        engine: crate::runtime::engine::engine_session::EngineId::for_test(),
         #[cfg(feature = "gui")]
-        binding: crate::runtime::journal_product::EngineBinding {
+        binding: crate::runtime::journaling::journal_product::EngineBinding {
             journal_id: "shutdown-test".into(),
             stream: "shutdown-test".into(),
             incarnation: 1,

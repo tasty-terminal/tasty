@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 
 pub(super) fn drain(
     app: &mut crate::app::App,
-    session: &mut crate::runtime::engine_session::EngineSession,
+    session: &mut crate::runtime::engine::engine_session::EngineSession,
 ) {
     let started = Instant::now();
     let mut drain = crate::app::shutdown::writer_drain::WriterDrain::default();

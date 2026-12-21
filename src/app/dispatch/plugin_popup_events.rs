@@ -18,7 +18,7 @@ fn cancel_pickers(
     closed: &[(u64, tasty_plugin_protocol::PopupCloseReason)],
     keep_scope_orphans: bool,
 ) {
-    use crate::adapters::ui::popup::file_picker::{FILE_PICKER_POPUP_ID, instances};
+    use crate::adapters::ui::popup::kinds::file_picker::{FILE_PICKER_POPUP_ID, instances};
     let mut children = Vec::new();
     for entry in state.popups.entries_of_mut(FILE_PICKER_POPUP_ID) {
         if keep_scope_orphans && entry.layout_key().is_none() {
@@ -113,7 +113,7 @@ pub(crate) fn close_retired_window<'a>(
         mgr.as_deref_mut(),
     );
     for closed in retired.popups.take_closed_queue() {
-        crate::adapters::ui::popup::file_picker::instances::finish(retired, &closed);
+        crate::adapters::ui::popup::kinds::file_picker::instances::finish(retired, &closed);
     }
     for (outcome, requester) in crate::app::dispatch::file_picker::take_outcomes(retired) {
         if let Some(req) = requester {

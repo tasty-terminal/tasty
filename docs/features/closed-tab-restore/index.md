@@ -3,7 +3,7 @@
 - **Status**: Implemented
 - **주체**: 로컬 사용자 전용 (`restore_closed`, 기본 `Ctrl+Shift+T`)
 - **설계**: 없음. 사용자와 에이전트의 구분은 [포커스 정책](../../design/policies/focus.md)을 따른다.
-- **코드**: 닫기 입력과 원 대상 해석 `src/app/journal/commands/close.rs`, 불변 capture `src/runtime/journal_product/worker/capture.rs`, undo 구조 `crates/tasty-core/src/undo.rs`, 복원 준비 `src/app/journal/commands/assembly.rs`, 완료 후 사용자 선택 `src/app/journal/commands/view_completion.rs`.
+- **코드**: 닫기 입력과 원 대상 해석 `src/app/journal/commands/close.rs`, 불변 capture `src/runtime/journaling/journal_product/worker/capture.rs`, undo 구조 `crates/tasty-core/src/undo.rs`, 복원 준비 `src/app/journal/commands/assembly.rs`, 완료 후 사용자 선택 `src/app/journal/commands/view_completion.rs`.
 - **화면**: 없음 (복원은 입력 때의 pane 에 즉시 반영)
 
 ## 목적
@@ -34,7 +34,7 @@
 
 복원은 최근 기록부터 선택하여 새 ID로 구조를 만들고, 복원 완료 확정 시 기록을 소비한다. 같은 슬롯을 정상 재개하면 기록을 유지하며, 구조를 초기화하는 시작은 기존 기록을 퇴출한다. 소비·퇴출된 자료도 과거 이벤트나 snapshot이 참조하면 남고 저장소의 retention·GC에 따라 회수한다. 시작 시 정리하는 임시 admission 참조와 확정 이벤트 참조는 다르다.
 
-계약은 `crates/tasty-core/src/undo.rs`, `crates/tasty-core/src/command/retirement.rs`, `src/runtime/journal_product/worker/capture.rs`, `src/runtime/journal_product/worker/assembly.rs`에 구현되어 있다. 저장소 참조는 [이벤트 저장소](../../architecture/event-store.md)를 따른다.
+계약은 `crates/tasty-core/src/undo.rs`, `crates/tasty-core/src/command/retirement.rs`, `src/runtime/journaling/journal_product/worker/capture.rs`, `src/runtime/journaling/journal_product/worker/assembly.rs`에 구현되어 있다. 저장소 참조는 [이벤트 저장소](../../architecture/event-store.md)를 따른다.
 
 ## 사용자/에이전트 분리 (핵심)
 

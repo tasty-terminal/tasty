@@ -3,7 +3,7 @@
 - **Status**: Implemented
 - **주체**: 로컬 사용자 (원격 접속 사용자는 mirror 로 봄)
 - **설계**: 없음
-- **코드**: `src/adapters/ui/sidebar/`(상태를 읽는 래퍼), `crates/tasty-sidebar/`(뷰와 위젯)
+- **코드**: `src/adapters/ui/chrome/sidebar/`(상태를 읽는 래퍼), `crates/tasty-sidebar/`(뷰와 위젯)
 - **화면**: [아래 절](#화면)
 
 ## 목적
@@ -16,9 +16,9 @@
 
 사이드바는 사이드바마다 보이거나 숨는다(창 상태 `MainViewState::sidebar_visible`, 왼쪽·오른쪽 따로, 저장하지 않음). 그 사이드바의 접기 버튼(머리 행 버튼이나 Collapse 항목), 그 변의 명령(`toggle_left_sidebar`: 기본 `ctrl+shift+b`, mac 프리셋 `alt+shift+b` / `toggle_right_sidebar`: 기본 키 없음)과 그 명령의 팔레트 항목, 다시 여는 탭이 그 사이드바의 상태만 바꾼다. 두 사이드바를 함께 다루는 명령은 없다. 명령은 그 변의 사이드바가 켜졌을(`on`) 때만 접고 펼치며, 꺼진 사이드바에서는 아무것도 바꾸지 않고 키를 다음 처리자로 넘긴다(`MainViewState::toggle_bar`, 상·하 바 명령과 같은 함수). 옛 `[keybindings] toggle_sidebar`는 변환 없이 무시되고 다음 저장에서 빠진다. 숨기면 그 사이드바는 아무것도 그리지 않고 작업 영역이 그 자리를 차지한다. 좁은 아이콘 레일은 없다.
 
-숨긴 동안 작업 영역에서 그 사이드바가 있던 변(왼쪽 사이드바면 왼쪽 변, 오른쪽 사이드바면 오른쪽 변)에 그 사이드바의 다시 여는 탭이 선다(`src/adapters/ui/sidebar/reopen.rs`, 위젯은 `tasty_ui_widgets::bar_reopen_button`). 두 사이드바를 모두 접으면 탭이 둘이다. 누르면 그 사이드바만 다시 보인다. 포인터를 올리면 "사이드바 보기"(`sidebar.show_button`) 툴팁이 작업 영역 쪽(왼쪽 변이면 오른쪽, 오른쪽 변이면 왼쪽)으로 뜬다. 탭은 포인터만 받고 키보드 정지점이 아니다. 키보드로는 그 변의 명령으로 연다.
+숨긴 동안 작업 영역에서 그 사이드바가 있던 변(왼쪽 사이드바면 왼쪽 변, 오른쪽 사이드바면 오른쪽 변)에 그 사이드바의 다시 여는 탭이 선다(`src/adapters/ui/chrome/sidebar/reopen.rs`, 위젯은 `tasty_ui_widgets::bar_reopen_button`). 두 사이드바를 모두 접으면 탭이 둘이다. 누르면 그 사이드바만 다시 보인다. 포인터를 올리면 "사이드바 보기"(`sidebar.show_button`) 툴팁이 작업 영역 쪽(왼쪽 변이면 오른쪽, 오른쪽 변이면 왼쪽)으로 뜬다. 탭은 포인터만 받고 키보드 정지점이 아니다. 키보드로는 그 변의 명령으로 연다.
 
-- **자리.** 탭은 작업 영역(`bay::reopen_area`: 타이틀바 아래에서 Bay가 남긴 영역, 탭 줄·surface·상태 바 포함)의 변을 따라 선다. 세로 자리는 그 사이드바의 접기 버튼(머리 행 버튼, 없으면 목록 순서로 첫 Collapse 항목) 높이 기록(`MainViewState::sidebar_reopen_along`, 사이드바마다)에서 정하고, 창이 낮아져도 기록은 바꾸지 않는다. 기록은 버튼이 일부라도 보인 패스에 버튼의 클립 전 위 끝을 적는다. 스크롤로 버튼 윗부분만 가려졌으면 가려진 경계가 아니라 버튼 위 끝이고, 완전히 가려진 패스에는 마지막 기록이 남는다. 설정이 바뀌어 그 사이드바의 접기 원천(`CollapseSource`)이 달라지면 기록을 버린다. 상단바가 보일 때의 환산과 접기 버튼이 없을 때의 기본 자리도 있다. 정확한 규칙은 `src/adapters/ui/sidebar/reopen.rs`의 `draw_tab`과 그 시험(`src/adapters/ui/sidebar/tests/reopen_tests.rs`의 `the_tab_stands_where_the_collapse_button_was`, `the_sidebar_tab_keeps_the_collapse_height_below_a_top_bar`, `two_folded_sidebars_reopen_from_their_own_tabs`, `src/adapters/ui/tests/bars_tests.rs`의 `the_reopen_height_keeps_the_collapse_button_top_while_it_scrolls_away`)이 정본이다.
+- **자리.** 탭은 작업 영역(`bay::reopen_area`: 타이틀바 아래에서 Bay가 남긴 영역, 탭 줄·surface·상태 바 포함)의 변을 따라 선다. 세로 자리는 그 사이드바의 접기 버튼(머리 행 버튼, 없으면 목록 순서로 첫 Collapse 항목) 높이 기록(`MainViewState::sidebar_reopen_along`, 사이드바마다)에서 정하고, 창이 낮아져도 기록은 바꾸지 않는다. 기록은 버튼이 일부라도 보인 패스에 버튼의 클립 전 위 끝을 적는다. 스크롤로 버튼 윗부분만 가려졌으면 가려진 경계가 아니라 버튼 위 끝이고, 완전히 가려진 패스에는 마지막 기록이 남는다. 설정이 바뀌어 그 사이드바의 접기 원천(`CollapseSource`)이 달라지면 기록을 버린다. 상단바가 보일 때의 환산과 접기 버튼이 없을 때의 기본 자리도 있다. 정확한 규칙은 `src/adapters/ui/chrome/sidebar/reopen.rs`의 `draw_tab`과 그 시험(`src/adapters/ui/chrome/sidebar/tests/reopen_tests.rs`의 `the_tab_stands_where_the_collapse_button_was`, `the_sidebar_tab_keeps_the_collapse_height_below_a_top_bar`, `two_folded_sidebars_reopen_from_their_own_tabs`, `src/adapters/ui/chrome/tests/bars_tests.rs`의 `the_reopen_height_keeps_the_collapse_button_top_while_it_scrolls_away`)이 정본이다.
 - **층.** 탭은 탭 줄·상태 바 위, 팝업 아래다. 배너 층의 하위 층으로 탭 바·상태 바와 묶이고 그 묶음의 맨 위에 선다(`gpu/egui_bridge.rs`의 `enforce_foreground_z_order`). 배너 카드가 탭 자리와 겹치는 프레임에는 탭을 그리지 않고 누름도 받지 않는다.
 - **덮는 자리.** 탭이 서 있는 동안 그 아래(기본 높이에서 왼쪽 변이면 맨 왼쪽 pane 탭 줄의 첫 탭 왼쪽 일부, 오른쪽 변이면 맨 오른쪽 pane 탭 줄 오른쪽 끝의 빈 칸)는 눌리지 않는다. 작업 영역은 탭을 위해 비켜서지 않는다. 오른쪽 탭은 맨 오른쪽 pane 탭 줄의 마지막 16px을 덮는다. 그 자리는 탭 줄 오른쪽 끝의 빈 칸(`tab-strip-action-slot`, 예전 분할·검색 버튼 자리)이다. 탭이 넘쳐도 그 빈 칸은 줄지 않고 오른쪽 끝에 남으며 오른쪽 스크롤 화살표와 `+`는 그 왼쪽에 선다. 그래서 넘치든 아니든 오른쪽 탭과 상단바 탭은 빈 칸만 덮고 화살표·`+`·탭은 덮지 않는다(정본 탭 줄 규격과 다시 여는 탭 노트가 같은 규칙이다).
 - **창 크기 조절.** 탭 위에서는 창 가장자리 리사이즈보다 탭이 먼저다. 창은 지금 포인터 아래 맨 위 층이 탭(어느 사이드바·바의 것이든)인지로 판정한다(`view/main/mouse.rs`의 `pointer_on_reopen_tab`). 탭 밖 가장자리에서는 리사이즈가 그대로다. 탭이 포인터 아래에서 사라지거나 숨긴 채 변을 바꿔 반대편으로 옮기면 포인터가 움직이지 않아도 리사이즈 커서를 다시 정한다.
@@ -131,7 +131,7 @@ full 의 폭은 그 사이드바가 선 변의 폭 단계가 정한다. 단계�
 
 ## 구현
 
-- `src/adapters/ui/sidebar/full.rs` (사이드바), `src/adapters/ui/sidebar/reopen.rs` (다시 여는 탭), `src/adapters/ui/draw.rs` (보임 분기와 접기 버튼 높이 기록), `crates/tasty-sidebar/src/view.rs` (props·action 타입), `crates/tasty-sidebar/src/widgets/` (펼친 쪽의 헤더/목록/하단 위젯 — 카테고리 on 시 섹션 헤더는 `workspaces.rs`), `src/adapters/ui/sidebar/tools.rs` (도구 버튼 → 도구 메뉴).
+- `src/adapters/ui/chrome/sidebar/full.rs` (사이드바), `src/adapters/ui/chrome/sidebar/reopen.rs` (다시 여는 탭), `src/adapters/ui/draw.rs` (보임 분기와 접기 버튼 높이 기록), `crates/tasty-sidebar/src/view.rs` (props·action 타입), `crates/tasty-sidebar/src/widgets/` (펼친 쪽의 헤더/목록/하단 위젯 — 카테고리 on 시 섹션 헤더는 `workspaces.rs`), `src/adapters/ui/chrome/sidebar/tools.rs` (도구 버튼 → 도구 메뉴).
 - 헤더 로고: `assets/icons/tasty-icon.svg`. 하단 버튼 아이콘: `icons::{TOOLS, PLUG, SETTINGS}`.
 
 ## 화면

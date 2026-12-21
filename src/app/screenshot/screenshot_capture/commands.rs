@@ -1,7 +1,7 @@
 //! Commands carry a weak reference to the invoking view. Never use the focused window.
 use super::{App, CaptureDestination, ToastKind};
 use crate::app::screenshot::screenshot_queue::run::{PasteMode, StartPaste};
-use crate::runtime::surface_binding::SurfaceBinding;
+use crate::runtime::surfaces::surface_binding::SurfaceBinding;
 use std::sync::Weak;
 
 impl App {

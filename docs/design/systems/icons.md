@@ -81,7 +81,7 @@ egui 0.31의 기본 텍스처 로더는 uri와 `TextureOptions`만 캐시 키로
 
 | 소비처 | 방식 | 지오메트리 정의 |
 |---|---|---|
-| 본체 `src/adapters/ui/icons.rs` | `pub use tasty_icons::*` shim + host 로컬 이름 별칭(`LAYOUT_DETAIL as DETAIL` 등) + `from_name` 이름→글리프 매핑 | 없음(재노출) |
+| 본체 `src/adapters/ui/chrome/icons.rs` | `pub use tasty_icons::*` shim + host 로컬 이름 별칭(`LAYOUT_DETAIL as DETAIL` 등) + `from_name` 이름→글리프 매핑 | 없음(재노출) |
 | 갤러리 `crates/tasty-gallery/src/catalog/icons.rs` | `tasty_icons::*` 재노출 + 카탈로그 페이지 전시(글리프 전시 창구) | 없음(재노출) |
 | 위젯 `crates/tasty-ui-widgets/` · 사이드바 `crates/tasty-sidebar/` · 튜토리얼 `crates/tasty-tutorial/` | `tasty_icons` 의 const 직접 참조(`feature = "egui"`) | 없음(직접 참조) |
 | 네이티브 메뉴 `crates/tasty-platform/` | `Icon::svg` 를 받아 래스터(egui 없음) | 없음(직접 참조) |

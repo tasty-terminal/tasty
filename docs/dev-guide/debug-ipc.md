@@ -428,7 +428,7 @@ debug 메서드의 메타(`local_only()`)는 `crates/tasty-ipc/src/method_meta.r
 있으면 실제 처리 모드는 `None`으로 내려간다. 따라서 terminal_mode가 all_motion인데도
 마우스 보고가 없는 상태가 정상일 수 있다.
 입력 라우팅과 조회는 GUI 조건 밖의 같은 함수
-`crate::state::mouse::effective_click_tracking_decision`을 사용한다.
+`crate::state::pointer::mouse::effective_click_tracking_decision`을 사용한다.
 
 **이 판정은 자동으로 안 난다.** `tests/ipc_release_table_excludes_input_reproduction.rs` 의
 이름 규칙(`inject`·`raw_key`·`switch_input_source`·`ime_`·`simulate`)은 이 이름을 안 잡는다 —

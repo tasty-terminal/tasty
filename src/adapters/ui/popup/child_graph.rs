@@ -1,5 +1,5 @@
 use super::{PopupAction, PopupCx, PopupDef, PopupPayload};
-use crate::runtime::engine_read::EngineRead;
+use crate::runtime::engine::engine_read::EngineRead;
 pub(crate) const ID: super::PopupId = "child_graph";
 
 pub(crate) fn draw(
@@ -14,7 +14,7 @@ pub(crate) fn draw(
     };
     if view.takes_escape()
         && !super::child_popup_open(ui.ctx(), cx.instance)
-        && cx.keys.consume(super::keys::BasicKey::Escape)
+        && cx.keys.consume(super::key_input::keys::BasicKey::Escape)
     {
         view.back();
         return PopupAction::None;

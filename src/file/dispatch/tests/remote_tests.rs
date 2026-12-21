@@ -23,7 +23,7 @@ fn queued_creates(state: &crate::state::RequestContext) -> Vec<&crate::intent::D
 }
 
 fn register_kind(
-    engine: &crate::runtime::engine_access::EngineMut<'_>,
+    engine: &crate::runtime::engine::engine_access::EngineMut<'_>,
     plugin_id: &str,
     kind: &str,
 ) {
@@ -46,7 +46,7 @@ fn register_kind(
 }
 
 fn install_handler(
-    engine: &crate::runtime::engine_access::EngineMut<'_>,
+    engine: &crate::runtime::engine::engine_access::EngineMut<'_>,
     plugin_id: &str,
     action: serde_json::Value,
 ) {
@@ -85,7 +85,7 @@ fn apply_on_mirror(
     origin: FileDispatchOrigin,
 ) -> (
     crate::state::RequestContext,
-    crate::runtime::engine_session::EngineSession,
+    crate::runtime::engine::engine_session::EngineSession,
     usize,
 ) {
     apply_placed(origin, Default::default())
@@ -96,7 +96,7 @@ fn apply_placed(
     place: crate::file::handler::OpenPlacement,
 ) -> (
     crate::state::RequestContext,
-    crate::runtime::engine_session::EngineSession,
+    crate::runtime::engine::engine_session::EngineSession,
     usize,
 ) {
     let (mut core, _) = build_test_core();
@@ -168,7 +168,9 @@ fn a_mirror_open_queues_one_user_create_tab_without_local_effects() {
     );
     assert_eq!(state.recent_files.get("markdown"), Vec::<String>::new());
     assert_eq!(state.pending_intents.len(), 1);
-    assert!(crate::adapters::ui::popup::file_handler_picker::opened_picker(&mut state).is_none());
+    assert!(
+        crate::adapters::ui::popup::kinds::file_handler_picker::opened_picker(&mut state).is_none()
+    );
     assert_eq!(state.toasts.len(), 0);
 }
 
@@ -217,7 +219,7 @@ fn a_mirror_open_with_only_an_ipc_handler_runs_nothing_and_asks_to_download() {
     // 대화상자를 여는 요청 하나만 쌓인다.
     assert_eq!(state.pending_intents.len(), 1);
     assert!(
-        crate::adapters::ui::popup::file_handler_picker::opened_picker(&mut state).is_none(),
+        crate::adapters::ui::popup::kinds::file_handler_picker::opened_picker(&mut state).is_none(),
         "로컬 핸들러 전체 picker를 띄우지 않는다"
     );
     assert_asked_to_download(&state, "/remote/doc.bin");
@@ -240,7 +242,7 @@ fn assert_asked_to_download(state: &crate::state::RequestContext, path: &str) {
     assert!(state.pending_intents.iter().any(|i| matches!(
         &i.body,
         crate::intent::Intent::Ui(crate::intent::UiIntent::ReopenPopup(crate::intent::OpenRequest { id, .. }))
-            if *id == crate::adapters::ui::popup::download_run::DOWNLOAD_RUN_POPUP_ID
+            if *id == crate::adapters::ui::popup::kinds::download_run::DOWNLOAD_RUN_POPUP_ID
     ) && i.origin.is_user()));
 }
 
@@ -268,7 +270,9 @@ fn a_mirror_open_without_a_detector_opens_no_picker() {
         },
     );
     assert!(queued_creates(&state).is_empty());
-    assert!(crate::adapters::ui::popup::file_handler_picker::opened_picker(&mut state).is_none());
+    assert!(
+        crate::adapters::ui::popup::kinds::file_handler_picker::opened_picker(&mut state).is_none()
+    );
     assert_asked_to_download(&state, "/remote/unknown");
 }
 
@@ -314,7 +318,7 @@ fn egui_mesh_kinds_are_remote_openable_regardless_of_plugin_id() {
     }))
     .expect("kind decl");
     assert!(
-        crate::runtime::surface_registry::egui_mesh::register_egui_mesh_kind(
+        crate::runtime::surfaces::surface_registry::egui_mesh::register_egui_mesh_kind(
             &engine.runtime.surface_registry,
             "com.example.widget",
             &decl,
@@ -332,7 +336,7 @@ fn egui_mesh_kinds_are_remote_openable_regardless_of_plugin_id() {
 fn mirror_with_ipc_first() -> (
     crate::app::services::AppServices,
     crate::state::RequestContext,
-    crate::runtime::engine_session::EngineSession,
+    crate::runtime::engine::engine_session::EngineSession,
     u32,
 ) {
     let (core, _) = build_test_core();
@@ -386,7 +390,7 @@ fn a_user_open_with_an_unopenable_first_handler_shows_only_remote_candidates() {
     );
     assert!(queued_creates(&state).is_empty());
     assert!(state.pending_handler_ipc.is_empty());
-    let picker = crate::adapters::ui::popup::file_handler_picker::opened_picker(&mut state)
+    let picker = crate::adapters::ui::popup::kinds::file_handler_picker::opened_picker(&mut state)
         .expect("user open shows the remote picker");
     let ids: Vec<&str> = picker
         .candidates
@@ -422,7 +426,7 @@ fn an_agent_open_with_an_unopenable_first_handler_runs_the_first_remote_one() {
         },
     );
     assert!(
-        crate::adapters::ui::popup::file_handler_picker::opened_picker(&mut state).is_none(),
+        crate::adapters::ui::popup::kinds::file_handler_picker::opened_picker(&mut state).is_none(),
         "에이전트 요청은 사용자 화면에 picker를 띄우지 않는다"
     );
     assert!(state.pending_handler_ipc.is_empty());
@@ -456,7 +460,8 @@ fn an_unopenable_remote_file_opened_by_name_asks_unless_an_agent_opened_it() {
             },
         );
         assert!(
-            crate::adapters::ui::popup::file_handler_picker::opened_picker(&mut state).is_none(),
+            crate::adapters::ui::popup::kinds::file_handler_picker::opened_picker(&mut state)
+                .is_none(),
             "{origin:?}"
         );
         assert!(queued_creates(&state).is_empty(), "{origin:?}");
@@ -467,7 +472,7 @@ fn an_unopenable_remote_file_opened_by_name_asks_unless_an_agent_opened_it() {
             matches!(
                 &i.body,
                 crate::intent::Intent::Ui(crate::intent::UiIntent::ReopenPopup(crate::intent::OpenRequest { id, .. }))
-                    if *id == crate::adapters::ui::popup::download_run::DOWNLOAD_RUN_POPUP_ID
+                    if *id == crate::adapters::ui::popup::kinds::download_run::DOWNLOAD_RUN_POPUP_ID
             )
         });
         assert_eq!(popup.is_some(), asks, "{origin:?}");
@@ -683,7 +688,7 @@ fn the_download_dialog_names_whether_this_computer_or_the_connection_blocks_the_
 fn click_terminal_link(
     core: &mut crate::app::services::AppServices,
     state: &mut crate::state::RequestContext,
-    engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+    engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>,
     path: &str,
     sid: u32,
     is_mirror: bool,
@@ -749,7 +754,9 @@ fn a_mirror_terminal_link_click_opens_a_remote_tab_without_reading_the_client_fi
         Some(DetectorId::new("remote-test")),
     );
     assert_eq!(spawned, vec![(DetectDepth::Name, Some(sid))]);
-    assert!(crate::adapters::ui::popup::file_handler_picker::opened_picker(&mut state).is_none());
+    assert!(
+        crate::adapters::ui::popup::kinds::file_handler_picker::opened_picker(&mut state).is_none()
+    );
     assert_eq!(queued_creates(&state).len(), 1);
     let forward = &queued_creates(&state)[0];
     let crate::intent::Intent::Domain(DomainIntent::CreateTab {
@@ -793,7 +800,9 @@ fn a_mirror_terminal_link_click_opens_negotiated_html_on_the_remote() {
         Some(DetectorId::new("remote-test")),
     );
     assert_eq!(queued_creates(&state).len(), 1);
-    assert!(crate::adapters::ui::popup::file_handler_picker::opened_picker(&mut state).is_none());
+    assert!(
+        crate::adapters::ui::popup::kinds::file_handler_picker::opened_picker(&mut state).is_none()
+    );
 }
 
 /// 원격에 열 수 있는 핸들러가 없으면 로컬 핸들러를 실행하지 않고 설정 등록을 권하는 빈 picker도 띄우지 않는다.
@@ -819,7 +828,9 @@ fn a_mirror_terminal_link_click_without_a_remote_handler_runs_nothing_locally() 
     );
     assert!(state.pending_handler_ipc.is_empty());
     assert!(queued_creates(&state).is_empty());
-    assert!(crate::adapters::ui::popup::file_handler_picker::opened_picker(&mut state).is_none());
+    assert!(
+        crate::adapters::ui::popup::kinds::file_handler_picker::opened_picker(&mut state).is_none()
+    );
     assert_asked_to_download(&state, "/remote/data.bin");
 }
 
@@ -859,7 +870,8 @@ fn the_remote_link_menu_lists_only_remote_openable_handlers_without_running_one(
     assert!(pending[0].origin.is_user());
     let picker = match &pending[0].body {
         crate::intent::Intent::Ui(crate::intent::UiIntent::ReopenPopup(request))
-            if request.id == crate::adapters::ui::popup::file_handler_picker::PICKER_POPUP_ID =>
+            if request.id
+                == crate::adapters::ui::popup::kinds::file_handler_picker::PICKER_POPUP_ID =>
         {
             match request.payload.take() {
                 crate::adapters::ui::popup::PopupPayload::HandlerPicker(picker) => picker,
@@ -892,7 +904,9 @@ fn the_remote_link_menu_without_a_remote_handler_shows_no_empty_picker() {
         FileTarget::new("/remote/data.bin"),
         sid,
     );
-    assert!(crate::adapters::ui::popup::file_handler_picker::opened_picker(&mut state).is_none());
+    assert!(
+        crate::adapters::ui::popup::kinds::file_handler_picker::opened_picker(&mut state).is_none()
+    );
     assert_asked_to_download(&state, "/remote/data.bin");
 }
 
@@ -1306,7 +1320,7 @@ fn the_place_is_judged_by_its_own_workspace_not_the_active_one() {
         .all_pane_ids()[0];
     let mirror_pane = crate::state::tests::add_mirror_test_workspace(&mut state, &mut engine);
     let mut open = |state: &mut crate::state::RequestContext,
-                    engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+                    engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>,
                     place| {
         execute_open_at(
             &mut core,
@@ -1348,7 +1362,7 @@ fn the_place_is_judged_by_its_own_workspace_not_the_active_one() {
 fn execute_open(
     core: &mut crate::app::services::AppServices,
     state: &mut crate::state::RequestContext,
-    engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+    engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>,
     action: HandlerAction,
     target: crate::file::dispatch::DispatchTarget,
 ) -> Vec<crate::intent::DispatchedIntent> {
@@ -1359,7 +1373,7 @@ fn execute_open(
 fn execute_open_at(
     core: &mut crate::app::services::AppServices,
     state: &mut crate::state::RequestContext,
-    engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+    engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>,
     action: HandlerAction,
     target: crate::file::dispatch::DispatchTarget,
     result_place: crate::file::dispatch::FileResultPlace,
@@ -1418,7 +1432,9 @@ fn a_downloaded_file_follows_the_place_its_request_chose() {
 /// 같은 값을 따른다.
 #[test]
 fn the_remote_picker_mark_follows_the_mirror_reconnecting_state() {
-    use crate::adapters::ui::popup::file_handler_picker::{follow_remote_location, opened_picker};
+    use crate::adapters::ui::popup::kinds::file_handler_picker::{
+        follow_remote_location, opened_picker,
+    };
     use crate::remote::state::MirrorLocation;
     let location = |reconnecting| MirrorLocation {
         guess_paths: false,
@@ -1532,7 +1548,7 @@ fn open_user_remote_picker(
     location: Option<crate::remote::state::MirrorLocation>,
 ) -> (
     crate::state::RequestContext,
-    crate::runtime::engine_session::EngineSession,
+    crate::runtime::engine::engine_session::EngineSession,
     crate::adapters::ui::popup::PopupPayload,
     u32,
 ) {
@@ -1556,7 +1572,7 @@ fn open_user_remote_picker(
             result_place: Default::default(),
         },
     );
-    let picker = crate::adapters::ui::popup::file_handler_picker::opened_picker(&mut state)
+    let picker = crate::adapters::ui::popup::kinds::file_handler_picker::opened_picker(&mut state)
         .expect("user open shows the remote picker");
     (
         state,
@@ -1567,7 +1583,9 @@ fn open_user_remote_picker(
 }
 
 /// 다른 mirror workspace(에이전트 mirror) 하나를 더 두고 그 id 를 돌려준다.
-fn push_other_mirror(engine_session: &mut crate::runtime::engine_session::EngineSession) -> u32 {
+fn push_other_mirror(
+    engine_session: &mut crate::runtime::engine::engine_session::EngineSession,
+) -> u32 {
     let engine = engine_session.borrow_mut();
     let id = 900_002;
     let mut workspace =
@@ -1579,10 +1597,10 @@ fn push_other_mirror(engine_session: &mut crate::runtime::engine_session::Engine
 
 /// picker 를 실제 그리기 함수로 한 프레임 그리고 칠한 글자들을 돌려준다.
 fn painted_picker(
-    engine_session: &mut crate::runtime::engine_session::EngineSession,
+    engine_session: &mut crate::runtime::engine::engine_session::EngineSession,
     payload: &mut crate::adapters::ui::popup::PopupPayload,
 ) -> Vec<String> {
-    use crate::adapters::ui::popup::file_handler_picker::{
+    use crate::adapters::ui::popup::kinds::file_handler_picker::{
         PICKER_POPUP_ID, draw_file_handler_picker,
     };
     let engine = engine_session.borrow_mut();
@@ -1595,7 +1613,7 @@ fn painted_picker(
                 id: PICKER_POPUP_ID,
                 instance: crate::adapters::ui::popup::PopupInstanceId::NONE,
                 focused: false,
-                keys: crate::adapters::ui::popup::keys::PopupKeys::new(
+                keys: crate::adapters::ui::popup::key_input::keys::PopupKeys::new(
                     ctx,
                     false,
                     crate::adapters::ui::popup::PopupKeyboard::Keys,
@@ -1633,17 +1651,18 @@ fn the_drawn_remote_mark_follows_the_location_while_the_picker_is_open() {
     assert!(texts.iter().any(|t| t == "work-laptop-attach"), "{texts:?}");
     assert!(!texts.iter().any(|t| t == word), "{texts:?}");
 
-    let set = |session: &mut crate::runtime::engine_session::EngineSession, host: &str, r| {
-        session.borrow_mut().remote.client.mirror_locations.insert(
-            ws,
-            MirrorLocation {
-                guess_paths: false,
-                host: host.into(),
-                stopped: false,
-                reconnecting: r,
-            },
-        );
-    };
+    let set =
+        |session: &mut crate::runtime::engine::engine_session::EngineSession, host: &str, r| {
+            session.borrow_mut().remote.client.mirror_locations.insert(
+                ws,
+                MirrorLocation {
+                    guess_paths: false,
+                    host: host.into(),
+                    stopped: false,
+                    reconnecting: r,
+                },
+            );
+        };
     // 열려 있는 동안 재연결이 되면 상태 단어를 그린다.
     set(&mut engine_session, "work-laptop-attach", true);
     let texts = painted_picker(&mut engine_session, &mut payload);
@@ -1751,8 +1770,9 @@ fn a_picker_whose_origin_surface_is_gone_reads_no_mirror_state() {
                 reconnecting: true,
             },
         );
-        let picker = crate::adapters::ui::popup::file_handler_picker::picker_of_mut(&mut payload)
-            .expect("picker payload");
+        let picker =
+            crate::adapters::ui::popup::kinds::file_handler_picker::picker_of_mut(&mut payload)
+                .expect("picker payload");
         // 활성 workspace 에서 연 것처럼 시작한 picker 에 사라진 출처 surface 를 싣는다.
         picker.opened_in = Some(other);
         crate::file::dispatch::set_picker_origin(picker, &engine.read(), Some(777_777));

@@ -1,13 +1,7 @@
-pub(crate) mod approval;
 mod arrange;
-pub(crate) mod body_keys;
 pub(crate) mod child_graph;
 mod child_popup_ids;
 mod close_ticket;
-pub(crate) mod command_palette;
-pub(crate) mod confirm_close_remote;
-pub(crate) mod confirm_delete_category;
-pub(crate) mod confirm_force_detach_workspace;
 pub(crate) mod convert;
 #[cfg(test)]
 #[path = "popup/tests/cx_keys_tests.rs"]
@@ -16,56 +10,29 @@ mod cx_keys_tests;
 mod debug_view;
 pub(crate) mod defs;
 pub(crate) mod display;
-pub(crate) mod display_windows;
-pub(crate) mod download_run;
 mod draw;
-pub(crate) mod escape_step;
-pub(crate) mod explorer_conflict;
-pub(crate) mod explorer_properties;
-pub(crate) mod file_handler_picker;
-pub(crate) mod file_picker;
-pub(crate) mod focus;
-pub(crate) mod focus_border;
 #[cfg(test)]
 #[path = "popup/tests/focus_owner_tests.rs"]
 mod focus_owner_tests;
 pub(crate) mod frame;
-pub(crate) mod frame_keys;
-pub(crate) mod header_drag;
-pub(crate) mod hub_install;
-pub(crate) mod keys;
+pub(crate) mod key_input;
+pub(crate) mod kinds;
 #[cfg(test)]
 #[path = "popup/tests/level_filter_tests.rs"]
 mod level_filter_tests;
 mod lists;
 pub(crate) mod menu_boxes;
-pub(crate) mod occlusion;
 pub(crate) mod open_when;
 mod payload;
-pub(crate) mod port_scanner;
-pub(crate) mod port_scanner_close;
-pub(crate) mod preset_apply;
-pub(crate) mod press;
-pub(crate) mod remote_attach;
-pub(crate) mod remote_row;
-pub(crate) mod remote_tool;
-pub(crate) mod route;
 /// 프레임을 그려 scrim의 실제 영역을 검사한다.
 #[cfg(test)]
 #[path = "popup/tests/scrim_scope_tests.rs"]
 mod scrim_scope_tests;
-pub(crate) mod script_confirm;
-pub(crate) mod transfer;
 mod view_local;
-pub(crate) mod workflow_list;
 
-#[cfg(all(test, feature = "gui"))]
-pub(crate) mod window_input_test_support;
 #[cfg(all(test, feature = "gui"))]
 #[path = "popup/tests/window_key_gate_tests.rs"]
 mod window_key_gate_tests;
-pub(crate) mod window_keys;
-pub(crate) mod window_segments;
 pub use arrange::NoticeColumn;
 #[cfg(test)]
 pub(crate) use child_popup_ids::{child_overlay_entry, child_popup_ids};
@@ -189,7 +156,7 @@ pub struct PopupCx<'a> {
     /// `keys.receives()`를 쓴다.
     pub focused: bool,
     /// 관리자가 넘긴 키 통로. 본문 문이 열렸고 선언 `keyboard`가 `None`이 아니면 `receives()`가 참이다.
-    pub keys: keys::PopupKeys,
+    pub keys: key_input::keys::PopupKeys,
     /// 인스턴스 데이터.
     pub payload: &'a mut PopupPayload,
 }
@@ -292,7 +259,7 @@ pub struct ResizeEdges {
 /// Result of PopupManager::draw(), including input layer hit information.
 pub struct PopupDrawResult {
     /// Highest region at this press, before drawing or dismissal changes the popup lists.
-    pub(crate) press_occluder: Option<occlusion::Occluder>,
+    pub(crate) press_occluder: Option<key_input::occlusion::Occluder>,
     /// 셸이 이 프레임에 닫은 팝업 id. 시험이 읽는다. 창은 사유를 담은 닫기 큐를 읽는다(`draw_view_local`).
     #[cfg(test)]
     pub closed: Vec<PopupId>,
@@ -305,14 +272,14 @@ pub struct PopupDrawResult {
     /// 그린 인스턴스의 순번과 레이어. 덮음 막이는 같은 순번의 셸 바로 앞에 둔다.
     pub layers: Vec<(u64, egui::LayerId)>,
     /// 전체화면 버튼으로 요청한 무대 ID. 실제 진입은 MainViewState를 가진 호출부에서 처리한다.
-    pub fullscreen_requested: Option<crate::adapters::ui::fullscreen::StageId>,
+    pub fullscreen_requested: Option<crate::adapters::ui::overlays::fullscreen::StageId>,
     /// 실제 그린 팝업의 영역과 z_seq. plugin 팝업이 위에 덮인 host 팝업을 판별할 때 쓴다.
     /// 숨겨진 팝업은 마우스 입력을 가로채지 않도록 제외한다.
-    pub hit_rects: Vec<occlusion::Occluder>,
+    pub hit_rects: Vec<key_input::occlusion::Occluder>,
     /// 보이는 덮는 팝업의 덮는 사각형과 z_seq. 포인터 대상 찾기가 그 아래로 내려가지 않는다.
-    pub covers: Vec<occlusion::Occluder>,
+    pub covers: Vec<key_input::occlusion::Occluder>,
     /// native WebView 위에 합성할 대상(non-passive 팝업). passive 팝업은 들어 있지 않다.
-    pub overlay_targets: Vec<crate::state::webview_overlay::OverlayTarget>,
+    pub overlay_targets: Vec<crate::state::pointer::webview_overlay::OverlayTarget>,
     /// 안내 열에 놓은 인스턴스가 차지한 사각형의 합. 열이 비었거나 자리가 없으면 `None`이다.
     pub column_rect: Option<egui::Rect>,
     /// 사용자가 옮기거나 크기를 바꾼 뒤 이 프레임에 놓은 인스턴스와 그 사각형. 놓을 때 한 번만 들어 있다.
@@ -344,12 +311,12 @@ pub struct PopupDef {
     pub draw_fn: fn(
         &mut egui::Ui,
         &mut MainViewState,
-        &crate::runtime::engine_read::EngineRead<'_>,
+        &crate::runtime::engine::engine_read::EngineRead<'_>,
         &mut PopupCx<'_>,
     ) -> PopupAction,
     /// 전체화면 버튼으로 열 무대 ID. None이거나 headless면 버튼이 없다.
     /// 무대는 별도 콘텐츠이며 원본 팝업은 열린 채 그 아래 남는다.
-    pub fullscreen_stage: Option<crate::adapters::ui::fullscreen::StageId>,
+    pub fullscreen_stage: Option<crate::adapters::ui::overlays::fullscreen::StageId>,
     /// 사용자·에이전트 요청으로 인스턴스를 열기 직전에 부른다. 열려 있는 인스턴스를 다시 쓰는 요청에서는 부르지 않는다.
     pub on_open: Option<fn(&mut MainViewState)>,
     /// 열린 팝업이 close()를 통해 닫히면 closed_queue에 기록하고 frame에서 훅을 호출한다.
@@ -368,17 +335,23 @@ pub type PopupDebugPayloadFn =
 
 /// 닫기 훅. 닫힌 인스턴스의 사유와 데이터를 받는다.
 /// 인스턴스마다 제목을 정한다. 인스턴스 데이터를 함께 받는다.
-pub type PopupTitleFn =
-    fn(&MainViewState, &crate::runtime::engine_read::EngineRead<'_>, &PopupPayload) -> String;
+pub type PopupTitleFn = fn(
+    &MainViewState,
+    &crate::runtime::engine::engine_read::EngineRead<'_>,
+    &PopupPayload,
+) -> String;
 
 /// 인스턴스마다 크기를 정한다. 인스턴스 데이터를 함께 받는다.
-pub type PopupSizerFn =
-    fn(&MainViewState, &crate::runtime::engine_read::EngineRead<'_>, &PopupPayload) -> egui::Vec2;
+pub type PopupSizerFn = fn(
+    &MainViewState,
+    &crate::runtime::engine::engine_read::EngineRead<'_>,
+    &PopupPayload,
+) -> egui::Vec2;
 
 pub type PopupCloseHook = fn(
     &egui::Context,
     &mut MainViewState,
-    &crate::runtime::engine_read::EngineRead<'_>,
+    &crate::runtime::engine::engine_read::EngineRead<'_>,
     &ClosedPopup,
 );
 
@@ -454,7 +427,7 @@ pub struct PopupState {
     pub size_user_overridden: bool,
     /// 타이틀바 전체화면 버튼이 올릴 무대 id. `register_def` 가 `PopupDef` 에서
     /// 전파한다. `None` 이면 버튼 없음.
-    fullscreen_stage: Option<crate::adapters::ui::fullscreen::StageId>,
+    fullscreen_stage: Option<crate::adapters::ui::overlays::fullscreen::StageId>,
     /// 셸을 그릴 때 읽는 값. 열기 요청이 덮음을 정하면 그 인스턴스만 선언 값과 다르다.
     look: PopupLook,
     /// 선언에서 온 셸 값. 닫으면 `look`을 이 값으로 되돌린다.
@@ -776,7 +749,7 @@ impl PopupState {
     /// 타이틀바 전체화면 버튼이 올릴 무대를 설정한다. `None` 이면 버튼 없음.
     pub fn with_fullscreen_stage(
         mut self,
-        stage: Option<crate::adapters::ui::fullscreen::StageId>,
+        stage: Option<crate::adapters::ui::overlays::fullscreen::StageId>,
     ) -> Self {
         self.fullscreen_stage = stage;
         self
@@ -831,7 +804,8 @@ impl PopupState {
     /// 뷰가 보고한 실제 헤더 영역을 우선 사용한다. 보고는 콘텐츠를 그린 뒤이므로
     /// 직전 프레임 값을 읽으며, 첫 프레임에는 drag_handle_rect로 계산한다.
     fn effective_drag_handle_rect(&self, ctx: &egui::Context) -> Option<egui::Rect> {
-        header_drag::reported_for(ctx, self.instance, self.id).or_else(|| self.drag_handle_rect())
+        key_input::header_drag::reported_for(ctx, self.instance, self.id)
+            .or_else(|| self.drag_handle_rect())
     }
 
     fn content_rect(&self) -> egui::Rect {
@@ -947,17 +921,17 @@ pub struct PopupManager {
     /// 호출자가 그리기 전에 정한 이번 프레임의 그리기 순서(`prepare_frame_for_draw`). 그리기가 꺼내 쓴다.
     prepared: Option<Vec<usize>>,
     /// 창이 입력 시점에 묶은 키 주인과 이번 프레임 키 주인(`frame_keys.rs`).
-    keys: frame_keys::KeySlots,
+    keys: key_input::frame_keys::KeySlots,
     /// 이 창의 포커스 위치가 팝업이면 그 노드(`focus.rs`). 창마다 하나다. 없으면 포커스 위치는 팝업이 아니다
     /// (엔진 포커스 surface, html 주소 띠, tutorial 말풍선).
-    focus: Option<focus::PopupNode>,
+    focus: Option<key_input::focus::PopupNode>,
     /// 별도 창의 몫별 노드와 패스 뒤 egui 포커스 기록(`window_segments.rs`). 메인 창은 쓰지 않는다.
-    window: window_segments::WindowSegments,
+    window: key_input::window_segments::WindowSegments,
     /// 닫힌 인스턴스와 닫힌 순간의 등록 자식 레이어 id. 다음 egui 패스의 시작(`release_closed_focus`)과 패스 끝
     /// (`finish_pass_focus`)이 그 레이어들의 egui 포커스를 놓고, 패스 끝이 비운다.
     closed_this_pass: Vec<(PopupId, PopupInstanceId, Vec<egui::Id>)>,
     /// 창 하한 경계의 기록(`focus::CoverRecord`). 패스 시작 보정과 패스 끝 등록이 쓴다.
-    covers: focus::CoverRecord,
+    covers: key_input::focus::CoverRecord,
     /// 열린 인스턴스의 등록 자식 레이어 id(`child_popup_ids::child_layer_ids`). 그리기가 본문을 그린 뒤 적는다. 그리기
     /// 밖에서 닫혀도 닫힘 기록(`close_at`)이 그 순간의 값을 보존한다. 다음 그리기 첫머리는 닫힌 인스턴스의 등록을
     /// 지운다.
@@ -1039,8 +1013,8 @@ impl PopupManager {
         request
             .parent
             .and_then(|parent| match parent {
-                focus::PopupNode::Host(id) => self.instance(id).map(PopupState::scope),
-                focus::PopupNode::Plugin(id) => self.plugin_scope(id),
+                key_input::focus::PopupNode::Host(id) => self.instance(id).map(PopupState::scope),
+                key_input::focus::PopupNode::Plugin(id) => self.plugin_scope(id),
             })
             .cloned()
             .unwrap_or_else(|| request.scope.clone())
@@ -1069,8 +1043,8 @@ impl PopupManager {
         let focused = self.request_takes_focus(request, by_user);
         let scope = self.request_scope(request);
         let parent = request.parent.filter(|node| match node {
-            focus::PopupNode::Host(id) => self.instance(*id).is_some(),
-            focus::PopupNode::Plugin(id) => self.plugin_scope(*id).is_some(),
+            key_input::focus::PopupNode::Host(id) => self.instance(*id).is_some(),
+            key_input::focus::PopupNode::Plugin(id) => self.plugin_scope(*id).is_some(),
         });
         if let Some(parent) = parent
             && let Some(index) = self.slot_for_open(request.id, &scope)
@@ -1207,7 +1181,7 @@ impl PopupManager {
             self.lifetimes.borrow_mut().closed.push(closed);
         }
         let keep_template = !self.popups.iter().any(|popup| popup.open && popup.id == id);
-        self.close_children(focus::PopupNode::Host(iid), record);
+        self.close_children(key_input::focus::PopupNode::Host(iid), record);
         let mut slot = self.detach(iid);
         slot.reset_closed();
         if keep_template {
@@ -1227,7 +1201,7 @@ impl PopupManager {
         }
     }
 
-    pub(crate) fn parent_of(&self, popup: &PopupState) -> Option<focus::PopupNode> {
+    pub(crate) fn parent_of(&self, popup: &PopupState) -> Option<key_input::focus::PopupNode> {
         self.popups.parent_node(popup.instance)
     }
 
@@ -1511,7 +1485,7 @@ mod tests {
 
     /// 타이틀바 전체화면 버튼용 더미 — 크기/위치를 고정해 rect 산술을 단정한다.
     fn titled(
-        stage: Option<crate::adapters::ui::fullscreen::StageId>,
+        stage: Option<crate::adapters::ui::overlays::fullscreen::StageId>,
         headless: bool,
     ) -> PopupState {
         PopupState::new(
@@ -1540,7 +1514,7 @@ mod tests {
             .iter()
             .rev()
             .find(|(_, focused)| *focused)
-            .map(|(p, _)| focus::PopupNode::Host(p.instance));
+            .map(|(p, _)| key_input::focus::PopupNode::Host(p.instance));
         let mut manager = PopupManager::new();
         for (popup, _) in entries {
             manager.attach_open(popup);
@@ -1823,7 +1797,7 @@ mod tests {
         let child = mgr.open(CHILD, PopupScope::Window).unwrap();
         mgr.place(
             child,
-            Some(focus::PopupNode::Host(parent)),
+            Some(key_input::focus::PopupNode::Host(parent)),
             &PopupScope::Window,
         );
         mgr.close_instance(parent, PopupCloseReason::OutsideClick);

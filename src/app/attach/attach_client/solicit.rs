@@ -304,7 +304,7 @@ impl App {
         });
         if let Some(main) = self.focused_window_mut() {
             main.state.approval_inbox.push(delta.change.record);
-            crate::adapters::ui::popup::approval::dispatch_open(&mut main.state);
+            crate::adapters::ui::popup::kinds::approval::dispatch_open(&mut main.state);
             main.mark_dirty();
         }
     }

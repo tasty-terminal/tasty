@@ -86,7 +86,7 @@ impl Resume {
         self,
         services: &mut crate::app::services::AppServices,
         state: &mut crate::state::RequestContext,
-        engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+        engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>,
         activation: JsonRpcResponse,
         manager: Option<&mut crate::plugin::PluginManager>,
     ) {
@@ -104,12 +104,12 @@ impl Resume {
     fn complete(
         self,
         services: &mut crate::app::services::AppServices,
-        engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+        engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>,
         activation: JsonRpcResponse,
         manager: Option<&mut crate::plugin::PluginManager>,
         other: impl FnOnce(
             &mut crate::app::services::AppServices,
-            &mut crate::runtime::engine_access::EngineMut<'_>,
+            &mut crate::runtime::engine::engine_access::EngineMut<'_>,
             &crate::ipc::handler::CheckedRequest<'_>,
         ) -> crate::ipc::handler::Handled,
     ) {
@@ -228,7 +228,7 @@ fn supported(method: &str) -> bool {
             | "terminal.respawn"
     )
 }
-fn deferred(surface: u32, engine: &crate::runtime::engine_access::EngineRef<'_>) -> bool {
+fn deferred(surface: u32, engine: &crate::runtime::engine::engine_access::EngineRef<'_>) -> bool {
     !engine.live.occupancy.is_hard_occupied(surface)
         && !engine.runtime.terminals.contains(surface)
         && engine
@@ -236,7 +236,8 @@ fn deferred(surface: u32, engine: &crate::runtime::engine_access::EngineRef<'_>)
             .and_then(|surface| {
                 surface
                     .as_any()
-                    .downcast_ref::<crate::runtime::surface_restorer::JournalPlaceholder>()
+                    .downcast_ref::<crate::runtime::surfaces::surface_restorer::JournalPlaceholder>(
+                    )
             })
             .is_some_and(|placeholder| placeholder.kind == "terminal")
 }
@@ -250,7 +251,7 @@ type ResumeCarryOver = (
 
 fn plan(
     request: &JsonRpcRequest,
-    engine: &crate::runtime::engine_access::EngineRef<'_>,
+    engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
 ) -> Option<ResumeCarryOver> {
     if !supported(&request.method) {
         return None;
@@ -343,7 +344,7 @@ impl JournalApplication {
         command: &crate::ipc::server::IpcCommand,
         checked: &crate::ipc::handler::CheckedRequest<'_>,
         id: EngineId,
-        engine: &crate::runtime::engine_access::EngineRef<'_>,
+        engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
     ) -> bool {
         if !supported(&command.request.method) {
             return false;
@@ -364,7 +365,7 @@ impl JournalApplication {
         command: &crate::ipc::server::IpcCommand,
         checked: &crate::ipc::handler::CheckedRequest<'_>,
         id: EngineId,
-        engine: &crate::runtime::engine_access::EngineRef<'_>,
+        engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
     ) -> bool {
         let Some((fixed, bindings, mut remaining)) = plan(&command.request, engine) else {
             return false;
@@ -413,7 +414,7 @@ impl JournalApplication {
         &mut self,
         checked: &crate::ipc::handler::CheckedRequest<'_>,
         id: EngineId,
-        engine: &crate::runtime::engine_access::EngineRef<'_>,
+        engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
         call: &tasty_host_plugin::manager::PendingPluginCall,
         manager: Option<&crate::plugin::PluginManager>,
     ) -> bool {
@@ -508,7 +509,7 @@ impl JournalApplication {
         id: EngineId,
         services: &mut crate::app::services::AppServices,
         state: &mut crate::state::RequestContext,
-        engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+        engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>,
         mut manager: Option<&mut crate::plugin::PluginManager>,
     ) {
         for (resume, response) in std::mem::take(&mut self.commands.completed_live) {
@@ -668,7 +669,7 @@ impl crate::app::App {
 mod tests {
     //! 활성화가 끝난 뒤 보류 입력을 실행하는 단계의 현재 동작을 고정한다. 활성화 자체는 다루지 않는다.
     use super::*;
-    use crate::runtime::child_terminal::{ChildEntry, ParentKey};
+    use crate::runtime::terminals::child_terminal::{ChildEntry, ParentKey};
     use serde_json::json;
     use std::sync::mpsc;
 
@@ -678,7 +679,7 @@ mod tests {
 
     fn session() -> (
         crate::state::RequestContext,
-        crate::runtime::engine_session::EngineSession,
+        crate::runtime::engine::engine_session::EngineSession,
     ) {
         use tasty_core::{DomainEvent as E, SurfaceSpec};
         let mut events = vec![
@@ -723,7 +724,7 @@ mod tests {
 
     /// 두 child를 등록하고 각 터미널의 입력을 sink로 관측한다.
     fn children(
-        engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+        engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>,
     ) -> [mpsc::Receiver<Vec<u8>>; 2] {
         [FIRST, SECOND].map(|surface| {
             let index = engine
@@ -767,7 +768,7 @@ mod tests {
     fn waiting(
         core: &mut crate::app::services::AppServices,
         state: &mut crate::state::RequestContext,
-        engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+        engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>,
         request: &JsonRpcRequest,
         surface: u32,
     ) -> (Resume, mpsc::Receiver<JsonRpcResponse>) {
@@ -778,7 +779,7 @@ mod tests {
     fn waiting_in(
         core: &mut crate::app::services::AppServices,
         state: &mut crate::state::RequestContext,
-        engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+        engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>,
         request: &JsonRpcRequest,
         envelope: &JsonRpcRequest,
         surface: u32,
@@ -817,7 +818,7 @@ mod tests {
     fn run(
         core: &mut crate::app::services::AppServices,
         state: &mut crate::state::RequestContext,
-        engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+        engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>,
         resume: Resume,
         reply: &mpsc::Receiver<JsonRpcResponse>,
     ) -> JsonRpcResponse {

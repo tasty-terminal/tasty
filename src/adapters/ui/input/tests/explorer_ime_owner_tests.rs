@@ -2,14 +2,14 @@
 //! 포커스를 정규화한다.
 
 use super::{InputOwner, raw_key_owner};
-use crate::adapters::ui::popup::focus::PopupNode;
+use crate::adapters::ui::popup::key_input::focus::PopupNode;
 use crate::adapters::ui::popup::{PopupInstanceId, PopupScope, defs};
 use crate::state::RequestContext;
 
 /// 고른 항목이 없는 탐색기가 포커스이고 알림 목록이 포커스를 가진 채 열린 장면.
 fn scene() -> (
     RequestContext,
-    crate::runtime::engine_session::EngineSession,
+    crate::runtime::engine::engine_session::EngineSession,
     u32,
     PopupInstanceId,
 ) {
@@ -77,7 +77,7 @@ fn a_raw_key_without_popup_focus_goes_to_the_explorer_list() {
 /// 순서 6 앞 식: 창 키가 오버레이로 가지 않을 때 포커스된 explorer.
 fn overlay_rule(
     state: &crate::state::MainViewState,
-    read: &crate::runtime::engine_read::EngineRead<'_>,
+    read: &crate::runtime::engine::engine_read::EngineRead<'_>,
 ) -> Option<u32> {
     (!state.window_keys_to_overlay())
         .then(|| crate::adapters::ui::input::shortcuts::focused_explorer_surface_id(state, read))
@@ -86,9 +86,9 @@ fn overlay_rule(
 
 /// 안쪽 컨트롤이 키보드 포커스를 가진 복원 안내 하나를 연다.
 fn focused_notice(state: &mut crate::state::MainViewState) {
-    crate::adapters::ui::restore_notice::open_for_test(
+    crate::adapters::ui::notices::restore_notice::open_for_test(
         state,
-        crate::adapters::ui::restore_notice::RestoreNoticeEntry {
+        crate::adapters::ui::notices::restore_notice::RestoreNoticeEntry {
             id: 1,
             title: "title".into(),
             cause: "cause".into(),
@@ -98,26 +98,26 @@ fn focused_notice(state: &mut crate::state::MainViewState) {
         },
         true,
     );
-    assert!(crate::adapters::ui::restore_notice::has_keyboard_focus(
-        &state.popups
-    ));
+    assert!(crate::adapters::ui::notices::restore_notice::has_keyboard_focus(&state.popups));
 }
 
 /// 탐색기 `sid` 의 항목 이름 바꾸기 입력 대화상자를 포커스를 주며 연다.
 fn open_rename(
     state: &mut crate::state::MainViewState,
-    read: &crate::runtime::engine_read::EngineRead<'_>,
+    read: &crate::runtime::engine::engine_read::EngineRead<'_>,
     sid: u32,
     scope: PopupScope,
 ) {
-    crate::adapters::ui::rename_popup::open_for_test(
+    crate::adapters::ui::menus::rename_popup::open_for_test(
         state,
-        crate::adapters::ui::rename_popup::RenamePayload::new(
+        crate::adapters::ui::menus::rename_popup::RenamePayload::new(
             crate::state::RenameTarget::ExplorerEntry {
                 surface_id: sid,
                 path: "owned-fixture.txt".into(),
-                binding: crate::runtime::surface_binding::SurfaceBinding::capture(read, sid)
-                    .expect("binding"),
+                binding: crate::runtime::surfaces::surface_binding::SurfaceBinding::capture(
+                    read, sid,
+                )
+                .expect("binding"),
             },
             String::new(),
         ),
@@ -140,7 +140,7 @@ fn plugin_candidate(state: &mut crate::state::MainViewState) {
 fn the_ime_explorer_surface_matches_the_overlay_rule_for_every_gate_term() {
     type Setup = fn(
         &mut crate::state::MainViewState,
-        &crate::runtime::engine_read::EngineRead<'_>,
+        &crate::runtime::engine::engine_read::EngineRead<'_>,
         u32,
         PopupInstanceId,
     );
@@ -225,8 +225,11 @@ fn empty_layout() -> crate::adapters::ui::LayoutContext {
 /// 노드이거나 rename 범위가 숨었으면 소유자가 없다.
 #[test]
 fn the_rename_owner_needs_the_rename_focus_node() {
-    type Setup =
-        fn(&mut crate::state::MainViewState, &crate::runtime::engine_read::EngineRead<'_>, u32);
+    type Setup = fn(
+        &mut crate::state::MainViewState,
+        &crate::runtime::engine::engine_read::EngineRead<'_>,
+        u32,
+    );
     let window: Setup = |s, read, sid| open_rename(s, read, sid, PopupScope::Window);
     let cases: [(&str, Setup, bool); 7] = [
         ("rename focus", window, true),
@@ -317,7 +320,9 @@ fn a_host_bound_segment_without_live_host_focus_flushes_the_preedit() {
         "host 결속이 남았다"
     );
     assert!(!state.popups.has_focused(), "live host 포커스는 없다");
-    assert!(!crate::view::main::keyboard::shortcut_drops_preedit(&state));
+    assert!(!crate::view::main::keys::keyboard::shortcut_drops_preedit(
+        &state
+    ));
 }
 
 /// T-IME-4b: Given plugin 팝업의 몫 결속이 있고 팝업 포커스는 없다, When 단축키를 처리한 뒤 조합 문자를 정하면, Then
@@ -331,5 +336,7 @@ fn a_plugin_bound_segment_clears_the_preedit() {
     let engine = session.borrow_mut();
     state.normalize_focus(&engine.read());
     assert!(!state.popups.has_focused(), "팝업 포커스는 없다");
-    assert!(crate::view::main::keyboard::shortcut_drops_preedit(&state));
+    assert!(crate::view::main::keys::keyboard::shortcut_drops_preedit(
+        &state
+    ));
 }

@@ -23,7 +23,7 @@ use crate::adapters::ui::preset::surface_settings::SurfaceCfg;
 use crate::adapters::ui::{LayoutContext, ToastManager, ToastScope};
 use crate::gpu::GpuState;
 use crate::i18n::t;
-use crate::runtime::kind_catalog::KindCatalog as SurfaceKindCatalog;
+use crate::runtime::surfaces::kind_catalog::KindCatalog as SurfaceKindCatalog;
 use crate::view::ui::{View, sealed};
 use crate::view::{ViewAction, ViewBase, ViewCtx};
 
@@ -282,22 +282,26 @@ impl View for PresetView {
             // 파일 선택 창이 이 패스 키 주인이면 앞에 그리는 창 위젯은 그 키를 보지 않는다.
             let widget_keys = crate::view::window_input::WindowPopups::window_popups(&mut *chooser)
                 .window_widget_takes_keys(ctx);
-            crate::adapters::ui::popup::body_keys::with_body_keys(ctx, widget_keys, || {
-                crate::preset_ui::draw_preset_panel(
-                    ctx,
-                    drafts,
-                    active_kind,
-                    sel_ws,
-                    sel_tab,
-                    sel_pane,
-                    editing,
-                    selected_node,
-                    surface_cfg,
-                    toasts,
-                    &catalog,
-                    keybindings,
-                );
-            });
+            crate::adapters::ui::popup::key_input::body_keys::with_body_keys(
+                ctx,
+                widget_keys,
+                || {
+                    crate::preset_ui::draw_preset_panel(
+                        ctx,
+                        drafts,
+                        active_kind,
+                        sel_ws,
+                        sel_tab,
+                        sel_pane,
+                        editing,
+                        selected_node,
+                        surface_cfg,
+                        toasts,
+                        &catalog,
+                        keybindings,
+                    );
+                },
+            );
             if let Some(request) = surface_cfg
                 .as_mut()
                 .and_then(SurfaceCfg::take_browse_request)

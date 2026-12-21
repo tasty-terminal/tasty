@@ -5,9 +5,9 @@ use super::*;
 use crate::adapters::ui::input::key_class::KeyEventValue;
 use crate::adapters::ui::input::key_nodes::{path_receiver, window_key_decision};
 use crate::adapters::ui::input::key_route::KeyReceiver;
-use crate::adapters::ui::popup::focus::PopupNode;
+use crate::adapters::ui::popup::key_input::focus::PopupNode;
 use crate::adapters::ui::popup::{PopupEscape, PopupInstanceId, PopupKeyboard, PopupScope};
-use crate::runtime::engine_read::EngineRead;
+use crate::runtime::engine::engine_read::EngineRead;
 use crate::state::RequestContext;
 use winit::keyboard::{Key, KeyCode, ModifiersState, NamedKey, PhysicalKey};
 
@@ -16,7 +16,7 @@ const ALT: ModifiersState = ModifiersState::ALT;
 /// 편집 바인딩을 preset 꼴(Alt+C·X·V)로, `new_tab`(Pane)을 Ctrl+F7 로 묶은 장면.
 fn scene() -> (
     RequestContext,
-    crate::runtime::engine_session::EngineSession,
+    crate::runtime::engine::engine_session::EngineSession,
 ) {
     crate::i18n::init("en");
     let (state, mut session) = crate::state::tests::test_state();
@@ -27,7 +27,11 @@ fn scene() -> (
     (state, session)
 }
 
-fn bind(session: &mut crate::runtime::engine_session::EngineSession, field: &str, combo: &str) {
+fn bind(
+    session: &mut crate::runtime::engine::engine_session::EngineSession,
+    field: &str,
+    combo: &str,
+) {
     let engine = session.borrow_mut();
     assert!(
         engine.runtime.settings.keybindings.set_field(field, combo),
@@ -99,7 +103,7 @@ fn open_text_popup(state: &mut RequestContext, read: &EngineRead<'_>) -> PopupIn
         .popups
         .open_request(
             &crate::intent::OpenRequest::new(
-                crate::adapters::ui::search_bar::SEARCH_BAR_POPUP_ID,
+                crate::adapters::ui::chrome::search_bar::SEARCH_BAR_POPUP_ID,
                 PopupScope::Surface(sid),
             )
             .focused(),

@@ -8,7 +8,7 @@ use winit::window::WindowId;
 use crate::app::App;
 use crate::app::window_access::engines_mut;
 use crate::state::attach_pending::deferred::{CommandSurfaceTarget, InvokedNotice};
-use crate::state::command_target::CommandTarget;
+use crate::state::focusing::command_target::CommandTarget;
 
 impl App {
     pub(crate) fn dispatch_pending_palette_plugin_commands(&mut self) {
@@ -37,8 +37,11 @@ impl App {
                 .and_then(|e| e.action.clone());
 
             if let Some(action) = action {
-                let item =
-                    crate::adapters::ui::tools_menu::command_item(&plugin_id, &command_id, action);
+                let item = crate::adapters::ui::menus::tools_menu::command_item(
+                    &plugin_id,
+                    &command_id,
+                    action,
+                );
                 let mgr = self.plugin_manager.as_mut();
                 if let Some((main, engine)) = engines_mut!(self).window_pair(wid) {
                     run_palette_command(&mut main.state, &engine.read(), &item, &target, |n| {
@@ -77,7 +80,7 @@ impl App {
 /// 동작이 걸어 둘 동작이면 Enter 뒤 정의가 바뀐 것이다. 그 초안은 이미 정산됐을 수 있어 늦게 걸지 않고 버린다.
 pub(crate) fn run_palette_command(
     state: &mut crate::state::MainViewState,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     item: &crate::plugin::tool_registry::ToolItem,
     target: &CommandTarget,
     notify: impl FnOnce(&InvokedNotice),
@@ -92,7 +95,13 @@ pub(crate) fn run_palette_command(
         return;
     }
     if let Some(CommandSurfaceTarget::Pending(pending)) = target.surface
-        && crate::adapters::ui::tools_menu::defers(state, engine, &item.action, pending, target)
+        && crate::adapters::ui::menus::tools_menu::defers(
+            state,
+            engine,
+            &item.action,
+            pending,
+            target,
+        )
     {
         tracing::info!(
             "plugin command '{}' for pending {} dropped: its definition changed after input",
@@ -107,7 +116,7 @@ pub(crate) fn run_palette_command(
         command_id: tool_id.clone(),
         surface_id: None,
     };
-    if let Err(blocked) = crate::adapters::ui::tools_menu::run_tool(
+    if let Err(blocked) = crate::adapters::ui::menus::tools_menu::run_tool(
         state,
         engine,
         item,
@@ -125,7 +134,7 @@ mod tests {
     use crate::state::attach_pending::deferred::CommandSurfaceTarget;
 
     fn item() -> crate::plugin::tool_registry::ToolItem {
-        crate::adapters::ui::tools_menu::command_item(
+        crate::adapters::ui::menus::tools_menu::command_item(
             "com.example.viewer",
             "confirm",
             crate::plugin::manifest::ToolAction::OpenPopup {
@@ -188,7 +197,7 @@ mod tests {
     }
 
     fn open_item() -> crate::plugin::tool_registry::ToolItem {
-        crate::adapters::ui::tools_menu::command_item(
+        crate::adapters::ui::menus::tools_menu::command_item(
             "com.example.viewer",
             "open",
             crate::plugin::manifest::ToolAction::OpenSurface {
@@ -200,7 +209,7 @@ mod tests {
     /// two_pane_fixture 의 탭 201 을 pane 10 으로 옮긴다. `close_source` 면 비게 된 pane 20 도 닫는다(마지막
     /// 탭을 옮기면 빈 pane 을 지우는 것과 같은 결과).
     fn move_tab_201_to_pane_10(
-        session: &mut crate::runtime::engine_session::EngineSession,
+        session: &mut crate::runtime::engine::engine_session::EngineSession,
         close_source: bool,
     ) {
         let before = crate::state::tests::test_model(crate::state::tests::two_pane_events());
@@ -262,7 +271,7 @@ mod tests {
             &mut state,
             &read,
             &item(),
-            &crate::state::command_target::CommandTarget {
+            &crate::state::focusing::command_target::CommandTarget {
                 surface: Some(CommandSurfaceTarget::Surface(9_999)),
                 ..Default::default()
             },
@@ -276,7 +285,7 @@ mod tests {
     /// 바뀌었어도 초안에 늦게 걸지 않고 버린다. 실행·알림도 없다.
     #[test]
     fn a_queued_draft_command_whose_definition_changed_is_dropped() {
-        use crate::adapters::ui::popup::command_palette::enabled_tests as palette;
+        use crate::adapters::ui::popup::kinds::command_palette::enabled_tests as palette;
         let (mut state, mut session) = palette::palette_with_popup_command();
         state.palette_plugin_commands[0].action =
             Some(crate::plugin::manifest::ToolAction::Event {
@@ -301,18 +310,21 @@ mod tests {
     /// 알림 수와 보관소에 남은 수를 돌려준다.
     fn run_unchanged_draft_command(
         state: &mut crate::state::MainViewState,
-        read: &crate::runtime::engine_read::EngineRead<'_>,
+        read: &crate::runtime::engine::engine_read::EngineRead<'_>,
         action: crate::plugin::manifest::ToolAction,
     ) -> (usize, usize) {
-        use crate::adapters::ui::popup::command_palette::enabled_tests as palette;
+        use crate::adapters::ui::popup::kinds::command_palette::enabled_tests as palette;
         state.palette_plugin_commands[0].action = Some(action.clone());
         let _draft = crate::state::tests::select_pending_draft(state, read);
         let pending = state.attach_pending.entries[0].id;
         palette::press_enter_on_confirm(state, read);
         let target = state.command_palette.pending_run.take().expect("queued").1;
         assert_eq!(target.surface, Some(CommandSurfaceTarget::Pending(pending)));
-        let item =
-            crate::adapters::ui::tools_menu::command_item("com.example.viewer", "confirm", action);
+        let item = crate::adapters::ui::menus::tools_menu::command_item(
+            "com.example.viewer",
+            "confirm",
+            action,
+        );
         let mut notified = 0;
         run_palette_command(state, read, &item, &target, |_| notified += 1);
         (notified, state.attach_pending.deferred.waiting_for(pending))
@@ -322,7 +334,7 @@ mod tests {
     #[test]
     fn a_queued_draft_event_command_runs_and_notifies_once() {
         let (mut state, mut session) =
-            crate::adapters::ui::popup::command_palette::enabled_tests::palette_with_popup_command(
+            crate::adapters::ui::popup::kinds::command_palette::enabled_tests::palette_with_popup_command(
             );
         let engine = session.borrow_mut();
         let read = engine.read();
@@ -341,7 +353,7 @@ mod tests {
     #[test]
     fn a_queued_draft_open_surface_command_runs_and_notifies_once() {
         let (mut state, mut session) =
-            crate::adapters::ui::popup::command_palette::enabled_tests::palette_with_popup_command(
+            crate::adapters::ui::popup::kinds::command_palette::enabled_tests::palette_with_popup_command(
             );
         let engine = session.borrow_mut();
         let read = engine.read();

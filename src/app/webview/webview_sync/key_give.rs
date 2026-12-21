@@ -5,7 +5,7 @@
 
 use crate::app::webview::webview_sync::key_release::KeyFocusWebView;
 use crate::state::MainViewState;
-use crate::state::key_focus_give::KeyFocusGive;
+use crate::state::focusing::key_focus_give::KeyFocusGive;
 use crate::webview::{GiveOutcome, WindowSample};
 
 /// 사건을 반영한 뒤 주기를 판정한다. `published` 는 이번 동기화의 게시 키 쥘 곳(`key_release::publish_key_holder`),

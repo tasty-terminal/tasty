@@ -1,6 +1,6 @@
 use super::stall_budget::StallBudget;
 use super::*;
-use crate::runtime::journal_product::view_record::StoredView;
+use crate::runtime::journaling::journal_product::view_record::StoredView;
 use tasty_utils::local_path::LocalPathExt as _;
 
 fn poll_until(
@@ -30,7 +30,7 @@ fn latest_view_supersedes_pending_tick_and_resume_ignores_legacy_positions() {
     settings.general.shell = "/bin/sh".into();
     settings.general.startup_command = "exec sleep 60".into();
     let mut session = EngineSession::new_with_ids_and_settings(
-        crate::runtime::engine_session::EngineSessionSpec {
+        crate::runtime::engine::engine_session::EngineSessionSpec {
             cols: 80,
             rows: 24,
             waker: Arc::new(|| {}),
@@ -227,7 +227,7 @@ fn failed_view_write_retains_the_checkpoint_and_marks_its_engine_dirty() {
     settings.general.shell = "/bin/sh".into();
     settings.general.startup_command = "exec sleep 60".into();
     let mut session = EngineSession::new_with_ids_and_settings(
-        crate::runtime::engine_session::EngineSessionSpec {
+        crate::runtime::engine::engine_session::EngineSessionSpec {
             cols: 80,
             rows: 24,
             waker: Arc::new(|| {}),
@@ -311,7 +311,10 @@ fn failed_view_write_retains_the_checkpoint_and_marks_its_engine_dirty() {
 // Use the real SQLite store: the generic memory fake does not purge secret rows.
 fn seed_legacy_scopes(memory: &mut tasty_memory::MemoryStore) {
     use tasty_memory::{MemoryValue, PutOpts, Scope};
-    for id in [17, crate::runtime::terminal_store::PTY_ID_BASE + 4] {
+    for id in [
+        17,
+        crate::runtime::terminals::terminal_store::PTY_ID_BASE + 4,
+    ] {
         let scope = Scope::Surface(id);
         let value = MemoryValue::Text("legacy".into());
         memory
@@ -340,7 +343,7 @@ fn assert_legacy_scopes(memory: &tasty_memory::MemoryStore, invalid_present: boo
     for (id, present) in [
         (17, true),
         (
-            crate::runtime::terminal_store::PTY_ID_BASE + 4,
+            crate::runtime::terminals::terminal_store::PTY_ID_BASE + 4,
             invalid_present,
         ),
     ] {
@@ -363,7 +366,7 @@ fn failed_legacy_import_keeps_regular_and_secret_scopes() {
     ));
     seed_legacy_scopes(&mut memory.lock().unwrap());
     let mut session = EngineSession::new_with_ids_and_settings(
-        crate::runtime::engine_session::EngineSessionSpec {
+        crate::runtime::engine::engine_session::EngineSessionSpec {
             cols: 80,
             rows: 24,
             waker: Arc::new(|| {}),

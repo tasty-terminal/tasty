@@ -264,7 +264,7 @@ impl JournalApplication {
                             .as_deref()
                             .and_then(|bytes| {
                                 serde_json::from_slice::<
-                                    crate::runtime::journal_product::ResponseProgress,
+                                    crate::runtime::journaling::journal_product::ResponseProgress,
                                 >(bytes)
                                 .ok()
                             })
@@ -297,7 +297,7 @@ impl JournalApplication {
                                 )
                             });
                         }
-                        let progress: crate::runtime::journal_product::ResponseProgress =
+                        let progress: crate::runtime::journaling::journal_product::ResponseProgress =
                             serde_json::from_slice(
                                 executed
                                     .response
@@ -316,7 +316,7 @@ impl JournalApplication {
                     if !pending.replay
                         && let Some(request) = pending.resource.take()
                     {
-                        let progress: crate::runtime::journal_product::ResponseProgress =
+                        let progress: crate::runtime::journaling::journal_product::ResponseProgress =
                             serde_json::from_slice(
                                 executed
                                     .response
@@ -480,7 +480,7 @@ impl JournalApplication {
                         .iter()
                         .find(|session| session.id == created.engine)
                         .and_then(|session| {
-                            crate::runtime::surface_binding::SurfaceBinding::capture(
+                            crate::runtime::surfaces::surface_binding::SurfaceBinding::capture(
                                 &session.as_ref().read(),
                                 created.surface,
                             )

@@ -23,7 +23,7 @@ pub(crate) struct BannerMeshPaint {
 pub fn draw_plugin_banners(
     ctx: &Context,
     state: &mut RequestContext,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     plugin_manager: Option<PluginDisplay<'_>>,
 ) {
     state.plugin_mesh_banner_regions.clear();
@@ -292,15 +292,13 @@ mod tests {
     fn body_cut_tooltip_text_at(pointer: Pos2, covered: bool) -> Option<Pos2> {
         let (mut state, _session) = crate::state::tests::test_state();
         if covered {
-            state
-                .popup_paint
-                .host
-                .boxes
-                .push(crate::adapters::ui::popup::occlusion::Occluder {
+            state.popup_paint.host.boxes.push(
+                crate::adapters::ui::popup::key_input::occlusion::Occluder {
                     rect: Rect::from_min_max(Pos2::ZERO, Pos2::new(400.0, 100.0)),
                     z_seq: 1,
                     owner: None,
-                });
+                },
+            );
         }
         let slot = crate::adapters::ui::PluginBannerMeshSlot {
             plugin_id: "com.test.banner".to_owned(),

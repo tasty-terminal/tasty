@@ -8,7 +8,7 @@ use tasty_ui_widgets::{RowParent, RowState};
 
 use super::view::hidden::is_hidden;
 use super::view::{DirEntryInfo, ExplorerView};
-use crate::adapters::ui::icons::{self, Icon};
+use crate::adapters::ui::chrome::icons::{self, Icon};
 
 fn hidden_fg(theme: &Theme) -> egui::Color32 {
     theme.explorer_hidden_fg().to_egui()

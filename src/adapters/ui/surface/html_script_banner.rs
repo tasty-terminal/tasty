@@ -1,5 +1,5 @@
 //! HTML 안내의 상태와 문서에 묶인 허용·닫기 요청을 공용 배너 카드에 연결한다.
-use crate::runtime::html_script::{HtmlAction, HtmlActionKind, HtmlSnapshot};
+use crate::runtime::surfaces::html_script::{HtmlAction, HtmlActionKind, HtmlSnapshot};
 use tasty_html_script::{BannerPhase, RemoteMarker};
 use tasty_type_appearance::theme::Theme;
 use tasty_ui_widgets::{

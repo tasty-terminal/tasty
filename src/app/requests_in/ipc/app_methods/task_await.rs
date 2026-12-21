@@ -3,7 +3,7 @@
 use crate::adapters::ipc::handler::pipeline::params;
 use crate::app::App;
 use crate::ipc::server::{IpcCommand, send_response};
-use crate::runtime::engine_access::EngineRef;
+use crate::runtime::engine::engine_access::EngineRef;
 
 impl App {
     /// 요청 workspace를 가진 engine의 허브에서 기다린다. 포커스·창 순서로 고르지 않는다.
@@ -59,7 +59,9 @@ mod tests {
 
     use super::*;
 
-    fn engine_with_workspace(workspace_id: u32) -> crate::runtime::engine_session::EngineSession {
+    fn engine_with_workspace(
+        workspace_id: u32,
+    ) -> crate::runtime::engine::engine_session::EngineSession {
         use tasty_core::DomainEvent as E;
         crate::state::tests::test_state_from_model(crate::state::tests::test_model(vec![
             E::CategoryCreated {

@@ -2,10 +2,10 @@
 //! 두 pane fixture: pane 10 에 탭 101(선택)·102, pane 20 에 탭 201. 활성 workspace 는 1.
 //! 프레임은 pane 사각형 없이 그린다. 그래서 Pane 범위 팝업은 보이지 않고 그리기 단계의 대상 검사도 돌지 않는다.
 
-use crate::adapters::ui::popup::preset_apply::{
+use crate::adapters::ui::menus::rename_popup::RENAME_POPUP_ID;
+use crate::adapters::ui::popup::kinds::preset_apply::{
     APPLY_PANE_POPUP_ID, APPLY_TAB_POPUP_ID, PresetApplyTarget, open_for_pane,
 };
-use crate::adapters::ui::rename_popup::RENAME_POPUP_ID;
 use crate::state::RenameTarget;
 use tasty_core::DomainEvent as E;
 use tasty_presets::PresetKind;
@@ -14,7 +14,7 @@ use tasty_type_geometry::rect::PhysicalRect;
 
 fn frame(
     state: &mut crate::state::RequestContext,
-    session: &crate::runtime::engine_session::EngineSession,
+    session: &crate::runtime::engine::engine_session::EngineSession,
 ) {
     let raw = egui::RawInput {
         screen_rect: Some(egui::Rect::from_min_size(
@@ -35,7 +35,10 @@ fn frame(
 }
 
 /// fixture 기록 위에 닫기 사건을 적용한다.
-fn close_in_core(session: &mut crate::runtime::engine_session::EngineSession, events: Vec<E>) {
+fn close_in_core(
+    session: &mut crate::runtime::engine::engine_session::EngineSession,
+    events: Vec<E>,
+) {
     let before = crate::state::tests::test_model(crate::state::tests::two_pane_events());
     let first = before.applied.revision.unwrap_or(0) + 1;
     let events = events
@@ -58,7 +61,7 @@ fn close_in_core(session: &mut crate::runtime::engine_session::EngineSession, ev
 
 fn open_preset(
     state: &mut crate::state::RequestContext,
-    session: &mut crate::runtime::engine_session::EngineSession,
+    session: &mut crate::runtime::engine::engine_session::EngineSession,
     kind: PresetKind,
     pane: u32,
 ) {
@@ -76,7 +79,7 @@ fn open_preset(
 #[test]
 fn a_tab_rename_closes_when_its_pane_closes() {
     let (mut state, mut session) = crate::state::tests::two_pane_fixture();
-    assert!(crate::adapters::ui::rename_popup::open(
+    assert!(crate::adapters::ui::menus::rename_popup::open(
         &mut state,
         &session.read(),
         RenameTarget::TabName { tab_id: 201 },
@@ -91,7 +94,7 @@ fn a_tab_rename_closes_when_its_pane_closes() {
     close_in_core(&mut session, vec![E::PaneClosed { id: 20 }]);
     frame(&mut state, &session);
     assert!(!state.popups.is_open(RENAME_POPUP_ID));
-    assert!(!crate::adapters::ui::rename_popup::data_left(&state));
+    assert!(!crate::adapters::ui::menus::rename_popup::data_left(&state));
     assert!(!state.has_input_dialog_open());
 }
 
@@ -154,7 +157,7 @@ fn a_pane_scoped_popup_closes_when_the_pane_closes() {
 #[test]
 fn a_tab_rename_closes_when_its_tab_closes_and_the_pane_stays() {
     let (mut state, mut session) = crate::state::tests::two_pane_fixture();
-    assert!(crate::adapters::ui::rename_popup::open(
+    assert!(crate::adapters::ui::menus::rename_popup::open(
         &mut state,
         &session.read(),
         RenameTarget::TabName { tab_id: 101 },
@@ -166,6 +169,6 @@ fn a_tab_rename_closes_when_its_tab_closes_and_the_pane_stays() {
     assert!(session.read().has_pane(10));
     frame(&mut state, &session);
     assert!(!state.popups.is_open(RENAME_POPUP_ID));
-    assert!(!crate::adapters::ui::rename_popup::data_left(&state));
+    assert!(!crate::adapters::ui::menus::rename_popup::data_left(&state));
     assert!(!state.has_input_dialog_open());
 }

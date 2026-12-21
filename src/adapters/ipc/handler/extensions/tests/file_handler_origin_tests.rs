@@ -19,7 +19,7 @@ const POPUP: u64 = 7;
 
 fn source_fixture() -> (
     crate::state::RequestContext,
-    crate::runtime::engine_session::EngineSession,
+    crate::runtime::engine::engine_session::EngineSession,
 ) {
     use tasty_core::{DomainEvent as E, SurfaceSpec};
     crate::state::tests::test_state_from_model(crate::state::tests::test_model(vec![
@@ -71,7 +71,7 @@ type DispatchOutcome = (
     FileDispatchOrigin,
     bool,
     crate::state::RequestContext,
-    crate::runtime::engine_session::EngineSession,
+    crate::runtime::engine::engine_session::EngineSession,
     u32,
 );
 
@@ -288,7 +288,7 @@ struct Attempt {
     owner_wrote_page: bool,
 }
 
-fn install_source(engine: &mut crate::runtime::engine_access::EngineMut<'_>, sid: u32) {
+fn install_source(engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>, sid: u32) {
     engine.install_surface_object(
         sid,
         Box::new(
@@ -299,7 +299,9 @@ fn install_source(engine: &mut crate::runtime::engine_access::EngineMut<'_>, sid
                 "source".into(),
             )
             .with_capabilities(
-                crate::runtime::surface_registry::KindCapabilities::fixture("markdown", PLUGIN),
+                crate::runtime::surfaces::surface_registry::KindCapabilities::fixture(
+                    "markdown", PLUGIN,
+                ),
             ),
         ),
     );
@@ -328,7 +330,7 @@ impl Attempt {
         &self,
         proofs: &crate::app::webview::html_runtime::NavigationProofs,
         state: &crate::state::RequestContext,
-        engine: &crate::runtime::engine_access::EngineMut<'_>,
+        engine: &crate::runtime::engine::engine_access::EngineMut<'_>,
         sid: u32,
     ) {
         let remote = engine
@@ -475,7 +477,8 @@ fn unverified_plugin_and_external_requests_do_not_open_the_fallback_picker() {
         );
         assert_eq!(dispatch_origin, FileDispatchOrigin::Agent);
         assert!(
-            crate::adapters::ui::popup::file_handler_picker::opened_picker(&mut state).is_none(),
+            crate::adapters::ui::popup::kinds::file_handler_picker::opened_picker(&mut state)
+                .is_none(),
             "{caller:?}"
         );
     }
@@ -672,7 +675,7 @@ fn a_picker_opened_from_a_user_navigation_on_the_plugin_page_is_a_user_popup() {
 /// passive 피커와 그 증명 시험의 공통 준비. 첫 요청은 증명이 없어 passive로 열리고 Intent까지 처리된다.
 struct PassivePicker {
     state: crate::state::RequestContext,
-    engine_session: crate::runtime::engine_session::EngineSession,
+    engine_session: crate::runtime::engine::engine_session::EngineSession,
     proofs: crate::app::webview::html_runtime::NavigationProofs,
     sid: u32,
     first_request: u64,
@@ -712,10 +715,12 @@ impl PassivePicker {
                 .unwrap();
             // 범위를 정하려면 출발 surface 가 있어야 하므로 열린 뒤 요청자 기록만 다른 출발지로 바꾼다.
             if let Some(origin) = origin {
-                crate::adapters::ui::popup::file_picker::instances::current_mut(&mut state)
-                    .and_then(|d| d.requester.as_mut())
-                    .expect("requester")
-                    .origin_surface_id = Some(origin);
+                crate::adapters::ui::popup::kinds::file_picker::instances::current_mut(
+                    &mut state,
+                )
+                .and_then(|d| d.requester.as_mut())
+                .expect("requester")
+                .origin_surface_id = Some(origin);
             }
             (sid, first)
         };
@@ -800,15 +805,16 @@ impl PassivePicker {
     }
 
     fn assert_stays_first_request(&self) {
-        let requester = crate::adapters::ui::popup::file_picker::instances::latest(&self.state)
-            .and_then(|d| d.requester.as_ref())
-            .expect("first requester");
+        let requester =
+            crate::adapters::ui::popup::kinds::file_picker::instances::latest(&self.state)
+                .and_then(|d| d.requester.as_ref())
+                .expect("first requester");
         assert_eq!(requester.plugin_id, PLUGIN);
         assert_eq!(requester.request_id, self.first_request);
     }
 }
 
-const PICKER: &str = crate::adapters::ui::popup::file_picker::FILE_PICKER_POPUP_ID;
+const PICKER: &str = crate::adapters::ui::popup::kinds::file_picker::FILE_PICKER_POPUP_ID;
 
 #[test]
 fn a_proven_press_focuses_the_passive_picker_of_the_same_plugin_and_surface() {
@@ -893,7 +899,7 @@ fn a_press_on_a_focused_picker_stays_busy_without_consuming_the_proof() {
 #[test]
 fn a_press_after_the_picker_closed_stays_busy_without_consuming_the_proof() {
     let mut p = PassivePicker::opened(None, true);
-    crate::adapters::ui::popup::file_picker::instances::current_mut(&mut p.state)
+    crate::adapters::ui::popup::kinds::file_picker::instances::current_mut(&mut p.state)
         .unwrap()
         .result = Some(crate::state::FilePickerResult::Cancelled);
     p.state.popups.close(PICKER);
@@ -903,7 +909,7 @@ fn a_press_after_the_picker_closed_stays_busy_without_consuming_the_proof() {
 
     // 결과가 채워졌는데 팝업이 아직 닫히지 않은 틈도 같다.
     let mut p = PassivePicker::opened(None, true);
-    crate::adapters::ui::popup::file_picker::instances::current_mut(&mut p.state)
+    crate::adapters::ui::popup::kinds::file_picker::instances::current_mut(&mut p.state)
         .unwrap()
         .result = Some(crate::state::FilePickerResult::Cancelled);
     p.prove();

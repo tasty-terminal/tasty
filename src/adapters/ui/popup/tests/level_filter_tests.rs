@@ -22,7 +22,7 @@ fn kb() -> KeybindingSettings {
 /// 지금 상태에서 이 더블탭이 고르는 동작.
 fn actions(
     state: &crate::state::RequestContext,
-    read: &crate::runtime::engine_read::EngineRead<'_>,
+    read: &crate::runtime::engine::engine_read::EngineRead<'_>,
 ) -> Vec<&'static str> {
     double_tap_actions(&kb(), focus_path_levels(state, read), DT)
 }
@@ -32,7 +32,10 @@ fn open_focused(state: &mut crate::state::RequestContext, id: PopupId) -> PopupI
         .popups
         .open_centered_focused(id, PopupScope::Window)
         .expect("열린다");
-    assert_eq!(state.popup_focus(), Some(focus::PopupNode::Host(iid)));
+    assert_eq!(
+        state.popup_focus(),
+        Some(key_input::focus::PopupNode::Host(iid))
+    );
     iid
 }
 
@@ -47,7 +50,10 @@ fn an_expanded_popup_blocks_a_window_double_tap() {
     state.popups.instance_mut(iid).unwrap().display = display::PopupDisplay::Expanded {
         restore: egui::Pos2::ZERO,
     };
-    assert_eq!(state.popup_focus(), Some(focus::PopupNode::Host(iid)));
+    assert_eq!(
+        state.popup_focus(),
+        Some(key_input::focus::PopupNode::Host(iid))
+    );
     assert_eq!(actions(&state, &read), ["toggle_settings"]);
 }
 

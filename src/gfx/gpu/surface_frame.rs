@@ -2,7 +2,7 @@
 //! same-frame tab change selects the matching cells, mesh geometry, and resweep flag.
 use crate::model::PhysicalRect;
 use crate::remote::mesh_frames::MeshSurfaceFrame;
-use crate::runtime::engine_read::EngineRead;
+use crate::runtime::engine::engine_read::EngineRead;
 use crate::state::MainViewState;
 use crate::state::mesh_frames::MeshSide;
 use crate::state::terminal_view::TerminalPaintRegion;
@@ -65,18 +65,19 @@ impl SurfaceFrame {
             .filter(|region| !minimized(region.id))
         {
             // 바탕은 공유한 mesh 바깥에서 각 창의 이번 프레임 값으로 고른다.
-            let bed = (!crate::state::surface_focus::reserves_edge(engine, region.id)).then(|| {
-                let theme = crate::theme::theme();
-                if crate::state::surface_focus::bed_focused(
-                    key_focus,
-                    region.id,
-                    &engine.live.occupancy,
-                ) {
-                    theme.surface_bed_focused().to_egui()
-                } else {
-                    theme.surface_bed_unfocused().to_egui()
-                }
-            });
+            let bed = (!crate::state::focusing::surface_focus::reserves_edge(engine, region.id))
+                .then(|| {
+                    let theme = crate::theme::theme();
+                    if crate::state::focusing::surface_focus::bed_focused(
+                        key_focus,
+                        region.id,
+                        &engine.live.occupancy,
+                    ) {
+                        theme.surface_bed_focused().to_egui()
+                    } else {
+                        theme.surface_bed_unfocused().to_egui()
+                    }
+                });
             let destination = MeshDestination {
                 id: region.id,
                 rect: region.rect,
@@ -118,7 +119,7 @@ mod tests {
 
     fn painted(
         state: &MainViewState,
-        session: &crate::runtime::engine_session::EngineSession,
+        session: &crate::runtime::engine::engine_session::EngineSession,
     ) -> Vec<u32> {
         let read = session.read();
         SurfaceFrame::capture(state, &read, RECT, 1.0, None, false)

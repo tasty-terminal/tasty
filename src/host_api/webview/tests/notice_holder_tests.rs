@@ -320,7 +320,7 @@ fn a_covered_press_goes_to_its_cover() {
 /// B 포커스 획득은 선택을 옮겨 경로 밖 검색 바를 푼다. 주소 띠 편집 중의 포커스 획득은 주소 띠를 남기고, 누름은 놓는다.
 #[test]
 fn a_focus_notice_keeps_the_node_it_does_not_release() {
-    use crate::adapters::ui::search_bar::SEARCH_BAR_POPUP_ID;
+    use crate::adapters::ui::chrome::search_bar::SEARCH_BAR_POPUP_ID;
     for (notices, want) in [
         (&[N::Focus(A)][..], None),
         (&[N::Focus(B)][..], Some(B)),
@@ -352,7 +352,7 @@ fn a_focus_notice_keeps_the_node_it_does_not_release() {
 /// 획득만이면 검색 바가 남고, A 포커스 획득만이면 선택이 그대로라 검색 바가 남는다.
 #[test]
 fn a_focus_that_keeps_a_popup_still_moves_the_selection_for_the_next_focus() {
-    use crate::adapters::ui::search_bar::SEARCH_BAR_POPUP_ID;
+    use crate::adapters::ui::chrome::search_bar::SEARCH_BAR_POPUP_ID;
     for (notices, want) in [
         (&[N::Focus(B), N::Focus(A)][..], Some(A)),
         (&[N::Focus(B)][..], None),
@@ -397,9 +397,9 @@ fn a_window_blocking_node_keeps_every_notice_off_the_pages() {
             for def in crate::adapters::ui::popup::defs::all_defs() {
                 state.popups.register_def(def, 1.0);
             }
-            assert!(crate::adapters::ui::restore_notice::push(
+            assert!(crate::adapters::ui::notices::restore_notice::push(
                 &mut state,
-                crate::adapters::ui::restore_notice::RestoreNoticeEntry {
+                crate::adapters::ui::notices::restore_notice::RestoreNoticeEntry {
                     id: 1,
                     title: "title".into(),
                     cause: "cause".into(),
@@ -408,7 +408,7 @@ fn a_window_blocking_node_keeps_every_notice_off_the_pages() {
                     body: "body".into(),
                 },
             ));
-            crate::adapters::ui::restore_notice::move_inside_focus(
+            crate::adapters::ui::notices::restore_notice::move_inside_focus(
                 &egui::Context::default(),
                 &mut state.popups,
                 1,
@@ -429,7 +429,7 @@ fn a_window_blocking_node_keeps_every_notice_off_the_pages() {
 /// 대조: 무대가 없으면 같은 알림이 선택을 B 로 옮기고 주소 띠·검색 바를 놓는다.
 #[test]
 fn a_window_blocking_stage_keeps_queued_notices_from_the_tab_below() {
-    use crate::adapters::ui::search_bar::SEARCH_BAR_POPUP_ID;
+    use crate::adapters::ui::chrome::search_bar::SEARCH_BAR_POPUP_ID;
     for staged in [true, false] {
         for notices in [&[N::Click(B)][..], &[N::Focus(B)][..]] {
             for part in ["선택", "주소 띠", "팝업 포커스"] {
@@ -582,12 +582,13 @@ fn window_and_native_entries_reach_the_same_press_result() {
                 .open_request(&request, false)
                 .expect("덮개가 열린다");
             assert!(state.popups.is_passive(COVER), "대조: passive 로 열렸다");
-            cover = Some(crate::adapters::ui::popup::focus::PopupNode::Host(iid));
-            state.popup_paint.host.covers =
-                vec![crate::adapters::ui::popup::occlusion::Occluder::host(
+            cover = Some(crate::adapters::ui::popup::key_input::focus::PopupNode::Host(iid));
+            state.popup_paint.host.covers = vec![
+                crate::adapters::ui::popup::key_input::occlusion::Occluder::host(
                     state.popups.instance(iid).unwrap(),
                     egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(100.0, 100.0)),
-                )];
+                ),
+            ];
         }
         if window_entry {
             state.take_press_snapshot(engine.core, pos, egui::PointerButton::Primary);
@@ -596,7 +597,7 @@ fn window_and_native_entries_reach_the_same_press_result() {
         }
         // 인스턴스 순번은 장면마다 다르므로 포커스 위치는 "그 장면의 덮개인지"로 비교한다.
         let node = match state.focus_node(engine.core) {
-            crate::state::focus_node::FocusNode::Popup(p) => {
+            crate::state::focusing::focus_node::FocusNode::Popup(p) => {
                 format!("popup cover={}", Some(p) == cover)
             }
             other => format!("{other:?}"),
@@ -645,7 +646,7 @@ fn a_press_that_only_promotes_a_cover_or_drops_the_tutorial_focus_reports_a_chan
             .open_request(&request, false)
             .expect("덮개가 열린다");
         state.normalize_focus(engine.core);
-        let node = Some(crate::adapters::ui::popup::focus::PopupNode::Host(iid));
+        let node = Some(crate::adapters::ui::popup::key_input::focus::PopupNode::Host(iid));
         assert!(
             state.popups.focus() == node && state.popups.is_passive(COVER),
             "대조: 정규화가 passive 덮개를 포커스 위치로 했다 {scope:?}"
@@ -692,8 +693,8 @@ fn a_focus_after_a_covered_click_changes_nothing() {
             assert_eq!(state.focused_surface_id(&engine.read()), Some(A));
             assert_eq!(
                 state.focus_node(engine.core),
-                crate::state::focus_node::FocusNode::Popup(
-                    crate::adapters::ui::popup::focus::PopupNode::Host(cover.unwrap())
+                crate::state::focusing::focus_node::FocusNode::Popup(
+                    crate::adapters::ui::popup::key_input::focus::PopupNode::Host(cover.unwrap())
                 )
             );
             assert!(

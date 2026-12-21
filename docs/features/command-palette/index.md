@@ -3,7 +3,7 @@
 - **Status**: Implemented
 - **주체**: 로컬 사용자 (원격 접속 사용자는 mirror 로 봄)
 - **설계**: 없음
-- **코드**: `src/state/command_palette.rs`, `src/adapters/ui/popup/command_palette.rs`
+- **코드**: `src/state/command_palette.rs`, `src/adapters/ui/popup/kinds/command_palette.rs`
 - **화면**: [아래 절](#화면)
 
 ## 목적
@@ -64,7 +64,7 @@ debug IPC(`debug.host_popup.open`/`debug.inject_egui_mouse`)로 확인할 수 �
 ## 구현
 
 - 상태: `src/state/command_palette.rs` (`PaletteCommand::Host`/`Plugin`, `all_commands`, `match_score`, `pending_run`).
-- popup: `src/adapters/ui/popup/command_palette.rs`.
+- popup: `src/adapters/ui/popup/kinds/command_palette.rs`.
 - plugin 명령 snapshot 동기화: `src/app/plugins/plugin_glue/palette_commands.rs`(`refresh_palette_plugin_commands`), 초기 populate `src/app/startup/window_lifecycle.rs`(`assemble_app_state`).
 - plugin 명령 조회 필터: `crates/tasty-host-plugin/src/manager/queries.rs`(`plugin_palette_commands`).
 - dispatch: `src/view/main/redraw.rs` 가 `pending_run` drain → 호스트는 surface 액션이면 `run_palette_surface_command` 로 Enter 때 정한 대상에서 실행하고, 아니면 `dispatch_action_by_id`, plugin 은 고른 시점의 대상과 함께 `MainViewState.pending_plugin_command_invokes` 로 enqueue. `src/app/dispatch/palette_plugin_commands.rs`(`dispatch_pending_palette_plugin_commands`)가 App 메인 루프에서 drain해 action 실행 또는 이벤트 발생.

@@ -5,14 +5,14 @@
 //! 대체하면 기존 요청자에게 취소를 통지할 수 없어 결과를 기다리는 요청이 남기 때문이다.
 //! 다만 같은 요청자의 사용자 입력이 확인되면 passive로 열린 그 피커에 포커스를 준다.
 
-use crate::runtime::engine_access::EngineMut;
+use crate::runtime::engine::engine_access::EngineMut;
 use serde::Deserialize;
 use serde_json::json;
 
 use tasty_ipc::caller::CallerContext;
 use tasty_ipc::protocol::JsonRpcResponse;
 
-use crate::adapters::ui::popup::file_picker;
+use crate::adapters::ui::popup::kinds::file_picker;
 use crate::state::{FilePickerRequester, RequestContext};
 
 /// `file_picker.trigger { filters?: string[], owner_popup_instance?: u64, start_dir?: string,
@@ -341,7 +341,7 @@ mod tests {
 
     fn make_test_state() -> (
         RequestContext,
-        crate::runtime::engine_session::EngineSession,
+        crate::runtime::engine::engine_session::EngineSession,
     ) {
         crate::state::tests::test_state()
     }
@@ -372,7 +372,7 @@ mod tests {
         let result = resp.result.expect("trigger should succeed");
         let request_id = result["request_id"].as_u64().expect("request_id");
 
-        let data = crate::adapters::ui::popup::file_picker::instances::current(&mut state)
+        let data = crate::adapters::ui::popup::kinds::file_picker::instances::current(&mut state)
             .expect("popup should be open");
         let req = data.requester.as_ref().expect("requester recorded");
         assert_eq!(req.plugin_id, "com.tasty.markdown");
@@ -402,7 +402,7 @@ mod tests {
             &json!({ "owner_popup_instance": 42 }),
         );
         assert!(resp.result.is_some());
-        let data = crate::adapters::ui::popup::file_picker::instances::current(&mut state)
+        let data = crate::adapters::ui::popup::kinds::file_picker::instances::current(&mut state)
             .expect("popup open");
         let req = data.requester.as_ref().expect("requester recorded");
         assert_eq!(req.owner_popup_instance, Some(42));
@@ -423,7 +423,8 @@ mod tests {
             let err = resp.error.expect("non-plugin caller must be refused");
             assert_eq!(err.code, -32016, "{caller:?}");
             assert!(
-                crate::adapters::ui::popup::file_picker::instances::current(&mut state).is_none(),
+                crate::adapters::ui::popup::kinds::file_picker::instances::current(&mut state)
+                    .is_none(),
                 "{caller:?} opened the picker"
             );
             assert!(
@@ -457,7 +458,7 @@ mod tests {
         assert!(second.result.is_none());
         assert!(second.error.is_some());
 
-        let req = crate::adapters::ui::popup::file_picker::instances::current(&mut state)
+        let req = crate::adapters::ui::popup::kinds::file_picker::instances::current(&mut state)
             .and_then(|d| d.requester.as_ref())
             .expect("first requester still present");
         assert_eq!(req.plugin_id, "com.tasty.markdown");
@@ -476,7 +477,7 @@ mod tests {
             &json!({ "filters": ["md", "markdown"], "origin_surface_id": sid }),
         );
         assert!(resp.result.is_some());
-        let data = crate::adapters::ui::popup::file_picker::instances::current(&mut state)
+        let data = crate::adapters::ui::popup::kinds::file_picker::instances::current(&mut state)
             .expect("popup open");
         assert_eq!(data.filters, vec!["md".to_string(), "markdown".to_string()]);
     }
@@ -505,7 +506,7 @@ mod tests {
             &json!({ "start_dir": dir.to_string_lossy(), "origin_surface_id": sid }),
         );
         assert!(resp.result.is_some());
-        let data = crate::adapters::ui::popup::file_picker::instances::current(&mut state)
+        let data = crate::adapters::ui::popup::kinds::file_picker::instances::current(&mut state)
             .expect("popup open");
         assert!(data.mirror_ws_id.is_none());
         assert_eq!(data.current_dir, dir.to_string_lossy());
@@ -524,7 +525,7 @@ mod tests {
             &json!({ "start_dir": "/definitely/not/a/tasty/dir", "origin_surface_id": sid }),
         );
         assert!(resp.result.is_some());
-        let data = crate::adapters::ui::popup::file_picker::instances::current(&mut state)
+        let data = crate::adapters::ui::popup::kinds::file_picker::instances::current(&mut state)
             .expect("popup open");
         assert_eq!(data.current_dir, home());
     }
@@ -564,7 +565,7 @@ mod tests {
             &json!({ "start_dir": "/srv/remote/proj", "origin_surface_id": sid }),
         );
         assert!(resp.result.is_some());
-        let data = crate::adapters::ui::popup::file_picker::instances::current(&mut state)
+        let data = crate::adapters::ui::popup::kinds::file_picker::instances::current(&mut state)
             .expect("popup open");
         assert_eq!(data.mirror_ws_id, Some(ws_id));
         assert_eq!(data.current_dir, "/srv/remote/proj");
@@ -612,7 +613,7 @@ mod tests {
             &json!({ "origin_surface_id": sid }),
         );
         assert!(resp.result.is_some());
-        let data = crate::adapters::ui::popup::file_picker::instances::current(&mut state)
+        let data = crate::adapters::ui::popup::kinds::file_picker::instances::current(&mut state)
             .expect("popup open");
         assert_eq!(data.mirror_ws_id, Some(ws_id));
         assert_eq!(data.current_dir, "/srv/pushed");

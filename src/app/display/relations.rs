@@ -1,6 +1,6 @@
 //! Volatile links belong to engines, so parking a native window preserves its links.
 use crate::app::App;
-use crate::runtime::engine_session::EngineId;
+use crate::runtime::engine::engine_session::EngineId;
 use crate::view::main::role::WindowRole;
 use std::collections::BTreeMap;
 use winit::window::WindowId;

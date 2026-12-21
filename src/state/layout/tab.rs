@@ -1,5 +1,5 @@
 #[cfg(feature = "gui")]
-use crate::runtime::engine_read::EngineRead;
+use crate::runtime::engine::engine_read::EngineRead;
 #[cfg(feature = "gui")]
 use serde_json::Value;
 
@@ -16,7 +16,7 @@ impl RequestContext {
     #[cfg(feature = "gui")]
     pub fn add_kind_tab_by_owner(
         &mut self,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
+        engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
         owner_surface_id: u32,
         kind: &str,
         params: &Value,
@@ -41,11 +41,12 @@ impl RequestContext {
     #[cfg(feature = "gui")]
     pub fn set_explorer_cwd(
         &mut self,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
+        engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
         sid: u32,
         folder: std::path::PathBuf,
     ) {
-        let Some(target) = crate::runtime::surface_binding::SurfaceBinding::capture(engine, sid)
+        let Some(target) =
+            crate::runtime::surfaces::surface_binding::SurfaceBinding::capture(engine, sid)
         else {
             return;
         };
@@ -79,7 +80,7 @@ impl RequestContext {
     pub(crate) fn step_visible_tab_in(
         &mut self,
         engine: &CoreState,
-        target: &crate::state::command_target::CommandTarget,
+        target: &crate::state::focusing::command_target::CommandTarget,
         forward: bool,
     ) -> bool {
         let Some(pane) = target.find_pane(engine) else {
@@ -281,7 +282,7 @@ impl RequestContext {
     pub(crate) fn close_tab_in(
         &mut self,
         engine: &EngineRead<'_>,
-        target: &crate::state::command_target::CommandTarget,
+        target: &crate::state::focusing::command_target::CommandTarget,
     ) -> bool {
         let (Some(ws), Some((pane, index, tab))) =
             (target.find_workspace(engine), target.find_tab(engine))
@@ -316,7 +317,7 @@ impl RequestContext {
     pub(crate) fn tab_rename_in(
         &self,
         engine: &EngineRead<'_>,
-        target: &crate::state::command_target::CommandTarget,
+        target: &crate::state::focusing::command_target::CommandTarget,
     ) -> Option<(crate::state::RenameTarget, String)> {
         if let Some(draft) = target.draft {
             tracing::info!(

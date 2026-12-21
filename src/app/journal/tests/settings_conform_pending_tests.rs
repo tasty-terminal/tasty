@@ -12,7 +12,7 @@ use super::stall_budget::StallBudget;
 use crate::app::App;
 use crate::app::plugins::plugin_settings_conform::test_support::gui;
 use crate::app::plugins::plugin_settings_conform::test_support::{self as plugin, ID};
-use crate::runtime::engine_session::{EngineSession, EngineSessionSpec};
+use crate::runtime::engine::engine_session::{EngineSession, EngineSessionSpec};
 
 /// 카테고리가 켜져 있고 `n` 이 범위 밖 `15.5` 인 journal 엔진 하나를 parked 로 둔 App.
 fn parked_app(event_loop: &winit::event_loop::EventLoop<crate::AppEvent>) -> App {
@@ -47,7 +47,7 @@ fn parked_app_with(
     app.journal
         .begin_engine(
             &session,
-            crate::runtime::journal_product::EngineSelection::Slot {
+            crate::runtime::journaling::journal_product::EngineSelection::Slot {
                 slot: 1,
                 resume: false,
             },

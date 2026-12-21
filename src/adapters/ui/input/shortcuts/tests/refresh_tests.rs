@@ -11,7 +11,7 @@ fn fixture(
     extra: Vec<E>,
 ) -> (
     crate::state::MainViewState,
-    crate::runtime::engine_session::EngineSession,
+    crate::runtime::engine::engine_session::EngineSession,
 ) {
     let mut events = base_events(first, second);
     events.extend(extra);
@@ -59,7 +59,9 @@ fn refresh_intents(
         .collect()
 }
 
-fn refresh_events(engine: &mut crate::runtime::engine_access::EngineMut<'_>) -> Vec<(u32, String)> {
+fn refresh_events(
+    engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>,
+) -> Vec<(u32, String)> {
     engine
         .take_pending_host_events()
         .into_iter()
@@ -199,7 +201,7 @@ fn a_target_converted_or_closed_after_enqueue_is_not_delivered() {
 }
 
 /// fixture 의 core 에 구조 이벤트 하나를 실제 projection 경로로 적용한다.
-fn apply_to_core(engine: &mut crate::runtime::engine_access::EngineMut<'_>, event: E) {
+fn apply_to_core(engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>, event: E) {
     let before = crate::state::tests::test_model(base_events("markdown", "terminal"));
     let mut retired = Vec::new();
     tasty_core::projection::apply(
@@ -221,7 +223,8 @@ fn an_agent_origin_request_emits_nothing() {
     let mut engine = session.borrow_mut();
     drop(engine.take_pending_host_events());
     let target =
-        crate::runtime::surface_binding::SurfaceBinding::capture(&engine.read(), 11).unwrap();
+        crate::runtime::surfaces::surface_binding::SurfaceBinding::capture(&engine.read(), 11)
+            .unwrap();
     let intent = UiIntent::RequestSurfaceRefresh {
         target,
         kind: "markdown".into(),

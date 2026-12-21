@@ -44,7 +44,8 @@ pub(crate) fn report_apply_error(
     context: FailureContext,
     err: &anyhow::Error,
 ) {
-    let withdrawn = err.downcast_ref::<crate::runtime::surface_registry::SurfaceKindWithdrawn>();
+    let withdrawn =
+        err.downcast_ref::<crate::runtime::surfaces::surface_registry::SurfaceKindWithdrawn>();
     if let Some(withdrawn) = withdrawn
         && origin.is_user()
     {

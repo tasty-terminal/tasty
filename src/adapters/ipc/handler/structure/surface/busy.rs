@@ -1,7 +1,9 @@
 //! Explicit busy reports are independent of foreground process detection.
 use crate::model::{Surface, TerminalSurface};
 use crate::plugin_bridge::remote_surface::RemoteSurface;
-use crate::runtime::{egui_mesh_surface::EguiMeshSurface, engine_access::EngineMut};
+use crate::runtime::{
+    engine::engine_access::EngineMut, surfaces::egui_mesh_surface::EguiMeshSurface,
+};
 use serde_json::{Value, json};
 use tasty_ipc::{caller::CallerContext, protocol::JsonRpcResponse};
 

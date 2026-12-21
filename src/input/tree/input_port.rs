@@ -1,7 +1,7 @@
 //! Input assigned while visiting a node. The view executes the assigned editor against
 //! its clipboard and GPU, and the frame receives the same egui owner.
 use crate::adapters::ui::input::key_route::{KeyEnd, KeyReceiver};
-use crate::adapters::ui::popup::focus::PopupNode;
+use crate::adapters::ui::popup::key_input::focus::PopupNode;
 use tasty_model::NodeKey;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

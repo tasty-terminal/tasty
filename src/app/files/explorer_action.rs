@@ -2,7 +2,7 @@
 use super::super::requests_in::requests::explorer::{
     BoundExplorerCommand, ExplorerCommand, ExplorerCommandOutcome,
 };
-use crate::runtime::engine_access::EngineMut;
+use crate::runtime::engine::engine_access::EngineMut;
 
 /// 대상 binding이 아직 같은 탐색기를 가리킬 때만 적용하고 레이아웃을 dirty로 표시한다.
 pub(in super::super) fn apply_bound_explorer_command(
@@ -95,8 +95,8 @@ mod tests {
         BoundExplorerCommand, ExplorerCommand as C, ExplorerCommandOutcome as Outcome,
     };
     use crate::model::{ExplorerPanel, ExplorerViewMode, SortColumn, SortDir};
-    use crate::runtime::engine_session::EngineSession;
-    use crate::runtime::surface_binding::SurfaceBinding;
+    use crate::runtime::engine::engine_session::EngineSession;
+    use crate::runtime::surfaces::surface_binding::SurfaceBinding;
     use tasty_utils::local_path::LocalPathExt as _;
 
     fn panel(session: &mut EngineSession, sid: u32) -> &ExplorerPanel {

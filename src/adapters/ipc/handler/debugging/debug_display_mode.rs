@@ -5,7 +5,7 @@
 
 use super::super::require_surface_id;
 use crate::core::display_mode::SurfaceDisplayMode;
-use crate::runtime::engine_access::EngineMut;
+use crate::runtime::engine::engine_access::EngineMut;
 use crate::state::RequestContext;
 use serde_json::json;
 use tasty_ipc::protocol::JsonRpcResponse;
@@ -52,7 +52,7 @@ mod tests {
     use super::*;
     use crate::app::command::DomainIntent;
 
-    fn first_surface(session: &crate::runtime::engine_session::EngineSession) -> u32 {
+    fn first_surface(session: &crate::runtime::engine::engine_session::EngineSession) -> u32 {
         session
             .core_state
             .workspace_at(0)

@@ -55,7 +55,10 @@ pub fn all_commands(
 #[derive(Debug, Default)]
 pub struct CommandPaletteState {
     /// 실행할 명령과 선택한(Enter) 시점의 명령 대상.
-    pub pending_run: Option<(PaletteCommand, super::command_target::CommandTarget)>,
+    pub pending_run: Option<(
+        PaletteCommand,
+        super::focusing::command_target::CommandTarget,
+    )>,
 }
 
 /// 팔레트 인스턴스의 검색어와 선택. 닫으면 함께 사라져 다음에 열면 빈 검색어로 시작한다.

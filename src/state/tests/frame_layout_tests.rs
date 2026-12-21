@@ -31,7 +31,7 @@ fn terminal_rect(state: &crate::state::MainViewState) -> PhysicalRect {
 
 /// 창에서 `layout` 배치의 작업 영역(`terminal_rect_of`와 같은 계산).
 fn work_area(layout: &tasty_bay_layout::BayLayout) -> PhysicalRect {
-    crate::adapters::ui::bay::work_area(
+    crate::adapters::ui::chrome::bay::work_area(
         PhysicalPx(W),
         PhysicalPx(H),
         layout,
@@ -50,14 +50,14 @@ fn grid_of(rect: PhysicalRect) -> (usize, usize) {
 
 fn frame(
     state: &mut crate::state::MainViewState,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     bars: &BarsSettings,
     rescaled: bool,
 ) -> Frame {
     frame_with(
         state,
         engine,
-        &crate::adapters::ui::bay::with_bars(bars),
+        &crate::adapters::ui::chrome::bay::with_bars(bars),
         rescaled,
     )
 }
@@ -65,7 +65,7 @@ fn frame(
 /// [`frame`]과 같고, 바 설정만이 아닌 설정 전체(UI 배율 포함)를 받는다.
 fn frame_with(
     state: &mut crate::state::MainViewState,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     settings: &crate::settings::Settings,
     rescaled: bool,
 ) -> Frame {
@@ -144,13 +144,13 @@ fn a_width_step_change_regrids_in_the_same_frame() {
 fn a_width_step_change_sets_the_engine_default_grid() {
     let (mut state, mut session) = test_state();
     state.settle_frame_grid(
-        &crate::adapters::ui::bay::with_bars(&bars_with("medium")),
+        &crate::adapters::ui::chrome::bay::with_bars(&bars_with("medium")),
         false,
         |layout| grid_of(work_area(layout)),
     );
     state.take_pending_intents();
     let resync = state.settle_frame_grid(
-        &crate::adapters::ui::bay::with_bars(&bars_with("wide")),
+        &crate::adapters::ui::chrome::bay::with_bars(&bars_with("wide")),
         false,
         |layout| grid_of(work_area(layout)),
     );
@@ -261,13 +261,17 @@ fn a_stage_exit_with_a_fresh_reason_regrids_once() {
 fn settling_the_same_layout_reports_no_change() {
     let (mut state, _session) = test_state();
     let bars = BarsSettings::default();
-    state.settle_bay_layout(&crate::adapters::ui::bay::with_bars(&bars));
-    assert!(!state.settle_bay_layout(&crate::adapters::ui::bay::with_bars(&bars)));
-    assert!(state.settle_bay_layout(&crate::adapters::ui::bay::with_bars(&bars_with("narrow"))));
+    state.settle_bay_layout(&crate::adapters::ui::chrome::bay::with_bars(&bars));
+    assert!(!state.settle_bay_layout(&crate::adapters::ui::chrome::bay::with_bars(&bars)));
+    assert!(
+        state.settle_bay_layout(&crate::adapters::ui::chrome::bay::with_bars(&bars_with(
+            "narrow"
+        )))
+    );
 }
 
 fn bars_on(side: &str) -> BarsSettings {
-    crate::adapters::ui::bars::sidebar_on(side)
+    crate::adapters::ui::chrome::bars::sidebar_on(side)
 }
 
 /// 같은 폭으로 사이드바를 왼쪽에서 오른쪽으로 옮긴 프레임에, 작업 영역이 창 왼쪽 끝으로 옮기고 기본 격자를 한 번
@@ -353,7 +357,7 @@ fn showing_the_top_bar_or_rescaling_its_band_regrids_once() {
 
     state.top_bar_visible = true;
     let shown = frame_with(&mut state, &engine, &settings, false);
-    let band = crate::adapters::ui::bay::band_thickness(&settings).value();
+    let band = crate::adapters::ui::chrome::bay::band_thickness(&settings).value();
     let after = terminal_rect(&state);
     assert_eq!(after.height.value(), before.height.value() - band);
     assert_eq!(after.y.value(), before.y.value() + band);
@@ -367,7 +371,7 @@ fn showing_the_top_bar_or_rescaling_its_band_regrids_once() {
 
     settings.appearance.ui_scale = "large".to_string();
     let rescaled = frame_with(&mut state, &engine, &settings, false);
-    let large = crate::adapters::ui::bay::band_thickness(&settings).value();
+    let large = crate::adapters::ui::chrome::bay::band_thickness(&settings).value();
     assert_ne!(large, band);
     assert_eq!(
         terminal_rect(&state).height.value(),

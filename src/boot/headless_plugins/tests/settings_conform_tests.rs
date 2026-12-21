@@ -74,7 +74,7 @@ min = 0.0
 
 struct Fixture {
     app: crate::app::App,
-    session: crate::runtime::engine_session::EngineSession,
+    session: crate::runtime::engine::engine_session::EngineSession,
     state: crate::state::RequestContext,
     saves: crate::app::plugins::plugin_settings_conform::test_support::SaveLog,
     _home: crate::test_support::IsolatedHome,
@@ -83,8 +83,9 @@ struct Fixture {
 fn fixture() -> Fixture {
     let home = crate::test_support::IsolatedHome::new();
     // 시험 빌드의 엔진은 이 스레드에 제 홈을 세운다. 설정 파일은 그 뒤의 홈에 있다.
-    let session = crate::runtime::engine_session::EngineSession::new(80, 24, Arc::new(|| {}))
-        .expect("engine");
+    let session =
+        crate::runtime::engine::engine_session::EngineSession::new(80, 24, Arc::new(|| {}))
+            .expect("engine");
     let (events_tx, _events) = mpsc::channel();
     let waker = crate::adapters::production::headless_waker::HeadlessWaker::new(events_tx);
     let mut app = crate::app::App::new_headless(waker.journal_waker(), None, None, None)

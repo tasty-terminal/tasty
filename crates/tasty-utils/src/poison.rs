@@ -983,7 +983,7 @@ mod forbidden_lock_guard {
 
         for anchor in [
             // `src/adapters/mod.rs` 의 `#[cfg(feature = "gui")] pub mod ui;` 안쪽.
-            "src/adapters/ui/popup/remote_attach.rs",
+            "src/adapters/ui/popup/kinds/remote_attach.rs",
             // `src/adapters/production/mod.rs` 의 `#[cfg(not(feature = "gui"))]` 안쪽.
             "src/adapters/production/headless_waker.rs",
         ] {

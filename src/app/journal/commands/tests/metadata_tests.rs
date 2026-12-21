@@ -186,9 +186,11 @@ fn mixed_order_keeps_local_canonical_order_and_stored_move_does_not_move_again()
         &binding.journal_id,
     )
     .unwrap();
-    let model =
-        crate::runtime::journal::load(&store, &tasty_event_store::StreamId::new(&binding.stream))
-            .unwrap();
+    let model = crate::runtime::journaling::journal::load(
+        &store,
+        &tasty_event_store::StreamId::new(&binding.stream),
+    )
+    .unwrap();
     assert_eq!(model.workspace_order, [other, local]);
     assert!(!model.workspaces.contains_key(&900));
     drop(store);

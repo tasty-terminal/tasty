@@ -3,8 +3,8 @@
 //! 부른다. backend 는 자기 자식이 실제로 포커스를 가졌을 때만 회수한다.
 
 use crate::state::MainViewState;
-use crate::state::key_focus::webview_key_holder_of;
-use crate::state::webview_overlay::OverlayMode;
+use crate::state::focusing::key_focus::webview_key_holder_of;
+use crate::state::pointer::webview_overlay::OverlayMode;
 
 /// OS 키 포커스를 쥘 수 있는 WebView. 창의 `PlatformWebView` 와 시험용 WebView 가 구현한다.
 pub(crate) trait KeyFocusWebView {
@@ -268,7 +268,7 @@ pub(super) fn retain_webview_state(view: &mut crate::view::MainView, keep: impl 
 pub(crate) fn retire_rejected_webviews<W>(
     webviews: &mut std::collections::HashMap<u32, W>,
     bridge: &crate::webview::WebViewKeyBridge,
-    give: &mut crate::state::key_focus_give::KeyFocusGive,
+    give: &mut crate::state::focusing::key_focus_give::KeyFocusGive,
     keep: &impl Fn(u32) -> bool,
 ) {
     let dropped: Vec<u32> = (webviews.keys().copied())
@@ -293,7 +293,7 @@ impl crate::view::MainView {
     /// 맞는 sid 를 모은다.
     pub(crate) fn current_bindings(
         &self,
-        engine: &crate::runtime::engine_access::EngineRef<'_>,
+        engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
     ) -> Bindings {
         let current = |&sid: &u32| {
             super::webview_binding_current(&self.webviews, &self.webview_runtime, engine, sid)
@@ -312,7 +312,7 @@ pub(crate) fn webview_key_holder(
     state.normalize_focus(core);
     webview_key_holder_of(
         state.focus_node(core),
-        crate::adapters::ui::restore_notice::has_keyboard_focus(&state.popups),
+        crate::adapters::ui::notices::restore_notice::has_keyboard_focus(&state.popups),
     )
 }
 

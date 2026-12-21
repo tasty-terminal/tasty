@@ -2,7 +2,7 @@
 //! 다시 보낸 요청까지 실패하면 실패 목록에 올린다. 대기 상태 자체는 `tasty_remote::resize_sync`가 갖는다.
 //! 실패 목록은 각 창의 배너 상태로 넘기고, 배너의 다시 시도·닫기를 해당 세션에 적용한다.
 
-use crate::adapters::ui::attach_size_sync::SizeSyncFailure;
+use crate::adapters::ui::notices::attach_size_sync::SizeSyncFailure;
 use crate::app::App;
 use crate::intent::AttachSizeSyncAction;
 use crate::ipc::stream::{StreamControl, StreamTag};

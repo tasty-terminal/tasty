@@ -529,7 +529,7 @@ fn non_covering_popups_match_the_known_set() {
         "덮지 않고 키를 받는 정의가 바뀌었다. 새 정의의 내용이 Esc 를 쓰고 닫지 않는 갈래가 있으면 Esc 뒤 포커스 되돌리기(J2)가 필요한지 판정한다"
     );
     assert!(
-        !super::super::remote_row::def().decl.covers_scope,
+        !super::super::kinds::remote_row::def().decl.covers_scope,
         "연결 팝업의 선언은 덮지 않는 모양이다"
     );
 }
@@ -540,11 +540,11 @@ fn window_sized_popups_keep_their_token_sizes() {
     use super::super::popup_size;
     for (id, size) in [
         (
-            super::super::port_scanner::PORT_SCANNER_POPUP_ID,
+            super::super::kinds::port_scanner::PORT_SCANNER_POPUP_ID,
             egui::vec2(660.0, 520.0),
         ),
         (
-            super::super::remote_attach::REMOTE_ATTACH_POPUP_ID,
+            super::super::kinds::remote_attach::REMOTE_ATTACH_POPUP_ID,
             egui::vec2(680.0, 460.0),
         ),
     ] {
@@ -557,13 +557,14 @@ fn window_sized_popups_keep_their_token_sizes() {
 #[test]
 fn approval_popup_width_reads_approval_width_at_every_zoom() {
     let unzoomed = Theme::with_colors_and_zoom(tasty_themes::mocha_fallback_colors(), false, 1.0);
-    let def = super::find(super::super::approval::APPROVAL_POPUP_ID).expect("승인 정의가 있다");
+    let def =
+        super::find(super::super::kinds::approval::APPROVAL_POPUP_ID).expect("승인 정의가 있다");
     assert!(def.sizer.is_some(), "승인 팝업은 sizer로 크기를 정한다");
     for zoom in [1.0_f32, 2.0] {
         let mut mgr = PopupManager::new();
         mgr.register_def(def, zoom);
         let popup = mgr
-            .get_mut(super::super::approval::APPROVAL_POPUP_ID)
+            .get_mut(super::super::kinds::approval::APPROVAL_POPUP_ID)
             .expect("등록된 승인 팝업");
         assert_eq!(
             popup.needed_size.x,
@@ -573,7 +574,7 @@ fn approval_popup_width_reads_approval_width_at_every_zoom() {
         let zoomed =
             Theme::with_colors_and_zoom(tasty_themes::mocha_fallback_colors(), false, zoom);
         assert_eq!(
-            super::super::approval::popup_width(&zoomed).value(),
+            super::super::kinds::approval::popup_width(&zoomed).value(),
             unzoomed.approval_width().value() * zoom,
             "배율 {zoom}의 sizer 폭"
         );

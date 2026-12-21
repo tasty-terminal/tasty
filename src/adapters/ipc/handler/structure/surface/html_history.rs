@@ -14,7 +14,7 @@ use crate::webview::WebViewHistoryStep;
 
 pub(crate) fn handle_html_history(
     window: &mut dyn IpcWindow,
-    engine: &crate::runtime::engine_access::EngineRef<'_>,
+    engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
     id: Value,
     params: &Value,
     step: WebViewHistoryStep,

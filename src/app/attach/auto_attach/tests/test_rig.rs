@@ -32,7 +32,7 @@ pub(crate) fn app_with_saved_row(
         app.engines.attach_window(
             WindowId::from(u64::MAX - 1),
             pending,
-            crate::state::focus_node::WindowFocus::new(),
+            crate::state::focusing::focus_node::WindowFocus::new(),
         );
     }
     let (_, session) = crate::state::tests::test_state();
@@ -54,7 +54,7 @@ pub(crate) fn app_with_saved_row(
     app.engines.attach_window(
         WindowId::from(u64::MAX - 2),
         id,
-        crate::state::focus_node::WindowFocus::new(),
+        crate::state::focusing::focus_node::WindowFocus::new(),
     );
     if let Some(phase) = phase {
         let mut session =

@@ -63,7 +63,7 @@ MainView는 역할(`WindowRole`, `src/view/main/role.rs`)을 하나 갖는다. `
 
 ## engine registry와 parked — PTY 생존
 
-App이 가진 모든 engine은 `App.engines`(`EngineRegistry`, `src/app/engine_registry.rs`)에 있다. engine(`EngineSession`, `src/runtime/engine_session.rs`)은 루트 하나가 값으로 소유한다. 루트는 창·parked·pending·retiring 넷이고, 세션 없이 채택 프로세스만 드는 `unreturned` 루트가 하나 더 있다. 창을 열거나 닫으면 세션이 다른 루트로 옮겨 간다. 실행 세션을 소유하는 `SessionRoots`와 UI 스레드에 남는 `ViewBindings`는 수명을 구분한다. 포커스 핸들은 윈도우 ID로, 보관된 화면 자료는 엔진 ID로 연결하며, 엔진 열거와 복원 순서는 실행 루트가 정한다. engine id → 루트는 `root_of` 색인 한 번으로 찾는다.
+App이 가진 모든 engine은 `App.engines`(`EngineRegistry`, `src/app/engine_registry.rs`)에 있다. engine(`EngineSession`, `src/runtime/engine/engine_session.rs`)은 루트 하나가 값으로 소유한다. 루트는 창·parked·pending·retiring 넷이고, 세션 없이 채택 프로세스만 드는 `unreturned` 루트가 하나 더 있다. 창을 열거나 닫으면 세션이 다른 루트로 옮겨 간다. 실행 세션을 소유하는 `SessionRoots`와 UI 스레드에 남는 `ViewBindings`는 수명을 구분한다. 포커스 핸들은 윈도우 ID로, 보관된 화면 자료는 엔진 ID로 연결하며, 엔진 열거와 복원 순서는 실행 루트가 정한다. engine id → 루트는 `root_of` 색인 한 번으로 찾는다.
 
 - **창**: 창 루트가 engine을 소유한다. 창 ID에서 engine id로 가는 별도 맵은 없다. MainView는 engine을 소유하지 않고 id도 들지 않는다. App이 창 ID로 창 루트의 engine을 찾아 View에 넘긴다(`ViewCtx.engine`, 창 루프의 `window_pairs`, 창 ID 접근의 `window_pair`).
 - **parked**: 창이 없는 engine과 창을 다시 만들 때 쓸 MainViewState. 보관 순서를 유지한다. 모든 윈도우가 닫혀도 PTY 세션을 잃지 않는 근거다. 윈도우가 0개여도 프로세스(트레이)는 살아 있을 수 있다 — [system-tray 정책](../design/policies/system-tray.md).
@@ -78,11 +78,11 @@ App이 가진 모든 engine은 `App.engines`(`EngineRegistry`, `src/app/engine_r
 park/unpark는 이 객체나 작업 대기 허브를 교체하지 않는다. 창의 사용자 선택·viewport는 MainViewState에 남는다.
 headless도 같은 Session을 지역 변수로 소유하며 로컬 View를 만들지 않는다.
 
-View는 `EngineRead`(`src/runtime/engine_read.rs`)를 받는다. 실행 adapter는 `EngineMut`/`EngineRef`(`src/runtime/engine_access.rs`)로 필요한 원본을 나눠 빌린다.
+View는 `EngineRead`(`src/runtime/engine/engine_read.rs`)를 받는다. 실행 adapter는 `EngineMut`/`EngineRef`(`src/runtime/engine/engine_access.rs`)로 필요한 원본을 나눠 빌린다.
 이 대여 타입들은 참조만 가지며 engine id·창 관계·종료 책임은 없다. 구조만 필요한 함수는 `CoreState`를 그대로 받는다.
 Core에 상위 `EngineSession` 전체를 전달하지 않는다. Terminal 읽기는 기존 내용 잠금과 snapshot/tap 경계를 유지한다.
 
-생성 조립은 `src/runtime/engine_session/bootstrap.rs`가 담당한다. 설정·슬롯·registry·child 관계 읽기와 기본 shell 생성은
+생성 조립은 `src/runtime/engine/engine_session/bootstrap.rs`가 담당한다. 설정·슬롯·registry·child 관계 읽기와 기본 shell 생성은
 기존 시작 조건을 따른다. Session Drop은 hook·task·observer를 Terminal보다 먼저 정리하고, observer는 남은 worker를 join한다.
 TaskScope Drop은 task 취소나 OS 자식 종료를 새로 요청하지 않는다. Terminal과 Pty는 store의 같은 항목에서 각각 소유하며 standalone에서도 Pty가 child kill/wait를 맡는다.
 순수 journal replay와 외부 materialization은 분리돼 있다. 실제 종료·재시작 동작의 검증은 source 배치만으로 보장되지 않는다.

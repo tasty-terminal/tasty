@@ -12,7 +12,7 @@ z-order 최상위부터 hit-test 한다. 좌표가 어떤 레이어 영역 안�
 
 ## 입력 계층 순서
 
-마우스 핸들러(`src/view/main/mouse.rs`)는 상위부터 차례로 가드한다:
+마우스 핸들러(`src/view/main/pointer/mouse.rs`)는 상위부터 차례로 가드한다:
 
 | 순서 | 레이어 | 판정 | 동작 |
 |------|--------|------|------|
@@ -27,7 +27,7 @@ z-order 최상위부터 hit-test 한다. 좌표가 어떤 레이어 영역 안�
 | 6 | Divider | `find_*_divider_at`(threshold) | 분할 경계 안이면 소비(드래그 시작) |
 | 7 | Terminal/Surface | — | 최하위, 콘텐츠가 처리 |
 
-버튼을 누르지 않은 이동과 새 누름·휠은 같은 층 판정 하나(`MainViewState::pointer_layer`, `src/state/popup_pointer.rs`)로 상위 레이어를 먼저 거른 뒤 divider → terminal 로 내려간다. 층은 위에서부터 모달(`Modal`) → 팝업 노드(`Popup`) → 배너 카드(`Banner`) → egui 위젯(`Chrome`) → 아래 내용(`Content`) 순서로 처음 만난 것이다. `handle_mouse_input` 은 여기에 타이틀바 좌클릭 press 판정을 더한다(`PointerLayer::or_chrome`). 링크 hover·커서 모양·파일 놓기·plugin 배너도 같은 함수를 읽는다. 창 사건(App 시점)은 직전 패스의 팝업 사각형·배너 hover를, 커서 모양(GPU 시점, egui 패스 뒤)은 이번 패스의 사각형과 egui hover 좌표를 읽는다. 배너는 **자기 영역의 마우스를 소비**(뒤로 전파 X)하는 focus-less 오버레이라 popup 과 같은 precedence 에서 차단한다(Toast 는 입력을 통과시키므로 이 가드에 없다 — [banner 시스템](../design/systems/banner.md)).
+버튼을 누르지 않은 이동과 새 누름·휠은 같은 층 판정 하나(`MainViewState::pointer_layer`, `src/state/pointer/popup_pointer.rs`)로 상위 레이어를 먼저 거른 뒤 divider → terminal 로 내려간다. 층은 위에서부터 모달(`Modal`) → 팝업 노드(`Popup`) → 배너 카드(`Banner`) → egui 위젯(`Chrome`) → 아래 내용(`Content`) 순서로 처음 만난 것이다. `handle_mouse_input` 은 여기에 타이틀바 좌클릭 press 판정을 더한다(`PointerLayer::or_chrome`). 링크 hover·커서 모양·파일 놓기·plugin 배너도 같은 함수를 읽는다. 창 사건(App 시점)은 직전 패스의 팝업 사각형·배너 hover를, 커서 모양(GPU 시점, egui 패스 뒤)은 이번 패스의 사각형과 egui hover 좌표를 읽는다. 배너는 **자기 영역의 마우스를 소비**(뒤로 전파 X)하는 focus-less 오버레이라 popup 과 같은 precedence 에서 차단한다(Toast 는 입력을 통과시키므로 이 가드에 없다 — [banner 시스템](../design/systems/banner.md)).
 
 드래그 중에는 버튼을 누른 노드가 이동과 뗌을 받는다. 터미널 선택·마우스 보고, 분할선, 로컬·attach mesh, 플러그인 팝업은 포인터가 다른 상자 위로 넘어가도 원래 대상을 유지한다. 누름 노드가 닫히거나 탭 전환이나 덮개로 가려지면 그 버튼의 전달이 끝난다. 창 밖에서 놓으면 터미널은 마지막 창 안 좌표를, mesh는 마지막으로 보낸 논리 좌표를 쓴다. 휠은 사건 좌표의 맨 위 대상을 따른다.
 
@@ -81,7 +81,7 @@ egui 패스(`src/adapters/ui/draw.rs`)가 프레임 N에서 이 열기 요청을
 
 ### 비활성 surface 클릭 = 전환 우선 (click-to-activate swallow)
 
-**포커스되지 않은 surface 영역을 좌클릭하면, 그 위에 배너/egui 위젯이 있든 없든 그 첫 클릭은 "surface 전환" 이 통째로 소비한다** (macOS click-to-activate 모델). 이 단계는 통합 가드(`egui_consumed || … || banner_hovered`) **위**, modal/popup **아래**에 위치한다(`src/view/main/mouse.rs::handle_mouse_input`). 따라서:
+**포커스되지 않은 surface 영역을 좌클릭하면, 그 위에 배너/egui 위젯이 있든 없든 그 첫 클릭은 "surface 전환" 이 통째로 소비한다** (macOS click-to-activate 모델). 이 단계는 통합 가드(`egui_consumed || … || banner_hovered`) **위**, modal/popup **아래**에 위치한다(`src/view/main/pointer/mouse.rs::handle_mouse_input`). 따라서:
 
 - modal(`PointerLayer::Modal`)·popup(`PointerLayer::Popup`, 둘을 `blocks_surfaces` 가 본다)은 surface 비소속 독립 상위 레이어라 전환보다 **먼저** 배제된다 — 팝업/모달을 클릭해도 뒤 surface 로 포커스가 넘어가지 않는다.
 - Banner 소비(순서 5)는 *동작*(action 위젯·마우스 리포트 차단)에는 적용되나 *비활성 surface 포커스 전환*에는 적용되지 않는다 — 배너 카드를 클릭해도 소속 surface 로 포커스가 간다. 이로써 마우스-캡쳐 배너 같은 persistent 배너가 떠 있어도 surface 전환이 막히지 않는다.
@@ -93,11 +93,11 @@ egui 패스(`src/adapters/ui/draw.rs`)가 프레임 N에서 이 열기 요청을
 
 ### 팝업 사각형 / `banner_hovered` 프레임 간 전달
 
-`PopupManager::draw()`(`src/adapters/ui/popup/draw.rs`, modifier-hint 포함) / `BannerManager::draw()`(`src/adapters/ui/banner.rs`)는 렌더 시점에 호출되고 마우스 이벤트는 이벤트 시점에 처리돼 타이밍이 다르다. 팝업은 배치·clamp 를 마친 사각형(host 는 `PopupDrawResult.hit_rects`·`covers` → `state.popup_paint.host.boxes`·`covers`, `src/adapters/ui/popup/frame.rs`; plugin 은 `state.popup_paint.plugin.boxes`·`covers`, `src/plugin_bridge/popup_render.rs`)을 프레임 간 상태로 남기고, 마우스 핸들러는 이벤트 좌표로 `pointer_layer` 를 물어 그 좌표의 맨 위 대상을 찾는다. 직전 위치의 hover 값을 쓰지 않으므로 덮이지 않은 곳으로 옮긴 직후의 누름이 이전 hover 로 막히지 않는다. 배너는 draw 결과(`BannerDrawResult.hovered`)를 `state.banner_hovered`(`src/adapters/ui/overlay.rs` 의 draw 패스에서 기록)에 저장해 참조한다. (상세 모델은 [popup 시스템](../design/systems/popup.md) · [banner 시스템](../design/systems/banner.md).)
+`PopupManager::draw()`(`src/adapters/ui/popup/draw.rs`, modifier-hint 포함) / `BannerManager::draw()`(`src/adapters/ui/notices/banner.rs`)는 렌더 시점에 호출되고 마우스 이벤트는 이벤트 시점에 처리돼 타이밍이 다르다. 팝업은 배치·clamp 를 마친 사각형(host 는 `PopupDrawResult.hit_rects`·`covers` → `state.popup_paint.host.boxes`·`covers`, `src/adapters/ui/popup/frame.rs`; plugin 은 `state.popup_paint.plugin.boxes`·`covers`, `src/plugin_bridge/popup_render.rs`)을 프레임 간 상태로 남기고, 마우스 핸들러는 이벤트 좌표로 `pointer_layer` 를 물어 그 좌표의 맨 위 대상을 찾는다. 직전 위치의 hover 값을 쓰지 않으므로 덮이지 않은 곳으로 옮긴 직후의 누름이 이전 hover 로 막히지 않는다. 배너는 draw 결과(`BannerDrawResult.hovered`)를 `state.banner_hovered`(`src/adapters/ui/overlays/overlay.rs` 의 draw 패스에서 기록)에 저장해 참조한다. (상세 모델은 [popup 시스템](../design/systems/popup.md) · [banner 시스템](../design/systems/banner.md).)
 
 ## 커서 결정
 
-이벤트를 소비한 레이어가 커서를 결정한다(`src/state/mouse.rs::winit_cursor_icon_at`).
+이벤트를 소비한 레이어가 커서를 결정한다(`src/state/pointer/mouse.rs::winit_cursor_icon_at`).
 
 | 레이어 | 커서 |
 |--------|------|
@@ -189,7 +189,7 @@ Background에도 적용되는 것은 아니다. plugin이 자유 위치 오버�
 | 정의 | 조합 | 묻는 질문 |
 |------|------|-----------|
 | `MainViewState::keyboard_overlay_open()` (`src/state.rs`, 순수 술어는 같은 파일 하단) | settings + 포커스 노드인 input dialog + focused host popup(튜토리얼·복원 안내의 키 포커스 포함) + 키 주인 plugin popup + 키 포커스를 가진 html 주소 입력칸 | 키/IME 를 host egui 로 들여보낼지(= 터미널 포워딩을 막을지). 경로 키는 이 값 대신 [키 경로의 수신자](#키-경로와-수신자)로 정한다 |
-| `MainView::mouse_overlay_open()` (`src/view/main/mouse.rs`) | settings + **무대** | 메인 화면의 좌표로 마우스를 처리할지 |
+| `MainView::mouse_overlay_open()` (`src/view/main/pointer/mouse.rs`) | settings + **무대** | 메인 화면의 좌표로 마우스를 처리할지 |
 | `MainViewState::has_egui_overlay_open()` (`src/state.rs`) | dialog + plugin popup(구멍으로 보이는 것 제외) + html 주소의 파일 메뉴 + popup(visible) + **무대** + tutorial | WebView(OS 네이티브 자식 뷰) 위에 대상 오버레이가 있는지. 숨길지는 이 값과 별도의 오버레이 모드(`state::webview_overlay`)가 정한다. 모드가 숨김이면 모두 숨기고, 아니면 보인 채 대상 영역을 backend 에 넘긴다([WebView](../design/systems/webview.md#모드-결정)). 토스트는 여기에 들어가지 않고 카드와 겹치는 WebView 중 키를 받지 않는 것만 숨긴다([토스트](../design/systems/toast.md#native-webview-위의-토스트)) |
 
 왜 조합이 다른가:
@@ -210,8 +210,8 @@ Background에도 적용되는 것은 아니다. plugin이 자유 위치 오버�
 | # | 지점 | 무대 | 근거 |
 |---|------|--------|------|
 | 1 | `window_keys_to_overlay` 정의(`src/state.rs`) | 정의에 포함 | 아래 3의 지점이 모두 이 함수를 부른다 |
-| 2 | `src/state/popup_key_owner.rs` `window_holds_terminal_keys`(경로 키가 아닌 사건의 터미널 포워딩 게이트). 호출부는 같은 파일의 `window_key_holds_terminal` 이고, 그 함수를 `handle_keyboard_input`(`src/view/main/keyboard.rs`)이 부른다 | **없음** | 호출부 함수 **앞**의 0단계 게이트(`try_consume_fullscreen_stage_key`)가 무대 사건을 먼저 처리하고, 그 게이트가 넘기는 키는 그 함수가 정본이다. 그 게이트가 사라지면 이 식도 무대 항이 필요해진다 |
-| 3 | 정면 함수를 부르는 곳: `window_feeds_egui`(egui feed 게이트, `src/state/popup_key_owner.rs`), IME(`src/view/main/ime.rs`), `ui.state` 의 `keyboard_shortcuts_gated`(`src/adapters/ipc/handler/debugging/debug_state.rs`), 외부 끌어내기(`src/view/main/file_drag.rs` `poll_outbound_drag`), 지연된 터미널 붙여넣기의 대상 검사(`src/view/main/clipboard.rs`), 편집 키 판정(`src/view/main/edit_keys.rs`), 플러그인 surface 편집 키(`src/view/main/plugin_surface_keys.rs`), 시험 전용 판정 `plugin_key_gate_open`(`src/adapters/ui/input/key_nodes.rs`) | 정면 함수 | egui feed 는 방향이 반대다(무대 콘텐츠는 egui 위젯이라 키가 egui 로 가야 한다). IME 는 무대만 떠 있으면 조합 Commit 이 터미널로 샌다. native WebView 가 넘긴 키와 native 편집 키는 이 함수를 읽지 않는다. 넘긴 키는 `webview_keys::forwarded_key_target`, 편집 키는 `WebViewKeyBridge::input_blocked` 가 정한다([WebView 호스트 계약](../design/systems/webview.md)). 지연된 터미널 붙여넣기·편집 키·플러그인 surface 편집 키는 무대에 들어간 키가 뒤쪽 화면에서 다시 쓰이지 않게 한다. 끌어내기는 OS 드래그라 렌더한 오버레이로 덮을 수 없어 취소한다. 보고 값은 무대 중에 "막히지 않았다"고 보고하지 않게 한다 |
+| 2 | `src/state/focusing/popup_key_owner.rs` `window_holds_terminal_keys`(경로 키가 아닌 사건의 터미널 포워딩 게이트). 호출부는 같은 파일의 `window_key_holds_terminal` 이고, 그 함수를 `handle_keyboard_input`(`src/view/main/keys/keyboard.rs`)이 부른다 | **없음** | 호출부 함수 **앞**의 0단계 게이트(`try_consume_fullscreen_stage_key`)가 무대 사건을 먼저 처리하고, 그 게이트가 넘기는 키는 그 함수가 정본이다. 그 게이트가 사라지면 이 식도 무대 항이 필요해진다 |
+| 3 | 정면 함수를 부르는 곳: `window_feeds_egui`(egui feed 게이트, `src/state/focusing/popup_key_owner.rs`), IME(`src/view/main/keys/ime.rs`), `ui.state` 의 `keyboard_shortcuts_gated`(`src/adapters/ipc/handler/debugging/debug_state.rs`), 외부 끌어내기(`src/view/main/pointer/file_drag.rs` `poll_outbound_drag`), 지연된 터미널 붙여넣기의 대상 검사(`src/view/main/pointer/clipboard.rs`), 편집 키 판정(`src/view/main/keys/edit_keys.rs`), 플러그인 surface 편집 키(`src/view/main/keys/plugin_surface_keys.rs`), 시험 전용 판정 `plugin_key_gate_open`(`src/adapters/ui/input/key_nodes.rs`) | 정면 함수 | egui feed 는 방향이 반대다(무대 콘텐츠는 egui 위젯이라 키가 egui 로 가야 한다). IME 는 무대만 떠 있으면 조합 Commit 이 터미널로 샌다. native WebView 가 넘긴 키와 native 편집 키는 이 함수를 읽지 않는다. 넘긴 키는 `webview_keys::forwarded_key_target`, 편집 키는 `WebViewKeyBridge::input_blocked` 가 정한다([WebView 호스트 계약](../design/systems/webview.md)). 지연된 터미널 붙여넣기·편집 키·플러그인 surface 편집 키는 무대에 들어간 키가 뒤쪽 화면에서 다시 쓰이지 않게 한다. 끌어내기는 OS 드래그라 렌더한 오버레이로 덮을 수 없어 취소한다. 보고 값은 무대 중에 "막히지 않았다"고 보고하지 않게 한다 |
 | 4 | `mouse_overlay_open()` 정의 | 정의에 포함 | 마우스 층 판정(`pointer_layer`)·OS 가장자리 리사이즈·가려진 잡기 정리가 모두 이 하나를 본다 |
 | 5 | `has_egui_overlay_open()` 정의 | 정의에 포함 | WebView 가 무대 위로 뚫고 나오지 못하게 |
 
@@ -232,7 +232,7 @@ Background에도 적용되는 것은 아니다. plugin이 자유 위치 오버�
 3. 정말 모달처럼 항상 최상단이어야 하는 예외라면(예: 위 plugin popup) Area 미등록을 의도적으로 유지하고 그 이유를 주석/문서로 남긴다.
 4. 겹치는 배치를 만들어 `tasty screenshot` 으로 실측 확인한다(디자인 시나리오만으로 단정하지 않는다, `docs/dev-guide/self-verification.md`).
 
-**전체화면 무대는 이 체크리스트의 2 번 대상이 아니다.** 무대(`src/adapters/ui/fullscreen.rs`)는
+**전체화면 무대는 이 체크리스트의 2 번 대상이 아니다.** 무대(`src/adapters/ui/overlays/fullscreen.rs`)는
 1 번대로 등록된 `Area`(`Order::Foreground`)로 그리지만 `enforce_foreground_z_order` 체인에는
 들어가지 않는다 — 무대는 **별개 프레임**에서 그려지고(`GpuState::prepare_frame` 의 무대 분기) 그 프레임에는
 host chrome·popup·오버레이가 아예 그려지지 않아 같은 tier 안에서 순서를 다툴 상대가 없기
@@ -304,7 +304,7 @@ debug egui 주입(키·포인터·글자·클립보드, 메인 창과 별도 창
 
 설정·plugins·preset 창의 키 사건은 메인 창과 같은 키 사건 순서(`run_key_event`)를 창 입구(`judged_window_event`)에서
 지난다. 사건 시점 노드는 팝업 인스턴스 하나이거나 창 위젯이고, 노드를 정하는 함수는
-`PopupManager::window_key_node`(`src/adapters/ui/popup/window_segments.rs`) 하나다. 덮인 노드는 포커스 노드가 될 수 없다는
+`PopupManager::window_key_node`(`src/adapters/ui/popup/key_input/window_segments.rs`) 하나다. 덮인 노드는 포커스 노드가 될 수 없다는
 메인 창 규칙도 같고, 덮음은 `PopupManager::window_uncovered`(그 안의 `window_cover_above`) 한 자리가 적용한다. 관리자
 포커스 표시도 그 노드를 읽는다(`show_window_focus`). 단계 3~5 에서 누름·키 사건은 egui 입력에 들어가기 전에 그
 노드로 입력을 끊고(끊는 조건은 메인 창과 같은 `PopupManager::cut_key_frame`), 누름은 그 자리에서 포커스를 옮긴다. 덮는

@@ -18,7 +18,7 @@ use tasty_utils::local_path::LocalPathExt as _;
 
 pub(crate) use window::{WindowFileChooser, folder_size, register, start_directory};
 
-use crate::adapters::ui::popup::file_picker::save;
+use crate::adapters::ui::popup::kinds::file_picker::save;
 #[cfg(test)]
 use std::path::Path;
 use std::path::PathBuf;
@@ -26,7 +26,7 @@ use std::path::PathBuf;
 use tasty_type_appearance::theme::Theme;
 
 // 크기는 메인 창 파일 피커와 같은 상수를 읽는다 — 저장 모드도 같은 640×480 프레임이다.
-use crate::adapters::ui::popup::file_picker::{
+use crate::adapters::ui::popup::kinds::file_picker::{
     CrumbView, FilePickerAction, FilePickerEntryView, FilePickerMode, FilePickerProps, FpViewState,
     POPUP_HEIGHT, POPUP_WIDTH, crumb_label, draw_picker, matches_filters, path_ancestors,
 };
@@ -216,7 +216,7 @@ impl LocalFileChooser {
         &mut self,
         ui: &mut egui::Ui,
         th: &Theme,
-        keys: &mut crate::adapters::ui::popup::keys::PopupKeys,
+        keys: &mut crate::adapters::ui::popup::key_input::keys::PopupKeys,
     ) -> ChooserDraw {
         let Some(s) = self.session.as_mut() else {
             return ChooserDraw {
@@ -499,7 +499,7 @@ fn draw_view(
     ui: &mut egui::Ui,
     th: &Theme,
     s: &mut ChooserSession,
-    keys: &mut crate::adapters::ui::popup::keys::PopupKeys,
+    keys: &mut crate::adapters::ui::popup::key_input::keys::PopupKeys,
 ) -> (Vec<FilePickerAction>, Option<egui::Id>) {
     // 예약 스크롤은 이번 프레임에 한 번 건다.
     let scroll_to = s.row_focus.scroll_to.take();
@@ -612,7 +612,7 @@ fn draw_view(
     let out = draw_picker(ui, &props, keys, s.is_folder());
     crate::adapters::ui::popup::report_header_drag_rect(
         ui.ctx(),
-        crate::adapters::ui::popup::file_picker::FILE_PICKER_POPUP_ID,
+        crate::adapters::ui::popup::kinds::file_picker::FILE_PICKER_POPUP_ID,
         out.header_rect,
     );
     (out.actions, out.hidden_crumbs_menu)

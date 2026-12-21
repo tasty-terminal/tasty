@@ -2,7 +2,7 @@
 //! 함수를 쓴다. 루프 시험이 함께 쓰는 사례도 여기 둔다.
 
 use super::admit_receipted_paste;
-use crate::runtime::engine_access::EngineMut;
+use crate::runtime::engine::engine_access::EngineMut;
 use std::sync::mpsc;
 use tasty_ipc::stream::{
     INPUT_RECEIPT_INPUT_CLOSED, INPUT_RECEIPT_NOT_HOLDER, INPUT_RECEIPT_TARGET_RETIRED,

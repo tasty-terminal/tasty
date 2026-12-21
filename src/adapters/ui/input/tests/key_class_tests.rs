@@ -80,7 +80,7 @@ fn the_egui_key_tables_match_the_locked_egui_winit() {
 #[test]
 fn the_clipboard_combos_match_the_locked_egui_winit() {
     let theirs = egui_winit_source();
-    let ours = include_str!("../../../../view/main/debug_input.rs");
+    let ours = include_str!("../../../../view/main/keys/debug_input.rs");
     for name in ["is_cut_command", "is_copy_command", "is_paste_command"] {
         // 상류는 키 인자 이름이 `keycode` 다.
         let theirs = body(&theirs, name).replace("keycode", "key");

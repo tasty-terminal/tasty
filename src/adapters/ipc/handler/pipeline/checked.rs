@@ -203,7 +203,7 @@ mod tests {
     fn observations(
         core: &mut AppServices,
         state: &mut RequestContext,
-        engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+        engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>,
     ) -> usize {
         let mut req = request("telemetry.summary");
         req.params = json!({"agent": "gate-probe", "metric": "ipc_calls"});

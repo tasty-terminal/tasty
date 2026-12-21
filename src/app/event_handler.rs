@@ -1,6 +1,6 @@
 mod window_helpers;
 
-use crate::runtime::engine_access::EngineMut;
+use crate::runtime::engine::engine_access::EngineMut;
 use winit::application::ApplicationHandler;
 use winit::event::WindowEvent;
 use winit::event_loop::ActiveEventLoop;
@@ -129,7 +129,9 @@ impl ApplicationHandler<AppEvent> for App {
                 reply,
                 deadline,
             } => {
-                use crate::adapters::ui::info_modal::{InfoModal, Review, show_info_modal};
+                use crate::adapters::ui::notices::info_modal::{
+                    InfoModal, Review, show_info_modal,
+                };
                 if let Some(view) = self.notice_window_mut() {
                     show_info_modal(
                         &mut view.state,
@@ -1570,7 +1572,7 @@ impl App {
 
     #[cfg(all(windows, feature = "gui"))]
     fn notify_resume_suspects(
-        engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+        engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>,
         suspects: &[u32],
     ) {
         for &sid in suspects {
@@ -2295,7 +2297,7 @@ fn merge_wakeup(
 /// 하나라도 입력 에코(busy 판정과 같은 에코 구간)면 입력 에코다.
 fn output_repaint_source(
     main: &crate::view::main::MainView,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     surfaces: &[u32],
 ) -> RepaintSource {
     RepaintSource::for_output(
@@ -2402,7 +2404,7 @@ impl App {
 
     /// 보이는 workflow만 폴링을 예약하고 숨겨진 뷰의 기존 예약은 취소한다.
     pub(super) fn sync_workflow_poll_timers(&mut self, now: std::time::Instant) {
-        use crate::adapters::ui::popup::workflow_list::next_popup_poll;
+        use crate::adapters::ui::popup::kinds::workflow_list::next_popup_poll;
 
         let mut active: Vec<(u32, std::time::Instant)> = Vec::new();
         let mut popup_next: Option<std::time::Instant> = None;
@@ -2465,7 +2467,9 @@ impl App {
     }
 
     fn mark_workflow_list_popup_windows_dirty(&mut self) {
-        use crate::adapters::ui::popup::{child_graph, workflow_list::WORKFLOW_LIST_POPUP_ID};
+        use crate::adapters::ui::popup::{
+            child_graph, kinds::workflow_list::WORKFLOW_LIST_POPUP_ID,
+        };
         for w in self.view.views.values_mut() {
             if w.as_main().is_some_and(|m| {
                 [WORKFLOW_LIST_POPUP_ID, child_graph::ID]

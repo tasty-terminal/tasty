@@ -3,7 +3,7 @@
 
 use egui::{Id, Key, Pos2, Vec2};
 
-use super::menu_test_support::{AT, BEHIND, Ev, KINDS, Kind, SCREEN, Window, key};
+use super::menus::menu_test_support::{AT, BEHIND, Ev, KINDS, Kind, SCREEN, Window, key};
 use crate::platform::native_menu::MenuItem;
 
 const MENU: Kind = Kind::Fallback;
@@ -434,7 +434,7 @@ fn the_submenu_behaves_the_same_in_both_menus() {
 /// 도구 메뉴의 두 하위 항목은 각각 새 디스플레이 윈도우를 요청하고 목록 팝업을 연다. 부모는 둘 다 하지 않는다.
 #[test]
 fn the_display_window_tools_run_from_the_submenu() {
-    let list = crate::adapters::ui::popup::display_windows::ID;
+    let list = crate::adapters::ui::popup::kinds::display_windows::ID;
     let requested = |w: &Window| w.state.dialogs.displays.pending.is_some();
     let listed = |w: &mut Window| {
         std::mem::take(&mut w.state.pending_intents)
@@ -504,7 +504,7 @@ fn the_tools_submenu_stays_in_the_room_of_the_menu() {
                 key(Key::ArrowRight),
             ]);
             w.passes(3);
-            let room = super::sidebar::tools::room(&w.ctx);
+            let room = super::chrome::sidebar::tools::room(&w.ctx);
             let submenu = w.submenus(Kind::Tools)[0];
             assert!(
                 room.expand(0.01).contains_rect(submenu),
@@ -513,7 +513,7 @@ fn the_tools_submenu_stays_in_the_room_of_the_menu() {
             // 열린 채 창이 작아져도 따라간다.
             w.screen = screen * 0.8;
             w.passes(3);
-            let room = super::sidebar::tools::room(&w.ctx);
+            let room = super::chrome::sidebar::tools::room(&w.ctx);
             let submenu = w.submenus(Kind::Tools)[0];
             assert!(
                 room.expand(0.01).contains_rect(submenu),

@@ -50,7 +50,7 @@ fn manager_with_popup() -> PluginManager {
 fn frame(
     ctx: &Context,
     state: &mut crate::state::RequestContext,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     mgr: &PluginManager,
     events: Vec<Event>,
 ) -> Option<Rect> {

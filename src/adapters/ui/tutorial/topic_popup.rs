@@ -1,5 +1,5 @@
 //! Register the topic picker with the host popup and keyboard routes.
-use crate::adapters::ui::popup::{PopupAction, PopupCx, keys::BasicKey};
+use crate::adapters::ui::popup::{PopupAction, PopupCx, key_input::keys::BasicKey};
 use crate::state::MainViewState;
 pub use tasty_tutorial::tutorial_topics_default_size;
 
@@ -32,7 +32,7 @@ pub fn draw_tutorial_topics_popup(
 pub fn on_close(
     _ctx: &egui::Context,
     state: &mut MainViewState,
-    _engine: &crate::runtime::engine_read::EngineRead<'_>,
+    _engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     _closed: &crate::adapters::ui::popup::ClosedPopup,
 ) {
     state.tutorial.catalog_loaded = false;

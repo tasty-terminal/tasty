@@ -13,17 +13,17 @@ use super::key_route::{
     AttachedNode, AttachedPopup, KeyNode, KeyReceiver, PopupFold, PopupKeyNode, RouteKey, Routed,
     ScopeContent, ScopeKeyNode, route_key, text_edit_builtin,
 };
-use crate::adapters::ui::popup::focus::PopupNode;
+use crate::adapters::ui::popup::key_input::focus::PopupNode;
 use crate::adapters::ui::popup::{PopupEscape, PopupKeyboard};
 use crate::input::tree::dispatch::LayoutAccess;
 use crate::input::tree::{
     KeyEvent, KeyPath, SurfaceKeyHandler, WindowAccess, route_window_key, surface_handler,
 };
-use crate::runtime::engine_read::EngineRead;
+use crate::runtime::engine::engine_read::EngineRead;
 use crate::settings::KeybindingSettings;
 use crate::shortcuts::captured::HostCommands;
 use crate::state::MainViewState;
-use crate::state::focus_node::FocusNode;
+use crate::state::focusing::focus_node::FocusNode;
 
 /// 단계 4의 결과. 지금 경로로 남는 사건은 `Current`다.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -67,7 +67,7 @@ pub(crate) struct KeyHandlers {
     matching: BindingMatches,
     clipboard_press: bool,
     host: HostCommands,
-    target: crate::state::command_target::CommandTarget,
+    target: crate::state::focusing::command_target::CommandTarget,
     surface: Option<(tasty_model::NodeKey, SurfaceKeyHandler)>,
 }
 
@@ -368,9 +368,9 @@ pub(crate) fn received_key_blocked(
     core: &crate::core::CoreState,
     sid: u32,
 ) -> bool {
-    crate::state::key_focus::webview_key_holder_of(
+    crate::state::focusing::key_focus::webview_key_holder_of(
         state.focus_node(core),
-        crate::adapters::ui::restore_notice::has_keyboard_focus(&state.popups),
+        crate::adapters::ui::notices::restore_notice::has_keyboard_focus(&state.popups),
     ) != Some(sid)
 }
 
@@ -423,7 +423,7 @@ fn window_key_path(
     use crate::adapters::ui::input::key_path::key_start_node;
     let ShortcutLookup { key: lookup, mods } = shortcut;
     let kb = &engine.settings.keybindings;
-    let notice = crate::adapters::ui::restore_notice::focused_notice(&state.popups);
+    let notice = crate::adapters::ui::notices::restore_notice::focused_notice(&state.popups);
     let start = key_start_node(state, engine);
     let mut scopes = branch
         .binding_levels()

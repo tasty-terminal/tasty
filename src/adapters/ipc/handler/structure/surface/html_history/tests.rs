@@ -6,7 +6,7 @@ use crate::adapters::ipc::handler::structure::surface::html_script::tests::{
 /// 요청 하나를 처리하고 창에 적용한 뒤 응답과 에이전트 히스토리 큐를 돌려준다.
 fn step_on(
     state: &mut crate::state::RequestContext,
-    engine: &crate::runtime::engine_access::EngineMut<'_>,
+    engine: &crate::runtime::engine::engine_access::EngineMut<'_>,
     sid: u32,
     step: WebViewHistoryStep,
 ) -> (JsonRpcResponse, Vec<(u32, WebViewHistoryStep)>) {
@@ -133,7 +133,7 @@ fn rejects_a_mirror_placeholder_without_forwarding() {
 fn navigation_follows_the_address_band_and_scripts_follow_the_gate() {
     use crate::adapters::ipc::handler::structure::surface::{handle_html_nav, handle_html_script};
     use crate::plugin_bridge::remote_surface::RemoteSurface;
-    use crate::runtime::surface_registry::KindCapabilities;
+    use crate::runtime::surfaces::surface_registry::KindCapabilities;
     let (mut state, mut engine_session, _) = state_with_html_tab();
     let mut engine = engine_session.borrow_mut();
     let surface = RemoteSurface::new(5, "my-web", "com.example.web".into(), "web".into())

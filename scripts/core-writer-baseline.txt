@@ -11,8 +11,8 @@ field	src/app/journal/commands/child.rs	resolve_spawn	1
 field	src/app/journal/commands/create.rs	from_spec	1
 field	src/app/journal/commands/display.rs	apply	5
 field	src/app/preset/preset_editor.rs	merge	1
-field	src/runtime/journal_product/worker/assembly.rs	reserve_remap	5
-field	src/runtime/journal_product/worker/assembly.rs	undo	2
+field	src/runtime/journaling/journal_product/worker/assembly.rs	reserve_remap	5
+field	src/runtime/journaling/journal_product/worker/assembly.rs	undo	2
 field	src/runtime/preset_plan.rs	draft	1
 field	src/runtime/preset_plan.rs	tab	1
 field	src/view/preset/draft.rs	insert	2

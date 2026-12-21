@@ -50,7 +50,7 @@ pub(crate) fn prepare_ipc(
 pub(crate) fn admit_on_session(
     services: &mut AppServices,
     journal: &super::super::journal::JournalApplication,
-    session: &mut crate::runtime::engine_session::EngineSession,
+    session: &mut crate::runtime::engine::engine_session::EngineSession,
     scope: &mut crate::ipc::request_scope::GateScope,
     mut cmd: IpcCommand,
     progress: &mut GateProgress,
@@ -73,7 +73,7 @@ pub(crate) fn admit_on_session(
 
 pub(crate) fn admit_prepared(
     services: &mut AppServices,
-    engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+    engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>,
     scope: &mut crate::ipc::request_scope::GateScope,
     cmd: IpcCommand,
     caller: CallerContext,

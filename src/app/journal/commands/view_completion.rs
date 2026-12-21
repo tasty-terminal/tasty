@@ -426,7 +426,7 @@ impl crate::app::App {
 
 fn restore_saved_presentation(
     state: &mut crate::state::RequestContext,
-    engine: &crate::runtime::engine_access::EngineRef<'_>,
+    engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
     saved: tasty_core::UndoPresentation,
 ) {
     let workspaces = engine.workspaces();
@@ -478,7 +478,7 @@ fn report_structural_failure(
 }
 
 fn show_failed_preset(
-    toasts: &mut crate::adapters::ui::toast::ToastManager,
+    toasts: &mut crate::adapters::ui::notices::toast::ToastManager,
     view: &crate::view::state::ViewState,
     continuation: &IntentViewContinuation,
     origin: &crate::intent::IntentOrigin,
@@ -503,7 +503,7 @@ fn show_failed_preset(
 /// 메뉴·단축키로 한 split 이 탐색기 칸 하한 때문에 거절되면 그 창에 info 토스트를 띄운다. 레이아웃은
 /// 바뀌지 않았다. 에이전트 split 은 IPC 오류만 받는다.
 fn show_refused_split(
-    toasts: &mut crate::adapters::ui::toast::ToastManager,
+    toasts: &mut crate::adapters::ui::notices::toast::ToastManager,
     error: &tasty_ipc::protocol::JsonRpcError,
     origin: &crate::intent::IntentOrigin,
     replay: bool,
@@ -598,7 +598,7 @@ mod preset_failure_tests {
         // 다른 시험의 전역 번역 초기화와 경쟁하지 않도록 문구를 만들기 전에 초기화한다.
         crate::i18n::init("en");
         let view = crate::view::state::ViewState::default();
-        let mut toasts = crate::adapters::ui::toast::ToastManager::new();
+        let mut toasts = crate::adapters::ui::notices::toast::ToastManager::new();
         show_failed_preset(&mut toasts, &view, &continuation(&view), &user(), false);
         assert_eq!(
             toasts.messages(),
@@ -610,7 +610,7 @@ mod preset_failure_tests {
         let original = crate::view::state::ViewState::default();
         let replacement = crate::view::state::ViewState::default();
         let mut continuation = continuation(&original);
-        let mut toasts = crate::adapters::ui::toast::ToastManager::new();
+        let mut toasts = crate::adapters::ui::notices::toast::ToastManager::new();
         show_failed_preset(&mut toasts, &replacement, &continuation, &user(), false);
         show_failed_preset(
             &mut toasts,
@@ -645,7 +645,7 @@ mod preset_failure_tests {
             vec![crate::i18n::t("preset.toast.apply_failed")],
             "preset takes precedence without an extra split or generic toast"
         );
-        state.toasts = crate::adapters::ui::toast::ToastManager::new();
+        state.toasts = crate::adapters::ui::notices::toast::ToastManager::new();
         let mut ordinary = continuation(&view);
         ordinary.preset_apply = false;
         report_structural_failure(
@@ -660,7 +660,7 @@ mod preset_failure_tests {
             state.toasts.messages(),
             vec![crate::i18n::t("toast.split_refused")]
         );
-        state.toasts = crate::adapters::ui::toast::ToastManager::new();
+        state.toasts = crate::adapters::ui::notices::toast::ToastManager::new();
         let error = tasty_ipc::protocol::JsonRpcResponse::invalid_params(
             serde_json::Value::Null,
             "internal.method /private/path",
@@ -704,7 +704,7 @@ mod preset_failure_tests {
     #[test]
     fn a_refused_user_split_shows_an_info_toast() {
         crate::i18n::init("en");
-        let mut toasts = crate::adapters::ui::toast::ToastManager::new();
+        let mut toasts = crate::adapters::ui::notices::toast::ToastManager::new();
         show_refused_split(&mut toasts, &refusal(), &user(), false);
         assert_eq!(
             toasts.messages(),
@@ -713,7 +713,7 @@ mod preset_failure_tests {
     }
     #[test]
     fn agent_replayed_and_other_failures_show_no_split_toast() {
-        let mut toasts = crate::adapters::ui::toast::ToastManager::new();
+        let mut toasts = crate::adapters::ui::notices::toast::ToastManager::new();
         let agent = IntentOrigin::Agent {
             source: AgentSource::Ipc,
         };

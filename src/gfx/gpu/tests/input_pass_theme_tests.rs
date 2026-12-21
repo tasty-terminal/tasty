@@ -1,6 +1,6 @@
 //! 창 egui 패스 하나는 한 테마로 그린다. 전역 테마를 바꾸므로 새 프로세스에서 혼자 돈다.
 
-use crate::adapters::ui::popup::window_input_test_support::WindowInput;
+use crate::adapters::ui::popup::key_input::window_input_test_support::WindowInput;
 use crate::adapters::ui::popup::{PopupScope, PopupState};
 use crate::gfx::gpu::text_selection::HeldPastes;
 use crate::intent::OpenRequest;

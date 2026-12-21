@@ -103,7 +103,7 @@ fn a_rename_is_not_undone_when_the_old_name_is_taken() {
     let top = history(&state, sid).peek_undo().expect("recorded rename");
     assert_eq!(top.stale_reason(), Some(Reason::NewerThere));
     assert!(
-        crate::state::explorer_history::stale_text(top)
+        crate::state::explorer::explorer_history::stale_text(top)
             .expect("blocked")
             .contains(crate::i18n::t("explorer.result.name_taken"))
     );
@@ -214,7 +214,7 @@ fn a_new_folder_is_not_undone_after_something_was_put_in_it() {
     let top = history(&state, sid).peek_undo().expect("recorded create");
     assert_eq!(top.stale_reason(), Some(Reason::ChangedSince));
     assert!(
-        crate::state::explorer_history::stale_text(top)
+        crate::state::explorer::explorer_history::stale_text(top)
             .expect("blocked")
             .contains(crate::i18n::t("explorer.result.changed_after_create"))
     );

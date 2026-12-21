@@ -7,7 +7,7 @@ use tasty_type_geometry::length::PhysicalPx;
 fn frame(
     ctx: &egui::Context,
     state: &mut crate::state::RequestContext,
-    session: &mut crate::runtime::engine_session::EngineSession,
+    session: &mut crate::runtime::engine::engine_session::EngineSession,
     pane: u32,
 ) {
     let engine = session.borrow_mut();

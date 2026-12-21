@@ -7,7 +7,7 @@ use crate::view::ui::View;
 
 use crate::adapters::ui::input::key_level::KeyLevel;
 use crate::host_api::webview::keys::ReceivedBinding;
-use crate::state::command_target::CommandTarget;
+use crate::state::focusing::command_target::CommandTarget;
 
 impl App {
     /// 보이는 페이지나 수신 중인 native 작업이 활성·비최소화 창에 있으면 Linux 폴링을 예약한다.
@@ -868,7 +868,7 @@ fn begin_gtk_pump_with_samples<'a, M>(
 /// 창), 전체화면 무대, 설정 열기 요청)과 받은 surface(`key_nodes::received_key_blocked`)를 본다.
 pub(in super::super) fn forwarded_key_target(
     state: &mut crate::state::MainViewState,
-    engine: &crate::runtime::engine_access::EngineMut<'_>,
+    engine: &crate::runtime::engine::engine_access::EngineMut<'_>,
     modal_active: bool,
     received: u32,
 ) -> Option<CommandTarget> {
@@ -896,7 +896,7 @@ fn forwarded_key_may_dispatch(modal_active: bool, overlay_open: bool, fullscreen
 /// 처리하지 못한 키로 넘긴다.
 fn native_refresh_outcome(
     state: &mut crate::state::MainViewState,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     ev: &crate::webview::WebViewKeyEvent,
 ) -> Option<ForwardedKeyOutcome> {
     if !ev.commands.actions.has("refresh") {

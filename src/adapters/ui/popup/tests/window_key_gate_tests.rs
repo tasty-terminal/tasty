@@ -6,7 +6,7 @@
 //! 잡는다. 창 호출부(`view::main::feed_egui_keyboard`, `keyboard::handle_keyboard_input`)가 그 함수를 거치지 않고
 //! 키를 보내는 우회는 이 시험이 잡지 못한다.
 
-use super::window_input_test_support::surface_marks;
+use super::key_input::window_input_test_support::surface_marks;
 use super::*;
 use crate::adapters::ui::LayoutContext;
 use crate::intent::OpenRequest;
@@ -44,7 +44,7 @@ fn layout() -> LayoutContext {
 fn window_key(
     ctx: &egui::Context,
     state: &mut RequestContext,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     pending: &mut Vec<egui::Event>,
     event: egui::Event,
 ) -> bool {
@@ -53,8 +53,9 @@ fn window_key(
         egui::Event::Key { key, pressed, .. } => (*key == egui::Key::Escape, *pressed),
         _ => (false, true),
     };
-    let decision =
-        super::window_input_test_support::window_key_decision_of(state, engine, &event, false);
+    let decision = super::key_input::window_input_test_support::window_key_decision_of(
+        state, engine, &event, false,
+    );
     let fed = state.window_feeds_key(decision, false, true).is_some();
     if fed {
         pending.push(event.clone());
@@ -152,7 +153,7 @@ fn frame_calls(
 
 struct Scene {
     state: RequestContext,
-    session: crate::runtime::engine_session::EngineSession,
+    session: crate::runtime::engine::engine_session::EngineSession,
     ctx: egui::Context,
     /// surface 2 범위의 접힌 팝업. 포커스를 주며 열었지만 X 를 연 뒤로 포커스 위치가 아니다.
     g: PopupInstanceId,
@@ -357,7 +358,7 @@ fn an_escape_bound_to_an_owner_that_closed_does_not_reach_a_popup_below() {
 /// 사건 시점 bare Esc 의 단계 4 판정(창이 그 Esc 를 받기 전).
 fn escape_decision(
     state: &RequestContext,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
 ) -> crate::adapters::ui::input::key_nodes::KeyDecision {
     let egui_surface =
         crate::adapters::ui::input::key_nodes::focused_surface_takes_egui(state, engine);
@@ -370,7 +371,7 @@ fn escape_decision(
 #[test]
 fn a_second_escape_before_the_draw_starts_from_its_own_node() {
     use crate::adapters::ui::input::key_nodes::KeyDecision;
-    use crate::adapters::ui::popup::window_input_test_support::WindowInput;
+    use crate::adapters::ui::popup::key_input::window_input_test_support::WindowInput;
     let Scene {
         mut state,
         mut session,
@@ -471,7 +472,7 @@ fn a_key_after_the_window_released_the_only_popup_does_not_reach_the_terminal() 
 /// 포커스된 host 팝업 X(Esc 선언 Close)가 키 주인인 장면. X 가 키 주인임을 먼저 단정한다.
 fn focused_close_owner() -> (
     RequestContext,
-    crate::runtime::engine_session::EngineSession,
+    crate::runtime::engine::engine_session::EngineSession,
     egui::Context,
     PopupInstanceId,
 ) {
@@ -501,7 +502,7 @@ fn focused_close_owner() -> (
 /// 수식키 Esc 는 창 Esc 가 아니다: 창이 처리하지 않고(Pass), X(`Keys`)가 소비하지 않는 수식키 조합이라 키 경로를
 /// 올라가 egui 큐에 실리지 않는다. X 는 열린 채 포커스를 유지한다.
 fn modified_escape_is_not_a_window_escape(modifiers: egui::Modifiers) {
-    use crate::adapters::ui::popup::window_input_test_support::WindowInput;
+    use crate::adapters::ui::popup::key_input::window_input_test_support::WindowInput;
     let (mut state, mut session, ctx, x) = focused_close_owner();
     let engine = session.borrow_mut();
     let mut input = WindowInput::default();
@@ -515,7 +516,7 @@ fn modified_escape_is_not_a_window_escape(modifiers: egui::Modifiers) {
         !input
             .queue_mut()
             .iter()
-            .any(super::body_keys::is_escape_press),
+            .any(super::key_input::body_keys::is_escape_press),
         "egui 큐에 Esc 누름이 없다: {modifiers:?}"
     );
     assert!(state.popups.instance(x).is_some_and(|p| p.open));
@@ -546,7 +547,7 @@ fn alt_escape_is_not_a_window_escape() {
 /// T-4a3-15d: 수식키 없는 Esc 는 창이 처리하고 이번에 실린 그 사건을 egui 큐에서 뺀다.
 #[test]
 fn bare_escape_is_a_window_escape() {
-    use crate::adapters::ui::popup::window_input_test_support::WindowInput;
+    use crate::adapters::ui::popup::key_input::window_input_test_support::WindowInput;
     let (mut state, mut session, ctx, _x) = focused_close_owner();
     let engine = session.borrow_mut();
     let mut input = WindowInput::default();
@@ -563,7 +564,7 @@ fn bare_escape_is_a_window_escape() {
         !input
             .queue_mut()
             .iter()
-            .any(super::body_keys::is_escape_press),
+            .any(super::key_input::body_keys::is_escape_press),
         "창이 처리한 누름은 egui 큐에서 빠졌다"
     );
 }
@@ -586,7 +587,7 @@ fn an_unloaded_escape_leaves_an_older_press_in_the_queue() {
     assert_eq!(
         pending
             .iter()
-            .filter(|e| super::body_keys::is_escape_press(e))
+            .filter(|e| super::key_input::body_keys::is_escape_press(e))
             .count(),
         1,
         "앞 사건으로 남은 누름은 그대로다"
@@ -597,7 +598,7 @@ fn an_unloaded_escape_leaves_an_older_press_in_the_queue() {
 /// 빼고 사건 시점에 포커스를 푼다), Then 다음 글자는 아래 surface(터미널)로 가고 egui 입력에 실리지 않는다.
 #[test]
 fn next_key_after_escape_on_a_non_covering_popup_goes_below() {
-    use crate::adapters::ui::search_bar::SEARCH_BAR_POPUP_ID;
+    use crate::adapters::ui::chrome::search_bar::SEARCH_BAR_POPUP_ID;
     crate::i18n::init("en");
     let (mut state, mut session) = crate::state::tests::test_state();
     let engine = session.borrow_mut();
@@ -642,7 +643,8 @@ fn next_key_after_escape_on_a_non_covering_popup_goes_below() {
         "덮지 않는 팝업이다"
     );
     // 한 묶음: [Esc, 글자]. redraw 없이 창이 차례로 받는다(사건마다 끊기 → egui 게이트 → 창 판정).
-    let mut input = crate::adapters::ui::popup::window_input_test_support::WindowInput::default();
+    let mut input =
+        crate::adapters::ui::popup::key_input::window_input_test_support::WindowInput::default();
     assert!(
         input.escape(&ctx, &mut state, &read, true),
         "창이 Esc 를 처리하고 사건 시점에 포커스를 푼다"
@@ -670,7 +672,7 @@ fn next_key_after_escape_on_a_non_covering_popup_goes_below() {
     assert!(
         !matches!(
             state.focus_node(&read),
-            crate::state::focus_node::FocusNode::Popup(_)
+            crate::state::focusing::focus_node::FocusNode::Popup(_)
         ),
         "포커스 노드가 팝업이 아니다"
     );
@@ -778,7 +780,7 @@ fn surface_frame(
     let mut escape_after = false;
     drop(ctx.run(raw, |ctx| {
         let take = state.surfaces_take_keys();
-        super::body_keys::with_body_keys(ctx, take, || {
+        super::key_input::body_keys::with_body_keys(ctx, take, || {
             egui::Area::new(egui::Id::new("explorer_find_test"))
                 .fixed_pos(egui::pos2(0.0, 0.0))
                 .show(ctx, |ui| {
@@ -939,7 +941,7 @@ fn frame_escapes(
 fn drain_escapes(
     ctx: &egui::Context,
     state: &mut RequestContext,
-    input: &mut crate::adapters::ui::popup::window_input_test_support::WindowInput,
+    input: &mut crate::adapters::ui::popup::key_input::window_input_test_support::WindowInput,
 ) -> Vec<(PopupInstanceId, bool, bool)> {
     let mut seen = Vec::new();
     loop {
@@ -958,7 +960,7 @@ fn drain_escapes(
 /// 때 egui 에 보내지 않은 뗌이 Escape 눌림을 풀어 다음 프레임에 눌린 채 남지 않는다. G 는 열린 채고 포커스를 얻지 않는다.
 #[test]
 fn a_release_between_two_escapes_ends_the_owner_press_and_the_second_press_goes_below() {
-    use crate::adapters::ui::popup::window_input_test_support::WindowInput;
+    use crate::adapters::ui::popup::key_input::window_input_test_support::WindowInput;
     let Scene {
         mut state,
         mut session,
@@ -1059,8 +1061,8 @@ fn an_escape_release_that_went_to_the_terminal_does_not_make_the_next_press_a_re
 /// `adapters::ipc::handler::file_picker` 의 범위 시험(`file_picker_scope_tests.rs`)에 있다.
 #[test]
 fn a_covering_window_popup_takes_the_first_escape_before_an_open_notification_list() {
-    use crate::adapters::ui::popup::focus::PopupNode;
-    use crate::state::focus_node::FocusNode;
+    use crate::adapters::ui::popup::key_input::focus::PopupNode;
+    use crate::state::focusing::focus_node::FocusNode;
     crate::i18n::init("en");
     let (mut state, mut session) = crate::state::tests::test_state();
     for def in super::defs::all_defs() {
@@ -1214,7 +1216,7 @@ fn frame_escapes_with_hits(
 /// 받는 새 Esc 는 반복이 아니다(뒤 몫의 반복 판정은 앞 몫의 뗌을 반영한 상태에서 시작한다).
 #[test]
 fn a_new_escape_after_a_press_that_cut_the_frame_is_not_a_repeat() {
-    use crate::adapters::ui::popup::window_input_test_support::WindowInput;
+    use crate::adapters::ui::popup::key_input::window_input_test_support::WindowInput;
     crate::i18n::init("en");
     let (mut state, mut session) = crate::state::tests::test_state();
     state.popups.register(
@@ -1276,7 +1278,7 @@ fn a_new_escape_after_a_press_that_cut_the_frame_is_not_a_repeat() {
     {
         // 창은 누름 뒤 키를 받기 전에 그 키 자리에서 끊는다(`MainView::cut_input_segment`).
         let engine = session.borrow_mut();
-        crate::view::main::input_segment::key_focus(&mut state, &engine.read(), &mut input);
+        crate::view::main::keys::input_segment::key_focus(&mut state, &engine.read(), &mut input);
     }
     assert!(!window_key(
         &ctx,
@@ -1408,13 +1410,15 @@ fn a_popup_shown_over_the_window_and_its_child_light_nothing() {
         .expect("a selected surface");
     session.install_surface_object(
         selected,
-        Box::new(crate::runtime::egui_mesh_surface::EguiMeshSurface::new(
-            selected,
-            "demo",
-            "com.example.demo".into(),
-            "Mesh".into(),
-            None,
-        )),
+        Box::new(
+            crate::runtime::surfaces::egui_mesh_surface::EguiMeshSurface::new(
+                selected,
+                "demo",
+                "com.example.demo".into(),
+                "Mesh".into(),
+                None,
+            ),
+        ),
     );
     assert_eq!(
         focus_bars(&ctx, &mut state),
@@ -1445,7 +1449,7 @@ fn a_popup_shown_over_the_window_and_its_child_light_nothing() {
     assert_eq!((edges, beds), (0, 0), "G: no edge or bed lit");
 
     let mut request = OpenRequest::new(CHILD, PopupScope::Surface(2)).focused();
-    request.parent = Some(crate::adapters::ui::popup::focus::PopupNode::Host(g));
+    request.parent = Some(crate::adapters::ui::popup::key_input::focus::PopupNode::Host(g));
     let child = state.popups.open_request(&request, true).expect("child");
     focus_bars(&ctx, &mut state);
     assert!(state.popups.instance(g).unwrap().expanded());
@@ -1478,7 +1482,7 @@ fn notifications_scene(
     focused: bool,
 ) -> (
     RequestContext,
-    crate::runtime::engine_session::EngineSession,
+    crate::runtime::engine::engine_session::EngineSession,
     egui::Context,
     PopupInstanceId,
 ) {
@@ -1531,7 +1535,7 @@ fn frame_applying_closes(
 /// 처리하지 않은 요청을 적용한다(알림 목록 닫기 요청 등).
 fn apply_intents(
     state: &mut RequestContext,
-    session: &mut crate::runtime::engine_session::EngineSession,
+    session: &mut crate::runtime::engine::engine_session::EngineSession,
 ) {
     let mut engine = session.borrow_mut();
     for intent in state.take_pending_intents() {
@@ -1547,7 +1551,7 @@ fn escape_on_the_terminal_goes_to_the_pty_with_notifications_open() {
     let engine = session.borrow_mut();
     state.normalize_focus(&engine.read());
     let sid = state.focused_surface_id(&engine.read()).expect("터미널");
-    let decision = super::window_input_test_support::window_key_decision_of(
+    let decision = super::key_input::window_input_test_support::window_key_decision_of(
         &state,
         &engine.read(),
         &key(egui::Key::Escape),
@@ -1608,7 +1612,9 @@ fn escape_on_a_focused_notification_closes_it() {
 fn the_next_key_after_a_focus_moving_pass_is_received_at_the_node_it_left() {
     use crate::adapters::ui::input::key_nodes::path_receiver;
     use crate::adapters::ui::input::key_route::KeyReceiver;
-    use crate::adapters::ui::popup::window_input_test_support::{WindowInput, typed_decision};
+    use crate::adapters::ui::popup::key_input::window_input_test_support::{
+        WindowInput, typed_decision,
+    };
     crate::i18n::init("en");
     let (mut state, mut session) = crate::state::tests::test_state();
     for def in super::defs::all_defs() {
@@ -1620,7 +1626,7 @@ fn the_next_key_after_a_focus_moving_pass_is_received_at_the_node_it_left() {
     let palette = state
         .popups
         .open_centered_focused(
-            super::command_palette::COMMAND_PALETTE_POPUP_ID,
+            super::kinds::command_palette::COMMAND_PALETTE_POPUP_ID,
             PopupScope::Window,
         )
         .expect("팔레트가 열린다");
@@ -1771,10 +1777,10 @@ fn a_window_scope_menu_keeps_its_own_border_while_it_holds_keys() {
 /// popup-border-unfocused를 그린다. 두 값 모두 셸 자기 토큰(banner-more-menu-border)과 다르다.
 #[test]
 fn the_banner_more_menu_shows_focus_with_its_border() {
-    use crate::adapters::ui::popup::window_input_test_support::WindowInput;
+    use crate::adapters::ui::popup::key_input::window_input_test_support::WindowInput;
     crate::i18n::init("en");
     let (mut state, session) = crate::state::tests::test_state();
-    let id = crate::adapters::ui::mouse_capture_menu::MOUSE_CAPTURE_BANNER_MENU_POPUP_ID;
+    let id = crate::adapters::ui::menus::mouse_capture_menu::MOUSE_CAPTURE_BANNER_MENU_POPUP_ID;
     let menu = state
         .popups
         .open_request(
@@ -1862,13 +1868,15 @@ fn a_popup_shown_over_the_window_takes_the_points_of_the_open_popup_below() {
         .expect("a selected surface");
     session.install_surface_object(
         selected,
-        Box::new(crate::runtime::egui_mesh_surface::EguiMeshSurface::new(
-            selected,
-            "demo",
-            "com.example.demo".into(),
-            "Mesh".into(),
-            None,
-        )),
+        Box::new(
+            crate::runtime::surfaces::egui_mesh_surface::EguiMeshSurface::new(
+                selected,
+                "demo",
+                "com.example.demo".into(),
+                "Mesh".into(),
+                None,
+            ),
+        ),
     );
     let th = crate::theme::theme();
     let (_, boxes) = drawn_pass(&ctx, &mut state, Vec::new());
@@ -1959,7 +1967,7 @@ fn x_takes_point_a_before_the_cover(
 /// popup-border-unfocused이고 켜진 surface 표지는 없다.
 fn the_child_over_the_window_takes_both_points(
     state: &mut RequestContext,
-    session: &mut crate::runtime::engine_session::EngineSession,
+    session: &mut crate::runtime::engine::engine_session::EngineSession,
     ctx: &egui::Context,
     [g, x]: [PopupInstanceId; 2],
     [a, b]: [egui::Pos2; 2],
@@ -1967,7 +1975,7 @@ fn the_child_over_the_window_takes_both_points(
 ) {
     let th = crate::theme::theme();
     let mut request = OpenRequest::new(child_id, PopupScope::Surface(2)).focused();
-    request.parent = Some(crate::adapters::ui::popup::focus::PopupNode::Host(g));
+    request.parent = Some(crate::adapters::ui::popup::key_input::focus::PopupNode::Host(g));
     let child = state.popups.open_request(&request, true).expect("child");
     drawn_pass(ctx, state, Vec::new());
     let child_z = state.popups.instance(child).unwrap().z_seq;
@@ -2017,7 +2025,7 @@ fn the_child_without_the_keys_keeps_its_own_border(
         PopupScope::Window,
     ));
     let mut request = OpenRequest::new(GRANDCHILD, PopupScope::Surface(2)).focused();
-    request.parent = Some(crate::adapters::ui::popup::focus::PopupNode::Host(child));
+    request.parent = Some(crate::adapters::ui::popup::key_input::focus::PopupNode::Host(child));
     let grandchild = state
         .popups
         .open_request(&request, true)
@@ -2069,7 +2077,8 @@ fn a_collapsed_frame_shows_focus_with_its_inner_line_and_its_ring() {
             "{label}: the owner"
         );
         assert!(state.popups.instance(g).unwrap().collapsed(), "{label}");
-        let marks = super::window_input_test_support::collapsed_marks(&out, box_of(&boxes, g));
+        let marks =
+            super::key_input::window_input_test_support::collapsed_marks(&out, box_of(&boxes, g));
         seen.push((label, marks));
     }
     assert_eq!(

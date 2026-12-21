@@ -14,7 +14,7 @@ use tasty_ui_widgets::{DragChipProps, DragOp, DropTintSlot, drag_chip, paint_dro
 
 use super::ExplorerView;
 use super::ops::{OpsAction, glyph};
-use crate::adapters::ui::icons;
+use crate::adapters::ui::chrome::icons;
 use crate::app::files::explorer_files::job::OpKind;
 use crate::core::fs_list::DirEntryInfo;
 use crate::i18n::{t, t_fmt};
