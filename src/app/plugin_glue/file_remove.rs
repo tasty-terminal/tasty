@@ -9,8 +9,8 @@ use crate::{
 };
 use serde_json::{Value, json};
 use tasty_host_plugin::{
-    PluginsConfig, file_persistence::ConfigUpdate, known_plugins::KnownPlugins,
-    manager::file_config::ConfigChange, package_files::PackageFiles,
+    PluginsConfig, file_persistence::ConfigUpdate, manager::file_config::ConfigChange,
+    package_files::PackageFiles,
 };
 use tasty_utils::local_path::LocalPathExt as _;
 
@@ -37,13 +37,13 @@ impl App {
     ) -> Result<(), Failure> {
         let root =
             plugin::plugin_root().ok_or_else(|| Failure::before("plugin directory unavailable"))?;
-        let known = KnownPlugins::path()
-            .ok_or_else(|| Failure::before("known-plugins.toml path unavailable"))?;
+        let home = tasty_utils::path::tasty_home()
+            .ok_or_else(|| Failure::before("plugin home unavailable"))?;
         self.plugin_files.enqueue_sized(
             id.len()
                 .saturating_add(root.as_os_str().len())
-                .saturating_add(known.as_os_str().len()),
-            move |app| app.review_plugin_remove(id, root, known, Box::new(finish)),
+                .saturating_add(home.as_os_str().len()),
+            move |app| app.review_plugin_remove(id, root, home, Box::new(finish)),
         )?;
         (self.services.reply_wake())();
         Ok(())
@@ -53,11 +53,11 @@ impl App {
         &mut self,
         id: String,
         root: std::path::PathBuf,
-        known: std::path::PathBuf,
+        home: std::path::PathBuf,
         finish: Finish,
     ) {
         if !os_approval::required() {
-            return self.start_plugin_remove(id, root, known, None, finish);
+            return self.start_plugin_remove(id, root, home, None, finish);
         }
         let dir = root.join_local(&id);
         let key = id.clone();
@@ -71,7 +71,7 @@ impl App {
             crate::app::plugin_file_lifecycle::classify_failure,
             move |app, result| match result.and_then(|r| r) {
                 Err(err) => finish(app, Err(err)),
-                Ok(review) => app.start_plugin_remove(id, root, known, Some(review), finish),
+                Ok(review) => app.start_plugin_remove(id, root, home, Some(review), finish),
             },
         );
     }
@@ -80,7 +80,7 @@ impl App {
         &mut self,
         id: String,
         root: std::path::PathBuf,
-        known: std::path::PathBuf,
+        home: std::path::PathBuf,
         review: Option<ReviewedRemoval>,
         finish: Finish,
     ) {
@@ -93,7 +93,7 @@ impl App {
             move |app, result| match result {
                 Err(error) => finish(app, Err(error)),
                 Ok(_) => app.after_plugin_retired(id.clone(), move |app, retired| match retired {
-                    Ok(()) => app.remove_plugin_files(id, root, known, review, finish),
+                    Ok(()) => app.remove_plugin_files(id, root, home, review, finish),
                     Err(mut error) => {
                         error.saved = Some(false);
                         finish(app, Err(after_disable(error)));
@@ -107,7 +107,7 @@ impl App {
         &mut self,
         id: String,
         root: std::path::PathBuf,
-        known: std::path::PathBuf,
+        home: std::path::PathBuf,
         review: Option<ReviewedRemoval>,
         finish: Finish,
     ) {
@@ -125,7 +125,7 @@ impl App {
         self.run_plugin_file(
             (bytes, 0),
             move || {
-                remove_files(&root.join_local(&remove_id), &known, &remove_id, before, review.as_ref())
+                remove_files(&root.join_local(&remove_id), &home, &remove_id, before, review.as_ref())
             },
             |result| match result {
                 Ok(config) => crate::app::file_writer::command::value_bytes(config),
@@ -210,7 +210,7 @@ fn approve_remove(
 
 fn remove_files(
     dir: &std::path::Path,
-    known: &std::path::Path,
+    home: &std::path::Path,
     id: &str,
     before: PluginsConfig,
     review: Option<&ReviewedRemoval>,
@@ -227,9 +227,6 @@ fn remove_files(
         }
         // Retirement can take time. Keep the commit barrier through record cleanup.
         let _commit = if let Some(review) = review {
-            let home = known
-                .parent()
-                .ok_or_else(|| std::io::Error::other("missing plugin home"))?;
             let guard = tasty_host_plugin::install_approval::file_lock(home, true)
                 .map_err(std::io::Error::other)?;
             if PackageFiles::capture(dir)? != review.files {
@@ -244,10 +241,7 @@ fn remove_files(
         cleanup_started = true;
         std::fs::remove_dir_all(dir)?;
         removed = true;
-        if let Some(home) = known.parent() {
-            tasty_host_plugin::install_approval::record::forget(home, id)?;
-        }
-        tasty_host_plugin::trust_verdict::forget_unverified_choice_in(known, id)?;
+        tasty_host_plugin::install_approval::record::forget(home, id)?;
         let mut after = before.clone();
         after.enable(id);
         if tasty_host_plugin::builtin::is_builtin_plugin(id) {
@@ -364,11 +358,10 @@ command="unused""#
             .unwrap();
         assert!(matches!(check(home.path(), &dir, id), Status::Approved));
         let review = approve_remove(&dir, id, |r| r.finish(AuthResult::Approved)).unwrap();
-        let known = home.path().join_local("known.toml");
         let remove = || {
             remove_files(
                 &dir,
-                &known,
+                home.path(),
                 id,
                 PluginsConfig::load_from(home.path().join_local("plugins.toml")),
                 Some(&review),
@@ -423,7 +416,7 @@ command="unused""#
         std::fs::set_permissions(&protected, std::fs::Permissions::from_mode(0o500)).unwrap();
         let error = remove_files(
             &directory,
-            &home.path().join_local("known.toml"),
+            home.path(),
             "p",
             PluginsConfig::load_from(home.path().join_local("plugins.toml")),
             None,
@@ -464,14 +457,7 @@ command="unused""#
         let path = home.path().join_local("plugins.toml");
         let before = PluginsConfig::load_from(path.clone());
         std::fs::write(&path, "PRIVATE = [[[\n").unwrap();
-        let error = remove_files(
-            &dir,
-            &home.path().join_local("known.toml"),
-            "p",
-            before,
-            None,
-        )
-        .unwrap_err();
+        let error = remove_files(&dir, home.path(), "p", before, None).unwrap_err();
         assert!(error.applied);
         assert_eq!(error.saved, Some(false));
         assert_eq!(error.details["removed"], true);
@@ -490,7 +476,7 @@ command="unused""#
         std::os::unix::fs::symlink(&foreign, &dir).unwrap();
         let error = remove_files(
             &dir,
-            &home.path().join_local("known.toml"),
+            home.path(),
             "p",
             PluginsConfig::load_from(home.path().join_local("plugins.toml")),
             None,

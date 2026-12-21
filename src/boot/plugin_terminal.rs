@@ -88,7 +88,6 @@ fn upgrade(home: &Path, force: bool, restore: &[String], all: bool, restart: boo
     let plan = file_upgrade::prepare_for(
         home.join_local("plugins"),
         tasty_host_plugin::bundle_root(),
-        home.join_local("known-plugins.toml"),
         PluginsConfig::load(),
         (force, restore, all),
         file_upgrade::Approval {
@@ -294,10 +293,6 @@ fn remove(
     }
     fs::remove_dir_all(&dir)?;
     install_approval::record::forget(home, id)?;
-    tasty_host_plugin::trust_verdict::forget_unverified_choice_in(
-        &home.join_local("known-plugins.toml"),
-        id,
-    )?;
     config.execute()?;
     Ok(())
 }

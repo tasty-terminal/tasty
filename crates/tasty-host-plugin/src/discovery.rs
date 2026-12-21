@@ -165,7 +165,7 @@ pub struct RejectedPlugin {
 /// 으로 단순화한 것.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RejectionReason {
-    /// 신뢰 목록에 없는 키로 서명됨. 사용자가 고르기 전까지 등록하지 않는다.
+    /// Tasty에 내장되지 않은 키로 서명됨. 사용자가 고르기 전까지 등록하지 않는다.
     UnknownKey,
     /// 서명 누락/손상/검증 실패. 사용자가 고르기 전까지 등록하지 않는다.
     SignatureInvalid,
@@ -183,9 +183,8 @@ enum TrustOutcome {
 /// 설치·등록 경로는 debug 에서도 같은 판정을 쓴다.
 ///
 /// release 빌드:
-/// - `Trusted`, 사용자가 고른 `AcceptedUnverified` → 통과
-/// - 모르는 키(공개 키 파일 유무 무관) → UnknownKey Rejected
-/// - 서명 없음·검증 오류·공개 키 불일치 → SignatureInvalid Rejected
+/// - 서명이 매니페스트와 어긋나면 SignatureInvalid Rejected
+/// - 그 밖에는 서명 상태와 무관하게 설치 승인 대조가 정한다
 fn trust_outcome(
     dir: &std::path::Path,
     manifest: &Manifest,
@@ -223,7 +222,7 @@ fn trust_outcome(
     }
     match verdict {
         TrustVerdict::Unverified(_) if cfg!(debug_assertions) => TrustOutcome::Trusted,
-        TrustVerdict::Trusted | TrustVerdict::AcceptedUnverified => TrustOutcome::Trusted,
+        TrustVerdict::Trusted => TrustOutcome::Trusted,
         TrustVerdict::Unverified(
             ref cause @ (UnverifiedCause::UnknownKey {
                 ref fingerprint, ..

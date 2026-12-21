@@ -49,7 +49,7 @@ CLI가 직접 파일과 승인 기록을 저장하고 서버에는 `plugin.resca
 
 헤드리스에서 `plugin upgrade-builtins --restart-running`을 실행하면 서버는 재시작을 예약한 ID와 교체 전 기동 세대를 `restarting`에 담아 돌려준다. CLI는 한 묶음에 대해 최대 10초 동안 `plugin.list`에서 새 세대가 실행 중이고 연결됐는지 확인한다. 확인된 항목만 `was_restarted`가 true다. 예약 뒤 연결을 확인하지 못하면 `restart_error`를 기록하고 실패로 종료한다. 이미 저장한 파일은 유지한다. 기존에 승인됐지만 실행 중이 아니었던 항목의 업데이트는 기다리지 않는다.
 
-개발 빌드에서는 OS 승인과 기록 대조를 생략하며 개발 번들을 동기화한다. 아래 매니페스트 키 신뢰와 미인증 선택 저장은 개발 빌드의 동작이다. 배포 빌드는 그 기록을 설치 승인으로 인정하지 않는다.
+개발 빌드에서는 OS 승인과 기록 대조를 생략하며 개발 번들을 동기화한다. 매니페스트 서명 판정은 설치 승인이 아니다. 서명 키 신뢰와 미인증 선택은 어느 빌드에서도 저장하지 않는다.
 
 ### 설치 후 연동 설정
 
@@ -75,14 +75,14 @@ Codex의 설정 파일은 훅을 기록할 프로필을 정한다. **codex 명�
 - **Install (add)**: 디렉터리(`tasty-plugin.toml`)에서 설치. 제목 없이 한 화면에서 진행한다.
   - **경로 선택**: `Plugin folder` 머리글 아래 mono 경로 입력, `Find folder…`(폴더 선택 대화상자), `Verify` 버튼과 설명 문단을 둔다. 경로가 비면 `Verify`는 비활성이다. 경로를 고치면 확인한 매니페스트를 버린다. 확인하기 전에는 그 아래에 `Choose a folder and press Verify to read its manifest.` 안내 상자를 두고, 매니페스트를 읽지 못하면(파일 없음·TOML 파싱 실패) 그 자리에 "Can't read tasty-plugin.toml" 오류 상자를, 읽었지만 선언 검사(바이너리 경로·감지기 등)에 실패하면 같은 상자에 "tasty-plugin.toml is not valid" 제목을 둔다. 두 상자 모두 아래 줄에 원문 메시지를 번역하지 않고 보인다. 예외로 [최소 Tasty 버전](#최소-tasty-버전) 거절은 현재 언어 문장으로 보인다.
   - **미리보기**: 경로 선택 바로 아래에 매니페스트 카드(이름·버전, `id · 첫 작성자 +N`(작성자 전체는 툴팁), 설명, surface 종류 Tag, 원본 경로, 홈페이지 링크)와 그 아래 신뢰 판정 상자. 홈페이지 링크는 text-secondary 글자에 밑줄을 늘 긋고, 마우스를 올리면 text-primary, 키보드 포커스면 focus ring 을 두른다. 누르면 기본 브라우저로 연다. 링크는 `http`·`https` 주소만이고, 다른 값은 같은 자리에 밑줄 없는 text-secondary 평문으로 보이며 열리지 않는다. surface 종류가 없으면 caption 크기 `None`을 적는다.
-  - **신뢰 판정 상자 다섯 가지**(`PluginTrustKind`): 신뢰한 게시자(success, 그대로 추가) · 미인증 세 가지(모르는 키 · 공개 키 파일 없음 · 서명 없음) · 검증 실패. 미인증 상자는 같은 제목(`Unverified plugin`, 제목 색 `plugin-trust-title-fg`)과 공통 위험 문단(계정 권한으로 파일·네트워크·다른 프로그램에 접근하는 프로그램이다)에 원인 문장만 다르고, 모르는 키는 키도 신뢰한다는 문장을 덧붙인다. 글리프 색은 trusted를 포함해 `plugin_trust_glyph_*` 접근자이며, trusted 본문은 `plugin_trust_body_trusted_fg()`다. 두 trusted 전경은 `accent_success_ink()`를 읽고 채움·테두리는 기존 `accent_success()` tint를 유지한다. 키가 있는 판정(모르는 키·공개 키 파일 없음)에는 fingerprint 줄이 붙는다. 검증에 실패한 경우에는 상자에 실패 사유를 표시한다. Add 탭 판정은 설치·부팅과 같은 `trust_verdict::judge_signature` 라 debug 에서도 서명 없는 폴더는 미인증이다.
-  - **액션 바**: Cancel 은 취소할 것이 있을 때만 보인다. 경로 입력의 글자(공백 포함), 확인한 매니페스트, 매니페스트 읽기·검사 오류, 확인 필요 탭에서 시작한 재설치 가운데 하나라도 있으면 보이고, 막 열었거나 취소했거나 추가에 성공한 뒤에는 없다. Cancel 은 이 탭에 남아 그것들을 모두 비우고 키보드 포커스를 경로 입력으로 옮긴다(클릭·Enter·Space·Esc 모두 같다). 버튼이 없어도 바의 자리·높이·위 구분선은 그대로다. 매니페스트를 확인한 뒤에는 오른쪽에 Cancel과 `Add plugin`을 두고 왼쪽은 비운다. 미인증 세 가지는 버튼이 danger `Add anyway`(모르는 키는 `Trust key & add anyway`로 `TrustAndInstall`, 나머지는 `InstallUnverified`)이고, 판정을 처음 보일 때 Cancel 이 포커스를 받아 Enter 는 취소다. Esc 도 취소다. 추가를 보낸 뒤 결과가 오기 전에는 두 버튼을 라벨과 폭 그대로 disabled로 두고 버튼 왼쪽에 Spinner 와 `Adding…`(caption `text-muted`)을 보이며 두 번째 요청을 보내지 않는다. 처리 중에는 취소할 것이 없어도(확인 필요 탭의 파일 승인 등) 비활성 Cancel과 진행 표시가 보인다. 실패하면 판정을 남기고 성공하면 입력 화면으로 돌아간다. 이미 설치했거나 검증에 실패했을 때는, 버튼을 disabled로 두고 왼쪽에 그 이유(caption)를 적는다. 이미 설치된 플러그인도 신뢰 상자는 판정대로 그린다.
+  - **신뢰 판정 상자 다섯 가지**(`PluginTrustKind`): 신뢰한 게시자(success, 그대로 추가) · 미인증 세 가지(모르는 키 · 공개 키 파일 없음 · 서명 없음) · 검증 실패. 미인증 상자는 같은 제목(`Unverified plugin`, 제목 색 `plugin-trust-title-fg`)과 공통 위험 문단(계정 권한으로 파일·네트워크·다른 프로그램에 접근하는 프로그램이다)에 원인 문장만 다르다. 글리프 색은 trusted를 포함해 `plugin_trust_glyph_*` 접근자이며, trusted 본문은 `plugin_trust_body_trusted_fg()`다. 두 trusted 전경은 `accent_success_ink()`를 읽고 채움·테두리는 기존 `accent_success()` tint를 유지한다. 키가 있는 판정(모르는 키·공개 키 파일 없음)에는 fingerprint 줄이 붙는다. 검증에 실패한 경우에는 상자에 실패 사유를 표시한다. Add 탭 판정은 설치·부팅과 같은 `trust_verdict::judge` 라 debug 에서도 서명 없는 폴더는 미인증이다.
+  - **액션 바**: Cancel 은 취소할 것이 있을 때만 보인다. 경로 입력의 글자(공백 포함), 확인한 매니페스트, 매니페스트 읽기·검사 오류, 확인 필요 탭에서 시작한 재설치 가운데 하나라도 있으면 보이고, 막 열었거나 취소했거나 추가에 성공한 뒤에는 없다. Cancel 은 이 탭에 남아 그것들을 모두 비우고 키보드 포커스를 경로 입력으로 옮긴다(클릭·Enter·Space·Esc 모두 같다). 버튼이 없어도 바의 자리·높이·위 구분선은 그대로다. 매니페스트를 확인한 뒤에는 오른쪽에 Cancel과 `Add plugin`을 두고 왼쪽은 비운다. 미인증 세 가지는 버튼이 danger `Add anyway`(`InstallUnverified`)이고, 판정을 처음 보일 때 Cancel 이 포커스를 받아 Enter 는 취소다. Esc 도 취소다. 추가를 보낸 뒤 결과가 오기 전에는 두 버튼을 라벨과 폭 그대로 disabled로 두고 버튼 왼쪽에 Spinner 와 `Adding…`(caption `text-muted`)을 보이며 두 번째 요청을 보내지 않는다. 처리 중에는 취소할 것이 없어도(확인 필요 탭의 파일 승인 등) 비활성 Cancel과 진행 표시가 보인다. 실패하면 판정을 남기고 성공하면 입력 화면으로 돌아간다. 이미 설치했거나 검증에 실패했을 때는, 버튼을 disabled로 두고 왼쪽에 그 이유(caption)를 적는다. 이미 설치된 플러그인도 신뢰 상자는 판정대로 그린다.
 
 ### CLI (`tasty plugin …`)
 
 `list` / `show <id>` / `install <path>` / `remove <id>` / `enable <id>` / `disable <id>` / `upgrade-builtins` / `logs <id>` / `doctor <id>` 등. CLI install 은 설치한 뒤 비활성 표시가 없으면 바로 켜고 시작한다.
 
-설치(GUI Add 탭·`plugin.install`)는 설치본을 확정하기 전에 신뢰 판정을 한다. 키로 출처를 확인하지 못한 미인증 플러그인은 호출자가 명시적으로 고른 경우에만 설치한다. 판정에서 거부되면 플러그인 폴더·명령·번역·신뢰 DB를 하나도 쓰지 않고, 실패 응답에 실제 원인(서명 없음·모르는 키·공개 키 파일 없음·공개 키 불일치·검증 오류)을 담는다. 미인증이라 거부한 `plugin.install` 오류(`-32000`)는 `data`에 `{"unverified": "<원인>", "plugin_id": "<id>"}`를 싣는다. 원인 이름은 `unknown-key` · `missing-pubkey` · `unsigned`다. 매니페스트 서명이 맞지 않으면 이전 미인증 선택과 `--allow-unverified`를 적용하지 않고 거절한다. 복사한 뒤 패키지 목록에 들어가지 않으면 복사한 폴더와 이번 시도가 바꾼 신뢰 DB 항목을 되돌리고, 그 거부 사유로 실패한다. 같은 ID에 이미 있던 신뢰 기록·비활성 표시와 다른 플러그인의 기록은 그대로 남는다. 그래서 비활성 표시가 있어도 등록되지 않은 설치를 성공으로 알리지 않고, 신뢰 판정에서 거부된 뒤 고친 플러그인을 다시 설치하면 `already installed`로 막히지 않는다. 되돌림 범위는 신뢰 판정·등록 거부까지다. 등록한 뒤 활성화(`enable after install failed`)가 실패하면 설치 폴더는 남고 오류만 돌려준다. 공개 키를 신뢰하고 설치할 때는 그 키로 서명이 검증되는지 먼저 확인하고, 다르면 신뢰 DB에 쓰지 않고 실패한다. GUI 의 추가·신뢰·미인증 선택과 확인 필요 탭의 등록은 화면이 보인 매니페스트의 SHA-256 을 싣는다. 설치 시점의 매니페스트가 그 값과 다르면(예: Verify 뒤 같은 키로 다시 서명한 경우) 신뢰·선택을 기록하지 않고 다시 확인하라는 오류로 끝난다. 판정한 뒤 복사하는 사이에 원본이 바뀌어도 복사본의 매니페스트를 판정한 값과 대조해 되돌린다. CLI 설치는 미리보기가 없어 명령 시점의 내용을 판정한다.
+설치(GUI Add 탭·`plugin.install`)는 설치본을 확정하기 전에 신뢰 판정을 한다. 키로 출처를 확인하지 못한 미인증 플러그인은 호출자가 명시적으로 고른 경우에만 설치한다. 판정에서 거부되면 플러그인 폴더·명령·번역을 하나도 쓰지 않고, 실패 응답에 실제 원인(서명 없음·모르는 키·공개 키 파일 없음·공개 키 불일치·검증 오류)을 담는다. 미인증이라 거부한 `plugin.install` 오류(`-32000`)는 `data`에 `{"unverified": "<원인>", "plugin_id": "<id>"}`를 싣는다. 원인 이름은 `unknown-key` · `missing-pubkey` · `unsigned`다. 매니페스트 서명이 맞지 않으면 `--allow-unverified`를 적용하지 않고 거절한다. 복사한 뒤 패키지 목록에 들어가지 않으면 복사한 폴더를 지우고, 그 거부 사유로 실패한다. 같은 ID에 이미 있던 비활성 표시는 그대로 남는다. 그래서 비활성 표시가 있어도 등록되지 않은 설치를 성공으로 알리지 않고, 신뢰 판정에서 거부된 뒤 고친 플러그인을 다시 설치하면 `already installed`로 막히지 않는다. 되돌림 범위는 신뢰 판정·등록 거부까지다. 등록한 뒤 활성화(`enable after install failed`)가 실패하면 설치 폴더는 남고 오류만 돌려준다. 공개 키 파일의 키로 서명이 검증되지 않으면 서명 불일치로 거절한다. GUI 의 추가·미인증 선택과 확인 필요 탭의 등록은 화면이 보인 매니페스트의 SHA-256 을 싣는다. 설치 시점의 매니페스트가 그 값과 다르면(예: Verify 뒤 같은 키로 다시 서명한 경우) 설치하지 않고 다시 확인하라는 오류로 끝난다. 판정한 뒤 복사하는 사이에 원본이 바뀌어도 복사본의 매니페스트를 판정한 값과 대조해 되돌린다. CLI 설치는 미리보기가 없어 명령 시점의 내용을 판정한다.
 
 플러그인을 띄우지 못하거나 연결하지 못하면 알림 목록에 경고가 남고, 실패가 쌓여 자동으로 끄면 오류가 남는다. 사용자가 켜지 않았는데 이어지는 같은 플러그인의 실패는 10 초 창 안에서 한 건으로 묶는다. 사용자가 다시 켜면 새 묶음이 시작되므로, 실패한 enable 마다 그 결과가 알림으로 남는다. 앱 부팅 때 띄우지 못한 플러그인은 10 초·20 초 뒤 자동으로 다시 띄우고, 세 번 연속 실패하면 자동으로 끈다. 사용자가 직접 켤 때의 실패는 다시 시도하지 않고 바로 알린다. 에이전트는 `plugin.enable` 응답의 기동 세대로 `plugin.show`의 `start`를 읽어 그 요청의 연결 성공·실패·취소를 확인하고, `plugin.list`·`plugin.show`의 `auto_disabled`·`last_failure`로 상태를 본다. 계약은 [플러그인 개발](../../dev-guide/plugin-development.md)의 "기동과 연결"에 있다.
 
@@ -93,23 +93,23 @@ Codex의 설정 파일은 훅을 기록할 프로필을 정한다. **codex 명�
 - Given 무응답으로 재시작했는데 다시 띄우거나 연결하지 못한 플러그인, When 10 초가 지나면, Then 다시 띄우고, 연결하면 열려 있던 surface 내용이 다시 나온다. 연속 세 번 실패하면 `auto_disabled`가 true 이고 자동 비활성화 오류가 남는다. 그 전에 사용자가 끄면 다시 띄우지 않는다. 그 전에 번들 업데이트가 그 plugin 의 파일을 바꾸면 교체가 성공한 뒤 새 버전을 띄우고, 이 기동이 실패해도 자동 재시작의 연속 실패로 세지 않는다. 설치본을 바꾸지 않은 채 교체가 실패하면 원래의 재시도를 이어 가고, 파일을 바꾼 뒤 쓴 파일이 검증을 통과하지 못했거나 config 쓰기가 실패했으면, 또는 쓰기 결과가 불확실하면 띄우지 않는다. 연결을 기다리던 자동 재시작을 `--restart-running` 교체가 멈췄거나, 무응답 재시작의 옛 프로세스를 회수하는 중에 교체가 시작됐다가 설치본을 바꾸지 않은 채 실패하면 (회수가 끝나는 대로) 바로 다시 띄운다.
 - Given 실행할 수 없는 진입점을 가진 플러그인, When 10 초 안에 `tasty plugin enable` 을 세 번 하면, Then 앞의 두 번은 각각 경고를 남기고 세 번째는 자동 비활성화 오류 한 건을 남기며 `auto_disabled`가 true 다. 네 번째 enable 은 자동 비활성화를 풀고 다시 시작한다.
 
-개발 빌드의 미인증 선택은 `known-plugins.toml`의 `[unverified."<id>"]` 표에 매니페스트 SHA-256, 원인 이름, 선택 시각으로 남는다. 매니페스트가 바뀌면 기록이 맞지 않아 다시 묻고, 플러그인을 제거하면 기록을 지운다. 선택한 뒤에는 목록의 미인증 표시 외에 실행 제한을 두지 않는다. 현재 서명 판정은 매니페스트 한 파일(`tasty-plugin.toml`)이 신뢰한 키로 서명됐는지만 확인한다. 바이너리·부속 파일의 내용이나 악성 여부를 확인하지 않고 실행 중 동작을 막지도 않는다([플러그인 패키징](../../dev-guide/plugin-packaging.md#서명)). 소스 검토와 검증 빌드 바이너리에 대한 인증은 [플러그인 원칙](../../principles/plugins.md)이 정한 향후 기능이며, 이 판정의 `Trusted`를 그 인증으로 읽지 않는다. 플러그인의 행위 책임은 플러그인과 그것을 고른 사용자에게 있다. 본체는 이 선택을 근거로 외부 권한이나 설정을 스스로 바꾸지 않는다. CLI `tasty plugin install`은 `--allow-unverified`(IPC `allow_unverified: true`)가 없으면 미인증 플러그인을 거부하고, 오류 `data.unverified`로 원인을 알아 현재 언어의 경고와 그 플래그를 쓰는 명령을 표준 오류에 보인다. release 부팅 탐색은 신뢰했거나 사용자가 고른 플러그인만 등록하고, debug 부팅 탐색은 작업 공간의 번들 plugin 이 서명 없이 빌드되기 때문에 서명을 건너뛴다.
+미인증 선택은 저장하지 않는다. 같은 플러그인을 다시 설치하면 다시 묻는다. 선택한 뒤에는 목록의 미인증 표시 외에 실행 제한을 두지 않는다. 현재 서명 판정은 매니페스트 한 파일(`tasty-plugin.toml`)이 Tasty에 내장된 키로 서명됐는지만 확인한다. 사용자가 키를 신뢰 목록에 넣는 기능은 없다(2026-12-21 결정). 바이너리·부속 파일의 내용이나 악성 여부를 확인하지 않고 실행 중 동작을 막지도 않는다([플러그인 패키징](../../dev-guide/plugin-packaging.md#서명)). 소스 검토와 검증 빌드 바이너리에 대한 인증은 [플러그인 원칙](../../principles/plugins.md)이 정한 향후 기능이며, 이 판정의 `Trusted`를 그 인증으로 읽지 않는다. 플러그인의 행위 책임은 플러그인과 그것을 고른 사용자에게 있다. 본체는 이 선택을 근거로 외부 권한이나 설정을 스스로 바꾸지 않는다. CLI `tasty plugin install`은 `--allow-unverified`(IPC `allow_unverified: true`)가 없으면 미인증 플러그인을 거부하고, 오류 `data.unverified`로 원인을 알아 현재 언어의 경고와 그 플래그를 쓰는 명령을 표준 오류에 보인다. release 부팅 탐색은 승인 기록과 파일이 일치하는 플러그인만 등록하고, debug 부팅 탐색은 작업 공간의 번들 plugin 이 서명 없이 빌드되기 때문에 서명을 건너뛴다.
 
 #### 예약 id (`com.tasty.`)
 
 `com.tasty.`로 시작하는 id는 공식 플러그인 전용이다. [공식 id 목록](../../dev-guide/plugin-packaging.md#공식-id-목록)에 없는 `com.tasty.*` 플러그인은 debug·release 모두, 서명 판정보다 먼저 거부한다. 이 판정은 id만 본다. 공식 id를 쓴 다른 바이너리는 위 서명 판정이 다룬다.
 
-- 설치(GUI Add 탭·`plugin.install`·확인 필요 탭의 등록)는 공통 매니페스트 검증에서 실패하므로 폴더·신뢰 DB를 쓰지 않는다. `--allow-unverified`로도 설치되지 않는다. Add 탭은 "tasty-plugin.toml is not valid" 상자 아래 줄에 원문 이유를 보이고 미리보기·추가 버튼을 두지 않는다. `plugin.install` 오류(`-32000`)의 `data`는 `{"reserved_id": "<id>", "plugin_id": "<id>"}`다.
+- 설치(GUI Add 탭·`plugin.install`·확인 필요 탭의 등록)는 공통 매니페스트 검증에서 실패하므로 폴더를 쓰지 않는다. `--allow-unverified`로도 설치되지 않는다. Add 탭은 "tasty-plugin.toml is not valid" 상자 아래 줄에 원문 이유를 보이고 미리보기·추가 버튼을 두지 않는다. `plugin.install` 오류(`-32000`)의 `data`는 `{"reserved_id": "<id>", "plugin_id": "<id>"}`다.
 - 플러그인 폴더에 직접 넣은 것은 부팅·재탐색 때 등록하지 않고 경고 로그를 남긴다. 그 폴더가 새로 보일 때 알림 목록에 경고 한 건(제목 `Plugin '<id>' was not registered`, 본문은 접두 사유와 Plugins › Attention 안내)을 남기고, 같은 폴더가 남아 있는 동안 재탐색마다 다시 알리지 않는다. 폴더를 자동으로 지우지 않는다.
 - 그 폴더는 확인 필요 탭에 폴더마다 한 행으로 보이고 탭 배지와 사이드바 배지에 함께 센다. 행과 상세는 폴더 이름과 매니페스트 id만 보인다. 공식이 아닌 매니페스트는 자기를 Tasty처럼 적을 수 있어 표시 이름·작성자·설명·홈페이지·버전을 보이지 않는다. 같은 id의 폴더가 둘이면 행도 둘이고 각각 고를 수 있다. 조치는 `Remove`뿐이다. 행을 고른 것만으로 포커스가 `Remove`로 가지 않는다.
 - `Remove`를 누르면 바가 그 자리에서 확인으로 바뀌고 포커스가 `Cancel`에 간다. Esc·`Cancel`·다른 행 선택이 취소한다. 확인하면 `Removing…` 상태로 두 버튼이 비활성이 되고, 끝날 때까지 Esc와 행 클릭을 무시한다. 좁으면 버튼 묶음이 아래 줄로 내려가고, 더 좁으면 글리프도 글 위로 올라간다.
-- 제거는 파일 작업 줄의 작업자 스레드에서 그 폴더만 지운다. 차례가 오면 경로가 아직 예약 id 목록에 있는지 다시 찾고, 지우기 직전에 부모가 플러그인 루트와 정확히 같은지, 링크가 아닌 디렉터리인지, 매니페스트가 여전히 거부되는 id인지 확인한다. 조건에 맞지 않거나 매니페스트를 읽지 못하면 지우지 않고 실패한다. 매니페스트 파일이 없으면 앞선 제거가 멈춘 잔여로 보고 지운다. `known-plugins.toml`·`plugins.toml`은 바꾸지 않는다. 같은 id의 다른 폴더가 있을 수 있기 때문이다.
+- 제거는 파일 작업 줄의 작업자 스레드에서 그 폴더만 지운다. 차례가 오면 경로가 아직 예약 id 목록에 있는지 다시 찾고, 지우기 직전에 부모가 플러그인 루트와 정확히 같은지, 링크가 아닌 디렉터리인지, 매니페스트가 여전히 거부되는 id인지 확인한다. 조건에 맞지 않거나 매니페스트를 읽지 못하면 지우지 않고 실패한다. 매니페스트 파일이 없으면 앞선 제거가 멈춘 잔여로 보고 지운다. `plugins.toml`은 바꾸지 않는다. 같은 id의 다른 폴더가 있을 수 있기 때문이다.
 - 성공하면 행이 빠지고 두 배지가 줄며 창에 토스트 `Removed '<폴더>'.`가 뜬다. 폴더를 앱 밖에서 이미 지웠어도 목표 상태이므로 성공으로 처리한다. 실패하면 창에 토스트 `Remove failed: <이유>`가 뜨고 바가 평소로 돌아가며 행은 남아 다시 시도할 수 있다. 링크 폴더는 이 경우로 실패하고 대상을 건드리지 않는다. 행은 링크를 직접 지울 때까지 남는다. 창을 닫은 뒤 끝나면 실패만 메인 창 토스트로 알린다.
 - 한계: `remove_dir_all`이 도중에 실패하고 매니페스트가 이미 지워졌다면, 다음 재탐색이 그 폴더를 건너뛰어 행 없이 파일이 남을 수 있다. 재탐색 전에는 행이 남아 다시 시도할 수 있다.
 - 등록되지 않은 id라 `plugin.list`에 없다. `tasty plugin remove <id>`·`enable`·`disable`은 폴더를 지우지 않고 실패하며, 예약 id 목록에 있는 id면 오류 문구가 확인 필요 탭의 제거를 안내한다. 같은 id의 폴더가 여럿일 수 있어 id로는 지울 폴더를 정할 수 없다.
 - 번들 설치·`upgrade-builtins`는 번들 폴더 매니페스트의 id가 폴더 이름의 공식 id와 다르면 복사 없이 실패로 남긴다. `upgrade-builtins` 보고에서는 `Failed`다.
 
-- Given `id = "com.tasty.fake"` 매니페스트 폴더, When `tasty plugin install <폴더>`(서명 여부·`--allow-unverified` 무관), Then 명령은 실패하고 `data.reserved_id`가 그 id 이며, 플러그인 폴더·`known-plugins.toml`·`plugins.toml`이 바뀌지 않는다.
+- Given `id = "com.tasty.fake"` 매니페스트 폴더, When `tasty plugin install <폴더>`(서명 여부·`--allow-unverified` 무관), Then 명령은 실패하고 `data.reserved_id`가 그 id 이며, 플러그인 폴더·`plugins.toml`이 바뀌지 않는다.
 - Given 같은 폴더, When GUI Add 탭에서 Verify, Then "tasty-plugin.toml is not valid" 상자에 예약 id 이유가 보이고 추가 버튼이 없다.
 - Given 플러그인 폴더에 직접 넣은 `com.tasty.fake`, When 인스턴스를 시작한다, Then `plugin.list`에 없고 경고 로그와 경고 알림 한 건이 남는다.
 - Given 폴더 이름이 id와 다르고 같은 id의 다른 폴더가 있는 예약 id 항목, When 그 행에서 `Remove`를 확인한다, Then 그 폴더만 지워지고 다른 폴더는 남으며 탭·사이드바 배지가 하나 줄어든다.
@@ -137,7 +137,7 @@ kind 대기 placeholder 로 두었다가 다시 켜면 채운다.
 
 - 실행 중인 Tasty가 요구보다 낮으면 release 빌드는 플러그인을 받아들이지 않는다. 사유에는 요구 버전과 현재 버전이 함께 있다.
 - 이 판정은 서명 판정과 다른 매니페스트 선언 검사보다 먼저 한다. 이 판이 모르는 선언을 쓰는 새 플러그인도 선언 오류가 아니라 "더 새 Tasty가 필요하다"로 알린다.
-- 부팅·재탐색은 그 폴더를 등록하지 않고 사유를 영어 로그에만 남긴다. CLI 플러그인 명령 적재의 경고, `plugin doctor`·`plugin install` 오류, Add 탭의 "tasty-plugin.toml is not valid" 상자, `plugin upgrade-builtins`의 실패 항목은 같은 사유를 현재 언어로 보인다. 설치는 폴더·신뢰 DB를 쓰기 전에 실패한다.
+- 부팅·재탐색은 그 폴더를 등록하지 않고 사유를 영어 로그에만 남긴다. CLI 플러그인 명령 적재의 경고, `plugin doctor`·`plugin install` 오류, Add 탭의 "tasty-plugin.toml is not valid" 상자, `plugin upgrade-builtins`의 실패 항목은 같은 사유를 현재 언어로 보인다. 설치는 폴더를 쓰기 전에 실패한다.
 - 개발 빌드의 부팅 동기화와 수동 업데이트는 번들 매니페스트의 UTF-8·TOML 오류나 잘못된 `min_tasty_version`을 폴더 ID와 서명 검사보다 먼저 거른다. 매니페스트가 없는 폴더는 개발 빌드 부팅 때 설치본이 없으면 복사할 수 있지만 탐색에서 등록되지 않는다. 배포 빌드에서는 부팅 때 복사하지 않으며, 업데이트할 때 더 높은 Tasty를 요구하는 항목을 제외한다.
 - debug 빌드의 경고는 최소 버전 판정만 통과시킨다. 그 뒤 폴더 id가 다르면 복사하지 않고, 설치본과 번들의 버전 비교는 그대로 적용한다(`--force`가 없으면 설치본이 높을 때 갱신하지 않고, 같은 판이면 내용만 맞춘다. `--force`는 버전을 비교하지 않고 덮는다).
 - 그 밖의 선언 오류로 번들 버전을 읽지 못하면 개발 빌드는 부팅 시 기존 설치본을 유지한다. 설치본이 없으면 복사 후 탐색에서 등록 여부를 정한다. 배포 빌드에서 `plugin upgrade-builtins --force`를 사용해도 잘못된 선언이나 매니페스트 서명 불일치를 무시할 수 없고 변경 대상은 OS 승인을 거친다.
@@ -169,8 +169,8 @@ kind 대기 placeholder 로 두었다가 다시 켜면 채운다.
 - Install 탭에서 디렉터리 설치 시 매니페스트 미리보기와 신뢰 검증을 거친다.
 - `tasty plugin list`와 `plugin.list`는 GUI와 헤드리스 모두 등록된 항목을 `plugins`에, 확인이 필요한 항목을 `needs_attention`에 담는다. 확인이 필요한 항목은 매니페스트의 `id`·`version`과 거절 사유 `reason`만 포함한다. 승인 기록 없음은 `approval_missing`, 승인 뒤 파일 변경은 `files_changed`, 기록 손상은 `approval_invalid`, 알 수 없는 서명 키는 `unknown_key`, 서명 검증 실패는 `signature_invalid`다.
 - `tasty plugin list/install/remove/enable/disable` CLI 가 동일 동작을 수행한다.
-- Given 신뢰 판정에서 거부되는 플러그인과 같은 ID의 비활성 표시, When 설치하면, Then 실제 원인이 담긴 오류로 끝나고 플러그인 폴더·`plugins.toml`·신뢰 DB가 설치 전과 같다.
-- Given 서명하지 않은 키의 공개 키 파일, When 그 키를 신뢰하고 설치하면, Then 공개 키 불일치 오류로 끝나고 신뢰 DB에 항목이 남지 않는다.
+- Given 신뢰 판정에서 거부되는 플러그인과 같은 ID의 비활성 표시, When 설치하면, Then 실제 원인이 담긴 오류로 끝나고 플러그인 폴더·`plugins.toml`이 설치 전과 같다.
+- Given 서명하지 않은 키의 공개 키 파일, When 설치하면(`--allow-unverified` 무관), Then 공개 키 불일치 오류로 끝난다.
 - 미설치 ID의 enable/disable은 GUI·headless 모두 실패하고, 기존 설정 파일은 바이트 단위로 유지되며 없던 설정 파일을 만들지 않는다.
 - 설치된 plugin은 disable 후 enable로 다시 실행할 수 있다.
 - Given surface kind 를 등록한 plugin 이 켜져 있고 When 그 plugin 을 disable 하거나 remove 하면 Then 그 kind 로 새 surface 를 만드는 요청은 "제공 plugin 이 꺼졌거나 아직 다시 연결되지 않았다" 는 사유로 거절되고 `surface.kinds` 에서 빠지며, 이미 열린 그 kind 의 surface 는 그대로 남는다.
@@ -221,7 +221,7 @@ kind 대기 placeholder 로 두었다가 다시 켜면 채운다.
 - **Install 폼**:
   - 디렉터리 경로(`tasty-plugin.toml`).
   - 매니페스트 **미리보기**.
-  - **신뢰/서명 상태** — Trusted 면 바로 Add, 모르는 키는 키를 신뢰(TrustAndInstall)하며 Add.
+  - **신뢰/서명 상태** — Trusted 면 바로 Add, 미인증은 경고를 보고 `Add anyway`.
 - **설정(configure)** 은 여기 없음 → [설정 창](../settings/screens/settings.md) Plugins 탭.
 
 ### 상태별 시각

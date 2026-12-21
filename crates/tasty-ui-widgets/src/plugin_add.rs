@@ -20,9 +20,9 @@ use crate::tooltip::{Tooltip, tooltip_hover_delay_elapsed};
 /// 신뢰 판정 다섯 가지. 상자 톤은 추가가 무엇을 하는지를 나타낸다.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PluginTrustKind {
-    /// 신뢰 목록의 키로 서명됐다. 그대로 추가한다.
+    /// Tasty에 내장된 키로 서명됐다. 그대로 추가한다.
     Trusted,
-    /// 미인증 — 신뢰 목록에 없는 키다. 추가하면 공개 키 파일의 키도 신뢰한다.
+    /// 미인증 — Tasty에 내장되지 않은 키다.
     UnknownKey,
     /// 미인증 — 서명은 있지만 공개 키 파일이 없거나 읽을 수 없다.
     MissingPubkey,

@@ -22,8 +22,8 @@ pub enum PluginCommands {
     ///
     /// A plugin whose signature Tasty cannot check against a trusted key is
     /// unverified. It is not installed unless `--allow-unverified` is given, and
-    /// the refusal explains why. The choice is remembered until the manifest
-    /// changes or the plugin is removed.
+    /// the refusal explains why. The choice is not stored, so give the flag
+    /// every time.
     Install {
         /// Path to plugin directory (must contain tasty-plugin.toml).
         path: String,

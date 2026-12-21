@@ -6,7 +6,6 @@ use super::install_into;
 use crate::app::command::CoreEvent;
 use crate::app::plugin_glue::install_trust::{InstallChoice, UnverifiedRefused};
 use crate::plugin::PluginManager;
-use tasty_host_plugin::known_plugins::KnownPlugins;
 use tasty_host_plugin::trust_verdict::UnverifiedCause;
 use tasty_terminal::waker_factory::NoopWakerFactory;
 
@@ -59,11 +58,6 @@ fn seeded_home() -> TempHome {
         ),
     )
     .expect("plugins.toml");
-    std::fs::write(
-        home.dir.path().join_local("known-plugins.toml"),
-        "[plugins.\"com.example.other\"]\npubkey = \"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\"\ntrusted_at = \"2026-10-01T00:00:00Z\"\n",
-    )
-    .expect("known-plugins.toml");
     home
 }
 
@@ -85,7 +79,6 @@ fn a_refused_install_leaves_files_and_records_as_they_were() {
     let src = unsigned_source();
     let mut mgr = manager();
     let plugins_before = read(&home, "plugins.toml");
-    let known_before = read(&home, "known-plugins.toml");
 
     let err = install_into(&mut mgr, src.path(), &InstallChoice::VerifiedOnly, None)
         .expect_err("an unsigned plugin is refused without a choice");
@@ -104,7 +97,6 @@ fn a_refused_install_leaves_files_and_records_as_they_were() {
             .exists()
     );
     assert_eq!(read(&home, "plugins.toml"), plugins_before);
-    assert_eq!(read(&home, "known-plugins.toml"), known_before);
     assert!(mgr.config.is_disabled(ID));
     assert!(!mgr.packages().iter().any(|p| p.manifest.id == ID));
 }
@@ -138,12 +130,10 @@ fn an_explicit_choice_installs_after_a_refusal() {
             .exists()
     );
     assert!(mgr.config.is_disabled(ID));
-    let known = KnownPlugins::load().expect("load");
-    assert_eq!(
-        known.unverified_choice(ID).map(|c| c.cause.as_str()),
-        Some("unsigned")
+    assert!(
+        !home.dir.path().join_local("known-plugins.toml").exists(),
+        "the choice is not stored"
     );
-    assert!(known.lookup("com.example.other").is_some());
 }
 
 fn manifest_with(name: &str) -> String {
@@ -188,9 +178,7 @@ fn a_manifest_resigned_after_review_is_not_installed() {
     )
     .expect("v2");
     tasty_host_plugin::trust_verdict::sign_manifest_for_tests(src.path(), seed).expect("sign v2");
-    let choice = InstallChoice::TrustKey {
-        pubkey_b64: tasty_host_plugin::known_plugins::KnownPluginEntry::encode_pubkey(&pubkey),
-    };
+    let choice = InstallChoice::AllowUnverified;
     let mut mgr = manager();
     let err = install_into(&mut mgr, src.path(), &choice, Some(&reviewed))
         .expect_err("the reviewed manifest changed");
@@ -203,7 +191,6 @@ fn a_manifest_resigned_after_review_is_not_installed() {
             .join_local(ID)
             .exists()
     );
-    assert!(KnownPlugins::load().expect("load").lookup(ID).is_none());
 
     // 지금 내용을 다시 보고 고르면 그 내용으로 설치한다.
     install_into(&mut mgr, src.path(), &choice, Some(&sha(src.path()))).expect("reviewed again");
@@ -216,7 +203,7 @@ fn a_manifest_resigned_after_review_is_not_installed() {
     );
 }
 
-/// 미인증 선택도 본 내용에 묶인다. 바뀐 매니페스트에는 선택을 기록하지 않는다.
+/// 미인증 선택도 본 내용에 묶인다. 바뀐 매니페스트는 설치하지 않는다.
 #[test]
 fn an_unverified_choice_applies_only_to_the_reviewed_manifest() {
     let home = TempHome::new();
@@ -243,15 +230,9 @@ fn an_unverified_choice_applies_only_to_the_reviewed_manifest() {
             .join_local(ID)
             .exists()
     );
-    assert!(
-        KnownPlugins::load()
-            .expect("load")
-            .unverified_choice(ID)
-            .is_none()
-    );
 }
 
-/// 공식 목록에 없는 `com.tasty.*`는 미인증 선택을 해도 설치하지 않고 기록도 바꾸지 않는다.
+/// 공식 목록에 없는 `com.tasty.*`는 미인증 선택을 해도 설치하지 않고 설정도 바꾸지 않는다.
 #[test]
 fn an_unknown_reserved_id_is_refused_even_with_an_explicit_choice() {
     let home = seeded_home();
@@ -261,7 +242,6 @@ fn an_unknown_reserved_id_is_refused_even_with_an_explicit_choice() {
     std::fs::write(&manifest, text.replace(ID, "com.tasty.fake")).expect("manifest");
     let mut mgr = manager();
     let plugins_before = read(&home, "plugins.toml");
-    let known_before = read(&home, "known-plugins.toml");
 
     let err = install_into(&mut mgr, src.path(), &InstallChoice::AllowUnverified, None)
         .expect_err("a reserved id is refused");
@@ -277,7 +257,6 @@ fn an_unknown_reserved_id_is_refused_even_with_an_explicit_choice() {
             .exists()
     );
     assert_eq!(read(&home, "plugins.toml"), plugins_before);
-    assert_eq!(read(&home, "known-plugins.toml"), known_before);
     assert!(
         !mgr.packages()
             .iter()

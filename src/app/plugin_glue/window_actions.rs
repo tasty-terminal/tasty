@@ -293,17 +293,6 @@ impl App {
                 } => {
                     self.handle_register_unverified(&id, manifest_sha256);
                 }
-                plugins_ui::PluginsAction::TrustAndInstall {
-                    src_path,
-                    pubkey_b64,
-                    manifest_sha256,
-                } => {
-                    self.handle_install(
-                        &src_path,
-                        super::install_trust::InstallChoice::TrustKey { pubkey_b64 },
-                        manifest_sha256,
-                    );
-                }
             }
         }
 
@@ -330,22 +319,6 @@ impl App {
                 plugins_window.push_toast(msg, kind);
             }
         }
-    }
-}
-
-#[cfg(test)]
-mod rfc3339_tests {
-    /// UTC 초 단위 형식의 길이·접미사·구분자 위치를 확인한다.
-    #[test]
-    fn now_rfc3339_is_seconds_z_utc() {
-        let s = crate::clock::utc_now_rfc3339();
-        assert_eq!(s.len(), 20, "unexpected length: {s}");
-        assert!(s.ends_with('Z'), "must end with Z: {s}");
-        assert_eq!(s.as_bytes()[4], b'-');
-        assert_eq!(s.as_bytes()[7], b'-');
-        assert_eq!(s.as_bytes()[10], b'T');
-        assert_eq!(s.as_bytes()[13], b':');
-        assert_eq!(s.as_bytes()[16], b':');
     }
 }
 

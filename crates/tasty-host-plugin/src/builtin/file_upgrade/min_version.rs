@@ -148,7 +148,6 @@ mod tests {
             let plan = prepare(
                 home.path().join_local("installed"),
                 Some(bundle),
-                home.path().join_local("known.toml"),
                 PluginsConfig::load_from(home.path().join_local("plugins.toml")),
                 false,
                 &[],
@@ -178,7 +177,6 @@ mod tests {
         let plan = prepare(
             home.join_local("installed"),
             Some(home.join_local("bundle")),
-            home.join_local("known.toml"),
             PluginsConfig::load_from(home.join_local("plugins.toml")),
             false,
             &[],
@@ -279,7 +277,6 @@ mod tests {
             .iter()
             .find(|spec| spec.id == "com.tasty.html")
             .expect("html builtin");
-        let known = crate::known_plugins::KnownPlugins::default();
         for (name, declared, bad_signature) in [
             ("another id", "com.tasty.other", false),
             ("bad signature", "com.tasty.html", true),
@@ -291,9 +288,8 @@ mod tests {
                 std::fs::write(src.join_local("tasty-plugin.toml.sig"), "not a signature")
                     .expect("sig");
             }
-            let item =
-                super::super::verify_trust(spec, &src, &home.path().join_local("dest"), &known)
-                    .expect_err(name);
+            let item = super::super::verify_trust(spec, &src, &home.path().join_local("dest"))
+                .expect_err(name);
             let reason = failed_reason(item.action);
             assert!(reason.contains("99.0.0"), "{name}: {reason}");
         }

@@ -50,7 +50,7 @@ pub struct PluginsSnapshot {
 /// "확인 필요" 사유 — `host-plugin` 의 `RejectionReason` + health error 를 합친 것.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AttentionKind {
-    /// 신뢰 목록에 없는 키로 서명 → 등록 거부.
+    /// Tasty에 내장되지 않은 키로 서명 → 등록 거부.
     UnknownKey,
     /// 서명 누락/손상/검증 실패 → 등록 거부.
     SignatureInvalid,
@@ -176,14 +176,6 @@ pub enum PluginsAction {
         /// 확인 필요 탭이 보인 매니페스트의 SHA-256.
         manifest_sha256: String,
     },
-    /// 공개 키 파일의 키를 신뢰하고 설치한다. 호스트가 그 키로 서명이 검증되는지 다시 확인하고
-    /// 현재 매니페스트의 권한과 함께 신뢰 DB에 기록한다.
-    TrustAndInstall {
-        src_path: String,
-        /// base64 (32-byte ed25519) — 화면이 보인 공개 키.
-        pubkey_b64: String,
-        manifest_sha256: String,
-    },
 }
 
 /// 현재 활성 탭.
@@ -214,20 +206,17 @@ pub struct AddPreview {
     pub manifest_sha256: String,
 }
 
-/// 매니페스트 신뢰 판정 — 신뢰 상자와 추가 버튼을 정한다. 사용자 선택 기록은 보지 않으므로
-/// 미인증 플러그인은 매번 경고를 보인다.
+/// 매니페스트 신뢰 판정 — 신뢰 상자와 추가 버튼을 정한다. 미인증 플러그인은 매번 경고를 보인다.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AddTrustState {
-    /// 임베드 키 또는 known-plugins.toml 통과. 바로 install 가능.
+    /// 임베드 키로 서명이 검증된다. 바로 install 가능.
     Trusted,
-    /// 미인증 — 신뢰 목록에 없는 키. 공개 키 파일의 키로 서명이 검증되며, 추가하면 그 키를 신뢰한다.
+    /// 미인증 — Tasty에 내장되지 않은 키. 공개 키 파일의 키로 서명이 검증된다.
     UnknownKey {
         /// 공개 키의 SHA-256 지문.
         fingerprint: String,
-        /// base64 (32-byte) — TrustAndInstall action 으로 전달.
-        pubkey_b64: String,
     },
-    /// 미인증 — 신뢰 목록에 없는 키이고 공개 키 파일이 없거나 읽을 수 없다.
+    /// 미인증 — Tasty에 내장되지 않은 키이고 공개 키 파일이 없거나 읽을 수 없다.
     MissingPubkey { fingerprint: String },
     /// 미인증 — 서명 파일이 없다.
     Unsigned,

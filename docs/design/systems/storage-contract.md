@@ -291,7 +291,7 @@ writer를 거치는 IPC 요청은 결과가 나온 뒤 응답한다. 핸들러�
 저장하는 시각은 시간대가 바뀌어도 해석이 달라지지 않는 꼴로 둔다.
 
 - DB 열·TOML·JSON에 남기는 시각은 unix 정수(초나 밀리초)다. memory.db의 `created_at`·`updated_at`·`expires_at`, journal의 `recorded_at_ms`, state.db 최근 파일의 `opened_at`, `webhooks.toml`의 `deadline_unix`, agent task·lease의 시각이 이 꼴이다.
-- 문자열로 남기는 시각은 UTC이고 끝에 `Z`를 붙인다(RFC 3339 꼴). `known-plugins.toml`의 `trusted_at`·`accepted_at` 값과 진단 기록([로그 시각 규칙](../../dev-guide/crash-diagnostics.md#로그-시각-규칙))이 여기에 든다. `known-plugins.toml`의 두 값은 `src/clock.rs`의 `utc_now_rfc3339`가 만든다.
+- 문자열로 남기는 시각은 UTC이고 끝에 `Z`를 붙인다(RFC 3339 꼴). 진단 기록([로그 시각 규칙](../../dev-guide/crash-diagnostics.md#로그-시각-규칙))이 여기에 든다.
 - 파일 이름에 넣는 시각은 정수(`screenshot-<밀리초>.png` 등)이거나 UTC `Z` 문자열이다.
 - 이 컴퓨터의 시간대로 만든 오프셋 없는 문자열은 화면 표시와 사람이 고르는 기본 파일 이름에만 쓰고, 저장했다가 다시 읽어 해석하지 않는다. 키 바인딩 내보내기의 기본 이름 `tasty-keybindings-<로컬 날짜>.toml`은 사람이 저장 대화상자에서 고르는 이름이라 로컬 날짜를 쓴다. 같은 날 여러 번 내보내면 기본 이름이 같고, 시간대를 바꾸면 날짜가 하루 달라질 수 있다. 가져오기는 파일 내용만 읽는다.
 
@@ -333,10 +333,9 @@ writer를 거치는 IPC 요청은 결과가 나온 뒤 응답한다. 핸들러�
 | `file-handlers.toml` | `FileRules::submit`이 합친 snapshot 접수, file writer가 교체 | file writer | 예(공용 교체, fsync 없음) | 참여자 잠금·원본 fingerprint/링크 대상 비교 |
 | `themes/mocha.toml`·`themes/latte.toml` | `ThemeFiles` 초기 seed·sync·명시 복구 | 첫 로딩 프레임 전 bootstrap barrier | 예(공용 안전 교체, fsync 없음) | 참여 잠금·관측한 원본/링크 비교. 읽기·UTF-8 실패 원본 보호. runtime fallback은 내장 색상만 적용 |
 | `themes/hub-installed.json`와 hub에서 받은 `themes/<id>.toml` | `InstalledThemes::install`·`remove` | 설정 창과 첫 실행 마법사의 작업 스레드 | 예(공용 교체, fsync 없음) | 기록 파일의 참여 잠금 안에서 테마 파일 다음에 기록을 쓴다. 파일의 SHA-256이 기록과 다르면 사용자 파일로 보고 덮어쓰거나 지우지 않는다. 두 파일 사이 transaction은 없음 |
-| `known-plugins.toml` | `file_persistence::update_known`·`KnownPlugins::save` | 런타임 설치·신뢰·제거는 같은 file worker; 동기 경계는 아래 설명 | 예(공용 안전 교체·sync) | 참여 잠금 안에서 최신 신뢰 문서를 ID별 병합. 조건부 undo는 이후 선택을 보존하며 두 plugin 파일 사이 transaction은 없음 |
 | `debug.log`·crash/hang 보고·`launch.log`·observer file sink | 로그 기록 | 각 기록 스레드 | append | `launch.log`는 두 번째 프로세스가 파일 잠금 안에서 쓴다 |
 
-plugin 설정·신뢰 파일의 [런타임 저장](../../dev-guide/plugin-persistence.md)은 공용 writer의 실제 receipt 뒤 다음 효과로 이어진다. GUI boot worker와 headless pre-loop의 builtin 설치, 최초 headless attach 등을 위한 lazy builtin bootstrap 재시도, 기존 동기 library API는 같은 안전 backend의 파일 완료를 기다리는 lifecycle barrier로 남는다. 모든 동기 호출이 부팅 전에만 실행되거나 공용 writer로 이행된 것은 아니다.
+plugin 설정 파일의 [런타임 저장](../../dev-guide/plugin-persistence.md)은 공용 writer의 실제 receipt 뒤 다음 효과로 이어진다. GUI boot worker와 headless pre-loop의 builtin 설치, 최초 headless attach 등을 위한 lazy builtin bootstrap 재시도, 기존 동기 library API는 같은 안전 backend의 파일 완료를 기다리는 lifecycle barrier로 남는다. 모든 동기 호출이 부팅 전에만 실행되거나 공용 writer로 이행된 것은 아니다.
 
 host의 hook 사용자 설정은 위 `hook-handlers.toml` snapshot 경계에 속한다. 기존 `save_user_config`는 test-only이며 초기 사용자 설정 설치는 메모리 구성이다. Claude·Codex의 명시적 훅 install/uninstall은 plugin 프로세스에서 외부 에이전트 설정·셸 연동 파일을 동기로 수정하는 별도 경계다. 이 외부 파일에 host 공용 writer·참여 잠금·원자 교체가 적용됐다는 뜻은 아니다.
 

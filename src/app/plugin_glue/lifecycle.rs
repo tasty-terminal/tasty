@@ -100,7 +100,7 @@ fn not_registered_reason(mgr: &PluginManager, plugin_id: &str) -> String {
     match mgr.rejected.iter().find(|r| r.id == plugin_id) {
         Some(r) => match r.reason {
             RejectionReason::UnknownKey => {
-                "it is signed by a key that is not in the trust store".to_string()
+                "it is signed by a key that is not built into Tasty".to_string()
             }
             // 거부 기록의 원인은 판정의 설명 문장 그대로다.
             RejectionReason::SignatureInvalid | RejectionReason::ApprovalRequired(_) => {
@@ -188,16 +188,14 @@ pub(crate) fn install_into(
             dest.display()
         );
     }
-    let undo = super::install_trust::authorize(src_path, &manifest.id, choice)?;
+    super::install_trust::authorize(src_path, &manifest.id, choice)?;
     if let Err(e) = copy_into_plugins(src_path, &dest_root, &dest) {
         remove_partial_install(&dest);
-        super::install_trust::undo(undo, &manifest.id);
         return Err(e);
     }
     // 판정한 뒤 복사하는 사이에 원본이 바뀌었으면 판정하지 않은 내용이 설치된 것이다.
     if manifest_digest(&dest).ok().as_deref() != Some(judged.as_str()) {
         remove_partial_install(&dest);
-        super::install_trust::undo(undo, &manifest.id);
         anyhow::bail!(
             "the manifest in {} changed while it was being installed; verify the folder again. Nothing was installed",
             src_path.display()
@@ -208,7 +206,6 @@ pub(crate) fn install_into(
     if !mgr.packages().iter().any(|p| p.manifest.id == manifest.id) {
         let reason = not_registered_reason(mgr, &manifest.id);
         remove_partial_install(&dest);
-        super::install_trust::undo(undo, &manifest.id);
         mgr.refresh_packages();
         anyhow::bail!("plugin '{}' was not registered: {reason}", manifest.id);
     }

@@ -105,15 +105,6 @@ pub(crate) fn civil_in(civil: DateTime, tz: &TimeZone, pattern: &str) -> Option<
     Some(zoned_text(&zoned, pattern))
 }
 
-/// 지금 UTC 시각의 rfc3339 문자열. 초 단위이고 `Z` 로 끝난다(`2026-11-18T01:02:03Z`).
-pub(crate) fn utc_now_rfc3339() -> String {
-    utc_rfc3339(crate::clock::now())
-}
-
-fn utc_rfc3339(at: Timestamp) -> String {
-    at.strftime("%Y-%m-%dT%H:%M:%SZ").to_string()
-}
-
 /// 지금 UTC 시각의 rfc3339 문자열. 밀리초 세 자리이고 `Z` 로 끝난다(`2026-11-18T01:02:03.456Z`).
 /// 진단 로그의 줄 머리 시각에 쓴다. 규칙은 `docs/dev-guide/crash-diagnostics.md` "로그 시각 규칙".
 pub(crate) fn utc_now_rfc3339_millis() -> String {
@@ -138,21 +129,6 @@ mod tests {
     /// 2026-11-18T01:02:03.456Z
     fn sample() -> Timestamp {
         Timestamp::from_millisecond(1_794_963_723_456).expect("representable")
-    }
-
-    #[test]
-    fn the_sample_instant_is_the_documented_one() {
-        assert_eq!(utc_rfc3339(sample()), "2026-11-18T01:02:03Z");
-    }
-
-    #[test]
-    fn rfc3339_is_utc_seconds_with_z() {
-        let s = utc_now_rfc3339();
-        assert_eq!(s.len(), 20, "{s}");
-        assert!(s.ends_with('Z'), "{s}");
-        assert_eq!(s.as_bytes()[10], b'T', "{s}");
-        let whole = Timestamp::from_second(1_794_963_723).expect("representable");
-        assert_eq!(utc_rfc3339(whole), "2026-11-18T01:02:03Z");
     }
 
     #[test]

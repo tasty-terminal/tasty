@@ -824,7 +824,7 @@ cargo build --release -p my-plugin
 tasty plugin install <plugin-dir>    # 신뢰 판정 → 복사 → spawn
 ```
 
-**서명과 공개 키**: 설치(`tasty plugin install`·GUI Add 탭)는 debug·release 모두 폴더를 복사하기 전에 매니페스트 서명을 판정한다([플러그인 시스템](../features/plugin-system/index.md)). 서명하지 않은 커스텀 plugin 은 미인증이며, CLI 는 원인·위험 경고와 함께 거부하고 `--allow-unverified` 로 다시 설치하라고 안내한다. GUI 는 같은 경고를 보이고 사용자가 `Add anyway` 를 고를 때만 설치한다. 선택한 뒤에는 목록의 미인증 표시 외에 실행 제한이 없다. 사용자가 서명 키를 확인하고 신뢰할 수 있도록 서명과 공개 키 파일을 함께 배포한다. 처음 설치하는 사용자에게는 모르는 키라 경고가 보이며, 사용자가 키를 신뢰한 뒤에는 같은 키로 서명한 다음 버전을 묻지 않는다.
+**서명과 공개 키**: 설치(`tasty plugin install`·GUI Add 탭)는 debug·release 모두 폴더를 복사하기 전에 매니페스트 서명을 판정한다([플러그인 시스템](../features/plugin-system/index.md)). 서명하지 않은 커스텀 plugin 은 미인증이며, CLI 는 원인·위험 경고와 함께 거부하고 `--allow-unverified` 로 다시 설치하라고 안내한다. GUI 는 같은 경고를 보이고 사용자가 `Add anyway` 를 고를 때만 설치한다. 선택한 뒤에는 목록의 미인증 표시 외에 실행 제한이 없다. 사용자가 서명 키의 지문을 확인할 수 있도록 서명과 공개 키 파일을 함께 배포한다. Tasty에 내장된 키가 아니면 서명해도 미인증이며, 선택을 저장하지 않으므로 설치할 때마다 같은 경고가 보인다.
 
 ```bash
 openssl genpkey -algorithm Ed25519 -out my-plugin.pem                       # 1회. 비밀 키는 배포하지 않는다
@@ -833,7 +833,7 @@ openssl pkey -in my-plugin.pem -pubout -outform DER | tail -c 32 > <plugin-dir>/
 ```
 
 - `tasty-plugin.toml.sig` 는 매니페스트 SHA-256 digest 의 Ed25519 서명(raw 64 byte)이고, `tasty-plugin.toml.pub` 는 raw 32 byte 공개 키다. 형식은 [플러그인 패키징](plugin-packaging.md#서명)에 있다. 매니페스트를 한 줄이라도 고치면 다시 서명한다.
-- 개발 빌드에서 호스트에 내장된 키가 아니면 처음 설치하는 사용자에게는 모르는 키다. GUI 는 fingerprint 를 보이고 `Trust key & add anyway` 로 그 키를 신뢰 목록(`known-plugins.toml`)에 넣으며, 다음 버전부터는 같은 키로 서명하면 묻지 않는다. 배포 빌드는 신뢰 목록의 키를 서명 판정에 쓰지 않는다. CLI `install` 은 키를 신뢰 목록에 넣지 않으므로 처음 설치는 `--allow-unverified` 또는 GUI 를 쓴다.
+- 호스트에 내장된 키가 아니면 모르는 키다. GUI 는 fingerprint 를 보이고 `Add anyway` 를 고를 때만 설치하며, CLI `install` 은 `--allow-unverified` 가 있을 때만 설치한다. 사용자가 키를 신뢰 목록에 넣는 기능은 없다.
 - `.pub`가 없으면 `missing-pubkey`로 표시한다. 공개 키와 서명이 일치하지 않으면 설치를 거절한다. 서명 판정은 매니페스트 한 파일이 그 키로 서명됐는지만 확인한다. 바이너리 내용이나 실행 중 동작은 확인하지 않으며, 원칙의 인증(공식 플러그인은 공식 릴리스 절차로 만든 산출물, 커스텀 플러그인은 마켓플레이스가 소스를 확인하고 직접 빌드한 산출물. 향후 기능)과 다르다.
 - 부팅 탐색은 release에서 승인 기록과 파일이 일치하는 플러그인만 등록한다. debug에서는 서명이 없어도 등록하지만 매니페스트 서명이 일치하지 않으면 거절한다. debug 에서 설치가 통과했다는 사실만으로 release 사용자 경험을 확인했다고 보지 않는다.
 

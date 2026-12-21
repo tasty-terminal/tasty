@@ -1,18 +1,8 @@
 use super::*;
-use crate::{
-    known_plugins::KnownPluginEntry,
-    registry_state::{PluginsConfig, ShortcutOverride},
-};
+use crate::registry_state::{PluginsConfig, ShortcutOverride};
 use std::{sync::mpsc, time::Duration};
 use tasty_utils::local_path::LocalPathExt as _;
 
-fn entry(n: u8) -> KnownPluginEntry {
-    KnownPluginEntry {
-        pubkey: KnownPluginEntry::encode_pubkey(&[n; 32]),
-        trusted_at: "test".into(),
-        publisher_fingerprint: String::new(),
-    }
-}
 #[test]
 fn independent_config_updates_merge_latest_ids_shortcuts_and_foreign_tables() {
     let home = tempfile::tempdir().unwrap();
@@ -92,52 +82,13 @@ fn snapshots_own_their_values_and_wait_outside_the_caller_for_the_common_lock() 
     assert!(!read.is_disabled("later"));
 }
 #[test]
-fn trust_updates_and_legacy_observed_saves_do_not_lose_other_callers() {
-    let home = tempfile::tempdir().unwrap();
-    let path = home.path().join_local("known-plugins.toml");
-    std::fs::write(&path, "[foreign]\nvalue='keep'\n").unwrap();
-    let mut a = KnownPlugins::load_from(path.clone()).unwrap();
-    let mut b = KnownPlugins::load_from(path.clone()).unwrap();
-    a.add("one".into(), entry(1));
-    b.add("two".into(), entry(2));
-    a.save().unwrap();
-    b.save().unwrap();
-    update_known(&path, |db| {
-        db.add("three".into(), entry(3));
-        Ok(())
-    })
-    .unwrap();
-    let read = KnownPlugins::load_from(path.clone()).unwrap();
-    assert_eq!(read.plugin_ids().count(), 3);
-    assert_eq!(
-        document::read(&path).unwrap()["foreign"]["value"].as_str(),
-        Some("keep")
-    );
-    let mut stale = KnownPlugins::load_from(path.clone()).unwrap();
-    stale.add("one".into(), entry(4));
-    update_known(&path, |db| {
-        db.add("one".into(), entry(5));
-        Ok(())
-    })
-    .unwrap();
-    assert!(stale.save().is_err());
-    assert_eq!(
-        KnownPlugins::load_from(path)
-            .unwrap()
-            .lookup("one")
-            .unwrap()
-            .pubkey,
-        entry(5).pubkey
-    );
-}
-#[test]
 fn failed_edit_and_unreadable_original_leave_no_replacement_temp() {
     let home = tempfile::tempdir().unwrap();
-    let path = home.path().join_local("known-plugins.toml");
+    let path = home.path().join_local("document.toml");
     std::fs::write(&path, "# original\n").unwrap();
     assert!(
-        update_known(&path, |db| {
-            db.add("one".into(), entry(1));
+        document::mutate(&path, |table| {
+            table.insert("one".into(), toml::Value::Integer(1));
             Err::<(), _>(std::io::Error::other("injected"))
         })
         .is_err()
@@ -145,7 +96,7 @@ fn failed_edit_and_unreadable_original_leave_no_replacement_temp() {
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "# original\n");
     let directory = home.path().join_local("directory.toml");
     std::fs::create_dir(&directory).unwrap();
-    assert!(update_known(&directory, |_| Ok(())).is_err());
+    assert!(document::mutate(&directory, |_| Ok(())).is_err());
     assert!(
         std::fs::read_dir(home.path()).unwrap().all(|p| !p
             .unwrap()
@@ -164,13 +115,13 @@ fn aliases_share_updates_and_preserve_symlinks_and_existing_mode() {
     std::fs::write(&target, "").unwrap();
     std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o640)).unwrap();
     symlink(&target, &alias).unwrap();
-    update_known(&alias, |db| {
-        db.add("one".into(), entry(1));
+    document::mutate(&alias, |table| {
+        table.insert("one".into(), toml::Value::Integer(1));
         Ok(())
     })
     .unwrap();
-    update_known(&target, |db| {
-        db.add("two".into(), entry(2));
+    document::mutate(&target, |table| {
+        table.insert("two".into(), toml::Value::Integer(2));
         Ok(())
     })
     .unwrap();
@@ -184,10 +135,7 @@ fn aliases_share_updates_and_preserve_symlinks_and_existing_mode() {
         std::fs::metadata(&target).unwrap().permissions().mode() & 0o777,
         0o640
     );
-    assert_eq!(
-        KnownPlugins::load_from(alias).unwrap().plugin_ids().count(),
-        2
-    );
+    assert_eq!(document::read(&alias).unwrap().len(), 2);
 }
 
 #[test]
@@ -218,34 +166,7 @@ fn coalesced_snapshots_retain_all_pending_fields_and_can_reverse_an_unsaved_edit
 }
 
 #[test]
-fn trust_rollback_targets_its_owned_path_and_never_clobbers_a_later_choice() {
-    let home = tempfile::tempdir().unwrap();
-    let path = home.path().join_local("known-plugins.toml");
-    let undo = crate::trust_verdict::record_trusted_key_in(path.clone(), "one", entry(1)).unwrap();
-    update_known(&path, |db| {
-        db.add("two".into(), entry(2));
-        Ok(())
-    })
-    .unwrap();
-    undo.restore().unwrap();
-    let read = KnownPlugins::load_from(path.clone()).unwrap();
-    assert!(read.lookup("one").is_none());
-    assert!(read.lookup("two").is_some());
-    let stale = crate::trust_verdict::record_trusted_key_in(path.clone(), "one", entry(3)).unwrap();
-    crate::trust_verdict::record_trusted_key_in(path.clone(), "one", entry(4)).unwrap();
-    assert!(stale.restore().is_err());
-    assert_eq!(
-        KnownPlugins::load_from(path)
-            .unwrap()
-            .lookup("one")
-            .unwrap()
-            .pubkey,
-        entry(4).pubkey
-    );
-}
-
-#[test]
-fn config_and_trust_edits_preserve_comments_unknown_fields_and_inline_tables() {
+fn config_edits_preserve_comments_unknown_fields_and_inline_tables() {
     let home = tempfile::tempdir().unwrap();
     let config = home.path().join_local("plugins.toml");
     std::fs::write(&config,"# heading\n[other.p] # table comment\nitems = ['first'] # caller comment\nfuture = { nested = 7 } # foreign\n\n[foreign]\nvalue = 'keep' # formatting\n").unwrap();
@@ -266,30 +187,6 @@ fn config_and_trust_edits_preserve_comments_unknown_fields_and_inline_tables() {
     ] {
         assert!(text.contains(comment), "{text}");
     }
-    let path = home.path().join_local("known-plugins.toml");
-    std::fs::write(&path,"# trust\nunverified = { p = { manifest_sha256 = 'old', cause = 'unsigned', accepted_at = 'then', future = 7 } } # inline\n").unwrap();
-    update_known(&path, |db| {
-        db.add("other".into(), entry(4));
-        Ok(())
-    })
-    .unwrap();
-    update_known(&path, |db| {
-        db.accept_unverified(
-            "p".into(),
-            crate::known_plugins::UnverifiedChoice {
-                manifest_sha256: "new".into(),
-                cause: "unsigned".into(),
-                accepted_at: "now".into(),
-            },
-        );
-        Ok(())
-    })
-    .unwrap();
-    let text = std::fs::read_to_string(path).unwrap();
-    assert!(text.contains("new"));
-    assert!(text.contains("# trust"));
-    assert!(text.contains("future = 7"));
-    assert!(text.contains("# inline"));
 }
 
 #[test]

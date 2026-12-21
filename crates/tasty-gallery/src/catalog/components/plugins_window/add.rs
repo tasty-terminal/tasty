@@ -192,9 +192,8 @@ pub(super) fn open_values(ui: &mut egui::Ui, theme: &Theme, width: f32) {
     });
 }
 
-/// 디자인 `TRUST_KIND`의 제목과 본문 문단. 미인증 네 가지는 원인 문장과 공통 위험 문단이고,
-/// Add 탭의 모르는 키는 키도 신뢰한다는 문장을 덧붙인다(`with_key_note`).
-fn trust_copy(kind: PluginTrustKind, with_key_note: bool) -> (&'static str, Vec<String>) {
+/// 디자인 `TRUST_KIND`의 제목과 본문 문단. 미인증 네 가지는 원인 문장과 공통 위험 문단이다.
+fn trust_copy(kind: PluginTrustKind) -> (&'static str, Vec<String>) {
     let t = crate::i18n::t;
     match kind {
         PluginTrustKind::Trusted => ("", vec![t("plugins.trust_trusted_body").to_owned()]),
@@ -205,11 +204,7 @@ fn trust_copy(kind: PluginTrustKind, with_key_note: bool) -> (&'static str, Vec<
                 PluginTrustKind::Unsigned => "plugins.trust_cause_unsigned",
                 _ => "plugins.trust_cause_signature_error",
             };
-            let mut risk = t("plugins.trust_unverified_risk").to_owned();
-            if with_key_note && kind == PluginTrustKind::UnknownKey {
-                risk.push(' ');
-                risk.push_str(t("plugins.trust_key_note"));
-            }
+            let risk = t("plugins.trust_unverified_risk").to_owned();
             (
                 t("plugins.trust_unverified_title"),
                 vec![t(cause).to_owned(), risk],
@@ -223,10 +218,9 @@ pub(super) fn unverified_box(
     ui: &mut egui::Ui,
     theme: &Theme,
     kind: PluginTrustKind,
-    with_key_note: bool,
     fingerprint: &str,
 ) {
-    let (title, body) = trust_copy(kind, with_key_note);
+    let (title, body) = trust_copy(kind);
     let body: Vec<&str> = body.iter().map(String::as_str).collect();
     plugin_trust_box(ui, theme, kind, title, &body, |ui| {
         if !fingerprint.is_empty() {
@@ -236,7 +230,7 @@ pub(super) fn unverified_box(
 }
 
 fn trust_box(ui: &mut egui::Ui, theme: &Theme, kind: PluginTrustKind, fingerprint: &str) {
-    unverified_box(ui, theme, kind, true, fingerprint);
+    unverified_box(ui, theme, kind, fingerprint);
 }
 
 /// 액션 바 한 줄의 상태 — 디자인 `Bar`의 판정·진행·포커스.
@@ -268,7 +262,6 @@ fn action_bar(ui: &mut egui::Ui, theme: &Theme, spec: BarSpec) {
     } else {
         match spec.kind {
             PluginTrustKind::Trusted => t("plugins.add_button"),
-            PluginTrustKind::UnknownKey => t("plugins.add_trust_key_anyway"),
             _ => t("plugins.add_anyway"),
         }
     };

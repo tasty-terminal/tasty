@@ -99,10 +99,7 @@ impl Staged {
         let manifest = Manifest::load_for_host(dir)?;
         crate::official::admit_plugin_id(&manifest.id)?;
         if let crate::trust_verdict::TrustVerdict::Mismatch(reason) =
-            crate::trust_verdict::judge_signature_with(
-                dir,
-                &crate::known_plugins::KnownPlugins::default(),
-            )
+            crate::trust_verdict::judge(dir)
         {
             anyhow::bail!("{reason}");
         }

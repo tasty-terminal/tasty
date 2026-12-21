@@ -56,7 +56,7 @@ impl Kind {
     fn blurb(self) -> &'static str {
         match self {
             Self::UnknownKey => {
-                "Signed by a key that isn't in your trust store — registration rejected."
+                "Signed by a key that isn't built into Tasty — registration rejected."
             }
             Self::SignatureInvalid => {
                 "Signature missing or failed verification — registration rejected."
@@ -246,7 +246,7 @@ pub(super) fn row_view<'a>(
 /// fingerprint 는 아래 Signature 절이 보인다.
 fn banner(ui: &mut egui::Ui, theme: &Theme, kind: Kind) {
     if let Some(trust) = kind.trust_kind() {
-        super::add::unverified_box(ui, theme, trust, false, "");
+        super::add::unverified_box(ui, theme, trust, "");
         return;
     }
     if kind == Kind::ReservedId {

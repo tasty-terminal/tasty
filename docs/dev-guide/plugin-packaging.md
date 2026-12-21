@@ -208,8 +208,8 @@ bash scripts/sync-official-plugin-fixtures.sh --check [--shared-cache] # 받은 
 | 서명 파일 | `tasty-plugin.toml.sig` (raw 64 byte) |
 | Trust store | `crates/tasty-host-plugin/keys/`의 `release-pubkey.bin`과 `dev-pubkey.bin` 두 슬롯. 추적하지 않는 로컬 파일이며, 없는 슬롯은 build.rs가 placeholder로 채운다. 실제 서명 키에 대응하는 공개키가 빌드에 포함돼야 한다 |
 | 검증 시점 | 설치·확인 필요 탭 등록(`trust_verdict::judge`, debug·release 공통 — 미인증은 사용자가 고를 때만 설치·등록), plugin 로드(`discovery.rs::trust_outcome`)와 `upgrade-builtins`(`builtin.rs::verify_builtin_bundle_trust`) — 뒤의 둘은 release/dist 에서 판정하고 debug 는 건너뛰거나 `debug!` 로그만(`#[cfg(debug_assertions)]`) |
-| 공개 키 파일 | 커스텀 plugin 은 `tasty-plugin.toml.pub`(raw 32 byte)를 함께 배포해야 사용자가 그 키를 신뢰할 수 있다. 서명은 공개 키를 드러내지 않는다 |
-| 플러그인별 키 | `known-plugins.toml`의 `[plugins]` 표에 사용자가 신뢰한 키를 둔다. debug 빌드만 이 표를 서명 판정에 쓴다. 배포 빌드는 위 두 슬롯의 키만 보고 이 표를 읽지 않는다(`bundle_sig::verify_bundle_signature_with`) |
+| 공개 키 파일 | 커스텀 plugin 은 `tasty-plugin.toml.pub`(raw 32 byte)를 함께 배포해야 화면이 그 키의 지문을 보인다. 서명은 공개 키를 드러내지 않는다 |
+| 플러그인별 키 | 없다. 서명 판정은 위 두 슬롯의 키만 본다(`bundle_sig::verify_bundle_signature`). 사용자 데이터 폴더의 파일로 판정이 바뀌지 않는다 |
 
 보호 범위는 **매니페스트 한 파일만** — contributes/kind 가 매니페스트 안이라 변조되면 host가 잘못된 기여 정보를 신뢰할 수 있다. binary 는 OS codesign(macOS notarization/Windows Authenticode)에 위임, lang/ 등 부속은 검증 밖.
 
@@ -291,7 +291,7 @@ dist 스크립트는 플러그인을 빌드하지 않는다. 서명 키를 준�
 
 새 공식 플러그인을 번들에 넣을 때 tasty에서 고칠 곳은 잠금 파일(`generate`), `builtin.rs::BUILTINS`, [공식 id 목록](#공식-id-목록)이다.
 
-비-staging(번들 산출물 아님): `~/.tasty/known-plugins.toml`(사용자 trust DB, 런타임 생성) · `.pub` sidecar(번들 plugin 은 없음 — 공개키는 호스트 바이너리 embed. 커스텀 plugin 은 위 서명 표).
+비-staging(번들 산출물 아님): `.pub` sidecar(번들 plugin 은 없음 — 공개키는 호스트 바이너리 embed. 커스텀 plugin 은 위 서명 표).
 
 ## 생태계 정책 — 업데이트 · 호환성 분류
 

@@ -4,7 +4,7 @@ use std::{
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
-use tasty_host_plugin::{known_plugins::KnownPlugins, manager::file_config::ConfigChange};
+use tasty_host_plugin::manager::file_config::ConfigChange;
 use tasty_utils::local_path::LocalPathExt as _;
 const ID: &str = "com.example.native-files";
 const FAKE: &str = r#"#!/usr/bin/python3
@@ -105,8 +105,6 @@ fn disable(app: &mut App, home: &Path) {
     }
 }
 fn register(app: &mut App, home: &Path, dir: &Path) {
-    let known = home.join_local("known-plugins.toml");
-    let held = tasty_utils::file_replace::lock(&known).unwrap();
     let done = Reply::default();
     let completion = done.clone();
     app.enqueue_plugin_install(
@@ -117,22 +115,9 @@ fn register(app: &mut App, home: &Path, dir: &Path) {
         move |_, result| completion.finish(result),
     )
     .unwrap();
-    tick(app);
-    tasty_utils::time::sleep(Duration::from_millis(20));
-    tick(app);
-    assert!(done.poll().is_none());
-    assert!(app.plugin_manager.as_ref().unwrap().packages().is_empty());
-    assert!(pids(home).is_empty());
-    drop(held);
     assert_eq!(wait(app, &done)["installed"], ID);
     assert!(pids(home).is_empty());
     assert_eq!(app.plugin_manager.as_ref().unwrap().packages()[0].dir, dir);
-    assert!(
-        KnownPlugins::load_from(known)
-            .unwrap()
-            .unverified_choice(ID)
-            .is_some()
-    );
     let done = Reply::default();
     let completion = done.clone();
     app.enqueue_plugin_config(

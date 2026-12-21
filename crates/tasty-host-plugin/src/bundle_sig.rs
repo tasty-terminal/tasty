@@ -1,7 +1,7 @@
 //! tasty-plugin.toml의 SHA-256 digest에 대한 Ed25519 서명을 검증한다.
 //! 바이너리·번역 파일 등 디렉터리 전체를 서명하는 것은 아니다.
 //!
-//! 임베드 키로 검증하거나, 사용자 신뢰 목록의 키로 확인한다.
+//! 임베드 키로만 검증한다. 사용자 데이터 폴더의 파일로 서명 판정이 바뀌지 않는다.
 //! 실제 설치·검색 경로는 release에서 검증하고 debug에서는 우회할 수 있다.
 
 use std::path::Path;
@@ -9,8 +9,6 @@ use tasty_utils::local_path::LocalPathExt as _;
 
 use ed25519_dalek::{Signature, Verifier, VerifyingKey};
 use sha2::{Digest, Sha256};
-
-use crate::known_plugins::KnownPlugins;
 
 /// OUT_DIR에 준비된 release·dev 공개키. build.rs가 슬롯을 채운다.
 /// 검증 함수는 파싱할 수 없는 키를 건너뛴다.
@@ -25,13 +23,9 @@ pub const TASTY_BUNDLE_PUBKEY: [u8; 32] = TRUSTED_PUBKEYS[0];
 /// `verify_bundle_signature` 의 결과 — 신뢰 단계 분기.
 #[derive(Debug, Clone)]
 pub enum TrustDecision {
-    /// 임베드 키 또는 known_plugins.toml 의 trust 키로 검증 통과.
+    /// 임베드 키로 검증 통과.
     Trusted,
-    /// 알 수 없는 키 — 사용자 모달 결정 필요.
-    ///
-    /// known_plugins.toml 에도 없고 임베드 키와도 불일치한다.
-    /// 호출처는 본 variant 의 `plugin_id` / `fingerprint` 를 사용자에게 노출하고, 승인 시
-    /// `KnownPlugins::add` 로 trust DB 에 기록해야 한다.
+    /// 임베드 키와 일치하지 않는 키로 서명했다.
     Untrusted {
         plugin_id: String,
         /// 서명의 R 값에서 계산한 표시 지문.
@@ -45,7 +39,7 @@ pub enum SigVerifyError {
     SidecarReadError(std::io::Error),
     ManifestReadError(std::io::Error),
     InvalidSignatureLength,
-    /// 파싱 가능한 임베드 키가 없고 사용자 신뢰 키로도 검증하지 못했다.
+    /// 파싱 가능한 임베드 키가 없다.
     NoValidTrustedKeys,
 }
 
@@ -113,11 +107,8 @@ pub(crate) fn parse_manifest_id(dir: &Path) -> String {
 /// 외부 publisher 가 동봉한 `tasty-plugin.toml.pub` sidecar 를 읽어
 /// raw 32 byte ed25519 pubkey 를 반환. 파일이 없거나 길이가 다르면 None.
 ///
-/// 본 함수는 [`verify_bundle_signature`] 의 *core 검증* 에는 참여하지 않는다.
-/// `TrustDecision::Untrusted { .. }` 인 plugin 을 사용자가 trust
-/// 하기로 결정했을 때, [`crate::known_plugins::KnownPluginEntry::pubkey`] 에
-/// 저장할 raw pubkey 를 얻기 위한 *trust 저장 시점 helper*. signature 자체는
-/// pubkey 를 노출하지 않으므로 publisher 가 sidecar 로 제공해야 trust 가 가능.
+/// 본 함수는 [`verify_bundle_signature`] 의 판정에는 참여하지 않는다. 모르는 키로 서명한
+/// plugin 의 공개 키 지문을 화면에 보이고, 그 키가 실제 서명 키인지 대조하는 데 쓴다.
 pub fn read_pubkey_sidecar(dir: &Path) -> Option<[u8; 32]> {
     let path = dir.join_local("tasty-plugin.toml.pub");
     let bytes = std::fs::read(&path).ok()?;
@@ -157,29 +148,8 @@ pub fn pubkey_fingerprint(pk: &[u8; 32]) -> String {
 /// 검증 순서:
 /// 1. sidecar (`tasty-plugin.toml.sig`) 존재 / 길이 / digest 계산 — 실패 시 Err.
 /// 2. [`TRUSTED_PUBKEYS`] 순회 — 매칭 키 발견 시 `Trusted` (early return).
-/// 3. debug 빌드에서만 매니페스트의 plugin_id 로 [`KnownPlugins`] 를 찾는다.
-///    - 매칭 + 서명 검증 통과 → `Trusted`.
-///    - 매칭 + 서명 검증 실패 → 무시하고 다음 단계로 (DB 의 키와 sig 가 안 맞음).
-///
-///    배포 빌드는 임베드 키만 본다. 사용자 데이터 폴더의 파일로 서명 판정이 바뀌지 않는다.
-/// 4. 위 모두 실패 → `Untrusted`.
+/// 3. 일치하는 임베드 키가 없으면 `Untrusted`.
 pub fn verify_bundle_signature(dir: &Path) -> Result<TrustDecision, SigVerifyError> {
-    verify_bundle_signature_with(dir, &KnownPlugins::load().unwrap_or_default())
-}
-
-/// Verify against an already captured trust store; worker callers must not resolve another home.
-pub fn verify_bundle_signature_with(
-    dir: &Path,
-    known: &KnownPlugins,
-) -> Result<TrustDecision, SigVerifyError> {
-    verify_with_stores(dir, cfg!(debug_assertions).then_some(known))
-}
-
-/// `per_plugin_keys` 가 None 이면 임베드 키만으로 판정한다.
-fn verify_with_stores(
-    dir: &Path,
-    per_plugin_keys: Option<&KnownPlugins>,
-) -> Result<TrustDecision, SigVerifyError> {
     let (digest, sig_array) = read_digest_and_sig(dir)?;
     let sig = Signature::from_bytes(&sig_array);
 
@@ -195,19 +165,6 @@ fn verify_with_stores(
         }
     }
 
-    // Step 2: known_plugins.toml lookup. load 실패는 비치명 (DB 없을 수 있음).
-    let plugin_id = parse_manifest_id(dir);
-
-    if let Some(known) = per_plugin_keys
-        && let Some(entry) = known.lookup(&plugin_id)
-        && let Some(db_pk) = entry.pubkey_bytes()
-        && let Ok(vk) = VerifyingKey::from_bytes(&db_pk)
-        && vk.verify(&digest, &sig).is_ok()
-    {
-        return Ok(TrustDecision::Trusted);
-    }
-
-    // 사용자 키로도 확인하지 못했고 파싱 가능한 임베드 키가 없으면 오류다.
     if !had_valid_embedded {
         return Err(SigVerifyError::NoValidTrustedKeys);
     }
@@ -216,7 +173,7 @@ fn verify_with_stores(
     // 발급자의 공개키 지문과 직접 비교할 수 없다.
     let r_component: [u8; 32] = sig_array[..32].try_into().unwrap_or([0u8; 32]);
     Ok(TrustDecision::Untrusted {
-        plugin_id,
+        plugin_id: parse_manifest_id(dir),
         fingerprint: pubkey_fingerprint(&r_component),
     })
 }
@@ -240,7 +197,7 @@ mod tests {
         sk.sign(digest.as_slice()).to_bytes().to_vec()
     }
 
-    /// 테스트에서 만든 키로 서명 검증만 수행한다. 사용자 신뢰 목록은 사용하지 않는다.
+    /// 테스트에서 만든 키로 서명 검증만 수행한다.
     fn verify_with_custom_key(dir: &Path, vk: &VerifyingKey) -> bool {
         let (digest, sig_array) = match read_digest_and_sig(dir) {
             Ok(p) => p,
@@ -360,8 +317,7 @@ mod tests {
             other => panic!("expected Untrusted/UnknownKey, got {other:?}"),
         }
 
-        // `.pub` sidecar 로 publisher pubkey 를 추출 가능 → Add UI 가
-        // TrustAndInstall 액션을 enqueue 할 수 있음.
+        // `.pub` sidecar 로 publisher pubkey 를 읽을 수 있어 Add UI 가 그 지문을 보인다.
         assert_eq!(read_pubkey_sidecar(tmp.path()), Some(vk.to_bytes()));
     }
 
@@ -450,12 +406,12 @@ mod tests {
     }
 }
 
-/// 임시 HOME으로 사용자 신뢰 목록을 격리해 검증한다.
+/// 임시 HOME으로 데이터 루트를 격리해 검증한다.
 /// Windows의 홈 조회는 HOME 환경변수를 쓰지 않으므로 Unix에서만 실행한다.
 #[cfg(all(test, unix))]
 mod integration_tests {
     use super::*;
-    use crate::known_plugins::KnownPluginEntry;
+    use base64::Engine as _;
     use ed25519_dalek::{Signer, SigningKey};
     use tempfile::TempDir;
 
@@ -472,83 +428,28 @@ mod integration_tests {
         sk.verifying_key().to_bytes()
     }
 
-    /// `<home>/.tasty-debug/known-plugins.toml` 에 trust 항목 1 개 작성. 옛 파일처럼
-    /// `permissions` 줄을 함께 남겨도 읽기와 판정에 영향이 없어야 한다.
-    ///
-    /// cargo test 는 debug 컴파일이라 코드(`tasty_home()`)가 `.tasty-debug` 루트를
-    /// 본다 — HOME override 기반 테스트도 같은 디렉터리에 써야 정합한다.
-    fn write_known_db(home: &Path, plugin_id: &str, pk: &[u8; 32]) {
-        let tasty_dir = home.join_local(".tasty-debug");
+    /// 데이터 루트에 서명 키를 적은 파일이 있어도 임베드 키가 아니면 신뢰하지 않는다.
+    /// cargo test 는 debug 컴파일이라 데이터 루트가 `.tasty-debug` 다.
+    #[test]
+    fn a_key_listed_in_the_data_folder_is_not_trusted() {
+        let home = HomeEnvGuard::derived_from_home();
+        let bundle_tmp = TempDir::new().unwrap();
+        let sk = SigningKey::from_bytes(&[99u8; 32]);
+        let pk = make_bundle(bundle_tmp.path(), &sk, "com.example.bnk");
+        let tasty_dir = home.path().join_local(".tasty-debug");
         std::fs::create_dir_all(&tasty_dir).unwrap();
-        let contents = format!(
-            "[plugins.\"{plugin_id}\"]\npubkey = \"{}\"\npermissions = [\"filesystem.read\"]\ntrusted_at = \"2026-06-09T00:00:00Z\"\npublisher_fingerprint = \"\"\n",
-            KnownPluginEntry::encode_pubkey(pk),
-        );
-        std::fs::write(tasty_dir.join_local("known-plugins.toml"), contents).unwrap();
-    }
+        std::fs::write(
+            tasty_dir.join_local("known-plugins.toml"),
+            format!(
+                "[plugins.\"com.example.bnk\"]\npubkey = \"{}\"\ntrusted_at = \"2026-06-09T00:00:00Z\"\n",
+                base64::engine::general_purpose::STANDARD.encode(pk),
+            ),
+        )
+        .unwrap();
 
-    /// B-1: 임베드 키로는 검증 실패하지만 known_plugins.toml 의 trust 항목이
-    /// 일치 → `Trusted` 반환. debug 빌드의 동작이다.
-    #[cfg(debug_assertions)]
-    #[test]
-    fn known_plugins_trust_grants_trusted() {
-        let home_tmp = HomeEnvGuard::derived_from_home();
-
-        let bundle_tmp = TempDir::new().unwrap();
-        let sk = SigningKey::from_bytes(&[99u8; 32]);
-        let pk = make_bundle(bundle_tmp.path(), &sk, "com.example.bnk");
-        write_known_db(home_tmp.path(), "com.example.bnk", &pk);
-
-        let result = verify_bundle_signature(bundle_tmp.path()).unwrap();
-        assert!(
-            matches!(result, TrustDecision::Trusted),
-            "expected Trusted, got {result:?}"
-        );
-    }
-
-    /// 배포 빌드의 판정: 신뢰 목록에 일치하는 키가 있어도 임베드 키가 아니면 신뢰하지 않는다.
-    #[test]
-    fn without_per_plugin_keys_a_listed_key_is_not_trusted() {
-        let bundle_tmp = TempDir::new().unwrap();
-        let sk = SigningKey::from_bytes(&[99u8; 32]);
-        let pk = make_bundle(bundle_tmp.path(), &sk, "com.example.bnk");
-        let mut known = KnownPlugins::default();
-        known.add(
-            "com.example.bnk".into(),
-            KnownPluginEntry {
-                pubkey: KnownPluginEntry::encode_pubkey(&pk),
-                trusted_at: "2026-06-09T00:00:00Z".into(),
-                publisher_fingerprint: String::new(),
-            },
-        );
-        assert!(matches!(
-            verify_with_stores(bundle_tmp.path(), Some(&known)),
-            Ok(TrustDecision::Trusted)
-        ));
         assert!(!matches!(
-            verify_with_stores(bundle_tmp.path(), None),
+            verify_bundle_signature(bundle_tmp.path()),
             Ok(TrustDecision::Trusted)
         ));
-    }
-
-    /// 사용자 신뢰 목록이 비어 있고 임베드 키와 맞지 않는 서명은 신뢰하지 않는다.
-    /// 키의 파싱 가능 여부에 따라 UnknownKey 또는 NoValidTrustedKeys를 허용한다.
-    #[test]
-    fn placeholder_embed_with_empty_db_never_trusts() {
-        let _home = HomeEnvGuard::derived_from_home();
-
-        let bundle_tmp = TempDir::new().unwrap();
-        let sk = SigningKey::from_bytes(&[17u8; 32]);
-        // pk 반환값 무시 — placeholder 시나리오는 trust DB 가 비어 있어 어떤
-        // pubkey 로도 매칭이 일어나지 않는다.
-        let _pk = make_bundle(bundle_tmp.path(), &sk, "com.example.ph");
-
-        let result = verify_bundle_signature(bundle_tmp.path());
-        match result {
-            Ok(TrustDecision::Trusted) => panic!("placeholder must never grant Trusted"),
-            Ok(TrustDecision::Untrusted { .. }) => {}
-            Err(SigVerifyError::NoValidTrustedKeys) => {}
-            other => panic!("unexpected result: {other:?}"),
-        }
     }
 }

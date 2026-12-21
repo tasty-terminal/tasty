@@ -73,7 +73,6 @@ pub struct Written {
 fn prepare(
     root: PathBuf,
     bundle: Option<PathBuf>,
-    known: PathBuf,
     before: PluginsConfig,
     force: bool,
     restore: &[String],
@@ -82,7 +81,6 @@ fn prepare(
     prepare_for(
         root,
         bundle,
-        known,
         before,
         (force, restore, restore_all),
         Approval {
@@ -107,7 +105,6 @@ pub struct Approval<R, A> {
 pub fn prepare_for(
     root: PathBuf,
     bundle: Option<PathBuf>,
-    known: PathBuf,
     before: PluginsConfig,
     selection: (bool, &[String], bool),
     approval: Approval<
@@ -116,8 +113,6 @@ pub fn prepare_for(
     >,
 ) -> std::io::Result<Plan> {
     let (force, restore, restore_all) = selection;
-    let known_path = known;
-    let known = crate::known_plugins::KnownPlugins::load_from(known_path.clone())?;
     let mut after = before.clone();
     if restore_all {
         after.clear_removed_builtins();
@@ -128,16 +123,7 @@ pub fn prepare_for(
     }
     let mut entries: Vec<_> = BUILTINS
         .iter()
-        .map(|spec| {
-            plan_entry(
-                spec,
-                &root,
-                bundle.as_deref(),
-                (&known_path, &known),
-                &after,
-                force,
-            )
-        })
+        .map(|spec| plan_entry(spec, &root, bundle.as_deref(), &after, force))
         .collect();
     if approval.required || !cfg!(debug_assertions) {
         let home = root
@@ -289,7 +275,6 @@ fn plan_entry(
     spec: &BuiltinSpec,
     root: &Path,
     bundle: Option<&Path>,
-    observation: (&Path, &crate::known_plugins::KnownPlugins),
     config: &PluginsConfig,
     force: bool,
 ) -> Entry {
@@ -311,8 +296,7 @@ fn plan_entry(
     if let Some(item) = min_version::refused_item(spec.id, &source) {
         return Entry::Done(item);
     }
-    let (known_path, known) = observation;
-    let prepared = match source::PreparedSource::capture(&source, known_path, known, spec.id) {
+    let prepared = match source::PreparedSource::capture(&source) {
         Ok(prepared) => prepared,
         Err(error) => {
             return Entry::Done(BuiltinUpgradeItem {
@@ -323,7 +307,7 @@ fn plan_entry(
             });
         }
     };
-    if let Err(item) = verify_trust(spec, &source, &dest, known) {
+    if let Err(item) = verify_trust(spec, &source, &dest) {
         return Entry::Done(item);
     }
     let installed = read_installed_version(&dest);
@@ -489,7 +473,7 @@ fn execute_inner(mut write: Write, before: PluginsConfig, after_copy: impl FnOnc
 }
 
 fn validate_prepared(write: &Write, copied: &Path) -> std::io::Result<Manifest> {
-    let known = write.prepared.validate(&write.source, &write.id)?;
+    write.prepared.validate(&write.source)?;
     write.prepared.validate_manifest(copied)?;
     let spec = BUILTINS
         .iter()
@@ -500,7 +484,7 @@ fn validate_prepared(write: &Write, copied: &Path) -> std::io::Result<Manifest> 
     if manifest.id != write.id {
         return Err(std::io::Error::other("prepared builtin identity changed"));
     }
-    verify_trust(spec, copied, &write.destination, &known)
+    verify_trust(spec, copied, &write.destination)
         .map_err(|_| std::io::Error::other("prepared builtin trust verification failed"))?;
     Ok(manifest)
 }
@@ -509,7 +493,6 @@ pub(super) fn verify_trust(
     spec: &BuiltinSpec,
     src: &Path,
     _dest: &Path,
-    known: &crate::known_plugins::KnownPlugins,
 ) -> Result<(), BuiltinUpgradeItem> {
     // 이 Tasty가 받아들이지 못할 번들로 파일을 바꾸거나 실행 중인 플러그인을 멈추지 않는다.
     // 버전 사유가 id 대조·서명 판정보다 먼저다.
@@ -526,7 +509,7 @@ pub(super) fn verify_trust(
     #[cfg(not(debug_assertions))]
     {
         use crate::bundle_sig::TrustDecision;
-        match crate::bundle_sig::verify_bundle_signature_with(src, known) {
+        match crate::bundle_sig::verify_bundle_signature(src) {
             Ok(TrustDecision::Trusted) => Ok(()),
             Ok(TrustDecision::Untrusted {
                 plugin_id,
@@ -558,7 +541,7 @@ pub(super) fn verify_trust(
     {
         // debug 빌드는 서명 검증 결과를 로그로만 남기고 설치를 건너뛰지 않으므로
         // 설치 대상 경로를 읽을 일이 없다 — release 갈래에서만 쓰인다.
-        match crate::bundle_sig::verify_bundle_signature_with(src, known) {
+        match crate::bundle_sig::verify_bundle_signature(src) {
             Ok(_) => {}
             Err(e) => {
                 tracing::debug!(
@@ -620,7 +603,6 @@ command="unused"
         let plan = prepare(
             home.join_local("installed"),
             Some(bundle),
-            home.join_local("known.toml"),
             PluginsConfig::load_from(home.join_local("plugins.toml")),
             false,
             &[],
@@ -703,32 +685,6 @@ command="unused"
         assert!(!home.path().join_local("installed/com.tasty.html").exists());
     }
     #[test]
-    fn retirement_gap_same_plugin_trust_change_cannot_publish_package() {
-        let home = tempfile::tempdir().unwrap();
-        let (write, config) = retirement_gap_plan(home.path());
-        crate::file_persistence::update_known(&home.path().join_local("known.toml"), |known| {
-            known.add(
-                "com.tasty.html".into(),
-                crate::known_plugins::KnownPluginEntry {
-                    pubkey: crate::known_plugins::KnownPluginEntry::encode_pubkey(&[7; 32]),
-                    trusted_at: "owned fixture".into(),
-                    publisher_fingerprint: String::new(),
-                },
-            );
-            Ok(())
-        })
-        .unwrap();
-        let written = execute(write, config);
-        assert!(matches!(
-            written.item.action,
-            BuiltinUpgradeAction::Failed { .. }
-        ));
-        assert!(written.package.is_none());
-        assert!(!written.changed);
-        assert!(!written.uncertain);
-        assert!(!home.path().join_local("installed/com.tasty.html").exists());
-    }
-    #[test]
     fn retirement_gap_signature_change_cannot_publish_package() {
         let home = tempfile::tempdir().unwrap();
         let (write, config) = retirement_gap_plan(home.path());
@@ -747,14 +703,9 @@ command="unused"
         assert!(written.package.is_none());
     }
     #[test]
-    fn retirement_gap_unrelated_trust_and_unsigned_binary_changes_keep_existing_policy() {
+    fn retirement_gap_unsigned_binary_change_keeps_existing_policy() {
         let home = tempfile::tempdir().unwrap();
         let (write, config) = retirement_gap_plan(home.path());
-        std::fs::write(
-            home.path().join_local("known.toml"),
-            "[foreign]\nrevision=2\n",
-        )
-        .unwrap();
         std::fs::write(
             home.path().join_local("bundle/com.tasty.html/unused"),
             "binary outside manifest signature scope",
@@ -816,29 +767,23 @@ command="unused"
         assert_eq!(counts.replace.attempts, 0);
     }
     #[test]
-    fn protected_trust_failure_precedes_restore_and_latest_restore_is_observed() {
+    fn the_latest_restore_is_observed() {
         let home = tempfile::tempdir().unwrap();
         let path = home.path().join_local("plugins.toml");
-        let known = home.path().join_local("known.toml");
         let config = PluginsConfig::load_from(path.clone());
         let external = "# external\n[removed_builtins]\nids=['com.tasty.html']\n";
         std::fs::write(&path, external).unwrap();
-        std::fs::write(&known, "PRIVATE = [[[\n").unwrap();
         let request = || {
             prepare(
                 home.path().join_local("plugins"),
                 None,
-                known.clone(),
                 config.clone(),
                 false,
                 &[],
                 true,
             )
         };
-        let error = request().err().unwrap();
-        assert!(!error.to_string().contains("PRIVATE"));
         assert_eq!(std::fs::read_to_string(&path).unwrap(), external);
-        std::fs::write(&known, "").unwrap();
         let plan = request().unwrap();
         assert!(plan.restored);
         assert!(plan.config.removed_builtins.ids.is_empty());
@@ -852,14 +797,8 @@ command="unused"
         let bundle = home.path().join_local("bundle");
         fixture(&bundle);
         std::fs::create_dir(destination.join_local("unused")).unwrap();
-        let known_path = home.path().join_local("known.toml");
-        let prepared = source::PreparedSource::capture(
-            &bundle.join_local("com.tasty.html"),
-            &known_path,
-            &crate::known_plugins::KnownPlugins::default(),
-            "com.tasty.html",
-        )
-        .unwrap();
+        let prepared =
+            source::PreparedSource::capture(&bundle.join_local("com.tasty.html")).unwrap();
         let write = Write {
             id: "com.tasty.html".into(),
             source: bundle.join_local("com.tasty.html"),
@@ -892,12 +831,10 @@ command="unused"
         let bundle = home.path().join_local("bundle");
         fixture(&bundle);
         let path = home.path().join_local("plugins.toml");
-        let known = home.path().join_local("known-plugins.toml");
         let before = PluginsConfig::load_from(path.clone());
         let plan = prepare(
             root.clone(),
             Some(bundle.clone()),
-            known.clone(),
             before,
             false,
             &[],
@@ -923,7 +860,7 @@ command="unused"
         assert!(written.package.is_some());
         // 설치는 plugins.toml 을 쓰지 않는다.
         assert!(!path.exists());
-        let plan = prepare(root, Some(bundle), known, written.config, false, &[], false).unwrap();
+        let plan = prepare(root, Some(bundle), written.config, false, &[], false).unwrap();
         assert!(
             plan.entries
                 .iter()
@@ -964,7 +901,6 @@ command="unused"
         let plan = prepare(
             root.clone(),
             Some(bundle),
-            home.path().join_local("known.toml"),
             PluginsConfig::load_from(home.path().join_local("plugins.toml")),
             false,
             &[],

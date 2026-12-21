@@ -680,8 +680,7 @@ fn verify_builtin_bundle_trust(
     src: &Path,
     dest: &Path,
 ) -> Result<(), BuiltinUpgradeItem> {
-    let known = crate::known_plugins::KnownPlugins::load().unwrap_or_default();
-    file_upgrade::verify_trust(spec, src, dest, &known)
+    file_upgrade::verify_trust(spec, src, dest)
 }
 
 /// dest 미존재 시 번들에서 신규 설치. 성공 → Reinstalled(changed), 실패 → Failed.

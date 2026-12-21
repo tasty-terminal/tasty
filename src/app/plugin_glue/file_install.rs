@@ -16,7 +16,6 @@ use tasty_host_plugin::install_approval::{
     self, Operation, Origin,
     record::{Approved, Review},
 };
-use tasty_host_plugin::known_plugins::KnownPlugins;
 use tasty_utils::local_path::LocalPathExt as _;
 
 struct Installed {
@@ -71,7 +70,7 @@ fn failure(error: anyhow::Error) -> Failure {
 }
 
 /// 등록 확정 직전의 마지막 예약 id 판정. 설치 관문을 거친 뒤라 닿지 않아야 한다.
-/// 닿으면 명령·번역 등록 전에 멈춘다. 파일·신뢰 DB는 이미 커밋됐으므로
+/// 닿으면 명령·번역 등록 전에 멈춘다. 파일은 이미 커밋됐으므로
 /// 관리자 부재 실패(`post_commit::Stage::Registration`)와 같이 저장됨·부분 완료로 보고한다.
 fn admit_after_files(id: &str) -> Result<(), Failure> {
     tasty_host_plugin::official::admit_plugin_id(id).map_err(|e| Failure {
@@ -98,7 +97,6 @@ struct InstallRequest {
     recovery: Option<Recovery>,
     source: PathBuf,
     root: PathBuf,
-    known: PathBuf,
     choice: InstallChoice,
     reviewed: Option<String>,
     copy: bool,
@@ -120,18 +118,10 @@ struct InstallTarget {
 }
 #[derive(Default)]
 struct Cleanup {
-    undo: Option<tasty_host_plugin::trust_verdict::TrustRecordUndo>,
     owned: Option<PathBuf>,
 }
 impl Cleanup {
     fn failed(self, mut error: Failure) -> Failure {
-        if let Some(undo) = self.undo
-            && let Err(rollback) = undo.restore()
-        {
-            error.saved = None;
-            error.details["rollback_failed"] = json!(true);
-            error.message = format!("{}; trust rollback failed: {rollback}", error.message);
-        }
         if let Some(dir) = self.owned {
             let cleanup = (|| {
                 let metadata = std::fs::symlink_metadata(&dir)?;
@@ -168,7 +158,7 @@ impl InstallRequest {
                 "the manifest changed after it was reviewed; verify the folder again. Nothing was installed"
             );
         }
-        // 최소 Tasty 버전은 선언 검사·서명 판정보다 먼저 보고, 폴더·신뢰 DB를 쓰기 전에 거절한다.
+        // 최소 Tasty 버전은 선언 검사·서명 판정보다 먼저 보고, 폴더를 쓰기 전에 거절한다.
         Manifest::admit_host_tasty(&self.source)
             .map_err(|e| anyhow::anyhow!("{}", tasty_host_plugin::manifest_error::describe(&e)))?;
         let manifest =
@@ -236,12 +226,7 @@ impl InstallRequest {
             .as_ref()
             .map_or(self.source.as_path(), |stage| stage.path());
         let approval = if !os_approval::required() {
-            cleanup.undo = install_trust::authorize_in(
-                self.known.clone(),
-                source,
-                &manifest.id,
-                &self.choice,
-            )?;
+            install_trust::authorize(source, &manifest.id, &self.choice)?;
             None
         } else {
             Some(self.approve(home, source, &manifest.id, os_approval::authorize)?)
@@ -273,14 +258,6 @@ impl InstallRequest {
         if let Some(approved) = approval {
             approved.persist(home, &dir)?;
             return Ok(Installed { manifest, dir });
-        }
-        let db = KnownPlugins::load_from(self.known.clone())?;
-        if !matches!(
-            tasty_host_plugin::trust_verdict::judge_with(&dir, &db),
-            tasty_host_plugin::trust_verdict::TrustVerdict::Trusted
-                | tasty_host_plugin::trust_verdict::TrustVerdict::AcceptedUnverified
-        ) {
-            anyhow::bail!("plugin did not pass discovery after its trust record was saved");
         }
         Ok(Installed { manifest, dir })
     }
@@ -450,12 +427,6 @@ impl App {
         } = target;
         let root = crate::plugin::plugin_root()
             .ok_or_else(|| Failure::before("plugin directory unavailable"))?;
-        let known = KnownPlugins::path()
-            .ok_or_else(|| Failure::before("known-plugins.toml path unavailable"))?;
-        let choice_bytes = match &choice {
-            InstallChoice::TrustKey { pubkey_b64 } => pubkey_b64.len(),
-            _ => 0,
-        };
         let recovery_bytes = recovery.as_ref().map_or(0, |r| {
             r.id.len() + r.previous.len() + r.dir.as_os_str().len()
         });
@@ -463,9 +434,7 @@ impl App {
             .as_os_str()
             .len()
             .saturating_add(root.as_os_str().len())
-            .saturating_add(known.as_os_str().len())
             .saturating_add(reviewed.as_ref().map_or(0, String::len))
-            .saturating_add(choice_bytes)
             .saturating_add(recovery_bytes);
         self.plugin_files.enqueue_sized(input_bytes, move |app| {
             if app.plugin_manager.is_none() {
@@ -482,7 +451,6 @@ impl App {
                         recovery,
                         source,
                         root,
-                        known,
                         choice,
                         reviewed,
                         copy,
@@ -631,7 +599,6 @@ command="unused"
         InstallRequest {
             source,
             root: home.join_local("plugins"),
-            known: home.join_local("known-plugins.toml"),
             choice,
             reviewed: None,
             copy: true,
@@ -770,7 +737,6 @@ command="unused"
             .is_err()
         );
         assert!(!req.root.exists());
-        assert!(!req.known.exists());
         let approved = req
             .approve(home.path(), &req.source, id, |r| {
                 r.finish(AuthResult::Approved)
@@ -784,7 +750,7 @@ command="unused"
     }
 
     #[test]
-    fn install_worker_records_trust_and_leaves_plugins_toml_untouched() {
+    fn install_worker_leaves_plugins_toml_untouched_and_stores_no_choice() {
         let home = tempfile::tempdir().unwrap();
         let request = request(home.path(), InstallChoice::AllowUnverified);
         let original = "# external\n[foreign]\nvalue='keep'\n";
@@ -794,8 +760,7 @@ command="unused"
             .unwrap()
             .unwrap();
         assert!(installed.dir.is_dir());
-        let known = KnownPlugins::load_from(home.path().join_local("known-plugins.toml")).unwrap();
-        assert!(known.unverified_choice(&installed.manifest.id).is_some());
+        assert!(!home.path().join_local("known-plugins.toml").exists());
         let text = std::fs::read_to_string(home.path().join_local("plugins.toml")).unwrap();
         assert_eq!(text, original);
     }
@@ -813,10 +778,9 @@ command="unused"
                 .join_local("plugins/com.example.worker-install")
                 .exists()
         );
-        assert!(!home.path().join_local("known-plugins.toml").exists());
     }
     #[test]
-    fn refused_unverified_install_leaves_no_owned_directory_or_trust_approval() {
+    fn refused_unverified_install_leaves_no_owned_directory() {
         let home = tempfile::tempdir().unwrap();
         let request = request(home.path(), InstallChoice::VerifiedOnly);
         let error = request.execute().err().unwrap();
@@ -829,7 +793,6 @@ command="unused"
                 .join_local("plugins/com.example.worker-install")
                 .exists()
         );
-        assert!(!home.path().join_local("known-plugins.toml").exists());
     }
     #[test]
     fn an_unknown_reserved_id_is_refused_before_anything_is_written() {
@@ -852,7 +815,6 @@ command="unused"
         assert_eq!(error.saved, Some(false));
         assert!(!error.applied);
         assert!(!home.path().join_local("plugins").exists());
-        assert!(!home.path().join_local("known-plugins.toml").exists());
         assert!(!home.path().join_local("plugins.toml").exists());
     }
     /// 서명 없는 폴더(VerifiedOnly)여도 버전 사유가 서명·선언 검사보다 먼저 나오고 아무것도 쓰지 않는다.
@@ -887,7 +849,6 @@ command="unused"
         assert_eq!(error.saved, Some(false));
         assert!(!error.applied);
         assert!(!home.path().join_local("plugins").exists());
-        assert!(!home.path().join_local("known-plugins.toml").exists());
     }
     #[test]
     fn the_registration_guard_reports_committed_files_and_the_reserved_id() {
@@ -903,11 +864,10 @@ command="unused"
         assert!(admit_after_files("com.tasty.markdown").is_ok());
         assert!(admit_after_files("com.example.x").is_ok());
     }
-    /// 신뢰 기록을 남긴 뒤 복사가 실패하면 기록과 만든 사본을 되돌리고 원본은 그대로 둔다.
-    /// 원본의 깨진 링크가 복사를 실패시킨다.
+    /// 복사가 실패하면 만든 사본을 지우고 원본은 그대로 둔다. 원본의 깨진 링크가 복사를 실패시킨다.
     #[cfg(unix)]
     #[test]
-    fn failed_copy_restores_owned_trust_and_copy_without_touching_the_source() {
+    fn failed_copy_removes_the_owned_copy_without_touching_the_source() {
         let home = tempfile::tempdir().unwrap();
         let request = request(home.path(), InstallChoice::AllowUnverified);
         std::os::unix::fs::symlink(
@@ -930,12 +890,6 @@ command="unused"
                 .unwrap()
                 .file_type()
                 .is_symlink()
-        );
-        assert!(
-            KnownPlugins::load_from(home.path().join_local("known-plugins.toml"))
-                .unwrap()
-                .unverified_choice("com.example.worker-install")
-                .is_none()
         );
     }
     #[test]
@@ -961,6 +915,5 @@ command="unused"
             std::fs::read_to_string(dir.join_local("keep")).unwrap(),
             "foreign"
         );
-        assert!(!home.path().join_local("known-plugins.toml").exists());
     }
 }

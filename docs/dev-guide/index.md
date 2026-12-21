@@ -92,7 +92,7 @@ Tasty 개발자를 위한 가이드다. Tasty를 사용하는 에이전트용 �
 |------|------|
 | [plugin-development](plugin-development.md) | 상대 설치 루트의 실행·CWD·자산 경계, plugin 제작·미수신 spawn 결과 회수 + 민감 데이터(regular · secret · keyring) + 호스트 런타임 계약 (실행 중 tasty 에 플러그인만 반복 갱신 §9.1 — 호스트 재빌드 불필요) |
 | [paired-agent-handlers](paired-agent-handlers.md) | Claude/Codex 짝 핸들러의 공개 응답·번역·완료 알림 호환 경계 |
-| [plugin-persistence](plugin-persistence.md) | Plugin 설정·신뢰 기록의 잠금 병합·파일 확정과 런타임 효과 경계 |
+| [plugin-persistence](plugin-persistence.md) | Plugin 설정의 잠금 병합·파일 확정과 런타임 효과 경계 |
 | [plugin-runtime](plugin-runtime.md) | 호스트가 plugin 프로세스에게 주는 런타임 계약 — 수명주기 · namespace · 채널 |
 | [plugin-permissions](plugin-permissions.md) | 호출자별 판정 · Agent 권한 토큰 · namespace owner 기동 범위 |
 | [plugin-packaging](plugin-packaging.md) | 서명 + staging 동기화 + 생태계 정책(자동 upgrade · 호환성 분류) |

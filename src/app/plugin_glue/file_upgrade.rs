@@ -149,13 +149,10 @@ impl App {
         let root = crate::plugin::plugin_root()
             .ok_or_else(|| Failure::before("plugin directory unavailable"))?;
         let bundle = tasty_host_plugin::builtin::bundle_root();
-        let known = tasty_host_plugin::known_plugins::KnownPlugins::path()
-            .ok_or_else(|| Failure::before("known-plugins.toml path unavailable"))?;
         let input_bytes = root
             .as_os_str()
             .len()
             .saturating_add(bundle.as_ref().map_or(0, |path| path.as_os_str().len()))
-            .saturating_add(known.as_os_str().len())
             .saturating_add(
                 restore
                     .iter()
@@ -173,7 +170,7 @@ impl App {
             app.run_plugin_file(
                 (bytes,0),
                 move || {
-                    file_upgrade::prepare_for(root, bundle, known, config, (force, &restore, all), file_upgrade::Approval {
+                    file_upgrade::prepare_for(root, bundle, config, (force, &restore, all), file_upgrade::Approval {
                         origin: tasty_host_plugin::install_approval::Origin::Host,
                         required: os_approval::required(),
                         report: |lines: &[String]| confirm_upgrade(&proxy, lines, restart),
