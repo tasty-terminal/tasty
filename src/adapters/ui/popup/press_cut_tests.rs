@@ -2,8 +2,8 @@
 //! 몫 뒤의 누름에서 egui 입력을 끊고(`MainViewState::cut_key_frame`), 패스마다 앞 몫 하나를 그린다.
 //!
 //! 누름은 debug 주입과 같은 함수(`input_segment::press_focus`)로, 패스 입력은 egui 패스와 같은 분할 함수
-//! (`InputCuts::split_pass`)로 밟는다(`window_input_test_support`). 창 winit 경로가 같은 함수를 부르는지는 소스 가드
-//! `source_guards::press_focus_call_sites` 가 본다.
+//! (`InputCuts::split_pass`)로 밟는다(`window_input_test_support`). 창 winit 경로가 같은 함수를 부르는지는
+//! 이 시험이 보지 못한다.
 
 use egui::{Context, Event};
 
@@ -332,7 +332,7 @@ fn stage_passes_close_their_segments_so_a_key_after_the_stage_reaches_the_popup(
 
 /// 창의 한 패스처럼 다음 몫의 입력을 꺼내 host 팝업 층을 그리고(`frame::draw_popup_layer` 순서) 그 몫을 닫는다.
 /// 본문 자리마다 그 본문이 받는 글자 사건을 기록해 돌려준다(키 주인이 아닌 본문은 키 문이 글자를 가린다). 정의 본문은
-/// 팝업 층 밖에서 부르지 않으므로(`source_guards::popup_body_key_gate`) 본문 자리가 받는 입력을 기록한다.
+/// 팝업 층 밖에서 부르지 않으므로 본문 자리가 받는 입력을 기록한다.
 fn recording_pass(
     s: &mut Scene,
     input: &mut WindowInput,

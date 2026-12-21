@@ -48,7 +48,6 @@ ID 임대는 `IdReservations`와 waker만, 터미널 생성은 `TerminalStore`�
 연결 설치·출력 적용·survivor 교체는 구조와 여러 자원을 함께 변경하므로 `EngineMut`를
 유지한다. 그 대여는 개별 파서나 자원 하나만 다루는 보조 함수로 전달하지 않는다.
 
-
 AppState는 `MirrorAttempts` 하나를 보유하며 내부 맵을 직접 변경하지 않는다.
 연결 교체·취소는 대기 target을 제거하고 Remote의 해당 ticket/token만 취소한다.
 원격 완료는 원 token으로 한 번만 인수할 수 있고, 이미 취소된 token의 늦은 완료는
@@ -56,7 +55,6 @@ AppState는 `MirrorAttempts` 하나를 보유하며 내부 맵을 직접 변경�
 대기 객체의 target은 자원 소유권을 복제하지 않는다.
 mirror publication의 허용 진입점은 `connection.rs`의 설치·재설치·제거와
 `output.rs`의 구조 delta 적용으로 한정하며, 구조 writer 검사는 파일과 함수의 쌍으로 이를 대조한다.
-
 
 ## 서버 / 클라이언트 계층 (가장 먼저 읽을 것)
 
@@ -655,8 +653,6 @@ hard 점유의 holder가 원격으로 전달한 구조 명령과, holder가 아�
 - `RemoteState`가 notifier·대기 reply/tap을 소유한다. `take_structure_changed`는 reply가 남은 workspace를 보류 집합에 유지한다. OccupancyRegistry는 점유 판단 원본이며 socket/worker를 소유하지 않는다. forward reply가 남은 workspace의 tap을 먼저 열거나 같은 surface에 두 번 등록하지 않는다.
 - 실제 구독은 `src/remote/subscription.rs`가 원 grant·terminal generation·StreamHub registration을 검사한다. 큐 손실과 stale 구독은 명시적으로 끊거나 버리고, parser/PTY를 대신 종료하지 않는다.
 
-`source_guards::committed_tap_order`는 지정한 result/delta 생산자의 호출 순서와 `Sent` arm, pending reply 보류 및 tap 직전 generation 조회를 텍스트로 대조한다. 임의의 다른 생산자, 분기 도달성, 실제 송신·수신 성공까지 증명하지 않는다.
-
 ## SSH 터널 (원격 client 공통)
 
 `crates/tasty-remote/src/ssh/mod.rs` — `remote attach` 와 `remote check` 가 공유.
@@ -1011,7 +1007,6 @@ mirror 터미널은 attach snapshot(보이는 화면·커서·주요 모드)과 
 - 원격 git 조회(git-viewer): [원격 attach (Remote attach)](../features/remote-attach/index.md)
 - SSH 프로필 관리: [`features/ssh-tool`](../features/remote-profiles/index.md)
 - 로컬 self attach 격리: [`dev-guide/debug-ipc`](debug-ipc.md)
-
 
 ## Self-attach 거절 검증
 

@@ -120,11 +120,6 @@ per-frame accumulator(`bg_instances`, `glyph_instances`, `surface_ranges`, `deco
 
 그 bump 는 LRU stamp 만이 아니라 **atlas의 프레임당 eviction 제한을 초기화한다** — atlas 는 한 프레임에 페이지를 한 번만 evict 하고, 그 제한을 푸는 것은 이 bump 뿐이다. 그래서 이 호출을 건너뛴 렌더 경로는 **다음 프레임으로 인식하지 못해 추가 eviction을 거절하고**, 증상은 glyph 가 조용히 rasterize 되지 않는 것으로만 나타난다. 그 상태 기계(`FrameClock`)는 device 없이 단독으로 검증된다(`cargo test -p tasty-font`).
 
-`crates/tasty-doc-guards/src/source_guards/frame_clock_arming.rs`는 `append_terminal_viewport`를 호출하는 함수에서
-첫 append 전에 같은 수신자의 `begin_frame`을 루프 밖에서 호출하는지 검사한다.
-`src/view/base.rs`에도 이름이 같은 함수가 있어 수신자까지 비교해야 한다.
-이 소스 검사는 조건 분기, 호출 횟수, 프레임당 실행 횟수까지 확인하지 않는다.
-
 ### ② `append_terminal_viewport(...)`
 
 한 surface 의 셀들을 `BgInstance`/`GlyphInstance`/`LineInstance` 로 만들어 accumulator Vec 에 push 한다. 동시에 그 surface 의 `(scissor rect, bg range, glyph range)` 를 `surface_ranges` 에 기록한다. **viewport offset 은 per-instance 로 각 인스턴스에 baked** 되므로(전역 uniform 을 surface 마다 다시 쓰지 않는다), surface 마다 uniform 갱신/submit 이 필요 없다. `ansi` 팔레트는 호출자가 **프레임당 1회** 읽은 테마 사본에서 꺼내 넘긴다(surface 마다 테마를 다시 읽지 않음).

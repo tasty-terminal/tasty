@@ -91,8 +91,7 @@ impl std::error::Error for UnrepresentableMethod {}
 /// 한 줄의 첫 토큰으로 쓰고 다시 읽어 같은 이름이 되는 method 인가.
 /// 비었거나, 공백(전각 공백 등 유니코드 공백 포함)·줄바꿈·제어 문자가 있거나, 주석 `#`·JSON
 /// 시작 `{` `[` `"`·BOM 으로 시작하면 아니다.
-/// IPC 라우터가 아니라 이름 문법 검사라 매개변수를 `method` 로 두지 않는다(그 이름으로 분기하는
-/// 함수는 dispatch 명부 가드 `source_guards::dispatch_name_literals` 가 라우터로 센다).
+/// IPC 라우터가 아니라 이름 문법 검사라 매개변수를 `method` 로 두지 않는다.
 fn method_fits_a_line(name: &str) -> bool {
     !name.is_empty()
         && !name.starts_with(['#', '{', '[', '"', BOM])

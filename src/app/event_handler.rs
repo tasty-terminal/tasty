@@ -1486,7 +1486,6 @@ impl App {
 
     /// 창 이벤트 밖에서도 마지막 workspace를 닫을 수 있어 그 자리에서 닫기 요청을 처리한다.
     /// 빈 workspace 목록을 가진 창이 다음 redraw로 넘어가지 않게 한다.
-    /// close_request_consumed_in_place 검사가 호출 위치를 확인한다.
     pub(crate) fn close_self_requesting_windows(&mut self) {
         let ids: Vec<WindowId> = self
             .view

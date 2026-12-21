@@ -22,7 +22,7 @@ multiple_unsafe_ops_per_block = "deny"
 result_large_err = "allow"
 # must_use 타입의 값이나 must_use 함수·메서드의 호출 결과를 let _ =로 버린 위치를 경고한다.
 # 사유 주석은 Clippy가 검사하지 않는다.
-# 주석 정책은 let_underscore_documented 테스트로 별도 확인한다.
+# 주석 정책은 pre-commit의 C.6이 확인한다.
 # 범위: docs/dev-guide/error-handling.md
 let_underscore_must_use = "warn"
 # clippy.toml의 disallowed-methods 목록에 든 함수는 직접 부르지 않고, 필요한 예외는 위치별 allow와 이유를 적는다.

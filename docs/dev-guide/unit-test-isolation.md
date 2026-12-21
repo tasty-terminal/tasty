@@ -90,9 +90,7 @@ assert!(path.starts_with(home.path().join("screenshots")));
 `RelativeHomeGuard` · `CwdGuard` 는 **생성자가 자기 락을 직접 쥔다** — 호출부가 잊어도
 직렬화가 안 깨진다. `EnvVarGuard`(본체)는 안 쥔다(락은 호출부 책임)이고,
 `SurfaceIdEnvGuard` 는 아예 락이 없다(그 키를 만지는 시나리오를 단일 `#[test]` 안에
-모아 구조적으로 직렬이다). **락을 안 쥐는 두 갈래는 그 조건을 호출 자리 주석에 밝혀야
-한다** — `no_unserialized_env_mutation` 이 함수 범위에서 직렬화 증거를 찾는데, 가드
-안쪽의 `set`/`drop` 에는 `lock()` 호출이 없기 때문이다.
+모아 구조적으로 직렬이다).
 
 <a id="같은-키에-락이-셋인데-그것이-옳다--배제-단위는-레포가-아니라-테스트-바이너리다"></a>
 <a id="이-추론을-지탱하는-것은-pub-여부가-아니다"></a>
@@ -160,11 +158,8 @@ X11 EventLoop는 `src/x11_test_loop.rs`의 `x11_event_loop()`로만 만든다. w
 디스플레이 소켓·lock과 lock pid의 생존, 열린 fd 수, `RLIMIT_NOFILE`, 실패 시각을 panic 메시지에 싣는다.
 간헐적인 `XOpenDisplayFailed`가 다른 서버·인증 파일·서버 소멸·fd 고갈 중 무엇인지 이 메시지로 가르고,
 서버 쪽 사정(리셋·클라이언트 상한)은 CI의 Xvfb 로그와 함께 읽는다([CI 가이드](ci-gates.md#gui-단위-단계의-xvfb)).
-`crates/tasty-doc-guards/src/source_guards/x11_test_loop_has_one_door.rs`는 `src`·`crates`에서 주석·리터럴을 가린 뒤 도우미 밖의
-`with_x11` 호출을 실패로 보고한다. 이름 뒤에 공백·줄바꿈·주석이 있어도 `(`가 오면 호출로 본다. 예외는 제품
-부팅 경로(`src/boot/display_backend.rs`)의 시험 항목 밖 호출 1개뿐이고, 같은 파일의 `#[cfg(test)]` 항목 안
-호출은 위반이다. `unwrap`이 아니라 builder 호출 자체를 보므로 `expect`로 바꿔도 검출한다. 다른 이름으로 다시
-내보낸 trait 메서드나 매크로 안의 조립은 추적하지 않는다.
+도우미 밖의 `with_x11` 호출 예외는 제품
+부팅 경로(`src/boot/display_backend.rs`)의 시험 항목 밖 호출 1개뿐이다.
 
 ### 락은 **키 단위**로 하나 — 모듈마다 따로 두지 않는다
 
@@ -204,9 +199,7 @@ let result = longest_existing_selection_path("notes/에", Some(tmp.path()), fals
 assert_eq!(result, Some(tmp.path().join("notes")));
 ```
 
-이 규칙은 `crates/tasty-doc-guards/tests/no_todo_file_citation.rs` 와도 맞물린다 — 로컬 작업 폴더를 언급하면 하위
-경로가 무엇이든, 아예 없든 그 테스트가 잡으므로(P6) 픽스처 때문에 allowlist 에 예외를 두지
-않는다. 금지 범위와 범위 밖 항목은
+로컬 작업 폴더 언급의 금지 범위와 범위 밖 항목은
 [Tasty 문서 모델 (Documentation Model)](../documentation-model.md) 가 정본이다.
 
 `tempfile`을 쓸 수 없는 작은 fixture에서 직접 이름을 짓는 경우에는 PID로 프로세스를 가르고,
@@ -226,7 +219,6 @@ prompt cleanup은 처음 받은 temp root를 재사용해 생성과 회수의 �
   정리에서 기록한 PID로 회수를 확인한 뒤에만 지운다(`tests/spawn_diag/owned_root.rs`).
 - **자동 삭제를 끄지 않는다.** `keep()`·`into_path()`·`disable_cleanup(..)`은 이유가 있을 때만 쓰고, 호출 줄이나
   그 문장 바로 위 주석에 `이유:`로 남기는 까닭과 누가 언제 지우는지를 적는다.
-  `crates/tasty-doc-guards/tests/temp_keep_states_a_reason.rs`가 이유 없는 호출을 보고한다.
 - **권한을 줄인 폴더는 되돌린다.** 쓰기·탐색 권한을 뺀 폴더는 그 안을 지울 수 없어 `TempDir`의 Drop이 남긴다.
   `tasty_test_support::DirModeRestore`에 그 폴더(시험 도중 생기는 사본이면 만들기 전에)를 등록하고 `TempDir`보다
   뒤에 선언해 먼저 drop되게 한다.
@@ -236,7 +228,6 @@ prompt cleanup은 처음 받은 temp root를 재사용해 생성과 회수의 �
 확인은 `TMPDIR`을 빈 전용 폴더(유닉스 소켓 경로 한도 때문에 짧은 경로)로 두고 시험을 돌린 뒤 그 폴더 바로
 아래에 남은 항목을 센다. 고정 이름을 여러 시험이 공유하는 항목(예: `tasty-test-device-key`)은 이름마다 하나까지
 남을 수 있다.
-
 
 이미지 worker 시험(`src/app/image_jobs/tests.rs`)의 완료 통지는 `mpsc::Sender<()>`를
 깨우기 콜백에 직접 캡처한다. Sender는 Send + Sync이며 `ImageWorker::new`의 콜백도
@@ -695,8 +686,7 @@ webhooks.toml 섹션 API가 반환 전에 잠금을 풀었는지 `try_lock`으�
 검증은 전체 census의 합계뿐 아니라 **어느 자리가 이동했는지**를 대조한다.
 `cargo test -p tasty-doc-guards --lib temp_path`는 동명 변수·shadowing·블록·선언 순서와
 주석/문자열 마스킹을 검사한다. 이전 파일 전체 전파를 되살린 변이는 이 대조에서
-실패해야 한다. `--test no_unshared_fixed_temp_path`는 실제 저장소의 공유 고정 경로,
-시계 단독 격리, 미검토 재호출/전달 자리의 래칫을 함께 검사한다. 가드를 수선하면서
+실패해야 한다. 가드를 수선하면서
 새로 드러난 약한 fixture도 성분 자체를 고치며 pin이나 면제로 통과시키지 않는다.
 
 이 판정은 소스 텍스트 검사다. 매크로 확장·타입 해석·destructuring 패턴·임의 재대입의
@@ -838,7 +828,4 @@ socket·pipe·dup으로 만든 fd를 모두 재구성할 수는 없다. 사용�
 ### 하네스의 공유 락
 
 하네스 락은 선언 위치보다 획득 방법과 보호 범위를 확인한다.
-`test_harness_lock_unwrap_ratchet`은 루트 `tests/`의 비면제 `.lock().unwrap()` 등을 검사한다.
-검사할 획득 지점의 최소 개수는 대규모 누락을 찾기 위한 하한이며 정확한 전체 개수가 아니다.
-하한보다 많은 부분 누락과 크레이트 내부 하네스는 이 검사만으로 확인할 수 없다.
 락을 잡은 채 단언이 실패할 수 있는지, poison 뒤에도 진단 수집이 필요한지는 별도로 검토한다.

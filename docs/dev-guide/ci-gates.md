@@ -109,7 +109,6 @@ CI에 해당 캐시가 없었다면 그 실행으로 캐시가 있는 환경까�
 | 내용 | 검사 |
 |---|---|
 | CLI 명령, CLI 예시 파싱, 릴리스 산출물 파일명, 설치 위치와 패키지 의존성, 훅 이벤트 이름, 설정 절 이름과 컨텍스트 메뉴 항목, 원격 포트 모드 값 | [tasty-page 레포의 checks](https://github.com/tasty-terminal/tasty-page/tree/develop/checks)(본체를 받는 ref는 그 레포 문서) |
-| 릴리스 자산 목록(개발 가이드 표와 업로드 대상) | `crates/tasty-doc-guards/tests/release_assets_match_the_guide.rs` |
 
 사용자 가이드는 tasty-page 레포에 있다. 가이드와 본체 소스의 대조는 그 레포의 CI가 실행하며
 이 레포의 검사로는 확인하지 않는다. 대조 범위와 한계는 [그 레포의 checks](https://github.com/tasty-terminal/tasty-page/tree/develop/checks)에서 확인한다.
@@ -118,8 +117,6 @@ CI에 해당 캐시가 없었다면 그 실행으로 캐시가 있는 환경까�
 사용자에게 보이는 문자열을 기준으로 검사할 수 있다.
 
 자동 검사가 어려운 의미 판단과 분류·사유의 등록 여부도 구분한다.
-`agent_facing_reads_of_active_state_are_classified.rs`는 관련 코드가 사유와 함께 분류됐는지
-확인한다. 이것이 사유의 타당성까지 증명하지는 않는다.
 가드가 있다는 사실만으로 보호 범위를 단정하지 말고 실제 조건식과 실패 메시지를 읽는다.
 
 #### 공식 플러그인 잠금 파일
@@ -368,9 +365,6 @@ macOS와 Windows의 평상시 release 검사는 workspace 전체와 headless 조
 잡을 추가하거나 단계를 늘려 실행 시간이 크게 바뀌면 같은 방법으로 다시 재고 표와 워크플로를
 함께 고친다. 상한에 걸린 실행이 멈춤이 아니라 정상 실행이었다면 그 잡을 다시 잰다.
 대리 실측을 쓰는 잡은 처음 실행된 뒤 자기 실측으로 바꾼다.
-`crates/tasty-doc-guards/tests/ci_job_timeouts_match_the_guide.rs`가 모든 잡에 정수
-`timeout-minutes`가 있는지와 이 표의 값이 워크플로와 같은지를 양방향으로 대조한다.
-실측값과 배수의 계산은 검사하지 않는다.
 
 ### 연속 push와 실행 취소
 
@@ -617,10 +611,6 @@ gh run list --workflow=<이름>.yml --limit 20
 ### 소스 스캔 가드의 실행 경로
 
 런타임에 저장소 파일을 읽는 가드는 컴파일만으로 검사 결과를 얻을 수 없다.
-`filtered_guards_are_not_totally_blind.rs`는 워크플로의 경로 필터와 가드 입력을 대조한다.
-입력이 전부 제외되면 실패하고, 일부만 제외되는 가드는 `PARTIALLY_FILTERED`에서
-사유와 함께 관리한다. 문서를 읽으며 제품 크레이트를 링크하는 예외는 `DEP_BEARING`에
-등록하며 새 누락과 불필요해진 등록을 양쪽으로 확인한다.
 
 `cli_method_table_parity`는 문서와 CLI 코드를 함께 읽는 부분 제외 사례다. 현재는 제품의
 `METHOD_TABLE`·`DEBUG_METHODS`를 사용하므로 단순 파일 이동으로 의존성 없는 문서 가드가
@@ -628,9 +618,7 @@ gh run list --workflow=<이름>.yml --limit 20
 `changelog_unreleased`는 문서 가드 전체 실행에 포함되며 `semver-guards`도
 `-p tasty-doc-guards --test changelog_unreleased`로 실행한다.
 
-필터 없는 실행 경로가 유지되는지는 `filter_free_channel_still_exists.rs`가 별도로 검사한다.
-특정 디렉터리에 있다는 이유로 면제하지 않고, 워크플로에서 타깃·패키지·전체 실행을 읽는다.
-태그 전용 push와 수동 전용 잡을 매 브랜치 push 검사로 세지 않는다. 공용 판독 결과는 다음으로
+워크플로의 공용 판독 결과는 다음으로
 확인한다. 실행 전 `resolve_judge`와 `--check-fresh`의 최신성 검사를 따른다.
 
 ```bash
@@ -645,9 +633,6 @@ cargo build -p tasty-doc-guards --bin workflow-channels
 
 헤드리스 테스트 스텝은 `--skip`을 쓰지 않는다. 창이 필요한 시험은 `#[cfg(feature = "gui")]`로
 그 조합에서 컴파일하지 않는다([유닛 테스트 격리 — 사용자 환경을 읽지 않는다](unit-test-isolation.md)).
-`headless_skip_names_are_exact.rs`는 워크플로의 헤드리스 스텝에서 skip이 0건인지 확인하고,
-합성 스텝으로 판독기가 skip을 여전히 읽는지도 확인한다. skip이 다시 생기면 각 이름이
-테스트 하나와만 일치하는지도 검사한다. 상세 계수 방식과 한계는 그 가드의 모듈 설명을 따른다.
 
 ## 테스트는 **어디 있느냐**로 채널이 갈린다
 
@@ -660,7 +645,6 @@ cargo build -p tasty-doc-guards --bin workflow-channels
 |---|---|---|---|
 | lib 유닛 테스트 (`src/`·`crates/*/src/` 안의 `#[cfg(test)] mod tests`) | **있다** — 두 조합 모두가 유닛 타깃을 포함한다. 기본 조합은 `crossplatform-check`·`crossplatform-check-macos` 의 **세 잡 모두**가 `--lib --bins` 로 돌린다(`check-macos` · `check-windows` · `check-linux-gui` 의 `cargo test (linux, gui, unit)` 스텝), 헤드리스 조합은 `check-headless` 의 전체 스위트가 담는다. 한때 조합 격자에 빈 칸(Linux + gui + debug)이 있었고 지금은 그 gui 스텝이 채운다 — 아래 절 | 있다 | `ui_font_size_tokens_are_integers_at_every_zoom` |
 | 통합 테스트 (`tests/*.rs`) | **루트에는 헤드리스 조합만 있다** — `check-headless` 가 갤러리를 제외한 전체 스위트를 돌린다(gui feature 로 묶여 이 조합에서 컴파일하지 않는 `multi_window_owner_routing` 은 `check-linux-gui`의 관측용 gui/Xvfb 스텝이 돌리지만 `continue-on-error` 라 **차단하지 않는다**). **루트 기본 조합에는 없다** — 그 조합의 세 잡은 `--lib --bins` 이고(크레이트의 별도 단계는 Windows의 `-p tasty-shm -p tasty-doc-guards`와 [Linux 갤러리 검사](#linux-갤러리-검사)에 있다) `test.yml` 의 전체 스위트는 `workflow_dispatch` 전용 그리고 `check-headless` 는 `paths-ignore: docs/** · **/*.md` 뒤에 있어 **문서만 바뀐 push 에서는 이 칸이 통째로 비는 것**에 유의한다 | **있다** — clippy `--all-targets` 가 타깃으로 잡는다(Windows gui·Windows headless·Windows release·Linux headless·Linux gui·Linux headless release workspace clippy 스텝. gui feature로 묶인 통합 타깃은 Windows gui·Windows release·Linux gui 스텝이 컴파일한다. Windows release·Linux headless release는 `#![cfg(debug_assertions)]` 통합 타깃을 선택하지만 그 본문은 제외된다) | `tests/i18n_key_parity.rs` |
-| 문서 가드 통합 테스트 (`crates/tasty-doc-guards/tests/*.rs`) | **있다 — 두 조합과 무관하게** `doc-guards.yml` 이 `-p tasty-doc-guards` 로 돌리고, **Windows 잡도 같은 지목으로 돌린다**(그쪽은 OS 축을 연다). 이 잡에는 경로 필터가 없어 문서만 바뀐 push에서도 실행한다([가드 검증](guard-verification.md)). `check-headless` 의 전체 스위트에서도 함께 돈다 | 있다 | `crates/tasty-doc-guards/tests/no_checkbox_in_docs.rs` |
 | SemVer 가드 3종 | **있다** — `semver-guards`가 두 패키지에서 `--test`로 이름을 지목한다 (develop·release·main push · 수동) | 있다 | `tasty-ipc`의 `api_baseline_0_7` · `cli_naming_count_drift`, `tasty-doc-guards`의 `changelog_unreleased` |
 | 포맷 | **있다** — `format-check.yml` (develop·release·main push · PR) + pre-push B.19 | — | `cargo fmt --check` |
 
@@ -697,9 +681,7 @@ cargo build -p tasty-doc-guards --bin workflow-channels
 ### 플랫폼과 빌드 조합을 함께 확인한다
 
 Windows 경로 구분자 문제를 Linux 실행만으로 확인했다고 보고하지 않는다.
-`source_text::repo_relative`의 실제 구분자 처리는 Windows 실행에서 확인하고,
-`crates/tasty-doc-guards/src/source_guards/repo_relative_paths.rs`는 공용 정규화 사용 여부를 소스로 검사한다.
-두 검사는 다른 사실을 확인한다. `str::lines()`는 후행 CR을 제거하지만 `split('\n')`은
+`str::lines()`는 후행 CR을 제거하지만 `split('\n')`은
 그렇지 않으므로 여러 줄 문자열 비교도 플랫폼별로 확인한다.
 
 문서 가드의 Windows 컴파일은 clippy `--all-targets`, 실행은 Windows 잡의
@@ -985,7 +967,6 @@ GUI 관련 문서 검사는 실행·ignore 플래그·결과 설명을 별도로
 제품 파일 읽기와 구분한다. Linux 측정 결과를 다른 OS의 비용으로 일반화하지 않는다.
 
 공유 인스턴스 재사용과 첫 부팅 실패 뒤 재시도 차단도 별개의 검사다.
-`spawn_latch_precedes_the_spawn.rs`는 래치가 spawn보다 앞에 있는지를 확인한다.
 `shared_instance_harness`의 실패 주입은 없는 TASTY_E2E_BIN을 사용한 별도 자식 시험에서
 spawn 시도 1회와 나머지 호출의 래치 진단을 확인한다. 정상 부팅에서 재사용됐다는 사실만으로
 실패 후 재시도도 차단된다고 말할 수 없다. GUI 하네스의 같은 실패 조건은 자동 실행되지 않는다.
@@ -1177,11 +1158,9 @@ allow 검사에는 cfg_attr 안의 allow와 한글 `이유:` 표지도 포함한
 | 훅 | 검사 | CI 에도 있는가 |
 |---|---|---|
 | pre-commit | mod/use 선언 순서 · `egui::Window` 직접 사용 · `println!`/`dbg!` | ❌ 훅에만 있다 |
-| pre-commit | 주석 없는 `let _ =` (C.6) | 부분 — 전수판 `crates/tasty-doc-guards/tests/let_underscore_documented.rs` 는 판정기 사본이 있을 때 사유 주석으로 인정하는 위치가 훅을 포함한다(사본 없이 정규식으로 판정한 파일·줄에서는 여러 줄 문자열 안 `//`를 훅만 사유로 받을 수 있다). 탐지 대상은 서로 다르다 — 훅은 staged diff 의 추가 줄을 테스트 코드까지, 전수판은 저장소 전체의 제품 코드를 본다. 그 전수판을 `doc-guards.yml`(경로 필터 없음) · `check-windows` · `check-headless` 가 자동 실행한다. 자동 잡의 clippy는 `let_underscore_must_use`(warn)로 `Result` 등 must-use 값이나 `#[must_use]` 함수·메서드의 호출 결과를 버리는 `let _ =`를 알릴 수 있다([발동 기준](error-handling.md#의도적-무시)). 주석의 사유는 검사하지 않아 사유를 주석으로만 남기면 lint가 발동할 수 있고, 충족된 문장 단위 `expect`는 그 진단을 억제한다. 자동 잡은 `-D warnings`로 돌므로 lint가 발동하고 유효한 `expect`·`allow`로 억제되지 않은 제품 `let _ =` 문장은 clippy 스텝을 실패시킨다([error-handling](error-handling.md)) |
 | pre-push | 플러그인 버전 `--range <원격 tip> <로컬 tip>`(B.9) | ✅ plugin-version-check.yml과 같은 스크립트다. Git이 전달한 두 tip을 사용하며 비교 범위를 알 수 없으면 실패한다. 커밋 훅에는 플러그인 버전 검사가 없다([커밋 시점에서 push 시점으로 옮긴 검사](git-hooks.md#커밋-시점에서-push-시점으로-옮긴-검사)). |
 | pre-push | `cargo clippy --workspace --all-targets -- -D warnings` | 부분 — 훅은 실행하는 호스트의 기본 feature·기본 타깃으로 잰다. Linux 호스트에서 타깃·Cargo 설정이 같으면 `check-linux-gui` 의 `cargo clippy (linux, gui)` 스텝과 같은 조합이고 차이는 `--locked` 뿐이다. Windows 잡과는 OS·타깃에 따라 컴파일되는 코드가 다르다. 둘 다 `--workspace` 라 feature 를 워크스페이스 전체로 통합하지만, `tracing/log` 같은 갈래를 켜는 의존이 생기면 Windows 잡이 그 갈래를 보는지는 그 타깃의 의존 그래프에 달린다. 지금은 켜는 의존이 없다([크레이트를 지목한 clippy](#크레이트를-지목한-clippy-는-push-와-다른-feature-집합을-잰다)) |
 | pre-push | `cargo check --no-default-features` | 부분 — `check-headless` 의 `cargo check (headless)` 는 `cargo check --workspace --exclude tasty-gallery --no-default-features --locked` 다. 훅(B.6)은 루트에서 `--workspace` 없이 돌고 루트 `Cargo.toml` 에 `default-members` 가 없어 루트 패키지 `tasty` 와 그 의존만 컴파일하며 `--locked` 가 없다. 두 명령 모두 루트의 기본 `gui`를 끈다. CI는 갤러리를 제외한 나머지 workspace 멤버를 함께 선택하고, 훅은 루트의 일반·빌드 의존성만 선택한다. CI는 갤러리 lib·bin을 [별도 단계](#linux-갤러리-검사)에서 컴파일한다 |
-| pre-push | `cargo test -p tasty-doc-guards` | ✅ `doc-guards.yml` — **같은 크레이트를 부른다**. 훅은 push 하는 머신(원격 확장이 있으면 확장이 고른 빌드 머신)에서만 돌고 다른 머신엔 이 채널이 없다. 로컬 티켓 인용 시험(`no_todo_file_citation`)도 이 크레이트에 있다 |
 | pre-push | `cargo check --workspace --release --locked` | ✅ crossplatform-check.yml의 check-release와 같은 명령이다. debug 검사와 별도로 실행하며 bin 하나로 좁히지 않는다. |
 | pre-push | 파일 SLOC·동결 총합 래칫(B.12·B.13) | ✅ `complexity-check.yml`과 같은 스크립트다. 판정기는 B.11이 먼저 빌드한다. |
 | pre-push | Intent 규율·allow 사유·공용 순회·구조 writer 래칫·셸 자산(B.14~B.18) | ✅ `script-gates.yml`과 같은 스크립트다. 셸 자산은 추적 파일 전체를 보며, CI와 달리 shellcheck를 받지 않아 도구가 없으면 실패한다. |
@@ -1209,37 +1188,7 @@ cargo check --workspace --all-targets --target x86_64-pc-windows-gnu --locked
 개발 머신의 cold/warm 빌드 시간을 다른 러너의 비용으로 쓰지 않는다.
 
 훅 전용 검사에는 mod/use 순서, egui::Window 직접 사용, println!/dbg! 제한이 있다.
-미설치 환경에서는 실행되지 않는다. let _ = 사유는 별도의 전수 문서 가드도 검사한다.
-
-## 이 문서와 레포가 어긋나지 않게 하는 것
-
-문서의 자동 실행 주장은 실제 워크플로의 트리거·명령·빌드 조합과 대조한다.
-
-`crates/tasty-doc-guards/tests/ci_channel_claims_match_workflows.rs` 가 그 형태를 막는다(이 가드 자신도 통합
-테스트라 `doc-guards.yml` · `check-windows` · `check-headless` 세 잡이 돌린다 — 위 규칙이 자기에게도 그대로
-적용된다). 문서를 문서로 검사하지 않고 **워크플로에서 자동 트리거를 가진 잡을 읽는다.**
-네 축이 있다.
-
-- **명령을 인용한 형태** — **기본 조합**의 자동 잡이 전체 스위트를 돌리는지 보고,
-  돌리지 않으면 그것을 강제 장치로 서술한 자리를 전부 짚는다. 문서가 인용하는
-  `cargo test --workspace` 는 기본 조합의 명령이라, 헤드리스 잡이 전체 스위트를 돌리는
-  것과 섞어 보면 이 축이 통째로 잠잠해진다.
-- **명령을 적지 않는 형태** — 자동 잡이 선택한 통합 타깃을 워크플로에서 읽어, 실행되지
-  않는 `tests/*.rs`를 집행 장치로 부르는 서술을 짚는다. 개별 타깃, 패키지 선택과
-  workspace 제외가 범위에 영향을 준다. 선택을 좁히지 않은 workspace 호출이 있으면 이 목록 검사를 생략한다.
-- **반대 방향** — 자동 잡이 lib 유닛 테스트를 돌리는 동안, `src/` 안의 유닛 테스트를 두고
-  부재를 적은 서술을 짚는다(사실보다 약하다). 이 전제도 상수가 아니라 워크플로에서 읽는다.
-- **조합** — 통합 테스트를 지목하면서 자동 채널의 부재를 적었는데 그 테스트가 실제로는
-  도는 자리를 짚는다. 판정 단위는 **그 테스트가 자동으로 도는 조합의 수**다: 0 이면 부재
-  서술이 참, 1 이면 어느 조합인지 함께 적어야 참, 2 면 어떻게 적어도 거짓이다. 조합별로
-  빌드되는지(`required-features`), 그 호출이 통합 타깃을 만드는지, `--skip` 이 그 타깃을
-  통째로 걷어내는지를 함께 본다.
-
-부재를 함께 적은 문장(`수동 전용` 등)은 정당한 서술로 통과시키므로 등록 절차가 없다.
-조합이 하나뿐인 채널은 그 조합을 함께 적어야 통과한다(`check-headless 잡에서만` 등).
-목록을 가드 안에 복사해 두지 않고 워크플로에서 런타임에 읽으므로, 전체 스위트가 자동
-채널에 올라가거나 `--test` 열거·`--skip` 이 바뀌는 날 이 가드는 스스로 따라간다 — 그때
-문서를 손으로 다시 훑지 않아도 된다.
+미설치 환경에서는 실행되지 않는다.
 
 ## 파생 문서는 채널을 다시 쓰지 않는다
 

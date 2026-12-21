@@ -30,8 +30,6 @@ pub(super) struct Site {
     pub(super) line: usize,
     /// 호출을 감싼 가장 안쪽 함수 이름.
     pub(super) caller: Option<String>,
-    /// 감싼 함수의 본문 시작부터 호출 앞까지(가린 소스).
-    pub(super) before: String,
 }
 
 fn product_sources() -> Vec<(PathBuf, String)> {
@@ -89,9 +87,6 @@ fn sites_in(rel: &str, src: &str, needle: &str) -> Vec<Site> {
                 rel: rel.to_string(),
                 line,
                 caller: enclosing.map(|(name, ..)| name.clone()),
-                before: enclosing
-                    .map(|(_, open, ..)| masked[*open..at].to_string())
-                    .unwrap_or_default(),
             })
         })
         .collect()

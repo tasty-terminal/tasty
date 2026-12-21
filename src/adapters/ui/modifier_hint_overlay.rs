@@ -370,7 +370,6 @@ pub(crate) fn draw_hint_popup(
     let mut ui = ui_at(ui, rect);
 
     // 내용의 불투명 배경이 테두리를 덮지 않도록 테두리를 마지막에 그린다.
-    // source_guards::modifier_hint_paint_order가 호출 순서를 검사한다.
     draw_shell(&ui, &theme, rect, alpha);
     draw_content(
         &mut ui,

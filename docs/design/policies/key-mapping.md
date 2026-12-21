@@ -262,9 +262,7 @@ surface의 입력칸(주소·이름), 설정·Preset·Plugins·종료 확인 창
   프레임 입력을 가져가기 전에 egui-winit에 넘긴다. 자체 키 처리를 가진 보조 창(설정·Preset·Plugins·종료 확인)은 다음
   그리기 전에 그 창이 egui와 자체 처리에 넘긴다. 메인 창은 App이 다음 그리기 전에 그 창의 평소 이벤트 경로로 넘겨
   egui-winit과 Tasty 단축키가 받는다.
-- 판정 순서는 소스 가드(`crates/tasty-doc-guards/src/source_guards/edit_key_judgment_order.rs`)가 호출 위치로 확인한다. egui 전용 창의 두
-  입구와 메인 창 이벤트 경로에서 판정이 egui-winit 호출보다 앞에 있는지, 보조 창이 공통 흐름
-  (`src/view/judged_event.rs`)으로만 egui에 넘기는지를 본다. 조건 분기의 실제 실행과 이 목록 밖의 창은 보지 않는다.
+- 보조 창은 공통 흐름(`src/view/judged_event.rs`)으로만 egui에 넘긴다.
   보조 창의 판정 결과 → 자체 처리 분기는 그 공통 흐름의 시험이 가짜 창으로 동작을 확인한다. 판정이 가져간 이벤트는
   창 자체 처리에 가지 않는다. 넘긴 키 이벤트가 어디에 가는지는 단계 4 결과 `WindowReceiver` 하나가 정한다(편집 판정
   `window_input::window_edit_target`과 `edit_keys::window_key_judgement`, egui 적재와 자체 처리
@@ -531,7 +529,7 @@ Tasty는 합성 키를 사용자 입력으로 처리하지 않는다. 예를 들
 
 확인한 egui-winit 0.31.1은 합성 `Pressed`를 자체적으로 버리지만 `Released`는 버리지 않는다. 따라서 합성 `Enter`가 egui의 종료 확인 버튼을 누르는 현상은 재현되지 않았다. 다만 이는 의존성의 구현 세부이며 위젯 포커스가 안전을 보장하는 것은 아니다. Tasty는 두 이벤트 모두 자기 진입부에서 차단한다.
 
-이 위치는 새 View에도 적용된다. `crates/tasty-doc-guards/tests/synthetic_key_event_guard.rs`가 검사 위치를 확인한다.
+이 위치는 새 View에도 적용된다.
 
 ### 버려도 modifier 상태가 깨지지 않는 이유
 

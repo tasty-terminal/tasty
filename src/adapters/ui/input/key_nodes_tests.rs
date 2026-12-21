@@ -295,7 +295,6 @@ fn escape_during_the_settings_latch_cancels_it() {
 }
 
 /// 래치 중 Esc 가 아닌 누름(더블탭 키인 수식키 단독 누름, engine 단축키)은 단계 11 맨 앞에서 끝나고 래치는 남는다.
-/// 더블탭·단축키 단계보다 앞이라는 순서는 `source_guards::window_key_gate_call_sites` 가 본다.
 #[test]
 fn a_key_during_the_settings_latch_ends_there_and_keeps_the_latch() {
     let (mut state, mut session) = scene();

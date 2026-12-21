@@ -41,11 +41,11 @@
 
 ## macOS 원격 HTTP viewer 하한
 
-원격 HTTP(S) viewer를 선언하는 macOS 하한은 `src/host_api/webview/macos/http.rs`의 `FIRST_MEASURED`(macOS 메이저 버전)다. 문서는 이 값을 지원 표기(`macOS 26 이상`)와 미지원 범위(`macOS 11–25`)로 여러 곳에 산문으로 적는다. `macos_http_viewer_floor_matches_the_source`가 docs 전체의 `macOS 11–N` 범위 상한을 상수보다 1 작은 값과 대조한다. 그래서 docs 안에서 `macOS 11–N` 형태는 이 미지원 범위에만 쓰고, 다른 사실(per-store proxy API가 없는 버전 등)은 "macOS 14 이전"처럼 적는다. 지원 표기와 `macOS 14–15` 같은 다른 범위는 검사하지 않으므로 하한을 바꿀 때 `git grep -nE "macOS (1[1-9]|2[0-9])"`로 함께 확인한다.
+원격 HTTP(S) viewer를 선언하는 macOS 하한은 `src/host_api/webview/macos/http.rs`의 `FIRST_MEASURED`(macOS 메이저 버전)다. 문서는 이 값을 지원 표기(`macOS 26 이상`)와 미지원 범위(`macOS 11–25`)로 여러 곳에 산문으로 적는다. 하한을 바꿀 때 `git grep -nE "macOS (1[1-9]|2[0-9])"`로 함께 확인한다.
 
 ## 상태 모델의 상태 목록
 
-[상태 모델](../concepts/state-model/index.md)은 코드의 상태 목록을 표 두 개로 옮겨 적는다. surface 문서의 활성화 단계 전이 표는 `crates/tasty-core/src/evolve/lifecycle.rs`의 `phase_transition`과 `crates/tasty-core/src/operation.rs`의 `ActivationPhase`, workspace 문서의 연결 상태 표는 `src/app/auto_attach/row_use.rs`의 `row_state_name`과 `src/runtime/engine_read.rs`의 `remote_row_state`가 실물이다. `state_model_lists_match_the_source`가 두 표를 집합으로 대조한다. 전이 하나 삭제, 단계 추가, 상태 문자열 변경, 사이드바 대응 변경을 코드와 문서 양쪽에서 바꿔 검출하는 것을 확인했다. 시험은 대상 파일 전체에서 주석과 리터럴(일반·바이트·C 문자열, 해시 개수를 맞춘 원시·바이트 원시·C 원시 문자열, 문자·바이트 문자 리터럴) 내용을 공백으로 가린 같은 길이의 사본을 만들고, 함수 선언과 범위·`ActivationPhase` 선언과 변형 이름(속성 제외)·첫 `match` 블록·괄호 깊이 0의 쉼표로 나눈 갈래·화살표를 모두 이 사본에서 찾은 뒤 문자열 값만 같은 위치의 원본에서 읽는다. 그래서 여러 줄로 나뉜 OR 패턴(`Some("a" | "b")`, `Some("a") | Some("b")`)도 모든 문자열을 읽고, 주석 속 화살표는 갈래로 읽지 않는다. 선언은 키워드(`fn`·`enum`)와 이름으로 찾고 스코프는 따지지 않으므로, 가시성·제네릭·수명 매개변수와 상관없이 같은 이름의 함수나 `ActivationPhase` enum 선언이 파일에 둘 이상이면 시험이 실패한다. 화살표 없는 갈래, `remote_row_state`의 가드 갈래·문자열 없는 패턴·`S::<이름>`이 아닌 값, `row_state_name`의 문자열 리터럴 하나가 아닌 값은 시험을 실패시킨다. 두 함수 밖이나 두 번째 `match`의 갈래는 읽지 않는다. 산문 문장에 적은 목록(`ChildState`·`SessionState`·`RetiringView`의 값)은 검사하지 않으므로 그 enum을 바꿀 때 `docs/concepts/state-model/`을 함께 검색한다.
+[상태 모델](../concepts/state-model/index.md)은 코드의 상태 목록을 표 두 개로 옮겨 적는다. surface 문서의 활성화 단계 전이 표는 `crates/tasty-core/src/evolve/lifecycle.rs`의 `phase_transition`과 `crates/tasty-core/src/operation.rs`의 `ActivationPhase`, workspace 문서의 연결 상태 표는 `src/app/auto_attach/row_use.rs`의 `row_state_name`과 `src/runtime/engine_read.rs`의 `remote_row_state`가 실물이다. 코드의 전이나 상태 문자열을 바꾸면 두 표도 함께 고친다.
 
 ## 플러그인 버전 검사의 비교 위치
 

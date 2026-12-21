@@ -72,8 +72,7 @@ const TABLE_TYPE_HOMES: &[&str] = &["crates/tasty-ipc/", "crates/tasty-host-plug
 
 const TABLE_CUSTODY_FILE: &str = "crates/tasty-ipc/src/method_meta.rs";
 
-const NAME_BLIND_TEST_ONLY_FILE: &str =
-    "crates/tasty-doc-guards/tests/filtered_guards_are_not_totally_blind.rs";
+const NAME_BLIND_TEST_ONLY_FILE: &str = "crates/tasty-doc-guards/tests/cited_coordinates_exist.rs";
 
 /// 소유 크레이트 밖을 검사하지 않는 전제인 필드 비공개 여부를 확인한다.
 #[test]

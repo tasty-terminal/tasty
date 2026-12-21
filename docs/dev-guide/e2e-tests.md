@@ -2,7 +2,6 @@
 
 `tests/e2e_tests.rs` 를 비롯한 e2e 테스트는 실 tasty 바이너리를 spawn 하여 IPC 로 조작한다. `tests/common/mod.rs` 가 공통 하네스이며 진입점이 둘이다 — 공유 인스턴스 `common::shared()`(기본)와 전용 인스턴스 `TastyInstance::spawn`(예외). 자체 검증 절차는 [self-verification.md](self-verification.md), debug 전용 IPC 는 [debug-ipc.md](debug-ipc.md).
 
-
 ## 0. 전제: 개발 번들 준비 (필수)
 
 번들을 사용하는 E2E를 실행하기 전에 `PROFILE=debug just build-plugins`로 실행 파일 옆
@@ -87,7 +86,7 @@ GUI 테스트 바이너리와 headless 데몬의 혼합을 동종 조합의 검�
 
 **공유 범위는 test binary 단위다 — `cargo test` 전체가 아니다.** `OnceLock` 은 프로세스 로컬 정적 상태이고 cargo 는 test 타겟마다 별도 프로세스를 띄우므로, 이 구조로 도달 가능한 하한은 *바이너리당 1 개*다. 이걸 "저장소 전체 1 개" 로 오해하면 인스턴스 총량을 잘못 계산하게 된다. 총량을 더 줄이려면 test binary 개수 자체를 줄여야 한다.
 
-**전용 인스턴스는 공유 인스턴스로 검증할 수 없을 때만 쓴다** — 기동할 때 정해지는 설정·환경을 다르게 줘야 하거나, 프로세스 경계나 프로세스 전체의 상태가 검증 대상이거나, 홈·창 포커스를 다른 시험과 나눌 수 없는 경우다. 아래 표는 대표 사례이고, 세는 대상의 파일별 이유와 횟수는 `tests/e2e_single_instance_guard.rs`의 `ALLOWLIST_FILES`에 있다.
+**전용 인스턴스는 공유 인스턴스로 검증할 수 없을 때만 쓴다** — 기동할 때 정해지는 설정·환경을 다르게 줘야 하거나, 프로세스 경계나 프로세스 전체의 상태가 검증 대상이거나, 홈·창 포커스를 다른 시험과 나눌 수 없는 경우다.
 
 | 예외 | 사례 | 이유 |
 |------|------|------|
@@ -111,8 +110,6 @@ GUI 테스트 바이너리와 headless 데몬의 혼합을 동종 조합의 검�
 필터한 뒤 센다.
 
 **선례**: `tests/gui_common/mod.rs` 는 `OnceLock` + `atexit` 기반 공유 인스턴스와 "테스트마다 자기 workspace" 전략을 이미 구현해 둔 참조 구현이다. 다만 그것을 쓰는 `gui_tests.rs` 는 전수 `#[ignore]` 라 `cargo test --workspace` 에서도 실행되지 않는다 — 어느 채널에도 한 번도 걸리지 않았고, 선례로 보이지도 않았다.
-
-**집행**: 이 원칙은 `tests/e2e_single_instance_guard.rs` 가 강제한다 — 통합 테스트라 **컴파일은 두 조합 모두 자동, 실행은 헤드리스 조합에서만 자동**이다(기본 조합의 전체 스위트는 자동 채널이 없다). 조합별 실태와 단서(`paths-ignore` 등)는 [ci-gates](ci-gates.md) 가 정본이고 여기 복제하지 않는다. 세 축을 본다 — ① 파일당 전용 spawn 호출 수(`tests/` 아래의 진입 파일과 `#[path]`·`mod` 로 들이는 하위 모듈을 모두 세고, 생성자를 정의하는 하네스 폴더 `tests/common`·`tests/gui_common`·`tests/webhook_common` 은 안 센다. `DEDICATED_SPAWN_MARKERS` 에 든 생성자와, 같은 홈을 여러 호스트가 쓰는 시험의 호스트 명령 `common::SharedHome::host_command()` 호출만 센다 — `spawn_with_env`·`spawn_with_restore_layout` 은 안 센다. `e2e_tests.rs` 는 같은 홈의 writer 잠금 충돌을 재현하려고 호스트 명령을 두 번 만든다. 미등록 파일은 0 회, 예외는 하위 모듈도 파일마다 `ALLOWLIST_FILES` 에 이유와 횟수로 등록), ② 인스턴스를 띄우는 test 파일 목록 고정(`EXPECTED_INSTANCE_TESTS`), ③ 바이너리 선택이 §0-1 의 한 곳을 거치는지(`BIN_SELECTION_ALLOWLIST` — **면제는 파일 통째가 아니라 횟수까지 묶는다**). ②가 필요한 이유는 파일당 spawn 을 아무리 조여도 binary 가 늘면 총량이 다시 증가하기 때문이다. 실행 중 tasty PID 개수를 세는 **동적 가드는 일부러 쓰지 않는다** — 테스트 밖에서 실행 중인 사용자 프로세스까지 세면 공유 하네스의 위반 여부를 구분할 수 없기 때문이다.
 
 ## 2. 공유 하네스 (`common::shared()`)
 
@@ -355,7 +352,6 @@ handshake/raise/read/clear/quiet 경과와 frame tag가 없는 과거 총시간�
 3. 재현: `cargo test --test e2e_tests -- --nocapture`.
 4. 결정적 차단이 깨졌으면 `TastyInstance::spawn` 의 env/config 보강.
 
-
 ### 6-1. GPU 분기
 
 renderD128·VK_ERROR_·DRI3·libEGL·tu_knl·failed to open device 같은 메시지는
@@ -416,7 +412,6 @@ TASTY_E2E_DISPLAY=:77 cargo test --locked --test e2e_tests -- --ignored --exact 
 ```
 
 `webview_resumes_page_editing_after_the_keyboard_opened_popup_closes`는 같은 X11 환경에서 실제 키를 보낸다. HTML 입력칸을 클릭해 입력·삭제를 확인한 뒤 Ctrl+Shift+P로 명령 팔레트를 연다. 팔레트에서 글자를 입력하고 Esc로 닫은 뒤 페이지에 다시 입력한다. 페이지의 입력값이 마지막 글자 하나와 정확히 일치해야 입력칸 색이 바뀐다. 격리 디스플레이와 번들 HTML 플러그인, `xdotool`이 필요하다.
-
 
 ## VTE 시뮬레이터 (`tasty-tui-simulator`)
 

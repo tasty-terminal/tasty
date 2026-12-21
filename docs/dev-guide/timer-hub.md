@@ -108,9 +108,6 @@ slack이 지난 뒤에야 후보로 추가되거나 Strict로 바뀌는 것은 �
   타이머의 드리프트"). 외부 상태에 의존하지 않으므로 과거에 고정될 수 없다.
 - 0 주기는 `TimerHub` 의 `normalize()` 가 1ns 로 올려 막는다.
 
-그래서 `crates/tasty-doc-guards/tests/timer_deadline_hygiene.rs` 도 `hub.once_at` 만 금지하고 `hub.every` 는
-건드리지 않는다.
-
 ## 대기 전략 — 왜 waker 스레드인가 (대안 B 채택)
 
 GUI는 데드라인에 맞춰 `EventLoopProxy::send_event`를 보내는 waker 스레드 하나를 쓴다.
@@ -191,8 +188,7 @@ let Some(event) = pending else { continue };
 `run_due_timers` 는 앱 허브를 비운 뒤 plugin 허브의 데드라인이 지났으면 그쪽도 pump 한다
 (`pump_plugins_if_due`). 대기가 두 허브의 `min` 이라 plugin 데드라인에 깨어난 바퀴가 그것을 안
 거두면 데드라인이 과거에 남고 다음 대기가 0 이 된다 — 루프가 다음 `Tick::Busy` 까지 헛돈다(실측:
-`PluginTick::Ping` 15 s 마다 약 1 s 동안 160 만 회). `crates/tasty-doc-guards/src/source_guards/headless_loop_reaps_both_hubs.rs`
-가 타이머 처리 경로에서 해당 함수가 호출되는지 검사한다.
+`PluginTick::Ping` 15 s 마다 약 1 s 동안 160 만 회).
 
 `Wait` 가 필요한 이유는 `Option<AppEvent>` 하나로는 "타이머만 돌린다"(계속)와
 "송신단이 사라졌다"(종료)가 구분되지 않기 때문이다 — 대기를 함수로 빼려면 그 셋이
@@ -370,10 +366,6 @@ popup 은 `Tick::WorkflowListPopup` 이다(`src/app/event_handler.rs` 의 `sync_
 `NativeMenu` · `WebviewKeyPoll` · `EguiRepaint(창)` 은 예외인데, 그건 파생이 아니라 `once_after(주기)` = **상대 지연**이라
 정의상 과거가 될 수 없기 때문이다. 새 키가 절대시각을 쓴다면 예외가 아니다.
 
-이 규칙은 `crates/tasty-doc-guards/tests/timer_deadline_hygiene.rs` 가 소스 수준에서 강제한다 — `timers.rs`
-에서 `hub.once_at` 을 직접 부르면 그 테스트가 fail 한다(채널은 [ci-gates](ci-gates.md)). 실패 지점이 단위 테스트가 닿지
-않는 **호출부 한 줄**이라 같은 클래스가 두 번 재발했기 때문이다.
-
 <a id="바닥치기는-2차-방어다--스케줄-대상-자체를-좁혀라"></a>
 
 ### 최소 지연 보정은 2차 방어다 — 스케줄 대상 자체를 좁혀라
@@ -454,7 +446,6 @@ headless 는 이벤트 하나마다 `run_due_timers` 를 부르므로 타이머�
 회차가 루프를 다시 깨운다([IPC 서버](../architecture/ipc-server.md)). 스트림 waker 도 채널에
 `StreamReady` 를 하나만 둔다.
 
-
 ## 새 주기 작업을 추가할 때
 
 1. `src/app/timers.rs` 의 `Tick` 에 키를 추가한다. gui 전용이면
@@ -465,8 +456,7 @@ headless 는 이벤트 하나마다 `run_due_timers` 를 부르므로 타이머�
 3. gui/headless 실행부 `match` 에 arm 을 추가한다. 한쪽만 도는 키면 다른 쪽 `match`
    에서 `cfg` 로 사라지므로 컴파일러가 누락을 잡아준다.
 4. `Strict` / `Lax` 를 위 기준으로 고르고, 이유를 키의 doc-comment 에 남긴다.
-5. 절대 시각(외부 상태에서 파생한 데드라인)을 등록한다면 `arm_derived` 를 통과시킨다
-   — `hub.once_at` 직접 호출은 `crates/tasty-doc-guards/tests/timer_deadline_hygiene.rs` 가 막는다. 고정
+5. 절대 시각(외부 상태에서 파생한 데드라인)을 등록한다면 `arm_derived` 를 통과시킨다. 고정
    주기(`every`)면 해당 없다(위 "`every` 는 최소 지연 보정 대상이 아니다").
 6. 기존 lazy 경로를 **보완**하는 tick 이면 그 lazy 경로를 지우지 말고, 두 경로가 같은
    함수를 부르게 한다(위 "Lax 사용 사례").

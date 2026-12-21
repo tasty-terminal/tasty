@@ -897,7 +897,7 @@ mod tests {
 
     /// `resolve`는 parked 루트에는 View 없이 닿고, 창 루트는 그 창의 MainView가 있을 때만 닿는다.
     /// 임시·철거 대기 루트와 없는 id에는 닿지 않는다. (MainView를 가진 창 갈래는 창 View가 필요해
-    /// 이 시험 밖이다. 그 갈래는 `window_key_gate_call_sites` 가드가 본문으로 고정한다.)
+    /// 이 시험 밖이다.)
     #[test]
     fn resolve_reaches_only_window_and_parked_roots() {
         let (mut reg, ids) = parked(&["p0", "p1"]);

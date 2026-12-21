@@ -4,7 +4,7 @@
 //!
 //! 이 시험들은 창(winit·GPU)을 띄우지 않고 창과 같은 판정 함수로 키를 보낸다. 판정 함수 안의 변이는 이 장면 시험이
 //! 잡는다. 창 호출부(`view::main::feed_egui_keyboard`, `keyboard::handle_keyboard_input`)가 그 함수를 거치지 않고
-//! 키를 보내는 우회는 이 시험이 잡지 못하고 소스 가드 `source_guards::window_key_gate_call_sites` 가 잡는다.
+//! 키를 보내는 우회는 이 시험이 잡지 못한다.
 
 use super::window_input_test_support::surface_marks;
 use super::*;
@@ -414,7 +414,7 @@ fn a_second_escape_before_the_draw_starts_from_its_own_node() {
 /// Given 팝업이 X 하나뿐일 때, When 창이 Esc 로 X 의 포커스를 푼 뒤 같은 프레임에 Enter 가 오면, Then 창의 터미널
 /// 게이트(`window_key_holds_terminal`)는 그 프레임 동안 닫혀 있어 Enter 가 터미널로 가지 않는다. 그 프레임을 그린
 /// 뒤에는 열린다. 판정 함수(`window_feeds_key`·`window_key_holds_terminal`)의 변이는 이 시험이 잡고, 창 호출부가
-/// 그 함수를 우회하는 변이는 `source_guards::window_key_gate_call_sites` 가 잡는다.
+/// 그 함수를 우회하는 변이는 잡지 못한다.
 #[test]
 fn a_key_after_the_window_released_the_only_popup_does_not_reach_the_terminal() {
     crate::i18n::init("en");

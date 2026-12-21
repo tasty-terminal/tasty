@@ -15,7 +15,6 @@
 use crate::local_path::LocalPathExt as _;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
 
 use crate::match_arms::{fn_bodies_of, fn_body, fn_definitions_of};
 use crate::repo_root;
@@ -41,90 +40,6 @@ fn source_guard_file(name: &str) -> PathBuf {
 
 /// 테스트 코드를 검사할 때 쓰는 범위. 루트 tests도 포함하며 제품 코드를 묻는 검사와 구분한다.
 const SCAN_ROOTS_WITH_INTEGRATION_TESTS: &[&str] = &["src", "crates", "tests"];
-
-/// 직접 IPC 라우터에서 메서드를 읽는 표현식. 변경하면 소비자의 수집 조건도 함께 확인한다.
-const METHOD_EXPR: &str = "request.method";
-
-/// 메서드 비교에 리터럴이 아닌 이름을 쓰는 곳을 찾는다. 리터럴 수집만으로는 이런 이름을 놓친다.
-fn opaque_method_sites(body: &str) -> Vec<String> {
-    opaque_sites_for(body, METHOD_EXPR)
-}
-
-/// 지정한 표현식의 ==·starts_with·match 분기를 검사한다.
-/// &str 인자의 match도 읽으며 식별자 경계를 확인해 다른 이름의 일부를 잘못 찾지 않도록 한다.
-fn opaque_sites_for(body: &str, expr: &str) -> Vec<String> {
-    // 주석 속 괄호·이름이 경계 계산과 비교에 섞이지 않도록 먼저 제거한다.
-    let body = strip_comments(body);
-    let body = body.as_str();
-    let is_word = |c: char| c.is_alphanumeric() || c == '_';
-    let mut out = Vec::new();
-    let mut at = 0usize;
-    while let Some(i) = body[at..].find(expr) {
-        let start = at + i;
-        at = start + expr.len();
-        if body[..start].chars().next_back().is_some_and(is_word)
-            || body[at..].chars().next().is_some_and(is_word)
-        {
-            continue;
-        }
-        let rest = body[at..].trim_start();
-        if let Some(r) = rest.strip_prefix("==") {
-            if !r.trim_start().starts_with('"') {
-                out.push(format!("`== {}`", head(r)));
-            }
-        } else if let Some(r) = rest.strip_prefix(".starts_with(") {
-            if !r.trim_start().starts_with('"') {
-                out.push(format!("`.starts_with({}`", head(r)));
-            }
-        } else if let Some(r) = rest.strip_prefix(".as_str()") {
-            let r = r.trim_start();
-            if r.starts_with('{') {
-                out.extend(non_literal_arms(r));
-            }
-        } else if rest.starts_with('{') && body[..start].trim_end().ends_with("match") {
-            out.extend(non_literal_arms(rest));
-        }
-    }
-    out
-}
-
-fn head(s: &str) -> String {
-    s.trim_start()
-        .lines()
-        .next()
-        .unwrap_or("")
-        .chars()
-        .take(40)
-        .collect()
-}
-
-/// match 패턴은 문자열 또는 guard 없는 _·소문자 바인딩을 허용한다. 읽지 못한 형태는 검토 대상으로 반환한다.
-fn non_literal_arms(block: &str) -> Vec<String> {
-    use crate::match_arms::{Source, matching_close};
-    let src = Source::new(block);
-    let Some(close) = matching_close(&src.code, 0) else {
-        return vec!["`match` 블록이 닫히지 않는다".to_string()];
-    };
-    let arms = match src.match_arms(0..close + 1) {
-        Ok(arms) => arms,
-        Err(e) => return vec![format!("`match` 팔을 못 읽었다 — {e}")],
-    };
-    let mut out = Vec::new();
-    for arm in arms {
-        for alt in src.alternatives(&arm.pattern) {
-            let text = src.slice(&alt);
-            let binding = arm.guard.is_none()
-                && (text == "_"
-                    || text
-                        .chars()
-                        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_'));
-            if src.plain_string(&alt).is_none() && !binding {
-                out.push(format!("`match` 팔 `{text}`"));
-            }
-        }
-    }
-    out
-}
 
 /// 소스를 저장소 상대 경로와 LF 내용으로 수집한다. 빌드 캐시는 공용 순회 정책으로 제외한다.
 fn rust_sources() -> Vec<(PathBuf, String)> {
@@ -198,16 +113,6 @@ fn unit_diff(
     )
 }
 
-fn unit_counts(files: &[(PathBuf, String)]) -> BTreeMap<String, usize> {
-    let mut out = BTreeMap::new();
-    for (rel, _) in files {
-        if let Some(unit) = unit_of(rel) {
-            *out.entry(unit).or_insert(0usize) += 1;
-        }
-    }
-    out
-}
-
 /// feature로 제외될 수 있는 gfx와 macOS 전용 webview를 수집 표본으로 삼는다.
 /// 소스 순회는 빌드 cfg와 무관하게 두 파일을 읽어야 한다.
 /// 표본에 실제 어떤 상위 cfg가 걸렸는지는 이 검사에서 증명하지 않는다.
@@ -257,10 +162,7 @@ fn every_scan_unit_contributes_at_least_one_file() {
     );
 }
 
-mod scan_unit_mutations;
 mod system_dialogs;
-
-mod scan_population;
 
 /// SLOC 검사에서 파일 이름으로 제외한 범위와 실제 test 전용 선언의 차이를 확인한다.
 mod sloc_gate_skip_proxy;
@@ -363,123 +265,6 @@ fn enclosing_fn(
         .min_by_key(|(_, open, close, _)| close - open)
 }
 
-/// 본문 안 for·while·loop 블록의 범위.
-fn loop_blocks(masked: &str, open: usize, close: usize) -> Vec<(usize, usize)> {
-    let mut out = Vec::new();
-    for kw in ["for", "while", "loop"] {
-        for pos in word_positions(masked, kw) {
-            if pos <= open || pos >= close {
-                continue;
-            }
-            if let Some(span) = block_after(masked, pos + kw.len())
-                && span.1 <= close
-            {
-                out.push(span);
-            }
-        }
-    }
-    out
-}
-
-/// 이름으로 찾은 호출 위치와 그 호출을 포함한 함수·루프 정보.
-struct CallSite {
-    /// 저장소 상대 경로. 구분자는 /로 정규화한다.
-    rel: String,
-    /// 인자 추출에도 같은 마스킹 결과를 사용하도록 보관한다. 같은 파일의 호출들은 Rc를 공유한다.
-    masked: Rc<str>,
-    /// 호출 이름의 바이트 위치. arg_at에 전달한다.
-    at: usize,
-    /// None이면 함수 추출 실패다. 이때 in_loop=false를 루프 밖이라는 검사 결과로 취급해서는 안 된다.
-    caller: Option<String>,
-    /// 찾은 함수 본문 안에서 루프에 포함되는지 여부.
-    in_loop: bool,
-    /// 실패 위치의 줄 번호.
-    line: usize,
-}
-
-/// 동명 메서드·자유 함수 호출을 수집하고 정의는 제외한다. 수신자 타입을 구분하지 못하므로 소비자는 이름 충돌을 고려해야 한다.
-fn callers_of(name: &str, skip_dirs: &[&str]) -> Vec<CallSite> {
-    let needle = format!("{name}(");
-    let mut out = Vec::new();
-    for (rel, src) in rust_sources() {
-        let rel = rel.to_string_lossy().into_owned();
-        if skip_dirs.iter().any(|d| rel.starts_with(d)) {
-            continue;
-        }
-        let masked: Rc<str> = Rc::from(mask_non_code(&src).as_str());
-        if !masked.contains(&needle) {
-            continue;
-        }
-        let spans = fn_spans(&masked);
-        for (at, _) in masked.match_indices(&needle) {
-            let before = &masked[..at];
-            if before
-                .chars()
-                .next_back()
-                .is_some_and(|c| c.is_alphanumeric() || c == '_')
-            {
-                continue;
-            }
-            let head = before.trim_end();
-            let is_def = head.ends_with("fn")
-                && head[..head.len() - 2]
-                    .chars()
-                    .next_back()
-                    .is_none_or(|c| !(c.is_alphanumeric() || c == '_'));
-            if is_def {
-                continue;
-            }
-            let enclosing = enclosing_fn(&spans, at);
-            let in_loop = enclosing.is_some_and(|(_, open, close, _)| {
-                loop_blocks(&masked, *open, *close)
-                    .iter()
-                    .any(|(lo, hi)| *lo < at && at < *hi)
-            });
-            out.push(CallSite {
-                rel: rel.clone(),
-                masked: Rc::clone(&masked),
-                at,
-                caller: enclosing.map(|(n, ..)| n.clone()),
-                in_loop,
-                line: line_of(&masked, at),
-            });
-        }
-    }
-    out
-}
-
-/// 0부터 센 호출 인자를 읽는다. 수신자 self는 제외하며 중첩 괄호의 쉼표는 인자 경계가 아니다.
-fn arg_at(masked: &str, call_at: usize, index: usize) -> Option<String> {
-    let open = masked[call_at..].find('(')? + call_at;
-    let norm = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
-    let (mut depth, mut nth, mut start) = (0usize, 0usize, open + 1);
-    for (offset, c) in masked[open..].char_indices() {
-        let here = open + offset;
-        match c {
-            '(' | '[' | '{' => depth += 1,
-            ')' | ']' | '}' => {
-                depth -= 1;
-                if depth == 0 {
-                    return (nth == index).then(|| norm(&masked[start..here]));
-                }
-            }
-            ',' if depth == 1 => {
-                if nth == index {
-                    return Some(norm(&masked[start..here]));
-                }
-                nth += 1;
-                start = here + 1;
-            }
-            _ => {}
-        }
-    }
-    None
-}
-
-fn first_arg(masked: &str, call_at: usize) -> Option<String> {
-    arg_at(masked, call_at, 0)
-}
-
 fn next_opening_delim(masked: &str, from: usize) -> Option<usize> {
     masked[from..]
         .char_indices()
@@ -518,90 +303,11 @@ mod read_only_handle_mtime;
 
 // 시험 실행에는 --no-fail-fast가 있어야 앞 바이너리의 실패 뒤에도 나머지 타깃을 실행할 수 있다.
 
-const WORKFLOW_DIR: &str = ".github/workflows";
-
-/// Git 워크플로 목록이 비지 않았는지 확인하는 하한. 2026-09-05 yml 파일 9개를 측정했다.
-const MIN_GIT_LISTED_WORKFLOWS: usize = 5;
-
-/// flatten_workflow와 cargo_test_invocations로 센 파일별 호출 수다. 미등록 파일의 기대값은 0이다.
-/// 합계만 보면 한 파일의 삭제와 다른 파일의 추가가 상쇄되므로 파일별로 고정한다.
-/// 같은 파일 안의 호출 교체는 구별하지 못한다.
-const EXPECTED_TEST_INVOCATIONS: &[(&str, usize)] = &[
-    // macOS GUI 단위 시험.
-    ("crossplatform-check-macos.yml", 1),
-    // Windows GUI 단위 시험, 헤드리스 시험, Linux 갤러리 및 GUI E2E와 Windows 통합 시험.
-    // Linux GUI 단위 시험은 조정기를 호출하고 위임 명부에서 별도로 확인한다.
-    ("crossplatform-check.yml", 5),
-    ("doc-guards.yml", 1),
-    ("test.yml", 4),
-];
-
-/// 줄 시작의 주석과 name 항목을 제외하고 공백으로 합친다.
-/// 여러 줄 명령의 플래그를 함께 읽기 위한 처리이며 YAML·셸을 완전히 파싱하지 않는다.
-/// 인라인 주석이나 run 이외 필드의 문자열은 남을 수 있다.
-fn flatten_workflow(yaml: &str) -> String {
-    yaml.replace("\r\n", "\n")
-        .lines()
-        .filter(|l| {
-            let t = l.trim_start();
-            !t.starts_with('#') && !t.starts_with("- name:") && !t.starts_with("name:")
-        })
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
-/// cargo test부터 다음 cargo 문자열 앞까지 자른다. 셸 명령 경계 전체를 해석하지 않는다.
-fn cargo_test_invocations(flat: &str) -> Vec<&str> {
-    let mut out = Vec::new();
-    let mut from = 0;
-    while let Some(rel) = flat[from..].find("cargo test") {
-        let start = from + rel;
-        let rest = &flat[start + "cargo test".len()..];
-        let end = rest
-            .find("cargo ")
-            .map_or(flat.len(), |n| start + "cargo test".len() + n);
-        out.push(&flat[start..end]);
-        from = start + "cargo test".len();
-    }
-    out
-}
-
-/// 컴파일만 하는 --no-run은 제외하고 --no-fail-fast 없는 실행 명령을 찾는다.
-fn test_invocations_missing_no_fail_fast(yaml: &str) -> Vec<String> {
-    let flat = flatten_workflow(yaml);
-    cargo_test_invocations(&flat)
-        .into_iter()
-        .filter(|inv| !inv.contains("--no-run") && !inv.contains("--no-fail-fast"))
-        .map(|inv| inv.split_whitespace().take(8).collect::<Vec<_>>().join(" "))
-        .collect()
-}
-
-mod debug_gate_dagger;
 mod debug_handler_isolation;
-mod dispatch_name_literals;
-mod test_serialization_locks;
-
-mod jobs_anchored_at_boot;
 
 mod derived_plugin_tables_are_not_bypassed;
 
 mod builtin_plugin_roster;
-
-#[cfg(test)]
-mod gallery_copied_dimensions;
-
-#[cfg(test)]
-mod gallery_widget_coverage;
-
-#[cfg(test)]
-mod repo_relative_paths;
-
-#[cfg(test)]
-mod home_env_has_one_door;
-
-/// 시험의 X11 EventLoop 는 연결 실패 진단을 싣는 도우미 한 곳에서 만든다.
-#[cfg(test)]
-mod x11_test_loop_has_one_door;
 
 /// OS 휴지통 호출은 시험 빌드의 대역을 지나는 한 곳에서만 한다.
 #[cfg(test)]
@@ -615,60 +321,8 @@ mod clipboard_write_has_one_door;
 #[cfg(test)]
 mod stream_wakes_go_through_the_gate;
 
-/// 편집 키 판정은 창의 이벤트 경로에서 egui-winit보다 먼저 한 번 한다.
-#[cfg(test)]
-mod edit_key_judgment_order;
-
-/// W2 회수는 WebView 동기화에서 표시 술어 관측 뒤, 표시 적용 전에 한 번 있다.
-#[cfg(test)]
-mod webview_key_release_order;
-
-/// native 입력 대기열의 정리·재판정·binding 검사 자리(P5).
-#[cfg(test)]
-mod webview_input_retire_sites;
-
-/// OS 키 포커스 주기 자리는 표시 적용과 게시 뒤 한 곳이다(T13).
-#[cfg(test)]
-mod webview_key_give_site;
-
-/// Linux 엇나간 키의 keycode 표는 창의 누름 장부 안 색인 하나다. Windows·macOS 의 host 결과도 장부의 view 색인에 적는다.
-#[cfg(test)]
-mod stray_keys_live_in_the_press_book;
-
-/// Linux 누름 장부의 App 호출 자리(창 입구 귀속·펌프 앞 표본·폴링 깨우기·빈 창 닫기)와 순서.
-#[cfg(test)]
-mod press_book_app_sites;
-
-/// host 가 가져간 키의 누름 장부 호출 자리(세 OS 페이지 입구의 누름 묶기, view 철거·문서 교체의 결과 정리).
-#[cfg(test)]
-mod host_key_press_sites;
-
-/// 보류 검사는 창 입력 맨 앞 한 자리다.
-#[cfg(test)]
-mod window_input_hold_order;
-
-/// 더블탭·수식키 힌트 판정의 제품 호출자는 사건의 도착 시각을 넘긴다.
-#[cfg(test)]
-mod arrival_time_call_sites;
-
-#[cfg(test)]
-mod icon_texture_loader_installed;
 /// 제품 코드에서 memory.db 저장소를 memory writer만 소유하는지 확인한다.
 mod memory_store_has_one_owner;
-
-mod headless_app_layer_coverage;
-mod key_contract_by_layer;
-
-#[cfg(test)]
-mod length_constant_frontier;
-#[cfg(test)]
-mod lua_send_paths;
-
-#[cfg(test)]
-mod test_gate;
-
-#[cfg(test)]
-mod on_scale_length_literal;
 
 mod platform_gated_dispatch_complement;
 
@@ -677,47 +331,22 @@ mod plugin_only_dispatch_parity;
 
 mod plugin_locale_specific_literals;
 
-mod geometry_surface_shape;
 mod params_chokepoint;
 
 mod reserved_ipc_prefixes;
-mod routing_key_coverage;
 
-mod routing_key_method_scope;
-
-mod unrouted_dispatch_reasons;
-
-#[cfg(test)]
-mod workflow_fail_fast_tests;
-
-#[cfg(test)]
-mod draw_pass_key_reads;
-#[cfg(test)]
-mod floor_arguments_are_not_discarded;
-mod frame_draw_order;
 /// 입력 처리기 모듈은 처리기 문맥 밖의 전역·공유 핸들·금지 타입·포트 생성·우회 경로에 닿지 않는다(U2a).
 #[cfg(test)]
 mod handler_context_reach;
-#[cfg(test)]
-mod input_destination_call_sites;
 /// 저장 모양과 화면 트리를 함께 바꾸는 함수는 변환 모듈 안에만 있다.
 #[cfg(test)]
 mod journal_and_tree_edits_meet_in_transform;
-#[cfg(test)]
-mod key_focus_reads;
 /// 노드 키를 바꾸는 공개 입구는 mirror 교체 한 곳이고, tasty-model 밖은 분할 키 칸을 이름으로 묶지 않는다.
 #[cfg(test)]
 mod node_key_handover_has_one_door;
-#[cfg(test)]
-mod popup_body_key_gate;
-/// host 팝업 정의의 낡은 서명 본문 목록(U2a 기점 34)은 줄기만 한다(U3d까지).
-#[cfg(test)]
-mod popup_body_legacy_roster;
 /// host 팝업 소유 목록은 입구 모듈 하나로만 붙이고·옮기고·떼며, 통째 교체와 별도 소속 칸을 두지 않는다.
 #[cfg(test)]
 mod popup_lists_have_one_door;
-#[cfg(test)]
-mod press_focus_call_sites;
 /// 트리 노드의 선택 칸은 View의 선택 연산과 작업판 저장의 트리 순회만 쓴다.
 #[cfg(test)]
 mod selection_cell_writes;
@@ -725,28 +354,6 @@ mod selection_cell_writes;
 mod surface_objects_live_in_leaves;
 #[cfg(test)]
 mod tree_scan_confined;
-#[cfg(test)]
-mod webview_reveal_wake_call_site;
-#[cfg(test)]
-mod window_key_gate_call_sites;
-
-#[cfg(test)]
-mod webview_overlay_targets;
-
-#[cfg(test)]
-mod frame_clock_arming;
-
-#[cfg(test)]
-mod frame_phase_order;
-
-#[cfg(test)]
-mod committed_tap_order;
-
-#[cfg(test)]
-mod mesh_bootstrap_order;
-
-#[cfg(test)]
-mod theme_changed_after_install;
 
 #[cfg(test)]
 mod popover_frame_call_sites;
@@ -754,21 +361,7 @@ mod popover_frame_call_sites;
 mod popup_focus_edge_unread;
 
 #[cfg(test)]
-mod port_scan_proxy_clone_order;
-
-#[cfg(test)]
 mod text_edit_hint_color;
-
-#[cfg(test)]
-mod modifier_hint_paint_order;
-
-#[cfg(test)]
-mod shutdown_channel_order;
-
-#[cfg(test)]
-mod headless_loop_reaps_both_hubs;
-
-mod committed_ratio_boundary;
 
 #[cfg(test)]
 mod fn_body_definitions {

@@ -74,7 +74,7 @@ rebase까지 끝난 이 커밋이 `develop`에 반영할 커밋이다. 이 커�
 
 ## 버전
 
-- 본체 버전은 `develop`의 버전 커밋에서 올린다. `release`와 `main`은 그 커밋으로 fast-forward하므로 세 브랜치의 버전은 따로 맞출 것이 없다. 두 README 배지와 `Cargo.toml`은 같은 커밋에서 바뀌므로 어느 브랜치에서든 `readme_badge_parity`가 통과한다.
+- 본체 버전은 `develop`의 버전 커밋에서 올린다. `release`와 `main`은 그 커밋으로 fast-forward하므로 세 브랜치의 버전은 따로 맞출 것이 없다.
 - 플러그인 patch 버전은 `develop`에 반영할 때 올린다.
 
 ## CI

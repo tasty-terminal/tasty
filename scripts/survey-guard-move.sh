@@ -110,10 +110,6 @@ $NEAR
 "
 done <<< "$(grep -rln -- "$BASENAME" "${EXCL[@]}" . 2>/dev/null || true)"
 emit "$OTHERS" "파일명 언급 주변에서 등록된 실행 경로 표지를 찾지 못했다."
-echo
-echo "    자동 실행 설명은 다음 검사도 실행해 확인해라:"
-echo "      cargo test -p tasty-doc-guards --test ci_channel_claims_match_workflows"
-echo "      검사가 지원하는 설명 형식과 실제 workflow를 함께 확인해라."
 
 section "M-a 목적지 경로를 읽을 수 있는 검사 후보"
 cmd "grep -rln '\"$TO_ROOT\"' <뿌리 목록 상수를 가진 타깃>"
@@ -152,8 +148,7 @@ TOTAL_N="$(printf '%s' "$TOTALS" | grep -c . || true)"
 echo "    총수 하한 상수 $TOTAL_N 개 (전부 출력하지 않는다. 전체 범위도 달라지면 따로 확인해라)"
 echo
 echo "    수집 디렉터리가 같아도 개별 하한의 유무에 따라 결과가 다를 수 있다."
-echo "      no_unserialized_env_mutation과 no_unshared_fixed_temp_path처럼 SCAN_ROOTS가"
-echo "      같은 검사도(src·crates·tests) 디렉터리별 하한을 각각 확인해라."
+echo "      SCAN_ROOTS가 같은 검사도(src·crates·tests) 디렉터리별 하한을 각각 확인해라."
 
 section "M-b 이동한 파일의 내용이 새 검사 대상이 되는지 확인"
 if command -v python3 >/dev/null 2>&1; then

@@ -1,5 +1,5 @@
 //! 전체화면 무대 상태와 닫기 후 처리를 검사한다.
-//! GPU 렌더 순서는 여기서 실행하지 않으며 별도의 fullscreen_stage_render_gate가 소스를 검사한다.
+//! GPU 렌더 순서는 여기서 실행하지 않는다.
 
 use super::tests::test_state;
 use crate::adapters::ui::draw_popups;

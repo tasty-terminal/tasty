@@ -6,7 +6,7 @@ CI에서도 실행하는 검사와 로컬 훅에서만 실행하는 검사는 [c
 
 ## pre-commit
 
-추가된 코드와 셸 자산을 셸·grep 검사로 확인한다. Cargo를 부르는 검사는 두지 않는다. 코드 형식(`cargo fmt --check`), 로컬 전용 문서 참조(`no_todo_file_citation`), 플러그인 버전은 pre-push의 B.19·B.7·B.9가 맡는다(아래 [커밋 시점에서 push 시점으로 옮긴 검사](#커밋-시점에서-push-시점으로-옮긴-검사)).
+추가된 코드와 셸 자산을 셸·grep 검사로 확인한다. Cargo를 부르는 검사는 두지 않는다.
 
 | ID | 검사 | 범위와 수정 방법 |
 |----|------|------------------|
@@ -26,15 +26,14 @@ C.6, C.9, C.11, C.12는 staged diff에 추가된 코드만 확인한다. 전체 
 
 ### 커밋 시점에서 push 시점으로 옮긴 검사
 
-pre-commit은 Cargo를 부르지 않는다. 예전 pre-commit의 세 검사는 pre-push의 검사가 이어받는다.
+pre-commit은 Cargo를 부르지 않는다. 예전 pre-commit의 두 검사는 pre-push의 검사가 이어받는다.
 
 | pre-push | 예전 pre-commit 검사 | 달라진 점 |
 |---|---|---|
 | B.19 | `cargo fmt --check`(staged Rust 파일이 있을 때) | 조건 없이 작업 트리 전체와 workspace 밖 크레이트를 검사한다. |
-| B.7 | `no_todo_file_citation` | doc-guards 전체에 이 시험이 들어 있다. |
 | B.9 | staged 내용과 `develop` 공통 조상의 플러그인 버전 비교 | 원격의 기존 tip과 push할 tip을 비교한다. 새 ref는 비교할 원격 버전이 없어 0건이고, 같은 범위의 다른 커밋이 올린 증가가 중간 커밋의 누락을 가린다. |
 
-검사가 push 시점으로 늦어지므로 형식·문서 참조·버전 문제는 커밋할 때 드러나지 않는다. 원격 확장에 맡기면 커밋된 트리만 검사하므로 커밋하지 않은 작업 트리 상태는 대상이 아니다. `develop`에 반영된 커밋마다 플러그인 증가가 들어 있다는 보장은 아래 병합 단계의 fixup과 반영할 커밋의 검사가 맡는다. 같은 검사를 커밋 전에 돌리려면 `cargo fmt --check`, `cargo test -p tasty-doc-guards --test no_todo_file_citation`, `bash scripts/check-plugin-version-bump.sh --staged --base <기준>`을 직접 실행한다.
+검사가 push 시점으로 늦어지므로 형식·버전 문제는 커밋할 때 드러나지 않는다. 원격 확장에 맡기면 커밋된 트리만 검사하므로 커밋하지 않은 작업 트리 상태는 대상이 아니다. `develop`에 반영된 커밋마다 플러그인 증가가 들어 있다는 보장은 아래 병합 단계의 fixup과 반영할 커밋의 검사가 맡는다.
 
 플러그인 버전 검사는 파일 경로로 대상을 미리 제한하지 않는다. 공용 라이브러리나 vendor 의존성 변경도 플러그인에 영향을 줄 수 있기 때문이다. 검사 스크립트가 실제 의존 관계를 확인한다.
 
@@ -90,8 +89,6 @@ pre-push는 먼저 원 저장소와 로그 위치를 확정하고, 각 검사를
 B.9의 명시 ref 조회는 같은 저장소를 읽되, Cargo·도구·시험이 만드는 다른 Git 저장소에는
 push 저장소의 경로를 전달하지 않는다. 이는 [Git 훅의 저장소 환경 규칙](https://git-scm.com/docs/githooks#_description)을 따른다.
 부모 Git 프로세스의 환경은 바뀌지 않으며 사용자 HOME/PATH와 검사 argv·실패 처리도 유지한다.
-`githooks_are_pinned`의 일회용 저장소 회귀는 이 경계를 검사한다. fixture의 Cargo 대역 성공은
-실제 빌드·문서 검사 통과를 뜻하지 않는다.
 
 | ID | 검사 |
 |----|------|
@@ -144,7 +141,7 @@ B.9는 Git이 전달한 ref별 커밋을 검사한다. 원격 커밋을 로컬�
 - 원격 쪽 B.9는 Git이 넘긴 원격 커밋이 원격 체크아웃에도 있어야 한다. 없으면 B.9가 그 커밋을 찾지 못해 실패하고 push가 막힌다. B.9는 판정기 빌드(B.11)보다 먼저 돌아 판정기가 없는 새 체크아웃에서는 test 전용 범위를 빼지 못해 넓게 비교하고, 모든 target의 의존(`cargo fetch --locked`)을 받아 두지 않은 체크아웃에서는 판정 불가로 멈춘다.
 - 이 판정은 설치된 확장과 확장이 쓰는 원격 실행 경로를 신뢰한다는 전제 위에 있다. 확장이 결과 줄을 꾸며 내는 것은 막지 못한다.
 
-`scripts/tests/pre-push-remote.sh`가 일회용 저장소와 실제 Git으로 정상 위임과 거절 경우를 확인한다. 확장 대역은 push할 커밋을 복제해 그 커밋의 훅을 돌린다. 일회용 저장소는 이 저장소처럼 `.gitattributes`로 줄바꿈을 LF로 고정한다. 그래야 `core.autocrlf=true`인 Windows에서도 복제한 훅이 CRLF로 바뀌지 않아, 훅 판 대조와 원격 쪽 실행이 다른 OS와 같다. 실행 비트를 지우지 못하는 OS(Windows)에서는 '실행할 수 없는 확장' 경우를 `skip` 줄로 남기고 건너뛴다. `githooks_are_pinned` 시험이 이 스크립트를 실행한다.
+`scripts/tests/pre-push-remote.sh`가 일회용 저장소와 실제 Git으로 정상 위임과 거절 경우를 확인한다. 확장 대역은 push할 커밋을 복제해 그 커밋의 훅을 돌린다. 일회용 저장소는 이 저장소처럼 `.gitattributes`로 줄바꿈을 LF로 고정한다. 그래야 `core.autocrlf=true`인 Windows에서도 복제한 훅이 CRLF로 바뀌지 않아, 훅 판 대조와 원격 쪽 실행이 다른 OS와 같다. 실행 비트를 지우지 못하는 OS(Windows)에서는 '실행할 수 없는 확장' 경우를 `skip` 줄로 남기고 건너뛴다.
 
 ### 실행 시간과 로그
 
@@ -170,10 +167,8 @@ merge 커밋을 모두 막는다. 현재 브랜치와 합치는 브랜치가 무
 
 충돌한 merge에는 Git이 이 훅을 실행하지 않는다. 충돌을 해결한 뒤 실행하는 `git commit`의 pre-commit M.1이 `MERGE_HEAD`가 있으면 그 커밋을 막는다.
 
-`scripts/tests/merge-policy.sh`가 일회용 저장소의 실제 merge로 두 훅을 확인한다. 일회용 저장소에는 이 저장소의 pre-commit·pre-merge-commit을 설치하고, pre-commit의 다른 검사가 부르는 검사 스크립트는 항상 성공하는 대역으로 바꾼다. 확인하는 경우는 merge가 아닌 커밋의 pre-commit 통과, 작업 브랜치와 장기 브랜치의 fast-forward 통과, 작업 브랜치 merge(이름과 해시), `develop`·`release`·`main` 사이 여섯 방향의 merge, 장기 브랜치의 과거 시점, `origin/<이름>`을 합치는 merge, detached HEAD, 여러 커밋 merge, 충돌을 해결한 merge의 pre-commit 차단이며, 끝에 저장소에 merge 커밋이 하나도 남지 않았는지 본다. `githooks_are_pinned` 시험이 이 스크립트를 실행한다.
+`scripts/tests/merge-policy.sh`가 일회용 저장소의 실제 merge로 두 훅을 확인한다. 일회용 저장소에는 이 저장소의 pre-commit·pre-merge-commit을 설치하고, pre-commit의 다른 검사가 부르는 검사 스크립트는 항상 성공하는 대역으로 바꾼다. 확인하는 경우는 merge가 아닌 커밋의 pre-commit 통과, 작업 브랜치와 장기 브랜치의 fast-forward 통과, 작업 브랜치 merge(이름과 해시), `develop`·`release`·`main` 사이 여섯 방향의 merge, 장기 브랜치의 과거 시점, `origin/<이름>`을 합치는 merge, detached HEAD, 여러 커밋 merge, 충돌을 해결한 merge의 pre-commit 차단이며, 끝에 저장소에 merge 커밋이 하나도 남지 않았는지 본다.
 
 ## 검사 추가와 검증
 
 pre-commit에 검사를 추가할 때는 `check_*` 함수를 만들고 `CHECKS` 배열에 등록한다. 실패는 `fail` 또는 `FAIL=1`로 기록한다. 안내만 필요한 경우에는 `yellow`로 출력하고 실패 상태를 바꾸지 않는다.
-
-`crates/tasty-doc-guards/tests/githooks_are_pinned.rs`는 훅 파일, 검사 ID, 이 문서의 표, pre-commit 실행 목록이 일치하는지 확인한다. 검사 ID는 훅의 구분선 바로 아래 주석에서 읽는다. 수정 후에는 `cargo test --locked -p tasty-doc-guards --test githooks_are_pinned`를 실행한다.

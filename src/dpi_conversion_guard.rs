@@ -1,6 +1,5 @@
 //! DPI 배율 식별자와 곱셈·나눗셈이 붙은 수동 변환을 찾아 타입 API 사용을 요구한다.
 //! PhysicalPx/LogicalPx는 단위 혼합을 막지만 변환 누락 자체는 막지 못한다.
-//! 처음부터 타입 없는 길이 상수는 length_constant_frontier에서 따로 검사한다.
 //! 자동 실행 경로는 docs/dev-guide/ci-gates.md에 있다.
 //!
 //! src와 crates를 순회하고, 주석·리터럴을 마스킹한 뒤 줄별로 판정한다.

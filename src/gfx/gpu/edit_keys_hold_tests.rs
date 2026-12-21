@@ -509,15 +509,14 @@ fn a_key_with_no_pending_input_runs_now() {
 }
 
 /// The App plugin step sits after the front check, so a plugin shortcut with nothing waiting runs
-/// at once (its waiting counterpart is the front check order, `press_focus_call_sites`).
+/// at once.
 #[test]
 fn a_plugin_shortcut_with_no_pending_input_runs_now() {
     let mut state = EditKeyState::<Ev>::default();
     assert!(!front(&mut state, &press("p"), &[], false));
 }
 
-/// A separate window with nothing waiting runs a key at once (its waiting counterpart is the entry
-/// order, `press_focus_call_sites`).
+/// A separate window with nothing waiting runs a key at once.
 #[test]
 fn a_separate_window_key_with_no_pending_input_runs_now() {
     let mut state = EditKeyState::<Ev>::default();

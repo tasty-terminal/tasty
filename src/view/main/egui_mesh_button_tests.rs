@@ -1,6 +1,6 @@
 //! 창 버튼 사건의 mesh 판정과 전달. 창(`MainView::forward_mesh_button`)과 같은 [`route_mesh_button`]을 창의
 //! 호출 순서대로 불러, 로컬·attach 입력 큐에 들어간 사건을 잰다. 창 호출부의 순서와 모양은
-//! `source_guards::input_destination_call_sites`가 고정한다.
+//! 이 시험 밖이다.
 
 use std::collections::HashMap;
 

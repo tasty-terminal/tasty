@@ -21,7 +21,7 @@ pub use owned_root::{owned_root, private_port_dir};
 
 use std::time::Duration;
 
-/// 제품의 로그 환경변수와 일치하는지 harness_log_env에서 확인한다.
+/// 하네스가 읽는 로그 환경변수 이름. 제품의 값과 같아야 한다.
 pub const LOG_ENV: &str = "TASTY_LOG";
 
 /// 기본 필터와 추가 필터가 같은 리터럴을 쓰도록 매크로로 공유한다.
@@ -142,7 +142,6 @@ pub enum DaemonKind {
 }
 
 /// 알려진 스위트만 헤드리스 override를 허용한다. 미등록 스위트는 같은 빌드 조합을 유지한다.
-/// 목록은 e2e_single_instance_guard의 인스턴스 스위트 목록과 대조한다.
 const HEADLESS_OK_SUITES: &[&str] = &[
     "attach_attention_loopback",
     "attach_convert_cwd_loopback",
@@ -204,7 +203,7 @@ pub const SPAWN_SHELL_TIMEOUT: Duration = Duration::from_secs(20);
 /// })
 /// ```
 ///
-/// 타입 단위 시험은 재진입 차단·성공 해제를 확인한다. spawn_latch_precedes_the_spawn은 배치 순서를 확인한다.
+/// 타입 단위 시험은 재진입 차단·성공 해제를 확인한다.
 /// shared_instance_harness의 부팅 차단 시험은 common 하네스의 실제 효과를 확인하며 GUI 하네스까지 검증하지는 않는다.
 pub struct SpawnOnceLatch {
     failed: std::sync::atomic::AtomicBool,

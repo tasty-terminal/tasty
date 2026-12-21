@@ -152,7 +152,7 @@ fn not_before_next_period(at: Instant, now: Instant, period: Duration) -> Instan
 }
 
 /// 외부 상태에서 만든 절대시각은 이 함수를 통해 등록한다.
-/// 상태 갱신이 멈춰도 지난 시각을 반복 등록하지 않게 한다. timer_deadline_hygiene가 호출 경로를 검사한다.
+/// 상태 갱신이 멈춰도 지난 시각을 반복 등록하지 않게 한다.
 #[cfg(feature = "gui")]
 fn arm_derived(
     hub: &mut TimerHub<Tick>,

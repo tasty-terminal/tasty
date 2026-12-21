@@ -1490,7 +1490,6 @@ fn a_new_window_whose_first_workspace_fails_is_refused_and_the_app_keeps_running
 }
 
 /// 창 생성이 필요해 GUI 조합에서만 컴파일한다. headless에는 창 생성 핸들러와 window.list가 없다.
-/// 헤드리스 CI의 제외 이름 일치는 headless_skip_names_are_exact 검사에서 확인한다.
 #[cfg(feature = "gui")]
 #[test]
 fn multi_window_owner_routing() {

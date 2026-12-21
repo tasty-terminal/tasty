@@ -68,11 +68,9 @@ OS 호출은 `tasty-platform` 크레이트에 둬 본체 타입에 직접 의존
 
 ## 워크스페이스 크레이트 (65)
 
-아래 목록은 낮은 계층부터 나열한다. 의존은 상위에서 하위로 향하며 순환을 허용하지 않는다. `architecture_layer_order_holds`가 매니페스트 의존과 순서를 대조한다. 크레이트 소속은 각 절 첫 문단에서 백틱 이름으로 시작하는 항목을 읽는다. 순서와 다른 의존을 발견하면 실제 의존과 문서의 계층 순서를 함께 확인한다.
+아래 목록은 낮은 계층부터 나열한다. 의존은 상위에서 하위로 향하며 순환을 허용하지 않는다. 크레이트 소속은 각 절 첫 문단에서 백틱 이름으로 시작하는 항목을 읽는다. 순서와 다른 의존을 발견하면 실제 의존과 문서의 계층 순서를 함께 확인한다.
 
 도메인-IO의 예외는 `tasty-remote → tasty-ipc` 한 건이다.
-
-`architecture_crate_list_complete`가 `crates/*/`의 전체 이름과 개수를 비교한다. `doc-guards.yml`이 경로 필터 없이 develop·release·main push·PR에서 두 검사를 실행하며, 크레이트를 추가할 때는 push 전에 직접 확인한다([CI 가이드](../dev-guide/ci-gates.md)).
 
 ### type-\* / primitive (leaf)
 `tasty-type-attach`(연결 대상과 작업 주체) · `tasty-type-geometry`(길이·도형 타입: LogicalPx·PhysicalPx·Rect, 의존 없음) · `tasty-type-appearance`(색·테마 스키마·ToastKind. 그리기와 이벤트 처리에서 같은 타입 사용. egui 변환은 egui-compat, → type-geometry) · `tasty-design-tokens`(DTCG 디자인 토큰 사본·코드 생성, → type-geometry/utils) · `tasty-utils`(경로 등 공용 함수, 저장소별 전담 writer가 공유하는 접수·묶음·완료·종료 실행기 `batch_writer`) · `tasty-cell-width`(렌더러·선택·링크가 공유하는 코드포인트별 셀 폭, 의존 없음) · `tasty-ansi`(CSI·OSC 제거 정규식. terminal의 strip-ansi와 output 파서가 공유, → regex, docs/architecture/index.md) · `tasty-timer`(주기 작업을 키로 등록하고 drain_due로 실행. 다음 기한까지 기다리는 waker 스레드 1개, → utils) · `tasty-font-assets`(번들 D2Coding 글꼴 바이트. 글꼴 레지스트리·egui 테마·플러그인이 공유, 의존 없음) · `tasty-shm`(공유 메모리와 FD/HANDLE 전달. POSIX shm·SCM_RIGHTS·Windows DuplicateHandle, workspace 및 외부 의존 없음)
@@ -116,7 +114,6 @@ CoreState의 로컬 트리는 `local_workspaces`, 원격 mirror 트리는 `mirro
 닫기 이행 경로는 확정 tombstone과 cleanup outbox를 기록한 뒤 정확한 옛 kind/Pty owner를 engine의 operation에 보관한다. 자원 생성의 activation claim과 종료 의무의 obligation claim은 별개이며, cleanup은 실제 회수 증거 없이 성공으로 바뀌지 않는다. 메모리 scope·관측·점유·shell hint 정리는 Engine 실행 경계가 맡고, View의 선택·화면 cache 정리와 구별한다. host/lifecycle 큐도 EngineRuntime 소유다. 앱 전역 plugin 통지는 AppState의 값 큐에 남으며 View가 없는 engine의 필수 통지와 bound retirement가 끝나기 전에 owner를 놓지 않는다. 일반 close와 Remote 구조 effect도 이 회수 경계를 사용한다. 사용자 undo는 보존된 payload에서 새 activation을 준비하고 확정 후 공개한다.
 
 App의 저장 타이머와 종료 요청은 worker에 활성 surface의 불변 capture를 제출한다. 구조는 이미 확정 journal 원본에 있으므로 legacy layout JSON을 현재 트리로 다시 덮어쓰지 않는다. lazy leaf는 기존 data·creation seed 참조를 유지한다. capture의 content sequence는 activation과 별도로 영속 예약하며, command 기록에는 본문 해시만 남기고 내용은 BLOB에 저장한다. 사용자 닫기 undo는 snapshot 자체와 참조한 payload 목록을 함께 pin한다. 완료된 operation의 역사 참조와 현재 undo/pending cleanup의 live 참조는 구별한다. retention anchor와 reader pin이 보존할 이력·payload를 제한하고 GC는 참조가 풀린 자료만 회수한다. 보존해야 할 명령·효과 증거를 임의로 모두 삭제하는 정책은 아니다.
-
 
 공통 `ViewState`는 focus·modifiers·dirty/repaint·닫기 요청과 View 수명 식별자를 가지며 OS 창·GPU는 ViewBase 자원이다. 구조 생성의 사용자 선택 continuation은 원래 View 수명과 선택 세대가 유지될 때만 적용하고 저장/replay 대상에는 넣지 않는다. View 이벤트 문맥에는 engine 수명 owner 전체 대신 실행에 필요한 대여를 전달한다. 구조 변경은 journal에 요청하고 View의 선택 후처리는 원 View와 선택 세대를 확인한 확정 결과에서 수행한다.
 

@@ -123,7 +123,6 @@ impl MainView {
         self.state.reconcile_presentation(engine);
         // 열기 요청은 prepare_surface_frame 전에 소비해야 한다. egui가 이번 프레임에 만든
         // 요청이 다음 프레임까지 남아 키·마우스 차단과 Escape 취소에 사용되기 때문이다.
-        // 순서 검증: crates/tasty-doc-guards/tests/fullscreen_stage_render_gate.rs.
         self.dispatch_pending_modal_opens();
 
         // 렌더링 전에 무대 진입으로 중단된 드래그와 IME 조합을 정리한다.

@@ -1408,7 +1408,7 @@ mod tests {
     /// 비우는 영역(`MeshShapes::composed` → `composited_bodies`)과 합성이 그리는 잘림 영역(`MeshShapes::placed`,
     /// 합성이 배치를 다시 쓰는 캐시 포함)이 그 캐시 하나에서 나와 각 프레임 같다. 첫 프레임(빈 캐시)과 clip이 바뀐
     /// 둘째 프레임 모두다. 텍스처 적용과 GPU 프레임 순서(디코드 → 띠 → 합성, 합성은 다시 디코드하지 않음)는 장치가
-    /// 필요해 `source_guards::frame_draw_order`가 고정한다.
+    /// 필요해 이 시험 밖이다.
     #[test]
     fn the_edge_hole_and_the_composite_clip_match_in_each_frame() {
         use crate::adapters::ui::surface_focus_edge::composited_bodies;

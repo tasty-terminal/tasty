@@ -330,38 +330,24 @@ suggest_target() {
 KNOWN_KIND_RE='^(tests/[^/]+\.rs|crates/[^/]+/tests/[^/]+\.rs|crates/[^/]+/Cargo\.toml|src/.*\.rs|crates/[^/]+/src/.*\.rs|docs/.*\.md|scripts/.*\.sh|\.githooks/[^/]+)$'
 
 check_new_file_judges() {
-    local added new_int_test new_crate new_src new_doc new_shell unknown
+    local added new_crate new_src new_doc new_shell unknown
     added=$(git diff --cached --name-only --diff-filter=A || true)
     if [ -z "$added" ]; then return; fi
 
-    new_int_test=$(echo "$added" | /usr/bin/grep -E '^(tests/[^/]+\.rs|crates/[^/]+/tests/[^/]+\.rs)$' || true)
     new_crate=$(echo "$added" | /usr/bin/grep -E '^crates/[^/]+/Cargo\.toml$' || true)
     new_src=$(echo "$added" | /usr/bin/grep -E '^(src/|crates/[^/]+/src/).*\.rs$' || true)
     new_doc=$(echo "$added" | /usr/bin/grep -E '^docs/.*\.md$' || true)
     new_shell=$(echo "$added" | /usr/bin/grep -E '^(scripts/.*\.sh|\.githooks/[^/]+)$' || true)
     unknown=$(echo "$added" | /usr/bin/grep -vE "$KNOWN_KIND_RE" || true)
 
-    if [ -z "$new_int_test$new_crate$new_src$new_doc$new_shell$unknown" ]; then return; fi
+    if [ -z "$new_crate$new_src$new_doc$new_shell$unknown" ]; then return; fi
 
     yellow "▸ [W.2] 새 파일에 필요한 검사 명령을 안내합니다."
     yellow "  -p <크레이트>로 실행한 테스트에는 루트 패키지의 테스트가 포함되지 않습니다."
 
-    if [ -n "$new_int_test" ]; then
-        yellow "  새 통합 테스트 타깃:"
-        echo "$new_int_test" | sed 's/^/      /' >&2
-        suggest_target "crates/tasty-doc-guards/tests/let_underscore_documented.rs" \
-            "cargo test --locked -p tasty-doc-guards --test let_underscore_documented" \
-            "통합 테스트 파일에 필요한 lint 예외 선언을 검사합니다."
-        suggest_target "crates/tasty-doc-guards/src/source_guards/repo_relative_paths.rs" \
-            "cargo test --locked -p tasty-doc-guards --lib -- source_guards::repo_relative_paths::" \
-            "테스트 소스의 저장소 상대 경로 사용을 검사합니다."
-    fi
     if [ -n "$new_crate" ]; then
         yellow "  새 크레이트:"
         echo "$new_crate" | sed 's/^/      /' >&2
-        suggest_target "crates/tasty-doc-guards/tests/architecture_crate_list_complete.rs" \
-            "cargo test --locked -p tasty-doc-guards --test architecture_crate_list_complete" \
-            "크레이트 목록과 문서가 일치하는지 검사합니다."
         yellow "      cargo deny --workspace check licenses"
         yellow "        ↳ Cargo.toml의 license 선언을 검사합니다."
     fi
@@ -375,9 +361,9 @@ check_new_file_judges() {
     if [ -n "$new_doc" ]; then
         yellow "  새 문서:"
         echo "$new_doc" | sed 's/^/      /' >&2
-        suggest_target "crates/tasty-doc-guards/tests/no_checkbox_in_docs.rs" \
-            "export TASTY_PAGE_DIR=\"\$(bash scripts/fetch-design-source.sh)\"; cargo test --locked -p tasty-doc-guards" \
-            "문서의 체크박스, 표, 파일 참조를 검사합니다. 디자인 정본 대조 시험이 tasty-page 경로를 읽습니다."
+        suggest_target "crates/tasty-doc-guards/tests/cited_coordinates_exist.rs" \
+            "cargo test --locked -p tasty-doc-guards --test cited_coordinates_exist --test cited_anchors_resolve" \
+            "문서의 파일 참조와 앵커를 검사합니다."
     fi
     if [ -n "$new_shell" ]; then
         yellow "  새 셸 스크립트:"

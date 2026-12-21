@@ -2,7 +2,7 @@
 //! (`settle_frame_grid`, `prepare_redraw`가 부르는 그 함수) → 무대 밖이면 PTY 격자 스윕. 창 1280×720 물리 px,
 //! 배율 1, 셀 8×16, 보이는 워크스페이스 하나의 단일 pane·단일 터미널 surface다. 기본 격자는 배치의 작업 영역을
 //! 셀로 나눈 값으로 낸다. `prepare_redraw` 안의 호출 순서와 halt 화면의 배치 확정은
-//! `tasty-doc-guards`의 `fullscreen_stage_render_gate.rs`가 소스에서 본다.
+//! 이 시험 밖이다.
 
 use crate::app::frame_effect::{FrameEffect, GeometryEffect};
 use crate::model::{PhysicalPx, PhysicalRect};

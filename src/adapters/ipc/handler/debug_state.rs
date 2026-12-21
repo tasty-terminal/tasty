@@ -34,7 +34,6 @@ pub(super) fn handle_ui_state(
 
     // 차단 사유를 구별하도록 각 조건의 true/false도 반환한다.
     // 실제 입력 판정이 읽은 값을 그대로 보고해야 잘못된 상태도 진단할 수 있다.
-    // keyboard_overlay_open의 인자와 일치하는지는 fullscreen_stage_input_gate가 검사한다.
     // 전체화면 무대는 해당 함수 밖의 조건이므로 따로 보고한다.
     #[cfg(feature = "gui")]
     let host_popup_focused = state.popups.has_focused();

@@ -53,7 +53,7 @@ pub(crate) fn ime_target(
 }
 
 /// 다음 입력의 IME 허용. 대상은 지금 포커스 노드다(`set_ime_allowed` 는 다음 입력부터 적용되므로 다음 입력의 출발
-/// 노드를 읽는다). 그리기 판정이 아니라 `source_guards::draw_pass_key_reads` 의 몫 노드 원칙 밖이다. `drawn` 은 그리기가
+/// 노드를 읽는다). 그리기 판정이 아니라 몫 노드 원칙 밖이다. `drawn` 은 그리기가
 /// 확정해 출력과 함께 운반한 그 몫의 노드(`MainViewState::closed_segment_focus`)이고 `egui_ime_output` 은 그 몫 위젯의
 /// IME 출력이다. 입구에서 포커스를 정규화해 그 패스의 닫기와 plugin 덮음 갱신까지 반영한 노드를 읽는다(W2 입구
 /// `webview_sync::key_release::release_webview_key_focus` 와 같은 정규화).

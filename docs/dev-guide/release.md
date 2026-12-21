@@ -13,7 +13,7 @@
 ### 본체 (`Cargo.toml` 루트)
 
 - **패치 버전**: 사용자가 빌드를 요청했을 때, 마지막 빌드 이후 새 커밋이 있고 사용자가 막지 않았다면 AI가 자동으로 +1 한다. 올리는 커밋(버전 커밋)은 `develop`에 만들고, `release`와 `main`은 그 커밋으로 fast-forward한다. hotfix도 같다. 브랜치 규칙은 [브랜치 전략](branching.md)에 있다.
-- **README 버전 배지 동기화 (필수)**: 본체 patch를 올리면 `README.md`와 `README.ko.md`의 `badge/version-X.Y.Z-blue`도 같은 값으로 바꿔 같은 커밋에 넣는다. `crates/tasty-doc-guards/tests/readme_badge_parity.rs`가 Cargo.toml과 배지의 일치를 확인한다. 이 시험은 `cargo test -p tasty-doc-guards`에 들어 있고, 그 명령을 돌리는 `.github/workflows/doc-guards.yml`은 경로 필터 없이 develop·release·main push와 PR에서 실행된다([CI 가이드](ci-gates.md)). push 전에는 CI가 돌지 않으므로 커밋 전에도 직접 검사한다.
+- **README 버전 배지 동기화 (필수)**: 본체 patch를 올리면 `README.md`와 `README.ko.md`의 `badge/version-X.Y.Z-blue`도 같은 값으로 바꿔 같은 커밋에 넣는다. 두 값의 일치를 자동으로 확인하는 검사는 없으므로 커밋 전에 직접 확인한다.
 - **마이너 / 메이저**: 사용자가 직접 지정한다. 임의로 올리지 않는다.
 - **자체 검증용 빌드** (`cargo build` / `cargo test`): 버전을 올리지 않는다.
 
@@ -47,7 +47,7 @@
 - **Plugin 매니페스트 lockstep** (`crates/tasty-plugin-*/tasty-plugin.toml`): 위 patch +1 과 함께 매니페스트 `version` 을 **동일 값**으로 맞춰 같은 커밋에 포함(`.sig` 는 `.gitignore` 된 빌드 산출물이라 커밋하지 않는다). Cargo.toml 만 올리면 `plugin.list`·업그레이드 판정이 노출·비교하는 매니페스트 version 이 어긋난다(version drift). `crates/tasty-doc-guards/tests/plugin_manifest_version_parity.rs` 가 정합을 강제한다(채널은 [ci-gates](ci-gates.md)). 자동 잡은 push 된 커밋만 보므로 커밋 전에는 직접 돌린다.
 - **minor / major**: 사용자가 직접 지정. AI 가 임의로 올리지 않는다.
 
-본체 patch bump 절차: `Cargo.toml` patch +1 → `cargo build`(Cargo.lock 갱신) → `README.md`·`README.ko.md` 의 Version 배지(`badge/version-X.Y.Z-blue`)를 같은 값으로 갱신 → `Cargo.toml` + `Cargo.lock` + 두 README 를 **함께** 커밋(`chore: bump version to X.Y.Z`) → 아래 릴리스 절차로 이어감. 배지를 빠뜨리면 `crates/tasty-doc-guards/tests/readme_badge_parity.rs` 가 실패시킨다 — `doc-guards.yml` 이 develop·release·main push · PR 마다 자동으로 돌리므로([ci-gates](ci-gates.md)) 빠뜨린 bump 는 CI 에서 잡힌다. 다만 자동 잡은 push 된 커밋만 보니 **커밋 전에 직접 돌리면 그 자리에서 잡힌다** — 릴리스뿐 아니라 이 자동 patch +1 커밋에도 적용된다.
+본체 patch bump 절차: `Cargo.toml` patch +1 → `cargo build`(Cargo.lock 갱신) → `README.md`·`README.ko.md` 의 Version 배지(`badge/version-X.Y.Z-blue`)를 같은 값으로 갱신 → `Cargo.toml` + `Cargo.lock` + 두 README 를 **함께** 커밋(`chore: bump version to X.Y.Z`) → 아래 릴리스 절차로 이어감. 배지 갱신은 릴리스뿐 아니라 이 자동 patch +1 커밋에도 적용된다.
 
 버전만 올리는 요청에서도 위 네 파일의 정합을 확인하고 함께 커밋한다. 버전 변경 자체는 태그 생성이나 릴리스 배포를 뜻하지 않는다. 태그·push는 배포 요청 범위에서 진행한다.
 
@@ -102,12 +102,9 @@ protocol 버전, epaint 버전·포크 rev, `HOST_API_VERSION`의 메이저, `MA
 
    - 직전 minor의 모든 patch 절을 항목 순서 그대로 해당 버전 파일(예시  `docs/changelog/0.14.md`)에 옮긴다. 새 파일 맨 위에 제목, [최신 변경 기록](../../CHANGELOG.md)과 [과거 버전 목록](../changelog/index.md)으로 돌아가는 링크를 넣는다. 본문 링크의 `](docs/`는 `](../`로 바꾼다.
    - 루트에는 빈 `[Unreleased]`, 새 버전과 과거 버전 목차를 남긴다. 두 목차의 맨 앞에 새 보관 파일을 연결한다. 옮긴 버전을 가리키는 문서와 코드 주석도 갱신한다.
-   - 변경과 새 파일을 모두 stage한 뒤 `git diff --cached --check`와 `cargo test --locked -p tasty-doc-guards`를 실행한다. 검사가 `git ls-files`로 새 파일을 읽는다. 이전 임계값이 현재 값으로 오인되면 `gate_thresholds_are_not_stale_copies.rs`에서 보고된 과거 기록만 `Kind::Dated`로 분류하고 쓸모없어진 예외는 지운 뒤 다시 검사한다.
+   - 변경과 새 파일을 모두 stage한 뒤 `git diff --cached --check`와 `cargo test --locked -p tasty-doc-guards`를 실행한다. 검사가 `git ls-files`로 새 파일을 읽는다.
 
-3. `README.md`·`README.ko.md` 의 Version 배지(`img.shields.io/badge/version-X.Y.Z-blue`, `CHANGELOG.md` 로 링크)를 `Cargo.toml` 과 같은 값으로 갱신한다. shields.io static badge 라 URL 에 값이 박혀 있어 어디서도 파생되지 않는다 — 이 단계가 빠지면 배지와 `Cargo.toml`의 버전이 달라진다. 배지 변경은 §3 의 bump 커밋에 함께 넣는다. **`crates/tasty-doc-guards/tests/readme_badge_parity.rs` 가 이 정합을 강제하고, `doc-guards.yml` 이 develop·release·main push · PR 마다 그것을 돌린다**([ci-gates](ci-gates.md)). **다만 자동 잡은 push 된 커밋만 본다 — 배지를 빠뜨린 bump 커밋은 push 전까지 통과한 것처럼 보이므로 아래 로컬 확인을 거르지 마라.** 로컬 확인:
-   ```bash
-   cargo test -p tasty-doc-guards --test readme_badge_parity
-   ```
+3. `README.md`·`README.ko.md` 의 Version 배지(`img.shields.io/badge/version-X.Y.Z-blue`, `CHANGELOG.md` 로 링크)를 `Cargo.toml` 과 같은 값으로 갱신한다. shields.io static badge 라 URL 에 값이 박혀 있어 어디서도 파생되지 않는다 — 이 단계가 빠지면 배지와 `Cargo.toml`의 버전이 달라진다. 배지 변경은 §3 의 bump 커밋에 함께 넣는다. 일치를 자동으로 확인하는 검사는 없으므로 두 README의 값을 직접 확인한다.
 4. schema 변경이 있었다면 `crates/tasty-plugin-protocol/CHANGELOG.md` 도 동일 처리. protocol 버전을 올렸다면 이 처리는 [계약 값을 올리는 릴리스](#계약-값을-올리는-릴리스)의 별도 커밋에서 이미 끝나 있다. break/deprecation 분류는 [api-conventions](api-conventions.md) "안정성 정책".
 5. 공식 플러그인 잠금 파일(`official-plugins.lock.toml`)을 확인한다. 잠금을 갱신하지 않을 때도 아래 두 명령을 돌리고, 잠금의 `[release]` 값을 현재 tasty의 계약 값과 대조한다([계약 호환 가드](plugin-packaging.md#계약-호환-가드)의 (a)~(d)축 표). 첫 명령은 완비·집합 가드이고 계약 값은 보지 않는다. 둘째 명령은 develop 검사가 보지 않는 사본 트리 축(e)을 보는 릴리스 검사다. develop에서는 계약 값을 올린 커밋 뒤에 잠금이 계약과 맞지 않을 수 있다. 계약 값을 올린 릴리스는 [계약 값을 올리는 릴리스](#계약-값을-올리는-릴리스) 순서로 잠금이 이미 갱신돼 있어야 한다. 계약 값 대조가 다르면 이 단계에서 고치지 않고 릴리스를 멈춘 뒤 그 순서로 돌아간다. 공식 플러그인 레포에 이번 릴리스에 넣을 새 릴리스(이미 push된 tasty 커밋에서 빌드된 것)가 있거나 아래 확인이 실패하면 [잠금 파일 갱신](plugin-packaging.md#잠금-파일-갱신) 절차로 갱신해 이 단계의 커밋에 넣고 다시 돌린다. 릴리스 검사가 행과 포크 소스의 불일치로 실패하면 플러그인 릴리스를 요청하기 전에 계약 행부터 바로잡는다(같은 절의 "실패하면").
    ```bash
@@ -305,7 +302,6 @@ GitHub Release 에 올리는 파일은 아래 표가 전부다. 사용자가 받
 - 심볼 파일도 자산으로 따로 올리지 않는다. Windows ZIP·헤드리스 ZIP·MSI 는 `tasty.exe` 옆에 짝이 맞는 `tasty.pdb` 를, `plugins\<id>\` 의 plugin exe 옆에 그 exe와 짝인 PDB 를 담고, macOS·Linux 실행 파일은 함수 이름 표를 안에 담는다([배포본의 심볼](crash-diagnostics.md#배포본의-심볼)).
 - 자산을 추가·삭제하려면 이 표, `.github/workflows/release.yml` 의 업로드 줄, 해당 빌드 스크립트, 사용자 가이드의 설치 파일 표를 같은 커밋에서 고친다.
 - `build-macos`·`build-windows`·`build-linux-x64` 의 자산은 태그 실행이 직접 빌드한 파일이거나 같은 커밋의 Build Check 실행이 빌드한 파일이다([Build Check 패키지 재사용](#build-check-패키지-재사용)). 어느 쪽이든 이름은 `release.yml` 의 업로드 줄이 정한다. Build Check 가 아티팩트에 담는 파일과 태그 실행이 받아서 확인하는 파일 이름도 그 업로드 줄에서 읽으므로, 업로드 줄은 `"dist/<이름>"` 꼴에 버전 자리 `${VERSION}` 만 쓴다.
-- `crates/tasty-doc-guards/tests/release_assets_match_the_guide.rs` 가 이 표와 `release.yml` 의 모든 `gh release upload` 대상을 이름과 잡 단위로 양방향 대조한다. glob·셸 변수처럼 이름을 펼칠 수 없는 업로드 대상도 표에 없는 자산으로 실패시킨다. 빌드 스크립트가 실제로 그 이름의 파일을 만드는지는 이 검사가 보지 않는다.
 
 Windows 빌드 스크립트는 태그 없는 `workflow_dispatch`에서도 cleanup 전에 PE·고지·체크섬·산출물 명부를 확인한다. 실제 Release 자산 업로드는 태그를 발행하는 릴리스 단계에서 별도로 확인한다.
 

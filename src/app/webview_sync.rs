@@ -1119,7 +1119,7 @@ mod toast_cover_tests {
     }
 
     /// T-W2-6b: Given 키를 쥔 페이지 L 과 겹치는 passive 덮개가 포커스 노드가 됐다, When 동기화가 표시 술어를 회수
-    /// 전에 관측하고(`hidden_under_toast`, 순서는 `source_guards::webview_key_release_order`) 그 뒤 W2 가 L 을 회수하면,
+    /// 전에 관측하고(`hidden_under_toast`) 그 뒤 W2 가 L 을 회수하면,
     /// Then 그 프레임의 표시는 관측한 값이라 L 이 보인다. 회수로 키를 놓은 L 은 다음 프레임 관측에서 숨는다.
     #[test]
     fn a_passive_cover_overlapping_the_page_keeps_this_frame_display() {

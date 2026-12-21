@@ -1,6 +1,5 @@
 //! 팝오버 Area 를 Tab 이동 대상에서 뺀 `popup_below_widget` 판. 팝오버 키(Escape)를 읽는 이 크레이트의 유일한
-//! 자리라 따로 둔다. 루트의 팝업 본문 키 가드(`popup_body_key_gate`)가 이 파일을 공용 위젯처럼 보고, 이 함수를 부르는
-//! 팝업 층 파일을 짝 명부로 관리한다.
+//! 자리라 따로 둔다.
 
 /// `egui::popup_below_widget` 과 같은 자리·틀·닫기 규칙으로 팝오버를 열되, 팝오버 Area 자체는 Tab 이동 대상에서
 /// 뺀다(egui 는 interactable Area 에 `Sense::click()` 을 주어 Area 가 한 칸의 포커스를 받는다). 안의 위젯은 버튼 바로

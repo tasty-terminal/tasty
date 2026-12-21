@@ -6,7 +6,7 @@ use winit::event_loop::ActiveEventLoop;
 use crate::AppEvent;
 use crate::app::App;
 
-/// OS 종료 확인 창의 크기. 갤러리 사본과의 일치를 gallery_copied_dimensions가 검사한다.
+/// OS 종료 확인 창의 크기. 갤러리에 같은 값의 사본이 있다.
 /// 테마 내부 간격이 아니므로 디자인 토큰으로 치환하지 않는다.
 const WINDOW_W: LogicalPx = LogicalPx(400.0);
 const WINDOW_H: LogicalPx = LogicalPx(200.0);

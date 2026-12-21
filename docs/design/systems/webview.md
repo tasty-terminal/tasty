@@ -950,7 +950,7 @@ macOS는 주 표면의 불투명 경로를 쓰고 debug의 강제 투명 모드�
 
 ### 대상 층
 
-대상 종류는 `TargetKind` 하나에 정의한다. 대상은 egui 프레임이 그리면서 `OverlayFrame::targets`에 기록한다. 종류와 기록 위치의 일치는 `source_guards::webview_overlay_targets`가 검사한다.
+대상 종류는 `TargetKind` 하나에 정의한다. 대상은 egui 프레임이 그리면서 `OverlayFrame::targets`에 기록한다.
 
 | 종류 | 기록 위치 | 상자 |
 |---|---|---|
@@ -1262,7 +1262,6 @@ native WebView는 winit 창의 X 자식이라 포인터는 X 서버가 자식 �
   Focused(true)가 루프를 깨운다. 실제 데스크톱 세션에서는 측정하지 않았다.
 - `debug inject window-mouse`·`egui-mouse`는 host 창의 입력 경로에 들어가므로 WebView 자식에 닿지 않는다
   (`injected:true` 를 돌려주지만 페이지는 바뀌지 않음). Xvfb에서 WebView에 클릭을 넣는 수단은 XTest(xdotool)다.
-
 
 ## 원격 HTTP native backend 가용성
 

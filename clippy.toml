@@ -5,7 +5,6 @@ cognitive-complexity-threshold = 20
 
 # 아래 목록의 함수는 직접 부르지 않는다. 예외가 필요한 곳은 파일·함수별 allow와 이유를 적는다.
 # 목록은 "# 분야: <이름>" 표지 줄로 구획을 나눈다. 항목은 자기 분야 구획에 한 줄씩, path 키를 먼저 적는다.
-# 구획과 분야별 문서 표는 crates/tasty-doc-guards/tests/disallowed_methods_doc_lists_the_same_set.rs가 대조한다.
 disallowed-methods = [
     # 분야: 색
     # 테마 색은 themes/*.toml 또는 색상 상수에서 정의한다.

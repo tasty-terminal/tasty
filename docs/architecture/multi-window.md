@@ -87,7 +87,6 @@ Core에 상위 `EngineSession` 전체를 전달하지 않는다. Terminal 읽기
 TaskScope Drop은 task 취소나 OS 자식 종료를 새로 요청하지 않는다. Terminal과 Pty는 store의 같은 항목에서 각각 소유하며 standalone에서도 Pty가 child kill/wait를 맡는다.
 순수 journal replay와 외부 materialization은 분리돼 있다. 실제 종료·재시작 동작의 검증은 source 배치만으로 보장되지 않는다.
 
-
 | 전이 | 동작 |
 |------|------|
 | 창 등록 | 임시 engine을 창 관계로 옮긴다(`register_window`). |
@@ -115,7 +114,7 @@ engine의 존재 여부는 창 관계와 parked 관계를 함께 확인한다. �
 - **창 이벤트 경로**(winit 키 · 마우스 · redraw 안의 메뉴 continuation): `App::dispatch_window_event_to_view` 가 handler 직후 그 창을 치운다.
 - **창 이벤트 밖의 App 경로**(`about_to_wait` 의 webview 포워딩 키 단축키 · 네이티브 메뉴 폴링): 그 App 함수가 MainView 를 부른 뒤 같은 함수 안에서 `App::close_self_requesting_windows` 를 부른다.
 
-렌더 경로 쪽을 "빈 워크스페이스면 건너뛴다" 로 누그러뜨리지 않는다 — 그 창은 이미 닫혀야 할 창이고, 건너뛰어도 다음 IPC·입력 핸들러가 같은 전제로 active workspace 를 묻는다. 두 번째 목록의 짝과 `request_close()` 생산자 명부는 `crates/tasty-doc-guards/tests/close_request_consumed_in_place.rs` 가 고정한다.
+렌더 경로 쪽을 "빈 워크스페이스면 건너뛴다" 로 누그러뜨리지 않는다 — 그 창은 이미 닫혀야 할 창이고, 건너뛰어도 다음 IPC·입력 핸들러가 같은 전제로 active workspace 를 묻는다.
 
 ## 레이아웃 슬롯
 

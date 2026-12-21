@@ -27,7 +27,7 @@ mod tests {
     use super::*;
 
     /// 키보드 외 이벤트는 제외한다. KeyEvent의 비공개 필드 때문에 여기서는 키 이벤트를
-    /// 직접 만들 수 없다. 합성 키 처리는 synthetic_key_event_guard.rs의 소스 검사와
+    /// 직접 만들 수 없다. 합성 키 처리는
     /// key-mapping 가이드에 기록된 X11 실측으로 확인한다.
     #[test]
     fn non_keyboard_events_pass_through() {

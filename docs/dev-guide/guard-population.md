@@ -57,8 +57,7 @@
 - 줄어든 만큼 생긴 여유는 그만큼의 새 증가를 가린다. 결함을 줄인 작업에서 상한을 함께 낮출 수 있다.
 - 상한 검사는 수가 0이 되는 경우를 따로 실패시킨다. 이것은 전부 붕괴만 잡는다. 대상 일부가 빠지는
   붕괴는 수집 파일 수에 둔 하한(`Floor`·`MIN_*`)이 잡는다. 하한은 넉넉히 둬 파일이 늘 때 고치지
-  않으며, 그 여유보다 작은 누락은 검출하지 못한다. 본체 소스 가드가 함께 쓰는 `src`·`crates` 수집은
-  `scan_population`이 Git 목록과 경로 집합을 비교하므로 파일 하나의 누락도 잡는다.
+  않으며, 그 여유보다 작은 누락은 검출하지 못한다.
 - 상한을 올릴 때 증감 이력을 주석에 적지 않는다. 남긴 이유는 그 자리의 선언에 둔다.
 - 결함이 아니면서 코드와 함께 계속 느는 수(테스트 전용 리터럴, 갤러리 견본)에는 상한도 두지 않는다.
   상한이면 늘 때마다 같은 줄을 고치게 된다. 기록 없이 계산하고 0이어야 할 것, 수집이 비지 않음
@@ -111,10 +110,7 @@ match 팔을 표와 대조할 때는 `tasty_doc_guards::match_arms`를 사용한
 리터럴 속 구분자, `"a" | "b"`, guard가 있는 팔, 중첩 match를 잘못 읽을 수 있다.
 
 지원하지 않는 구조는 Err로 반환한다. 그러나 팔의 패턴을 리터럴 이름으로 읽을 수 없는
-경우의 처리는 소비자마다 다르다. 창 라우터 호출자·합산 목록·권한 토큰 판독과
-non_literal_arms는 이를 제한한다. 액션 검사·라우터 표·번들 namespace·단축키·
-routing_key_method_scope의 dispatch_arms는 읽지 못한 팔을 건너뛰는 경우가 있다.
-공용 구조 분석기의 오류 처리를 모든 소비자의 검출 보장으로 확대하지 않는다.
+경우의 처리는 소비자마다 다르다. 공용 구조 분석기의 오류 처리를 모든 소비자의 검출 보장으로 확대하지 않는다.
 
 release 표 검사(`tests/ipc_release_table_excludes_input_reproduction.rs`)는 라우터 본문의
 모든 match 블록을 이 판정기로 읽고, Err면 실패한다. 리터럴 이름이 아닌 조각은 메서드 후보가
@@ -123,10 +119,6 @@ match를 감싼 블록·문장의 cfg를 본다. 마지막 것은 팔 속성을 
 한 줄에 놓인 다음 팔이 앞 팔의 cfg로 칠해지지 않는다. `==`·`starts_with` 비교는 판정기 밖이라
 줄 단위로 읽으며, 한 줄에 둔 cfg 문장이 같은 줄의 다른 비교까지 칠하는 한계를 시험으로 고정한다.
 
-`crates/tasty-doc-guards/src/source_guards`의 debug_gate_dagger와 platform_gated_dispatch_complement도 dispatch 파일의
-모든 match 블록을 `Source::match_blocks`와 `match_arms`로 읽고 Err면 실패한다. 이름은 패턴의
-`|` 조각에서만 읽으므로 guard 안의 쉼표·중괄호·리터럴이나 긴 alternation이 판독을 바꾸지 않는다.
-
 함수 정의를 찾는 범위도 구분한다.
 
 | 구현 | 범위와 제약 |
@@ -134,7 +126,6 @@ match를 감싼 블록·문장의 cfg를 본다. 마지막 것은 팔 속성을 
 | 공용 match_arms의 fn_bodies | 같은 이름의 정의를 모두 반환. 소비자가 전부 검사하거나 정확히 하나를 요구함 |
 | `match_arms::fn_body` | 정의가 하나일 때만 반환. 같은 이름의 정의가 둘 이상이면 실패하므로 소비자가 아래 함수로 옮겨 대조 방법을 정함 |
 | `match_arms::fn_bodies_of` · `match_arms::fn_definitions_of` | 공용 fn_bodies로 같은 이름의 정의를 모두 반환. fn_definitions_of는 정의마다 앞 속성 줄도 함께 줌 |
-| routing_key_method_scope의 fn_index | 공용 fn_bodies로 뗀 본문을 모듈·이름으로 등록하며 같은 열쇠의 정의를 모두 모음. 소비자는 모든 본문을 읽음 |
 | 직접 find로 정의를 찾는 소비자 | 첫 일치 뒤만 읽을 수 있으므로 개별 확인 필요 |
 
 fn_index의 호출자는 `git grep -n 'fn_index(' -- src`에서 찾고 그 결과를 사용하는 함수까지
@@ -493,7 +484,6 @@ CI 문서의 `tests/*.rs`도 검사 대상 전체를 가리키는 표현이다.
 | 확인할 내용 | 공용 구현 |
 |---|---|
 | cfg가 특정 조건을 함의하는지와 적용 줄 범위 | `cfg_predicate` |
-| 인라인 테스트 모듈과 자식 모듈 선언 | `crates/tasty-doc-guards/src/source_guards/test_gate.rs` |
 | 파일 전체가 제품 코드에 포함되는지 | `shipping_scope::test_only_files` |
 
 `shipping_scope`는 선언 관계와 Cargo 테스트 타깃을 다룬다.
@@ -504,13 +494,6 @@ CI 문서의 `tests/*.rs`도 검사 대상 전체를 가리키는 표현이다.
 공유할 것은 공통 판단이며 가드마다 다른 제외 조건은 소비자에 남긴다.
 
 ## 직렬화 락과 플랫폼 선언 명부
-
-`test_serialization_locks`는 실제 static `Mutex<()>`·`RwLock<()>` 선언과 등록 명부를 양방향으로
-비교한다. 전역 자원이 인스턴스 소유 상태로 바뀌면 선언과 모든 시험의 소유 경계를 먼저 확인한
-뒤 해당 항목만 제거한다. 다른 전역·환경변수·cwd·OS 자원의 락과 시험 수 하한은 유지한다.
-인스턴스의 `Mutex<State>`와 poison 경고용 원자값은 시험 직렬화 락 선언이 아니다.
-합성 입력은 선언 parser의 주석·문자열 제외, 동수 교체와 누락, 보호 대상 접근의 락 부재를 검사한다.
-실제 획득과 guard 수명은 이 텍스트 검사만으로 증명하지 않는다.
 
 `define_class_return`의 명부는 실제 Objective-C 매크로 선언의 경로·타입 이름이다. cfg로 현재
 OS에서 빌드하지 않는 선언도 포함하며, 새 구성원을 면제하지 않고 같은 값 반환 규칙으로 검사한다.

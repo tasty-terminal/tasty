@@ -67,7 +67,7 @@ impl OverlayHostSlot {
 }
 
 /// 대상 레이어의 종류. 오버레이 그림과 대상 영역은 이 목록의 레이어만 모은다. 대상 레이어 목록은
-/// 이 enum 하나이며 그리는 곳과의 일치는 `source_guards::webview_overlay_targets` 가 검사한다.
+/// 이 enum 하나다.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TargetKind {
     /// `PopupManager::draw` 가 그린 non-passive host 팝업.

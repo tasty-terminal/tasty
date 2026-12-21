@@ -629,7 +629,6 @@ mod tests {
         crate::settings::KeybindingSettings::default().fullscreen_stage_exit
     }
 
-    // 배경 단축키 차단 순서는 fullscreen_stage_input_gate 검사도 확인한다.
     #[test]
     fn stage_gate_blocks_escape_from_reaching_popup_close() {
         assert_eq!(

@@ -126,7 +126,7 @@ fn letter_a() -> (Key, KeyCode) {
 /// winit 키 하나를 App 입구 순서로 처리한다. 처리했으면 참이다. App 은 plugin 단축키 단계 앞에서 그 사건의 출발 노드를
 /// 정한다(`App::route_window_input` → `MainView::settle_key_event`의 정규화·끊기·판정). 끊기는 창과 같은 함수
 /// (`input_segment::key_focus`)를 빈 egui 큐로 부르고, 판정은 창과 같은 `key_nodes::settle_key` 다. plugin 단계는 그
-/// 값을 읽는다. 순서는 `press_focus_call_sites`가 고정한다.
+/// 값을 읽는다.
 fn winit_key(
     state: &mut MainViewState,
     session: &mut crate::runtime::engine_session::EngineSession,

@@ -74,8 +74,7 @@ egui 패스(`src/adapters/ui/draw.rs`)가 프레임 N에서 이 열기 요청을
 
 설정 창은 별도 winit 창이며, 열린 뒤에는 메인 창이 입력을 받지 않는다.
 모달의 지속적인 활성 상태가 필요한 호출자는 `view::View::is_modal_active()`를 쓴다.
-`crates/tasty-doc-guards/tests/fullscreen_stage_render_gate.rs`는 위 호출 순서를 소스에서
-검사한다. 순서가 뒤집히면 요청을 읽는 지점에서 값이 항상 false가 될 수 있다.
+순서가 뒤집히면 요청을 읽는 지점에서 값이 항상 false가 될 수 있다.
 이 프레임 사이 동작을 런타임으로 측정하는 시험은 없다.
 
 **키보드는 별도로 처리한다.** 마우스 계층과 달리 키보드는 `handle_keyboard_input` 이 설정 열기 요청 처리(`key_ends_at_latch`) → 무대 게이트(`try_consume_fullscreen_stage_key`, 이 문서의 **0단계 게이트**) → double-tap → Esc 처리(`apply_escape_key_event`) 순서로 본다. 무대 중 ESC 는 무대 게이트에서 무대만 닫고 즉시 `return` 하므로 뒤의 Esc 처리(settings/notifications 닫기)에 도달하지 않는다 — "무대 종료 ESC 는 뒤로 전파되지 않는다" 는 입력 규칙이다. 입력 계약 전체(IME·진입 시 정리·OS 레벨 UI·모달과의 공존)는 [fullscreen-stage.md § 입력 계약](../design/systems/fullscreen-stage.md#입력-계약).
@@ -217,17 +216,12 @@ Background에도 적용되는 것은 아니다. plugin이 자유 위치 오버�
 | 5 | `has_egui_overlay_open()` 정의 | 정의에 포함 | WebView 가 무대 위로 뚫고 나오지 못하게 |
 
 무대를 `keyboard_overlay_open()` 안에 넣지 않은 이유는 2 다 — 그 지점은 무대에 대해 다른
-답(0단계 게이트가 이미 처리)을 쓴다. `crates/tasty-doc-guards/tests/fullscreen_stage_input_gate.rs` 의
-`every_overlay_open_composite_is_stage_aware` 가 (a) 정면 함수 본문이 무대를 보는지, (b) 술어를 직접 부르는
-곳이 1·2뿐인지, (c) 정면 함수 호출부 집합이 3과 같은지를 소스에서 확인한다. 시험 파일과 소스 가드는 호출부로
-세지 않는다. 새 호출부가 생기면 그 테스트가 실패하고, 그때 이 표도 함께 갱신한다. 2 의 예외도 그 테스트가
-"0단계 게이트가 유지되는가" 로 함께 검증한다.
+답(0단계 게이트가 이미 처리)을 쓴다. 새 호출부가 생기면 이 표도 함께 갱신한다.
 
 탐색기 타입어헤드와 html 주소 입력칸처럼 그리기 중 키를 받을지 정하는 판정은 정면 함수를 부르지 않는다. 그리는
 입력 몫의 키 노드(`MainViewState::pass_key_node`, 그 몫이 팝업에 묶이지 않았을 때의 몫 포커스 노드)가 자기 노드
 (`Surface`·`HtmlAddress`)인지로 정한다. 그 몫의 포커스 노드가 무대면 받는 surface 가 없으므로 무대에 들어간 키가
-뒤 탐색기로 가지 않는다. 그리기 경로에서 지금 포커스·키 게이트를 읽는 자리는 소스 가드
-`source_guards::draw_pass_key_reads` 가 호출 자리(파일·감싼 함수·호출 줄) 명부로 고정한다.
+뒤 탐색기로 가지 않는다.
 
 알려진 미해소 사안: popup 바깥 클릭이 popup 을 닫으면서, 그 클릭이 겨냥한 하위 액션도 같은 클릭에서 함께 발생한다. 닫힘만 소비하고 액션을 막을지는 UX 판단이 필요해 별개 사안으로 분리돼 있다.
 
@@ -392,7 +386,6 @@ egui-mesh 의 뗌은 그 누름을 받은 surface 로 보낸다(`release_mesh_ke
 ### 단축키 level
 
 창과 네이티브 WebView는 키를 받은 시점에 일치한 호스트 명령 ID, 스크립트 ID, 숫자 전환의 축과 슬롯을 보관한다. 각 노드는 자기 범위에 결속된 후보를 순서대로 실행한다. 실제 대상이 남아 있고 동작을 받을 수 있는지는 실행할 때 검사한다.
-
 
 호스트 단축키는 `key_level::KEYBINDING_LEVELS`가 지정한 범위에서 실행한다. 같은 키가 여러 범위에 있으면 포커스에서 가까운 범위가 먼저 받는다. 덮인 범위의 단축키는 건너뛴다. 앱 최소화(`quit_minimize`)는 macOS에서 앱 전체(Engine), Windows와 Linux에서 Window 범위다. 그래서 macOS에서는 부팅 때 뜨는 권한 안내처럼 창을 덮는 팝업이 있어도 실행된다. 탐색기 초안에서 누른 F2와 Delete는 해당 초안에 걸어 두었다가 탐색기가 생성된 뒤 실행한다.
 

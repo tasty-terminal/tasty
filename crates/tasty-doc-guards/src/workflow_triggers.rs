@@ -905,7 +905,7 @@ mod coverage_tests {
             "SemVer 잡이 지목한 CHANGELOG 타깃을 못 읽었다: {c:?}"
         );
         assert!(
-            c.covers("no_checkbox_in_docs", "tasty-doc-guards"),
+            c.covers("cited_coordinates_exist", "tasty-doc-guards"),
             "`tasty-doc-guards` 가 필터 없는 채널에 안 덮인다: {c:?}"
         );
         assert!(

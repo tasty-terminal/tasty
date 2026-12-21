@@ -214,9 +214,6 @@ GUI 조건에 따른다. 헤드리스는 창이 없다는 이유로 권한 요�
 ## app 층 메서드 — 무엇이 답하고 무엇이 왜 없는가
 
 다음 표는 GUI의 `src/app/ipc/app_methods.rs`에 있는 메서드와 헤드리스의 지원 차이다.
-`crates/tasty-doc-guards/src/source_guards/headless_app_layer_coverage.rs`가 표와 소스를 대조한다.
-검사 통과는 두 빌드가 같은 기능을 제공한다는 뜻이 아니라, 차이가 빠짐없이 사유와 함께
-기록됐다는 뜻이다.
 
 ### 답한다 (7)
 
@@ -416,18 +413,6 @@ event bus 두 건은 매니저를 **메타데이터 층까지만** 세운다 —
 | `debug.inject_mouse` · `debug.inject_key` · `debug.inject_window_mouse` · `debug.inject_egui_mouse` · `debug.inject_egui_key` · `debug.inject_egui_text` · `debug.inject_egui_clipboard` (7) | 사용자 입력 재현이다. 앞 둘은 대상 surface 의 PTY 로, 뒤 다섯은 winit·egui 입력 큐로 들어간다 — 그 큐가 창에 딸려 있다 |
 | `debug.popup.open` | 매니저만 읽어 **답은 정의된다.** 그런데 헤드리스에는 그 인스턴스를 **닫는 경로가 하나도 없다** — debug close 도, plugin 자신의 release `popup.close` 도 gui 게이트 안의 `app::dispatch` 에 산다. 여는 것만 열면 그 빌드에서 닫을 수 없는 상태가 남는다 |
 | `debug.popup.close` | 렌더가 수집하는 close 큐로 합류해야 `cancel_child_file_picker` 연쇄 정리가 돈다([내부 팝업 시스템](../design/systems/popup.md)). 그 glue 가 gui 게이트 안이다 |
-
-`crates/tasty-doc-guards/src/source_guards/headless_app_layer_coverage.rs` 가 이 표와 두 라우터의 정합을 강제한다 —
-app 층 step 과 debug step 두 쌍을 같은 규약으로 본다.
-
-헤드리스 쪽에서 검사 범위는 dispatch 함수 명부다(`explain_plugin_approval` · `pump_ipc` ·
-`intercept_app_layer` · `intercept_debug_app_layer`) — 파일 전체가 아니다. 답하지 않는
-헬퍼가 이름을 문자열로 들면 파일 전체를 검사하면 그것까지 답으로 세기 때문이다. 명부 밖에 답하는 함수가 추가되는 것을 놓치지 않도록, 같은 가드가
-*테스트 전용 코드와 주석을 제외한 파일 전체*의 이름이 명부 합집합과 같은지를 따로 잰다
-(목록 밖 사용 0개). 테스트 전용 코드를 먼저 제외하는 것은 `#[cfg(test)]` 아래의 픽스처가 이름을 인용했을 때
-**테스트 전용 코드에 면제를 요구하는 잘못된 실패**가 나기 때문이다. 헤드리스
-dispatch 에 새 헬퍼를 만들어 거기서 메서드 이름에 답하려면 **그 함수를 명부에 함께
-등록한다** — 안 하면 그 가드가 그 자리에서 막는다.
 
 ### 이름은 리터럴로 적는다
 

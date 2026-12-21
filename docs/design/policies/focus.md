@@ -100,10 +100,6 @@ release IPC/CLI에는 사용자 포커스를 바꾸는 API가 없다.
 예외인 예약 카테고리 normal(ID 0)은 한 행으로 합친다. rename·delete·move 대상이 아니므로
 창을 별도로 지정할 필요가 없다. count는 전 창 합, 위치는 고정값, collapsed는 모든 창에서 접혔을 때만 true다.
 
-분류 명부는 `crates/tasty-doc-guards/tests/window_owned_lists_are_classified.rs`다.
-명부는 기존 분류 누락을 검사하지만 새 종류의 목록을 자동 발견하지 않는다.
-공유 여부는 CoreState 생성자뿐 아니라 `App::ensure_engine_and_plugins`의 Arc 전달·교체도 읽어 판단한다.
-
 ### 대상 해소
 
 라우터는 surface·workspace·pane·tab·PTY·hook·global hook·output observer·preset source·split 대상을 해소한다.
@@ -133,8 +129,7 @@ TASTY_SURFACE_ID는 호출자가 있는 surface이며 사용자 포커스와 다
 
 ## 기본 라우팅을 사용하는 메서드
 
-`crates/tasty-doc-guards/src/source_guards/unrouted_dispatch_reasons.rs`는 라우팅 대상 키가 드러나지 않는 메서드를 분류한다.
-명부에는 주인 창이 정해지지 않아도 답이 올바른 이유를 적는다.
+아래 표는 주인 창이 정해지지 않아도 답이 올바른 이유다.
 
 | 분류 | 이유 |
 |---|---|
@@ -329,7 +324,6 @@ Tasty에는 포커스를 주는 IPC 메서드가 없다.
 - 에이전트가 만든 새 비터미널 탭은 사용자가 선택하기 전까지 렌더되지 않는다.
 - 응답의 `active_tab` 은 "생성 뒤 그 pane 의 활성 탭" 이다 — 에이전트가 만든 탭이면 사용자가
   보던 탭의 인덱스다. 새 탭은 응답의 `surface_id` 로 다룬다.
-
 
 <a id="원격이-점유한-surface-는-닫기-요청이-죽이지-않는다"></a>
 

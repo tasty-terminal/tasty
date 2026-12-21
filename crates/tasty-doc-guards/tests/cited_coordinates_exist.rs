@@ -279,11 +279,6 @@ fn citation_lines<'a>(rel: &str, contents: &'a str) -> Vec<(usize, &'a str)> {
 /// 빌드 산출물은 예외에 넣지 않고 추적 문서로 안내한다.
 /// 존재 확인은 디스크 기준이라 산출물 인용이 로컬에서 통과하고 clean clone에서는 실패할 수 있다.
 const ALLOWLIST: &[(&str, &str)] = &[
-    // 워크플로 판독 설명의 가상 타깃.
-    (
-        "crates/tasty-doc-guards/tests/ci_channel_claims_match_workflows.rs",
-        "tests/X.rs",
-    ),
     // 컴파일러 오류 정규식의 예시.
     ("crates/tasty-output/src/parsers/errors.rs", "src/foo.c"),
     ("crates/tasty-output/src/parsers/errors.rs", "src/foo.ts"),

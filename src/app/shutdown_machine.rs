@@ -391,7 +391,7 @@ impl App {
 
     /// 같은 req_tx에서 surface.closed가 shutdown 요청보다 먼저 처리돼야 한다.
     /// 플러그인이 닫힘에 따른 파일·자식 정리를 수행할 기회를 주기 위한 순서다.
-    /// 모든 종료 요청을 여기서 보낸 뒤 S4에서 함께 기다린다. shutdown_channel_order가 호출 배치를 검사한다.
+    /// 모든 종료 요청을 여기서 보낸 뒤 S4에서 함께 기다린다.
     fn shutdown_step_closing_surfaces(&mut self) -> StepOutcome {
         if self.wait_for_plugin_file_pipelines() {
             return StepOutcome::Waiting;

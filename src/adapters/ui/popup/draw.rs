@@ -1033,7 +1033,7 @@ impl PopupManager {
             .collect();
         let covers = self.cover_occluders(&still_open, draw_ctx, screen_rect);
         // 이번 프레임에 배치·clamp를 마친 상자를 뒤에 그릴 plugin 팝업과 창의 포인터 판정에 전달한다.
-        // 호출 순서는 egui_bridge::run_egui_frame과 source_guards::frame_draw_order에서 확인한다.
+        // 호출 순서는 egui_bridge::run_egui_frame에서 확인한다.
         let hit_rects = self.pointer_boxes(ctx, &still_open, draw_ctx, screen_rect);
         text_focus::release_non_owner_text_focus(ctx, &bodies);
         restack::restack_layers(ctx, &layers);
