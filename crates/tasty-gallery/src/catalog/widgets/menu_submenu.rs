@@ -38,7 +38,7 @@ pub fn parent_menu_width(
     };
     let chevron = gap + theme.icon_glyph_size_sm.value();
     let font = egui::FontId::proportional(theme.font_size_body.value());
-    let text = ctx.fonts(|f| {
+    let text = ctx.fonts_mut(|f| {
         f.layout_no_wrap(label.to_owned(), font, egui::Color32::PLACEHOLDER)
             .rect
             .width()

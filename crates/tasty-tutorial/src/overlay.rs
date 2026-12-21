@@ -87,7 +87,7 @@ impl TutorialRuntime {
             })
             .flatten();
         let missing = !in_workspace || (step.target != MarkerTarget::Summary && target.is_none());
-        let screen = ctx.screen_rect();
+        let screen = ctx.viewport_rect();
         if let Some(rect) = target {
             marker::paint_spotlight(ctx, screen, rect, theme);
         }

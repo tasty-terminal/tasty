@@ -6,8 +6,8 @@ license = "MIT"
 description = "Reusable egui layout/widget primitives shared by main app and gallery"
 
 [dependencies]
-egui = "0.31"
-egui_extras = "0.31"
+egui = { version = "0.37", features = ["default_fonts", "monochrome_emoji_fonts"] }
+egui_extras = "0.37"
 icu_normalizer = { version = "2.1", default-features = false, features = ["compiled_data"] }
 unicode-segmentation = "1.12"
 tasty-icons = { path = "../tasty-icons", features = ["egui"] }
@@ -33,7 +33,7 @@ ttf-parser = "0.25"
 # path_field_focus 통합테스트가 headless Context 구동에 실제 Theme 을 요구한다.
 tasty-themes = { path = "../tasty-themes" }
 # 스크롤 화살표 테스트가 chevron 글리프를 실제 텍스처로 칠해 tint를 읽는다. svg 로더가 없으면 글리프가 칠해지지 않는다.
-egui_extras = { version = "0.31", features = ["svg"] }
+egui_extras = { version = "0.37", features = ["svg"] }
 
 [lints]
 workspace = true

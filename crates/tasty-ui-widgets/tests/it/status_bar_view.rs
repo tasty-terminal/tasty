@@ -53,13 +53,15 @@ fn frame_w(
 ) -> StatusBarDrawResult {
     let mut out = StatusBarDrawResult::default();
     // FullOutput 불필요 — 이 테스트는 view 가 보고한 action/hover 만 확인한다.
-    let _out = ctx.run(raw(events), |c| {
-        egui::Area::new(egui::Id::new("host"))
+    ctx.run_pass(raw(events), |c| {
+        egui::Area::new(egui::Id::unique("host"))
             .fixed_pos(origin)
             .show(c, |ui| {
                 out = draw_status_bar_view(ui, theme, LogicalPx(width), d);
             });
-    });
+    })
+    .textures_delta
+    .clear();
     out
 }
 
@@ -128,7 +130,7 @@ fn hover_at(ctx: &egui::Context, theme: &Theme, origin: Pos2, p: Pos2) -> Status
 
 /// 배치 계산에 쓰는 폰트 metric 을 얻으려면 프레임을 한 번 돌려 font 를 초기화해야 한다.
 fn warmed_ctx(theme: &Theme) -> egui::Context {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     frame(&ctx, theme, Pos2::ZERO, &data(), vec![]);
     ctx
 }
@@ -219,13 +221,14 @@ fn the_palette_cap_drops_before_the_theme_glyph() {
 
 /// 한 패스를 그리고 `text`를 담은 글자 모양의 왼쪽 x를 돌려준다.
 fn text_left(ctx: &egui::Context, theme: &Theme, d: &StatusBarData, text: &str) -> Option<f32> {
-    let out = ctx.run(raw(vec![]), |c| {
-        egui::Area::new(egui::Id::new("host"))
+    let mut out = ctx.run_pass(raw(vec![]), |c| {
+        egui::Area::new(egui::Id::unique("host"))
             .fixed_pos(Pos2::ZERO)
             .show(c, |ui| {
                 draw_status_bar_view(ui, theme, LogicalPx(BAR_W), d);
             });
     });
+    out.textures_delta.clear();
     out.shapes.iter().find_map(|clipped| match &clipped.shape {
         egui::Shape::Text(t) if t.galley.text() == text => Some(t.pos.x),
         _ => None,

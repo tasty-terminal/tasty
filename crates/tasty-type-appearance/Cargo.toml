@@ -18,7 +18,7 @@ bytemuck = { version = "1", features = ["derive"] }
 serde = { version = "1", features = ["derive"] }
 
 # Optional egui Color32 conversion shim. Gated behind `egui-compat`.
-egui = { version = "0.31", optional = true }
+egui = { version = "0.37", features = ["default_fonts", "monochrome_emoji_fonts"], optional = true }
 
 [lints]
 workspace = true

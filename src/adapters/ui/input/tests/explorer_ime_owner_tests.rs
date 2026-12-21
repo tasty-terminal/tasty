@@ -276,11 +276,12 @@ fn the_rename_owner_needs_the_rename_focus_node() {
             "hidden scope",
             |s, read, sid| {
                 open_rename(s, read, sid, PopupScope::Surface(sid));
-                drop(
-                    egui::Context::default().run(egui::RawInput::default(), |ctx| {
+                tasty_egui_theme::new_context()
+                    .run_pass(egui::RawInput::default(), |ctx| {
                         s.popups.prepare_frame_for_draw(ctx, Some(&empty_layout()));
-                    }),
-                );
+                    })
+                    .textures_delta
+                    .clear();
             },
             false,
         ),

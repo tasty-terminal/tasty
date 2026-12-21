@@ -12,14 +12,19 @@ fn shapes_of(
     theme: &Theme,
     draw: impl Fn(&mut egui::Ui, &Theme),
 ) -> Vec<egui::epaint::ClippedShape> {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut shapes = Vec::new();
     for _ in 0..2 {
-        shapes = ctx
-            .run(egui::RawInput::default(), |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| draw(ui, theme));
-            })
-            .shapes;
+        shapes = {
+            let mut output = ctx.run_pass(egui::RawInput::default(), |ctx| {
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| draw(ui, theme))
+                });
+            });
+            output.textures_delta.clear();
+            output
+        }
+        .shapes;
     }
     shapes
 }

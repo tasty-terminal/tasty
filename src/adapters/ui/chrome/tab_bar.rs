@@ -98,7 +98,7 @@ pub enum TabMoveMark {
 pub fn pane_tab_bar_layer(pane_id: u32) -> egui::LayerId {
     egui::LayerId::new(
         egui::Order::Foreground,
-        egui::Id::new(format!("pane_tabs_{pane_id}")),
+        egui::Id::unique(format!("pane_tabs_{pane_id}")),
     )
 }
 
@@ -106,7 +106,7 @@ pub fn pane_tab_bar_layer(pane_id: u32) -> egui::LayerId {
 pub fn pending_pane_tab_bar_layer(draft_pane: u64) -> egui::LayerId {
     egui::LayerId::new(
         egui::Order::Foreground,
-        egui::Id::new(("pending_pane_tabs", draft_pane)),
+        egui::Id::unique(("pending_pane_tabs", draft_pane)),
     )
 }
 
@@ -704,7 +704,7 @@ mod tests {
     }
 
     fn run_view(panes: Vec<PaneTabBarView>, drag: Option<TabDragView>) -> PaneTabBarsOutput {
-        run_view_on(&egui::Context::default(), panes, drag)
+        run_view_on(&tasty_egui_theme::new_context(), panes, drag)
     }
 
     /// 같은 Context로 여러 프레임을 그려 활성 탭의 자동 스크롤을 검사한다.
@@ -716,7 +716,7 @@ mod tests {
         let theme = test_theme();
         let kb = crate::settings::KeybindingSettings::default();
         let mut out = PaneTabBarsOutput::default();
-        drop(ctx.run(egui::RawInput::default(), |ctx| {
+        ctx.run_pass(egui::RawInput::default(), |ctx| {
             let props = PaneTabBarsProps {
                 theme: &theme,
                 kb: &kb,
@@ -730,7 +730,9 @@ mod tests {
                 native_content: &[],
             };
             out = draw_pane_tab_bars_view(ctx, &props);
-        }));
+        })
+        .textures_delta
+        .clear();
         out
     }
 
@@ -743,7 +745,7 @@ mod tests {
         let mut pane = mk_pane(3, &["server", "build-server"], 0, true);
         pane.loading = vec![false, true];
         let panes = vec![pane];
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         // 첫 프레임은 Area 크기 측정이라 도형을 내보내지 않을 수 있어 두 번째 프레임을 본다.
         let frame = |ctx: &egui::Context| {
             let props = PaneTabBarsProps {
@@ -760,8 +762,11 @@ mod tests {
             };
             let _view = draw_pane_tab_bars_view(ctx, &props);
         };
-        drop(ctx.run(egui::RawInput::default(), frame));
-        let output = ctx.run(egui::RawInput::default(), frame);
+        ctx.run_pass(egui::RawInput::default(), frame)
+            .textures_delta
+            .clear();
+        let mut output = ctx.run_pass(egui::RawInput::default(), frame);
+        output.textures_delta.clear();
         let (spinner, keycap) = tasty_ui_widgets::paint_order::spinner_and_keycap(&output, &theme);
         let (spinner, keycap) = (spinner.expect("spinner"), keycap.expect("keycap"));
         assert!(keycap > spinner, "{keycap} <= {spinner}");
@@ -775,7 +780,7 @@ mod tests {
         draft.draft_pane = Some(1);
         draft.draft_tabs = vec![Some(1)];
         draft.loading = vec![true];
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         for _ in 0..2 {
             let result = run_view_on(&ctx, vec![real.clone(), draft.clone()], None);
             assert!(
@@ -863,7 +868,7 @@ mod tests {
 
     #[test]
     fn switching_to_first_tab_wraps_scroll_back_into_view() {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut pane = mk_pane(1, &["A", "B", "C", "D", "E", "F", "G", "H"], 7, true);
         pane.scroll_offset = 612.0; // max_scroll
         run_view_on(&ctx, vec![pane], None);
@@ -879,7 +884,7 @@ mod tests {
     #[test]
     fn active_tab_unchanged_does_not_override_manual_scroll() {
         // 활성 탭·크기가 그대로면 사용자가 이동한 스크롤을 덮어쓰지 않는다.
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let pane = mk_pane(1, &["A", "B", "C", "D", "E", "F", "G", "H"], 0, true);
         run_view_on(&ctx, vec![pane], None);
 
@@ -897,7 +902,7 @@ mod tests {
     #[test]
     fn pane_resize_reveals_correction_even_without_active_change() {
         // 활성 탭은 그대로이고 pane만 좁아진 경우에도 필요한 스크롤을 보정한다.
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let wide = mk_pane_w(
             1,
             &["A", "B", "C", "D", "E", "F", "G", "H"],
@@ -1003,7 +1008,7 @@ mod tests {
 
     /// 탭 0 가운데 줄의 `x`를 누르고 떼어 나온 동작을 돌려준다.
     fn click_tab_row(pane: &PaneTabBarView, x: f32) -> Vec<TabBarAction> {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let theme = test_theme();
         let kb = crate::settings::KeybindingSettings::default();
         let panes = vec![pane.clone()];
@@ -1026,7 +1031,7 @@ mod tests {
                 events,
                 ..Default::default()
             };
-            drop(ctx.run(input, |ctx| {
+            ctx.run_pass(input, |ctx| {
                 let props = PaneTabBarsProps {
                     theme: &theme,
                     kb: &kb,
@@ -1040,7 +1045,9 @@ mod tests {
                     native_content: &[],
                 };
                 actions = draw_pane_tab_bars_view(ctx, &props).actions;
-            }));
+            })
+            .textures_delta
+            .clear();
         }
         actions
     }
@@ -1051,7 +1058,7 @@ mod tests {
         x: tasty_type_geometry::length::LogicalPx,
         button: egui::PointerButton,
     ) -> Vec<TabBarAction> {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let theme = test_theme();
         let kb = crate::settings::KeybindingSettings::default();
         let panes = vec![pane.clone()];
@@ -1074,7 +1081,7 @@ mod tests {
                 events,
                 ..Default::default()
             };
-            drop(ctx.run(input, |ctx| {
+            ctx.run_pass(input, |ctx| {
                 let props = PaneTabBarsProps {
                     theme: &theme,
                     kb: &kb,
@@ -1088,7 +1095,9 @@ mod tests {
                     native_content: &[],
                 };
                 actions.extend(draw_pane_tab_bars_view(ctx, &props).actions);
-            }));
+            })
+            .textures_delta
+            .clear();
         }
         actions
     }
@@ -1190,7 +1199,7 @@ mod tests {
 
     /// 이동 대기 표시를 단 pane 하나를 그린 뒤 모든 도형을 돌려준다.
     fn shapes_with_move_mark(mark: Option<(usize, TabMoveMark)>) -> Vec<egui::Shape> {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut pane = mk_pane(1, &["a", "b", "c"], 0, true);
         pane.move_mark = mark;
         let theme = test_theme();
@@ -1199,7 +1208,7 @@ mod tests {
         // Area는 첫 프레임을 크기 측정에만 쓰므로 두 번째 프레임의 도형을 읽는다.
         let mut out = egui::FullOutput::default();
         for _ in 0..2 {
-            out = ctx.run(egui::RawInput::default(), |ctx| {
+            out = ctx.run_pass(egui::RawInput::default(), |ctx| {
                 let props = PaneTabBarsProps {
                     theme: &theme,
                     kb: &kb,
@@ -1214,6 +1223,7 @@ mod tests {
                 };
                 drop(draw_pane_tab_bars_view(ctx, &props));
             });
+            out.textures_delta.clear();
         }
         out.shapes.into_iter().map(|c| c.shape).collect()
     }
@@ -1295,14 +1305,14 @@ mod tests {
     }
 
     fn settled_strip_shapes(pane: PaneTabBarView) -> Vec<egui::Shape> {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         egui_extras::install_image_loaders(&ctx);
         let theme = test_theme();
         let kb = crate::settings::KeybindingSettings::default();
         let panes = vec![pane];
         let mut out = egui::FullOutput::default();
         for _ in 0..30 {
-            out = ctx.run(egui::RawInput::default(), |ctx| {
+            out = ctx.run_pass(egui::RawInput::default(), |ctx| {
                 let props = PaneTabBarsProps {
                     theme: &theme,
                     kb: &kb,
@@ -1317,6 +1327,7 @@ mod tests {
                 };
                 drop(draw_pane_tab_bars_view(ctx, &props));
             });
+            out.textures_delta.clear();
         }
         let mut shapes = Vec::new();
         fn flatten(s: egui::Shape, out: &mut Vec<egui::Shape>) {
@@ -1372,7 +1383,7 @@ mod tests {
             kind: tasty_ui_widgets::HtmlScriptMarkerKind::Blocked,
             web: false,
         });
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut actions = Vec::new();
         for k in 0..40 {
             let mut raw = egui::RawInput {
@@ -1523,7 +1534,7 @@ mod tests {
         let theme = test_theme();
         let kb = crate::settings::KeybindingSettings::default();
         let panes = vec![pane.clone()];
-        drop(ctx.run(raw, |ctx| {
+        ctx.run_pass(raw, |ctx| {
             let props = PaneTabBarsProps {
                 theme: &theme,
                 kb: &kb,
@@ -1537,13 +1548,15 @@ mod tests {
                 native_content: &[],
             };
             actions.extend(draw_pane_tab_bars_view(ctx, &props).actions);
-        }));
+        })
+        .textures_delta
+        .clear();
     }
 
     /// 분홍 화살표 클릭은 한 칸 스크롤만 낸다. 대상으로 건너뛰거나 포커스를 옮기지 않는다.
     #[test]
     fn clicking_the_pink_arrow_is_the_normal_step_scroll() {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let pane = marked_pane(TabMoveMark::Ring, 7, 0.0);
         let bar_h = test_theme().tab_bar_height.value();
         let right = egui::pos2(arrow_centers_x()[1], bar_h / 2.0);
@@ -1721,7 +1734,7 @@ mod tests {
 
     /// 포인터를 `pos`에 둔 채 여러 프레임 그린 뒤 마지막 프레임의 도형을 돌려준다.
     fn hovered_strip_shapes(pane: &PaneTabBarView, pos: egui::Pos2) -> Vec<egui::Shape> {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         egui_extras::install_image_loaders(&ctx);
         let theme = test_theme();
         let kb = crate::settings::KeybindingSettings::default();
@@ -1732,7 +1745,7 @@ mod tests {
                 events: vec![egui::Event::PointerMoved(pos)],
                 ..Default::default()
             };
-            out = ctx.run(raw, |ctx| {
+            out = ctx.run_pass(raw, |ctx| {
                 let props = PaneTabBarsProps {
                     theme: &theme,
                     kb: &kb,
@@ -1747,6 +1760,7 @@ mod tests {
                 };
                 drop(draw_pane_tab_bars_view(ctx, &props));
             });
+            out.textures_delta.clear();
         }
         let mut shapes = Vec::new();
         fn flatten(s: egui::Shape, out: &mut Vec<egui::Shape>) {
@@ -1765,7 +1779,7 @@ mod tests {
     /// 화살표를 누르면 한 칸 스크롤만 나오고 가려진 탭은 닫히지 않는다.
     #[test]
     fn the_left_arrow_click_does_not_close_the_tab_hidden_under_it() {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let pane = scrolling_pane(160.0);
         let bar_h = test_theme().tab_bar_height.value();
         let left = egui::pos2(arrow_centers_x()[0], bar_h / 2.0);

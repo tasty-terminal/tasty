@@ -255,7 +255,7 @@ fn prose_block(ui: &mut egui::Ui, theme: &Theme, id: &str, text: &str) {
             egui::ScrollArea::vertical()
                 .id_salt(("workflow_input_prompt", id))
                 .max_height(theme.workflow_detail_log_max_height().value())
-                .drag_to_scroll(false)
+                .scroll_source(tasty_egui_theme::NO_DRAG_SCROLL)
                 .show(ui, |ui| {
                     ui.add(
                         egui::Label::new(
@@ -437,7 +437,7 @@ fn closed_waits() -> [Node; 3] {
 fn panels(ui: &mut egui::Ui, theme: &Theme, nodes: Vec<Node>, height: f32) {
     spec::stage(ui, theme, StageVariant::Tight, |ui| {
         egui::ScrollArea::horizontal()
-            .drag_to_scroll(false)
+            .scroll_source(tasty_egui_theme::NO_DRAG_SCROLL)
             .id_salt(("workflow_input_panels", nodes[0].id.as_str()))
             .show(ui, |ui| {
                 ui.horizontal_top(|ui| {

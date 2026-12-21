@@ -6,11 +6,17 @@
 //! 테마의 밝기에 맞는 egui 기본값을 고른 뒤 위젯 색, 글꼴, 간격, 그림자를 적용한다.
 
 pub mod app_fonts;
+mod egui_defaults;
 pub mod overlay_edge;
+mod root_panel;
+mod text_edit;
 pub mod ui_language;
 mod unfocused_popup;
 
-pub use unfocused_popup::popup_below_widget_unfocused;
+pub use egui_defaults::{NO_DRAG_SCROLL, keep_defaults, keep_visuals, new_context};
+pub use root_panel::ShowRoot;
+pub use text_edit::TextField;
+pub use unfocused_popup::{popup_below_widget, popup_below_widget_unfocused};
 
 use std::sync::Arc;
 
@@ -110,6 +116,7 @@ pub fn theme_visuals(theme: &Theme) -> egui::Visuals {
     } else {
         egui::Visuals::dark()
     };
+    keep_visuals(&mut visuals, !theme.is_light);
 
     visuals.panel_fill = theme.mantle.into();
     // egui 의 popup·tooltip 프레임은 같은 window 값을 읽는다. tooltip 은 전역 스타일로
@@ -180,7 +187,7 @@ pub fn theme_visuals(theme: &Theme) -> egui::Visuals {
 }
 
 fn apply_theme_style(theme: &Theme, ctx: &egui::Context) {
-    let mut style = (*ctx.style()).clone();
+    let mut style = (*ctx.global_style()).clone();
     style.text_styles.insert(
         egui::TextStyle::Body,
         egui::FontId::proportional(theme.font_size_body.value().round_ui()),
@@ -220,7 +227,7 @@ fn apply_theme_style(theme: &Theme, ctx: &egui::Context) {
     style.spacing.scroll.interact_handle_opacity = 1.0;
     // 스크롤에는 transition을 적용하지 않는다.
     style.scroll_animation = egui::style::ScrollAnimation::none();
-    ctx.set_style(style);
+    ctx.set_global_style(style);
 }
 
 /// egui `FontDefinitions` 안에서 시스템 CJK 글꼴을 가리키는 키. 칸이 여럿이면 순서대로
@@ -621,13 +628,10 @@ mod system_cjk_tests {
         assert!(std::ptr::eq(first.bytes, second.bytes));
 
         let (a, b) = (first.into_font_data(), second.into_font_data());
-        for data in [&a, &b] {
-            assert!(
-                matches!(data.font, std::borrow::Cow::Borrowed(_)),
-                "epaint copies owned font bytes for every font cache it builds"
-            );
-        }
-        assert!(std::ptr::eq(a.font.as_ref(), b.font.as_ref()));
+        assert!(std::ptr::eq(
+            a.font.as_ref().as_ref(),
+            b.font.as_ref().as_ref()
+        ));
     }
 
     #[test]
@@ -868,7 +872,10 @@ mod locale_font_tests {
         let mut fonts = egui::FontDefinitions::default();
         let before = fonts.families.clone();
         install_locale_font_fallback(&mut fonts, &path, 0).unwrap();
-        assert_eq!(fonts.font_data[LOCALE_FONT_KEY].font.as_ref(), bytes);
+        assert_eq!(
+            fonts.font_data[LOCALE_FONT_KEY].font.as_ref().as_ref(),
+            bytes
+        );
         assert_eq!(fonts.font_data[LOCALE_FONT_KEY].index, 0);
         for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
             let mut expected = before[&family].clone();

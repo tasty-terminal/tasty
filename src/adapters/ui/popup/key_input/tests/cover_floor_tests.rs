@@ -40,23 +40,35 @@ fn drain(
     loop {
         let more = !input.is_empty();
         let mut held = HeldPastes::default();
-        drop(input.run_pass(
-            state,
-            ctx,
-            screen(),
-            &mut held,
-            &mut |_| {},
-            |ctx, state| {
-                let take = state.surfaces_take_keys();
-                crate::adapters::ui::popup::key_input::body_keys::with_body_keys(ctx, take, || {
-                    egui::CentralPanel::default().show(ctx, |ui| {
-                        ui.add(egui::TextEdit::singleline(side).id(egui::Id::new(SIDE)));
-                    });
-                });
-                draw_popup_layer(ctx, state, engine, &layout());
-                state.popups.finish_pass_focus(ctx, &[]);
-            },
-        ));
+        input
+            .run_pass(
+                state,
+                ctx,
+                screen(),
+                &mut held,
+                &mut |_| {},
+                |ctx, state| {
+                    let take = state.surfaces_take_keys();
+                    crate::adapters::ui::popup::key_input::body_keys::with_body_keys(
+                        ctx,
+                        take,
+                        || {
+                            ctx.root_ui(|root_ui| {
+                                egui::CentralPanel::default().show(root_ui, |ui| {
+                                    ui.add(
+                                        egui::TextEdit::singleline(side).id(egui::Id::unique(SIDE)),
+                                    );
+                                })
+                            });
+                        },
+                    );
+                    draw_popup_layer(ctx, state, engine, &layout());
+                    state.popups.finish_pass_focus(ctx, &[]);
+                },
+            )
+            .1
+            .textures_delta
+            .clear();
         if !more {
             return;
         }
@@ -73,21 +85,27 @@ fn floor_in_pass(
 ) -> Option<egui::LayerId> {
     let mut floor = None;
     let mut held = HeldPastes::default();
-    drop(input.run_pass(
-        state,
-        ctx,
-        screen(),
-        &mut held,
-        &mut |_| {},
-        |ctx, state| {
-            floor = ctx.memory(|m| m.top_modal_layer());
-            egui::CentralPanel::default().show(ctx, |ui| {
-                ui.add(egui::TextEdit::singleline(side).id(egui::Id::new(SIDE)));
-            });
-            draw_popup_layer(ctx, state, engine, &layout());
-            state.popups.finish_pass_focus(ctx, &[]);
-        },
-    ));
+    input
+        .run_pass(
+            state,
+            ctx,
+            screen(),
+            &mut held,
+            &mut |_| {},
+            |ctx, state| {
+                floor = ctx.memory(|m| m.top_modal_layer());
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| {
+                        ui.add(egui::TextEdit::singleline(side).id(egui::Id::unique(SIDE)));
+                    })
+                });
+                draw_popup_layer(ctx, state, engine, &layout());
+                state.popups.finish_pass_focus(ctx, &[]);
+            },
+        )
+        .1
+        .textures_delta
+        .clear();
     floor
 }
 
@@ -122,7 +140,7 @@ fn tab_under_the_command_palette_stays_off_the_window_widgets() {
     }
     let engine = session.borrow_mut();
     let read = engine.read();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut input = WindowInput::default();
     let mut side = String::new();
     let palette = open_palette(&mut state);
@@ -140,7 +158,7 @@ fn tab_under_the_command_palette_stays_off_the_window_widgets() {
         drain(&ctx, &mut state, &read, &mut input, &mut side);
         assert_ne!(
             ctx.memory(|m| m.focused()),
-            Some(egui::Id::new(SIDE)),
+            Some(egui::Id::unique(SIDE)),
             "Tab {step} moved to the covered window widget"
         );
     }
@@ -176,7 +194,7 @@ fn a_cover_opened_with_the_close_floors_the_pass_on_the_top_candidate() {
         }
         let engine = session.borrow_mut();
         let read = engine.read();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut input = WindowInput::default();
         let mut side = String::new();
         let palette = open_palette(&mut state);
@@ -218,7 +236,7 @@ fn a_cover_opened_with_the_only_close_floors_its_first_pass() {
     }
     let engine = session.borrow_mut();
     let read = engine.read();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut input = WindowInput::default();
     let mut side = String::new();
     let palette = open_palette(&mut state);
@@ -255,7 +273,7 @@ fn a_closed_floor_that_was_never_drawn_gives_way_to_the_live_cover() {
     }
     let engine = session.borrow_mut();
     let read = engine.read();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut input = WindowInput::default();
     let mut side = String::new();
     let palette = open_palette(&mut state);
@@ -402,8 +420,8 @@ fn hiding_a_cover_whose_child_layer_holds_focus_returns_tab_to_the_window() {
     use crate::plugin_bridge::popup_render::cover_floor_tests::Scene;
     let mut s = Scene::new();
     let iid = open_expanded_workflow(&mut s);
-    let child = egui::Id::new("cover_floor_child_menu");
-    let field = egui::Id::new("cover_floor_child_field");
+    let child = egui::Id::unique("cover_floor_child_menu");
+    let field = egui::Id::unique("cover_floor_child_field");
     let mut text = String::new();
     let mut draw_child = |ctx: &egui::Context, _: &mut RequestContext| {
         crate::adapters::ui::popup::child_popup_ids::report_child_popup_id(
@@ -472,7 +490,7 @@ fn collapsed_host_cover(
 const FOLD_HOST: crate::adapters::ui::popup::PopupId = "cover_floor_fold_host";
 
 fn host_fold_button(iid: PopupInstanceId) -> egui::Id {
-    egui::Id::new("popup.collapse_button").with(iid.0)
+    egui::Id::unique("popup.collapse_button").with(iid.0)
 }
 
 /// T-PC-19: Given 좁은 surface 에서 덮지 않고 접힌 채 두 패스 그린 host 팝업(펼치면 창을 덮는다), When 펼친 뒤 빈
@@ -517,9 +535,9 @@ fn a_tab_right_after_expanding_a_host_cover_keeps_its_focus_on_the_next_pass() {
 #[test]
 fn a_window_area_first_drawn_on_the_host_expand_pass_is_blocked_on_the_next_pass() {
     use crate::plugin_bridge::popup_render::cover_floor_tests::{Scene, host_area, host_block};
-    let x = egui::Id::new("host_cover_floor_window_area");
+    let x = egui::Id::unique("host_cover_floor_window_area");
     let x_layer = egui::LayerId::new(egui::Order::Foreground, x);
-    let child = egui::Id::new("host_cover_floor_fold_child");
+    let child = egui::Id::unique("host_cover_floor_fold_child");
     let child_layer = egui::LayerId::new(egui::Order::Foreground, child);
     let child_allowed = std::cell::RefCell::new(Vec::<bool>::new());
     let mut s = Scene::new();
@@ -611,7 +629,7 @@ fn a_focused_partial_cover_keeps_tab_local_only_until_it_closes() {
         }
         let engine = session.borrow_mut();
         let read = engine.read();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut input = WindowInput::default();
         let mut side = String::new();
         let owner = state
@@ -648,7 +666,7 @@ fn a_focused_partial_cover_keeps_tab_local_only_until_it_closes() {
                 "{scope:?}"
             );
             drain(&ctx, &mut state, &read, &mut input, &mut side);
-            assert_ne!(ctx.memory(|m| m.focused()), Some(egui::Id::new(SIDE)));
+            assert_ne!(ctx.memory(|m| m.focused()), Some(egui::Id::unique(SIDE)));
             assert!(ctx.memory(|m| m.top_modal_layer()).is_none());
         }
         state
@@ -659,7 +677,7 @@ fn a_focused_partial_cover_keeps_tab_local_only_until_it_closes() {
         drain(&ctx, &mut state, &read, &mut input, &mut side);
         assert_eq!(
             ctx.memory(|m| m.focused()),
-            Some(egui::Id::new(SIDE)),
+            Some(egui::Id::unique(SIDE)),
             "{scope:?}"
         );
     }

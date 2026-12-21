@@ -611,7 +611,7 @@ impl HubThemes {
             change,
             removal,
             result: rx,
-            screen: WaitingScreen::new(&egui::Context::default()),
+            screen: WaitingScreen::new(&tasty_egui_theme::new_context()),
         });
         move |outcome| {
             tx.send((installed, outcome))

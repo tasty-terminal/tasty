@@ -50,21 +50,22 @@ struct Harness {
 impl Harness {
     fn new() -> Self {
         Self {
-            ctx: egui::Context::default(),
+            ctx: tasty_egui_theme::new_context(),
         }
     }
 
     fn frame(&self, events: Vec<egui::Event>, draw: &mut dyn FnMut(&mut egui::Ui)) -> Painted {
-        let output = self.ctx.run(
+        let mut output = self.ctx.run_pass(
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, SCREEN)),
                 events,
                 ..Default::default()
             },
             |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| draw(ui));
+                ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| draw(ui)));
             },
         );
+        output.textures_delta.clear();
         painted(output.shapes)
     }
 
@@ -200,16 +201,19 @@ fn card_fields_use_the_raised_box() {
         ..FileHandlerEditDraft::default()
     };
     let h = Harness::new();
-    let out = h.ctx.run(
+    let mut out = h.ctx.run_pass(
         egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, SCREEN)),
             ..Default::default()
         },
         |ctx| {
-            egui::CentralPanel::default()
-                .show(ctx, |ui| draw_handlers(ui, &mut fh, &format, &handlers));
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default()
+                    .show(root_ui, |ui| draw_handlers(ui, &mut fh, &format, &handlers))
+            });
         },
     );
+    out.textures_delta.clear();
     let mut fills = Vec::new();
     let mut stack: Vec<egui::Shape> = out.shapes.into_iter().map(|c| c.shape).collect();
     while let Some(s) = stack.pop() {

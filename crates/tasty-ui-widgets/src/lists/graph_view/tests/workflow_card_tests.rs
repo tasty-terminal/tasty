@@ -109,30 +109,33 @@ fn block_fill_tokens_keep_the_previous_mix_for_a_translucent_accent_over_an_opaq
 
 /// block 배율로 그린 카드 한 장의 채움색.
 fn painted_block_fill(theme: &Theme, status: WorkflowStatus, awaiting: bool) -> egui::Color32 {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let rect = egui::Rect::from_min_size(egui::pos2(20.0, 20.0), egui::vec2(160.0, 48.0));
-    let out = ctx.run(egui::RawInput::default(), |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| {
-            let card = WorkflowCardView {
-                name: "build",
-                status,
-                awaiting,
-                command_kind: "shell",
-                glyph: "",
-                status_label: "",
-                duration: None,
-                in_cycle: false,
-            };
-            let vis = NodeVisual {
-                lod: Lod::Block,
-                zoom: 1.0,
-                selected: false,
-                hovered: false,
-                dimmed: false,
-            };
-            paint_workflow_card(ui, ui.painter(), theme, rect, &card, &vis);
+    let mut out = ctx.run_pass(egui::RawInput::default(), |ctx| {
+        ctx.root_ui(|root_ui| {
+            egui::CentralPanel::default().show(root_ui, |ui| {
+                let card = WorkflowCardView {
+                    name: "build",
+                    status,
+                    awaiting,
+                    command_kind: "shell",
+                    glyph: "",
+                    status_label: "",
+                    duration: None,
+                    in_cycle: false,
+                };
+                let vis = NodeVisual {
+                    lod: Lod::Block,
+                    zoom: 1.0,
+                    selected: false,
+                    hovered: false,
+                    dimmed: false,
+                };
+                paint_workflow_card(ui, ui.painter(), theme, rect, &card, &vis);
+            })
         });
     });
+    out.textures_delta.clear();
     let fills: Vec<egui::Color32> = out
         .shapes
         .iter()

@@ -133,9 +133,11 @@ impl ChildView {
         } else {
             th.graph_push_motion().to_secs_f32()
         };
-        let position =
-            ui.ctx()
-                .animate_value_with_time(ui.id().with("child_graph_depth"), depth, duration);
+        let position = ui.ctx().animate_value_with_time(
+            ui.scope_id().with("child_graph_depth"),
+            depth,
+            duration,
+        );
         let (rect, _) = ui.allocate_exact_size(ui.available_size(), egui::Sense::hover());
         let motion = egui::vec2(rect.width() * (depth - position).clamp(-1.0, 1.0), 0.0);
         let mut page = ui.new_child(

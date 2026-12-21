@@ -11,23 +11,27 @@ const REGION_H: f32 = 300.0;
 
 /// 두 프레임을 구동하고 마지막 프레임의 출력과 영역 상단 y 를 돌려준다.
 fn render(theme: &Theme, make: impl Fn() -> CenterState<'static>) -> (CenterStateOutput, f32) {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut out = None;
     let mut region_top = 0.0;
     // 첫 프레임은 폰트 준비 전이라 두 번 돌린다.
     for _ in 0..2 {
-        let _out = ctx.run(
+        ctx.run_pass(
             RawInput {
                 screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(600.0, 400.0))),
                 ..Default::default()
             },
             |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
-                    region_top = ui.cursor().top();
-                    out = Some(make().show(ui, theme, Some(LogicalPx(REGION_H))));
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| {
+                        region_top = ui.cursor().top();
+                        out = Some(make().show(ui, theme, Some(LogicalPx(REGION_H))));
+                    })
                 });
             },
-        );
+        )
+        .textures_delta
+        .clear();
     }
     (out.expect("CenterState was drawn"), region_top)
 }
@@ -118,27 +122,31 @@ fn render_natural(
     theme: &Theme,
     make: impl Fn() -> CenterState<'static>,
 ) -> (CenterStateOutput, Rect) {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut out = None;
     let mut region = Rect::NOTHING;
     for _ in 0..2 {
-        let _out = ctx.run(
+        ctx.run_pass(
             RawInput {
                 screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(600.0, 400.0))),
                 ..Default::default()
             },
             |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
-                    ui.spacing_mut().item_spacing.y = 0.0;
-                    let top = ui.cursor().top();
-                    out = Some(make().show(ui, theme, None));
-                    region = Rect::from_min_max(
-                        egui::pos2(ui.min_rect().left(), top),
-                        egui::pos2(ui.min_rect().right(), ui.cursor().top()),
-                    );
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| {
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        let top = ui.cursor().top();
+                        out = Some(make().show(ui, theme, None));
+                        region = Rect::from_min_max(
+                            egui::pos2(ui.min_rect().left(), top),
+                            egui::pos2(ui.min_rect().right(), ui.cursor().top()),
+                        );
+                    })
                 });
             },
-        );
+        )
+        .textures_delta
+        .clear();
     }
     (out.expect("CenterState was drawn"), region)
 }

@@ -23,7 +23,7 @@ use tasty_ui_widgets::{FpsField, FrameRateCopy, frame_rate_section, vspace};
 struct MonitorProbe(Arc<dyn Fn() -> Option<u32> + Send + Sync>);
 
 fn probe_id() -> egui::Id {
-    egui::Id::new("tasty_settings_frame_rate_monitor_probe")
+    egui::Id::unique("tasty_settings_frame_rate_monitor_probe")
 }
 
 /// 설정 창을 만들 때 한 번 부른다. 섹션이 그 창의 연결된 모니터를 그릴 때마다 읽게 한다.
@@ -111,7 +111,7 @@ mod tests {
     /// 기본값은 두 트리거가 30·60 fps 이고, 다른 값을 고르면 그 i64 로 바뀐다.
     #[test]
     fn picking_a_listed_value_writes_its_number() {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut settings = Settings::default();
         let out = probe::frame(&ctx, &mut draw(&mut settings));
         assert!(probe::trigger_around(&out, &fps(30)).is_some());
@@ -126,7 +126,7 @@ mod tests {
     /// 60Hz 에서 144 저장 값은 "above monitor" 트리거이고, 그 행을 다시 골라도 값은 그대로다.
     #[test]
     fn a_saved_value_above_the_monitor_survives_picking_its_row() {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         with_monitor(&ctx, Some(60_000));
         let mut settings = Settings::default();
         settings.performance.output_redraw_fps = 144;
@@ -139,7 +139,7 @@ mod tests {
     /// 모니터가 144Hz 를 보고하면 144 는 목록 안 값이다.
     #[test]
     fn a_faster_monitor_lists_the_saved_value_plainly() {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         with_monitor(&ctx, Some(144_000));
         let mut settings = Settings::default();
         settings.performance.output_redraw_fps = 144;

@@ -249,7 +249,7 @@ mod tests {
     #[test]
     fn close_behavior_trigger_matches_the_language_trigger() {
         let th = crate::theme::theme();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut settings = Settings::default();
         let out = probe::frame(&ctx, &mut draw(&mut settings));
         let close = probe::trigger_around(&out, t("settings.general.close_behavior_ask"))
@@ -271,7 +271,7 @@ mod tests {
     /// 고른 옵션은 기존과 같은 문자열로 저장된다.
     #[test]
     fn picking_close_behavior_stores_the_same_strings() {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut settings = Settings::default();
         for (from, to, stored) in [
             (
@@ -298,7 +298,7 @@ mod tests {
     /// 설정 파일의 목록 밖 값은 그대로 보존되고 0번 옵션으로 바로잡을 수 있다.
     #[test]
     fn an_unknown_close_behavior_is_kept_until_a_listed_one_is_picked() {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut settings = Settings::default();
         settings.general.close_behavior = "bogus".into();
         let missing = format!("bogus {}", t("settings.choice_missing_suffix"));
@@ -317,7 +317,7 @@ mod tests {
     /// 탐색기 파일 정보 자동 갱신은 기본 꺼짐이고, 행의 스위치로 켜고 끈다. caption 이 비용을 설명한다.
     #[test]
     fn the_explorer_file_details_switch_is_off_by_default_and_toggles() {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut settings = Settings::default();
         assert!(!settings.general.explorer_refresh_file_details);
         let out = probe::frame(&ctx, &mut draw(&mut settings));

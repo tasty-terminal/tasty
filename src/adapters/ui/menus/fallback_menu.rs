@@ -31,7 +31,7 @@ fn body_items(items: &[MenuItem]) -> Vec<MenuBodyItem<'_>> {
                 icon: item.icon.map(|icon| -> MenuIconPainter<'_> {
                     Box::new(move |ui, rect, tint| {
                         egui::Image::from_bytes(
-                            format!("bytes://fallback-{:?}.svg", egui::Id::new(icon.svg)),
+                            format!("bytes://fallback-{:?}.svg", egui::Id::unique(icon.svg)),
                             icon.svg.as_bytes(),
                         )
                         .tint(tint)
@@ -67,7 +67,7 @@ fn place(at: egui::Pos2, body: egui::Vec2, room: egui::Rect, border: f32) -> egu
 /// 테두리를 포함한 메뉴가 쓸 수 있는 자리. 창 가장자리에서 여백만큼 안쪽이고, 팝업을 그리는 자리처럼 타이틀바 아래다.
 /// 그릴 때의 제한(`PopupManager::draw_routed`)보다 좁아, 여기서 정한 자리와 크기를 그리기가 바꾸지 않는다.
 fn room(ctx: &egui::Context, th: &crate::theme::Theme) -> egui::Rect {
-    ctx.screen_rect()
+    ctx.viewport_rect()
         .shrink(th.fallback_menu_edge_margin().value())
         .intersect(super::super::chrome::sidebar::tools::room(ctx))
 }
@@ -132,7 +132,7 @@ mod tests {
     #[test]
     fn a_hidden_row_is_revealed_before_a_fresh_press_can_activate_it() {
         use crate::adapters::ui::popup::{PopupKeyboard, key_input::keys::PopupKeys};
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut menu = Menu {
             items: (0..30).map(|i| MenuItem::new(i, "row")).collect(),
             mark: MenuMark::at(&ctx, &[29], 0),
@@ -140,20 +140,24 @@ mod tests {
             choice: None,
         };
         let mut frame = |events: Vec<egui::Event>| {
-            let _frame = ctx.run(
+            ctx.run_pass(
                 egui::RawInput {
                     events,
                     screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, menu.size)),
                     ..Default::default()
                 },
                 |ctx| {
-                    egui::CentralPanel::default().show(ctx, |ui| {
-                        let mut keys =
-                            PopupKeys::new(ctx, true, PopupKeyboard::Keys, &Default::default());
-                        let _action = menu.draw(ui, &mut keys, PopupInstanceId::NONE);
+                    ctx.root_ui(|root_ui| {
+                        egui::CentralPanel::default().show(root_ui, |ui| {
+                            let mut keys =
+                                PopupKeys::new(ctx, true, PopupKeyboard::Keys, &Default::default());
+                            let _action = menu.draw(ui, &mut keys, PopupInstanceId::NONE);
+                        })
                     });
                 },
-            );
+            )
+            .textures_delta
+            .clear();
             menu.choice
         };
         let key = |key, repeat| {
@@ -176,15 +180,17 @@ mod tests {
     #[test]
     fn opening_position_does_not_take_the_keyboard_selection() {
         use crate::adapters::ui::popup::{PopupKeyboard, key_input::keys::PopupKeys};
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let pos = egui::pos2(30., 20.);
-        let _out = ctx.run(
+        ctx.run_pass(
             egui::RawInput {
                 events: vec![egui::Event::PointerMoved(pos)],
                 ..Default::default()
             },
             |_| {},
-        );
+        )
+        .textures_delta
+        .clear();
         let mut menu = Menu {
             items: vec![MenuItem::new(1, "first"), MenuItem::new(2, "second")],
             mark: MenuMark::at(&ctx, &[1], 0),
@@ -192,20 +198,24 @@ mod tests {
             choice: None,
         };
         for (at, expected) in [(pos, 1), (pos, 1), (egui::pos2(1., 1.), 1), (pos, 0)] {
-            let _out = ctx.run(
+            ctx.run_pass(
                 egui::RawInput {
                     events: vec![egui::Event::PointerMoved(at)],
                     screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, menu.size)),
                     ..Default::default()
                 },
                 |ctx| {
-                    egui::CentralPanel::default().show(ctx, |ui| {
-                        let mut keys =
-                            PopupKeys::new(ctx, true, PopupKeyboard::Keys, &Default::default());
-                        let _action = menu.draw(ui, &mut keys, PopupInstanceId::NONE);
+                    ctx.root_ui(|root_ui| {
+                        egui::CentralPanel::default().show(root_ui, |ui| {
+                            let mut keys =
+                                PopupKeys::new(ctx, true, PopupKeyboard::Keys, &Default::default());
+                            let _action = menu.draw(ui, &mut keys, PopupInstanceId::NONE);
+                        })
                     });
                 },
-            );
+            )
+            .textures_delta
+            .clear();
             let items = body_items(&menu.items);
             let marked = MenuBody::context(&theme(), &items).marked(&menu.mark);
             assert_eq!(marked, [expected]);

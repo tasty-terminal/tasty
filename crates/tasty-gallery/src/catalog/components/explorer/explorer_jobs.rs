@@ -163,7 +163,7 @@ pub fn draw_progress(ui: &mut egui::Ui, theme: &Theme) {
         op_queue_popover(
             ui,
             theme,
-            egui::Id::new("explorer_ops_queue_specimen"),
+            egui::Id::unique("explorer_ops_queue_specimen"),
             egui::pos2(
                 rect.right() - theme.spacing_sm.value(),
                 status.top() - theme.spacing_xs.value(),

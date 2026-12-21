@@ -341,7 +341,7 @@ fn window_stage(ui: &mut egui::Ui, theme: &Theme) -> (egui::Rect, Option<egui::R
                     let out = egui::ScrollArea::horizontal()
                         .id_salt("preset-view-window")
                         .max_width(viewport.value())
-                        .drag_to_scroll(false)
+                        .scroll_source(tasty_egui_theme::NO_DRAG_SCROLL)
                         .show(ui, |ui| {
                             STATE.with(|s| window(ui, theme, &mut s.borrow_mut()))
                         });
@@ -443,10 +443,14 @@ fn l1_tabs(ui: &mut egui::Ui, theme: &Theme, rect: egui::Rect, st: &mut WinState
         } else {
             theme.text_muted().to_egui()
         };
-        let g = ui.fonts(|f| f.layout_no_wrap((*label).to_owned(), font.clone(), ink));
+        let g = ui.fonts_mut(|f| f.layout_no_wrap((*label).to_owned(), font.clone(), ink));
         let tw = g.size().x + L1_TAB_PAD_X.value() * 2.0;
         let r = egui::Rect::from_min_size(egui::pos2(x, rect.top()), egui::vec2(tw, tab_h));
-        let resp = ui.interact(r, ui.id().with(("g_preset_l1", i)), egui::Sense::click());
+        let resp = ui.interact(
+            r,
+            ui.scope_id().with(("g_preset_l1", i)),
+            egui::Sense::click(),
+        );
         if resp.clicked() && !on {
             st.scope = i;
             st.pick = 0;
@@ -530,7 +534,8 @@ fn preset_list(ui: &mut egui::Ui, theme: &Theme, rect: egui::Rect, st: &mut WinS
             theme.text_secondary().to_egui()
         };
         let text_w = rows_rect.width() - ROW_PAD.0 * 2.0;
-        let name = ui.fonts(|f| f.layout_no_wrap(p.name.to_owned(), name_font.clone(), name_ink));
+        let name =
+            ui.fonts_mut(|f| f.layout_no_wrap(p.name.to_owned(), name_font.clone(), name_ink));
         let mut sub_job = egui::text::LayoutJob::simple_singleline(
             p.subtitle.to_owned(),
             sub_font.clone(),
@@ -542,14 +547,18 @@ fn preset_list(ui: &mut egui::Ui, theme: &Theme, rect: egui::Rect, st: &mut WinS
             .to_egui(),
         );
         sub_job.wrap = egui::text::TextWrapping::truncate_at_width(text_w);
-        let sub = ui.fonts(|f| f.layout_job(sub_job));
+        let sub = ui.fonts_mut(|f| f.layout_job(sub_job));
         y += ROW_GAP.value();
         let row_h = ROW_PAD.1 * 2.0 + name.size().y + ROW_GAP.value() + sub.size().y;
         let r = egui::Rect::from_min_size(
             egui::pos2(rows_rect.left(), y),
             egui::vec2(rows_rect.width(), row_h),
         );
-        let resp = ui.interact(r, ui.id().with(("g_preset_row", i)), egui::Sense::click());
+        let resp = ui.interact(
+            r,
+            ui.scope_id().with(("g_preset_row", i)),
+            egui::Sense::click(),
+        );
         if resp.clicked() && !on {
             st.pick = i;
             st.edit = false;
@@ -763,7 +772,7 @@ mod tests {
     /// 본문 열 폭 `col_w`에서 표본 무대를 한 번 그린다.
     fn layout_in_column(col_w: f32) -> (egui::Rect, Option<egui::Rect>) {
         let theme = tasty_themes::mocha_fallback();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let input = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
@@ -773,17 +782,21 @@ mod tests {
         };
         let mut got = None;
         // 배치만 재고 그린 출력(도형·플랫폼 출력)은 쓰지 않는다.
-        let _unused_output = ctx.run(input, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                ui.vertical(|ui| {
-                    ui.set_max_width(col_w);
-                    ui.data_mut(|d| {
-                        d.insert_temp(crate::catalog::spec::body_column_width_id(), col_w)
+        ctx.run_pass(input, |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    ui.vertical(|ui| {
+                        ui.set_max_width(col_w);
+                        ui.data_mut(|d| {
+                            d.insert_temp(crate::catalog::spec::body_column_width_id(), col_w)
+                        });
+                        got = Some(super::window_stage(ui, &theme));
                     });
-                    got = Some(super::window_stage(ui, &theme));
-                });
+                })
             });
-        });
+        })
+        .textures_delta
+        .clear();
         got.expect("표본을 그렸다")
     }
 

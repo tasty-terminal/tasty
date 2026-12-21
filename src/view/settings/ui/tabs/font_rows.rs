@@ -212,7 +212,7 @@ pub(super) fn custom_font_field(
     judge: RowJudge<'_>,
     salt: &str,
 ) -> (egui::Response, Option<FieldErrorLine<'static>>) {
-    let id = egui::Id::new(("font_custom_field", salt));
+    let id = egui::Id::unique(("font_custom_field", salt));
     let before = judge.verdict(family, value);
     // 좁은 설정 창에서 남은 폭을 넘으면 체크박스를 덮는다.
     let width = th.field_width_lg.min(LogicalPx(ui.available_width()));
@@ -239,7 +239,7 @@ pub(super) fn custom_font_default_line(
     ctx: &egui::Context,
     salt: &str,
 ) -> Option<FieldErrorLine<'static>> {
-    let id = egui::Id::new(("font_custom_field", salt));
+    let id = egui::Id::unique(("font_custom_field", salt));
     field_error_state(ctx, id, false, false)
         .line(t("settings.appearance.font.custom_font_rejected"))
 }
@@ -259,7 +259,7 @@ pub(super) fn family_error_line(
     open: bool,
     verdict: RowVerdict,
 ) -> Option<FieldErrorLine<'static>> {
-    let id = egui::Id::new(("font_family_field", salt));
+    let id = egui::Id::unique(("font_family_field", salt));
     field_error_state(ctx, id, open || verdict.pending, verdict.family)
         .line(t("settings.appearance.font.family_rejected"))
 }

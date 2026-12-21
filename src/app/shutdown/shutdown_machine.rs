@@ -661,18 +661,15 @@ impl App {
         }
     }
 
-    /// surface 유실은 다음 프레임에 다시 시도한다.
+    /// 표면을 얻지 못한 까닭의 기록과 복구는 표면의 복구 상태가 맡는다. 매 프레임 불려도 그
+    /// 상태가 허락할 때만 획득·재생성한다.
     fn present_loading_frame(
         gpu: &mut crate::gpu::GpuState,
         window: &winit::window::Window,
         phase_text_key: &str,
     ) {
-        match gpu.render_loading(window, phase_text_key) {
-            Ok(()) => {}
-            Err(wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated) => {
-                gpu.resize(window.inner_size());
-            }
-            Err(e) => tracing::warn!("shutdown loading frame render error: {e}"),
+        if let Err(error) = gpu.render_loading(window, phase_text_key) {
+            tracing::debug!(target: "tasty::gpu::surface", %error, "shutdown loading frame not shown");
         }
     }
 

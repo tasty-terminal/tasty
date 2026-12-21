@@ -52,12 +52,14 @@ fn collect_text(shape: &Shape, out: &mut Vec<String>) {
 fn draw(ctx: &Context, st: &RefCell<UiState>) {
     let pass = ctx.input(|i| (i.time, i.pointer.is_still()));
     let mut widget = Rect::NOTHING;
-    egui::CentralPanel::default().show(ctx, |ui| {
-        let a = ui.add_sized([200.0, 40.0], egui::Button::new("A"));
-        widget = a.rect;
-        a.on_hover_ui(|ui| {
-            ui.label(TIP);
-        });
+    ctx.root_ui(|root_ui| {
+        egui::CentralPanel::default().show(root_ui, |ui| {
+            let a = ui.add_sized([200.0, 40.0], egui::Button::new("A"));
+            widget = a.rect;
+            a.on_hover_ui(|ui| {
+                ui.label(TIP);
+            });
+        })
     });
     let layers: Vec<LayerId> = ctx.memory(|m| {
         m.layer_ids()

@@ -57,7 +57,7 @@ fn paint_term(ui: &mut egui::Ui, th: &Theme, rect: egui::Rect, term: Term) {
         egui::StrokeKind::Inside,
     );
     let font = egui::FontId::monospace(th.font_size_term_sm.value());
-    let line = ui.fonts(|f| f.row_height(&font));
+    let line = ui.fonts_mut(|f| f.row_height(&font));
     let pad = th.spacing_sm.value();
     for (i, text) in TERM.iter().enumerate() {
         p.text(
@@ -137,7 +137,7 @@ fn webview_intent(ui: &mut egui::Ui, th: &Theme) {
         rect.width() - pad * 2.0,
     );
     job.halign = egui::Align::Center;
-    let galley = ui.fonts(|f| f.layout_job(job));
+    let galley = ui.fonts_mut(|f| f.layout_job(job));
     p.galley(
         egui::pos2(rect.center().x, rect.center().y - galley.size().y * 0.5),
         galley,

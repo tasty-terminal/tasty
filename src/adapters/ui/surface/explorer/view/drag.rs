@@ -158,11 +158,11 @@ pub(crate) enum Verdict {
 }
 
 fn spots_id() -> egui::Id {
-    egui::Id::new("explorer_drag_spots")
+    egui::Id::unique("explorer_drag_spots")
 }
 
 fn claim_id() -> egui::Id {
-    egui::Id::new("explorer_drag_claim")
+    egui::Id::unique("explorer_drag_claim")
 }
 
 fn push(ui: &egui::Ui, spot: Spot) {
@@ -685,7 +685,7 @@ fn chip(
         DragOp::Refused => icons::CLOSE,
     };
     let offset = theme.spacing_md.value();
-    egui::Area::new(egui::Id::new("explorer_drag_chip"))
+    egui::Area::new(egui::Id::unique("explorer_drag_chip"))
         .order(egui::Order::Tooltip)
         .fixed_pos(pos + egui::vec2(offset, offset))
         .interactable(false)
@@ -782,7 +782,7 @@ pub(crate) fn frame(
     let slots = std::mem::take(&mut view.ops.drag.slots);
     view.ops.drag.drop_tint = None;
     create_target(ui, theme, view, &spots, body, slots.create);
-    let me = ui.id();
+    let me = ui.scope_id();
     let drawn = drawn_entries(&spots, body);
     super::cursor::frame(ui, theme, view, &drawn);
     if view.ops.drag.blocked {

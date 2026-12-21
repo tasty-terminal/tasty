@@ -91,18 +91,18 @@ mod tests {
     /// 깜박이는 커서는 포커스된 입력란이 있는 동안 지연 repaint 를 끝없이 낸다.
     #[test]
     fn the_host_theme_keeps_the_text_cursor_steady() {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         tasty_egui_theme::apply_theme_to_egui(&crate::theme::theme(), &ctx);
-        assert!(!ctx.style().visuals.text_cursor.blink);
+        assert!(!ctx.global_style().visuals.text_cursor.blink);
     }
 
     /// 입력란 커서는 테두리 굵기(1px)의 text-primary 막대다. egui 기본값은 2px 하늘색이다.
     #[test]
     fn the_host_text_cursor_is_a_text_primary_border_width_bar() {
         let th = crate::theme::theme();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         tasty_egui_theme::apply_theme_to_egui(&th, &ctx);
-        let stroke = ctx.style().visuals.text_cursor.stroke;
+        let stroke = ctx.global_style().visuals.text_cursor.stroke;
         assert_eq!(stroke.width, th.border_width.value());
         assert_eq!(stroke.color, egui::Color32::from(th.text_primary()));
     }

@@ -250,11 +250,14 @@ mod tests {
                 theme.border_strong(),
                 "두 테두리 색이 갈려야 시험이 뜻이 있다"
             );
-            let ctx = egui::Context::default();
+            let ctx = tasty_egui_theme::new_context();
             crate::fonts::install(&ctx);
-            let out = ctx.run(egui::RawInput::default(), |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| draw(ui, &theme));
+            let mut out = ctx.run_pass(egui::RawInput::default(), |ctx| {
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| draw(ui, &theme))
+                });
             });
+            out.textures_delta.clear();
             let mut boxes = Vec::new();
             for clipped in &out.shapes {
                 framed_boxes(&clipped.shape, &mut boxes);

@@ -156,7 +156,7 @@ impl Files {
                         self.current.unwrap_or_default(),
                         &mut self.cursor,
                     );
-                    self.open = ui.memory(|m| m.is_popup_open(response.id.with("folder-files")));
+                    self.open = egui::Popup::is_id_open(ui.ctx(), response.id.with("folder-files"));
                 } else if response.clicked() && enabled {
                     self.step = Some(index == 2);
                 }
@@ -193,16 +193,16 @@ fn file_menu(
     let opened = response.clicked();
     if opened {
         *cursor = current;
-        ui.memory_mut(|m| m.toggle_popup(id));
+        egui::Popup::toggle_id(ui.ctx(), id);
     }
-    if !ui.memory(|m| m.is_popup_open(id)) {
+    if !egui::Popup::is_id_open(ui.ctx(), id) {
         return None;
     }
     if files.len() < 2
         || !response.enabled()
         || ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
     {
-        ui.memory_mut(|m| m.close_popup());
+        egui::Popup::close_all(ui.ctx());
         return None;
     }
     let mut picked = None;
@@ -220,15 +220,15 @@ fn file_menu(
         picked = Some(*cursor);
     }
     tasty_egui_theme::with_popover_frame(ui, theme, |ui| {
-        egui::popup_below_widget(
+        tasty_egui_theme::popup_below_widget(
             ui,
             id,
             response,
             egui::PopupCloseBehavior::CloseOnClick,
             |ui| {
                 egui::ScrollArea::vertical()
-                    .drag_to_scroll(false)
-                    .max_height(ui.ctx().screen_rect().height() / 2.0)
+                    .scroll_source(tasty_egui_theme::NO_DRAG_SCROLL)
+                    .max_height(ui.ctx().viewport_rect().height() / 2.0)
                     .show(ui, |ui| {
                         for (index, path) in files.iter().enumerate() {
                             let Some(name) = path.as_ref().file_name() else {
@@ -261,7 +261,7 @@ fn file_menu(
         );
     });
     if picked.is_some() {
-        ui.memory_mut(|m| m.close_popup());
+        egui::Popup::close_all(ui.ctx());
     }
     picked.filter(|&index| index != current)
 }

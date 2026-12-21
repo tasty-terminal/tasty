@@ -40,10 +40,10 @@ pub struct CodeAreaOutput {
 
 impl<'a> CodeArea<'a> {
     /// `id_salt` 는 프레임마다 같은 값이어야 커서와 스크롤 위치가 유지된다. 글자 영역의 id 는
-    /// `egui::Id::new(id_salt)` 이므로 호출자가 이 id 로 포커스를 요청할 수 있다.
-    pub fn new(id_salt: impl std::hash::Hash) -> Self {
+    /// `egui::Id::unique(id_salt)` 이므로 호출자가 이 id 로 포커스를 요청할 수 있다.
+    pub fn new(id_salt: impl std::hash::Hash + std::fmt::Debug) -> Self {
         Self {
-            id_salt: egui::Id::new(id_salt),
+            id_salt: egui::Id::unique(id_salt),
             placeholder: "",
             min_rows: 4,
             invalid: false,
@@ -131,9 +131,10 @@ impl<'a> CodeArea<'a> {
         } else {
             theme.state_disabled_fg().to_egui()
         };
-        let mut layouter = |ui: &egui::Ui, text: &str, _wrap: f32| -> Arc<egui::Galley> {
-            ui.fonts(|f| f.layout_job(line_job(text, font.clone(), ink, line_h)))
-        };
+        let mut layouter =
+            |ui: &egui::Ui, text: &dyn egui::TextBuffer, _wrap: f32| -> Arc<egui::Galley> {
+                ui.fonts_mut(|f| f.layout_job(line_job(text.as_str(), font.clone(), ink, line_h)))
+            };
 
         // TextEdit 에 들어가기 전에 확정·취소 키를 가로챈다. 확정 키가 줄바꿈으로 먼저 처리되지 않게
         // 하려는 것이다. egui 는 프레임 시작에서 Esc 로 포커스를 이미 풀었으므로 직전 프레임의
@@ -168,7 +169,7 @@ impl<'a> CodeArea<'a> {
             .id_salt(self.id_salt.with("scroll"))
             .max_height(body.height())
             // 글자 영역의 끌기는 선택이다. 스크롤은 휠과 막대로 한다.
-            .drag_to_scroll(false)
+            .scroll_source(tasty_egui_theme::NO_DRAG_SCROLL)
             .auto_shrink([false, false])
             .show(&mut field, |ui| {
                 let origin = ui.cursor().min;
@@ -181,20 +182,22 @@ impl<'a> CodeArea<'a> {
                     );
                     ui.painter().rect_filled(band, 0.0, band_fill);
                 }
-                egui::TextEdit::multiline(buf)
+                let edit = egui::TextEdit::multiline(buf)
                     .id(edit_id)
-                    .frame(false)
-                    .margin(egui::Margin::symmetric(pad_x as i8, pad_y as i8))
-                    .desired_width(te_w.max(0.0))
                     .min_size(egui::vec2(0.0, content_h))
                     .hint_text(hint)
                     .layouter(&mut layouter)
-                    .interactive(self.enabled)
+                    .interactive(self.enabled);
+                tasty_egui_theme::TextField::new(edit)
+                    .frameless()
+                    .margin(egui::Margin::symmetric(pad_x as i8, pad_y as i8))
+                    .desired_width(te_w.max(0.0))
                     .show(ui)
+                    .response
                     .response
             });
         let response = scroll.inner;
-        let offset_y = scroll.state.offset.y;
+        let offset_y = scroll.state.unclamped_offset().y;
 
         // 거터는 글자 영역과 같은 세로 위치로 그리고, 가로 스크롤과 무관하게 왼쪽에 둔다.
         let painter = ui.painter_at(gutter.intersect(ui.clip_rect()));
@@ -211,8 +214,8 @@ impl<'a> CodeArea<'a> {
             } else {
                 gutter_fg
             };
-            let galley =
-                ui.fonts(|f| f.layout_job(line_job(&n.to_string(), font.clone(), color, line_h)));
+            let galley = ui
+                .fonts_mut(|f| f.layout_job(line_job(&n.to_string(), font.clone(), color, line_h)));
             let top = gutter.top() + pad_y + i as f32 * line_h - offset_y;
             let pos = egui::pos2(gutter.right() - gutter_pad - galley.size().x, top);
             painter.galley(pos, galley, color);
@@ -291,7 +294,7 @@ mod tests {
     ) -> (egui::Rect, egui::FullOutput) {
         let theme = tasty_themes::mocha_fallback();
         let mut rect = egui::Rect::NOTHING;
-        let output = ctx.run(
+        let mut output = ctx.run_pass(
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
@@ -300,15 +303,18 @@ mod tests {
                 ..Default::default()
             },
             |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
-                    rect = CodeArea::new("t")
-                        .error_line(error_line)
-                        .show(ui, &theme, buf)
-                        .response
-                        .rect;
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| {
+                        rect = CodeArea::new("t")
+                            .error_line(error_line)
+                            .show(ui, &theme, buf)
+                            .response
+                            .rect;
+                    })
                 });
             },
         );
+        output.textures_delta.clear();
         (rect, output)
     }
 
@@ -341,12 +347,12 @@ mod tests {
             (false, theme.input_border_focus().to_egui()),
             (true, theme.input_border_invalid().to_egui()),
         ] {
-            let ctx = egui::Context::default();
+            let ctx = tasty_egui_theme::new_context();
             let mut buf = "a".to_owned();
             let id = std::cell::Cell::new(None);
             let frame = |ctx: &egui::Context, buf: &mut String, events: Vec<egui::Event>| {
                 let mut rect = egui::Rect::NOTHING;
-                let out = ctx.run(
+                let mut out = ctx.run_pass(
                     egui::RawInput {
                         screen_rect: Some(egui::Rect::from_min_size(
                             egui::Pos2::ZERO,
@@ -357,13 +363,16 @@ mod tests {
                         ..Default::default()
                     },
                     |ctx| {
-                        egui::CentralPanel::default().show(ctx, |ui| {
-                            let o = CodeArea::new("t").invalid(invalid).show(ui, &theme, buf);
-                            id.set(Some(o.response.id));
-                            rect = o.response.rect;
+                        ctx.root_ui(|root_ui| {
+                            egui::CentralPanel::default().show(root_ui, |ui| {
+                                let o = CodeArea::new("t").invalid(invalid).show(ui, &theme, buf);
+                                id.set(Some(o.response.id));
+                                rect = o.response.rect;
+                            })
                         });
                     },
                 );
+                out.textures_delta.clear();
                 (rect, out)
             };
             let (_, rest) = frame(&ctx, &mut buf, Vec::new());
@@ -385,7 +394,7 @@ mod tests {
         let theme = tasty_themes::mocha_fallback();
         let line_h = theme.codearea_font_size().value() * theme.line_height_ui;
         let chrome = theme.codearea_padding_y().value() * 2.0 + theme.border_width.value() * 2.0;
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
 
         let (rect, _) = run(&ctx, &mut String::new(), None);
         assert!((rect.height() - (4.0 * line_h + chrome)).abs() < 0.01);
@@ -405,7 +414,7 @@ mod tests {
     #[test]
     fn an_error_line_turns_the_edge_danger_and_paints_a_band() {
         let theme = tasty_themes::mocha_fallback();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut text = "a\nb\nc".to_string();
         let danger = theme.input_border_invalid().to_egui();
         let band = theme
@@ -434,7 +443,7 @@ mod tests {
     #[test]
     fn given_keys_submit_and_cancel_and_enter_is_a_newline() {
         let theme = tasty_themes::mocha_fallback();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut buf = "a".to_string();
         let key = |key, modifiers| egui::Event::Key {
             key,
@@ -460,7 +469,7 @@ mod tests {
                      events: Vec<egui::Event>|
          -> (bool, bool) {
             let mut out = (false, false);
-            let output = ctx.run(
+            let mut output = ctx.run_pass(
                 egui::RawInput {
                     screen_rect: Some(egui::Rect::from_min_size(
                         egui::Pos2::ZERO,
@@ -470,15 +479,18 @@ mod tests {
                     ..Default::default()
                 },
                 |ctx| {
-                    egui::CentralPanel::default().show(ctx, |ui| {
-                        let o = CodeArea::new("k").keys(keys).show(ui, &theme, buf);
-                        if !o.response.has_focus() {
-                            o.response.request_focus();
-                        }
-                        out = (o.submit, o.cancel);
+                    ctx.root_ui(|root_ui| {
+                        egui::CentralPanel::default().show(root_ui, |ui| {
+                            let o = CodeArea::new("k").keys(keys).show(ui, &theme, buf);
+                            if !o.response.has_focus() {
+                                o.response.request_focus();
+                            }
+                            out = (o.submit, o.cancel);
+                        })
                     });
                 },
             );
+            output.textures_delta.clear();
             drop(output);
             out
         };

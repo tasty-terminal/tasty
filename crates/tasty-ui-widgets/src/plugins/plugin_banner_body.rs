@@ -18,11 +18,11 @@ pub struct PluginBannerBodyCut {
 }
 
 fn host_channel_id() -> egui::Id {
-    egui::Id::new("tasty_plugin_banner_body_host_tooltip")
+    egui::Id::unique("tasty_plugin_banner_body_host_tooltip")
 }
 
 fn cut_id() -> egui::Id {
-    egui::Id::new("tasty_plugin_banner_body_cut")
+    egui::Id::unique("tasty_plugin_banner_body_cut")
 }
 
 /// `run` 안의 plugin 본문이 툴팁을 직접 그리지 않고 잘림만 기록하게 한다.
@@ -84,7 +84,7 @@ fn body_galley(
     );
     job.wrap.max_width = wrap_width;
     job.wrap.max_rows = max_rows;
-    ui.fonts(|f| f.layout_job(job))
+    ui.fonts_mut(|f| f.layout_job(job))
 }
 
 /// 남은 폭에 본문을 그린다. 줄이 넘치면 마지막으로 보이는 줄 끝을 말줄임한다.
@@ -190,7 +190,7 @@ mod tests {
         in_row: bool,
     ) -> Seen {
         let theme = theme();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut seen = None;
         for i in 0..20 {
             let input = egui::RawInput {
@@ -204,33 +204,36 @@ mod tests {
             };
             let mut body_rect = egui::Rect::NOTHING;
             let draw = |ctx: &egui::Context, body_rect: &mut egui::Rect| {
-                egui::CentralPanel::default()
-                    .frame(egui::Frame::NONE)
-                    .show(ctx, |ui| {
-                        ui.add_space(top);
-                        if let Some(h) = height {
-                            // 콘텐츠 영역 아래 끝을 본문 위쪽에서 `h`로 둔다.
-                            let mut clip = ui.clip_rect();
-                            clip.max.y = ui.cursor().top() + h;
-                            ui.set_clip_rect(clip);
-                        }
-                        if in_row {
-                            ui.horizontal(|ui| {
-                                ui.label("!");
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default()
+                        .frame(egui::Frame::NONE)
+                        .show(root_ui, |ui| {
+                            ui.add_space(top);
+                            if let Some(h) = height {
+                                // 콘텐츠 영역 아래 끝을 본문 위쪽에서 `h`로 둔다.
+                                let mut clip = ui.clip_rect();
+                                clip.max.y = ui.cursor().top() + h;
+                                ui.set_clip_rect(clip);
+                            }
+                            if in_row {
+                                ui.horizontal(|ui| {
+                                    ui.label("!");
+                                    *body_rect = plugin_banner_body(ui, &theme, text).rect;
+                                });
+                            } else {
                                 *body_rect = plugin_banner_body(ui, &theme, text).rect;
-                            });
-                        } else {
-                            *body_rect = plugin_banner_body(ui, &theme, text).rect;
-                        }
-                    });
+                            }
+                        })
+                });
             };
-            let out = ctx.run(input, |ctx| {
+            let mut out = ctx.run_pass(input, |ctx| {
                 if host {
                     plugin_banner_body_host_tooltip(ctx, || draw(ctx, &mut body_rect));
                 } else {
                     draw(ctx, &mut body_rect);
                 }
             });
+            out.textures_delta.clear();
             let cut = take_plugin_banner_body_cut(&ctx);
             let mut body = None;
             let mut tooltip_text_at = None;
@@ -334,7 +337,7 @@ mod tests {
     /// 호스트 툴팁을 대기 시간보다 길게 돌려 마지막 프레임의 툴팁 글 위치를 돌려준다.
     fn host_tooltip_text_at(pointer: egui::Pos2) -> Option<egui::Pos2> {
         let theme = theme();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let body = egui::Rect::from_min_size(egui::pos2(40.0, 100.0), egui::vec2(160.0, 45.0));
         let card = egui::Rect::from_min_max(egui::pos2(8.0, 90.0), egui::pos2(400.0, 160.0));
         let mut at = None;
@@ -347,17 +350,18 @@ mod tests {
                 time: Some(f64::from(i) * 0.25),
                 ..Default::default()
             };
-            let out = ctx.run(input, |ctx| {
+            let mut out = ctx.run_pass(input, |ctx| {
                 show_plugin_banner_body_tooltip(
                     ctx,
                     &theme,
-                    egui::Id::new("t"),
+                    egui::Id::unique("t"),
                     LONG,
                     body,
                     card,
                     Some(pointer),
                 );
             });
+            out.textures_delta.clear();
             at = out.shapes.iter().find_map(|c| match &c.shape {
                 egui::Shape::Text(t) if t.galley.text() == LONG => Some(t.pos),
                 _ => None,

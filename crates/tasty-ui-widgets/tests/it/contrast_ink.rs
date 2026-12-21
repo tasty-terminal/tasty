@@ -80,20 +80,23 @@ fn warning_and_trusted_inks_clear_their_actual_composited_grounds() {
 #[test]
 fn trusted_body_paints_the_ink_role_while_fill_and_border_keep_the_original_tone() {
     for th in themes() {
-        let ctx = egui::Context::default();
-        let out = ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                ui.set_width(th.measure_xl.value());
-                plugin_trust_box(
-                    ui,
-                    &th,
-                    PluginTrustKind::Trusted,
-                    "",
-                    &["trust sentinel"],
-                    |_| {},
-                );
+        let ctx = tasty_egui_theme::new_context();
+        let mut out = ctx.run_pass(egui::RawInput::default(), |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    ui.set_width(th.measure_xl.value());
+                    plugin_trust_box(
+                        ui,
+                        &th,
+                        PluginTrustKind::Trusted,
+                        "",
+                        &["trust sentinel"],
+                        |_| {},
+                    );
+                })
             });
         });
+        out.textures_delta.clear();
         let mut body = false;
         let mut fill = false;
         let mut stroke = false;
@@ -149,22 +152,25 @@ fn hovered_row_label_reads_the_raised_secondary_on_every_parent() {
 fn keyboard_active_danger_keeps_its_label_legible_under_the_pointer() {
     use tasty_ui_widgets::{MenuItemVariant, menu_item_with_hover};
     for th in themes() {
-        let ctx = egui::Context::default();
-        let out = ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                menu_item_with_hover(
-                    ui,
-                    &th,
-                    None,
-                    "Delete",
-                    None,
-                    MenuItemVariant::Danger,
-                    true,
-                    true,
-                    true,
-                );
+        let ctx = tasty_egui_theme::new_context();
+        let mut out = ctx.run_pass(egui::RawInput::default(), |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    menu_item_with_hover(
+                        ui,
+                        &th,
+                        None,
+                        "Delete",
+                        None,
+                        MenuItemVariant::Danger,
+                        true,
+                        true,
+                        true,
+                    );
+                })
             });
         });
+        out.textures_delta.clear();
         let ink = out
             .shapes
             .iter()

@@ -19,7 +19,7 @@ fn glyph_ink(painter: &egui::Painter, font: &egui::FontId, c: char) -> Option<eg
     let galley = painter.layout_no_wrap(c.to_string(), probe, egui::Color32::PLACEHOLDER);
     let glyph = galley.rows.first()?.glyphs.first()?;
     // 글리프 크기는 정수 픽셀로 반올림되므로 글꼴 크기의 비가 아니라 실제 전진 폭의 비로 되돌린다.
-    let scale = painter.fonts(|f| f.glyph_width(font, c)) / glyph.advance_width;
+    let scale = painter.fonts_mut(|f| f.glyph_width(font, c)) / glyph.advance_width;
     if glyph.uv_rect.is_nothing() || !scale.is_finite() {
         return None;
     }

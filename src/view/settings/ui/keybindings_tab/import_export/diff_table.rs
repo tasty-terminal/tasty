@@ -46,7 +46,7 @@ pub(super) fn diff_table(
 
         // ── 열 헤더 (padding: 0 space-md space-sm) ──
         let head_font = tasty_ui_widgets::label_font(th.font_size_micro.value());
-        let head_h = ui.fonts(|f| f.row_height(&head_font)) + pad_y;
+        let head_h = ui.fonts_mut(|f| f.row_height(&head_font)) + pad_y;
         let (rect, _) = ui.allocate_exact_size(egui::vec2(w, head_h), egui::Sense::hover());
         let headers = [
             String::new(),
@@ -243,9 +243,10 @@ fn group_header(
 }
 
 fn diff_row_height(ui: &egui::Ui, th: &Theme, r: &RowView) -> f32 {
-    let body = ui.fonts(|f| f.row_height(&egui::FontId::proportional(th.font_size_body.value())));
+    let body =
+        ui.fonts_mut(|f| f.row_height(&egui::FontId::proportional(th.font_size_body.value())));
     let sub = if r.sub.is_some() {
-        ui.fonts(|f| f.row_height(&egui::FontId::proportional(th.font_size_micro.value())))
+        ui.fonts_mut(|f| f.row_height(&egui::FontId::proportional(th.font_size_micro.value())))
             + tasty_ui_widgets::tokens::STRUCT_GAP_2.value()
     } else {
         0.0
@@ -264,7 +265,8 @@ fn action_cell(ui: &egui::Ui, th: &Theme, rect: egui::Rect, x: f32, max_w: f32, 
     );
     let gap = tasty_ui_widgets::tokens::STRUCT_GAP_2.value();
     let sub_h = if r.sub.is_some() {
-        ui.fonts(|f| f.row_height(&egui::FontId::proportional(th.font_size_micro.value()))) + gap
+        ui.fonts_mut(|f| f.row_height(&egui::FontId::proportional(th.font_size_micro.value())))
+            + gap
     } else {
         0.0
     };

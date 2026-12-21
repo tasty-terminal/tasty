@@ -42,30 +42,33 @@ fn columns() -> Vec<TableColumn<'static, ()>> {
 
 /// 두 프레임을 그려 마지막 프레임의 도형, 표를 둔 영역, 선택 행 셀의 기본 글자색을 돌려준다.
 fn render(theme: &Theme) -> (Vec<egui::epaint::ClippedShape>, Rect, Vec<egui::Color32>) {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     tasty_egui_theme::apply_theme_to_egui(theme, &ctx);
     let area = RefCell::new(Rect::NOTHING);
     let selected_ink = RefCell::new(Vec::new());
     let mut shapes = Vec::new();
     for _ in 0..2 {
         selected_ink.borrow_mut().clear();
-        let out = ctx.run(raw(), |c| {
-            egui::CentralPanel::default().show(c, |ui| {
-                *area.borrow_mut() = ui.available_rect_before_wrap();
-                Table::new(columns()).selectable(true).show(
-                    ui,
-                    theme,
-                    ROWS,
-                    |row: &&str| *row == SELECTED,
-                    |ui, _th, row: &&str, _col| {
-                        if *row == SELECTED {
-                            selected_ink.borrow_mut().push(ui.visuals().text_color());
-                        }
-                        ui.label(*row);
-                    },
-                );
+        let mut out = ctx.run_pass(raw(), |c| {
+            c.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    *area.borrow_mut() = ui.available_rect_before_wrap();
+                    Table::new(columns()).selectable(true).show(
+                        ui,
+                        theme,
+                        ROWS,
+                        |row: &&str| *row == SELECTED,
+                        |ui, _th, row: &&str, _col| {
+                            if *row == SELECTED {
+                                selected_ink.borrow_mut().push(ui.visuals().text_color());
+                            }
+                            ui.label(*row);
+                        },
+                    );
+                })
             });
         });
+        out.textures_delta.clear();
         shapes = out.shapes;
     }
     (shapes, area.into_inner(), selected_ink.into_inner())
@@ -115,28 +118,32 @@ fn an_uncoloured_label_in_the_selected_row_uses_the_selected_ink() {
 #[test]
 fn an_explicit_cell_ink_follows_only_the_selected_row() {
     let theme = tasty_themes::mocha_fallback();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let rest = theme.text_muted();
     let seen = RefCell::new(Vec::new());
     let after = RefCell::new(None);
-    let _out = ctx.run(raw(), |c| {
-        egui::CentralPanel::default().show(c, |ui| {
-            Table::new(columns()).selectable(true).show(
-                ui,
-                &theme,
-                ROWS,
-                |row: &&str| *row == SELECTED,
-                |ui, th, row: &&str, _col| {
-                    seen.borrow_mut().push((
-                        *row,
-                        in_selected_table_row(ui),
-                        table_cell_ink(ui, th, rest),
-                    ));
-                },
-            );
-            *after.borrow_mut() = Some(in_selected_table_row(ui));
+    ctx.run_pass(raw(), |c| {
+        c.root_ui(|root_ui| {
+            egui::CentralPanel::default().show(root_ui, |ui| {
+                Table::new(columns()).selectable(true).show(
+                    ui,
+                    &theme,
+                    ROWS,
+                    |row: &&str| *row == SELECTED,
+                    |ui, th, row: &&str, _col| {
+                        seen.borrow_mut().push((
+                            *row,
+                            in_selected_table_row(ui),
+                            table_cell_ink(ui, th, rest),
+                        ));
+                    },
+                );
+                *after.borrow_mut() = Some(in_selected_table_row(ui));
+            })
         });
-    });
+    })
+    .textures_delta
+    .clear();
     let seen = seen.into_inner();
     assert!(!seen.is_empty());
     for (row, selected, ink) in seen {
@@ -156,7 +163,7 @@ fn render_hovering(
     theme: &Theme,
     pointer: Option<Pos2>,
 ) -> std::collections::HashMap<&'static str, (egui::Color32, Rect)> {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     tasty_egui_theme::apply_theme_to_egui(theme, &ctx);
     let cells = RefCell::new(std::collections::HashMap::new());
     for _ in 0..3 {
@@ -165,24 +172,28 @@ fn render_hovering(
         if let Some(p) = pointer {
             input.events.push(egui::Event::PointerMoved(p));
         }
-        let _out = ctx.run(input, |c| {
-            egui::CentralPanel::default().show(c, |ui| {
-                Table::new(columns()).selectable(true).show(
-                    ui,
-                    theme,
-                    ROWS,
-                    |row: &&str| *row == SELECTED,
-                    |ui, _th, row: &&str, col| {
-                        if col == 0 {
-                            cells
-                                .borrow_mut()
-                                .insert(*row, (ui.visuals().text_color(), ui.max_rect()));
-                        }
-                        ui.label(*row);
-                    },
-                );
+        ctx.run_pass(input, |c| {
+            c.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    Table::new(columns()).selectable(true).show(
+                        ui,
+                        theme,
+                        ROWS,
+                        |row: &&str| *row == SELECTED,
+                        |ui, _th, row: &&str, col| {
+                            if col == 0 {
+                                cells
+                                    .borrow_mut()
+                                    .insert(*row, (ui.visuals().text_color(), ui.max_rect()));
+                            }
+                            ui.label(*row);
+                        },
+                    );
+                })
             });
-        });
+        })
+        .textures_delta
+        .clear();
     }
     cells.into_inner()
 }

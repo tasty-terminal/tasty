@@ -7,7 +7,7 @@ description = "Tasty in-app tutorial catalog, practice state and presentation"
 
 [dependencies]
 image = { version = "0.25", default-features = false, features = ["png"] }
-egui = "0.31"
+egui = { version = "0.37", features = ["default_fonts", "monochrome_emoji_fonts"] }
 tasty-i18n = { path = "../tasty-i18n" }
 tasty-icons = { path = "../tasty-icons", features = ["egui"] }
 tasty-type-appearance = { path = "../tasty-type-appearance", features = ["egui-compat"] }

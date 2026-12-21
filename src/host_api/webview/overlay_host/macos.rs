@@ -85,7 +85,7 @@ impl OverlayNativeHost for MacOverlayHost {
     unsafe fn surface_target(&self) -> wgpu::SurfaceTargetUnsafe {
         let ns_view = NonNull::from(&*self.view).cast();
         wgpu::SurfaceTargetUnsafe::RawHandle {
-            raw_display_handle: RawDisplayHandle::AppKit(AppKitDisplayHandle::new()),
+            raw_display_handle: Some(RawDisplayHandle::AppKit(AppKitDisplayHandle::new())),
             raw_window_handle: RawWindowHandle::AppKit(AppKitWindowHandle::new(ns_view)),
         }
     }

@@ -219,10 +219,10 @@ impl OverlayNativeHost for LinuxHost {
     unsafe fn surface_target(&self) -> wgpu::SurfaceTargetUnsafe {
         let display = NonNull::new(self.display.cast()).expect("open() checked the connection");
         wgpu::SurfaceTargetUnsafe::RawHandle {
-            raw_display_handle: RawDisplayHandle::Xlib(XlibDisplayHandle::new(
+            raw_display_handle: Some(RawDisplayHandle::Xlib(XlibDisplayHandle::new(
                 Some(display),
                 self.screen,
-            )),
+            ))),
             raw_window_handle: RawWindowHandle::Xlib(XlibWindowHandle::new(self.overlay)),
         }
     }

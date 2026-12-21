@@ -29,10 +29,10 @@ fn draw_waits(
     notice_column: NoticeColumnPlace,
 ) {
     let theme = crate::theme::theme();
-    for (loading, area) in state.loading_regions(engine, rect, scale, ctx.screen_rect()) {
+    for (loading, area) in state.loading_regions(engine, rect, scale, ctx.viewport_rect()) {
         let layer = egui::LayerId::new(
             egui::Order::Foreground,
-            egui::Id::new(("layout_wait", loading.scope, loading.target)),
+            egui::Id::unique(("layout_wait", loading.scope, loading.target)),
         );
         let mut ui = egui::Ui::new(
             ctx.clone(),
@@ -124,12 +124,12 @@ fn draw_waits(
             };
             ctx.layer_painter(egui::LayerId::new(
                 egui::Order::Foreground,
-                egui::Id::new(("pending_divider", id.0)),
+                egui::Id::unique(("pending_divider", id.0)),
             ))
             .rect_filled(divider, 0.0, theme.separator.to_egui_premultiplied());
         }
         let elapsed = now.duration_since(entry.receipt.admitted);
-        let output = egui::Area::new(egui::Id::new(("attach_draft", id.0)))
+        let output = egui::Area::new(egui::Id::unique(("attach_draft", id.0)))
             .fixed_pos(bounds.min)
             .order(egui::Order::Middle)
             .show(ctx, |ui| {
@@ -272,7 +272,7 @@ fn show_chip(
     chip: &tasty_ui_widgets::PendingIndicator<'_>,
 ) {
     // Does not hide native child windows or register a keyboard/pointer target.
-    egui::Area::new(egui::Id::new("attach_response_wait"))
+    egui::Area::new(egui::Id::unique("attach_response_wait"))
         .order(egui::Order::Foreground)
         .interactable(false)
         .fixed_pos(left_top)
@@ -381,7 +381,7 @@ mod chip_area_tests {
     /// Draws the chip at `LEFT_TOP` in `BOUNDS` for a few frames on a screen `screen_height` tall.
     fn drawn(screen_height: f32) -> (egui::Rect, Vec<egui::epaint::ClippedShape>) {
         let theme = crate::theme::theme();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut shapes = Vec::new();
         for step in 0..3 {
             let input = egui::RawInput {
@@ -392,7 +392,7 @@ mod chip_area_tests {
                 time: Some(f64::from(step) * 0.1),
                 ..Default::default()
             };
-            let output = ctx.run(input, |ctx| {
+            let mut output = ctx.run_pass(input, |ctx| {
                 super::show_chip(
                     ctx,
                     &theme,
@@ -408,10 +408,11 @@ mod chip_area_tests {
                     },
                 );
             });
+            output.textures_delta.clear();
             shapes = output.shapes;
         }
         let area = ctx
-            .memory(|m| m.area_rect(egui::Id::new("attach_response_wait")))
+            .memory(|m| m.area_rect(egui::Id::unique("attach_response_wait")))
             .expect("the chip was drawn");
         (area, shapes)
     }

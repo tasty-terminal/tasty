@@ -6,7 +6,7 @@ license = "MIT"
 description = "앱 상태 없이 사이드바(펼친 위젯 목록)를 그리고 사용자 동작을 돌려준다."
 
 [dependencies]
-egui = "0.31"
+egui = { version = "0.37", features = ["default_fonts", "monochrome_emoji_fonts"] }
 tasty-bay-layout = { path = "../tasty-bay-layout" }
 tasty-egui-theme = { path = "../tasty-egui-theme" }
 tasty-i18n = { path = "../tasty-i18n" }

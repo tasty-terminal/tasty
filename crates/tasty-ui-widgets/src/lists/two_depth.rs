@@ -64,9 +64,11 @@ fn two_depth_layout_inner(
                 ui.vertical(|ui| {
                     if let Some((filter, placeholder)) = filter {
                         ui.add(
-                            egui::TextEdit::singleline(filter)
-                                .hint_text(tasty_egui_theme::hint_text(theme, placeholder))
-                                .desired_width(f32::INFINITY),
+                            tasty_egui_theme::TextField::new(
+                                egui::TextEdit::singleline(filter)
+                                    .hint_text(tasty_egui_theme::hint_text(theme, placeholder)),
+                            )
+                            .desired_width(f32::INFINITY),
                         );
                         ui.add_space(tokens::PANEL_SPACING);
                         ui.separator();

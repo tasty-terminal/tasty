@@ -358,7 +358,7 @@ fn faux_popup(ui: &mut egui::Ui, theme: &Theme, handle: Handle, title: &str, bod
                     // 닫기 버튼은 손잡이에서 뺀다.
                     let zone =
                         egui::Rect::from_min_max(bar.min, egui::pos2(close.rect.left(), bar.max.y));
-                    grab_zone(ui, zone, ui.id().with("titlebar_grab"));
+                    grab_zone(ui, zone, ui.scope_id().with("titlebar_grab"));
                 }
             }
             Handle::Region => {
@@ -385,7 +385,7 @@ fn faux_popup(ui: &mut egui::Ui, theme: &Theme, handle: Handle, title: &str, bod
                     egui::pos2(band_start, bar.top()),
                     egui::pos2(row.cursor().left(), bar.bottom()),
                 );
-                grab_zone(ui, band, ui.id().with("region_grab"));
+                grab_zone(ui, band, ui.scope_id().with("region_grab"));
                 row.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     close_button(ui, theme);
                     kit::field(ui, theme, None, "filter…", true, false);

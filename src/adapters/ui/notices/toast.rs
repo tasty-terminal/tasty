@@ -43,7 +43,7 @@ pub fn draw_toast_view(ctx: &egui::Context, props: &ToastViewProps<'_>) -> Vec<(
         return Vec::new();
     }
 
-    let layer_id = egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("toast_layer"));
+    let layer_id = egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("toast_layer"));
     let painter = ctx.layer_painter(layer_id);
     tasty_ui_widgets::draw_toast_scopes(&painter, props)
 }
@@ -285,7 +285,7 @@ impl ToastManager {
                         continue;
                     }
                     let layer =
-                        egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("toast_layer"));
+                        egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("toast_layer"));
                     let mut th = theme::theme().clone();
                     th.corner_radius = th.webview_opaque_radius();
                     let (galley, _) = tasty_ui_widgets::toast_layout_card(
@@ -382,7 +382,7 @@ impl ToastManager {
         self.drawn_cards = if self.keyed_pages.is_empty() {
             draw_toast_view(ctx, &props)
         } else {
-            let layer = egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("toast_layer"));
+            let layer = egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("toast_layer"));
             tasty_ui_widgets::draw_toast_scopes_over_pages(
                 &ctx.layer_painter(layer),
                 &props,
@@ -420,10 +420,10 @@ impl ToastManager {
         ctx: &egui::Context,
     ) -> Option<egui::Rect> {
         match scope {
-            ToastScope::Window => Some(ctx.screen_rect()),
+            ToastScope::Window => Some(ctx.viewport_rect()),
             ToastScope::Workspace(ws_idx) => {
                 if *ws_idx == draw_ctx.active_workspace {
-                    Some(ctx.screen_rect())
+                    Some(ctx.viewport_rect())
                 } else {
                     None
                 }
@@ -699,15 +699,17 @@ mod tests {
     }
 
     fn run_view(scopes: Vec<ToastScopeView>) {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let theme = test_theme();
-        drop(ctx.run(egui::RawInput::default(), |ctx| {
+        ctx.run_pass(egui::RawInput::default(), |ctx| {
             let props = ToastViewProps {
                 theme: &theme,
                 scopes: &scopes,
             };
             draw_toast_view(ctx, &props);
-        }));
+        })
+        .textures_delta
+        .clear();
     }
 
     #[test]
@@ -773,7 +775,7 @@ mod tests {
     /// 합친 열의 상한 5는 범위를 가리지 않고 센다. 넘치면 가장 오래된 카드부터 버린다.
     #[test]
     fn a_merged_column_keeps_the_newest_five_across_scopes() {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let screen = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(1200.0, 800.0));
         let layout = LayoutContext {
             active_workspace: 0,
@@ -795,13 +797,15 @@ mod tests {
         for i in 0..3 {
             mgr.push_info(format!("pane {i}"), ToastScope::Pane(7));
         }
-        drop(ctx.run(
+        ctx.run_pass(
             egui::RawInput {
                 screen_rect: Some(screen),
                 ..Default::default()
             },
             |ctx| mgr.draw(ctx, &layout, true),
-        ));
+        )
+        .textures_delta
+        .clear();
         assert_eq!(
             mgr.messages(),
             vec!["ws 2", "ws 3", "pane 0", "pane 1", "pane 2"]
@@ -834,14 +838,16 @@ mod tests {
         reduced_motion: bool,
     ) {
         let layout = window_layout();
-        drop(ctx.run(
+        ctx.run_pass(
             egui::RawInput {
                 screen_rect: Some(screen()),
                 events: event.into_iter().collect(),
                 ..Default::default()
             },
             |ctx| mgr.draw_at(ctx, &layout, reduced_motion, now),
-        ));
+        )
+        .textures_delta
+        .clear();
     }
 
     fn card_of(mgr: &ToastManager, id: u64) -> egui::Rect {
@@ -896,7 +902,7 @@ mod tests {
     #[cfg(any(target_os = "linux", windows))]
     #[test]
     fn closing_a_page_cutout_backs_only_the_last_submission() {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut mgr = ToastManager::new();
         mgr.keyed_pages.push(screen());
         let t0 = tasty_utils::test_wait::ago(Duration::from_secs(60));
@@ -904,13 +910,14 @@ mod tests {
         let rect = card_of(&mgr, id);
         let layout = window_layout();
         for (ms, backed) in [(2001, true), (2010, false)] {
-            let out = ctx.run(
+            let mut out = ctx.run_pass(
                 egui::RawInput {
                     screen_rect: Some(screen()),
                     ..Default::default()
                 },
                 |ctx| mgr.draw_at(ctx, &layout, false, after(t0, ms)),
             );
+            out.textures_delta.clear();
             assert!(mgr.card_rects().is_empty());
             assert!(mgr.drawn_cards.is_empty());
             assert_eq!(
@@ -926,7 +933,7 @@ mod tests {
     /// 떠난다, Then 떠난 프레임부터 전역 수명이 처음부터 흘러 수명 - 등장 페이드 동안 불투명이다.
     #[test]
     fn leaving_after_an_idle_hover_restarts_the_lifetime() {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut mgr = ToastManager::new();
         let t0 = tasty_utils::test_wait::ago(Duration::from_secs(60));
         let (id, center) = shown_card(&ctx, &mut mgr, t0);
@@ -953,7 +960,7 @@ mod tests {
     /// 붙잡힌 카드에 합쳐지고 불투명으로 남는다.
     #[test]
     fn an_idle_held_card_still_absorbs_the_same_message() {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut mgr = ToastManager::new();
         let t0 = tasty_utils::test_wait::ago(Duration::from_secs(60));
         let (id, center) = shown_card(&ctx, &mut mgr, t0);
@@ -982,7 +989,7 @@ mod tests {
             ..Default::default()
         };
         for mut mgr in [ToastManager::for_settings_window(), ToastManager::new()] {
-            let ctx = egui::Context::default();
+            let ctx = tasty_egui_theme::new_context();
             assert_eq!(mgr.lifetime, DEFAULT_LIFETIME);
             mgr.set_lifetime_ms(global.overlay.toast_duration_ms);
             let t0 = tasty_utils::test_wait::ago(Duration::from_secs(60));
@@ -1011,7 +1018,7 @@ mod tests {
     /// Then 떠난 뒤 새 전역 수명 5000ms를 기준으로 만료된다.
     #[test]
     fn a_held_card_takes_the_new_global_lifetime() {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut mgr = ToastManager::new();
         mgr.set_lifetime_ms(2000);
         let t0 = tasty_utils::test_wait::ago(Duration::from_secs(60));
@@ -1040,7 +1047,7 @@ mod tests {
     /// 모션 감소도 같다. 마지막 hover 1950ms 뒤 떠나도 떠난 프레임에서 불투명이다.
     #[test]
     fn reduced_motion_leaving_after_an_idle_hover_restarts_the_lifetime() {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut mgr = ToastManager::new();
         let t0 = tasty_utils::test_wait::ago(Duration::from_secs(60));
         let (id, center) = shown_card(&ctx, &mut mgr, t0);
@@ -1094,7 +1101,7 @@ mod tests {
     /// When 포인터가 창을 벗어난다, Then 그때부터 전역 수명과 소멸 페이드 뒤 사라진다.
     #[test]
     fn a_hovered_toast_outlives_its_lifetime_and_restarts_when_left() {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut mgr = ToastManager::new();
         mgr.set_lifetime_ms(2000);
         mgr.push_info("hold me", ToastScope::Window);
@@ -1151,7 +1158,7 @@ mod tests {
     /// Given 페이드아웃 중인 카드, When 포인터를 올린다, Then 완전 불투명으로 되살아난다.
     #[test]
     fn hovering_a_fading_card_revives_it() {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut mgr = ToastManager::new();
         mgr.push_info("fading", ToastScope::Window);
         let id = mgr.toasts[0].id;
@@ -1174,7 +1181,7 @@ mod tests {
     /// Given 같은 열에 카드 두 장, When 위 카드에만 포인터를 둔다, Then 아래 카드만 사라진다.
     #[test]
     fn only_the_hovered_card_of_a_column_is_held() {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut mgr = ToastManager::new();
         mgr.push_info("older on top", ToastScope::Window);
         mgr.push_info("newer below", ToastScope::Window);
@@ -1201,7 +1208,7 @@ mod tests {
     /// Given 모션 감소, When hover한다, Then 남고, 떠나면 수명 뒤 페이드 없이 사라진다.
     #[test]
     fn reduced_motion_hover_holds_and_then_ends_without_fade() {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut mgr = ToastManager::new();
         mgr.push_info("rm", ToastScope::Window);
         let id = mgr.toasts[0].id;
@@ -1238,7 +1245,7 @@ mod tests {
     /// 불투명으로 남는다.
     #[test]
     fn a_held_card_absorbs_the_same_message_without_flicker() {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut mgr = ToastManager::new();
         mgr.push_info("dup", ToastScope::Window);
         let id = mgr.toasts[0].id;
@@ -1263,7 +1270,7 @@ mod tests {
     #[test]
     fn a_click_on_a_held_card_reaches_the_widget_below() {
         fn click_through(with_toast: bool) -> (bool, bool) {
-            let ctx = egui::Context::default();
+            let ctx = tasty_egui_theme::new_context();
             let mut mgr = ToastManager::new();
             if with_toast {
                 mgr.push_info("over the button", ToastScope::Window);
@@ -1274,21 +1281,26 @@ mod tests {
             let mut over_area = false;
             let mut run = |events: Vec<egui::Event>, card_out: &mut Option<egui::Rect>| {
                 let mut hit = false;
-                drop(ctx.run(
+                ctx.run_pass(
                     egui::RawInput {
                         screen_rect: Some(screen()),
                         events,
                         ..Default::default()
                     },
                     |ctx| {
-                        egui::CentralPanel::default().show(ctx, |ui| {
-                            let b = ui.add_sized(ui.available_size(), egui::Button::new("below"));
-                            hit = b.clicked();
+                        ctx.root_ui(|root_ui| {
+                            egui::CentralPanel::default().show(root_ui, |ui| {
+                                let b =
+                                    ui.add_sized(ui.available_size(), egui::Button::new("below"));
+                                hit = b.clicked();
+                            })
                         });
                         mgr.draw(ctx, &layout, false);
                         *card_out = mgr.drawn_cards.first().map(|(_, r)| *r);
                     },
-                ));
+                )
+                .textures_delta
+                .clear();
                 hit
             };
             run(Vec::new(), &mut card);

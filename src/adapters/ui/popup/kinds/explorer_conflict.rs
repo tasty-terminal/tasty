@@ -259,7 +259,7 @@ mod tests {
         };
 
         on_close(
-            &egui::Context::default(),
+            &tasty_egui_theme::new_context(),
             &mut state,
             &session.read(),
             &closed,
@@ -296,7 +296,7 @@ mod tests {
             .open_request(&open_request(sid), true)
             .expect("question opens");
         state.popups.set_instance_focused(iid, true);
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         layer_frame(&ctx, &mut state, &read, Vec::new());
         assert!(
             state.popups.is_instance_focused(iid),

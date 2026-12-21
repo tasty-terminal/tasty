@@ -290,7 +290,7 @@ fn pane(ui: &mut egui::Ui, theme: &Theme, key: &str, scenario: Scenario, debug: 
                 ui,
                 theme,
                 &MacPermissionsView {
-                    id_salt: egui::Id::new("gallery_mac_permissions").with(key),
+                    id_salt: egui::Id::unique("gallery_mac_permissions").with(key),
                     rows: &rows,
                     detection_note: detection_note(),
                     request_label: crate::i18n::t("settings.macos_permissions.request_all"),

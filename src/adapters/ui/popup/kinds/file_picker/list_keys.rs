@@ -262,7 +262,7 @@ pub(super) struct WidgetIds {
 
 impl WidgetIds {
     fn key(ui: &egui::Ui) -> egui::Id {
-        ui.id().with("file_picker_widget_ids")
+        ui.scope_id().with("file_picker_widget_ids")
     }
 
     /// 직전 프레임에 저장한 값.
@@ -321,7 +321,7 @@ pub(super) fn take_keys(
     let space_to_list = focused.is_none() || focused == ids.scrollbar;
     let menu_open = ids
         .menu
-        .is_some_and(|id| ui.memory(|m| m.is_popup_open(id)));
+        .is_some_and(|id| egui::Popup::is_id_open(ui.ctx(), id));
     if menu_open {
         // 메뉴가 키를 갖는다: 피커는 목록 키를 쓰지 않고, 포커스한 메뉴 행이 Enter·Space 로 눌리게 입력에 둔다. 위젯
         // 포커스가 메뉴 행이 아니면(`…` 버튼, Shift+Tab 으로 간 루트 링크, 이름 칸, 없음) 그 위젯이 눌리지 않게 Enter·Space
@@ -345,7 +345,7 @@ pub(super) fn take_keys(
         }
         return Taken::default();
     }
-    if ui.memory(|m| m.any_popup_open()) {
+    if egui::Popup::is_any_open(ui.ctx()) {
         return Taken::default();
     }
     // 같은 패스에서 Tab 뒤에 온 키 누름. 패스 시작에 읽은 위젯 포커스는 그 누름의 포커스가 아니다.
@@ -442,10 +442,10 @@ pub(super) fn settle_tab_enter(ui: &egui::Ui, taken: Taken, ids: &WidgetIds) -> 
         && focused.is_some()
         && focused == ids.menu_button
         && let Some(menu) = ids.menu
-        && !ui.memory(|m| m.is_popup_open(menu))
+        && !egui::Popup::is_id_open(ui.ctx(), menu)
     {
         keys.truncate(at);
-        ui.memory_mut(|m| m.open_popup(menu));
+        egui::Popup::open_id(ui.ctx(), menu);
     }
     keys
 }

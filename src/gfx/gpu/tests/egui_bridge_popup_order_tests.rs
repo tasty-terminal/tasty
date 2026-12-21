@@ -1,11 +1,11 @@
 //! The paint list and Area hit test must agree even when registration order differs from z.
 use crate::adapters::ui::popup::order_popup_layers;
-use egui::{Area, Color32, Context, Id, LayerId, Order, Rect, pos2, vec2};
+use egui::{Area, Color32, Id, LayerId, Order, Rect, pos2, vec2};
 
 #[test]
 fn alternating_host_plugin_host_popups_follow_individual_order_and_keep_their_covers_below() {
-    let ctx = Context::default();
-    let layer = |name| LayerId::new(Order::Foreground, Id::new(name));
+    let ctx = tasty_egui_theme::new_context();
+    let layer = |name| LayerId::new(Order::Foreground, Id::unique(name));
     let low = layer("host low");
     let block = layer("plugin cover");
     let shell = layer("plugin shell");
@@ -19,7 +19,7 @@ fn alternating_host_plugin_host_popups_follow_individual_order_and_keep_their_co
         (2, true, false),
         (2, true, true),
     ] {
-        let _output = ctx.run(Default::default(), |ctx| {
+        ctx.run_pass(Default::default(), |ctx| {
             for id in [high, low, block] {
                 Area::new(id.id)
                     .order(id.order)
@@ -44,7 +44,9 @@ fn alternating_host_plugin_host_popups_follow_individual_order_and_keep_their_co
                 layers.push((1, menu));
             }
             order_popup_layers(ctx, &mut layers, menu_visible.then_some(menu).into_iter());
-        });
+        })
+        .textures_delta
+        .clear();
         let ids: Vec<_> = ctx.memory(|m| {
             m.layer_ids()
                 .filter(|l| [low, block, shell, high, menu].contains(l))

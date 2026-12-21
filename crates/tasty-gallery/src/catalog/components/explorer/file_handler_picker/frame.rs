@@ -289,7 +289,7 @@ fn paint_truncated(
 ) -> f32 {
     let mut job = egui::text::LayoutJob::simple_singleline(text.to_owned(), font, color);
     job.wrap = egui::text::TextWrapping::truncate_at_width(max_w.max(0.0));
-    let galley = ui.fonts(|f| f.layout_job(job));
+    let galley = ui.fonts_mut(|f| f.layout_job(job));
     let w = galley.rect.width();
     ui.painter().galley(pos, galley, color);
     w
@@ -305,8 +305,8 @@ fn fh_row(ui: &mut egui::Ui, theme: &Theme, r: &Row, sel: bool, dim: bool) {
     };
     let id_font = egui::FontId::monospace(theme.font_size_caption.value());
     let meta_font = egui::FontId::proportional(theme.font_size_caption.value());
-    let name_h = ui.fonts(|f| f.row_height(&name_font));
-    let id_h = ui.fonts(|f| f.row_height(&id_font));
+    let name_h = ui.fonts_mut(|f| f.row_height(&name_font));
+    let id_h = ui.fonts_mut(|f| f.row_height(&id_font));
     let h = theme.spacing_sm.value() * 2.0 + name_h + id_h;
 
     let w = ui.available_width();
@@ -414,7 +414,7 @@ fn fh_row(ui: &mut egui::Ui, theme: &Theme, r: &Row, sel: bool, dim: bool) {
     ) + FH_ID_LINE_GAP.value();
     // 시각 문자열이 바뀌어도 ID 영역의 폭이 흔들리지 않도록 열 너비를 고정한다.
     let when_w = if r.when.is_some() {
-        let dot = ui.fonts(|f| f.layout_no_wrap("·".into(), meta_font.clone(), sep_color));
+        let dot = ui.fonts_mut(|f| f.layout_no_wrap("·".into(), meta_font.clone(), sep_color));
         dot.rect.width() + theme.fh_when_width().value() + FH_ID_LINE_GAP.value() * 2.0
     } else {
         0.0
@@ -558,7 +558,7 @@ fn fh_header(
             });
             // 파일명이 남도록 앞부분을 생략한 뒤 LTR 한 줄로 그린다.
             let path_font = egui::FontId::monospace(theme.font_size_caption.value());
-            let path_h = ui.fonts(|f| f.row_height(&path_font));
+            let path_h = ui.fonts_mut(|f| f.row_height(&path_font));
             let line_w = ui.available_width();
             let (line_rect, _) =
                 ui.allocate_exact_size(egui::vec2(line_w, path_h), egui::Sense::hover());
@@ -810,7 +810,7 @@ pub(super) fn remote_spec_frame(
     state: FrameState,
 ) {
     let font = egui::FontId::monospace(theme.font_size_caption.value());
-    let advance = ui.fonts(|f| {
+    let advance = ui.fonts_mut(|f| {
         f.layout_no_wrap("00".into(), font.clone(), egui::Color32::PLACEHOLDER)
             .rect
             .width()
@@ -919,7 +919,7 @@ fn fh_list(ui: &mut egui::Ui, theme: &Theme, state: FrameState, remote: bool) {
             .id_salt("fh_long_list")
             .max_height(h)
             .auto_shrink([false, false])
-            .drag_to_scroll(false)
+            .scroll_source(tasty_egui_theme::NO_DRAG_SCROLL)
             .show(ui, draw);
     });
     let bottom = ui.cursor().top();

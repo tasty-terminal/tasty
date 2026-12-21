@@ -5,6 +5,7 @@
 //! 작업 순서는 docs/dev-guide/gallery-first.md를 따른다.
 
 pub mod catalog;
+pub mod egui_feed;
 pub mod fonts;
 pub mod host_shell;
 pub mod i18n;

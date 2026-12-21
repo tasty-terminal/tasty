@@ -235,7 +235,7 @@ pub fn wrap_item(ui: &mut egui::Ui, add_contents: impl FnOnce(&mut egui::Ui)) {
 /// `tokens` 가 비면 1컬럼(Layout spec)만 그린다.
 pub fn meta(ui: &mut egui::Ui, theme: &Theme, specs: &[(&str, &str)], tokens: &[TokenChip]) {
     // 시안 `.meta`는 창 폭 900 이하에서 두 열을 한 열로 쌓는다.
-    let stacked = ui.ctx().screen_rect().width() <= META_STACK_MAX_W.value();
+    let stacked = ui.ctx().viewport_rect().width() <= META_STACK_MAX_W.value();
     body_column(ui, |ui| {
         egui::Frame::new()
             .fill(col(theme.bg_panel()))
@@ -274,7 +274,7 @@ fn meta_specs(ui: &mut egui::Ui, theme: &Theme, specs: &[(&str, &str)]) {
         theme.font_size_term_sm.value(),
         crate::fonts::prose_family(ui.ctx()),
     );
-    let key_w = ui.fonts(|f| {
+    let key_w = ui.fonts_mut(|f| {
         specs
             .iter()
             .map(|(k, _)| {
@@ -345,13 +345,13 @@ fn token_chip(ui: &mut egui::Ui, theme: &Theme, t: &TokenChip, font: &egui::Font
     let pad = egui::vec2(theme.spacing_sm.value(), theme.spacing_xs.value());
     let gap = theme.spacing_xs.value();
     let sw = theme.icon_glyph_size_xs.value();
-    let tok =
-        ui.fonts(|f| f.layout_no_wrap(t.tok.to_owned(), font.clone(), col(theme.text_primary())));
+    let tok = ui
+        .fonts_mut(|f| f.layout_no_wrap(t.tok.to_owned(), font.clone(), col(theme.text_primary())));
     let sw_w = if t.color.is_some() { sw + gap } else { 0.0 };
     // 시안 `.chip`은 inline-flex라 줄 폭보다 길면 용도 글자가 칩 안에서 줄바꿈된다.
     let use_wrap = (ui.max_rect().width() - pad.x * 2.0 - sw_w - tok.size().x - gap).max(sw);
     let use_ = (!t.use_.is_empty()).then(|| {
-        ui.fonts(|f| {
+        ui.fonts_mut(|f| {
             f.layout(
                 format!("— {}", t.use_),
                 font.clone(),
@@ -415,7 +415,7 @@ fn meta_head(ui: &mut egui::Ui, theme: &Theme, text: &str) {
 
 /// `note`/`meta`/`do_`·`dont` 와 host_shell 이 공유하는 본문 컬럼 폭 temp-data 키.
 pub(crate) fn body_column_width_id() -> egui::Id {
-    egui::Id::new("g_body_column_width")
+    egui::Id::unique("g_body_column_width")
 }
 
 /// 갤러리가 정한 본문 컬럼 폭. 앞선 넓은 예제가 늘린 `Ui` 가용 폭과 달리 창에서 실제로 보이는 열 폭이다.

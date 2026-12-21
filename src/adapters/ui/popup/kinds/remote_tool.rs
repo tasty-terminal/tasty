@@ -288,7 +288,7 @@ pub(in super::super) fn draw_remote_tool_popup(
     if super::super::child_popup_ids::first_draw_in_context(&ctx, REMOTE_TOOL_POPUP_ID, instance)
         && st.filter_open
     {
-        ctx.memory_mut(|m| m.open_popup(egui::Id::new(FILTER_POPUP_ID)));
+        egui::Popup::open_id(&ctx, egui::Id::unique(FILTER_POPUP_ID));
     }
 
     let mut profiles = RemoteProfiles::load();
@@ -369,7 +369,7 @@ pub(in super::super) fn draw_remote_tool_popup(
             }
         });
 
-    st.filter_open = ctx.memory(|m| m.is_popup_open(egui::Id::new(FILTER_POPUP_ID)));
+    st.filter_open = egui::Popup::is_id_open(&ctx, egui::Id::unique(FILTER_POPUP_ID));
     write_ui(cx.payload, st);
     if close {
         PopupAction::Close
@@ -388,10 +388,10 @@ fn scroll_list_with_fade<R>(
 ) -> R {
     let out = egui::ScrollArea::vertical()
         .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
-        .drag_to_scroll(false)
+        .scroll_source(tasty_egui_theme::NO_DRAG_SCROLL)
         .show(ui, add_contents);
     let (up, down) = fade_edges(
-        LogicalPx(out.state.offset.y),
+        LogicalPx(out.state.unclamped_offset().y),
         LogicalPx(out.content_size.y),
         LogicalPx(out.inner_rect.height()),
     );
@@ -698,7 +698,7 @@ fn draw_protocol_filter(
     applied_hidden: &HashSet<String>,
 ) -> Option<HashSet<String>> {
     let Pen { th, instance } = pen;
-    let popup_id = egui::Id::new(FILTER_POPUP_ID);
+    let popup_id = egui::Id::unique(FILTER_POPUP_ID);
     let total = protocols.len();
     let active_hidden = protocols
         .iter()
@@ -714,10 +714,10 @@ fn draw_protocol_filter(
 
     let btn = draw_protocol_filter_button(ui, th, &label, filtered);
     if btn.clicked() {
-        if !ui.memory(|m| m.is_popup_open(popup_id)) {
+        if !egui::Popup::is_id_open(ui.ctx(), popup_id) {
             st.filter_draft = applied_hidden.clone();
         }
-        ui.memory_mut(|m| m.toggle_popup(popup_id));
+        egui::Popup::toggle_id(ui.ctx(), popup_id);
     }
 
     let items: Vec<ProtocolFilterItem<'_>> = protocols
@@ -745,11 +745,10 @@ fn draw_protocol_filter(
         // 테두리 + 안쪽 여백은 여기서 잰다. 토큰은 테두리를 포함한 폭이다.
         let frame_x = egui::Frame::popup(ui.style()).total_margin().sum().x;
         tasty_egui_theme::with_popover_frame_ring(ui, th, egui::Margin::ZERO, |ui| {
-            egui::popup::popup_above_or_below_widget(
+            tasty_egui_theme::popup_below_widget(
                 ui,
                 popup_id,
                 &btn,
-                egui::AboveOrBelow::Below,
                 egui::PopupCloseBehavior::CloseOnClickOutside,
                 |ui| {
                     ui.set_min_width(filter_dropdown_content_width(th, LogicalPx(frame_x)).value());
@@ -769,7 +768,7 @@ fn draw_protocol_filter(
     // 부모 밖으로 나온 드롭다운도 안쪽 클릭으로 인식하도록 영역을 보고한다.
     super::super::report_dropdown_overlay(ui, instance, FILTER_POPUP_ID, popup_id);
     if applied.is_some() {
-        ui.memory_mut(|m| m.close_popup());
+        egui::Popup::close_all(ui.ctx());
     }
     applied
 }
@@ -976,7 +975,7 @@ fn edit_form(
 
     let mut do_save = false;
     let mut do_cancel = false;
-    let footer = egui::TopBottomPanel::bottom(footer_id)
+    let footer = egui::Panel::bottom(footer_id)
         .resizable(false)
         .show_separator_line(false)
         .frame(egui::Frame::NONE.inner_margin(egui::Margin {
@@ -985,7 +984,7 @@ fn edit_form(
             top: pad_md,
             bottom: pad_md,
         }))
-        .show_inside(ui, |ui| {
+        .show(ui, |ui| {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui
                     .add_enabled_ui(!pending, |ui| primary_button(ui, th, t("remote_tool.save")))
@@ -1005,10 +1004,10 @@ fn edit_form(
 
     egui::CentralPanel::default()
         .frame(egui::Frame::NONE)
-        .show_inside(ui, |ui| {
+        .show(ui, |ui| {
             egui::ScrollArea::vertical()
                 .auto_shrink([false, false])
-                .drag_to_scroll(false)
+                .scroll_source(tasty_egui_theme::NO_DRAG_SCROLL)
                 .show(ui, |ui| {
                     egui::Frame::NONE
                         .inner_margin(egui::Margin {
@@ -1062,12 +1061,10 @@ fn draw_profile_form(ui: &mut egui::Ui, pen: Pen<'_>, st: &mut UiState, passkeys
                     let edit_w =
                         (ui.available_width() - combo_w.value() - ui.spacing().item_spacing.x)
                             .max(0.0);
-                    ui.add(
-                        egui::TextEdit::singleline(&mut f.kind)
-                            .margin(edit_margin())
-                            .desired_width(edit_inner_width(LogicalPx(edit_w)).value())
-                            .font(egui::TextStyle::Monospace),
-                    );
+                    ui.add(mono_edit(
+                        egui::TextEdit::singleline(&mut f.kind),
+                        LogicalPx(edit_w),
+                    ));
                     combo(
                         ui,
                         pen,
@@ -1167,23 +1164,19 @@ fn draw_profile_form(ui: &mut egui::Ui, pen: Pen<'_>, st: &mut UiState, passkeys
                 for (i, (k, v)) in f.fields.iter_mut().enumerate() {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = th.spacing_sm.value();
-                        ui.add(
+                        ui.add(mono_edit(
                             egui::TextEdit::singleline(k)
-                                .margin(edit_margin())
-                                .desired_width(edit_inner_width(LABEL_COL_WIDTH).value())
-                                .hint_text(tasty_egui_theme::hint_text(th, "key"))
-                                .font(egui::TextStyle::Monospace),
-                        );
+                                .hint_text(tasty_egui_theme::hint_text(th, "key")),
+                            LABEL_COL_WIDTH,
+                        ));
                         let btn_w = th.item_height_interactive.value();
                         let val_w =
                             (ui.available_width() - btn_w - ui.spacing().item_spacing.x).max(0.0);
-                        ui.add(
+                        ui.add(mono_edit(
                             egui::TextEdit::singleline(v)
-                                .margin(edit_margin())
-                                .desired_width(edit_inner_width(LogicalPx(val_w)).value())
-                                .hint_text(tasty_egui_theme::hint_text(th, "value"))
-                                .font(egui::TextStyle::Monospace),
-                        );
+                                .hint_text(tasty_egui_theme::hint_text(th, "value")),
+                            LogicalPx(val_w),
+                        ));
                         if ghost_button(ui, th, "×").clicked() {
                             remove_idx = Some(i);
                         }
@@ -1847,9 +1840,12 @@ fn draw_passkey_form(ui: &mut egui::Ui, th: &Theme, st: &mut UiState) {
                 } else {
                     changed |= ui
                         .add(
-                            egui::TextEdit::singleline(&mut f.value)
-                                .desired_width(f32::INFINITY)
-                                .hint_text(tasty_egui_theme::hint_text(th, "~/.ssh/id_ed25519")),
+                            tasty_egui_theme::TextField::new(
+                                egui::TextEdit::singleline(&mut f.value).hint_text(
+                                    tasty_egui_theme::hint_text(th, "~/.ssh/id_ed25519"),
+                                ),
+                            )
+                            .desired_width(f32::INFINITY),
                         )
                         .changed();
                 }
@@ -1985,11 +1981,18 @@ fn combo(
     super::super::report_dropdown_overlay(ui, pen.instance, salt, combo.response.id.with("popup"));
 }
 
-// TextEdit의 desired_width는 안쪽 글자 폭이다. 나란히 놓는 칸은 양쪽 여백을 먼저 뺀다.
+// TextField의 desired_width는 안쪽 글자 폭이다. 나란히 놓는 칸은 양쪽 여백을 먼저 뺀다.
 fn edit_margin() -> egui::Margin {
     use tasty_ui_widgets::tokens::{STRUCT_GAP_2, STRUCT_GAP_4};
     tasty_ui_widgets::margin_sym(STRUCT_GAP_4, STRUCT_GAP_2)
 }
+/// 고정폭 글꼴의 칸. 바깥 폭 `outer`가 양쪽 여백까지 담는다.
+fn mono_edit(edit: egui::TextEdit<'_>, outer: LogicalPx) -> tasty_egui_theme::TextField<'_> {
+    tasty_egui_theme::TextField::new(edit.font(egui::TextStyle::Monospace))
+        .margin(edit_margin())
+        .desired_width(edit_inner_width(outer).value())
+}
+
 fn edit_inner_width(outer: LogicalPx) -> LogicalPx {
     (outer - LogicalPx(edit_margin().sum().x)).max(LogicalPx(0.))
 }
@@ -2010,17 +2013,19 @@ fn passkey_value_area(ui: &mut egui::Ui, th: &Theme, value: &mut String) -> bool
     // 갤러리 secret_area처럼 글자는 채움 상자 안쪽 spacing-sm에서 시작한다.
     let margin = egui::Margin::same(th.spacing_sm.value() as i8);
     let resp = ui.add(
-        egui::TextEdit::multiline(value)
-            .id(ui.make_persistent_id(PASSKEY_VALUE_ID))
-            .frame(false)
-            .margin(margin)
-            .desired_rows(3)
-            .hint_text(tasty_egui_theme::hint_text(
-                th,
-                t("remote_tool.value_inline_hint"),
-            )),
+        tasty_egui_theme::TextField::new(
+            egui::TextEdit::multiline(value)
+                .id(ui.make_persistent_id(PASSKEY_VALUE_ID))
+                .desired_rows(3)
+                .hint_text(tasty_egui_theme::hint_text(
+                    th,
+                    t("remote_tool.value_inline_hint"),
+                )),
+        )
+        .frameless()
+        .margin(margin),
     );
-    // TextEdit은 여백을 뺀 글자 칸을 응답 rect로 돌려준다. 칸 모양은 여백까지 품은 바깥 상자에 그린다.
+    // TextField는 여백을 뺀 글자 칸을 응답 rect로 돌려준다. 칸 모양은 여백까지 품은 바깥 상자에 그린다.
     let field = resp.rect + margin;
     let radius = th.corner_radius.value();
     ui.painter().set(
@@ -2066,12 +2071,12 @@ fn text_row(
     let mut changed = false;
     form_row(ui, th, label, |ui| {
         let mut edit = egui::TextEdit::singleline(value)
-            .desired_width(f32::INFINITY)
             .hint_text(tasty_egui_theme::hint_text(th, placeholder));
         if mono {
             edit = edit.font(egui::TextStyle::Monospace);
         }
-        changed = ui.add(edit).changed();
+        let field = tasty_egui_theme::TextField::new(edit).desired_width(f32::INFINITY);
+        changed = ui.add(field).changed();
     });
     changed
 }
@@ -2157,17 +2162,19 @@ mod tests {
         for th in crate::painted_test_support::themes() {
             assert_ne!(th.input_border(), th.input_border_focus());
             for focus in [false, true] {
-                let ctx = egui::Context::default();
+                let ctx = tasty_egui_theme::new_context();
                 let mut first = true;
                 let p = crate::painted_test_support::paint_ctx(&ctx, |ctx| {
-                    egui::CentralPanel::default().show(ctx, |ui| {
-                        if focus && first {
-                            let id = ui.make_persistent_id(PASSKEY_VALUE_ID);
-                            ui.memory_mut(|m| m.request_focus(id));
-                        }
-                        first = false;
-                        let mut value = String::new();
-                        passkey_value_area(ui, &th, &mut value);
+                    ctx.root_ui(|root_ui| {
+                        egui::CentralPanel::default().show(root_ui, |ui| {
+                            if focus && first {
+                                let id = ui.make_persistent_id(PASSKEY_VALUE_ID);
+                                ui.memory_mut(|m| m.request_focus(id));
+                            }
+                            first = false;
+                            let mut value = String::new();
+                            passkey_value_area(ui, &th, &mut value);
+                        })
                     });
                 });
                 let bed = p
@@ -2236,7 +2243,7 @@ mod tests {
         let (mut state, mut session) = crate::state::tests::test_state();
         let engine = session.borrow_mut();
         let read = engine.read();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let iid = remote_tool_form(&ctx, &mut state, &read);
         state.remote_tool_filter.insert("ssh".into());
         state
@@ -2256,14 +2263,14 @@ mod tests {
         let (mut state, mut session) = crate::state::tests::test_state();
         let engine = session.borrow_mut();
         let read = engine.read();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let iid = remote_tool_form(&ctx, &mut state, &read);
         let popup = state.popups.instance_mut(iid).expect("open");
         let mut ui = read_ui(&popup.payload);
         ui.pform.name = "half typed".into();
         write_ui(&mut popup.payload, ui);
 
-        let again = egui::Context::default();
+        let again = tasty_egui_theme::new_context();
         layer_frame(&again, &mut state, &read, Vec::new());
         assert_eq!(shown(&state).profile_view, Sub::Form);
         assert_eq!(shown(&state).pform.name, "half typed");
@@ -2272,11 +2279,14 @@ mod tests {
         let mut ui = read_ui(&popup.payload);
         ui.filter_open = true;
         write_ui(&mut popup.payload, ui);
-        let third = egui::Context::default();
+        let third = tasty_egui_theme::new_context();
         layer_frame(&third, &mut state, &read, Vec::new());
-        assert!(third.memory(|m| m.is_popup_open(egui::Id::new(FILTER_POPUP_ID))));
+        assert!(egui::Popup::is_id_open(
+            &third,
+            egui::Id::unique(FILTER_POPUP_ID)
+        ));
         // 같은 컨텍스트에서는 사용자가 닫은 드롭다운을 다시 열지 않는다.
-        third.memory_mut(|m| m.close_popup());
+        egui::Popup::close_all(&third);
         layer_frame(&third, &mut state, &read, Vec::new());
         assert!(!shown(&state).filter_open);
     }
@@ -2356,7 +2366,7 @@ mod tests {
 
     /// 실제 그린 텍스트를 모아 로컬 섹션 표시를 검사한다.
     fn painted_text(profiles: &RemoteProfiles, st: &mut UiState, hidden: &[&str]) -> Vec<String> {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut filter: HashSet<String> = hidden.iter().map(|s| s.to_string()).collect();
         let th = theme::theme();
         let passkeys = Passkeys::default();
@@ -2364,13 +2374,16 @@ mod tests {
         // 첫 프레임은 폰트/레이아웃이 확정되지 않아 galley 가 비는 경우가 있어 두 번 돈다.
         for _ in 0..2 {
             out.clear();
-            let full = ctx.run(egui::RawInput::default(), |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
-                    let instance = crate::adapters::ui::popup::PopupInstanceId(1);
-                    let pen = Pen { th: &th, instance };
-                    draw_profile_list(ui, pen, st, profiles, &passkeys, &mut filter);
+            let mut full = ctx.run_pass(egui::RawInput::default(), |ctx| {
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| {
+                        let instance = crate::adapters::ui::popup::PopupInstanceId(1);
+                        let pen = Pen { th: &th, instance };
+                        draw_profile_list(ui, pen, st, profiles, &passkeys, &mut filter);
+                    })
                 });
             });
+            full.textures_delta.clear();
             for shape in full.shapes.iter() {
                 collect_text(&shape.shape, &mut out);
             }
@@ -2708,7 +2721,7 @@ mod tests {
         let (mut state, mut session) = crate::state::tests::test_state();
         let engine = session.borrow_mut();
         let read = engine.read();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let iid = remote_tool_form(&ctx, &mut state, &read);
         layer_escape(&ctx, &mut state, &read);
         assert_eq!(shown(&state).profile_view, Sub::List, "목록으로 돌아간다");
@@ -2722,7 +2735,7 @@ mod tests {
         let (mut state, mut session) = crate::state::tests::test_state();
         let engine = session.borrow_mut();
         let read = engine.read();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let iid = remote_tool_form(&ctx, &mut state, &read);
         let texts = layer_frame(&ctx, &mut state, &read, Vec::new());
         let combo = painted_at(&texts, t("remote_tool.passkey_none")).expect("패스키 ComboBox");
@@ -2771,7 +2784,7 @@ mod tests {
         let (mut state, mut session) = crate::state::tests::test_state();
         let engine = session.borrow_mut();
         let read = engine.read();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let (iid, _) = remote_tool_with_open_combo(&ctx, &mut state, &read);
         let mut input = WindowInput::default();
         input.escape(&ctx, &mut state, &read, true);
@@ -2786,7 +2799,7 @@ mod tests {
         let (mut state, mut session) = crate::state::tests::test_state();
         let engine = session.borrow_mut();
         let read = engine.read();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let (iid, _) = remote_tool_with_open_combo(&ctx, &mut state, &read);
         let mut input = WindowInput::default();
         input.escape(&ctx, &mut state, &read, true);
@@ -2808,7 +2821,7 @@ mod tests {
         let (mut state, mut session) = crate::state::tests::test_state();
         let engine = session.borrow_mut();
         let read = engine.read();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let iid = remote_tool_form(&ctx, &mut state, &read);
         let texts = layer_frame(&ctx, &mut state, &read, Vec::new());
         let combo = painted_at(&texts, t("remote_tool.passkey_none")).expect("패스키 ComboBox");
@@ -2889,8 +2902,8 @@ mod tests {
         let passkeys = Passkeys::default();
         let th = theme::theme();
         let mut st = UiState::default();
-        let ctx = egui::Context::default();
-        let filter = egui::Id::new(FILTER_POPUP_ID);
+        let ctx = tasty_egui_theme::new_context();
+        let filter = egui::Id::unique(FILTER_POPUP_ID);
         let pass = |state: &mut MainViewState, st: &mut UiState, events: Vec<egui::Event>| {
             state
                 .popups
@@ -2903,7 +2916,7 @@ mod tests {
                 events,
                 ..Default::default()
             };
-            drop(ctx.run(raw, |ctx| {
+            ctx.run_pass(raw, |ctx| {
                 let press = super::super::super::frame::frame_press(ctx, state, &read, None);
                 state.popups.prepare_frame_for_draw(ctx, None);
                 state.normalize_focus(&read);
@@ -2937,14 +2950,16 @@ mod tests {
                         state.popups.close_instance(i, r);
                     }
                 }
-            }));
+            })
+            .textures_delta
+            .clear();
             state.close_input_pass(&ctx);
         };
         pass(&mut state, &mut st, Vec::new());
-        ctx.memory_mut(|m| m.open_popup(filter));
+        egui::Popup::open_id(&ctx, filter);
         pass(&mut state, &mut st, Vec::new());
         pass(&mut state, &mut st, Vec::new());
-        assert!(ctx.memory(|m| m.is_popup_open(filter)), "필터가 열려 있다");
+        assert!(egui::Popup::is_id_open(&ctx, filter), "필터가 열려 있다");
         assert!(
             super::super::super::child_popup_open(&ctx, iid),
             "필터가 그 인스턴스의 열린 자식이다"
@@ -2965,25 +2980,28 @@ mod tests {
             )
         );
         pass(&mut state, &mut st, events);
-        assert!(!ctx.memory(|m| m.is_popup_open(filter)), "필터가 닫힌다");
+        assert!(!egui::Popup::is_id_open(&ctx, filter), "필터가 닫힌다");
         assert!(tool_open(&state, iid), "팝업은 열린 채다");
     }
 
     /// 헤더 구역과 헤더 줄만 따로 그려 둘의 사각형과 도형을 돌려준다. 두 번 그려 글자 배치를 확정한다.
     fn painted_header() -> (egui::Rect, egui::Rect, Vec<egui::epaint::Shape>) {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let th = theme::theme();
         let (mut band, mut row) = (egui::Rect::NOTHING, egui::Rect::NOTHING);
         let mut shapes = Vec::new();
         for _ in 0..2 {
-            let full = ctx.run(egui::RawInput::default(), |ctx| {
-                egui::CentralPanel::default()
-                    .frame(egui::Frame::NONE)
-                    .show(ctx, |ui| {
-                        band = draw_header_band(ui, &th).response.rect;
-                        row = ui.scope(|ui| draw_header(ui, &th)).response.rect;
-                    });
+            let mut full = ctx.run_pass(egui::RawInput::default(), |ctx| {
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default()
+                        .frame(egui::Frame::NONE)
+                        .show(root_ui, |ui| {
+                            band = draw_header_band(ui, &th).response.rect;
+                            row = ui.scope(|ui| draw_header(ui, &th)).response.rect;
+                        })
+                });
             });
+            full.textures_delta.clear();
             shapes.clear();
             for clipped in full.shapes {
                 flatten(clipped.shape, &mut shapes);

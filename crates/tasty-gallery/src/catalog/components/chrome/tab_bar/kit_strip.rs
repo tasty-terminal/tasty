@@ -186,7 +186,7 @@ pub(crate) fn tab_cell(ui: &egui::Ui, theme: &Theme, rect: egui::Rect, cfg: Cell
         // 칸 함수는 공유 `&Ui`만 받으므로 같은 layer에 오버레이용 Ui를 따로 만든다.
         let mut overlay = egui::Ui::new(
             ui.ctx().clone(),
-            ui.id()
+            ui.scope_id()
                 .with(("tab_cell_loading", rect.min.x as i32, rect.min.y as i32)),
             egui::UiBuilder::new()
                 .layer_id(ui.layer_id())
@@ -272,7 +272,7 @@ pub(crate) fn tab_cell(ui: &egui::Ui, theme: &Theme, rect: egui::Rect, cfg: Cell
         break_anywhere: true,
         overflow_character: Some('…'),
     };
-    let galley = ui.fonts(|f| f.layout_job(job));
+    let galley = ui.fonts_mut(|f| f.layout_job(job));
     let pos = egui::pos2(text_x, rect.center().y - galley.size().y * 0.5);
     ui.painter_at(rect.intersect(ui.clip_rect()))
         .galley(pos, galley, c(fg));

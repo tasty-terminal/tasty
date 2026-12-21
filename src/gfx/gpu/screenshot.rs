@@ -126,10 +126,12 @@ impl GpuState {
             }
         });
         crate::stall_watchdog::StallSite::Readback.take();
-        self.device.poll(wgpu::Maintain::Wait);
+        if let Err(e) = self.device.poll(wgpu::PollType::wait_indefinitely()) {
+            tracing::warn!("screenshot poll failed: {e}");
+        }
 
         if let Ok(Ok(())) = rx.recv() {
-            let data = buffer_slice.get_mapped_range();
+            let data = buffer_slice.get_mapped_range().ok()?;
             let owned = data.to_vec();
             drop(data);
             buffer.unmap();
@@ -231,6 +233,7 @@ impl GpuState {
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &view,
                     resolve_target: None,
+                    depth_slice: None,
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(wgpu::Color {
                             r: clear.r() as f64,
@@ -244,6 +247,7 @@ impl GpuState {
                 depth_stencil_attachment: None,
                 timestamp_writes: None,
                 occlusion_query_set: None,
+                multiview_mask: None,
             });
             self.renderer.render_all(&mut render_pass, width, height);
         }

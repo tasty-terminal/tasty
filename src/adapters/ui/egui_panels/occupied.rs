@@ -96,7 +96,7 @@ pub(crate) fn draw_occupied_overlays(
         let btn_w = (o.w - 8.0).clamp(24.0, 96.0);
         let inset = th.spacing_xs.value();
         let btn_pos = egui::pos2(o.x + o.w - btn_w - inset, o.y + inset);
-        let clicked = egui::Area::new(egui::Id::new(format!("attach_force_detach_{}", o.sid)))
+        let clicked = egui::Area::new(egui::Id::unique(format!("attach_force_detach_{}", o.sid)))
             .fixed_pos(btn_pos)
             .order(egui::Order::Foreground)
             .show(ctx, |ui| -> bool {
@@ -125,7 +125,7 @@ pub(crate) fn draw_occupied_overlays(
             "attach.share_layout"
         };
         let inset = th.spacing_xs.value();
-        let clicked = egui::Area::new(egui::Id::new((
+        let clicked = egui::Area::new(egui::Id::unique((
             "attach_control",
             workspace,
             lock.granted_seq,
@@ -178,7 +178,7 @@ pub(crate) fn draw_occupied_overlays(
             "attach.view_readonly"
         };
         let inset = th.spacing_xs.value();
-        let clicked = egui::Area::new(egui::Id::new(("held_view", o.sid, lock.granted_seq)))
+        let clicked = egui::Area::new(egui::Id::unique(("held_view", o.sid, lock.granted_seq)))
             .fixed_pos(egui::pos2(o.x + o.w - inset, o.y + inset + 52.0))
             .pivot(egui::Align2::RIGHT_TOP)
             .order(egui::Order::Foreground)

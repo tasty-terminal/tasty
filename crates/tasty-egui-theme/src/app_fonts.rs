@@ -41,12 +41,13 @@ pub fn ui_bold_family() -> egui::FontFamily {
 
 /// 디자인 굵기(`font-weight` 토큰 값)를 그리는 UI family. 정본은 tasty-page `vendor/README.md` Type과
 /// `vendor/RULES.md` 8절 2번이다: 400·500은 D2Coding Regular(Proportional), 600·700은 D2Coding Bold(굵은 family).
-/// 그 프레임의 글꼴에 굵은 family가 없으면(앱 글꼴을 설치하지 않은 컨텍스트, 설치한 첫 프레임) Proportional이다.
+/// 그 프레임의 글꼴에 굵은 family가 없으면(앱 글꼴을 설치하지 않은 컨텍스트, 글자를 이미 배치한 뒤 설치한 프레임)
+/// Proportional이다.
 /// 등록하지 않은 이름 family는 epaint가 패닉하므로 이 판정이 필요하다.
 pub fn ui_family_for_weight(ctx: &egui::Context, weight: u16) -> egui::FontFamily {
     let bold = ui_bold_family();
     if weight >= tasty_design_tokens::generated::semantic::FONT_WEIGHT_SEMIBOLD
-        && ctx.fonts(|fonts| fonts.families().contains(&bold))
+        && ctx.fonts_mut(|fonts| fonts.families().contains(&bold))
     {
         bold
     } else {
@@ -246,7 +247,11 @@ mod tests {
         assert_eq!(names(got), names(want), "{case}");
         for (name, data) in &want.font_data {
             let other = &got.font_data[name];
-            assert_eq!(other.font.as_ref(), data.font.as_ref(), "{case} {name}");
+            assert_eq!(
+                other.font.as_ref().as_ref(),
+                data.font.as_ref().as_ref(),
+                "{case} {name}"
+            );
             assert_eq!(other.index, data.index, "{case} {name}");
             assert_eq!(other.tweak, data.tweak, "{case} {name}");
         }
@@ -273,9 +278,15 @@ mod tests {
             "{case}"
         );
         let ui = &fonts.font_data[D2CODING_UI_FONT_KEY];
-        assert_eq!(ui.font.as_ref(), tasty_font_assets::D2CODING_REGULAR_TTF);
+        assert_eq!(
+            ui.font.as_ref().as_ref(),
+            tasty_font_assets::D2CODING_REGULAR_TTF
+        );
         let bold = &fonts.font_data[D2CODING_UI_BOLD_FONT_KEY];
-        assert_eq!(bold.font.as_ref(), tasty_font_assets::D2CODING_BOLD_TTF);
+        assert_eq!(
+            bold.font.as_ref().as_ref(),
+            tasty_font_assets::D2CODING_BOLD_TTF
+        );
         for data in [ui, bold] {
             assert_eq!(data.index, 0, "{case}");
             let want = egui::FontTweak {
@@ -298,10 +309,14 @@ mod tests {
             if skips {
                 let base = &fonts.font_data[original];
                 let ui = &fonts.font_data[renamed];
-                assert_eq!(ui.font.as_ref(), base.font.as_ref(), "{case} {renamed}");
+                assert_eq!(
+                    ui.font.as_ref().as_ref(),
+                    base.font.as_ref().as_ref(),
+                    "{case} {renamed}"
+                );
                 let want = egui::FontTweak {
                     skip_chars: ranges,
-                    ..base.tweak
+                    ..base.tweak.clone()
                 };
                 assert_eq!(ui.tweak, want, "{case} {renamed}");
             }
@@ -328,8 +343,8 @@ mod tests {
         }
     }
 
-    /// 정본 굵기 네 값: 400·500은 Proportional, 600·700은 굵은 family. 설치하지 않은 컨텍스트와
-    /// `set_fonts`가 아직 적용되지 않은 첫 프레임은 Proportional이다.
+    /// 정본 굵기 네 값: 400·500은 Proportional, 600·700은 굵은 family. 설치하지 않은 컨텍스트는 Proportional이다.
+    /// egui는 그 패스에 배치한 글자가 없으면 `set_fonts`를 바로 적용하고, 있으면 다음 패스에 적용한다.
     #[test]
     fn a_design_weight_picks_the_family_once_the_bold_family_is_installed() {
         use tasty_design_tokens::generated::semantic::{
@@ -343,29 +358,22 @@ mod tests {
         ];
         let read = |ctx: &egui::Context| -> Vec<egui::FontFamily> {
             let mut got = Vec::new();
-            let _output = ctx.run(egui::RawInput::default(), |ctx| {
+            ctx.run_pass(egui::RawInput::default(), |ctx| {
                 got = weights
                     .iter()
                     .map(|(w, _)| ui_family_for_weight(ctx, *w))
                     .collect();
-            });
+            })
+            .textures_delta
+            .clear();
             got
         };
         let proportional = vec![egui::FontFamily::Proportional; weights.len()];
 
-        let plain = egui::Context::default();
+        let plain = crate::new_context();
         assert_eq!(read(&plain), proportional);
         assert_eq!(read(&plain), proportional);
 
-        let ctx = egui::Context::default();
-        let _output = ctx.run(egui::RawInput::default(), |ctx| {
-            ctx.set_fonts(app_font_definitions("en", None).fonts);
-            let first: Vec<_> = weights
-                .iter()
-                .map(|(w, _)| ui_family_for_weight(ctx, *w))
-                .collect();
-            assert_eq!(first, proportional, "the frame that installs the fonts");
-        });
         let want: Vec<egui::FontFamily> = weights
             .iter()
             .map(|(_, bold)| {
@@ -376,7 +384,26 @@ mod tests {
                 }
             })
             .collect();
-        assert_eq!(read(&ctx), want);
+        for text_first in [false, true] {
+            let ctx = crate::new_context();
+            ctx.run_pass(egui::RawInput::default(), |ctx| {
+                if text_first {
+                    ctx.fonts_mut(|f| {
+                        f.layout_no_wrap("a".into(), Default::default(), egui::Color32::WHITE)
+                    });
+                }
+                ctx.set_fonts(app_font_definitions("en", None).fonts);
+                let first: Vec<_> = weights
+                    .iter()
+                    .map(|(w, _)| ui_family_for_weight(ctx, *w))
+                    .collect();
+                let installed = if text_first { &proportional } else { &want };
+                assert_eq!(&first, installed, "text laid out first: {text_first}");
+            })
+            .textures_delta
+            .clear();
+            assert_eq!(read(&ctx), want);
+        }
     }
 
     #[test]

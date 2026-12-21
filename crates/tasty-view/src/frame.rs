@@ -90,17 +90,22 @@ impl ViewState {
         self.sync_hold.note_present();
     }
 
-    pub fn surface_failed(&mut self) -> bool {
+    /// 표면을 얻지 못한 시도. 이 프레임을 다시 그리도록 dirty를 남긴다. 다음 시도 시각은 창
+    /// 표면의 복구 상태가 정하고 [`crate::window::ViewBase::drive_deferred`]가 그때 깨운다.
+    pub fn surface_missed(&mut self) {
         self.dirty = true;
         self.sync_hold.note_deferred(None);
-        self.repaint.surface_failed(std::time::Instant::now())
     }
 
-    /// 지금 프레임을 그려도 되는가. surface 재시도 대기 중이거나, 입력이 섞인 미룬 프레임의
-    /// 시각이 오지 않았으면(이미 발행된 redraw라도) 그리지 않는다. dirty는 그대로 남는다.
-    pub fn ready_to_draw(&self) -> bool {
-        let now = std::time::Instant::now();
-        self.repaint.surface_ready(now) && !self.repaint.holds_mixed_frame(now)
+    /// 보조 창 프레임의 present 결과. 보인 프레임만 유발원에 귀속하고, 보이지 않았으면 다시 그릴
+    /// dirty를 남긴다.
+    pub fn finish_ui_frame(&mut self, presented: crate::window::UiPresent) {
+        match presented {
+            crate::window::UiPresent::Shown => {
+                self.repaint.note_presented(std::time::Instant::now())
+            }
+            crate::window::UiPresent::Missed => self.surface_missed(),
+        }
     }
 
     /// 프레임을 그릴 때 dirty 해제와 다시 그리기 시간 기준 갱신을 함께 처리한다.
@@ -109,5 +114,24 @@ impl ViewState {
         self.dirty = false;
         self.repaint.note_frame_start(std::time::Instant::now());
         self.sync_hold.note_present();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::window::UiPresent;
+
+    /// 보이지 않은 보조 창 프레임은 다시 그릴 dirty를 남기고, 보인 프레임은 dirty를 남기지 않는다.
+    #[test]
+    fn a_missed_frame_stays_dirty_and_a_shown_one_does_not() {
+        let mut state = ViewState::default();
+        state.dirty = true;
+        state.begin_frame();
+        state.finish_ui_frame(UiPresent::Missed);
+        assert!(state.dirty);
+        state.begin_frame();
+        state.finish_ui_frame(UiPresent::Shown);
+        assert!(!state.dirty);
     }
 }

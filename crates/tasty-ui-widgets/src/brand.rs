@@ -110,7 +110,7 @@ fn wordmark_galley(
         },
     );
     // 전체 가용 폭 대신 내용의 실제 폭만 할당해야 부모의 중앙 정렬을 그대로 사용할 수 있다.
-    ui.fonts(|f| f.layout_job(job))
+    ui.fonts_mut(|f| f.layout_job(job))
 }
 
 #[cfg(test)]
@@ -119,7 +119,7 @@ mod tests {
 
     #[test]
     fn logo_rasterizes_at_each_display_size_with_the_icon_loader() {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         tasty_icons::install_texture_loader(&ctx);
         for side in [22.0, 64.0, 22.0] {
             let size = egui::Vec2::splat(side);

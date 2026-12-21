@@ -73,7 +73,7 @@ fn heading(ui: &mut egui::Ui, theme: &Theme, title: &str, when: &str) {
             section.format.font_id.family = prose.clone();
         }
     }
-    let galley = ui.fonts(|f| f.layout_job(job));
+    let galley = ui.fonts_mut(|f| f.layout_job(job));
     let (rect, _) = ui.allocate_exact_size(ui_copy_size(theme, &galley), egui::Sense::hover());
     if ui.is_rect_visible(rect) {
         paint_ui_copy(
@@ -169,7 +169,7 @@ fn centred_hint(ui: &mut egui::Ui, theme: &Theme) {
         theme.text_muted().to_egui(),
         theme.measure_sm.value(),
     );
-    let galley = ui.fonts(|f| f.layout_job(job));
+    let galley = ui.fonts_mut(|f| f.layout_job(job));
     let galley = std::sync::Arc::new(center_ui_copy_rows(theme, &galley));
     let size = ui_copy_size(theme, &galley);
     let (rect, _) = ui.allocate_exact_size(

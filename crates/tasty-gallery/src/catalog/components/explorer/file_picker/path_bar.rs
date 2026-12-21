@@ -215,7 +215,7 @@ fn crumb_galley(
     };
     let mut job = egui::text::LayoutJob::simple_singleline(text, font, crumb_color(theme, current));
     job.wrap = egui::text::TextWrapping::truncate_at_width(width);
-    ui.fonts(|f| f.layout_job(job))
+    ui.fonts_mut(|f| f.layout_job(job))
 }
 
 /// 경로 막대의 치수 — 전부 `component.fp-*` 토큰이고 Theme 접근자가 배율을 건다.

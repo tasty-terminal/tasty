@@ -16,44 +16,47 @@ fn painted(name: &str) -> Vec<(String, egui::FontFamily)> {
         empty_label: "Remote",
         paint_glyph: &|_, _, _| {},
     };
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut out = Vec::new();
     // 첫 pass에서 글꼴이 준비되므로 두 번 돈다.
     for _ in 0..2 {
-        let output = ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                let (line, _) =
-                    ui.allocate_exact_size(egui::vec2(600.0, 28.0), egui::Sense::hover());
-                op_status_line(
-                    ui,
-                    &theme,
-                    line,
-                    &OpStatusProps {
-                        show_bar: true,
-                        fraction: Some(0.5),
-                        waiting: false,
-                        text: "Copying",
-                        bytes: None,
-                        queued: None,
-                        show_label: "Show",
-                        cancel_tip: "Cancel",
-                        host: Some(mark),
-                    },
-                    &|_, _, _| {},
-                );
-                ui.allocate_ui(egui::vec2(288.0, 40.0), |ui| {
-                    op_queue_header(
+        let mut output = ctx.run_pass(egui::RawInput::default(), |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    let (line, _) =
+                        ui.allocate_exact_size(egui::vec2(600.0, 28.0), egui::Sense::hover());
+                    op_status_line(
                         ui,
                         &theme,
-                        &QueueHeader {
-                            before: "On",
-                            host: mark,
-                            after: "· one at a time",
+                        line,
+                        &OpStatusProps {
+                            show_bar: true,
+                            fraction: Some(0.5),
+                            waiting: false,
+                            text: "Copying",
+                            bytes: None,
+                            queued: None,
+                            show_label: "Show",
+                            cancel_tip: "Cancel",
+                            host: Some(mark),
                         },
+                        &|_, _, _| {},
                     );
-                });
+                    ui.allocate_ui(egui::vec2(288.0, 40.0), |ui| {
+                        op_queue_header(
+                            ui,
+                            &theme,
+                            &QueueHeader {
+                                before: "On",
+                                host: mark,
+                                after: "· one at a time",
+                            },
+                        );
+                    });
+                })
             });
         });
+        output.textures_delta.clear();
         out = output
             .shapes
             .iter()

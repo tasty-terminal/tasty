@@ -44,38 +44,42 @@ fn frame(
     let rows: Vec<usize> = (0..ROWS).collect();
     let drawn = RefCell::new(Vec::new());
     let mut out = None;
-    let _output = ctx.run(raw(ctx, events), |c| {
-        egui::CentralPanel::default().show(c, |ui| {
-            let shown = egui::ScrollArea::vertical()
-                .auto_shrink([false, false])
-                .show(ui, |ui| {
-                    let columns = vec![TableColumn {
-                        title: "Name",
-                        width: TableColumnWidth::Remainder {
-                            at_least: LogicalPx(140.0),
-                            clip: true,
-                        },
-                        align: TableAlign::Left,
-                        sort_id: None,
-                    }];
-                    Table::new(columns)
-                        .selectable(true)
-                        .virtual_rows(virtual_rows)
-                        .scroll_to_row(scroll_to)
-                        .show(
-                            ui,
-                            theme,
-                            &rows,
-                            |_| false,
-                            |ui, _th, row: &usize, _col| {
-                                let resp = ui.label(format!("row {row}"));
-                                drawn.borrow_mut().push((*row, resp.rect));
+    ctx.run_pass(raw(ctx, events), |c| {
+        c.root_ui(|root_ui| {
+            egui::CentralPanel::default().show(root_ui, |ui| {
+                let shown = egui::ScrollArea::vertical()
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        let columns = vec![TableColumn {
+                            title: "Name",
+                            width: TableColumnWidth::Remainder {
+                                at_least: LogicalPx(140.0),
+                                clip: true,
                             },
-                        )
-                });
-            out = Some(shown.inner);
+                            align: TableAlign::Left,
+                            sort_id: None,
+                        }];
+                        Table::new(columns)
+                            .selectable(true)
+                            .virtual_rows(virtual_rows)
+                            .scroll_to_row(scroll_to)
+                            .show(
+                                ui,
+                                theme,
+                                &rows,
+                                |_| false,
+                                |ui, _th, row: &usize, _col| {
+                                    let resp = ui.label(format!("row {row}"));
+                                    drawn.borrow_mut().push((*row, resp.rect));
+                                },
+                            )
+                    });
+                out = Some(shown.inner);
+            })
         });
-    });
+    })
+    .textures_delta
+    .clear();
     (out.expect("table drawn"), drawn.into_inner())
 }
 
@@ -100,6 +104,8 @@ fn wheel(at: Pos2, points: f32) -> Vec<Event> {
             unit: egui::MouseWheelUnit::Point,
             delta: vec2(0.0, -points),
             modifiers: Modifiers::default(),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
         },
     ]
 }
@@ -130,7 +136,7 @@ fn assert_covers_the_view(drawn: &[(usize, Rect)], body_top: f32, row_h: f32) {
 fn only_the_rows_on_screen_are_drawn() {
     let theme = tasty_themes::mocha_fallback();
     let row_h = theme.table_cell_height().value();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     frame(&ctx, &theme, true, None, vec![]);
     let (_, drawn) = frame(&ctx, &theme, true, None, vec![]);
     let visible = (VIEW_H / row_h).ceil() as usize;
@@ -149,7 +155,7 @@ fn only_the_rows_on_screen_are_drawn() {
 fn a_far_row_is_reached_with_every_row_in_view_drawn_and_clicks_report_its_index() {
     let theme = tasty_themes::mocha_fallback();
     let row_h = theme.table_cell_height().value();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let (_, first) = frame(&ctx, &theme, true, None, vec![]);
     let body_top = on_screen(&first, 0).expect("row 0").center().y - row_h / 2.0;
     let drawn = settle_at(&ctx, &theme, 7_000);
@@ -182,7 +188,7 @@ fn a_far_row_is_reached_with_every_row_in_view_drawn_and_clicks_report_its_index
 #[test]
 fn the_skipped_rows_keep_their_space_down_to_the_last_row() {
     let theme = tasty_themes::mocha_fallback();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     frame(&ctx, &theme, true, None, vec![]);
     let drawn = settle_at(&ctx, &theme, ROWS - 1);
     let last = on_screen(&drawn, ROWS - 1).expect("last row on screen");
@@ -194,39 +200,43 @@ fn the_skipped_rows_keep_their_space_down_to_the_last_row() {
 #[test]
 fn indexed_virtual_rows_only_fetch_visible_items_from_a_large_source() {
     let theme = tasty_themes::mocha_fallback();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     for _ in 0..3 {
         let fetched = RefCell::new(Vec::new());
         let drawn = RefCell::new(Vec::new());
-        let _output = ctx.run(raw(&ctx, vec![]), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                Table::new(vec![TableColumn::<()> {
-                    title: "Name",
-                    width: TableColumnWidth::Remainder {
-                        at_least: LogicalPx(140.0),
-                        clip: true,
-                    },
-                    align: TableAlign::Left,
-                    sort_id: None,
-                }])
-                .virtual_rows(true)
-                .scroll_to_row(Some(90_000))
-                .show_indexed(
-                    ui,
-                    &theme,
-                    100_000,
-                    |i| {
-                        fetched.borrow_mut().push(i);
-                        i
-                    },
-                    |_| false,
-                    |ui, _, row, _| {
-                        drawn.borrow_mut().push(*row);
-                        ui.label(format!("row {row}"));
-                    },
-                );
+        ctx.run_pass(raw(&ctx, vec![]), |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    Table::new(vec![TableColumn::<()> {
+                        title: "Name",
+                        width: TableColumnWidth::Remainder {
+                            at_least: LogicalPx(140.0),
+                            clip: true,
+                        },
+                        align: TableAlign::Left,
+                        sort_id: None,
+                    }])
+                    .virtual_rows(true)
+                    .scroll_to_row(Some(90_000))
+                    .show_indexed(
+                        ui,
+                        &theme,
+                        100_000,
+                        |i| {
+                            fetched.borrow_mut().push(i);
+                            i
+                        },
+                        |_| false,
+                        |ui, _, row, _| {
+                            drawn.borrow_mut().push(*row);
+                            ui.label(format!("row {row}"));
+                        },
+                    );
+                })
             });
-        });
+        })
+        .textures_delta
+        .clear();
         assert!(!fetched.borrow().is_empty());
         assert!(fetched.borrow().len() < 60);
         assert_eq!(*fetched.borrow(), *drawn.borrow());

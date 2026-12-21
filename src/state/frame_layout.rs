@@ -72,17 +72,17 @@ impl MainViewState {
         changed
     }
 
-    /// 프레임 앞 배치·기본 격자 단계(`MainView::prepare_redraw`). 이번 프레임 배치를 먼저 정하고, OS 배율 변경
-    /// (`rescaled`)이나 배치 변경이 있으면 새 배치의 기본 격자(`grid_of`가 배치에서 낸 cols·rows)를 Geometry 효과로
+    /// 프레임 앞 배치·기본 격자 단계(`MainView::prepare_redraw`). 이번 프레임 배치를 먼저 정하고, OS 배율이나
+    /// 표면 크기의 변경(`resized`)이나 배치 변경이 있으면 새 배치의 기본 격자(`grid_of`가 배치에서 낸 cols·rows)를 Geometry 효과로
     /// 한 번 낸다. 무대 중에는 미룬다. 돌려주는 값은 `take_default_grid_resync`의 판정이다.
     pub(crate) fn settle_frame_grid(
         &mut self,
         settings: &crate::settings::Settings,
-        rescaled: bool,
+        resized: bool,
         grid_of: impl FnOnce(&tasty_bay_layout::BayLayout) -> (usize, usize),
     ) -> Option<bool> {
         let relaid = self.settle_bay_layout(settings);
-        let resync = self.take_default_grid_resync(rescaled || relaid);
+        let resync = self.take_default_grid_resync(resized || relaid);
         if resync.is_some() {
             let (cols, rows) = grid_of(&self.bay_layout);
             self.dispatch_intent(
@@ -96,8 +96,8 @@ impl MainViewState {
         resync
     }
 
-    /// 새 터미널의 기본 격자를 이번 프레임에 다시 정할지 판정한다. `fresh`는 이번 프레임의 새 사유(OS 배율 변경,
-    /// 배치 변경)다. 무대 중에는 갱신을 미루고 `None`이다. 무대 밖에서는 새 사유나 미룬 갱신 중 하나라도 있으면
+    /// 새 터미널의 기본 격자를 이번 프레임에 다시 정할지 판정한다. `fresh`는 이번 프레임의 새 사유(OS 배율이나
+    /// 표면 크기의 변경, 배치 변경)다. 무대 중에는 갱신을 미루고 `None`이다. 무대 밖에서는 새 사유나 미룬 갱신 중 하나라도 있으면
     /// 미룬 표시를 비우고 `Some(미룬 갱신이었는지)`를 돌려준다. 한 프레임에 갱신은 많아야 한 번이다.
     pub(crate) fn take_default_grid_resync(&mut self, fresh: bool) -> Option<bool> {
         if self.fullscreen_stage_active() {

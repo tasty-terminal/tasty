@@ -197,7 +197,7 @@ impl Panel {
         let output = egui::ScrollArea::horizontal()
             .id_salt((ID, history))
             .auto_shrink([false, true])
-            .drag_to_scroll(false)
+            .scroll_source(tasty_egui_theme::NO_DRAG_SCROLL)
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing.x = gap;
                 ui.horizontal(|ui| {

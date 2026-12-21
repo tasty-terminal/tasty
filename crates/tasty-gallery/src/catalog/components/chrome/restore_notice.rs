@@ -54,7 +54,7 @@ fn view(
         Variant::Halt => (t("notice.save_halted_title"), t("notice.save_halted_body")),
     };
     RestoreNoticeView {
-        id_salt: egui::Id::new("gallery_restore_notice").with(key),
+        id_salt: egui::Id::unique("gallery_restore_notice").with(key),
         title,
         close_label: t("notice.close"),
         cause: match cause {

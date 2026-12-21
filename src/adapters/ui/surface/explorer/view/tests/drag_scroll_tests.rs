@@ -13,7 +13,7 @@ struct Harness {
 impl Harness {
     fn new(table: bool) -> Self {
         Self {
-            ctx: egui::Context::default(),
+            ctx: tasty_egui_theme::new_context(),
             frame: 0,
             table,
             ids: [None; 2],
@@ -42,85 +42,95 @@ impl Harness {
                 unit: egui::MouseWheelUnit::Point,
                 delta: egui::vec2(0.0, -60.0),
                 modifiers: Default::default(),
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Unknown,
             });
         }
         let theme = Theme::with_colors_and_zoom(tasty_themes::mocha_fallback_colors(), false, 1.0);
         // Shapes are not needed: the assertions read the actual stored ScrollArea state.
-        let _ = self.ctx.run(input, |ctx| {
-            if held {
-                egui::DragAndDrop::set_payload(
-                    ctx,
-                    Payload {
-                        paths: vec![PathBuf::from("/scroll-fixture/item")],
-                        single_dir: false,
-                        source: egui::Id::new("source"),
-                        origin: None,
-                        volume: None,
-                    },
-                );
-            } else {
-                egui::DragAndDrop::clear_payload(ctx);
-            }
-            egui::CentralPanel::default()
-                .frame(egui::Frame::NONE)
-                .show(ctx, |ui| {
-                    for &(index, top, bottom) in rects {
-                        let rect = egui::Rect::from_min_max(
-                            egui::pos2(100.0, top),
-                            egui::pos2(400.0, bottom),
-                        );
-                        let mut child =
-                            ui.new_child(egui::UiBuilder::new().id_salt(index).max_rect(rect));
-                        child.set_clip_rect(rect);
-                        let mut table_output = None;
-                        let output = egui::ScrollArea::vertical()
-                            .id_salt(index)
-                            .auto_shrink([false, false])
-                            .drag_to_scroll(false)
-                            .show(&mut child, |ui| {
-                                if self.table {
-                                    use tasty_ui_widgets::{
-                                        Table, TableAlign, TableColumn, TableColumnWidth,
-                                    };
-                                    table_output = Some(
-                                        Table::new(vec![TableColumn {
-                                            title: "Name",
-                                            width: TableColumnWidth::Exact(LogicalPx(200.0)),
-                                            align: TableAlign::Left,
-                                            sort_id: None::<usize>,
-                                        }])
-                                        .virtual_rows(true)
-                                        .show(
-                                            ui,
-                                            &theme,
-                                            &[(); 120],
-                                            |_| false,
-                                            |ui, _, _, _| {
-                                                ui.label("row");
-                                            },
-                                        )
-                                        .scroll,
-                                    );
-                                } else {
-                                    ui.allocate_space(egui::vec2(200.0, 3000.0));
-                                }
-                            });
-                        let output = table_output.unwrap_or(output);
-                        self.ids[index] = Some(output.id);
-                        super::super::drag_scroll::feed(
-                            &child,
-                            &theme,
-                            &DragState::default(),
-                            &output,
-                            LogicalPx(28.0),
-                        );
-                    }
+        self.ctx
+            .run_pass(input, |ctx| {
+                if held {
+                    egui::DragAndDrop::set_payload(
+                        ctx,
+                        Payload {
+                            paths: vec![PathBuf::from("/scroll-fixture/item")],
+                            single_dir: false,
+                            source: egui::Id::unique("source"),
+                            origin: None,
+                            volume: None,
+                        },
+                    );
+                } else {
+                    egui::DragAndDrop::clear_payload(ctx);
+                }
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default()
+                        .frame(egui::Frame::NONE)
+                        .show(root_ui, |ui| {
+                            for &(index, top, bottom) in rects {
+                                let rect = egui::Rect::from_min_max(
+                                    egui::pos2(100.0, top),
+                                    egui::pos2(400.0, bottom),
+                                );
+                                let mut child = ui.new_child(
+                                    egui::UiBuilder::new().id_salt(index).max_rect(rect),
+                                );
+                                child.set_clip_rect(rect);
+                                let mut table_output = None;
+                                let output = egui::ScrollArea::vertical()
+                                    .id_salt(index)
+                                    .auto_shrink([false, false])
+                                    .scroll_source(tasty_egui_theme::NO_DRAG_SCROLL)
+                                    .show(&mut child, |ui| {
+                                        if self.table {
+                                            use tasty_ui_widgets::{
+                                                Table, TableAlign, TableColumn, TableColumnWidth,
+                                            };
+                                            table_output = Some(
+                                                Table::new(vec![TableColumn {
+                                                    title: "Name",
+                                                    width: TableColumnWidth::Exact(LogicalPx(
+                                                        200.0,
+                                                    )),
+                                                    align: TableAlign::Left,
+                                                    sort_id: None::<usize>,
+                                                }])
+                                                .virtual_rows(true)
+                                                .show(
+                                                    ui,
+                                                    &theme,
+                                                    &[(); 120],
+                                                    |_| false,
+                                                    |ui, _, _, _| {
+                                                        ui.label("row");
+                                                    },
+                                                )
+                                                .scroll,
+                                            );
+                                        } else {
+                                            ui.allocate_space(egui::vec2(200.0, 3000.0));
+                                        }
+                                    });
+                                let output = table_output.unwrap_or(output);
+                                self.ids[index] = Some(output.id);
+                                super::super::drag_scroll::feed(
+                                    &child,
+                                    &theme,
+                                    &DragState::default(),
+                                    &output,
+                                    LogicalPx(28.0),
+                                );
+                            }
+                        })
                 });
-        });
+            })
+            .textures_delta
+            .clear();
         self.frame += 1;
         self.ids.map(|id| {
             id.and_then(|id| egui::scroll_area::State::load(&self.ctx, id))
-                .map_or(0.0, |state| state.offset.y)
+                .map_or(0.0, |state| state.unclamped_offset().y)
         })
     }
 }

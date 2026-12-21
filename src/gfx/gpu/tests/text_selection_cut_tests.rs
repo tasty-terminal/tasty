@@ -25,13 +25,13 @@ impl Window {
     /// Two passes to settle, then the field is focused with "b" selected.
     fn new(scene: Scene) -> Self {
         let mut window = Self {
-            ctx: egui::Context::default(),
+            ctx: tasty_egui_theme::new_context(),
             text: "abc".into(),
             scene,
             held: HeldEguiCopy::default(),
         };
         window.pass(Vec::new());
-        let id = egui::Id::new(FIELD);
+        let id = egui::Id::unique(FIELD);
         window.ctx.memory_mut(|m| m.request_focus(id));
         window.pass(Vec::new());
         let mut state = egui::text_edit::TextEditState::load(&window.ctx, id).unwrap_or_default();
@@ -57,23 +57,26 @@ impl Window {
             ..Default::default()
         };
         let (text, scene) = (&mut self.text, self.scene);
-        let output = self.ctx.run(input, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                let id = egui::Id::new(FIELD);
-                match scene {
-                    Scene::ReadOnly => {
-                        let mut shown: &str = text.as_str();
-                        ui.add(egui::TextEdit::singleline(&mut shown).id(id));
+        let mut output = self.ctx.run_pass(input, |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    let id = egui::Id::unique(FIELD);
+                    match scene {
+                        Scene::ReadOnly => {
+                            let mut shown: &str = text.as_str();
+                            ui.add(egui::TextEdit::singleline(&mut shown).id(id));
+                        }
+                        Scene::Editable | Scene::EditableAndButtonCopy => {
+                            ui.add(egui::TextEdit::singleline(text).id(id));
+                        }
                     }
-                    Scene::Editable | Scene::EditableAndButtonCopy => {
-                        ui.add(egui::TextEdit::singleline(text).id(id));
+                    if matches!(scene, Scene::EditableAndButtonCopy) {
+                        ui.ctx().copy_text("other".into());
                     }
-                }
-                if matches!(scene, Scene::EditableAndButtonCopy) {
-                    ui.ctx().copy_text("other".into());
-                }
+                })
             });
         });
+        output.textures_delta.clear();
         hold_copied_text(&mut self.held, output.platform_output);
     }
 
@@ -139,15 +142,18 @@ fn a_cut_in_a_discarded_and_rerun_pass_is_a_cut() {
         ..Default::default()
     };
     let text = &mut window.text;
-    let output = window.ctx.run(input, |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| {
-            ui.add(egui::TextEdit::singleline(text).id(egui::Id::new(FIELD)));
+    let mut output = window.ctx.run_pass(input, |ctx| {
+        ctx.root_ui(|root_ui| {
+            egui::CentralPanel::default().show(root_ui, |ui| {
+                ui.add(egui::TextEdit::singleline(text).id(egui::Id::unique(FIELD)));
+            })
         });
         if !discarded {
             discarded = true;
             ctx.request_discard("test");
         }
     });
+    output.textures_delta.clear();
     hold_copied_text(&mut window.held, output.platform_output);
     assert!(discarded);
     assert_eq!(window.text, "ac");

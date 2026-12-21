@@ -38,13 +38,17 @@ struct Harness {
 impl Harness {
     fn new() -> Self {
         let harness = Self {
-            ctx: egui::Context::default(),
+            ctx: tasty_egui_theme::new_context(),
             settings: Settings::default(),
             fonts: PreviewFonts::default(),
             dir: tempfile::tempdir().unwrap(),
         };
         // 첫 pass 에는 글꼴 상태가 없다.
-        drop(harness.ctx.run(egui::RawInput::default(), |_| {}));
+        harness
+            .ctx
+            .run_pass(egui::RawInput::default(), |_| {})
+            .textures_delta
+            .clear();
         harness
     }
 
@@ -60,20 +64,23 @@ impl Harness {
         let raw = raw_input(events);
         let (settings, fonts) = (&mut self.settings, &mut self.fonts);
         let mut seen = None;
-        let out = self.ctx.run(raw, |ctx| {
-            egui::CentralPanel::default()
-                .frame(egui::Frame::NONE)
-                .show(ctx, |ui| {
-                    seen = Some(default_font_section(
-                        ui,
-                        font_setting_rows(),
-                        col,
-                        settings,
-                        &mut None,
-                        fonts,
-                    ));
-                });
+        let mut out = self.ctx.run_pass(raw, |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default()
+                    .frame(egui::Frame::NONE)
+                    .show(root_ui, |ui| {
+                        seen = Some(default_font_section(
+                            ui,
+                            font_setting_rows(),
+                            col,
+                            settings,
+                            &mut None,
+                            fonts,
+                        ));
+                    })
+            });
         });
+        out.textures_delta.clear();
         let (family, custom, preview_top) = seen.expect("frame ran");
         Drawn {
             texts: drawn_texts(&out),
@@ -96,13 +103,19 @@ impl Harness {
     ) -> egui::FullOutput {
         let raw = raw_input(events);
         let (settings, fonts) = (&mut self.settings, &mut self.fonts);
-        self.ctx.run(raw, |ctx| {
-            egui::CentralPanel::default()
-                .frame(egui::Frame::NONE)
-                .show(ctx, |ui| {
-                    draw_surface_font_section(ui, settings, &mut None, fonts, target);
+        {
+            let mut output = self.ctx.run_pass(raw, |ctx| {
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default()
+                        .frame(egui::Frame::NONE)
+                        .show(root_ui, |ui| {
+                            draw_surface_font_section(ui, settings, &mut None, fonts, target);
+                        })
                 });
-        })
+            });
+            output.textures_delta.clear();
+            output
+        }
     }
 
     /// 판정과 등록이 끝나도록 입력 없이 두 프레임 그린 뒤의 글자.
@@ -281,15 +294,15 @@ fn use_default_shows_no_line_even_if_the_default_is_rejected() {
 /// 입력이 사라진 동안 상태가 멈추면 다시 켰을 때 없는 칸이 포커스에 유지된다.
 #[test]
 fn use_default_closes_the_box_so_a_later_focus_opens_none() {
-    let id = egui::Id::new(("font_custom_field", "s"));
-    let ctx = egui::Context::default();
+    let id = egui::Id::unique(("font_custom_field", "s"));
+    let ctx = tasty_egui_theme::new_context();
     let pass = |add: &mut dyn FnMut(&egui::Context)| {
         let raw = egui::RawInput {
             focused: true,
             ..Default::default()
         };
         // 상태만 재므로 그릴 산출물은 볼 것이 없다.
-        let _ = ctx.run(raw, |ctx| add(ctx));
+        ctx.run_pass(raw, |ctx| add(ctx)).textures_delta.clear();
     };
     pass(&mut |ctx| {
         assert_eq!(
@@ -370,7 +383,7 @@ fn the_terminal_judgement_waits_until_focus_leaves() {
     let judged = |h: &Harness| h.fonts.terminal_key().map(str::to_owned);
     let before = judged(&h);
 
-    let id = egui::Id::new(("font_custom_field", "terminal"));
+    let id = egui::Id::unique(("font_custom_field", "terminal"));
     h.ctx.memory_mut(|m| m.request_focus(id));
     h.surface(TERMINAL, Vec::new());
     h.surface(TERMINAL, typed("/no/such/font.ttf"));
@@ -472,7 +485,7 @@ fn a_terminal_row_holds_its_box_until_the_left_value_is_judged() {
     assert!(has_text(&shown, file_text()));
     let top = size_row_top(&shown);
 
-    let id = egui::Id::new(("font_custom_field", "terminal"));
+    let id = egui::Id::unique(("font_custom_field", "terminal"));
     h.ctx.memory_mut(|m| m.request_focus(id));
     h.surface(TERMINAL, Vec::new());
     h.surface(TERMINAL, typed("x"));

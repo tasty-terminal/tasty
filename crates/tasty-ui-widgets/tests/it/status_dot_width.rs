@@ -13,17 +13,17 @@ fn theme(zoom: f32) -> Theme {
 
 /// 위젯이 자기 자리에 할당한 폭.
 fn allocated_width(theme: &Theme, label: &str) -> f32 {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut w = f32::NAN;
     // `FullOutput` 불필요 — 이 테스트가 보는 것은 위젯이 보고한 rect 뿐이다.
-    let _ = ctx.run(
+    ctx.run_pass(
         RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(600.0, 200.0))),
             focused: true,
             ..Default::default()
         },
         |c| {
-            egui::Area::new(egui::Id::new("host"))
+            egui::Area::new(egui::Id::unique("host"))
                 .fixed_pos(pos2(10.0, 10.0))
                 .show(c, |ui| {
                     w = status_dot(
@@ -39,7 +39,9 @@ fn allocated_width(theme: &Theme, label: &str) -> f32 {
                     .width();
                 });
         },
-    );
+    )
+    .textures_delta
+    .clear();
     w
 }
 

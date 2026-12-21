@@ -16,26 +16,30 @@ fn specimen_frame(
     lang: &str,
     events: Vec<egui::Event>,
 ) -> egui::FullOutput {
-    ctx.run(
-        egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(
-                egui::Pos2::ZERO,
-                egui::vec2(500.0, 2000.0),
-            )),
-            events,
-            ..Default::default()
-        },
-        |ctx| {
-            egui::Area::new(egui::Id::new("narrow"))
-                .fixed_pos(egui::Pos2::ZERO)
-                .fade_in(false)
-                .show(ctx, |ui| {
-                    ui.set_width(288.0);
-                    ui.set_max_width(288.0);
-                    page(ui, th, variant, lang);
-                });
-        },
-    )
+    {
+        let mut output = ctx.run_pass(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(500.0, 2000.0),
+                )),
+                events,
+                ..Default::default()
+            },
+            |ctx| {
+                egui::Area::new(egui::Id::unique("narrow"))
+                    .fixed_pos(egui::Pos2::ZERO)
+                    .fade_in(false)
+                    .show(ctx, |ui| {
+                        ui.set_width(288.0);
+                        ui.set_max_width(288.0);
+                        page(ui, th, variant, lang);
+                    });
+            },
+        );
+        output.textures_delta.clear();
+        output
+    }
 }
 
 fn texts(output: &egui::FullOutput) -> Vec<String> {
@@ -57,7 +61,7 @@ fn narrow_locales_render_the_received_pending_fields_and_japanese_commits_ten() 
         ("ko", None),
         ("ja", Some(("10", "100000", "10"))),
     ] {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         crate::fonts::install(&ctx);
         for _ in 0..3 {
             frame(&ctx, &th, lang, Vec::new());
@@ -131,7 +135,7 @@ fn narrow_locales_render_the_received_pending_fields_and_japanese_commits_ten() 
         ("ko", "2~10000 사이의 값입니다. 2 값으로 확정됩니다."),
         ("ja", "2〜10000 の範囲です。2 として確定します。"),
     ] {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         crate::fonts::install(&ctx);
         for _ in 0..3 {
             specimen_frame(&ctx, &th, Specimen::Invalid, lang, Vec::new());

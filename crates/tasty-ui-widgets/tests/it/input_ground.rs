@@ -14,7 +14,7 @@ fn raised_input_paints_fill_edge_and_focus_ring_in_both_themes() {
     for theme in [mocha, latte] {
         for (invalid, focused) in [(false, false), (false, true), (true, false), (true, true)] {
             for hover in [false, true] {
-                let ctx = egui::Context::default();
+                let ctx = tasty_egui_theme::new_context();
                 let mut bounds = egui::Rect::NOTHING;
                 let mut output = None;
                 for _ in 0..3 {
@@ -30,16 +30,22 @@ fn raised_input_paints_fill_edge_and_focus_ring_in_both_themes() {
                         },
                         ..Default::default()
                     };
-                    output = Some(ctx.run(raw, |ctx| {
-                        egui::CentralPanel::default().show(ctx, |ui| {
-                            bounds = Input::new()
-                                .ground(Ground::Raised)
-                                .invalid(invalid)
-                                .focus_look(focused)
-                                .show(ui, &theme, &mut String::from("query"))
-                                .rect;
+                    output = Some({
+                        let mut output = ctx.run_pass(raw, |ctx| {
+                            ctx.root_ui(|root_ui| {
+                                egui::CentralPanel::default().show(root_ui, |ui| {
+                                    bounds = Input::new()
+                                        .ground(Ground::Raised)
+                                        .invalid(invalid)
+                                        .focus_look(focused)
+                                        .show(ui, &theme, &mut String::from("query"))
+                                        .rect;
+                                })
+                            });
                         });
-                    }));
+                        output.textures_delta.clear();
+                        output
+                    });
                 }
                 let output = output.unwrap();
                 let rects: Vec<_> = output

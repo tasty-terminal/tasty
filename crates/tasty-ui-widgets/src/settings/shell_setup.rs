@@ -73,7 +73,7 @@ pub fn shell_setup_screen(
         .rect_filled(area, 0.0, theme.bg_app().to_egui());
 
     // 문구 줄바꿈에 따라 높이가 바뀌므로 지난 패스에서 잰 높이로 세로 가운데를 잡는다.
-    let height_id = ui.id().with("shell_setup_content_height");
+    let height_id = ui.scope_id().with("shell_setup_content_height");
     let known = ui.data(|d| d.get_temp::<f32>(height_id)).unwrap_or(0.0);
     let top_pad = ((area.height() - known) / 2.0).max(0.0);
 

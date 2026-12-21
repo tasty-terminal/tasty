@@ -104,7 +104,7 @@ fn button_role(state: KeyRecorderState<'_>) -> Option<ButtonRole> {
 
 /// 녹화 중 포커스 잠금을 건 슬롯의 id 가 남는 자리(창마다 하나).
 fn locked_slot_id() -> egui::Id {
-    egui::Id::new("tasty_ui_widgets::key_recorder::locked_slot")
+    egui::Id::unique("tasty_ui_widgets::key_recorder::locked_slot")
 }
 
 /// 호스트가 키를 값으로 받아 녹화를 끝낸 순간(egui 패스 전)에 부른다. 녹화 중 슬롯에 건 포커스 잠금을 바로 풀어,
@@ -120,7 +120,7 @@ pub fn release_recording_lock(ctx: &egui::Context) {
 
 /// 값으로 받은 키가 뗄 때까지 남는 자리(창마다 하나).
 fn held_key_id() -> egui::Id {
-    egui::Id::new("tasty_ui_widgets::key_recorder::held_key")
+    egui::Id::unique("tasty_ui_widgets::key_recorder::held_key")
 }
 
 /// 기억한 키와, 그 기억을 이어 볼 수 있는 가장 이른 다음 패스 번호(`cumulative_pass_nr`).
@@ -356,28 +356,32 @@ mod tests {
             KeyRecorderState::Invalid("q"),
             KeyRecorderState::Disabled("enter"),
         ];
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut widths = Vec::new();
         for state in states {
             // 그리기 결과(FullOutput)는 이 시험이 재는 폭과 상관없어 버린다.
-            drop(ctx.run(egui::RawInput::default(), |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
-                    let start = ui.cursor().min.x;
-                    let resp = ui.horizontal(|ui| {
-                        key_recorder(
-                            ui,
-                            &theme,
-                            &KeyRecorderView {
-                                state,
-                                height: None,
-                                labels,
-                                interactive: true,
-                            },
-                        )
-                    });
-                    widths.push(resp.response.rect.right() - start);
+            ctx.run_pass(egui::RawInput::default(), |ctx| {
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| {
+                        let start = ui.cursor().min.x;
+                        let resp = ui.horizontal(|ui| {
+                            key_recorder(
+                                ui,
+                                &theme,
+                                &KeyRecorderView {
+                                    state,
+                                    height: None,
+                                    labels,
+                                    interactive: true,
+                                },
+                            )
+                        });
+                        widths.push(resp.response.rect.right() - start);
+                    })
                 });
-            }));
+            })
+            .textures_delta
+            .clear();
         }
         assert!(
             widths.windows(2).all(|w| (w[0] - w[1]).abs() < 0.01),
@@ -402,47 +406,51 @@ mod tests {
         focus_button: bool,
     ) -> (egui::Id, Option<KeyRecorderAction>) {
         let mut out = (egui::Id::NULL, None);
-        drop(ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                let other = ui.button("other");
-                if focus_button {
-                    other.request_focus();
-                }
-                out.0 = other.id;
-                out.1 = ui
-                    .push_id("live", |ui| {
-                        key_recorder(
-                            ui,
-                            theme,
-                            &KeyRecorderView {
-                                state: live,
-                                height: None,
-                                labels: LABELS,
-                                interactive: true,
-                            },
-                        )
-                    })
-                    .inner;
-                for (i, state) in [KeyRecorderState::Recording, KeyRecorderState::Set("Esc")]
-                    .into_iter()
-                    .enumerate()
-                {
-                    ui.push_id(("fixed", i), |ui| {
-                        let action = key_recorder(
-                            ui,
-                            theme,
-                            &KeyRecorderView {
-                                state,
-                                height: None,
-                                labels: LABELS,
-                                interactive: false,
-                            },
-                        );
-                        assert_eq!(action, None, "a fixed view answers nothing");
-                    });
-                }
+        ctx.run_pass(egui::RawInput::default(), |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    let other = ui.button("other");
+                    if focus_button {
+                        other.request_focus();
+                    }
+                    out.0 = other.id;
+                    out.1 = ui
+                        .push_id("live", |ui| {
+                            key_recorder(
+                                ui,
+                                theme,
+                                &KeyRecorderView {
+                                    state: live,
+                                    height: None,
+                                    labels: LABELS,
+                                    interactive: true,
+                                },
+                            )
+                        })
+                        .inner;
+                    for (i, state) in [KeyRecorderState::Recording, KeyRecorderState::Set("Esc")]
+                        .into_iter()
+                        .enumerate()
+                    {
+                        ui.push_id(("fixed", i), |ui| {
+                            let action = key_recorder(
+                                ui,
+                                theme,
+                                &KeyRecorderView {
+                                    state,
+                                    height: None,
+                                    labels: LABELS,
+                                    interactive: false,
+                                },
+                            );
+                            assert_eq!(action, None, "a fixed view answers nothing");
+                        });
+                    }
+                })
             });
-        }));
+        })
+        .textures_delta
+        .clear();
         out
     }
 
@@ -450,7 +458,7 @@ mod tests {
     #[test]
     fn a_fixed_view_leaves_the_focus_where_it_is() {
         let theme = tasty_themes::mocha_fallback();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let (button, _) = frame(&ctx, &theme, KeyRecorderState::Set("Esc"), true);
         for _ in 0..3 {
             frame(&ctx, &theme, KeyRecorderState::Set("Esc"), false);
@@ -463,7 +471,7 @@ mod tests {
     #[test]
     fn recording_ends_when_the_slot_loses_focus() {
         let theme = tasty_themes::mocha_fallback();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut button = egui::Id::NULL;
         for _ in 0..3 {
             let (b, action) = frame(&ctx, &theme, KeyRecorderState::Recording, false);
@@ -491,25 +499,29 @@ mod tests {
             events,
             ..Default::default()
         };
-        drop(ctx.run(input, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                let row = ui.horizontal(|ui| {
-                    key_recorder(
-                        ui,
-                        theme,
-                        &KeyRecorderView {
-                            state,
-                            height: None,
-                            labels: LABELS,
-                            interactive: true,
-                        },
-                    )
-                });
-                out.0 = row.inner;
-                out.1 = row.response.rect;
-                out.2 = ui.button("next").id;
+        ctx.run_pass(input, |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    let row = ui.horizontal(|ui| {
+                        key_recorder(
+                            ui,
+                            theme,
+                            &KeyRecorderView {
+                                state,
+                                height: None,
+                                labels: LABELS,
+                                interactive: true,
+                            },
+                        )
+                    });
+                    out.0 = row.inner;
+                    out.1 = row.response.rect;
+                    out.2 = ui.button("next").id;
+                })
             });
-        }));
+        })
+        .textures_delta
+        .clear();
         out
     }
 
@@ -565,7 +577,7 @@ mod tests {
     #[test]
     fn pressing_and_releasing_cancel_is_one_cancel() {
         let theme = tasty_themes::mocha_fallback();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut host = Host {
             value: "Esc",
             recording: true,
@@ -596,7 +608,7 @@ mod tests {
     #[test]
     fn tab_leaves_the_slot_after_a_key_is_set() {
         let theme = tasty_themes::mocha_fallback();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut host = Host {
             value: "Esc",
             recording: true,
@@ -630,7 +642,7 @@ mod tests {
     #[test]
     fn the_held_recorded_key_does_not_start_again() {
         let theme = tasty_themes::mocha_fallback();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut host = Host {
             value: "Esc",
             recording: true,
@@ -675,7 +687,7 @@ mod tests {
     #[test]
     fn a_tab_in_the_first_pass_after_the_host_ends_recording_moves_on() {
         let theme = tasty_themes::mocha_fallback();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let (mut host, slot) = recording_host(&ctx, &theme);
         // 호스트가 q 를 값으로 받고 녹화를 끝냈다. 같은 입력 묶음에 Tab 이 함께 왔다.
         host.value = "Q";
@@ -704,7 +716,7 @@ mod tests {
     #[test]
     fn a_new_press_after_the_release_in_one_pass_starts_recording() {
         let theme = tasty_themes::mocha_fallback();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let (mut host, _) = recording_host(&ctx, &theme);
         host.value = "Enter";
         host.recording = false;
@@ -725,22 +737,24 @@ mod tests {
     #[test]
     fn a_pass_without_the_recorder_forgets_the_held_key() {
         let theme = tasty_themes::mocha_fallback();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let (mut host, slot) = recording_host(&ctx, &theme);
         host.value = "Enter";
         host.recording = false;
         release_recording_lock(&ctx);
         note_recorded_key(&ctx, egui::Key::Enter);
         // 다른 페이지: 녹화기를 그리지 않는다. 뗌은 이 패스에 지나갔다.
-        drop(ctx.run(
+        ctx.run_pass(
             egui::RawInput {
                 events: vec![key(egui::Key::Enter, false)],
                 ..Default::default()
             },
             |ctx| {
-                egui::CentralPanel::default().show(ctx, |_| {});
+                ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |_| {}));
             },
-        ));
+        )
+        .textures_delta
+        .clear();
         // 돌아와 슬롯에 포커스를 두고 Enter 를 누른다.
         ctx.memory_mut(|m| m.request_focus(slot));
         host.pass(&ctx, &theme, vec![key(egui::Key::Enter, true)]);

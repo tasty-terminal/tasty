@@ -12,16 +12,18 @@ use tasty_ui_widgets::tokens::{
 
 /// 폰트가 올라간 Context 하나. `fonts()` 는 첫 pass 전에는 비어 있어 한 번 돌려 준다.
 fn ctx() -> egui::Context {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     tasty_gallery::fonts::install(&ctx);
-    let _ = ctx.run(egui::RawInput::default(), |_| {});
+    ctx.run_pass(egui::RawInput::default(), |_| {})
+        .textures_delta
+        .clear();
     ctx
 }
 
 /// caption(11px) mono 로 `s` 를 깔았을 때의 가로 폭.
 fn laid_out(ctx: &egui::Context, s: &str) -> f32 {
     let font = egui::FontId::monospace(CAPTION_PX);
-    ctx.fonts(|f| {
+    ctx.fonts_mut(|f| {
         f.layout_no_wrap(s.to_owned(), font, egui::Color32::WHITE)
             .rect
             .width()
@@ -44,7 +46,7 @@ fn a_character_costs_the_advance_the_token_records() {
     let one = laid_out(&ctx, "0");
     let two = laid_out(&ctx, "00");
     assert_eq!(LogicalPx(two - one), FH_TARGET_MONO_ADVANCE);
-    let nominal = ctx.fonts(|f| f.glyph_width(&egui::FontId::monospace(CAPTION_PX), '0'));
+    let nominal = ctx.fonts_mut(|f| f.glyph_width(&egui::FontId::monospace(CAPTION_PX), '0'));
     assert!(
         (nominal - 5.5556).abs() < 0.01,
         "D2Coding 11px 의 공칭 advance: {nominal}"
@@ -117,7 +119,7 @@ fn the_reserved_when_column_holds_the_widest_word() {
         "6d ago",
         "2026-09-13",
     ] {
-        let w = ctx.fonts(|f| {
+        let w = ctx.fonts_mut(|f| {
             f.layout_no_wrap(word.to_owned(), font.clone(), egui::Color32::WHITE)
                 .rect
                 .width()

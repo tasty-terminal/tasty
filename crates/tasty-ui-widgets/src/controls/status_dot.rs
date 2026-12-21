@@ -131,32 +131,36 @@ mod tests {
     /// 배율 `zoom` 에서 라벨 `label` 로 그린 상태 점의 폭과, 같은 글꼴로 잰 라벨 폭을 돌려준다.
     fn draw(zoom: f32, label: &str) -> (f32, f32) {
         let theme = Theme::with_colors_and_zoom(tasty_themes::mocha_fallback_colors(), false, zoom);
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut out = None;
         for _ in 0..2 {
-            drop(ctx.run(egui::RawInput::default(), |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
-                    let resp = status_dot(
-                        ui,
-                        &theme,
-                        StatusKind::Idle,
-                        label,
-                        false,
-                        true,
-                        Ground::Panel,
-                    );
-                    let label_w = ui
-                        .painter()
-                        .layout_no_wrap(
-                            label.to_owned(),
-                            egui::FontId::proportional(theme.font_size_caption.value()),
-                            egui::Color32::PLACEHOLDER,
-                        )
-                        .rect
-                        .width();
-                    out = Some((resp.rect.width(), label_w));
+            ctx.run_pass(egui::RawInput::default(), |ctx| {
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| {
+                        let resp = status_dot(
+                            ui,
+                            &theme,
+                            StatusKind::Idle,
+                            label,
+                            false,
+                            true,
+                            Ground::Panel,
+                        );
+                        let label_w = ui
+                            .painter()
+                            .layout_no_wrap(
+                                label.to_owned(),
+                                egui::FontId::proportional(theme.font_size_caption.value()),
+                                egui::Color32::PLACEHOLDER,
+                            )
+                            .rect
+                            .width();
+                        out = Some((resp.rect.width(), label_w));
+                    })
                 });
-            }));
+            })
+            .textures_delta
+            .clear();
         }
         out.expect("drawn")
     }

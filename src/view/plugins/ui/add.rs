@@ -23,12 +23,14 @@ pub(super) fn draw_add_tab(
         crate::view::window_input::WindowPopups::window_popups(&mut ui_state.folder_chooser)
             .window_run_owner();
 
-    egui::CentralPanel::default().show(ctx, |ui| {
-        vspace(ui, th.spacing_md);
-        if let Some((id, _)) = &ui_state.reinstall {
-            ui.label(format!("{} · {id}", t("plugins.attn_reinstall")));
-        }
-        draw_add_form(ui, snapshot, ui_state, actions, &th, key_owner);
+    ctx.root_ui(|root_ui| {
+        egui::CentralPanel::default().show(root_ui, |ui| {
+            vspace(ui, th.spacing_md);
+            if let Some((id, _)) = &ui_state.reinstall {
+                ui.label(format!("{} · {id}", t("plugins.attn_reinstall")));
+            }
+            draw_add_form(ui, snapshot, ui_state, actions, &th, key_owner);
+        })
     });
 }
 
@@ -65,7 +67,7 @@ fn draw_add_form(
     egui::ScrollArea::vertical()
         .auto_shrink([false, false])
         .max_height(scroll_height)
-        .drag_to_scroll(false)
+        .scroll_source(tasty_egui_theme::NO_DRAG_SCROLL)
         .show(ui, |ui| {
             let margin = egui::Margin {
                 left: pad_x.value() as i8,
@@ -131,7 +133,7 @@ fn draw_add_form(
 
 /// 경로 입력의 id. 재설치 제목 줄이 사라져 자리가 바뀌어도 같은 입력을 가리킨다.
 fn path_input_id() -> egui::Id {
-    egui::Id::new("plugins_add_path")
+    egui::Id::unique("plugins_add_path")
 }
 
 /// 스크롤 본문에 더할 좌우 여백: 정본 `space-xl` 에서 패널 기본 틀의 좌우 몫을 뺀 나머지.
@@ -583,7 +585,7 @@ mod tests {
         events: &[Vec<egui::Event>],
     ) -> (Vec<PluginsAction>, egui::FullOutput) {
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(880.0, height));
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut actions = Vec::new();
         let mut output = None;
         for frame in events {
@@ -599,9 +601,13 @@ mod tests {
             // 창 `render`처럼 W1 값을 넣고 bare Esc 는 사건 입구처럼 키 주인에 넘긴다.
             crate::view::window_input::WindowPopups::window_popups(&mut ui_state.folder_chooser)
                 .raw_pass_keys(&ctx, owner, &mut raw.events);
-            output = Some(ctx.run(raw, |ctx| {
-                draw_add_tab(ctx, &PluginsSnapshot::default(), ui_state, &mut actions);
-            }));
+            output = Some({
+                let mut output = ctx.run_pass(raw, |ctx| {
+                    draw_add_tab(ctx, &PluginsSnapshot::default(), ui_state, &mut actions);
+                });
+                output.textures_delta.clear();
+                output
+            });
         }
         (actions, output.expect("drawn"))
     }
@@ -692,7 +698,7 @@ mod tests {
             crate::view::file_chooser::FileChooserMode::Folder,
             directory.path().to_str().unwrap(),
         );
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut actions = Vec::new();
         let mut frame = |state: &mut PluginsUiState, events: Vec<egui::Event>| {
             let owner = state.folder_chooser.key_owner(
@@ -703,7 +709,7 @@ mod tests {
             let mut events = events;
             crate::view::window_input::WindowPopups::window_popups(&mut state.folder_chooser)
                 .raw_pass_keys(&ctx, owner, &mut events);
-            drop(ctx.run(
+            ctx.run_pass(
                 egui::RawInput {
                     screen_rect: Some(egui::Rect::from_min_size(
                         egui::Pos2::ZERO,
@@ -720,7 +726,9 @@ mod tests {
                         &mut actions,
                     )
                 },
-            ));
+            )
+            .textures_delta
+            .clear();
         };
         frame(&mut state, vec![]);
         assert!(
@@ -766,7 +774,7 @@ mod tests {
         let mut events = events;
         crate::view::window_input::WindowPopups::window_popups(&mut state.folder_chooser)
             .raw_pass_keys(ctx, owner, &mut events);
-        drop(ctx.run(
+        ctx.run_pass(
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
@@ -778,7 +786,9 @@ mod tests {
             |ctx| {
                 super::super::draw_plugins_panel(ctx, &PluginsSnapshot::default(), state, actions)
             },
-        ));
+        )
+        .textures_delta
+        .clear();
     }
 
     /// 미인증 미리보기와 폴더 선택 창이 열린 Add 탭. `focus_cancel`이면 첫 프레임에 Cancel 이 포커스를 받는다.
@@ -814,7 +824,7 @@ mod tests {
         crate::i18n::init("en");
         let directory = tempfile::tempdir().unwrap();
         let mut state = preview_with_chooser(directory.path(), false);
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut actions = Vec::new();
         window_frame(&ctx, &mut state, &mut actions, vec![]);
         assert!(
@@ -834,7 +844,7 @@ mod tests {
         crate::i18n::init("en");
         let directory = tempfile::tempdir().unwrap();
         let mut state = preview_with_chooser(directory.path(), true);
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut actions = Vec::new();
         window_frame(&ctx, &mut state, &mut actions, vec![]);
         assert!(

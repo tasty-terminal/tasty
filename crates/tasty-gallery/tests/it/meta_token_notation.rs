@@ -24,7 +24,7 @@ fn collect_text(shape: &egui::Shape, out: &mut Vec<String>) {
 #[test]
 fn rendered_gallery_text_has_no_css_variable_prefix() {
     let theme = tasty_themes::mocha_fallback();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     tasty_gallery::fonts::install(&ctx);
     let mut hits = Vec::new();
     let mut drawn_specs = 0usize;
@@ -47,11 +47,14 @@ fn rendered_gallery_text_has_no_css_variable_prefix() {
                     )),
                     ..Default::default()
                 };
-                let output = ctx.run(raw, |ctx| {
-                    egui::CentralPanel::default().show(ctx, |ui| {
-                        ui.push_id(sp.id, |ui| (sp.draw)(ui, &theme));
+                let mut output = ctx.run_pass(raw, |ctx| {
+                    ctx.root_ui(|root_ui| {
+                        egui::CentralPanel::default().show(root_ui, |ui| {
+                            ui.push_id(sp.id, |ui| (sp.draw)(ui, &theme));
+                        })
                     });
                 });
+                output.textures_delta.clear();
                 let mut texts = Vec::new();
                 for clipped in &output.shapes {
                     collect_text(&clipped.shape, &mut texts);

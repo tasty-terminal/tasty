@@ -3,9 +3,11 @@
 //! winit·wgpu·egui로 갤러리를 실행한다. 본체의 터미널·플러그인 실행은 포함하지 않는다.
 
 use std::sync::Arc;
+use std::time::Instant;
 
 use tasty_gallery::catalog::components::primitives::key_recorder;
 use tasty_gallery::host_shell::{self, GalleryState};
+use tasty_surface_recovery::{Configure, Failure, Step, SurfaceRecovery};
 
 use wgpu::TextureViewDescriptor;
 use winit::application::ApplicationHandler;
@@ -99,9 +101,14 @@ struct App {
 
 struct Runtime {
     window: Arc<Window>,
+    /// `Lost`가 난 표면을 다시 만들 때 쓴다.
+    instance: wgpu::Instance,
     device: wgpu::Device,
     queue: wgpu::Queue,
     surface: wgpu::Surface<'static>,
+    /// 표면의 복구 상태. `about_to_wait`가 매 프레임 그리기를 요청해도 이 상태가 허락할 때만
+    /// 획득하고 잃은 표면을 새로 만든다.
+    recovery: SurfaceRecovery,
     config: wgpu::SurfaceConfiguration,
     egui_ctx: egui::Context,
     egui_state: egui_winit::State,
@@ -146,7 +153,7 @@ impl ApplicationHandler for App {
             rt.window.request_redraw();
             return;
         }
-        let response = rt.egui_state.on_window_event(&rt.window, &event);
+        let response = tasty_gallery::egui_feed::feed(&mut rt.egui_state, &rt.window, &event);
         if response.repaint {
             rt.window.request_redraw();
         }
@@ -160,7 +167,7 @@ impl ApplicationHandler for App {
                 if new_size.width > 0 && new_size.height > 0 {
                     rt.config.width = new_size.width;
                     rt.config.height = new_size.height;
-                    rt.surface.configure(&rt.device, &rt.config);
+                    configure_surface(rt);
                     rt.window.request_redraw();
                 }
             }
@@ -206,9 +213,9 @@ async fn init_runtime(window: Arc<Window>) -> anyhow::Result<Runtime> {
     let size = window.inner_size();
     let scale_factor = window.scale_factor() as f32;
 
-    let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
         backends: wgpu::Backends::all(),
-        ..Default::default()
+        ..wgpu::InstanceDescriptor::new_without_display_handle()
     });
     let surface = instance.create_surface(window.clone())?;
 
@@ -217,20 +224,20 @@ async fn init_runtime(window: Arc<Window>) -> anyhow::Result<Runtime> {
             power_preference: wgpu::PowerPreference::default(),
             compatible_surface: Some(&surface),
             force_fallback_adapter: false,
+            apply_limit_buckets: false,
         })
         .await
-        .ok_or_else(|| anyhow::anyhow!("no compatible GPU adapter"))?;
+        .map_err(|_| anyhow::anyhow!("no compatible GPU adapter"))?;
 
     let (device, queue) = adapter
-        .request_device(
-            &wgpu::DeviceDescriptor {
-                label: Some("tasty_gallery_device"),
-                required_features: wgpu::Features::empty(),
-                required_limits: wgpu::Limits::default(),
-                memory_hints: wgpu::MemoryHints::MemoryUsage,
-            },
-            None,
-        )
+        .request_device(&wgpu::DeviceDescriptor {
+            label: Some("tasty_gallery_device"),
+            required_features: wgpu::Features::empty(),
+            required_limits: wgpu::Limits::default(),
+            memory_hints: wgpu::MemoryHints::MemoryUsage,
+            experimental_features: wgpu::ExperimentalFeatures::disabled(),
+            trace: wgpu::Trace::Off,
+        })
         .await?;
 
     let surface_caps = surface.get_capabilities(&adapter);
@@ -255,11 +262,13 @@ async fn init_runtime(window: Arc<Window>) -> anyhow::Result<Runtime> {
             .copied()
             .unwrap_or(wgpu::CompositeAlphaMode::Auto),
         view_formats: vec![],
+        color_space: wgpu::SurfaceColorSpace::Auto,
         desired_maximum_frame_latency: 2,
     };
     surface.configure(&device, &config);
 
     let egui_ctx = egui::Context::default();
+    tasty_egui_theme::keep_defaults(&egui_ctx);
     tasty_ui_widgets::watch_pointer_presses(&egui_ctx);
     egui_ctx.options_mut(|opts| {
         opts.zoom_with_keyboard = false;
@@ -268,7 +277,7 @@ async fn init_runtime(window: Arc<Window>) -> anyhow::Result<Runtime> {
     egui_extras::install_image_loaders(&egui_ctx);
     tasty_icons::install_texture_loader(&egui_ctx);
 
-    let egui_state = egui_winit::State::new(
+    let mut egui_state = egui_winit::State::new(
         egui_ctx.clone(),
         egui_ctx.viewport_id(),
         &*window,
@@ -276,14 +285,25 @@ async fn init_runtime(window: Arc<Window>) -> anyhow::Result<Runtime> {
         None,
         Some(2048),
     );
+    egui_state.set_primary_selection(false);
 
-    let egui_renderer = egui_wgpu::Renderer::new(&device, surface_format, None, 1, false);
+    let egui_renderer = egui_wgpu::Renderer::new(
+        &device,
+        surface_format,
+        egui_wgpu::RendererOptions {
+            dithering: false,
+            ..Default::default()
+        },
+    );
 
     Ok(Runtime {
         window,
+        instance,
         device,
         queue,
         surface,
+        // 갤러리는 가림 해제 사건으로 대기를 열지 않으므로 가림 대기도 시각으로 다시 시도한다.
+        recovery: SurfaceRecovery::new(false),
         config,
         egui_ctx,
         egui_state,
@@ -293,21 +313,69 @@ async fn init_runtime(window: Arc<Window>) -> anyhow::Result<Runtime> {
     })
 }
 
+/// 표면을 구성한다. 잃은 표면은 간격이 지났을 때 새로 만든 뒤 구성하고, 그 전이거나 만들지
+/// 못하면 옛 표면을 구성하지 않는다.
+fn configure_surface(rt: &mut Runtime) {
+    let now = Instant::now();
+    match rt.recovery.configure_step(now) {
+        Configure::Hold => return,
+        // 옛 표면은 대입에서 버려지고, 새 표면만 구성한다.
+        Configure::Recreate => match rt.instance.create_surface(rt.window.clone()) {
+            Ok(surface) => {
+                rt.surface = surface;
+                rt.recovery.created();
+            }
+            Err(err) => {
+                // 간격은 실패를 받은 시각부터 센다. 만들기가 오래 걸려도 간격을 건너뛰지 않는다.
+                rt.recovery.create_failed(Instant::now());
+                tracing::warn!("could not recreate the lost surface: {err}; trying again later");
+                return;
+            }
+        },
+        Configure::Allowed => {}
+    }
+    rt.surface.configure(&rt.device, &rt.config);
+    rt.recovery.configured();
+}
+
 fn render_frame(rt: &mut Runtime, capture: Option<&std::path::Path>) -> anyhow::Result<()> {
+    // 표면이 다음 시도를 기다리면 이 프레임을 그리지 않는다. `about_to_wait`가 다음 프레임을 요청한다.
+    match rt.recovery.step(Instant::now()) {
+        Step::Wait => return Ok(()),
+        Step::Recreate | Step::Reconfigure => {
+            configure_surface(rt);
+            if rt.recovery.needs_configure() {
+                return Ok(());
+            }
+        }
+        Step::Acquire => {}
+    }
     let raw_input = rt.egui_state.take_egui_input(&rt.window);
-    let full_output = rt.egui_ctx.run(raw_input, |ctx| {
+    let mut full_output = rt.egui_ctx.run_pass(raw_input, |ctx| {
         host_shell::draw(ctx, &mut rt.gallery);
     });
     rt.egui_state
         .handle_platform_output(&rt.window, full_output.platform_output);
 
     let frame = match rt.surface.get_current_texture() {
-        Ok(f) => f,
-        Err(wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated) => {
-            rt.surface.configure(&rt.device, &rt.config);
+        wgpu::CurrentSurfaceTexture::Success(f) | wgpu::CurrentSurfaceTexture::Suboptimal(f) => f,
+        status => {
+            // 그리지 못한 프레임의 텍스처 변경도 반영한다. 다음 패스는 이 변경을 다시 보내지 않는다.
+            keep_textures(rt, &full_output.textures_delta);
+            full_output.textures_delta.clear();
+            let failure = match status {
+                wgpu::CurrentSurfaceTexture::Timeout => Failure::Timeout,
+                wgpu::CurrentSurfaceTexture::Occluded => Failure::Occluded,
+                wgpu::CurrentSurfaceTexture::Outdated => Failure::Outdated,
+                wgpu::CurrentSurfaceTexture::Lost => Failure::Lost,
+                _ => Failure::Other,
+            };
+            // 다음 시도 시각과 재구성·재생성은 복구 상태가 정한다. 연속 실패 1, 2, 4, 8, …번째에만 남긴다.
+            if rt.recovery.failed(failure, Instant::now()) {
+                tracing::warn!("surface acquire: {failure:?}; trying again later");
+            }
             return Ok(());
         }
-        Err(e) => return Err(anyhow::anyhow!("surface acquire: {e:?}")),
     };
     let view = frame.texture.create_view(&TextureViewDescriptor::default());
 
@@ -326,9 +394,11 @@ fn render_frame(rt: &mut Runtime, capture: Option<&std::path::Path>) -> anyhow::
         pixels_per_point: full_output.pixels_per_point,
     };
 
-    for (id, image_delta) in &full_output.textures_delta.set {
-        rt.egui_renderer
-            .update_texture(&rt.device, &rt.queue, *id, image_delta);
+    for (id, deltas) in &full_output.textures_delta.set {
+        for image_delta in deltas {
+            rt.egui_renderer
+                .update_texture(&rt.device, &rt.queue, *id, image_delta);
+        }
     }
     rt.egui_renderer.update_buffers(
         &rt.device,
@@ -346,6 +416,7 @@ fn render_frame(rt: &mut Runtime, capture: Option<&std::path::Path>) -> anyhow::
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view: &view,
                 resolve_target: None,
+                depth_slice: None,
                 ops: wgpu::Operations {
                     load: wgpu::LoadOp::Clear(wgpu::Color {
                         r: f64::from(clear.r()),
@@ -359,6 +430,7 @@ fn render_frame(rt: &mut Runtime, capture: Option<&std::path::Path>) -> anyhow::
             depth_stencil_attachment: None,
             timestamp_writes: None,
             occlusion_query_set: None,
+            multiview_mask: None,
         });
         let mut render_pass = render_pass.forget_lifetime();
         rt.egui_renderer
@@ -368,6 +440,7 @@ fn render_frame(rt: &mut Runtime, capture: Option<&std::path::Path>) -> anyhow::
     for id in &full_output.textures_delta.free {
         rt.egui_renderer.free_texture(id);
     }
+    full_output.textures_delta.clear();
 
     rt.queue.submit(std::iter::once(encoder.finish()));
 
@@ -383,8 +456,22 @@ fn render_frame(rt: &mut Runtime, capture: Option<&std::path::Path>) -> anyhow::
         );
     }
 
-    frame.present();
+    rt.queue.present(frame);
+    rt.recovery.presented();
     Ok(())
+}
+
+/// 그리지 않는 프레임의 텍스처 변경을 렌더러에 반영한다.
+fn keep_textures(rt: &mut Runtime, delta: &egui::TexturesDelta) {
+    for (id, deltas) in &delta.set {
+        for image_delta in deltas {
+            rt.egui_renderer
+                .update_texture(&rt.device, &rt.queue, *id, image_delta);
+        }
+    }
+    for id in &delta.free {
+        rt.egui_renderer.free_texture(id);
+    }
 }
 
 /// BGRA 텍스처를 읽어 RGB PNG로 저장한다. 행은 GPU 복사 조건에 맞춰 256바이트로 정렬한다.
@@ -440,13 +527,20 @@ fn capture_to_png(
         )]
         let _ = tx.send(r); // 수신자가 사라지면 캡처 결과를 전달할 곳이 없으므로 무시한다.
     });
-    let _ = device.poll(wgpu::Maintain::Wait); // map 콜백 완료를 기다린다. 반환된 큐 상태는 사용하지 않는다.
+    // map 콜백 완료를 기다린다.
+    if let Err(e) = device.poll(wgpu::PollType::wait_indefinitely()) {
+        tracing::warn!("gallery screenshot poll failed: {e}");
+        return;
+    }
     if !matches!(rx.recv(), Ok(Ok(()))) {
         tracing::warn!("gallery screenshot capture failed");
         return;
     }
 
-    let data = slice.get_mapped_range();
+    let Ok(data) = slice.get_mapped_range() else {
+        tracing::warn!("gallery screenshot mapping failed");
+        return;
+    };
     let pixels = bgra_to_rgb_rows(&data, width, height, padded, bpp);
     drop(data);
     buffer.unmap();

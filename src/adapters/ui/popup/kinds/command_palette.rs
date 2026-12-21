@@ -204,7 +204,7 @@ pub(crate) fn draw_command_palette_view(
             let mut area = egui::ScrollArea::vertical()
                 .max_height(list_h)
                 .auto_shrink([false, false])
-                .drag_to_scroll(false);
+                .scroll_source(tasty_egui_theme::NO_DRAG_SCROLL);
             if query_changed {
                 area = area.vertical_scroll_offset(0.0);
             }
@@ -311,8 +311,8 @@ fn palette_reason(
 ) {
     use tasty_ui_widgets::{Tooltip, TooltipPlacement, tooltip_hover_delay_elapsed};
     let ctx = ui.ctx();
-    let timer = ui.id().with("unavailable");
-    let room = ctx.screen_rect();
+    let timer = ui.scope_id().with("unavailable");
+    let room = ctx.viewport_rect();
     let slot = hover.map(|(id, row, label)| {
         id.with((
             row.min.x.to_bits(),
@@ -707,7 +707,7 @@ mod view_tests {
         selected_index: usize,
         pressed_key: Option<egui::Key>,
     ) -> CommandPaletteAction {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let events = pressed_key
             .map(|key| {
                 crate::adapters::ui::popup::key_input::window_input_test_support::held_press(
@@ -739,21 +739,26 @@ mod view_tests {
         };
 
         let mut items_opt = Some(items);
-        let _full = ctx.run(raw_input, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                let mut props = CommandPaletteProps {
-                    placeholder: "Search…".to_string(),
-                    no_results_text: "No matches".to_string(),
-                    items: items_opt.take().unwrap_or_default(),
-                    selected_index: Some(selected_index),
-                    query_buffer: &mut buf,
-                    hint_navigate: "navigate".to_string(),
-                    hint_run: "run".to_string(),
-                    hint_close: "close".to_string(),
-                };
-                action = draw_command_palette_view(ui, &theme, &mut props, &mut owner_keys(ctx));
+        ctx.run_pass(raw_input, |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    let mut props = CommandPaletteProps {
+                        placeholder: "Search…".to_string(),
+                        no_results_text: "No matches".to_string(),
+                        items: items_opt.take().unwrap_or_default(),
+                        selected_index: Some(selected_index),
+                        query_buffer: &mut buf,
+                        hint_navigate: "navigate".to_string(),
+                        hint_run: "run".to_string(),
+                        hint_close: "close".to_string(),
+                    };
+                    action =
+                        draw_command_palette_view(ui, &theme, &mut props, &mut owner_keys(ctx));
+                })
             });
-        });
+        })
+        .textures_delta
+        .clear();
         action
     }
 
@@ -773,30 +778,33 @@ mod view_tests {
             }
         }
 
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let theme = mocha_fallback();
         let mut buf = String::new();
         let mut items_opt = Some(items);
-        let out = ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                let rect = egui::Rect::from_min_size(
-                    egui::pos2(0.0, 0.0),
-                    egui::vec2(theme.palette_width().value(), card_h),
-                );
-                let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
-                let mut props = CommandPaletteProps {
-                    placeholder: "Search…".to_string(),
-                    no_results_text: "No matches".to_string(),
-                    items: items_opt.take().unwrap_or_default(),
-                    selected_index: Some(0),
-                    query_buffer: &mut buf,
-                    hint_navigate: "navigate".to_string(),
-                    hint_run: "run".to_string(),
-                    hint_close: "close".to_string(),
-                };
-                draw_command_palette_view(&mut child, &theme, &mut props, &mut owner_keys(ctx));
+        let mut out = ctx.run_pass(egui::RawInput::default(), |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    let rect = egui::Rect::from_min_size(
+                        egui::pos2(0.0, 0.0),
+                        egui::vec2(theme.palette_width().value(), card_h),
+                    );
+                    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+                    let mut props = CommandPaletteProps {
+                        placeholder: "Search…".to_string(),
+                        no_results_text: "No matches".to_string(),
+                        items: items_opt.take().unwrap_or_default(),
+                        selected_index: Some(0),
+                        query_buffer: &mut buf,
+                        hint_navigate: "navigate".to_string(),
+                        hint_run: "run".to_string(),
+                        hint_close: "close".to_string(),
+                    };
+                    draw_command_palette_view(&mut child, &theme, &mut props, &mut owner_keys(ctx));
+                })
             });
         });
+        out.textures_delta.clear();
         let mut texts = Vec::new();
         let mut last_line = f32::MIN;
         for cs in &out.shapes {
@@ -897,29 +905,37 @@ mod view_tests {
         }
         for zoom in [0.85_f32, 1.0, 1.2] {
             let th = Theme::with_colors_and_zoom(mocha_fallback().to_colors(), false, zoom);
-            let ctx = egui::Context::default();
+            let ctx = tasty_egui_theme::new_context();
             let mut buf = String::new();
             let mut items = Some(make_items(1));
-            let out = ctx.run(egui::RawInput::default(), |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
-                    let rect = egui::Rect::from_min_size(
-                        egui::pos2(0.0, 0.0),
-                        egui::vec2(th.palette_width().value(), palette_height(&th, 1)),
-                    );
-                    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
-                    let mut props = CommandPaletteProps {
-                        placeholder: "Search…".to_string(),
-                        no_results_text: "No matches".to_string(),
-                        items: items.take().unwrap_or_default(),
-                        selected_index: Some(0),
-                        query_buffer: &mut buf,
-                        hint_navigate: "navigate".to_string(),
-                        hint_run: "run".to_string(),
-                        hint_close: "close".to_string(),
-                    };
-                    draw_command_palette_view(&mut child, &th, &mut props, &mut owner_keys(ctx));
+            let mut out = ctx.run_pass(egui::RawInput::default(), |ctx| {
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| {
+                        let rect = egui::Rect::from_min_size(
+                            egui::pos2(0.0, 0.0),
+                            egui::vec2(th.palette_width().value(), palette_height(&th, 1)),
+                        );
+                        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+                        let mut props = CommandPaletteProps {
+                            placeholder: "Search…".to_string(),
+                            no_results_text: "No matches".to_string(),
+                            items: items.take().unwrap_or_default(),
+                            selected_index: Some(0),
+                            query_buffer: &mut buf,
+                            hint_navigate: "navigate".to_string(),
+                            hint_run: "run".to_string(),
+                            hint_close: "close".to_string(),
+                        };
+                        draw_command_palette_view(
+                            &mut child,
+                            &th,
+                            &mut props,
+                            &mut owner_keys(ctx),
+                        );
+                    })
                 });
             });
+            out.textures_delta.clear();
             let mut texts = Vec::new();
             for clipped in &out.shapes {
                 walk(&clipped.shape, &mut texts);
@@ -974,7 +990,7 @@ mod view_tests {
         key: egui::Key,
         held: Option<crate::adapters::ui::popup::key_input::window_input_test_support::Held>,
     ) -> CommandPaletteAction {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let press = crate::adapters::ui::popup::key_input::window_input_test_support::held_press(
             &ctx, key, held,
         );
@@ -1032,7 +1048,7 @@ mod view_tests {
     fn the_query_accepts_text_on_the_first_keyboard_owned_frame() {
         assert_eq!(
             run_view_on(
-                &egui::Context::default(),
+                &tasty_egui_theme::new_context(),
                 make_items(1),
                 0,
                 vec![egui::Event::Text("x".to_owned())],
@@ -1066,9 +1082,9 @@ mod view_tests {
     #[test]
     fn enter_reveals_a_hidden_row_before_a_new_press_can_execute_it() {
         use crate::adapters::ui::popup::key_input::window_input_test_support::held_press;
-        let ctx = egui::Context::default();
-        ctx.set_style({
-            let mut style = (*ctx.style()).clone();
+        let ctx = tasty_egui_theme::new_context();
+        ctx.set_global_style({
+            let mut style = (*ctx.global_style()).clone();
             style.animation_time = 0.0;
             style
         });
@@ -1099,7 +1115,7 @@ mod view_tests {
 
     /// 행 라벨 위를 눌렀다 떼는 프레임을 차례로 그리고, 그동안 나온 실행 동작을 모은다.
     fn click_row(items: Vec<CommandItemView>, label: &str) -> Vec<CommandPaletteAction> {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let theme = mocha_fallback();
         let mut buf = String::new();
         let disabled = items
@@ -1114,22 +1130,25 @@ mod view_tests {
                 ..Default::default()
             };
             let mut action = CommandPaletteAction::None;
-            let out = ctx.run(raw, |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
-                    let mut props = CommandPaletteProps {
-                        placeholder: "Search…".to_string(),
-                        no_results_text: "No matches".to_string(),
-                        items: items.clone(),
-                        selected_index: Some(0),
-                        query_buffer: &mut buf,
-                        hint_navigate: "navigate".to_string(),
-                        hint_run: "run".to_string(),
-                        hint_close: "close".to_string(),
-                    };
-                    action =
-                        draw_command_palette_view(ui, &theme, &mut props, &mut owner_keys(ctx));
+            let mut out = ctx.run_pass(raw, |ctx| {
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| {
+                        let mut props = CommandPaletteProps {
+                            placeholder: "Search…".to_string(),
+                            no_results_text: "No matches".to_string(),
+                            items: items.clone(),
+                            selected_index: Some(0),
+                            query_buffer: &mut buf,
+                            hint_navigate: "navigate".to_string(),
+                            hint_run: "run".to_string(),
+                            hint_close: "close".to_string(),
+                        };
+                        action =
+                            draw_command_palette_view(ui, &theme, &mut props, &mut owner_keys(ctx));
+                    })
                 });
             });
+            out.textures_delta.clear();
             (action, out)
         };
         let (_, out) = frame(Vec::new());
@@ -1246,16 +1265,18 @@ mod sizer_wiring_tests {
         state: &mut MainViewState,
         engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     ) {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let term = PhysicalRect {
             x: PhysicalPx(0.0),
             y: PhysicalPx(0.0),
             width: PhysicalPx(1920.0),
             height: PhysicalPx(1080.0),
         };
-        drop(ctx.run(egui::RawInput::default(), |ctx| {
+        ctx.run_pass(egui::RawInput::default(), |ctx| {
             draw_popups(ctx, state, engine, &[], term, 1.0);
-        }));
+        })
+        .textures_delta
+        .clear();
     }
 
     fn card_height_after_a_frame(query: &str) -> f32 {
@@ -1303,7 +1324,7 @@ mod sizer_wiring_tests {
             )),
             true,
         );
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let term = PhysicalRect {
             x: PhysicalPx(0.0),
             y: PhysicalPx(0.0),
@@ -1320,9 +1341,11 @@ mod sizer_wiring_tests {
             }],
             ..Default::default()
         };
-        drop(ctx.run(enter, |ctx| {
+        ctx.run_pass(enter, |ctx| {
             draw_popups(ctx, &mut state, &engine.read(), &[], term, 1.0);
-        }));
+        })
+        .textures_delta
+        .clear();
         assert!(!state.popups.is_open(COMMAND_PALETTE_POPUP_ID));
         assert!(
             state
@@ -1455,7 +1478,7 @@ pub(crate) mod enabled_tests {
                 selected: Some(0),
             },
         );
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let input = egui::RawInput {
             events: vec![egui::Event::Key {
                 key: egui::Key::Enter,
@@ -1466,27 +1489,31 @@ pub(crate) mod enabled_tests {
             }],
             ..Default::default()
         };
-        drop(ctx.run(input, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                draw_for_test(
-                    ui,
-                    state,
-                    read,
-                    &mut crate::adapters::ui::popup::PopupCx {
-                        id: COMMAND_PALETTE_POPUP_ID,
-                        instance: crate::adapters::ui::popup::PopupInstanceId::NONE,
-                        focused: true,
-                        keys: crate::adapters::ui::popup::key_input::keys::PopupKeys::new(
-                            ctx,
-                            true,
-                            crate::adapters::ui::popup::PopupKeyboard::Text,
-                            &crate::adapters::ui::input::edit_key::EditBindings::default(),
-                        ),
-                        payload: &mut payload,
-                    },
-                );
+        ctx.run_pass(input, |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    draw_for_test(
+                        ui,
+                        state,
+                        read,
+                        &mut crate::adapters::ui::popup::PopupCx {
+                            id: COMMAND_PALETTE_POPUP_ID,
+                            instance: crate::adapters::ui::popup::PopupInstanceId::NONE,
+                            focused: true,
+                            keys: crate::adapters::ui::popup::key_input::keys::PopupKeys::new(
+                                ctx,
+                                true,
+                                crate::adapters::ui::popup::PopupKeyboard::Text,
+                                &crate::adapters::ui::input::edit_key::EditBindings::default(),
+                            ),
+                            payload: &mut payload,
+                        },
+                    );
+                })
             });
-        }));
+        })
+        .textures_delta
+        .clear();
     }
 
     /// 대상 surface 가 있으면 고른 시점의 그 surface 를 명령과 함께 App 큐로 넘긴다.

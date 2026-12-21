@@ -120,7 +120,7 @@ pub fn paint_keycap(
 pub fn appear_fade(
     ctx: &egui::Context,
     theme: &Theme,
-    id_salt: impl std::hash::Hash,
+    id_salt: impl std::hash::Hash + std::fmt::Debug,
     visible: bool,
 ) -> f32 {
     tasty_ui_widgets::num_keycap_fade(ctx, theme, id_salt, visible)

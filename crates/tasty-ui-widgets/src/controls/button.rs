@@ -21,7 +21,7 @@ pub enum ButtonVariant {
 
 /// 배너 셸 안이라는 문맥을 기록하는 egui 임시 데이터 키. 값은 중첩 깊이다.
 fn banner_surface_id() -> egui::Id {
-    egui::Id::new("tasty_ui_widgets::button::banner_surface")
+    egui::Id::unique("tasty_ui_widgets::button::banner_surface")
 }
 
 /// `content`를 배너 셸 문맥(시안 `data-surface="banner"`)에서 그린다.
@@ -59,7 +59,7 @@ fn on_banner_surface(ui: &egui::Ui) -> bool {
 
 /// 버튼의 눌림 표시가 키 뗌을 기다리지 않는 문맥을 기록하는 egui 임시 데이터 키. 값은 중첩 깊이다.
 fn press_only_keys_id() -> egui::Id {
-    egui::Id::new("tasty_ui_widgets::button::press_only_keys")
+    egui::Id::unique("tasty_ui_widgets::button::press_only_keys")
 }
 
 /// `content`가 `ctx`에 그리는 동안 버튼의 눌림 표시를 키 누름이 든 패스에만 그리는 문맥을 연다.
@@ -633,7 +633,7 @@ mod tests {
     fn activation_belongs_to_the_original_press() {
         for (stepper, pane) in [(false, false), (true, false), (true, true), (false, true)] {
             for key in [egui::Key::Enter, egui::Key::Space] {
-                let ctx = egui::Context::default();
+                let ctx = tasty_egui_theme::new_context();
                 let theme = latte();
                 let frame = |pressed: Option<bool>, repeat: bool| {
                     let events = pressed
@@ -647,25 +647,27 @@ mod tests {
                         .into_iter()
                         .collect();
                     let mut click = false;
-                    let _frame = ctx.run(
+                    ctx.run_pass(
                         egui::RawInput {
                             events,
                             ..Default::default()
                         },
                         |ctx| {
                             let draw = || {
-                                egui::CentralPanel::default().show(ctx, |ui| {
-                                    let r = if stepper {
-                                        crate::IconButton::new().stepper(true).show(
-                                            ui,
-                                            &theme,
-                                            &|_, _, _| {},
-                                        )
-                                    } else {
-                                        Button::new("Open").show(ui, &theme)
-                                    };
-                                    r.request_focus();
-                                    click = r.clicked();
+                                ctx.root_ui(|root_ui| {
+                                    egui::CentralPanel::default().show(root_ui, |ui| {
+                                        let r = if stepper {
+                                            crate::IconButton::new().stepper(true).show(
+                                                ui,
+                                                &theme,
+                                                &|_, _, _| {},
+                                            )
+                                        } else {
+                                            Button::new("Open").show(ui, &theme)
+                                        };
+                                        r.request_focus();
+                                        click = r.clicked();
+                                    })
                                 })
                             };
                             if pane {
@@ -675,7 +677,9 @@ mod tests {
                                 draw();
                             }
                         },
-                    );
+                    )
+                    .textures_delta
+                    .clear();
                     click
                 };
                 frame(None, false);
@@ -702,17 +706,20 @@ mod tests {
 
     /// 쉬는 Secondary 버튼 하나를 그리고 그 상자의 채움·테두리 색을 돌려준다.
     fn rest_box(theme: &Theme, select_rest: bool) -> (egui::Color32, egui::Color32) {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut boxes = Vec::new();
         for _ in 0..2 {
-            let out = ctx.run(egui::RawInput::default(), |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
-                    Button::new("Open")
-                        .variant(ButtonVariant::Secondary)
-                        .select_rest(select_rest)
-                        .show(ui, theme);
+            let mut out = ctx.run_pass(egui::RawInput::default(), |ctx| {
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| {
+                        Button::new("Open")
+                            .variant(ButtonVariant::Secondary)
+                            .select_rest(select_rest)
+                            .show(ui, theme);
+                    })
                 });
             });
+            out.textures_delta.clear();
             let rects: Vec<egui::epaint::RectShape> = out
                 .shapes
                 .into_iter()
@@ -779,7 +786,7 @@ mod tests {
     fn press_frames(press_only: bool, frames: &[Vec<egui::Event>]) -> Vec<(bool, bool)> {
         let theme = tasty_themes::mocha_fallback();
         let overlay = theme.button_overlay_active().to_egui_premultiplied();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut out = Vec::new();
         for (n, events) in std::iter::once(&Vec::new()).chain(frames).enumerate() {
             let raw = egui::RawInput {
@@ -787,13 +794,15 @@ mod tests {
                 ..Default::default()
             };
             let mut clicked = false;
-            let full = ctx.run(raw, |ctx| {
+            let mut full = ctx.run_pass(raw, |ctx| {
                 let mut draw = || {
-                    egui::CentralPanel::default().show(ctx, |ui| {
-                        clicked = Button::new("Run")
-                            .request_focus(n == 0)
-                            .show(ui, &theme)
-                            .clicked();
+                    ctx.root_ui(|root_ui| {
+                        egui::CentralPanel::default().show(root_ui, |ui| {
+                            clicked = Button::new("Run")
+                                .request_focus(n == 0)
+                                .show(ui, &theme)
+                                .clicked();
+                        })
                     });
                 };
                 if press_only {
@@ -802,6 +811,7 @@ mod tests {
                     draw();
                 }
             });
+            full.textures_delta.clear();
             let pressed_look = full.shapes.iter().any(|c| {
                 matches!(&c.shape, egui::Shape::Rect(r) if r.fill == overlay && r.stroke.width == 0.0)
             });
@@ -838,8 +848,8 @@ mod tests {
 
     #[test]
     fn press_only_keys_marks_only_its_own_scope_and_nests() {
-        let ctx = egui::Context::default();
-        let _output = ctx.run(egui::RawInput::default(), |ctx| {
+        let ctx = tasty_egui_theme::new_context();
+        ctx.run_pass(egui::RawInput::default(), |ctx| {
             assert!(!keys_are_press_only(ctx));
             press_only_keys_ctx(ctx, || {
                 assert!(keys_are_press_only(ctx));
@@ -847,23 +857,29 @@ mod tests {
                 assert!(keys_are_press_only(ctx));
             });
             assert!(!keys_are_press_only(ctx));
-        });
+        })
+        .textures_delta
+        .clear();
     }
 
     #[test]
     fn banner_surface_marks_only_its_own_scope_and_nests() {
-        let ctx = egui::Context::default();
-        let _output = ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                assert!(!on_banner_surface(ui));
-                banner_surface(ui, |ui| {
-                    assert!(on_banner_surface(ui));
-                    banner_surface(ui, |ui| assert!(on_banner_surface(ui)));
-                    assert!(on_banner_surface(ui));
-                });
-                assert!(!on_banner_surface(ui));
+        let ctx = tasty_egui_theme::new_context();
+        ctx.run_pass(egui::RawInput::default(), |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    assert!(!on_banner_surface(ui));
+                    banner_surface(ui, |ui| {
+                        assert!(on_banner_surface(ui));
+                        banner_surface(ui, |ui| assert!(on_banner_surface(ui)));
+                        assert!(on_banner_surface(ui));
+                    });
+                    assert!(!on_banner_surface(ui));
+                })
             });
-        });
+        })
+        .textures_delta
+        .clear();
     }
 
     #[test]

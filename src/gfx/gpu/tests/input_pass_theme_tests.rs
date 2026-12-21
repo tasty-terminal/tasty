@@ -33,35 +33,39 @@ fn a_theme_written_during_a_pass_shows_from_the_next_pass() {
             true,
         )
         .expect("the popup opens");
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
     let mut input = WindowInput::default();
     let mut held = HeldPastes::default();
     let before = theme().is_light;
 
     let mut first = Vec::new();
-    drop(input.run_pass(
-        &mut state,
-        &ctx,
-        screen,
-        &mut held,
-        &mut |_| {},
-        |ctx, state| {
-            state.popups.draw(
-                ctx,
-                &mut |_, _| {
-                    first.push(theme().is_light);
-                    std::thread::spawn(move || mutate_theme(|t| t.is_light = !before))
-                        .join()
-                        .expect("the writer thread");
-                    first.push(theme().is_light);
-                },
-                None,
-                &[],
-            );
-            first.push(theme().is_light);
-        },
-    ));
+    input
+        .run_pass(
+            &mut state,
+            &ctx,
+            screen,
+            &mut held,
+            &mut |_| {},
+            |ctx, state| {
+                state.popups.draw(
+                    ctx,
+                    &mut |_, _| {
+                        first.push(theme().is_light);
+                        std::thread::spawn(move || mutate_theme(|t| t.is_light = !before))
+                            .join()
+                            .expect("the writer thread");
+                        first.push(theme().is_light);
+                    },
+                    None,
+                    &[],
+                );
+                first.push(theme().is_light);
+            },
+        )
+        .1
+        .textures_delta
+        .clear();
     assert!(first.len() >= 3, "the popup body was not drawn: {first:?}");
     assert!(
         first.iter().all(|seen| *seen == before),
@@ -69,11 +73,13 @@ fn a_theme_written_during_a_pass_shows_from_the_next_pass() {
     );
 
     let mut next = Vec::new();
-    drop(
-        input.run_pass(&mut state, &ctx, screen, &mut held, &mut |_| {}, |_, _| {
+    input
+        .run_pass(&mut state, &ctx, screen, &mut held, &mut |_| {}, |_, _| {
             next.push(theme().is_light)
-        }),
-    );
+        })
+        .1
+        .textures_delta
+        .clear();
     assert!(!next.is_empty());
     assert!(next.iter().all(|seen| *seen != before), "{next:?}");
 }

@@ -14,32 +14,36 @@ fn rects_in(
     options: ExplorerNameOptions<'_>,
 ) -> (egui::Rect, egui::Rect) {
     let theme = theme();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut edit = ExplorerNameEdit::new("New folder".into(), 0..10);
     let mut out = None;
     for _ in 0..2 {
-        drop(ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default()
-                .frame(egui::Frame::NONE)
-                .show(ctx, |ui| {
-                    // 넓은 입력이 왼쪽으로 나올 자리를 두고 그린다.
-                    let at = ui.max_rect().min + egui::Vec2::X * 120.0;
-                    let ui = &mut ui.new_child(
-                        egui::UiBuilder::new()
-                            .max_rect(egui::Rect::from_min_size(at, egui::vec2(400.0, 300.0))),
-                    );
-                    let (row, field, _) = explorer_name_row_in(
-                        ui,
-                        &theme,
-                        layout,
-                        options,
-                        tasty_icons::FOLDER,
-                        &mut edit,
-                        false,
-                    );
-                    out = Some((row, field));
-                });
-        }));
+        ctx.run_pass(egui::RawInput::default(), |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default()
+                    .frame(egui::Frame::NONE)
+                    .show(root_ui, |ui| {
+                        // 넓은 입력이 왼쪽으로 나올 자리를 두고 그린다.
+                        let at = ui.max_rect().min + egui::Vec2::X * 120.0;
+                        let ui = &mut ui.new_child(
+                            egui::UiBuilder::new()
+                                .max_rect(egui::Rect::from_min_size(at, egui::vec2(400.0, 300.0))),
+                        );
+                        let (row, field, _) = explorer_name_row_in(
+                            ui,
+                            &theme,
+                            layout,
+                            options,
+                            tasty_icons::FOLDER,
+                            &mut edit,
+                            false,
+                        );
+                        out = Some((row, field));
+                    })
+            });
+        })
+        .textures_delta
+        .clear();
     }
     out.expect("drawn")
 }
@@ -72,29 +76,32 @@ fn a_list_editor_grows_the_row_to_the_table_row_height() {
 /// 목록 편집 줄을 배율 `zoom` 으로 두 프레임 그려(글리프 텍스처가 자리 잡게) (줄, 그린 글리프 사각형) 을 돌려준다.
 fn list_glyph_at(zoom: f32) -> (egui::Rect, egui::Rect) {
     let theme = Theme::with_colors_and_zoom(tasty_themes::mocha_fallback_colors(), false, zoom);
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     // 글리프는 SVG 그림이다. 로더가 없으면 칠해지지 않는다.
     egui_extras::install_image_loaders(&ctx);
     let mut edit = ExplorerNameEdit::new("New folder".into(), 0..10);
     let mut row = None;
     let mut glyphs = Vec::new();
     for _ in 0..2 {
-        let out = ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default()
-                .frame(egui::Frame::NONE)
-                .show(ctx, |ui| {
-                    let (r, _, _) = explorer_name_row_in(
-                        ui,
-                        &theme,
-                        ExplorerNameLayout::List,
-                        ExplorerNameOptions::default(),
-                        tasty_icons::FOLDER,
-                        &mut edit,
-                        false,
-                    );
-                    row = Some(r);
-                });
+        let mut out = ctx.run_pass(egui::RawInput::default(), |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default()
+                    .frame(egui::Frame::NONE)
+                    .show(root_ui, |ui| {
+                        let (r, _, _) = explorer_name_row_in(
+                            ui,
+                            &theme,
+                            ExplorerNameLayout::List,
+                            ExplorerNameOptions::default(),
+                            tasty_icons::FOLDER,
+                            &mut edit,
+                            false,
+                        );
+                        row = Some(r);
+                    })
+            });
         });
+        out.textures_delta.clear();
         glyphs = out
             .shapes
             .into_iter()
@@ -165,23 +172,27 @@ fn a_grid_editor_centres_a_field_wider_than_the_cell() {
 #[test]
 fn the_first_frame_takes_the_initial_selection() {
     let theme = theme();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut edit = ExplorerNameEdit::new("untitled.txt".into(), 0..8);
     let mut field_id = None;
     for _ in 0..3 {
-        drop(ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                explorer_name_row(
-                    ui,
-                    &theme,
-                    ExplorerNameLayout::List,
-                    tasty_icons::FILE,
-                    &mut edit,
-                    false,
-                );
-                field_id = ctx.memory(|m| m.focused());
+        ctx.run_pass(egui::RawInput::default(), |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    explorer_name_row(
+                        ui,
+                        &theme,
+                        ExplorerNameLayout::List,
+                        tasty_icons::FILE,
+                        &mut edit,
+                        false,
+                    );
+                    field_id = ctx.memory(|m| m.focused());
+                })
             });
-        }));
+        })
+        .textures_delta
+        .clear();
     }
     assert!(edit.initial_selection.is_none());
     let id = field_id.expect("the field has focus");
@@ -189,8 +200,8 @@ fn the_first_frame_takes_the_initial_selection() {
     let range = state.cursor.char_range().expect("range");
     assert_eq!(
         (
-            range.primary.index.min(range.secondary.index),
-            range.primary.index.max(range.secondary.index)
+            range.primary.index.min(range.secondary.index).0,
+            range.primary.index.max(range.secondary.index).0
         ),
         (0, 8)
     );
@@ -226,7 +237,7 @@ fn a_waiting_field_is_read_only_with_a_spinner_after_it_and_sends_no_events() {
     assert!(field.right() + slot <= row.right());
 
     // 글자를 바꾸지 않고, Enter·Esc 도 이벤트로 내지 않는다.
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut edit = ExplorerNameEdit::new("New folder".into(), 0..10);
     let mut events = Vec::new();
     let mut fills = Vec::new();
@@ -249,20 +260,23 @@ fn a_waiting_field_is_read_only_with_a_spinner_after_it_and_sends_no_events() {
                 input.events.push(egui::Event::Text("a".into()));
             }
         }
-        let out = ctx.run(input, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                let (_, _, event) = explorer_name_row_in(
-                    ui,
-                    &theme,
-                    ExplorerNameLayout::List,
-                    options,
-                    tasty_icons::FOLDER,
-                    &mut edit,
-                    true,
-                );
-                events.push(event);
+        let mut out = ctx.run_pass(input, |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    let (_, _, event) = explorer_name_row_in(
+                        ui,
+                        &theme,
+                        ExplorerNameLayout::List,
+                        options,
+                        tasty_icons::FOLDER,
+                        &mut edit,
+                        true,
+                    );
+                    events.push(event);
+                })
             });
         });
+        out.textures_delta.clear();
         fills.extend(out.shapes.iter().filter_map(|s| match &s.shape {
             egui::Shape::Rect(r) => Some(r.fill),
             _ => None,

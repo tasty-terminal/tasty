@@ -254,13 +254,13 @@ fn tab_strip(
             .unwrap_or_else(|| tab.cwd.to_string_lossy().to_string());
         let label = display_text::nfc(&label).into_owned();
         let galley =
-            ui.fonts(|f| f.layout_no_wrap(label.clone(), font.clone(), egui::Color32::WHITE));
+            ui.fonts_mut(|f| f.layout_no_wrap(label.clone(), font.clone(), egui::Color32::WHITE));
         let tab_w = pad_x + icon_xs + gap + galley.size().x + gap + icon_xs + pad_x;
         let tab_rect =
             egui::Rect::from_min_size(egui::pos2(x, rect.min.y), egui::vec2(tab_w, bar_h));
         let resp = ui.interact(
             tab_rect,
-            ui.id().with(("explorer_tab", i)),
+            ui.scope_id().with(("explorer_tab", i)),
             egui::Sense::click(),
         );
 
@@ -320,7 +320,7 @@ fn tab_strip(
             );
             let close_resp = ui.interact(
                 close_rect,
-                ui.id().with(("explorer_tab_close", i)),
+                ui.scope_id().with(("explorer_tab_close", i)),
                 egui::Sense::click(),
             );
             icons::CLOSE
@@ -340,7 +340,7 @@ fn tab_strip(
     let plus_rect = egui::Rect::from_min_size(egui::pos2(x, rect.min.y), egui::vec2(bar_h, bar_h));
     let plus_resp = ui.interact(
         plus_rect,
-        ui.id().with("explorer_tab_new"),
+        ui.scope_id().with("explorer_tab_new"),
         egui::Sense::click(),
     );
     if plus_resp.hovered() {
@@ -508,7 +508,7 @@ fn seg_toggle(
         let resp = ui
             .interact(
                 seg_rect,
-                ui.id().with(("exp_seg", key)),
+                ui.scope_id().with(("exp_seg", key)),
                 egui::Sense::click(),
             )
             .on_hover_text(t(key));
@@ -578,7 +578,7 @@ fn sidebar(
             let output = egui::ScrollArea::vertical()
                 .id_salt(("explorer_sidebar_files", view.tab_salt()))
                 .auto_shrink([false, false])
-                .drag_to_scroll(false)
+                .scroll_source(tasty_egui_theme::NO_DRAG_SCROLL)
                 .show(ui, |ui| {
                     tree_node(ui, theme, view, &root, 0, &current, action, mirror_ws_id);
                 });
@@ -616,7 +616,7 @@ fn sidebar(
             egui::ScrollArea::vertical()
                 .id_salt("explorer_sidebar_favorites")
                 .auto_shrink([false, false])
-                .drag_to_scroll(false)
+                .scroll_source(tasty_egui_theme::NO_DRAG_SCROLL)
                 .show(ui, |ui| {
                     if favorites.is_empty() {
                         favorites_empty(ui, theme);
@@ -875,7 +875,7 @@ fn content(
                 .auto_shrink([false, false])
                 // 기본 최소 높이(64)는 낮은 칸에서 본문을 늘려 상태줄을 칸 밖으로 민다.
                 .min_scrolled_height(0.0)
-                .drag_to_scroll(false)
+                .scroll_source(tasty_egui_theme::NO_DRAG_SCROLL)
                 .show(ui, |ui| match mode {
                     ExplorerViewMode::Grid => {
                         grid_view(ui, theme, view, font, cut_pending, &root, action)
@@ -1253,13 +1253,13 @@ fn grid_cell(
         overflow_character: Some('…'),
         ..Default::default()
     };
-    let galley = ui.fonts(|f| f.layout_job(job));
+    let galley = ui.fonts_mut(|f| f.layout_job(job));
     let label_at = egui::pos2(
         rect.center().x,
         glyph_rect.bottom() + theme.spacing_xs.value(),
     );
     if let (Some(_), Some(row)) = (tail, galley.rows.last()) {
-        let row = row.rect.translate(label_at.to_vec2());
+        let row = row.rect().translate(label_at.to_vec2());
         link::paint_tail(ui, theme, row.right(), row.center().y, selected);
     }
     p.galley(label_at, galley, label_color);
@@ -1485,7 +1485,7 @@ fn detail_view(
                             // 꼬리 글리프 폭을 먼저 빼고 이름을 그 앞에서 말줄임한다. 폭은 열의 clip 끝으로
                             // 잰다(남은 폭을 다 채우면 이름 열이 스크롤 안에서 넓어진다).
                             let room = ui.clip_rect().right() - ui.cursor().left();
-                            let text_w = ui.fonts(|f| f.layout_job(job.clone()).rect.width());
+                            let text_w = ui.fonts_mut(|f| f.layout_job(job.clone()).rect.width());
                             let w = text_w.min(room - link::tail_width(th, row)).max(0.0);
                             // 이름 뒤 간격은 이름을 놓을 때 정해지므로 꼬리의 space-xs 를 먼저 둔다.
                             ui.spacing_mut().item_spacing.x = th.spacing_xs.value();
@@ -1628,7 +1628,7 @@ mod tests {
     ) -> Option<(egui::Rect, egui::Rect)> {
         // 상태줄 문구를 그릴 때와 찾을 때 같은 번역을 쓰도록 그리기 전에 전역 번역을 고정한다.
         crate::i18n::init("en");
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let cell = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1100.0, cell_h));
         let panel = tasty_model::ExplorerPanel::new(1, PathBuf::from("/tasty-test-no-such-dir"));
         let mut view = super::ExplorerView::new();
@@ -1656,30 +1656,33 @@ mod tests {
             takes_keys: false,
             shortcut_chars: &shortcut_chars,
         };
-        let out = ctx.run(
+        let mut out = ctx.run_pass(
             egui::RawInput {
                 screen_rect: Some(cell),
                 ..Default::default()
             },
             |ctx| {
-                egui::CentralPanel::default()
-                    .frame(egui::Frame::NONE)
-                    .show(ctx, |ui| {
-                        super::draw_explorer(
-                            ui,
-                            &panel,
-                            &mut view,
-                            &font,
-                            "short",
-                            &[],
-                            &std::collections::HashSet::new(),
-                            &[],
-                            None,
-                            &input,
-                        );
-                    });
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default()
+                        .frame(egui::Frame::NONE)
+                        .show(root_ui, |ui| {
+                            super::draw_explorer(
+                                ui,
+                                &panel,
+                                &mut view,
+                                &font,
+                                "short",
+                                &[],
+                                &std::collections::HashSet::new(),
+                                &[],
+                                None,
+                                &input,
+                            );
+                        })
+                });
             },
         );
+        out.textures_delta.clear();
         let status = crate::i18n::t_fmt("explorer.status.items", &entries.to_string());
         out.shapes.iter().find_map(|clipped| match &clipped.shape {
             egui::Shape::Text(text) if text.galley.text() == status => {
@@ -1714,14 +1717,18 @@ mod tests {
     /// 즐겨찾기 빈 상태를 그리고 안내 글자 앞 별 글리프의 사각형과 tint 를 돌려준다.
     fn favorites_empty_star(theme: &super::Theme) -> (egui::Rect, egui::Color32) {
         crate::i18n::init("en");
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         // 글리프는 SVG 그림이다. 로더가 없으면 칠해지지 않는다.
         egui_extras::install_image_loaders(&ctx);
         let mut shapes = Vec::new();
         for _ in 0..3 {
-            let out = ctx.run(egui::RawInput::default(), |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| super::favorites_empty(ui, theme));
+            let mut out = ctx.run_pass(egui::RawInput::default(), |ctx| {
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default()
+                        .show(root_ui, |ui| super::favorites_empty(ui, theme))
+                });
             });
+            out.textures_delta.clear();
             shapes = out.shapes.into_iter().map(|c| c.shape).collect::<Vec<_>>();
         }
         let label = crate::i18n::t("explorer.sidebar.favorites_empty");
@@ -1781,14 +1788,15 @@ mod tests {
 
     /// 사이드바 행 하나를 포인터 없이 그리고, 행 안에 칠한 글리프 하나의 tint 를 돌려준다.
     fn row_glyph_tint(mut draw: impl FnMut(&mut egui::Ui)) -> egui::Color32 {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         // 글리프는 SVG 그림이다. 로더가 없으면 칠해지지 않는다.
         egui_extras::install_image_loaders(&ctx);
         let mut shapes = Vec::new();
         for _ in 0..3 {
-            let out = ctx.run(egui::RawInput::default(), |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| draw(ui));
+            let mut out = ctx.run_pass(egui::RawInput::default(), |ctx| {
+                ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| draw(ui)));
             });
+            out.textures_delta.clear();
             shapes = out.shapes.into_iter().map(|c| c.shape).collect::<Vec<_>>();
         }
         let glyphs: Vec<_> = shapes

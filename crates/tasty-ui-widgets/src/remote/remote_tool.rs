@@ -317,18 +317,20 @@ fn title_text(
         job
     };
     // 칸 폭은 말줄임한 글자 폭이다. 짧은 이름이 뒤 칩을 오른쪽 끝으로 밀지 않게 한다.
-    let content_w = ui.fonts(|f| f.layout_job(job_for(text))).size().x;
+    let content_w = ui.fonts_mut(|f| f.layout_job(job_for(text))).size().x;
     // 변경할 수 없는 버퍼라 egui가 캐럿·IME를 내지 않고 키 입력을 넣지 않는다.
     let mut buffer: &str = text;
-    let mut layouter = move |ui: &egui::Ui, text: &str, _wrap_width: f32| {
-        ui.fonts(|f| f.layout_job(job_for(text)))
+    let mut layouter = move |ui: &egui::Ui, text: &dyn egui::TextBuffer, _wrap_width: f32| {
+        ui.fonts_mut(|f| f.layout_job(job_for(text.as_str())))
     };
     ui.add(
-        egui::TextEdit::multiline(&mut buffer)
-            .frame(false)
-            .desired_rows(1)
-            .desired_width(content_w)
-            .layouter(&mut layouter),
+        tasty_egui_theme::TextField::new(
+            egui::TextEdit::multiline(&mut buffer)
+                .desired_rows(1)
+                .layouter(&mut layouter),
+        )
+        .frameless()
+        .desired_width(content_w),
     )
 }
 
@@ -384,14 +386,18 @@ pub fn draw_tab_strip_with_focus_look(
     let mut x = data.x_range.min + pad_l;
     for (i, label) in data.labels.iter().enumerate() {
         let on = i == data.active;
-        let text_w = ui.fonts(|f| {
+        let text_w = ui.fonts_mut(|f| {
             f.layout_no_wrap((*label).to_string(), font.clone(), th.text_primary().into())
                 .size()
                 .x
         });
         let w = text_w + pad_x * 2.0;
         let rect = egui::Rect::from_min_size(egui::pos2(x, top), egui::vec2(w, tab_h));
-        let resp = ui.interact(rect, ui.id().with((i, "rt_tab")), egui::Sense::click());
+        let resp = ui.interact(
+            rect,
+            ui.scope_id().with((i, "rt_tab")),
+            egui::Sense::click(),
+        );
         if resp.hovered() && !on {
             ui.painter()
                 .rect_filled(rect, 0.0, th.hover_overlay.to_egui_premultiplied());
@@ -713,7 +719,7 @@ pub fn draw_protocol_filter_body(
         egui::ScrollArea::vertical()
             .max_height(max_h)
             .min_scrolled_height(max_h)
-            .drag_to_scroll(false)
+            .scroll_source(tasty_egui_theme::NO_DRAG_SCROLL)
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = th.spacing_sm.value();
                 if items.is_empty() {

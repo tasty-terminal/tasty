@@ -72,24 +72,6 @@ fn every_copy_is_taken_and_the_last_text_wins() {
     ));
 }
 
-#[test]
-fn the_deprecated_copied_text_is_taken_too() {
-    let mut output = egui::PlatformOutput::default();
-    // reason: egui-winit still applies this field, so it must not reach egui-winit either.
-    #[allow(deprecated)]
-    {
-        output.copied_text = "legacy".into();
-    }
-    let (output, copied) = take_copied_text(output);
-    assert_eq!(copied.as_deref(), Some("legacy"));
-    // reason: as above.
-    #[allow(deprecated)]
-    let left = output.copied_text.is_empty();
-    assert!(left);
-    let (_, none) = take_copied_text(egui::PlatformOutput::default());
-    assert_eq!(none, None);
-}
-
 /// Given egui output with a copy, When it is applied on any OS, Then the copy leaves the output
 /// (egui-winit never writes it) and waits for the window's owner; a later frame without copies
 /// keeps it and a newer copy replaces it.
@@ -147,7 +129,7 @@ fn cut_output(before: &str, after: &str, copied: &str) -> egui::PlatformOutput {
         .commands
         .push(egui::OutputCommand::CopyText(copied.into()));
     output.events.push(egui::output::OutputEvent::ValueChanged(
-        egui::WidgetInfo::text_edit(true, before, after),
+        egui::WidgetInfo::text_edit(true, before, after, ""),
     ));
     output
 }

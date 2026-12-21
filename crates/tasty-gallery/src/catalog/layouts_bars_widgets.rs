@@ -521,7 +521,7 @@ pub(crate) fn drop_frame(
             }
         };
         if let Some(anchor) = anchor {
-            let key = egui::Id::new(("gallery.bars.drop_menu", scope));
+            let key = egui::Id::unique(("gallery.bars.drop_menu", scope));
             // 정본처럼 메뉴는 항목에서 창 끝까지만 쓴다. 모자라면 행이 스크롤한다.
             let free = match side {
                 BaySide::Top => room.bottom() - anchor.bottom(),

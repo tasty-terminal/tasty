@@ -1,5 +1,6 @@
 //! View 밖 창(첫 실행 셸 설정, 부팅 오류)이 이벤트마다 할 일을 정한다. 이 창들은
-//! dirty 표시와 렌더 예약을 받지 않으므로, 다시 그리기와 surface 재구성을 여기서 정한다.
+//! dirty 표시와 렌더 예약을 받지 않으므로, 다시 그리기와 surface 재구성, 표면의 다음 시도
+//! 시각에 깨우는 일을 여기서 정한다.
 
 use winit::event::WindowEvent;
 
@@ -27,12 +28,19 @@ pub(crate) fn offview_event_effect(event: &WindowEvent, egui_repaint: bool) -> O
     }
 }
 
-/// surface가 창과 어긋나 생긴 렌더 오류면 surface를 다시 구성하고 다음 프레임을 그린다.
-pub(crate) fn render_error_reconfigures(error: &wgpu::SurfaceError) -> bool {
-    matches!(
-        error,
-        wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated
-    )
+impl crate::App {
+    /// View 밖 창의 표면이 다음 시도 시각에 이르렀으면 다시 그리게 하고, 가장 이른 다음 시각을 돌려준다.
+    /// 이 창들은 그 시각 전에는 그리지 않으므로 이 깨움이 다음 시도를 낸다.
+    pub(crate) fn drive_offview_surface_wakes(
+        &mut self,
+        now: std::time::Instant,
+    ) -> Option<std::time::Instant> {
+        [&mut self.shell_setup_gpu, &mut self.boot_error_gpu]
+            .into_iter()
+            .flatten()
+            .filter_map(|gpu| gpu.drive_surface_wake(now))
+            .min()
+    }
 }
 
 #[cfg(test)]
@@ -64,13 +72,5 @@ mod tests {
         let effect = offview_event_effect(&WindowEvent::CloseRequested, false);
         assert!(effect.exit);
         assert!(!effect.redraw);
-    }
-
-    #[test]
-    fn outdated_and_lost_surfaces_are_reconfigured() {
-        assert!(render_error_reconfigures(&wgpu::SurfaceError::Outdated));
-        assert!(render_error_reconfigures(&wgpu::SurfaceError::Lost));
-        assert!(!render_error_reconfigures(&wgpu::SurfaceError::Timeout));
-        assert!(!render_error_reconfigures(&wgpu::SurfaceError::OutOfMemory));
     }
 }

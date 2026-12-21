@@ -446,8 +446,17 @@ impl super::App {
         window: WindowId,
         frame: crate::gpu::PreparedFrame,
     ) -> bool {
-        self.with_native_view(window, |main| main.submit_gpu_frame(frame))
-            .unwrap_or(false)
+        let mut frame = Some(frame);
+        let shown = self.with_native_view(window, |main| {
+            frame
+                .take()
+                .is_some_and(|frame| main.submit_gpu_frame(frame))
+        });
+        // 준비한 뒤 창이 사라졌다.
+        if let Some(frame) = frame {
+            frame.discard();
+        }
+        shown.unwrap_or(false)
     }
 
     pub(super) fn with_native_view<R>(

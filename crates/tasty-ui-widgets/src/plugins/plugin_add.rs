@@ -275,7 +275,7 @@ fn homepage_link(ui: &mut egui::Ui, theme: &Theme, url: &str) -> egui::Response 
         job.wrap.max_width = max_width;
         job.wrap.max_rows = 1;
         job.wrap.break_anywhere = true;
-        ctx.fonts(|f| f.layout_job(job))
+        ctx.fonts_mut(|f| f.layout_job(job))
     };
     let probe = layout(egui::Color32::PLACEHOLDER);
     let (rect, resp) = ui.allocate_exact_size(probe.size(), egui::Sense::click());
@@ -949,31 +949,34 @@ mod tests {
         for theme in [tasty_themes::mocha_fallback(), latte()] {
             let strong = theme.border_strong().to_egui();
             assert_ne!(strong, theme.border_default().to_egui());
-            let ctx = egui::Context::default();
+            let ctx = tasty_egui_theme::new_context();
             let mut shapes = Vec::new();
             for _ in 0..2 {
-                let out = ctx.run(egui::RawInput::default(), |ctx| {
-                    egui::CentralPanel::default().show(ctx, |ui| {
-                        plugin_manifest_card(
-                            ui,
-                            &theme,
-                            &PluginManifestCardView {
-                                name: "Git helper",
-                                version: "1.0.0",
-                                id: "com.a.b",
-                                authors: &[],
-                                description: "",
-                                surface_kinds_label: "Surface kinds",
-                                surface_kinds: &[],
-                                source_label: "Source",
-                                source: "/tmp/p",
-                                homepage_label: "Homepage",
-                                homepage: "",
-                                none: "None",
-                            },
-                        );
+                let mut out = ctx.run_pass(egui::RawInput::default(), |ctx| {
+                    ctx.root_ui(|root_ui| {
+                        egui::CentralPanel::default().show(root_ui, |ui| {
+                            plugin_manifest_card(
+                                ui,
+                                &theme,
+                                &PluginManifestCardView {
+                                    name: "Git helper",
+                                    version: "1.0.0",
+                                    id: "com.a.b",
+                                    authors: &[],
+                                    description: "",
+                                    surface_kinds_label: "Surface kinds",
+                                    surface_kinds: &[],
+                                    source_label: "Source",
+                                    source: "/tmp/p",
+                                    homepage_label: "Homepage",
+                                    homepage: "",
+                                    none: "None",
+                                },
+                            );
+                        })
                     });
                 });
+                out.textures_delta.clear();
                 shapes.clear();
                 out.shapes
                     .iter()

@@ -91,8 +91,7 @@ fn truncated_label(ui: &mut egui::Ui, text: egui::RichText) -> ElidedLabel {
     // egui 0.31 `Label::ui` 가 초점·강조 때 긋는 밑줄 굵기 그대로다. 새로 정한 값이 아니다.
     const EGUI_LABEL_UNDERLINE: f32 = 1.0;
     let (pos, galley, response) = egui::Label::new(text).truncate().layout_in_ui(ui);
-    let info =
-        || egui::WidgetInfo::labeled(egui::WidgetType::Label, ui.is_enabled(), galley.text());
+    let info = || egui::WidgetInfo::labeled(egui::Role::Label, ui.is_enabled(), galley.text());
     response.widget_info(info);
     let full = galley.elided.then(|| galley.text().to_owned());
     if ui.is_rect_visible(response.rect) {
@@ -223,35 +222,39 @@ mod favorite_row_tests {
     /// 행 폭 `width` 안에서 주소 다음 자리부터 상세와 상태를 그리고 (행, 상세, 상태) 사각형을 돌려준다.
     fn draw(detail: &str, width: f32) -> (egui::Rect, egui::Rect, egui::Rect) {
         let theme = theme(1.0);
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut out = None;
         for _ in 0..2 {
-            drop(ctx.run(egui::RawInput::default(), |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
-                    ui.allocate_ui_with_layout(
-                        egui::vec2(width, theme.port_favorites_row_height().value()),
-                        egui::Layout::left_to_right(egui::Align::Center),
-                        |ui| {
-                            ui.spacing_mut().item_spacing.x = 0.0;
-                            let row_left = ui.cursor().left();
-                            let (d, s) = ports_favorite_detail_and_state(
-                                ui,
-                                &theme,
-                                detail,
-                                StatusKind::Running,
-                                "LISTEN",
-                                false,
-                                true,
-                            );
-                            let row = egui::Rect::from_x_y_ranges(
-                                row_left..=row_left + width,
-                                d.response.rect.y_range(),
-                            );
-                            out = Some((row, d.response.rect, s.rect));
-                        },
-                    );
+            ctx.run_pass(egui::RawInput::default(), |ctx| {
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| {
+                        ui.allocate_ui_with_layout(
+                            egui::vec2(width, theme.port_favorites_row_height().value()),
+                            egui::Layout::left_to_right(egui::Align::Center),
+                            |ui| {
+                                ui.spacing_mut().item_spacing.x = 0.0;
+                                let row_left = ui.cursor().left();
+                                let (d, s) = ports_favorite_detail_and_state(
+                                    ui,
+                                    &theme,
+                                    detail,
+                                    StatusKind::Running,
+                                    "LISTEN",
+                                    false,
+                                    true,
+                                );
+                                let row = egui::Rect::from_x_y_ranges(
+                                    row_left..=row_left + width,
+                                    d.response.rect.y_range(),
+                                );
+                                out = Some((row, d.response.rect, s.rect));
+                            },
+                        );
+                    })
                 });
-            }));
+            })
+            .textures_delta
+            .clear();
         }
         out.expect("drawn")
     }
@@ -291,31 +294,34 @@ mod favorite_row_tests {
     fn painted_long_detail(width: f32) -> (f32, f32) {
         let theme = theme(1.0);
         let detail = "node · 48213 · a workspace name long enough to run past the state column";
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut row_right = 0.0;
         let mut text_right = None;
         for _ in 0..2 {
-            let out = ctx.run(egui::RawInput::default(), |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
-                    ui.allocate_ui_with_layout(
-                        egui::vec2(width, theme.port_favorites_row_height().value()),
-                        egui::Layout::left_to_right(egui::Align::Center),
-                        |ui| {
-                            ui.spacing_mut().item_spacing.x = 0.0;
-                            row_right = ui.cursor().left() + width;
-                            ports_favorite_detail_and_state(
-                                ui,
-                                &theme,
-                                detail,
-                                StatusKind::Running,
-                                "LISTEN",
-                                false,
-                                true,
-                            );
-                        },
-                    );
+            let mut out = ctx.run_pass(egui::RawInput::default(), |ctx| {
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| {
+                        ui.allocate_ui_with_layout(
+                            egui::vec2(width, theme.port_favorites_row_height().value()),
+                            egui::Layout::left_to_right(egui::Align::Center),
+                            |ui| {
+                                ui.spacing_mut().item_spacing.x = 0.0;
+                                row_right = ui.cursor().left() + width;
+                                ports_favorite_detail_and_state(
+                                    ui,
+                                    &theme,
+                                    detail,
+                                    StatusKind::Running,
+                                    "LISTEN",
+                                    false,
+                                    true,
+                                );
+                            },
+                        );
+                    })
                 });
             });
+            out.textures_delta.clear();
             text_right = out.shapes.iter().find_map(|c| match &c.shape {
                 egui::Shape::Text(t) if t.galley.job.text.starts_with("node") => {
                     Some(t.pos.x + t.galley.rect.width())
@@ -361,7 +367,7 @@ mod elided_label_tests {
     /// (잘렸을 때의 전체 글자, tooltip 이 그려졌는가).
     fn hover_cell(name: &str, width: f32, attach: bool) -> (Option<String>, bool) {
         let theme = Theme::with_colors_and_zoom(tasty_themes::mocha_fallback_colors(), false, 1.0);
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut time = 0.0;
         // 한 프레임을 그리고 (이름 글자 도형 수, 이름 칸 영역, 잘렸을 때의 전체 글자)를 돌려준다.
         let mut frame = |events: Vec<egui::Event>| {
@@ -372,17 +378,20 @@ mod elided_label_tests {
                 ..Default::default()
             };
             let mut cell = (egui::Rect::NOTHING, None);
-            let out = ctx.run(input, |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
-                    ui.allocate_ui(egui::vec2(width, 40.0), |ui| {
-                        let (label, _) = ports_process_cell(ui, &theme, name, Some("42"));
-                        cell = (label.response.rect, label.full.clone());
-                        if attach {
-                            label.on_elided(egui::Response::on_hover_text);
-                        }
-                    });
+            let mut out = ctx.run_pass(input, |ctx| {
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| {
+                        ui.allocate_ui(egui::vec2(width, 40.0), |ui| {
+                            let (label, _) = ports_process_cell(ui, &theme, name, Some("42"));
+                            cell = (label.response.rect, label.full.clone());
+                            if attach {
+                                label.on_elided(egui::Response::on_hover_text);
+                            }
+                        });
+                    })
                 });
             });
+            out.textures_delta.clear();
             let texts = out
                 .shapes
                 .iter()

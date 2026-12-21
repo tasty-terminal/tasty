@@ -169,12 +169,14 @@ fn view_banner_begins_inside_the_scaled_work_area_below_the_top_bar() {
     state
         .banners
         .push(BannerState::persistent(id, BannerScope::View));
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let layout = crate::adapters::ui::LayoutContext::window_only();
     for _ in 0..2 {
-        let _frame = ctx.run(egui::RawInput::default(), |ctx| {
+        ctx.run_pass(egui::RawInput::default(), |ctx| {
             draw_overlays(ctx, &mut state, &engine.read(), &layout, work, scale)
-        });
+        })
+        .textures_delta
+        .clear();
     }
     let card = state
         .banners

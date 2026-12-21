@@ -118,6 +118,7 @@ pub(crate) fn overlay_config(
         present_mode: super::pick_present_mode(&caps.present_modes),
         alpha_mode: pick_overlay_alpha(&caps.alpha_modes),
         view_formats: vec![],
+        color_space: wgpu::SurfaceColorSpace::Auto,
         desired_maximum_frame_latency: main.desired_maximum_frame_latency,
     })
 }
@@ -304,6 +305,7 @@ pub(crate) mod fake {
             present_mode: wgpu::PresentMode::Fifo,
             alpha_mode: alpha,
             view_formats: vec![],
+            color_space: wgpu::SurfaceColorSpace::Auto,
             desired_maximum_frame_latency: 2,
         }
     }
@@ -387,6 +389,7 @@ mod tests {
     ) -> wgpu::SurfaceCapabilities {
         wgpu::SurfaceCapabilities {
             formats,
+            format_capabilities: Vec::new(),
             present_modes: present,
             alpha_modes: vec![A::Opaque],
             usages: wgpu::TextureUsages::RENDER_ATTACHMENT,

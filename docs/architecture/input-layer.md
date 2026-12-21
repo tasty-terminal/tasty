@@ -116,7 +116,7 @@ egui 패스(`src/adapters/ui/draw.rs`)가 프레임 N에서 이 열기 요청을
 
 ### (a) `Order` — 5단 고정 tier
 
-egui 는 `egui::Order` enum(`Background` / `Middle` / `Foreground` / `Tooltip` / `Debug`, egui 0.31.1 `layers.rs`)으로 그리기 순서를 5단으로 고정한다 — **enum 선언 순서 그대로**, 매 프레임 무조건 그 순서로 그린다. tasty의 Popup·Modifier-hint·Banner·탭바·상태바는 `Order::Foreground` 안에 있다. 이들의 상대 순서는 `Order`만으로 정할 수 없다. 사이드바와 상단바·하단바는 배경 층(Background)에 직접 만든 루트 UI다. Divider/Terminal(6/7)은 다른 tier(`Middle` 이하)라 애초에 범위 밖이다.
+egui 는 `egui::Order` enum(`Background` / `Middle` / `Foreground` / `Tooltip` / `Debug`, egui 0.37.0 `layers.rs`)으로 그리기 순서를 5단으로 고정한다 — **enum 선언 순서 그대로**, 매 프레임 무조건 그 순서로 그린다. tasty의 Popup·Modifier-hint·Banner·탭바·상태바는 `Order::Foreground` 안에 있다. 이들의 상대 순서는 `Order`만으로 정할 수 없다. 사이드바와 상단바·하단바는 배경 층(Background)에 직접 만든 루트 UI다. Divider/Terminal(6/7)은 다른 tier(`Middle` 이하)라 애초에 범위 밖이다.
 
 ### (b) 같은 tier 안의 순서 — `Areas::order` + `move_to_top`
 

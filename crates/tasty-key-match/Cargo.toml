@@ -8,8 +8,9 @@ description = "Matching a keybinding string against a real key event. The rule i
 [dependencies]
 tasty-settings = { path = "../tasty-settings" }
 winit = "0.30"
-# egui 판정(`any_binding_pressed_egui`)만 이 뒤에 있다 — headless 소비자는 안 켠다.
-egui = { version = "0.31", optional = true }
+# 이 뒤에는 두 가지가 있다. egui 입력의 키 판정(`any_binding_pressed_egui`)과, egui-winit 0.37이
+# 만든 egui 이벤트를 0.31 모양으로 되돌리는 정리(`egui_events`)다. headless 소비자는 안 켠다.
+egui = { version = "0.37", features = ["default_fonts", "monochrome_emoji_fonts"], optional = true }
 
 [features]
 egui-input = ["dep:egui"]

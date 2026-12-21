@@ -30,7 +30,7 @@ fn frame(
     events: Vec<egui::Event>,
 ) -> HtmlAddressOutput {
     let mut result = None;
-    drop(ctx.run(
+    ctx.run_pass(
         egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
@@ -40,18 +40,22 @@ fn frame(
             ..Default::default()
         },
         |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                result = Some(html_address_bar(
-                    ui,
-                    &tasty_themes::mocha_fallback(),
-                    egui::Id::new("address"),
-                    LogicalPx(width),
-                    state,
-                    view,
-                ));
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    result = Some(html_address_bar(
+                        ui,
+                        &tasty_themes::mocha_fallback(),
+                        egui::Id::unique("address"),
+                        LogicalPx(width),
+                        state,
+                        view,
+                    ));
+                })
             });
         },
-    ));
+    )
+    .textures_delta
+    .clear();
     result.unwrap()
 }
 fn key(key: egui::Key) -> egui::Event {
@@ -99,7 +103,7 @@ fn click(
 }
 #[test]
 fn geometry_threshold_field_floor_and_error_row() {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut s = HtmlAddressState::default();
     let v = view();
     for (width, forward) in [(440.0, true), (439.0, false), (150.0, false)] {
@@ -122,7 +126,7 @@ fn geometry_threshold_field_floor_and_error_row() {
 }
 #[test]
 fn agent_commit_preserves_draft_then_escape_uses_latest_commit() {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut s = HtmlAddressState::default();
     let mut v = view();
     v.focus = true;
@@ -148,7 +152,7 @@ fn agent_commit_preserves_draft_then_escape_uses_latest_commit() {
 }
 #[test]
 fn rejected_enter_keeps_input_and_focus_then_typing_clears_error() {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut s = HtmlAddressState::default();
     let mut v = view();
     v.focus = true;
@@ -174,7 +178,7 @@ fn rejected_enter_keeps_input_and_focus_then_typing_clears_error() {
 }
 #[test]
 fn mirror_is_read_only_and_placeholder_has_no_band() {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut s = HtmlAddressState::default();
     let mut v = view();
     v.kind = HtmlAddressKind::Mirror;
@@ -198,7 +202,7 @@ fn mirror_is_read_only_and_placeholder_has_no_band() {
 }
 #[test]
 fn loading_reload_is_not_clickable() {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut s = HtmlAddressState::default();
     let mut v = view();
     v.loading = true;
@@ -213,7 +217,7 @@ fn loading_reload_is_not_clickable() {
 }
 #[test]
 fn failed_attempt_does_not_become_escape_revert_address() {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut s = HtmlAddressState::default();
     let mut v = view();
     v.address = "https://offline.example";
@@ -229,26 +233,29 @@ fn failed_attempt_does_not_become_escape_revert_address() {
 #[test]
 fn input_length_overrides_preserve_existing_defaults() {
     use std::cell::RefCell;
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let theme = tasty_themes::mocha_fallback();
     let widths = RefCell::new(Vec::new());
     let icon = |_: &mut egui::Ui, r: egui::Rect, _: egui::Color32| {
         widths.borrow_mut().push(r.width());
     };
-    let output = ctx.run(egui::RawInput::default(), |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| {
-            Input::new()
-                .mono(true)
-                .icon(&icon)
-                .show(ui, &theme, &mut "default-input".into());
-            Input::new()
-                .mono(true)
-                .font_size(theme.input_font_size())
-                .icon_size(theme.icon_glyph_size_sm)
-                .icon(&icon)
-                .show(ui, &theme, &mut "html-input".into());
+    let mut output = ctx.run_pass(egui::RawInput::default(), |ctx| {
+        ctx.root_ui(|root_ui| {
+            egui::CentralPanel::default().show(root_ui, |ui| {
+                Input::new()
+                    .mono(true)
+                    .icon(&icon)
+                    .show(ui, &theme, &mut "default-input".into());
+                Input::new()
+                    .mono(true)
+                    .font_size(theme.input_font_size())
+                    .icon_size(theme.icon_glyph_size_sm)
+                    .icon(&icon)
+                    .show(ui, &theme, &mut "html-input".into());
+            })
         });
     });
+    output.textures_delta.clear();
     assert_eq!(
         *widths.borrow(),
         vec![
@@ -289,10 +296,10 @@ fn address_ink(
     state: &mut HtmlAddressState,
     v: &HtmlAddressView<'_>,
 ) -> egui::Color32 {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut found = None;
     for _ in 0..2 {
-        let out = ctx.run(
+        let mut out = ctx.run_pass(
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
@@ -301,18 +308,21 @@ fn address_ink(
                 ..Default::default()
             },
             |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
-                    html_address_bar(
-                        ui,
-                        theme,
-                        egui::Id::new("address"),
-                        LogicalPx(800.0),
-                        state,
-                        v,
-                    );
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| {
+                        html_address_bar(
+                            ui,
+                            theme,
+                            egui::Id::unique("address"),
+                            LogicalPx(800.0),
+                            state,
+                            v,
+                        );
+                    })
                 });
             },
         );
+        out.textures_delta.clear();
         found = out.shapes.iter().find_map(|s| match &s.shape {
             egui::Shape::Text(t) if t.galley.text() == v.address => {
                 Some(t.override_text_color.unwrap_or(t.fallback_color))
@@ -361,12 +371,12 @@ fn a_long_mirror_address_copies_the_full_original_from_the_first_click() {
     v.kind = HtmlAddressKind::Mirror;
     v.address = address;
     v.committed_address = address;
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut s = HtmlAddressState::default();
     let out = frame(&ctx, &mut s, &v, 460.0, vec![]);
     let p = out.field_rect.unwrap().center();
     let copied = |events: Vec<egui::Event>, s: &mut HtmlAddressState| {
-        let output = ctx.run(
+        let mut output = ctx.run_pass(
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
@@ -376,18 +386,21 @@ fn a_long_mirror_address_copies_the_full_original_from_the_first_click() {
                 ..Default::default()
             },
             |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
-                    html_address_bar(
-                        ui,
-                        &tasty_themes::mocha_fallback(),
-                        egui::Id::new("address"),
-                        LogicalPx(460.0),
-                        s,
-                        &v,
-                    );
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| {
+                        html_address_bar(
+                            ui,
+                            &tasty_themes::mocha_fallback(),
+                            egui::Id::unique("address"),
+                            LogicalPx(460.0),
+                            s,
+                            &v,
+                        );
+                    })
                 });
             },
         );
+        output.textures_delta.clear();
         output
             .platform_output
             .commands
@@ -436,10 +449,10 @@ fn a_long_mirror_address_copies_the_full_original_from_the_first_click() {
 /// 키보드를 가지며 Enter·Space가 그 버튼을 누른다. 비활성 뒤로 버튼은 건너뛴다.
 #[test]
 fn tab_cycles_through_enabled_buttons_and_the_field() {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut s = HtmlAddressState::default();
     let mut v = view();
-    let field = html_address_field_id(egui::Id::new("address"));
+    let field = html_address_field_id(egui::Id::unique("address"));
     let focused = |ctx: &egui::Context| ctx.memory(|m| m.focused());
     let tab = |shift: bool| egui::Event::Key {
         key: egui::Key::Tab,
@@ -513,7 +526,7 @@ fn framed_with_neighbors(
     events: Vec<egui::Event>,
 ) -> HtmlAddressOutput {
     let mut result = None;
-    drop(ctx.run(
+    ctx.run_pass(
         egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
@@ -523,20 +536,24 @@ fn framed_with_neighbors(
             ..Default::default()
         },
         |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                drop(ui.button("above"));
-                result = Some(html_address_bar(
-                    ui,
-                    &tasty_themes::mocha_fallback(),
-                    egui::Id::new("address"),
-                    LogicalPx(460.0),
-                    state,
-                    view,
-                ));
-                drop(ui.button("below"));
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    drop(ui.button("above"));
+                    result = Some(html_address_bar(
+                        ui,
+                        &tasty_themes::mocha_fallback(),
+                        egui::Id::unique("address"),
+                        LogicalPx(460.0),
+                        state,
+                        view,
+                    ));
+                    drop(ui.button("below"));
+                })
             });
         },
-    ));
+    )
+    .textures_delta
+    .clear();
     result.unwrap()
 }
 fn with_mods(key: egui::Key, modifiers: egui::Modifiers) -> egui::Event {
@@ -552,11 +569,11 @@ fn with_mods(key: egui::Key, modifiers: egui::Modifiers) -> egui::Event {
 /// Ctrl·Alt·Cmd를 함께 누른 Tab은 띠를 돌지 않는다(macOS의 Ctrl은 command가 아니다).
 #[test]
 fn arrows_and_modified_tab_keep_focus_where_it_is() {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut s = HtmlAddressState::default();
     let mut v = view();
     v.can_back = true;
-    let field = html_address_field_id(egui::Id::new("address"));
+    let field = html_address_field_id(egui::Id::unique("address"));
     let focused = |ctx: &egui::Context| ctx.memory(|m| m.focused());
     v.focus = true;
     framed_with_neighbors(&ctx, &mut s, &v, vec![]);
@@ -596,11 +613,11 @@ fn arrows_and_modified_tab_keep_focus_where_it_is() {
 /// 미러는 버튼과 읽기 전용 주소 사이를 돌지만 주소로 돌아와도 편집 상태가 되지 않는다.
 #[test]
 fn mirror_cycles_without_editing() {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut s = HtmlAddressState::default();
     let mut v = view();
     v.kind = HtmlAddressKind::Mirror;
-    let field = html_address_field_id(egui::Id::new("address"));
+    let field = html_address_field_id(egui::Id::unique("address"));
     let out = frame(&ctx, &mut s, &v, 460.0, vec![]);
     click(&ctx, &mut s, &v, out.field_rect.unwrap().center());
     assert_eq!(ctx.memory(|m| m.focused()), Some(field));
@@ -628,7 +645,7 @@ fn marker(kind: HtmlRemoteMarkerKind) -> HtmlRemoteMarkerView<'static> {
 #[test]
 fn the_blocked_remote_marker_sits_at_the_field_end_and_clicks_without_editing() {
     let theme = tasty_themes::mocha_fallback();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut s = HtmlAddressState::default();
     let mut v = view();
     v.kind = HtmlAddressKind::Local;
@@ -654,7 +671,7 @@ fn the_blocked_remote_marker_sits_at_the_field_end_and_clicks_without_editing() 
 /// 표지에 간다. Input 상자가 여백 누름을 가로채지 않는다.
 #[test]
 fn a_press_just_outside_the_blocked_marker_reaches_it_while_editing() {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut s = HtmlAddressState::default();
     let mut v = view();
     v.kind = HtmlAddressKind::Local;
@@ -680,7 +697,7 @@ fn a_press_just_outside_the_blocked_marker_reaches_it_while_editing() {
 /// 허용 표지는 툴팁만 있어 클릭을 알리지 않는다. 표지가 없으면 칸도 없다.
 #[test]
 fn the_allowed_marker_does_not_click_and_no_marker_draws_no_cell() {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut s = HtmlAddressState::default();
     let mut v = view();
     v.remote_marker = Some(marker(HtmlRemoteMarkerKind::Allowed));
@@ -699,7 +716,7 @@ fn the_allowed_marker_does_not_click_and_no_marker_draws_no_cell() {
 /// mirror에서 건너뛴 파일 Tag와 함께 있으면 Tag 다음에 표지가 온다.
 #[test]
 fn the_skipped_tag_comes_before_the_remote_marker() {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut s = HtmlAddressState::default();
     let mut v = view();
     v.kind = HtmlAddressKind::Mirror;

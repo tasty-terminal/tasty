@@ -27,7 +27,7 @@
 use super::rust_sources;
 
 const ENTRIES: &[&str] = &[
-    "egui::popup_below_widget(",
+    "tasty_egui_theme::popup_below_widget(",
     "egui::popup::popup_above_or_below_widget(",
     "egui::ComboBox::from_id_salt(",
 ];
@@ -311,18 +311,21 @@ fn the_judge_tells_a_wrapped_popover_from_a_bare_one() {
     let bare = "let x = 1;\negui::ComboBox::from_id_salt(\"a\").show_ui(ui, |ui| {});";
     assert_eq!(judge(bare), (vec![2], 1));
     // 래퍼 클로저 안이라도 앞에 다른 문장이 있으면 진입 호출이 래퍼의 첫 식이 아니다.
-    let later = "with_popover_frame(ui, th, |ui| {\n    let y = 2;\n    egui::popup_below_widget(ui, id, &r, c, |ui| {});\n});";
+    let later = "with_popover_frame(ui, th, |ui| {\n    let y = 2;\n    tasty_egui_theme::popup_below_widget(ui, id, &r, c, |ui| {});\n});";
     assert_eq!(judge(later), (vec![3], 1));
     // 다른 함수의 `|ui| {` 클로저는 래퍼로 치지 않는다.
     let other = "with_popover_frame(ui, th, |ui| {});\nui.horizontal(|ui| {\n    egui::popup::popup_above_or_below_widget(ui, id, &r, a, b, |ui| {});\n});";
     assert_eq!(judge(other), (vec![3], 1));
     // 둘레를 받는 래퍼도 래퍼다. 이름만 비슷한 다른 함수는 래퍼가 아니다.
-    let ring = "tasty_egui_theme::with_popover_frame_ring(ui, th, egui::Margin::ZERO, |ui| {\n    egui::popup_below_widget(ui, id, &r, c, |ui| {});\n});";
+    let ring = "tasty_egui_theme::with_popover_frame_ring(ui, th, egui::Margin::ZERO, |ui| {\n    tasty_egui_theme::popup_below_widget(ui, id, &r, c, |ui| {});\n});";
     assert_eq!(judge(ring), (vec![], 1));
-    let lookalike = "with_popover_frame_like(ui, th, |ui| {\n    egui::popup_below_widget(ui, id, &r, c, |ui| {});\n});";
+    let lookalike = "with_popover_frame_like(ui, th, |ui| {\n    tasty_egui_theme::popup_below_widget(ui, id, &r, c, |ui| {});\n});";
     assert_eq!(judge(lookalike), (vec![2], 1));
     // 주석 안의 진입 문자열은 세지 않는다.
-    assert_eq!(judge("// egui::popup_below_widget(\n"), (vec![], 0));
+    assert_eq!(
+        judge("// tasty_egui_theme::popup_below_widget(\n"),
+        (vec![], 0)
+    );
 }
 
 #[test]

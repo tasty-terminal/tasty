@@ -91,53 +91,56 @@ pub(super) fn draw_attention_tab(
         ui_state.attention_selected = items.first().map(AttentionEntry::key);
     }
 
-    egui::SidePanel::left("plugins_attention_list")
-        .exact_width(th.plugins_attention_list_width().value())
-        .resizable(false)
-        .frame(super::list::list_panel_frame(ctx))
-        .show(ctx, |ui| {
-            vspace(ui, th.spacing_sm);
-            if items.is_empty() {
-                return; // 빈 상태는 CentralPanel 에서 안내.
-            }
-            egui::ScrollArea::vertical()
-                .drag_to_scroll(false)
-                .show(ui, |ui| {
-                    for entry in items {
-                        let selected = ui_state.attention_selected.as_ref() == Some(&entry.key());
-                        let color = sev_color(&th, entry.kind);
-                        // 행 높이는 아바타에서 나온다 — 디자인 행이 `padding: space-sm`
-                        // 위아래에 32px 아바타가 앉는 flex 행이다.
-                        let row_h = PLUGIN_LIST_ROW_HEIGHT.value();
-                        let (rect, resp) = ui.allocate_exact_size(
-                            egui::vec2(ui.available_width(), row_h),
-                            egui::Sense::click(),
-                        );
-                        let (label_key, _) = reason_text(entry.kind);
-                        paint_plugin_attention_row(
-                            ui.painter(),
-                            &th,
-                            rect,
-                            &PluginAttentionRowView {
-                                name: &entry.name,
-                                label: t(label_key),
-                                selected,
-                                hovered: resp.hovered(),
-                                severity: color,
-                                label_ink: sev_ink(&th, entry.kind),
-                            },
-                        );
-                        // 지우는 중에는 취소 경로가 없어 선택을 옮기지 않는다.
-                        if resp.clicked() && ui_state.removing_folder.is_none() {
-                            ui_state.cancel_remove_confirm();
-                            ui_state.attention_selected = Some(entry.key());
+    ctx.root_ui(|root_ui| {
+        egui::Panel::left("plugins_attention_list")
+            .exact_size(th.plugins_attention_list_width().value())
+            .resizable(false)
+            .frame(super::list::list_panel_frame(ctx))
+            .show(root_ui, |ui| {
+                vspace(ui, th.spacing_sm);
+                if items.is_empty() {
+                    return; // 빈 상태는 CentralPanel 에서 안내.
+                }
+                egui::ScrollArea::vertical()
+                    .scroll_source(tasty_egui_theme::NO_DRAG_SCROLL)
+                    .show(ui, |ui| {
+                        for entry in items {
+                            let selected =
+                                ui_state.attention_selected.as_ref() == Some(&entry.key());
+                            let color = sev_color(&th, entry.kind);
+                            // 행 높이는 아바타에서 나온다 — 디자인 행이 `padding: space-sm`
+                            // 위아래에 32px 아바타가 앉는 flex 행이다.
+                            let row_h = PLUGIN_LIST_ROW_HEIGHT.value();
+                            let (rect, resp) = ui.allocate_exact_size(
+                                egui::vec2(ui.available_width(), row_h),
+                                egui::Sense::click(),
+                            );
+                            let (label_key, _) = reason_text(entry.kind);
+                            paint_plugin_attention_row(
+                                ui.painter(),
+                                &th,
+                                rect,
+                                &PluginAttentionRowView {
+                                    name: &entry.name,
+                                    label: t(label_key),
+                                    selected,
+                                    hovered: resp.hovered(),
+                                    severity: color,
+                                    label_ink: sev_ink(&th, entry.kind),
+                                },
+                            );
+                            // 지우는 중에는 취소 경로가 없어 선택을 옮기지 않는다.
+                            if resp.clicked() && ui_state.removing_folder.is_none() {
+                                ui_state.cancel_remove_confirm();
+                                ui_state.attention_selected = Some(entry.key());
+                            }
+                            // 행 사이는 정본 `plugins-list-row-gap` 이다. 세로 item_spacing 이 이미 들어가므로
+                            // 그 나머지만 더한다.
+                            vspace(ui, super::list::list_row_gap_rest(ui, &th));
                         }
-                        // 행 사이는 정본 `plugins-list-row-gap` 이다. 세로 item_spacing 이 이미 들어가므로
-                        // 그 나머지만 더한다.
-                        vspace(ui, super::list::list_row_gap_rest(ui, &th));
-                    }
-                });
-        });
+                    });
+            })
+    });
 
     let selected = ui_state
         .attention_selected
@@ -145,13 +148,15 @@ pub(super) fn draw_attention_tab(
         .and_then(|key| items.iter().find(|e| &e.key() == key))
         .cloned();
     let Some(entry) = selected else {
-        egui::CentralPanel::default().show(ctx, |ui| {
-            if items.is_empty() {
-                draw_empty_state(ui, &th);
-            } else {
-                vspace(ui, th.spacing_xl);
-                ui.label(t("plugins.none_selected"));
-            }
+        ctx.root_ui(|root_ui| {
+            egui::CentralPanel::default().show(root_ui, |ui| {
+                if items.is_empty() {
+                    draw_empty_state(ui, &th);
+                } else {
+                    vspace(ui, th.spacing_xl);
+                    ui.label(t("plugins.none_selected"));
+                }
+            })
         });
         return;
     };
@@ -198,7 +203,7 @@ pub(super) fn draw_attention_tab(
         confirming: confirming_files,
         busy: ui_state.add_in_flight,
     };
-    let panel_frame = egui::Frame::central_panel(&ctx.style());
+    let panel_frame = egui::Frame::central_panel(&ctx.global_style());
     let margin = panel_frame.inner_margin;
     let confirming = entry.folder.is_some() && ui_state.confirm_remove_folder == entry.folder;
     let removing = confirming && ui_state.removing_folder == entry.folder;
@@ -214,59 +219,61 @@ pub(super) fn draw_attention_tab(
         busy: removing.then(|| t("plugins.attn_removing")),
         wrap: true,
     });
-    egui::CentralPanel::default()
-        .frame(panel_frame.inner_margin(egui::Margin::ZERO))
-        .show(ctx, |ui| {
-            let full = ui.max_rect();
-            // 확인 바는 글에 따라 커지고 좁으면 줄이 나뉜다. 본문은 그 높이를 뺀 나머지다.
-            let bar_h = match &confirm_view {
-                Some(view) => plugin_uninstall_confirm_bar_height(ui, &th, view, full.width()),
-                None if recovery => recovery_bar.height(&th),
-                None => plugin_detail_bar_height(&th),
-            };
-            let split = full.max.y - bar_h;
-            let body_rect = egui::Rect::from_min_max(
-                full.min + egui::vec2(margin.leftf(), margin.topf()),
-                egui::pos2(full.max.x - margin.rightf(), split),
-            );
-            let mut body = ui.new_child(
-                egui::UiBuilder::new()
-                    .max_rect(body_rect)
-                    .layout(egui::Layout::top_down(egui::Align::Min)),
-            );
-            draw_detail(&mut body, &th, &entry, actions);
+    ctx.root_ui(|root_ui| {
+        egui::CentralPanel::default()
+            .frame(panel_frame.inner_margin(egui::Margin::ZERO))
+            .show(root_ui, |ui| {
+                let full = ui.max_rect();
+                // 확인 바는 글에 따라 커지고 좁으면 줄이 나뉜다. 본문은 그 높이를 뺀 나머지다.
+                let bar_h = match &confirm_view {
+                    Some(view) => plugin_uninstall_confirm_bar_height(ui, &th, view, full.width()),
+                    None if recovery => recovery_bar.height(&th),
+                    None => plugin_detail_bar_height(&th),
+                };
+                let split = full.max.y - bar_h;
+                let body_rect = egui::Rect::from_min_max(
+                    full.min + egui::vec2(margin.leftf(), margin.topf()),
+                    egui::pos2(full.max.x - margin.rightf(), split),
+                );
+                let mut body = ui.new_child(
+                    egui::UiBuilder::new()
+                        .max_rect(body_rect)
+                        .layout(egui::Layout::top_down(egui::Align::Min)),
+                );
+                draw_detail(&mut body, &th, &entry, actions);
 
-            let mut bar_ui = ui.new_child(egui::UiBuilder::new().max_rect(
-                egui::Rect::from_min_max(egui::pos2(full.min.x, split), full.max),
-            ));
-            if recovery {
-                use tasty_ui_widgets::PluginRecoveryClick;
-                match recovery_bar.show(&mut bar_ui, &th) {
-                    PluginRecoveryClick::Secondary if confirming_files => {
-                        ui_state.approve_current = None
+                let mut bar_ui = ui.new_child(egui::UiBuilder::new().max_rect(
+                    egui::Rect::from_min_max(egui::pos2(full.min.x, split), full.max),
+                ));
+                if recovery {
+                    use tasty_ui_widgets::PluginRecoveryClick;
+                    match recovery_bar.show(&mut bar_ui, &th) {
+                        PluginRecoveryClick::Secondary if confirming_files => {
+                            ui_state.approve_current = None
+                        }
+                        PluginRecoveryClick::Secondary => {
+                            ui_state.approve_current =
+                                Some((entry.id.clone(), entry.manifest_sha256.clone()))
+                        }
+                        PluginRecoveryClick::Primary if confirming_files => {
+                            ui_state.add_in_flight = true;
+                            actions.push(PluginsAction::RegisterUnverified {
+                                id: entry.id.clone(),
+                                manifest_sha256: entry.manifest_sha256.clone(),
+                            });
+                        }
+                        PluginRecoveryClick::Primary => {
+                            super::add::begin_reinstall(ui_state, snapshot, &entry)
+                        }
+                        PluginRecoveryClick::None => {}
                     }
-                    PluginRecoveryClick::Secondary => {
-                        ui_state.approve_current =
-                            Some((entry.id.clone(), entry.manifest_sha256.clone()))
-                    }
-                    PluginRecoveryClick::Primary if confirming_files => {
-                        ui_state.add_in_flight = true;
-                        actions.push(PluginsAction::RegisterUnverified {
-                            id: entry.id.clone(),
-                            manifest_sha256: entry.manifest_sha256.clone(),
-                        });
-                    }
-                    PluginRecoveryClick::Primary => {
-                        super::add::begin_reinstall(ui_state, snapshot, &entry)
-                    }
-                    PluginRecoveryClick::None => {}
+                } else if let Some(view) = &confirm_view {
+                    draw_remove_confirm(&mut bar_ui, &th, view, ui_state, actions);
+                } else {
+                    draw_action_bar(&mut bar_ui, &th, &entry, ui_state, actions);
                 }
-            } else if let Some(view) = &confirm_view {
-                draw_remove_confirm(&mut bar_ui, &th, view, ui_state, actions);
-            } else {
-                draw_action_bar(&mut bar_ui, &th, &entry, ui_state, actions);
-            }
-        });
+            })
+    });
 }
 
 /// 예약 id 폴더의 제거 확인 바. 바의 내용을 그 자리에서 바꾼다.
@@ -318,7 +325,7 @@ fn draw_detail(
     vspace(ui, th.spacing_sm);
     egui::ScrollArea::vertical()
         .auto_shrink([false, false])
-        .drag_to_scroll(false)
+        .scroll_source(tasty_egui_theme::NO_DRAG_SCROLL)
         .show(ui, |ui| {
             // 디자인은 정체 블록 · 설명 · 배너 · 사유 detail 을 `space-lg` 간격으로 쌓는다. 블록 안의
             // 줄 간격은 원래 값을 쓰도록 블록마다 되돌린다.

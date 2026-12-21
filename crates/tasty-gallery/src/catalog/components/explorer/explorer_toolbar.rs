@@ -219,7 +219,11 @@ pub(in super::super) fn seg_toggle(
             egui::pos2(sx, rect.center().y - seg_h / 2.0),
             egui::vec2(seg_w, seg_h),
         );
-        let resp = ui.interact(seg_rect, ui.id().with(("gal_seg", i)), egui::Sense::click());
+        let resp = ui.interact(
+            seg_rect,
+            ui.scope_id().with(("gal_seg", i)),
+            egui::Sense::click(),
+        );
         let active = i == selected;
         if active {
             ui.painter().rect_filled(

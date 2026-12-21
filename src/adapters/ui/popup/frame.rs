@@ -297,7 +297,7 @@ pub(crate) fn draw_popup_layer(
     state.popup_layers = draw_result.layers;
     state.popup_paint.host.boxes = draw_result.hit_rects;
     state.popup_paint.host_outline_scopes =
-        crate::adapters::ui::notices::restore_notice::outline_scopes(&popups, ctx.screen_rect());
+        crate::adapters::ui::notices::restore_notice::outline_scopes(&popups, ctx.viewport_rect());
     // 대상 목록은 host 팝업이 먼저 채우고 plugin 팝업·드롭다운이 뒤에 더한다.
     state
         .webview_overlay
@@ -350,7 +350,7 @@ mod on_close_drain_tests {
     use std::sync::atomic::{AtomicU32, Ordering};
 
     fn ctx() -> egui::Context {
-        egui::Context::default()
+        tasty_egui_theme::new_context()
     }
 
     /// 실제 정의 목록 대신 테스트용 조회 함수를 넣어 닫기 반복·상한을 검사한다.

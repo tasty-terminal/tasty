@@ -31,17 +31,17 @@ pub fn graph_base_picker<'a>(
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
             .selected_text(selected.map_or_else(|| labels.base.to_owned(), |s| format!("#{s}")))
             .show_ui(ui, |ui| {
-                ui.add(
+                ui.add(tasty_egui_theme::TextField::new(
                     egui::TextEdit::singleline(filter)
                         .hint_text(tasty_egui_theme::hint_text(theme, labels.search)),
-                );
+                ));
                 let needle = filter.to_lowercase();
                 let mut any = false;
                 let mut last = None;
                 let mut has_entries = false;
                 let mut pick = None;
                 egui::ScrollArea::vertical()
-                    .drag_to_scroll(false)
+                    .scroll_source(tasty_egui_theme::NO_DRAG_SCROLL)
                     .max_height(theme.graph_base_picker_height().value())
                     .show(ui, |ui| {
                         for n in entries {
@@ -79,7 +79,7 @@ pub fn graph_base_picker<'a>(
                                 .clicked()
                             {
                                 pick = Some(n.sid);
-                                ui.memory_mut(|m| m.close_popup());
+                                egui::Popup::close_all(ui.ctx());
                             }
                             last = Some((n.window, n.category, n.workspace_id, n.pane, n.tab_id));
                         }

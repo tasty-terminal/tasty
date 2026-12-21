@@ -38,46 +38,48 @@ fn field_ui(
     select: Option<(usize, usize)>,
 ) -> impl FnMut(&Context) + '_ {
     move |ctx: &Context| {
-        egui::CentralPanel::default().show(ctx, |ui| {
-            let mut output = if field.plain {
-                let id = ui.make_persistent_id(SALT);
-                let probe = field
-                    .probe
-                    .then(|| EditProbe::begin(ui.ctx(), id, buf, field.read_only));
-                let output = if field.read_only {
-                    let mut view: &str = buf.as_str();
-                    TextEdit::singleline(&mut view).id(id).show(ui)
+        ctx.root_ui(|root_ui| {
+            egui::CentralPanel::default().show(root_ui, |ui| {
+                let mut output = if field.plain {
+                    let id = ui.make_persistent_id(SALT);
+                    let probe = field
+                        .probe
+                        .then(|| EditProbe::begin(ui.ctx(), id, buf, field.read_only));
+                    let output = if field.read_only {
+                        let mut view: &str = buf.as_str();
+                        TextEdit::singleline(&mut view).id(id).show(ui)
+                    } else {
+                        TextEdit::singleline(&mut *buf).id(id).show(ui)
+                    };
+                    if let Some(probe) = probe {
+                        probe.finish(ui.ctx(), buf);
+                    }
+                    output
                 } else {
-                    TextEdit::singleline(&mut *buf).id(id).show(ui)
+                    EditField::singleline(&mut *buf)
+                        .id_salt(SALT)
+                        .read_only(field.read_only)
+                        .password(field.password)
+                        .show(ui, |t| t)
                 };
-                if let Some(probe) = probe {
-                    probe.finish(ui.ctx(), buf);
+                let id = output.response.id;
+                ui.ctx().data_mut(|d| d.insert_temp(field_id_key(), id));
+                ui.memory_mut(|m| m.request_focus(id));
+                if let Some((start, end)) = select {
+                    let range = egui::text::CCursorRange::two(
+                        egui::text::CCursor::new(start),
+                        egui::text::CCursor::new(end),
+                    );
+                    output.state.cursor.set_char_range(Some(range));
+                    output.state.store(ui.ctx(), id);
                 }
-                output
-            } else {
-                EditField::singleline(&mut *buf)
-                    .id_salt(SALT)
-                    .read_only(field.read_only)
-                    .password(field.password)
-                    .show(ui, |t| t)
-            };
-            let id = output.response.id;
-            ui.ctx().data_mut(|d| d.insert_temp(field_id_key(), id));
-            ui.memory_mut(|m| m.request_focus(id));
-            if let Some((start, end)) = select {
-                let range = egui::text::CCursorRange::two(
-                    egui::text::CCursor::new(start),
-                    egui::text::CCursor::new(end),
-                );
-                output.state.cursor.set_char_range(Some(range));
-                output.state.store(ui.ctx(), id);
-            }
+            })
         });
     }
 }
 
 fn field_id_key() -> Id {
-    Id::new("edit_tests.field_id")
+    Id::unique("edit_tests.field_id")
 }
 
 /// 입력칸의 선택을 (secondary, primary)로 읽는다. `field_ui`의 `select`와 같은 순서다.
@@ -85,7 +87,7 @@ fn selection(surface: &EguiMeshSurface) -> Option<(usize, usize)> {
     let ctx = surface.context();
     let id = ctx.data(|d| d.get_temp::<Id>(field_id_key()))?;
     let range = TextEdit::load_state(ctx, id)?.cursor.char_range()?;
-    Some((range.secondary.index, range.primary.index))
+    Some((range.secondary.index.0, range.primary.index.0))
 }
 
 fn request(edit_id: u64, edit: EditRequestWire) -> RawInputEventWire {

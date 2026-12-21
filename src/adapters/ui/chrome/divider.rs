@@ -15,7 +15,7 @@ pub fn draw_pane_dividers(ctx: &egui::Context, dividers: &[PhysicalRect], scale_
     }
     let painter = ctx.layer_painter(egui::LayerId::new(
         egui::Order::Middle,
-        egui::Id::new("pane_dividers"),
+        egui::Id::unique("pane_dividers"),
     ));
     let border_color = th.border_frame();
     for div in dividers {
@@ -56,7 +56,7 @@ pub fn draw_surface_highlights_view(ctx: &egui::Context, props: &SurfaceHighligh
     }
     let painter = ctx.layer_painter(egui::LayerId::new(
         egui::Order::Middle,
-        egui::Id::new("surface_highlights"),
+        egui::Id::unique("surface_highlights"),
     ));
     let scale_factor = props.scale_factor;
     for region in props.regions {
@@ -135,17 +135,19 @@ mod tests {
     }
 
     fn run_view(regions: &[SurfaceHighlightRegion], scale_factor: f32) {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let theme = test_theme();
         // FullOutput 불필요 — panic-free 만 검증.
-        drop(ctx.run(egui::RawInput::default(), |ctx| {
+        ctx.run_pass(egui::RawInput::default(), |ctx| {
             let props = SurfaceHighlightsProps {
                 theme: &theme,
                 regions,
                 scale_factor,
             };
             draw_surface_highlights_view(ctx, &props);
-        }));
+        })
+        .textures_delta
+        .clear();
     }
 
     #[test]

@@ -60,7 +60,7 @@ impl<'s, T: WindowPopups> InputPassHost<WindowPass<'s, T>> for WindowHost<'_> {
         mut ui: impl FnMut(&egui::Context, &mut WindowPass<'s, T>),
     ) -> egui::FullOutput {
         state.begin_run(&self.gpu.egui_ctx);
-        self.gpu.egui_ctx.run(raw_input, |ctx| ui(ctx, state))
+        self.gpu.egui_ctx.run_pass(raw_input, |ctx| ui(ctx, state))
     }
 
     fn cuts_and_raw_left(&mut self) -> (&mut InputCuts, usize) {

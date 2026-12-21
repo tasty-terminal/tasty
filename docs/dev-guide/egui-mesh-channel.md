@@ -520,7 +520,9 @@ API 버전 일치가 epaint 와이어 호환을 보장하지는 않는다. 와�
 (`tasty_plugin_protocol::mesh_wire::decode_paint`)가 frame 마다 magic·`WIRE_VERSION`·`Vertex`
 크기로 검사한다. surface·popup·banner 가 같은 디코더를 쓰므로 이 검사도 plugin ID 와 무관하게
 같다. 크기를 유지한 레이아웃 변경까지 검출하지는 않는다(`mesh_wire.rs` 모듈 설명). 검사에
-실패한 frame 은 합성 캐시에 적용하지 않고 경고를 남긴다(`egui_mesh_prepare.rs`).
+실패한 frame 은 합성 캐시에 적용하지 않고 경고를 남긴다(`egui_mesh_prepare.rs`). `WIRE_VERSION`은
+2다. 2는 글꼴 atlas를 컬러 이미지로 싣는다(egui 0.37에서 글꼴 전용 이미지 종류가 없어졌다). 판이 다른 frame은 첫
+header에서 거절되므로, egui 0.31로 만든 plugin의 egui-mesh 화면은 새 판으로 다시 빌드해야 보인다.
 
 ## attach mesh mirror 소비 경로
 
@@ -759,12 +761,12 @@ popup 이 Esc·문자·조합 문자를 받아 자기 UI 로 처리하면 Esc �
 이 깨진다. 같은 값을 wire 의 `focused` 로도 실어 plugin 쪽 egui 가 커서/포커스 표시를 host
 판정과 맞춘다.
 
-**IME 는 조합 세션 네 갈래를 전부 나른다**(`Enabled`/`Preedit`/`Commit`/`Disabled`).
-egui 0.31 `TextEdit` 의 Commit 분기는 `Enabled`/`Preedit` 에서 세워지는
-`state.ime_cursor_range` 가 커서와 일치할 때만 텍스트를 삽입하므로, Commit 만 실으면 조합
-결과가 화면 파손도 에러도 없이 사라진다. 플랫폼 차이(Linux 가 winit `Ime::Enabled` 를 무시하고
-`Preedit` 수신 시 `Enabled` 를 합성하는 등)는 egui-winit 이 이미 흡수해 ctx 에 넣으므로 수집기는
-갈래 구분 없이 그대로 옮긴다.
+**IME 는 조합(`Preedit`)과 확정(`Commit`)을 나른다.** egui 0.37 의 `TextEdit` 은 이 두 갈래만 읽고, egui-winit 은
+조합이 꺼지면 빈 `Preedit` 을 넣는다. 와이어의 `Enabled`·`Disabled` 는 받는 쪽에서 각각 아무 이벤트도 아닌 것과 빈
+`Preedit` 으로 읽는다. 조합을 싣지 않고 확정만 실으면 조합 중인 글자가 plugin 화면에 보이지 않는다.
+
+**수식 키는 바뀔 때만 이벤트로 들어간다.** egui 0.37 은 `RawInput` 에 수식 키 칸이 없고 `Event::ModifiersChanged` 로만
+상태를 바꾼다. SDK 는 host 가 실은 `modifiers` 를 패스마다 지금 상태와 비교해 다를 때만 맨 앞에 그 이벤트를 넣는다.
 
 **편집 키는 egui 에 가기 전에 판정된다.** 창의 키 처리(`src/view/main/keys/plugin_popup_keys.rs`)가 같은 판정으로
 키를 받는 popup 이 plugin popup 일 때 `copy`·`cut`·`paste` 바인딩을 egui-winit 보다 먼저 판정한다

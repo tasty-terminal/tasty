@@ -28,9 +28,11 @@ fn frame(
         )),
         ..Default::default()
     };
-    drop(ctx.run(raw, |ctx| {
+    ctx.run_pass(raw, |ctx| {
         crate::adapters::ui::draw_egui_panels(ctx, state, &read, &rects, 1.0);
-    }));
+    })
+    .textures_delta
+    .clear();
 }
 
 /// 최소화하면 종류별 본문을 그리지 않아 본문 영역이 없다. 일반으로 돌리면 다시 그린다.
@@ -64,7 +66,7 @@ fn a_minimized_surface_draws_no_body() {
         },
     ]);
     let (mut state, mut session) = crate::state::tests::test_state_from_model(model);
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let body_of = |state: &crate::state::RequestContext| {
         state
             .surface_body_areas

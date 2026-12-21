@@ -95,7 +95,7 @@ fn ws_row(ui: &mut egui::Ui, theme: &Theme, name: &str, busy: bool, ni: usize, d
             ui.horizontal(|ui| {
                 let running = usize::from(busy);
                 ui.spacing_mut().item_spacing.x = theme.workspace_running_count_gap().value();
-                let row_h = ui.fonts(|f| {
+                let row_h = ui.fonts_mut(|f| {
                     f.row_height(&egui::FontId::proportional(theme.font_size_body.value()))
                 });
                 let (dot_rect, _) = ui.allocate_exact_size(

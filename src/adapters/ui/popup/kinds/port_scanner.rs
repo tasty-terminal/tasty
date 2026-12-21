@@ -428,13 +428,13 @@ fn restore_state_filter(
         && let super::super::PopupPayload::PortScanner(Some(draft)) = payload
     {
         write_state_draft(ctx, draft.clone());
-        ctx.memory_mut(|m| m.open_popup(egui::Id::new(STATE_FILTER_POPUP_ID)));
+        egui::Popup::open_id(ctx, egui::Id::unique(STATE_FILTER_POPUP_ID));
     }
 }
 
 /// 드롭다운이 열려 있으면 고르는 중인 선택을 인스턴스에 남긴다.
 fn keep_state_filter(ctx: &egui::Context, payload: &mut super::super::PopupPayload) {
-    let open = ctx.memory(|m| m.is_popup_open(egui::Id::new(STATE_FILTER_POPUP_ID)));
+    let open = egui::Popup::is_id_open(ctx, egui::Id::unique(STATE_FILTER_POPUP_ID));
     *payload = super::super::PopupPayload::PortScanner(open.then(|| read_state_draft(ctx)));
 }
 
@@ -997,7 +997,7 @@ pub fn draw_port_scanner_view(
 
     // 푸터 공간을 먼저 확보하도록 CentralPanel보다 먼저 만든다.
     let mut footer_action: Option<PortScannerAction> = None;
-    let footer = egui::TopBottomPanel::bottom("port_scanner.footer")
+    let footer = egui::Panel::bottom("port_scanner.footer")
         .resizable(false)
         .show_separator_line(false)
         .frame(egui::Frame::NONE.inner_margin(egui::Margin {
@@ -1006,7 +1006,7 @@ pub fn draw_port_scanner_view(
             top: props.theme.spacing_sm.value() as i8,
             bottom: props.theme.spacing_sm.value() as i8,
         }))
-        .show_inside(ui, |ui| {
+        .show(ui, |ui| {
             ui.spacing_mut().item_spacing = saved_spacing;
             draw_footer(ui, props)
         });
@@ -1018,7 +1018,7 @@ pub fn draw_port_scanner_view(
 
     egui::CentralPanel::default()
         .frame(egui::Frame::NONE)
-        .show_inside(ui, |ui| match &props.view_state {
+        .show(ui, |ui| match &props.view_state {
             PortScannerViewState::Loading => draw_loading_body(ui, props),
             PortScannerViewState::Failed { message } => draw_failed_body(ui, props, message),
             PortScannerViewState::Ready { rows, .. } => {
@@ -1122,11 +1122,10 @@ fn header_tag_text(props: &PortScannerProps<'_>) -> Option<String> {
 /// 도우미는 egui 의 레이어 팝업 목록에 오르지 못하므로 머리 버튼과 본문 tooltip 이 모두 이 함수로 붙인다. 선택기 id 는
 /// 창 레이어로 정해 본문에서도 같은 id 를 읽는다.
 fn hover_text(resp: egui::Response, text: impl Into<egui::WidgetText>) -> egui::Response {
-    let chooser = egui::Id::new(COLUMN_CHOOSER_POPUP_ID).with(resp.layer_id);
-    let state_filter = egui::Id::new(STATE_FILTER_POPUP_ID);
-    let open = resp
-        .ctx
-        .memory(|m| m.is_popup_open(chooser) || m.is_popup_open(state_filter));
+    let chooser = egui::Id::unique(COLUMN_CHOOSER_POPUP_ID).with(resp.layer_id);
+    let state_filter = egui::Id::unique(STATE_FILTER_POPUP_ID);
+    let open = egui::Popup::is_id_open(&resp.ctx, chooser)
+        || egui::Popup::is_id_open(&resp.ctx, state_filter);
     if open { resp } else { resp.on_hover_text(text) }
 }
 
@@ -1141,7 +1140,7 @@ fn draw_header_row(ui: &mut egui::Ui, props: &PortScannerProps<'_>) -> Option<Po
     }
     .show(ui, props.theme, &mut buf, |ui, button, resp| match button {
         PortsHeaderButton::Columns => {
-            let popup_id = egui::Id::new(COLUMN_CHOOSER_POPUP_ID).with(ui.layer_id());
+            let popup_id = egui::Id::unique(COLUMN_CHOOSER_POPUP_ID).with(ui.layer_id());
             let columns = hover_text(resp, props.label_columns_button);
             out = draw_column_chooser(ui, props, &columns, popup_id);
         }
@@ -1188,7 +1187,7 @@ fn draw_column_chooser(
     let th = props.theme;
     let mut out: Option<PortScannerAction> = None;
     if resp.clicked() {
-        ui.memory_mut(|m| m.toggle_popup(popup_id));
+        egui::Popup::toggle_id(ui.ctx(), popup_id);
     }
 
     // 선택기 Area 는 Tab 대상이 아니다. Columns 다음 Tab 이 바로 첫 활성 체크박스로 간다. 첫 Esc 는 선택기만 닫고
@@ -1236,7 +1235,7 @@ fn draw_column_chooser(
 fn read_state_draft(ctx: &egui::Context) -> HashSet<PortState> {
     ctx.memory(|m| {
         m.data
-            .get_temp::<HashSet<PortState>>(egui::Id::new(STATE_FILTER_DRAFT_ID))
+            .get_temp::<HashSet<PortState>>(egui::Id::unique(STATE_FILTER_DRAFT_ID))
             .unwrap_or_default()
     })
 }
@@ -1244,7 +1243,7 @@ fn read_state_draft(ctx: &egui::Context) -> HashSet<PortState> {
 fn write_state_draft(ctx: &egui::Context, draft: HashSet<PortState>) {
     ctx.memory_mut(|m| {
         m.data
-            .insert_temp(egui::Id::new(STATE_FILTER_DRAFT_ID), draft);
+            .insert_temp(egui::Id::unique(STATE_FILTER_DRAFT_ID), draft);
     });
 }
 
@@ -1299,7 +1298,7 @@ fn state_filter_hsep(ui: &mut egui::Ui, th: &Theme) {
 fn draw_state_filter(ui: &mut egui::Ui, props: &PortScannerProps<'_>) -> Option<PortScannerAction> {
     let th = props.theme;
     let present = props.present_states;
-    let popup_id = egui::Id::new(STATE_FILTER_POPUP_ID);
+    let popup_id = egui::Id::unique(STATE_FILTER_POPUP_ID);
 
     let total = present.len();
     let selected = present
@@ -1315,10 +1314,10 @@ fn draw_state_filter(ui: &mut egui::Ui, props: &PortScannerProps<'_>) -> Option<
 
     let btn = state_filter_button(ui, th, &label, filtered);
     if btn.clicked() {
-        if !ui.memory(|m| m.is_popup_open(popup_id)) {
+        if !egui::Popup::is_id_open(ui.ctx(), popup_id) {
             write_state_draft(ui.ctx(), props.filter.visible_states.clone());
         }
-        ui.memory_mut(|m| m.toggle_popup(popup_id));
+        egui::Popup::toggle_id(ui.ctx(), popup_id);
     }
 
     let mut applied: Option<PortScannerAction> = None;
@@ -1344,7 +1343,7 @@ fn draw_state_filter(ui: &mut egui::Ui, props: &PortScannerProps<'_>) -> Option<
                 let mut draft_changed = false;
                 egui::ScrollArea::vertical()
                     .max_height(th.port_state_menu_max_height().value())
-                    .drag_to_scroll(false)
+                    .scroll_source(tasty_egui_theme::NO_DRAG_SCROLL)
                     .show(ui, |ui| {
                         for st in present {
                             let mut checked = draft.contains(st);
@@ -1416,7 +1415,7 @@ fn draw_state_filter(ui: &mut egui::Ui, props: &PortScannerProps<'_>) -> Option<
     });
     super::super::report_dropdown_overlay(ui, props.instance, STATE_FILTER_POPUP_ID, popup_id);
     if applied.is_some() {
-        ui.memory_mut(|m| m.close_popup());
+        egui::Popup::close_all(ui.ctx());
     }
     applied
 }
@@ -1576,7 +1575,7 @@ fn draw_favorites_section(
                     .id_salt("port_scanner.favorites_scroll")
                     .max_height(FAVORITES_LIST_MAX_H.value())
                     .auto_shrink([false, true])
-                    .drag_to_scroll(false)
+                    .scroll_source(tasty_egui_theme::NO_DRAG_SCROLL)
                     .show(ui, |ui| {
                         for fav in props.favorites {
                             if let Some(a) = draw_favorite_row(ui, props, fav, row_h) {
@@ -2079,20 +2078,24 @@ mod tests {
     }
 
     fn run_view(raw: egui::RawInput, rows: &[PortRowView]) -> PortScannerAction {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut out = PortScannerAction::None;
         let theme = test_theme();
-        drop(ctx.run(raw, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                let view_state = PortScannerViewState::Ready {
-                    rows,
-                    total: rows.len(),
-                    listening: rows.iter().filter(|r| r.state.is_listen()).count(),
-                };
-                let props = default_props(&theme, view_state, "", false);
-                out = draw_port_scanner_view(ui, &props);
+        ctx.run_pass(raw, |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    let view_state = PortScannerViewState::Ready {
+                        rows,
+                        total: rows.len(),
+                        listening: rows.iter().filter(|r| r.state.is_listen()).count(),
+                    };
+                    let props = default_props(&theme, view_state, "", false);
+                    out = draw_port_scanner_view(ui, &props);
+                })
             });
-        }));
+        })
+        .textures_delta
+        .clear();
         out
     }
 
@@ -2129,18 +2132,22 @@ mod tests {
             repeat: false,
             modifiers: egui::Modifiers::NONE,
         });
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut action = None;
-        drop(ctx.run(raw, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                action = Some(draw_for_test(
-                    ui,
-                    &mut state,
-                    &engine.read(),
-                    crate::adapters::ui::popup::PopupInstanceId(1),
-                ));
+        ctx.run_pass(raw, |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    action = Some(draw_for_test(
+                        ui,
+                        &mut state,
+                        &engine.read(),
+                        crate::adapters::ui::popup::PopupInstanceId(1),
+                    ));
+                })
             });
-        }));
+        })
+        .textures_delta
+        .clear();
         assert!(matches!(action, Some(PopupAction::None)));
     }
 
@@ -2166,7 +2173,7 @@ mod tests {
             assert_eq!(closed.len(), 1, "{reason:?}");
             assert_eq!(closed[0].reason, reason);
             super::super::super::kinds::port_scanner_close::on_close_port_scanner_popup(
-                &egui::Context::default(),
+                &tasty_egui_theme::new_context(),
                 &mut state,
                 &engine.read(),
                 &closed[0],
@@ -2267,15 +2274,19 @@ mod tests {
         query: &str,
         show_all_system: bool,
     ) -> PortScannerAction {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut out = PortScannerAction::None;
         let theme = test_theme();
-        drop(ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                let props = default_props(&theme, view_state, query, show_all_system);
-                out = draw_port_scanner_view(ui, &props);
+        ctx.run_pass(egui::RawInput::default(), |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    let props = default_props(&theme, view_state, query, show_all_system);
+                    out = draw_port_scanner_view(ui, &props);
+                })
             });
-        }));
+        })
+        .textures_delta
+        .clear();
         out
     }
 
@@ -2737,13 +2748,17 @@ mod tests {
             },
         ];
         props.favorites = &favorites;
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut out = PortScannerAction::None;
-        drop(ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                out = draw_port_scanner_view(ui, &props);
+        ctx.run_pass(egui::RawInput::default(), |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    out = draw_port_scanner_view(ui, &props);
+                })
             });
-        }));
+        })
+        .textures_delta
+        .clear();
         assert_eq!(out, PortScannerAction::None);
     }
 
@@ -2793,7 +2808,7 @@ mod tests {
             .expect("상태 필터 버튼");
         let texts = click_at(ctx, state, engine, button.center());
         assert!(
-            ctx.memory(|m| m.is_popup_open(egui::Id::new(STATE_FILTER_POPUP_ID))),
+            egui::Popup::is_id_open(ctx, egui::Id::unique(STATE_FILTER_POPUP_ID)),
             "상태 필터가 열렸다"
         );
         assert!(painted_at(&texts, t("port_scanner.state_filter_title")).is_some());
@@ -2814,10 +2829,13 @@ mod tests {
         let engine = session.borrow_mut();
         let read = engine.read();
         let iid = ready_scanner(&mut state);
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         open_state_filter(&ctx, &mut state, &read);
         escape_frame(&ctx, &mut state, &read);
-        assert!(!ctx.memory(|m| m.is_popup_open(egui::Id::new(STATE_FILTER_POPUP_ID))));
+        assert!(!egui::Popup::is_id_open(
+            &ctx,
+            egui::Id::unique(STATE_FILTER_POPUP_ID)
+        ));
         assert!(scanner_open(&state, iid), "스캐너는 열린 채다");
         assert!(
             matches!(state.port_scan, PortScanState::Ready { .. }),
@@ -2834,15 +2852,15 @@ mod tests {
         let read = engine.read();
         ready_scanner(&mut state);
         state.port_filter.query = "30".into();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         open_state_filter(&ctx, &mut state, &read);
         let chosen = HashSet::from([PortState::Established]);
         write_state_draft(&ctx, chosen.clone());
         layer_frame(&ctx, &mut state, &read, Vec::new());
 
-        let again = egui::Context::default();
+        let again = tasty_egui_theme::new_context();
         let open = |ctx: &egui::Context| {
-            ctx.memory(|m| m.is_popup_open(egui::Id::new(STATE_FILTER_POPUP_ID)))
+            egui::Popup::is_id_open(ctx, egui::Id::unique(STATE_FILTER_POPUP_ID))
         };
         layer_frame(&again, &mut state, &read, Vec::new());
         layer_frame(&again, &mut state, &read, Vec::new());
@@ -2867,10 +2885,13 @@ mod tests {
         let engine = session.borrow_mut();
         let read = engine.read();
         let iid = ready_scanner(&mut state);
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         open_state_filter(&ctx, &mut state, &read);
         escape_frame(&ctx, &mut state, &read);
-        assert!(!ctx.memory(|m| m.is_popup_open(egui::Id::new(STATE_FILTER_POPUP_ID))));
+        assert!(!egui::Popup::is_id_open(
+            &ctx,
+            egui::Id::unique(STATE_FILTER_POPUP_ID)
+        ));
         assert!(scanner_open(&state, iid));
         assert_eq!(
             state.focus_node(&read),
@@ -2891,7 +2912,7 @@ mod tests {
         let engine = session.borrow_mut();
         let read = engine.read();
         let iid = ready_scanner(&mut state);
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         layer_frame(&ctx, &mut state, &read, Vec::new());
         let texts = layer_frame(&ctx, &mut state, &read, Vec::new());
         let search = painted_at(&texts, t("port_scanner.search_placeholder")).expect("검색칸");
@@ -2908,10 +2929,7 @@ mod tests {
         escape_frame(&ctx, &mut state, &read);
         let texts = layer_frame(&ctx, &mut state, &read, Vec::new());
         assert!(painted_at(&texts, title).is_none(), "열 선택기가 닫힌다");
-        assert!(
-            !ctx.memory(|m| m.any_popup_open()),
-            "egui 팝업이 남지 않는다"
-        );
+        assert!(!egui::Popup::is_any_open(&ctx), "egui 팝업이 남지 않는다");
         assert!(scanner_open(&state, iid), "스캐너는 열린 채다");
     }
 
@@ -2932,7 +2950,7 @@ mod tests {
         state.port_scan = PortScanState::Idle;
         assert!(matches!(state.port_favorites_scan, PortScanState::Idle));
         assert!(!read.port_favorites.is_empty(), "즐겨찾기가 있다");
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut events = vec![egui::Event::Key {
             key: egui::Key::Escape,
             physical_key: Some(egui::Key::Escape),
@@ -2960,7 +2978,7 @@ mod tests {
             ..Default::default()
         };
         let mut actions = Vec::new();
-        drop(ctx.run(raw, |ctx| {
+        ctx.run_pass(raw, |ctx| {
             state.popups.prepare_frame_for_draw(ctx, None);
             state.normalize_focus(&read);
             state.decide_frame_key_owner(None);
@@ -2983,7 +3001,9 @@ mod tests {
             );
             state.popups = popups;
             actions = std::mem::take(&mut result.actions);
-        }));
+        })
+        .textures_delta
+        .clear();
         let closing: Vec<PopupCloseReason> = actions
             .iter()
             .filter(|(i, _)| *i == iid)
@@ -3028,30 +3048,33 @@ mod tests {
     /// 창 크기 화면에 popup 본문을 두 번 그리고(첫 프레임은 글자 배치가 비어 있을 수 있다) 마지막 프레임의
     /// 도형을 평탄화해 돌려준다. 바깥 여백이 없는 패널에 그려 화면 아래 변이 본문 아래 변이다.
     fn painted_chrome(theme: &Theme) -> (egui::Rect, Vec<egui::epaint::Shape>) {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(720.0, 480.0));
         let rows = [dummy_row(8080)];
         let mut shapes = Vec::new();
         for _ in 0..2 {
-            let full = ctx.run(
+            let mut full = ctx.run_pass(
                 egui::RawInput {
                     screen_rect: Some(screen),
                     ..Default::default()
                 },
                 |ctx| {
-                    egui::CentralPanel::default()
-                        .frame(egui::Frame::NONE)
-                        .show(ctx, |ui| {
-                            let view_state = PortScannerViewState::Ready {
-                                rows: &rows,
-                                total: rows.len(),
-                                listening: rows.len(),
-                            };
-                            let props = default_props(theme, view_state, "", false);
-                            draw_port_scanner_view(ui, &props);
-                        });
+                    ctx.root_ui(|root_ui| {
+                        egui::CentralPanel::default()
+                            .frame(egui::Frame::NONE)
+                            .show(root_ui, |ui| {
+                                let view_state = PortScannerViewState::Ready {
+                                    rows: &rows,
+                                    total: rows.len(),
+                                    listening: rows.len(),
+                                };
+                                let props = default_props(theme, view_state, "", false);
+                                draw_port_scanner_view(ui, &props);
+                            })
+                    });
                 },
             );
+            full.textures_delta.clear();
             shapes.clear();
             for clipped in full.shapes {
                 flatten_shape(clipped.shape, &mut shapes);
@@ -3140,30 +3163,33 @@ mod tests {
 
     /// 빈 즐겨찾기 안내 줄 앞 별 글리프의 사각형과 tint. 글리프는 SVG 그림이라 로더를 깔고 그린다.
     fn empty_favorites_star(theme: &Theme) -> (egui::Rect, egui::Color32) {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         egui_extras::install_image_loaders(&ctx);
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(720.0, 480.0));
         let mut shapes = Vec::new();
         for _ in 0..3 {
-            let full = ctx.run(
+            let mut full = ctx.run_pass(
                 egui::RawInput {
                     screen_rect: Some(screen),
                     ..Default::default()
                 },
                 |ctx| {
-                    egui::CentralPanel::default()
-                        .frame(egui::Frame::NONE)
-                        .show(ctx, |ui| {
-                            let view_state = PortScannerViewState::Ready {
-                                rows: &[],
-                                total: 0,
-                                listening: 0,
-                            };
-                            let props = default_props(theme, view_state, "", false);
-                            draw_port_scanner_view(ui, &props);
-                        });
+                    ctx.root_ui(|root_ui| {
+                        egui::CentralPanel::default()
+                            .frame(egui::Frame::NONE)
+                            .show(root_ui, |ui| {
+                                let view_state = PortScannerViewState::Ready {
+                                    rows: &[],
+                                    total: 0,
+                                    listening: 0,
+                                };
+                                let props = default_props(theme, view_state, "", false);
+                                draw_port_scanner_view(ui, &props);
+                            })
+                    });
                 },
             );
+            full.textures_delta.clear();
             shapes.clear();
             for clipped in full.shapes {
                 flatten_shape(clipped.shape, &mut shapes);
@@ -3245,30 +3271,33 @@ mod tests {
     /// 너비 `width` 화면에 본문을 세 번 그린 마지막 프레임의 도형(잘림 사각형과 함께). 아이콘은 SVG 그림이라
     /// 로더를 깐다.
     fn painted_header_at(theme: &Theme, width: f32) -> Vec<(egui::Rect, egui::epaint::Shape)> {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         egui_extras::install_image_loaders(&ctx);
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, 480.0));
         let rows = [dummy_row(8080)];
         let mut shapes = Vec::new();
         for _ in 0..3 {
-            let full = ctx.run(
+            let mut full = ctx.run_pass(
                 egui::RawInput {
                     screen_rect: Some(screen),
                     ..Default::default()
                 },
                 |ctx| {
-                    egui::CentralPanel::default()
-                        .frame(egui::Frame::NONE)
-                        .show(ctx, |ui| {
-                            let view_state = PortScannerViewState::Ready {
-                                rows: &rows,
-                                total: rows.len(),
-                                listening: rows.len(),
-                            };
-                            draw_port_scanner_view(ui, &i18n_props(theme, view_state));
-                        });
+                    ctx.root_ui(|root_ui| {
+                        egui::CentralPanel::default()
+                            .frame(egui::Frame::NONE)
+                            .show(root_ui, |ui| {
+                                let view_state = PortScannerViewState::Ready {
+                                    rows: &rows,
+                                    total: rows.len(),
+                                    listening: rows.len(),
+                                };
+                                draw_port_scanner_view(ui, &i18n_props(theme, view_state));
+                            })
+                    });
                 },
             );
+            full.textures_delta.clear();
             shapes.clear();
             for clipped in full.shapes {
                 let mut flat = Vec::new();
@@ -3705,7 +3734,7 @@ mod tests {
         let (mut state, mut session) = crate::state::tests::test_state();
         let engine = session.borrow_mut();
         let read = engine.read();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let (iid, ids) = scanner_with_chooser_opened_by_keys(&ctx, &mut state, &read);
         let mut forward = vec!["Filter".to_string(), "Columns".to_string()];
         for _ in 0..7 {
@@ -3742,7 +3771,7 @@ mod tests {
         let (mut state, mut session) = crate::state::tests::test_state();
         let engine = session.borrow_mut();
         let read = engine.read();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let (iid, ids) = scanner_with_chooser_opened_by_keys(&ctx, &mut state, &read);
         let tab = key_press(egui::Key::Tab, egui::Modifiers::NONE);
         assert_eq!(
@@ -3776,7 +3805,7 @@ mod tests {
         let Some(focused) = ctx.memory(|m| m.focused()) else {
             return "(none)".into();
         };
-        let popup = egui::Id::new(STATE_FILTER_POPUP_ID);
+        let popup = egui::Id::unique(STATE_FILTER_POPUP_ID);
         if focused == button {
             return "Button".into();
         }
@@ -3816,7 +3845,7 @@ mod tests {
         let (mut state, mut session) = crate::state::tests::test_state();
         let engine = session.borrow_mut();
         let read = engine.read();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let (state, read) = (&mut state, &read);
         ready_scanner(state);
         layer_frame(&ctx, state, read, Vec::new());
@@ -3874,7 +3903,7 @@ mod tests {
         );
         let texts = layer_frame(&ctx, state, read, Vec::new());
         assert!(
-            ctx.memory(|m| m.is_popup_open(egui::Id::new(STATE_FILTER_POPUP_ID))),
+            egui::Popup::is_id_open(&ctx, egui::Id::unique(STATE_FILTER_POPUP_ID)),
             "Space 로 상태 필터가 열린다"
         );
         assert_eq!(
@@ -3936,7 +3965,7 @@ mod tests {
         rows: &[PortRowView],
         favorites: &[FavoriteRowView],
     ) -> Vec<egui::epaint::Shape> {
-        let full = ctx.run(
+        let mut full = ctx.run_pass(
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
@@ -3947,22 +3976,25 @@ mod tests {
                 ..Default::default()
             },
             |ctx| {
-                egui::CentralPanel::default()
-                    .frame(egui::Frame::NONE)
-                    .show(ctx, |ui| {
-                        let view_state = PortScannerViewState::Ready {
-                            rows,
-                            total: rows.len(),
-                            listening: rows.len(),
-                        };
-                        let props = PortScannerProps {
-                            favorites,
-                            ..i18n_props(theme, view_state)
-                        };
-                        draw_port_scanner_view(ui, &props);
-                    });
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default()
+                        .frame(egui::Frame::NONE)
+                        .show(root_ui, |ui| {
+                            let view_state = PortScannerViewState::Ready {
+                                rows,
+                                total: rows.len(),
+                                listening: rows.len(),
+                            };
+                            let props = PortScannerProps {
+                                favorites,
+                                ..i18n_props(theme, view_state)
+                            };
+                            draw_port_scanner_view(ui, &props);
+                        })
+                });
             },
         );
+        full.textures_delta.clear();
         let mut shapes = Vec::new();
         for clipped in full.shapes {
             flatten_shape(clipped.shape, &mut shapes);
@@ -3979,7 +4011,7 @@ mod tests {
         colors.apply_partial(&partial);
         let latte = Theme::with_colors(colors, is_light.unwrap_or(true));
         for (name, theme) in [("mocha", test_theme()), ("latte", latte)] {
-            let ctx = egui::Context::default();
+            let ctx = tasty_egui_theme::new_context();
             view_frame(&ctx, &theme, Vec::new());
             let texts = {
                 let shapes = view_frame(&ctx, &theme, Vec::new());
@@ -4050,7 +4082,7 @@ mod tests {
                 }),
             };
             Self {
-                ctx: egui::Context::default(),
+                ctx: tasty_egui_theme::new_context(),
                 theme,
                 time: 0.0,
                 rows: vec![row],
@@ -4185,7 +4217,7 @@ mod tests {
         probe.frame(vec![egui::Event::PointerMoved(at)]);
         probe.frame(vec![press(true)]);
         probe.frame(vec![press(false)]);
-        let open = |p: &TooltipProbe<'_>| p.ctx.memory(|m| m.any_popup_open());
+        let open = |p: &TooltipProbe<'_>| egui::Popup::is_any_open(&p.ctx);
         assert!(open(&probe), "Columns 를 눌러 선택기가 열린다");
         assert_eq!(
             probe.tips_shown(),
@@ -4224,8 +4256,7 @@ mod tests {
         probe.frame(vec![press(true)]);
         probe.frame(vec![press(false)]);
         let open = |p: &TooltipProbe<'_>| {
-            p.ctx
-                .memory(|m| m.is_popup_open(egui::Id::new(STATE_FILTER_POPUP_ID)))
+            egui::Popup::is_id_open(&p.ctx, egui::Id::unique(STATE_FILTER_POPUP_ID))
         };
         assert!(open(&probe), "상태 필터 버튼을 눌러 필터가 열린다");
         assert_eq!(

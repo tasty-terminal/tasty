@@ -57,14 +57,17 @@ pub(crate) fn feed<R>(
     row: LogicalPx,
 ) {
     let ctx = ui.ctx();
-    let key = egui::Id::new("explorer_drag_scroll_areas");
+    let key = egui::Id::unique("explorer_drag_scroll_areas");
     let install = ctx.data_mut(|data| {
         let install = data.get_temp::<Areas>(key).is_none();
         data.get_temp_mut_or_default::<Areas>(key);
         install
     });
     if install {
-        ctx.on_end_pass("explorer_drag_scroll", std::sync::Arc::new(finish));
+        ctx.on_end_pass(
+            "explorer_drag_scroll",
+            std::sync::Arc::new(|ui: &mut egui::Ui| finish(ui.ctx())),
+        );
     }
     let viewport = output.inner_rect.intersect(ui.clip_rect());
     if !viewport.is_positive() {
@@ -101,7 +104,7 @@ fn finish(ctx: &egui::Context) {
     let areas = ctx.data_mut(|data| {
         std::mem::take(
             &mut data
-                .get_temp_mut_or_default::<Areas>(egui::Id::new("explorer_drag_scroll_areas"))
+                .get_temp_mut_or_default::<Areas>(egui::Id::unique("explorer_drag_scroll_areas"))
                 .0,
         )
     });
@@ -117,9 +120,11 @@ fn finish(ctx: &egui::Context) {
     }
     if let Some(mut state) = egui::scroll_area::State::load(ctx, id) {
         // Add to the completed wheel/marquee result, without carrying old geometry forward.
-        state.offset.y = (LogicalPx(state.offset.y) + pending.delta)
+        let now = state.unclamped_offset();
+        let y = (LogicalPx(now.y) + pending.delta)
             .value()
             .clamp(0.0, pending.max_offset.value());
+        state.set_offset(egui::vec2(now.x, y));
         state.store(ctx, id);
         ctx.request_repaint();
     }
@@ -167,7 +172,7 @@ mod ownership_tests {
     #[test]
     fn vertically_aligned_panes_choose_one_viewport_and_keep_the_nearest_edge_outside() {
         let area = |name, top, bottom| Area {
-            id: egui::Id::new(name),
+            id: egui::Id::unique(name),
             viewport: egui::Rect::from_min_max(egui::pos2(100.0, top), egui::pos2(400.0, bottom)),
         };
         let a = area("top", 100.0, 300.0);
@@ -186,11 +191,11 @@ mod ownership_tests {
     #[test]
     fn preview_space_does_not_select_a_distant_wider_pane() {
         let top = Area {
-            id: egui::Id::new("top"),
+            id: egui::Id::unique("top"),
             viewport: egui::Rect::from_min_max(egui::pos2(100.0, 100.0), egui::pos2(800.0, 300.0)),
         };
         let bottom = Area {
-            id: egui::Id::new("bottom"),
+            id: egui::Id::unique("bottom"),
             viewport: egui::Rect::from_min_max(egui::pos2(100.0, 350.0), egui::pos2(1100.0, 550.0)),
         };
         let pos = egui::pos2(900.0, 200.0);
@@ -200,7 +205,7 @@ mod ownership_tests {
             LogicalPx(0.0)
         );
         let right = Area {
-            id: egui::Id::new("right"),
+            id: egui::Id::unique("right"),
             viewport: egui::Rect::from_min_max(egui::pos2(800.0, 100.0), egui::pos2(1100.0, 300.0)),
         };
         assert_eq!(

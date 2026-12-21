@@ -15,7 +15,7 @@ pub enum Choice<I> {
     Open(I),
     Delete(I),
 }
-pub fn picker<I: Copy + Eq + std::hash::Hash>(
+pub fn picker<I: Copy + Eq + std::hash::Hash + std::fmt::Debug>(
     ui: &mut egui::Ui,
     th: &Theme,
     rows: &[DisplayRow<I>],
@@ -57,7 +57,7 @@ pub fn picker<I: Copy + Eq + std::hash::Hash>(
             let available =
                 ui.available_height() - th.kb_record_height().value() - th.spacing_md.value();
             egui::ScrollArea::vertical()
-                .drag_to_scroll(false)
+                .scroll_source(tasty_egui_theme::NO_DRAG_SCROLL)
                 .max_height(available.max(0.))
                 .auto_shrink([false, false])
                 .show(ui, |ui| {

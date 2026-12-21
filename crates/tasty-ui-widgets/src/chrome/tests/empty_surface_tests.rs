@@ -25,7 +25,7 @@ fn draw(w: f32, h: f32, reason: Option<&str>) -> Drawn {
 /// 화면 배율 `pixels_per_point`에서 그린다.
 fn draw_at(pixels_per_point: f32, w: f32, h: f32, reason: Option<&str>) -> Drawn {
     let theme = theme();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut out = None;
     for _ in 0..2 {
         let mut input = egui::RawInput::default();
@@ -34,28 +34,32 @@ fn draw_at(pixels_per_point: f32, w: f32, h: f32, reason: Option<&str>) -> Drawn
             .entry(egui::ViewportId::ROOT)
             .or_default()
             .native_pixels_per_point = Some(pixels_per_point);
-        drop(ctx.run(input, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                let rect = egui::Rect::from_min_size(ui.max_rect().min, egui::vec2(w, h));
-                let o = empty_surface(
-                    ui,
-                    &theme,
-                    rect,
-                    &EmptySurfaceView {
-                        focused: true,
-                        button_label: "Surface Type",
-                        reason,
-                    },
-                );
-                out = Some(Drawn {
-                    rect,
-                    button: o.button.rect,
-                    lines: o.reason_lines,
-                    cut: o.reason_cut,
-                    reason: o.reason_rect,
-                });
+        ctx.run_pass(input, |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    let rect = egui::Rect::from_min_size(ui.max_rect().min, egui::vec2(w, h));
+                    let o = empty_surface(
+                        ui,
+                        &theme,
+                        rect,
+                        &EmptySurfaceView {
+                            focused: true,
+                            button_label: "Surface Type",
+                            reason,
+                        },
+                    );
+                    out = Some(Drawn {
+                        rect,
+                        button: o.button.rect,
+                        lines: o.reason_lines,
+                        cut: o.reason_cut,
+                        reason: o.reason_rect,
+                    });
+                })
             });
-        }));
+        })
+        .textures_delta
+        .clear();
     }
     out.expect("drawn")
 }

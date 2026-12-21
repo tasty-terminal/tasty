@@ -21,24 +21,26 @@ fn run(f: impl FnMut(&mut egui::Ui)) {
 
 /// 폭 `width` 인 영역에서 `f` 를 부른다.
 fn run_at(width: f32, f: impl FnMut(&mut egui::Ui)) {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut f = f;
     // `FullOutput` 불필요 — 이 테스트가 보는 것은 위젯이 보고한 rect 뿐이다.
-    let _ = ctx.run(
+    ctx.run_pass(
         RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1000.0, 800.0))),
             focused: true,
             ..Default::default()
         },
         |c| {
-            egui::Area::new(egui::Id::new("host"))
+            egui::Area::new(egui::Id::unique("host"))
                 .fixed_pos(ORIGIN)
                 .show(c, |ui| {
                     ui.set_width(width);
                     f(ui);
                 });
         },
-    );
+    )
+    .textures_delta
+    .clear();
 }
 
 /// 각 행의 (행 rect, 컨트롤 rect).
@@ -143,7 +145,7 @@ fn a_caption_sits_under_its_row_by_the_caption_gap() {
             .rect;
         // caption 은 measure-md 폭에서 줄을 바꾼 caption 글자다.
         let font = egui::FontId::proportional(th.font_size_caption.value());
-        caption_h = ui.fonts(|f| {
+        caption_h = ui.fonts_mut(|f| {
             f.layout(
                 text.to_owned(),
                 font,
@@ -189,18 +191,18 @@ fn a_hint_stays_inside_the_label_column() {
 #[test]
 fn the_painted_label_never_crosses_into_the_gap() {
     let th = theme(1.0);
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut col = LogicalPx(0.0);
     // Area 의 첫 프레임은 크기만 재고 그리지 않으므로 두 번째 프레임의 shape 을 본다.
     let mut frame = || {
-        ctx.run(
+        let mut output = ctx.run_pass(
             RawInput {
                 screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1000.0, 800.0))),
                 focused: true,
                 ..Default::default()
             },
             |c| {
-                egui::Area::new(egui::Id::new("host"))
+                egui::Area::new(egui::Id::unique("host"))
                     .fixed_pos(ORIGIN)
                     .show(c, |ui| {
                         let row = SettingsRow::new(LONG).hint("help");
@@ -210,7 +212,9 @@ fn the_painted_label_never_crosses_into_the_gap() {
                         });
                     });
             },
-        )
+        );
+        output.textures_delta.clear();
+        output
     };
     // 첫 프레임은 Area 크기를 재는 프레임이라 출력이 필요 없다.
     let _ = frame();

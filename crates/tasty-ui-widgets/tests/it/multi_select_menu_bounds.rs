@@ -77,7 +77,7 @@ fn open_and_measure(theme: &Theme, salt: &str, options: &[&str]) -> Rect {
 
 /// [`open_and_measure`] 와 같되 트리거 rect 도 함께 돌려준다.
 fn open_and_measure_with_trigger(theme: &Theme, salt: &str, options: &[&str]) -> (Rect, Rect) {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut selected = vec![false; options.len()];
     let mut popup_id = None;
     let mut trigger = Rect::NOTHING;
@@ -86,16 +86,21 @@ fn open_and_measure_with_trigger(theme: &Theme, salt: &str, options: &[&str]) ->
                  selected: &mut Vec<bool>,
                  trigger: &mut Rect,
                  popup_id: &mut Option<egui::Id>| {
-        let _out = ctx.run(raw(events), |c| {
-            egui::CentralPanel::default().show(c, |ui| {
-                let before = ui.cursor().min;
-                multi_select(
-                    ui, theme, salt, selected, options, None, &LABELS, None, WIDTH, true,
-                );
-                *trigger = Rect::from_min_size(before, vec2(WIDTH, theme.select_height().value()));
-                *popup_id = Some(multi_select_popup_id(ui, salt));
+        ctx.run_pass(raw(events), |c| {
+            c.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    let before = ui.cursor().min;
+                    multi_select(
+                        ui, theme, salt, selected, options, None, &LABELS, None, WIDTH, true,
+                    );
+                    *trigger =
+                        Rect::from_min_size(before, vec2(WIDTH, theme.select_height().value()));
+                    *popup_id = Some(multi_select_popup_id(ui, salt));
+                })
             });
-        });
+        })
+        .textures_delta
+        .clear();
     };
 
     frame(Vec::new(), &mut selected, &mut trigger, &mut popup_id);

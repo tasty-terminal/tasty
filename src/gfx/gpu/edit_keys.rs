@@ -898,6 +898,7 @@ impl super::GpuState {
         window: &winit::window::Window,
         event: &WindowEvent,
     ) -> (bool, bool) {
+        self.note_surface_event(event);
         match self.judge_egui_key(window, event, EditKeyOwner::EguiOnly) {
             EguiKey::Taken => (true, true),
             EguiKey::Free | EguiKey::Pass(_) => self.handle_egui_event(window, event),
@@ -917,6 +918,7 @@ impl super::GpuState {
         replayed: Option<EditKey>,
         edit_target: bool,
     ) -> Option<(bool, bool)> {
+        self.note_surface_event(event);
         let judged = window_key_judgement(replayed, edit_target, || {
             self.judge_egui_key(window, event, EditKeyOwner::Window)
         });
@@ -1191,12 +1193,17 @@ pub(crate) fn has_selection(ctx: &egui::Context) -> bool {
         .and_then(|id| egui::TextEdit::load_state(ctx, id))
         .and_then(|state| state.cursor.char_range())
         .is_some_and(|range| range.primary != range.secondary);
-    field || egui::text_selection::LabelSelectionState::load(ctx).has_selection()
+    field || label_selected(ctx)
+}
+
+fn label_selected(ctx: &egui::Context) -> bool {
+    ctx.with_plugin(|labels: &mut egui::text_selection::LabelSelectionState| labels.has_selection())
+        .unwrap_or(false)
 }
 
 /// A label selection exists and no text field has focus, so a copy is the label's alone.
 fn label_copy_only(ctx: &egui::Context) -> bool {
-    !text_edit_focused(ctx) && egui::text_selection::LabelSelectionState::load(ctx).has_selection()
+    !text_edit_focused(ctx) && label_selected(ctx)
 }
 
 /// The focused widget is a text field.
@@ -1244,14 +1251,10 @@ fn pass_outcome(
 }
 
 fn copied_text(output: &egui::PlatformOutput) -> bool {
-    // reason: egui 0.31 still fills the deprecated field for older callers.
-    #[allow(deprecated)]
-    let legacy = !output.copied_text.is_empty();
-    legacy
-        || output
-            .commands
-            .iter()
-            .any(|c| matches!(c, egui::OutputCommand::CopyText(_)))
+    output
+        .commands
+        .iter()
+        .any(|c| matches!(c, egui::OutputCommand::CopyText(_)))
 }
 
 /// A text field ran an edit in the pass: egui reports `ValueChanged` for it, with or without a
@@ -1259,14 +1262,14 @@ fn copied_text(output: &egui::PlatformOutput) -> bool {
 fn text_edit_ran(output: &egui::PlatformOutput) -> bool {
     output.events.iter().any(|event| {
         matches!(event, egui::output::OutputEvent::ValueChanged(info)
-            if info.typ == egui::WidgetType::TextEdit)
+            if info.role == egui::Role::TextInput)
     })
 }
 
 fn text_changed(output: &egui::PlatformOutput) -> bool {
     output.events.iter().any(|event| {
         let info = event.widget_info();
-        info.typ == egui::WidgetType::TextEdit
+        info.role == egui::Role::TextInput
             && info.prev_text_value.is_some()
             && info.prev_text_value != info.current_text_value
     })
@@ -1278,14 +1281,14 @@ fn paste_mark(ctx: &egui::Context) -> Option<PasteMark> {
     let range = egui::TextEdit::load_state(ctx, id)?.cursor.char_range()?;
     Some(PasteMark {
         id,
-        start: range.primary.index.min(range.secondary.index),
+        start: range.primary.index.min(range.secondary.index).0,
     })
 }
 
 /// The cursor position of the text field `id` (its selection's moving end).
 fn cursor_after(ctx: &egui::Context, id: egui::Id) -> Option<usize> {
     let range = egui::TextEdit::load_state(ctx, id)?.cursor.char_range()?;
-    Some(range.primary.index)
+    Some(range.primary.index.0)
 }
 
 /// Takes the injected edit back out of egui's pending input. False when it is gone.

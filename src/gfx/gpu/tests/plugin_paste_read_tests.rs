@@ -11,7 +11,7 @@ fn every_read_gets_its_own_tag_apart_from_host_and_popup_tags() {
     for tag in [a, b] {
         assert_ne!(tag, 0);
         assert_ne!(tag, crate::gfx::gpu::text_selection::plugin_popup_tag(1));
-        assert_ne!(tag, egui::Id::new("field").value());
+        assert_ne!(tag, egui::Id::unique("field").value());
     }
 }
 

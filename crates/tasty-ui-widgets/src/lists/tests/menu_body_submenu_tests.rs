@@ -20,7 +20,7 @@ fn theme() -> Theme {
 
 fn row(id: &'static str, label: &'static str, enabled: bool) -> MenuBodyRow<'static> {
     MenuBodyRow {
-        id: Some(egui::Id::new(id)),
+        id: Some(egui::Id::unique(id)),
         label,
         keys: Vec::new(),
         icon: None,
@@ -83,8 +83,8 @@ struct Menu {
 
 impl Menu {
     fn new(items: Vec<MenuBodyItem<'static>>) -> Self {
-        let ctx = egui::Context::default();
-        ctx.style_mut(|s| s.scroll_animation = egui::style::ScrollAnimation::none());
+        let ctx = tasty_egui_theme::new_context();
+        ctx.global_style_mut(|s| s.scroll_animation = egui::style::ScrollAnimation::none());
         let mut menu = Self {
             mark: MenuMark::new(&ctx),
             ctx,
@@ -108,7 +108,7 @@ impl Menu {
         let (th, mark, at) = (&self.th, &mut self.mark, self.at);
         let list = &mut self.list;
         let mut chosen = None;
-        let out = self.ctx.run(
+        let mut out = self.ctx.run_pass(
             egui::RawInput {
                 events,
                 time: Some(self.time),
@@ -116,10 +116,10 @@ impl Menu {
                 ..Default::default()
             },
             |ctx| {
-                let screen = ctx.screen_rect();
+                let screen = ctx.viewport_rect();
                 let border = th.border_width.value();
                 let size = body.size(ctx, th, screen.size());
-                egui::Area::new(egui::Id::new("menu"))
+                egui::Area::new(egui::Id::unique("menu"))
                     .fixed_pos(at + egui::Vec2::splat(border))
                     .constrain(false)
                     .fade_in(false)
@@ -135,11 +135,12 @@ impl Menu {
                             rect: screen,
                             clip: screen,
                         };
-                        *list = ui.make_persistent_id(egui::Id::new("menu_body_rows"));
+                        *list = ui.make_persistent_id(egui::IdSalt::new("menu_body_rows"));
                         chosen = body.show(&mut ui, th, room, mark, presses);
                     });
             },
         );
+        out.textures_delta.clear();
         self.shapes = out.shapes.into_iter().map(|c| c.shape).collect();
         self.repaint = out
             .viewport_output
@@ -195,6 +196,8 @@ impl Menu {
             unit: egui::MouseWheelUnit::Point,
             delta: egui::vec2(0.0, by),
             modifiers: egui::Modifiers::NONE,
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
         };
         self.pass(vec![wheel], &[]);
         for _ in 0..20 {
@@ -897,6 +900,8 @@ fn only_the_users_own_scroll_of_the_list_folds_the_submenu() {
         unit: egui::MouseWheelUnit::Point,
         delta: egui::vec2(0.0, by),
         modifiers: egui::Modifiers::NONE,
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Unknown,
     };
     let opened = |over_list: bool| {
         let mut list = rows("row", 40);
@@ -1092,7 +1097,7 @@ impl OnBar {
         let ctx = self.menu.ctx.clone();
         let mut state =
             egui::scroll_area::State::load(&ctx, self.menu.list).expect("the list scrolls");
-        state.offset.y = offset;
+        state.set_offset(egui::vec2(state.unclamped_offset().x, offset));
         state.store(&ctx, self.menu.list);
         self.menu.pass(Vec::new(), &[]);
         assert_eq!((self.menu.mark.open, self.offset()), (1, offset));
@@ -1145,6 +1150,8 @@ fn wheel_folds_and_stays(mut bar: OnBar) {
         unit: egui::MouseWheelUnit::Point,
         delta: egui::vec2(0.0, 5.0),
         modifiers: egui::Modifiers::NONE,
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Unknown,
     };
     bar.menu.pass(vec![wheel], &[]);
     assert_eq!(bar.offset(), before - 5.0);

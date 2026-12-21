@@ -103,7 +103,7 @@ fn press(
         focus_decided: false,
         occluder: None,
     };
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let raw = egui::RawInput {
         screen_rect: Some(screen()),
         events: vec![
@@ -118,7 +118,7 @@ fn press(
         ..Default::default()
     };
     let mut result = None;
-    drop(ctx.run(raw, |ctx| {
+    ctx.run_pass(raw, |ctx| {
         result = Some(mgr.draw_routed(
             ctx,
             &mut |_, _| crate::adapters::ui::PopupAction::None,
@@ -127,7 +127,9 @@ fn press(
             &[],
             Some(&routed),
         ));
-    }));
+    })
+    .textures_delta
+    .clear();
     result.unwrap()
 }
 
@@ -355,12 +357,16 @@ fn frame_with_button(
         ..Default::default()
     };
     let mut clicked = false;
-    drop(ctx.run(raw, |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| {
-            clicked = ui.put(button_rect, egui::Button::new("under")).clicked();
+    ctx.run_pass(raw, |ctx| {
+        ctx.root_ui(|root_ui| {
+            egui::CentralPanel::default().show(root_ui, |ui| {
+                clicked = ui.put(button_rect, egui::Button::new("under")).clicked();
+            })
         });
         mgr.draw(ctx, &mut |_, _| {}, Some(&layout), &[]);
-    }));
+    })
+    .textures_delta
+    .clear();
     clicked
 }
 
@@ -370,7 +376,7 @@ fn frame_with_button(
 fn a_widget_under_a_cover_gets_no_click() {
     let mut mgr = manager(true, false);
     open_r(&mut mgr, true);
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let click = |pos: egui::Pos2| {
         vec![
             egui::Event::PointerMoved(pos),
@@ -408,7 +414,7 @@ fn a_widget_under_a_cover_gets_no_click() {
 fn a_covering_popup_still_moves_by_its_title_bar() {
     let mut mgr = manager(true, false);
     let iid = open_r(&mut mgr, true);
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let spare = egui::Rect::from_min_size(egui::pos2(10.0, 10.0), egui::vec2(20.0, 20.0));
     let button = |pos, pressed| egui::Event::PointerButton {
         pos,
@@ -565,12 +571,12 @@ fn a_press_on_a_dropdown_outside_its_parent_scope_focuses_the_parent_node() {
         focus_decided: false,
         occluder: None,
     };
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     crate::adapters::ui::popup::report_child_overlay_rect(
         &ctx,
         r,
         "dropdown",
-        Some((egui::Id::new("dropdown"), dropdown)),
+        Some((egui::Id::unique("dropdown"), dropdown)),
     );
     let raw = egui::RawInput {
         screen_rect: Some(screen()),
@@ -585,7 +591,7 @@ fn a_press_on_a_dropdown_outside_its_parent_scope_focuses_the_parent_node() {
         ],
         ..Default::default()
     };
-    drop(ctx.run(raw, |ctx| {
+    ctx.run_pass(raw, |ctx| {
         mgr.draw_routed(
             ctx,
             &mut |_, _| crate::adapters::ui::PopupAction::None,
@@ -594,7 +600,9 @@ fn a_press_on_a_dropdown_outside_its_parent_scope_focuses_the_parent_node() {
             &[],
             Some(&routed),
         );
-    }));
+    })
+    .textures_delta
+    .clear();
     assert_eq!(state(&mgr, l).map(|s| s.0), Some(false));
     assert_eq!(state(&mgr, r).map(|s| s.0), Some(true));
 }

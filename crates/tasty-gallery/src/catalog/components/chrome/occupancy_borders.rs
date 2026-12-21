@@ -140,7 +140,7 @@ fn occ_pane(ui: &mut egui::Ui, theme: &Theme, kind: Kind) {
         body_y + theme.font_size_term_sm.value() + theme.spacing_xs.value(),
     );
     let prompt_w = ui
-        .fonts(|f| f.layout_no_wrap("❯ ".to_owned(), mono.clone(), egui::Color32::PLACEHOLDER))
+        .fonts_mut(|f| f.layout_no_wrap("❯ ".to_owned(), mono.clone(), egui::Color32::PLACEHOLDER))
         .size()
         .x;
     p.text(

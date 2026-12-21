@@ -10,6 +10,7 @@ pub fn clear(device: &wgpu::Device, queue: &wgpu::Queue, view: &wgpu::TextureVie
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view,
                 resolve_target: None,
+                depth_slice: None,
                 ops: wgpu::Operations {
                     load: wgpu::LoadOp::Clear(background(opacity)),
                     store: wgpu::StoreOp::Store,
@@ -18,6 +19,7 @@ pub fn clear(device: &wgpu::Device, queue: &wgpu::Queue, view: &wgpu::TextureVie
             depth_stencil_attachment: None,
             timestamp_writes: None,
             occlusion_query_set: None,
+            multiview_mask: None,
         });
     }
     crate::terminal_pass::submit_commands(queue, std::iter::once(encoder.finish()));
@@ -32,7 +34,11 @@ pub fn egui(
     paint_jobs: &[egui::ClippedPrimitive],
     screen_descriptor: &egui_wgpu::ScreenDescriptor,
 ) {
-    for (id, image_delta) in &textures_delta.set {
+    for (id, image_delta) in textures_delta
+        .set
+        .iter()
+        .flat_map(|(id, deltas)| deltas.iter().map(move |delta| (id, delta)))
+    {
         renderer.update_texture(device, queue, *id, image_delta);
     }
 
@@ -54,6 +60,7 @@ pub fn egui(
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view,
                 resolve_target: None,
+                depth_slice: None,
                 ops: wgpu::Operations {
                     load: wgpu::LoadOp::Load,
                     store: wgpu::StoreOp::Store,
@@ -62,6 +69,7 @@ pub fn egui(
             depth_stencil_attachment: None,
             timestamp_writes: None,
             occlusion_query_set: None,
+            multiview_mask: None,
         });
         let mut render_pass = render_pass.forget_lifetime();
         renderer.render(&mut render_pass, paint_jobs, screen_descriptor);

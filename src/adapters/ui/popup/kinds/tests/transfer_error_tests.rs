@@ -36,7 +36,7 @@ fn fixture() -> (
 
 /// 그린 Retry 버튼이 누를 수 있는지. 버튼이 없으면 None.
 fn drawn_retry_clickable(error: TransferError, engine: &EngineRead<'_>) -> Option<bool> {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let th = theme::theme();
     let payload = queue_of([error]);
     let button = retry_button_state(
@@ -44,13 +44,17 @@ fn drawn_retry_clickable(error: TransferError, engine: &EngineRead<'_>) -> Optio
         retry_target(&payload, engine).as_ref(),
     );
     let mut drawn = None;
-    let _output = ctx.run(egui::RawInput::default(), |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| {
-            drawn = draw_error_footer(ui, &th, button)
-                .retry_response
-                .map(|r| r.sense.senses_click());
+    ctx.run_pass(egui::RawInput::default(), |ctx| {
+        ctx.root_ui(|root_ui| {
+            egui::CentralPanel::default().show(root_ui, |ui| {
+                drawn = draw_error_footer(ui, &th, button)
+                    .retry_response
+                    .map(|r| r.sense.senses_click());
+            })
         });
-    });
+    })
+    .textures_delta
+    .clear();
     drawn
 }
 
@@ -142,7 +146,7 @@ fn close_with_hook(
     state
         .popups
         .close_instance(iid, crate::adapters::ui::popup::PopupCloseReason::Content);
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let engine = session.borrow_mut();
     for closed in state.popups.take_closed_queue() {
         on_close_transfer_error(&ctx, state, &engine.read(), &closed);
@@ -223,7 +227,7 @@ fn dismiss(
     payload: &mut PopupPayload,
 ) -> PopupAction {
     let mut action = PopupAction::None;
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut raw = egui::RawInput::default();
     raw.events.push(egui::Event::Key {
         key: egui::Key::Enter,
@@ -232,23 +236,27 @@ fn dismiss(
         repeat: false,
         modifiers: egui::Modifiers::NONE,
     });
-    let _output = ctx.run(raw, |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| {
-            let mut cx = crate::adapters::ui::popup::PopupCx {
-                id: TRANSFER_ERROR_POPUP_ID,
-                instance: crate::adapters::ui::popup::PopupInstanceId::NONE,
-                focused: true,
-                keys: crate::adapters::ui::popup::key_input::keys::PopupKeys::new(
-                    ctx,
-                    true,
-                    crate::adapters::ui::popup::PopupKeyboard::Keys,
-                    &crate::adapters::ui::input::edit_key::EditBindings::default(),
-                ),
-                payload: &mut *payload,
-            };
-            action = draw_error_for_test(ui, state, engine, &mut cx);
+    ctx.run_pass(raw, |ctx| {
+        ctx.root_ui(|root_ui| {
+            egui::CentralPanel::default().show(root_ui, |ui| {
+                let mut cx = crate::adapters::ui::popup::PopupCx {
+                    id: TRANSFER_ERROR_POPUP_ID,
+                    instance: crate::adapters::ui::popup::PopupInstanceId::NONE,
+                    focused: true,
+                    keys: crate::adapters::ui::popup::key_input::keys::PopupKeys::new(
+                        ctx,
+                        true,
+                        crate::adapters::ui::popup::PopupKeyboard::Keys,
+                        &crate::adapters::ui::input::edit_key::EditBindings::default(),
+                    ),
+                    payload: &mut *payload,
+                };
+                action = draw_error_for_test(ui, state, engine, &mut cx);
+            })
         });
-    });
+    })
+    .textures_delta
+    .clear();
     action
 }
 
@@ -272,7 +280,7 @@ fn error_closes_on_enter(
     crate::i18n::init("en");
     let (mut state, session, _sid) = fixture();
     let engine = session.read();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut payload = queue_of([failure(PopupScope::Window, None)]);
     let press = held_press(&ctx, egui::Key::Enter, held);
     let action = draw_owner_body(

@@ -92,26 +92,32 @@ fn run(
     events: Vec<egui::Event>,
 ) -> egui::FullOutput {
     let mut fonts = super::super::font_rows::PreviewFonts::default();
-    ctx.run(
-        egui::RawInput {
-            screen_rect: Some(probe::SCREEN),
-            events,
-            ..Default::default()
-        },
-        |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                draw_plugin_settings_page(
-                    ui,
-                    settings,
-                    &mut None,
-                    &mut fonts,
-                    PLUGIN,
-                    page,
-                    &Default::default(),
-                )
-            });
-        },
-    )
+    {
+        let mut output = ctx.run_pass(
+            egui::RawInput {
+                screen_rect: Some(probe::SCREEN),
+                events,
+                ..Default::default()
+            },
+            |ctx| {
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| {
+                        draw_plugin_settings_page(
+                            ui,
+                            settings,
+                            &mut None,
+                            &mut fonts,
+                            PLUGIN,
+                            page,
+                            &Default::default(),
+                        )
+                    })
+                });
+            },
+        );
+        output.textures_delta.clear();
+        output
+    }
 }
 
 /// 그려진 `text` 줄의 왼쪽 위(위에서 아래 순).
@@ -202,7 +208,7 @@ fn a_broken_rule_shows_under_its_require_rows_from_the_next_pass() {
     for when_first in [true, false] {
         let page = codex_page(when_first);
         let mut settings = stored(&[("default_sandbox_mode", text("never"))]);
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         run(&ctx, &mut settings, &page, vec![]);
         let out = run(&ctx, &mut settings, &page, vec![]);
         assert!(
@@ -288,7 +294,12 @@ fn values_saved_broken_show_their_lines_on_the_first_pass() {
             ("default_approval_policy", text("never")),
             ("default_sandbox_mode", text("never")),
         ]);
-        let out = run(&egui::Context::default(), &mut settings, &page, vec![]);
+        let out = run(
+            &tasty_egui_theme::new_context(),
+            &mut settings,
+            &page,
+            vec![],
+        );
         assert_eq!(rows_with_rule(&out), [APPROVAL, SANDBOX]);
     }
 }
@@ -303,7 +314,12 @@ fn a_page_without_rules_draws_no_rule_lines() {
         ("default_approval_policy", text("never")),
     ]);
     let before = settings.clone();
-    let out = run(&egui::Context::default(), &mut settings, &page, vec![]);
+    let out = run(
+        &tasty_egui_theme::new_context(),
+        &mut settings,
+        &page,
+        vec![],
+    );
     assert!(lines_of(&out, RULE).is_empty());
     assert_eq!(settings.plugin_settings, before.plugin_settings);
 }
@@ -345,7 +361,12 @@ fn rows_show_and_judge_the_same_effective_values() {
     ];
     for (pairs, shown, broken) in cases {
         let mut settings = stored(&pairs);
-        let out = run(&egui::Context::default(), &mut settings, &page, vec![]);
+        let out = run(
+            &tasty_egui_theme::new_context(),
+            &mut settings,
+            &page,
+            vec![],
+        );
         assert!(
             probe::trigger_around(&out, shown).is_some(),
             "{pairs:?}: the approval trigger shows {shown}"
@@ -357,6 +378,11 @@ fn rows_show_and_judge_the_same_effective_values() {
         ("auto_bypass", text("yes")),
         ("default_approval_policy", text("never")),
     ]);
-    let out = run(&egui::Context::default(), &mut settings, &page, vec![]);
+    let out = run(
+        &tasty_egui_theme::new_context(),
+        &mut settings,
+        &page,
+        vec![],
+    );
     assert!(rows_with_rule(&out).is_empty());
 }

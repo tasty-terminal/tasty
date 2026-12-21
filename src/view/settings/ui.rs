@@ -65,6 +65,7 @@ use crate::plugin::manifest::BindingMode;
 use crate::plugin::registry_state::ShortcutOverride;
 use crate::runtime::file_catalog::HandlerCatalog as FileHandlerRegistry;
 use crate::settings::Settings;
+use tasty_egui_theme::ShowRoot as _;
 use tasty_host_plugin::SettingsPageEntry;
 use tasty_plugin_manifest::SettingsCategory;
 use tasty_type_appearance::theme::Theme;
@@ -547,7 +548,7 @@ impl SettingsUiState {
             if self.shown_section.is_some() {
                 self.bars.drop_editing();
                 self.toolbars.drop_editing();
-                ctx.memory_mut(|m| m.close_popup());
+                egui::Popup::close_all(ctx);
             }
             self.shown_section = Some(now);
         }
@@ -677,7 +678,7 @@ fn conflict_popup_size(ui: &egui::Ui, th: &Theme, message: String, zoom: f32) ->
     use crate::adapters::ui::popup::content_margin;
     let width = (340.0 * zoom).round();
     let content_w = (LogicalPx(width) - content_margin().scaled(2.0)).max(LogicalPx(1.0));
-    let galley = ui.fonts(|f| {
+    let galley = ui.fonts_mut(|f| {
         f.layout(
             message,
             egui::FontId::proportional(th.font_size_body.value()),
@@ -732,7 +733,7 @@ pub fn draw_settings_panel(ctx: &egui::Context, panel: SettingsPanelCtx<'_>) -> 
         let th = crate::theme::theme();
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(th.bg_panel().to_egui()))
-            .show(ctx, |ui| setup.draw(ui));
+            .show_root(ctx, |ui| setup.draw(ui));
         if !setup.busy() && setup.action == tasty_ui_widgets::SetupAction::Quit {
             setup.cancel();
             ui_state.setup = None;
@@ -794,14 +795,14 @@ pub fn draw_settings_panel(ctx: &egui::Context, panel: SettingsPanelCtx<'_>) -> 
     crate::adapters::ui::popup::key_input::body_keys::with_body_keys(ctx, widget_keys, || {
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(th.bg_panel().to_egui()))
-            .show(ctx, |ui| {
+            .show_root(ctx, |ui| {
                 // ── L1 헤더 밴드 (디자인 header height44 / bg-sidebar / border-bottom) ──
-                let header = egui::TopBottomPanel::top("settings_header")
-                    .exact_height(th.settings_l1_height.value())
+                let header = egui::Panel::top("settings_header")
+                    .exact_size(th.settings_l1_height.value())
                     .resizable(false)
                     .show_separator_line(false)
                     .frame(egui::Frame::NONE.fill(th.bg_sidebar().to_egui()))
-                    .show_inside(ui, |ui| draw_l1_tab_band(ui, &th, ui_state));
+                    .show(ui, |ui| draw_l1_tab_band(ui, &th, ui_state));
                 let hr = header.response.rect;
                 ui.painter().hline(hr.x_range(), hr.bottom() - 0.5, l1_sep);
 
@@ -812,12 +813,12 @@ pub fn draw_settings_panel(ctx: &egui::Context, panel: SettingsPanelCtx<'_>) -> 
                 } else {
                     t("settings.filter.sections")
                 };
-                let side = egui::SidePanel::left("settings_l2_sidebar")
-                    .exact_width(SETTINGS_SIDEBAR_WIDTH.value())
+                let side = egui::Panel::left("settings_l2_sidebar")
+                    .exact_size(SETTINGS_SIDEBAR_WIDTH.value())
                     .resizable(false)
                     .show_separator_line(false)
                     .frame(egui::Frame::NONE.fill(th.bg_sidebar().to_egui()))
-                    .show_inside(ui, |ui| {
+                    .show(ui, |ui| {
                         let marks = plugin_rules::l2_marks(&sections, &ui_state.relation);
                         let filter = &mut ui_state.l2_filter;
                         draw_l2_sidebar(ui, &th, &sections, &marks, filter, l2_placeholder)
@@ -837,9 +838,9 @@ pub fn draw_settings_panel(ctx: &egui::Context, panel: SettingsPanelCtx<'_>) -> 
                 // ── 콘텐츠 컬럼 (스크롤 본문 + 내부 footer) ──
                 egui::CentralPanel::default()
                     .frame(egui::Frame::NONE.fill(th.bg_panel().to_egui()))
-                    .show_inside(ui, |ui| {
+                    .show(ui, |ui| {
                         // footer (디자인 border-top / justify-flex-end / Cancel ghost + Save primary)
-                        let footer = egui::TopBottomPanel::bottom("settings_footer")
+                        let footer = egui::Panel::bottom("settings_footer")
                             .resizable(false)
                             .show_separator_line(false)
                             .frame(
@@ -850,7 +851,7 @@ pub fn draw_settings_panel(ctx: &egui::Context, panel: SettingsPanelCtx<'_>) -> 
                                         th.spacing_md.value() as i8,
                                     )),
                             )
-                            .show_inside(ui, |ui| {
+                            .show(ui, |ui| {
                                 draw_settings_footer(ui, &th, settings, ui_state, &mut result);
                             });
                         let fr = footer.response.rect;
@@ -858,7 +859,7 @@ pub fn draw_settings_panel(ctx: &egui::Context, panel: SettingsPanelCtx<'_>) -> 
 
                         egui::CentralPanel::default()
                             .frame(egui::Frame::NONE)
-                            .show_inside(ui, |ui| {
+                            .show(ui, |ui| {
                                 let mut draft = ui_state.draft.take().unwrap();
                                 ui_state.note_shown_section(ui.ctx());
 
@@ -883,7 +884,7 @@ pub fn draw_settings_panel(ctx: &egui::Context, panel: SettingsPanelCtx<'_>) -> 
                                 } else {
                                     egui::ScrollArea::vertical()
                                         .auto_shrink([false, false])
-                                        .drag_to_scroll(false)
+                                        .scroll_source(tasty_egui_theme::NO_DRAG_SCROLL)
                                         .show(ui, |ui| {
                                             // 자체 레이아웃을 쓰는 full-bleed 화면을 제외한 공통 너비 제한.
                                             tasty_ui_widgets::settings_content_column(
@@ -1675,7 +1676,7 @@ fn draw_l2_sidebar(
     // 섹션 리스트 — 스크롤, padding space-sm.
     egui::ScrollArea::vertical()
         .auto_shrink([false, false])
-        .drag_to_scroll(false)
+        .scroll_source(tasty_egui_theme::NO_DRAG_SCROLL)
         .show(ui, |ui| {
             egui::Frame::NONE
                 .inner_margin(egui::Margin::same(pad))

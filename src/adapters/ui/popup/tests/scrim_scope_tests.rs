@@ -100,14 +100,18 @@ fn painted_shapes(
     engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     ids: Ids,
 ) -> Vec<egui::epaint::ClippedShape> {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let raw = egui::RawInput {
         screen_rect: Some(screen()),
         ..Default::default()
     };
-    ctx.run(raw, |ctx| {
-        draw_popup_layer(ctx, state, engine, &layout(ids));
-    })
+    {
+        let mut output = ctx.run_pass(raw, |ctx| {
+            draw_popup_layer(ctx, state, engine, &layout(ids));
+        });
+        output.textures_delta.clear();
+        output
+    }
     .shapes
 }
 
@@ -237,7 +241,9 @@ fn frame_with(
     engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     layout: &LayoutContext,
 ) {
-    drop(ctx.run(raw, |ctx| draw_popup_layer(ctx, state, engine, layout)));
+    ctx.run_pass(raw, |ctx| draw_popup_layer(ctx, state, engine, layout))
+        .textures_delta
+        .clear();
 }
 
 fn screen_input(size: egui::Vec2) -> egui::RawInput {
@@ -254,7 +260,7 @@ fn a_minimized_frame_keeps_the_open_popup_where_it_was() {
     let (mut state, mut engine_session, ids) = prepared();
     let engine = engine_session.borrow_mut();
     state.popups.open("convert_surface", PopupScope::Window);
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let layout = layout(ids);
     frame_with(
         &ctx,
@@ -291,7 +297,7 @@ fn a_scope_lower_than_the_popup_collapses_it_inside_the_scope() {
     state
         .popups
         .open_request(&super::convert::open_request(ids.surface), true);
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let wide = layout(ids);
     frame_with(
         &ctx,
@@ -355,7 +361,7 @@ fn a_popup_without_a_sizer_grows_back_when_its_scope_widens() {
     state
         .popups
         .open_centered_focused("port_scanner", PopupScope::Window);
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let layout = layout(ids);
     frame_with(
         &ctx,
@@ -442,12 +448,15 @@ fn scrim_and_rect(
     id: &'static str,
 ) -> (Vec<egui::Rect>, egui::Rect) {
     let scrim = egui::Color32::from(crate::theme::theme().scrim());
-    let ctx = egui::Context::default();
-    let shapes = ctx
-        .run(screen_input(screen().size()), |ctx| {
+    let ctx = tasty_egui_theme::new_context();
+    let shapes = {
+        let mut output = ctx.run_pass(screen_input(screen().size()), |ctx| {
             draw_popup_layer(ctx, state, engine, layout)
-        })
-        .shapes;
+        });
+        output.textures_delta.clear();
+        output
+    }
+    .shapes;
     let rects = shapes
         .iter()
         .filter_map(|c| match &c.shape {

@@ -31,16 +31,23 @@ pub(super) fn build_raw_input(
 
     raw.time = input.time;
     raw.focused = input.focused;
-    raw.modifiers = map_modifiers(&input.modifiers);
     raw.events = expand_events(&input.events);
     raw
 }
 
-/// egui 0.31 이 휠 델타를 "이미 부드럽다" 고 판정하는 상한(포인트). `Point` 단위
+/// 이 입력이 시작될 때 `modifiers`가 눌려 있게 한다. egui는 수식 키를 다음 변경까지 유지하므로
+/// 지금 값과 다를 때만 변경 이벤트를 맨 앞에 넣는다. 같으면 입력에 아무것도 더하지 않는다.
+pub(super) fn hold_modifiers(ctx: &Context, raw: &mut RawInput, modifiers: Modifiers) {
+    if ctx.input(|i| i.modifiers) != modifiers {
+        raw.events.insert(0, Event::ModifiersChanged(modifiers));
+    }
+}
+
+/// egui 가 휠 델타를 "이미 부드럽다" 고 판정하는 상한(포인트). `Point` 단위
 /// `MouseWheel` 의 델타 길이가 이 값 **미만**이면 egui 는 그 프레임에서 델타를 전부
-/// `smooth_scroll_delta` 에 반영하고, 이상이면 `unprocessed_scroll_delta` 에 적립해
-/// 여러 프레임에 걸쳐 지수완화로 소진한다(`egui-0.31.1/src/input_state/mod.rs` 의
-/// `is_smooth` 판정과 그 아래 drain 루프). 소진이 끝날 때까지 egui 는 매 pass
+/// `smooth_wheel_delta` 에 반영하고, 이상이면 `unprocessed_wheel_delta` 에 적립해
+/// 여러 프레임에 걸쳐 지수완화로 소진한다(egui 0.37.0 `input_state/wheel_state.rs` 의
+/// `is_smooth` 판정과 `after_events`). 소진이 끝날 때까지 egui 는 매 pass
 /// `wants_repaint_after() == ZERO` 를 돌려준다.
 pub(super) const EGUI_SMOOTH_WHEEL_LIMIT: f32 = 8.0;
 
@@ -92,6 +99,8 @@ pub(super) fn wheel_event(delta: Vec2) -> Event {
         unit: MouseWheelUnit::Point,
         delta,
         modifiers: Modifiers::default(),
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Unknown,
     }
 }
 
@@ -148,10 +157,19 @@ pub(super) fn map_event(e: &RawInputEventWire) -> Option<Event> {
         },
         RawInputEventWire::Text { text } => Event::Text(text.clone()),
         RawInputEventWire::Ime { event } => Event::Ime(match event {
-            ImeWire::Enabled => ImeEvent::Enabled,
-            ImeWire::Preedit { text } => ImeEvent::Preedit(text.clone()),
+            // egui는 켜짐 알림을 쓰지 않는다. 조합은 첫 Preedit에서 시작한다.
+            ImeWire::Enabled => return None,
+            ImeWire::Preedit { text } => ImeEvent::Preedit {
+                text: text.clone(),
+                active_range_chars: None,
+            },
             ImeWire::Commit { text } => ImeEvent::Commit(text.clone()),
-            ImeWire::Disabled => ImeEvent::Disabled,
+            // egui는 꺼짐 알림도 쓰지 않는다. 남은 조합은 빈 Preedit으로 끝낸다. 조합이 없으면
+            // egui가 이 이벤트를 무시한다.
+            ImeWire::Disabled => ImeEvent::Preedit {
+                text: String::new(),
+                active_range_chars: None,
+            },
         }),
         RawInputEventWire::Copy => Event::Copy,
         RawInputEventWire::Paste => Event::Paste(String::new()),

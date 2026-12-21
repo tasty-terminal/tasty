@@ -59,7 +59,7 @@ fn modal(
     buttons: &[InfoModalButton<'_>],
     scroll_to: Option<f32>,
 ) {
-    let id = egui::Id::new("gallery_info_modal").with(key);
+    let id = egui::Id::unique("gallery_info_modal").with(key);
     let body_key = id.with("body_h");
     let measured = ui.ctx().data(|d| d.get_temp::<f32>(body_key));
     let h = measured.map_or(theme.info_modal_max_height(), |b| {
@@ -278,7 +278,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
 /// 타이틀바는 본체 popup 타이틀바와 같이 `font-size-max` 제목과 border-frame 선으로 그린다.
 fn notifications_head(ui: &mut egui::Ui, theme: &Theme, title: &str) {
     let body_font = egui::FontId::proportional(theme.font_size_body.value());
-    let line = ui.fonts(|f| f.row_height(&body_font));
+    let line = ui.fonts_mut(|f| f.row_height(&body_font));
     let body_h = theme.spacing_md.scaled(2.0) + LogicalPx(line);
     let (frame, _) = ui.allocate_exact_size(
         egui::vec2(

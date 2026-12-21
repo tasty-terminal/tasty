@@ -119,7 +119,7 @@ fn draw_plugin_popups_with_keys(
         return;
     };
 
-    prepared.remove_closed(state, layout, ctx.screen_rect());
+    prepared.remove_closed(state, layout, ctx.viewport_rect());
     let PreparedPopups {
         placed,
         live_plugins,
@@ -401,7 +401,7 @@ fn draw_plugin_popups_with_keys(
                     radius,
                     title_edge: th.border_frame().to_egui(),
                     hovered,
-                    id: Id::new("plugin_popup.collapse_button").with(snap.instance_id),
+                    id: Id::unique("plugin_popup.collapse_button").with(snap.instance_id),
                 },
                 &mut shell_keys(has_key_focus),
             );
@@ -939,7 +939,7 @@ fn collect_mesh_popup_input(
                     let (dx, dy) = wire_scroll::wheel_delta_to_points(
                         *unit,
                         *delta,
-                        LogicalPx(i.screen_rect().height()),
+                        LogicalPx(i.viewport_rect().height()),
                         line,
                     );
                     events.push(RawInputEventWire::Scroll {
@@ -964,11 +964,9 @@ fn collect_mesh_popup_input(
                 Event::Text(t) if has_key_focus => {
                     events.push(RawInputEventWire::Text { text: t.clone() })
                 }
-                // TextEdit이 조합 상태를 이어받도록 Commit뿐 아니라 네 종류의 IME 이벤트를 전달한다.
+                // TextEdit이 조합 상태를 이어받도록 Commit뿐 아니라 조합 중인 글자도 전달한다.
                 Event::Ime(ime) if has_key_focus => {
-                    events.push(RawInputEventWire::Ime {
-                        event: map_ime(ime),
-                    });
+                    events.extend(map_ime(ime).map(|event| RawInputEventWire::Ime { event }));
                 }
                 // 편집 이벤트는 창의 키 처리가 단축키 설정대로 바꿔 둔 것이다. 여기서는 다시 판정하지 않는다.
                 Event::Paste(text) if has_key_focus && !text.is_empty() => {
@@ -996,12 +994,13 @@ fn collect_mesh_popup_input(
     })
 }
 
-fn map_ime(ime: &ImeEvent) -> ImeWire {
+/// 창의 egui 입력에 오는 조합 이벤트를 와이어로 옮긴다. egui-winit이 만드는 것은 두 종류뿐이고
+/// 조합의 끝은 빈 Preedit이나 Commit이다.
+fn map_ime(ime: &ImeEvent) -> Option<ImeWire> {
     match ime {
-        ImeEvent::Enabled => ImeWire::Enabled,
-        ImeEvent::Preedit(text) => ImeWire::Preedit { text: text.clone() },
-        ImeEvent::Commit(text) => ImeWire::Commit { text: text.clone() },
-        ImeEvent::Disabled => ImeWire::Disabled,
+        ImeEvent::Preedit { text, .. } => Some(ImeWire::Preedit { text: text.clone() }),
+        ImeEvent::Commit(text) => Some(ImeWire::Commit { text: text.clone() }),
+        _ => None,
     }
 }
 
@@ -1428,7 +1427,7 @@ mod tests {
             (&mut other, other_session.read(), false),
         ] {
             pass_in(
-                &Context::default(),
+                &tasty_egui_theme::new_context(),
                 view,
                 &engine,
                 &manager,
@@ -1643,9 +1642,9 @@ mod tests {
         delta: Vec2,
         notch: f32,
     ) -> Option<(f32, f32)> {
-        let ctx = Context::default();
+        let ctx = tasty_egui_theme::new_context();
         // 호스트의 노치 거리를 지정하지 않으면 egui 기본값 40이 남는다.
-        ctx.options_mut(|o| o.line_scroll_speed = notch);
+        ctx.options_mut(|o| o.input_options.line_scroll_speed = notch);
         let content_rect = Rect::from_min_size(Pos2::new(100.0, 100.0), Vec2::new(300.0, 200.0));
         let pointer = Pos2::new(150.0, 150.0);
         let input = egui::RawInput {
@@ -1657,12 +1656,14 @@ mod tests {
                 unit,
                 delta,
                 modifiers: egui::Modifiers::default(),
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Unknown,
             }],
             ..Default::default()
         };
         let mut wire = None;
         // 실제 입력 처리를 실행하되 렌더 결과는 사용하지 않는다.
-        let _full_output = ctx.run(input, |ctx| {
+        ctx.run_pass(input, |ctx| {
             wire = Some(collect_mesh_popup_input(
                 ctx,
                 content_rect,
@@ -1678,7 +1679,9 @@ mod tests {
                 },
                 &[],
             ));
-        });
+        })
+        .textures_delta
+        .clear();
         wire?.events.iter().find_map(|e| match e {
             RawInputEventWire::Scroll { x, y } => Some((*x, *y)),
             _ => None,
@@ -1688,7 +1691,7 @@ mod tests {
     #[test]
     fn overlapping_popup_drag_stays_with_the_press_and_wheel_follows_the_pointer() {
         use egui::PointerButton::Primary;
-        let ctx = Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut receivers = [
             crate::plugin_bridge::MeshPointerRoute::default(),
             Default::default(),
@@ -1707,10 +1710,12 @@ mod tests {
             unit: egui::MouseWheelUnit::Point,
             delta: Vec2::Y,
             modifiers: Default::default(),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
         };
         let mut pass = |events| {
             let mut seen = [Vec::new(), Vec::new()];
-            let _frame = ctx.run(
+            ctx.run_pass(
                 egui::RawInput {
                     events,
                     ..Default::default()
@@ -1750,7 +1755,9 @@ mod tests {
                             .collect();
                     }
                 },
-            );
+            )
+            .textures_delta
+            .clear();
             seen
         };
         assert_eq!(pass(vec![button(origin, true)]), [vec!["down"], vec![]]);
@@ -1816,7 +1823,7 @@ mod tests {
             ..Default::default()
         };
         let mut wires = Vec::new();
-        let _full_output = ctx.run(input, |ctx| {
+        ctx.run_pass(input, |ctx| {
             let routes = scene.bindings.route(plain_keys(ctx), scene.focus);
             wires = [42, 43]
                 .into_iter()
@@ -1850,7 +1857,9 @@ mod tests {
                     .collect()
                 })
                 .collect();
-        });
+        })
+        .textures_delta
+        .clear();
         wires
     }
 
@@ -1872,7 +1881,7 @@ mod tests {
     /// egui 입력 순서대로 누름을 받은 42 에만 가고 43 은 B 누름만 받는다.
     #[test]
     fn a_key_release_goes_to_the_popup_that_took_its_press_in_order() {
-        let ctx = Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut scene = KeyScene::focused(42);
         let first = key_pass(&ctx, vec![key_event(egui::Key::A, true)], &mut scene);
         assert_eq!(first, vec![vec![wire_key("A", true, false)], vec![]]);
@@ -1900,7 +1909,7 @@ mod tests {
     #[test]
     fn a_new_press_after_a_release_on_another_popup_is_not_a_repeat() {
         let (mut state, _session) = crate::state::tests::test_state();
-        let ctx = Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut scene = KeyScene::focused(42);
         let feed = |state: &mut crate::state::MainViewState, key, pressed, fed| {
             state
@@ -1942,7 +1951,7 @@ mod tests {
     #[test]
     fn a_focus_loss_release_reaches_the_popup_that_took_the_press_once() {
         let (mut state, _session) = crate::state::tests::test_state();
-        let ctx = Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut scene = KeyScene::focused(42);
         assert_eq!(
             state.pair_key_release(Some((egui::Key::A, true)), Some(true)),
@@ -2004,7 +2013,7 @@ mod tests {
         has_key_focus: bool,
         skip: &[(usize, Event)],
     ) -> Vec<RawInputEventWire> {
-        let ctx = Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let content_rect = Rect::from_min_size(Pos2::new(100.0, 100.0), Vec2::new(300.0, 200.0));
         let input = egui::RawInput {
             screen_rect: Some(Rect::from_min_size(
@@ -2015,7 +2024,7 @@ mod tests {
             ..Default::default()
         };
         let mut wire = None;
-        let _full_output = ctx.run(input, |ctx| {
+        ctx.run_pass(input, |ctx| {
             wire = Some(collect_mesh_popup_input(
                 ctx,
                 content_rect,
@@ -2032,7 +2041,9 @@ mod tests {
                 },
                 skip,
             ));
-        });
+        })
+        .textures_delta
+        .clear();
         wire.expect("수집 함수가 와이어를 만들어야 한다").events
     }
 
@@ -2047,23 +2058,31 @@ mod tests {
     }
 
     #[test]
-    fn all_four_ime_stages_reach_the_wire() {
+    fn every_ime_stage_egui_winit_makes_reaches_the_wire() {
+        let preedit = |text: &str| {
+            Event::Ime(ImeEvent::Preedit {
+                text: text.into(),
+                active_range_chars: None,
+            })
+        };
         let got = collected_ime(
             vec![
-                Event::Ime(ImeEvent::Enabled),
-                Event::Ime(ImeEvent::Preedit("ㅎ".into())),
+                preedit("ㅎ"),
                 Event::Ime(ImeEvent::Commit("한".into())),
-                Event::Ime(ImeEvent::Disabled),
+                preedit("ㄱ"),
+                preedit(""),
             ],
             true,
         );
         assert_eq!(
             got,
             vec![
-                ImeWire::Enabled,
                 ImeWire::Preedit { text: "ㅎ".into() },
                 ImeWire::Commit { text: "한".into() },
-                ImeWire::Disabled,
+                ImeWire::Preedit { text: "ㄱ".into() },
+                ImeWire::Preedit {
+                    text: String::new()
+                },
             ]
         );
     }
@@ -2072,10 +2091,11 @@ mod tests {
     fn ime_is_dropped_without_key_focus() {
         let got = collected_ime(
             vec![
-                Event::Ime(ImeEvent::Enabled),
-                Event::Ime(ImeEvent::Preedit("ㅎ".into())),
+                Event::Ime(ImeEvent::Preedit {
+                    text: "ㅎ".into(),
+                    active_range_chars: None,
+                }),
                 Event::Ime(ImeEvent::Commit("한".into())),
-                Event::Ime(ImeEvent::Disabled),
             ],
             false,
         );
@@ -2204,7 +2224,7 @@ mod tests {
         let mut inst = instance(PopupScopeDecl::Window, PopupAnchor::ScreenCenter);
         inst.contribute.layout.escape = tasty_plugin_protocol::popup_decl::PopupEscape::Close;
         mgr.insert_popup_instance_for_test(1, inst);
-        let ctx = Context::default();
+        let ctx = tasty_egui_theme::new_context();
         {
             let engine = session.borrow_mut();
             escape_pass(
@@ -2257,11 +2277,14 @@ mod tests {
                 Pos2::ZERO,
                 Vec2::new(1280.0, PAGE_HEIGHT),
             )),
-            events,
-            modifiers,
+            events: {
+                let mut with_modifiers = vec![egui::Event::ModifiersChanged(modifiers)];
+                with_modifiers.extend(events);
+                with_modifiers
+            },
             ..Default::default()
         };
-        drop(ctx.run(input, |ctx| {
+        ctx.run_pass(input, |ctx| {
             crate::plugin_bridge::popup_scope::sync_plugin_popup_scopes(
                 state,
                 mgr.popup_instances(),
@@ -2275,7 +2298,9 @@ mod tests {
                 Some(crate::app::plugins::plugin_display::PluginDisplay::new(mgr)),
                 Some(layout),
             );
-        }));
+        })
+        .textures_delta
+        .clear();
         state.press_snapshot = None;
     }
 
@@ -2413,7 +2438,7 @@ mod tests {
             state,
             session,
             mgr,
-            ctx: Context::default(),
+            ctx: tasty_egui_theme::new_context(),
             layout,
         };
         scene.pass(Vec::new());
@@ -2851,7 +2876,7 @@ mod tests {
     #[test]
     fn shift_enter_does_not_fold_an_expanded_plugin_popup() {
         let mut scene = expanded_scene(tasty_plugin_protocol::popup_decl::PopupEscape::Close);
-        let id = Id::new("plugin_popup.collapse_button").with(1u64);
+        let id = Id::unique("plugin_popup.collapse_button").with(1u64);
         scene.ctx.memory_mut(|m| m.request_focus(id));
         scene.pass(Vec::new());
         assert!(
@@ -2967,7 +2992,7 @@ mod tests {
             state,
             session,
             mgr,
-            ctx: Context::default(),
+            ctx: tasty_egui_theme::new_context(),
             layout,
         };
         scene.pass(Vec::new());

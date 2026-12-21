@@ -55,5 +55,5 @@ pub(super) fn truncated_tracked(
         section.format.extra_letter_spacing = tracking.value();
     }
     job.wrap = egui::text::TextWrapping::truncate_at_width(max_width.max(0.0));
-    ui.fonts(|f| f.layout_job(job))
+    ui.fonts_mut(|f| f.layout_job(job))
 }

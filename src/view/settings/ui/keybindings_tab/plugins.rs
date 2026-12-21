@@ -235,7 +235,7 @@ pub(super) fn draw_plugins_subtab(
         .zip(&recording_idx)
         .map(
             |((((row, state), keys), sources), rec)| tasty_ui_widgets::KbPluginRowView {
-                id: egui::Id::new(("plugin_shortcut", &row.plugin_id, &row.command_id)),
+                id: egui::Id::unique(("plugin_shortcut", &row.plugin_id, &row.command_id)),
                 title: t(&row.title_i18n_key),
                 dirty: state.dirty,
                 overridden: state.overridden,

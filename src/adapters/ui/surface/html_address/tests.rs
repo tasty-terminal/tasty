@@ -216,7 +216,7 @@ fn run(
 ) -> BandFrame {
     let theme = tasty_themes::mocha_fallback();
     let mut out = None;
-    drop(ctx.run(
+    ctx.run_pass(
         egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
@@ -226,12 +226,16 @@ fn run(
             ..Default::default()
         },
         |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                let rect = ui.max_rect();
-                out = Some(bands.draw(ui, &theme, 3, rect, src, false));
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    let rect = ui.max_rect();
+                    out = Some(bands.draw(ui, &theme, 3, rect, src, false));
+                })
             });
         },
-    ));
+    )
+    .textures_delta
+    .clear();
     out.expect("drawn")
 }
 
@@ -239,7 +243,7 @@ fn run(
 fn the_focus_shortcut_and_enter_queue_a_user_open_from_an_empty_tab() {
     let info = tasty_model::WebViewNavInfo::default();
     let src = source(&info, None);
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut bands = HtmlAddressBands::default();
     let first = run(&ctx, &mut bands, &src, vec![]);
     assert_eq!(first.height.value(), 40.0);
@@ -276,7 +280,7 @@ fn the_focus_shortcut_and_enter_queue_a_user_open_from_an_empty_tab() {
 fn the_keyboard_gate_follows_the_band_focus_and_closes_when_the_band_is_not_drawn() {
     let info = tasty_model::WebViewNavInfo::default();
     let src = source(&info, None);
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut bands = HtmlAddressBands::default();
     run(&ctx, &mut bands, &src, vec![]);
     bands.finish_frame();
@@ -295,7 +299,7 @@ fn the_keyboard_gate_follows_the_band_focus_and_closes_when_the_band_is_not_draw
 fn a_relative_input_without_a_base_shows_the_error_row_and_sends_nothing() {
     let info = tasty_model::WebViewNavInfo::default();
     let src = source(&info, None);
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut bands = HtmlAddressBands::default();
     bands.request_focus(3);
     run(&ctx, &mut bands, &src, vec![]);
@@ -327,7 +331,7 @@ fn the_mirror_placeholder_hides_the_band() {
         received: None,
         ..source(&info, None)
     };
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut bands = HtmlAddressBands::default();
     assert_eq!(run(&ctx, &mut bands, &src, vec![]).height.value(), 0.0);
 }
@@ -341,7 +345,7 @@ fn the_blocked_remote_marker_reshows_the_notice_without_navigating() {
         remote_marker: Some(tasty_ui_widgets::HtmlRemoteMarkerKind::Blocked),
         ..source(&info, None)
     };
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut bands = HtmlAddressBands::default();
     run(&ctx, &mut bands, &src, vec![]);
     // 표지 칸은 필드 오른쪽 padding으로 space-xs 들어간 자리의 20 칸이다(위젯 시험이 위치를 고정한다).
@@ -430,7 +434,7 @@ fn local_files_wrap_and_switching_to_http_discards_the_folder() {
         ..Default::default()
     };
     let src = source(&info, None);
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut bands = HtmlAddressBands::default();
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     loop {

@@ -55,7 +55,8 @@ fn builtin_ignores(name: &str, c: char) -> bool {
 }
 
 fn maps(data: &egui::FontData, c: char) -> bool {
-    let face = ttf_parser::Face::parse(&data.font, data.index).expect("font parses");
+    let face =
+        ttf_parser::Face::parse(data.font.as_ref().as_ref(), data.index).expect("font parses");
     face.glyph_index(c).is_some_and(|g| g.0 != 0)
 }
 
@@ -251,7 +252,8 @@ fn a_character_outside_the_ranges_comes_from_the_same_face_in_every_language() {
 #[test]
 fn ubuntu_light_holds_no_range_character() {
     let data = builtin("Ubuntu-Light");
-    let face = ttf_parser::Face::parse(&data.font, data.index).expect("Ubuntu-Light");
+    let face =
+        ttf_parser::Face::parse(data.font.as_ref().as_ref(), data.index).expect("Ubuntu-Light");
     let mut mapped = 0usize;
     let mut held = Vec::new();
     for table in face.tables().cmap.expect("cmap").subtables {
@@ -277,8 +279,11 @@ fn ubuntu_light_holds_no_range_character() {
 #[test]
 fn the_judged_face_is_the_one_epaint_draws() {
     let width = |defs: egui::FontDefinitions, family: egui::FontFamily, c: char| {
-        let fonts = egui::epaint::text::Fonts::new(1.0, 2048, defs);
-        fonts.glyph_width(&egui::FontId::new(width_probe_size(), family), c)
+        let mut fonts =
+            egui::epaint::text::Fonts::new(egui::epaint::text::TextOptions::default(), defs);
+        fonts
+            .with_pixels_per_point(1.0)
+            .glyph_width(&egui::FontId::new(width_probe_size(), family), c)
     };
     let alone = |data: egui::FontData, c: char| {
         let mut defs = egui::FontDefinitions::empty();
@@ -312,8 +317,9 @@ fn without_a_cjk_font_a_range_character_is_the_replacement_in_ja_and_zh() {
     let label = egui::FontFamily::Name(egui::epaint::text::MONO_LINE_SANS_FAMILY.into());
     for language in EXCLUDING {
         let defs = with_cjk_slot(language, None);
-        let fonts = egui::epaint::text::Fonts::new(1.0, 2048, defs);
-        let has = |family: egui::FontFamily, c| {
+        let mut fonts =
+            egui::epaint::text::Fonts::new(egui::epaint::text::TextOptions::default(), defs);
+        let mut has = |family: egui::FontFamily, c| {
             fonts.has_glyph(&egui::FontId::new(glyph_probe_size(), family), c)
         };
         for c in ['\u{4E00}', '\u{3042}', '\u{FF08}'] {
@@ -330,7 +336,10 @@ fn without_a_cjk_font_a_range_character_is_the_replacement_in_ja_and_zh() {
         assert!(has(label.clone(), '\u{2502}'), "{language}");
     }
     // 범위를 거르지 않는 언어의 라벨 family(그 언어에서 쓰지 않지만 같은 구성)는 지금처럼 D2Coding이 그린다.
-    let fonts = egui::epaint::text::Fonts::new(1.0, 2048, with_cjk_slot("en", None));
+    let mut fonts = egui::epaint::text::Fonts::new(
+        egui::epaint::text::TextOptions::default(),
+        with_cjk_slot("en", None),
+    );
     assert!(fonts.has_glyph(&egui::FontId::new(glyph_probe_size(), label), '\u{4E00}'));
 }
 

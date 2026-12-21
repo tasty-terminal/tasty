@@ -117,9 +117,9 @@ impl ToolbarDraft {
     pub(crate) fn capture(ctx: &egui::Context) -> Self {
         ctx.data_mut(|data| Self {
             rename: data
-                .get_temp::<Option<RenameState>>(egui::Id::new("preset_rename_state"))
+                .get_temp::<Option<RenameState>>(egui::Id::unique("preset_rename_state"))
                 .flatten(),
-            metadata: data.get_temp(egui::Id::new("preset_edit_meta")),
+            metadata: data.get_temp(egui::Id::unique("preset_edit_meta")),
         })
     }
     pub(crate) fn retain_input(&mut self, ctx: &egui::Context) {
@@ -179,11 +179,11 @@ impl ToolbarDraft {
 
     pub(crate) fn restore(self, ctx: &egui::Context) {
         ctx.data_mut(|data| {
-            data.insert_temp(egui::Id::new("preset_rename_state"), self.rename);
+            data.insert_temp(egui::Id::unique("preset_rename_state"), self.rename);
             if let Some(metadata) = self.metadata {
-                data.insert_temp(egui::Id::new("preset_edit_meta"), metadata);
+                data.insert_temp(egui::Id::unique("preset_edit_meta"), metadata);
             } else {
-                data.remove::<EditMetaState>(egui::Id::new("preset_edit_meta"));
+                data.remove::<EditMetaState>(egui::Id::unique("preset_edit_meta"));
             }
         });
     }
@@ -493,7 +493,7 @@ fn draw_list_row(
 fn block_input(ui: &mut egui::Ui, rect: egui::Rect, salt: &str) {
     ui.interact(
         rect,
-        egui::Id::new(("preset_cfg_lock", salt)),
+        egui::Id::unique(("preset_cfg_lock", salt)),
         egui::Sense::click_and_drag(),
     );
 }
@@ -601,8 +601,14 @@ fn draw_preset_list(
 
         egui::ScrollArea::vertical()
             .auto_shrink([false; 2])
-            .drag_to_scroll(false)
-            .enable_scrolling(!locked)
+            .scroll_source(if locked {
+                egui::scroll_area::ScrollSource::NONE
+            } else {
+                egui::scroll_area::ScrollSource {
+                    drag: egui::scroll_area::DragScroll::Never,
+                    ..Default::default()
+                }
+            })
             .show(&mut lui, |ui| {
                 if rows.is_empty() {
                     ui.add_space(theme.spacing_sm.value());
@@ -669,202 +675,204 @@ pub fn draw_preset_panel(
         *surface_cfg = None;
     }
     let locked = surface_cfg.is_some();
-    let rename_id = egui::Id::new("preset_rename_state");
+    let rename_id = egui::Id::unique("preset_rename_state");
     let mut rename: Option<RenameState> = ctx
         .data_mut(|d| d.get_temp::<Option<RenameState>>(rename_id))
         .flatten();
-    let edit_meta_id = egui::Id::new("preset_edit_meta");
+    let edit_meta_id = egui::Id::unique("preset_edit_meta");
 
-    egui::CentralPanel::default().show(ctx, |ui| {
-        if store.is_pending() {
-            ui.disable();
-        }
-        let mut scope = *active_kind;
-        let l1 = ui
-            .scope(|ui| {
-                if locked {
-                    ui.set_opacity(theme.preset_cfg_dim_opacity());
-                }
-                ui.horizontal(|ui| {
-                    ui.selectable_value(
-                        &mut scope,
-                        PresetKind::Workspace,
-                        t("preset.tab.workspace"),
+    ctx.root_ui(|root_ui| {
+        egui::CentralPanel::default().show(root_ui, |ui| {
+            if store.is_pending() {
+                ui.disable();
+            }
+            let mut scope = *active_kind;
+            let l1 = ui
+                .scope(|ui| {
+                    if locked {
+                        ui.set_opacity(theme.preset_cfg_dim_opacity());
+                    }
+                    ui.horizontal(|ui| {
+                        ui.selectable_value(
+                            &mut scope,
+                            PresetKind::Workspace,
+                            t("preset.tab.workspace"),
+                        );
+                        ui.selectable_value(&mut scope, PresetKind::Tab, t("preset.tab.tab"));
+                        ui.selectable_value(&mut scope, PresetKind::Pane, t("preset.tab.pane"));
+                    });
+                })
+                .response
+                .rect;
+            if locked {
+                block_input(ui, l1, "scope");
+            } else {
+                *active_kind = scope;
+            }
+            ui.separator();
+
+            let kind = *active_kind;
+            let names = store.list(kind);
+            let selected: &mut Option<String> = match kind {
+                PresetKind::Workspace => selected_workspace,
+                PresetKind::Tab => selected_tab,
+                PresetKind::Pane => selected_pane,
+            };
+            let resolved = selected
+                .clone()
+                .filter(|n| names.contains(n))
+                .or_else(|| names.first().cloned());
+
+            let rows: Vec<(String, String)> = names
+                .iter()
+                .map(|n| (n.clone(), subtitle(store, kind, n)))
+                .collect();
+
+            let rects = compute_panel_rects(ui, &theme);
+
+            draw_preset_list(
+                ui,
+                ctx,
+                &theme,
+                store,
+                kind,
+                selected,
+                &resolved,
+                &rows,
+                rects.list_rect,
+                locked,
+            );
+
+            let current = selected
+                .clone()
+                .or_else(|| store.list(kind).first().cloned());
+            let detail_sub = current
+                .as_deref()
+                .map(|n| subtitle(store, kind, n))
+                .unwrap_or_default();
+
+            let mut clicks = PresetToolbarClicks {
+                edit_clicked: false,
+                done_clicked: false,
+                rename_clicked: false,
+                duplicate_clicked: false,
+                delete_clicked: false,
+            };
+            let mut edit_meta: Option<EditMetaState> = None;
+
+            if locked {
+                if let Some(n) = current.as_deref() {
+                    let detail = rects.toolbar_rect.union(rects.preview_rect);
+                    draw_settings_detail(
+                        ui,
+                        store,
+                        &theme,
+                        kind,
+                        n,
+                        detail,
+                        selected_node,
+                        surface_cfg,
+                        toasts,
+                        catalog,
                     );
-                    ui.selectable_value(&mut scope, PresetKind::Tab, t("preset.tab.tab"));
-                    ui.selectable_value(&mut scope, PresetKind::Pane, t("preset.tab.pane"));
+                } else {
+                    *surface_cfg = None;
+                }
+                // 설정 화면 뒤의 미리보기와 구조 단축키를 실행하지 않는다.
+                return;
+            }
+
+            if let Some(name) = current.clone() {
+                let toolbar_inner = rects
+                    .toolbar_rect
+                    .shrink2(egui::vec2(theme.spacing_md.value(), 0.0));
+                let mut tui = ui.new_child(egui::UiBuilder::new().max_rect(toolbar_inner));
+                tui.set_clip_rect(rects.toolbar_rect);
+                tui.horizontal_centered(|ui| {
+                    if *editing {
+                        let outcome = draw_toolbar_editing(
+                            ui,
+                            ctx,
+                            store,
+                            &theme,
+                            kind,
+                            &name,
+                            selected,
+                            toasts,
+                            edit_meta_id,
+                        );
+                        edit_meta = outcome.edit_meta;
+                        clicks.done_clicked = outcome.done_clicked;
+                        return;
+                    }
+
+                    let view_clicks = draw_toolbar_view(
+                        ui,
+                        &theme,
+                        store,
+                        kind,
+                        &name,
+                        &detail_sub,
+                        &mut rename,
+                        selected,
+                    );
+                    clicks.rename_clicked = view_clicks.rename_clicked;
+                    clicks.duplicate_clicked = view_clicks.duplicate_clicked;
+                    clicks.delete_clicked = view_clicks.delete_clicked;
+                    clicks.edit_clicked = view_clicks.edit_clicked;
                 });
-            })
-            .response
-            .rect;
-        if locked {
-            block_input(ui, l1, "scope");
-        } else {
-            *active_kind = scope;
-        }
-        ui.separator();
+            }
 
-        let kind = *active_kind;
-        let names = store.list(kind);
-        let selected: &mut Option<String> = match kind {
-            PresetKind::Workspace => selected_workspace,
-            PresetKind::Tab => selected_tab,
-            PresetKind::Pane => selected_pane,
-        };
-        let resolved = selected
-            .clone()
-            .filter(|n| names.contains(n))
-            .or_else(|| names.first().cloned());
+            if let Some(meta) = edit_meta {
+                ctx.data_mut(|d| d.insert_temp(edit_meta_id, meta));
+            }
 
-        let rows: Vec<(String, String)> = names
-            .iter()
-            .map(|n| (n.clone(), subtitle(store, kind, n)))
-            .collect();
+            apply_toolbar_actions(
+                ctx,
+                store,
+                kind,
+                &current,
+                editing,
+                selected_node,
+                selected,
+                &mut rename,
+                clicks,
+            );
 
-        let rects = compute_panel_rects(ui, &theme);
-
-        draw_preset_list(
-            ui,
-            ctx,
-            &theme,
-            store,
-            kind,
-            selected,
-            &resolved,
-            &rows,
-            rects.list_rect,
-            locked,
-        );
-
-        let current = selected
-            .clone()
-            .or_else(|| store.list(kind).first().cloned());
-        let detail_sub = current
-            .as_deref()
-            .map(|n| subtitle(store, kind, n))
-            .unwrap_or_default();
-
-        let mut clicks = PresetToolbarClicks {
-            edit_clicked: false,
-            done_clicked: false,
-            rename_clicked: false,
-            duplicate_clicked: false,
-            delete_clicked: false,
-        };
-        let mut edit_meta: Option<EditMetaState> = None;
-
-        if locked {
-            if let Some(n) = current.as_deref() {
-                let detail = rects.toolbar_rect.union(rects.preview_rect);
-                draw_settings_detail(
+            let preview_name = selected
+                .clone()
+                .or_else(|| store.list(kind).first().cloned());
+            match preview_name {
+                Some(n) => draw_preview(
                     ui,
                     store,
                     &theme,
                     kind,
-                    n,
-                    detail,
+                    &n,
+                    rects.preview_rect,
+                    *editing,
                     selected_node,
                     surface_cfg,
                     toasts,
                     catalog,
-                );
-            } else {
-                *surface_cfg = None;
-            }
-            // 설정 화면 뒤의 미리보기와 구조 단축키를 실행하지 않는다.
-            return;
-        }
-
-        if let Some(name) = current.clone() {
-            let toolbar_inner = rects
-                .toolbar_rect
-                .shrink2(egui::vec2(theme.spacing_md.value(), 0.0));
-            let mut tui = ui.new_child(egui::UiBuilder::new().max_rect(toolbar_inner));
-            tui.set_clip_rect(rects.toolbar_rect);
-            tui.horizontal_centered(|ui| {
-                if *editing {
-                    let outcome = draw_toolbar_editing(
-                        ui,
-                        ctx,
-                        store,
-                        &theme,
-                        kind,
-                        &name,
-                        selected,
-                        toasts,
-                        edit_meta_id,
+                    kb,
+                ),
+                None => {
+                    ui.painter_at(rects.preview_rect).rect_filled(
+                        rects.preview_rect,
+                        0.0,
+                        theme.bg_app().to_egui(),
                     );
-                    edit_meta = outcome.edit_meta;
-                    clicks.done_clicked = outcome.done_clicked;
-                    return;
+                    ui.painter_at(rects.preview_rect).text(
+                        rects.preview_rect.center(),
+                        egui::Align2::CENTER_CENTER,
+                        t("preset.popup.empty"),
+                        egui::FontId::proportional(theme.font_size_body.value()),
+                        theme.text_muted().to_egui(),
+                    );
                 }
-
-                let view_clicks = draw_toolbar_view(
-                    ui,
-                    &theme,
-                    store,
-                    kind,
-                    &name,
-                    &detail_sub,
-                    &mut rename,
-                    selected,
-                );
-                clicks.rename_clicked = view_clicks.rename_clicked;
-                clicks.duplicate_clicked = view_clicks.duplicate_clicked;
-                clicks.delete_clicked = view_clicks.delete_clicked;
-                clicks.edit_clicked = view_clicks.edit_clicked;
-            });
-        }
-
-        if let Some(meta) = edit_meta {
-            ctx.data_mut(|d| d.insert_temp(edit_meta_id, meta));
-        }
-
-        apply_toolbar_actions(
-            ctx,
-            store,
-            kind,
-            &current,
-            editing,
-            selected_node,
-            selected,
-            &mut rename,
-            clicks,
-        );
-
-        let preview_name = selected
-            .clone()
-            .or_else(|| store.list(kind).first().cloned());
-        match preview_name {
-            Some(n) => draw_preview(
-                ui,
-                store,
-                &theme,
-                kind,
-                &n,
-                rects.preview_rect,
-                *editing,
-                selected_node,
-                surface_cfg,
-                toasts,
-                catalog,
-                kb,
-            ),
-            None => {
-                ui.painter_at(rects.preview_rect).rect_filled(
-                    rects.preview_rect,
-                    0.0,
-                    theme.bg_app().to_egui(),
-                );
-                ui.painter_at(rects.preview_rect).text(
-                    rects.preview_rect.center(),
-                    egui::Align2::CENTER_CENTER,
-                    t("preset.popup.empty"),
-                    egui::FontId::proportional(theme.font_size_body.value()),
-                    theme.text_muted().to_egui(),
-                );
             }
-        }
+        })
     });
 
     ctx.data_mut(|d| d.insert_temp(rename_id, rename));
@@ -873,7 +881,7 @@ pub fn draw_preset_panel(
 /// The submitted draft includes input entered in the same render pass as Confirm.
 pub(crate) fn take_confirmed_surface_cfg(ctx: &egui::Context) -> Option<SurfaceCfg> {
     ctx.data_mut(|data| {
-        let id = egui::Id::new("preset.confirmed_surface_cfg");
+        let id = egui::Id::unique("preset.confirmed_surface_cfg");
         let draft = data.get_temp::<SurfaceCfg>(id);
         data.remove::<SurfaceCfg>(id);
         draft

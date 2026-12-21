@@ -73,11 +73,11 @@ fn paint_frames_with(
     pointer: Option<egui::Pos2>,
     mut draw: impl FnMut(&mut egui::Ui),
 ) -> Painted {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     // 글리프는 SVG 그림이다. 로더가 없으면 글리프가 칠해지지 않는다.
     egui_extras::install_image_loaders(&ctx);
     if pointer.is_some() {
-        ctx.style_mut(|s| {
+        ctx.global_style_mut(|s| {
             s.interaction.tooltip_delay = 0.0;
             s.interaction.show_tooltips_only_when_still = false;
         });
@@ -94,9 +94,10 @@ fn paint_frames_with(
                 .unwrap_or_default(),
             ..Default::default()
         };
-        let out = ctx.run(raw, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| draw(ui));
+        let mut out = ctx.run_pass(raw, |ctx| {
+            ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| draw(ui)));
         });
+        out.textures_delta.clear();
         shapes.clear();
         for clipped in out.shapes {
             flatten(&clipped.shape, &mut shapes);

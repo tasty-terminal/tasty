@@ -206,7 +206,8 @@ pub(super) fn address_band(
     view: &HtmlAddressView,
 ) -> Option<egui::Rect> {
     let mut state = HtmlAddressState::default();
-    html_address_bar(ui, theme, ui.id().with(salt), width, &mut state, view).remote_marker_rect
+    html_address_bar(ui, theme, ui.scope_id().with(salt), width, &mut state, view)
+        .remote_marker_rect
 }
 
 /// 원격 CSS·이미지가 빠진 페이지 자리(디자인 `RcUnstyledPage`). tasty chrome이 아닌 중립 대역이다.
@@ -335,7 +336,7 @@ pub(super) fn remote_surface(
     let band_rect = html_address_bar(
         &mut band,
         theme,
-        ui.id().with((salt, "address")),
+        ui.scope_id().with((salt, "address")),
         LogicalPx(scope.width()),
         &mut state,
         &view,

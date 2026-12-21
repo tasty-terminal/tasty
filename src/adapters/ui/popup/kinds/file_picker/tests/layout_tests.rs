@@ -222,7 +222,7 @@ pub(super) fn painted_frames_tweaked(
     filters: &[String],
     tweak: &dyn Fn(&mut FilePickerProps<'_>),
 ) -> (egui::Rect, Vec<egui::epaint::ClippedShape>) {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     // 행 글리프는 SVG 이미지다. 로더가 없으면 텍스처 사각형이 그려지지 않는다.
     egui_extras::install_image_loaders(&ctx);
     let content = popup.content_rect();
@@ -278,8 +278,8 @@ pub(super) fn painted_frames_tweaked(
             events: events(frame, content),
             ..Default::default()
         };
-        let full = ctx.run(input, |ctx| {
-            egui::Area::new(egui::Id::new("fp_layout_test"))
+        let mut full = ctx.run_pass(input, |ctx| {
+            egui::Area::new(egui::Id::unique("fp_layout_test"))
                 // 등장 페이드가 색을 반투명하게 바꾸지 않도록 끈다.
                 .fade_in(false)
                 .fixed_pos(content.min)
@@ -298,6 +298,7 @@ pub(super) fn painted_frames_tweaked(
                     draw_file_picker_view(ui, &props, &mut keys);
                 });
         });
+        full.textures_delta.clear();
         out = full.shapes;
     }
     (content, out)
@@ -892,6 +893,8 @@ fn the_last_row_is_fully_visible_after_scrolling_to_the_end() {
                     unit: egui::MouseWheelUnit::Point,
                     delta: egui::vec2(0.0, -5000.0),
                     modifiers: egui::Modifiers::NONE,
+                    phase: egui::TouchPhase::Move,
+                    source: egui::MouseWheelSource::Unknown,
                 });
             }
             ev

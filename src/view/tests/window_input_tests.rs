@@ -99,7 +99,7 @@ fn field(
     rects: &mut std::collections::HashMap<&'static str, egui::Rect>,
 ) {
     let value = text.get_mut(name).expect("field");
-    let response = ui.add(egui::TextEdit::singleline(value).id(egui::Id::new(name)));
+    let response = ui.add(egui::TextEdit::singleline(value).id(egui::Id::unique(name)));
     rects.insert(name, response.rect);
 }
 
@@ -114,13 +114,9 @@ fn child_menu(
     open: bool,
     rows: bool,
 ) {
-    let id = egui::Id::new("window_input_child_menu");
+    let id = egui::Id::unique("window_input_child_menu");
     if open {
-        ui.ctx().memory_mut(|m| {
-            if !m.is_popup_open(id) {
-                m.open_popup(id);
-            }
-        });
+        egui::Popup::open_id(ui.ctx(), id);
         egui::Area::new(id)
             .order(egui::Order::Foreground)
             .fixed_pos(CHILD_MENU_POS)
@@ -144,11 +140,13 @@ fn draw(ctx: &egui::Context, pass: &mut WindowPass<'_, TestWindow>) {
     let window = &mut *pass.state;
     let takes = window.popups.window_widget_takes_keys(ctx);
     crate::adapters::ui::popup::key_input::body_keys::with_body_keys(ctx, takes, || {
-        egui::CentralPanel::default().show(ctx, |ui| {
-            if sees_x(ui) {
-                window.saw_x.push("w");
-            }
-            field(ui, "w", &mut window.text, &mut window.rects);
+        ctx.root_ui(|root_ui| {
+            egui::CentralPanel::default().show(root_ui, |ui| {
+                if sees_x(ui) {
+                    window.saw_x.push("w");
+                }
+                field(ui, "w", &mut window.text, &mut window.rects);
+            })
         });
     });
     if let Some(id) = window.open_while_drawing.take() {
@@ -233,7 +231,11 @@ impl<'s, T: WindowPopups> InputPassHost<WindowPass<'s, T>> for Harness {
         mut ui: impl FnMut(&egui::Context, &mut WindowPass<'s, T>),
     ) -> egui::FullOutput {
         state.begin_run(&self.ctx);
-        self.ctx.run(raw_input, |ctx| ui(ctx, state))
+        {
+            let mut output = self.ctx.run_pass(raw_input, |ctx| ui(ctx, state));
+            output.textures_delta.clear();
+            output
+        }
     }
 
     fn cuts_and_raw_left(&mut self) -> (&mut InputCuts, usize) {
@@ -244,7 +246,7 @@ impl<'s, T: WindowPopups> InputPassHost<WindowPass<'s, T>> for Harness {
 impl Harness {
     pub(crate) fn new() -> Self {
         Self {
-            ctx: egui::Context::default(),
+            ctx: tasty_egui_theme::new_context(),
             queue: Vec::new(),
             cuts: InputCuts::default(),
             held: HeldPastes::default(),
@@ -282,6 +284,8 @@ impl Harness {
             unit: egui::MouseWheelUnit::Point,
             delta,
             modifiers: egui::Modifiers::NONE,
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
         });
     }
 
@@ -403,7 +407,7 @@ impl Harness {
     /// 패스 하나. 이번 패스에 키 X 를 본 노드를 돌려준다.
     fn pass(&mut self, window: &mut TestWindow) -> Vec<&'static str> {
         window.saw_x.clear();
-        drop(self.run_pass(window, draw));
+        self.run_pass(window, draw).textures_delta.clear();
         std::mem::take(&mut window.saw_x)
     }
 
@@ -445,7 +449,7 @@ fn focus_field(h: &mut Harness, w: &mut TestWindow, field: &str) {
     h.drain(w);
     assert_eq!(
         h.ctx.memory(|m| m.focused()),
-        Some(egui::Id::new(field)),
+        Some(egui::Id::unique(field)),
         "{field} has the egui focus"
     );
 }
@@ -865,7 +869,7 @@ fn tab_in_the_segment_right_after_the_opening_press_stays_off_the_covered_window
         "the press opened C"
     );
     assert!(
-        focus.iter().all(|f| *f != Some(egui::Id::new("w"))),
+        focus.iter().all(|f| *f != Some(egui::Id::unique("w"))),
         "the covered w never takes the focus: {focus:?}"
     );
 }
@@ -1320,7 +1324,7 @@ fn closing_a_parent_before_drawing_releases_the_focus_in_its_registered_child() 
     h.drain(&mut w);
     assert_eq!(
         h.ctx.memory(|m| m.focused()),
-        Some(egui::Id::new("w")),
+        Some(egui::Id::unique("w")),
         "the first Tab after the close moves to the window widget"
     );
 }
@@ -1362,7 +1366,7 @@ fn closing_a_parent_right_after_a_shift_tab_into_its_child_releases_that_focus()
     let (closed, _) = shifted(true);
     assert_eq!(
         closed,
-        Some(egui::Id::new("w")),
+        Some(egui::Id::unique("w")),
         "the first Tab after the close moves to the window widget"
     );
 }

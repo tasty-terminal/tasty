@@ -309,26 +309,29 @@ mod across_tests {
         let bell_end = th.notification_summary_pad_x().value()
             + th.icon_glyph_size_md.value()
             + th.notification_summary_icon_gap().value();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         for width in [12.0_f32, 30.0, 60.0, 90.0] {
-            let output = ctx.run(egui::RawInput::default(), |ctx| {
-                egui::CentralPanel::default()
-                    .frame(egui::Frame::NONE)
-                    .show(ctx, |ui| {
-                        let slot = egui::Rect::from_min_size(
-                            egui::pos2(0.0, 0.0),
-                            egui::vec2(width, 32.0),
-                        );
-                        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(slot));
-                        child.set_clip_rect(slot);
-                        drop(notification_summary_across(
-                            &mut child,
-                            &th,
-                            &props,
-                            crate::TooltipPlacement::Bottom,
-                        ));
-                    });
+            let mut output = ctx.run_pass(egui::RawInput::default(), |ctx| {
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default()
+                        .frame(egui::Frame::NONE)
+                        .show(root_ui, |ui| {
+                            let slot = egui::Rect::from_min_size(
+                                egui::pos2(0.0, 0.0),
+                                egui::vec2(width, 32.0),
+                            );
+                            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(slot));
+                            child.set_clip_rect(slot);
+                            drop(notification_summary_across(
+                                &mut child,
+                                &th,
+                                &props,
+                                crate::TooltipPlacement::Bottom,
+                            ));
+                        })
+                });
             });
+            output.textures_delta.clear();
             let digits: Vec<f32> = output
                 .shapes
                 .iter()

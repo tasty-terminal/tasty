@@ -31,8 +31,8 @@ pub(crate) struct Painted {
 
 /// 새 Context에서 `draw`를 두 번 그려(글꼴이 자리 잡게) 둘째 프레임의 도형을 모은다.
 pub(crate) fn paint(mut draw: impl FnMut(&mut egui::Ui)) -> Painted {
-    paint_ctx(&egui::Context::default(), |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| draw(ui));
+    paint_ctx(&tasty_egui_theme::new_context(), |ctx| {
+        ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| draw(ui)));
     })
 }
 
@@ -47,7 +47,8 @@ pub(crate) fn paint_ctx(ctx: &egui::Context, mut run: impl FnMut(&egui::Context)
             )),
             ..Default::default()
         };
-        let out = ctx.run(raw, |ctx| run(ctx));
+        let mut out = ctx.run_pass(raw, |ctx| run(ctx));
+        out.textures_delta.clear();
         shapes.clear();
         for clipped in out.shapes {
             flatten(&clipped.shape, &mut shapes);

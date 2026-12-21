@@ -99,7 +99,7 @@ pub fn hub_themes(
     view: HubThemesView<'_>,
     query: &mut String,
 ) -> Option<HubThemesAction> {
-    let focus_search = ui.id().with("hub_themes_focus_search");
+    let focus_search = ui.scope_id().with("hub_themes_focus_search");
     ui.scope(|ui| {
         ui.spacing_mut().item_spacing.y = theme.spacing_sm.value();
         let Some(content) = view.content else {
@@ -263,7 +263,7 @@ fn step(
                 icon.image(rect.height(), color).paint_at(ui, rect);
             });
     response.widget_info(|| {
-        egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled && ui.is_enabled(), label)
+        egui::WidgetInfo::labeled(egui::Role::Button, enabled && ui.is_enabled(), label)
     });
     hover_tooltip_above_end(ui, theme, &response, label);
     response.clicked()
@@ -416,7 +416,7 @@ fn row_actions(
     buttons: &[RowButton<'_>],
 ) -> Option<HubThemesAction> {
     // 작업이 끝나면 누른 버튼이 다른 버튼으로 바뀐다. 키보드로 눌렀으면 이 행의 버튼에 포커스를 돌려준다.
-    let return_focus = ui.id().with("hub_theme_return_focus");
+    let return_focus = ui.scope_id().with("hub_theme_return_focus");
     let mut focus = ui.is_enabled()
         && buttons.iter().any(|button| button.enabled)
         && ui.data_mut(|d| d.remove_temp::<bool>(return_focus)) == Some(true);
@@ -537,7 +537,7 @@ mod tests {
     #[test]
     fn keyboard_install_returns_focus_to_the_same_row() {
         let theme = tasty_themes::mocha_fallback();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let labels = HubThemesLabels {
             intro: "intro",
             find: "find",
@@ -573,24 +573,29 @@ mod tests {
                     modifiers: egui::Modifiers::NONE,
                 });
             }
-            let _output = ctx.run(raw, |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
-                    let rows = ["first", "second"].map(|id| HubThemeRow {
-                        id,
-                        name: id,
-                        version: "1",
-                        summary: "",
-                        author: "",
-                        installed: (id == "first" && n >= 7).then_some("1"),
-                        in_use: false,
-                        busy: (id == "first" && (4..7).contains(&n)).then_some("busy"),
-                        failed: None,
-                    });
-                    if let Some(action) = list(ui, &theme, &labels, &rows, (4..7).contains(&n)) {
-                        actions.push(action);
-                    }
+            ctx.run_pass(raw, |ctx| {
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| {
+                        let rows = ["first", "second"].map(|id| HubThemeRow {
+                            id,
+                            name: id,
+                            version: "1",
+                            summary: "",
+                            author: "",
+                            installed: (id == "first" && n >= 7).then_some("1"),
+                            in_use: false,
+                            busy: (id == "first" && (4..7).contains(&n)).then_some("busy"),
+                            failed: None,
+                        });
+                        if let Some(action) = list(ui, &theme, &labels, &rows, (4..7).contains(&n))
+                        {
+                            actions.push(action);
+                        }
+                    })
                 });
-            });
+            })
+            .textures_delta
+            .clear();
         }
         assert!(
             matches!(&actions[..],[HubThemesAction::Install(a),HubThemesAction::Remove(b)] if a=="first" && b=="first"),

@@ -56,7 +56,7 @@ fn escape() -> egui::Event {
 impl Harness {
     fn new(panes: Vec<(egui::Rect, Items)>) -> Self {
         Self {
-            ctx: egui::Context::default(),
+            ctx: tasty_egui_theme::new_context(),
             time: 0.0,
             panes: panes
                 .into_iter()
@@ -80,8 +80,11 @@ impl Harness {
                 egui::vec2(800.0, 600.0),
             )),
             time: Some(self.time),
-            modifiers: self.mods,
-            events,
+            events: {
+                let mut with_modifiers = vec![egui::Event::ModifiersChanged(self.mods)];
+                with_modifiers.extend(events);
+                with_modifiers
+            },
             ..Default::default()
         };
         self.time += 1.0 / 60.0;
@@ -89,44 +92,51 @@ impl Harness {
         let panes = &mut self.panes;
         let drops = &mut self.drops;
         let mut discard = discard;
-        let out = self.ctx.run(input, |ctx| {
-            egui::CentralPanel::default()
-                .frame(egui::Frame::NONE)
-                .show(ctx, |ui| {
-                    for (index, pane) in panes.iter_mut().enumerate() {
-                        let mut child =
-                            ui.new_child(egui::UiBuilder::new().id_salt(index).max_rect(pane.body));
-                        child.set_clip_rect(pane.body);
-                        pane.view.ops.drag.reserve_files(&child);
-                        child.painter().line_segment(
-                            [pane.body.left_center(), pane.body.right_center()],
-                            egui::Stroke::new(theme.border_width.value(), ROW_INK),
-                        );
-                        for (path, is_dir, rect) in &pane.items {
-                            push(
-                                &child,
-                                Spot {
-                                    path: path.clone(),
-                                    is_dir: *is_dir,
-                                    rect: *rect,
-                                    full: egui::Rect::NOTHING,
-                                    kind: Kind::Entry { wide: false },
-                                },
+        let mut out = self.ctx.run_pass(input, |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default()
+                    .frame(egui::Frame::NONE)
+                    .show(root_ui, |ui| {
+                        for (index, pane) in panes.iter_mut().enumerate() {
+                            let mut child = ui.new_child(
+                                egui::UiBuilder::new().id_salt(index).max_rect(pane.body),
                             );
+                            child.set_clip_rect(pane.body);
+                            pane.view.ops.drag.reserve_files(&child);
+                            child.painter().line_segment(
+                                [pane.body.left_center(), pane.body.right_center()],
+                                egui::Stroke::new(theme.border_width.value(), ROW_INK),
+                            );
+                            for (path, is_dir, rect) in &pane.items {
+                                push(
+                                    &child,
+                                    Spot {
+                                        path: path.clone(),
+                                        is_dir: *is_dir,
+                                        rect: *rect,
+                                        full: egui::Rect::NOTHING,
+                                        kind: Kind::Entry { wide: false },
+                                    },
+                                );
+                            }
+                            let mut action = None;
+                            frame(&child, &theme, &mut pane.view, pane.body, &mut action);
+                            if let Some(ExplorerAction::Ops(OpsAction::Drop {
+                                kind,
+                                paths,
+                                dest,
+                            })) = action
+                            {
+                                drops.push((index, kind, paths, dest));
+                            }
                         }
-                        let mut action = None;
-                        frame(&child, &theme, &mut pane.view, pane.body, &mut action);
-                        if let Some(ExplorerAction::Ops(OpsAction::Drop { kind, paths, dest })) =
-                            action
-                        {
-                            drops.push((index, kind, paths, dest));
-                        }
-                    }
-                });
+                    })
+            });
             if std::mem::take(&mut discard) {
                 ctx.request_discard("drag flow test");
             }
         });
+        out.textures_delta.clear();
         self.shapes = out.shapes.into_iter().map(|c| c.shape).collect();
     }
 

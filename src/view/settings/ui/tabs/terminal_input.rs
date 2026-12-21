@@ -48,7 +48,7 @@ pub fn draw_terminal_input_tab(ui: &mut egui::Ui, settings: &mut Settings) {
     }
 
     vspace(ui, th.spacing_sm);
-    let add_id = ui.id().with("terminal_input_add");
+    let add_id = ui.scope_id().with("terminal_input_add");
     let mut app = ui.data_mut(|data| data.get_temp::<String>(add_id).unwrap_or_default());
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = th.spacing_sm.value();

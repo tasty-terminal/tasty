@@ -101,9 +101,11 @@ fn frame(ctx: &egui::Context, mgr: &mut PopupManager, pointer: Pointer) -> Popup
         Pointer::Idle => {}
     }
     let mut result = None;
-    drop(ctx.run(raw, |ctx| {
+    ctx.run_pass(raw, |ctx| {
         result = Some(mgr.draw(ctx, &mut |_, _| {}, None, &[]));
-    }));
+    })
+    .textures_delta
+    .clear();
     result.expect("drawn")
 }
 
@@ -118,7 +120,7 @@ fn a_no_focus_popup_does_not_take_focus_on_click_or_raise() {
     assert!(mgr.is_focused(NORMAL));
     assert!(!mgr.is_focused(QUIET));
 
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     frame(&ctx, &mut mgr, Pointer::Idle);
     let drawn = frame(&ctx, &mut mgr, Pointer::Press(egui::pos2(600.0, 560.0)));
 
@@ -151,7 +153,7 @@ fn a_no_focus_popup_does_not_take_focus_on_click_or_raise() {
 fn grip_only_resize_ignores_the_other_edges() {
     let mut mgr = manager();
     let iid = open_at(&mut mgr, GRIP, egui::pos2(100.0, 100.0));
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     frame(&ctx, &mut mgr, Pointer::Idle);
     let before = mgr.instance(iid).unwrap().popup_rect();
 
@@ -183,7 +185,7 @@ fn grip_only_resize_ignores_the_other_edges() {
 fn a_button_under_the_edge_band_takes_the_click_without_a_resize() {
     let mut mgr = manager();
     let iid = open_at(&mut mgr, EDGES, egui::pos2(100.0, 100.0));
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut clicks = 0;
     let mut run = |mgr: &mut PopupManager, events: Vec<egui::Event>| {
         let raw = egui::RawInput {
@@ -194,7 +196,7 @@ fn a_button_under_the_edge_band_takes_the_click_without_a_resize() {
             events,
             ..Default::default()
         };
-        drop(ctx.run(raw, |ctx| {
+        ctx.run_pass(raw, |ctx| {
             mgr.draw(
                 ctx,
                 &mut |_, ui| {
@@ -206,7 +208,9 @@ fn a_button_under_the_edge_band_takes_the_click_without_a_resize() {
                 None,
                 &[],
             );
-        }));
+        })
+        .textures_delta
+        .clear();
     };
     run(&mut mgr, Vec::new());
     run(&mut mgr, Vec::new());
@@ -242,7 +246,7 @@ fn a_button_under_the_edge_band_takes_the_click_without_a_resize() {
 fn a_bare_band_beside_a_button_resizes_any_edges_popup() {
     let mut mgr = manager();
     let iid = open_at(&mut mgr, EDGES, egui::pos2(100.0, 100.0));
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut clicks = 0;
     let mut run = |mgr: &mut PopupManager, events: Vec<egui::Event>| {
         let raw = egui::RawInput {
@@ -253,7 +257,7 @@ fn a_bare_band_beside_a_button_resizes_any_edges_popup() {
             events,
             ..Default::default()
         };
-        drop(ctx.run(raw, |ctx| {
+        ctx.run_pass(raw, |ctx| {
             mgr.draw(
                 ctx,
                 &mut |_, ui| {
@@ -268,7 +272,9 @@ fn a_bare_band_beside_a_button_resizes_any_edges_popup() {
                 None,
                 &[],
             );
-        }));
+        })
+        .textures_delta
+        .clear();
     };
     run(&mut mgr, Vec::new());
     run(&mut mgr, Vec::new());
@@ -318,7 +324,7 @@ fn notice_column_stacks_instances_in_open_order() {
         })
         .collect();
 
-    let drawn = frame(&egui::Context::default(), &mut mgr, Pointer::Idle);
+    let drawn = frame(&tasty_egui_theme::new_context(), &mut mgr, Pointer::Idle);
 
     let tops: Vec<f32> = notices
         .iter()
@@ -345,7 +351,7 @@ fn an_anchored_top_popup_reserves_its_band() {
     let mut mgr = manager();
     assert!(mgr.reserved_top_bands().is_empty());
     let iid = open_at(&mut mgr, TOP, egui::pos2(300.0, 20.0));
-    frame(&egui::Context::default(), &mut mgr, Pointer::Idle);
+    frame(&tasty_egui_theme::new_context(), &mut mgr, Pointer::Idle);
     assert_eq!(
         mgr.reserved_top_bands(),
         [mgr.instance(iid).unwrap().popup_rect()]
@@ -360,7 +366,7 @@ fn an_anchored_top_popup_reserves_its_band() {
 fn user_geometry_is_reported_once_on_release() {
     let mut mgr = manager();
     let iid = open_at(&mut mgr, NORMAL, egui::pos2(100.0, 100.0));
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     assert!(frame(&ctx, &mut mgr, Pointer::Idle).released.is_empty());
 
     let grab = egui::pos2(150.0, 105.0);
@@ -437,7 +443,7 @@ fn a_border_clipped_by_the_scope_takes_no_press() {
         .expect("opens");
     let mut layout = crate::adapters::ui::LayoutContext::window_only();
     layout.workspace_rect = Some(workspace);
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let run = |mgr: &mut PopupManager, events: Vec<egui::Event>| {
         let raw = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
@@ -448,9 +454,11 @@ fn a_border_clipped_by_the_scope_takes_no_press() {
             ..Default::default()
         };
         let mut result = None;
-        drop(ctx.run(raw, |ctx| {
+        ctx.run_pass(raw, |ctx| {
             result = Some(mgr.draw(ctx, &mut |_, _| {}, Some(&layout), &[]));
-        }));
+        })
+        .textures_delta
+        .clear();
         result.expect("drawn")
     };
     run(&mut mgr, Vec::new());

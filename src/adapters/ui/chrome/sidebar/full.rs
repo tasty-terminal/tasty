@@ -82,7 +82,8 @@ pub(super) fn build_category_sections(
     )
 }
 
-/// 왼쪽 사이드바 루트 UI와 그 Bay UI의 id. egui `SidePanel::left("workspace_sidebar")`로 그리던 때의 패널 id와 같다.
+/// 왼쪽 사이드바 루트 UI와 그 Bay UI의 id. 루트 UI의 id는 이 문자열로 만든다(`Id::unique`). egui 0.31에서
+/// 왼쪽 사이드바를 그리던 `SidePanel::left("workspace_sidebar")`도 패널 id를 같은 문자열로 만들었다.
 pub(crate) const SIDEBAR_ID: &str = "workspace_sidebar";
 
 /// 오른쪽 사이드바 루트 UI와 그 Bay UI의 id. 왼쪽은 지금 값([`SIDEBAR_ID`])을 그대로 쓰고 오른쪽은 변을 넣은 새
@@ -195,7 +196,7 @@ pub fn draw_full_sidebar(
     let notification_data = crate::adapters::ui::notices::notification::summary_data(engine);
     let notifications = notification_data.view(state.popups.is_open("notifications"));
     let Some(rect) = crate::adapters::ui::chrome::bay::bay_rect(
-        ctx.screen_rect(),
+        ctx.viewport_rect(),
         &state.bay_layout,
         side,
         crate::adapters::ui::titlebar::top_inset(scale_factor),
@@ -392,7 +393,7 @@ pub(crate) fn show_sidebar_bay<R>(
     add_contents: impl FnOnce(&mut egui::Ui) -> R,
 ) -> R {
     reserve_bay_space(ctx, side, rect);
-    let root_id = egui::Id::new(sidebar_root_id(side));
+    let root_id = egui::Id::unique(sidebar_root_id(side));
     let mut root = egui::Ui::new(
         ctx.clone(),
         root_id,
@@ -412,48 +413,52 @@ pub(crate) fn show_sidebar_bay<R>(
 /// 있고, 바 내용보다 먼저 등록되어 그 아래에 있다). 띠는 앞서 선 패널(타이틀바 등)이 남긴 자리의 변에서 `rect`의 먼
 /// 변까지다. 그래서 egui의 남은 자리는 배치(`solve`)의 작업 영역과 같다.
 pub(crate) fn reserve_bay_space(ctx: &egui::Context, side: BaySide, rect: egui::Rect) {
-    let room = ctx.available_rect();
-    let id = egui::Id::new(SIDEBAR_ID).with(("space", side));
+    let room = ctx.root_ui(|ui| ui.available_rect_before_wrap());
+    let id = egui::Id::unique(SIDEBAR_ID).with(("space", side));
     match side {
         BaySide::Left | BaySide::Right => {
             let panel = if side == BaySide::Right {
-                egui::SidePanel::right(id)
+                egui::Panel::right(id)
             } else {
-                egui::SidePanel::left(id)
+                egui::Panel::left(id)
             };
-            panel
-                .exact_width(
-                    if side == BaySide::Right {
-                        room.right() - rect.left()
-                    } else {
-                        rect.right() - room.left()
-                    }
-                    .max(0.0),
-                )
-                .resizable(false)
-                .show_separator_line(false)
-                .frame(egui::Frame::NONE)
-                .show(ctx, |_| {});
+            ctx.root_ui(|root_ui| {
+                panel
+                    .exact_size(
+                        if side == BaySide::Right {
+                            room.right() - rect.left()
+                        } else {
+                            rect.right() - room.left()
+                        }
+                        .max(0.0),
+                    )
+                    .resizable(false)
+                    .show_separator_line(false)
+                    .frame(egui::Frame::NONE)
+                    .show(root_ui, |_| {})
+            });
         }
         BaySide::Top | BaySide::Bottom => {
             let panel = if side == BaySide::Bottom {
-                egui::TopBottomPanel::bottom(id)
+                egui::Panel::bottom(id)
             } else {
-                egui::TopBottomPanel::top(id)
+                egui::Panel::top(id)
             };
-            panel
-                .exact_height(
-                    if side == BaySide::Bottom {
-                        room.bottom() - rect.top()
-                    } else {
-                        rect.bottom() - room.top()
-                    }
-                    .max(0.0),
-                )
-                .resizable(false)
-                .show_separator_line(false)
-                .frame(egui::Frame::NONE)
-                .show(ctx, |_| {});
+            ctx.root_ui(|root_ui| {
+                panel
+                    .exact_size(
+                        if side == BaySide::Bottom {
+                            room.bottom() - rect.top()
+                        } else {
+                            rect.bottom() - room.top()
+                        }
+                        .max(0.0),
+                    )
+                    .resizable(false)
+                    .show_separator_line(false)
+                    .frame(egui::Frame::NONE)
+                    .show(root_ui, |_| {})
+            });
         }
     }
 }
@@ -503,7 +508,7 @@ pub(crate) fn webview_notice_cards(
 
 /// 사이드바 구분선이 그려지는 층.
 pub(crate) fn separator_layer_id() -> egui::LayerId {
-    egui::LayerId::new(egui::Order::Middle, egui::Id::new("sidebar_separator"))
+    egui::LayerId::new(egui::Order::Middle, egui::Id::unique("sidebar_separator"))
 }
 
 /// 사이드바 구분선의 붓. 정본처럼 양쪽 변 모두 `separator` 색이고 굵기는 `border_width`다.

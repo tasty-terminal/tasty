@@ -2055,13 +2055,17 @@ mod default_hex_field_tests {
             ..Default::default()
         };
         let mut seen = None;
-        drop(ctx.run(raw, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                color_row_line(ui, th, |ui| {
-                    seen = Some(default_hex_field(ui, th, hex));
-                });
+        ctx.run_pass(raw, |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    color_row_line(ui, th, |ui| {
+                        seen = Some(default_hex_field(ui, th, hex));
+                    });
+                })
             });
-        }));
+        })
+        .textures_delta
+        .clear();
         seen.expect("frame ran")
     }
 
@@ -2070,7 +2074,7 @@ mod default_hex_field_tests {
     #[test]
     fn default_hex_field_is_read_only_and_takes_focus() {
         let th = tasty_themes::mocha_fallback();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut hex = String::from("#89b4fa");
         let first = frame(&ctx, &th, &mut hex, Vec::new());
         let pos = first.rect.center();
@@ -2162,20 +2166,23 @@ mod default_font_section_tests {
         };
         let mut loaded = PreviewFonts::default();
         let mut seen = None;
-        let out = ctx.run(raw, |ctx| {
-            egui::CentralPanel::default()
-                .frame(egui::Frame::NONE)
-                .show(ctx, |ui| {
-                    seen = Some(default_font_section(
-                        ui,
-                        font_setting_rows(),
-                        col,
-                        settings,
-                        families,
-                        &mut loaded,
-                    ));
-                });
+        let mut out = ctx.run_pass(raw, |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default()
+                    .frame(egui::Frame::NONE)
+                    .show(root_ui, |ui| {
+                        seen = Some(default_font_section(
+                            ui,
+                            font_setting_rows(),
+                            col,
+                            settings,
+                            families,
+                            &mut loaded,
+                        ));
+                    })
+            });
         });
+        out.textures_delta.clear();
         let (family, custom, preview_top) = seen.expect("frame ran");
         Seen {
             family,
@@ -2259,7 +2266,7 @@ mod default_font_section_tests {
     fn the_preview_sits_below_the_font_rows() {
         let th = crate::theme::theme();
         for col in [th.settings_label_width(), th.settings_label_max_width()] {
-            let ctx = egui::Context::default();
+            let ctx = tasty_egui_theme::new_context();
             let mut settings = Settings::default();
             frame(&ctx, col, &mut settings, Vec::new());
             let Seen {
@@ -2303,14 +2310,14 @@ mod default_font_section_tests {
     fn clicking_the_combo_arrow_opens_the_font_list() {
         let th = crate::theme::theme();
         for col in [th.settings_label_width(), th.settings_label_max_width()] {
-            let ctx = egui::Context::default();
+            let ctx = tasty_egui_theme::new_context();
             let mut settings = Settings::default();
             frame(&ctx, col, &mut settings, Vec::new());
             let family = frame(&ctx, col, &mut settings, Vec::new()).family;
             let arrow = family.rect.right_center() - egui::vec2(8.0, 0.0);
             click(&ctx, col, &mut settings, arrow);
             assert!(
-                ctx.memory(|m| m.any_popup_open()),
+                egui::Popup::is_any_open(&ctx),
                 "label column {}: clicking the combo arrow at {arrow:?} did not open the list",
                 col.value()
             );
@@ -2324,7 +2331,7 @@ mod default_font_section_tests {
         let th = crate::theme::theme();
         let col = th.settings_label_width();
         for (case, mut list) in [("loading", None), ("not installed", families())] {
-            let ctx = egui::Context::default();
+            let ctx = tasty_egui_theme::new_context();
             let mut settings = Settings::default();
             settings.appearance.default_font.font_family = "Not Installed Mono".to_owned();
             frame_with(&ctx, col, &mut settings, &mut list, Vec::new());
@@ -2341,7 +2348,7 @@ mod default_font_section_tests {
                 seen.family.rect.center(),
             );
             assert!(
-                ctx.memory(|m| m.any_popup_open()),
+                egui::Popup::is_any_open(&ctx),
                 "{case}: the list did not open"
             );
             if list.is_none() {
@@ -2352,7 +2359,7 @@ mod default_font_section_tests {
             }
             let closed = frame_with(&ctx, col, &mut settings, &mut list, key(egui::Key::Escape));
             assert!(
-                !ctx.memory(|m| m.any_popup_open()),
+                !egui::Popup::is_any_open(&ctx),
                 "{case}: Escape did not close"
             );
             assert!(
@@ -2372,7 +2379,7 @@ mod default_font_section_tests {
     fn a_filtered_out_value_stays_and_the_default_row_is_pinned() {
         let th = crate::theme::theme();
         let col = th.settings_label_width();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut list = families();
         let mut settings = Settings::default();
         settings.appearance.default_font.font_family = "Menlo".to_owned();
@@ -2424,7 +2431,7 @@ mod default_font_section_tests {
     #[test]
     fn a_default_override_family_shows_the_value_in_a_read_only_box() {
         let th = crate::theme::theme();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut ov = FontOverride::default();
         let default = FontSettings::default();
         let raw = || egui::RawInput {
@@ -2435,15 +2442,19 @@ mod default_font_section_tests {
             ..Default::default()
         };
         let mut run = || {
-            ctx.run(raw(), |ctx| {
-                egui::CentralPanel::default()
-                    .frame(egui::Frame::NONE)
-                    .show(ctx, |ui| {
-                        let fonts = PreviewFonts::default();
-                        let judge = super::RowJudge::Terminal { fonts: &fonts };
-                        font_override_grid(ui, &mut ov, &default, &mut None, "t", judge);
-                    });
-            })
+            let mut output = ctx.run_pass(raw(), |ctx| {
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default()
+                        .frame(egui::Frame::NONE)
+                        .show(root_ui, |ui| {
+                            let fonts = PreviewFonts::default();
+                            let judge = super::RowJudge::Terminal { fonts: &fonts };
+                            font_override_grid(ui, &mut ov, &default, &mut None, "t", judge);
+                        })
+                });
+            });
+            output.textures_delta.clear();
+            output
         };
         drop(run());
         let out = run();
@@ -2583,7 +2594,7 @@ mod plugin_select_tests {
     /// 목록 밖 저장값은 자기 이름으로 보이고 그리기만으로 바뀌지 않으며, 0번 선택지를 고르면 고쳐진다.
     #[test]
     fn an_unlisted_stored_value_shows_itself_and_option_zero_fixes_it() {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let page = page();
         let mut settings = with_stored("untrusted");
         let missing = missing_row("untrusted");
@@ -2598,7 +2609,7 @@ mod plugin_select_tests {
     /// 목록 밖 값의 행을 다시 골라도 저장값은 그대로다.
     #[test]
     fn picking_the_unlisted_row_keeps_the_stored_value() {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let page = page();
         let mut settings = with_stored("untrusted");
         let missing = missing_row("untrusted");
@@ -2609,7 +2620,7 @@ mod plugin_select_tests {
     /// 저장값이 없으면 기본값의 라벨이 보이고, 그리기만으로 값이 생기지 않는다.
     #[test]
     fn without_a_stored_value_the_default_shows_and_nothing_is_written() {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let page = page();
         let mut settings = Settings::default();
         let out = probe::frame(&ctx, &mut draw(&mut settings, &page));
@@ -2620,7 +2631,7 @@ mod plugin_select_tests {
     /// 목록 안 값에서 다른 선택지를 고르면 그 선택지의 value 가 저장된다.
     #[test]
     fn picking_another_listed_option_stores_its_value() {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let page = page();
         let mut settings = with_stored("inherit");
         probe::pick(&ctx, &mut draw(&mut settings, &page), INHERIT, NEVER);
@@ -2631,7 +2642,7 @@ mod plugin_select_tests {
     #[test]
     fn the_trigger_is_a_medium_select() {
         let th = crate::theme::theme();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let page = page();
         for (mut settings, label) in [
             (with_stored("never"), NEVER.to_string()),
@@ -2717,19 +2728,25 @@ mod plugin_number_toggle_tests {
             events,
             ..Default::default()
         };
-        ctx.run(raw, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                draw_plugin_settings_page(
-                    ui,
-                    settings,
-                    &mut None,
-                    &mut fonts,
-                    PLUGIN,
-                    page,
-                    &Default::default(),
-                );
+        {
+            let mut output = ctx.run_pass(raw, |ctx| {
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| {
+                        draw_plugin_settings_page(
+                            ui,
+                            settings,
+                            &mut None,
+                            &mut fonts,
+                            PLUGIN,
+                            page,
+                            &Default::default(),
+                        );
+                    })
+                });
             });
-        })
+            output.textures_delta.clear();
+            output
+        }
     }
 
     fn key(key: egui::Key, modifiers: egui::Modifiers) -> egui::Event {
@@ -2806,7 +2823,7 @@ mod plugin_number_toggle_tests {
         shown: &str,
         typed: &str,
     ) -> Option<PluginSettingValue> {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         type_over(&ctx, settings, page, shown, typed);
         run(
             &ctx,
@@ -2871,7 +2888,7 @@ mod plugin_number_toggle_tests {
     fn a_stored_number_outside_the_declared_range_is_left_alone_until_edited() {
         let page = number_page(100.0, None, Some(500.0));
         let mut settings = with_stored(9999.0);
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let field = field_showing(&ctx, &mut settings, &page, "9999");
         click(&ctx, &mut settings, &page, field);
         let elsewhere = probe::SCREEN.max - egui::vec2(50.0, 50.0);
@@ -2968,7 +2985,7 @@ mod plugin_number_toggle_tests {
         );
 
         let mut settings = Settings::default();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         type_over(&ctx, &mut settings, &page, "0", "9007199254740994");
         let out = run(&ctx, &mut settings, &page, Vec::new());
         let line = crate::i18n::t_args(
@@ -3004,7 +3021,7 @@ mod plugin_number_toggle_tests {
             ("-1e999", i64::MIN, true),
         ] {
             let mut settings = Settings::default();
-            let ctx = egui::Context::default();
+            let ctx = tasty_egui_theme::new_context();
             type_over(&ctx, &mut settings, &page, "7", typed);
             let out = run(&ctx, &mut settings, &page, Vec::new());
             let line = crate::i18n::t_args("settings.number.range_snapped", &[&want.to_string()]);
@@ -3030,7 +3047,7 @@ mod plugin_number_toggle_tests {
     fn a_stored_fraction_in_an_integer_item_is_left_alone_until_edited() {
         let page = integer_page(3, Some(1), None);
         let mut settings = with_stored(6.5);
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         field_showing(&ctx, &mut settings, &page, "6.5");
         run(&ctx, &mut settings, &page, Vec::new());
         assert_eq!(stored(&settings), number(6.5));
@@ -3047,7 +3064,7 @@ mod plugin_number_toggle_tests {
             default: false,
         });
         let mut settings = Settings::default();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         run(&ctx, &mut settings, &page, Vec::new());
         run(&ctx, &mut settings, &page, Vec::new());
         assert_eq!(stored(&settings), None);

@@ -22,3 +22,6 @@ pub mod terminal_pass;
 pub mod window;
 #[cfg(feature = "gpu")]
 pub mod window_pass;
+
+/// 창 표면 하나의 복구 상태. 모든 창의 그리기 코드가 같은 상태와 전이를 쓴다.
+pub use tasty_surface_recovery as surface_recovery;

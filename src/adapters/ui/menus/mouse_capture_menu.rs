@@ -191,7 +191,7 @@ pub fn open(
         trigger_rect.right() - bw - size.x,
         trigger_rect.bottom() + offset + bw,
     );
-    let screen = ctx.screen_rect();
+    let screen = ctx.viewport_rect();
     if pos.y + size.y + bw > screen.bottom() {
         pos.y = trigger_rect.top() - offset - bw - size.y;
     }
@@ -408,15 +408,19 @@ mod tests {
     #[test]
     fn the_two_rows_sit_flush_at_the_menu_item_height() {
         let th = theme::theme();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut rows = None;
-        let _frame = ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                assert!(ui.spacing().item_spacing.y > 0.0);
-                let (a, b) = draw_menu_rows(ui, &th, row_labels("vim"));
-                rows = Some((a.rect, b.rect));
+        ctx.run_pass(egui::RawInput::default(), |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    assert!(ui.spacing().item_spacing.y > 0.0);
+                    let (a, b) = draw_menu_rows(ui, &th, row_labels("vim"));
+                    rows = Some((a.rect, b.rect));
+                })
             });
-        });
+        })
+        .textures_delta
+        .clear();
         let (a, b) = rows.expect("rows drawn");
         assert_eq!(b.top() - a.top(), th.menu_item_height().value());
         assert_eq!(b.bottom() - a.top(), th.menu_item_height().value() * 2.0);
@@ -484,7 +488,7 @@ mod tests {
         };
         let h = th.menu_item_height().value();
         let at = egui::pos2(width * 0.5, h * (row as f32 + 0.5));
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         // 새 Area 는 첫 프레임에 크기만 재고 그리지 않으므로 빈 프레임을 먼저 둔다.
         let frames = [
             vec![],
@@ -507,15 +511,17 @@ mod tests {
                 events,
                 ..Default::default()
             };
-            let _frame = ctx.run(input, |ctx| {
-                egui::Area::new(egui::Id::new("mouse_capture_menu_test"))
+            ctx.run_pass(input, |ctx| {
+                egui::Area::new(egui::Id::unique("mouse_capture_menu_test"))
                     .fixed_pos(egui::Pos2::ZERO)
                     .show(ctx, |ui| {
                         ui.set_width(width);
                         ui.set_max_width(width);
                         let _action = draw_with(ui, state, engine, m, true);
                     });
-            });
+            })
+            .textures_delta
+            .clear();
         }
         state.take_pending_intents()
     }
@@ -575,9 +581,9 @@ mod tests {
         engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
         surface_id: u32,
     ) {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let trigger = egui::Rect::from_min_size(egui::pos2(600.0, 40.0), egui::vec2(24.0, 24.0));
-        let _frame = ctx.run(egui::RawInput::default(), |ctx| {
+        ctx.run_pass(egui::RawInput::default(), |ctx| {
             open(
                 state,
                 engine,
@@ -585,7 +591,9 @@ mod tests {
                 &BannerScope::Surface(surface_id),
                 trigger,
             );
-        });
+        })
+        .textures_delta
+        .clear();
         for intent in state.take_pending_intents() {
             if let crate::intent::Intent::Ui(UiIntent::TogglePopup(request)) = &intent.body {
                 crate::intent::popup::toggle(state, request, true);
@@ -614,7 +622,7 @@ mod tests {
     ) -> (Vec<crate::intent::DispatchedIntent>, bool, bool) {
         let m = menu(state, surface_id);
         let (width, _) = m.size;
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut closed = false;
         let mut escaped = false;
         for events in std::iter::once(vec![]).chain(frames) {
@@ -622,8 +630,8 @@ mod tests {
                 events,
                 ..Default::default()
             };
-            let _frame = ctx.run(input, |ctx| {
-                egui::Area::new(egui::Id::new("mouse_capture_menu_test"))
+            ctx.run_pass(input, |ctx| {
+                egui::Area::new(egui::Id::unique("mouse_capture_menu_test"))
                     .fixed_pos(egui::Pos2::ZERO)
                     .show(ctx, |ui| {
                         ui.set_width(width.value());
@@ -638,7 +646,9 @@ mod tests {
                             _ => false,
                         };
                     });
-            });
+            })
+            .textures_delta
+            .clear();
         }
         (state.take_pending_intents(), closed, escaped)
     }
@@ -856,20 +866,22 @@ mod tests {
                 suffix: "についてマウスキャプチャを常に無効にする",
             },
         ];
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut measured = None;
         let mut drawn = None;
         for _ in 0..2 {
-            let _frame = ctx.run(egui::RawInput::default(), |ctx| {
+            ctx.run_pass(egui::RawInput::default(), |ctx| {
                 let (width, height) = measured_size(ctx, &th, &labels);
                 measured = Some((width, height));
-                egui::Area::new(egui::Id::new("menu")).show(ctx, |ui| {
+                egui::Area::new(egui::Id::unique("menu")).show(ctx, |ui| {
                     ui.set_width(row_width(&th, width));
                     ui.set_max_width(row_width(&th, width));
                     let (a, b) = draw_menu_rows(ui, &th, labels);
                     drawn = Some(b.rect.bottom() - a.rect.top());
                 });
-            });
+            })
+            .textures_delta
+            .clear();
         }
         let (width, height) = measured.expect("measured");
         assert_eq!(
@@ -889,9 +901,9 @@ mod tests {
         for def in crate::adapters::ui::popup::defs::all_defs() {
             state.popups.register_def(def, 1.0);
         }
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut engine = session.borrow_mut();
-        let _frame = ctx.run(egui::RawInput::default(), |ctx| {
+        ctx.run_pass(egui::RawInput::default(), |ctx| {
             for _ in 0..2 {
                 open(
                     &mut state,
@@ -901,7 +913,9 @@ mod tests {
                     egui::Rect::from_min_size(egui::pos2(300.0, 40.0), egui::vec2(24.0, 24.0)),
                 );
             }
-        });
+        })
+        .textures_delta
+        .clear();
         let intents = state.take_pending_intents();
         assert_eq!(intents.len(), 2);
         for (i, intent) in intents.into_iter().enumerate() {
@@ -917,9 +931,9 @@ mod tests {
         for def in crate::adapters::ui::popup::defs::all_defs() {
             state.popups.register_def(def, 1.0);
         }
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let trigger = egui::Rect::from_min_size(egui::pos2(300.0, 40.0), egui::vec2(24.0, 24.0));
-        let _frame = ctx.run(egui::RawInput::default(), |ctx| {
+        ctx.run_pass(egui::RawInput::default(), |ctx| {
             open(
                 &mut state,
                 &engine.read(),
@@ -927,7 +941,9 @@ mod tests {
                 &BannerScope::Surface(101),
                 trigger,
             );
-        });
+        })
+        .textures_delta
+        .clear();
         for intent in state.take_pending_intents() {
             crate::intent::popup::handle(&mut state, &mut engine, &intent);
         }

@@ -140,7 +140,7 @@ impl Fixture {
 
     /// 피커를 두 번 그리고 pass 마다 칠한 도형을 돌려준다.
     fn shape_passes(&mut self) -> Vec<Vec<egui::epaint::ClippedShape>> {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         egui_extras::install_image_loaders(&ctx);
         let raw = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
@@ -155,28 +155,31 @@ impl Fixture {
         let payload = &mut self.payload;
         let mut out = Vec::new();
         for _ in 0..2 {
-            let full = ctx.run(raw.clone(), |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
-                    let mut cx = PopupCx {
-                        id: file_picker::FILE_PICKER_POPUP_ID,
-                        instance: crate::adapters::ui::popup::PopupInstanceId(1),
-                        focused: false,
-                        keys: crate::adapters::ui::popup::key_input::keys::PopupKeys::new(
-                            ui.ctx(),
-                            false,
-                            crate::adapters::ui::popup::PopupKeyboard::Text,
-                            &crate::adapters::ui::input::edit_key::EditBindings::default(),
-                        ),
-                        payload,
-                    };
-                    let _action = file_picker::draw_file_picker(
-                        ui,
-                        |intent| state.dispatch_intent(intent),
-                        &read,
-                        &mut cx,
-                    );
+            let mut full = ctx.run_pass(raw.clone(), |ctx| {
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| {
+                        let mut cx = PopupCx {
+                            id: file_picker::FILE_PICKER_POPUP_ID,
+                            instance: crate::adapters::ui::popup::PopupInstanceId(1),
+                            focused: false,
+                            keys: crate::adapters::ui::popup::key_input::keys::PopupKeys::new(
+                                ui.ctx(),
+                                false,
+                                crate::adapters::ui::popup::PopupKeyboard::Text,
+                                &crate::adapters::ui::input::edit_key::EditBindings::default(),
+                            ),
+                            payload,
+                        };
+                        let _action = file_picker::draw_file_picker(
+                            ui,
+                            |intent| state.dispatch_intent(intent),
+                            &read,
+                            &mut cx,
+                        );
+                    })
                 });
             });
+            full.textures_delta.clear();
             out.push(full.shapes);
         }
         drop(read);

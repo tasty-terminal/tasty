@@ -773,35 +773,39 @@ mod tests {
     #[test]
     fn every_frame_card_is_420_wide_with_its_border() {
         use frame::FrameState as S;
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let theme = crate::host_shell::latte_theme();
         let mut widths = Vec::new();
-        let _frame = ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                let mut measure = |label: &str, draw: &dyn Fn(&mut egui::Ui)| {
-                    let w = ui.scope(|ui| draw(ui)).response.rect.width();
-                    widths.push((label.to_owned(), w));
-                };
-                for (label, state) in [
-                    ("default", S::Default),
-                    ("recent", S::Recent),
-                    ("fallback", S::Fallback),
-                    ("empty", S::Empty),
-                    ("long", S::Long),
-                    ("mixed", S::Mixed),
-                ] {
-                    measure(label, &|ui| frame(ui, &theme, state, true));
-                }
-                measure("titlebar", &|ui| frame(ui, &theme, S::Long, false));
-                measure("header", &|ui| {
-                    header_card(ui, &theme, "docs/architecture.md")
-                });
-                measure("remote local", &|ui| {
-                    remote_spec_frame(ui, &theme, "docs/architecture.md", None, S::Default)
-                });
-                measure("footer", &|ui| footer_card(ui, &theme));
+        ctx.run_pass(egui::RawInput::default(), |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    let mut measure = |label: &str, draw: &dyn Fn(&mut egui::Ui)| {
+                        let w = ui.scope(|ui| draw(ui)).response.rect.width();
+                        widths.push((label.to_owned(), w));
+                    };
+                    for (label, state) in [
+                        ("default", S::Default),
+                        ("recent", S::Recent),
+                        ("fallback", S::Fallback),
+                        ("empty", S::Empty),
+                        ("long", S::Long),
+                        ("mixed", S::Mixed),
+                    ] {
+                        measure(label, &|ui| frame(ui, &theme, state, true));
+                    }
+                    measure("titlebar", &|ui| frame(ui, &theme, S::Long, false));
+                    measure("header", &|ui| {
+                        header_card(ui, &theme, "docs/architecture.md")
+                    });
+                    measure("remote local", &|ui| {
+                        remote_spec_frame(ui, &theme, "docs/architecture.md", None, S::Default)
+                    });
+                    measure("footer", &|ui| footer_card(ui, &theme));
+                })
             });
-        });
+        })
+        .textures_delta
+        .clear();
         let want = FH_FRAME_WIDTH.value();
         for (label, w) in &widths {
             assert_eq!(*w, want, "{label}");
@@ -842,33 +846,38 @@ mod tests {
     /// work-laptop-attach 옆 상자는 43자(앞 조각을 통째로 버림), 상한 호스트 옆 상자는 34자(슬래시만 빠짐)다.
     #[test]
     fn the_remote_long_path_rows_cut_as_their_labels_say() {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         crate::fonts::install(&ctx);
         let theme = crate::host_shell::latte_theme();
         let mut cuts = Vec::new();
-        let _frame = ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                let font = egui::FontId::monospace(theme.font_size_caption.value());
-                let w = |t: &str| {
-                    ui.fonts(|f| {
-                        f.layout_no_wrap(t.into(), font.clone(), egui::Color32::PLACEHOLDER)
-                            .rect
-                            .width()
-                    })
-                };
-                let advance = tasty_type_geometry::length::LogicalPx(w("00") - w("0"));
-                for row in &REMOTE_PATH_ROWS[4..] {
-                    let mark = tasty_ui_widgets::RemoteMark {
-                        host: row.host.expect("remote row"),
-                        empty_label: crate::i18n::t("attach.mirror_pill_label"),
-                        reconnecting: None,
+        ctx.run_pass(egui::RawInput::default(), |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    let font = egui::FontId::monospace(theme.font_size_caption.value());
+                    let w = |t: &str| {
+                        ui.fonts_mut(|f| {
+                            f.layout_no_wrap(t.into(), font.clone(), egui::Color32::PLACEHOLDER)
+                                .rect
+                                .width()
+                        })
                     };
-                    let budget =
-                        tasty_ui_widgets::fh_remote_path_budget(ui, &theme, &mark, advance, "en");
-                    cuts.push((budget, fh_model::elide_target_front(row.path, budget)));
-                }
+                    let advance = tasty_type_geometry::length::LogicalPx(w("00") - w("0"));
+                    for row in &REMOTE_PATH_ROWS[4..] {
+                        let mark = tasty_ui_widgets::RemoteMark {
+                            host: row.host.expect("remote row"),
+                            empty_label: crate::i18n::t("attach.mirror_pill_label"),
+                            reconnecting: None,
+                        };
+                        let budget = tasty_ui_widgets::fh_remote_path_budget(
+                            ui, &theme, &mark, advance, "en",
+                        );
+                        cuts.push((budget, fh_model::elide_target_front(row.path, budget)));
+                    }
+                })
             });
-        });
+        })
+        .textures_delta
+        .clear();
         // 정본 표본의 생략 결과(overlays-dialogs 의 긴 경로 두 줄).
         assert_eq!(
             cuts,

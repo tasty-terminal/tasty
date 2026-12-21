@@ -207,7 +207,7 @@ fn range_line(bounds: &BoundText, settled: &str) -> String {
 pub(super) fn number_field_f32(
     ui: &mut egui::Ui,
     theme: &Theme,
-    id_salt: impl std::hash::Hash,
+    id_salt: impl std::hash::Hash + std::fmt::Debug,
     spec: &NumberSpec<'_>,
     value: &mut f32,
 ) -> bool {
@@ -225,7 +225,7 @@ pub(super) fn number_field_f32(
 pub(super) fn number_field(
     ui: &mut egui::Ui,
     theme: &Theme,
-    id_salt: impl std::hash::Hash,
+    id_salt: impl std::hash::Hash + std::fmt::Debug,
     spec: &NumberSpec<'_>,
     value: &mut f64,
 ) -> bool {
@@ -260,7 +260,7 @@ pub(super) fn number_field(
 pub(super) fn integer_field(
     ui: &mut egui::Ui,
     theme: &Theme,
-    id_salt: impl std::hash::Hash,
+    id_salt: impl std::hash::Hash + std::fmt::Debug,
     spec: &NumberSpec<'_>,
     value: &mut i128,
 ) -> bool {
@@ -293,7 +293,7 @@ pub(super) fn integer_field(
 pub(super) fn declared_integer_field(
     ui: &mut egui::Ui,
     theme: &Theme,
-    id_salt: impl std::hash::Hash,
+    id_salt: impl std::hash::Hash + std::fmt::Debug,
     spec: &NumberSpec<'_>,
     rule: &IntegerRule,
     shown: &str,
@@ -332,7 +332,7 @@ pub(super) fn declared_integer_field(
 fn field(
     ui: &mut egui::Ui,
     theme: &Theme,
-    id_salt: impl std::hash::Hash,
+    id_salt: impl std::hash::Hash + std::fmt::Debug,
     spec: &NumberSpec<'_>,
     bounds: &BoundText,
     shown: &str,
@@ -340,7 +340,7 @@ fn field(
     mut commit: impl FnMut(&str) -> Option<String>,
 ) -> bool {
     // 프레임 간 유지되는 편집 버퍼. 포커스가 없는 동안에는 확정값의 표기로 되돌린다.
-    let buf_id = egui::Id::new(("settings_number_buf", ui.id(), &id_salt));
+    let buf_id = egui::Id::unique(("settings_number_buf", ui.scope_id(), &id_salt));
     let mut buf = ui
         .data_mut(|d| d.get_temp::<String>(buf_id))
         .unwrap_or_else(|| shown.to_owned());
@@ -543,12 +543,12 @@ mod tests {
         let th = crate::theme::theme();
         let width = th.field_width_xs.value() + th.spacing_sm.value();
         let spec = NumberSpec::int(1.0, 10_000.0).suffix("MiB");
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         tasty_egui_theme::apply_theme_to_egui(&th, &ctx);
         let mut used = egui::Rect::NOTHING;
         // 출력은 쓰지 않는다. 측정은 프레임 안에서 끝난다.
-        drop(ctx.run(Default::default(), |ctx| {
-            egui::Area::new(egui::Id::new("host"))
+        ctx.run_pass(Default::default(), |ctx| {
+            egui::Area::new(egui::Id::unique("host"))
                 .fixed_pos(egui::Pos2::ZERO)
                 .show(ctx, |ui| {
                     ui.set_width(width);
@@ -557,7 +557,9 @@ mod tests {
                     number_field(ui, &th, "narrow", &spec, &mut value);
                     used = ui.min_rect();
                 });
-        }));
+        })
+        .textures_delta
+        .clear();
         assert!(
             used.right() <= width + 0.5,
             "숫자 칸이 영역 폭 {width} 을 넘었다: {used:?}"
@@ -576,13 +578,16 @@ mod tests {
         for spacing in [0.0, th.number_field_unit_gap().value()] {
             let mut field = egui::Rect::NOTHING;
             let mut unit = f32::NAN;
-            let out = ctx.run(Default::default(), |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
-                    ui.spacing_mut().item_spacing.x = spacing;
-                    let mut value = 50;
-                    integer_field(ui, &th, "gap", &spec, &mut value);
+            let mut out = ctx.run_pass(Default::default(), |ctx| {
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| {
+                        ui.spacing_mut().item_spacing.x = spacing;
+                        let mut value = 50;
+                        integer_field(ui, &th, "gap", &spec, &mut value);
+                    })
                 });
             });
+            out.textures_delta.clear();
             for c in &out.shapes {
                 match &c.shape {
                     egui::Shape::Text(t) if t.galley.text() == "pt" => {
@@ -660,11 +665,14 @@ mod tests {
             ..Default::default()
         };
         let mut committed = false;
-        let out = ctx.run(raw, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                committed = integer_field(ui, th, "probe", spec, value);
+        let mut out = ctx.run_pass(raw, |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    committed = integer_field(ui, th, "probe", spec, value);
+                })
             });
         });
+        out.textures_delta.clear();
         let mut texts = Vec::new();
         let mut boxes = Vec::new();
         for c in &out.shapes {
@@ -743,7 +751,7 @@ mod tests {
             settings.general.scrollback_lines = 10000;
             settings.general.startup_command = "echo".into();
             let mut frame = |events, focused| {
-                ctx.run(
+                let mut output = ctx.run_pass(
                     RawInput {
                         events,
                         focused,
@@ -754,17 +762,21 @@ mod tests {
                         ..Default::default()
                     },
                     |ctx| {
-                        egui::CentralPanel::default().show(ctx, |ui| {
-                            egui::ScrollArea::vertical().show(ui, |ui| {
-                                if field == "general" {
-                                    draw_general_tab(ui, &mut settings, &[]);
-                                } else {
-                                    draw_terminal_tab(ui, &mut settings);
-                                }
-                            });
+                        ctx.root_ui(|root_ui| {
+                            egui::CentralPanel::default().show(root_ui, |ui| {
+                                egui::ScrollArea::vertical().show(ui, |ui| {
+                                    if field == "general" {
+                                        draw_general_tab(ui, &mut settings, &[]);
+                                    } else {
+                                        draw_terminal_tab(ui, &mut settings);
+                                    }
+                                });
+                            })
                         });
                     },
-                )
+                );
+                output.textures_delta.clear();
+                output
             };
             drop(frame(vec![], true));
             let out = frame(vec![], true);
@@ -774,12 +786,14 @@ mod tests {
                 .iter()
                 .find_map(|s| match &s.shape {
                     Shape::Text(t) if t.galley.text() == text => {
-                        Some(Rect::from_min_size(t.pos, t.galley.size()).center())
+                        // 오른쪽 정렬한 글은 자리가 오른쪽 끝이다.
+                        Some(t.galley.rect.translate(t.pos.to_vec2()).center())
                     }
                     _ => None,
                 })
                 .expect("initial field value");
-            let id = click_widget_at(&ctx, point).expect("text edit");
+            let id = click_widget_at(&ctx, point)
+                .unwrap_or_else(|| panic!("{field}: no text edit at {point:?}"));
             let pos = ctx.viewport(|v| v.prev_pass.widgets.get(id).unwrap().rect.center());
             let [press, release] = click(pos);
             for (step, events) in [
@@ -814,7 +828,7 @@ mod tests {
 
     fn setup() -> (egui::Context, Theme) {
         let th = crate::theme::theme().clone();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         tasty_egui_theme::apply_theme_to_egui(&th, &ctx);
         // 앱과 같은 D2Coding 으로 글자 폭을 잰다.
         crate::gfx::gpu::GpuState::setup_egui_fonts(&ctx);

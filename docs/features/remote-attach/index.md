@@ -118,7 +118,7 @@ native WebView는 대기 표시를 위해 숨기거나 크기를 줄이지 않�
 | kind | mirror 동작 | 제한 |
 |---|---|---|
 | terminal | 화면 스냅샷과 이후 출력 전달 | 입력은 점유 client만 보낸다 |
-| egui-mesh(번들 image와 커스텀 plugin의 egui-mesh kind) | mesh 프레임 전달 | 입력은 구독한 점유 client만 보낸다 |
+| egui-mesh(번들 image와 커스텀 plugin의 egui-mesh kind) | mesh 프레임 전달 | 입력은 구독한 점유 client만 보낸다. 서버의 plugin과 client의 mesh 형식 판이 같아야 보인다(아래 mesh 문단) |
 | markdown | 원문을 받아 client의 markdown plugin이 자체 테마·설정으로 렌더 | 원격 상대경로 이미지·링크는 client에 파일이 없어 깨질 수 있다. 주소창에 원격 경로를 넣으면 같은 surface가 그 원격 파일로 바뀌며, 원격에 파일이 없으면 원격이 거절하고 주소창에 실패가 보인다. 최근 목록은 로컬 문서에만 있다 |
 | explorer | 원격 폴더의 목록·즐겨찾기를 읽고 지원하는 파일을 원격으로 연다 | 즐겨찾기 변경은 서버의 지원과 워크스페이스 점유가 필요하다 |
 | html | Linux X11·Windows·macOS GUI에서 파일 entry를, Linux X11·Windows·macOS 26 이상 GUI에서 원격 HTTP(S)를 native WebView로 표시 | 양쪽 협상과 client HTML plugin이 필요하다. 파일은 같은 root GET, HTTP(S)는 원격 호스트에서 요청한다. native Wayland·macOS 11–25 client는 HTTP(S)를 알리지 않으며 client network fallback은 없다. macOS는 원격 loopback 주소를 별칭으로 열어 페이지의 `location.host`가 다르다 |
@@ -133,6 +133,14 @@ GUI·headless 서버의 최신 요청 source를 조회하고, 크기 확인 뒤 
 **mesh**는 GUI·headless 서버 모두에서 프레임을 전달한다. GUI 서버에서는 로컬 redraw가
 만든 프레임을 중계하며 별도의 렌더 치수를 결정하지 않는다.
 [mesh mirror 채널](../../dev-guide/attach-behavior.md#mesh-mirror-채널)을 참고한다.
+서버는 plugin이 만든 프레임의 mesh 형식 판을 바꾸지 않는다. 자기 판의 큰 프레임에서는 클립 바깥
+삼각형을 걸러 바이트를 줄일 수 있지만(`tasty_plugin_protocol::mesh_clip::compact_paint`), 판이 다른
+프레임은 손대지 않고 그대로 전달한다. client는 로컬 plugin의 프레임과 같은 디코더로 읽는다. 디코더는 자기 [mesh 형식 판](../../dev-guide/egui-mesh-channel.md)과
+다른 프레임을 받지 않으므로, 서버의 plugin과 client의 판이 다르면 그 mirror pane은 내용 없이 빈 채로
+남는다. 화면에 오류 표시는 없고 client 로그에 `egui-mesh prepare: decode failed` 경고만 남는다.
+이 판은 egui 0.37로 옮긴 버전에서 1에서 2로 올랐다. 그 버전부터의 Tasty와 그 전의 Tasty를 서버와
+client로 섞으면 어느 쪽이 서버든 egui-mesh surface가 보이지 않는다. 터미널·markdown·explorer·html
+mirror는 이 형식을 쓰지 않아 그대로 동작한다.
 
 **explorer**는 활성 탭의 root만 처음 전달하고, 이후 필요한 경로를 client가 조회한다.
 `ExplorerViewStore`가 surface별 요청과 캐시를 관리한다. 파일 피커와 같은 인가 규칙을

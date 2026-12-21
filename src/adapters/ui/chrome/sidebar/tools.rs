@@ -107,7 +107,7 @@ fn place_menu(
 
 /// room: 타이틀바 아래 창(egui 논리 좌표).
 pub(crate) fn room(ctx: &egui::Context) -> egui::Rect {
-    let screen = ctx.screen_rect();
+    let screen = ctx.viewport_rect();
     let top = crate::theme::theme().titlebar_height.value();
     egui::Rect::from_min_max(egui::pos2(screen.left(), screen.top() + top), screen.max)
 }

@@ -210,7 +210,7 @@ mod tests {
         let mut view = ExplorerView::default();
         view.mirror_ws_id = Some(7);
         let action = view.address_action(
-            &egui::Context::default(),
+            &tasty_egui_theme::new_context(),
             Some(input),
             Path::new("/srv"),
             true,
@@ -232,7 +232,7 @@ mod tests {
         std::fs::write(sub.join_local("notes.md"), b"n").unwrap();
         let mut view = ExplorerView::default();
         let action = view.address_action(
-            &egui::Context::default(),
+            &tasty_egui_theme::new_context(),
             Some("sub/notes.md"),
             tmp.path(),
             false,
@@ -254,7 +254,12 @@ mod tests {
     fn a_local_folder_moves_without_picking_anything() {
         let tmp = tempfile::tempdir().unwrap();
         let mut view = ExplorerView::default();
-        let action = view.address_action(&egui::Context::default(), Some("."), tmp.path(), false);
+        let action = view.address_action(
+            &tasty_egui_theme::new_context(),
+            Some("."),
+            tmp.path(),
+            false,
+        );
         assert_eq!(nav(action), Some(tmp.path().into()));
         assert_eq!(view.reveal, None);
     }
@@ -283,8 +288,13 @@ mod tests {
         assert!(action.is_none());
         let id = id.expect("부모 폴더 목록을 요청해야 한다");
         assert!(
-            view.address_action(&egui::Context::default(), None, Path::new("/srv"), true)
-                .is_none()
+            view.address_action(
+                &tasty_egui_theme::new_context(),
+                None,
+                Path::new("/srv"),
+                true
+            )
+            .is_none()
         );
 
         let listed = Ok(vec![
@@ -294,7 +304,12 @@ mod tests {
         let panel = tasty_model::ExplorerPanel::new(1, PathBuf::from("/srv"));
         assert!(view.apply_remote_list_dir_result(id, &panel, listed));
         assert_eq!(
-            nav(view.address_action(&egui::Context::default(), None, Path::new("/srv"), true)),
+            nav(view.address_action(
+                &tasty_egui_theme::new_context(),
+                None,
+                Path::new("/srv"),
+                true
+            )),
             navigate("/srv/a")
         );
         assert_eq!(view.reveal, Some(PathBuf::from("/srv/a/notes.md")));
@@ -307,7 +322,12 @@ mod tests {
         let (mut view, _, id) = remote_view_typed("/srv/a/docs");
         assert!(view.answer_address_probe(id.unwrap(), &Ok(vec![entry("/srv/a", "docs", true)])));
         assert_eq!(
-            nav(view.address_action(&egui::Context::default(), None, Path::new("/srv"), true)),
+            nav(view.address_action(
+                &tasty_egui_theme::new_context(),
+                None,
+                Path::new("/srv"),
+                true
+            )),
             navigate("/srv/a/docs")
         );
         assert_eq!(view.reveal, None);
@@ -315,14 +335,24 @@ mod tests {
         let (mut view, _, id) = remote_view_typed("/srv/a/missing.md");
         assert!(view.answer_address_probe(id.unwrap(), &Ok(Vec::new())));
         assert_eq!(
-            nav(view.address_action(&egui::Context::default(), None, Path::new("/srv"), true)),
+            nav(view.address_action(
+                &tasty_egui_theme::new_context(),
+                None,
+                Path::new("/srv"),
+                true
+            )),
             navigate("/srv/a/missing.md")
         );
 
         let (mut view, _, id) = remote_view_typed("/locked/x.md");
         assert!(view.answer_address_probe(id.unwrap(), &Err("permission denied".into())));
         assert_eq!(
-            nav(view.address_action(&egui::Context::default(), None, Path::new("/srv"), true)),
+            nav(view.address_action(
+                &tasty_egui_theme::new_context(),
+                None,
+                Path::new("/srv"),
+                true
+            )),
             navigate("/locked/x.md")
         );
     }
@@ -343,7 +373,12 @@ mod tests {
         ];
         assert!(view.answer_address_probe(id.unwrap(), &Ok(listed)));
         assert_eq!(
-            nav(view.address_action(&egui::Context::default(), None, Path::new("/srv"), true)),
+            nav(view.address_action(
+                &tasty_egui_theme::new_context(),
+                None,
+                Path::new("/srv"),
+                true
+            )),
             navigate("/srv/a")
         );
         assert_eq!(view.reveal, Some(PathBuf::from("/srv/a/gone.md")));
@@ -355,7 +390,12 @@ mod tests {
         let listed = vec![linked("docs", true, EntryLink::Valid)];
         assert!(view.answer_address_probe(id.unwrap(), &Ok(listed)));
         assert_eq!(
-            nav(view.address_action(&egui::Context::default(), None, Path::new("/srv"), true)),
+            nav(view.address_action(
+                &tasty_egui_theme::new_context(),
+                None,
+                Path::new("/srv"),
+                true
+            )),
             navigate("/srv/a/docs")
         );
         assert_eq!(view.reveal, None);
@@ -378,7 +418,7 @@ mod tests {
         assert!(view.answer_address_probe(id, &Ok(vec![entry("/srv/a", "notes.md", false)])));
         assert!(
             view.address_action(
-                &egui::Context::default(),
+                &tasty_egui_theme::new_context(),
                 None,
                 Path::new("/elsewhere"),
                 true
@@ -393,7 +433,7 @@ mod tests {
     fn a_new_input_replaces_the_waiting_check() {
         let (mut view, _, id) = remote_view_typed("/srv/a/notes.md");
         let action = view.address_action(
-            &egui::Context::default(),
+            &tasty_egui_theme::new_context(),
             Some("/srv/b/c.md"),
             Path::new("/srv"),
             true,
@@ -411,7 +451,12 @@ mod tests {
             .checked_sub(LIST_DIR_SOFT_TIMEOUT + Duration::from_secs(1))
             .unwrap();
         assert_eq!(
-            nav(view.address_action(&egui::Context::default(), None, Path::new("/srv"), true)),
+            nav(view.address_action(
+                &tasty_egui_theme::new_context(),
+                None,
+                Path::new("/srv"),
+                true
+            )),
             navigate("/srv/a/notes.md")
         );
     }
@@ -421,7 +466,7 @@ mod tests {
         for input in ["~/x", "   "] {
             let (mut view, _, id) = remote_view_typed("/srv/a/notes.md");
             let action = view.address_action(
-                &egui::Context::default(),
+                &tasty_egui_theme::new_context(),
                 Some(input),
                 Path::new("/srv"),
                 true,
@@ -438,8 +483,13 @@ mod tests {
             let reply = Ok(vec![entry("/srv/a", "notes.md", false)]);
             assert!(!view.answer_address_probe(id.unwrap(), &reply));
             assert!(
-                view.address_action(&egui::Context::default(), None, Path::new("/srv"), true)
-                    .is_none()
+                view.address_action(
+                    &tasty_egui_theme::new_context(),
+                    None,
+                    Path::new("/srv"),
+                    true
+                )
+                .is_none()
             );
             assert_eq!(view.reveal, None);
         }
@@ -448,7 +498,7 @@ mod tests {
     #[test]
     fn a_waiting_check_wakes_itself_by_the_list_timeout() {
         let delays = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let seen = delays.clone();
         ctx.set_request_repaint_callback(move |info| seen.lock().unwrap().push(info.delay));
         let mut view = ExplorerView::default();
@@ -484,7 +534,12 @@ mod tests {
             entry("/srv/a", "other", true),
         ]);
         assert!(view.answer_address_probe(id.unwrap(), &listed));
-        let to = nav(view.address_action(&egui::Context::default(), None, Path::new("/srv"), true));
+        let to = nav(view.address_action(
+            &tasty_egui_theme::new_context(),
+            None,
+            Path::new("/srv"),
+            true,
+        ));
         let panel = tasty_model::ExplorerPanel::new(1, to.unwrap());
         view.sync(&panel, Some(7));
         assert!(

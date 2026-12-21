@@ -6,6 +6,7 @@ mod storage;
 
 use crate::core::fs_list::DirEntryInfo;
 use std::collections::{HashMap, HashSet, hash_map::Entry};
+use std::hash::BuildHasher;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use storage::{Incoming, PathStorage, StoredPath};
@@ -21,7 +22,7 @@ enum Bucket {
 pub struct SelectedPaths {
     /// 탐색 전용 행. 파일 연산의 개수·경로·반복자에는 포함하지 않는다.
     pub(crate) parent: bool,
-    buckets: Arc<HashMap<u64, Bucket, egui::ahash::RandomState>>,
+    buckets: Arc<HashMap<u64, Bucket, std::hash::RandomState>>,
     len: usize,
     storage: PathStorage,
     staged: Vec<StoredPath>,

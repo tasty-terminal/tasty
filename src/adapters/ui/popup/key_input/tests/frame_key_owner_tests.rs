@@ -99,7 +99,7 @@ fn frame(
         events,
         ..Default::default()
     };
-    drop(ctx.run(input, |ctx| {
+    ctx.run_pass(input, |ctx| {
         crate::plugin_bridge::popup_scope::sync_plugin_popup_scopes(state, mgr.popup_instances());
         draw_popup_layer(ctx, state, engine, layout);
         draw_plugin_popups(
@@ -109,7 +109,9 @@ fn frame(
             Some(crate::app::plugins::plugin_display::PluginDisplay::new(mgr)),
             Some(layout),
         );
-    }));
+    })
+    .textures_delta
+    .clear();
     state.press_snapshot = None;
 }
 
@@ -223,7 +225,7 @@ fn a_scope_hidden_before_the_redraw_keeps_the_escape_on_the_window_target() {
         g,
     } = open_scene();
     let engine = session.borrow_mut();
-    let ctx = Context::default();
+    let ctx = tasty_egui_theme::new_context();
     frame(
         &ctx,
         &mut state,
@@ -258,7 +260,7 @@ fn a_scope_shown_again_before_the_redraw_keeps_the_escape_on_the_window_target()
         g,
     } = open_scene();
     let engine = session.borrow_mut();
-    let ctx = Context::default();
+    let ctx = tasty_egui_theme::new_context();
     // 본문을 한 번 그린 뒤 숨긴다. 처음 그리는 피커 본문은 그 프레임에 입력란 포커스를 잡는다.
     frame(
         &ctx,
@@ -319,7 +321,7 @@ fn the_escape_handed_to_the_owner_keeps_its_modifiers() {
             g: _,
         } = open_scene();
         let engine = session.borrow_mut();
-        let ctx = Context::default();
+        let ctx = tasty_egui_theme::new_context();
         frame(
             &ctx,
             &mut state,
@@ -355,7 +357,7 @@ fn the_escape_handed_to_the_owner_keeps_its_modifiers() {
         g: _,
     } = open_scene();
     let engine = session.borrow_mut();
-    let ctx = Context::default();
+    let ctx = tasty_egui_theme::new_context();
     frame(
         &ctx,
         &mut state,
@@ -406,10 +408,10 @@ fn frame_with_find(
     };
     let th = crate::theme::theme();
     let mut out = tasty_ui_widgets::ExplorerFindEvents::default();
-    drop(ctx.run(input, |ctx| {
+    ctx.run_pass(input, |ctx| {
         let take = state.surfaces_take_keys();
         crate::adapters::ui::popup::key_input::body_keys::with_body_keys(ctx, take, || {
-            egui::Area::new(egui::Id::new("explorer_find_test"))
+            egui::Area::new(egui::Id::unique("explorer_find_test"))
                 .fixed_pos(egui::pos2(0.0, 650.0))
                 .show(ctx, |ui| {
                     ui.set_width(300.0);
@@ -439,7 +441,9 @@ fn frame_with_find(
             Some(crate::app::plugins::plugin_display::PluginDisplay::new(mgr)),
             Some(layout),
         );
-    }));
+    })
+    .textures_delta
+    .clear();
     state.press_snapshot = None;
     out
 }
@@ -457,7 +461,7 @@ fn an_escape_that_closes_a_plugin_owner_does_not_reach_a_surface_field() {
         g: _,
     } = open_scene();
     let engine = session.borrow_mut();
-    let ctx = Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut query = String::from("abc");
     // L 이 보이지 않아 H 가 숨고 사용자가 누른 P 가 키 주인이다. 처음 여는 찾기 바처럼 입력란에 egui 키 포커스를
     // 준다.
@@ -566,7 +570,7 @@ fn a_quick_escape_reaches_the_plugin_owner_as_press_then_release() {
         g: _,
     } = open_scene();
     let engine = session.borrow_mut();
-    let ctx = Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let draw = |state: &mut RequestContext, events| {
         frame(
             &ctx,
@@ -628,7 +632,7 @@ fn a_held_escape_reaches_an_unfocus_plugin_owner_once_and_releases_it() {
         g: _,
     } = open_scene_with(tasty_plugin_protocol::popup_decl::PopupEscape::Unfocus);
     let engine = session.borrow_mut();
-    let ctx = Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let draw = |state: &mut RequestContext, mgr: &PluginManager, events| {
         frame(
             &ctx,
@@ -661,24 +665,27 @@ fn a_held_escape_reaches_an_unfocus_plugin_owner_once_and_releases_it() {
         "P 가 받은 Esc(눌림, 반복)"
     );
     let mut plain_seen = Vec::new();
-    drop(Context::default().run(
-        egui::RawInput {
-            events: escape(),
-            ..Default::default()
-        },
-        |ctx| {
-            ctx.input(|i| {
-                for e in &i.events {
-                    if let Event::Key {
-                        pressed, repeat, ..
-                    } = e
-                    {
-                        plain_seen.push((*pressed, *repeat));
+    tasty_egui_theme::new_context()
+        .run_pass(
+            egui::RawInput {
+                events: escape(),
+                ..Default::default()
+            },
+            |ctx| {
+                ctx.input(|i| {
+                    for e in &i.events {
+                        if let Event::Key {
+                            pressed, repeat, ..
+                        } = e
+                        {
+                            plain_seen.push((*pressed, *repeat));
+                        }
                     }
-                }
-            })
-        },
-    ));
+                })
+            },
+        )
+        .textures_delta
+        .clear();
     assert_eq!(
         plain_seen,
         vec![(true, false)],
@@ -741,7 +748,7 @@ fn an_unfed_escape_release_after_a_press_releases_after_the_escape_it_follows() 
         g: _,
     } = open_scene_with(tasty_plugin_protocol::popup_decl::PopupEscape::Unfocus);
     let engine = session.borrow_mut();
-    let ctx = Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut input = WindowInput::default();
     window_pass(&ctx, &mut state, &engine.read(), &mgr, &mut input);
     focus_p(&mut state);
@@ -821,7 +828,10 @@ fn render_input() -> Vec<Event> {
             repeat: false,
             modifiers: egui::Modifiers::NONE,
         },
-        Event::Ime(egui::ImeEvent::Preedit("ㄱ".into())),
+        Event::Ime(egui::ImeEvent::Preedit {
+            text: "ㄱ".into(),
+            active_range_chars: None,
+        }),
     ]
 }
 
@@ -835,7 +845,7 @@ fn render_frame(
     before_render: &dyn Fn(&RequestContext),
 ) {
     render_frame_on(
-        &Context::default(),
+        &tasty_egui_theme::new_context(),
         state,
         engine,
         mgr,
@@ -862,7 +872,7 @@ pub(super) fn render_frame_on(
         events: render_input(),
         ..Default::default()
     };
-    drop(ctx.run(input, |ctx| {
+    ctx.run_pass(input, |ctx| {
         crate::plugin_bridge::popup_scope::sync_plugin_popup_scopes(state, mgr.popup_instances());
         if with_host {
             draw_popup_layer(ctx, state, engine, &layout);
@@ -875,7 +885,9 @@ pub(super) fn render_frame_on(
             Some(crate::app::plugins::plugin_display::PluginDisplay::new(mgr)),
             Some(&layout),
         );
-    }));
+    })
+    .textures_delta
+    .clear();
 }
 
 /// 이번 프레임 plugin 렌더가 P 에 보낸 요청의 입력. 요청이 없으면 `None`이다.
@@ -1124,10 +1136,10 @@ fn decide_after(
         g,
     } = open_scene();
     let engine = session.borrow_mut();
-    let ctx = Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let layout = layout();
     let mut keys = (None, None);
-    drop(ctx.run(egui::RawInput::default(), |ctx| {
+    ctx.run_pass(egui::RawInput::default(), |ctx| {
         crate::plugin_bridge::popup_scope::sync_plugin_popup_scopes(
             &mut state,
             mgr.popup_instances(),
@@ -1138,7 +1150,9 @@ fn decide_after(
         let host = state.popups.take_frame_keys().host;
         let decided = state.frame_key_owner.take();
         keys = (host, state.frame_plugin_key_target(decided));
-    }));
+    })
+    .textures_delta
+    .clear();
     (h, g, keys.0, keys.1)
 }
 

@@ -32,14 +32,15 @@ pub(in super::super) fn strip(ui: &mut egui::Ui, theme: &Theme, w: f32, tabs: &[
 
     let mut x = rect.min.x;
     for (i, (label, active)) in tabs.iter().enumerate() {
-        let galley = ui
-            .fonts(|f| f.layout_no_wrap((*label).to_string(), font.clone(), egui::Color32::WHITE));
+        let galley = ui.fonts_mut(|f| {
+            f.layout_no_wrap((*label).to_string(), font.clone(), egui::Color32::WHITE)
+        });
         let tab_w = pad_x + icon_xs + gap + galley.size().x + gap + icon_xs + pad_x;
         let tab_rect =
             egui::Rect::from_min_size(egui::pos2(x, rect.min.y), egui::vec2(tab_w, bar_h));
         let resp = ui.interact(
             tab_rect,
-            ui.id().with(("explorer_tab", i)),
+            ui.scope_id().with(("explorer_tab", i)),
             egui::Sense::click(),
         );
 
@@ -120,7 +121,7 @@ pub(in super::super) fn strip(ui: &mut egui::Ui, theme: &Theme, w: f32, tabs: &[
     let plus_rect = egui::Rect::from_min_size(egui::pos2(x, rect.min.y), egui::vec2(bar_h, bar_h));
     let plus_resp = ui.interact(
         plus_rect,
-        ui.id().with("explorer_tab_new"),
+        ui.scope_id().with("explorer_tab_new"),
         egui::Sense::click(),
     );
     if plus_resp.hovered() {

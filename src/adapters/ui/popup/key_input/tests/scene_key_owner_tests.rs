@@ -46,7 +46,8 @@ fn frame(
         events,
         ..Default::default()
     };
-    let out = ctx.run(raw, |ctx| draw_popup_layer(ctx, state, engine, &layout()));
+    let mut out = ctx.run_pass(raw, |ctx| draw_popup_layer(ctx, state, engine, &layout()));
+    out.textures_delta.clear();
     state.close_input_pass(ctx);
     let mut texts = Vec::new();
     for clipped in &out.shapes {
@@ -157,7 +158,7 @@ fn enter_confirms_only_the_palette_and_leaves_the_convert_popup_of_another_scope
             true,
         )
         .expect("palette opens");
-    let ctx = Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let labels = convert_labels(&engine.read());
     // egui는 처음 나타난 영역을 크기만 재고 보이지 않게 그린다. 둘째 프레임부터 칠한다.
     frame(&ctx, &mut state, &engine.read(), Vec::new());
@@ -261,7 +262,7 @@ fn rename_drawn(state: &RequestContext) -> bool {
 fn the_rename_popup_takes_letters_while_it_owns_the_keys() {
     let (mut state, mut session, _convert, rename) = rename_beside_convert();
     let engine = session.borrow_mut();
-    let ctx = Context::default();
+    let ctx = tasty_egui_theme::new_context();
     frame(&ctx, &mut state, &engine.read(), Vec::new());
     assert_eq!(
         state.focus_node(&engine.read()),
@@ -289,7 +290,7 @@ fn the_rename_popup_takes_letters_while_it_owns_the_keys() {
 fn popups_of_another_scope_keep_their_state_while_a_surface_owns_the_keys() {
     let (mut state, mut session, convert, rename) = rename_beside_convert();
     let engine = session.borrow_mut();
-    let ctx = Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let labels = convert_labels(&engine.read());
     frame(&ctx, &mut state, &engine.read(), Vec::new());
     assert_eq!(
@@ -433,7 +434,7 @@ fn topics_beside_convert(
     };
     let topics = topics.expect("topics open");
     let owner = if owner_is_topics { topics } else { convert };
-    let ctx = Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let labels = convert_labels(&engine.read());
     frame(&ctx, &mut state, &engine.read(), Vec::new());
     assert_eq!(
@@ -591,7 +592,7 @@ fn draw_overlay_owners(ctx: &Context, mgr: &mut crate::adapters::ui::popup::Popu
         screen_rect: Some(screen()),
         ..Default::default()
     };
-    drop(ctx.run(raw, |ctx| {
+    ctx.run_pass(raw, |ctx| {
         mgr.draw_routed(
             ctx,
             &mut |_, _| crate::adapters::ui::PopupAction::None,
@@ -600,7 +601,9 @@ fn draw_overlay_owners(ctx: &Context, mgr: &mut crate::adapters::ui::popup::Popu
             &[],
             None,
         );
-    }));
+    })
+    .textures_delta
+    .clear();
 }
 
 /// A·B 상자 밖에 나온 두 메뉴 사각형. A의 것은 L, B의 것은 R 안에 있다.
@@ -638,11 +641,11 @@ fn two_instances_keep_their_own_child_overlays() {
     use crate::adapters::ui::popup::{
         child_overlay_hit, child_overlay_rects, report_child_overlay_rect,
     };
-    let ctx = Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let (mgr, a, b) = two_overlay_owners(&ctx);
     let (menu_a, menu_b) = menus();
-    report_child_overlay_rect(&ctx, a, MENU, Some((egui::Id::new("menu a"), menu_a)));
-    report_child_overlay_rect(&ctx, b, MENU, Some((egui::Id::new("menu b"), menu_b)));
+    report_child_overlay_rect(&ctx, a, MENU, Some((egui::Id::unique("menu a"), menu_a)));
+    report_child_overlay_rect(&ctx, b, MENU, Some((egui::Id::unique("menu b"), menu_b)));
 
     assert_eq!(child_overlay_rects(&ctx, a), vec![menu_a]);
     assert_eq!(child_overlay_rects(&ctx, b), vec![menu_b]);
@@ -670,11 +673,11 @@ fn a_closed_instance_drops_its_child_overlays() {
     use crate::adapters::ui::popup::{
         PopupCloseReason, child_overlay_keys, report_child_overlay_rect,
     };
-    let ctx = Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let (mut mgr, a, b) = two_overlay_owners(&ctx);
     let (menu_a, menu_b) = menus();
-    report_child_overlay_rect(&ctx, a, MENU, Some((egui::Id::new("menu a"), menu_a)));
-    report_child_overlay_rect(&ctx, b, MENU, Some((egui::Id::new("menu b"), menu_b)));
+    report_child_overlay_rect(&ctx, a, MENU, Some((egui::Id::unique("menu a"), menu_a)));
+    report_child_overlay_rect(&ctx, b, MENU, Some((egui::Id::unique("menu b"), menu_b)));
 
     mgr.close_instance(a, PopupCloseReason::Command);
     let boxes = pointer_boxes(&ctx, &mgr);
@@ -709,7 +712,8 @@ fn frame_rects(
         events,
         ..Default::default()
     };
-    let out = ctx.run(raw, |ctx| draw_popup_layer(ctx, state, engine, &layout()));
+    let mut out = ctx.run_pass(raw, |ctx| draw_popup_layer(ctx, state, engine, &layout()));
+    out.textures_delta.clear();
     state.close_input_pass(ctx);
     let mut texts = Vec::new();
     for clipped in &out.shapes {
@@ -795,7 +799,7 @@ fn a_registered_combo_reports_the_egui_open_state() {
     use crate::adapters::ui::popup::key_input::window_input_test_support::click_widget_at;
     let (mut state, mut session) = scene(PANE_R);
     let engine = session.borrow_mut();
-    let ctx = Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let iid = remote_tool_form(&ctx, &mut state, &engine.read());
     let texts = frame_rects(&ctx, &mut state, &engine.read(), Vec::new());
     let arrow = type_suggest_label(&texts);
@@ -836,7 +840,7 @@ fn a_combo_list_outside_the_remote_tool_keeps_its_focus() {
     use tasty_model::LogicalPx;
     let (mut state, mut session) = scene(PANE_R);
     let engine = session.borrow_mut();
-    let ctx = Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let iid = remote_tool_form(&ctx, &mut state, &engine.read());
     let texts = frame_rects(&ctx, &mut state, &engine.read(), Vec::new());
     click(
@@ -846,7 +850,7 @@ fn a_combo_list_outside_the_remote_tool_keeps_its_focus() {
         type_suggest_label(&texts).center(),
     );
     let texts = frame_rects(&ctx, &mut state, &engine.read(), Vec::new());
-    assert!(ctx.memory(|m| m.any_popup_open()), "egui 목록이 열렸다");
+    assert!(egui::Popup::is_any_open(&ctx), "egui 목록이 열렸다");
     let boxed = state
         .popups
         .instance(iid)
@@ -935,7 +939,7 @@ fn the_hidden_crumbs_menu_is_a_child_of_its_picker() {
     let mut engine = session.borrow_mut();
     registered(&mut state);
     let picker = open_picker_at(&mut state, &mut engine, SURFACE_R, &deep);
-    let ctx = Context::default();
+    let ctx = tasty_egui_theme::new_context();
     frame_rects(&ctx, &mut state, &engine.read(), Vec::new());
     let texts = frame_rects(&ctx, &mut state, &engine.read(), Vec::new());
     // 피커가 R보다 넓어 접힌 보기 버튼으로 그려진다. 눌러 창 위에 펼친다.
@@ -956,7 +960,7 @@ fn the_hidden_crumbs_menu_is_a_child_of_its_picker() {
         .find(|(key, _)| *key == (picker, HIDDEN_CRUMBS_MENU_KEY))
         .map(|(_, id)| id)
         .expect("메뉴 id가 피커 인스턴스로 보고된다");
-    assert!(ctx.memory(|m| m.is_popup_open(menu)), "egui 메뉴가 열렸다");
+    assert!(egui::Popup::is_id_open(&ctx, menu), "egui 메뉴가 열렸다");
     assert!(!child_overlay_keys(&ctx).contains(&(picker, HIDDEN_CRUMBS_MENU_KEY)));
 
     let menu_rect = ctx.memory(|m| m.area_rect(menu)).expect("메뉴 영역");
@@ -1043,7 +1047,7 @@ fn layer_pass_in(
         ..Default::default()
     };
     let mut actions = Vec::new();
-    drop(ctx.run(raw, |ctx| {
+    ctx.run_pass(raw, |ctx| {
         let press =
             crate::adapters::ui::popup::frame::frame_press(ctx, state, engine, Some(&draw_ctx));
         state.popups.prepare_frame_for_draw(ctx, Some(&draw_ctx));
@@ -1070,7 +1074,9 @@ fn layer_pass_in(
                 PopupAction::None => {}
             }
         }
-    }));
+    })
+    .textures_delta
+    .clear();
     state.close_input_pass(ctx);
     actions
 }
@@ -1099,9 +1105,11 @@ fn body_pass_in(
         events,
         ..Default::default()
     };
-    drop(ctx.run(raw, |ctx| {
+    ctx.run_pass(raw, |ctx| {
         crate::adapters::ui::popup::frame::draw_popup_layer(ctx, state, engine, &draw_ctx);
-    }));
+    })
+    .textures_delta
+    .clear();
     // 창은 프레임 끝에 누름 스냅샷을 지운다(`egui_bridge`).
     state.press_snapshot = None;
     state.close_input_pass(ctx);
@@ -1212,7 +1220,7 @@ fn escape_closes_a_close_popup_whose_content_ignores_it() {
         .expect("confirmation opens");
     let engine = session.borrow_mut();
     let read = engine.read();
-    let ctx = Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut input = WindowInput::default();
     for _ in 0..2 {
         let mut drawn = false;
@@ -1298,7 +1306,7 @@ fn escape_only_unfocuses_an_unfocus_popup() {
     state.popups.set_instance_focused(iid, true);
     let engine = session.borrow_mut();
     let read = engine.read();
-    let ctx = Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut input = WindowInput::default();
     body_pass(&ctx, &mut state, &read, &mut input);
     assert_eq!(
@@ -1330,7 +1338,7 @@ fn an_ignore_popup_body_never_sees_escape() {
     let iid = open_test_popup(&mut state, IGNORE, PopupScope::Window);
     let engine = session.borrow_mut();
     let read = engine.read();
-    let ctx = Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut input = WindowInput::default();
     let mut seen = Vec::new();
     let mut called = 0;
@@ -1371,10 +1379,10 @@ fn a_stale_child_rect_does_not_count_as_open() {
     let palette = open_palette(&mut state);
     let engine = session.borrow_mut();
     let read = engine.read();
-    let ctx = Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut input = WindowInput::default();
     body_pass(&ctx, &mut state, &read, &mut input);
-    let stale = egui::Id::new("scene_escape_stale_child");
+    let stale = egui::Id::unique("scene_escape_stale_child");
     crate::adapters::ui::popup::report_child_overlay_rect(
         &ctx,
         palette,
@@ -1385,7 +1393,7 @@ fn a_stale_child_rect_does_not_count_as_open() {
         )),
     );
     assert!(
-        !ctx.memory(|m| m.is_popup_open(stale)),
+        !egui::Popup::is_id_open(&ctx, stale),
         "egui 팝업은 닫혀 있다"
     );
     assert!(!crate::adapters::ui::popup::child_popup_open(&ctx, palette));
@@ -1415,7 +1423,7 @@ fn shift_escape_leaves_a_close_popup_open() {
     let palette = open_palette(&mut state);
     let engine = session.borrow_mut();
     let read = engine.read();
-    let ctx = Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut input = WindowInput::default();
     body_pass(&ctx, &mut state, &read, &mut input);
     assert!(!input.escape_with(&ctx, &mut state, &read, true, egui::Modifiers::SHIFT));
@@ -1445,7 +1453,7 @@ fn shift_escape_does_not_fold_an_expanded_popup() {
     }
     let engine = session.borrow_mut();
     let read = engine.read();
-    let ctx = Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut input = WindowInput::default();
     body_pass(&ctx, &mut state, &read, &mut input);
     assert!(
@@ -1485,7 +1493,7 @@ fn refold_uses_the_instance_bound_to_the_escape() {
     }
     let engine = session.borrow_mut();
     let read = engine.read();
-    let ctx = Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut input = WindowInput::default();
     body_pass(&ctx, &mut state, &read, &mut input);
     state.popups.expand(a);
@@ -1537,7 +1545,7 @@ fn escape_on_a_waiting_rename_keeps_it_open() {
     }
     let engine = session.borrow_mut();
     let read = engine.read();
-    let ctx = Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut input = WindowInput::default();
     body_pass(&ctx, &mut state, &read, &mut input);
     assert_eq!(
@@ -1573,7 +1581,7 @@ fn escape_closes_a_collapsed_close_popup_from_its_button() {
     }
     let engine = session.borrow_mut();
     let read = engine.read();
-    let ctx = Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut input = WindowInput::default();
     body_pass(&ctx, &mut state, &read, &mut input);
     let p = state.popups.instance(iid).unwrap();
@@ -1600,7 +1608,7 @@ fn escape_closes_only_the_owner_of_two_instances() {
     let right = open_test_popup(&mut state, TWO, PopupScope::Surface(SURFACE_R));
     let engine = session.borrow_mut();
     let read = engine.read();
-    let ctx = Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut input = WindowInput::default();
     body_pass(&ctx, &mut state, &read, &mut input);
     assert_eq!(
@@ -1622,7 +1630,7 @@ fn a_closed_palette_drops_its_egui_focus_within_two_passes() {
     let palette = open_palette(&mut state);
     let engine = session.borrow_mut();
     let read = engine.read();
-    let ctx = Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut input = WindowInput::default();
     body_pass(&ctx, &mut state, &read, &mut input);
     body_pass(&ctx, &mut state, &read, &mut input);
@@ -1683,7 +1691,7 @@ fn escape_on_a_remote_row_only_unfocuses_it() {
     state.popups.set_instance_focused(iid, true);
     let engine = session.borrow_mut();
     let read = engine.read();
-    let ctx = Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut input = WindowInput::default();
     body_pass_in(&ctx, &mut state, &read, &mut input, row_layout());
     assert!(
@@ -1711,7 +1719,7 @@ fn escape_closes_only_the_hidden_crumbs_menu() {
         p.size_user_overridden = true;
         p.set_needed_size(egui::vec2(400.0, 480.0));
     }
-    let ctx = Context::default();
+    let ctx = tasty_egui_theme::new_context();
     frame_rects(&ctx, &mut state, &engine.read(), Vec::new());
     let texts = frame_rects(&ctx, &mut state, &engine.read(), Vec::new());
     assert!(
@@ -1731,12 +1739,12 @@ fn escape_closes_only_the_hidden_crumbs_menu() {
         .map(|(_, id)| id)
         .expect("메뉴 id");
     assert!(!state.popups.instance(picker).unwrap().expanded());
-    assert!(ctx.memory(|m| m.is_popup_open(menu)), "메뉴가 열렸다");
+    assert!(egui::Popup::is_id_open(&ctx, menu), "메뉴가 열렸다");
     let read = engine.read();
     let mut input = WindowInput::default();
     assert!(input.escape(&ctx, &mut state, &read, true));
     body_pass(&ctx, &mut state, &read, &mut input);
-    assert!(!ctx.memory(|m| m.is_popup_open(menu)), "메뉴가 닫힌다");
+    assert!(!egui::Popup::is_id_open(&ctx, menu), "메뉴가 닫힌다");
     assert!(is_open(&state, picker), "피커는 열린 채다");
 }
 
@@ -1800,7 +1808,7 @@ fn a_click_and_escape_in_one_batch_run_the_tools_menu_row() {
     let (mut state, mut session) = scene(PANE_L);
     let mut engine = session.borrow_mut();
     let read = engine.read();
-    let ctx = Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let (tools, row) = tools_menu_scene(&ctx, &mut state, &read);
     let mut input = WindowInput::default();
     input.press(&mut state, &read, row);
@@ -1850,7 +1858,7 @@ fn a_release_and_escape_in_one_pass_run_the_tools_menu_row() {
     let (mut state, mut session) = scene(PANE_L);
     let mut engine = session.borrow_mut();
     let read = engine.read();
-    let ctx = Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let (tools, row) = tools_menu_scene(&ctx, &mut state, &read);
     let mut input = WindowInput::default();
     input.press(&mut state, &read, row);
@@ -1909,7 +1917,7 @@ fn the_tutorial_catalog_is_loaded_by_the_open_hook_before_escape() {
     assert!(state.tutorial_history.pending_progress_is_empty());
     let mut engine = session.borrow_mut();
     let read = engine.read();
-    let ctx = Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut input = WindowInput::default();
     assert!(input.escape(&ctx, &mut state, &read, true));
     drop(read);
@@ -1942,7 +1950,7 @@ fn a_down_then_escape_move_the_tutorial_selection_before_closing() {
         .expect("topics open");
     let mut engine = session.borrow_mut();
     let read = engine.read();
-    let ctx = Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut input = WindowInput::default();
     body_pass(&ctx, &mut state, &read, &mut input);
     assert_eq!(state.tutorial.popup_selected, 0);
@@ -2008,7 +2016,7 @@ fn escape_on_a_declared_popup(id: crate::adapters::ui::popup::PopupId) -> (Vec<S
     state.popups.set_instance_focused(iid, true);
     let engine = session.borrow_mut();
     let read = engine.read();
-    let ctx = Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut input = WindowInput::default();
     let mut body =
         |_: &mut egui::Ui, _: &mut RequestContext, _: &EngineRead<'_>, cx: &mut PopupCx<'_>| {
@@ -2122,7 +2130,7 @@ fn owner_input_keeps_focus_beside_a_visible_palette() {
     let (mut state, mut session) = scene(PANE_L);
     let engine = session.borrow_mut();
     registered(&mut state);
-    let ctx = Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let palette = open_palette_unfocused(&mut state);
     let (scanner, field) = scanner_with_focused_input(&ctx, &mut state, &engine.read());
     frame_rects(&ctx, &mut state, &engine.read(), Vec::new());
@@ -2176,7 +2184,7 @@ fn plugin_owner_leaves_the_palette_without_focus() {
     let palette = open_palette_unfocused(&mut state);
     assert!(state.popups.raise_plugin(super::frame_keys::POPUP));
     focus_p(&mut state);
-    let ctx = Context::default();
+    let ctx = tasty_egui_theme::new_context();
     render_frame_on(&ctx, &mut state, &engine.read(), &mgr, true, &|_| {});
     state.close_input_pass(&ctx);
     drop(sent_input(&mut state));
@@ -2218,7 +2226,7 @@ fn a_text_focus_in_a_keyboard_none_popup_is_kept() {
     state.popups.instance_mut(a).expect("A").keyboard = PopupKeyboard::None;
     let engine = session.borrow_mut();
     let read = engine.read();
-    let ctx = Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut input = WindowInput::default();
     let field = std::cell::Cell::new(None::<(egui::Id, egui::Rect)>);
     let mut text = String::new();
@@ -2265,7 +2273,7 @@ fn a_click_this_pass_makes_the_pressed_popup_the_key_owner() {
     let (mut state, mut session) = scene(PANE_L);
     let engine = session.borrow_mut();
     registered(&mut state);
-    let ctx = Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let scanner = open_scanner(&mut state);
     frame_rects(&ctx, &mut state, &engine.read(), Vec::new());
     let texts = frame_rects(&ctx, &mut state, &engine.read(), Vec::new());
@@ -2304,7 +2312,7 @@ fn a_press_that_keeps_the_key_owner_keeps_its_text_focus() {
     let (mut state, mut session) = scene(PANE_L);
     let engine = session.borrow_mut();
     registered(&mut state);
-    let ctx = Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let scanner = open_scanner(&mut state);
     frame_rects(&ctx, &mut state, &engine.read(), Vec::new());
     let texts = frame_rects(&ctx, &mut state, &engine.read(), Vec::new());
@@ -2345,7 +2353,7 @@ fn a_non_owner_button_keeps_its_focus() {
     let (a, b) = two_converts(&mut state);
     let engine = session.borrow_mut();
     let read = engine.read();
-    let ctx = Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut input = WindowInput::default();
     let first = std::cell::Cell::new(true);
     let mut body =
@@ -2391,7 +2399,7 @@ fn a_stale_text_focus_in_a_non_owner_is_released() {
     let (mut state, mut session) = scene(PANE_L);
     let engine = session.borrow_mut();
     registered(&mut state);
-    let ctx = Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let (scanner, field) = scanner_with_focused_input(&ctx, &mut state, &engine.read());
     let convert = open_convert(&mut state, SURFACE_R, true);
     assert_eq!(

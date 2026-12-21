@@ -290,7 +290,7 @@ pub fn info_modal(ui: &mut egui::Ui, theme: &Theme, view: &InfoModalView<'_>) ->
         .id_salt(view.id_salt)
         .max_height(body_rect.height())
         .auto_shrink([false, false])
-        .drag_to_scroll(false);
+        .scroll_source(tasty_egui_theme::NO_DRAG_SCROLL);
     if let Some(fraction) = view.scroll_to {
         let max_key = view.id_salt.with("scroll_max");
         let max = body_ui
@@ -346,7 +346,7 @@ pub fn info_modal(ui: &mut egui::Ui, theme: &Theme, view: &InfoModalView<'_>) ->
                 InfoModalParagraphKind::Step(_) => pad_x + indent,
                 _ => pad_x,
             };
-            let galley = ui.fonts(|f| {
+            let galley = ui.fonts_mut(|f| {
                 f.layout_job(paragraph_job(
                     theme,
                     &para.kind,
@@ -371,7 +371,7 @@ pub fn info_modal(ui: &mut egui::Ui, theme: &Theme, view: &InfoModalView<'_>) ->
                         ..Default::default()
                     },
                 );
-                let marker_galley = ui.fonts(|f| f.layout_job(job));
+                let marker_galley = ui.fonts_mut(|f| f.layout_job(job));
                 ui.painter().galley(
                     egui::pos2(rect.min.x + pad_x, rect.min.y),
                     marker_galley,
@@ -398,7 +398,7 @@ pub fn info_modal(ui: &mut egui::Ui, theme: &Theme, view: &InfoModalView<'_>) ->
         });
     }
     // 반올림 오차로 경계가 깜박이지 않도록 반 픽셀 여유를 둔다.
-    let hidden_below = scrolled.state.offset.y + visible_h < content_h - 0.5;
+    let hidden_below = scrolled.state.unclamped_offset().y + visible_h < content_h - 0.5;
     if hidden_below {
         ui.painter().hline(
             footer_rect.x_range(),
@@ -538,18 +538,23 @@ mod tests {
             assert_eq!(command.format.color, code.fg);
             assert_eq!(command.format.background, egui::Color32::TRANSPARENT);
             assert_eq!(command.leading_space, pad);
-            let ctx = egui::Context::default();
-            drop(ctx.run(Default::default(), |ctx| {
-                let galley = ctx.fonts(|f| f.layout_job(job.clone()));
+            let ctx = tasty_egui_theme::new_context();
+            ctx.run_pass(Default::default(), |ctx| {
+                let galley = ctx.fonts_mut(|f| f.layout_job(job.clone()));
                 let rects = ui_code_rects(&theme, &galley);
                 assert_eq!(rects.len(), 1);
+                let ids = crate::drawing::ui_code::glyph_sections(&galley).remove(0);
                 let first = galley.rows[0]
                     .glyphs
                     .iter()
-                    .find(|g| g.section_index == 1)
+                    .zip(&ids)
+                    .find(|(_, id)| **id == 1)
+                    .map(|(g, _)| g)
                     .expect("command glyph");
                 assert_eq!(rects[0].min.x, first.pos.x - pad);
-            }));
+            })
+            .textures_delta
+            .clear();
         }
     }
 

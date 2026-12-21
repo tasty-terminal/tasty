@@ -321,59 +321,6 @@ fn an_output_only_deferral_does_not_hold_an_issued_redraw() {
     assert!(!gate.holds_mixed_frame(t0 + Duration::from_millis(22)));
 }
 
-/// 재시도 대기 중에는 섞인 프레임 판정을 하지 않는다(재시도 시각 계약이 먼저다).
-#[test]
-fn a_retry_wait_is_not_judged_as_a_mixed_frame() {
-    let mut gate = default_caps_gate();
-    let t0 = Instant::now();
-    gate.note_present(t0);
-    gate.surface_failed(t0 + Duration::from_millis(1));
-    let due = gate.deferred_deadline().unwrap();
-    assert!(!gate.admit_at(RepaintSource::Interactive, t0 + Duration::from_millis(2)));
-    // 만기 전 입력은 예약된 재시도 시각을 바꾸지 않는다.
-    assert_eq!(gate.deferred_deadline(), Some(due));
-    assert!(!gate.holds_mixed_frame(t0 + Duration::from_millis(2)));
-}
-
-/// 만기된 재시도도 성공 전까지는 재시도 상태다. 입력이 합류해도 정상 상한과
-/// 섞인 프레임 보류를 받지 않고 바로 그린다(60Hz, 출력 60·입력 15).
-#[test]
-fn an_expired_retry_draws_at_once_when_input_joins_before_it() {
-    let mut gate = RepaintGate::with_caps(
-        MONITOR_60,
-        RedrawCaps {
-            output: Some(60),
-            input: Some(15),
-        },
-    );
-    let t0 = Instant::now();
-    gate.note_present(t0);
-    let failed_at = t0 + Duration::from_millis(20);
-    gate.surface_failed(failed_at);
-    let due = gate.deferred_deadline().unwrap();
-    assert_eq!(due, failed_at + Duration::from_millis(16));
-    // 만기에 깨워 redraw를 발행한다.
-    assert!(gate.take_due(due));
-    // 처리 전에 입력이 온다: 재시도 상태라 바로 승인하고 입력 상한 예약을 만들지 않는다.
-    let input_at = due + Duration::from_millis(1);
-    assert!(gate.admit_at(RepaintSource::Interactive, input_at));
-    assert_eq!(gate.deferred_deadline(), None);
-    // 발행된 재시도 redraw는 보류되지 않는다.
-    let redraw_at = due + Duration::from_millis(2);
-    assert!(gate.surface_ready(redraw_at));
-    assert!(!gate.holds_mixed_frame(redraw_at));
-    // 성공하면 정상 상한이 다시 적용된다.
-    gate.note_present(redraw_at);
-    assert!(!gate.admit_at(
-        RepaintSource::Interactive,
-        redraw_at + Duration::from_millis(1)
-    ));
-    assert_eq!(
-        gate.deferred_deadline(),
-        Some(redraw_at + Duration::from_nanos(66_666_666))
-    );
-}
-
 /// DEC 2026 블록 안의 입력 에코 출력은 유발원과 관계없이 보류되고, 블록이 끝난 출력은
 /// 입력 에코로서 입력 상한을 따른다(`ViewBase::mark_surface_output`과 같은 순서).
 #[test]
@@ -403,18 +350,6 @@ fn input_echo_inside_a_sync_block_is_held_then_follows_the_input_cap() {
     // 입력 상한 시각에 깨우면 보류 중인 surface가 없으므로 그린다.
     assert!(gate.take_due(input_at));
     assert!(hold.admit_due());
-}
-
-/// 취소하면 재시도 상태가 끝나고 정상 상한으로 돌아간다.
-#[test]
-fn a_cancelled_retry_returns_to_the_normal_caps() {
-    let mut gate = default_caps_gate();
-    let t0 = Instant::now();
-    gate.note_present(t0);
-    gate.surface_failed(t0 + Duration::from_millis(1));
-    gate.cancel_surface_retry();
-    assert!(!gate.admit_at(RepaintSource::TerminalOutput, t0 + Duration::from_millis(2)));
-    assert_eq!(gate.deferred_deadline(), Some(t0 + OUT_30));
 }
 
 /// 보이는 surface 중 하나라도 입력 에코면 그 창의 출력 요청은 입력 에코다.
@@ -476,68 +411,4 @@ fn a_deferred_output_frame_comes_due_without_further_events() {
     assert!(gate.take_due(t1 + MONITOR_60));
     gate.note_present(t1 + MONITOR_60);
     assert!(!gate.input_pending);
-}
-
-/// 재시도 계약만 보는 시험의 창. 상한은 무제한(모니터 간격)으로 둔다.
-fn retry_gate() -> RepaintGate {
-    RepaintGate::with_caps(min_interval_from_millihertz(None), RedrawCaps::UNLIMITED)
-}
-
-#[test]
-fn surface_timeout_reserves_wakeup_and_blocks_input_and_stale_redraw() {
-    let now = Instant::now();
-    let mut gate = retry_gate();
-    assert!(gate.surface_failed(now));
-    let due = gate.deferred_deadline().unwrap();
-    assert!(due > now);
-    assert!(!gate.surface_ready(now));
-    for source in [
-        RepaintSource::Interactive,
-        RepaintSource::TerminalOutput,
-        RepaintSource::EguiAnimation,
-        RepaintSource::AttachMirror,
-    ] {
-        assert!(!gate.admit_at(source, now));
-        assert_eq!(gate.deferred_deadline(), Some(due));
-    }
-    assert!(!gate.take_due(now));
-    assert!(gate.take_due(due));
-    assert!(gate.surface_ready(due));
-    assert!(!gate.take_due(due));
-    gate.note_present(due);
-    assert_eq!(gate.deferred_deadline(), None);
-    assert!(gate.admit_at(
-        RepaintSource::Interactive,
-        due + min_interval_from_millihertz(None)
-    ));
-}
-
-#[test]
-fn repeated_surface_errors_back_off_until_actual_present() {
-    let now = Instant::now();
-    let mut gate = retry_gate();
-    gate.surface_failed(now);
-    let due = gate.deferred_deadline().unwrap();
-    assert!(gate.take_due(due));
-    gate.surface_failed(due);
-    let next = gate.deferred_deadline().unwrap();
-    assert_eq!(next - due, Duration::from_millis(32));
-    gate.note_present(next);
-    gate.surface_failed(next);
-    assert_eq!(
-        gate.deferred_deadline().unwrap() - next,
-        Duration::from_millis(16)
-    );
-}
-
-#[test]
-fn fatal_error_cancels_retry_without_recording_a_present() {
-    let now = Instant::now();
-    let mut gate = retry_gate();
-    gate.surface_failed(now);
-    gate.cancel_surface_retry();
-    assert_eq!(gate.deferred_deadline(), None);
-    assert_eq!(gate.last_present, None);
-    assert_eq!(gate.stats.presents, 0);
-    assert!(!gate.take_due(now + Duration::from_secs(2)));
 }

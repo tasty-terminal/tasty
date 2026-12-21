@@ -45,9 +45,11 @@ fn frame(
         width: PhysicalPx(1920.0),
         height: PhysicalPx(1080.0),
     };
-    drop(ctx.run(raw, |ctx| {
+    ctx.run_pass(raw, |ctx| {
         crate::adapters::ui::draw_popups(ctx, state, &session.read(), &[], rect, 1.0);
-    }));
+    })
+    .textures_delta
+    .clear();
 }
 
 /// 저장된 원격 행 하나와 그 행의 원격 닫기 확인이 열린 상태.
@@ -104,7 +106,7 @@ fn nothing_sent(state: &mut crate::state::RequestContext) -> bool {
 #[test]
 fn an_outside_click_does_not_close_the_close_remote_confirmation() {
     let (mut state, session) = opened();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     frame(&ctx, screen(), &mut state, &session);
     frame(
         &ctx,
@@ -126,7 +128,7 @@ fn an_outside_click_does_not_close_the_close_remote_confirmation() {
 #[test]
 fn escape_closes_the_close_remote_confirmation_and_sends_nothing() {
     let (mut state, session) = opened();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     frame(&ctx, screen(), &mut state, &session);
     // 창이 그 Esc 를 판정해 키 주인 확인에 넘긴다. 확인 본문은 Esc 를 읽지 않고 중앙 단계가 선언대로 닫는다.
     let mut raw = key(egui::Key::Escape);
@@ -149,7 +151,7 @@ fn escape_closes_the_close_remote_confirmation_and_sends_nothing() {
 #[test]
 fn cancel_closes_the_close_remote_confirmation_and_sends_nothing() {
     let (mut state, session) = opened();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     frame(&ctx, screen(), &mut state, &session);
     frame(&ctx, screen(), &mut state, &session);
     assert!(pending(&state).unwrap().focused);

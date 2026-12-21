@@ -178,7 +178,7 @@ fn the_next_size_confirm_opens_in_its_own_surface() {
             });
     }
     on_close_download_run_large(
-        &egui::Context::default(),
+        &tasty_egui_theme::new_context(),
         &mut state,
         &session.read(),
         &crate::adapters::ui::popup::ClosedPopup::test("test"),
@@ -282,7 +282,7 @@ fn an_escape_closed_progress_stays_closed_for_the_rest_of_the_batch() {
     let surface = state.focused_surface_id(&read).expect("포커스 surface");
     state.dialogs.download_run.runs.push(run(5, surface, true));
     assert!(open_progress_for_receiving(&mut state));
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     layer_frame(&ctx, &mut state, &read, Vec::new());
     state
         .popups
@@ -372,7 +372,7 @@ fn a_download_that_starts_in_the_pump_that_ends_the_dismissed_one_reopens_the_pr
     let (mut state, mut session) = crate::state::tests::two_pane_fixture();
     let engine = session.borrow_mut();
     let read = engine.read();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let surface = state.focused_surface_id(&read).expect("포커스 surface");
     escape_closed_progress(&mut state, &read, &ctx, surface);
     state.dialogs.download_run.runs.push(run(6, 201, false));
@@ -397,7 +397,7 @@ fn a_download_that_starts_while_the_dismissed_one_continues_reopens_the_progress
     let (mut state, mut session) = crate::state::tests::two_pane_fixture();
     let engine = session.borrow_mut();
     let read = engine.read();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let surface = state.focused_surface_id(&read).expect("포커스 surface");
     escape_closed_progress(&mut state, &read, &ctx, surface);
     state.dialogs.download_run.runs.push(run(6, surface, false));

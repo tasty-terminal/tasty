@@ -137,31 +137,37 @@ pub fn draw(ctx: &egui::Context, state: &mut GalleryState) {
 
     let sidebar_bg = egui::Color32::from(state.theme.bg_sidebar());
     let main_bg = egui::Color32::from(state.theme.bg_app());
-    egui::TopBottomPanel::top("g_header")
-        .exact_height(HEADER_HEIGHT.value())
-        .frame(egui::Frame::new().fill(sidebar_bg))
-        .show(ctx, |ui| header_ui(ui, state));
-    egui::SidePanel::left("g_nav")
-        .exact_width(NAV_WIDTH.value())
-        .resizable(false)
-        .frame(
-            egui::Frame::new()
-                .fill(sidebar_bg)
-                .inner_margin(egui::Margin {
-                    left: NAV_PAD_X,
-                    right: NAV_PAD_X,
-                    top: state.theme.spacing_md.value() as i8,
-                    bottom: state.theme.spacing_xl.value() as i8,
-                }),
-        )
-        .show(ctx, |ui| nav_ui(ui, state));
-    egui::CentralPanel::default()
-        .frame(
-            egui::Frame::new()
-                .fill(main_bg)
-                .inner_margin(egui::Margin::ZERO),
-        )
-        .show(ctx, |ui| main_ui(ui, state));
+    ctx.root_ui(|root_ui| {
+        egui::Panel::top("g_header")
+            .exact_size(HEADER_HEIGHT.value())
+            .frame(egui::Frame::new().fill(sidebar_bg))
+            .show(root_ui, |ui| header_ui(ui, state))
+    });
+    ctx.root_ui(|root_ui| {
+        egui::Panel::left("g_nav")
+            .exact_size(NAV_WIDTH.value())
+            .resizable(false)
+            .frame(
+                egui::Frame::new()
+                    .fill(sidebar_bg)
+                    .inner_margin(egui::Margin {
+                        left: NAV_PAD_X,
+                        right: NAV_PAD_X,
+                        top: state.theme.spacing_md.value() as i8,
+                        bottom: state.theme.spacing_xl.value() as i8,
+                    }),
+            )
+            .show(root_ui, |ui| nav_ui(ui, state))
+    });
+    ctx.root_ui(|root_ui| {
+        egui::CentralPanel::default()
+            .frame(
+                egui::Frame::new()
+                    .fill(main_bg)
+                    .inner_margin(egui::Margin::ZERO),
+            )
+            .show(root_ui, |ui| main_ui(ui, state))
+    });
 }
 
 /// 상단 헤더 — brand 블록(좌 232) + top bar(crumb + Specs/Theme/Scale 세그).
@@ -340,7 +346,7 @@ fn nav_ui(ui: &mut egui::Ui, state: &mut GalleryState) {
     egui::ScrollArea::vertical()
         .id_salt("g_nav_scroll")
         .auto_shrink([false, false])
-        .drag_to_scroll(false)
+        .scroll_source(tasty_egui_theme::NO_DRAG_SCROLL)
         .show(ui, |ui| {
             nav_heading(ui, "Catalog", f_heading, muted);
             for (i, (lbl, desc)) in pages.iter().enumerate() {
@@ -409,7 +415,7 @@ fn main_ui(ui: &mut egui::Ui, state: &GalleryState) {
     let mut main_scroll = egui::ScrollArea::vertical()
         .id_salt("g_main_scroll")
         .auto_shrink([false, false])
-        .drag_to_scroll(false);
+        .scroll_source(tasty_egui_theme::NO_DRAG_SCROLL);
     if let Some(y) = state.shot_scroll {
         main_scroll = main_scroll.vertical_scroll_offset(y);
     }

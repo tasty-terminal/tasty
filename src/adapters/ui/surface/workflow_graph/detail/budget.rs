@@ -81,7 +81,7 @@ fn held_task_row(ui: &mut egui::Ui, theme: &Theme, task: &WorkflowNodeData) -> b
         .response;
     let resp = ui.interact(
         inner.rect,
-        ui.id().with(("workflow_budget_held", &task.id)),
+        ui.scope_id().with(("workflow_budget_held", &task.id)),
         egui::Sense::click(),
     );
     if resp.hovered() {
@@ -133,7 +133,7 @@ mod tests {
             }],
         );
         let theme = crate::theme::theme();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let input = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
@@ -141,11 +141,14 @@ mod tests {
             )),
             ..Default::default()
         };
-        let out = ctx.run(input, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                super::super::draw_detail(ui, &theme, &graph, &graph.nodes[0], 0);
+        let mut out = ctx.run_pass(input, |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    super::super::draw_detail(ui, &theme, &graph, &graph.nodes[0], 0);
+                })
             });
         });
+        out.textures_delta.clear();
         let row = |text: &str| {
             out.shapes
                 .iter()

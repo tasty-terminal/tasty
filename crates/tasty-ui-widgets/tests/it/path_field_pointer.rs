@@ -26,7 +26,7 @@ struct Harness {
 impl Harness {
     fn new(nfc: bool, standalone: bool) -> Self {
         Self {
-            ctx: egui::Context::default(),
+            ctx: tasty_egui_theme::new_context(),
             buffer: QUERY.into(),
             editing: false,
             active: None,
@@ -38,51 +38,54 @@ impl Harness {
     fn frame(&mut self, focus: bool, events: Vec<Event>) -> Frame {
         let theme = tasty_themes::mocha_fallback();
         let mut result = Frame::default();
-        let out = self.ctx.run(
+        let mut out = self.ctx.run_pass(
             RawInput {
                 screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(800.0, 300.0))),
                 events,
                 ..Default::default()
             },
             |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
-                    ui.horizontal(|ui| {
-                        if self.standalone {
-                            let out = AutoComplete::new("pointer").width(400.0).show(
-                                ui,
-                                &theme,
-                                &mut self.buffer,
-                                &[TARGET],
-                                &mut self.active,
-                            );
-                            if focus {
-                                out.response.request_focus();
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| {
+                        ui.horizontal(|ui| {
+                            if self.standalone {
+                                let out = AutoComplete::new("pointer").width(400.0).show(
+                                    ui,
+                                    &theme,
+                                    &mut self.buffer,
+                                    &[TARGET],
+                                    &mut self.active,
+                                );
+                                if focus {
+                                    out.response.request_focus();
+                                }
+                                result.auto = Some(out.action);
+                            } else {
+                                result.path = Some(
+                                    PathField::new("pointer")
+                                        .width(400.0)
+                                        .display_nfc(self.nfc)
+                                        .focus(focus)
+                                        .show(
+                                            ui,
+                                            &theme,
+                                            &mut self.buffer,
+                                            &mut self.editing,
+                                            &mut self.active,
+                                            &[TARGET],
+                                            CURRENT,
+                                        ),
+                                );
                             }
-                            result.auto = Some(out.action);
-                        } else {
-                            result.path = Some(
-                                PathField::new("pointer")
-                                    .width(400.0)
-                                    .display_nfc(self.nfc)
-                                    .focus(focus)
-                                    .show(
-                                        ui,
-                                        &theme,
-                                        &mut self.buffer,
-                                        &mut self.editing,
-                                        &mut self.active,
-                                        &[TARGET],
-                                        CURRENT,
-                                    ),
-                            );
-                        }
-                        let mut other = String::new();
-                        result.other =
-                            Some(Input::new().width(200.0).show(ui, &theme, &mut other).id);
-                    });
+                            let mut other = String::new();
+                            result.other =
+                                Some(Input::new().width(200.0).show(ui, &theme, &mut other).id);
+                        });
+                    })
                 });
             },
         );
+        out.textures_delta.clear();
         result.target = out
             .shapes
             .iter()

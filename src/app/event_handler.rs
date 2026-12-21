@@ -357,6 +357,13 @@ impl ApplicationHandler<AppEvent> for App {
         if is_synthetic_key_event(&event) {
             return;
         }
+        // 가려졌다고 기다리던 표면도 사용자가 창을 쓰면 다시 그린다. 모달·입력 보류와 관계없이 도착 때 연다.
+        if let Some(view) = self.view.views.get_mut(&id) {
+            view.base_mut().surface_visible_on(&event);
+        } else if let Some(boot) = self.boot.as_mut().filter(|boot| boot.window.id() == id) {
+            // 부팅 창(종료 중 포함)은 View가 아니다. 사건 처리기는 포커스와 크기만 받으므로 여기서 넘긴다.
+            boot.gpu.note_surface_event(&event);
+        }
 
         if self.state.boot_error_mode {
             self.handle_boot_error_window_event(event);
@@ -787,13 +794,11 @@ impl App {
             &mut self.state.shell_setup_path,
             self.state.shell_setup_notice.as_deref(),
             &mut self.boot_screen_toasts,
-        ) {
+        ) && e != crate::gpu::SurfaceError::Occluded
+        {
             tracing::warn!("shell setup first frame render failed: {e} — showing window anyway");
         }
-        #[cfg(debug_assertions)]
-        crate::boot::debug_background::show_boot_window(&window);
-        #[cfg(not(debug_assertions))]
-        window.set_visible(true);
+        gpu.show_first_window(&window);
         self.shell_setup_gpu = Some(gpu);
         self.shell_setup_window = Some(window);
     }
@@ -1159,11 +1164,11 @@ impl App {
         event_loop: &ActiveEventLoop,
         event: WindowEvent,
     ) {
-        use crate::app::startup::offview_window_events::{
-            offview_event_effect, render_error_reconfigures,
-        };
+        use crate::app::startup::offview_window_events::offview_event_effect;
         if let WindowEvent::RedrawRequested = &event {
+            // 표면이 다음 시도를 기다리면 그리지 않는다. 그 시각에 `drive_deferred_repaints`가 깨운다.
             if let (Some(gpu), Some(window)) = (&mut self.shell_setup_gpu, &self.shell_setup_window)
+                && gpu.surface_ready()
             {
                 let result = gpu.render_shell_setup(
                     window,
@@ -1180,22 +1185,14 @@ impl App {
                     window,
                 );
                 match result {
-                    Ok(crate::gpu::ShellSetupAction::None) => {}
                     Ok(crate::gpu::ShellSetupAction::Confirmed) => {
                         self.finish_shell_setup_confirmed();
                     }
                     Ok(crate::gpu::ShellSetupAction::Exit) => {
                         event_loop.exit();
                     }
-                    Err(e) if render_error_reconfigures(&e) => {
-                        gpu.resize(window.inner_size());
-                        window.request_redraw();
-                    }
-                    Err(e) => {
-                        let msg = format!("shell setup render error: {e}");
-                        tracing::warn!("{}", msg);
-                        crate::crash_report::record_error(&msg);
-                    }
+                    // 표면을 얻지 못했으면 복구 상태가 다음 시도 시각과 기록을 정했다.
+                    Ok(crate::gpu::ShellSetupAction::None) | Err(_) => {}
                 }
             }
             // RedrawRequested에서 다시 요청하면 유휴 상태에도 렌더가 계속 반복된다.
@@ -1238,13 +1235,12 @@ impl App {
         // 렌더 실패 시에도 창은 표시한다.
         if let Some(info) = &self.state.boot_error_info
             && let Err(e) = gpu.render_boot_error(&window, info, &mut self.boot_screen_toasts)
+            && e != crate::gpu::SurfaceError::Occluded
         {
             tracing::warn!("boot error first frame render failed: {e} — showing window anyway");
         }
-        #[cfg(debug_assertions)]
-        crate::boot::debug_background::show_boot_window(&window);
-        #[cfg(not(debug_assertions))]
-        window.set_visible(true);
+        // 부팅 창이 이미 보이면 보이기는 아무 사건도 내지 않는다. 넘겨받은 가림 대기도 여기서 연다.
+        gpu.show_first_window(&window);
         self.boot_error_gpu = Some(gpu);
         self.boot_error_window = Some(window);
     }
@@ -1252,15 +1248,15 @@ impl App {
     /// 부팅 오류 화면에서 종료를 요청하면 실패 코드 1로 끝낸다.
     fn handle_boot_error_window_event(&mut self, event: WindowEvent) {
         use crate::app::shutdown::preboot_quit::exit_from_boot_error;
-        use crate::app::startup::offview_window_events::{
-            offview_event_effect, render_error_reconfigures,
-        };
+        use crate::app::startup::offview_window_events::offview_event_effect;
         if let WindowEvent::RedrawRequested = &event {
+            // 표면이 다음 시도를 기다리면 그리지 않는다. 그 시각에 `drive_deferred_repaints`가 깨운다.
             let quit = if let (Some(gpu), Some(window), Some(info)) = (
                 &mut self.boot_error_gpu,
                 &self.boot_error_window,
                 &self.state.boot_error_info,
-            ) {
+            ) && gpu.surface_ready()
+            {
                 let result = gpu.render_boot_error(window, info, &mut self.boot_screen_toasts);
                 Self::copy_boot_screen_text(
                     &mut self.boot_screen_clipboard,
@@ -1269,20 +1265,8 @@ impl App {
                     gpu,
                     window,
                 );
-                match result {
-                    Ok(quit) => quit,
-                    Err(e) if render_error_reconfigures(&e) => {
-                        gpu.resize(window.inner_size());
-                        window.request_redraw();
-                        false
-                    }
-                    Err(e) => {
-                        let msg = format!("boot error render error: {e}");
-                        tracing::warn!("{}", msg);
-                        crate::crash_report::record_error(&msg);
-                        false
-                    }
-                }
+                // 표면을 얻지 못했으면 복구 상태가 다음 시도 시각과 기록을 정했다.
+                result == Ok(true)
             } else {
                 false
             };
@@ -2320,8 +2304,13 @@ impl App {
         for (_, main, engine) in engines_mut!(self).window_entries() {
             main.forget_hidden_sync_holds(&engine.read());
         }
+        let offview = self.drive_offview_surface_wakes(now);
         let views = self.view.views.values_mut();
-        if let Some(at) = views.filter_map(|w| w.base_mut().drive_deferred(now)).min() {
+        if let Some(at) = views
+            .filter_map(|w| w.base_mut().drive_deferred(now))
+            .chain(offview)
+            .min()
+        {
             event_loop.set_control_flow(merge_wakeup(event_loop.control_flow(), at));
         }
     }

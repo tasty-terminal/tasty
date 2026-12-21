@@ -22,7 +22,7 @@ impl GpuState {
         &mut self,
         window: &Window,
         phase_text_key: &str,
-    ) -> Result<(), wgpu::SurfaceError> {
+    ) -> Result<(), crate::gpu::SurfaceError> {
         let output = self.acquire_surface()?;
         let view = output
             .texture
@@ -33,48 +33,50 @@ impl GpuState {
         let bg = th.bg_app();
 
         let raw_input = self.take_egui_input(window);
-        let full_output = self.egui_ctx.run(raw_input, |ctx| {
+        let mut full_output = self.egui_ctx.run_pass(raw_input, |ctx| {
             tasty_egui_theme::apply_theme_to_egui(&th, ctx);
-            egui::CentralPanel::default()
-                .frame(egui::Frame::new().fill(bg.into()))
-                .show(ctx, |ui| {
-                    let content_height = th.loading_screen_wordmark_icon_size().value()
-                        + th.spacing_xl.value()
-                        + th.loading_screen_spinner_size().value()
-                        + th.spacing_lg.value()
-                        + th.loading_screen_phase_slot_height().value();
-                    let top_pad = ((ui.available_height() - content_height) / 2.0).max(0.0);
-                    ui.add_space(top_pad);
-                    ui.vertical_centered(|ui| {
-                        crate::adapters::ui::chrome::brand::draw_wordmark(
-                            ui,
-                            &th,
-                            th.loading_screen_wordmark_icon_size(),
-                            th.loading_screen_wordmark_font_size(),
-                            th.loading_lockup_tracking(),
-                        );
-                        ui.add_space(th.spacing_xl.value());
-                        tasty_ui_widgets::Spinner::new()
-                            .size(th.loading_screen_spinner_size().value())
-                            .color(th.accent_primary().to_egui())
-                            .show(ui, &th);
-                        ui.add_space(th.spacing_lg.value());
-                        let (slot_rect, _) = ui.allocate_exact_size(
-                            egui::vec2(
-                                ui.available_width(),
-                                th.loading_screen_phase_slot_height().value(),
-                            ),
-                            egui::Sense::hover(),
-                        );
-                        ui.painter().text(
-                            slot_rect.center(),
-                            egui::Align2::CENTER_CENTER,
-                            crate::i18n::t(phase_text_key),
-                            egui::FontId::proportional(th.font_size_body.value()),
-                            th.text_muted().to_egui(),
-                        );
-                    });
-                });
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default()
+                    .frame(egui::Frame::new().fill(bg.into()))
+                    .show(root_ui, |ui| {
+                        let content_height = th.loading_screen_wordmark_icon_size().value()
+                            + th.spacing_xl.value()
+                            + th.loading_screen_spinner_size().value()
+                            + th.spacing_lg.value()
+                            + th.loading_screen_phase_slot_height().value();
+                        let top_pad = ((ui.available_height() - content_height) / 2.0).max(0.0);
+                        ui.add_space(top_pad);
+                        ui.vertical_centered(|ui| {
+                            crate::adapters::ui::chrome::brand::draw_wordmark(
+                                ui,
+                                &th,
+                                th.loading_screen_wordmark_icon_size(),
+                                th.loading_screen_wordmark_font_size(),
+                                th.loading_lockup_tracking(),
+                            );
+                            ui.add_space(th.spacing_xl.value());
+                            tasty_ui_widgets::Spinner::new()
+                                .size(th.loading_screen_spinner_size().value())
+                                .color(th.accent_primary().to_egui())
+                                .show(ui, &th);
+                            ui.add_space(th.spacing_lg.value());
+                            let (slot_rect, _) = ui.allocate_exact_size(
+                                egui::vec2(
+                                    ui.available_width(),
+                                    th.loading_screen_phase_slot_height().value(),
+                                ),
+                                egui::Sense::hover(),
+                            );
+                            ui.painter().text(
+                                slot_rect.center(),
+                                egui::Align2::CENTER_CENTER,
+                                crate::i18n::t(phase_text_key),
+                                egui::FontId::proportional(th.font_size_body.value()),
+                                th.text_muted().to_egui(),
+                            );
+                        });
+                    })
+            });
         });
         drop(pin);
         self.apply_egui_output(window, full_output.platform_output);
@@ -86,7 +88,12 @@ impl GpuState {
         let tris = self
             .egui_ctx
             .tessellate(full_output.shapes, self.scale_factor);
-        for (id, delta) in &full_output.textures_delta.set {
+        for (id, delta) in full_output
+            .textures_delta
+            .set
+            .iter()
+            .flat_map(|(id, deltas)| deltas.iter().map(move |delta| (id, delta)))
+        {
             self.egui_renderer
                 .update_texture(&self.device, &self.queue, *id, delta);
         }
@@ -117,6 +124,7 @@ impl GpuState {
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &view,
                     resolve_target: None,
+                    depth_slice: None,
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(wgpu::Color {
                             r: gpu_bg.r() as f64,
@@ -130,6 +138,7 @@ impl GpuState {
                 depth_stencil_attachment: None,
                 timestamp_writes: None,
                 occlusion_query_set: None,
+                multiview_mask: None,
             });
             let mut render_pass = render_pass.forget_lifetime();
             self.egui_renderer
@@ -141,6 +150,7 @@ impl GpuState {
         for id in &full_output.textures_delta.free {
             self.egui_renderer.free_texture(id);
         }
+        full_output.textures_delta.clear();
 
         Ok(())
     }

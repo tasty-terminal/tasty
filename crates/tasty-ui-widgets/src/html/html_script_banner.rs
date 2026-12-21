@@ -74,7 +74,7 @@ fn text_galley(
     );
     // Tasty 고정 문구라 줄 수를 제한하지 않는다. 길면 카드가 늘어난다(docs/design/systems/banner.md#본문-줄-수).
     job.wrap.max_width = wrap_width;
-    ui.fonts(|f| f.layout_job(job))
+    ui.fonts_mut(|f| f.layout_job(job))
 }
 
 /// 액션 자리 크기. 버튼은 `Button`과 같은 식으로 잰다.
@@ -83,7 +83,7 @@ fn action_size(ui: &egui::Ui, theme: &Theme, view: &HtmlScriptBannerView<'_>) ->
     let width = match view.state {
         HtmlScriptBannerState::Blocked | HtmlScriptBannerState::Loading => {
             let font = egui::FontId::proportional(ControlSize::Sm.font_size(theme));
-            let w = ui.fonts(|f| {
+            let w = ui.fonts_mut(|f| {
                 f.layout_no_wrap(view.action.to_owned(), font, egui::Color32::PLACEHOLDER)
                     .rect
                     .width()
@@ -92,7 +92,7 @@ fn action_size(ui: &egui::Ui, theme: &Theme, view: &HtmlScriptBannerView<'_>) ->
         }
         HtmlScriptBannerState::Reloading => {
             let font = egui::FontId::proportional(theme.banner_body_font_size().value());
-            let w = ui.fonts(|f| {
+            let w = ui.fonts_mut(|f| {
                 f.layout_no_wrap(view.reloading.to_owned(), font, egui::Color32::PLACEHOLDER)
                     .rect
                     .width()
@@ -379,7 +379,7 @@ pub fn html_script_marker(
     let glyph_rect = egui::Rect::from_center_size(rect.center(), egui::vec2(size, size));
     glyph.image(size, color.to_egui()).paint_at(ui, glyph_rect);
     if resp.hovered() {
-        let window = ui.ctx().screen_rect();
+        let window = ui.ctx().viewport_rect();
         Tooltip::new(tooltip)
             .id_source(resp.id)
             .placement_clear_of_native(ui.ctx(), theme, rect, cell, window, native)
@@ -419,13 +419,16 @@ mod tests {
             narrow,
             force_hover,
         };
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut rect = egui::Rect::NOTHING;
-        let out = ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                rect = html_script_banner(ui, &theme, &view).rect;
+        let mut out = ctx.run_pass(egui::RawInput::default(), |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    rect = html_script_banner(ui, &theme, &view).rect;
+                })
             });
         });
+        out.textures_delta.clear();
         (
             theme,
             rect,
@@ -517,7 +520,7 @@ mod tests {
             narrow: true,
             force_hover: false,
         };
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let input = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
@@ -525,11 +528,14 @@ mod tests {
             )),
             ..Default::default()
         };
-        let out = ctx.run(input, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                html_script_banner(ui, &theme, &view);
+        let mut out = ctx.run_pass(input, |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    html_script_banner(ui, &theme, &view);
+                })
             });
         });
+        out.textures_delta.clear();
         out.shapes
             .iter()
             .filter_map(|c| match &c.shape {

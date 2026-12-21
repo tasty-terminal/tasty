@@ -215,7 +215,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
                 kind: ToastKind::Warning,
                 message:
                     "이것은 매우 긴 toast 메시지로, 카드 폭 상한 toast-max-width(320)를 넘으면 여러 줄에 \
-                         걸쳐 wrap 된다. 본체 view 가 ctx.fonts(|f| f.layout(...)) 로 측정하고 \
+                         걸쳐 wrap 된다. 본체 view 가 ctx.fonts_mut(|f| f.layout(...)) 로 측정하고 \
                          toast 카드 크기를 동적으로 늘린다. 여기서는 mock 으로 같은 알고리즘을 \
                          시연한다."
                         .into(),

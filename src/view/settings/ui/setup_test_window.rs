@@ -31,7 +31,7 @@ impl Window {
         let mut state = SettingsUiState::new();
         state.font_families = Some(Vec::new());
         Self {
-            ctx: egui::Context::default(),
+            ctx: tasty_egui_theme::new_context(),
             #[cfg(target_os = "linux")]
             titlebar: false,
             #[cfg(target_os = "linux")]
@@ -98,7 +98,7 @@ impl Window {
         #[cfg_attr(not(target_os = "linux"), allow(unused_mut))]
         let mut titlebar_close = false;
         let mut passes = 0;
-        let out = self.ctx.run(raw, |ctx| {
+        let mut out = self.ctx.run_pass(raw, |ctx| {
             passes += 1;
             if self.two_passes && passes == 1 {
                 ctx.request_discard("the test draws the frame twice");
@@ -122,6 +122,7 @@ impl Window {
                 },
             );
         });
+        out.textures_delta.clear();
         assert!(passes == 2 || !self.two_passes);
         (
             out,

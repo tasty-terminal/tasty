@@ -1098,7 +1098,7 @@ fn paint_glyph(
 }
 
 fn text_width(ui: &egui::Ui, text: &str, font: egui::FontId) -> f32 {
-    ui.fonts(|f| {
+    ui.fonts_mut(|f| {
         f.layout_no_wrap(text.to_owned(), font, egui::Color32::PLACEHOLDER)
             .size()
             .x

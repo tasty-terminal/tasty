@@ -10,35 +10,38 @@ fn queue_header_pieces_sit_one_head_gap_apart() {
     let theme = Theme::with_colors_and_zoom(tasty_themes::mocha_fallback_colors(), false, 1.0);
     let glyph = Cell::new(egui::Rect::NOTHING);
     let paint_glyph = |_: &mut egui::Ui, rect: egui::Rect, _: egui::Color32| glyph.set(rect);
-    let ctx = egui::Context::default();
-    let output = ctx.run(egui::RawInput::default(), |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| {
-            op_queue_popover(
-                ui,
-                &theme,
-                egui::Id::new("queue"),
-                egui::pos2(400.0, 400.0),
-                &[QueueRowProps {
-                    title: "row",
-                    sub: "sub",
-                    running: true,
-                    remove_tip: "Cancel",
-                }],
-                Some(&QueueHeader {
-                    before: "On ",
-                    host: HostMark {
-                        label_language: None,
-                        name: "hostname",
-                        empty_label: "Remote",
-                        paint_glyph: &paint_glyph,
-                    },
-                    after: " · one at a time",
-                }),
-                &|_, _, _| {},
-                &|_, _, _| {},
-            );
+    let ctx = tasty_egui_theme::new_context();
+    let mut output = ctx.run_pass(egui::RawInput::default(), |ctx| {
+        ctx.root_ui(|root_ui| {
+            egui::CentralPanel::default().show(root_ui, |ui| {
+                op_queue_popover(
+                    ui,
+                    &theme,
+                    egui::Id::unique("queue"),
+                    egui::pos2(400.0, 400.0),
+                    &[QueueRowProps {
+                        title: "row",
+                        sub: "sub",
+                        running: true,
+                        remove_tip: "Cancel",
+                    }],
+                    Some(&QueueHeader {
+                        before: "On ",
+                        host: HostMark {
+                            label_language: None,
+                            name: "hostname",
+                            empty_label: "Remote",
+                            paint_glyph: &paint_glyph,
+                        },
+                        after: " · one at a time",
+                    }),
+                    &|_, _, _| {},
+                    &|_, _, _| {},
+                );
+            })
         });
     });
+    output.textures_delta.clear();
     let text_rect = |wanted: &str| {
         output
             .shapes

@@ -69,10 +69,10 @@ pub fn selectable_text_tracked(
     };
     // 변경할 수 없는 버퍼라 egui가 캐럿·IME를 내지 않고 키 입력을 넣지 않는다.
     let mut buffer: &str = text;
-    let mut layouter = move |ui: &egui::Ui, text: &str, wrap_width: f32| {
+    let mut layouter = move |ui: &egui::Ui, text: &dyn egui::TextBuffer, wrap_width: f32| {
         let mut job = egui::text::LayoutJob::default();
         job.append(
-            text,
+            text.as_str(),
             0.0,
             egui::TextFormat {
                 font_id: font_id.clone(),
@@ -94,7 +94,7 @@ pub fn selectable_text_tracked(
                 job.wrap.break_anywhere = true;
             }
         }
-        ui.fonts(|f| f.layout_job(job))
+        ui.fonts_mut(|f| f.layout_job(job))
     };
     // Wrap만 가용 폭을 채운다. 나머지는 내용 폭을 사용해 짧은 텍스트가 정렬 공간을 독점하지 않게 한다.
     let desired_width = if matches!(wrap, TextWrap::Wrap) {
@@ -103,11 +103,13 @@ pub fn selectable_text_tracked(
         0.0
     };
     ui.add(
-        egui::TextEdit::multiline(&mut buffer)
-            .frame(false)
-            .desired_rows(1)
-            .desired_width(desired_width)
-            .layouter(&mut layouter),
+        tasty_egui_theme::TextField::new(
+            egui::TextEdit::multiline(&mut buffer)
+                .desired_rows(1)
+                .layouter(&mut layouter),
+        )
+        .frameless()
+        .desired_width(desired_width),
     )
 }
 

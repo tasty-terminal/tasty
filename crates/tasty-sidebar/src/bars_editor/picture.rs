@@ -298,7 +298,7 @@ fn draw_edge(
     chips: egui::Rect,
 ) -> egui::Response {
     let bar: &EdgeView = props.view.edge(edge);
-    let id = ui.id().with(("bars-edge", edge.name()));
+    let id = ui.scope_id().with(("bars-edge", edge.name()));
     let response = ui.interact(rect, id, egui::Sense::click());
     let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
     let bw = th.border_width.value();

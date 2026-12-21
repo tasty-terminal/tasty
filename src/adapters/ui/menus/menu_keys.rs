@@ -46,7 +46,7 @@ pub(crate) fn show(
     let ctx = ui.ctx().clone();
     let room = MenuRoom {
         rect: room,
-        clip: ctx.screen_rect(),
+        clip: ctx.viewport_rect(),
     };
     let presses = take(keys, mark);
     let chosen = body.show(ui, &crate::theme::theme(), room, mark, &presses);

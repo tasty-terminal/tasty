@@ -248,7 +248,7 @@ fn detail_view(ui: &mut egui::Ui, theme: &Theme, body: egui::Rect, entry: &Entry
     );
 
     let rest = egui::Rect::from_min_max(egui::pos2(body.min.x, bar.max.y), body.max);
-    let key = ui.id().with(("popup_view", salt, &entry.graph.id));
+    let key = ui.scope_id().with(("popup_view", salt, &entry.graph.id));
     let (mut view, mut dir) = ui.data(|d| d.get_temp(key)).unwrap_or_else(|| {
         let mut view = tasty_ui_widgets::GraphView::default();
         view.selected = Some("unit".to_owned());

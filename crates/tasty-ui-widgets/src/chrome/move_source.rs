@@ -58,26 +58,30 @@ mod tests {
     use super::*;
 
     fn run(f: impl FnOnce(&egui::Ui, &Theme)) -> Vec<egui::epaint::ClippedShape> {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let theme = tasty_themes::mocha_fallback();
         let mut f = Some(f);
-        let out = ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                if let Some(f) = f.take() {
-                    f(ui, &theme);
-                }
+        let mut out = ctx.run_pass(egui::RawInput::default(), |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    if let Some(f) = f.take() {
+                        f(ui, &theme);
+                    }
+                })
             });
         });
+        out.textures_delta.clear();
         out.shapes
     }
 
     fn ring_segments(rect: egui::Rect) -> Vec<egui::Shape> {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let theme = tasty_themes::mocha_fallback();
-        let out = ctx.run(egui::RawInput::default(), |ctx| {
+        let mut out = ctx.run_pass(egui::RawInput::default(), |ctx| {
             let painter = ctx.layer_painter(egui::LayerId::background());
             paint_move_source_ring(&painter, &theme, rect);
         });
+        out.textures_delta.clear();
         out.shapes.into_iter().map(|c| c.shape).collect()
     }
 

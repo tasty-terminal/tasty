@@ -9,20 +9,22 @@ fn run_stage_frame(
     state: &mut crate::state::RequestContext,
     engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
 ) {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     // 렌더 결과 대신 프레임 후 상태를 검사한다.
-    drop(ctx.run(egui::RawInput::default(), |ctx| {
+    ctx.run_pass(egui::RawInput::default(), |ctx| {
         crate::adapters::ui::draw_fullscreen_stage(ctx, state, engine);
-    }));
+    })
+    .textures_delta
+    .clear();
 }
 
 fn run_normal_frame(
     state: &mut crate::state::RequestContext,
     engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
 ) {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     // 렌더 결과 대신 프레임 후 상태를 검사한다.
-    drop(ctx.run(egui::RawInput::default(), |ctx| {
+    ctx.run_pass(egui::RawInput::default(), |ctx| {
         draw_popups(
             ctx,
             state,
@@ -36,7 +38,9 @@ fn run_normal_frame(
             },
             1.0,
         );
-    }));
+    })
+    .textures_delta
+    .clear();
 }
 
 #[test]
@@ -132,10 +136,11 @@ fn stage_frame_paints_only_when_a_stage_is_up() {
     let engine = engine_session.borrow_mut();
     let painted = |state: &mut crate::state::RequestContext,
                    engine: &crate::runtime::engine::engine_read::EngineRead<'_>| {
-        let ctx = egui::Context::default();
-        let out = ctx.run(egui::RawInput::default(), |ctx| {
+        let ctx = tasty_egui_theme::new_context();
+        let mut out = ctx.run_pass(egui::RawInput::default(), |ctx| {
             crate::adapters::ui::draw_fullscreen_stage(ctx, state, engine);
         });
+        out.textures_delta.clear();
         out.shapes.len()
     };
     assert_eq!(painted(&mut state, &engine.read()), 0);
@@ -148,8 +153,8 @@ fn run_normal_frame_with_input(
     engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     raw: egui::RawInput,
 ) {
-    let ctx = egui::Context::default();
-    drop(ctx.run(raw, |ctx| {
+    let ctx = tasty_egui_theme::new_context();
+    ctx.run_pass(raw, |ctx| {
         draw_popups(
             ctx,
             state,
@@ -163,7 +168,9 @@ fn run_normal_frame_with_input(
             },
             1.0,
         );
-    }));
+    })
+    .textures_delta
+    .clear();
 }
 
 fn screen_input() -> egui::RawInput {
@@ -256,14 +263,14 @@ fn the_stage_scroll_state_is_a_different_entry_from_the_popups() {
 
     let (mut state, mut engine_session) = test_state();
     let engine = engine_session.borrow_mut();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
 
     state.popups.open_at_focused(
         "notifications",
         tasty_model::popup_kind::PopupScope::Window,
         egui::pos2(400.0, 300.0),
     ); // intent-exempt: 테스트 하네스.
-    drop(ctx.run(screen_input(), |ctx| {
+    ctx.run_pass(screen_input(), |ctx| {
         draw_popups(
             ctx,
             &mut state,
@@ -277,7 +284,9 @@ fn the_stage_scroll_state_is_a_different_entry_from_the_popups() {
             },
             1.0,
         );
-    }));
+    })
+    .textures_delta
+    .clear();
     assert_eq!(
         scroll_entries(&ctx),
         1,
@@ -285,9 +294,11 @@ fn the_stage_scroll_state_is_a_different_entry_from_the_popups() {
     );
 
     assert!(state.open_fullscreen_stage(fullscreen::notifications::NOTIFICATIONS_STAGE_ID));
-    drop(ctx.run(screen_input(), |ctx| {
+    ctx.run_pass(screen_input(), |ctx| {
         crate::adapters::ui::draw_fullscreen_stage(ctx, &mut state, &engine.read());
-    }));
+    })
+    .textures_delta
+    .clear();
     let stage_scroll_id = fullscreen::notifications::recorded_scroll_id(&ctx)
         .expect("무대 콘텐츠가 자기 스크롤 상태 id 를 기록해야 한다");
     assert!(
@@ -306,14 +317,16 @@ fn the_stage_scroll_state_is_a_different_entry_from_the_popups() {
 fn two_stages_with_the_same_content_do_not_share_scroll_state() {
     let (mut state, mut engine_session) = test_state();
     let engine = engine_session.borrow_mut();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let draw_stage = |state: &mut crate::state::RequestContext,
                       engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
                       id: &'static str| {
         assert!(state.open_fullscreen_stage(id));
-        drop(ctx.run(screen_input(), |ctx| {
+        ctx.run_pass(screen_input(), |ctx| {
             crate::adapters::ui::draw_fullscreen_stage(ctx, state, engine);
-        }));
+        })
+        .textures_delta
+        .clear();
         fullscreen::notifications::recorded_scroll_id(&ctx).expect("무대가 id 를 기록해야 한다")
     };
 
@@ -336,10 +349,12 @@ fn notifications_stage_clears_its_own_scroll_state_on_close() {
     let engine = engine_session.borrow_mut();
     assert!(state.open_fullscreen_stage(fullscreen::notifications::NOTIFICATIONS_STAGE_ID));
 
-    let ctx = egui::Context::default();
-    drop(ctx.run(screen_input(), |ctx| {
+    let ctx = tasty_egui_theme::new_context();
+    ctx.run_pass(screen_input(), |ctx| {
         crate::adapters::ui::draw_fullscreen_stage(ctx, &mut state, &engine.read());
-    }));
+    })
+    .textures_delta
+    .clear();
     let scroll_id = fullscreen::notifications::recorded_scroll_id(&ctx)
         .expect("무대 콘텐츠가 자기 스크롤 상태 id 를 기록해야 한다");
     assert!(
@@ -349,7 +364,7 @@ fn notifications_stage_clears_its_own_scroll_state_on_close() {
     );
 
     assert!(state.close_fullscreen_stage());
-    drop(ctx.run(screen_input(), |ctx| {
+    ctx.run_pass(screen_input(), |ctx| {
         crate::adapters::ui::draw_popups(
             ctx,
             &mut state,
@@ -363,7 +378,9 @@ fn notifications_stage_clears_its_own_scroll_state_on_close() {
             },
             1.0,
         );
-    }));
+    })
+    .textures_delta
+    .clear();
     assert!(fullscreen::notifications::recorded_scroll_id(&ctx).is_none());
     assert!(
         ctx.data_mut(|d| d.get_persisted::<egui::containers::scroll_area::State>(scroll_id))

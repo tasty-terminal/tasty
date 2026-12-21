@@ -103,16 +103,20 @@ fn frame_full(
     let mut open = false;
 
     // 반환값(FullOutput)은 렌더가 없어 쓰지 않는다 — 관측은 클로저 안에서 끝난다.
-    let _out = ctx.run(raw(events), |c| {
-        egui::CentralPanel::default().show(c, |ui| {
-            let before = ui.cursor().min;
-            changed = multi_select(
-                ui, theme, SALT, selected, OPTIONS, disabled, &LABELS, all_toggle, WIDTH, true,
-            );
-            trigger = Rect::from_min_size(before, vec2(WIDTH, theme.select_height().value()));
-            open = ui.memory(|m| m.is_popup_open(multi_select_popup_id(ui, SALT)));
+    ctx.run_pass(raw(events), |c| {
+        c.root_ui(|root_ui| {
+            egui::CentralPanel::default().show(root_ui, |ui| {
+                let before = ui.cursor().min;
+                changed = multi_select(
+                    ui, theme, SALT, selected, OPTIONS, disabled, &LABELS, all_toggle, WIDTH, true,
+                );
+                trigger = Rect::from_min_size(before, vec2(WIDTH, theme.select_height().value()));
+                open = egui::Popup::is_id_open(ui.ctx(), multi_select_popup_id(ui, SALT));
+            })
         });
-    });
+    })
+    .textures_delta
+    .clear();
 
     Frame {
         changed,
@@ -171,7 +175,7 @@ fn popup_margin(theme: &Theme) -> f32 {
 #[test]
 fn consecutive_item_toggles_keep_the_popup_open() {
     let theme = tasty_themes::mocha_fallback();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut selected = vec![false; OPTIONS.len()];
 
     // 1) 트리거 클릭 → 팝업 열림.
@@ -205,7 +209,7 @@ fn consecutive_item_toggles_keep_the_popup_open() {
 #[test]
 fn clicking_outside_closes_the_popup() {
     let theme = tasty_themes::mocha_fallback();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut selected = vec![false; OPTIONS.len()];
 
     let f = frame(&ctx, &theme, &mut selected, Vec::new());
@@ -223,7 +227,7 @@ fn clicking_outside_closes_the_popup() {
 #[test]
 fn unchanged_frames_report_false() {
     let theme = tasty_themes::mocha_fallback();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut selected = vec![false; OPTIONS.len()];
 
     // 아무 입력 없는 프레임 · 트리거를 여는 프레임 — 둘 다 선택 변경이 아니다.
@@ -238,7 +242,7 @@ fn unchanged_frames_report_false() {
 #[test]
 fn disabled_rows_ignore_clicks_while_others_still_toggle() {
     let theme = tasty_themes::mocha_fallback();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut selected = vec![false, true, false, false];
     // 비활성 행은 켜짐·꺼짐 상태와 무관하게 변경되지 않아야 한다.
     let disabled = [true, true, false, false];
@@ -283,7 +287,7 @@ fn disabled_rows_ignore_clicks_while_others_still_toggle() {
 #[test]
 fn a_short_mask_leaves_the_remaining_rows_enabled() {
     let theme = tasty_themes::mocha_fallback();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut selected = vec![false; OPTIONS.len()];
     let disabled = [true];
     let mask = Some(&disabled[..]);
@@ -349,7 +353,7 @@ fn summary_replaces_only_the_first_placeholder() {
 #[test]
 fn all_toggle_selects_then_clears_every_option() {
     let theme = tasty_themes::mocha_fallback();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut selected = vec![false, true, false, false];
 
     let f = frame_all(&ctx, &theme, &mut selected, None, Vec::new());
@@ -395,7 +399,7 @@ fn all_toggle_selects_then_clears_every_option() {
 #[test]
 fn without_all_toggle_the_top_row_is_the_first_option() {
     let theme = tasty_themes::mocha_fallback();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut selected = vec![false; OPTIONS.len()];
 
     let f = frame(&ctx, &theme, &mut selected, Vec::new());
@@ -423,7 +427,7 @@ fn without_all_toggle_the_top_row_is_the_first_option() {
 #[test]
 fn all_toggle_leaves_disabled_rows_untouched_in_both_directions() {
     let theme = tasty_themes::mocha_fallback();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     // 0 번은 꺼진 채, 1 번은 켜진 채 비활성.
     let mut selected = vec![false, true, false, false];
     let disabled = [true, true, false, false];
@@ -460,7 +464,7 @@ fn all_toggle_leaves_disabled_rows_untouched_in_both_directions() {
 #[test]
 fn all_toggle_reports_nothing_when_no_row_is_toggleable() {
     let theme = tasty_themes::mocha_fallback();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut selected = vec![false; OPTIONS.len()];
     let disabled = [true; 4];
     let mask = Some(&disabled[..]);
@@ -487,7 +491,7 @@ fn all_toggle_reports_nothing_when_no_row_is_toggleable() {
 #[test]
 fn clicking_the_empty_end_of_a_row_toggles_that_row_only() {
     let theme = tasty_themes::mocha_fallback();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut selected = vec![false; OPTIONS.len()];
     let first = frame(&ctx, &theme, &mut selected, vec![]);
     let opened = frame(&ctx, &theme, &mut selected, click(first.trigger.center()));

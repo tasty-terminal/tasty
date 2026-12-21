@@ -8,7 +8,7 @@ use crate::adapters::ui::popup::key_input::focus::WindowCover;
 pub(super) fn shell_layer(instance_id: u64) -> LayerId {
     LayerId::new(
         Order::Foreground,
-        Id::new("plugin_mesh_popup").with(instance_id),
+        Id::unique("plugin_mesh_popup").with(instance_id),
     )
 }
 

@@ -234,7 +234,7 @@ pub(super) fn draw_quick_switch_section(
     // 수식키 행도 아래 슬롯 행과 같은 라벨 열을 쓴다.
     let frame = StackRow {
         id: ui
-            .id()
+            .scope_id()
             .with(("kb_switch_modifier", kind.modifier_field_id())),
         label_col,
         row_h: th.kb_record_height(),
@@ -411,7 +411,7 @@ fn slot_row(
     // 서브탭 공유 폭의 라벨 열(entries.rs 와 같은 칸). 버튼이 라벨 옆에 들어가지 않으면 쌓는다.
     let label = format!("{}:", bare_display_label(target));
     let frame = StackRow {
-        id: ui.id().with(("kb_switch_slot", &label)),
+        id: ui.scope_id().with(("kb_switch_slot", &label)),
         label_col,
         row_h: th.kb_record_height(),
         label: &label,
@@ -752,7 +752,7 @@ mod tests {
         #[test]
         fn the_modifier_trigger_matches_the_drag_flip_select() {
             let th = crate::theme::theme();
-            let ctx = egui::Context::default();
+            let ctx = tasty_egui_theme::new_context();
             let mut kb = KeybindingSettings::preset_tasty();
             kb.tab_switch_modifier = "alt".into();
             kb.explorer_drag_flip_modifier = "shift".into();
@@ -770,7 +770,7 @@ mod tests {
         /// 수식키 행에는 캡션이 없다 — 트리거 아래 첫 글자는 첫 슬롯 행의 라벨이다.
         #[test]
         fn the_modifier_row_has_no_caption() {
-            let ctx = egui::Context::default();
+            let ctx = tasty_egui_theme::new_context();
             let mut kb = KeybindingSettings::preset_tasty();
             probe::frame(&ctx, &mut draw(&mut kb, false));
             let out = probe::frame(&ctx, &mut draw(&mut kb, false));
@@ -789,7 +789,7 @@ mod tests {
         /// 고르면 그 값이 되고(규칙 사이 전환이라 슬롯 키는 그대로), 첫 옵션 함정에 걸리지 않는다.
         #[test]
         fn an_unlisted_combo_is_kept_and_the_first_option_replaces_it() {
-            let ctx = egui::Context::default();
+            let ctx = tasty_egui_theme::new_context();
             let mut kb = KeybindingSettings::preset_tasty();
             kb.tab_switch_modifier = "shift+alt".into();
             kb.set_tab_slot_key(0, "q");
@@ -811,7 +811,7 @@ mod tests {
         /// 개별 지정으로 고르면 슬롯이 조합으로 이관되고, 규칙으로 돌아오면 기본 슬롯으로 복원된다.
         #[test]
         fn picking_individual_migrates_slots_and_picking_a_rule_restores_them() {
-            let ctx = egui::Context::default();
+            let ctx = tasty_egui_theme::new_context();
             let mut kb = KeybindingSettings::preset_tasty(); // tab modifier = "ctrl", slot0 = "1"
             let individual = t("settings.keybindings.quick_switch_individual_label");
             probe::pick(&ctx, &mut draw(&mut kb, false), &shown("ctrl"), individual);
@@ -826,7 +826,7 @@ mod tests {
         /// 같은 값을 다시 고르면 슬롯을 건드리지 않는다.
         #[test]
         fn picking_the_current_value_leaves_slots_alone() {
-            let ctx = egui::Context::default();
+            let ctx = tasty_egui_theme::new_context();
             let mut kb = KeybindingSettings::preset_tasty();
             kb.tab_switch_modifier = INDIVIDUAL.into();
             kb.set_tab_slot_key(0, "ctrl+alt+q");

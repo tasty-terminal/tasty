@@ -17,14 +17,19 @@ fn with_input<R>(
     modifiers: egui::Modifiers,
     mut read: impl FnMut(&egui::Context) -> R,
 ) -> R {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let raw = egui::RawInput {
-        events,
-        modifiers,
+        events: {
+            let mut with_modifiers = vec![egui::Event::ModifiersChanged(modifiers)];
+            with_modifiers.extend(events);
+            with_modifiers
+        },
         ..Default::default()
     };
     let mut out = None;
-    let _output = ctx.run(raw, |ctx| out = Some(read(ctx)));
+    ctx.run_pass(raw, |ctx| out = Some(read(ctx)))
+        .textures_delta
+        .clear();
     out.expect("frame ran")
 }
 

@@ -193,7 +193,7 @@ pub(super) fn draw_row(ui: &mut egui::Ui, th: &Theme, props: &RowProps<'_>) -> R
                     let response = Input::new()
                         .mono(true)
                         .width(input_w)
-                        .id(ui.id().with(("bars-length-input", identity.as_str())))
+                        .id(ui.scope_id().with(("bars-length-input", identity.as_str())))
                         .enabled(enabled)
                         .focus_look(props.typed_pinned)
                         .show(ui, th, &mut text);

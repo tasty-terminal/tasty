@@ -34,7 +34,7 @@ pub(crate) fn key(k: Key, modifiers: Modifiers) -> egui::Event {
 
 /// plugin 인스턴스 `id` 의 셸과 덮음 막이 레이어. 그리는 자리와 따로 계산한다.
 pub(crate) fn plugin_shell(id: u64) -> LayerId {
-    LayerId::new(Order::Foreground, Id::new("plugin_mesh_popup").with(id))
+    LayerId::new(Order::Foreground, Id::unique("plugin_mesh_popup").with(id))
 }
 
 pub(crate) fn plugin_block(id: u64) -> LayerId {
@@ -48,7 +48,7 @@ pub(crate) fn plugin_block(id: u64) -> LayerId {
 
 /// host 인스턴스의 Area 레이어(그리는 자리 `draw::area_id_of` 와 따로 계산한다).
 pub(crate) fn host_area(id: crate::adapters::ui::popup::PopupId, iid: PopupInstanceId) -> LayerId {
-    LayerId::new(Order::Foreground, Id::new("popup").with(id).with(iid.0))
+    LayerId::new(Order::Foreground, Id::unique("popup").with(id).with(iid.0))
 }
 
 /// host 인스턴스의 덮음 막이 레이어.
@@ -116,7 +116,7 @@ impl Scene {
             state,
             session,
             mgr,
-            ctx: Context::default(),
+            ctx: tasty_egui_theme::new_context(),
             input: WindowInput::default(),
             sid,
             surface: Some(screen()),
@@ -224,63 +224,81 @@ impl Scene {
         let read = engine.read();
         let mut seen = Seen::default();
         let mut held = HeldPastes::default();
-        drop(input.run_pass(
-            state,
-            ctx,
-            screen(),
-            &mut held,
-            &mut |_| {},
-            |ctx, state| {
-                seen.start_floor = ctx.memory(|m| m.top_modal_layer());
-                seen.start_focus = ctx.memory(|m| m.focused());
-                let take = state.surfaces_take_keys();
-                crate::adapters::ui::popup::key_input::body_keys::with_body_keys(ctx, take, || {
-                    egui::CentralPanel::default().show(ctx, |ui| {
-                        let [a, b] = side;
-                        ui.add(egui::TextEdit::singleline(a).id(Id::new(SIDE_A)));
-                        ui.add(egui::TextEdit::singleline(b).id(Id::new(SIDE_B)));
-                    });
-                });
-                if let Some(id) = window_area {
-                    seen.window_area_allowed = Some(
-                        ctx.memory(|m| m.allows_interaction(LayerId::new(Order::Foreground, id))),
+        input
+            .run_pass(
+                state,
+                ctx,
+                screen(),
+                &mut held,
+                &mut |_| {},
+                |ctx, state| {
+                    seen.start_floor = ctx.memory(|m| m.top_modal_layer());
+                    seen.start_focus = ctx.memory(|m| m.focused());
+                    let take = state.surfaces_take_keys();
+                    crate::adapters::ui::popup::key_input::body_keys::with_body_keys(
+                        ctx,
+                        take,
+                        || {
+                            ctx.root_ui(|root_ui| {
+                                egui::CentralPanel::default().show(root_ui, |ui| {
+                                    let [a, b] = side;
+                                    ui.add(egui::TextEdit::singleline(a).id(Id::unique(SIDE_A)));
+                                    ui.add(egui::TextEdit::singleline(b).id(Id::unique(SIDE_B)));
+                                })
+                            });
+                        },
                     );
-                    egui::Area::new(id)
-                        .order(Order::Foreground)
-                        .fixed_pos(Pos2::new(8.0, 860.0))
-                        .show(ctx, |ui| {
-                            let response = ui.button("x");
-                            seen.window_area_button = Some(response.id);
-                            seen.window_area_clicked = response.clicked();
-                        });
-                }
-                if stage {
-                    // 무대 패스는 팝업 층과 패스 끝 등록을 그리지 않는다.
+                    if let Some(id) = window_area {
+                        seen.window_area_allowed =
+                            Some(ctx.memory(|m| {
+                                m.allows_interaction(LayerId::new(Order::Foreground, id))
+                            }));
+                        egui::Area::new(id)
+                            .order(Order::Foreground)
+                            .fixed_pos(Pos2::new(8.0, 860.0))
+                            .show(ctx, |ui| {
+                                let response = ui.button("x");
+                                seen.window_area_button = Some(response.id);
+                                seen.window_area_clicked = response.clicked();
+                            });
+                    }
+                    if stage {
+                        // 무대 패스는 팝업 층과 패스 끝 등록을 그리지 않는다.
+                        after(ctx, state);
+                        return;
+                    }
+                    crate::plugin_bridge::popup_scope::sync_plugin_popup_scopes(
+                        state,
+                        mgr.popup_instances(),
+                    );
+                    let manager = Some(PluginDisplay::new(mgr));
+                    let prepared = prepare_plugin_popups(ctx, state, manager, Some(&layout));
+                    crate::adapters::ui::popup::frame::draw_popup_layer(ctx, state, &read, &layout);
+                    draw_prepared_plugin_popups(
+                        ctx,
+                        state,
+                        &read,
+                        manager,
+                        Some(&layout),
+                        prepared,
+                    );
+                    seen.focus_before_late = ctx.memory(|m| m.focused());
+                    end_pass(ctx, state);
+                    if late {
+                        egui::Area::new(Id::unique("plugin_cover_floor_late_area"))
+                            .order(Order::Middle)
+                            .fixed_pos(Pos2::new(8.0, 860.0))
+                            .show(ctx, |ui| {
+                                seen.late = Some(ui.button("late").id);
+                            });
+                    }
                     after(ctx, state);
-                    return;
-                }
-                crate::plugin_bridge::popup_scope::sync_plugin_popup_scopes(
-                    state,
-                    mgr.popup_instances(),
-                );
-                let manager = Some(PluginDisplay::new(mgr));
-                let prepared = prepare_plugin_popups(ctx, state, manager, Some(&layout));
-                crate::adapters::ui::popup::frame::draw_popup_layer(ctx, state, &read, &layout);
-                draw_prepared_plugin_popups(ctx, state, &read, manager, Some(&layout), prepared);
-                seen.focus_before_late = ctx.memory(|m| m.focused());
-                end_pass(ctx, state);
-                if late {
-                    egui::Area::new(Id::new("plugin_cover_floor_late_area"))
-                        .order(Order::Middle)
-                        .fixed_pos(Pos2::new(8.0, 860.0))
-                        .show(ctx, |ui| {
-                            seen.late = Some(ui.button("late").id);
-                        });
-                }
-                after(ctx, state);
-                crate::adapters::ui::popup::order_drawn_popups(ctx, state);
-            },
-        ));
+                    crate::adapters::ui::popup::order_drawn_popups(ctx, state);
+                },
+            )
+            .1
+            .textures_delta
+            .clear();
         // 패스 안의 `top_modal_layer` 는 그 패스가 읽는 하한이다. 패스 끝 등록은 egui 패스가 끝난 뒤에 보인다.
         seen.end_floor = ctx.memory(|m| m.top_modal_layer());
         seen
@@ -335,7 +353,7 @@ impl Scene {
 
     /// 지금 egui 포커스가 창 위젯 입력칸인지.
     pub(crate) fn on_side(&self) -> bool {
-        matches!(self.focused(), Some(f) if f == Id::new(SIDE_A) || f == Id::new(SIDE_B))
+        matches!(self.focused(), Some(f) if f == Id::unique(SIDE_A) || f == Id::unique(SIDE_B))
     }
 }
 
@@ -440,7 +458,7 @@ struct ShiftTabRun {
 
 /// 하한 아래 창 입력칸인지.
 fn is_side(f: Option<Id>) -> bool {
-    matches!(f, Some(f) if f == Id::new(SIDE_A) || f == Id::new(SIDE_B))
+    matches!(f, Some(f) if f == Id::unique(SIDE_A) || f == Id::unique(SIDE_B))
 }
 
 /// 예약 갈래: Tab 으로 펼친 셸의 접기 버튼에 포커스를 두고 한 패스 더 그린 뒤 그 포커스를 돌려준다.
@@ -480,7 +498,7 @@ fn shift_tab_run(reserved: bool) -> ShiftTabRun {
     let x = std::cell::Cell::new(None);
     let mut extra = |ctx: &Context, _: &mut crate::state::RequestContext| {
         if reserved {
-            egui::Area::new(Id::new(X))
+            egui::Area::new(Id::unique(X))
                 .order(Order::Tooltip)
                 .fixed_pos(Pos2::new(1200.0, 860.0))
                 .show(ctx, |ui| x.set(Some(ui.button("x").id)));
@@ -605,7 +623,7 @@ fn a_plugin_cover_without_keys_puts_no_window_floor() {
         scene
             .ctx
             .memory(|m| m.focused())
-            .is_some_and(|id| [SIDE_A, SIDE_B].map(Id::new).contains(&id)),
+            .is_some_and(|id| [SIDE_A, SIDE_B].map(Id::unique).contains(&id)),
         "Tab reaches the window widgets"
     );
 }
@@ -643,7 +661,7 @@ fn a_tab_queued_before_a_passive_cover_is_drawn_stays_off_the_window_widgets() {
         "first drawn pass floor"
     );
     assert!(
-        !matches!(first_focus, Some(f) if f == Id::new(SIDE_A) || f == Id::new(SIDE_B)),
+        !matches!(first_focus, Some(f) if f == Id::unique(SIDE_A) || f == Id::unique(SIDE_B)),
         "first pass Tab focused {first_focus:?}"
     );
     assert!(
@@ -662,7 +680,7 @@ fn a_tab_queued_before_a_passive_cover_is_drawn_stays_off_the_window_widgets() {
 #[test]
 fn a_tab_right_after_a_user_open_stays_off_the_window_widgets() {
     let mut s = Scene::new();
-    let fg = LayerId::new(Order::Foreground, Id::new("plugin_cover_floor_status"));
+    let fg = LayerId::new(Order::Foreground, Id::unique("plugin_cover_floor_status"));
     let allowed = std::cell::RefCell::new(Vec::<bool>::new());
     let fg_button = std::cell::Cell::new(None);
     // 상태 막대 같은 Foreground 창 위젯(포커스 받는 버튼) 레이어를 순서에 올린다.
@@ -709,7 +727,7 @@ fn a_tab_right_after_a_user_open_stays_off_the_window_widgets() {
     );
     for f in [first_focus, second_focus] {
         assert!(
-            !matches!(f, Some(f) if f == Id::new(SIDE_A) || f == Id::new(SIDE_B)),
+            !matches!(f, Some(f) if f == Id::unique(SIDE_A) || f == Id::unique(SIDE_B)),
             "Tab focused a covered window input {f:?}"
         );
     }
@@ -741,7 +759,7 @@ fn a_plugin_surface_cover_puts_no_window_floor() {
     s.state.popups.set_focus(None);
     assert!(s.state.live_key_owner().is_none());
     s.press(tab());
-    assert_eq!(s.focused(), Some(Id::new(SIDE_A)));
+    assert_eq!(s.focused(), Some(Id::unique(SIDE_A)));
 }
 
 /// T-PC-7: Given T-PC-1 장면(포커스 없음), When plugin 덮개가 닫히면, Then 다음 몫의 시작 하한은 없고 첫 Tab 은
@@ -755,9 +773,9 @@ fn closing_the_plugin_cover_returns_tab_to_the_window_widgets() {
     s.normalize();
     let seen = s.press(tab());
     assert_eq!(seen.start_floor, None, "start floor after the close");
-    assert_eq!(s.focused(), Some(Id::new(SIDE_A)), "first Tab");
+    assert_eq!(s.focused(), Some(Id::unique(SIDE_A)), "first Tab");
     s.press(tab());
-    assert_eq!(s.focused(), Some(Id::new(SIDE_B)), "second Tab");
+    assert_eq!(s.focused(), Some(Id::unique(SIDE_B)), "second Tab");
 }
 
 /// 펼친 plugin 셸의 접기 버튼에 Tab 으로 포커스를 둔다. 닿았으면 그 버튼 id 를 돌려준다.
@@ -785,7 +803,7 @@ fn closing_an_expanded_plugin_with_a_focused_fold_button_returns_tab_to_the_wind
     s.normalize();
     let seen = s.press(tab());
     assert_eq!(seen.start_floor, None, "start floor after the close");
-    assert_eq!(s.focused(), Some(Id::new(SIDE_A)), "first Tab");
+    assert_eq!(s.focused(), Some(Id::unique(SIDE_A)), "first Tab");
 }
 
 /// T-PC-9(iii)·10: Given 펼친 plugin Surface 팝업이 창 하한이다, When 패스 사이에 다시 접거나 그 범위를 숨기면,
@@ -895,7 +913,7 @@ fn removing_the_top_cover_floors_the_next_pass_on_the_cover_below() {
 fn a_cover_opened_with_the_plugin_close_floors_its_first_pass() {
     use crate::adapters::ui::popup::kinds::remote_tool::REMOTE_TOOL_POPUP_ID;
     let mut s = Scene::new();
-    let fg = LayerId::new(Order::Foreground, Id::new("plugin_cover_floor_status"));
+    let fg = LayerId::new(Order::Foreground, Id::unique("plugin_cover_floor_status"));
     let mut allowed = Vec::new();
     s.pass_with(|ctx, _| {
         egui::Area::new(fg.id)
@@ -1002,7 +1020,7 @@ fn expand_by_key(s: &mut Scene, mut each: impl FnMut(&Context, &mut crate::state
 }
 
 fn fold_button(id: u64) -> Id {
-    Id::new("plugin_popup.collapse_button").with(id)
+    Id::unique("plugin_popup.collapse_button").with(id)
 }
 
 /// T-PC-18: Given 접힌 채 두 패스 넘게 그린 plugin(보기 버튼 포커스)을 키로 펼쳐 창을 덮게 됐고 처음 펼친 패스에
@@ -1067,7 +1085,7 @@ fn a_press_on_the_correction_pass_keeps_the_fold_button_reachable() {
 #[test]
 fn a_window_foreground_layer_between_the_shell_and_the_block_is_recorded_on_the_transition_pass() {
     const FG: &str = "plugin_cover_floor_window_foreground";
-    let fg_layer = LayerId::new(Order::Foreground, Id::new(FG));
+    let fg_layer = LayerId::new(Order::Foreground, Id::unique(FG));
     let allowed = std::cell::RefCell::new(Vec::<bool>::new());
     let fg_button = std::cell::Cell::new(None);
     let mut s = Scene::new();
@@ -1077,7 +1095,7 @@ fn a_window_foreground_layer_between_the_shell_and_the_block_is_recorded_on_the_
         allowed
             .borrow_mut()
             .push(ctx.memory(|m| m.allows_interaction(fg_layer)));
-        egui::Area::new(Id::new(FG))
+        egui::Area::new(Id::unique(FG))
             .order(Order::Foreground)
             .fixed_pos(Pos2::new(8.0, 860.0))
             .show(ctx, |ui| {
@@ -1122,7 +1140,7 @@ fn a_window_foreground_layer_between_the_shell_and_the_block_is_recorded_on_the_
 /// X 는 막히고 접기 버튼이 포커스를 지킨다.
 #[test]
 fn a_window_area_first_drawn_on_the_expanded_pass_is_blocked_on_the_next_pass() {
-    let x = Id::new("plugin_cover_floor_window_area");
+    let x = Id::unique("plugin_cover_floor_window_area");
     let x_layer = LayerId::new(Order::Foreground, x);
     let mut s = Scene::new();
     collapsed_plugin_with_a_focused_view_button(&mut s, |_, _| {});
@@ -1185,32 +1203,36 @@ fn host_hit_testing_and_plugin_paint_share_the_current_placement() {
         let manager = Some(PluginDisplay::new(&scene.mgr));
         let state = &mut scene.state;
         let engine = scene.session.read();
-        let _out = scene.ctx.run(Default::default(), |ctx| {
-            let prepared = prepare_plugin_popups(ctx, state, manager, Some(&layout));
-            assert_eq!(state.popup_pointer_target(point).is_some(), visible);
-            assert_eq!(!state.popup_paint.plugin.covers.is_empty(), visible);
-            if visible {
-                let region = state.popup_pointer_target(point).unwrap();
-                let node = crate::adapters::ui::popup::key_input::focus::PopupNode::Plugin(P);
-                assert_eq!(
-                    region.live_owner(&state.popups),
-                    Some((node, state.popups.plugin_node_key(P).unwrap()))
-                );
-                if close_during_pass {
-                    state.popups.detach_plugin(P);
-                    state.popups.mount_plugin_for_test(P, PopupScope::Window);
-                    assert!(
-                        region.live_owner(&state.popups).is_none(),
-                        "the same plugin id now names another node"
+        scene
+            .ctx
+            .run_pass(Default::default(), |ctx| {
+                let prepared = prepare_plugin_popups(ctx, state, manager, Some(&layout));
+                assert_eq!(state.popup_pointer_target(point).is_some(), visible);
+                assert_eq!(!state.popup_paint.plugin.covers.is_empty(), visible);
+                if visible {
+                    let region = state.popup_pointer_target(point).unwrap();
+                    let node = crate::adapters::ui::popup::key_input::focus::PopupNode::Plugin(P);
+                    assert_eq!(
+                        region.live_owner(&state.popups),
+                        Some((node, state.popups.plugin_node_key(P).unwrap()))
                     );
+                    if close_during_pass {
+                        state.popups.detach_plugin(P);
+                        state.popups.mount_plugin_for_test(P, PopupScope::Window);
+                        assert!(
+                            region.live_owner(&state.popups).is_none(),
+                            "the same plugin id now names another node"
+                        );
+                    }
                 }
-            }
-            draw_prepared_plugin_popups(ctx, state, &engine, manager, Some(&layout), prepared);
-            let drawn = visible && !close_during_pass;
-            assert_eq!(state.popup_pointer_target(point).is_some(), drawn);
-            assert_eq!(!state.plugin_popup_layers.is_empty(), drawn);
-            assert_eq!(!state.popup_paint.plugin.covers.is_empty(), drawn);
-        });
+                draw_prepared_plugin_popups(ctx, state, &engine, manager, Some(&layout), prepared);
+                let drawn = visible && !close_during_pass;
+                assert_eq!(state.popup_pointer_target(point).is_some(), drawn);
+                assert_eq!(!state.plugin_popup_layers.is_empty(), drawn);
+                assert_eq!(!state.popup_paint.plugin.covers.is_empty(), drawn);
+            })
+            .textures_delta
+            .clear();
     }
 }
 
@@ -1232,7 +1254,7 @@ fn window_buttons_cannot_take_a_click_before_or_after_a_cover_opens() {
 
     for before in [true, false] {
         let mut s = Scene::new();
-        let id = Id::new("window_button_behind_cover");
+        let id = Id::unique("window_button_behind_cover");
         let layer = LayerId::new(Order::Foreground, id);
         if before {
             s.window_area = Some(id);

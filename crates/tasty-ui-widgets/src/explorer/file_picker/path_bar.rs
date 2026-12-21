@@ -111,7 +111,7 @@ fn crumb_galley(
     };
     let mut job = egui::text::LayoutJob::simple_singleline(text, font, color);
     job.wrap = egui::text::TextWrapping::truncate_at_width(width);
-    ui.fonts(|f| f.layout_job(job))
+    ui.fonts_mut(|f| f.layout_job(job))
 }
 
 /// 앞에서 말줄임 — `…-bbbb`. 들어가는 가장 긴 **접미사**를 찾아 앞에 `…` 를 붙인다.
@@ -210,11 +210,7 @@ fn draw_crumbs(
 
     if !props.up_enabled {
         let id = ui.make_persistent_id("file_picker_hidden_crumbs");
-        ui.memory_mut(|m| {
-            if m.is_popup_open(id) {
-                m.close_popup()
-            }
-        });
+        egui::Popup::close_id(ui.ctx(), id);
     }
     let mut hidden_menu = None;
     for (slot_idx, placed) in plan.placed.iter().enumerate() {
@@ -309,14 +305,14 @@ fn hidden_crumbs(
     let resp = resp.on_hover_text(template.replace("{}", &range.len().to_string()));
     let popup_id = ui.make_persistent_id("file_picker_hidden_crumbs");
     if resp.clicked() {
-        ui.memory_mut(|m| m.toggle_popup(popup_id));
+        egui::Popup::toggle_id(ui.ctx(), popup_id);
     }
     // 앵커 메뉴의 안쪽 여백은 네 변 모두 popup-content-margin 이다. 팝업 틀이 부모 스타일을 읽으므로
     // 여는 동안만 바꾸고 되돌린다(scope 는 크럼 줄에 빈 칸과 간격을 더해 쓰지 않는다).
     let prev_margin = ui.spacing().menu_margin;
     ui.spacing_mut().menu_margin = egui::Margin::same(th.popup_content_margin().value() as i8);
     tasty_egui_theme::with_popover_frame(ui, th, |ui| {
-        egui::popup_below_widget(
+        tasty_egui_theme::popup_below_widget(
             ui,
             popup_id,
             &resp,
@@ -395,17 +391,21 @@ mod hidden_menu_row_tests {
     #[test]
     fn hidden_folder_rows_sit_flush_at_the_menu_item_height() {
         let th = tasty_themes::theme();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut height = 0.0;
-        let _frame = ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                assert!(ui.spacing().item_spacing.y > 0.0);
-                let top = ui.cursor().top();
-                let rows = ["a", "b", "c"].into_iter().enumerate();
-                hidden_menu_rows(ui, &th, rows);
-                height = ui.cursor().top() - top;
+        ctx.run_pass(egui::RawInput::default(), |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    assert!(ui.spacing().item_spacing.y > 0.0);
+                    let top = ui.cursor().top();
+                    let rows = ["a", "b", "c"].into_iter().enumerate();
+                    hidden_menu_rows(ui, &th, rows);
+                    height = ui.cursor().top() - top;
+                })
             });
-        });
+        })
+        .textures_delta
+        .clear();
         assert_eq!(height, th.menu_item_height().value() * 3.0);
     }
 }

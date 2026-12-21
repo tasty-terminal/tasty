@@ -29,9 +29,12 @@ fn frame(
         width: PhysicalPx(1920.0),
         height: PhysicalPx(1080.0),
     };
-    drop(egui::Context::default().run(raw, |ctx| {
-        crate::adapters::ui::draw_popups(ctx, state, &session.read(), &[], rect, 1.0);
-    }));
+    tasty_egui_theme::new_context()
+        .run_pass(raw, |ctx| {
+            crate::adapters::ui::draw_popups(ctx, state, &session.read(), &[], rect, 1.0);
+        })
+        .textures_delta
+        .clear();
 }
 
 /// fixture 기록 위에 닫기 사건을 적용한다.

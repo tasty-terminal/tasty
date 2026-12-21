@@ -436,7 +436,7 @@ fn apply_outcome(
 /// 변을 바꾸거나 바를 끄거나 행을 옮기고 지우면 열린 Select 목록(egui 팝업)을 닫는다. 그 목록의 트리거가 사라지거나
 /// 다른 변의 값을 보이게 되므로 열린 채 남기지 않는다.
 fn close_lists(ui: &egui::Ui) {
-    ui.memory_mut(|m| m.close_popup());
+    egui::Popup::close_all(ui.ctx());
 }
 
 /// 옮기거나 지운 위젯의 편집 상태는 버린다(다른 위젯으로 넘어가지 않음).
@@ -588,7 +588,7 @@ fn draw_open_panel(
     }
     let entries = open.entries;
     let panel = MenuPanelProps {
-        id: ui.id().with("bars-menu"),
+        id: ui.scope_id().with("bars-menu"),
         anchor: rect,
         align_end,
         entries,

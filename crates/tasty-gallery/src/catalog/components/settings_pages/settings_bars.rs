@@ -199,7 +199,7 @@ fn menu_room(th: &Theme, frame: &BarsFrame<'_>) -> f32 {
 
 /// 정본 Stage `LiveSections`: 한 초안 위에서 실제로 편집되는 Bars와 Toolbars. 조작은 갤러리 안의 초안에만 쓴다.
 fn live(ui: &mut egui::Ui, th: &Theme) {
-    let id = ui.id().with("settings-bars-live");
+    let id = ui.scope_id().with("settings-bars-live");
     let (mut bars, mut state, mut toolbars) = ui
         .data(|d| d.get_temp::<(BarsSettings, BarsPaneState, ToolbarsPaneState)>(id))
         .unwrap_or_default();

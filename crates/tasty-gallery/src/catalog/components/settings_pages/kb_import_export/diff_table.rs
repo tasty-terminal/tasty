@@ -118,7 +118,7 @@ fn diff_table(ui: &mut egui::Ui, theme: &Theme, st: &mut State) {
         ui.spacing_mut().item_spacing.y = 0.0;
 
         let head_font = tasty_ui_widgets::label_font(theme.font_size_micro.value());
-        let head_h = ui.fonts(|f| f.row_height(&head_font)) + pad_y;
+        let head_h = ui.fonts_mut(|f| f.row_height(&head_font)) + pad_y;
         let (rect, _) = ui.allocate_exact_size(egui::vec2(w, head_h), egui::Sense::hover());
         let caps = theme.letter_spacing_caps(theme.font_size_micro);
         for (i, text) in ["", "ACTION", "CURRENT", "IMPORTED"].iter().enumerate() {
@@ -323,9 +323,9 @@ fn group_header(
 
 fn diff_row_height(ui: &egui::Ui, theme: &Theme, r: &Row) -> f32 {
     let body =
-        ui.fonts(|f| f.row_height(&egui::FontId::proportional(theme.font_size_body.value())));
+        ui.fonts_mut(|f| f.row_height(&egui::FontId::proportional(theme.font_size_body.value())));
     let sub = if r.plugin.is_some() || r.note.is_some() {
-        ui.fonts(|f| f.row_height(&egui::FontId::proportional(theme.font_size_micro.value())))
+        ui.fonts_mut(|f| f.row_height(&egui::FontId::proportional(theme.font_size_micro.value())))
             + tasty_ui_widgets::tokens::STRUCT_GAP_2.value()
     } else {
         0.0
@@ -344,7 +344,7 @@ fn action_cell(ui: &egui::Ui, theme: &Theme, rect: egui::Rect, x: f32, max_w: f3
     );
     let has_sub = r.plugin.is_some() || r.note.is_some();
     let sub_h = if has_sub {
-        ui.fonts(|f| f.row_height(&egui::FontId::proportional(theme.font_size_micro.value())))
+        ui.fonts_mut(|f| f.row_height(&egui::FontId::proportional(theme.font_size_micro.value())))
             + tasty_ui_widgets::tokens::STRUCT_GAP_2.value()
     } else {
         0.0

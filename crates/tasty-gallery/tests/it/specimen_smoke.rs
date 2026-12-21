@@ -11,26 +11,29 @@ use tasty_gallery::catalog::components::{
 use tasty_ui_widgets::{Button, ButtonVariant, ControlSize, DrillDown, DrillDownView};
 
 fn run_frames(mut body: impl FnMut(&mut egui::Ui)) {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     // 상태(thread_local)가 프레임을 넘어 유지되는 경로까지 몇 프레임 돌린다.
     for _ in 0..3 {
-        let _ = ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| body(ui));
-        });
+        ctx.run_pass(egui::RawInput::default(), |ctx| {
+            ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| body(ui)));
+        })
+        .textures_delta
+        .clear();
     }
 }
 
 /// egui는 ID 충돌을 패닉 대신 텍스트 마커로 표시하므로 FullOutput의 텍스트를 검사한다.
 /// 영역 밖 그리기처럼 마커가 없는 레이아웃 오류는 검출하지 못한다.
 fn assert_no_id_clash(label: &str, mut body: impl FnMut(&mut egui::Ui)) {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     // release에서도 같은 마커가 나오도록 ID 충돌 표시를 켠다.
     ctx.options_mut(|o| o.warn_on_id_clash = true);
     let mut found: Vec<String> = Vec::new();
     for _ in 0..3 {
-        let output = ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| body(ui));
+        let mut output = ctx.run_pass(egui::RawInput::default(), |ctx| {
+            ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| body(ui)));
         });
+        output.textures_delta.clear();
         for cs in &output.shapes {
             collect_id_clash_text(&cs.shape, &mut found);
         }

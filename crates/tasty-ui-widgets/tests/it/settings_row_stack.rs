@@ -25,13 +25,13 @@ struct Drawn {
 fn frame(ctx: &egui::Context, th: &Theme, width: f32, controls: &[f32]) -> Vec<Drawn> {
     let mut out = Vec::new();
     // FullOutput 불필요 — 이 시험이 보는 것은 위젯이 보고한 rect 뿐이다.
-    drop(ctx.run(
+    ctx.run_pass(
         RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1000.0, 800.0))),
             ..Default::default()
         },
         |c| {
-            egui::Area::new(egui::Id::new("host"))
+            egui::Area::new(egui::Id::unique("host"))
                 .fixed_pos(ORIGIN)
                 .show(c, |ui| {
                     ui.set_width(width);
@@ -56,7 +56,9 @@ fn frame(ctx: &egui::Context, th: &Theme, width: f32, controls: &[f32]) -> Vec<D
                     }
                 });
         },
-    ));
+    )
+    .textures_delta
+    .clear();
     out
 }
 
@@ -80,7 +82,7 @@ fn width_for_room(th: &Theme, room: f32) -> f32 {
 #[test]
 fn a_control_that_fits_stays_beside_the_label() {
     let th = theme();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let rows = settle(&ctx, &th, 900.0, &[WIDE]);
     assert!(
         (rows[0].control.min.x - side_x(&th)).abs() < 0.5,
@@ -92,7 +94,7 @@ fn a_control_that_fits_stays_beside_the_label() {
 #[test]
 fn only_the_row_whose_control_does_not_fit_stacks_under_its_label() {
     let th = theme();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let width = width_for_room(&th, WIDE - 20.0);
     let rows = settle(&ctx, &th, width, &[NARROW, WIDE]);
     // 좁은 컨트롤 행은 나란히 남는다.
@@ -121,7 +123,7 @@ fn only_the_row_whose_control_does_not_fit_stacks_under_its_label() {
 fn a_stacked_row_goes_back_only_with_the_hysteresis_to_spare() {
     let th = theme();
     let hysteresis = th.settings_row_stack_hysteresis().value();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     // 좁을 때 쌓인다.
     let rows = settle(&ctx, &th, width_for_room(&th, WIDE - 1.0), &[WIDE]);
     assert!((rows[0].control.min.x - ORIGIN.x).abs() < 0.5);

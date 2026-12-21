@@ -110,7 +110,7 @@ pub fn compact_state_row(
     if let Some(tip) = row.tooltip {
         ui.interact(
             title_rect,
-            ui.id().with("compact_state_title"),
+            ui.scope_id().with("compact_state_title"),
             egui::Sense::hover(),
         )
         .on_hover_text(tip);

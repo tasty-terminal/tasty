@@ -91,7 +91,11 @@ fn rasterize(svg: &[u8], size_hint: SizeHint) -> Result<egui::ColorImage, String
     let tree = Tree::from_data(svg, &Options::default()).map_err(|e| e.to_string())?;
     let source = tree.size.to_int_size();
     let size = match size_hint {
-        SizeHint::Size(w, h) => IntSize::from_wh(w, h).map(|target| source.scale_to(target)),
+        SizeHint::Size {
+            width: w,
+            height: h,
+            ..
+        } => IntSize::from_wh(w, h).map(|target| source.scale_to(target)),
         SizeHint::Width(w) => source.scale_to_width(w),
         SizeHint::Height(h) => source.scale_to_height(h),
         SizeHint::Scale(z) => source.scale_by(z.into_inner()),
@@ -130,11 +134,11 @@ mod tests {
 
         fn load(&self, _: &Context, _: &str, size_hint: SizeHint) -> egui::load::ImageLoadResult {
             let side = match size_hint {
-                SizeHint::Size(w, _) => w as usize,
+                SizeHint::Size { width, .. } => width as usize,
                 _ => 1,
             };
             Ok(egui::load::ImagePoll::Ready {
-                image: Arc::new(egui::ColorImage::new([side, side], egui::Color32::WHITE)),
+                image: Arc::new(egui::ColorImage::filled([side, side], egui::Color32::WHITE)),
             })
         }
 
@@ -156,7 +160,15 @@ mod tests {
     }
 
     fn texture_side(ctx: &Context, uri: &str, side: u32) -> f32 {
-        match ctx.try_load_texture(uri, TextureOptions::default(), SizeHint::Size(side, side)) {
+        match ctx.try_load_texture(
+            uri,
+            TextureOptions::default(),
+            SizeHint::Size {
+                width: side,
+                height: side,
+                maintain_aspect_ratio: true,
+            },
+        ) {
             Ok(TexturePoll::Ready { texture }) => texture.size.x,
             Ok(TexturePoll::Pending { .. }) => panic!("{uri} @{side}: pending"),
             Err(e) => panic!("{uri} @{side}: {e}"),
@@ -176,9 +188,19 @@ mod tests {
     #[test]
     fn a_non_icon_uri_is_left_to_the_default_loader() {
         let ctx = ctx();
-        // 기본 로더는 크기를 무시하므로 첫 요청 크기가 남는다.
+        // 기본 로더도 SVG를 요청한 크기마다 따로 그린다. 이 크레이트의 로더는 아이콘이 아니면 넘긴다.
         assert_eq!(texture_side(&ctx, "bytes://other.svg", 12), 12.0);
-        assert_eq!(texture_side(&ctx, "bytes://other.svg", 16), 12.0);
+        assert_eq!(texture_side(&ctx, "bytes://other.svg", 16), 16.0);
+        let options = egui::TextureOptions::LINEAR;
+        let hint = egui::SizeHint::Size {
+            width: 12,
+            height: 12,
+            maintain_aspect_ratio: true,
+        };
+        assert!(matches!(
+            IconTextureLoader::default().load(&ctx, "bytes://other.svg", options, hint),
+            Err(egui::load::LoadError::NotSupported)
+        ));
     }
 
     #[test]
@@ -211,8 +233,15 @@ mod tests {
 
         for icon in [crate::CHEVRON_LEFT, crate::CHEVRON_DOWN, crate::FOLDER] {
             for side in [12u32, 16] {
-                let image = rasterize(icon.svg.as_bytes(), SizeHint::Size(side, side))
-                    .unwrap_or_else(|e| panic!("{}: {e}", icon.uri));
+                let image = rasterize(
+                    icon.svg.as_bytes(),
+                    SizeHint::Size {
+                        width: side,
+                        height: side,
+                        maintain_aspect_ratio: true,
+                    },
+                )
+                .unwrap_or_else(|e| panic!("{}: {e}", icon.uri));
                 assert_eq!(image.size, [side as usize, side as usize]);
 
                 let tree =

@@ -12,8 +12,8 @@ use tasty_type_appearance::theme::Theme;
 
 /// 덮어쓰기 경고 줄 한 줄의 높이 — caption 글꼴의 행 높이와 경고 글리프 중 큰 쪽.
 fn warning_line_height(ui: &egui::Ui, theme: &Theme) -> LogicalPx {
-    let row =
-        ui.fonts(|f| f.row_height(&egui::FontId::proportional(theme.font_size_caption.value())));
+    let row = ui
+        .fonts_mut(|f| f.row_height(&egui::FontId::proportional(theme.font_size_caption.value())));
     LogicalPx(row).max(theme.fp_footer_line_glyph_size())
 }
 

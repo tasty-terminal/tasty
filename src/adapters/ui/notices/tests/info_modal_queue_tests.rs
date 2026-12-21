@@ -70,7 +70,7 @@ fn open_then_close(
         engine,
         &UiIntent::ClosePopup { id }.from_user_menu("test"),
     );
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     for closed in state.popups.take_closed_queue() {
         hook(&ctx, state, &engine.read(), &closed);
     }
@@ -227,7 +227,7 @@ fn close_open_then_hook(
         .popups
         .instance_for(id, &PopupScope::Window)
         .expect("the new request opens its own instance");
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     for closed in state.popups.take_closed_queue() {
         hook(&ctx, &mut state, &engine.read(), &closed);
     }
@@ -546,29 +546,33 @@ fn closes_on_key(
     focused: bool,
     key: egui::Key,
 ) -> bool {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let raw = egui::RawInput {
         events: vec![key_event(key)],
         ..Default::default()
     };
     let mut action = crate::adapters::ui::popup::PopupAction::None;
-    drop(ctx.run(raw, |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| {
-            let mut cx = crate::adapters::ui::popup::PopupCx {
-                id,
-                instance: crate::adapters::ui::popup::PopupInstanceId::NONE,
-                focused,
-                keys: crate::adapters::ui::popup::key_input::keys::PopupKeys::new(
-                    ctx,
+    ctx.run_pass(raw, |ctx| {
+        ctx.root_ui(|root_ui| {
+            egui::CentralPanel::default().show(root_ui, |ui| {
+                let mut cx = crate::adapters::ui::popup::PopupCx {
+                    id,
+                    instance: crate::adapters::ui::popup::PopupInstanceId::NONE,
                     focused,
-                    crate::adapters::ui::popup::PopupKeyboard::Keys,
-                    &crate::adapters::ui::input::edit_key::EditBindings::default(),
-                ),
-                payload: &mut *payload,
-            };
-            action = draw(ui, state, engine, &mut cx);
+                    keys: crate::adapters::ui::popup::key_input::keys::PopupKeys::new(
+                        ctx,
+                        focused,
+                        crate::adapters::ui::popup::PopupKeyboard::Keys,
+                        &crate::adapters::ui::input::edit_key::EditBindings::default(),
+                    ),
+                    payload: &mut *payload,
+                };
+                action = draw(ui, state, engine, &mut cx);
+            })
         });
-    }));
+    })
+    .textures_delta
+    .clear();
     !matches!(action, crate::adapters::ui::popup::PopupAction::None)
 }
 
@@ -692,7 +696,7 @@ fn info_closes_on_enter(
     crate::i18n::init("en");
     let (mut state, session) = crate::state::tests::test_state();
     let engine = session.read();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut payload = info_payload(
         [Queued {
             item: modal("a"),

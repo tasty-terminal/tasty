@@ -30,7 +30,7 @@ fn pressing_a_scale_card_is_read_from_the_draft_without_save() {
     // 남은 입력을 모두 그리고 빈 패스를 하나 더 그린다.
     let mut draw = |h: &mut Harness, st: &mut SettingsUiState, settings: &mut Settings| loop {
         let more = h.has_input();
-        let out = h.run_pass(st, |ctx, pass| {
+        let mut out = h.run_pass(st, |ctx, pass| {
             let action = draw_settings_panel(
                 ctx,
                 SettingsPanelCtx {
@@ -43,6 +43,7 @@ fn pressing_a_scale_card_is_read_from_the_draft_without_save() {
             );
             assert_eq!(action, None, "the window stays open");
         });
+        out.textures_delta.clear();
         if !more {
             return out;
         }

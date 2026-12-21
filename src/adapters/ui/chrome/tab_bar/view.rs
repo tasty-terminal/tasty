@@ -49,7 +49,7 @@ pub fn draw_pane_tab_bars_view(
         // 활성 탭이나 pane 크기·탭 수가 바뀌었을 때만 필요한 스크롤을 보정한다.
         // 매 프레임 보정하면 사용자가 옮긴 스크롤을 덮어쓰므로 이전 값을 Context에 보관한다.
         let scroll_track_id =
-            egui::Id::new("tab_bar_active_scroll_track").with((info.pane_id, info.draft_pane));
+            egui::Id::unique("tab_bar_active_scroll_track").with((info.pane_id, info.draft_pane));
         let prev_track: Option<(usize, f32, usize)> = ctx.data(|d| d.get_temp(scroll_track_id));
         let active_changed = match prev_track {
             Some((active, _, _)) => active != info.active_tab,
@@ -206,7 +206,7 @@ pub fn draw_pane_tab_bars_view(
                             if !plus_clip.is_negative() && info.draft_pane.is_none() {
                                 let resp = ui.interact(
                                     plus_clip,
-                                    egui::Id::new(format!("tab_plus_{}", info.pane_id)),
+                                    egui::Id::unique(format!("tab_plus_{}", info.pane_id)),
                                     super::POINTER_CLICK,
                                 );
                                 if resp.hovered() {
@@ -325,7 +325,7 @@ pub fn draw_pane_tab_bars_view(
         );
         let overlay_painter = ctx.layer_painter(egui::LayerId::new(
             egui::Order::Tooltip,
-            egui::Id::new("tab_drag_overlay"),
+            egui::Id::unique("tab_drag_overlay"),
         ));
         overlay_painter.rect_filled(marker_rect, 0.0, th.accent_primary());
 

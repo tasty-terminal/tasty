@@ -265,7 +265,7 @@ fn draw_icon_item(
     let rect = icon_item_rect(th, row, item.unknown);
     let response = ui.interact(
         rect,
-        ui.id().with(("toolbar-icon-item", index)),
+        ui.scope_id().with(("toolbar-icon-item", index)),
         egui::Sense::CLICK,
     );
     let look = item.look.unwrap_or(if open {

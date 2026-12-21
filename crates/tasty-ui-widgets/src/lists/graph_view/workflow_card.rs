@@ -360,9 +360,9 @@ pub fn paint_workflow_card(
     let icon_side = theme.icon_glyph_size_sm.value() * zoom;
     let name_h = painter
         .ctx()
-        .fonts(|f| f.row_height(&name_font))
+        .fonts_mut(|f| f.row_height(&name_font))
         .max(icon_side);
-    let meta_h = painter.ctx().fonts(|f| f.row_height(&meta_font));
+    let meta_h = painter.ctx().fonts_mut(|f| f.row_height(&meta_font));
 
     // compact 티어는 이름 행만 남는다 — 좌하단 LOD 칩이 "상태는 줌인" 이라고 알린다.
     let total = if lod == Lod::Full {

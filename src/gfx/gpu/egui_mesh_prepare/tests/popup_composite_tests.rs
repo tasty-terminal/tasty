@@ -5,7 +5,7 @@ use crate::adapters::ui::popup::order_popup_layers;
 use crate::gfx::gpu::overlay_paint::overlay_shapes;
 use crate::plugin_bridge::popup_render::PopupMeshPaint;
 use crate::state::pointer::webview_overlay::{OverlayTarget, TargetKind};
-use egui::{Color32, Context, Id, LayerId, Order, Rect, pos2};
+use egui::{Color32, Id, LayerId, Order, Rect, pos2};
 use tasty_utils::local_path::LocalPathExt as _;
 
 fn band(left: f32, right: f32) -> Rect {
@@ -20,8 +20,8 @@ impl GpuState {
         reason = "the isolated native window runner is available on X11"
     )]
     pub(crate) fn verify_popup_stack_pixels(&mut self) {
-        let ctx = Context::default();
-        let layer = |id| LayerId::new(Order::Foreground, Id::new(id));
+        let ctx = tasty_egui_theme::new_context();
+        let layer = |id| LayerId::new(Order::Foreground, Id::unique(id));
         let [back, middle, front] = ["back", "mesh", "front"].map(layer);
         let screen = band(0.0, 80.0);
         let mesh_rect = band(16.0, 80.0);
@@ -39,7 +39,7 @@ impl GpuState {
             target(TargetKind::HostPopup, back),
         ];
         let mut page_shapes = Vec::new();
-        let output = ctx.run(
+        let mut output = ctx.run_pass(
             egui::RawInput {
                 screen_rect: Some(screen),
                 ..Default::default()
@@ -81,7 +81,12 @@ impl GpuState {
             1.0,
             1,
         );
-        for (id, image) in &output.textures_delta.set {
+        for (id, image) in output
+            .textures_delta
+            .set
+            .iter()
+            .flat_map(|(id, deltas)| deltas.iter().map(move |delta| (id, delta)))
+        {
             plugin
                 .renderer
                 .update_texture(&self.device, &self.queue, *id, image);
@@ -125,5 +130,6 @@ impl GpuState {
             };
             assert_eq!(pixels, expected, "{name}");
         }
+        output.textures_delta.clear();
     }
 }

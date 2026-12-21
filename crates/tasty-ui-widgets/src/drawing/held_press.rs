@@ -63,7 +63,7 @@ struct Watch {
 }
 
 fn watch_id() -> egui::Id {
-    egui::Id::new("pointer_press_watch")
+    egui::Id::unique("pointer_press_watch")
 }
 
 /// 이번 패스의 사건을 기록에 한 번만 더한다.
@@ -178,12 +178,14 @@ mod tests {
             events,
             ..Default::default()
         };
-        let _full_output = ctx.run(raw, |ctx| {
-            let key = egui::Id::new("press");
+        ctx.run_pass(raw, |ctx| {
+            let key = egui::Id::unique("press");
             let first = pointer_press(ctx, key, lost);
             assert_eq!(pointer_press(ctx, key, lost), first, "asked twice");
             press = Some(first);
-        });
+        })
+        .textures_delta
+        .clear();
         press.expect("the pass ran")
     }
 
@@ -207,7 +209,7 @@ mod tests {
                 ],
             ),
         ] {
-            let ctx = egui::Context::default();
+            let ctx = tasty_egui_theme::new_context();
             let at = |focused, lost, events| pass(&ctx, focused, lost, events);
             assert_eq!(at(true, false, vec![button(Primary, true)]), HELD, "{name}");
             assert_eq!(at(true, false, vec![]), HELD, "{name}");
@@ -248,7 +250,7 @@ mod tests {
                 NONE,
             ),
         ] {
-            let ctx = egui::Context::default();
+            let ctx = tasty_egui_theme::new_context();
             assert_eq!(
                 pass(&ctx, true, false, events.clone()),
                 expected,
@@ -261,7 +263,7 @@ mod tests {
     /// 왼쪽을 새로 누른 뒤에는 누르고 있는 것이다.
     #[test]
     fn another_button_does_not_revive_a_press_whose_release_was_lost() {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let at = |focused, events| pass(&ctx, focused, false, events);
         assert_eq!(at(true, vec![button(Primary, true)]), HELD);
         assert_eq!(at(false, vec![]), NONE);

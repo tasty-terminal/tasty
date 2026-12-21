@@ -123,6 +123,10 @@ impl HomeInUseScreen {
         let (Some(gpu), Some(window)) = (&mut self.gpu, &self.window) else {
             return;
         };
+        // 표면이 다음 시도를 기다리면 그리지 않는다. 그 시각에 `about_to_wait`가 깨운다.
+        if !gpu.surface_ready() {
+            return;
+        }
         let result = gpu.render_boot_error(window, &self.info, &mut self.toasts);
         if gpu.has_egui_copy() {
             let clipboard = self.clipboard.get_or_insert_with(|| {
@@ -135,10 +139,9 @@ impl HomeInUseScreen {
                 window.request_redraw();
             }
         }
-        match result {
-            Ok(true) => event_loop.exit(),
-            Ok(false) => {}
-            Err(e) => tracing::warn!("home-in-use screen render failed: {e}"),
+        // 표면을 얻지 못했으면 복구 상태가 다음 시도 시각과 기록을 정했다.
+        if result == Ok(true) {
+            event_loop.exit();
         }
     }
 }
@@ -169,10 +172,9 @@ impl ApplicationHandler<AppEvent> for HomeInUseScreen {
         self.window = Some(window.clone());
         // 첫 프레임을 그린 뒤 표시한다. 렌더에 실패해도 창은 보인다.
         self.render(event_loop);
-        #[cfg(debug_assertions)]
-        crate::boot::debug_background::show_boot_window(&window);
-        #[cfg(not(debug_assertions))]
-        window.set_visible(true);
+        if let Some(gpu) = &mut self.gpu {
+            gpu.show_first_window(&window);
+        }
     }
 
     fn window_event(
@@ -223,8 +225,8 @@ impl ApplicationHandler<AppEvent> for HomeInUseScreen {
         }
     }
 
-    /// Draws a delayed repaint once due and keeps the Wayland selection's queue running, then
-    /// sleeps until the next of the two.
+    /// Draws a delayed repaint once due, keeps the Wayland selection's queue running and wakes
+    /// for the surface's next recovery attempt, then sleeps until the next of the three.
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         let sending = self
             .clipboard
@@ -238,10 +240,14 @@ impl ApplicationHandler<AppEvent> for HomeInUseScreen {
             }
         }
         let poll_at = sending.then(|| now + crate::app::ticks::timers::PENDING_MENU_POLL_INTERVAL);
-        let wake = match (self.repaint_at, poll_at) {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            (a, b) => a.or(b),
-        };
+        let surface_at = self
+            .gpu
+            .as_mut()
+            .and_then(|gpu| gpu.drive_surface_wake(now));
+        let wake = [self.repaint_at, poll_at, surface_at]
+            .into_iter()
+            .flatten()
+            .min();
         event_loop.set_control_flow(match wake {
             Some(at) => winit::event_loop::ControlFlow::WaitUntil(at),
             None => winit::event_loop::ControlFlow::Wait,

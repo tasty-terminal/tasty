@@ -81,6 +81,8 @@ fn wheel(unit: MouseWheelUnit, dy: f32, modifiers: Modifiers) -> Event {
         unit,
         delta: vec2(0.0, dy),
         modifiers,
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Unknown,
     }
 }
 
@@ -100,26 +102,32 @@ fn frame(
     let raw = RawInput {
         screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1200.0, 800.0))),
         focused: true,
-        modifiers,
-        events: all,
+        events: {
+            let mut with_modifiers = vec![egui::Event::ModifiersChanged(modifiers)];
+            with_modifiers.extend(all);
+            with_modifiers
+        },
         ..Default::default()
     };
-    let out = ctx.run(raw, |c| {
-        egui::CentralPanel::default()
-            .frame(egui::Frame::NONE)
-            .show(c, |ui| {
-                let target = WorkflowTarget {
-                    workflow_id: &mut workflow_id,
-                    direction: &mut direction,
-                };
-                draw_workflow_graph(
-                    ui,
-                    target,
-                    view,
-                    WorkflowChrome::Surface { bed_focused: true },
-                );
-            });
+    let mut out = ctx.run_pass(raw, |c| {
+        c.root_ui(|root_ui| {
+            egui::CentralPanel::default()
+                .frame(egui::Frame::NONE)
+                .show(root_ui, |ui| {
+                    let target = WorkflowTarget {
+                        workflow_id: &mut workflow_id,
+                        direction: &mut direction,
+                    };
+                    draw_workflow_graph(
+                        ui,
+                        target,
+                        view,
+                        WorkflowChrome::Surface { bed_focused: true },
+                    );
+                })
+        });
     });
+    out.textures_delta.clear();
     let texts: Vec<(String, Rect)> = out
         .shapes
         .iter()
@@ -179,7 +187,7 @@ fn mac_cmd() -> Modifiers {
 #[test]
 fn a_cmd_wheel_notch_on_macos_zooms_one_step() {
     crate::i18n::init("en");
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut view = two_node_view();
     let (at, start) = settled(&ctx, &mut view);
     let zoomed = frame(
@@ -204,7 +212,7 @@ fn a_cmd_wheel_notch_on_macos_zooms_one_step() {
 #[test]
 fn one_ctrl_wheel_notch_zooms_one_step_about_the_pointer() {
     crate::i18n::init("en");
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut view = two_node_view();
     let (at, start) = settled(&ctx, &mut view);
     let k = 1.0 + GRAPH_ZOOM_STEP;
@@ -276,10 +284,10 @@ fn one_ctrl_wheel_notch_zooms_one_step_about_the_pointer() {
 #[test]
 fn a_high_resolution_wheel_zooms_once_per_accumulated_notch() {
     crate::i18n::init("en");
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut view = two_node_view();
     let (at, start) = settled(&ctx, &mut view);
-    let notch = ctx.options(|o| o.line_scroll_speed);
+    let notch = ctx.options(|o| o.input_options.line_scroll_speed);
 
     for i in 0..3 {
         let seen = frame(
@@ -311,7 +319,7 @@ fn a_high_resolution_wheel_zooms_once_per_accumulated_notch() {
 #[test]
 fn ctrl_wheel_at_the_zoom_limit_leaves_the_graph_still() {
     crate::i18n::init("en");
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut view = two_node_view();
     let (at, _) = settled(&ctx, &mut view);
     view.canvas.zoom = GRAPH_ZOOM_MAX;
@@ -332,7 +340,7 @@ fn ctrl_wheel_at_the_zoom_limit_leaves_the_graph_still() {
 #[test]
 fn ctrl_wheel_over_the_open_node_detail_does_not_zoom() {
     crate::i18n::init("en");
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut view = two_node_view();
     view.canvas.selected = Some(NAMES[1].to_string());
     let (_, start) = settled(&ctx, &mut view);

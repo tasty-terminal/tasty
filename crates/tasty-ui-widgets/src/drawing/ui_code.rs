@@ -159,43 +159,70 @@ pub fn ui_code_rects(theme: &Theme, galley: &egui::Galley) -> Vec<egui::Rect> {
     galley
         .rows
         .iter()
-        .flat_map(|row| row_code_rects(galley, row, pad))
+        .zip(glyph_sections(galley))
+        .flat_map(|(row, ids)| row_code_rects(galley, row, &ids, pad))
         .collect()
 }
 
-/// 줄 하나의 code run 채움 사각형.
+/// 줄마다 글리프의 구간 번호(`job.sections` 인덱스). egui는 배치가 끝난 글리프에 구간 번호를 남기지 않으므로
+/// 글자 순서로 찾는다. 말줄임 글자는 그 앞 글자 뒤에 오는 글자의 구간으로 본다.
+pub(crate) fn glyph_sections(galley: &egui::Galley) -> Vec<Vec<usize>> {
+    let sections = &galley.job.sections;
+    let mut chars = galley.job.text.char_indices().map(|(at, _)| at);
+    let mut current = 0;
+    let mut out = Vec::with_capacity(galley.rows.len());
+    for row in &galley.rows {
+        let mut ids = Vec::with_capacity(row.glyphs.len());
+        for _ in &row.glyphs {
+            if let Some(at) = chars.next() {
+                while current + 1 < sections.len() && at >= sections[current].byte_range.end.0 {
+                    current += 1;
+                }
+            }
+            ids.push(current);
+        }
+        if row.ends_with_newline {
+            chars.next();
+        }
+        out.push(ids);
+    }
+    out
+}
+
+/// 줄 하나의 code run 채움 사각형. `sections`는 이 줄 글리프의 구간 번호다.
 fn row_code_rects(
     galley: &egui::Galley,
-    row: &egui::epaint::text::Row,
+    row: &egui::epaint::text::PlacedRow,
+    sections: &[usize],
     pad: f32,
 ) -> Vec<egui::Rect> {
-    let is_code = |section: u32| {
+    let is_code = |section: usize| {
         galley
             .job
             .sections
-            .get(section as usize)
+            .get(section)
             .is_some_and(|s| s.format.font_id.family == ui_code_font())
     };
+    let left = row.pos.x;
     let mut rects = Vec::new();
-    let mut run: Option<(u32, f32, f32)> = None;
-    for glyph in &row.glyphs {
-        let code = is_code(glyph.section_index);
-        match (&mut run, code) {
-            (Some((section, _, max_x)), true) if *section == glyph.section_index => {
-                *max_x = glyph.max_x();
+    let mut run: Option<(usize, f32, f32)> = None;
+    for (glyph, &id) in row.glyphs.iter().zip(sections) {
+        match (&mut run, is_code(id)) {
+            (Some((section, _, max_x)), true) if *section == id => {
+                *max_x = left + glyph.max_x();
             }
-            _ => {
+            (_, code) => {
                 if let Some((_, min_x, max_x)) = run.take() {
-                    rects.push(code_rect(row.rect, min_x, max_x, pad));
+                    rects.push(code_rect(row.rect(), min_x, max_x, pad));
                 }
                 if code {
-                    run = Some((glyph.section_index, glyph.pos.x, glyph.max_x()));
+                    run = Some((id, left + glyph.pos.x, left + glyph.max_x()));
                 }
             }
         }
     }
     if let Some((_, min_x, max_x)) = run {
-        rects.push(code_rect(row.rect, min_x, max_x, pad));
+        rects.push(code_rect(row.rect(), min_x, max_x, pad));
     }
     rects
 }
@@ -203,15 +230,17 @@ fn row_code_rects(
 /// 줄의 보이는 가로 범위. 줄 끝의 공백은 빼고 code run 채움은 넣는다.
 fn row_visible_x(
     galley: &egui::Galley,
-    row: &egui::epaint::text::Row,
+    row: &egui::epaint::text::PlacedRow,
+    sections: &[usize],
     pad: f32,
 ) -> Option<(f32, f32)> {
+    let left = row.pos.x;
     let glyphs = row
         .glyphs
         .iter()
         .filter(|g| !g.chr.is_whitespace())
-        .map(|g| (g.pos.x, g.max_x()));
-    let fills = row_code_rects(galley, row, pad)
+        .map(|g| (left + g.pos.x, left + g.max_x()));
+    let fills = row_code_rects(galley, row, sections, pad)
         .into_iter()
         .map(|r| (r.min.x, r.max.x));
     glyphs
@@ -228,7 +257,8 @@ pub fn center_ui_copy_rows(theme: &Theme, galley: &egui::Galley) -> egui::Galley
     let extents: Vec<_> = galley
         .rows
         .iter()
-        .map(|row| row_visible_x(galley, row, pad))
+        .zip(glyph_sections(galley))
+        .map(|(row, ids)| row_visible_x(galley, row, &ids, pad))
         .collect();
     let width = extents
         .iter()
@@ -239,19 +269,13 @@ pub fn center_ui_copy_rows(theme: &Theme, galley: &egui::Galley) -> egui::Galley
     for (row, extent) in out.rows.iter_mut().zip(extents) {
         let Some((min, max)) = extent else { continue };
         let dx = ((width - (max - min)) / 2.0 - min).round_to_pixels(ppp);
-        let delta = egui::vec2(dx, 0.0);
-        for glyph in &mut row.glyphs {
-            glyph.pos.x += dx;
-        }
-        row.rect = row.rect.translate(delta);
-        row.visuals.mesh.translate(delta);
-        row.visuals.mesh_bounds = row.visuals.mesh_bounds.translate(delta);
+        row.pos.x += dx;
     }
     out.rect = egui::Rect::from_x_y_ranges(0.0..=width, galley.rect.y_range());
     out.mesh_bounds = out
         .rows
         .iter()
-        .map(|r| r.visuals.mesh_bounds)
+        .map(|r| r.visuals.mesh_bounds.translate(r.pos.to_vec2()))
         .fold(egui::Rect::NOTHING, |a, b| a.union(b));
     out
 }
@@ -308,7 +332,7 @@ pub fn ui_copy_in(
     color: egui::Color32,
 ) -> egui::Response {
     let job = ui_copy_job(theme, text, size, color, ui.available_width());
-    let galley = ui.fonts(|f| f.layout_job(job));
+    let galley = ui.fonts_mut(|f| f.layout_job(job));
     let (rect, response) =
         ui.allocate_exact_size(ui_copy_size(theme, &galley), egui::Sense::hover());
     if ui.is_rect_visible(rect) {
@@ -350,9 +374,9 @@ mod tests {
         wraps: &[f32],
         mut f: impl FnMut(f32, &egui::Galley),
     ) {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         // 출력은 쓰지 않는다. 측정은 `f` 안에서 끝난다.
-        drop(ctx.run(Default::default(), |ctx| {
+        ctx.run_pass(Default::default(), |ctx| {
             for &wrap in wraps {
                 let job = ui_copy_job(
                     theme,
@@ -361,10 +385,12 @@ mod tests {
                     egui::Color32::WHITE,
                     wrap,
                 );
-                let galley = ctx.fonts(|fonts| fonts.layout_job(job));
+                let galley = ctx.fonts_mut(|fonts| fonts.layout_job(job));
                 f(wrap, &galley);
             }
-        }));
+        })
+        .textures_delta
+        .clear();
     }
 
     #[test]
@@ -379,22 +405,33 @@ mod tests {
                 let rects = ui_code_rects(&theme, galley);
                 assert_eq!(rects.len(), 1);
                 let row = &galley.rows[0];
-                let code: Vec<_> = row.glyphs.iter().filter(|g| g.section_index == 1).collect();
+                let ids = glyph_sections(galley).remove(0);
+                let code: Vec<_> = row
+                    .glyphs
+                    .iter()
+                    .zip(&ids)
+                    .filter(|(_, id)| **id == 1)
+                    .map(|(g, _)| g)
+                    .collect();
                 let first = code.first().expect("code glyphs");
                 let last = code.last().expect("code glyphs");
                 assert_eq!(rects[0].min.x, first.pos.x - pad);
                 assert_eq!(rects[0].max.x, last.max_x() + pad);
-                assert_eq!(rects[0].height(), row.rect.height());
+                assert_eq!(rects[0].height(), row.rect().height());
                 // 앞뒤 문장 글자는 채움 밖에 있다. egui 가 글자 커서를 픽셀에 맞춰 반올림하므로 반 픽셀을 허용한다.
                 let before = row
                     .glyphs
                     .iter()
-                    .rfind(|g| g.section_index == 0)
+                    .zip(&ids)
+                    .rfind(|(_, id)| **id == 0)
+                    .map(|(g, _)| g)
                     .expect("text");
                 let after = row
                     .glyphs
                     .iter()
-                    .find(|g| g.section_index == 2)
+                    .zip(&ids)
+                    .find(|(_, id)| **id == 2)
+                    .map(|(g, _)| g)
                     .expect("text");
                 assert!(before.max_x() <= rects[0].min.x + 0.5);
                 assert!(after.pos.x >= rects[0].max.x - 0.5);
@@ -420,7 +457,8 @@ mod tests {
             let rows_with_code = galley
                 .rows
                 .iter()
-                .filter(|r| r.glyphs.iter().any(|g| g.section_index == 1))
+                .zip(glyph_sections(galley))
+                .filter(|(_, ids)| ids.contains(&1))
                 .count();
             assert_eq!(rows_with_code, 1, "the run broke at wrap width {wrap}");
         });
@@ -432,11 +470,10 @@ mod tests {
         let mut wraps = Vec::new();
         let candidates: Vec<f32> = (40..200).map(|i| 2.0 * i as f32).collect();
         with_layouts(theme, text, &candidates, |wrap, galley| {
-            let starts_a_row = galley
-                .rows
+            let starts_a_row = glyph_sections(galley)
                 .iter()
                 .skip(1)
-                .any(|r| r.glyphs.first().is_some_and(|g| g.section_index == 1));
+                .any(|ids| ids.first() == Some(&1));
             if starts_a_row {
                 wraps.push(wrap);
             }
@@ -455,7 +492,8 @@ mod tests {
             let row = galley.rows.last().expect("rows");
             let first = row.glyphs.first().expect("glyphs");
             assert_eq!(first.pos.x, 0.0, "run text left the column at {wrap}");
-            let fill = row_code_rects(galley, row, pad)[0];
+            let ids = glyph_sections(galley).pop().expect("rows");
+            let fill = row_code_rects(galley, row, &ids, pad)[0];
             assert_eq!(fill.min.x, -pad, "fill did not extend outward at {wrap}");
         });
     }
@@ -478,8 +516,8 @@ mod tests {
                 if centred.rows.len() > 1 {
                     multi_row += 1;
                 }
-                for row in &centred.rows {
-                    let Some((min, max)) = row_visible_x(&centred, row, pad) else {
+                for (row, ids) in centred.rows.iter().zip(glyph_sections(&centred)) {
+                    let Some((min, max)) = row_visible_x(&centred, row, &ids, pad) else {
                         continue;
                     };
                     let mid = (min + max) / 2.0;

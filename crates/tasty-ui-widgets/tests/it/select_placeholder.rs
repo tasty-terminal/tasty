@@ -13,35 +13,39 @@ fn theme() -> Theme {
 
 /// 트리거에 칠해진 글자들의 색.
 fn text_colors(theme: &Theme, selected: Option<usize>) -> Vec<egui::Color32> {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     // 측정이 끝난 두 번째 프레임을 읽고 페이드를 꺼 실제 토큰 색과 비교한다.
     let mut out = None;
     for _ in 0..2 {
-        out = Some(ctx.run(
-            RawInput {
-                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(600.0, 200.0))),
-                focused: true,
-                ..Default::default()
-            },
-            |c| {
-                egui::Area::new(egui::Id::new("host"))
-                    .fixed_pos(pos2(10.0, 10.0))
-                    .fade_in(false)
-                    .show(c, |ui| {
-                        let mut sel = selected;
-                        select_or_placeholder(
-                            ui,
-                            theme,
-                            "t",
-                            &mut sel,
-                            &["Ctrl", "Alt"],
-                            "Select a modifier",
-                            160.0,
-                            true,
-                        );
-                    });
-            },
-        ));
+        out = Some({
+            let mut output = ctx.run_pass(
+                RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(600.0, 200.0))),
+                    focused: true,
+                    ..Default::default()
+                },
+                |c| {
+                    egui::Area::new(egui::Id::unique("host"))
+                        .fixed_pos(pos2(10.0, 10.0))
+                        .fade_in(false)
+                        .show(c, |ui| {
+                            let mut sel = selected;
+                            select_or_placeholder(
+                                ui,
+                                theme,
+                                "t",
+                                &mut sel,
+                                &["Ctrl", "Alt"],
+                                "Select a modifier",
+                                160.0,
+                                true,
+                            );
+                        });
+                },
+            );
+            output.textures_delta.clear();
+            output
+        });
     }
     let out = out.expect("두 프레임을 돌렸다");
     out.shapes
@@ -82,25 +86,25 @@ fn a_chosen_select_paints_the_value_tone() {
 
 /// 목록을 연 채로 그린 프레임의 도형.
 fn open_frame(theme: &Theme, selected: Option<usize>) -> Vec<egui::epaint::ClippedShape> {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     // 팝업 페이드를 꺼 실제 토큰 색과 비교한다.
-    ctx.style_mut(|s| s.animation_time = 0.0);
+    ctx.global_style_mut(|s| s.animation_time = 0.0);
     let mut out = Vec::new();
     for pass in 0..3 {
-        let frame = ctx.run(
+        let mut frame = ctx.run_pass(
             RawInput {
                 screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(600.0, 400.0))),
                 focused: true,
                 ..Default::default()
             },
             |c| {
-                egui::Area::new(egui::Id::new("host"))
+                egui::Area::new(egui::Id::unique("host"))
                     .fixed_pos(pos2(10.0, 10.0))
                     .fade_in(false)
                     .show(c, |ui| {
                         if pass == 0 {
                             let id = ui.make_persistent_id(("tasty_select", "t"));
-                            ui.memory_mut(|m| m.open_popup(id));
+                            egui::Popup::open_id(ui.ctx(), id);
                         }
                         let mut sel = selected;
                         select_or_placeholder(
@@ -116,6 +120,7 @@ fn open_frame(theme: &Theme, selected: Option<usize>) -> Vec<egui::epaint::Clipp
                     });
             },
         );
+        frame.textures_delta.clear();
         out = frame.shapes;
     }
     out

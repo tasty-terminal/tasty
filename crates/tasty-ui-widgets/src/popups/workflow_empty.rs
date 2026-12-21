@@ -32,13 +32,13 @@ pub fn paint_workflow_empty(
     let side = WORKFLOW_EMPTY_ICON_SIZE.value();
     let gap = theme.spacing_sm.value();
     let title_font = egui::FontId::proportional(theme.font_size_body.value());
-    let title_h = ui.fonts(|f| f.row_height(&title_font));
+    let title_h = ui.fonts_mut(|f| f.row_height(&title_font));
     let measure = theme
         .measure_sm
         .value()
         .min(rect.width() - theme.spacing_xl.value() * 2.0)
         .max(theme.spacing_xl.value());
-    let body = ui.fonts(|f| {
+    let body = ui.fonts_mut(|f| {
         f.layout_job(ui_copy_job(
             theme,
             view.hint,
@@ -82,7 +82,7 @@ mod tests {
     use super::*;
 
     fn glyph_tint(theme: &Theme) -> egui::Color32 {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         egui_extras::install_image_loaders(&ctx);
         let view = WorkflowEmptyView {
             icon: tasty_icons::GIT_TREE,
@@ -91,11 +91,14 @@ mod tests {
         };
         let mut tint = None;
         for _ in 0..3 {
-            let out = ctx.run(egui::RawInput::default(), |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
-                    paint_workflow_empty(ui, theme, ui.max_rect(), &view);
+            let mut out = ctx.run_pass(egui::RawInput::default(), |ctx| {
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| {
+                        paint_workflow_empty(ui, theme, ui.max_rect(), &view);
+                    })
                 });
             });
+            out.textures_delta.clear();
             tint = out.shapes.iter().find_map(|clipped| match &clipped.shape {
                 egui::Shape::Mesh(mesh) => mesh.vertices.first().map(|v| v.color),
                 egui::Shape::Rect(rect) if rect.brush.is_some() => Some(rect.fill),

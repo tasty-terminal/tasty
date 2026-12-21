@@ -197,8 +197,8 @@ mod tests {
     /// `frame`을 `look`으로 고정해 한 패스 그린다.
     fn paint(theme: &Theme, look: FocusLook, frame: Frame) -> Painted {
         REMOTE_STRIP.with(|s| s.set(None));
-        let ctx = egui::Context::default();
-        let out = ctx.run(
+        let ctx = tasty_egui_theme::new_context();
+        let mut out = ctx.run_pass(
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
@@ -207,10 +207,13 @@ mod tests {
                 ..Default::default()
             },
             |c| {
-                egui::CentralPanel::default()
-                    .show(c, |ui| showing(ui, look, |ui| frame(ui, theme)));
+                c.root_ui(|root_ui| {
+                    egui::CentralPanel::default()
+                        .show(root_ui, |ui| showing(ui, look, |ui| frame(ui, theme)))
+                });
             },
         );
+        out.textures_delta.clear();
         let mut rings = Vec::new();
         let mut underline = None;
         for s in &out.shapes {

@@ -11,13 +11,16 @@ fn painted(v: Variant) -> Vec<String> {
 /// `draw` 를 그리고 칠한 글자를 모은다.
 fn painted_with(draw: impl Fn(&mut egui::Ui, &tasty_type_appearance::theme::Theme)) -> Vec<String> {
     let theme = crate::host_shell::latte_theme();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut texts = Vec::new();
     // 첫 프레임은 폰트가 확정되지 않아 galley 가 비는 경우가 있어 두 번 돈다.
     for _ in 0..2 {
-        let full = ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| draw(ui, &theme));
+        let mut full = ctx.run_pass(egui::RawInput::default(), |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| draw(ui, &theme))
+            });
         });
+        full.textures_delta.clear();
         texts.clear();
         for clipped in &full.shapes {
             collect(&clipped.shape, &mut texts);
@@ -154,11 +157,15 @@ fn each_remote_state_card_draws_the_app_body_of_its_state() {
 fn up_and_refresh_clickable(v: Variant) -> (bool, bool) {
     let theme = crate::host_shell::latte_theme();
     let side = tasty_ui_widgets::ControlSize::Sm.height(&theme);
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     for _ in 0..2 {
-        drop(ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| card(ui, &theme, v));
-        }));
+        ctx.run_pass(egui::RawInput::default(), |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| card(ui, &theme, v))
+            });
+        })
+        .textures_delta
+        .clear();
     }
     let mut squares: Vec<(egui::Rect, bool)> = ctx.viewport(|vp| {
         vp.prev_pass

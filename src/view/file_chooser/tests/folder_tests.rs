@@ -122,23 +122,27 @@ fn frame_with(
         }],
         ..Default::default()
     };
-    drop(ctx.run(input, |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| {
-            // 관리자 없이 그리므로 키 주인 통로는 시험이 정한다. Esc 취소는 관리자 중앙 단계 몫이라 여기서 생기지 않는다.
-            let mut keys = crate::adapters::ui::popup::key_input::keys::PopupKeys::new(
-                ctx,
-                true,
-                crate::adapters::ui::popup::PopupKeyboard::Text,
-                &crate::adapters::ui::input::edit_key::EditBindings::default(),
-            )
-            .with_window_route(true);
-            ch.draw(ui, &crate::theme::theme(), &mut keys);
+    ctx.run_pass(input, |ctx| {
+        ctx.root_ui(|root_ui| {
+            egui::CentralPanel::default().show(root_ui, |ui| {
+                // 관리자 없이 그리므로 키 주인 통로는 시험이 정한다. Esc 취소는 관리자 중앙 단계 몫이라 여기서 생기지 않는다.
+                let mut keys = crate::adapters::ui::popup::key_input::keys::PopupKeys::new(
+                    ctx,
+                    true,
+                    crate::adapters::ui::popup::PopupKeyboard::Text,
+                    &crate::adapters::ui::input::edit_key::EditBindings::default(),
+                )
+                .with_window_route(true);
+                ch.draw(ui, &crate::theme::theme(), &mut keys);
+            })
         });
-    }));
+    })
+    .textures_delta
+    .clear();
 }
 #[test]
 fn folder_keyboard_skips_files_and_enter_confirms_while_right_enters() {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut ch = loaded(FileChooserMode::Folder);
     frame(&mut ch, &ctx, egui::Key::ArrowDown);
     frame(&mut ch, &ctx, egui::Key::ArrowDown);
@@ -167,9 +171,9 @@ fn folder_keyboard_skips_files_and_enter_confirms_while_right_enters() {
 /// T-9b-5: Given egui 드롭다운이 열린 별도 창 폴더 선택, When Alt+↑ 를 누르면, Then 상위 폴더로 가지 않는다.
 #[test]
 fn alt_up_with_a_dropdown_open_does_nothing() {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut ch = loaded(FileChooserMode::Folder);
-    ctx.memory_mut(|m| m.open_popup(egui::Id::new("folder-test-dropdown")));
+    egui::Popup::open_id(&ctx, egui::Id::unique("folder-test-dropdown"));
     frame_with(&mut ch, &ctx, egui::Key::ArrowUp, egui::Modifiers::ALT);
     assert_eq!(
         ch.session.as_ref().unwrap().current_dir,
@@ -212,7 +216,7 @@ fn reclicking_the_selected_folder_leaves_keys_as_with_no_selection() {
             vec!["sub2".to_string()],
         ),
     ] {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut ch = two_folders();
         frame(&mut ch, &ctx, egui::Key::ArrowDown);
         frame(&mut ch, &ctx, egui::Key::ArrowDown);

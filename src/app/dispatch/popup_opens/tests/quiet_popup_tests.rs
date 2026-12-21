@@ -401,7 +401,7 @@ fn a_collapsed_popup_cuts_its_hole_only_in_frames_that_paint_it() {
         surface_owners: Vec::new(),
         tab_content_rects: Vec::new(),
     };
-    let ctx = Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let seen: Vec<(bool, bool)> = (0..3)
         .map(|_| {
             let output = frame_on(
@@ -466,17 +466,20 @@ fn a_collapsed_popup_owns_the_pointer_only_inside_its_scope() {
                 ],
                 ..Default::default()
             };
-            let _full_output = Context::default().run(input, |ctx| {
-                crate::plugin_bridge::popup_render::draw_plugin_popups(
-                    ctx,
-                    &mut state,
-                    &session.borrow_mut().read(),
-                    Some(crate::app::plugins::plugin_display::PluginDisplay::new(
-                        &mgr,
-                    )),
-                    Some(&layout),
-                );
-            });
+            tasty_egui_theme::new_context()
+                .run_pass(input, |ctx| {
+                    crate::plugin_bridge::popup_render::draw_plugin_popups(
+                        ctx,
+                        &mut state,
+                        &session.borrow_mut().read(),
+                        Some(crate::app::plugins::plugin_display::PluginDisplay::new(
+                            &mgr,
+                        )),
+                        Some(&layout),
+                    );
+                })
+                .textures_delta
+                .clear();
             let owned = state.popup_owns_point(at);
             (owned, state.plugin_popup_focus_bumps.contains(&id))
         };
@@ -597,17 +600,20 @@ fn a_collapsed_popup_with_nothing_to_show_owns_no_pointer() {
                 ],
                 ..Default::default()
             };
-            let _full_output = Context::default().run(input, |ctx| {
-                crate::plugin_bridge::popup_render::draw_plugin_popups(
-                    ctx,
-                    &mut state,
-                    &session.borrow_mut().read(),
-                    Some(crate::app::plugins::plugin_display::PluginDisplay::new(
-                        &mgr,
-                    )),
-                    Some(&layout),
-                );
-            });
+            tasty_egui_theme::new_context()
+                .run_pass(input, |ctx| {
+                    crate::plugin_bridge::popup_render::draw_plugin_popups(
+                        ctx,
+                        &mut state,
+                        &session.borrow_mut().read(),
+                        Some(crate::app::plugins::plugin_display::PluginDisplay::new(
+                            &mgr,
+                        )),
+                        Some(&layout),
+                    );
+                })
+                .textures_delta
+                .clear();
             assert!(!state.popup_owns_point(at), "{case}");
             assert!(state.plugin_popup_focus_bumps.is_empty(), "{case}");
             assert!(state.plugin_popup_closes.is_empty(), "{case}");

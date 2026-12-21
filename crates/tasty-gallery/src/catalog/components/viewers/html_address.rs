@@ -195,7 +195,7 @@ pub fn draw_placement(ui: &mut egui::Ui, theme: &Theme) {
 }
 
 pub fn draw_live(ui: &mut egui::Ui, theme: &Theme) {
-    let id = ui.id().with("live_html_address");
+    let id = ui.scope_id().with("live_html_address");
     let mut state = ui
         .ctx()
         .data_mut(|d| d.get_temp::<HtmlAddressState>(id).unwrap_or_default());
@@ -288,7 +288,14 @@ fn tile(
         egui::FontId::proportional(theme.font_size_body.value()),
         theme.text_primary().to_egui(),
     );
-    let out = html_address_bar(&mut child, theme, ui.id().with(id), width, state, view);
+    let out = html_address_bar(
+        &mut child,
+        theme,
+        ui.scope_id().with(id),
+        width,
+        state,
+        view,
+    );
     let page_rect = rect.with_min_y(out.rect.bottom());
     page_placeholder(&mut child, theme, page_rect, page, view.address);
     if banners > 0 {
@@ -422,7 +429,7 @@ fn band_surface_with(
     let out = html_address_bar(
         &mut child,
         theme,
-        ui.id().with(id),
+        ui.scope_id().with(id),
         width,
         &mut state,
         &view,

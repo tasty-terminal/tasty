@@ -72,7 +72,7 @@ pub fn draw_macos_permissions_tab(ui: &mut egui::Ui) {
         ui,
         &th,
         &MacPermissionsView {
-            id_salt: egui::Id::new("settings_macos_permissions"),
+            id_salt: egui::Id::unique("settings_macos_permissions"),
             rows: &rows,
             detection_note: t("settings.macos_permissions.detection_note"),
             request_label: t("settings.macos_permissions.request_all"),

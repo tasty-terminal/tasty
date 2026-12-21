@@ -46,27 +46,31 @@ fn frame(ctx: &egui::Context, store: &mut PresetDrafts, calls: &[(&str, bool)]) 
     let mut toasts = ToastManager::new();
     let mut surface_cfg = None;
     let mut selected = None;
-    drop(ctx.run(egui::RawInput::default(), |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| {
-            let rect = ui.max_rect();
-            for &(name, editing) in calls {
-                draw_preview(
-                    ui,
-                    store,
-                    &theme,
-                    PresetKind::Workspace,
-                    name,
-                    rect,
-                    editing,
-                    &mut selected,
-                    &mut surface_cfg,
-                    &mut toasts,
-                    &catalog,
-                    &kb,
-                );
-            }
+    ctx.run_pass(egui::RawInput::default(), |ctx| {
+        ctx.root_ui(|root_ui| {
+            egui::CentralPanel::default().show(root_ui, |ui| {
+                let rect = ui.max_rect();
+                for &(name, editing) in calls {
+                    draw_preview(
+                        ui,
+                        store,
+                        &theme,
+                        PresetKind::Workspace,
+                        name,
+                        rect,
+                        editing,
+                        &mut selected,
+                        &mut surface_cfg,
+                        &mut toasts,
+                        &catalog,
+                        &kb,
+                    );
+                }
+            })
         });
-    }));
+    })
+    .textures_delta
+    .clear();
 }
 
 fn cached(ctx: &egui::Context, name: &str) -> Option<DemoCache> {
@@ -86,7 +90,7 @@ fn editing_dev() -> (tempfile::TempDir, PresetDrafts, egui::Context) {
     let mut store = PresetDrafts::default();
     store.queue_workspace(ws("dev", 1)).expect("seed dev");
     store.queue_workspace(ws("ops", 2)).expect("seed ops");
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     frame(&ctx, &mut store, &[("dev", true)]);
     let mut cache = cached(&ctx, "dev").expect("cache");
     cache.layout = DemoLayout::from_workspace(&ws("dev", 3), &KindCatalog::default());

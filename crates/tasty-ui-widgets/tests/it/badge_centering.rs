@@ -25,8 +25,8 @@ fn theme(zoom: f32) -> Theme {
 fn context(pixels_per_point: f32) -> (egui::Context, Vec<u8>) {
     let fonts = tasty_egui_theme::app_fonts::app_font_definitions("en", None).fonts;
     let mono = &fonts.families[&egui::FontFamily::Monospace][0];
-    let face = fonts.font_data[mono].font.to_vec();
-    let ctx = egui::Context::default();
+    let face = fonts.font_data[mono].font.as_ref().as_ref().to_vec();
+    let ctx = tasty_egui_theme::new_context();
     ctx.set_fonts(fonts);
     ctx.set_pixels_per_point(pixels_per_point);
     (ctx, face)
@@ -47,15 +47,16 @@ fn painted(
             )),
             ..Default::default()
         };
-        let output = ctx.run(input, |ctx| {
+        let mut output = ctx.run_pass(input, |ctx| {
             let area = egui::Rect::from_min_size(start, egui::vec2(500.0, 200.0));
             let mut ui = egui::Ui::new(
                 ctx.clone(),
-                egui::Id::new("badge"),
+                egui::Id::unique("badge"),
                 egui::UiBuilder::new().max_rect(area),
             );
             draw(&mut ui);
         });
+        output.textures_delta.clear();
         shapes = output.shapes.into_iter().map(|s| s.shape).collect();
     }
     shapes
@@ -89,6 +90,7 @@ fn tessellated(ctx: &egui::Context, shape: &egui::Shape) -> egui::Rect {
         vec![egui::epaint::ClippedShape {
             clip_rect: egui::Rect::EVERYTHING,
             shape: shape.clone(),
+            transform_after_tessellation: Default::default(),
         }],
         ppp,
     ) {

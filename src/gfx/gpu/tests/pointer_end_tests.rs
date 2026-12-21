@@ -4,7 +4,7 @@ use crate::adapters::ui::popup::{PopupManager, key_input::frame_keys::InputCuts}
 
 /// 위젯이 입력을 받는 화면. `Area`의 첫 패스는 크기만 재고, 누름은 앞 패스의 위젯 자리로 판정하므로 먼저 두 번 그린다.
 fn ready() -> egui::Context {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     pass(&ctx, vec![]);
     pass(&ctx, vec![]);
     ctx
@@ -29,8 +29,8 @@ fn pass(ctx: &egui::Context, events: Vec<egui::Event>) -> (Seen, egui::CursorIco
         ..Default::default()
     };
     let mut seen = Seen::default();
-    let output = ctx.run(raw, |ctx| {
-        egui::Area::new(egui::Id::new("end_pointer"))
+    let mut output = ctx.run_pass(raw, |ctx| {
+        egui::Area::new(egui::Id::unique("end_pointer"))
             .fixed_pos(egui::pos2(20.0, 20.0))
             .show(ctx, |ui| {
                 let (_, r) =
@@ -43,6 +43,7 @@ fn pass(ctx: &egui::Context, events: Vec<egui::Event>) -> (Seen, egui::CursorIco
                 };
             });
     });
+    output.textures_delta.clear();
     (seen, output.platform_output.cursor_icon)
 }
 
@@ -207,7 +208,7 @@ fn clicks_at(ctx: &egui::Context, time: f64, events: Vec<egui::Event>) -> u32 {
         ..Default::default()
     };
     let mut clicks = 0;
-    let _output = ctx.run(raw, |ctx| {
+    ctx.run_pass(raw, |ctx| {
         clicks = ctx.input(|i| {
             use egui::PointerButton::{Primary, Secondary};
             if i.pointer.button_triple_clicked(Primary) {
@@ -218,7 +219,9 @@ fn clicks_at(ctx: &egui::Context, time: f64, events: Vec<egui::Event>) -> u32 {
                 u32::from(i.pointer.button_clicked(Primary) || i.pointer.button_clicked(Secondary))
             }
         });
-    });
+    })
+    .textures_delta
+    .clear();
     clicks
 }
 
@@ -228,7 +231,7 @@ fn clicks_at(ctx: &egui::Context, time: f64, events: Vec<egui::Event>) -> u32 {
 fn ending_the_pointer_records_no_click_after_another_button_was_released() {
     use egui::PointerButton::{Middle, Primary, Secondary};
     for held in [vec![Primary], vec![Primary, Secondary]] {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         for b in &held {
             clicks_at(&ctx, 1.0, vec![button(ON, *b, true)]);
         }
@@ -251,7 +254,7 @@ fn ending_the_pointer_records_no_click_after_another_button_was_released() {
 fn ending_the_pointer_keeps_a_click_finished_while_another_button_is_held() {
     use egui::PointerButton::{Primary, Secondary};
     for (done, held) in [(Primary, Secondary), (Secondary, Primary)] {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         clicks_at(&ctx, 1.0, vec![egui::Event::PointerMoved(ON)]);
         let mut events = vec![
             button(ON, done, true),
@@ -265,9 +268,11 @@ fn ending_the_pointer_keeps_a_click_finished_while_another_button_is_held() {
             ..Default::default()
         };
         let mut clicked = [false; 2];
-        let _output = ctx.run(raw, |ctx| {
+        ctx.run_pass(raw, |ctx| {
             clicked = ctx.input(|i| [done, held].map(|b| i.pointer.button_clicked(b)));
-        });
+        })
+        .textures_delta
+        .clear();
         assert_eq!(clicked, [true, false], "{done:?} then {held:?}");
         assert!(!ctx.input(|i| i.pointer.any_down()), "{done:?}");
     }
@@ -282,7 +287,7 @@ fn ending_the_pointer_leaves_a_finished_click_on_its_own_widget() {
     let (a, b) = screen.split_left_right_at_x(50.0);
     let (on_a, on_b) = (egui::pos2(48.0, 25.0), egui::pos2(52.0, 25.0));
     for (done, held) in [(Primary, Secondary), (Secondary, Primary)] {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let draw = |events| {
             let raw = egui::RawInput {
                 screen_rect: Some(screen),
@@ -290,16 +295,22 @@ fn ending_the_pointer_leaves_a_finished_click_on_its_own_widget() {
                 ..Default::default()
             };
             let mut seen = [[false; 2]; 2];
-            let _output = ctx.run(raw, |ctx| {
+            ctx.run_pass(raw, |ctx| {
                 let frame = egui::Frame::NONE;
-                egui::CentralPanel::default().frame(frame).show(ctx, |ui| {
-                    seen = [a, b].map(|rect| {
-                        let id = ui.id().with(rect.left() as i32);
-                        let r = ui.interact(rect, id, egui::Sense::click());
-                        [done, held].map(|button| r.clicked_by(button))
-                    });
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default()
+                        .frame(frame)
+                        .show(root_ui, |ui| {
+                            seen = [a, b].map(|rect| {
+                                let id = ui.scope_id().with(rect.left() as i32);
+                                let r = ui.interact(rect, id, egui::Sense::click());
+                                [done, held].map(|button| r.clicked_by(button))
+                            });
+                        })
                 });
-            });
+            })
+            .textures_delta
+            .clear();
             seen
         };
         draw(vec![]);
@@ -321,7 +332,7 @@ fn ending_the_pointer_leaves_a_finished_click_on_its_own_widget() {
 #[test]
 fn ending_the_pointer_releases_a_press_inside_its_own_segment() {
     use egui::PointerButton::{Primary, Secondary};
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     clicks_at(&ctx, 1.0, vec![egui::Event::PointerMoved(ON)]);
     let first = [button(ON, Primary, true), button(ON, Secondary, true)];
     let (mut events, mut cuts) = queue(&[&first, &[button(ON, Primary, false)]]);
@@ -338,7 +349,7 @@ fn ending_the_pointer_releases_a_press_inside_its_own_segment() {
 /// Given 포인터를 끝낸 뒤, When 막힘이 풀려 그 누름의 실제 뗌이 오면, Then 클릭으로 기록되지 않는다.
 #[test]
 fn a_late_release_after_the_pointer_ended_is_not_a_click() {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     clicks_at(&ctx, 1.0, vec![press(ON)]);
     let mut events = Vec::new();
     end_alone(&ctx, &mut events);
@@ -368,16 +379,18 @@ fn ending_the_pointer_keeps_a_popup_from_resizing_in_a_waiting_segment() {
         let (mut state, mut session) = crate::state::tests::test_state();
         let engine = session.borrow_mut();
         let read = engine.read();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let draw = |state: &mut crate::state::MainViewState, events: Vec<egui::Event>| {
             let raw = egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
                 events,
                 ..Default::default()
             };
-            let _output = ctx.run(raw, |ctx| {
+            ctx.run_pass(raw, |ctx| {
                 crate::adapters::ui::draw_popups(ctx, state, &read, &[], term, 1.0);
-            });
+            })
+            .textures_delta
+            .clear();
             state.press_snapshot = None;
             state
                 .popups
@@ -445,7 +458,7 @@ fn keyed_passes(waiting: Waiting, end: bool) -> Vec<Vec<String>> {
     let (mut state, mut session) = crate::state::tests::test_state();
     let engine = session.borrow_mut();
     let read = engine.read();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let raw = |events| egui::RawInput {
         screen_rect: Some(egui::Rect::from_min_size(
             egui::Pos2::ZERO,
@@ -476,9 +489,11 @@ fn keyed_passes(waiting: Waiting, end: bool) -> Vec<Vec<String>> {
     let down = button(ON, egui::PointerButton::Secondary, true);
     for events in [vec![], vec![], if held { vec![down] } else { vec![] }] {
         state.popups.begin_key_pass(false);
-        let _output = ctx.run(raw(events), |ctx| {
+        ctx.run_pass(raw(events), |ctx| {
             crate::adapters::ui::draw_popups(ctx, &mut state, &read, &[], term, 1.0);
-        });
+        })
+        .textures_delta
+        .clear();
         state.close_input_pass(&ctx);
     }
     let rect = state.popups.visible_rect(REMOTE_TOOL_POPUP_ID);
@@ -489,11 +504,13 @@ fn keyed_passes(waiting: Waiting, end: bool) -> Vec<Vec<String>> {
     let mut draw = |state: &mut crate::state::MainViewState, input: &mut WindowInput| {
         let events = input.take_pass(state, &ctx);
         let mut seen = Vec::new();
-        let _output = ctx.run(raw(events), |ctx| {
+        ctx.run_pass(raw(events), |ctx| {
             state.popups.decide_frame_keys(None);
             body_keys::hand_escape(ctx, &state.popups.take_handed_escape());
             seen = ctx.input(|i| i.events.iter().filter_map(label).collect());
-        });
+        })
+        .textures_delta
+        .clear();
         state.close_input_pass(&ctx);
         passes.push(seen);
         assert_eq!(

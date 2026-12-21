@@ -358,7 +358,7 @@ fn plugin_body_banner(
         show_plugin_banner_body_tooltip(
             &ctx,
             theme,
-            egui::Id::new(("gallery_plugin_banner_body", key)),
+            egui::Id::unique(("gallery_plugin_banner_body", key)),
             &cut.text,
             cut.body_rect,
             card,

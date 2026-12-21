@@ -444,9 +444,9 @@ search bar는 범위 상단 중앙에 있어도 scrim 없이 콘텐츠 위에 �
 
 페이드에는 스크롤 위치와 전체 분량 정보가 없다. 긴 목록에서 그 정보가 필요해지면 별도 표시를 설계한다. 클릭이 통과하는 스크롤바나 임의 여백 추가로 대체하지 않는다.
 
-드래그 패닝은 별도 규칙이다. `ScrollArea`, `TableBuilder`, 스크롤 축을 켠 `egui::Window`에는 `drag_to_scroll`을 명시한다. 기본은 `false`이며 예외로 켤 때 이유를 코드에 남긴다. `ComboBox` 내부 스크롤은 호출부에 설정 API가 없어 현재 검사 대상이 아니다.
+드래그 패닝은 별도 규칙이다. `ScrollArea`, `TableBuilder`, 스크롤 축을 켠 `egui::Window`에는 끌어서 스크롤할지를 명시한다. `ScrollArea`는 `.scroll_source(tasty_egui_theme::NO_DRAG_SCROLL)`로, `TableBuilder`는 `.drag_to_scroll(DragScroll::Never)`로 적는다. 기본은 `Never`이며 예외로 켤 때 이유를 코드에 남긴다. `ComboBox` 내부 스크롤은 호출부에 설정 API가 없어 현재 검사 대상이 아니다.
 
-`drag_to_scroll_is_declared.rs`는 생성 이후 40줄 안의 빌더 호출을 보는 소스 검사다. 데이터 흐름을 추적하지 않아 호출이 멀면 놓치거나 무관한 호출을 잘못 연결할 수 있다. 선언 여부를 검사하는 것이므로 true가 허용된다는 사실과 제품 기본값이 false라는 사실을 구분한다.
+`drag_to_scroll_is_declared.rs`는 생성 이후 40줄 안의 빌더 호출을 보는 소스 검사다. 데이터 흐름을 추적하지 않아 호출이 멀면 놓치거나 무관한 호출을 잘못 연결할 수 있다. 선언 여부만 검사하므로 `Always`도 통과한다. 제품의 기본은 `Never`다.
 
 ## 모션 설정과 시간 단위
 

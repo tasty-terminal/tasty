@@ -154,7 +154,7 @@ fn held_task_row(ui: &mut egui::Ui, theme: &Theme, task: &Node) -> bool {
         .response;
     let resp = ui.interact(
         inner.rect,
-        ui.id().with(("workflow_budget_held", &task.id)),
+        ui.scope_id().with(("workflow_budget_held", &task.id)),
         egui::Sense::click(),
     );
     if resp.hovered() {
@@ -300,7 +300,7 @@ pub fn draw_cards(ui: &mut egui::Ui, theme: &Theme) {
 fn panels(ui: &mut egui::Ui, theme: &Theme, graph: &Graph, ids: &[&str]) {
     spec::stage(ui, theme, StageVariant::Tight, |ui| {
         egui::ScrollArea::horizontal()
-            .drag_to_scroll(false)
+            .scroll_source(tasty_egui_theme::NO_DRAG_SCROLL)
             .id_salt(("workflow_budget_panels", ids[0]))
             .show(ui, |ui| {
                 ui.horizontal_top(|ui| {
@@ -388,12 +388,15 @@ mod tests {
     fn two_reasons_are_one_item_gap_apart() {
         let theme = tasty_themes::mocha_fallback();
         let graph = budget_workflow();
-        let ctx = egui::Context::default();
-        let out = ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                draw_docked(ui, &theme, &graph, "b_several", egui::vec2(800.0, 900.0));
+        let ctx = tasty_egui_theme::new_context();
+        let mut out = ctx.run_pass(egui::RawInput::default(), |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    draw_docked(ui, &theme, &graph, "b_several", egui::vec2(800.0, 900.0));
+                })
             });
         });
+        out.textures_delta.clear();
         let row = |why: Why| {
             out.shapes
                 .iter()

@@ -208,7 +208,7 @@ impl TextColumn {
                 text_w,
             );
             job.wrap.break_anywhere = false;
-            ctx.fonts(|f| f.layout_job(job))
+            ctx.fonts_mut(|f| f.layout_job(job))
         };
         let title = wrap(
             view.title,
@@ -236,7 +236,7 @@ impl TextColumn {
         view: &PluginUninstallConfirmView<'_>,
     ) -> f32 {
         let measure = |text: &str, size: f32| {
-            ui.fonts(|f| {
+            ui.fonts_mut(|f| {
                 f.layout_no_wrap(
                     text.to_owned(),
                     egui::FontId::proportional(size),

@@ -16,14 +16,14 @@ struct Fields {
 }
 
 fn id(name: &str) -> egui::Id {
-    egui::Id::new(name)
+    egui::Id::unique(name)
 }
 
 impl Fields {
     /// Runs two frames and leaves A focused.
     fn new() -> Self {
         let mut fields = Self {
-            ctx: egui::Context::default(),
+            ctx: tasty_egui_theme::new_context(),
             held: HeldPastes::default(),
             b: String::new(),
             a: String::new(),
@@ -61,13 +61,18 @@ impl Fields {
         };
         let (b, a, c) = (&mut self.b, &mut self.a, &mut self.c);
         let mut rect_b = egui::Rect::NOTHING;
-        let _output = self.ctx.run(input, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                rect_b = ui.add(egui::TextEdit::singleline(b).id(id("b"))).rect;
-                ui.add(egui::TextEdit::singleline(a).id(id("a")));
-                ui.add(egui::TextEdit::singleline(c).id(id("c")));
-            });
-        });
+        self.ctx
+            .run_pass(input, |ctx| {
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| {
+                        rect_b = ui.add(egui::TextEdit::singleline(b).id(id("b"))).rect;
+                        ui.add(egui::TextEdit::singleline(a).id(id("a")));
+                        ui.add(egui::TextEdit::singleline(c).id(id("c")));
+                    })
+                });
+            })
+            .textures_delta
+            .clear();
         self.rect_b = rect_b;
     }
 

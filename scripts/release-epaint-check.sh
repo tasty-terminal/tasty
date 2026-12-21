@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 릴리스 검사: 공식 플러그인 잠금의 사본 트리(epaint_patch_tree)가 Cargo.lock epaint 출처로 고른
+# 릴리스 검사: 공식 플러그인 잠금의 epaint 트리(epaint_patch_tree)가 Cargo.lock epaint 출처로 고른
 # 계약 행의 트리이고, 그 행이 포크 커밋의 epaint 소스와 맞는지 본다. develop 검사는 이 대조를 하지
 # 않는다(docs/dev-guide/plugin-packaging.md 의 "계약 호환 가드" 절).
 #

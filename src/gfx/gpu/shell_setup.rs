@@ -47,7 +47,7 @@ impl GpuState {
         shell_path: &mut String,
         git_bash_notice: Option<&str>,
         toasts: &mut crate::adapters::ui::ToastManager,
-    ) -> Result<ShellSetupAction, wgpu::SurfaceError> {
+    ) -> Result<ShellSetupAction, crate::gpu::SurfaceError> {
         let mut wizard_screen = setup;
         let pin = crate::theme::pin_theme();
         let th = crate::theme::theme();
@@ -74,7 +74,7 @@ impl GpuState {
             "/bin/zsh"
         };
 
-        let full_output = self.egui_ctx.run(raw_input, |ctx| {
+        let mut full_output = self.egui_ctx.run_pass(raw_input, |ctx| {
             tasty_egui_theme::apply_theme_to_egui(&th, ctx);
             let setup = ShellSetupView {
                 title,
@@ -90,20 +90,22 @@ impl GpuState {
                 confirm,
                 check: shell_check(shell_path),
             };
-            egui::CentralPanel::default()
-                .frame(egui::Frame::new().fill(th.bg_app().into()))
-                .show(ctx, |ui| {
-                    if let Some(wizard) = wizard_screen.as_deref_mut() {
-                        wizard.draw(ui);
-                        return;
-                    }
-                    let out = shell_setup_screen(ui, &th, &setup, shell_path);
-                    if out.confirm {
-                        action = ShellSetupAction::Confirmed;
-                    } else if out.quit {
-                        action = ShellSetupAction::Exit;
-                    }
-                });
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default()
+                    .frame(egui::Frame::new().fill(th.bg_app().into()))
+                    .show(root_ui, |ui| {
+                        if let Some(wizard) = wizard_screen.as_deref_mut() {
+                            wizard.draw(ui);
+                            return;
+                        }
+                        let out = shell_setup_screen(ui, &th, &setup, shell_path);
+                        if out.confirm {
+                            action = ShellSetupAction::Confirmed;
+                        } else if out.quit {
+                            action = ShellSetupAction::Exit;
+                        }
+                    })
+            });
             toasts.draw(
                 ctx,
                 &crate::adapters::ui::LayoutContext::window_only(),
@@ -121,7 +123,12 @@ impl GpuState {
         let tris = self
             .egui_ctx
             .tessellate(full_output.shapes, self.scale_factor);
-        for (id, delta) in &full_output.textures_delta.set {
+        for (id, delta) in full_output
+            .textures_delta
+            .set
+            .iter()
+            .flat_map(|(id, deltas)| deltas.iter().map(move |delta| (id, delta)))
+        {
             self.egui_renderer
                 .update_texture(&self.device, &self.queue, *id, delta);
         }
@@ -153,6 +160,7 @@ impl GpuState {
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &view,
                     resolve_target: None,
+                    depth_slice: None,
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(wgpu::Color {
                             r: gpu_bg.r() as f64,
@@ -166,6 +174,7 @@ impl GpuState {
                 depth_stencil_attachment: None,
                 timestamp_writes: None,
                 occlusion_query_set: None,
+                multiview_mask: None,
             });
             let mut render_pass = render_pass.forget_lifetime();
             self.egui_renderer
@@ -177,6 +186,7 @@ impl GpuState {
         for id in &full_output.textures_delta.free {
             self.egui_renderer.free_texture(id);
         }
+        full_output.textures_delta.clear();
 
         Ok(action)
     }

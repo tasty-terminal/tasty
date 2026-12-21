@@ -252,13 +252,15 @@ mod tests {
 
     /// 배치된 두 글자의 차이로 픽셀 반올림까지 반영한 글자 간격을 잰다.
     fn mono_advance(fonts: egui::FontDefinitions) -> f32 {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         ctx.set_fonts(fonts);
         // 폰트 상태는 첫 pass 에서 채워진다. 빈 pass 의 산출물은 볼 것이 없다.
-        let _ = ctx.run(egui::RawInput::default(), |_| {});
+        ctx.run_pass(egui::RawInput::default(), |_| {})
+            .textures_delta
+            .clear();
         let font = egui::FontId::monospace(caption_px());
         let w = |s: &str| {
-            ctx.fonts(|f| {
+            ctx.fonts_mut(|f| {
                 f.layout_no_wrap(s.to_owned(), font.clone(), egui::Color32::WHITE)
                     .rect
                     .width()
@@ -270,12 +272,14 @@ mod tests {
     // 부팅 뒤 set_fonts가 기존 구성을 덮어도 같은 monospace 글꼴을 유지해야 한다.
     #[test]
     fn the_two_font_stacks_agree_on_the_mono_cell() {
-        let boot = egui::Context::default();
+        let boot = tasty_egui_theme::new_context();
         crate::gfx::gpu::GpuState::setup_egui_fonts(&boot);
-        let _ = boot.run(egui::RawInput::default(), |_| {});
+        boot.run_pass(egui::RawInput::default(), |_| {})
+            .textures_delta
+            .clear();
         let font = egui::FontId::monospace(caption_px());
         let w = |s: &str| {
-            boot.fonts(|f| {
+            boot.fonts_mut(|f| {
                 f.layout_no_wrap(s.to_owned(), font.clone(), egui::Color32::WHITE)
                     .rect
                     .width()
@@ -302,14 +306,16 @@ mod tests {
     /// definitions, runs a pass, then lays out with the family. Some fonts panic
     /// only at layout, so a pass alone would miss them.
     fn draw_with(fonts: egui::FontDefinitions, family: &str) {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         ctx.set_fonts(fonts);
         // 폰트 상태는 첫 pass 에서 채워진다. 빈 pass 의 산출물은 볼 것이 없다.
-        let _ = ctx.run(egui::RawInput::default(), |_| {});
+        ctx.run_pass(egui::RawInput::default(), |_| {})
+            .textures_delta
+            .clear();
         // 글꼴 판정용 값이라 화면 크기와 무관하다. 줄 높이의 부호만 보므로 어떤 양수든 된다.
         // UI 폰트 토큰과 연결하지 않으려고 토큰에 없는 값을 쓴다.
         const ANY_POSITIVE_SIZE: f32 = 9.0;
-        ctx.fonts(|f| {
+        ctx.fonts_mut(|f| {
             let font = egui::FontId::new(ANY_POSITIVE_SIZE, egui::FontFamily::Name(family.into()));
             f.layout_no_wrap("a".to_owned(), font, egui::Color32::WHITE);
         });
@@ -395,19 +401,23 @@ mod tests {
         let name = egui::FontFamily::Name("preview_default".into());
         assert_eq!(fonts.families[&name][0], "preview_preview_default_custom");
 
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         ctx.set_fonts(fonts);
         // 폰트 상태는 첫 pass 에서 채워진다. 빈 pass 의 산출물은 볼 것이 없다.
-        let _ = ctx.run(egui::RawInput::default(), |_| {});
+        ctx.run_pass(egui::RawInput::default(), |_| {})
+            .textures_delta
+            .clear();
         // 입력란의 상한이다. 이 글꼴의 "A"는 이 크기에서 폭 2206px로 atlas 2048을 넘는다.
         let largest_input_size = 72.0;
-        let galley = ctx.fonts(|f| {
+        let galley = ctx.fonts_mut(|f| {
             let font = egui::FontId::new(largest_input_size, name);
             f.layout_no_wrap("A".to_owned(), font, egui::Color32::WHITE)
         });
         assert!(galley.rows[0].glyphs[0].uv_rect.is_nothing());
         // 그린 뒤의 pass 가 패닉하지 않는지만 본다. 산출물은 볼 것이 없다.
-        let _ = ctx.run(egui::RawInput::default(), |_| {});
+        ctx.run_pass(egui::RawInput::default(), |_| {})
+            .textures_delta
+            .clear();
     }
 
     #[test]

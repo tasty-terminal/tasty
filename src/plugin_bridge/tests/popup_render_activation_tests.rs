@@ -59,7 +59,7 @@ fn frame(
         events,
         ..Default::default()
     };
-    let _full_output = ctx.run(input, |ctx| {
+    ctx.run_pass(input, |ctx| {
         draw_plugin_popups(
             ctx,
             state,
@@ -67,7 +67,9 @@ fn frame(
             Some(crate::app::plugins::plugin_display::PluginDisplay::new(mgr)),
             None,
         );
-    });
+    })
+    .textures_delta
+    .clear();
     state.popup_paint.plugin.boxes.first().map(|o| o.rect)
 }
 
@@ -89,7 +91,7 @@ fn a_press_inside_the_popup_records_it_and_a_hover_does_not() {
         .mount_plugin_for_test(POPUP, PopupScope::Window);
     let engine = engine_session.borrow_mut();
     let mgr = manager_with_popup();
-    let ctx = Context::default();
+    let ctx = tasty_egui_theme::new_context();
 
     let shell = frame(&ctx, &mut state, &engine.read(), &mgr, Vec::new()).expect("popup 이 놓인다");
     let inside = shell.center();
@@ -132,7 +134,7 @@ fn a_closed_popup_loses_its_record() {
         .mount_plugin_for_test(POPUP, PopupScope::Window);
     let engine = engine_session.borrow_mut();
     let mgr = manager_with_popup();
-    let ctx = Context::default();
+    let ctx = tasty_egui_theme::new_context();
 
     let shell = frame(&ctx, &mut state, &engine.read(), &mgr, Vec::new()).expect("popup 이 놓인다");
     let inside = shell.center();

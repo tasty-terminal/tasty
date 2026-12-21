@@ -116,8 +116,8 @@ impl CellRenderer {
 
         let bg_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("bg_pipeline_layout"),
-            bind_group_layouts: &[&bg_bind_group_layout],
-            push_constant_ranges: &[],
+            bind_group_layouts: &[Some(&bg_bind_group_layout)],
+            immediate_size: 0,
         });
 
         let quad_pipeline = |label: &'static str,
@@ -134,11 +134,11 @@ impl CellRenderer {
                 vertex: wgpu::VertexState {
                     module: &quad_shader,
                     entry_point: Some("vs_main"),
-                    buffers: &[wgpu::VertexBufferLayout {
+                    buffers: &[Some(wgpu::VertexBufferLayout {
                         array_stride,
                         step_mode: wgpu::VertexStepMode::Instance,
                         attributes,
-                    }],
+                    })],
                     compilation_options: Default::default(),
                 },
                 fragment: Some(wgpu::FragmentState {
@@ -157,7 +157,7 @@ impl CellRenderer {
                 },
                 depth_stencil: None,
                 multisample: wgpu::MultisampleState::default(),
-                multiview: None,
+                multiview_mask: None,
                 cache: None,
             })
         };
@@ -182,8 +182,8 @@ impl CellRenderer {
         let glyph_pipeline_layout =
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("glyph_pipeline_layout"),
-                bind_group_layouts: &[&glyph_bind_group_layout],
-                push_constant_ranges: &[],
+                bind_group_layouts: &[Some(&glyph_bind_group_layout)],
+                immediate_size: 0,
             });
 
         let glyph_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -192,7 +192,7 @@ impl CellRenderer {
             vertex: wgpu::VertexState {
                 module: &glyph_shader,
                 entry_point: Some("vs_main"),
-                buffers: &[wgpu::VertexBufferLayout {
+                buffers: &[Some(wgpu::VertexBufferLayout {
                     array_stride: std::mem::size_of::<GlyphInstance>() as u64,
                     step_mode: wgpu::VertexStepMode::Instance,
                     attributes: &[
@@ -237,7 +237,7 @@ impl CellRenderer {
                             format: wgpu::VertexFormat::Uint32,
                         },
                     ],
-                }],
+                })],
                 compilation_options: Default::default(),
             },
             fragment: Some(wgpu::FragmentState {
@@ -256,7 +256,7 @@ impl CellRenderer {
             },
             depth_stencil: None,
             multisample: wgpu::MultisampleState::default(),
-            multiview: None,
+            multiview_mask: None,
             cache: None,
         });
 

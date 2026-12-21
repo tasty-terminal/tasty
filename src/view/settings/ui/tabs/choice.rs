@@ -93,7 +93,7 @@ mod tests {
     /// 목록 밖 값은 그리기만으로 바뀌지 않고, 0번 옵션을 고르면 그 값으로 고쳐진다.
     #[test]
     fn an_unlisted_value_survives_drawing_and_the_first_option_fixes_it() {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut value = "bogus".to_string();
         let missing = format!("bogus {}", t("settings.choice_missing_suffix"));
         let out = probe::frame(&ctx, &mut draw(&mut value));
@@ -106,7 +106,7 @@ mod tests {
     /// 목록 밖 값의 행을 다시 골라도 값은 그대로다.
     #[test]
     fn picking_the_unlisted_row_keeps_the_value() {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut value = "bogus".to_string();
         let missing = format!("bogus {}", t("settings.choice_missing_suffix"));
         probe::pick(&ctx, &mut draw(&mut value), &missing, &missing);

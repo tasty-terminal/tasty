@@ -355,6 +355,10 @@ mod surface_objects_live_in_leaves;
 #[cfg(test)]
 mod tree_scan_confined;
 
+/// 경계를 더블 클릭하면 접히는 egui 패널 입구를 쓰지 않는다.
+#[cfg(test)]
+mod panel_edge_toggle_is_unused;
+
 #[cfg(test)]
 mod popover_frame_call_sites;
 #[cfg(test)]

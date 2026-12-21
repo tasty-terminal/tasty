@@ -118,7 +118,7 @@ pub(crate) fn paint(
     };
     let painter = ctx.layer_painter(egui::LayerId::new(
         egui::Order::Middle,
-        egui::Id::new("surface_focus_edges"),
+        egui::Id::unique("surface_focus_edges"),
     ));
     for edge in &state.surface_focus_edges {
         let row = edge.leaf.with_max_y(edge.below.top());

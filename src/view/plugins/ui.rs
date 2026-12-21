@@ -363,59 +363,62 @@ pub fn draw_plugins_panel(
 
     // 폴더 선택 창이 키 주인이면 앞에 그리는 창 위젯은 그 키를 보지 않는다. 키는 그 창을 그리기 전에 돌려놓는다.
     crate::adapters::ui::popup::key_input::body_keys::with_body_keys(ctx, widget_keys, || {
-        egui::TopBottomPanel::top("plugins_header")
-            .exact_height(th.plugins_header_height().value())
-            .frame(header_frame(ctx, &th))
-            .show(ctx, |ui| {
-                ui.horizontal_centered(|ui| {
-                    let tab = |label, count, danger, which| PluginsHeaderTab {
-                        label,
-                        count,
-                        danger,
-                        selected: ui_state.active_tab == which,
-                    };
-                    let tabs = [
-                        tab(
-                            t("plugins.tab_list"),
-                            Some(snapshot.plugins.len()),
-                            false,
-                            PluginsTab::List,
-                        ),
-                        // 확인 필요 plugin 개수를 danger 배지로 노출.
-                        tab(
-                            t("plugins.tab_attention"),
-                            Some(snapshot.attention.len()),
-                            true,
-                            PluginsTab::Attention,
-                        ),
-                        tab(t("plugins.tab_add"), None, false, PluginsTab::Add),
-                    ];
-                    // 검색/필터는 목록이 있는 Installed 탭에서만 동작 (Add 탭은
-                    // 로컬 경로 설치 폼이라 필터 대상 목록이 없다).
-                    let filter =
-                        (ui_state.active_tab == PluginsTab::List).then(|| PluginsHeaderFilter {
-                            text: &mut ui_state.filter,
-                            placeholder: t("plugins.filter_placeholder"),
+        ctx.root_ui(|root_ui| {
+            egui::Panel::top("plugins_header")
+                .exact_size(th.plugins_header_height().value())
+                .frame(header_frame(ctx, &th))
+                .show(root_ui, |ui| {
+                    ui.horizontal_centered(|ui| {
+                        let tab = |label, count, danger, which| PluginsHeaderTab {
+                            label,
+                            count,
+                            danger,
+                            selected: ui_state.active_tab == which,
+                        };
+                        let tabs = [
+                            tab(
+                                t("plugins.tab_list"),
+                                Some(snapshot.plugins.len()),
+                                false,
+                                PluginsTab::List,
+                            ),
+                            // 확인 필요 plugin 개수를 danger 배지로 노출.
+                            tab(
+                                t("plugins.tab_attention"),
+                                Some(snapshot.attention.len()),
+                                true,
+                                PluginsTab::Attention,
+                            ),
+                            tab(t("plugins.tab_add"), None, false, PluginsTab::Add),
+                        ];
+                        // 검색/필터는 목록이 있는 Installed 탭에서만 동작 (Add 탭은
+                        // 로컬 경로 설치 폼이라 필터 대상 목록이 없다).
+                        let filter = (ui_state.active_tab == PluginsTab::List).then(|| {
+                            PluginsHeaderFilter {
+                                text: &mut ui_state.filter,
+                                placeholder: t("plugins.filter_placeholder"),
+                            }
                         });
-                    let out = plugins_header(
-                        ui,
-                        &th,
-                        PluginsHeader {
-                            title: t("plugins.title"),
-                            tabs: &tabs,
-                            filter,
-                            close: !ui_state.os_close,
-                        },
-                    );
-                    if let Some(i) = out.picked {
-                        ui_state.active_tab =
-                            [PluginsTab::List, PluginsTab::Attention, PluginsTab::Add][i];
-                    }
-                    if out.close {
-                        actions.push(PluginsAction::Close);
-                    }
-                });
-            });
+                        let out = plugins_header(
+                            ui,
+                            &th,
+                            PluginsHeader {
+                                title: t("plugins.title"),
+                                tabs: &tabs,
+                                filter,
+                                close: !ui_state.os_close,
+                            },
+                        );
+                        if let Some(i) = out.picked {
+                            ui_state.active_tab =
+                                [PluginsTab::List, PluginsTab::Attention, PluginsTab::Add][i];
+                        }
+                        if out.close {
+                            actions.push(PluginsAction::Close);
+                        }
+                    });
+                })
+        });
 
         match ui_state.active_tab {
             PluginsTab::List => draw_list_tab(ctx, snapshot, ui_state, actions),
@@ -430,7 +433,7 @@ pub fn draw_plugins_panel(
 /// 헤더 밴드 틀. 정본 헤더 padding `plugins-header-pad-left`·`-right` 는 창 1px 보더 안쪽 값이라 보더가 없는
 /// 앱 창 기준으로는 `border_width` 를 더한다. 위아래는 패널 기본 틀 그대로다.
 fn header_frame(ctx: &egui::Context, th: &theme::Theme) -> egui::Frame {
-    let mut frame = egui::Frame::side_top_panel(&ctx.style());
+    let mut frame = egui::Frame::side_top_panel(&ctx.global_style());
     frame.inner_margin.left = (th.plugins_header_pad_left() + th.border_width).value() as i8;
     frame.inner_margin.right = (th.plugins_header_pad_right() + th.border_width).value() as i8;
     frame

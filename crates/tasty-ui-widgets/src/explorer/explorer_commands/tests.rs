@@ -25,20 +25,24 @@ fn find(active: bool) -> [ExplorerToggle<'static>; 1] {
 /// 묶음을 그려 차지한 폭을 돌려준다.
 fn drawn_width(view: &ExplorerCommandsView<'_>) -> f32 {
     let theme = theme();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut width = 0.0;
-    drop(ctx.run(egui::RawInput::default(), |ctx| {
-        egui::CentralPanel::default()
-            .frame(egui::Frame::NONE)
-            .show(ctx, |ui| {
-                let before = ui.cursor().left();
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 0.0;
-                    explorer_commands(ui, &theme, view);
-                    width = ui.cursor().left() - before;
-                });
-            });
-    }));
+    ctx.run_pass(egui::RawInput::default(), |ctx| {
+        ctx.root_ui(|root_ui| {
+            egui::CentralPanel::default()
+                .frame(egui::Frame::NONE)
+                .show(root_ui, |ui| {
+                    let before = ui.cursor().left();
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 0.0;
+                        explorer_commands(ui, &theme, view);
+                        width = ui.cursor().left() - before;
+                    });
+                })
+        });
+    })
+    .textures_delta
+    .clear();
     width
 }
 

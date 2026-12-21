@@ -37,10 +37,10 @@ pub fn draw_drop_overlay(
 
     let rect = crate::adapters::ui::to_egui_rect(terminal_rect, scale_factor);
 
-    let layer = egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("drop_overlay"));
+    let layer = egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("drop_overlay"));
     let ui = egui::Ui::new(
         ctx.clone(),
-        egui::Id::new("drop_overlay"),
+        egui::Id::unique("drop_overlay"),
         egui::UiBuilder::new().layer_id(layer).max_rect(rect),
     );
 

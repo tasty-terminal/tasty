@@ -127,7 +127,8 @@ impl View for PluginsView {
     }
 
     fn render(&mut self) {
-        if !self.base.state.dirty {
+        // 표면이 다음 시도를 기다리면 이른 redraw는 그리지 않고 dirty를 남긴다(그 시각에 깨운다).
+        if !self.base.state.dirty || !self.base.ready_to_draw() {
             return;
         }
         self.base.begin_frame();

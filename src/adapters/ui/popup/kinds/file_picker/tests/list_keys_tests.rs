@@ -122,16 +122,18 @@ fn an_out_of_view_focus_is_revealed_before_the_key_acts() {
 
 /// 누름 하나를 키 통로가 피커 몫으로 지우는지 잰다(몫 판정은 모두 피커 몫).
 fn body_takes(modifiers: egui::Modifiers, key: egui::Key) -> bool {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let raw = egui::RawInput {
-        modifiers,
-        events: vec![egui::Event::Key {
-            key,
-            physical_key: None,
-            pressed: true,
-            repeat: false,
-            modifiers,
-        }],
+        events: vec![
+            egui::Event::ModifiersChanged(modifiers),
+            egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers,
+            },
+        ],
         ..Default::default()
     };
     ctx.begin_pass(raw);
@@ -142,7 +144,7 @@ fn body_takes(modifiers: egui::Modifiers, key: egui::Key) -> bool {
         &crate::adapters::ui::input::edit_key::EditBindings::default(),
     );
     let taken = keys.take_keymap_presses(classify, |_| true);
-    let _output = ctx.end_pass();
+    ctx.end_pass().textures_delta.clear();
     !taken.is_empty()
 }
 

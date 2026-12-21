@@ -154,11 +154,13 @@ fn run_frame(
     state: &mut crate::state::RequestContext,
     engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>,
 ) {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let raw = through_the_window(state, &engine.read(), raw);
-    drop(ctx.run(raw, |ctx| {
+    ctx.run_pass(raw, |ctx| {
         draw_popups(ctx, state, &engine.read(), &[], term_rect(), 1.0);
-    }));
+    })
+    .textures_delta
+    .clear();
 }
 
 fn primed_popup_geometry(
@@ -1209,12 +1211,14 @@ fn run_frames(
     state: &mut crate::state::RequestContext,
     engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>,
 ) -> egui::Context {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     for raw in inputs {
         let raw = through_the_window(state, &engine.read(), raw);
-        drop(ctx.run(raw, |ctx| {
+        ctx.run_pass(raw, |ctx| {
             draw_popups(ctx, state, &engine.read(), &[], term_rect(), 1.0);
-        }));
+        })
+        .textures_delta
+        .clear();
     }
     ctx
 }
@@ -1614,13 +1618,15 @@ fn accepting_a_tab_preset_keeps_the_open_workspace_preset_category() {
     ));
     crate::intent::popup::apply_pending(&mut state, &mut session);
     let engine = session.read();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let panes = state.pane_rects(&engine, state.active_workspace(&engine), term_rect(), 1.0);
     let frame = |state: &mut crate::state::RequestContext, raw| {
         let raw = through_the_window(state, &engine, raw);
-        drop(ctx.run(raw, |ctx| {
+        ctx.run_pass(raw, |ctx| {
             draw_popups(ctx, state, &engine, &panes, term_rect(), 1.0);
-        }));
+        })
+        .textures_delta
+        .clear();
     };
     frame(&mut state, empty_input());
     assert_eq!(
@@ -1757,7 +1763,7 @@ fn the_next_transfer_error_opens_in_its_own_surface() {
         crate::adapters::ui::popup::kinds::transfer::TransferErrorQueue { items },
     );
     crate::adapters::ui::popup::kinds::transfer::on_close_transfer_error(
-        &egui::Context::default(),
+        &tasty_egui_theme::new_context(),
         &mut state,
         &engine.read(),
         &closed,

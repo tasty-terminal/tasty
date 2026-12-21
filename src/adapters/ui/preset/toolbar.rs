@@ -57,7 +57,7 @@ pub(super) fn draw_toolbar_editing(
         ui,
         theme,
         &mut meta.name,
-        egui::Id::new(("preset_edit_name", kind.as_str())),
+        egui::Id::unique(("preset_edit_name", kind.as_str())),
     );
     if name_resp.lost_focus() {
         commit_editing_name(store, kind, name, &mut meta, selected, toasts);
@@ -65,13 +65,15 @@ pub(super) fn draw_toolbar_editing(
 
     if kind == PresetKind::Workspace {
         let sub_resp = ui.add(
-            egui::TextEdit::singleline(&mut meta.subtitle)
-                .desired_width(RENAME_W.value())
-                .hint_text(tasty_egui_theme::hint_text(
-                    theme,
-                    t("preset.edit.subtitle_hint"),
-                ))
-                .id(egui::Id::new("preset_edit_subtitle")),
+            tasty_egui_theme::TextField::new(
+                egui::TextEdit::singleline(&mut meta.subtitle)
+                    .hint_text(tasty_egui_theme::hint_text(
+                        theme,
+                        t("preset.edit.subtitle_hint"),
+                    ))
+                    .id(egui::Id::unique("preset_edit_subtitle")),
+            )
+            .desired_width(RENAME_W.value()),
         );
         if sub_resp.changed() {
             commit_editing_subtitle(store, name, &meta, toasts);
@@ -194,7 +196,7 @@ pub(super) fn draw_toolbar_view(
             ui,
             theme,
             &mut r.buffer,
-            egui::Id::new(("preset_rename_input", kind.as_str())),
+            egui::Id::unique(("preset_rename_input", kind.as_str())),
         );
         if r.request_focus {
             resp.request_focus();
@@ -355,15 +357,17 @@ mod tests {
         theme: &Theme,
         focus: bool,
     ) -> (egui::Color32, Vec<(egui::StrokeKind, egui::Color32)>) {
-        let ctx = egui::Context::default();
-        let id = egui::Id::new("preset_name_field_test");
+        let ctx = tasty_egui_theme::new_context();
+        let id = egui::Id::unique("preset_name_field_test");
         if focus {
             ctx.memory_mut(|m| m.request_focus(id));
         }
         let p = paint_ctx(&ctx, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                let mut buf = "Dev".to_owned();
-                name_field(ui, theme, &mut buf, id);
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    let mut buf = "Dev".to_owned();
+                    name_field(ui, theme, &mut buf, id);
+                })
             });
         });
         let w = theme.preset_rename_text_width().value() + 2.0 * theme.input_padding_x().value();
@@ -426,7 +430,7 @@ mod tests {
 
         /// UI 배율 `zoom`의 Mocha 테마로 그린다.
         fn zoomed(path: NamePath, zoom: f32) -> Self {
-            let ctx = egui::Context::default();
+            let ctx = tasty_egui_theme::new_context();
             let mut rename = None;
             let mut store = PresetDrafts::default();
             match path {
@@ -434,7 +438,7 @@ mod tests {
                     ctx.memory_mut(|m| m.request_focus(Self::id_of(path)));
                     ctx.data_mut(|d| {
                         d.insert_temp(
-                            egui::Id::new(META_ID),
+                            egui::Id::unique(META_ID),
                             EditMetaState {
                                 key: format!("{}:Dev", KIND.as_str()),
                                 name: "Dev 2".to_owned(),
@@ -486,8 +490,8 @@ mod tests {
 
         fn id_of(path: NamePath) -> egui::Id {
             match path {
-                NamePath::Edit => egui::Id::new(("preset_edit_name", KIND.as_str())),
-                NamePath::View => egui::Id::new(("preset_rename_input", KIND.as_str())),
+                NamePath::Edit => egui::Id::unique(("preset_edit_name", KIND.as_str())),
+                NamePath::View => egui::Id::unique(("preset_rename_input", KIND.as_str())),
             }
         }
 
@@ -514,24 +518,29 @@ mod tests {
                 rename,
                 ..
             } = self;
-            let out = ctx.run(raw, |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
-                    ui.horizontal(|ui| match path {
-                        NamePath::Edit => {
-                            let meta_id = egui::Id::new(META_ID);
-                            let outcome = draw_toolbar_editing(
-                                ui, ctx, store, theme, KIND, "Dev", selected, toasts, meta_id,
-                            );
-                            if let Some(meta) = outcome.edit_meta {
-                                ctx.data_mut(|d| d.insert_temp(meta_id, meta));
+            let mut out = ctx.run_pass(raw, |ctx| {
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| {
+                        ui.horizontal(|ui| match path {
+                            NamePath::Edit => {
+                                let meta_id = egui::Id::unique(META_ID);
+                                let outcome = draw_toolbar_editing(
+                                    ui, ctx, store, theme, KIND, "Dev", selected, toasts, meta_id,
+                                );
+                                if let Some(meta) = outcome.edit_meta {
+                                    ctx.data_mut(|d| d.insert_temp(meta_id, meta));
+                                }
                             }
-                        }
-                        NamePath::View => {
-                            draw_toolbar_view(ui, theme, store, KIND, "Dev", "", rename, selected);
-                        }
-                    });
+                            NamePath::View => {
+                                draw_toolbar_view(
+                                    ui, theme, store, KIND, "Dev", "", rename, selected,
+                                );
+                            }
+                        });
+                    })
                 });
             });
+            out.textures_delta.clear();
             let w =
                 theme.preset_rename_text_width().value() + 2.0 * theme.input_padding_x().value();
             if let Some(r) = out.shapes.iter().find_map(|c| match &c.shape {
@@ -559,7 +568,7 @@ mod tests {
             match self.path {
                 NamePath::Edit => {
                     self.ctx
-                        .data(|d| d.get_temp::<EditMetaState>(egui::Id::new(META_ID)))
+                        .data(|d| d.get_temp::<EditMetaState>(egui::Id::unique(META_ID)))
                         .expect("편집 메타")
                         .name
                 }
@@ -570,7 +579,7 @@ mod tests {
         fn range(&self) -> Option<(usize, usize)> {
             egui::text_edit::TextEditState::load(&self.ctx, self.id())
                 .and_then(|s| s.cursor.char_range())
-                .map(|r| (r.primary.index, r.secondary.index))
+                .map(|r| (r.primary.index.0, r.secondary.index.0))
         }
 
         fn caret_at(&mut self, at: usize) {

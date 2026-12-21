@@ -524,7 +524,7 @@ fn static_trigger(ui: &mut egui::Ui, theme: &Theme, width: f32, summary: &str) {
         theme.multiselect_summary_fg().to_egui(),
     );
     job.wrap = egui::text::TextWrapping::truncate_at_width(text_w);
-    let galley = ui.fonts(|f| f.layout_job(job));
+    let galley = ui.fonts_mut(|f| f.layout_job(job));
     let pos = egui::pos2(
         rect.left() + pad_x,
         rect.center().y - galley.rect.height() * 0.5,
@@ -595,7 +595,7 @@ fn static_menu(ui: &mut egui::Ui, theme: &Theme, trigger_w: f32, m: &MenuSpec<'_
                 .id_salt(ui.next_auto_id().with("g_ms_static_list"))
                 .max_height(theme.multiselect_menu_max_height().value())
                 .auto_shrink([false, true])
-                .drag_to_scroll(false)
+                .scroll_source(tasty_egui_theme::NO_DRAG_SCROLL)
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 0.0;
                     for (i, opt) in m.options.iter().enumerate() {
@@ -653,7 +653,7 @@ fn option_row(
 fn all_row(ui: &mut egui::Ui, theme: &Theme, w: f32, label: &str) {
     let h = theme.multiselect_row_height().value();
     let (rect, _) = ui.allocate_exact_size(egui::vec2(w, h), egui::Sense::hover());
-    let galley = ui.fonts(|f| {
+    let galley = ui.fonts_mut(|f| {
         f.layout_no_wrap(
             label.to_owned(),
             egui::FontId::proportional(theme.multiselect_font_size().value()),
@@ -671,7 +671,7 @@ fn all_row(ui: &mut egui::Ui, theme: &Theme, w: f32, label: &str) {
 /// 폼 짝을 그리드 폭 가운데에 둔다(무대 `center`). 직전 프레임에 잰 폭으로 왼쪽 여백을 정한다.
 fn centered_pair(ui: &mut egui::Ui, theme: &Theme, cell_w: f32, st: &mut MsState) {
     let row_w = cell_w * 3.0 + GRID_GAP.value() * 2.0;
-    let id = ui.id().with("g_ms_pair_w");
+    let id = ui.scope_id().with("g_ms_pair_w");
     let prev: f32 = ui.data(|d| d.get_temp(id)).unwrap_or(row_w);
     ui.horizontal(|ui| {
         ui.add_space(((row_w - prev) * 0.5).max(0.0));

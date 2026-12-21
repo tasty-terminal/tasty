@@ -130,7 +130,7 @@ fn frame_calls(
     state
         .popups
         .begin_key_pass(ctx.input(|i| i.key_down(egui::Key::Escape)));
-    drop(ctx.run(raw, |ctx| {
+    ctx.run_pass(raw, |ctx| {
         state.popups.prepare_frame_for_draw(ctx, Some(&layout));
         state.decide_frame_key_owner(Some(&layout));
         state.popups.draw(
@@ -146,7 +146,9 @@ fn frame_calls(
             Some(&layout),
             &[],
         );
-    }));
+    })
+    .textures_delta
+    .clear();
     state.close_input_pass(ctx);
     (called, seen)
 }
@@ -191,7 +193,7 @@ fn open_scene(extra: impl FnOnce(&mut RequestContext)) -> Scene {
         };
         p.set_needed_size(egui::vec2(needed.0, needed.1));
     }
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     assert!(frame(&ctx, &mut state, Vec::new()).is_empty());
     let gp = state.popups.instance(g).unwrap();
     assert!(
@@ -431,7 +433,7 @@ fn a_key_after_the_window_released_the_only_popup_does_not_reach_the_terminal() 
         p.size_user_overridden = true;
         p.set_needed_size(egui::vec2(240.0, 200.0));
     }
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     frame(&ctx, &mut state, Vec::new());
     let mut pending = Vec::new();
     assert!(!window_key(
@@ -489,7 +491,7 @@ fn focused_close_owner() -> (
         p.size_user_overridden = true;
         p.set_needed_size(egui::vec2(240.0, 200.0));
     }
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     frame(&ctx, &mut state, Vec::new());
     assert_eq!(
         state.popups.focused_dismissal_target().map(|t| t.1),
@@ -603,7 +605,7 @@ fn next_key_after_escape_on_a_non_covering_popup_goes_below() {
     let (mut state, mut session) = crate::state::tests::test_state();
     let engine = session.borrow_mut();
     let read = engine.read();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     state.popups.open_at_focused(
         SEARCH_BAR_POPUP_ID,
         tasty_model::popup_kind::PopupScope::Window,
@@ -616,7 +618,7 @@ fn next_key_after_escape_on_a_non_covering_popup_goes_below() {
         height: tasty_model::PhysicalPx(720.0),
     };
     for _ in 0..3 {
-        drop(ctx.run(
+        ctx.run_pass(
             egui::RawInput {
                 screen_rect: Some(rect(0.0, 0.0, 1280.0, 720.0)),
                 ..Default::default()
@@ -631,7 +633,9 @@ fn next_key_after_escape_on_a_non_covering_popup_goes_below() {
                     1.0,
                 ));
             },
-        ));
+        )
+        .textures_delta
+        .clear();
         state.close_input_pass(&ctx);
     }
     assert!(
@@ -752,7 +756,7 @@ fn enter_on_a_focused_collapse_button_of_another_scope_does_not_refold_it() {
     enter_on_focused(
         &ctx,
         &mut state,
-        egui::Id::new("popup.collapse_button").with(g.0),
+        egui::Id::unique("popup.collapse_button").with(g.0),
     );
     assert!(
         state.popups.instance(g).unwrap().expanded(),
@@ -778,10 +782,10 @@ fn surface_frame(
     let th = crate::theme::theme();
     let mut out = tasty_ui_widgets::ExplorerFindEvents::default();
     let mut escape_after = false;
-    drop(ctx.run(raw, |ctx| {
+    ctx.run_pass(raw, |ctx| {
         let take = state.surfaces_take_keys();
         super::key_input::body_keys::with_body_keys(ctx, take, || {
-            egui::Area::new(egui::Id::new("explorer_find_test"))
+            egui::Area::new(egui::Id::unique("explorer_find_test"))
                 .fixed_pos(egui::pos2(0.0, 0.0))
                 .show(ctx, |ui| {
                     ui.set_width(400.0);
@@ -817,7 +821,9 @@ fn surface_frame(
                 )
             })
         });
-    }));
+    })
+    .textures_delta
+    .clear();
     (out, escape_after)
 }
 
@@ -832,7 +838,7 @@ fn an_escape_the_popup_handled_does_not_reach_a_surface_field() {
             PopupState::new(ID, "test", egui::vec2(200.0, 100.0), PopupScope::Window)
                 .with_instances(PopupInstances::PerScopeTarget),
         );
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut query = String::from("abc");
         // 처음 여는 찾기 바처럼 입력란에 egui 키 포커스를 준다.
         surface_frame(&ctx, &mut state, &mut query, Vec::new(), true);
@@ -909,7 +915,7 @@ fn frame_escapes(
     state
         .popups
         .begin_key_pass(ctx.input(|i| i.key_down(egui::Key::Escape)));
-    drop(ctx.run(raw, |ctx| {
+    ctx.run_pass(raw, |ctx| {
         state.popups.prepare_frame_for_draw(ctx, Some(&layout));
         state.decide_frame_key_owner(Some(&layout));
         state.popups.draw(
@@ -932,7 +938,9 @@ fn frame_escapes(
             Some(&layout),
             &[],
         );
-    }));
+    })
+    .textures_delta
+    .clear();
     state.close_input_pass(ctx);
     seen
 }
@@ -1009,7 +1017,7 @@ fn an_escape_release_that_went_to_the_terminal_does_not_make_the_next_press_a_re
         p.size_user_overridden = true;
         p.set_needed_size(egui::vec2(240.0, 200.0));
     }
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     frame(&ctx, &mut state, Vec::new());
     let mut pending = Vec::new();
     assert!(!window_key(
@@ -1089,7 +1097,7 @@ fn a_covering_window_popup_takes_the_first_escape_before_an_open_notification_li
     {
         p.close_on_outside_click = false;
     }
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     frame(&ctx, &mut state, Vec::new());
     let engine = session.borrow_mut();
     state.normalize_focus(&engine.read());
@@ -1114,7 +1122,7 @@ fn a_covering_window_popup_takes_the_first_escape_before_an_open_notification_li
         events: pending,
         ..Default::default()
     };
-    drop(ctx.run(raw, |ctx| {
+    ctx.run_pass(raw, |ctx| {
         state.popups.prepare_frame_for_draw(ctx, Some(&layout));
         state.decide_frame_key_owner(Some(&layout));
         state.popups.draw(
@@ -1132,7 +1140,9 @@ fn a_covering_window_popup_takes_the_first_escape_before_an_open_notification_li
             Some(&layout),
             &[],
         );
-    }));
+    })
+    .textures_delta
+    .clear();
     assert_eq!(texts, [picker], "글자는 덮는 팝업 본문이 읽는다");
 
     let mut pending = Vec::new();
@@ -1181,7 +1191,7 @@ fn frame_escapes_with_hits(
     state
         .popups
         .begin_key_pass(ctx.input(|i| i.key_down(egui::Key::Escape)));
-    drop(ctx.run(raw, |ctx| {
+    ctx.run_pass(raw, |ctx| {
         state.popups.prepare_frame_for_draw(ctx, Some(&layout));
         state.decide_frame_key_owner(Some(&layout));
         let result = state.popups.draw(
@@ -1205,7 +1215,9 @@ fn frame_escapes_with_hits(
             &[],
         );
         hits = result.hit_rects;
-    }));
+    })
+    .textures_delta
+    .clear();
     state.popup_paint.host.boxes = hits;
     state.close_input_pass(ctx);
     seen
@@ -1230,7 +1242,7 @@ fn a_new_escape_after_a_press_that_cut_the_frame_is_not_a_repeat() {
         p.size_user_overridden = true;
         p.set_needed_size(egui::vec2(240.0, 200.0));
     }
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     frame_escapes_with_hits(&ctx, &mut state, Vec::new());
     let mut pending = Vec::new();
     assert!(!window_key(
@@ -1343,7 +1355,7 @@ fn drawn_pass_with(
         .popups
         .begin_key_pass(ctx.input(|i| i.key_down(egui::Key::Escape)));
     let mut drawn = None;
-    let out = ctx.run(raw, |ctx| {
+    let mut out = ctx.run_pass(raw, |ctx| {
         state.popups.prepare_frame_for_draw(ctx, Some(&layout));
         state.decide_frame_key_owner(Some(&layout));
         drawn = Some(match core {
@@ -1361,6 +1373,7 @@ fn drawn_pass_with(
             }
         });
     });
+    out.textures_delta.clear();
     state.close_input_pass(ctx);
     // 창의 포인터 판정은 직전에 그린 상자·덮는 범위를 읽는다(`popup/frame.rs`가 하는 일).
     if let Some(drawn) = drawn {
@@ -1494,7 +1507,7 @@ fn notifications_scene(
     let req = OpenRequest::new("notifications", PopupScope::Window);
     let req = if focused { req.focused() } else { req };
     let iid = state.popups.open_request(&req, focused).unwrap();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     frame(&ctx, &mut state, Vec::new());
     assert_eq!(state.popups.is_instance_focused(iid), focused);
     (state, session, ctx, iid)
@@ -1516,14 +1529,16 @@ fn frame_applying_closes(
         .popups
         .begin_key_pass(ctx.input(|i| i.key_down(egui::Key::Escape)));
     let mut actions = Vec::new();
-    drop(ctx.run(raw, |ctx| {
+    ctx.run_pass(raw, |ctx| {
         state.popups.prepare_frame_for_draw(ctx, Some(&layout));
         state.decide_frame_key_owner(Some(&layout));
         actions = state
             .popups
             .draw(ctx, &mut |_, _| {}, Some(&layout), &[])
             .actions;
-    }));
+    })
+    .textures_delta
+    .clear();
     state.close_input_pass(ctx);
     for (iid, action) in actions {
         if let PopupAction::CloseBy(reason) = action {
@@ -1622,7 +1637,7 @@ fn the_next_key_after_a_focus_moving_pass_is_received_at_the_node_it_left() {
     }
     let engine = session.borrow_mut();
     let read = engine.read();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let palette = state
         .popups
         .open_centered_focused(
@@ -1656,9 +1671,11 @@ fn the_next_key_after_a_focus_moving_pass_is_received_at_the_node_it_left() {
             events,
             ..Default::default()
         };
-        drop(ctx.run(raw, |ctx| {
+        ctx.run_pass(raw, |ctx| {
             crate::adapters::ui::draw_popups(ctx, &mut state, &read, &[], screen, 1.0);
-        }));
+        })
+        .textures_delta
+        .clear();
         state.close_input_pass(&ctx);
         if input.is_empty() {
             break;
@@ -1759,7 +1776,7 @@ fn a_window_scope_menu_keeps_its_own_border_while_it_holds_keys() {
             true,
         )
         .expect("tools menu");
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     drawn_pass(&ctx, &mut state, Vec::new());
     let (out, boxes) = drawn_pass(&ctx, &mut state, Vec::new());
     assert_eq!(
@@ -1788,7 +1805,7 @@ fn the_banner_more_menu_shows_focus_with_its_border() {
             true,
         )
         .expect("banner more menu");
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let th = crate::theme::theme();
     drawn_pass(&ctx, &mut state, Vec::new());
     let (out, boxes) = drawn_pass(&ctx, &mut state, Vec::new());

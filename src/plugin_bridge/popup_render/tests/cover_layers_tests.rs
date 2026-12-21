@@ -5,7 +5,7 @@ use super::push_popup_layers;
 fn shell(n: u64) -> egui::LayerId {
     egui::LayerId::new(
         egui::Order::Foreground,
-        egui::Id::new("plugin_mesh_popup").with(n),
+        egui::Id::unique("plugin_mesh_popup").with(n),
     )
 }
 
@@ -31,7 +31,7 @@ fn draw_popups(
 ) -> Vec<egui::LayerId> {
     let mut layers = Vec::new();
     // 그리기 출력은 이 시험이 보지 않는다. 레이어 순서는 패스 뒤 Memory에서 읽는다.
-    let _ = ctx.run(Default::default(), |ctx| {
+    ctx.run_pass(Default::default(), |ctx| {
         layers.clear();
         for (z, (shell, shown)) in popups.iter().enumerate() {
             match shown {
@@ -62,7 +62,9 @@ fn draw_popups(
             ctx.move_to_top(*layer);
         }
         crate::adapters::ui::popup::order_popup_layers(ctx, &mut layers, std::iter::empty());
-    });
+    })
+    .textures_delta
+    .clear();
     layers.into_iter().map(|(_, l)| l).collect()
 }
 
@@ -75,7 +77,9 @@ fn draw_pass(ctx: &egui::Context, shells: &[egui::LayerId], press: bool) -> Vec<
 /// 팝업을 그리지 않는 패스 하나(다른 워크스페이스를 보는 동안).
 fn hidden_pass(ctx: &egui::Context) {
     // 그리기 출력은 이 시험이 보지 않는다.
-    let _ = ctx.run(Default::default(), |_| {});
+    ctx.run_pass(Default::default(), |_| {})
+        .textures_delta
+        .clear();
 }
 
 /// 직전 패스까지 정해진 순서에서 `layer`의 자리. 순서에 없으면 `None`이다.
@@ -115,7 +119,7 @@ fn pointer_on(ctx: &egui::Context, upper: egui::LayerId) -> bool {
 /// 덮지 않는 팝업은 셸 하나다.
 #[test]
 fn a_covering_popup_lists_its_cover_block_below_its_shell() {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let layers = draw_pass(&ctx, &[shell(7)], false);
     assert_eq!(layers.len(), 2);
     assert_eq!(layers[1], shell(7));
@@ -127,9 +131,11 @@ fn a_covering_popup_lists_its_cover_block_below_its_shell() {
 
     let mut plain = Vec::new();
     // 그리기 출력은 이 시험이 보지 않는다.
-    let _ = ctx.run(Default::default(), |ctx| {
+    ctx.run_pass(Default::default(), |ctx| {
         push_popup_layers(ctx, &mut plain, 1, shell(8), None);
-    });
+    })
+    .textures_delta
+    .clear();
     assert_eq!(plain, vec![(1, shell(8))]);
 }
 
@@ -138,7 +144,7 @@ fn a_covering_popup_lists_its_cover_block_below_its_shell() {
 /// 부모가 막이로 바뀐다.
 #[test]
 fn the_cover_block_stays_below_its_shell_when_the_popup_shows_again() {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let layers = draw_pass(&ctx, &[shell(7)], true);
     assert!(stacked_in_order(&ctx, &layers), "first show");
     for round in 0..3 {
@@ -161,7 +167,7 @@ fn the_cover_block_stays_below_its_shell_when_the_popup_shows_again() {
 /// 둘 다 B 아래에 남는다. 다시 보인 A의 셸만 올리면 A 셸이 나중에 연 B 위에 그려진다.
 #[test]
 fn a_popup_that_shows_again_stays_below_a_later_popup() {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let (a, b) = (shell(1), shell(2));
     draw_pass(&ctx, &[a, b], true);
     draw_pass(&ctx, &[b], false);
@@ -176,7 +182,7 @@ fn a_popup_that_shows_again_stays_below_a_later_popup() {
 
 #[test]
 fn a_collapsed_popup_that_expands_to_cover_puts_its_cover_block_below_its_shell() {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let (a, b) = (shell(1), shell(2));
     for _ in 0..2 {
         draw_popups(&ctx, &[(a, Shown::Collapsed), (b, Shown::Covering)], false);
@@ -200,7 +206,7 @@ fn a_collapsed_popup_that_expands_to_cover_puts_its_cover_block_below_its_shell(
 
 #[test]
 fn an_upper_popup_that_expands_to_cover_keeps_its_cover_block_over_the_lower_popup() {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let (a, b) = (shell(1), shell(2));
     for _ in 0..2 {
         draw_popups(&ctx, &[(a, Shown::Collapsed), (b, Shown::Collapsed)], false);
@@ -224,7 +230,7 @@ fn an_upper_popup_that_expands_to_cover_keeps_its_cover_block_over_the_lower_pop
 
 #[test]
 fn a_press_after_expansion_keeps_the_cover_below_its_shell() {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let (a, b) = (shell(1), shell(2));
     for _ in 0..2 {
         draw_popups(&ctx, &[(a, Shown::Collapsed), (b, Shown::Collapsed)], false);

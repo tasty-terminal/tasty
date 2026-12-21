@@ -54,7 +54,7 @@ pub(super) fn draw_tab(
     let is_busy = info.tab_is_busy.get(i).copied().unwrap_or(false);
     // Fill 스타일만 활성 탭 배경을 채운다. Underline/Dot 은
     // 배경을 비활성과 동일하게 두고 별도 마커로 표시.
-    let tab_id = egui::Id::new(("tab", info.pane_id, info.draft_pane, i));
+    let tab_id = egui::Id::unique(("tab", info.pane_id, info.draft_pane, i));
     let fill_active =
         is_active && props.active_tab_indicator == crate::settings::ActiveTabIndicator::Fill;
     let (tab_bg, text_color) =
@@ -203,7 +203,7 @@ pub(super) fn draw_tab(
             ui.set_clip_rect(clip_rect.intersect(prev_clip));
             let cr = ui.interact(
                 close_rect,
-                egui::Id::new(("tabclose", info.pane_id, i)),
+                egui::Id::unique(("tabclose", info.pane_id, i)),
                 super::POINTER_CLICK,
             );
             if cr.hovered() {
@@ -326,7 +326,7 @@ fn paint_loading_tooltip(
     if !tasty_ui_widgets::tooltip_hover_delay_elapsed(ui.ctx(), th, resp.id, resp.hovered()) {
         return;
     }
-    let window = ui.ctx().screen_rect();
+    let window = ui.ctx().viewport_rect();
     tasty_ui_widgets::Tooltip::new(name)
         .second_line(crate::i18n::t("loading.remote_attach"))
         .id_source(("tab_loading_tooltip", resp.id))
@@ -506,7 +506,7 @@ mod raised_ink_tests {
             let (fill, ink) = tab_fill_and_ink(
                 ui,
                 &theme,
-                egui::Id::new("inactive"),
+                egui::Id::unique("inactive"),
                 bg,
                 false,
                 false,

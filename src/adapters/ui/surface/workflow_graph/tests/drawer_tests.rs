@@ -101,22 +101,25 @@ fn frame(
     let mut workflow_id = None;
     let mut direction = WorkflowDirection::LeftRight;
     let mut opened = None;
-    let out = ctx.run(raw(events), |c| {
-        egui::CentralPanel::default()
-            .frame(egui::Frame::NONE)
-            .show(c, |ui| {
-                let target = WorkflowTarget {
-                    workflow_id: &mut workflow_id,
-                    direction: &mut direction,
-                };
-                opened = draw_workflow_graph(
-                    ui,
-                    target,
-                    view,
-                    WorkflowChrome::Surface { bed_focused: true },
-                );
-            });
+    let mut out = ctx.run_pass(raw(events), |c| {
+        c.root_ui(|root_ui| {
+            egui::CentralPanel::default()
+                .frame(egui::Frame::NONE)
+                .show(root_ui, |ui| {
+                    let target = WorkflowTarget {
+                        workflow_id: &mut workflow_id,
+                        direction: &mut direction,
+                    };
+                    opened = draw_workflow_graph(
+                        ui,
+                        target,
+                        view,
+                        WorkflowChrome::Surface { bed_focused: true },
+                    );
+                })
+        });
     });
+    out.textures_delta.clear();
     let texts = out
         .shapes
         .iter()
@@ -151,7 +154,7 @@ fn click(ctx: &egui::Context, view: &mut WorkflowGraphView, at: Pos2) -> Option<
 #[test]
 fn clicking_a_dependency_row_moves_the_selection_to_that_node() {
     crate::i18n::init("en");
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut view = view_with_waiter_selected();
     let (_, texts) = frame(&ctx, &mut view, Vec::new());
     let row = format!("{}  upstream", WorkflowStatus::Succeeded.glyph());
@@ -166,7 +169,7 @@ fn clicking_a_dependency_row_moves_the_selection_to_that_node() {
 #[test]
 fn opening_the_awaiting_session_returns_its_surface_id() {
     crate::i18n::init("en");
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut view = view_with_waiter_selected();
     let (_, texts) = frame(&ctx, &mut view, Vec::new());
     let at = center_of(&texts, crate::i18n::t("workflow.detail.open_session"));
@@ -184,7 +187,7 @@ fn opening_the_awaiting_session_returns_its_surface_id() {
 #[test]
 fn the_drawer_owns_pointer_input_and_bare_escape_even_away_from_the_canvas() {
     crate::i18n::init("en");
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut view = view_with_waiter_selected();
     let (_, labels) = frame(&ctx, &mut view, Vec::new());
     let drawer = center_of(&labels, "waiter");
@@ -202,6 +205,8 @@ fn the_drawer_owns_pointer_input_and_bare_escape_even_away_from_the_canvas() {
             unit: egui::MouseWheelUnit::Point,
             delta: egui::vec2(0.0, 80.0),
             modifiers: Modifiers::CTRL,
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
         }],
     );
     assert_eq!((view.canvas.zoom, view.canvas.offset), (zoom, offset));

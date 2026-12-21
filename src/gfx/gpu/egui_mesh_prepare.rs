@@ -182,15 +182,21 @@ fn all_textures_live(prims: &[ClippedPrimitive], live: &HashMap<TextureId, [usiz
 /// 전체 이미지 유실 후 큰 좌표가 오면 적용하지 않고 전체 재전송을 요청해야 한다.
 /// 전체 이미지 변경은 크기를 새로 정하므로 기존 크기에 제한받지 않는다.
 fn deltas_fit_live(delta: &TexturesDelta, live: &HashMap<TextureId, [usize; 2]>) -> bool {
-    delta.set.iter().all(|(id, d)| match d.pos {
-        None => true,
-        Some([px, py]) => {
-            let Some(&[tw, th]) = live.get(id) else {
-                return false;
-            };
-            let [dw, dh] = d.image.size();
-            px + dw <= tw && py + dh <= th
-        }
+    delta.set.iter().all(|(id, deltas)| {
+        let mut size = live.get(id).copied();
+        deltas.iter().all(|d| match d.pos {
+            None => {
+                size = Some(d.image.size());
+                true
+            }
+            Some([px, py]) => {
+                let Some([tw, th]) = size else {
+                    return false;
+                };
+                let [dw, dh] = d.image.size();
+                px + dw <= tw && py + dh <= th
+            }
+        })
     })
 }
 
@@ -331,6 +337,15 @@ fn decode_mesh_into_target(
     )
 }
 
+/// 버려질 때 텍스처 변경을 비운다. epaint는 비우지 않고 버린 변경을 debug 빌드에서 패닉으로 알린다.
+struct ClearOnDrop(TexturesDelta);
+
+impl Drop for ClearOnDrop {
+    fn drop(&mut self) {
+        self.0.clear();
+    }
+}
+
 /// footer가 없는 payload의 공용 디코더. 로컬 공유 버퍼와 원격 TCP 수신 경로가 함께 쓴다.
 #[allow(clippy::too_many_arguments)]
 fn decode_mesh_bytes_into_target(
@@ -345,13 +360,16 @@ fn decode_mesh_bytes_into_target(
     host_ppp: f32,
     log_id: &str,
 ) -> DecodeOutcome {
-    let decoded = match tasty_plugin_protocol::mesh_wire::decode_paint(user) {
+    let mut decoded = match tasty_plugin_protocol::mesh_wire::decode_paint(user) {
         Ok(d) => d,
         Err(e) => {
             tracing::warn!(target = log_id, "egui-mesh prepare: decode failed: {e}");
             return DecodeOutcome::Deferred;
         }
     };
+    // 아래에서 거절하면 텍스처 변경을 쓰지 않고 버린다. 적용한 뒤에도 남은 사본을 비운다.
+    let textures = ClearOnDrop(std::mem::take(&mut decoded.textures_delta));
+    let textures = &textures.0;
 
     // DPI 변경 뒤 옛 ppp이면 캐시를 갱신하지 않고 새 프레임을 기다린다.
     if (decoded.pixels_per_point - host_ppp).abs() > PPP_EPS {
@@ -365,7 +383,7 @@ fn decode_mesh_bytes_into_target(
     }
 
     let refs_live = all_textures_live(&decoded.primitives, &target.live_textures);
-    let deltas_fit = deltas_fit_live(&decoded.textures_delta, &target.live_textures);
+    let deltas_fit = deltas_fit_live(textures, &target.live_textures);
     let outcome = classify_decode(chain_ok, target.shapes.has_content, refs_live, deltas_fit);
     if outcome == DecodeOutcome::NeedsFull {
         return DecodeOutcome::NeedsFull;
@@ -374,9 +392,9 @@ fn decode_mesh_bytes_into_target(
     // AcceptedStale은 도형만 갱신하며 GPU 텍스처는 바꾸지 않는다.
     if chain_ok {
         if full_textures {
-            free_stale_textures(target, &decoded.textures_delta);
+            free_stale_textures(target, textures);
         }
-        apply_texture_deltas(target, device, queue, &decoded.textures_delta);
+        apply_texture_deltas(target, device, queue, textures);
     }
 
     target
@@ -393,7 +411,7 @@ fn decode_mesh_bytes_into_target(
 
 /// 전체 텍스처 프레임에 없는 기존 텍스처를 해제한다.
 fn free_stale_textures(target: &mut EguiMeshRenderTarget, textures_delta: &TexturesDelta) {
-    let full_ids: HashSet<TextureId> = textures_delta.set.iter().map(|(id, _)| *id).collect();
+    let full_ids: HashSet<TextureId> = textures_delta.set.keys().copied().collect();
     let stale: Vec<TextureId> = target
         .live_textures
         .keys()
@@ -414,7 +432,11 @@ fn apply_texture_deltas(
     queue: &wgpu::Queue,
     textures_delta: &TexturesDelta,
 ) {
-    for (id, delta) in &textures_delta.set {
+    for (id, delta) in textures_delta
+        .set
+        .iter()
+        .flat_map(|(id, deltas)| deltas.iter().map(move |delta| (id, delta)))
+    {
         target.renderer.update_texture(device, queue, *id, delta);
         // 전체 이미지가 크기를 정하며 부분 변경은 기존 크기를 유지한다.
         if delta.pos.is_none() {
@@ -491,6 +513,7 @@ fn composite_mesh_target(
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view,
                 resolve_target: None,
+                depth_slice: None,
                 ops: wgpu::Operations {
                     load: wgpu::LoadOp::Load,
                     store: wgpu::StoreOp::Store,
@@ -499,6 +522,7 @@ fn composite_mesh_target(
             depth_stencil_attachment: None,
             timestamp_writes: None,
             occlusion_query_set: None,
+            multiview_mask: None,
         });
         let mut render_pass = render_pass.forget_lifetime();
         target
@@ -516,7 +540,14 @@ fn ensure_mesh_target<K: std::hash::Hash + Eq + Copy>(
     format: wgpu::TextureFormat,
 ) {
     targets.entry(key).or_insert_with(|| {
-        let renderer = egui_wgpu::Renderer::new(device, format, None, 1, false);
+        let renderer = egui_wgpu::Renderer::new(
+            device,
+            format,
+            egui_wgpu::RendererOptions {
+                dithering: false,
+                ..Default::default()
+            },
+        );
         EguiMeshRenderTarget::new(renderer)
     });
 }
@@ -762,8 +793,14 @@ impl GpuState {
             };
 
             if !self.attach_mesh_targets.contains_key(sid) {
-                let renderer =
-                    egui_wgpu::Renderer::new(&self.device, self.config.format, None, 1, false);
+                let renderer = egui_wgpu::Renderer::new(
+                    &self.device,
+                    self.config.format,
+                    egui_wgpu::RendererOptions {
+                        dithering: false,
+                        ..Default::default()
+                    },
+                );
                 self.attach_mesh_targets
                     .insert(*sid, EguiMeshRenderTarget::new(renderer));
             }
@@ -1280,7 +1317,7 @@ mod tests {
 
     /// 크기 [w,h] 의 이미지를 담은 delta 를 만든다. pos=None → full, pos=Some → partial.
     fn img_delta(pos: Option<[usize; 2]>, w: usize, h: usize) -> egui::epaint::ImageDelta {
-        let image = egui::epaint::ColorImage::new([w, h], Color32::WHITE);
+        let image = egui::epaint::ColorImage::filled([w, h], Color32::WHITE);
         egui::epaint::ImageDelta {
             image: egui::epaint::ImageData::Color(std::sync::Arc::new(image)),
             options: egui::epaint::textures::TextureOptions::LINEAR,
@@ -1289,10 +1326,18 @@ mod tests {
     }
 
     fn tex_delta(set: Vec<(TextureId, egui::epaint::ImageDelta)>) -> TexturesDelta {
-        TexturesDelta {
-            set,
-            free: Vec::new(),
+        let mut delta = TexturesDelta::default();
+        for (id, image) in set {
+            delta.push(id, image);
         }
+        delta
+    }
+
+    /// 판정만 보고 변경을 비운다.
+    fn fits_live(mut delta: TexturesDelta, live: &HashMap<TextureId, [usize; 2]>) -> bool {
+        let fits = deltas_fit_live(&delta, live);
+        delta.clear();
+        fits
     }
 
     /// 부분 변경의 끝 좌표가 텍스처 크기를 넘으면 거절한다.
@@ -1302,37 +1347,37 @@ mod tests {
         let mut live: HashMap<TextureId, [usize; 2]> = HashMap::new();
         live.insert(font, [1024, 64]);
 
-        assert!(deltas_fit_live(
-            &tex_delta(vec![(font, img_delta(None, 1024, 128))]),
+        assert!(fits_live(
+            tex_delta(vec![(font, img_delta(None, 1024, 128))]),
             &live
         ));
 
-        assert!(deltas_fit_live(
-            &tex_delta(vec![(font, img_delta(Some([0, 40]), 1024, 15))]),
+        assert!(fits_live(
+            tex_delta(vec![(font, img_delta(Some([0, 40]), 1024, 15))]),
             &live
         ));
 
-        assert!(deltas_fit_live(
-            &tex_delta(vec![(font, img_delta(Some([0, 49]), 1024, 15))]),
+        assert!(fits_live(
+            tex_delta(vec![(font, img_delta(Some([0, 49]), 1024, 15))]),
             &live
         ));
 
-        assert!(!deltas_fit_live(
-            &tex_delta(vec![(font, img_delta(Some([0, 57]), 1024, 15))]),
+        assert!(!fits_live(
+            tex_delta(vec![(font, img_delta(Some([0, 57]), 1024, 15))]),
             &live
         ));
 
-        assert!(!deltas_fit_live(
-            &tex_delta(vec![(font, img_delta(Some([1020, 0]), 8, 8))]),
+        assert!(!fits_live(
+            tex_delta(vec![(font, img_delta(Some([1020, 0]), 8, 8))]),
             &live
         ));
 
-        assert!(!deltas_fit_live(
-            &tex_delta(vec![(TextureId::Managed(9), img_delta(Some([0, 0]), 8, 8))]),
+        assert!(!fits_live(
+            tex_delta(vec![(TextureId::Managed(9), img_delta(Some([0, 0]), 8, 8))]),
             &live
         ));
 
-        assert!(deltas_fit_live(&tex_delta(vec![]), &live));
+        assert!(fits_live(tex_delta(vec![]), &live));
     }
 
     /// 연속 여부와 무관하게 경계를 넘는 부분 변경은 거절한다.
@@ -1344,7 +1389,7 @@ mod tests {
         let mut live: HashMap<TextureId, [usize; 2]> = HashMap::new();
         live.insert(font, [1024, 64]);
 
-        let overrun = tex_delta(vec![(font, img_delta(Some([0, 57]), 1024, 15))]);
+        let mut overrun = tex_delta(vec![(font, img_delta(Some([0, 57]), 1024, 15))]);
         let prims = vec![mesh_prim_tex(font)];
 
         let refs_live = all_textures_live(&prims, &live);
@@ -1363,6 +1408,7 @@ mod tests {
 
         live.insert(font, [1024, 128]);
         assert!(deltas_fit_live(&overrun, &live), "128 성장 후엔 경계 통과");
+        overrun.clear();
     }
 
     /// 텍스처 적용·도형만 채택·전체 재전송의 세 결과를 구분한다.
@@ -1385,12 +1431,12 @@ mod tests {
 
     /// plugin 팝업 한 프레임의 mesh 바이트. 100x100 화면에 `clip`으로 자른 사각형 하나를 배율 `ppp`로 그린다.
     fn popup_frame_bytes(clip: Rect, ppp: f32) -> Vec<u8> {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let raw_input = egui::RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(100.0, 100.0))),
             ..Default::default()
         };
-        let out = ctx.run(raw_input, |ctx| {
+        let mut out = ctx.run_pass(raw_input, |ctx| {
             ctx.layer_painter(egui::LayerId::background())
                 .with_clip_rect(clip)
                 .rect_filled(
@@ -1400,7 +1446,10 @@ mod tests {
                 );
         });
         let prims = ctx.tessellate(out.shapes, ppp);
-        tasty_plugin_protocol::mesh_wire::encode_paint(&prims, &out.textures_delta, ppp)
+        let bytes =
+            tasty_plugin_protocol::mesh_wire::encode_paint(&prims, &out.textures_delta, ppp);
+        out.textures_delta.clear();
+        bytes
     }
 
     /// Given 빈 대상 캐시에서 시작해 두 프레임 사이 팝업 본문의 clip이 바뀔 때, When 프레임마다 그 프레임 본문을 한
@@ -1436,9 +1485,10 @@ mod tests {
             "빈 캐시"
         );
         for (generation, (clip, expected)) in (1u64..).zip(frames) {
-            let decoded =
+            let mut decoded =
                 tasty_plugin_protocol::mesh_wire::decode_paint(&popup_frame_bytes(clip, ppp))
                     .expect("decode");
+            decoded.textures_delta.clear();
             assert_eq!(
                 classify_decode(true, shapes.has_content, true, true),
                 DecodeOutcome::Accepted,
@@ -1480,14 +1530,16 @@ mod tests {
     /// 평행이동 후에도 mesh 로 유지되고 좌표가 origin 만큼 이동한다.
     #[test]
     fn decoded_paint_offsets_cleanly() {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let raw_input = egui::RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(200.0, 150.0))),
             ..Default::default()
         };
-        let full_output = ctx.run(raw_input, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                ui.label("egui-mesh composite");
+        let mut full_output = ctx.run_pass(raw_input, |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    ui.label("egui-mesh composite");
+                })
             });
         });
         let primitives = ctx.tessellate(full_output.shapes, full_output.pixels_per_point);
@@ -1496,7 +1548,9 @@ mod tests {
             &full_output.textures_delta,
             full_output.pixels_per_point,
         );
-        let decoded = tasty_plugin_protocol::mesh_wire::decode_paint(&bytes).expect("decode");
+        full_output.textures_delta.clear();
+        let mut decoded = tasty_plugin_protocol::mesh_wire::decode_paint(&bytes).expect("decode");
+        decoded.textures_delta.clear();
 
         let offset = egui::vec2(300.0, 200.0);
         let bounds = Rect::from_min_size(egui::pos2(300.0, 200.0), egui::vec2(200.0, 150.0));

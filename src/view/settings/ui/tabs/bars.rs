@@ -46,7 +46,7 @@ fn across_content(
     // 재기만 하므로 화면 밖 Ui에서 글꼴만 쓴다.
     let ui = egui::Ui::new(
         ctx.clone(),
-        egui::Id::new("bars-measure"),
+        egui::Id::unique("bars-measure"),
         egui::UiBuilder::new().max_rect(egui::Rect::from_min_size(
             egui::Pos2::ZERO,
             egui::vec2(f32::INFINITY, f32::INFINITY),
@@ -147,9 +147,9 @@ mod tests {
             .iter()
             .position(|w| w.kind == kind)
             .expect("the default left sidebar holds the widget");
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         // 글꼴은 패스 안에서만 잴 수 있다. 출력 도형은 읽지 않는다.
-        drop(ctx.run(egui::RawInput::default(), |ctx| {
+        ctx.run_pass(egui::RawInput::default(), |ctx| {
             let content =
                 |kind: WidgetKind, items: &[String]| across_content(ctx, kind, items, badges);
             apply_bars_action(
@@ -161,7 +161,9 @@ mod tests {
                 },
                 &content,
             );
-        }));
+        })
+        .textures_delta
+        .clear();
         bars.resolve()
             .edge(BarEdge::Top)
             .iter()
@@ -172,12 +174,14 @@ mod tests {
 
     /// 알림 요약의 내용 길이(배지 포함, UI 배율 1).
     fn notifications_content(badges: BarBadges) -> f32 {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut out = 0.0;
         // 글꼴은 패스 안에서만 잴 수 있다. 출력 도형은 읽지 않는다.
-        drop(ctx.run(egui::RawInput::default(), |ctx| {
+        ctx.run_pass(egui::RawInput::default(), |ctx| {
             out = across_content(ctx, WidgetKind::Notifications, &[], badges);
-        }));
+        })
+        .textures_delta
+        .clear();
         out
     }
 

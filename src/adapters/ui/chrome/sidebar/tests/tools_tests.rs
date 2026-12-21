@@ -32,7 +32,7 @@ fn pass(
         ..Default::default()
     };
     let mut tools = None;
-    drop(ctx.run(raw, |ctx| {
+    ctx.run_pass(raw, |ctx| {
         if crate::adapters::ui::chrome::bay::sidebar_shown(&state.bay_layout, side_of(side)) {
             // 이유: 이 시험은 그린 자리만 읽는다.
             let _ = crate::adapters::ui::chrome::sidebar::draw_full_sidebar(
@@ -49,7 +49,9 @@ fn pass(
             crate::adapters::ui::chrome::bars::bar_scope(side_of(side)),
         );
         follow_tools_anchor(ctx, state, engine.settings);
-    }));
+    })
+    .textures_delta
+    .clear();
     tools
 }
 
@@ -112,7 +114,7 @@ fn the_menu_opens_above_its_item_lined_up_on_the_bar_side() {
         let (mut state, mut session) = test_state();
         let engine = session.borrow_mut();
         engine.runtime.settings.bars = bars(side);
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         state.bay_layout = crate::adapters::ui::chrome::bay::main_layout(
             true,
             &crate::adapters::ui::chrome::bay::with_bars(&bars(side)),
@@ -142,7 +144,7 @@ fn the_menu_opens_above_its_item_lined_up_on_the_bar_side() {
 fn the_menu_follows_its_item_as_it_grows_and_the_window_shrinks() {
     let (mut state, mut session) = test_state();
     let engine = session.borrow_mut();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     state.bay_layout = crate::adapters::ui::chrome::bay::main_layout(
         true,
         &crate::adapters::ui::chrome::bay::with_bars(&bars("left")),
@@ -177,7 +179,7 @@ fn the_menu_follows_its_item_as_it_grows_and_the_window_shrinks() {
 fn hiding_the_bar_that_opened_the_menu_closes_it() {
     let (mut state, mut session) = test_state();
     let engine = session.borrow_mut();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let screen = egui::vec2(1280.0, 800.0);
     state.bay_layout = crate::adapters::ui::chrome::bay::main_layout(
         true,
@@ -237,7 +239,7 @@ fn bar_pass_with(
         ..Default::default()
     };
     let mut tools = None;
-    drop(ctx.run(raw, |ctx| {
+    ctx.run_pass(raw, |ctx| {
         crate::adapters::ui::chrome::bars::draw_bars(ctx, state, engine, 1.0, 0);
         tools = tasty_sidebar::SidebarAnchor::Tools.bar_rect(
             ctx,
@@ -246,7 +248,9 @@ fn bar_pass_with(
             widget,
         );
         follow_tools_anchor(ctx, state, engine.settings);
-    }));
+    })
+    .textures_delta
+    .clear();
     tools
 }
 
@@ -275,7 +279,7 @@ fn a_bar_opens_the_menu_toward_the_work_area() {
         band.on = true;
         band.widgets = vec![toolbar(None), toolbar(None)];
         crate::adapters::ui::chrome::bars::place_band_widgets(&mut engine.runtime.settings.bars);
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let button = bar_pass(&ctx, &mut state, &engine.read(), side, 1, screen).expect("painted");
         let list = crate::adapters::ui::chrome::bars::widget_list(engine.read().settings, side);
         open_tools_menu(&ctx, &mut state, button, side, 1, list);
@@ -301,7 +305,7 @@ fn changing_or_collapsing_the_bar_that_opened_the_menu_closes_it() {
     engine.runtime.settings.bars.top.on = true;
     engine.runtime.settings.bars.top.widgets = vec![toolbar(None), toolbar(None)];
     crate::adapters::ui::chrome::bars::place_band_widgets(&mut engine.runtime.settings.bars);
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let button =
         bar_pass(&ctx, &mut state, &engine.read(), BaySide::Top, 1, screen).expect("painted");
     let list = crate::adapters::ui::chrome::bars::widget_list(engine.read().settings, BaySide::Top);
@@ -341,7 +345,7 @@ fn a_real_press_on_a_bar_tools_item_keeps_its_anchor_until_the_menu_opens() {
     engine.runtime.settings.bars.top.on = true;
     engine.runtime.settings.bars.top.widgets = vec![toolbar(None)];
     crate::adapters::ui::chrome::bars::place_band_widgets(&mut engine.runtime.settings.bars);
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut button = None;
     for _ in 0..2 {
         button = bar_pass(&ctx, &mut state, &engine.read(), BaySide::Top, 0, screen);
@@ -403,7 +407,7 @@ fn swapping_two_toolbars_of_different_lengths_closes_the_menu() {
     engine.runtime.settings.bars.top.on = true;
     engine.runtime.settings.bars.top.widgets = vec![toolbar(Some(180)), toolbar(Some(272))];
     crate::adapters::ui::chrome::bars::place_band_widgets(&mut engine.runtime.settings.bars);
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let button =
         bar_pass(&ctx, &mut state, &engine.read(), BaySide::Top, 1, screen).expect("painted");
     let list = crate::adapters::ui::chrome::bars::widget_list(engine.read().settings, BaySide::Top);
@@ -444,7 +448,7 @@ fn the_menu_stays_in_the_room_when_its_item_is_clipped_away() {
         toolbar(None),
     ];
     crate::adapters::ui::chrome::bars::place_band_widgets(&mut engine.runtime.settings.bars);
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let wide = egui::vec2(1280.0, 800.0);
     let button =
         bar_pass(&ctx, &mut state, &engine.read(), BaySide::Top, 1, wide).expect("painted");
@@ -495,9 +499,11 @@ fn popup_pass(
     };
     // 창의 패스처럼 누름 기록은 패스마다 새로 잡는다.
     state.press_snapshot = None;
-    drop(ctx.run(raw, |ctx| {
+    ctx.run_pass(raw, |ctx| {
         crate::adapters::ui::draw_popups(ctx, state, engine, &[], terminal, 1.0);
-    }));
+    })
+    .textures_delta
+    .clear();
 }
 
 /// 실제 누름: 포인터 이동, 누름, 뗌을 패스마다 하나씩 보낸 뒤 한 패스를 더 그린다.
@@ -534,7 +540,7 @@ fn click(
 fn the_menu_takes_presses_on_its_border() {
     let (mut state, mut session) = test_state();
     let engine = session.borrow_mut();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     state.bay_layout = crate::adapters::ui::chrome::bay::main_layout(
         true,
         &crate::adapters::ui::chrome::bay::with_bars(&bars("left")),
@@ -550,7 +556,7 @@ fn the_menu_takes_presses_on_its_border() {
 
     assert!(state.popups.is_open(TOOLS_MENU));
     // egui는 위젯을 `interact_radius`만큼 넓혀 누름을 잡는다. 테두리 옆 항목 행이 이 누름을 가져가 실행하지 않게 끈다.
-    ctx.style_mut(|s| s.interaction.interact_radius = 0.0);
+    ctx.global_style_mut(|s| s.interaction.interact_radius = 0.0);
     let steps = click(&ctx, &mut state, &engine.read(), screen, on_border);
     assert_eq!(steps, [true; 4], "a press on the border is inside");
 
@@ -584,7 +590,7 @@ fn two_toolbars_in_one_sidebar_keep_their_own_tools_menu() {
         );
         bars.next_toolbar = 3;
     }
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let run = |state: &mut MainViewState, engine: &EngineRead<'_>, events: Vec<egui::Event>| {
         state.settle_bay_layout(engine.settings);
         let raw = egui::RawInput {
@@ -593,7 +599,7 @@ fn two_toolbars_in_one_sidebar_keep_their_own_tools_menu() {
             ..Default::default()
         };
         let mut seen = None;
-        drop(ctx.run(raw, |ctx| {
+        ctx.run_pass(raw, |ctx| {
             crate::adapters::ui::draw_ui(ctx, state, engine, 1.0, 0);
             seen = Some([3, 4].map(|widget| {
                 tasty_sidebar::SidebarAnchor::Tools.bar_rect(
@@ -604,7 +610,9 @@ fn two_toolbars_in_one_sidebar_keep_their_own_tools_menu() {
                 )
             }));
             follow_tools_anchor(ctx, state, engine.settings);
-        }));
+        })
+        .textures_delta
+        .clear();
         seen.expect("ran")
     };
     run(&mut state, &engine.read(), Vec::new());

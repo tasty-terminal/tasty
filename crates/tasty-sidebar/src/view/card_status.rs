@@ -39,7 +39,7 @@ pub(crate) fn paint_dot_slot(
     // 슬롯은 attached ring 전체를 담는 폭으로 모든 행에서 예약해 이름 시작 위치를 고정한다.
     // 높이는 제목 라벨이 실제로 차지하는 한 줄 높이다. 슬롯이 행을 키우지 않는다.
     let title_row_h =
-        ui.fonts(|f| f.row_height(&egui::FontId::proportional(th.font_size_body.value())));
+        ui.fonts_mut(|f| f.row_height(&egui::FontId::proportional(th.font_size_body.value())));
     let dot_slot = egui::vec2(th.workspace_dot_slot().value(), title_row_h);
     ui.spacing_mut().item_spacing.x = th.workspace_running_count_gap().value();
     let (dot_rect, _) = ui.allocate_exact_size(dot_slot, egui::Sense::hover());
@@ -180,7 +180,7 @@ pub(crate) fn show_card_tooltips(
             .show(ui, th, card.rect);
         shown = shown.or(tasty_ui_widgets::shown_tooltip_rect(
             ui.ctx(),
-            egui::Id::new(card_response.id),
+            egui::Id::unique(card_response.id),
         ));
     }
     shown

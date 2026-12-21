@@ -606,7 +606,8 @@ impl DemoLayout {
         catalog: &KindCatalog,
     ) -> ShowOutcome {
         // 뒤에 등록하는 leaf 위젯이 입력을 받으면 배경 클릭으로 처리하지 않는다.
-        let bg = ui.interact(rect, ui.id().with("preset_demo_bg"), egui::Sense::click());
+        let bg_id = ui.scope_id().with("preset_demo_bg");
+        let bg = ui.interact(rect, bg_id, egui::Sense::click());
 
         let act = {
             let mut cx = DrawCtx {
@@ -1555,7 +1556,7 @@ fn draw_surface_box(
     if cx.edit {
         let resp = ui.interact(
             rect,
-            ui.id().with(("preset_leaf", leaf.id)),
+            ui.scope_id().with(("preset_leaf", leaf.id)),
             egui::Sense::click(),
         );
         if !selected
@@ -1609,7 +1610,7 @@ fn draw_surface_box(
     if !cx.edit && cx.catalog.is_missing(&leaf.kind) {
         ui.interact(
             rect,
-            ui.id().with(("missing_kind", leaf.id)),
+            ui.scope_id().with(("missing_kind", leaf.id)),
             egui::Sense::hover(),
         )
         .on_hover_text(format!(
@@ -1959,7 +1960,7 @@ fn mini_handle(
     danger: bool,
     salt: (&'static str, usize),
 ) -> egui::Response {
-    let resp = ui.interact(rect, ui.id().with(salt), egui::Sense::click());
+    let resp = ui.interact(rect, ui.scope_id().with(salt), egui::Sense::click());
     let radius = theme.corner_radius_sm.value();
     let bg = if resp.hovered() {
         theme.surface_active().to_egui()
@@ -2070,7 +2071,7 @@ fn draw_pane_card(
 
         let resp = ui.interact(
             tab_rect,
-            ui.id().with(("preset_demo_tab", pane.id, i)),
+            ui.scope_id().with(("preset_demo_tab", pane.id, i)),
             egui::Sense::click(),
         );
         if !on && resp.hovered() {
@@ -2131,7 +2132,7 @@ fn draw_pane_card(
             );
             let close_resp = ui.interact(
                 close_rect,
-                ui.id().with(("preset_demo_tabclose", pane.id, i)),
+                ui.scope_id().with(("preset_demo_tabclose", pane.id, i)),
                 egui::Sense::click(),
             );
             if on || resp.contains_pointer() {
@@ -2183,7 +2184,7 @@ fn draw_pane_card(
         );
         let resp = ui.interact(
             add,
-            ui.id().with(("preset_demo_addtab", pane.id)),
+            ui.scope_id().with(("preset_demo_addtab", pane.id)),
             egui::Sense::click(),
         );
         if resp.hovered() {
@@ -2256,7 +2257,7 @@ fn paint_icon(
 }
 
 fn text_width(ui: &egui::Ui, text: &str, font: egui::FontId) -> f32 {
-    ui.fonts(|f| {
+    ui.fonts_mut(|f| {
         f.layout_no_wrap(text.to_owned(), font, egui::Color32::PLACEHOLDER)
             .size()
             .x

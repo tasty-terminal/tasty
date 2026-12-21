@@ -143,7 +143,9 @@ fn press_origin(ctx: &egui::Context, held: egui::PointerButton, pos: egui::Pos2)
         ..Default::default()
     };
     let scale = input.pixels_per_point;
-    let pressed = input.begin_pass(raw, false, scale, &options).pointer;
+    let pressed = input
+        .begin_pass(raw, false, scale, options.input_options)
+        .pointer;
     ctx.input_mut(|i| i.pointer = pressed);
     pos
 }

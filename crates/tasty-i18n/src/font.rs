@@ -22,12 +22,13 @@ impl std::fmt::Display for LocaleFontError {
 
 impl std::error::Error for LocaleFontError {}
 
-/// Refuse bytes that hit two egui panics. epaint panics when it cannot parse a
-/// font, and asserts a positive scale, derived from this height, when it first
-/// lays out text with the font. Only these two are checked. A glyph too big for
-/// the texture atlas depends on the text size, so the file cannot answer it, and
-/// the patched epaint of the egui fork leaves that glyph blank when it is drawn.
-/// Uses epaint's parser without depending on egui or a graphics context.
+/// Refuse bytes the UI can't draw text with. epaint panics when it can't open a
+/// font, and a font without a positive line height gives its rows no height.
+/// Only these two are checked. A glyph too big for the texture atlas depends on
+/// the text size, so the file cannot answer it, and the patched epaint of the
+/// egui fork leaves that glyph blank when it is drawn. `ab_glyph` also reads the
+/// required tables, so epaint opens every file it accepts. Needs no egui or
+/// graphics context.
 pub fn validate(bytes: &[u8]) -> Result<(), LocaleFontError> {
     validate_face(bytes, 0)
 }

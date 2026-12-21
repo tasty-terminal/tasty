@@ -76,7 +76,7 @@ fn layout_showing(surfaces: &[u32]) -> LayoutContext {
 
 /// `surfaces`만 보이는 배치로 한 프레임을 그린다. `press`가 있으면 그 위치를 누른다.
 fn frame(mgr: &mut PopupManager, surfaces: &[u32], press: Option<egui::Pos2>) {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut raw = egui::RawInput {
         screen_rect: Some(egui::Rect::from_min_size(
             egui::Pos2::ZERO,
@@ -94,9 +94,11 @@ fn frame(mgr: &mut PopupManager, surfaces: &[u32], press: Option<egui::Pos2>) {
         });
     }
     let layout = layout_showing(surfaces);
-    drop(ctx.run(raw, |ctx| {
+    ctx.run_pass(raw, |ctx| {
         mgr.draw(ctx, &mut |_, _| {}, Some(&layout), &[]);
-    }));
+    })
+    .textures_delta
+    .clear();
 }
 
 fn focused_instances(mgr: &PopupManager) -> Vec<PopupInstanceId> {
@@ -167,7 +169,7 @@ fn a_passive_promotion_moves_the_focus_node_and_a_hidden_sibling_stays_open_with
 
 /// 두 범위가 모두 보이는 배치로 키 하나를 넣은 프레임을 그리고, 본문이 egui 입력에서 키를 본 인스턴스를 돌려준다.
 fn instances_reading_keys(mgr: &mut PopupManager) -> Vec<PopupInstanceId> {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let raw = egui::RawInput {
         screen_rect: Some(egui::Rect::from_min_size(
             egui::Pos2::ZERO,
@@ -184,7 +186,7 @@ fn instances_reading_keys(mgr: &mut PopupManager) -> Vec<PopupInstanceId> {
     };
     let layout = layout_showing(&[1, 2]);
     let mut readers = Vec::new();
-    drop(ctx.run(raw, |ctx| {
+    ctx.run_pass(raw, |ctx| {
         mgr.draw(
             ctx,
             &mut |cx, ui| {
@@ -198,7 +200,9 @@ fn instances_reading_keys(mgr: &mut PopupManager) -> Vec<PopupInstanceId> {
             Some(&layout),
             &[],
         );
-    }));
+    })
+    .textures_delta
+    .clear();
     readers
 }
 

@@ -99,21 +99,26 @@ mod section_tests {
     /// 세로 item_spacing 을 `item_gap` 으로 둔 Ui 에 (앞 줄, 절 머리글, 절 본문) 을 그려 사각형을 돌려준다.
     fn draw(item_gap: f32) -> (egui::Rect, egui::Rect, egui::Rect) {
         let theme = Theme::with_colors_and_zoom(tasty_themes::mocha_fallback_colors(), false, 1.0);
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut out = None;
         for _ in 0..2 {
-            drop(ctx.run(egui::RawInput::default(), |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
-                    ui.spacing_mut().item_spacing.y = item_gap;
-                    let before = ui.label("before").rect;
-                    plugin_detail_section_gap(ui, &theme);
-                    let (header, body) = plugin_detail_section(ui, &theme, "Permissions", |ui| {
-                        let header = ui.min_rect();
-                        (header, ui.label("body").rect)
-                    });
-                    out = Some((before, header, body));
+            ctx.run_pass(egui::RawInput::default(), |ctx| {
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| {
+                        ui.spacing_mut().item_spacing.y = item_gap;
+                        let before = ui.label("before").rect;
+                        plugin_detail_section_gap(ui, &theme);
+                        let (header, body) =
+                            plugin_detail_section(ui, &theme, "Permissions", |ui| {
+                                let header = ui.min_rect();
+                                (header, ui.label("body").rect)
+                            });
+                        out = Some((before, header, body));
+                    })
                 });
-            }));
+            })
+            .textures_delta
+            .clear();
         }
         out.expect("drawn")
     }

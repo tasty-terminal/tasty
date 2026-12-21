@@ -38,8 +38,8 @@ impl<'a> HelpHint<'a> {
     }
 
     /// 버블 `Area` id 출처를 명시(specimen 에서 여러 버블 동시 표시 시 충돌 방지).
-    pub fn id_source(mut self, source: impl std::hash::Hash) -> Self {
-        self.id = Some(egui::Id::new(source));
+    pub fn id_source(mut self, source: impl std::hash::Hash + std::fmt::Debug) -> Self {
+        self.id = Some(egui::Id::unique(source));
         self
     }
 
@@ -139,19 +139,23 @@ mod tests {
     /// 강제 open 버블이 그려졌는지(Tooltip 순위 레이어가 생겼는지) 한 프레임으로 확인한다.
     fn forced_bubble_shown(clip: Option<egui::Rect>) -> bool {
         let theme = theme();
-        let ctx = egui::Context::default();
-        let id = egui::Id::new("forced-hint");
-        let _output = ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                if let Some(clip) = clip {
-                    ui.set_clip_rect(clip);
-                }
-                HelpHint::new("tip")
-                    .open(true)
-                    .id_source(id)
-                    .show(ui, &theme);
+        let ctx = tasty_egui_theme::new_context();
+        let id = egui::Id::unique("forced-hint");
+        ctx.run_pass(egui::RawInput::default(), |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    if let Some(clip) = clip {
+                        ui.set_clip_rect(clip);
+                    }
+                    HelpHint::new("tip")
+                        .open(true)
+                        .id_source(id)
+                        .show(ui, &theme);
+                })
             });
-        });
+        })
+        .textures_delta
+        .clear();
         ctx.memory(|m| {
             m.layer_ids()
                 .any(|layer| layer.order == egui::Order::Tooltip)

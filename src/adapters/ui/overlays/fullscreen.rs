@@ -99,9 +99,9 @@ pub fn draw_fullscreen_stage(
     };
 
     let th = crate::theme::theme();
-    let screen = ctx.screen_rect();
+    let screen = ctx.viewport_rect();
     let mut action = StageAction::None;
-    egui::Area::new(egui::Id::new("fullscreen_stage"))
+    egui::Area::new(egui::Id::unique("fullscreen_stage"))
         .order(egui::Order::Foreground)
         .fixed_pos(screen.min)
         .show(ctx, |ui| {

@@ -581,7 +581,7 @@ fn draw_list(
         egui::ScrollArea::vertical()
             .id_salt("workflow_list_rows")
             .auto_shrink([false, false])
-            .drag_to_scroll(false)
+            .scroll_source(tasty_egui_theme::NO_DRAG_SCROLL)
             .show(ui, |ui| {
                 // ListCtrlItem이 빌리는 문자열·클로저를 항목보다 먼저 만든다.
                 let prepared: Vec<(String, &WorkflowRow)> = visible

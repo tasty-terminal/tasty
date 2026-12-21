@@ -34,17 +34,20 @@ fn parent_row_ink(mode: ExplorerViewMode, tinted: bool) -> egui::Color32 {
         line_height: 1.0,
         font_scale_mode: String::new(),
     };
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let cut = HashSet::new();
     let mut action = None;
-    let out = ctx.run(RawInput::default(), |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| match mode {
-            ExplorerViewMode::Grid => {
-                super::super::grid_view(ui, &theme, &mut view, &font, &cut, &root, &mut action);
-            }
-            _ => super::super::list_view(ui, &theme, &mut view, &cut, &root, &mut action),
+    let mut out = ctx.run_pass(RawInput::default(), |ctx| {
+        ctx.root_ui(|root_ui| {
+            egui::CentralPanel::default().show(root_ui, |ui| match mode {
+                ExplorerViewMode::Grid => {
+                    super::super::grid_view(ui, &theme, &mut view, &font, &cut, &root, &mut action);
+                }
+                _ => super::super::list_view(ui, &theme, &mut view, &cut, &root, &mut action),
+            })
         });
     });
+    out.textures_delta.clear();
     out.shapes
         .iter()
         .find_map(|clipped| match &clipped.shape {

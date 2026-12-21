@@ -22,7 +22,7 @@ fn frame_shapes_in(
     pointer: Option<egui::Pos2>,
 ) -> Vec<egui::epaint::ClippedShape> {
     let th = crate::theme::theme();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     tasty_egui_theme::install_cjk_fallback(&ctx);
     tasty_egui_theme::apply_theme_to_egui(&th, &ctx);
     // 추가 버튼의 plus 아이콘(SVG)을 그리려면 본체처럼 이미지 로더가 있어야 한다.
@@ -35,33 +35,39 @@ fn frame_shapes_in(
     let mut out = None;
     // 두 번째 프레임은 첫 프레임에서 잰 글자 크기로 배치한다. 셋째 프레임은 포인터 위치의 호버를 그린다.
     for _ in 0..3 {
-        out = Some(ctx.run(
-            egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(
-                    egui::Pos2::ZERO,
-                    egui::vec2(width, 600.0),
-                )),
-                events: pointer.map(egui::Event::PointerMoved).into_iter().collect(),
-                ..Default::default()
-            },
-            |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
-                    let layout = RowLayout {
-                        general: &settings.general,
-                        label_col: th.settings_label_max_width(),
-                    };
-                    draw_keybinding_entries(
-                        ui,
-                        &mut settings.keybindings,
-                        layout,
-                        &mut None,
-                        &mut None,
-                        &KeyCapture::None,
-                        &entries,
-                    );
-                });
-            },
-        ));
+        out = Some({
+            let mut output = ctx.run_pass(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(width, 600.0),
+                    )),
+                    events: pointer.map(egui::Event::PointerMoved).into_iter().collect(),
+                    ..Default::default()
+                },
+                |ctx| {
+                    ctx.root_ui(|root_ui| {
+                        egui::CentralPanel::default().show(root_ui, |ui| {
+                            let layout = RowLayout {
+                                general: &settings.general,
+                                label_col: th.settings_label_max_width(),
+                            };
+                            draw_keybinding_entries(
+                                ui,
+                                &mut settings.keybindings,
+                                layout,
+                                &mut None,
+                                &mut None,
+                                &KeyCapture::None,
+                                &entries,
+                            );
+                        })
+                    });
+                },
+            );
+            output.textures_delta.clear();
+            output
+        });
     }
     out.expect("세 프레임을 돌렸다").shapes
 }

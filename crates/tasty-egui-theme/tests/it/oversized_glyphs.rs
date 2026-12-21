@@ -8,9 +8,10 @@ use std::sync::Arc;
 
 use egui::epaint::text::{FontData, FontDefinitions, FontFamily};
 use egui::epaint::{Primitive, TextureAtlas};
-use egui::{Color32, Context, FontId, RawInput};
+use egui::{Color32, FontId, RawInput};
 
-const VALID: &[u8] = include_bytes!("../../tasty-font-assets/assets/D2Coding-ligature-Regular.ttf");
+const VALID: &[u8] =
+    include_bytes!("../../../tasty-font-assets/assets/D2Coding-ligature-Regular.ttf");
 
 const ATLAS_SIDE: usize = 2048;
 const FAMILY: &str = "probe";
@@ -164,7 +165,7 @@ fn draw_measuring_upload(
         .families
         .insert(FontFamily::Name(FAMILY.into()), vec![FAMILY.to_owned()]);
 
-    let ctx = Context::default();
+    let ctx = tasty_egui_theme::new_context();
     ctx.set_fonts(definitions);
     ctx.set_pixels_per_point(density);
 
@@ -175,30 +176,38 @@ fn draw_measuring_upload(
             max_texture_side: Some(ATLAS_SIDE),
             ..Default::default()
         };
-        let output = ctx.run(raw, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                let font = FontId::new(size, FontFamily::Name(FAMILY.into()));
-                let galley = ui
-                    .painter()
-                    .layout_no_wrap(text.to_owned(), font, Color32::WHITE);
-                glyphs = galley
-                    .rows
-                    .iter()
-                    .flat_map(|row| &row.glyphs)
-                    .map(|glyph| Glyph {
-                        blank: glyph.uv_rect.is_nothing(),
-                        advance: glyph.advance_width,
-                    })
-                    .collect();
-                ui.painter()
-                    .galley(egui::Pos2::ZERO, galley, Color32::WHITE);
+        let mut output = ctx.run_pass(raw, |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    let font = FontId::new(size, FontFamily::Name(FAMILY.into()));
+                    let galley = ui
+                        .painter()
+                        .layout_no_wrap(text.to_owned(), font, Color32::WHITE);
+                    glyphs = galley
+                        .rows
+                        .iter()
+                        .flat_map(|row| &row.glyphs)
+                        .map(|glyph| Glyph {
+                            blank: glyph.uv_rect.is_nothing(),
+                            advance: glyph.advance_width,
+                        })
+                        .collect();
+                    ui.painter()
+                        .galley(egui::Pos2::ZERO, galley, Color32::WHITE);
+                })
             });
         });
-        for (_, delta) in &output.textures_delta.set {
+        for (_, delta) in output
+            .textures_delta
+            .set
+            .iter()
+            .flat_map(|(id, deltas)| deltas.iter().map(move |delta| (id, delta)))
+        {
             if delta.pos.is_none() {
                 uploaded_height = uploaded_height.max(delta.image.height());
             }
         }
+        output.textures_delta.clear();
         for primitive in ctx.tessellate(output.shapes, output.pixels_per_point) {
             let Primitive::Mesh(mesh) = primitive.primitive else {
                 continue;
@@ -270,13 +279,15 @@ fn asking_for_a_glyph_builds_the_family_without_panicking() {
     definitions
         .families
         .insert(FontFamily::Name(FAMILY.into()), vec![FAMILY.to_owned()]);
-    let ctx = Context::default();
+    let ctx = tasty_egui_theme::new_context();
     ctx.set_fonts(definitions);
-    drop(ctx.run(RawInput::default(), |_| {}));
+    ctx.run_pass(RawInput::default(), |_| {})
+        .textures_delta
+        .clear();
     let font = FontId::new(TEXT_SIZE, FontFamily::Name(FAMILY.into()));
-    // epaint answers false for the replacement glyph itself, so only reaching the
-    // answer is the point here.
-    assert!(!ctx.fonts(|f| f.has_glyph(&font, '\u{25FB}')));
+    // Only reaching the answer is the point here. epaint answers from the font's
+    // character map, and this font has the glyph.
+    assert!(ctx.fonts_mut(|f| f.has_glyph(&font, '\u{25FB}')));
 }
 
 #[test]
@@ -317,27 +328,18 @@ fn a_normal_font_at_the_largest_input_size_is_drawn() {
     assert!(glyphs.iter().all(|g| !g.blank));
 }
 
-#[test]
-fn the_limits_are_the_atlas_width_and_half_of_it() {
-    let atlas = TextureAtlas::new([ATLAS_SIDE, 32]);
-    assert!(atlas.can_always_allocate((ATLAS_SIDE, 1)));
-    assert!(!atlas.can_always_allocate((ATLAS_SIDE + 1, 1)));
-    assert!(atlas.can_always_allocate((1, ATLAS_SIDE / 2)));
-    assert!(!atlas.can_always_allocate((1, ATLAS_SIDE / 2 + 1)));
-}
-
 /// Touches the two far corners, as drawing a glyph does, then takes the delta.
 fn place(atlas: &mut TextureAtlas, (w, h): (usize, usize)) {
     let ((x, y), image) = atlas.allocate((w, h));
-    image[(x, y)] = 1.0;
-    image[(x + w - 1, y + h - 1)] = 1.0;
+    image[(x, y)] = Color32::WHITE;
+    image[(x + w - 1, y + h - 1)] = Color32::WHITE;
 }
 
 #[test]
 fn the_tallest_allowed_glyph_fits_after_any_stack_of_rows() {
     for row_height in [31, 39, 63, 99, 127, 255, 511, 1023] {
         for rows in 0..=ATLAS_SIDE / (row_height + 1) {
-            let mut atlas = TextureAtlas::new([ATLAS_SIDE, 32]);
+            let mut atlas = TextureAtlas::new([ATLAS_SIDE, 32], Default::default());
             for _ in 0..rows {
                 place(&mut atlas, (ATLAS_SIDE, row_height));
             }
@@ -356,7 +358,7 @@ const ROWS_ENDING_AT_THE_IMAGE_HEIGHT: [i16; 9] =
 
 #[test]
 fn rows_ending_at_the_image_height_do_not_grow_it_past_the_width() {
-    let mut atlas = TextureAtlas::new([ATLAS_SIDE, 32]);
+    let mut atlas = TextureAtlas::new([ATLAS_SIDE, 32], Default::default());
     for height in ROWS_ENDING_AT_THE_IMAGE_HEIGHT {
         place(&mut atlas, (ATLAS_SIDE, height as usize));
         assert!(atlas.size()[1] <= ATLAS_SIDE, "grew to {:?}", atlas.size());
@@ -370,10 +372,13 @@ fn a_font_of_allowed_sizes_never_uploads_an_atlas_past_its_width() {
     const ONE_UNIT_PER_PIXEL: f32 = 16.0;
     let text = "ABCDEFGHI";
     let chars: Vec<String> = text.chars().map(String::from).collect();
+    // The widest glyph epaint draws. With the padding after it, two do not fit in
+    // one row of the atlas, so each still takes a row.
+    let width = egui::epaint::text::MAX_GLYPH_SIZE as i16;
     let entries: Vec<(i16, i16, &str)> = ROWS_ENDING_AT_THE_IMAGE_HEIGHT
         .iter()
         .zip(&chars)
-        .map(|(height, c)| (ATLAS_SIDE as i16, *height, c.as_str()))
+        .map(|(height, c)| (width, *height, c.as_str()))
         .collect();
     let (glyphs, uploaded_height) =
         draw_measuring_upload(rect_font(&entries), text, ONE_UNIT_PER_PIXEL, LOW_DENSITY);
@@ -395,9 +400,13 @@ fn any_order_of_allowed_sizes_stays_in_bounds() {
     }
     let mut state = 0x2545_F491_4F6C_DD1D;
     // 3000 is not a power of two. A limit of half the width alone panics there.
-    for side in [1024, 2048, 3000, 4096] {
+    // A width of 1024 is left out: epaint's glyph limit (`MAX_GLYPH_SIZE`, 1024) is the whole
+    // width there, more than half of it. On an overflow epaint goes on writing from a third of the
+    // image height without growing the image, so a glyph taller than what is left is written past
+    // the image and panics. The app's atlas is 2048 wide.
+    for side in [2048, 3000, 4096] {
         for _ in 0..200 {
-            let mut atlas = TextureAtlas::new([side, 32]);
+            let mut atlas = TextureAtlas::new([side, 32], Default::default());
             let tallest = [8, 40, 128, 512, side / 2 + 64, side][next(&mut state) % 6];
             for _ in 0..1 + next(&mut state) % 300 {
                 let width = if next(&mut state).is_multiple_of(2) {
@@ -406,7 +415,7 @@ fn any_order_of_allowed_sizes_stays_in_bounds() {
                     1 + next(&mut state) % 64
                 };
                 let size = (width, 1 + next(&mut state) % tallest);
-                if atlas.can_always_allocate(size) {
+                if size.0.max(size.1) <= egui::epaint::text::MAX_GLYPH_SIZE {
                     place(&mut atlas, size);
                     assert!(atlas.size()[1] <= side.next_power_of_two());
                 }

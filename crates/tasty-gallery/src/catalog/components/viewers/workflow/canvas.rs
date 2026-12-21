@@ -192,7 +192,7 @@ pub fn paint(
     bed: Option<egui::Color32>,
 ) {
     let mut layer = canvas_child(ui, rect, &graph.id);
-    let key = layer.id().with("view");
+    let key = layer.scope_id().with("view");
     let mut view: GraphView = layer.data(|d| d.get_temp(key)).unwrap_or_default();
     view.selected = selected.clone();
     paint_view(
@@ -237,7 +237,9 @@ fn paint_view(
     full_width: LogicalPx,
 ) {
     let rect = ui.available_rect_before_wrap();
-    let dir_key = ui.id().with(("orientation", dir == Orientation::TopDown));
+    let dir_key = ui
+        .scope_id()
+        .with(("orientation", dir == Orientation::TopDown));
     let mut dir = ui.data(|d| d.get_temp(dir_key)).unwrap_or(dir);
     let plot = Plot::new(graph);
     let layout = view.layout(Some(&plot), &super::layout_config(theme, dir));
@@ -346,7 +348,7 @@ fn state_tile(
         } else {
             Orientation::TopDown
         };
-        let key = tile.id().with("specimen_view");
+        let key = tile.scope_id().with("specimen_view");
         let mut view = tile
             .data(|d| d.get_temp(key))
             .unwrap_or_else(|| specimen_view(graph, dir, rect.size(), zoom, selected, theme));
@@ -446,7 +448,7 @@ pub fn stage(ui: &mut egui::Ui, theme: &Theme, graph: &Graph, dir: Orientation, 
             egui::vec2(ui.available_width(), height),
             egui::Sense::hover(),
         );
-        let key = ui.id().with(("workflow_sel", &graph.id));
+        let key = ui.scope_id().with(("workflow_sel", &graph.id));
         let mut sel: Option<String> = ui.data(|d| d.get_temp(key)).unwrap_or(None);
         paint(ui, theme, rect, graph, dir, &mut sel, true, None);
         ui.data_mut(|d| d.insert_temp(key, sel));

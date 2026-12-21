@@ -288,13 +288,15 @@ pub fn draw_approval_view(
             .color(theme.text_muted().to_egui()),
     );
     let comment = ui.add(
-        egui::TextEdit::singleline(props.comment_buffer)
-            .id(egui::Id::new(COMMENT_FIELD_ID))
-            .desired_width(ui.available_width())
-            .hint_text(tasty_egui_theme::hint_text(
-                theme,
-                props.comment_hint.clone(),
-            )),
+        tasty_egui_theme::TextField::new(
+            egui::TextEdit::singleline(props.comment_buffer)
+                .id(egui::Id::unique(COMMENT_FIELD_ID))
+                .hint_text(tasty_egui_theme::hint_text(
+                    theme,
+                    props.comment_hint.clone(),
+                )),
+        )
+        .desired_width(ui.available_width()),
     );
     let digits_choose = props.keyboard_focused && !comment.has_focus();
     vspace(ui, theme.spacing_sm);
@@ -653,7 +655,7 @@ mod view_tests {
     where
         F: FnOnce() -> (Vec<ApprovalChoiceView>, Option<egui::Key>),
     {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut action = ApprovalViewAction::None;
         let (choices, pressed_key) = props_builder();
         let mut buf = String::new();
@@ -670,22 +672,26 @@ mod view_tests {
             });
         }
 
-        let _full_output = ctx.run(raw_input, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                let mut props = ApprovalProps {
-                    id: "abc".to_string(),
-                    severity: Severity::Info,
-                    severity_label: "INFO".to_string(),
-                    comment_label: "Comment".to_string(),
-                    comment_hint: "Hint".to_string(),
-                    body: Some("body".to_string()),
-                    choices: choices.clone(),
-                    comment_buffer: &mut buf,
-                    keyboard_focused: true,
-                };
-                action = view_and_digits(ui, &theme, &mut props);
+        ctx.run_pass(raw_input, |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    let mut props = ApprovalProps {
+                        id: "abc".to_string(),
+                        severity: Severity::Info,
+                        severity_label: "INFO".to_string(),
+                        comment_label: "Comment".to_string(),
+                        comment_hint: "Hint".to_string(),
+                        body: Some("body".to_string()),
+                        choices: choices.clone(),
+                        comment_buffer: &mut buf,
+                        keyboard_focused: true,
+                    };
+                    action = view_and_digits(ui, &theme, &mut props);
+                })
             });
-        });
+        })
+        .textures_delta
+        .clear();
         action
     }
 
@@ -790,34 +796,38 @@ mod view_tests {
         keyboard_focused: bool,
         focus_comment: bool,
     ) -> (ApprovalViewAction, String) {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let theme = mocha_fallback();
         let choices = two_choices();
         let mut buf = String::new();
         let mut action = ApprovalViewAction::None;
         let frame = |raw: egui::RawInput, buf: &mut String, action: &mut ApprovalViewAction| {
-            drop(ctx.run(raw, |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
-                    let mut props = ApprovalProps {
-                        id: "abc".to_string(),
-                        severity: Severity::Info,
-                        severity_label: "INFO".to_string(),
-                        comment_label: "Comment".to_string(),
-                        comment_hint: "Hint".to_string(),
-                        body: None,
-                        choices: choices.clone(),
-                        comment_buffer: buf,
-                        keyboard_focused,
-                    };
-                    *action = view_and_digits(ui, &theme, &mut props);
+            ctx.run_pass(raw, |ctx| {
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| {
+                        let mut props = ApprovalProps {
+                            id: "abc".to_string(),
+                            severity: Severity::Info,
+                            severity_label: "INFO".to_string(),
+                            comment_label: "Comment".to_string(),
+                            comment_hint: "Hint".to_string(),
+                            body: None,
+                            choices: choices.clone(),
+                            comment_buffer: buf,
+                            keyboard_focused,
+                        };
+                        *action = view_and_digits(ui, &theme, &mut props);
+                    })
                 });
-            }));
+            })
+            .textures_delta
+            .clear();
         };
         frame(egui::RawInput::default(), &mut buf, &mut action);
         if focus_comment {
-            ctx.memory_mut(|m| m.request_focus(egui::Id::new(COMMENT_FIELD_ID)));
+            ctx.memory_mut(|m| m.request_focus(egui::Id::unique(COMMENT_FIELD_ID)));
             frame(egui::RawInput::default(), &mut buf, &mut action);
-            assert!(ctx.memory(|m| m.has_focus(egui::Id::new(COMMENT_FIELD_ID))));
+            assert!(ctx.memory(|m| m.has_focus(egui::Id::unique(COMMENT_FIELD_ID))));
         }
         let mut raw = egui::RawInput::default();
         num2_events(&mut raw);
@@ -893,7 +903,7 @@ mod view_tests {
     impl View {
         fn new(n: usize) -> Self {
             let mut view = Self {
-                ctx: egui::Context::default(),
+                ctx: tasty_egui_theme::new_context(),
                 choices: choices(n),
                 buf: String::new(),
             };
@@ -919,33 +929,36 @@ mod view_tests {
                 events,
                 ..Default::default()
             };
-            let out = self.ctx.run(raw, |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
-                    let mut props = ApprovalProps {
-                        id: "abc".to_string(),
-                        severity: Severity::Info,
-                        severity_label: "INFO".to_string(),
-                        comment_label: "Comment".to_string(),
-                        comment_hint: "Hint".to_string(),
-                        body: None,
-                        choices: self.choices.clone(),
-                        comment_buffer: &mut self.buf,
-                        keyboard_focused: true,
-                    };
-                    action = view_and_digits(ui, &theme, &mut props);
-                    left = ui.input(|i| {
-                        i.events
-                            .iter()
-                            .filter_map(|e| match e {
-                                egui::Event::Key {
-                                    key, pressed: true, ..
-                                } => Some(*key),
-                                _ => None,
-                            })
-                            .collect()
-                    });
+            let mut out = self.ctx.run_pass(raw, |ctx| {
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| {
+                        let mut props = ApprovalProps {
+                            id: "abc".to_string(),
+                            severity: Severity::Info,
+                            severity_label: "INFO".to_string(),
+                            comment_label: "Comment".to_string(),
+                            comment_hint: "Hint".to_string(),
+                            body: None,
+                            choices: self.choices.clone(),
+                            comment_buffer: &mut self.buf,
+                            keyboard_focused: true,
+                        };
+                        action = view_and_digits(ui, &theme, &mut props);
+                        left = ui.input(|i| {
+                            i.events
+                                .iter()
+                                .filter_map(|e| match e {
+                                    egui::Event::Key {
+                                        key, pressed: true, ..
+                                    } => Some(*key),
+                                    _ => None,
+                                })
+                                .collect()
+                        });
+                    })
                 });
             });
+            out.textures_delta.clear();
             let mut texts = Vec::new();
             for clipped in &out.shapes {
                 walk(&clipped.shape, &mut texts);
@@ -1040,11 +1053,11 @@ mod view_tests {
     fn a_digit_with_the_comment_focused_is_ignored() {
         let mut view = View::new(2);
         view.ctx
-            .memory_mut(|m| m.request_focus(egui::Id::new(COMMENT_FIELD_ID)));
+            .memory_mut(|m| m.request_focus(egui::Id::unique(COMMENT_FIELD_ID)));
         view.frame(Vec::new());
         assert!(
             view.ctx
-                .memory(|m| m.has_focus(egui::Id::new(COMMENT_FIELD_ID)))
+                .memory(|m| m.has_focus(egui::Id::unique(COMMENT_FIELD_ID)))
         );
         let f = view.frame(vec![digit(egui::Key::Num1, egui::Modifiers::NONE)]);
         assert_eq!(f.action, ApprovalViewAction::None);
@@ -1062,7 +1075,7 @@ mod view_tests {
         let f = view.frame(events);
         assert!(
             view.ctx
-                .memory(|m| m.has_focus(egui::Id::new(COMMENT_FIELD_ID))),
+                .memory(|m| m.has_focus(egui::Id::unique(COMMENT_FIELD_ID))),
             "코멘트가 포커스를 얻었다"
         );
         assert_eq!(f.action, ApprovalViewAction::None);

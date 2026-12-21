@@ -13,27 +13,31 @@ fn mocha() -> theme::Theme {
 
 /// `value`가 든 입력 행을 그리고 `needle` 글자를 칠한 색을 모은다.
 fn glyph_colors(th: &theme::Theme, value: &str, placeholder: &str, needle: &str) -> Vec<Color32> {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     tasty_egui_theme::apply_theme_to_egui(th, &ctx);
     let mut out = None;
     // 측정이 끝난 두 번째 프레임을 읽는다.
     for _ in 0..2 {
-        out = Some(ctx.run(
-            RawInput {
-                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(600.0, 200.0))),
-                focused: true,
-                ..Default::default()
-            },
-            |c| {
-                egui::Area::new(egui::Id::new("host"))
-                    .fixed_pos(pos2(10.0, 10.0))
-                    .fade_in(false)
-                    .show(c, |ui| {
-                        let mut v = value.to_string();
-                        text_row(ui, th, "Name", &mut v, placeholder, false);
-                    });
-            },
-        ));
+        out = Some({
+            let mut output = ctx.run_pass(
+                RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(600.0, 200.0))),
+                    focused: true,
+                    ..Default::default()
+                },
+                |c| {
+                    egui::Area::new(egui::Id::unique("host"))
+                        .fixed_pos(pos2(10.0, 10.0))
+                        .fade_in(false)
+                        .show(c, |ui| {
+                            let mut v = value.to_string();
+                            text_row(ui, th, "Name", &mut v, placeholder, false);
+                        });
+                },
+            );
+            output.textures_delta.clear();
+            output
+        });
     }
     let out = out.expect("두 프레임을 돌렸다");
     let mut colors = Vec::new();

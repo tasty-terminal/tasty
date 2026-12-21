@@ -326,7 +326,7 @@ fn panel_sized(
             egui::ScrollArea::vertical()
                 .max_height(list_h)
                 .auto_shrink([false, false])
-                .drag_to_scroll(false)
+                .scroll_source(tasty_egui_theme::NO_DRAG_SCROLL)
                 .show(ui, |ui| {
                     section_list(ui, theme, w, sections, label);
                 });

@@ -56,7 +56,7 @@ pub(super) fn open_scene(extra: impl FnOnce(&mut RequestContext)) -> Scene {
         )
         .unwrap();
     extra(&mut state);
-    let ctx = Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut query = String::new();
     let (find, search_field) = {
         let engine = session.borrow_mut();
@@ -348,34 +348,37 @@ fn recording_pass(
     };
     let mut seen = Vec::new();
     let layout = super::layout();
-    drop(s.ctx.run(raw, |ctx| {
-        let press =
-            crate::adapters::ui::popup::frame::frame_press(ctx, state, &read, Some(&layout));
-        state.popups.prepare_frame_for_draw(ctx, Some(&layout));
-        state.decide_frame_key_owner(Some(&layout));
-        let mut popups =
-            std::mem::replace(&mut state.popups, crate::adapters::ui::PopupManager::new());
-        let result = popups.draw_routed(
-            ctx,
-            &mut |cx, ui| {
-                ui.input(|i| {
-                    for e in &i.events {
-                        if let Event::Text(t) = e {
-                            seen.push((cx.instance, t.clone()));
+    s.ctx
+        .run_pass(raw, |ctx| {
+            let press =
+                crate::adapters::ui::popup::frame::frame_press(ctx, state, &read, Some(&layout));
+            state.popups.prepare_frame_for_draw(ctx, Some(&layout));
+            state.decide_frame_key_owner(Some(&layout));
+            let mut popups =
+                std::mem::replace(&mut state.popups, crate::adapters::ui::PopupManager::new());
+            let result = popups.draw_routed(
+                ctx,
+                &mut |cx, ui| {
+                    ui.input(|i| {
+                        for e in &i.events {
+                            if let Event::Text(t) = e {
+                                seen.push((cx.instance, t.clone()));
+                            }
                         }
-                    }
-                });
-                crate::adapters::ui::PopupAction::None
-            },
-            Some(&layout),
-            &crate::adapters::ui::input::edit_key::EditBindings::default(),
-            &[],
-            press.as_ref(),
-        );
-        state.popups = popups;
-        state.popup_paint.host.boxes = result.hit_rects;
-        state.popup_paint.host.covers = result.covers;
-    }));
+                    });
+                    crate::adapters::ui::PopupAction::None
+                },
+                Some(&layout),
+                &crate::adapters::ui::input::edit_key::EditBindings::default(),
+                &[],
+                press.as_ref(),
+            );
+            state.popups = popups;
+            state.popup_paint.host.boxes = result.hit_rects;
+            state.popup_paint.host.covers = result.covers;
+        })
+        .textures_delta
+        .clear();
     s.state.close_input_pass(&s.ctx);
     seen
 }
@@ -492,7 +495,7 @@ fn a_press_on_the_left_terminal_after_a_plugin_popup_key_sends_the_next_letter_t
     let (mut state, mut session) = scene(PANE_R);
     let engine = session.borrow_mut();
     let mgr = manager_with_r_popup(&mut state);
-    let ctx = Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let pass = |state: &mut RequestContext, input: &mut WindowInput| {
         let events = input.take_pass(state, &ctx);
         plugin_frame(&ctx, state, &engine.read(), &mgr, events);

@@ -148,7 +148,7 @@ fn all_toggle_row(ui: &mut egui::Ui, theme: &Theme, label: &str) -> egui::Respon
         egui::Color32::PLACEHOLDER,
     );
     job.wrap = egui::text::TextWrapping::truncate_at_width((width - pad * 2.0).max(0.0));
-    let galley = ui.fonts(|f| f.layout_job(job));
+    let galley = ui.fonts_mut(|f| f.layout_job(job));
     let height = theme.multiselect_row_height().value();
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::click());
     if resp.hovered() {
@@ -240,7 +240,7 @@ fn option_row(
 
 /// 일괄 토글 라벨을 줄이지 않고 표시하는 데 필요한 폭.
 fn all_toggle_width(ui: &egui::Ui, theme: &Theme, label: &str) -> f32 {
-    ui.fonts(|f| {
+    ui.fonts_mut(|f| {
         f.layout_no_wrap(
             label.to_owned(),
             egui::FontId::proportional(theme.font_size_body.value()),
@@ -293,7 +293,7 @@ pub fn multi_select(
     let chevron_room = theme.select_chevron_room().value();
 
     let popup_id = multi_select_popup_id(ui, id_salt);
-    let mut open = ui.memory(|m| m.is_popup_open(popup_id));
+    let mut open = egui::Popup::is_id_open(ui.ctx(), popup_id);
 
     // 트리거 할당 전에 열린 팝업의 키를 먼저 소비한다.
     let nav = if open {
@@ -332,7 +332,7 @@ pub fn multi_select(
         }
         if nav.close || nav.tab {
             // Tab은 메뉴만 닫고 egui의 포커스 이동에 남긴다.
-            ui.memory_mut(|m| m.close_popup());
+            egui::Popup::close_all(ui.ctx());
             open = false;
         }
     }
@@ -346,8 +346,8 @@ pub fn multi_select(
         && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown));
 
     if (enabled && resp.clicked()) || open_by_key {
-        ui.memory_mut(|m| m.toggle_popup(popup_id));
-        if ui.memory(|m| m.is_popup_open(popup_id)) {
+        egui::Popup::toggle_id(ui.ctx(), popup_id);
+        if egui::Popup::is_id_open(ui.ctx(), popup_id) {
             open = true;
             active = None;
             // 클릭 후에도 키보드 조작을 이어갈 수 있도록 포커스를 가져온다.
@@ -401,7 +401,7 @@ pub fn multi_select(
         .rect
         .translate(egui::vec2(0.0, theme.multiselect_menu_gap().value()));
     tasty_egui_theme::with_popover_frame_ring(&mut menu_parent, theme, menu_margin(theme), |ui| {
-        egui::popup_below_widget(
+        tasty_egui_theme::popup_below_widget(
             ui,
             popup_id,
             &anchor,
@@ -431,7 +431,7 @@ pub fn multi_select(
                     .id_salt(("tasty_multi_select_list", id_salt))
                     .max_height(theme.multiselect_menu_max_height().value())
                     .auto_shrink([true, true])
-                    .drag_to_scroll(false)
+                    .scroll_source(tasty_egui_theme::NO_DRAG_SCROLL)
                     .show(ui, |ui| {
                         for (i, opt) in options.iter().enumerate() {
                             let Some(flag) = selected.get_mut(i) else {
@@ -464,7 +464,7 @@ pub fn multi_select(
 
     // 트리거 모양은 팝업 처리(바깥 클릭 닫기)와 포커스 복구가 끝난 뒤의 실제 열림·포커스로 그린다. 팝업은 자기
     // Foreground 레이어에 그려지므로 트리거를 여기서 부모 painter에 그려도 겹침 순서는 같다.
-    let open = ui.memory(|m| m.is_popup_open(popup_id));
+    let open = egui::Popup::is_id_open(ui.ctx(), popup_id);
     // disabled 글자·글리프는 opacity 없이 disabled ink를 쓴다.
     let dim = |c: egui::Color32| {
         if enabled {
@@ -519,7 +519,7 @@ pub fn multi_select(
         egui::Color32::PLACEHOLDER,
     );
     job.wrap = egui::text::TextWrapping::truncate_at_width(text_max_width);
-    let galley = ui.fonts(|f| f.layout_job(job));
+    let galley = ui.fonts_mut(|f| f.layout_job(job));
     let text_pos = egui::pos2(
         rect.left() + pad_x,
         rect.center().y - galley.rect.height() * 0.5,

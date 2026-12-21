@@ -40,7 +40,7 @@ fn success(slot: &mut PopupPayload, request: &FileRequest) {
 }
 #[test]
 fn type_then_clear_refuses_old_reveal() {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut slot = PopupPayload::None;
     let request = open(&ctx, &mut slot);
     type_then_clear(&mut slot);
@@ -52,7 +52,7 @@ fn type_then_clear_refuses_old_reveal() {
 }
 #[test]
 fn cancel_reopen_refuses_old_but_accepts_own_reveal() {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut slot = PopupPayload::None;
     let request = open(&ctx, &mut slot);
     let mut state = read_ui(&slot);
@@ -73,7 +73,7 @@ fn cancel_reopen_refuses_old_but_accepts_own_reveal() {
 }
 #[test]
 fn original_read_failure_is_visible_without_replacing_draft() {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut slot = PopupPayload::None;
     let request = open(&ctx, &mut slot);
     accept(
@@ -91,7 +91,7 @@ fn original_read_failure_is_visible_without_replacing_draft() {
 }
 #[test]
 fn untouched_original_accepts_reveal() {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut slot = PopupPayload::None;
     let request = open(&ctx, &mut slot);
     success(&mut slot, &request);
@@ -99,7 +99,7 @@ fn untouched_original_accepts_reveal() {
 }
 #[test]
 fn nonempty_newer_value_survives_reveal() {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut slot = PopupPayload::None;
     let request = open(&ctx, &mut slot);
     let mut state = read_ui(&slot);
@@ -110,7 +110,7 @@ fn nonempty_newer_value_survives_reveal() {
 }
 #[test]
 fn new_popup_refuses_old_success_and_error() {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut slot = PopupPayload::None;
     let request = open(&ctx, &mut slot);
     slot = PopupPayload::None;
@@ -128,7 +128,7 @@ fn new_popup_refuses_old_success_and_error() {
 }
 #[test]
 fn changed_draft_refuses_old_read_failure() {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut slot = PopupPayload::None;
     let request = open(&ctx, &mut slot);
     type_then_clear(&mut slot);
@@ -164,7 +164,7 @@ fn list_request(ctx: &egui::Context, slot: &mut PopupPayload) -> FileRequest {
 }
 #[test]
 fn active_list_reveal_receives_sanitized_failure() {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut slot = PopupPayload::None;
     let request = list_request(&ctx, &mut slot);
     accept(
@@ -180,7 +180,7 @@ fn active_list_reveal_receives_sanitized_failure() {
 }
 #[test]
 fn reactivated_list_refuses_old_error_but_accepts_current_receipt() {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut slot = PopupPayload::None;
     let request = list_request(&ctx, &mut slot);
     let mut state = read_ui(&slot);
@@ -199,7 +199,7 @@ fn reactivated_list_refuses_old_error_but_accepts_current_receipt() {
 }
 #[test]
 fn retired_list_failure_cannot_appear_in_an_edit_or_returned_list() {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut slot = PopupPayload::None;
     let request = list_request(&ctx, &mut slot);
     let _fresh = open(&ctx, &mut slot);

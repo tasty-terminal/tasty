@@ -151,7 +151,7 @@ fn show_body_cut_tooltip(
         !state.pointer_layer(Some(*p), false, false).is_popup()
             && !state.banners.plugin_covered_at(slot.instance_id, *p)
     });
-    let id = egui::Id::new(("plugin_banner_body_tooltip", slot.instance_id));
+    let id = egui::Id::unique(("plugin_banner_body_tooltip", slot.instance_id));
     let theme = crate::theme::theme();
     let Some(cut) = cut else {
         // 잘림이 사라진 배너의 대기 타이머를 지운다.
@@ -237,7 +237,7 @@ fn collect_mesh_banner_input(
                     let (dx, dy) = wire_scroll::wheel_delta_to_points(
                         *unit,
                         *delta,
-                        LogicalPx(i.screen_rect().height()),
+                        LogicalPx(i.viewport_rect().height()),
                         line,
                     );
                     events.push(RawInputEventWire::Scroll {
@@ -315,7 +315,7 @@ mod tests {
                 height: 45.0,
             },
         };
-        let ctx = Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut at = None;
         for i in 0..20 {
             let input = egui::RawInput {
@@ -323,9 +323,10 @@ mod tests {
                 time: Some(f64::from(i) * 0.25),
                 ..Default::default()
             };
-            let out = ctx.run(input, |ctx| {
+            let mut out = ctx.run_pass(input, |ctx| {
                 show_body_cut_tooltip(ctx, &slot, Some(&cut), Some(pointer), &state);
             });
+            out.textures_delta.clear();
             at = out.shapes.iter().find_map(|c| match &c.shape {
                 egui::Shape::Text(t) if t.galley.text() == cut.text => Some(t.pos),
                 _ => None,
@@ -362,9 +363,9 @@ mod tests {
         delta: egui::Vec2,
         notch: f32,
     ) -> Option<(f32, f32)> {
-        let ctx = Context::default();
+        let ctx = tasty_egui_theme::new_context();
         // 호스트의 노치 거리를 지정하지 않으면 egui 기본값 40이 남는다.
-        ctx.options_mut(|o| o.line_scroll_speed = notch);
+        ctx.options_mut(|o| o.input_options.line_scroll_speed = notch);
         let content_rect =
             Rect::from_min_size(Pos2::new(40.0, 40.0), egui::Vec2::new(400.0, 120.0));
         let pointer = Pos2::new(100.0, 80.0);
@@ -377,12 +378,14 @@ mod tests {
                 unit,
                 delta,
                 modifiers: egui::Modifiers::default(),
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Unknown,
             }],
             ..Default::default()
         };
         let mut wire = None;
         // 실제 입력 처리를 실행하되 렌더 결과는 이 검사에 사용하지 않는다.
-        let _full_output = ctx.run(input, |ctx| {
+        ctx.run_pass(input, |ctx| {
             wire = Some(collect_mesh_banner_input(
                 ctx,
                 content_rect,
@@ -390,7 +393,9 @@ mod tests {
                 &|_| false,
                 &mut Default::default(),
             ));
-        });
+        })
+        .textures_delta
+        .clear();
         wire?.events.iter().find_map(|e| match e {
             RawInputEventWire::Scroll { x, y } => Some((*x, *y)),
             _ => None,
@@ -439,7 +444,7 @@ mod tests {
             Rect::from_min_size(Pos2::new(40.0, 40.0), egui::Vec2::new(400.0, 120.0));
         let pointer = Pos2::new(100.0, 80.0);
         let collect = |covered: bool| {
-            let ctx = Context::default();
+            let ctx = tasty_egui_theme::new_context();
             let input = egui::RawInput {
                 screen_rect: Some(Rect::from_min_size(
                     Pos2::ZERO,
@@ -457,12 +462,14 @@ mod tests {
                         unit: egui::MouseWheelUnit::Point,
                         delta: egui::Vec2::new(0.0, -3.0),
                         modifiers: egui::Modifiers::default(),
+                        phase: egui::TouchPhase::Move,
+                        source: egui::MouseWheelSource::Unknown,
                     },
                 ],
                 ..Default::default()
             };
             let mut wire = None;
-            drop(ctx.run(input, |ctx| {
+            ctx.run_pass(input, |ctx| {
                 wire = Some(collect_mesh_banner_input(
                     ctx,
                     content_rect,
@@ -470,7 +477,9 @@ mod tests {
                     &|_| covered,
                     &mut Default::default(),
                 ));
-            }));
+            })
+            .textures_delta
+            .clear();
             wire.map_or(0, |w| w.events.len())
         };
         assert_eq!(collect(true), 0);
@@ -486,7 +495,7 @@ mod tests {
     ) -> Vec<RawInputEventWire> {
         let content_rect =
             Rect::from_min_size(Pos2::new(40.0, 40.0), egui::Vec2::new(400.0, 120.0));
-        let ctx = Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let input = egui::RawInput {
             screen_rect: Some(Rect::from_min_size(
                 Pos2::ZERO,
@@ -496,7 +505,7 @@ mod tests {
             ..Default::default()
         };
         let mut wire = None;
-        drop(ctx.run(input, |ctx| {
+        ctx.run_pass(input, |ctx| {
             wire = Some(collect_mesh_banner_input(
                 ctx,
                 content_rect,
@@ -504,7 +513,9 @@ mod tests {
                 &|_| covered,
                 route,
             ));
-        }));
+        })
+        .textures_delta
+        .clear();
         wire.map(|w| w.events).unwrap_or_default()
     }
 
@@ -556,7 +567,7 @@ mod tests {
         let content_rect =
             Rect::from_min_size(Pos2::new(40.0, 40.0), egui::Vec2::new(400.0, 120.0));
         let pointer = Pos2::new(100.0, 80.0);
-        let ctx = Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut route = crate::plugin_bridge::MeshPointerRoute::default();
         let mut times = Vec::new();
         for _ in 0..2 {
@@ -568,7 +579,7 @@ mod tests {
                 events: vec![Event::PointerMoved(pointer)],
                 ..Default::default()
             };
-            drop(ctx.run(input, |ctx| {
+            ctx.run_pass(input, |ctx| {
                 times.push(
                     collect_mesh_banner_input(
                         ctx,
@@ -579,7 +590,9 @@ mod tests {
                     )
                     .time,
                 );
-            }));
+            })
+            .textures_delta
+            .clear();
         }
         let [Some(first), Some(second)] = times[..] else {
             panic!("banner context must carry host time: {times:?}");

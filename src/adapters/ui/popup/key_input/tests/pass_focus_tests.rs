@@ -146,7 +146,7 @@ fn pass_with(
                             ctx,
                             body,
                             || {
-                                egui::Area::new(egui::Id::new("pass_focus_address"))
+                                egui::Area::new(egui::Id::unique("pass_focus_address"))
                                     .fixed_pos(rect.min)
                                     .show(ctx, |ui| {
                                         ui.set_width(rect.width());
@@ -204,7 +204,7 @@ fn draw_explorer(
     let chars = HashSet::new();
     // `egui_panels` 처럼 surface 본문 문 안에서 그린다.
     crate::adapters::ui::popup::key_input::body_keys::with_body_keys(ctx, takes_keys, || {
-        egui::Area::new(egui::Id::new(("pass_focus_explorer", sid)))
+        egui::Area::new(egui::Id::unique(("pass_focus_explorer", sid)))
             .fixed_pos(rect.min)
             .show(ctx, |ui| {
                 ui.set_width(rect.width());
@@ -436,7 +436,7 @@ fn row_center(s: &mut Scene, l: &mut Explorer, r: &mut Explorer, name: &str) -> 
         screen_rect: Some(screen()),
         ..Default::default()
     };
-    let out = s.ctx.run(raw, |ctx| {
+    let mut out = s.ctx.run_pass(raw, |ctx| {
         for (sid, rect, ex) in [
             (SURFACE_L, surface_rect_l(), &mut *l),
             (SURFACE_R, surface_rect_r(), &mut *r),
@@ -444,6 +444,7 @@ fn row_center(s: &mut Scene, l: &mut Explorer, r: &mut Explorer, name: &str) -> 
             draw_explorer(ctx, sid, rect, ex, false);
         }
     });
+    out.textures_delta.clear();
     out.shapes
         .iter()
         .find_map(|c| match &c.shape {

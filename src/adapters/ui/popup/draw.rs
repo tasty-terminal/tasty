@@ -214,7 +214,7 @@ impl PopupManager {
         // 닫힌 인스턴스의 자식 드롭다운 등록을 그리기 전에 지운다.
         super::retain_child_overlays(ctx, |iid| self.instance(iid).is_some());
         let th = theme::theme();
-        let screen_rect = ctx.screen_rect();
+        let screen_rect = ctx.viewport_rect();
         let placement_screen = |popup: &super::PopupState| {
             if !matches!(popup.placement_scope(), PopupScope::Window) {
                 return screen_rect;
@@ -799,7 +799,7 @@ impl PopupManager {
                 );
                 // 잘린 제목만 호버 시 전체 제목을 보여 준다. 끌어 옮기는 중에는 띄우지 않는다.
                 if elided_title != shown_title {
-                    let tip_id = egui::Id::new("popup.title_tooltip").with(popup_id);
+                    let tip_id = egui::Id::unique("popup.title_tooltip").with(popup_id);
                     let band_hovered = hovered_popup == Some(popup_iid)
                         && !primary_down
                         && pointer_pos.is_some_and(|p| title_avail_rect.contains(p));
@@ -828,19 +828,19 @@ impl PopupManager {
                     );
                     if hovered {
                         // painter로 그린 버튼에는 Response가 없어 툴팁을 직접 표시한다.
-                        egui::show_tooltip_at(
-                            ctx,
+                        egui::Tooltip::always_open(
+                            ctx.clone(),
                             layer_id,
-                            egui::Id::new("popup.fullscreen_tooltip").with(popup_id),
+                            egui::Id::unique("popup.fullscreen_tooltip").with(popup_id),
                             rect.left_bottom(),
-                            |ui| ui.label(crate::i18n::t("popup.fullscreen_button.tooltip")),
-                        );
+                        )
+                        .show(|ui| ui.label(crate::i18n::t("popup.fullscreen_button.tooltip")));
                     }
                 }
 
                 if let Some(rect) = popup.collapse_btn_rect() {
                     let hovered = hovered_collapse == Some(popup_iid);
-                    let id = egui::Id::new("popup.collapse_button").with(popup_iid.0);
+                    let id = egui::Id::unique("popup.collapse_button").with(popup_iid.0);
                     if super::display::collapse_button(
                         ctx,
                         &painter,
@@ -886,7 +886,8 @@ impl PopupManager {
                     && egui::AreaState::load(ctx, layer_id.id)
                         .is_none_or(|state| state.size.is_none())
                 {
-                    area.interactable(false)
+                    area.clone()
+                        .interactable(false)
                         .show(ctx, |ui| ui.set_min_size(layout_size));
                 }
                 // 콘텐츠가 셸까지 그리는 팝업은 크기만 재는 패스에 아무것도 보이지 않는다.
@@ -1004,7 +1005,7 @@ impl PopupManager {
         let handle_owns_press =
             handle_pressed.is_some_and(|g| hovered_resize.is_some_and(|(iid, _)| iid == g));
         // 한 프레임 안에 누르고 뗀 클릭은 시작하지 않는다. 떼기 처리가 위에서 이미 지나가 시작한 상태가 남는다.
-        if primary_pressed && primary_down && (!ctx.is_using_pointer() || handle_owns_press) {
+        if primary_pressed && primary_down && (!ctx.egui_is_using_pointer() || handle_owns_press) {
             if let Some((iid, edges)) = hovered_resize {
                 if let Some(popup) = self.instance_mut(iid) {
                     popup.resizing = Some(edges);
@@ -1028,7 +1029,7 @@ impl PopupManager {
             .find_map(|p| if p.dragging { None } else { p.resizing });
         let hovered_edges = hovered_resize
             .filter(|(iid, _)| {
-                !primary_down && !ctx.is_using_pointer() && press_would_resize(ctx, *iid)
+                !primary_down && !ctx.egui_is_using_pointer() && press_would_resize(ctx, *iid)
             })
             .map(|(_, edges)| edges);
         if let Some(edges) = resizing.or(hovered_edges) {
@@ -1164,7 +1165,7 @@ pub(crate) const COVER_BLOCK: &str = "cover_block";
 
 /// 팝업 인스턴스의 egui 레이어·Area ID.
 pub(super) fn area_id_of(popup_id: PopupId, instance: PopupInstanceId) -> egui::Id {
-    egui::Id::new("popup").with(popup_id).with(instance.0)
+    egui::Id::unique("popup").with(popup_id).with(instance.0)
 }
 
 #[cfg(test)]
@@ -1180,12 +1181,14 @@ mod tests {
 
     /// `ctx.fonts()` 는 최소 한 프레임(`run`)이 지나야 폰트 정의가 로드된다.
     fn with_ctx<R>(f: impl FnOnce(&egui::Context) -> R) -> R {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut out = None;
         let mut f = Some(f);
-        drop(ctx.run(egui::RawInput::default(), |ctx| {
+        ctx.run_pass(egui::RawInput::default(), |ctx| {
             out = Some((f.take().unwrap())(ctx));
-        }));
+        })
+        .textures_delta
+        .clear();
         out.unwrap()
     }
 

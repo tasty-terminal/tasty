@@ -175,16 +175,16 @@ fn select_impl(
     // 영역으로 그려지므로 닫지 않으면 비활성인 동안에도 옵션을 고를 수 있다. 다른 위젯의 팝업은 건드리지 않는다.
     // 처음 나타난 영역이 크기만 재는 패스의 Ui는 보이지 않게 비활성이므로 그 패스는 비활성으로 보지 않는다.
     let live = enabled && (ui.is_enabled() || ui.is_sizing_pass());
-    if !live && ui.memory(|m| m.is_popup_open(popup_id)) {
-        ui.memory_mut(|m| m.close_popup());
+    if !live && egui::Popup::is_id_open(ui.ctx(), popup_id) {
+        egui::Popup::close_all(ui.ctx());
     }
     let mut list = ListState::load(ui, popup_id, live, ids);
     // 이번 프레임의 트리거보다 먼저 키를 읽는다. Enter·Space가 트리거의 클릭으로 바뀌어 목록을 닫지 않게 한다.
     let mut picked = list.take_keys(ui, options.len(), selected);
     let (rect, resp) = alloc_trigger(ui, theme, width, enabled);
     if live && resp.clicked() {
-        ui.memory_mut(|m| m.toggle_popup(popup_id));
-        list.open = ui.memory(|m| m.is_popup_open(popup_id));
+        egui::Popup::toggle_id(ui.ctx(), popup_id);
+        list.open = egui::Popup::is_id_open(ui.ctx(), popup_id);
         list.active = selected
             .filter(|i| *i < options.len())
             .or((!options.is_empty()).then_some(0));
@@ -234,7 +234,7 @@ fn select_impl(
         );
         if let Some(i) = rows.clicked {
             // 옵션을 누르면 같은 값이어도 닫는다.
-            ui.memory_mut(|m| m.close_popup());
+            egui::Popup::close_all(ui.ctx());
             list.open = false;
             picked = picked.or((selected != Some(i)).then_some(i));
         }
@@ -259,7 +259,7 @@ impl ListState {
     /// 열린 목록의 활성 행을 되읽는다. 활성 행은 위치와 값 ID로 기억한다. 열린 동안 옵션 목록이 바뀌면 같은 ID를 현재
     /// 목록에서 다시 찾고, 없으면 목록을 닫는다. 같은 위치의 다른 옵션이나 범위 밖 위치를 고르지 않게 한다.
     fn load(ui: &egui::Ui, popup_id: egui::Id, live: bool, options: &[&str]) -> Self {
-        let mut open = live && ui.memory(|m| m.is_popup_open(popup_id));
+        let mut open = live && egui::Popup::is_id_open(ui.ctx(), popup_id);
         let mut active = None;
         let mut previous = None;
         if open {
@@ -279,7 +279,7 @@ impl ListState {
                         input.consume_key(egui::Modifiers::NONE, egui::Key::Enter);
                         input.consume_key(egui::Modifiers::NONE, egui::Key::Space);
                     });
-                    ui.memory_mut(|m| m.close_popup());
+                    egui::Popup::close_all(ui.ctx());
                     open = false;
                 }
             }
@@ -324,7 +324,7 @@ impl ListState {
         }
         let pick = (enter || space).then_some(self.active).flatten();
         if enter || space || escape || tab {
-            ui.memory_mut(|m| m.close_popup());
+            egui::Popup::close_all(ui.ctx());
             self.open = false;
             // Tab은 egui의 포커스 이동에 맡긴다.
             self.refocus = !tab;
@@ -363,10 +363,10 @@ fn show_list(
     // 목록은 창 아래 끝까지만 서고(팝오버 틀의 안쪽 둘레와 테두리 포함) 넘치면 스크롤한다. 키로 옮긴 활성 행은
     // 보이게 스크롤한다. 자리가 한 행보다 좁아도 한 행은 보인다.
     let frame = (theme.popup_content_margin().value() + theme.border_width.value()) * 2.0;
-    let room = (ui.ctx().screen_rect().bottom() - resp.rect.bottom() - frame)
+    let room = (ui.ctx().viewport_rect().bottom() - resp.rect.bottom() - frame)
         .max(theme.menu_item_height().value());
     tasty_egui_theme::with_popover_frame(ui, theme, |ui| {
-        egui::popup_below_widget(
+        tasty_egui_theme::popup_below_widget(
             ui,
             popup_id,
             resp,
@@ -374,7 +374,7 @@ fn show_list(
             |ui| {
                 egui::ScrollArea::vertical()
                     .id_salt(("tasty_select_list", id_salt))
-                    .drag_to_scroll(false)
+                    .scroll_source(tasty_egui_theme::NO_DRAG_SCROLL)
                     .max_height(room)
                     .show(ui, |ui| {
                         rows = select_rows(ui, theme, options, selected, LogicalPx(width), list)
@@ -563,7 +563,7 @@ fn paint_trigger(
         egui::Color32::PLACEHOLDER,
     );
     job.wrap = egui::text::TextWrapping::truncate_at_width(text_max_width);
-    let galley = ui.fonts(|f| f.layout_job(job));
+    let galley = ui.fonts_mut(|f| f.layout_job(job));
     let text_pos = egui::pos2(
         rect.left() + pad_x,
         rect.center().y - galley.rect.height() * 0.5,

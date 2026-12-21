@@ -5,7 +5,7 @@ fn read(rel: &str) -> String {
     std::fs::read_to_string(repo_root().join_local(rel)).unwrap_or_else(|e| panic!("{rel}: {e}"))
 }
 
-/// 실제 저장소의 lock → 행 → 포크 커밋의 객체 → 재현한 사본 트리. 공식 플러그인 잠금 값과의 대조는
+/// 실제 저장소의 lock → 행 → 포크 커밋의 epaint 트리. 공식 플러그인 잠금 값과의 대조는
 /// 릴리스 검사(`official_plugins_lock`의 ignored 시험)가 한다.
 #[test]
 fn the_pinned_fork_matches_the_contract_row() {
@@ -19,266 +19,68 @@ fn the_pinned_fork_matches_the_contract_row() {
     assert_eq!(tree, row.vendor_tree);
 }
 
-/// 메모리 포크. 경로는 저장소 루트 기준이다.
-#[derive(Clone)]
-struct Memory {
-    files: BTreeMap<String, (String, Vec<u8>)>,
-}
-
-impl Memory {
-    fn oid(bytes: &[u8]) -> String {
-        hash_object("blob", bytes).unwrap_or_else(|e| panic!("{e}"))
-    }
-}
+/// 폴더 경로마다 바로 아래 항목을 적은 포크.
+struct Memory(Vec<(&'static str, Entry)>);
 
 impl ForkObjects for Memory {
-    fn list(&self, path: &str, recursive: bool) -> Result<Vec<Entry>, String> {
-        let base = if path.is_empty() {
-            String::new()
-        } else {
-            format!("{path}/")
-        };
-        let mut out = Vec::new();
-        let mut seen = BTreeSet::new();
-        for (p, (mode, bytes)) in &self.files {
-            let Some(rest) = p.strip_prefix(&base) else {
-                continue;
-            };
-            match (recursive, rest.split_once('/')) {
-                (false, Some((dir, _))) => {
-                    if seen.insert(dir.to_string()) {
-                        out.push(Entry {
-                            mode: "040000".into(),
-                            oid: "0".repeat(40),
-                            path: dir.into(),
-                        });
-                    }
-                }
-                _ => out.push(Entry {
-                    mode: mode.clone(),
-                    oid: Self::oid(bytes),
-                    path: rest.into(),
-                }),
-            }
-        }
-        Ok(out)
-    }
-
-    fn blob(&self, oid: &str) -> Result<Vec<u8>, String> {
-        self.files
-            .values()
-            .find(|(_, b)| Self::oid(b) == oid)
-            .map(|(_, b)| b.clone())
-            .ok_or_else(|| format!("blob {oid} 없음"))
+    fn list(&self, path: &str) -> Result<Vec<Entry>, String> {
+        Ok(self
+            .0
+            .iter()
+            .filter(|(dir, _)| *dir == path)
+            .map(|(_, entry)| entry.clone())
+            .collect())
     }
 }
 
-/// 합성 사본 둘(표지 하나 있는 `a.rs`, 표지 없는 `b/c.rs`)과 같은 내용을 담은 포크.
-struct Case {
-    row: ForkRow,
-    fork: Memory,
+/// 행과 같은 내용을 담은 포크에서 epaint 항목과 루트 매니페스트 항목만 바꾼 것.
+fn fork(epaint: (&str, &str), root: (&str, &str)) -> Memory {
+    let entry = |(mode, oid): (&str, &str), path: &str| Entry {
+        mode: mode.into(),
+        oid: oid.into(),
+        path: path.into(),
+    };
+    Memory(vec![
+        ("", entry(("040000", &"1".repeat(40)), "crates")),
+        ("", entry(root, "Cargo.toml")),
+        ("crates", entry(("040000", &"2".repeat(40)), "egui")),
+        ("crates", entry(epaint, "epaint")),
+    ])
 }
 
-const A_OLD: &[u8] = b"fn a() {}\n    // tasty patch: keep the glyph\nfn b() {}\n";
-const A_NEW: &[u8] =
-    b"fn a() {}\n    // Tasty patch: not part of upstream.\n    // keep the glyph\nfn b() {}\n";
-const C_SRC: &[u8] = b"pub fn c() {}\n";
-const EPAINT_MANIFEST: &[u8] = b"[package]\nname = \"epaint\"\n";
-const ROOT_MANIFEST: &[u8] = b"[workspace]\n";
-
-fn leak(s: String) -> &'static str {
-    Box::leak(s.into_boxed_str())
-}
-
-fn listing(entries: &[(&str, &[u8])]) -> String {
-    entries
-        .iter()
-        .map(|(p, b)| format!("100644 blob {}\t{p}\n", Memory::oid(b)))
-        .collect()
-}
-
-fn case() -> Case {
-    let text = listing(&[
-        ("Cargo.toml", &b"x"[..]),
-        ("src/a.rs", A_OLD),
-        ("src/b/c.rs", C_SRC),
-    ]);
-    let tree = tree_id(&parse_listing(&text).unwrap()).unwrap();
-    let mut files = BTreeMap::new();
-    for (p, b) in [
-        ("Cargo.toml", ROOT_MANIFEST),
-        ("crates/epaint/Cargo.toml", EPAINT_MANIFEST),
-        ("crates/epaint/src/a.rs", A_NEW),
-        ("crates/epaint/src/b/c.rs", C_SRC),
-    ] {
-        files.insert(p.to_string(), ("100644".to_string(), b.to_vec()));
-    }
-    Case {
-        row: ForkRow {
-            vendor_tree: leak(tree),
-            vendor_listing: leak(text),
-            epaint_manifest: leak(Memory::oid(EPAINT_MANIFEST)),
-            root_manifest: leak(Memory::oid(ROOT_MANIFEST)),
-            markers: 1,
-            ..ACTIVE
-        },
-        fork: Memory { files },
-    }
-}
-
-fn err(c: &Case) -> String {
-    compare(&c.row, &c.fork).expect_err("변이가 통과했다")
-}
-
-fn set(c: &mut Case, path: &str, bytes: &[u8]) {
-    c.fork
-        .files
-        .insert(path.into(), ("100644".into(), bytes.to_vec()));
-}
+const TREE: (&str, &str) = ("040000", ACTIVE.vendor_tree);
+const ROOT: (&str, &str) = ("100644", ACTIVE.root_manifest);
 
 #[test]
-fn the_synthetic_case_passes() {
-    let c = case();
-    assert_eq!(compare(&c.row, &c.fork).unwrap(), c.row.vendor_tree);
-}
-
-#[test]
-fn the_tree_of_the_real_listing_is_its_id() {
-    let entries = parse_listing(ACTIVE.vendor_listing).unwrap();
-    assert_eq!(entries.len(), 39);
-    assert_eq!(tree_id(&entries).unwrap(), ACTIVE.vendor_tree);
-}
-
-#[test]
-fn a_changed_blob_id_in_the_listing_changes_the_tree() {
-    let mut c = case();
-    let bad = c
-        .row
-        .vendor_listing
-        .replacen(&Memory::oid(C_SRC), &"1".repeat(40), 1);
-    c.row.vendor_listing = leak(bad);
-    assert!(err(&c).contains("트리 id"), "{}", err(&c));
-}
-
-#[test]
-fn a_wrong_type_column_is_refused() {
-    let mut c = case();
-    c.row.vendor_listing = leak(c.row.vendor_listing.replacen(" blob ", " tree ", 1));
-    assert!(err(&c).contains("일반 파일 blob 이 아니다"), "{}", err(&c));
-}
-
-#[test]
-fn a_quoted_path_is_refused() {
-    let mut c = case();
-    c.row.vendor_listing = leak(
-        c.row
-            .vendor_listing
-            .replacen("\tsrc/a.rs", "\t\"src/a.rs\"", 1),
+fn the_same_tree_and_root_manifest_pass() {
+    assert_eq!(
+        compare(&ACTIVE, &fork(TREE, ROOT)).unwrap(),
+        ACTIVE.vendor_tree
     );
-    assert!(err(&c).contains("인용된 경로"), "{}", err(&c));
 }
 
 #[test]
-fn a_duplicate_or_escaping_path_is_refused() {
-    let dup = "100644 blob 1111111111111111111111111111111111111111\ta\n".repeat(2);
-    assert!(parse_listing(&dup).unwrap_err().contains("중복"));
-    let up = "100644 blob 1111111111111111111111111111111111111111\t../a\n";
-    assert!(parse_listing(up).unwrap_err().contains("범위 밖"));
-    let clash = "100644 blob 1111111111111111111111111111111111111111\ta\n\
-                 100644 blob 1111111111111111111111111111111111111111\ta/b\n";
-    assert!(parse_listing(clash).unwrap_err().contains("파일과 폴더"));
-}
-
-#[test]
-fn one_changed_code_byte_with_the_marker_kept_is_found() {
-    let mut c = case();
-    set(
-        &mut c,
-        "crates/epaint/src/a.rs",
-        &A_NEW
-            .to_vec()
-            .into_iter()
-            .map(|b| if b == b'b' { b'x' } else { b })
-            .collect::<Vec<u8>>(),
-    );
-    assert!(err(&c).contains("사본과 다른 파일"), "{}", err(&c));
-}
-
-#[test]
-fn an_added_or_missing_file_is_found() {
-    let mut c = case();
-    set(&mut c, "crates/epaint/src/extra.rs", C_SRC);
-    assert!(err(&c).contains("extra.rs"), "{}", err(&c));
-    let mut c = case();
-    c.fork.files.remove("crates/epaint/src/b/c.rs");
-    assert!(err(&c).contains("b/c.rs"), "{}", err(&c));
-}
-
-#[test]
-fn a_marker_pair_with_another_prefix_is_refused() {
-    let mut c = case();
-    set(&mut c, "crates/epaint/src/a.rs", b"fn a() {}\n    // Tasty patch: not part of upstream.\n    /// keep the glyph\nfn b() {}\n");
-    assert!(err(&c).contains("같은 주석 접두"), "{}", err(&c));
-}
-
-#[test]
-fn a_removed_marker_changes_the_count() {
-    let mut c = case();
-    set(&mut c, "crates/epaint/src/a.rs", A_OLD);
-    assert!(err(&c).contains("되돌린 표지가 0개"), "{}", err(&c));
-}
-
-#[test]
-fn a_symlink_entry_is_refused() {
-    let mut c = case();
-    c.fork.files.insert(
-        "crates/epaint/src/b/c.rs".into(),
-        ("120000".into(), C_SRC.to_vec()),
-    );
-    assert!(err(&c).contains("일반 파일이 아니다"), "{}", err(&c));
-}
-
-#[test]
-fn a_changed_epaint_manifest_is_found() {
-    let mut c = case();
-    set(
-        &mut c,
-        "crates/epaint/Cargo.toml",
-        b"[package]\nname = \"epaint\"\n[lib]\npath = \"other.rs\"\n",
-    );
-    assert!(err(&c).contains("crates/epaint/Cargo.toml"), "{}", err(&c));
-    let mut c = case();
-    set(
-        &mut c,
-        "crates/epaint/Cargo.toml",
-        b"[package]\nname = \"epaint\"\n[features]\nx = []\n",
-    );
-    assert!(err(&c).contains("crates/epaint/Cargo.toml"), "{}", err(&c));
+fn a_changed_epaint_tree_is_found() {
+    let other = "3".repeat(40);
+    let e = compare(&ACTIVE, &fork(("040000", &other), ROOT)).unwrap_err();
+    assert!(e.contains("crates/epaint") && e.contains(&other), "{e}");
 }
 
 #[test]
 fn a_changed_root_manifest_is_found() {
-    let mut c = case();
-    set(&mut c, "Cargo.toml", b"[workspace]\nmembers = []\n");
-    assert!(err(&c).contains("루트 Cargo.toml"), "{}", err(&c));
+    let e = compare(&ACTIVE, &fork(TREE, ("100644", &"3".repeat(40)))).unwrap_err();
+    assert!(e.contains("루트 Cargo.toml"), "{e}");
 }
 
 #[test]
-fn an_added_build_script_is_found() {
-    let mut c = case();
-    set(&mut c, "crates/epaint/build.rs", b"fn main() {}\n");
-    assert!(err(&c).contains("build.rs"), "{}", err(&c));
+fn a_missing_epaint_folder_or_one_replaced_by_a_link_is_found() {
+    let e = compare(&ACTIVE, &fork(("120000", ACTIVE.vendor_tree), ROOT)).unwrap_err();
+    assert!(e.contains("epaint(040000)"), "{e}");
+    let e = compare(&ACTIVE, &Memory(Vec::new())).unwrap_err();
+    assert!(e.contains("epaint(040000)"), "{e}");
 }
 
-#[test]
-fn reversing_keeps_every_other_byte() {
-    let (out, n) = reverse_markers(A_NEW).unwrap();
-    assert_eq!((out.as_slice(), n), (A_OLD, 1));
-    let no_lf = b"a\n// Tasty patch: not part of upstream.\n// x";
-    assert_eq!(reverse_markers(no_lf).unwrap().0, b"a\n// tasty patch: x");
-}
-
-const LOCK: &str = "[[package]]\nname = \"epaint\"\nversion = \"0.31.1\"\nsource = \"SRC\"\n";
+const LOCK: &str = "[[package]]\nname = \"epaint\"\nversion = \"0.37.0\"\nsource = \"SRC\"\n";
 
 fn lock_with(source: &str) -> String {
     let mut s = LOCK.replace("SRC", source);
@@ -293,7 +95,7 @@ fn lock_with(source: &str) -> String {
 #[test]
 fn the_row_is_chosen_by_the_whole_source() {
     assert_eq!(select_row(&lock_with(ACTIVE.source)).unwrap(), ACTIVE);
-    let other = ACTIVE.source.replacen("10b7a48b", "5f4480c8", 1);
+    let other = ACTIVE.source.replacen("e972ca93", "5f4480c8", 1);
     assert!(
         select_row(&lock_with(&other))
             .unwrap_err()
@@ -326,7 +128,7 @@ fn sources_other_than_the_fork_pin_are_refused() {
         let e = select_row(&lock_with(source)).unwrap_err();
         assert!(e.contains(want), "{source}: {e}");
     }
-    let path_dep = "[[package]]\nname = \"epaint\"\nversion = \"0.31.1\"\n";
+    let path_dep = "[[package]]\nname = \"epaint\"\nversion = \"0.37.0\"\n";
     assert!(select_row(path_dep).unwrap_err().contains("source 가 없다"));
     let two = format!(
         "{}{}",
@@ -356,8 +158,8 @@ fn a_changed_release_tree_breaks_the_link() {
     assert!(e.contains("epaint_patch_tree"), "{e}");
 }
 
-/// 대체 ref 가 있는 clone 에서도 잠금 SHA 의 원본 커밋과 blob 을 읽는다. 대조값으로 대체를 따르는
-/// git 이 같은 blob id 에서 바꾼 내용을 읽는 것을 먼저 본다. 저장소 설정 `core.useReplaceRefs=true` 가
+/// 대체 ref 가 있는 clone 에서도 잠금 SHA 의 원본 커밋에서 트리를 읽는다. 대조값으로 대체를 따르는
+/// git 이 같은 커밋에서 바꾼 트리를 읽는 것을 먼저 본다. 저장소 설정 `core.useReplaceRefs=true` 가
 /// 전역 설정보다 앞서므로 대조군은 사용자 설정과 무관하다.
 #[test]
 fn replace_refs_do_not_change_what_the_pinned_sha_reads() {
@@ -389,23 +191,19 @@ fn replace_refs_do_not_change_what_the_pinned_sha_reads() {
     run(&["add", "-A"]);
     run(&["-c", "commit.gpgsign=false", "commit", "-qm", "pinned"]);
     let pinned = run(&["rev-parse", "HEAD"]);
-    let blob = run(&["rev-parse", "HEAD:crates/epaint/src/lib.rs"]);
+    let tree = run(&["rev-parse", "HEAD:crates/epaint"]);
     std::fs::write(src.join_local("lib.rs"), "replaced\n").unwrap();
     run(&["-c", "commit.gpgsign=false", "commit", "-qam", "other"]);
     let other = run(&["rev-parse", "HEAD"]);
-    let other_blob = run(&["rev-parse", "HEAD:crates/epaint/src/lib.rs"]);
+    let other_tree = run(&["rev-parse", "HEAD:crates/epaint"]);
     run(&["replace", &pinned, &other]);
-    run(&["replace", &blob, &other_blob]);
-    assert_eq!(run(&["cat-file", "blob", &blob]), "replaced");
+    let seen = run(&["ls-tree", &format!("{pinned}:crates")]);
+    assert!(seen.contains(&other_tree), "{seen}");
 
     let fork = GitFork {
         git_dir: dir.join_local(".git"),
         sha: pinned,
     };
-    let listed = fork.list("crates/epaint/src", true).unwrap();
-    assert_eq!(
-        listed.iter().map(|e| e.oid.as_str()).collect::<Vec<_>>(),
-        [blob.as_str()]
-    );
-    assert_eq!(fork.blob(&blob).unwrap(), b"original\n");
+    let listed = fork.list("crates").unwrap();
+    assert_eq!(entry_id(&listed, "epaint", "040000").unwrap(), tree);
 }

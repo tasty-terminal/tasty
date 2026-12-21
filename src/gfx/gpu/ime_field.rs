@@ -4,12 +4,38 @@ use crate::state::{MainViewState, focusing::focus_node::FocusedNode};
 use egui::{Context, Event, ImeEvent, text::CCursorRange, text_edit::TextEditState};
 
 impl super::GpuState {
-    /// End egui-winit's composition even when the addressed field has disappeared.
+    /// End the composition of a field that no longer receives it. Its letters stay as a selection.
     pub(crate) fn discard_ime_end(&mut self) {
-        let queued = self.egui_state.egui_input().events.len();
-        self.egui_state.ime_event_disable();
-        self.egui_state.egui_input_mut().events.truncate(queued);
-        self.ime_field = None;
+        if let Some(field) = self.ime_field.take() {
+            end_composition(&self.egui_ctx, field.widget);
+        }
+    }
+}
+
+/// egui ends a composition by itself only with an empty preedit, which deletes the letters, or when
+/// the field loses focus. A field that keeps its focus gets a state without the composition here,
+/// so a late empty preedit cannot delete them.
+fn end_composition(ctx: &Context, widget: egui::Id) {
+    let Some(old) = TextEditState::load(ctx, widget) else {
+        return;
+    };
+    let mut state = TextEditState::default();
+    state.cursor = old.cursor;
+    state.set_undoer(old.undoer());
+    state.store(ctx, widget);
+}
+
+/// What egui-winit does with the window's IME when a text field reports its caret, kept as it was
+/// before egui 0.37:
+/// - a focus request does not restart the IME. [`draw`] and the popups ask for focus on passes in
+///   the middle of a composition, and a restart would drop the letters being composed.
+/// - the candidate window stands at the field, not at the caret inside it.
+/// - the IME is not told that a password field has focus.
+pub(super) fn keep_ime_output(output: &mut egui::PlatformOutput) {
+    if let Some(ime) = &mut output.ime {
+        ime.should_interrupt_composition = false;
+        ime.cursor_rect = ime.rect;
+        ime.purpose = egui::IMEPurpose::Normal;
     }
 }
 
@@ -31,7 +57,7 @@ pub(super) fn draw(
     // One pass can contain a commit immediately followed by the next syllable.
     let composing = ctx.input(|input| {
         input.events.iter().rev().find_map(|event| match event {
-            Event::Ime(ImeEvent::Preedit(_)) => Some(true),
+            Event::Ime(ImeEvent::Preedit { .. }) => Some(true),
             Event::Ime(ImeEvent::Commit(_)) => Some(false),
             _ => None,
         })
@@ -71,5 +97,77 @@ pub(super) fn draw(
                 m.request_focus(previous);
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn preedit(text: &str) -> Event {
+        Event::Ime(ImeEvent::Preedit {
+            text: text.into(),
+            active_range_chars: None,
+        })
+    }
+
+    fn pass(ctx: &Context, widget: egui::Id, text: &mut String, event: Option<Event>) {
+        let input = egui::RawInput {
+            events: event.into_iter().collect(),
+            ..Default::default()
+        };
+        let mut output = ctx.run_pass(input, |ctx| {
+            ctx.root_ui(|ui| {
+                ui.add(egui::TextEdit::singleline(text).id(widget))
+                    .request_focus();
+            });
+        });
+        output.textures_delta.clear();
+    }
+
+    /// 받을 곳을 잃은 조합은 글자를 남기고 끝난다. 늦게 온 빈 조합이 그 글자를 지우지 않고, 다음 입력은
+    /// 선택된 글자를 바꾼다.
+    #[test]
+    fn a_dropped_composition_leaves_its_letters_selected() {
+        for discard in [false, true] {
+            let ctx = tasty_egui_theme::new_context();
+            let widget = egui::Id::unique("field");
+            let mut text = String::from("가");
+            pass(&ctx, widget, &mut text, None);
+            pass(&ctx, widget, &mut text, Some(preedit("나")));
+            let before = text.clone();
+            assert!(before.contains('나') && before.contains('가'), "{before}");
+            if discard {
+                end_composition(&ctx, widget);
+            }
+            pass(&ctx, widget, &mut text, Some(preedit("")));
+            if discard {
+                assert_eq!(text, before, "a late empty preedit deletes nothing");
+                pass(&ctx, widget, &mut text, Some(Event::Text("x".into())));
+                assert_eq!(text, before.replace('나', "x"));
+            } else {
+                assert_eq!(text, "가", "egui itself deletes the letters");
+            }
+        }
+    }
+
+    #[test]
+    fn the_caret_output_neither_restarts_nor_moves_the_ime() {
+        let field = egui::Rect::from_min_size(egui::pos2(10.0, 20.0), egui::vec2(100.0, 18.0));
+        let caret = egui::Rect::from_min_size(egui::pos2(70.0, 20.0), egui::vec2(1.0, 18.0));
+        let mut output = egui::PlatformOutput {
+            ime: Some(egui::output::IMEOutput {
+                purpose: egui::IMEPurpose::Password,
+                rect: field,
+                cursor_rect: caret,
+                should_interrupt_composition: true,
+            }),
+            ..Default::default()
+        };
+        keep_ime_output(&mut output);
+        let ime = output.ime.expect("the field still reports its caret");
+        assert!(!ime.should_interrupt_composition);
+        assert_eq!(ime.cursor_rect, field);
+        assert_eq!(ime.purpose, egui::IMEPurpose::Normal);
     }
 }

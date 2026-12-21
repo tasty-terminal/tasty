@@ -62,18 +62,18 @@ winit 콜백과 GPU 렌더는 창 스레드에서 실행한다. 장치 초기화
 
 GPU 호출이 반환하지 않으면 해당 창의 키·마우스 입력과 그리기가 멎는다. panic을 일으키지 않은 정지는 crash 보고서를 남기지 않는다. [메인 창과 세션의 경계](../features/main-view/index.md)
 
-wgpu 24 기준으로 호출별 상한은 다음과 같다:
+wgpu 30 기준으로 호출별 상한은 다음과 같다:
 
 | 호출 | 상한 |
 |------|------|
-| `surface.get_current_texture()` | **있음** — wgpu-core 가 1 초(`FRAME_TIMEOUT_MS`)를 걸고 초과 시 `SurfaceError::Timeout` 반환 |
+| `surface.get_current_texture()` | **있음** — wgpu-core 가 1 초(`FRAME_TIMEOUT_MS`)를 걸고 초과 시 `CurrentSurfaceTexture::Timeout` 반환 |
 | `surface.configure(...)` | **없음** — Vulkan의 이전 swapchain 정리에서 device idle을 기다릴 수 있음 |
 | `queue.submit(...)` | **없음** |
 | `SurfaceTexture::present()` | **없음** |
 
 상한이 없는 호출에는 wgpu 가 취소·타임아웃 API 를 제공하지 않는다. 그래서 tasty 는 이 상황을 *막지* 못하고 **관측만** 한다 — 아래 "진단" 의 stall 워치독. 렌더 스레드 분리를 채택하지 않은 근거와 재검토 조건은 [렌더 스레드를 나누지 않는 이유](#렌더-스레드를-나누지-않는-이유).
 
-`redraw.rs` 의 `SurfaceError` 분기(`Lost`/`Outdated` 재시도 등)는 전부 **호출이 반환됐을 때만** 도는 경로다. 반환하지 않는 상황은 그 분기가 다루지 못한다.
+표면 복구 상태의 전이(`Lost`/`Outdated` 재시도 등)는 전부 **호출이 반환됐을 때만** 도는 경로다. 반환하지 않는 상황은 그 분기가 다루지 못한다.
 
 ### 렌더 스레드를 나누지 않는 이유
 
@@ -89,7 +89,7 @@ GPU 호출이 돌아오지 않을 때 창 전체가 멎는 문제를 렌더 스�
 
 - `Render phase` 가 GPU 단계인 stall 보고(`hang-*.log`)가 실사용에서 쌓인다. 이 단계 표시는 호출 위치를 확정하지 않는다(예: `submit` 단계에는 렌더 패스 기록도 들어 있다). 호출 위치까지 확인한 보고와 구분해 센다.
 - wgpu 가 상한 없는 호출(`configure`·`submit`·`present`)에 취소나 시간 제한 API 를 제공한다.
-- `SurfaceError::Timeout` 이 아래 "반환된 surface 오류의 재시도" 로 회복하더라도 실사용에서 반복되거나, 재시도와 재구성으로 회복하지 못한 반환 오류가 나온다. 그때 전용 대응을 검토한다.
+- `SurfaceError::Timeout` 이 아래 "표면 복구" 로 회복하더라도 실사용에서 반복되거나, 재시도와 재구성으로 회복하지 못한 반환 오류가 나온다. 그때 전용 대응을 검토한다.
 
 ## 터미널 렌더 = 누적 후 1회 flush, 단일 패스 (필수 모델)
 
@@ -162,10 +162,11 @@ per-frame accumulator(`bg_instances`, `glyph_instances`, `surface_ranges`, `deco
 주 표면과 오버레이의 configure를 생략한다. 요청이 어댑터 한계를 초과했으면
 이 생략 판정 전에도 기존 clamp 경고를 남긴다. 실제 크기가 바뀌면 두 표면과 터미널
 renderer 치수를 함께 갱신한다. 0 크기는 복구 중에도 configure하지 않는다.
-`reconfigure`는 Lost/Outdated 복구를 위한 명시 호출이며 같은 크기도 재설정한다.
-공용 acquire 경계도 Lost/Outdated를 기억하므로 부팅 오류·셸 설정 화면의 기존
-resize-after-error 호출은 같은 크기를 전달해도 복구한다. 성공한 configure가 무효
-상태를 해제한다.
+`reconfigure`는 같은 크기도 재설정하는 명시 호출이다. 표면의 복구 상태(아래
+[표면 복구](#표면-복구))가 재구성이나 재생성을 요구하면 `resize`도 같은 크기를 구성한다.
+잃은 표면은 구성 전에 같은 Instance와 창으로 새로 만든다(wgpu 30의
+`CurrentSurfaceTexture::Lost` 안내). 재생성 간격이 남았거나 만들지 못하면 크기 변경도
+옛 표면을 구성하지 않는다. 성공한 구성이 무효 상태를 해제한다.
 
 이 생략은 GPU 치수 판단에만 적용한다. MainView의 배율 동기화·기본 grid·PTY resize와
 오버레이 geometry 후처리를 크기 동등성 때문에 건너뛰지 않는다. 배율 변경 뒤 terminal
@@ -197,7 +198,7 @@ per-surface 위치 정보가 인스턴스에 들어가 있으므로 uniform 은 
 
 프레임은 **`View::mark_dirty()` 하나로 수렴**한다. 이 호출은 `base.dirty`를 세우고 repaint gate가 허용하면 `Window::request_redraw()`를 요청한다. 지연된 요청은 dirty를 유지한다. `prepare_surface_frame`(`src/view/main/redraw.rs`)은 dirty인 창에서만 프레임을 준비한다. 앱은 그 프레임을 받은 뒤 세션 참조 없이 `submit_gpu_frame`을 호출한다.
 
-### 반환된 surface 오류의 재시도
+### 표면 복구
 
 MainView는 GPU 시도 직전에 dirty만 소비하고, `GpuState::submit_frame`이 실제 present를 마친
 `Ok`에서 repaint의 성공 기준 시각을 갱신한다. 일반 프레임은 egui의 글꼴과 탭 높이를 확정한 뒤 터미널 인스턴스 누적과 업로드를 끝내고 drawable을 획득한다.
@@ -205,41 +206,139 @@ MainView는 GPU 시도 직전에 dirty만 소비하고, `GpuState::submit_frame`
 성공한 일반 프레임은 터미널이 없어도 terminal pass의 첫 attachment를 배경색으로 지운다.
 전체 화면 무대는 기존 독립 clear pass를 유지한다. 커서 복원 예약은 획득한 프레임에서만 갱신한다.
 
-Timeout과 그 밖의 비치명적 오류는 dirty를 복구하고 창별 `RepaintGate`에 단 하나의
-지연 예약을 둔다. 첫 간격은 16ms이고 연속 실패마다 두 배로 늘려 최대 1초로 제한한다.
-기존 about_to_wait의 deferred repaint/WaitUntil 경로가 깨우므로 입력·PTY 출력이
-없어도 다음 시도가 진행된다. 재시도 전 stale redraw와 새 dirty 요청도 같은 대기
-기한을 지킨다. 프레임 후 WebView 동기화의 dirty 재요청도 같은 기한을 지킨다.
-WebView가 없는 창에서도 이 재요청 경로가 실행되므로 GPU 진입만 막으면 redraw 콜백이
-계속 도는 문제가 남는다. 재시도 상태는 실제 present 성공이나 취소(`cancel_surface_retry`)까지
-유지되며 예약 시각이 지난 뒤에도 끝나지 않는다. 그동안 게이트는 출력·입력 상한, 섞인 프레임의
-입력 상한 시각, 이미 발행한 redraw의 보류를 적용하지 않는다. 예약 시각 전에는 어떤 요청도
-그 시각을 바꾸지 않고, 예약 시각 뒤에는 요청과 redraw를 바로 그린다. 유발원별 정상 주사율
-정책은 성공한 뒤 다시 적용된다.
+창 표면 하나의 복구 상태는 `SurfaceRecovery`(`crates/tasty-surface-recovery`) 한 값에 둔다.
+창 종류도 GPU도 모르는 순수 상태이고 시각은 호출자가 넘긴다. 본체의 창은 표면을 가진
+`GpuState`가 하나씩 가지고(`GpuState::surface_recovery`), 갤러리는 자기 런타임에 하나 둔다.
+부팅 로딩 창의 `GpuState`를 메인 창이 이어받으면 복구 상태도 함께 이어진다.
 
-Timeout과 그 밖의 비치명적 오류가 이어지면 연속 4번째 실패에서 surface를 강제 재구성하고,
-그래도 풀리지 않으면 16의 배수 번째 실패마다 다시 재구성한다. swapchain이 이미지를 돌려주지
-않는 상태로 굳으면 같은 swapchain의 재시도만으로는 회복하지 못하기 때문이다. 일시적인
-실패에는 재구성하지 않는다. `surface.configure`에는 시간 상한이 없으므로 드라이버가 응답하지
-않으면 이 호출에서 멎을 수 있다.
+| 축 | 상태 | 뜻 |
+|---|---|---|
+| 표면 | 정상 | 그대로 획득한다 |
+| 표면 | 재구성 필요 | 구성한 뒤 획득한다 |
+| 표면 | 재생성 필요(다음 시도 시각) | 같은 Instance와 창으로 새로 만들고 구성한 뒤 획득한다. 그 전에는 옛 표면을 획득하지도 구성하지도 않는다 |
+| 대기 | 실패 대기(마감) | 마감 전에는 다시 시도하지 않는다 |
+| 대기 | 가림 대기(마감, 또는 사건만) | 마감 전이나 보인다는 사건 전에는 다시 시도하지 않는다 |
+| 대기 | 크기 0 대기 | 창의 한 축이 0이다. 표면 상태와 관계없이 획득하지 않는다. 0이 아닌 크기 변경 전에는 다시 시도하지 않고 시각으로 깨우지도 않는다 |
 
-Lost/Outdated는 먼저 강제 재구성한 뒤 같은 지연 재시도를 예약한다. OutOfMemory는
-기존 error/crash-report 정책을 유지하고 자동 재시도 예약을 지운다. 종료 코드를 새로
-정하지 않는다. 실제 present 성공은 실패 횟수와 대기 예약을 지우고, View 제거는 소유한
-예약을 함께 버린다. 별도 worker나 해제할 반복 타이머가 없다. 반복 오류 로그와 crash
-report에는 연속 실패 횟수 1, 2, 4, 8, …에서만 기록하여 경고 폭주를 막는다.
+| 사건 | 전이 |
+|---|---|
+| 획득 Timeout·그 밖의 오류 | 연속 실패 +1, 실패 대기. 4번째와 16의 배수 번째면 재구성 필요. 본체는 macOS에서 연속 Timeout 세 번째에도 재구성한다(표 아래. 갤러리에는 없다) |
+| 획득 Outdated | 연속 실패 +1, 실패 대기, 재구성 필요(재생성 필요는 그대로) |
+| 획득 Lost | 연속 실패 +1, 실패 대기, 재생성 필요 |
+| 획득 Occluded | 실패로 세지 않고 가림 대기. 가림 해제 사건을 받는 창은 마감 없이, 아니면 연속 가림 횟수의 간격표로 |
+| 재생성 성공 | 재구성 필요 |
+| 재생성 실패 | 재생성 실패 +1, 간격표만큼 다음 시도 시각. 무효 상태를 그대로 둔다 |
+| 구성 | 재구성 필요 → 정상 |
+| present 성공 | 실패·가림 횟수, 모든 대기, 재생성 상태를 지운다 |
+| 보인다는 사건 | 가림 대기만 연다. 실패 대기는 마감을 지킨다 |
+| 획득하려는 창의 한 축이 0(표면 상태와 관계없이) | 크기 0 대기 |
+| 0이 아닌 크기 변경 | 크기 0 대기를 연다 |
+| 마감 전의 다시 그리기 요청(OS가 보낸 것, 큐에 있던 것) | 아무것도 바꾸지 않는다. 시도로 세지 않고 실패 횟수와 마감도 그대로다 |
+
+간격표는 n번째 연속 시도 뒤 16ms에서 두 배씩 늘어 1초에서 멈춘다(`tasty_surface_recovery::delay_after`).
+실패 대기, 시각으로 다시 시도하는 가림 대기, 재생성 간격이 모두 같은 표를 쓴다. 같은 swapchain을
+다시 획득해도 이미지를 돌려주지 않는 상태로 굳으면 재시도만으로 회복하지 못하므로, 이어지는
+Timeout에는 4번째와 16의 배수 번째에 재구성한다. 일시적인 실패에는 재구성하지 않는다.
+본체의 `GpuState`는 macOS에서 이 표와 따로 Timeout만 세는 횟수를 하나 더 둔다
+(`src/gfx/gpu/surface_lifecycle.rs`의 `observe_timeout`).
+획득 결과를 복구 상태에 알리기 전에 보며, 연속 Timeout 세 번째에 그 자리에서 표면을 다시 구성한다.
+획득 성공과 다른 오류는 이 횟수를 0으로 돌리고, Occluded는 늘리지도 끊지도 않으며, 표면을 구성하면
+0으로 돌아간다. 그래서 macOS의 본체에서는 위 표의 4번째보다 먼저 재구성이 일어난다. 갤러리
+(`crates/tasty-gallery/src/main.rs`)는 macOS에서도 이 횟수 없이 공용 복구 상태만 쓰므로 위 표대로다.
+`surface.configure`에는 시간 상한이 없으므로 드라이버가 응답하지 않으면 이 호출에서 멎을 수 있다.
+
+이 값이 답하는 것은 넷이다.
+
+- `step`: 지금 할 일(기다림, 재생성 뒤 획득, 재구성 뒤 획득, 획득). 기다림이면 표면에도 상태에도
+  아무것도 하지 않는다.
+- `configure_step`: 크기 변경 같은 구성 요청에서 할 일. 대기와 관계없이 구성하되, 재생성할 표면은
+  간격이 지났을 때 만든 뒤에만 구성한다.
+- `next_wake`·`take_wake`: 대기 마감과 재생성 시각이 모두 지나는 시각. 마감이 있는 대기는 그
+  시각에 한 번 깨운다. 그 사이의 시도가 보이지 않고 끝나도 예약은 사라지지 않는다. 사건만
+  기다리는 가림 대기와 크기 0 대기는 시각이 없다.
+- `failed`의 반환값: 연속 실패 1, 2, 4, 8, …번째에만 참이다. 그때만 warn 로그와 crash report를
+  남겨 경고 폭주를 막는다.
+
+`GpuState`의 획득·구성·present 경계(`src/gfx/gpu/surface_lifecycle.rs`)가 이 값에 전이를 알린다.
+
+- `acquire_surface`는 모든 창의 공용 획득이다. 이미지를 획득하기 전의 준비(`prepare_acquire`)가
+  먼저 복구 상태에 묻는다. 기다림이면 획득하지 않고 `SurfaceError::Waiting`을 돌려준다. 마지막으로
+  구성을 요청한 창 크기의 한 축이 0이면 표면 상태(정상, 실패 대기·가림 대기의 시각이 지난 뒤,
+  재구성·재생성 필요)와 관계없이 크기 0 대기를 두고 `Waiting`이다. 재생성·재구성이 필요하면 먼저
+  하고, 하지 못했으면(재생성 실패, 0 크기) 역시 `Waiting`이다. 획득 실패는 `failed`로 알린다.
+- `acquire_sized`는 화면 기술자를 먼저 만드는 메인 창과 보조 창의 획득이다. 준비의 복구 구성으로
+  표면 크기가 기술자와 달라졌으면 이미지를 획득하기 전에 `SurfaceError::SizeChanged`를 돌려주고 창의
+  다시 그리기를 요청한다. 옛 크기의 기술자와 배치로 새 표면에 그리지 않고(wgpu는 표면을 넘는
+  scissor를 검증 오류로 거부한다), present하지 않을 이미지를 획득하지도 않는다(wgpu 30의 Vulkan은
+  획득한 이미지의 discard가 아무것도 하지 않아 이미지와 acquire semaphore가 돌아오지 않는다). 다음
+  프레임을 새 크기로 그린다. 실패로 세지 않는다. 다른 창(로딩, 셸 설정, 부팅 오류, 홈 사용 중)과
+  갤러리는 획득한 뒤 기술자를 만든다.
+- 획득 준비의 복구 구성이 표면 크기를 바꾸면 `take_recovery_resize`가 한 번 참이다. 메인 창의 다음
+  프레임이 이를 새 터미널의 기본 격자(`default_cols`·`default_rows`)를 다시 정할 사유로 쓴다. 재생성
+  간격 중에 온 크기 변경은 표면 크기를 바꾸지 못해 옛 크기의 기본 격자를 냈기 때문이다. 새 PTY와
+  journal의 새 터미널이 이 값을 읽는다.
+- `resize`·`reconfigure`는 `configure_step`을 따르고 요청한 창 크기를 기억한다. 0 크기는 구성하지
+  않고 표면 상태를 그대로 둔다. 다음 획득 준비가 크기 0 대기를 둔다. 크기 변경이 구성한다.
+- `present_surface`는 `presented`를 부른다.
+- `note_surface_event`는 창 사건 하나를 `tasty_view::window::open_surface_wait`로 넘긴다. 보인다는
+  사건은 가림 대기를, 0이 아닌 크기 변경은 크기 0 대기를 열고, 열었으면 창의 다시 그리기를 요청한다.
+  `handle_egui_event`와 편집 키 입구(`handle_egui_event_with_edit_keys`·`handle_egui_event_for_window`)가
+  부른다.
+- `show_first_window`는 숨겨 만든 첫 창(부팅, 셸 설정, 부팅 오류, 홈 사용 중)을 보이고(debug 배경
+  실행이면 뒤로 보내고) 가림 대기를 연다. 숨긴 채 그린 첫 프레임이 받은 Occluded를 푼다.
+- `surface_taken_over`는 메인 창이 부팅 창의 표면을 넘겨받을 때 부른다. 창이 이미 보이면 가림 해제
+  사건이 다시 오지 않으므로 가림 대기를 연다.
+
+창마다 남는 코드는 언제 묻고 어떻게 깨우는가뿐이다. 보이지 않은 프레임은 다시 그릴 dirty를
+남긴다(메인 창 `ViewBase::surface_missed`, 보조 창 `UiPresent::Missed` → `ViewState::finish_ui_frame`).
+
+| 창 | 그리기 전에 묻는 곳 | 깨우는 곳 |
+|---|---|---|
+| 메인 창 | `ViewBase::ready_to_draw`(`MainView::ready_for_surface`) | `ViewBase::drive_deferred`가 `take_wake`에 dirty를 세우고 redraw를 요청하며, `next_wake`를 `drive_deferred_repaints`의 WaitUntil에 합친다 |
+| 설정·프리셋·플러그인·종료 확인 | `render()` 진입의 `ViewBase::ready_to_draw` | 메인 창과 같다 |
+| 홈 사용 중 오류 | `render()` 진입의 `GpuState::surface_ready`. 일반 사건, `EguiRepaint`, 만기된 `repaint_at`은 대기 중에도 기점처럼 redraw를 요청하지만, 그 redraw는 이 진입에서 돌아가 획득하지 않는다. 오류 갈래의 redraw 요청은 없다 | `about_to_wait`가 `GpuState::drive_surface_wake`를 기존 `repaint_at`과 합쳐 WaitUntil로 둔다 |
+| 셸 설정·부팅 오류 | RedrawRequested의 `GpuState::surface_ready`. 모든 사건이 `handle_egui_event(_with_edit_keys)`를 지난다. 부팅 오류는 부팅 창의 `GpuState`를 넘겨받고 `show_first_window`에서 가림 대기를 연다 | `drive_deferred_repaints`가 `App::drive_offview_surface_wakes`를 합친다 |
+| 부팅·종료 로딩 | 기존의 프레임마다 다시 그리기 요청을 유지한다. 대기 중에는 공용 획득이 획득·재생성을 하지 않는다. 부팅 창은 View가 아니므로 부팅과 종료 중의 모든 사건을 App 입구가 `GpuState::note_surface_event`로 넘긴다. 첫 프레임 뒤 `show_first_window`가 창을 보이고, 메인 창은 `finish_boot`에서 `surface_taken_over`로 넘겨받는다 | 기존 루프 |
+| 갤러리 | `render_frame` 앞의 `step`. 크기 변경은 `configure_step`을 따른다 | 기존 `about_to_wait` 루프 |
+
+repaint gate는 표면 대기를 모른다. 대기 중에도 유발원별 상한이 요청을 미루거나 통과시키고,
+통과한 redraw는 그리기 전 묻기에서 걸러진다(dirty는 남는다). 표면 시각의 깨움은 상한을 거치지
+않고 redraw를 요청한다. 입력이 섞인 미룬 프레임의 시각이 아직이면 그 시각까지 기다린다.
+WebView가 없는 창에서도 프레임 뒤 WebView 동기화의 dirty 재요청이 실행되므로, 그 재요청도
+같은 묻기를 거친다.
+
+가려진 창(`Occluded`)은 오류로 다루지 않는다. warn 로그·crash report에 남기지 않고 실패 횟수와
+재구성 차례에도 넣지 않는다. winit이 가림 해제(`Occluded(false)`)를 보내는 창(macOS, X11)은
+가려진 동안 시각으로 깨우지 않는다(`tasty_view::window::occlusion_events_arrive`). 고정한 winit은
+macOS(`platform_impl/macos/window_delegate.rs`)와 X11(`platform_impl/linux/x11/event_processor.rs`)에서
+보내고 Windows·Wayland에서는 보내지 않는다(`WindowEvent::Occluded` 문서). 보내지 않는 창은 간격표로
+깨운다. 가림 해제, 포커스 획득, 크기 변경, 키, 마우스(버튼, 이동), 휠, IME가 오면 가림 대기를
+연다(`tasty_view::window::opens_surface_wait`). View 창(메인·보조)과 부팅 창(종료 중 포함)은 모달이나
+입력 보류와 관계없이 사건이 App에 도착할 때 연다(`ViewBase::surface_visible_on`,
+`GpuState::note_surface_event`). 실제 가림이 아닌데 Occluded를 받은 창(아래 debug 주입)도
+사용자가 창을 쓰면 다시 그린다. 갤러리는 이 사건으로 대기를 열지 않으므로 가림 대기도 시각으로
+깨운다. 셸 설정·부팅 오류·부팅 로딩·홈 사용 중의 첫 프레임은 창을 보이기 전에 그리므로 Metal이
+Occluded를 돌려줄 수 있다. 이것은 경고로 남기지 않고, 창을 보이는 순간(`show_first_window`) 그 가림
+대기를 연다. 창이 보인 뒤 다른 창 역할로 표면을 넘겨받을 때도 연다(`surface_taken_over`, 부팅 오류는
+`show_first_window`).
+
+wgpu 30은 OutOfMemory를 알리지 않는다. debug 빌드의 주입만 이 값을 만들고, 복구 상태는 그 밖의
+오류로 다룬다. 종료 코드를 새로 정하지 않는다. View 제거는 그 `GpuState`와 함께 복구 상태를
+버린다. 별도 worker나 해제할 반복 타이머가 없다.
 
 `TASTY_LOG=tasty::gpu::surface=debug`의 `phase="main_present"`는 MainView가 실제
-present를 마친 프레임만 센다. 로딩 화면·모달의 present와 구별한다. 유휴 복구 검증은
-초기 로딩 프레임 수나 캡처 요청 자체를 성공으로 해석하지 않고, 안정된 View에서 한 번
-유발한 실패 뒤 추가 요청 없이 이 완료 로그와 예약했던 캡처 파일을 대조한다.
+present를 마친 프레임만 센다. 로딩 화면·모달의 present와 구별한다. `phase="recreate"`는
+표면을 새로 만든 때다. 유휴 복구 검증은 초기 로딩 프레임 수나 캡처 요청 자체를 성공으로
+해석하지 않고, 안정된 View에서 한 번 유발한 실패 뒤 추가 요청 없이 이 완료 로그와 예약했던
+캡처 파일을 대조한다.
 
-Debug 빌드의 opt-in 결함 주입은 `src/gfx/gpu/debug_surface.rs`에 격리한다.
-`TASTY_DEBUG_GPU_FAULT=timeout:1`(또는 lost/outdated/oom)과
-`TASTY_DEBUG_GPU_FAULT_AFTER_MS`는 첫 MainView GPU 프레임 이후 지정 시간이 지난
-다음 acquire 시도를 합성 오류로 끝낸다. 창별 오류 횟수는 최대 1000회, 지연은 최대
-60초이며 유휴 창을 스스로 깨우지 않는다. `TASTY_DEBUG_GPU_RESIZE_REPEATS`는 첫 시도에
-동일 크기의 실제 공용 resize를 최대 1000회 호출하는 계측 fixture다. OS의 중복 이벤트를
+Debug 빌드의 opt-in 결함 주입은 `src/gfx/gpu/debug_surface.rs`에 격리하고 공용 획득에서 쓴다.
+`TASTY_DEBUG_GPU_FAULT=timeout:1`(또는 occluded/lost/outdated/oom)과
+`TASTY_DEBUG_GPU_FAULT_AFTER_MS`는 각 창 표면의 첫 획득 이후 지정 시간이 지난 다음 획득
+시도를 합성 오류로 끝낸다. 설정 같은 보조 창도 자기 첫 획득부터 시간을 잰다. 창별 오류 횟수는
+최대 1000회, 지연은 최대 60초이며 유휴 창을 스스로 깨우지 않는다. 주입한 오류는 실제 오류와
+같은 전이를 거치므로 lost는 실제로 표면을 새로 만든다. `TASTY_DEBUG_GPU_RESIZE_REPEATS`는 첫
+시도에 동일 크기의 실제 공용 resize를 최대 1000회 호출하는 계측 fixture다. OS의 중복 이벤트를
 발생시켰다는 뜻은 아니다. release에는 이 모듈과 환경 변수 처리 경로가 없다.
 
 ### 유발원과 상한 적용
@@ -288,7 +387,7 @@ egui 지연 repaint 는 repaint 콜백(`src/gfx/gpu.rs`)이 창마다 하나의 
 - 적용값은 min(설정값, 창이 있는 모니터 주사율)이다. 모니터 간격보다 짧은 간격으로는 그리지 않는다. 저장 값이 모니터 주사율보다 커도 값은 그대로 두고 적용만 제한한다.
 - 무제한(`-1`)은 출력·입력 모두 모니터 간격이다. 주 surface 는 Mailbox present 를 우선 고르므로 present 가 주사율에서 멈춘다고 기대할 수 없어 게이트가 간격을 지킨다.
 - 마지막 present 로부터 간격이 이미 지났으면 바로 그린다. 그래서 쉬던 창의 첫 입력은 기다리지 않는다.
-- 미룬 요청 중에 입력 기인 요청(`Interactive`·`InputEcho`)이 있으면 그 프레임 전체가 입력 상한 시각에 그려진다. 출력이 먼저 미뤄져 있었어도 입력 상한 시각으로 옮긴다. 출력 요청이 이미 승인돼 `request_redraw` 를 발행한 뒤 그 redraw 를 처리하기 전에 입력이 합류해 미뤄졌다면, `RedrawRequested` 처리(`ViewBase::ready_to_draw` → `RepaintGate::holds_mixed_frame`)가 그리지 않고 dirty 와 미룬 예약을 그대로 둔다. 그 프레임은 입력 상한 시각의 WaitUntil 깨움이 그린다. surface 재시도 상태(실패 뒤 present 성공·취소 전, 예약 시각이 지난 뒤 포함)에서는 이 판정과 상한을 적용하지 않고 재시도 계약을 따른다.
+- 미룬 요청 중에 입력 기인 요청(`Interactive`·`InputEcho`)이 있으면 그 프레임 전체가 입력 상한 시각에 그려진다. 출력이 먼저 미뤄져 있었어도 입력 상한 시각으로 옮긴다. 출력 요청이 이미 승인돼 `request_redraw` 를 발행한 뒤 그 redraw 를 처리하기 전에 입력이 합류해 미뤄졌다면, `RedrawRequested` 처리(`ViewBase::ready_to_draw` → `RepaintGate::holds_mixed_frame`)가 그리지 않고 dirty 와 미룬 예약을 그대로 둔다. 그 프레임은 입력 상한 시각의 WaitUntil 깨움이 그린다. 표면 복구 대기는 이 판정과 따로 `ViewBase::ready_to_draw`가 먼저 묻는다([표면 복구](#표면-복구)).
 - 설정은 창 View 가 들고 있지 않으므로 부팅(`src/app/startup/boot_machine.rs`)과 설정 적용(`apply_settings_after_structure`)이 `install_redraw_caps` 로 프로세스 공유값을 갱신하고, 게이트가 요청마다 읽는다. 그래서 실행 중 설정 적용 경로로 값이 바뀌면 열린 창 전부가 다음 요청부터 새 값을 쓴다. agent·debug 설정 적용은 `SettingsUpdated` → `cascade_settings_updated`로, 설정 창 Save 는 모달을 닫을 때(`src/app/modal.rs`) `cascade_settings_updated`를 직접 불러 들어오고, 둘 다 `apply_settings_after_structure`에 합류한다.
 - 두 설정은 설정 창 Terminal › Frame rate 에서 바꾸며 Save 하면 바로 적용된다. 설정 파일(`~/.tasty/config.toml` 의 `[performance]`)을 직접 고치면 실행 중인 Tasty 는 이 파일을 다시 읽지 않으므로 재시작해야 적용된다.
 

@@ -11,7 +11,8 @@ use tasty_type_appearance::theme::Theme;
 
 /// 덮어쓰기 경고 줄 한 줄의 높이 — caption 글꼴의 행 높이와 경고 글리프 중 큰 쪽.
 fn warning_line_height(ui: &egui::Ui, th: &Theme) -> LogicalPx {
-    let row = ui.fonts(|f| f.row_height(&egui::FontId::proportional(th.font_size_caption.value())));
+    let row =
+        ui.fonts_mut(|f| f.row_height(&egui::FontId::proportional(th.font_size_caption.value())));
     LogicalPx(row).max(th.fp_footer_line_glyph_size())
 }
 
@@ -270,7 +271,7 @@ fn folder_line(
         }
     }
     job.wrap = egui::text::TextWrapping::truncate_at_width((line.right() - text_left).max(0.0));
-    let galley = ui.fonts(|f| f.layout_job(job));
+    let galley = ui.fonts_mut(|f| f.layout_job(job));
     ui.painter().galley(
         egui::pos2(text_left, line.center().y - galley.size().y * 0.5),
         galley,
@@ -335,7 +336,7 @@ fn overwrite_line(ui: &mut egui::Ui, th: &Theme, line: egui::Rect, template: &st
     );
     job.append(after, 0.0, prose);
     job.wrap = egui::text::TextWrapping::truncate_at_width((line.right() - text_left).max(0.0));
-    let galley = ui.fonts(|f| f.layout_job(job));
+    let galley = ui.fonts_mut(|f| f.layout_job(job));
     ui.painter().galley(
         egui::pos2(text_left, line.center().y - galley.size().y * 0.5),
         galley,

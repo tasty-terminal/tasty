@@ -83,7 +83,7 @@ pub(crate) fn window_covers(state: &RequestContext) -> Vec<WindowCover> {
 pub(crate) fn constrain_tab(state: &RequestContext, ctx: &egui::Context) {
     use crate::adapters::ui::popup::key_input::focus::PopupNode;
     let pass = &state.cover_pass;
-    let marker = egui::Id::new("partial_cover_tab_handoff");
+    let marker = egui::Id::unique("partial_cover_tab_handoff");
     let pending = ctx.data_mut(|data| data.remove_temp::<Option<egui::LayerId>>(marker).flatten());
     let (tab, pressed) = ctx.input(|i| (i.key_pressed(egui::Key::Tab), i.pointer.any_pressed()));
     if pass.stage

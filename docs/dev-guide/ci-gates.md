@@ -127,7 +127,7 @@ CI에 해당 캐시가 없었다면 그 실행으로 캐시가 있는 환경까�
 `-p tasty-doc-guards` 지목이 실행한다. 이 시험들은 네트워크를 쓰지 않는다. 실제 릴리스를 받아 해시를 대조하고
 매니페스트를 읽는 `scripts/fetch-official-plugins.sh`는 아래 번들 플러그인 준비 단계가 실행한다. 잠금 릴리스의 계약 값 (a)~(d)(host API·protocol·manifest·epaint 버전)가 현재 tasty와 같은지는 이 일반 실행에서 보지 않는다. protocol이나 epaint를 올린 커밋은 그 커밋으로 빌드한 플러그인 릴리스보다 먼저 push돼야 하기 때문이다. 그 대조는 릴리스 때 한다([플러그인 패키징](plugin-packaging.md#계약-호환-가드)).
 
-잠금과 계약 행의 사본 트리 대조(계약 (e)축)는 `official_plugins_lock`의 ignored 시험이라 위 일반 실행에서 빠진다. `scripts/release-epaint-check.sh`가 그 시험을 이름으로 골라 정확히 한 번 통과했는지 보고, `release.yml` `create-release`가 draft 생성 전에, `doc-guards.yml`의 `Release check` 스텝이 `release`·`main` push·그 두 가지를 향한 PR·그 두 ref의 수동 실행에서 부른다([플러그인 패키징](plugin-packaging.md#계약-호환-가드)).
+잠금과 계약 행의 epaint 트리 대조(계약 (e)축)는 `official_plugins_lock`의 ignored 시험이라 위 일반 실행에서 빠진다. `scripts/release-epaint-check.sh`가 그 시험을 이름으로 골라 정확히 한 번 통과했는지 보고, `release.yml` `create-release`가 draft 생성 전에, `doc-guards.yml`의 `Release check` 스텝이 `release`·`main` push·그 두 가지를 향한 PR·그 두 ref의 수동 실행에서 부른다([플러그인 패키징](plugin-packaging.md#계약-호환-가드)).
 
 #### 번들 플러그인 준비
 

@@ -216,10 +216,10 @@ impl<'a> ListCtrl<'a> {
         let label_font = egui::FontId::proportional(theme.listctrl_font_size().value());
         let desc_font = egui::FontId::proportional(theme.listctrl_desc_font_size().value());
 
-        let label_h = ui.fonts(|f| f.row_height(&label_font));
+        let label_h = ui.fonts_mut(|f| f.row_height(&label_font));
         let desc_h = item
             .description
-            .map(|_| ui.fonts(|f| f.row_height(&desc_font)));
+            .map(|_| ui.fonts_mut(|f| f.row_height(&desc_font)));
         let row_h = row_height(
             theme.listctrl_row_min_height(),
             LogicalPx(pad_y),
@@ -390,7 +390,7 @@ fn truncated_galley(
 ) -> std::sync::Arc<egui::Galley> {
     let mut job = egui::text::LayoutJob::simple_singleline(text.to_owned(), font, color);
     job.wrap = egui::text::TextWrapping::truncate_at_width(max_width);
-    ui.fonts(|f| f.layout_job(job))
+    ui.fonts_mut(|f| f.layout_job(job))
 }
 
 /// drill-in chevron(›) — tree_row 관례대로 painter 폴리라인으로 직접 그린다.
@@ -482,7 +482,7 @@ mod tests {
                 .trailing(&trailing)
                 .disabled(true),
         ];
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(400.0, 300.0));
         let mut clicked = None;
         let mut frame = |events: Vec<egui::Event>| {
@@ -491,19 +491,26 @@ mod tests {
                 events,
                 ..Default::default()
             };
-            ctx.run(raw, |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
-                    seen.borrow_mut().clear();
-                    if let Some(i) = ListCtrl::new().show(ui, &theme, &items, None).clicked {
-                        clicked = Some(i);
-                    }
+            {
+                let mut output = ctx.run_pass(raw, |ctx| {
+                    ctx.root_ui(|root_ui| {
+                        egui::CentralPanel::default().show(root_ui, |ui| {
+                            seen.borrow_mut().clear();
+                            if let Some(i) = ListCtrl::new().show(ui, &theme, &items, None).clicked
+                            {
+                                clicked = Some(i);
+                            }
+                        })
+                    });
                 });
-            })
+                output.textures_delta.clear();
+                output
+            }
         };
         let mut output = frame(Vec::new());
         if let Some(row) = click {
             // 행 가운데를 누르고 뗀다. 행 높이는 min-height, 패널 위 여백은 CentralPanel 기본값이다.
-            let top = ctx.style().spacing.window_margin.top as f32;
+            let top = ctx.global_style().spacing.window_margin.top as f32;
             let row_h = theme.listctrl_row_min_height().value();
             let pos = egui::pos2(100.0, top + row_h * (row as f32 + 0.5));
             let press = |pressed| egui::Event::PointerButton {

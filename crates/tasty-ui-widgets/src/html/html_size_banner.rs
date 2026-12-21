@@ -289,27 +289,30 @@ mod tests {
         for narrow in [false, true] {
             let theme =
                 Theme::with_colors_and_zoom(tasty_themes::mocha_fallback_colors(), false, 1.0);
-            let ctx = egui::Context::default();
-            let out = ctx.run(egui::RawInput::default(), |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
-                    ui.set_width(if narrow { 320.0 } else { 560.0 });
-                    html_size_banner(
-                        ui,
-                        &theme,
-                        &HtmlSizeBannerView {
-                            title: "The remote wants to send a large file",
-                            detail: HtmlSizeDetail::File {
-                                path: "/remote/report.html",
-                                size: "300 KB",
-                                waiting: None,
+            let ctx = tasty_egui_theme::new_context();
+            let mut out = ctx.run_pass(egui::RawInput::default(), |ctx| {
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| {
+                        ui.set_width(if narrow { 320.0 } else { 560.0 });
+                        html_size_banner(
+                            ui,
+                            &theme,
+                            &HtmlSizeBannerView {
+                                title: "The remote wants to send a large file",
+                                detail: HtmlSizeDetail::File {
+                                    path: "/remote/report.html",
+                                    size: "300 KB",
+                                    waiting: None,
+                                },
+                                decline: "Decline",
+                                allow: "Allow",
+                                narrow,
                             },
-                            decline: "Decline",
-                            allow: "Allow",
-                            narrow,
-                        },
-                    );
+                        );
+                    })
                 });
             });
+            out.textures_delta.clear();
             let at = |label: &str| {
                 out.shapes
                     .iter()
@@ -336,23 +339,26 @@ mod tests {
         colors.apply_partial(&partial);
         let theme = Theme::with_colors(colors, is_light.unwrap_or(true));
         assert_ne!(theme.button_ghost_raised_fg(), theme.button_ghost_fg());
-        let ctx = egui::Context::default();
-        let out = ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                ui.set_width(560.0);
-                html_size_banner(
-                    ui,
-                    &theme,
-                    &HtmlSizeBannerView {
-                        title: "The remote wants to send a large file",
-                        detail: HtmlSizeDetail::Limit { body: "Limit" },
-                        decline: "Stop",
-                        allow: "Continue",
-                        narrow: false,
-                    },
-                );
+        let ctx = tasty_egui_theme::new_context();
+        let mut out = ctx.run_pass(egui::RawInput::default(), |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    ui.set_width(560.0);
+                    html_size_banner(
+                        ui,
+                        &theme,
+                        &HtmlSizeBannerView {
+                            title: "The remote wants to send a large file",
+                            detail: HtmlSizeDetail::Limit { body: "Limit" },
+                            decline: "Stop",
+                            allow: "Continue",
+                            narrow: false,
+                        },
+                    );
+                })
             });
         });
+        out.textures_delta.clear();
         let ink = out
             .shapes
             .iter()
@@ -367,18 +373,22 @@ mod tests {
     #[test]
     fn left_ellipsis_keeps_unicode_tail_at_a_character_boundary() {
         let theme = Theme::with_colors_and_zoom(tasty_themes::mocha_fallback_colors(), false, 1.0);
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut result = String::new();
-        let _output = ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                result = path_tail(
-                    ui,
-                    &theme,
-                    "/서버/長いフォルダ/보고서.html",
-                    LogicalPx(100.0),
-                );
+        ctx.run_pass(egui::RawInput::default(), |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    result = path_tail(
+                        ui,
+                        &theme,
+                        "/서버/長いフォルダ/보고서.html",
+                        LogicalPx(100.0),
+                    );
+                })
             });
-        });
+        })
+        .textures_delta
+        .clear();
         assert!(result.starts_with('…'));
         assert!(result.ends_with(".html"));
     }

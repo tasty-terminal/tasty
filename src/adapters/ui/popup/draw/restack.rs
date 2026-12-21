@@ -5,7 +5,7 @@
 /// 프레임에는 건드리지 않아 팝업 안에서 연 드롭다운이 아래로 내려가지 않는다. 한 번에 맞출 수 없는 순서는
 /// 다음 프레임에 이어서 맞춘다.
 pub(super) fn restack_layers(ctx: &egui::Context, layers: &[egui::LayerId]) {
-    let key = egui::Id::new("popup.layer_order");
+    let key = egui::Id::unique("popup.layer_order");
     let last: Vec<egui::LayerId> = ctx.data(|d| d.get_temp(key)).unwrap_or_default();
     // 직전 순서에서 사라진 레이어를 빼고, 처음 보이는 레이어는 egui가 맨 위에 둔다.
     let fresh: Vec<egui::LayerId> = layers

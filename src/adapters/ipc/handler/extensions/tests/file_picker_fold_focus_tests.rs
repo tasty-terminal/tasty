@@ -77,7 +77,7 @@ impl Scene {
             session,
             mgr,
             layout,
-            ctx: egui::Context::default(),
+            ctx: tasty_egui_theme::new_context(),
         };
         scene.state.popups.expand_plugin(PARENT);
         scene.frame();
@@ -123,7 +123,7 @@ impl Scene {
     fn frame_out(&mut self) -> egui::FullOutput {
         let engine = self.session.borrow_mut();
         let (state, mgr, layout) = (&mut self.state, &self.mgr, &self.layout);
-        let out = self.ctx.run(Self::raw(Vec::new()), |ctx| {
+        let mut out = self.ctx.run_pass(Self::raw(Vec::new()), |ctx| {
             crate::adapters::ui::popup::frame::draw_popup_layer(ctx, state, &engine.read(), layout);
             sync_plugin_popup_scopes(state, mgr.popup_instances());
             crate::plugin_bridge::popup_render::draw_plugin_popups(
@@ -134,6 +134,7 @@ impl Scene {
                 Some(layout),
             );
         });
+        out.textures_delta.clear();
         self.state.close_input_pass(&self.ctx);
         self.state.press_snapshot = None;
         out
@@ -152,33 +153,36 @@ impl Scene {
                 modifiers: egui::Modifiers::NONE,
             },
         ];
-        drop(self.ctx.run(Self::raw(events), |ctx| {
-            sync_plugin_popup_scopes(state, mgr.popup_instances());
-            crate::plugin_bridge::popup_render::draw_plugin_popups(
-                ctx,
-                state,
-                &engine.read(),
-                Some(crate::app::plugins::plugin_display::PluginDisplay::new(mgr)),
-                Some(layout),
-            );
-            let press = crate::adapters::ui::popup::frame::frame_press(
-                ctx,
-                state,
-                &engine.read(),
-                Some(layout),
-            );
-            let mut popups =
-                std::mem::replace(&mut state.popups, crate::adapters::ui::PopupManager::new());
-            popups.draw_routed(
-                ctx,
-                &mut |_, _| crate::adapters::ui::PopupAction::None,
-                Some(layout),
-                &crate::adapters::ui::input::edit_key::EditBindings::default(),
-                &[],
-                press.as_ref(),
-            );
-            state.popups = popups;
-        }));
+        self.ctx
+            .run_pass(Self::raw(events), |ctx| {
+                sync_plugin_popup_scopes(state, mgr.popup_instances());
+                crate::plugin_bridge::popup_render::draw_plugin_popups(
+                    ctx,
+                    state,
+                    &engine.read(),
+                    Some(crate::app::plugins::plugin_display::PluginDisplay::new(mgr)),
+                    Some(layout),
+                );
+                let press = crate::adapters::ui::popup::frame::frame_press(
+                    ctx,
+                    state,
+                    &engine.read(),
+                    Some(layout),
+                );
+                let mut popups =
+                    std::mem::replace(&mut state.popups, crate::adapters::ui::PopupManager::new());
+                popups.draw_routed(
+                    ctx,
+                    &mut |_, _| crate::adapters::ui::PopupAction::None,
+                    Some(layout),
+                    &crate::adapters::ui::input::edit_key::EditBindings::default(),
+                    &[],
+                    press.as_ref(),
+                );
+                state.popups = popups;
+            })
+            .textures_delta
+            .clear();
         self.state.press_snapshot = None;
     }
 

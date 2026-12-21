@@ -418,13 +418,13 @@ pub fn begin_frame(ctx: &egui::Context, frame: &mut OverlayFrame) {
 /// 팝업이 아니라서 메뉴 본문이 남긴 기록으로 더한다.
 pub fn end_frame(ctx: &egui::Context, frame: &mut OverlayFrame) {
     let records = tasty_egui_theme::overlay_edge::frame_popovers(ctx);
-    let shadow = ctx.style().visuals.popup_shadow;
-    let open: Vec<(egui::LayerId, egui::Rect)> = ctx.memory(|m| {
-        m.layer_ids()
-            .filter(|l| l.order == egui::Order::Foreground && m.is_popup_open(l.id))
-            .filter_map(|l| m.area_rect(l.id).map(|r| (l, r)))
-            .collect()
-    });
+    let shadow = ctx.global_style().visuals.popup_shadow;
+    let layers: Vec<egui::LayerId> = ctx.memory(|m| m.layer_ids().collect());
+    let open: Vec<(egui::LayerId, egui::Rect)> = layers
+        .into_iter()
+        .filter(|l| l.order == egui::Order::Foreground && egui::Popup::is_id_open(ctx, l.id))
+        .filter_map(|l| ctx.memory(|m| m.area_rect(l.id)).map(|r| (l, r)))
+        .collect();
     for (layer, rect) in open {
         let shadow = if records.iter().any(|r| r.layer == layer && r.edge.opaque) {
             egui::Shadow::NONE
@@ -502,7 +502,7 @@ mod tests {
     fn target(rect: egui::Rect, paint: egui::Rect, scrim: Option<egui::Rect>) -> OverlayTarget {
         OverlayTarget {
             kind: TargetKind::HostPopup,
-            layer: egui::LayerId::new(egui::Order::Foreground, egui::Id::new("t")),
+            layer: egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("t")),
             rect,
             opaque_rect: rect,
             paint_rect: paint,
@@ -660,35 +660,41 @@ mod tests {
         assert_eq!(clipped.min.y, 101.0);
     }
 
-    /// 프레임 끝에 모은 egui 드롭다운의 불투명 영역도 egui 가 그릴 픽셀 경계에 맞춘다(위 변 20.5 → 21).
+    /// 프레임 끝에 모은 egui 드롭다운의 불투명 영역도 egui 가 그릴 픽셀 경계에 맞춘다(아래 변 51.375 → 51).
+    /// egui 는 `Area` 의 왼쪽 위를 정수 픽셀에 놓는다(위 변 20.5 → 21).
     #[test]
     fn an_open_dropdown_takes_the_painted_pixel_box() {
-        let ctx = egui::Context::default();
-        let id = egui::Id::new("dropdown");
+        let ctx = tasty_egui_theme::new_context();
+        let id = egui::Id::unique("dropdown");
         let mut frame = OverlayFrame::default();
-        let _output = ctx.run(egui::RawInput::default(), |ctx| {
-            ctx.memory_mut(|m| m.open_popup(id));
+        ctx.run_pass(egui::RawInput::default(), |ctx| {
+            egui::Popup::open_id(ctx, id);
             egui::Area::new(id)
                 .order(egui::Order::Foreground)
                 .fixed_pos(egui::pos2(10.0, 20.5))
-                .show(ctx, |ui| ui.allocate_space(egui::vec2(50.0, 30.0)));
+                .show(ctx, |ui| ui.allocate_space(egui::vec2(50.0, 30.375)));
             end_frame(ctx, &mut frame);
-        });
+        })
+        .textures_delta
+        .clear();
         let dropdown = frame
             .targets
             .iter()
             .find(|t| t.kind == TargetKind::Dropdown)
             .expect("open dropdown");
-        assert_eq!(dropdown.rect.min.y, 20.5);
+        assert_eq!(dropdown.rect.y_range(), egui::Rangef::new(21.0, 51.375));
         assert_eq!(dropdown.opaque_rect, painted_box(dropdown.rect, 1.0));
-        assert_eq!(dropdown.opaque_rect.min.y, 21.0);
+        assert_eq!(
+            dropdown.opaque_rect.y_range(),
+            egui::Rangef::new(21.0, 51.0)
+        );
     }
 
     /// 메뉴가 펼친 하위 상자는 egui 팝업이 아니어도 대상이고, 그린 프레임에만 남는다.
     #[test]
     fn an_open_submenu_box_is_a_target_only_in_the_frame_that_draws_it() {
         use tasty_ui_widgets::{MenuBody, MenuBodyItem, MenuMark, MenuRoom};
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let screen = er(0.0, 0.0, 800.0, 600.0);
         let room = MenuRoom {
             rect: screen,
@@ -702,19 +708,23 @@ mod tests {
                 screen_rect: Some(screen),
                 ..Default::default()
             };
-            let _output = ctx.run(input, |ctx| {
+            ctx.run_pass(input, |ctx| {
                 begin_frame(ctx, &mut frame);
-                egui::CentralPanel::default().show(ctx, |ui| {
-                    ui.set_max_size(egui::vec2(200.0, 60.0));
-                    let th = crate::theme::theme();
-                    let items = [MenuBodyItem::parent(
-                        "a",
-                        vec![MenuBodyItem::row("b", true)],
-                    )];
-                    MenuBody::context(&th, &items).show(ui, &th, room, &mut mark, &[]);
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| {
+                        ui.set_max_size(egui::vec2(200.0, 60.0));
+                        let th = crate::theme::theme();
+                        let items = [MenuBodyItem::parent(
+                            "a",
+                            vec![MenuBodyItem::row("b", true)],
+                        )];
+                        MenuBody::context(&th, &items).show(ui, &th, room, &mut mark, &[]);
+                    })
                 });
                 end_frame(ctx, &mut frame);
-            });
+            })
+            .textures_delta
+            .clear();
             let targets: Vec<_> = frame
                 .targets
                 .iter()
@@ -1007,8 +1017,8 @@ mod tests {
 
     #[test]
     fn a_plugin_box_covers_its_previous_and_current_frame() {
-        let mine = egui::LayerId::new(egui::Order::Foreground, egui::Id::new("p1"));
-        let other = egui::LayerId::new(egui::Order::Foreground, egui::Id::new("p2"));
+        let mine = egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("p1"));
+        let other = egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("p2"));
         let prev = er(0.0, 0.0, 10.0, 10.0);
         let now = er(5.0, 0.0, 10.0, 10.0);
         assert_eq!(

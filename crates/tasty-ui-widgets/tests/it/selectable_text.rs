@@ -46,9 +46,9 @@ struct Harness {
 
 impl Harness {
     fn new(kind: Kind) -> Self {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let theme = tasty_themes::mocha_fallback();
-        ctx.style_mut(|s| {
+        ctx.global_style_mut(|s| {
             s.visuals.text_cursor.blink = false;
             s.visuals.text_cursor.stroke = Stroke::new(2.0, CARET);
             s.animation_time = 0.0;
@@ -58,7 +58,7 @@ impl Harness {
 
     fn frame(&mut self, events: Vec<Event>) -> Frame {
         let mut rect = Rect::NOTHING;
-        let out = self.ctx.run(
+        let mut out = self.ctx.run_pass(
             RawInput {
                 screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(800.0, 200.0))),
                 focused: true,
@@ -66,7 +66,7 @@ impl Harness {
                 ..Default::default()
             },
             |ctx| {
-                egui::Area::new(egui::Id::new("host"))
+                egui::Area::new(egui::Id::unique("host"))
                     .fixed_pos(pos2(20.0, 20.0))
                     .fade_in(false)
                     .show(ctx, |ui| {
@@ -102,6 +102,7 @@ impl Harness {
                     });
             },
         );
+        out.textures_delta.clear();
         let mut texts = Vec::new();
         let mut caret_painted = false;
         for s in &out.shapes {
@@ -182,10 +183,10 @@ fn keys_do_not_change_text(kind: Kind) {
     let shown = kind.shown();
     for events in [
         vec![Event::Text("a".into())],
-        vec![
-            Event::Ime(egui::ImeEvent::Enabled),
-            Event::Ime(egui::ImeEvent::Preedit("한".into())),
-        ],
+        vec![Event::Ime(egui::ImeEvent::Preedit {
+            text: "한".into(),
+            active_range_chars: None,
+        })],
         vec![Event::Ime(egui::ImeEvent::Commit("한".into()))],
         vec![],
     ] {

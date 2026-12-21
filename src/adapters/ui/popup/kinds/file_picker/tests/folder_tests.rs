@@ -204,12 +204,12 @@ fn folder_key_up(
         filters: &[],
         filter_showing: "",
     };
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     if dropdown {
-        ctx.memory_mut(|m| m.open_popup(egui::Id::new("folder-test-dropdown")));
+        egui::Popup::open_id(&ctx, egui::Id::unique("folder-test-dropdown"));
     }
     let mut action = None;
-    drop(ctx.run(
+    ctx.run_pass(
         egui::RawInput {
             events: vec![egui::Event::Key {
                 key,
@@ -221,18 +221,22 @@ fn folder_key_up(
             ..Default::default()
         },
         |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                let mut keys = crate::adapters::ui::popup::key_input::keys::PopupKeys::new(
-                    ctx,
-                    true,
-                    crate::adapters::ui::popup::PopupKeyboard::Text,
-                    &crate::adapters::ui::input::edit_key::EditBindings::default(),
-                )
-                .with_window_route(true);
-                action = draw_file_picker_view(ui, &props, &mut keys).actions.pop();
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    let mut keys = crate::adapters::ui::popup::key_input::keys::PopupKeys::new(
+                        ctx,
+                        true,
+                        crate::adapters::ui::popup::PopupKeyboard::Text,
+                        &crate::adapters::ui::input::edit_key::EditBindings::default(),
+                    )
+                    .with_window_route(true);
+                    action = draw_file_picker_view(ui, &props, &mut keys).actions.pop();
+                })
             });
         },
-    ));
+    )
+    .textures_delta
+    .clear();
     action
 }
 
@@ -359,7 +363,7 @@ fn a_window_alt_up_on_the_folder_picker_goes_to_the_parent_folder() {
     let engine = session.borrow_mut();
     let read = engine.read();
     state.normalize_focus(&read);
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     layer_frame(&ctx, &mut state, &read, Vec::new());
     let before = crate::adapters::ui::popup::kinds::file_picker::instances::current(&mut state)
         .unwrap()

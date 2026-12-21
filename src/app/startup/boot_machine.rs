@@ -302,14 +302,13 @@ impl App {
         window_hidden: bool,
     ) {
         let phase_key = crate::gpu::loading::boot_phase_text_key(phase);
-        if let Err(e) = gpu.render_loading(window, phase_key) {
+        if let Err(e) = gpu.render_loading(window, phase_key)
+            && e != crate::gpu::SurfaceError::Occluded
+        {
             tracing::warn!("boot loading first frame render failed: {e} — showing window anyway");
         }
         if window_hidden {
-            #[cfg(debug_assertions)]
-            crate::boot::debug_background::show_boot_window(window);
-            #[cfg(not(debug_assertions))]
-            window.set_visible(true);
+            gpu.show_first_window(window);
             tracing::info!(
                 target: "tasty::boot",
                 ms = boot_t0.elapsed().as_secs_f64() * 1000.0,
@@ -348,15 +347,11 @@ impl App {
         }
         let key = crate::gpu::loading::boot_phase_text_key(&work.progress.phase);
         self.state.boot = Some(work);
-        self.with_native_resources(|_, _| match boot.gpu.render_loading(&boot.window, key) {
-            Ok(()) => {}
-            Err(wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated) => {
-                boot.gpu.resize(boot.window.inner_size())
-            }
-            Err(e) => {
-                let msg = format!("boot loading frame render error: {e}");
-                tracing::warn!("{msg}");
-                crate::crash_report::record_error(&msg);
+        self.with_native_resources(|_, _| {
+            // 표면을 얻지 못한 까닭의 기록과 복구는 표면의 복구 상태가 맡는다. 아래 다시 그리기
+            // 요청이 매 프레임 오더라도 그 상태가 허락할 때만 획득·재생성한다.
+            if let Err(error) = boot.gpu.render_loading(&boot.window, key) {
+                tracing::debug!(target: "tasty::gpu::surface", %error, "boot loading frame not shown");
             }
         });
         boot.window.request_redraw();
@@ -411,7 +406,7 @@ impl App {
     ) {
         let BootResources {
             window,
-            gpu,
+            mut gpu,
             pending_events,
         } = boot;
         let BootProgress {
@@ -450,6 +445,7 @@ impl App {
             .pending_id()
             .expect("pending engine must be present to register a main window");
         Self::report_missing_permissions(&mut state);
+        gpu.surface_taken_over();
         self.register_window(
             gpu,
             state,

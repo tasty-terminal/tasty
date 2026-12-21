@@ -39,7 +39,7 @@ impl<'a> Tooltip<'a> {
             text,
             second_line: None,
             placement: TooltipPlacement::default(),
-            id: egui::Id::new("tasty_tooltip"),
+            id: egui::Id::unique("tasty_tooltip"),
             resolved: None,
             mono: false,
         }
@@ -64,8 +64,8 @@ impl<'a> Tooltip<'a> {
     }
 
     /// 버블 레이어 id 의 출처 — 한 페이지에 여러 버블을 동시에 그릴 때 고유화한다.
-    pub fn id_source(mut self, source: impl std::hash::Hash) -> Self {
-        self.id = egui::Id::new(source);
+    pub fn id_source(mut self, source: impl std::hash::Hash + std::fmt::Debug) -> Self {
+        self.id = egui::Id::unique(source);
         self
     }
 
@@ -195,7 +195,7 @@ impl<'a> Tooltip<'a> {
 
     fn paint(self, ctx: &egui::Context, theme: &Theme, pos: egui::Pos2, pivot: egui::Align2) {
         let job = self.layout_job(theme);
-        let screen = ctx.screen_rect();
+        let screen = ctx.viewport_rect();
         // The area keeps the tooltip layer order, the first-frame sizing pass and the fade-in.
         // Its own clip is empty so no widget it registers (area, frame, text, child uis) has a
         // positive interact rect: egui's hit test skips those, and a click on the bubble
@@ -291,7 +291,7 @@ impl<'a> Tooltip<'a> {
 
     /// 버블 크기 — 텍스트 + padding + 테두리.
     pub fn bubble_size(&self, ctx: &egui::Context, theme: &Theme) -> egui::Vec2 {
-        let text = ctx.fonts(|f| f.layout_job(self.layout_job(theme)).size());
+        let text = ctx.fonts_mut(|f| f.layout_job(self.layout_job(theme)).size());
         let border = theme.border_width.scaled(2.0).value();
         egui::vec2(
             text.x + theme.spacing_sm.scaled(2.0).value() + border,
@@ -315,7 +315,12 @@ fn constrained_pivot_pos(
     use egui::emath::GuiRounding;
     let size = egui::AreaState::load(ctx, id)
         .and_then(|state| state.size)
-        .unwrap_or_else(|| ctx.style().spacing.default_area_size.min(screen.size()));
+        .unwrap_or_else(|| {
+            ctx.global_style()
+                .spacing
+                .default_area_size
+                .min(screen.size())
+        });
     let factor = egui::vec2(pivot.x().to_factor(), pivot.y().to_factor());
     let left_top = (pos - factor * size).round_ui();
     let window = egui::Rect::from_min_size(left_top, size).round_ui();
@@ -486,7 +491,7 @@ pub fn hover_tooltip_toward(
         .placement(placement)
         .id_source(source)
         .show(ui, theme, response.rect);
-    shown_tooltip_rect(ui.ctx(), egui::Id::new(source))
+    shown_tooltip_rect(ui.ctx(), egui::Id::unique(source))
 }
 
 /// [`hover_tooltip_toward`]와 같되 버블을 앵커 위에 두고 오른쪽 변을 앵커의 오른쪽 변에 맞춘다([`Tooltip::above_end`]).
@@ -504,7 +509,7 @@ pub fn hover_tooltip_above_end(
         .id_source(source)
         .above_end(ui.ctx(), theme, response.rect)
         .show(ui, theme, response.rect);
-    shown_tooltip_rect(ui.ctx(), egui::Id::new(source))
+    shown_tooltip_rect(ui.ctx(), egui::Id::unique(source))
 }
 
 #[cfg(test)]
@@ -520,13 +525,15 @@ mod tests {
         let bounds = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
         let anchor =
             egui::Rect::from_min_size(egui::pos2(100.0, anchor_top), egui::vec2(200.0, 28.0));
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut placement = TooltipPlacement::Left;
-        let _output = ctx.run(egui::RawInput::default(), |ctx| {
+        ctx.run_pass(egui::RawInput::default(), |ctx| {
             placement = Tooltip::new("Surface Type")
                 .placement_top_then_bottom(ctx, &theme(), anchor, bounds)
                 .placement;
-        });
+        })
+        .textures_delta
+        .clear();
         placement
     }
 
@@ -536,8 +543,8 @@ mod tests {
     fn below_end_puts_the_bubble_under_the_anchor_with_right_edges_aligned() {
         let th = theme();
         let anchor = egui::Rect::from_min_size(egui::pos2(1068.0, 6.0), egui::vec2(24.0, 24.0));
-        let ctx = egui::Context::default();
-        let _output = ctx.run(egui::RawInput::default(), |ctx| {
+        let ctx = tasty_egui_theme::new_context();
+        ctx.run_pass(egui::RawInput::default(), |ctx| {
             let rect = Tooltip::new("Close")
                 .below_end(ctx, &th, anchor)
                 .resolved
@@ -545,7 +552,9 @@ mod tests {
             assert_eq!(rect.right(), anchor.right());
             assert_eq!(rect.top(), anchor.bottom() + th.spacing_xs.value());
             assert!(rect.width() > anchor.width());
-        });
+        })
+        .textures_delta
+        .clear();
     }
 
     /// Given 행 안의 16 표시, When 위·끝 맞춤으로 두면, Then 버블은 표시 위 `space-xs`에 있고 오른쪽 변이 표시의
@@ -554,15 +563,17 @@ mod tests {
     fn above_end_puts_the_bubble_over_the_anchor_with_right_edges_aligned() {
         let th = theme();
         let anchor = egui::Rect::from_min_size(egui::pos2(180.0, 300.0), egui::vec2(16.0, 16.0));
-        let ctx = egui::Context::default();
-        let _output = ctx.run(egui::RawInput::default(), |ctx| {
+        let ctx = tasty_egui_theme::new_context();
+        ctx.run_pass(egui::RawInput::default(), |ctx| {
             let tip = Tooltip::new("3 running surfaces").above_end(ctx, &th, anchor);
             assert_eq!(tip.placement, TooltipPlacement::Top);
             let rect = tip.resolved.expect("above_end resolves the bubble");
             assert_eq!(rect.right(), anchor.right());
             assert_eq!(rect.bottom(), anchor.top() - th.spacing_xs.value());
             assert!(rect.width() > anchor.width());
-        });
+        })
+        .textures_delta
+        .clear();
     }
 
     #[test]
@@ -580,13 +591,15 @@ mod tests {
         let window = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
         let anchor =
             egui::Rect::from_min_size(egui::pos2(100.0, anchor_top), egui::vec2(16.0, 16.0));
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut placement = TooltipPlacement::Left;
-        let _output = ctx.run(egui::RawInput::default(), |ctx| {
+        ctx.run_pass(egui::RawInput::default(), |ctx| {
             placement = Tooltip::new("Scripts blocked. Click to show the notice again.")
                 .placement_clear_of_native(ctx, &theme(), anchor, None, window, native)
                 .placement;
-        });
+        })
+        .textures_delta
+        .clear();
         placement
     }
 
@@ -708,14 +721,16 @@ mod tests {
             theme.text_muted_raised().to_egui()
         );
         assert_eq!(
-            &job.text[job.sections[1].byte_range.clone()],
+            &job.text[job.sections[1].byte_range.start.0..job.sections[1].byte_range.end.0],
             "\nAttaching…"
         );
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut sizes = None;
-        let _output = ctx.run(egui::RawInput::default(), |ctx| {
+        ctx.run_pass(egui::RawInput::default(), |ctx| {
             sizes = Some((one.bubble_size(ctx, &theme), two.bubble_size(ctx, &theme)));
-        });
+        })
+        .textures_delta
+        .clear();
         let (one, two) = sizes.expect("sized");
         let line = theme.font_size_caption.value() * theme.line_height_ui;
         assert!((two.y - one.y - line).abs() < 1.0, "{one:?} {two:?}");
@@ -750,9 +765,9 @@ mod tests {
         let theme = theme();
         let offset = theme.tooltip_offset().value();
         let (cell, native) = stacked(100.0, 300.0);
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut placed = None;
-        let _output = ctx.run(egui::RawInput::default(), |ctx| {
+        ctx.run_pass(egui::RawInput::default(), |ctx| {
             let t = Tooltip::new("Scripts blocked. Click to show the notice again.");
             let size = t.bubble_size(ctx, &theme);
             let t = t.placement_clear_of_native(
@@ -764,7 +779,9 @@ mod tests {
                 &native,
             );
             placed = Some((t.placement, t.resolved, size));
-        });
+        })
+        .textures_delta
+        .clear();
         let (placement, rect, size) = placed.expect("frame ran");
         let rect = rect.expect("resolved");
         assert!(
@@ -872,8 +889,8 @@ mod tests {
     fn top_is_kept_when_neither_side_fits() {
         let bounds = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 30.0));
         let anchor = egui::Rect::from_min_size(egui::pos2(100.0, 1.0), egui::vec2(200.0, 28.0));
-        let ctx = egui::Context::default();
-        let _output = ctx.run(egui::RawInput::default(), |ctx| {
+        let ctx = tasty_egui_theme::new_context();
+        ctx.run_pass(egui::RawInput::default(), |ctx| {
             let t = Tooltip::new("Surface Type").placement_top_then_bottom(
                 ctx,
                 &theme(),
@@ -881,7 +898,9 @@ mod tests {
                 bounds,
             );
             assert_eq!(t.placement, TooltipPlacement::Top);
-        });
+        })
+        .textures_delta
+        .clear();
     }
 
     /// Pressing and dragging on an open bubble starts no egui interaction: the bubble holds no
@@ -889,7 +908,7 @@ mod tests {
     #[test]
     fn a_drag_on_the_bubble_is_not_taken_by_its_text() {
         let theme = theme();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let anchor = egui::Rect::from_min_size(egui::pos2(100.0, 100.0), egui::vec2(80.0, 24.0));
         let on_text = egui::pos2(140.0, 140.0);
         let steps = [
@@ -914,12 +933,14 @@ mod tests {
                 events,
                 ..Default::default()
             };
-            let _output = ctx.run(input, |ctx| {
+            ctx.run_pass(input, |ctx| {
                 Tooltip::new("Close tab · 20s\nCopying to clipboard · 3s")
                     .placement(TooltipPlacement::Bottom)
                     .show_in(ctx, &theme, anchor);
-            });
-            used |= ctx.is_using_pointer() || ctx.dragged_id().is_some();
+            })
+            .textures_delta
+            .clear();
+            used |= ctx.egui_is_using_pointer() || ctx.dragged_id().is_some();
         }
         assert!(!used);
     }
@@ -962,7 +983,7 @@ mod tests {
     #[test]
     fn a_click_on_the_bubble_reaches_the_widget_under_it() {
         let theme = theme();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let anchor = egui::Rect::from_min_size(egui::pos2(100.0, 100.0), egui::vec2(80.0, 24.0));
         let under = egui::Rect::from_min_size(egui::pos2(60.0, 124.0), egui::vec2(240.0, 60.0));
         let on_bubble = egui::pos2(140.0, 140.0);
@@ -985,14 +1006,17 @@ mod tests {
             let pressing = events
                 .iter()
                 .any(|e| matches!(e, egui::Event::PointerButton { .. }));
-            let output = ctx.run(input_at(i as f64 * 0.1, events), |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
-                    clicked |= ui.put(under, egui::Button::new("next tab")).clicked();
+            let mut output = ctx.run_pass(input_at(i as f64 * 0.1, events), |ctx| {
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| {
+                        clicked |= ui.put(under, egui::Button::new("next tab")).clicked();
+                    })
                 });
                 Tooltip::new("Close tab · 20s\nCopying to clipboard · 3s")
                     .placement(TooltipPlacement::Bottom)
                     .show_in(ctx, &theme, anchor);
             });
+            output.textures_delta.clear();
             if pressing {
                 covered.push(
                     bubble_frames(&output, &theme)
@@ -1019,26 +1043,33 @@ mod tests {
         let marker = theme.accent_primary().to_egui();
         let painters = ["toast_layer", "drop_overlay", "tab_drag_overlay"];
         for source in 0..40 {
-            let ctx = egui::Context::default();
+            let ctx = tasty_egui_theme::new_context();
             let mut output = None;
             for step in 0..3 {
-                output = Some(ctx.run(input_at(f64::from(step), Vec::new()), |ctx| {
-                    for name in painters {
-                        ctx.layer_painter(egui::LayerId::new(
-                            egui::Order::Tooltip,
-                            egui::Id::new(name),
-                        ))
-                        .rect_filled(
-                            egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(4.0, 4.0)),
-                            0.0,
-                            marker,
-                        );
-                    }
-                    Tooltip::new("tip")
-                        .id_source(source)
-                        .placement(TooltipPlacement::Bottom)
-                        .show_in(ctx, &theme, anchor);
-                }));
+                output = Some({
+                    let mut output = ctx.run_pass(input_at(f64::from(step), Vec::new()), |ctx| {
+                        for name in painters {
+                            ctx.layer_painter(egui::LayerId::new(
+                                egui::Order::Tooltip,
+                                egui::Id::unique(name),
+                            ))
+                            .rect_filled(
+                                egui::Rect::from_min_size(
+                                    egui::pos2(0.0, 0.0),
+                                    egui::vec2(4.0, 4.0),
+                                ),
+                                0.0,
+                                marker,
+                            );
+                        }
+                        Tooltip::new("tip")
+                            .id_source(source)
+                            .placement(TooltipPlacement::Bottom)
+                            .show_in(ctx, &theme, anchor);
+                    });
+                    output.textures_delta.clear();
+                    output
+                });
             }
             let output = output.expect("ran");
             let frame = bubble_frames(&output, &theme)
@@ -1097,11 +1128,11 @@ mod tests {
             ),
         ];
         for (case, (text, screen, pos, pivot, mono)) in cases.into_iter().enumerate() {
-            let ctx = egui::Context::default();
-            let ours = egui::Id::new(("ours", case));
-            let reference = egui::Id::new(("reference", case));
+            let ctx = tasty_egui_theme::new_context();
+            let ours = egui::Id::unique(("ours", case));
+            let reference = egui::Id::unique(("reference", case));
             for step in 0..4 {
-                let _output = ctx.run(input_in(screen, f64::from(step) * 0.1), |ctx| {
+                ctx.run_pass(input_in(screen, f64::from(step) * 0.1), |ctx| {
                     Tooltip::new(text)
                         .mono(mono)
                         .id_source(("ours", case))
@@ -1119,7 +1150,9 @@ mod tests {
                         .show(ctx, |ui| {
                             ui.allocate_space(size);
                         });
-                });
+                })
+                .textures_delta
+                .clear();
                 let rect = |id| ctx.memory(|m| m.area_rect(id));
                 assert_eq!(rect(ours), rect(reference), "case {case} step {step}");
             }
@@ -1132,7 +1165,7 @@ mod tests {
     #[test]
     fn an_off_screen_bubble_draws_nothing() {
         let theme = theme();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let screen = egui::vec2(200.0, 100.0);
         let tall = "line\n".repeat(20);
         let at = egui::pos2(100.0, 50.0);
@@ -1141,9 +1174,10 @@ mod tests {
             .into_iter()
             .enumerate()
         {
-            let output = ctx.run(input_in(screen, step as f64), |ctx| {
+            let mut output = ctx.run_pass(input_in(screen, step as f64), |ctx| {
                 Tooltip::new(text).paint(ctx, &theme, at, egui::Align2::CENTER_BOTTOM);
             });
+            output.textures_delta.clear();
             counts.push(
                 output
                     .shapes

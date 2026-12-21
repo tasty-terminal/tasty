@@ -155,20 +155,24 @@ fn keys_once(
     entries: &[MenuEntry],
     active: &mut Option<usize>,
 ) -> Option<MenuOutcome> {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut out = None;
     // 출력 도형은 읽지 않는다. 시험은 함수가 돌려준 값과 창 상태만 본다.
-    drop(ctx.run(
+    ctx.run_pass(
         egui::RawInput {
             events,
             ..Default::default()
         },
         |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                out = menu_keys(ui, entries, active);
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    out = menu_keys(ui, entries, active);
+                })
             });
         },
-    ));
+    )
+    .textures_delta
+    .clear();
     out
 }
 
@@ -224,7 +228,7 @@ fn pane_once(
     frame: BarsFrame<'_>,
     events: Vec<egui::Event>,
 ) -> Vec<BarsAction> {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     pane_on(&ctx, view, state, frame, events)
 }
 
@@ -247,7 +251,7 @@ fn pane_on(
         frame,
     };
     // 출력 도형은 읽지 않는다. 시험은 함수가 돌려준 값과 창 상태만 본다.
-    drop(ctx.run(
+    ctx.run_pass(
         egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
@@ -257,11 +261,15 @@ fn pane_on(
             ..Default::default()
         },
         |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                actions = draw_bars_pane(ui, &th, &props, state);
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    actions = draw_bars_pane(ui, &th, &props, state);
+                })
             });
         },
-    ));
+    )
+    .textures_delta
+    .clear();
     actions
 }
 
@@ -394,7 +402,7 @@ fn a_resting_pointer_does_not_undo_the_arrow_keys() {
         )),
         ..Default::default()
     };
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let run = |state: &mut BarsPaneState, events| {
         pane_on(&ctx, &view, state, BarsFrame::default(), events)
     };
@@ -478,7 +486,7 @@ fn tab_around_menu(
         focus: Some(target),
         ..Default::default()
     };
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let run = |state: &mut BarsPaneState, events: Vec<egui::Event>| {
         pane_on(&ctx, &view, state, BarsFrame::default(), events);
     };

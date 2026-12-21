@@ -108,7 +108,7 @@ pub(super) fn draw_surface_settings(
             ui.is_enabled() && i.key_pressed(egui::Key::Enter),
         )
     });
-    let popup_open = ui.memory(|m| m.any_popup_open());
+    let popup_open = egui::Popup::is_any_open(ui.ctx());
 
     let bw = theme.border_width.value();
     let header_h = theme.preset_cfg_header_height().value();
@@ -261,7 +261,7 @@ fn draw_body(
     egui::ScrollArea::vertical()
         .id_salt("preset_cfg_body")
         .auto_shrink([false; 2])
-        .drag_to_scroll(false)
+        .scroll_source(tasty_egui_theme::NO_DRAG_SCROLL)
         .show(&mut bui, |ui| {
             egui::Frame::NONE
                 .inner_margin(egui::Margin::same(pad as i8))

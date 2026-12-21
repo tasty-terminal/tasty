@@ -701,7 +701,7 @@ pub(in super::super) fn elide_mono(
 ) -> String {
     let font = egui::FontId::monospace(th.font_size_body.value());
     let w = |t: &str| {
-        ui.fonts(|f| {
+        ui.fonts_mut(|f| {
             f.layout_no_wrap(t.to_owned(), font.clone(), egui::Color32::PLACEHOLDER)
                 .rect
                 .width()

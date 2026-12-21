@@ -76,46 +76,50 @@ fn frame(
     let probe = RefCell::new(Probe::default());
     let mut out: Option<TableOutput<Col>> = None;
 
-    let _out = ctx.run(raw(events), |c| {
-        egui::CentralPanel::default().show(c, |ui| {
-            probe.borrow_mut().table_top = ui.cursor().top();
-            let columns = vec![
-                TableColumn {
-                    title: "Name",
-                    width: TableColumnWidth::Remainder {
-                        at_least: LogicalPx(140.0),
-                        clip: true,
+    ctx.run_pass(raw(events), |c| {
+        c.root_ui(|root_ui| {
+            egui::CentralPanel::default().show(root_ui, |ui| {
+                probe.borrow_mut().table_top = ui.cursor().top();
+                let columns = vec![
+                    TableColumn {
+                        title: "Name",
+                        width: TableColumnWidth::Remainder {
+                            at_least: LogicalPx(140.0),
+                            clip: true,
+                        },
+                        align: TableAlign::Left,
+                        sort_id: Some(Col::Name),
                     },
-                    align: TableAlign::Left,
-                    sort_id: Some(Col::Name),
-                },
-                TableColumn {
-                    title: "Kind",
-                    width: TableColumnWidth::Initial {
-                        initial: LogicalPx(92.0),
-                        at_least: LogicalPx(72.0),
+                    TableColumn {
+                        title: "Kind",
+                        width: TableColumnWidth::Initial {
+                            initial: LogicalPx(92.0),
+                            at_least: LogicalPx(72.0),
+                        },
+                        align: TableAlign::Left,
+                        sort_id: Some(Col::Kind),
                     },
-                    align: TableAlign::Left,
-                    sort_id: Some(Col::Kind),
-                },
-            ];
-            out = Some(Table::new(columns).selectable(selectable).show(
-                ui,
-                theme,
-                ROWS,
-                |_row: &Row| false,
-                |ui, _th, row: &Row, col| {
-                    let mut p = probe.borrow_mut();
-                    p.cell_selectable_labels = ui.style().interaction.selectable_labels;
-                    drop(p);
-                    let resp = ui.label(if col == 0 { row.name } else { row.kind });
-                    if col == 0 {
-                        probe.borrow_mut().name_rects.push(resp.rect);
-                    }
-                },
-            ));
+                ];
+                out = Some(Table::new(columns).selectable(selectable).show(
+                    ui,
+                    theme,
+                    ROWS,
+                    |_row: &Row| false,
+                    |ui, _th, row: &Row, col| {
+                        let mut p = probe.borrow_mut();
+                        p.cell_selectable_labels = ui.style().interaction.selectable_labels;
+                        drop(p);
+                        let resp = ui.label(if col == 0 { row.name } else { row.kind });
+                        if col == 0 {
+                            probe.borrow_mut().name_rects.push(resp.rect);
+                        }
+                    },
+                ));
+            })
         });
-    });
+    })
+    .textures_delta
+    .clear();
 
     (out.expect("table drawn"), probe.into_inner())
 }
@@ -133,7 +137,7 @@ fn header_pos(theme: &Theme, probe: &Probe) -> Pos2 {
 #[test]
 fn selectable_row_click_lands_on_cell_text() {
     let theme = tasty_themes::mocha_fallback();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
 
     // 레이아웃 프레임 — 셀 라벨 rect 확보.
     let (_, probe) = frame(&ctx, &theme, true, vec![]);
@@ -161,7 +165,7 @@ fn selectable_row_click_lands_on_cell_text() {
 #[test]
 fn selectable_disables_cell_label_text_selection() {
     let theme = tasty_themes::mocha_fallback();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
 
     let (_, on) = frame(&ctx, &theme, true, vec![]);
     assert!(
@@ -180,7 +184,7 @@ fn selectable_disables_cell_label_text_selection() {
 #[test]
 fn selectable_keeps_header_sort_click() {
     let theme = tasty_themes::mocha_fallback();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
 
     let (_, probe) = frame(&ctx, &theme, true, vec![]);
     let target = header_pos(&theme, &probe);
@@ -203,7 +207,7 @@ fn unsized_rows_and_header_use_table_cell_height() {
     let base = tasty_themes::mocha_fallback();
     for zoom in [0.85, 1.0, 1.2] {
         let theme = Theme::with_colors_and_zoom(base.extract_colors(), false, zoom);
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         // 첫 프레임은 글꼴 준비와 열 폭 계산에 쓰고 두 번째 프레임을 잰다.
         frame(&ctx, &theme, true, vec![]);
         let (_, probe) = frame(&ctx, &theme, true, vec![]);
@@ -227,36 +231,39 @@ fn unsized_rows_and_header_use_table_cell_height() {
 fn selected_row_fill_is_table_row_bg_selected() {
     let theme = tasty_themes::mocha_fallback();
     let fill: egui::Color32 = theme.table_row_bg_selected().into();
-    let ctx = egui::Context::default();
-    let text_selection_fill = ctx.style().visuals.selection.bg_fill;
+    let ctx = tasty_egui_theme::new_context();
+    let text_selection_fill = ctx.global_style().visuals.selection.bg_fill;
     let cell_selection_fills = RefCell::new(Vec::new());
     let mut shapes = Vec::new();
     for _ in 0..2 {
-        let out = ctx.run(raw(vec![]), |c| {
-            egui::CentralPanel::default().show(c, |ui| {
-                let columns = vec![TableColumn {
-                    title: "Name",
-                    width: TableColumnWidth::Remainder {
-                        at_least: LogicalPx(140.0),
-                        clip: true,
-                    },
-                    align: TableAlign::Left,
-                    sort_id: None::<Col>,
-                }];
-                Table::new(columns).selectable(true).show(
-                    ui,
-                    &theme,
-                    ROWS,
-                    |row: &Row| row.name == "bravo.rs",
-                    |ui, _th, row: &Row, _col| {
-                        cell_selection_fills
-                            .borrow_mut()
-                            .push(ui.visuals().selection.bg_fill);
-                        ui.label(row.name);
-                    },
-                );
+        let mut out = ctx.run_pass(raw(vec![]), |c| {
+            c.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    let columns = vec![TableColumn {
+                        title: "Name",
+                        width: TableColumnWidth::Remainder {
+                            at_least: LogicalPx(140.0),
+                            clip: true,
+                        },
+                        align: TableAlign::Left,
+                        sort_id: None::<Col>,
+                    }];
+                    Table::new(columns).selectable(true).show(
+                        ui,
+                        &theme,
+                        ROWS,
+                        |row: &Row| row.name == "bravo.rs",
+                        |ui, _th, row: &Row, _col| {
+                            cell_selection_fills
+                                .borrow_mut()
+                                .push(ui.visuals().selection.bg_fill);
+                            ui.label(row.name);
+                        },
+                    );
+                })
             });
         });
+        out.textures_delta.clear();
         shapes = out.shapes;
     }
     let bands: Vec<Rect> = shapes
@@ -287,8 +294,8 @@ fn hovered_row_fill_is_table_row_bg_hover() {
     let theme = tasty_themes::mocha_fallback();
     let fill = theme.table_row_bg_hover().to_egui_premultiplied();
     let cell_h = theme.table_cell_height().value();
-    let ctx = egui::Context::default();
-    let widget_hover_fill = ctx.style().visuals.widgets.hovered.bg_fill;
+    let ctx = tasty_egui_theme::new_context();
+    let widget_hover_fill = ctx.global_style().visuals.widgets.hovered.bg_fill;
     let table_top = RefCell::new(0.0_f32);
     let cell_hover_fills = RefCell::new(Vec::new());
     let mut shapes = Vec::new();
@@ -299,32 +306,35 @@ fn hovered_row_fill_is_table_row_bg_hover() {
         } else {
             vec![ptr_move(pos2(40.0, *table_top.borrow() + cell_h * 3.5))]
         };
-        let out = ctx.run(raw(events), |c| {
-            egui::CentralPanel::default().show(c, |ui| {
-                *table_top.borrow_mut() = ui.cursor().top();
-                let columns = vec![TableColumn {
-                    title: "Name",
-                    width: TableColumnWidth::Remainder {
-                        at_least: LogicalPx(140.0),
-                        clip: true,
-                    },
-                    align: TableAlign::Left,
-                    sort_id: None::<Col>,
-                }];
-                Table::new(columns).selectable(true).show(
-                    ui,
-                    &theme,
-                    ROWS,
-                    |_row: &Row| false,
-                    |ui, _th, row: &Row, _col| {
-                        cell_hover_fills
-                            .borrow_mut()
-                            .push(ui.visuals().widgets.hovered.bg_fill);
-                        ui.label(row.name);
-                    },
-                );
+        let mut out = ctx.run_pass(raw(events), |c| {
+            c.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    *table_top.borrow_mut() = ui.cursor().top();
+                    let columns = vec![TableColumn {
+                        title: "Name",
+                        width: TableColumnWidth::Remainder {
+                            at_least: LogicalPx(140.0),
+                            clip: true,
+                        },
+                        align: TableAlign::Left,
+                        sort_id: None::<Col>,
+                    }];
+                    Table::new(columns).selectable(true).show(
+                        ui,
+                        &theme,
+                        ROWS,
+                        |_row: &Row| false,
+                        |ui, _th, row: &Row, _col| {
+                            cell_hover_fills
+                                .borrow_mut()
+                                .push(ui.visuals().widgets.hovered.bg_fill);
+                            ui.label(row.name);
+                        },
+                    );
+                })
             });
         });
+        out.textures_delta.clear();
         shapes = out.shapes;
     }
     let bands: Vec<Rect> = shapes
@@ -353,42 +363,45 @@ fn hovered_row_fill_is_table_row_bg_hover() {
 
 /// 오른쪽 정렬 열 제목 "Kind"(머리글은 "KIND") 글자 영역의 오른쪽 끝.
 fn right_header_text_right(theme: &Theme, pad_right: LogicalPx) -> f32 {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut shapes = Vec::new();
     for _ in 0..2 {
-        let out = ctx.run(raw(vec![]), |c| {
-            egui::CentralPanel::default().show(c, |ui| {
-                let columns = vec![
-                    TableColumn {
-                        title: "Name",
-                        width: TableColumnWidth::Remainder {
-                            at_least: LogicalPx(140.0),
-                            clip: true,
+        let mut out = ctx.run_pass(raw(vec![]), |c| {
+            c.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    let columns = vec![
+                        TableColumn {
+                            title: "Name",
+                            width: TableColumnWidth::Remainder {
+                                at_least: LogicalPx(140.0),
+                                clip: true,
+                            },
+                            align: TableAlign::Left,
+                            sort_id: None::<Col>,
                         },
-                        align: TableAlign::Left,
-                        sort_id: None::<Col>,
-                    },
-                    TableColumn {
-                        title: "Kind",
-                        width: TableColumnWidth::Initial {
-                            initial: LogicalPx(92.0),
-                            at_least: LogicalPx(72.0),
+                        TableColumn {
+                            title: "Kind",
+                            width: TableColumnWidth::Initial {
+                                initial: LogicalPx(92.0),
+                                at_least: LogicalPx(72.0),
+                            },
+                            align: TableAlign::Right,
+                            sort_id: None,
                         },
-                        align: TableAlign::Right,
-                        sort_id: None,
-                    },
-                ];
-                Table::new(columns).header_pad_right(pad_right).show(
-                    ui,
-                    theme,
-                    ROWS,
-                    |_row: &Row| false,
-                    |ui, _th, row: &Row, col| {
-                        ui.label(if col == 0 { row.name } else { row.kind });
-                    },
-                );
+                    ];
+                    Table::new(columns).header_pad_right(pad_right).show(
+                        ui,
+                        theme,
+                        ROWS,
+                        |_row: &Row| false,
+                        |ui, _th, row: &Row, col| {
+                            ui.label(if col == 0 { row.name } else { row.kind });
+                        },
+                    );
+                })
             });
         });
+        out.textures_delta.clear();
         shapes = out.shapes;
     }
     shapes
@@ -417,31 +430,34 @@ fn header_pad_right_moves_right_aligned_titles_in() {
 
 /// 그려진 텍스트와 그 자간 목록.
 fn header_texts(theme: &Theme) -> Vec<(String, f32)> {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut shapes = Vec::new();
     for _ in 0..2 {
-        let out = ctx.run(raw(vec![]), |c| {
-            egui::CentralPanel::default().show(c, |ui| {
-                let columns = vec![TableColumn {
-                    title: "Name",
-                    width: TableColumnWidth::Remainder {
-                        at_least: LogicalPx(140.0),
-                        clip: true,
-                    },
-                    align: TableAlign::Left,
-                    sort_id: None::<Col>,
-                }];
-                Table::new(columns).show(
-                    ui,
-                    theme,
-                    ROWS,
-                    |_row: &Row| false,
-                    |ui, _th, row: &Row, _col| {
-                        ui.label(row.name);
-                    },
-                );
+        let mut out = ctx.run_pass(raw(vec![]), |c| {
+            c.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    let columns = vec![TableColumn {
+                        title: "Name",
+                        width: TableColumnWidth::Remainder {
+                            at_least: LogicalPx(140.0),
+                            clip: true,
+                        },
+                        align: TableAlign::Left,
+                        sort_id: None::<Col>,
+                    }];
+                    Table::new(columns).show(
+                        ui,
+                        theme,
+                        ROWS,
+                        |_row: &Row| false,
+                        |ui, _th, row: &Row, _col| {
+                            ui.label(row.name);
+                        },
+                    );
+                })
             });
         });
+        out.textures_delta.clear();
         shapes = out.shapes;
     }
     shapes

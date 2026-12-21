@@ -47,12 +47,12 @@ pub(crate) fn prepare_plugin_popups(
     let placed = place_visible(
         snaps,
         layout,
-        ctx.screen_rect(),
+        ctx.viewport_rect(),
         pointer,
         |id| state.popups.plugin_is_expanded(id),
         display::collapsed_frames(ctx),
     );
-    let scrims = scrim_plan(&placed, layout, ctx.screen_rect());
+    let scrims = scrim_plan(&placed, layout, ctx.viewport_rect());
     let prepared = PreparedPopups {
         placed,
         live_plugins,

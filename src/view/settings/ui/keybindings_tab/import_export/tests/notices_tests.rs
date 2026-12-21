@@ -121,7 +121,7 @@ struct Scene {
 
 impl Scene {
     fn new() -> Self {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         egui_extras::install_image_loaders(&ctx);
         Self { ctx }
     }
@@ -135,9 +135,13 @@ impl Scene {
             events,
             ..Default::default()
         };
-        painted(self.ctx.run(raw, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| draw(ui));
-        }))
+        painted({
+            let mut output = self.ctx.run_pass(raw, |ctx| {
+                ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| draw(ui)));
+            });
+            output.textures_delta.clear();
+            output
+        })
     }
 
     /// 글꼴과 글리프 텍스처가 자리 잡도록 두 번 그린다.

@@ -46,13 +46,17 @@ fn label_width(theme: &Theme, row_width: f32) -> f32 {
     .max(0.0)
 }
 
-fn no_wrap(fonts: &egui::epaint::Fonts, text: &str, font: egui::FontId) -> Arc<egui::Galley> {
+fn no_wrap(
+    fonts: &mut egui::epaint::FontsView<'_>,
+    text: &str,
+    font: egui::FontId,
+) -> Arc<egui::Galley> {
     fonts.layout_no_wrap(text.to_owned(), font, egui::Color32::PLACEHOLDER)
 }
 
 /// `max_w` 안에 들어가도록 이름 끝을 말줄임한다. 한 글자까지 줄여도 넘치면 한 글자 + 말줄임표다.
 fn truncate_app(
-    fonts: &egui::epaint::Fonts,
+    fonts: &mut egui::epaint::FontsView<'_>,
     app: &str,
     font: &egui::FontId,
     max_w: f32,
@@ -71,7 +75,12 @@ fn truncate_app(
 }
 
 /// 고정 문구에 이름 한 글자와 말줄임표를 더한 폭이 라벨 폭을 넘으면 줄을 바꾼다.
-fn needs_wrap(fonts: &egui::epaint::Fonts, theme: &Theme, label: BannerMoreLabel, w: f32) -> bool {
+fn needs_wrap(
+    fonts: &mut egui::epaint::FontsView<'_>,
+    theme: &Theme,
+    label: BannerMoreLabel,
+    w: f32,
+) -> bool {
     let body = theme.font_size_body.value();
     let fixed = no_wrap(fonts, label.prefix, egui::FontId::proportional(body))
         .size()
@@ -91,7 +100,7 @@ fn needs_wrap(fonts: &egui::epaint::Fonts, theme: &Theme, label: BannerMoreLabel
 }
 
 fn lay_out(
-    fonts: &egui::epaint::Fonts,
+    fonts: &mut egui::epaint::FontsView<'_>,
     theme: &Theme,
     label: BannerMoreLabel,
     row_width: f32,
@@ -165,7 +174,7 @@ pub fn banner_more_row_natural_width(
     label: BannerMoreLabel,
 ) -> f32 {
     let body = theme.font_size_body.value();
-    let text_w = ctx.fonts(|f| {
+    let text_w = ctx.fonts_mut(|f| {
         no_wrap(f, label.prefix, egui::FontId::proportional(body))
             .size()
             .x
@@ -189,7 +198,7 @@ pub fn banner_more_row_height(
     label: BannerMoreLabel,
     row_width: f32,
 ) -> f32 {
-    let laid = ctx.fonts(|f| {
+    let laid = ctx.fonts_mut(|f| {
         lay_out(
             f,
             theme,
@@ -266,7 +275,7 @@ pub fn banner_more_row(
 
     let laid = ui
         .ctx()
-        .fonts(|f| lay_out(f, theme, label, width, ink, app_ink));
+        .fonts_mut(|f| lay_out(f, theme, label, width, ink, app_ink));
     let painter = ui.painter();
     match &laid.layout {
         RowLayout::Line {
@@ -308,18 +317,21 @@ mod tests {
     }
 
     fn laid(th: &Theme, label: BannerMoreLabel) -> (bool, bool, f32) {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut out = (false, false, 0.0);
-        let _frame = ctx.run(egui::RawInput::default(), |ctx| {
+        ctx.run_pass(egui::RawInput::default(), |ctx| {
             let w = max_row_width(th);
-            let l =
-                ctx.fonts(|f| lay_out(f, th, label, w, egui::Color32::WHITE, egui::Color32::WHITE));
+            let l = ctx.fonts_mut(|f| {
+                lay_out(f, th, label, w, egui::Color32::WHITE, egui::Color32::WHITE)
+            });
             out = (
                 matches!(l.layout, RowLayout::Wrap(_)),
                 l.truncated,
                 row_height(th, &l),
             );
-        });
+        })
+        .textures_delta
+        .clear();
         out
     }
 
@@ -394,26 +406,29 @@ mod tests {
     fn the_name_takes_the_row_ink_at_rest_and_on_hover() {
         let th = theme();
         for hover in [false, true] {
-            let ctx = egui::Context::default();
+            let ctx = tasty_egui_theme::new_context();
             let mut colors = Vec::new();
             for _ in 0..2 {
-                let frame = ctx.run(egui::RawInput::default(), |ctx| {
-                    egui::CentralPanel::default().show(ctx, |ui| {
-                        let _row = banner_more_row(
-                            ui,
-                            &th,
-                            &|_, _, _| {},
-                            BannerMoreLabel {
-                                prefix: "Disable mouse capture for ",
-                                app: "vim",
-                                suffix: "",
-                            },
-                            false,
-                            hover,
-                            false,
-                        );
+                let mut frame = ctx.run_pass(egui::RawInput::default(), |ctx| {
+                    ctx.root_ui(|root_ui| {
+                        egui::CentralPanel::default().show(root_ui, |ui| {
+                            let _row = banner_more_row(
+                                ui,
+                                &th,
+                                &|_, _, _| {},
+                                BannerMoreLabel {
+                                    prefix: "Disable mouse capture for ",
+                                    app: "vim",
+                                    suffix: "",
+                                },
+                                false,
+                                hover,
+                                false,
+                            );
+                        })
                     });
                 });
+                frame.textures_delta.clear();
                 colors = frame
                     .shapes
                     .iter()

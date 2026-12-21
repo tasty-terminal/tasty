@@ -7,20 +7,24 @@ fn theme() -> Theme {
 /// 폭 `width` 인 Ui 에 `draw` 를 그리고 차지한 사각형을 돌려준다.
 fn drawn_rect(width: f32, mut draw: impl FnMut(&mut egui::Ui, &Theme)) -> egui::Rect {
     let theme = theme();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut out = None;
     for _ in 0..2 {
-        drop(ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                ui.spacing_mut().item_spacing.y = 0.0;
-                let inner = ui.allocate_ui(egui::vec2(width, f32::INFINITY), |ui| {
-                    ui.set_max_width(width);
+        ctx.run_pass(egui::RawInput::default(), |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 0.0;
-                    draw(ui, &theme);
-                });
-                out = Some(inner.response.rect);
+                    let inner = ui.allocate_ui(egui::vec2(width, f32::INFINITY), |ui| {
+                        ui.set_max_width(width);
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        draw(ui, &theme);
+                    });
+                    out = Some(inner.response.rect);
+                })
             });
-        }));
+        })
+        .textures_delta
+        .clear();
     }
     out.expect("drawn")
 }
@@ -101,32 +105,38 @@ fn text_rects(shapes: &[egui::epaint::ClippedShape]) -> Vec<(String, egui::Rect)
 #[test]
 fn the_action_buttons_end_at_the_bar_inset_and_follow_screen_order() {
     let theme = theme();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let width = 540.0;
     let mut bar_rect = egui::Rect::NOTHING;
     let mut output = None;
     for _ in 0..2 {
-        output = Some(ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default()
-                .frame(egui::Frame::NONE)
-                .show(ctx, |ui| {
-                    let inner = ui.allocate_ui(egui::vec2(width, f32::INFINITY), |ui| {
-                        ui.set_max_width(width);
-                        plugin_detail_bar(
-                            ui,
-                            &theme,
-                            &PluginDetailBarView {
-                                enabled: true,
-                                enabled_label: "Enabled",
-                                disabled_label: "Disabled",
-                                configure: "Configure",
-                                uninstall: "Uninstall",
-                            },
-                        );
-                    });
-                    bar_rect = inner.response.rect;
+        output = Some({
+            let mut output = ctx.run_pass(egui::RawInput::default(), |ctx| {
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default()
+                        .frame(egui::Frame::NONE)
+                        .show(root_ui, |ui| {
+                            let inner = ui.allocate_ui(egui::vec2(width, f32::INFINITY), |ui| {
+                                ui.set_max_width(width);
+                                plugin_detail_bar(
+                                    ui,
+                                    &theme,
+                                    &PluginDetailBarView {
+                                        enabled: true,
+                                        enabled_label: "Enabled",
+                                        disabled_label: "Disabled",
+                                        configure: "Configure",
+                                        uninstall: "Uninstall",
+                                    },
+                                );
+                            });
+                            bar_rect = inner.response.rect;
+                        })
                 });
-        }));
+            });
+            output.textures_delta.clear();
+            output
+        });
     }
     let texts = text_rects(&output.expect("drawn").shapes);
     let find = |label: &str| {
@@ -293,22 +303,26 @@ pub(crate) fn click_text(
     mut draw: impl FnMut(&mut egui::Ui, &Theme) -> bool,
 ) -> (bool, bool) {
     let theme = theme();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(600.0, 400.0));
     let mut clicked = false;
     let mut target = None;
     let mut underlined = false;
     let mut frame = |events: Vec<egui::Event>, clicked: &mut bool| {
-        ctx.run(
+        let mut output = ctx.run_pass(
             egui::RawInput {
                 screen_rect: Some(screen),
                 events,
                 ..Default::default()
             },
             |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| *clicked |= draw(ui, &theme));
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| *clicked |= draw(ui, &theme))
+                });
             },
-        )
+        );
+        output.textures_delta.clear();
+        output
     };
     for _ in 0..2 {
         let out = frame(Vec::new(), &mut clicked);
@@ -370,17 +384,20 @@ fn the_meta_line_links_only_web_homepages() {
 /// 폭 `width` 에 메타 줄을 그리고 글자 조각마다 (글자, 사각형, 줄 수) 를 그린 순서대로 돌려준다.
 fn meta_texts(width: f32, view: &PluginMetaView<'_>) -> Vec<(String, egui::Rect, usize)> {
     let theme = theme();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut out = Vec::new();
     for _ in 0..2 {
-        let full = ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                ui.allocate_ui(egui::vec2(width, f32::INFINITY), |ui| {
-                    ui.set_max_width(width);
-                    plugin_detail_meta(ui, &theme, view);
-                });
+        let mut full = ctx.run_pass(egui::RawInput::default(), |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    ui.allocate_ui(egui::vec2(width, f32::INFINITY), |ui| {
+                        ui.set_max_width(width);
+                        plugin_detail_meta(ui, &theme, view);
+                    });
+                })
             });
         });
+        full.textures_delta.clear();
         out.clear();
         for c in &full.shapes {
             if let egui::Shape::Text(t) = &c.shape {
@@ -439,15 +456,18 @@ fn two_meta_lines_with_one_homepage_do_not_share_a_link_id() {
         homepage: "https://github.com/tasty-terminal/tasty",
         wrap_long: false,
     };
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut texts = Vec::new();
     for _ in 0..2 {
-        let full = ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                plugin_detail_meta(ui, &theme, &view);
-                plugin_detail_meta(ui, &theme, &view);
+        let mut full = ctx.run_pass(egui::RawInput::default(), |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    plugin_detail_meta(ui, &theme, &view);
+                    plugin_detail_meta(ui, &theme, &view);
+                })
             });
         });
+        full.textures_delta.clear();
         texts = text_rects(&full.shapes)
             .into_iter()
             .map(|(t, _)| t)
@@ -578,14 +598,17 @@ fn unknown_style_names_fall_back_to_words() {
 fn the_command_row_draws_the_styled_keycaps() {
     let theme = theme();
     let draw = |style: PluginKeycapStyle| {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut texts = Vec::new();
         for _ in 0..2 {
-            let full = ctx.run(egui::RawInput::default(), |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
-                    plugin_command_row(ui, &theme, "Open", Some("alt + k"), &style);
+            let mut full = ctx.run_pass(egui::RawInput::default(), |ctx| {
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| {
+                        plugin_command_row(ui, &theme, "Open", Some("alt + k"), &style);
+                    })
                 });
             });
+            full.textures_delta.clear();
             texts = text_rects(&full.shapes)
                 .into_iter()
                 .map(|(t, _)| t)
@@ -666,7 +689,7 @@ fn the_removing_state_keeps_the_height_function_honest() {
 fn the_removing_state_disables_both_buttons() {
     let theme = theme();
     let view = reserved_confirm("Remove x?", Some("Removing…"));
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let bar = std::cell::Cell::new(egui::Rect::NOTHING);
     let run = |events: Vec<egui::Event>| {
         let input = egui::RawInput {
@@ -678,12 +701,16 @@ fn the_removing_state_disables_both_buttons() {
             ..Default::default()
         };
         let mut clicks = PluginUninstallConfirmClicks::default();
-        drop(ctx.run(input, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                clicks = plugin_uninstall_confirm_bar(ui, &theme, &view);
-                bar.set(ui.min_rect());
+        ctx.run_pass(input, |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    clicks = plugin_uninstall_confirm_bar(ui, &theme, &view);
+                    bar.set(ui.min_rect());
+                })
             });
-        }));
+        })
+        .textures_delta
+        .clear();
         clicks
     };
     run(Vec::new());
@@ -709,14 +736,17 @@ fn the_removing_state_disables_both_buttons() {
 fn an_empty_version_draws_no_tag() {
     let theme = theme();
     let texts = |version: &'static str| {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut shapes = 0;
         for _ in 0..2 {
-            let output = ctx.run(egui::RawInput::default(), |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
-                    plugin_detail_name_row(ui, &theme, "folder", version, None);
+            let mut output = ctx.run_pass(egui::RawInput::default(), |ctx| {
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| {
+                        plugin_detail_name_row(ui, &theme, "folder", version, None);
+                    })
                 });
             });
+            output.textures_delta.clear();
             shapes = output.shapes.len();
         }
         shapes
@@ -774,18 +804,21 @@ fn the_name_draws_in_the_bold_ui_family_when_the_app_fonts_have_it() {
         (true, tasty_egui_theme::app_fonts::ui_bold_family()),
         (false, egui::FontFamily::Proportional),
     ] {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         if app_fonts {
             ctx.set_fonts(tasty_egui_theme::app_fonts::app_font_definitions("en", None).fonts);
         }
         let mut shapes = Vec::new();
         // set_fonts는 다음 프레임부터 보인다.
         for _ in 0..2 {
-            let out = ctx.run(egui::RawInput::default(), |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
-                    plugin_detail_name_row(ui, &theme, "Clipboard", "1.2.3", None);
+            let mut out = ctx.run_pass(egui::RawInput::default(), |ctx| {
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| {
+                        plugin_detail_name_row(ui, &theme, "Clipboard", "1.2.3", None);
+                    })
                 });
             });
+            out.textures_delta.clear();
             shapes = out.shapes;
         }
         let families = text_families(&shapes);

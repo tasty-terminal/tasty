@@ -222,6 +222,6 @@ fn closing_a_pass_keeps_the_node_of_the_closed_segment() {
     state.normalize_focus(&read);
     let node = FocusNode::Popup(PopupNode::Host(palette));
     state.segment_focus = Some(node);
-    state.close_input_pass(&egui::Context::default());
+    state.close_input_pass(&tasty_egui_theme::new_context());
     assert_eq!(state.closed_segment_focus, Some(node));
 }

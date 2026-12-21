@@ -170,7 +170,7 @@ fn the_host_title_and_when_wrap_inside_a_narrow_body_column() {
     let theme = tasty_themes::mocha_fallback();
     let sp = spec();
     let when = sp.when.expect("when");
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     crate::fonts::install(&ctx);
     let input = egui::RawInput {
         screen_rect: Some(egui::Rect::from_min_size(
@@ -182,13 +182,18 @@ fn the_host_title_and_when_wrap_inside_a_narrow_body_column() {
     let mut left = 0.0;
     let mut out = egui::FullOutput::default();
     for _ in 0..2 {
-        out = ctx.run(input.clone(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                ui.data_mut(|d| d.insert_temp(crate::catalog::spec::body_column_width_id(), BODY));
-                left = ui.max_rect().left();
-                crate::catalog::spec::spec(ui, &theme, sp.title, sp.when);
+        out = ctx.run_pass(input.clone(), |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    ui.data_mut(|d| {
+                        d.insert_temp(crate::catalog::spec::body_column_width_id(), BODY)
+                    });
+                    left = ui.max_rect().left();
+                    crate::catalog::spec::spec(ui, &theme, sp.title, sp.when);
+                })
             });
         });
+        out.textures_delta.clear();
     }
     let mut texts = Vec::new();
     let mut stack: Vec<egui::Shape> = out.shapes.into_iter().map(|c| c.shape).collect();
@@ -235,7 +240,7 @@ fn is_view_frame(shape: &egui::Shape) -> bool {
 /// 본문 열 폭을 `body`로 저장하고 가용 폭이 훨씬 넓은 화면에서 표본을 두 프레임 그린다.
 fn render(body: f32) -> Drawn {
     let theme = tasty_themes::mocha_fallback();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     crate::fonts::install(&ctx);
     let input = egui::RawInput {
         screen_rect: Some(egui::Rect::from_min_size(
@@ -247,13 +252,18 @@ fn render(body: f32) -> Drawn {
     let mut left = 0.0;
     let mut out = egui::FullOutput::default();
     for _ in 0..2 {
-        out = ctx.run(input.clone(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                ui.data_mut(|d| d.insert_temp(crate::catalog::spec::body_column_width_id(), body));
-                left = ui.max_rect().left();
-                super::remote_views::remote_connect_toast::draw(ui, &theme);
+        out = ctx.run_pass(input.clone(), |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    ui.data_mut(|d| {
+                        d.insert_temp(crate::catalog::spec::body_column_width_id(), body)
+                    });
+                    left = ui.max_rect().left();
+                    super::remote_views::remote_connect_toast::draw(ui, &theme);
+                })
             });
         });
+        out.textures_delta.clear();
     }
     let mut shapes = Vec::new();
     let mut stack: Vec<(egui::Shape, egui::Rect)> = out

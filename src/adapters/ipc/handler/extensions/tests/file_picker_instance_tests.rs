@@ -216,45 +216,50 @@ fn draw_two_pickers_with_key(key: egui::Key, keys: [bool; 2]) -> [&'static str; 
     };
     let read = engine.read();
     let mut results = ["none"; 2];
-    drop(egui::Context::default().run(raw, |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| {
-            for (i, payload) in payloads.iter_mut().enumerate() {
-                let area = egui::Rect::from_min_size(
-                    egui::pos2(660.0 * i as f32, 0.0),
-                    egui::vec2(640.0, 480.0),
-                );
-                ui.scope_builder(egui::UiBuilder::new().id_salt(i).max_rect(area), |ui| {
-                    let mut cx = PopupCx {
-                        id: crate::adapters::ui::popup::kinds::file_picker::FILE_PICKER_POPUP_ID,
-                        instance: iids[i],
-                        focused: keys[i],
-                        keys: crate::adapters::ui::popup::key_input::keys::PopupKeys::new(
-                            ui.ctx(),
-                            keys[i],
-                            crate::adapters::ui::popup::PopupKeyboard::Text,
-                            &crate::adapters::ui::input::edit_key::EditBindings::default(),
-                        )
-                        // 창이 키 주인에게 묶은 몫이다.
-                        .with_window_route(keys[i]),
-                        payload,
-                    };
-                    let action = crate::adapters::ui::popup::kinds::file_picker::draw_file_picker(
-                        ui,
-                        |intent| state.dispatch_intent(intent),
-                        &read,
-                        &mut cx,
-                    );
-                    results[i] = match action {
-                        crate::adapters::ui::PopupAction::None => "none",
-                        crate::adapters::ui::PopupAction::CloseBy(
-                            crate::adapters::ui::popup::PopupCloseReason::Escape,
-                        ) => "escape",
-                        _ => "closed",
-                    };
-                });
-            }
-        });
-    }));
+    tasty_egui_theme::new_context()
+        .run_pass(raw, |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    for (i, payload) in payloads.iter_mut().enumerate() {
+                        let area = egui::Rect::from_min_size(
+                            egui::pos2(660.0 * i as f32, 0.0),
+                            egui::vec2(640.0, 480.0),
+                        );
+                        ui.scope_builder(egui::UiBuilder::new().id_salt(i).max_rect(area), |ui| {
+                            let mut cx = PopupCx {
+                                id: crate::adapters::ui::popup::kinds::file_picker::FILE_PICKER_POPUP_ID,
+                                instance: iids[i],
+                                focused: keys[i],
+                                keys: crate::adapters::ui::popup::key_input::keys::PopupKeys::new(
+                                    ui.ctx(),
+                                    keys[i],
+                                    crate::adapters::ui::popup::PopupKeyboard::Text,
+                                    &crate::adapters::ui::input::edit_key::EditBindings::default(),
+                                )
+                                // 창이 키 주인에게 묶은 몫이다.
+                                .with_window_route(keys[i]),
+                                payload,
+                            };
+                            let action = crate::adapters::ui::popup::kinds::file_picker::draw_file_picker(
+                                ui,
+                                |intent| state.dispatch_intent(intent),
+                                &read,
+                                &mut cx,
+                            );
+                            results[i] = match action {
+                                crate::adapters::ui::PopupAction::None => "none",
+                                crate::adapters::ui::PopupAction::CloseBy(
+                                    crate::adapters::ui::popup::PopupCloseReason::Escape,
+                                ) => "escape",
+                                _ => "closed",
+                            };
+                        });
+                    }
+                })
+            });
+        })
+        .textures_delta
+        .clear();
     results
 }
 

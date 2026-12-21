@@ -283,7 +283,7 @@ tasty screenshot --window $S --path /tmp/settings-filtered.png
 
 ### 편집 키 조합 재현
 
-`debug.inject_egui_key` 는 egui-winit 0.31.1 `State::on_keyboard_input` 의 변환을 따른다. 실제 키가 만들지 않는 모양은 넣지 않는다.
+`debug.inject_egui_key` 는 egui-winit `State::on_keyboard_input` 의 변환과 그 뒤 `crates/tasty-key-match/src/egui_events.rs` 의 정리를 따른다. 실제 키가 만들지 않는 모양은 넣지 않는다.
 
 - 눌림이고 유지 수식 키에 `command` 가 있을 때 `C`·`X`·`V` 는 각각 `Copy`·`Cut`·`Paste` 하나가 되고, 같은 눌림의 `Key` 이벤트는 넣지 않는다. egui `TextEdit` 은 복사·잘라내기·붙여넣기를 이 세 이벤트로만 하므로 `Key{C, command}` 를 넣어도 복사되지 않는다. Windows 에서는 egui-winit 과 같이 `Shift+Delete`·`Ctrl+Insert`·`Shift+Insert` 도 바꾼다.
 - `Paste` 의 글자는 그 창의 egui-winit 클립보드(`State::clipboard_text`)에서 읽는다. 실제 붙여넣기 키가 읽는 것과 같은 인스턴스다(macOS·Windows·X11 은 arboard). `\r\n` 은 `\n` 으로 바꾸고, 비어 있거나 읽지 못하면 아무것도 넣지 않고 `pushed:"none"` 이다. 클립보드 글자는 응답에 싣지 않는다 — 값은 화면 캡처와 OS 클립보드 도구로 확인한다.

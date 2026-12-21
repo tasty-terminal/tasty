@@ -39,7 +39,7 @@ struct Harness {
 }
 
 fn field_id(field: Field) -> egui::Id {
-    egui::Id::new(("padding_press", field as u8))
+    egui::Id::unique(("padding_press", field as u8))
 }
 
 impl Harness {
@@ -50,7 +50,7 @@ impl Harness {
     /// UI 배율 `zoom`의 Mocha 테마로 그린다.
     fn zoomed(zoom: f32) -> Self {
         Self {
-            ctx: egui::Context::default(),
+            ctx: tasty_egui_theme::new_context(),
             theme: Theme::with_colors_and_zoom(tasty_themes::mocha_fallback_colors(), false, zoom),
             bufs: std::array::from_fn(|_| VALUE.to_owned()),
         }
@@ -59,32 +59,35 @@ impl Harness {
     fn frame(&mut self, focus: Option<Field>, events: Vec<Event>) -> Frame {
         let theme = &self.theme;
         let mut frame = Frame::default();
-        let out = self.ctx.run(
+        let mut out = self.ctx.run_pass(
             RawInput {
                 screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1200.0, 300.0))),
                 events,
                 ..Default::default()
             },
             |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
-                    ui.horizontal(|ui| {
-                        for (field, buf) in FIELDS.iter().zip(self.bufs.iter_mut()) {
-                            let resp = Input::new()
-                                .id(field_id(*field))
-                                .text_covers_padding(*field == Field::Covers)
-                                .width(200.0)
-                                .show(ui, theme, buf);
-                            if focus == Some(*field) {
-                                resp.request_focus();
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| {
+                        ui.horizontal(|ui| {
+                            for (field, buf) in FIELDS.iter().zip(self.bufs.iter_mut()) {
+                                let resp = Input::new()
+                                    .id(field_id(*field))
+                                    .text_covers_padding(*field == Field::Covers)
+                                    .width(200.0)
+                                    .show(ui, theme, buf);
+                                if focus == Some(*field) {
+                                    resp.request_focus();
+                                }
+                                frame
+                                    .boxes
+                                    .push((*field, resp.rect, resp.id, resp.lost_focus()));
                             }
-                            frame
-                                .boxes
-                                .push((*field, resp.rect, resp.id, resp.lost_focus()));
-                        }
-                    });
+                        });
+                    })
                 });
             },
         );
+        out.textures_delta.clear();
         frame.shapes = out.shapes;
         frame
     }
@@ -97,7 +100,7 @@ impl Harness {
     fn range(&self, field: Field) -> Option<(usize, usize)> {
         TextEditState::load(&self.ctx, field_id(field))
             .and_then(|s| s.cursor.char_range())
-            .map(|r| (r.primary.index, r.secondary.index))
+            .map(|r| (r.primary.index.0, r.secondary.index.0))
     }
 
     /// 칸에 포커스를 주고 커서를 3에 둔다(Claude 탐침과 같은 시작).

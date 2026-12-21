@@ -916,7 +916,12 @@ mod tests {
                 ..Default::default()
             };
             let ctx = self.h.ctx.clone();
-            let output = ctx.run(input, |_| {}).platform_output;
+            let output = {
+                let mut output = ctx.run_pass(input, |_| {});
+                output.textures_delta.clear();
+                output
+            }
+            .platform_output;
             // 이 창에는 복사할 선택이 없어 패스 출력에 남길 것이 없다.
             let _ = self.edits.after_pass(output, &ctx);
             if self.edits.needs_rejudge() {

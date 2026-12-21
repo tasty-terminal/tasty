@@ -13,28 +13,32 @@ fn render(
     state: WebviewPageState<'static>,
     hint: Option<&'static str>,
 ) -> WebviewPageTileOutput {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut out = None;
     for _ in 0..2 {
-        let _out = ctx.run(
+        ctx.run_pass(
             RawInput {
                 screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(800.0, 600.0))),
                 ..Default::default()
             },
             |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
-                    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(region));
-                    out = Some(webview_page_tile(
-                        &mut child,
-                        theme,
-                        theme.bg_panel().to_egui(),
-                        region,
-                        state,
-                        hint,
-                    ));
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| {
+                        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(region));
+                        out = Some(webview_page_tile(
+                            &mut child,
+                            theme,
+                            theme.bg_panel().to_egui(),
+                            region,
+                            state,
+                            hint,
+                        ));
+                    })
                 });
             },
-        );
+        )
+        .textures_delta
+        .clear();
     }
     out.expect("tile was drawn")
 }

@@ -66,7 +66,7 @@ impl Harness {
             })
             .collect();
         Self {
-            ctx: egui::Context::default(),
+            ctx: tasty_egui_theme::new_context(),
             panel,
             view,
             focused: false,
@@ -102,24 +102,27 @@ impl Harness {
         };
         let mirror = self.view.mirror_ws_id;
         let (panel, view, action) = (&self.panel, &mut self.view, &mut self.action);
-        let out = self.ctx.run(raw, |ctx| {
-            egui::CentralPanel::default()
-                .frame(egui::Frame::NONE)
-                .show(ctx, |ui| {
-                    *action = super::draw_explorer(
-                        ui,
-                        panel,
-                        view,
-                        &font,
-                        "virtual",
-                        &[],
-                        &HashSet::new(),
-                        &[],
-                        mirror,
-                        &input,
-                    );
-                });
+        let mut out = self.ctx.run_pass(raw, |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default()
+                    .frame(egui::Frame::NONE)
+                    .show(root_ui, |ui| {
+                        *action = super::draw_explorer(
+                            ui,
+                            panel,
+                            view,
+                            &font,
+                            "virtual",
+                            &[],
+                            &HashSet::new(),
+                            &[],
+                            mirror,
+                            &input,
+                        );
+                    })
+            });
         });
+        out.textures_delta.clear();
         self.fills = out
             .shapes
             .iter()
@@ -361,6 +364,8 @@ fn wheel(at: Pos2, points: f32) -> Vec<Event> {
             unit: egui::MouseWheelUnit::Point,
             delta: egui::vec2(0.0, -points),
             modifiers: Modifiers::default(),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
         },
     ]
 }

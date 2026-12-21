@@ -229,7 +229,7 @@ fn pending_spinner(ui: &mut egui::Ui, theme: &Theme, field: egui::Rect, tooltip:
     ui.ctx().request_repaint();
     let resp = ui.interact(
         rect,
-        ui.id().with("explorer_name_pending"),
+        ui.scope_id().with("explorer_name_pending"),
         egui::Sense::hover(),
     );
     if tooltip_hover_delay_elapsed(ui.ctx(), theme, resp.id, resp.hovered()) {
@@ -320,7 +320,7 @@ pub fn explorer_name_error(ui: &egui::Ui, theme: &Theme, field: egui::Rect, text
     let rect = egui::Rect::from_min_size(min, size);
     let painter = ui.ctx().layer_painter(egui::LayerId::new(
         egui::Order::Foreground,
-        ui.id().with("explorer_name_error"),
+        ui.scope_id().with("explorer_name_error"),
     ));
     let radius = theme.corner_radius.value();
     painter.add(theme.shadow_popover().to_egui().as_shape(rect, radius));

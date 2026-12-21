@@ -5,8 +5,8 @@
 use tasty_type_geometry::length::{LogicalPx, PhysicalPx};
 
 pub(crate) const MAGIC: [u8; 4] = *b"TMSH";
-pub(crate) const WIRE_VERSION: u16 = 1;
-// Version 1 stores native-endian POD vertices and indices behind little-endian counts.
+pub(crate) const WIRE_VERSION: u16 = 2;
+// Version 2 stores native-endian POD vertices and indices behind little-endian counts.
 const STRIDE: usize = 20;
 #[cfg(feature = "egui-mesh")]
 const _: () = {

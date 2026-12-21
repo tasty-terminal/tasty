@@ -6,7 +6,7 @@ license = "MIT"
 description = "Theme ↔ egui adapter helpers (Visuals/Style apply, hint_text wrapper)"
 
 [dependencies]
-egui = "0.31"
+egui = { version = "0.37", features = ["default_fonts", "monochrome_emoji_fonts"] }
 tasty-design-tokens = { path = "../tasty-design-tokens" }
 tasty-font-assets = { path = "../tasty-font-assets" }
 tasty-i18n = { path = "../tasty-i18n" }

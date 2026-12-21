@@ -9,7 +9,7 @@ use tasty_type_geometry::length::LogicalPx;
 
 /// 지금 그리는 셀이 선택 행인지 기록하는 egui 임시 데이터 키.
 fn selected_row_id() -> egui::Id {
-    egui::Id::new("tasty_ui_widgets::table::selected_row")
+    egui::Id::unique("tasty_ui_widgets::table::selected_row")
 }
 
 /// 지금 그리는 셀이 선택 행 안인지. 글자색을 명시하는 셀은 표의 기본 글자색을 받지 못하므로 이 값을 읽는다.
@@ -20,7 +20,7 @@ pub fn in_selected_table_row(ui: &egui::Ui) -> bool {
 }
 
 fn hovered_row_id() -> egui::Id {
-    egui::Id::new("tasty_ui_widgets::table::hovered_row")
+    egui::Id::unique("tasty_ui_widgets::table::hovered_row")
 }
 
 /// 지금 그리는 셀이 hover 띠가 있는 행 안인지. hover 칸의 글자를 고르는 셀이 읽는다.
@@ -141,8 +141,8 @@ impl<'a, K> Table<'a, K> {
     }
 
     /// 여러 표가 함께 있을 때 각 표의 위젯·스크롤 ID를 구분한다. 미지정이면 부모 ID를 사용한다.
-    pub fn id_salt(mut self, salt: impl std::hash::Hash) -> Self {
-        self.id_salt = Some(egui::Id::new(salt));
+    pub fn id_salt(mut self, salt: impl std::hash::Hash + std::fmt::Debug) -> Self {
+        self.id_salt = Some(egui::Id::unique(salt));
         self
     }
 
@@ -285,7 +285,7 @@ impl<'a, K> Table<'a, K> {
             // egui_extras 는 hover 행을 앞 프레임의 응답으로 정하고 그 값을 밖에 내주지 않는다.
             // 같은 방식으로 앞 프레임의 hover 행을 따로 기억해 그 행의 글자색을 정한다.
             let ctx = ui.ctx().clone();
-            let hover_id = ui.id().with("tasty_table_hovered_row");
+            let hover_id = ui.scope_id().with("tasty_table_hovered_row");
             let prev_hovered: Option<usize> = ctx.data(|d| d.get_temp(hover_id));
             let mut now_hovered: Option<usize> = None;
             // 셀 배경 API 대신 헤더 배경을 직접 그린다.
@@ -301,7 +301,7 @@ impl<'a, K> Table<'a, K> {
                 .striped(striped)
                 .resizable(false)
                 // 행·텍스트 선택을 드래그 스크롤로 오인하지 않도록 패닝을 끈다.
-                .drag_to_scroll(false)
+                .drag_to_scroll(egui::scroll_area::DragScroll::Never)
                 .cell_layout(egui::Layout::left_to_right(egui::Align::Center));
             if selectable {
                 builder = builder.sense(egui::Sense::click());
@@ -403,7 +403,9 @@ impl<'a, K> Table<'a, K> {
                 }
             }));
             ctx.data_mut(|d| match now_hovered {
-                Some(i) => d.insert_temp(hover_id, i),
+                Some(i) => {
+                    d.insert_temp(hover_id, i);
+                }
                 None => {
                     d.remove_temp::<usize>(hover_id);
                 }
@@ -447,7 +449,7 @@ impl<'a, K> Table<'a, K> {
                     egui::ScrollArea::horizontal()
                         .auto_shrink([false, true])
                         // 세로와 마찬가지로 가로 드래그 패닝도 끈다.
-                        .drag_to_scroll(false)
+                        .scroll_source(tasty_egui_theme::NO_DRAG_SCROLL)
                         .show(ui, |ui| {
                             ui.set_min_width(total_w.value());
                             let band = total_w.max(LogicalPx(ui.available_width()));

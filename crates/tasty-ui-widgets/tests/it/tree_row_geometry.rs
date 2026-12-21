@@ -33,35 +33,38 @@ struct Drawn {
 
 /// 펼칠 수 있는 선택 행을 두 번 그리고(첫 프레임은 글자 배치가 비어 있을 수 있다) 마지막 프레임에서 잰다.
 fn drawn(th: &Theme, depth: u16) -> Drawn {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut shapes = Vec::new();
     let paint_icon = |ui: &mut egui::Ui, rect: Rect, _: Color32| {
         ui.painter().rect_filled(rect, 0.0, ICON_MARK);
     };
     for _ in 0..2 {
-        let out = ctx.run(
+        let mut out = ctx.run_pass(
             RawInput {
                 screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(400.0, 200.0))),
                 ..Default::default()
             },
             |c| {
-                egui::CentralPanel::default()
-                    .frame(egui::Frame::NONE)
-                    .show(c, |ui| {
-                        tree_row(
-                            ui,
-                            th,
-                            depth,
-                            true,
-                            false,
-                            Some(&paint_icon),
-                            LABEL,
-                            Some(META),
-                            true,
-                        );
-                    });
+                c.root_ui(|root_ui| {
+                    egui::CentralPanel::default()
+                        .frame(egui::Frame::NONE)
+                        .show(root_ui, |ui| {
+                            tree_row(
+                                ui,
+                                th,
+                                depth,
+                                true,
+                                false,
+                                Some(&paint_icon),
+                                LABEL,
+                                Some(META),
+                                true,
+                            );
+                        })
+                });
             },
         );
+        out.textures_delta.clear();
         shapes.clear();
         for s in out.shapes {
             flatten(s.clip_rect, s.shape, &mut shapes);

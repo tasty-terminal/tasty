@@ -28,8 +28,10 @@ fn run(repeat: bool) -> MenuPress {
 
 /// 글꼴이 준비된 문맥.
 fn context() -> egui::Context {
-    let ctx = egui::Context::default();
-    drop(ctx.run(egui::RawInput::default(), |_| {}));
+    let ctx = tasty_egui_theme::new_context();
+    ctx.run_pass(egui::RawInput::default(), |_| {})
+        .textures_delta
+        .clear();
     ctx
 }
 
@@ -44,24 +46,27 @@ fn frame(
 ) -> (Option<usize>, Vec<egui::epaint::ClippedShape>) {
     let th = theme();
     let mut chosen = None;
-    let out = ctx.run(
+    let mut out = ctx.run_pass(
         egui::RawInput {
             events,
             screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
             ..Default::default()
         },
         |ctx| {
-            egui::CentralPanel::default()
-                .frame(egui::Frame::NONE)
-                .show(ctx, |ui| {
-                    let room = MenuRoom {
-                        rect: ctx.screen_rect(),
-                        clip: ctx.screen_rect(),
-                    };
-                    chosen = body.show(ui, &th, room, mark, presses);
-                });
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default()
+                    .frame(egui::Frame::NONE)
+                    .show(root_ui, |ui| {
+                        let room = MenuRoom {
+                            rect: ctx.viewport_rect(),
+                            clip: ctx.viewport_rect(),
+                        };
+                        chosen = body.show(ui, &th, room, mark, presses);
+                    })
+            });
         },
     );
+    out.textures_delta.clear();
     let chosen = chosen.map(|path| {
         assert_eq!(path.len(), 1, "a row of the first box");
         path[0]
@@ -178,13 +183,15 @@ fn a_moved_pointer_takes_the_mark_and_no_row_is_tinted_on_hover() {
     let body = MenuBody::tools(&th, &items);
     let at = |row: f32| egui::pos2(30.0, th.menu_item_height().value() * (row + 0.5));
     let moved = |pos| vec![egui::Event::PointerMoved(pos)];
-    drop(ctx.run(
+    ctx.run_pass(
         egui::RawInput {
             events: moved(at(1.0)),
             ..Default::default()
         },
         |_| {},
-    ));
+    )
+    .textures_delta
+    .clear();
     let mut mark = MenuMark::new(&ctx);
     for _ in 0..3 {
         let (_, shapes) = frame(&ctx, &body, &mut mark, ROOM, Vec::new(), &[]);
@@ -229,7 +236,7 @@ fn the_width_is_the_widest_row_between_the_menus_limits() {
         make(&th, items).size(&ctx, &th, ROOM).x + border
     };
     let middle = "Remote connections… extra";
-    let label = ctx.fonts(|f| {
+    let label = ctx.fonts_mut(|f| {
         f.layout_no_wrap(
             middle.to_owned(),
             egui::FontId::proportional(th.font_size_body.value()),
@@ -294,7 +301,7 @@ fn a_long_label_ellipsizes_in_the_tools_menu_and_wraps_in_a_context_menu() {
 fn a_menu_taller_than_the_room_is_cut_to_it_and_scrolls_to_the_marked_row() {
     const BAR: f32 = 10.0;
     let (ctx, th) = (context(), theme());
-    ctx.style_mut(|s| {
+    ctx.global_style_mut(|s| {
         s.spacing.scroll.floating = false;
         s.spacing.scroll.bar_width = BAR;
         s.spacing.scroll.bar_inner_margin = 0.0;
@@ -338,7 +345,7 @@ fn a_menu_taller_than_the_room_is_cut_to_it_and_scrolls_to_the_marked_row() {
 #[test]
 fn a_run_press_shows_a_hidden_marked_row_before_running_it() {
     let (ctx, th) = (context(), theme());
-    ctx.style_mut(|s| s.scroll_animation = egui::style::ScrollAnimation::none());
+    ctx.global_style_mut(|s| s.scroll_animation = egui::style::ScrollAnimation::none());
     let items: Vec<_> = (0..20).map(|_| MenuBodyItem::row("row", true)).collect();
     let body = MenuBody::context(&th, &items);
     let size = egui::vec2(200.0, 120.0);
@@ -391,7 +398,7 @@ fn named(names: &[&'static str]) -> Vec<MenuBodyItem<'static>> {
         .iter()
         .map(|name| {
             MenuBodyItem::Row(MenuBodyRow {
-                id: Some(egui::Id::new(name)),
+                id: Some(egui::Id::unique(name)),
                 label: name,
                 keys: Vec::new(),
                 icon: None,
@@ -464,7 +471,7 @@ fn the_height_is_the_rows_and_separators_inside_the_ring() {
 #[test]
 fn a_list_with_separators_scrolls_to_the_marked_row_and_takes_a_click_below_them() {
     let (ctx, th) = (context(), theme());
-    ctx.style_mut(|s| s.scroll_animation = egui::style::ScrollAnimation::none());
+    ctx.global_style_mut(|s| s.scroll_animation = egui::style::ScrollAnimation::none());
     let mut items = Vec::new();
     for i in 0..18 {
         if i > 0 && i % 6 == 0 {
@@ -516,7 +523,7 @@ fn a_list_with_separators_scrolls_to_the_marked_row_and_takes_a_click_below_them
 #[test]
 fn a_step_that_keeps_the_mark_keeps_the_scroll() {
     let (ctx, th) = (context(), theme());
-    ctx.style_mut(|s| s.scroll_animation = egui::style::ScrollAnimation::none());
+    ctx.global_style_mut(|s| s.scroll_animation = egui::style::ScrollAnimation::none());
     let items: Vec<_> = (0..20).map(|i| MenuBodyItem::row("row", i == 0)).collect();
     let body = MenuBody::context(&th, &items);
     let size = egui::vec2(200.0, 120.0);
@@ -535,6 +542,8 @@ fn a_step_that_keeps_the_mark_keeps_the_scroll() {
         unit: egui::MouseWheelUnit::Point,
         delta: egui::vec2(0.0, -200.0),
         modifiers: egui::Modifiers::NONE,
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Unknown,
     };
     show(vec![wheel], &[]);
     for _ in 0..60 {

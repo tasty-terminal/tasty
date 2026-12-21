@@ -35,7 +35,7 @@ fn only_the_composited_popups_are_decoded_before_the_pass() {
         .mount_plugin_for_test(UNPLACED, super::PopupScope::Surface(999));
     mgr.insert_popup_instance_for_test(UNPLACED, unplaced);
     let engine = session.borrow_mut();
-    let ctx = Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut decoded_per_frame = Vec::new();
     for _ in 0..3 {
         let decode = bodies_to_decode(
@@ -75,7 +75,7 @@ fn only_the_composited_popups_are_decoded_before_the_pass() {
 /// 다시 그리기 요청마다 그 지연(`RequestRepaintInfo::delay`)을 모으는 egui 문맥.
 type Delays = std::sync::Arc<std::sync::Mutex<Vec<std::time::Duration>>>;
 fn counting_ctx() -> (Context, Delays) {
-    let ctx = Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let delays = Delays::default();
     let seen = delays.clone();
     ctx.set_request_repaint_callback(move |info| {
@@ -108,7 +108,7 @@ fn a_popup_that_gets_a_region_without_a_body_asks_for_the_next_frame() {
         },
     );
     let engine = session.borrow_mut();
-    let draw = Context::default();
+    let draw = tasty_egui_theme::new_context();
     let mut requests = Vec::new();
     for _ in 0..2 {
         let decoded = bodies_to_decode(

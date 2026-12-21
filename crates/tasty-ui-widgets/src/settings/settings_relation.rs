@@ -41,7 +41,7 @@ pub fn elided_line(
         egui::TextFormat::simple(font, color),
     );
     job.wrap = egui::text::TextWrapping::truncate_at_width(max_width.max(0.0));
-    ui.fonts(|f| f.layout_job(job))
+    ui.fonts_mut(|f| f.layout_job(job))
 }
 
 /// `rect`(아이콘 정사각형)에 표지를 그리고 그 자리에 hover 도움말 `tooltip` 을 단다. `active` 는 선택된
@@ -99,7 +99,7 @@ pub fn save_blocked_notice(
         tasty_icons::ALERT_CIRCLE
             .image(icon, theme.accent_danger().to_egui())
             .paint_at(ui, rect);
-        let galley = ui.fonts(|f| f.layout_job(notice_job(theme, notice, text_w)));
+        let galley = ui.fonts_mut(|f| f.layout_job(notice_job(theme, notice, text_w)));
         let (rect, _) = ui.allocate_exact_size(galley.size(), egui::Sense::hover());
         ui.painter()
             .galley(rect.min, galley, theme.text_primary().to_egui());

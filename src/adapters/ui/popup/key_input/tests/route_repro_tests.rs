@@ -76,7 +76,7 @@ pub(super) fn plugin_frame(
     };
     // egui_bridge 처럼 그리기 전에 결속 범위를 다시 만든다.
     crate::plugin_bridge::popup_scope::sync_plugin_popup_scopes(state, mgr.popup_instances());
-    drop(ctx.run(input, |ctx| {
+    ctx.run_pass(input, |ctx| {
         draw_plugin_popups(
             ctx,
             state,
@@ -84,7 +84,9 @@ pub(super) fn plugin_frame(
             Some(crate::app::plugins::plugin_display::PluginDisplay::new(mgr)),
             Some(&layout()),
         );
-    }));
+    })
+    .textures_delta
+    .clear();
 }
 
 fn press(pos: Pos2) -> Event {
@@ -113,7 +115,7 @@ fn a_press_on_the_left_surface_does_not_close_a_popup_scoped_to_the_right() {
     let (mut state, mut session) = scene(super::PANE_L);
     let engine = session.borrow_mut();
     let mgr = manager_with_r_popup(&mut state);
-    let ctx = Context::default();
+    let ctx = tasty_egui_theme::new_context();
 
     plugin_frame(&ctx, &mut state, &engine.read(), &mgr, Vec::new());
     let placed = state
@@ -151,7 +153,7 @@ fn the_first_press_into_the_right_scope_does_not_close_its_plugin_popup() {
     let engine = session.borrow_mut();
     let mut mgr = manager_with_r_popup(&mut state);
     open_host_popup(&mut state, SURFACE_L, true);
-    let ctx = Context::default();
+    let ctx = tasty_egui_theme::new_context();
     plugin_frame(&ctx, &mut state, &engine.read(), &mgr, Vec::new());
     let placed = state.popup_paint.plugin.boxes[0].rect;
     let r = super::surface_rect_r();
@@ -237,7 +239,7 @@ fn host_frame(
         ..Default::default()
     };
     let mut result = None;
-    drop(ctx.run(input, |ctx| {
+    ctx.run_pass(input, |ctx| {
         let press =
             crate::adapters::ui::popup::frame::frame_press(ctx, state, engine, Some(&layout()));
         let mut popups =
@@ -251,7 +253,9 @@ fn host_frame(
             press.as_ref(),
         ));
         state.popups = popups;
-    }));
+    })
+    .textures_delta
+    .clear();
     state.close_input_pass(ctx);
     let result: crate::adapters::ui::popup::PopupDrawResult = result.unwrap();
     // 메인 창처럼 다음 누름의 포인터 대상은 이 프레임에 배치한 팝업 노드다(`frame::draw_popup_layer`).
@@ -268,7 +272,7 @@ fn a_second_press_in_the_covered_scope_closes_the_popup_that_took_focus() {
     let (mut state, mut session) = scene(super::PANE_L);
     let engine = session.borrow_mut();
     let iid = open_host_popup(&mut state, SURFACE_R, false);
-    let ctx = Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let r = super::surface_rect_r();
     let outside = egui::pos2(r.center().x, r.max.y - 4.0);
     host_frame(
@@ -303,7 +307,7 @@ fn keys_reach_the_focused_left_surface_while_a_right_picker_is_open() {
         state.popups.register_def(def, 1.0);
     }
     let mgr = manager_with_r_popup(&mut state);
-    let ctx = Context::default();
+    let ctx = tasty_egui_theme::new_context();
     plugin_frame(&ctx, &mut state, &engine.read(), &mgr, Vec::new());
     assert!(state.plugin_popup_open, "R 팝업이 보이는 상태여야 한다");
 
@@ -344,9 +348,11 @@ fn keys_reach_the_focused_left_surface_while_a_right_picker_is_open() {
         screen_rect: Some(screen()),
         ..Default::default()
     };
-    drop(ctx.run(raw, |ctx| {
+    ctx.run_pass(raw, |ctx| {
         draw_popup_layer(ctx, &mut state, &engine.read(), &layout());
-    }));
+    })
+    .textures_delta
+    .clear();
     plugin_frame(&ctx, &mut state, &engine.read(), &mgr, Vec::new());
     assert_eq!(state.focused_surface_id(&engine.read()), Some(SURFACE_L));
 
@@ -395,10 +401,10 @@ pub(super) fn window_frame_with_find(
     let mut out = tasty_ui_widgets::ExplorerFindEvents::default();
     let mut field = None;
     crate::plugin_bridge::popup_scope::sync_plugin_popup_scopes(state, mgr.popup_instances());
-    drop(ctx.run(input, |ctx| {
+    ctx.run_pass(input, |ctx| {
         let take = state.surfaces_take_keys();
         crate::adapters::ui::popup::key_input::body_keys::with_body_keys(ctx, take, || {
-            egui::Area::new(egui::Id::new("explorer_find_focus_node_test"))
+            egui::Area::new(egui::Id::unique("explorer_find_focus_node_test"))
                 .fixed_pos(surface_rect_l().min)
                 .show(ctx, |ui| {
                     ui.set_width(300.0);
@@ -430,7 +436,9 @@ pub(super) fn window_frame_with_find(
             Some(crate::app::plugins::plugin_display::PluginDisplay::new(mgr)),
             Some(&layout()),
         );
-    }));
+    })
+    .textures_delta
+    .clear();
     state.close_input_pass(ctx);
     (out, field)
 }
@@ -459,7 +467,7 @@ fn a_press_on_the_left_field_moves_the_focus_node_and_the_next_letter_goes_there
             true,
         )
         .unwrap();
-    let ctx = Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut query = String::new();
     // 처음 여는 찾기 바처럼 입력란에 egui 키 포커스를 준다.
     let (_, field) = window_frame_with_find(
@@ -568,7 +576,7 @@ fn the_first_press_into_a_scope_with_only_a_plugin_popup_focuses_it() {
     let (mut state, mut session) = scene(super::PANE_L);
     let engine = session.borrow_mut();
     let mut mgr = manager_with_r_popup(&mut state);
-    let ctx = Context::default();
+    let ctx = tasty_egui_theme::new_context();
     plugin_frame(&ctx, &mut state, &engine.read(), &mgr, Vec::new());
     let placed = state.popup_paint.plugin.boxes[0].rect;
     let r = super::surface_rect_r();
@@ -619,7 +627,7 @@ fn a_covering_passive_popup_is_the_focus_node() {
     let (mut state, mut session) = scene(super::PANE_L);
     let engine = session.borrow_mut();
     let iid = open_host_popup(&mut state, SURFACE_L, false);
-    let ctx = Context::default();
+    let ctx = tasty_egui_theme::new_context();
     host_frame(&ctx, &mut state, &engine.read(), Vec::new());
     assert_eq!(
         state.popups.focus(),
@@ -665,14 +673,16 @@ fn a_press_on_the_surface_under_its_own_popup_takes_the_focus_from_the_popup() {
             true,
         )
         .unwrap();
-    let ctx = Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let raw = egui::RawInput {
         screen_rect: Some(screen()),
         ..Default::default()
     };
-    drop(ctx.run(raw, |ctx| {
+    ctx.run_pass(raw, |ctx| {
         draw_popup_layer(ctx, &mut state, &engine.read(), &layout());
-    }));
+    })
+    .textures_delta
+    .clear();
     assert_eq!(
         state.focus_node(&engine.read()),
         FocusNode::Popup(PopupNode::Host(search))

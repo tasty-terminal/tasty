@@ -186,7 +186,7 @@ fn remote_volumes_come_from_the_listing_or_its_parent() {
 fn hover_expansion_uses_the_theme_delay_and_resets_when_leaving() {
     let theme = Theme::with_colors_and_zoom(tasty_themes::mocha_fallback_colors(), false, 1.0);
     let delay = theme.explorer_drag_expand_delay().to_duration();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut view = ExplorerView::default();
     let dir = p("/hover-folder");
     expand_after_hover(

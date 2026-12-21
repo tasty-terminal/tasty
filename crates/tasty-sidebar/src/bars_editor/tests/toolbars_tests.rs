@@ -45,18 +45,21 @@ fn pass(
         lang: "en",
         frame,
     };
-    let out = ctx.run(
+    let mut out = ctx.run_pass(
         egui::RawInput {
             screen_rect: Some(SCREEN),
             events,
             ..Default::default()
         },
         |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                actions = draw_toolbars_pane(ui, &th, &props, state);
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    actions = draw_toolbars_pane(ui, &th, &props, state);
+                })
             });
         },
     );
+    out.textures_delta.clear();
     (actions, out)
 }
 
@@ -116,7 +119,7 @@ fn add_item_refuses_an_item_already_in_this_toolbar() {
 #[test]
 fn enter_in_add_item_adds_the_first_free_item() {
     let view = ToolbarsView::from_settings(&BarsSettings::default());
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut state = ToolbarsPaneState {
         menu: Some(None),
         ..Default::default()
@@ -166,7 +169,7 @@ enum Opened {
 /// 바로 Tab을 넣는 대조다.
 fn tab_around_add_item(opened: Opened, shift: bool) -> (egui::Id, Option<egui::Id>) {
     let view = ToolbarsView::from_settings(&BarsSettings::default());
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut state = ToolbarsPaneState {
         focus_add: true,
         ..Default::default()
@@ -259,7 +262,7 @@ fn tab_after_the_add_item_menu_moves_from_its_button() {
 #[test]
 fn a_pinned_frame_leaves_the_toolbars_state_alone() {
     let view = ToolbarsView::from_settings(&with_top_toolbar());
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut state = ToolbarsPaneState {
         toolbar: Some(1),
         menu: Some(Some(2)),
@@ -286,20 +289,24 @@ fn a_pinned_frame_leaves_the_toolbars_state_alone() {
 #[test]
 fn the_preview_takes_its_bars_shape() {
     let th = theme();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let names = Names::new(&copy);
     let labels = names.labels();
     let ids = ["tools".to_string(), "settings".to_string()];
     let items = crate::toolbar_item_specs(&ids, WorkAreaSide::Right, 0, &labels);
     let mut sizes = Vec::new();
-    drop(ctx.run(egui::RawInput::default(), |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| {
-            sizes.push(preview_size(ui, &th, BarEdge::Left, "narrow", &items));
-            sizes.push(preview_size(ui, &th, BarEdge::Right, "wide", &items));
-            sizes.push(preview_size(ui, &th, BarEdge::Top, "", &items));
-            sizes.push(preview_size(ui, &th, BarEdge::Bottom, "", &[]));
+    ctx.run_pass(egui::RawInput::default(), |ctx| {
+        ctx.root_ui(|root_ui| {
+            egui::CentralPanel::default().show(root_ui, |ui| {
+                sizes.push(preview_size(ui, &th, BarEdge::Left, "narrow", &items));
+                sizes.push(preview_size(ui, &th, BarEdge::Right, "wide", &items));
+                sizes.push(preview_size(ui, &th, BarEdge::Top, "", &items));
+                sizes.push(preview_size(ui, &th, BarEdge::Bottom, "", &[]));
+            })
         });
-    }));
+    })
+    .textures_delta
+    .clear();
     let length = crate::widgets::toolbar::spec_length(&th, &items).value();
     assert_eq!(
         sizes[0],
@@ -324,7 +331,7 @@ fn the_preview_takes_its_bars_shape() {
 #[test]
 fn the_preview_takes_no_pointer() {
     let view = ToolbarsView::from_settings(&BarsSettings::default());
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut state = ToolbarsPaneState::default();
     // 미리보기 층의 모양만 센다. 창 바탕은 hover에 스크롤 막대를 그리므로 세지 않는다.
     let shapes = |out: &egui::FullOutput, preview: egui::Rect| {
@@ -409,7 +416,7 @@ fn an_unknown_id_row_shows_the_id_and_its_tooltip() {
         1,
         vec!["tools".into(), "git-helper/git".into(), long.into()],
     );
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut state = ToolbarsPaneState::default();
     let frame = || ToolbarsFrame {
         toolbar: Some(1),
@@ -443,7 +450,7 @@ fn an_unknown_id_row_shows_the_id_and_its_tooltip() {
 fn the_preview_shows_an_unknown_items_id_on_hover() {
     let mut view = ToolbarsView::from_settings(&with_top_toolbar());
     view.items.insert(2, vec!["git-helper/git".into()]);
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut state = ToolbarsPaneState {
         toolbar: Some(2),
         ..Default::default()
@@ -476,7 +483,8 @@ fn the_preview_shows_an_unknown_items_id_on_hover() {
             ToolbarsFrame::default(),
             vec![egui::Event::PointerMoved(at)],
         );
-        for _ in 0..3 {
+        // 포인터가 멈춘 뒤 egui 툴팁 대기(0.5초)가 지날 만큼 그린다. 시각을 주지 않은 패스는 1/60초씩 간다.
+        for _ in 0..40 {
             let (_, out) = pass(&ctx, &view, &mut state, ToolbarsFrame::default(), vec![]);
             // 행에도 id가 한 번 적힌다. 툴팁이 서면 둘이다.
             let ids = texts(&out)

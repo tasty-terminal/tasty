@@ -75,7 +75,7 @@ pub(super) fn entry_row(
     job.wrap = egui::text::TextWrapping::truncate_at_width(
         (name_right - name_left).max(LogicalPx(0.0)).value(),
     );
-    let galley = ui.fonts(|f| f.layout_job(job));
+    let galley = ui.fonts_mut(|f| f.layout_job(job));
     ui.painter().galley(
         egui::pos2(name_left.value(), rect.center().y - galley.size().y * 0.5),
         galley,

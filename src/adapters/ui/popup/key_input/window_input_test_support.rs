@@ -92,7 +92,11 @@ impl InputPassHost<RequestContext> for HarnessPass<'_> {
         state: &mut RequestContext,
         mut ui: impl FnMut(&egui::Context, &mut RequestContext),
     ) -> egui::FullOutput {
-        self.ctx.run(raw_input, |ctx| ui(ctx, state))
+        {
+            let mut output = self.ctx.run_pass(raw_input, |ctx| ui(ctx, state));
+            output.textures_delta.clear();
+            output
+        }
     }
 
     fn cuts_and_raw_left(&mut self) -> (&mut InputCuts, usize) {
@@ -547,9 +551,10 @@ pub(crate) fn layer_pass(
     state
         .popups
         .begin_key_pass(ctx.input(|i| i.key_down(egui::Key::Escape)));
-    let out = ctx.run(raw, |ctx| {
+    let mut out = ctx.run_pass(raw, |ctx| {
         crate::adapters::ui::draw_popups(ctx, state, engine, &[], layer_screen(), 1.0);
     });
+    out.textures_delta.clear();
     state.close_input_pass(ctx);
     out
 }
@@ -735,23 +740,27 @@ pub(crate) fn draw_owner_body(
         ..Default::default()
     };
     let mut action = crate::adapters::ui::popup::PopupAction::None;
-    drop(ctx.run(raw, |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| {
-            let mut cx = crate::adapters::ui::popup::PopupCx {
-                id: body.id,
-                instance: crate::adapters::ui::popup::PopupInstanceId::NONE,
-                focused: true,
-                keys: crate::adapters::ui::popup::key_input::keys::PopupKeys::new(
-                    ctx,
-                    true,
-                    body.keyboard,
-                    &crate::adapters::ui::input::edit_key::EditBindings::default(),
-                ),
-                payload: &mut *body.payload,
-            };
-            action = (body.draw)(ui, state, engine, &mut cx);
+    ctx.run_pass(raw, |ctx| {
+        ctx.root_ui(|root_ui| {
+            egui::CentralPanel::default().show(root_ui, |ui| {
+                let mut cx = crate::adapters::ui::popup::PopupCx {
+                    id: body.id,
+                    instance: crate::adapters::ui::popup::PopupInstanceId::NONE,
+                    focused: true,
+                    keys: crate::adapters::ui::popup::key_input::keys::PopupKeys::new(
+                        ctx,
+                        true,
+                        body.keyboard,
+                        &crate::adapters::ui::input::edit_key::EditBindings::default(),
+                    ),
+                    payload: &mut *body.payload,
+                };
+                action = (body.draw)(ui, state, engine, &mut cx);
+            })
         });
-    }));
+    })
+    .textures_delta
+    .clear();
     action
 }
 

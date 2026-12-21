@@ -31,7 +31,7 @@ fn pass_kind(
     kind: egui::StrokeKind,
     draw: &mut dyn FnMut(&mut egui::Ui),
 ) -> Vec<(Rect, f32, egui::Color32)> {
-    let out = ctx.run(
+    let mut out = ctx.run_pass(
         RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(500.0, 200.0))),
             focused: true,
@@ -39,9 +39,10 @@ fn pass_kind(
             ..Default::default()
         },
         |c| {
-            egui::CentralPanel::default().show(c, |ui| draw(ui));
+            c.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| draw(ui)));
         },
     );
+    out.textures_delta.clear();
     out.shapes
         .iter()
         .filter_map(|s| match &s.shape {
@@ -104,7 +105,7 @@ fn inset(th: &Theme) -> f32 {
 #[test]
 fn tab_moves_the_inside_ring_along_the_remote_tab_strip() {
     let th = theme();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let inset = inset(&th);
     assert!(pass_inside(&ctx, &th, vec![], &mut |ui| strip(ui, &th, None)).is_empty());
     pass_inside(&ctx, &th, vec![tab()], &mut |ui| strip(ui, &th, None));
@@ -129,11 +130,11 @@ fn tab_moves_the_inside_ring_along_the_remote_tab_strip() {
 /// `active` 탭이 열리고 `focus` 탭을 포커스 모양으로 고정한 탭 줄을 한 패스 그린다. (안쪽 링 사각형들, 탭 사각형들)을
 /// 돌려준다. 탭 사각형은 링이 아니라 탭 줄이 egui에 등록한 각 탭의 응답 영역에서 읽는다.
 fn strip_rects(th: &Theme, active: usize, focus: usize) -> (Vec<Rect>, Vec<Rect>) {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut ids = Vec::new();
     let rings = pass_inside(&ctx, th, vec![], &mut |ui| {
         ids = (0..LABELS.len())
-            .map(|i| ui.id().with((i, "rt_tab")))
+            .map(|i| ui.scope_id().with((i, "rt_tab")))
             .collect();
         strip_open(ui, th, active, Some(focus));
     });
@@ -191,16 +192,19 @@ fn the_remote_tab_ring_keeps_its_place_when_the_selection_moves() {
 #[test]
 fn the_remote_tab_ring_is_painted_after_the_underlines() {
     let th = theme();
-    let ctx = egui::Context::default();
-    let out = ctx.run(
+    let ctx = tasty_egui_theme::new_context();
+    let mut out = ctx.run_pass(
         RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(500.0, 200.0))),
             ..Default::default()
         },
         |c| {
-            egui::CentralPanel::default().show(c, |ui| strip(ui, &th, Some(1)));
+            c.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| strip(ui, &th, Some(1)))
+            });
         },
     );
+    out.textures_delta.clear();
     let last = out.shapes.iter().rposition(|s| {
         matches!(&s.shape, egui::Shape::Rect(r) if r.stroke.width == th.focus_ring_width.value())
     });
@@ -214,7 +218,7 @@ fn the_remote_tab_ring_is_painted_after_the_underlines() {
 #[test]
 fn a_pinned_tab_strip_rings_only_the_named_tab() {
     let th = theme();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     pass_inside(&ctx, &th, vec![tab()], &mut |ui| strip(ui, &th, Some(2)));
     let rings = pass_inside(&ctx, &th, vec![], &mut |ui| strip(ui, &th, Some(2)));
     assert_eq!(rings.len(), 1, "real focus on tab 0 draws no second ring");
@@ -224,7 +228,7 @@ fn a_pinned_tab_strip_rings_only_the_named_tab() {
 #[test]
 fn tab_rings_the_focused_segment_one_offset_off_its_pill() {
     let th = theme();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut draw = |ui: &mut egui::Ui| {
         segmented(ui, &th, &["SSH profile", "Direct (inline)"], 0);
     };
@@ -245,7 +249,7 @@ fn tab_rings_the_focused_segment_one_offset_off_its_pill() {
 #[test]
 fn a_pinned_segment_row_rings_only_the_named_segment() {
     let th = theme();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let rings = pass(&ctx, &th, vec![], &mut |ui| {
         segment_row(
             ui,

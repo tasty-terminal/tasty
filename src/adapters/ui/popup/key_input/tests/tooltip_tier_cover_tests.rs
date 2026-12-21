@@ -168,7 +168,7 @@ impl Bench {
         Self {
             state,
             session,
-            ctx: egui::Context::default(),
+            ctx: tasty_egui_theme::new_context(),
             input: WindowInput::default(),
             child_of: None,
             layout,
@@ -220,7 +220,7 @@ impl Bench {
                 let th = crate::theme::theme();
                 let bars = egui::Ui::new(
                     ctx.clone(),
-                    Id::new("tier_cover_bars"),
+                    Id::unique("tier_cover_bars"),
                     egui::UiBuilder::new()
                         .layer_id(LayerId::background())
                         .max_rect(screen()),
@@ -228,7 +228,7 @@ impl Bench {
                 for &anchor in &anchors {
                     let resp = bars.interact(
                         anchor_rect(anchor.at()),
-                        Id::new(("tier_cover_bg", anchor as u8)),
+                        Id::unique(("tier_cover_bg", anchor as u8)),
                         Sense::click(),
                     );
                     let shown = tasty_ui_widgets::hover_tooltip_toward(
@@ -241,7 +241,7 @@ impl Bench {
                     seen.bg.push((anchor, shown.is_some()));
                 }
                 let fg = anchor_rect(fg_anchor());
-                egui::Area::new(Id::new("tier_cover_fg"))
+                egui::Area::new(Id::unique("tier_cover_fg"))
                     .order(Order::Foreground)
                     .fixed_pos(fg.min)
                     .show(ctx, |ui| {
@@ -368,14 +368,14 @@ fn child_anchor(
     };
     let ui = egui::Ui::new(
         ctx.clone(),
-        Id::new("tier_cover_child"),
+        Id::unique("tier_cover_child"),
         egui::UiBuilder::new()
             .layer_id(host_area(id, iid))
             .max_rect(body),
     );
     let resp = ui.interact(
         anchor_rect(body.center()),
-        Id::new("tier_cover_child_anchor"),
+        Id::unique("tier_cover_child_anchor"),
         Sense::click(),
     );
     tasty_ui_widgets::hover_tooltip_toward(&ui, th, &resp, "child", TooltipPlacement::Bottom)
@@ -634,7 +634,7 @@ fn a_toast_under_the_pointer_outlives_its_lifetime_over_a_window_cover() {
 
 /// 튜토리얼 말풍선 레이어(`tasty_tutorial` 의 `callout_layer` 와 같은 id).
 fn callout_layer() -> LayerId {
-    LayerId::new(Order::Tooltip, Id::new("tutorial_callout"))
+    LayerId::new(Order::Tooltip, Id::unique("tutorial_callout"))
 }
 
 fn start_tour(b: &mut Bench) {

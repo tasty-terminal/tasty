@@ -7,14 +7,14 @@ description = "Tasty UI component gallery — standalone visual catalog (Storybo
 
 [dependencies]
 winit = "0.30"
-wgpu = "24"
-egui = "0.31"
-egui-wgpu = "0.31"
-# Same features as the tasty package: a workspace build unifies them, so smithay-clipboard must
-# be left out here too.
-egui-winit = { version = "0.31", default-features = false, features = ["arboard", "bytemuck", "links", "wayland", "x11"] }
+wgpu = "30"
+egui = { version = "0.37", features = ["default_fonts", "monochrome_emoji_fonts"] }
+egui-wgpu = "0.37"
+# Same features as the tasty package: a workspace build unifies them, so smithay-clipboard and
+# the wayland feature (arboard's Wayland clipboard) must be left out here too.
+egui-winit = { version = "0.37", default-features = false, features = ["arboard", "bytemuck", "links", "x11"] }
 # "image" 는 공용 워드마크의 로고 PNG(bytes 로더)를 디코드한다.
-egui_extras = { version = "0.31", features = ["svg", "image"] }
+egui_extras = { version = "0.37", features = ["svg", "image"] }
 image = { version = "0.25", default-features = false, features = ["png"] }
 pollster = "0.4"
 png = "0.18"
@@ -32,7 +32,7 @@ tasty-font = { path = "../tasty-font" }
 tasty-i18n = { path = "../tasty-i18n" }
 # Plugins 서브탭 예제가 본체와 같은 규칙으로 해석하지 못한 키를 고르고, KeyRecorder 예제가 본체와 같은 함수로
 # 누른 키를 값으로 적는다(winit 사건).
-tasty-key-match = { path = "../tasty-key-match" }
+tasty-key-match = { path = "../tasty-key-match", features = ["egui-input"] }
 tasty-icons = { path = "../tasty-icons", features = ["egui"] }
 # 설정 파일을 읽지 않고 기본 키바인딩으로 전환 예제의 라벨을 만든다.
 tasty-settings = { path = "../tasty-settings" }
@@ -42,6 +42,8 @@ tasty-utils = { path = "../tasty-utils" }
 tasty-tutorial = { path = "../tasty-tutorial" }
 # 전체 사이드바 표본을 본체와 같은 사이드바 뷰로 그린다.
 tasty-sidebar = { path = "../tasty-sidebar" }
+# 본체 창과 같은 표면 복구 상태로 실패 간격과 잃은 표면의 재생성을 지킨다.
+tasty-surface-recovery = { path = "../tasty-surface-recovery" }
 tasty-ui-widgets = { path = "../tasty-ui-widgets" }
 tasty-themes = { path = "../tasty-themes" }
 tasty-type-appearance = { path = "../tasty-type-appearance", features = ["egui-compat"] }

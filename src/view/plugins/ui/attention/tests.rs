@@ -55,7 +55,7 @@ fn draw_output(entry: AttentionEntry) -> egui::FullOutput {
         ..Default::default()
     };
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(720.0, 480.0));
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut ui_state = PluginsUiState::default();
     let mut actions = Vec::new();
     let mut output = None;
@@ -64,9 +64,13 @@ fn draw_output(entry: AttentionEntry) -> egui::FullOutput {
             screen_rect: Some(screen),
             ..Default::default()
         };
-        output = Some(ctx.run(raw, |ctx| {
-            draw_attention_tab(ctx, &snapshot, &mut ui_state, &mut actions);
-        }));
+        output = Some({
+            let mut output = ctx.run_pass(raw, |ctx| {
+                draw_attention_tab(ctx, &snapshot, &mut ui_state, &mut actions);
+            });
+            output.textures_delta.clear();
+            output
+        });
     }
     output.expect("drawn")
 }
@@ -224,9 +228,13 @@ fn window_step(
     // 창 `render`처럼 W1 값을 넣고 bare Esc 는 사건 입구처럼 키 주인에 넘긴다.
     crate::view::window_input::WindowPopups::window_popups(&mut ui_state.folder_chooser)
         .raw_pass_keys(ctx, owner, &mut raw.events);
-    ctx.run(raw, |ctx| {
-        crate::plugins_ui::draw_plugins_panel(ctx, snapshot, ui_state, actions);
-    })
+    {
+        let mut output = ctx.run_pass(raw, |ctx| {
+            crate::plugins_ui::draw_plugins_panel(ctx, snapshot, ui_state, actions);
+        });
+        output.textures_delta.clear();
+        output
+    }
 }
 
 fn two_folders_snapshot() -> PluginsSnapshot {
@@ -278,7 +286,7 @@ fn two_folders_with_one_id_are_selected_separately() {
     let snapshot = two_folders_snapshot();
     let mut ui_state = attention_state();
     ui_state.attention_selected = Some(snapshot.attention[1].key());
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut actions = Vec::new();
     for _ in 0..2 {
         drop(window_step(
@@ -306,15 +314,21 @@ fn escape() -> egui::Event {
     }
 }
 
-/// 왼쪽 목록의 `index` 행을 누르는 이벤트. 행 높이와 시작 위치는 공용 상수에서 가져온다.
+/// 왼쪽 목록의 `index` 행을 누르는 이벤트. 행은 직전에 그린 패스에서 행 높이인 클릭 영역으로 찾는다.
 fn click_row_events(ctx: &egui::Context, index: usize) -> Vec<egui::Event> {
-    let th = theme::theme();
-    let top = ctx.available_rect().top() + th.spacing_sm.value();
-    let row = PLUGIN_LIST_ROW_HEIGHT.value() + th.plugins_list_row_gap().value();
-    let at = egui::pos2(
-        th.spacing_lg.value() * 2.0,
-        top + row * index as f32 + th.spacing_lg.value(),
-    );
+    let mut rows: Vec<egui::Rect> = ctx.viewport(|viewport| {
+        viewport
+            .prev_pass
+            .widgets
+            .layers()
+            .flat_map(|(_, widgets)| widgets.iter())
+            .filter(|w| w.sense.senses_click())
+            .map(|w| w.rect)
+            .filter(|rect| (rect.height() - PLUGIN_LIST_ROW_HEIGHT.value()).abs() < 0.5)
+            .collect()
+    });
+    rows.sort_by(|a, b| a.top().total_cmp(&b.top()));
+    let at = rows[index].center();
     vec![
         egui::Event::PointerMoved(at),
         egui::Event::PointerButton {
@@ -342,7 +356,7 @@ fn esc_and_selection_are_ignored_while_removing() {
     ui_state.attention_selected = Some(snapshot.attention[0].key());
     ui_state.confirm_remove_folder = first.clone();
     ui_state.removing_folder = first.clone();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut actions = Vec::new();
     drop(window_step(
         &ctx,
@@ -368,10 +382,12 @@ fn esc_and_selection_are_ignored_while_removing() {
     // 창 `render`처럼 W1 값을 넣고 bare Esc 는 사건 입구처럼 키 주인에 넘긴다.
     crate::view::window_input::WindowPopups::window_popups(&mut ui_state.folder_chooser)
         .raw_pass_keys(&ctx, owner, &mut raw.events);
-    drop(ctx.run(raw, |ctx| {
+    ctx.run_pass(raw, |ctx| {
         crate::plugins_ui::draw_plugins_panel(ctx, &snapshot, &mut ui_state, &mut actions);
         left = ctx.input(|i| i.key_pressed(egui::Key::Escape));
-    }));
+    })
+    .textures_delta
+    .clear();
     assert!(left, "Esc must stay unconsumed while removing");
     assert_eq!(ui_state.confirm_remove_folder, first);
 
@@ -404,7 +420,7 @@ fn esc_and_a_new_selection_cancel_the_confirm() {
     crate::i18n::init("en");
     let snapshot = two_folders_snapshot();
     let first = snapshot.attention[0].folder.clone();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut actions = Vec::new();
 
     let mut ui_state = attention_state();
@@ -470,7 +486,7 @@ fn a_removed_row_clears_the_removing_state() {
         attention: vec![before.attention[1].clone()],
         ..Default::default()
     };
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut actions = Vec::new();
     drop(window_step(
         &ctx,
@@ -653,7 +669,7 @@ fn recovery_offers_two_actions_and_escape_cancels_only_the_confirmation() {
         let mut snapshot = two_folders_snapshot();
         snapshot.attention = vec![item];
         let mut actions = Vec::new();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         window_step(&ctx, &snapshot, &mut state, &mut actions, vec![]);
         window_step(&ctx, &snapshot, &mut state, &mut actions, vec![escape()]);
         assert!(state.approve_current.is_none());
@@ -675,16 +691,17 @@ fn the_recovery_bar_announces_the_system_confirmation() {
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(720.0, 480.0));
     let mut state = attention_state();
     let shown = |state: &mut PluginsUiState| {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut texts = Vec::new();
         for _ in 0..2 {
             let raw = egui::RawInput {
                 screen_rect: Some(screen),
                 ..Default::default()
             };
-            let out = ctx.run(raw, |ctx| {
+            let mut out = ctx.run_pass(raw, |ctx| {
                 draw_attention_tab(ctx, &snapshot, state, &mut Vec::new());
             });
+            out.textures_delta.clear();
             texts = visible_text_rects(&out, screen);
         }
         texts

@@ -29,7 +29,7 @@ fn window_frame(
         1.0,
     );
     crate::plugin_bridge::popup_scope::sync_plugin_popup_scopes(state, mgr.popup_instances());
-    drop(ctx.run(input, |ctx| {
+    ctx.run_pass(input, |ctx| {
         crate::adapters::ui::tutorial::draw_tutorial_overlay(
             ctx,
             state,
@@ -45,7 +45,9 @@ fn window_frame(
             Some(crate::app::plugins::plugin_display::PluginDisplay::new(mgr)),
             Some(&layout()),
         );
-    }));
+    })
+    .textures_delta
+    .clear();
 }
 
 fn key(key: Key, pressed: bool) -> Event {
@@ -65,7 +67,7 @@ fn key(key: Key, pressed: bool) -> Event {
 fn enter_does_not_press_the_tutorial_button_after_a_plugin_popup_takes_the_focus_node() {
     let (mut state, mut session) = scene(PANE_R);
     let engine = session.borrow_mut();
-    let ctx = Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mgr = manager_with_r_popup(&mut state);
     // 첫 주제의 첫 단계는 콘텐츠 영역을 가리키는 읽기 단계라 다음 단추가 늘 켜져 있다.
     let topic = tasty_tutorial::all_topics()
@@ -121,7 +123,7 @@ fn an_enter_before_a_popup_press_in_the_same_batch_advances_the_tutorial() {
     use crate::adapters::ui::popup::key_input::window_input_test_support::WindowInput;
     let (mut state, mut session) = scene(PANE_R);
     let engine = session.borrow_mut();
-    let ctx = Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mgr = manager_with_r_popup(&mut state);
     let topic = tasty_tutorial::all_topics()
         .iter()

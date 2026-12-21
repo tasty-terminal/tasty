@@ -181,7 +181,11 @@ impl<'a> Slot<'a> {
 }
 
 /// 보이지 않는 자식 UI. 공용 뷰를 그려 크기만 읽는다.
-fn probe_ui(ui: &mut egui::Ui, salt: impl std::hash::Hash, size: egui::Vec2) -> egui::Ui {
+fn probe_ui(
+    ui: &mut egui::Ui,
+    salt: impl std::hash::Hash + std::fmt::Debug,
+    size: egui::Vec2,
+) -> egui::Ui {
     let rect = egui::Rect::from_min_size(ui.max_rect().min, size);
     let mut probe = ui.new_child(
         egui::UiBuilder::new()
@@ -330,7 +334,7 @@ pub(crate) fn paint_band(
     };
     let result = show_bay(
         ui,
-        egui::Id::new(("gallery.bars.band", band.scope, band.bar)),
+        egui::Id::unique(("gallery.bars.band", band.scope, band.bar)),
         None,
         rect,
         th.bg_sidebar().to_egui(),
@@ -406,7 +410,7 @@ pub(crate) fn widget_row(
     };
     drop(show_bay(
         ui,
-        egui::Id::new(("gallery.bars.widget_row", scope, bar)),
+        egui::Id::unique(("gallery.bars.widget_row", scope, bar)),
         None,
         inner,
         th.bg_sidebar().to_egui(),
@@ -494,7 +498,7 @@ pub(crate) fn store_column_height(ui: &egui::Ui, scope: SidebarScope, height: f3
 }
 
 fn column_key(scope: SidebarScope) -> egui::Id {
-    egui::Id::new(("gallery.bars.column_h", scope))
+    egui::Id::unique(("gallery.bars.column_h", scope))
 }
 
 /// 정본 `WidgetColumn`: 폭 `width`, 바탕 `bg-sidebar`, 테두리 `separator`, 높이는 위젯을 쌓은 내용이다.
@@ -570,7 +574,9 @@ pub(crate) fn view(ui: &mut egui::Ui, th: &Theme, name: &str, body: impl FnOnce(
         spec::column_cluster(ui, th, name, body);
     });
     ui.data_mut(|d| match saved {
-        Some(width) => d.insert_temp(key, width),
+        Some(width) => {
+            d.insert_temp(key, width);
+        }
         None => d.remove::<f32>(key),
     });
 }

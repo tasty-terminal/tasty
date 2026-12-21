@@ -5,6 +5,13 @@ use tasty_view::terminal_pass::{self, TerminalOverlays, TerminalPassCost, Termin
 
 use super::GpuState;
 
+impl super::PreparedFrame {
+    /// 그릴 창이 없는 프레임을 버린다. 비우지 않고 버린 텍스처 변경은 debug 빌드에서 epaint가 패닉으로 알린다.
+    pub(crate) fn discard(mut self) {
+        self.textures.clear();
+    }
+}
+
 impl GpuState {
     #[cfg(all(test, target_os = "linux"))]
     #[allow(clippy::too_many_arguments)] // reason: 터미널 렌더 컨텍스트 전체
@@ -60,6 +67,17 @@ impl GpuState {
             paint_jobs,
             screen_descriptor,
         );
+    }
+
+    /// Applies the texture changes of a frame that is not drawn.
+    pub(super) fn keep_egui_textures(&mut self, textures: &egui::TexturesDelta) {
+        for (id, deltas) in &textures.set {
+            for delta in deltas {
+                self.egui_renderer
+                    .update_texture(&self.device, &self.queue, *id, delta);
+            }
+        }
+        self.free_egui_textures(textures);
     }
 
     /// 이번 프레임에 해제할 egui 텍스처를 푼다. 메인 pass 와 WebView 오버레이 pass 가 모두 끝난 뒤

@@ -68,7 +68,7 @@ mod tests {
 
     /// 그린 callout 상자의 테두리 색. 채움(accent-warning × tint-fill-alpha)으로 상자를 찾는다.
     fn painted_callout_border(theme: &Theme) -> egui::Color32 {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let raw = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
@@ -76,11 +76,14 @@ mod tests {
             )),
             ..Default::default()
         };
-        let out = ctx.run(raw, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                warning_callout(ui, theme, "notice", &|_, _, _| {});
+        let mut out = ctx.run_pass(raw, |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    warning_callout(ui, theme, "notice", &|_, _, _| {});
+                })
             });
         });
+        out.textures_delta.clear();
         let mut shapes = Vec::new();
         for clipped in out.shapes {
             flatten(&clipped.shape, &mut shapes);
@@ -119,12 +122,15 @@ mod tests {
     /// 아이콘 클로저가 받은 색과 실제로 그려진 본문 글자 색.
     fn painted_callout_inks(theme: &Theme) -> (egui::Color32, egui::Color32) {
         let icon = std::cell::Cell::new(None);
-        let ctx = egui::Context::default();
-        let out = ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                warning_callout(ui, theme, "notice", &|_, _, color| icon.set(Some(color)));
+        let ctx = tasty_egui_theme::new_context();
+        let mut out = ctx.run_pass(egui::RawInput::default(), |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    warning_callout(ui, theme, "notice", &|_, _, color| icon.set(Some(color)));
+                })
             });
         });
+        out.textures_delta.clear();
         let mut shapes = Vec::new();
         for clipped in out.shapes {
             flatten(&clipped.shape, &mut shapes);

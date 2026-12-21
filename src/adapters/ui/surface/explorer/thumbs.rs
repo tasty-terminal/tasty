@@ -294,7 +294,7 @@ mod tests {
 
         let new = write_image(&path, 3, 3, 2_000_000);
         assert_ne!(old.modified, new.modified);
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         assert!(
             thumbs.texture(&ctx, &new, false).is_none(),
             "the old picture is not drawn for the new file"
@@ -324,7 +324,7 @@ mod tests {
         new.change = None;
         assert_eq!(old.modified, new.modified);
         assert_ne!(old.size, new.size);
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         assert!(thumbs.texture(&ctx, &new, false).is_none());
         thumbs.want(&new, false);
         settle(&mut thumbs, &mut owner, &path);
@@ -393,7 +393,7 @@ mod tests {
         let mut thumbs = Thumbs::default();
         thumbs.want(&entry, false);
         settle(&mut thumbs, &mut owner, &path);
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         assert!(thumbs.texture(&ctx, &entry, false).is_some());
         // 같은 경로·같은 수정 시각의 원격 항목은 로컬에서 만든 그림을 쓰지 않는다.
         assert!(thumbs.texture(&ctx, &entry, true).is_none());

@@ -30,12 +30,13 @@ fn frame<T>(
     };
     let mut read = Some(read);
     let mut seen = None;
-    let output = ctx.run(raw, |ctx| {
+    let mut output = ctx.run_pass(raw, |ctx| {
         crate::adapters::ui::draw_ui(ctx, state, engine, 1.0, 0);
         if let Some(read) = read.take() {
             seen = Some(read(ctx, engine));
         }
     });
+    output.textures_delta.clear();
     (seen.expect("ran"), output)
 }
 
@@ -56,7 +57,7 @@ fn top_rect(state: &MainViewState) -> egui::Rect {
 fn the_sidebar_stacks_the_settings_widgets_at_their_lengths() {
     let (mut state, mut session) = test_state();
     let engine = session.borrow_mut();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let top = crate::adapters::ui::titlebar::top_inset(1.0).value();
     for (scale, zoom) in [("small", 0.85_f32), ("medium", 1.0), ("large", 1.2)] {
         engine.runtime.settings.appearance.ui_scale = scale.to_string();
@@ -85,7 +86,7 @@ fn the_sidebar_stacks_the_settings_widgets_at_their_lengths() {
 fn the_head_collapse_button_gives_way_to_a_collapse_item() {
     let (mut state, mut session) = test_state();
     let engine = session.borrow_mut();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let top = crate::adapters::ui::titlebar::top_inset(1.0).value();
     let collapse = |state: &mut MainViewState, engine: &EngineRead<'_>| {
         let mut seen = None;
@@ -149,7 +150,7 @@ fn the_head_collapse_button_gives_way_to_a_collapse_item() {
 fn a_sidebar_toolbar_draws_its_own_items() {
     let (mut state, mut session) = test_state();
     let engine = session.borrow_mut();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let bars = &mut engine.runtime.settings.bars;
     bars.left
         .widgets
@@ -195,7 +196,7 @@ fn horizontal_bar_widgets_keep_their_cursor_on_the_window_edge() {
         band.on = true;
         band.widgets = vec![widget("toolbar")];
         crate::adapters::ui::chrome::bars::place_band_widgets(bars);
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut events = Vec::new();
         state.pending_resize_cursor = Some(edge);
         for _ in 0..3 {
@@ -221,7 +222,7 @@ fn the_top_bar_stands_below_the_titlebar_with_its_separator_below() {
     engine.runtime.settings.bars.top.on = true;
     engine.runtime.settings.bars.top.widgets = vec![widget("logo"), widget("toolbar")];
     crate::adapters::ui::chrome::bars::place_band_widgets(&mut engine.runtime.settings.bars);
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     for sidebar in [true, false] {
         state.sidebar_visible[0] = sidebar;
         let mut tools = None;
@@ -263,7 +264,7 @@ fn the_collapse_item_folds_its_own_bar() {
     engine.runtime.settings.bars.bottom.on = true;
     engine.runtime.settings.bars.top.widgets = vec![widget("toolbar")];
     crate::adapters::ui::chrome::bars::place_band_widgets(&mut engine.runtime.settings.bars);
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut collapse = None;
     for _ in 0..2 {
         collapse = frame(&ctx, &mut state, &engine.read(), Vec::new(), |ctx, _| {
@@ -314,7 +315,7 @@ fn the_tutorial_reads_the_sidebar_first_then_the_first_toolbar_across() {
     engine.runtime.settings.bars.top.on = true;
     engine.runtime.settings.bars.top.widgets = vec![widget("toolbar"), widget("toolbar")];
     crate::adapters::ui::chrome::bars::place_band_widgets(&mut engine.runtime.settings.bars);
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let read = |ctx: &egui::Context, engine: &EngineRead<'_>| {
         (
             tutorial_anchor(ctx, engine.settings, SidebarAnchor::Plugins),
@@ -347,7 +348,7 @@ fn the_tutorial_reads_the_sidebar_first_then_the_first_toolbar_across() {
 fn the_reopen_height_reads_only_the_sidebar_collapse() {
     let (mut state, mut session) = test_state();
     let engine = session.borrow_mut();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     frame(&ctx, &mut state, &engine.read(), Vec::new(), |_, _| ());
     let recorded = state.sidebar_reopen_along[0];
     assert!(recorded.is_some());
@@ -384,7 +385,7 @@ fn the_egui_room_left_by_the_bars_is_the_solved_work_area() {
     crate::adapters::ui::chrome::bars::place_band_widgets(&mut engine.runtime.settings.bars);
     let th = crate::theme::theme();
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, SCREEN);
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     for (sidebar, top_left) in [("left", "left"), ("left", "top"), ("right", "left")] {
         engine.runtime.settings.bars.left.on = sidebar == "left";
         engine.runtime.settings.bars.right.on = sidebar == "right";
@@ -396,7 +397,7 @@ fn the_egui_room_left_by_the_bars_is_the_solved_work_area() {
                 screen_rect: Some(screen),
                 ..Default::default()
             };
-            drop(ctx.run(raw, |ctx| {
+            ctx.run_pass(raw, |ctx| {
                 let props = crate::adapters::ui::titlebar::TitlebarProps {
                     theme: &th,
                     active: true,
@@ -412,8 +413,10 @@ fn the_egui_room_left_by_the_bars_is_the_solved_work_area() {
                     ctx, &props,
                 ));
                 crate::adapters::ui::draw_ui(ctx, &mut state, &engine.read(), 1.0, 0);
-                room = ctx.available_rect();
-            }));
+                room = ctx.root_ui(|ui| ui.available_rect_before_wrap());
+            })
+            .textures_delta
+            .clear();
         }
         let work = crate::adapters::ui::chrome::bay::reopen_area(
             screen,
@@ -435,7 +438,7 @@ fn a_bar_item_tooltip_opens_below_and_cuts_a_webview_hole_while_shown() {
     engine.runtime.settings.bars.top.widgets = vec![widget("toolbar")];
     crate::adapters::ui::chrome::bars::place_band_widgets(&mut engine.runtime.settings.bars);
     let delay = crate::theme::theme().tooltip_delay().to_secs_f64();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut item: Option<egui::Rect> = None;
     let mut time = 0.0;
     let mut step = |state: &mut MainViewState, at: Option<egui::Pos2>| {
@@ -450,10 +453,12 @@ fn a_bar_item_tooltip_opens_below_and_cuts_a_webview_hole_while_shown() {
             ..Default::default()
         };
         let mut seen = None;
-        drop(ctx.run(raw, |ctx| {
+        ctx.run_pass(raw, |ctx| {
             crate::adapters::ui::draw_ui(ctx, state, &engine.read(), 1.0, 0);
             seen = SidebarAnchor::Settings.bar_rect(ctx, SidebarScope::MAIN, "top", 0);
-        }));
+        })
+        .textures_delta
+        .clear();
         seen
     };
     for _ in 0..8 {
@@ -483,7 +488,7 @@ fn a_press_on_a_top_bar_summary_opens_the_popup_below_it() {
     engine.runtime.settings.bars.top.on = true;
     engine.runtime.settings.bars.top.widgets = vec![widget("notifications")];
     crate::adapters::ui::chrome::bars::place_band_widgets(&mut engine.runtime.settings.bars);
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     for _ in 0..2 {
         frame(&ctx, &mut state, &engine.read(), Vec::new(), |_, _| ());
     }
@@ -551,7 +556,7 @@ fn a_press_on_a_top_bar_summary_opens_the_popup_below_it() {
 fn a_card_drag_ends_when_its_workspaces_widget_is_not_drawn() {
     let (mut state, mut session) = test_state();
     let engine = session.borrow_mut();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let drag = || {
         Some(crate::state::WsDragState {
             ws_idx: 0,
@@ -591,7 +596,7 @@ fn a_card_drag_ends_when_its_workspaces_widget_is_not_drawn() {
 fn a_card_drag_does_not_follow_its_workspaces_widget_to_the_other_sidebar() {
     let (mut state, mut session) = test_state();
     let engine = session.borrow_mut();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     engine.runtime.settings.bars.right.on = true;
     let at = egui::pos2(900.0, 400.0);
     let hold = vec![
@@ -643,7 +648,7 @@ fn a_card_drag_does_not_follow_its_workspaces_widget_to_the_other_sidebar() {
 fn a_card_drag_ends_when_its_workspaces_widget_gets_no_room() {
     let (mut state, mut session) = test_state();
     let engine = session.borrow_mut();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let at = egui::pos2(100.0, 400.0);
     let hold = vec![
         egui::Event::PointerMoved(at),
@@ -737,7 +742,7 @@ fn two_sidebars_draw_in_one_pass_and_keep_their_own_anchors_and_actions() {
         );
         bars.next_toolbar = 3;
     }
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let right = RIGHT_SIDEBAR_SCOPE;
     let read = |ctx: &egui::Context, engine: &EngineRead<'_>| {
         (
@@ -880,7 +885,7 @@ fn the_reopen_height_keeps_the_collapse_button_top_while_it_scrolls_away() {
         bars.toolbars
             .insert("1".to_string(), vec!["collapse".to_string()]);
     }
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let titlebar = crate::adapters::ui::titlebar::top_inset(1.0).value();
     let read = |ctx: &egui::Context, _: &EngineRead<'_>| {
         (
@@ -896,6 +901,8 @@ fn the_reopen_height_keeps_the_collapse_button_top_while_it_scrolls_away() {
                 unit: egui::MouseWheelUnit::Point,
                 delta: egui::vec2(0.0, -3.0),
                 modifiers: egui::Modifiers::NONE,
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Unknown,
             },
         ]
     };
@@ -954,7 +961,7 @@ fn the_tutorial_finds_the_visible_tools_in_list_order() {
             .insert("2".to_string(), vec!["tools".to_string()]);
         bars.next_toolbar = 3;
     }
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let read = |ctx: &egui::Context, engine: &EngineRead<'_>| {
         tutorial_anchor(ctx, engine.settings, SidebarAnchor::Tools)
     };
@@ -972,6 +979,8 @@ fn the_tutorial_finds_the_visible_tools_in_list_order() {
                 unit: egui::MouseWheelUnit::Point,
                 delta: egui::vec2(0.0, -100_000.0),
                 modifiers: egui::Modifiers::NONE,
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Unknown,
             },
         ],
         read,

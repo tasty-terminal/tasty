@@ -9,7 +9,7 @@ description = "Font atlas, glyph rasterization, and font registry for Tasty"
 cosmic-text = "0.18"
 
 # GPU 아틀라스에만 필요하다. 헤드리스 소비자는 gpu 기능을 켜지 않는다.
-wgpu = { version = "24", optional = true }
+wgpu = { version = "30", optional = true }
 
 tracing = "0.1"
 

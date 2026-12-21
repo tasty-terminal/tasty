@@ -107,7 +107,7 @@ struct Rig {
 
 impl Rig {
     fn new(value: Option<&str>) -> Self {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut rig = Self {
             ctx,
             theme: theme(),
@@ -131,7 +131,7 @@ impl Rig {
             self.enabled,
             self.outer_enabled,
         );
-        let out = self.ctx.run(
+        let mut out = self.ctx.run_pass(
             RawInput {
                 screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(600.0, 600.0))),
                 focused: true,
@@ -139,25 +139,30 @@ impl Rig {
                 ..Default::default()
             },
             |c| {
-                egui::CentralPanel::default().show(c, |ui| {
-                    // 감싸는 Ui 는 늘 같은 자리에 두어 위젯 ID 가 outer 값과 무관하게 같다.
-                    ui.add_enabled_ui(outer, |ui| {
-                        let origin = ui.cursor().min;
-                        changed = SearchableSelect::new(SALT, &OPTIONS, LABELS)
-                            .pinned(&PINNED)
-                            .width(LogicalPx(WIDTH))
-                            .enabled(enabled)
-                            .show(ui, theme, value);
-                        trigger =
-                            Rect::from_min_size(origin, vec2(WIDTH, theme.select_height().value()));
-                        let id = searchable_select_popup_id(ui, SALT);
-                        open = ui.memory(|m| m.is_popup_open(id));
-                        search_focused =
-                            ui.memory(|m| m.has_focus(searchable_select_search_id(id)));
-                    });
+                c.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| {
+                        // 감싸는 Ui 는 늘 같은 자리에 두어 위젯 ID 가 outer 값과 무관하게 같다.
+                        ui.add_enabled_ui(outer, |ui| {
+                            let origin = ui.cursor().min;
+                            changed = SearchableSelect::new(SALT, &OPTIONS, LABELS)
+                                .pinned(&PINNED)
+                                .width(LogicalPx(WIDTH))
+                                .enabled(enabled)
+                                .show(ui, theme, value);
+                            trigger = Rect::from_min_size(
+                                origin,
+                                vec2(WIDTH, theme.select_height().value()),
+                            );
+                            let id = searchable_select_popup_id(ui, SALT);
+                            open = egui::Popup::is_id_open(ui.ctx(), id);
+                            search_focused =
+                                ui.memory(|m| m.has_focus(searchable_select_search_id(id)));
+                        });
+                    })
                 });
             },
         );
+        out.textures_delta.clear();
         let texts = out
             .shapes
             .iter()
@@ -189,23 +194,27 @@ fn all_labels() -> Vec<&'static str> {
 
 #[test]
 fn the_trigger_is_select_height_and_caller_width() {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut rect = Rect::NOTHING;
     let th = theme();
     // 프레임 출력은 쓰지 않고 트리거가 차지한 rect 만 읽는다.
-    let _ = ctx.run(RawInput::default(), |c| {
-        egui::CentralPanel::default().show(c, |ui| {
-            let mut v = Some("Fira Code".to_owned());
-            rect = ui
-                .scope(|ui| {
-                    SearchableSelect::new("h", &OPTIONS, LABELS)
-                        .width(LogicalPx(WIDTH))
-                        .show(ui, &th, &mut v)
-                })
-                .response
-                .rect;
+    ctx.run_pass(RawInput::default(), |c| {
+        c.root_ui(|root_ui| {
+            egui::CentralPanel::default().show(root_ui, |ui| {
+                let mut v = Some("Fira Code".to_owned());
+                rect = ui
+                    .scope(|ui| {
+                        SearchableSelect::new("h", &OPTIONS, LABELS)
+                            .width(LogicalPx(WIDTH))
+                            .show(ui, &th, &mut v)
+                    })
+                    .response
+                    .rect;
+            })
         });
-    });
+    })
+    .textures_delta
+    .clear();
     assert_eq!(rect.height(), th.select_height().value());
     assert_eq!(rect.width(), WIDTH);
 }
@@ -423,7 +432,7 @@ fn a_disabled_parent_ui_closes_the_open_list() {
 /// 비활성 위젯은 자기 목록만 닫는다. 같은 화면의 다른 위젯 목록은 열린 채로 둔다.
 #[test]
 fn a_disabled_select_leaves_another_open_popup_alone() {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let th = theme();
     let mut a = Some("Fira Code".to_owned());
     let mut b = Some("Menlo".to_owned());
@@ -431,7 +440,7 @@ fn a_disabled_select_leaves_another_open_popup_alone() {
     let b_click = pos2(60.0, 80.0);
     for events in [vec![], click(b_click), vec![Event::PointerMoved(AWAY)]] {
         // 프레임 출력은 쓰지 않고 b 의 열림 상태만 읽는다.
-        let _ = ctx.run(
+        ctx.run_pass(
             RawInput {
                 screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(600.0, 600.0))),
                 focused: true,
@@ -439,20 +448,24 @@ fn a_disabled_select_leaves_another_open_popup_alone() {
                 ..Default::default()
             },
             |c| {
-                egui::CentralPanel::default().show(c, |ui| {
-                    SearchableSelect::new("a", &OPTIONS, LABELS)
-                        .width(LogicalPx(WIDTH))
-                        .enabled(false)
-                        .show(ui, &th, &mut a);
-                    ui.add_space(30.0);
-                    SearchableSelect::new("b", &OPTIONS, LABELS)
-                        .width(LogicalPx(WIDTH))
-                        .show(ui, &th, &mut b);
-                    let id = searchable_select_popup_id(ui, "b");
-                    b_open = ui.memory(|m| m.is_popup_open(id));
+                c.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| {
+                        SearchableSelect::new("a", &OPTIONS, LABELS)
+                            .width(LogicalPx(WIDTH))
+                            .enabled(false)
+                            .show(ui, &th, &mut a);
+                        ui.add_space(30.0);
+                        SearchableSelect::new("b", &OPTIONS, LABELS)
+                            .width(LogicalPx(WIDTH))
+                            .show(ui, &th, &mut b);
+                        let id = searchable_select_popup_id(ui, "b");
+                        b_open = egui::Popup::is_id_open(ui.ctx(), id);
+                    })
                 });
             },
-        );
+        )
+        .textures_delta
+        .clear();
     }
     assert!(b_open, "비활성 위젯이 다른 위젯의 목록을 닫았다");
 }
@@ -499,7 +512,7 @@ fn the_specimen_popup_sits_where_the_live_popup_does() {
     // 갤러리 칸처럼 세로 간격이 있는 부모.
     const PARENT_SPACING: f32 = 8.0;
     let run = |ctx: &egui::Context, events: Vec<Event>, specimen: bool| {
-        ctx.run(
+        let mut output = ctx.run_pass(
             RawInput {
                 screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(600.0, 600.0))),
                 focused: true,
@@ -507,31 +520,36 @@ fn the_specimen_popup_sits_where_the_live_popup_does() {
                 ..Default::default()
             },
             |c| {
-                egui::CentralPanel::default().show(c, |ui| {
-                    ui.spacing_mut().item_spacing.y = PARENT_SPACING;
-                    let w = SearchableSelect::new("gap", &OPTIONS, LABELS).width(LogicalPx(WIDTH));
-                    if specimen {
-                        let spec = SearchableSelectSpecimen {
-                            open: true,
-                            ..Default::default()
-                        };
-                        w.show_specimen(ui, &th, Some("Menlo"), &spec);
-                    } else {
-                        let mut v = Some("Menlo".to_owned());
-                        w.show(ui, &th, &mut v);
-                    }
+                c.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| {
+                        ui.spacing_mut().item_spacing.y = PARENT_SPACING;
+                        let w =
+                            SearchableSelect::new("gap", &OPTIONS, LABELS).width(LogicalPx(WIDTH));
+                        if specimen {
+                            let spec = SearchableSelectSpecimen {
+                                open: true,
+                                ..Default::default()
+                            };
+                            w.show_specimen(ui, &th, Some("Menlo"), &spec);
+                        } else {
+                            let mut v = Some("Menlo".to_owned());
+                            w.show(ui, &th, &mut v);
+                        }
+                    })
                 });
             },
-        )
+        );
+        output.textures_delta.clear();
+        output
     };
 
-    let live_ctx = egui::Context::default();
+    let live_ctx = tasty_egui_theme::new_context();
     run(&live_ctx, vec![], false);
     run(&live_ctx, click(pos2(60.0, 20.0)), false);
     let live = run(&live_ctx, vec![Event::PointerMoved(AWAY)], false);
     let (lt, lp) = trigger_and_search_field(&th, &live);
 
-    let spec_ctx = egui::Context::default();
+    let spec_ctx = tasty_egui_theme::new_context();
     run(&spec_ctx, vec![], true);
     let spec = run(&spec_ctx, vec![], true);
     let (st, sp) = trigger_and_search_field(&th, &spec);
@@ -551,13 +569,13 @@ fn the_specimen_popup_sits_where_the_live_popup_does() {
 /// 프레임에는 `changed` 와 응답의 changed 가 함께 선다.
 #[test]
 fn show_response_returns_the_trigger_response() {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let th = theme();
     let mut value = Some("Fira Code".to_owned());
     let mut last = None;
     let mut run = |events: Vec<Event>, value: &mut Option<String>| {
         // 프레임 출력은 쓰지 않고 위젯 결과만 읽는다.
-        let _ = ctx.run(
+        ctx.run_pass(
             RawInput {
                 screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(600.0, 600.0))),
                 focused: true,
@@ -565,20 +583,24 @@ fn show_response_returns_the_trigger_response() {
                 ..Default::default()
             },
             |c| {
-                egui::CentralPanel::default().show(c, |ui| {
-                    let origin = ui.cursor().min;
-                    let out = SearchableSelect::new(SALT, &OPTIONS, LABELS)
-                        .width(LogicalPx(WIDTH))
-                        .show_response(ui, &th, value);
-                    last = Some((
-                        origin,
-                        out.response.rect,
-                        out.changed,
-                        out.response.changed(),
-                    ));
+                c.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| {
+                        let origin = ui.cursor().min;
+                        let out = SearchableSelect::new(SALT, &OPTIONS, LABELS)
+                            .width(LogicalPx(WIDTH))
+                            .show_response(ui, &th, value);
+                        last = Some((
+                            origin,
+                            out.response.rect,
+                            out.changed,
+                            out.response.changed(),
+                        ));
+                    })
                 });
             },
-        );
+        )
+        .textures_delta
+        .clear();
         last.expect("위젯을 그렸다")
     };
     run(vec![], &mut value);

@@ -92,7 +92,7 @@ const fn narrowest(count: usize, state: RowState) -> CountRow {
 
 fn paint_title_line(ui: &mut egui::Ui, th: &Theme, r: &CountRow) {
     let title_h =
-        ui.fonts(|f| f.row_height(&egui::FontId::proportional(th.font_size_body.value())));
+        ui.fonts_mut(|f| f.row_height(&egui::FontId::proportional(th.font_size_body.value())));
     ui.spacing_mut().item_spacing.x = th.workspace_running_count_gap().value();
     let slot = egui::vec2(th.workspace_dot_slot().value(), title_h);
     let (slot, _) = ui.allocate_exact_size(slot, egui::Sense::hover());
@@ -206,7 +206,7 @@ fn paint_body_lines(ui: &mut egui::Ui, th: &Theme, r: &CountRow, body_indent: f3
                     ..Default::default()
                 },
             );
-            let galley = ui.fonts(|f| f.layout_job(job));
+            let galley = ui.fonts_mut(|f| f.layout_job(job));
             ui.label(galley);
         });
     }

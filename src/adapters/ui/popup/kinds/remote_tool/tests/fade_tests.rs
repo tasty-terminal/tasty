@@ -3,7 +3,7 @@ use super::*;
 /// 헤드리스로 목록 스크롤 영역을 한 프레임 그리고, 칠해진 Mesh 개수를 센다.
 /// 가장자리 페이드는 이 파일에서 Mesh 를 쓰는 유일한 지점이라 개수가 곧 페이드 수다.
 fn painted_fades(view_h: LogicalPx, rows: usize) -> usize {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let th = theme::theme();
     let input = egui::RawInput {
         screen_rect: Some(egui::Rect::from_min_size(
@@ -12,15 +12,18 @@ fn painted_fades(view_h: LogicalPx, rows: usize) -> usize {
         )),
         ..Default::default()
     };
-    let full = ctx.run(input, |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| {
-            scroll_list_with_fade(ui, &th, |ui| {
-                for i in 0..rows {
-                    ui.label(format!("row {i}"));
-                }
-            });
+    let mut full = ctx.run_pass(input, |ctx| {
+        ctx.root_ui(|root_ui| {
+            egui::CentralPanel::default().show(root_ui, |ui| {
+                scroll_list_with_fade(ui, &th, |ui| {
+                    for i in 0..rows {
+                        ui.label(format!("row {i}"));
+                    }
+                });
+            })
         });
     });
+    full.textures_delta.clear();
     let mut n = 0;
     for shape in full.shapes.iter() {
         count_mesh(&shape.shape, &mut n);

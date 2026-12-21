@@ -321,7 +321,8 @@ impl View for SettingsView {
     }
 
     fn render(&mut self) {
-        if !self.base.state.dirty {
+        // 표면이 다음 시도를 기다리면 이른 redraw는 그리지 않고 dirty를 남긴다(그 시각에 깨운다).
+        if !self.base.state.dirty || !self.base.ready_to_draw() {
             return;
         }
         self.base.begin_frame();
@@ -346,7 +347,7 @@ impl View for SettingsView {
         let mut titlebar_close = false;
         let window = &self.base.winit;
         let ui_state = &mut self.settings_ui_state;
-        let full_output = self
+        let mut full_output = self
             .base
             .gpu
             .run_window_pass(window, ui_state, |ctx, pass| {
@@ -391,6 +392,9 @@ impl View for SettingsView {
         self.settings = settings;
         if titlebar_close && let Some(setup) = &mut self.settings_ui_state.setup {
             if setup.busy() {
+                self.base
+                    .gpu
+                    .skip_egui_textures(&mut full_output.textures_delta);
                 return;
             }
             setup.cancel();

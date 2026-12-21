@@ -10,7 +10,7 @@ const CHECK_STROKE: f32 = 2.0;
 
 /// 체크박스·간격·라벨의 전체 폭. 메뉴 등에서 필요한 폭을 먼저 계산할 때 사용한다.
 pub fn checkbox_width(ui: &egui::Ui, theme: &Theme, label: &str) -> f32 {
-    let galley = ui.fonts(|f| {
+    let galley = ui.fonts_mut(|f| {
         f.layout_no_wrap(
             label.to_owned(),
             egui::FontId::proportional(theme.font_size_body.value()),
@@ -112,7 +112,7 @@ fn draw_checkbox(
         job.wrap = egui::text::TextWrapping::truncate_at_width(label_max);
         job
     };
-    let galley = ui.fonts(|f| f.layout_job(job));
+    let galley = ui.fonts_mut(|f| f.layout_job(job));
     let h = box_sz.max(galley.rect.height());
     // 빈 라벨은 상자만 차지한다(간격을 두지 않는다).
     let w = if label.is_empty() && id.is_some() {
@@ -364,12 +364,15 @@ mod ground_tests {
 
     /// 해제 상자의 테두리 색을 그려서 읽는다.
     fn edge(theme: &Theme, enabled: bool, ground: Ground) -> egui::Color32 {
-        let ctx = egui::Context::default();
-        let out = ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                checkbox(ui, theme, &mut false, "", enabled, ground);
+        let ctx = tasty_egui_theme::new_context();
+        let mut out = ctx.run_pass(egui::RawInput::default(), |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    checkbox(ui, theme, &mut false, "", enabled, ground);
+                })
             });
         });
+        out.textures_delta.clear();
         out.shapes
             .iter()
             .filter_map(|s| match &s.shape {

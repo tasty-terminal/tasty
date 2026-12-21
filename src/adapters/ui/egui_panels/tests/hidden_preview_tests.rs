@@ -33,9 +33,11 @@ fn frame(
         events,
         ..Default::default()
     };
-    drop(ctx.run(raw, |ctx| {
+    ctx.run_pass(raw, |ctx| {
         crate::adapters::ui::draw_egui_panels(ctx, state, &read, &panes, 1.0);
-    }));
+    })
+    .textures_delta
+    .clear();
     state
         .take_pending_intents()
         .into_iter()
@@ -59,7 +61,7 @@ fn dragging(mirror: bool) -> (egui::Context, RequestContext, EngineSession, u32,
         .expect("ExplorerPanel")
         .preview
         .open = true;
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let start = crate::theme::theme().explorer_preview_width().value();
     let grip = pos2(W - start, H / 2.0);
     let moved = |x: f32| vec![Event::PointerMoved(pos2(x, grip.y))];

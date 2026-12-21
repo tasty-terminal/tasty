@@ -292,7 +292,7 @@ pub(crate) fn sync(
     else {
         return;
     };
-    let rect = rect_from_settings(settings, ctx.screen_rect(), &theme);
+    let rect = rect_from_settings(settings, ctx.viewport_rect(), &theme);
     // intent-exempt: 방금 연 인스턴스의 처음 자리를 저장값으로 정한다.
     if let Some(popup) = state.popups.instance_mut(iid) {
         popup.pos = rect.min;
@@ -529,7 +529,7 @@ fn draw_content(
     let pad = theme.modhint_pad().value();
     egui::ScrollArea::vertical()
         .auto_shrink([false, false])
-        .drag_to_scroll(false)
+        .scroll_source(tasty_egui_theme::NO_DRAG_SCROLL)
         .show(&mut list_ui, |ui| {
             if wheel_y != 0.0 {
                 ui.scroll_with_delta(egui::vec2(0.0, wheel_y));
@@ -558,8 +558,8 @@ pub(crate) fn modifier_free_wheel_y(ctx: &egui::Context, rect: egui::Rect) -> f3
     if !pointer_over {
         return 0.0;
     }
-    let line_speed = ctx.options(|o| o.line_scroll_speed);
-    let page = ctx.screen_rect().height();
+    let line_speed = ctx.options(|o| o.input_options.line_scroll_speed);
+    let page = ctx.viewport_rect().height();
     ctx.input(|i| {
         let m = i.modifiers;
         if !(m.ctrl || m.mac_cmd || m.command || m.shift) {

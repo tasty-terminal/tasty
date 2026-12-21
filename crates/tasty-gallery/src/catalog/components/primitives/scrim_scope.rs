@@ -309,7 +309,7 @@ fn shell_mock(
     // 덮인 범위 위에 놓인 막이 아래 버튼의 hover·누름을 가져간다. 범위 밖 버튼은 막지 않는다.
     ui.interact(
         scrim_rect,
-        ui.id()
+        ui.scope_id()
             .with(("scrim_block", rect.min.x.to_bits(), rect.min.y.to_bits())),
         egui::Sense::click_and_drag(),
     );
@@ -545,7 +545,7 @@ mod tests {
         for (scope, owner_hover, adjacent_hover) in
             [(Scope::Surface, false, true), (Scope::Window, false, false)]
         {
-            let ctx = egui::Context::default();
+            let ctx = tasty_egui_theme::new_context();
             let mut centers = None;
             let mut hovered = (false, false);
             for pointer in [None, Some(0), Some(0), Some(1), Some(1)] {
@@ -555,7 +555,7 @@ mod tests {
                     }
                     _ => Vec::new(),
                 };
-                drop(ctx.run(
+                ctx.run_pass(
                     egui::RawInput {
                         screen_rect: Some(egui::Rect::from_min_size(
                             egui::Pos2::ZERO,
@@ -565,17 +565,22 @@ mod tests {
                         ..Default::default()
                     },
                     |ctx| {
-                        egui::CentralPanel::default().show(ctx, |ui| {
-                            let (owner, adjacent) = shell_mock(ui, &theme, ShellProps::new(scope));
-                            centers = Some((owner.rect.center(), adjacent.rect.center()));
-                            match pointer {
-                                Some(0) => hovered.0 = owner.hovered(),
-                                Some(1) => hovered.1 = adjacent.hovered(),
-                                _ => {}
-                            }
+                        ctx.root_ui(|root_ui| {
+                            egui::CentralPanel::default().show(root_ui, |ui| {
+                                let (owner, adjacent) =
+                                    shell_mock(ui, &theme, ShellProps::new(scope));
+                                centers = Some((owner.rect.center(), adjacent.rect.center()));
+                                match pointer {
+                                    Some(0) => hovered.0 = owner.hovered(),
+                                    Some(1) => hovered.1 = adjacent.hovered(),
+                                    _ => {}
+                                }
+                            })
                         });
                     },
-                ));
+                )
+                .textures_delta
+                .clear();
             }
             assert_eq!(hovered, (owner_hover, adjacent_hover), "{scope:?}");
         }

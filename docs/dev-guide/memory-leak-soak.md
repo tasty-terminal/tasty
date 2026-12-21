@@ -101,7 +101,7 @@ warmup(기본 앞 10% 체크포인트)을 제외하고:
 - **`leaks` 는 diff 로만** — 절대값은 AppKit/XPC 부팅 노이즈를 포함한다 (Apple 자체 바이너리도
   ROOT LEAK 를 보고). warmup 직후와 종료 직전 2점을 떠 성장분만 판정한다.
 - **알려진 상류 잔류 — egui `WidgetRects` layer 누적**: surface churn 시나리오(s1·s2·s6)의
-  root RSS FLAG 에는 측정한 egui 0.31의 구조적 성장분이 포함된다.
+  root RSS FLAG 에는 egui의 구조적 성장분(0.31에서 측정, 0.37도 `WidgetRects::clear()`가 같다)이 포함된다.
   `WidgetRects::clear()` 가 `by_layer` 의 Vec 내용만 비우고 map 항목(capacity 포함)을 제거하지
   않아, surface 마다 고유 `Area` id 를 쓰는 tasty 에서 닫힌 surface 의 layer 항목(~10KB)이
   영구 잔존한다. 닫기 1회당 ~10–12KB — 공개 API 로 purge 불가(상류 몫). soak 판정 시 이

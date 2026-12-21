@@ -383,7 +383,7 @@ fn scene_c(ui: &mut egui::Ui, th: &Theme, mode: Mode) {
         );
         // 메뉴는 버튼 위, 왼쪽 정렬이다. 메뉴 하단을 기준점에 두려면 높이가 필요하므로 직전
         // 패스에 잰 높이를 쓰고, 높이를 모르거나 달라졌으면 이 패스를 버리고 다시 그리게 한다.
-        let id = ui.id().with("tools_h");
+        let id = ui.scope_id().with("tools_h");
         let prev_h: Option<f32> = ui.data(|d| d.get_temp(id));
         let pos = egui::pos2(
             rect.left() + z(SCENE_C_MENU_LEFT).value(),

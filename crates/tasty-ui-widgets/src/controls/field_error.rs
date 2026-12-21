@@ -63,7 +63,7 @@ impl FieldErrorState {
 
 /// 어느 버튼이든 누른 프레임부터 그 뗌을 처리하는 프레임까지 참이다. 뗌을 잃은 눌림은 세지 않는다([`pointer_press`]).
 fn pointer_held(ctx: &egui::Context) -> bool {
-    let press = pointer_press(ctx, egui::Id::new("field_error_stale_press"), false);
+    let press = pointer_press(ctx, egui::Id::unique("field_error_stale_press"), false);
     press.held || press.released
 }
 
@@ -108,7 +108,7 @@ pub(crate) fn paint_row_line(
         ui.add_space(indent.value());
         let width = theme.measure_md.value().min(ui.available_width()).max(1.0);
         let caption = theme.font_size_caption.value();
-        let galley = ui.fonts(|f| {
+        let galley = ui.fonts_mut(|f| {
             let mut job = egui::text::LayoutJob::single_section(
                 text.to_owned(),
                 egui::TextFormat {

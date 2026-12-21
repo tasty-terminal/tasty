@@ -52,26 +52,29 @@ mod tests {
     use crate::view::plugins::ui::text_probe::visible_text_rects;
 
     fn texts(kb: &mut KeybindingSettings) -> Vec<(String, egui::Rect)> {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 300.0));
         let th = crate::theme::theme();
-        let output = ctx.run(
+        let mut output = ctx.run_pass(
             egui::RawInput {
                 screen_rect: Some(screen),
                 ..Default::default()
             },
             |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
-                    draw(
-                        ui,
-                        &th,
-                        kb,
-                        &GeneralSettings::default(),
-                        th.settings_label_width(),
-                    );
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| {
+                        draw(
+                            ui,
+                            &th,
+                            kb,
+                            &GeneralSettings::default(),
+                            th.settings_label_width(),
+                        );
+                    })
                 });
             },
         );
+        output.textures_delta.clear();
         visible_text_rects(&output, screen)
     }
 

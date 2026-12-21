@@ -26,25 +26,31 @@ struct Trigger {
 /// 프레임마다 입력 이벤트를 넣고 마지막 프레임에서 트리거 상자와 ring을 읽는다.
 /// CentralPanel 에 둔다(고정 Area 는 클릭을 위젯까지 넘기지 않았다).
 fn trigger(theme: &Theme, frames: &[Vec<Event>]) -> Trigger {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut out = None;
     let mut origin = Pos2::ZERO;
     for events in frames {
-        out = Some(ctx.run(
-            RawInput {
-                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(600.0, 400.0))),
-                focused: true,
-                events: events.clone(),
-                ..Default::default()
-            },
-            |c| {
-                egui::CentralPanel::default().show(c, |ui| {
-                    origin = ui.cursor().min;
-                    let mut sel = 0;
-                    select(ui, theme, "t", &mut sel, &["Ctrl", "Alt"], WIDTH, true);
-                });
-            },
-        ));
+        out = Some({
+            let mut output = ctx.run_pass(
+                RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(600.0, 400.0))),
+                    focused: true,
+                    events: events.clone(),
+                    ..Default::default()
+                },
+                |c| {
+                    c.root_ui(|root_ui| {
+                        egui::CentralPanel::default().show(root_ui, |ui| {
+                            origin = ui.cursor().min;
+                            let mut sel = 0;
+                            select(ui, theme, "t", &mut sel, &["Ctrl", "Alt"], WIDTH, true);
+                        })
+                    });
+                },
+            );
+            output.textures_delta.clear();
+            output
+        });
     }
     let out = out.expect("한 프레임 이상 돌렸다");
     let trigger = Rect::from_min_size(origin, vec2(WIDTH, theme.select_height().value()));
@@ -145,28 +151,31 @@ fn a_pinned_trigger_paints_the_same_borders_as_the_live_select() {
     use tasty_ui_widgets::{SelectLook, select_pinned};
     let th = theme();
     let pinned = |look, enabled| {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut rect = Rect::NOTHING;
-        let out = ctx.run(
+        let mut out = ctx.run_pass(
             RawInput {
                 screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(600.0, 400.0))),
                 ..Default::default()
             },
             |c| {
-                egui::CentralPanel::default().show(c, |ui| {
-                    rect = select_pinned(
-                        ui,
-                        &th,
-                        tasty_ui_widgets::Ground::Panel,
-                        Some("Tasty rc"),
-                        "Select a profile…",
-                        LogicalPx(WIDTH),
-                        look,
-                        enabled,
-                    );
+                c.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| {
+                        rect = select_pinned(
+                            ui,
+                            &th,
+                            tasty_ui_widgets::Ground::Panel,
+                            Some("Tasty rc"),
+                            "Select a profile…",
+                            LogicalPx(WIDTH),
+                            look,
+                            enabled,
+                        );
+                    })
                 });
             },
         );
+        out.textures_delta.clear();
         let mut border = Vec::new();
         let mut rings = Vec::new();
         for s in &out.shapes {

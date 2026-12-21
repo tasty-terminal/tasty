@@ -207,7 +207,7 @@ fn sev_ink(theme: &Theme, kind: Kind) -> egui::Color32 {
     }
 }
 
-/// 좌측 목록 — 본체 `SidePanel::left("plugins_attention_list")`. 행 높이·패딩은
+/// 좌측 목록 — 본체 `Panel::left("plugins_attention_list")`. 행 높이·패딩은
 /// Installed 목록과 같은 토큰 조립이고, 두 번째 줄이 사유 라벨(severity 색)이다.
 pub(super) fn list_pane(ui: &mut egui::Ui, theme: &Theme, rect: egui::Rect, selected: usize) {
     let p = ui.painter_at(rect);

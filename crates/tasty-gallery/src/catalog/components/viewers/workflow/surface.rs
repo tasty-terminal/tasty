@@ -234,8 +234,8 @@ pub fn paint(
     focused: Option<bool>,
 ) {
     let narrow = rect.width() < tasty_ui_widgets::GRAPH_NARROW_HEADER.value();
-    let pick_key = ui.id().with(("workflow_surface_pick", salt));
-    let sel_key = ui.id().with(("workflow_surface_sel", salt));
+    let pick_key = ui.scope_id().with(("workflow_surface_pick", salt));
+    let sel_key = ui.scope_id().with(("workflow_surface_sel", salt));
     let mut picked: usize = ui.data(|d| d.get_temp(pick_key)).unwrap_or(0);
     let mut view: tasty_ui_widgets::GraphView =
         ui.data(|d| d.get_temp(sel_key)).unwrap_or_else(|| {

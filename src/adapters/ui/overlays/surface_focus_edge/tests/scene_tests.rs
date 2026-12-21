@@ -218,15 +218,16 @@ fn the_occupancy_ring_is_clipped_below_the_row() {
     super::collect(&mut state, &read, &panes, SCALE);
     let below = state.surface_focus_edges.first().expect("edge leaf").below;
     let stroke = tasty_ui_widgets::occupancy_edge_stroke(&crate::theme::theme(), true);
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     ctx.set_pixels_per_point(SCALE);
     let active = state.active_workspace_index(&read);
     let tab_bar = state.tab_bar_height;
-    let output = ctx.run(egui::RawInput::default(), |ctx| {
+    let mut output = ctx.run_pass(egui::RawInput::default(), |ctx| {
         crate::adapters::ui::egui_panels::draw_occupied_overlays(
             ctx, &mut state, active, tab_bar, &read, &panes, SCALE,
         );
     });
+    output.textures_delta.clear();
     let clips: Vec<egui::Rect> = output
         .shapes
         .iter()
@@ -310,7 +311,7 @@ fn the_painted_edge_ends_on_the_host_row_and_opens_only_the_composited_clip() {
         },
     );
     let paint = |has_body: bool| {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         ctx.set_pixels_per_point(PPP);
         let input = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
@@ -319,15 +320,19 @@ fn the_painted_edge_ends_on_the_host_row_and_opens_only_the_composited_clip() {
             )),
             ..Default::default()
         };
-        ctx.run(input, |ctx| {
-            super::paint(
-                ctx,
-                &state,
-                has_body.then(|| crate::app::plugins::plugin_display::PluginDisplay::new(&mgr)),
-                &composed,
-                PPP,
-            );
-        })
+        {
+            let mut output = ctx.run_pass(input, |ctx| {
+                super::paint(
+                    ctx,
+                    &state,
+                    has_body.then(|| crate::app::plugins::plugin_display::PluginDisplay::new(&mgr)),
+                    &composed,
+                    PPP,
+                );
+            });
+            output.textures_delta.clear();
+            output
+        }
         .shapes
     };
 
@@ -399,11 +404,12 @@ fn a_window_scope_popup_with_key_focus_leaves_nothing_lit() {
         ));
         edges + beds
     };
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let bars = |state: &mut MainViewState| {
-        let out = ctx.run(egui::RawInput::default(), |ctx| {
+        let mut out = ctx.run_pass(egui::RawInput::default(), |ctx| {
             crate::adapters::ui::draw_popups(ctx, state, &read, &panes, screen(), SCALE);
         });
+        out.textures_delta.clear();
         let frames: Vec<egui::Rect> = state
             .popups
             .instances_of("notifications")

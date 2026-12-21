@@ -216,7 +216,7 @@ fn switch_modifier_section(ui: &mut egui::Ui, theme: &Theme) {
     let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
     let mut selected = names.iter().position(|n| *n == current).unwrap_or(0);
     let frame = StackRow {
-        id: ui.id().with("gallery_kb_switch_modifier"),
+        id: ui.scope_id().with("gallery_kb_switch_modifier"),
         label_col: col,
         row_h: theme.kb_record_height(),
         label,
@@ -236,7 +236,7 @@ fn switch_modifier_section(ui: &mut egui::Ui, theme: &Theme) {
     });
     for (label, combo) in [(slot.as_str(), &slot_combo), (next, &next_combo)] {
         let frame = StackRow {
-            id: ui.id().with(("gallery_kb_switch_slot", label)),
+            id: ui.scope_id().with(("gallery_kb_switch_slot", label)),
             label_col: col,
             row_h: theme.kb_record_height(),
             label,
@@ -264,7 +264,7 @@ pub(in super::super) fn row(
     bindings: &[&str],
 ) {
     let frame = StackRow {
-        id: ui.id().with(("gallery_kb_row", label)),
+        id: ui.scope_id().with(("gallery_kb_row", label)),
         label_col: col,
         row_h: theme.kb_record_height(),
         label,

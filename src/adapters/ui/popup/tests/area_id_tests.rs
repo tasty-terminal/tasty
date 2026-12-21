@@ -14,14 +14,16 @@ fn frame(ctx: &egui::Context, mgr: &mut PopupManager) -> Vec<egui::LayerId> {
         ..Default::default()
     };
     let mut layers = Vec::new();
-    drop(ctx.run(raw, |ctx| {
+    ctx.run_pass(raw, |ctx| {
         layers = mgr
             .draw(ctx, &mut |_, _| {}, None, &[])
             .layers
             .into_iter()
             .map(|(_, layer)| layer)
             .collect();
-    }));
+    })
+    .textures_delta
+    .clear();
     layers
 }
 
@@ -41,7 +43,7 @@ fn reordering_or_closing_keeps_the_other_instance_area_id() {
     );
     let a = mgr.open(ID, PopupScope::Surface(1)).unwrap();
     mgr.open(ID, PopupScope::Surface(2)).unwrap();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let first = frame(&ctx, &mut mgr);
     let (layer_a, layer_b) = (first[0], first[1]);
     assert_ne!(layer_a, layer_b, "each instance has its own layer");

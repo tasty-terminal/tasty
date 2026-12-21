@@ -23,18 +23,21 @@ struct Paint {
 }
 
 fn paint(draw: impl Fn(&mut egui::Ui)) -> Paint {
-    let ctx = egui::Context::default();
-    let out = ctx.run(
+    let ctx = tasty_egui_theme::new_context();
+    let mut out = ctx.run_pass(
         RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(600.0, 400.0))),
             ..Default::default()
         },
         |c| {
-            egui::CentralPanel::default()
-                .frame(egui::Frame::NONE)
-                .show(c, |ui| draw(ui));
+            c.root_ui(|root_ui| {
+                egui::CentralPanel::default()
+                    .frame(egui::Frame::NONE)
+                    .show(root_ui, |ui| draw(ui))
+            });
         },
     );
+    out.textures_delta.clear();
     let mut p = Paint {
         fills: Vec::new(),
         strokes: Vec::new(),

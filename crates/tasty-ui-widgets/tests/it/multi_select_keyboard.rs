@@ -67,16 +67,20 @@ fn frame(
     let mut esc_left = false;
     let mut tab_left = false;
 
-    let _out = ctx.run(raw(events), |c| {
-        egui::CentralPanel::default().show(c, |ui| {
-            multi_select(
-                ui, theme, SALT, selected, OPTIONS, disabled, &LABELS, None, WIDTH, true,
-            );
-            open = ui.memory(|m| m.is_popup_open(multi_select_popup_id(ui, SALT)));
-            esc_left = ui.input(|i| i.key_pressed(Key::Escape));
-            tab_left = ui.input(|i| i.key_pressed(Key::Tab));
+    ctx.run_pass(raw(events), |c| {
+        c.root_ui(|root_ui| {
+            egui::CentralPanel::default().show(root_ui, |ui| {
+                multi_select(
+                    ui, theme, SALT, selected, OPTIONS, disabled, &LABELS, None, WIDTH, true,
+                );
+                open = egui::Popup::is_id_open(ui.ctx(), multi_select_popup_id(ui, SALT));
+                esc_left = ui.input(|i| i.key_pressed(Key::Escape));
+                tab_left = ui.input(|i| i.key_pressed(Key::Tab));
+            })
         });
-    });
+    })
+    .textures_delta
+    .clear();
 
     Frame {
         open,
@@ -94,7 +98,7 @@ fn focus_trigger(ctx: &egui::Context, theme: &Theme, selected: &mut [bool]) {
 #[test]
 fn arrow_down_opens_the_popup_from_a_focused_trigger() {
     let theme = tasty_themes::mocha_fallback();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut selected = vec![false; OPTIONS.len()];
 
     focus_trigger(&ctx, &theme, &mut selected);
@@ -105,7 +109,7 @@ fn arrow_down_opens_the_popup_from_a_focused_trigger() {
 #[test]
 fn enter_opens_then_space_toggles_without_closing() {
     let theme = tasty_themes::mocha_fallback();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut selected = vec![false; OPTIONS.len()];
 
     focus_trigger(&ctx, &theme, &mut selected);
@@ -131,7 +135,7 @@ fn enter_opens_then_space_toggles_without_closing() {
 #[test]
 fn arrow_up_walks_backwards_and_wraps() {
     let theme = tasty_themes::mocha_fallback();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut selected = vec![false; OPTIONS.len()];
 
     focus_trigger(&ctx, &theme, &mut selected);
@@ -147,7 +151,7 @@ fn arrow_up_walks_backwards_and_wraps() {
 #[test]
 fn active_row_skips_disabled_rows() {
     let theme = tasty_themes::mocha_fallback();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut selected = vec![false; OPTIONS.len()];
     // 1 번 행만 비활성 — ↓ 두 번이면 0 → 2 여야 한다(1 을 건너뛴다).
     let disabled = [false, true, false, false];
@@ -192,7 +196,7 @@ fn active_row_skips_disabled_rows() {
 #[test]
 fn home_and_end_jump_to_the_first_and_last_enabled_row() {
     let theme = tasty_themes::mocha_fallback();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut selected = vec![false; OPTIONS.len()];
     // 양 끝이 비활성 — Home/End 는 각각 1 번·2 번 행에 서야 한다.
     let disabled = [true, false, false, true];
@@ -229,7 +233,7 @@ fn home_and_end_jump_to_the_first_and_last_enabled_row() {
 #[test]
 fn escape_closes_the_popup_keeps_focus_and_consumes_the_key() {
     let theme = tasty_themes::mocha_fallback();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut selected = vec![false; OPTIONS.len()];
 
     focus_trigger(&ctx, &theme, &mut selected);
@@ -260,7 +264,7 @@ fn escape_closes_the_popup_keeps_focus_and_consumes_the_key() {
 #[test]
 fn tab_closes_the_popup_but_leaves_the_key_for_focus_move() {
     let theme = tasty_themes::mocha_fallback();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut selected = vec![false; OPTIONS.len()];
 
     focus_trigger(&ctx, &theme, &mut selected);
@@ -278,7 +282,7 @@ fn tab_closes_the_popup_but_leaves_the_key_for_focus_move() {
 #[test]
 fn active_row_resets_on_each_open() {
     let theme = tasty_themes::mocha_fallback();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut selected = vec![false; OPTIONS.len()];
 
     focus_trigger(&ctx, &theme, &mut selected);

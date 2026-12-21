@@ -114,7 +114,7 @@ fn ineligible(condition: &'static str, reason: impl Into<String>) -> Verdict {
 pub struct Host {
     pub repository: String,
     pub contract: HostContract,
-    /// `Cargo.lock` epaint 출처로 고른 계약 행의 사본 트리.
+    /// `Cargo.lock` epaint 출처로 고른 계약 행의 epaint 트리.
     pub epaint_tree: String,
     pub builtins: BTreeSet<String>,
     /// id → 누적 하한 판.
@@ -543,7 +543,7 @@ pub fn judge(tag: &str, files: &CandidateFiles, host: &Host) -> Verdict {
         return ineligible(
             "8",
             format!(
-                "(e)축: 메타 epaint_patch_tree {}가 계약 행의 사본 트리 {}와 다르다",
+                "(e)축: 메타 epaint_patch_tree {}가 계약 행의 epaint 트리 {}와 다르다",
                 lock.release.epaint_patch_tree, host.epaint_tree
             ),
         );

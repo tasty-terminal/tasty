@@ -275,6 +275,7 @@ pub fn submit_terminals(
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view,
                 resolve_target: None,
+                depth_slice: None,
                 ops: wgpu::Operations {
                     load: wgpu::LoadOp::Clear(crate::window_pass::background(opacity)),
                     store: wgpu::StoreOp::Store,
@@ -283,6 +284,7 @@ pub fn submit_terminals(
             depth_stencil_attachment: None,
             timestamp_writes: None,
             occlusion_query_set: None,
+            multiview_mask: None,
         });
         renderer.render_all(&mut render_pass, size.width, size.height);
     }

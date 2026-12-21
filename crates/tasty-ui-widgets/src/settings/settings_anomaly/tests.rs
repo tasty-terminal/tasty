@@ -9,7 +9,7 @@ fn emitted_switch_captions_fit_the_measure_and_keep_mixed_ink() {
         theme.settings_content_max_width().value(),
         theme.measure_md.value() / 2.0,
     ] {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let ids = ["rss_surge", "slow_loop", "call_burst"];
         let sections = ids.map(|detector| AnomalySection {
             title: "Section",
@@ -25,7 +25,7 @@ fn emitted_switch_captions_fit_the_measure_and_keep_mixed_ink() {
         let mut controls = 0;
         for _ in 0..3 {
             controls = 0;
-            output = ctx.run(
+            output = ctx.run_pass(
                 egui::RawInput {
                     screen_rect: Some(egui::Rect::from_min_size(
                         egui::Pos2::ZERO,
@@ -34,7 +34,7 @@ fn emitted_switch_captions_fit_the_measure_and_keep_mixed_ink() {
                     ..Default::default()
                 },
                 |ctx| {
-                    egui::Area::new(egui::Id::new("settings"))
+                    egui::Area::new(egui::Id::unique("settings"))
                         .fixed_pos(egui::Pos2::ZERO)
                         .fade_in(false)
                         .show(ctx, |ui| {
@@ -54,6 +54,7 @@ fn emitted_switch_captions_fit_the_measure_and_keep_mixed_ink() {
                         });
                 },
             );
+            output.textures_delta.clear();
         }
         assert_eq!(controls, 9, "caption wrapping must retain every control");
         let captions: Vec<_> = output
@@ -90,7 +91,7 @@ fn emitted_switch_captions_fit_the_measure_and_keep_mixed_ink() {
                 egui::FontFamily::Monospace
             );
             assert_eq!(
-                &text.galley.job.text[sections[1].byte_range.clone()],
+                &text.galley.job.text[sections[1].byte_range.start.0..sections[1].byte_range.end.0],
                 detector
             );
             assert_eq!(sections[2].format.color, theme.text_muted().to_egui());

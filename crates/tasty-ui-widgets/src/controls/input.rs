@@ -347,7 +347,7 @@ impl<'a> Input<'a> {
             // 글자 칸 높이는 egui처럼 줄 높이와 그 GUI 반올림 중 큰 값이다(egui TextEdit::show_content의
             // desired_inner_size).
             let (te_pad_x, te_pad_y) = if covers {
-                let row = ui.fonts(|f| f.row_height(&font));
+                let row = ui.fonts_mut(|f| f.row_height(&font));
                 let text_h = row.max(row.round_ui());
                 (
                     theme.input_padding_x(),
@@ -357,28 +357,28 @@ impl<'a> Input<'a> {
                 (LogicalPx(0.0), crate::tokens::STRUCT_GAP_2)
             };
             let te = egui::TextEdit::singleline(text)
-                .frame(false)
-                .margin(crate::margin_sym(te_pad_x, te_pad_y))
-                .desired_width(te_w)
                 .hint_text(hint)
                 .font(font.clone())
-                .horizontal_align(self.align)
                 // 원문은 입력·복사·커서용으로 남기고 표시 글자만 아래에서 덧그린다.
                 .text_color(
                     self.idle_text
                         .map_or(text_color, |_| egui::Color32::TRANSPARENT),
                 )
                 .interactive(self.enabled);
-            let te = if let Some(margin) = self.text_margin {
-                te.margin(egui::vec2(margin.value(), margin.value()))
-            } else {
-                te
-            };
             let te = match self.id {
                 Some(id) => te.id(id),
                 None => te,
             };
-            let out = te.show(ui);
+            let margin = match self.text_margin {
+                Some(margin) => crate::margin_sym(margin, margin),
+                None => crate::margin_sym(te_pad_x, te_pad_y),
+            };
+            let out = tasty_egui_theme::TextField::new(te)
+                .frameless()
+                .margin(margin)
+                .desired_width(te_w)
+                .horizontal_align(self.align)
+                .show(ui);
             paint_idle_text(ui, &out, self.idle_text, font, text_color);
             let clipped = out.galley.size().x > out.text_clip_rect.width();
             if self.full_value_tooltip {
@@ -388,11 +388,11 @@ impl<'a> Input<'a> {
                         .mono(true)
                         .id_source(out.response.id.with("full_value"));
                     // 버블이 포인터를 덮으면 hover 가 끊겨 깜박이므로 들어가는 쪽에 둔다.
-                    tip.placement_top_then_bottom(ui.ctx(), theme, outer, ui.ctx().screen_rect())
+                    tip.placement_top_then_bottom(ui.ctx(), theme, outer, ui.ctx().viewport_rect())
                         .show(ui, theme, outer);
                 }
             }
-            let r = out.response;
+            let r = out.response.response;
             if let Some(g) = addon_galley {
                 let (arect, _) = ui.allocate_exact_size(g.rect.size(), egui::Sense::hover());
                 ui.painter().galley(arect.min, g, muted);
@@ -503,28 +503,32 @@ mod tests {
             .into_iter()
             .enumerate()
             {
-                let ctx = egui::Context::default();
+                let ctx = tasty_egui_theme::new_context();
                 let rect = std::cell::Cell::new(egui::Rect::NOTHING);
                 let draw = |pos: Option<egui::Pos2>| {
-                    ctx.run(
+                    let mut output = ctx.run_pass(
                         egui::RawInput {
                             events: pos.map(egui::Event::PointerMoved).into_iter().collect(),
                             ..Default::default()
                         },
                         |ctx| {
-                            egui::CentralPanel::default().show(ctx, |ui| {
-                                let field = match index {
-                                    1 => Input::new().ground(crate::Ground::Raised),
-                                    2 => Input::new().focus_look(true),
-                                    3 => Input::new().invalid(true),
-                                    4 => Input::new().read_only(true),
-                                    5 => Input::new().enabled(false),
-                                    _ => Input::new(),
-                                };
-                                rect.set(field.show(ui, &th, &mut String::new()).rect);
+                            ctx.root_ui(|root_ui| {
+                                egui::CentralPanel::default().show(root_ui, |ui| {
+                                    let field = match index {
+                                        1 => Input::new().ground(crate::Ground::Raised),
+                                        2 => Input::new().focus_look(true),
+                                        3 => Input::new().invalid(true),
+                                        4 => Input::new().read_only(true),
+                                        5 => Input::new().enabled(false),
+                                        _ => Input::new(),
+                                    };
+                                    rect.set(field.show(ui, &th, &mut String::new()).rect);
+                                })
                             });
                         },
-                    )
+                    );
+                    output.textures_delta.clear();
+                    output
                 };
                 let rest = draw(None);
                 if index == 0 {
@@ -562,12 +566,15 @@ mod tests {
             ..Default::default()
         };
         let mut focused = false;
-        let output = ctx.run(raw, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                let resp = Input::new().mono(true).read_only(true).show(ui, theme, buf);
-                focused = resp.has_focus();
+        let mut output = ctx.run_pass(raw, |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    let resp = Input::new().mono(true).read_only(true).show(ui, theme, buf);
+                    focused = resp.has_focus();
+                })
             });
         });
+        output.textures_delta.clear();
         Frame { focused, output }
     }
 
@@ -587,7 +594,7 @@ mod tests {
     #[test]
     fn read_only_input_focuses_and_copies_but_does_not_edit() {
         let theme = tasty_themes::mocha_fallback();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut buf = String::from("#89b4fa");
 
         let idle = frame(&ctx, &theme, &mut buf, Vec::new());
@@ -684,7 +691,7 @@ mod tests {
     #[test]
     fn input_takes_only_its_outer_rect_in_a_horizontal_layout() {
         let theme = tasty_themes::mocha_fallback();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(400.0, 200.0));
         let mut buf = String::from("#89b4fa");
         let mut seen = None;
@@ -694,18 +701,22 @@ mod tests {
                 ..Default::default()
             };
             // 첫 프레임은 폰트 준비용이다. 출력은 쓰지 않는다.
-            drop(ctx.run(raw, |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
-                    ui.horizontal(|ui| {
-                        let field = Input::new()
-                            .width(theme.field_width_xs.value())
-                            .show(ui, &theme, &mut buf);
-                        let next =
-                            ui.allocate_exact_size(egui::vec2(8.0, 8.0), egui::Sense::hover());
-                        seen = Some((field.rect, next.0, ui.spacing().item_spacing.x));
-                    });
+            ctx.run_pass(raw, |ctx| {
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| {
+                        ui.horizontal(|ui| {
+                            let field = Input::new()
+                                .width(theme.field_width_xs.value())
+                                .show(ui, &theme, &mut buf);
+                            let next =
+                                ui.allocate_exact_size(egui::vec2(8.0, 8.0), egui::Sense::hover());
+                            seen = Some((field.rect, next.0, ui.spacing().item_spacing.x));
+                        });
+                    })
                 });
-            }));
+            })
+            .textures_delta
+            .clear();
         }
         let (outer, next, gap) = seen.expect("frame ran");
         assert_eq!(outer.width(), theme.field_width_xs.value());
@@ -717,7 +728,7 @@ mod tests {
     #[test]
     fn text_addon_and_trailing_sit_on_the_box_padding() {
         let theme = tasty_themes::mocha_fallback();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(400.0, 200.0));
         let pad = theme.input_padding_x().value();
         let size = theme.icon_glyph_size_md.value();
@@ -731,20 +742,23 @@ mod tests {
                 ..Default::default()
             };
             // 첫 프레임은 폰트 준비용이다.
-            let out = ctx.run(raw, |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
-                    let a = Input::new()
-                        .mono(true)
-                        .addon("lines")
-                        .width(theme.field_width_color.value())
-                        .show(ui, &theme, &mut num);
-                    let t = Input::new()
-                        .trailing(&paint, size)
-                        .width(theme.field_width_xs.value())
-                        .show(ui, &theme, &mut name);
-                    seen = Some((a.rect, t.rect));
+            let mut out = ctx.run_pass(raw, |ctx| {
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| {
+                        let a = Input::new()
+                            .mono(true)
+                            .addon("lines")
+                            .width(theme.field_width_color.value())
+                            .show(ui, &theme, &mut num);
+                        let t = Input::new()
+                            .trailing(&paint, size)
+                            .width(theme.field_width_xs.value())
+                            .show(ui, &theme, &mut name);
+                        seen = Some((a.rect, t.rect));
+                    })
                 });
             });
+            out.textures_delta.clear();
             let text = |s: &str| {
                 out.shapes.iter().find_map(|c| match &c.shape {
                     egui::Shape::Text(t) if t.galley.text() == s => {
@@ -786,18 +800,21 @@ mod tests {
             events,
             ..Default::default()
         };
-        let output = ctx.run(raw, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                ui.add_space(FIELD_TOP);
-                Input::new()
-                    .id(egui::Id::new("field"))
-                    .mono(true)
-                    .width(100.0)
-                    .invalid_at_rest(true)
-                    .full_value_tooltip(true)
-                    .show(ui, theme, buf);
+        let mut output = ctx.run_pass(raw, |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    ui.add_space(FIELD_TOP);
+                    Input::new()
+                        .id(egui::Id::unique("field"))
+                        .mono(true)
+                        .width(100.0)
+                        .invalid_at_rest(true)
+                        .full_value_tooltip(true)
+                        .show(ui, theme, buf);
+                })
             });
         });
+        output.textures_delta.clear();
         let texts = output
             .shapes
             .iter()
@@ -813,13 +830,13 @@ mod tests {
     fn invalid_at_rest_is_red_only_without_focus() {
         let theme = tasty_themes::mocha_fallback();
         let red = theme.input_border_invalid().to_egui();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut buf = "x".to_owned();
         for t in 0..2 {
             let (rest, _) = at_rest_frame(&ctx, &theme, &mut buf, Vec::new(), f64::from(t));
             assert!(rest.contains(&red), "쉬는 상태에 빨강이 없다");
         }
-        ctx.memory_mut(|m| m.request_focus(egui::Id::new("field")));
+        ctx.memory_mut(|m| m.request_focus(egui::Id::unique("field")));
         let (focused, _) = at_rest_frame(&ctx, &theme, &mut buf, Vec::new(), 2.0);
         assert!(!focused.contains(&red), "포커스 중에 빨강을 그렸다");
         assert!(focused.contains(&theme.input_border_focus().to_egui()));
@@ -832,9 +849,9 @@ mod tests {
         let theme = tasty_themes::mocha_fallback();
         let bw = theme.border_width.value();
         for invalid in [false, true] {
-            let ctx = egui::Context::default();
+            let ctx = tasty_egui_theme::new_context();
             let mut buf = "x".to_owned();
-            let id = egui::Id::new("flush");
+            let id = egui::Id::unique("flush");
             let mut outer = egui::Rect::NOTHING;
             let mut run = |ctx: &egui::Context, buf: &mut String, events: Vec<egui::Event>| {
                 let raw = egui::RawInput {
@@ -846,16 +863,22 @@ mod tests {
                     events,
                     ..Default::default()
                 };
-                ctx.run(raw, |ctx| {
-                    egui::CentralPanel::default().show(ctx, |ui| {
-                        outer = Input::new()
-                            .id(id)
-                            .width(120.0)
-                            .invalid(invalid)
-                            .show(ui, &theme, buf)
-                            .rect;
+                {
+                    let mut output = ctx.run_pass(raw, |ctx| {
+                        ctx.root_ui(|root_ui| {
+                            egui::CentralPanel::default().show(root_ui, |ui| {
+                                outer = Input::new()
+                                    .id(id)
+                                    .width(120.0)
+                                    .invalid(invalid)
+                                    .show(ui, &theme, buf)
+                                    .rect;
+                            })
+                        });
                     });
-                })
+                    output.textures_delta.clear();
+                    output
+                }
             };
             let rest = run(&ctx, &mut buf, Vec::new());
             let outside = |o: &egui::FullOutput| -> Vec<(egui::Rect, egui::Color32)> {
@@ -912,7 +935,7 @@ mod tests {
         let theme = tasty_themes::mocha_fallback();
         let hover = egui::Event::PointerMoved(egui::pos2(40.0, FIELD_TOP + 20.0));
         let shows = |value: &str| {
-            let ctx = egui::Context::default();
+            let ctx = tasty_egui_theme::new_context();
             let mut buf = value.to_owned();
             let delay = theme.tooltip_delay().to_secs_f64();
             let mut early = false;

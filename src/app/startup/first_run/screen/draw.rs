@@ -34,7 +34,7 @@ const COPY: [(&str, &str); 7] = [
 /// 상태도 남는다. 그래서 마지막으로 누른 자리가 제목 줄일 때만 그 끌기로 본다.
 #[cfg(target_os = "linux")]
 fn moves_window(ctx: &egui::Context) -> bool {
-    let area = egui::Id::new(crate::adapters::ui::titlebar::DRAG_AREA_ID);
+    let area = egui::Id::unique(crate::adapters::ui::titlebar::DRAG_AREA_ID);
     let pressed_at = ctx.input(|i| i.pointer.press_origin());
     ctx.is_being_dragged(area)
         && ctx
@@ -53,7 +53,7 @@ fn moves_window(_ctx: &egui::Context) -> bool {
 fn pointer_held(ctx: &egui::Context) -> bool {
     pointer_press(
         ctx,
-        egui::Id::new("setup_wizard_stale_press"),
+        egui::Id::unique("setup_wizard_stale_press"),
         moves_window(ctx),
     )
     .held
@@ -67,7 +67,7 @@ impl Screen {
         let th = self.wizard_theme(&global);
         // tooltip과 드롭다운 안쪽은 ctx 스타일을 읽는다. 설정 창에 남지 않도록 끝에서 되돌린다.
         let ctx = ui.ctx().clone();
-        let host_style = ctx.style();
+        let host_style = ctx.global_style();
         if self.reviewing.is_none() {
             tasty_egui_theme::apply_theme_to_egui(&th, &ctx);
         }
@@ -97,7 +97,7 @@ impl Screen {
         );
         // 자식 Ui는 부모가 이미 들고 있는 스타일을 물려받는다.
         if self.reviewing.is_none() {
-            panel.set_style(ctx.style());
+            panel.set_style(ctx.global_style());
         }
         let step = self.wizard.step();
         let i = step.index();
@@ -201,7 +201,7 @@ impl Screen {
         if action != SetupAction::None {
             self.action = action;
         }
-        ctx.set_style(host_style);
+        ctx.set_global_style(host_style);
     }
 
     /// 마법사를 그릴 테마. 고른 테마 카드와 같은 테마이며 배율과 모션 감소는 지금 앱의 값이다.
@@ -705,15 +705,19 @@ require=[{item="online",equals=true}]
             screen.wizard.next();
         }
         screen.bundle = Some(bundle);
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let advance = |s: &mut Screen, action| {
             s.action = action;
             assert!(s.advance_reopened(&ctx).is_none());
         };
         let draw = |s: &mut Screen| {
-            drop(ctx.run(Default::default(), |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| s.review(ui));
-            }));
+            ctx.run_pass(Default::default(), |ctx| {
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| s.review(ui))
+                });
+            })
+            .textures_delta
+            .clear();
         };
         advance(&mut screen, SetupAction::Next);
         assert_eq!(screen.reviewing, Some(0));
@@ -768,16 +772,19 @@ require=[{item="online",equals=true}]
         assert_eq!(screen.wizard.step(), SetupStep::Plugins);
         let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 900.0));
         let shows = |screen: &mut Screen, key: &str| {
-            let ctx = egui::Context::default();
+            let ctx = tasty_egui_theme::new_context();
             let mut found = false;
             for _ in 0..2 {
                 let raw = egui::RawInput {
                     screen_rect: Some(rect),
                     ..Default::default()
                 };
-                let out = ctx.run(raw, |ctx| {
-                    egui::CentralPanel::default().show(ctx, |ui| screen.draw(ui));
+                let mut out = ctx.run_pass(raw, |ctx| {
+                    ctx.root_ui(|root_ui| {
+                        egui::CentralPanel::default().show(root_ui, |ui| screen.draw(ui))
+                    });
                 });
+                out.textures_delta.clear();
                 found = visible_text_rects(&out, rect)
                     .iter()
                     .any(|(text, _)| text == t(key));
@@ -940,9 +947,14 @@ require=[{item="online",equals=true}]
         while screen.wizard.step() != SetupStep::Appearance {
             screen.wizard.next();
         }
-        drop(egui::Context::default().run(Default::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| screen.draw(ui));
-        }));
+        tasty_egui_theme::new_context()
+            .run_pass(Default::default(), |ctx| {
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| screen.draw(ui))
+                });
+            })
+            .textures_delta
+            .clear();
         let mut plain = app_theme(tasty_themes::MOCHA_TOML_TEXT);
         plain.ui_zoom = 1.0;
         plain.reduced_motion = false;
@@ -1101,9 +1113,12 @@ require=[{item="online",equals=true}]
                 _ => {}
             }
         }
-        let out = egui::Context::default().run(Default::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| screen.draw(ui));
+        let mut out = tasty_egui_theme::new_context().run_pass(Default::default(), |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| screen.draw(ui))
+            });
         });
+        out.textures_delta.clear();
         let mut drawn = Vec::new();
         for clipped in &out.shapes {
             texts(&clipped.shape, &mut drawn);
@@ -1173,7 +1188,7 @@ require=[{item="online",equals=true}]
             }
 
             done.finish(outcome);
-            let ctx = egui::Context::default();
+            let ctx = tasty_egui_theme::new_context();
             assert!(screen.advance_reopened(&ctx).is_none(), "{case}");
             assert!(!screen.wizard.is_pending(), "{case}");
             assert!(summary(&mut screen, LATTE), "{case}");
@@ -1268,16 +1283,19 @@ require=[{item="online",equals=true}]
             let hub = screen.hub.as_mut().expect("hub area");
             let finish_removal = hub.begin_removal("ocean", &at_start);
             screen.finish_for_test(Some("ocean"));
-            let ctx = egui::Context::default();
+            let ctx = tasty_egui_theme::new_context();
             let mut pass = |screen: &mut Screen, events: Vec<egui::Event>| {
                 let raw = egui::RawInput {
                     screen_rect: Some(area),
                     events,
                     ..Default::default()
                 };
-                let out = ctx.run(raw, |ctx| {
-                    egui::CentralPanel::default().show(ctx, |ui| screen.draw(ui));
+                let mut out = ctx.run_pass(raw, |ctx| {
+                    ctx.root_ui(|root_ui| {
+                        egui::CentralPanel::default().show(root_ui, |ui| screen.draw(ui))
+                    });
                 });
+                out.textures_delta.clear();
                 assert!(screen.drive(&mut services).is_none());
                 let theme = |s: &Settings| s.appearance.theme.clone();
                 (out, services.latest_settings().map(theme))
@@ -1340,7 +1358,7 @@ require=[{item="online",equals=true}]
             let hub = screen.hub.as_mut().expect("hub area");
             let finish_removal = hub.begin_removal("ocean", &at_start);
             screen.finish_for_test(Some("ocean"));
-            let ctx = egui::Context::default();
+            let ctx = tasty_egui_theme::new_context();
             let mut pass = |focused: bool, events: Vec<egui::Event>| {
                 let raw = egui::RawInput {
                     screen_rect: Some(egui::Rect::from_min_size(
@@ -1352,9 +1370,13 @@ require=[{item="online",equals=true}]
                     ..Default::default()
                 };
                 // 이유: 저장된 설정만 본다. 그린 결과는 다른 시험이 본다.
-                let _ = ctx.run(raw, |ctx| {
-                    egui::CentralPanel::default().show(ctx, |ui| screen.draw(ui));
-                });
+                ctx.run_pass(raw, |ctx| {
+                    ctx.root_ui(|root_ui| {
+                        egui::CentralPanel::default().show(root_ui, |ui| screen.draw(ui))
+                    });
+                })
+                .textures_delta
+                .clear();
                 assert!(screen.drive(&mut services).is_none());
                 let theme = |s: &Settings| s.appearance.theme.clone();
                 services.latest_settings().map(theme)
@@ -1397,7 +1419,7 @@ require=[{item="online",equals=true}]
                 ],
                 vec![vec![lost.clone(), back.clone(), button(Secondary, true)]],
             ] {
-                let ctx = egui::Context::default();
+                let ctx = tasty_egui_theme::new_context();
                 let held = |events: Vec<egui::Event>| {
                     let mut held = None;
                     let raw = egui::RawInput {
@@ -1405,7 +1427,9 @@ require=[{item="online",equals=true}]
                         ..Default::default()
                     };
                     // 이유: 판정만 본다. 그리는 것이 없다.
-                    let _ = ctx.run(raw, |ctx| held = Some(pointer_held(ctx)));
+                    ctx.run_pass(raw, |ctx| held = Some(pointer_held(ctx)))
+                        .textures_delta
+                        .clear();
                     held.expect("the pass ran")
                 };
                 assert!(held(vec![back.clone(), button(Primary, true)]));
@@ -1605,7 +1629,7 @@ require=[{item="online",equals=true}]
         let mut services = crate::adapters::ipc::handler::cli_entry_tests::test_core();
         let mut screen = Screen::new(WizardOrigin::FirstRun, settings_in(MOCHA));
         let at_start = screen.wizard.preview().appearance;
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let (tx, repaints) = std::sync::mpsc::channel();
         ctx.set_request_repaint_callback(move |_| tx.send(()).expect("the test listens"));
         let hub = screen.hub.as_mut().expect("hub area");
@@ -1657,9 +1681,9 @@ require=[{item="online",equals=true}]
             assert_eq!(screen.wizard.step(), SetupStep::Appearance);
             let drawn = screen.wizard_theme(&app);
             assert_ne!(drawn.is_light, app.is_light);
-            let ctx = egui::Context::default();
+            let ctx = tasty_egui_theme::new_context();
             tasty_egui_theme::apply_theme_to_egui(&app, &ctx);
-            let before = ctx.style();
+            let before = ctx.global_style();
             let raw = egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
@@ -1667,10 +1691,16 @@ require=[{item="online",equals=true}]
                 )),
                 ..Default::default()
             };
-            let out = ctx.run(raw, |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| screen.draw(ui));
+            let mut out = ctx.run_pass(raw, |ctx| {
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| screen.draw(ui))
+                });
             });
-            assert!(*ctx.style() == *before, "the host style must be restored");
+            out.textures_delta.clear();
+            assert!(
+                *ctx.global_style() == *before,
+                "the host style must be restored"
+            );
             assert_eq!(crate::theme::theme().is_light, app.is_light);
             let mut painted = Vec::new();
             for clipped in &out.shapes {

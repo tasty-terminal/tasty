@@ -342,7 +342,7 @@ pub fn draw_egui_panels(
         let mut body_areas = Vec::new();
         let mut body_area = |kind: &str| {
             let id = format!("{kind}_{id_suffix}");
-            body_areas.push(egui::Id::new(&id));
+            body_areas.push(egui::Id::unique(&id));
             id
         };
         crate::adapters::ui::popup::key_input::body_keys::with_body_keys(
@@ -1052,7 +1052,7 @@ where
     let th = theme::theme();
     let bg = bg_color.unwrap_or(th.bg_app().into());
     let mut out: R = R::default();
-    egui::Area::new(egui::Id::new(id))
+    egui::Area::new(egui::Id::unique(id))
         .fixed_pos(egui::pos2(info.logical_x, info.logical_y))
         .order(egui::Order::Background)
         .show(ctx, |ui| {
@@ -1077,7 +1077,7 @@ fn draw_panel_frame_no_margin<F>(ctx: &egui::Context, id: &str, info: &EguiPanel
 where
     F: FnOnce(&mut egui::Ui),
 {
-    egui::Area::new(egui::Id::new(id))
+    egui::Area::new(egui::Id::unique(id))
         .fixed_pos(egui::pos2(info.logical_x, info.logical_y))
         .order(egui::Order::Background)
         .show(ctx, |ui| {

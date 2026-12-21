@@ -46,11 +46,13 @@ fn pass_in(
         screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, screen)),
         ..Default::default()
     };
-    drop(ctx.run(raw, |ctx| {
+    ctx.run_pass(raw, |ctx| {
         crate::adapters::ui::draw_ui(ctx, state, engine, ppp, 0);
         crate::adapters::ui::draw_status_bar(ctx, state, engine, terminal, ppp);
         crate::adapters::ui::draw_popups(ctx, state, engine, &[], terminal, ppp);
-    }));
+    })
+    .textures_delta
+    .clear();
 }
 
 fn pass(ctx: &egui::Context, state: &mut MainViewState, engine: &EngineRead<'_>) {
@@ -141,7 +143,7 @@ fn side_rect(state: &MainViewState, side: BaySide) -> egui::Rect {
 fn the_notifications_shortcut_opens_by_a_sidebar_summary() {
     let (mut state, mut session) = test_state();
     let mut engine = session.borrow_mut();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let at = shortcut_pass(&ctx, &mut state, &mut engine);
     let (summary, side) = state
         .notifications_summary
@@ -158,7 +160,7 @@ fn the_notifications_shortcut_opens_by_a_sidebar_summary() {
 fn the_notifications_shortcut_opens_by_a_bar_summary() {
     let (mut state, mut session) = test_state();
     let mut engine = session.borrow_mut();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let th = crate::theme::theme();
     let gap = th.spacing_xs.value();
     let popup_h = th.notifications_popup_height().value();
@@ -200,7 +202,7 @@ fn the_notifications_shortcut_opens_by_a_bar_summary() {
 fn the_notifications_shortcut_opens_above_the_status_bar_without_a_summary() {
     let (mut state, mut session) = test_state();
     let mut engine = session.borrow_mut();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     engine.runtime.settings.bars.bottom.on = true;
     engine.runtime.settings.bars.bottom.widgets = vec![widget("notifications")];
     crate::adapters::ui::chrome::bars::place_band_widgets(&mut engine.runtime.settings.bars);
@@ -240,7 +242,7 @@ fn the_notifications_shortcut_opens_above_the_status_bar_without_a_summary() {
 fn folding_the_bar_and_opening_notifications_in_one_batch_uses_the_next_layout() {
     let (mut state, mut session) = test_state();
     let mut engine = session.borrow_mut();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     engine.runtime.settings.bars.bottom.on = true;
     engine.runtime.settings.bars.bottom.widgets = vec![widget("notifications")];
     crate::adapters::ui::chrome::bars::place_band_widgets(&mut engine.runtime.settings.bars);
@@ -270,7 +272,7 @@ fn folding_the_bar_and_opening_notifications_in_one_batch_uses_the_next_layout()
 fn a_shortcut_before_the_first_draw_places_the_popup_on_the_first_pass() {
     let (mut state, mut session) = test_state();
     let mut engine = session.borrow_mut();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     assert_eq!(state.status_bar_rect, None);
     press_shortcut(&mut state, &mut engine);
     pass(&ctx, &mut state, &engine.read());
@@ -282,7 +284,7 @@ fn a_shortcut_before_the_first_draw_places_the_popup_on_the_first_pass() {
     // 상태바와 바를 그리지 않는 패스(팝업 층만): room 왼쪽 아래.
     let (mut state, mut session) = test_state();
     let mut engine = session.borrow_mut();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     press_shortcut(&mut state, &mut engine);
     let terminal = crate::adapters::ui::chrome::bay::work_area(
         tasty_type_geometry::length::PhysicalPx(SCREEN.x),
@@ -292,7 +294,7 @@ fn a_shortcut_before_the_first_draw_places_the_popup_on_the_first_pass() {
         crate::adapters::ui::chrome::status_bar::status_bar_bottom_inset(1.0),
         1.0,
     );
-    drop(ctx.run(
+    ctx.run_pass(
         egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, SCREEN)),
             ..Default::default()
@@ -300,7 +302,9 @@ fn a_shortcut_before_the_first_draw_places_the_popup_on_the_first_pass() {
         |ctx| {
             crate::adapters::ui::draw_popups(ctx, &mut state, &engine.read(), &[], terminal, 1.0);
         },
-    ));
+    )
+    .textures_delta
+    .clear();
     let th = crate::theme::theme();
     let gap = th.spacing_xs.value();
     let b = th.border_width.value();
@@ -317,7 +321,7 @@ fn a_shortcut_before_the_first_draw_places_the_popup_on_the_first_pass() {
 fn the_popup_stays_below_the_titlebar_in_a_short_window() {
     let (mut state, mut session) = test_state();
     let mut engine = session.borrow_mut();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     ctx.set_pixels_per_point(1.2);
     let screen = egui::vec2(800.0, 480.0) / 1.2;
     for _ in 0..2 {
@@ -355,7 +359,7 @@ fn the_popup_stays_below_the_titlebar_in_a_short_window() {
 fn the_popup_outer_size_is_the_token_size() {
     let (mut state, mut session) = test_state();
     let mut engine = session.borrow_mut();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let th = crate::theme::theme();
     let token = egui::vec2(
         th.notifications_popup_width().value(),

@@ -1,0 +1,9 @@
+[package]
+name = "tasty-surface-recovery"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Recovery state of one window surface: validity, retry waits and wake times"
+
+[lints]
+workspace = true

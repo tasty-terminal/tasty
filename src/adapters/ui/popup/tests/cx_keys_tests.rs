@@ -41,7 +41,7 @@ fn frame<T>(
     events: Vec<egui::Event>,
     mut probe: impl FnMut(&mut PopupCx<'_>, &mut egui::Ui) -> T,
 ) -> Vec<(PopupInstanceId, T)> {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let raw = egui::RawInput {
         screen_rect: Some(egui::Rect::from_min_size(
             egui::Pos2::ZERO,
@@ -52,7 +52,7 @@ fn frame<T>(
     };
     let layout = layout_showing(&[1, 2]);
     let mut seen = Vec::new();
-    drop(ctx.run(raw, |ctx| {
+    ctx.run_pass(raw, |ctx| {
         mgr.draw_routed(
             ctx,
             &mut |cx, ui| {
@@ -65,7 +65,9 @@ fn frame<T>(
             &[],
             None,
         );
-    }));
+    })
+    .textures_delta
+    .clear();
     seen
 }
 

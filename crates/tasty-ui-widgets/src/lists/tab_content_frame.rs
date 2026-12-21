@@ -29,9 +29,9 @@ mod tests {
 
     /// 컬럼 안에서 콘텐츠가 실제로 받는 폭. 한 프레임을 돌려 그 자리의 `max_rect` 를 읽는다.
     fn column_width(available: f32, cap: LogicalPx) -> f32 {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut seen = 0.0;
-        let _frame = ctx.run(
+        ctx.run_pass(
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
@@ -40,7 +40,7 @@ mod tests {
                 ..Default::default()
             },
             |ctx| {
-                egui::Area::new(egui::Id::new("settings_content_column_test"))
+                egui::Area::new(egui::Id::unique("settings_content_column_test"))
                     .fixed_pos(egui::Pos2::ZERO)
                     .constrain(false)
                     .show(ctx, |ui| {
@@ -48,7 +48,9 @@ mod tests {
                         settings_content_column(ui, cap, |ui| seen = ui.max_rect().width());
                     });
             },
-        );
+        )
+        .textures_delta
+        .clear();
         seen
     }
 

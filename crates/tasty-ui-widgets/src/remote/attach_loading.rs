@@ -151,7 +151,7 @@ impl PendingIndicator<'_> {
         );
         response.widget_info(|| {
             egui::WidgetInfo::labeled(
-                egui::WidgetType::Label,
+                egui::Role::Label,
                 true,
                 format!("{} · {}", self.label, self.time),
             )
@@ -192,58 +192,66 @@ mod tests {
     fn loading_slots_do_not_allocate_or_take_input() {
         let mut theme = tasty_themes::mocha_fallback();
         theme.reduced_motion = true;
-        let ctx = egui::Context::default();
-        drop(ctx.run(Default::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                let cursor = ui.cursor();
-                let minimum = ui.min_rect();
-                for placement in [
-                    LoadingPlacement::Surface,
-                    LoadingPlacement::Tab,
-                    LoadingPlacement::Lnb,
-                ] {
-                    paint_loading_overlay(
-                        ui,
-                        &theme,
-                        ui.max_rect(),
-                        placement,
-                        theme.bg_panel().to_egui(),
-                    );
-                    assert_eq!(ui.cursor(), cursor);
-                    assert_eq!(ui.min_rect(), minimum);
-                }
+        let ctx = tasty_egui_theme::new_context();
+        ctx.run_pass(Default::default(), |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    let cursor = ui.cursor();
+                    let minimum = ui.min_rect();
+                    for placement in [
+                        LoadingPlacement::Surface,
+                        LoadingPlacement::Tab,
+                        LoadingPlacement::Lnb,
+                    ] {
+                        paint_loading_overlay(
+                            ui,
+                            &theme,
+                            ui.max_rect(),
+                            placement,
+                            theme.bg_panel().to_egui(),
+                        );
+                        assert_eq!(ui.cursor(), cursor);
+                        assert_eq!(ui.min_rect(), minimum);
+                    }
+                })
             });
-        }));
+        })
+        .textures_delta
+        .clear();
     }
 
     #[test]
     fn pending_chip_uses_design_height_and_hover_only_sense() {
         let theme = tasty_themes::mocha_fallback();
-        let ctx = egui::Context::default();
-        drop(ctx.run(Default::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                let full = PendingIndicator {
-                    label: "Waiting for 3 responses",
-                    time: "1m 04s",
-                    compact: false,
-                    details: "Close tab · 1m 04s\nInput · 3s",
-                    open: false,
-                }
-                .show(ui, &theme);
-                let compact = PendingIndicator {
-                    label: "Waiting for 3 responses",
-                    time: "1m 04s",
-                    compact: true,
-                    details: "Close tab · 1m 04s\nInput · 3s",
-                    open: false,
-                }
-                .show(ui, &theme);
-                assert_eq!(full.rect.height(), theme.pending_indicator_height().value());
-                assert_eq!(compact.rect.height(), full.rect.height());
-                assert!(compact.rect.width() < full.rect.width());
-                assert!(!full.sense.senses_click() && !full.sense.senses_drag());
+        let ctx = tasty_egui_theme::new_context();
+        ctx.run_pass(Default::default(), |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    let full = PendingIndicator {
+                        label: "Waiting for 3 responses",
+                        time: "1m 04s",
+                        compact: false,
+                        details: "Close tab · 1m 04s\nInput · 3s",
+                        open: false,
+                    }
+                    .show(ui, &theme);
+                    let compact = PendingIndicator {
+                        label: "Waiting for 3 responses",
+                        time: "1m 04s",
+                        compact: true,
+                        details: "Close tab · 1m 04s\nInput · 3s",
+                        open: false,
+                    }
+                    .show(ui, &theme);
+                    assert_eq!(full.rect.height(), theme.pending_indicator_height().value());
+                    assert_eq!(compact.rect.height(), full.rect.height());
+                    assert!(compact.rect.width() < full.rect.width());
+                    assert!(!full.sense.senses_click() && !full.sense.senses_drag());
+                })
             });
-        }));
+        })
+        .textures_delta
+        .clear();
     }
 
     /// The chip sits in a non-interactable Area as in the app. Hovering it past the tooltip delay
@@ -252,15 +260,18 @@ mod tests {
     fn hovering_the_chip_opens_the_design_tooltip_below_it() {
         const DETAILS: &str = "Close tab · 20s\nCopying to clipboard · 3s";
         let theme = tasty_themes::mocha_fallback();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut chip = egui::Rect::NOTHING;
         let mut bubble_text = None;
         let mut bubble = None;
         let mut tooltip_layer = None;
         let mut chip_id = None;
+        let mut moved_to = None;
         for i in 0..20 {
             let mut events = Vec::new();
-            if chip.is_positive() {
+            // 같은 자리로 보낸 이동도 egui는 움직임으로 세어 툴팁 대기를 다시 시작한다. 자리가 바뀔 때만 보낸다.
+            if chip.is_positive() && moved_to != Some(chip.center()) {
+                moved_to = Some(chip.center());
                 events.push(egui::Event::PointerMoved(chip.center()));
             }
             let input = egui::RawInput {
@@ -272,8 +283,8 @@ mod tests {
                 events,
                 ..Default::default()
             };
-            let out = ctx.run(input, |ctx| {
-                egui::Area::new(egui::Id::new("chip_area"))
+            let mut out = ctx.run_pass(input, |ctx| {
+                egui::Area::new(egui::Id::unique("chip_area"))
                     .order(egui::Order::Foreground)
                     .interactable(false)
                     .fixed_pos(egui::pos2(400.0, 40.0))
@@ -290,6 +301,7 @@ mod tests {
                         chip_id = Some(response.id);
                     });
             });
+            out.textures_delta.clear();
             bubble_text = out.shapes.iter().find_map(|c| match &c.shape {
                 egui::Shape::Text(t) if t.galley.text() == DETAILS => Some((
                     t.pos,
@@ -317,7 +329,7 @@ mod tests {
             }
             // The bubble's own Area: a visible tooltip layer whose rect is the bubble frame.
             let layer = chip_id.map(|id| {
-                egui::LayerId::new(egui::Order::Tooltip, egui::Id::new(id.with("detail")))
+                egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique(id.with("detail")))
             });
             tooltip_layer = layer.and_then(|layer| {
                 ctx.memory(|m| {

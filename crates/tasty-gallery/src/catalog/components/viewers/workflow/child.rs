@@ -52,7 +52,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
             egui::Sense::hover(),
         );
         let mut tile = ui.new_child(egui::UiBuilder::new().max_rect(rect));
-        let key = tile.id().with("view");
+        let key = tile.scope_id().with("view");
         let mut view: GraphView = tile.data(|d| d.get_temp(key)).unwrap_or_default();
         let cfg = super::layout_config(theme, tasty_dag_layout::Orientation::LeftRight);
         let layout = view.layout(Some(&graph), &cfg);
@@ -108,7 +108,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
 pub fn picker(ui: &mut egui::Ui, theme: &Theme) {
     use tasty_i18n::{t, t_fmt};
     use tasty_ui_widgets::{GraphPickerLabels, GraphPickerRow, graph_base_picker};
-    let id = ui.id().with("child_picker_specimen");
+    let id = ui.scope_id().with("child_picker_specimen");
     let (mut selected, mut filter): (Option<u32>, String) = ui
         .data(|d| d.get_temp(id))
         .unwrap_or((Some(23), String::new()));

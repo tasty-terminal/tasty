@@ -36,7 +36,7 @@ fn row_label_width(theme: &Theme, row_width: LogicalPx) -> LogicalPx {
 }
 
 fn wrapped(
-    fonts: &egui::epaint::Fonts,
+    fonts: &mut egui::epaint::FontsView<'_>,
     text: &str,
     size: LogicalPx,
     line_height: f32,
@@ -59,7 +59,7 @@ fn wrapped(
 }
 
 fn reason_galley(
-    fonts: &egui::epaint::Fonts,
+    fonts: &mut egui::epaint::FontsView<'_>,
     theme: &Theme,
     text: &str,
     row_width: LogicalPx,
@@ -76,7 +76,7 @@ fn reason_galley(
 }
 
 fn row_galley(
-    fonts: &egui::epaint::Fonts,
+    fonts: &mut egui::epaint::FontsView<'_>,
     theme: &Theme,
     text: &str,
     row_width: LogicalPx,
@@ -114,7 +114,7 @@ pub fn banner_more_unknown_height(
     copy: BannerMoreUnknownCopy<'_>,
     row_width: LogicalPx,
 ) -> LogicalPx {
-    ctx.fonts(|f| {
+    ctx.fonts_mut(|f| {
         let ph = egui::Color32::PLACEHOLDER;
         let reason = reason_height(theme, &reason_galley(f, theme, copy.reason, row_width, ph));
         let rows = copy.rows.iter().fold(LogicalPx(0.0), |acc, r| {
@@ -140,7 +140,7 @@ pub fn banner_more_unknown(
     // 사유 줄 — 글리프는 문장 위쪽에서 사유 글리프 오프셋만큼 내린다.
     let reason = ui
         .ctx()
-        .fonts(|f| reason_galley(f, theme, copy.reason, width, reason_ink));
+        .fonts_mut(|f| reason_galley(f, theme, copy.reason, width, reason_ink));
     let (rect, _) = ui.allocate_exact_size(
         egui::vec2(width.value(), reason_height(theme, &reason).value()),
         egui::Sense::hover(),
@@ -189,7 +189,9 @@ fn disabled_row(
     width: LogicalPx,
     ink: egui::Color32,
 ) -> egui::Response {
-    let galley = ui.ctx().fonts(|f| row_galley(f, theme, text, width, ink));
+    let galley = ui
+        .ctx()
+        .fonts_mut(|f| row_galley(f, theme, text, width, ink));
     let (rect, resp) = ui.allocate_exact_size(
         egui::vec2(width.value(), row_height(theme, &galley).value()),
         egui::Sense::hover(),
@@ -242,15 +244,15 @@ mod tests {
         w: f32,
         events: Vec<egui::Event>,
     ) -> (f32, [egui::Response; 2], f32) {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut out = None;
-        let _frame = ctx.run(
+        ctx.run_pass(
             egui::RawInput {
                 events,
                 ..Default::default()
             },
             |ctx| {
-                egui::Area::new(egui::Id::new("unknown"))
+                egui::Area::new(egui::Id::unique("unknown"))
                     .fixed_pos(egui::Pos2::ZERO)
                     .show(ctx, |ui| {
                         ui.set_width(w);
@@ -267,7 +269,9 @@ mod tests {
                         ));
                     });
             },
-        );
+        )
+        .textures_delta
+        .clear();
         out.expect("drawn")
     }
 
@@ -297,16 +301,16 @@ mod tests {
     /// 메뉴를 그린 프레임들을 차례로 돌린다. 각 프레임의 두 행 응답(클릭됨, 포커스)을 모은다.
     fn run_frames(th: &Theme, frames: Vec<Vec<egui::Event>>) -> Vec<[(bool, bool); 2]> {
         let w = max_row_width(th);
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut seen = Vec::new();
         for events in frames {
-            let _frame = ctx.run(
+            ctx.run_pass(
                 egui::RawInput {
                     events,
                     ..Default::default()
                 },
                 |ctx| {
-                    egui::Area::new(egui::Id::new("unknown"))
+                    egui::Area::new(egui::Id::unique("unknown"))
                         .fixed_pos(egui::Pos2::ZERO)
                         .show(ctx, |ui| {
                             ui.set_width(w);
@@ -317,22 +321,24 @@ mod tests {
                             seen.push(rows.map(|r| (r.clicked(), r.has_focus())));
                         });
                 },
-            );
+            )
+            .textures_delta
+            .clear();
         }
         seen
     }
 
     /// 이름 미상 메뉴를 한 프레임 그린다. (사유 줄 위쪽, info 글리프 사각형, 그린 도형 목록).
     fn draw_shapes(th: &Theme, w: f32) -> (f32, egui::Rect, Vec<egui::epaint::ClippedShape>) {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let glyph = std::cell::Cell::new(None);
         let mut top = 0.0;
         // 새 Area 의 첫 프레임은 크기만 재고 그리지 않으므로 두 번째 프레임의 도형을 본다.
         // 등장 페이드가 색을 곱하지 않도록 끈다.
         let mut shapes = Vec::new();
         for _ in 0..2 {
-            let frame = ctx.run(egui::RawInput::default(), |ctx| {
-                egui::Area::new(egui::Id::new("unknown"))
+            let mut frame = ctx.run_pass(egui::RawInput::default(), |ctx| {
+                egui::Area::new(egui::Id::unique("unknown"))
                     .fixed_pos(egui::Pos2::ZERO)
                     .fade_in(false)
                     .show(ctx, |ui| {
@@ -346,6 +352,7 @@ mod tests {
                         let _rows = banner_more_unknown(ui, th, &info, [&noop, &noop], EN);
                     });
             });
+            frame.textures_delta.clear();
             shapes = frame.shapes;
         }
         (top, glyph.get().expect("info glyph painted"), shapes)
@@ -369,11 +376,11 @@ mod tests {
         let th = theme();
         let want = th.banner_more_reason_fg().to_egui();
         let glyph_ink = std::cell::Cell::new(None);
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut shapes = Vec::new();
         for _ in 0..2 {
-            let frame = ctx.run(egui::RawInput::default(), |ctx| {
-                egui::Area::new(egui::Id::new("unknown"))
+            let mut frame = ctx.run_pass(egui::RawInput::default(), |ctx| {
+                egui::Area::new(egui::Id::unique("unknown"))
                     .fixed_pos(egui::Pos2::ZERO)
                     .fade_in(false)
                     .show(ctx, |ui| {
@@ -385,6 +392,7 @@ mod tests {
                         let _rows = banner_more_unknown(ui, &th, &info, [&noop, &noop], EN);
                     });
             });
+            frame.textures_delta.clear();
             shapes = frame.shapes;
         }
         assert_eq!(glyph_ink.get(), Some(want));

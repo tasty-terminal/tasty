@@ -8,14 +8,14 @@ fn painted_shapes(host: &str) -> Vec<egui::Shape> {
 
 /// `th` 로 `host` 배지를 그린 마지막 프레임의 도형.
 fn painted_shapes_in(th: &Theme, host: &str) -> Vec<egui::Shape> {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     // 글리프는 SVG 그림이다. 로더가 없으면 글리프 자리에 경고 글자가 칠해진다.
     egui_extras::install_image_loaders(&ctx);
     let mut out = Vec::new();
     // 첫 프레임은 폰트가 확정되지 않아 galley 가 비는 경우가 있어 두 번 돈다.
     for _ in 0..2 {
-        let full = ctx.run(egui::RawInput::default(), |ctx| {
-            egui::Area::new(egui::Id::new("fp_host_badge_test"))
+        let mut full = ctx.run_pass(egui::RawInput::default(), |ctx| {
+            egui::Area::new(egui::Id::unique("fp_host_badge_test"))
                 // 등장 페이드가 색을 반투명하게 바꾸지 않도록 끈다.
                 .fade_in(false)
                 .show(ctx, |ui| {
@@ -28,6 +28,7 @@ fn painted_shapes_in(th: &Theme, host: &str) -> Vec<egui::Shape> {
                     )
                 });
         });
+        full.textures_delta.clear();
         out = full.shapes.into_iter().map(|c| c.shape).collect();
     }
     out
@@ -142,13 +143,13 @@ fn the_host_badge_no_host_word_takes_the_ja_label_family_in_a_probe_process() {
 #[test]
 fn the_host_badge_paints_its_glyph_and_text_in_the_host_badge_ink() {
     let th = tasty_themes::theme();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     egui_extras::install_image_loaders(&ctx);
     let mut glyphs = Vec::new();
     let mut texts = Vec::new();
     for _ in 0..2 {
-        let full = ctx.run(egui::RawInput::default(), |ctx| {
-            egui::Area::new(egui::Id::new("fp_host_badge_ink_test"))
+        let mut full = ctx.run_pass(egui::RawInput::default(), |ctx| {
+            egui::Area::new(egui::Id::unique("fp_host_badge_ink_test"))
                 .fade_in(false)
                 .show(ctx, |ui| {
                     host_badge(
@@ -160,6 +161,7 @@ fn the_host_badge_paints_its_glyph_and_text_in_the_host_badge_ink() {
                     )
                 });
         });
+        full.textures_delta.clear();
         glyphs.clear();
         texts.clear();
         for clipped in full.shapes {

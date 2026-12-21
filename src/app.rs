@@ -665,9 +665,9 @@ impl App {
 /// 모든 창이 공유하는 wgpu instance를 만든다.
 #[cfg(feature = "gui")]
 pub(crate) fn new_gpu_instance() -> wgpu::Instance {
-    wgpu::Instance::new(&wgpu::InstanceDescriptor {
+    wgpu::Instance::new(wgpu::InstanceDescriptor {
         backends: wgpu::Backends::all(),
-        ..Default::default()
+        ..wgpu::InstanceDescriptor::new_without_display_handle()
     })
 }
 
@@ -684,16 +684,17 @@ pub(crate) async fn select_gpu_adapter(
         power_preference: wgpu::PowerPreference::default(),
         compatible_surface: Some(&probe),
         force_fallback_adapter: false,
+        apply_limit_buckets: false,
     };
     match instance.request_adapter(&opts).await {
-        Some(adapter) => Ok(adapter),
-        None => instance
+        Ok(adapter) => Ok(adapter),
+        Err(_) => instance
             .request_adapter(&wgpu::RequestAdapterOptions {
                 force_fallback_adapter: true,
                 ..opts
             })
             .await
-            .ok_or_else(|| anyhow::Error::new(NoGpuAdapter)),
+            .map_err(|_| anyhow::Error::new(NoGpuAdapter)),
     }
 }
 

@@ -24,9 +24,11 @@ fn frame(
         events,
         ..Default::default()
     };
-    drop(ctx.run(raw, |ctx| {
+    ctx.run_pass(raw, |ctx| {
         crate::adapters::ui::draw_popups(ctx, state, engine, &[], term, 1.0);
-    }));
+    })
+    .textures_delta
+    .clear();
 }
 
 fn view(state: &crate::state::MainViewState) -> Option<DrillDownView> {
@@ -55,7 +57,7 @@ fn one_escape_on_the_detail_view_returns_to_the_list() {
         tasty_model::popup_kind::PopupScope::Window,
         egui::pos2(100.0, 100.0),
     );
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     frame(&ctx, &mut state, &read, Vec::new());
     for p in state.popups.entries_of_mut(WORKFLOW_LIST_POPUP_ID) {
         p.payload = PopupPayload::WorkflowList(Box::new(WorkflowListState {
@@ -139,7 +141,7 @@ fn detail_scene() -> (
         tasty_model::popup_kind::PopupScope::Window,
         egui::pos2(100.0, 100.0),
     );
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     {
         let mut session = session;
         let engine = session.borrow_mut();
@@ -431,7 +433,7 @@ fn escape_folds_the_expanded_list() {
     let (mut state, mut session) = crate::state::tests::test_state();
     let engine = session.borrow_mut();
     let read = engine.read();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let iid = expanded_list(&ctx, &mut state, &read);
     layer_escape(&ctx, &mut state, &read);
     layer_frame(&ctx, &mut state, &read, Vec::new());
@@ -451,7 +453,7 @@ fn escape_on_an_expanded_list_closes_the_status_filter_first() {
     let (mut state, mut session) = crate::state::tests::test_state();
     let engine = session.borrow_mut();
     let read = engine.read();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let iid = expanded_list(&ctx, &mut state, &read);
     let texts = layer_frame(&ctx, &mut state, &read, Vec::new());
     let filter =

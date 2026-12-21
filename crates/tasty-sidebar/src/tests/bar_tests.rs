@@ -12,7 +12,7 @@ fn theme(zoom: f32) -> Theme {
 }
 
 fn context(theme: &Theme) -> egui::Context {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     tasty_egui_theme::apply_theme_to_egui(theme, &ctx);
     ctx
 }
@@ -124,7 +124,7 @@ fn run_reading<T>(
     let mut result = None;
     let mut read = Some(read);
     let mut seen = None;
-    let output = ctx.run(
+    let mut output = ctx.run_pass(
         egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
@@ -134,22 +134,25 @@ fn run_reading<T>(
             ..Default::default()
         },
         |ctx| {
-            egui::CentralPanel::default()
-                .frame(egui::Frame::NONE)
-                .show(ctx, |ui| {
-                    let mut child = ui.new_child(
-                        egui::UiBuilder::new()
-                            .max_rect(bar)
-                            .layout(egui::Layout::left_to_right(egui::Align::Center)),
-                    );
-                    child.set_clip_rect(bar);
-                    result = Some(draw_bar_view(&mut child, props));
-                });
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default()
+                    .frame(egui::Frame::NONE)
+                    .show(root_ui, |ui| {
+                        let mut child = ui.new_child(
+                            egui::UiBuilder::new()
+                                .max_rect(bar)
+                                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+                        );
+                        child.set_clip_rect(bar);
+                        result = Some(draw_bar_view(&mut child, props));
+                    })
+            });
             if let Some(read) = read.take() {
                 seen = Some(read(ctx));
             }
         },
     );
+    output.textures_delta.clear();
     (result.expect("ran"), output, seen.expect("ran"))
 }
 
@@ -307,15 +310,19 @@ fn a_short_toolbar_shrinks_the_labels_first() {
     let full = {
         let ctx = context(&th);
         let mut out = Vec::new();
-        drop(ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                out = ITEMS
-                    .iter()
-                    .map(|i| item_parts(ui, &th, i))
-                    .map(|p| (p.fixed, p.label))
-                    .collect();
+        ctx.run_pass(egui::RawInput::default(), |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    out = ITEMS
+                        .iter()
+                        .map(|i| item_parts(ui, &th, i))
+                        .map(|p| (p.fixed, p.label))
+                        .collect();
+                })
             });
-        }));
+        })
+        .textures_delta
+        .clear();
         out
     };
     let natural: f32 = full.iter().map(|(f, l)| f + l).sum::<f32>()
@@ -560,7 +567,7 @@ fn a_short_drag_from_the_handle_edge_scrolls_by_the_drag() {
     let start = first_split_x(&th, &output);
     let content = bar_content_width(&th, &list);
     let max = content - bar.width();
-    let min_len = ctx.style().spacing.scroll.handle_min_length;
+    let min_len = ctx.global_style().spacing.scroll.handle_min_length;
     let handle_w = (bar.width() / content * bar.width())
         .max(min_len)
         .min(bar.width());
@@ -602,7 +609,8 @@ fn a_short_drag_from_the_handle_edge_scrolls_by_the_drag() {
         moved > 0.0 && moved < max,
         "a middle offset: {moved} of {max}"
     );
-    assert!((moved - expected).abs() < 0.5, "{moved} {expected}");
+    // egui는 스크롤한 내용을 정수 픽셀에 놓는다. 글자 자리로 잰 이동은 오프셋과 반 픽셀까지 다를 수 있다.
+    assert!((moved - expected).abs() <= 0.5, "{moved} {expected}");
 }
 
 /// 라벨이 있는 가로 도구 모음 항목(Settings)도 hover하면 작업 영역 쪽에 라벨 툴팁을 띄운다: 상단바는 항목 아래,
@@ -625,7 +633,7 @@ fn a_labelled_bar_item_shows_its_tooltip_toward_the_work_area() {
             let events = at
                 .map(|r| vec![egui::Event::PointerMoved(r.center())])
                 .unwrap_or_default();
-            let output = ctx.run(
+            let mut output = ctx.run_pass(
                 egui::RawInput {
                     screen_rect: Some(egui::Rect::from_min_size(
                         egui::Pos2::ZERO,
@@ -636,13 +644,15 @@ fn a_labelled_bar_item_shows_its_tooltip_toward_the_work_area() {
                     ..Default::default()
                 },
                 |ctx| {
-                    egui::CentralPanel::default()
-                        .frame(egui::Frame::NONE)
-                        .show(ctx, |ui| {
-                            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(bar));
-                            child.set_clip_rect(bar);
-                            tips = draw_bar_view(&mut child, &props).tooltips;
-                        });
+                    ctx.root_ui(|root_ui| {
+                        egui::CentralPanel::default()
+                            .frame(egui::Frame::NONE)
+                            .show(root_ui, |ui| {
+                                let mut child = ui.new_child(egui::UiBuilder::new().max_rect(bar));
+                                child.set_clip_rect(bar);
+                                tips = draw_bar_view(&mut child, &props).tooltips;
+                            })
+                    });
                     at = at.or(crate::SidebarAnchor::Settings.bar_rect(
                         ctx,
                         SidebarScope::MAIN,
@@ -651,6 +661,7 @@ fn a_labelled_bar_item_shows_its_tooltip_toward_the_work_area() {
                     ));
                 },
             );
+            output.textures_delta.clear();
             drop(output);
         }
         let item = at.expect("painted");
@@ -678,29 +689,35 @@ fn vertical_items_and_notification_summary_skip_tab_focus() {
             shift,
             ..Default::default()
         };
-        let _frame = ctx.run(
+        ctx.run_pass(
             egui::RawInput {
-                modifiers,
-                events: vec![egui::Event::Key {
-                    key: egui::Key::Tab,
-                    physical_key: None,
-                    pressed: true,
-                    repeat: false,
-                    modifiers,
-                }],
+                events: vec![
+                    egui::Event::ModifiersChanged(modifiers),
+                    egui::Event::Key {
+                        key: egui::Key::Tab,
+                        physical_key: None,
+                        pressed: true,
+                        repeat: false,
+                        modifiers,
+                    },
+                ],
                 ..Default::default()
             },
             |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
-                    let item = crate::view::draw_ghost_block_item(ui, &th, None, "Tools", None);
-                    let summary = tasty_ui_widgets::notification_summary(ui, &th, &SUMMARY);
-                    for r in [item, summary] {
-                        assert!(r.sense.senses_click());
-                        assert!(!r.sense.is_focusable());
-                    }
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| {
+                        let item = crate::view::draw_ghost_block_item(ui, &th, None, "Tools", None);
+                        let summary = tasty_ui_widgets::notification_summary(ui, &th, &SUMMARY);
+                        for r in [item, summary] {
+                            assert!(r.sense.senses_click());
+                            assert!(!r.sense.is_focusable());
+                        }
+                    })
                 });
             },
-        );
+        )
+        .textures_delta
+        .clear();
         assert_eq!(ctx.memory(|m| m.focused()), None);
     }
 }
@@ -739,23 +756,26 @@ fn toolbar_counts_use_the_shared_badge_across_and_down() {
             for count in [3, 12, 120] {
                 let width = th.sidebar_width_narrow().value();
                 let mut row = egui::Rect::NOTHING;
-                let output = ctx.run(egui::RawInput::default(), |ctx| {
-                    egui::CentralPanel::default()
-                        .frame(egui::Frame::NONE)
-                        .show(ctx, |ui| {
-                            ui.set_max_width(width);
-                            row = super::super::view::draw_ghost_block_item_with(
-                                ui,
-                                &th,
-                                Some(icons::PLUG),
-                                "Plugins",
-                                dropdown,
-                                Some(ItemLook::Rest),
-                                count,
-                            )
-                            .rect;
-                        });
+                let mut output = ctx.run_pass(egui::RawInput::default(), |ctx| {
+                    ctx.root_ui(|root_ui| {
+                        egui::CentralPanel::default()
+                            .frame(egui::Frame::NONE)
+                            .show(root_ui, |ui| {
+                                ui.set_max_width(width);
+                                row = super::super::view::draw_ghost_block_item_with(
+                                    ui,
+                                    &th,
+                                    Some(icons::PLUG),
+                                    "Plugins",
+                                    dropdown,
+                                    Some(ItemLook::Rest),
+                                    count,
+                                )
+                                .rect;
+                            })
+                    });
                 });
+                output.textures_delta.clear();
                 let case = format!("배율 {zoom} 개수 {count} 드롭다운 {}", dropdown.is_some());
                 let badges = count_badges(&th, &output);
                 assert_eq!(badges.len(), 1, "{case}: {badges:?}");

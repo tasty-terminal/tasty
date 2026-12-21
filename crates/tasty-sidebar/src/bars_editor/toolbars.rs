@@ -272,7 +272,7 @@ fn draw_preview(
     let bar = egui::Rect::from_min_size(rect.min + egui::Vec2::splat(border), inner);
     let clip = rect.shrink(border).intersect(ui.clip_rect());
     if clip.is_positive() {
-        egui::Area::new(ui.id().with("toolbar-preview"))
+        egui::Area::new(ui.scope_id().with("toolbar-preview"))
             .order(egui::Order::Middle)
             .fixed_pos(bar.min)
             .constrain(false)
@@ -606,7 +606,7 @@ pub fn draw_toolbars_pane(
         && (!pinned || ui.is_rect_visible(add_button.rect))
     {
         let panel = MenuPanelProps {
-            id: ui.id().with("toolbars-menu"),
+            id: ui.scope_id().with("toolbars-menu"),
             anchor: add_button.rect,
             align_end: false,
             entries: &entries,

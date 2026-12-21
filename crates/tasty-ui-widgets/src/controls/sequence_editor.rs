@@ -46,7 +46,7 @@ pub enum SequenceEditorAction {
 pub fn sequence_editor(
     ui: &mut egui::Ui,
     theme: &Theme,
-    id_salt: impl std::hash::Hash,
+    id_salt: impl std::hash::Hash + std::fmt::Debug,
     view: &SequenceEditorView<'_>,
     buf: &mut String,
 ) -> SequenceEditorAction {
@@ -162,7 +162,7 @@ mod tests {
     #[test]
     fn the_submit_key_applies_only_without_an_error() {
         let theme = tasty_themes::mocha_fallback();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let no_icon = |_: &mut egui::Ui, _: egui::Rect, _: egui::Color32| {};
         let submit_key = |i: &mut egui::InputState| {
             i.consume_shortcut(&egui::KeyboardShortcut::new(
@@ -210,18 +210,21 @@ mod tests {
                     }],
                     _ => Vec::new(),
                 };
-                let output = ctx.run(
+                let mut output = ctx.run_pass(
                     egui::RawInput {
                         events,
                         ..Default::default()
                     },
                     |ctx| {
-                        egui::CentralPanel::default().show(ctx, |ui| {
-                            last = sequence_editor(ui, &theme, "seq", &view, &mut buf);
-                            ui.memory_mut(|m| m.request_focus(egui::Id::new("seq")));
+                        ctx.root_ui(|root_ui| {
+                            egui::CentralPanel::default().show(root_ui, |ui| {
+                                last = sequence_editor(ui, &theme, "seq", &view, &mut buf);
+                                ui.memory_mut(|m| m.request_focus(egui::Id::unique("seq")));
+                            })
                         });
                     },
                 );
+                output.textures_delta.clear();
                 drop(output);
             }
             last

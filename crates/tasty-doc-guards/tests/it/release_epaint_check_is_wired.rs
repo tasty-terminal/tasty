@@ -1,6 +1,6 @@
 //! 릴리스 검사(`scripts/release-epaint-check.sh`)의 배선.
 //!
-//! 공식 플러그인 잠금과 계약 행의 사본 트리 대조는 develop 검사에서 빠지고 이 스크립트만 본다
+//! 공식 플러그인 잠금과 계약 행의 epaint 트리 대조는 develop 검사에서 빠지고 이 스크립트만 본다
 //! (docs/dev-guide/plugin-packaging.md 의 "계약 호환 가드" 절). 그래서 스크립트가 고르는 시험,
 //! 태그 잡에서 draft를 막는 자리, 미리 알리는 자리, 손으로 돌리는 절차를 원문에서 확인한다.
 

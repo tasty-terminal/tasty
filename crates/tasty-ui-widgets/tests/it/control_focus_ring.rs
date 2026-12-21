@@ -28,7 +28,7 @@ fn pass(
     draw: &mut dyn FnMut(&mut egui::Ui) -> Rect,
 ) -> (Rect, Vec<(Rect, f32, egui::Color32)>) {
     let mut target = Rect::NOTHING;
-    let out = ctx.run(
+    let mut out = ctx.run_pass(
         RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(400.0, 200.0))),
             focused: true,
@@ -36,9 +36,12 @@ fn pass(
             ..Default::default()
         },
         |c| {
-            egui::CentralPanel::default().show(c, |ui| target = draw(ui));
+            c.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| target = draw(ui))
+            });
         },
     );
+    out.textures_delta.clear();
     let rings = out
         .shapes
         .iter()
@@ -62,7 +65,7 @@ fn assert_ring_after_tab(
     color: egui::Color32,
     draw: &mut dyn FnMut(&mut egui::Ui) -> Rect,
 ) {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let (_, rest) = pass(&ctx, th, vec![], draw);
     assert!(rest.is_empty(), "no ring at rest: {rest:?}");
     pass(&ctx, th, vec![tab()], draw);
@@ -196,7 +199,7 @@ fn a_focused_switch_draws_the_ring_two_offsets_off_its_track() {
 #[test]
 fn a_button_that_requests_focus_shows_the_ring_in_the_same_pass() {
     let th = theme();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let (target, rings) = pass(&ctx, &th, vec![], &mut |ui| {
         Button::new("Cancel")
             .variant(ButtonVariant::Ghost)
@@ -213,7 +216,7 @@ fn a_button_that_requests_focus_shows_the_ring_in_the_same_pass() {
 #[test]
 fn pinned_focus_draws_the_ring_on_enabled_controls_only() {
     let th = theme();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     for enabled in [true, false] {
         let (target, rings) = pass(&ctx, &th, vec![], &mut |ui| {
             pinned_focus(ui, |ui| {
@@ -233,7 +236,7 @@ fn pinned_focus_draws_the_ring_on_enabled_controls_only() {
 #[test]
 fn a_button_with_the_ring_turned_off_draws_none() {
     let th = theme();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let (_, rings) = pass(&ctx, &th, vec![], &mut |ui| {
         Button::new("Show")
             .focus_ring(false)

@@ -229,7 +229,7 @@ pub fn layout_card(
         theme.text_primary().into(),
         wrap_width,
     );
-    let galley = ctx.fonts(|f| f.layout_job(job));
+    let galley = ctx.fonts_mut(|f| f.layout_job(job));
     let text_w = crate::drawing::ui_code::ui_copy_size(theme, &galley).x;
     let toast_w = (text_w + PADDING_X * 2.0 + accent_w + reserve).min(max_width);
     let hint_h = if hint.is_empty() {
@@ -352,7 +352,7 @@ fn paint_card(
         let first_line_center = galley
             .rows
             .first()
-            .map_or(galley.size().y * 0.5, |row| row.rect.center().y);
+            .map_or(galley.size().y * 0.5, |row| row.rect().center().y);
         let keys: Vec<&str> = hint.iter().map(String::as_str).collect();
         kbd_text_parts_painted(
             painter,
@@ -386,7 +386,7 @@ mod card_rect_tests {
 
     #[test]
     fn a_keyed_page_card_is_square_at_full_opacity_even_on_its_first_frame() {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let theme = tasty_themes::mocha_fallback();
         let scopes = [ToastScopeView {
             scope_rect: Rect::from_min_size(Pos2::ZERO, vec2(500.0, 300.0)),
@@ -398,7 +398,7 @@ mod card_rect_tests {
             ],
         }];
         let mut drawn = Vec::new();
-        let out = ctx.run(RawInput::default(), |ctx| {
+        let mut out = ctx.run_pass(RawInput::default(), |ctx| {
             drawn = super::draw_toast_scopes_over_pages(
                 &ctx.debug_painter(),
                 &ToastViewProps {
@@ -412,6 +412,7 @@ mod card_rect_tests {
                 },
             );
         });
+        out.textures_delta.clear();
         assert_eq!(drawn.len(), 1);
         assert_eq!(drawn[0].0, 2);
         let fill = card_colors(&theme, ToastKind::Info, 1.0).bg;
@@ -449,7 +450,7 @@ mod card_rect_tests {
         scope_rect: Rect,
         entries: Vec<ToastEntryView>,
     ) -> (Vec<(u64, Rect)>, Vec<egui::epaint::ClippedShape>) {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let scopes = [ToastScopeView {
             scope_rect,
             bottom: ToastStackBottom::ScopeMargin,
@@ -460,7 +461,7 @@ mod card_rect_tests {
         let mut shapes = Vec::new();
         // 첫 프레임은 폰트 준비 전이라 두 번 돌린다.
         for _ in 0..2 {
-            let out = ctx.run(
+            let mut out = ctx.run_pass(
                 RawInput {
                     screen_rect: Some(screen),
                     ..Default::default()
@@ -468,7 +469,7 @@ mod card_rect_tests {
                 |ctx| {
                     let painter = ctx.layer_painter(egui::LayerId::new(
                         egui::Order::Tooltip,
-                        egui::Id::new("toast_card_rects"),
+                        egui::Id::unique("toast_card_rects"),
                     ));
                     returned = draw_toast_scopes(
                         &painter,
@@ -479,6 +480,7 @@ mod card_rect_tests {
                     );
                 },
             );
+            out.textures_delta.clear();
             shapes = out.shapes;
         }
         (returned, shapes)
@@ -488,9 +490,11 @@ mod card_rect_tests {
     #[test]
     fn an_unbroken_long_value_wraps_inside_the_card() {
         let theme = tasty_themes::mocha_fallback();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         // 폰트 상태는 첫 pass 에서 채워진다. 빈 pass 의 산출물은 볼 것이 없다.
-        let _unused = ctx.run(RawInput::default(), |_| {});
+        ctx.run_pass(RawInput::default(), |_| {})
+            .textures_delta
+            .clear();
         let max = theme.toast_max_width.value();
         let value = "a".repeat(100);
         let message = format!("Could not load the font: {value}. Using another font.");
@@ -499,7 +503,11 @@ mod card_rect_tests {
         assert!(galley.rows.len() > 1, "줄을 바꾸지 않았다");
         let wrap = galley.job.wrap.max_width;
         for row in &galley.rows {
-            assert!(row.rect.width() <= wrap, "줄이 폭을 넘었다: {:?}", row.rect);
+            assert!(
+                row.rect().width() <= wrap,
+                "줄이 폭을 넘었다: {:?}",
+                row.rect()
+            );
         }
     }
 

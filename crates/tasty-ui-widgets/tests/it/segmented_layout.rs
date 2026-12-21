@@ -8,18 +8,21 @@ use tasty_ui_widgets::segmented;
 /// `zoom` 배율의 테마로 세 칸 묶음을 한 패스 그리고 알약 상자를 왼쪽부터 돌려준다.
 fn pills_at(zoom: f32) -> (Theme, Vec<egui::epaint::RectShape>) {
     let th = Theme::with_colors_and_zoom(tasty_themes::mocha_fallback_colors(), false, zoom);
-    let ctx = egui::Context::default();
-    let out = ctx.run(
+    let ctx = tasty_egui_theme::new_context();
+    let mut out = ctx.run_pass(
         RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(400.0, 200.0))),
             ..Default::default()
         },
         |c| {
-            egui::CentralPanel::default().show(c, |ui| {
-                segmented(ui, &th, &["SSH profile", "Direct (inline)", "Other"], 1);
+            c.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    segmented(ui, &th, &["SSH profile", "Direct (inline)", "Other"], 1);
+                })
             });
         },
     );
+    out.textures_delta.clear();
     let pills: Vec<_> = out
         .shapes
         .iter()

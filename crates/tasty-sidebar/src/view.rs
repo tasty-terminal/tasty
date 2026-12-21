@@ -59,7 +59,7 @@ impl SidebarScope {
     pub const PREVIEW: Self = Self("preview");
 
     pub(crate) fn id(self) -> egui::Id {
-        egui::Id::new(("tasty_sidebar_scope", self.0))
+        egui::Id::unique(("tasty_sidebar_scope", self.0))
     }
 
     /// 전역 인덱스 `global_idx` 워크스페이스 카드의 응답 id.
@@ -731,39 +731,44 @@ mod tests {
     }
 
     fn run_full(workspaces: Vec<WorkspaceEntryView>, switch_held: bool) -> Vec<SidebarFullAction> {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut out: Vec<SidebarFullAction> = Vec::new();
         let theme = test_theme();
         let kb = tasty_settings::KeybindingSettings::default();
-        drop(ctx.run(egui::RawInput::default(), |ctx| {
-            egui::SidePanel::left("test_full").show(ctx, |ui| {
-                let props = SidebarFullProps {
-                    scope: crate::SidebarScope::MAIN,
-                    work_area: crate::view::WorkAreaSide::Right,
-                    widgets: &crate::DEFAULT_STACK,
-                    theme: &theme,
-                    kb: &kb,
-                    workspaces: &workspaces,
-                    categories: None,
-                    drag: None,
-                    notifications: &NO_NOTIFICATIONS,
-                    tools_label: "Tools",
-                    collapse_label: "Collapse",
-                    plugins_label: "Plugins",
-                    settings_label: "Settings",
-                    new_workspace_label: "New Workspace",
-                    workspaces_heading: "WORKSPACES",
-                    occupied_hover: "Held by another client",
-                    mirror_hover: "Mirror of a remote workspace",
-                    mirror_pill_label: "REMOTE",
-                    plugin_alert: 0,
-                    tools_open: false,
-                    workspace_switch_held: switch_held,
-                    category_switch_held: false,
-                };
-                out = draw_full_sidebar_view(ui, &props, tasty_bay_layout::BaySide::Left).actions;
+        ctx.run_pass(egui::RawInput::default(), |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::Panel::left("test_full").show(root_ui, |ui| {
+                    let props = SidebarFullProps {
+                        scope: crate::SidebarScope::MAIN,
+                        work_area: crate::view::WorkAreaSide::Right,
+                        widgets: &crate::DEFAULT_STACK,
+                        theme: &theme,
+                        kb: &kb,
+                        workspaces: &workspaces,
+                        categories: None,
+                        drag: None,
+                        notifications: &NO_NOTIFICATIONS,
+                        tools_label: "Tools",
+                        collapse_label: "Collapse",
+                        plugins_label: "Plugins",
+                        settings_label: "Settings",
+                        new_workspace_label: "New Workspace",
+                        workspaces_heading: "WORKSPACES",
+                        occupied_hover: "Held by another client",
+                        mirror_hover: "Mirror of a remote workspace",
+                        mirror_pill_label: "REMOTE",
+                        plugin_alert: 0,
+                        tools_open: false,
+                        workspace_switch_held: switch_held,
+                        category_switch_held: false,
+                    };
+                    out =
+                        draw_full_sidebar_view(ui, &props, tasty_bay_layout::BaySide::Left).actions;
+                })
             });
-        }));
+        })
+        .textures_delta
+        .clear();
         out
     }
 
@@ -776,7 +781,7 @@ mod tests {
         let workspaces = vec![mock_ws("main", !active), ws];
         let theme = loading_theme();
         let output = loading_sidebar_frame(
-            &egui::Context::default(),
+            &tasty_egui_theme::new_context(),
             &theme,
             &workspaces,
             switch_held,
@@ -800,35 +805,42 @@ mod tests {
         input: egui::RawInput,
     ) -> egui::FullOutput {
         let kb = tasty_settings::KeybindingSettings::default();
-        ctx.run(input, |ctx| {
-            egui::SidePanel::left("test_loading_keycap").show(ctx, |ui| {
-                let props = SidebarFullProps {
-                    scope: crate::SidebarScope::MAIN,
-                    work_area: crate::view::WorkAreaSide::Right,
-                    widgets: &crate::DEFAULT_STACK,
-                    theme,
-                    kb: &kb,
-                    workspaces,
-                    categories: None,
-                    drag: None,
-                    notifications: &NO_NOTIFICATIONS,
-                    tools_label: "Tools",
-                    collapse_label: "Collapse",
-                    plugins_label: "Plugins",
-                    settings_label: "Settings",
-                    new_workspace_label: "New Workspace",
-                    workspaces_heading: "WORKSPACES",
-                    occupied_hover: "Held by another client",
-                    mirror_hover: "Mirror of a remote workspace",
-                    mirror_pill_label: "REMOTE",
-                    plugin_alert: 0,
-                    tools_open: false,
-                    workspace_switch_held: switch_held,
-                    category_switch_held: false,
-                };
-                let _view = draw_full_sidebar_view(ui, &props, tasty_bay_layout::BaySide::Left);
+        {
+            let mut output = ctx.run_pass(input, |ctx| {
+                ctx.root_ui(|root_ui| {
+                    egui::Panel::left("test_loading_keycap").show(root_ui, |ui| {
+                        let props = SidebarFullProps {
+                            scope: crate::SidebarScope::MAIN,
+                            work_area: crate::view::WorkAreaSide::Right,
+                            widgets: &crate::DEFAULT_STACK,
+                            theme,
+                            kb: &kb,
+                            workspaces,
+                            categories: None,
+                            drag: None,
+                            notifications: &NO_NOTIFICATIONS,
+                            tools_label: "Tools",
+                            collapse_label: "Collapse",
+                            plugins_label: "Plugins",
+                            settings_label: "Settings",
+                            new_workspace_label: "New Workspace",
+                            workspaces_heading: "WORKSPACES",
+                            occupied_hover: "Held by another client",
+                            mirror_hover: "Mirror of a remote workspace",
+                            mirror_pill_label: "REMOTE",
+                            plugin_alert: 0,
+                            tools_open: false,
+                            workspace_switch_held: switch_held,
+                            category_switch_held: false,
+                        };
+                        let _view =
+                            draw_full_sidebar_view(ui, &props, tasty_bay_layout::BaySide::Left);
+                    })
+                });
             });
-        })
+            output.textures_delta.clear();
+            output
+        }
     }
 
     /// 시안 우선순위: 전환 키캡은 같은 칸의 스피너 위에 그린다(카드 점 칸).
@@ -871,7 +883,7 @@ mod tests {
     /// 비활성 로딩 카드를 hover 하는 프레임. 첫 프레임에서 점 칸 받침 위치를 찾고, 그 가운데에 포인터를
     /// 둔 두 프레임을 더 그린다(egui 는 직전 프레임의 위젯 위치로 hover 를 정한다).
     fn hovered_loading_card(attached: bool) -> (egui::Context, egui::FullOutput, Theme) {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let theme = loading_theme();
         let mut ws = mock_ws("build-farm", false);
         ws.loading_since = Some(tasty_utils::test_wait::ago(std::time::Duration::from_secs(
@@ -975,7 +987,11 @@ mod tests {
         let mut retiring = mock_ws("retiring", false);
         retiring.closing = true;
         let rows = [retiring, mock_ws("neighbor", true)];
-        let output = counted_frame(&egui::Context::default(), &rows, egui::RawInput::default());
+        let output = counted_frame(
+            &tasty_egui_theme::new_context(),
+            &rows,
+            egui::RawInput::default(),
+        );
         let labels = painted_texts(&output);
         assert!(labels.iter().any(|(text, _)| text == "neighbor"));
         assert!(!labels.iter().any(|(text, _)| text == "retiring"));
@@ -1003,7 +1019,7 @@ mod tests {
     #[test]
     fn a_zero_row_paints_no_numeral_and_a_counted_row_paints_it_before_the_name() {
         let workspaces = [counted_ws("quiet", 0), counted_ws("busy", 3)];
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let output = counted_frame(&ctx, &workspaces, egui::RawInput::default());
         let texts = painted_texts(&output);
         for quiet in ["0", "1"] {
@@ -1033,7 +1049,7 @@ mod tests {
             counted_ws("over", 100),
         ];
         let output = counted_frame(
-            &egui::Context::default(),
+            &tasty_egui_theme::new_context(),
             &workspaces,
             egui::RawInput::default(),
         );
@@ -1058,7 +1074,7 @@ mod tests {
         workspaces: &[WorkspaceEntryView],
         press: bool,
     ) -> (egui::Context, Vec<SidebarFullAction>) {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let first = counted_frame(&ctx, workspaces, egui::RawInput::default());
         let texts = painted_texts(&first);
         let (_, x) = texts
@@ -1088,14 +1104,19 @@ mod tests {
                 events,
                 ..Default::default()
             };
-            drop(ctx.run(input, |ctx| {
-                egui::SidePanel::left("test_loading_keycap").show(ctx, |ui| {
-                    let props = counted_props(&theme, &kb, workspaces, None);
-                    actions.extend(
-                        draw_full_sidebar_view(ui, &props, tasty_bay_layout::BaySide::Left).actions,
-                    );
+            ctx.run_pass(input, |ctx| {
+                ctx.root_ui(|root_ui| {
+                    egui::Panel::left("test_loading_keycap").show(root_ui, |ui| {
+                        let props = counted_props(&theme, &kb, workspaces, None);
+                        actions.extend(
+                            draw_full_sidebar_view(ui, &props, tasty_bay_layout::BaySide::Left)
+                                .actions,
+                        );
+                    })
                 });
-            }));
+            })
+            .textures_delta
+            .clear();
         }
         (ctx, actions)
     }
@@ -1136,7 +1157,7 @@ mod tests {
     fn the_drag_ghost_paints_the_name_without_the_numeral() {
         let workspaces = [counted_ws("busy", 3)];
         let (theme, kb) = (test_theme(), tasty_settings::KeybindingSettings::default());
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let at = egui::pos2(40.0, 120.0);
         let mut output = None;
         let frames = [
@@ -1153,20 +1174,26 @@ mod tests {
                 events,
                 ..Default::default()
             };
-            output = Some(ctx.run(input, |ctx| {
-                egui::SidePanel::left("test_drag_ghost").show(ctx, |ui| {
-                    let drag = DragSnapshot {
-                        ws_idx: 0,
-                        current_y: at.y,
-                    };
-                    let props = counted_props(&theme, &kb, &workspaces, Some(drag));
-                    drop(draw_full_sidebar_view(
-                        ui,
-                        &props,
-                        tasty_bay_layout::BaySide::Left,
-                    ));
+            output = Some({
+                let mut output = ctx.run_pass(input, |ctx| {
+                    ctx.root_ui(|root_ui| {
+                        egui::Panel::left("test_drag_ghost").show(root_ui, |ui| {
+                            let drag = DragSnapshot {
+                                ws_idx: 0,
+                                current_y: at.y,
+                            };
+                            let props = counted_props(&theme, &kb, &workspaces, Some(drag));
+                            drop(draw_full_sidebar_view(
+                                ui,
+                                &props,
+                                tasty_bay_layout::BaySide::Left,
+                            ));
+                        })
+                    });
                 });
-            }));
+                output.textures_delta.clear();
+                output
+            });
         }
         let texts = painted_texts(&output.expect("frame ran"));
         let count = |text: &str| texts.iter().filter(|(t, _)| t == text).count();
@@ -1185,7 +1212,7 @@ mod tests {
             },
         ];
         let output = counted_frame(
-            &egui::Context::default(),
+            &tasty_egui_theme::new_context(),
             &workspaces,
             egui::RawInput::default(),
         );
@@ -1241,7 +1268,7 @@ mod tests {
 
     #[test]
     fn a_zero_row_registers_no_tooltip_zone() {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let workspaces = [mock_ws_busy("quiet", 0)];
         drop(counted_frame(&ctx, &workspaces, egui::RawInput::default()));
         let card = crate::SidebarScope::MAIN.card_id(0);
@@ -1363,39 +1390,44 @@ mod tests {
         workspaces: Vec<WorkspaceEntryView>,
         switch_held: bool,
     ) -> Vec<SidebarFullAction> {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut out: Vec<SidebarFullAction> = Vec::new();
         let theme = test_theme();
         let kb = tasty_settings::KeybindingSettings::default();
-        drop(ctx.run(egui::RawInput::default(), |ctx| {
-            egui::SidePanel::left("test_full_grouped").show(ctx, |ui| {
-                let props = SidebarFullProps {
-                    scope: crate::SidebarScope::MAIN,
-                    work_area: crate::view::WorkAreaSide::Right,
-                    widgets: &crate::DEFAULT_STACK,
-                    theme: &theme,
-                    kb: &kb,
-                    workspaces: &workspaces,
-                    categories: Some(&sections),
-                    drag: None,
-                    notifications: &NO_NOTIFICATIONS,
-                    tools_label: "Tools",
-                    collapse_label: "Collapse",
-                    plugins_label: "Plugins",
-                    settings_label: "Settings",
-                    new_workspace_label: "New Workspace",
-                    workspaces_heading: "WORKSPACES",
-                    occupied_hover: "Held by another client",
-                    mirror_hover: "Mirror of a remote workspace",
-                    mirror_pill_label: "REMOTE",
-                    plugin_alert: 0,
-                    tools_open: false,
-                    workspace_switch_held: switch_held,
-                    category_switch_held: false,
-                };
-                out = draw_full_sidebar_view(ui, &props, tasty_bay_layout::BaySide::Left).actions;
+        ctx.run_pass(egui::RawInput::default(), |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::Panel::left("test_full_grouped").show(root_ui, |ui| {
+                    let props = SidebarFullProps {
+                        scope: crate::SidebarScope::MAIN,
+                        work_area: crate::view::WorkAreaSide::Right,
+                        widgets: &crate::DEFAULT_STACK,
+                        theme: &theme,
+                        kb: &kb,
+                        workspaces: &workspaces,
+                        categories: Some(&sections),
+                        drag: None,
+                        notifications: &NO_NOTIFICATIONS,
+                        tools_label: "Tools",
+                        collapse_label: "Collapse",
+                        plugins_label: "Plugins",
+                        settings_label: "Settings",
+                        new_workspace_label: "New Workspace",
+                        workspaces_heading: "WORKSPACES",
+                        occupied_hover: "Held by another client",
+                        mirror_hover: "Mirror of a remote workspace",
+                        mirror_pill_label: "REMOTE",
+                        plugin_alert: 0,
+                        tools_open: false,
+                        workspace_switch_held: switch_held,
+                        category_switch_held: false,
+                    };
+                    out =
+                        draw_full_sidebar_view(ui, &props, tasty_bay_layout::BaySide::Left).actions;
+                })
             });
-        }));
+        })
+        .textures_delta
+        .clear();
         out
     }
 
@@ -1460,7 +1492,7 @@ mod tests {
         let first = [mock_ws("a", true), mock_ws("b", false)];
         let second = [mock_ws("c", false), mock_ws("d", true)];
         let scopes = [crate::SidebarScope("left"), crate::SidebarScope("right")];
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let frame = |ctx: &egui::Context, pointer: Option<egui::Pos2>| {
             let input = egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
@@ -1474,32 +1506,38 @@ mod tests {
             };
             // 앵커는 그린 패스 안에서만 읽힌다. 두 범위와 본체 범위의 접기 버튼 자리를 돌려준다.
             let mut anchors = [None; 3];
-            drop(ctx.run(input, |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
-                    for (x, (scope, ws)) in [
-                        (0.0, (scopes[0], &first[..])),
-                        (400.0, (scopes[1], &second[..])),
-                    ] {
-                        let rect =
-                            egui::Rect::from_min_size(egui::pos2(x, 0.0), egui::vec2(212.0, 600.0));
-                        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
-                        let props = SidebarFullProps {
-                            scope,
-                            ..counted_props(&theme, &kb, ws, None)
-                        };
-                        let _view = draw_full_sidebar_view(
-                            &mut child,
-                            &props,
-                            tasty_bay_layout::BaySide::Left,
-                        );
-                    }
+            ctx.run_pass(input, |ctx| {
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| {
+                        for (x, (scope, ws)) in [
+                            (0.0, (scopes[0], &first[..])),
+                            (400.0, (scopes[1], &second[..])),
+                        ] {
+                            let rect = egui::Rect::from_min_size(
+                                egui::pos2(x, 0.0),
+                                egui::vec2(212.0, 600.0),
+                            );
+                            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+                            let props = SidebarFullProps {
+                                scope,
+                                ..counted_props(&theme, &kb, ws, None)
+                            };
+                            let _view = draw_full_sidebar_view(
+                                &mut child,
+                                &props,
+                                tasty_bay_layout::BaySide::Left,
+                            );
+                        }
+                    })
                 });
                 anchors = [
                     crate::SidebarAnchor::Collapse.rect_in(ctx, scopes[0]),
                     crate::SidebarAnchor::Collapse.rect_in(ctx, scopes[1]),
                     crate::SidebarAnchor::Collapse.rect(ctx),
                 ];
-            }));
+            })
+            .textures_delta
+            .clear();
             anchors
         };
         frame(&ctx, None);

@@ -44,10 +44,13 @@ fn composite_texts() -> Vec<String> {
         }
     }
     let theme = tasty_themes::mocha_fallback();
-    let ctx = egui::Context::default();
-    let output = ctx.run(egui::RawInput::default(), |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| super::draw_composite(ui, &theme));
+    let ctx = tasty_egui_theme::new_context();
+    let mut output = ctx.run_pass(egui::RawInput::default(), |ctx| {
+        ctx.root_ui(|root_ui| {
+            egui::CentralPanel::default().show(root_ui, |ui| super::draw_composite(ui, &theme))
+        });
     });
+    output.textures_delta.clear();
     let mut out = Vec::new();
     for cs in &output.shapes {
         collect(&cs.shape, &mut out);
@@ -81,19 +84,24 @@ fn composite_frame(
         ..Default::default()
     };
     let mut got = None;
-    let frame = ctx.run(input, |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| {
-            ui.vertical(|ui| {
-                ui.set_max_width(col_w);
-                ui.data_mut(|d| d.insert_temp(crate::catalog::spec::body_column_width_id(), col_w));
-                let right = ui.max_rect().left() + col_w;
-                if widen {
-                    super::draw_topics(ui, theme);
-                }
-                got = Some((super::composite_specimen(ui, theme), right));
-            });
+    let mut frame = ctx.run_pass(input, |ctx| {
+        ctx.root_ui(|root_ui| {
+            egui::CentralPanel::default().show(root_ui, |ui| {
+                ui.vertical(|ui| {
+                    ui.set_max_width(col_w);
+                    ui.data_mut(|d| {
+                        d.insert_temp(crate::catalog::spec::body_column_width_id(), col_w)
+                    });
+                    let right = ui.max_rect().left() + col_w;
+                    if widen {
+                        super::draw_topics(ui, theme);
+                    }
+                    got = Some((super::composite_specimen(ui, theme), right));
+                });
+            })
         });
     });
+    frame.textures_delta.clear();
     let (layout, right) = got.expect("합성 표본을 그렸다");
     (layout, right, mesh_bounds(&frame))
 }
@@ -117,7 +125,7 @@ fn composite_in_column(
     to_end: bool,
 ) -> (super::CompositeLayout, f32, Vec<egui::Rect>) {
     let theme = tasty_themes::mocha_fallback();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let first = composite_frame(&ctx, &theme, col_w, widen);
     if !to_end {
         return first;
@@ -125,7 +133,10 @@ fn composite_in_column(
     let layout = &first.0;
     let mut state =
         egui::scroll_area::State::load(&ctx, layout.scroll_id).expect("가로 스크롤 상태");
-    state.offset.x = (layout.content.x - layout.viewport.width()).max(0.0);
+    state.set_offset(egui::vec2(
+        (layout.content.x - layout.viewport.width()).max(0.0),
+        state.unclamped_offset().y,
+    ));
     state.store(&ctx, layout.scroll_id);
     composite_frame(&ctx, &theme, col_w, widen)
 }
@@ -240,20 +251,25 @@ fn edge_fades_cover_the_stage(
     input: egui::RawInput,
     no_height_left: bool,
 ) {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut stage = None;
-    let output = ctx.run(input, |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| {
-            ui.vertical(|ui| {
-                ui.set_max_width(col_w);
-                if no_height_left {
-                    ui.add_space(ui.available_height());
-                }
-                ui.data_mut(|d| d.insert_temp(crate::catalog::spec::body_column_width_id(), col_w));
-                stage = Some(super::composite_specimen(ui, theme).stage);
-            });
+    let mut output = ctx.run_pass(input, |ctx| {
+        ctx.root_ui(|root_ui| {
+            egui::CentralPanel::default().show(root_ui, |ui| {
+                ui.vertical(|ui| {
+                    ui.set_max_width(col_w);
+                    if no_height_left {
+                        ui.add_space(ui.available_height());
+                    }
+                    ui.data_mut(|d| {
+                        d.insert_temp(crate::catalog::spec::body_column_width_id(), col_w)
+                    });
+                    stage = Some(super::composite_specimen(ui, theme).stage);
+                });
+            })
         });
     });
+    output.textures_delta.clear();
     let stage = stage.expect("합성 표본을 그렸다");
     let meshes: Vec<egui::Rect> = output
         .shapes

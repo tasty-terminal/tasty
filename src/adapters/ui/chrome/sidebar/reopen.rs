@@ -12,7 +12,7 @@ const REOPEN_AREA_IDS: [&str; 2] = ["sidebar_reopen_tab", "right_sidebar_reopen_
 pub(crate) fn reopen_layer_id(slot: usize) -> egui::LayerId {
     egui::LayerId::new(
         egui::Order::Foreground,
-        egui::Id::new(REOPEN_AREA_IDS[slot]),
+        egui::Id::unique(REOPEN_AREA_IDS[slot]),
     )
 }
 
@@ -96,7 +96,7 @@ fn draw_one(
     if state.banners.card_rects().any(|card| card.intersects(rect)) {
         return None;
     }
-    let id = egui::Id::new(tab.id);
+    let id = egui::Id::unique(tab.id);
     // egui는 처음 만드는 Area를 한 패스 동안 보이지 않게 그리며 크기를 잰다. 그 패스의 탭은 보이지 않으므로 창 입력도
     // 탭으로 보지 않는다.
     let sized = ctx.memory(|memory| memory.area_rect(id).is_some());
@@ -121,7 +121,7 @@ fn draw_one(
     if sized {
         drawn.shown = Some(rect);
         // 툴팁은 작업 영역 쪽으로 뜨므로 WebView 위에 설 수 있다. 보이는 툴팁의 사각형도 구멍으로 남긴다.
-        let tip = egui::LayerId::new(egui::Order::Tooltip, egui::Id::new(response.id));
+        let tip = egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique(response.id));
         drawn.tip = ctx.memory(|memory| {
             memory
                 .areas()
@@ -144,7 +144,7 @@ fn draw_one(
 /// 다시 여는 탭의 기준 영역(egui 논리 좌표).
 fn area(ctx: &egui::Context, state: &MainViewState, scale_factor: f32) -> egui::Rect {
     super::super::super::chrome::bay::reopen_area(
-        ctx.screen_rect(),
+        ctx.viewport_rect(),
         &state.bay_layout,
         super::super::super::titlebar::top_inset(scale_factor),
         scale_factor,
@@ -170,7 +170,7 @@ fn draw_tab(
     let titlebar = super::super::super::titlebar::top_inset(scale_factor)
         .to_logical(scale_factor)
         .value();
-    let below = area.top() - ctx.screen_rect().top() - titlebar;
+    let below = area.top() - ctx.viewport_rect().top() - titlebar;
     let along = state.sidebar_reopen_along[slot]
         .filter(|_| state.sidebar_collapse_source[slot].is_some())
         .map(|along| along - below);
@@ -200,7 +200,7 @@ const BAR_REOPEN_IDS: [&str; 2] = ["top_bar_reopen_tab", "bottom_bar_reopen_tab"
 pub(crate) fn bar_reopen_layer_id(index: usize) -> egui::LayerId {
     egui::LayerId::new(
         egui::Order::Foreground,
-        egui::Id::new(BAR_REOPEN_IDS[index]),
+        egui::Id::unique(BAR_REOPEN_IDS[index]),
     )
 }
 

@@ -47,7 +47,7 @@ fn theme() -> Theme {
 #[test]
 fn an_unknown_item_on_a_bar_does_nothing_and_shows_its_id() {
     let th = theme();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     tasty_egui_theme::apply_theme_to_egui(&th, &ctx);
     let list = ids(&["git-helper/git"]);
     let items = toolbar_item_specs(&list, WorkAreaSide::Below, 0, &LABELS);
@@ -96,7 +96,7 @@ fn an_unknown_item_on_a_bar_does_nothing_and_shows_its_id() {
                 });
             }
         }
-        let output = ctx.run(
+        let mut output = ctx.run_pass(
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
@@ -107,21 +107,24 @@ fn an_unknown_item_on_a_bar_does_nothing_and_shows_its_id() {
                 ..Default::default()
             },
             |ctx| {
-                egui::CentralPanel::default()
-                    .frame(egui::Frame::NONE)
-                    .show(ctx, |ui| {
-                        let mut child = ui.new_child(
-                            egui::UiBuilder::new()
-                                .max_rect(bar)
-                                .layout(egui::Layout::left_to_right(egui::Align::Center)),
-                        );
-                        child.set_clip_rect(bar);
-                        let result = draw_bar_view(&mut child, &props);
-                        tips = result.tooltips;
-                        actions.extend(result.actions);
-                    });
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default()
+                        .frame(egui::Frame::NONE)
+                        .show(root_ui, |ui| {
+                            let mut child = ui.new_child(
+                                egui::UiBuilder::new()
+                                    .max_rect(bar)
+                                    .layout(egui::Layout::left_to_right(egui::Align::Center)),
+                            );
+                            child.set_clip_rect(bar);
+                            let result = draw_bar_view(&mut child, &props);
+                            tips = result.tooltips;
+                            actions.extend(result.actions);
+                        })
+                });
             },
         );
+        output.textures_delta.clear();
         shown |= output.shapes.iter().any(|s| match &s.shape {
             egui::Shape::Text(text) => text.galley.text() == "git-helper/git",
             _ => false,

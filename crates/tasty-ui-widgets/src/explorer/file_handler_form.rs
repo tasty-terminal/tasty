@@ -487,7 +487,7 @@ pub fn fh_line(ui: &mut egui::Ui, theme: &Theme, line: FhLine<'_>) {
         color,
         (w - icon - gap).max(LogicalPx(0.0)).value(),
     );
-    let row_h = LogicalPx(ui.fonts(|f| f.row_height(&egui::FontId::proportional(size))));
+    let row_h = LogicalPx(ui.fonts_mut(|f| f.row_height(&egui::FontId::proportional(size))));
     let h = LogicalPx(galley.rect.height()).max(icon);
     let (rect, _) = ui.allocate_exact_size(egui::vec2(w.value(), h.value()), egui::Sense::hover());
     // 글리프는 첫 줄 가운데에 둔다.
@@ -1012,7 +1012,7 @@ mod tests {
         let th = tasty_themes::mocha_fallback();
         let mut shapes = Vec::new();
         for _ in 0..2 {
-            let out = ctx.run(
+            let mut out = ctx.run_pass(
                 egui::RawInput {
                     screen_rect: Some(egui::Rect::from_min_size(
                         egui::Pos2::ZERO,
@@ -1021,13 +1021,16 @@ mod tests {
                     ..Default::default()
                 },
                 |c| {
-                    egui::CentralPanel::default()
-                        .frame(egui::Frame::NONE)
-                        .show(c, |ui| {
-                            fh_row(ui, &th, view);
-                        });
+                    c.root_ui(|root| {
+                        egui::CentralPanel::default()
+                            .frame(egui::Frame::NONE)
+                            .show(root, |ui| {
+                                fh_row(ui, &th, view);
+                            })
+                    });
                 },
             );
+            out.textures_delta.clear();
             shapes = out.shapes;
         }
         let mut texts = Vec::new();
@@ -1061,7 +1064,7 @@ mod tests {
         let pending = "your rules removed on save";
         let view = row_view(Some(pending), 3);
 
-        let wide = draw_row(&egui::Context::default(), 1200.0, &view);
+        let wide = draw_row(&tasty_egui_theme::new_context(), 1200.0, &view);
         let id = rect_of(&wide, "a-rather-long-detector-id");
         let tag = rect_of(&wide, pending);
         assert!((tag.center().y - id.center().y).abs() < 1.0, "넓으면 한 줄");
@@ -1070,7 +1073,7 @@ mod tests {
             "넓으면 출처를 다 그린다"
         );
 
-        let narrow = draw_row(&egui::Context::default(), 360.0, &view);
+        let narrow = draw_row(&tasty_egui_theme::new_context(), 360.0, &view);
         let id = rect_of(&narrow, "a-rather");
         let tag = rect_of(&narrow, "your rules");
         assert!(

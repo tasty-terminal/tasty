@@ -990,3 +990,7 @@ fn hold_explorer_floor(
     )?;
     Ok(request)
 }
+
+#[cfg(all(test, feature = "gui"))]
+#[path = "create/tests/grid_tests.rs"]
+mod grid_tests;

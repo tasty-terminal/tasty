@@ -45,7 +45,7 @@ fn opened() -> SettingsUiState {
 fn run_frames(ctx: &egui::Context, st: &mut SettingsUiState, inputs: Vec<egui::RawInput>) {
     let th = crate::theme::theme();
     for raw in inputs {
-        drop(ctx.run(raw, |ctx| {
+        ctx.run_pass(raw, |ctx| {
             let chooser = &mut st.file_chooser;
             let closed = st.popups.draw_view_local(ctx, &mut |cx, ui, _| {
                 if cx.id != FILE_PICKER_POPUP_ID {
@@ -56,7 +56,9 @@ fn run_frames(ctx: &egui::Context, st: &mut SettingsUiState, inputs: Vec<egui::R
             if closed.contains(&FILE_PICKER_POPUP_ID) {
                 st.file_chooser.cancel();
             }
-        }));
+        })
+        .textures_delta
+        .clear();
     }
 }
 
@@ -72,7 +74,7 @@ fn the_settings_chooser_has_no_shell_title_bar() {
     // 다른 시험의 전역 번역 초기화와 경쟁하지 않도록 그리기 전에 초기화한다.
     crate::i18n::init("en");
     let mut st = opened();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let header = header_rect(&ctx, &mut st);
     let p = st
         .popups
@@ -81,7 +83,7 @@ fn the_settings_chooser_has_no_shell_title_bar() {
     let popup = egui::Rect::from_min_size(p.pos, p.size);
     assert_eq!(header.top(), popup.top(), "헤더가 popup 윗변에서 시작한다");
     let title = file_chooser::chooser_title(false);
-    let out = ctx.run(screen_input(), |ctx| {
+    let mut out = ctx.run_pass(screen_input(), |ctx| {
         let th = crate::theme::theme();
         let chooser = &mut st.file_chooser;
         st.popups.draw(
@@ -95,6 +97,7 @@ fn the_settings_chooser_has_no_shell_title_bar() {
             &[],
         );
     });
+    out.textures_delta.clear();
     let hits: Vec<egui::Rect> = out
         .shapes
         .iter()
@@ -116,7 +119,7 @@ fn the_settings_chooser_has_no_shell_title_bar() {
 #[test]
 fn the_settings_chooser_header_close_button_cancels() {
     let mut st = opened();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let header = header_rect(&ctx, &mut st);
     let close = egui::pos2(header.right() - header.height() / 2.0, header.center().y);
     run_frames(
@@ -140,7 +143,7 @@ fn the_settings_chooser_header_close_button_cancels() {
 #[test]
 fn the_settings_chooser_header_drag_moves_the_popup() {
     let mut st = opened();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let header = header_rect(&ctx, &mut st);
     let before = st
         .popups
@@ -210,17 +213,19 @@ fn the_settings_escape_goes_to_the_focused_of_conflict_and_chooser() {
         Vec::new(),
         None,
     );
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let owners = |st: &mut SettingsUiState| {
         let mut owners = Vec::new();
-        drop(ctx.run(screen_input(), |ctx| {
+        ctx.run_pass(screen_input(), |ctx| {
             st.popups.draw_view_local(ctx, &mut |cx, _ui, owns_escape| {
                 if owns_escape {
                     owners.push(cx.id);
                 }
                 false
             });
-        }));
+        })
+        .textures_delta
+        .clear();
         owners
     };
     assert_eq!(owners(&mut st), [FILE_PICKER_POPUP_ID]);
@@ -266,7 +271,11 @@ fn keyed_run(
 ) -> egui::FullOutput {
     let owner = next_owner(ctx, st);
     st.popups.raw_pass_keys(ctx, owner, &mut raw.events);
-    ctx.run(raw, |ctx| draw(ctx, st))
+    {
+        let mut output = ctx.run_pass(raw, |ctx| draw(ctx, st));
+        output.textures_delta.clear();
+        output
+    }
 }
 
 /// W1 장면의 팝업: 설정 창 관리자에 더한 덮지 않는 팝업. 덮는 팝업(충돌 질문)은 기록과 관계없이 키 주인이라
@@ -285,7 +294,7 @@ fn w1_pass(
     let mut owners = Vec::new();
     let out = keyed_run(ctx, st, keys_input(events), |ctx, st| {
         st.popups.window_widget_takes_keys(ctx);
-        egui::CentralPanel::default().show(ctx, |ui| outside(ui));
+        ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| outside(ui)));
         st.popups.draw_view_local(ctx, &mut |cx, ui, owns_keys| {
             if owns_keys {
                 owners.push(cx.id);
@@ -337,8 +346,8 @@ fn focused(ctx: &egui::Context) -> Option<egui::Id> {
 #[test]
 fn a_click_into_the_popup_takes_keys_from_the_next_pass() {
     let mut st = w1_open();
-    let ctx = egui::Context::default();
-    let outside_id = egui::Id::new("w1-outside");
+    let ctx = tasty_egui_theme::new_context();
+    let outside_id = egui::Id::unique("w1-outside");
     let mut outside = outside_edit(outside_id);
     let mut inside = |ui: &mut egui::Ui| {
         ui.label("inside label");
@@ -387,8 +396,8 @@ fn a_click_into_the_popup_takes_keys_from_the_next_pass() {
 #[test]
 fn tab_into_the_popup_takes_keys_from_the_next_pass() {
     let mut st = w1_open();
-    let ctx = egui::Context::default();
-    let outside_id = egui::Id::new("w1-outside");
+    let ctx = tasty_egui_theme::new_context();
+    let outside_id = egui::Id::unique("w1-outside");
     let mut outside = outside_edit(outside_id);
     let mut inside = |ui: &mut egui::Ui| {
         drop(ui.button("inside"));
@@ -417,7 +426,7 @@ fn tab_into_the_popup_takes_keys_from_the_next_pass() {
 #[test]
 fn tab_moves_between_popup_buttons() {
     let mut st = w1_open();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut outside = |_: &mut egui::Ui| {};
     let mut inside = |ui: &mut egui::Ui| {
         drop(ui.button("first"));
@@ -441,8 +450,8 @@ fn tab_moves_between_popup_buttons() {
 #[test]
 fn a_vanished_focus_widget_counts_as_no_record() {
     let mut st = w1_open();
-    let ctx = egui::Context::default();
-    let outside_id = egui::Id::new("w1-outside");
+    let ctx = tasty_egui_theme::new_context();
+    let outside_id = egui::Id::unique("w1-outside");
     let mut outside = outside_edit(outside_id);
     let mut none = |_: &mut egui::Ui| {};
     let mut inside = |_: &mut egui::Ui| {};
@@ -468,8 +477,8 @@ fn a_vanished_focus_widget_counts_as_no_record() {
 #[test]
 fn focus_moved_by_the_pass_end_is_read_next_pass() {
     let mut st = w1_open();
-    let ctx = egui::Context::default();
-    let outside_id = egui::Id::new("w1-below");
+    let ctx = tasty_egui_theme::new_context();
+    let outside_id = egui::Id::unique("w1-below");
     let mut inside = |ui: &mut egui::Ui| {
         drop(ui.button("only"));
     };
@@ -514,8 +523,8 @@ fn focus_moved_by_the_pass_end_is_read_next_pass() {
 #[test]
 fn shift_tab_out_of_the_popup_is_one_pass_late() {
     let mut st = w1_open();
-    let ctx = egui::Context::default();
-    let outside_id = egui::Id::new("w1-outside");
+    let ctx = tasty_egui_theme::new_context();
+    let outside_id = egui::Id::unique("w1-outside");
     let mut outside = outside_edit(outside_id);
     let mut inside = |ui: &mut egui::Ui| {
         drop(ui.button("first"));
@@ -553,8 +562,8 @@ fn shift_tab_out_of_the_popup_is_one_pass_late() {
 #[test]
 fn the_record_reads_this_pass_layer_not_the_one_before() {
     let mut st = w1_open();
-    let ctx = egui::Context::default();
-    let moving = egui::Id::new("w1-moving");
+    let ctx = tasty_egui_theme::new_context();
+    let moving = egui::Id::unique("w1-moving");
     let mut draw_here = |ui: &mut egui::Ui| {
         let rect = egui::Rect::from_min_size(ui.cursor().min, egui::vec2(40.0, 20.0));
         drop(ui.interact(rect, moving, egui::Sense::click()));
@@ -708,7 +717,7 @@ fn conflict_instance(st: &SettingsUiState) -> PopupInstanceId {
 #[test]
 fn escape_over_an_outside_input_focus_closes_the_covering_conflict() {
     let (mut p, mut st) = conflicting_panel();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     conflict_with_outside_focus(&ctx, &mut p, &mut st, egui::vec2(2000.0, 1500.0));
     let before = st.draft.as_ref().expect("draft").keybindings.clone();
     let esc = keys_input(vec![key_event(egui::Key::Escape, egui::Modifiers::NONE)]);
@@ -724,7 +733,7 @@ fn escape_over_an_outside_input_focus_closes_the_covering_conflict() {
 #[test]
 fn enter_over_an_outside_input_focus_answers_the_covering_conflict() {
     let (mut p, mut st) = conflicting_panel();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     conflict_with_outside_focus(&ctx, &mut p, &mut st, egui::vec2(2000.0, 1500.0));
     let combo = st.pending_binding.as_ref().expect("pending").combo.clone();
     let enter = keys_input(vec![key_event(egui::Key::Enter, egui::Modifiers::NONE)]);
@@ -740,7 +749,7 @@ fn enter_over_an_outside_input_focus_answers_the_covering_conflict() {
 #[test]
 fn a_discarded_pass_keeps_the_covering_conflict_the_owner() {
     let (mut p, mut st) = conflicting_panel();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     // 이 폭에서는 단축키 탭을 처음 그리는 패스에 행이 쌓기로 바뀐다(측정 560 → 2패스, 640 이상 → 1패스).
     let screen = egui::vec2(560.0, 1500.0);
     conflict_with_outside_focus(&ctx, &mut p, &mut st, screen);
@@ -786,7 +795,7 @@ fn entered_pass(
         st.popups.set_window_run_owner(owner);
     }
     let mut raws = Vec::new();
-    let out = ctx.run(raw, |ctx| {
+    let mut out = ctx.run_pass(raw, |ctx| {
         raws.push(ctx.input(|i| i.raw.events.len()));
         let action = draw_settings_panel(
             ctx,
@@ -800,6 +809,7 @@ fn entered_pass(
         );
         assert_eq!(action, None, "the panel was not saved or cancelled");
     });
+    out.textures_delta.clear();
     (out, raws)
 }
 
@@ -835,7 +845,7 @@ fn drain_settings(
 ) -> egui::FullOutput {
     loop {
         let more = h.has_input();
-        let out = h.run_pass(st, |ctx, pass| {
+        let mut out = h.run_pass(st, |ctx, pass| {
             let action = draw_settings_panel(
                 ctx,
                 SettingsPanelCtx {
@@ -848,6 +858,7 @@ fn drain_settings(
             );
             assert_eq!(action, None, "the panel was not saved or cancelled");
         });
+        out.textures_delta.clear();
         if !more {
             return out;
         }
@@ -946,7 +957,7 @@ fn chooser_close_reasons(
     let mut reasons = Vec::new();
     loop {
         let more = h.has_input();
-        let out = h.run_pass(st, |ctx, pass| {
+        let mut out = h.run_pass(st, |ctx, pass| {
             let st = &mut *pass.state;
             st.popups.window_widget_takes_keys(ctx);
             let chooser = &mut st.file_chooser;
@@ -961,6 +972,7 @@ fn chooser_close_reasons(
             }
             reasons.extend(closed.reasons_of(&FILE_PICKER_POPUP_ID));
         });
+        out.textures_delta.clear();
         if !more {
             return (reasons, out);
         }
@@ -1091,7 +1103,7 @@ fn button_event(pos: egui::Pos2, pressed: bool) -> egui::Event {
 #[test]
 fn conflict_escape_clears_the_pending_binding_in_the_same_pass() {
     let (mut p, mut st) = conflicting_panel();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     conflict_shown(&ctx, &mut p, &mut st);
     drop(panel_pass(
         &ctx,
@@ -1112,7 +1124,7 @@ fn conflict_escape_clears_the_pending_binding_in_the_same_pass() {
 #[test]
 fn a_bare_escape_closes_the_conflict_even_if_super_is_down_at_render() {
     let (mut p, mut st) = conflicting_panel();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     conflict_shown(&ctx, &mut p, &mut st);
     tasty_key_match::note_modifiers(&ctx, winit::keyboard::ModifiersState::SUPER);
     assert!(
@@ -1137,7 +1149,7 @@ fn a_bare_escape_closes_the_conflict_even_if_super_is_down_at_render() {
 #[test]
 fn a_super_escape_does_not_close_the_conflict_after_super_is_released() {
     let (mut p, mut st) = conflicting_panel();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     conflict_shown(&ctx, &mut p, &mut st);
     tasty_key_match::note_modifiers(&ctx, winit::keyboard::ModifiersState::empty());
     assert!(
@@ -1166,7 +1178,7 @@ fn a_super_escape_does_not_close_the_conflict_after_super_is_released() {
 #[test]
 fn a_discarded_pass_does_not_close_or_apply_again() {
     let (mut p, mut st) = conflicting_panel();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let screen = egui::vec2(560.0, 1500.0);
     let raw = |events: Vec<egui::Event>| {
         let mut raw = screen_input();
@@ -1185,7 +1197,7 @@ fn a_discarded_pass_does_not_close_or_apply_again() {
     let owner = next_owner(&ctx, &st);
     st.popups.raw_pass_keys(&ctx, owner, &mut events);
     let mut raws = Vec::new();
-    let out = ctx.run(raw(events), |ctx| {
+    let mut out = ctx.run_pass(raw(events), |ctx| {
         raws.push(ctx.input(|i| i.raw.events.len()));
         if raws.len() == 2 {
             closed_after_first = Some((
@@ -1205,6 +1217,7 @@ fn a_discarded_pass_does_not_close_or_apply_again() {
         );
         assert_eq!(action, None);
     });
+    out.textures_delta.clear();
     assert_eq!(out.platform_output.num_completed_passes, 2);
     assert_eq!(
         raws,
@@ -1232,7 +1245,7 @@ fn a_discarded_pass_does_not_close_or_apply_again() {
 #[test]
 fn an_apply_click_and_a_bare_escape_apply_even_if_super_is_down_at_render() {
     let (mut p, mut st) = conflicting_panel();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let (combo, out) = conflict_shown(&ctx, &mut p, &mut st);
     let apply = text_rect_in(&out, t("settings.keybindings.conflict_apply")).center();
     drop(panel_pass(
@@ -1275,7 +1288,7 @@ fn an_apply_click_and_a_bare_escape_apply_even_if_super_is_down_at_render() {
 #[test]
 fn the_apply_button_wins_over_escape_in_the_same_pass() {
     let (mut p, mut st) = conflicting_panel();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let (combo, out) = conflict_shown(&ctx, &mut p, &mut st);
     let apply = text_rect_in(&out, t("settings.keybindings.conflict_apply")).center();
     drop(panel_pass(
@@ -1313,7 +1326,7 @@ fn a_yes_key_and_escape_in_one_pass_apply_the_binding() {
         ("Enter, Esc", vec![enter(), escape_key()]),
     ] {
         let (mut p, mut st) = conflicting_panel();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let (combo, _) = conflict_shown(&ctx, &mut p, &mut st);
         drop(panel_pass(&ctx, &mut p, &mut st, keys_input(events)));
         assert!(
@@ -1330,7 +1343,7 @@ fn a_yes_key_and_escape_in_one_pass_apply_the_binding() {
 
     // 연속 [Y], [Y]: 둘째 패스가 첫 표지를 적용하고 충돌 질문을 닫아 둘째 Y 는 읽히지 않는다.
     let (mut p, mut st) = conflicting_panel();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let (combo, _) = conflict_shown(&ctx, &mut p, &mut st);
     drop(panel_pass(&ctx, &mut p, &mut st, keys_input(vec![yes()])));
     drop(panel_pass(&ctx, &mut p, &mut st, keys_input(vec![yes()])));
@@ -1346,7 +1359,7 @@ fn a_yes_key_and_escape_in_one_pass_apply_the_binding() {
 
     // [제목줄 닫기 누름, Y]: 닫기가 대기와 표지를 지운다. 새 대기는 남은 표지로 적용되지 않는다.
     let (mut p, mut st) = conflicting_panel();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let (combo, _) = conflict_shown(&ctx, &mut p, &mut st);
     let pending = st.pending_binding.clone();
     let close = st
@@ -1435,7 +1448,7 @@ fn escape_closes_only_the_hidden_crumbs_menu() {
     }
     std::fs::create_dir_all(&deep).expect("깊은 폴더");
     let (mut p, mut st) = plain_panel();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let out = chooser_shown(&ctx, &mut p, &mut st, Some(deep));
     let crumbs = text_rect_in(&out, "…").center();
     drop(panel_pass(
@@ -1457,14 +1470,14 @@ fn escape_closes_only_the_hidden_crumbs_menu() {
         keys_input(vec![button_event(crumbs, false)]),
     ));
     drop(panel_pass(&ctx, &mut p, &mut st, screen_input()));
-    assert!(ctx.memory(|m| m.any_popup_open()), "경로 메뉴가 열렸다");
+    assert!(egui::Popup::is_any_open(&ctx), "경로 메뉴가 열렸다");
     drop(panel_pass(
         &ctx,
         &mut p,
         &mut st,
         keys_input(vec![escape_key()]),
     ));
-    assert!(!ctx.memory(|m| m.any_popup_open()), "메뉴가 닫힌다");
+    assert!(!egui::Popup::is_any_open(&ctx), "메뉴가 닫힌다");
     assert!(
         st.popups.is_open(FILE_PICKER_POPUP_ID),
         "선택기는 열린 채다"
@@ -1500,10 +1513,10 @@ fn a_later_escape_after_the_crumbs_menu_closes_the_chooser() {
     let crumbs = text_rect_in(&out, "…").center();
     h.click(&mut st, crumbs);
     drop(drain_settings(&mut h, &mut p, &mut st));
-    assert!(h.ctx.memory(|m| m.any_popup_open()), "경로 메뉴가 열렸다");
+    assert!(egui::Popup::is_any_open(&h.ctx), "경로 메뉴가 열렸다");
     h.key(&mut st, egui::Key::Escape, None);
     drop(drain_settings(&mut h, &mut p, &mut st));
-    assert!(!h.ctx.memory(|m| m.any_popup_open()), "메뉴가 닫힌다");
+    assert!(!egui::Popup::is_any_open(&h.ctx), "메뉴가 닫힌다");
     assert!(
         st.popups.is_open(FILE_PICKER_POPUP_ID),
         "선택기는 열린 채다"
@@ -1544,11 +1557,11 @@ fn two_escapes_in_one_batch_close_the_crumbs_menu_then_the_chooser() {
     let crumbs = text_rect_in(&out, "…").center();
     h.click(&mut st, crumbs);
     drop(drain_settings(&mut h, &mut p, &mut st));
-    assert!(h.ctx.memory(|m| m.any_popup_open()), "경로 메뉴가 열렸다");
+    assert!(egui::Popup::is_any_open(&h.ctx), "경로 메뉴가 열렸다");
     h.key(&mut st, egui::Key::Escape, None);
     h.key(&mut st, egui::Key::Escape, None);
     drop(drain_settings(&mut h, &mut p, &mut st));
-    assert!(!h.ctx.memory(|m| m.any_popup_open()), "메뉴가 닫힌다");
+    assert!(!egui::Popup::is_any_open(&h.ctx), "메뉴가 닫힌다");
     assert!(
         !st.popups.is_open(FILE_PICKER_POPUP_ID),
         "둘째 Esc 가 선택기를 닫는다"
@@ -1564,10 +1577,10 @@ fn two_escapes_in_one_batch_close_the_crumbs_menu_then_the_chooser() {
 #[test]
 fn escape_with_another_window_dropdown_open() {
     let (mut p, mut st) = plain_panel();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     chooser_shown(&ctx, &mut p, &mut st, None);
-    let other = egui::Id::new("settings_other_dropdown_fixture");
-    ctx.memory_mut(|m| m.open_popup(other));
+    let other = egui::Id::unique("settings_other_dropdown_fixture");
+    egui::Popup::open_id(&ctx, other);
     drop(panel_pass(
         &ctx,
         &mut p,
@@ -1575,7 +1588,7 @@ fn escape_with_another_window_dropdown_open() {
         keys_input(vec![escape_key()]),
     ));
     assert!(
-        ctx.memory(|m| m.is_popup_open(other)),
+        egui::Popup::is_id_open(&ctx, other),
         "픽스처 id 는 열린 채다"
     );
     assert!(!st.popups.is_open(FILE_PICKER_POPUP_ID), "선택기가 닫힌다");
@@ -1592,7 +1605,7 @@ fn escape_with_another_window_dropdown_open() {
 #[test]
 fn escape_and_a_confirm_click_in_one_pass_cancel_the_chooser() {
     let (mut p, mut st) = plain_panel();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let out = chooser_shown(&ctx, &mut p, &mut st, None);
     let confirm = text_rect_in(&out, t("picker.folder.confirm")).center();
     drop(panel_pass(
@@ -1625,7 +1638,7 @@ fn conflict_after_key(
     held: Option<crate::adapters::ui::popup::key_input::window_input_test_support::Held>,
 ) -> (bool, bool, bool) {
     let (mut p, mut st) = conflicting_panel();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let (combo, _) = conflict_shown(&ctx, &mut p, &mut st);
     let press = crate::adapters::ui::popup::key_input::window_input_test_support::held_press(
         &ctx, key, held,
@@ -1681,10 +1694,10 @@ fn chooser_pass(
 ) -> (bool, egui::FullOutput) {
     let th = crate::theme::theme();
     let mut owned = false;
-    let out = h.run_pass(st, |ctx, pass| {
+    let mut out = h.run_pass(st, |ctx, pass| {
         let st = &mut *pass.state;
         st.popups.window_widget_takes_keys(ctx);
-        egui::CentralPanel::default().show(ctx, |ui| outside(ui));
+        ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| outside(ui)));
         let chooser = &mut st.file_chooser;
         let closed = st.popups.draw_view_local(ctx, &mut |cx, ui, owns_keys| {
             if cx.id != FILE_PICKER_POPUP_ID {
@@ -1702,6 +1715,7 @@ fn chooser_pass(
         });
         assert!(closed.is_empty(), "the chooser stays open: {closed:?}");
     });
+    out.textures_delta.clear();
     (owned, out)
 }
 
@@ -1723,7 +1737,7 @@ fn a_press_on_the_save_name_keeps_its_focus() {
     assert!(st.popups.is_open(FILE_PICKER_POPUP_ID));
     let mut h = crate::view::window_input::tests::Harness::new();
     let ctx = h.ctx.clone();
-    let outside_id = egui::Id::new("f3-outside");
+    let outside_id = egui::Id::unique("f3-outside");
     let mut outside = outside_edit(outside_id);
     drop(chooser_pass(&mut h, &mut st, &mut outside));
     let (_, out) = chooser_pass(&mut h, &mut st, &mut outside);
@@ -1840,7 +1854,7 @@ fn chooser_with_a_crumb_focused_by(
     for _ in 0..3 {
         menu = chooser_pass(h, st, outside).1;
     }
-    assert!(ctx.memory(|m| m.any_popup_open()), "경로 메뉴가 열렸다");
+    assert!(egui::Popup::is_any_open(&ctx), "경로 메뉴가 열렸다");
     let texts = painted_texts(&menu);
     let hidden: Vec<egui::Id> = (0..40)
         .map(|i| format!("d{i:02}"))
@@ -1859,7 +1873,7 @@ fn chooser_with_a_crumb_focused_by(
         h.key_with(st, egui::Key::Tab, egui::Modifiers::SHIFT, None);
         drop(chooser_pass(h, st, outside));
         if let Some(row) = focused(&ctx).filter(|id| hidden.contains(id)) {
-            assert!(ctx.memory(|m| m.any_popup_open()), "경로 메뉴가 열려 있다");
+            assert!(egui::Popup::is_any_open(&ctx), "경로 메뉴가 열려 있다");
             return (root, row);
         }
     }
@@ -1873,13 +1887,15 @@ fn window_pass_after_close(
     outside: &mut dyn FnMut(&mut egui::Ui),
     at_widgets: &mut Vec<Option<egui::Id>>,
 ) {
-    drop(h.run_pass(st, |ctx, pass| {
+    h.run_pass(st, |ctx, pass| {
         at_widgets.push(ctx.memory(|m| m.focused()));
         let st = &mut *pass.state;
         st.popups.window_widget_takes_keys(ctx);
-        egui::CentralPanel::default().show(ctx, |ui| outside(ui));
+        ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| outside(ui)));
         drop(st.popups.draw_view_local(ctx, &mut |_, _, _| false));
-    }));
+    })
+    .textures_delta
+    .clear();
 }
 
 /// X4 실제 선택기: Given 설정 창 선택기의 숨은 경로 메뉴 행에 egui 포커스가 있다, When 그리기 전에 선택기를 닫고 선행
@@ -1888,7 +1904,7 @@ fn window_pass_after_close(
 fn closing_the_chooser_before_drawing_releases_the_focus_in_its_hidden_crumbs_menu() {
     let mut st = SettingsUiState::new();
     let mut h = crate::view::window_input::tests::Harness::new();
-    let mut outside = outside_edit(egui::Id::new("x4-outside"));
+    let mut outside = outside_edit(egui::Id::unique("x4-outside"));
     let (_root, row) = chooser_with_a_focused_crumb(&mut h, &mut st, &mut outside);
 
     st.popups.close_instance(
@@ -1911,7 +1927,7 @@ fn closing_the_chooser_before_drawing_releases_the_focus_in_its_hidden_crumbs_me
 /// 하한에 막혀 창 위젯으로 가지 않는다.
 #[test]
 fn the_first_tab_after_closing_the_chooser_with_a_focused_crumb_moves_in_the_window() {
-    let outside_id = egui::Id::new("x7-outside");
+    let outside_id = egui::Id::unique("x7-outside");
     // 대조: 열린 선택기
     let mut st = SettingsUiState::new();
     let mut h = crate::view::window_input::tests::Harness::new();
@@ -1947,7 +1963,7 @@ fn the_first_tab_after_closing_the_chooser_with_a_focused_crumb_moves_in_the_win
 /// 첫머리에 내려간다, `PopupManager::release_closed_focus`).
 #[test]
 fn the_first_tab_after_closing_the_chooser_with_a_crumb_reached_by_shift_tab_moves_in_the_window() {
-    let outside_id = egui::Id::new("e1-outside");
+    let outside_id = egui::Id::unique("e1-outside");
     let mut st = SettingsUiState::new();
     let mut h = crate::view::window_input::tests::Harness::new();
     let mut outside = outside_edit(outside_id);

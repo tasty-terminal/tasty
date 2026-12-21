@@ -19,7 +19,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
     });
     for (index, items) in [&rows[..0], &rows[..], &rows[..]].into_iter().enumerate() {
         ui.push_id(index, |ui| {
-            let id = ui.id().with("delete");
+            let id = ui.scope_id().with("delete");
             let mut delete = ui
                 .data(|d| d.get_temp(id))
                 .unwrap_or((index == 2).then_some(1));

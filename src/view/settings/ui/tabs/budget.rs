@@ -122,7 +122,7 @@ fn field(
 ) -> Option<Option<u32>> {
     let shown = stored.map(|v| axis.format(v)).unwrap_or_default();
     // 프레임 간 유지되는 편집 버퍼. 포커스가 없는 동안에는 저장 값의 표기로 되돌린다.
-    let buf_id = egui::Id::new(("settings_budget_buf", ui.id(), id));
+    let buf_id = egui::Id::unique(("settings_budget_buf", ui.scope_id(), id));
     let mut buf = ui
         .data_mut(|d| d.get_temp::<String>(buf_id))
         .unwrap_or_else(|| shown.clone());
@@ -424,7 +424,7 @@ mod commit_tests {
         fn new(axis: Axis, stored: Option<u32>) -> Self {
             crate::i18n::init("en");
             Self {
-                ctx: egui::Context::default(),
+                ctx: tasty_egui_theme::new_context(),
                 theme: tasty_themes::mocha_fallback(),
                 axis: (axis, Rounding::Down),
                 stored,
@@ -449,15 +449,18 @@ mod commit_tests {
                 events,
                 ..Default::default()
             };
-            let out = ctx.run(input, |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
-                    let none = None;
-                    let copy = machine_copy(&none);
-                    if let Some(next) = field(ui, theme, "probe", *axis, *stored, &copy) {
-                        *stored = next;
-                    }
+            let mut out = ctx.run_pass(input, |ctx| {
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| {
+                        let none = None;
+                        let copy = machine_copy(&none);
+                        if let Some(next) = field(ui, theme, "probe", *axis, *stored, &copy) {
+                            *stored = next;
+                        }
+                    })
                 });
             });
+            out.textures_delta.clear();
             crate::view::plugins::ui::text_probe::visible_text_rects(&out, SCREEN)
                 .into_iter()
                 .map(|(text, _)| text)

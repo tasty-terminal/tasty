@@ -376,14 +376,14 @@ fn list_region(ui: &mut egui::Ui, theme: &Theme, add: impl FnOnce(&mut egui::Ui)
     let x = theme.remote_pad_x().value() as i8;
     egui::ScrollArea::vertical()
         .auto_shrink([false, false])
-        .drag_to_scroll(false)
+        .scroll_source(tasty_egui_theme::NO_DRAG_SCROLL)
         .show(ui, |ui| kit::region(ui, egui::Margin::symmetric(x, 0), add));
 }
 
 /// 공용 탭 바에 라벨과 활성 항목을 전달한다. 배경은 카드 전체 폭을 채운다.
 fn tab_bar(ui: &mut egui::Ui, theme: &Theme, active: usize) {
     #[cfg(test)]
-    super::super::chrome::window_tab_focus::note_remote_strip(ui.id());
+    super::super::chrome::window_tab_focus::note_remote_strip(ui.scope_id());
     let focus_look = match super::super::chrome::window_tab_focus::look() {
         Some(super::super::chrome::window_tab_focus::FocusLook::RemoteTab(i)) => Some(i),
         _ => None,

@@ -47,7 +47,7 @@ pub fn draw_caption_buttons(
         );
         let resp = ui.interact(
             cell,
-            egui::Id::new(("tasty_caption_btn", idx)),
+            egui::Id::unique(("tasty_caption_btn", idx)),
             // 메인 창 캡션 버튼은 키보드 정지점이 아니다(키 입력은 터미널로 간다). 포인터 클릭만 받는다.
             egui::Sense::CLICK,
         );
@@ -200,16 +200,19 @@ mod tests {
             primary_drag_only: false,
             popup_owns_keys: false,
         };
-        let ctx = egui::Context::default();
-        let out = ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                let rect = egui::Rect::from_min_size(
-                    egui::Pos2::ZERO,
-                    egui::vec2(cluster_width(theme), props.height),
-                );
-                drop(draw_caption_buttons(ui, rect, &props));
+        let ctx = tasty_egui_theme::new_context();
+        let mut out = ctx.run_pass(egui::RawInput::default(), |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    let rect = egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(cluster_width(theme), props.height),
+                    );
+                    drop(draw_caption_buttons(ui, rect, &props));
+                })
             });
         });
+        out.textures_delta.clear();
         out.shapes
             .iter()
             .find_map(|c| match &c.shape {

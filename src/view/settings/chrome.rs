@@ -288,9 +288,9 @@ impl SettingsChrome {
     /// 이번 패스에서 가장자리 밴드와 겹친 위젯을 적는다. `size`는 이 패스를 그린 크기다. 그 자리에서 적용한 크기를
     /// 기다리는 중이면 옛 크기로 그린 패스의 영역이므로 무효를 유지한다.
     fn record_pass(&mut self, ctx: &egui::Context, size: PhysicalSize<u32>) {
-        let drag_area = egui::Id::new(titlebar::DRAG_AREA_ID);
+        let drag_area = egui::Id::unique(titlebar::DRAG_AREA_ID);
         let ppp = ctx.pixels_per_point();
-        let screen = ctx.screen_rect();
+        let screen = ctx.viewport_rect();
         let band = PhysicalPx(RESIZE_EDGE_MARGIN as f32)
             .to_logical(ppp)
             .value();
@@ -721,8 +721,8 @@ mod tests {
     ) -> Vec<BarPass> {
         crate::i18n::init("en");
         let th = crate::theme::theme();
-        let ctx = egui::Context::default();
-        let drag_area = egui::Id::new(titlebar::DRAG_AREA_ID);
+        let ctx = tasty_egui_theme::new_context();
+        let drag_area = egui::Id::unique(titlebar::DRAG_AREA_ID);
         let mut out = Vec::new();
         for (pass, events) in passes.into_iter().enumerate() {
             let takes_keys = !popup_keys.contains(&pass);
@@ -734,14 +734,16 @@ mod tests {
                 events,
                 ..Default::default()
             };
-            drop(ctx.run(input, |ctx| {
+            ctx.run_pass(input, |ctx| {
                 let mut props = settings_props(&th, true, false);
                 props.primary_drag_only = primary_drag_only;
                 out.push(BarPass {
                     actions: draw_bar(ctx, props, takes_keys).actions,
                     drag_started: ctx.drag_started_id() == Some(drag_area),
                 });
-            }));
+            })
+            .textures_delta
+            .clear();
         }
         out
     }
@@ -1005,8 +1007,10 @@ mod tests {
 
     /// 빈 egui 패스 하나를 돌리고 그 패스의 위젯을 적는다.
     fn record_empty_pass(c: &mut SettingsChrome, size: PhysicalSize<u32>) {
-        let ctx = egui::Context::default();
-        drop(ctx.run(egui::RawInput::default(), |ctx| c.record_pass(ctx, size)));
+        let ctx = tasty_egui_theme::new_context();
+        ctx.run_pass(egui::RawInput::default(), |ctx| c.record_pass(ctx, size))
+            .textures_delta
+            .clear();
     }
 
     /// Given 장식 전환으로 창이 1100 × 700으로 그 자리에서 줄었을 때, When 같은 패스(옛 1100 × 736으로 그림)가 끝나면

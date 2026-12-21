@@ -12,7 +12,7 @@ fn topics_frame(key: egui::Key, held: Option<Held>) -> (usize, Option<usize>, Po
     let engine = session.read();
     // 진행 기록 파일을 읽지 않도록 목록을 이미 불러온 것으로 둔다.
     state.tutorial.catalog_loaded = true;
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut payload = crate::adapters::ui::popup::PopupPayload::None;
     let press = held_press(&ctx, key, held);
     let action = draw_owner_body(

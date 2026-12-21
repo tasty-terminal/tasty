@@ -116,7 +116,7 @@ fn rows(plugin: &str) -> Vec<NotificationRow<'_>> {
 }
 
 pub(crate) fn content(ui: &mut egui::Ui, th: &Theme, empty: bool, wide: bool) {
-    let key = ui.id().with("notification_demo");
+    let key = ui.scope_id().with("notification_demo");
     let mut state = ui
         .data(|d| d.get_temp::<NotificationPanelState>(key))
         .unwrap_or_default();

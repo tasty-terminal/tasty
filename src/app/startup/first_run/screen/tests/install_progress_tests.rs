@@ -36,16 +36,19 @@ fn install_step(home: &std::path::Path) -> Screen {
 /// 지금 화면에 보이는 설치 문구의 키.
 fn status(screen: &mut Screen) -> Vec<&'static str> {
     let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 900.0));
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut shown = Vec::new();
     for _ in 0..2 {
         let raw = egui::RawInput {
             screen_rect: Some(rect),
             ..Default::default()
         };
-        let out = ctx.run(raw, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| screen.draw(ui));
+        let mut out = ctx.run_pass(raw, |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| screen.draw(ui))
+            });
         });
+        out.textures_delta.clear();
         let texts = visible_text_rects(&out, rect);
         shown = STATUSES
             .into_iter()

@@ -100,7 +100,11 @@ fn the_keys_go_into_the_submenu_choose_there_and_come_back() {
 /// ←·→를 포함한 메뉴의 키는 메뉴 뒤의 위젯에 닿지 않고 egui 포커스를 옮기지 않는다.
 #[test]
 fn the_submenu_keys_leave_the_focus_and_the_widgets_behind_alone() {
-    for focus in [None, Some(Id::new(BEHIND[0])), Some(Id::new(BEHIND[1]))] {
+    for focus in [
+        None,
+        Some(Id::unique(BEHIND[0])),
+        Some(Id::unique(BEHIND[1])),
+    ] {
         let mut w = Window::new(&[]);
         if let Some(id) = focus {
             w.ctx.memory_mut(|m| m.request_focus(id));

@@ -442,7 +442,7 @@ fn draw_trigger_row(
         // 모두 걸려 있으면 컨트롤을 숨기지 않고 disabled로 둔다.
         let enabled = !available.is_empty();
         let popup_id = ui.make_persistent_id(("script_trigger_add", id));
-        let open = ui.memory(|m| m.is_popup_open(popup_id));
+        let open = egui::Popup::is_id_open(ui.ctx(), popup_id);
         let resp = script_trigger_add_control(
             ui,
             th,
@@ -457,10 +457,10 @@ fn draw_trigger_row(
             t("settings.scripts.trigger_all_bound")
         });
         if resp.clicked() {
-            ui.memory_mut(|m| m.toggle_popup(popup_id));
+            egui::Popup::toggle_id(ui.ctx(), popup_id);
         }
         tasty_egui_theme::with_popover_frame(ui, th, |ui| {
-            egui::popup_below_widget(
+            tasty_egui_theme::popup_below_widget(
                 ui,
                 popup_id,
                 &resp,
@@ -814,7 +814,7 @@ mod tests {
             let mut st = ScriptsUiState::default();
             let ids: Vec<String> = settings.scripts.iter().map(|e| e.id.clone()).collect();
 
-            let ctx = egui::Context::default();
+            let ctx = tasty_egui_theme::new_context();
             let raw = egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
@@ -823,26 +823,30 @@ mod tests {
                 ..Default::default()
             };
             let mut heights = Vec::new();
-            drop(ctx.run(raw, |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
-                    let mut goto_keybindings = false;
-                    let mut pending = None;
-                    for id in &ids {
-                        let resp = ui.scope(|ui| {
-                            draw_script_row(
-                                ui,
-                                &th,
-                                &mut settings,
-                                &mut st,
-                                id,
-                                &mut goto_keybindings,
-                                &mut pending,
-                            );
-                        });
-                        heights.push(resp.response.rect.height());
-                    }
+            ctx.run_pass(raw, |ctx| {
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| {
+                        let mut goto_keybindings = false;
+                        let mut pending = None;
+                        for id in &ids {
+                            let resp = ui.scope(|ui| {
+                                draw_script_row(
+                                    ui,
+                                    &th,
+                                    &mut settings,
+                                    &mut st,
+                                    id,
+                                    &mut goto_keybindings,
+                                    &mut pending,
+                                );
+                            });
+                            heights.push(resp.response.rect.height());
+                        }
+                    })
                 });
-            }));
+            })
+            .textures_delta
+            .clear();
 
             for (i, h) in heights.iter().enumerate() {
                 assert!(

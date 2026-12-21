@@ -994,8 +994,8 @@ fn a_press_on_a_passive_picker_hidden_by_its_scope_keeps_the_proof_and_the_other
         surface_owners: Vec::new(),
         tab_content_rects: Vec::new(),
     };
-    drop(
-        egui::Context::default().run(egui::RawInput::default(), |ctx| {
+    tasty_egui_theme::new_context()
+        .run_pass(egui::RawInput::default(), |ctx| {
             let engine = p.engine_session.borrow_mut();
             crate::adapters::ui::popup::frame::draw_popup_layer(
                 ctx,
@@ -1003,8 +1003,9 @@ fn a_press_on_a_passive_picker_hidden_by_its_scope_keeps_the_proof_and_the_other
                 &engine.read(),
                 &layout,
             )
-        }),
-    );
+        })
+        .textures_delta
+        .clear();
     assert!(!p.state.popups.is_visible_passive(PICKER), "숨은 피커");
     assert!(p.state.popups.is_passive(PICKER), "passive 는 유지된다");
 

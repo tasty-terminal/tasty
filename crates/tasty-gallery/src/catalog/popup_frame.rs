@@ -85,7 +85,7 @@ pub fn title_tooltip(
 ) {
     let Some(band) = band else { return };
     // 한 페이지에 타이틀바가 여러 개라 띠 위치로 버블·타이머를 구분한다.
-    let id = egui::Id::new("gallery.popup_title_tip")
+    let id = egui::Id::unique("gallery.popup_title_tip")
         .with(band.min.x.to_bits())
         .with(band.min.y.to_bits());
     let hovered = ui.rect_contains_pointer(band);
@@ -150,7 +150,7 @@ pub fn draw_title_buttons(
                 painter,
                 theme,
                 tasty_ui_widgets::CollapseButton {
-                    id: egui::Id::new("gallery.popup_collapse").with(slot.min.x.to_bits()),
+                    id: egui::Id::unique("gallery.popup_collapse").with(slot.min.x.to_bits()),
                     layer_id: painter.layer_id(),
                     rect: slot,
                     label: crate::i18n::t("popup.collapse_button.label"),

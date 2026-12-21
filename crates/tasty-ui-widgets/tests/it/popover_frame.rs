@@ -37,25 +37,29 @@ fn tooltips_use_tooltip_tokens_and_popovers_use_menu_tokens_only_inside_the_wrap
     );
     assert!(parent.0 != menu.0 && parent.1 != menu.1 && parent.2 != menu.2);
 
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     tasty_egui_theme::apply_theme_to_egui(&th, &ctx);
-    assert_eq!(frame_of(&ctx.style().visuals), tooltip);
+    assert_eq!(frame_of(&ctx.global_style().visuals), tooltip);
 
     let mut seen = None;
     let input = RawInput {
         screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(400.0, 300.0))),
         ..Default::default()
     };
-    let _output = ctx.run(input, |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| {
-            let v = &mut ui.style_mut().visuals;
-            (v.window_fill, v.window_stroke, v.menu_corner_radius) = parent;
-            let inside = tasty_egui_theme::with_popover_frame(ui, &th, |ui| {
-                (frame_of(&ui.style().visuals), ui.id())
-            });
-            seen = Some((inside, frame_of(&ui.style().visuals), ui.id()));
+    ctx.run_pass(input, |ctx| {
+        ctx.root_ui(|root_ui| {
+            egui::CentralPanel::default().show(root_ui, |ui| {
+                let v = &mut ui.style_mut().visuals;
+                (v.window_fill, v.window_stroke, v.menu_corner_radius) = parent;
+                let inside = tasty_egui_theme::with_popover_frame(ui, &th, |ui| {
+                    (frame_of(&ui.style().visuals), ui.scope_id())
+                });
+                seen = Some((inside, frame_of(&ui.style().visuals), ui.scope_id()));
+            })
         });
-    });
+    })
+    .textures_delta
+    .clear();
     let ((inside, inside_id), after, outer_id) = seen.expect("패널이 그려지지 않았다");
     assert_eq!(inside, menu, "래퍼 안의 팝오버 틀은 메뉴 토큰이어야 한다");
     assert_eq!(after, parent, "래퍼가 끝나면 부모 스타일이 돌아와야 한다");
@@ -63,14 +67,14 @@ fn tooltips_use_tooltip_tokens_and_popovers_use_menu_tokens_only_inside_the_wrap
         inside_id, outer_id,
         "래퍼가 자식 Ui 를 만들면 팝업 ID 가 바뀐다"
     );
-    assert_eq!(frame_of(&ctx.style().visuals), tooltip);
+    assert_eq!(frame_of(&ctx.global_style().visuals), tooltip);
 }
 
 /// 래퍼 안에서 연 팝오버의 내용은 테두리와 `popup-content-margin` 만큼 틀 안쪽에서 시작한다.
 #[test]
 fn a_popover_opened_inside_the_wrapper_keeps_the_menu_inner_ring() {
     let th = theme();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     tasty_egui_theme::apply_theme_to_egui(&th, &ctx);
     let mut seen = None;
     // 첫 프레임에 열고, 팝업 영역 크기가 정해진 뒤의 위치를 읽는다.
@@ -79,27 +83,31 @@ fn a_popover_opened_inside_the_wrapper_keeps_the_menu_inner_ring() {
             screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(400.0, 300.0))),
             ..Default::default()
         };
-        let _output = ctx.run(input, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                let anchor = ui.label("anchor");
-                let id = ui.make_persistent_id("ring");
-                if frame == 0 {
-                    ui.memory_mut(|m| m.open_popup(id));
-                }
-                tasty_egui_theme::with_popover_frame(ui, &th, |ui| {
-                    egui::popup_below_widget(
-                        ui,
-                        id,
-                        &anchor,
-                        egui::PopupCloseBehavior::CloseOnClickOutside,
-                        |ui| {
-                            let row = ui.label("row").rect;
-                            seen = Some((row.min, ui.ctx().memory(|m| m.area_rect(id))));
-                        },
-                    );
-                });
+        ctx.run_pass(input, |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    let anchor = ui.label("anchor");
+                    let id = ui.make_persistent_id("ring");
+                    if frame == 0 {
+                        egui::Popup::open_id(ui.ctx(), id);
+                    }
+                    tasty_egui_theme::with_popover_frame(ui, &th, |ui| {
+                        tasty_egui_theme::popup_below_widget(
+                            ui,
+                            id,
+                            &anchor,
+                            egui::PopupCloseBehavior::CloseOnClickOutside,
+                            |ui| {
+                                let row = ui.label("row").rect;
+                                seen = Some((row.min, ui.ctx().memory(|m| m.area_rect(id))));
+                            },
+                        );
+                    });
+                })
             });
-        });
+        })
+        .textures_delta
+        .clear();
     }
     let (row, area) = seen.expect("팝오버가 그려지지 않았다");
     let area = area.expect("팝오버 영역이 기록되지 않았다");
@@ -111,9 +119,9 @@ fn a_popover_opened_inside_the_wrapper_keeps_the_menu_inner_ring() {
 #[test]
 fn the_default_tooltip_frame_uses_the_tooltip_padding_tokens() {
     let th = theme();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     tasty_egui_theme::apply_theme_to_egui(&th, &ctx);
-    let margin = egui::Frame::popup(&ctx.style()).inner_margin;
+    let margin = egui::Frame::popup(&ctx.global_style()).inner_margin;
     assert_eq!(
         (margin.left, margin.right, margin.top, margin.bottom),
         (

@@ -92,7 +92,7 @@ impl<'a> App<'a> {
         read: &'a crate::runtime::engine::engine_read::EngineRead<'a>,
     ) -> Self {
         state.normalize_focus(read);
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut app = Self {
             state,
             read,
@@ -714,6 +714,8 @@ fn the_wheel_moves_only_the_view_and_the_next_key_reveals_focus() {
                     unit: egui::MouseWheelUnit::Point,
                     delta: egui::vec2(0.0, -600.0),
                     modifiers: egui::Modifiers::NONE,
+                    phase: egui::TouchPhase::Move,
+                    source: egui::MouseWheelSource::Unknown,
                 },
             ],
         );
@@ -781,55 +783,61 @@ fn split(
     }];
     let mut props = super::layout_tests::bare_props(&th, &entries, selected, mode);
     props.state = FpViewState::Loaded;
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     if menu_open && let Some(menu) = ids.menu {
         // 직전 프레임에 메뉴 popup 층에 메뉴 행 [`menu_row`] 이 그려졌다.
-        drop(ctx.run(egui::RawInput::default(), |ctx| {
+        ctx.run_pass(egui::RawInput::default(), |ctx| {
             egui::Area::new(menu)
                 .order(egui::Order::Foreground)
                 .show(ctx, |ui| {
                     let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(10.0, 10.0));
                     drop(ui.interact(rect, menu_row(), egui::Sense::click()));
                 });
-        }));
+        })
+        .textures_delta
+        .clear();
     }
     // 직전 프레임에 그 위젯이 있었던 것처럼 포커스를 둔다.
     if let Some(id) = focused {
         ctx.memory_mut(|m| m.request_focus(id));
     }
     if menu_open && let Some(menu) = ids.menu {
-        ctx.memory_mut(|m| m.open_popup(menu));
+        egui::Popup::open_id(&ctx, menu);
     }
     let mut out = (Vec::new(), Vec::new());
-    drop(ctx.run(
+    ctx.run_pass(
         egui::RawInput {
             events: presses.iter().map(|(k, m)| key(*k, *m)).collect(),
             ..Default::default()
         },
         |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                let mut keys = crate::adapters::ui::popup::key_input::keys::PopupKeys::new(
-                    ctx,
-                    true,
-                    crate::adapters::ui::popup::PopupKeyboard::Text,
-                    &crate::adapters::ui::input::edit_key::EditBindings::default(),
-                )
-                .with_window_route(true);
-                out.0 = list_keys::take_keys(ui, &props, &mut keys, ids).keys;
-                out.1 = ui.input(|i| {
-                    i.events
-                        .iter()
-                        .filter_map(|e| match e {
-                            egui::Event::Key {
-                                key, pressed: true, ..
-                            } => Some(*key),
-                            _ => None,
-                        })
-                        .collect()
-                });
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    let mut keys = crate::adapters::ui::popup::key_input::keys::PopupKeys::new(
+                        ctx,
+                        true,
+                        crate::adapters::ui::popup::PopupKeyboard::Text,
+                        &crate::adapters::ui::input::edit_key::EditBindings::default(),
+                    )
+                    .with_window_route(true);
+                    out.0 = list_keys::take_keys(ui, &props, &mut keys, ids).keys;
+                    out.1 = ui.input(|i| {
+                        i.events
+                            .iter()
+                            .filter_map(|e| match e {
+                                egui::Event::Key {
+                                    key, pressed: true, ..
+                                } => Some(*key),
+                                _ => None,
+                            })
+                            .collect()
+                    });
+                })
             });
         },
-    ));
+    )
+    .textures_delta
+    .clear();
     out
 }
 
@@ -837,9 +845,9 @@ const NONE: egui::Modifiers = egui::Modifiers::NONE;
 
 fn ids() -> list_keys::WidgetIds {
     list_keys::WidgetIds {
-        name_field: Some(egui::Id::new("name")),
-        menu_button: Some(egui::Id::new("menu-button")),
-        menu: Some(egui::Id::new("menu")),
+        name_field: Some(egui::Id::unique("name")),
+        menu_button: Some(egui::Id::unique("menu-button")),
+        menu: Some(egui::Id::unique("menu")),
         scrollbar: None,
         focus_hold: None,
     }
@@ -855,7 +863,7 @@ fn save_mode(can_confirm: bool) -> FilePickerMode<'static> {
 
 /// 메뉴 popup 층에 그린 메뉴 행 위젯 id([`split`] 이 메뉴를 열 때).
 fn menu_row() -> egui::Id {
-    egui::Id::new("menu-row")
+    egui::Id::unique("menu-row")
 }
 
 /// [priority] 이 피커의 `…` 메뉴가 열려 있으면 메뉴가 모든 키를 갖는다: 피커는 목록 키를 쓰지 않고 누름을 입력에 남겨
@@ -902,7 +910,7 @@ fn enter_on_the_menu_button_opens_the_menu_without_confirming() {
 /// 는 Tab 포커스 버튼에 남는다. 이름 칸 포커스면 비활성이어도 피커가 가져간다(칸이 포커스를 놓지 않는다).
 #[test]
 fn enter_confirms_over_a_focused_button_when_the_primary_is_enabled() {
-    let cancel = Some(egui::Id::new("cancel"));
+    let cancel = Some(egui::Id::unique("cancel"));
     let (owned, left) = split(
         save_mode(true),
         &[],
@@ -959,7 +967,7 @@ fn enter_confirms_over_a_focused_button_when_the_primary_is_enabled() {
 /// ↑ ↓·PageUp·PageDown·Alt+↑ 는 목록으로 보낸다.
 #[test]
 fn focused_widgets_keep_their_keys() {
-    let cancel = Some(egui::Id::new("cancel"));
+    let cancel = Some(egui::Id::unique("cancel"));
     let (owned, left) = split(
         save_mode(true),
         &[],

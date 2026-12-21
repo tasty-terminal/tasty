@@ -357,7 +357,7 @@ fn view(ui: &mut egui::Ui, th: &Theme, name: &str, label: &str, add: impl FnOnce
                     ui.set_width(inner);
                     egui::ScrollArea::horizontal()
                         .id_salt(("key_recorder_view", name))
-                        .drag_to_scroll(false)
+                        .scroll_source(tasty_egui_theme::NO_DRAG_SCROLL)
                         .show(ui, add);
                 });
         });
@@ -637,12 +637,16 @@ mod tests {
             events,
             ..Default::default()
         };
-        drop(ctx.run(input, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                live(ui, theme);
-                next = ui.button("next").id;
+        ctx.run_pass(input, |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    live(ui, theme);
+                    next = ui.button("next").id;
+                })
             });
-        }));
+        })
+        .textures_delta
+        .clear();
         next
     }
 
@@ -673,7 +677,7 @@ mod tests {
     #[test]
     fn a_tab_right_after_the_recorded_key_moves_on() {
         let theme = tasty_themes::mocha_fallback();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let slot = recording_live(&ctx, &theme);
         assert!(key_event(&ctx, KeyCode::KeyQ, Key::Character("q".into())));
         assert_eq!(live_state(), ("q".to_string(), false));
@@ -694,7 +698,7 @@ mod tests {
     #[test]
     fn a_touch_outside_before_the_draw_keeps_the_value() {
         let theme = tasty_themes::mocha_fallback();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         recording_live(&ctx, &theme);
         let at = winit::dpi::PhysicalPosition::new(900.0, 700.0);
         let touch = |phase| {

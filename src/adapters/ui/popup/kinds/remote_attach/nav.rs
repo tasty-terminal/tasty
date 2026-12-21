@@ -128,7 +128,7 @@ mod tests {
         key: egui::Key,
         held: Option<crate::adapters::ui::popup::key_input::window_input_test_support::Held>,
     ) -> (bool, bool, Option<WsSel>) {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let press = crate::adapters::ui::popup::key_input::window_input_test_support::held_press(
             &ctx, key, held,
         );
@@ -138,7 +138,7 @@ mod tests {
             ..Default::default()
         };
         let mut out = (false, false);
-        drop(ctx.run(
+        ctx.run_pass(
             egui::RawInput {
                 events: vec![press],
                 ..Default::default()
@@ -152,7 +152,9 @@ mod tests {
                 );
                 out = handle_keys(&mut keys, &mut st);
             },
-        ));
+        )
+        .textures_delta
+        .clear();
         (out.0, out.1, st.ws_sel)
     }
 

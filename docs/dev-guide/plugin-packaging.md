@@ -120,13 +120,15 @@ scripts/fetch-official-plugins.sh --platform <p> --out <폴더> [--all] [--lock 
 | (b) | `protocol_version` | `crates/tasty-plugin-protocol/Cargo.toml` version |
 | (c) | `manifest_version` | `types.rs` `MANIFEST_VERSION` |
 | (d) | `epaint_version` | `Cargo.lock`의 epaint |
-| (e) | `epaint_patch_tree` | `Cargo.lock` epaint 출처로 고른 계약 행의 사본 트리 id(`crates/tasty-doc-guards/src/epaint_fork.rs` `ACTIVE`). 릴리스 검사만 본다 |
+| (e) | `epaint_patch_tree` | `Cargo.lock` epaint 출처로 고른 계약 행의 epaint 트리 id(`crates/tasty-doc-guards/src/epaint_fork.rs` `ACTIVE`). 릴리스 검사만 본다 |
 
-(e)축의 사정: 계약 행은 `Cargo.lock`의 epaint 포크 출처 하나를 그 포크 epaint 소스의 사본 트리 id에 잇는다([의존성 이슈](dep-issues.md)). 행이 포크와 맞는지는 doc-guards 라이브러리 시험 `the_pinned_fork_matches_the_contract_row`가 develop에서 본다. 그 시험은 포크 커밋의 epaint 소스를 Git 객체로 읽어 표지를 되돌린 뒤 행의 목록과 비교하고 빌드 입력까지 대조한다. 포크 커밋의 Git 객체가 필요하므로 Cargo가 포크를 받아 둔 환경에서 돌거나 `TASTY_EPAINT_FORK_GIT`에 포크 clone을 준다. 포크 rev를 바꾸면 계약 행을 바꾸고 그 커밋에서 이 시험이 통과해야 한다. 행의 매니페스트 blob id를 바꿀 때는 [의존성 이슈](dep-issues.md)의 빌드 입력 대조를 다시 한다.
+(e)축의 사정: 계약 행은 `Cargo.lock`의 epaint 포크 출처 하나를 그 포크 커밋의 `crates/epaint` Git 트리 id에 잇는다([의존성 이슈](dep-issues.md)). 공식 플러그인도 같은 포크로 빌드하고 그 빌드가 쓴 트리 id를 릴리스 메타의 `epaint_patch_tree`에 남긴다. egui 쪽만 고친 포크 커밋은 이 트리를 바꾸지 않으므로 플러그인을 다시 낼 필요가 없다. 행이 포크와 맞는지는 doc-guards 라이브러리 시험 `the_pinned_fork_matches_the_contract_row`가 develop에서 본다. 그 시험은 포크 커밋에서 트리 id를 읽어 행과 비교하고, epaint의 매니페스트가 값을 물려받는 포크 루트 `Cargo.toml`의 blob id도 대조한다. 포크 커밋의 Git 객체가 필요하므로 Cargo가 포크를 받아 둔 환경에서 돌거나 `TASTY_EPAINT_FORK_GIT`에 포크 clone을 준다. 포크 rev를 바꾸면 계약 행을 바꾸고 그 커밋에서 이 시험이 통과해야 한다. 행의 루트 매니페스트 blob id를 바꿀 때는 [의존성 이슈](dep-issues.md)의 빌드 입력 대조를 다시 한다.
 
-포크 rev를 올린 커밋부터 그 rev로 빌드한 공식 플러그인 릴리스로 잠금을 올릴 때까지는 잠금의 `epaint_patch_tree`(그 릴리스가 빌드에 쓴 트리)와 행의 트리가 다르다. 그 구간에도 develop이 막히지 않도록 잠금과 행의 대조는 릴리스 검사로 둔다. 지금은 행과 잠금의 트리가 모두 `06bada4c…`다.
+행의 `vendor_tree`와 `epaint_patch_tree`라는 이름은 epaint 사본을 저장소에 두던 때의 것이다. 공식 플러그인 레포의 릴리스 스크립트가 이 이름으로 값을 읽으므로 바꾸지 않는다.
 
-릴리스 검사: `bash scripts/release-epaint-check.sh`. 먼저 `cargo fetch --locked`로 포크 Git 객체를 준비하고(실패하면 그 사유로 끝난다), `official_plugins_lock`의 ignored 시험 `the_release_fork_and_lock_match_the_contract_row`를 그 이름으로 골라 돌리고, 그 시험이 정확히 한 번 통과해야 성공한다. 시험은 행과 포크 소스를 다시 대조하고 잠금의 `epaint_patch_tree`가 행의 트리인지 본다. 도는 곳:
+포크의 epaint를 바꾼 커밋부터 그 epaint로 빌드한 공식 플러그인 릴리스로 잠금을 올릴 때까지는 잠금의 `epaint_patch_tree`와 행의 트리가 다르다. 그 구간에도 develop이 이 축으로 막히지 않도록 잠금과 행의 대조는 릴리스 검사로 둔다.
+
+릴리스 검사: `bash scripts/release-epaint-check.sh`. 먼저 `cargo fetch --locked`로 포크 Git 객체를 준비하고(실패하면 그 사유로 끝난다), `official_plugins_lock`의 ignored 시험 `the_release_fork_and_lock_match_the_contract_row`를 그 이름으로 골라 돌리고, 그 시험이 정확히 한 번 통과해야 성공한다. 시험은 행과 포크의 epaint 트리를 다시 대조하고 잠금의 `epaint_patch_tree`가 행의 트리인지 본다. 도는 곳:
 
 - 태그의 `release.yml` `create-release`가 draft를 만들기 전에 그 태그 커밋에서 돌린다. 실패하면 draft와 빌드·공개가 진행되지 않는다. hotfix를 포함해 모든 릴리스가 태그 push로 이 잡을 지난다.
 - `doc-guards.yml`이 `release`·`main` push, 그 두 가지를 향한 PR, 그 두 ref의 수동 실행에서 미리 돌린다. 배포를 막지는 않는다.
@@ -188,7 +190,7 @@ scripts/resolve-official-plugins.sh --out <폴더> --work <폴더> [--target-ver
 
 **산출물.** `--out`에 해석 잠금 `official-plugins.lock.toml`(형식은 위 잠금 파일과 같고 번들 집합만 담는다), 감사 묶음 `official-plugins-resolution.tar.gz`, `target-version`을 쓰고, `lock_sha256`·`resolution_sha256`·`target_version`·`preview`·`selected_tag`를 출력한다. 감사 묶음에는 `resolution.txt`(Tasty 태그·커밋, 목표 판, 목록 페이지 수와 공개 Release 전체 상태, `BUILTINS`, 후보마다 조건별 결과, 조건 9 플랫폼별 결과, 하한 출처와 누적 하한 표, 고른 태그, 마지막 줄의 잠금 sha256)와 판정한 후보 전부의 원본 메타·TSV(`candidates/<tag>/`)가 든다.
 
-**행↔포크 대조.** `bash scripts/release-fork-check.sh`는 잠금 없이 계약 행이 포크 커밋의 epaint 소스·빌드 입력과 맞는지만 본다(ignored 시험 `the_release_fork_matches_the_contract_row`). (e)축의 잠금 대조는 해석기의 조건 8이 후보마다 한다.
+**행↔포크 대조.** `bash scripts/release-fork-check.sh`는 잠금 없이 계약 행이 포크 커밋의 epaint 트리·빌드 입력과 맞는지만 본다(ignored 시험 `the_release_fork_matches_the_contract_row`). (e)축의 잠금 대조는 해석기의 조건 8이 후보마다 한다.
 
 시험: 오프라인 판정은 `official_plugins_resolve` 단위 시험과 `crates/tasty-doc-guards/tests/it/official_plugins_resolve_bin.rs`, 종료 코드는 `crates/tasty-doc-guards/tests/it/official_plugins_exit_codes.rs`·`crates/tasty-plugin-manifest/tests/validate_plugin_dirs_example.rs`, 셸 경로는 `scripts/tests/`의 `fetch-official-plugins.sh`·`resolve-official-plugins.sh`·`release-fork-check.sh`(각각 doc-guards 통합 시험이 돌린다)가 본다.
 

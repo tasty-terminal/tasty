@@ -102,7 +102,7 @@ fn faux_popup(
     if grab {
         let zone = egui::Rect::from_min_max(bar.min, egui::pos2(close.rect.left(), bar.max.y));
         if child
-            .interact(zone, child.id().with("grab"), egui::Sense::hover())
+            .interact(zone, child.scope_id().with("grab"), egui::Sense::hover())
             .hovered()
         {
             child.ctx().set_cursor_icon(egui::CursorIcon::Grab);
@@ -132,7 +132,11 @@ fn faux_popup(
 /// 손잡이 한 칸. hover 하면 그 방향 커서만 보인다. 앱처럼 칸을 칠하지 않는다.
 fn zone(ui: &egui::Ui, theme: &Theme, rect: egui::Rect, cursor: egui::CursorIcon, label: &str) {
     let hovered = ui
-        .interact(rect, ui.id().with(("zone", label)), egui::Sense::hover())
+        .interact(
+            rect,
+            ui.scope_id().with(("zone", label)),
+            egui::Sense::hover(),
+        )
         .hovered();
     if hovered {
         ui.ctx().set_cursor_icon(cursor);
@@ -367,7 +371,11 @@ fn cursor_matrix(ui: &mut egui::Ui, theme: &Theme) {
                         });
                     });
                 if ui
-                    .interact(row.response.rect, ui.id().with(name), egui::Sense::hover())
+                    .interact(
+                        row.response.rect,
+                        ui.scope_id().with(name),
+                        egui::Sense::hover(),
+                    )
                     .hovered()
                 {
                     ui.ctx().set_cursor_icon(cursor);
@@ -546,7 +554,7 @@ mod tests {
 
     /// 손잡이 한 칸을 포인터가 올라간 채로 두 프레임 그려 (커서, 그 칸 안에 칠한 채움 수)를 돌려준다.
     fn hovered_zone(theme: &Theme) -> (egui::CursorIcon, usize) {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let rect = egui::Rect::from_min_size(egui::pos2(40.0, 40.0), egui::vec2(120.0, 12.0));
         let mut last = None;
         for _ in 0..2 {
@@ -558,13 +566,19 @@ mod tests {
                 events: vec![egui::Event::PointerMoved(rect.center())],
                 ..Default::default()
             };
-            last = Some(ctx.run(raw, |ctx| {
-                egui::CentralPanel::default()
-                    .frame(egui::Frame::NONE)
-                    .show(ctx, |ui| {
-                        zone(ui, theme, rect, egui::CursorIcon::ResizeVertical, "N");
+            last = Some({
+                let mut output = ctx.run_pass(raw, |ctx| {
+                    ctx.root_ui(|root_ui| {
+                        egui::CentralPanel::default()
+                            .frame(egui::Frame::NONE)
+                            .show(root_ui, |ui| {
+                                zone(ui, theme, rect, egui::CursorIcon::ResizeVertical, "N");
+                            })
                     });
-            }));
+                });
+                output.textures_delta.clear();
+                output
+            });
         }
         let out = last.expect("painted");
         let fills = out

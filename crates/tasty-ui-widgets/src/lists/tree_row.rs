@@ -305,16 +305,21 @@ mod tests {
     /// 폭 `width` 의 칸에 `label` 을 꼬리 `tail` 과 함께 그려 (행 오른쪽 끝, 이름 끝 x) 를 돌려준다.
     fn draw_with_tail(width: f32, label: &str, tail: f32) -> (f32, f32) {
         let theme = Theme::with_colors_and_zoom(tasty_themes::mocha_fallback_colors(), false, 1.0);
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut out = None;
-        drop(ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                ui.allocate_ui(egui::vec2(width, theme.tree_row_height().value()), |ui| {
-                    let (resp, end) = tree_row_with_tail(ui, &theme, None, label, "", false, tail);
-                    out = Some((resp.rect.right() - theme.spacing_sm.value(), end));
-                });
+        ctx.run_pass(egui::RawInput::default(), |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    ui.allocate_ui(egui::vec2(width, theme.tree_row_height().value()), |ui| {
+                        let (resp, end) =
+                            tree_row_with_tail(ui, &theme, None, label, "", false, tail);
+                        out = Some((resp.rect.right() - theme.spacing_sm.value(), end));
+                    });
+                })
             });
-        }));
+        })
+        .textures_delta
+        .clear();
         out.expect("drawn")
     }
 

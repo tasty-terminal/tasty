@@ -206,12 +206,12 @@ mod tests {
     /// 칸을 그린 위쪽 경계를 돌려준다. 체크박스 칸은 오류 줄 뒤에 그려져야 한다.
     fn cell_tops(width: f32) -> (f32, f32, f32) {
         let th = tasty_themes::mocha_fallback();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let col = th.settings_label_width();
         let (mut control, mut check, mut text) = (0.0, 0.0, 0.0);
         for _ in 0..3 {
-            let out = ctx.run(Default::default(), |ctx| {
-                egui::Area::new(egui::Id::new("host"))
+            let mut out = ctx.run_pass(Default::default(), |ctx| {
+                egui::Area::new(egui::Id::unique("host"))
                     .fixed_pos(egui::Pos2::ZERO)
                     .show(ctx, |ui| {
                         ui.set_width(width);
@@ -238,6 +238,7 @@ mod tests {
                         );
                     });
             });
+            out.textures_delta.clear();
             for clipped in &out.shapes {
                 if let egui::Shape::Text(t) = &clipped.shape
                     && t.galley.text() == "bad"

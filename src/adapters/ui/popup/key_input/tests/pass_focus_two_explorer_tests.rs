@@ -224,7 +224,7 @@ fn scene() -> TwoScene {
     let mut s = TwoScene {
         state,
         session,
-        ctx: egui::Context::default(),
+        ctx: tasty_egui_theme::new_context(),
         input: WindowInput::default(),
         held: HeldPastes::default(),
         _a: a,
@@ -452,8 +452,10 @@ fn the_other_explorers_arrow_binding_preserves_the_find_caret() {
 fn preedit_and_commit_on_the_other_explorer_leave_the_find_buffer_untouched() {
     use egui::ImeEvent;
     let ime = [
-        ImeEvent::Enabled,
-        ImeEvent::Preedit("ㅎ".into()),
+        ImeEvent::Preedit {
+            text: "ㅎ".into(),
+            active_range_chars: None,
+        },
         ImeEvent::Commit("하".into()),
     ];
     let mut s = scene();
@@ -661,7 +663,7 @@ fn create_field_id(s: &TwoScene) -> Option<egui::Id> {
     view(s, SURFACE_L)
         .create
         .as_ref()
-        .map(|c| egui::Id::new(("explorer_create_field", &c.dir, c.folder)))
+        .map(|c| egui::Id::unique(("explorer_create_field", &c.dir, c.folder)))
 }
 
 fn create_buffer(s: &TwoScene) -> Option<String> {

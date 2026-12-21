@@ -385,7 +385,7 @@ fn draw_body(
                 .id_salt("file_picker_list")
                 .max_height(body_height.value())
                 .auto_shrink([false, true])
-                .drag_to_scroll(false);
+                .scroll_source(tasty_egui_theme::NO_DRAG_SCROLL);
             if let Some(offset) = props.scroll_to {
                 area = area.vertical_scroll_offset(offset.value());
             }

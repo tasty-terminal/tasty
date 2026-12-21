@@ -104,7 +104,7 @@ impl<'a> SettingsRow<'a> {
     ) -> egui::Response {
         ui.scope(|ui| {
             ui.spacing_mut().item_spacing.y = theme.settings_row_caption_gap().value();
-            let id = ui.id().with(("settings_row", self.label));
+            let id = ui.scope_id().with(("settings_row", self.label));
             let row = StackRow {
                 id,
                 label_col,
@@ -140,7 +140,7 @@ impl<'a> SettingsRow<'a> {
     ) -> egui::Response {
         ui.scope(|ui| {
             ui.spacing_mut().item_spacing.y = theme.settings_row_caption_gap().value();
-            let id = ui.id().with(("settings_row", self.label));
+            let id = ui.scope_id().with(("settings_row", self.label));
             let row = StackRow {
                 id,
                 label_col,
@@ -178,7 +178,7 @@ impl<'a> SettingsRow<'a> {
         ui.scope(|ui| {
             ui.spacing_mut().item_spacing.y = theme.settings_row_caption_gap().value();
             let row = StackRow {
-                id: ui.id().with(("settings_row", self.label)),
+                id: ui.scope_id().with(("settings_row", self.label)),
                 label_col,
                 row_h: theme.settings_row_min_height(),
                 label: self.label,
@@ -237,7 +237,7 @@ pub fn settings_label_cell(
         egui::pos2(rect.left(), rect.center().y - text_size.y / 2.0),
         text_size,
     );
-    let last_row = galley.rows.last().map(|r| r.rect);
+    let last_row = galley.rows.last().map(|r| r.rect());
     // `put` 은 부모 커서를 그 rect 뒤로 옮겨 열 폭을 되돌린다. 자리는 위에서 할당했으므로
     // 글자와 도움말은 커서와 무관한 자식 Ui 에 놓는다.
     let mut text_ui = ui.new_child(egui::UiBuilder::new().max_rect(text_rect));
@@ -293,7 +293,7 @@ pub fn settings_apply_note(ui: &mut egui::Ui, theme: &Theme, text: &str) -> egui
     let caption = theme.font_size_caption.value();
     let line_h = caption * theme.line_height_ui;
     let text_w = (below_width(ui, theme) - glyph - gap).max(1.0);
-    let galley = ui.fonts(|f| {
+    let galley = ui.fonts_mut(|f| {
         let mut job = egui::text::LayoutJob::single_section(
             text.to_owned(),
             egui::TextFormat {
@@ -343,7 +343,7 @@ pub(crate) fn label_cell_height(
 fn label_galley(ui: &egui::Ui, theme: &Theme, text: &str, wrap_width: f32) -> Arc<egui::Galley> {
     let font = egui::FontId::proportional(theme.font_size_body.value());
     let color = theme.text_secondary().to_egui();
-    ui.fonts(|f| f.layout(text.to_owned(), font, color, wrap_width))
+    ui.fonts_mut(|f| f.layout(text.to_owned(), font, color, wrap_width))
 }
 
 #[cfg(test)]
@@ -353,13 +353,13 @@ mod tests {
     /// `width` 폭 영역에 안내 한 개를 그리고 차지한 영역과 글자 색을 돌려준다.
     fn note_frame(width: f32, text: &str) -> (egui::Rect, Vec<egui::Color32>) {
         let theme = tasty_themes::mocha_fallback();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut used = egui::Rect::NOTHING;
         // 새 Area 는 첫 프레임에 크기만 재고 그리지 않으므로 두 번째 프레임의 출력을 읽는다.
         let mut out = egui::FullOutput::default();
         for _ in 0..2 {
-            out = ctx.run(Default::default(), |ctx| {
-                egui::Area::new(egui::Id::new("host"))
+            out = ctx.run_pass(Default::default(), |ctx| {
+                egui::Area::new(egui::Id::unique("host"))
                     .fixed_pos(egui::Pos2::ZERO)
                     .show(ctx, |ui| {
                         ui.set_width(width);
@@ -367,6 +367,7 @@ mod tests {
                         used = settings_apply_note(ui, &theme, text).rect;
                     });
             });
+            out.textures_delta.clear();
         }
         let inks = out
             .shapes
@@ -409,14 +410,14 @@ mod tests {
     /// 컨트롤 줄 아래 오류 줄의 왼쪽 끝과 글자 수를 잰다.
     fn error_row(width: f32, ink: bool) -> (egui::Rect, egui::Rect, usize) {
         let theme = tasty_themes::mocha_fallback();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let col = theme.settings_label_width();
         let mut control = egui::Rect::NOTHING;
         let mut after = egui::Rect::NOTHING;
         let mut out = egui::FullOutput::default();
         for _ in 0..3 {
-            out = ctx.run(Default::default(), |ctx| {
-                egui::Area::new(egui::Id::new("host"))
+            out = ctx.run_pass(Default::default(), |ctx| {
+                egui::Area::new(egui::Id::unique("host"))
                     .fixed_pos(egui::Pos2::ZERO)
                     .show(ctx, |ui| {
                         ui.set_width(width);
@@ -434,6 +435,7 @@ mod tests {
                             .0;
                     });
             });
+            out.textures_delta.clear();
         }
         let text = out
             .shapes

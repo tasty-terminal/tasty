@@ -319,7 +319,7 @@ mod tests {
     /// 상태를 보지 못하고 포인터 사건은 본다. 그린 뒤에는 같은 순서의 사건이 다시 있어 키 주인 본문이 읽는다.
     #[test]
     fn only_the_key_owner_body_sees_key_input_and_the_rest_is_kept_in_order() {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let moved = egui::Event::PointerMoved(egui::pos2(3.0, 4.0));
         let events = vec![
             key(egui::Key::Escape),
@@ -327,7 +327,7 @@ mod tests {
             egui::Event::Text("a".into()),
             key(egui::Key::Enter),
         ];
-        drop(ctx.run(
+        ctx.run_pass(
             egui::RawInput {
                 events: events.clone(),
                 ..Default::default()
@@ -381,7 +381,9 @@ mod tests {
                     "키 주인이 소비한 Enter 만 빠진다"
                 );
             },
-        ));
+        )
+        .textures_delta
+        .clear();
     }
 
     /// Given 창이 뺀 Esc 누름(그 앞에 포인터 사건 하나, 뒤에 같은 프레임의 뗌), When 키 주인을 그리는 동안 되넣으면,
@@ -390,7 +392,7 @@ mod tests {
     /// (뗌 뒤라 놓임)으로 둔다.
     #[test]
     fn a_handed_escape_goes_back_to_its_place_and_is_held_for_the_owner_body() {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let moved = egui::Event::PointerMoved(egui::pos2(3.0, 4.0));
         let release = egui::Event::Key {
             key: egui::Key::Escape,
@@ -404,7 +406,7 @@ mod tests {
             handed.push(false, vec![(1, key(egui::Key::Escape))]);
             let mut events = vec![moved.clone()];
             events.extend(later.clone());
-            drop(ctx.run(
+            ctx.run_pass(
                 egui::RawInput {
                     events,
                     ..Default::default()
@@ -447,15 +449,19 @@ mod tests {
                         "눌린 키 상태는 egui 가 처리했을 때 값"
                     );
                 },
-            ));
+            )
+            .textures_delta
+            .clear();
             // 다음 시도는 놓인 상태에서 시작한다.
-            drop(ctx.run(
+            ctx.run_pass(
                 egui::RawInput {
                     events: vec![release.clone()],
                     ..Default::default()
                 },
                 |_| {},
-            ));
+            )
+            .textures_delta
+            .clear();
         }
     }
 
@@ -474,9 +480,9 @@ mod tests {
     fn withdraw_after(consume: bool) -> (Vec<egui::Event>, Vec<egui::Event>) {
         let moved = egui::Event::PointerMoved(egui::pos2(3.0, 4.0));
         let other = escape(true, false, egui::Modifiers::SHIFT);
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut lists = (Vec::new(), Vec::new());
-        drop(ctx.run(
+        ctx.run_pass(
             egui::RawInput {
                 events: vec![moved.clone(), other.clone()],
                 ..Default::default()
@@ -501,7 +507,9 @@ mod tests {
                 withdraw_escape(ctx, &put, consume);
                 lists = ctx.input(|i| (i.events.clone(), i.raw.events.clone()));
             },
-        ));
+        )
+        .textures_delta
+        .clear();
         assert_eq!(lists.0, vec![moved.clone(), other.clone()], "events");
         assert_eq!(lists.1, vec![moved, other], "raw");
         lists

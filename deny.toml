@@ -9,22 +9,17 @@ all-features = true
 version = 2
 yanked = "deny"
 ignore = [
-  # paste 1.0.15 유지보수 종료. 알려진 취약점이 아니다.
-  # metal 0.31(wgpu-hal 24)만 쓰는 프로시저 매크로이고 macOS 대상 그래프에만 있다. 컴파일할 때만 실행된다.
-  # wgpu를 올려 metal 0.31이 빠질 때 해제한다. 어느 wgpu 판에서 빠지는지는 미측정이다.
-  "RUSTSEC-2024-0436", # paste 1.0.15 unmaintained
-
   # proc-macro-error 1.0.4 유지보수 종료. 알려진 취약점이 아니다.
   # glib-macros 0.18·gtk3-macros 0.18만 쓰는 프로시저 매크로용 라이브러리이고 Linux 대상 그래프에만 있다. 컴파일할 때만 실행된다.
   # webkit2gtk·gtk·트레이가 GTK3 0.18 계열을 벗어날 때 해제한다. 어느 판에서 벗어나는지는 미측정이다.
   "RUSTSEC-2024-0370", # proc-macro-error 1.0.4 unmaintained
 
   # ttf-parser 0.25.1 유지보수 종료. 알려진 취약점이 없고 공지에 수정판도 없다.
-  # 빌드 도구가 아니라 실행 중에 글꼴을 읽는 파서다. cosmic-text(fontdb)와 egui(ab_glyph)로 제품에 들어간다.
+  # 빌드 도구가 아니라 실행 중에 글꼴을 읽는 파서다. cosmic-text(fontdb)와 글꼴 판정(tasty-i18n, ab_glyph)으로 제품에 들어간다. egui는 skrifa로 읽는다.
   # 입력은 내장 글꼴, 시스템 글꼴, 사용자가 지정한 custom_font_path의 로컬 파일, 사용자가 ~/.tasty/lang에 놓은 언어팩의 동봉 글꼴이다.
   # 언어팩 글꼴처럼 제3자가 만든 파일이 입력일 수 있다. Tasty가 글꼴을 직접 내려받는 경로는 찾지 못했다.
   # 0.25.1은 forbid(unsafe_code)라 이 크레이트 안의 메모리 오류 위험은 낮다.
-  # 파싱에 실패하거나 줄 높이가 0 이하인 파일은 egui(epaint 0.31.1)에서 패닉한다(text/fonts.rs:210, text/font.rs:94).
+  # 읽지 못하는 파일은 egui(epaint)에서 패닉하고, 줄 높이가 0 이하인 파일은 행 높이가 없다.
   # 언어팩 글꼴, custom_font_path, 이름으로 찾은 글꼴, 시스템 CJK 글꼴은 tasty_i18n::font::validate로 먼저 거른다.
   # 판정을 통과한 손상 파일(glyf 손상, cmap 없음, 뒤를 잘라 낸 파일)은 측정에서 패닉이 없었다.
   # 터미널 경로(fontdb)는 glyf 손상, 음수 높이, 파싱 실패 파일에서 패닉이 없었다.

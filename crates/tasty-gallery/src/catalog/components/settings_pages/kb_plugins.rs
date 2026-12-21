@@ -339,7 +339,7 @@ fn specimen(ui: &mut egui::Ui, theme: &Theme, index: usize, s: &mut Specimen) {
         .iter()
         .enumerate()
         .map(|(i, c)| KbPluginRowView {
-            id: egui::Id::new(("kb_plugins_specimen", index, &keys[i])),
+            id: egui::Id::unique(("kb_plugins_specimen", index, &keys[i])),
             title: c.title,
             dirty: s.drafts.get(&keys[i]) != s.saved.get(&keys[i]),
             overridden: s.drafts.contains_key(&keys[i]),

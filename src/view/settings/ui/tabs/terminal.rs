@@ -79,11 +79,15 @@ pub fn draw_terminal_tab(ui: &mut egui::Ui, settings: &mut Settings) {
 
     // 쓸 수 없는 경로도 사용자가 고칠 때까지 그대로 보여 준다. 실행 시 대체 셸은 ShellConfig가 고른다.
     shell.show(ui, &th, col, |ui| {
-        ui.text_edit_singleline(&mut settings.general.shell);
+        ui.add(tasty_egui_theme::TextField::new(
+            egui::TextEdit::singleline(&mut settings.general.shell),
+        ));
     });
 
     startup.show(ui, &th, col, |ui| {
-        ui.text_edit_singleline(&mut settings.general.startup_command);
+        ui.add(tasty_egui_theme::TextField::new(
+            egui::TextEdit::singleline(&mut settings.general.startup_command),
+        ));
     });
 
     scrollback_row.show(ui, &th, col, |ui| {
@@ -288,7 +292,7 @@ pub fn draw_terminal_mouse_capture_tab(ui: &mut egui::Ui, settings: &mut Setting
     // Add 행 — 입력 필드(남는 폭) + Add 버튼(입력 비면 disabled). 입력 버퍼는
     // 프레임 간 egui temp memory 에 보관한다(Settings 모델은 확정 패턴만 담는다).
     vspace(ui, th.spacing_sm);
-    let add_id = ui.id().with("mouse_capture_blacklist_add");
+    let add_id = ui.scope_id().with("mouse_capture_blacklist_add");
     let mut add_buf: String = ui.data_mut(|d| d.get_temp::<String>(add_id).unwrap_or_default());
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = th.spacing_sm.value();
@@ -385,7 +389,7 @@ pub fn draw_terminal_mouse_capture_tab(ui: &mut egui::Ui, settings: &mut Setting
     }
 
     vspace(ui, th.spacing_sm);
-    let banner_add_id = ui.id().with("mouse_capture_banner_blacklist_add");
+    let banner_add_id = ui.scope_id().with("mouse_capture_banner_blacklist_add");
     let mut banner_add_buf: String =
         ui.data_mut(|d| d.get_temp::<String>(banner_add_id).unwrap_or_default());
     ui.horizontal(|ui| {
@@ -521,7 +525,7 @@ mod tests {
     #[test]
     fn link_modifier_trigger_is_a_medium_select() {
         let th = crate::theme::theme();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut settings = Settings::default();
         let out = probe::frame(&ctx, &mut draw(&mut settings));
         let link = probe::trigger_around(&out, t("settings.terminal.link_modifier_ctrl"))
@@ -530,10 +534,50 @@ mod tests {
         assert_eq!(link.width(), th.field_width_md.value());
     }
 
+    /// 셸과 시작 명령 칸은 글자 줄 둘레에 egui 기본 여백(가로 4, 세로 2)만 두고 그린다.
+    #[test]
+    fn the_shell_fields_keep_the_default_padding_around_their_text() {
+        let ctx = tasty_egui_theme::new_context();
+        // 제품의 `button_padding`이 들어가야 egui 0.37이 맨 `TextEdit`에 주는 여백이 드러난다.
+        tasty_egui_theme::apply_theme_to_egui(&crate::theme::theme(), &ctx);
+        let mut settings = Settings::default();
+        settings.general.shell = "/bin/probe-shell".into();
+        settings.general.startup_command = "probe-startup".into();
+        let out = probe::frame(&ctx, &mut draw(&mut settings));
+        let fill = ctx.global_style().visuals.extreme_bg_color;
+        let mut boxes = Vec::new();
+        fn walk(shape: &egui::Shape, fill: egui::Color32, out: &mut Vec<egui::Rect>) {
+            match shape {
+                egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| walk(s, fill, out)),
+                egui::Shape::Rect(r) if r.fill == fill => out.push(r.rect),
+                _ => {}
+            }
+        }
+        for clipped in &out.shapes {
+            walk(&clipped.shape, fill, &mut boxes);
+        }
+        for value in ["/bin/probe-shell", "probe-startup"] {
+            let text = *probe::text_rects(&out, value)
+                .first()
+                .unwrap_or_else(|| panic!("{value} is drawn"));
+            let field = boxes
+                .iter()
+                .filter(|b| b.contains(text.center()))
+                .min_by(|a, b| a.area().total_cmp(&b.area()))
+                .unwrap_or_else(|| panic!("{value} sits in a field"));
+            assert_eq!(
+                (text.left() - field.left(), text.top() - field.top()),
+                (4.0, 2.0),
+                "{value}: field {field:?}, text {text:?}"
+            );
+            assert_eq!(field.height(), text.height() + 4.0, "{value}");
+        }
+    }
+
     /// 고른 옵션은 기존과 같은 문자열로 저장되고, 목록 밖 값은 0번 옵션으로 바로잡을 수 있다.
     #[test]
     fn picking_link_modifier_stores_the_same_strings() {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut settings = Settings::default();
         settings.general.link_click_modifier = "meta".into();
         let missing = format!("meta {}", t("settings.choice_missing_suffix"));

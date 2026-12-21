@@ -10,10 +10,9 @@ const NAMES: [&str; 12] = [
     "ssh", "smb", "http", "ftp", "sftp", "rdp", "vnc", "telnet", "mosh", "nfs", "webdav", "s3",
 ];
 
-/// 항목이 상한보다 많은 목록을 두 번 그리고, 첫 항목 글자가 잘리는 사각형에서 egui 가 위아래로 더하는
-/// `clip_rect_margin` 을 걷어 낸 스크롤 뷰포트를 돌려준다.
+/// 항목이 상한보다 많은 목록을 두 번 그리고, 첫 항목 글자가 잘리는 사각형, 곧 스크롤 뷰포트를 돌려준다.
 fn list_viewport(th: &Theme) -> Rect {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let items: Vec<ProtocolFilterItem<'_>> = NAMES
         .iter()
         .map(|name| ProtocolFilterItem {
@@ -34,26 +33,26 @@ fn list_viewport(th: &Theme) -> Rect {
     let mut draft: HashSet<String> = NAMES.iter().map(|n| n.to_string()).collect();
     let mut viewport = None;
     for _ in 0..2 {
-        let out = ctx.run(
+        let mut out = ctx.run_pass(
             RawInput {
                 screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(400.0, 800.0))),
                 ..Default::default()
             },
             |c| {
-                egui::CentralPanel::default().show(c, |ui| {
-                    draw_protocol_filter_body(ui, th, &items, &labels, &mut draft);
+                c.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| {
+                        draw_protocol_filter_body(ui, th, &items, &labels, &mut draft);
+                    })
                 });
             },
         );
+        out.textures_delta.clear();
         viewport = out.shapes.iter().find_map(|s| match &s.shape {
             egui::Shape::Text(t) if t.galley.text() == NAMES[0] => Some(s.clip_rect),
             _ => None,
         });
     }
-    let margin = ctx.style().visuals.clip_rect_margin;
-    viewport
-        .expect("첫 항목 글자가 없다")
-        .shrink2(vec2(0.0, margin))
+    viewport.expect("첫 항목 글자가 없다")
 }
 
 /// 목록이 길면 스크롤 뷰포트 높이가 `remote_filter_list_max_height` 다. 상한은 UI 배율을 따른다.

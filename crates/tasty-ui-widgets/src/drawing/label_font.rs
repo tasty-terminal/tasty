@@ -70,7 +70,7 @@ mod tests {
     const LABEL_SIZES: [f32; 4] = [10.0, 11.0, 12.0, 13.0];
 
     fn with_app_fonts<R>(pixels_per_point: f32, read: impl FnOnce(&egui::Context) -> R) -> R {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         ctx.set_pixels_per_point(pixels_per_point);
         let mut fonts = egui::FontDefinitions::default();
         fonts.font_data.insert(
@@ -87,11 +87,13 @@ mod tests {
         ctx.set_fonts(fonts);
         let mut out = None;
         let mut read = Some(read);
-        let _full_output = ctx.run(egui::RawInput::default(), |ctx| {
+        ctx.run_pass(egui::RawInput::default(), |ctx| {
             if let Some(read) = read.take() {
                 out = Some(read(ctx));
             }
-        });
+        })
+        .textures_delta
+        .clear();
         out.expect("the frame ran once")
     }
 
@@ -106,7 +108,9 @@ mod tests {
                         egui::FontFamily::Monospace,
                         egui::FontFamily::Proportional,
                     ]
-                    .map(|family| ctx.fonts(|f| f.row_height(&egui::FontId::new(size, family))));
+                    .map(|family| {
+                        ctx.fonts_mut(|f| f.row_height(&egui::FontId::new(size, family)))
+                    });
                     assert!(
                         (label - mono).abs() < 0.001,
                         "{size}px at {pixels_per_point}: label {label}, mono {mono}"
@@ -124,7 +128,7 @@ mod tests {
     #[test]
     fn a_ui_sans_label_sits_on_the_mono_baseline() {
         fn baseline(ctx: &egui::Context, size: f32, family: egui::FontFamily, text: &str) -> f32 {
-            let galley = ctx.fonts(|f| {
+            let galley = ctx.fonts_mut(|f| {
                 f.layout_no_wrap(
                     text.to_owned(),
                     egui::FontId::new(size, family),
@@ -159,7 +163,7 @@ mod tests {
     fn a_ui_sans_label_keeps_the_sans_advance() {
         with_app_fonts(1.0, |ctx| {
             let width = |family| {
-                ctx.fonts(|f| {
+                ctx.fonts_mut(|f| {
                     f.layout_no_wrap(
                         "PROJECTS".to_owned(),
                         egui::FontId::new(LABEL_SIZES[0], family),
@@ -182,7 +186,7 @@ mod tests {
 
     fn advance(ctx: &egui::Context, family: egui::FontFamily, c: char) -> f32 {
         let font = egui::FontId::new(LABEL_SIZES[1], family);
-        ctx.fonts(|f| f.glyph_width(&font, c))
+        ctx.fonts_mut(|f| f.glyph_width(&font, c))
     }
 
     /// 시스템 CJK 글꼴에 없을 수 있는 네 글자. `with_app_fonts`는 시스템 글꼴을 넣지 않으므로
@@ -192,7 +196,7 @@ mod tests {
         with_app_fonts(1.0, |ctx| {
             let has = |family: egui::FontFamily, c| {
                 let font = egui::FontId::new(LABEL_SIZES[1], family);
-                ctx.fonts(|f| f.has_glyph(&font, c))
+                ctx.fonts_mut(|f| f.has_glyph(&font, c))
             };
             for c in ['\u{30fc}', '\u{25e6}', '\u{2298}', '\u{25d2}'] {
                 assert!(has(label_font_family_for("ja"), c), "label {c}");
@@ -225,12 +229,12 @@ mod tests {
     #[test]
     fn in_the_app_fonts_a_ui_sans_label_keeps_the_mono_row_and_baseline() {
         for language in ["ja", "zh-Hans"] {
-            let ctx = egui::Context::default();
+            let ctx = tasty_egui_theme::new_context();
             ctx.set_fonts(tasty_egui_theme::app_fonts::app_font_definitions(language, None).fonts);
-            let _full_output = ctx.run(egui::RawInput::default(), |ctx| {
+            ctx.run_pass(egui::RawInput::default(), |ctx| {
                 for size in LABEL_SIZES {
                     let galley = |family: egui::FontFamily, text: &str| {
-                        ctx.fonts(|f| {
+                        ctx.fonts_mut(|f| {
                             f.layout_no_wrap(
                                 text.to_owned(),
                                 egui::FontId::new(size, family),
@@ -252,7 +256,9 @@ mod tests {
                         assert_eq!(glyph.pos.y, y, "{language} {size}px {:?}", glyph.chr);
                     }
                 }
-            });
+            })
+            .textures_delta
+            .clear();
         }
     }
 

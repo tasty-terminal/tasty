@@ -390,6 +390,8 @@ pub use settings::shell_setup::{
     SHELL_SETUP_FORM_WIDTH, ShellSetupCheck, ShellSetupOutput, ShellSetupView,
     git_bash_display_path, shell_setup_screen,
 };
+/// egui-mesh 플러그인의 문맥도 본체와 같은 egui 기본값을 쓴다.
+pub use tasty_egui_theme::keep_defaults as keep_egui_defaults;
 
 pub use chrome::bar_reopen::{
     BarReopenEdge, BarReopenState, bar_reopen_button, bar_reopen_rect, bar_reopen_status_lead,

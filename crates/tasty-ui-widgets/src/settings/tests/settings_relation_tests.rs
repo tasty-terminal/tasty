@@ -30,9 +30,13 @@ fn run(
     draw: impl FnMut(&mut egui::Ui),
 ) -> egui::FullOutput {
     let mut draw = draw;
-    ctx.run(raw(events), |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| draw(ui));
-    })
+    {
+        let mut output = ctx.run_pass(raw(events), |ctx| {
+            ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| draw(ui)));
+        });
+        output.textures_delta.clear();
+        output
+    }
 }
 
 /// 그려진 글자 조각: (글, 색, 왼쪽 위).
@@ -46,7 +50,7 @@ fn texts(out: &egui::FullOutput) -> Vec<(String, egui::Color32, egui::Pos2)> {
         .flat_map(|t| {
             t.galley.job.sections.iter().map(move |s| {
                 (
-                    t.galley.job.text[s.byte_range.clone()].to_owned(),
+                    t.galley.job.text[s.byte_range.start.0..s.byte_range.end.0].to_owned(),
                     s.format.color,
                     t.pos,
                 )
@@ -62,7 +66,7 @@ const COL: LogicalPx = LogicalPx(160.0);
 #[test]
 fn row_lines_sit_under_the_control_in_order_with_their_tone() {
     for th in [tasty_themes::mocha_fallback(), latte()] {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let lines = [
             RowLine {
                 text: "first rule",
@@ -114,7 +118,7 @@ fn row_lines_sit_under_the_control_in_order_with_their_tone() {
         }
 
         let height = |with: &[RowLine<'_>]| {
-            let ctx = egui::Context::default();
+            let ctx = tasty_egui_theme::new_context();
             let mut h = 0.0;
             let mut on = true;
             run(&ctx, vec![], |ui| {
@@ -134,7 +138,7 @@ fn row_lines_sit_under_the_control_in_order_with_their_tone() {
         let bare = height(&[]);
         let mut none = 0.0;
         let mut on = true;
-        run(&egui::Context::default(), vec![], |ui| {
+        run(&tasty_egui_theme::new_context(), vec![], |ui| {
             none = SettingsRow::new("Watch files")
                 .show_with_lines(ui, &th, COL, &[], |ui| {
                     switch(ui, &th, &mut on, None, true);
@@ -161,7 +165,7 @@ fn notice<'a>(outside: Option<&'a str>, joiner: &'a str) -> SaveBlockedNotice<'a
 #[test]
 fn the_notice_reads_the_count_then_the_outside_sentence_then_show() {
     for th in [tasty_themes::mocha_fallback(), latte()] {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let out = run(&ctx, vec![], |ui| {
             save_blocked_notice(ui, &th, &notice(Some("Changed outside."), " "));
         });
@@ -174,9 +178,9 @@ fn the_notice_reads_the_count_then_the_outside_sentence_then_show() {
         };
         let message = &drawn[at("Not saved: 2 settings don't match their rules.")];
         assert_eq!(message.1, th.text_primary().to_egui());
-        assert_eq!(drawn[at(" ")].1, th.text_secondary().to_egui());
+        // 사이 글자는 창 밖 문장과 모양이 같아 egui가 한 구간으로 합친다.
         assert_eq!(
-            drawn[at("Changed outside.")].1,
+            drawn[at(" Changed outside.")].1,
             th.text_secondary().to_egui()
         );
         assert!(
@@ -184,22 +188,23 @@ fn the_notice_reads_the_count_then_the_outside_sentence_then_show() {
             "Show after the text: {drawn:?}"
         );
 
-        let out = run(&egui::Context::default(), vec![], |ui| {
+        let out = run(&tasty_egui_theme::new_context(), vec![], |ui| {
             save_blocked_notice(ui, &th, &notice(None, " "));
         });
         let drawn = texts(&out);
         assert!(
             drawn
                 .iter()
-                .all(|t| t.0 != "Changed outside." && t.0 != " "),
+                .all(|t| !t.0.contains("Changed outside.") && t.0 != " "),
             "{drawn:?}"
         );
-        let out = run(&egui::Context::default(), vec![], |ui| {
+        let out = run(&tasty_egui_theme::new_context(), vec![], |ui| {
             save_blocked_notice(ui, &th, &notice(Some("外部。"), ""));
         });
+        let drawn = texts(&out);
         assert!(
-            texts(&out).iter().all(|t| t.0 != " "),
-            "ja·zh-Hans join with nothing"
+            drawn.iter().any(|t| t.0 == "外部。"),
+            "ja·zh-Hans join with nothing: {drawn:?}"
         );
     }
 }
@@ -208,7 +213,7 @@ fn the_notice_reads_the_count_then_the_outside_sentence_then_show() {
 #[test]
 fn pressing_show_is_reported_once() {
     let th = tasty_themes::mocha_fallback();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut show_pos = egui::Pos2::ZERO;
     let mut text_pos = egui::Pos2::ZERO;
     let out = run(&ctx, vec![], |ui| {
@@ -251,12 +256,12 @@ fn the_mark_takes_the_gap_and_the_icon_and_names_itself_on_hover() {
         relation_mark_width(&th),
         th.spacing_xs.value() + th.icon_glyph_size_xs.value()
     );
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let rect = egui::Rect::from_min_size(
         egui::pos2(40.0, 40.0),
         egui::Vec2::splat(th.icon_glyph_size_xs.value()),
     );
-    let id = egui::Id::new("mark");
+    let id = egui::Id::unique("mark");
     let mut hovered = false;
     for _ in 0..2 {
         run(&ctx, vec![egui::Event::PointerMoved(rect.center())], |ui| {

@@ -59,12 +59,15 @@ mod tests {
     }
 
     fn paint(theme: &Theme, destructive: bool) -> Vec<egui::Color32> {
-        let ctx = egui::Context::default();
-        let out = ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                approval_choice(ui, theme, "Allow and skip future checks", destructive);
+        let ctx = tasty_egui_theme::new_context();
+        let mut out = ctx.run_pass(egui::RawInput::default(), |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    approval_choice(ui, theme, "Allow and skip future checks", destructive);
+                })
             });
         });
+        out.textures_delta.clear();
         rect_fills(&out.shapes)
     }
 

@@ -13,34 +13,38 @@ fn a_match_ignores_case_and_returns_byte_bounds() {
 #[test]
 fn the_bar_is_the_search_bar_height() {
     let theme = Theme::with_colors_and_zoom(tasty_themes::mocha_fallback_colors(), false, 1.0);
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut query = String::from("re");
     let mut deep = false;
     let mut height = 0.0;
-    drop(ctx.run(egui::RawInput::default(), |ctx| {
-        egui::CentralPanel::default()
-            .frame(egui::Frame::NONE)
-            .show(ctx, |ui| {
-                ui.spacing_mut().item_spacing.y = 0.0;
-                let top = ui.cursor().top();
-                explorer_find_bar(
-                    ui,
-                    &theme,
-                    ExplorerFindBar {
-                        query: &mut query,
-                        subfolders: Some(&mut deep),
-                        status: ExplorerFindStatus::Text("2 of 5"),
-                        labels: ExplorerFindLabels {
-                            placeholder: "Filter this folder",
-                            subfolders: "Subfolders",
-                            close: "Close",
+    ctx.run_pass(egui::RawInput::default(), |ctx| {
+        ctx.root_ui(|root_ui| {
+            egui::CentralPanel::default()
+                .frame(egui::Frame::NONE)
+                .show(root_ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    let top = ui.cursor().top();
+                    explorer_find_bar(
+                        ui,
+                        &theme,
+                        ExplorerFindBar {
+                            query: &mut query,
+                            subfolders: Some(&mut deep),
+                            status: ExplorerFindStatus::Text("2 of 5"),
+                            labels: ExplorerFindLabels {
+                                placeholder: "Filter this folder",
+                                subfolders: "Subfolders",
+                                close: "Close",
+                            },
+                            focus: false,
                         },
-                        focus: false,
-                    },
-                );
-                height = ui.cursor().top() - top;
-            });
-    }));
+                    );
+                    height = ui.cursor().top() - top;
+                })
+        });
+    })
+    .textures_delta
+    .clear();
     assert_eq!(height, theme.explorer_search_bar_height().value());
 }
 
@@ -48,24 +52,27 @@ fn the_bar_is_the_search_bar_height() {
 fn a_tree_row_paints_the_matching_part_of_its_label() {
     let theme = Theme::with_colors_and_zoom(tasty_themes::mocha_fallback_colors(), false, 1.0);
     let match_fg = theme.explorer_match_fg().to_egui();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let painted = |query: &'static str| {
-        let out = ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                crate::tree_row_matching(
-                    ui,
-                    &theme,
-                    0,
-                    false,
-                    false,
-                    None,
-                    "report.pdf",
-                    query,
-                    None,
-                    false,
-                );
+        let mut out = ctx.run_pass(egui::RawInput::default(), |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    crate::tree_row_matching(
+                        ui,
+                        &theme,
+                        0,
+                        false,
+                        false,
+                        None,
+                        "report.pdf",
+                        query,
+                        None,
+                        false,
+                    );
+                })
             });
         });
+        out.textures_delta.clear();
         out.shapes
             .iter()
             .filter_map(|c| match &c.shape {
@@ -74,7 +81,12 @@ fn a_tree_row_paints_the_matching_part_of_its_label() {
                         .job
                         .sections
                         .iter()
-                        .map(|s| (s.byte_range.clone(), s.format.color == match_fg))
+                        .map(|s| {
+                            (
+                                s.byte_range.start.0..s.byte_range.end.0,
+                                s.format.color == match_fg,
+                            )
+                        })
                         .collect::<Vec<_>>(),
                 ),
                 _ => None,
@@ -134,7 +146,7 @@ fn nfd_display_maps_raw_highlights_without_splitting_utf8_or_composed_letters() 
         assert_eq!(job.text, display, "{raw:?}");
         let mut selected = String::new();
         for section in &job.sections {
-            let span = section.byte_range.clone();
+            let span = section.byte_range.start.0..section.byte_range.end.0;
             assert!(job.text.is_char_boundary(span.start) && job.text.is_char_boundary(span.end));
             if section.format.color == marked {
                 selected.push_str(&job.text[span]);
@@ -195,11 +207,13 @@ fn the_match_underline_reaches_the_text_mesh() {
     let theme = tasty_themes::mocha_fallback();
     let font = egui::FontId::proportional(theme.font_size_body.value());
     let ink = theme.text_on_active().to_egui();
-    let ctx = egui::Context::default();
-    drop(ctx.run(egui::RawInput::default(), |_| {}));
+    let ctx = tasty_egui_theme::new_context();
+    ctx.run_pass(egui::RawInput::default(), |_| {})
+        .textures_delta
+        .clear();
     let vertices = |selected: bool| {
         let job = explorer_match_job(&theme, "report.pdf", "po", font.clone(), ink, selected);
-        ctx.fonts(|f| f.layout_job(job)).rows[0]
+        ctx.fonts_mut(|f| f.layout_job(job)).rows[0]
             .visuals
             .mesh
             .vertices

@@ -105,7 +105,7 @@ fn reason_galley(
         job.wrap.overflow_character = Some('…');
     }
     job.halign = egui::Align::Center;
-    ctx.fonts(|f| f.layout_job(job))
+    ctx.fonts_mut(|f| f.layout_job(job))
 }
 
 /// `rect` 를 바탕으로 빈 surface 를 그린다.
@@ -167,7 +167,7 @@ pub fn empty_surface(
         );
         if let Some(text) = view.reason {
             // 한 ui 에 빈 surface 가 여럿일 수 있어(분할·갤러리) 바탕 자리로 id 를 가른다.
-            let id = ui.id().with((
+            let id = ui.scope_id().with((
                 "empty_surface_reason",
                 rect.min.x.to_bits(),
                 rect.min.y.to_bits(),

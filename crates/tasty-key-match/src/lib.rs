@@ -2,6 +2,8 @@
 //! 문자열 파싱은 tasty_settings::keybindings::parse가 맡고, 이 크레이트는 플랫폼별 매칭을 담당한다.
 
 mod any_key;
+#[cfg(feature = "egui-input")]
+pub mod egui_events;
 mod link_click;
 
 use winit::keyboard::{Key, KeyCode, ModifiersState, NamedKey, PhysicalKey};
@@ -173,7 +175,7 @@ pub fn token_axes_egui(mods: &egui::Modifiers, super_held: bool) -> (bool, bool)
 
 #[cfg(feature = "egui-input")]
 fn super_held_id() -> egui::Id {
-    egui::Id::new("tasty_key_match.super_held")
+    egui::Id::unique("tasty_key_match.super_held")
 }
 
 #[cfg(feature = "egui-input")]
@@ -552,7 +554,7 @@ mod egui_tests {
         };
         let mut hit = None;
         let mut left = Vec::new();
-        let output = ctx.run(
+        ctx.run_pass(
             egui::RawInput {
                 events: vec![
                     press(egui::Key::Enter, egui::Modifiers::NONE),
@@ -567,8 +569,9 @@ mod egui_tests {
                     left = i.events.clone();
                 });
             },
-        );
-        drop(output);
+        )
+        .textures_delta
+        .clear();
         assert_eq!(hit, Some(true));
         assert_eq!(
             left,
@@ -583,7 +586,7 @@ mod egui_tests {
         let ctx = egui::Context::default();
         let bindings: Vec<String> = bindings.iter().map(|b| (*b).into()).collect();
         let (mut hit, mut left) = (false, Vec::new());
-        let output = ctx.run(
+        ctx.run_pass(
             egui::RawInput {
                 events,
                 ..Default::default()
@@ -594,8 +597,9 @@ mod egui_tests {
                     left = i.events.clone();
                 });
             },
-        );
-        drop(output);
+        )
+        .textures_delta
+        .clear();
         (hit, left)
     }
 
@@ -717,7 +721,7 @@ mod egui_tests {
         let ctx = egui::Context::default();
         let mut hit = None;
         let mut n = 0;
-        let output = ctx.run(
+        ctx.run_pass(
             egui::RawInput {
                 events: vec![press(egui::Key::Escape, egui::Modifiers::NONE)],
                 ..Default::default()
@@ -731,8 +735,9 @@ mod egui_tests {
                     n = i.events.len();
                 });
             },
-        );
-        drop(output);
+        )
+        .textures_delta
+        .clear();
         assert_eq!((hit, n), (Some(false), 1));
     }
 
@@ -763,7 +768,7 @@ mod egui_tests {
         assert!(super_held(&ctx));
         let held = super_held(&ctx);
         let mut hit = None;
-        let output = ctx.run(
+        ctx.run_pass(
             egui::RawInput {
                 events: vec![press(egui::Key::K, egui::Modifiers::NONE)],
                 ..Default::default()
@@ -771,8 +776,9 @@ mod egui_tests {
             |ctx| {
                 ctx.input(|i| hit = Some(any_binding_pressed_egui(&["extra+k".into()], i, held)));
             },
-        );
-        drop(output);
+        )
+        .textures_delta
+        .clear();
         // macOS 의 Super 는 Command(`alt`)이므로 extra 바인딩에 맞지 않는다.
         assert_eq!(hit, Some(!cfg!(target_os = "macos")));
         note_modifiers(&ctx, ModifiersState::empty());

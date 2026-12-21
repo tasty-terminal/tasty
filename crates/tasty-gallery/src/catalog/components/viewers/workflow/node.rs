@@ -78,7 +78,7 @@ pub fn paint_card(ui: &mut egui::Ui, theme: &Theme, rect: egui::Rect, node: &Nod
 }
 
 pub(super) fn row_height(ui: &egui::Ui, font: &egui::FontId) -> f32 {
-    ui.fonts(|f| f.row_height(font))
+    ui.fonts_mut(|f| f.row_height(font))
 }
 
 pub(super) fn text_width(ui: &egui::Ui, text: &str, font: &egui::FontId) -> f32 {

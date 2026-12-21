@@ -124,7 +124,7 @@ pub fn measure_callout(
             .max(theme.item_height_interactive.value() * 2.0),
     );
     let content_width = (width - theme.spacing_lg.value() * 2.0).max(theme.spacing_lg.value());
-    let text_height = ctx.fonts(|f| {
+    let text_height = ctx.fonts_mut(|f| {
         f.layout(
             title.to_owned(),
             egui::FontId::proportional(theme.font_size_body.value()),
@@ -163,7 +163,7 @@ pub enum CalloutClick {
 }
 
 pub(super) fn remote_badge(ctx: &egui::Context) -> egui::TextureHandle {
-    let id = egui::Id::new("tutorial_remote_badge");
+    let id = egui::Id::unique("tutorial_remote_badge");
     if let Some(texture) = ctx.data(|d| d.get_temp::<egui::TextureHandle>(id)) {
         return texture;
     }
@@ -207,7 +207,7 @@ pub struct CalloutResponse {
 /// 말풍선 Area의 레이어. 스포트라이트 scrim과 마커도 이 레이어에 말풍선보다 먼저 그려 말풍선
 /// 아래에 합성한다.
 pub fn callout_layer() -> egui::LayerId {
-    egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("tutorial_callout"))
+    egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("tutorial_callout"))
 }
 
 pub fn callout_frame(theme: &Theme) -> egui::Frame {
@@ -258,7 +258,10 @@ pub fn draw_callout(
                     egui::ScrollArea::vertical()
                         .id_salt("tutorial_body")
                         .max_height(body_height)
-                        .drag_to_scroll(false)
+                        .scroll_source(egui::scroll_area::ScrollSource {
+                            drag: egui::scroll_area::DragScroll::Never,
+                            ..Default::default()
+                        })
                         .show(ui, |ui| {
                             ui.label(
                                 egui::RichText::new(props.title)
@@ -483,7 +486,7 @@ mod tests {
         ] {
             for _ in 0..3 {
                 let mut rect = egui::Rect::NOTHING;
-                let _output = ctx.run(
+                ctx.run_pass(
                     egui::RawInput {
                         screen_rect: Some(screen),
                         ..Default::default()
@@ -519,7 +522,9 @@ mod tests {
                         )
                         .rect;
                     },
-                );
+                )
+                .textures_delta
+                .clear();
                 assert!(screen.contains_rect(rect), "{title}: {rect:?}");
             }
         }
@@ -574,11 +579,11 @@ mod tests {
 
     fn painted_shapes(theme: &Theme) -> Vec<Drawn> {
         let ctx = egui::Context::default();
-        ctx.style_mut(|s| s.animation_time = 0.0);
+        ctx.global_style_mut(|s| s.animation_time = 0.0);
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
         let mut texts = Vec::new();
         for _ in 0..2 {
-            let out = ctx.run(
+            let mut out = ctx.run_pass(
                 egui::RawInput {
                     screen_rect: Some(screen),
                     ..Default::default()
@@ -613,6 +618,7 @@ mod tests {
                     );
                 },
             );
+            out.textures_delta.clear();
             fn collect(shape: &egui::Shape, out: &mut Vec<Drawn>) {
                 match shape {
                     egui::Shape::Vec(v) => v.iter().for_each(|s| collect(s, out)),

@@ -19,31 +19,34 @@ fn frame(
 ) -> (egui::FullOutput, PathFieldOutcome) {
     let theme = tasty_themes::mocha_fallback();
     let mut outcome = PathFieldOutcome::None;
-    let out = ctx.run(
+    let mut out = ctx.run_pass(
         RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(800.0, 300.0))),
             events,
             ..Default::default()
         },
         |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                outcome = PathField::new("nfd")
-                    .display_nfc(nfc)
-                    .focus(focus)
-                    .width(400.0)
-                    .go_icon(&|_, _, _| {})
-                    .show(
-                        ui,
-                        &theme,
-                        &mut state.buffer,
-                        &mut state.editing,
-                        &mut state.active,
-                        &[RAW],
-                        RAW,
-                    );
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    outcome = PathField::new("nfd")
+                        .display_nfc(nfc)
+                        .focus(focus)
+                        .width(400.0)
+                        .go_icon(&|_, _, _| {})
+                        .show(
+                            ui,
+                            &theme,
+                            &mut state.buffer,
+                            &mut state.editing,
+                            &mut state.active,
+                            &[RAW],
+                            RAW,
+                        );
+                })
             });
         },
     );
+    out.textures_delta.clear();
     (out, outcome)
 }
 
@@ -74,7 +77,7 @@ fn pointer(pos: Pos2, pressed: bool) -> Vec<Event> {
 
 #[test]
 fn nfc_idle_paint_never_enters_edit_copy_submit_or_candidate_values() {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut state = State {
         buffer: RAW.into(),
         editing: false,
@@ -109,10 +112,10 @@ fn nfc_idle_paint_never_enters_edit_copy_submit_or_candidate_values() {
         .char_range()
         .unwrap();
     assert_eq!(
-        range.primary.index.max(range.secondary.index),
+        range.primary.index.max(range.secondary.index).0,
         RAW.chars().count()
     );
-    assert_eq!(range.primary.index.min(range.secondary.index), 0);
+    assert_eq!(range.primary.index.min(range.secondary.index).0, 0);
     let (copied, _) = frame(&ctx, &mut state, true, false, vec![Event::Copy]);
     assert!(copied.platform_output.commands.iter().any(
         |c| matches!(c, egui::OutputCommand::CopyText(text) if text.as_bytes() == RAW.as_bytes())
@@ -150,7 +153,7 @@ fn nfc_idle_paint_never_enters_edit_copy_submit_or_candidate_values() {
 
 #[test]
 fn normal_path_fields_keep_raw_display_and_focus_request_uses_raw_char_count() {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut state = State {
         buffer: RAW.into(),
         editing: false,
@@ -170,7 +173,7 @@ fn normal_path_fields_keep_raw_display_and_focus_request_uses_raw_char_count() {
         .char_range()
         .unwrap();
     assert_eq!(
-        range.primary.index.max(range.secondary.index),
+        range.primary.index.max(range.secondary.index).0,
         RAW.chars().count()
     );
     assert_eq!(state.buffer, RAW);

@@ -36,7 +36,7 @@ fn readout_galley(ui: &egui::Ui, theme: &Theme, label: &str) -> Arc<egui::Galley
         break_anywhere: true,
         overflow_character: Some('…'),
     };
-    ui.fonts(|f| f.layout_job(job))
+    ui.fonts_mut(|f| f.layout_job(job))
 }
 
 /// 칩의 바깥 폭. 옆 이름 칸이 남은 폭을 가지려면 칩보다 먼저 이 값을 알아야 한다.

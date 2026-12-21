@@ -372,11 +372,11 @@ mod tests {
         fn new(wv: &'a FakeOverlayBackend, composite: HostComposite, make: Make) -> Self {
             let r = egui::Rect::from_min_size(egui::pos2(10.0, 10.0), egui::vec2(40.0, 40.0));
             Window {
-                ctx: egui::Context::default(),
+                ctx: tasty_egui_theme::new_context(),
                 frame: OverlayFrame::default(),
                 targets: vec![OverlayTarget {
                     kind: TargetKind::HostPopup,
-                    layer: egui::LayerId::new(egui::Order::Foreground, egui::Id::new("popup")),
+                    layer: egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("popup")),
                     rect: r,
                     opaque_rect: r,
                     paint_rect: r,

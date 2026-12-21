@@ -24,7 +24,7 @@ impl Rig {
         Self {
             mgr,
             iid,
-            ctx: egui::Context::default(),
+            ctx: tasty_egui_theme::new_context(),
             time: 0.0,
             below: true,
             shapes: Vec::new(),
@@ -44,16 +44,19 @@ impl Rig {
             ..Default::default()
         };
         let mut clicked = false;
-        let out = self.ctx.run(raw, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                if self.below {
-                    clicked |= ui
-                        .interact(screen(), egui::Id::new("below"), egui::Sense::click())
-                        .clicked();
-                }
+        let mut out = self.ctx.run_pass(raw, |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    if self.below {
+                        clicked |= ui
+                            .interact(screen(), egui::Id::unique("below"), egui::Sense::click())
+                            .clicked();
+                    }
+                })
             });
             self.mgr.draw(ctx, &mut |_, _| {}, Some(&layout), &[]);
         });
+        out.textures_delta.clear();
         let delay = out.viewport_output[&egui::ViewportId::ROOT].repaint_delay;
         self.shapes = out.shapes;
         (clicked, delay.is_zero())

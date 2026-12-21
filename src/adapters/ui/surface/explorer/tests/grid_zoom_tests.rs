@@ -34,7 +34,7 @@ fn painted_grid(zoom: f32) -> (Theme, Vec<(String, egui::Rect)>) {
         line_height: 1.0,
         font_scale_mode: String::new(),
     };
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut drawn = Vec::new();
     // 첫 프레임은 글꼴이 확정되지 않을 수 있어 두 번 그린다.
     for _ in 0..2 {
@@ -46,21 +46,24 @@ fn painted_grid(zoom: f32) -> (Theme, Vec<(String, egui::Rect)>) {
             ..Default::default()
         };
         let mut action = None;
-        let out = ctx.run(raw, |ctx| {
-            egui::CentralPanel::default()
-                .frame(egui::Frame::NONE)
-                .show(ctx, |ui| {
-                    super::grid_view(
-                        ui,
-                        &theme,
-                        &mut view,
-                        &font,
-                        &HashSet::new(),
-                        Path::new(DIR),
-                        &mut action,
-                    );
-                });
+        let mut out = ctx.run_pass(raw, |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default()
+                    .frame(egui::Frame::NONE)
+                    .show(root_ui, |ui| {
+                        super::grid_view(
+                            ui,
+                            &theme,
+                            &mut view,
+                            &font,
+                            &HashSet::new(),
+                            Path::new(DIR),
+                            &mut action,
+                        );
+                    })
+            });
         });
+        out.textures_delta.clear();
         drawn = out
             .shapes
             .iter()

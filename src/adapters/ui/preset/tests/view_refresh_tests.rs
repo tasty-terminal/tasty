@@ -46,25 +46,29 @@ fn frame(
     let kb = KeybindingSettings::default();
     let mut toasts = ToastManager::new();
     let mut surface_cfg = None;
-    drop(ctx.run(egui::RawInput::default(), |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| {
-            let rect = ui.max_rect();
-            draw_preview(
-                ui,
-                store,
-                &theme,
-                PresetKind::Workspace,
-                "dev",
-                rect,
-                editing,
-                selected_node,
-                &mut surface_cfg,
-                &mut toasts,
-                &catalog,
-                &kb,
-            );
+    ctx.run_pass(egui::RawInput::default(), |ctx| {
+        ctx.root_ui(|root_ui| {
+            egui::CentralPanel::default().show(root_ui, |ui| {
+                let rect = ui.max_rect();
+                draw_preview(
+                    ui,
+                    store,
+                    &theme,
+                    PresetKind::Workspace,
+                    "dev",
+                    rect,
+                    editing,
+                    selected_node,
+                    &mut surface_cfg,
+                    &mut toasts,
+                    &catalog,
+                    &kb,
+                );
+            })
         });
-    }));
+    })
+    .textures_delta
+    .clear();
 }
 
 /// 캐시된 미리보기의 탭 수.
@@ -90,7 +94,7 @@ fn seeded() -> (tempfile::TempDir, PresetDrafts) {
 #[test]
 fn view_mode_shows_an_agent_save_on_the_next_frame() {
     let (_tmp, mut store) = seeded();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut selected = None;
     frame(&ctx, &mut store, false, &mut selected);
     assert_eq!(cached_tabs(&ctx), 1);
@@ -119,7 +123,7 @@ fn view_mode_shows_an_agent_save_on_the_next_frame() {
 #[test]
 fn edit_mode_keeps_its_cache_through_an_agent_save() {
     let (_tmp, mut store) = seeded();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut selected = Some(0);
     frame(&ctx, &mut store, true, &mut selected);
     assert_eq!(cached_tabs(&ctx), 1);
@@ -141,7 +145,7 @@ fn edit_mode_keeps_its_cache_through_an_agent_save() {
 #[test]
 fn view_mode_keeps_its_cache_while_the_store_is_unchanged() {
     let (_tmp, mut store) = seeded();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut selected = None;
     frame(&ctx, &mut store, false, &mut selected);
 
@@ -164,7 +168,7 @@ fn view_mode_keeps_its_cache_while_the_store_is_unchanged() {
 #[test]
 fn edit_mode_entered_on_the_first_frame_after_an_agent_save_starts_from_the_new_version() {
     let (_tmp, mut store) = seeded();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut selected = None;
     frame(&ctx, &mut store, false, &mut selected);
     assert_eq!(cached_tabs(&ctx), 1);

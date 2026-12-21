@@ -28,9 +28,10 @@ fn pass(
         events,
         ..Default::default()
     };
-    let out = ctx.run(raw, |ctx| {
+    let mut out = ctx.run_pass(raw, |ctx| {
         crate::adapters::ui::draw_popups(ctx, state, engine, &[], term, 1.0);
     });
+    out.textures_delta.clear();
     // 앱은 프레임 끝에 누름 스냅샷을 지운다(`egui_bridge`).
     state.press_snapshot = None;
     out
@@ -156,7 +157,7 @@ fn port_scanner_row_buttons_and_scrollbar_keep_the_press() {
     let (mut state, mut session) = crate::state::tests::test_state();
     let engine = session.borrow_mut();
     let read = engine.read();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let texts = open(&ctx, &mut state, &read, PORT_SCANNER_POPUP_ID);
     let rect = rect_of(&state, PORT_SCANNER_POPUP_ID);
     let row = text(&texts, "3002").center().y;
@@ -206,7 +207,7 @@ fn port_scanner_band_beside_the_filter_resizes() {
     let (mut state, mut session) = crate::state::tests::test_state();
     let engine = session.borrow_mut();
     let read = engine.read();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let texts = open(&ctx, &mut state, &read, PORT_SCANNER_POPUP_ID);
     let rect = rect_of(&state, PORT_SCANNER_POPUP_ID);
     let filter = text(&texts, crate::i18n::t("port_scanner.search_placeholder")).center();
@@ -248,7 +249,7 @@ fn the_resize_cursor_shows_only_where_a_press_resizes() {
     let (mut state, mut session) = crate::state::tests::test_state();
     let engine = session.borrow_mut();
     let read = engine.read();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let id = PORT_SCANNER_POPUP_ID;
     let texts = open(&ctx, &mut state, &read, id);
     let rect = rect_of(&state, id);
@@ -295,7 +296,7 @@ fn the_resize_cursor_stays_while_dragging_over_the_content() {
     let (mut state, mut session) = crate::state::tests::test_state();
     let engine = session.borrow_mut();
     let read = engine.read();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     open(&ctx, &mut state, &read, REMOTE_TOOL_POPUP_ID);
     let rect = rect_of(&state, REMOTE_TOOL_POPUP_ID);
     let left = egui::pos2(rect.min.x + 3.0, rect.center().y);
@@ -315,7 +316,7 @@ fn remote_tool_bands_resize() {
     let (mut state, mut session) = crate::state::tests::test_state();
     let engine = session.borrow_mut();
     let read = engine.read();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     open(&ctx, &mut state, &read, REMOTE_TOOL_POPUP_ID);
     let rect = rect_of(&state, REMOTE_TOOL_POPUP_ID);
 
@@ -340,7 +341,7 @@ fn the_window_shell_and_input_stay_below_the_titlebar_while_dragging() {
     let (mut state, mut session) = crate::state::tests::test_state();
     let engine = session.borrow_mut();
     let read = engine.read();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let id = PORT_SCANNER_POPUP_ID;
     open(&ctx, &mut state, &read, id);
     let theme = crate::theme::theme();

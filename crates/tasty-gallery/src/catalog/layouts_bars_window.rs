@@ -458,7 +458,7 @@ fn toggle(ui: &mut egui::Ui, th: &Theme, label: &str, on: bool) -> bool {
 }
 
 fn window_demo(ui: &mut egui::Ui, th: &Theme) {
-    let key = egui::Id::new("gallery.bars.window_demo");
+    let key = egui::Id::unique("gallery.bars.window_demo");
     let mut demo = ui.data(|d| d.get_temp::<Demo>(key)).unwrap_or_default();
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = th.spacing_xs.value();

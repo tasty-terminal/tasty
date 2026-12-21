@@ -1,4 +1,7 @@
 mod boot_error;
+#[cfg(all(test, debug_assertions, target_os = "linux"))]
+#[path = "gpu/tests/boot_surface_tests.rs"]
+mod boot_surface_tests;
 #[cfg(debug_assertions)]
 mod debug_surface;
 mod delayed_repaint;
@@ -22,9 +25,16 @@ pub(crate) mod plugin_paste_read;
 pub(crate) mod pointer_end;
 mod render_pass;
 mod screenshot;
+#[cfg(all(test, debug_assertions, target_os = "linux"))]
+#[path = "gpu/tests/secondary_surface_tests.rs"]
+mod secondary_surface_tests;
 mod shell_setup;
+mod surface_error;
 mod surface_frame;
 mod surface_lifecycle;
+#[cfg(all(test, debug_assertions, target_os = "linux"))]
+#[path = "gpu/tests/surface_size_tests.rs"]
+mod surface_size_tests;
 #[cfg(all(test, target_os = "linux"))]
 #[path = "gpu/tests/terminal_display_tests.rs"]
 mod terminal_display_tests;
@@ -32,12 +42,19 @@ pub(crate) mod text_selection;
 mod window_cursor;
 mod window_layers;
 mod window_pass;
+mod winit_events;
 
 use crate::runtime::engine::engine_read::EngineRead;
 #[cfg(test)]
 pub(crate) use egui_bridge::keep_screen_while_minimized;
 use std::sync::Arc;
+pub use surface_error::SurfaceError;
+#[cfg(test)]
+pub(crate) use tasty_key_match::egui_events::is_unused_key;
+#[cfg(debug_assertions)]
+pub(crate) use tasty_key_match::egui_events::{is_copy_command, is_cut_command, is_paste_command};
 pub(crate) use text_selection::EguiCopy;
+pub(crate) use winit_events::egui_modifiers;
 
 use anyhow::Result;
 use winit::dpi::PhysicalSize;
@@ -99,6 +116,7 @@ fn initial_surface_config(
         present_mode,
         alpha_mode,
         view_formats: vec![],
+        color_space: wgpu::SurfaceColorSpace::Auto,
         desired_maximum_frame_latency: 2,
     }
 }
@@ -183,9 +201,11 @@ struct PluginMeshes {
 
 pub struct GpuState {
     pub(super) surface: wgpu::Surface<'static>,
-    pub(super) surface_invalid: bool,
-    #[cfg(target_os = "macos")]
-    drawable_window: Arc<Window>,
+    /// 표면의 복구 상태. 획득·구성·present 경계가 전이를 알리고, 창은 그려도 되는지와 깨울 시각을 묻는다.
+    pub(crate) surface_recovery: tasty_view::surface_recovery::SurfaceRecovery,
+    /// 표면을 다시 만들 때 쓰는 Instance와 창.
+    surface_instance: wgpu::Instance,
+    surface_window: Arc<Window>,
     #[cfg(target_os = "macos")]
     timeout_count: u8,
     #[cfg(debug_assertions)]
@@ -194,6 +214,10 @@ pub struct GpuState {
     pub(super) queue: wgpu::Queue,
     pub(super) config: wgpu::SurfaceConfiguration,
     pub(super) size: PhysicalSize<u32>,
+    /// 마지막으로 구성을 요청한 창 크기. 한 축이 0이면 표면을 획득하지 않는다.
+    window_size: PhysicalSize<u32>,
+    /// 획득 중의 복구 구성이 표면 크기를 바꿨다. 메인 창의 다음 프레임이 새 터미널의 기본 격자를 다시 정한다.
+    recovery_resized: bool,
     pub(super) renderer: CellRenderer,
     pub(crate) egui_ctx: egui::Context,
     pub(super) egui_state: egui_winit::State,
@@ -327,15 +351,14 @@ impl GpuState {
         );
 
         let (device, queue) = adapter
-            .request_device(
-                &wgpu::DeviceDescriptor {
-                    label: Some("tasty_device"),
-                    required_features: wgpu::Features::empty(),
-                    required_limits: wgpu::Limits::default(),
-                    memory_hints: wgpu::MemoryHints::MemoryUsage,
-                },
-                None,
-            )
+            .request_device(&wgpu::DeviceDescriptor {
+                label: Some("tasty_device"),
+                required_features: wgpu::Features::empty(),
+                required_limits: wgpu::Limits::default(),
+                memory_hints: wgpu::MemoryHints::MemoryUsage,
+                experimental_features: wgpu::ExperimentalFeatures::disabled(),
+                trace: wgpu::Trace::Off,
+            })
             .await?;
 
         let surface_caps = surface.get_capabilities(adapter);
@@ -383,6 +406,7 @@ impl GpuState {
         );
 
         let egui_ctx = egui::Context::default();
+        tasty_egui_theme::keep_defaults(&egui_ctx);
         tasty_ui_widgets::watch_pointer_presses(&egui_ctx);
 
         // Disable egui's built-in Ctrl+/- zoom — it only affects egui widgets
@@ -390,7 +414,7 @@ impl GpuState {
         egui_ctx.options_mut(|opts| {
             opts.zoom_with_keyboard = false;
             // 이 Context의 스크롤 거리는 Tasty 설정을 공유한다(docs/surfaces/terminal/index.md).
-            opts.line_scroll_speed = wheel_line_scroll;
+            opts.input_options.line_scroll_speed = wheel_line_scroll;
         });
 
         egui_extras::install_image_loaders(&egui_ctx);
@@ -428,7 +452,7 @@ impl GpuState {
         }
         Self::apply_theme(&egui_ctx, &appearance.theme);
 
-        let egui_state = egui_winit::State::new(
+        let mut egui_state = egui_winit::State::new(
             egui_ctx.clone(),
             egui_ctx.viewport_id(),
             &window,
@@ -436,14 +460,25 @@ impl GpuState {
             None,
             Some(2048),
         );
+        // 가운데 누름이 다른 앱의 선택을 창 스레드에서 기다리지 않게 한다. 글자 선택도 PRIMARY에 쓰지 않는다.
+        egui_state.set_primary_selection(false);
 
-        let egui_renderer = egui_wgpu::Renderer::new(&device, surface_format, None, 1, false);
+        let egui_renderer = egui_wgpu::Renderer::new(
+            &device,
+            surface_format,
+            egui_wgpu::RendererOptions {
+                dithering: false,
+                ..Default::default()
+            },
+        );
 
         Ok(Self {
             surface,
-            surface_invalid: false,
-            #[cfg(target_os = "macos")]
-            drawable_window: window.clone(),
+            surface_recovery: tasty_view::surface_recovery::SurfaceRecovery::new(
+                tasty_view::window::occlusion_events_arrive(&window),
+            ),
+            surface_instance: instance.clone(),
+            surface_window: window.clone(),
             #[cfg(target_os = "macos")]
             timeout_count: 0,
             #[cfg(debug_assertions)]
@@ -452,6 +487,8 @@ impl GpuState {
             queue,
             config,
             size,
+            window_size: size,
+            recovery_resized: false,
             renderer,
             egui_ctx,
             egui_state,
@@ -503,8 +540,8 @@ impl GpuState {
             self.edit_keys.set_modifiers(modifiers);
         }
         self.route_paste_key(event);
-        let response = self.egui_state.on_window_event(window, event);
-        (response.consumed, response.repaint)
+        self.note_surface_event(event);
+        winit_events::feed(&mut self.egui_state, window, event)
     }
 
     /// egui 입력 큐를 지금 자리에서 끊는다. 이 뒤로 들어오는 사건은 앞 몫을 실은 패스 다음 패스가 받는다
@@ -573,20 +610,11 @@ impl GpuState {
     }
     fn acquire_prepared(
         &mut self,
-        window: &Window,
-    ) -> Result<wgpu::SurfaceTexture, wgpu::SurfaceError> {
+        size: [u32; 2],
+    ) -> Result<wgpu::SurfaceTexture, crate::gpu::SurfaceError> {
         stall_watchdog::set_phase(stall_watchdog::Phase::Acquire);
         stall_watchdog::StallSite::Acquire.take();
-        #[cfg(debug_assertions)]
-        let output = self
-            .debug_main_frame(window.id())
-            .and_then(|()| self.acquire_surface());
-        #[cfg(not(debug_assertions))]
-        let output = {
-            let _window = window;
-            self.acquire_surface()
-        };
-        output
+        self.acquire_sized(size)
     }
 
     /// Process this frame's input and capture the visible surfaces before submission.
@@ -715,12 +743,12 @@ impl GpuState {
         vi_cursor: Option<(u32, tasty_selection::SelectionPoint)>,
         preedit: Option<&ImePreeditState>,
         link_hover: Option<(u32, &tasty_terminal_link::LinkHighlight)>,
-    ) -> Result<(), wgpu::SurfaceError> {
+    ) -> Result<(), crate::gpu::SurfaceError> {
         let PreparedFrame {
             platform,
             ime_allowed,
             font,
-            textures,
+            mut textures,
             paint_jobs,
             screen,
             surfaces,
@@ -763,15 +791,12 @@ impl GpuState {
             .as_ref()
             .map_or(0., |cost| cost.build_ms + cost.submit_ms);
         let acquire = std::time::Instant::now();
-        let output = match self.acquire_prepared(window) {
+        let output = match self.acquire_prepared(screen.size_in_pixels) {
             Ok(output) => output,
             Err(error) => {
                 // egui input is consumed once. Preserve font atlas and incremental texture changes even on a missed present.
-                for (id, delta) in &textures.set {
-                    self.egui_renderer
-                        .update_texture(&self.device, &self.queue, *id, delta);
-                }
-                self.free_egui_textures(&textures);
+                self.keep_egui_textures(&textures);
+                textures.clear();
                 if let Some(surfaces) = surfaces {
                     self.layout_resweep_pending |= surfaces.needs_resweep;
                 }
@@ -793,9 +818,9 @@ impl GpuState {
             primitives: &paint_jobs,
             screen: &screen,
         };
-        let Some(cost) =
-            tasty_view::main_view::MainView::paint(&mut layers, output, paint, regions)
-        else {
+        let cost = tasty_view::main_view::MainView::paint(&mut layers, output, paint, regions);
+        textures.clear();
+        let Some(cost) = cost else {
             self.presented_instances = (0, 0);
             return Ok(());
         };
@@ -886,7 +911,7 @@ impl GpuState {
         if state.pending_resize_cursor.is_none()
             && let Some(pos) = self.egui_ctx.input(|i| i.pointer.hover_pos())
             && state
-                .pointer_layer(Some(pos), false, self.egui_ctx.is_pointer_over_area())
+                .pointer_layer(Some(pos), false, self.egui_ctx.is_pointer_over_egui())
                 .is_content()
         {
             // egui 가 준 hover 좌표는 논리, `winit_cursor_icon_at` 은 물리를 받는다.
@@ -1110,13 +1135,16 @@ impl GpuState {
     /// `ModifiersChanged` 가 올 때만 이 값을 고치므로 다음 주입까지 유지된다.
     #[cfg(debug_assertions)]
     pub fn debug_set_egui_modifiers(&mut self, modifiers: egui::Modifiers) {
-        self.egui_state.egui_input_mut().modifiers = modifiers;
+        self.egui_state
+            .egui_input_mut()
+            .events
+            .push(egui::Event::ModifiersChanged(modifiers));
     }
 
     /// debug 전용: egui 가 지금 누른 것으로 보는 수식 키. 실제 키 이벤트는 이 값을 싣는다.
     #[cfg(debug_assertions)]
     pub fn debug_egui_modifiers(&self) -> egui::Modifiers {
-        self.egui_state.egui_input().modifiers
+        egui_modifiers(&self.egui_ctx, self.egui_state.egui_input())
     }
 
     /// debug 전용: 실제 붙여넣기 키가 읽는 egui-winit 클립보드의 글자.

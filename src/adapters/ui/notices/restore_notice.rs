@@ -138,7 +138,7 @@ pub(crate) fn move_inside_focus(
         if let PopupPayload::RestoreNotice(notice) = &mut p.payload {
             let here = notice.entry.id == to;
             notice.focused_inside = here;
-            let memory = egui::Id::new("restore_notice")
+            let memory = egui::Id::unique("restore_notice")
                 .with(notice.entry.id)
                 .with("focused_inside");
             ctx.data_mut(|d| d.insert_temp(memory, here));
@@ -212,7 +212,7 @@ pub(crate) fn draw_notice_popup(
     let theme = crate::theme::theme();
     let entry = &notice.entry;
     let view = tasty_ui_widgets::RestoreNoticeView {
-        id_salt: egui::Id::new("restore_notice").with(entry.id),
+        id_salt: egui::Id::unique("restore_notice").with(entry.id),
         title: &entry.title,
         close_label: crate::i18n::t("notice.close"),
         cause: &entry.cause,
@@ -225,7 +225,7 @@ pub(crate) fn draw_notice_popup(
         owns_keys,
     };
     // 카드의 그림자와 바깥쪽 테두리는 카드 사각형 밖에 그린다. 관리자가 정한 콘텐츠 자르기를 창 전체로 넓힌다.
-    ui.set_clip_rect(ui.ctx().screen_rect());
+    ui.set_clip_rect(ui.ctx().viewport_rect());
     let width = ui.max_rect().width();
     let output = tasty_ui_widgets::restore_notice(ui, &theme, &view, width);
     if let Some(error) = &output.glyph_error {

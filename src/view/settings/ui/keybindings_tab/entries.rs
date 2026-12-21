@@ -71,7 +71,7 @@ pub(super) fn draw_keybinding_entries(
         // 서브탭 공유 폭의 라벨 열. 라벨이 짧아도 열 폭을 그대로 차지하고 도움말 아이콘은 열 안에 둔다.
         // 첫 버튼도 라벨 옆에 들어가지 않으면 행을 쌓는다.
         let frame = StackRow {
-            id: ui.id().with(("kb_entry", *field_id)),
+            id: ui.scope_id().with(("kb_entry", *field_id)),
             label_col,
             row_h: button_height,
             label: t(label_key),

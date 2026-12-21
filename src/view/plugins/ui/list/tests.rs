@@ -39,14 +39,15 @@ fn open_folder_and_long_paths_stay_inside_narrow_windows() {
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, 1200.0));
         let mut ui_state = PluginsUiState::default();
         let mut actions = Vec::new();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let raw = egui::RawInput {
             screen_rect: Some(screen),
             ..Default::default()
         };
-        let output = ctx.run(raw, |ctx| {
+        let mut output = ctx.run_pass(raw, |ctx| {
             draw_list_tab(ctx, &snapshot, &mut ui_state, &mut actions);
         });
+        output.textures_delta.clear();
         let texts = visible_text_rects(&output, screen);
         for label in [
             t("plugins.open_folder").to_string(),
@@ -81,16 +82,20 @@ fn the_action_bar_stays_inside_the_window_below_a_long_detail() {
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(720.0, 480.0));
     let mut ui_state = PluginsUiState::default();
     let mut actions = Vec::new();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut output = None;
     for _ in 0..2 {
         let raw = egui::RawInput {
             screen_rect: Some(screen),
             ..Default::default()
         };
-        output = Some(ctx.run(raw, |ctx| {
-            draw_list_tab(ctx, &snapshot, &mut ui_state, &mut actions);
-        }));
+        output = Some({
+            let mut output = ctx.run_pass(raw, |ctx| {
+                draw_list_tab(ctx, &snapshot, &mut ui_state, &mut actions);
+            });
+            output.textures_delta.clear();
+            output
+        });
     }
     let texts = visible_text_rects(&output.expect("drawn"), screen);
     for label in [
@@ -121,7 +126,7 @@ fn uninstall_confirmation_replaces_the_action_bar_in_place() {
     };
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(720.0, 480.0));
     let draw = |confirm: Option<String>| {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut ui_state = PluginsUiState {
             confirm_uninstall_id: confirm,
             ..Default::default()
@@ -133,9 +138,13 @@ fn uninstall_confirmation_replaces_the_action_bar_in_place() {
                 screen_rect: Some(screen),
                 ..Default::default()
             };
-            output = Some(ctx.run(raw, |ctx| {
-                draw_list_tab(ctx, &snapshot, &mut ui_state, &mut actions);
-            }));
+            output = Some({
+                let mut output = ctx.run_pass(raw, |ctx| {
+                    draw_list_tab(ctx, &snapshot, &mut ui_state, &mut actions);
+                });
+                output.textures_delta.clear();
+                output
+            });
         }
         visible_text_rects(&output.expect("drawn"), screen)
     };
@@ -178,7 +187,8 @@ fn run_frame(
         events,
         ..Default::default()
     };
-    let output = ctx.run(raw, |ctx| draw_list_tab(ctx, snapshot, ui_state, actions));
+    let mut output = ctx.run_pass(raw, |ctx| draw_list_tab(ctx, snapshot, ui_state, actions));
+    output.textures_delta.clear();
     visible_text_rects(&output, screen)
 }
 
@@ -208,7 +218,7 @@ fn changing_the_selection_cancels_the_uninstall_confirm() {
     crate::i18n::init("en");
     let snapshot = two_plugins();
     let first = snapshot.plugins[0].id.clone();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut actions = Vec::new();
     let mut ui_state = PluginsUiState {
         selected_id: Some(first.clone()),
@@ -239,7 +249,7 @@ fn the_uninstall_confirm_focuses_cancel_when_it_opens() {
     crate::i18n::init("en");
     let snapshot = two_plugins();
     let first = snapshot.plugins[0].id.clone();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut actions = Vec::new();
     let mut ui_state = PluginsUiState {
         selected_id: Some(first.clone()),
@@ -282,7 +292,7 @@ fn command_keycaps_follow_the_snapshot_style() {
             keycap_style: style,
             ..Default::default()
         };
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut ui_state = PluginsUiState {
             selected_id: Some(id.clone()),
             ..Default::default()
@@ -314,7 +324,7 @@ fn the_installed_list_starts_space_sm_below_the_panel_top() {
         ..Default::default()
     };
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(720.0, 480.0));
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut ui_state = PluginsUiState::default();
     let mut actions = Vec::new();
     let mut output = None;
@@ -323,9 +333,13 @@ fn the_installed_list_starts_space_sm_below_the_panel_top() {
             screen_rect: Some(screen),
             ..Default::default()
         };
-        output = Some(ctx.run(raw, |ctx| {
-            draw_list_tab(ctx, &snapshot, &mut ui_state, &mut actions);
-        }));
+        output = Some({
+            let mut output = ctx.run_pass(raw, |ctx| {
+                draw_list_tab(ctx, &snapshot, &mut ui_state, &mut actions);
+            });
+            output.textures_delta.clear();
+            output
+        });
     }
     let texts = visible_text_rects(&output.expect("drawn"), screen);
     let name = texts

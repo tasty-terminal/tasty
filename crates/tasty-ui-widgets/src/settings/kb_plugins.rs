@@ -189,7 +189,7 @@ pub struct KbPluginsOutput {
 pub fn kb_plugins_subtab(
     ui: &mut egui::Ui,
     theme: &Theme,
-    id_salt: impl std::hash::Hash,
+    id_salt: impl std::hash::Hash + std::fmt::Debug,
     view: KbPluginsView<'_>,
 ) -> KbPluginsOutput {
     let mut out = KbPluginsOutput::default();
@@ -587,7 +587,7 @@ fn caption(ui: &mut egui::Ui, theme: &Theme, slot: &KbPluginSlot<'_>, labels: &K
         }
         _ => return,
     }
-    let galley = ui.fonts(|f| f.layout_job(job));
+    let galley = ui.fonts_mut(|f| f.layout_job(job));
     let (rect, _) = ui.allocate_exact_size(galley.size(), egui::Sense::hover());
     ui.painter()
         .galley(rect.min, galley, egui::Color32::PLACEHOLDER);
@@ -610,7 +610,7 @@ fn os_reserved_caption(ui: &mut egui::Ui, theme: &Theme, text: &str) {
     let first_h = galley
         .rows
         .first()
-        .map_or(galley.size().y, |r| r.rect.height());
+        .map_or(galley.size().y, |r| r.rect().height());
     let size = egui::vec2(glyph + gap + galley.size().x, galley.size().y.max(glyph));
     let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
     let glyph_rect = egui::Rect::from_center_size(
@@ -658,7 +658,7 @@ fn text_galley(
             ..Default::default()
         },
     );
-    ui.fonts(|f| f.layout_job(job))
+    ui.fonts_mut(|f| f.layout_job(job))
 }
 
 #[cfg(test)]
@@ -701,57 +701,60 @@ mod tests {
         let plugin = "p";
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, 600.0));
         let mut out = None;
-        let full = ctx.run(
+        let mut full = ctx.run_pass(
             egui::RawInput {
                 screen_rect: Some(screen),
                 ..Default::default()
             },
             |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
-                    let views = rows
-                        .iter()
-                        .enumerate()
-                        .map(|(i, (title, kind))| KbPluginRowView {
-                            id: egui::Id::new((plugin, i)),
-                            title,
-                            dirty: false,
-                            overridden: true,
-                            slot: match kind {
-                                Kind::Inherit => KbPluginSlot::Inherit {
-                                    sources: SOURCES,
-                                    selected: 0,
-                                    caption: "Inherited (Ctrl+Shift+C)",
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| {
+                        let views = rows
+                            .iter()
+                            .enumerate()
+                            .map(|(i, (title, kind))| KbPluginRowView {
+                                id: egui::Id::unique((plugin, i)),
+                                title,
+                                dirty: false,
+                                overridden: true,
+                                slot: match kind {
+                                    Kind::Inherit => KbPluginSlot::Inherit {
+                                        sources: SOURCES,
+                                        selected: 0,
+                                        caption: "Inherited (Ctrl+Shift+C)",
+                                    },
+                                    Kind::Custom(keys, recording) => KbPluginSlot::Custom {
+                                        keys,
+                                        recording: *recording,
+                                        can_record: true,
+                                        problem: None,
+                                    },
+                                    Kind::Problem(keys, problem) => KbPluginSlot::Custom {
+                                        keys,
+                                        recording: None,
+                                        can_record: true,
+                                        problem: Some(*problem),
+                                    },
+                                    Kind::None => KbPluginSlot::Unassigned,
                                 },
-                                Kind::Custom(keys, recording) => KbPluginSlot::Custom {
-                                    keys,
-                                    recording: *recording,
-                                    can_record: true,
-                                    problem: None,
-                                },
-                                Kind::Problem(keys, problem) => KbPluginSlot::Custom {
-                                    keys,
-                                    recording: None,
-                                    can_record: true,
-                                    problem: Some(*problem),
-                                },
-                                Kind::None => KbPluginSlot::Unassigned,
+                            })
+                            .collect();
+                        out = Some(kb_plugins_subtab(
+                            ui,
+                            theme,
+                            "test",
+                            KbPluginsView {
+                                plugins: &["Clipboard Viewer"],
+                                selected: 0,
+                                rows: views,
+                                labels: LABELS,
                             },
-                        })
-                        .collect();
-                    out = Some(kb_plugins_subtab(
-                        ui,
-                        theme,
-                        "test",
-                        KbPluginsView {
-                            plugins: &["Clipboard Viewer"],
-                            selected: 0,
-                            rows: views,
-                            labels: LABELS,
-                        },
-                    ));
+                        ));
+                    })
                 });
             },
         );
+        full.textures_delta.clear();
         (out.expect("그렸다"), full)
     }
 
@@ -764,7 +767,7 @@ mod tests {
         width: f32,
         rows: &[(&str, Kind)],
     ) -> (KbPluginsOutput, egui::FullOutput) {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         // 첫 프레임은 폰트 준비용이다.
         drop(draw(&ctx, theme, width, rows));
         draw(&ctx, theme, width, rows)
@@ -1024,24 +1027,28 @@ mod tests {
     #[test]
     fn empty_state_has_no_picker() {
         let theme = tasty_themes::mocha_fallback();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut out = None;
         for _ in 0..2 {
-            drop(ctx.run(egui::RawInput::default(), |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
-                    out = Some(kb_plugins_subtab(
-                        ui,
-                        &theme,
-                        "empty",
-                        KbPluginsView {
-                            plugins: &[],
-                            selected: 0,
-                            rows: Vec::new(),
-                            labels: LABELS,
-                        },
-                    ));
+            ctx.run_pass(egui::RawInput::default(), |ctx| {
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| {
+                        out = Some(kb_plugins_subtab(
+                            ui,
+                            &theme,
+                            "empty",
+                            KbPluginsView {
+                                plugins: &[],
+                                selected: 0,
+                                rows: Vec::new(),
+                                labels: LABELS,
+                            },
+                        ));
+                    })
                 });
-            }));
+            })
+            .textures_delta
+            .clear();
         }
         let out = out.expect("그렸다");
         assert!(out.picker.is_none() && out.rows.is_empty());

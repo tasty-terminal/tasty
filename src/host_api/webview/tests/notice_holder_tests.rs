@@ -409,7 +409,7 @@ fn a_window_blocking_node_keeps_every_notice_off_the_pages() {
                 },
             ));
             crate::adapters::ui::notices::restore_notice::move_inside_focus(
-                &egui::Context::default(),
+                &tasty_egui_theme::new_context(),
                 &mut state.popups,
                 1,
             );

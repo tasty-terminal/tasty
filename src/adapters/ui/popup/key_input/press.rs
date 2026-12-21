@@ -40,7 +40,7 @@ impl PopupState {
         draw_ctx: Option<&LayoutContext>,
         pos: egui::Pos2,
     ) -> bool {
-        self.input_rect(draw_ctx, ctx.screen_rect())
+        self.input_rect(draw_ctx, ctx.viewport_rect())
             .is_some_and(|rect| covers_point(rect, pos))
             || super::super::child_overlay_hit(ctx, self.instance, pos)
     }
@@ -134,7 +134,7 @@ impl PopupManager {
         occluders: &[Occluder],
         closed: &mut Vec<(PopupInstanceId, PopupCloseReason)>,
     ) -> Option<PopupInstanceId> {
-        let screen_rect = ctx.screen_rect();
+        let screen_rect = ctx.viewport_rect();
         let mut focus_to: Option<(PopupInstanceId, u64)> = None;
         for &i in open_indices {
             let popup = &self.popups[i];

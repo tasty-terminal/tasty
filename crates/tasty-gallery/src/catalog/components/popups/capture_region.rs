@@ -163,7 +163,7 @@ fn sample(ui: &mut egui::Ui, theme: &Theme, preview: Preview) {
             painter.rect_filled(picture, 0., inks.light.with_alpha(FLAT_MID_ALPHA).to_egui());
         }
         Preview::Checker => {
-            let id = egui::Id::new("capture-checker");
+            let id = egui::Id::unique("capture-checker");
             let handle = ui
                 .ctx()
                 .data_mut(|d| d.get_temp::<egui::TextureHandle>(id))
@@ -171,10 +171,7 @@ fn sample(ui: &mut egui::Ui, theme: &Theme, preview: Preview) {
                     let (a, b) = (inks.dark.to_egui(), inks.light.to_egui());
                     let texture = ui.ctx().load_texture(
                         "capture-checker",
-                        egui::ColorImage {
-                            size: [2, 2],
-                            pixels: vec![a, b, b, a],
-                        },
+                        egui::ColorImage::new([2, 2], vec![a, b, b, a]),
                         egui::TextureOptions::NEAREST_REPEAT,
                     );
                     ui.ctx().data_mut(|d| d.insert_temp(id, texture.clone()));

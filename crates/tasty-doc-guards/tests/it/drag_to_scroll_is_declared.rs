@@ -1,4 +1,7 @@
-//! 스크롤 빌더에 drag_to_scroll 설정이 명시됐는지 검사한다. true·false 값은 판정하지 않는다.
+//! 스크롤 빌더에 끌기 스크롤 설정이 명시됐는지 검사한다. 값(Never·OnTouch·Always)은 판정하지 않는다.
+//! ScrollArea는 `.scroll_source(..)`에 `tasty_egui_theme::NO_DRAG_SCROLL`, `ScrollSource { drag: .. }`,
+//! `ScrollSource::NONE` 중 하나로, TableBuilder는
+//! `.drag_to_scroll(..)`로 적는다.
 //! 데스크톱의 텍스트·행 선택과 파일 드래그가 패닝과 충돌하지 않도록 기본 정책은 끄는 것이다.
 //! 정책은 docs/design/systems/theme.md의 UI 디자인 규칙을 따른다.
 //! ScrollArea·TableBuilder와 스크롤 설정 메서드를 호출한 Window를 대상으로 한다.
@@ -38,6 +41,14 @@ const WINDOW_SCROLL_ON: &[&str] = &[".scroll(", ".scroll2(", ".hscroll(", ".vscr
 
 /// `Window` 빌더 체인의 종결자.
 const WINDOW_ENDS: &[&str] = &[".show(", ".open("];
+
+/// 끌기 스크롤을 어떻게 할지 적은 표기. `ScrollSource::ALL`처럼 기본값을 그대로 받는 표기는 세지 않는다.
+const DECLARES_DRAG: &[&str] = &[
+    "drag_to_scroll(",
+    "drag: ",
+    "NO_DRAG_SCROLL",
+    "ScrollSource::NONE",
+];
 
 fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -85,7 +96,7 @@ fn violations(
         {
             continue;
         }
-        if !block.contains("drag_to_scroll") {
+        if !DECLARES_DRAG.iter().any(|d| block.contains(*d)) {
             out.push((i + 1, (*ctor).to_string()));
         }
     }
@@ -118,15 +129,12 @@ fn collect_shipping_sources() -> Vec<ShippingSource> {
 }
 
 fn report(kind: &str, hits: &[(PathBuf, usize, String)]) -> String {
-    let mut s = format!(
-        "{kind}에서 drag_to_scroll 설정이 없는 위치 {}:\n",
-        hits.len()
-    );
+    let mut s = format!("{kind}에서 끌기 스크롤 설정이 없는 위치 {}:\n", hits.len());
     for (rel, line, ctor) in hits {
         s.push_str(&format!("  {}:{line}  {ctor}\n", rel.display()));
     }
     s.push_str(
-        "\n해당 빌더에 .drag_to_scroll(false)를 명시한다. 패닝을 유지할 이유가 있으면 true를 명시한다. 이 검사는 값이 아닌 설정의 존재만 확인한다. 정책: docs/design/systems/theme.md의 UI 디자인 규칙.\n",
+        "\nScrollArea에는 .scroll_source(tasty_egui_theme::NO_DRAG_SCROLL), TableBuilder에는 .drag_to_scroll(DragScroll::Never)를 명시한다. 패닝을 유지할 이유가 있으면 Always를 명시한다. 이 검사는 값이 아닌 설정의 존재만 확인한다. 정책: docs/design/systems/theme.md의 UI 디자인 규칙.\n",
     );
     s
 }
@@ -197,16 +205,31 @@ fn a_bare_scroll_area_is_a_violation_and_declaring_it_is_not() {
     );
 
     let off = "fn f(ui: &mut Ui) {\n    egui::ScrollArea::vertical()\n        \
-               .drag_to_scroll(false)\n        .show(ui, |_| {});\n}\n";
+               .scroll_source(ScrollSource { drag: DragScroll::Never, ..D })\n        .show(ui, |_| {});\n}\n";
     assert!(
         probe(off, SCROLL_AREA_CTORS, SCROLL_AREA_ENDS, None).is_empty(),
         "끈 자리가 위반으로 잡혔다"
     );
 
-    let on = off.replace("drag_to_scroll(false)", "drag_to_scroll(true)");
+    let shared = "fn f(ui: &mut Ui) {\n    egui::ScrollArea::vertical()\n        \
+                  .scroll_source(tasty_egui_theme::NO_DRAG_SCROLL)\n        .show(ui, |_| {});\n}\n";
+    assert!(
+        probe(shared, SCROLL_AREA_CTORS, SCROLL_AREA_ENDS, None).is_empty(),
+        "공용 상수로 끈 자리가 위반으로 잡혔다"
+    );
+
+    let on = off.replace("DragScroll::Never", "DragScroll::Always");
     assert!(
         probe(&on, SCROLL_AREA_CTORS, SCROLL_AREA_ENDS, None).is_empty(),
-        "명시한 true 가 위반으로 잡혔다 — 이 가드는 값을 보지 않는다"
+        "명시한 Always 가 위반으로 잡혔다 — 이 가드는 값을 보지 않는다"
+    );
+
+    let all = "fn f(ui: &mut Ui) {\n    egui::ScrollArea::vertical()\n        \
+               .scroll_source(ScrollSource::ALL)\n        .show(ui, |_| {});\n}\n";
+    assert_eq!(
+        probe(all, SCROLL_AREA_CTORS, SCROLL_AREA_ENDS, None),
+        vec![2],
+        "끌기를 적지 않은 표기를 통과시켰다"
     );
 }
 
@@ -245,7 +268,7 @@ fn the_table_builder_axis_is_actually_wired() {
         vec![2]
     );
 
-    let off = bare.replace(".striped(true)", ".drag_to_scroll(false)");
+    let off = bare.replace(".striped(true)", ".drag_to_scroll(DragScroll::Never)");
     assert!(
         probe(&off, &["TableBuilder::new("], TABLE_ENDS, None).is_empty(),
         "끈 TableBuilder 가 위반으로 잡혔다"
@@ -313,11 +336,11 @@ fn the_documented_blind_spots_are_measured_not_guessed() {
         vec![2],
         "변수에 담은 빌더의 범위 판정이 달라졌다. 검사 한계 설명을 함께 확인한다."
     );
-    let var_ok = var.replace(".max_height(10.0)", ".drag_to_scroll(false)");
+    let var_ok = var.replace(".max_height(10.0)", ".scroll_source(ScrollSource::NONE)");
     assert!(probe(&var_ok, SCROLL_AREA_CTORS, SCROLL_AREA_ENDS, None).is_empty());
 
     let truncated = "fn f(ui: &mut Ui) {\n    let mut sa = egui::ScrollArea::vertical();\n    \
-                     other.show(ui);\n    sa = sa.drag_to_scroll(false);\n    \
+                     other.show(ui);\n    sa = sa.scroll_source(ScrollSource::NONE);\n    \
                      sa.show(ui, |_| {});\n}\n";
     assert_eq!(
         probe(truncated, SCROLL_AREA_CTORS, SCROLL_AREA_ENDS, None),
@@ -331,7 +354,7 @@ fn the_documented_blind_spots_are_measured_not_guessed() {
         "별칭을 검출하도록 범위가 달라졌다. 한계 설명을 갱신한다."
     );
 
-    let wrapper = "fn my_scroll() -> egui::ScrollArea {\n    egui::ScrollArea::vertical().drag_to_scroll(false)\n}\n\
+    let wrapper = "fn my_scroll() -> egui::ScrollArea {\n    egui::ScrollArea::vertical().scroll_source(ScrollSource::NONE)\n}\n\
                    fn f(ui: &mut Ui) {\n    my_scroll().show(ui, |_| {});\n}\n";
     assert!(
         probe(wrapper, SCROLL_AREA_CTORS, SCROLL_AREA_ENDS, None).is_empty(),

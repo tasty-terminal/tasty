@@ -127,7 +127,7 @@ fn field_row(ui: &mut egui::Ui, theme: &Theme, f: &Field, lang: Option<&str>) {
                     let ink = theme.explorer_props_value_fg().to_egui();
                     let mut job = egui::text::LayoutJob::simple(f.value.clone(), font, ink, text_w);
                     job.wrap.break_anywhere = !f.time;
-                    let galley = ui.fonts(|fonts| fonts.layout_job(job));
+                    let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
                     // 첫 줄을 줄 높이 가운데에 두고, 줄을 바꾼 값은 글자 줄 높이만큼만 늘린다.
                     let first_h = galley.rows.first().map_or(line_h, |r| r.height());
                     let text_h = (galley.rect.height() + line_h - first_h).max(line_h);
@@ -301,7 +301,7 @@ pub(in super::super) fn props_card_full(
                         theme.text_primary().to_egui(),
                     );
                     job.wrap = egui::text::TextWrapping::truncate_at_width(name_w);
-                    let galley = ui.fonts(|f| f.layout_job(job));
+                    let galley = ui.fonts_mut(|f| f.layout_job(job));
                     let y = name_rect.center().y - galley.rect.height() / 2.0;
                     ui.painter().galley(
                         egui::pos2(name_rect.left(), y),

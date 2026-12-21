@@ -492,7 +492,7 @@ fn paint_ws_description(
             ..Default::default()
         },
     );
-    let galley = ui.fonts(|f| f.layout_job(job));
+    let galley = ui.fonts_mut(|f| f.layout_job(job));
     let top = card.bottom() - description_line_h(theme) * 2.0;
     ui.painter_at(card)
         .galley(egui::pos2(name_x, top), galley, egui::Color32::PLACEHOLDER);

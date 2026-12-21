@@ -39,36 +39,40 @@ fn draw(ctx: &egui::Context, theme: &Theme, addr: &mut AddrState) {
     let bar_frame = egui::Frame::new()
         .fill(theme.bg_sidebar().to_egui())
         .inner_margin(egui::Margin::symmetric(theme.spacing_sm.value() as i8, 0));
-    egui::TopBottomPanel::top("md_addr_bar")
-        .exact_height(40.0)
-        .frame(bar_frame)
-        .resizable(false)
-        .show_separator_line(false)
-        .show(ctx, |ui| {
-            let entries: Vec<&str> = addr.recent.iter().map(String::as_str).collect();
-            ui.horizontal_centered(|ui| {
-                let outcome = PathField::new("md_addr")
-                    .placeholder("Path to markdown file")
-                    .empty_label("No recent files")
-                    .width(ui.available_width())
-                    .show(
-                        ui,
-                        theme,
-                        &mut addr.buffer,
-                        &mut addr.editing,
-                        &mut addr.active,
-                        &entries,
-                        FILE_PATH,
+    ctx.root_ui(|root_ui| {
+        egui::Panel::top("md_addr_bar")
+            .exact_size(40.0)
+            .frame(bar_frame)
+            .resizable(false)
+            .show_separator_line(false)
+            .show(root_ui, |ui| {
+                let entries: Vec<&str> = addr.recent.iter().map(String::as_str).collect();
+                ui.horizontal_centered(|ui| {
+                    let outcome = PathField::new("md_addr")
+                        .placeholder("Path to markdown file")
+                        .empty_label("No recent files")
+                        .width(ui.available_width())
+                        .show(
+                            ui,
+                            theme,
+                            &mut addr.buffer,
+                            &mut addr.editing,
+                            &mut addr.active,
+                            &entries,
+                            FILE_PATH,
+                        );
+                    assert_eq!(
+                        outcome,
+                        PathFieldOutcome::None,
+                        "이 시나리오엔 확정/원복이 없어야 한다"
                     );
-                assert_eq!(
-                    outcome,
-                    PathFieldOutcome::None,
-                    "이 시나리오엔 확정/원복이 없어야 한다"
-                );
-            });
-        });
-    egui::CentralPanel::default().show(ctx, |ui| {
-        ui.label("body");
+                });
+            })
+    });
+    ctx.root_ui(|root_ui| {
+        egui::CentralPanel::default().show(root_ui, |ui| {
+            ui.label("body");
+        })
     });
 }
 
@@ -106,7 +110,9 @@ fn paint(ctx: &egui::Context, theme: &Theme, addr: &mut AddrState, input: RawInp
         addr.buffer = FILE_PATH.to_string();
     }
     let prev_editing = addr.editing;
-    let _out = ctx.run(input, |c| draw(c, theme, addr));
+    ctx.run_pass(input, |c| draw(c, theme, addr))
+        .textures_delta
+        .clear();
 
     if addr.editing && !prev_editing {
         addr.entry_transitions += 1;
@@ -118,7 +124,9 @@ fn paint(ctx: &egui::Context, theme: &Theme, addr: &mut AddrState, input: RawInp
             "E:/notes/todo.md".into(),
         ];
         addr.buffer.clear();
-        let _out = ctx.run(raw(false, vec![]), |c| draw(c, theme, addr));
+        ctx.run_pass(raw(false, vec![]), |c| draw(c, theme, addr))
+            .textures_delta
+            .clear();
     }
 }
 
@@ -127,23 +135,29 @@ fn paint(ctx: &egui::Context, theme: &Theme, addr: &mut AddrState, input: RawInp
 #[test]
 fn editing_survives_unfocused_rerun() {
     let theme = tasty_themes::mocha_fallback();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut addr = AddrState::new();
 
     // hover 이동 프레임 — 아직 비편집.
-    let _out = ctx.run(raw(true, vec![ptr_move(FX, FY)]), |c| {
+    ctx.run_pass(raw(true, vec![ptr_move(FX, FY)]), |c| {
         draw(c, &theme, &mut addr)
-    });
+    })
+    .textures_delta
+    .clear();
     assert!(!addr.editing, "클릭 전엔 편집모드가 아니다");
 
     // 클릭 press → 편집 진입.
-    let _out = ctx.run(raw(true, vec![ptr_btn(FX, FY, true)]), |c| {
+    ctx.run_pass(raw(true, vec![ptr_btn(FX, FY, true)]), |c| {
         draw(c, &theme, &mut addr)
-    });
+    })
+    .textures_delta
+    .clear();
     assert!(addr.editing, "클릭 press 프레임에 편집모드 진입");
 
     // 창 포커스가 없는 빈 재그리기에서도 위젯의 편집 상태는 유지돼야 한다.
-    let _out = ctx.run(raw(false, vec![]), |c| draw(c, &theme, &mut addr));
+    ctx.run_pass(raw(false, vec![]), |c| draw(c, &theme, &mut addr))
+        .textures_delta
+        .clear();
     assert!(
         addr.editing,
         "focused=false 재-run 프레임에서 editing 이 떨어지면 진동 루프가 재점화된다"
@@ -154,7 +168,7 @@ fn editing_survives_unfocused_rerun() {
 #[test]
 fn entry_repaint_does_not_reignite_flicker_loop() {
     let theme = tasty_themes::mocha_fallback();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut addr = AddrState::new();
 
     // idle hover 2 프레임.
@@ -219,7 +233,7 @@ fn entry_repaint_does_not_reignite_flicker_loop() {
 #[test]
 fn input_outer_rect_unaffected_by_leading_icon() {
     let theme = tasty_themes::mocha_fallback();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
 
     let dot_icon = |ui: &mut egui::Ui, rect: egui::Rect, c: egui::Color32| {
         ui.painter().circle_filled(rect.center(), 4.0, c);
@@ -230,21 +244,25 @@ fn input_outer_rect_unaffected_by_leading_icon() {
     let mut rect_with_icon = Rect::NOTHING;
     let mut rect_without_icon = Rect::NOTHING;
 
-    let _out = ctx.run(raw(true, vec![]), |c| {
-        egui::CentralPanel::default().show(c, |ui| {
-            let resp =
-                Input::new()
-                    .icon(&dot_icon)
-                    .width(200.0)
-                    .show(ui, &theme, &mut buf_with_icon);
-            rect_with_icon = resp.rect;
+    ctx.run_pass(raw(true, vec![]), |c| {
+        c.root_ui(|root_ui| {
+            egui::CentralPanel::default().show(root_ui, |ui| {
+                let resp =
+                    Input::new()
+                        .icon(&dot_icon)
+                        .width(200.0)
+                        .show(ui, &theme, &mut buf_with_icon);
+                rect_with_icon = resp.rect;
 
-            let resp = Input::new()
-                .width(200.0)
-                .show(ui, &theme, &mut buf_without_icon);
-            rect_without_icon = resp.rect;
+                let resp = Input::new()
+                    .width(200.0)
+                    .show(ui, &theme, &mut buf_without_icon);
+                rect_without_icon = resp.rect;
+            })
         });
-    });
+    })
+    .textures_delta
+    .clear();
 
     assert_eq!(
         rect_with_icon.width(),

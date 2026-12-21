@@ -289,7 +289,7 @@ fn action_bar(ui: &mut egui::Ui, theme: &Theme, spec: BarSpec) {
 /// 본체처럼 초기 포커스를 처음 그리는 패스에 한 번만 요청한다. 매 패스 요청하면 Tab으로 옮긴 포커스를 되가져와
 /// 한 패스에 링이 둘 생긴다.
 fn first_request(ui: &egui::Ui) -> bool {
-    let id = ui.id().with("plugin_add_focus_cancel_requested");
+    let id = ui.scope_id().with("plugin_add_focus_cancel_requested");
     let first = ui.ctx().data(|d| d.get_temp::<bool>(id)).is_none();
     ui.ctx().data_mut(|d| d.insert_temp(id, true));
     first

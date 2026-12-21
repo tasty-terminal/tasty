@@ -84,7 +84,7 @@ fn drawn_on(
     layout: Option<&crate::adapters::ui::LayoutContext>,
     screen: Vec2,
 ) -> Vec<u64> {
-    let ctx = Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let _measured = frame_on(&ctx, state, engine, mgr, layout, screen);
     let _painted = frame_on(&ctx, state, engine, mgr, layout, screen);
     placed(state)
@@ -104,15 +104,19 @@ fn frame_on(
         screen_rect: Some(Rect::from_min_size(Pos2::ZERO, screen)),
         ..Default::default()
     };
-    ctx.run(input, |ctx| {
-        crate::plugin_bridge::popup_render::draw_plugin_popups(
-            ctx,
-            state,
-            engine,
-            Some(crate::app::plugins::plugin_display::PluginDisplay::new(mgr)),
-            layout,
-        );
-    })
+    {
+        let mut output = ctx.run_pass(input, |ctx| {
+            crate::plugin_bridge::popup_render::draw_plugin_popups(
+                ctx,
+                state,
+                engine,
+                Some(crate::app::plugins::plugin_display::PluginDisplay::new(mgr)),
+                layout,
+            );
+        });
+        output.textures_delta.clear();
+        output
+    }
 }
 
 fn placed(state: &MainViewState) -> Vec<u64> {

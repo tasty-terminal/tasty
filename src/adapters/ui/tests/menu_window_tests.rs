@@ -20,7 +20,7 @@ fn the_first_tab_after_opening_moves_the_mark_once_and_the_menu_keeps_the_keys()
             for drawn in 0..3 {
                 for focus in [None, Some(BEHIND[0]), Some(BEHIND[1])] {
                     let mut w = Window::new(&TOOLS);
-                    let focus = focus.map(Id::new);
+                    let focus = focus.map(Id::unique);
                     if let Some(id) = focus {
                         w.ctx.memory_mut(|m| m.request_focus(id));
                         w.passes(2);
@@ -108,7 +108,7 @@ fn an_open_menu_leaves_the_focus_where_it_was_in_every_pass() {
         for rerun in [false, true] {
             for focus in [None, Some(BEHIND[0]), Some(BEHIND[1]), Some(AFTER)] {
                 let mut w = Window::new(&TOOLS);
-                let focus = focus.map(Id::new);
+                let focus = focus.map(Id::unique);
                 if let Some(id) = focus {
                     w.ctx.memory_mut(|m| m.request_focus(id));
                     w.passes(2);
@@ -266,7 +266,7 @@ fn window_for(next: Next, dir: &std::path::Path) -> Window {
     match next {
         Next::Button => {
             w.select_file(FILES[1]);
-            w.ctx.memory_mut(|m| m.request_focus(Id::new(BEHIND[0])));
+            w.ctx.memory_mut(|m| m.request_focus(Id::unique(BEHIND[0])));
         }
         Next::Files => {}
         Next::Find => {
@@ -866,7 +866,7 @@ fn tab_goes_around_the_window_while_the_more_menu_is_open() {
                     break seen;
                 }
                 seen.push((w.focused_rect(), focused_more_row(&w)));
-                outside.retain(|name| w.focused() != Some(Id::new(*name)));
+                outside.retain(|name| w.focused() != Some(Id::unique(*name)));
             };
             assert!(outside.is_empty(), "{step:?} skips {outside:?}");
             seen

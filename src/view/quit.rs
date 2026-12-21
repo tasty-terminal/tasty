@@ -61,7 +61,8 @@ impl View for QuitView {
     }
 
     fn render(&mut self) {
-        if !self.base.state.dirty {
+        // 표면이 다음 시도를 기다리면 이른 redraw는 그리지 않고 dirty를 남긴다(그 시각에 깨운다).
+        if !self.base.state.dirty || !self.base.ready_to_draw() {
             return;
         }
         self.base.begin_frame();
@@ -73,49 +74,53 @@ impl View for QuitView {
         let th = crate::theme::theme();
 
         let full_output = self.base.gpu.run_egui(raw_input, |ctx| {
-            egui::TopBottomPanel::bottom("quit_buttons")
-                .exact_height(th.item_height_interactive.value() + th.spacing_md.value() * 2.0)
-                .show(ctx, |ui| {
-                    vspace(ui, th.spacing_md);
-                    let available_width = ui.available_width() - 32.0;
-                    let button_width = available_width / 2.0 - 4.0;
-                    ui.horizontal(|ui| {
-                        hspace(ui, th.spacing_lg);
-                        if ui
-                            .add_sized(
-                                [button_width, th.item_height_interactive.value()],
-                                egui::Button::new(t("quit_modal.quit_button")),
-                            )
-                            .clicked()
-                        {
-                            *pending = ViewAction::CloseWithEvent(AppEvent::Shutdown);
-                        }
-                        hspace(ui, th.spacing_sm);
-                        if ui
-                            .add_sized(
-                                [button_width, th.item_height_interactive.value()],
-                                egui::Button::new(t("quit_modal.minimize_button")),
-                            )
-                            .clicked()
-                        {
-                            *pending = ViewAction::CloseWithEvent(AppEvent::Minimize);
-                        }
-                    });
-                });
+            ctx.root_ui(|root_ui| {
+                egui::Panel::bottom("quit_buttons")
+                    .exact_size(th.item_height_interactive.value() + th.spacing_md.value() * 2.0)
+                    .show(root_ui, |ui| {
+                        vspace(ui, th.spacing_md);
+                        let available_width = ui.available_width() - 32.0;
+                        let button_width = available_width / 2.0 - 4.0;
+                        ui.horizontal(|ui| {
+                            hspace(ui, th.spacing_lg);
+                            if ui
+                                .add_sized(
+                                    [button_width, th.item_height_interactive.value()],
+                                    egui::Button::new(t("quit_modal.quit_button")),
+                                )
+                                .clicked()
+                            {
+                                *pending = ViewAction::CloseWithEvent(AppEvent::Shutdown);
+                            }
+                            hspace(ui, th.spacing_sm);
+                            if ui
+                                .add_sized(
+                                    [button_width, th.item_height_interactive.value()],
+                                    egui::Button::new(t("quit_modal.minimize_button")),
+                                )
+                                .clicked()
+                            {
+                                *pending = ViewAction::CloseWithEvent(AppEvent::Minimize);
+                            }
+                        });
+                    })
+            });
 
-            egui::CentralPanel::default().show(ctx, |ui| {
-                ui.vertical_centered(|ui| {
-                    vspace(ui, th.spacing_xl);
-                    ui.heading(t("quit_modal.title"));
-                    vspace(ui, th.spacing_md);
-                    ui.label(t("quit_modal.message"));
-                    vspace(ui, th.spacing_sm);
-                    ui.label(
-                        egui::RichText::new(t("quit_modal.settings_hint"))
-                            .small()
-                            .weak(),
-                    );
-                });
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    ui.vertical_centered(|ui| {
+                        vspace(ui, th.spacing_xl);
+                        ui.heading(t("quit_modal.title"));
+                        vspace(ui, th.spacing_md);
+                        ui.label(t("quit_modal.message"));
+                        vspace(ui, th.spacing_sm);
+                        ui.label(
+                            egui::RichText::new(t("quit_modal.settings_hint"))
+                                .small()
+                                .weak(),
+                        );
+                    });
+                })
             });
 
             toasts.draw(

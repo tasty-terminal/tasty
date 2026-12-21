@@ -29,7 +29,7 @@ fn palette_scene() -> (
             true,
         )
         .expect("명령 팔레트");
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     {
         let engine = session.borrow_mut();
         layer_frame(&ctx, &mut state, &engine.read(), Vec::new());

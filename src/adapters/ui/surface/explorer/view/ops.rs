@@ -461,7 +461,7 @@ fn queue(
         op_queue_popover(
             ui,
             theme,
-            ui.id().with("explorer_ops_queue_height"),
+            ui.scope_id().with("explorer_ops_queue_height"),
             egui::pos2(
                 cell.right() - theme.spacing_sm.value(),
                 status_top - theme.spacing_xs.value(),
@@ -495,7 +495,7 @@ fn in_cell_area<R>(
     salt: &str,
     add: impl FnOnce(&mut egui::Ui) -> R,
 ) -> R {
-    egui::Area::new(ui.id().with(salt))
+    egui::Area::new(ui.scope_id().with(salt))
         .order(egui::Order::Foreground)
         .fixed_pos(cell.min)
         .constrain_to(cell)
@@ -789,7 +789,7 @@ fn draw_cards(
     let mut bottom = status_top - sm;
     let mut picks = Vec::new();
     for (index, text) in texts.iter().enumerate().rev() {
-        let id = ui.id().with(("explorer_ops_card", cards[index].id));
+        let id = ui.scope_id().with(("explorer_ops_card", cards[index].id));
         let h = ui.ctx().data(|d| d.get_temp::<f32>(id)).unwrap_or(0.0);
         let min = egui::pos2(cell.right() - sm - width, bottom - h);
         let mut child = ui.new_child(egui::UiBuilder::new().id_salt(id).max_rect(

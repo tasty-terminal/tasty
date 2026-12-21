@@ -24,7 +24,7 @@ const SHORT: &str = "Path copied";
 /// 돌려준다.
 fn filled_rects(theme: &Theme, fill: impl Fn(&Theme) -> egui::Color32) -> Vec<Rect> {
     let fill = fill(theme);
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let scope_rect = Rect::from_min_size(Pos2::ZERO, vec2(1280.0, 800.0));
     let scopes = [ToastScopeView {
         scope_rect,
@@ -49,7 +49,7 @@ fn filled_rects(theme: &Theme, fill: impl Fn(&Theme) -> egui::Color32) -> Vec<Re
     let mut shapes = Vec::new();
     // 첫 프레임은 폰트 준비 전이라 두 번 돌린다.
     for _ in 0..2 {
-        let out = ctx.run(
+        let mut out = ctx.run_pass(
             RawInput {
                 screen_rect: Some(scope_rect),
                 ..Default::default()
@@ -57,7 +57,7 @@ fn filled_rects(theme: &Theme, fill: impl Fn(&Theme) -> egui::Color32) -> Vec<Re
             |ctx| {
                 let painter = ctx.layer_painter(egui::LayerId::new(
                     egui::Order::Tooltip,
-                    egui::Id::new("toast_stack_width"),
+                    egui::Id::unique("toast_stack_width"),
                 ));
                 draw_toast_scopes(
                     &painter,
@@ -68,6 +68,7 @@ fn filled_rects(theme: &Theme, fill: impl Fn(&Theme) -> egui::Color32) -> Vec<Re
                 );
             },
         );
+        out.textures_delta.clear();
         shapes = out.shapes;
     }
     let mut rects: Vec<Rect> = shapes
@@ -144,7 +145,7 @@ fn hint() -> Vec<String> {
 
 /// 한 장을 그려 카드 배경과 키캡 상자(kbd-bg 채움)를 돌려준다.
 fn draw(theme: &Theme, message: &str, hint: Vec<String>) -> (Rect, Vec<Rect>) {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let scope_rect = Rect::from_min_size(Pos2::ZERO, vec2(1280.0, 800.0));
     let scopes = [ToastScopeView {
         scope_rect,
@@ -160,7 +161,7 @@ fn draw(theme: &Theme, message: &str, hint: Vec<String>) -> (Rect, Vec<Rect>) {
     let mut shapes = Vec::new();
     // 첫 프레임은 폰트 준비 전이라 두 번 돌린다.
     for _ in 0..2 {
-        let out = ctx.run(
+        let mut out = ctx.run_pass(
             RawInput {
                 screen_rect: Some(scope_rect),
                 ..Default::default()
@@ -168,7 +169,7 @@ fn draw(theme: &Theme, message: &str, hint: Vec<String>) -> (Rect, Vec<Rect>) {
             |ctx| {
                 let painter = ctx.layer_painter(egui::LayerId::new(
                     egui::Order::Tooltip,
-                    egui::Id::new("toast_hint"),
+                    egui::Id::unique("toast_hint"),
                 ));
                 draw_toast_scopes(
                     &painter,
@@ -179,6 +180,7 @@ fn draw(theme: &Theme, message: &str, hint: Vec<String>) -> (Rect, Vec<Rect>) {
                 );
             },
         );
+        out.textures_delta.clear();
         shapes = out.shapes;
     }
     let rects_of = |fill: egui::Color32| -> Vec<Rect> {
@@ -205,16 +207,18 @@ fn draw(theme: &Theme, message: &str, hint: Vec<String>) -> (Rect, Vec<Rect>) {
 }
 
 fn hint_width(theme: &Theme) -> f32 {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut w = 0.0;
     for _ in 0..2 {
-        drop(ctx.run(RawInput::default(), |ctx| {
+        ctx.run_pass(RawInput::default(), |ctx| {
             let keys: Vec<KbdKey<'_>> = ["Ctrl", "Shift", "C"]
                 .into_iter()
                 .map(KbdKey::Text)
                 .collect();
             w = kbd_parts_width(ctx, theme, &keys).value();
-        }));
+        })
+        .textures_delta
+        .clear();
     }
     w
 }
@@ -271,7 +275,7 @@ const SCOPE_H: f32 = 800.0;
 
 /// 짧은 카드 한 장을 그려 카드 배경 사각형을 돌려준다.
 fn bottom_card_rect(theme: &Theme, bottom: ToastStackBottom) -> Rect {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let scope_rect = Rect::from_min_size(Pos2::ZERO, vec2(1280.0, SCOPE_H));
     let scopes = [ToastScopeView {
         scope_rect,
@@ -287,7 +291,7 @@ fn bottom_card_rect(theme: &Theme, bottom: ToastStackBottom) -> Rect {
     let mut shapes = Vec::new();
     // 첫 프레임은 폰트 준비 전이라 두 번 돌린다.
     for _ in 0..2 {
-        let out = ctx.run(
+        let mut out = ctx.run_pass(
             RawInput {
                 screen_rect: Some(scope_rect),
                 ..Default::default()
@@ -295,7 +299,7 @@ fn bottom_card_rect(theme: &Theme, bottom: ToastStackBottom) -> Rect {
             |ctx| {
                 let painter = ctx.layer_painter(egui::LayerId::new(
                     egui::Order::Tooltip,
-                    egui::Id::new("toast_stack_bottom"),
+                    egui::Id::unique("toast_stack_bottom"),
                 ));
                 draw_toast_scopes(
                     &painter,
@@ -306,6 +310,7 @@ fn bottom_card_rect(theme: &Theme, bottom: ToastStackBottom) -> Rect {
                 );
             },
         );
+        out.textures_delta.clear();
         shapes = out.shapes;
     }
     let card_bg = tasty_ui_widgets::toast_card_colors(theme, ToastKind::Info, 1.0).bg;

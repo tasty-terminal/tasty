@@ -186,7 +186,7 @@ fn a_narrow_owner_expanded_over_the_window_still_gives_its_surface_scope() {
         surface_owners: Vec::new(),
         tab_content_rects: Vec::new(),
     };
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut draw = |state: &mut RequestContext| {
         let raw = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
@@ -196,7 +196,7 @@ fn a_narrow_owner_expanded_over_the_window_still_gives_its_surface_scope() {
             ..Default::default()
         };
         let engine = session.borrow_mut();
-        drop(ctx.run(raw, |ctx| {
+        ctx.run_pass(raw, |ctx| {
             sync_plugin_popup_scopes(state, mgr.popup_instances());
             crate::plugin_bridge::popup_render::draw_plugin_popups(
                 ctx,
@@ -207,7 +207,9 @@ fn a_narrow_owner_expanded_over_the_window_still_gives_its_surface_scope() {
                 )),
                 Some(&layout),
             );
-        }));
+        })
+        .textures_delta
+        .clear();
         state
             .popup_paint
             .plugin
@@ -284,7 +286,7 @@ fn opening_the_picker_from_an_expanded_parent_popup_opens_it_expanded() {
         surface_owners: Vec::new(),
         tab_content_rects: Vec::new(),
     };
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     // 제품 순서대로 host 팝업 층(실제 정의 본문과 닫기 훅)을 그린 뒤 plugin 팝업을 그린다. host 판정은 직전 패스
     // plugin 렌더가 적은 부모 표시를 읽는다.
     let draw = |state: &mut RequestContext,
@@ -299,7 +301,7 @@ fn opening_the_picker_from_an_expanded_parent_popup_opens_it_expanded() {
             ..Default::default()
         };
         let engine = session.borrow_mut();
-        drop(ctx.run(raw, |ctx| {
+        ctx.run_pass(raw, |ctx| {
             crate::adapters::ui::popup::frame::draw_popup_layer(
                 ctx,
                 state,
@@ -316,7 +318,9 @@ fn opening_the_picker_from_an_expanded_parent_popup_opens_it_expanded() {
                 )),
                 Some(&layout),
             );
-        }));
+        })
+        .textures_delta
+        .clear();
         state.close_input_pass(&ctx);
         state.press_snapshot = None;
     };
@@ -459,7 +463,7 @@ fn opening_the_picker_from_an_expanded_parent_popup_opens_it_expanded() {
             ..Default::default()
         };
         let engine = session.borrow_mut();
-        drop(ctx.run(raw, |ctx| {
+        ctx.run_pass(raw, |ctx| {
             sync_plugin_popup_scopes(state, mgr.popup_instances());
             crate::plugin_bridge::popup_render::draw_plugin_popups(
                 ctx,
@@ -487,7 +491,9 @@ fn opening_the_picker_from_an_expanded_parent_popup_opens_it_expanded() {
                 press.as_ref(),
             );
             state.popups = popups;
-        }));
+        })
+        .textures_delta
+        .clear();
         state.press_snapshot = None;
     };
     press_frame(&mut state, &mut session, button.center());
@@ -600,7 +606,7 @@ fn assert_hidden_child_round_trip(user_focused: bool) {
     };
     let request = data.requester.as_ref().unwrap().request_id;
     let dir = data.current_dir.clone();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     // 피커(640×480)가 surface 안쪽 경계에 들어가는 크기다.
     let rect = egui::Rect::from_min_size(egui::pos2(100.0, 60.0), egui::vec2(680.0, 560.0));
     let mut layout = LayoutContext {
@@ -622,9 +628,11 @@ fn assert_hidden_child_round_trip(user_focused: bool) {
             events,
             ..Default::default()
         };
-        drop(ctx.run(raw, |ctx| {
+        ctx.run_pass(raw, |ctx| {
             draw_popup_layer(ctx, state, &engine.read(), layout)
-        }));
+        })
+        .textures_delta
+        .clear();
     };
     draw(&mut state, &layout, vec![]);
     // Plugin 출처는 passive 다. 덮는 피커라 포커스 노드는 피커다. 사용자 누름은 passive 를 푼다.
@@ -798,8 +806,8 @@ fn escape_on_left_with_right_picker(press_escape: bool) {
         );
         assert!(state.pending_intents.is_empty(), "Esc 가 닫기 요청을 냈다");
     }
-    let ctx = egui::Context::default();
-    let escape = press_escape.then(|| egui::Event::Key {
+    let ctx = tasty_egui_theme::new_context();
+    let escape = press_escape.then_some(egui::Event::Key {
         key: egui::Key::Escape,
         physical_key: None,
         pressed: true,
@@ -815,9 +823,11 @@ fn escape_on_left_with_right_picker(press_escape: bool) {
             events,
             ..Default::default()
         };
-        drop(ctx.run(raw, |ctx| {
+        ctx.run_pass(raw, |ctx| {
             draw_popup_layer(ctx, &mut state, &engine.read(), &layout)
-        }));
+        })
+        .textures_delta
+        .clear();
     }
     for intent in state.take_pending_intents() {
         crate::intent::popup::handle(&mut state, &mut engine, &intent);
@@ -951,7 +961,7 @@ fn a_window_picker_takes_the_first_escape_before_an_open_notification_list() {
         surface_owners: Vec::new(),
         tab_content_rects: Vec::new(),
     };
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let layer_frame = |state: &mut RequestContext,
                        engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
                        events: Vec<egui::Event>| {
@@ -960,7 +970,9 @@ fn a_window_picker_takes_the_first_escape_before_an_open_notification_list() {
             events,
             ..Default::default()
         };
-        drop(ctx.run(raw, |ctx| draw_popup_layer(ctx, state, engine, &layout)));
+        ctx.run_pass(raw, |ctx| draw_popup_layer(ctx, state, engine, &layout))
+            .textures_delta
+            .clear();
     };
     layer_frame(&mut state, &engine.read(), Vec::new());
     state.normalize_focus(&engine.read());
@@ -1062,7 +1074,7 @@ fn a_window_save_picker_body_receives_the_letters_over_an_open_notification_list
         surface_owners: Vec::new(),
         tab_content_rects: Vec::new(),
     };
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut input = WindowInput::default();
     // 창의 egui 패스 하나(`GpuState::run_main_pass`).
     let pass = |state: &mut RequestContext,
@@ -1073,7 +1085,9 @@ fn a_window_save_picker_body_receives_the_letters_over_an_open_notification_list
             events: input.take_pass(state, &ctx),
             ..Default::default()
         };
-        drop(ctx.run(raw, |ctx| draw_popup_layer(ctx, state, engine, &layout)));
+        ctx.run_pass(raw, |ctx| draw_popup_layer(ctx, state, engine, &layout))
+            .textures_delta
+            .clear();
         state.close_input_pass(&ctx);
     };
     pass(&mut state, &engine.read(), &mut input);

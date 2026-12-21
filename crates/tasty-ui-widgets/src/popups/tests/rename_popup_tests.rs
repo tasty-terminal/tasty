@@ -99,7 +99,7 @@ fn run(
     buffer: &mut String,
     frames: Vec<Vec<egui::Event>>,
 ) -> Frame {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let width = (POPUP_W * theme.ui_zoom).round();
     let mut frame = Frame {
         content: egui::Rect::NOTHING,
@@ -114,15 +114,22 @@ fn run(
         };
         let mut content = egui::Rect::NOTHING;
         let mut action = RenamePopupAction::None;
-        frame.output = ctx.run(raw, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                let room = egui::Rect::from_min_size(ui.cursor().min, egui::vec2(width, 600.0));
-                let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(room));
-                let drawn = ui.scope(|ui| rename_popup(ui, theme, view, buffer));
-                content = drawn.response.rect;
-                action = drawn.inner;
+        frame.output = {
+            let mut output = ctx.run_pass(raw, |ctx| {
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| {
+                        let room =
+                            egui::Rect::from_min_size(ui.cursor().min, egui::vec2(width, 600.0));
+                        let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(room));
+                        let drawn = ui.scope(|ui| rename_popup(ui, theme, view, buffer));
+                        content = drawn.response.rect;
+                        action = drawn.inner;
+                    })
+                });
             });
-        });
+            output.textures_delta.clear();
+            output
+        };
         frame.content = content;
         frame.actions.push(action);
     }
@@ -424,7 +431,7 @@ fn without_autofocus_the_field_stays_unfocused() {
 #[test]
 fn a_rename_that_loses_the_keys_drops_its_input_focus_before_reading_text() {
     let theme = mocha(1.0);
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut buffers = ["alpha".to_owned(), "beta".to_owned()];
     // (A가 키를 가짐, B가 키를 가짐, 이벤트)
     let frames = [
@@ -437,20 +444,24 @@ fn a_rename_that_loses_the_keys_drops_its_input_focus_before_reading_text() {
             events,
             ..Default::default()
         };
-        drop(ctx.run(raw, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                for (i, owns) in [a, b].into_iter().enumerate() {
-                    ui.push_id(i, |ui| {
-                        let v = RenamePopupView {
-                            autofocus: owns,
-                            keys: owns,
-                            ..view(None, None)
-                        };
-                        rename_popup(ui, &theme, &v, &mut buffers[i]);
-                    });
-                }
+        ctx.run_pass(raw, |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    for (i, owns) in [a, b].into_iter().enumerate() {
+                        ui.push_id(i, |ui| {
+                            let v = RenamePopupView {
+                                autofocus: owns,
+                                keys: owns,
+                                ..view(None, None)
+                            };
+                            rename_popup(ui, &theme, &v, &mut buffers[i]);
+                        });
+                    }
+                })
             });
-        }));
+        })
+        .textures_delta
+        .clear();
     }
     assert_eq!(buffers[0], "alpha");
 }

@@ -45,13 +45,13 @@ pub(super) fn resize_bands(rect: egui::Rect, band: f32) -> [egui::Rect; 4] {
 }
 
 fn edge_band_id(popup_iid: PopupInstanceId, side: usize) -> egui::Id {
-    egui::Id::new("popup.resize_edge")
+    egui::Id::unique("popup.resize_edge")
         .with(popup_iid)
         .with(side)
 }
 
 pub(super) fn grip_id(popup_iid: PopupInstanceId) -> egui::Id {
-    egui::Id::new("popup.resize_grip").with(popup_iid)
+    egui::Id::unique("popup.resize_grip").with(popup_iid)
 }
 
 /// 지금 포인터 자리를 누르면 이 팝업의 크기 조절이 시작되는지. 누름을 시작할 때와 같은 기준이다: 손잡이가 드래그를

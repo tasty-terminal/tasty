@@ -68,7 +68,7 @@ pub fn paint_plugin_attention_row(
         let mut job = egui::text::LayoutJob::simple(text.to_owned(), font, color, text_w);
         job.wrap.max_rows = 1;
         job.wrap.break_anywhere = true;
-        painter.ctx().fonts(|f| f.layout_job(job))
+        painter.ctx().fonts_mut(|f| f.layout_job(job))
     };
     let name_color = if view.selected {
         on_active

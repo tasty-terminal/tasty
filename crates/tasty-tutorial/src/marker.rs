@@ -129,8 +129,9 @@ mod tests {
             ..Default::default()
         };
         // 새 Area의 첫 프레임은 크기만 재는 보이지 않는 패스라 두 번째 프레임을 본다.
-        drop(ctx.run(input(), frame));
-        let out = ctx.run(input(), frame);
+        ctx.run_pass(input(), frame).textures_delta.clear();
+        let mut out = ctx.run_pass(input(), frame);
+        out.textures_delta.clear();
         // Frame은 그림자와 배경을 Shape::Vec 하나로 묶어 내보낸다. 말풍선 배경은 Area 나타남 효과로
         // 색의 alpha가 프레임마다 달라 색 대신 배치 위치로 찾는다.
         fn has_rect(shape: &egui::Shape, hit: &dyn Fn(&egui::epaint::RectShape) -> bool) -> bool {
@@ -184,13 +185,14 @@ mod tests {
         let hole = egui::Rect::from_min_size(egui::pos2(300.0, 200.0), egui::vec2(240.0, 120.0));
         for (name, theme) in marker_themes() {
             let ctx = egui::Context::default();
-            let out = ctx.run(
+            let mut out = ctx.run_pass(
                 egui::RawInput {
                     screen_rect: Some(screen),
                     ..Default::default()
                 },
                 |ctx| paint_spotlight(ctx, screen, hole, &theme),
             );
+            out.textures_delta.clear();
             let mut rects = Vec::new();
             out.shapes
                 .iter()

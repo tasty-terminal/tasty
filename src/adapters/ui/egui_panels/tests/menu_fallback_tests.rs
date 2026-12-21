@@ -57,9 +57,11 @@ fn frame(
 ) {
     let engine = session.borrow_mut();
     let read = engine.read();
-    drop(ctx.run(input(click), |ctx| {
+    ctx.run_pass(input(click), |ctx| {
         crate::adapters::ui::draw_egui_panels(ctx, state, &read, &pane_rects(pane), 1.0);
-    }));
+    })
+    .textures_delta
+    .clear();
 }
 
 /// `at` 을 우클릭한 프레임이 세운 메뉴 요청.
@@ -131,7 +133,7 @@ fn empty_area_cwd(menu: Option<PendingNativeMenu>, sid: u32) -> Option<std::path
 #[test]
 fn a_permission_denied_folder_opens_no_menu_where_other_states_open_the_empty_area_menu() {
     let (mut state, mut session, sid, root) = crate::state::tests::explorer_fixture(false);
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     frame(&ctx, &mut state, &mut session, sid, None);
 
     for load in [
@@ -159,7 +161,7 @@ fn a_permission_denied_folder_opens_no_menu_where_other_states_open_the_empty_ar
 #[test]
 fn the_fallback_alone_opens_the_empty_area_menu_unless_the_folder_is_permission_denied() {
     let (mut state, mut session, sid, root) = crate::state::tests::explorer_fixture(false);
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let infos = [super::EguiPanelInfo {
         pane_id: sid,
         surface_id: Some(sid),
@@ -173,9 +175,11 @@ fn the_fallback_alone_opens_the_empty_area_menu_unless_the_folder_is_permission_
     }];
     let fallback = |state: &mut RequestContext| {
         state.dialogs.pending_native_menu = None;
-        drop(ctx.run(input(Some(pos2(W / 2.0, H / 2.0))), |ctx| {
+        ctx.run_pass(input(Some(pos2(W / 2.0, H / 2.0))), |ctx| {
             super::emit_surface_menu_fallback(state, ctx, &infos);
-        }));
+        })
+        .textures_delta
+        .clear();
         state.dialogs.pending_native_menu.take()
     };
 
@@ -228,7 +232,7 @@ fn tree_rows_and_favorites_keep_their_menus_on_a_permission_denied_folder() {
             },
         )),
     );
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     frame(&ctx, &mut state, &mut session, sid, None);
     set_state(&mut state, sid, LoadState::NoPermission);
 
@@ -262,7 +266,7 @@ fn the_first_frame_on_a_permission_denied_inner_tab_opens_no_menu() {
         ],
         0,
     );
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     frame(&ctx, &mut state, &mut session, sid, None);
     set_state(&mut state, sid, LoadState::NoPermission);
 
@@ -287,7 +291,7 @@ fn the_first_frame_on_a_permission_denied_inner_tab_opens_no_menu() {
 fn a_mirror_folder_the_server_refused_opens_no_menu() {
     for refused in [false, true] {
         let (mut state, mut session, sid, root) = crate::state::tests::explorer_fixture(true);
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         frame(&ctx, &mut state, &mut session, sid, None);
         let request_id = state
             .take_pending_intents()
@@ -362,7 +366,7 @@ fn a_non_explorer_surface_falls_back_to_the_surface_menu() {
         },
     ]);
     let (mut state, mut session) = crate::state::tests::test_state_from_model(model);
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     frame(&ctx, &mut state, &mut session, id, None);
     let menu = right_click(&ctx, &mut state, &mut session, id);
     assert!(
@@ -375,7 +379,7 @@ fn a_non_explorer_surface_falls_back_to_the_surface_menu() {
 #[test]
 fn held_explorer_preview_paints_without_exposing_input_or_context_menus() {
     let (mut state, mut session, sid, root) = crate::state::tests::explorer_fixture(false);
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let grant = session
         .live
         .occupancy

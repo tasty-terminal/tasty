@@ -93,7 +93,7 @@ pub fn notification_panel(
     );
     if rows.is_empty() {
         egui::ScrollArea::vertical()
-            .drag_to_scroll(false)
+            .scroll_source(tasty_egui_theme::NO_DRAG_SCROLL)
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 ui.centered_and_justified(|ui| {
@@ -131,11 +131,11 @@ pub fn notification_panel(
         .collect();
     let mut scroll = egui::ScrollArea::vertical()
         .auto_shrink([false, false])
-        .drag_to_scroll(false);
+        .scroll_source(tasty_egui_theme::NO_DRAG_SCROLL);
     // A fullscreen close clears its ScrollArea state; do not resurrect its old anchor.
-    let scroll_id = ui.make_persistent_id(egui::Id::new("scroll_area"));
+    let scroll_id = ui.make_persistent_id(egui::IdSalt::new("scroll_area"));
     let was_scrolled = egui::containers::scroll_area::State::load(ui.ctx(), scroll_id)
-        .is_some_and(|s| s.offset.y > 0.0);
+        .is_some_and(|s| s.unclamped_offset().y > 0.0);
     // Coalescing keeps the ID but can grow a row above the viewport.
     if was_scrolled
         && heights != state.previous_layout
@@ -171,10 +171,13 @@ pub fn notification_panel(
     });
     let mut y = LogicalPx(0.0);
     state.anchor = None;
-    if output.state.offset.y > 0.0 {
+    if output.state.unclamped_offset().y > 0.0 {
         for (id, height) in &heights {
-            if y.value() + height.value() > output.state.offset.y {
-                state.anchor = Some((*id, LogicalPx(output.state.offset.y - y.value())));
+            if y.value() + height.value() > output.state.unclamped_offset().y {
+                state.anchor = Some((
+                    *id,
+                    LogicalPx(output.state.unclamped_offset().y - y.value()),
+                ));
                 break;
             }
             y += *height;

@@ -266,7 +266,7 @@ fn a_restore_notice_holding_keys_releases_the_webview() {
     let (mut state, mut session) = defs_scene();
     notice(&mut state);
     crate::adapters::ui::notices::restore_notice::move_inside_focus(
-        &egui::Context::default(),
+        &tasty_egui_theme::new_context(),
         &mut state.popups,
         1,
     );

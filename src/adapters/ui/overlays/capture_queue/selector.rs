@@ -53,7 +53,7 @@ impl Selector {
         let scale = (room.width() / size.x).min(room.height() / size.y);
         let frame = egui::Rect::from_center_size(room.center(), size * scale);
         egui::Image::new(tex).paint_at(ui, frame);
-        let hit = ui.interact(frame, ui.id().with("region"), egui::Sense::drag());
+        let hit = ui.interact(frame, ui.scope_id().with("region"), egui::Sense::drag());
         if self.saving || viewing {
             return;
         }
@@ -124,7 +124,7 @@ pub(crate) fn draw(
         .panel
         .unwrap_or(room.min + egui::vec2(th.capq_pad().value(), th.capq_pad().value()));
     let mut close = false;
-    let shown = egui::Area::new(egui::Id::new(ID))
+    let shown = egui::Area::new(egui::Id::unique(ID))
         .order(egui::Order::Foreground)
         .movable(true)
         .constrain_to(room)

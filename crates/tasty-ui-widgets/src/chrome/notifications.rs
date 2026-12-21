@@ -193,7 +193,7 @@ fn paint_badges(
         ui.painter().galley(at, count, tone.ink(th));
         ui.interact(
             badge,
-            ui.id().with(("notification_badge", tone.index())),
+            ui.scope_id().with(("notification_badge", tone.index())),
             egui::Sense::hover(),
         )
         .on_hover_text(format!("{}: {n}", labels[tone.index()]));
@@ -221,5 +221,5 @@ fn text_job(
     for section in &mut job.sections {
         section.format.line_height = Some(size.value() * th.line_height_ui);
     }
-    ui.fonts(|fonts| fonts.layout_job(job))
+    ui.fonts_mut(|fonts| fonts.layout_job(job))
 }

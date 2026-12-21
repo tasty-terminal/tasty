@@ -297,7 +297,7 @@ thread_local! {
 fn live_file_row(ui: &mut egui::Ui, th: &Theme) {
     LIVE.with(|buf| {
         let buf = &mut *buf.borrow_mut();
-        let id = ui.id().with("live_file");
+        let id = ui.scope_id().with("live_file");
         let bad = |value: &str| {
             let lower = value.to_ascii_lowercase();
             !value.is_empty() && ![".ttf", ".otf", ".ttc"].iter().any(|e| lower.ends_with(e))

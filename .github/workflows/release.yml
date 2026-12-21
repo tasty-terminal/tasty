@@ -49,7 +49,7 @@ jobs:
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
-      # 릴리스 검사: 공식 플러그인 잠금의 사본 트리와 계약 행, 그 행과 포크 epaint 소스를 이 태그 커밋에서 대조한다.
+      # 릴리스 검사: 공식 플러그인 잠금의 epaint 트리와 계약 행, 그 행과 포크 epaint 소스를 이 태그 커밋에서 대조한다.
       # develop 검사는 잠금과 행을 대조하지 않으므로 여기서 실패하면 draft를 만들지 않는다.
       # 기준: docs/dev-guide/plugin-packaging.md#계약-호환-가드
       - name: Verify the official plugin lock against the epaint contract row

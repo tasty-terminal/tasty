@@ -245,16 +245,17 @@ mod tests {
 
     /// 상태 하나를 칠하고 (칠한 배경들, 반환한 글리프 색)을 돌려준다.
     fn paint(theme: &Theme, state: IconButtonState) -> (Vec<egui::Color32>, egui::Color32) {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut glyph = None;
-        let output = ctx.run(egui::RawInput::default(), |ctx| {
+        let mut output = ctx.run_pass(egui::RawInput::default(), |ctx| {
             let painter = ctx.layer_painter(egui::LayerId::new(
                 egui::Order::Foreground,
-                egui::Id::new("icon_button_state_test"),
+                egui::Id::unique("icon_button_state_test"),
             ));
             let rect = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(24.0, 24.0));
             glyph = Some(paint_icon_button_state(&painter, theme, rect, state));
         });
+        output.textures_delta.clear();
         let fills = output
             .shapes
             .iter()

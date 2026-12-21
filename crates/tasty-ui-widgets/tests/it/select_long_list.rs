@@ -31,7 +31,7 @@ struct Window {
 impl Window {
     fn new() -> Self {
         Self {
-            ctx: egui::Context::default(),
+            ctx: tasty_egui_theme::new_context(),
             th: theme(),
             ids: None,
             options: (1..=COUNT)
@@ -54,7 +54,7 @@ impl Window {
             popup,
         } = self;
         let refs: Vec<&str> = options.iter().map(String::as_str).collect();
-        drop(ctx.run(
+        ctx.run_pass(
             RawInput {
                 screen_rect: Some(SCREEN),
                 focused: true,
@@ -62,23 +62,27 @@ impl Window {
                 ..Default::default()
             },
             |c| {
-                egui::CentralPanel::default().show(c, |ui| {
-                    *popup = ui.make_persistent_id(("tasty_select", "t"));
-                    if let Some(ids) = ids {
-                        let opts: Vec<_> = ids
-                            .iter()
-                            .zip(&refs)
-                            .map(|(id, label)| tasty_ui_widgets::SelectOption { id, label })
-                            .collect();
-                        tasty_ui_widgets::select_by_id(
-                            ui, th, "t", selected, &opts, 200.0, *enabled,
-                        );
-                    } else {
-                        select(ui, th, "t", selected, &refs, 200.0, *enabled);
-                    }
+                c.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| {
+                        *popup = ui.make_persistent_id(("tasty_select", "t"));
+                        if let Some(ids) = ids {
+                            let opts: Vec<_> = ids
+                                .iter()
+                                .zip(&refs)
+                                .map(|(id, label)| tasty_ui_widgets::SelectOption { id, label })
+                                .collect();
+                            tasty_ui_widgets::select_by_id(
+                                ui, th, "t", selected, &opts, 200.0, *enabled,
+                            );
+                        } else {
+                            select(ui, th, "t", selected, &refs, 200.0, *enabled);
+                        }
+                    })
                 });
             },
-        ));
+        )
+        .textures_delta
+        .clear();
     }
 
     fn click(&mut self, at: Pos2) {
@@ -105,11 +109,9 @@ impl Window {
 
     /// 열린 목록 영역.
     fn list(&self) -> Option<Rect> {
-        self.ctx.memory(|m| {
-            m.is_popup_open(self.popup)
-                .then(|| m.area_rect(self.popup))
-                .flatten()
-        })
+        egui::Popup::is_id_open(&self.ctx, self.popup)
+            .then(|| self.ctx.memory(|m| m.area_rect(self.popup)))
+            .flatten()
     }
 
     fn open(&mut self) -> Rect {
@@ -140,6 +142,8 @@ fn a_long_list_stays_inside_the_window_and_its_last_option_takes_a_press() {
             unit: egui::MouseWheelUnit::Point,
             delta: vec2(0.0, -100_000.0),
             modifiers: Modifiers::NONE,
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
         },
     ]);
     for _ in 0..30 {
@@ -295,7 +299,7 @@ struct Form {
 impl Form {
     fn new() -> Self {
         Self {
-            ctx: egui::Context::default(),
+            ctx: tasty_egui_theme::new_context(),
             th: theme(),
             options: (1..=COUNT).map(|n| format!("Option {n}")).collect(),
             selected: 0,
@@ -318,7 +322,7 @@ impl Form {
             trigger,
         } = self;
         let refs: Vec<&str> = options.iter().map(String::as_str).collect();
-        drop(ctx.run(
+        ctx.run_pass(
             RawInput {
                 screen_rect: Some(SCREEN),
                 focused: true,
@@ -326,16 +330,20 @@ impl Form {
                 ..Default::default()
             },
             |c| {
-                egui::CentralPanel::default().show(c, |ui| {
-                    *before = ui.button("before").id;
-                    *popup = ui.make_persistent_id(("tasty_select", "form"));
-                    let at = ui.cursor().min;
-                    *trigger = at + vec2(100.0, th.select_height().value() / 2.0);
-                    select(ui, th, "form", selected, &refs, 200.0, true);
-                    *after = ui.button("after").id;
+                c.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| {
+                        *before = ui.button("before").id;
+                        *popup = ui.make_persistent_id(("tasty_select", "form"));
+                        let at = ui.cursor().min;
+                        *trigger = at + vec2(100.0, th.select_height().value() / 2.0);
+                        select(ui, th, "form", selected, &refs, 200.0, true);
+                        *after = ui.button("after").id;
+                    })
                 });
             },
-        ));
+        )
+        .textures_delta
+        .clear();
     }
 
     fn key(&mut self, key: Key, shift: bool) {
@@ -371,7 +379,7 @@ impl Form {
     }
 
     fn open(&self) -> bool {
-        self.ctx.memory(|m| m.is_popup_open(self.popup))
+        egui::Popup::is_id_open(&self.ctx, self.popup)
     }
 
     fn list(&self) -> Rect {

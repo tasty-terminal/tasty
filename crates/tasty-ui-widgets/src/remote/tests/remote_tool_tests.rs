@@ -17,7 +17,7 @@ fn flatten(shape: &egui::Shape, out: &mut Vec<egui::Shape>) {
 
 /// `draw`를 두 번 그린 뒤(글꼴·글리프 텍스처가 자리 잡게) 경고 배지 채움 안에 칠해진 글리프의 tint를 모은다.
 fn badge_glyph_inks(th: &Theme, mut draw: impl FnMut(&mut egui::Ui)) -> Vec<egui::Color32> {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     // 글리프는 SVG 그림이다. 로더가 없으면 글리프가 칠해지지 않는다.
     egui_extras::install_image_loaders(&ctx);
     let mut shapes = Vec::new();
@@ -29,9 +29,10 @@ fn badge_glyph_inks(th: &Theme, mut draw: impl FnMut(&mut egui::Ui)) -> Vec<egui
             )),
             ..Default::default()
         };
-        let out = ctx.run(raw, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| draw(ui));
+        let mut out = ctx.run_pass(raw, |ctx| {
+            ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| draw(ui)));
         });
+        out.textures_delta.clear();
         shapes.clear();
         for clipped in out.shapes {
             flatten(&clipped.shape, &mut shapes);
@@ -156,7 +157,7 @@ fn the_ssh_header_and_empty_lines_read_remote_ssh_line_pad_top() {
 /// 내리는 높이, 머리 블록 위에서 글자 위까지)를 돌려준다. 뒤 둘은 같은 머리 블록(안쪽 여백 + 가로 줄 + 두 라벨)을
 /// 커서 위치를 재며 한 번 더 그려 얻는다.
 fn ssh_line_positions(th: &Theme) -> (f32, f32, f32, f32, f32) {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut shapes = Vec::new();
     let mut block = (0.0, 0.0);
     for _ in 0..2 {
@@ -167,41 +168,44 @@ fn ssh_line_positions(th: &Theme) -> (f32, f32, f32, f32, f32) {
             )),
             ..Default::default()
         };
-        let out = ctx.run(raw, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                let data = LocalSshSectionData {
-                    heading: "From ssh config",
-                    path: "~/.ssh/config",
-                    in_profiles_tag: "In profiles",
-                    add_label: "Add profile",
-                    empty_message: "No hosts found",
-                    hosts: &[],
-                };
-                draw_local_ssh_section(ui, th, &data);
-                let top = ui.cursor().top();
-                ssh_inset(ui, th, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = th.spacing_sm.value();
-                        selectable_label_tracked(
-                            ui,
-                            "REFERENCE",
-                            th.text_secondary(),
-                            th.font_size_caption,
-                            false,
-                            th.letter_spacing_caps(th.font_size_caption),
-                        );
-                        selectable_label(
-                            ui,
-                            "reference",
-                            th.text_muted(),
-                            th.font_size_caption,
-                            true,
-                        );
+        let mut out = ctx.run_pass(raw, |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    let data = LocalSshSectionData {
+                        heading: "From ssh config",
+                        path: "~/.ssh/config",
+                        in_profiles_tag: "In profiles",
+                        add_label: "Add profile",
+                        empty_message: "No hosts found",
+                        hosts: &[],
+                    };
+                    draw_local_ssh_section(ui, th, &data);
+                    let top = ui.cursor().top();
+                    ssh_inset(ui, th, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = th.spacing_sm.value();
+                            selectable_label_tracked(
+                                ui,
+                                "REFERENCE",
+                                th.text_secondary(),
+                                th.font_size_caption,
+                                false,
+                                th.letter_spacing_caps(th.font_size_caption),
+                            );
+                            selectable_label(
+                                ui,
+                                "reference",
+                                th.text_muted(),
+                                th.font_size_caption,
+                                true,
+                            );
+                        });
                     });
-                });
-                block = (top, ui.cursor().top());
+                    block = (top, ui.cursor().top());
+                })
             });
         });
+        out.textures_delta.clear();
         shapes.clear();
         for clipped in out.shapes {
             flatten(&clipped.shape, &mut shapes);
@@ -292,7 +296,7 @@ fn filter_shapes(th: &Theme) -> Vec<egui::Shape> {
 fn filter_shapes_with(th: &Theme, items: &[ProtocolFilterItem<'_>]) -> Vec<egui::Shape> {
     let labels = filter_labels();
     let mut draft = HashSet::new();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut shapes = Vec::new();
     for _ in 0..2 {
         let raw = egui::RawInput {
@@ -302,11 +306,14 @@ fn filter_shapes_with(th: &Theme, items: &[ProtocolFilterItem<'_>]) -> Vec<egui:
             )),
             ..Default::default()
         };
-        let out = ctx.run(raw, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                draw_protocol_filter_body(ui, th, items, &labels, &mut draft);
+        let mut out = ctx.run_pass(raw, |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    draw_protocol_filter_body(ui, th, items, &labels, &mut draft);
+                })
             });
         });
+        out.textures_delta.clear();
         shapes.clear();
         for clipped in out.shapes {
             flatten(&clipped.shape, &mut shapes);
@@ -399,7 +406,7 @@ fn the_filter_menu_rules_are_menu_separator_and_the_dot_stays_separator() {
 /// 그린 경고 배지의 테두리 색. 채움(accent-warning × tint-fill-alpha)으로 배지 상자를 찾고 같은 상자에 그린
 /// 테두리를 읽는다.
 fn painted_warn_badge_border(th: &Theme) -> egui::Color32 {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let raw = egui::RawInput {
         screen_rect: Some(egui::Rect::from_min_size(
             egui::Pos2::ZERO,
@@ -407,11 +414,14 @@ fn painted_warn_badge_border(th: &Theme) -> egui::Color32 {
         )),
         ..Default::default()
     };
-    let out = ctx.run(raw, |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| {
-            warn_badge(ui, th, "passkey missing", "hint");
+    let mut out = ctx.run_pass(raw, |ctx| {
+        ctx.root_ui(|root_ui| {
+            egui::CentralPanel::default().show(root_ui, |ui| {
+                warn_badge(ui, th, "passkey missing", "hint");
+            })
         });
     });
+    out.textures_delta.clear();
     let mut shapes = Vec::new();
     for clipped in out.shapes {
         flatten(&clipped.shape, &mut shapes);

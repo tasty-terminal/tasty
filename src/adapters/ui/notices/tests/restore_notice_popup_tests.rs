@@ -88,9 +88,13 @@ fn frame_output_in(
             modifiers: egui::Modifiers::NONE,
         }),
     }
-    ctx.run(raw, |ctx| {
-        crate::adapters::ui::draw_popups(ctx, state, engine, &[], work, 1.0);
-    })
+    {
+        let mut output = ctx.run_pass(raw, |ctx| {
+            crate::adapters::ui::draw_popups(ctx, state, engine, &[], work, 1.0);
+        });
+        output.textures_delta.clear();
+        output
+    }
 }
 
 fn notice_rects(state: &MainViewState) -> Vec<egui::Rect> {
@@ -109,7 +113,7 @@ fn restore_notices_are_window_multi_passive_noncovering_instances() {
     let (mut state, mut session) = test_state();
     let engine = session.borrow_mut();
     let read = engine.read();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     assert!(push(&mut state, entry(1, "/a")));
     assert!(
         !push(&mut state, entry(2, "/a")),
@@ -147,7 +151,7 @@ fn a_notice_cuts_its_hole_only_in_frames_that_paint_it() {
     let (mut state, mut session) = test_state();
     let engine = session.borrow_mut();
     let read = engine.read();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let holes = |state: &MainViewState| state.popups.quiet_popup_rects(&state.popup_paint, 1.0);
     for round in ["first", "reopened"] {
         push(&mut state, entry(1, "/a"));
@@ -195,7 +199,7 @@ fn the_hole_follows_the_card_painted_in_the_frame_that_rewraps_it() {
         let (mut state, mut session) = test_state();
         let engine = session.borrow_mut();
         let read = engine.read();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         for (id, path) in (1..).zip(paths) {
             let body = "a sentence that wraps when the column is narrow ".repeat(6);
             push(
@@ -224,7 +228,7 @@ fn the_hole_follows_the_card_painted_in_the_frame_that_rewraps_it() {
                 crate::state::pointer::webview_overlay::outlined_box(
                     *card,
                     crate::theme::theme().border_width,
-                    ctx.screen_rect(),
+                    ctx.viewport_rect(),
                     1.0,
                 )
             });
@@ -243,7 +247,7 @@ fn a_notice_returns_to_its_content_height_when_the_column_widens_again() {
         let (mut state, mut session) = test_state();
         let engine = session.borrow_mut();
         let read = engine.read();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         for (id, path) in (1..).zip(paths) {
             let body = "a sentence that wraps when the column is narrow ".repeat(6);
             push(
@@ -283,7 +287,7 @@ fn restore_notices_leave_the_webview_alone() {
     let (mut state, mut session) = test_state();
     let engine = session.borrow_mut();
     let read = engine.read();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     push(&mut state, entry(1, "/a"));
     push(&mut state, entry(3, "/b"));
     for _ in 0..3 {
@@ -331,7 +335,7 @@ fn a_quiet_popup_opened_by_the_user_still_leaves_the_webview_alone() {
     let (mut state, mut session) = test_state();
     let engine = session.borrow_mut();
     let read = engine.read();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     state
         .popups
         .open_request(
@@ -366,7 +370,7 @@ fn a_click_on_a_notice_does_not_activate_the_pane_below() {
     let (mut state, mut session) = test_state();
     let engine = session.borrow_mut();
     let read = engine.read();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     push(&mut state, entry(1, "/a"));
     for _ in 0..3 {
         frame(&ctx, &mut state, &read, Input::Idle);
@@ -388,7 +392,7 @@ fn outside_click_keeps_the_notice() {
     let (mut state, mut session) = test_state();
     let engine = session.borrow_mut();
     let read = engine.read();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     push(&mut state, entry(1, "/a"));
     for _ in 0..3 {
         frame(&ctx, &mut state, &read, Input::Idle);
@@ -409,7 +413,7 @@ fn typing_with_a_notice_shown_goes_to_the_focused_surface() {
     let (mut state, mut session) = test_state();
     let engine = session.borrow_mut();
     let read = engine.read();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     push(&mut state, entry(1, "/a"));
     push(&mut state, entry(2, "/b"));
     for _ in 0..3 {
@@ -446,9 +450,11 @@ fn frame_in(
         )),
         ..Default::default()
     };
-    drop(ctx.run(raw, |ctx| {
+    ctx.run_pass(raw, |ctx| {
         crate::adapters::ui::draw_popups(ctx, state, engine, &[], terminal, 1.0);
-    }));
+    })
+    .textures_delta
+    .clear();
 }
 
 /// Given 좁은 창, When 검색 막대를 처음 띄운 프레임, Then attach 대기 칩이 잇는 열의 위쪽은 그 프레임에 그린
@@ -458,7 +464,7 @@ fn the_chip_column_starts_below_a_search_bar_opened_this_frame() {
     let (mut state, mut session) = test_state();
     let engine = session.borrow_mut();
     let read = engine.read();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let narrow = PhysicalRect {
         width: tasty_model::PhysicalPx(520.0),
         height: tasty_model::PhysicalPx(400.0),
@@ -511,7 +517,7 @@ fn the_column_covers_a_notice_that_grew_this_frame() {
     let (mut state, mut session) = test_state();
     let engine = session.borrow_mut();
     let read = engine.read();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     push(&mut state, entry(1, "/a"));
     for _ in 0..3 {
         frame(&ctx, &mut state, &read, Input::Idle);

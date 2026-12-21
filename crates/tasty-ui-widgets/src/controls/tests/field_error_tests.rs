@@ -115,7 +115,7 @@ struct Rig {
 
 impl Rig {
     fn new(rejected: bool) -> Self {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         // 창과 같이 컨텍스트를 만들 때 등록한다.
         crate::drawing::held_press::watch_pointer_presses(&ctx);
         Self {
@@ -134,7 +134,7 @@ impl Rig {
     /// 본체 행과 같은 순서로 입력, 오류 줄, 아래 체크박스를 그린다.
     fn frame(&mut self, raw: egui::RawInput) {
         let th = tasty_themes::mocha_fallback();
-        let id = egui::Id::new("field");
+        let id = egui::Id::unique("field");
         let Self {
             ctx,
             value,
@@ -147,20 +147,23 @@ impl Rig {
             passes,
         } = self;
         *passes = 0;
-        let out = ctx.run(raw, |ctx| {
+        let mut out = ctx.run_pass(raw, |ctx| {
             *passes += 1;
             if *redraw_frame && *passes == 1 {
                 ctx.request_discard("test");
             }
-            egui::CentralPanel::default().show(ctx, |ui| {
-                let response = Input::new().id(id).show(ui, &th, value);
-                *state = field_error_state(ctx, id, response.has_focus(), *rejected);
-                if let Some(line) = state.line("the file is not a usable font") {
-                    paint_field_error_line(ui, &th, LogicalPx(0.0), line);
-                }
-                *check = checkbox(ui, &th, checked, "below", true, Ground::Panel).rect;
+            ctx.root_ui(|root| {
+                egui::CentralPanel::default().show(root, |ui| {
+                    let response = Input::new().id(id).show(ui, &th, value);
+                    *state = field_error_state(ctx, id, response.has_focus(), *rejected);
+                    if let Some(line) = state.line("the file is not a usable font") {
+                        paint_field_error_line(ui, &th, LogicalPx(0.0), line);
+                    }
+                    *check = checkbox(ui, &th, checked, "below", true, Ground::Panel).rect;
+                })
             });
         });
+        out.textures_delta.clear();
         *repaint_now = out
             .viewport_output
             .get(&egui::ViewportId::ROOT)
@@ -172,7 +175,7 @@ impl Rig {
         self.frame(input(vec![], true));
         self.frame(input(vec![], true));
         self.ctx
-            .memory_mut(|m| m.request_focus(egui::Id::new("field")));
+            .memory_mut(|m| m.request_focus(egui::Id::unique("field")));
         self.frame(input(vec![], true));
         self.frame(input(vec![], true));
     }
@@ -253,7 +256,7 @@ fn a_keyboard_exit_moves_the_box_on_the_same_frame() {
     rig.settle_and_focus();
     rig.rejected = false;
     rig.ctx
-        .memory_mut(|m| m.surrender_focus(egui::Id::new("field")));
+        .memory_mut(|m| m.surrender_focus(egui::Id::unique("field")));
     rig.frame(input(vec![], true));
     assert_eq!(rig.state, Clear);
 }
@@ -336,9 +339,12 @@ fn a_touch_that_ends_in_the_release_pass_still_lands() {
 
 /// 입력란이 없는 화면(다른 설정 탭)을 한 프레임 그린다. 오류 줄의 상태를 묻지 않는다.
 fn other_screen(rig: &Rig, events: Vec<egui::Event>) {
-    drop(rig.ctx.run(input(events, true), |ctx| {
-        egui::CentralPanel::default().show(ctx, |_| {});
-    }));
+    rig.ctx
+        .run_pass(input(events, true), |ctx| {
+            ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |_| {}));
+        })
+        .textures_delta
+        .clear();
 }
 
 /// 오류 줄이 없는 화면에서 뗌을 잃은 누름은, 줄이 있는 화면으로 돌아온 뒤 줄을 붙잡지 않는다. 줄을 한 번도 그리지 않은 채
@@ -380,7 +386,7 @@ fn a_new_press_on_a_screen_without_the_line_holds_the_box() {
     other_screen(&rig, button(at, true));
     rig.rejected = false;
     rig.ctx
-        .memory_mut(|m| m.surrender_focus(egui::Id::new("field")));
+        .memory_mut(|m| m.surrender_focus(egui::Id::unique("field")));
     rig.frame(input(vec![], true));
     assert_eq!(rig.state, Held);
 }

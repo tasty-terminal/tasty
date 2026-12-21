@@ -14,12 +14,12 @@ mod press_look_tests;
 #[cfg(test)]
 #[path = "egui_surface/tests/time_tests.rs"]
 mod time_tests;
-use input::build_raw_input;
 #[cfg(test)]
 use input::{
     EGUI_SMOOTH_WHEEL_LIMIT, SCROLL_SPLIT_MAX_PARTS, SCROLL_SPLIT_STEP, map_event,
     push_scroll_events, wheel_event,
 };
+use input::{build_raw_input, hold_modifiers, map_modifiers};
 
 use std::collections::BTreeMap;
 use std::hash::{Hash, Hasher};
@@ -49,19 +49,12 @@ use crate::host::HostHandle;
 use crate::shared_buffer::SharedBuffer;
 
 /// 한 패스의 복사 결과를 호스트 선택 복사와 같은 규칙으로 고른다. 마지막 CopyText 값
-/// (빈 문자열 포함)을 고르고, deprecated `copied_text` 가 비어 있지 않으면 그 값을 쓴다.
+/// (빈 문자열 포함)을 고른다.
 fn pick_copied_text(output: &egui::PlatformOutput) -> Option<String> {
-    let mut copied = output.commands.iter().rev().find_map(|c| match c {
+    output.commands.iter().rev().find_map(|c| match c {
         OutputCommand::CopyText(text) => Some(text.clone()),
         _ => None,
-    });
-    // reason: egui 0.31 still fills the deprecated field for older callers; the host reads it too.
-    #[allow(deprecated)]
-    let legacy = &output.copied_text;
-    if !legacy.is_empty() {
-        copied = Some(legacy.clone());
-    }
-    copied
+    })
 }
 
 /// egui 사각형을 좌상단 좌표와 너비·높이로 옮긴다.
@@ -101,8 +94,7 @@ struct EguiMeshCore {
     buffer: Option<SharedBuffer>,
     /// egui가 요청한 다음 렌더링 지연. 호스트에 갱신 요청을 보내는 데 쓴다.
     pending_self_repaint: Option<Duration>,
-    /// 직전 렌더의 복사 결과. 마지막 CopyText 값(빈 문자열 포함)이고, deprecated
-    /// `copied_text` 가 비어 있지 않으면 그 값이다([`pick_copied_text`]).
+    /// 직전 렌더의 복사 결과. 마지막 CopyText 값(빈 문자열 포함)이다([`pick_copied_text`]).
     /// paint·repaint_last 가 호스트에 알리며 소비하고, run_frame 만 쓰는 호출자는
     /// take_copied_text 로 꺼낸다.
     last_copied_text: Option<String>,
@@ -136,6 +128,7 @@ struct CachedContext {
 impl EguiMeshCore {
     fn new() -> Self {
         let ctx = Context::default();
+        tasty_ui_widgets::keep_egui_defaults(&ctx);
         // 배율은 호스트 설정을 따르므로 egui의 별도 키보드 줌을 끈다.
         ctx.options_mut(|opts| {
             opts.zoom_with_keyboard = false;
@@ -192,7 +185,11 @@ impl EguiMeshCore {
         // 시각은 편집 요청으로 패스를 나누기 전에 한 번 정한다. 나뉜 패스는 같은 시각을 쓴다.
         raw.time = Some(self.clock.frame_time(raw_input.time));
         let passes = if edit::edit_requests(raw_input).next().is_none() {
-            vec![edit::Pass { raw, edit: None }]
+            vec![edit::Pass {
+                raw,
+                modifiers: map_modifiers(&raw_input.modifiers),
+                edit: None,
+            }]
         } else {
             raw.events.clear();
             edit::split_passes(raw, raw_input)
@@ -213,7 +210,12 @@ impl EguiMeshCore {
         };
         let mut raw = build_raw_input(width_px, height_px, ppp, &wire);
         raw.time = Some(self.clock.frame_time(wire.time));
-        self.render(vec![edit::Pass { raw, edit: None }], false, run_ui)
+        let pass = edit::Pass {
+            raw,
+            modifiers: Modifiers::NONE,
+            edit: None,
+        };
+        self.render(vec![pass], false, run_ui)
     }
 
     /// 직전 set_context 의 theme 스냅샷. plugin 의 재-paint closure 가 캐시된 theme 으로
@@ -264,11 +266,12 @@ impl EguiMeshCore {
         let mut textures_delta = TexturesDelta::default();
         let mut copied_text = None;
         let mut last = None;
-        for pass in passes {
+        for mut pass in passes {
+            hold_modifiers(&self.ctx, &mut pass.raw, pass.modifiers);
             if let Some((edit_id, request)) = &pass.edit {
                 edit::begin(&self.ctx, *edit_id, request);
             }
-            let mut full = self.ctx.run(pass.raw, &mut run_ui);
+            let mut full = self.ctx.run_pass(pass.raw, &mut run_ui);
             let copied = pick_copied_text(&full.platform_output);
             match &pass.edit {
                 Some((edit_id, request)) => {
@@ -301,20 +304,19 @@ impl EguiMeshCore {
         // delta 는 위에서 누적 상태에 먼저 반영했다 — full 재구성은 항상 최신 상태 기준.
         let naturally_full = self.covers_texture_state(&textures_delta);
         let (bytes, full_textures) = if need_full {
-            (
-                encode_paint(
-                    &primitives,
-                    &self.full_texture_delta(),
-                    full.pixels_per_point,
-                ),
-                true,
-            )
+            let mut all = self.full_texture_delta();
+            let bytes = encode_paint(&primitives, &all, full.pixels_per_point);
+            all.clear();
+            (bytes, true)
         } else {
             (
                 encode_paint(&primitives, &textures_delta, full.pixels_per_point),
                 naturally_full,
             )
         };
+
+        // 바이트로 옮겨 실었으므로 비운다(비우지 않고 버리면 egui가 debug 빌드에서 패닉한다).
+        textures_delta.clear();
 
         let hash = hash_bytes(&bytes);
         if !need_full && self.last_hash == Some(hash) && self.last_sent_ime == self.last_ime_cursor
@@ -333,7 +335,11 @@ impl EguiMeshCore {
     /// full image(`pos == None`)로 담고 있는지(자연-full frame — 예: Context 생성 후 첫
     /// frame) 반환한다.
     fn accumulate_textures(&mut self, delta: &TexturesDelta) -> bool {
-        for (id, d) in &delta.set {
+        for (id, d) in delta
+            .set
+            .iter()
+            .flat_map(|(id, deltas)| deltas.iter().map(move |delta| (id, delta)))
+        {
             match d.pos {
                 None => {
                     self.tex_state.insert(*id, (d.image.clone(), d.options));
@@ -365,7 +371,12 @@ impl EguiMeshCore {
         need_full: bool,
         run_ui: impl FnMut(&Context),
     ) -> Option<MeshFrame> {
-        self.render(vec![edit::Pass { raw, edit: None }], need_full, run_ui)
+        let pass = edit::Pass {
+            raw,
+            modifiers: Modifiers::NONE,
+            edit: None,
+        };
+        self.render(vec![pass], need_full, run_ui)
     }
 
     /// `delta` 가 누적 상태의 모든 텍스처를 full image 로 담는지.
@@ -374,29 +385,24 @@ impl EguiMeshCore {
             delta
                 .set
                 .iter()
-                .any(|(sid, sd)| sid == id && sd.pos.is_none())
+                .any(|(sid, deltas)| sid == id && deltas.iter().any(|d| d.pos.is_none()))
         })
     }
 
     /// 누적 텍스처 상태 전체를 full image delta 로 재구성한다 (`need_full_textures` 응답).
     fn full_texture_delta(&self) -> TexturesDelta {
-        TexturesDelta {
-            set: self
-                .tex_state
-                .iter()
-                .map(|(id, (image, options))| {
-                    (
-                        *id,
-                        ImageDelta {
-                            image: image.clone(),
-                            options: *options,
-                            pos: None,
-                        },
-                    )
-                })
-                .collect(),
-            free: Vec::new(),
+        let mut delta = TexturesDelta::default();
+        for (id, (image, options)) in &self.tex_state {
+            delta.push(
+                *id,
+                ImageDelta {
+                    image: image.clone(),
+                    options: *options,
+                    pos: None,
+                },
+            );
         }
+        delta
     }
 
     /// 송신 확정된 frame 의 시퀀스를 발급한다(1부터 단조 증가). commit 성공 후에만
@@ -1227,20 +1233,6 @@ fn patch_image(base: &mut ImageData, patch: &ImageData, [x, y]: [usize; 2]) {
                 base.pixels[dst..dst + pw].copy_from_slice(&patch.pixels[src..src + pw]);
             }
         }
-        (ImageData::Font(base), ImageData::Font(patch)) => {
-            let [pw, ph] = patch.size;
-            let [bw, bh] = base.size;
-            if x + pw > bw || y + ph > bh {
-                tracing::warn!("egui-mesh: font patch out of bounds; dropping");
-                return;
-            }
-            for row in 0..ph {
-                let dst = (y + row) * bw + x;
-                let src = row * pw;
-                base.pixels[dst..dst + pw].copy_from_slice(&patch.pixels[src..src + pw]);
-            }
-        }
-        _ => tracing::warn!("egui-mesh: texture patch kind mismatch; dropping"),
     }
 }
 
@@ -1404,10 +1396,12 @@ mod tests {
             let theme = tasty_themes::mocha_fallback();
             let activations = std::cell::Cell::new(0);
             let mut draw = |ctx: &egui::Context| {
-                egui::CentralPanel::default().show(ctx, |ui| {
-                    let button = tasty_ui_widgets::Button::new("Apply").show(ui, &theme);
-                    button.request_focus();
-                    activations.set(activations.get() + usize::from(button.clicked()));
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| {
+                        let button = tasty_ui_widgets::Button::new("Apply").show(ui, &theme);
+                        button.request_focus();
+                        activations.set(activations.get() + usize::from(button.clicked()));
+                    })
                 });
             };
             surface.run_frame(&params, &mut draw);
@@ -1444,14 +1438,16 @@ mod tests {
         let params = ctx_params(400, 300, 2.0);
         let bytes = surface
             .run_frame(&params, |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
-                    ui.heading("Tasty egui-mesh");
-                    ui.label("A1-S4 plugin SDK helper");
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| {
+                        ui.heading("Tasty egui-mesh");
+                        ui.label("A1-S4 plugin SDK helper");
+                    })
                 });
             })
             .expect("first frame is always a change");
 
-        let decoded = decode_paint(&bytes).expect("decode encoded mesh");
+        let mut decoded = decode_paint(&bytes).expect("decode encoded mesh");
         // ppp 가 native_pixels_per_point 로 전달돼 출력 ppp 와 정합해야 한다.
         assert_eq!(decoded.pixels_per_point, 2.0);
         let mesh_count = decoded
@@ -1464,6 +1460,7 @@ mod tests {
             !decoded.textures_delta.set.is_empty(),
             "first frame should carry the font atlas"
         );
+        decoded.textures_delta.clear();
     }
 
     /// 정적 화면: 같은 입력+UI 를 반복하면 egui 가 안정화(폰트 atlas 업로드·레이아웃
@@ -1473,8 +1470,10 @@ mod tests {
         let mut surface = EguiMeshSurface::new(1);
         let params = ctx_params(320, 200, 1.0);
         let draw = |ctx: &Context| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                ui.label("static");
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    ui.label("static");
+                })
             });
         };
         // 첫 frame 은 항상 변화로 송신된다.
@@ -1503,8 +1502,10 @@ mod tests {
         assert!(
             surface
                 .run_frame(&params, |ctx| {
-                    egui::CentralPanel::default().show(ctx, |ui| {
-                        ui.label("before");
+                    ctx.root_ui(|root_ui| {
+                        egui::CentralPanel::default().show(root_ui, |ui| {
+                            ui.label("before");
+                        })
                     });
                 })
                 .is_some()
@@ -1512,8 +1513,10 @@ mod tests {
         assert!(
             surface
                 .run_frame(&params, |ctx| {
-                    egui::CentralPanel::default().show(ctx, |ui| {
-                        ui.label("after");
+                    ctx.root_ui(|root_ui| {
+                        egui::CentralPanel::default().show(root_ui, |ui| {
+                            ui.label("after");
+                        })
                     });
                 })
                 .is_some(),
@@ -1526,8 +1529,10 @@ mod tests {
     fn repaint_last_is_noop_before_first_context() {
         let mut surface = EguiMeshSurface::new(1);
         let out = surface.core.repaint_last(|ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                ui.label("no context yet");
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    ui.label("no context yet");
+                })
             });
         });
         assert!(out.is_none(), "no cached context → repaint is a no-op");
@@ -1540,8 +1545,10 @@ mod tests {
         let mut surface = EguiMeshSurface::new(1);
         let params = ctx_params(320, 200, 1.0);
         let draw_a = |ctx: &Context| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                ui.label("a");
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    ui.label("a");
+                })
             });
         };
         // 정적 화면으로 수렴시켜 폰트 atlas 업로드까지 안정화한다.
@@ -1556,8 +1563,10 @@ mod tests {
         );
         // out-of-band 로 내용이 바뀌면 입력 없이도 재-paint 가 프레임을 만든다.
         let changed = surface.core.repaint_last(|ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                ui.label("b");
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    ui.label("b");
+                })
             });
         });
         assert!(
@@ -1592,8 +1601,10 @@ mod tests {
         };
         surface.run_frame(&focused_params, |ctx| {
             assert!(ctx.input(|i| i.focused), "set_context frame is focused");
-            egui::CentralPanel::default().show(ctx, |ui| {
-                ui.label("a");
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    ui.label("a");
+                })
             });
         });
         // 재-paint 재-run 프레임에서도 i.focused 가 true 로 유지돼야 한다.
@@ -1604,8 +1615,10 @@ mod tests {
                 ctx.input(|i| i.focused),
                 "repaint must replay the last focused state, not default(false)"
             );
-            egui::CentralPanel::default().show(ctx, |ui| {
-                ui.label("b");
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    ui.label("b");
+                })
             });
         });
         assert!(checked, "repaint ran the ui closure");
@@ -1614,8 +1627,10 @@ mod tests {
         // 등의 기존 동작 불변.
         surface.run_frame(&ctx_params(320, 200, 1.0), |ctx| {
             assert!(!ctx.input(|i| i.focused));
-            egui::CentralPanel::default().show(ctx, |ui| {
-                ui.label("c");
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    ui.label("c");
+                })
             });
         });
         let _ = surface.core.repaint_last(|ctx| {
@@ -1623,8 +1638,10 @@ mod tests {
                 !ctx.input(|i| i.focused),
                 "unfocused last context replays unfocused"
             );
-            egui::CentralPanel::default().show(ctx, |ui| {
-                ui.label("d");
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    ui.label("d");
+                })
             });
         });
     }
@@ -1637,8 +1654,10 @@ mod tests {
         // theme 미동봉 params.
         let params = ctx_params(320, 200, 1.0);
         surface.run_frame(&params, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                ui.label("x");
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    ui.label("x");
+                })
             });
         });
         assert!(
@@ -1655,8 +1674,10 @@ mod tests {
         let params = ctx_params(320, 200, 1.0);
         let frame = surface
             .run_frame_inner(&params, |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
-                    ui.label("first");
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| {
+                        ui.label("first");
+                    })
                 });
             })
             .expect("first frame paints");
@@ -1677,8 +1698,10 @@ mod tests {
         let mut surface = EguiMeshSurface::new(1);
         let params = ctx_params(320, 200, 1.0);
         let draw = |ctx: &Context| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                ui.label("static");
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    ui.label("static");
+                })
             });
         };
         // 정적 수렴시켜 일반 재-run 은 None 이 되게 한다.
@@ -1696,7 +1719,7 @@ mod tests {
             .expect("need_full forces a send even when output is unchanged");
         assert!(frame.full_textures);
 
-        let decoded = decode_paint(&frame.bytes).expect("decode");
+        let mut decoded = decode_paint(&frame.bytes).expect("decode");
         assert_eq!(
             decoded.textures_delta.set.len(),
             surface.core.tex_state.len(),
@@ -1707,10 +1730,11 @@ mod tests {
                 .textures_delta
                 .set
                 .iter()
-                .all(|(_, d)| d.pos.is_none()),
+                .all(|(_, deltas)| deltas.iter().all(|d| d.pos.is_none())),
             "full frame textures are full images"
         );
         assert!(decoded.textures_delta.free.is_empty());
+        decoded.textures_delta.clear();
     }
 
     /// 누적층: full → patch 합성 → free 제거, 자연-full 판정.
@@ -1720,54 +1744,61 @@ mod tests {
         use egui::{Color32, epaint::textures::TexturesDelta};
 
         let mut core = EguiMeshCore::new();
+        // 쓰고 난 변경은 비운다. 비우지 않고 버리면 epaint가 debug 빌드에서 패닉한다.
+        fn accumulate(core: &mut EguiMeshCore, mut delta: TexturesDelta) -> bool {
+            let full = core.accumulate_textures(&delta);
+            delta.clear();
+            full
+        }
         let id = TextureId::User(7);
         let full = ImageDelta {
-            image: ImageData::Color(std::sync::Arc::new(ColorImage {
-                size: [2, 2],
-                pixels: vec![Color32::BLACK; 4],
-            })),
+            image: ImageData::Color(std::sync::Arc::new(ColorImage::new(
+                [2, 2],
+                vec![Color32::BLACK; 4],
+            ))),
             options: Default::default(),
             pos: None,
         };
-        let delta = TexturesDelta {
-            set: vec![(id, full)],
-            free: vec![],
+        let delta = {
+            let mut delta = TexturesDelta::default();
+            delta.push(id, full);
+            delta
         };
         assert!(
-            core.accumulate_textures(&delta),
+            accumulate(&mut core, delta),
             "all-full delta is naturally full"
         );
 
         // (1,1) 에 1x1 patch — 해당 픽셀만 바뀐다.
         let patch = ImageDelta {
-            image: ImageData::Color(std::sync::Arc::new(ColorImage {
-                size: [1, 1],
-                pixels: vec![Color32::WHITE],
-            })),
+            image: ImageData::Color(std::sync::Arc::new(ColorImage::new(
+                [1, 1],
+                vec![Color32::WHITE],
+            ))),
             options: Default::default(),
             pos: Some([1, 1]),
         };
-        let delta = TexturesDelta {
-            set: vec![(id, patch)],
-            free: vec![],
+        let delta = {
+            let mut delta = TexturesDelta::default();
+            delta.push(id, patch);
+            delta
         };
         assert!(
-            !core.accumulate_textures(&delta),
+            !accumulate(&mut core, delta),
             "patch-only delta is not full"
         );
         let (img, _) = core.tex_state.get(&id).expect("texture retained");
-        let ImageData::Color(img) = img else {
-            panic!("expected color image");
-        };
+        let ImageData::Color(img) = img;
         assert_eq!(img.pixels[3], Color32::WHITE, "patched pixel at (1,1)");
         assert_eq!(img.pixels[0], Color32::BLACK, "other pixels intact");
 
         // free → 누적 상태에서 제거, full 재구성에서 빠진다.
-        let delta = TexturesDelta {
-            set: vec![],
-            free: vec![id],
+        let delta = {
+            let mut delta = TexturesDelta::default();
+            delta.free(id);
+            delta
         };
-        core.accumulate_textures(&delta);
+        accumulate(&mut core, delta);
         assert!(core.tex_state.is_empty());
         assert!(core.full_texture_delta().set.is_empty());
     }
@@ -1838,8 +1869,6 @@ mod tests {
         );
         assert_eq!(raw.time, Some(1.5));
         assert!(raw.focused);
-        assert!(raw.modifiers.ctrl);
-
         // 매핑 불가 키 1개가 드롭돼 6개 중 5개만 남는다.
         assert_eq!(raw.events.len(), 5);
         assert!(matches!(raw.events[0], Event::PointerMoved(p) if p == Pos2::new(12.0, 34.0)));
@@ -1869,25 +1898,34 @@ mod tests {
         assert!(matches!(&raw.events[4], Event::Text(t) if t == "hi"));
     }
 
-    /// IME wire 4단계가 각각 대응하는 `egui::Event::Ime(ImeEvent::…)` 로 매핑된다.
+    /// IME wire 4단계가 egui가 쓰는 두 이벤트로 매핑된다. 켜짐은 넣을 것이 없고 꺼짐은 조합을 끝낸다.
     /// markdown 주소창의 라이브 preedit 표시가 이 매핑에 의존한다.
     #[test]
     fn ime_wire_maps_to_egui_ime_events() {
         let cases = [
-            (ImeWire::Enabled, ImeEvent::Enabled),
+            (ImeWire::Enabled, None),
             (
                 ImeWire::Preedit { text: "ㅎ".into() },
-                ImeEvent::Preedit("ㅎ".into()),
+                Some(ImeEvent::Preedit {
+                    text: "ㅎ".into(),
+                    active_range_chars: None,
+                }),
             ),
             (
                 ImeWire::Commit { text: "한".into() },
-                ImeEvent::Commit("한".into()),
+                Some(ImeEvent::Commit("한".into())),
             ),
-            (ImeWire::Disabled, ImeEvent::Disabled),
+            (
+                ImeWire::Disabled,
+                Some(ImeEvent::Preedit {
+                    text: String::new(),
+                    active_range_chars: None,
+                }),
+            ),
         ];
         for (wire, expected) in cases {
             let mapped = map_event(&RawInputEventWire::Ime { event: wire });
-            assert_eq!(mapped, Some(Event::Ime(expected)));
+            assert_eq!(mapped, expected.map(Event::Ime));
         }
     }
 
@@ -1897,12 +1935,14 @@ mod tests {
         let mut surface = EguiMeshSurface::new(1);
         let mut params = ctx_params(320, 100, 1.0);
         params.raw_input.focused = true;
-        let id = egui::Id::new("caret_test");
+        let id = egui::Id::unique("caret_test");
         let mut buf = "text".to_string();
         let mut draw = |ctx: &Context| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                ui.memory_mut(|m| m.request_focus(id));
-                ui.add(egui::TextEdit::singleline(&mut buf).id(id));
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    ui.memory_mut(|m| m.request_focus(id));
+                    ui.add(egui::TextEdit::singleline(&mut buf).id(id));
+                })
             });
         };
         // 첫 몇 프레임은 egui 자체 안정화 요청이 섞일 수 있어 수렴 여부만 본다.
@@ -1919,8 +1959,10 @@ mod tests {
         let mut surface = EguiMeshSurface::new(1);
         let params = ctx_params(320, 200, 1.0);
         let draw_static = |ctx: &Context| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                ui.label("static");
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    ui.label("static");
+                })
             });
         };
 
@@ -1990,12 +2032,14 @@ mod tests {
 
     /// 스크롤 가능한 데모 UI — 내용이 넘쳐야 `ScrollArea` 가 델타를 소비한다.
     fn draw_scroll_area(ctx: &Context) {
-        egui::CentralPanel::default().show(ctx, |ui| {
-            egui::ScrollArea::vertical().show(ui, |ui| {
-                for i in 0..80 {
-                    ui.label(format!("scrollable line {i}"));
-                }
-            });
+        ctx.root_ui(|root_ui| {
+            egui::CentralPanel::default().show(root_ui, |ui| {
+                egui::ScrollArea::vertical().show(ui, |ui| {
+                    for i in 0..80 {
+                        ui.label(format!("scrollable line {i}"));
+                    }
+                });
+            })
         });
     }
 
@@ -2068,15 +2112,17 @@ mod tests {
     /// hover 판정이 레이아웃에 좌우되지 않도록 `auto_shrink` 를 꺼 영역을 패널 전체로
     /// 편다(이 테스트가 보려는 것은 레이아웃이 아니라 **와이어 델타의 도착**이다).
     fn draw_scroll_area_measured(ctx: &Context, offset: &std::cell::Cell<f32>) {
-        egui::CentralPanel::default().show(ctx, |ui| {
-            let out = egui::ScrollArea::vertical()
-                .auto_shrink([false, false])
-                .show(ui, |ui| {
-                    for i in 0..80 {
-                        ui.label(format!("scrollable line {i}"));
-                    }
-                });
-            offset.set(out.state.offset.y);
+        ctx.root_ui(|root_ui| {
+            egui::CentralPanel::default().show(root_ui, |ui| {
+                let out = egui::ScrollArea::vertical()
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        for i in 0..80 {
+                            ui.label(format!("scrollable line {i}"));
+                        }
+                    });
+                offset.set(out.state.unclamped_offset().y);
+            })
         });
     }
 
@@ -2190,14 +2236,18 @@ mod tests {
             need_full_textures: false,
         };
         popup.run_frame(&params, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                ui.label("popup content");
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    ui.label("popup content");
+                })
             });
         });
         popup.run_frame(&params, |ctx| {
             ctx.request_repaint_after(std::time::Duration::from_millis(30));
-            egui::CentralPanel::default().show(ctx, |ui| {
-                ui.label("popup content");
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    ui.label("popup content");
+                })
             });
         });
         assert!(
@@ -2221,14 +2271,18 @@ mod tests {
             need_full_textures: false,
         };
         banner.run_frame(&params, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                ui.label("banner content");
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    ui.label("banner content");
+                })
             });
         });
         banner.run_frame(&params, |ctx| {
             ctx.request_repaint_after(std::time::Duration::from_millis(30));
-            egui::CentralPanel::default().show(ctx, |ui| {
-                ui.label("banner content");
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    ui.label("banner content");
+                })
             });
         });
         assert!(
@@ -2280,8 +2334,10 @@ mod tests {
             false,
             1.0,
         );
-        egui::CentralPanel::default().show(ctx, |ui| {
-            tasty_ui_widgets::plugin_banner_body(ui, &theme, CUT_BODY);
+        ctx.root_ui(|root_ui| {
+            egui::CentralPanel::default().show(root_ui, |ui| {
+                tasty_ui_widgets::plugin_banner_body(ui, &theme, CUT_BODY);
+            })
         });
     }
 
@@ -2354,8 +2410,10 @@ mod tests {
             need_full_textures: false,
         };
         let ui = |ctx: &Context| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                ui.label("banner content");
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    ui.label("banner content");
+                })
             });
         };
         // 출력이 안 바뀔 때까지(=정적 화면) 먼저 그린다 — egui 는 첫 frame 에 레이아웃
@@ -2425,22 +2483,24 @@ mod tests {
     #[test]
     fn copy_event_exposes_selected_text_edit_range() {
         let mut surface = EguiMeshSurface::new(1);
-        let id = egui::Id::new("copy_test");
+        let id = egui::Id::unique("copy_test");
         let mut buf = "hello world".to_string();
 
         // frame 1: TextEdit 에 포커스를 주고, 전체 텍스트를 선택한 상태를 저장한다
         // (실제 마우스 드래그 대신 `TextEditState` 를 직접 seed — egui 공식 문서의
         // "새 selection 만들기" 레시피와 동일한 방식).
         surface.run_frame(&ctx_params(400, 100, 1.0), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                ui.memory_mut(|m| m.request_focus(id));
-                let mut output = egui::TextEdit::singleline(&mut buf).id(id).show(ui);
-                let range = egui::text::CCursorRange::two(
-                    egui::text::CCursor::new(0),
-                    egui::text::CCursor::new(buf.chars().count()),
-                );
-                output.state.cursor.set_char_range(Some(range));
-                output.state.store(ui.ctx(), output.response.id);
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    ui.memory_mut(|m| m.request_focus(id));
+                    let mut output = egui::TextEdit::singleline(&mut buf).id(id).show(ui);
+                    let range = egui::text::CCursorRange::two(
+                        egui::text::CCursor::new(0),
+                        egui::text::CCursor::new(buf.chars().count()),
+                    );
+                    output.state.cursor.set_char_range(Some(range));
+                    output.state.store(ui.ctx(), output.response.id);
+                })
             });
         });
         assert_eq!(
@@ -2454,9 +2514,11 @@ mod tests {
         let mut copy_params = ctx_params(400, 100, 1.0);
         copy_params.raw_input.events = vec![RawInputEventWire::Copy];
         surface.run_frame(&copy_params, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                ui.memory_mut(|m| m.request_focus(id));
-                ui.add(egui::TextEdit::singleline(&mut buf).id(id));
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    ui.memory_mut(|m| m.request_focus(id));
+                    ui.add(egui::TextEdit::singleline(&mut buf).id(id));
+                })
             });
         });
 
@@ -2474,15 +2536,17 @@ mod tests {
         end: usize,
     ) {
         surface.run_frame(&ctx_params(400, 100, 1.0), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                ui.memory_mut(|m| m.request_focus(id));
-                let mut output = egui::TextEdit::singleline(buf).id(id).show(ui);
-                let range = egui::text::CCursorRange::two(
-                    egui::text::CCursor::new(start),
-                    egui::text::CCursor::new(end),
-                );
-                output.state.cursor.set_char_range(Some(range));
-                output.state.store(ui.ctx(), output.response.id);
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    ui.memory_mut(|m| m.request_focus(id));
+                    let mut output = egui::TextEdit::singleline(buf).id(id).show(ui);
+                    let range = egui::text::CCursorRange::two(
+                        egui::text::CCursor::new(start),
+                        egui::text::CCursor::new(end),
+                    );
+                    output.state.cursor.set_char_range(Some(range));
+                    output.state.store(ui.ctx(), output.response.id);
+                })
             });
         });
     }
@@ -2497,9 +2561,11 @@ mod tests {
         let mut params = ctx_params(400, 100, 1.0);
         params.raw_input.events = events;
         surface.run_frame(&params, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                ui.memory_mut(|m| m.request_focus(id));
-                ui.add(egui::TextEdit::singleline(buf).id(id));
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    ui.memory_mut(|m| m.request_focus(id));
+                    ui.add(egui::TextEdit::singleline(buf).id(id));
+                })
             });
         });
     }
@@ -2520,7 +2586,7 @@ mod tests {
     #[test]
     fn paste_text_event_inserts_into_the_focused_text_edit() {
         let mut surface = EguiMeshSurface::new(1);
-        let id = egui::Id::new("paste_text_test");
+        let id = egui::Id::unique("paste_text_test");
         let mut buf = String::new();
         seed_text_edit_selection(&mut surface, id, &mut buf, 0, 0);
         feed_text_edit(
@@ -2538,7 +2604,7 @@ mod tests {
     #[test]
     fn cut_event_removes_the_selection_and_copies_it() {
         let mut surface = EguiMeshSurface::new(1);
-        let id = egui::Id::new("cut_test");
+        let id = egui::Id::unique("cut_test");
         let mut buf = "hello world".to_string();
         seed_text_edit_selection(&mut surface, id, &mut buf, 0, 6);
         feed_text_edit(&mut surface, id, &mut buf, vec![RawInputEventWire::Cut]);
@@ -2608,15 +2674,17 @@ mod tests {
     /// 전체가 선택된 포커스 `TextEdit` 을 그리는 UI. 매 프레임 같은 선택을 다시 넣어 출력이 안정된다.
     fn selected_text_edit_ui(id: egui::Id, buf: &mut String) -> impl FnMut(&Context) + '_ {
         move |ctx: &Context| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                ui.memory_mut(|m| m.request_focus(id));
-                let mut output = egui::TextEdit::singleline(&mut *buf).id(id).show(ui);
-                let range = egui::text::CCursorRange::two(
-                    egui::text::CCursor::new(0),
-                    egui::text::CCursor::new(5),
-                );
-                output.state.cursor.set_char_range(Some(range));
-                output.state.store(ui.ctx(), output.response.id);
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    ui.memory_mut(|m| m.request_focus(id));
+                    let mut output = egui::TextEdit::singleline(&mut *buf).id(id).show(ui);
+                    let range = egui::text::CCursorRange::two(
+                        egui::text::CCursor::new(0),
+                        egui::text::CCursor::new(5),
+                    );
+                    output.state.cursor.set_char_range(Some(range));
+                    output.state.store(ui.ctx(), output.response.id);
+                })
             });
         }
     }
@@ -2628,7 +2696,7 @@ mod tests {
     fn surface_paint_reports_a_copy_even_when_the_frame_is_skipped() {
         let (host, host_side) = loopback_host();
         let mut surface = EguiMeshSurface::new(4);
-        let id = egui::Id::new("surface_copy_notify");
+        let id = egui::Id::unique("surface_copy_notify");
         let mut buf = "hello world".to_string();
         let mut params = ctx_params(400, 100, 1.0);
         params.surface_id = 4;
@@ -2671,7 +2739,7 @@ mod tests {
     fn paint_replies_to_an_edit_request_even_when_the_frame_is_skipped() {
         use tasty_plugin_protocol::{EditRequestWire, EditResultWire};
         let (host, host_side) = loopback_host();
-        let id = egui::Id::new("edit_reply_notify");
+        let id = egui::Id::unique("edit_reply_notify");
         let mut buf = "hello world".to_string();
         let request = |edit_id| RawInputEventWire::EditRequest {
             edit_id,
@@ -2751,7 +2819,7 @@ mod tests {
     fn popup_paint_reports_a_cut_once() {
         let (host, host_side) = loopback_host();
         let mut popup = EguiMeshPopup::new(9);
-        let id = egui::Id::new("popup_cut_notify");
+        let id = egui::Id::unique("popup_cut_notify");
         let mut buf = "hello world".to_string();
         let params = PopupSetContextParams {
             instance_id: 9,
@@ -2768,9 +2836,11 @@ mod tests {
         // Cut 은 화면을 바꾸므로 프레임 commit 을 시도한다. 시험 대역은 공유 버퍼 요청에
         // 답하지 않아 commit 이 실패하므로, 복사 결과 알림은 그 전에 나가야 한다.
         let sent = popup.paint(&host, &cut_params, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                ui.memory_mut(|m| m.request_focus(id));
-                ui.add(egui::TextEdit::singleline(&mut buf).id(id));
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    ui.memory_mut(|m| m.request_focus(id));
+                    ui.add(egui::TextEdit::singleline(&mut buf).id(id));
+                })
             });
         });
         assert!(
@@ -2795,8 +2865,10 @@ mod tests {
     fn repaint_last_reports_text_copied_by_ui_code() {
         let (host, host_side) = loopback_host();
         let label = |ctx: &Context| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                ui.label("static");
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    ui.label("static");
+                })
             });
         };
         let copy_and_label = |ctx: &Context| {
@@ -2857,14 +2929,18 @@ mod tests {
         let mut surface = EguiMeshSurface::new(1);
         let params = ctx_params(200, 50, 1.0);
         let label = |ctx: &Context| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                ui.label("static");
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    ui.label("static");
+                })
             });
         };
         let with_ime = |ctx: &Context| {
             label(ctx);
             ctx.output_mut(|o| {
                 o.ime = Some(egui::output::IMEOutput {
+                    purpose: Default::default(),
+                    should_interrupt_composition: false,
                     rect: Rect::from_min_size(Pos2::new(1.0, 2.0), vec2(30.0, 10.0)),
                     cursor_rect: Rect::from_min_size(Pos2::new(3.0, 2.0), vec2(1.0, 10.0)),
                 });
@@ -2911,7 +2987,7 @@ mod tests {
     fn popup_paint_reports_a_copy_even_when_the_frame_is_skipped() {
         let (host, host_side) = loopback_host();
         let mut popup = EguiMeshPopup::new(6);
-        let id = egui::Id::new("popup_copy_notify");
+        let id = egui::Id::unique("popup_copy_notify");
         let mut buf = "hello world".to_string();
         let params = PopupSetContextParams {
             instance_id: 6,
@@ -2951,23 +3027,5 @@ mod tests {
                 "hello".to_string()
             )]
         );
-    }
-
-    /// 비어 있지 않은 deprecated `copied_text` 는 CopyText 보다 우선하고, 비어 있으면
-    /// 마지막 CopyText 값을 쓴다(호스트 take_copied_text 와 같은 규칙).
-    #[test]
-    #[allow(deprecated)] // reason: 시험이 deprecated 필드의 우선 규칙을 직접 채운다.
-    fn a_non_empty_legacy_copied_text_wins_over_copy_commands() {
-        let mut output = egui::PlatformOutput {
-            commands: vec![
-                OutputCommand::CopyText("first".into()),
-                OutputCommand::CopyText("last".into()),
-            ],
-            copied_text: "legacy".into(),
-            ..Default::default()
-        };
-        assert_eq!(pick_copied_text(&output).as_deref(), Some("legacy"));
-        output.copied_text = String::new();
-        assert_eq!(pick_copied_text(&output).as_deref(), Some("last"));
     }
 }

@@ -13,7 +13,7 @@ impl GpuState {
         window: &Window,
         info: &BootErrorInfo,
         toasts: &mut crate::adapters::ui::ToastManager,
-    ) -> Result<bool, wgpu::SurfaceError> {
+    ) -> Result<bool, crate::gpu::SurfaceError> {
         let output = self.acquire_surface()?;
         let view = output
             .texture
@@ -23,27 +23,29 @@ impl GpuState {
         let mut quit = false;
 
         let pin = crate::theme::pin_theme();
-        let full_output = self.egui_ctx.run(raw_input, |ctx| {
+        let mut full_output = self.egui_ctx.run_pass(raw_input, |ctx| {
             let th = crate::theme::theme();
             tasty_egui_theme::apply_theme_to_egui(&th, ctx);
 
-            egui::CentralPanel::default()
-                .frame(egui::Frame::NONE)
-                .show(ctx, |ui| {
-                    let screen = tasty_ui_widgets::BootErrorView {
-                        title: &info.title,
-                        body: &info.body,
-                        hint: &info.hint,
-                        quit: crate::i18n::t("button.quit"),
-                    };
-                    if tasty_ui_widgets::boot_error_screen(ui, &th, &screen)
-                        || ui.input(|i| {
-                            i.key_pressed(egui::Key::Escape) || i.key_pressed(egui::Key::Enter)
-                        })
-                    {
-                        quit = true;
-                    }
-                });
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default()
+                    .frame(egui::Frame::NONE)
+                    .show(root_ui, |ui| {
+                        let screen = tasty_ui_widgets::BootErrorView {
+                            title: &info.title,
+                            body: &info.body,
+                            hint: &info.hint,
+                            quit: crate::i18n::t("button.quit"),
+                        };
+                        if tasty_ui_widgets::boot_error_screen(ui, &th, &screen)
+                            || ui.input(|i| {
+                                i.key_pressed(egui::Key::Escape) || i.key_pressed(egui::Key::Enter)
+                            })
+                        {
+                            quit = true;
+                        }
+                    })
+            });
             toasts.draw(
                 ctx,
                 &crate::adapters::ui::LayoutContext::window_only(),
@@ -61,7 +63,12 @@ impl GpuState {
         let tris = self
             .egui_ctx
             .tessellate(full_output.shapes, self.scale_factor);
-        for (id, delta) in &full_output.textures_delta.set {
+        for (id, delta) in full_output
+            .textures_delta
+            .set
+            .iter()
+            .flat_map(|(id, deltas)| deltas.iter().map(move |delta| (id, delta)))
+        {
             self.egui_renderer
                 .update_texture(&self.device, &self.queue, *id, delta);
         }
@@ -91,6 +98,7 @@ impl GpuState {
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &view,
                     resolve_target: None,
+                    depth_slice: None,
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(wgpu::Color {
                             r: 0.12,
@@ -104,6 +112,7 @@ impl GpuState {
                 depth_stencil_attachment: None,
                 timestamp_writes: None,
                 occlusion_query_set: None,
+                multiview_mask: None,
             });
             let mut render_pass = render_pass.forget_lifetime();
             self.egui_renderer
@@ -115,6 +124,7 @@ impl GpuState {
         for id in &full_output.textures_delta.free {
             self.egui_renderer.free_texture(id);
         }
+        full_output.textures_delta.clear();
 
         Ok(quit)
     }

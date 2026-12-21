@@ -16,31 +16,34 @@ fn theme_at(zoom: f32) -> Theme {
 
 /// 탭 줄을 두 번 그리고(첫 프레임은 글자 배치가 비어 있을 수 있다) 마지막 프레임의 도형을 평탄화한다.
 fn painted(th: &Theme, active: usize) -> Vec<egui::Shape> {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut shapes = Vec::new();
     for _ in 0..2 {
-        let out = ctx.run(
+        let mut out = ctx.run_pass(
             RawInput {
                 screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(500.0, 200.0))),
                 ..Default::default()
             },
             |c| {
-                egui::CentralPanel::default()
-                    .frame(egui::Frame::NONE)
-                    .show(c, |ui| {
-                        let x_range = ui.max_rect().x_range();
-                        draw_tab_strip(
-                            ui,
-                            th,
-                            &TabStripData {
-                                labels: &LABELS,
-                                active,
-                                x_range,
-                            },
-                        );
-                    });
+                c.root_ui(|root_ui| {
+                    egui::CentralPanel::default()
+                        .frame(egui::Frame::NONE)
+                        .show(root_ui, |ui| {
+                            let x_range = ui.max_rect().x_range();
+                            draw_tab_strip(
+                                ui,
+                                th,
+                                &TabStripData {
+                                    labels: &LABELS,
+                                    active,
+                                    x_range,
+                                },
+                            );
+                        })
+                });
             },
         );
+        out.textures_delta.clear();
         shapes.clear();
         for s in out.shapes {
             flatten(s.shape, &mut shapes);

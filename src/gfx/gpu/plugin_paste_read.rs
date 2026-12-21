@@ -132,7 +132,7 @@ impl PluginPasteReads {
 
 /// 플러그인 붙여넣기 읽기의 tag. 호스트 위젯 id·팝업 tag 와 겹치지 않는다.
 pub(crate) fn plugin_read_tag(seq: u64) -> u64 {
-    egui::Id::new(("plugin_paste_read", seq)).value()
+    egui::Id::unique(("plugin_paste_read", seq)).value()
 }
 
 #[cfg(test)]

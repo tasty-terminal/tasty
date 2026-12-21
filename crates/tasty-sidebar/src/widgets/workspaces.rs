@@ -147,7 +147,7 @@ pub(crate) fn draw(
 
     egui::ScrollArea::vertical()
         .auto_shrink([false, false])
-        .drag_to_scroll(false)
+        .scroll_source(tasty_egui_theme::NO_DRAG_SCROLL)
         // egui는 자리가 좁아도 이 높이만큼 뷰포트를 잡는다. 받은 자리보다 크지 않게 한다.
         .min_scrolled_height(DEFAULT_MIN_SCROLLED_HEIGHT.value().min(slot_height))
         .show(ui, |ui| {
@@ -742,7 +742,7 @@ fn draw_workspace_card(
                         ..Default::default()
                     },
                 );
-                let galley = ui.fonts(|f| f.layout_job(job));
+                let galley = ui.fonts_mut(|f| f.layout_job(job));
                 ui.label(galley);
             });
         }

@@ -447,7 +447,7 @@ impl MainView {
             let Some(position) = self.cursor_position else {
                 return;
             };
-            let over_egui = self.base.gpu.egui_ctx.is_pointer_over_area();
+            let over_egui = self.base.gpu.egui_ctx.is_pointer_over_egui();
             self.state.pending_resize_cursor = if cursor_moved_should_short_circuit(
                 self.dragging_divider.is_some(),
                 self.pointer_layer(over_egui),
@@ -1689,7 +1689,7 @@ mod menu_dismiss_tests {
     /// `swallow=true` 면 `handle_event` 의 삼킴 경로와 동일하게 press/release 를 **넣지
     /// 않고** `PointerGone` 만 넣는다. 반환값 = (primary clicked, secondary clicked).
     fn click_cycle_reaches_widget(button: egui::PointerButton, swallow: bool) -> (bool, bool) {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(200.0, 100.0));
         let mut center = egui::Pos2::ZERO;
         let mut primary = false;
@@ -1704,14 +1704,18 @@ mod menu_dismiss_tests {
                 ..Default::default()
             };
             // 프레임 출력(텍스처/셰이프)은 이 테스트의 관심사가 아니다 — 위젯 응답만 본다.
-            let _frame_output = ctx.run(input, |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
-                    let resp = ui.button("target");
-                    *center = resp.rect.center();
-                    *primary |= resp.clicked();
-                    *secondary |= resp.secondary_clicked();
+            ctx.run_pass(input, |ctx| {
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| {
+                        let resp = ui.button("target");
+                        *center = resp.rect.center();
+                        *primary |= resp.clicked();
+                        *secondary |= resp.secondary_clicked();
+                    })
                 });
-            });
+            })
+            .textures_delta
+            .clear();
         };
         // 1) 레이아웃 확보 → 위젯 rect 를 얻는다. 2) 그 위로 포인터를 올린다.
         frame(Vec::new(), &mut center, &mut primary, &mut secondary);
@@ -2378,7 +2382,7 @@ mod os_resize_yield_tests {
         let mut tools = None;
         for _ in 0..2 {
             state.resize_edge_widget_hovered = false;
-            drop(ctx.run(raw(pointer), |ctx| {
+            ctx.run_pass(raw(pointer), |ctx| {
                 // 이유: 이 시험은 그 패스가 남긴 위젯 우선권과 앵커만 본다.
                 let _ = crate::adapters::ui::chrome::sidebar::full::draw_full_sidebar(
                     ctx,
@@ -2390,7 +2394,9 @@ mod os_resize_yield_tests {
                 );
                 tools = tasty_sidebar::SidebarAnchor::Tools
                     .rect_in(ctx, crate::adapters::ui::chrome::bars::RIGHT_SIDEBAR_SCOPE);
-            }));
+            })
+            .textures_delta
+            .clear();
         }
         tools
     }
@@ -2404,9 +2410,11 @@ mod os_resize_yield_tests {
         );
         for _ in 0..2 {
             state.resize_edge_widget_hovered = false;
-            drop(ctx.run(raw(pointer), |ctx| {
+            ctx.run_pass(raw(pointer), |ctx| {
                 crate::adapters::ui::chrome::sidebar::reopen::draw_reopen_tab(ctx, state, 1.0);
-            }));
+            })
+            .textures_delta
+            .clear();
         }
     }
 
@@ -2416,7 +2424,7 @@ mod os_resize_yield_tests {
     fn the_east_band_yields_to_a_right_sidebar_widget_but_not_to_its_background() {
         let (mut state, mut session) = test_state();
         let engine = session.borrow_mut();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let tools = draw_sidebar(&ctx, &mut state, &engine.read(), egui::Pos2::ZERO)
             .expect("the tools button is painted");
         let on_band = egui::pos2(SCREEN.x - 2.0, tools.center().y);
@@ -2452,7 +2460,7 @@ mod os_resize_yield_tests {
         let mut tools = None;
         for _ in 0..2 {
             state.resize_edge_widget_hovered = false;
-            drop(ctx.run(raw(pointer), |ctx| {
+            ctx.run_pass(raw(pointer), |ctx| {
                 crate::adapters::ui::chrome::bars::draw_bars(ctx, state, engine, 1.0, 0);
                 tools = tasty_sidebar::SidebarAnchor::Tools.bar_rect(
                     ctx,
@@ -2460,7 +2468,9 @@ mod os_resize_yield_tests {
                     "bottom",
                     0,
                 );
-            }));
+            })
+            .textures_delta
+            .clear();
         }
         tools
     }
@@ -2478,7 +2488,7 @@ mod os_resize_yield_tests {
             n: None,
         }];
         crate::adapters::ui::chrome::bars::place_band_widgets(&mut engine.runtime.settings.bars);
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let tools = draw_bottom_bar(&ctx, &mut state, &engine.read(), egui::Pos2::ZERO)
             .expect("the tools item is painted");
         let band = crate::platform::window_chrome::RESIZE_EDGE_MARGIN as f32;
@@ -2509,16 +2519,18 @@ mod os_resize_yield_tests {
     #[test]
     fn the_south_band_yields_to_the_bottom_bar_reopen_tab_but_not_beside_it() {
         let (mut state, _session) = test_state();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut settings = crate::settings::Settings::default();
         settings.bars.bottom.on = true;
         state.bottom_bar_visible = false;
         let pass = |state: &mut MainViewState, pointer: egui::Pos2| {
             state.settle_bay_layout(&settings);
             for _ in 0..2 {
-                drop(ctx.run(raw(pointer), |ctx| {
+                ctx.run_pass(raw(pointer), |ctx| {
                     crate::adapters::ui::chrome::sidebar::reopen::draw_reopen_tabs(ctx, state, 1.0);
-                }));
+                })
+                .textures_delta
+                .clear();
             }
         };
         pass(&mut state, egui::Pos2::ZERO);
@@ -2550,7 +2562,7 @@ mod os_resize_yield_tests {
     #[test]
     fn the_east_band_yields_to_the_right_reopen_tab_but_not_beside_it() {
         let (mut state, _session) = test_state();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         draw_tab(&ctx, &mut state, egui::Pos2::ZERO);
         let tab = state.sidebar_reopen_shown[1].expect("the tab is shown");
         assert_eq!(tab.right(), SCREEN.x, "{tab:?}");

@@ -77,7 +77,7 @@ fn a_theme_is_found_installed_and_removed() {
     let dir = tasty_themes::themes_dir().expect("home");
     let address = hub(vec![list(), detail(), THEME.into()]);
     let mut themes = HubThemes::with_dir(address, dir.clone(), "mocha".into());
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let selected = tasty_settings::Settings::default().appearance;
     assert!(matches!(themes.listing, Listing::Closed));
 
@@ -109,7 +109,7 @@ fn failures_stay_where_they_happened() {
     let dir = tasty_themes::themes_dir().expect("home");
     let address = hub(vec![list(), detail(), "another file".into()]);
     let mut themes = HubThemes::with_dir(address, dir.clone(), "mocha".into());
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let selected = tasty_settings::Settings::default().appearance;
     themes.search(&ctx);
     settle(&mut themes);
@@ -165,7 +165,7 @@ fn draft_after_removal(
     let dir = tasty_themes::themes_dir().expect("home");
     let address = hub(vec![detail(), THEME.into()]);
     let mut themes = HubThemes::with_dir(address, dir.clone(), "mocha".into());
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut draft = tasty_settings::Settings::default().appearance;
     draft.theme_overrides.blue = Some(draft.theme_base.red);
     let before = draft.clone();
@@ -179,14 +179,14 @@ fn draft_after_removal(
         .expect("lock the record");
     themes.change("abc", Change::Remove, &draft, &ctx);
     meanwhile(&mut draft, &dir);
-    themes.poll_for_settings(&mut draft, &egui::Context::default());
+    themes.poll_for_settings(&mut draft, &tasty_egui_theme::new_context());
     assert!(busy(&themes), "the removal waits for the lock");
     drop(held);
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
     while busy(&themes) {
         assert!(std::time::Instant::now() < deadline, "the worker is stuck");
         tasty_utils::time::sleep(std::time::Duration::from_millis(5));
-        themes.poll_for_settings(&mut draft, &egui::Context::default());
+        themes.poll_for_settings(&mut draft, &tasty_egui_theme::new_context());
     }
     assert!(themes.failed.is_none());
     (before, draft)
@@ -288,7 +288,12 @@ fn another_change_drops_the_selection_kept_from_a_removal() {
     let before = tasty_settings::Settings::default().appearance;
     themes.begin_removal("ocean", &before)(Ok(Finished::Removed));
     assert_eq!(themes.poll(), Some(Finished::Removed));
-    themes.change("abc", Change::Install, &before, &egui::Context::default());
+    themes.change(
+        "abc",
+        Change::Install,
+        &before,
+        &tasty_egui_theme::new_context(),
+    );
     assert!(themes.selection_before_removal("ocean").is_none());
     assert_eq!(settle(&mut themes), Some(Finished::Failed));
     assert!(themes.selection_before_removal("ocean").is_none());
@@ -317,10 +322,10 @@ fn the_settings_window_takes_over_a_removal_left_by_the_wizard() {
     assert!(settings.is_removing("ocean"));
     assert!(!settings.is_removing("mocha"));
     drop(wizard);
-    settings.poll_for_settings(&mut draft, &egui::Context::default());
+    settings.poll_for_settings(&mut draft, &tasty_egui_theme::new_context());
     draft.theme = "ocean".into();
     end(Ok(Finished::Removed));
-    settings.poll_for_settings(&mut draft, &egui::Context::default());
+    settings.poll_for_settings(&mut draft, &tasty_egui_theme::new_context());
     assert!(!settings.is_removing("ocean"));
     assert_eq!(draft.theme, "mocha");
     assert_eq!(draft.theme_base.base, before.theme_base.base);
@@ -366,12 +371,12 @@ fn a_removal_left_by_a_closed_window_wakes_the_window_opened_later() {
     let open = || HubThemes::with_dir(address.clone(), dir.clone(), "mocha".into());
     let selected = tasty_settings::Settings::default().appearance;
     let window = || {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let (tx, rx) = std::sync::mpsc::channel();
         ctx.set_request_repaint_callback(move |_| tx.send(()).expect("the test listens"));
         (ctx, rx)
     };
-    let quiet = egui::Context::default();
+    let quiet = tasty_egui_theme::new_context();
     let mut first = open();
     first.search(&quiet);
     settle(&mut first);
@@ -464,11 +469,14 @@ fn drawn_texts(themes: &mut HubThemes) -> Vec<String> {
     }
     let theme = crate::theme::theme().clone();
     let selected = tasty_settings::Settings::default().appearance;
-    let out = egui::Context::default().run(Default::default(), |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| {
-            themes.show(ui, &theme, egui::RichText::new("hub"), &selected);
+    let mut out = tasty_egui_theme::new_context().run_pass(Default::default(), |ctx| {
+        ctx.root_ui(|root_ui| {
+            egui::CentralPanel::default().show(root_ui, |ui| {
+                themes.show(ui, &theme, egui::RichText::new("hub"), &selected);
+            })
         });
     });
+    out.textures_delta.clear();
     let mut drawn = Vec::new();
     for clipped in &out.shapes {
         texts(&clipped.shape, &mut drawn);
@@ -531,7 +539,7 @@ fn click(themes: &mut HubThemes, key: &str) -> Option<HubThemesAction> {
     use crate::view::plugins::ui::text_probe::visible_text_rects;
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(900.0, 900.0));
     let theme = crate::theme::theme().clone();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut pass = |events: Vec<egui::Event>| {
         let raw = egui::RawInput {
             screen_rect: Some(screen),
@@ -539,11 +547,14 @@ fn click(themes: &mut HubThemes, key: &str) -> Option<HubThemesAction> {
             ..Default::default()
         };
         let mut action = None;
-        let out = ctx.run(raw, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                action = themes.draw(ui, &theme, egui::RichText::new("hub"), "mocha");
+        let mut out = ctx.run_pass(raw, |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    action = themes.draw(ui, &theme, egui::RichText::new("hub"), "mocha");
+                })
             });
         });
+        out.textures_delta.clear();
         (out, action)
     };
     pass(Vec::new());

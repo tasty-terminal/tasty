@@ -42,7 +42,7 @@ fn mono(size: f32) -> egui::FontId {
 
 /// disabled 행 문맥을 기록하는 egui 임시 데이터 키. 값은 중첩 깊이와 행이 놓인 바탕이다.
 fn disabled_chip_scope_id() -> egui::Id {
-    egui::Id::new("tasty_ui_widgets::chip::disabled_chip_scope")
+    egui::Id::unique("tasty_ui_widgets::chip::disabled_chip_scope")
 }
 
 /// `content`를 disabled 문맥(시안 `.is-disabled` 행)에서 그린다.
@@ -585,11 +585,11 @@ pub fn num_keycap(ui: &mut egui::Ui, theme: &Theme, digit: &str, active: bool) -
 pub fn num_keycap_fade(
     ctx: &egui::Context,
     theme: &Theme,
-    id_salt: impl std::hash::Hash,
+    id_salt: impl std::hash::Hash + std::fmt::Debug,
     visible: bool,
 ) -> f32 {
     ctx.animate_bool_with_time(
-        egui::Id::new("switch_overlay_fade").with(id_salt),
+        egui::Id::unique("switch_overlay_fade").with(id_salt),
         visible,
         if theme.reduced_motion {
             0.0
@@ -692,7 +692,7 @@ fn kbd_item_widths(ctx: &egui::Context, theme: &Theme, keys: &[KbdKey<'_>]) -> V
     let pad_x = theme.kbd_padding_x().value();
     let kbd_h = theme.kbd_size().value();
     let measure = |text: &str| {
-        ctx.fonts(|f| {
+        ctx.fonts_mut(|f| {
             f.layout_no_wrap(text.to_owned(), mono(micro), egui::Color32::PLACEHOLDER)
                 .rect
                 .width()
@@ -987,12 +987,15 @@ mod tests {
 
     /// 상태 Tag를 하나 그려 그 상자에 그린 테두리 색을 읽는다.
     fn painted_tag_border(theme: &Theme, variant: TagVariant) -> egui::Color32 {
-        let ctx = egui::Context::default();
-        let output = ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                tag(ui, theme, "state", variant, false);
+        let ctx = tasty_egui_theme::new_context();
+        let mut output = ctx.run_pass(egui::RawInput::default(), |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    tag(ui, theme, "state", variant, false);
+                })
             });
         });
+        output.textures_delta.clear();
         let strokes: Vec<egui::Color32> = output
             .shapes
             .iter()
@@ -1028,10 +1031,11 @@ mod tests {
 
     /// 그려진 Tag 라벨과 그 자간을 모은다.
     fn tag_texts(draw: impl Fn(&mut egui::Ui)) -> Vec<(String, f32)> {
-        let ctx = egui::Context::default();
-        let output = ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| draw(ui));
+        let ctx = tasty_egui_theme::new_context();
+        let mut output = ctx.run_pass(egui::RawInput::default(), |ctx| {
+            ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| draw(ui)));
         });
+        output.textures_delta.clear();
         output
             .shapes
             .iter()
@@ -1073,20 +1077,24 @@ mod tests {
 
     #[test]
     fn disabled_chip_scope_marks_only_its_own_scope_and_nests() {
-        let ctx = egui::Context::default();
-        let _output = ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                assert!(!in_disabled_chip_scope(ui));
-                disabled_chip_scope(ui, Ground::Panel, |ui| {
-                    assert!(in_disabled_chip_scope(ui));
+        let ctx = tasty_egui_theme::new_context();
+        ctx.run_pass(egui::RawInput::default(), |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    assert!(!in_disabled_chip_scope(ui));
                     disabled_chip_scope(ui, Ground::Panel, |ui| {
-                        assert!(in_disabled_chip_scope(ui))
+                        assert!(in_disabled_chip_scope(ui));
+                        disabled_chip_scope(ui, Ground::Panel, |ui| {
+                            assert!(in_disabled_chip_scope(ui))
+                        });
+                        assert!(in_disabled_chip_scope(ui));
                     });
-                    assert!(in_disabled_chip_scope(ui));
-                });
-                assert!(!in_disabled_chip_scope(ui));
+                    assert!(!in_disabled_chip_scope(ui));
+                })
             });
-        });
+        })
+        .textures_delta
+        .clear();
     }
 
     /// disabled 변형은 variant와 관계없이 중립 상자와 disabled ink 한 벌이다. accent 채움이 남지 않는다.
@@ -1119,15 +1127,18 @@ mod tests {
         let theme = tasty_themes::mocha_fallback();
         let ink = theme.state_disabled_fg().to_egui();
         let accent = theme.accent_primary().to_egui();
-        let ctx = egui::Context::default();
-        let output = ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                disabled_chip_scope(ui, Ground::Panel, |ui| {
-                    tag(ui, &theme, "edited", TagVariant::Accent, false);
-                    badge(ui, &theme, "3", BadgeVariant::Primary);
-                });
+        let ctx = tasty_egui_theme::new_context();
+        let mut output = ctx.run_pass(egui::RawInput::default(), |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    disabled_chip_scope(ui, Ground::Panel, |ui| {
+                        tag(ui, &theme, "edited", TagVariant::Accent, false);
+                        badge(ui, &theme, "3", BadgeVariant::Primary);
+                    });
+                })
             });
         });
+        output.textures_delta.clear();
         let mut text_colors = Vec::new();
         let mut fills = Vec::new();
         for clipped in &output.shapes {

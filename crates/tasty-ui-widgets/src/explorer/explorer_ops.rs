@@ -54,7 +54,7 @@ fn one_line(
 ) -> egui::Response {
     let mut job = egui::text::LayoutJob::simple_singleline(text.to_owned(), font, color);
     job.wrap = egui::text::TextWrapping::truncate_at_width(max_w.max(1.0));
-    let galley = ui.fonts(|f| f.layout_job(job));
+    let galley = ui.fonts_mut(|f| f.layout_job(job));
     let (rect, resp) = ui.allocate_exact_size(galley.size(), egui::Sense::hover());
     ui.painter().galley(rect.min, galley, color);
     resp
@@ -64,7 +64,7 @@ fn one_line(
 fn path_line(ui: &mut egui::Ui, text: &str, font: egui::FontId, color: egui::Color32, max_w: f32) {
     let ellipsis = "…";
     let fits = |s: &str| {
-        ui.fonts(|f| f.layout_no_wrap(s.to_owned(), font.clone(), color).size().x) <= max_w
+        ui.fonts_mut(|f| f.layout_no_wrap(s.to_owned(), font.clone(), color).size().x) <= max_w
     };
     let shown = if fits(text) {
         text.to_owned()
@@ -121,7 +121,7 @@ fn bounded_line(
     let width = limit.max(LogicalPx(0.0));
     let mut job = egui::text::LayoutJob::simple_singleline(text.to_owned(), font, color);
     job.wrap = egui::text::TextWrapping::truncate_at_width(width.value());
-    let galley = ui.fonts(|f| f.layout_job(job));
+    let galley = ui.fonts_mut(|f| f.layout_job(job));
     let (rect, response) = ui.allocate_exact_size(
         egui::vec2(
             LogicalPx(galley.size().x).min(width).value(),
@@ -132,8 +132,7 @@ fn bounded_line(
     ui.painter()
         .with_clip_rect(rect.intersect(ui.clip_rect()))
         .galley(rect.min, galley, color);
-    response
-        .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, ui.is_enabled(), text));
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, ui.is_enabled(), text));
     response.on_hover_text(text)
 }
 
@@ -160,7 +159,7 @@ fn bounded_host(
     } else {
         (mark.name, caption_mono(theme))
     };
-    let name = ui.fonts(|f| f.layout_no_wrap(text.to_owned(), font.clone(), color));
+    let name = ui.fonts_mut(|f| f.layout_no_wrap(text.to_owned(), font.clone(), color));
     let (rect, response) = ui.allocate_exact_size(
         egui::vec2(
             (size + gap + LogicalPx(name.size().x)).min(width).value(),
@@ -182,9 +181,8 @@ fn bounded_host(
     if width > size + gap {
         bounded_line(&mut child, text, font, color, width - size - gap);
     } else {
-        response.widget_info(|| {
-            egui::WidgetInfo::labeled(egui::WidgetType::Label, ui.is_enabled(), text)
-        });
+        response
+            .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, ui.is_enabled(), text));
     }
     response
 }
@@ -338,9 +336,10 @@ pub fn op_queue_rows(
     let mut removed = None;
     let glyph = theme.icon_glyph_size_sm;
     let close = LogicalPx(ControlSize::Sm.height(theme));
-    let text_height = LogicalPx(
-        ui.fonts(|f| f.row_height(&body(theme)).ceil() + f.row_height(&caption(theme)).ceil()),
-    );
+    let text_height =
+        LogicalPx(ui.fonts_mut(|f| {
+            f.row_height(&body(theme)).ceil() + f.row_height(&caption(theme)).ceil()
+        }));
     let height = text_height
         .max(close)
         .max(theme.menu_item_height() - theme.spacing_xs * 2.0);
@@ -459,7 +458,7 @@ pub fn op_queue_header(ui: &mut egui::Ui, theme: &Theme, header: &QueueHeader<'_
                     egui::vec2(theme.explorer_remote_queue_head_gap().value(), 0.0);
                 let muted = theme.text_muted().to_egui();
                 let after = header.after.trim();
-                let after_width = LogicalPx(ui.fonts(|f| {
+                let after_width = LogicalPx(ui.fonts_mut(|f| {
                     f.layout_no_wrap(after.to_owned(), caption(theme), muted)
                         .size()
                         .x
@@ -985,7 +984,7 @@ pub fn drag_chip(
                     }
                     job.wrap =
                         egui::text::TextWrapping::truncate_at_width((text_max - g - xs).max(1.0));
-                    let galley = ui.fonts(|f| f.layout_job(job));
+                    let galley = ui.fonts_mut(|f| f.layout_job(job));
                     let (rect, _) = ui.allocate_exact_size(galley.size(), egui::Sense::hover());
                     ui.painter().galley(rect.min, galley, color);
                 });

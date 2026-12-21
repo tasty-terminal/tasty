@@ -73,7 +73,7 @@ fn frame_output(
         Pointer::Idle => {}
     }
     let mut layers = Vec::new();
-    let output = ctx.run(raw, |ctx| {
+    let mut output = ctx.run_pass(raw, |ctx| {
         sync(ctx, state, engine);
         let mut popups =
             std::mem::replace(&mut state.popups, crate::adapters::ui::PopupManager::new());
@@ -91,6 +91,7 @@ fn frame_output(
         persist_released(state, engine, &drawn.released);
         layers = drawn.layers.into_iter().map(|(_, layer)| layer).collect();
     });
+    output.textures_delta.clear();
     (layers, output)
 }
 
@@ -107,7 +108,7 @@ fn the_hint_is_a_window_instance_that_never_takes_focus() {
     let (mut state, mut session) = test_state();
     let engine = session.borrow_mut();
     let read = engine.read();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     frame(&ctx, &mut state, &read, Pointer::Idle);
     assert!(!state.popups.is_open(ID));
 
@@ -126,10 +127,10 @@ fn the_hint_is_a_window_instance_that_never_takes_focus() {
     assert_eq!(state.popups.max_open_z_seq(), None);
     let want = {
         let th = crate::theme::theme();
-        default_rect(ctx.screen_rect(), &th)
+        default_rect(ctx.viewport_rect(), &th)
     };
     assert_eq!(hint_rect(&state), want);
-    assert_eq!(want.left_bottom(), ctx.screen_rect().left_bottom());
+    assert_eq!(want.left_bottom(), ctx.viewport_rect().left_bottom());
     assert!(!state.has_egui_overlay_open());
     assert!(
         state.popups.visible_passive_rects().is_empty(),
@@ -155,7 +156,7 @@ fn the_hint_cuts_its_hole_only_in_frames_that_paint_it() {
     let (mut state, mut session) = test_state();
     let engine = session.borrow_mut();
     let read = engine.read();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     frame(&ctx, &mut state, &read, Pointer::Idle);
     hold_ctrl_long(&mut state);
     let seen: Vec<(bool, bool)> = (0..3)
@@ -178,7 +179,7 @@ fn dragging_the_hint_persists_geometry_on_release() {
     let (mut state, mut session) = test_state();
     let engine = session.borrow_mut();
     let read = engine.read();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     frame(&ctx, &mut state, &read, Pointer::Idle);
     hold_ctrl_long(&mut state);
     frame(&ctx, &mut state, &read, Pointer::Idle);
@@ -231,7 +232,7 @@ fn a_secondary_click_does_not_end_the_hint_drag() {
     let (mut state, mut session) = test_state();
     let engine = session.borrow_mut();
     let read = engine.read();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     frame(&ctx, &mut state, &read, Pointer::Idle);
     hold_ctrl_long(&mut state);
     frame(&ctx, &mut state, &read, Pointer::Idle);
@@ -266,7 +267,7 @@ fn the_hint_stays_below_other_popups() {
     let (mut state, mut session) = test_state();
     let engine = session.borrow_mut();
     let read = engine.read();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     frame(&ctx, &mut state, &read, Pointer::Idle);
     hold_ctrl_long(&mut state);
     frame(&ctx, &mut state, &read, Pointer::Idle);
@@ -313,7 +314,7 @@ fn dragging_the_grip_resizes_the_hint_over_its_scrollbar() {
     let (mut state, mut session) = test_state();
     let engine = session.borrow_mut();
     let read = engine.read();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     frame(&ctx, &mut state, &read, Pointer::Idle);
     hold_ctrl_long(&mut state);
     frame(&ctx, &mut state, &read, Pointer::Idle);
@@ -376,7 +377,7 @@ fn the_saved_size_stays_after_the_first_frame() {
     engine.runtime.settings.modifier_hint.size =
         Some((LogicalPx(saved.width()), LogicalPx(saved.height())));
     let read = engine.read();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     frame(&ctx, &mut state, &read, Pointer::Idle);
     hold_ctrl_long(&mut state);
     for _ in 0..3 {

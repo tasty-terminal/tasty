@@ -24,10 +24,10 @@ fn props() -> ConflictProps<'static> {
 
 /// 카드만 한 프레임 그린다. `events` 는 그 프레임 입력이다.
 fn card(events: Vec<egui::Event>, confirm: bool) -> Option<ConflictPick> {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let theme = theme();
     let mut pick = None;
-    drop(ctx.run(
+    ctx.run_pass(
         egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
@@ -37,12 +37,16 @@ fn card(events: Vec<egui::Event>, confirm: bool) -> Option<ConflictPick> {
             ..Default::default()
         },
         |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                let mut apply_all = false;
-                pick = conflict_card(ui, &theme, &props(), &mut apply_all, confirm);
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    let mut apply_all = false;
+                    pick = conflict_card(ui, &theme, &props(), &mut apply_all, confirm);
+                })
             });
         },
-    ));
+    )
+    .textures_delta
+    .clear();
     pick
 }
 

@@ -11,7 +11,7 @@ const TABS: [PluginsTab; 3] = [PluginsTab::List, PluginsTab::Attention, PluginsT
 fn header_targets(os_close: bool, tab: PluginsTab) -> (theme::Theme, Vec<egui::Rect>) {
     crate::i18n::init("en");
     let th = theme::theme().clone();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut state = PluginsUiState {
         active_tab: tab,
         os_close,
@@ -89,7 +89,7 @@ fn the_header_close_button_closes_the_window_on_every_tab() {
             assert!((gap - want).abs() < 0.5, "filter to button {gap} != {want}");
         }
 
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut state = PluginsUiState {
             active_tab: tab,
             ..Default::default()
@@ -136,7 +136,7 @@ fn tab_key() -> egui::Event {
 fn header_focus_order(mut state: PluginsUiState) -> Vec<egui::Rect> {
     crate::i18n::init("en");
     let band = theme::theme().plugins_header_height().value();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut actions = Vec::new();
     let mut pass = |events| {
         run_window(

@@ -62,11 +62,13 @@ fn frame(
     let mut seen = None;
     // 창 그리기(`draw_ui`)처럼 패스마다 사이드바 툴팁 사각형을 비우고 다시 모은다.
     state.sidebar_tooltips.clear();
-    drop(ctx.run(raw, |ctx| {
+    ctx.run_pass(raw, |ctx| {
         // 이유: 이 시험은 그린 결과(동작·툴팁 구멍)가 아니라 같은 패스의 앵커만 읽는다.
         let _ = draw_full_sidebar(ctx, state, engine, side_of(side), 1.0, 0);
         seen = Some(anchors(ctx, side_of(side)));
-    }));
+    })
+    .textures_delta
+    .clear();
     seen.expect("the pass ran")
 }
 
@@ -77,7 +79,7 @@ fn the_panel_stands_on_the_sidebar_edge() {
     for side in ["left", "right"] {
         let (mut state, mut session) = test_state();
         let engine = session.borrow_mut();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         frame(&ctx, &mut state, &engine.read(), side, 0.0, None);
         let seen = frame(&ctx, &mut state, &engine.read(), side, 0.0, None);
         for rect in [seen.collapse, seen.tools] {
@@ -149,7 +151,7 @@ fn the_separator_takes_the_separator_token() {
 fn a_tooltip_toward_the_work_area_leaves_a_webview_hole_while_shown() {
     let (mut state, mut session) = test_state();
     let engine = session.borrow_mut();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let delay = crate::theme::theme().tooltip_delay().to_secs_f64();
     let button = frame(&ctx, &mut state, &engine.read(), "right", 0.0, None)
         .collapse
@@ -193,7 +195,7 @@ fn a_tooltip_toward_the_work_area_leaves_a_webview_hole_while_shown() {
 fn hiding_the_sidebar_clears_its_tooltip_holes() {
     let (mut state, mut session) = test_state();
     let engine = session.borrow_mut();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     state.sidebar_tooltips = vec![egui::Rect::from_min_size(
         egui::pos2(900.0, 40.0),
         egui::vec2(80.0, 24.0),
@@ -202,9 +204,11 @@ fn hiding_the_sidebar_clears_its_tooltip_holes() {
         false,
         &crate::adapters::ui::chrome::bay::with_bars(&bars("right", "medium")),
     );
-    drop(ctx.run(egui::RawInput::default(), |ctx| {
+    ctx.run_pass(egui::RawInput::default(), |ctx| {
         crate::adapters::ui::draw_ui(ctx, &mut state, &engine.read(), 1.0, 0);
-    }));
+    })
+    .textures_delta
+    .clear();
     assert!(state.sidebar_tooltips.is_empty());
 }
 
@@ -253,7 +257,7 @@ fn sidebar_widgets_take_the_press_and_cursor_from_the_os_resize() {
     for (side, x, direction) in [("left", 2.0, West), ("right", SCREEN.x - 2.0, East)] {
         let (mut state, mut session) = test_state();
         let engine = session.borrow_mut();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let tools = frame(&ctx, &mut state, &engine.read(), side, 0.0, None)
             .tools
             .expect("painted");
@@ -281,7 +285,7 @@ fn drawing_the_ui_records_the_collapse_height_on_either_edge() {
         let (mut state, mut session) = test_state();
         let engine = session.borrow_mut();
         engine.runtime.settings.bars = bars(side, "medium");
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         state.bay_layout = crate::adapters::ui::chrome::bay::main_layout(
             true,
             &crate::adapters::ui::chrome::bay::with_bars(&bars(side, "medium")),
@@ -292,10 +296,12 @@ fn drawing_the_ui_records_the_collapse_height_on_either_edge() {
                 screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, SCREEN)),
                 ..Default::default()
             };
-            drop(ctx.run(raw, |ctx| {
+            ctx.run_pass(raw, |ctx| {
                 crate::adapters::ui::draw_ui(ctx, &mut state, &engine.read(), 1.0, 0);
                 seen = Some(anchors(ctx, side_of(side)));
-            }));
+            })
+            .textures_delta
+            .clear();
         }
         let collapse = seen.and_then(|a| a.collapse).expect("painted");
         let top = crate::adapters::ui::titlebar::top_inset(1.0).to_logical(1.0);
@@ -358,7 +364,7 @@ struct InnerUi {
 
 fn inner_ui(ui: &egui::Ui) -> InnerUi {
     InnerUi {
-        id: ui.id(),
+        id: ui.scope_id(),
         scroll: ui.make_persistent_id("sidebar_bay_scroll"),
         rect: ui.max_rect(),
         clip: ui.clip_rect(),
@@ -366,9 +372,10 @@ fn inner_ui(ui: &egui::Ui) -> InnerUi {
     }
 }
 
-/// 사이드바 Bay UI는 egui `SidePanel::{left,right}`에 그 변의 루트 id(왼쪽은 지금 값 `"workspace_sidebar"`)를 주어
-/// 그리던 것과 같은 id·스크롤 id·사각형·자르기를 갖고, 새 창의 첫 패스부터 보이게 그린다. 안쪽 스크롤 상태와 위젯
-/// 자식 id가 이 id에서 나오므로 왼쪽 사이드바는 그대로 이어지고, 오른쪽은 왼쪽과 섞이지 않는다.
+/// 사이드바 Bay UI는 egui `Panel::{left,right}`로 그린 것과 같은 사각형·자르기를 갖고, 새 창의 첫 패스부터 보이게
+/// 그린다. 안쪽 스크롤 상태와 위젯 자식 id는 그 변의 루트 id(왼쪽은 지금 값 `"workspace_sidebar"`)에서 나오므로
+/// 왼쪽 사이드바는 그대로 이어지고, 오른쪽은 왼쪽과 섞이지 않는다. egui `Panel`의 id는 부모 UI 아래에서 나와 이
+/// id와 다르다.
 #[test]
 fn the_sidebar_bay_keeps_the_panel_ids_and_paints_from_the_first_pass() {
     assert_eq!(sidebar_root_id(BaySide::Left), "workspace_sidebar");
@@ -383,23 +390,26 @@ fn the_sidebar_bay_keeps_the_panel_ids_and_paints_from_the_first_pass() {
             screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, SCREEN)),
             ..Default::default()
         };
-        let panel_ctx = egui::Context::default();
+        let panel_ctx = tasty_egui_theme::new_context();
         let mut panel = None;
-        drop(panel_ctx.run(raw(), |ctx| {
-            let panel_widget = match side {
-                BaySide::Right => egui::SidePanel::right(sidebar_root_id(side)),
-                _ => egui::SidePanel::left(sidebar_root_id(side)),
-            };
-            panel = Some(
-                panel_widget
-                    .exact_width(width)
-                    .resizable(false)
-                    .show_separator_line(false)
-                    .frame(egui::Frame::new().fill(fill))
-                    .show(ctx, |ui| inner_ui(ui))
-                    .inner,
-            );
-        }));
+        panel_ctx
+            .run_pass(raw(), |ctx| {
+                let panel_widget = match side {
+                    BaySide::Right => egui::Panel::right(sidebar_root_id(side)),
+                    _ => egui::Panel::left(sidebar_root_id(side)),
+                };
+                panel = Some(ctx.root_ui(|root_ui| {
+                    panel_widget
+                        .exact_size(width)
+                        .resizable(false)
+                        .show_separator_line(false)
+                        .frame(egui::Frame::new().fill(fill))
+                        .show(root_ui, |ui| inner_ui(ui))
+                        .inner
+                }));
+            })
+            .textures_delta
+            .clear();
         let rect = match side {
             BaySide::Right => egui::Rect::from_min_max(
                 egui::pos2(SCREEN.x - width, 0.0),
@@ -407,13 +417,25 @@ fn the_sidebar_bay_keeps_the_panel_ids_and_paints_from_the_first_pass() {
             ),
             _ => egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, SCREEN.y)),
         };
-        let bay_ctx = egui::Context::default();
+        let bay_ctx = tasty_egui_theme::new_context();
         let mut bay = None;
-        drop(bay_ctx.run(raw(), |ctx| {
-            bay = Some(show_sidebar_bay(ctx, side, rect, fill, |ui| inner_ui(ui)));
-        }));
+        bay_ctx
+            .run_pass(raw(), |ctx| {
+                bay = Some(show_sidebar_bay(ctx, side, rect, fill, |ui| inner_ui(ui)));
+            })
+            .textures_delta
+            .clear();
         let (panel, bay) = (panel.expect("ran"), bay.expect("ran"));
-        assert_eq!(bay, panel, "{side:?}");
+        let id = egui::Id::unique(sidebar_root_id(side));
+        let child = id
+            .with(egui::IdSalt::new(id))
+            .with(egui::IdSalt::new("child"));
+        let expected = InnerUi {
+            id: child,
+            scroll: child.with("sidebar_bay_scroll"),
+            ..panel
+        };
+        assert_eq!(bay, expected, "{side:?}");
         assert!(bay.painted, "{side:?}");
     }
 }
@@ -428,7 +450,7 @@ fn the_sidebar_and_its_separator_stand_in_the_layout_rect() {
             let (mut state, mut session) = test_state();
             let engine = session.borrow_mut();
             engine.runtime.settings.bars = bars(side, "medium");
-            let ctx = egui::Context::default();
+            let ctx = tasty_egui_theme::new_context();
             state.bay_layout = crate::adapters::ui::chrome::bay::main_layout(
                 true,
                 &crate::adapters::ui::chrome::bay::with_bars(&bars(side, "medium")),
@@ -452,12 +474,22 @@ fn the_sidebar_and_its_separator_stand_in_the_layout_rect() {
                     screen_rect: Some(screen),
                     ..Default::default()
                 };
-                output = Some(ctx.run(raw, |ctx| {
-                    // 이유: 이 시험은 그린 자리만 읽는다.
-                    let _ =
-                        draw_full_sidebar(ctx, &mut state, &engine.read(), side_of(side), scale, 0);
-                    seen = Some(anchors(ctx, side_of(side)));
-                }));
+                output = Some({
+                    let mut output = ctx.run_pass(raw, |ctx| {
+                        // 이유: 이 시험은 그린 자리만 읽는다.
+                        let _ = draw_full_sidebar(
+                            ctx,
+                            &mut state,
+                            &engine.read(),
+                            side_of(side),
+                            scale,
+                            0,
+                        );
+                        seen = Some(anchors(ctx, side_of(side)));
+                    });
+                    output.textures_delta.clear();
+                    output
+                });
             }
             let seen = seen.expect("ran");
             for anchor in [seen.collapse, seen.tools] {
@@ -494,7 +526,7 @@ fn the_sidebar_and_its_separator_stand_in_the_layout_rect() {
 fn a_right_click_on_the_empty_sidebar_opens_its_menu_and_the_work_area_stays_free() {
     let (mut state, mut session) = test_state();
     let engine = session.borrow_mut();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let tools = frame(&ctx, &mut state, &engine.read(), "left", 0.0, None)
         .tools
         .expect("painted");
@@ -514,11 +546,13 @@ fn a_right_click_on_the_empty_sidebar_opens_its_menu_and_the_work_area_stays_fre
             ..Default::default()
         };
         let mut taken = false;
-        drop(ctx.run(raw, |ctx| {
+        ctx.run_pass(raw, |ctx| {
             // 이유: 동작은 창 상태로 확인한다.
             let _ = draw_full_sidebar(ctx, state, &engine.read(), BaySide::Left, 1.0, 0);
-            taken = ctx.is_pointer_over_area() || ctx.wants_pointer_input();
-        }));
+            taken = ctx.is_pointer_over_egui() || ctx.egui_wants_pointer_input();
+        })
+        .textures_delta
+        .clear();
         taken
     };
     // 사이드바 위 포인터는 egui 위다(egui-winit이 그 누름을 소비한다).
@@ -543,7 +577,7 @@ fn a_right_click_on_the_empty_sidebar_opens_its_menu_and_the_work_area_stays_fre
     // egui는 위젯이 없는 점에서 `interact_radius` 안의 가장 가까운 위젯을 고르므로, 그 반경 바깥의 첫 점을 본다.
     let width =
         crate::adapters::ui::chrome::bay::sidebar_width(&state.bay_layout, BaySide::Left).value();
-    let radius = ctx.style().interaction.interact_radius;
+    let radius = ctx.global_style().interaction.interact_radius;
     let outside = egui::pos2(width + radius + 1.0, empty.y);
     run(&mut state, vec![egui::Event::PointerMoved(outside)], 0.3);
     let taken = run(

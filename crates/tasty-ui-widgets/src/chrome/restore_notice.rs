@@ -342,7 +342,7 @@ fn path_block(
                         ui.set_min_width(text_width);
                         // 가로 layout의 Label은 줄바꿈 폭을 무한대로 바꾼다. 미리 배치한 galley를 넘겨
                         // 어디서든 줄을 바꾸는 폭을 지킨다.
-                        let galley = ui.fonts(|fonts| fonts.layout_job(job));
+                        let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
                         ui.add(egui::Label::new(galley).selectable(true))
                     });
                     let response = crate::controls::icon_button::IconButton::new()
@@ -379,7 +379,7 @@ mod tests {
     fn frame(ctx: &egui::Context, theme: &Theme, events: Vec<egui::Event>) -> RestoreNoticeOutput {
         let mut output = None;
         // 시험은 그린 결과만 보고 출력 텍스처·명령은 쓰지 않는다.
-        let _output = ctx.run(
+        ctx.run_pass(
             egui::RawInput {
                 events,
                 screen_rect: Some(egui::Rect::from_min_size(
@@ -389,28 +389,32 @@ mod tests {
                 ..Default::default()
             },
             |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
-                    output = Some(restore_notice(
-                        ui,
-                        theme,
-                        &RestoreNoticeView {
-                            id_salt: egui::Id::new("test_notice"),
-                            title: "title",
-                            close_label: "close",
-                            cause: "cause",
-                            label: "label",
-                            path: "/path",
-                            copy_label: "copy",
-                            body: "body",
-                            continue_label: "continue",
-                            title_bar_height: LogicalPx(28.0),
-                            owns_keys: false,
-                        },
-                        360.0,
-                    ));
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| {
+                        output = Some(restore_notice(
+                            ui,
+                            theme,
+                            &RestoreNoticeView {
+                                id_salt: egui::Id::unique("test_notice"),
+                                title: "title",
+                                close_label: "close",
+                                cause: "cause",
+                                label: "label",
+                                path: "/path",
+                                copy_label: "copy",
+                                body: "body",
+                                continue_label: "continue",
+                                title_bar_height: LogicalPx(28.0),
+                                owns_keys: false,
+                            },
+                            360.0,
+                        ));
+                    })
                 });
             },
-        );
+        )
+        .textures_delta
+        .clear();
         output.expect("drawn")
     }
 
@@ -427,7 +431,7 @@ mod tests {
     #[test]
     fn esc_continues_only_while_a_control_inside_has_focus() {
         let theme = theme();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         assert!(
             !frame(&ctx, &theme, Vec::new()).focused_inside,
             "appearing does not take focus"
@@ -468,7 +472,7 @@ mod tests {
     #[test]
     fn a_click_inside_hands_keys_to_the_notice_and_a_click_outside_takes_them_back() {
         let theme = theme();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let rect = frame(&ctx, &theme, Vec::new()).rect;
         // The cause row holds no control, so the press lands on the notice body itself.
         let inside = egui::pos2(rect.center().x, rect.top() + 40.0);

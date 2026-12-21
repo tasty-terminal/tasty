@@ -27,7 +27,7 @@ pub use view::{
 };
 
 /// Visible widget bounds for guided tours and for the reopen tab. A clipped or unpainted target has no anchor.
-#[derive(Clone, Copy, Hash)]
+#[derive(Clone, Copy, Debug, Hash)]
 pub enum SidebarAnchor {
     Workspaces,
     Tools,

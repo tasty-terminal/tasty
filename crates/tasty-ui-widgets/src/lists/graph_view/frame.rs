@@ -61,7 +61,7 @@ pub fn graph_with_drawer<C, D>(
     canvas: impl FnOnce(&mut egui::Ui, LogicalPx) -> C,
 ) -> GraphDrawerSplit<C, D> {
     let (rect, _) = ui.allocate_exact_size(ui.available_size(), egui::Sense::hover());
-    let id = ui.id().with("graph_drawer");
+    let id = ui.scope_id().with("graph_drawer");
     let duration = if theme.reduced_motion {
         0.0
     } else {
@@ -199,7 +199,7 @@ pub fn drawer_body<R>(
                 egui::vec2(theme.spacing_xs.value(), theme.spacing_xs.value());
             egui::ScrollArea::vertical()
                 .auto_shrink([false, false])
-                .drag_to_scroll(false)
+                .scroll_source(tasty_egui_theme::NO_DRAG_SCROLL)
                 .show(ui, |ui| out = Some(add_contents(ui)));
         });
     out
@@ -286,7 +286,7 @@ pub fn drawer_text_block(
                 .max_height(max_h.value())
                 .auto_shrink([false, true])
                 .id_salt(label)
-                .drag_to_scroll(false)
+                .scroll_source(tasty_egui_theme::NO_DRAG_SCROLL)
                 .show(ui, |ui| {
                     ui.add(
                         egui::Label::new(
@@ -319,7 +319,7 @@ pub fn drawer_prose_block(
                 .max_height(max_h.value())
                 .auto_shrink([false, true])
                 .id_salt(label)
-                .drag_to_scroll(false)
+                .scroll_source(tasty_egui_theme::NO_DRAG_SCROLL)
                 .show(ui, |ui| {
                     ui.add(
                         egui::Label::new(
@@ -351,43 +351,48 @@ mod tests {
         for mut theme in [tasty_themes::mocha_fallback(), latte()] {
             theme.reduced_motion = true;
             for width in [360.0, 479.0, 480.0, 560.0, 980.0] {
-                let ctx = egui::Context::default();
+                let ctx = tasty_egui_theme::new_context();
                 let size = egui::vec2(width, 280.0);
                 for selection in [None, Some("a"), Some("b"), None] {
                     let raw = egui::RawInput {
                         screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
                         ..Default::default()
                     };
-                    drop(ctx.run(raw, |ctx| {
-                        egui::CentralPanel::default()
-                            .frame(egui::Frame::NONE)
-                            .show(ctx, |ui| {
-                                let frame = graph_with_drawer(
-                                    ui,
-                                    &theme,
-                                    selection,
-                                    |ui, key| (ui.clip_rect(), key.to_owned()),
-                                    |ui, layout_width| (ui.clip_rect(), layout_width),
-                                );
-                                assert_eq!(frame.viewport, size);
-                                assert_eq!(frame.canvas.1.value(), width);
-                                if let Some(key) = selection {
-                                    let (covered, shown) = frame.drawer.unwrap();
-                                    assert_eq!(shown, key);
-                                    let expected =
-                                        if width < theme.graph_drawer_cover_below().value() {
-                                            width
-                                        } else {
-                                            theme.graph_drawer_width().value()
-                                        };
-                                    assert_eq!(covered.width(), expected);
-                                    assert_eq!(frame.canvas.0.right(), covered.left());
-                                } else {
-                                    assert!(frame.drawer.is_none());
-                                    assert_eq!(frame.canvas.0.width(), width);
-                                }
-                            });
-                    }));
+                    ctx.run_pass(raw, |ctx| {
+                        ctx.root_ui(|root_ui| {
+                            egui::CentralPanel::default().frame(egui::Frame::NONE).show(
+                                root_ui,
+                                |ui| {
+                                    let frame = graph_with_drawer(
+                                        ui,
+                                        &theme,
+                                        selection,
+                                        |ui, key| (ui.clip_rect(), key.to_owned()),
+                                        |ui, layout_width| (ui.clip_rect(), layout_width),
+                                    );
+                                    assert_eq!(frame.viewport, size);
+                                    assert_eq!(frame.canvas.1.value(), width);
+                                    if let Some(key) = selection {
+                                        let (covered, shown) = frame.drawer.unwrap();
+                                        assert_eq!(shown, key);
+                                        let expected =
+                                            if width < theme.graph_drawer_cover_below().value() {
+                                                width
+                                            } else {
+                                                theme.graph_drawer_width().value()
+                                            };
+                                        assert_eq!(covered.width(), expected);
+                                        assert_eq!(frame.canvas.0.right(), covered.left());
+                                    } else {
+                                        assert!(frame.drawer.is_none());
+                                        assert_eq!(frame.canvas.0.width(), width);
+                                    }
+                                },
+                            )
+                        });
+                    })
+                    .textures_delta
+                    .clear();
                 }
             }
         }

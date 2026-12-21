@@ -24,7 +24,7 @@ fn hover_text(
     at: usize,
 ) -> (String, String) {
     let theme = tasty_themes::mocha_fallback();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     crate::fonts::install(&ctx);
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 800.0));
     let input = |time: f64, pointer: Option<egui::Pos2>| egui::RawInput {
@@ -37,9 +37,13 @@ fn hover_text(
     };
     let mut target = Vec::new();
     let run = |raw: egui::RawInput, target: &mut Vec<egui::Rect>| {
-        ctx.run(raw, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| *target = draw(ui, &theme));
-        })
+        let mut output = ctx.run_pass(raw, |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| *target = draw(ui, &theme))
+            });
+        });
+        output.textures_delta.clear();
+        output
     };
     let before = frame_text(&run(input(0.0, None), &mut target));
     let rect = *target.get(at).expect("drawn target");

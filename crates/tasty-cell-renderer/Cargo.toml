@@ -16,7 +16,7 @@ tasty-terminal = { path = "../tasty-terminal", optional = true }
 tasty-terminal-link = { path = "../tasty-terminal-link", optional = true }
 tasty-type-geometry = { path = "../tasty-type-geometry", optional = true }
 tracing = { version = "0.1", optional = true }
-wgpu = { version = "24", optional = true }
+wgpu = { version = "30", optional = true }
 
 [dev-dependencies]
 tasty-themes = { path = "../tasty-themes" }

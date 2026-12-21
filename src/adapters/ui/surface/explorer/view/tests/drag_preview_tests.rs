@@ -6,7 +6,7 @@ fn render(
     list: Option<egui::Rect>,
     hover: Option<egui::Pos2>,
 ) -> (egui::FullOutput, ExplorerView, Theme) {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let theme = Theme::with_colors_and_zoom(tasty_themes::mocha_fallback_colors(), false, 1.0);
     let body = egui::Rect::from_min_max(egui::pos2(100.0, 40.0), egui::pos2(1100.0, 400.0));
     let row = egui::Rect::from_min_max(egui::pos2(120.0, 60.0), egui::pos2(260.0, 88.0));
@@ -26,7 +26,7 @@ fn render(
             pos,
         });
     }
-    let output = ctx.run(
+    let mut output = ctx.run_pass(
         egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
@@ -35,25 +35,28 @@ fn render(
             ..Default::default()
         },
         |ctx| {
-            egui::CentralPanel::default()
-                .frame(egui::Frame::NONE)
-                .show(ctx, |ui| {
-                    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(body));
-                    child.set_clip_rect(body);
-                    push(
-                        &child,
-                        Spot {
-                            path: entry.path.clone(),
-                            is_dir: true,
-                            rect: row,
-                            full: row,
-                            kind: Kind::Entry { wide: true },
-                        },
-                    );
-                    frame(&child, &theme, &mut view, body, &mut None);
-                });
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default()
+                    .frame(egui::Frame::NONE)
+                    .show(root_ui, |ui| {
+                        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(body));
+                        child.set_clip_rect(body);
+                        push(
+                            &child,
+                            Spot {
+                                path: entry.path.clone(),
+                                is_dir: true,
+                                rect: row,
+                                full: row,
+                                kind: Kind::Entry { wide: true },
+                            },
+                        );
+                        frame(&child, &theme, &mut view, body, &mut None);
+                    })
+            });
         },
     );
+    output.textures_delta.clear();
     (output, view, theme)
 }
 

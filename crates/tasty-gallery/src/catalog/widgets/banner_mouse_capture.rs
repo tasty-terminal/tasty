@@ -91,7 +91,7 @@ pub fn draw_anatomy(ui: &mut egui::Ui, theme: &Theme) {
     app_stage(ui, theme, |ui| {
         ui.spacing_mut().item_spacing.y = theme.spacing_lg.value();
         card_slot(ui, theme, "default · hover the card to reveal ×", |ui| {
-            let id = ui.id().with("g_banner_anatomy_card");
+            let id = ui.scope_id().with("g_banner_anatomy_card");
             let prev: Option<egui::Rect> = ui.data(|d| d.get_temp(id));
             let hovered = prev.is_some_and(|r| ui.rect_contains_pointer(r));
             let state = if hovered {

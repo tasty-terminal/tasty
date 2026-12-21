@@ -90,7 +90,7 @@ impl Scene {
             state,
             session,
             mgr,
-            ctx: Context::default(),
+            ctx: tasty_egui_theme::new_context(),
             layout: layout_with_surface(sid, setup.surface),
             input: WindowInput::default(),
             x,
@@ -129,7 +129,8 @@ impl Scene {
             )),
             Some(&self.layout),
         );
-        let out = self.ctx.end_pass();
+        let mut out = self.ctx.end_pass();
+        out.textures_delta.clear();
         self.state.close_input_pass(&self.ctx);
         self.state.press_snapshot = None;
         out

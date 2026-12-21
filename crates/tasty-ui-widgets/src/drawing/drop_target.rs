@@ -57,20 +57,23 @@ mod tests {
     #[test]
     fn the_tint_lands_under_the_row_and_the_ring_over_it() {
         let theme = tasty_themes::mocha_fallback();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(100.0, 20.0));
         let ink = theme.text_primary().to_egui();
-        let out = ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                let slot = DropTintSlot::reserve(ui.painter());
-                ui.painter().line_segment(
-                    [rect.left_center(), rect.right_center()],
-                    egui::Stroke::new(theme.border_width.value(), ink),
-                );
-                slot.fill(ctx, &theme, rect, 0.0);
-                paint_drop_ring(ui.painter(), &theme, rect, 0.0);
+        let mut out = ctx.run_pass(egui::RawInput::default(), |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    let slot = DropTintSlot::reserve(ui.painter());
+                    ui.painter().line_segment(
+                        [rect.left_center(), rect.right_center()],
+                        egui::Stroke::new(theme.border_width.value(), ink),
+                    );
+                    slot.fill(ctx, &theme, rect, 0.0);
+                    paint_drop_ring(ui.painter(), &theme, rect, 0.0);
+                })
             });
         });
+        out.textures_delta.clear();
         let at = |want: &dyn Fn(&egui::Shape) -> bool| {
             out.shapes
                 .iter()
@@ -90,12 +93,15 @@ mod tests {
     #[test]
     fn an_unfilled_slot_paints_nothing() {
         let theme = tasty_themes::mocha_fallback();
-        let ctx = egui::Context::default();
-        let out = ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                DropTintSlot::reserve(ui.painter());
+        let ctx = tasty_egui_theme::new_context();
+        let mut out = ctx.run_pass(egui::RawInput::default(), |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    DropTintSlot::reserve(ui.painter());
+                })
             });
         });
+        out.textures_delta.clear();
         let tint = theme.explorer_drop_target_bg().to_egui();
         assert!(
             !out.shapes

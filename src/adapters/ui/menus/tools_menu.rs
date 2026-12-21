@@ -252,7 +252,7 @@ struct ToolRow {
 
 /// 도구의 고유 이름. 메뉴가 열린 동안 목록이 바뀌어도 활성 행과 누른 행을 이 이름으로 다시 찾는다.
 /// 플러그인 항목의 이름은 `<plugin_id>/<tool_id>`라 플러그인끼리 겹치지 않는다.
-#[derive(Hash)]
+#[derive(Debug, Hash)]
 enum ToolName<'a> {
     Builtin(&'a str),
     Plugin(&'a str),
@@ -261,7 +261,7 @@ enum ToolName<'a> {
 impl ToolRow {
     fn builtin(label_key: &'static str, tools: Option<&[BuiltinTool]>) -> Self {
         Self {
-            id: egui::Id::new(ToolName::Builtin(label_key)),
+            id: egui::Id::unique(ToolName::Builtin(label_key)),
             label: t(label_key).to_owned(),
             enabled: true,
             tools: tools.map(|tools| {
@@ -301,7 +301,7 @@ impl ToolRows {
                 }
             })
             .chain(plugins.iter().map(|item| ToolRow {
-                id: egui::Id::new(ToolName::Plugin(&item.key)),
+                id: egui::Id::unique(ToolName::Plugin(&item.key)),
                 label: crate::adapters::ui::label_or_raw_key(&item.label_i18n_key),
                 enabled: tool_action_block(registry, &item.action, target).is_none(),
                 tools: None,
@@ -911,8 +911,10 @@ mod row_tests {
     /// 본 상자의 크기는 최상위 행만으로 정한다.
     #[test]
     fn the_menu_is_as_tall_as_its_top_rows() {
-        let ctx = egui::Context::default();
-        let _output = ctx.run(egui::RawInput::default(), |_| {});
+        let ctx = tasty_egui_theme::new_context();
+        ctx.run_pass(egui::RawInput::default(), |_| {})
+            .textures_delta
+            .clear();
         let rows = ToolRows::new(&ToolRegistry::default(), None);
         let size = rows.size(&ctx, egui::Vec2::INFINITY);
         let th = theme::theme();

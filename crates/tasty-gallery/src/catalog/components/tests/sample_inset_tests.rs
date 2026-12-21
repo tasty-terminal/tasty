@@ -124,6 +124,8 @@ fn the_ports_sample_header_pads_its_row_by_space_md() {
         .filter_map(|s| match s {
             egui::Shape::Rect(r)
                 if r.brush.is_none()
+                    // 글 칸의 보이지 않는 틀은 세지 않는다.
+                    && (r.fill != egui::Color32::TRANSPARENT || !r.stroke.is_empty())
                     && r.rect.contains_rect(label)
                     && r.rect.height() < frame.height() / 2.0 =>
             {

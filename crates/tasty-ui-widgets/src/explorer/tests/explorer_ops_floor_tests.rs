@@ -77,7 +77,7 @@ fn zero_and_subpixel_wrapping_retains_the_same_single_row_glyph_mesh() {
                     let layout = |width| {
                         let mut job = job.clone();
                         job.wrap = egui::text::TextWrapping::truncate_at_width(width);
-                        ui.fonts(|fonts| fonts.layout_job(job))
+                        ui.fonts_mut(|fonts| fonts.layout_job(job))
                     };
                     let old = layout(1.0);
                     for width in [0.0, 0.25, 0.5, 1.0] {

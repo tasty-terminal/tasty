@@ -9,8 +9,7 @@ use egui::Color32;
 use egui::emath::{Pos2, Rect};
 use egui::epaint::textures::{TextureFilter, TextureOptions, TextureWrapMode, TexturesDelta};
 use egui::epaint::{
-    ClippedPrimitive, ColorImage, FontImage, ImageData, ImageDelta, Mesh, Primitive, TextureId,
-    Vertex,
+    ClippedPrimitive, ColorImage, ImageData, ImageDelta, Mesh, Primitive, TextureId, Vertex,
 };
 
 use crate::mesh_clip::{MAGIC, WIRE_VERSION};
@@ -116,14 +115,22 @@ pub fn encode_paint(
     }
 
     // textures delta
-    w.extend_from_slice(&(textures_delta.set.len() as u32).to_le_bytes());
-    for (id, delta) in &textures_delta.set {
-        write_texture_id(&mut w, *id);
-        write_image_delta(&mut w, delta);
+    // 맵과 집합은 순회 순서가 정해져 있지 않아 id 순으로 적는다. 한 텍스처의 delta 순서는 그대로 둔다.
+    let mut set: Vec<_> = textures_delta.set.iter().collect();
+    set.sort_by_key(|(id, _)| **id);
+    let set_count: usize = set.iter().map(|(_, deltas)| deltas.len()).sum();
+    w.extend_from_slice(&(set_count as u32).to_le_bytes());
+    for (id, deltas) in set {
+        for delta in deltas {
+            write_texture_id(&mut w, *id);
+            write_image_delta(&mut w, delta);
+        }
     }
-    w.extend_from_slice(&(textures_delta.free.len() as u32).to_le_bytes());
-    for id in &textures_delta.free {
-        write_texture_id(&mut w, *id);
+    let mut free: Vec<_> = textures_delta.free.iter().copied().collect();
+    free.sort();
+    w.extend_from_slice(&(free.len() as u32).to_le_bytes());
+    for id in free {
+        write_texture_id(&mut w, id);
     }
 
     w
@@ -211,13 +218,6 @@ fn write_image_data(w: &mut Vec<u8>, image: &ImageData) {
             // Color32 = [u8; 4], Pod.
             w.extend_from_slice(bytemuck::cast_slice::<Color32, u8>(&img.pixels));
         }
-        ImageData::Font(img) => {
-            w.push(1);
-            w.extend_from_slice(&(img.size[0] as u64).to_le_bytes());
-            w.extend_from_slice(&(img.size[1] as u64).to_le_bytes());
-            // f32 coverage, Pod.
-            w.extend_from_slice(bytemuck::cast_slice::<f32, u8>(&img.pixels));
-        }
     }
 }
 
@@ -275,9 +275,17 @@ pub fn decode_paint(bytes: &[u8]) -> Result<DecodedPaint, MeshWireError> {
         free.push(r.read_texture_id()?);
     }
 
+    let mut textures_delta = TexturesDelta::default();
+    for (id, delta) in set {
+        textures_delta.push(id, delta);
+    }
+    for id in free {
+        textures_delta.free(id);
+    }
+
     Ok(DecodedPaint {
         primitives,
-        textures_delta: TexturesDelta { set, free },
+        textures_delta,
         pixels_per_point,
     })
 }
@@ -453,19 +461,10 @@ impl<'a> Reader<'a> {
                 let bytes = self.take(count * core::mem::size_of::<Color32>())?;
                 let mut pixels = vec![Color32::default(); count];
                 bytemuck::cast_slice_mut::<Color32, u8>(&mut pixels).copy_from_slice(bytes);
-                Ok(ImageData::Color(std::sync::Arc::new(ColorImage {
-                    size: [w, h],
+                Ok(ImageData::Color(std::sync::Arc::new(ColorImage::new(
+                    [w, h],
                     pixels,
-                })))
-            }
-            1 => {
-                let bytes = self.take(count * core::mem::size_of::<f32>())?;
-                let mut pixels = vec![0f32; count];
-                bytemuck::cast_slice_mut::<f32, u8>(&mut pixels).copy_from_slice(bytes);
-                Ok(ImageData::Font(FontImage {
-                    size: [w, h],
-                    pixels,
-                }))
+                ))))
             }
             other => Err(MeshWireError::BadTag {
                 what: "ImageData",
@@ -556,12 +555,13 @@ mod tests {
         outside.append(mesh.clone());
         outside.append(right);
         *mesh = outside;
-        let textures = sample_textures_delta();
+        let mut textures = sample_textures_delta();
         let bytes = encode_paint(&oversized, &textures, 1.5);
         let compact = crate::mesh_clip::compact_paint(&bytes, 150).unwrap();
         assert_eq!(compact, encode_paint(&visible, &textures, 1.5));
         assert!(crate::mesh_clip::compact_paint(&bytes, bytes.len()).is_none());
         assert!(crate::mesh_clip::compact_paint(&bytes[..100], 1).is_none());
+        textures.clear();
     }
 
     #[test]
@@ -580,23 +580,27 @@ mod tests {
 
     fn sample_textures_delta() -> TexturesDelta {
         let color = ImageDelta {
-            image: ImageData::Color(std::sync::Arc::new(ColorImage {
-                size: [2, 2],
-                pixels: vec![
+            image: ImageData::Color(std::sync::Arc::new(ColorImage::new(
+                [2, 2],
+                vec![
                     Color32::from_rgba_premultiplied(10, 20, 30, 40),
                     Color32::from_rgba_premultiplied(50, 60, 70, 80),
                     Color32::from_rgba_premultiplied(90, 100, 110, 120),
                     Color32::from_rgba_premultiplied(130, 140, 150, 160),
                 ],
-            })),
+            ))),
             options: TextureOptions::NEAREST,
             pos: Some([4, 8]),
         };
         let font = ImageDelta {
-            image: ImageData::Font(FontImage {
-                size: [3, 1],
-                pixels: vec![0.0, 0.25, 1.0],
-            }),
+            image: ImageData::Color(std::sync::Arc::new(ColorImage::new(
+                [3, 1],
+                vec![
+                    Color32::TRANSPARENT,
+                    Color32::from_white_alpha(64),
+                    Color32::WHITE,
+                ],
+            ))),
             options: TextureOptions {
                 magnification: TextureFilter::Linear,
                 minification: TextureFilter::Nearest,
@@ -605,10 +609,12 @@ mod tests {
             },
             pos: None,
         };
-        TexturesDelta {
-            set: vec![(TextureId::Managed(0), font), (TextureId::User(7), color)],
-            free: vec![TextureId::Managed(3), TextureId::User(99)],
-        }
+        let mut delta = TexturesDelta::default();
+        delta.push(TextureId::Managed(0), font);
+        delta.push(TextureId::User(7), color);
+        delta.free(TextureId::Managed(3));
+        delta.free(TextureId::User(99));
+        delta
     }
 
     /// 핵심: 손으로 만든 primitives/textures 가 round-trip 후 완전히 동일한가.
@@ -616,11 +622,11 @@ mod tests {
     #[test]
     fn round_trip_handmade_byte_identical() {
         let prims = sample_primitives();
-        let delta = sample_textures_delta();
+        let mut delta = sample_textures_delta();
         let ppp = 2.0;
 
         let bytes = encode_paint(&prims, &delta, ppp);
-        let decoded = decode_paint(&bytes).expect("decode");
+        let mut decoded = decode_paint(&bytes).expect("decode");
 
         assert_eq!(decoded.pixels_per_point, ppp);
         assert_eq!(decoded.primitives.len(), prims.len());
@@ -643,6 +649,8 @@ mod tests {
         }
 
         assert_eq!(decoded.textures_delta, delta);
+        decoded.textures_delta.clear();
+        delta.clear();
     }
 
     /// Callback primitive 는 인코드에서 제거되고 mesh 만 남아야 한다.
@@ -682,11 +690,13 @@ mod tests {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(400.0, 300.0))),
             ..Default::default()
         };
-        let full_output = ctx.run(raw_input, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                ui.heading("Tasty egui-mesh");
-                ui.label("round-trip POD wire codec");
-                if ui.button("ok").clicked() {}
+        let mut full_output = ctx.run_pass(raw_input, |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    ui.heading("Tasty egui-mesh");
+                    ui.label("round-trip POD wire codec");
+                    if ui.button("ok").clicked() {}
+                })
             });
         });
 
@@ -703,7 +713,7 @@ mod tests {
         assert!(mesh_count > 0, "expected tessellated meshes");
 
         let bytes = encode_paint(&primitives, &full_output.textures_delta, ppp);
-        let decoded = decode_paint(&bytes).expect("decode");
+        let mut decoded = decode_paint(&bytes).expect("decode");
 
         assert_eq!(decoded.pixels_per_point, ppp);
         assert_eq!(decoded.primitives.len(), mesh_count);
@@ -728,6 +738,8 @@ mod tests {
             );
         }
         assert_eq!(decoded.textures_delta, full_output.textures_delta);
+        decoded.textures_delta.clear();
+        full_output.textures_delta.clear();
     }
 
     #[test]
@@ -749,9 +761,26 @@ mod tests {
         ));
     }
 
+    /// A paint from a plugin built with the version 1 wire (egui 0.31) is refused by its header.
+    #[test]
+    fn an_older_wire_version_is_rejected() {
+        let mut bytes = encode_paint(&[], &TexturesDelta::default(), 1.0);
+        assert_eq!(bytes[4..6], WIRE_VERSION.to_le_bytes());
+        bytes[4..6].copy_from_slice(&1u16.to_le_bytes());
+        assert_eq!(
+            decode_paint(&bytes).err(),
+            Some(MeshWireError::VersionMismatch {
+                expected: WIRE_VERSION,
+                found: 1,
+            })
+        );
+    }
+
     #[test]
     fn truncated_input_is_rejected() {
-        let bytes = encode_paint(&sample_primitives(), &sample_textures_delta(), 1.0);
+        let mut textures = sample_textures_delta();
+        let bytes = encode_paint(&sample_primitives(), &textures, 1.0);
+        textures.clear();
         let truncated = &bytes[..bytes.len() - 4];
         assert!(matches!(
             decode_paint(truncated),

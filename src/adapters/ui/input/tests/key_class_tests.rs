@@ -1,17 +1,21 @@
 use super::*;
 use tasty_utils::local_path::LocalPathExt as _;
 
-/// 잠금 파일이 고른 egui-winit 버전.
-fn locked_egui_winit_version() -> String {
+/// 잠금 파일이 고른 egui-winit 포크 커밋.
+fn locked_egui_winit_commit() -> &'static str {
     const LOCK: &str = include_str!("../../../../../Cargo.lock");
-    let at = LOCK
-        .find("name = \"egui-winit\"\nversion = \"")
+    let (_, package) = LOCK
+        .split_once("name = \"egui-winit\"\n")
         .expect("Cargo.lock 에 egui-winit 이 있다");
-    let rest = &LOCK[at + "name = \"egui-winit\"\nversion = \"".len()..];
-    rest[..rest.find('"').expect("버전 끝")].to_string()
+    let source = package
+        .lines()
+        .find(|line| line.starts_with("source = "))
+        .expect("출처");
+    let (_, commit) = source.split_once('#').expect("git 출처");
+    commit.trim_end_matches('"')
 }
 
-/// cargo 레지스트리에 풀린 잠금 버전 egui-winit 의 `src/lib.rs`.
+/// cargo 가 풀어 둔 잠금 커밋의 egui-winit `src/lib.rs`.
 fn egui_winit_source() -> String {
     let home = std::env::var_os("CARGO_HOME")
         .map(std::path::PathBuf::from)
@@ -19,20 +23,25 @@ fn egui_winit_source() -> String {
             std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join_local(".cargo"))
         })
         .expect("CARGO_HOME 이나 HOME");
-    let dir = format!("egui-winit-{}", locked_egui_winit_version());
-    let src = home.join_local("registry").join_local("src");
-    let found = std::fs::read_dir(&src)
-        .unwrap_or_else(|e| panic!("{}: {e}", src.display()))
+    let commit = locked_egui_winit_commit();
+    let checkouts = home.join_local("git").join_local("checkouts");
+    let found = std::fs::read_dir(&checkouts)
+        .unwrap_or_else(|e| panic!("{}: {e}", checkouts.display()))
         .filter_map(Result::ok)
-        .map(|index| {
-            index
-                .path()
-                .join_local(&dir)
+        .filter(|repo| repo.file_name().to_string_lossy().starts_with("egui-fix-"))
+        .filter_map(|repo| std::fs::read_dir(repo.path()).ok())
+        .flatten()
+        .filter_map(Result::ok)
+        .filter(|rev| commit.starts_with(&*rev.file_name().to_string_lossy()))
+        .map(|rev| {
+            rev.path()
+                .join_local("crates")
+                .join_local("egui-winit")
                 .join_local("src")
                 .join_local("lib.rs")
         })
         .find(|p| p.is_file())
-        .unwrap_or_else(|| panic!("{} 아래 {dir} 이 없다", src.display()));
+        .unwrap_or_else(|| panic!("{} 아래 {commit} 이 없다", checkouts.display()));
     std::fs::read_to_string(found).expect("읽기")
 }
 
@@ -63,27 +72,42 @@ fn body(source: &str, name: &str) -> String {
     body.split_whitespace().collect()
 }
 
-/// T-12b-2: egui 키 판정의 Named 표와 KeyCode 표가 잠금 버전 egui-winit 의 표와 갈래 하나하나 같다.
+/// T-12b-2: egui 키 판정의 Named 표와 KeyCode 표가 잠금 버전 egui-winit 의 표와 갈래 하나하나 같다. 다른 것은 본체가
+/// egui 입력에서 빼는 키(`tasty_key_match::egui_events::is_unused_key`)의 갈래뿐이다.
 #[test]
 fn the_egui_key_tables_match_the_locked_egui_winit() {
     let theirs = egui_winit_source();
     let ours = include_str!("../key_class.rs");
+    let unused: Vec<String> = egui::Key::ALL
+        .iter()
+        .filter(|key| crate::gpu::is_unused_key(**key))
+        .map(|key| format!("=>Key::{key:?},"))
+        .collect();
+    assert!(unused.len() > 30, "{}키만 읽었다", unused.len());
     for name in ["key_from_named_key", "key_from_key_code"] {
         let (a, b) = (arms(ours, name), arms(&theirs, name));
         assert!(a.len() > 50, "{name}: {}갈래만 읽었다", a.len());
-        assert_eq!(a, b, "{name}");
+        let (dropped, kept): (Vec<_>, Vec<_>) = b
+            .into_iter()
+            .partition(|arm| unused.iter().any(|key| arm.ends_with(key.as_str())));
+        assert!(dropped.len() > 20, "{name}: {dropped:?}");
+        assert_eq!(a, kept, "{name}");
     }
 }
 
-/// T-12b-2: 디버그 입력 기록의 클립보드 조합 판정 셋이 egui-winit 의 `is_cut_command`·`is_copy_command`·
-/// `is_paste_command` 와 같다.
+/// T-12b-2: 클립보드 조합 판정 셋은 egui-winit 의 `is_cut_command`·`is_copy_command`·`is_paste_command` 와
+/// Shift·Alt 를 함께 눌러도 된다는 것만 다르다.
 #[test]
 fn the_clipboard_combos_match_the_locked_egui_winit() {
     let theirs = egui_winit_source();
-    let ours = include_str!("../../../../view/main/keys/debug_input.rs");
+    let ours = include_str!("../../../../../crates/tasty-key-match/src/egui_events.rs");
     for name in ["is_cut_command", "is_copy_command", "is_paste_command"] {
-        // 상류는 키 인자 이름이 `keycode` 다.
-        let theirs = body(&theirs, name).replace("keycode", "key");
+        // 상류는 키 인자 이름이 `keycode` 이고 경로를 모두 적는다.
+        let theirs = body(&theirs, name)
+            .replace("keycode", "key")
+            .replace("egui::Key::", "Key::");
+        assert!(theirs.contains("modifiers.command_only()"), "{theirs}");
+        let theirs = theirs.replace("modifiers.command_only()", "modifiers.command");
         assert_eq!(body(ours, name), theirs, "{name}");
     }
 }

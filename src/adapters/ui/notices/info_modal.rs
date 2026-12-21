@@ -259,7 +259,7 @@ pub fn draw_info_modal(
         &th,
         &InfoModalView {
             // 다음 메시지가 앞 메시지의 스크롤 위치를 물려받지 않도록 메시지마다 id를 바꾼다.
-            id_salt: egui::Id::new(INFO_MODAL_ID).with((&current.title, &current.body)),
+            id_salt: egui::Id::unique(INFO_MODAL_ID).with((&current.title, &current.body)),
             body: &current.body,
             style: current.style,
             buttons: &buttons,

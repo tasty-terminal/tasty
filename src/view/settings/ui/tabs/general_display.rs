@@ -141,10 +141,10 @@ fn display_style_combo(
 
     let popup_id = ui.make_persistent_id((id_salt, "display_style_popup"));
     if resp.clicked() {
-        ui.memory_mut(|m| m.toggle_popup(popup_id));
+        egui::Popup::toggle_id(ui.ctx(), popup_id);
     }
     tasty_egui_theme::with_popover_frame(ui, theme, |ui| {
-        egui::popup_below_widget(
+        tasty_egui_theme::popup_below_widget(
             ui,
             popup_id,
             &resp,

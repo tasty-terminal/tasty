@@ -17,16 +17,20 @@ fn run(
     events: Vec<egui::Event>,
     draw: &mut dyn FnMut(&mut egui::Ui),
 ) -> egui::FullOutput {
-    ctx.run(
-        egui::RawInput {
-            screen_rect: Some(SCREEN),
-            events,
-            ..Default::default()
-        },
-        |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| draw(ui));
-        },
-    )
+    {
+        let mut output = ctx.run_pass(
+            egui::RawInput {
+                screen_rect: Some(SCREEN),
+                events,
+                ..Default::default()
+            },
+            |ctx| {
+                ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| draw(ui)));
+            },
+        );
+        output.textures_delta.clear();
+        output
+    }
 }
 
 /// `pos` 를 누르는 프레임과 떼는 프레임을 그린 뒤, 새로 연 팝업이 보이도록 두 프레임을 더 그린다.
@@ -100,6 +104,8 @@ pub fn pick(
                 unit: egui::MouseWheelUnit::Point,
                 delta: egui::vec2(0.0, delta),
                 modifiers: egui::Modifiers::NONE,
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Unknown,
             },
         ]
     };

@@ -11,7 +11,7 @@ use crate::catalog::widgets::dialog as kit;
 const NARROW_FRAME_WIDTH: LogicalPx = LogicalPx(320.0);
 const KOREAN_FRAME_WIDTH: LogicalPx = LogicalPx(440.0);
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Specimen {
     Default,
     AllOn,
@@ -188,7 +188,7 @@ fn page(ui: &mut egui::Ui, th: &Theme, variant: Specimen, lang: &str) {
         &sections,
         |ui, section, row| {
             if row == 0 {
-                let id = ui.id().with("notify");
+                let id = ui.scope_id().with("notify");
                 let mut value = ui.data_mut(|d| d.get_temp(id)).unwrap_or(
                     section != 1 || matches!(variant, Specimen::AllOn | Specimen::Maximum),
                 );
@@ -196,7 +196,7 @@ fn page(ui: &mut egui::Ui, th: &Theme, variant: Specimen, lang: &str) {
                 ui.data_mut(|d| d.insert_temp(id, value));
             } else {
                 let i = section * 2 + row - 1;
-                let id = ui.id().with(fields[i]);
+                let id = ui.scope_id().with(fields[i]);
                 let (mut buf, mut committed) = ui
                     .data_mut(|d| d.get_temp::<(String, i128)>(id))
                     .unwrap_or_else(|| {

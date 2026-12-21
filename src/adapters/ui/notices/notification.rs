@@ -332,7 +332,7 @@ pub(crate) fn draw_notification_content(
         more: t("notification_panel.more"),
         less: t("notification_panel.less"),
     };
-    let key = ui.id().with("notification_view_state");
+    let key = ui.scope_id().with("notification_view_state");
     let mut panel = ui
         .data(|d| d.get_temp::<NotificationPanelState>(key))
         .unwrap_or_default();

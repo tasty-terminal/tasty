@@ -314,7 +314,7 @@ mod tests {
         close: Close,
     ) -> Vec<egui::epaint::ClippedShape> {
         let th = palette(&tasty_themes::mocha_fallback(), zoom);
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let input = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
@@ -323,16 +323,22 @@ mod tests {
             ..Default::default()
         };
         let pass = |input: egui::RawInput| {
-            ctx.run(input, |ctx| {
-                egui::CentralPanel::default()
-                    .frame(egui::Frame::NONE)
-                    .show(ctx, |ui| {
-                        if let Some(clip) = clip {
-                            ui.set_clip_rect(clip);
-                        }
-                        frame(ui, &th, 500.0, true, close, "test");
+            {
+                let mut output = ctx.run_pass(input, |ctx| {
+                    ctx.root_ui(|root_ui| {
+                        egui::CentralPanel::default()
+                            .frame(egui::Frame::NONE)
+                            .show(root_ui, |ui| {
+                                if let Some(clip) = clip {
+                                    ui.set_clip_rect(clip);
+                                }
+                                frame(ui, &th, 500.0, true, close, "test");
+                            })
                     });
-            })
+                });
+                output.textures_delta.clear();
+                output
+            }
             .shapes
         };
         // 툴팁 같은 Area는 첫 패스에 크기만 재고 그리지 않으므로 두 번째 패스의 도형을 쓴다.

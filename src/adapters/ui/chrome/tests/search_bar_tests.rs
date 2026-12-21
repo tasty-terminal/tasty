@@ -7,21 +7,24 @@ use tasty_model::{PhysicalPx, PhysicalRect};
 fn search_input_focus_text_and_invalid_edge_survive_popup_draw() {
     let (mut state, mut session) = test_state();
     let engine = session.borrow_mut();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     state.popups.open_at_focused(
         SEARCH_BAR_POPUP_ID,
         tasty_model::popup_kind::PopupScope::Window,
         egui::pos2(100.0, 100.0),
     );
     let frame = |state: &mut MainViewState, events, modifiers| {
-        ctx.run(
+        let mut output = ctx.run_pass(
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
                     egui::vec2(1280.0, 720.0),
                 )),
-                events,
-                modifiers,
+                events: {
+                    let mut with_modifiers = vec![egui::Event::ModifiersChanged(modifiers)];
+                    with_modifiers.extend(events);
+                    with_modifiers
+                },
                 ..Default::default()
             },
             |ctx| {
@@ -39,7 +42,9 @@ fn search_input_focus_text_and_invalid_edge_survive_popup_draw() {
                     1.0,
                 );
             },
-        )
+        );
+        output.textures_delta.clear();
+        output
     };
     for _ in 0..20 {
         drop(frame(&mut state, vec![], egui::Modifiers::NONE));
@@ -107,7 +112,7 @@ fn search_input_focus_text_and_invalid_edge_survive_popup_draw() {
 fn search_input_has_canonical_height_and_unclipped_ring_in_the_sized_shell() {
     let (mut state, mut session) = test_state();
     let engine = session.borrow_mut();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     state.popups.open_at_focused(
         SEARCH_BAR_POPUP_ID,
         tasty_model::popup_kind::PopupScope::Window,
@@ -117,30 +122,34 @@ fn search_input_has_canonical_height_and_unclipped_ring_in_the_sized_shell() {
     state.popups.get_mut(SEARCH_BAR_POPUP_ID).unwrap().size.y = 1.0;
     let mut last = None;
     for _ in 0..20 {
-        last = Some(ctx.run(
-            egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(
-                    egui::Pos2::ZERO,
-                    egui::vec2(1280.0, 720.0),
-                )),
-                ..Default::default()
-            },
-            |ctx| {
-                crate::adapters::ui::draw_popups(
-                    ctx,
-                    &mut state,
-                    &engine.read(),
-                    &[],
-                    PhysicalRect {
-                        x: PhysicalPx(0.0),
-                        y: PhysicalPx(0.0),
-                        width: PhysicalPx(1280.0),
-                        height: PhysicalPx(720.0),
-                    },
-                    1.0,
-                );
-            },
-        ));
+        last = Some({
+            let mut output = ctx.run_pass(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1280.0, 720.0),
+                    )),
+                    ..Default::default()
+                },
+                |ctx| {
+                    crate::adapters::ui::draw_popups(
+                        ctx,
+                        &mut state,
+                        &engine.read(),
+                        &[],
+                        PhysicalRect {
+                            x: PhysicalPx(0.0),
+                            y: PhysicalPx(0.0),
+                            width: PhysicalPx(1280.0),
+                            height: PhysicalPx(720.0),
+                        },
+                        1.0,
+                    );
+                },
+            );
+            output.textures_delta.clear();
+            output
+        });
     }
     let theme = crate::theme::theme();
     let out = last.unwrap();
@@ -169,7 +178,7 @@ fn escape_frame(
     engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     events: Vec<egui::Event>,
 ) {
-    drop(ctx.run(
+    ctx.run_pass(
         egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
@@ -193,7 +202,9 @@ fn escape_frame(
                 1.0,
             );
         },
-    ));
+    )
+    .textures_delta
+    .clear();
 }
 
 fn escape_event() -> egui::Event {
@@ -230,7 +241,7 @@ fn escape_closes_the_bar_after_the_winit_stage_released_its_popup_focus() {
     let (mut state, mut session) = test_state();
     let session = session.borrow_mut();
     let engine = session.read();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     open_with_query(&ctx, &mut state, &engine);
     // The window's Escape gate runs before the frame that carries the same Escape.
     assert_eq!(
@@ -280,7 +291,7 @@ fn escape_closes_the_bar_while_its_popup_keeps_focus() {
     let (mut state, mut session) = test_state();
     let session = session.borrow_mut();
     let engine = session.read();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     open_with_query(&ctx, &mut state, &engine);
     // 창이 그 Esc 를 판정해 키 주인 바에 넘긴다. 바 본문은 Esc 를 읽지 않고 중앙 단계가 선언대로 닫는다.
     let mut events = vec![escape_event()];
@@ -302,7 +313,7 @@ fn escape_after_a_terminal_click_keeps_the_bar_open() {
     let (mut state, mut session) = test_state();
     let session = session.borrow_mut();
     let engine = session.read();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     open_with_query(&ctx, &mut state, &engine);
     let outside = egui::pos2(900.0, 600.0);
     let button = |pressed| egui::Event::PointerButton {
@@ -336,7 +347,7 @@ fn escape_after_the_find_shortcut_keeps_the_bar_open() {
     let (mut state, mut session) = test_state();
     let session = session.borrow_mut();
     let engine = session.read();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     open_with_query(&ctx, &mut state, &engine);
     let ctrl = egui::Modifiers {
         ctrl: true,
@@ -344,20 +355,22 @@ fn escape_after_the_find_shortcut_keeps_the_bar_open() {
     };
     // 창 키 경로가 find 를 포커스된 검색창에 묶는다.
     bind_to_the_bar(&mut state);
-    drop(ctx.run(
+    ctx.run_pass(
         egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
                 egui::vec2(1280.0, 720.0),
             )),
-            events: vec![egui::Event::Key {
-                key: egui::Key::F,
-                physical_key: Some(egui::Key::F),
-                pressed: true,
-                repeat: false,
-                modifiers: ctrl,
-            }],
-            modifiers: ctrl,
+            events: vec![
+                egui::Event::ModifiersChanged(ctrl),
+                egui::Event::Key {
+                    key: egui::Key::F,
+                    physical_key: Some(egui::Key::F),
+                    pressed: true,
+                    repeat: false,
+                    modifiers: ctrl,
+                },
+            ],
             ..Default::default()
         },
         |ctx| {
@@ -375,7 +388,9 @@ fn escape_after_the_find_shortcut_keeps_the_bar_open() {
                 1.0,
             );
         },
-    ));
+    )
+    .textures_delta
+    .clear();
     assert!(!state.popups.is_focused(SEARCH_BAR_POPUP_ID));
     escape_frame(&ctx, &mut state, &engine, vec![]);
     escape_frame(&ctx, &mut state, &engine, vec![escape_event()]);
@@ -424,7 +439,7 @@ fn typing_searches_the_instance_target_not_the_focused_terminal() {
     let session = session.borrow_mut();
     let engine = session.read();
     assert_ne!(state.focused_surface_id(&engine), Some(TARGET));
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     state.popups.open_request(
         &crate::intent::OpenRequest::new(
             SEARCH_BAR_POPUP_ID,
@@ -472,14 +487,17 @@ fn index_after(
     events: Vec<egui::Event>,
     modifiers: egui::Modifiers,
 ) -> usize {
-    drop(ctx.run(
+    ctx.run_pass(
         egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
                 egui::vec2(1280.0, 720.0),
             )),
-            events,
-            modifiers,
+            events: {
+                let mut with_modifiers = vec![egui::Event::ModifiersChanged(modifiers)];
+                with_modifiers.extend(events);
+                with_modifiers
+            },
             ..Default::default()
         },
         |ctx| {
@@ -497,7 +515,9 @@ fn index_after(
                 1.0,
             );
         },
-    ));
+    )
+    .textures_delta
+    .clear();
     state.search.current_index
 }
 
@@ -509,7 +529,7 @@ fn search_step(
     let (mut state, mut session) = test_state();
     let session = session.borrow_mut();
     let engine = session.read();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     bar_on_the_second_of_three(&ctx, &mut state, &engine);
     let events = events(&ctx);
     index_after(&ctx, &mut state, &engine, events, modifiers)
@@ -621,7 +641,7 @@ fn find_frame(
         panic!("a key press");
     };
     let mut left = false;
-    drop(ctx.run(
+    ctx.run_pass(
         egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
@@ -650,7 +670,9 @@ fn find_frame(
                 )
             });
         },
-    ));
+    )
+    .textures_delta
+    .clear();
     left
 }
 
@@ -677,7 +699,7 @@ fn find_returns_focus_to_the_terminal() {
     let (mut state, mut session) = test_state();
     let session = session.borrow_mut();
     let engine = session.read();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     open_with_query(&ctx, &mut state, &engine);
     assert!(state.popups.is_focused(SEARCH_BAR_POPUP_ID));
     bind_to_the_bar(&mut state);
@@ -695,7 +717,7 @@ fn find_before_the_field_has_focus_is_not_taken() {
     let (mut state, mut session) = test_state();
     let session = session.borrow_mut();
     let engine = session.read();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     state.popups.open_at_focused(
         SEARCH_BAR_POPUP_ID,
         tasty_model::popup_kind::PopupScope::Window,
@@ -716,7 +738,7 @@ fn a_find_in_the_first_band_pass_after_a_palette_open_is_read() {
     let (mut state, mut session) = test_state();
     let session = session.borrow_mut();
     let engine = session.read();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     state.popups.open_at_focused(
         SEARCH_BAR_POPUP_ID,
         tasty_model::popup_kind::PopupScope::Window,
@@ -773,7 +795,7 @@ fn find_bindings_keep_their_meaning() {
             session.runtime.settings.keybindings.find =
                 vec!["f2".into(), "ctrl+f".into(), "alt+f".into()];
             let engine = session.read();
-            let ctx = egui::Context::default();
+            let ctx = tasty_egui_theme::new_context();
             match case {
                 "focused" => open_with_query(&ctx, &mut state, &engine),
                 "other" => {
@@ -840,21 +862,23 @@ fn the_find_keymap_receives_what_the_body_consumes() {
     let mut hits = 0;
     for key in egui::Key::ALL {
         for m in mods {
-            let ctx = egui::Context::default();
+            let ctx = tasty_egui_theme::new_context();
             let raw = egui::RawInput {
-                modifiers: m,
-                events: vec![egui::Event::Key {
-                    key: *key,
-                    physical_key: None,
-                    pressed: true,
-                    repeat: false,
-                    modifiers: m,
-                }],
+                events: vec![
+                    egui::Event::ModifiersChanged(m),
+                    egui::Event::Key {
+                        key: *key,
+                        physical_key: None,
+                        pressed: true,
+                        repeat: false,
+                        modifiers: m,
+                    },
+                ],
                 ..Default::default()
             };
             ctx.begin_pass(raw);
             let body = ctx.input_mut(|i| tasty_key_match::consume_binding_egui(&find, i, false));
-            let _output = ctx.end_pass();
+            ctx.end_pass().textures_delta.clear();
             assert_eq!(
                 find_keymap_receives(&find, *key, m, false),
                 body,
@@ -917,7 +941,7 @@ fn the_bar_border_follows_key_focus_on_every_pass_it_takes_or_loses_keys() {
         .expect("workspace");
     let panes = state.pane_rects(&read, ws, screen, 1.0);
     let th = crate::theme::theme();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let query_id = |ctx: &egui::Context| ctx.memory(|m| m.focused());
     let mut rows: Vec<BarPass> = Vec::new();
     let mut pass = |state: &mut MainViewState,
@@ -929,12 +953,16 @@ fn the_bar_border_follows_key_focus_on_every_pass_it_takes_or_loses_keys() {
                 egui::Pos2::ZERO,
                 egui::vec2(1280.0, 720.0),
             )),
-            events,
-            modifiers,
+            events: {
+                let mut with_modifiers = vec![egui::Event::ModifiersChanged(modifiers)];
+                with_modifiers.extend(events);
+                with_modifiers
+            },
             ..Default::default()
         });
         crate::adapters::ui::draw_popups(&ctx, state, &read, &panes, screen, 1.0);
-        let out = ctx.end_pass();
+        let mut out = ctx.end_pass();
+        out.textures_delta.clear();
         state.close_input_pass(&ctx);
         let bar = state
             .popups
@@ -1222,7 +1250,7 @@ fn field_and_button_focus_marks_follow_the_bar_keys_on_the_same_pass() {
         .expect("workspace");
     let panes = state.pane_rects(&read, ws, screen, 1.0);
     let th = crate::theme::theme();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut rows: Vec<MarkPass> = Vec::new();
     let mut pass = |state: &mut MainViewState,
                     label: &'static str,
@@ -1233,12 +1261,16 @@ fn field_and_button_focus_marks_follow_the_bar_keys_on_the_same_pass() {
                 egui::Pos2::ZERO,
                 egui::vec2(1280.0, 720.0),
             )),
-            events,
-            modifiers,
+            events: {
+                let mut with_modifiers = vec![egui::Event::ModifiersChanged(modifiers)];
+                with_modifiers.extend(events);
+                with_modifiers
+            },
             ..Default::default()
         });
         crate::adapters::ui::draw_popups(&ctx, state, &read, &panes, screen, 1.0);
-        let out = ctx.end_pass();
+        let mut out = ctx.end_pass();
+        out.textures_delta.clear();
         state.close_input_pass(&ctx);
         let bar = state
             .popups

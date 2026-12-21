@@ -260,7 +260,7 @@ impl<'a> CenterState<'a> {
                 max_w.value(),
             );
             job.halign = egui::Align::Center;
-            ui.fonts(|f| f.layout_job(job))
+            ui.fonts_mut(|f| f.layout_job(job))
         };
         let title = layout(self.title, title_font);
         let sub = self

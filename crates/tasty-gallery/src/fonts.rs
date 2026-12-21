@@ -11,7 +11,7 @@ pub const PROSE_FAMILY: &str = "gallery-prose";
 /// Proportional이다. 등록하지 않은 이름 family는 epaint가 패닉한다.
 pub fn prose_family(ctx: &egui::Context) -> egui::FontFamily {
     let prose = egui::FontFamily::Name(PROSE_FAMILY.into());
-    if ctx.fonts(|fonts| fonts.families().contains(&prose)) {
+    if ctx.fonts_mut(|fonts| fonts.families().contains(&prose)) {
         prose
     } else {
         egui::FontFamily::Proportional

@@ -72,7 +72,7 @@ fn stage_size(theme: &Theme, tab: Tab) -> egui::Vec2 {
     egui::vec2(theme.plugins_window_width().value(), h.value())
 }
 
-/// 헤더 밴드 (높이 48) — 본체 `TopBottomPanel::top("plugins_header")`.
+/// 헤더 밴드 (높이 48) — 본체 `Panel::top("plugins_header")`.
 /// 안은 본체와 같은 공용 `plugins_header` 다. 선택 세그먼트와 필터 입력의 유무가 `tab` 에 달려 있다.
 /// `os_close` 면 본체 `PluginsUiState::os_close` 처럼 닫기(X)와 그 옆 간격을 두지 않는다.
 fn header(ui: &mut egui::Ui, theme: &Theme, rect: egui::Rect, tab: Tab, os_close: bool) {
@@ -127,7 +127,7 @@ fn header(ui: &mut egui::Ui, theme: &Theme, rect: egui::Rect, tab: Tab, os_close
                 .layout(egui::Layout::left_to_right(egui::Align::Center)),
             |ui| {
                 // 예제 무대가 바꾼 간격 대신 앱 창의 기본 간격을 쓴다.
-                ui.spacing_mut().item_spacing = ui.ctx().style().spacing.item_spacing;
+                ui.spacing_mut().item_spacing = ui.ctx().global_style().spacing.item_spacing;
                 plugins_header(
                     ui,
                     theme,

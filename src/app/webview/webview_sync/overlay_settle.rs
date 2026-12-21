@@ -268,7 +268,7 @@ mod tests {
                     kind: *kind,
                     layer: egui::LayerId::new(
                         egui::Order::Foreground,
-                        egui::Id::new(r.min.x as i32),
+                        egui::Id::unique(r.min.x as i32),
                     ),
                     rect: *r,
                     opaque_rect: *r,
@@ -479,7 +479,7 @@ mod tests {
     fn window(wv: &FakeOverlayBackend) -> Window<'_> {
         let frame = frame_with(&[(TargetKind::HostPopup, er(10.0, 10.0, 50.0, 50.0))]);
         Window {
-            ctx: egui::Context::default(),
+            ctx: tasty_egui_theme::new_context(),
             targets: frame.targets.clone(),
             frame,
             wv,

@@ -5,7 +5,7 @@
 use super::PopupInstanceId;
 
 fn registry_id() -> egui::Id {
-    egui::Id::new("popup.child_popup_id_registry")
+    egui::Id::unique("popup.child_popup_id_registry")
 }
 
 type ChildPopupIdMap = std::collections::HashMap<(PopupInstanceId, &'static str), egui::Id>;
@@ -85,7 +85,7 @@ pub(super) fn child_layer_ids(ctx: &egui::Context, instance: PopupInstanceId) ->
 /// 아니다. Esc 중앙 단계의 (c)와 하위 화면 갈래가 본문 전에 같은 값으로 읽는다(앞 패스 끝의 열림이다).
 pub(crate) fn child_popup_open(ctx: &egui::Context, instance: PopupInstanceId) -> bool {
     let ids = child_ids(ctx, instance);
-    ctx.memory(|m| ids.iter().any(|id| m.is_popup_open(*id)))
+    ids.iter().any(|id| egui::Popup::is_id_open(ctx, *id))
         || super::menu_boxes::submenu_open(ctx, instance)
 }
 
@@ -127,7 +127,7 @@ pub(super) fn first_draw_in_context(
     popup: super::PopupId,
     instance: PopupInstanceId,
 ) -> bool {
-    let key = egui::Id::new("popup.drawn_in_context").with(popup);
+    let key = egui::Id::unique("popup.drawn_in_context").with(popup);
     ctx.data_mut(|d| {
         let first = d.get_temp::<PopupInstanceId>(key) != Some(instance);
         d.insert_temp(key, instance);

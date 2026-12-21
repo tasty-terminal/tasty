@@ -48,7 +48,7 @@ pub(super) fn l2_ring_then_clicked(
 
 /// 직전 패스까지 본 포커스 행을 적는 egui 임시 데이터 키.
 fn seen_focus_id() -> egui::Id {
-    egui::Id::new("tasty::settings::l2_seen_focus")
+    egui::Id::unique("tasty::settings::l2_seen_focus")
 }
 
 /// 키보드 포커스가 새로 들어온 L2 행을 링 바깥까지 보이게 스크롤한다. 스크롤 영역 안 행은 화면 밖에서도 Tab
@@ -96,7 +96,7 @@ mod tests {
         Vec<(egui::Rect, egui::StrokeKind, egui::Color32)>,
     ) {
         let mut cells = Vec::new();
-        let out = ctx.run(
+        let mut out = ctx.run_pass(
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
@@ -107,9 +107,12 @@ mod tests {
                 ..Default::default()
             },
             |c| {
-                egui::CentralPanel::default().show(c, |ui| cells = draw(ui));
+                c.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| cells = draw(ui))
+                });
             },
         );
+        out.textures_delta.clear();
         let rings = out
             .shapes
             .iter()
@@ -146,7 +149,7 @@ mod tests {
     #[test]
     fn tab_rings_the_l1_tab_inside_clear_of_the_underline() {
         let th = theme();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let underline = super::super::SETTINGS_TAB_UNDERLINE.value();
         let inset = underline + th.focus_ring_offset.value();
         let mut draw = |ui: &mut egui::Ui| l1_tabs(ui, &th);
@@ -171,7 +174,7 @@ mod tests {
     #[test]
     fn tab_rings_the_l2_row_one_offset_off_its_box() {
         let th = theme();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut draw = |ui: &mut egui::Ui| {
             ["Font", "Cursor", "Bell"]
                 .iter()
@@ -201,11 +204,11 @@ mod tests {
     #[test]
     fn a_newly_focused_l2_row_scrolls_into_view_with_its_ring() {
         let th = theme();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let labels: Vec<String> = (0..40).map(|i| format!("Row {i}")).collect();
         let clip = std::cell::Cell::new(egui::Rect::NOTHING);
         let frame = |events: Vec<egui::Event>| {
-            drop(ctx.run(
+            ctx.run_pass(
                 egui::RawInput {
                     screen_rect: Some(egui::Rect::from_min_size(
                         egui::Pos2::ZERO,
@@ -216,16 +219,26 @@ mod tests {
                     ..Default::default()
                 },
                 |c| {
-                    egui::CentralPanel::default().show(c, |ui| {
-                        egui::ScrollArea::vertical().show(ui, |ui| {
-                            clip.set(ui.clip_rect());
-                            for l in &labels {
-                                sidebar_row(ui, &th, l, false, false, false);
-                            }
-                        });
+                    c.root_ui(|root_ui| {
+                        egui::CentralPanel::default().show(root_ui, |ui| {
+                            // 설정 창처럼 끌어 스크롤하지 않는다.
+                            let source = egui::scroll_area::ScrollSource {
+                                drag: egui::scroll_area::DragScroll::Never,
+                                ..Default::default()
+                            };
+                            let list = egui::ScrollArea::vertical().scroll_source(source);
+                            list.show(ui, |ui| {
+                                clip.set(ui.clip_rect());
+                                for l in &labels {
+                                    sidebar_row(ui, &th, l, false, false, false);
+                                }
+                            });
+                        })
                     });
                 },
-            ));
+            )
+            .textures_delta
+            .clear();
         };
         let focused_rect = |ctx: &egui::Context| {
             ctx.memory(|m| m.focused())
@@ -242,8 +255,10 @@ mod tests {
             !clip.get().contains_rect(before),
             "row 11 starts out of view"
         );
-        frame(vec![]);
-        frame(vec![]);
+        // 스크롤은 길어도 0.3초에 끝난다(프레임은 1/60초).
+        for _ in 0..20 {
+            frame(vec![]);
+        }
         let reach = th.focus_ring_offset.value() + th.focus_ring_width.value();
         let row = focused_rect(&ctx);
         assert!(

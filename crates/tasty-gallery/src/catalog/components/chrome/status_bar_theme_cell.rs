@@ -140,7 +140,7 @@ fn bar(ui: &mut egui::Ui, th: &Theme, scaled: &Theme) {
     let gap = th.spacing_sm.value();
     let texts: Vec<_> = ["main", "Latte", "Mocha"]
         .iter()
-        .map(|t| ui.fonts(|f| f.layout_no_wrap((*t).to_owned(), font.clone(), ink)))
+        .map(|t| ui.fonts_mut(|f| f.layout_no_wrap((*t).to_owned(), font.clone(), ink)))
         .collect();
     let text_w: f32 = texts.iter().map(|g| g.size().x).sum();
     let w = BAR_PAD_X.value() * 2.0 + dot + text_w + glyph * 2.0 + gap * 5.0;

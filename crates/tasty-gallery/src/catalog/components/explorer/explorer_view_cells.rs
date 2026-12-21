@@ -449,7 +449,7 @@ pub(in super::super) fn grid_cell_parts(
             ..Default::default()
         },
     );
-    let galley = ui.fonts(|f| f.layout_job(job));
+    let galley = ui.fonts_mut(|f| f.layout_job(job));
     p.galley(
         egui::pos2(
             rect.center().x,
@@ -729,7 +729,7 @@ mod detail_name_tests {
     /// 본체 `detail_view` Name 칸 코드를 옮긴 기준. 본체 표는 열 사이 간격이 0 이라 칸 clip 끝이 곧 칸 끝이다.
     fn app_rule(ui: &mut egui::Ui, theme: &Theme, job: egui::text::LayoutJob, tail: LogicalPx) {
         let room = LogicalPx(ui.clip_rect().right()) - LogicalPx(ui.cursor().left());
-        let text_w = LogicalPx(ui.fonts(|f| f.layout_job(job.clone()).rect.width()));
+        let text_w = LogicalPx(ui.fonts_mut(|f| f.layout_job(job.clone()).rect.width()));
         let w = text_w.min(room - tail).max(LogicalPx::default());
         ui.spacing_mut().item_spacing.x = theme.spacing_xs.value();
         ui.allocate_ui(egui::vec2(w.value(), theme.font_size_body.value()), |ui| {

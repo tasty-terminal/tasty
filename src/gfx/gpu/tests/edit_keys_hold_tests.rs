@@ -262,7 +262,7 @@ fn a_queued_event_keeps_the_arrival_the_window_set() {
 #[test]
 fn a_wheel_after_a_queued_pointer_move_waits_too() {
     use winit::event::{DeviceId, MouseScrollDelta, TouchPhase};
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut state = EditKeyState::<WindowEvent>::default();
     let now = Instant::now();
     let owner = EditKeyOwner::EguiOnly;
@@ -314,7 +314,7 @@ fn a_wheel_after_a_queued_pointer_move_waits_too() {
 /// judged as a copy, and only the input after the focus loss sees them cleared.
 #[test]
 fn a_focus_loss_while_held_keeps_the_replayed_edit_modifiers() {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let settings = crate::settings::KeybindingSettings {
         copy: vec!["alt+c".into()],
         ..Default::default()

@@ -19,7 +19,7 @@ pub(crate) fn balanced_galley(
     balanced_layout(max_w, |w| {
         let mut job = egui::text::LayoutJob::simple(text.to_owned(), font.clone(), color, w);
         job.halign = egui::Align::Center;
-        ctx.fonts(|f| f.layout_job(job))
+        ctx.fonts_mut(|f| f.layout_job(job))
     })
 }
 
@@ -86,16 +86,18 @@ fn is_cjk(c: char) -> bool {
 }
 
 /// egui 가 한자·가나 뒤 줄 머리에 두지 않는 글자.
-const NO_LINE_START: &str = ")]｝〕〉》」』】〙〗〟'\"｠»ヽヾーァィゥェォッャュョヮヵヶぁぃぅぇぉっゃゅょゎゕゖㇰㇱㇲㇳㇴㇵㇶㇷㇸㇹㇺㇻㇼㇽㇾㇿ々〻‐゠–〜?!‼⁇⁈⁉・、:;,。.";
+const NO_LINE_START: &str = ")]｝〕〉》」』】〙〗〟'\"｠»ヽヾーァィゥェォッャュョヮヵヶぁぃぅぇぉっゃゅょゎゕゖㇰㇱㇲㇳㇴㇵㇶㇷㇸㇹㇺㇻㇼㇽㇾㇿ々〻‐゠–〜?!‼⁇⁈⁉・、:;,。.！％），．：；？］”’…";
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn ctx() -> egui::Context {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         // 첫 프레임은 폰트 준비 전이라 한 번 돌려 둔다.
-        let _output = ctx.run(egui::RawInput::default(), |_| {});
+        ctx.run_pass(egui::RawInput::default(), |_| {})
+            .textures_delta
+            .clear();
         ctx
     }
 
@@ -117,12 +119,12 @@ mod tests {
     }
 
     fn widest(g: &egui::Galley) -> f32 {
-        g.rows.iter().map(|r| r.rect.width()).fold(0.0, f32::max)
+        g.rows.iter().map(|r| r.rect().width()).fold(0.0, f32::max)
     }
 
     fn greedy(ctx: &egui::Context, text: &str, w: f32) -> Arc<egui::Galley> {
         let job = egui::text::LayoutJob::simple(text.to_owned(), font(), egui::Color32::WHITE, w);
-        ctx.fonts(|f| f.layout_job(job))
+        ctx.fonts_mut(|f| f.layout_job(job))
     }
 
     /// 한 줄에 들어가는 문장은 그대로 한 줄이다.
@@ -146,7 +148,7 @@ mod tests {
             assert!(widest(&g) <= widest(&plain) + 0.01, "width {w}");
             assert!(widest(&g) <= w + 0.01, "width {w}");
             if g.rows.len() > 1 {
-                let last = g.rows.last().map_or(0.0, |r| r.rect.width());
+                let last = g.rows.last().map_or(0.0, |r| r.rect().width());
                 assert!(last >= widest(&g) * 0.5, "width {w}: {:?}", row_texts(&g));
             }
         }
@@ -157,7 +159,7 @@ mod tests {
     fn a_one_word_tail_moves_up_to_even_lines() {
         let ctx = ctx();
         let text = "Image is too large to open";
-        let one = greedy(&ctx, text, 1000.0).rows[0].rect.width();
+        let one = greedy(&ctx, text, 1000.0).rows[0].rect().width();
         let w = one - 1.0;
         let plain = greedy(&ctx, text, w);
         assert_eq!(row_texts(&plain).last().map(|s| s.trim()), Some("open"));
@@ -174,7 +176,7 @@ mod tests {
         let ctx = ctx();
         let word = "MMMMMMMMMM";
         let text = format!("{word} M");
-        let w = greedy(&ctx, word, 1000.0).rows[0].rect.width() + 4.0;
+        let w = greedy(&ctx, word, 1000.0).rows[0].rect().width() + 4.0;
         let plain = greedy(&ctx, &text, w);
         assert_eq!(plain.rows.len(), 2, "{:?}", row_texts(&plain));
         let g = balanced_galley(&ctx, &text, font(), egui::Color32::WHITE, w);
@@ -191,7 +193,7 @@ mod tests {
         let ctx = ctx();
         let word = "MMMMMMMMMM";
         let text = format!("{word} M");
-        let word_w = greedy(&ctx, word, 1000.0).rows[0].rect.width();
+        let word_w = greedy(&ctx, word, 1000.0).rows[0].rect().width();
         let with_space = greedy(&ctx, &format!("{word} N"), 1000.0).rows[0].glyphs[word.len() + 1]
             .pos
             .x;
@@ -212,7 +214,7 @@ mod tests {
         let ctx = ctx();
         let word = "MMMMMMMMMMMMMMMMMMMM";
         let text = format!("{word} M");
-        let w = greedy(&ctx, word, 1000.0).rows[0].rect.width() * 0.6;
+        let w = greedy(&ctx, word, 1000.0).rows[0].rect().width() * 0.6;
         let g = balanced_galley(&ctx, &text, font(), egui::Color32::WHITE, w);
         let texts = row_texts(&g);
         assert!(breaks_inside_words(&g) >= 1, "{texts:?}");
@@ -235,6 +237,19 @@ mod tests {
                     row_texts(&g)
                 );
             }
+        }
+    }
+
+    /// egui 는 한자·가나 뒤에서 전각 문장부호를 줄 머리에 두지 않는다. 그 앞은 낱말 경계가 아니다.
+    #[test]
+    fn a_full_width_mark_after_cjk_is_not_a_boundary() {
+        let ctx = ctx();
+        for mark in "！％），．：；？］”’…".chars() {
+            let text = format!("一二三{mark}四五六");
+            let one = greedy(&ctx, "一", f32::INFINITY).size().x;
+            let g = greedy(&ctx, &text, one * 3.5);
+            assert_ne!(g.rows[1].glyphs[0].chr, mark, "{text}: {:?}", row_texts(&g));
+            assert!(!is_word_boundary('三', mark), "{mark}");
         }
     }
 }

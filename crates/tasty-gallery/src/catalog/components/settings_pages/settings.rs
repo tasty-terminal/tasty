@@ -163,7 +163,7 @@ pub(in super::super) fn frame(ui: &mut egui::Ui, theme: &Theme) {
         );
         kit::hsep(ui, theme);
         // 콘텐츠 높이는 버튼 줄을 뺀 나머지다. 버튼 줄 높이는 직전 프레임에 잰 값을 쓴다.
-        let footer_id = ui.id().with("settings_footer_h");
+        let footer_id = ui.scope_id().with("settings_footer_h");
         let footer_h: f32 = ui
             .data(|d| d.get_temp(footer_id))
             .unwrap_or(theme.item_height_interactive.value());
@@ -363,7 +363,8 @@ fn l2_sidebar(ui: &mut egui::Ui, theme: &Theme, mid_h: f32) {
                 kit::hsep(ui, theme);
                 kit::region_sym(ui, L2_LIST_PAD, L2_LIST_PAD, |ui| {
                     // 행 사이는 앱 사이드바처럼 테마 egui 스타일의 세로 항목 간격(spacing-xs)이다.
-                    ui.spacing_mut().item_spacing.y = ui.ctx().style().spacing.item_spacing.y;
+                    ui.spacing_mut().item_spacing.y =
+                        ui.ctx().global_style().spacing.item_spacing.y;
                     let mut ring = None;
                     for (i, label) in L2_SECTIONS.iter().enumerate() {
                         let rect = l2_item(ui, theme, label, i == L2_SELECTED);
@@ -390,7 +391,7 @@ fn l2_sidebar(ui: &mut egui::Ui, theme: &Theme, mid_h: f32) {
 
 fn l2_item(ui: &mut egui::Ui, theme: &Theme, label: &str, active: bool) -> egui::Rect {
     let font = egui::FontId::proportional(theme.font_size_body.value());
-    let row_h = ui.fonts(|f| f.row_height(&font));
+    let row_h = ui.fonts_mut(|f| f.row_height(&font));
     let h = row_h + L2_ITEM_PAD_Y.value() * 2.0;
     let w = ui.available_width();
     let (rect, _) = ui.allocate_exact_size(egui::vec2(w, h), egui::Sense::hover());
@@ -648,7 +649,7 @@ fn theme_swatch(
 ) {
     let strip_h = CARD_STRIP_H.value();
     let label_font = egui::FontId::proportional(theme.font_size_caption.value());
-    let label_h = ui.fonts(|f| f.row_height(&label_font)) + CARD_LABEL_PAD.1.value() * 2.0;
+    let label_h = ui.fonts_mut(|f| f.row_height(&label_font)) + CARD_LABEL_PAD.1.value() * 2.0;
     let (rect, _) =
         ui.allocate_exact_size(egui::vec2(width, strip_h + label_h), egui::Sense::hover());
     let radius = theme.corner_radius.value();

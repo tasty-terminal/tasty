@@ -78,7 +78,8 @@ pub(crate) fn kb_record_slot_drawn(
         | KbRecordSlot::AnyKeyRecording(s) => s,
         KbRecordSlot::Add => "",
     };
-    let galley = ui.fonts(|f| f.layout_no_wrap(text.to_owned(), font, egui::Color32::PLACEHOLDER));
+    let galley =
+        ui.fonts_mut(|f| f.layout_no_wrap(text.to_owned(), font, egui::Color32::PLACEHOLDER));
     let pad_x = theme.spacing_sm.value();
     let size = egui::vec2(
         width.value().max(galley.size().x + 2.0 * pad_x),

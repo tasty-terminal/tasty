@@ -115,7 +115,7 @@ fn header(ui: &mut egui::Ui, theme: &Theme) {
             if matches!(button, PortsHeaderButton::Columns) {
                 let id = resp.id.with("columns");
                 if resp.clicked() {
-                    ui.memory_mut(|m| m.toggle_popup(id));
+                    egui::Popup::toggle_id(ui.ctx(), id);
                 }
                 tasty_egui_theme::with_popover_frame(ui, theme, |ui| {
                     tasty_egui_theme::popup_below_widget_unfocused(
@@ -208,11 +208,11 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
                     egui::pos2(ui.max_rect().right(), bottom.value()),
                 );
                 ui.scope_builder(egui::UiBuilder::new().max_rect(rest), |ui| {
-                    egui::TopBottomPanel::bottom("gallery.ports.footer")
+                    egui::Panel::bottom("gallery.ports.footer")
                         .resizable(false)
                         .show_separator_line(false)
                         .frame(egui::Frame::NONE)
-                        .show_inside(ui, |ui| {
+                        .show(ui, |ui| {
                             kit::hsep(ui, theme);
                             kit::region_sym(ui, theme.ports_pad_x(), theme.spacing_sm, |ui| {
                                 ui.horizontal(|ui| {
@@ -237,7 +237,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
                         });
                     egui::CentralPanel::default()
                         .frame(egui::Frame::NONE)
-                        .show_inside(ui, |ui| {
+                        .show(ui, |ui| {
                             // 본체 popup 과 같은 열 정의(공용 PortsColumn)와 표 꾸밈을 쓴다. 열 하한의 합이
                             // 넘치면 가로로 스크롤한다. Workspace·Tab 은 열 선택에서 숨긴 예제다.
                             // 디자인 표는 popup 가장자리에서 별 열(28)부터 시작한다. 즐겨찾기 행도 같다.

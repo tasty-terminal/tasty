@@ -132,7 +132,10 @@ pub fn draw_topics(
             egui::ScrollArea::vertical()
                 .max_height(th.tutorial_topic_body_max_height().value())
                 .auto_shrink([false, true])
-                .drag_to_scroll(false)
+                .scroll_source(egui::scroll_area::ScrollSource {
+                    drag: egui::scroll_area::DragScroll::Never,
+                    ..Default::default()
+                })
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = th.spacing_xs.value();
                     for (number, &i) in rows.iter().enumerate() {
@@ -371,22 +374,25 @@ mod tests {
             ("translucent accent", translucent),
         ] {
             let ctx = egui::Context::default();
-            let out = ctx.run(egui::RawInput::default(), |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
-                    topic_row(
-                        ui,
-                        &th,
-                        TopicRow {
-                            number: 1,
-                            title: "T",
-                            description: "D",
-                            provider: false,
-                            selected: true,
-                            status: ("New", tasty_ui_widgets::TagVariant::Default),
-                        },
-                    );
+            let mut out = ctx.run_pass(egui::RawInput::default(), |ctx| {
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| {
+                        topic_row(
+                            ui,
+                            &th,
+                            TopicRow {
+                                number: 1,
+                                title: "T",
+                                description: "D",
+                                provider: false,
+                                selected: true,
+                                status: ("New", tasty_ui_widgets::TagVariant::Default),
+                            },
+                        );
+                    })
                 });
             });
+            out.textures_delta.clear();
             let mut rects = Vec::new();
             out.shapes
                 .iter()

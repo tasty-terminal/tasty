@@ -7,6 +7,10 @@ use tasty_ui_widgets::{
 
 type ScrollState = egui::containers::scroll_area::State;
 
+/// The scroll area puts its content on a whole pixel, so a row kept by a fractional offset can
+/// move by up to half a pixel. The context draws at one pixel per point.
+const HALF_PIXEL: f32 = 0.5;
+
 fn row(id: u64, title: &'static str) -> NotificationRow<'static> {
     NotificationRow {
         id,
@@ -40,21 +44,24 @@ fn frame(
         less: "Less",
     };
     let mut id = Id::NULL;
-    let output = ctx.run(
+    let mut output = ctx.run_pass(
         RawInput {
             screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(352.0, 300.0))),
             ..Default::default()
         },
         |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                id = ui.make_persistent_id(Id::new("scroll_area"));
-                assert!(
-                    notification_panel(ui, &th, rows, &labels, panel, false).is_empty(),
-                    "rendering must not acknowledge notifications"
-                );
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    id = ui.make_persistent_id(egui::IdSalt::new("scroll_area"));
+                    assert!(
+                        notification_panel(ui, &th, rows, &labels, panel, false).is_empty(),
+                        "rendering must not acknowledge notifications"
+                    );
+                })
             });
         },
     );
+    output.textures_delta.clear();
     (id, output.shapes)
 }
 
@@ -70,7 +77,7 @@ fn title_y(shapes: &[egui::epaint::ClippedShape], title: &str) -> f32 {
 
 #[test]
 fn arrival_keeps_the_visible_item_and_closing_the_stage_discards_the_anchor() {
-    let ctx = Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut panel = NotificationPanelState::default();
     let mut rows = vec![
         row(4, "Fourth"),
@@ -80,22 +87,22 @@ fn arrival_keeps_the_visible_item_and_closing_the_stage_discards_the_anchor() {
     ];
     let (id, _) = frame(&ctx, &mut panel, &rows);
     let mut scroll = ScrollState::load(&ctx, id).expect("scroll state");
-    scroll.offset.y = 100.0;
+    scroll.set_offset(egui::vec2(0.0, 100.0));
     scroll.store(&ctx, id);
     let (_, before) = frame(&ctx, &mut panel, &rows);
-    assert!(ScrollState::load(&ctx, id).unwrap().offset.y > 0.0);
+    assert!(ScrollState::load(&ctx, id).unwrap().unclamped_offset().y > 0.0);
     rows.insert(0, row(5, "Fifth"));
     rows.pop();
     let (_, after) = frame(&ctx, &mut panel, &rows);
     assert!(
-        (title_y(&before, "Third") - title_y(&after, "Third")).abs() < 0.1,
+        (title_y(&before, "Third") - title_y(&after, "Third")).abs() <= HALF_PIXEL,
         "arrival and FIFO eviction must preserve the visible row"
     );
     ctx.data_mut(|data| data.remove::<ScrollState>(id));
     rows.insert(0, row(6, "Sixth"));
     frame(&ctx, &mut panel, &rows);
     assert_eq!(
-        ScrollState::load(&ctx, id).unwrap().offset.y,
+        ScrollState::load(&ctx, id).unwrap().unclamped_offset().y,
         0.0,
         "opening after stage close starts at the top"
     );
@@ -103,7 +110,7 @@ fn arrival_keeps_the_visible_item_and_closing_the_stage_discards_the_anchor() {
 
 #[test]
 fn coalesced_arrival_keeps_existing_visible_row() {
-    let ctx = Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut panel = NotificationPanelState::default();
     let mut rows = vec![
         row(5, "Fifth"),
@@ -115,7 +122,7 @@ fn coalesced_arrival_keeps_existing_visible_row() {
     rows[0].body = "";
     let (id, _) = frame(&ctx, &mut panel, &rows);
     let mut scroll = ScrollState::load(&ctx, id).unwrap();
-    scroll.offset.y = 100.0;
+    scroll.set_offset(egui::vec2(0.0, 100.0));
     scroll.store(&ctx, id);
     let (_, before) = frame(&ctx, &mut panel, &rows);
     // The store preserves ID/order when a new notification coalesces with this row.
@@ -134,7 +141,7 @@ fn coalesced_arrival_keeps_existing_visible_row() {
         "shrinking a row above the viewport must also preserve the visible row"
     );
     let mut scroll = ScrollState::load(&ctx, id).unwrap();
-    scroll.offset.y += 20.0;
+    scroll.set_offset(scroll.unclamped_offset() + egui::vec2(0.0, 20.0));
     scroll.store(&ctx, id);
     let (_, moved) = frame(&ctx, &mut panel, &rows);
     assert!(
@@ -145,7 +152,7 @@ fn coalesced_arrival_keeps_existing_visible_row() {
 
 #[test]
 fn plugin_ids_keep_their_tail_and_expand_without_a_jump_button() {
-    let ctx = Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut state = NotificationPanelState::default();
     let mut plugin = row(17, "Logs");
     plugin.source = "Plugin com.example.infrastructure.notifications.structured-log-viewer";

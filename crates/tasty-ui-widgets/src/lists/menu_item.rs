@@ -209,7 +209,7 @@ pub(crate) fn menu_option_natural_width(
     label: &str,
 ) -> f32 {
     let font = egui::FontId::proportional(theme.font_size_body.value());
-    let label_w = ctx.fonts(|f| {
+    let label_w = ctx.fonts_mut(|f| {
         f.layout_no_wrap(label.to_owned(), font, egui::Color32::PLACEHOLDER)
             .rect
             .width()
@@ -510,7 +510,7 @@ impl MenuRow<'_> {
         width: f32,
     ) -> (std::sync::Arc<egui::Galley>, f32) {
         let available = (width - self.fixed_width(ctx, th)).max(1.);
-        let g = ctx.fonts(|f| {
+        let g = ctx.fonts_mut(|f| {
             f.layout(
                 self.label.to_owned(),
                 egui::FontId::proportional(th.font_size_body.value()),
@@ -578,7 +578,7 @@ mod row_tests {
     }
 
     fn label_width(ctx: &egui::Context, th: &Theme, label: &str) -> f32 {
-        ctx.fonts(|f| {
+        ctx.fonts_mut(|f| {
             f.layout_no_wrap(
                 label.to_owned(),
                 egui::FontId::proportional(th.font_size_body.value()),
@@ -591,13 +591,16 @@ mod row_tests {
 
     /// 폰트가 준비된 Context 에서 `f` 를 실행한다. 첫 프레임은 폰트 준비 전이라 두 번 돌린다.
     fn with_ui<R>(mut f: impl FnMut(&egui::Context, &egui::Ui) -> R) -> R {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut out = None;
         for _ in 0..2 {
             // 프레임 출력(그린 도형)은 이 검사에 필요 없다. 측정값은 `out`으로 받는다.
-            let frame = ctx.run(RawInput::default(), |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| out = Some(f(ctx, ui)));
+            let mut frame = ctx.run_pass(RawInput::default(), |ctx| {
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| out = Some(f(ctx, ui)))
+                });
             });
+            frame.textures_delta.clear();
             drop(frame);
         }
         out.expect("frame ran")
@@ -607,28 +610,31 @@ mod row_tests {
     #[test]
     fn a_menu_item_row_ellipsizes_an_overflowing_label() {
         let th = theme();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut texts: Vec<(String, egui::Rect)> = Vec::new();
         let mut row_rect = egui::Rect::NOTHING;
         for _ in 0..2 {
-            let frame = ctx.run(RawInput::default(), |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
-                    ui.allocate_ui(egui::vec2(NARROW, NARROW), |ui| {
-                        ui.set_max_width(NARROW);
-                        row_rect = super::menu_item(
-                            ui,
-                            &th,
-                            None,
-                            LONG,
-                            None,
-                            super::MenuItemVariant::Normal,
-                            false,
-                            true,
-                        )
-                        .rect;
-                    });
+            let mut frame = ctx.run_pass(RawInput::default(), |ctx| {
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| {
+                        ui.allocate_ui(egui::vec2(NARROW, NARROW), |ui| {
+                            ui.set_max_width(NARROW);
+                            row_rect = super::menu_item(
+                                ui,
+                                &th,
+                                None,
+                                LONG,
+                                None,
+                                super::MenuItemVariant::Normal,
+                                false,
+                                true,
+                            )
+                            .rect;
+                        });
+                    })
                 });
             });
+            frame.textures_delta.clear();
             texts = frame
                 .shapes
                 .iter()
@@ -659,24 +665,27 @@ mod row_tests {
     /// 지정한 호버 상태로 행 하나를 그리고 (호버 배경 사각형 수, 라벨 글자색)을 돌려준다.
     /// 포인터는 화면 밖이라 실제 호버는 생기지 않는다.
     fn draw_row_with_hover(th: &Theme, hovered: bool) -> (usize, egui::Color32) {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut out = (0, egui::Color32::TRANSPARENT);
         for _ in 0..2 {
-            let frame = ctx.run(RawInput::default(), |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
-                    super::menu_item_with_hover(
-                        ui,
-                        th,
-                        None,
-                        "Split pane",
-                        None,
-                        super::MenuItemVariant::Normal,
-                        false,
-                        true,
-                        hovered,
-                    );
+            let mut frame = ctx.run_pass(RawInput::default(), |ctx| {
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| {
+                        super::menu_item_with_hover(
+                            ui,
+                            th,
+                            None,
+                            "Split pane",
+                            None,
+                            super::MenuItemVariant::Normal,
+                            false,
+                            true,
+                            hovered,
+                        );
+                    })
                 });
             });
+            frame.textures_delta.clear();
             let bg = th.menu_item_bg_hover().to_egui_premultiplied();
             let fills = frame
                 .shapes
@@ -698,14 +707,17 @@ mod row_tests {
 
     /// 옵션 행 하나를 그리고 (채움 사각형 수, 라벨 글자색, 체크 도형 수)를 돌려준다.
     fn draw_option(th: &Theme, selected: bool) -> (usize, egui::Color32, usize) {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut out = (0, egui::Color32::TRANSPARENT, 0);
         for _ in 0..2 {
-            let frame = ctx.run(RawInput::default(), |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
-                    super::menu_option(ui, th, "Minimize to background", selected);
+            let mut frame = ctx.run_pass(RawInput::default(), |ctx| {
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| {
+                        super::menu_option(ui, th, "Minimize to background", selected);
+                    })
                 });
             });
+            frame.textures_delta.clear();
             let fills = [
                 th.menu_item_bg_hover().to_egui_premultiplied(),
                 th.surface_active().to_egui(),
@@ -758,21 +770,24 @@ mod row_tests {
     /// 옵션 두 행을 그리고, `focus` 면 둘째(선택) 행에 키보드 포커스를 준 뒤
     /// (surface-active 채움 사각형 수, 둘째 행 rect 와 겹치는 채움인가)를 돌려준다.
     fn focused_option_fills(th: &Theme, focus: bool) -> (usize, bool) {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut out = (0, false);
         for frame_no in 0..3 {
             let mut second = egui::Rect::NOTHING;
-            let frame = ctx.run(RawInput::default(), |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
-                    ui.spacing_mut().item_spacing.y = 0.0;
-                    super::menu_option(ui, th, "Ask", false);
-                    let resp = super::menu_option(ui, th, "Minimize to background", true);
-                    if focus && frame_no == 0 {
-                        resp.request_focus();
-                    }
-                    second = resp.rect;
+            let mut frame = ctx.run_pass(RawInput::default(), |ctx| {
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| {
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        super::menu_option(ui, th, "Ask", false);
+                        let resp = super::menu_option(ui, th, "Minimize to background", true);
+                        if focus && frame_no == 0 {
+                            resp.request_focus();
+                        }
+                        second = resp.rect;
+                    })
                 });
             });
+            frame.textures_delta.clear();
             let active = th.surface_active().to_egui();
             let fills: Vec<egui::Rect> = frame
                 .shapes
@@ -799,29 +814,34 @@ mod row_tests {
     /// 트리거가 좁은 egui ComboBox 를 열어 둔 채 프레임을 돌리고, 목록에 그려진 `label` 행의 글자를 돌려준다.
     /// 열린 목록의 첫 프레임은 egui 가 트리거 폭을 최대 폭으로 주는 크기 측정 패스다.
     fn open_combo_row_text(th: &Theme, label: &str) -> String {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut text = String::new();
         for frame_no in 0..4 {
-            let frame = ctx.run(RawInput::default(), |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
-                    if frame_no == 0 {
-                        // egui ComboBox 가 목록 열림 상태를 저장하는 id(버튼 id 의 "popup").
-                        let id = ui.make_persistent_id(egui::Id::new("narrow")).with("popup");
-                        ui.memory_mut(|m| m.open_popup(id));
-                    }
-                    // 본체 ComboBox 처럼 메뉴 틀(둘레 여백이 목록 폭 계산에 들어간다) 안에서 연다.
-                    tasty_egui_theme::with_popover_frame(ui, th, |ui| {
-                        egui::ComboBox::from_id_salt("narrow")
-                            .selected_text("Ask")
-                            .width(NARROW)
-                            .show_ui(ui, |ui| {
-                                ui.spacing_mut().item_spacing.y = 0.0;
-                                super::menu_option(ui, th, "Ask", true);
-                                super::menu_option(ui, th, label, false);
-                            })
-                    });
+            let mut frame = ctx.run_pass(RawInput::default(), |ctx| {
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| {
+                        if frame_no == 0 {
+                            // egui ComboBox 가 목록 열림 상태를 저장하는 id(버튼 id 의 "popup").
+                            let id = ui
+                                .make_persistent_id(egui::IdSalt::new("narrow"))
+                                .with("popup");
+                            egui::Popup::open_id(ui.ctx(), id);
+                        }
+                        // 본체 ComboBox 처럼 메뉴 틀(둘레 여백이 목록 폭 계산에 들어간다) 안에서 연다.
+                        tasty_egui_theme::with_popover_frame(ui, th, |ui| {
+                            egui::ComboBox::from_id_salt("narrow")
+                                .selected_text("Ask")
+                                .width(NARROW)
+                                .show_ui(ui, |ui| {
+                                    ui.spacing_mut().item_spacing.y = 0.0;
+                                    super::menu_option(ui, th, "Ask", true);
+                                    super::menu_option(ui, th, label, false);
+                                })
+                        });
+                    })
                 });
             });
+            frame.textures_delta.clear();
             text = frame
                 .shapes
                 .iter()

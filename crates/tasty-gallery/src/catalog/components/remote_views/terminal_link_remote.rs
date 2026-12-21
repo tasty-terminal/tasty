@@ -69,7 +69,7 @@ fn term(ui: &mut egui::Ui, theme: &Theme, row: &Row, lang: &str) {
     let surface = theme.surface("terminal");
     let fg: egui::Color32 = surface.focused_fg.into();
     let font = egui::FontId::monospace(theme.font_size_caption.value());
-    let line_h = ui.fonts(|f| f.row_height(&font));
+    let line_h = ui.fonts_mut(|f| f.row_height(&font));
     let pad = theme.spacing_sm.value();
     let word = crate::i18n::t_lang(lang, "attach.mirror_pill_label");
     let bubble = host.map(|host| LinkRemoteTip {
@@ -108,7 +108,7 @@ fn term(ui: &mut egui::Ui, theme: &Theme, row: &Row, lang: &str) {
     );
     let lead = "error: mismatched types at ";
     let lead_w = ui
-        .fonts(|f| f.layout_no_wrap(lead.into(), font.clone(), fg))
+        .fonts_mut(|f| f.layout_no_wrap(lead.into(), font.clone(), fg))
         .rect
         .width();
     let y = top + line_h;
@@ -120,8 +120,8 @@ fn term(ui: &mut egui::Ui, theme: &Theme, row: &Row, lang: &str) {
         fg,
     );
     // 링크 런 — 모든 surface 와 같은 모양.
-    let galley =
-        ui.fonts(|f| f.layout_no_wrap(link.into(), font.clone(), theme.text_on_active().into()));
+    let galley = ui
+        .fonts_mut(|f| f.layout_no_wrap(link.into(), font.clone(), theme.text_on_active().into()));
     let run = egui::Rect::from_min_size(
         egui::pos2(left + lead_w, y),
         egui::vec2(galley.rect.width(), line_h),

@@ -334,7 +334,7 @@ pub(super) fn name_row(
         field_id: view
             .create
             .as_ref()
-            .map(|c| egui::Id::new(("explorer_create_field", &c.dir, c.folder))),
+            .map(|c| egui::Id::unique(("explorer_create_field", &c.dir, c.folder))),
         indent: caption
             .as_ref()
             .map_or(0.0, |_| theme.explorer_create_indent().value()),

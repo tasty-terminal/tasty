@@ -352,7 +352,7 @@ pub fn autocomplete_dropdown(
                     .id_salt(("tasty_autocomplete_list", id_salt))
                     .max_height(max_height)
                     .auto_shrink([true, true])
-                    .drag_to_scroll(false)
+                    .scroll_source(tasty_egui_theme::NO_DRAG_SCROLL)
                     .show(ui, |ui| {
                         for (i, entry) in entries.iter().enumerate() {
                             if candidate_row(
@@ -592,23 +592,26 @@ mod tests {
 
     /// 후보 행의 일치 구간을 그려 그 글자의 밑줄과 글자 mesh 정점 수를 돌려준다.
     fn match_run_paint(theme: &Theme, keyboard_active: bool) -> (egui::Stroke, usize) {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut out = None;
         for _ in 0..2 {
-            let frame = ctx.run(egui::RawInput::default(), |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
-                    candidate_row(
-                        ui,
-                        theme,
-                        "~/notes/readme.md",
-                        false,
-                        None,
-                        keyboard_active,
-                        "read",
-                        true,
-                    );
+            let mut frame = ctx.run_pass(egui::RawInput::default(), |ctx| {
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| {
+                        candidate_row(
+                            ui,
+                            theme,
+                            "~/notes/readme.md",
+                            false,
+                            None,
+                            keyboard_active,
+                            "read",
+                            true,
+                        );
+                    })
                 });
             });
+            frame.textures_delta.clear();
             out = frame.shapes.iter().find_map(|c| match &c.shape {
                 egui::Shape::Text(text) if text.galley.text() == "read" => Some((
                     text.galley.job.sections[0].format.underline,

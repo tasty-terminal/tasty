@@ -125,22 +125,28 @@ mod tests {
     fn history_stage_wraps_columns_and_keeps_stale_examples_together() {
         let theme = tasty_themes::mocha_fallback();
         for width in [1000.0, 600.0] {
-            let ctx = egui::Context::default();
+            let ctx = tasty_egui_theme::new_context();
             crate::fonts::install(&ctx);
             let mut output = None;
             for _ in 0..4 {
-                output = Some(ctx.run(
-                    egui::RawInput {
-                        screen_rect: Some(egui::Rect::from_min_size(
-                            egui::Pos2::ZERO,
-                            egui::vec2(width, 1000.0),
-                        )),
-                        ..Default::default()
-                    },
-                    |ctx| {
-                        egui::CentralPanel::default().show(ctx, |ui| draw(ui, &theme));
-                    },
-                ));
+                output = Some({
+                    let mut output = ctx.run_pass(
+                        egui::RawInput {
+                            screen_rect: Some(egui::Rect::from_min_size(
+                                egui::Pos2::ZERO,
+                                egui::vec2(width, 1000.0),
+                            )),
+                            ..Default::default()
+                        },
+                        |ctx| {
+                            ctx.root_ui(|root_ui| {
+                                egui::CentralPanel::default().show(root_ui, |ui| draw(ui, &theme))
+                            });
+                        },
+                    );
+                    output.textures_delta.clear();
+                    output
+                });
             }
             let menus: Vec<_> = output
                 .unwrap()
@@ -208,22 +214,28 @@ mod tests {
     }
     #[test]
     fn history_separators_stay_between_groups_in_a_horizontal_stage() {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let theme = tasty_themes::mocha_fallback();
         let mut output = None;
         for _ in 0..2 {
-            output = Some(ctx.run(egui::RawInput::default(), |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
-                    ui.horizontal(|ui| {
-                        render_menu(
-                            ui,
-                            &theme,
-                            HISTORY_MENU_WIDTH.value(),
-                            &rows(true, false, false),
-                        )
+            output = Some({
+                let mut output = ctx.run_pass(egui::RawInput::default(), |ctx| {
+                    ctx.root_ui(|root_ui| {
+                        egui::CentralPanel::default().show(root_ui, |ui| {
+                            ui.horizontal(|ui| {
+                                render_menu(
+                                    ui,
+                                    &theme,
+                                    HISTORY_MENU_WIDTH.value(),
+                                    &rows(true, false, false),
+                                )
+                            });
+                        })
                     });
                 });
-            }));
+                output.textures_delta.clear();
+                output
+            });
         }
         let shapes = output.unwrap().shapes;
         let text_y = |label: &str| {

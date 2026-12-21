@@ -64,7 +64,7 @@ pub fn horizontal_tab_bar_with_arrows<T: Copy + PartialEq>(
     tabs: &[(T, &str)],
     active: &mut T,
 ) {
-    let overflow_id = ui.id().with(id_salt).with("overflow");
+    let overflow_id = ui.scope_id().with(id_salt).with("overflow");
     let full_w = ui.available_width();
     let overflowed = ui
         .data(|d| d.get_temp::<bool>(overflow_id))
@@ -86,7 +86,7 @@ pub fn horizontal_tab_bar_with_arrows<T: Copy + PartialEq>(
             .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
             .max_width(viewport_max)
             // 탭 클릭 중 드래그가 스크롤로 바뀌지 않도록 패닝을 끈다.
-            .drag_to_scroll(false)
+            .scroll_source(tasty_egui_theme::NO_DRAG_SCROLL)
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     for (tab, label) in tabs {
@@ -111,7 +111,7 @@ pub fn horizontal_tab_bar_with_arrows<T: Copy + PartialEq>(
             ui.allocate_exact_size(egui::vec2(arrow_w, arrow_w), egui::Sense::click());
 
         let max_offset = (content_w - output.inner_rect.width()).max(0.0);
-        let offset = output.state.offset.x;
+        let offset = output.state.unclamped_offset().x;
         let can_left = offset > 0.0;
         let can_right = offset < max_offset;
         let ink = |enabled: bool| {
@@ -147,7 +147,7 @@ pub fn horizontal_tab_bar_with_arrows<T: Copy + PartialEq>(
         }
         if (new_offset - offset).abs() > f32::EPSILON {
             let mut s = output.state;
-            s.offset.x = new_offset;
+            s.set_offset(egui::vec2(new_offset, s.unclamped_offset().y));
             s.store(ui.ctx(), output.id);
             ui.ctx().request_repaint();
         }
@@ -178,11 +178,14 @@ mod tests {
             ..Default::default()
         };
         let mut add = add;
-        let out = ctx.run(input, |ctx| {
-            egui::CentralPanel::default()
-                .frame(egui::Frame::NONE)
-                .show(ctx, |ui| add(ui));
+        let mut out = ctx.run_pass(input, |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default()
+                    .frame(egui::Frame::NONE)
+                    .show(root_ui, |ui| add(ui))
+            });
         });
+        out.textures_delta.clear();
         let mut shapes = Vec::new();
         out.shapes
             .iter()
@@ -217,7 +220,7 @@ mod tests {
     }
 
     fn one_arrow(ink: TabScrollArrowInk, hovered: bool) -> Vec<egui::Shape> {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         egui_extras::install_image_loaders(&ctx);
         let th = theme();
         let cell = egui::Rect::from_min_size(egui::pos2(10.0, 10.0), egui::vec2(24.0, 24.0));
@@ -262,7 +265,7 @@ mod tests {
     /// 넘친 목록을 처음 그리면 왼쪽은 끝에 닿아 disabled, 오른쪽은 enabled다. 0.4 tint는 없다.
     #[test]
     fn an_overflowing_bar_starts_with_the_left_arrow_disabled() {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         egui_extras::install_image_loaders(&ctx);
         let th = theme();
         let tabs: Vec<(usize, String)> = (0..12).map(|i| (i, format!("tab number {i}"))).collect();
@@ -289,7 +292,7 @@ mod tests {
 
     #[test]
     fn a_bar_that_fits_draws_no_arrows() {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         egui_extras::install_image_loaders(&ctx);
         let th = theme();
         let tabs = [(0usize, "a"), (1, "b")];

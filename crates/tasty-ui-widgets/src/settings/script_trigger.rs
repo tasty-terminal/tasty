@@ -97,7 +97,7 @@ pub fn script_trigger_menu<'a>(
     egui::ScrollArea::vertical()
         .max_height(max_h)
         .min_scrolled_height(content_h.min(max_h))
-        .drag_to_scroll(false)
+        .scroll_source(tasty_egui_theme::NO_DRAG_SCROLL)
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             for ev in events {

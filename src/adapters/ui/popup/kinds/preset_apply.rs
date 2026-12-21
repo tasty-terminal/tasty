@@ -396,7 +396,7 @@ pub(crate) fn draw_apply_preset_view(
         } else {
             egui::ScrollArea::vertical()
                 .max_height(th.autocomplete_max_height().value())
-                .drag_to_scroll(false)
+                .scroll_source(tasty_egui_theme::NO_DRAG_SCROLL)
                 .show(ui, |ui| {
                     for name in names {
                         let is_selected = effective_selected == Some(name.as_str());
@@ -514,7 +514,7 @@ mod tests {
         names: &[String],
         selected: Option<&str>,
     ) -> ApplyPresetAction {
-        run_on(&egui::Context::default(), raw, names, selected)
+        run_on(&tasty_egui_theme::new_context(), raw, names, selected)
     }
 
     fn run_on(
@@ -525,19 +525,23 @@ mod tests {
     ) -> ApplyPresetAction {
         let mut out = ApplyPresetAction::None;
         let theme = test_theme();
-        drop(ctx.run(raw, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                let props = ApplyPresetProps {
-                    theme: &theme,
-                    empty_label: "No presets saved yet.",
-                    apply_button_label: "Apply",
-                    cancel_button_label: "Cancel",
-                    names,
-                    selected,
-                };
-                out = draw_apply_preset_view(ui, &props, &mut owner_keys(ctx));
+        ctx.run_pass(raw, |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    let props = ApplyPresetProps {
+                        theme: &theme,
+                        empty_label: "No presets saved yet.",
+                        apply_button_label: "Apply",
+                        cancel_button_label: "Cancel",
+                        names,
+                        selected,
+                    };
+                    out = draw_apply_preset_view(ui, &props, &mut owner_keys(ctx));
+                })
             });
-        }));
+        })
+        .textures_delta
+        .clear();
         out
     }
 
@@ -598,7 +602,7 @@ mod tests {
         held: Option<crate::adapters::ui::popup::key_input::window_input_test_support::Held>,
     ) -> ApplyPresetAction {
         let names = vec!["alpha".to_string(), "beta".to_string()];
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let press = crate::adapters::ui::popup::key_input::window_input_test_support::held_press(
             &ctx, key, held,
         );
@@ -855,7 +859,7 @@ mod tests {
             crate::intent::UiIntent::from_user_context_menu,
         ));
         on_close_apply_pane_popup(
-            &egui::Context::default(),
+            &tasty_egui_theme::new_context(),
             &mut state,
             &read,
             &crate::adapters::ui::popup::ClosedPopup::test("test"),
@@ -917,7 +921,7 @@ mod tests {
             crate::intent::UiIntent::from_user_context_menu,
         ));
         on_close_apply_pane_popup(
-            &egui::Context::default(),
+            &tasty_egui_theme::new_context(),
             &mut state,
             &read,
             &crate::adapters::ui::popup::ClosedPopup::test("test"),

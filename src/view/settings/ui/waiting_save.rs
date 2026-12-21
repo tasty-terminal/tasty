@@ -112,9 +112,9 @@ fn has_input(events: &[egui::Event], from: usize) -> bool {
             egui::Event::Text(_) => {
                 !(at > 0 && matches!(events[at - 1], egui::Event::Key { pressed: true, .. }))
             }
-            egui::Event::Ime(egui::ImeEvent::Preedit(text) | egui::ImeEvent::Commit(text)) => {
-                !text.is_empty()
-            }
+            egui::Event::Ime(
+                egui::ImeEvent::Preedit { text, .. } | egui::ImeEvent::Commit(text),
+            ) => !text.is_empty(),
             _ => false,
         })
 }

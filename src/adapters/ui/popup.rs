@@ -472,7 +472,7 @@ pub fn title_btn_gap() -> f32 {
 
 /// 헤더 드래그 rect 를 담는 egui temp memory Id (popup id 로 네임스페이스).
 fn header_drag_rect_id(popup_id: PopupId) -> egui::Id {
-    egui::Id::new("popup.header_drag_rect").with(popup_id)
+    egui::Id::unique("popup.header_drag_rect").with(popup_id)
 }
 
 /// 뷰가 그린 헤더 영역을 팝업 ID별로 보고한다. 크기·배율에 따라 달라지는 영역을
@@ -491,7 +491,7 @@ pub(crate) fn reported_header_drag_rect(
 
 /// 팝업 안의 드롭다운 영역을 저장할 공용 슬롯. (인스턴스, overlay_key)로 각각 구분한다.
 fn child_overlay_registry_id() -> egui::Id {
-    egui::Id::new("popup.child_overlay_registry")
+    egui::Id::unique("popup.child_overlay_registry")
 }
 
 /// 등록 키 (인스턴스, overlay_key) → (egui 팝업 id, 영역). 같은 정의의 인스턴스 둘이 서로 덮어쓰지 않는다.
@@ -529,8 +529,7 @@ pub fn report_dropdown_overlay(
     overlay_key: &'static str,
     dropdown_id: egui::Id,
 ) {
-    let rect = ui
-        .memory(|m| m.is_popup_open(dropdown_id))
+    let rect = egui::Popup::is_id_open(ui.ctx(), dropdown_id)
         .then(|| ui.memory(|m| m.area_rect(dropdown_id)))
         .flatten();
     report_child_overlay_rect(
@@ -1835,7 +1834,7 @@ mod tests {
             egui::pos2(500.0, 500.0),
         );
 
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut raw = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
@@ -1851,9 +1850,11 @@ mod tests {
             modifiers: egui::Modifiers::NONE,
         });
 
-        drop(ctx.run(raw, |ctx| {
+        ctx.run_pass(raw, |ctx| {
             mgr.draw(ctx, &mut |_, _| {}, None, &[]);
-        }));
+        })
+        .textures_delta
+        .clear();
 
         let closed = mgr.take_closed_queue();
         assert_eq!(closed.len(), 1);

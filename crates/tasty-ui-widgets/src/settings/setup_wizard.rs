@@ -130,7 +130,7 @@ pub fn choice(ui: &mut Ui, t: &Theme, name: &str, on: bool) -> egui::Response {
         response
     };
     response.widget_info(|| {
-        egui::WidgetInfo::selected(egui::WidgetType::RadioButton, ui.is_enabled(), on, name)
+        egui::WidgetInfo::selected(egui::Role::RadioButton, ui.is_enabled(), on, name)
     });
     response
 }
@@ -190,7 +190,7 @@ pub fn draw(ui: &mut Ui, t: &Theme, p: &Panel<'_>, body: impl FnOnce(&mut Ui)) -
     column.set_clip_rect(content.intersect(ui.clip_rect()));
     egui::ScrollArea::vertical()
         .auto_shrink([false, true])
-        .drag_to_scroll(false)
+        .scroll_source(tasty_egui_theme::NO_DRAG_SCROLL)
         .id_salt(("setup", p.step))
         .show(&mut column, |ui| {
             ui.set_width(ui.available_width() - pad);

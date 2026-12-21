@@ -592,7 +592,7 @@ fn progress_cell(ui: &mut egui::Ui, theme: &Theme, host: &str, id: &str) {
         op_queue_popover(
             ui,
             theme,
-            egui::Id::new(id),
+            egui::Id::unique(id),
             egui::pos2(
                 rect.right() - theme.spacing_sm.value(),
                 status.top() - theme.spacing_xs.value(),

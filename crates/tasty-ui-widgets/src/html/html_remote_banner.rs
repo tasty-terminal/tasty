@@ -81,7 +81,7 @@ pub fn html_remote_marker(
             egui::Sense::hover(),
         ),
     };
-    let resp = ui.interact(rect, ui.id().with("html_remote_marker"), sense);
+    let resp = ui.interact(rect, ui.scope_id().with("html_remote_marker"), sense);
     let blocked = view.kind == HtmlRemoteMarkerKind::Blocked;
     let color = if blocked && resp.hovered() {
         theme.html_remote_marker_fg_hover()
@@ -98,7 +98,7 @@ pub fn html_remote_marker(
     let glyph_rect = egui::Rect::from_center_size(rect.center(), egui::vec2(size, size));
     glyph.image(size, color.to_egui()).paint_at(ui, glyph_rect);
     if resp.hovered() {
-        let window = ui.ctx().screen_rect();
+        let window = ui.ctx().viewport_rect();
         Tooltip::new(view.tooltip)
             .id_source(resp.id)
             .placement_clear_of_native(ui.ctx(), theme, rect, None, window, view.native)
@@ -146,13 +146,16 @@ mod tests {
     #[test]
     fn the_banner_glyph_uses_the_remote_banner_token() {
         let theme = theme();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         egui_extras::install_image_loaders(&ctx);
-        let out = ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                html_remote_banner(ui, &theme, &banner_view(HtmlRemoteBannerState::Blocked));
+        let mut out = ctx.run_pass(egui::RawInput::default(), |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    html_remote_banner(ui, &theme, &banner_view(HtmlRemoteBannerState::Blocked));
+                })
             });
         });
+        out.textures_delta.clear();
         let shapes: Vec<_> = out.shapes.into_iter().map(|c| c.shape).collect();
         assert!(
             image_tints(&shapes).contains(&theme.html_remote_banner_glyph().to_egui()),
@@ -162,25 +165,29 @@ mod tests {
 
     fn marker_shapes(kind: HtmlRemoteMarkerKind, force_hover: bool) -> (Theme, Vec<egui::Shape>) {
         let theme = theme();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         egui_extras::install_image_loaders(&ctx);
-        let out = ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                let hit = html_remote_marker_hit(&theme).value();
-                let rect = egui::Rect::from_min_size(egui::pos2(40.0, 40.0), egui::vec2(hit, hit));
-                html_remote_marker(
-                    ui,
-                    &theme,
-                    rect,
-                    &HtmlRemoteMarkerView {
-                        kind,
-                        tooltip: "tip",
-                        force_hover,
-                        native: &[],
-                    },
-                );
+        let mut out = ctx.run_pass(egui::RawInput::default(), |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    let hit = html_remote_marker_hit(&theme).value();
+                    let rect =
+                        egui::Rect::from_min_size(egui::pos2(40.0, 40.0), egui::vec2(hit, hit));
+                    html_remote_marker(
+                        ui,
+                        &theme,
+                        rect,
+                        &HtmlRemoteMarkerView {
+                            kind,
+                            tooltip: "tip",
+                            force_hover,
+                            native: &[],
+                        },
+                    );
+                })
             });
         });
+        out.textures_delta.clear();
         (theme, out.shapes.into_iter().map(|c| c.shape).collect())
     }
 

@@ -115,14 +115,14 @@ impl<'a> DrillDown<'a> {
                     .id_salt(("tasty_drilldown_detail", self.id_salt))
                     .auto_shrink([false, false])
                     .max_height(body_height(LogicalPx(height), bar_h).value())
-                    .drag_to_scroll(false)
+                    .scroll_source(tasty_egui_theme::NO_DRAG_SCROLL)
                     .show(ui, |ui| detail(ui, theme));
             } else {
                 egui::ScrollArea::vertical()
                     .id_salt(("tasty_drilldown_list", self.id_salt))
                     .auto_shrink([false, false])
                     .max_height(height)
-                    .drag_to_scroll(false)
+                    .scroll_source(tasty_egui_theme::NO_DRAG_SCROLL)
                     .show(ui, |ui| list(ui, theme));
             }
         });
@@ -190,7 +190,7 @@ impl<'a> DrillDown<'a> {
             theme.drilldown_title_fg().to_egui(),
         );
         job.wrap = egui::text::TextWrapping::truncate_at_width((title_right - title_left).max(0.0));
-        let galley = ui.fonts(|f| f.layout_job(job));
+        let galley = ui.fonts_mut(|f| f.layout_job(job));
         let pos = egui::pos2(title_left, rect.center().y - galley.rect.height() * 0.5);
         ui.painter().galley(pos, galley, egui::Color32::PLACEHOLDER);
 

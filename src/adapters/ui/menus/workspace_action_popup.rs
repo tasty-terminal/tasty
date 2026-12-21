@@ -67,9 +67,12 @@ mod tests {
             width: PhysicalPx(1920.0),
             height: PhysicalPx(1080.0),
         };
-        drop(egui::Context::default().run(raw, |ctx| {
-            crate::adapters::ui::draw_popups(ctx, state, &session.read(), &[], rect, 1.0);
-        }));
+        tasty_egui_theme::new_context()
+            .run_pass(raw, |ctx| {
+                crate::adapters::ui::draw_popups(ctx, state, &session.read(), &[], rect, 1.0);
+            })
+            .textures_delta
+            .clear();
     }
 
     /// 활성 workspace 1 옆에 실제로 있는 비활성 workspace 둘: 점유된 mirror workspace 와 저장된 원격 행 `ROW`.

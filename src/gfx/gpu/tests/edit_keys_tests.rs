@@ -71,7 +71,7 @@ fn alt() -> ModifiersState {
 }
 
 fn id(name: &str) -> egui::Id {
-    egui::Id::new(name)
+    egui::Id::unique(name)
 }
 
 struct Ui {
@@ -91,7 +91,7 @@ struct Ui {
 impl Ui {
     fn new() -> Self {
         Self {
-            ctx: egui::Context::default(),
+            ctx: tasty_egui_theme::new_context(),
             field: "hello".into(),
             next: String::new(),
             secret: "pass".into(),
@@ -116,28 +116,33 @@ impl Ui {
         let (field, next, secret) = (&mut self.field, &mut self.next, &mut self.secret);
         let (label, next_at) = (&mut self.label, &mut self.next_at);
         let (field_drawn, field_enabled) = (self.field_drawn, self.field_enabled);
-        self.ctx
-            .run(input, |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
-                    if field_drawn {
+        {
+            let mut output = self.ctx.run_pass(input, |ctx| {
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| {
+                        if field_drawn {
+                            ui.add(
+                                egui::TextEdit::singleline(field)
+                                    .id(id("field"))
+                                    .interactive(field_enabled),
+                            );
+                        }
+                        *next_at = ui.add(egui::TextEdit::singleline(next).id(id("next"))).rect;
+                        let mut read_only: &str = "mirror://address";
+                        ui.add(egui::TextEdit::singleline(&mut read_only).id(id("ro")));
                         ui.add(
-                            egui::TextEdit::singleline(field)
-                                .id(id("field"))
-                                .interactive(field_enabled),
+                            egui::TextEdit::singleline(secret)
+                                .password(true)
+                                .id(id("pw")),
                         );
-                    }
-                    *next_at = ui.add(egui::TextEdit::singleline(next).id(id("next"))).rect;
-                    let mut read_only: &str = "mirror://address";
-                    ui.add(egui::TextEdit::singleline(&mut read_only).id(id("ro")));
-                    ui.add(
-                        egui::TextEdit::singleline(secret)
-                            .password(true)
-                            .id(id("pw")),
-                    );
-                    *label = ui.label("label text").rect;
+                        *label = ui.label("label text").rect;
+                    })
                 });
-            })
-            .platform_output
+            });
+            output.textures_delta.clear();
+            output
+        }
+        .platform_output
     }
 
     fn focus(&mut self, name: &str) {
@@ -676,7 +681,7 @@ fn a_label_selection_copy_acts_at_once() {
     ui.frame(vec![egui::Event::PointerMoved(start), button(start, true)]);
     ui.frame(vec![egui::Event::PointerMoved(end)]);
     ui.frame(vec![button(end, false)]);
-    if !egui::text_selection::LabelSelectionState::load(&ui.ctx).has_selection() {
+    if !super::label_selected(&ui.ctx) {
         // The label's place depends on egui's default style; fail loudly rather than pass empty.
         panic!("the drag did not select the label");
     }

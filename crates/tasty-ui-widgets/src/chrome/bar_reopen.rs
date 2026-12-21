@@ -290,7 +290,7 @@ mod tests {
     #[test]
     fn a_press_on_the_tab_reports_a_click() {
         let th = theme(1.0);
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let rect = bar_reopen_rect(&th, WORK, BarReopenEdge::Left, Some(20.0));
         let pos = rect.center();
         let mut clicked = false;
@@ -318,15 +318,24 @@ mod tests {
                 events,
                 ..Default::default()
             };
-            drop(ctx.run(input, |ctx| {
-                egui::CentralPanel::default()
-                    .frame(egui::Frame::NONE)
-                    .show(ctx, |ui| {
-                        clicked |=
-                            bar_reopen_button(ui, &th, rect, BarReopenEdge::Left, "Show sidebar")
-                                .clicked();
-                    });
-            }));
+            ctx.run_pass(input, |ctx| {
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default()
+                        .frame(egui::Frame::NONE)
+                        .show(root_ui, |ui| {
+                            clicked |= bar_reopen_button(
+                                ui,
+                                &th,
+                                rect,
+                                BarReopenEdge::Left,
+                                "Show sidebar",
+                            )
+                            .clicked();
+                        })
+                });
+            })
+            .textures_delta
+            .clear();
         }
         assert!(clicked);
     }
@@ -334,18 +343,23 @@ mod tests {
     #[test]
     fn the_tab_is_not_a_keyboard_stop() {
         let th = theme(1.0);
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let rect = bar_reopen_rect(&th, WORK, BarReopenEdge::Left, None);
         let mut sense = None;
-        drop(ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default()
-                .frame(egui::Frame::NONE)
-                .show(ctx, |ui| {
-                    sense = Some(
-                        bar_reopen_button(ui, &th, rect, BarReopenEdge::Left, "Show sidebar").sense,
-                    );
-                });
-        }));
+        ctx.run_pass(egui::RawInput::default(), |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default()
+                    .frame(egui::Frame::NONE)
+                    .show(root_ui, |ui| {
+                        sense = Some(
+                            bar_reopen_button(ui, &th, rect, BarReopenEdge::Left, "Show sidebar")
+                                .sense,
+                        );
+                    })
+            });
+        })
+        .textures_delta
+        .clear();
         let sense = sense.expect("drawn");
         assert!(sense.senses_click());
         assert!(!sense.is_focusable());

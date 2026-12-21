@@ -23,18 +23,22 @@ const ENTRY_SUBTABS: &[KeybindingsSubTab] = &[
 
 /// 한 프레임 안에서 `f` 를 부른다.
 fn with_ui(f: impl FnOnce(&egui::Ui)) {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     tasty_egui_theme::install_cjk_fallback(&ctx);
     tasty_egui_theme::apply_theme_to_egui(&crate::theme::theme(), &ctx);
     let mut f = Some(f);
     // 출력은 쓰지 않는다. 측정은 `f` 안에서 끝난다.
-    drop(ctx.run(Default::default(), |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| {
-            if let Some(f) = f.take() {
-                f(ui);
-            }
+    ctx.run_pass(Default::default(), |ctx| {
+        ctx.root_ui(|root_ui| {
+            egui::CentralPanel::default().show(root_ui, |ui| {
+                if let Some(f) = f.take() {
+                    f(ui);
+                }
+            })
         });
-    }));
+    })
+    .textures_delta
+    .clear();
 }
 
 #[test]

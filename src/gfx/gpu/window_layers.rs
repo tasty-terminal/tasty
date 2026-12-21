@@ -89,9 +89,12 @@ impl WindowLayers for MainWindowLayers<'_> {
         #[cfg(target_os = "macos")]
         if self.state.toasts.present_opens_cutout() {
             let submitted = self.gpu.queue.submit([]);
-            self.gpu
-                .device
-                .poll(wgpu::Maintain::WaitForSubmissionIndex(submitted));
+            if let Err(e) = self.gpu.device.poll(wgpu::PollType::Wait {
+                submission_index: Some(submitted),
+                timeout: None,
+            }) {
+                tracing::warn!("waiting for the present submission failed: {e}");
+            }
         }
         if let Some(job) = self.overlay_job.take() {
             self.state

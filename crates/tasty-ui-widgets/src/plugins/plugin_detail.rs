@@ -154,7 +154,7 @@ fn meta_unit(
     let gap = theme.spacing_sm.value();
     let dot = sep.then(|| {
         ui.ctx()
-            .fonts(|f| f.layout_no_wrap("·".to_owned(), font.clone(), muted))
+            .fonts_mut(|f| f.layout_no_wrap("·".to_owned(), font.clone(), muted))
     });
     let lead = dot.as_ref().map_or(0.0, |g| g.size().x + gap);
     let color = if is_link {
@@ -181,7 +181,7 @@ fn meta_unit(
     job.wrap.max_width = (ui.max_rect().width() - lead).max(0.0);
     job.wrap.max_rows = if wrap_long { usize::MAX } else { 1 };
     job.wrap.break_anywhere = true;
-    let galley = ui.ctx().fonts(|f| f.layout_job(job));
+    let galley = ui.ctx().fonts_mut(|f| f.layout_job(job));
     let height = dot
         .as_ref()
         .map_or(galley.size().y, |g| g.size().y.max(galley.size().y));

@@ -58,6 +58,7 @@ pub(super) fn restrict_to_pages(
                 out.push(ClippedShape {
                     clip_rect: clip,
                     shape: shape.shape.clone(),
+                    transform_after_tessellation: shape.transform_after_tessellation,
                 });
             }
         }
@@ -170,15 +171,13 @@ impl super::GpuState {
         let (output, view) = {
             let acquire_start = std::time::Instant::now();
             crate::stall_watchdog::set_phase(crate::stall_watchdog::Phase::Acquire);
-            let acquired = match overlay.surface.get_current_texture() {
+            let acquired = match super::surface_error::acquire(&overlay.surface) {
                 Ok(o) => Ok(o),
-                Err(wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated) => {
+                Err(crate::gpu::SurfaceError::Lost | crate::gpu::SurfaceError::Outdated) => {
                     overlay.surface.configure(&self.device, &overlay.config);
                     #[cfg(target_os = "macos")]
                     super::drawable::overlay(&*overlay.host);
-                    overlay
-                        .surface
-                        .get_current_texture()
+                    super::surface_error::acquire(&overlay.surface)
                         .map_err(|e| format!("overlay surface lost: {e}"))
                 }
                 Err(e) => Err(format!("overlay surface failed: {e}")),
@@ -209,6 +208,7 @@ impl super::GpuState {
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &view,
                     resolve_target: None,
+                    depth_slice: None,
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
                         store: wgpu::StoreOp::Store,
@@ -217,6 +217,7 @@ impl super::GpuState {
                 depth_stencil_attachment: None,
                 timestamp_writes: None,
                 occlusion_query_set: None,
+                multiview_mask: None,
             });
         }
         self.submit_commands(std::iter::once(encoder.finish()));
@@ -233,7 +234,7 @@ impl super::GpuState {
             &screen_descriptor,
         );
         #[cfg(not(windows))]
-        output.present();
+        self.queue.present(output);
         #[cfg(windows)]
         {
             let overlay = self
@@ -271,7 +272,7 @@ mod tests {
     }
 
     fn fg(name: &str) -> egui::LayerId {
-        egui::LayerId::new(egui::Order::Foreground, egui::Id::new(name))
+        egui::LayerId::new(egui::Order::Foreground, egui::Id::unique(name))
     }
 
     #[test]
@@ -303,6 +304,7 @@ mod tests {
     #[test]
     fn clips_are_limited_to_the_pages() {
         let shape = ClippedShape {
+            transform_after_tessellation: Default::default(),
             clip_rect: er(0.0, 0.0, 1000.0, 800.0),
             shape: egui::Shape::rect_filled(er(0.0, 0.0, 1000.0, 800.0), 0.0, egui::Color32::BLACK),
         };
@@ -311,6 +313,7 @@ mod tests {
         let clips: Vec<egui::Rect> = out.iter().map(|s| s.clip_rect).collect();
         assert_eq!(clips, pages.to_vec());
         let away = ClippedShape {
+            transform_after_tessellation: Default::default(),
             clip_rect: er(0.0, 0.0, 50.0, 50.0),
             shape: egui::Shape::Noop,
         };
@@ -320,12 +323,12 @@ mod tests {
     /// 실제 egui 프레임에서 팝업 레이어만 복제되고 탭 바·상태 바 같은 바탕 레이어는 빠진다.
     #[test]
     fn the_overlay_job_holds_popups_and_not_the_tab_or_status_bar() {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let popup = fg("popup");
         let mut cloned = Vec::new();
-        let _output = ctx.run(egui::RawInput::default(), |ctx| {
-            let tab_bar = egui::LayerId::new(egui::Order::Background, egui::Id::new("tab_bar"));
-            let status = egui::LayerId::new(egui::Order::Middle, egui::Id::new("status_bar"));
+        ctx.run_pass(egui::RawInput::default(), |ctx| {
+            let tab_bar = egui::LayerId::new(egui::Order::Background, egui::Id::unique("tab_bar"));
+            let status = egui::LayerId::new(egui::Order::Middle, egui::Id::unique("status_bar"));
             ctx.layer_painter(tab_bar).rect_filled(
                 er(0.0, 0.0, 400.0, 30.0),
                 0.0,
@@ -346,7 +349,9 @@ mod tests {
                 &[target(TargetKind::HostPopup, popup)],
                 &[er(0.0, 0.0, 400.0, 600.0)],
             );
-        });
+        })
+        .textures_delta
+        .clear();
         let colors: Vec<egui::Color32> = cloned
             .iter()
             .filter_map(|s| match &s.shape {

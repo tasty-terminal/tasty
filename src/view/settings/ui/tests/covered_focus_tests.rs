@@ -183,16 +183,13 @@ fn a_dropdown_inside_the_cover_keeps_focus_and_hover() {
     // 처음 나타난 메뉴 영역은 크기만 잰다. 그다음 패스의 출력에서 항목 자리를 읽는다.
     drop(drain_settings(&mut h, &mut p, &mut st));
     let out = drain_settings(&mut h, &mut p, &mut st);
-    assert!(
-        h.ctx.memory(|m| m.any_popup_open()),
-        "the crumbs menu is open"
-    );
+    assert!(egui::Popup::is_any_open(&h.ctx), "the crumbs menu is open");
     let item = text_rect_in(&out, "d00").center();
     let floor = st.popups.window_cover_floor().expect("the chooser floor");
     h.hover(item);
     drop(drain_settings(&mut h, &mut p, &mut st));
     assert!(
-        h.ctx.memory(|m| m.any_popup_open()),
+        egui::Popup::is_any_open(&h.ctx),
         "the crumbs menu stays open"
     );
     let layer = h.ctx.layer_id_at(item).expect("a layer under the item");
@@ -202,7 +199,7 @@ fn a_dropdown_inside_the_cover_keeps_focus_and_hover() {
     h.ctx.memory_mut(|m| m.request_focus(id));
     drop(drain_settings(&mut h, &mut p, &mut st));
     assert!(
-        h.ctx.memory(|m| m.any_popup_open()),
+        egui::Popup::is_any_open(&h.ctx),
         "the crumbs menu stays open"
     );
     assert_eq!(focused(&h.ctx), Some(id), "the menu item keeps the focus");

@@ -194,7 +194,7 @@ fn drill(ui: &mut egui::Ui, theme: &Theme, st: &mut DemoState, w: f32, h: f32) {
             .show(ui, th);
         if resp.clicked() {
             ui.ctx()
-                .data_mut(|d| d.insert_temp(egui::Id::new("g_drilldown_apply"), true));
+                .data_mut(|d| d.insert_temp(egui::Id::unique("g_drilldown_apply"), true));
         }
     };
     let out = DrillDown::new("prim_drilldown")
@@ -237,7 +237,7 @@ fn drill(ui: &mut egui::Ui, theme: &Theme, st: &mut DemoState, w: f32, h: f32) {
         );
     // actions 슬롯은 `&dyn Fn` 이라 클릭을 temp data 로 꺼낸다.
     let apply_clicked = ui.ctx().data_mut(|d| {
-        d.remove_temp::<bool>(egui::Id::new("g_drilldown_apply"))
+        d.remove_temp::<bool>(egui::Id::unique("g_drilldown_apply"))
             .unwrap_or(false)
     });
     if let Some(i) = clicked_row {

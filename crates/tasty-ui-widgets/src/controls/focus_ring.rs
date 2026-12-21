@@ -110,7 +110,7 @@ pub fn paint_field_ring(
 
 /// 고정 포커스 표본 문맥을 기록하는 egui 임시 데이터 키. 값은 중첩 깊이다.
 fn pinned_focus_id() -> egui::Id {
-    egui::Id::new("tasty_ui_widgets::focus_ring::pinned_focus")
+    egui::Id::unique("tasty_ui_widgets::focus_ring::pinned_focus")
 }
 
 /// `content` 안의 컨트롤(Button·IconButton·Checkbox·Switch)을 키보드 포커스를 가진 모양으로 그린다. egui 포커스는 한

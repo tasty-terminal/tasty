@@ -87,7 +87,9 @@ impl OverlayBitmap {
         // The visibility gate requires this frame, never the previous popup. Stop waiting on a stalled GPU.
         let deadline = Instant::now() + Duration::from_millis(250);
         loop {
-            gpu.device.poll(wgpu::Maintain::Poll);
+            if let Err(e) = gpu.device.poll(wgpu::PollType::Poll) {
+                return Err(format!("overlay readback poll failed: {e}"));
+            }
             match rx.try_recv() {
                 Ok(Ok(())) => break,
                 Ok(Err(e)) => return Err(format!("overlay readback failed: {e}")),
@@ -100,12 +102,15 @@ impl OverlayBitmap {
                 Err(_) => std::thread::yield_now(),
             }
         }
-        let result = host.present_bitmap(
-            [size.width, size.height],
-            self.pitch,
-            &slice.get_mapped_range(),
-            self.texture.format() == wgpu::TextureFormat::Rgba8Unorm,
-        );
+        let result = match slice.get_mapped_range() {
+            Ok(pixels) => host.present_bitmap(
+                [size.width, size.height],
+                self.pitch,
+                &pixels,
+                self.texture.format() == wgpu::TextureFormat::Rgba8Unorm,
+            ),
+            Err(e) => Err(format!("overlay readback mapping failed: {e}")),
+        };
         self.buffer.unmap();
         result
     }

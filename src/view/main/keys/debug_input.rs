@@ -4,6 +4,7 @@
 #![cfg(debug_assertions)]
 
 use super::super::keys::input_segment::{key_focus, press_focus, segment_focus};
+use crate::gpu::{is_copy_command, is_cut_command, is_paste_command};
 use crate::runtime::engine::engine_read::EngineRead;
 use tasty_model::PhysicalPx;
 use winit::dpi::PhysicalPosition;
@@ -365,6 +366,8 @@ pub(crate) fn pointer_events(
             unit: unit.to_egui(),
             delta: egui::vec2(dx, dy),
             modifiers,
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
         }],
     }
 }
@@ -535,7 +538,7 @@ pub(crate) fn egui_key_load(
     key_events(key, pressed, held, || sink.clipboard_text())
 }
 
-/// egui-winit 0.31.1 `State::on_keyboard_input`의 변환을 옮겨 적은 것. 눌린 편집 명령은
+/// egui-winit `State::on_keyboard_input`과 `tasty_key_match::egui_events::settle_window_event`을 거친 변환을 옮겨 적은 것. 눌린 편집 명령은
 /// 복사·잘라내기·붙여넣기 이벤트 하나로 바꾸고 같은 눌림의 `Key`는 넣지 않는다. 붙여넣기는
 /// 클립보드 글자의 `\r\n`을 `\n`으로 바꾸고, 비어 있으면 아무것도 넣지 않는다.
 fn key_events(
@@ -569,27 +572,6 @@ fn key_events(
         modifiers,
     };
     (vec![event], PushedKey::Key)
-}
-
-/// egui-winit 0.31.1의 동명 판정을 옮겨 적은 것(상류 함수가 비공개다).
-fn is_cut_command(modifiers: egui::Modifiers, key: egui::Key) -> bool {
-    key == egui::Key::Cut
-        || (modifiers.command && key == egui::Key::X)
-        || (cfg!(target_os = "windows") && modifiers.shift && key == egui::Key::Delete)
-}
-
-/// egui-winit 0.31.1의 동명 판정을 옮겨 적은 것.
-fn is_copy_command(modifiers: egui::Modifiers, key: egui::Key) -> bool {
-    key == egui::Key::Copy
-        || (modifiers.command && key == egui::Key::C)
-        || (cfg!(target_os = "windows") && modifiers.ctrl && key == egui::Key::Insert)
-}
-
-/// egui-winit 0.31.1의 동명 판정을 옮겨 적은 것.
-fn is_paste_command(modifiers: egui::Modifiers, key: egui::Key) -> bool {
-    key == egui::Key::Paste
-        || (modifiers.command && key == egui::Key::V)
-        || (cfg!(target_os = "windows") && modifiers.shift && key == egui::Key::Insert)
 }
 
 /// 창 종류와 관계없이 그 창의 egui 입력 큐에 문자열을 한 Text 이벤트로 넣는다.

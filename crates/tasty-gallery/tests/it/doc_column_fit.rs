@@ -20,7 +20,7 @@ const ALLOWED_WIDE: &[(&str, &str)] = &[];
 #[test]
 fn every_spec_fits_the_doc_column() {
     let theme = tasty_themes::mocha_fallback();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     tasty_gallery::fonts::install(&ctx);
     let mut wide = Vec::new();
     let mut stale: Vec<&str> = ALLOWED_WIDE.iter().map(|(id, _)| *id).collect();
@@ -38,18 +38,25 @@ fn every_spec_fits_the_doc_column() {
                         ..Default::default()
                     };
                     // 렌더 출력은 쓰지 않는다. 폭은 Ui에서 직접 읽는다.
-                    let _ = ctx.run(raw, |ctx| {
-                        egui::CentralPanel::default().show(ctx, |ui| {
-                            ui.vertical(|ui| {
-                                ui.set_max_width(DOC_COLUMN_W);
-                                ui.data_mut(|d| {
-                                    d.insert_temp(egui::Id::new(BODY_COLUMN_KEY), DOC_COLUMN_W)
+                    ctx.run_pass(raw, |ctx| {
+                        ctx.root_ui(|root_ui| {
+                            egui::CentralPanel::default().show(root_ui, |ui| {
+                                ui.vertical(|ui| {
+                                    ui.set_max_width(DOC_COLUMN_W);
+                                    ui.data_mut(|d| {
+                                        d.insert_temp(
+                                            egui::Id::unique(BODY_COLUMN_KEY),
+                                            DOC_COLUMN_W,
+                                        )
+                                    });
+                                    ui.push_id(sp.id, |ui| (sp.draw)(ui, &theme));
+                                    width = ui.min_rect().width();
                                 });
-                                ui.push_id(sp.id, |ui| (sp.draw)(ui, &theme));
-                                width = ui.min_rect().width();
-                            });
+                            })
                         });
-                    });
+                    })
+                    .textures_delta
+                    .clear();
                 }
                 measured += 1;
                 let allowed = ALLOWED_WIDE.iter().any(|(id, _)| *id == sp.id);

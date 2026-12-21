@@ -319,7 +319,7 @@ struct RowItem<'a> {
 
 /// 편집기 글자 영역의 id. 편집기를 처음 그린 프레임에 이 id 로 포커스를 요청한다.
 fn seq_editor_id(id: &HookHandlerId) -> egui::Id {
-    egui::Id::new(("hook_seq_editor", id.as_str()))
+    egui::Id::unique(("hook_seq_editor", id.as_str()))
 }
 
 /// 한 핸들러 행 (jsx `HookRow` 전사) — 2행 컬럼 + 하단 separator + disabled 시
@@ -1195,7 +1195,7 @@ mod tests {
             hh.toggle_revert(id.clone());
         }
         let kb = crate::settings::KeybindingSettings::default();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         // 테스트에서는 번역 키가 그대로 그려져 글자가 길다. 첫 줄 글자가 Switch 를 덮지 않도록 넓게 둔다.
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1600.0, 200.0));
         let edit_label = t("settings.file_handler.hook_handlers.seq_edit").to_string();
@@ -1205,36 +1205,39 @@ mod tests {
         );
         let frame = |events: Vec<egui::Event>| {
             let mut out = (None, None, None, None, None);
-            let output = ctx.run(
+            let mut output = ctx.run_pass(
                 egui::RawInput {
                     screen_rect: Some(screen),
                     events,
                     ..Default::default()
                 },
                 |ctx| {
-                    egui::CentralPanel::default().show(ctx, |ui| {
-                        let item = RowItem {
-                            h: &merged,
-                            default: Some(&default),
-                        };
-                        draw_hook_row(
-                            ui,
-                            &th,
-                            &hh,
-                            &item,
-                            &kb,
-                            &mut None,
-                            &mut RowOutput {
-                                toggle: &mut out.0,
-                                cmd_edit: &mut out.1,
-                                remove_toggle: &mut out.2,
-                                revert_toggle: &mut out.3,
-                                seq_event: &mut out.4,
-                            },
-                        );
+                    ctx.root_ui(|root_ui| {
+                        egui::CentralPanel::default().show(root_ui, |ui| {
+                            let item = RowItem {
+                                h: &merged,
+                                default: Some(&default),
+                            };
+                            draw_hook_row(
+                                ui,
+                                &th,
+                                &hh,
+                                &item,
+                                &kb,
+                                &mut None,
+                                &mut RowOutput {
+                                    toggle: &mut out.0,
+                                    cmd_edit: &mut out.1,
+                                    remove_toggle: &mut out.2,
+                                    revert_toggle: &mut out.3,
+                                    seq_event: &mut out.4,
+                                },
+                            );
+                        })
                     });
                 },
             );
+            output.textures_delta.clear();
             (output, out)
         };
         let (output, _) = frame(Vec::new());

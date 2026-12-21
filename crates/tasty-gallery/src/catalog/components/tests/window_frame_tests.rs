@@ -10,7 +10,7 @@ fn frame_sizes(
     edge: egui::Color32,
 ) -> Vec<egui::Vec2> {
     let theme = tasty_themes::mocha_fallback();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let input = egui::RawInput {
         screen_rect: Some(egui::Rect::from_min_size(
             egui::Pos2::ZERO,
@@ -22,13 +22,18 @@ fn frame_sizes(
     // 패널은 앞 프레임에서 잰 높이로 자리를 잡으므로 몇 프레임 그려 배치가 멈춘 뒤를 잰다.
     let mut out = egui::FullOutput::default();
     for _ in 0..3 {
-        out = ctx.run(input.clone(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                ui.set_max_width(col_w);
-                ui.data_mut(|d| d.insert_temp(crate::catalog::spec::body_column_width_id(), col_w));
-                draw(ui, &theme);
+        out = ctx.run_pass(input.clone(), |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    ui.set_max_width(col_w);
+                    ui.data_mut(|d| {
+                        d.insert_temp(crate::catalog::spec::body_column_width_id(), col_w)
+                    });
+                    draw(ui, &theme);
+                })
             });
         });
+        out.textures_delta.clear();
     }
     let mut sizes = Vec::new();
     let mut stack: Vec<egui::Shape> = out.shapes.into_iter().map(|c| c.shape).collect();

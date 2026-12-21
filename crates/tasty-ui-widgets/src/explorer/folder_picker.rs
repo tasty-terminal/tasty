@@ -46,7 +46,7 @@ impl FolderPickerFooter<'_> {
             .max(LogicalPx(0.0))
             .value();
         job.wrap.break_anywhere = true;
-        ui.fonts(|f| f.layout_job(job))
+        ui.fonts_mut(|f| f.layout_job(job))
     }
 
     pub fn height(&self, ui: &Ui, theme: &Theme, width: LogicalPx) -> LogicalPx {
@@ -126,7 +126,7 @@ impl FolderPickerFooter<'_> {
             theme.text_muted().to_egui(),
         );
         label.wrap = egui::text::TextWrapping::truncate_at_width(label_width.value());
-        let label = ui.fonts(|f| f.layout_job(label));
+        let label = ui.fonts_mut(|f| f.layout_job(label));
         ui.painter().with_clip_rect(label_rect).galley(
             egui::pos2(
                 label_rect.left(),
@@ -168,8 +168,12 @@ impl FolderPickerFooter<'_> {
             font,
             color,
         );
-        ui.interact(field, ui.id().with("folder_readout"), egui::Sense::hover())
-            .on_hover_text(self.path);
+        ui.interact(
+            field,
+            ui.scope_id().with("folder_readout"),
+            egui::Sense::hover(),
+        )
+        .on_hover_text(self.path);
     }
 }
 

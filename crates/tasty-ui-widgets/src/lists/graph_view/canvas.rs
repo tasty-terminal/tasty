@@ -361,7 +361,7 @@ fn interact<G: GraphData>(
         .hover_pos()
         .map(|p| p - rect.min)
         .unwrap_or(rect.size() / 2.0);
-    let notch = ui.ctx().options(|o| o.line_scroll_speed);
+    let notch = ui.ctx().options(|o| o.input_options.line_scroll_speed);
     view.zoom_by_wheel(command_wheel_y(ui), notch, anchor);
     // Ctrl·Cmd 휠은 egui가 스크롤 값에서 빼므로 여기에는 일반 휠과 Shift+휠만 남는다.
     let (scroll, modifiers) = ui.input(|i| (i.smooth_scroll_delta, i.modifiers));
@@ -380,8 +380,8 @@ fn interact<G: GraphData>(
 /// 이번 프레임에 Ctrl(macOS Cmd)을 누른 채 돌린 휠의 세로 양(포인트). egui는 이 휠을 스크롤 대신 여러 프레임에
 /// 나눠 내는 줌 값으로 보내므로 입력 이벤트를 직접 읽는다. 단위 환산은 egui와 같다.
 fn command_wheel_y(ui: &egui::Ui) -> f32 {
-    let line = ui.ctx().options(|o| o.line_scroll_speed);
-    let page = ui.ctx().screen_rect().height();
+    let line = ui.ctx().options(|o| o.input_options.line_scroll_speed);
+    let page = ui.ctx().viewport_rect().height();
     ui.input(|i| {
         i.events
             .iter()
@@ -390,6 +390,7 @@ fn command_wheel_y(ui: &egui::Ui) -> f32 {
                     unit,
                     delta,
                     modifiers,
+                    ..
                 } if modifiers.command => Some(match unit {
                     egui::MouseWheelUnit::Point => delta.y,
                     egui::MouseWheelUnit::Line => line * delta.y,
@@ -611,7 +612,7 @@ pub fn paint_selection_ring(painter: &egui::Painter, theme: &Theme, rect: egui::
 
 /// 한 줄 글자 폭.
 pub fn text_width(painter: &egui::Painter, text: &str, font: &egui::FontId) -> LogicalPx {
-    LogicalPx(painter.ctx().fonts(|f| {
+    LogicalPx(painter.ctx().fonts_mut(|f| {
         f.layout_no_wrap(text.to_string(), font.clone(), egui::Color32::WHITE)
             .size()
             .x

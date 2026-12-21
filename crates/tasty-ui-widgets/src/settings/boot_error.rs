@@ -75,7 +75,7 @@ pub fn boot_error_screen(ui: &mut egui::Ui, theme: &Theme, view: &BootErrorView<
     ui.painter()
         .rect_filled(area, 0.0, theme.bg_app().to_egui());
 
-    let measured_id = ui.id().with("boot_error_measured");
+    let measured_id = ui.scope_id().with("boot_error_measured");
     let known = ui
         .data(|d| d.get_temp::<Measured>(measured_id))
         .unwrap_or_default();
@@ -138,7 +138,7 @@ fn draw_lockup(ui: &mut egui::Ui, theme: &Theme) {
 /// 그리지 않은 락업의 높이. `draw_wordmark`는 마크와 글자 중 큰 쪽을 높이로 잡는다.
 fn lockup_height(ui: &egui::Ui, theme: &Theme) -> f32 {
     let font = egui::FontId::monospace(theme.loading_screen_wordmark_font_size().value());
-    let text = ui.fonts(|f| f.row_height(&font));
+    let text = ui.fonts_mut(|f| f.row_height(&font));
     theme.loading_screen_wordmark_icon_size().value().max(text)
 }
 
@@ -157,7 +157,7 @@ fn draw_form(
         .min_scrolled_height(text_height)
         .max_height(text_height)
         .auto_shrink([false, false])
-        .drag_to_scroll(false)
+        .scroll_source(tasty_egui_theme::NO_DRAG_SCROLL)
         .show(ui, |ui| {
             ui.set_width(width.min(ui.available_width()));
             ui.spacing_mut().item_spacing = egui::vec2(0.0, gap);
@@ -245,7 +245,7 @@ mod tests {
         view: &BootErrorView<'_>,
     ) -> (Measured, Vec<egui::Rect>, Vec<String>) {
         let theme = theme();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut measured = Measured::default();
         let mut rects = Vec::new();
         let mut texts = Vec::new();
@@ -254,15 +254,18 @@ mod tests {
                 screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, screen)),
                 ..Default::default()
             };
-            let out = ctx.run(input, |ctx| {
-                egui::CentralPanel::default()
-                    .frame(egui::Frame::NONE)
-                    .show(ctx, |ui| {
-                        let id = ui.id().with("boot_error_measured");
-                        boot_error_screen(ui, &theme, view);
-                        measured = ui.data(|d| d.get_temp::<Measured>(id)).unwrap_or_default();
-                    });
+            let mut out = ctx.run_pass(input, |ctx| {
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default()
+                        .frame(egui::Frame::NONE)
+                        .show(root_ui, |ui| {
+                            let id = ui.scope_id().with("boot_error_measured");
+                            boot_error_screen(ui, &theme, view);
+                            measured = ui.data(|d| d.get_temp::<Measured>(id)).unwrap_or_default();
+                        })
+                });
             });
+            out.textures_delta.clear();
             rects = out
                 .shapes
                 .iter()

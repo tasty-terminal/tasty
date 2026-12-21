@@ -53,7 +53,7 @@ pub(super) fn code_block(
                     egui::ScrollArea::vertical()
                         .id_salt(id)
                         .max_height(h)
-                        .drag_to_scroll(false)
+                        .scroll_source(tasty_egui_theme::NO_DRAG_SCROLL)
                         .show(ui, body);
                 }
                 None => body(ui),

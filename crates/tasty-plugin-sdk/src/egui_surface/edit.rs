@@ -26,12 +26,14 @@ struct ActiveEdit {
 }
 
 fn active_key() -> Id {
-    Id::new("tasty_plugin_sdk.edit_request")
+    Id::unique("tasty_plugin_sdk.edit_request")
 }
 
 /// egui 패스 하나. `edit`이 있으면 그 요청만 담은 요청 패스다.
 pub(super) struct Pass {
     pub(super) raw: RawInput,
+    /// 이 패스가 시작할 때 눌린 수식 키.
+    pub(super) modifiers: egui::Modifiers,
     pub(super) edit: Option<(u64, EditRequestWire)>,
 }
 
@@ -47,6 +49,7 @@ pub(super) struct EditOutcome {
 pub(super) fn split_passes(base: RawInput, input: &RawInputWire) -> Vec<Pass> {
     let mut passes = Vec::new();
     let mut pending: Vec<RawInputEventWire> = Vec::new();
+    let modifiers = super::input::map_modifiers(&input.modifiers);
     let with_events = |events: &[RawInputEventWire]| {
         let mut raw = base.clone();
         raw.events = super::input::expand_events(events);
@@ -60,6 +63,7 @@ pub(super) fn split_passes(base: RawInput, input: &RawInputWire) -> Vec<Pass> {
         if !pending.is_empty() {
             passes.push(Pass {
                 raw: with_events(&pending),
+                modifiers,
                 edit: None,
             });
             pending.clear();
@@ -68,12 +72,14 @@ pub(super) fn split_passes(base: RawInput, input: &RawInputWire) -> Vec<Pass> {
         raw.events = edit_event(edit).into_iter().collect();
         passes.push(Pass {
             raw,
+            modifiers,
             edit: Some((*edit_id, edit.clone())),
         });
     }
     if passes.is_empty() || !pending.is_empty() {
         passes.push(Pass {
             raw: with_events(&pending),
+            modifiers,
             edit: None,
         });
     }
@@ -242,8 +248,8 @@ impl<'t> EditField<'t> {
     }
 
     /// `egui::TextEdit::id_salt`와 같다. 없으면 자동 id를 쓴다.
-    pub fn id_salt(mut self, salt: impl Hash) -> Self {
-        self.id_salt = Some(Id::new(salt));
+    pub fn id_salt(mut self, salt: impl Hash + std::fmt::Debug) -> Self {
+        self.id_salt = Some(Id::unique(salt));
         self
     }
 
@@ -259,6 +265,7 @@ impl<'t> EditField<'t> {
     }
 
     /// 입력칸을 그린다. `customize`로 힌트·너비 같은 나머지 `TextEdit` 설정을 더한다.
+    /// `desired_width`와 응답 rect는 egui 0.37의 규칙대로 안쪽 여백을 포함한다.
     pub fn show(
         self,
         ui: &mut Ui,
@@ -383,7 +390,7 @@ fn build<'b>(
 /// 입력칸 `id`의 커서 범위 (secondary, primary).
 fn cursor_range(ctx: &Context, id: Id) -> Option<(usize, usize)> {
     let range = TextEdit::load_state(ctx, id)?.cursor.char_range()?;
-    Some((range.secondary.index, range.primary.index))
+    Some((range.secondary.index.0, range.primary.index.0))
 }
 
 impl super::EguiMeshCore {

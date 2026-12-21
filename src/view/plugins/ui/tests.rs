@@ -45,10 +45,12 @@ pub(super) fn run_window(
     // 창 `render`처럼 W1 값을 넣고 bare Esc 는 사건 입구처럼 키 주인에 넘긴다.
     crate::view::window_input::WindowPopups::window_popups(&mut ui_state.folder_chooser)
         .raw_pass_keys(ctx, owner, &mut raw.events);
-    drop(ctx.run(raw, |ctx| {
+    ctx.run_pass(raw, |ctx| {
         draw_plugins_panel(ctx, snapshot, ui_state, actions);
         esc_left = ctx.input(|i| i.key_pressed(egui::Key::Escape));
-    }));
+    })
+    .textures_delta
+    .clear();
     esc_left
 }
 
@@ -81,7 +83,7 @@ fn confirming(tab: PluginsTab) -> (PluginsSnapshot, PluginsUiState) {
 fn escape_cancels_the_uninstall_confirm() {
     crate::i18n::init("en");
     let (snapshot, mut ui_state) = confirming(PluginsTab::List);
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut actions = Vec::new();
     run_window(&ctx, &snapshot, &mut ui_state, &mut actions, Vec::new());
     let left = run_window(&ctx, &snapshot, &mut ui_state, &mut actions, vec![escape()]);
@@ -97,7 +99,7 @@ fn escape_cancels_a_confirm_hidden_behind_another_tab() {
     crate::i18n::init("en");
     for tab in [PluginsTab::Attention, PluginsTab::Add] {
         let (snapshot, mut ui_state) = confirming(tab);
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut actions = Vec::new();
         let left = run_window(&ctx, &snapshot, &mut ui_state, &mut actions, vec![escape()]);
         assert_eq!(ui_state.confirm_uninstall_id, None, "{tab:?}");
@@ -112,7 +114,7 @@ fn escape_is_left_alone_without_a_confirm() {
     for tab in [PluginsTab::List, PluginsTab::Attention, PluginsTab::Add] {
         let (snapshot, mut ui_state) = confirming(tab);
         ui_state.confirm_uninstall_id = None;
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut actions = Vec::new();
         let left = run_window(&ctx, &snapshot, &mut ui_state, &mut actions, vec![escape()]);
         assert!(left, "{tab:?}: Esc was consumed without a confirm");
@@ -123,7 +125,7 @@ fn escape_is_left_alone_without_a_confirm() {
 fn folder_chooser_owns_escape_before_the_uninstall_confirm() {
     crate::i18n::init("en");
     let (snapshot, mut state) = confirming(PluginsTab::List);
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut actions = Vec::new();
     assert!(state.folder_chooser.open(
         "plugins.add",
@@ -172,9 +174,13 @@ fn draw_window_sized(
     // 창 `render`처럼 W1 값을 넣고 bare Esc 는 사건 입구처럼 키 주인에 넘긴다.
     crate::view::window_input::WindowPopups::window_popups(&mut ui_state.folder_chooser)
         .raw_pass_keys(ctx, owner, &mut raw.events);
-    ctx.run(raw, |ctx| {
-        draw_plugins_panel(ctx, snapshot, ui_state, actions);
-    })
+    {
+        let mut output = ctx.run_pass(raw, |ctx| {
+            draw_plugins_panel(ctx, snapshot, ui_state, actions);
+        });
+        output.textures_delta.clear();
+        output
+    }
 }
 
 fn next_owner(
@@ -200,7 +206,7 @@ fn open_chooser(state: &mut PluginsUiState) {
 fn uninstall_confirm_ignores_escape_while_the_chooser_owns_keys() {
     crate::i18n::init("en");
     let (snapshot, mut state) = confirming(PluginsTab::List);
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut actions = Vec::new();
     open_chooser(&mut state);
     run_window(&ctx, &snapshot, &mut state, &mut actions, Vec::new());
@@ -222,7 +228,7 @@ fn uninstall_confirm_ignores_escape_while_the_chooser_owns_keys() {
 fn uninstall_confirm_ignores_escape_over_an_outside_focus_under_the_chooser() {
     crate::i18n::init("en");
     let (snapshot, mut state) = confirming(PluginsTab::List);
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut actions = Vec::new();
     open_chooser(&mut state);
     let out = draw_window(&ctx, &snapshot, &mut state, &mut actions);
@@ -251,7 +257,7 @@ fn uninstall_confirm_ignores_escape_over_an_outside_focus_under_the_chooser() {
 #[test]
 fn tab_rings_the_plugin_segment_tab_one_offset_off_its_box() {
     let th = theme::Theme::with_colors_and_zoom(tasty_themes::mocha_fallback_colors(), false, 1.0);
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let tab = egui::Event::Key {
         key: egui::Key::Tab,
         physical_key: None,
@@ -261,7 +267,7 @@ fn tab_rings_the_plugin_segment_tab_one_offset_off_its_box() {
     };
     let frame = |events: Vec<egui::Event>| {
         let mut cells = Vec::new();
-        let out = ctx.run(
+        let mut out = ctx.run_pass(
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
@@ -272,20 +278,25 @@ fn tab_rings_the_plugin_segment_tab_one_offset_off_its_box() {
                 ..Default::default()
             },
             |c| {
-                egui::CentralPanel::default().show(c, |ui| {
-                    ui.horizontal(|ui| {
-                        for (i, l) in ["Installed", "Attention", "Add plugin"].iter().enumerate() {
-                            let left = ui.cursor().min.x;
-                            plugins_segment_tab(ui, &th, l, None, false, i == 0);
-                            cells.push(egui::Rect::from_x_y_ranges(
-                                left..=ui.min_rect().right(),
-                                ui.min_rect().y_range(),
-                            ));
-                        }
-                    });
+                c.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| {
+                        ui.horizontal(|ui| {
+                            for (i, l) in
+                                ["Installed", "Attention", "Add plugin"].iter().enumerate()
+                            {
+                                let left = ui.cursor().min.x;
+                                plugins_segment_tab(ui, &th, l, None, false, i == 0);
+                                cells.push(egui::Rect::from_x_y_ranges(
+                                    left..=ui.min_rect().right(),
+                                    ui.min_rect().y_range(),
+                                ));
+                            }
+                        });
+                    })
                 });
             },
         );
+        out.textures_delta.clear();
         let rings: Vec<_> = out
             .shapes
             .iter()
@@ -315,7 +326,7 @@ fn tab_rings_the_plugin_segment_tab_one_offset_off_its_box() {
 /// 창 전체를 두 번 그려(글리프 텍스처가 자리 잡게) 헤더 밴드 안에 그린 도형을 모은다.
 fn painted_header() -> (theme::Theme, Vec<egui::Shape>) {
     let th = theme::theme().clone();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     // 글리프는 SVG 그림이다. 로더가 없으면 칠해지지 않는다.
     egui_extras::install_image_loaders(&ctx);
     let snapshot = PluginsSnapshot {
@@ -356,14 +367,17 @@ fn the_header_glyph_is_icon_size_md() {
 
 /// 세그먼트 탭 하나를 그리고 그 글자 도형(왼쪽 위치, 배치 폭)을 문자열로 돌려준다.
 fn segment_tab_texts(th: &theme::Theme, count: usize) -> Vec<(String, f32, f32)> {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut texts = Vec::new();
     for _ in 0..2 {
-        let out = ctx.run(egui::RawInput::default(), |c| {
-            egui::CentralPanel::default().show(c, |ui| {
-                plugins_segment_tab(ui, th, "Installed", Some(count), false, true);
+        let mut out = ctx.run_pass(egui::RawInput::default(), |c| {
+            c.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    plugins_segment_tab(ui, th, "Installed", Some(count), false, true);
+                })
             });
         });
+        out.textures_delta.clear();
         texts = out
             .shapes
             .into_iter()
@@ -408,18 +422,21 @@ fn attention_tab(
     count: usize,
     selected: bool,
 ) -> (egui::Rect, Option<egui::Rect>, Vec<String>) {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut seen = None;
     for _ in 0..2 {
         let mut tab = egui::Rect::NOTHING;
-        let out = ctx.run(egui::RawInput::default(), |c| {
-            egui::CentralPanel::default().show(c, |ui| {
-                let drawn = ui.scope(|ui| {
-                    plugins_segment_tab(ui, th, "Attention", Some(count), true, selected)
-                });
-                tab = drawn.response.rect;
+        let mut out = ctx.run_pass(egui::RawInput::default(), |c| {
+            c.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    let drawn = ui.scope(|ui| {
+                        plugins_segment_tab(ui, th, "Attention", Some(count), true, selected)
+                    });
+                    tab = drawn.response.rect;
+                })
             });
         });
+        out.textures_delta.clear();
         let danger = egui::Color32::from(th.badge_danger_bg());
         let badge = out.shapes.iter().find_map(|s| match &s.shape {
             egui::Shape::Rect(r) if r.fill == danger => Some(r.rect),
@@ -477,18 +494,21 @@ fn the_header_divider_is_plugins_header_divider_height_tall() {
     for zoom in [0.85, 1.0, 1.2] {
         let th =
             theme::Theme::with_colors_and_zoom(tasty_themes::mocha_fallback_colors(), false, zoom);
-        let ctx = egui::Context::default();
-        let out = ctx.run(egui::RawInput::default(), |c| {
-            egui::CentralPanel::default().show(c, |ui| {
-                let header = PluginsHeader {
-                    title: "Plugins",
-                    tabs: &[],
-                    filter: None,
-                    close: false,
-                };
-                ui.horizontal(|ui| plugins_header(ui, &th, header));
+        let ctx = tasty_egui_theme::new_context();
+        let mut out = ctx.run_pass(egui::RawInput::default(), |c| {
+            c.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    let header = PluginsHeader {
+                        title: "Plugins",
+                        tabs: &[],
+                        filter: None,
+                        close: false,
+                    };
+                    ui.horizontal(|ui| plugins_header(ui, &th, header));
+                })
             });
         });
+        out.textures_delta.clear();
         let fill = th.separator.to_egui_premultiplied();
         let divider = out
             .shapes
@@ -513,7 +533,7 @@ fn the_header_divider_is_plugins_header_divider_height_tall() {
 #[test]
 fn the_add_tab_body_starts_space_xl_inside_the_window() {
     let th = theme::theme().clone();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let snapshot = PluginsSnapshot::default();
     let mut state = PluginsUiState {
         active_tab: PluginsTab::Add,
@@ -545,7 +565,7 @@ fn the_add_tab_body_starts_space_xl_inside_the_window() {
 #[test]
 fn the_add_tab_body_ends_space_xl_inside_a_narrow_window() {
     let th = theme::theme().clone();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let snapshot = PluginsSnapshot::default();
     let mut state = PluginsUiState {
         active_tab: PluginsTab::Add,
@@ -629,9 +649,11 @@ fn drain_window(
 ) {
     loop {
         let more = h.has_input();
-        drop(h.run_pass(ui_state, |ctx, pass| {
+        h.run_pass(ui_state, |ctx, pass| {
             draw_plugins_panel(ctx, snapshot, pass.state, actions);
-        }));
+        })
+        .textures_delta
+        .clear();
         if !more {
             return;
         }

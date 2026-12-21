@@ -577,12 +577,13 @@ mod tests {
         let draw = |state: &mut crate::state::RequestContext,
                     session: &crate::runtime::engine::engine_session::EngineSession,
                     payload: &mut PopupPayload| {
-            let ctx = egui::Context::default();
+            let ctx = tasty_egui_theme::new_context();
             for _ in 0..2 {
-                drop(ctx.run(egui::RawInput::default(), |ctx| {
-                    egui::CentralPanel::default().show(ctx, |ui| {
-                        ui.set_width(rename_popup_default_size().x);
-                        draw_rename_popup(
+                ctx.run_pass(egui::RawInput::default(), |ctx| {
+                    ctx.root_ui(|root_ui| {
+                        egui::CentralPanel::default().show(root_ui, |ui| {
+                            ui.set_width(rename_popup_default_size().x);
+                            draw_rename_popup(
                             ui,
                             |target, buffer| submit_rename(state, &session.read(), target, buffer),
                             &session.read(),
@@ -599,8 +600,11 @@ mod tests {
                                 payload: &mut *payload,
                             },
                         );
+                        })
                     });
-                }));
+                })
+                .textures_delta
+                .clear();
             }
             payload_of(payload)
                 .and_then(|r| r.content_height)
@@ -644,7 +648,7 @@ mod tests {
     /// rename 인스턴스들을 한 프레임씩 그린다. 인스턴스마다 마지막 프레임의 결과와, 그린 뒤 egui 입력 포커스가
     /// 있는지를 돌려준다.
     fn draw_renames(focused: &[bool], frames: Vec<Vec<egui::Event>>) -> (Vec<&'static str>, bool) {
-        draw_renames_on(&egui::Context::default(), focused, frames)
+        draw_renames_on(&tasty_egui_theme::new_context(), focused, frames)
     }
 
     /// [`draw_renames`] 를 `ctx` 로 그린다.
@@ -672,8 +676,8 @@ mod tests {
                 events,
                 ..Default::default()
             };
-            drop(ctx.run(raw, |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
+            ctx.run_pass(raw, |ctx| {
+                ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| {
                     for (i, payload) in payloads.iter_mut().enumerate() {
                         ui.push_id(i, |ui| {
                             let action = draw_rename_popup(
@@ -697,8 +701,8 @@ mod tests {
                             };
                         });
                     }
-                });
-            }));
+                }));
+            }).textures_delta.clear();
         }
         (results, ctx.memory(|m| m.focused()).is_some())
     }
@@ -707,7 +711,7 @@ mod tests {
     fn rename_on_enter(
         held: Option<crate::adapters::ui::popup::key_input::window_input_test_support::Held>,
     ) -> &'static str {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let press = crate::adapters::ui::popup::key_input::window_input_test_support::held_press(
             &ctx,
             egui::Key::Enter,
@@ -777,7 +781,7 @@ mod tests {
         crate::i18n::init("en");
         let (mut state, mut session) = crate::state::tests::test_state();
         let engine = session.borrow_mut();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let term = PhysicalRect {
             x: PhysicalPx(0.0),
             y: PhysicalPx(0.0),
@@ -794,9 +798,10 @@ mod tests {
             Some(egui::pos2(100.0, 100.0)),
         );
         let frame = |state: &mut crate::state::RequestContext| {
-            let out = ctx.run(egui::RawInput::default(), |ctx| {
+            let mut out = ctx.run_pass(egui::RawInput::default(), |ctx| {
                 crate::adapters::ui::draw_popups(ctx, state, &engine.read(), &[], term, 1.0);
             });
+            out.textures_delta.clear();
             let size = state.popups.get_mut("rename").expect("open").size;
             let repaint = out
                 .viewport_output

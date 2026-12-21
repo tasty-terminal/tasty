@@ -70,7 +70,7 @@ const ROWS: [(&str, &str, bool); 4] = [
     ("com.tasty.x", "0.4.0", true),
 ];
 
-/// 후보 폴더 하나. `tree`가 메타의 사본 트리다.
+/// 후보 폴더 하나. `tree`가 메타의 epaint 트리다.
 fn candidate(dir: &Path, tag: &str, tree: &str) {
     let mut meta = format!(
         "schema = 1\n\n[release]\nrepository = \"{DEFAULT_REPOSITORY}\"\ntag = \"{tag}\"\n\

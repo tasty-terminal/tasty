@@ -109,42 +109,46 @@ fn frame(
         ]
     };
     let max_h = LogicalPx(VIEW_H / 2.0);
-    let _output = ctx.run(raw(ctx, events), |c| {
-        egui::CentralPanel::default().show(c, |ui| {
-            table_top = ui.cursor().top();
-            match layout {
-                Layout::Virtual | Layout::Plain => {
-                    let shown = egui::ScrollArea::vertical()
-                        .auto_shrink([false, false])
-                        .show(ui, |ui| {
+    ctx.run_pass(raw(ctx, events), |c| {
+        c.root_ui(|root_ui| {
+            egui::CentralPanel::default().show(root_ui, |ui| {
+                table_top = ui.cursor().top();
+                match layout {
+                    Layout::Virtual | Layout::Plain => {
+                        let shown = egui::ScrollArea::vertical()
+                            .auto_shrink([false, false])
+                            .show(ui, |ui| {
+                                Table::new(columns())
+                                    .selectable(true)
+                                    .virtual_rows(layout == Layout::Virtual)
+                                    .scroll_to_row(scroll_to)
+                                    .show(ui, theme, &rows, |r| *r == 1, &mut cell)
+                            });
+                        out = Some(shown.inner);
+                    }
+                    Layout::InnerScroll => {
+                        out = Some(
                             Table::new(columns())
                                 .selectable(true)
-                                .virtual_rows(layout == Layout::Virtual)
+                                .max_scroll_height(max_h)
                                 .scroll_to_row(scroll_to)
-                                .show(ui, theme, &rows, |r| *r == 1, &mut cell)
-                        });
-                    out = Some(shown.inner);
+                                .show(ui, theme, &rows, |r| *r == 1, &mut cell),
+                        );
+                    }
+                    Layout::Ports => {
+                        out = Some(
+                            ports_table(columns(), theme)
+                                .max_scroll_height(max_h)
+                                .scroll_to_row(scroll_to)
+                                .show(ui, theme, &rows, |r| *r == 1, &mut cell),
+                        );
+                    }
                 }
-                Layout::InnerScroll => {
-                    out = Some(
-                        Table::new(columns())
-                            .selectable(true)
-                            .max_scroll_height(max_h)
-                            .scroll_to_row(scroll_to)
-                            .show(ui, theme, &rows, |r| *r == 1, &mut cell),
-                    );
-                }
-                Layout::Ports => {
-                    out = Some(
-                        ports_table(columns(), theme)
-                            .max_scroll_height(max_h)
-                            .scroll_to_row(scroll_to)
-                            .show(ui, theme, &rows, |r| *r == 1, &mut cell),
-                    );
-                }
-            }
+            })
         });
-    });
+    })
+    .textures_delta
+    .clear();
     Drawn {
         out: out.expect("table drawn"),
         rows: drawn.into_inner(),
@@ -181,7 +185,7 @@ fn press_release(
 fn secondary_click_on_cell_text_reports_only_that_row() {
     let theme = tasty_themes::mocha_fallback();
     for layout in ALL {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         frame(&ctx, &theme, layout, 3, None, vec![]);
         let drawn = frame(&ctx, &theme, layout, 3, None, vec![]);
         for row in [0, 1, 2] {
@@ -208,7 +212,7 @@ fn secondary_click_on_cell_text_reports_only_that_row() {
 fn primary_click_does_not_report_a_secondary_row() {
     let theme = tasty_themes::mocha_fallback();
     for layout in ALL {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         frame(&ctx, &theme, layout, 3, None, vec![]);
         let drawn = frame(&ctx, &theme, layout, 3, None, vec![]);
         let at = on_screen(&drawn, 2).expect("row 2").center();
@@ -224,7 +228,7 @@ fn secondary_click_on_the_header_is_not_a_row() {
     let theme = tasty_themes::mocha_fallback();
     let header_h = theme.table_cell_height().value();
     for layout in ALL {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         frame(&ctx, &theme, layout, 3, None, vec![]);
         let drawn = frame(&ctx, &theme, layout, 3, None, vec![]);
         let row0 = on_screen(&drawn, 0).expect("row 0");
@@ -243,7 +247,7 @@ fn secondary_click_after_scrolling_reports_the_rows_index() {
     let n = 2_000;
     let target = 1_500;
     for layout in ALL {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         frame(&ctx, &theme, layout, n, None, vec![]);
         frame(&ctx, &theme, layout, n, Some(target), vec![]);
         let mut drawn = frame(&ctx, &theme, layout, n, None, vec![]);
@@ -266,7 +270,7 @@ fn only_virtual_tables_skip_rows_off_screen() {
     let theme = tasty_themes::mocha_fallback();
     let n = 500;
     for layout in NON_VIRTUAL {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         frame(&ctx, &theme, layout, n, None, vec![]);
         let drawn = frame(&ctx, &theme, layout, n, None, vec![]);
         let mut seen: Vec<usize> = drawn.rows.iter().map(|(i, _)| *i).collect();
@@ -277,7 +281,7 @@ fn only_virtual_tables_skip_rows_off_screen() {
             "{layout:?}: every row is drawn once"
         );
     }
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     frame(&ctx, &theme, Layout::Virtual, n, None, vec![]);
     let drawn = frame(&ctx, &theme, Layout::Virtual, n, None, vec![]);
     let row_h = theme.table_cell_height().value();

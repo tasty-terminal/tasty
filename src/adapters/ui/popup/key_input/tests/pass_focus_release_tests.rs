@@ -126,7 +126,7 @@ fn a_release_from_the_closed_stage_neither_stops_a_drag_nor_drops_its_payload() 
     while !input.is_empty() {
         assert!(!stage_or_window_pass(&mut s, &mut input, &mut l, &mut r));
     }
-    let drag = egui::Id::new("pass_focus_release_drag");
+    let drag = egui::Id::unique("pass_focus_release_drag");
     s.ctx.set_dragged_id(drag);
     egui::DragAndDrop::set_payload(&s.ctx, 7_u32);
     assert!(s.state.open_fullscreen_stage("blank"));
@@ -157,13 +157,16 @@ fn a_release_from_the_closed_stage_neither_stops_a_drag_nor_drops_its_payload() 
             events,
             ..Default::default()
         };
-        drop(s.ctx.run(raw, |ctx| {
-            seen.push((
-                egui::DragAndDrop::has_payload_of_type::<u32>(ctx),
-                ctx.input(|i| i.pointer.primary_released()),
-                ctx.drag_stopped_id(),
-            ));
-        }));
+        s.ctx
+            .run_pass(raw, |ctx| {
+                seen.push((
+                    egui::DragAndDrop::has_payload_of_type::<u32>(ctx),
+                    ctx.input(|i| i.pointer.primary_released()),
+                    ctx.drag_stopped_id(),
+                ));
+            })
+            .textures_delta
+            .clear();
         s.state.close_input_pass(&s.ctx);
     }
     assert!(

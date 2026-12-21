@@ -136,7 +136,7 @@ fn body(
                 ui.strong(t("hub.install.warning"));
                 ui.label(format!("{:?}", w.level));
                 egui::ScrollArea::vertical()
-                    .drag_to_scroll(false)
+                    .scroll_source(tasty_egui_theme::NO_DRAG_SCROLL)
                     .max_height(ui.available_height() * 0.45)
                     .show(ui, |ui| {
                         for finding in &w.findings {

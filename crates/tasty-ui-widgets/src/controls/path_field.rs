@@ -222,7 +222,7 @@ impl<'a> PathField<'a> {
                 .paint_in(ui, theme, rect);
             ui.interact(
                 rect,
-                ui.id().with("path_field_pending"),
+                ui.scope_id().with("path_field_pending"),
                 egui::Sense::hover(),
             )
             .on_hover_text(tooltip);
@@ -406,26 +406,30 @@ mod tests {
     #[test]
     fn a_focus_request_edits_with_the_whole_path_selected() {
         let theme = Theme::with_colors_and_zoom(tasty_themes::mocha_fallback_colors(), false, 1.0);
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut buffer = String::from("/home/me/한글");
         let mut editing = false;
         let mut active = None;
         let mut run = |focus: bool, editing: &mut bool| {
             let mut id = None;
-            drop(ctx.run(egui::RawInput::default(), |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
-                    PathField::new("t").focus(focus).show(
-                        ui,
-                        &theme,
-                        &mut buffer,
-                        editing,
-                        &mut active,
-                        &[],
-                        "/home/me/한글",
-                    );
-                    id = ui.ctx().memory(|m| m.focused());
+            ctx.run_pass(egui::RawInput::default(), |ctx| {
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| {
+                        PathField::new("t").focus(focus).show(
+                            ui,
+                            &theme,
+                            &mut buffer,
+                            editing,
+                            &mut active,
+                            &[],
+                            "/home/me/한글",
+                        );
+                        id = ui.ctx().memory(|m| m.focused());
+                    })
                 });
-            }));
+            })
+            .textures_delta
+            .clear();
             id
         };
         run(false, &mut editing);
@@ -436,7 +440,7 @@ mod tests {
             .and_then(|s| s.cursor.char_range())
             .expect("a selection");
         let chars = "/home/me/한글".chars().count();
-        assert_eq!(range.primary.index.max(range.secondary.index), chars);
-        assert_eq!(range.primary.index.min(range.secondary.index), 0);
+        assert_eq!(range.primary.index.max(range.secondary.index).0, chars);
+        assert_eq!(range.primary.index.min(range.secondary.index).0, 0);
     }
 }

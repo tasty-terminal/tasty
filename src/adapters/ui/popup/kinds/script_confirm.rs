@@ -166,22 +166,26 @@ mod tests {
     use super::*;
 
     fn run_view_once(events: Vec<egui::Event>) -> ScriptConfirmAction {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let theme = tasty_themes::mocha_fallback();
         let input = egui::RawInput {
             events,
             ..Default::default()
         };
         let mut captured = ScriptConfirmAction::None;
-        let _full_output = ctx.run(input, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                let props = ScriptConfirmProps {
-                    theme: &theme,
-                    name: "deploy.lua",
-                };
-                captured = draw_script_confirm_view(ui, &props);
+        ctx.run_pass(input, |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    let props = ScriptConfirmProps {
+                        theme: &theme,
+                        name: "deploy.lua",
+                    };
+                    captured = draw_script_confirm_view(ui, &props);
+                })
             });
-        });
+        })
+        .textures_delta
+        .clear();
         captured
     }
 
@@ -206,24 +210,28 @@ mod tests {
     /// 이어지던 때는 버튼 행까지 그 폭으로 밀려 "Run anyway" 가 잘렸다.
     #[test]
     fn the_view_stays_within_the_content_width() {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let theme = tasty_themes::mocha_fallback();
         let width = 240.0;
         let mut drawn = egui::Rect::NOTHING;
-        drop(ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                let props = ScriptConfirmProps {
-                    theme: &theme,
-                    name: "deploy.lua",
-                };
-                drawn = ui
-                    .allocate_ui(egui::vec2(width, 600.0), |ui| {
-                        draw_script_confirm_view(ui, &props)
-                    })
-                    .response
-                    .rect;
+        ctx.run_pass(egui::RawInput::default(), |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    let props = ScriptConfirmProps {
+                        theme: &theme,
+                        name: "deploy.lua",
+                    };
+                    drawn = ui
+                        .allocate_ui(egui::vec2(width, 600.0), |ui| {
+                            draw_script_confirm_view(ui, &props)
+                        })
+                        .response
+                        .rect;
+                })
             });
-        }));
+        })
+        .textures_delta
+        .clear();
         assert!(
             drawn.width() <= width,
             "the view is {} wide in a {width} wide area",
@@ -245,16 +253,18 @@ mod sizer_wiring_tests {
         state: &mut MainViewState,
         engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     ) {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let term = PhysicalRect {
             x: PhysicalPx(0.0),
             y: PhysicalPx(0.0),
             width: PhysicalPx(1920.0),
             height: PhysicalPx(1080.0),
         };
-        drop(ctx.run(egui::RawInput::default(), |ctx| {
+        ctx.run_pass(egui::RawInput::default(), |ctx| {
             draw_popups(ctx, state, engine, &[], term, 1.0);
-        }));
+        })
+        .textures_delta
+        .clear();
     }
 
     /// 확인을 고정 위치에 그 데이터와 함께 연다.

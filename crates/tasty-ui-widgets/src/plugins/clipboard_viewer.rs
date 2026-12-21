@@ -54,7 +54,7 @@ pub fn draw_type_segments(
                     let on = i == active;
                     let show_label = seg_shows_label(compact, on);
                     let label_w = if show_label {
-                        ui.fonts(|f| {
+                        ui.fonts_mut(|f| {
                             f.layout_no_wrap(
                                 seg.label.to_owned(),
                                 font.clone(),

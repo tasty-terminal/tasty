@@ -55,7 +55,7 @@ fn tab_strip(ui: &mut egui::Ui, theme: &Theme, held: bool) {
     let widths: Vec<LogicalPx> = TABS
         .iter()
         .map(|(_, label, _, _)| {
-            let lw = LogicalPx(ui.fonts(|f| {
+            let lw = LogicalPx(ui.fonts_mut(|f| {
                 f.layout_no_wrap(
                     (*label).to_owned(),
                     font.clone(),

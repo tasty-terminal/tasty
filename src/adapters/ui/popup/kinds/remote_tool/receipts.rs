@@ -6,7 +6,7 @@ pub(super) fn enqueue(ctx: &egui::Context, state: &UiState, action: FileAction) 
     ctx.memory_mut(|memory| {
         let queue = memory
             .data
-            .get_temp_mut_or_default::<Vec<FileRequest>>(egui::Id::new(FILE_REQUESTS));
+            .get_temp_mut_or_default::<Vec<FileRequest>>(egui::Id::unique(FILE_REQUESTS));
         if queue.len() >= 64 {
             tracing::warn!("remote tool request capacity exhausted");
             return;
@@ -25,7 +25,7 @@ pub(crate) fn take_file_requests(ctx: &egui::Context) -> Vec<FileRequest> {
         std::mem::take(
             memory
                 .data
-                .get_temp_mut_or_default::<Vec<FileRequest>>(egui::Id::new(FILE_REQUESTS)),
+                .get_temp_mut_or_default::<Vec<FileRequest>>(egui::Id::unique(FILE_REQUESTS)),
         )
     })
 }
@@ -260,7 +260,7 @@ mod tests {
     use crate::adapters::ui::popup::PopupPayload;
     #[test]
     fn pending_form_keeps_failure_draft_until_final_request_owner_releases_it() {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut slot = PopupPayload::None;
         let state = UiState {
             profile_view: Sub::Form,
@@ -287,7 +287,7 @@ mod tests {
     }
     #[test]
     fn newer_form_edits_survive_an_older_success_receipt() {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut slot = PopupPayload::None;
         let state = UiState {
             profile_view: Sub::Form,
@@ -304,7 +304,7 @@ mod tests {
     }
     #[test]
     fn retired_popup_receipt_cannot_change_a_new_observer() {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut slot = PopupPayload::None;
         let original = UiState::default();
         enqueue(
@@ -327,7 +327,7 @@ mod tests {
     }
     #[test]
     fn delete_stays_in_confirmation_on_failure_and_leaves_only_after_success() {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut slot = PopupPayload::None;
         let state = UiState {
             passkey_view: Sub::ConfirmDelete("owned".into()),
@@ -369,7 +369,7 @@ mod tests {
             kform: form,
             ..Default::default()
         };
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         enqueue(&ctx, &ui, action);
         write_ui(&mut view.popups.instance_mut(iid).unwrap().payload, ui);
         (view, take_file_requests(&ctx).pop().unwrap())
@@ -493,7 +493,7 @@ mod tests {
         for (action, open, shown) in edits {
             for same_edit in [true, false] {
                 for result in [Ok(()), Err("storage refused".to_owned())] {
-                    let ctx = egui::Context::default();
+                    let ctx = tasty_egui_theme::new_context();
                     let mut ui = UiState::default();
                     open(&mut ui);
                     enqueue(&ctx, &ui, action.clone());
@@ -601,7 +601,7 @@ mod tests {
     }
     #[test]
     fn late_reveal_does_not_fill_a_new_credential_kind() {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut slot = PopupPayload::None;
         let original = UiState {
             passkey_view: Sub::Form,

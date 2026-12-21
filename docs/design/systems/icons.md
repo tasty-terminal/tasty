@@ -53,11 +53,11 @@ pub struct Icon {
 
 ### 크기별 텍스처
 
-egui 0.31의 기본 텍스처 로더는 uri와 `TextureOptions`만 캐시 키로 쓴다. 그래서 같은 아이콘을 여러 크기로 그리면 처음 래스터한 크기의 텍스처를 늘이거나 줄여 흐려진다.
+egui 0.31의 기본 텍스처 로더는 uri와 `TextureOptions`만 캐시 키로 썼다. 그래서 같은 아이콘을 여러 크기로 그리면 처음 래스터한 크기의 텍스처를 늘이거나 줄여 흐려졌다. egui 0.37은 SVG의 크기도 캐시 키에 넣는다.
 
 `tasty_icons::install_texture_loader`가 설치하는 로더는 `bytes://tasty_icon_` uri만 맡는다. 키는 `(uri, TextureOptions, SizeHint)`이고, `SizeHint`는 논리 크기 × 배율의 물리 픽셀이다. 같은 아이콘이라도 크기와 배율마다 따로 래스터하며, 배율이 바뀌면 그 배율로 다시 래스터한다. 다른 uri는 기본 로더가 처리한다.
 
-래스터도 이 로더가 resvg로 직접 한다. resvg(tiny-skia)의 픽셀은 알파를 미리 곱한(premultiplied) 값이라 egui에 premultiplied로 그대로 넘긴다. egui_extras 0.31의 SVG 로더는 이 값을 곱하지 않은 값으로 넘겨 가장자리 알파가 한 번 더 곱해지고, 작은 아이콘의 획이 흐려진다. 그래서 아이콘은 그 경로를 쓰지 않는다.
+래스터도 이 로더가 resvg로 직접 한다. resvg(tiny-skia)의 픽셀은 알파를 미리 곱한(premultiplied) 값이라 egui에 premultiplied로 그대로 넘긴다. egui_extras 0.31의 SVG 로더는 이 값을 곱하지 않은 값으로 넘겨 작은 아이콘의 획이 흐려졌다. 0.37에서는 상류도 premultiplied로 넘긴다. 아이콘은 계속 이 로더로 그려 크기 계산과 캐시를 바꾸지 않는다.
 
 텍스처는 쓰인 (아이콘, 크기, 배율) 조합 수만큼 생기고 앱이 끝날 때까지 남는다. 조합은 테마의 아이콘 크기 토큰과 배율 수로 제한된다.
 

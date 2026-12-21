@@ -717,7 +717,7 @@ fn row(
             ui.set_width(ROWS_W.value() - theme.workspace_row_padding_x().value() * 2.0);
             ui.horizontal(|ui| {
                 // 본체 카드처럼 점 칸 높이는 제목 한 줄 높이다.
-                let title_row_h = ui.fonts(|f| {
+                let title_row_h = ui.fonts_mut(|f| {
                     f.row_height(&egui::FontId::proportional(theme.font_size_body.value()))
                 });
                 let (dot, _) = ui.allocate_exact_size(

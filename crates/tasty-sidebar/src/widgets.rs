@@ -283,7 +283,7 @@ pub(super) fn draw_stack(
             // egui 기본값은 Bay가 낮아도 뷰포트를 64pt로 잡는다. Bay의 실제 높이를 쓴다.
             .min_scrolled_height(0.0)
             // 카드 드래그와 다투지 않게 끌어서 스크롤은 끈다.
-            .drag_to_scroll(false)
+            .scroll_source(tasty_egui_theme::NO_DRAG_SCROLL)
             .show(ui, |ui| {
                 let origin = ui.max_rect().min;
                 draw_at(ui, origin);

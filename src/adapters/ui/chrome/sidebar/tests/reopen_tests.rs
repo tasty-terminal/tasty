@@ -60,7 +60,9 @@ fn frame_on(ctx: &egui::Context, state: &mut MainViewState, pointer: Pointer, si
         }
     }
     let mut drawn = false;
-    drop(ctx.run(raw, |ctx| drawn = draw_reopen_tab(ctx, state, 1.0)));
+    ctx.run_pass(raw, |ctx| drawn = draw_reopen_tab(ctx, state, 1.0))
+        .textures_delta
+        .clear();
     drawn
 }
 
@@ -89,7 +91,7 @@ fn click(ctx: &egui::Context, state: &mut MainViewState, pos: egui::Pos2) {
 #[test]
 fn the_tab_stands_only_while_the_frame_layout_hides_the_sidebar() {
     let (mut state, _session) = test_state();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     assert!(state.sidebar_visible[0]);
     assert!(!frame(&ctx, &mut state, Pointer::Idle));
 
@@ -111,14 +113,16 @@ fn the_tab_stands_only_while_the_frame_layout_hides_the_sidebar() {
 #[test]
 fn the_tab_follows_the_layout_fixed_before_the_frame() {
     let (mut state, _session) = test_state();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     state.bay_layout =
         crate::adapters::ui::chrome::bay::main_layout(false, &crate::settings::Settings::default());
     state.sidebar_visible = [true; 2];
     let mut drawn = false;
-    drop(ctx.run(egui::RawInput::default(), |ctx| {
+    ctx.run_pass(egui::RawInput::default(), |ctx| {
         drawn = draw_reopen_tab(ctx, &mut state, 1.0);
-    }));
+    })
+    .textures_delta
+    .clear();
     assert!(drawn, "the hidden layout of this frame draws the tab");
 }
 
@@ -126,7 +130,7 @@ fn the_tab_follows_the_layout_fixed_before_the_frame() {
 #[test]
 fn the_tab_stands_where_the_collapse_button_was() {
     let (mut state, _session) = test_state();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     state.sidebar_visible = [false; 2];
     state.sidebar_reopen_along[0] = Some(120.0);
     // 첫 패스는 egui가 탭 크기를 재는 패스라 입력을 받지 않는 층이다. 다음 패스부터 탭 층이 그 자리에 선다.
@@ -151,7 +155,7 @@ fn the_tab_stands_where_the_collapse_button_was() {
 #[test]
 fn clicking_the_tab_shows_the_sidebar() {
     let (mut state, _session) = test_state();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     state.sidebar_visible = [false; 2];
     frame(&ctx, &mut state, Pointer::Idle);
     click(&ctx, &mut state, expected_rect(None).center());
@@ -163,7 +167,7 @@ fn clicking_the_tab_shows_the_sidebar() {
 #[test]
 fn the_tab_clears_the_resize_cursor_over_it() {
     let (mut state, _session) = test_state();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     state.sidebar_visible = [false; 2];
     let rect = expected_rect(None);
     frame(&ctx, &mut state, Pointer::Idle);
@@ -186,7 +190,7 @@ fn the_tab_clears_the_resize_cursor_over_it() {
 #[test]
 fn a_banner_card_over_the_tab_hides_it_and_its_click() {
     let (mut state, _session) = test_state();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     state.sidebar_visible = [false; 2];
     let rect = expected_rect(None);
     state.banners.place_card_for_test(rect.expand(2.0));
@@ -205,7 +209,7 @@ fn a_banner_card_over_the_tab_hides_it_and_its_click() {
 #[test]
 fn the_tab_takes_no_keyboard_focus() {
     let (mut state, _session) = test_state();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     state.sidebar_visible = [false; 2];
     frame(&ctx, &mut state, Pointer::Idle);
     let mut raw = egui::RawInput {
@@ -219,9 +223,11 @@ fn the_tab_takes_no_keyboard_focus() {
         repeat: false,
         modifiers: egui::Modifiers::NONE,
     });
-    drop(ctx.run(raw, |ctx| {
+    ctx.run_pass(raw, |ctx| {
         draw_reopen_tab(ctx, &mut state, 1.0);
-    }));
+    })
+    .textures_delta
+    .clear();
     assert_eq!(ctx.memory(|m| m.focused()), None);
 }
 
@@ -252,12 +258,16 @@ fn frame_over_button_on(
         ..Default::default()
     };
     let mut clicked = false;
-    drop(ctx.run(raw, |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| {
-            clicked = ui.allocate_rect(button, egui::Sense::CLICK).clicked();
+    ctx.run_pass(raw, |ctx| {
+        ctx.root_ui(|root_ui| {
+            egui::CentralPanel::default().show(root_ui, |ui| {
+                clicked = ui.allocate_rect(button, egui::Sense::CLICK).clicked();
+            })
         });
         draw_reopen_tab(ctx, state, 1.0);
-    }));
+    })
+    .textures_delta
+    .clear();
     clicked
 }
 
@@ -266,7 +276,7 @@ fn frame_over_button_on(
 #[test]
 fn the_sizing_pass_of_the_tab_takes_no_press_outside_it() {
     let (mut state, _session) = test_state();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let button = egui::Rect::from_min_size(egui::pos2(200.0, 150.0), egui::vec2(80.0, 24.0));
     let at = button.center();
     let press = |pressed| egui::Event::PointerButton {
@@ -302,7 +312,7 @@ fn the_sizing_pass_of_the_tab_takes_no_press_outside_it() {
 #[test]
 fn a_tab_that_leaves_from_under_a_still_pointer_asks_for_the_resize_cursor_again() {
     let (mut state, _session) = test_state();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let rect = expected_rect(None);
     state.sidebar_visible = [false; 2];
     frame(&ctx, &mut state, Pointer::Idle);
@@ -326,7 +336,7 @@ fn a_tab_that_leaves_from_under_a_still_pointer_asks_for_the_resize_cursor_again
 #[test]
 fn the_tab_tooltip_leaves_its_rect_for_the_webview_holes() {
     let (mut state, _session) = test_state();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let rect = expected_rect(None);
     state.sidebar_visible = [false; 2];
     let delay = crate::theme::theme().tooltip_delay().to_secs_f64();
@@ -341,9 +351,11 @@ fn the_tab_tooltip_leaves_its_rect_for_the_webview_holes() {
             events: vec![egui::Event::PointerMoved(rect.center())],
             ..Default::default()
         };
-        drop(ctx.run(raw, |ctx| {
+        ctx.run_pass(raw, |ctx| {
             draw_reopen_tab(ctx, &mut state, 1.0);
-        }));
+        })
+        .textures_delta
+        .clear();
     }
     let tip = state.sidebar_reopen_tip[0].expect("the tooltip is shown");
     assert!(tip.left() >= rect.right(), "{tip:?} beside {rect:?}");
@@ -360,7 +372,7 @@ fn the_tab_tooltip_leaves_its_rect_for_the_webview_holes() {
 #[test]
 fn a_right_sidebar_reopens_from_the_right_edge_with_its_tooltip_on_the_left() {
     let (mut state, _session) = test_state();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let rect = expected_rect_on(None, BarReopenEdge::Right);
     assert_eq!(rect.right(), SCREEN.x);
     state.sidebar_visible = [false; 2];
@@ -376,9 +388,11 @@ fn a_right_sidebar_reopens_from_the_right_edge_with_its_tooltip_on_the_left() {
             events: vec![egui::Event::PointerMoved(rect.center())],
             ..Default::default()
         };
-        drop(ctx.run(raw, |ctx| {
+        ctx.run_pass(raw, |ctx| {
             draw_reopen_tab(ctx, &mut state, 1.0);
-        }));
+        })
+        .textures_delta
+        .clear();
     }
     assert_eq!(state.sidebar_reopen_shown[1], Some(rect));
     assert_eq!(ctx.layer_id_at(rect.center()), Some(reopen_layer_id(1)));
@@ -391,7 +405,7 @@ fn a_right_sidebar_reopens_from_the_right_edge_with_its_tooltip_on_the_left() {
 #[test]
 fn the_right_tab_takes_the_press_over_the_work_area_beneath_it() {
     let (mut state, _session) = test_state();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let rect = expected_rect_on(None, BarReopenEdge::Right);
     let under = rect.expand(4.0);
     let at = rect.center();
@@ -426,7 +440,7 @@ fn a_tab_that_moves_to_the_other_edge_asks_for_the_resize_cursor_again() {
         ("right", "left", BarReopenEdge::Right, 1),
     ] {
         let (mut state, _session) = test_state();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let rect = expected_rect_on(None, edge);
         state.sidebar_visible = [false; 2];
         frame_on(&ctx, &mut state, Pointer::Idle, from);
@@ -449,7 +463,7 @@ fn a_tab_that_moves_to_the_other_edge_asks_for_the_resize_cursor_again() {
 #[test]
 fn two_folded_sidebars_reopen_from_their_own_tabs() {
     let (mut state, _session) = test_state();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut both = bars("left");
     both.right.on = true;
     let settings = crate::adapters::ui::chrome::bay::with_bars(&both);
@@ -468,7 +482,9 @@ fn two_folded_sidebars_reopen_from_their_own_tabs() {
             ..Default::default()
         };
         let mut layers = Vec::new();
-        drop(ctx.run(raw, |ctx| layers = draw_reopen_tabs(ctx, state, 1.0)));
+        ctx.run_pass(raw, |ctx| layers = draw_reopen_tabs(ctx, state, 1.0))
+            .textures_delta
+            .clear();
         layers
     };
     run(&mut state, Vec::new());
@@ -522,7 +538,7 @@ fn the_right_tab_covers_the_end_slot_of_an_overflowing_strip_and_takes_its_press
     };
     use tasty_model::{PhysicalPx, PhysicalRect};
     let (mut state, _session) = test_state();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let th = crate::theme::theme();
     let kb = crate::settings::KeybindingSettings::default();
     state.sidebar_visible = [false; 2];
@@ -563,7 +579,7 @@ fn the_right_tab_covers_the_end_slot_of_an_overflowing_strip_and_takes_its_press
             ..Default::default()
         };
         let mut actions = Vec::new();
-        drop(ctx.run(raw, |ctx| {
+        ctx.run_pass(raw, |ctx| {
             let props = PaneTabBarsProps {
                 theme: &th,
                 kb: &kb,
@@ -581,7 +597,9 @@ fn the_right_tab_covers_the_end_slot_of_an_overflowing_strip_and_takes_its_press
                 // 창은 그린 뒤 탭 층을 탭 줄 층 위로 올린다(`enforce_foreground_z_order`).
                 ctx.move_to_top(reopen_layer_id(1));
             }
-        }));
+        })
+        .textures_delta
+        .clear();
         actions
     };
     frame(&mut state, vec![]);
@@ -640,7 +658,9 @@ fn bars_frame(
         ..Default::default()
     };
     let mut layers = Vec::new();
-    drop(ctx.run(raw, |ctx| layers = draw_reopen_tabs(ctx, state, 1.0)));
+    ctx.run_pass(raw, |ctx| layers = draw_reopen_tabs(ctx, state, 1.0))
+        .textures_delta
+        .clear();
     layers
 }
 
@@ -655,7 +675,7 @@ fn bands_on() -> crate::settings::Settings {
 /// 꺼진 바는 접힘 값과 무관하게 탭이 없다. 누르면 그 바만 다시 보인다.
 #[test]
 fn a_folded_top_or_bottom_bar_reopens_from_its_own_tab() {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let (mut state, _session) = test_state();
     let mut settings = bands_on();
     state.top_bar_visible = false;
@@ -717,7 +737,7 @@ fn a_folded_top_or_bottom_bar_reopens_from_its_own_tab() {
 /// 끝 안쪽(`bar-reopen-edge-inset`)에 선다. 사이드바에 접기 버튼(머리 행·Collapse 항목)이 없으면 기록과 무관하게 기본 자리다.
 #[test]
 fn the_sidebar_tab_keeps_the_collapse_height_below_a_top_bar() {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let (mut state, _session) = test_state();
     let th = crate::theme::theme();
     let titlebar = th.titlebar_height.value();
@@ -783,7 +803,7 @@ fn the_top_bar_tab_covers_only_the_empty_end_slot_of_the_strip() {
     settings.bars.top.on = true;
     for count in [30, 2] {
         let (mut state, _session) = test_state();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         state.top_bar_visible = false;
         let names: Vec<String> = (0..count).map(|i| format!("tab-{i}")).collect();
         let n = names.len();
@@ -818,7 +838,7 @@ fn the_top_bar_tab_covers_only_the_empty_end_slot_of_the_strip() {
                 ..Default::default()
             };
             let mut actions = Vec::new();
-            drop(ctx.run(raw, |ctx| {
+            ctx.run_pass(raw, |ctx| {
                 let props = PaneTabBarsProps {
                     theme: &th,
                     kb: &kb,
@@ -835,7 +855,9 @@ fn the_top_bar_tab_covers_only_the_empty_end_slot_of_the_strip() {
                 for layer in draw_reopen_tabs(ctx, state, 1.0) {
                     ctx.move_to_top(layer);
                 }
-            }));
+            })
+            .textures_delta
+            .clear();
             actions
         };
         frame(&mut state, vec![]);

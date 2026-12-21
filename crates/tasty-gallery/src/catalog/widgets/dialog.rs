@@ -257,7 +257,7 @@ fn menu_body_at(
             .max_rect(rect.shrink(ring))
             .layout(egui::Layout::top_down(egui::Align::Min)),
     );
-    let key = inner.id().with("mark");
+    let key = inner.scope_id().with("mark");
     let mut mark = ui
         .data(|d| d.get_temp::<MenuMark>(key))
         .unwrap_or_else(|| MenuMark::at(ui.ctx(), start.path, start.open));

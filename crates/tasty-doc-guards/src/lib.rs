@@ -70,7 +70,7 @@ pub mod official_plugins;
 /// 공식 플러그인 해석의 오프라인 판정(걸러내기, 적격 조건 1~8, 하한). `official-plugins resolve`가 쓴다.
 pub mod official_plugins_resolve;
 
-/// 공식 플러그인 계약 (e)축: Cargo.lock 의 포크 epaint 출처를 사본 트리에 잇고 Git 객체로 대조한다.
+/// 공식 플러그인 계약 (e)축: Cargo.lock 의 포크 epaint 출처를 epaint 트리에 잇고 Git 객체로 대조한다.
 pub mod epaint_fork;
 
 /// 플러그인 매니페스트 최상위 id·version·bundle을 TOML 스캐너 레코드로 읽는다.

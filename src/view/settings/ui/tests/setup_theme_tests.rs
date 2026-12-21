@@ -394,7 +394,7 @@ fn a_reopened_window_waits_for_the_removal_left_by_the_closed_one() {
 fn show_only_the_wizard(window: &mut Window) {
     window.state.setup_only = true;
     window.state.setup = Some(Box::new(crate::app::startup::first_run::Screen::reopen(
-        &egui::Context::default(),
+        &tasty_egui_theme::new_context(),
         window.settings.clone(),
     )));
 }
@@ -771,7 +771,7 @@ fn a_waiting_wizard_finishes_when_the_release_never_comes() {
             let titlebar = egui::pos2(300.0, window.close_at.y);
             window.press(if lost == "titlebar" { titlebar } else { body });
             if lost == "titlebar" {
-                let drag = egui::Id::new(crate::adapters::ui::titlebar::DRAG_AREA_ID);
+                let drag = egui::Id::unique(crate::adapters::ui::titlebar::DRAG_AREA_ID);
                 window.pass(vec![egui::Event::PointerMoved(egui::pos2(
                     340.0, titlebar.y,
                 ))]);
@@ -917,7 +917,7 @@ fn a_press_after_moving_the_window_holds_the_waiting_wizard() {
     }
     let _home = IsolatedHome::new();
     let body = egui::pos2(5.0, 500.0);
-    let drag = egui::Id::new(crate::adapters::ui::titlebar::DRAG_AREA_ID);
+    let drag = egui::Id::unique(crate::adapters::ui::titlebar::DRAG_AREA_ID);
     let drag_titlebar = |window: &mut Window| {
         let y = window.close_at.y;
         window.press(egui::pos2(300.0, y));

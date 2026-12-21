@@ -56,19 +56,19 @@ pub fn scrim_skipped(scope: egui::Rect, pages: &[egui::Rect]) -> bool {
 }
 
 fn pages_id() -> egui::Id {
-    egui::Id::new("tasty.webview_overlay.opaque_pages")
+    egui::Id::unique("tasty.webview_overlay.opaque_pages")
 }
 
 fn parent_id() -> egui::Id {
-    egui::Id::new("tasty.webview_overlay.opaque_parent")
+    egui::Id::unique("tasty.webview_overlay.opaque_parent")
 }
 
 fn popovers_id() -> egui::Id {
-    egui::Id::new("tasty.webview_overlay.popovers")
+    egui::Id::unique("tasty.webview_overlay.popovers")
 }
 
 fn menu_boxes_id() -> egui::Id {
-    egui::Id::new("tasty.webview_overlay.menu_boxes")
+    egui::Id::unique("tasty.webview_overlay.menu_boxes")
 }
 
 /// 이번 프레임에 보이는 불투명 모드 페이지 영역(egui 논리 좌표). 비우면 모든 상자가 원래 모양이다.
@@ -144,11 +144,12 @@ pub fn frame_popovers(ctx: &egui::Context) -> Vec<PopoverRecord> {
 
 /// 열린 egui 팝업 레이어. egui 팝업은 Area id 가 팝업 id 라 그 id 로 열림을 확인한다.
 pub(crate) fn open_popup_layers(ctx: &egui::Context) -> Vec<egui::LayerId> {
-    ctx.memory(|m| {
-        m.layer_ids()
-            .filter(|l| l.order == egui::Order::Foreground && m.is_popup_open(l.id))
-            .collect()
-    })
+    // 열림은 컨텍스트 잠금 안에서 읽을 수 없어 레이어 목록을 먼저 꺼낸다.
+    let layers: Vec<egui::LayerId> = ctx.memory(|m| m.layer_ids().collect());
+    layers
+        .into_iter()
+        .filter(|l| l.order == egui::Order::Foreground && egui::Popup::is_id_open(ctx, l.id))
+        .collect()
 }
 
 /// 팝오버 래퍼 호출 전 각 열린 팝업 레이어의 그림 수. 호출 뒤 늘었으면 그 호출이 그린 것이다.
@@ -252,7 +253,7 @@ mod tests {
 
     #[test]
     fn the_parent_flag_is_restored_after_the_scope() {
-        let ctx = egui::Context::default();
+        let ctx = crate::new_context();
         assert!(!opaque_parent(&ctx));
         with_opaque_parent(&ctx, true, || {
             assert!(opaque_parent(&ctx));

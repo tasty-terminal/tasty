@@ -562,7 +562,7 @@ fn header(ui: &mut egui::Ui, th: &Theme, glyph: Icon, name: &str, broken: bool) 
             th.text_primary().to_egui(),
         );
         job.wrap = egui::text::TextWrapping::truncate_at_width(name_w);
-        let galley = ui.fonts(|f| f.layout_job(job));
+        let galley = ui.fonts_mut(|f| f.layout_job(job));
         let y = name_rect.center().y - galley.rect.height() / 2.0;
         ui.painter().galley(
             egui::pos2(name_rect.left(), y),
@@ -667,7 +667,7 @@ fn field_row(ui: &mut egui::Ui, th: &Theme, f: &Field, perm: Option<&mut PermEdi
                     );
                     // 시각은 날짜·시각·오프셋을 한 덩어리씩 두고 그 사이에서만 줄을 바꾼다.
                     job.wrap.break_anywhere = !f.time;
-                    let galley = ui.fonts(|fonts| fonts.layout_job(job));
+                    let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
                     // 첫 줄을 줄 높이 가운데에 두고, 줄을 바꾼 값은 글자 줄 높이만큼만 늘린다.
                     let first_h = galley.rows.first().map_or(line_h, |r| r.height());
                     let text_h = (galley.rect.height() + line_h - first_h).max(line_h);
@@ -1185,13 +1185,16 @@ mod tests {
     fn the_unreadable_body_shows_the_reason_and_a_retry_button() {
         crate::i18n::init("en");
         let th = crate::theme::theme();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut texts = Vec::new();
-        let output = ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                assert!(!unreadable_body(ui, &th, "Permission denied (os error 13)"));
+        let mut output = ctx.run_pass(egui::RawInput::default(), |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    assert!(!unreadable_body(ui, &th, "Permission denied (os error 13)"));
+                })
             });
         });
+        output.textures_delta.clear();
         for shape in output.shapes {
             if let egui::Shape::Text(text) = shape.shape {
                 texts.push(text.galley.text().to_owned());

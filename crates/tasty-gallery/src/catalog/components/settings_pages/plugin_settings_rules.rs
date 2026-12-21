@@ -512,7 +512,7 @@ fn l1_band(ui: &mut egui::Ui, theme: &Theme, c: &Crop, marked: bool) {
             paint_relation_mark(
                 ui,
                 theme,
-                ui.id().with(("rules_l1", key)),
+                ui.scope_id().with(("rules_l1", key)),
                 at,
                 false,
                 t_lang(c.lang, "settings.relation.tab_mark"),
@@ -538,7 +538,7 @@ fn l2_sidebar(ui: &mut egui::Ui, theme: &Theme, entries: &[(&str, bool)], lang: 
         kit::region_sym(ui, L2_LIST_PAD, L2_LIST_PAD, |ui| {
             ui.spacing_mut().item_spacing.y = theme.spacing_xs.value();
             let font = egui::FontId::proportional(theme.font_size_body.value());
-            let row_h = ui.fonts(|f| f.row_height(&font));
+            let row_h = ui.fonts_mut(|f| f.row_height(&font));
             for (i, (label, mark)) in entries.iter().enumerate() {
                 let active = i == 0;
                 let (rect, _) = ui.allocate_exact_size(
@@ -571,7 +571,7 @@ fn l2_sidebar(ui: &mut egui::Ui, theme: &Theme, entries: &[(&str, bool)], lang: 
                     paint_relation_mark(
                         ui,
                         theme,
-                        ui.id().with(("rules_l2", i)),
+                        ui.scope_id().with(("rules_l2", i)),
                         at,
                         active,
                         t_lang(lang, "settings.relation.tab_mark"),

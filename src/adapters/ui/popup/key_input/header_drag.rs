@@ -4,7 +4,7 @@
 use super::super::PopupInstanceId;
 
 fn rect_id(instance: PopupInstanceId) -> egui::Id {
-    egui::Id::new("popup.instance_header_drag_rect").with(instance.0)
+    egui::Id::unique("popup.instance_header_drag_rect").with(instance.0)
 }
 
 /// 뷰가 그린 헤더 영역을 인스턴스 ID로 보고한다. 매 프레임 보고해야 한다.
@@ -42,7 +42,7 @@ mod tests {
         );
         let a = mgr.open(id, PopupScope::Surface(1)).unwrap();
         let b = mgr.open(id, PopupScope::Surface(2)).unwrap();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let rect_a = egui::Rect::from_min_size(egui::pos2(10.0, 10.0), egui::vec2(100.0, 20.0));
         let rect_b = egui::Rect::from_min_size(egui::pos2(500.0, 300.0), egui::vec2(100.0, 20.0));
         report(&ctx, a, rect_a);

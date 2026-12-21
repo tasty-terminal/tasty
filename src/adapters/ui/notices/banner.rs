@@ -745,7 +745,7 @@ impl BannerManager {
         // 같은 Foreground의 팝업과 순서를 맞추려면 Area에 등록해야 한다.
         // 여러 범위의 배너를 한 Area에 넣고 내부에서 낮은 범위부터 그린다.
         // 위치는 각 child Ui로 지정하고 드래그·클릭에 의한 순서 변경은 막는다.
-        egui::Area::new(egui::Id::new("banner_layer"))
+        egui::Area::new(egui::Id::unique("banner_layer"))
             .order(egui::Order::Foreground)
             .fixed_pos(egui::Pos2::ZERO)
             .movable(false)
@@ -993,7 +993,7 @@ impl BannerManager {
             hovered: hovered_any,
             more_clicked,
             more_buttons,
-            layer: egui::LayerId::new(egui::Order::Foreground, egui::Id::new("banner_layer")),
+            layer: egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("banner_layer")),
             attach_size_sync,
         }
     }
@@ -1052,7 +1052,7 @@ fn ui_at(parent: &egui::Ui, instance: BannerInstanceId, rect: egui::Rect) -> egu
         (false, true) => builder = builder.disabled(),
         (false, false) => builder = builder.invisible(),
     }
-    let id = egui::Id::new(("banner", instance.0));
+    let id = egui::Id::unique(("banner", instance.0));
     let mut ui = egui::Ui::new(parent.ctx().clone(), id, builder);
     ui.multiply_opacity(parent.opacity());
     ui.set_clip_rect(rect);
@@ -1649,11 +1649,13 @@ mod tests {
         let first = open(&mut mgr, plugin_mesh("notice", scope.clone(), None));
         let next = open(&mut mgr, plugin_mesh("next", scope.clone(), None));
         let layout = LayoutContext::window_only();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let theme = crate::theme::theme();
-        let _frame = ctx.run(egui::RawInput::default(), |ctx| {
+        ctx.run_pass(egui::RawInput::default(), |ctx| {
             mgr.draw(ctx, &layout, &theme, None, false, &[]);
-        });
+        })
+        .textures_delta
+        .clear();
         assert!(mgr.plugin_mesh_slots.is_empty());
         assert!(mgr.drain_closed_plugin_banners().is_empty());
         assert!(mgr.close_by_instance(first, BannerCloseReason::UserClose));
@@ -1717,10 +1719,10 @@ mod tests {
             surface_owners: Vec::new(),
             tab_content_rects: Vec::new(),
         };
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let run = |events: Vec<egui::Event>, mgr: &mut BannerManager| {
             let mut clicked = None;
-            let _frame = ctx.run(
+            ctx.run_pass(
                 egui::RawInput {
                     events,
                     ..Default::default()
@@ -1729,7 +1731,9 @@ mod tests {
                     let r = mgr.draw(ctx, &layout, &theme, None, false, &[]);
                     clicked = r.more_clicked.into_iter().next().map(|(s, _)| s);
                 },
-            );
+            )
+            .textures_delta
+            .clear();
             clicked
         };
         run(vec![], &mut mgr);
@@ -1790,10 +1794,10 @@ mod tests {
             surface_owners: Vec::new(),
             tab_content_rects: Vec::new(),
         };
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut run = |events| {
             let mut result = None;
-            let _frame = ctx.run(
+            ctx.run_pass(
                 egui::RawInput {
                     events,
                     ..Default::default()
@@ -1808,7 +1812,9 @@ mod tests {
                         std::slice::from_ref(&scope),
                     ));
                 },
-            );
+            )
+            .textures_delta
+            .clear();
             result.unwrap()
         };
         run(vec![]);
@@ -1866,12 +1872,12 @@ mod tests {
         let reserve = theme.banner_more_reserve();
         assert_eq!(reserve, tasty_type_geometry::length::LogicalPx(56.0));
         let def = defs::find(defs::BANNER_MOUSE_CAPTURE).expect("def");
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut least_slack = f32::MAX;
         for width in 240..480 {
             let width = width as f32;
-            let _frame = ctx.run(egui::RawInput::default(), |ctx| {
-                egui::Area::new(egui::Id::new(("mouse_capture_body", width.to_bits())))
+            ctx.run_pass(egui::RawInput::default(), |ctx| {
+                egui::Area::new(egui::Id::unique(("mouse_capture_body", width.to_bits())))
                     .fixed_pos(egui::Pos2::ZERO)
                     .show(ctx, |ui| {
                         // 최소 폭은 두지 않아 그린 내용의 오른쪽 끝이 min_rect 에 드러난다.
@@ -1879,7 +1885,9 @@ mod tests {
                         (def.content_fn)(ui, &theme);
                         least_slack = least_slack.min(width - ui.min_rect().right());
                     });
-            });
+            })
+            .textures_delta
+            .clear();
         }
         assert!(
             least_slack >= reserve.value() - 0.5,

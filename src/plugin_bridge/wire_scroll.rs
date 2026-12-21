@@ -8,7 +8,7 @@ use tasty_type_geometry::length::LogicalPx;
 
 /// 현재 egui 컨텍스트에서 휠 한 줄에 해당하는 논리 포인트 길이를 읽는다.
 pub(crate) fn line_scroll(ctx: &egui::Context) -> LogicalPx {
-    LogicalPx(ctx.options(|o| o.line_scroll_speed))
+    LogicalPx(ctx.options(|o| o.input_options.line_scroll_speed))
 }
 
 /// 휠 델타를 논리 포인트로 변환한다. line은 한 줄, page는 한 페이지의 길이다.
@@ -145,30 +145,57 @@ mod one_notch_per_context {
             unit: MouseWheelUnit::Line,
             delta: vec2(0.0, 1.0),
             modifiers,
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
         });
         RawInput {
-            events,
-            modifiers,
+            events: {
+                let mut with_modifiers = vec![egui::Event::ModifiersChanged(modifiers)];
+                with_modifiers.extend(events);
+                with_modifiers
+            },
             ..Default::default()
         }
     }
 
     #[test]
     fn egui_moves_a_host_scroll_area_by_the_option_value() {
-        let ctx = egui::Context::default();
-        ctx.options_mut(|o| o.line_scroll_speed = NOTCH);
-        let mut seen = f32::NAN;
-        // 렌더 출력 대신 컨텍스트에서 읽은 스크롤 거리를 확인한다.
-        let _frame = ctx.run(wheel_input(Modifiers::NONE, None), |ctx| {
-            seen = ctx.input(|i| i.raw_scroll_delta.y);
-        });
-        assert_eq!(seen, NOTCH, "egui 가 옵션이 아닌 다른 값으로 스크롤한다");
+        let ctx = tasty_egui_theme::new_context();
+        ctx.options_mut(|o| o.input_options.line_scroll_speed = NOTCH);
+        // egui는 휠 한 칸을 여러 프레임에 나눠 적용하고 나누기 전 값은 공개하지 않는다. 멎을 때까지 더한다.
+        let mut moved = 0.0;
+        let mut first = f32::NAN;
+        for frame in 0..60 {
+            let input = if frame == 0 {
+                wheel_input(Modifiers::NONE, None)
+            } else {
+                RawInput::default()
+            };
+            let mut delta = 0.0;
+            ctx.run_pass(input, |ctx| {
+                delta = ctx.input(|i| i.smooth_scroll_delta().y)
+            })
+            .textures_delta
+            .clear();
+            moved += delta;
+            if frame == 0 {
+                first = delta;
+            }
+        }
+        assert!(
+            0.0 < first && first < NOTCH,
+            "첫 프레임은 일부만 간다: {first}"
+        );
+        assert!(
+            (moved - NOTCH).abs() < 0.01,
+            "egui 가 옵션이 아닌 다른 값으로 스크롤한다: {moved}"
+        );
     }
 
     #[test]
     fn the_wire_conversion_takes_its_notch_from_the_same_context() {
-        let ctx = egui::Context::default();
-        ctx.options_mut(|o| o.line_scroll_speed = NOTCH);
+        let ctx = tasty_egui_theme::new_context();
+        ctx.options_mut(|o| o.input_options.line_scroll_speed = NOTCH);
         assert_eq!(line_scroll(&ctx), LogicalPx(NOTCH));
         let (_, dy) = wheel_delta_to_points(
             MouseWheelUnit::Line,
@@ -185,19 +212,21 @@ mod one_notch_per_context {
 
     #[test]
     fn the_modifier_hint_overlay_takes_its_notch_from_the_same_context() {
-        let ctx = egui::Context::default();
-        ctx.options_mut(|o| o.line_scroll_speed = NOTCH);
+        let ctx = tasty_egui_theme::new_context();
+        ctx.options_mut(|o| o.input_options.line_scroll_speed = NOTCH);
         let rect = Rect::from_min_size(pos2(0.0, 0.0), vec2(400.0, 300.0));
         let mods = Modifiers {
             ctrl: true,
             ..Modifiers::NONE
         };
         let mut seen = f32::NAN;
-        let _frame = ctx.run(wheel_input(mods, Some(pos2(10.0, 10.0))), |ctx| {
+        ctx.run_pass(wheel_input(mods, Some(pos2(10.0, 10.0))), |ctx| {
             seen = crate::adapters::ui::overlays::modifier_hint_overlay::modifier_free_wheel_y(
                 ctx, rect,
             );
-        });
+        })
+        .textures_delta
+        .clear();
         assert_eq!(seen, NOTCH, "overlay 가 다른 거리로 스크롤한다");
     }
 }

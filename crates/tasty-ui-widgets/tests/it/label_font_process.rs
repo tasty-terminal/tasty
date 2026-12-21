@@ -49,18 +49,22 @@ fn the_lookup_reads_the_locale_the_host_passed() {
 fn assert_tag_widths_follow_the_variant(words_are_proportional: bool) {
     let theme = tasty_themes::mocha_fallback();
     let label = "Workspaces";
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut widths = None;
     // 첫 pass에서 글꼴이 준비되므로 두 번 돈다.
     for _ in 0..2 {
-        let _output = ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                widths = Some((
-                    tasty_ui_widgets::tag_width(ui, &theme, label),
-                    tasty_ui_widgets::tag_mono_width(ui, &theme, label),
-                ));
+        ctx.run_pass(egui::RawInput::default(), |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    widths = Some((
+                        tasty_ui_widgets::tag_width(ui, &theme, label),
+                        tasty_ui_widgets::tag_mono_width(ui, &theme, label),
+                    ));
+                })
             });
-        });
+        })
+        .textures_delta
+        .clear();
     }
     let (word, mono) = widths.expect("the panel ran");
     assert_eq!(word != mono, words_are_proportional, "{word} / {mono}");

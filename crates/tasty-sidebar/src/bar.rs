@@ -214,8 +214,8 @@ pub fn draw_bar_view(ui: &mut egui::Ui, props: &BarProps<'_>) -> BarDrawResult {
     };
     if content > bar.width() {
         result.scrolls = true;
-        // `ScrollArea`가 상태를 두는 id와 같다(`id_salt`의 값을 `Id::new`로 감싼 뒤 `make_persistent_id`).
-        let salt = egui::Id::new(("bar_scroll", props.bar));
+        // `ScrollArea`가 상태를 두는 id와 같다(`id_salt`의 값을 `IdSalt`로 감싼 뒤 `make_persistent_id`).
+        let salt = egui::IdSalt::new(("bar_scroll", props.bar));
         let scroll_id = ui.make_persistent_id(salt);
         // egui 스크롤바는 키보드 포커스를 받는(`Sense::click_and_drag`) 위젯이라 숨기고, 포인터만 받는 손잡이를
         // 따로 그린다(R5). 휠 스크롤은 egui가 그대로 처리한다.
@@ -223,7 +223,7 @@ pub fn draw_bar_view(ui: &mut egui::Ui, props: &BarProps<'_>) -> BarDrawResult {
             .id_salt(("bar_scroll", props.bar))
             .auto_shrink([false, false])
             .min_scrolled_width(0.0)
-            .drag_to_scroll(false)
+            .scroll_source(tasty_egui_theme::NO_DRAG_SCROLL)
             .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
             .show(ui, |ui| {
                 let origin = ui.max_rect().min;
@@ -309,7 +309,7 @@ fn scroll_track(
         .min(track.width());
     let travel = (track.width() - handle_w).max(1.0);
     let handle_left = |offset: f32| track.left() + offset / max_offset.max(1.0) * travel;
-    let mut offset = state.offset.x.clamp(0.0, max_offset);
+    let mut offset = state.unclamped_offset().x.clamp(0.0, max_offset);
     // 손잡이를 잡은 점(손잡이 왼쪽 끝에서 잰 거리). 누른 점으로 판정한다. 드래그가 성립한 패스의 포인터는 이미
     // 움직였으므로 손잡이 끝을 잡고 조금 끌어도 트랙 누름으로 읽힐 수 있다.
     let grab_id = scroll_id.with("grab");
@@ -340,8 +340,8 @@ fn scroll_track(
             .unwrap_or(handle_w / 2.0);
         offset = offset_at(pos.x, grab);
     }
-    if offset != state.offset.x {
-        state.offset.x = offset;
+    if offset != state.unclamped_offset().x {
+        state.set_offset(egui::vec2(offset, state.unclamped_offset().y));
         state.store(ui.ctx(), scroll_id);
         ui.ctx().request_repaint();
     }

@@ -162,7 +162,7 @@ fn body_galley(
         wrap,
     );
     job.wrap.max_width = wrap;
-    ui.fonts(|f| f.layout_job(job))
+    ui.fonts_mut(|f| f.layout_job(job))
 }
 
 /// 행 하나를 그리고 행 액션이 눌렸는지 돌려준다.
@@ -186,7 +186,7 @@ fn perm_row(ui: &mut egui::Ui, theme: &Theme, id: egui::Id, row: &PermRow<'_>) -
     );
     let status_w = glyph + status_gap + word.size().x;
     let action_w = row.action.map(|label| {
-        let g = ui.fonts(|f| {
+        let g = ui.fonts_mut(|f| {
             f.layout_no_wrap(
                 label.to_owned(),
                 egui::FontId::proportional(ControlSize::Sm.font_size(theme)),
@@ -229,7 +229,7 @@ fn perm_row(ui: &mut egui::Ui, theme: &Theme, id: egui::Id, row: &PermRow<'_>) -
             label_col_w,
         );
         job.wrap.max_width = label_col_w;
-        ui.fonts(|f| f.layout_job(job))
+        ui.fonts_mut(|f| f.layout_job(job))
     });
     let label_line_h = label.size().y.max(glyph);
     let label_block_h = label_line_h + detail.as_ref().map_or(0.0, |d| detail_gap + d.size().y);
@@ -344,7 +344,7 @@ fn in_rect(ui: &mut egui::Ui, builder: egui::UiBuilder, add: impl FnOnce(&mut eg
 /// caption · line-height-ui · `measure-xl` 폭 상한의 설명 줄.
 fn note(ui: &mut egui::Ui, theme: &Theme, text: &str, color: egui::Color32) {
     let wrap = ui.available_width().min(theme.measure_xl.value());
-    let galley = ui.fonts(|f| f.layout_job(note_job(theme, text, color, wrap)));
+    let galley = ui.fonts_mut(|f| f.layout_job(note_job(theme, text, color, wrap)));
     let (rect, _) = ui.allocate_exact_size(galley.size(), egui::Sense::hover());
     ui.painter()
         .galley(rect.min, galley, egui::Color32::PLACEHOLDER);
@@ -373,7 +373,7 @@ fn requesting_line(ui: &mut egui::Ui, theme: &Theme, text: &str) {
     let spinner = theme.icon_glyph_size_sm.value();
     let gap = theme.spacing_sm.value();
     let wrap = (ui.available_width().min(theme.measure_xl.value()) - spinner - gap).max(spinner);
-    let galley = ui.fonts(|f| {
+    let galley = ui.fonts_mut(|f| {
         f.layout_job(note_job(
             theme,
             text,
@@ -384,7 +384,7 @@ fn requesting_line(ui: &mut egui::Ui, theme: &Theme, text: &str) {
     let first_line_h = galley
         .rows
         .first()
-        .map_or(galley.size().y, |r| r.rect.height());
+        .map_or(galley.size().y, |r| r.rect().height());
     let size = egui::vec2(
         spinner + gap + galley.size().x,
         galley.size().y.max(spinner),

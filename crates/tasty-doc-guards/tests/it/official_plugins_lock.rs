@@ -5,7 +5,7 @@
 //! 2. 계약 (a)~(d)(host_api_version, protocol 크레이트 버전, manifest_version, Cargo.lock의 epaint 버전)는
 //!    이 파일에서 보지 않는다. protocol이나 epaint를 올린 커밋은 그 커밋으로 빌드한 공식 플러그인 릴리스가
 //!    나오기 전에 push돼야 하므로, develop에서는 잠금과 현재 값이 다를 수 있다. (a)~(d)는 공식 플러그인
-//!    해석기(`official-plugins resolve`의 조건 7)가 본다. (e) Cargo.lock epaint 출처로 고른 계약 행의 사본
+//!    해석기(`official-plugins resolve`의 조건 7)가 본다. (e) Cargo.lock epaint 출처로 고른 계약 행의 epaint
 //!    트리 id(`epaint_fork`)는 릴리스 검사만 본다: `the_release_fork_and_lock_match_the_contract_row`는
 //!    `#[ignore]`라 일반 실행에서 빠지고 `scripts/release-epaint-check.sh`가 고른다.
 //! 3. 집합: 잠금 파일의 `bundle = true` id는 모두 호스트 `BUILTINS`에 있고 `BUILTINS`의 id는 모두 잠금
@@ -637,7 +637,7 @@ fn the_lock_file_is_complete() {
 
 /// 릴리스 검사. 태그의 `create-release`가 draft를 만들기 전에 같은 SHA에서 돈다. 계약 행이 포크 커밋의
 /// epaint 소스와 맞는지(develop의 `epaint_fork` 대조와 같은 함수)를 다시 보고, 공식 플러그인 잠금의
-/// 사본 트리가 그 행의 트리인지 본다.
+/// epaint 트리가 그 행의 트리인지 본다.
 #[test]
 #[ignore = "release check: scripts/release-epaint-check.sh"]
 fn the_release_fork_and_lock_match_the_contract_row() {
@@ -652,7 +652,7 @@ fn the_release_fork_and_lock_match_the_contract_row() {
     let lock = lock();
     epaint_fork::release_link(&lock.release.epaint_patch_tree, &tree).unwrap_or_else(|e| {
         panic!(
-            "잠금 파일의 릴리스 {} {}(tasty_rev {})는 현재 tasty와 사본 트리가 다르다:\n  {e}\n{REFRESH_HINT}",
+            "잠금 파일의 릴리스 {} {}(tasty_rev {})는 현재 tasty와 epaint 트리가 다르다:\n  {e}\n{REFRESH_HINT}",
             lock.release.repository, lock.release.tag, lock.release.tasty_rev
         )
     });
@@ -694,21 +694,15 @@ fn release_fork_check() -> (&'static str, String) {
     classify_compare(&row, &fork)
 }
 
-/// 포크 객체 읽기를 지켜본다. 객체·도구 오류(`list`·`blob`의 `Err`)가 한 번이라도 나면 기록한다.
+/// 포크 객체 읽기를 지켜본다. 객체·도구 오류(`list`의 `Err`)가 한 번이라도 나면 기록한다.
 struct WatchedFork<'a> {
     inner: &'a dyn epaint_fork::ForkObjects,
     failed: std::cell::RefCell<Option<String>>,
 }
 
 impl epaint_fork::ForkObjects for WatchedFork<'_> {
-    fn list(&self, path: &str, recursive: bool) -> Result<Vec<epaint_fork::Entry>, String> {
-        self.inner.list(path, recursive).inspect_err(|e| {
-            self.failed.borrow_mut().get_or_insert_with(|| e.clone());
-        })
-    }
-
-    fn blob(&self, oid: &str) -> Result<Vec<u8>, String> {
-        self.inner.blob(oid).inspect_err(|e| {
+    fn list(&self, path: &str) -> Result<Vec<epaint_fork::Entry>, String> {
+        self.inner.list(path).inspect_err(|e| {
             self.failed.borrow_mut().get_or_insert_with(|| e.clone());
         })
     }
@@ -738,15 +732,11 @@ struct FakeFork {
 }
 
 impl epaint_fork::ForkObjects for FakeFork {
-    fn list(&self, path: &str, _recursive: bool) -> Result<Vec<epaint_fork::Entry>, String> {
+    fn list(&self, path: &str) -> Result<Vec<epaint_fork::Entry>, String> {
         if self.fail {
             return Err(format!("git ls-tree 실패: {path} 객체가 없다"));
         }
         Ok(Vec::new())
-    }
-
-    fn blob(&self, oid: &str) -> Result<Vec<u8>, String> {
-        Err(format!("git cat-file 실패: {oid}"))
     }
 }
 

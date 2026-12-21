@@ -14,7 +14,7 @@ const ARC_SWEEP: f32 = std::f32::consts::FRAC_PI_2;
 /// [`busy_caption`] 이 차지하는 폭. 줄 배치를 미리 정할 때 쓴다.
 pub fn busy_caption_width(ui: &egui::Ui, theme: &Theme, word: &str, size: f32) -> f32 {
     let font = egui::FontId::proportional(theme.font_size_caption.value());
-    let text = ui.fonts(|f| {
+    let text = ui.fonts_mut(|f| {
         f.layout_no_wrap(word.to_owned(), font, egui::Color32::PLACEHOLDER)
             .size()
             .x

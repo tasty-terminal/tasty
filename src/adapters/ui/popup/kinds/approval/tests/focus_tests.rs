@@ -80,9 +80,11 @@ fn frame(
     state: &mut crate::state::RequestContext,
     engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>,
 ) {
-    drop(ctx.run(input, |ctx| {
+    ctx.run_pass(input, |ctx| {
         crate::adapters::ui::draw_popups(ctx, state, &engine.read(), &[], screen(), 1.0);
-    }));
+    })
+    .textures_delta
+    .clear();
 }
 
 /// 팝업 Intent만 처리하고 나머지(응답·알림)는 돌려준다.
@@ -162,7 +164,7 @@ fn queued_approval_opens_without_taking_keyboard_focus() {
         "a passive popup must not hide every native webview"
     );
     // 겹치는 WebView만 키보드 입력이 없을 때 숨기도록 영역을 넘긴다.
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     frame(&ctx, raw(vec![]), &mut state, &mut engine);
     let rects = state.popups.visible_passive_rects();
     assert_eq!(rects.len(), 1);
@@ -182,7 +184,7 @@ fn digit_on_an_unfocused_popup_does_not_answer() {
     let core = crate::core::CoreState::new_base();
     enqueue_approval(&mut state, &core, &record("req-1"), OWNED);
     drain_popup_intents(&mut state, &mut engine);
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     frame(&ctx, raw(vec![]), &mut state, &mut engine);
 
     // explorer·workflow_graph처럼 egui 입력을 받는 surface에 포커스가 있으면 숫자 키가 egui에 온다.
@@ -204,7 +206,7 @@ fn clicking_the_popup_gives_focus_and_then_digit_answers() {
     let core = crate::core::CoreState::new_base();
     enqueue_approval(&mut state, &core, &record("req-1"), OWNED);
     drain_popup_intents(&mut state, &mut engine);
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     frame(&ctx, raw(vec![]), &mut state, &mut engine);
     let (_, rect) = state
         .popups
@@ -245,7 +247,7 @@ fn next_request_reopens_without_inheriting_the_users_focus() {
     answered.state = ApprovalState::Cancelled { at: 2 };
     state.approval_inbox.update(answered);
 
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     frame(&ctx, raw(vec![]), &mut state, &mut engine);
     drain_popup_intents(&mut state, &mut engine);
 
@@ -304,39 +306,43 @@ fn draw_directly(receives: bool) -> (Option<String>, bool) {
     let mut payload = PopupPayload::None;
     let mut action = PopupAction::Close;
     let mut digit = false;
-    let ctx = egui::Context::default();
-    drop(ctx.run(raw(vec![key(egui::Key::Num2)]), |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| {
-            digit = ui.input(|i| i.key_pressed(egui::Key::Num2));
-            assert!(
-                ShownApproval::of(&payload).is_none_or(|s| !s.submitting),
-                "부르기 전 payload는 응답을 보낸 상태가 아니다"
-            );
-            let keys = if receives {
-                crate::adapters::ui::popup::key_input::keys::PopupKeys::new(
-                    ctx,
-                    true,
-                    crate::adapters::ui::popup::PopupKeyboard::Text,
-                    &crate::adapters::ui::input::edit_key::EditBindings::default(),
-                )
-            } else {
-                crate::adapters::ui::popup::key_input::keys::PopupKeys::none(ctx)
-            };
-            let mut cx = crate::adapters::ui::popup::PopupCx {
-                id: APPROVAL_POPUP_ID,
-                instance: crate::adapters::ui::popup::PopupInstanceId::NONE,
-                focused: receives,
-                keys,
-                payload: &mut payload,
-            };
-            action = draw_approval_popup(
-                ui,
-                state.approval_inbox.front().cloned(),
-                |intent| state.dispatch_intent(intent),
-                &mut cx,
-            );
+    let ctx = tasty_egui_theme::new_context();
+    ctx.run_pass(raw(vec![key(egui::Key::Num2)]), |ctx| {
+        ctx.root_ui(|root_ui| {
+            egui::CentralPanel::default().show(root_ui, |ui| {
+                digit = ui.input(|i| i.key_pressed(egui::Key::Num2));
+                assert!(
+                    ShownApproval::of(&payload).is_none_or(|s| !s.submitting),
+                    "부르기 전 payload는 응답을 보낸 상태가 아니다"
+                );
+                let keys = if receives {
+                    crate::adapters::ui::popup::key_input::keys::PopupKeys::new(
+                        ctx,
+                        true,
+                        crate::adapters::ui::popup::PopupKeyboard::Text,
+                        &crate::adapters::ui::input::edit_key::EditBindings::default(),
+                    )
+                } else {
+                    crate::adapters::ui::popup::key_input::keys::PopupKeys::none(ctx)
+                };
+                let mut cx = crate::adapters::ui::popup::PopupCx {
+                    id: APPROVAL_POPUP_ID,
+                    instance: crate::adapters::ui::popup::PopupInstanceId::NONE,
+                    focused: receives,
+                    keys,
+                    payload: &mut payload,
+                };
+                action = draw_approval_popup(
+                    ui,
+                    state.approval_inbox.front().cloned(),
+                    |intent| state.dispatch_intent(intent),
+                    &mut cx,
+                );
+            })
         });
-    }));
+    })
+    .textures_delta
+    .clear();
     assert!(digit, "그 프레임에 Num2가 눌렸다");
     let shown = ShownApproval::of(&payload).expect("본문이 같은 요청의 승인 표시를 만든다");
     assert_eq!(shown.id, ApprovalId("req-1".into()));

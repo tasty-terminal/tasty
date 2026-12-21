@@ -159,7 +159,7 @@ impl Window {
         let mut window = Self {
             state,
             session,
-            ctx: egui::Context::default(),
+            ctx: tasty_egui_theme::new_context(),
             input: WindowInput::default(),
             line: EditKeyState::default(),
             screen: SCREEN,
@@ -283,7 +283,7 @@ impl Window {
             .find_field_id()
             .and_then(|id| egui::text_edit::TextEditState::load(&self.ctx, id))
             .and_then(|text| text.cursor.char_range())
-            .map(|range| range.primary.index);
+            .map(|range| range.primary.index.0);
         Some((query, caret))
     }
 
@@ -397,7 +397,7 @@ impl Window {
         };
         self.passes(3);
         let at = self.row_center(crate::i18n::t("attach.pending.dismiss_error"));
-        let layer = egui::LayerId::new(egui::Order::Middle, Id::new(("attach_draft", draft.0)));
+        let layer = egui::LayerId::new(egui::Order::Middle, Id::unique(("attach_draft", draft.0)));
         self.focus_widget(layer, at)
     }
 
@@ -571,7 +571,7 @@ impl Window {
     }
 
     pub(in super::super) fn banner_layer() -> egui::LayerId {
-        egui::LayerId::new(egui::Order::Foreground, Id::new("banner_layer"))
+        egui::LayerId::new(egui::Order::Foreground, Id::unique("banner_layer"))
     }
 
     /// 배너의 더보기 메뉴가 열려 있는지.
@@ -741,7 +741,7 @@ impl Window {
             let at = screen.to_pos2() - egui::vec2(right, WIDGET.y);
             let sense = egui::Sense::click();
             if ui
-                .interact(Rect::from_min_size(at, WIDGET), Id::new(name), sense)
+                .interact(Rect::from_min_size(at, WIDGET), Id::unique(name), sense)
                 .clicked()
             {
                 clicked.borrow_mut().push(name);
@@ -788,13 +788,15 @@ impl Window {
                             ctx,
                             take,
                             || {
-                                egui::CentralPanel::default().frame(egui::Frame::NONE).show(
-                                    ctx,
-                                    |ui| {
-                                        widget(ui, BEHIND[0], WIDGET.x);
-                                        widget(ui, BEHIND[1], WIDGET.x * 3.0);
-                                    },
-                                );
+                                ctx.root_ui(|root_ui| {
+                                    egui::CentralPanel::default().frame(egui::Frame::NONE).show(
+                                        root_ui,
+                                        |ui| {
+                                            widget(ui, BEHIND[0], WIDGET.x);
+                                            widget(ui, BEHIND[1], WIDGET.x * 3.0);
+                                        },
+                                    )
+                                });
                                 crate::adapters::ui::draw_egui_panels(
                                     ctx, state, &read, &panes, 1.0,
                                 );
@@ -809,7 +811,7 @@ impl Window {
                             1.0,
                             Default::default(),
                         );
-                        egui::Area::new(Id::new("menu_test_after_area"))
+                        egui::Area::new(Id::unique("menu_test_after_area"))
                             .fixed_pos(Pos2::ZERO)
                             .show(ctx, |ui| widget(ui, AFTER, WIDGET.x * 5.0));
                     },
@@ -1016,7 +1018,7 @@ fn rows(shapes: &[egui::Shape]) -> Vec<(String, Rect)> {
         .iter()
         .filter_map(|s| match s {
             // 시험 창에는 이미지 로더가 없어 egui가 아이콘 자리에 이 글자를 그린다.
-            egui::Shape::Text(t) if t.galley.text() == "⚠" => None,
+            egui::Shape::Text(t) if t.galley.text() == "⚠\u{fe0f}" => None,
             egui::Shape::Text(t) => Some((t.galley.text().to_owned(), t.visual_bounding_rect())),
             _ => None,
         })

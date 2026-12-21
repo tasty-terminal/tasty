@@ -350,6 +350,8 @@ fn moving_the_pointer_or_the_window_focus_keeps_the_waiting_save() {
             unit: egui::MouseWheelUnit::Point,
             delta: egui::vec2(0.0, -30.0),
             modifiers: egui::Modifiers::NONE,
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
         },
         egui::Event::PointerButton {
             pos: at,
@@ -446,7 +448,10 @@ fn input_in_the_pass_that_ends_the_removal_comes_first() {
         key_event(egui::Key::Tab, true),
         egui::Event::Text("a".into()),
         egui::Event::Paste("a".into()),
-        egui::Event::Ime(egui::ImeEvent::Preedit("ㅎ".into())),
+        egui::Event::Ime(egui::ImeEvent::Preedit {
+            text: "ㅎ".into(),
+            active_range_chars: None,
+        }),
         egui::Event::Ime(egui::ImeEvent::Commit("한".into())),
     ] {
         let case = format!("{event:?}");

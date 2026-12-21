@@ -386,7 +386,7 @@ fn a_key_after_a_bare_escape_on_the_search_bar_runs_its_plugin_global_command() 
     let (mut state, mut session) = scene(B);
     let mut mgr = manager();
     open_search(&mut state, &session, B);
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut input =
         crate::adapters::ui::popup::key_input::window_input_test_support::WindowInput::default();
     assert!(

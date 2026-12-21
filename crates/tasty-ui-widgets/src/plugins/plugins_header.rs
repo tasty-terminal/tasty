@@ -100,9 +100,10 @@ pub fn plugins_header(
     if let Some(filter) = header.filter {
         ui.scope_builder(ending_at(area.right() - close_w), |ui| {
             let edit = egui::TextEdit::singleline(filter.text)
-                .hint_text(tasty_egui_theme::hint_text(theme, filter.placeholder))
-                .desired_width(theme.field_width_lg.value());
-            ui.add(edit);
+                .hint_text(tasty_egui_theme::hint_text(theme, filter.placeholder));
+            ui.add(
+                tasty_egui_theme::TextField::new(edit).desired_width(theme.field_width_lg.value()),
+            );
         });
     }
     if header.close {

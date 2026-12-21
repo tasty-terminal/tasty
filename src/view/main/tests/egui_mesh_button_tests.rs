@@ -394,12 +394,16 @@ fn slider_pass(ctx: &egui::Context, events: &[RawInputEventWire], value: &mut i3
     };
     let mut rect = egui::Rect::NOTHING;
     // 이 시험은 Slider 값과 사각형만 본다. 패스 출력(도형·텍스처)은 쓰지 않는다.
-    let _ = ctx.run(raw, |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| {
-            ui.spacing_mut().slider_width = 60.0;
-            rect = ui.add(egui::Slider::new(value, 0..=100)).rect;
+    ctx.run_pass(raw, |ctx| {
+        ctx.root_ui(|root_ui| {
+            egui::CentralPanel::default().show(root_ui, |ui| {
+                ui.spacing_mut().slider_width = 60.0;
+                rect = ui.add(egui::Slider::new(value, 0..=100)).rect;
+            })
         });
-    });
+    })
+    .textures_delta
+    .clear();
     rect
 }
 
@@ -410,7 +414,7 @@ fn slider_pass(ctx: &egui::Context, events: &[RawInputEventWire], value: &mut i3
 fn a_release_outside_the_window_keeps_the_dragged_value() {
     // 누르면 65가 되는 leaf 논리 x(빈 문맥마다 한 번 배치하고 눌러 본다).
     let press_at = |x: f32, y: f32| {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut v = 0;
         slider_pass(&ctx, &[], &mut v);
         let button = |pressed| RawInputEventWire::PointerButton {
@@ -423,7 +427,7 @@ fn a_release_outside_the_window_keeps_the_dragged_value() {
         slider_pass(&ctx, &[button(true)], &mut v);
         v
     };
-    let rect = slider_pass(&egui::Context::default(), &[], &mut 0);
+    let rect = slider_pass(&tasty_egui_theme::new_context(), &[], &mut 0);
     let y = rect.center().y;
     let x = (0..400)
         .map(|i| rect.left() + rect.width() * i as f32 / 400.0)
@@ -431,7 +435,7 @@ fn a_release_outside_the_window_keeps_the_dragged_value() {
         .expect("전제: 65가 되는 x가 있다");
     for side in [MeshSide::Local, MeshSide::Attach] {
         let regions = [region(1, 10.0, side)];
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut value = 0;
         slider_pass(&ctx, &[], &mut value);
         let mut w = Window::default();
@@ -460,7 +464,7 @@ fn plugin_pass(
         ..Default::default()
     };
     let mut seen = (0, false, None);
-    drop(ctx.run(raw, |ctx| {
+    ctx.run_pass(raw, |ctx| {
         seen = ctx.input(|i| {
             let buttons = [egui::PointerButton::Primary, egui::PointerButton::Secondary];
             let clicks = buttons.map(|b| usize::from(i.pointer.button_clicked(b)));
@@ -470,7 +474,9 @@ fn plugin_pass(
                 i.pointer.latest_pos(),
             )
         });
-    }));
+    })
+    .textures_delta
+    .clear();
     seen
 }
 
@@ -514,7 +520,7 @@ fn an_ended_press_is_released_in_its_leaf_without_a_click() {
                 assert!(w.button(&[region], Some((5.0, 20.0)), (button, true), false));
                 w.moved(region, (7.0, 21.0));
                 let before = w.queue(side, 1);
-                let ctx = egui::Context::default();
+                let ctx = tasty_egui_theme::new_context();
                 if sent_before {
                     assert!(plugin_pass(&ctx, &before).1);
                 }
@@ -554,14 +560,20 @@ fn widget_pass(ctx: &egui::Context, events: &[RawInputEventWire]) -> ([bool; 2],
         ..Default::default()
     };
     let mut seen = ([false; 2], false);
-    drop(ctx.run(raw, |ctx| {
+    ctx.run_pass(raw, |ctx| {
         let frame = egui::Frame::NONE;
-        egui::CentralPanel::default().frame(frame).show(ctx, |ui| {
-            let r = ui.interact(leaf, ui.id().with("button"), egui::Sense::click());
-            let primary = ui.input(|i| i.pointer.primary_clicked());
-            seen = ([r.clicked(), r.secondary_clicked()], primary);
+        ctx.root_ui(|root_ui| {
+            egui::CentralPanel::default()
+                .frame(frame)
+                .show(root_ui, |ui| {
+                    let r = ui.interact(leaf, ui.scope_id().with("button"), egui::Sense::click());
+                    let primary = ui.input(|i| i.pointer.primary_clicked());
+                    seen = ([r.clicked(), r.secondary_clicked()], primary);
+                })
         });
-    }));
+    })
+    .textures_delta
+    .clear();
     seen
 }
 
@@ -587,7 +599,7 @@ fn an_ended_press_is_no_click_wherever_the_pointer_moved() {
                 let mut w = Window::default();
                 assert!(w.button(&[region], Some((x, y)), (Left, true), false));
                 w.moved(region, (x + dx, y + dy));
-                let ctx = egui::Context::default();
+                let ctx = tasty_egui_theme::new_context();
                 widget_pass(&ctx, &[]);
                 let mut sent = 0;
                 if sent_before {
@@ -620,7 +632,7 @@ fn an_ended_press_is_no_click_after_another_button_was_released() {
             for event in [(Left, true), (Right, true), (Right, false)] {
                 assert!(w.button(&[region], at, event, false));
             }
-            let ctx = egui::Context::default();
+            let ctx = tasty_egui_theme::new_context();
             widget_pass(&ctx, &[]);
             let what = format!("{side:?} sent_before={sent_before}");
             let mut sent = 0;

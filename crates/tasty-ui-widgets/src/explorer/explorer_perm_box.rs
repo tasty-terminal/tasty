@@ -185,7 +185,7 @@ fn cell_text(
         width.value(),
     );
     job.halign = align;
-    ui.fonts(|f| f.layout_job(job))
+    ui.fonts_mut(|f| f.layout_job(job))
 }
 
 /// 체크박스 9개를 그리는 데 필요한 것. 세 배치가 같은 순서로 같은 id 의 체크박스를 만든다.
@@ -363,7 +363,7 @@ impl Cells<'_> {
 /// 모드와 `· 8진수` 사이에서만 줄바꿈하는 읽기 표시. 두 덩어리 사이는 mono 반 글자다.
 fn readout(ui: &mut egui::Ui, theme: &Theme, bits: u32) {
     let font = egui::FontId::monospace(theme.font_size_caption.value());
-    let half = ui.fonts(|f| f.glyph_width(&font, '0')) / 2.0;
+    let half = ui.fonts_mut(|f| f.glyph_width(&font, '0')) / 2.0;
     let (mode, octal) = readout_parts(bits);
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = egui::vec2(half, 0.0);
@@ -559,7 +559,7 @@ mod tests {
 
     /// 고정 폭 영역에 상자를 그리고 그린 높이를 돌려준다.
     fn box_height(text: PermBoxText<'static>) -> f32 {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let theme = Theme::with_colors_and_zoom(tasty_themes::mocha_fallback_colors(), false, 1.0);
         let mut height = 0.0;
         let mut bits = 0o644;
@@ -570,26 +570,30 @@ mod tests {
             )),
             ..Default::default()
         };
-        drop(ctx.run(input, |ctx| {
-            egui::CentralPanel::default()
-                .frame(egui::Frame::NONE)
-                .show(ctx, |ui| {
-                    let top = ui.cursor().top();
-                    perm_box(
-                        ui,
-                        &theme,
-                        PermBoxProps {
-                            text,
-                            value: PermBoxValue::Mode(&mut bits),
-                            note: None,
-                            failure: None,
-                            busy: false,
-                            changed: false,
-                        },
-                    );
-                    height = ui.cursor().top() - top;
-                });
-        }));
+        ctx.run_pass(input, |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default()
+                    .frame(egui::Frame::NONE)
+                    .show(root_ui, |ui| {
+                        let top = ui.cursor().top();
+                        perm_box(
+                            ui,
+                            &theme,
+                            PermBoxProps {
+                                text,
+                                value: PermBoxValue::Mode(&mut bits),
+                                note: None,
+                                failure: None,
+                                busy: false,
+                                changed: false,
+                            },
+                        );
+                        height = ui.cursor().top() - top;
+                    })
+            });
+        })
+        .textures_delta
+        .clear();
         height
     }
 
@@ -621,18 +625,22 @@ mod tests {
             ..Default::default()
         };
         let mut props = Some(props);
-        drop(ctx.run(input, |ctx| {
-            egui::CentralPanel::default()
-                .frame(egui::Frame::NONE)
-                .show(ctx, |ui| {
-                    let response = ui.scope(|ui| {
-                        if let Some(props) = props.take() {
-                            perm_box(ui, &theme, props);
-                        }
-                    });
-                    drawn = response.response.rect.size();
-                });
-        }));
+        ctx.run_pass(input, |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default()
+                    .frame(egui::Frame::NONE)
+                    .show(root_ui, |ui| {
+                        let response = ui.scope(|ui| {
+                            if let Some(props) = props.take() {
+                                perm_box(ui, &theme, props);
+                            }
+                        });
+                        drawn = response.response.rect.size();
+                    })
+            });
+        })
+        .textures_delta
+        .clear();
         drawn
     }
 
@@ -661,7 +669,7 @@ mod tests {
             roles: ["Owning user", "Group", "Everyone else"],
             ..TEXT
         };
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         for width in [
             330.0,
             grid,
@@ -707,7 +715,7 @@ mod tests {
     #[test]
     fn the_windows_hint_wraps_in_every_translated_language() {
         let theme = theme();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let narrow = theme.explorer_props_perm_stack_min_width().value() - theme.spacing_xl.value();
         for text in translated_texts() {
             let size = |width: f32| {
@@ -744,7 +752,7 @@ mod tests {
     #[test]
     fn focus_stays_on_the_same_checkbox_across_layouts() {
         let theme = theme();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut focused = None;
         let widths = [
             330.0,
@@ -761,30 +769,34 @@ mod tests {
                 ..Default::default()
             };
             let mut bits = 0o644;
-            drop(ctx.run(input, |ctx| {
-                egui::CentralPanel::default()
-                    .frame(egui::Frame::NONE)
-                    .show(ctx, |ui| {
-                        // 그룹의 쓰기 칸.
-                        let id = perm_box_id(ui).with((1usize, 1usize));
-                        if frame == 0 {
-                            ctx.memory_mut(|m| m.request_focus(id));
-                        }
-                        focused = Some(id);
-                        perm_box(
-                            ui,
-                            &theme,
-                            PermBoxProps {
-                                text: TEXT,
-                                value: PermBoxValue::Mode(&mut bits),
-                                note: None,
-                                failure: None,
-                                busy: false,
-                                changed: false,
-                            },
-                        );
-                    });
-            }));
+            ctx.run_pass(input, |ctx| {
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default()
+                        .frame(egui::Frame::NONE)
+                        .show(root_ui, |ui| {
+                            // 그룹의 쓰기 칸.
+                            let id = perm_box_id(ui).with((1usize, 1usize));
+                            if frame == 0 {
+                                ctx.memory_mut(|m| m.request_focus(id));
+                            }
+                            focused = Some(id);
+                            perm_box(
+                                ui,
+                                &theme,
+                                PermBoxProps {
+                                    text: TEXT,
+                                    value: PermBoxValue::Mode(&mut bits),
+                                    note: None,
+                                    failure: None,
+                                    busy: false,
+                                    changed: false,
+                                },
+                            );
+                        })
+                });
+            })
+            .textures_delta
+            .clear();
             assert_eq!(
                 ctx.memory(|m| m.focused()),
                 focused,

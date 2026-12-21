@@ -107,7 +107,7 @@ pub struct MenuPress {
 
 /// 식별자가 없는 행의 식별자. 목록에서의 자리다.
 fn place_id(row: usize) -> egui::Id {
-    egui::Id::new(row)
+    egui::Id::unique(row)
 }
 
 /// 항목 목록과 그 메뉴의 폭 한계·라벨 규칙. 하위 메뉴도 같은 한계와 규칙을 쓴다.
@@ -231,7 +231,7 @@ impl<'a> MenuBody<'a> {
         if height <= max_height {
             return egui::vec2((natural - border).max(1.0), height.max(1.0));
         }
-        let bar = ctx.style().spacing.scroll.allocated_width();
+        let bar = ctx.global_style().spacing.scroll.allocated_width();
         egui::vec2((outer(bar) - border).max(1.0), max_height.max(1.0))
     }
 
@@ -255,7 +255,7 @@ impl<'a> MenuBody<'a> {
         let at = self.settle(mark);
 
         let (ring, border) = (th.popup_content_margin().value(), th.border_width.value());
-        let root = ui.id();
+        let root = ui.scope_id();
         let mut outer = ui.max_rect().expand(ring + border);
         let mut row_top = outer.top();
         let mut layer = ui.layer_id();
@@ -357,7 +357,7 @@ impl<'a> MenuBody<'a> {
                 .auto_shrink([false, false])
                 .max_height(height)
                 // 행 누름과 다투지 않게 끌어서 스크롤은 끈다.
-                .drag_to_scroll(false);
+                .scroll_source(tasty_egui_theme::NO_DRAG_SCROLL);
             let mut start = look.offset;
             if look.from_top {
                 start = 0.0;
@@ -373,7 +373,7 @@ impl<'a> MenuBody<'a> {
             let wheel = |ui: &egui::Ui| ui.input(|i| i.smooth_scroll_delta);
             let before = wheel(ui);
             let out = area.show(ui, |ui| self.draw_rows(ui, th, body, look));
-            let offset = out.state.offset.y;
+            let offset = out.state.unclamped_offset().y;
             // egui는 포인터가 스크롤바를 누르고 있거나 뗀 패스에 자리를 다시 정한다. 끌기가 되기 전에도 그렇다.
             let bar = ui.ctx().read_response(out.id.with(VERTICAL));
             let on_bar = bar.is_some_and(|bar| bar.interact_pointer_pos().is_some());

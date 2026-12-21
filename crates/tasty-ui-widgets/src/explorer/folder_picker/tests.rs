@@ -25,7 +25,7 @@ fn translated_footer_keeps_buttons_and_path_tail_inside_the_minimum_width() {
         ),
     ] {
         for width in [LogicalPx(288.0), LogicalPx(448.0), LogicalPx(608.0)] {
-            let ctx = egui::Context::default();
+            let ctx = tasty_egui_theme::new_context();
             let footer = FolderPickerFooter {
                 label,
                 path: &path,
@@ -38,7 +38,7 @@ fn translated_footer_keeps_buttons_and_path_tail_inside_the_minimum_width() {
             let mut bounds = Rect::NOTHING;
             let mut shapes = Vec::new();
             for _ in 0..2 {
-                let out = ctx.run(
+                let mut out = ctx.run_pass(
                     egui::RawInput {
                         screen_rect: Some(Rect::from_min_size(
                             egui::Pos2::ZERO,
@@ -47,18 +47,22 @@ fn translated_footer_keeps_buttons_and_path_tail_inside_the_minimum_width() {
                         ..Default::default()
                     },
                     |ctx| {
-                        egui::CentralPanel::default()
-                            .frame(egui::Frame::NONE)
-                            .show(ctx, |ui| {
-                                let height = footer.height(ui, &theme, width);
-                                bounds = Rect::from_min_size(
-                                    ui.next_widget_position(),
-                                    egui::vec2(width.value(), height.value()),
-                                );
-                                footer.show(ui, &theme, &|_, _, _| {});
-                            });
+                        ctx.root_ui(|root_ui| {
+                            egui::CentralPanel::default().frame(egui::Frame::NONE).show(
+                                root_ui,
+                                |ui| {
+                                    let height = footer.height(ui, &theme, width);
+                                    bounds = Rect::from_min_size(
+                                        ui.next_widget_position(),
+                                        egui::vec2(width.value(), height.value()),
+                                    );
+                                    footer.show(ui, &theme, &|_, _, _| {});
+                                },
+                            )
+                        });
                     },
                 );
+                out.textures_delta.clear();
                 shapes = out.shapes;
             }
             for word in [confirm, cancel] {
@@ -87,7 +91,7 @@ fn translated_footer_keeps_buttons_and_path_tail_inside_the_minimum_width() {
 #[test]
 fn unread_folder_omits_hint_and_uses_muted_ink_without_opacity() {
     let theme = Theme::with_colors_and_zoom(tasty_themes::mocha_fallback_colors(), false, 1.0);
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let footer = FolderPickerFooter {
         label: "Folder",
         path: "/chosen",
@@ -97,11 +101,14 @@ fn unread_folder_omits_hint_and_uses_muted_ink_without_opacity() {
         cancel: "Cancel",
         ready: false,
     };
-    let out = ctx.run(Default::default(), |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| {
-            footer.show(ui, &theme, &|_, _, _| {});
+    let mut out = ctx.run_pass(Default::default(), |ctx| {
+        ctx.root_ui(|root_ui| {
+            egui::CentralPanel::default().show(root_ui, |ui| {
+                footer.show(ui, &theme, &|_, _, _| {});
+            })
         });
     });
+    out.textures_delta.clear();
     let texts: Vec<_> = out
         .shapes
         .iter()

@@ -276,7 +276,7 @@ fn find_scene() -> FindScene {
     let mut s = FindScene {
         state,
         session,
-        ctx: egui::Context::default(),
+        ctx: tasty_egui_theme::new_context(),
         input: WindowInput::default(),
         held: HeldPastes::default(),
         edit: EditKeyState::default(),
@@ -1100,13 +1100,12 @@ fn compose_in_l(s: &mut FindScene, ime: egui::ImeEvent) {
 fn a_commit_after_the_menu_opens_still_reaches_the_find_field() {
     for id in ["tools_menu", crate::adapters::ui::menus::fallback_menu::ID] {
         let mut s = find_scene();
-        for ime in [
-            egui::ImeEvent::Enabled,
-            egui::ImeEvent::Preedit("ㅎ".into()),
-        ] {
-            compose_in_l(&mut s, ime);
-            drain(&mut s);
-        }
+        let ime = egui::ImeEvent::Preedit {
+            text: "ㅎ".into(),
+            active_range_chars: None,
+        };
+        compose_in_l(&mut s, ime);
+        drain(&mut s);
         open_menu(&mut s, id);
         for _ in 0..4 {
             pass(&mut s, Instant::now());

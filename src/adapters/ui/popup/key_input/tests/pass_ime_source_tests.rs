@@ -58,21 +58,25 @@ fn keyless_pass(
     close: Option<PopupInstanceId>,
 ) {
     let mut held = HeldPastes::default();
-    drop(input.run_pass(
-        state,
-        ctx,
-        screen(),
-        &mut held,
-        &mut |_| {},
-        |ctx, state| {
-            draw_popup_layer(ctx, state, engine, &layout());
-            if let Some(child) = close {
-                state
-                    .popups
-                    .close_instance(child, PopupCloseReason::CloseButton);
-            }
-        },
-    ));
+    input
+        .run_pass(
+            state,
+            ctx,
+            screen(),
+            &mut held,
+            &mut |_| {},
+            |ctx, state| {
+                draw_popup_layer(ctx, state, engine, &layout());
+                if let Some(child) = close {
+                    state
+                        .popups
+                        .close_instance(child, PopupCloseReason::CloseButton);
+                }
+            },
+        )
+        .1
+        .textures_delta
+        .clear();
 }
 
 /// X3: Given IME 위젯을 그린 host 자식 A 가 부모 B 위의 포커스 노드일 때, When 키 없는 패스가 A 를 그린 뒤 그 패스 끝에
@@ -84,7 +88,7 @@ fn a_child_closed_at_the_end_of_a_keyless_pass_lends_no_ime_output_to_its_parent
     let (parent, child) = parent_and_child(&mut state);
     let engine = session.borrow_mut();
     let read = engine.read();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut input = WindowInput::default();
     keyless_pass(&ctx, &mut state, &read, &mut input, None);
     assert_eq!(
@@ -155,6 +159,8 @@ fn closing_the_top_cover_in_the_pass_judges_ime_on_the_passive_cover_left() {
 fn ime_output() -> egui::output::IMEOutput {
     let rect = egui::Rect::from_min_size(egui::pos2(530.0, 530.0), egui::vec2(80.0, 20.0));
     egui::output::IMEOutput {
+        purpose: Default::default(),
+        should_interrupt_composition: false,
         rect,
         cursor_rect: rect,
     }
@@ -171,7 +177,7 @@ fn an_ime_output_kept_from_a_discarded_pass_lends_nothing_to_the_next_pass_node(
         let (parent, child) = parent_and_child(&mut state);
         let engine = session.borrow_mut();
         let read = engine.read();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut input = WindowInput::default();
         keyless_pass(&ctx, &mut state, &read, &mut input, None);
         let mut held = HeldPastes::default();

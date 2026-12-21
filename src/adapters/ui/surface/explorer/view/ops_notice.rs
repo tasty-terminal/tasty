@@ -131,7 +131,7 @@ pub(super) fn draw(
         let mut bottom = status_top - sm;
         let mut picks = Vec::new();
         for &(id, title, body, queue) in entries.iter().rev() {
-            let key = ui.id().with(("explorer_ops_notice", id));
+            let key = ui.scope_id().with(("explorer_ops_notice", id));
             let h = ui.ctx().data(|d| d.get_temp::<f32>(key)).unwrap_or(0.0);
             let min = egui::pos2(cell.right() - sm - width, bottom - h);
             let mut child = ui.new_child(egui::UiBuilder::new().id_salt(key).max_rect(

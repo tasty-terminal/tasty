@@ -233,7 +233,7 @@ pub fn paint_collapsed_popup(
         })
         .inner;
     // 아이콘 프레임은 글자가 없어 라벨을 접근 이름으로 준다.
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, look.label));
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, look.label));
     // egui 는 응답의 `rect`로 툴팁을 놓고 열어 둔다. 잘려 안 보이는 부분은 버튼이 아니므로 보이는 부분을 준다. 버튼이
     // 모두 잘렸으면 보이는 프레임을 준다.
     let shown = [resp.rect, placed.rect]
@@ -313,19 +313,19 @@ pub fn popup_collapse_button(
         egui::UiBuilder::new().layer_id(b.layer_id).max_rect(b.rect),
     );
     let resp = ui.interact(b.rect, b.id, egui::Sense::focusable_noninteractive());
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, b.label));
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, b.label));
     let focused = resp.has_focus();
     if focused {
         paint_focus_ring(painter, theme, b.rect);
     }
     if b.hovered || focused {
-        egui::show_tooltip_at(
-            ctx,
+        egui::Tooltip::always_open(
+            ctx.clone(),
             b.layer_id,
             b.id.with("tip"),
             b.rect.left_bottom(),
-            |ui| ui.label(b.tooltip),
-        );
+        )
+        .show(|ui| ui.label(b.tooltip));
     }
     CollapseButtonOutput {
         focused,
@@ -359,8 +359,8 @@ mod tests {
     #[test]
     fn the_fold_button_reports_focus_without_reading_keys() {
         let theme = tasty_themes::mocha_fallback();
-        let ctx = egui::Context::default();
-        let id = egui::Id::new("collapse");
+        let ctx = tasty_egui_theme::new_context();
+        let id = egui::Id::unique("collapse");
         let rect = egui::Rect::from_min_size(egui::pos2(10.0, 10.0), egui::vec2(24.0, 24.0));
         let run = |key: Option<egui::Key>, focus: bool| {
             let events = key
@@ -376,7 +376,7 @@ mod tests {
                 .unwrap_or_default();
             let mut focused = false;
             let mut left = false;
-            let out = ctx.run(
+            let mut out = ctx.run_pass(
                 egui::RawInput {
                     events,
                     ..Default::default()
@@ -408,6 +408,7 @@ mod tests {
                     });
                 },
             );
+            out.textures_delta.clear();
             (focused, left, out)
         };
         assert!(!run(Some(egui::Key::Enter), false).0, "포커스 없음");
@@ -552,26 +553,29 @@ mod tests {
         ];
         for (border, want) in cases {
             for ring in [true, false] {
-                let ctx = egui::Context::default();
+                let ctx = tasty_egui_theme::new_context();
                 let mut button = egui::Rect::NOTHING;
-                let out = ctx.run(egui::RawInput::default(), |ctx| {
-                    egui::CentralPanel::default().show(ctx, |ui| {
-                        button = paint_collapsed_popup(
-                            ui,
-                            &theme,
-                            placed,
-                            ctx.screen_rect(),
-                            CollapsedLook {
-                                label: "Show popup",
-                                tooltip: "tip",
-                                on_scrim: false,
-                                ring,
-                                border,
-                            },
-                        )
-                        .rect;
+                let mut out = ctx.run_pass(egui::RawInput::default(), |ctx| {
+                    ctx.root_ui(|root_ui| {
+                        egui::CentralPanel::default().show(root_ui, |ui| {
+                            button = paint_collapsed_popup(
+                                ui,
+                                &theme,
+                                placed,
+                                ctx.viewport_rect(),
+                                CollapsedLook {
+                                    label: "Show popup",
+                                    tooltip: "tip",
+                                    on_scrim: false,
+                                    ring,
+                                    border,
+                                },
+                            )
+                            .rect;
+                        })
                     });
                 });
+                out.textures_delta.clear();
                 let mut shapes = Vec::new();
                 for c in &out.shapes {
                     flatten(&c.shape, &mut shapes);

@@ -8,12 +8,12 @@ use crate::runtime::engine::engine_read::EngineRead;
 pub(crate) use crate::fullscreen_stages::NOTIFICATIONS_STAGE_ID;
 
 fn scroll_id_slot() -> egui::Id {
-    egui::Id::new("fullscreen.notifications.scroll_id")
+    egui::Id::unique("fullscreen.notifications.scroll_id")
 }
 
 /// 콘텐츠 Ui에서 ScrollArea와 같은 ID를 계산한다. egui의 ID 규칙이 바뀌면 이 계산도 확인해야 한다.
 fn content_scroll_id(ui: &egui::Ui) -> egui::Id {
-    ui.make_persistent_id(egui::Id::new("scroll_area"))
+    ui.make_persistent_id(egui::IdSalt::new("scroll_area"))
 }
 
 /// 알림 프레임과 목록만 그린다. 제목과 종료 버튼은 공용 전체화면 코드가 제공한다.

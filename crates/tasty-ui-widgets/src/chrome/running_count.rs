@@ -21,7 +21,7 @@ fn numeral_font(theme: &Theme) -> FontId {
 }
 
 fn numeral_width(ui: &egui::Ui, theme: &Theme, text: &str) -> f32 {
-    ui.fonts(|f| {
+    ui.fonts_mut(|f| {
         f.layout_no_wrap(
             text.to_owned(),
             numeral_font(theme),
@@ -97,16 +97,20 @@ mod tests {
     fn in_frame<R>(theme_zoom: f32, body: impl FnOnce(&mut egui::Ui, &Theme) -> R) -> R {
         let base = tasty_themes::mocha_fallback();
         let theme = Theme::with_colors_and_zoom(base.to_colors(), base.is_light, theme_zoom);
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut result = None;
         let mut body = Some(body);
-        drop(ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                if let Some(body) = body.take() {
-                    result = Some(body(ui, &theme));
-                }
+        ctx.run_pass(egui::RawInput::default(), |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    if let Some(body) = body.take() {
+                        result = Some(body(ui, &theme));
+                    }
+                })
             });
-        }));
+        })
+        .textures_delta
+        .clear();
         result.expect("frame ran")
     }
 
@@ -199,28 +203,31 @@ mod tests {
 
     #[test]
     fn a_zero_row_paints_no_numeral_and_reports_no_tooltip_zone() {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let theme = tasty_themes::mocha_fallback();
         let mut zones = Vec::new();
-        let output = ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                let ink = theme.text_muted();
-                zones.push(running_count_column(
-                    ui,
-                    &theme,
-                    0,
-                    LogicalPx(20.0).value(),
-                    ink,
-                ));
-                zones.push(running_count_column(
-                    ui,
-                    &theme,
-                    3,
-                    LogicalPx(20.0).value(),
-                    ink,
-                ));
+        let mut output = ctx.run_pass(egui::RawInput::default(), |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    let ink = theme.text_muted();
+                    zones.push(running_count_column(
+                        ui,
+                        &theme,
+                        0,
+                        LogicalPx(20.0).value(),
+                        ink,
+                    ));
+                    zones.push(running_count_column(
+                        ui,
+                        &theme,
+                        3,
+                        LogicalPx(20.0).value(),
+                        ink,
+                    ));
+                })
             });
         });
+        output.textures_delta.clear();
         assert!(zones[0].is_none());
         assert!(zones[1].is_some());
         assert_eq!(numeral_shapes(&output), ["3"]);

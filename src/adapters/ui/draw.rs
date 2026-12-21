@@ -66,7 +66,7 @@ fn draw_sidebar(
     {
         let top = super::titlebar::top_inset(scale_factor).to_logical(scale_factor);
         state.sidebar_reopen_along[slot] =
-            Some(collapse.top() - ctx.screen_rect().top() - top.value());
+            Some(collapse.top() - ctx.viewport_rect().top() - top.value());
     }
     if r.collapse_clicked {
         // 그 사이드바만 접는다. 배치는 다음 프레임 앞에서 다시 계산한다.

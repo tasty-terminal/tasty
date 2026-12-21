@@ -274,7 +274,9 @@ fn field(ui: &mut egui::Ui, theme: &Theme, width: f32, bar: &Bar<'_>) {
     let error = matches!(bar.state, BarState::Error(_));
     let editing = error || matches!(bar.state, BarState::Editing | BarState::Waiting);
     let mut input = Input::new()
-        .id(ui.id().with(("md_address_field", bar.path, bar.remote)))
+        .id(ui
+            .scope_id()
+            .with(("md_address_field", bar.path, bar.remote)))
         .mono(true)
         .width(width)
         .icon(&paint)
@@ -383,7 +385,7 @@ fn error_row(ui: &mut egui::Ui, theme: &Theme, width: f32, text: &str, path: &st
                         .paint_at(ui, rect);
                     let job =
                         sentence_job(theme, text, path, size.x - side - theme.spacing_sm.value());
-                    let galley = ui.fonts(|f| f.layout_job(job));
+                    let galley = ui.fonts_mut(|f| f.layout_job(job));
                     let (rect, response) =
                         ui.allocate_exact_size(galley.size(), egui::Sense::hover());
                     ui.painter()

@@ -45,7 +45,7 @@ pub(super) fn draw(
             &(i + 1).to_string(),
         );
         let frame = StackRow {
-            id: ui.id().with(field),
+            id: ui.scope_id().with(field),
             label_col: th.kb_plugin_title_width(),
             row_h: th.kb_plugin_row_min_height(),
             label: &label,

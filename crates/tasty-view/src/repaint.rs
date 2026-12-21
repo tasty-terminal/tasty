@@ -9,7 +9,6 @@
 
 mod attribution;
 mod caps;
-mod surface_retry;
 
 pub use attribution::RepaintTotals;
 use attribution::SOURCES;
@@ -102,7 +101,6 @@ pub struct RepaintGate {
     deferred_until: Option<Instant>,
     stats: RepaintStats,
     attribution: attribution::FrameAttribution,
-    retry: surface_retry::SurfaceRetry,
 }
 
 impl RepaintGate {
@@ -125,7 +123,6 @@ impl RepaintGate {
             deferred_until: None,
             stats: RepaintStats::default(),
             attribution: Default::default(),
-            retry: Default::default(),
         }
     }
 
@@ -145,9 +142,6 @@ impl RepaintGate {
     /// [`Self::admit`] 에서 모니터 조회만 뺀 판정 본체 — 시각을 주입할 수 있어
     /// 헤드리스 테스트가 가능하다.
     fn admit_at(&mut self, source: RepaintSource, now: Instant) -> bool {
-        if self.retry.active() {
-            return self.admit_retry(source, now);
-        }
         let governor = governor(source);
         if governor == Governor::Input {
             self.input_pending = true;
@@ -176,29 +170,10 @@ impl RepaintGate {
         admitted
     }
 
-    /// 재시도 상태(실패 뒤 성공·취소 전)의 판정. 정상 상한과 섞인 프레임 계산을 하지 않는다.
-    /// 만기 전에는 예약된 재시도 시각을 지키고, 만기 뒤에는 바로 그린다.
-    fn admit_retry(&mut self, source: RepaintSource, now: Instant) -> bool {
-        let admitted = self.retry.ready(now);
-        if admitted {
-            self.deferred_until = None;
-        } else {
-            assert!(
-                self.deferred_until.is_some(),
-                "a failed frame reserves its retry"
-            );
-        }
-        self.attribution.note_request(source);
-        self.stats
-            .note_request(source, admitted, now, self.caps, self.min_interval);
-        admitted
-    }
-
     /// 입력이 섞인 미룬 프레임의 시각이 아직 오지 않았다. 그 전에 이미 발행된 redraw가
     /// 처리되더라도 그리지 않고(dirty와 미룬 예약은 그대로) WaitUntil 깨움에 맡긴다.
-    /// 재시도 상태(만기 전후 모두)에는 재시도 계약이 먼저라 여기서 판정하지 않는다.
     pub fn holds_mixed_frame(&self, now: Instant) -> bool {
-        self.input_pending && !self.retry.active() && self.deferred_until.is_some_and(|at| now < at)
+        self.input_pending && self.deferred_until.is_some_and(|at| now < at)
     }
 
     /// 입력이 섞이지 않은 요청의 최소 간격.
@@ -234,7 +209,6 @@ impl RepaintGate {
     /// 프레임을 그리기 시작할 때의 다시 그리기 시간 기준 갱신. 집계는 바꾸지 않는다.
     /// 보조 창은 그리기 전에 이것을, present에 성공한 뒤 [`Self::note_presented`]를 부른다.
     pub fn note_frame_start(&mut self, now: Instant) {
-        self.retry.recovered();
         self.last_present = Some(now);
         // 이 프레임이 미뤄뒀던 요청을 소진한다.
         self.deferred_until = None;
@@ -257,28 +231,6 @@ impl RepaintGate {
     /// 창이 생긴 뒤의 유발원별 요청·프레임 누계. `system.gpu_stats`가 읽는다.
     pub fn totals(&self) -> RepaintTotals {
         self.attribution.totals()
-    }
-
-    /// Preserve dirty after a returned surface error and reserve a delayed wakeup.
-    pub fn surface_failed(&mut self, now: Instant) -> bool {
-        let (at, report) = self.retry.failed(now);
-        self.deferred_until = Some(at);
-        report
-    }
-
-    /// 방금 기록한 연속 실패에서 surface를 다시 구성해야 하는가.
-    pub fn surface_rebuild_due(&self) -> bool {
-        self.retry.rebuild_due()
-    }
-
-    pub fn cancel_surface_retry(&mut self) {
-        self.retry.recovered();
-        self.deferred_until = None;
-        self.input_pending = false;
-    }
-
-    pub fn surface_ready(&self, now: Instant) -> bool {
-        self.retry.ready(now)
     }
 
     /// 지금 즉시 그려도 `interval` 상한을 넘지 않는가. 쉬던 창의 첫 요청은 늘 열려 있다.

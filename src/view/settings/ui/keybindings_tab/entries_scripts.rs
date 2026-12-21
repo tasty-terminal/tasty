@@ -97,7 +97,7 @@ pub(super) fn draw_script_bindings(
         // 서브탭 공유 폭의 라벨 열. 긴 사용자 스크립트 이름은 열 안에서 줄을 바꾸고, 버튼이 라벨 옆에
         // 들어가지 않으면 행을 쌓는다.
         let frame = StackRow {
-            id: ui.id().with(("kb_script", id)),
+            id: ui.scope_id().with(("kb_script", id)),
             label_col,
             row_h: th.kb_record_height(),
             label: name,

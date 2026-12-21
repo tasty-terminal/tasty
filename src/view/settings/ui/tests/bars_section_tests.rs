@@ -59,7 +59,7 @@ impl Window {
             handlers,
         } = self;
         let mut action = None;
-        let out = h.run_pass(st, |ctx, pass| {
+        let mut out = h.run_pass(st, |ctx, pass| {
             action = draw_settings_panel(
                 ctx,
                 SettingsPanelCtx {
@@ -71,6 +71,7 @@ impl Window {
                 },
             );
         });
+        out.textures_delta.clear();
         (out, action)
     }
 

@@ -352,7 +352,7 @@ fn laid(
             overflow_character: Some('…'),
         };
     }
-    ui.fonts(|f| f.layout_job(job))
+    ui.fonts_mut(|f| f.layout_job(job))
 }
 
 /// 텍스트만 있는 셀(비클릭). 패딩은 바 바깥 여백이 들고 여기는 글자 폭만 차지한다.

@@ -170,7 +170,7 @@ pub(crate) fn tab(
         ),
     );
     job.wrap = egui::text::TextWrapping::truncate_at_width(label_w);
-    let galley = ui.fonts(|f| f.layout_job(job));
+    let galley = ui.fonts_mut(|f| f.layout_job(job));
     painter.galley(egui::pos2(label_x, cy - galley.size().y / 2.0), galley, fg);
     painter.vline(
         rect.right(),
@@ -261,7 +261,7 @@ fn failed_stand_in(ui: &mut egui::Ui, theme: &Theme, rect: egui::Rect) {
     url_job.wrap.max_width = inner.width();
     url_job.wrap.max_rows = 1;
     url_job.wrap.break_anywhere = true;
-    let url = ui.fonts(|f| f.layout_job(url_job));
+    let url = ui.fonts_mut(|f| f.layout_job(url_job));
     let block_h = glyph + gap + title.size().y + gap + url.size().y;
     let mut y = inner.center().y - block_h / 2.0;
     let cx = inner.center().x;
@@ -305,7 +305,7 @@ fn html_surface(
     let out = tasty_ui_widgets::html_address_bar(
         &mut band,
         theme,
-        ui.id()
+        ui.scope_id()
             .with(("script_band", rect.left() as i32, rect.top() as i32)),
         LogicalPx(scope.width()),
         &mut Default::default(),
@@ -951,7 +951,7 @@ fn strip_tooltip_window(ui: &mut egui::Ui, theme: &Theme, id: &str, stacked: boo
                 theme,
                 m,
                 Some(cell),
-                ui.ctx().screen_rect(),
+                ui.ctx().viewport_rect(),
                 &native,
             )
             .show(ui, theme, m);

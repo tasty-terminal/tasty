@@ -194,7 +194,7 @@ fn body_galley(
     for section in &mut job.sections {
         section.format.color = th.text_secondary_raised().to_egui();
     }
-    ui.fonts(|fonts| fonts.layout_job(job))
+    ui.fonts_mut(|fonts| fonts.layout_job(job))
 }
 
 pub(super) fn draw(
@@ -209,7 +209,7 @@ pub(super) fn draw(
         egui::vec2(ui.available_width(), plan.height.value()),
         egui::Sense::hover(),
     );
-    let response = ui.interact(rect, ui.id().with(row.id), egui::Sense::click());
+    let response = ui.interact(rect, ui.scope_id().with(row.id), egui::Sense::click());
     if response.hovered() {
         ui.painter().rect_filled(
             rect,

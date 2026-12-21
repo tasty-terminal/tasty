@@ -69,7 +69,7 @@ fn a_new_browse_supersedes_the_old_request_and_file_fields_use_open_mode() {
 
 #[test]
 fn escape_in_the_chooser_does_not_cancel_the_surface_settings() {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut cfg = cfg("terminal", 7);
     let catalog = KindCatalog::default();
     let mut chooser = crate::view::file_chooser::WindowFileChooser::default();
@@ -104,21 +104,25 @@ fn escape_in_the_chooser_does_not_cancel_the_surface_settings() {
             owner,
             &mut raw.events,
         );
-        drop(ctx.run(raw, |ctx| {
+        ctx.run_pass(raw, |ctx| {
             with_body_keys(ctx, owner.is_none(), || {
-                egui::CentralPanel::default().show(ctx, |ui| {
-                    outcome = draw_surface_settings(
-                        ui,
-                        &crate::theme::theme(),
-                        ui.available_rect_before_wrap(),
-                        &mut cfg,
-                        &catalog,
-                        &[],
-                    );
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| {
+                        outcome = draw_surface_settings(
+                            ui,
+                            &crate::theme::theme(),
+                            ui.available_rect_before_wrap(),
+                            &mut cfg,
+                            &catalog,
+                            &[],
+                        );
+                    })
                 });
             });
             chooser.draw(ctx);
-        }));
+        })
+        .textures_delta
+        .clear();
         assert!(matches!(outcome, CfgOutcome::None));
     }
     assert!(!chooser.is_open());
@@ -168,17 +172,19 @@ fn preset_pass(
         owner,
         &mut raw.events,
     );
-    let out = ctx.run(raw, |ctx| {
+    let mut out = ctx.run_pass(raw, |ctx| {
         with_body_keys(ctx, owner.is_none(), || {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                outcome = draw_surface_settings(
-                    ui,
-                    &crate::theme::theme(),
-                    ui.available_rect_before_wrap(),
-                    cfg,
-                    &catalog,
-                    &[],
-                );
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    outcome = draw_surface_settings(
+                        ui,
+                        &crate::theme::theme(),
+                        ui.available_rect_before_wrap(),
+                        cfg,
+                        &catalog,
+                        &[],
+                    );
+                })
             });
         });
         if let Some(request) = cfg.take_browse_request()
@@ -188,6 +194,7 @@ fn preset_pass(
         }
         chooser.draw(ctx);
     });
+    out.textures_delta.clear();
     PresetPass {
         outcome,
         out,
@@ -249,7 +256,7 @@ fn open_folder(chooser: &mut WindowFileChooser) {
 #[test]
 fn surface_settings_ignore_enter_over_an_outside_focus_under_the_chooser() {
     crate::i18n::init("en");
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut cfg = dirty_terminal();
     let mut chooser = WindowFileChooser::default();
     open_folder(&mut chooser);
@@ -279,7 +286,7 @@ fn surface_settings_ignore_enter_over_an_outside_focus_under_the_chooser() {
 #[test]
 fn surface_settings_ignore_keys_while_the_chooser_owns_them() {
     crate::i18n::init("en");
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut cfg = dirty_terminal();
     let mut chooser = WindowFileChooser::default();
     open_folder(&mut chooser);
@@ -311,7 +318,7 @@ fn press_browse(
 #[test]
 fn the_pass_that_opens_the_chooser_keeps_the_keys_at_surface_settings() {
     crate::i18n::init("en");
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut cfg = cfg("terminal", 7);
     let mut chooser = WindowFileChooser::default();
     assert!(!cfg.draft.is_dirty(&cfg.orig, &KindCatalog::default()));
@@ -339,7 +346,7 @@ fn the_pass_that_opens_the_chooser_keeps_the_keys_at_surface_settings() {
 #[test]
 fn the_chooser_takes_the_keys_when_the_opening_pass_left_no_outside_focus() {
     crate::i18n::init("en");
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut cfg = cfg("terminal", 7);
     let mut chooser = WindowFileChooser::default();
     let at = press_browse(&ctx, &mut cfg, &mut chooser);
@@ -365,7 +372,7 @@ fn the_chooser_takes_the_keys_when_the_opening_pass_left_no_outside_focus() {
 fn an_outside_focus_left_by_the_opening_pass_does_not_take_the_keys() {
     crate::i18n::init("en");
     for click_inside in [false, true] {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut cfg = dirty_terminal();
         let mut chooser = WindowFileChooser::default();
         let first = preset_pass(&ctx, &mut cfg, &mut chooser, vec![]);

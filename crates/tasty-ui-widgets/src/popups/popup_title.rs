@@ -59,7 +59,7 @@ pub fn elide_popup_title(
         return String::new();
     }
     let width_of = |t: &str| {
-        ctx.fonts(|f| {
+        ctx.fonts_mut(|f| {
             f.layout_no_wrap(t.to_owned(), font.clone(), egui::Color32::PLACEHOLDER)
                 .rect
                 .width()
@@ -91,7 +91,7 @@ pub fn show_popup_title_tooltip(
 ) {
     Tooltip::new(title)
         .id_source(id)
-        .placement_top_then_bottom(ctx, theme, band, ctx.screen_rect())
+        .placement_top_then_bottom(ctx, theme, band, ctx.viewport_rect())
         .show_in(ctx, theme, band);
 }
 
@@ -145,16 +145,18 @@ mod tests {
             (true, tasty_egui_theme::app_fonts::ui_bold_family()),
             (false, egui::FontFamily::Proportional),
         ] {
-            let ctx = egui::Context::default();
+            let ctx = tasty_egui_theme::new_context();
             if app_fonts {
                 ctx.set_fonts(tasty_egui_theme::app_fonts::app_font_definitions("en", None).fonts);
             }
             let mut font = None;
             // set_fonts는 다음 프레임부터 보인다.
             for _ in 0..2 {
-                drop(ctx.run(egui::RawInput::default(), |ctx| {
+                ctx.run_pass(egui::RawInput::default(), |ctx| {
                     font = Some(popup_title_font(ctx, &theme));
-                }));
+                })
+                .textures_delta
+                .clear();
             }
             let font = font.expect("ran");
             assert_eq!(font.family, expected, "app fonts {app_fonts}");

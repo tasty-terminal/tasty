@@ -117,7 +117,7 @@ impl GpuState {
         decoded_bodies: &[u64],
     ) -> egui::FullOutput {
         self.egui_ctx.options_mut(|o| {
-            o.line_scroll_speed = engine.settings.general.wheel_line_scroll;
+            o.input_options.line_scroll_speed = engine.settings.general.wheel_line_scroll;
         });
         let scale_factor = self.scale_factor;
         let proxy = self.proxy.clone();
@@ -368,12 +368,23 @@ impl GpuState {
         ui_fn: impl FnMut(&egui::Context),
     ) -> egui::FullOutput {
         let _theme = crate::theme::pin_theme();
-        self.egui_ctx.run(raw_input, ui_fn)
+        self.egui_ctx.run_pass(raw_input, ui_fn)
+    }
+
+    /// 그리지 않고 넘기는 패스의 텍스처 변경만 반영한다. 다음 패스는 이 변경을 다시 보내지 않는다.
+    pub fn skip_egui_textures(&mut self, textures: &mut egui::TexturesDelta) {
+        self.keep_egui_textures(textures);
+        textures.clear();
     }
 
     /// Finish an egui frame: tessellate, render, present.
-    /// surface를 얻지 못해 present하지 않았으면 `false`다.
-    pub fn finish_egui_frame(&mut self, window: &Window, full_output: egui::FullOutput) -> bool {
+    /// surface를 얻지 못해 present하지 않았으면 `Missed`다.
+    pub fn finish_egui_frame(
+        &mut self,
+        window: &Window,
+        mut full_output: egui::FullOutput,
+    ) -> tasty_view::window::UiPresent {
+        use tasty_view::window::UiPresent;
         // egui의 비입력 프레임이 창 IME를 끄지 않게 한다.
         self.egui_state.set_allow_ime(false);
         self.apply_egui_output(window, full_output.platform_output);
@@ -386,11 +397,13 @@ impl GpuState {
             pixels_per_point: full_output.pixels_per_point,
         };
 
-        let output = match self.acquire_surface() {
+        let output = match self.acquire_sized(screen_descriptor.size_in_pixels) {
             Ok(o) => o,
-            Err(e) => {
-                tracing::warn!("modal surface error: {e}");
-                return false;
+            Err(_) => {
+                // 다음 시도 시각과 기록은 표면의 복구 상태가 맡는다. 크기가 바뀌었으면 다음 프레임을
+                // 새 크기로 그린다. 이번 패스의 텍스처 변경은 반영한다.
+                self.skip_egui_textures(&mut full_output.textures_delta);
+                return UiPresent::Missed;
             }
         };
         let view = output
@@ -410,6 +423,7 @@ impl GpuState {
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &view,
                     resolve_target: None,
+                    depth_slice: None,
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(wgpu::Color {
                             r: bg[0] as f64,
@@ -423,11 +437,17 @@ impl GpuState {
                 depth_stencil_attachment: None,
                 timestamp_writes: None,
                 occlusion_query_set: None,
+                multiview_mask: None,
             });
         }
         self.submit_commands(std::iter::once(encoder.finish()));
 
-        for (id, image_delta) in &full_output.textures_delta.set {
+        for (id, image_delta) in full_output
+            .textures_delta
+            .set
+            .iter()
+            .flat_map(|(id, deltas)| deltas.iter().map(move |delta| (id, delta)))
+        {
             self.egui_renderer
                 .update_texture(&self.device, &self.queue, *id, image_delta);
         }
@@ -449,6 +469,7 @@ impl GpuState {
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &view,
                     resolve_target: None,
+                    depth_slice: None,
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Load,
                         store: wgpu::StoreOp::Store,
@@ -457,6 +478,7 @@ impl GpuState {
                 depth_stencil_attachment: None,
                 timestamp_writes: None,
                 occlusion_query_set: None,
+                multiview_mask: None,
             });
             let mut render_pass = render_pass.forget_lifetime();
             self.egui_renderer
@@ -467,6 +489,7 @@ impl GpuState {
         for id in &full_output.textures_delta.free {
             self.egui_renderer.free_texture(id);
         }
+        full_output.textures_delta.clear();
 
         // 모달·프리셋 창의 캡처도 present 전에 처리한다.
         if let Some(path) = self.pending_screenshot.take() {
@@ -474,7 +497,7 @@ impl GpuState {
         }
 
         self.present_surface(output);
-        true
+        UiPresent::Shown
     }
 }
 
@@ -515,7 +538,7 @@ impl super::input_pass::InputPassHost<MainViewState> for MainPass<'_> {
         state: &mut MainViewState,
         mut ui: impl FnMut(&egui::Context, &mut MainViewState),
     ) -> egui::FullOutput {
-        self.gpu.egui_ctx.run(raw_input, |ctx| {
+        self.gpu.egui_ctx.run_pass(raw_input, |ctx| {
             super::ime_field::draw(&mut self.gpu.ime_field, ctx, state, &mut ui)
         })
     }
@@ -540,9 +563,9 @@ mod tests {
     use tasty_utils::local_path::LocalPathExt as _;
 
     /// 헤드리스 `egui::Context` 에 지정한 rect 로 interactable Foreground Area 를
-    /// 하나 등록한다. `ctx.run(...)` 클로저 안에서 호출해야 한다.
+    /// 하나 등록한다. `ctx.run_pass(...)` 클로저 안에서 호출해야 한다.
     fn register_area(ctx: &egui::Context, name: &str, rect: egui::Rect) {
-        egui::Area::new(egui::Id::new(name))
+        egui::Area::new(egui::Id::unique(name))
             .order(egui::Order::Foreground)
             .fixed_pos(rect.min)
             .interactable(true)
@@ -553,20 +576,20 @@ mod tests {
     }
 
     fn layer_of(name: &str) -> egui::LayerId {
-        egui::LayerId::new(egui::Order::Foreground, egui::Id::new(name))
+        egui::LayerId::new(egui::Order::Foreground, egui::Id::unique(name))
     }
 
     /// 실제 등록 순서인 상태바·탭바→배너로 시작해 정렬 보정이 적용되는지 검사한다.
     #[test]
     fn banner_is_pinned_below_status_bar_and_tab_bar() {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let status_point = egui::pos2(5.0, 5.0);
         let tab_point = egui::pos2(50.0, 5.0);
         let status_rect = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(10.0, 10.0));
         let tab_rect = egui::Rect::from_min_size(egui::pos2(45.0, 0.0), egui::vec2(10.0, 10.0));
         let banner_rect = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(100.0, 10.0));
 
-        let _ = ctx.run(Default::default(), |ctx| {
+        ctx.run_pass(Default::default(), |ctx| {
             register_area(ctx, "workspace_status_bar", status_rect);
             register_area(ctx, "pane_tabs_1", tab_rect);
             register_area(ctx, "banner_layer", banner_rect);
@@ -577,7 +600,9 @@ mod tests {
                 &[ui::chrome::tab_bar::pane_tab_bar_layer(1)],
                 &[],
             );
-        });
+        })
+        .textures_delta
+        .clear();
 
         assert_eq!(
             ctx.layer_id_at(status_point),
@@ -594,12 +619,12 @@ mod tests {
     /// 다시 여는 탭은 배너 하위 층 묶음의 맨 위다. 탭 바·상태 바보다 먼저 등록돼도 그 둘과 배너 위에 선다.
     #[test]
     fn the_reopen_tab_stands_above_the_tab_bar_status_bar_and_banner() {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let point = egui::pos2(5.0, 5.0);
         let rect = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(10.0, 10.0));
         let reopen = ui::chrome::sidebar::reopen::reopen_layer_id(0);
 
-        drop(ctx.run(Default::default(), |ctx| {
+        ctx.run_pass(Default::default(), |ctx| {
             register_area(ctx, "sidebar_reopen_tab", rect);
             register_area(ctx, "workspace_status_bar", rect);
             register_area(ctx, "pane_tabs_1", rect);
@@ -610,12 +635,14 @@ mod tests {
                 &[ui::chrome::tab_bar::pane_tab_bar_layer(1)],
                 &[ui::chrome::sidebar::reopen::reopen_layer_id(0)],
             );
-        }));
+        })
+        .textures_delta
+        .clear();
         assert_eq!(reopen, layer_of("sidebar_reopen_tab"));
         assert_eq!(ctx.layer_id_at(point), Some(reopen));
 
         // 탭을 그리지 않은 프레임에는 묶지 않는다. 탭 바가 맨 위다.
-        drop(ctx.run(Default::default(), |ctx| {
+        ctx.run_pass(Default::default(), |ctx| {
             register_area(ctx, "workspace_status_bar", rect);
             register_area(ctx, "pane_tabs_1", rect);
             register_area(ctx, "banner_layer", rect);
@@ -625,7 +652,9 @@ mod tests {
                 &[ui::chrome::tab_bar::pane_tab_bar_layer(1)],
                 &[],
             );
-        }));
+        })
+        .textures_delta
+        .clear();
         assert_eq!(ctx.layer_id_at(point), Some(layer_of("pane_tabs_1")));
     }
 
@@ -633,13 +662,13 @@ mod tests {
     /// 층과 탭은 패스 끝에 함께 올라가며 지금 순서를 지킨다.
     #[test]
     fn a_tab_bar_that_appears_under_the_reopen_tab_stays_below_it() {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let point = egui::pos2(5.0, 5.0);
         let rect = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(10.0, 10.0));
         let reopen = ui::chrome::sidebar::reopen::reopen_layer_id(0);
         let pending = ui::chrome::tab_bar::pending_pane_tab_bar_layer(9);
 
-        drop(ctx.run(Default::default(), |ctx| {
+        ctx.run_pass(Default::default(), |ctx| {
             register_area(ctx, "workspace_status_bar", rect);
             register_area(ctx, "banner_layer", rect);
             register_area(ctx, "sidebar_reopen_tab", rect);
@@ -649,14 +678,16 @@ mod tests {
                 &[],
                 &[ui::chrome::sidebar::reopen::reopen_layer_id(0)],
             );
-        }));
+        })
+        .textures_delta
+        .clear();
         assert_eq!(ctx.layer_id_at(point), Some(reopen));
 
         for (name, layer) in [
             ("pane_tabs_2", ui::chrome::tab_bar::pane_tab_bar_layer(2)),
             ("pending", pending),
         ] {
-            drop(ctx.run(Default::default(), |ctx| {
+            ctx.run_pass(Default::default(), |ctx| {
                 register_area(ctx, "workspace_status_bar", rect);
                 register_area(ctx, "banner_layer", rect);
                 register_area(ctx, "sidebar_reopen_tab", rect);
@@ -673,7 +704,9 @@ mod tests {
                     &[layer],
                     &[ui::chrome::sidebar::reopen::reopen_layer_id(0)],
                 );
-            }));
+            })
+            .textures_delta
+            .clear();
             assert_eq!(ctx.layer_id_at(point), Some(reopen), "{name}");
         }
     }
@@ -701,13 +734,15 @@ mod tests {
             ..Default::default()
         };
         let mut layers = Vec::new();
-        drop(ctx.run(raw, |ctx| {
+        ctx.run_pass(raw, |ctx| {
             layers = ui::draw_pane_tab_bars(ctx, state, read, &pane_rects, terminal, 1.0);
             let banner = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1.0, 1.0));
             register_area(ctx, "banner_layer", banner);
             let reopen = ui::chrome::sidebar::reopen::draw_reopen_tabs(ctx, state, 1.0);
             enforce_foreground_z_order(ctx, state.banner_layer, &layers, &reopen);
-        }));
+        })
+        .textures_delta
+        .clear();
         layers
     }
 
@@ -725,7 +760,7 @@ mod tests {
             width: PhysicalPx(1280.0),
             height: PhysicalPx(800.0 - top),
         };
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         bay_pass(&ctx, &mut state, &read, terminal, false);
         bay_pass(&ctx, &mut state, &read, terminal, false);
         let tab = state.sidebar_reopen_shown[1].expect("the reopen tab is shown");
@@ -786,15 +821,17 @@ mod tests {
     /// 탭은 묶음 안에서만 맨 위다. 배너보다 늦게 연 팝업은 탭이 그 뒤에 처음 나타나도 탭 위에 남는다.
     #[test]
     fn a_popup_opened_after_the_banner_stays_above_the_reopen_tab() {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let point = egui::pos2(5.0, 5.0);
         let rect = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(10.0, 10.0));
 
-        drop(ctx.run(Default::default(), |ctx| {
+        ctx.run_pass(Default::default(), |ctx| {
             register_area(ctx, "banner_layer", rect);
             register_area(ctx, "some_popup", rect);
-        }));
-        drop(ctx.run(Default::default(), |ctx| {
+        })
+        .textures_delta
+        .clear();
+        ctx.run_pass(Default::default(), |ctx| {
             register_area(ctx, "banner_layer", rect);
             register_area(ctx, "some_popup", rect);
             register_area(ctx, "sidebar_reopen_tab", rect);
@@ -804,21 +841,25 @@ mod tests {
                 &[],
                 &[ui::chrome::sidebar::reopen::reopen_layer_id(0)],
             );
-        }));
+        })
+        .textures_delta
+        .clear();
         assert_eq!(ctx.layer_id_at(point), Some(layer_of("some_popup")));
     }
 
     /// 정렬 보정을 생략한 대조군에서는 뒤에 등록한 배너가 위에 남는다.
     #[test]
     fn without_enforcement_banner_naturally_ends_up_on_top() {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let point = egui::pos2(5.0, 5.0);
         let rect = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(10.0, 10.0));
 
-        let _ = ctx.run(Default::default(), |ctx| {
+        ctx.run_pass(Default::default(), |ctx| {
             register_area(ctx, "workspace_status_bar", rect);
             register_area(ctx, "banner_layer", rect);
-        });
+        })
+        .textures_delta
+        .clear();
 
         assert_eq!(
             ctx.layer_id_at(point),

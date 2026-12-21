@@ -214,7 +214,7 @@ fn settings_row(ui: &mut egui::Ui, theme: &Theme, label: &str, glyph: MockGlyph)
             egui::vec2(ROW_LABEL_W.value(), theme.font_size_body.value()),
             egui::Sense::hover(),
         );
-        let galley = ui.fonts(|f| {
+        let galley = ui.fonts_mut(|f| {
             f.layout_no_wrap(
                 label.to_owned(),
                 egui::FontId::proportional(theme.font_size_body.value()),
@@ -319,7 +319,7 @@ fn option_row(
         );
         g.image(slot, ink).paint_at(ui, r);
     }
-    let galley = ui.fonts(|f| {
+    let galley = ui.fonts_mut(|f| {
         f.layout_no_wrap(
             label.to_owned(),
             egui::FontId::proportional(theme.font_size_body.value()),

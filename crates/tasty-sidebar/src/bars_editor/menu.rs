@@ -104,7 +104,7 @@ pub struct MenuPanelProps<'a> {
 fn panel_width(ctx: &egui::Context, th: &Theme, entries: &[MenuEntry]) -> f32 {
     let font = egui::FontId::proportional(th.font_size_body.value());
     let icon = th.icon_glyph_size_md.value() + th.spacing_sm.value();
-    let widest = ctx.fonts(|f| {
+    let widest = ctx.fonts_mut(|f| {
         entries
             .iter()
             .map(|e| {

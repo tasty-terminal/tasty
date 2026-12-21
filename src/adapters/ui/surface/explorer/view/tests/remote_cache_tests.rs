@@ -12,7 +12,7 @@ fn entry(name: &str) -> DirEntryInfo {
 
 #[test]
 fn successful_same_root_file_probe_applies_new_listing_and_reveals_file_once() {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut panel = ExplorerPanel::new(1, "/srv".into());
     let mut view = ExplorerView::default();
     view.sync(&panel, Some(7));

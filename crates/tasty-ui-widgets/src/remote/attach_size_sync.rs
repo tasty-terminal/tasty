@@ -61,7 +61,7 @@ impl AttachSizeSyncBannerView<'_> {
 /// `text` 가 `max_width` 를 넘으면 끝을 잘라 말줄임표를 붙인다.
 fn elide_to_width(ui: &egui::Ui, text: &str, font: &egui::FontId, max_width: f32) -> String {
     let width = |s: &str| {
-        ui.fonts(|f| {
+        ui.fonts_mut(|f| {
             f.layout_no_wrap(s.to_owned(), font.clone(), egui::Color32::PLACEHOLDER)
                 .rect
                 .width()
@@ -183,7 +183,7 @@ fn names_galley(
     let size = theme.banner_body_font_size().value();
     let font = egui::FontId::proportional(size);
     let measure = |s: &str| {
-        ui.fonts(|f| {
+        ui.fonts_mut(|f| {
             f.layout_no_wrap(s.to_owned(), font.clone(), egui::Color32::PLACEHOLDER)
                 .size()
                 .x
@@ -238,7 +238,7 @@ fn names_galley(
         }
     }
     job.wrap.max_width = f32::INFINITY;
-    ui.fonts(|f| f.layout_job(job))
+    ui.fonts_mut(|f| f.layout_job(job))
 }
 
 /// 본문 둘째 줄. 고정 문구는 감싸고 자르지 않는다.
@@ -259,7 +259,7 @@ fn hint_galley(
         },
     );
     job.wrap.max_width = wrap_width;
-    ui.fonts(|f| f.layout_job(job))
+    ui.fonts_mut(|f| f.layout_job(job))
 }
 
 fn title_galley(
@@ -279,13 +279,13 @@ fn title_galley(
         },
     );
     job.wrap.max_width = wrap_width;
-    ui.fonts(|f| f.layout_job(job))
+    ui.fonts_mut(|f| f.layout_job(job))
 }
 
 /// 다시 시도 버튼의 크기. `Button`과 같은 식으로 잰다.
 fn button_size(ui: &egui::Ui, theme: &Theme, view: &AttachSizeSyncBannerView<'_>) -> egui::Vec2 {
     let font = egui::FontId::proportional(ControlSize::Sm.font_size(theme));
-    let text_w = ui.fonts(|f| {
+    let text_w = ui.fonts_mut(|f| {
         f.layout_no_wrap(
             view.retry_label().to_owned(),
             font,
@@ -446,7 +446,7 @@ mod tests {
     /// 배너를 폭 `width`로 한 번 그려 셸 rect와 모든 도형을 돌려준다.
     fn render(width: f32, v: &AttachSizeSyncBannerView<'_>) -> (egui::Rect, Vec<egui::Shape>) {
         let theme = theme();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut rect = egui::Rect::NOTHING;
         let input = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
@@ -455,15 +455,18 @@ mod tests {
             )),
             ..Default::default()
         };
-        let out = ctx.run(input, |ctx| {
-            egui::CentralPanel::default()
-                .frame(egui::Frame::NONE)
-                .show(ctx, |ui| {
-                    let before = ui.cursor().min;
-                    attach_size_sync_banner(ui, &theme, v);
-                    rect = egui::Rect::from_min_max(before, ui.min_rect().max);
-                });
+        let mut out = ctx.run_pass(input, |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default()
+                    .frame(egui::Frame::NONE)
+                    .show(root_ui, |ui| {
+                        let before = ui.cursor().min;
+                        attach_size_sync_banner(ui, &theme, v);
+                        rect = egui::Rect::from_min_max(before, ui.min_rect().max);
+                    })
+            });
         });
+        out.textures_delta.clear();
         (rect, out.shapes.into_iter().map(|c| c.shape).collect())
     }
 
@@ -500,7 +503,7 @@ mod tests {
             .sections
             .iter()
             .filter(|sec| sec.format.color == color)
-            .map(|sec| &galley.job.text[sec.byte_range.clone()])
+            .map(|sec| &galley.job.text[sec.byte_range.start.0..sec.byte_range.end.0])
             .collect()
     }
 
@@ -534,7 +537,7 @@ mod tests {
             .job
             .sections
             .iter()
-            .find(|sec| &line.job.text[sec.byte_range.clone()] == " +1")
+            .find(|sec| &line.job.text[sec.byte_range.start.0..sec.byte_range.end.0] == " +1")
             .expect("+1");
         assert_eq!(plus.leading_space, 0.0);
         assert!(texts(&shapes).iter().any(|t| t == "Retry all"));
@@ -642,7 +645,7 @@ mod tests {
         frames: &[Vec<egui::Event>],
     ) -> (Vec<AttachSizeSyncBannerClicks>, Vec<egui::Shape>) {
         let theme = theme();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut clicks = Vec::new();
         let mut shapes = Vec::new();
         for (i, events) in frames.iter().enumerate() {
@@ -656,13 +659,16 @@ mod tests {
                 ..Default::default()
             };
             let mut frame = AttachSizeSyncBannerClicks::default();
-            let out = ctx.run(input, |ctx| {
-                egui::CentralPanel::default()
-                    .frame(egui::Frame::NONE)
-                    .show(ctx, |ui| {
-                        frame = attach_size_sync_banner(ui, &theme, v);
-                    });
+            let mut out = ctx.run_pass(input, |ctx| {
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default()
+                        .frame(egui::Frame::NONE)
+                        .show(root_ui, |ui| {
+                            frame = attach_size_sync_banner(ui, &theme, v);
+                        })
+                });
             });
+            out.textures_delta.clear();
             clicks.push(frame);
             shapes = out.shapes.into_iter().map(|c| c.shape).collect();
         }

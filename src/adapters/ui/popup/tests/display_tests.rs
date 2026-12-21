@@ -83,9 +83,11 @@ fn frame(
     };
     let mut drawn = Vec::new();
     let mut result = None;
-    drop(ctx.run(raw, |ctx| {
+    ctx.run_pass(raw, |ctx| {
         result = Some(mgr.draw(ctx, &mut |cx, _| drawn.push(cx.id), Some(&layout), &[]));
-    }));
+    })
+    .textures_delta
+    .clear();
     (drawn, result.unwrap())
 }
 
@@ -124,7 +126,7 @@ fn press_show_button(mgr: &mut PopupManager, ctx: &egui::Context, iid: PopupInst
 fn a_popup_wider_than_its_surface_collapses_and_returns_when_it_fits() {
     let mut mgr = manager(true, false);
     let iid = open_in_r(&mut mgr);
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let (drawn, result) = frame(&mut mgr, &ctx, 200.0, vec![]);
     let frame_rect = mgr.instance(iid).unwrap().collapsed_frame().unwrap().rect;
     assert!(layout(200.0).surface_rects[1].1.contains_rect(frame_rect));
@@ -144,7 +146,7 @@ fn a_popup_wider_than_its_surface_collapses_and_returns_when_it_fits() {
 fn the_show_button_expands_the_popup_over_the_window() {
     let mut mgr = manager(false, false);
     let iid = open_in_r(&mut mgr);
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     frame(&mut mgr, &ctx, 200.0, vec![]);
     press_show_button(&mut mgr, &ctx, iid, 200.0);
     let p = mgr.instance(iid).unwrap();
@@ -172,7 +174,7 @@ fn escape_folds_an_expanded_popup_back_without_closing_it() {
     for (width, collapsed) in [(200.0, true), (500.0, false)] {
         let mut mgr = manager(true, false);
         let iid = open_in_r(&mut mgr);
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         frame(&mut mgr, &ctx, 200.0, vec![]);
         press_show_button(&mut mgr, &ctx, iid, 200.0);
         assert!(mgr.refold(iid));
@@ -191,7 +193,7 @@ fn escape_folds_an_expanded_popup_back_without_closing_it() {
 fn the_shrink_button_folds_the_popup_back() {
     let mut mgr = manager(true, false);
     let iid = open_in_r(&mut mgr);
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     frame(&mut mgr, &ctx, 200.0, vec![]);
     press_show_button(&mut mgr, &ctx, iid, 200.0);
     frame(&mut mgr, &ctx, 200.0, vec![]);
@@ -208,7 +210,7 @@ fn the_shrink_button_folds_the_popup_back() {
 fn enter_on_the_focused_show_button_expands() {
     let mut mgr = manager(true, false);
     let iid = open_in_r(&mut mgr);
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     frame(&mut mgr, &ctx, 200.0, vec![]);
     frame(
         &mut mgr,
@@ -231,7 +233,7 @@ fn enter_on_the_focused_show_button_expands() {
 fn a_collapsed_covering_popup_still_covers_its_scope() {
     let mut mgr = manager(true, false);
     let iid = open_in_r(&mut mgr);
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let (_, result) = frame(&mut mgr, &ctx, 200.0, vec![]);
     assert_eq!(
         result.covers.iter().map(|c| c.rect).collect::<Vec<_>>(),
@@ -248,7 +250,7 @@ fn a_collapsed_covering_popup_still_covers_its_scope() {
 fn a_collapsed_popup_skips_its_scrim_over_an_opaque_page_like_a_drawn_one() {
     let mut mgr = manager(true, false);
     open_in_r(&mut mgr);
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let r = layout(200.0).surface_rects[1].1;
     let (_, result) = frame(&mut mgr, &ctx, 200.0, vec![]);
     assert_eq!(result.overlay_targets.len(), 1);
@@ -265,7 +267,7 @@ fn a_collapsed_popup_skips_its_scrim_over_an_opaque_page_like_a_drawn_one() {
 fn the_pointer_box_of_a_collapsed_popup_is_clipped_to_its_scope() {
     let mut mgr = manager(false, false);
     open_in_r(&mut mgr);
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let r = layout(20.0).surface_rects[1].1;
     let (_, result) = frame(&mut mgr, &ctx, 20.0, vec![]);
     assert_eq!(result.hit_rects.len(), 1);
@@ -282,7 +284,7 @@ fn a_collapsed_popup_leaves_clicks_on_its_cut_off_part_to_the_widget_below() {
         let mut mgr = manager(false, false);
         let request = OpenRequest::new(POP, PopupScope::Surface(L)).focused();
         let iid = mgr.open_request(&request, true).unwrap();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let layout = layout(800.0 - l_width);
         let scope = layout.surface_rects[0].1;
         let mut click_at = |at: Option<egui::Pos2>| {
@@ -293,14 +295,21 @@ fn a_collapsed_popup_leaves_clicks_on_its_cut_off_part_to_the_widget_below() {
                     events,
                     ..Default::default()
                 };
-                drop(ctx.run(raw, |ctx| {
-                    egui::CentralPanel::default().show(ctx, |ui| {
-                        let below =
-                            ui.interact(screen(), egui::Id::new("below"), egui::Sense::click());
-                        clicked |= below.clicked();
+                ctx.run_pass(raw, |ctx| {
+                    ctx.root_ui(|root_ui| {
+                        egui::CentralPanel::default().show(root_ui, |ui| {
+                            let below = ui.interact(
+                                screen(),
+                                egui::Id::unique("below"),
+                                egui::Sense::click(),
+                            );
+                            clicked |= below.clicked();
+                        })
                     });
                     mgr.draw(ctx, &mut |_, _| {}, Some(&layout), &[]);
-                }));
+                })
+                .textures_delta
+                .clear();
             };
             for _ in 0..3 {
                 run(vec![]);
@@ -337,7 +346,7 @@ fn a_collapsed_popup_leaves_clicks_on_its_cut_off_part_to_the_widget_below() {
 fn a_headless_popup_gets_a_host_bar_when_expanded() {
     let mut mgr = manager(true, true);
     let iid = open_in_r(&mut mgr);
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     frame(&mut mgr, &ctx, 200.0, vec![]);
     press_show_button(&mut mgr, &ctx, iid, 200.0);
     let p = mgr.instance(iid).unwrap();
@@ -351,7 +360,7 @@ fn a_headless_popup_gets_a_host_bar_when_expanded() {
 fn a_child_of_an_expanded_parent_expands_and_folds_with_it() {
     let mut mgr = manager(true, false);
     let parent = open_in_r(&mut mgr);
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     frame(&mut mgr, &ctx, 200.0, vec![]);
     press_show_button(&mut mgr, &ctx, parent, 200.0);
     let child = mgr
@@ -402,7 +411,7 @@ fn a_child_too_big_for_a_fitting_parent_folds_alone() {
             true,
         )
         .unwrap();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     frame(&mut mgr, &ctx, 200.0, vec![]);
     assert_eq!(display(&mgr, parent), PopupDisplay::Fits);
     assert!(mgr.instance(child).unwrap().collapsed());
@@ -421,7 +430,7 @@ fn shrinking_and_window_popups_never_collapse() {
     let mut mgr = manager(true, false);
     mgr.get_mut(POP).expect("registered").arrange.fit = PopupFit::Shrink;
     let iid = open_in_r(&mut mgr);
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     frame(&mut mgr, &ctx, 200.0, vec![]);
     assert_eq!(display(&mgr, iid), PopupDisplay::Fits);
 
@@ -429,7 +438,7 @@ fn shrinking_and_window_popups_never_collapse() {
     let iid = mgr
         .open_request(&OpenRequest::new(POP, PopupScope::Window).focused(), true)
         .unwrap();
-    let small = egui::Context::default();
+    let small = tasty_egui_theme::new_context();
     frame(&mut mgr, &small, 200.0, vec![]);
     assert_eq!(display(&mgr, iid), PopupDisplay::Fits);
 }
@@ -439,7 +448,7 @@ fn shrinking_and_window_popups_never_collapse() {
 fn reopening_starts_from_the_fit_check() {
     let mut mgr = manager(true, false);
     let iid = open_in_r(&mut mgr);
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     frame(&mut mgr, &ctx, 200.0, vec![]);
     press_show_button(&mut mgr, &ctx, iid, 200.0);
     mgr.close(POP);
@@ -456,7 +465,7 @@ fn an_expanded_popup_larger_than_the_window_fits_its_frame_and_keeps_its_content
     let needed = egui::vec2(1000.0, 700.0);
     mgr.register(popup(POP, needed, true, false));
     let iid = open_in_r(&mut mgr);
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     frame(&mut mgr, &ctx, 200.0, vec![]);
     press_show_button(&mut mgr, &ctx, iid, 200.0);
     frame(&mut mgr, &ctx, 200.0, vec![]);
@@ -484,7 +493,7 @@ fn key(key: egui::Key, modifiers: egui::Modifiers) -> egui::Event {
 fn collapsed_owner() -> (PopupManager, egui::Context, PopupInstanceId) {
     let mut mgr = manager(true, false);
     let iid = open_in_r(&mut mgr);
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     frame(&mut mgr, &ctx, 200.0, vec![]);
     assert!(mgr.instance(iid).unwrap().collapsed());
     (mgr, ctx, iid)
@@ -618,7 +627,7 @@ fn expanded_with_fold_focus() -> (PopupManager, egui::Context, PopupInstanceId) 
     press_show_button(&mut mgr, &ctx, iid, 200.0);
     frame(&mut mgr, &ctx, 200.0, vec![]);
     assert!(mgr.instance(iid).unwrap().expanded());
-    let id = egui::Id::new("popup.collapse_button").with(iid.0);
+    let id = egui::Id::unique("popup.collapse_button").with(iid.0);
     ctx.memory_mut(|m| m.request_focus(id));
     frame(&mut mgr, &ctx, 200.0, vec![]);
     assert!(ctx.memory(|m| m.has_focus(id)), "접기 버튼이 egui 포커스다");
@@ -666,7 +675,7 @@ fn frame_with_button(
         ..Default::default()
     };
     let mut button = None;
-    drop(ctx.run(raw, |ctx| {
+    ctx.run_pass(raw, |ctx| {
         mgr.draw(
             ctx,
             &mut |_, ui| {
@@ -676,7 +685,9 @@ fn frame_with_button(
             Some(&layout),
             &[],
         );
-    }));
+    })
+    .textures_delta
+    .clear();
     button
 }
 

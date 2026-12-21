@@ -9,7 +9,7 @@ use super::{FieldKind, KeyCapture, RecordingSlot};
 
 /// 거절한 녹화 슬롯을 기억하는 egui 임시 데이터 키.
 fn rejected_id() -> egui::Id {
-    egui::Id::new("settings.keybindings.double_tap_rejected")
+    egui::Id::unique("settings.keybindings.double_tap_rejected")
 }
 
 /// 더블탭 감지 결과의 처리.

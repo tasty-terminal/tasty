@@ -17,7 +17,10 @@ pub(crate) const STATUS_BAR_AREA_ID: &str = "workspace_status_bar";
 
 /// 배너 위에 놓을 상태바 Foreground 레이어.
 pub(crate) fn status_bar_layer_id() -> egui::LayerId {
-    egui::LayerId::new(egui::Order::Foreground, egui::Id::new(STATUS_BAR_AREA_ID))
+    egui::LayerId::new(
+        egui::Order::Foreground,
+        egui::Id::unique(STATUS_BAR_AREA_ID),
+    )
 }
 
 /// 터미널 영역에서 제외할 상태바 높이. Theme에서 읽고 물리 픽셀로 반환한다.
@@ -82,7 +85,7 @@ pub fn draw_status_bar(
         lead_inset: lead_inset(ctx, state, &th),
     };
 
-    let result = egui::Area::new(egui::Id::new(STATUS_BAR_AREA_ID))
+    let result = egui::Area::new(egui::Id::unique(STATUS_BAR_AREA_ID))
         .fixed_pos(rect.min)
         .order(egui::Order::Foreground)
         .show(ctx, |ui| {
@@ -146,7 +149,7 @@ fn lead_inset(
 
 /// 이번 패스의 상태 표시줄이 첫 칸을 밀었는지 적어 두는 임시 기억.
 fn lead_id() -> egui::Id {
-    egui::Id::new("status_bar_lead_pushed")
+    egui::Id::unique("status_bar_lead_pushed")
 }
 
 /// 하단바 다시 여는 탭을 그린 뒤 부른다. 이번 패스에 탭을 보이게 그렸는지가 상태 표시줄이 첫 칸을 정한 값과
@@ -337,7 +340,7 @@ mod tests {
         crate::i18n::init("en");
         // 포커스 surface가 있어 왼쪽 클러스터에 surface id 칸이 선다.
         let (mut state, session, _sid, _root) = crate::state::tests::explorer_fixture(false);
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let rect = tasty_type_geometry::rect::PhysicalRect {
             x: tasty_type_geometry::length::PhysicalPx(0.0),
             y: tasty_type_geometry::length::PhysicalPx(0.0),
@@ -356,13 +359,14 @@ mod tests {
                 ..Default::default()
             };
             let mut bar = None;
-            let out = ctx.run(raw, |ctx| {
+            let mut out = ctx.run_pass(raw, |ctx| {
                 super::draw_status_bar(ctx, state, &session.read(), rect, 1.0);
                 bar = state.status_bar_rect;
                 drop(
                     crate::adapters::ui::chrome::sidebar::reopen::draw_reopen_tabs(ctx, state, 1.0),
                 );
             });
+            out.textures_delta.clear();
             let bar = bar.expect("status bar drawn");
             let first = out
                 .shapes

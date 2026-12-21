@@ -221,7 +221,7 @@ fn split_panel(
     );
     let resp = ui.interact(
         grip,
-        ui.id().with(("explorer_preview_split", id_suffix)),
+        ui.scope_id().with(("explorer_preview_split", id_suffix)),
         egui::Sense::drag(),
     );
     if resp.hovered() || resp.dragged() {
@@ -341,7 +341,7 @@ fn header(ui: &egui::Ui, theme: &Theme, rect: egui::Rect, (name, facts): (String
         let mut job =
             egui::text::LayoutJob::simple_singleline(text, egui::FontId::proportional(size), color);
         job.wrap = egui::text::TextWrapping::truncate_at_width(inner_w);
-        ui.fonts(|f| f.layout_job(job))
+        ui.fonts_mut(|f| f.layout_job(job))
     };
     let primary = theme.text_primary().to_egui();
     let muted = theme.text_muted().to_egui();
@@ -531,7 +531,7 @@ mod tests {
                     size: [10, 10],
                 },
             ] {
-                let ctx = egui::Context::default();
+                let ctx = tasty_egui_theme::new_context();
                 let mut pane = PreviewPane {
                     body,
                     ..Default::default()
@@ -539,18 +539,24 @@ mod tests {
                 let height = theme.explorer_preview_header_height()
                     + theme.explorer_preview_body_min_height()
                     + LogicalPx(delta);
-                let output = ctx.run(egui::RawInput::default(), |ctx| {
-                    egui::CentralPanel::default()
-                        .frame(egui::Frame::NONE)
-                        .show(ctx, |ui| {
-                            let rect = egui::Rect::from_min_size(
-                                ui.min_rect().min,
-                                egui::vec2(theme.explorer_preview_width().value(), height.value()),
-                            );
-                            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
-                            draw_panel(&mut child, &theme, &mut pane, None, None);
-                        });
+                let mut output = ctx.run_pass(egui::RawInput::default(), |ctx| {
+                    ctx.root_ui(|root_ui| {
+                        egui::CentralPanel::default()
+                            .frame(egui::Frame::NONE)
+                            .show(root_ui, |ui| {
+                                let rect = egui::Rect::from_min_size(
+                                    ui.min_rect().min,
+                                    egui::vec2(
+                                        theme.explorer_preview_width().value(),
+                                        height.value(),
+                                    ),
+                                );
+                                let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+                                draw_panel(&mut child, &theme, &mut pane, None, None);
+                            })
+                    });
                 });
+                output.textures_delta.clear();
                 let separator = output.shapes.iter().any(|s| {
                     matches!(s.shape,
                     egui::Shape::LineSegment { points, .. }
@@ -707,14 +713,17 @@ mod tests {
     /// 넓은 칸에 패널을 한 번 그린다. 그린 글자를 돌려준다.
     fn frame(view: &mut ExplorerView) -> Vec<String> {
         let theme = Theme::with_colors_and_zoom(tasty_themes::mocha_fallback_colors(), false, 1.0);
-        let ctx = egui::Context::default();
-        let output = ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default()
-                .frame(egui::Frame::NONE)
-                .show(ctx, |ui| {
-                    split(ui, &theme, view, "test");
-                });
+        let ctx = tasty_egui_theme::new_context();
+        let mut output = ctx.run_pass(egui::RawInput::default(), |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default()
+                    .frame(egui::Frame::NONE)
+                    .show(root_ui, |ui| {
+                        split(ui, &theme, view, "test");
+                    })
+            });
         });
+        output.textures_delta.clear();
         output
             .shapes
             .into_iter()
@@ -743,13 +752,17 @@ mod tests {
             events,
             ..Default::default()
         };
-        let _output = ctx.run(raw, |ctx| {
-            egui::CentralPanel::default()
-                .frame(egui::Frame::NONE)
-                .show(ctx, |ui| {
-                    split(ui, &theme, view, "test");
-                });
-        });
+        ctx.run_pass(raw, |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default()
+                    .frame(egui::Frame::NONE)
+                    .show(root_ui, |ui| {
+                        split(ui, &theme, view, "test");
+                    })
+            });
+        })
+        .textures_delta
+        .clear();
         view.preview.take_change()
     }
 
@@ -773,7 +786,7 @@ mod tests {
             let mut panel = tasty_model::ExplorerPanel::new(5, PathBuf::from("/w"));
             panel.preview.open = true;
             let view = store.get_or_init(&panel, None);
-            let ctx = egui::Context::default();
+            let ctx = tasty_egui_theme::new_context();
             drag_frame(&ctx, view, vec![]);
             drag_frame(&ctx, view, vec![moved(grip.x)]);
             drag_frame(&ctx, view, vec![button(grip.x, true)]);

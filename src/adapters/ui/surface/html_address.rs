@@ -380,7 +380,7 @@ impl HtmlAddressBands {
         source: &HtmlAddressSource<'_>,
         pass_keys: bool,
     ) -> BandFrame {
-        let id = egui::Id::new(("html_address", sid));
+        let id = egui::Id::unique(("html_address", sid));
         let field_id = html_address_field_id(id);
         self.drawn.insert(sid);
         let band = self.bands.entry(sid).or_default();

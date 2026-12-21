@@ -227,7 +227,7 @@ fn draw_body(ui: &mut egui::Ui, theme: &Theme, body: egui::Rect, d: &Demo, salt:
     let mut area = egui::ScrollArea::vertical()
         .id_salt(("preset_cfg_demo_body", salt))
         .auto_shrink([false; 2])
-        .drag_to_scroll(false);
+        .scroll_source(tasty_egui_theme::NO_DRAG_SCROLL);
     if let Some(y) = d.scroll {
         area = area.vertical_scroll_offset(y.value());
     }

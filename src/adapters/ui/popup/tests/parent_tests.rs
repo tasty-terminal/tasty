@@ -30,7 +30,7 @@ fn open_child(
 }
 
 fn click_far_outside(mgr: &mut PopupManager) {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut raw = egui::RawInput {
         screen_rect: Some(egui::Rect::from_min_size(
             egui::Pos2::ZERO,
@@ -44,9 +44,11 @@ fn click_far_outside(mgr: &mut PopupManager) {
         pressed: true,
         modifiers: egui::Modifiers::NONE,
     });
-    drop(ctx.run(raw, |ctx| {
+    ctx.run_pass(raw, |ctx| {
         mgr.draw(ctx, &mut |_, _| {}, None, &[]);
-    }));
+    })
+    .textures_delta
+    .clear();
 }
 
 /// Given Surface(3) 범위의 부모, When 요청 범위가 Window 인 자식을 그 부모로 열면, Then 자식은 Surface(3) 범위다.

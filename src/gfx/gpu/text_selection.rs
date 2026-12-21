@@ -25,7 +25,10 @@ impl GpuState {
     /// widget. egui-winit then finds its in-process clipboard empty and adds nothing itself.
     pub(super) fn route_paste_key(&mut self, event: &WindowEvent) {
         if self.text_selection.is_some()
-            && is_paste_key(event, self.egui_state.egui_input().modifiers.command)
+            && is_paste_key(
+                event,
+                super::egui_modifiers(&self.egui_ctx, self.egui_state.egui_input()).command,
+            )
             && let Some(text) = self.request_selection_text()
         {
             self.egui_state
@@ -115,7 +118,8 @@ impl GpuState {
     /// is decided here from the pass's input ([`Self::take_pass_input`]) and output.
     pub(super) fn apply_egui_output(&mut self, window: &Window, output: egui::PlatformOutput) {
         let output = self.edit_keys_after_pass(window, output);
-        let output = hold_copied_text(&mut self.egui_copy, output);
+        let mut output = hold_copied_text(&mut self.egui_copy, output);
+        super::ime_field::keep_ime_output(&mut output);
         for output in self.after_cursor_reset(output) {
             self.egui_state.handle_platform_output(window, output);
         }
@@ -331,7 +335,7 @@ impl HeldPastes {
 /// The paste target tag of a plugin popup instance. Its text fields are not host egui widgets, so
 /// the popup gets a tag of its own: a paste asked for one popup never reaches another.
 pub(crate) fn plugin_popup_tag(instance: u64) -> u64 {
-    egui::Id::new(("plugin_popup_paste", instance)).value()
+    egui::Id::unique(("plugin_popup_paste", instance)).value()
 }
 
 /// Input egui turns into a focus change during the frame: a pressed pointer button, and the keys
@@ -471,7 +475,7 @@ pub(crate) fn input_is_lone_cut(events: &[egui::Event]) -> bool {
 /// A text field in `output` changed by losing one contiguous run of characters equal to `text`.
 fn a_field_lost(output: &egui::PlatformOutput, text: &str) -> bool {
     output.events.iter().any(|event| match event {
-        egui::output::OutputEvent::ValueChanged(info) if info.typ == egui::WidgetType::TextEdit => {
+        egui::output::OutputEvent::ValueChanged(info) if info.role == egui::Role::TextInput => {
             matches!(
                 (&info.prev_text_value, &info.current_text_value),
                 (Some(before), Some(after)) if lost_run(before, after, text)
@@ -520,12 +524,6 @@ pub(crate) fn take_copied_text(
         }
         _ => true,
     });
-    // reason: egui 0.31 still fills the deprecated field for older callers; egui-winit reads it too.
-    #[allow(deprecated)]
-    let legacy = std::mem::take(&mut output.copied_text);
-    if !legacy.is_empty() {
-        copied = Some(legacy);
-    }
     (output, copied)
 }
 

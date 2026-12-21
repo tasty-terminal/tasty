@@ -232,15 +232,17 @@ impl MainView {
 
     /// 이번 프레임 배치를 정하고 새 터미널의 기본 grid를 다시 정할 사유를 모아 한 프레임에 한 번만 갱신한다
     /// (`MainViewState::settle_frame_grid`). 사유는 OS 배율 변경(`rescaled` — macOS는 모니터 교체·잠자기 뒤
-    /// ScaleFactorChanged를 놓칠 수 있어 렌더 전에 다시 맞춘다)과 배치 변경이다. 기본 grid는 새 배치의 작업 영역을
+    /// ScaleFactorChanged를 놓칠 수 있어 렌더 전에 다시 맞춘다), 획득 중의 복구 구성이 바꾼 표면 크기(재생성
+    /// 간격 중에 온 크기 변경은 옛 크기의 기본 grid를 냈다), 배치 변경이다. 기본 grid는 새 배치의 작업 영역을
     /// 셀로 나눈 값이다.
     fn resync_default_grid(&mut self, engine: &EngineRead<'_>, rescaled: bool) {
+        let recovered = self.base.gpu.take_recovery_resize();
         let gpu = &self.base.gpu;
-        let resync = self
-            .state
-            .settle_frame_grid(engine.settings, rescaled, |layout| {
-                gpu.grid_size_for_rect(&super::terminal_rect_of(gpu, layout))
-            });
+        let resync =
+            self.state
+                .settle_frame_grid(engine.settings, rescaled || recovered, |layout| {
+                    gpu.grid_size_for_rect(&super::terminal_rect_of(gpu, layout))
+                });
         if resync == Some(true) {
             // 무대를 나온 첫 프레임이다.
             self.base.state.dirty = true;
@@ -391,37 +393,14 @@ impl MainView {
                 }
                 true
             }
-            Err(e @ (wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated)) => {
-                self.base.gpu.reconfigure(self.base.winit.inner_size());
-                self.report_surface_error(&e);
-                false
-            }
-            Err(wgpu::SurfaceError::OutOfMemory) => {
-                self.base.state.repaint.cancel_surface_retry();
-                tracing::error!("GPU out of memory");
-                crate::crash_report::record_error("GPU out of memory");
-                false
-            }
-            Err(e) => {
-                self.report_surface_error(&e);
-                // 멈춘 swapchain은 같은 것으로 다시 획득해도 계속 Timeout이 난다.
-                if self.base.state.repaint.surface_rebuild_due() {
-                    tracing::warn!("surface error persists: {e}; rebuilding the swapchain");
-                    self.base.gpu.reconfigure(self.base.winit.inner_size());
-                }
+            // 표면의 복구 상태가 다음 시도 시각과 기록을 정했다. 이 프레임은 그때 다시 그린다.
+            Err(_) => {
+                self.base.surface_missed();
                 false
             }
         };
         self.copy_egui_text();
         shown
-    }
-
-    fn report_surface_error(&mut self, error: &wgpu::SurfaceError) {
-        if self.base.surface_failed() {
-            let message = format!("surface error: {error}; delayed retry scheduled");
-            tracing::warn!("{message}");
-            crate::crash_report::record_error(&message);
-        }
     }
 
     pub(crate) fn finish_surface_frame(&mut self, engine: &EngineRead<'_>, shown: bool) {

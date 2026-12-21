@@ -1605,25 +1605,28 @@ fn painted_picker(
     };
     let engine = engine_session.borrow_mut();
     let read = engine.read();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     egui_extras::install_image_loaders(&ctx);
-    let out = ctx.run(egui::RawInput::default(), |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| {
-            let mut cx = crate::adapters::ui::popup::PopupCx {
-                id: PICKER_POPUP_ID,
-                instance: crate::adapters::ui::popup::PopupInstanceId::NONE,
-                focused: false,
-                keys: crate::adapters::ui::popup::key_input::keys::PopupKeys::new(
-                    ctx,
-                    false,
-                    crate::adapters::ui::popup::PopupKeyboard::Keys,
-                    &crate::adapters::ui::input::edit_key::EditBindings::default(),
-                ),
-                payload,
-            };
-            let _action = draw_file_handler_picker(ui, &read, &mut cx);
+    let mut out = ctx.run_pass(egui::RawInput::default(), |ctx| {
+        ctx.root_ui(|root_ui| {
+            egui::CentralPanel::default().show(root_ui, |ui| {
+                let mut cx = crate::adapters::ui::popup::PopupCx {
+                    id: PICKER_POPUP_ID,
+                    instance: crate::adapters::ui::popup::PopupInstanceId::NONE,
+                    focused: false,
+                    keys: crate::adapters::ui::popup::key_input::keys::PopupKeys::new(
+                        ctx,
+                        false,
+                        crate::adapters::ui::popup::PopupKeyboard::Keys,
+                        &crate::adapters::ui::input::edit_key::EditBindings::default(),
+                    ),
+                    payload,
+                };
+                let _action = draw_file_handler_picker(ui, &read, &mut cx);
+            })
         });
     });
+    out.textures_delta.clear();
     let mut texts = Vec::new();
     for clipped in &out.shapes {
         if let egui::Shape::Text(text) = &clipped.shape {

@@ -312,14 +312,14 @@ fn paint_truncated(
 ) -> f32 {
     let mut job = egui::text::LayoutJob::simple_singleline(text.to_owned(), font, color);
     job.wrap = egui::text::TextWrapping::truncate_at_width(max_w.max(0.0));
-    let galley = ui.fonts(|f| f.layout_job(job));
+    let galley = ui.fonts_mut(|f| f.layout_job(job));
     let w = galley.rect.width();
     ui.painter().galley(pos, galley, color);
     w
 }
 
 fn text_w(ui: &egui::Ui, text: &str, font: &egui::FontId, color: egui::Color32) -> f32 {
-    ui.fonts(|f| f.layout_no_wrap(text.to_owned(), font.clone(), color))
+    ui.fonts_mut(|f| f.layout_no_wrap(text.to_owned(), font.clone(), color))
         .rect
         .width()
 }
@@ -389,7 +389,7 @@ fn header_band(ui: &mut egui::Ui, props: &FileHandlerPickerProps<'_>) {
     let line_top = title_rect.bottom() + FH_GAP_SM.value();
     let mut path_left = title_rect.left();
     if let Some(mark) = &props.remote {
-        let line_h = ui.fonts(|f| f.row_height(&path_font));
+        let line_h = ui.fonts_mut(|f| f.row_height(&path_font));
         let mark_w = tasty_ui_widgets::paint_fh_remote_mark(
             ui,
             th,
@@ -513,8 +513,8 @@ fn handler_row(
     };
     let id_font = egui::FontId::monospace(th.font_size_caption.value());
     let meta_font = egui::FontId::proportional(th.font_size_caption.value());
-    let name_h = ui.fonts(|f| f.row_height(&name_font));
-    let id_h = ui.fonts(|f| f.row_height(&id_font));
+    let name_h = ui.fonts_mut(|f| f.row_height(&name_font));
+    let id_h = ui.fonts_mut(|f| f.row_height(&id_font));
     let h = th.spacing_sm.value() * 2.0 + name_h + id_h;
     let (rect, resp) =
         ui.allocate_exact_size(egui::vec2(ui.available_width(), h), egui::Sense::click());
@@ -714,7 +714,7 @@ fn handler_list(
     egui::ScrollArea::vertical()
         .id_salt("file_handler_picker_list")
         .max_height(FH_LIST_MAX_HEIGHT.value())
-        .drag_to_scroll(false)
+        .scroll_source(tasty_egui_theme::NO_DRAG_SCROLL)
         .show(ui, |ui| {
             egui::Frame::new()
                 .inner_margin(egui::Margin::same(FH_LIST_PAD.value() as i8))
@@ -1154,16 +1154,20 @@ mod tests {
 
     /// 앱 글꼴을 깐 egui Context 에서 앱 `target_budget` 을 원격 표지와 함께 부른다(두 pass, 뒤 pass 값).
     fn app_budget(th: &Theme, mark: &tasty_ui_widgets::RemoteMark<'_>) -> usize {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         crate::gfx::gpu::GpuState::setup_egui_fonts(&ctx);
         let mut out = 0;
         for _ in 0..2 {
             // 출력은 그리지 않고 잰 값만 쓴다.
-            let _ = ctx.run(egui::RawInput::default(), |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
-                    out = target_budget(ui, th, Some(mark));
+            ctx.run_pass(egui::RawInput::default(), |ctx| {
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| {
+                        out = target_budget(ui, th, Some(mark));
+                    })
                 });
-            });
+            })
+            .textures_delta
+            .clear();
         }
         out
     }
@@ -1259,20 +1263,24 @@ mod tests {
             empty_label: "Remote",
             reconnecting: Some(&word),
         };
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         crate::gfx::gpu::GpuState::setup_egui_fonts(&ctx);
         let mut measured = (0, LogicalPx(0.0), LogicalPx(0.0));
         for _ in 0..2 {
             // 출력은 그리지 않고 잰 값만 쓴다.
-            let _ = ctx.run(egui::RawInput::default(), |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
-                    measured = (
-                        target_budget(ui, &th, Some(&mark)),
-                        tasty_ui_widgets::fh_remote_mark_width(ui, &th, &mark),
-                        tasty_ui_widgets::fh_remote_word_width(ui, &th, &word),
-                    );
+            ctx.run_pass(egui::RawInput::default(), |ctx| {
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| {
+                        measured = (
+                            target_budget(ui, &th, Some(&mark)),
+                            tasty_ui_widgets::fh_remote_mark_width(ui, &th, &mark),
+                            tasty_ui_widgets::fh_remote_word_width(ui, &th, &word),
+                        );
+                    })
                 });
-            });
+            })
+            .textures_delta
+            .clear();
         }
         let (budget, mark_w, word_w) = measured;
         // 잰 표지 옆에는 한 글자도 들어가지 않아 추정 갈래로 간다.
@@ -1299,7 +1307,7 @@ mod tests {
     #[test]
     fn the_group_label_is_tracked_and_its_count_is_not() {
         let th = test_theme();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let head = GroupHead {
             label: "Suggested",
             count: 3,
@@ -1308,9 +1316,12 @@ mod tests {
         };
         let mut tracked = Vec::new();
         for _ in 0..2 {
-            let out = ctx.run(egui::RawInput::default(), |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| group_head(ui, &th, &head));
+            let mut out = ctx.run_pass(egui::RawInput::default(), |ctx| {
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| group_head(ui, &th, &head))
+                });
             });
+            out.textures_delta.clear();
             tracked = out
                 .shapes
                 .iter()
@@ -1334,26 +1345,30 @@ mod tests {
     #[test]
     fn the_budget_is_sixty_five_on_the_font_stack_the_app_installs() {
         let th = test_theme();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         crate::gfx::gpu::GpuState::setup_egui_fonts(&ctx);
         // 출력은 그리지 않으며 클로저 안의 단언만 사용한다.
-        let _ = ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                let font = egui::FontId::monospace(th.font_size_caption.value());
-                let one = text_w(ui, "0", &font, egui::Color32::PLACEHOLDER);
-                let two = text_w(ui, "00", &font, egui::Color32::PLACEHOLDER);
-                assert_eq!(
-                    target_budget(ui, &th, None),
-                    tasty_ui_widgets::tokens::FH_TARGET_ELIDE_FALLBACK
-                );
-                assert_eq!(
-                    fh_model::target_budget_chars(LogicalPx(one)),
-                    70,
-                    "단일 글리프 폭으로 계산한 대조값은 70이어야 한다"
-                );
-                assert_eq!(LogicalPx(two - one), FH_TARGET_MONO_ADVANCE);
+        ctx.run_pass(egui::RawInput::default(), |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    let font = egui::FontId::monospace(th.font_size_caption.value());
+                    let one = text_w(ui, "0", &font, egui::Color32::PLACEHOLDER);
+                    let two = text_w(ui, "00", &font, egui::Color32::PLACEHOLDER);
+                    assert_eq!(
+                        target_budget(ui, &th, None),
+                        tasty_ui_widgets::tokens::FH_TARGET_ELIDE_FALLBACK
+                    );
+                    assert_eq!(
+                        fh_model::target_budget_chars(LogicalPx(one)),
+                        70,
+                        "단일 글리프 폭으로 계산한 대조값은 70이어야 한다"
+                    );
+                    assert_eq!(LogicalPx(two - one), FH_TARGET_MONO_ADVANCE);
+                })
             });
-        });
+        })
+        .textures_delta
+        .clear();
     }
 
     fn entry(id: &str, name: Option<&str>, kind: &str, plugin: bool) -> FileHandlerPickerEntryView {
@@ -1454,11 +1469,15 @@ mod tests {
 
         fn run(&self, ctx: &egui::Context, raw: egui::RawInput) -> FileHandlerPickerAction {
             let mut out = FileHandlerPickerAction::None;
-            drop(ctx.run(raw, |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
-                    out = draw_file_handler_picker_view(ui, &self.props());
+            ctx.run_pass(raw, |ctx| {
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| {
+                        out = draw_file_handler_picker_view(ui, &self.props());
+                    })
                 });
-            }));
+            })
+            .textures_delta
+            .clear();
             out
         }
 
@@ -1478,7 +1497,7 @@ mod tests {
         ) -> Option<FileHandlerPickerAction> {
             let mut y = y0;
             while y < y1 {
-                let ctx = egui::Context::default();
+                let ctx = tasty_egui_theme::new_context();
                 // 레이아웃을 한 번 확정한 뒤 눌러야 hit-test 가 그 프레임의 rect 를 본다.
                 drop(self.run(&ctx, egui::RawInput::default()));
                 let a = self.click_at(&ctx, egui::pos2(x, y));
@@ -1642,7 +1661,7 @@ mod tests {
     #[test]
     fn the_view_does_not_read_escape() {
         let c = Case::new();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         assert_eq!(
             c.run(&ctx, key(egui::Key::Escape)),
             FileHandlerPickerAction::None
@@ -1652,7 +1671,7 @@ mod tests {
     #[test]
     fn an_idle_frame_asks_for_nothing() {
         let c = Case::new();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         assert_eq!(
             c.run(&ctx, egui::RawInput::default()),
             FileHandlerPickerAction::None
@@ -1692,7 +1711,7 @@ mod tests {
                 })
                 .collect();
             c.default_id = c.candidates.first().map(|e| e.id.clone());
-            let ctx = egui::Context::default();
+            let ctx = tasty_egui_theme::new_context();
             assert_eq!(
                 c.run(&ctx, egui::RawInput::default()),
                 FileHandlerPickerAction::None
@@ -1779,7 +1798,7 @@ mod tests {
         let mut y = 0.0;
         let row_y = loop {
             assert!(y < size.y, "첫 후보 행을 찾지 못했다");
-            let ctx = egui::Context::default();
+            let ctx = tasty_egui_theme::new_context();
             drop(c.run(&ctx, egui::RawInput::default()));
             if c.click_at(&ctx, egui::pos2(x, y)) == want {
                 break y;
@@ -1787,7 +1806,7 @@ mod tests {
             y += 2.0;
         };
 
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         drop(c.run(&ctx, egui::RawInput::default()));
         assert_eq!(c.click_at(&ctx, egui::pos2(x, row_y)), want);
         assert_eq!(
@@ -1844,30 +1863,33 @@ mod tests {
             opened_picker(&mut state).expect("the link menu opens a picker"),
         ));
         let th = test_theme();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         crate::gfx::gpu::GpuState::setup_egui_fonts(&ctx);
         let mut expected_path = String::new();
-        let out = ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                expected_path = fh_model::elide_target_front(url, target_budget(ui, &th, None));
-                let mut cx = crate::adapters::ui::popup::PopupCx {
-                    id: PICKER_POPUP_ID,
-                    instance: crate::adapters::ui::popup::PopupInstanceId::NONE,
-                    focused: false,
-                    keys: crate::adapters::ui::popup::key_input::keys::PopupKeys::new(
-                        ctx,
-                        false,
-                        crate::adapters::ui::popup::PopupKeyboard::Keys,
-                        &crate::adapters::ui::input::edit_key::EditBindings::default(),
-                    ),
-                    payload: &mut payload,
-                };
-                assert!(matches!(
-                    draw_file_handler_picker(ui, &read, &mut cx),
-                    PopupAction::None
-                ));
+        let mut out = ctx.run_pass(egui::RawInput::default(), |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    expected_path = fh_model::elide_target_front(url, target_budget(ui, &th, None));
+                    let mut cx = crate::adapters::ui::popup::PopupCx {
+                        id: PICKER_POPUP_ID,
+                        instance: crate::adapters::ui::popup::PopupInstanceId::NONE,
+                        focused: false,
+                        keys: crate::adapters::ui::popup::key_input::keys::PopupKeys::new(
+                            ctx,
+                            false,
+                            crate::adapters::ui::popup::PopupKeyboard::Keys,
+                            &crate::adapters::ui::input::edit_key::EditBindings::default(),
+                        ),
+                        payload: &mut payload,
+                    };
+                    assert!(matches!(
+                        draw_file_handler_picker(ui, &read, &mut cx),
+                        PopupAction::None
+                    ));
+                })
             });
         });
+        out.textures_delta.clear();
         let texts = painted_texts(&out.shapes);
 
         assert!(
@@ -1925,34 +1947,40 @@ mod tests {
             }],
             ..Default::default()
         };
-        drop(egui::Context::default().run(raw, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                for (i, done) in closed.iter_mut().enumerate() {
-                    let mut payload = crate::adapters::ui::popup::PopupPayload::HandlerPicker(
-                        Box::new(picker.clone()),
-                    );
-                    let mut cx = crate::adapters::ui::popup::PopupCx {
-                        id: PICKER_POPUP_ID,
-                        instance: crate::adapters::ui::popup::PopupInstanceId::NONE,
-                        focused: focused[i],
-                        keys: crate::adapters::ui::popup::key_input::keys::PopupKeys::new(
-                            ctx,
-                            focused[i],
-                            crate::adapters::ui::popup::PopupKeyboard::Keys,
-                            &crate::adapters::ui::input::edit_key::EditBindings::default(),
-                        ),
-                        payload: &mut payload,
-                    };
-                    *done = match draw_file_handler_picker(ui, &read, &mut cx) {
-                        PopupAction::None => "none",
-                        PopupAction::CloseBy(
-                            crate::adapters::ui::popup::PopupCloseReason::Escape,
-                        ) => "escape",
-                        _ => "closed",
-                    };
-                }
-            });
-        }));
+        tasty_egui_theme::new_context()
+            .run_pass(raw, |ctx| {
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| {
+                        for (i, done) in closed.iter_mut().enumerate() {
+                            let mut payload =
+                                crate::adapters::ui::popup::PopupPayload::HandlerPicker(Box::new(
+                                    picker.clone(),
+                                ));
+                            let mut cx = crate::adapters::ui::popup::PopupCx {
+                                id: PICKER_POPUP_ID,
+                                instance: crate::adapters::ui::popup::PopupInstanceId::NONE,
+                                focused: focused[i],
+                                keys: crate::adapters::ui::popup::key_input::keys::PopupKeys::new(
+                                    ctx,
+                                    focused[i],
+                                    crate::adapters::ui::popup::PopupKeyboard::Keys,
+                                    &crate::adapters::ui::input::edit_key::EditBindings::default(),
+                                ),
+                                payload: &mut payload,
+                            };
+                            *done = match draw_file_handler_picker(ui, &read, &mut cx) {
+                                PopupAction::None => "none",
+                                PopupAction::CloseBy(
+                                    crate::adapters::ui::popup::PopupCloseReason::Escape,
+                                ) => "escape",
+                                _ => "closed",
+                            };
+                        }
+                    })
+                });
+            })
+            .textures_delta
+            .clear();
         closed
     }
 

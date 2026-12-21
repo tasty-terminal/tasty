@@ -285,7 +285,7 @@ fn draw_band(
         return;
     }
     let Some(rect) = super::super::chrome::bay::bay_rect(
-        ctx.screen_rect(),
+        ctx.viewport_rect(),
         &state.bay_layout,
         side,
         super::super::titlebar::top_inset(scale_factor),
@@ -390,7 +390,7 @@ fn show_band_bay<R>(
     add_contents: impl FnOnce(&mut egui::Ui) -> R,
 ) -> R {
     super::super::chrome::sidebar::full::reserve_bay_space(ctx, side, rect);
-    let id = egui::Id::new(("tasty_bar", bar_name(side)));
+    let id = egui::Id::unique(("tasty_bar", bar_name(side)));
     let mut root = egui::Ui::new(
         ctx.clone(),
         id,

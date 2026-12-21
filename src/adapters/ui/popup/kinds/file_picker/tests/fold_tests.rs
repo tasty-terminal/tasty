@@ -45,9 +45,11 @@ fn frame(
         ..Default::default()
     };
     state.popups.begin_key_pass(false);
-    drop(ctx.run(raw, |ctx| {
+    ctx.run_pass(raw, |ctx| {
         crate::adapters::ui::draw_popups(ctx, state, engine, &[], term, 1.0);
-    }));
+    })
+    .textures_delta
+    .clear();
     state.close_input_pass(ctx);
 }
 
@@ -65,7 +67,7 @@ fn escape_on_an_expanded_file_picker_folds_it_and_keeps_the_request() {
         p.size_user_overridden = true;
         p.set_needed_size(egui::vec2(800.0, 1600.0));
     }
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     frame(&ctx, &mut state, &read, Vec::new());
     assert!(
         state.popups.instance(iid).is_some_and(|p| p.collapsed()),
@@ -147,7 +149,7 @@ fn escape_on_the_picker_closes_it_by_its_declaration() {
     let engine = session.borrow_mut();
     let read = engine.read();
     let iid = open_picker(&mut state, &read);
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     frame(&ctx, &mut state, &read, Vec::new());
     frame(&ctx, &mut state, &read, Vec::new());
     assert!(

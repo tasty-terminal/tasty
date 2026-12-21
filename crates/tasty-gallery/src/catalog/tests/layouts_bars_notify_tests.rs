@@ -130,7 +130,7 @@ fn the_popup_shadow_is_the_popover_one_cut_at_the_window() {
     let th = theme(1.0);
     let popover = th.shadow_popover().to_egui();
     let modal = th.shadow_modal().to_egui();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut rects = None;
     let mut shapes = Vec::new();
     for _ in 0..2 {
@@ -141,11 +141,14 @@ fn the_popup_shadow_is_the_popover_one_cut_at_the_window() {
             )),
             ..Default::default()
         };
-        let out = ctx.run(raw, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                rects = Some(notif_window(ui, &th, &stage(Mode::Top)));
+        let mut out = ctx.run_pass(raw, |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    rects = Some(notif_window(ui, &th, &stage(Mode::Top)));
+                })
             });
         });
+        out.textures_delta.clear();
         shapes = out.shapes;
     }
     let rects = rects.expect("drawn");

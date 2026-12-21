@@ -135,7 +135,7 @@ fn the_create_in_folder_field_starts_after_the_indent_at_the_name_cell_start() {
 #[test]
 fn a_focused_first_row_field_shows_its_whole_ring_over_the_header() {
     let theme = tasty_themes::mocha_fallback();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     egui_extras::install_image_loaders(&ctx);
     let mut edit = ExplorerNameEdit::new(t("explorer.new.folder_default").into(), 0..3);
     let mut shapes = Vec::new();
@@ -147,16 +147,19 @@ fn a_focused_first_row_field_shows_its_whole_ring_over_the_header() {
             )),
             ..Default::default()
         };
-        let out = ctx.run(raw, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                ui.allocate_ui(egui::vec2(CELL_W.value(), 400.0), |ui| {
-                    framed(ui, &theme, |ui| {
-                        ui.set_width(CELL_W.value());
-                        detail_with_editor(ui, &theme, &mut edit, None);
+        let mut out = ctx.run_pass(raw, |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    ui.allocate_ui(egui::vec2(CELL_W.value(), 400.0), |ui| {
+                        framed(ui, &theme, |ui| {
+                            ui.set_width(CELL_W.value());
+                            detail_with_editor(ui, &theme, &mut edit, None);
+                        });
                     });
-                });
+                })
             });
         });
+        out.textures_delta.clear();
         shapes = out.shapes;
     }
     let bw = theme.border_width.value();

@@ -266,7 +266,7 @@ fn paint_trigger(
         egui::Color32::PLACEHOLDER,
     );
     job.wrap = egui::text::TextWrapping::truncate_at_width(text_max_width.value());
-    let galley = ui.fonts(|f| f.layout_job(job));
+    let galley = ui.fonts_mut(|f| f.layout_job(job));
     let pos = egui::pos2(
         rect.left() + pad_x.value(),
         rect.center().y - galley.rect.height() * 0.5,
@@ -339,15 +339,17 @@ fn search_field(
             );
             let te = egui::TextEdit::singleline(*buf)
                 .id(*id)
-                .frame(false)
-                .desired_width(text_rect.width())
                 .font(font)
                 .text_color(theme.select_search_field_fg().to_egui())
                 .hint_text(
                     egui::RichText::new(placeholder)
                         .color(theme.select_search_placeholder().to_egui()),
                 );
-            let r = slot.add(te);
+            let r = slot.add(
+                tasty_egui_theme::TextField::new(te)
+                    .frameless()
+                    .desired_width(text_rect.width()),
+            );
             if focus_now {
                 r.request_focus();
             }
@@ -365,7 +367,7 @@ fn search_field(
                 egui::Color32::PLACEHOLDER,
             );
             job.wrap = egui::text::TextWrapping::truncate_at_width(text_rect.width().max(0.0));
-            let g = ui.fonts(|f| f.layout_job(job));
+            let g = ui.fonts_mut(|f| f.layout_job(job));
             let pos = egui::pos2(
                 text_rect.left(),
                 text_rect.center().y - g.rect.height() * 0.5,
@@ -424,7 +426,7 @@ fn status_row(ui: &mut egui::Ui, theme: &Theme, label: &str, loading: bool) {
         egui::Color32::PLACEHOLDER,
     );
     job.wrap = egui::text::TextWrapping::truncate_at_width(text_w.value());
-    let g = ui.fonts(|f| f.layout_job(job));
+    let g = ui.fonts_mut(|f| f.layout_job(job));
     let pos = egui::pos2(
         rect.left() + lead.value(),
         rect.center().y - g.rect.height() * 0.5,
@@ -468,7 +470,7 @@ fn content_width(
     let font = egui::FontId::proportional(theme.select_font_size().value());
     let text_w = |s: &str| {
         LogicalPx(
-            ctx.fonts(|f| {
+            ctx.fonts_mut(|f| {
                 f.layout_no_wrap(s.to_owned(), font.clone(), egui::Color32::PLACEHOLDER)
                     .rect
                     .width()
@@ -598,7 +600,7 @@ fn menu_body(
         .max_height(list_max.value())
         .min_scrolled_height(list_h.value())
         .auto_shrink([false, true])
-        .drag_to_scroll(false)
+        .scroll_source(tasty_egui_theme::NO_DRAG_SCROLL)
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
             for i in pinned_len..rows.len() {
@@ -721,10 +723,10 @@ impl<'a> SearchableSelect<'a> {
         // 상태만 보고 독립 Area 로 그려지므로 닫지 않으면 비활성인 동안에도 옵션을 고를 수 있다.
         // 다른 위젯의 팝업은 건드리지 않는다.
         let enabled = self.enabled && ui.is_enabled();
-        if !enabled && ui.memory(|m| m.is_popup_open(popup_id)) {
-            ui.memory_mut(|m| m.close_popup());
+        if !enabled && egui::Popup::is_id_open(ui.ctx(), popup_id) {
+            egui::Popup::close_all(ui.ctx());
         }
-        let mut open = enabled && ui.memory(|m| m.is_popup_open(popup_id));
+        let mut open = enabled && egui::Popup::is_id_open(ui.ctx(), popup_id);
         if !open {
             // 바깥 클릭·다른 팝업 열기처럼 위젯 밖에서 닫혀도 다음에 열 때 검색어가 비어 있다.
             ui.data_mut(|d| d.remove::<OpenState>(sid));
@@ -757,7 +759,7 @@ impl<'a> SearchableSelect<'a> {
             }
             // 활성 행 없이 누른 Enter는 아무것도 하지 않고 목록을 연 채로 둔다.
             if nav.escape || nav.tab || committed {
-                ui.memory_mut(|m| m.close_popup());
+                egui::Popup::close_all(ui.ctx());
                 open = false;
                 // Tab은 egui의 포커스 이동에 맡긴다.
                 refocus_trigger = !nav.tab;
@@ -773,8 +775,8 @@ impl<'a> SearchableSelect<'a> {
             && resp.has_focus()
             && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown));
         if (enabled && resp.clicked()) || open_by_key {
-            ui.memory_mut(|m| m.toggle_popup(popup_id));
-            open = ui.memory(|m| m.is_popup_open(popup_id));
+            egui::Popup::toggle_id(ui.ctx(), popup_id);
+            open = egui::Popup::is_id_open(ui.ctx(), popup_id);
             st = OpenState::default();
             if open {
                 let rows = visible_rows(self.pinned, self.options, "");
@@ -832,7 +834,7 @@ impl<'a> SearchableSelect<'a> {
         let mut picked = None;
         let OpenState { query, active, .. } = &mut st;
         tasty_egui_theme::with_popover_frame_ring(&mut parent, theme, menu_margin(theme), |ui| {
-            egui::popup_below_widget(
+            tasty_egui_theme::popup_below_widget(
                 ui,
                 popup_id,
                 &anchor,
@@ -858,7 +860,7 @@ impl<'a> SearchableSelect<'a> {
         if let Some(v) = picked {
             changed |= value.as_deref() != Some(v.as_str());
             *value = Some(v);
-            ui.memory_mut(|m| m.close_popup());
+            egui::Popup::close_all(ui.ctx());
             resp.request_focus();
             open = false;
         }
@@ -873,7 +875,7 @@ impl<'a> SearchableSelect<'a> {
         SearchableSelectResponse {
             response: resp,
             changed,
-            open: ui.memory(|m| m.is_popup_open(popup_id)),
+            open: egui::Popup::is_id_open(ui.ctx(), popup_id),
         }
     }
 

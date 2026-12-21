@@ -33,7 +33,7 @@ fn build_demo(
 
 /// 직전에 편집 모드로 그렸는지 프리셋별로 기록한다. 캐시를 다시 읽어도 이 기록은 유지한다.
 pub(super) fn drew_editing_id(key: &str) -> egui::Id {
-    egui::Id::new("preset_demo_drew_editing").with(key)
+    egui::Id::unique("preset_demo_drew_editing").with(key)
 }
 
 /// 그 preset 을 직전에 편집 모드로 그렸는가. 기록이 없으면 보기로 본다.
@@ -53,12 +53,12 @@ pub(super) fn preset_key(kind: PresetKind, name: &str) -> String {
 
 /// 프리셋별 캐시 ID. 설정 화면과 미리보기가 공유하되 다른 프리셋과는 구분한다.
 pub(super) fn demo_cache_id(key: &str) -> egui::Id {
-    egui::Id::new("preset_demo_layout_cache").with(key)
+    egui::Id::unique("preset_demo_layout_cache").with(key)
 }
 
 /// 사용 중인 캐시 목록의 ID.
 fn demo_slots_id() -> egui::Id {
-    egui::Id::new("preset_demo_layout_slots")
+    egui::Id::unique("preset_demo_layout_slots")
 }
 
 /// 현재·직전 pass에서 사용한 캐시 목록.

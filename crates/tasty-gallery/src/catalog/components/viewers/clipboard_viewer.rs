@@ -581,7 +581,7 @@ fn other_body_row(ui: &mut egui::Ui, theme: &Theme) {
         }
 
         let name_w = ui
-            .fonts(|f| {
+            .fonts_mut(|f| {
                 f.layout_no_wrap(
                     sample.name.to_owned(),
                     name_font.clone(),

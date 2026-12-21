@@ -50,12 +50,12 @@ fn host_galley(
         break_anywhere: true,
         overflow_character: Some('…'),
     };
-    ctx.fonts(|f| f.layout_job(job))
+    ctx.fonts_mut(|f| f.layout_job(job))
 }
 
 /// font-label caption 한 줄. 줄이지 않는다.
 fn label_galley(ctx: &egui::Context, th: &Theme, text: &str) -> Arc<egui::Galley> {
-    ctx.fonts(|f| {
+    ctx.fonts_mut(|f| {
         f.layout_no_wrap(
             text.to_owned(),
             crate::label_font(th.font_size_caption.value()),
@@ -227,7 +227,7 @@ struct TipContent {
 
 impl LinkRemoteTip<'_> {
     fn word_galley(&self, ctx: &egui::Context, th: &Theme) -> Arc<egui::Galley> {
-        ctx.fonts(|f| {
+        ctx.fonts_mut(|f| {
             f.layout_no_wrap(
                 self.word.to_owned(),
                 egui::FontId::proportional(th.font_size_caption.value()),
@@ -376,10 +376,10 @@ impl LinkRemoteTip<'_> {
     pub fn show(&self, ctx: &egui::Context, th: &Theme, anchor: egui::Rect, bounds: egui::Rect) {
         let size = self.bubble_size(ctx, th);
         let rect = link_tip_rect(anchor, size, th.tooltip_offset(), bounds);
-        let window = ctx.screen_rect();
+        let window = ctx.viewport_rect();
         let origin = rect.min.min(window.max - size).max(window.min);
         let rect = egui::Rect::from_min_size(origin, size);
-        egui::Area::new(egui::Id::new("tasty_link_remote_tip"))
+        egui::Area::new(egui::Id::unique("tasty_link_remote_tip"))
             .order(egui::Order::Tooltip)
             .fixed_pos(rect.min)
             .interactable(false)
@@ -486,7 +486,7 @@ mod tests {
 
     /// 앱 글꼴(D2Coding mono)을 깐 한 프레임 안에서 `f` 를 부른다. 폭 계산에 글꼴이 필요하다.
     fn in_frame<R>(f: impl FnOnce(&egui::Ui) -> R) -> R {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut fonts = egui::FontDefinitions::default();
         fonts.font_data.insert(
             "d2coding".to_owned(),
@@ -503,13 +503,17 @@ mod tests {
         let mut f = Some(f);
         let mut out = None;
         // 그린 도형은 보지 않고 프레임 안에서 잰 값만 쓴다.
-        let _output = ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                if let Some(f) = f.take() {
-                    out = Some(f(ui));
-                }
+        ctx.run_pass(egui::RawInput::default(), |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    if let Some(f) = f.take() {
+                        out = Some(f(ui));
+                    }
+                })
             });
-        });
+        })
+        .textures_delta
+        .clear();
         out.expect("frame ran")
     }
 
@@ -582,13 +586,16 @@ mod tests {
     /// 그린 표지의 글리프 tint 와 글자 색들.
     fn painted_inks(mark: RemoteMark<'_>) -> (Vec<egui::Color32>, Vec<egui::Color32>) {
         let th = theme();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         egui_extras::install_image_loaders(&ctx);
-        let out = ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                paint_fh_remote_mark(ui, &th, egui::pos2(20.0, 20.0), &mark);
+        let mut out = ctx.run_pass(egui::RawInput::default(), |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    paint_fh_remote_mark(ui, &th, egui::pos2(20.0, 20.0), &mark);
+                })
             });
         });
+        out.textures_delta.clear();
         let mut glyphs = Vec::new();
         let mut texts = Vec::new();
         for clipped in out.shapes {
@@ -628,7 +635,7 @@ mod tests {
     /// 링크 툴팁을 버블 크기대로 한 프레임 그리고 (버블 폭, 칠한 글자와 글꼴 가족, 칠한 글리프 수)를 돌려준다.
     fn painted_tip(host: &str) -> (f32, Vec<(String, egui::FontFamily)>, usize) {
         let th = theme();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         egui_extras::install_image_loaders(&ctx);
         let tip = LinkRemoteTip {
             word: "Remote",
@@ -636,14 +643,17 @@ mod tests {
             reconnecting: None,
         };
         let mut width = 0.0;
-        let out = ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                let size = tip.bubble_size(ctx, &th);
-                width = size.x;
-                let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
-                tip.paint(ui, &th, rect);
+        let mut out = ctx.run_pass(egui::RawInput::default(), |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    let size = tip.bubble_size(ctx, &th);
+                    width = size.x;
+                    let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+                    tip.paint(ui, &th, rect);
+                })
             });
         });
+        out.textures_delta.clear();
         let mut texts = Vec::new();
         let mut glyphs = 0;
         for clipped in out.shapes {
@@ -672,7 +682,7 @@ mod tests {
         );
         assert_eq!(glyphs, 1);
         let word_w = in_frame(|ui| {
-            ui.fonts(|f| {
+            ui.fonts_mut(|f| {
                 f.layout_no_wrap(
                     "Remote".to_owned(),
                     egui::FontId::proportional(th.font_size_caption.value()),

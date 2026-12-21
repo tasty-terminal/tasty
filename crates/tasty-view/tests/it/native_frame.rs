@@ -101,9 +101,11 @@ impl WindowLayers for Canvas {
             .map_async(wgpu::MapMode::Read, move |result| {
                 sent.send(result).unwrap()
             });
-        self.device.poll(wgpu::Maintain::Wait);
+        self.device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .unwrap();
         done.recv().unwrap().unwrap();
-        self.pixels = buffer.slice(..).get_mapped_range().to_vec();
+        self.pixels = buffer.slice(..).get_mapped_range().unwrap().to_vec();
     }
 }
 
@@ -116,10 +118,7 @@ fn main_window_composes_detached_terminal_and_egui_pixels() {
             .request_adapter(&Default::default())
             .await
             .expect("GPU adapter");
-        adapter
-            .request_device(&Default::default(), None)
-            .await
-            .unwrap()
+        adapter.request_device(&Default::default()).await.unwrap()
     });
     let config = wgpu::SurfaceConfiguration {
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
@@ -130,6 +129,7 @@ fn main_window_composes_detached_terminal_and_egui_pixels() {
         desired_maximum_frame_latency: 2,
         alpha_mode: wgpu::CompositeAlphaMode::Opaque,
         view_formats: vec![],
+        color_space: Default::default(),
     };
     let cells = CellRenderer::new(
         &device,
@@ -138,7 +138,14 @@ fn main_window_composes_detached_terminal_and_egui_pixels() {
         tasty_font::FontConfig::new(14., "monospace"),
         ViewportSize::of_surface(&config),
     );
-    let ui = egui_wgpu::Renderer::new(&device, FORMAT, None, 1, false);
+    let ui = egui_wgpu::Renderer::new(
+        &device,
+        FORMAT,
+        egui_wgpu::RendererOptions {
+            dithering: false,
+            ..Default::default()
+        },
+    );
     let mut canvas = Canvas {
         device,
         queue,
@@ -168,7 +175,7 @@ fn main_window_composes_detached_terminal_and_egui_pixels() {
         },
     };
     let ctx = egui::Context::default();
-    let output = ctx.run(
+    let mut output = ctx.run_pass(
         egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
@@ -238,4 +245,5 @@ fn main_window_composes_detached_terminal_and_egui_pixels() {
                 .any(|p| p[2] > 220 && p[0] < 30 && p[1] < 30)
         );
     }
+    output.textures_delta.clear();
 }

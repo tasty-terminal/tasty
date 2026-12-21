@@ -7,21 +7,24 @@ use tasty_ui_widgets::file_drop_overlay;
 const LABEL: &str = "Drop to open";
 
 fn shapes(theme: &tasty_type_appearance::theme::Theme, area: Rect) -> Vec<Shape> {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut out = Vec::new();
     // 첫 프레임은 폰트 준비 전이라 두 번 돌린다.
     for _ in 0..2 {
-        let full = ctx.run(
+        let mut full = ctx.run_pass(
             RawInput {
                 screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(800.0, 600.0))),
                 ..Default::default()
             },
             |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
-                    file_drop_overlay(ui, theme, area, LABEL);
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| {
+                        file_drop_overlay(ui, theme, area, LABEL);
+                    })
                 });
             },
         );
+        full.textures_delta.clear();
         out = full.shapes.into_iter().map(|c| c.shape).collect();
     }
     out

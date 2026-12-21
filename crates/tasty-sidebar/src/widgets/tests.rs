@@ -20,7 +20,7 @@ fn theme(zoom: f32) -> Theme {
 }
 
 fn context(theme: &Theme) -> egui::Context {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     tasty_egui_theme::apply_theme_to_egui(theme, &ctx);
     ctx
 }
@@ -162,15 +162,18 @@ fn frame(
     };
     let mut actions = Vec::new();
     let mut resize_priority_hovered = false;
-    let output = ctx.run(input, |ctx| {
-        egui::CentralPanel::default()
-            .frame(egui::Frame::NONE)
-            .show(ctx, |ui| {
-                let result = draw_full_sidebar_view(ui, props, tasty_bay_layout::BaySide::Left);
-                actions = result.actions;
-                resize_priority_hovered = result.resize_priority_hovered;
-            });
+    let mut output = ctx.run_pass(input, |ctx| {
+        ctx.root_ui(|root_ui| {
+            egui::CentralPanel::default()
+                .frame(egui::Frame::NONE)
+                .show(root_ui, |ui| {
+                    let result = draw_full_sidebar_view(ui, props, tasty_bay_layout::BaySide::Left);
+                    actions = result.actions;
+                    resize_priority_hovered = result.resize_priority_hovered;
+                })
+        });
     });
+    output.textures_delta.clear();
     Drawn {
         actions,
         resize_priority_hovered,
@@ -215,6 +218,8 @@ fn wheel(ctx: &egui::Context, props: &SidebarFullProps<'_>, height: f32, pos: eg
             unit: egui::MouseWheelUnit::Point,
             delta: egui::vec2(0.0, dy),
             modifiers: egui::Modifiers::NONE,
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
         }],
     ));
     // 스크롤 보간이 끝날 때까지 그린다.
@@ -280,36 +285,40 @@ fn declared_and_used(
 ) -> (f32, f32) {
     let mut measured = (f32::NAN, f32::NAN);
     for _ in 0..2 {
-        drop(ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default()
-                .frame(egui::Frame::NONE)
-                .show(ctx, |ui| {
-                    let StackLength::Fixed(declared) =
-                        kind.length(ui, props, &SidebarWidgetSpec::of(kind))
-                    else {
-                        panic!("{kind:?} has no fixed length");
-                    };
-                    let slot = egui::Rect::from_min_size(
-                        ui.max_rect().min,
-                        egui::vec2(WIDTH, declared.value()),
-                    );
-                    let mut child = ui.new_child(
-                        egui::UiBuilder::new()
-                            .id_salt(kind.id())
-                            .max_rect(slot)
-                            .layout(egui::Layout::top_down(egui::Align::Min)),
-                    );
-                    let mut sink = crate::view::DrawSink::default();
-                    kind.draw(
-                        &mut child,
-                        props,
-                        &SidebarWidgetSpec::of(kind),
-                        WidgetPlace::LONE,
-                        &mut sink,
-                    );
-                    measured = (declared.value(), child.min_rect().height());
-                });
-        }));
+        ctx.run_pass(egui::RawInput::default(), |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default()
+                    .frame(egui::Frame::NONE)
+                    .show(root_ui, |ui| {
+                        let StackLength::Fixed(declared) =
+                            kind.length(ui, props, &SidebarWidgetSpec::of(kind))
+                        else {
+                            panic!("{kind:?} has no fixed length");
+                        };
+                        let slot = egui::Rect::from_min_size(
+                            ui.max_rect().min,
+                            egui::vec2(WIDTH, declared.value()),
+                        );
+                        let mut child = ui.new_child(
+                            egui::UiBuilder::new()
+                                .id_salt(kind.id())
+                                .max_rect(slot)
+                                .layout(egui::Layout::top_down(egui::Align::Min)),
+                        );
+                        let mut sink = crate::view::DrawSink::default();
+                        kind.draw(
+                            &mut child,
+                            props,
+                            &SidebarWidgetSpec::of(kind),
+                            WidgetPlace::LONE,
+                            &mut sink,
+                        );
+                        measured = (declared.value(), child.min_rect().height());
+                    })
+            });
+        })
+        .textures_delta
+        .clear();
     }
     measured
 }
@@ -620,7 +629,7 @@ fn the_collapse_button_leaves_its_anchor_where_it_is_painted() {
         let ctx = context(&theme);
         let props = props(&theme, &kb, &list, &NO_UNREAD, None);
         let mut anchor = None;
-        drop(ctx.run(
+        ctx.run_pass(
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
@@ -629,18 +638,22 @@ fn the_collapse_button_leaves_its_anchor_where_it_is_painted() {
                 ..Default::default()
             },
             |ctx| {
-                egui::CentralPanel::default()
-                    .frame(egui::Frame::NONE)
-                    .show(ctx, |ui| {
-                        drop(draw_full_sidebar_view(
-                            ui,
-                            &props,
-                            tasty_bay_layout::BaySide::Left,
-                        ))
-                    });
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default()
+                        .frame(egui::Frame::NONE)
+                        .show(root_ui, |ui| {
+                            drop(draw_full_sidebar_view(
+                                ui,
+                                &props,
+                                tasty_bay_layout::BaySide::Left,
+                            ))
+                        })
+                });
                 anchor = crate::SidebarAnchor::Collapse.rect(ctx);
             },
-        ));
+        )
+        .textures_delta
+        .clear();
         let rect = anchor.expect("the collapse button was painted");
         assert!(rect.right() <= WIDTH && rect.top() >= 0.0, "{rect:?}");
 
@@ -661,9 +674,11 @@ fn the_collapse_button_leaves_its_anchor_where_it_is_painted() {
         );
 
         let mut unpainted = Some(egui::Rect::NOTHING);
-        drop(ctx.run(egui::RawInput::default(), |ctx| {
+        ctx.run_pass(egui::RawInput::default(), |ctx| {
             unpainted = crate::SidebarAnchor::Collapse.rect(ctx);
-        }));
+        })
+        .textures_delta
+        .clear();
         assert_eq!(unpainted, None);
     }
 }
@@ -671,7 +686,9 @@ fn the_collapse_button_leaves_its_anchor_where_it_is_painted() {
 /// 숨긴 사이드바는 아무것도 그리지 않는 패스로 대신한다(앱은 숨긴 동안 패널을 등록하지 않는다).
 fn hidden_passes(ctx: &egui::Context) {
     for _ in 0..3 {
-        drop(ctx.run(egui::RawInput::default(), |_| {}));
+        ctx.run_pass(egui::RawInput::default(), |_| {})
+            .textures_delta
+            .clear();
     }
 }
 
@@ -799,7 +816,7 @@ fn both_directions_lay_out_the_same_widgets() {
         };
         let mut rects = Vec::new();
         for _ in 0..2 {
-            drop(ctx.run(
+            ctx.run_pass(
                 egui::RawInput {
                     screen_rect: Some(egui::Rect::from_min_size(
                         egui::Pos2::ZERO,
@@ -808,16 +825,18 @@ fn both_directions_lay_out_the_same_widgets() {
                     ..Default::default()
                 },
                 |ctx| {
-                    egui::CentralPanel::default()
-                        .frame(egui::Frame::NONE)
-                        .show(ctx, |ui| {
-                            let slot = egui::Rect::from_min_size(
-                                egui::pos2(x, 0.0),
-                                egui::vec2(WIDTH, 600.0),
-                            );
-                            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(slot));
-                            drop(draw_full_sidebar_view(&mut child, &props, side));
-                        });
+                    ctx.root_ui(|root_ui| {
+                        egui::CentralPanel::default()
+                            .frame(egui::Frame::NONE)
+                            .show(root_ui, |ui| {
+                                let slot = egui::Rect::from_min_size(
+                                    egui::pos2(x, 0.0),
+                                    egui::vec2(WIDTH, 600.0),
+                                );
+                                let mut child = ui.new_child(egui::UiBuilder::new().max_rect(slot));
+                                drop(draw_full_sidebar_view(&mut child, &props, side));
+                            })
+                    });
                     rects = [
                         crate::SidebarAnchor::Collapse,
                         crate::SidebarAnchor::Workspaces,
@@ -828,7 +847,9 @@ fn both_directions_lay_out_the_same_widgets() {
                     .map(|a| a.rect(ctx).expect("painted"))
                     .to_vec();
                 },
-            ));
+            )
+            .textures_delta
+            .clear();
         }
         rects
     };
@@ -878,7 +899,7 @@ fn tooltips_open_on_the_items_side_toward_the_work_area() {
             let events = at
                 .map(|p| vec![egui::Event::PointerMoved(p.center())])
                 .unwrap_or_default();
-            drop(ctx.run(
+            ctx.run_pass(
                 egui::RawInput {
                     screen_rect: Some(screen),
                     time: Some(f64::from(step) * delay),
@@ -886,16 +907,20 @@ fn tooltips_open_on_the_items_side_toward_the_work_area() {
                     ..Default::default()
                 },
                 |ctx| {
-                    egui::CentralPanel::default()
-                        .frame(egui::Frame::NONE)
-                        .show(ctx, |ui| {
-                            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(slot));
-                            tips = draw_full_sidebar_view(&mut child, &props, side).tooltips;
-                        });
+                    ctx.root_ui(|root_ui| {
+                        egui::CentralPanel::default()
+                            .frame(egui::Frame::NONE)
+                            .show(root_ui, |ui| {
+                                let mut child = ui.new_child(egui::UiBuilder::new().max_rect(slot));
+                                tips = draw_full_sidebar_view(&mut child, &props, side).tooltips;
+                            })
+                    });
                     // 앵커는 그린 패스 안에서만 읽힌다.
                     seen = Some(target(ctx));
                 },
-            ));
+            )
+            .textures_delta
+            .clear();
             at = at.or(seen);
         }
         (tips, seen.expect("painted"))
@@ -959,7 +984,7 @@ fn a_mark_tooltip_stands_above_its_mark_and_every_row_tooltip_faces_the_work_are
             let events = at
                 .map(|r| vec![egui::Event::PointerMoved(r.center())])
                 .unwrap_or_default();
-            drop(ctx.run(
+            ctx.run_pass(
                 egui::RawInput {
                     screen_rect: Some(screen),
                     time: Some(f64::from(step) * delay),
@@ -967,14 +992,18 @@ fn a_mark_tooltip_stands_above_its_mark_and_every_row_tooltip_faces_the_work_are
                     ..Default::default()
                 },
                 |ctx| {
-                    egui::CentralPanel::default()
-                        .frame(egui::Frame::NONE)
-                        .show(ctx, |ui| {
-                            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(slot));
-                            tips = draw_full_sidebar_view(&mut child, &props, side).tooltips;
-                        });
+                    ctx.root_ui(|root_ui| {
+                        egui::CentralPanel::default()
+                            .frame(egui::Frame::NONE)
+                            .show(root_ui, |ui| {
+                                let mut child = ui.new_child(egui::UiBuilder::new().max_rect(slot));
+                                tips = draw_full_sidebar_view(&mut child, &props, side).tooltips;
+                            })
+                    });
                 },
-            ));
+            )
+            .textures_delta
+            .clear();
             at = at.or_else(|| ctx.read_response(zone).map(|r| r.rect));
         }
         (tips, at.expect("the zone is registered"))
@@ -1056,20 +1085,25 @@ fn frame_with(
         ..Default::default()
     };
     let mut drawn = None;
-    drop(ctx.run(input, |ctx| {
-        egui::CentralPanel::default()
-            .frame(egui::Frame::NONE)
-            .show(ctx, |ui| {
-                let result = props.draw_with(ui, tasty_bay_layout::BaySide::Left, lengths, toolbar);
-                let at = |anchor: crate::SidebarAnchor| anchor.rect_in(ctx, props.scope);
-                drawn = Some(DrawnWith {
-                    result,
-                    workspaces: at(crate::SidebarAnchor::Workspaces),
-                    collapse: at(crate::SidebarAnchor::Collapse),
-                    settings: at(crate::SidebarAnchor::Settings),
-                });
-            });
-    }));
+    ctx.run_pass(input, |ctx| {
+        ctx.root_ui(|root_ui| {
+            egui::CentralPanel::default()
+                .frame(egui::Frame::NONE)
+                .show(root_ui, |ui| {
+                    let result =
+                        props.draw_with(ui, tasty_bay_layout::BaySide::Left, lengths, toolbar);
+                    let at = |anchor: crate::SidebarAnchor| anchor.rect_in(ctx, props.scope);
+                    drawn = Some(DrawnWith {
+                        result,
+                        workspaces: at(crate::SidebarAnchor::Workspaces),
+                        collapse: at(crate::SidebarAnchor::Collapse),
+                        settings: at(crate::SidebarAnchor::Settings),
+                    });
+                })
+        });
+    })
+    .textures_delta
+    .clear();
     drawn.expect("drawn")
 }
 
@@ -1176,7 +1210,7 @@ fn given_items_draw_an_icon_item_at_the_row_end_and_a_forced_look() {
     );
 
     let settings = released.settings.expect("the row item was drawn");
-    let output = ctx.run(
+    let mut output = ctx.run_pass(
         egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
@@ -1185,13 +1219,21 @@ fn given_items_draw_an_icon_item_at_the_row_end_and_a_forced_look() {
             ..Default::default()
         },
         |ctx| {
-            egui::CentralPanel::default()
-                .frame(egui::Frame::NONE)
-                .show(ctx, |ui| {
-                    drop(props.draw_with(ui, tasty_bay_layout::BaySide::Left, &[], Some(&items)));
-                });
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default()
+                    .frame(egui::Frame::NONE)
+                    .show(root_ui, |ui| {
+                        drop(props.draw_with(
+                            ui,
+                            tasty_bay_layout::BaySide::Left,
+                            &[],
+                            Some(&items),
+                        ));
+                    })
+            });
         },
     );
+    output.textures_delta.clear();
     let hover = theme.hover_overlay.to_egui_premultiplied();
     let washed = output.shapes.iter().any(|clipped| {
         fn walk(shape: &egui::Shape, rect: egui::Rect, fill: egui::Color32) -> bool {

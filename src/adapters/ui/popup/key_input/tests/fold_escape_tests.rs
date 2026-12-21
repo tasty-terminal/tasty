@@ -417,7 +417,7 @@ fn host_scene(escape: PopupEscape) -> (Scene, PopupInstanceId) {
         state,
         session,
         mgr: empty_manager(),
-        ctx: Context::default(),
+        ctx: tasty_egui_theme::new_context(),
         input: WindowInput::default(),
         line: EditKeyState::default(),
         target: Target::Host(g),
@@ -453,7 +453,7 @@ fn expanded_scene(escape: PopupEscape) -> (Scene, PopupInstanceId) {
     s.pass();
     s.pass();
     s.ctx
-        .memory_mut(|m| m.request_focus(egui::Id::new("popup.collapse_button").with(g.0)));
+        .memory_mut(|m| m.request_focus(egui::Id::unique("popup.collapse_button").with(g.0)));
     s.pass();
     assert!(
         s.state.popups.instance(g).unwrap().expanded(),
@@ -461,7 +461,7 @@ fn expanded_scene(escape: PopupEscape) -> (Scene, PopupInstanceId) {
     );
     assert_eq!(
         s.ctx.memory(|m| m.focused()),
-        Some(egui::Id::new("popup.collapse_button").with(g.0)),
+        Some(egui::Id::unique("popup.collapse_button").with(g.0)),
         "접기 버튼이 egui 키 포커스를 가진다"
     );
     assert_eq!(s.node(), FocusNode::Popup(PopupNode::Host(g)));
@@ -764,7 +764,7 @@ fn plugin_scene(escape: tasty_plugin_protocol::popup_decl::PopupEscape) -> Scene
         state,
         session,
         mgr,
-        ctx: Context::default(),
+        ctx: tasty_egui_theme::new_context(),
         input: WindowInput::default(),
         line: EditKeyState::default(),
         target: Target::Plugin(P),

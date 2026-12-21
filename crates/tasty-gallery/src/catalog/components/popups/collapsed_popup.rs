@@ -486,32 +486,36 @@ mod tests {
     #[test]
     fn the_stage_frames_show_the_canonical_forms() {
         let theme = tasty_themes::mocha_fallback();
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         crate::fonts::install(&ctx);
         let mut forms = Vec::new();
-        let _output = ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                let (label, icon) = collapsed_frame_sizes(ui, &theme, t(LABEL_KEY));
-                let shell = egui::Rect::from_min_size(egui::Pos2::ZERO, shell_size(&theme));
-                let body = paint_shell(&ui.painter_at(shell), &theme, shell);
-                for owner in [
-                    OwnerWidth::Fraction(WIDE_FRACTION),
-                    OwnerWidth::Fraction(NARROW_FRACTION),
-                    OwnerWidth::Fixed(ICON_ONLY_OWNER_WIDTH),
-                    OwnerWidth::Fixed(CLIPPED_OWNER_WIDTH),
-                ] {
-                    let (scope, _) = split(body, owner, theme.border_width.value());
-                    let placed = place(
-                        scope,
-                        theme.spacing_sm.value(),
-                        needed_size(&theme),
-                        label,
-                        icon,
-                    );
-                    forms.push((placed.form, scope.contains_rect(placed.rect)));
-                }
+        ctx.run_pass(egui::RawInput::default(), |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    let (label, icon) = collapsed_frame_sizes(ui, &theme, t(LABEL_KEY));
+                    let shell = egui::Rect::from_min_size(egui::Pos2::ZERO, shell_size(&theme));
+                    let body = paint_shell(&ui.painter_at(shell), &theme, shell);
+                    for owner in [
+                        OwnerWidth::Fraction(WIDE_FRACTION),
+                        OwnerWidth::Fraction(NARROW_FRACTION),
+                        OwnerWidth::Fixed(ICON_ONLY_OWNER_WIDTH),
+                        OwnerWidth::Fixed(CLIPPED_OWNER_WIDTH),
+                    ] {
+                        let (scope, _) = split(body, owner, theme.border_width.value());
+                        let placed = place(
+                            scope,
+                            theme.spacing_sm.value(),
+                            needed_size(&theme),
+                            label,
+                            icon,
+                        );
+                        forms.push((placed.form, scope.contains_rect(placed.rect)));
+                    }
+                })
             });
-        });
+        })
+        .textures_delta
+        .clear();
         assert_eq!(
             forms,
             vec![

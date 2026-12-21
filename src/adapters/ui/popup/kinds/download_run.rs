@@ -718,7 +718,7 @@ fn remote_path_line(
     path: &str,
 ) {
     let font = egui::FontId::monospace(th.font_size_caption.value());
-    let line_h = ui.fonts(|f| f.row_height(&font));
+    let line_h = ui.fonts_mut(|f| f.row_height(&font));
     let (rect, _) = ui.allocate_exact_size(
         egui::vec2(ui.available_width(), line_h),
         egui::Sense::hover(),
@@ -744,7 +744,7 @@ fn remote_path_line(
 fn elide_front_mono(ui: &egui::Ui, th: &theme::Theme, s: &str, max_w: f32) -> String {
     let font = egui::FontId::monospace(th.font_size_caption.value());
     let w = |t: &str| {
-        ui.fonts(|f| {
+        ui.fonts_mut(|f| {
             f.layout_no_wrap(t.to_owned(), font.clone(), egui::Color32::PLACEHOLDER)
                 .rect
                 .width()

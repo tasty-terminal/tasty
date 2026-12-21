@@ -160,7 +160,7 @@ pub(crate) fn draw_collapsed(
             // 프레임은 제자리에 전체 크기로 놓는다. 자식 Ui 의 크기는 Area 크기에 더하지 않는다.
             let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(frame.rect));
             // Ui 도 내용 크기만큼 자리를 등록해 그 아래를 막으므로 범위로 자른다. 그림자는 보이는 프레임 밖에도 그린다.
-            ui.set_clip_rect(clip.intersect(ctx.screen_rect()));
+            ui.set_clip_rect(clip.intersect(ctx.viewport_rect()));
             tasty_ui_widgets::paint_collapsed_popup(
                 &mut ui,
                 th,
@@ -186,8 +186,8 @@ pub(crate) fn collapsed_frames(ctx: &egui::Context) -> (egui::Vec2, egui::Vec2) 
     let th = crate::theme::theme();
     let measure = egui::Ui::new(
         ctx.clone(),
-        egui::Id::new("popup.collapsed_measure"),
-        egui::UiBuilder::new().max_rect(ctx.screen_rect()),
+        egui::Id::unique("popup.collapsed_measure"),
+        egui::UiBuilder::new().max_rect(ctx.viewport_rect()),
     );
     collapsed_frame_sizes(
         &measure,

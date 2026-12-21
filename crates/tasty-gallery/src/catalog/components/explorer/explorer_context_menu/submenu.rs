@@ -224,7 +224,7 @@ mod tests {
         let painted = crate::catalog::components::primitives::painted::paint_passes(6, |ui| {
             // 앱의 테마처럼 스크롤이 바로 끝난다.
             ui.ctx()
-                .style_mut(|s| s.scroll_animation = egui::style::ScrollAnimation::none());
+                .global_style_mut(|s| s.scroll_animation = egui::style::ScrollAnimation::none());
             let offset = if pass < 2 { 4.0 } else { 1.0 } * ABOVE.value();
             pass += 1;
             egui::ScrollArea::vertical()

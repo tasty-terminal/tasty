@@ -33,7 +33,7 @@ fn click(p: Pos2) -> Vec<Event> {
 fn frame(ctx: &egui::Context, th: &Theme, events: Vec<Event>) -> (Rect, Vec<egui::Color32>) {
     let mut selected = [false, false];
     let mut trigger = Rect::NOTHING;
-    let out = ctx.run(
+    let mut out = ctx.run_pass(
         RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(400.0, 400.0))),
             focused: true,
@@ -41,26 +41,29 @@ fn frame(ctx: &egui::Context, th: &Theme, events: Vec<Event>) -> (Rect, Vec<egui
             ..Default::default()
         },
         |c| {
-            egui::CentralPanel::default().show(c, |ui| {
-                trigger = Rect::from_min_size(
-                    ui.cursor().min,
-                    vec2(WIDTH, th.multiselect_height().value()),
-                );
-                multi_select(
-                    ui,
-                    th,
-                    "ring",
-                    &mut selected,
-                    OPTIONS,
-                    None,
-                    &LABELS,
-                    None,
-                    WIDTH,
-                    true,
-                );
+            c.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    trigger = Rect::from_min_size(
+                        ui.cursor().min,
+                        vec2(WIDTH, th.multiselect_height().value()),
+                    );
+                    multi_select(
+                        ui,
+                        th,
+                        "ring",
+                        &mut selected,
+                        OPTIONS,
+                        None,
+                        &LABELS,
+                        None,
+                        WIDTH,
+                        true,
+                    );
+                })
             });
         },
     );
+    out.textures_delta.clear();
     let rings = out
         .shapes
         .iter()
@@ -81,7 +84,7 @@ fn frame(ctx: &egui::Context, th: &Theme, events: Vec<Event>) -> (Rect, Vec<egui
 #[test]
 fn keyboard_focus_on_the_closed_trigger_draws_the_flush_ring() {
     let th = theme();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let (_, rest) = frame(&ctx, &th, vec![]);
     assert!(rest.is_empty(), "no ring at rest");
     let tab = Event::Key {
@@ -99,7 +102,7 @@ fn keyboard_focus_on_the_closed_trigger_draws_the_flush_ring() {
 #[test]
 fn the_click_that_opens_the_menu_draws_the_ring_in_the_same_pass() {
     let th = theme();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let (trigger, _) = frame(&ctx, &th, vec![]);
     let (_, opened) = frame(&ctx, &th, click(trigger.center()));
     assert_eq!(opened, [th.select_border_focus().to_egui()]);
@@ -108,7 +111,7 @@ fn the_click_that_opens_the_menu_draws_the_ring_in_the_same_pass() {
 #[test]
 fn the_outside_click_that_closes_the_menu_leaves_no_ring() {
     let th = theme();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let (trigger, _) = frame(&ctx, &th, vec![]);
     frame(&ctx, &th, click(trigger.center()));
     frame(&ctx, &th, vec![]);

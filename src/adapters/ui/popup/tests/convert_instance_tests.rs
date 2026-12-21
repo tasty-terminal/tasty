@@ -114,34 +114,42 @@ fn draw_with_key(key: egui::Key, focused: [bool; 2]) -> [&'static str; 2] {
         ..Default::default()
     };
     let mut acted = ["none"; 2];
-    drop(egui::Context::default().run(raw, |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| {
-            for (i, sid) in [101, 201].into_iter().enumerate() {
-                let mut payload = PopupPayload::Convert(target(sid, Some(0)));
-                let mut cx = crate::adapters::ui::popup::PopupCx {
-                    id: CONVERT_POPUP_ID,
-                    instance: PopupInstanceId::NONE,
-                    focused: focused[i],
-                    keys: crate::adapters::ui::popup::key_input::keys::PopupKeys::new(
-                        ctx,
-                        focused[i],
-                        crate::adapters::ui::popup::PopupKeyboard::Keys,
-                        &crate::adapters::ui::input::edit_key::EditBindings::default(),
-                    ),
-                    payload: &mut payload,
-                };
-                let action =
-                    super::draw_convert_popup(ui, &engine, &mut cx).finish(|(surface, action)| {
-                        super::apply_convert_action(&mut state, &engine, surface, action)
-                    });
-                acted[i] = match action {
-                    crate::adapters::ui::PopupAction::None => "none",
-                    crate::adapters::ui::PopupAction::CloseBy(PopupCloseReason::Escape) => "escape",
-                    _ => "acted",
-                };
-            }
-        });
-    }));
+    tasty_egui_theme::new_context()
+        .run_pass(raw, |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    for (i, sid) in [101, 201].into_iter().enumerate() {
+                        let mut payload = PopupPayload::Convert(target(sid, Some(0)));
+                        let mut cx = crate::adapters::ui::popup::PopupCx {
+                            id: CONVERT_POPUP_ID,
+                            instance: PopupInstanceId::NONE,
+                            focused: focused[i],
+                            keys: crate::adapters::ui::popup::key_input::keys::PopupKeys::new(
+                                ctx,
+                                focused[i],
+                                crate::adapters::ui::popup::PopupKeyboard::Keys,
+                                &crate::adapters::ui::input::edit_key::EditBindings::default(),
+                            ),
+                            payload: &mut payload,
+                        };
+                        let action = super::draw_convert_popup(ui, &engine, &mut cx).finish(
+                            |(surface, action)| {
+                                super::apply_convert_action(&mut state, &engine, surface, action)
+                            },
+                        );
+                        acted[i] = match action {
+                            crate::adapters::ui::PopupAction::None => "none",
+                            crate::adapters::ui::PopupAction::CloseBy(PopupCloseReason::Escape) => {
+                                "escape"
+                            }
+                            _ => "acted",
+                        };
+                    }
+                })
+            });
+        })
+        .textures_delta
+        .clear();
     acted
 }
 
@@ -209,7 +217,7 @@ impl Content {
         crate::i18n::init("en");
         let (_, session) = crate::state::tests::two_pane_fixture();
         Self {
-            ctx: egui::Context::default(),
+            ctx: tasty_egui_theme::new_context(),
             session,
             target: target(101, selected),
             edits: Default::default(),
@@ -253,18 +261,21 @@ impl Content {
             events,
             ..Default::default()
         };
-        let out = self.ctx.run(raw, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                let mut keys = crate::adapters::ui::popup::key_input::keys::PopupKeys::new(
-                    ctx,
-                    true,
-                    crate::adapters::ui::popup::PopupKeyboard::Keys,
-                    edits,
-                );
-                chosen = super::draw_convert_content(ui, &engine, target, &mut keys)
-                    .map(|super::ConvertResult::Action(a)| chosen_kind(a));
+        let mut out = self.ctx.run_pass(raw, |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    let mut keys = crate::adapters::ui::popup::key_input::keys::PopupKeys::new(
+                        ctx,
+                        true,
+                        crate::adapters::ui::popup::PopupKeyboard::Keys,
+                        edits,
+                    );
+                    chosen = super::draw_convert_content(ui, &engine, target, &mut keys)
+                        .map(|super::ConvertResult::Action(a)| chosen_kind(a));
+                })
             });
         });
+        out.textures_delta.clear();
         (
             chosen,
             crate::adapters::ui::popup::key_input::window_input_test_support::painted_texts(&out),

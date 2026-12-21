@@ -221,7 +221,7 @@ fn draw_preset_diff_table(
 
         // ── 헤더 행 (padding: 0 space-md space-sm) ──
         let head_font = tasty_ui_widgets::label_font(th.font_size_micro.value());
-        let head_h = ui.fonts(|f| f.row_height(&head_font)) + pad_y;
+        let head_h = ui.fonts_mut(|f| f.row_height(&head_font)) + pad_y;
         let (rect, _) = ui.allocate_exact_size(egui::vec2(w, head_h), egui::Sense::hover());
         let headers = [
             t("settings.keybindings.preset_col_action").to_uppercase(),
@@ -250,7 +250,7 @@ fn draw_preset_diff_table(
         let mono_font = egui::FontId::monospace(th.font_size_term_sm.value());
         // 현재 조합 열은 muted caption, 바뀔 조합 열은 12 다.
         let cur_font = egui::FontId::monospace(th.font_size_caption.value());
-        let content_h = ui.fonts(|f| f.row_height(&action_font).max(f.row_height(&mono_font)));
+        let content_h = ui.fonts_mut(|f| f.row_height(&action_font).max(f.row_height(&mono_font)));
         let row_h = content_h + pad_y * 2.0;
 
         for (field_id, label_key) in preset_fields() {
@@ -321,7 +321,7 @@ fn truncated(
 ) -> std::sync::Arc<egui::Galley> {
     let mut job = egui::text::LayoutJob::simple_singleline(text.to_owned(), font, color);
     job.wrap = egui::text::TextWrapping::truncate_at_width(max_width);
-    ui.fonts(|f| f.layout_job(job))
+    ui.fonts_mut(|f| f.layout_job(job))
 }
 
 #[cfg(test)]

@@ -40,23 +40,27 @@ fn draw(
         1.0,
     );
     let mut held = HeldPastes::default();
-    drop(input.run_pass(
-        state,
-        ctx,
-        screen(),
-        &mut held,
-        &mut |_| {},
-        |ctx, state| {
-            crate::adapters::ui::tutorial::draw_tutorial_overlay(
-                ctx,
-                state,
-                engine,
-                &layout(),
-                screen(),
-                &theme,
-            );
-        },
-    ));
+    input
+        .run_pass(
+            state,
+            ctx,
+            screen(),
+            &mut held,
+            &mut |_| {},
+            |ctx, state| {
+                crate::adapters::ui::tutorial::draw_tutorial_overlay(
+                    ctx,
+                    state,
+                    engine,
+                    &layout(),
+                    screen(),
+                    &theme,
+                );
+            },
+        )
+        .1
+        .textures_delta
+        .clear();
 }
 
 /// 창이 winit 키 사건 하나로 받은 Escape 누름(`mods` 는 그 사건의 수식키). 끊기 → 단계 4 수신자 → 단계 11 입구를 창과
@@ -142,7 +146,7 @@ fn terminal_scene() -> (
     (
         state,
         session,
-        egui::Context::default(),
+        tasty_egui_theme::new_context(),
         WindowInput::default(),
     )
 }
@@ -268,7 +272,7 @@ fn an_escape_the_explorer_does_not_use_interrupts_the_tutorial() {
     let (mut state, mut session, _, _) = explorer_scene();
     let engine = session.borrow_mut();
     let read = engine.read();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut input = WindowInput::default();
     draw(&ctx, &mut state, &read, &mut input);
     assert!(state.tutorial.callout_rect.is_some(), "말풍선을 그렸다");
@@ -286,20 +290,24 @@ fn a_stage_pass_leaves_no_callout_record_for_the_next_escape() {
     let (mut state, mut session, _, _) = explorer_scene();
     let engine = session.borrow_mut();
     let read = engine.read();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut input = WindowInput::default();
     draw(&ctx, &mut state, &read, &mut input);
     assert!(state.tutorial.callout_rect.is_some(), "말풍선을 그렸다");
     assert!(state.open_fullscreen_stage("blank"));
     let mut held = HeldPastes::default();
-    drop(input.run_pass(
-        &mut state,
-        &ctx,
-        screen(),
-        &mut held,
-        &mut |_| {},
-        |ctx, state| crate::adapters::ui::draw_fullscreen_stage(ctx, state, &read),
-    ));
+    input
+        .run_pass(
+            &mut state,
+            &ctx,
+            screen(),
+            &mut held,
+            &mut |_| {},
+            |ctx, state| crate::adapters::ui::draw_fullscreen_stage(ctx, state, &read),
+        )
+        .1
+        .textures_delta
+        .clear();
     assert!(state.close_fullscreen_stage());
     let (receiver, consumed) = bare(&mut state, &read, &mut input);
     assert_ne!(receiver, KeyReceiver::Tutorial);
@@ -319,7 +327,7 @@ fn an_escape_the_explorer_uses_keeps_the_tutorial() {
         .select_only(&root.join_local("a.txt"));
     let engine = session.borrow_mut();
     let read = engine.read();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut input = WindowInput::default();
     draw(&ctx, &mut state, &read, &mut input);
     assert!(crate::shortcuts::explorer_takes_clear_selection(
@@ -365,7 +373,7 @@ fn an_escape_with_a_window_popup_and_the_callout_goes_to_the_popup_first() {
         let engine = session.borrow_mut();
         let read = engine.read();
         state.normalize_focus(&read);
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut input = WindowInput::default();
         draw(&ctx, &mut state, &read, &mut input);
         assert!(!state.popups.is_instance_focused(notifications));
@@ -389,7 +397,7 @@ fn an_escape_with_a_window_popup_and_the_callout_goes_to_the_popup_first() {
     );
     let engine = session.borrow_mut();
     let read = engine.read();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut input = WindowInput::default();
     draw(&ctx, &mut state, &read, &mut input);
     assert_eq!(
@@ -410,7 +418,7 @@ fn a_callout_not_drawn_in_the_last_pass_takes_no_attached_escape() {
     let (mut state, mut session, sid, _) = explorer_scene();
     let engine = session.borrow_mut();
     let read = engine.read();
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let mut input = WindowInput::default();
     draw(&ctx, &mut state, &read, &mut input);
     let palette: PopupInstanceId = state

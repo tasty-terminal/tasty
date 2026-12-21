@@ -223,7 +223,7 @@ fn notice(
         |ui| {
             let mut scroll = egui::ScrollArea::vertical()
                 .id_salt("webview_page_notice")
-                .drag_to_scroll(false)
+                .scroll_source(tasty_egui_theme::NO_DRAG_SCROLL)
                 .max_height(area.height())
                 .auto_shrink([false, false]);
             // 끝 위치는 앞 프레임의 내용 높이로 정해지므로 첫 프레임은 위에서 시작한다.
@@ -285,7 +285,7 @@ fn wrapped(
     );
     job.wrap.max_width = width;
     job.halign = egui::Align::Center;
-    ui.fonts(|f| f.layout_job(job))
+    ui.fonts_mut(|f| f.layout_job(job))
 }
 
 /// 가운데 정렬 galley의 행은 기준점 좌우로 펼쳐진다. 폭 전체를 잡고 가운데 x에 그린다.

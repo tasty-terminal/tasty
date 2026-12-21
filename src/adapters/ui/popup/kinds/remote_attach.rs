@@ -516,7 +516,7 @@ fn draw_header(ui: &mut egui::Ui, th: &Theme, rect: egui::Rect) -> bool {
     child.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
         if ui
             .add(
-                egui::ImageButton::new(
+                egui::Button::image(
                     icons::CLOSE.image(th.icon_glyph_size_md.value(), th.text_muted().into()),
                 )
                 .frame(false),
@@ -570,7 +570,7 @@ fn draw_left_pane(
     let mut list = titled_column(ui, th, rect, t("remote_attach.attach_profiles"), None);
     egui::ScrollArea::vertical()
         .id_salt("remote_attach.profiles")
-        .drag_to_scroll(false)
+        .scroll_source(tasty_egui_theme::NO_DRAG_SCROLL)
         .show(&mut list, |ui| {
             ui.spacing_mut().item_spacing = egui::vec2(0.0, 0.0);
             if profiles.is_empty() {
@@ -785,7 +785,7 @@ fn draw_ws_list(
     );
     egui::ScrollArea::vertical()
         .id_salt("remote_attach.workspaces")
-        .drag_to_scroll(false)
+        .scroll_source(tasty_egui_theme::NO_DRAG_SCROLL)
         .show(&mut list, |ui| {
             ui.spacing_mut().item_spacing = egui::vec2(0.0, 0.0);
             let top = ui.cursor().top();

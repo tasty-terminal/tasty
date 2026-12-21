@@ -30,7 +30,7 @@ fn frame(
         ..Default::default()
     };
     let mut draw_ctx = None;
-    drop(ctx.run(raw, |ctx| {
+    ctx.run_pass(raw, |ctx| {
         draw_ctx = Some(crate::adapters::ui::draw_popups(
             ctx,
             state,
@@ -39,7 +39,9 @@ fn frame(
             term,
             1.0,
         ));
-    }));
+    })
+    .textures_delta
+    .clear();
     // 앱은 프레임 끝에 누름 스냅샷을 지운다(`egui_bridge`). 남기면 다음 누름이 이 누름의 좌표로 판정된다.
     state.press_snapshot = None;
     draw_ctx.expect("drawn")
@@ -186,7 +188,7 @@ fn dragging_the_detail_corner_resizes_the_popup() {
         state.popups.register_def(def, 1.0);
     }
     open(&mut state, PopupScope::Window);
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     frame(&ctx, &mut state, &read, Vec::new());
     set_payload(&mut state, detail_payload);
     frame(&ctx, &mut state, &read, Vec::new());
@@ -219,7 +221,7 @@ fn the_resized_size_lasts_for_the_instance_and_resets_on_reopen() {
         state.popups.register_def(def, 1.0);
     }
     open(&mut state, PopupScope::Window);
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     frame(&ctx, &mut state, &read, Vec::new());
     let default_rect = popup_rect(&state);
     set_payload(&mut state, detail_payload);
@@ -269,7 +271,7 @@ fn resizing_to_the_scope_edge_does_not_collapse_the_popup() {
     for def in defs::all_defs() {
         state.popups.register_def(def, 1.0);
     }
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let layout = frame(&ctx, &mut state, &read, Vec::new());
     let iid = open(
         &mut state,
@@ -361,7 +363,7 @@ fn a_window_scope_popup_grows_to_the_window_edge() {
         state.popups.register_def(def, 1.0);
     }
     let iid = open(&mut state, PopupScope::Window);
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     frame(&ctx, &mut state, &read, Vec::new());
     drag_both_corners_off_screen(&ctx, &mut state, &read);
     assert_eq!(
@@ -383,7 +385,7 @@ fn an_expanded_popup_grows_to_the_window_edge() {
     for def in defs::all_defs() {
         state.popups.register_def(def, 1.0);
     }
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let layout = frame(&ctx, &mut state, &read, Vec::new());
     let iid = open(
         &mut state,
@@ -432,7 +434,7 @@ fn zoom_after_ctrl_wheel(
     };
     frame(ctx, state, engine, vec![egui::Event::PointerMoved(at)]);
     // 한 노치는 앱이 쓰는 런타임 설정값만큼의 점 단위로 보낸다.
-    let notch = ctx.options(|o| o.line_scroll_speed);
+    let notch = ctx.options(|o| o.input_options.line_scroll_speed);
     frame(
         ctx,
         state,
@@ -441,6 +443,8 @@ fn zoom_after_ctrl_wheel(
             unit: egui::MouseWheelUnit::Point,
             delta: egui::vec2(0.0, notch),
             modifiers: ctrl,
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
         }],
     );
     for _ in 0..4 {
@@ -461,7 +465,7 @@ fn ctrl_wheel_off_the_canvas_leaves_the_zoom() {
         state.popups.register_def(def, 1.0);
     }
     let iid = open(&mut state, PopupScope::Window);
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     frame(&ctx, &mut state, &read, Vec::new());
     set_payload(&mut state, detail_payload);
     for _ in 0..3 {
@@ -522,7 +526,7 @@ fn wheel_pans_the_graph(
     frame(ctx, state, engine, vec![egui::Event::PointerMoved(at)]);
     let before = workflow(state).graph.canvas.offset;
     // 한 노치는 앱이 쓰는 런타임 설정값만큼의 점 단위로 보낸다.
-    let notch = ctx.options(|o| o.line_scroll_speed);
+    let notch = ctx.options(|o| o.input_options.line_scroll_speed);
     frame(
         ctx,
         state,
@@ -531,6 +535,8 @@ fn wheel_pans_the_graph(
             unit: egui::MouseWheelUnit::Point,
             delta: egui::vec2(0.0, -notch),
             modifiers: egui::Modifiers::NONE,
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
         }],
     );
     for _ in 0..20 {
@@ -550,7 +556,7 @@ fn the_body_keeps_the_pointer_after_a_title_press_or_a_resize() {
     for def in defs::all_defs() {
         state.popups.register_def(def, 1.0);
     }
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let layout = frame(&ctx, &mut state, &read, Vec::new());
     open(
         &mut state,
@@ -607,7 +613,7 @@ fn a_title_click_within_one_frame_leaves_no_move_behind() {
         state.popups.register_def(def, 1.0);
     }
     open(&mut state, PopupScope::Window);
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     frame(&ctx, &mut state, &read, Vec::new());
     set_payload(&mut state, detail_payload);
     frame(&ctx, &mut state, &read, Vec::new());

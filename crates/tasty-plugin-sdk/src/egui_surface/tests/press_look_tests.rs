@@ -76,13 +76,15 @@ impl<'a> Ui<'a> {
     }
 
     fn draw(&self, ctx: &egui::Context) {
-        egui::CentralPanel::default().show(ctx, |ui| {
-            let resp = tasty_ui_widgets::Button::new("Run")
-                .request_focus(self.first.replace(false))
-                .show(ui, &self.theme);
-            if resp.clicked() {
-                self.clicks.set(self.clicks.get() + 1);
-            }
+        ctx.root_ui(|root_ui| {
+            egui::CentralPanel::default().show(root_ui, |ui| {
+                let resp = tasty_ui_widgets::Button::new("Run")
+                    .request_focus(self.first.replace(false))
+                    .show(ui, &self.theme);
+                if resp.clicked() {
+                    self.clicks.set(self.clicks.get() + 1);
+                }
+            })
         });
         if let Some(key) = self.consume {
             ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, key));
@@ -106,7 +108,8 @@ impl Shown {
 
     fn after(&mut self, frame: Option<super::MeshFrame>) -> bool {
         if let Some(frame) = frame {
-            let decoded = decode_paint(&frame.bytes).expect("decode mesh");
+            let mut decoded = decode_paint(&frame.bytes).expect("decode mesh");
+            decoded.textures_delta.clear();
             self.last = decoded.primitives.iter().any(|p| match &p.primitive {
                 Primitive::Mesh(m) => m.vertices.iter().any(|v| v.color == self.overlay),
                 Primitive::Callback(_) => false,

@@ -8,31 +8,37 @@ fn theme() -> Theme {
 }
 
 fn render(width: f32, draw: impl FnMut(&mut egui::Ui, &Theme)) -> egui::FullOutput {
-    let ctx = egui::Context::default();
+    let ctx = tasty_egui_theme::new_context();
     let theme = theme();
     let mut draw = draw;
-    ctx.run(
-        egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(
-                egui::Pos2::ZERO,
-                egui::vec2(1200.0, 600.0),
-            )),
-            ..Default::default()
-        },
-        |ctx| {
-            egui::CentralPanel::default()
-                .frame(egui::Frame::NONE)
-                .show(ctx, |ui| {
-                    let rect = egui::Rect::from_min_size(
-                        egui::pos2(377.0, 100.0),
-                        egui::vec2(width, 400.0),
-                    );
-                    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
-                    child.set_clip_rect(rect);
-                    draw(&mut child, &theme);
+    {
+        let mut output = ctx.run_pass(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1200.0, 600.0),
+                )),
+                ..Default::default()
+            },
+            |ctx| {
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default()
+                        .frame(egui::Frame::NONE)
+                        .show(root_ui, |ui| {
+                            let rect = egui::Rect::from_min_size(
+                                egui::pos2(377.0, 100.0),
+                                egui::vec2(width, 400.0),
+                            );
+                            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+                            child.set_clip_rect(rect);
+                            draw(&mut child, &theme);
+                        })
                 });
-        },
-    )
+            },
+        );
+        output.textures_delta.clear();
+        output
+    }
 }
 
 #[test]
@@ -43,7 +49,7 @@ fn queue_preferred_width_fits_the_actual_clip_and_preserves_right_margin() {
             let (rect, _) = op_queue_popover(
                 ui,
                 theme,
-                ui.id().with("queue"),
+                ui.scope_id().with("queue"),
                 anchor,
                 &[
                     QueueRowProps {
@@ -235,8 +241,8 @@ fn a_host_budget_smaller_than_the_ellipsis_cannot_paint_into_its_neighbor() {
 
 #[test]
 fn a_narrow_status_exposes_the_full_host_when_its_glyph_is_hovered() {
-    let ctx = egui::Context::default();
-    ctx.style_mut(|style| style.interaction.tooltip_delay = 0.0);
+    let ctx = tasty_egui_theme::new_context();
+    ctx.global_style_mut(|style| style.interaction.tooltip_delay = 0.0);
     let theme = theme();
     let name = "unabridged-remote-host.example:34567";
     let rect = egui::Rect::from_min_size(
@@ -249,45 +255,51 @@ fn a_narrow_status_exposes_the_full_host_when_its_glyph_is_hovered() {
     );
     let mut output = None;
     for time in [0.0, 1.0, 2.0] {
-        output = Some(ctx.run(
-            egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(
-                    egui::Pos2::ZERO,
-                    egui::vec2(600.0, 400.0),
-                )),
-                time: Some(time),
-                events: vec![egui::Event::PointerMoved(pointer)],
-                ..Default::default()
-            },
-            |ctx| {
-                egui::CentralPanel::default()
-                    .frame(egui::Frame::NONE)
-                    .show(ctx, |ui| {
-                        op_status_line(
-                            ui,
-                            &theme,
-                            rect,
-                            &OpStatusProps {
-                                show_bar: true,
-                                fraction: Some(0.0),
-                                waiting: false,
-                                text: "Copying 1 of 1:",
-                                bytes: Some("0 B / 108.0 KB"),
-                                queued: Some("+1 queued"),
-                                show_label: "Show",
-                                cancel_tip: "Cancel",
-                                host: Some(HostMark {
-                                    label_language: None,
-                                    name,
-                                    empty_label: "Remote",
-                                    paint_glyph: &|_, _, _| {},
-                                }),
-                            },
-                            &|_, _, _| {},
-                        );
+        output = Some({
+            let mut output = ctx.run_pass(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(600.0, 400.0),
+                    )),
+                    time: Some(time),
+                    events: vec![egui::Event::PointerMoved(pointer)],
+                    ..Default::default()
+                },
+                |ctx| {
+                    ctx.root_ui(|root_ui| {
+                        egui::CentralPanel::default()
+                            .frame(egui::Frame::NONE)
+                            .show(root_ui, |ui| {
+                                op_status_line(
+                                    ui,
+                                    &theme,
+                                    rect,
+                                    &OpStatusProps {
+                                        show_bar: true,
+                                        fraction: Some(0.0),
+                                        waiting: false,
+                                        text: "Copying 1 of 1:",
+                                        bytes: Some("0 B / 108.0 KB"),
+                                        queued: Some("+1 queued"),
+                                        show_label: "Show",
+                                        cancel_tip: "Cancel",
+                                        host: Some(HostMark {
+                                            label_language: None,
+                                            name,
+                                            empty_label: "Remote",
+                                            paint_glyph: &|_, _, _| {},
+                                        }),
+                                    },
+                                    &|_, _, _| {},
+                                );
+                            })
                     });
-            },
-        ));
+                },
+            );
+            output.textures_delta.clear();
+            output
+        });
     }
     assert!(output.unwrap().shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Text(t) if t.galley.job.text == name && !t.galley.elided)), "the hovered status glyph must expose the entire shortened name");
 }
@@ -311,7 +323,7 @@ fn tiny_queue_frames_and_actions_stay_in_their_owner() {
                     let (rect, removed) = op_queue_popover(
                         ui,
                         theme,
-                        ui.id().with("tiny-queue"),
+                        ui.scope_id().with("tiny-queue"),
                         anchor,
                         &[
                             QueueRowProps {
@@ -385,7 +397,7 @@ fn a_tiny_queue_keeps_complete_cancel_and_remove_buttons_and_no_outside_hits() {
         (8.0, None),
         (24.0, None),
     ] {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         let mut target = egui::pos2(378.0, 120.0);
         let mut picked = None;
         for pass in 0..4 {
@@ -402,7 +414,7 @@ fn a_tiny_queue_keeps_complete_cancel_and_remove_buttons_and_no_outside_hits() {
             } else {
                 Vec::new()
             };
-            drop(ctx.run(
+            ctx.run_pass(
                 egui::RawInput {
                     screen_rect: Some(egui::Rect::from_min_size(
                         egui::Pos2::ZERO,
@@ -412,50 +424,55 @@ fn a_tiny_queue_keeps_complete_cancel_and_remove_buttons_and_no_outside_hits() {
                     ..Default::default()
                 },
                 |ctx| {
-                    egui::CentralPanel::default()
-                        .frame(egui::Frame::NONE)
-                        .show(ctx, |ui| {
-                            let owner = egui::Rect::from_min_size(
-                                egui::pos2(377.0, 100.0),
-                                egui::vec2(width, 400.0),
-                            );
-                            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(owner));
-                            child.set_clip_rect(owner);
-                            let icons = std::cell::RefCell::new(Vec::new());
-                            let (_, removed) = op_queue_popover(
-                                &mut child,
-                                &theme(),
-                                ui.id().with("click-queue"),
-                                egui::pos2(owner.right() - 8.0, 480.0),
-                                &[
-                                    QueueRowProps {
-                                        title: "Copy long folder",
-                                        sub: "108 KB",
-                                        running: true,
-                                        remove_tip: "Cancel",
-                                    },
-                                    QueueRowProps {
-                                        title: "Trash queued item",
-                                        sub: "Queued",
-                                        running: false,
-                                        remove_tip: "Remove",
-                                    },
-                                ],
-                                None,
-                                &|_, icon, _| icons.borrow_mut().push(icon),
-                                &|_, _, _| {},
-                            );
-                            // Outside presses must never activate an invisible partial action.
-                            picked = picked.or(removed);
-                            if let Some(row) = click_row {
-                                assert_eq!(icons.borrow().len(), 2);
-                                target = icons.borrow()[row].center();
-                            } else {
-                                target = egui::pos2(owner.right() + 1.0, 470.0);
-                            }
-                        });
+                    ctx.root_ui(|root_ui| {
+                        egui::CentralPanel::default()
+                            .frame(egui::Frame::NONE)
+                            .show(root_ui, |ui| {
+                                let owner = egui::Rect::from_min_size(
+                                    egui::pos2(377.0, 100.0),
+                                    egui::vec2(width, 400.0),
+                                );
+                                let mut child =
+                                    ui.new_child(egui::UiBuilder::new().max_rect(owner));
+                                child.set_clip_rect(owner);
+                                let icons = std::cell::RefCell::new(Vec::new());
+                                let (_, removed) = op_queue_popover(
+                                    &mut child,
+                                    &theme(),
+                                    ui.scope_id().with("click-queue"),
+                                    egui::pos2(owner.right() - 8.0, 480.0),
+                                    &[
+                                        QueueRowProps {
+                                            title: "Copy long folder",
+                                            sub: "108 KB",
+                                            running: true,
+                                            remove_tip: "Cancel",
+                                        },
+                                        QueueRowProps {
+                                            title: "Trash queued item",
+                                            sub: "Queued",
+                                            running: false,
+                                            remove_tip: "Remove",
+                                        },
+                                    ],
+                                    None,
+                                    &|_, icon, _| icons.borrow_mut().push(icon),
+                                    &|_, _, _| {},
+                                );
+                                // Outside presses must never activate an invisible partial action.
+                                picked = picked.or(removed);
+                                if let Some(row) = click_row {
+                                    assert_eq!(icons.borrow().len(), 2);
+                                    target = icons.borrow()[row].center();
+                                } else {
+                                    target = egui::pos2(owner.right() + 1.0, 470.0);
+                                }
+                            })
+                    });
                 },
-            ));
+            )
+            .textures_delta
+            .clear();
         }
         assert_eq!(picked, click_row, "width={width}");
     }

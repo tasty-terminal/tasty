@@ -339,6 +339,9 @@ impl MainView {
             self.cancel_terminal_paste_target();
         }
         self.base.state.focused = focused;
+        if focused {
+            self.base.surface_visible();
+        }
         crate::stall_watchdog::record_window_focused(focused);
     }
 
@@ -460,6 +463,7 @@ impl MainView {
     fn note_occlusion(&mut self, occluded: bool) {
         crate::stall_watchdog::record_window_occluded(occluded);
         if !occluded {
+            self.base.surface_visible();
             self.mark_dirty();
         }
     }
@@ -763,6 +767,7 @@ impl MainView {
         );
         let new_size = self.window_surface_size();
         self.base.gpu.resize(new_size);
+        self.base.surface_visible();
     }
 
     pub(crate) fn apply_window_geometry(&mut self, engine: &EngineRead<'_>) {
@@ -801,7 +806,7 @@ impl MainView {
                 engine,
                 self.compute_terminal_rect(),
                 scale,
-                self.base.gpu.egui_ctx.screen_rect(),
+                self.base.gpu.egui_ctx.viewport_rect(),
             );
             match event {
                 WindowEvent::KeyboardInput { event, .. }
@@ -871,7 +876,7 @@ impl MainView {
                         engine,
                         self.compute_terminal_rect(),
                         scale,
-                        self.base.gpu.egui_ctx.screen_rect(),
+                        self.base.gpu.egui_ctx.viewport_rect(),
                     )
                     .any(|(_, r)| r.contains(point))
             }

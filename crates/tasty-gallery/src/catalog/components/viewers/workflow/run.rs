@@ -639,7 +639,7 @@ pub fn draw_job_states(ui: &mut egui::Ui, theme: &Theme) {
 fn panels(ui: &mut egui::Ui, theme: &Theme, items: &[(&Graph, &str)], height: f32, salt: &str) {
     spec::stage(ui, theme, StageVariant::Tight, |ui| {
         egui::ScrollArea::horizontal()
-            .drag_to_scroll(false)
+            .scroll_source(tasty_egui_theme::NO_DRAG_SCROLL)
             .id_salt(("workflow_job_panels", salt))
             .show(ui, |ui| {
                 ui.horizontal_top(|ui| {

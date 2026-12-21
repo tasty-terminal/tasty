@@ -121,91 +121,94 @@ pub(super) fn draw_with_caption(
         th.titlebar_bg_inactive()
     };
 
-    let panel = egui::TopBottomPanel::top("tasty_titlebar")
-        .exact_height(props.height)
-        .frame(egui::Frame::new().fill(bg.to_egui()))
-        .show_separator_line(false)
-        .show(ctx, |ui| {
-            let rect = ui.max_rect();
+    let panel = ctx.root_ui(|root_ui| {
+        egui::Panel::top("tasty_titlebar")
+            .exact_size(props.height)
+            .frame(egui::Frame::new().fill(bg.to_egui()))
+            .show_separator_line(false)
+            .show(root_ui, |ui| {
+                let rect = ui.max_rect();
 
-            let mut left_controls_w = 0.0_f32;
-            let mut right_controls_w = 0.0_f32;
-            if let Some(controls) = &props.controls
-                && !controls.buttons.is_empty()
-            {
-                let strip = draw_window_buttons(
-                    ui,
-                    rect,
-                    props,
-                    controls,
-                    &mut actions,
-                    &mut resize_priority_hovered,
-                    &mut close_rect,
-                );
-                match controls.side {
-                    ControlSide::Left => left_controls_w = strip,
-                    ControlSide::Right => right_controls_w = strip,
-                }
-            }
-
-            // Windows는 별도 캡션 버튼을 오른쪽에 배치한다.
-            #[cfg(target_os = "windows")]
-            {
-                let caption_w = super::caption::cluster_width(th);
-                let caption_rect = egui::Rect::from_min_max(
-                    egui::pos2(rect.right() - caption_w, rect.top()),
-                    rect.max,
-                );
-                let caption_result = super::caption::draw_caption_buttons(ui, caption_rect, props);
-                actions.extend(caption_result.actions);
-                resize_priority_hovered |= caption_result.hovered;
-                close_rect = close_rect.or(caption_result.close_rect);
-                right_controls_w = right_controls_w.max(caption_w);
-            }
-
-            // 창 버튼 영역을 뺀 나머지에서만 드래그를 시작한다.
-            let drag_left = rect.left() + props.left_inset + left_controls_w;
-            let drag_right = rect.right() - right_controls_w;
-            if drag_right > drag_left {
-                let drag_rect = egui::Rect::from_min_max(
-                    egui::pos2(drag_left, rect.top()),
-                    egui::pos2(drag_right, rect.bottom()),
-                );
-                if let Some(text) = caption {
-                    ui.painter().with_clip_rect(drag_rect).text(
-                        drag_rect.center(),
-                        egui::Align2::CENTER_CENTER,
-                        text,
-                        tasty_ui_widgets::label_font(th.font_size_body.value()),
-                        th.text_primary().to_egui(),
+                let mut left_controls_w = 0.0_f32;
+                let mut right_controls_w = 0.0_f32;
+                if let Some(controls) = &props.controls
+                    && !controls.buttons.is_empty()
+                {
+                    let strip = draw_window_buttons(
+                        ui,
+                        rect,
+                        props,
+                        controls,
+                        &mut actions,
+                        &mut resize_priority_hovered,
+                        &mut close_rect,
                     );
+                    match controls.side {
+                        ControlSide::Left => left_controls_w = strip,
+                        ControlSide::Right => right_controls_w = strip,
+                    }
                 }
-                let resp = ui.interact(
-                    drag_rect,
-                    egui::Id::new(DRAG_AREA_ID),
-                    egui::Sense::CLICK.union(egui::Sense::DRAG),
-                );
-                let drag_started = if props.primary_drag_only {
-                    resp.drag_started() && only_primary_down(ui)
-                } else {
-                    resp.drag_started()
-                };
-                if resp.double_clicked() {
-                    actions.push(TitlebarAction::ToggleMaximize);
-                } else if drag_started {
-                    actions.push(TitlebarAction::StartDrag);
-                }
-            }
 
-            ui.painter().hline(
-                rect.x_range(),
-                rect.bottom() - 0.5,
-                egui::Stroke::new(
-                    th.border_width.value(),
-                    th.titlebar_border().to_egui_premultiplied(),
-                ),
-            );
-        });
+                // Windows는 별도 캡션 버튼을 오른쪽에 배치한다.
+                #[cfg(target_os = "windows")]
+                {
+                    let caption_w = super::caption::cluster_width(th);
+                    let caption_rect = egui::Rect::from_min_max(
+                        egui::pos2(rect.right() - caption_w, rect.top()),
+                        rect.max,
+                    );
+                    let caption_result =
+                        super::caption::draw_caption_buttons(ui, caption_rect, props);
+                    actions.extend(caption_result.actions);
+                    resize_priority_hovered |= caption_result.hovered;
+                    close_rect = close_rect.or(caption_result.close_rect);
+                    right_controls_w = right_controls_w.max(caption_w);
+                }
+
+                // 창 버튼 영역을 뺀 나머지에서만 드래그를 시작한다.
+                let drag_left = rect.left() + props.left_inset + left_controls_w;
+                let drag_right = rect.right() - right_controls_w;
+                if drag_right > drag_left {
+                    let drag_rect = egui::Rect::from_min_max(
+                        egui::pos2(drag_left, rect.top()),
+                        egui::pos2(drag_right, rect.bottom()),
+                    );
+                    if let Some(text) = caption {
+                        ui.painter().with_clip_rect(drag_rect).text(
+                            drag_rect.center(),
+                            egui::Align2::CENTER_CENTER,
+                            text,
+                            tasty_ui_widgets::label_font(th.font_size_body.value()),
+                            th.text_primary().to_egui(),
+                        );
+                    }
+                    let resp = ui.interact(
+                        drag_rect,
+                        egui::Id::unique(DRAG_AREA_ID),
+                        egui::Sense::CLICK.union(egui::Sense::DRAG),
+                    );
+                    let drag_started = if props.primary_drag_only {
+                        resp.drag_started() && only_primary_down(ui)
+                    } else {
+                        resp.drag_started()
+                    };
+                    if resp.double_clicked() {
+                        actions.push(TitlebarAction::ToggleMaximize);
+                    } else if drag_started {
+                        actions.push(TitlebarAction::StartDrag);
+                    }
+                }
+
+                ui.painter().hline(
+                    rect.x_range(),
+                    rect.bottom() - 0.5,
+                    egui::Stroke::new(
+                        th.border_width.value(),
+                        th.titlebar_border().to_egui_premultiplied(),
+                    ),
+                );
+            })
+    });
 
     TitlebarDrawResult {
         actions,
@@ -261,7 +264,7 @@ fn draw_window_buttons(
     for (i, &&button) in order.iter().enumerate() {
         let center = egui::pos2(cx, cy);
         let btn_rect = egui::Rect::from_center_size(center, egui::vec2(d, d));
-        let id = egui::Id::new(("tasty_titlebar_btn", i, button as u8 as usize));
+        let id = egui::Id::unique(("tasty_titlebar_btn", i, button as u8 as usize));
         let label = match button {
             WindowButton::Minimize => crate::i18n::t("titlebar.minimize"),
             WindowButton::Maximize => crate::i18n::t("titlebar.maximize"),
@@ -405,7 +408,7 @@ mod tests {
 
     /// `props` 타이틀바만 그린 패스를 12번 돌리며 첫 패스 뒤마다 Tab을 넣고, 패스마다 egui 포커스를 모은다.
     fn focus_per_tab(props: &TitlebarProps) -> Vec<Option<egui::Id>> {
-        let ctx = egui::Context::default();
+        let ctx = tasty_egui_theme::new_context();
         (0..12)
             .map(|k| {
                 let events = if k == 0 {
@@ -419,7 +422,7 @@ mod tests {
                         modifiers: egui::Modifiers::default(),
                     }]
                 };
-                drop(ctx.run(
+                ctx.run_pass(
                     egui::RawInput {
                         screen_rect: Some(egui::Rect::from_min_size(
                             egui::Pos2::ZERO,
@@ -432,7 +435,9 @@ mod tests {
                     |ctx| {
                         drop(draw_titlebar_view(ctx, props));
                     },
-                ));
+                )
+                .textures_delta
+                .clear();
                 ctx.memory(|m| m.focused())
             })
             .collect()
@@ -484,7 +489,7 @@ mod tests {
             popup_owns_keys: false,
         };
         let stops = focus_per_tab(&props);
-        let drag = egui::Id::new(DRAG_AREA_ID);
+        let drag = egui::Id::unique(DRAG_AREA_ID);
         assert!(!stops.contains(&Some(drag)), "{stops:?}");
         // 정지점이 하나뿐이면 egui Tab은 그 버튼과 포커스 없음을 번갈아 오간다.
         let held: Vec<_> = stops.iter().flatten().collect();

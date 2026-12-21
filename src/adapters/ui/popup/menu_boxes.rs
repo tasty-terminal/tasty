@@ -21,7 +21,7 @@ struct Submenus {
 type MenuBoxMap = std::collections::HashMap<PopupInstanceId, Submenus>;
 
 fn registry_id() -> egui::Id {
-    egui::Id::new("popup.menu_box_registry")
+    egui::Id::unique("popup.menu_box_registry")
 }
 
 /// 메뉴 본문을 그린 뒤 그 하위 메뉴를 보고한다.
