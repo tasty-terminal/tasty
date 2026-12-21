@@ -2,12 +2,12 @@
 //!
 //! 1. 완비: 형식을 읽을 수 있고, 모든 플러그인(`bundle = false` 포함)에 5플랫폼 산출물이 있으며
 //!    sha256·파일 이름·URL 형태가 맞다.
-//! 2. 계약 호환: 잠금 파일이 가리키는 릴리스가 빌드에 쓴 계약 값이 현재 tasty와 같다.
-//!    (a) host_api_version, (b) protocol 크레이트 버전, (c) manifest_version,
-//!    (d) Cargo.lock의 epaint 버전. (e) Cargo.lock epaint 출처로 고른 계약 행의 사본 트리 id(`epaint_fork`)는
-//!    릴리스 검사만 본다: `the_release_fork_and_lock_match_the_contract_row`는 `#[ignore]`라 일반 실행에서
-//!    빠지고 `scripts/release-epaint-check.sh`가 고른다(포크 rev를 올린 커밋부터 그 rev로 빌드한 플러그인
-//!    릴리스로 잠금을 올릴 때까지 develop에서는 둘이 다를 수 있다).
+//! 2. 계약 (a)~(d)(host_api_version, protocol 크레이트 버전, manifest_version, Cargo.lock의 epaint 버전)는
+//!    이 파일에서 보지 않는다. protocol이나 epaint를 올린 커밋은 그 커밋으로 빌드한 공식 플러그인 릴리스가
+//!    나오기 전에 push돼야 하므로, develop에서는 잠금과 현재 값이 다를 수 있다. (a)~(d)는 공식 플러그인
+//!    해석기(`official-plugins resolve`의 조건 7)가 본다. (e) Cargo.lock epaint 출처로 고른 계약 행의 사본
+//!    트리 id(`epaint_fork`)는 릴리스 검사만 본다: `the_release_fork_and_lock_match_the_contract_row`는
+//!    `#[ignore]`라 일반 실행에서 빠지고 `scripts/release-epaint-check.sh`가 고른다.
 //! 3. 집합: 잠금 파일의 `bundle = true` id는 모두 호스트 `BUILTINS`에 있고 `BUILTINS`의 id는 모두 잠금
 //!    파일에 있다. `bundle = false` 항목은 `BUILTINS` 안팎 어느 쪽이어도 된다. `OFFICIAL_PLUGIN_IDS`는
 //!    잠금 파일의 id를 모두 포함한다(번들하지 않고 따로 설치하는 공식 id가 더 있을 수 있다).
@@ -17,12 +17,8 @@
 //!    임시 루트에서 실제 bash로 실행해 받은 argv를 보고(Unix), PowerShell 줄은 원문을 읽는다. 잠금 항목의 `bundle`과 매니페스트의
 //!    `bundle`이 같은지는 `official_plugin_fixtures.rs`가 픽스처 매니페스트로 본다.
 //!
-//! 한계: 계약 대조는 버전 값만 본다. 버전을 올리지 않은 protocol schema 변경은 잡지 못한다.
-//! tasty 릴리스 사이의 develop에서는 protocol 변경이 `CHANGELOG.md`의 `[Unreleased]`에만 쌓이고
-//! 버전은 그대로이므로 이 가드는 그 변경을 원리적으로 보지 못한다. 실제로 잠금 릴리스의 tasty_rev
-//! 뒤 편집 결과 회신(Hello `capabilities`, `EditOutcome`)이 버전 0.2.16 그대로 들어왔다. 추가 변형이라
-//! 옛 플러그인과 호환되지만, 호환이 아닌 변경도 같은 방식으로 지나갈 수 있다. 트리 id 비교(엄격안)를
-//! 쓰지 않은 이유와 대신 지키는 규칙은 docs/dev-guide/plugin-packaging.md의 "계약 호환 가드" 절이다.
+//! 계약 (a)~(d)를 push 검사에서 보지 않는 이유와 계약 값을 올릴 때의 순서는
+//! docs/dev-guide/plugin-packaging.md의 "계약 호환 가드" 절이다.
 
 use std::collections::BTreeSet;
 use tasty_doc_guards::local_path::LocalPathExt as _;
@@ -30,9 +26,7 @@ use tasty_doc_guards::local_path::LocalPathExt as _;
 use tasty_doc_guards::epaint_fork;
 #[cfg(unix)]
 use tasty_doc_guards::floored_walk::{CountedOn, Floor, Pick, walk_dirs_with_floor};
-use tasty_doc_guards::official_plugins::{
-    LOCK_FILE, Lock, REFRESH_HINT, check, contract_mismatches, parse_lock, read_host_contract,
-};
+use tasty_doc_guards::official_plugins::{LOCK_FILE, Lock, REFRESH_HINT, check, parse_lock};
 #[cfg(unix)]
 use tasty_doc_guards::plugin_manifest_scan::{scan_text, top_level};
 use tasty_doc_guards::repo_root;
@@ -639,21 +633,6 @@ fn the_lock_file_is_complete() {
         problems.join("\n  ")
     );
     assert!(!lock.plugins.is_empty(), "{LOCK_FILE}에 플러그인이 없다");
-}
-
-#[test]
-fn the_lock_matches_the_host_contract() {
-    let lock = lock();
-    let host = read_host_contract(&repo_root()).unwrap_or_else(|e| panic!("{e}"));
-    let mismatches = contract_mismatches(&lock.release, &host);
-    assert!(
-        mismatches.is_empty(),
-        "잠금 파일의 릴리스 {} {}(tasty_rev {})는 현재 tasty와 계약이 다르다:\n  {}\n{REFRESH_HINT}",
-        lock.release.repository,
-        lock.release.tag,
-        lock.release.tasty_rev,
-        mismatches.join("\n  ")
-    );
 }
 
 /// 릴리스 검사. 태그의 `create-release`가 draft를 만들기 전에 같은 SHA에서 돈다. 계약 행이 포크 커밋의

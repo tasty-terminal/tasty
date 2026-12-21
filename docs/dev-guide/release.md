@@ -77,6 +77,15 @@ fast-forward가 거부되면 `release`에 `develop`에 없는 커밋이 있는 �
 - 실행 결과는 `gh run list --workflow=build-check.yml --commit <sha>`로 그 SHA의 실행을 찾고 `gh run view <run-id> --json jobs`로 세 잡의 `conclusion`이 모두 `success`인지 본다.
 - hotfix도 같은 `release` push를 지나므로 같은 조건을 적용한다([hotfix](branching.md#hotfix)).
 
+### 계약 값을 올리는 릴리스
+
+protocol 버전, epaint 버전·포크 rev, `HOST_API_VERSION`의 메이저, `MANIFEST_VERSION`을 올리는 릴리스는 그 변경을 §1~§4의 버전 커밋에 넣지 않는다. 공식 플러그인 Release는 push된 tasty 커밋에서 빌드되고, 잠금 파일은 그 Release가 나와야 갱신할 수 있으며, 버전 커밋은 §5에서 처음 push되기 때문이다. 릴리스 후보를 고르기 전에 아래 순서를 끝낸다([플러그인 패키징 — 계약 값을 올릴 때](plugin-packaging.md#계약-값을-올릴-때)).
+
+1. 계약 값 변경을 별도 커밋으로 `develop`에 넣고 push한다. protocol 버전을 올리면 `crates/tasty-plugin-protocol/CHANGELOG.md`의 새 버전 정리(§1-4)도 이 커밋에 넣는다. push 전 검사는 이 커밋을 막지 않는다. protocol·epaint를 올린 경우 develop CI도 통과하지만, `HOST_API_VERSION` 메이저나 `MANIFEST_VERSION`을 올린 경우는 현재 매니페스트 검증기가 옛 Release의 매니페스트를 거부하므로 3번까지 develop CI의 번들 준비 단계와 픽스처 대조가 실패한다([플러그인 패키징 — 계약 값을 올릴 때](plugin-packaging.md#계약-값을-올릴-때)).
+2. 공식 플러그인 레포가 그 커밋으로 핀을 옮겨 Release를 낸다.
+3. [잠금 파일 갱신](plugin-packaging.md#잠금-파일-갱신)으로 잠금 파일과 호스트 시험 픽스처를 그 Release로 올린 커밋을 `develop`에 넣는다.
+4. 그 뒤 위 절차대로 `release` 후보를 고르고 §1부터 진행한다.
+
 ### 1. 버전 + CHANGELOG
 
 1. `Cargo.toml`(루트) `version` 갱신, `cargo build` 로 `Cargo.lock` 갱신.
@@ -99,8 +108,8 @@ fast-forward가 거부되면 `release`에 `develop`에 없는 커밋이 있는 �
    ```bash
    cargo test -p tasty-doc-guards --test readme_badge_parity
    ```
-4. schema 변경이 있었다면 `crates/tasty-plugin-protocol/CHANGELOG.md` 도 동일 처리. break/deprecation 분류는 [api-conventions](api-conventions.md) "안정성 정책".
-5. 공식 플러그인 잠금 파일(`official-plugins.lock.toml`)을 확인한다. 잠금을 갱신하지 않을 때도 아래 두 명령을 돌린다. 둘째 명령은 develop 검사가 보지 않는 사본 트리 축(e)을 보는 릴리스 검사다([계약 호환 가드](plugin-packaging.md#계약-호환-가드)). 공식 플러그인 레포에 이번 릴리스에 넣을 새 릴리스가 있거나, 4번에서 protocol 버전을 올렸거나, 아래 확인이 실패하면 [잠금 파일 갱신](plugin-packaging.md#잠금-파일-갱신) 절차로 갱신해 이 단계의 커밋에 넣고 다시 돌린다. protocol 버전을 올렸거나 포크 rev가 바뀐 경우는 그 상태로 빌드한 플러그인 릴리스가 먼저 있어야 한다. 릴리스 검사가 행과 포크 소스의 불일치로 실패하면 플러그인 릴리스를 요청하기 전에 계약 행부터 바로잡는다(같은 절의 "실패하면").
+4. schema 변경이 있었다면 `crates/tasty-plugin-protocol/CHANGELOG.md` 도 동일 처리. protocol 버전을 올렸다면 이 처리는 [계약 값을 올리는 릴리스](#계약-값을-올리는-릴리스)의 별도 커밋에서 이미 끝나 있다. break/deprecation 분류는 [api-conventions](api-conventions.md) "안정성 정책".
+5. 공식 플러그인 잠금 파일(`official-plugins.lock.toml`)을 확인한다. 잠금을 갱신하지 않을 때도 아래 두 명령을 돌리고, 잠금의 `[release]` 값을 현재 tasty의 계약 값과 대조한다([계약 호환 가드](plugin-packaging.md#계약-호환-가드)의 (a)~(d)축 표). 첫 명령은 완비·집합 가드이고 계약 값은 보지 않는다. 둘째 명령은 develop 검사가 보지 않는 사본 트리 축(e)을 보는 릴리스 검사다. develop에서는 계약 값을 올린 커밋 뒤에 잠금이 계약과 맞지 않을 수 있다. 계약 값을 올린 릴리스는 [계약 값을 올리는 릴리스](#계약-값을-올리는-릴리스) 순서로 잠금이 이미 갱신돼 있어야 한다. 계약 값 대조가 다르면 이 단계에서 고치지 않고 릴리스를 멈춘 뒤 그 순서로 돌아간다. 공식 플러그인 레포에 이번 릴리스에 넣을 새 릴리스(이미 push된 tasty 커밋에서 빌드된 것)가 있거나 아래 확인이 실패하면 [잠금 파일 갱신](plugin-packaging.md#잠금-파일-갱신) 절차로 갱신해 이 단계의 커밋에 넣고 다시 돌린다. 릴리스 검사가 행과 포크 소스의 불일치로 실패하면 플러그인 릴리스를 요청하기 전에 계약 행부터 바로잡는다(같은 절의 "실패하면").
    ```bash
    cargo test -p tasty-doc-guards --test official_plugins_lock
    bash scripts/release-epaint-check.sh

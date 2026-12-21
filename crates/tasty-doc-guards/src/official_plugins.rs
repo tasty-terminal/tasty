@@ -775,6 +775,8 @@ pub struct HostContract {
 }
 
 /// 잠금 파일의 계약 값이 현재 tasty와 다른 축 (a)~(d)를 모두 돌려준다. 비어 있으면 통과다.
+/// 공식 플러그인 해석기의 조건 7이 쓴다. push·CI의 doc-guards는 이 대조를 하지 않는다(protocol·epaint를
+/// 올린 커밋은 그 커밋으로 빌드한 플러그인 릴리스보다 먼저 push돼야 한다).
 /// 버전 값만 비교하므로 버전을 올리지 않은 protocol schema 변경은 잡지 못한다.
 pub fn contract_mismatches(release: &Release, host: &HostContract) -> Vec<String> {
     let mut out = Vec::new();
