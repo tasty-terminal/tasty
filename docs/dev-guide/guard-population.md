@@ -112,7 +112,7 @@ match 팔을 표와 대조할 때는 `tasty_doc_guards::match_arms`를 사용한
 지원하지 않는 구조는 Err로 반환한다. 그러나 팔의 패턴을 리터럴 이름으로 읽을 수 없는
 경우의 처리는 소비자마다 다르다. 공용 구조 분석기의 오류 처리를 모든 소비자의 검출 보장으로 확대하지 않는다.
 
-release 표 검사(`tests/ipc_release_table_excludes_input_reproduction.rs`)는 라우터 본문의
+release 표 검사(`tests/it/ipc_release_table_excludes_input_reproduction.rs`)는 라우터 본문의
 모든 match 블록을 이 판정기로 읽고, Err면 실패한다. 리터럴 이름이 아닌 조각은 메서드 후보가
 아니라서 건너뛴다. debug 게이트는 팔 단위로 판정한다. 팔 앞 속성, 그 팔을 감싼 팔의 속성,
 match를 감싼 블록·문장의 cfg를 본다. 마지막 것은 팔 속성을 지운 사본에서 줄 단위로 계산하므로

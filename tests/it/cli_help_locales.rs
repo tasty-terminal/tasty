@@ -1,6 +1,5 @@
 //! 실행 중인 인스턴스 없이 CLI 진입점의 도움말·clap 오류를 확인한다.
-#[path = "spawn_diag/mod.rs"]
-mod spawn_diag;
+use crate::spawn_diag;
 
 use tasty_utils::local_path::LocalPathExt as _;
 

@@ -1363,7 +1363,7 @@ fn consumer_files_under(base: &Path) -> Vec<PathBuf> {
                 continue;
             }
             // 자기 명부의 키를 사용처로 세면 등록만으로 검사가 통과하므로 이 파일은 제외한다.
-            if rel == "tests/i18n_key_parity.rs" {
+            if rel == "tests/it/i18n_key_parity.rs" {
                 continue;
             }
             let ext = path

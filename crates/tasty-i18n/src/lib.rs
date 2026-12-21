@@ -1800,7 +1800,7 @@ mod tests {
     }
 
     /// 두 방식을 섞은 문자열은 번호 방식으로 채우고 `{}` 는 그대로 둔다. 카탈로그 검사가 이런 문자열을
-    /// 막는다(tests/i18n_key_parity.rs).
+    /// 막는다(tests/it/i18n_key_parity.rs).
     #[test]
     fn a_mixed_string_is_filled_as_numbered_and_keeps_its_bare_braces() {
         assert!(has_numbered_placeholder("{} {0}"));

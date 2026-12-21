@@ -481,7 +481,7 @@ self-hosted 러너에서 도는 일반 검사 잡은 이전 실행의 `target/`�
 - `target`을 지우는 때: 그 작업 트리에서 그날(러너 머신의 지역 날짜) 처음 도는 잡, 표지가 없을 때,
   빌드 캐시가 놓인 볼륨(`target`, 없으면 작업 트리)의 여유가 임계값 이하일 때다. 임계값은 150GB(10^9 바이트, `df -h`로는 약 140G)이고 러너 환경변수
   `TASTY_CI_CACHE_MIN_FREE_GB`로 머신마다 바꾼다. 삭제는 표지부터 지운 뒤 한다. 표지는 `target/.ci-cache-day`이고 정확한 판정은
-  스크립트의 `decide` 함수와 `tests/ci_prepare_workspace_gate.rs`가 정본이다. 삭제가 실패하면 스텝이
+  스크립트의 `decide` 함수와 `tests/it/ci_prepare_workspace_gate.rs`가 정본이다. 삭제가 실패하면 스텝이
   실패한다. `target` 본체 삭제가 실패했으면 표지는 이미 지워져 다음 잡이 다시 지운다. `target`이 작업
   트리와 다른 장치에 있거나 그 아래에 마운트 지점이 있으면 재귀 삭제가 다른 볼륨의 파일까지 지우므로, 표지와
   파일을 건드리기 전에 스텝을 실패시킨다. 마운트 지점은 `mount` 출력에서 읽고 형식은 OS별로 다르게 본다.
@@ -644,7 +644,7 @@ cargo build -p tasty-doc-guards --bin workflow-channels
 | 테스트가 어디 있나 | 자동 **실행** | 자동 **컴파일** | 실례 |
 |---|---|---|---|
 | lib 유닛 테스트 (`src/`·`crates/*/src/` 안의 `#[cfg(test)] mod tests`) | **있다** — 두 조합 모두가 유닛 타깃을 포함한다. 기본 조합은 `crossplatform-check`·`crossplatform-check-macos` 의 **세 잡 모두**가 `--lib --bins` 로 돌린다(`check-macos` · `check-windows` · `check-linux-gui` 의 `cargo test (linux, gui, unit)` 스텝), 헤드리스 조합은 `check-headless` 의 전체 스위트가 담는다. 한때 조합 격자에 빈 칸(Linux + gui + debug)이 있었고 지금은 그 gui 스텝이 채운다 — 아래 절 | 있다 | `ui_font_size_tokens_are_integers_at_every_zoom` |
-| 통합 테스트 (`tests/*.rs`) | **루트에는 헤드리스 조합만 있다** — `check-headless` 가 갤러리를 제외한 전체 스위트를 돌린다(gui feature 로 묶여 이 조합에서 컴파일하지 않는 `multi_window_owner_routing` 은 `check-linux-gui`의 관측용 gui/Xvfb 스텝이 돌리지만 `continue-on-error` 라 **차단하지 않는다**). **루트 기본 조합에는 없다** — 그 조합의 세 잡은 `--lib --bins` 이고(크레이트의 별도 단계는 Windows의 `-p tasty-shm -p tasty-doc-guards`와 [Linux 갤러리 검사](#linux-갤러리-검사)에 있다) `test.yml` 의 전체 스위트는 `workflow_dispatch` 전용 그리고 `check-headless` 는 `paths-ignore: docs/** · **/*.md` 뒤에 있어 **문서만 바뀐 push 에서는 이 칸이 통째로 비는 것**에 유의한다 | **있다** — clippy `--all-targets` 가 타깃으로 잡는다(Windows gui·Windows headless·Windows release·Linux headless·Linux gui·Linux headless release workspace clippy 스텝. gui feature로 묶인 통합 타깃은 Windows gui·Windows release·Linux gui 스텝이 컴파일한다. Windows release·Linux headless release는 `#![cfg(debug_assertions)]` 통합 타깃을 선택하지만 그 본문은 제외된다) | `tests/i18n_key_parity.rs` |
+| 통합 테스트 (`tests/*.rs`) | **루트에는 헤드리스 조합만 있다** — `check-headless` 가 갤러리를 제외한 전체 스위트를 돌린다(gui feature 로 묶여 이 조합에서 컴파일하지 않는 `multi_window_owner_routing` 은 `check-linux-gui`의 관측용 gui/Xvfb 스텝이 돌리지만 `continue-on-error` 라 **차단하지 않는다**). **루트 기본 조합에는 없다** — 그 조합의 세 잡은 `--lib --bins` 이고(크레이트의 별도 단계는 Windows의 `-p tasty-shm -p tasty-doc-guards`와 [Linux 갤러리 검사](#linux-갤러리-검사)에 있다) `test.yml` 의 전체 스위트는 `workflow_dispatch` 전용 그리고 `check-headless` 는 `paths-ignore: docs/** · **/*.md` 뒤에 있어 **문서만 바뀐 push 에서는 이 칸이 통째로 비는 것**에 유의한다 | **있다** — clippy `--all-targets` 가 타깃으로 잡는다(Windows gui·Windows headless·Windows release·Linux headless·Linux gui·Linux headless release workspace clippy 스텝. gui feature로 묶인 통합 타깃은 Windows gui·Windows release·Linux gui 스텝이 컴파일한다. Windows release·Linux headless release는 `#![cfg(debug_assertions)]` 통합 타깃을 선택하지만 그 본문은 제외된다) | `tests/it/i18n_key_parity.rs` |
 | SemVer 가드 3종 | **있다** — `semver-guards`가 두 패키지에서 `--test`로 이름을 지목한다 (develop·release·main push · 수동) | 있다 | `tasty-ipc`의 `api_baseline_0_7` · `cli_naming_count_drift`, `tasty-doc-guards`의 `changelog_unreleased` |
 | 포맷 | **있다** — `format-check.yml` (develop·release·main push · PR) + pre-push B.19 | — | `cargo fmt --check` |
 
@@ -958,7 +958,7 @@ GUI 관련 문서 검사는 실행·ignore 플래그·결과 설명을 별도로
 
 테스트가 통과해도 같은 도출이나 파일 읽기를 반복해 느려질 수 있다.
 시간만 보면 러너 부하에 흔들리므로 알려진 캐시·정리 작업은 실행 횟수를 관측한다.
-`tests/i18n_key_parity.rs`는 같은 도출을 두 번 호출해 둘째 호출의 새 도출이 0인지 먼저 확인하고,
+`tests/it/i18n_key_parity.rs`는 같은 도출을 두 번 호출해 둘째 호출의 새 도출이 0인지 먼저 확인하고,
 전체 도출에도 상한을 둔다. 상한을 입력 줄 수에 비례시켜 반복 작업을 허용하지 않는다.
 이는 알려진 캐시만 보호하며 모든 테스트의 성능을 검사하는 일반 게이트가 아니다.
 

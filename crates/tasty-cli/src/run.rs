@@ -192,7 +192,7 @@ fn placement_is_remote(
 
 /// 플러그인 CLI 단발 요청. 훅 전달 실패는 로컬 파일에 기록한다.
 /// 훅 매니페스트가 polling/auto_wait를 선언하면 이 경로를 우회하므로
-/// tests/hook_commands_stay_on_the_recording_path.rs가 그 선언을 막는다.
+/// tests/it/hook_commands_stay_on_the_recording_path.rs가 그 선언을 막는다.
 /// 포트 조회·연결·준비·JSON-RPC 오류와 성공 응답의 host_call_failures를 기록한다.
 /// 응답 뒤 stdout 쓰기 실패는 전달 실패가 아니므로 여기에 기록하지 않는다.
 fn run_dynamic_client(

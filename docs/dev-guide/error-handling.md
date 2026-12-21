@@ -375,7 +375,7 @@ crash report 가 된다. Rust 런타임은 SIGPIPE 를 무시하도록 두고 Wi
 **stdout 쓰기도 `Result` 로 받아 처리한다** — 근거와 대안은 [CLI 크레이트 내부 구조 — 세 갈래 대칭](cli-structure.md).
 
 - `crates/tasty-cli` 는 stdout 에 **`crate::out` 의 `outln!` / `out!`** 로만 쓴다(`println!` /
-  `print!` 금지 — `tests/cli_stdout_broken_pipe.rs` 가 소스 스캔으로 강제). 값은
+  `print!` 금지 — `tests/it/cli_stdout_broken_pipe.rs` 가 소스 스캔으로 강제). 값은
   `anyhow::Result<()>` 라 `?` 로 올린다. 개행 없는 출력 뒤의 flush 는 `crate::out::flush()?`,
   stdout 에 직접 쓰는 외부 코드(clap `print_help`)의 `io::Result` 는 `crate::out::from_io(..)?`.
 - `ErrorKind::BrokenPipe` 는 `StdoutClosed` 로 구분돼 호출 스택을 타고 올라오고, CLI 진입점

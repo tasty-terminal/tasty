@@ -237,7 +237,7 @@ fn quoted_and_string_hidden_bundle_keys_read_like_toml() {
     }
 }
 
-/// sync 시험(`tests/official_plugin_fixture_sync.rs`)과 같은 원문으로 표가 된 `bundle`을 거부 이유와 함께 본다.
+/// sync 시험(`tests/it/official_plugin_fixture_sync.rs`)과 같은 원문으로 표가 된 `bundle`을 거부 이유와 함께 본다.
 /// 빈 인용 키 표 `[""]`와 따옴표 조각 `"bundle.other"`는 `bundle`이 아니라 기본값 true로 읽는다.
 #[cfg(unix)]
 #[test]

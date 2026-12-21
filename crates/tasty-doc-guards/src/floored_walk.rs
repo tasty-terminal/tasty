@@ -108,7 +108,7 @@ pub mod populations {
         measured_on: "2026-10-09",
         counted_on: super::CountedOn::Tree(
             "5a253f345 — 루트 tests/ 바로 아래 통합 테스트 타깃 49개를 확인했다. \
-             48 -> 49 이고 더해진 하나는 `tests/plugin_bump_fixup.rs` 다. \
+             48 -> 49 이고 더해진 하나는 `tests/it/plugin_bump_fixup.rs` 다. \
              이전 회차: 400820ee3 — 48개.",
         ),
         how: "`tests/` 바로 아래 `.rs` — **한 겹만**이다. 더 깊은 것은 타깃이 아니라 그 \

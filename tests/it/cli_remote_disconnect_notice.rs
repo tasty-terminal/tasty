@@ -2,8 +2,7 @@
 //! 응답 출력 자리에서 stderr 로 나가므로 단위 시험이 지나지 못한다. 인스턴스를 띄우지 않고 임시
 //! TASTY_HOME 의 포트 파일로 가짜 호스트에 붙인다.
 
-#[path = "spawn_diag/mod.rs"]
-mod spawn_diag;
+use crate::spawn_diag;
 
 use tasty_utils::local_path::LocalPathExt as _;
 

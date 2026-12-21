@@ -2,8 +2,7 @@
 //! 합성 plugin은 실행 파일이 없는 매니페스트이며, 포트 파일은 수신만 하는 리스너를 가리킨다.
 //! 도움말 출력이 plugin 실행·IPC 연결·stdin 소비 없이 끝나는지도 함께 확인한다.
 
-#[path = "spawn_diag/mod.rs"]
-mod spawn_diag;
+use crate::spawn_diag;
 
 use tasty_utils::local_path::LocalPathExt as _;
 

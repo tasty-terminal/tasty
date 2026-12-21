@@ -1,8 +1,7 @@
 //! 기본 출력이 부모 ID 표인지 실제 바이너리로 확인한다. 표 갈래는 응답을 stdout 에 쓰는 자리라
 //! 단위 시험이 지나지 못한다. 인스턴스를 띄우지 않고 임시 TASTY_HOME 의 포트 파일로 가짜 호스트에 붙인다.
 
-#[path = "spawn_diag/mod.rs"]
-mod spawn_diag;
+use crate::spawn_diag;
 
 use tasty_utils::local_path::LocalPathExt as _;
 

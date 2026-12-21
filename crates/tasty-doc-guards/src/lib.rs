@@ -246,7 +246,7 @@ pub fn missing_referents<'a>(
 }
 
 // METHOD_TABLE의 권한을 텍스트로 읽는다. 실제 런타임 표와의 일치는 본체의
-// tests/method_table_readings_agree.rs가 확인해 여기의 추가 의존성을 피한다.
+// tests/it/method_table_readings_agree.rs가 확인해 여기의 추가 의존성을 피한다.
 
 /// 줄 주석을 지운다. 문자열 리터럴 안의 `//` 는 건드리지 않는다.
 pub fn strip_line_comments(src: &str) -> String {

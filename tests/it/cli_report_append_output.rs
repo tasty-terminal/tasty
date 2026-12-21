@@ -3,8 +3,7 @@
 //! 실제 바이너리를 가짜 호스트에 붙여 두 스트림과 종료 코드를 본다. 인스턴스는 띄우지 않으며
 //! CLI 는 임시 TASTY_HOME 의 포트 파일로 가짜 호스트를 찾는다.
 
-#[path = "spawn_diag/mod.rs"]
-mod spawn_diag;
+use crate::spawn_diag;
 
 use tasty_utils::local_path::LocalPathExt as _;
 

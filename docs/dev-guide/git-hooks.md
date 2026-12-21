@@ -75,7 +75,7 @@ amend 때 도는 pre-commit은 플러그인 버전을 보지 않는다. fixup이
 - 그만두기: `git rebase --abort`로 rebase 전 커밋과 트리로 돌아간다.
 - `git status --porcelain --untracked-files=no`에 수정이 남아 있다면(되돌리기 실패를 알린 경우) 다시 실행하기 전에 `git restore --source=HEAD --staged --worktree -- .`로 버린다. 남은 수정이 있으면 fixup은 판정 불가(2)로 거절한다.
 
-`tests/plugin_bump_fixup.rs`가 amend 훅 실패와 뒤쪽 플러그인의 version 불일치에서 트리가 깨끗하게 남는지, 이어 가기와 그만두기가 실제로 되는지 rebase 중에 확인한다.
+`tests/it/plugin_bump_fixup.rs`가 amend 훅 실패와 뒤쪽 플러그인의 version 불일치에서 트리가 깨끗하게 남는지, 이어 가기와 그만두기가 실제로 되는지 rebase 중에 확인한다.
 
 rebase의 exec는 커밋마다 fixup을 실행하므로, 합치기 전에 돌리면 같은 플러그인을 바꾼 커밋 수만큼 patch가 올라간다. 커밋을 하나로 합친 뒤에 돌려 작업 하나가 patch +1만 받게 한다. 합친 커밋에 이미 증가가 들어 있으면 fixup은 더 올리지 않는다. 그러나 작업 브랜치에서 버전 줄을 직접 바꾸면 rebase 충돌이 다시 생기므로, 작업 브랜치에서는 버전 줄을 건드리지 않는다.
 

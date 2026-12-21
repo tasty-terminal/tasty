@@ -1,8 +1,7 @@
 //! 잘못된 CLI 인자가 서버 연결보다 먼저 거절되는지 확인한다.
 //! 포트 파일 없는 임시 홈을 사용하고 번역되지 않는 옵션 이름·포트 파일명으로 오류를 비교한다.
 
-#[path = "spawn_diag/mod.rs"]
-mod spawn_diag;
+use crate::spawn_diag;
 
 use tasty_utils::local_path::LocalPathExt as _;
 

@@ -122,7 +122,7 @@ regular(`put/get/delete/list/exists/count/scopes/stats/query/export/import`) · 
 | `report_append` | 실행 중인 v2 작업 회차의 report 에 텍스트 기록 하나를 더한다(`address`·`text`). `address` 는 러너가 자식에게 준 `TASTY_TASK_REPORT` 값이나 agent 지시에 실린 주소이며 토큰을 담는다. 크기 한도를 넘어 잘리거나 저장하지 않아도 성공이고 응답 `result` 가 `stored`·`omitted` 로 알린다. 토큰이 맞지 않거나 회차가 끝났으면 `-32018` 과 `error.data.reason`(`token_mismatch`·`closed`). agent task 의 세션이 세션 토큰으로 부르므로 `agent` 권한으로 연다. 세션 호출은 `task_submit_result` 처럼 자기 세션에 지시를 보낸 회차에만 쓰고, 아니면 `not_the_session` 이다. 세션이 아닌 agent id 는 `-32001`([agent-runner](../dev-guide/agent-runner.md#workflow-report)) |
 | `task_turn_report` | provider 플러그인이 훅에서 턴 시작·끝(`final_answer` 또는 `error`)을 알린다. 그 provider namespace 를 소유한 플러그인만 부를 수 있고(그 밖은 `-32001`), surface 에 묶인 agent task 회차가 없으면 아무것도 하지 않는다 |
 
-다음 두 메서드는 **로컬 호출만 허용**하며 플러그인은 호출할 수 없다. 둘 다 [METHOD_TABLE](../../crates/tasty-ipc/src/method_meta.rs)에 `local_only()`로 등록되어 있다. 라우터가 처리하는 메서드는 모두 이 표에 등록한다. 미등록 메서드의 `UnknownMethod` 거부와 의도한 접근 제한을 구분하기 위해 `tests/ipc_router_table_parity.rs`로 누락을 검사한다.
+다음 두 메서드는 **로컬 호출만 허용**하며 플러그인은 호출할 수 없다. 둘 다 [METHOD_TABLE](../../crates/tasty-ipc/src/method_meta.rs)에 `local_only()`로 등록되어 있다. 라우터가 처리하는 메서드는 모두 이 표에 등록한다. 미등록 메서드의 `UnknownMethod` 거부와 의도한 접근 제한을 구분하기 위해 `tests/it/ipc_router_table_parity.rs`로 누락을 검사한다.
 
 | 메서드 | 로컬로 제한하는 이유 |
 |---|---|

@@ -251,7 +251,7 @@ mod tests {
     use super::*;
 
     /// 액션 수에 맞는 단수·복수 키를 고르는지 확인한다.
-    /// 번역과 placeholder 일치는 tests/i18n_key_parity.rs에서 확인한다.
+    /// 번역과 placeholder 일치는 tests/it/i18n_key_parity.rs에서 확인한다.
     #[test]
     fn only_exactly_one_unknown_action_takes_the_singular_line() {
         let none = notice_line(&BundleNotice::UnknownActions(Vec::new()));

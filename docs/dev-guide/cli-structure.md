@@ -95,7 +95,7 @@ clap 이 첫 문단을 짧은 help(`-h`), 전체를 긴 help(`--help`)로 그대
 
 도움말은 매니페스트만 읽는다. plugin 프로세스·GUI·IPC 연결·stdin 읽기는 일어나지 않는다.
 읽지 못한 매니페스트는 기존 경고를 출력하고 건너뛰며 host 도움말은 계속 표시한다.
-시험은 `tests/cli_help_entrypoints.rs`다.
+시험은 `tests/it/cli_help_entrypoints.rs`다.
 
 ### 도움말 표시 계약
 
@@ -169,7 +169,7 @@ UTF-8이 아닌 인자가 있으면 첫 번째 것의 위치를 stderr에 한 �
   거절하면 아무것도 실행하거나 전송하지 않는다. 이 뒤의 경로는 검사를 통과한 argv 하나를 쓰고, 파싱 오류 출력
   (`format_parse_error`)도 그 argv를 인자로 받는다.
 - Windows는 짝 없는 서로게이트가 든 인자가 같은 오류가 된다(`OsString::into_string` 실패). 이 경우는 `argv.rs`의
-  단위 시험이 덮고, 바이너리를 실제로 띄우는 시험은 Unix 전용 `tests/cli_rejects_non_utf8_argv.rs`다.
+  단위 시험이 덮고, 바이너리를 실제로 띄우는 시험은 Unix 전용 `tests/it/cli_rejects_non_utf8_argv.rs`다.
 
 ## 진입점 (`run.rs`)
 
@@ -183,7 +183,7 @@ UTF-8이 아닌 인자가 있으면 첫 번째 것의 위치를 stderr에 한 �
 연결 뒤에 남는다. plugin 동적 명령(`try_run_plugin_cli`)도 같은 순서다. 그래서 인스턴스가 없을
 때의 종료 코드도 그 인자 오류의 값이다(근거·대안은
 이 문서).
-시험은 `tests/cli_maps_args_before_connecting.rs`.
+시험은 `tests/it/cli_maps_args_before_connecting.rs`.
 
 인자 오류의 코드는 해당 검사에서 정한 1 또는 2이며 서버 부재 때문에 1로 덮지 않는다.
 `preset save --file -`는 연결 전에 stdin을 읽고, memory TTL의 expires_at도 요청 매핑
@@ -206,7 +206,7 @@ BrokenPipe는 `StdoutClosed`로 구분해 CLI 진입점의 `quiet_if_stdout_clos
 
 stderr에는 `errln!`을 사용한다. 쓰기 실패는 더 보고할 채널이 없으므로 무시하지만,
 원래 명령의 실패 1·파싱 오류 2 등 종료 코드는 유지한다. 실제 버그의 panic hook은 유지한다.
-관련 시험은 `tests/cli_stdout_broken_pipe.rs`다.
+관련 시험은 `tests/it/cli_stdout_broken_pipe.rs`다.
 
 ## 부모 ID 표 (`format/parent_table.rs`)
 
@@ -249,7 +249,7 @@ data가 없거나 null이면 둘째 줄을 출력하지 않는다. `data: ` 접�
 그 밖에 ID로 대상을 지정하거나 전역 상태를 읽는 기능은 CLI를 제공한다.
 사유 표는 [API 규약](api-conventions.md)에 한 번만 관리한다.
 
-`tests/cli_method_table_parity.rs`는 요청 매핑의 메서드, 명시적 method 필드,
+`tests/it/cli_method_table_parity.rs`는 요청 매핑의 메서드, 명시적 method 필드,
 번들 plugin 매니페스트의 ipc_method를 읽어 표와 양방향 대조한다.
 플래그 뒤의 호출이나 통신하지 않는 클라이언트 명령도 있으므로 이름이나 네트워크 요청
 개수만으로 진입점 부재를 단정하지 않는다. 문자열 추출은 실제 실행의 완전한 증명이 아니며

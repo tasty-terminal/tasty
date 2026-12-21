@@ -3,7 +3,7 @@
 //! 외부 호출에서 -32016 으로 거절되므로 문서가 따로 적는다.
 //! 권한별 표에는 토큰을 요구하지 않는 메서드가 빠질 수 있어 별도 목록이 필요하다.
 //! Plugin 호출자는 토큰을 보유하지 않고 메서드의 plugin_callable 여부만 검사받으므로 이 목록과 무관하다.
-//! METHOD_TABLE은 공용 텍스트 파서로 읽으며, 런타임 값과의 일치는 tests/method_table_readings_agree.rs에서 확인한다.
+//! METHOD_TABLE은 공용 텍스트 파서로 읽으며, 런타임 값과의 일치는 tests/it/method_table_readings_agree.rs에서 확인한다.
 //! 문서의 분류 사유가 맞는지는 판단하지 않는다.
 
 use std::collections::BTreeSet;

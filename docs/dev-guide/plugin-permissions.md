@@ -109,7 +109,7 @@ raw memory KV에서 tasty. 접두사는 호스트 전용이다. plugin·agent는
 
 위 표는 `crates/tasty-doc-guards/tests/it/permission_free_methods_docs_parity.rs` 가 `METHOD_TABLE` 을 `crates/tasty-ipc/src/method_meta.rs` 에서 읽어 양방향으로 강제한다 — 새 메서드를 `plugin(&[])` 로 등록하면 이 표에도 넣어야 통과한다.
 이 검사는 `doc-guards.yml`에서 경로 필터 없이 매 push에 실행된다
-([CI 가이드](ci-gates.md)). `tests/method_table_readings_agree.rs`는 텍스트로 읽은
+([CI 가이드](ci-gates.md)). `tests/it/method_table_readings_agree.rs`는 텍스트로 읽은
 메서드 표를 실제 런타임 목록과 대조한다. 검사기는 어느 근거 분류에 넣을지는 판단하지 않는다.
 
 ### `network` — 여는 것 하나

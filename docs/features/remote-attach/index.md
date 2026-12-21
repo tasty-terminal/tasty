@@ -759,7 +759,7 @@ bulk 파일 전송과 mirror 터미널 이미지 붙여넣기 업로드에 대�
 - Given 사용자가 끊어 `disconnected` 인 저장된 원격 행 When `tasty remote disconnect --workspace <행 id>` 를 다시 실행 Then 종료 코드 0 으로 `disconnected:false, already_disconnected:true, previous_state:"disconnected"` 를 출력하고 stderr 에 이미 끊겨 있다는 안내를 쓰며, 세션·시도·표지와 토스트에 변화가 없다.
   - 응답 필드, `Detach` 를 다시 보내지 않음, 행 토큰·세션 단계·끊음 표지가 그대로임은 앱 층 시험 `src/app/attach/auto_attach/tests/row_disconnect_app_tests.rs` 가 잰다. 그 장치에는 토스트를 받을 창이 없어 토스트는 재지 않는다.
   - 토스트가 다시 뜨지 않는 근거는 코드 구조다. 닫기 결과 안내는 `Detach` 전송과 같은 갈래에 있고, 이미 끊긴 행은 그 앞에서 돌아간다(`disconnect_saved_row`).
-  - stdout JSON·stderr 안내·종료 코드는 실제 바이너리를 가짜 호스트에 붙이는 `tests/cli_remote_disconnect_notice.rs` 가 잰다. 저장 행을 실제 인스턴스로 만든 실행은 하지 않았다(저장 행은 GUI 원격 연결 팝업에서만 생긴다).
+  - stdout JSON·stderr 안내·종료 코드는 실제 바이너리를 가짜 호스트에 붙이는 `tests/it/cli_remote_disconnect_notice.rs` 가 잰다. 저장 행을 실제 인스턴스로 만든 실행은 하지 않았다(저장 행은 GUI 원격 연결 팝업에서만 생긴다).
 - Given 일반 workspace 나 없는 id When `tasty remote disconnect` Then 종료 코드 1 이고 stderr 의 `data:` 줄에 각각 `not_a_mirror`·`workspace_not_found` 가 있다. 두 이유의 판정은 앱 층 시험이 잰다. CLI 의 stderr 오류·`data:` 줄·종료 코드 1 은 위 CLI 시험이 `not_a_mirror` 응답으로 잰다.
 - Given 그 항목을 누른 상태 When 확인 팝업이 떠 있다 Then 점유는 아직 유지되고, 취소·Escape·바깥 클릭 어느 쪽으로 닫아도 점유가 그대로 남는다.
 - Given 확인 팝업이 떠 있는 동안 원격이 스스로 끊었다 When 다음 프레임 Then 팝업은 즉시 닫힌다(대상 없는 확인을 남기지 않는다).
