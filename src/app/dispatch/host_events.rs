@@ -346,6 +346,12 @@ impl App {
                     new_pane,
                     direction,
                 } => pane::emit_split(mgr, original_pane, new_pane, direction),
+                PendingHostEvent::SplitRatioChanged {
+                    owner_id,
+                    in_tab,
+                    path,
+                    ratio,
+                } => pane::emit_ratio_changed(mgr, owner_id, in_tab, path, ratio),
                 PendingHostEvent::ProcessStarted {
                     surface_id,
                     pid,

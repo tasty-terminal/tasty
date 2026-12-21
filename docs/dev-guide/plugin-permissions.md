@@ -46,9 +46,6 @@ alias는 canonical 이름으로 판정·집계한다.
 전체 토큰 목록은 아래 [토큰 전체 — 무엇을 여나](#토큰-전체--무엇을-여나). scoped 검증 규칙:
 
 - `ipc.invoke:<prefix>` — `is_valid_ipc_prefix`(소문자 시작+소문자/숫자/`_`, ≤32) **그리고** 호스트 예약어 거부.
-- `ext:<plugin_id>` — `is_valid_plugin_id`(reverse-DNS).
-- `file_handler.extend:<id>` / `file_handler.handle:<id>` — `is_valid_detector_id`, `$unknown` 거부.
-- `hook_handler.handle:<id>` — `is_valid_hook_handler_id`(소문자+숫자+`-`, ≤32). `$`-prefix reserved 개념 없음. `hook_handler.define` 은 scope 없는 base 토큰.
 
 형식 위반 토큰은 `from_token` 이 `None` → `session.issue` 가 `unknown permission token` 으로 거부.
 
@@ -66,7 +63,6 @@ alias는 canonical 이름으로 판정·집계한다.
 | `clipboard.write` | `clipboard.set_text` | — |
 | `fs.read` | `file_handler.dispatch` · `surface.file.open` · `image.reload` · `markdown.navigate` · `mirror.git.query` · `mirror.content.request` · `file_picker.trigger` | — |
 | `fs.write` | `image.save` · `image.export_png` | — |
-| `process.spawn` | **없음** — `method_meta` 어느 메서드도 요구하지 않는다 | 없음 |
 | `terminal.spawn` | `terminal.spawn` · `terminal.respawn` · `pty.spawn` · `pty.attach_surface` · `surface.wake` · `surface.respawn_terminal` · `attach.agent_call` · `attach.agent_commit` | — |
 | `terminal.write` | `surface.send` · `surface.send_key` · `surface.send_to` · `terminal.tell` · `terminal.broadcast` · `pty.write` · `pty.kill` 등 | — |
 | `terminal.read` | `surface.read_since_mark` · `surface.screen_text` · `surface.commands` · `output.observe_*` · `pty.read` · `pty.wait` 등 | — |
@@ -82,14 +78,7 @@ alias는 canonical 이름으로 판정·집계한다.
 | `ui.banner` | `banner.declare` · `banner.open` · `banner.close` | `ui.popup` 과 같다 |
 | `ui.settings_page` | `settings.get_plugin_setting` · `settings.initialize_input_rule` | 입력 기본값은 호출자/앱별 최초 등록만 허용하며 기존 규칙·사용자 삭제를 덮어쓰지 않음. plugin 의 입력 기본값은 `on_start` 안에서만(밖이면 `-32024`) |
 | `window.spawn` | `window.declare` · `window.undeclare` · `window.open` | `ui.popup` 과 같다 |
-| `file_handler.define` | 없음 | 없음 |
-| `hook_handler.define` | 없음 | 없음 |
-| `completion_strategy.define` | 없음 | 없음 |
 | `ipc.invoke:<prefix>` | 그 prefix 를 점유한 plugin 의 namespace 메서드 중 `METHOD_TABLE` 에 이름이 없는 것 전부 | `ensure_allowed` 가 Agent 에게 요구(없으면 `-32001` + elevation 발행). 플러그인 호출자에게는 요구하지 않는다 |
-| `ext:<plugin_id>` | 없음 | 없음 |
-| `file_handler.extend:<id>` | 없음 | 없음 |
-| `file_handler.handle:<id>` | 없음 | 없음 |
-| `hook_handler.handle:<id>` | 없음 | 없음 |
 
 ### 호스트 키 namespace 는 memory 권한으로 열리지 않는다
 
@@ -100,7 +89,6 @@ raw memory KV에서 tasty. 접두사는 호스트 전용이다. plugin·agent는
 토큰 이름은 넓은 범주를 가리키지만, 그 토큰이 지금 여는 호스트 IPC 는 표의 가운데 열이 전부다. 특히:
 
 - **`clipboard.read` 는 `image.paste` 만 연다.** 클립보드 내용을 읽는 번들 plugin(clipboard-viewer)은 호스트를 거치지 않고 자기 프로세스에서 직접 OS 클립보드를 읽는다([플러그인 제작 가이드](plugin-development.md)) — 그 읽기는 이 토큰이 통제하지 않는다.
-- **`process.spawn` · `file_handler.*` · `hook_handler.*` · `completion_strategy.define` · `ext:<plugin_id>` 는 아무 IPC 도 열지 않는다.** 요구하는 메서드가 없어 Agent 세션에 부여해도 달라지는 것이 없다.
 
 토큰을 넓은 이름 그대로 읽으면 Agent 세션 발급이 실제보다 큰 권한을 넘기는 것처럼 보인다. 반대 방향의 오해가 더 중요하다 — **Agent 프로세스가 자기 손으로 하는 일은 어느 토큰도 막지 못한다**(아래 [한계](#한계)).
 
@@ -171,7 +159,7 @@ plugin 은 다른 plugin 의 namespace 를 토큰 없이 부르고, 자기 names
 4. runtime 게이트(`method_meta`) 연결.
 5. 이 문서의 [토큰 전체](#토큰-전체--무엇을-여나) 표 갱신 — `crates/tasty-doc-guards/tests/permission_token_docs_parity.rs` 가 강제하고, `doc-guards.yml` 이 develop·release·main push · PR 마다 그것을 돌린다 — 그 잡에는 경로 필터가 없어 **이 문서만 고친 push 에서도 돈다**([가드 검증](guard-verification.md) · [ci-gates](ci-gates.md)).
 
-`ipc.invoke`/`ext` 두 사례가 reference.
+`ipc.invoke` 사례가 reference.
 
 ## 매니페스트 기여의 소유 검사
 

@@ -5,9 +5,7 @@ use std::collections::HashMap;
 use crate::settings_rule::DeclaredNumber;
 use serde::{Deserialize, Serialize};
 
-use super::validators::{
-    is_reserved_ipc_prefix, is_valid_hook_handler_id, is_valid_ipc_prefix, is_valid_plugin_id,
-};
+use super::validators::{is_reserved_ipc_prefix, is_valid_ipc_prefix};
 
 /// 호스트가 지원하는 plugin API의 메이저와 마이너. 호환 판정은 [`crate::supports_api`]가 맡는다.
 pub const HOST_API_VERSION: &str = "1.1";
@@ -99,8 +97,6 @@ pub enum Permission {
     FsRead,
     /// 파일 쓰기
     FsWrite,
-    /// 외부 프로세스 실행
-    ProcessSpawn,
     /// 새 터미널 surface 생성
     TerminalSpawn,
     /// 터미널 입력 송신
@@ -128,10 +124,6 @@ pub enum Permission {
     /// 다른 plugin이 점유한 IPC namespace prefix의 메서드 호출.
     /// 토큰 형식: `ipc.invoke:<prefix>` (예: `ipc.invoke:codex`).
     IpcInvoke(String),
-    /// 대상 플러그인의 IPC·이벤트를 확장할 권한. 토큰은 ext:<target_plugin_id>다.
-    /// extends 선언에 필요하며 사용자가 승인하기 전에는 활성화하지 않는다.
-    /// 세부 동작·훅 대상은 extends에서 정하고 대상별 권한 한 개로 승인한다.
-    Extension(String),
     /// 팝업 선언에 필요한 ui.popup 권한.
     UiPopup,
     /// 배너 선언에 필요한 ui.banner 권한.
@@ -140,23 +132,6 @@ pub enum Permission {
     UiSettingsPage,
     /// 별도 창 선언에 필요한 window.spawn 권한.
     WindowSpawn,
-    /// 새 detector 정의 권한. 토큰 `file_handler.define`.
-    /// `[[contributes.detector]]` 로 **신규** detector id 를 선언할 때 필요.
-    /// 기존 id 재선언(rule 추가)은 `FileHandlerExtend` 가 담당.
-    FileHandlerDefine,
-    /// 기존 detector 재선언(rule 추가) 권한. 토큰 형식: `file_handler.extend:<id>`.
-    /// `$unknown` 은 존재하지 않는 detector 라서 token parse 단계에서 reject.
-    FileHandlerExtend(String),
-    /// 특정 detector 에 handler attach 권한. 토큰 형식: `file_handler.handle:<id>`.
-    /// `$unknown` 은 reject. `$directory` 등 실 등록된 reserved id 는 허용.
-    FileHandlerHandle(String),
-    /// IpcSequence 훅 핸들러 선언에 필요한 hook_handler.define 권한.
-    HookHandlerDefine,
-    /// 특정 훅 핸들러용 예약 권한. hook_handler.handle:<id> 형식이다.
-    /// ID는 영문 소문자·숫자·하이픈으로 된 1..=32자 이름이다.
-    HookHandlerHandle(String),
-    /// poll/push 완료 전략 선언에 필요한 completion_strategy.define 권한.
-    CompletionStrategyDefine,
 }
 
 impl Permission {
@@ -169,7 +144,6 @@ impl Permission {
             "clipboard.write" => Self::ClipboardWrite,
             "fs.read" => Self::FsRead,
             "fs.write" => Self::FsWrite,
-            "process.spawn" => Self::ProcessSpawn,
             "terminal.spawn" => Self::TerminalSpawn,
             "terminal.write" => Self::TerminalWrite,
             "terminal.read" => Self::TerminalRead,
@@ -185,41 +159,12 @@ impl Permission {
             "ui.banner" => Self::UiBanner,
             "ui.settings_page" => Self::UiSettingsPage,
             "window.spawn" => Self::WindowSpawn,
-            "file_handler.define" => Self::FileHandlerDefine,
-            "hook_handler.define" => Self::HookHandlerDefine,
-            "completion_strategy.define" => Self::CompletionStrategyDefine,
             other => {
                 if let Some(prefix) = other.strip_prefix("ipc.invoke:") {
                     if !is_valid_ipc_prefix(prefix) || is_reserved_ipc_prefix(prefix) {
                         return None;
                     }
                     return Some(Self::IpcInvoke(prefix.to_string()));
-                }
-                if let Some(target) = other.strip_prefix("ext:") {
-                    if !is_valid_plugin_id(target) {
-                        return None;
-                    }
-                    return Some(Self::Extension(target.to_string()));
-                }
-                if let Some(id) = other.strip_prefix("file_handler.extend:") {
-                    // 여기서는 형식을 검사하고 호스트가 설치 때 실제 감지기와 대조한다.
-                    if !is_valid_detector_id_local(id) || id == "$unknown" {
-                        return None;
-                    }
-                    return Some(Self::FileHandlerExtend(id.to_string()));
-                }
-                if let Some(id) = other.strip_prefix("file_handler.handle:") {
-                    if !is_valid_detector_id_local(id) || id == "$unknown" {
-                        return None;
-                    }
-                    return Some(Self::FileHandlerHandle(id.to_string()));
-                }
-                if let Some(id) = other.strip_prefix("hook_handler.handle:") {
-                    // 훅 핸들러 이름에는 예약 ID용 $ 접두어가 없다.
-                    if !is_valid_hook_handler_id(id) {
-                        return None;
-                    }
-                    return Some(Self::HookHandlerHandle(id.to_string()));
                 }
                 return None;
             }
@@ -236,7 +181,6 @@ impl Permission {
             Self::ClipboardWrite => "clipboard.write".into(),
             Self::FsRead => "fs.read".into(),
             Self::FsWrite => "fs.write".into(),
-            Self::ProcessSpawn => "process.spawn".into(),
             Self::TerminalSpawn => "terminal.spawn".into(),
             Self::TerminalWrite => "terminal.write".into(),
             Self::TerminalRead => "terminal.read".into(),
@@ -249,17 +193,10 @@ impl Permission {
             Self::AgentManage => "agent".into(),
             Self::AgentTurnReport => "agent.turn_report".into(),
             Self::IpcInvoke(prefix) => format!("ipc.invoke:{prefix}"),
-            Self::Extension(target) => format!("ext:{target}"),
             Self::UiPopup => "ui.popup".into(),
             Self::UiBanner => "ui.banner".into(),
             Self::UiSettingsPage => "ui.settings_page".into(),
             Self::WindowSpawn => "window.spawn".into(),
-            Self::FileHandlerDefine => "file_handler.define".into(),
-            Self::FileHandlerExtend(id) => format!("file_handler.extend:{id}"),
-            Self::FileHandlerHandle(id) => format!("file_handler.handle:{id}"),
-            Self::HookHandlerDefine => "hook_handler.define".into(),
-            Self::HookHandlerHandle(id) => format!("hook_handler.handle:{id}"),
-            Self::CompletionStrategyDefine => "completion_strategy.define".into(),
         }
     }
 }
@@ -1259,21 +1196,4 @@ pub struct MenuItemDecl {
     pub command: String,
     #[serde(default)]
     pub when: Option<String>,
-}
-
-/// 권한 토큰에 쓸 감지기 ID 형식. 1..=64자 영문 소문자·숫자·하이픈과 선택적 $ 접두어를 허용한다.
-fn is_valid_detector_id_local(s: &str) -> bool {
-    if s.is_empty() || s.len() > 64 {
-        return false;
-    }
-    if let Some(rest) = s.strip_prefix('$') {
-        if rest.is_empty() {
-            return false;
-        }
-        return rest
-            .chars()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
-    }
-    s.chars()
-        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
 }

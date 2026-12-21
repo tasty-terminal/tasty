@@ -1809,22 +1809,6 @@ fn extends_rejects_transform_without_modifies() {
     assert!(err.contains("non-empty 'modifies'"), "got: {err}");
 }
 
-#[test]
-fn ext_permission_token_parses() {
-    assert_eq!(
-        Permission::from_token("ext:com.tasty.clipboard"),
-        Some(Permission::Extension("com.tasty.clipboard".into()))
-    );
-    // 잘못된 plugin id는 거부.
-    assert_eq!(Permission::from_token("ext:Bad-Id"), None);
-    assert_eq!(Permission::from_token("ext:"), None);
-    // round trip.
-    assert_eq!(
-        Permission::Extension("com.x.y".into()).as_token(),
-        "ext:com.x.y"
-    );
-}
-
 fn tool_skeleton(extra: &str) -> String {
     format!(
         r#"
@@ -1903,6 +1887,23 @@ fn tool_id_must_be_unique() {
 #[test]
 fn ui_tool_item_is_not_a_permission_token() {
     assert_eq!(Permission::from_token("ui.tool_item"), None);
+}
+
+#[test]
+fn tokens_that_opened_no_ipc_are_not_permission_tokens() {
+    for token in [
+        "process.spawn",
+        "completion_strategy.define",
+        "file_handler.define",
+        "file_handler.extend:markdown",
+        "file_handler.handle:pdf",
+        "file_handler.handle:$directory",
+        "hook_handler.define",
+        "hook_handler.handle:notify",
+        "ext:com.tasty.clipboard",
+    ] {
+        assert_eq!(Permission::from_token(token), None, "{token}");
+    }
 }
 
 #[test]
@@ -1985,38 +1986,6 @@ fn extends_filter_mode_allows_empty_modifies() {
 }
 
 #[test]
-fn file_handler_define_token_parses() {
-    assert_eq!(
-        Permission::from_token("file_handler.define"),
-        Some(Permission::FileHandlerDefine)
-    );
-    assert_eq!(
-        Permission::FileHandlerDefine.as_token(),
-        "file_handler.define"
-    );
-}
-
-#[test]
-fn file_handler_extend_handle_tokens_parse() {
-    let p = Permission::from_token("file_handler.extend:markdown").unwrap();
-    assert_eq!(p, Permission::FileHandlerExtend("markdown".into()));
-    assert_eq!(p.as_token(), "file_handler.extend:markdown");
-
-    let p = Permission::from_token("file_handler.handle:pdf").unwrap();
-    assert_eq!(p, Permission::FileHandlerHandle("pdf".into()));
-    assert_eq!(p.as_token(), "file_handler.handle:pdf");
-
-    // $directory 는 허용 (실제 등록된 reserved id)
-    assert!(Permission::from_token("file_handler.handle:$directory").is_some());
-}
-
-#[test]
-fn file_handler_unknown_sentinel_token_rejected() {
-    assert!(Permission::from_token("file_handler.handle:$unknown").is_none());
-    assert!(Permission::from_token("file_handler.extend:$unknown").is_none());
-}
-
-#[test]
 fn agent_turn_report_token_parses_apart_from_agent() {
     assert_eq!(
         Permission::from_token("agent.turn_report"),
@@ -2027,36 +1996,6 @@ fn agent_turn_report_token_parses_apart_from_agent() {
         Permission::from_token("agent.turn_report"),
         Permission::from_token("agent")
     );
-}
-
-#[test]
-fn hook_handler_define_token_parses() {
-    assert_eq!(
-        Permission::from_token("hook_handler.define"),
-        Some(Permission::HookHandlerDefine)
-    );
-    assert_eq!(
-        Permission::HookHandlerDefine.as_token(),
-        "hook_handler.define"
-    );
-}
-
-#[test]
-fn hook_handler_handle_token_parses() {
-    let p = Permission::from_token("hook_handler.handle:notify").unwrap();
-    assert_eq!(p, Permission::HookHandlerHandle("notify".into()));
-    assert_eq!(p.as_token(), "hook_handler.handle:notify");
-}
-
-#[test]
-fn hook_handler_handle_token_bad_scope_rejected() {
-    // 대문자·`$`-prefix·32 초과·`.` 는 hook handler short-name 규칙 위반.
-    assert!(Permission::from_token("hook_handler.handle:Notify").is_none());
-    assert!(Permission::from_token("hook_handler.handle:$directory").is_none());
-    assert!(Permission::from_token("hook_handler.handle:").is_none());
-    assert!(Permission::from_token("hook_handler.handle:a.b").is_none());
-    let too_long = "a".repeat(33);
-    assert!(Permission::from_token(&format!("hook_handler.handle:{too_long}")).is_none());
 }
 
 fn detector_skeleton(extra: &str) -> String {

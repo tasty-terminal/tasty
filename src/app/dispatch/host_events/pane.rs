@@ -1,8 +1,10 @@
-//! pane 생성·닫기·분할 이벤트를 전달한다.
+//! pane 생성·닫기·분할과 분할 비율 변경 이벤트를 전달한다.
 
 use tasty_plugin_protocol::EventScope;
 use tasty_plugin_protocol::LifecycleReason;
-use tasty_plugin_protocol::events::payloads::{PaneClosed, PaneCreated, PaneSplit, SplitDirection};
+use tasty_plugin_protocol::events::payloads::{
+    PaneClosed, PaneCreated, PaneSplit, SplitDirection, SplitLevel, SplitRatioChanged, SplitSide,
+};
 
 use crate::hooks::lua::AutofireCtx;
 use crate::plugin::PluginManager;
@@ -51,4 +53,33 @@ pub(super) fn emit_split(
         direction,
     };
     mgr.emit_host_event("pane.split", &payload, EventScope::System);
+}
+
+pub(super) fn emit_ratio_changed(
+    mgr: &mut PluginManager,
+    owner_id: u32,
+    in_tab: bool,
+    path: Vec<bool>,
+    ratio: f32,
+) {
+    let payload = SplitRatioChanged {
+        level: if in_tab {
+            SplitLevel::Surface
+        } else {
+            SplitLevel::Pane
+        },
+        owner_id,
+        path: path
+            .into_iter()
+            .map(|second| {
+                if second {
+                    SplitSide::Second
+                } else {
+                    SplitSide::First
+                }
+            })
+            .collect(),
+        ratio,
+    };
+    mgr.emit_host_event("split.ratio_changed", &payload, EventScope::System);
 }

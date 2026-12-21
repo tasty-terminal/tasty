@@ -24,7 +24,7 @@
 | `meta.scope` | `system`(전역) 또는 `surface`(대상 id 는 payload 필드로) |
 
 - **Lifecycle `reason`** (종료 계열 `*.closed` / `plugin.unloaded`): `user`(사용자 직접) / `ipc`(CLI·plugin 자동화) / `crash`(비정상) / `owner_closed`(소유 창이 닫혀 함께 닫힘) / `plugin_stopped`(플러그인 종료로 호스트가 창을 회수). cascade 별도 분류는 없고 부모를 닫은 사유가 자식 reason 에 전파된다(메인 창에 연결된 디스플레이 창 등). 예외로 소유 창이 닫혀 함께 닫히는 플러그인 창의 사유는 원래 사유와 관계없이 `owner_closed` 다.
-- **쓰로틀**: `surface.resized`(키별), `split.ratio_changed`(group 별)는 150ms leading+trailing. drag 시작·종료와 창을 닫을 때는 간격을 기다리지 않는다. 이때 같은 engine에서 끌지 않은 surface의 미룬 크기도 함께 바로 나간다. 값이 실제로 바뀌지 않으면 발행하지 않는다. `split.ratio_changed`는 아직 발행하지 않으므로 발행할 때의 규칙이다.
+- **쓰로틀**: `surface.resized`(키별)는 150ms leading+trailing. drag 시작·종료와 창을 닫을 때는 간격을 기다리지 않는다. 이때 같은 engine에서 끌지 않은 surface의 미룬 크기도 함께 바로 나간다. 값이 실제로 바뀌지 않으면 발행하지 않는다. `split.ratio_changed`는 끄는 동안의 미리보기 비율을 발행하지 않고 끌기를 놓아 비율이 커밋될 때 한 번 발행하므로, 간격을 두지 않고 바로 나간다.
 
 ### 재발행과 응답
 
@@ -92,7 +92,7 @@ agent
 - **Experimental** — 개발자 판단에 따라 변경 가능. **경고일 뿐 구독 조건이 아니다** — 구독 조건은 등급과 무관하게 매니페스트 `event_subscribe` 패턴이 요청 패턴을 덮는가 하나다.
 - **Internal** — debug 빌드 전용.
 
-다음 키는 payload 타입만 정해져 있고 호스트가 아직 발행하지 않는다. 표에 *(미발행)* 으로 표시하며, 구독해도 오지 않는다: `split.ratio_changed`, `notification.dismissed`.
+다음 키는 payload 타입만 정해져 있고 호스트가 아직 발행하지 않는다. 표에 *(미발행)* 으로 표시하며, 구독해도 오지 않는다: `notification.dismissed`.
 
 ## 카탈로그
 
@@ -140,7 +140,9 @@ agent
 | `pane.created` | `pane_id, parent_pane_group?, workspace_id` |
 | `pane.closed` | `pane_id, reason` |
 | `pane.split` | `original_pane, new_pane, direction` |
-| `split.ratio_changed` (쓰로틀) *(미발행)* | `group_id, level(pane/surface), ratio` |
+| `split.ratio_changed` | `level(pane/surface), owner_id, path, ratio` |
+
+`split.ratio_changed` 는 로컬 workspace 에서 분할 하나의 커밋된 비율이 바뀌었을 때 그 분할마다 한 번 발행한다. `level` 이 `pane` 이면 상위 레이아웃(pane 배치)의 분할이고 `owner_id` 는 그 workspace ID, `surface` 면 하위 레이아웃(탭 안 surface 배치)의 분할이고 `owner_id` 는 그 탭 ID다. `path` 는 분할 트리 루트에서 그 분할까지 거쳐 간 자식을 `"first"`·`"second"` 로 적은 배열이며 트리 조회 결과의 `first`·`second` 키와 같다. 빈 배열은 루트 분할이다. 구조가 바뀌면 같은 `path` 가 다른 분할을 가리킬 수 있으므로 오래 보관하지 않는다. 비율은 divider 끌기를 놓을 때 커밋되므로 이때 한 번 나가고, 끄는 동안 화면에만 그리는 미리보기 비율은 발행하지 않는다. 같은 값으로 다시 커밋하면 발행하지 않는다. 로컬 workspace 에서 분할을 새로 만들거나 닫아 생기고 없어지는 비율은 이 이벤트가 아니라 pane·surface 생성과 닫기 이벤트로 알린다. 원격 workspace 를 연 mirror 에서는 이 이벤트가 나가지 않는다. 받은 트리에는 분할 ID가 없고 중간 트리가 생략될 수 있어, 사라진 분할의 자리에 올라온 다른 분할의 비율을 같은 분할의 변경과 구별할 수 없기 때문이다. 원격에서 받은 트리로 바꿀 때 비율이 달라져도, mirror 에서 분할선을 끌어도 발행하지 않는다.
 
 ### Workspace / Window (scope=system)
 | 키 | payload |

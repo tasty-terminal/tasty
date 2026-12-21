@@ -218,7 +218,7 @@ fn the_known_constructors_cover_what_the_source_defines() {
 fn the_parsers_are_alive() {
     let m = model();
     assert!(
-        m.tok.len() >= 25,
+        m.tok.len() >= 23,
         "as_token 파싱이 깨졌다 — variant {}개",
         m.tok.len()
     );
@@ -228,7 +228,7 @@ fn the_parsers_are_alive() {
         m.meth.len()
     );
     assert!(
-        m.rows.len() >= 25,
+        m.rows.len() >= 22,
         "문서 표 파싱이 깨졌다 — 행 {}개",
         m.rows.len()
     );
@@ -342,7 +342,7 @@ fn closed_rows_list_exactly_what_the_code_requires() {
         }
     }
     assert!(
-        checked >= 15,
+        checked >= 12,
         "닫힌 행이 {checked}개뿐이다 — 분류가 깨졌거나 표가 통째로 `등` 이 됐다"
     );
     assert!(

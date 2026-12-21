@@ -169,6 +169,14 @@ pub enum PendingHostEvent {
         workspace_id: u32,
         is_user_close: bool,
     },
+    /// 이 인스턴스에서 커밋된 분할 비율이 바뀌었다. mirror workspace의 트리 교체로는 쌓지 않는다. in_tab이면 owner_id는 surface 배치를 가진 tab, 아니면 pane 배치를 가진
+    /// workspace다. path는 분할 트리 루트에서 그 분할까지의 경로이며 false는 first, true는 second다.
+    SplitRatioChanged {
+        owner_id: u32,
+        in_tab: bool,
+        path: Vec<bool>,
+        ratio: f32,
+    },
     /// 폴링으로 분할 방향을 알 수 없어 분할한 호출부가 직접 쌓는다.
     PaneSplit {
         original_pane: u32,

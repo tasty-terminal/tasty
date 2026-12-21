@@ -28,6 +28,7 @@
 - surface에 프로세스를 띄우면 pid와 실행한 명령을 담은 [`process.started`](docs/reference/event-catalog.md#process-scope-표시) 이벤트를 발행한다. 셸에 친 내용은 담지 않는다.
 - 확장 플러그인의 상태가 바뀌면 `extension.activated`·`extension.pending`·`extension.conflict`를, 도구 메뉴의 항목을 실행하면 `tool.invoked`를 발행한다. 조건과 값은 [이벤트 카탈로그](docs/reference/event-catalog.md#plugin--extension--tool-scopesystem)에 있다.
 - 터미널이나 플러그인 surface에서 IME 조합을 시작하고 끝내면 `ime.composition_start`·`ime.composition_end`를 발행한다. 확정한 문자는 비밀번호일 수 있어 [싣지 않으므로](docs/reference/event-catalog.md#ime--theme--language--notification--hook--system) 확정과 취소를 구별할 수 없다.
+- 로컬 workspace에서 분할 비율이 바뀌면 `split.ratio_changed` 이벤트를 발행한다. divider 끌기를 놓을 때 한 번 나가며, 원격 workspace를 연 mirror에서는 나가지 않는다. payload는 분할 트리를 가진 workspace 또는 탭의 ID와 트리 안의 경로다. 자세한 조건은 [이벤트 카탈로그](docs/reference/event-catalog.md#tab--pane--split-scopesystem)에 있다.
 
 ### Changed
 
@@ -173,6 +174,7 @@
 ### Removed
 
 - (BREAK) Agent 세션 권한 토큰 `ui.tool_item`을 지웠다. 아무 IPC도 열지 않던 토큰이라 세션이 할 수 있는 일은 달라지지 않는다. `session.issue`나 `plugin.grant_agent_permission`에 이 토큰을 넘기면 알 수 없는 토큰으로 거절하므로 목록에서 뺀다.
+- (BREAK) Agent 세션 권한 토큰 `process.spawn`·`completion_strategy.define`·`file_handler.define`·`file_handler.extend:<id>`·`file_handler.handle:<id>`·`hook_handler.define`·`hook_handler.handle:<id>`·`ext:<plugin_id>`를 지웠다. 모두 아무 IPC도 열지 않던 토큰이라 세션이 할 수 있는 일은 달라지지 않는다. `ui.tool_item`과 같이 `session.issue`나 `plugin.grant_agent_permission`에 넘기면 알 수 없는 토큰으로 거절하므로 목록에서 뺀다. 저장된 세션에 남은 토큰은 무시한다.
 
 ## [0.17.3] - 2026-12-19
 

@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 pub enum TokenForm {
     /// 고정 토큰 — `Self::Network => "network".into()`.
     Literal(String),
-    /// scoped — `Self::Extension(t) => format!("ext:{t}")`. `:` 로 끝나는 고정 prefix 다.
+    /// scoped — `Self::IpcInvoke(prefix) => format!("ipc.invoke:{prefix}")`. `:` 로 끝나는 고정 prefix 다.
     Prefixed(String),
 }
 
@@ -45,7 +45,7 @@ pub fn permission_tokens(src: &str) -> BTreeMap<String, TokenForm> {
             .strip_prefix("Self::")
             .filter(|_| alts.len() == 1 && arm.guard.is_none())
             .unwrap_or_else(|| panic!("`as_token` 팔 패턴을 못 읽었다: `{pattern}`"));
-        // `Extension(target)` 처럼 payload 가 붙은 팔은 이름만 남긴다.
+        // `IpcInvoke(prefix)` 처럼 payload 가 붙은 팔은 이름만 남긴다.
         let name = variant
             .split(['(', ' ', '{'])
             .next()

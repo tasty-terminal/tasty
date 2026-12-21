@@ -86,6 +86,9 @@ impl EngineMut<'_> {
                 );
             }
         }
+        self.runtime
+            .pending_host_events
+            .extend(committed_ratio_changes(before, events));
         let workspaces = affected_workspaces(before, self.core, events);
         for workspace in workspaces {
             if self.live.occupancy.workspace_holder(workspace).is_none() {
@@ -166,6 +169,9 @@ impl EngineMut<'_> {
 impl EngineMut<'_> {
     /// Remote replacement preserves IDs when the server keeps a tab. Initial snapshot insertion
     /// has no predecessor and therefore emits no historical movement event.
+    ///
+    /// 분할 비율 변경(`SplitRatioChanged`)은 쌓지 않는다. 받은 트리에는 분할 ID가 없고 중간 트리가 생략될 수
+    /// 있어, 사라진 분할 자리에 올라온 다른 분할의 비율을 같은 분할의 변경과 구별할 수 없다.
     #[cfg(feature = "gui")]
     pub(crate) fn replace_mirror_workspace(
         &mut self,
@@ -205,6 +211,73 @@ impl EngineMut<'_> {
         let rest = self.core.replace_mirror_workspace(workspace)?;
         self.runtime.pending_host_events.extend(moved);
         Ok(rest)
+    }
+}
+
+/// 커밋된 비율 사실 가운데 값이 실제로 바뀐 것. 커밋 전 트리의 그 자리에 분할이 없으면(처음 여는 batch 등)
+/// 알리지 않는다.
+fn committed_ratio_changes(
+    before: &tasty_core::JournalModel,
+    events: &[tasty_core::RecordedEvent],
+) -> Vec<crate::core::host_event::PendingHostEvent> {
+    use tasty_core::DomainEvent as E;
+    let mut changes = Vec::new();
+    for record in events {
+        let (owner_id, in_tab, old, path, ratio) = match &record.event {
+            E::PaneRatioSet {
+                workspace,
+                path,
+                ratio,
+            } => (
+                *workspace,
+                false,
+                before
+                    .workspaces
+                    .get(workspace)
+                    .and_then(|w| committed_ratio_at(&w.layout, path)),
+                path,
+                ratio,
+            ),
+            E::SurfaceRatioSet { tab, path, ratio } => (
+                *tab,
+                true,
+                before
+                    .tabs
+                    .get(tab)
+                    .and_then(|t| committed_ratio_at(&t.layout, path)),
+                path,
+                ratio,
+            ),
+            _ => continue,
+        };
+        if old.is_some_and(|old| old != *ratio) {
+            changes.push(
+                crate::core::host_event::PendingHostEvent::SplitRatioChanged {
+                    owner_id,
+                    in_tab,
+                    path: path.clone(),
+                    ratio: ratio.to_f32(),
+                },
+            );
+        }
+    }
+    changes
+}
+
+fn committed_ratio_at<Id>(
+    tree: &tasty_core::SplitTree<Id>,
+    path: &[bool],
+) -> Option<tasty_core::Ratio> {
+    let mut node = tree;
+    for side in path {
+        let tasty_core::SplitTree::Split { first, second, .. } = node else {
+            return None;
+        };
+        node = if *side { second } else { first };
+    }
+    match node {
+        tasty_core::SplitTree::Split { ratio, .. } => Some(*ratio),
+        tasty_core::SplitTree::Leaf(_) => None,
     }
 }
 
@@ -408,3 +481,7 @@ mod tests {
         assert_eq!(scopes(vec![E::WorkspaceClosed { id: 1 }]), [1].into());
     }
 }
+
+#[cfg(all(test, feature = "gui"))]
+#[path = "structure_observation_tests.rs"]
+mod mirror_ratio_tests;

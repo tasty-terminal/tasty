@@ -832,6 +832,10 @@ fn each_keyed_journal_request_reports_only_its_initial_retry_decision() {
 #[path = "divider_tests.rs"]
 mod divider;
 
+#[cfg(feature = "gui")]
+#[path = "split_ratio_event_tests.rs"]
+mod split_ratio_event;
+
 #[cfg(all(feature = "gui", unix))]
 #[path = "process_start_tests.rs"]
 mod process_start;

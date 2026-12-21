@@ -188,13 +188,23 @@ pub enum SplitDirection {
 // ── Split (PaneGroup / SurfaceGroup) ─────────────────────────────────────────
 
 /// `split.ratio_changed` 페이로드. scope=System.
-/// 호스트가 아직 발행하지 않는다. 발행할 때는 150ms 쓰로틀을 적용하고, 드래그 시작·종료에는 간격을 기다리지
-/// 않는다. 값이 바뀌지 않으면 발행하지 않는다.
+/// 분할 하나의 커밋된 비율이 바뀌었을 때 발행한다. 시점은 `docs/reference/event-catalog.md`에 있다.
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct SplitRatioChanged {
-    pub group_id: u32,
     pub level: SplitLevel,
+    /// 분할 트리를 가진 쪽. `level`이 pane이면 workspace ID, surface면 tab ID다.
+    pub owner_id: u32,
+    /// 분할 트리 루트에서 이 분할까지 거쳐 간 자식. 비어 있으면 루트 분할이다.
+    pub path: Vec<SplitSide>,
     pub ratio: f32,
+}
+
+/// 분할의 두 자식. 트리 조회 결과의 `first`·`second` 키와 같다.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SplitSide {
+    First,
+    Second,
 }
 
 /// split이 적용된 레이어 — pane-level 또는 surface-level.
