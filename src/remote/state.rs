@@ -352,14 +352,36 @@ impl RemoteState {
     /// 전달 보장은 아니다. 앞선 쓰기가 실패하거나 기한에 걸리면 통지는 쓰이지 않는다. Control을 못
     /// 넣었으면 남은 큐를 버리고 닫으므로 holder는 통지 없이 끊김만 본다. 어느 경우든 점유 해제는
     /// 되돌리지 않는다. 연결이 이미 없으면 false다.
-    pub(crate) fn notify_detached(&self, holder: AttachClientId, reason: &str) -> bool {
+    ///
+    /// `attached`는 holder 점유의 준비 표시(`AttachLock::ready`)다. 서버는 첫 Control
+    /// (`attached_workspace`·`attached`)을 이 holder의 송신 큐에 넣기 직전에 이 표시를 세운다
+    /// (`attach_activation::poll`. 터미널이 아닌 surface는 점유를 잡은 같은 호출에서 바로 보낸다). 그래서 참이면 이 통지는 큐에서 첫 Control 뒤에 서고, client에 아직
+    /// 닿지 않았어도 `force_detached`가 맞다. 거짓이면 큐에 첫 Control이 없으므로 첫 Control이 될 이
+    /// 통지는 `attach_error`여야 하고 그 사유로 거절한다([`unattached_refusal`]).
+    pub(crate) fn notify_detached(
+        &self,
+        holder: AttachClientId,
+        reason: &str,
+        attached: bool,
+    ) -> bool {
         let Some(hub) = &self.host.notifier else {
             return false;
         };
-        let msg = tasty_ipc::stream::ForceDetachedControl {
-            reason: reason.to_string(),
-        };
-        let payload = serde_json::to_vec(&msg).unwrap_or_default();
+        let payload = if attached {
+            serde_json::to_vec(&tasty_ipc::stream::ForceDetachedControl {
+                reason: reason.to_string(),
+            })
+        } else {
+            // `reject_attach`와 같은 바이트(정렬한 키)로 보낸다.
+            serde_json::to_vec(
+                &tasty_ipc::stream::outbound::ServerReply::AttachError {
+                    reason: unattached_refusal(reason),
+                    holder: None,
+                }
+                .into_value(),
+            )
+        }
+        .unwrap_or_default();
         let frames = vec![
             StreamFrame::new(StreamTag::Control, payload),
             StreamFrame::new(StreamTag::Detach, Vec::new()),
@@ -380,6 +402,17 @@ impl RemoteState {
             }
             None => false,
         }
+    }
+}
+
+/// 첫 Control 전에 점유가 풀린 holder에게 보내는 `attach_error` 사유. 점유한 workspace가 사라진 정리는
+/// 연결된 뒤라면 client가 다시 붙어 받을 `workspace_not_found`이고, 그 밖의 강제 끊기는
+/// [`ATTACH_REJECTED_FORCE_DETACHED`](tasty_ipc::stream::ATTACH_REJECTED_FORCE_DETACHED)다.
+fn unattached_refusal(force_detach_reason: &str) -> &'static str {
+    if force_detach_reason == tasty_ipc::stream::FORCE_DETACH_WORKSPACE_GONE {
+        "workspace_not_found"
+    } else {
+        tasty_ipc::stream::ATTACH_REJECTED_FORCE_DETACHED
     }
 }
 

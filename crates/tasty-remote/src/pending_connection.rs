@@ -21,11 +21,14 @@ pub(crate) struct ConnectionOutcome {
 pub(crate) struct ConnectFailure {
     message: String,
     origin: FailureOrigin,
+    /// 첫 Control에서 읽은 강제 해제 거절인지(문구가 아니라 원인 사슬로 판정).
+    force_detached: bool,
 }
 impl ConnectFailure {
     fn from_error(error: anyhow::Error) -> Self {
         Self {
             origin: FailureOrigin::of(&error),
+            force_detached: super::transport::is_force_detached_refusal(&error),
             message: connect_failure_message(error),
         }
     }
@@ -265,6 +268,14 @@ impl Remote {
             _ => FailureOrigin::Message,
         }
     }
+    /// 실패한 연결이 서버가 첫 Control로 보낸 강제 해제 거절로 끝났는지. 문구가 아니라 실패를 평탄화하기 전의
+    /// 원인 사슬로 판정한 값이다([`super::transport::ForceDetachedRefusal`]).
+    pub fn connection_refused_as_force_detached(&self, ticket: ConnectionTicket) -> bool {
+        matches!(
+            self.pending_connections.get(&ticket),
+            Some(PendingConnection::Failed(_, failure)) if failure.force_detached
+        )
+    }
     /// 시험용: `ticket`을 `token`의 실패한 연결로 둔다. 연결 worker 없이 실패 처리를 잰다.
     #[cfg(any(test, feature = "test-support"))]
     pub fn hold_failed(
@@ -402,6 +413,37 @@ mod tests {
                 attach_rejection_reason(&message),
                 Some(REJECTED_TARGET_CHANGED),
                 "{message}"
+            );
+        }
+    }
+
+    /// 강제 해제 거절은 첫 Control에서 읽은 오류(문맥이 붙어도)로만 판정한다. 같은 문구를 담은 다른 오류는
+    /// 강제 해제가 아니다. 문구는 둘이 같다.
+    #[test]
+    fn only_the_refusal_read_from_the_first_control_is_a_force_detach() {
+        use super::super::transport::ForceDetachedRefusal;
+        for (error, forced) in [
+            (anyhow::Error::new(ForceDetachedRefusal), true),
+            (
+                anyhow::Error::new(ForceDetachedRefusal).context("attach handshake"),
+                true,
+            ),
+            (
+                anyhow::anyhow!("workspace attach rejected: force_detached"),
+                false,
+            ),
+            (
+                anyhow::anyhow!(
+                    "unexpected attach control event: Some(\"x workspace attach rejected: force_detached\")"
+                ),
+                false,
+            ),
+        ] {
+            let text = format!("{error:#}");
+            assert_eq!(
+                ConnectFailure::from_error(error).force_detached,
+                forced,
+                "{text}"
             );
         }
     }

@@ -144,6 +144,36 @@ fn role_descriptor_bytes() {
     );
 }
 
+/// 첫 Control 전에 풀린 점유는 `force_detached`가 아니라 `attach_error`로 끝난다. 사유 바이트를 고정한다.
+#[test]
+fn a_release_before_the_first_control_queues_an_attach_error_before_detach() {
+    for (reason, refusal) in [
+        (
+            "force_detach_workspace",
+            r#"{"event":"attach_error","holder":null,"reason":"force_detached"}"#,
+        ),
+        (
+            "force_detach",
+            r#"{"event":"attach_error","holder":null,"reason":"force_detached"}"#,
+        ),
+        (
+            "workspace_gone",
+            r#"{"event":"attach_error","holder":null,"reason":"workspace_not_found"}"#,
+        ),
+    ] {
+        let mut session = crate::state::tests::test_state().1;
+        let hub = StreamHub::new();
+        let client = hub.alloc_id();
+        let sink = hub.register(client);
+        session.remote.set_notifier(hub);
+        assert!(session.remote.notify_detached(client, reason, false));
+        control(&sink, refusal);
+        let end = sink.try_recv().unwrap();
+        assert_eq!(end.tag, StreamTag::Detach);
+        assert!(end.payload.is_empty() && sink.try_recv().is_err());
+    }
+}
+
 #[test]
 fn forced_release_queues_reason_before_detach() {
     let mut session = crate::state::tests::test_state().1;
@@ -151,7 +181,11 @@ fn forced_release_queues_reason_before_detach() {
     let client = hub.alloc_id();
     let sink = hub.register(client);
     session.remote.set_notifier(hub);
-    assert!(session.remote.notify_detached(client, "workspace_gone"));
+    assert!(
+        session
+            .remote
+            .notify_detached(client, "workspace_gone", true)
+    );
     control(
         &sink,
         r#"{"event":"force_detached","reason":"workspace_gone"}"#,

@@ -202,13 +202,19 @@ pub(crate) struct ForcedDetach {
 impl EngineMut<'_> {
     /// GUI 점유 테두리 버튼과 IPC `attach.force_detach`가 같이 쓰는 hard 점유 강제 해제.
     /// 대상이 workspace 점유의 멤버면 workspace 점유와 멤버 제한을 함께 푼다. soft 점유는 건드리지 않는다.
-    /// holder에게는 `force_detached` Control 뒤에 Detach를 보낸다.
+    /// holder에게는 `force_detached` Control 뒤에 Detach를 보낸다. 연결을 준비하는 동안(첫 Control 전)이면
+    /// `force_detached` 대신 강제 해제 사유의 `attach_error`를 보낸다([`RemoteState::notify_detached`]).
+    ///
+    /// [`RemoteState::notify_detached`]: crate::remote::state::RemoteState::notify_detached
     pub(crate) fn force_detach(&mut self, id: u32) -> Option<ForcedDetach> {
         if let Some(ws) = self.live.occupancy.workspace_of_surface(id) {
             return self.force_detach_workspace(ws);
         }
+        let attached = self.live.occupancy.surface_attachment_ready(id);
         let holder = self.live.occupancy.force_detach(id)?;
-        let notified = self.remote.notify_detached(holder, "force_detach");
+        let notified = self
+            .remote
+            .notify_detached(holder, "force_detach", attached);
         Some(ForcedDetach {
             holder,
             workspace_id: None,
@@ -226,8 +232,9 @@ impl EngineMut<'_> {
     }
     fn detach_workspace_with_reason(&mut self, id: u32, reason: &str) -> Option<ForcedDetach> {
         self.remote.forget_structure_sent(id);
+        let attached = self.live.occupancy.workspace_attachment_ready(id);
         let holder = self.live.occupancy.force_detach_workspace(id)?;
-        let notified = self.remote.notify_detached(holder, reason);
+        let notified = self.remote.notify_detached(holder, reason, attached);
         Some(ForcedDetach {
             holder,
             workspace_id: Some(id),

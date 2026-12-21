@@ -8,6 +8,8 @@
 
 workspace 제공자가 ACK 뒤 첫 Control로 `attached_workspace`를 보낸다. 거절한 경우에는 `attach_error`를 보낸다. 제공자는 그 앞에 변경 알림·상태·요청 같은 다른 사건을 보내지 않는다. 그 사이의 변경은 descriptor나 그 뒤의 조회에 담거나 descriptor 뒤에 보낸다. 연결을 건 쪽과 제공자가 같아도 첫 descriptor는 제공자가 보낸다. holder는 해당 연결에서 점유를 얻은 쪽이다. 전송 연결을 여는 것만으로 점유가 생기지 않는다. 개별 surface 연결의 첫 성공 사건은 `attached`다.
 
+점유를 잡은 뒤 첫 Control을 보내기 전에 점유가 강제로 풀리면 제공자는 `force_detached` 대신 사유 `force_detached`를 실은 `attach_error`를 보낸다. 그 사이에 점유한 workspace를 잃어 제공자가 점유를 정리한 경우(`detach_missing_workspace`)의 사유는 `workspace_not_found`다. 준비 회차가 점유는 그대로인데 workspace가 없다는 것을 먼저 발견하면 기존대로 `target_changed`로 거절한다. 제공자는 사유 `force_detached`의 거절을 `force_detached`처럼 연결을 끝내는 프레임으로 쓴다. client는 사유 `force_detached`의 거절을 연결된 뒤 받은 `force_detached`와 같이 다루어 다시 붙지 않는다. 이 사유를 모르는 client는 일반 거절로 다룬다. 이전 제공자는 이때 첫 Control로 `force_detached`를 보낸다. client는 그것도 같은 거절로 읽고, 사유가 `workspace_gone`이면 `workspace_not_found` 거절로 읽는다.
+
 이 순서는 client가 첫 descriptor를 받은 뒤에 말을 시작한다는 전제에서 성립한다. client는 확장 선언(`agent_hello`, `graph_hop_hello`, HTML viewer 지원을 알리는 `html_capabilities` 등)과 조회를 descriptor 뒤에 보낸다. 먼저 보내면 그 응답이나, 그 선언으로 열린 사건(이전 연결에서 시작한 호출의 `agent_call_result`, 그래프 조회 등)이 descriptor보다 앞설 수 있다.
 
 수신자는 descriptor의 원격 ID를 기준으로 트리와 surface 역할을 연결한다. 초기 mux 스냅샷을 먼저 적용하고 이후 출력을 더한다. 트리 변경은 구조 요청에 대한 결과와 실제 구조 변경을 구분한다. `force_detached`를 받으면 해당 연결의 점유를 종료한다. 기존 연결의 요청 결과를 다음 연결로 옮기지 않는다.

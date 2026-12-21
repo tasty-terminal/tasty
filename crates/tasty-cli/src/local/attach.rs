@@ -377,7 +377,8 @@ fn attach_with_resync(
 
 /// 핸드셰이크 ack 다음의 attach 결과 Control 프레임을 읽는다. `attached`면 그 Control과 함께 입력을
 /// 꺼내 이 연결에 넘긴다. 입력은 attach가 성립한 연결의 몫이라, 뒤의 재attach와 재연결에는 비어 있다.
-/// 거절(`attach_error`, 문구 키 `rejected_key`)이나 예상 밖 프레임이면 입력을 그대로 두고 오류다.
+/// 거절(`attach_error`, 문구 키 `rejected_key`. 강제 해제 사유는 강제 끊김 문구)이나 예상 밖 프레임이면
+/// 입력을 그대로 두고 오류다.
 fn take_on_attached<'s>(
     first: &StreamFrame,
     attached: &str,
@@ -394,14 +395,26 @@ fn take_on_attached<'s>(
         );
     }
     let ctrl: serde_json::Value = serde_json::from_slice(&first.payload)?;
+    let reason = ctrl.get("reason").and_then(|v| v.as_str());
     match ctrl.get("event").and_then(|v| v.as_str()) {
         Some(event) if event == attached => Ok((ctrl, send.take())),
+        // 연결을 준비하는 동안 점유가 강제로 풀렸다. 연결된 뒤의 강제 끊김과 같은 문구로 알린다.
+        Some("attach_error") if reason == Some(stream::ATTACH_REJECTED_FORCE_DETACHED) => {
+            bail!("{}", tasty_i18n::t("cli.attach.force_detached"));
+        }
         Some("attach_error") => {
-            let reason = ctrl
-                .get("reason")
-                .and_then(|v| v.as_str())
-                .unwrap_or("unknown");
-            bail!("{}", tasty_i18n::t_fmt(rejected_key, reason));
+            bail!(
+                "{}",
+                tasty_i18n::t_fmt(rejected_key, reason.unwrap_or("unknown"))
+            );
+        }
+        // 옛 서버는 연결을 준비하는 동안의 강제 끊기를 첫 Control `force_detached`로 알린다. 점유한
+        // workspace가 사라진 정리는 workspace가 없다는 거절과 같다.
+        Some(stream::FORCE_DETACHED_EVENT) => {
+            if reason == Some(stream::FORCE_DETACH_WORKSPACE_GONE) {
+                bail!("{}", tasty_i18n::t_fmt(rejected_key, "workspace_not_found"));
+            }
+            bail!("{}", tasty_i18n::t("cli.attach.force_detached"));
         }
         other => bail!(
             "{}",
@@ -1145,6 +1158,34 @@ mod tests {
             true,
             &anyhow::anyhow!("not a link failure")
         ));
+    }
+
+    /// 연결을 준비하는 동안 점유가 강제로 풀린 거절은 연결된 뒤의 강제 해제와 같은 문구로 알린다. 옛
+    /// 서버가 첫 Control로 보내는 `force_detached`도 같다. 입력은 남는다. surface·workspace 공통이다.
+    #[test]
+    fn a_force_detach_before_attaching_says_the_server_force_detached() {
+        use super::take_on_attached;
+        use tasty_ipc::stream::{StreamFrame, StreamTag};
+        let control = |json: serde_json::Value| {
+            StreamFrame::new(StreamTag::Control, serde_json::to_vec(&json).unwrap())
+        };
+        let expected = tasty_i18n::t("cli.attach.force_detached").to_string();
+        for (attached, rejected) in [
+            ("attached", "cli.attach.rejected"),
+            ("attached_workspace", "cli.attach.workspace_rejected"),
+        ] {
+            for first in [
+                serde_json::json!({"event": "attach_error", "reason": "force_detached", "holder": null}),
+                serde_json::json!({"event": "force_detached", "reason": "force_detach"}),
+            ] {
+                let mut send = Some("echo once\\r");
+                let error =
+                    take_on_attached(&control(first.clone()), attached, rejected, &mut send)
+                        .expect_err("not attached");
+                assert_eq!(error.to_string(), expected, "{attached}: {first}");
+                assert_eq!(send, Some("echo once\\r"), "{attached}: the input stays");
+            }
+        }
     }
 
     /// attach 결과 Control: 거절이면 입력을 남겨 다음 연결이 보내고, attached를 받은 연결만 입력을

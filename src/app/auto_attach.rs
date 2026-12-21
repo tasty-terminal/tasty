@@ -13,6 +13,8 @@ mod explicit_after_stop_tests;
 #[cfg(all(test, target_os = "linux"))]
 mod force_detach_event_tests;
 #[cfg(all(test, target_os = "linux"))]
+mod force_detach_refusal_tests;
+#[cfg(all(test, target_os = "linux"))]
 mod force_detach_result_tests;
 #[cfg(all(test, target_os = "linux"))]
 mod force_detach_round_tests;

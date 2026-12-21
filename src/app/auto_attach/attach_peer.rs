@@ -98,7 +98,32 @@ pub(crate) fn serve(
 ) -> (PeerAddress, Receiver<PeerSide>) {
     let dir = tempfile::tempdir().expect("record dir");
     let record = record_path_for(&dir.path().join_local("tasty.port"));
-    serve_keeping(&record, Some(dir), INSTANCE, gates, then)
+    serve_keeping(&record, Some(dir), INSTANCE, descriptor(), gates, then)
+}
+
+/// handshake v2 를 마친 뒤 `attached_workspace` 대신 `refusal` 을 첫 Control 로 보내고 받는 쪽을 넘기는
+/// 상대(서버의 attach 거절). 레코드는 임시 폴더에 둔다.
+pub(crate) fn refusing_peer(refusal: serde_json::Value) -> (PeerAddress, Receiver<PeerSide>) {
+    let dir = tempfile::tempdir().expect("record dir");
+    let record = record_path_for(&dir.path().join_local("tasty.port"));
+    serve_keeping(
+        &record,
+        Some(dir),
+        INSTANCE,
+        refusal,
+        PeerGates::default(),
+        |_| {},
+    )
+}
+
+/// 상대가 handshake 뒤 보내는 빈 workspace 의 `attached_workspace`.
+fn descriptor() -> serde_json::Value {
+    serde_json::json!({
+        "event": "attached_workspace",
+        "name": "remote",
+        "tree": null,
+        "surfaces": [],
+    })
 }
 
 /// [`serve`] 와 같되 레코드를 `record` 에 게시한다. 알려진 홈의 레코드 자리(`<home>/tasty.port`
@@ -108,13 +133,14 @@ pub(crate) fn serve_at(
     gates: PeerGates,
     then: impl FnOnce(&PeerSide) + Send + 'static,
 ) -> (PeerAddress, Receiver<PeerSide>) {
-    serve_keeping(record, None, INSTANCE, gates, then)
+    serve_keeping(record, None, INSTANCE, descriptor(), gates, then)
 }
 
 fn serve_keeping(
     record: &Path,
     dir: Option<tempfile::TempDir>,
     instance: &'static str,
+    first: serde_json::Value,
     gates: PeerGates,
     then: impl FnOnce(&PeerSide) + Send + 'static,
 ) -> (PeerAddress, Receiver<PeerSide>) {
@@ -166,13 +192,7 @@ fn serve_keeping(
             writer,
             _link: link,
         };
-        let attached = serde_json::json!({
-            "event": "attached_workspace",
-            "name": "remote",
-            "tree": null,
-            "surfaces": [],
-        });
-        peer.control(&serde_json::to_vec(&attached).unwrap());
+        peer.control(&serde_json::to_vec(&first).unwrap());
         if let Some(gate) = gates.notice
             && gate.recv().is_err()
         {
@@ -220,6 +240,7 @@ pub(crate) fn serve_self_in_home(
         &record_path_for(&home.path().join_local("tasty.port")),
         None,
         tasty_ipc::instance::instance_id(),
+        descriptor(),
         PeerGates::default(),
         |_| {},
     )

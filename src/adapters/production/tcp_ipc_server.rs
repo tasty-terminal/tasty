@@ -206,7 +206,7 @@ struct StreamReadEnd {
     peer: Option<std::net::SocketAddr>,
     /// 이 소켓에 실제로 건 read timeout.
     read_timeout: Duration,
-    /// 서버가 연결을 끝내는 프레임(Detach, `force_detached`)을 보내기 시작했다.
+    /// 서버가 연결을 끝내는 프레임(Detach, `force_detached`, 사유 `force_detached`의 `attach_error`)을 보내기 시작했다.
     /// 그 뒤의 EOF는 client가 응답으로 닫은 것이다.
     server_ending: Arc<AtomicBool>,
 }

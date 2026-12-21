@@ -1,7 +1,8 @@
 //! 출력 회차의 관측 단계. 회차마다 한 번, 설치·이벤트 적용·처리보다 먼저 돈다.
 //!
 //! 관측은 연결 결과를 거두고, 만료된 재연결 구간을 끝내고, 등록된 연결 시도의 스냅샷을 찍은 뒤 세션
-//! 전송의 확정된 끝을 한 번씩 읽는다. 강제 끊김 표지는 여기서만 쓴다. 그래서 같은 회차의 설치 검사와
+//! 전송의 확정된 끝을 한 번씩 읽는다. 연결을 준비하는 동안 서버가 점유를 강제로 풀어 보낸 거절도
+//! 준비된 연결의 강제 끊김과 같이 여기서 거둔다. 강제 끊김 표지는 여기서만 쓴다. 그래서 같은 회차의 설치 검사와
 //! 처리는 같은 관측 결과(표지와 고정 사유)를 본다. 관측 뒤에 확정된 끝은 다음 회차의 몫이다. 관측 뒤
 //! 같은 회차에 반납하는 준비된 전송의 끝은 표지 근거로 쓰지 않는다.
 
@@ -17,7 +18,7 @@ pub(crate) struct RoundIntake {
     /// 관측 시점에 등록된 연결 시도 전부. 설치 단계는 이 목록만 돈다. 같은 회차의 처리 단계가 새로
     /// 등록한 시도(재동기화 handshake)는 다음 회차의 스냅샷에 든다.
     pub(crate) tickets: Vec<(ConnectionTicket, PendingMirrorInstall)>,
-    /// 관측 단계가 설치 전 강제 끊김으로 이미 끝낸 시도. 설치 단계는 건너뛴다.
+    /// 관측 단계가 설치 전 강제 끊김(준비 중 강제 끊김 거절 포함)으로 이미 끝낸 시도. 설치 단계는 건너뛴다.
     pub(crate) ended_before_install: HashSet<ConnectionTicket>,
 }
 
@@ -61,16 +62,19 @@ impl App {
                 forced_rows.push(row);
             }
         }
-        // 준비된 연결 가운데 지금도 유효한 시도의 전송이 강제 끊김으로 확정됐다. 유효하지 않은 시도는
-        // 차단 근거로 삼지 않고 설치 단계의 폐기 경로에 맡긴다.
+        // 준비된 연결 가운데 지금도 유효한 시도의 전송이 강제 끊김으로 확정됐거나, 서버가 연결을 준비하는
+        // 동안 점유를 강제로 풀어 첫 Control로 거절했다(문구가 아니라 첫 Control에서 읽은 거절로 판정). 유효하지 않은 시도는 차단 근거로 삼지 않고 설치 단계의 폐기
+        // 경로에 맡긴다.
         let forced_ready: Vec<(ConnectionTicket, PendingMirrorInstall)> = tickets
             .iter()
             .filter(|(ticket, target)| {
-                self.remote
+                (self
+                    .remote
                     .prepared_connection(*ticket)
                     .is_some_and(|prepared| {
                         prepared.transport.end.settled() == Some(EndReason::Forced)
                     })
+                    || self.remote.connection_refused_as_force_detached(*ticket))
                     && self.mirror_install_target_is_current(target)
             })
             .cloned()

@@ -95,6 +95,22 @@ fn the_ending_mark_is_set_before_the_frame_write_starts() {
             StreamFrame::new(StreamTag::Control, b"live".to_vec()),
             false,
         ),
+        // 연결을 준비하는 동안의 강제 끊기는 `force_detached` 대신 이 거절로 끝난다.
+        (
+            StreamFrame::new(
+                StreamTag::Control,
+                br#"{"event":"attach_error","holder":null,"reason":"force_detached"}"#.to_vec(),
+            ),
+            true,
+        ),
+        // 일반 attach 거절은 바꾸지 않는다(뒤따르는 Detach가 끝낸다).
+        (
+            StreamFrame::new(
+                StreamTag::Control,
+                br#"{"event":"attach_error","holder":41,"reason":"already_attached"}"#.to_vec(),
+            ),
+            false,
+        ),
     ];
     for (frame, ends) in cases {
         let tag = frame.tag;

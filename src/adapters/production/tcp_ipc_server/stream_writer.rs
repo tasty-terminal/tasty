@@ -9,11 +9,18 @@ use tasty_ipc::remote_link::{ChannelWriter, EndReason, Finish};
 
 impl TcpIpcServer {
     /// 서버가 끝내는 연결의 프레임. client는 Detach와 그보다 먼저 오는 `force_detached` Control
-    /// 어느 쪽을 받아도 연결을 닫는다(`notify_detached`).
+    /// 어느 쪽을 받아도 연결을 닫는다(`notify_detached`). 연결을 준비하는 동안의 강제 끊기가 보내는
+    /// 사유 `force_detached`의 `attach_error`도 같다. 다른 attach 거절은 끝내는 프레임이 아니다. 뒤따르는
+    /// Detach를 끝까지 쓰면 그 Detach가 끝내는 프레임이 되어 정상 종료(`finish`)로 닫는다. Detach가 큐에
+    /// 들어가지 못했거나 쓰기에 실패해 끝내는 프레임을 하나도 쓰지 못하고 writer가 끝나면 양방향으로
+    /// 닫는다(`close_after_writer`).
     pub(super) fn frame_ends_connection(tag: StreamTag, payload: &[u8]) -> bool {
         match tag {
             StreamTag::Detach => true,
-            StreamTag::Control => stream::force_detach_notice(payload).is_some(),
+            StreamTag::Control => {
+                stream::force_detach_notice(payload).is_some()
+                    || stream::is_force_detached_refusal(payload)
+            }
             _ => false,
         }
     }

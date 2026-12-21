@@ -109,6 +109,20 @@ pub const FORCE_DETACHED_EVENT: &str = "force_detached";
 /// 없다는 것을 확인한다.
 pub const FORCE_DETACH_WORKSPACE_GONE: &str = "workspace_gone";
 
+/// 연결을 준비하는 동안(첫 Control을 보내기 전) 점유가 강제로 풀렸을 때 서버가 첫 Control
+/// `attach_error`에 싣는 사유. 연결된 뒤라면 `force_detached` Control로 알렸을 끊김이다. client는
+/// [`ForceDetachNotice::Final`]과 같이 다루어 명시적 연결 전까지 다시 붙지 않는다.
+pub const ATTACH_REJECTED_FORCE_DETACHED: &str = "force_detached";
+
+/// Control payload가 [`ATTACH_REJECTED_FORCE_DETACHED`] 사유의 `attach_error`인지. 서버는 이 거절을
+/// `force_detached` 통지처럼 연결을 끝내는 프레임으로 쓴다. 다른 사유의 거절은 아니다.
+pub fn is_force_detached_refusal(payload: &[u8]) -> bool {
+    matches!(
+        serde_json::from_slice::<reply::AttachReply>(payload),
+        Ok(reply::AttachReply::AttachError { reason, .. }) if reason == ATTACH_REJECTED_FORCE_DETACHED
+    )
+}
+
 /// `force_detached` Control이 알리는 끊김의 종류.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ForceDetachNotice {
