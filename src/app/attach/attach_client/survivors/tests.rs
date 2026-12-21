@@ -7,9 +7,9 @@ use crate::app::attach::attach_client::tests::{
     place_through_unplaced, reconnect_through_unplaced, register_markdown_kind, single_leaf_tree,
     supply_ids, test_ids,
 };
-use crate::model::{EmptySurface, ExplorerPanel};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
+use tasty_model::{EmptySurface, ExplorerPanel};
 use tasty_remote::client_session::{MirrorStructureIds, SharedFrameSender};
 
 #[test]
@@ -84,7 +84,7 @@ fn merge_survivor_mapping_keeps_the_server_bed_focus_and_reads_its_absence_as_ed
         let surface = engine.surface_object(local).expect("mirror surface");
         let mesh = surface
             .as_any()
-            .downcast_ref::<crate::model::AttachMeshSurface>()
+            .downcast_ref::<tasty_model::AttachMeshSurface>()
             .expect("attach mesh surface");
         (mapping.mesh[&local].bed_focus, mesh.bed_focus)
     };
@@ -215,7 +215,7 @@ fn merge_survivor_mapping_ends_the_composition_of_a_remotely_closed_surface() {
     let (tx, _rx) = tasty_remote::connection::channel();
     let frame_tx: SharedFrameSender = tx;
     let (ws_id, local) = (9_000, 9_003);
-    let mut workspace = crate::model::Workspace::new_with_terminal_marker(
+    let mut workspace = tasty_model::Workspace::new_with_terminal_marker(
         ws_id,
         "mirror".into(),
         9_001,
@@ -269,7 +269,7 @@ fn place_ten(
     ids: &crate::runtime::journaling::id_reservations::ReservedIds,
     engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>,
 ) {
-    let mut workspace = crate::model::Workspace::new_with_terminal_marker(
+    let mut workspace = tasty_model::Workspace::new_with_terminal_marker(
         9_000,
         "mirror".into(),
         9_001,
@@ -1198,16 +1198,16 @@ fn a_workflow_graph_placeholder_restores_its_target_and_the_old_names_do_not() {
         .surface_object(mapping.remote_to_local[&20])
         .unwrap()
         .as_any()
-        .downcast_ref::<crate::model::WorkflowGraphSurface>()
+        .downcast_ref::<tasty_model::WorkflowGraphSurface>()
         .expect("a workflow graph surface");
     assert_eq!(restored.workflow_id.as_deref(), Some("m:build"));
     assert_eq!(restored.workspace_id, Some(77));
-    assert_eq!(restored.direction, crate::model::WorkflowDirection::TopDown);
+    assert_eq!(restored.direction, tasty_model::WorkflowDirection::TopDown);
     let old = engine.surface_object(mapping.remote_to_local[&21]).unwrap();
     assert_ne!(old.kind(), "workflow_graph");
     assert!(
         old.as_any()
-            .downcast_ref::<crate::model::WorkflowGraphSurface>()
+            .downcast_ref::<tasty_model::WorkflowGraphSurface>()
             .is_none()
     );
 }

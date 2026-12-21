@@ -1,6 +1,6 @@
 //! 명령줄의 편집 영역을 추정하고 클릭한 위치까지 방향키를 보낸다.
 
-use crate::model::PhysicalRect;
+use tasty_model::PhysicalRect;
 
 /// 현재 명령줄로 추정한 연속 영역. 화면 폭을 채운 행을 줄바꿈된 명령의 일부로 본다.
 #[derive(Debug, Clone)]

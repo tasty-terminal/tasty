@@ -96,8 +96,8 @@ impl RequestContext {
     #[cfg(feature = "gui")]
     pub(crate) fn drawn_tab<'p>(
         &self,
-        pane: &'p crate::model::Pane,
-    ) -> Option<&'p crate::model::Tab> {
+        pane: &'p tasty_model::Pane,
+    ) -> Option<&'p tasty_model::Tab> {
         pane.tabs.get(self.navigation.tab_index(pane))
     }
 
@@ -108,8 +108,8 @@ impl RequestContext {
     pub(crate) fn draws_tab(
         &self,
         engine: &CoreState,
-        pane: &crate::model::Pane,
-        tab: &crate::model::Tab,
+        pane: &tasty_model::Pane,
+        tab: &tasty_model::Tab,
     ) -> bool {
         self.drawn_tab(pane).is_some_and(|drawn| drawn.id == tab.id)
             && !self.attach_tab_preview_hides(engine, tab)
@@ -124,9 +124,9 @@ impl RequestContext {
         key: tasty_model::NodeKey,
         sid: u32,
     ) -> Option<(
-        &'a crate::model::Workspace,
-        &'a crate::model::Pane,
-        &'a crate::model::Tab,
+        &'a tasty_model::Workspace,
+        &'a tasty_model::Pane,
+        &'a tasty_model::Tab,
     )> {
         let index = core.tree_snapshot();
         let branch = index.addressed_path(key)?;
@@ -168,7 +168,7 @@ impl RequestContext {
     /// Invariant: caller must ensure `engine.workspaces()` is non-empty.
     /// Parked states (after the last window closes) can have zero workspaces —
     /// such callers must use `engine.workspaces().is_empty()` checks instead.
-    pub fn active_workspace<'a>(&self, engine: &'a CoreState) -> &'a crate::model::Workspace {
+    pub fn active_workspace<'a>(&self, engine: &'a CoreState) -> &'a tasty_model::Workspace {
         debug_assert!(
             !engine.workspaces().is_empty(),
             "active_workspace called with empty workspaces"
@@ -181,7 +181,7 @@ impl RequestContext {
 
     /// Get the focused pane in the active workspace, or the first pane as fallback.
     /// Returns `None` if no workspaces exist (parked state after last-window close).
-    pub fn focused_pane<'a>(&self, engine: &'a CoreState) -> Option<&'a crate::model::Pane> {
+    pub fn focused_pane<'a>(&self, engine: &'a CoreState) -> Option<&'a tasty_model::Pane> {
         if engine.workspaces().is_empty() {
             return None;
         }
@@ -256,7 +256,7 @@ impl RequestContext {
         engine.terminals.get(id)
     }
 
-    pub fn focused_pane_id(&self, engine: &CoreState) -> crate::model::PaneId {
+    pub fn focused_pane_id(&self, engine: &CoreState) -> tasty_model::PaneId {
         self.navigation
             .pane_id(self.active_workspace(engine))
             .unwrap_or(0)

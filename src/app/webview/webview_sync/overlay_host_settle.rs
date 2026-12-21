@@ -204,10 +204,10 @@ mod tests {
     use super::*;
     use crate::gpu::overlay_surface::OverlaySurfaceParts;
     use crate::gpu::overlay_surface::fake::{FakeHost, FakeSurface, Log, config};
-    use crate::model::{PhysicalPx, PhysicalRect};
     use crate::state::pointer::webview_overlay::{OverlayTarget, TargetKind};
     use crate::webview::overlay::fake::FakeOverlayBackend;
     use crate::webview::overlay_host::HostComposite;
+    use tasty_model::{PhysicalPx, PhysicalRect};
 
     /// 표의 모든 행.
     #[test]

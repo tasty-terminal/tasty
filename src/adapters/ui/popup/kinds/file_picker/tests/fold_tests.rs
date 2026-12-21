@@ -30,11 +30,11 @@ fn frame(
     engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     events: Vec<egui::Event>,
 ) {
-    let term = crate::model::PhysicalRect {
-        x: crate::model::PhysicalPx(0.0),
-        y: crate::model::PhysicalPx(0.0),
-        width: crate::model::PhysicalPx(1600.0),
-        height: crate::model::PhysicalPx(900.0),
+    let term = tasty_model::PhysicalRect {
+        x: tasty_model::PhysicalPx(0.0),
+        y: tasty_model::PhysicalPx(0.0),
+        width: tasty_model::PhysicalPx(1600.0),
+        height: tasty_model::PhysicalPx(900.0),
     };
     let raw = egui::RawInput {
         screen_rect: Some(egui::Rect::from_min_size(
@@ -102,7 +102,7 @@ fn open_picker(
         .open_request(
             &crate::intent::OpenRequest::new(
                 FILE_PICKER_POPUP_ID,
-                crate::model::popup_kind::PopupScope::Surface(surface),
+                tasty_model::popup_kind::PopupScope::Surface(surface),
             )
             .centered()
             .focused()

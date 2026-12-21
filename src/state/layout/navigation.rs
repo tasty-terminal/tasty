@@ -10,7 +10,7 @@
 use std::collections::HashMap;
 use tasty_core::workspaces::WorkspaceRead;
 
-use crate::model::{ChildSelection, NodeKey, Pane, SurfaceId, Tab, Workspace, WorkspaceId};
+use tasty_model::{ChildSelection, NodeKey, Pane, SurfaceId, Tab, Workspace, WorkspaceId};
 
 /// One owner's navigation: the selection generation and collapsed categories. The choices
 /// themselves live on the nodes of the tree the owner reads.
@@ -112,7 +112,7 @@ impl NavigationState {
     pub(crate) fn restore(
         &mut self,
         workspaces: &WorkspaceRead<'_>,
-        restored: &crate::model::RestoredPresentation,
+        restored: &tasty_model::RestoredPresentation,
     ) {
         self.collapsed_categories = restored.selection.collapsed_categories.clone().into();
         let mut scratch = SelectionScratch::load(workspaces);
@@ -129,7 +129,7 @@ impl NavigationState {
     pub(crate) fn apply_snapshot(
         &mut self,
         workspaces: &WorkspaceRead<'_>,
-        selection: &crate::model::StructurePresentationSnapshot,
+        selection: &tasty_model::StructurePresentationSnapshot,
     ) {
         let mut scratch = SelectionScratch::load(workspaces);
         scratch.apply_snapshot(workspaces, selection);
@@ -250,16 +250,16 @@ impl NavigationState {
         workspaces: &WorkspaceRead<'_>,
         pane: &Pane,
         index: usize,
-    ) -> crate::model::TabSwitch {
+    ) -> tasty_model::TabSwitch {
         let Some(tab) = pane.tabs.get(index) else {
-            return crate::model::TabSwitch::OutOfRange {
+            return tasty_model::TabSwitch::OutOfRange {
                 tabs: pane.tabs.len(),
             };
         };
         if self.select_tab(workspaces, pane, tab.id) {
-            crate::model::TabSwitch::Switched
+            tasty_model::TabSwitch::Switched
         } else {
-            crate::model::TabSwitch::AlreadyActive
+            tasty_model::TabSwitch::AlreadyActive
         }
     }
 
@@ -373,7 +373,7 @@ impl SelectionScratch {
     fn apply_snapshot(
         &mut self,
         workspaces: &WorkspaceRead<'_>,
-        selection: &crate::model::StructurePresentationSnapshot,
+        selection: &tasty_model::StructurePresentationSnapshot,
     ) {
         self.split_hints
             .extend(selection.split_hints.iter().map(|(id, hint)| (*id, *hint)));
@@ -652,8 +652,8 @@ mod node_parity_tests;
 #[cfg(test)]
 mod tests;
 
-impl crate::model::StructurePresentation for NavigationState {
-    fn split_focus_second(&self, node: &crate::model::SplitNode) -> bool {
+impl tasty_model::StructurePresentation for NavigationState {
+    fn split_focus_second(&self, node: &tasty_model::SplitNode) -> bool {
         node.hint().get().unwrap_or(true)
     }
     fn category_collapsed(&self, category: u32) -> bool {

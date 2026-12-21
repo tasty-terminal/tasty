@@ -3,14 +3,14 @@
 mod installation;
 mod spawner;
 
-use crate::model::TerminalSurface;
 use crate::runtime::engine::engine_access::EngineMut;
 use crate::runtime::journaling::journal_product::{ClaimedPreparation, EffectLease};
 use crate::runtime::surfaces::surface_registry::PublicationAction;
 use crate::runtime::terminals::pending_submit::ChildInput;
+use tasty_model::TerminalSurface;
 pub(crate) struct PreparedLeaf {
     pub(crate) logical_kind: String,
-    pub(crate) surface: Box<dyn crate::model::Surface>,
+    pub(crate) surface: Box<dyn tasty_model::Surface>,
 }
 use tasty_terminal::{Pty, ResourceGeneration, Terminal};
 
@@ -322,7 +322,7 @@ fn prepare_inner(
             .ok_or_else(|| anyhow::anyhow!("standalone owner exited or changed before transfer"))?;
         scrollback_persist_id = persist_id;
         (
-            Box::new(TerminalSurface { id: surface_id }) as Box<dyn crate::model::Surface>,
+            Box::new(TerminalSurface { id: surface_id }) as Box<dyn tasty_model::Surface>,
             Some((terminal, pty)),
             None,
             None,
@@ -354,7 +354,7 @@ fn prepare_inner(
         };
         spawn_job = Some(job);
         (
-            Box::new(TerminalSurface { id: surface_id }) as Box<dyn crate::model::Surface>,
+            Box::new(TerminalSurface { id: surface_id }) as Box<dyn tasty_model::Surface>,
             None,
             None,
             None,
@@ -375,7 +375,7 @@ fn prepare_inner(
                         phase: tasty_core::ActivationPhase::Deferred,
                     }),
                 },
-            ) as Box<dyn crate::model::Surface>,
+            ) as Box<dyn tasty_model::Surface>,
             None,
             None,
             None,

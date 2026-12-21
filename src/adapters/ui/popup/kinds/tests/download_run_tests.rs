@@ -93,7 +93,7 @@ fn the_registration_placeholder_is_the_first_frame_size_of_the_sizer() {
     );
 }
 
-fn opened_scope(state: &mut MainViewState, id: &str) -> crate::model::popup_kind::PopupScope {
+fn opened_scope(state: &mut MainViewState, id: &str) -> tasty_model::popup_kind::PopupScope {
     let intents = state.take_pending_intents();
     match &intents[..] {
         [
@@ -137,7 +137,7 @@ fn the_ask_opens_in_the_surface_that_opened_the_remote_file() {
     );
     assert_eq!(
         opened_scope(&mut state, DOWNLOAD_RUN_POPUP_ID),
-        crate::model::popup_kind::PopupScope::Surface(101)
+        tasty_model::popup_kind::PopupScope::Surface(101)
     );
     assert_eq!(
         state.dialogs.download_run.ask.as_ref().map(|a| a.surface),
@@ -155,7 +155,7 @@ fn a_failure_opens_in_the_surface_that_started_the_download() {
             &mut state,
             super::super::super::kinds::transfer::TRANSFER_ERROR_POPUP_ID
         ),
-        crate::model::popup_kind::PopupScope::Surface(101)
+        tasty_model::popup_kind::PopupScope::Surface(101)
     );
 }
 
@@ -190,7 +190,7 @@ fn the_next_size_confirm_opens_in_its_own_surface() {
     assert!(popup.open);
     assert_eq!(
         *popup.scope(),
-        crate::model::popup_kind::PopupScope::Surface(101)
+        tasty_model::popup_kind::PopupScope::Surface(101)
     );
 }
 
@@ -212,7 +212,7 @@ fn a_second_ask_from_another_surface_moves_the_dialog_there() {
     }
     assert_eq!(
         state.popups.open_scope(DOWNLOAD_RUN_POPUP_ID),
-        Some(&crate::model::popup_kind::PopupScope::Surface(201))
+        Some(&tasty_model::popup_kind::PopupScope::Surface(201))
     );
     let ask = state.dialogs.download_run.ask.as_ref().unwrap();
     assert_eq!((ask.surface, ask.path.as_str()), (201, "/remote/b.bin"));
@@ -239,7 +239,7 @@ fn the_first_size_confirm_opens_in_the_surface_that_started_it() {
     queue_large_confirm(&mut state, 5, "big.bin".into(), 2 << 20);
     assert_eq!(
         opened_scope(&mut state, DOWNLOAD_RUN_LARGE_POPUP_ID),
-        crate::model::popup_kind::PopupScope::Surface(201)
+        tasty_model::popup_kind::PopupScope::Surface(201)
     );
     // 두 번째 확인은 큐에서 기다린다.
     state.dialogs.download_run.runs.push(run(6, 101, false));
@@ -260,7 +260,7 @@ fn the_progress_opens_in_the_first_receiving_surface_and_stays() {
     assert!(!open_progress_for_receiving(&mut state));
     assert_eq!(
         state.popups.open_scope(DOWNLOAD_RUN_PROGRESS_POPUP_ID),
-        Some(&crate::model::popup_kind::PopupScope::Surface(201))
+        Some(&tasty_model::popup_kind::PopupScope::Surface(201))
     );
 }
 
@@ -384,7 +384,7 @@ fn a_download_that_starts_in_the_pump_that_ends_the_dismissed_one_reopens_the_pr
     );
     assert_eq!(
         state.popups.open_scope(DOWNLOAD_RUN_PROGRESS_POPUP_ID),
-        Some(&crate::model::popup_kind::PopupScope::Surface(201)),
+        Some(&tasty_model::popup_kind::PopupScope::Surface(201)),
         "다시 열 때는 새로 받는 다운로드의 surface 범위다"
     );
 }

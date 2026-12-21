@@ -70,7 +70,7 @@ fn an_existing_name_is_refused_on_enter_and_cleared_by_typing() {
 #[test]
 fn the_name_list_comes_from_the_shown_folder_or_the_sidebar_tree() {
     let mut view = ExplorerView::new();
-    let panel = crate::model::ExplorerPanel::new(1, "/w".into());
+    let panel = tasty_model::ExplorerPanel::new(1, "/w".into());
     view.sync(&panel, None);
     view.entries = vec![placeholder_named("/w", t("explorer.new.folder_default"))].into();
     view.start_create("/w".into(), true);
@@ -89,7 +89,7 @@ fn the_name_list_comes_from_the_shown_folder_or_the_sidebar_tree() {
 #[test]
 fn a_hidden_name_still_counts_as_taken_while_hidden_files_are_off() {
     let mut view = ExplorerView::new();
-    let panel = crate::model::ExplorerPanel::new(1, "/w".into());
+    let panel = tasty_model::ExplorerPanel::new(1, "/w".into());
     view.sync(&panel, None);
     view.set_entries(vec![placeholder_named("/w", ".env")]);
     assert!(view.entries.is_empty());

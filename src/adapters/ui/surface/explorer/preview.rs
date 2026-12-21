@@ -19,7 +19,7 @@ use crate::app::files::local_reads::{
 };
 use crate::core::fs_list::ContentKey;
 use crate::i18n::{t, t_count, t_fmt, t_fmt2};
-use crate::model::ExplorerPreview;
+use tasty_model::ExplorerPreview;
 
 /// 패널 본문 상태.
 enum Body {
@@ -770,7 +770,7 @@ mod tests {
         let moved = |x: f32| egui::Event::PointerMoved(egui::pos2(x, grip.y));
         for (modal, by) in [(false, 40.0), (true, 40.0), (false, 0.0), (true, 0.0)] {
             let mut store = ExplorerViewStore::default();
-            let mut panel = crate::model::ExplorerPanel::new(5, PathBuf::from("/w"));
+            let mut panel = tasty_model::ExplorerPanel::new(5, PathBuf::from("/w"));
             panel.preview.open = true;
             let view = store.get_or_init(&panel, None);
             let ctx = egui::Context::default();

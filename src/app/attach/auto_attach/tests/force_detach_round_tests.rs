@@ -555,7 +555,7 @@ fn the_hold_covers_every_row_of_the_target_but_the_released_one() {
     assert!(app.row_blocked(ROW_B), "B stays held");
 
     const ROW_C: u32 = 9_300;
-    let mut row_c = crate::model::Workspace::new_with_terminal_marker(
+    let mut row_c = tasty_model::Workspace::new_with_terminal_marker(
         ROW_C,
         "remote c".to_string(),
         9_301,

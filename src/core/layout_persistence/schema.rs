@@ -4,7 +4,7 @@ use serde::de::{self, Deserializer};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::model::{SplitDirection, WorkspaceCategoryId};
+use tasty_model::{SplitDirection, WorkspaceCategoryId};
 
 #[derive(Serialize, Deserialize)]
 pub struct SavedLayout {

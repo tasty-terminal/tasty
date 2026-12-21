@@ -1,8 +1,8 @@
 //! 메뉴가 열린 채 저널 게시로 보류된 키는 그사이 창을 다시 그려도 그 메뉴가 받는다.
 use super::{S, open_rig};
 use crate::adapters::ui::menus::fallback_menu::{ID, Menu};
-use crate::model::popup_kind::PopupScope;
 use crate::platform::native_menu::MenuItem;
+use tasty_model::popup_kind::PopupScope;
 
 #[test]
 #[ignore = "requires the isolated X11 E2E display and a GPU adapter"]

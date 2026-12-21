@@ -970,7 +970,7 @@ fn a_press_on_a_passive_picker_hidden_by_its_scope_keeps_the_proof_and_the_other
             OTHER,
             "Other".to_string(),
             egui::vec2(200.0, 100.0),
-            crate::model::popup_kind::PopupScope::Window,
+            tasty_model::popup_kind::PopupScope::Window,
         ));
     // 피커는 출발 surface 범위에 열린다. 그 surface 가 화면에 없으면 draw 가 숨긴다.
     assert_eq!(

@@ -202,7 +202,7 @@ pub fn open(
         UiIntent::TogglePopup(
             crate::intent::OpenRequest::new(
                 MOUSE_CAPTURE_BANNER_MENU_POPUP_ID,
-                crate::model::popup_kind::PopupScope::Surface(*surface_id),
+                tasty_model::popup_kind::PopupScope::Surface(*surface_id),
             )
             .at(pos)
             .focused()
@@ -372,7 +372,7 @@ mod tests {
 
     /// `surface_id` 메뉴 인스턴스의 데이터.
     fn menu(state: &crate::state::MainViewState, surface_id: u32) -> MenuPayload {
-        let scope = crate::model::popup_kind::PopupScope::Surface(surface_id);
+        let scope = tasty_model::popup_kind::PopupScope::Surface(surface_id);
         let instance = state
             .popups
             .instance_for(MOUSE_CAPTURE_BANNER_MENU_POPUP_ID, &scope)
@@ -933,7 +933,7 @@ mod tests {
         }
         assert_eq!(
             state.popups.open_scope(MOUSE_CAPTURE_BANNER_MENU_POPUP_ID),
-            Some(&crate::model::popup_kind::PopupScope::Surface(101))
+            Some(&tasty_model::popup_kind::PopupScope::Surface(101))
         );
     }
 }

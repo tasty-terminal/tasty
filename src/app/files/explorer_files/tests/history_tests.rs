@@ -137,7 +137,7 @@ fn explorer_state(
 ) {
     let (mut state, engine) = crate::state::tests::test_state();
     let sid = engine.read().workspace_at(0).unwrap().all_surface_ids()[0];
-    let panel = crate::model::ExplorerPanel::new(sid, dir.into());
+    let panel = tasty_model::ExplorerPanel::new(sid, dir.into());
     state.explorer_views.get_or_init(&panel, None);
     (state, engine, sid)
 }

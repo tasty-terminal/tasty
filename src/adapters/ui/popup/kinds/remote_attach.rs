@@ -1266,7 +1266,7 @@ pub(crate) fn open_connecting_for_test(
         .open_request(
             &crate::intent::OpenRequest::new(
                 REMOTE_ATTACH_POPUP_ID,
-                crate::model::popup_kind::PopupScope::Window,
+                tasty_model::popup_kind::PopupScope::Window,
             ),
             true,
         )

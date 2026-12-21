@@ -6,8 +6,8 @@ use egui::emath::GuiRounding as _;
 use tasty_type_geometry::length::PhysicalPx;
 
 use crate::core::CoreState;
-use crate::model::PhysicalRect;
 use crate::state::PendingMove;
+use tasty_model::PhysicalRect;
 
 /// 활성 워크스페이스에서 표시할 단서. 대상이 다른 워크스페이스에 있으면 [`workspace_cue`]가 대신한다.
 #[derive(Clone, Copy, Debug)]
@@ -50,7 +50,7 @@ pub(crate) fn workspace_cue(
 #[allow(clippy::too_many_arguments)] // reason: 활성 워크스페이스 레이아웃을 읽어 표시 단서만 돌려주는 순수 질의다 — 호출부 두 곳이 같은 목록을 넘기므로 묶을 여지는 있고, 구조체화는 동작을 건드리는 별도 작업이다
 pub(crate) fn resolve(
     pending: Option<PendingMove>,
-    presentation: &dyn crate::model::StructurePresentation,
+    presentation: &dyn tasty_model::StructurePresentation,
     engine: &CoreState,
     active_ws: usize,
     pane_rects: &[(u32, PhysicalRect)],

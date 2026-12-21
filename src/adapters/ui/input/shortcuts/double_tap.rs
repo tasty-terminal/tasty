@@ -3,10 +3,10 @@
 use crate::adapters::ui::input::key_level::PathLevels;
 use crate::adapters::ui::input::key_path::{focus_path_levels, path_keybindings};
 use crate::intent::Intent;
-use crate::model::{PhysicalRect, SplitDirection};
 use crate::runtime::engine::engine_read::EngineRead;
 use crate::settings::KeybindingSettings;
 use crate::view::main::MainView;
+use tasty_model::{PhysicalRect, SplitDirection};
 
 use super::{focused_workspace_category, send_app_event};
 

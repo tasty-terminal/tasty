@@ -21,8 +21,8 @@ use egui::epaint::{ClippedPrimitive, Primitive, TextureId};
 
 use super::GpuState;
 use crate::app::plugins::plugin_display::MeshFrame;
-use crate::model::PhysicalRect;
 use full_request::FullRequestPacer;
+use tasty_model::PhysicalRect;
 
 /// 디코드 ppp 와 host ppp 의 허용 오차. float 비교라 작은 epsilon.
 const PPP_EPS: f32 = 1.0e-3;

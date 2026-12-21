@@ -1,8 +1,8 @@
 use super::*;
 use crate::app::attach::attach_client::projection::build_mirror_workspace;
-use crate::model::Workspace;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
+use tasty_model::Workspace;
 use tasty_remote::client_session::MirrorStructureIds;
 
 struct Fixture {

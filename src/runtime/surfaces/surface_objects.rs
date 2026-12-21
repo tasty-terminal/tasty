@@ -9,7 +9,7 @@
 //! 찾혀야 하기 때문이다. 한 id의 객체는 잎 칸과 그 보관 중 한 곳에만 있다.
 use super::super::engine::engine_access::{EngineMut, EngineRef};
 use super::super::engine::engine_session::EngineSession;
-use crate::model::Surface;
+use tasty_model::Surface;
 
 /// 미배치 mirror 보관에서 그 id 객체의 자리.
 pub(crate) fn unplaced_position(unplaced: &[Box<dyn Surface>], id: u32) -> Option<usize> {
@@ -132,11 +132,11 @@ impl EngineSession {
 /// 시험 준비용 mirror workspace 하나(그 surface 잎 하나). 트리에 그 id 잎이 없던 시험 객체에 잎을 준다.
 /// workspace·pane·탭 id는 시험 id와 겹치지 않게 높은 범위에서 고른다.
 #[cfg(test)]
-fn test_leaf_workspace(id: u32, kind: &str) -> crate::model::Workspace {
+fn test_leaf_workspace(id: u32, kind: &str) -> tasty_model::Workspace {
     let base = 0x4000_0000 + id;
-    let descriptor = crate::model::SurfaceDescriptor::new(id, kind);
-    let pane = crate::model::Pane::new_with_surface(base, base, kind.to_owned(), descriptor);
-    let mut workspace = crate::model::Workspace::new_with_pane(base, "test leaf".into(), pane);
+    let descriptor = tasty_model::SurfaceDescriptor::new(id, kind);
+    let pane = tasty_model::Pane::new_with_surface(base, base, kind.to_owned(), descriptor);
+    let mut workspace = tasty_model::Workspace::new_with_pane(base, "test leaf".into(), pane);
     workspace.mirror = true;
     workspace
 }

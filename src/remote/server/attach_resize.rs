@@ -312,7 +312,7 @@ mod tests {
         let descriptor = engine.build_workspace_descriptor(
             0,
             ws_id,
-            &crate::model::AttachSurfaceClass::default(),
+            &tasty_model::AttachSurfaceClass::default(),
         );
         let mut expected = vec![
             tasty_ipc::stream::RESIZE_ACK_CAPABILITY,

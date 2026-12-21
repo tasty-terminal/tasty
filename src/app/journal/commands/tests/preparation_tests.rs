@@ -447,7 +447,7 @@ fn a_window_opened_on_a_kind_creates_its_first_tab_like_a_new_tab() {
     std::fs::create_dir_all(&project).unwrap();
     let cwd = project.to_string_lossy().into_owned();
     let none: &[(&str, &str)] = &[];
-    let home = crate::model::default_root();
+    let home = tasty_model::default_root();
     let home = home.file_name().unwrap().to_string_lossy();
     for (id, (kind, defaults, params, expected)) in (860..).zip([
         (
@@ -527,7 +527,7 @@ fn a_window_opened_on_a_kind_creates_its_first_tab_like_a_new_tab() {
                 .push((cwd.map(std::path::Path::to_path_buf), params));
             Ok(
                 crate::runtime::surfaces::surface_registry::PreparedKind::local(Box::new(
-                    crate::model::AttachMeshSurface::new(
+                    tasty_model::AttachMeshSurface::new(
                         id,
                         KIND,
                         "com.example.reader".into(),

@@ -4,8 +4,8 @@ use crate::plugin_bridge::remote_surface::RemoteSurface;
 
 /// 띠 kind WebView가 leaf 위에 비워 두는 높이(물리 px). 바탕 kind와 WebView가 아닌 surface는 0이다.
 pub(super) fn edge_reserved(
-    surface: &dyn crate::model::Surface,
-    leaf: crate::model::PhysicalRect,
+    surface: &dyn tasty_model::Surface,
+    leaf: tasty_model::PhysicalRect,
     scale_factor: f32,
 ) -> f64 {
     let reserves = surface
@@ -35,7 +35,7 @@ pub(super) fn edge_reserved(
 /// (`leaf.y + content_top`)에 1px 창을 둔다(띠 예약과 무관한 기존 동작). 띠 예약이 0이면 본문이 1px 미만의
 /// 양수여도 1px 창이다.
 pub(super) fn page_bounds(
-    leaf: crate::model::PhysicalRect,
+    leaf: tasty_model::PhysicalRect,
     [left, right, bottom]: [f64; 3],
     edge: f64,
     content_top: f64,
@@ -64,12 +64,12 @@ pub(super) fn page_bounds(
 /// `hitTest:` 제외로 `input`을 뺀다. Windows는 빼지 못해 `webview_edge_inset` 여백으로 피한다.
 pub(super) fn apply_native_holes(
     wv: &crate::webview::PlatformWebView,
-    input: &[crate::model::PhysicalRect],
-    clip: &[crate::model::PhysicalRect],
+    input: &[tasty_model::PhysicalRect],
+    clip: &[tasty_model::PhysicalRect],
     scale_factor: f64,
 ) {
     // 구멍은 이미 정수 픽셀 경계다(`webview_edges`). 반올림은 부동소수 오차만 없앤다.
-    let ints = |rects: &[crate::model::PhysicalRect]| -> Vec<[i32; 4]> {
+    let ints = |rects: &[tasty_model::PhysicalRect]| -> Vec<[i32; 4]> {
         rects
             .iter()
             .map(|r| [r.x, r.y, r.width, r.height].map(|v| v.value().round() as i32))

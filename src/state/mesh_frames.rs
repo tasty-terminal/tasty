@@ -2,8 +2,8 @@
 //! 좌표가 모두 이 목록을 읽어 같은 영역을 쓴다(`docs/dev-guide/egui-mesh-channel.md`).
 //! 띠 kind의 프레임은 leaf 위쪽 포커스 띠 행 아래에서 시작한다. 띠 행은 plugin 입력 영역이 아니다.
 
-use crate::model::PhysicalRect;
 use crate::runtime::engine::engine_read::EngineRead;
+use tasty_model::PhysicalRect;
 
 use super::MainViewState;
 use super::pointer::pointer_grabs::{Grab, PointerGrabs};
@@ -53,7 +53,7 @@ pub(crate) fn pointer_target(
     x: f32,
     y: f32,
 ) -> Option<MeshFrameRegion> {
-    use crate::model::PhysicalPx;
+    use tasty_model::PhysicalPx;
     match press.filter(|p| p.side == side) {
         Some(p) => regions
             .iter()
@@ -211,9 +211,9 @@ impl MainViewState {
     pub(crate) fn mesh_regions_in(
         engine: &EngineRead<'_>,
         regions: &[(
-            crate::model::PaneId,
+            tasty_model::PaneId,
             PhysicalRect,
-            Vec<crate::model::SurfaceRegion<'_>>,
+            Vec<tasty_model::SurfaceRegion<'_>>,
         )],
         scale_factor: f32,
     ) -> Vec<MeshFrameRegion> {
@@ -245,7 +245,7 @@ impl MainViewState {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::PhysicalPx;
+    use tasty_model::PhysicalPx;
 
     fn region(id: u32, y: f32, side: MeshSide) -> MeshFrameRegion {
         MeshFrameRegion {

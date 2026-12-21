@@ -47,8 +47,8 @@ impl LayoutContext {
 pub(crate) fn build_layout_context(
     state: &crate::state::MainViewState,
     engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
-    pane_rects: &[(u32, crate::model::PhysicalRect)],
-    terminal_rect: crate::model::PhysicalRect,
+    pane_rects: &[(u32, tasty_model::PhysicalRect)],
+    terminal_rect: tasty_model::PhysicalRect,
     scale_factor: f32,
 ) -> LayoutContext {
     let active_workspace = state.active_workspace_index(engine);
@@ -131,7 +131,7 @@ pub(crate) fn build_layout_context(
 mod held_scopes {
     use super::*;
     use crate::adapters::ui::popup::{PopupManager, PopupScope as S};
-    use crate::model::{PhysicalPx, PhysicalRect};
+    use tasty_model::{PhysicalPx, PhysicalRect};
 
     #[test]
     fn an_exclusive_grant_only_hides_the_covered_scopes_and_release_restores_them() {

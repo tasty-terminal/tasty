@@ -1,13 +1,13 @@
 //! 점유된 원격 workspace의 파일·Git·문서 조회와 응답 바이트 예산.
 
-#[cfg(feature = "gui")]
-use crate::model::SurfaceId;
 use crate::runtime::engine::engine_access::{EngineMut, EngineRef};
 use tasty_ipc::stream::outbound::{Listing, Markdown, ServerReply};
 use tasty_ipc::stream::{StreamFrame, StreamTag};
 #[cfg(feature = "gui")]
 use tasty_ipc::stream_hub::PushResult;
 use tasty_ipc::stream_hub::StreamHub;
+#[cfg(feature = "gui")]
+use tasty_model::SurfaceId;
 
 /// 이 engine의 workspace를 하나라도 점유한 client의 디렉터리 조회를 처리한다.
 /// Agent IPC의 FsRead 토큰 검사는 적용하지 않으며 경로를 점유 workspace 내부로 제한하지 않는다.

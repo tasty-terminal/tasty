@@ -62,7 +62,7 @@ pub(crate) fn report_apply_error(
     if origin.is_user()
         && let Some(state) = state
     {
-        use crate::model::toast_kind::{ToastKind, ToastScope};
+        use tasty_model::toast_kind::{ToastKind, ToastScope};
         let (message, kind) = match withdrawn {
             Some(withdrawn) => (
                 crate::i18n::t_fmt2(

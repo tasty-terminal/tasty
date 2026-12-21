@@ -5,8 +5,8 @@
 use tasty_plugin_protocol::protocol::{RawInputEventWire, RawInputWire, ThemeWire};
 
 use crate::core::AttachMeshContextForward;
-use crate::model::PhysicalRect;
 use crate::state::mesh_frames::MeshSide;
+use tasty_model::PhysicalRect;
 
 use super::MainView;
 

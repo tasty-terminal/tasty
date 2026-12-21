@@ -648,7 +648,7 @@ fn a_local_close_ends_the_intent_with_the_session() {
     app.apply_attach_client_output();
     assert_no_attempt(&app);
 
-    let mut row = crate::model::Workspace::new_with_terminal_marker(
+    let mut row = tasty_model::Workspace::new_with_terminal_marker(
         ROW,
         "remote".to_string(),
         9_001,

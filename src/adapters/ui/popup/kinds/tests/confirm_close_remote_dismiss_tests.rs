@@ -57,9 +57,9 @@ fn opened() -> (
 ) {
     let (mut state, mut session) = crate::state::tests::test_state();
     let mut row =
-        crate::model::Workspace::new_with_terminal_marker(ROW, "row".into(), ROW, ROW, ROW);
+        tasty_model::Workspace::new_with_terminal_marker(ROW, "row".into(), ROW, ROW, ROW);
     row.mirror = true;
-    row.remote_row = Some(crate::model::RemoteBinding {
+    row.remote_row = Some(tasty_model::RemoteBinding {
         profile: "host".into(),
         remote_workspace: 4,
     });
@@ -67,7 +67,7 @@ fn opened() -> (
     state.popups.open_request(
         &crate::intent::OpenRequest::new(
             CONFIRM_CLOSE_REMOTE_POPUP_ID,
-            crate::model::popup_kind::PopupScope::Window,
+            tasty_model::popup_kind::PopupScope::Window,
         )
         .at(AT)
         .focused()

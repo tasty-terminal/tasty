@@ -81,11 +81,11 @@ pub use layout::workspace::WorkspaceCloseOrigin;
 
 #[cfg(feature = "gui")]
 use crate::core::CoreState;
-#[cfg(feature = "gui")]
-use crate::model::LogicalPx;
-#[cfg(any(feature = "gui", test))]
-use crate::model::PhysicalPx;
 use crate::runtime::engine::engine_read::EngineRead;
+#[cfg(feature = "gui")]
+use tasty_model::LogicalPx;
+#[cfg(any(feature = "gui", test))]
+use tasty_model::PhysicalPx;
 
 #[cfg(feature = "gui")]
 mod main;
@@ -868,7 +868,7 @@ impl RequestContext {
     }
 
     #[cfg(feature = "gui")]
-    fn surface_to_type(surface: &crate::model::SurfaceDescriptor) -> FocusedSurfaceType {
+    fn surface_to_type(surface: &tasty_model::SurfaceDescriptor) -> FocusedSurfaceType {
         match surface.kind() {
             "terminal" => FocusedSurfaceType::Terminal,
             other => FocusedSurfaceType::Kind(other.to_string()),

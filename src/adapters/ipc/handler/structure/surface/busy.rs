@@ -1,11 +1,11 @@
 //! Explicit busy reports are independent of foreground process detection.
-use crate::model::{Surface, TerminalSurface};
 use crate::plugin_bridge::remote_surface::RemoteSurface;
 use crate::runtime::{
     engine::engine_access::EngineMut, surfaces::egui_mesh_surface::EguiMeshSurface,
 };
 use serde_json::{Value, json};
 use tasty_ipc::{caller::CallerContext, protocol::JsonRpcResponse};
+use tasty_model::{Surface, TerminalSurface};
 
 fn authorize(surface: &dyn Surface, plugin: Option<&str>) -> Result<(), &'static str> {
     let object = surface.as_any();
@@ -179,7 +179,7 @@ mod tests {
         assert!(!e.live.busy_reports.contains(sid));
         let (state, mut session) = crate::state::tests::test_state();
         let sid = state.focused_surface_id(&session.borrow_mut()).unwrap();
-        session.install_surface_object(sid, Box::new(crate::model::EmptySurface::new(sid)));
+        session.install_surface_object(sid, Box::new(tasty_model::EmptySurface::new(sid)));
         let mut e = session.borrow_mut();
         assert!(
             report(&mut e, sid, &plugin("a"), true)

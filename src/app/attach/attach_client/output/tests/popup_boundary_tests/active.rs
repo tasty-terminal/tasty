@@ -83,7 +83,7 @@ fn installing_and_reconnecting_a_window_mirror_and_removing_an_unattached_row_se
     let engine = app.engines.of_window(placeholder).unwrap();
     const OTHER_ROW: u32 = ROW + 10;
     const OTHER_SURFACE: u32 = OTHER_ROW + 3;
-    let mut other = crate::model::Workspace::new_with_terminal_marker(
+    let mut other = tasty_model::Workspace::new_with_terminal_marker(
         OTHER_ROW,
         "other".into(),
         OTHER_ROW + 1,

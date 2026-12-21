@@ -3,7 +3,7 @@
 
 use super::LayoutPreviews;
 use crate::core::CoreState;
-use crate::model::{PhysicalPx, PhysicalRect, SurfaceId};
+use tasty_model::{PhysicalPx, PhysicalRect, SurfaceId};
 
 /// 하한 직전 비율을 찾는 이분 탐색 횟수. 2^-16 비율은 4K 화면에서도 1px 보다 작다.
 const FLOOR_SEARCH_STEPS: usize = 16;

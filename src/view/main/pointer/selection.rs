@@ -1,10 +1,10 @@
 use crate::app::command::{DomainIntent, SendPayload};
-use crate::model::PhysicalRect;
 use crate::runtime::engine::engine_read::EngineRead;
 #[cfg(test)]
 use crate::selection::SelectionMode;
 use crate::selection::{self, SelectionPoint, TextSelection};
 use crate::view::ui::View;
+use tasty_model::PhysicalRect;
 
 use super::super::MainView;
 

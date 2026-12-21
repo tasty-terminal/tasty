@@ -202,7 +202,7 @@ fn the_settings_escape_goes_to_the_focused_of_conflict_and_chooser() {
     // intent-exempt: 설정 창 자체 관리자의 시험.
     st.popups.open_centered_focused(
         KEYBINDING_CONFLICT_POPUP_ID,
-        crate::model::popup_kind::PopupScope::Window,
+        tasty_model::popup_kind::PopupScope::Window,
     );
     st.open_file_chooser(
         CONSUMER,
@@ -307,11 +307,11 @@ fn w1_open() -> SettingsUiState {
             W1_POPUP,
             "w1",
             egui::vec2(340.0, 120.0),
-            crate::model::popup_kind::PopupScope::Window,
+            tasty_model::popup_kind::PopupScope::Window,
         ));
     // intent-exempt: 설정 창 자체 관리자의 시험.
     st.popups
-        .open_centered_focused(W1_POPUP, crate::model::popup_kind::PopupScope::Window);
+        .open_centered_focused(W1_POPUP, tasty_model::popup_kind::PopupScope::Window);
     st
 }
 

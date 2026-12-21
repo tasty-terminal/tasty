@@ -62,7 +62,7 @@ pub(crate) fn open(state: &mut MainViewState, pending: crate::state::PendingScri
         crate::intent::UiIntent::OpenPopup(
             crate::intent::OpenRequest::new(
                 SCRIPT_CONFIRM_POPUP_ID,
-                crate::model::popup_kind::PopupScope::Window,
+                tasty_model::popup_kind::PopupScope::Window,
             )
             .centered()
             .focused()
@@ -236,8 +236,8 @@ mod tests {
 mod sizer_wiring_tests {
     use super::*;
     use crate::adapters::ui::draw_popups;
-    use crate::model::{PhysicalPx, PhysicalRect};
     use crate::state::tests::test_state;
+    use tasty_model::{PhysicalPx, PhysicalRect};
 
     const ID: &str = SCRIPT_CONFIRM_POPUP_ID;
 
@@ -260,7 +260,7 @@ mod sizer_wiring_tests {
     /// 확인을 고정 위치에 그 데이터와 함께 연다.
     fn open_at(state: &mut MainViewState, pending: crate::state::PendingScriptConfirm) {
         state.popups.open_request(
-            &crate::intent::OpenRequest::new(ID, crate::model::popup_kind::PopupScope::Window)
+            &crate::intent::OpenRequest::new(ID, tasty_model::popup_kind::PopupScope::Window)
                 .at(egui::pos2(100.0, 100.0))
                 .focused()
                 .with_payload(PopupPayload::ScriptConfirm(Box::new(pending))),

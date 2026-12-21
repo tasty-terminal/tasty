@@ -352,7 +352,7 @@ fn park_the_rows_with_a_delta_waiting_for_ids(
         .expect("the rows' window is parked");
     {
         let (_, mut parked) = app.engines.parked_session_mut(engine).unwrap();
-        parked.install_surface_object(9_003, Box::new(crate::model::TerminalSurface { id: 9_003 }));
+        parked.install_surface_object(9_003, Box::new(tasty_model::TerminalSurface { id: 9_003 }));
         parked.runtime.terminals.insert(
             9_003,
             tasty_terminal::Terminal::new_detached(80, 24),

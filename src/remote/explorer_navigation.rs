@@ -1,8 +1,8 @@
 //! Explorer navigation is owned by the active workspace grant. No file
 //! operation, selection, scroll position or local presentation crosses here.
-use crate::model::{ExplorerPanel, ExplorerTab};
 use crate::runtime::engine::engine_access::{EngineMut, EngineRef};
 use tasty_ipc::explorer_op::{ExplorerNavigation, Navigation};
+use tasty_model::{ExplorerPanel, ExplorerTab};
 #[cfg(test)]
 use tasty_utils::local_path::LocalPathExt as _;
 

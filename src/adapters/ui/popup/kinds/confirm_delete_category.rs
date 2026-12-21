@@ -20,7 +20,7 @@ struct Target {
 }
 
 /// 인스턴스가 확인하는 카테고리.
-fn target_id(payload: &popup::PopupPayload) -> Option<crate::model::WorkspaceCategoryId> {
+fn target_id(payload: &popup::PopupPayload) -> Option<tasty_model::WorkspaceCategoryId> {
     match payload {
         popup::PopupPayload::ConfirmDeleteCategory(id) => Some(*id),
         _ => None,

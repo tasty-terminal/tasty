@@ -13,7 +13,7 @@ pub(super) fn picker_state(size: egui::Vec2) -> crate::adapters::ui::popup::Popu
         "t",
         &def.decl,
         def.drag_region,
-        crate::model::popup_kind::PopupScope::Window,
+        tasty_model::popup_kind::PopupScope::Window,
     );
     popup.size = size;
     popup

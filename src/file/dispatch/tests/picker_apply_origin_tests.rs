@@ -563,8 +563,8 @@ fn user_dispatch_without_a_matching_handler_opens_the_fallback_picker() {
 #[test]
 fn file_splits_keep_the_original_surface_and_the_callers_activation_policy() {
     use crate::file::handler::OpenPlacement::*;
-    use crate::model::SplitDirection::{Horizontal, Vertical};
     use tasty_core::Placement::{After, Before};
+    use tasty_model::SplitDirection::{Horizontal, Vertical};
     let (mut core, _) = build_test_core();
     let (mut state, mut session) = fixture();
     let mut engine = session.borrow_mut();

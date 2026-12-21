@@ -111,7 +111,7 @@ fn converting_a_composing_surface_separates_its_compositions() {
     reader.create = Arc::new(|id, _, _| {
         Ok(
             crate::runtime::surfaces::surface_registry::PreparedKind::local(Box::new(
-                crate::model::AttachMeshSurface::new(
+                tasty_model::AttachMeshSurface::new(
                     id,
                     "reader",
                     PLUGIN.into(),

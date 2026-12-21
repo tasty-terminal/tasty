@@ -1,9 +1,9 @@
 #[cfg(feature = "gui")]
 use crate::core::CoreState;
 #[cfg(feature = "gui")]
-use crate::model::{PaneId, PhysicalPx, PhysicalRect, SurfaceRegion};
-#[cfg(feature = "gui")]
 use crate::runtime::engine::engine_read::EngineRead;
+#[cfg(feature = "gui")]
+use tasty_model::{PaneId, PhysicalPx, PhysicalRect, SurfaceRegion};
 
 use crate::state::RequestContext;
 

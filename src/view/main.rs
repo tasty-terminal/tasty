@@ -29,10 +29,10 @@ use crate::AppEvent;
 use crate::adapters::ui::popup::key_input::frame_keys::Incoming;
 use crate::clipboard::terminal::TerminalClipboard;
 use crate::gpu::GpuState;
-use crate::model::{PhysicalPx, PhysicalRect};
 use crate::state::MainViewState;
 use crate::view::ui::{View, sealed};
 use crate::view::{ViewAction, ViewBase, ViewCtx};
+use tasty_model::{PhysicalPx, PhysicalRect};
 
 /// 메인 터미널 윈도우. 워크스페이스/사이드바/탭을 갖고 터미널 계열 Surface를 호스팅한다.
 /// `View` + `sealed::Sealed` 를 직접 구현한다.
@@ -92,7 +92,7 @@ pub struct MainView {
     pub(crate) last_mouse_report_cell: Option<(u32, usize, usize)>,
     /// 포커스된 mesh surface가 보낸 IME 커서 영역. 조합 중이 아니어도
     /// 입력 위젯이 포커스 상태이면 OS 후보창 위치에 사용한다.
-    pub(crate) egui_mesh_ime_cursor_area: Option<crate::model::PhysicalRect>,
+    pub(crate) egui_mesh_ime_cursor_area: Option<tasty_model::PhysicalRect>,
     /// Native WebView instances keyed by surface ID.
     pub(crate) webviews: std::collections::HashMap<u32, crate::webview::PlatformWebView>,
     #[cfg(any(target_os = "linux", target_os = "macos", windows))]
@@ -426,7 +426,7 @@ impl MainView {
 
     /// 후보창 영역을 최소 1px로 만들어 OS에 전달하고 trace로 기록한다.
     /// OS 후보창이 앱 캡처에 없을 때 위치 확인에 사용한다.
-    fn set_ime_cursor_area(&self, area: crate::model::PhysicalRect) {
+    fn set_ime_cursor_area(&self, area: tasty_model::PhysicalRect) {
         use winit::dpi::{PhysicalPosition, PhysicalSize};
         tracing::trace!(
             "ime cursor area: x={} y={} w={} h={}",

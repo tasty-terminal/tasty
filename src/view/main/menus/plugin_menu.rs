@@ -133,7 +133,7 @@ impl MainView {
             }
         }));
         let request =
-            crate::intent::OpenRequest::new(ID, crate::model::popup_kind::PopupScope::Window)
+            crate::intent::OpenRequest::new(ID, tasty_model::popup_kind::PopupScope::Window)
                 .at(pos)
                 .focused();
         self.state.dispatch_intent(

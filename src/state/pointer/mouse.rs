@@ -1,5 +1,5 @@
 #[cfg(feature = "gui")]
-use crate::model::{DividerInfo, LogicalPx, PhysicalPx, PhysicalRect, SplitDirection};
+use tasty_model::{DividerInfo, LogicalPx, PhysicalPx, PhysicalRect, SplitDirection};
 
 use super::super::RequestContext;
 #[cfg(feature = "gui")]
@@ -110,7 +110,7 @@ impl RequestContext {
         engine: &'a CoreState,
         terminal_rect: PhysicalRect,
         scale_factor: f32,
-    ) -> Option<(&'a crate::model::Tab, PhysicalRect)> {
+    ) -> Option<(&'a tasty_model::Tab, PhysicalRect)> {
         let ws = self.active_workspace(engine);
         let focused_id = self.navigation.pane_id(ws).unwrap_or(0);
         let (_, pane_rect) = self

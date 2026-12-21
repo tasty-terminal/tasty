@@ -107,7 +107,7 @@ fn stop(session: &EngineSession, id: u32) -> Result<Recipe, JsonRpcResponse> {
 fn start(session: &EngineSession, id: u32) -> Result<Recipe, JsonRpcResponse> {
     let saved = session
         .surface_object(id)
-        .and_then(|s| s.as_any().downcast_ref::<crate::model::EmptySurface>())
+        .and_then(|s| s.as_any().downcast_ref::<tasty_model::EmptySurface>())
         .and_then(|e| e.powered_off.as_ref())
         .ok_or_else(|| bad("surface is not powered off"))?;
     let kind = saved["kind"]

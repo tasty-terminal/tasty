@@ -9,10 +9,10 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-#[cfg(any(feature = "gui", test))]
-use crate::model::NavState;
-use crate::model::{Surface, SurfaceId};
 use serde_json::Value;
+#[cfg(any(feature = "gui", test))]
+use tasty_model::NavState;
+use tasty_model::{Surface, SurfaceId};
 
 pub struct RemoteSurface {
     pub id: SurfaceId,
@@ -209,7 +209,7 @@ impl RemoteSurface {
             || explicit_reload
             || (*slot != url
                 && !url.as_deref().is_some_and(|new| {
-                    crate::model::is_same_document_fragment_move(slot.as_deref(), new)
+                    tasty_model::is_same_document_fragment_move(slot.as_deref(), new)
                 }))
         {
             self.message_epoch

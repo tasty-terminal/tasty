@@ -60,7 +60,7 @@ pub(crate) fn send_app_event(proxy: &EventLoopProxy<crate::AppEvent>, event: cra
 pub(crate) fn focused_workspace_category(
     state: &crate::state::MainViewState,
     engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
-) -> Option<crate::model::WorkspaceCategoryId> {
+) -> Option<tasty_model::WorkspaceCategoryId> {
     if engine.workspaces().is_empty() {
         return None;
     }
@@ -241,7 +241,7 @@ fn target_explorer_surface_id(
 fn focused_explorer_panel<'a>(
     state: &crate::state::MainViewState,
     engine: &crate::runtime::engine::engine_read::EngineRead<'a>,
-) -> Option<&'a crate::model::ExplorerPanel> {
+) -> Option<&'a tasty_model::ExplorerPanel> {
     let focused = state.focused_surface_id(engine)?;
     engine.find_surface_by_id(focused)?.explorer()
 }

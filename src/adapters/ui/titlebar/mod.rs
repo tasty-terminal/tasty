@@ -122,12 +122,12 @@ pub fn draw_titlebar(
 pub(crate) fn physical_panel_rect(
     rect: egui::Rect,
     pixels_per_point: f32,
-) -> crate::model::PhysicalRect {
-    crate::model::LogicalRect {
-        x: crate::model::LogicalPx(rect.min.x),
-        y: crate::model::LogicalPx(rect.min.y),
-        width: crate::model::LogicalPx(rect.width()),
-        height: crate::model::LogicalPx(rect.height()),
+) -> tasty_model::PhysicalRect {
+    tasty_model::LogicalRect {
+        x: tasty_model::LogicalPx(rect.min.x),
+        y: tasty_model::LogicalPx(rect.min.y),
+        width: tasty_model::LogicalPx(rect.width()),
+        height: tasty_model::LogicalPx(rect.height()),
     }
     .to_physical(pixels_per_point)
 }

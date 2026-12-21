@@ -126,7 +126,7 @@ pub(crate) fn method_scoped_resource_id(
         "workspace_category.rename" | "workspace_category.delete" | "workspace_category.move"
     ) {
         return numeric(params, "id")
-            .filter(|id| *id != u64::from(crate::model::NORMAL_CATEGORY_ID))
+            .filter(|id| *id != u64::from(tasty_model::NORMAL_CATEGORY_ID))
             .map(|id| ResourceId {
                 kind: Kind::Category,
                 id,

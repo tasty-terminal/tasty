@@ -4,8 +4,8 @@ use super::{
 };
 use crate::app::command::DomainIntent;
 use crate::file::handler::OpenPlacement;
-use crate::model::SplitDirection;
 use tasty_core::Placement;
+use tasty_model::SplitDirection;
 
 fn anchor(
     state: &RequestContext,

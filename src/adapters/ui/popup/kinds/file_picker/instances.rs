@@ -2,8 +2,8 @@
 
 use super::FILE_PICKER_POPUP_ID;
 use crate::adapters::ui::popup::{ClosedPopup, PopupInstanceId, PopupPayload};
-use crate::model::popup_kind::PopupScope;
 use crate::state::{FilePickerData, FilePickerResult, FinishedFilePicker, MainViewState};
+use tasty_model::popup_kind::PopupScope;
 
 pub(crate) fn picker_of(payload: &PopupPayload) -> Option<&FilePickerData> {
     match payload {

@@ -2,9 +2,9 @@ use super::*;
 use crate::app::attach::attach_client::tests::supply_ids;
 use crate::app::engine_registry::EngineRegistry;
 use crate::app::window_access::EngineScanMut;
-use crate::model::Workspace;
 use crate::runtime::engine::engine_session::EngineId;
 use std::collections::HashMap;
+use tasty_model::Workspace;
 use tasty_terminal::Terminal;
 
 use crate::adapters::ui::popup::{PopupCloseReason, PopupInstanceId, PopupScope, PopupState};

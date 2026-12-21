@@ -2,8 +2,8 @@
 use super::navigation::NavigationState;
 use crate::core::CoreState;
 use crate::ipc::stream::{SplitAxis, StructuralOp};
-use crate::model::{BinaryTree, PhysicalRect, SplitDirection};
 use std::sync::{Arc, Weak};
+use tasty_model::{BinaryTree, PhysicalRect, SplitDirection};
 use tasty_remote::{connection::ConnectionEpoch, pending_request::PendingRequest};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -492,11 +492,8 @@ impl AttachPending {
             if let Some(Creation::Pane(direction)) = entry.creation
                 && let Some((_, rect)) = real.iter_mut().find(|(id, _)| *id == entry.pane)
             {
-                let (old, new) = rect.split_with_gap(
-                    direction,
-                    0.5,
-                    crate::model::PaneNode::border_width(scale),
-                );
+                let (old, new) =
+                    rect.split_with_gap(direction, 0.5, tasty_model::PaneNode::border_width(scale));
                 let (old, new) = if entry.before { (new, old) } else { (old, new) };
                 *rect = old;
                 pending.push((entry.id, new));
@@ -521,7 +518,7 @@ impl AttachPending {
                 let (old, new) = rect.split_with_gap(
                     direction,
                     0.5,
-                    crate::model::SurfaceLayout::border_width(scale),
+                    tasty_model::SurfaceLayout::border_width(scale),
                 );
                 let (old, new) = if entry.before { (new, old) } else { (old, new) };
                 *rect = old;
@@ -548,7 +545,7 @@ impl super::MainViewState {
         );
         let content = |rect: PhysicalRect| PhysicalRect {
             y: rect.y + self.tab_bar_height,
-            height: (rect.height - self.tab_bar_height).max(crate::model::PhysicalPx(0.0)),
+            height: (rect.height - self.tab_bar_height).max(tasty_model::PhysicalPx(0.0)),
             ..rect
         };
         let mut result: Vec<_> = pending_panes

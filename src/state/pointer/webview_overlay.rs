@@ -7,7 +7,7 @@
 //!   팝업은 대상이 아니며 겹친 WebView 만 숨기는 기존 규칙을 따른다.
 //! - 대상 영역은 egui 논리 좌표로 모았다가 WebView 창 기준 물리 정수 사각형으로 바꿔 backend 에 넘긴다.
 
-use crate::model::{LogicalPx, LogicalRect, PhysicalPx, PhysicalRect};
+use tasty_model::{LogicalPx, LogicalRect, PhysicalPx, PhysicalRect};
 
 /// 대상 팝업이 떠 있는 동안 native WebView 를 다루는 방식.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]

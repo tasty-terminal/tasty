@@ -409,7 +409,7 @@ fn a_waiting_create_or_rename_resumes_editing_once_its_request_is_gone() {
     drop(read);
     engine.remote.client.explorer_writable.insert(ws);
     let dir = PathBuf::from("/srv/logs");
-    let panel = crate::model::ExplorerPanel::new(sid, dir.clone());
+    let panel = tasty_model::ExplorerPanel::new(sid, dir.clone());
     let view = state.explorer_views.get_or_init(&panel, Some(ws));
     view.start_create(dir.clone(), true);
     let create = view.create.as_mut().unwrap();
@@ -449,7 +449,7 @@ fn a_waiting_create_or_rename_resumes_editing_once_its_request_is_gone() {
     crate::adapters::ui::menus::rename_popup::open_for_test(
         &mut state,
         waiting_rename,
-        crate::model::popup_kind::PopupScope::Window,
+        tasty_model::popup_kind::PopupScope::Window,
         None,
     );
     let rename_waits = |state: &crate::state::MainViewState| {

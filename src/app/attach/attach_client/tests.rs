@@ -1,10 +1,10 @@
 //! Shared fixtures for attach regression scenarios.
 
-use crate::model::Workspace;
 use crate::runtime::engine::engine_session::{EngineId, EngineSession};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+use tasty_model::Workspace;
 use tasty_remote::client_session::{
     AttachClientSession, ClientSessionState, ClientTransport, MirrorOutbox, SessionState,
 };
@@ -288,7 +288,7 @@ pub(super) fn parked_with_mirror(ws_id: u32, local_surface: u32) -> Vec<ParkedEn
     engine.push_mirror_workspace(mirror_ws);
     engine.install_surface_object(
         local_surface,
-        Box::new(crate::model::TerminalSurface { id: local_surface }),
+        Box::new(tasty_model::TerminalSurface { id: local_surface }),
     );
     engine
         .runtime

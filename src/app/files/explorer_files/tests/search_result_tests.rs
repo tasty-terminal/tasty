@@ -4,7 +4,7 @@ use super::*;
 use crate::adapters::ui::surface::explorer::view::{ExplorerViewStore, LoadState};
 use crate::app::files::local_reads::LocalReads;
 use crate::intent::{IntentOrigin, UserSource};
-use crate::model::ExplorerPanel;
+use tasty_model::ExplorerPanel;
 
 fn user() -> IntentOrigin {
     IntentOrigin::User {

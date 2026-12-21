@@ -22,7 +22,7 @@ fn palette_scene() -> (
         .open_request(
             &crate::intent::OpenRequest::new(
                 COMMAND_PALETTE_POPUP_ID,
-                crate::model::popup_kind::PopupScope::Window,
+                tasty_model::popup_kind::PopupScope::Window,
             )
             .centered()
             .focused(),

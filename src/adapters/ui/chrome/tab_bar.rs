@@ -243,7 +243,7 @@ pub struct PaneTabBarsOutput {
 /// 거쳐야 원격 attach mirror surface 를 담은 탭도 dot 이 뜬다.
 fn compute_tab_is_busy(
     engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
-    tabs: &[crate::model::Tab],
+    tabs: &[tasty_model::Tab],
 ) -> Vec<bool> {
     tabs.iter()
         .map(|t| {
@@ -257,7 +257,7 @@ fn compute_tab_is_busy(
 fn compute_tab_html_script_markers(
     banners: &super::super::notices::banner::BannerManager,
     engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
-    tabs: &[crate::model::Tab],
+    tabs: &[tasty_model::Tab],
 ) -> Vec<Option<TabScriptMarker>> {
     use tasty_html_script::ScriptMarker;
     use tasty_ui_widgets::HtmlScriptMarkerKind;
@@ -970,9 +970,9 @@ mod tests {
         crate::runtime::engine::engine_session::EngineSession::new(80, 24, waker).expect("engine")
     }
 
-    fn tab_with_surface(sid: crate::model::SurfaceId) -> crate::model::Tab {
-        let surface = crate::model::SurfaceDescriptor::new(sid, "empty");
-        crate::model::Tab::new_with_surface(1, "t".to_string(), surface)
+    fn tab_with_surface(sid: tasty_model::SurfaceId) -> tasty_model::Tab {
+        let surface = tasty_model::SurfaceDescriptor::new(sid, "empty");
+        tasty_model::Tab::new_with_surface(1, "t".to_string(), surface)
     }
 
     /// 로컬 PTY가 없는 mirror surface도 원격 busy 상태로 탭 표시를 갱신한다.

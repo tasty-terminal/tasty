@@ -6,7 +6,7 @@ use super::menus::menu_test_support::{
     AFTER, BACK_TAB, BEHIND, Ev, FILES, KINDS, Kind, PANE_SURFACES, SCREEN, Window, key,
 };
 use crate::intent::OpenRequest;
-use crate::model::popup_kind::PopupScope;
+use tasty_model::popup_kind::PopupScope;
 
 const TOOLS: [&str; 3] = ["One", "Two", "Three"];
 

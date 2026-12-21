@@ -51,7 +51,7 @@ impl JournalApplication {
             };
             let core = &session.core_state;
             let navigation = &input.navigation;
-            let selection = crate::model::StructurePresentationSnapshot::capture(
+            let selection = tasty_model::StructurePresentationSnapshot::capture(
                 core.workspaces(),
                 core.categories(),
                 navigation,

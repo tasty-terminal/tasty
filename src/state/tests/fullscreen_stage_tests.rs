@@ -28,11 +28,11 @@ fn run_normal_frame(
             state,
             engine,
             &[],
-            crate::model::PhysicalRect {
-                x: crate::model::PhysicalPx(0.0),
-                y: crate::model::PhysicalPx(0.0),
-                width: crate::model::PhysicalPx(800.0),
-                height: crate::model::PhysicalPx(600.0),
+            tasty_model::PhysicalRect {
+                x: tasty_model::PhysicalPx(0.0),
+                y: tasty_model::PhysicalPx(0.0),
+                width: tasty_model::PhysicalPx(800.0),
+                height: tasty_model::PhysicalPx(600.0),
             },
             1.0,
         );
@@ -155,11 +155,11 @@ fn run_normal_frame_with_input(
             state,
             engine,
             &[],
-            crate::model::PhysicalRect {
-                x: crate::model::PhysicalPx(0.0),
-                y: crate::model::PhysicalPx(0.0),
-                width: crate::model::PhysicalPx(1920.0),
-                height: crate::model::PhysicalPx(1080.0),
+            tasty_model::PhysicalRect {
+                x: tasty_model::PhysicalPx(0.0),
+                y: tasty_model::PhysicalPx(0.0),
+                width: tasty_model::PhysicalPx(1920.0),
+                height: tasty_model::PhysicalPx(1080.0),
             },
             1.0,
         );
@@ -193,7 +193,7 @@ fn clicking_the_popup_fullscreen_button_opens_the_stage_and_keeps_the_popup() {
     let engine = engine_session.borrow_mut();
     state.popups.open_at_focused(
         "notifications",
-        crate::model::popup_kind::PopupScope::Window,
+        tasty_model::popup_kind::PopupScope::Window,
         egui::pos2(400.0, 300.0),
     ); // intent-exempt: 테스트 하네스.
 
@@ -228,7 +228,7 @@ fn the_same_click_on_a_popup_without_the_flag_does_nothing() {
     let engine = engine_session.borrow_mut();
     state.popups.open_at_focused(
         "rename",
-        crate::model::popup_kind::PopupScope::Window,
+        tasty_model::popup_kind::PopupScope::Window,
         egui::pos2(400.0, 300.0),
     ); // intent-exempt: 테스트 하네스.
     let (pos, size) = {
@@ -260,7 +260,7 @@ fn the_stage_scroll_state_is_a_different_entry_from_the_popups() {
 
     state.popups.open_at_focused(
         "notifications",
-        crate::model::popup_kind::PopupScope::Window,
+        tasty_model::popup_kind::PopupScope::Window,
         egui::pos2(400.0, 300.0),
     ); // intent-exempt: 테스트 하네스.
     drop(ctx.run(screen_input(), |ctx| {
@@ -269,11 +269,11 @@ fn the_stage_scroll_state_is_a_different_entry_from_the_popups() {
             &mut state,
             &engine.read(),
             &[],
-            crate::model::PhysicalRect {
-                x: crate::model::PhysicalPx(0.0),
-                y: crate::model::PhysicalPx(0.0),
-                width: crate::model::PhysicalPx(1920.0),
-                height: crate::model::PhysicalPx(1080.0),
+            tasty_model::PhysicalRect {
+                x: tasty_model::PhysicalPx(0.0),
+                y: tasty_model::PhysicalPx(0.0),
+                width: tasty_model::PhysicalPx(1920.0),
+                height: tasty_model::PhysicalPx(1080.0),
             },
             1.0,
         );
@@ -355,11 +355,11 @@ fn notifications_stage_clears_its_own_scroll_state_on_close() {
             &mut state,
             &engine.read(),
             &[],
-            crate::model::PhysicalRect {
-                x: crate::model::PhysicalPx(0.0),
-                y: crate::model::PhysicalPx(0.0),
-                width: crate::model::PhysicalPx(1920.0),
-                height: crate::model::PhysicalPx(1080.0),
+            tasty_model::PhysicalRect {
+                x: tasty_model::PhysicalPx(0.0),
+                y: tasty_model::PhysicalPx(0.0),
+                width: tasty_model::PhysicalPx(1920.0),
+                height: tasty_model::PhysicalPx(1080.0),
             },
             1.0,
         );

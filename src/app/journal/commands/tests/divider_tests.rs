@@ -1,6 +1,6 @@
 use super::*;
-use crate::model::BinaryTree;
 use crate::state::layout_preview::{DividerCommit, LayoutTarget};
+use tasty_model::BinaryTree;
 
 fn split_layout() -> serde_json::Value {
     let leaf = serde_json::json!({"Leaf":{"Generic":{"kind":"empty","data":{}}}});
@@ -19,7 +19,7 @@ fn divider_commit_publishes_once_and_stale_revision_rejects_unchanged_leaf_targe
     let tab_id = tab.id;
     let surfaces = tab.all_surface_ids();
     let node_id = tab.layout().split_node().expect("split").id();
-    let instance = session.surface_object(surfaces[0]).unwrap() as *const dyn crate::model::Surface
+    let instance = session.surface_object(surfaces[0]).unwrap() as *const dyn tasty_model::Surface
         as *const ();
     let revision = session.core_state.committed_structure_revision().unwrap();
     journal
@@ -130,7 +130,7 @@ fn divider_commit_publishes_once_and_stale_revision_rejects_unchanged_leaf_targe
     assert_eq!(layout.split_node().map(|node| node.id()), Some(node_id));
     assert_eq!(
         instance,
-        session.surface_object(surfaces[0]).unwrap() as *const dyn crate::model::Surface
+        session.surface_object(surfaces[0]).unwrap() as *const dyn tasty_model::Surface
             as *const ()
     );
 }

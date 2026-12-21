@@ -91,7 +91,7 @@ impl super::super::MainViewState {
         core: &crate::core::CoreState,
         layer: PointerLayer,
         at: Option<(f32, f32)>,
-        terminal_rect: crate::model::PhysicalRect,
+        terminal_rect: tasty_model::PhysicalRect,
         scale_factor: f32,
         dividers: bool,
     ) -> PointerHit {

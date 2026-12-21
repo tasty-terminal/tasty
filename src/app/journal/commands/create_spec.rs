@@ -120,14 +120,14 @@ pub(super) enum Destination {
         placement: tasty_core::Placement,
         anchor: Option<u32>,
 
-        direction: crate::model::SplitDirection,
+        direction: tasty_model::SplitDirection,
     },
     Surface {
         target: u32,
         #[serde(default = "default_placement")]
         placement: tasty_core::Placement,
 
-        direction: crate::model::SplitDirection,
+        direction: tasty_model::SplitDirection,
     },
     Convert {
         surface: u32,
@@ -416,8 +416,8 @@ impl Spec {
                     )));
                 }
                 let direction = match input.get("direction").and_then(|value| value.as_str()) {
-                    Some("horizontal" | "h") => crate::model::SplitDirection::Horizontal,
-                    _ => crate::model::SplitDirection::Vertical,
+                    Some("horizontal" | "h") => tasty_model::SplitDirection::Horizontal,
+                    _ => tasty_model::SplitDirection::Vertical,
                 };
                 match input.get("level").and_then(|value| value.as_str()) {
                     Some("pane" | "pane-group") => {
@@ -529,7 +529,7 @@ mod tests {
                 target,
                 anchor: Some(sid),
                 placement: tasty_core::Placement::Before,
-                direction: crate::model::SplitDirection::Vertical,
+                direction: tasty_model::SplitDirection::Vertical,
             },
             kind: "terminal".into(),
             cwd: None,

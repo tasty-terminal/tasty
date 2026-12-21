@@ -46,11 +46,11 @@ use winit::window::Window;
 
 use crate::AppEvent;
 use crate::gfx::perf::{FrameSample, PerfAggregator};
-use crate::model::{LogicalPx, PhysicalPx, PhysicalRect};
 use crate::settings::AppearanceSettings;
 use crate::stall_watchdog;
 use crate::state::MainViewState;
 use tasty_cell_renderer::{CellRenderer, ViewportSize};
+use tasty_model::{LogicalPx, PhysicalPx, PhysicalRect};
 
 pub use tasty_view::terminal_pass::ImePreeditState;
 

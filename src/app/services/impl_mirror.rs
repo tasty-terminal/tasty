@@ -5,7 +5,7 @@ use super::*;
 #[cfg(feature = "gui")]
 pub(crate) struct ClientCwd<'a> {
     /// 요청한 창의 View 선택. 창이 없는 임시 engine이면 없다(원본을 싣지 않는다).
-    pub presentation: Option<&'a dyn crate::model::StructurePresentation>,
+    pub presentation: Option<&'a dyn tasty_model::StructurePresentation>,
     /// client의 `general.inherit_cwd`.
     pub inherit: bool,
 }
@@ -14,7 +14,7 @@ pub(crate) struct ClientCwd<'a> {
 #[cfg(feature = "gui")]
 pub(crate) fn view_selected_surface(
     core: &crate::core::CoreState,
-    presentation: &dyn crate::model::StructurePresentation,
+    presentation: &dyn tasty_model::StructurePresentation,
     pane: u32,
 ) -> Option<u32> {
     let pane = core.find_pane_by_id(pane)?;
@@ -108,10 +108,10 @@ pub(crate) fn build_mirror_forward_op(
     use crate::app::command::DomainIntent as D;
     use tasty_ipc::stream::{SplitAxis, StructuralOp};
 
-    fn axis(d: &crate::model::SplitDirection) -> SplitAxis {
+    fn axis(d: &tasty_model::SplitDirection) -> SplitAxis {
         match d {
-            crate::model::SplitDirection::Horizontal => SplitAxis::Horizontal,
-            crate::model::SplitDirection::Vertical => SplitAxis::Vertical,
+            tasty_model::SplitDirection::Horizontal => SplitAxis::Horizontal,
+            tasty_model::SplitDirection::Vertical => SplitAxis::Vertical,
         }
     }
     let pane_anchor = |pane_id: u32| -> Option<u32> {
@@ -337,7 +337,7 @@ mod tests {
                 placement: tasty_core::Placement::After,
                 anchor: None,
                 target_pane_id: 10,
-                direction: crate::model::SplitDirection::Vertical,
+                direction: tasty_model::SplitDirection::Vertical,
                 cwd: None,
                 cwd_source: None,
                 kind: kind.clone(),
@@ -346,7 +346,7 @@ mod tests {
             DomainIntent::SplitSurface {
                 placement: tasty_core::Placement::After,
                 target_surface_id: 201,
-                direction: crate::model::SplitDirection::Vertical,
+                direction: tasty_model::SplitDirection::Vertical,
                 cwd: None,
                 kind,
                 surface_params,

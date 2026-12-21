@@ -129,7 +129,7 @@ impl App {
                     .map(|browser| browser.profile.clone());
                 // 같은 대상의 저장된 원격 행이 있으면 새 행을 만들지 않고 그 행으로 연결한다.
                 let existing = profile.as_ref().and_then(|profile| {
-                    self.saved_row_for_binding(&crate::model::RemoteBinding {
+                    self.saved_row_for_binding(&tasty_model::RemoteBinding {
                         profile: profile.clone(),
                         remote_workspace: workspace,
                     })

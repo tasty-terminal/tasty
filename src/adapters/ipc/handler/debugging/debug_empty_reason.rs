@@ -5,8 +5,8 @@
 use serde_json::json;
 use tasty_ipc::protocol::JsonRpcResponse;
 
-use crate::model::{EmptyCause, EmptyReason, EmptySurface};
 use crate::runtime::engine::engine_access::EngineMut;
+use tasty_model::{EmptyCause, EmptyReason, EmptySurface};
 
 /// `debug.surface.set_empty_reason` — `{ surface_id, cause, plugin_id, plugin_name }`. 대상이 빈 자리
 /// (`EmptySurface`)일 때만 사유를 채운다. 빈 자리를 새로 만들지 않으며, 사유는 저장되지 않는다.
@@ -66,7 +66,7 @@ mod tests {
     use serde_json::json;
     use tasty_core::DomainEvent as E;
 
-    use crate::model::{DeferredPlugin, EmptySurface};
+    use tasty_model::{DeferredPlugin, EmptySurface};
 
     const EMPTY: u32 = 11;
     const WAIT: u32 = 12;
@@ -151,7 +151,7 @@ mod tests {
     fn reason_of(
         session: &crate::runtime::engine::engine_session::EngineSession,
         id: u32,
-    ) -> Option<crate::model::EmptyReason> {
+    ) -> Option<tasty_model::EmptyReason> {
         session
             .surface_object(id)
             .and_then(|s| s.as_any().downcast_ref::<EmptySurface>())

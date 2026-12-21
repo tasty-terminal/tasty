@@ -1,11 +1,11 @@
 //! descriptor가 알린 원격 문서를 로컬 plugin kind로 만든다. kind 이름이 아니라 그 kind가 선언한
 //! 능력(`mirror_content`·`mirror_viewer`)으로 고르고, 알림은 그 surface를 소유한 plugin에 보낸다.
 
-use crate::model::{DeferredPlugin, EmptySurface, Surface};
 use crate::remote::mirror_role;
 use crate::runtime::surfaces::surface_registry::{KindCapabilities, SurfaceKindRegistry};
 use serde_json::Value;
 use tasty_host_plugin::manager::HostEventDelivery;
+use tasty_model::{DeferredPlugin, EmptySurface, Surface};
 use tasty_plugin_protocol::EventScope::System as SYSTEM;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

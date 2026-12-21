@@ -1,10 +1,10 @@
 //! Freeze preset structure and live content; resolve lazy immutable data on the journal worker.
 //! Neither phase activates a terminal/plugin or copies runtime IDs into the preset wire format.
 use crate::intent::ClonedPreset;
-use crate::model::{EmptySurface, Pane, PaneNode, SplitDirection, SurfaceLayout, Tab};
 use crate::runtime::engine::engine_access::EngineRef;
 use crate::runtime::journaling::journal_payload::SavedSurfaceSource;
 use crate::runtime::surfaces::surface_registry::SurfaceKindRegistry;
+use tasty_model::{EmptySurface, Pane, PaneNode, SplitDirection, SurfaceLayout, Tab};
 use tasty_presets::{
     PanePreset, PresetKind, PresetPane, PresetPaneNode, PresetSplitDirection, PresetSurface,
     PresetSurfaceLayout, PresetTab, TabPreset, WorkspacePreset,
@@ -81,7 +81,7 @@ impl PresetCaptureDraft {
 }
 
 pub(crate) fn capture_draft(
-    presentation: &dyn crate::model::StructurePresentation,
+    presentation: &dyn tasty_model::StructurePresentation,
     engine: &EngineRef<'_>,
     kind: PresetKind,
     source: u32,
@@ -159,7 +159,7 @@ pub(crate) fn capture_draft(
 struct Builder<'a, 'engine> {
     engine: &'a EngineRef<'engine>,
     registry: &'a SurfaceKindRegistry,
-    presentation: &'a dyn crate::model::StructurePresentation,
+    presentation: &'a dyn tasty_model::StructurePresentation,
     pending: Vec<(usize, SavedSurfaceSource)>,
     index: usize,
 }

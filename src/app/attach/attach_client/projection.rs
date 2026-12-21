@@ -3,9 +3,9 @@
 #[cfg(test)]
 mod tests;
 
-use crate::model::{Pane, PaneNode, SplitDirection, SurfaceLayout, Tab, Workspace};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
+use tasty_model::{Pane, PaneNode, SplitDirection, SurfaceLayout, Tab, Workspace};
 use tasty_remote::client_session::MirrorStructureIds;
 
 pub(super) type MirrorMarkdownLeaves = HashMap<u32, String>;
@@ -95,7 +95,7 @@ fn build_pane_from_json(
             markdown,
         )? {
             Some(layout) => layout,
-            None => SurfaceLayout::leaf(crate::model::SurfaceDescriptor::new(
+            None => SurfaceLayout::leaf(tasty_model::SurfaceDescriptor::new(
                 ids.next_surface()?,
                 "empty",
             )),
@@ -135,7 +135,7 @@ fn build_pane_from_json(
             ids.next_tab()?,
             crate::i18n::t("attach.tab_title_fallback").into(),
             None,
-            Some(SurfaceLayout::leaf(crate::model::SurfaceDescriptor::new(
+            Some(SurfaceLayout::leaf(tasty_model::SurfaceDescriptor::new(
                 ids.next_surface()?,
                 "empty",
             ))),
@@ -304,7 +304,7 @@ pub(super) fn build_mirror_workspace(
             ids.next_pane()?,
             ids.next_tab()?,
             crate::i18n::t("attach.tab_title_fallback").into(),
-            crate::model::SurfaceDescriptor::new(ids.next_surface()?, "empty"),
+            tasty_model::SurfaceDescriptor::new(ids.next_surface()?, "empty"),
         )),
     };
     let focused = pane_map
@@ -357,7 +357,7 @@ fn build_layout(
             } else {
                 markdown.get(&local).map_or("empty", String::as_str)
             };
-            Some(SurfaceLayout::leaf(crate::model::SurfaceDescriptor::new(
+            Some(SurfaceLayout::leaf(tasty_model::SurfaceDescriptor::new(
                 local, kind,
             )))
         }
@@ -371,7 +371,7 @@ fn build_layout(
             let Some(second) = build_layout(navigation, second, sources, markdown)? else {
                 return Ok(None);
             };
-            let split = crate::model::SplitNode::allocate();
+            let split = tasty_model::SplitNode::allocate();
             navigation.set_split_hint(
                 split.id(),
                 node.get("focus_second")

@@ -2,8 +2,8 @@
 //!
 //! `MainView::dragging_divider` 가 보관. mouse 핸들러에서 사용.
 
-use crate::model::DividerInfo;
 use crate::view::ui::View;
+use tasty_model::DividerInfo;
 
 /// Tracks an active divider drag operation.
 #[derive(Clone, Copy)]

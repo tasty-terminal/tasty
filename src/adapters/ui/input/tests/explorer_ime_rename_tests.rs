@@ -169,7 +169,7 @@ fn rename_owner_requires_current_focused_explorer_entry_popup_and_respects_other
     crate::adapters::ui::menus::rename_popup::open_for_test(
         &mut state,
         entry(),
-        crate::model::popup_kind::PopupScope::Window,
+        tasty_model::popup_kind::PopupScope::Window,
         None,
     );
     let owner =
@@ -186,7 +186,7 @@ fn rename_owner_requires_current_focused_explorer_entry_popup_and_respects_other
     );
     state
         .popups
-        .mount_plugin_for_test(9, crate::model::popup_kind::PopupScope::Window);
+        .mount_plugin_for_test(9, tasty_model::popup_kind::PopupScope::Window);
     state.popups.set_focus(Some(
         crate::adapters::ui::popup::key_input::focus::PopupNode::Plugin(9),
     ));
@@ -198,18 +198,18 @@ fn rename_owner_requires_current_focused_explorer_entry_popup_and_respects_other
         "other",
         "",
         egui::Vec2::ZERO,
-        crate::model::popup_kind::PopupScope::Window,
+        tasty_model::popup_kind::PopupScope::Window,
     ));
     state
         .popups
-        .open_centered_focused("other", crate::model::popup_kind::PopupScope::Window);
+        .open_centered_focused("other", tasty_model::popup_kind::PopupScope::Window);
     assert_eq!(rename_input_owner(&state, &read), None);
     state.popups.close("other");
     state.popups.close("rename");
     crate::adapters::ui::menus::rename_popup::open_for_test(
         &mut state,
         entry(),
-        crate::model::popup_kind::PopupScope::Window,
+        tasty_model::popup_kind::PopupScope::Window,
         None,
     );
     assert_ne!(
@@ -256,7 +256,7 @@ fn two_renames_with_a_pressed() -> TwoRenames {
         crate::adapters::ui::menus::rename_popup::open_for_test(
             &mut state,
             entry,
-            crate::model::popup_kind::PopupScope::Surface(sid),
+            tasty_model::popup_kind::PopupScope::Surface(sid),
             None,
         )
         .expect("rename opens")

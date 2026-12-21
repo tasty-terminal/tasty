@@ -63,7 +63,7 @@ impl App {
     /// 창과 parked engine의 행을 모두 본다.
     pub(super) fn sync_row_notices(&mut self) {
         if !self.remote.refusals.notices().is_empty() {
-            let live: HashMap<u32, crate::model::RemoteBinding> = self
+            let live: HashMap<u32, tasty_model::RemoteBinding> = self
                 .engines()
                 .sessions()
                 .flat_map(|(_, engine)| {

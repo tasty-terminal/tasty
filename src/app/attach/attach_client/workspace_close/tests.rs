@@ -144,8 +144,8 @@ fn disconnect_cancels_only_that_mirrors_reconnect_attempts() {
     remote.finish_attempt(&other);
 }
 
-fn saved_row_workspace(id: u32, saved: bool) -> crate::model::Workspace {
-    let mut workspace = crate::model::Workspace::new_with_terminal_marker(
+fn saved_row_workspace(id: u32, saved: bool) -> tasty_model::Workspace {
+    let mut workspace = tasty_model::Workspace::new_with_terminal_marker(
         id,
         "remote".into(),
         id + 1,
@@ -154,7 +154,7 @@ fn saved_row_workspace(id: u32, saved: bool) -> crate::model::Workspace {
     );
     workspace.mirror = true;
     if saved {
-        workspace.remote_row = Some(crate::model::RemoteBinding {
+        workspace.remote_row = Some(tasty_model::RemoteBinding {
             profile: "host".into(),
             remote_workspace: 4,
         });
@@ -220,7 +220,7 @@ fn closing_one_of_two_tabs_of_a_saved_row_does_not_ask() {
     let (_, mut session) = crate::state::tests::test_state();
     let (row, _) = mirror_ids_beside_local(&session);
     let mut workspace = saved_row_workspace(row, true);
-    let extra = crate::model::Pane::new_with_terminal_marker(1, row + 12, row + 13);
+    let extra = tasty_model::Pane::new_with_terminal_marker(1, row + 12, row + 13);
     let tab = extra.tabs.into_iter().next().expect("one tab");
     workspace
         .pane_layout_mut()
@@ -275,7 +275,7 @@ fn a_forwarded_close_asks_only_for_the_last_surface_of_a_saved_row() {
     let (_, mut session) = crate::state::tests::test_state();
     let (row, _) = mirror_ids_beside_local(&session);
     let mut workspace = saved_row_workspace(row, true);
-    let extra = crate::model::Pane::new_with_terminal_marker(1, row + 12, row + 13);
+    let extra = tasty_model::Pane::new_with_terminal_marker(1, row + 12, row + 13);
     let tab = extra.tabs.into_iter().next().expect("one tab");
     workspace
         .pane_layout_mut()

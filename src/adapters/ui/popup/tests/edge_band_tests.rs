@@ -6,7 +6,7 @@ use crate::adapters::ui::popup::kinds::port_scanner::{
 };
 use crate::adapters::ui::popup::kinds::remote_tool::REMOTE_TOOL_POPUP_ID;
 use crate::adapters::ui::popup::{PopupId, defs};
-use crate::model::popup_kind::PopupScope;
+use tasty_model::popup_kind::PopupScope;
 
 const SCREEN: egui::Vec2 = egui::vec2(1600.0, 900.0);
 
@@ -17,11 +17,11 @@ fn pass(
     engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     events: Vec<egui::Event>,
 ) -> egui::FullOutput {
-    let term = crate::model::PhysicalRect {
-        x: crate::model::PhysicalPx(0.0),
-        y: crate::model::PhysicalPx(0.0),
-        width: crate::model::PhysicalPx(SCREEN.x),
-        height: crate::model::PhysicalPx(SCREEN.y),
+    let term = tasty_model::PhysicalRect {
+        x: tasty_model::PhysicalPx(0.0),
+        y: tasty_model::PhysicalPx(0.0),
+        width: tasty_model::PhysicalPx(SCREEN.x),
+        height: tasty_model::PhysicalPx(SCREEN.y),
     };
     let raw = egui::RawInput {
         screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, SCREEN)),

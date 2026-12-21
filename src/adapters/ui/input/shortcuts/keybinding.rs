@@ -4,8 +4,8 @@
 use crate::runtime::engine::engine_read::EngineRead;
 
 use crate::intent::{Intent, UiIntent};
-use crate::model::SplitDirection;
 use crate::view::main::MainView;
+use tasty_model::SplitDirection;
 
 use super::captured::NodeCommands;
 use super::{send_app_event, target_explorer_surface_id};
@@ -14,8 +14,8 @@ use crate::state::focusing::command_target::CommandTarget;
 /// 같은 창·프레임에서 얻은 셀 크기와 배율을 함께 전달한다.
 #[derive(Clone, Copy)]
 pub(crate) struct CellGeometry {
-    pub w: crate::model::PhysicalPx,
-    pub h: crate::model::PhysicalPx,
+    pub w: tasty_model::PhysicalPx,
+    pub h: tasty_model::PhysicalPx,
     /// 논리↔물리 변환 배율. pane 보더가 논리라 레이아웃 계산에 필요하다.
     pub scale_factor: f32,
 }
@@ -35,7 +35,7 @@ impl MainView {
         engine: &EngineRead<'_>,
         commands: NodeCommands<'_>,
         target: &CommandTarget,
-        terminal_rect: crate::model::PhysicalRect,
+        terminal_rect: tasty_model::PhysicalRect,
         cells: CellGeometry,
         proxy: &winit::event_loop::EventLoopProxy<crate::AppEvent>,
     ) -> bool {
@@ -148,7 +148,7 @@ impl MainView {
         engine: &EngineRead<'_>,
         t: &CommandTarget,
         commands: NodeCommands<'_>,
-        terminal_rect: crate::model::PhysicalRect,
+        terminal_rect: tasty_model::PhysicalRect,
         cells: CellGeometry,
     ) -> bool {
         if commands.has("split_pane_vertical") {
@@ -268,7 +268,7 @@ impl MainView {
         engine: &EngineRead<'_>,
         t: &CommandTarget,
         commands: NodeCommands<'_>,
-        terminal_rect: crate::model::PhysicalRect,
+        terminal_rect: tasty_model::PhysicalRect,
         cells: CellGeometry,
     ) -> bool {
         if commands.has("close_workspace") {
@@ -387,7 +387,7 @@ impl MainView {
         engine: &EngineRead<'_>,
         t: &CommandTarget,
         commands: NodeCommands<'_>,
-        terminal_rect: crate::model::PhysicalRect,
+        terminal_rect: tasty_model::PhysicalRect,
         cells: CellGeometry,
         proxy: &winit::event_loop::EventLoopProxy<crate::AppEvent>,
     ) -> bool {
@@ -482,7 +482,7 @@ impl MainView {
         engine: &EngineRead<'_>,
         t: &CommandTarget,
         commands: NodeCommands<'_>,
-        terminal_rect: crate::model::PhysicalRect,
+        terminal_rect: tasty_model::PhysicalRect,
         cells: CellGeometry,
         proxy: &winit::event_loop::EventLoopProxy<crate::AppEvent>,
     ) -> bool {
@@ -686,7 +686,7 @@ impl MainView {
                 UiIntent::TogglePopup(
                     crate::intent::OpenRequest::new(
                         crate::adapters::ui::popup::kinds::command_palette::COMMAND_PALETTE_POPUP_ID,
-                        crate::model::popup_kind::PopupScope::Window,
+                        tasty_model::popup_kind::PopupScope::Window,
                     )
                     .centered()
                     .focused(),
@@ -794,7 +794,7 @@ impl MainView {
             UiIntent::OpenPopup(
                 crate::intent::OpenRequest::new(
                     popup_id,
-                    crate::model::popup_kind::PopupScope::Window,
+                    tasty_model::popup_kind::PopupScope::Window,
                 )
                 .centered()
                 .focused(),
@@ -970,7 +970,7 @@ impl MainView {
                     UiIntent::OpenPopup(
                         crate::intent::OpenRequest::new(
                             preset_apply::APPLY_WORKSPACE_POPUP_ID,
-                            crate::model::popup_kind::PopupScope::Window,
+                            tasty_model::popup_kind::PopupScope::Window,
                         )
                         .centered()
                         .focused(),

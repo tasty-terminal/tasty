@@ -497,7 +497,7 @@ mod tests {
 
         let (mut state, mut session) = crate::state::tests::test_state();
         let ws_id = 9_000u32;
-        let mut ws = crate::model::Workspace::new_with_terminal_marker(
+        let mut ws = tasty_model::Workspace::new_with_terminal_marker(
             ws_id,
             "mirror".to_string(),
             9_001,

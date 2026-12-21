@@ -34,7 +34,6 @@ mod i18n;
 #[cfg(feature = "gui")]
 mod input;
 mod intent;
-mod model;
 #[cfg(test)]
 #[path = "tests/namespace_table_for_tests.rs"]
 mod namespace_table_for_tests;

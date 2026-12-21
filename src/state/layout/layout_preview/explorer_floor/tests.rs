@@ -1,5 +1,5 @@
-use crate::model::{DividerInfo, PhysicalPx, PhysicalRect, SplitDirection};
 use crate::state::layout_preview::LayoutTarget;
+use tasty_model::{DividerInfo, PhysicalPx, PhysicalRect, SplitDirection};
 
 fn rect() -> PhysicalRect {
     PhysicalRect {

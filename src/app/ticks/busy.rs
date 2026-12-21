@@ -89,7 +89,7 @@ fn close_mouse_capture_menu_for(
     };
     let Some(menu) = state.popups.instance_for(
         MOUSE_CAPTURE_BANNER_MENU_POPUP_ID,
-        &crate::model::popup_kind::PopupScope::Surface(*sid),
+        &tasty_model::popup_kind::PopupScope::Surface(*sid),
     ) else {
         return;
     };
@@ -128,7 +128,7 @@ mod tests {
             state,
             &crate::intent::OpenRequest::new(
                 MOUSE_CAPTURE_BANNER_MENU_POPUP_ID,
-                crate::model::popup_kind::PopupScope::Surface(sid),
+                tasty_model::popup_kind::PopupScope::Surface(sid),
             )
             .with_payload(crate::adapters::ui::popup::PopupPayload::MouseCaptureMenu(
                 menu,

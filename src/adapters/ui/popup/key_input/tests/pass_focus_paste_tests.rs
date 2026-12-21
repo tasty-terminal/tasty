@@ -24,10 +24,10 @@ use crate::adapters::ui::popup::key_input::window_input_test_support::{PassHook,
 use crate::adapters::ui::popup::{PopupInstanceId, PopupScope, defs};
 use crate::gfx::gpu::edit_keys::{ClipText, EditKeyOwner, EditKeyState, EguiKey, HeldEvent, KeyCx};
 use crate::gfx::gpu::text_selection::HeldPastes;
-use crate::model::LogicalPx;
-use crate::model::PhysicalRect;
 use crate::state::RequestContext;
 use crate::state::focusing::focus_node::FocusNode;
+use tasty_model::LogicalPx;
+use tasty_model::PhysicalRect;
 use winit::keyboard::{Key, KeyCode, ModifiersState, PhysicalKey, SmolStr};
 
 /// L 에 탐색기(apple.txt·banana.txt·cherry.txt), R 에 터미널이 있는 장면. L 탐색기의 Find 입력칸이 egui 포커스를 가진다.
@@ -145,7 +145,7 @@ fn engine_scene(
             target: PANE_L,
             pane: PANE_R,
             split: tasty_core::SplitSpec {
-                direction: crate::model::SplitDirection::Vertical,
+                direction: tasty_model::SplitDirection::Vertical,
                 ratio: tasty_core::Ratio::from_f32(0.5),
                 placement: tasty_core::Placement::After,
             },
@@ -171,7 +171,7 @@ fn engine_scene(
         crate::state::tests::test_state_from_model(crate::state::tests::test_model(events));
     session.install_surface_object(
         SURFACE_L,
-        Box::new(crate::model::ExplorerPanel::new(SURFACE_L, dir.into())),
+        Box::new(tasty_model::ExplorerPanel::new(SURFACE_L, dir.into())),
     );
     state.navigation.select_pane(
         &session.core_state.workspaces(),

@@ -32,11 +32,11 @@ pub fn handle_list(engine: &EngineRef<'_>, id: Value, kind: &str) -> JsonRpcResp
 fn collect_files(
     engine: &EngineRef<'_>,
     kind: &str,
-    layout: &crate::model::SurfaceLayout,
+    layout: &tasty_model::SurfaceLayout,
     out: &mut Vec<Value>,
 ) {
     match layout {
-        crate::model::SurfaceLayout::Leaf(surface) => {
+        tasty_model::SurfaceLayout::Leaf(surface) => {
             let Some(item) = engine
                 .find_surface_by_id(surface.id)
                 .filter(|item| item.kind() == kind)
@@ -57,7 +57,7 @@ fn collect_files(
                 out.push(json!({"surface_id":surface.id,"path":path}));
             }
         }
-        crate::model::SurfaceLayout::Split { first, second, .. } => {
+        tasty_model::SurfaceLayout::Split { first, second, .. } => {
             collect_files(engine, kind, first, out);
             collect_files(engine, kind, second, out);
         }

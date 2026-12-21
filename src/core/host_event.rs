@@ -181,7 +181,7 @@ pub enum PendingHostEvent {
     PaneSplit {
         original_pane: u32,
         new_pane: u32,
-        direction: crate::model::SplitDirection,
+        direction: tasty_model::SplitDirection,
     },
     /// 실행한 hook ID와 이벤트를 전달한다. surface_id가 0이면 전역 hook이다.
     HookFired {

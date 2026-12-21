@@ -748,7 +748,7 @@ impl MainView {
         engine: &EngineRead<'_>,
         x: f32,
         y: f32,
-        terminal_rect: &crate::model::PhysicalRect,
+        terminal_rect: &tasty_model::PhysicalRect,
         button_state: ElementState,
     ) -> bool {
         let modifier = LinkModifier::parse(&engine.settings.general.link_click_modifier);
@@ -824,7 +824,7 @@ impl MainView {
         engine: &EngineRead<'_>,
         x: f32,
         y: f32,
-        terminal_rect: &crate::model::PhysicalRect,
+        terminal_rect: &tasty_model::PhysicalRect,
     ) {
         if !self.begin_divider_drag_at(engine, x, y, terminal_rect) {
             self.begin_left_selection(engine, x, y, terminal_rect);
@@ -837,7 +837,7 @@ impl MainView {
         engine: &EngineRead<'_>,
         x: f32,
         y: f32,
-        terminal_rect: &crate::model::PhysicalRect,
+        terminal_rect: &tasty_model::PhysicalRect,
     ) -> bool {
         let scale_factor = self.base.gpu.scale_factor();
         if let Some(info) =
@@ -921,7 +921,7 @@ impl MainView {
         engine: &EngineRead<'_>,
         x: f32,
         y: f32,
-        terminal_rect: &crate::model::PhysicalRect,
+        terminal_rect: &tasty_model::PhysicalRect,
     ) {
         let scale_factor = self.base.gpu.scale_factor();
         let (need_flush, mouse_tracking) = {
@@ -1008,7 +1008,7 @@ impl MainView {
         engine: &EngineRead<'_>,
         x: f32,
         y: f32,
-        terminal_rect: &crate::model::PhysicalRect,
+        terminal_rect: &tasty_model::PhysicalRect,
     ) {
         if self.finish_divider_drag(engine) {
             let cell_w = self.base.gpu.cell_width();
@@ -1121,7 +1121,7 @@ impl MainView {
         engine: &EngineRead<'_>,
         x: f32,
         y: f32,
-        terminal_rect: &crate::model::PhysicalRect,
+        terminal_rect: &tasty_model::PhysicalRect,
     ) {
         let Some(sid) = self.state.focused_surface_id(engine) else {
             return;

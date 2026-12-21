@@ -162,7 +162,7 @@ pub(in super::super) fn handle_debug_host_popup_open(
         (true, None) => {
             crate::adapters::ui::popup::PopupScope::Workspace(state.active_workspace(engine).id)
         }
-        (false, None) => crate::model::popup_kind::PopupScope::Window,
+        (false, None) => tasty_model::popup_kind::PopupScope::Window,
     };
     // 인스턴스 데이터가 필요한 팝업은 정의가 debug 열기의 데이터를 정한다.
     let payload = def
@@ -544,7 +544,7 @@ mod host_popup_open_tests {
             .expect("open request");
         assert_eq!(
             request.scope,
-            crate::model::popup_kind::PopupScope::Surface(sid)
+            tasty_model::popup_kind::PopupScope::Surface(sid)
         );
         let carried = request.payload.peek(|p| match p {
             crate::adapters::ui::popup::PopupPayload::Convert(c) => Some(c.clone()),

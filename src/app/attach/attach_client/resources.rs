@@ -3,10 +3,10 @@
 use super::mirror_objects::MirrorObjects;
 use crate::ipc::stream;
 use crate::ipc::stream::StreamTag;
-use crate::model::{EmptySurface, Workspace};
 use crate::runtime::engine::engine_access::EngineMut;
 use serde_json::Value;
 use std::sync::Arc;
+use tasty_model::{EmptySurface, Workspace};
 use tasty_remote::client_session::{OutFrame, SharedFrameSender};
 use tasty_terminal::Terminal;
 const MARKDOWN_MIRROR_CONTENT_RESULT_EVENT: &str = "mirror.content.result";

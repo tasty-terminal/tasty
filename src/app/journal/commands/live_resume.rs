@@ -865,7 +865,7 @@ mod tests {
         let mut engine = session.borrow_mut();
         let [first, second] = children(&mut engine);
         let mirror = || {
-            let mut workspace = crate::model::Workspace::new_with_terminal_marker(
+            let mut workspace = tasty_model::Workspace::new_with_terminal_marker(
                 9_000,
                 "mirror".to_string(),
                 9_001,

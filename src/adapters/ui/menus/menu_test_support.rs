@@ -14,12 +14,12 @@ use crate::adapters::ui::{menus::fallback_menu, menus::tools_menu};
 use crate::gfx::gpu::edit_keys::{EditKeyOwner, EditKeyState, HeldEvent, LineEntry};
 use crate::gfx::gpu::text_selection::HeldPastes;
 use crate::intent::{DispatchedIntent, OpenRequest, UiIntent};
-use crate::model::popup_kind::PopupScope;
 use crate::platform::native_menu::MenuItem;
 use crate::plugin::manifest::ToolAction;
 use crate::plugin::tool_registry::ToolItem;
 use crate::state::RequestContext;
 use tasty_ipc::stream::StructuralOp;
+use tasty_model::popup_kind::PopupScope;
 
 pub(in super::super) const SCREEN: Vec2 = egui::vec2(1280.0, 800.0);
 /// 메뉴를 여는 자리.
@@ -214,10 +214,10 @@ impl Window {
             crate::state::tests::test_state_from_model(crate::state::tests::test_model(events));
         session.install_surface_object(
             EXPLORER,
-            Box::new(crate::model::ExplorerPanel::new_with_mode(
+            Box::new(tasty_model::ExplorerPanel::new_with_mode(
                 EXPLORER,
                 dir.into(),
-                crate::model::ExplorerViewMode::Grid,
+                tasty_model::ExplorerViewMode::Grid,
             )),
         );
         let mut window = Self::with_scene((state, session), true, tools);

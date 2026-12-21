@@ -129,7 +129,7 @@ pub(crate) fn content_lower_bound(session: &EngineSession) -> u64 {
 }
 /// plugin surface에서 호스트가 보관한 cwd. snapshot에 담기지 않는 값만 저장한다. `source_cwd`를 쓰면
 /// 파일 source의 부모가 보관 cwd로 굳어 재시작 뒤의 source 이동 결과가 달라진다.
-pub(crate) fn saved_cwd(owner: &dyn crate::model::Surface) -> Option<String> {
+pub(crate) fn saved_cwd(owner: &dyn tasty_model::Surface) -> Option<String> {
     owner
         .as_any()
         .downcast_ref::<crate::plugin_bridge::remote_surface::RemoteSurface>()
@@ -183,8 +183,7 @@ pub(crate) fn capture_selected(
                     // manufacture a replacement seed from current focus or default shell settings.
                     continue;
                 }
-            } else if let Some(empty) = owner.as_any().downcast_ref::<crate::model::EmptySurface>()
-            {
+            } else if let Some(empty) = owner.as_any().downcast_ref::<tasty_model::EmptySurface>() {
                 if let Some(saved) = &empty.powered_off {
                     SurfaceData::Generic {
                         data: serde_json::json!({"power_v1":saved}),

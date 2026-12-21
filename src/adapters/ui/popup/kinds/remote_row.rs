@@ -53,7 +53,7 @@ impl RemoteRowPopupState {
 }
 
 /// 저장된 원격 행에 지금 팝업이 보이면 그 모양(마지막 화면 위인지). 연결된 행과 다른 workspace 는 없다.
-pub(crate) fn wanted(engine: &EngineRead<'_>, ws: &crate::model::Workspace) -> Option<bool> {
+pub(crate) fn wanted(engine: &EngineRead<'_>, ws: &tasty_model::Workspace) -> Option<bool> {
     if !ws.is_saved_remote_row() {
         return None;
     }
@@ -508,9 +508,9 @@ mod tests {
         let engine = session.borrow_mut();
         let id = 900_001;
         let mut workspace =
-            crate::model::Workspace::new_with_terminal_marker(id, "row".into(), id, id, id);
+            tasty_model::Workspace::new_with_terminal_marker(id, "row".into(), id, id, id);
         workspace.mirror = true;
-        workspace.remote_row = Some(crate::model::RemoteBinding {
+        workspace.remote_row = Some(tasty_model::RemoteBinding {
             profile: "host".into(),
             remote_workspace: 4,
         });
@@ -581,7 +581,7 @@ mod tests {
         };
         super::super::super::kinds::file_handler_picker::open_for_test(
             state,
-            crate::model::popup_kind::PopupScope::Window,
+            tasty_model::popup_kind::PopupScope::Window,
             data,
         );
         assert!(state.popups.is_open(picker));

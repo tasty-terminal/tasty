@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use crate::core::host_event::PendingHostEvent;
-use crate::model::SurfaceId;
+use tasty_model::SurfaceId;
 
 /// 카탈로그가 정한 쓰로틀 간격.
 pub(crate) const RESIZE_EVENT_INTERVAL: Duration = Duration::from_millis(150);

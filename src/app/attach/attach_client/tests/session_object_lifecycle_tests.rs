@@ -40,7 +40,7 @@ fn object_sets(engine: &EngineMut<'_>, local: &BTreeSet<u32>) -> (BTreeSet<u32>,
 fn address(engine: &EngineMut<'_>, id: u32) -> Option<*const ()> {
     engine
         .surface_object(id)
-        .map(|object| object as *const dyn crate::model::Surface as *const ())
+        .map(|object| object as *const dyn tasty_model::Surface as *const ())
 }
 
 /// park한 행 engine의 (객체 집합, 두 id의 객체 주소).

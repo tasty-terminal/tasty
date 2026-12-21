@@ -269,10 +269,8 @@ fn every_judgement_uses_the_box_drawn_in_that_pass() {
         // 범위를 덮지 않는 다른 팝업.
         let cover = "notifications";
         if covered {
-            let request = crate::intent::OpenRequest::new(
-                cover,
-                crate::model::popup_kind::PopupScope::Window,
-            );
+            let request =
+                crate::intent::OpenRequest::new(cover, tasty_model::popup_kind::PopupScope::Window);
             w.open_popup(&request.at(egui::pos2(700.0, 500.0)));
             w.passes(REST);
         }

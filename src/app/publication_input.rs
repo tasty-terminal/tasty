@@ -25,7 +25,7 @@ pub(crate) struct InputTarget {
     remote: Option<crate::plugin_bridge::host_cmd::SurfaceBinding>,
     revision: Option<u64>,
     activation: Option<u64>,
-    host_focus: Option<(Option<crate::model::popup_kind::PopupId>, Option<egui::Id>)>,
+    host_focus: Option<(Option<tasty_model::popup_kind::PopupId>, Option<egui::Id>)>,
 }
 
 #[cfg(feature = "gui")]
@@ -606,7 +606,7 @@ impl crate::app::App {
                 if let Some(main) = view.as_main_mut() {
                     main.state.toasts.push_info(
                         crate::i18n::t("toast.input_queue_full").to_string(),
-                        crate::model::toast_kind::ToastScope::Window,
+                        tasty_model::toast_kind::ToastScope::Window,
                     );
                 }
             }
@@ -653,7 +653,7 @@ impl crate::app::App {
 #[cfg(feature = "gui")]
 fn host_keyboard_focus(
     view: &crate::view::main::MainView,
-) -> Option<(Option<crate::model::popup_kind::PopupId>, Option<egui::Id>)> {
+) -> Option<(Option<tasty_model::popup_kind::PopupId>, Option<egui::Id>)> {
     (view.state.popups.has_focused()
         || view.state.input_dialog_owns_keys()
         || view.state.plugin_popup_owns_keys()

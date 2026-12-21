@@ -1507,7 +1507,7 @@ fn handle_tree(
 
 /// IPC와 Lua 스냅샷이 같은 트리 필드를 사용하도록 공통 JSON을 만든다.
 pub(crate) fn build_engine_tree(
-    presentation: &dyn crate::model::StructurePresentation,
+    presentation: &dyn tasty_model::StructurePresentation,
     active_workspace: usize,
     engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
 ) -> Vec<serde_json::Value> {

@@ -10,10 +10,10 @@ use super::documents::DocumentMirror;
 use super::mirror_objects::MirrorObjects;
 use super::projection::{MirrorMarkdownLeaves, MirrorMeshInfo};
 use super::resources::make_mirror_surface;
-use crate::model::{EmptySurface, ExplorerPanel, TerminalSurface};
 use crate::runtime::engine::engine_access::EngineMut;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
+use tasty_model::{EmptySurface, ExplorerPanel, TerminalSurface};
 use tasty_remote::client_session::SharedFrameSender;
 
 fn mirror_descriptor_kind<'a>(
@@ -35,10 +35,10 @@ fn mirror_descriptor_kind<'a>(
 }
 
 /// 지금 놓인 mirror 객체의 원격 종류. [`mirror_descriptor_kind`]와 비교한다.
-fn mirrored_kind(surface: &dyn crate::model::Surface) -> &str {
+fn mirrored_kind(surface: &dyn tasty_model::Surface) -> &str {
     surface
         .as_any()
-        .downcast_ref::<crate::model::AttachMeshSurface>()
+        .downcast_ref::<tasty_model::AttachMeshSurface>()
         .map_or(surface.kind(), |mesh| mesh.remote_kind.as_str())
 }
 
@@ -248,7 +248,7 @@ pub(super) fn merge_survivor_mapping(
             objects.replace(
                 engine,
                 local_id,
-                Box::new(crate::model::AttachMeshSurface::new(
+                Box::new(tasty_model::AttachMeshSurface::new(
                     local_id,
                     &info.kind,
                     info.plugin_id.clone(),
@@ -331,7 +331,7 @@ fn restore_graph_targets(
             Some("workflow_graph") => objects.replace(
                 engine,
                 local,
-                Box::new(crate::model::WorkflowGraphSurface::with_target(
+                Box::new(tasty_model::WorkflowGraphSurface::with_target(
                     local,
                     params["workflow_id"].as_str().map(str::to_owned),
                     params["workspace_id"]
@@ -339,14 +339,14 @@ fn restore_graph_targets(
                         .and_then(|id| u32::try_from(id).ok()),
                     params["direction"]
                         .as_str()
-                        .map(crate::model::WorkflowDirection::from_str)
+                        .map(tasty_model::WorkflowDirection::from_str)
                         .unwrap_or_default(),
                 )),
             ),
             Some("child_graph") => objects.replace(
                 engine,
                 local,
-                Box::new(crate::model::ChildGraphSurface {
+                Box::new(tasty_model::ChildGraphSurface {
                     id: local,
                     base: params["base"]
                         .as_u64()

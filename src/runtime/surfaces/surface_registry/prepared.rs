@@ -1,6 +1,6 @@
 //! A kind instance can be prepared before publishing its external registration.
 
-use crate::model::Surface;
+use tasty_model::Surface;
 
 pub type PublicationAction = Box<dyn FnOnce() -> anyhow::Result<()> + Send>;
 

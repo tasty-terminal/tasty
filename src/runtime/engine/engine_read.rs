@@ -3,16 +3,14 @@ use super::super::{
     engine::engine_access::{EngineRef, ObservedPresentation},
     terminals::terminal_store::TerminalStore,
 };
-#[cfg(feature = "gui")]
-use crate::model::Tab;
-use crate::{
-    core::{CoreState, live::LiveDomainState},
-    model::{StructurePresentation, Surface},
-};
+use crate::core::{CoreState, live::LiveDomainState};
 use std::{
     collections::{HashMap, HashSet},
     ops::Deref,
 };
+#[cfg(feature = "gui")]
+use tasty_model::Tab;
+use tasty_model::{StructurePresentation, Surface};
 
 #[derive(Clone)]
 pub(crate) struct EngineRead<'a> {
@@ -22,7 +20,7 @@ pub(crate) struct EngineRead<'a> {
     pub(crate) settings: &'a crate::settings::Settings,
     pub(crate) terminals: TerminalRead<'a>,
     /// engine의 미배치 mirror 보관(`EngineRuntime::unplaced_mirror_objects`). 객체 조회가 잎 칸 다음에 본다.
-    unplaced_mirror_objects: &'a [Box<dyn crate::model::Surface>],
+    unplaced_mirror_objects: &'a [Box<dyn tasty_model::Surface>],
     pub(crate) surface_registry: super::super::surfaces::kind_catalog::KindCatalog,
     #[cfg(feature = "gui")]
     pub(crate) file_handler: HandlerCatalog<'a>,
@@ -556,19 +554,19 @@ impl<'a> SurfaceRead<'a> {
                 .load(std::sync::atomic::Ordering::Acquire),
         ))
     }
-    pub(crate) fn empty(&self) -> Option<&'a crate::model::EmptySurface> {
+    pub(crate) fn empty(&self) -> Option<&'a tasty_model::EmptySurface> {
         self.inner.as_any().downcast_ref()
     }
     #[cfg(feature = "gui")]
-    pub(crate) fn explorer(&self) -> Option<&'a crate::model::ExplorerPanel> {
+    pub(crate) fn explorer(&self) -> Option<&'a tasty_model::ExplorerPanel> {
         self.inner.as_any().downcast_ref()
     }
     #[cfg(feature = "gui")]
-    pub(crate) fn child_graph(&self) -> Option<&'a crate::model::ChildGraphSurface> {
+    pub(crate) fn child_graph(&self) -> Option<&'a tasty_model::ChildGraphSurface> {
         self.inner.as_any().downcast_ref()
     }
     #[cfg(feature = "gui")]
-    pub(crate) fn workflow(&self) -> Option<&'a crate::model::WorkflowGraphSurface> {
+    pub(crate) fn workflow(&self) -> Option<&'a tasty_model::WorkflowGraphSurface> {
         self.inner.as_any().downcast_ref()
     }
     #[cfg(feature = "gui")]
@@ -578,7 +576,7 @@ impl<'a> SurfaceRead<'a> {
         self.inner.as_any().downcast_ref()
     }
     #[cfg(feature = "gui")]
-    pub(crate) fn attach_mesh(&self) -> Option<&'a crate::model::AttachMeshSurface> {
+    pub(crate) fn attach_mesh(&self) -> Option<&'a tasty_model::AttachMeshSurface> {
         self.inner.as_any().downcast_ref()
     }
     #[cfg(feature = "gui")]
@@ -618,7 +616,7 @@ impl WebviewRead<'_> {
     pub(crate) fn label(&self) -> Option<String> {
         self.inner.webview_label()
     }
-    pub(crate) fn nav_state(&self) -> crate::model::NavState {
+    pub(crate) fn nav_state(&self) -> tasty_model::NavState {
         self.inner.nav_state()
     }
     /// backend가 관측한 commit 주소와 히스토리 이동 가능 여부의 사본.

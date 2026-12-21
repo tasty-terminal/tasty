@@ -1325,8 +1325,8 @@ fn caret_after_render(
     focus: bool,
     ime: &tasty_plugin_protocol::ImeCursorWire,
 ) -> (
-    Option<crate::model::PhysicalRect>,
-    Option<crate::model::PhysicalRect>,
+    Option<tasty_model::PhysicalRect>,
+    Option<tasty_model::PhysicalRect>,
 ) {
     let (mut state, mut session, mut mgr) = plugin_only_scene();
     mgr.insert_popup_mesh_frame_for_test(POPUP, frame_with_caret(ime));
@@ -1350,7 +1350,7 @@ fn caret_after_render(
 }
 
 /// 비교용 네 변(물리 px).
-fn edges(r: crate::model::PhysicalRect) -> (f32, f32, f32, f32) {
+fn edges(r: tasty_model::PhysicalRect) -> (f32, f32, f32, f32) {
     (r.x.value(), r.y.value(), r.width.value(), r.height.value())
 }
 

@@ -13,9 +13,9 @@ use tasty_html_script::HtmlScriptState;
 use tasty_ipc::protocol::JsonRpcResponse;
 
 use super::require_surface_id;
-use crate::model::{NavState, Surface};
 use crate::plugin_bridge::remote_surface::RemoteSurface;
 use crate::runtime::surfaces::surface_registry::KindCapabilities;
+use tasty_model::{NavState, Surface};
 
 /// 문서 주소와 탐색(주소 띠가 하는 일)의 대상. kind가 `address_band`를 선언해야 한다.
 pub(super) fn address_band(capabilities: &KindCapabilities) -> bool {

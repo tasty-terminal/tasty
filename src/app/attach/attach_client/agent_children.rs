@@ -481,7 +481,7 @@ fn notice_outcome(
 fn choose_call_sources(
     ws: u32,
     core: &crate::core::CoreState,
-    presentation: &dyn crate::model::StructurePresentation,
+    presentation: &dyn tasty_model::StructurePresentation,
 ) {
     let mut client = agents::client();
     for (_, out) in client.outgoing.iter_mut().filter(|(w, _)| *w == ws) {

@@ -99,7 +99,7 @@ pub fn draw_status_bar(
                     UiIntent::TogglePopup(
                         crate::intent::OpenRequest::new(
                             crate::adapters::ui::popup::kinds::command_palette::COMMAND_PALETTE_POPUP_ID,
-                            crate::model::popup_kind::PopupScope::Window,
+                            tasty_model::popup_kind::PopupScope::Window,
                         )
                         .centered()
                         .focused(),

@@ -6,10 +6,10 @@ use std::collections::HashMap;
 use tasty_core::{DomainEvent as E, Placement, Ratio, SplitSpec, SurfaceSpec};
 use tasty_model::SplitDirection;
 
-use crate::model::{StructurePresentation, StructurePresentationSnapshot};
 use crate::runtime::engine::engine_access::ObservedPresentation;
 use crate::runtime::journaling::journal_product::EngineBinding;
 use crate::runtime::journaling::journal_product::view_record::StoredView;
+use tasty_model::{StructurePresentation, StructurePresentationSnapshot};
 
 fn tab(id: u32, pane: u32, index: usize, surface: u32) -> E {
     E::TabCreated {
@@ -77,14 +77,14 @@ fn events() -> Vec<E> {
     events
 }
 
-fn find_tab(core: &crate::core::CoreState, id: u32) -> &crate::model::Tab {
+fn find_tab(core: &crate::core::CoreState, id: u32) -> &tasty_model::Tab {
     let pane = core.find_pane_for_tab(id).expect("tab pane");
     core.find_pane_by_id(pane)
         .and_then(|pane| pane.tabs.iter().find(|tab| tab.id == id))
         .expect("tab")
 }
 
-fn split_ids(core: &crate::core::CoreState, tab: u32) -> Vec<crate::model::NodeKey> {
+fn split_ids(core: &crate::core::CoreState, tab: u32) -> Vec<tasty_model::NodeKey> {
     let mut ids = Vec::new();
     find_tab(core, tab).layout().split_node_ids(&mut ids);
     ids

@@ -2,10 +2,10 @@
 //! 창을 드러내지 않는다. 바탕 kind는 띠 행을 비우지 않는다.
 
 use super::page_geometry::{edge_reserved, page_bounds};
-use crate::model::{PhysicalPx, PhysicalRect};
 use crate::plugin_bridge::remote_surface::RemoteSurface;
 use crate::runtime::surfaces::surface_registry::KindCapabilities;
 use crate::runtime::surfaces::surface_registry::webview_kind;
+use tasty_model::{PhysicalPx, PhysicalRect};
 
 fn leaf(y: f32, height: f32) -> PhysicalRect {
     PhysicalRect {
@@ -91,7 +91,7 @@ fn only_an_edge_webview_reserves_the_row() {
     let not_web = RemoteSurface::new(9, "not-a-web-kind", "com.example.x".into(), "x".into());
     assert_eq!(edge_reserved(&not_web, at, 1.25), 0.0);
     assert_eq!(
-        edge_reserved(&crate::model::TerminalSurface { id: 3 }, at, 1.25),
+        edge_reserved(&tasty_model::TerminalSurface { id: 3 }, at, 1.25),
         0.0
     );
 }

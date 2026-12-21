@@ -6,8 +6,8 @@
 //! 낼 수 있는 모드만 보고해야 하며, 보고한 모드의 적용이 실패하면 host 가 그 프레임부터 `Hide` 로
 //! 돌아간다.
 
-use crate::model::PhysicalRect;
 use crate::state::pointer::webview_overlay::{OverlayMode, OverlayPaintSource};
+use tasty_model::PhysicalRect;
 
 /// 대상 팝업이 떠 있는 프레임마다 WebView 하나에 보내는 요청.
 // 이유: Linux backend 는 `scale_factor` 를 읽지 않는다. Windows backend 도 아래 scale_factor 필드 외의

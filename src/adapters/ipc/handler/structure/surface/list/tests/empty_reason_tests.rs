@@ -4,7 +4,7 @@
 use serde_json::Value;
 use tasty_core::DomainEvent as E;
 
-use crate::model::{DeferredPlugin, EmptyCause, EmptyReason, EmptySurface};
+use tasty_model::{DeferredPlugin, EmptyCause, EmptyReason, EmptySurface};
 
 const PLAIN: u32 = 11;
 const REASON: u32 = 12;

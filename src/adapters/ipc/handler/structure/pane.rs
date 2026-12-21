@@ -3,7 +3,7 @@ use serde_json::json;
 use tasty_ipc::protocol::JsonRpcResponse;
 
 pub fn handle_pane_list(
-    presentation: &(impl crate::model::StructurePresentation + ?Sized),
+    presentation: &(impl tasty_model::StructurePresentation + ?Sized),
     engine: &crate::core::CoreState,
     id: serde_json::Value,
 ) -> JsonRpcResponse {

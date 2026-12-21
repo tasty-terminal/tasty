@@ -84,7 +84,7 @@ pub(crate) fn reserves_edge(
 #[cfg(feature = "gui")]
 pub(crate) fn edge_rows(
     theme: &tasty_type_appearance::theme::Theme,
-    leaf: crate::model::PhysicalRect,
+    leaf: tasty_model::PhysicalRect,
     scale_factor: f32,
 ) -> tasty_ui_widgets::SurfaceFocusEdgeRows {
     let top = leaf.y.value();
@@ -96,13 +96,13 @@ pub(crate) fn edge_rows(
 #[cfg(feature = "gui")]
 pub(crate) fn below_edge(
     theme: &tasty_type_appearance::theme::Theme,
-    leaf: crate::model::PhysicalRect,
+    leaf: tasty_model::PhysicalRect,
     scale_factor: f32,
-) -> crate::model::PhysicalRect {
-    use crate::model::PhysicalPx;
+) -> tasty_model::PhysicalRect {
+    use tasty_model::PhysicalPx;
     let bottom = leaf.y.value() + leaf.height.value();
     let rows = edge_rows(theme, leaf, scale_factor);
-    crate::model::PhysicalRect {
+    tasty_model::PhysicalRect {
         x: leaf.x,
         y: PhysicalPx(rows.bottom),
         width: leaf.width,
@@ -163,7 +163,7 @@ mod tests {
     #[cfg(feature = "gui")]
     #[test]
     fn the_content_starts_below_the_edge_on_a_whole_physical_pixel() {
-        use crate::model::{PhysicalPx, PhysicalRect};
+        use tasty_model::{PhysicalPx, PhysicalRect};
         let theme = tasty_themes::mocha_fallback();
         let leaf = PhysicalRect {
             x: PhysicalPx(10.0),

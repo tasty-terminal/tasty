@@ -9,14 +9,14 @@ use tasty_plugin_protocol::{
 };
 
 use crate::app::plugins::plugin_display::PluginDisplay;
-use crate::model::LogicalPx;
 use crate::plugin_bridge::wire_scroll;
 use crate::state::RequestContext;
+use tasty_model::LogicalPx;
 
 /// The mesh must be composited at the shell's position in egui paint order.
 pub(crate) struct BannerMeshPaint {
     pub(crate) instance: u64,
-    pub(crate) region: crate::model::PhysicalRect,
+    pub(crate) region: tasty_model::PhysicalRect,
 }
 
 /// 표시 중인 본문에 입력을 보낸다.

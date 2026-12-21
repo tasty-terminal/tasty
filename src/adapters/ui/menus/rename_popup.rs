@@ -95,7 +95,7 @@ pub(crate) fn current_target(state: &MainViewState) -> Option<RenameTarget> {
 pub(crate) fn open_for_test(
     state: &mut MainViewState,
     rename: RenamePayload,
-    scope: crate::model::popup_kind::PopupScope,
+    scope: tasty_model::popup_kind::PopupScope,
     at: Option<egui::Pos2>,
 ) -> Option<crate::adapters::ui::popup::PopupInstanceId> {
     let request = crate::intent::OpenRequest::new(RENAME_POPUP_ID, scope).focused();
@@ -132,7 +132,7 @@ pub(crate) fn data_left(state: &MainViewState) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::popup_kind::PopupScope;
+    use tasty_model::popup_kind::PopupScope;
 
     fn opened_scope(state: &mut MainViewState) -> Option<PopupScope> {
         let intents = state.take_pending_intents();

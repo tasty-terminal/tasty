@@ -5,7 +5,6 @@ use control::refuse_http;
 pub(crate) use control::{fit_reason, send_http};
 
 use crate::{
-    model::Surface,
     plugin_bridge::remote_surface::RemoteSurface,
     remote::{html_files::Entry, transfer_spool::TransferOwner},
     runtime::engine::engine_access::{EngineMut, EngineRef},
@@ -28,6 +27,7 @@ use tasty_ipc::{
     },
     stream_hub::{PushResult, StreamHub},
 };
+use tasty_model::Surface;
 
 // Capacity is held until actual join, including after an engine disappears during file I/O.
 static WORKER_COUNT: AtomicUsize = AtomicUsize::new(0);

@@ -26,7 +26,7 @@ fn asking_surface(payload: &super::super::PopupPayload) -> Option<u32> {
 pub(crate) fn open_request(surface_id: u32) -> crate::intent::OpenRequest {
     crate::intent::OpenRequest::new(
         EXPLORER_CONFLICT_POPUP_ID,
-        crate::model::popup_kind::PopupScope::Surface(surface_id),
+        tasty_model::popup_kind::PopupScope::Surface(surface_id),
     )
     .centered()
     .focused()
@@ -208,7 +208,7 @@ mod tests {
 
     /// `sid` 칸에 충돌 질문을 기다리는 작업을 둔다.
     fn waiting(state: &mut MainViewState, sid: u32) -> Arc<Shared> {
-        let panel = crate::model::ExplorerPanel::new(sid, "/w".into());
+        let panel = tasty_model::ExplorerPanel::new(sid, "/w".into());
         state.explorer_views.get_or_init(&panel, None);
         let shared = Arc::new(Shared::interactive(|| {}));
         let facts = EntryFacts {

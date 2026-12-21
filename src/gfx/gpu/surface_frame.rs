@@ -1,12 +1,12 @@
 //! Inputs for surface composition. Capture the selected tab after egui processes input so a
 //! same-frame tab change selects the matching cells, mesh geometry, and resweep flag.
-use crate::model::PhysicalRect;
 use crate::remote::mesh_frames::MeshSurfaceFrame;
 use crate::runtime::engine::engine_read::EngineRead;
 use crate::state::MainViewState;
 use crate::state::mesh_frames::MeshSide;
 use crate::state::terminal_view::TerminalPaintRegion;
 use std::time::Instant;
+use tasty_model::PhysicalRect;
 
 pub(super) struct MeshDestination {
     pub id: u32,

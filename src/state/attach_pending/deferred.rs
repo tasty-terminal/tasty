@@ -23,8 +23,8 @@ pub(crate) struct InvokedNotice {
 /// 초안이 만들 단위를 대상으로 걸어 둔 구조 명령. 생성된 surface(또는 그 pane)가 대상이 된다.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum HeldStructure {
-    SplitPane(crate::model::SplitDirection),
-    SplitSurface(crate::model::SplitDirection),
+    SplitPane(tasty_model::SplitDirection),
+    SplitSurface(tasty_model::SplitDirection),
     NewTab {
         kind: Option<String>,
         params: serde_json::Value,

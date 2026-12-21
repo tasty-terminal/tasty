@@ -1,8 +1,8 @@
 //! 워크스페이스 우클릭 메뉴의 카테고리 묶음. 대상 카테고리는 "카테고리로 이동"의 하위 메뉴에만 둔다.
 
-use crate::model::WorkspaceCategoryId;
 use crate::platform::native_menu::MenuItem;
 use crate::runtime::engine::engine_read::EngineRead;
+use tasty_model::WorkspaceCategoryId;
 
 /// 대상 i의 메뉴 항목 id는 `FIRST_TARGET + i`다. 받는 쪽은 `redraw::move_workspace_to_category`다.
 const FIRST_TARGET: u32 = 200;
@@ -44,11 +44,11 @@ pub(in super::super) fn items(
 
 #[cfg(test)]
 mod tests {
-    use crate::model::{NORMAL_CATEGORY_ID, RemoteBinding, Workspace, WorkspaceCategoryId};
     use crate::platform::native_menu::MenuItem;
     use crate::runtime::engine::engine_session::EngineSession;
     use crate::view::main::MainView;
     use tasty_core::{DomainEvent as E, SurfaceSpec};
+    use tasty_model::{NORMAL_CATEGORY_ID, RemoteBinding, Workspace, WorkspaceCategoryId};
 
     const LOCAL: u32 = 1;
     const SAVED: u32 = 900_001;

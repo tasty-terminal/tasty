@@ -247,7 +247,7 @@ fn category_validation(
                 .iter()
                 .map(|c| c.name.as_str())
                 .collect();
-            crate::model::validate_new_category_name(buffer, existing)
+            tasty_model::validate_new_category_name(buffer, existing)
         }
         RenameTarget::CategoryName { cat_id } => {
             let existing: Vec<&str> = engine
@@ -256,7 +256,7 @@ fn category_validation(
                 .filter(|c| c.id != *cat_id)
                 .map(|c| c.name.as_str())
                 .collect();
-            crate::model::validate_rename_category_name(buffer, existing)
+            tasty_model::validate_rename_category_name(buffer, existing)
         }
         _ => return (None, true),
     };
@@ -478,7 +478,7 @@ fn apply_rename_new_category(state: &mut MainViewState, buffer: String) {
 
 fn apply_rename_category_name(
     state: &mut MainViewState,
-    cat_id: crate::model::WorkspaceCategoryId,
+    cat_id: tasty_model::WorkspaceCategoryId,
     buffer: String,
 ) {
     state.dispatch_intent(
@@ -773,7 +773,7 @@ mod tests {
     /// 자라지 않고, 오류 줄을 더하고 빼도 저장/취소 글자와 버튼이 popup 의 실제 clip 안에 그대로 보인다.
     #[test]
     fn the_real_popup_clip_keeps_the_footer_through_error_changes() {
-        use crate::model::{PhysicalPx, PhysicalRect};
+        use tasty_model::{PhysicalPx, PhysicalRect};
         crate::i18n::init("en");
         let (mut state, mut session) = crate::state::tests::test_state();
         let engine = session.borrow_mut();
@@ -790,7 +790,7 @@ mod tests {
                 RenameTarget::NewCategory,
                 "Ops".into(),
             ),
-            crate::model::popup_kind::PopupScope::Window,
+            tasty_model::popup_kind::PopupScope::Window,
             Some(egui::pos2(100.0, 100.0)),
         );
         let frame = |state: &mut crate::state::RequestContext| {

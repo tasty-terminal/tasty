@@ -131,7 +131,7 @@ fn listed_paths(syntax: RemoteSyntax, dir: &str) -> Vec<Option<String>> {
         let engine = session.borrow_mut();
         let panel = engine
             .find_surface_by_id(sid)
-            .and_then(|s| s.as_any().downcast_ref::<crate::model::ExplorerPanel>())
+            .and_then(|s| s.as_any().downcast_ref::<tasty_model::ExplorerPanel>())
             .expect("explorer panel");
         let view = state.explorer_views.get_or_init(panel, Some(ws));
         view.drain_outbox().pop().expect("list request").request_id

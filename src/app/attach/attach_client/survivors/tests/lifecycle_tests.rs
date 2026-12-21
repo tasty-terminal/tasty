@@ -8,8 +8,8 @@ use crate::app::attach::attach_client::tests::{
     MARKDOWN_PLUGIN_ID, markdown_descriptor, merge_through_unplaced, reconnect_through_unplaced,
     register_markdown_kind, supply_ids, test_ids,
 };
-use crate::model::Surface;
 use std::collections::HashMap;
+use tasty_model::Surface;
 
 const TERMINAL: u32 = 1;
 const MESH: u32 = 2;

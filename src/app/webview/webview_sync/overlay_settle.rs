@@ -11,14 +11,14 @@ pub(super) fn settle_overlay<B: crate::webview::overlay::WebViewOverlayBackend>(
     frame: &mut crate::state::pointer::webview_overlay::OverlayFrame,
     overlay_open: bool,
     blocked: bool,
-    views: &[(&B, Option<crate::model::PhysicalRect>)],
+    views: &[(&B, Option<tasty_model::PhysicalRect>)],
     scale_factor: f64,
     attached_ceiling: impl FnOnce() -> Option<crate::state::pointer::webview_overlay::OverlayMode>,
 ) -> crate::state::pointer::webview_overlay::OverlayMode {
     use crate::state::pointer::webview_overlay::{
         ModeInputs, OverlayMode, select_mode, webview_regions,
     };
-    let active: Vec<(&B, crate::model::PhysicalRect)> = views
+    let active: Vec<(&B, tasty_model::PhysicalRect)> = views
         .iter()
         .filter_map(|(wv, rect)| rect.map(|r| (*wv, r)))
         .collect();
@@ -47,8 +47,8 @@ pub(super) fn settle_overlay<B: crate::webview::overlay::WebViewOverlayBackend>(
     if mode != OverlayMode::Hide {
         for (wv, rect) in &active {
             // native 창은 반올림한 정수 사각형에 놓인다(`set_bounds`). 영역도 같은 기준으로 자른다.
-            let px = |v: crate::model::PhysicalPx| crate::model::PhysicalPx(v.value().round());
-            let window = crate::model::PhysicalRect {
+            let px = |v: tasty_model::PhysicalPx| tasty_model::PhysicalPx(v.value().round());
+            let window = tasty_model::PhysicalRect {
                 x: px(rect.x),
                 y: px(rect.y),
                 width: px(rect.width),
@@ -186,7 +186,7 @@ pub(super) fn apply_reveal(
     view: &mut crate::view::MainView,
     mode: crate::state::pointer::webview_overlay::OverlayMode,
     overlay_open: bool,
-    active: &std::collections::HashMap<u32, crate::model::PhysicalRect>,
+    active: &std::collections::HashMap<u32, tasty_model::PhysicalRect>,
     mut planned: Vec<u32>,
     scale_factor: f64,
 ) -> Vec<u32> {
@@ -226,11 +226,11 @@ pub(super) fn apply_reveal(
 fn publish_opaque_pages(
     view: &mut crate::view::MainView,
     mode: crate::state::pointer::webview_overlay::OverlayMode,
-    active: &std::collections::HashMap<u32, crate::model::PhysicalRect>,
+    active: &std::collections::HashMap<u32, tasty_model::PhysicalRect>,
     revealed: &[u32],
     scale_factor: f64,
 ) {
-    let logical: Vec<crate::model::LogicalRect> = revealed
+    let logical: Vec<tasty_model::LogicalRect> = revealed
         .iter()
         .filter_map(|sid| active.get(sid))
         .map(|r| r.to_logical(scale_factor as f32))
@@ -245,11 +245,11 @@ fn publish_opaque_pages(
 #[cfg(test)]
 mod tests {
     use super::settle_overlay;
-    use crate::model::{PhysicalPx, PhysicalRect};
     use crate::state::pointer::webview_overlay::{
         OverlayFrame, OverlayMode, OverlayTarget, TargetKind,
     };
     use crate::webview::overlay::fake::FakeOverlayBackend;
+    use tasty_model::{PhysicalPx, PhysicalRect};
 
     fn rect(x: f32, y: f32, w: f32, h: f32) -> PhysicalRect {
         PhysicalRect {

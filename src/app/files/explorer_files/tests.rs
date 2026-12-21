@@ -181,7 +181,7 @@ fn late_selection_and_replaced_view_are_not_modified() {
     let original = crate::view::state::ViewState::default();
     state.webview_identity = original.identity();
     let dir = tempfile::tempdir().unwrap();
-    let panel = crate::model::ExplorerPanel::new(sid, dir.path().into());
+    let panel = tasty_model::ExplorerPanel::new(sid, dir.path().into());
     state
         .explorer_views
         .get_or_init(&panel, None)
@@ -293,7 +293,7 @@ fn a_refused_request_from_an_explorer_becomes_a_card_in_that_cell() {
     let (mut state, engine) = crate::state::tests::test_state();
     let sid = engine.read().workspace_at(0).unwrap().all_surface_ids()[0];
     let dir = tempfile::tempdir().unwrap();
-    let panel = crate::model::ExplorerPanel::new(sid, dir.path().into());
+    let panel = tasty_model::ExplorerPanel::new(sid, dir.path().into());
     state.explorer_views.get_or_init(&panel, None);
     for _ in 0..MAX_PENDING_PER_VIEW + 2 {
         state.request_explorer_file(
@@ -488,7 +488,7 @@ fn failed_rename_preserves_original_selection() {
     let sid = engine.read().workspace_at(0).unwrap().all_surface_ids()[0];
     let dir = tempfile::tempdir().unwrap();
     let selected = dir.path().join_local("original");
-    let panel = crate::model::ExplorerPanel::new(sid, dir.path().into());
+    let panel = tasty_model::ExplorerPanel::new(sid, dir.path().into());
     state
         .explorer_views
         .get_or_init(&panel, None)
@@ -605,10 +605,10 @@ fn a_finished_job_reloads_other_explorers_viewing_the_folders_it_changed() {
 
     // 요청한 surface 가 아닌 다른 explorer 가 같은 폴더를 보고 있다.
     let mut other = crate::adapters::ui::surface::explorer::view::ExplorerViewStore::default();
-    let panel = crate::model::ExplorerPanel::new(sid + 100, dir.path().into());
+    let panel = tasty_model::ExplorerPanel::new(sid + 100, dir.path().into());
     other.get_or_init(&panel, None);
     let mut unrelated = crate::adapters::ui::surface::explorer::view::ExplorerViewStore::default();
-    let elsewhere = crate::model::ExplorerPanel::new(sid + 101, "/elsewhere".into());
+    let elsewhere = tasty_model::ExplorerPanel::new(sid + 101, "/elsewhere".into());
     unrelated.get_or_init(&elsewhere, None);
 
     assert!(finished.reload_views(&mut other));
@@ -660,7 +660,7 @@ fn a_created_entry_is_selected_only_while_its_folder_is_still_shown() {
     let (mut state, engine) = crate::state::tests::test_state();
     let sid = engine.read().workspace_at(0).unwrap().all_surface_ids()[0];
     let dir = tempfile::tempdir().unwrap();
-    let panel = crate::model::ExplorerPanel::new(sid, dir.path().into());
+    let panel = tasty_model::ExplorerPanel::new(sid, dir.path().into());
     state.explorer_views.get_or_init(&panel, None);
     let request = |state: &mut crate::state::MainViewState, dir: &std::path::Path| {
         state.request_explorer_file(
@@ -711,7 +711,7 @@ fn a_created_entry_leaves_a_selection_made_after_the_request() {
     let (mut state, engine) = crate::state::tests::test_state();
     let sid = engine.read().workspace_at(0).unwrap().all_surface_ids()[0];
     let dir = tempfile::tempdir().unwrap();
-    let panel = crate::model::ExplorerPanel::new(sid, dir.path().into());
+    let panel = tasty_model::ExplorerPanel::new(sid, dir.path().into());
     state.explorer_views.get_or_init(&panel, None);
     state.request_explorer_file(
         &engine.read(),
@@ -912,7 +912,7 @@ fn a_retry_with_both_kinds_groups_its_two_requests() {
     let (mut state, engine) = crate::state::tests::test_state();
     let sid = engine.read().workspace_at(0).unwrap().all_surface_ids()[0];
     let dir = tempfile::tempdir().unwrap();
-    let panel = crate::model::ExplorerPanel::new(sid, dir.path().into());
+    let panel = tasty_model::ExplorerPanel::new(sid, dir.path().into());
     state.explorer_views.get_or_init(&panel, None);
     let left = job::leftover::Leftover::before_remove(
         std::path::Path::new("/w/src/b"),
@@ -960,7 +960,7 @@ fn a_press_whose_other_job_ended_without_a_report_still_shows_the_first_card() {
     let (mut state, engine) = crate::state::tests::test_state();
     let sid = engine.read().workspace_at(0).unwrap().all_surface_ids()[0];
     let dir = tempfile::tempdir().unwrap();
-    let panel = crate::model::ExplorerPanel::new(sid, dir.path().into());
+    let panel = tasty_model::ExplorerPanel::new(sid, dir.path().into());
     state.explorer_views.get_or_init(&panel, None);
     let view = state.explorer_views.get_mut(sid).unwrap();
     let press = view
@@ -994,7 +994,7 @@ fn a_finished_operation_updates_its_internal_tab_without_reloading_the_active_on
     let (mut state, engine) = crate::state::tests::test_state();
     let sid = engine.read().workspace_at(0).unwrap().all_surface_ids()[0];
     let dir = tempfile::tempdir().unwrap();
-    let mut panel = crate::model::ExplorerPanel::new(sid, dir.path().into());
+    let mut panel = tasty_model::ExplorerPanel::new(sid, dir.path().into());
     let a = dir.path().join_local("a");
     state
         .explorer_views

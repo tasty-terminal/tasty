@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use crate::model::{Surface, SurfaceId};
+use tasty_model::{Surface, SurfaceId};
 
 pub struct EguiMeshSurface {
     pub id: SurfaceId,

@@ -31,7 +31,7 @@ fn scene() -> (
     }
     state
         .explorer_views
-        .get_or_init(&crate::model::ExplorerPanel::new(sid, root), None);
+        .get_or_init(&tasty_model::ExplorerPanel::new(sid, root), None);
     (state, session, sid, notifications)
 }
 

@@ -1,10 +1,10 @@
 //! Desktop markers and hard grants are checked together before any acquisition.
 mod soft_workspace;
 use crate::core::child_parent::ParentKey;
-use crate::model::{SurfaceId, WorkspaceId};
 use std::collections::HashMap;
 use tasty_attach_host::attach::OccupancyRegistry as HardGrants;
 pub use tasty_attach_host::attach::{AttachClientId, AttachError, AttachLock, WorkspaceInputGrant};
+use tasty_model::{SurfaceId, WorkspaceId};
 /// soft는 표시만 하고 hard는 attach의 입력 제한에 사용한다.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OccupancyTier {

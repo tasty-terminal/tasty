@@ -842,7 +842,7 @@ mod tests {
     fn a_parked_engine_has_no_window_for_its_rows() {
         let mut engines = crate::app::engine_registry::EngineRegistry::default();
         let (state, mut session) = crate::state::tests::test_state();
-        let mut mirror = crate::model::Workspace::new_with_terminal_marker(
+        let mut mirror = tasty_model::Workspace::new_with_terminal_marker(
             9_000,
             "remote".to_string(),
             9_001,

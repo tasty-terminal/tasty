@@ -968,7 +968,7 @@ fn workspace_create_uses_completion_mirror_count_and_serialized_local_append_ord
     }
     // The remote display changes after admission but before the resource publication barrier.
     let mut mirror =
-        crate::model::Workspace::new_with_terminal_marker(900, "remote".into(), 901, 902, 903);
+        tasty_model::Workspace::new_with_terminal_marker(900, "remote".into(), 901, 902, 903);
     mirror.mirror = true;
     session.core_state.push_mirror_workspace(mirror);
     let a = finish(&mut journal, &mut session, &first).result.unwrap();
@@ -1200,7 +1200,7 @@ fn an_explicit_cwd_opens_an_explorer_there_from_every_creation_method() {
         let surface = session.surface_object(sid).expect("surface exists");
         let ex = surface
             .as_any()
-            .downcast_ref::<crate::model::ExplorerPanel>()
+            .downcast_ref::<tasty_model::ExplorerPanel>()
             .expect("explorer surface");
         (ex.cwd().to_path_buf(), ex.tabs.len())
     };
@@ -1310,7 +1310,7 @@ fn an_explicit_cwd_opens_an_explorer_there_from_every_creation_method() {
     assert_eq!(explorer(&session, sid).0, path_dir);
 
     // 둘 다 없으면 예전처럼 홈이고, 탭 이름은 그 홈의 이름이다. CLI 는 빠진 값을 null 로 보낸다.
-    let home = crate::model::default_root();
+    let home = tasty_model::default_root();
     let home_name = home.file_name().unwrap().to_string_lossy().into_owned();
     let sid = create(
         &mut journal,

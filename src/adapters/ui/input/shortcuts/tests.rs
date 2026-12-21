@@ -904,7 +904,7 @@ fn shortcut_new_workspace_stays_normal_when_categories_off() {
         crate::intent::Intent::NewWorkspace { category, .. } => Some(category),
         _ => None,
     });
-    assert_eq!(category, Some(Some(crate::model::NORMAL_CATEGORY_ID)));
+    assert_eq!(category, Some(Some(tasty_model::NORMAL_CATEGORY_ID)));
 }
 
 /// match arm에서 액션 문자열을 모은다. guard의 문자열은 액션 등록으로 세지 않는다.

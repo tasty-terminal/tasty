@@ -129,7 +129,7 @@ pub(crate) fn toggle_from_summary(
         crate::intent::UiIntent::TogglePopup(
             crate::intent::OpenRequest::new(
                 "notifications",
-                crate::model::popup_kind::PopupScope::Window,
+                tasty_model::popup_kind::PopupScope::Window,
             )
             .at(pos)
             .focused(),
@@ -166,7 +166,7 @@ pub(crate) fn shortcut_popup_pos(
 pub(crate) fn toggle_from_shortcut(state: &mut MainViewState, action: &'static str) {
     let request = crate::intent::OpenRequest::new(
         "notifications",
-        crate::model::popup_kind::PopupScope::Window,
+        tasty_model::popup_kind::PopupScope::Window,
     );
     state.notifications_place_pending = true;
     state.dispatch_intent(crate::intent::UiIntent::TogglePopup(request).from_user_shortcut(action));

@@ -980,7 +980,7 @@ pub(crate) fn opened_picker(
     }
     let top = state.popups.instance_for(
         PICKER_POPUP_ID,
-        &crate::model::popup_kind::PopupScope::Window,
+        &tasty_model::popup_kind::PopupScope::Window,
     );
     let top = top.or_else(|| {
         state
@@ -996,7 +996,7 @@ pub(crate) fn opened_picker(
 #[cfg(test)]
 pub(crate) fn open_for_test(
     state: &mut MainViewState,
-    scope: crate::model::popup_kind::PopupScope,
+    scope: tasty_model::popup_kind::PopupScope,
     data: crate::state::FileHandlerPickerData,
 ) {
     crate::intent::popup::reopen_for_test(

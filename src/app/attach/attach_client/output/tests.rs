@@ -8,9 +8,9 @@ use crate::app::attach::attach_client::tests::{
 };
 use crate::app::attach::attach_client::wire::mirror_event_from_control;
 use crate::ipc::stream::{StreamControl, StreamTag};
-use crate::model::Workspace;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+use tasty_model::Workspace;
 use tasty_remote::client_session::{
     MirrorEvent, MirrorOutbox, MirrorStructureIds, OutFrame, SessionState, SharedFrameSender,
 };

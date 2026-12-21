@@ -48,7 +48,7 @@ impl MainView {
         action_id: &str,
         target: &CommandTarget,
     ) -> bool {
-        use crate::model::SplitDirection;
+        use tasty_model::SplitDirection;
 
         if !crate::state::display::action_available_in(self.state.display_window, action_id) {
             return false;
@@ -570,8 +570,8 @@ impl MainView {
         target: &CommandTarget,
     ) -> bool {
         let cells = CellGeometry {
-            w: crate::model::PhysicalPx(self.base.gpu.cell_width()),
-            h: crate::model::PhysicalPx(self.base.gpu.cell_height()),
+            w: tasty_model::PhysicalPx(self.base.gpu.cell_width()),
+            h: tasty_model::PhysicalPx(self.base.gpu.cell_height()),
             scale_factor: self.base.gpu.scale_factor(),
         };
         let terminal_rect = self.compute_terminal_rect();

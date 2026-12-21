@@ -47,7 +47,7 @@ pub(crate) fn declared_popup_scope(
 /// 다시 요청해 매 프레임 다시 그린다.
 #[cfg(feature = "gui")]
 pub(crate) fn bodies_to_decode(
-    composited: &[(u64, crate::model::PhysicalRect)],
+    composited: &[(u64, tasty_model::PhysicalRect)],
     open: impl IntoIterator<Item = u64>,
 ) -> Vec<u64> {
     open.into_iter()
@@ -65,7 +65,7 @@ pub(crate) fn bodies_to_decode(
 pub(crate) fn redraw_for_undecoded_bodies(
     ctx: &egui::Context,
     decoded: &[u64],
-    composited: &[(u64, crate::model::PhysicalRect)],
+    composited: &[(u64, tasty_model::PhysicalRect)],
     has_frame: impl Fn(u64) -> bool,
 ) {
     if composited

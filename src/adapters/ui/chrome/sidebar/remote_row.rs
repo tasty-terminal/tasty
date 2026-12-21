@@ -36,15 +36,12 @@ pub(crate) fn reason_of(kind: RowNoticeKind) -> RemoteRowReason {
 }
 
 /// 원격 workspace 칸의 값. 저장 행은 원격 workspace 의 ID 만 기록하므로 그 번호를 보인다.
-pub(crate) fn remote_label(binding: &crate::model::RemoteBinding) -> String {
+pub(crate) fn remote_label(binding: &tasty_model::RemoteBinding) -> String {
     binding.remote_workspace.to_string()
 }
 
 /// 이유 문장. 인자는 이유에 따라 프로필 이름이나 원격 workspace 다.
-pub(crate) fn reason_text(
-    reason: RemoteRowReason,
-    binding: &crate::model::RemoteBinding,
-) -> String {
+pub(crate) fn reason_text(reason: RemoteRowReason, binding: &tasty_model::RemoteBinding) -> String {
     let arg = if reason.names_profile() {
         binding.profile.clone()
     } else {
@@ -54,7 +51,7 @@ pub(crate) fn reason_text(
 }
 
 /// 행 툴팁: 무엇인지, 어디를 가리키는지, 이유.
-fn row_tip(binding: &crate::model::RemoteBinding, notice: &AttachNoticeView) -> String {
+fn row_tip(binding: &tasty_model::RemoteBinding, notice: &AttachNoticeView) -> String {
     format!(
         "{}\n{} → {}\n{}",
         crate::i18n::t("attach.mirror_workspace"),
@@ -70,7 +67,7 @@ pub(super) fn with_remote_row(
     mut view: WorkspaceEntryView,
     notices: &AttachNotices,
     engine: &EngineRead<'_>,
-    ws: &crate::model::Workspace,
+    ws: &tasty_model::Workspace,
 ) -> WorkspaceEntryView {
     let Some(binding) = ws.remote_row.as_ref().filter(|_| ws.mirror) else {
         return view;
@@ -125,7 +122,7 @@ mod tests {
     /// 대상 변경 안내는 행 팝업·툴팁에서 프로필 이름을 넣은 `remote.row.reason.target_changed` 문장이다.
     #[test]
     fn a_changed_target_notice_reads_the_target_changed_sentence() {
-        let binding = crate::model::RemoteBinding {
+        let binding = tasty_model::RemoteBinding {
             profile: "rv".to_string(),
             remote_workspace: 3,
         };

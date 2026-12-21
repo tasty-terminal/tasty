@@ -4,7 +4,7 @@ use crate::runtime::journaling::journal_product::{ClaimedRetirement, EffectLease
 use tasty_core::{Operation, RetirementPlan};
 use tasty_terminal::{Pty, PtyPhase, PtyRetirement, Terminal};
 struct RemovedOwner {
-    surface: Box<dyn crate::model::Surface>,
+    surface: Box<dyn tasty_model::Surface>,
     pair: Option<(Terminal, Option<Pty>)>,
     scrollback: Option<String>,
 }
@@ -426,7 +426,7 @@ impl ResourceRetirement {
 #[derive(Default)]
 pub(crate) struct EngineRelease {
     started: bool,
-    owners: Vec<Box<dyn crate::model::Surface>>,
+    owners: Vec<Box<dyn tasty_model::Surface>>,
     ptys: Vec<PtyRetirement>,
     remote: Vec<crate::plugin_bridge::host_cmd::RemoteRetirementReceipt>,
     /// Terminal children still starting for a creation this release took over.
@@ -723,7 +723,7 @@ impl ResourceRetirement {
     }
 }
 impl EngineRelease {
-    pub(crate) fn retain_surface(&mut self, surface: Box<dyn crate::model::Surface>) {
+    pub(crate) fn retain_surface(&mut self, surface: Box<dyn tasty_model::Surface>) {
         self.owners.push(surface);
     }
 }

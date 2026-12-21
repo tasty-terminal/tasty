@@ -24,7 +24,7 @@ pub(in super::super) fn apply_bound_explorer_command(
         .and_then(|surface| {
             surface
                 .as_any_mut()
-                .downcast_mut::<crate::model::ExplorerPanel>()
+                .downcast_mut::<tasty_model::ExplorerPanel>()
         })
     else {
         return ExplorerCommandOutcome::NotExplorer;
@@ -37,7 +37,7 @@ pub(in super::super) fn apply_bound_explorer_command(
 }
 
 fn apply_to_explorer_panel(
-    ex: &mut crate::model::ExplorerPanel,
+    ex: &mut tasty_model::ExplorerPanel,
     command: &ExplorerCommand,
     remote: Option<tasty_remote::remote_path_syntax::RemoteSyntax>,
 ) {
@@ -75,7 +75,7 @@ fn apply_to_explorer_panel(
                 tab.sort_dir = tab.sort_dir.toggled();
             } else {
                 tab.sort_column = *col;
-                tab.sort_dir = crate::model::SortDir::Asc;
+                tab.sort_dir = tasty_model::SortDir::Asc;
             }
         }
         C::NewTab => ex.add_tab(),
@@ -94,9 +94,9 @@ mod tests {
     use crate::app::requests_in::requests::explorer::{
         BoundExplorerCommand, ExplorerCommand as C, ExplorerCommandOutcome as Outcome,
     };
-    use crate::model::{ExplorerPanel, ExplorerViewMode, SortColumn, SortDir};
     use crate::runtime::engine::engine_session::EngineSession;
     use crate::runtime::surfaces::surface_binding::SurfaceBinding;
+    use tasty_model::{ExplorerPanel, ExplorerViewMode, SortColumn, SortDir};
     use tasty_utils::local_path::LocalPathExt as _;
 
     fn panel(session: &mut EngineSession, sid: u32) -> &ExplorerPanel {

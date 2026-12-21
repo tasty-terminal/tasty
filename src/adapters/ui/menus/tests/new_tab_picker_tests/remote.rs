@@ -77,7 +77,7 @@ fn replaced_mirror_projection_discards_remote_html_picker_result() {
     let request = stored_request(&state);
     let workspace = engine.workspace_at(0).unwrap();
     let tab = workspace.pane_layout().find_pane(pane).unwrap().tabs[0].id;
-    let mut replacement = crate::model::Workspace::new_with_terminal_marker(
+    let mut replacement = tasty_model::Workspace::new_with_terminal_marker(
         workspace.id,
         "replacement".into(),
         pane,

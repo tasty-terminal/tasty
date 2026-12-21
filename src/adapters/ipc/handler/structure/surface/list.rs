@@ -22,7 +22,7 @@ pub(crate) fn handle_surface_list(
 
 fn collect_tab_surface_info(
     engine: &EngineRef<'_>,
-    tab: &crate::model::Tab,
+    tab: &tasty_model::Tab,
     pane_id: u32,
     workspace_id: u32,
     tab_idx: usize,
@@ -39,7 +39,7 @@ fn collect_tab_surface_info(
         };
         if let Some(node) = surface
             .as_any()
-            .downcast_ref::<crate::model::TerminalSurface>()
+            .downcast_ref::<tasty_model::TerminalSurface>()
         {
             let t = engine.runtime.terminals.get(node.id);
             let mut entry = json!({
@@ -95,14 +95,14 @@ fn add_pending_size(engine: &EngineRef<'_>, id: u32, entry: &mut serde_json::Val
 
 fn collect_surface_layout_info(
     engine: &EngineRef<'_>,
-    layout: &crate::model::SurfaceLayout,
+    layout: &tasty_model::SurfaceLayout,
     pane_id: u32,
     workspace_id: u32,
     tab_idx: usize,
     out: &mut Vec<serde_json::Value>,
 ) {
     match layout {
-        crate::model::SurfaceLayout::Leaf(surface) => {
+        tasty_model::SurfaceLayout::Leaf(surface) => {
             let id = surface.surface_id().unwrap_or(0);
             let mut entry = json!({
                 "id": id,
@@ -133,7 +133,7 @@ fn collect_surface_layout_info(
             }
             out.push(entry);
         }
-        crate::model::SurfaceLayout::Split { first, second, .. } => {
+        tasty_model::SurfaceLayout::Split { first, second, .. } => {
             collect_surface_layout_info(engine, first, pane_id, workspace_id, tab_idx, out);
             collect_surface_layout_info(engine, second, pane_id, workspace_id, tab_idx, out);
         }
@@ -145,11 +145,8 @@ fn collect_surface_layout_info(
 /// plugin kind 등록을 기다리는 자리(EmptySurface의 deferred)는 type_name이 `Empty`라
 /// type을 덮어쓰고, 실패가 없으므로 `restore_error`는 null, 대기 이유는 `list tree`와 같은
 /// `pending_reason`으로 싣는다. 빈 자리가 된 사유는 두 형태 모두에 `list tree`와 같은 키로 싣는다.
-fn add_restore_fields(surface: &dyn crate::model::Surface, entry: &mut serde_json::Value) {
-    if let Some(empty) = surface
-        .as_any()
-        .downcast_ref::<crate::model::EmptySurface>()
-    {
+fn add_restore_fields(surface: &dyn tasty_model::Surface, entry: &mut serde_json::Value) {
+    if let Some(empty) = surface.as_any().downcast_ref::<tasty_model::EmptySurface>() {
         if let Some(plugin) = empty.deferred_plugin() {
             entry["type"] = json!("Pending");
             entry["kind"] = json!(plugin.kind);
@@ -240,7 +237,7 @@ mod tests {
                 target: SPLIT,
                 surface: markdown(SPLIT_PEER),
                 split: SplitSpec {
-                    direction: crate::model::SplitDirection::Horizontal,
+                    direction: tasty_model::SplitDirection::Horizontal,
                     ratio: Ratio::from_f32(0.5),
                     placement: Placement::After,
                 },
@@ -278,10 +275,10 @@ mod tests {
         assert_eq!(fields(&alone), fields(&entry(SPLIT_PEER)));
     }
 
-    fn plugin_wait(id: u32) -> Box<crate::model::EmptySurface> {
-        Box::new(crate::model::EmptySurface::new_deferred_plugin(
+    fn plugin_wait(id: u32) -> Box<tasty_model::EmptySurface> {
+        Box::new(tasty_model::EmptySurface::new_deferred_plugin(
             id,
-            crate::model::DeferredPlugin {
+            tasty_model::DeferredPlugin {
                 kind: "markdown".into(),
                 snapshot: serde_json::json!({ "file": "/a.md" }),
             },
@@ -323,7 +320,7 @@ mod tests {
                 target: SPLIT,
                 surface: markdown(SPLIT_PEER),
                 split: SplitSpec {
-                    direction: crate::model::SplitDirection::Horizontal,
+                    direction: tasty_model::SplitDirection::Horizontal,
                     ratio: Ratio::from_f32(0.5),
                     placement: Placement::After,
                 },
@@ -334,7 +331,7 @@ mod tests {
         session.install_surface_object(SPLIT, plugin_wait(SPLIT));
         session.install_surface_object(
             SPLIT_PEER,
-            Box::new(crate::model::EmptySurface::new(SPLIT_PEER)),
+            Box::new(tasty_model::EmptySurface::new(SPLIT_PEER)),
         );
         let engine = session.borrow_mut();
         let response = super::handle_surface_list(&engine.as_ref(), serde_json::json!(1));

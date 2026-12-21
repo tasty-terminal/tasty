@@ -1,5 +1,5 @@
 use crate::core::CoreState;
-use crate::model::PhysicalPx;
+use tasty_model::PhysicalPx;
 
 use super::super::RequestContext;
 
@@ -95,7 +95,7 @@ impl RequestContext {
         engine: &CoreState,
         x: f32,
         y: f32,
-        terminal_rect: crate::model::PhysicalRect,
+        terminal_rect: tasty_model::PhysicalRect,
         scale_factor: f32,
     ) -> bool {
         let Some(pane_id) = self.pane_at_position(engine, x, y, terminal_rect, scale_factor) else {
@@ -112,7 +112,7 @@ impl RequestContext {
         engine: &CoreState,
         x: f32,
         y: f32,
-        terminal_rect: crate::model::PhysicalRect,
+        terminal_rect: tasty_model::PhysicalRect,
         scale_factor: f32,
     ) -> Option<u32> {
         let ws = self.active_workspace(engine);
@@ -131,7 +131,7 @@ impl RequestContext {
         engine: &CoreState,
         x: f32,
         y: f32,
-        terminal_rect: crate::model::PhysicalRect,
+        terminal_rect: tasty_model::PhysicalRect,
         scale_factor: f32,
     ) -> bool {
         let Some(id) = self.surface_at_position(engine, x, y, terminal_rect, scale_factor) else {
@@ -158,7 +158,7 @@ impl RequestContext {
         engine: &CoreState,
         x: f32,
         y: f32,
-        terminal_rect: crate::model::PhysicalRect,
+        terminal_rect: tasty_model::PhysicalRect,
         scale_factor: f32,
     ) -> Option<u32> {
         let ws = self.active_workspace(engine);
@@ -168,7 +168,7 @@ impl RequestContext {
         #[cfg(not(feature = "gui"))]
         let pane_rects = ws.pane_layout().compute_rects(terminal_rect, scale_factor);
         let (_, rect) = pane_rects.into_iter().find(|(id, _)| *id == pane_id)?;
-        let content = crate::model::PhysicalRect {
+        let content = tasty_model::PhysicalRect {
             x: rect.x,
             y: rect.y + self.tab_bar_height,
             width: rect.width,

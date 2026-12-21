@@ -9,7 +9,7 @@ impl MainView {
         kind: tasty_presets::PresetKind,
         source: u32,
     ) {
-        let presentation = crate::model::StructurePresentationSnapshot::capture(
+        let presentation = tasty_model::StructurePresentationSnapshot::capture(
             engine.workspaces(),
             engine.categories(),
             &self.state.navigation,

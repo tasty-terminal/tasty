@@ -269,7 +269,7 @@ fn sync_job(
         .popups
         .instance_for(
             EXPLORER_CONFLICT_POPUP_ID,
-            &crate::model::popup_kind::PopupScope::Surface(surface),
+            &tasty_model::popup_kind::PopupScope::Surface(surface),
         )
         .is_some();
     if !asking || open_here {
@@ -552,7 +552,7 @@ mod tests {
     /// Properties 인스턴스를 그 데이터로 연다. 같은 칸에 열려 있으면 데이터만 바꾼다.
     fn install(state: &mut MainViewState, props: ExplorerProperties) {
         use crate::adapters::ui::popup::kinds::explorer_properties::EXPLORER_PROPERTIES_POPUP_ID;
-        let scope = crate::model::popup_kind::PopupScope::Surface(props.surface_id_for_test());
+        let scope = tasty_model::popup_kind::PopupScope::Surface(props.surface_id_for_test());
         let payload = crate::adapters::ui::popup::PopupPayload::ExplorerProperties(Box::new(props));
         match state
             .popups

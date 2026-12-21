@@ -181,7 +181,7 @@ pub(crate) enum DomainIntent {
         subtitle: Option<String>,
         description: Option<String>,
         /// 카테고리가 없거나 찾지 못하면 기본 분류에 둔다.
-        category: Option<crate::model::WorkspaceCategoryId>,
+        category: Option<tasty_model::WorkspaceCategoryId>,
     },
     /// Source identity is fixed at admission; the destination is an order coordinate.
     #[cfg_attr(
@@ -206,7 +206,7 @@ pub(crate) enum DomainIntent {
     )]
     SetWorkspaceCategory {
         workspace_id: u32,
-        category: crate::model::WorkspaceCategoryId,
+        category: tasty_model::WorkspaceCategoryId,
     },
 
     /// 이름을 검증해 목록 끝에 추가한다.
@@ -229,7 +229,7 @@ pub(crate) enum DomainIntent {
         )
     )]
     RenameCategory {
-        id: crate::model::WorkspaceCategoryId,
+        id: tasty_model::WorkspaceCategoryId,
         name: String,
     },
     /// normal은 지울 수 없다. 안의 workspace는 normal로 옮긴다.
@@ -241,7 +241,7 @@ pub(crate) enum DomainIntent {
         )
     )]
     DeleteCategory {
-        id: crate::model::WorkspaceCategoryId,
+        id: tasty_model::WorkspaceCategoryId,
     },
     CreateTab {
         pane_id: u32,
@@ -306,7 +306,7 @@ pub(crate) enum DomainIntent {
         placement: tasty_core::Placement,
         anchor: Option<u32>,
         target_pane_id: u32,
-        direction: crate::model::SplitDirection,
+        direction: tasty_model::SplitDirection,
         cwd: Option<PathBuf>,
         /// cwd 상속 원본 surface. 사용자 입력이면 입력 때 정한 값이다. mirror 전달은 이 surface를 원본으로 싣고,
         /// None이면 넘길 때 그 pane에서 View가 고른 surface를 쓴다(입력 대상이 없는 에이전트 요청 등).
@@ -325,7 +325,7 @@ pub(crate) enum DomainIntent {
     SplitSurface {
         placement: tasty_core::Placement,
         target_surface_id: u32,
-        direction: crate::model::SplitDirection,
+        direction: tasty_model::SplitDirection,
         cwd: Option<PathBuf>,
         kind: String,
         surface_params: Value,
@@ -351,7 +351,7 @@ pub(crate) enum DomainIntent {
     )]
     CloseSurface {
         surface_id: u32,
-        presentation: Option<Box<crate::model::StructurePresentationSnapshot>>,
+        presentation: Option<Box<tasty_model::StructurePresentationSnapshot>>,
     },
     /// split 탭의 leaf 또는 단일 surface 탭을 다른 종류로 바꾼다.
     ConvertSurface {

@@ -354,13 +354,13 @@ fn a_zoom_held_for_a_plugin_draft_keeps_its_trigger() {
     {
         // 초안은 attach mirror 작업 공간에서만 생긴다. 같은 surface 를 mirror 작업 공간으로 옮긴다.
         session.core_state = crate::core::CoreState::new_base();
-        let pane = crate::model::Pane::new_with_surface(
+        let pane = tasty_model::Pane::new_with_surface(
             SID,
             SID,
             kind.into(),
-            crate::model::SurfaceDescriptor::new(SID, kind),
+            tasty_model::SurfaceDescriptor::new(SID, kind),
         );
-        let mut workspace = crate::model::Workspace::new_with_pane(SID, "w".into(), pane);
+        let mut workspace = tasty_model::Workspace::new_with_pane(SID, "w".into(), pane);
         workspace.mirror = true;
         session.core_state.push_mirror_workspace(workspace);
         session.install_surface_object(

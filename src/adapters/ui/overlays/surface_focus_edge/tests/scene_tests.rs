@@ -1,10 +1,10 @@
 //! 띠 leaf 한 장면에서 띠 행 경계를 읽는 자리들이 같은 물리 경계를 쓰는지 본다. mesh 프레임, attention 링,
 //! 점유 링, chrome이 모두 `collect`가 정한 행 아래에서 시작하고, 바탕 kind는 leaf 전체를 쓴다.
 
-use crate::model::{PhysicalPx, PhysicalRect};
 use crate::runtime::engine::engine_session::EngineSession;
 use crate::state::MainViewState;
 use crate::state::mesh_frames::MeshSide;
+use tasty_model::{PhysicalPx, PhysicalRect};
 
 const SID: u32 = 701_001;
 const SCALE: f32 = 1.25;
@@ -23,7 +23,7 @@ fn screen() -> PhysicalRect {
 /// 선언해 등록한다.
 fn scene(
     kind: &str,
-    surface: Box<dyn crate::model::Surface>,
+    surface: Box<dyn tasty_model::Surface>,
     declares_bed: Option<&str>,
 ) -> (MainViewState, EngineSession) {
     use tasty_core::DomainEvent as E;
@@ -76,7 +76,7 @@ fn scene(
     (state, session)
 }
 
-fn local_mesh(kind: &'static str, plugin: &str) -> Box<dyn crate::model::Surface> {
+fn local_mesh(kind: &'static str, plugin: &str) -> Box<dyn tasty_model::Surface> {
     Box::new(
         crate::runtime::surfaces::egui_mesh_surface::EguiMeshSurface::new(
             SID,
@@ -88,8 +88,8 @@ fn local_mesh(kind: &'static str, plugin: &str) -> Box<dyn crate::model::Surface
     )
 }
 
-fn mirror_mesh(bed_focus: bool) -> Box<dyn crate::model::Surface> {
-    Box::new(crate::model::AttachMeshSurface::new(
+fn mirror_mesh(bed_focus: bool) -> Box<dyn tasty_model::Surface> {
+    Box::new(tasty_model::AttachMeshSurface::new(
         SID,
         "demo",
         "com.example.demo".into(),
@@ -121,7 +121,7 @@ fn leaf(
 /// kind 이름, surface, `bed_focus`를 선언해 등록하는 plugin, 그리는 쪽, 띠 행 예약 여부.
 type Case = (
     &'static str,
-    Box<dyn crate::model::Surface>,
+    Box<dyn tasty_model::Surface>,
     Option<&'static str>,
     MeshSide,
     bool,

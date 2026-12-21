@@ -1,5 +1,5 @@
 use super::*;
-use crate::model::{Pane, PaneNode, PhysicalPx, Workspace};
+use tasty_model::{Pane, PaneNode, PhysicalPx, Workspace};
 
 fn split_workspace(id: u32, mirror: bool) -> Workspace {
     let mut workspace = Workspace::new_with_terminal_marker(id, "split".into(), 10, 100, 1000);

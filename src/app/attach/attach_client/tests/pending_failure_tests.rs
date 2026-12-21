@@ -3,8 +3,8 @@
 
 use super::*;
 use crate::app::attach::attach_client::tests::test_session;
-use crate::model::RemoteBinding;
 use std::collections::HashMap;
+use tasty_model::RemoteBinding;
 use tasty_remote::client_session::SessionState;
 use tasty_remote::refusal::RowNoticeKind;
 use winit::event_loop::EventLoop;

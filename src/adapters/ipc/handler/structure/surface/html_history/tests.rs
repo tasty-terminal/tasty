@@ -107,7 +107,7 @@ fn rejects_a_mirror_placeholder_without_forwarding() {
         .first()
         .expect("fixture surface");
     assert!(engine.is_mirror_surface(sid));
-    engine.install_surface_object(sid, Box::new(crate::model::EmptySurface::new(sid)));
+    engine.install_surface_object(sid, Box::new(tasty_model::EmptySurface::new(sid)));
     assert_eq!(
         engine.find_surface_by_id(sid).map(|s| s.kind()),
         Some("empty")

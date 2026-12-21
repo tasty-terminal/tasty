@@ -349,7 +349,7 @@ fn accepted_requests_are_answered_when_the_view_sequence_runs_out() {
         },
         &session.core_state,
         None,
-        &crate::model::StructurePresentationSnapshot::default(),
+        &tasty_model::StructurePresentationSnapshot::default(),
     );
     app.journal.exhaust_view_sequence_for_test();
     app.journal.queue_view(view);

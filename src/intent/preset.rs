@@ -119,7 +119,7 @@ pub fn rename_inner(
 /// kind에 맞는 워크스페이스·탭·pane ID로 프리셋을 캡처한다.
 /// Live-only 호환 조회이며 지연 자료가 있으면 오류를 반환한다. 제품 캡처는 journal worker에 합류한다.
 pub fn capture_inner(
-    presentation: &dyn crate::model::StructurePresentation,
+    presentation: &dyn tasty_model::StructurePresentation,
     engine: &EngineRef<'_>,
     kind: PresetKind,
     source_id: u32,

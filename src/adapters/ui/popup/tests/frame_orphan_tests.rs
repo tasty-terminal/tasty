@@ -144,7 +144,7 @@ fn a_pane_scoped_popup_closes_when_the_pane_closes() {
     open_preset(&mut state, &mut session, PresetKind::Tab, 20);
     assert_eq!(
         state.popups.open_scope(APPLY_TAB_POPUP_ID),
-        Some(&crate::model::popup_kind::PopupScope::Pane(20))
+        Some(&tasty_model::popup_kind::PopupScope::Pane(20))
     );
     close_in_core(&mut session, vec![E::PaneClosed { id: 20 }]);
     let window = state.window_key.get();

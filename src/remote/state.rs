@@ -75,7 +75,7 @@ pub(crate) fn explorer_write_refusal(host: Option<&ExplorerRemoteHost>) -> Strin
 pub(crate) struct RemoteState {
     pub(crate) host: HostState,
     pub(crate) client: ClientState,
-    pub(crate) presentation: crate::model::StructurePresentationSnapshot,
+    pub(crate) presentation: tasty_model::StructurePresentationSnapshot,
 }
 /// State of the workspaces provided to other peers, independent of socket direction.
 pub(crate) struct HostState {
@@ -504,7 +504,7 @@ impl crate::runtime::engine::engine_access::EngineMut<'_> {
     pub(crate) fn publish_explorer_navigation(&self, id: u32) {
         if let Some(panel) = self
             .surface_object(id)
-            .and_then(|s| s.as_any().downcast_ref::<crate::model::ExplorerPanel>())
+            .and_then(|s| s.as_any().downcast_ref::<tasty_model::ExplorerPanel>())
         {
             self.remote.client.explorer_sources.publish(panel);
         }

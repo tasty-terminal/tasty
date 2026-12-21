@@ -175,8 +175,8 @@ impl EngineMut<'_> {
     #[cfg(feature = "gui")]
     pub(crate) fn replace_mirror_workspace(
         &mut self,
-        workspace: crate::model::Workspace,
-    ) -> Result<Vec<Box<dyn crate::model::Surface>>, crate::model::Workspace> {
+        workspace: tasty_model::Workspace,
+    ) -> Result<Vec<Box<dyn tasty_model::Surface>>, tasty_model::Workspace> {
         let old = self
             .core
             .mirror_workspaces()

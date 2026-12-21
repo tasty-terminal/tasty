@@ -5,7 +5,7 @@ use tasty_ipc::protocol::JsonRpcResponse;
 use super::super::require_pane_id;
 
 pub fn handle_tab_list(
-    presentation: &(impl crate::model::StructurePresentation + ?Sized),
+    presentation: &(impl tasty_model::StructurePresentation + ?Sized),
     engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
     id: serde_json::Value,
     params: &serde_json::Value,
@@ -46,10 +46,10 @@ pub fn handle_tab_list(
 
 /// plugin kind 등록을 기다리는 자리(`EmptySurface`의 deferred)는 type_name이 `Empty`지만
 /// `surface.list`·`list tree`처럼 `Pending`으로 보고한다. type_name은 탭 제목에도 쓰여 바꾸지 않는다.
-fn tab_surface_type(surface: &dyn crate::model::Surface) -> &'static str {
+fn tab_surface_type(surface: &dyn tasty_model::Surface) -> &'static str {
     let plugin_wait = surface
         .as_any()
-        .downcast_ref::<crate::model::EmptySurface>()
+        .downcast_ref::<tasty_model::EmptySurface>()
         .is_some_and(|empty| empty.is_deferred());
     if plugin_wait {
         "Pending"
@@ -104,15 +104,15 @@ mod tests {
         let (_state, mut session) = crate::state::tests::test_state_from_model(model);
         session.install_surface_object(
             11,
-            Box::new(crate::model::EmptySurface::new_deferred_plugin(
+            Box::new(tasty_model::EmptySurface::new_deferred_plugin(
                 11,
-                crate::model::DeferredPlugin {
+                tasty_model::DeferredPlugin {
                     kind: "markdown".into(),
                     snapshot: serde_json::json!({ "file": "/a.md" }),
                 },
             )),
         );
-        session.install_surface_object(12, Box::new(crate::model::EmptySurface::new(12)));
+        session.install_surface_object(12, Box::new(tasty_model::EmptySurface::new(12)));
         let engine = session.borrow_mut();
         let presentation = crate::state::navigation::NavigationState::default();
         let response = super::handle_tab_list(

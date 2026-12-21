@@ -371,7 +371,7 @@ fn a_discard_by_a_binding_change_keeps_the_rows_attempt_and_slot() {
         .unwrap()
         .mirror_workspace_mut(ROW)
         .unwrap()
-        .remote_row = Some(crate::model::RemoteBinding {
+        .remote_row = Some(tasty_model::RemoteBinding {
         remote_workspace: binding().remote_workspace + 1,
         ..binding()
     });

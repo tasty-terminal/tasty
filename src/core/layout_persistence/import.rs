@@ -37,11 +37,9 @@ use super::schema::{
     SavedCategory, SavedLayout, SavedPaneNode, SavedSurface, SavedSurfaceLayout, SavedWorkspace,
 };
 use super::{LayoutSlotId, SlotLoad, classify_slot_json};
-use crate::model::{
-    NORMAL_CATEGORY_ID, PaneId, SurfaceId, TabId, WorkspaceCategoryId, WorkspaceId,
-};
 use crate::runtime::journaling::journal::{self, JournalError};
 use crate::runtime::terminals::terminal_store::PTY_ID_BASE;
+use tasty_model::{NORMAL_CATEGORY_ID, PaneId, SurfaceId, TabId, WorkspaceCategoryId, WorkspaceId};
 
 /// 명령 기록의 호출자 범위. 슬롯 번호가 재시도 키가 된다.
 pub(crate) const IMPORT_SCOPE: &str = "layout-import";

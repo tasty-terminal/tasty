@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, RwLock};
 
-use crate::model::{Surface, SurfaceId};
+use tasty_model::{Surface, SurfaceId};
 
 pub use builtins::register_builtin_kinds;
 pub use capabilities::KindCapabilities;

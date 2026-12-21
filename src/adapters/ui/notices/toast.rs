@@ -8,7 +8,7 @@ use crate::theme;
 
 use super::super::layout_context::LayoutContext;
 
-pub use crate::model::toast_kind::{ToastKind, ToastScope};
+pub use tasty_model::toast_kind::{ToastKind, ToastScope};
 
 /// 단일 토스트 인스턴스 상태.
 #[derive(Debug, Clone)]
@@ -71,7 +71,7 @@ pub struct ToastManager {
     lifetime: Duration,
     /// 마지막 draw에서 그린 카드 영역(egui 논리 좌표). 토스트가 없으면 비어 있다.
     /// WebView 동기화가 이 영역과 겹치는 native 화면만 숨긴다.
-    card_rects: Vec<crate::model::LogicalRect>,
+    card_rects: Vec<tasty_model::LogicalRect>,
     /// 마지막 draw에서 그린 카드의 토스트 id와 egui 사각형. 다음 draw가 포인터 아래 카드를 찾는다.
     drawn_cards: Vec<(u64, egui::Rect)>,
     /// 마지막 draw에서 포인터 아래에 있던 카드의 토스트 id. 그 뒤 프레임이 쉬는 동안에도
@@ -106,7 +106,7 @@ impl ToastManager {
     }
 
     /// 마지막 draw에서 그린 카드 영역. 카드가 떠 있는 동안만 비어 있지 않다.
-    pub fn card_rects(&self) -> &[crate::model::LogicalRect] {
+    pub fn card_rects(&self) -> &[tasty_model::LogicalRect] {
         &self.card_rects
     }
 
@@ -404,11 +404,11 @@ impl ToastManager {
         self.card_rects = self
             .drawn_cards
             .iter()
-            .map(|(_, r)| crate::model::LogicalRect {
-                x: crate::model::LogicalPx(r.min.x),
-                y: crate::model::LogicalPx(r.min.y),
-                width: crate::model::LogicalPx(r.width()),
-                height: crate::model::LogicalPx(r.height()),
+            .map(|(_, r)| tasty_model::LogicalRect {
+                x: tasty_model::LogicalPx(r.min.x),
+                y: tasty_model::LogicalPx(r.min.y),
+                width: tasty_model::LogicalPx(r.width()),
+                height: tasty_model::LogicalPx(r.height()),
             })
             .collect();
     }

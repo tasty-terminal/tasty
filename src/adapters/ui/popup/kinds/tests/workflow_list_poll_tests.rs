@@ -129,7 +129,7 @@ fn a_hidden_popup_schedules_no_read_and_reads_at_once_when_shown_again() {
     }
     state.popups.open_at_focused(
         WORKFLOW_LIST_POPUP_ID,
-        crate::model::popup_kind::PopupScope::Window,
+        tasty_model::popup_kind::PopupScope::Window,
         egui::pos2(100.0, 100.0),
     );
     let mut list = WorkflowListState::default();

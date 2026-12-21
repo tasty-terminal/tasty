@@ -253,10 +253,10 @@ impl App {
             WindowEvent::CursorMoved { position, .. } => {
                 let ppp = main.base.gpu.egui_pixels_per_point();
                 let pos = egui::pos2(
-                    crate::model::PhysicalPx(position.x as f32)
+                    tasty_model::PhysicalPx(position.x as f32)
                         .to_logical(ppp)
                         .value(),
-                    crate::model::PhysicalPx(position.y as f32)
+                    tasty_model::PhysicalPx(position.y as f32)
                         .to_logical(ppp)
                         .value(),
                 );

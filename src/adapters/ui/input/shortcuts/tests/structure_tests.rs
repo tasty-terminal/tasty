@@ -5,11 +5,11 @@ use super::structure;
 use crate::app::command::DomainIntent;
 use crate::app::creation_intent::{Resolved, resolve};
 use crate::intent::{DispatchedIntent, Intent, StructureTarget};
-use crate::model::SplitDirection;
 use crate::runtime::engine::engine_read::EngineRead;
 use crate::runtime::engine::engine_session::EngineSession;
 use crate::state::MainViewState;
 use crate::state::focusing::command_target::CommandTarget;
+use tasty_model::SplitDirection;
 
 /// pane 10(탐색기 101, 루트 A)과 pane 20(탐색기 201, 루트 B). 포커스는 pane 20 이다.
 fn two_explorer_panes() -> (
@@ -62,7 +62,7 @@ fn two_explorer_panes() -> (
     for (id, root) in [(101, &a), (201, &b)] {
         session.install_surface_object(
             id,
-            Box::new(crate::model::ExplorerPanel::new(id, root.clone())),
+            Box::new(tasty_model::ExplorerPanel::new(id, root.clone())),
         );
     }
     session.runtime.settings.general.inherit_cwd = true;
@@ -238,7 +238,7 @@ fn explorer_tabs() -> (MainViewState, EngineSession) {
     for (id, root) in [(101, "tabs/a"), (102, "tabs/b"), (201, "tabs/c")] {
         session.install_surface_object(
             id,
-            Box::new(crate::model::ExplorerPanel::new(
+            Box::new(tasty_model::ExplorerPanel::new(
                 id,
                 crate::test_support::abs_path(root),
             )),
@@ -253,7 +253,7 @@ fn explorer_tabs() -> (MainViewState, EngineSession) {
 fn change_source_cwd(session: &mut EngineSession, source: u32) {
     session.install_surface_object(
         source,
-        Box::new(crate::model::ExplorerPanel::new(
+        Box::new(tasty_model::ExplorerPanel::new(
             source,
             crate::test_support::abs_path("tabs/moved"),
         )),

@@ -28,9 +28,9 @@ pub enum PopupPayload {
     /// 파일 처리기 선택의 대상·후보·고른 결과와 기다리는 요청.
     HandlerPicker(Box<crate::state::FileHandlerPickerData>),
     /// 삭제를 확인할 카테고리.
-    ConfirmDeleteCategory(crate::model::WorkspaceCategoryId),
+    ConfirmDeleteCategory(tasty_model::WorkspaceCategoryId),
     /// 점유를 강제로 풀지 확인할 workspace.
-    ConfirmForceDetach(crate::model::WorkspaceId),
+    ConfirmForceDetach(tasty_model::WorkspaceId),
     /// 원격에서 닫기 전 확인을 기다리는 닫기 요청.
     HubInstall(Box<super::kinds::hub_install::Review>),
     ConfirmCloseRemote(Box<super::kinds::confirm_close_remote::PendingCloseRemote>),

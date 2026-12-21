@@ -306,7 +306,7 @@ fn view_write_failures_reach_the_engine_as_one_warning() {
             binding.clone(),
             &session.core_state,
             None,
-            &crate::model::StructurePresentationSnapshot::default(),
+            &tasty_model::StructurePresentationSnapshot::default(),
         );
         journal.view_writes.queue(view).unwrap();
         journal
@@ -395,7 +395,7 @@ fn save_warnings_reach_the_notification_store_once_per_cause() {
             binding.clone(),
             &session.core_state,
             None,
-            &crate::model::StructurePresentationSnapshot::default(),
+            &tasty_model::StructurePresentationSnapshot::default(),
         );
         journal.view_writes.queue(view).unwrap();
         ticket -= 1;

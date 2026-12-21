@@ -1,8 +1,8 @@
 //! Resolve one selected engine's immutable surface capture before requesting an activation.
 use crate::core::CoreState;
 use crate::core::layout_persistence::import::surface_data::SurfaceData;
-use crate::model::Surface;
 use crate::runtime::journaling::journal_product::{PreparationInput, ShellRecipe};
+use tasty_model::Surface;
 /// Exists only behind the bootstrap read/render barrier. SurfaceRestorer replaces this with the
 /// selected kind or its ordinary lazy/plugin placeholder after reading the referenced payload.
 pub(crate) const MAX_ACTIVATION_ATTEMPTS: u32 = 5;
@@ -208,9 +208,9 @@ pub(crate) fn discard_payload(request: &mut RestoreInput) {
 /// Initial activation follows explicit imported/restored View IDs, never a mutable tree index.
 pub(crate) fn initial_terminal_selection(
     core: &CoreState,
-    presentation: Option<&crate::model::RestoredPresentation>,
+    presentation: Option<&tasty_model::RestoredPresentation>,
 ) -> std::collections::HashSet<u32> {
-    use crate::model::StructurePresentation;
+    use tasty_model::StructurePresentation;
     let Some(workspace) = presentation
         .and_then(|view| view.active_workspace)
         .and_then(|id| {

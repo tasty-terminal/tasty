@@ -3,8 +3,8 @@
 
 use super::*;
 use crate::intent::{Intent, UiIntent};
-use crate::model::{PhysicalPx, PhysicalRect};
 use tasty_approval::{ApprovalChoice, ApprovalId, ApprovalRequest, ApprovalState, Requester};
+use tasty_model::{PhysicalPx, PhysicalRect};
 
 const OWNED: crate::app::command::NotificationBelonging =
     crate::app::command::NotificationBelonging::Workspace;

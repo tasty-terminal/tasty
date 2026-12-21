@@ -3,8 +3,8 @@
 //! 이 도구를 쓰는 시험은 `crate::test_support::rerun_alone` 으로 새 프로세스에서 혼자 돈다.
 
 use crate::app::App;
-use crate::model::RemoteBinding;
 use std::collections::HashMap;
+use tasty_model::RemoteBinding;
 use tasty_remote::client_session::SessionState;
 use winit::event_loop::EventLoop;
 use winit::window::WindowId;
@@ -36,7 +36,7 @@ pub(crate) fn app_with_saved_row(
         );
     }
     let (_, session) = crate::state::tests::test_state();
-    let mut row = crate::model::Workspace::new_with_terminal_marker(
+    let mut row = tasty_model::Workspace::new_with_terminal_marker(
         ROW,
         "remote".to_string(),
         9_001,

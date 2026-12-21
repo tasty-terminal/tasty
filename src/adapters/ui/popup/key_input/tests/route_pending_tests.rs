@@ -6,8 +6,8 @@ use super::{point, rect};
 use crate::adapters::ui::popup::PopupScope;
 use crate::adapters::ui::popup::key_input::route::{ScopePath, path_at};
 use crate::ipc::stream::{SplitAxis, StructuralOp};
-use crate::model::{LogicalPx, LogicalRect, PhysicalPx, PhysicalRect};
 use crate::state::RequestContext;
+use tasty_model::{LogicalPx, LogicalRect, PhysicalPx, PhysicalRect};
 
 fn terminal() -> PhysicalRect {
     PhysicalRect {

@@ -275,7 +275,7 @@ fn only_plugin_surfaces_among_the_others_are_told() {
             "html".into(),
         )),
     );
-    session.install_surface_object(201, Box::new(crate::model::EmptySurface::new(201)));
+    session.install_surface_object(201, Box::new(tasty_model::EmptySurface::new(201)));
     let mut events = CompositionEvents::default();
     for (surface, told) in [(101, vec![Seen::Start(101), Seen::End(101)]), (201, vec![])] {
         let to = ImeRoute::To(InputDestination::Other(Some(surface)));

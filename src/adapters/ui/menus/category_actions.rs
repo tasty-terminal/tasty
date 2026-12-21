@@ -2,8 +2,8 @@
 
 use crate::adapters::ui::popup::kinds::confirm_delete_category::CONFIRM_DELETE_CATEGORY_POPUP_ID;
 use crate::intent::UiIntent;
-use crate::model::WorkspaceCategoryId;
 use crate::state::{MainViewState, RenameTarget};
+use tasty_model::WorkspaceCategoryId;
 
 pub(crate) fn open_new_category_dialog(
     state: &mut MainViewState,
@@ -37,7 +37,7 @@ pub(crate) fn open_delete_category_confirm(state: &mut MainViewState, cat_id: Wo
         UiIntent::ReopenPopup(
             crate::intent::OpenRequest::new(
                 CONFIRM_DELETE_CATEGORY_POPUP_ID,
-                crate::model::popup_kind::PopupScope::Window,
+                tasty_model::popup_kind::PopupScope::Window,
             )
             .centered()
             .focused()

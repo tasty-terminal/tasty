@@ -2,9 +2,9 @@ use crate::core::CoreState;
 pub(crate) fn presentation(
     core: &CoreState,
     view: Option<crate::core::layout_persistence::import::ImportedView>,
-) -> crate::model::RestoredPresentation {
+) -> tasty_model::RestoredPresentation {
     let view = view.unwrap_or_default();
-    let mut result = crate::model::RestoredPresentation {
+    let mut result = tasty_model::RestoredPresentation {
         active_workspace: view
             .active_workspace
             // 저장된 원격 행도 다시 열 때 선택된 workspace로 돌아온다. 에이전트 mirror는 남지 않는다.
@@ -18,7 +18,7 @@ pub(crate) fn presentation(
                     .first()
                     .map(|workspace| workspace.id)
             }),
-        selection: crate::model::StructurePresentationSnapshot::default(),
+        selection: tasty_model::StructurePresentationSnapshot::default(),
     };
     result.selection.panes.extend(view.focused_panes);
     result.selection.selected_tabs.extend(view.active_tabs);

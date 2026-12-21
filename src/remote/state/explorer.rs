@@ -1,10 +1,10 @@
 //! Keep the local explorer and its history across structural echoes.
 //! A new transport always restores the authoritative server snapshot.
-use crate::model::{ExplorerPanel, Surface};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
 use tasty_ipc::explorer_op::{ExplorerNavigation, Navigation};
+use tasty_model::{ExplorerPanel, Surface};
 use tasty_remote::{
     client_session::{OutFrame, SharedFrameSender},
     connection::ConnectionSender,

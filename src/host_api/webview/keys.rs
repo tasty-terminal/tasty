@@ -1776,7 +1776,7 @@ mod tests {
                 target: 1,
                 pane: 2,
                 split: tasty_core::SplitSpec {
-                    direction: crate::model::SplitDirection::Vertical,
+                    direction: tasty_model::SplitDirection::Vertical,
                     ratio: tasty_core::Ratio::from_f32(0.5),
                     placement: tasty_core::Placement::After,
                 },

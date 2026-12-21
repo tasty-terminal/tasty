@@ -5,8 +5,8 @@
 use crate::adapters::ui::LayoutContext;
 use crate::adapters::ui::popup::PopupScope;
 use crate::core::CoreState;
-use crate::model::{LogicalPx, LogicalRect};
 use crate::state::MainViewState;
+use tasty_model::{LogicalPx, LogicalRect};
 
 /// 이벤트가 속한 범위 노드들. 비어 있는 단계는 이벤트가 그 깊이까지 내려가지 않았다는 뜻이다.
 /// 경로는 이 모듈의 계산 함수로만 만든다.

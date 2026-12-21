@@ -103,7 +103,7 @@ impl WebViewCreateError {
     }
 }
 
-pub use crate::model::NavState;
+pub use tasty_model::NavState;
 
 pub use key_give::{GiveOutcome, GiveRefusal, WindowSample};
 pub use keys::{
@@ -146,7 +146,7 @@ pub enum WebViewHistoryStep {
 impl WebViewHistoryStep {
     /// 이 이동이 로드를 일으키는지. 히스토리 처음의 뒤로, 끝의 앞으로, 문서 없는 새로고침은 아니다.
     /// 사용자 탐색(`WebViewUserNav`)의 같은 조작도 이 기준을 쓴다.
-    pub fn loads(self, info: &crate::model::WebViewNavInfo) -> bool {
+    pub fn loads(self, info: &tasty_model::WebViewNavInfo) -> bool {
         match self {
             Self::Back => info.can_go_back,
             Self::Forward => info.can_go_forward,

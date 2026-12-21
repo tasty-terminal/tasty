@@ -247,9 +247,9 @@ fn refresh(
         .http_session
         .as_ref()
         .is_some_and(|session| session.failed())
-        && surface.nav_state() != crate::model::NavState::Failed
+        && surface.nav_state() != tasty_model::NavState::Failed
     {
-        surface.set_nav_state(crate::model::NavState::Failed);
+        surface.set_nav_state(tasty_model::NavState::Failed);
     }
     surface.http_session.clone()
 }

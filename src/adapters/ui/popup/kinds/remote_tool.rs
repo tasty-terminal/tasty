@@ -2670,7 +2670,7 @@ mod tests {
             .open_request(
                 &crate::intent::OpenRequest::new(
                     REMOTE_TOOL_POPUP_ID,
-                    crate::model::popup_kind::PopupScope::Window,
+                    tasty_model::popup_kind::PopupScope::Window,
                 )
                 .centered()
                 .focused(),
@@ -2821,11 +2821,11 @@ mod tests {
         let mut input = WindowInput::default();
         input.escape(&ctx, &mut state, &read, true);
         input.escape(&ctx, &mut state, &read, true);
-        let screen = crate::model::PhysicalRect {
-            x: crate::model::PhysicalPx(0.0),
-            y: crate::model::PhysicalPx(0.0),
-            width: crate::model::PhysicalPx(1600.0),
-            height: crate::model::PhysicalPx(900.0),
+        let screen = tasty_model::PhysicalRect {
+            x: tasty_model::PhysicalPx(0.0),
+            y: tasty_model::PhysicalPx(0.0),
+            width: tasty_model::PhysicalPx(1600.0),
+            height: tasty_model::PhysicalPx(900.0),
         };
         let mut passes = Vec::new();
         loop {
@@ -2871,17 +2871,14 @@ mod tests {
             LIST,
             "test",
             egui::vec2(560.0, 420.0),
-            crate::model::popup_kind::PopupScope::Window,
+            tasty_model::popup_kind::PopupScope::Window,
         ));
         let iid = state
             .popups
             .open_request(
-                &crate::intent::OpenRequest::new(
-                    LIST,
-                    crate::model::popup_kind::PopupScope::Window,
-                )
-                .centered()
-                .focused(),
+                &crate::intent::OpenRequest::new(LIST, tasty_model::popup_kind::PopupScope::Window)
+                    .centered()
+                    .focused(),
                 true,
             )
             .expect("test popup opens");

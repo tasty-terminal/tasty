@@ -1,5 +1,5 @@
 use crate::core::host_event::PendingHostEvent;
-use crate::model::{BinaryTree, Pane, SplitDirection, Workspace};
+use tasty_model::{BinaryTree, Pane, SplitDirection, Workspace};
 
 const WORKSPACE: u32 = 9_000;
 const PANE: u32 = 9_001;

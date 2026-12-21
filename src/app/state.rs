@@ -107,6 +107,6 @@ pub(crate) struct BootProgress {
     pub(crate) boot_t0: std::time::Instant,
     pub(crate) db_init_error: Option<crate::db::DbInitError>,
     pub(crate) invalid_theme_name: Option<String>,
-    pub(crate) restored_idx: Option<crate::model::RestoredPresentation>,
+    pub(crate) restored_idx: Option<tasty_model::RestoredPresentation>,
     pub(crate) journal_plugins_waited: bool,
 }

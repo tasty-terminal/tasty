@@ -273,11 +273,11 @@ fn all_hole_edges(
     );
     assert_eq!(shown, [id]);
     let rect = state.popup_paint.plugin.boxes[0].rect;
-    let page = crate::model::PhysicalRect {
-        x: crate::model::PhysicalPx(-100.0),
-        y: crate::model::PhysicalPx(-100.0),
-        width: crate::model::PhysicalPx(4000.0),
-        height: crate::model::PhysicalPx(4000.0),
+    let page = tasty_model::PhysicalRect {
+        x: tasty_model::PhysicalPx(-100.0),
+        y: tasty_model::PhysicalPx(-100.0),
+        width: tasty_model::PhysicalPx(4000.0),
+        height: tasty_model::PhysicalPx(4000.0),
     };
     let cards = webview_notice_cards(&state, ppp);
     let holes = crate::state::pointer::webview_edges::notice_clip_holes(page, &cards);
@@ -305,7 +305,7 @@ fn hole_edges(
 
 /// 논리 좌표 `v`를 그리는 물리 픽셀 경계.
 fn painted_px(v: f32, ppp: f32) -> f32 {
-    crate::model::LogicalPx(v).to_physical(ppp).0.round()
+    tasty_model::LogicalPx(v).to_physical(ppp).0.round()
 }
 
 /// Given 페이지 위의 `keyboard: none` 팝업, When 배율이 정수이거나 아닐 때 구멍을 내면, Then 구멍은 픽셀에 맞춘 상자와 그
@@ -315,7 +315,7 @@ fn the_hole_keeps_the_border_drawn_outside_the_popup_box() {
     let scope = Rect::from_min_size(Pos2::new(100.3, 100.5), Vec2::new(700.0, 500.0));
     for ppp in [1.0_f32, 1.1, 1.2, 1.25, 1.5, 1.75, 2.0] {
         let (edges, rect, state) = hole_edges(Vec2::new(200.0, 100.0), 1280.0, Some(scope), ppp);
-        let border = crate::model::LogicalPx(1.0).to_physical(ppp).0;
+        let border = tasty_model::LogicalPx(1.0).to_physical(ppp).0;
         let expected = [
             (painted_px(rect.min.x, ppp) - border).floor(),
             (painted_px(rect.min.y, ppp) - border).floor(),
@@ -341,7 +341,7 @@ fn the_hole_of_a_popup_at_the_scope_edge_stays_inside_the_scope() {
     ] {
         let (edges, rect, _state) = hole_edges(Vec2::new(window, 100.0), window, None, ppp);
         assert_eq!((rect.min.x, rect.max.x), (0.0, window));
-        let border = crate::model::LogicalPx(1.0).to_physical(ppp).0;
+        let border = tasty_model::LogicalPx(1.0).to_physical(ppp).0;
         let expected = [
             0.0,
             (painted_px(rect.min.y, ppp) - border).floor(),

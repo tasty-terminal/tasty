@@ -38,7 +38,7 @@ impl EngineRef<'_> {
                 continue;
             }
             let (source, generation) = surface.html_source_info();
-            *descriptor = serde_json::json!({"remote_id":id,"role":super::mirror_role::VIEWER,"kind":surface.kind_static,"plugin_id":surface.plugin_id,"display_name":crate::model::Surface::display_name(surface),"source":source,"source_generation":generation});
+            *descriptor = serde_json::json!({"remote_id":id,"role":super::mirror_role::VIEWER,"kind":surface.kind_static,"plugin_id":surface.plugin_id,"display_name":tasty_model::Surface::display_name(surface),"source":source,"source_generation":generation});
         }
     }
 }

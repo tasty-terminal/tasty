@@ -750,7 +750,7 @@ fn plugin_popup_shortcut_uses_its_own_surface_when_another_tab_is_selected() {
 fn a_mirror_leaf_uses_its_registered_plugin_even_when_another_leaf_has_the_same_id() {
     let (mut state, mut session) = scene(B);
     let mut mirror =
-        crate::model::Workspace::new_with_terminal_marker(512, "mirror".into(), 512, 512, B);
+        tasty_model::Workspace::new_with_terminal_marker(512, "mirror".into(), 512, 512, B);
     mirror.mirror = true;
     let tab = &mut mirror.pane_layout_mut().find_pane_mut(512).unwrap().tabs[0];
     tab.layout_mut()

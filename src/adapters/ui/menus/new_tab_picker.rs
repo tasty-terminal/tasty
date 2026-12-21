@@ -83,7 +83,7 @@ pub(crate) fn open(
         },
         file_picker::FilePickerOpenedBy::ContextMenu,
         // 고른 파일로 이 pane 에 새 탭을 만든다.
-        crate::model::popup_kind::PopupScope::Pane(pane_id),
+        tasty_model::popup_kind::PopupScope::Pane(pane_id),
     )
     .is_err()
     {

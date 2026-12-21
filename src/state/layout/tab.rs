@@ -197,7 +197,7 @@ impl RequestContext {
     pub(crate) fn select_committed_tab(
         &mut self,
         engine: &CoreState,
-        pane: &crate::model::Pane,
+        pane: &tasty_model::Pane,
         index: usize,
     ) -> TabSwitch {
         #[cfg(feature = "gui")]

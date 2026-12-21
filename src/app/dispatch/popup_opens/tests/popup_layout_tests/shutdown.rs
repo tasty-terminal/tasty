@@ -77,7 +77,7 @@ fn halt_journal(app: &mut App, engine: EngineId) {
         binding,
         &app.engines.read(engine).unwrap(),
         None,
-        &crate::model::StructurePresentationSnapshot::default(),
+        &tasty_model::StructurePresentationSnapshot::default(),
     );
     app.journal.queue_view(view);
     let now = Instant::now();

@@ -355,7 +355,7 @@ fn a_late_release_after_the_pointer_ended_is_not_a_click() {
 #[test]
 fn ending_the_pointer_keeps_a_popup_from_resizing_in_a_waiting_segment() {
     use crate::adapters::ui::popup::{defs, kinds::remote_tool::REMOTE_TOOL_POPUP_ID};
-    use crate::model::{PhysicalPx, PhysicalRect, popup_kind::PopupScope};
+    use tasty_model::{PhysicalPx, PhysicalRect, popup_kind::PopupScope};
     crate::i18n::init("en");
     let size = egui::vec2(1600.0, 900.0);
     let term = PhysicalRect {
@@ -440,7 +440,7 @@ fn keyed_passes(waiting: Waiting, end: bool) -> Vec<Vec<String>> {
     use crate::adapters::ui::popup::{
         defs, key_input::body_keys, kinds::remote_tool::REMOTE_TOOL_POPUP_ID,
     };
-    use crate::model::{PhysicalPx, PhysicalRect, popup_kind::PopupScope};
+    use tasty_model::{PhysicalPx, PhysicalRect, popup_kind::PopupScope};
     crate::i18n::init("en");
     let (mut state, mut session) = crate::state::tests::test_state();
     let engine = session.borrow_mut();

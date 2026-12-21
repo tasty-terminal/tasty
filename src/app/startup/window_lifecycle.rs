@@ -379,7 +379,7 @@ impl App {
 
     pub(in super::super) fn assemble_app_state(
         &mut self,
-        restored_idx_after_layout: Option<crate::model::RestoredPresentation>,
+        restored_idx_after_layout: Option<tasty_model::RestoredPresentation>,
     ) -> Result<crate::state::MainViewState, String> {
         let engine = self
             .engines

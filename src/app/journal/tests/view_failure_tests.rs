@@ -69,7 +69,7 @@ fn save_view(journal: &mut JournalApplication, session: &mut EngineSession, acti
         binding,
         &session.core_state,
         Some(active),
-        &crate::model::StructurePresentationSnapshot::default(),
+        &tasty_model::StructurePresentationSnapshot::default(),
     ));
     poll_until(journal, session, |journal, _| {
         !journal.has_pending_view_writes()
@@ -260,7 +260,7 @@ fn an_unreadable_legacy_sidecar_is_left_in_place() {
         binding,
         &session.core_state,
         Some(workspace),
-        &crate::model::StructurePresentationSnapshot::default(),
+        &tasty_model::StructurePresentationSnapshot::default(),
     ))
     .unwrap();
     std::fs::write(&sidecar, &original).unwrap();
@@ -325,7 +325,7 @@ fn a_rejected_sidecar_of_another_version_does_not_block_later_saves() {
         binding,
         &session.core_state,
         Some(workspace),
-        &crate::model::StructurePresentationSnapshot::default(),
+        &tasty_model::StructurePresentationSnapshot::default(),
     ))
     .unwrap();
     newer["version"] = 2.into();

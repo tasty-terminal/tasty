@@ -11,10 +11,10 @@ use super::{
     MeshButtonWindow, MeshForwardState, MeshPass, end_mesh_presses, local_point,
     pointer_moved_event, route_mesh_button,
 };
-use crate::model::{PhysicalPx, PhysicalRect};
 use crate::state::mesh_frames::{MeshFrameRegion, MeshPress, MeshSide};
 use crate::state::pointer::pointer_grabs::PointerGrabs;
 use crate::view::main::attach_mesh_input::AttachMeshForwardState;
+use tasty_model::{PhysicalPx, PhysicalRect};
 
 /// `id` leaf. 세로 `y`부터 높이 50, 너비 100(물리 px).
 pub(super) fn region(id: u32, y: f32, side: MeshSide) -> MeshFrameRegion {

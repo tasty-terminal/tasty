@@ -11,7 +11,7 @@ use crate::intent::DispatchedIntent;
 /// Compatibility query names over request values. Implemented by RequestScope.
 pub(crate) trait IpcWindow {
     fn gate_scope(&mut self) -> &mut super::request_scope::GateScope;
-    fn presentation(&self) -> &dyn crate::model::StructurePresentation;
+    fn presentation(&self) -> &dyn tasty_model::StructurePresentation;
     /// 이 창의 활성 workspace 인덱스. 대상 생략 호환 경로나 응답의 활성 표시에서 쓴다.
     /// 명시 대상이 있는 요청은 그 대상의 소속을 우선한다(docs/design/policies/focus.md).
     fn active_workspace_index(&self, engine: &CoreState) -> usize;

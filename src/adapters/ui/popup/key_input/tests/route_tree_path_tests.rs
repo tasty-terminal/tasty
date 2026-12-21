@@ -151,9 +151,9 @@ fn assert_paths_match(state: &MainViewState, core: &CoreState, context: &str) {
     }
 }
 
-fn mirror(id: u32, layout: crate::model::PaneNode) -> crate::model::Workspace {
+fn mirror(id: u32, layout: tasty_model::PaneNode) -> tasty_model::Workspace {
     let mut workspace =
-        crate::model::Workspace::from_restored(id, format!("m{id}"), String::new(), layout);
+        tasty_model::Workspace::from_restored(id, format!("m{id}"), String::new(), layout);
     workspace.mirror = true;
     workspace
 }
@@ -170,7 +170,7 @@ fn path_of_functions_match_reference_paths() {
     let (state, mut session) = scene(PANE_R);
     session.core_state.push_mirror_workspace(mirror(
         40,
-        crate::model::PaneNode::Leaf(crate::model::Pane::new_with_terminal_marker(41, 42, 43)),
+        tasty_model::PaneNode::Leaf(tasty_model::Pane::new_with_terminal_marker(41, 42, 43)),
     ));
     assert_paths_match(&state, &session.core_state, "mirror appended");
     assert!(
@@ -185,10 +185,10 @@ fn path_of_functions_match_reference_paths() {
     for (at, id) in [50, 51].into_iter().enumerate() {
         session.core_state.insert_mirror_workspace(
             at,
-            crate::model::Workspace::new_remote_row(
+            tasty_model::Workspace::new_remote_row(
                 id,
                 format!("row{id}"),
-                crate::model::RemoteBinding {
+                tasty_model::RemoteBinding {
                     profile: "p".into(),
                     remote_workspace: id,
                 },
@@ -199,15 +199,15 @@ fn path_of_functions_match_reference_paths() {
 
     // 서로 다른 pane의 탭이 같은 id T이고 surface S는 두 번째 pane에만 있다.
     let (state, mut session) = scene(PANE_L);
-    let first = crate::model::Pane::new_with_terminal_marker(61, 60, 6001);
-    let second = crate::model::Pane::new_with_terminal_marker(62, 60, 6000);
+    let first = tasty_model::Pane::new_with_terminal_marker(61, 60, 6001);
+    let second = tasty_model::Pane::new_with_terminal_marker(62, 60, 6000);
     session.core_state.push_mirror_workspace(mirror(
         63,
-        crate::model::PaneNode::split(
-            crate::model::SplitDirection::Vertical,
+        tasty_model::PaneNode::split(
+            tasty_model::SplitDirection::Vertical,
             0.5,
-            crate::model::PaneNode::Leaf(first),
-            crate::model::PaneNode::Leaf(second),
+            tasty_model::PaneNode::Leaf(first),
+            tasty_model::PaneNode::Leaf(second),
         ),
     ));
     assert_paths_match(&state, &session.core_state, "same tab id in two panes");
@@ -280,7 +280,7 @@ fn shared_pane_id_paths() -> Vec<String> {
         let (state, mut session) = scene(focus);
         session.core_state.push_mirror_workspace(mirror(
             70,
-            crate::model::PaneNode::Leaf(crate::model::Pane::new_with_terminal_marker(
+            tasty_model::PaneNode::Leaf(tasty_model::Pane::new_with_terminal_marker(
                 PANE_L, 71, 72,
             )),
         ));

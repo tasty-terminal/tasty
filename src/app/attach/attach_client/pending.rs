@@ -18,7 +18,7 @@ pub(crate) struct PendingMirrorInstall {
     /// 연결할 저장된 원격 행. 행 없는 수동 요청과 새 행을 만드는 팝업 연결은 None이다.
     pub row: Option<u32>,
     /// 행의 연결 대상. 처리 중에 행의 대상이 바뀌거나 행이 닫히면 이 시도를 버린다.
-    pub binding: Option<crate::model::RemoteBinding>,
+    pub binding: Option<tasty_model::RemoteBinding>,
     /// 행의 연결 토큰. 행을 닫거나 사용자가 끊으면 바뀌어 진행 중인 시도가 낡은 것이 된다.
     pub row_token: Option<std::sync::Weak<()>>,
     pub reconnect: Option<(u32, tasty_remote::connection::ConnectionEpoch)>,

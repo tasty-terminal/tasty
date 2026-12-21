@@ -248,7 +248,7 @@ mod tests {
         std::fs::create_dir(&open).unwrap();
         let _restore = tasty_test_support::DirModeRestore::of([&locked]);
         std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o555)).unwrap();
-        let panel = crate::model::ExplorerPanel::new(sid, dir.path().into());
+        let panel = tasty_model::ExplorerPanel::new(sid, dir.path().into());
         state.explorer_views.get_or_init(&panel, None);
         let mut owner = crate::app::files::local_reads::LocalReads::default();
         let mut settle = |state: &mut crate::state::MainViewState| {
@@ -291,7 +291,7 @@ mod tests {
 
         // 결과가 오기 전에 다른 폴더로 가면 입력을 열지 않는다.
         state.start_explorer_create(&engine.read(), sid, Some(open.clone()), true);
-        let moved = crate::model::ExplorerPanel::new(sid, locked.clone());
+        let moved = tasty_model::ExplorerPanel::new(sid, locked.clone());
         state.explorer_views.get_or_init(&moved, None);
         settle(&mut state);
         assert!(state.explorer_views.get(sid).unwrap().create.is_none());

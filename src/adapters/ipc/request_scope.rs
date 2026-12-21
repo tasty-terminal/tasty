@@ -2,9 +2,10 @@
 #[cfg(feature = "gui")]
 pub(crate) mod popup_activations;
 use super::window_port::{IntentOutbox, IpcWindow};
+use crate::core::CoreState;
 #[cfg(feature = "gui")]
 use crate::runtime::engine::engine_access::EngineRef;
-use crate::{core::CoreState, model::StructurePresentation};
+use tasty_model::StructurePresentation;
 /// Inputs and deferred output for a single admission attempt. This value owns no window handle.
 pub(crate) struct GateScope {
     workspace: Option<u32>,
@@ -117,7 +118,7 @@ impl RequestPresentation {
     #[cfg(feature = "gui")]
     pub(crate) fn initial(
         core: &CoreState,
-        restored: Option<&crate::model::RestoredPresentation>,
+        restored: Option<&tasty_model::RestoredPresentation>,
     ) -> Self {
         let mut navigation = crate::state::navigation::NavigationState::default();
         navigation.reconcile(&core.workspaces());

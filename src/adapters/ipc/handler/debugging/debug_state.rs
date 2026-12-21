@@ -437,9 +437,9 @@ mod tests {
             }
             let (mut state, mut engine_session) =
                 crate::state::tests::test_state_from_model(crate::state::tests::test_model(events));
-            let panel = crate::model::ExplorerPanel::from_tabs(
+            let panel = tasty_model::ExplorerPanel::from_tabs(
                 id,
-                vec![crate::model::ExplorerTab::new(std::env::temp_dir())],
+                vec![tasty_model::ExplorerTab::new(std::env::temp_dir())],
                 0,
             );
             state.explorer_views.get_or_init(&panel, None);

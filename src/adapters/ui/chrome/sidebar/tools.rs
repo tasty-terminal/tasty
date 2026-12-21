@@ -48,7 +48,7 @@ pub(crate) fn open_tools_menu(
         crate::intent::UiIntent::OpenPopup(
             crate::intent::OpenRequest::new(
                 TOOLS_MENU,
-                crate::model::popup_kind::PopupScope::Window,
+                tasty_model::popup_kind::PopupScope::Window,
             )
             .at(placed.min)
             .focused()

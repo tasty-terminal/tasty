@@ -443,9 +443,9 @@ impl StoredView {
         binding: EngineBinding,
         core: &crate::core::CoreState,
         active: Option<u32>,
-        presentation: &dyn crate::model::StructurePresentation,
+        presentation: &dyn tasty_model::StructurePresentation,
     ) -> Self {
-        let captured = crate::model::StructurePresentationSnapshot::capture(
+        let captured = tasty_model::StructurePresentationSnapshot::capture(
             core.local_workspaces(),
             core.categories(),
             presentation,

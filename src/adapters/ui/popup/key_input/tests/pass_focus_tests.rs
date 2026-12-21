@@ -126,7 +126,7 @@ fn pass_with(
                     Bodies::Address(navs) => {
                         let info = tasty_model::WebViewNavInfo::default();
                         let src = HtmlAddressSource {
-                            nav: crate::model::NavState::Done,
+                            nav: tasty_model::NavState::Done,
                             info: &info,
                             host_url: None,
                             cwd: None,

@@ -239,11 +239,11 @@ impl MainView {
             let scale_factor = self.base.gpu.scale_factor();
             let changed = {
                 let ratio = match drag.info.direction {
-                    crate::model::SplitDirection::Vertical => {
+                    tasty_model::SplitDirection::Vertical => {
                         (PhysicalPx(x) - drag.info.split_rect.x).value()
                             / drag.info.split_rect.width.value()
                     }
-                    crate::model::SplitDirection::Horizontal => {
+                    tasty_model::SplitDirection::Horizontal => {
                         (PhysicalPx(y) - drag.info.split_rect.y).value()
                             / drag.info.split_rect.height.value()
                     }

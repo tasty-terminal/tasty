@@ -1,11 +1,11 @@
 //! 플러그인 프로세스의 수명과 창에 남는 자리를 분리한다.
 //! 저널의 원래 kind와 id는 유지하고 실행 객체만 교체한다.
 use crate::app::App;
-use crate::model::{DeferredPlugin, EmptyCause, EmptyReason, EmptySurface};
 use crate::runtime::engine::engine_session::EngineSession;
 use crate::view::ui::View as _;
+use tasty_model::{DeferredPlugin, EmptyCause, EmptyReason, EmptySurface};
 
-fn replace(session: &mut EngineSession, id: u32, surface: Box<dyn crate::model::Surface>) {
+fn replace(session: &mut EngineSession, id: u32, surface: Box<dyn tasty_model::Surface>) {
     if let Err(object) = session.put_surface_object(id, surface)
         && let Some(slot) = session
             .runtime

@@ -60,12 +60,12 @@ impl CommandTarget {
     pub(crate) fn find_workspace<'a>(
         &self,
         engine: &'a CoreState,
-    ) -> Option<&'a crate::model::Workspace> {
+    ) -> Option<&'a tasty_model::Workspace> {
         engine.workspace_at(self.workspace_index(engine)?)
     }
 
     /// 대상 workspace 안의 대상 pane.
-    pub(crate) fn find_pane<'a>(&self, engine: &'a CoreState) -> Option<&'a crate::model::Pane> {
+    pub(crate) fn find_pane<'a>(&self, engine: &'a CoreState) -> Option<&'a tasty_model::Pane> {
         self.find_workspace(engine)?
             .pane_layout()
             .find_pane(self.pane?)
@@ -75,7 +75,7 @@ impl CommandTarget {
     pub(crate) fn find_tab<'a>(
         &self,
         engine: &'a CoreState,
-    ) -> Option<(&'a crate::model::Pane, usize, &'a crate::model::Tab)> {
+    ) -> Option<(&'a tasty_model::Pane, usize, &'a tasty_model::Tab)> {
         let pane = self.find_pane(engine)?;
         let id = self.tab?;
         let (index, tab) = pane.tabs.iter().enumerate().find(|(_, t)| t.id == id)?;

@@ -279,7 +279,7 @@ pub(crate) fn decode_capture_request(
 }
 
 pub fn handle_capture(
-    presentation: &dyn crate::model::StructurePresentation,
+    presentation: &dyn tasty_model::StructurePresentation,
     core: &crate::app::services::AppServices,
     engine: &EngineRef<'_>,
     id: serde_json::Value,

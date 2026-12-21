@@ -338,7 +338,7 @@ fn a_force_detached_saved_row_skips_the_toast_cleanup_path() {
     alone!("a_force_detached_saved_row_skips_the_toast_cleanup_path");
     let event_loop = event_loop();
     let mut app = saved_row_app(&event_loop, Some(SessionState::Connected));
-    let mut mirror = crate::model::Workspace::new_with_terminal_marker(
+    let mut mirror = tasty_model::Workspace::new_with_terminal_marker(
         AGENT_MIRROR,
         "agent".to_string(),
         9_101,
@@ -508,7 +508,7 @@ fn a_restored_row_stays_held_after_another_row_connects_before_the_first_poll() 
     let event_loop = event_loop();
     let mut app = saved_row_app(&event_loop, None);
     const ROW_B: u32 = 9_200;
-    let mut row_b = crate::model::Workspace::new_with_terminal_marker(
+    let mut row_b = tasty_model::Workspace::new_with_terminal_marker(
         ROW_B,
         "remote b".to_string(),
         9_201,
@@ -593,7 +593,7 @@ fn a_reconnecting_row_stops_when_its_target_is_force_detached_through_another_ro
     const ROW_B: u32 = 9_200;
     let event_loop = event_loop();
     let mut app = saved_row_app(&event_loop, Some(SessionState::Reconnecting));
-    let mut row_b = crate::model::Workspace::new_with_terminal_marker(
+    let mut row_b = tasty_model::Workspace::new_with_terminal_marker(
         ROW_B,
         "remote b".to_string(),
         9_201,
@@ -692,7 +692,7 @@ fn refusal_reason(app: &App, row: u32) -> Option<String> {
 
 /// 같은 연결 대상의 두 번째 저장 행을 행 engine 에 더한다. 세션은 없다.
 fn push_sibling_row(app: &mut App, id: u32) {
-    let mut row = crate::model::Workspace::new_with_terminal_marker(
+    let mut row = tasty_model::Workspace::new_with_terminal_marker(
         id,
         "remote b".to_string(),
         id + 1,
@@ -836,7 +836,7 @@ fn closed_and_plain_rows(
     Option<std::sync::mpsc::Receiver<tasty_remote::connection::QueuedFrame>>,
 ) {
     let mut app = saved_row_app(event_loop, None);
-    let mut plain = crate::model::Workspace::new_with_terminal_marker(
+    let mut plain = tasty_model::Workspace::new_with_terminal_marker(
         PLAIN_ROW,
         "remote plain".to_string(),
         PLAIN_ROW + 1,
@@ -844,7 +844,7 @@ fn closed_and_plain_rows(
         PLAIN_ROW + 3,
     );
     plain.mirror = true;
-    plain.remote_row = Some(crate::model::RemoteBinding {
+    plain.remote_row = Some(tasty_model::RemoteBinding {
         profile: binding().profile,
         remote_workspace: 4,
     });

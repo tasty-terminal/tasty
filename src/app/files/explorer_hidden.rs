@@ -14,7 +14,7 @@ pub(crate) fn apply(engine: &mut EngineMut<'_>, target: &SurfaceBinding, show: b
         .and_then(|surface| {
             surface
                 .as_any_mut()
-                .downcast_mut::<crate::model::ExplorerPanel>()
+                .downcast_mut::<tasty_model::ExplorerPanel>()
         })
     else {
         return;

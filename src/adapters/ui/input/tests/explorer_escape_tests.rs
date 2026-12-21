@@ -35,7 +35,7 @@ fn scene() -> Scene {
     let engine = session.borrow_mut();
     let read = engine.read();
     state.normalize_focus(&read);
-    let panel = crate::model::ExplorerPanel::new(sid, root.clone());
+    let panel = tasty_model::ExplorerPanel::new(sid, root.clone());
     state.explorer_views.get_or_init(&panel, None);
     assert_eq!(
         crate::shortcuts::focused_explorer_surface_id(&state, &read),

@@ -1,7 +1,7 @@
 //! Structural evidence for peers that do not report the created surface ID.
 use super::{Creation, Entry};
 use crate::core::CoreState;
-use crate::model::{BinaryTree, PaneNode, SplitDirection, SurfaceLayout, Workspace};
+use tasty_model::{BinaryTree, PaneNode, SplitDirection, SurfaceLayout, Workspace};
 
 pub(super) struct CreationBaseline {
     panes: Vec<u32>,

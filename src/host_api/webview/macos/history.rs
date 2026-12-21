@@ -41,7 +41,7 @@ impl PlatformWebView {
     }
 
     /// 주소 표시용 탐색 정보. 주소 선택 규칙은 `committed_document_url`이 정한다.
-    pub fn nav_info(&self) -> crate::model::WebViewNavInfo {
+    pub fn nav_info(&self) -> tasty_model::WebViewNavInfo {
         // SAFETY: main thread WKWebView 속성 읽기. URL()은 Retained 값을 반환한다.
         // 이유: 같은 객체의 읽기 전용 속성 세 개를 한 번에 읽는다.
         #[allow(clippy::multiple_unsafe_ops_per_block)]
@@ -59,8 +59,8 @@ impl PlatformWebView {
             (Some(_), Some(url)) => Some(http::logical(&url)),
             (_, live) => live,
         };
-        crate::model::WebViewNavInfo {
-            url: crate::model::committed_document_url(
+        tasty_model::WebViewNavInfo {
+            url: tasty_model::committed_document_url(
                 self.nav_state.get(),
                 live,
                 self._nav_delegate.ivars().committed_url.borrow().clone(),

@@ -442,7 +442,7 @@ pub(in super::super) fn draw_port_scanner_popup(
     ui: &mut egui::Ui,
     (scan, favorites_scan): (&mut PortScanState, &mut PortScanState),
     filter: &mut FilterState,
-    navigation: &dyn crate::model::StructurePresentation,
+    navigation: &dyn tasty_model::StructurePresentation,
     engine: &EngineRead<'_>,
     instance: super::super::PopupInstanceId,
     payload: &mut super::super::PopupPayload,
@@ -814,7 +814,7 @@ fn scope_from_flag(show_all_system: bool) -> ScanScope {
 /// CoreState reference.
 fn build_snapshot(
     engine: &EngineRead<'_>,
-    presentation: &dyn crate::model::StructurePresentation,
+    presentation: &dyn tasty_model::StructurePresentation,
     show_all_system: bool,
 ) -> ScanSnapshot {
     let mut surfaces: Vec<(u32, u32, SurfaceDisplayPath)> = Vec::new();
@@ -845,7 +845,7 @@ fn build_snapshot(
 /// 메인 조회와 즐겨찾기 조회는 각각 독립된 상태를 사용한다.
 pub fn kick_off_scan(
     slot: &mut PortScanState,
-    presentation: &dyn crate::model::StructurePresentation,
+    presentation: &dyn tasty_model::StructurePresentation,
     engine: &EngineRead<'_>,
     ctx: &egui::Context,
     show_all_system: bool,

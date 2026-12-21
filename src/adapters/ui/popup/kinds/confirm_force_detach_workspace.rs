@@ -27,7 +27,7 @@ pub(crate) fn open(state: &mut MainViewState, workspace_id: u32) {
 }
 
 /// 인스턴스가 확인하는 workspace.
-pub(crate) fn target_id(payload: &popup::PopupPayload) -> Option<crate::model::WorkspaceId> {
+pub(crate) fn target_id(payload: &popup::PopupPayload) -> Option<tasty_model::WorkspaceId> {
     match payload {
         popup::PopupPayload::ConfirmForceDetach(id) => Some(*id),
         _ => None,
@@ -103,7 +103,7 @@ pub(crate) fn target_alive(
 
 pub fn draw_confirm_force_detach_workspace(
     ui: &mut egui::Ui,
-    detach: impl FnOnce(crate::model::WorkspaceId),
+    detach: impl FnOnce(tasty_model::WorkspaceId),
     engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     cx: &mut crate::adapters::ui::popup::PopupCx<'_>,
 ) -> PopupAction {
@@ -178,7 +178,7 @@ pub fn draw_confirm_force_detach_workspace(
 pub(crate) fn apply_force_detach(
     state: &mut MainViewState,
     engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
-    workspace: crate::model::WorkspaceId,
+    workspace: tasty_model::WorkspaceId,
 ) {
     if let Some((_, lock)) = engine
         .live
@@ -217,7 +217,7 @@ mod tests {
                     body: crate::intent::Intent::Ui(crate::intent::UiIntent::ReopenPopup(
                         crate::intent::OpenRequest {
                             id: CONFIRM_FORCE_DETACH_WORKSPACE_POPUP_ID,
-                            scope: crate::model::popup_kind::PopupScope::Window,
+                            scope: tasty_model::popup_kind::PopupScope::Window,
                             placement: crate::intent::PopupPlacement::ScopeCenter,
                             focus: true,
                             ..
@@ -248,7 +248,7 @@ mod tests {
             state
                 .popups
                 .open_scope(CONFIRM_FORCE_DETACH_WORKSPACE_POPUP_ID),
-            Some(&crate::model::popup_kind::PopupScope::Window)
+            Some(&tasty_model::popup_kind::PopupScope::Window)
         );
         let targets: Vec<_> = state
             .popups

@@ -606,14 +606,14 @@ fn next_key_after_escape_on_a_non_covering_popup_goes_below() {
     let ctx = egui::Context::default();
     state.popups.open_at_focused(
         SEARCH_BAR_POPUP_ID,
-        crate::model::popup_kind::PopupScope::Window,
+        tasty_model::popup_kind::PopupScope::Window,
         egui::pos2(100.0, 100.0),
     );
-    let screen = crate::model::PhysicalRect {
-        x: crate::model::PhysicalPx(0.0),
-        y: crate::model::PhysicalPx(0.0),
-        width: crate::model::PhysicalPx(1280.0),
-        height: crate::model::PhysicalPx(720.0),
+    let screen = tasty_model::PhysicalRect {
+        x: tasty_model::PhysicalPx(0.0),
+        y: tasty_model::PhysicalPx(0.0),
+        width: tasty_model::PhysicalPx(1280.0),
+        height: tasty_model::PhysicalPx(720.0),
     };
     for _ in 0..3 {
         drop(ctx.run(
@@ -1643,11 +1643,11 @@ fn the_next_key_after_a_focus_moving_pass_is_received_at_the_node_it_left() {
         Some(KeyReceiver::Popup(palette)),
         "그리기 전의 a 는 팔레트 노드에서 시작한다"
     );
-    let screen = crate::model::PhysicalRect {
-        x: crate::model::PhysicalPx(0.0),
-        y: crate::model::PhysicalPx(0.0),
-        width: crate::model::PhysicalPx(1600.0),
-        height: crate::model::PhysicalPx(900.0),
+    let screen = tasty_model::PhysicalRect {
+        x: tasty_model::PhysicalPx(0.0),
+        y: tasty_model::PhysicalPx(0.0),
+        width: tasty_model::PhysicalPx(1600.0),
+        height: tasty_model::PhysicalPx(900.0),
     };
     loop {
         let events = input.take_pass(&mut state, &ctx);

@@ -179,7 +179,7 @@ mod tests {
             },
             &crate::core::CoreState::new_base(),
             None,
-            &crate::model::StructurePresentationSnapshot::default(),
+            &tasty_model::StructurePresentationSnapshot::default(),
         )
     }
     fn accept(owner: &mut ViewWrites, ticket: u64) {

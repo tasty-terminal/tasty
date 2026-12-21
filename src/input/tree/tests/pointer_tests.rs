@@ -4,9 +4,9 @@ use super::*;
 use crate::adapters::ui::popup::PopupScope;
 use crate::adapters::ui::popup::kinds::command_palette::COMMAND_PALETTE_POPUP_ID;
 use crate::intent::OpenRequest;
-use crate::model::{PhysicalPx, PhysicalRect};
 use crate::runtime::engine::engine_session::EngineSession;
 use crate::state::pointer::popup_pointer::PointerLayer;
+use tasty_model::{PhysicalPx, PhysicalRect};
 
 fn two_panes() -> (MainViewState, EngineSession) {
     use tasty_core::{DomainEvent as E, SurfaceSpec};
@@ -27,7 +27,7 @@ fn two_panes() -> (MainViewState, EngineSession) {
             target: 1,
             pane: 2,
             split: tasty_core::SplitSpec {
-                direction: crate::model::SplitDirection::Vertical,
+                direction: tasty_model::SplitDirection::Vertical,
                 ratio: tasty_core::Ratio::from_f32(0.5),
                 placement: tasty_core::Placement::After,
             },

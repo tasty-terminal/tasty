@@ -1,8 +1,8 @@
 mod navigation_compat;
 use super::*;
-#[cfg(feature = "gui")]
-use crate::model::SplitDirection;
 use crate::runtime::engine::engine_access::EngineMut;
+#[cfg(feature = "gui")]
+use tasty_model::SplitDirection;
 
 // 다른 상태·팝업 시험도 같은 engine/RequestContext 구성을 사용한다.
 pub(crate) fn test_state() -> (
@@ -185,7 +185,7 @@ fn state_fixture(
     let model = model.unwrap_or_else(|| test_model(events));
     if mirror {
         let mut workspace =
-            crate::model::Workspace::new_with_terminal_marker(id, "Workspace 1".into(), id, id, id);
+            tasty_model::Workspace::new_with_terminal_marker(id, "Workspace 1".into(), id, id, id);
         workspace.mirror = true;
         engine.core_state.push_mirror_workspace(workspace);
     } else {
@@ -194,7 +194,7 @@ fn state_fixture(
     for (&id, surface) in &model.surfaces {
         match surface.kind.as_str() {
             "terminal" => {
-                engine.install_surface_object(id, Box::new(crate::model::TerminalSurface { id }));
+                engine.install_surface_object(id, Box::new(tasty_model::TerminalSurface { id }));
                 engine.runtime.terminals.insert(
                     id,
                     tasty_terminal::Terminal::new_detached(80, 24),
@@ -202,7 +202,7 @@ fn state_fixture(
                 );
             }
             "empty" => {
-                engine.install_surface_object(id, Box::new(crate::model::EmptySurface::new(id)));
+                engine.install_surface_object(id, Box::new(tasty_model::EmptySurface::new(id)));
             }
             _ => {} // Kind-specific test values are installed explicitly by their fixture owner.
         }
@@ -295,10 +295,10 @@ pub(crate) fn add_mirror_test_workspace(
 ) -> u32 {
     let id = 900_001;
     let mut workspace =
-        crate::model::Workspace::new_with_terminal_marker(id, "Mirror".into(), id, id, id);
+        tasty_model::Workspace::new_with_terminal_marker(id, "Mirror".into(), id, id, id);
     workspace.mirror = true;
     engine.core.push_mirror_workspace(workspace);
-    engine.install_surface_object(id, Box::new(crate::model::TerminalSurface { id }));
+    engine.install_surface_object(id, Box::new(tasty_model::TerminalSurface { id }));
     engine
         .runtime
         .terminals
@@ -480,7 +480,7 @@ fn server_push_apply_is_not_blocked_by_the_mirror_gate() {
 fn occupancy_suppresses_completion_highlight() {
     use crate::adapters::ui::chrome::divider::regions_from_state;
     use crate::core::AttentionKind;
-    use crate::model::{PhysicalPx, PhysicalRect};
+    use tasty_model::{PhysicalPx, PhysicalRect};
 
     let (state, mut engine_session) = test_state();
     let mut engine = engine_session.borrow_mut();
@@ -523,7 +523,7 @@ fn occupancy_suppresses_completion_highlight() {
 fn needs_input_not_suppressed_by_occupancy() {
     use crate::adapters::ui::chrome::divider::regions_from_state;
     use crate::core::AttentionKind;
-    use crate::model::{PhysicalPx, PhysicalRect};
+    use tasty_model::{PhysicalPx, PhysicalRect};
 
     let (state, mut engine_session) = test_state();
     let mut engine = engine_session.borrow_mut();
@@ -605,20 +605,20 @@ pub(crate) fn explorer_fixture(
     let (state, mut session) = test_state_from_model(model);
     if mirror {
         session.core_state = crate::core::CoreState::new_base();
-        let pane = crate::model::Pane::new_with_surface(
+        let pane = tasty_model::Pane::new_with_surface(
             id,
             id,
             "Explorer".into(),
-            crate::model::SurfaceDescriptor::new(id, "explorer"),
+            tasty_model::SurfaceDescriptor::new(id, "explorer"),
         );
-        let mut workspace = crate::model::Workspace::new_with_pane(id, "Explorer".into(), pane);
+        let mut workspace = tasty_model::Workspace::new_with_pane(id, "Explorer".into(), pane);
         workspace.mirror = true;
         session.core_state.push_mirror_workspace(workspace);
     }
     let root = crate::test_support::abs_path("remote/proj");
     session.install_surface_object(
         id,
-        Box::new(crate::model::ExplorerPanel::new(id, root.clone())),
+        Box::new(tasty_model::ExplorerPanel::new(id, root.clone())),
     );
     (state, session, id, root)
 }
@@ -681,14 +681,14 @@ fn owner_kind_tab_takes_the_owner_cwd_not_the_focused_one() {
     );
     session.install_surface_object(
         focused,
-        Box::new(crate::model::ExplorerPanel::new(
+        Box::new(tasty_model::ExplorerPanel::new(
             focused,
             focused_root.clone(),
         )),
     );
     session.install_surface_object(
         owner,
-        Box::new(crate::model::ExplorerPanel::new(owner, owner_root.clone())),
+        Box::new(tasty_model::ExplorerPanel::new(owner, owner_root.clone())),
     );
     let engine = session.borrow_mut();
     assert_eq!(state.focused_surface_id(&engine.read()), Some(focused));

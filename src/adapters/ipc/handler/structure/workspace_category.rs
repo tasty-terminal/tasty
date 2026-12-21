@@ -9,7 +9,7 @@ use tasty_ipc::protocol::JsonRpcResponse;
 
 /// 카테고리 목록 조회(read). 각 카테고리의 워크스페이스 수를 동봉한다.
 pub fn handle_list(
-    presentation: &dyn crate::model::StructurePresentation,
+    presentation: &dyn tasty_model::StructurePresentation,
     engine: &crate::core::CoreState,
     id: serde_json::Value,
 ) -> JsonRpcResponse {

@@ -196,7 +196,7 @@ fn a_surface_close_that_leaves_another_tab_is_sent_without_asking() {
     const TWO_TABS: u32 = 9_400;
     let event_loop = event_loop();
     let mut app = connected_row(&event_loop);
-    let mut row = crate::model::Workspace::new_with_terminal_marker(
+    let mut row = tasty_model::Workspace::new_with_terminal_marker(
         TWO_TABS,
         "remote two tabs".to_string(),
         TWO_TABS + 1,
@@ -205,7 +205,7 @@ fn a_surface_close_that_leaves_another_tab_is_sent_without_asking() {
     );
     row.mirror = true;
     row.remote_row = Some(crate::app::attach::auto_attach::test_rig::binding());
-    let extra = crate::model::Pane::new_with_terminal_marker(1, TWO_TABS + 12, TWO_TABS + 13);
+    let extra = tasty_model::Pane::new_with_terminal_marker(1, TWO_TABS + 12, TWO_TABS + 13);
     let tab = extra.tabs.into_iter().next().expect("one tab");
     row.pane_layout_mut()
         .find_pane_mut(TWO_TABS + 1)

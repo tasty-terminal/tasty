@@ -7,9 +7,9 @@ use tasty_type_geometry::length::PhysicalPx;
 use tasty_utils::local_path::LocalPathExt as _;
 
 use crate::adapters::ui::surface::explorer::view::LoadState;
-use crate::model::{ExplorerPanel, ExplorerTab, PhysicalRect};
 use crate::runtime::engine::engine_session::EngineSession;
 use crate::state::{PendingNativeMenu, RequestContext};
+use tasty_model::{ExplorerPanel, ExplorerTab, PhysicalRect};
 
 const W: f32 = 800.0;
 const H: f32 = 600.0;

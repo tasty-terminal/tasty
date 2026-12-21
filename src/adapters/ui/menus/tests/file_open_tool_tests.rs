@@ -272,6 +272,6 @@ fn the_tools_menu_picker_opens_in_the_window() {
         state
             .popups
             .open_scope(crate::adapters::ui::popup::kinds::file_picker::FILE_PICKER_POPUP_ID),
-        Some(&crate::model::popup_kind::PopupScope::Window)
+        Some(&tasty_model::popup_kind::PopupScope::Window)
     );
 }

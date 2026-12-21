@@ -254,13 +254,13 @@ mod tests {
         ));
 
         // 원격 트리를 다시 받으면 projection 토큰만 새로 만든다. surface 는 그대로다.
-        let pane = crate::model::Pane::new_with_surface(
+        let pane = tasty_model::Pane::new_with_surface(
             sid,
             sid,
             "Explorer".into(),
-            crate::model::SurfaceDescriptor::new(sid, "explorer"),
+            tasty_model::SurfaceDescriptor::new(sid, "explorer"),
         );
-        let mut workspace = crate::model::Workspace::new_with_pane(sid, "Explorer".into(), pane);
+        let mut workspace = tasty_model::Workspace::new_with_pane(sid, "Explorer".into(), pane);
         workspace.mirror = true;
         assert!(
             session

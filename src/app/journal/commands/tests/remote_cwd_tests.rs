@@ -37,7 +37,7 @@ fn fixture() -> Fixture {
             target: 10,
             pane: 20,
             split: tasty_core::SplitSpec {
-                direction: crate::model::SplitDirection::Vertical,
+                direction: tasty_model::SplitDirection::Vertical,
                 ratio: tasty_core::Ratio::from_f32(0.5),
                 placement: tasty_core::Placement::After,
             },
@@ -83,7 +83,7 @@ fn fixture() -> Fixture {
         } else {
             session.install_surface_object(
                 id,
-                Box::new(crate::model::ExplorerPanel::new(id, root.clone())),
+                Box::new(tasty_model::ExplorerPanel::new(id, root.clone())),
             );
         }
         roots.insert(id, root);
@@ -500,7 +500,7 @@ fn window_engine(
     std::fs::create_dir(&cwd).expect("terminal cwd");
     session.install_surface_object(
         explorer,
-        Box::new(crate::model::ExplorerPanel::new(explorer, root)),
+        Box::new(tasty_model::ExplorerPanel::new(explorer, root)),
     );
     let mut shell = tasty_terminal::Terminal::new_detached(20, 3);
     shell.set_cached_cwd(cwd);

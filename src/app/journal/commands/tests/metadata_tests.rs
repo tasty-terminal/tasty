@@ -1,8 +1,8 @@
 use super::*;
 
-fn mirror(id: u32, name: &str) -> crate::model::Workspace {
+fn mirror(id: u32, name: &str) -> tasty_model::Workspace {
     let mut workspace =
-        crate::model::Workspace::new_with_terminal_marker(id, name.into(), id + 1, id + 2, id + 3);
+        tasty_model::Workspace::new_with_terminal_marker(id, name.into(), id + 1, id + 2, id + 3);
     workspace.mirror = true;
     workspace
 }
@@ -305,9 +305,9 @@ fn direct_rename_commits_before_notification_and_clear_uses_current_selected_tit
     );
 }
 
-fn saved_row(id: u32, name: &str) -> crate::model::Workspace {
+fn saved_row(id: u32, name: &str) -> tasty_model::Workspace {
     let mut workspace = mirror(id, name);
-    workspace.remote_row = Some(crate::model::RemoteBinding {
+    workspace.remote_row = Some(tasty_model::RemoteBinding {
         profile: "mac".into(),
         remote_workspace: 4,
     });

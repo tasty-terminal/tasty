@@ -126,7 +126,7 @@ impl Creation {
             return Ok(());
         }
         let old_retired = installation.withdraw_unpublished(&mut session.borrow_mut(), plugins);
-        let mut surfaces: Vec<Box<dyn crate::model::Surface>> = candidate
+        let mut surfaces: Vec<Box<dyn tasty_model::Surface>> = candidate
             .map(|candidate| candidate.leaf.surface)
             .into_iter()
             .collect();
@@ -227,7 +227,7 @@ fn mark_unavailable(
     session: &mut EngineSession,
     surface: u32,
     reason: &str,
-) -> Option<Box<dyn crate::model::Surface>> {
+) -> Option<Box<dyn tasty_model::Surface>> {
     let descriptor = session.core_state.find_surface_by_id(surface)?;
     let placeholder = crate::runtime::surfaces::surface_restorer::JournalPlaceholder {
         id: surface,

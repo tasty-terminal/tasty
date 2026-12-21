@@ -25,10 +25,10 @@ use crate::adapters::ui::popup::{PopupId, PopupInstanceId, PopupScope};
 use crate::adapters::ui::{LayoutContext, ToastScope};
 use crate::gfx::gpu::text_selection::HeldPastes;
 use crate::intent::OpenRequest;
-use crate::model::{LogicalPx, PhysicalPx, PhysicalRect};
 use crate::plugin_bridge::popup_render::cover_floor_tests::{host_area, host_block};
 use crate::state::RequestContext;
 use crate::state::focusing::focus_node::FocusNode;
+use tasty_model::{LogicalPx, PhysicalPx, PhysicalRect};
 use tasty_ui_widgets::TooltipPlacement;
 
 /// 툴팁 지연(`tooltip-delay`)을 넘기는 패스 수. egui 는 시각을 주지 않은 패스마다 1/60초씩 나아간다.

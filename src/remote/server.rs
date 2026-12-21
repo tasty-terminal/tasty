@@ -17,9 +17,9 @@ use crate::runtime::engine::engine_access::EngineRef;
 use std::collections::HashMap;
 
 use crate::core::attach::{AttachClientId, AttachError};
-use crate::model::{AttachSurfaceClass, SurfaceId, WorkspaceId};
 use tasty_ipc::stream::{StreamControl, StreamFrame, StreamTag};
 use tasty_ipc::stream_hub::{PushResult, StreamHub};
+use tasty_model::{AttachSurfaceClass, SurfaceId, WorkspaceId};
 
 #[cfg(feature = "gui")]
 pub(crate) use attach_resize::answer_resize_on_engines;
@@ -35,9 +35,9 @@ pub(crate) use content_queries::{
 impl EngineMut<'_> {
     pub(crate) fn refresh_attach_presentation(
         &mut self,
-        presentation: &dyn crate::model::StructurePresentation,
+        presentation: &dyn tasty_model::StructurePresentation,
     ) {
-        self.remote.presentation = crate::model::StructurePresentationSnapshot::capture(
+        self.remote.presentation = tasty_model::StructurePresentationSnapshot::capture(
             self.workspaces(),
             self.categories(),
             presentation,
@@ -759,9 +759,9 @@ pub(crate) fn content_mirror_candidates<'a>(
 #[cfg(test)]
 mod content_mirror_candidate_tests {
     use super::content_mirror_candidates;
-    use crate::model::AttachSurfaceClass;
     use crate::runtime::surfaces::surface_registry::SurfaceKindRegistry;
     use std::path::PathBuf;
+    use tasty_model::AttachSurfaceClass;
 
     /// (plugin, kind, 선언) 목록을 remote kind로 등록한 등록부.
     fn registry(kinds: &[(&str, &str, serde_json::Value)]) -> SurfaceKindRegistry {
@@ -862,9 +862,9 @@ mod content_mirror_candidate_tests {
 #[cfg(test)]
 mod mesh_mirror_candidate_tests {
     use super::mesh_mirror_candidates;
-    use crate::model::AttachSurfaceClass;
     use crate::runtime::surfaces::surface_registry::SurfaceKindRegistry;
     use crate::runtime::surfaces::surface_registry::egui_mesh::register_egui_mesh_kind;
+    use tasty_model::AttachSurfaceClass;
     use tasty_plugin_manifest::{HOST_API_VERSION, SurfaceKindDecl};
 
     fn decl(kind: &str) -> SurfaceKindDecl {
@@ -944,16 +944,16 @@ mod mesh_descriptor_display_name_tests {
                 tasty_plugin_manifest::HOST_API_VERSION,
             )
         );
-        let surface: Box<dyn crate::model::Surface> = Box::new(EguiMeshSurface::new(
+        let surface: Box<dyn tasty_model::Surface> = Box::new(EguiMeshSurface::new(
             100,
             kind,
             plugin_id.to_string(),
             display_name.to_string(),
             Some("/docs/README.md".to_string()),
         ));
-        let descriptor = crate::model::SurfaceDescriptor::new(100, kind);
-        let pane = crate::model::Pane::new_with_surface(1, 1, display_name.to_string(), descriptor);
-        let mut ws = crate::model::Workspace::new_with_pane(1, "ws".to_string(), pane);
+        let descriptor = tasty_model::SurfaceDescriptor::new(100, kind);
+        let pane = tasty_model::Pane::new_with_surface(1, 1, display_name.to_string(), descriptor);
+        let mut ws = tasty_model::Workspace::new_with_pane(1, "ws".to_string(), pane);
         ws.mirror = true;
         engine.push_mirror_workspace(ws);
         engine.install_surface_object(100, surface);

@@ -124,7 +124,7 @@ pub(crate) fn ask(
     let intent = crate::intent::UiIntent::ReopenPopup(
         crate::intent::OpenRequest::new(
             DOWNLOAD_RUN_POPUP_ID,
-            crate::model::popup_kind::PopupScope::Surface(surface),
+            tasty_model::popup_kind::PopupScope::Surface(surface),
         )
         .centered()
         .focused(),
@@ -158,7 +158,7 @@ pub(crate) fn queue_large_confirm(state: &mut MainViewState, id: u64, name: Stri
             crate::intent::UiIntent::OpenPopup(
                 crate::intent::OpenRequest::new(
                     DOWNLOAD_RUN_LARGE_POPUP_ID,
-                    crate::model::popup_kind::PopupScope::Surface(surface),
+                    tasty_model::popup_kind::PopupScope::Surface(surface),
                 )
                 .centered()
                 .focused(),
@@ -222,7 +222,7 @@ pub(crate) fn open_progress_for_receiving(state: &mut MainViewState) -> bool {
     state.popups.open_request(
         &crate::intent::OpenRequest::new(
             DOWNLOAD_RUN_PROGRESS_POPUP_ID,
-            crate::model::popup_kind::PopupScope::Surface(surface),
+            tasty_model::popup_kind::PopupScope::Surface(surface),
         )
         .centered(),
         true,
@@ -264,7 +264,7 @@ pub(crate) fn report_failure(
     crate::adapters::ui::popup::kinds::transfer::push_error(
         state,
         TransferError {
-            scope: crate::model::popup_kind::PopupScope::Surface(surface),
+            scope: tasty_model::popup_kind::PopupScope::Surface(surface),
             name,
             reason: t(key).to_string(),
             retry: None,
@@ -403,7 +403,7 @@ pub fn on_close_download_run_large(
         state.popups.open_request(
             &crate::intent::OpenRequest::new(
                 DOWNLOAD_RUN_LARGE_POPUP_ID,
-                crate::model::popup_kind::PopupScope::Surface(next.surface),
+                tasty_model::popup_kind::PopupScope::Surface(next.surface),
             )
             .centered()
             .focused(),

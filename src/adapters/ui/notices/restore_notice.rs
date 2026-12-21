@@ -5,8 +5,8 @@
 //! 포커스의 Esc는 같은 응답이며, 그 안내를 닫고 그 id를 App이 확인 응답으로 가져가게 남긴다.
 
 use crate::adapters::ui::popup::{PopupAction, PopupCx, PopupId, PopupPayload, PopupScope};
-use crate::model::{LogicalPx, LogicalRect, PhysicalRect};
 use crate::state::MainViewState;
+use tasty_model::{LogicalPx, LogicalRect, PhysicalRect};
 
 /// 복원 안내 팝업 선언 id. 안내마다 창 범위 인스턴스 하나다.
 pub const RESTORE_NOTICE_POPUP_ID: PopupId = "restore_notice";
@@ -287,7 +287,7 @@ fn logical_rect(rect: egui::Rect) -> LogicalRect {
 /// 위쪽에 붙은 팝업(열린 검색 막대 등)의 사각형이다. 열은 그 아래에서 시작한다.
 pub(crate) fn notice_column(
     terminal_rect: PhysicalRect,
-    tab_bar_height: crate::model::PhysicalPx,
+    tab_bar_height: tasty_model::PhysicalPx,
     scale: f32,
     obstacles: &[egui::Rect],
 ) -> crate::adapters::ui::popup::NoticeColumn {

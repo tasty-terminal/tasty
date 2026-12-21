@@ -3,7 +3,7 @@
 //! 분할선·리사이즈로 보는 픽셀만 input shape으로 뺀다. macOS는 같은 픽셀을 `hitTest:`에서 뺀다.
 //! Windows는 아직 입력 영역을 빼지 못한다. Linux 밖에서는 pane 외곽 변에 여백도 둔다.
 
-use crate::model::{PhysicalPx, PhysicalRect};
+use tasty_model::{PhysicalPx, PhysicalRect};
 
 /// native WebView가 leaf 안에서 비워 두는 변별 여백(물리 px). 왼쪽·오른쪽·아래 순서다.
 /// Linux는 입력 영역을 input shape으로 빼므로 여백이 없다.
@@ -342,7 +342,7 @@ mod tests {
     /// 세로 3단(가로 분할선 둘)과 세로 분할을 배율 1·2 에서 픽셀마다 대조한다.
     #[test]
     fn the_bands_hold_exactly_the_pixels_the_divider_hit_test_hits() {
-        use crate::model::{Pane, PaneNode, SplitDirection};
+        use tasty_model::{Pane, PaneNode, SplitDirection};
         let leaf = |id| {
             Box::new(PaneNode::Leaf(Pane::new_with_terminal_marker(
                 id,

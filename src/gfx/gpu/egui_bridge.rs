@@ -1,11 +1,11 @@
 use winit::window::Window;
 
 use crate::adapters::ui;
-use crate::model::{PhysicalPx, PhysicalRect};
 use crate::runtime::engine::engine_read::EngineRead;
 use crate::settings::EffectiveFont;
 use crate::state::MainViewState;
 use tasty_font::FontRequest;
+use tasty_model::{PhysicalPx, PhysicalRect};
 
 use super::GpuState;
 
@@ -684,7 +684,7 @@ mod tests {
         ctx: &egui::Context,
         state: &mut crate::state::MainViewState,
         read: &crate::runtime::engine::engine_read::EngineRead<'_>,
-        terminal: crate::model::PhysicalRect,
+        terminal: tasty_model::PhysicalRect,
         visible: bool,
     ) -> Vec<egui::LayerId> {
         let screen = egui::vec2(1280.0, 800.0);
@@ -719,7 +719,7 @@ mod tests {
         let engine = session.borrow_mut();
         let read = engine.read();
         let top = crate::theme::theme().titlebar_height.value();
-        let terminal = crate::model::PhysicalRect {
+        let terminal = tasty_model::PhysicalRect {
             x: PhysicalPx(0.0),
             y: PhysicalPx(top),
             width: PhysicalPx(1280.0),

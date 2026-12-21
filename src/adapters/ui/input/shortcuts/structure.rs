@@ -7,12 +7,12 @@
 //! surface(또는 그 pane)를 명시해 실행하고, 생성이 실패하면 버린다.
 
 use crate::intent::{Intent, StructureTarget};
-use crate::model::SplitDirection;
 use crate::runtime::engine::engine_read::EngineRead;
 use crate::state::MainViewState;
 use crate::state::attach_pending::Creation;
 use crate::state::attach_pending::deferred::{DeferredCommand, HeldStructure};
 use crate::state::focusing::command_target::CommandTarget;
+use tasty_model::SplitDirection;
 
 /// 명령이 다루는 단위.
 #[derive(Clone, Copy)]

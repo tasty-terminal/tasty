@@ -57,7 +57,7 @@ pub(super) fn resyncing_agent_mirror(
         );
     }
     let (state, mut engine) = crate::state::tests::test_state();
-    let mut mirror = crate::model::Workspace::new_with_terminal_marker(
+    let mut mirror = tasty_model::Workspace::new_with_terminal_marker(
         AGENT_WS,
         "agent".to_string(),
         9_501,

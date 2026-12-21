@@ -2,9 +2,9 @@
 use super::*;
 use crate::app::journal::stall_budget::StallBudget;
 use crate::ipc::protocol::JsonRpcResponse;
-use crate::model::StructurePresentationSnapshot;
 use serde_json::json;
 use std::sync::mpsc;
+use tasty_model::StructurePresentationSnapshot;
 
 pub(in crate::app::journal) fn bootstrapped() -> (
     JournalApplication,

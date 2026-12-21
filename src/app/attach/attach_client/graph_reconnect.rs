@@ -1,10 +1,10 @@
 //! Reopen the remote workspace selected as a graph base without taking another client's grant.
 use crate::{
     app::App,
-    model::RemoteBinding,
     request_runs::{RunGuard, RunState},
     runtime::engine::engine_session::EngineId,
 };
+use tasty_model::RemoteBinding;
 
 #[derive(Debug, Clone)]
 pub(crate) struct GraphReconnect {

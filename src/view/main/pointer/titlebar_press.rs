@@ -3,8 +3,8 @@
 //! 처리된다. 규칙은 `docs/architecture/input-layer.md` 의 '타이틀바 좌클릭 press' 단락에 있다.
 
 use super::super::MainView;
-use crate::model::{PhysicalPx, PhysicalRect};
 use crate::state::pointer::popup_pointer::PointerLayer;
+use tasty_model::{PhysicalPx, PhysicalRect};
 use winit::dpi::{PhysicalPosition, PhysicalSize};
 use winit::event::{ElementState, MouseButton};
 
@@ -75,8 +75,8 @@ fn press_on_titlebar(
 #[cfg(test)]
 mod titlebar_press_tests {
     use super::{press_on_titlebar, titlebar_rect_after_rescale};
-    use crate::model::{PhysicalPx, PhysicalRect};
     use std::cell::Cell;
+    use tasty_model::{PhysicalPx, PhysicalRect};
     use winit::dpi::{PhysicalPosition, PhysicalSize};
     use winit::event::ElementState::{Pressed, Released};
     use winit::event::MouseButton;

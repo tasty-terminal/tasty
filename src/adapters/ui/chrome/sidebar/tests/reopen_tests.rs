@@ -520,7 +520,7 @@ fn the_right_tab_covers_the_end_slot_of_an_overflowing_strip_and_takes_its_press
     use crate::adapters::ui::chrome::tab_bar::{
         PaneTabBarView, PaneTabBarsProps, TabBarAction, draw_pane_tab_bars_view,
     };
-    use crate::model::{PhysicalPx, PhysicalRect};
+    use tasty_model::{PhysicalPx, PhysicalRect};
     let (mut state, _session) = test_state();
     let ctx = egui::Context::default();
     let th = crate::theme::theme();
@@ -774,7 +774,7 @@ fn the_top_bar_tab_covers_only_the_empty_end_slot_of_the_strip() {
     use crate::adapters::ui::chrome::tab_bar::{
         PaneTabBarView, PaneTabBarsProps, TabBarAction, draw_pane_tab_bars_view,
     };
-    use crate::model::{PhysicalPx, PhysicalRect};
+    use tasty_model::{PhysicalPx, PhysicalRect};
     let th = crate::theme::theme();
     let kb = crate::settings::KeybindingSettings::default();
     let top = th.titlebar_height.value();

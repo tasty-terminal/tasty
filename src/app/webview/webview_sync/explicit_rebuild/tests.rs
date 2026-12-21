@@ -2,9 +2,9 @@
 //! `discard_rebuild_request`)를 부르고, 그 뒤의 로드(`create_missing_webviews` 의 첫 문서 또는
 //! `resync_webview_urls`)는 지금 요청을 loaded 기록에 옮기는 것으로 따라 한다.
 use super::{discard_rebuild_request, pick_rebuild_targets};
-use crate::model::Surface;
 use crate::plugin_bridge::remote_surface::RemoteSurface;
 use std::collections::HashMap;
+use tasty_model::Surface;
 
 const A: &str = "<!doctype html><p>a</p>";
 const B: &str = "<!doctype html><p>b</p>";

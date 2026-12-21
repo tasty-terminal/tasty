@@ -167,15 +167,15 @@ impl ForwardedKeyConsumer for Window {
         };
         let read = engine.read();
         let cells = crate::adapters::ui::input::shortcuts::CellGeometry {
-            w: crate::model::PhysicalPx(8.0),
-            h: crate::model::PhysicalPx(16.0),
+            w: tasty_model::PhysicalPx(8.0),
+            h: tasty_model::PhysicalPx(16.0),
             scale_factor: 1.0,
         };
-        let rect = crate::model::PhysicalRect {
-            x: crate::model::PhysicalPx(0.0),
-            y: crate::model::PhysicalPx(0.0),
-            width: crate::model::PhysicalPx(1280.0),
-            height: crate::model::PhysicalPx(800.0),
+        let rect = tasty_model::PhysicalRect {
+            x: tasty_model::PhysicalPx(0.0),
+            y: tasty_model::PhysicalPx(0.0),
+            width: tasty_model::PhysicalPx(1280.0),
+            height: tasty_model::PhysicalPx(800.0),
         };
         for candidate in ev.commands.ordered() {
             match candidate {
@@ -612,10 +612,7 @@ fn clipboard_combo_window(w: &mut Window) {
     }
     w.state
         .popups
-        .open_centered_focused(
-            "notifications",
-            crate::model::popup_kind::PopupScope::Window,
-        )
+        .open_centered_focused("notifications", tasty_model::popup_kind::PopupScope::Window)
         .expect("알림 목록이 열린다");
     assert!(matches!(w.focus_node(), FocusNode::Popup(_)));
 }

@@ -1,7 +1,7 @@
 //! Disposable View ratios. The committed tree and all resource owners remain borrowed.
 use crate::core::CoreState;
-use crate::model::{BinaryTree, DividerInfo, PhysicalRect, SplitDirection};
 use std::sync::Weak;
+use tasty_model::{BinaryTree, DividerInfo, PhysicalRect, SplitDirection};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum LayoutTarget {
@@ -181,8 +181,8 @@ impl LayoutPreviews {
             return false;
         };
         preview.commit.ratio = ratio.clamp(
-            crate::model::DIVIDER_RATIO_MIN,
-            crate::model::DIVIDER_RATIO_MAX,
+            tasty_model::DIVIDER_RATIO_MIN,
+            tasty_model::DIVIDER_RATIO_MAX,
         );
         true
     }
@@ -245,7 +245,7 @@ impl LayoutPreviews {
 pub(crate) fn divider_rect(
     info: DividerInfo,
     ratio: f32,
-    gap: crate::model::PhysicalPx,
+    gap: tasty_model::PhysicalPx,
 ) -> PhysicalRect {
     let (first, _) = info.split_rect.split_with_gap(info.direction, ratio, gap);
     match info.direction {
@@ -267,10 +267,10 @@ pub(crate) fn divider_rect(
 pub(crate) fn surface_regions<'a>(
     previews: Option<&LayoutPreviews>,
     core: &CoreState,
-    tab: &'a crate::model::Tab,
+    tab: &'a tasty_model::Tab,
     rect: PhysicalRect,
     scale: f32,
-) -> Vec<crate::model::SurfaceRegion<'a>> {
+) -> Vec<tasty_model::SurfaceRegion<'a>> {
     let target = LayoutTarget::Tab(tab.id);
     if let Some(previews) = previews.filter(|previews| previews.has(core, target)) {
         previews
@@ -280,7 +280,7 @@ pub(crate) fn surface_regions<'a>(
             .filter_map(|(id, rect)| {
                 tab.layout()
                     .find_surface(id)
-                    .map(|surface| crate::model::SurfaceRegion { id, rect, surface })
+                    .map(|surface| tasty_model::SurfaceRegion { id, rect, surface })
             })
             .collect()
     } else {
@@ -338,7 +338,7 @@ impl crate::state::MainViewState {
     pub(crate) fn pane_rects(
         &self,
         core: &CoreState,
-        workspace: &crate::model::Workspace,
+        workspace: &tasty_model::Workspace,
         rect: PhysicalRect,
         scale: f32,
     ) -> Vec<(u32, PhysicalRect)> {
@@ -355,7 +355,7 @@ impl crate::state::MainViewState {
     pub(crate) fn committed_pane_rects(
         &self,
         core: &CoreState,
-        workspace: &crate::model::Workspace,
+        workspace: &tasty_model::Workspace,
         rect: PhysicalRect,
         scale: f32,
     ) -> Vec<(u32, PhysicalRect)> {
@@ -377,7 +377,7 @@ impl crate::state::MainViewState {
     pub(crate) fn attach_tab_preview_hides(
         &self,
         core: &CoreState,
-        tab: &crate::model::Tab,
+        tab: &tasty_model::Tab,
     ) -> bool {
         self.attach_pending
             .selected(core, &self.navigation)
@@ -395,10 +395,10 @@ impl crate::state::MainViewState {
     pub(crate) fn tab_surface_regions<'a>(
         &self,
         core: &CoreState,
-        tab: &'a crate::model::Tab,
+        tab: &'a tasty_model::Tab,
         rect: PhysicalRect,
         scale: f32,
-    ) -> Vec<crate::model::SurfaceRegion<'a>> {
+    ) -> Vec<tasty_model::SurfaceRegion<'a>> {
         if self.attach_tab_preview_hides(core, tab) {
             return Vec::new();
         }
@@ -409,10 +409,10 @@ impl crate::state::MainViewState {
     pub(crate) fn tab_layout_regions<'a>(
         &self,
         core: &CoreState,
-        tab: &'a crate::model::Tab,
+        tab: &'a tasty_model::Tab,
         rect: PhysicalRect,
         scale: f32,
-    ) -> Vec<crate::model::SurfaceRegion<'a>> {
+    ) -> Vec<tasty_model::SurfaceRegion<'a>> {
         let mut regions = if let Some(g) =
             self.closing_geometry(core, LayoutTarget::Tab(tab.id), tab.layout(), rect, scale)
         {
@@ -421,7 +421,7 @@ impl crate::state::MainViewState {
                 .filter_map(|(id, rect)| {
                     tab.layout()
                         .find_surface(id)
-                        .map(|surface| crate::model::SurfaceRegion { id, rect, surface })
+                        .map(|surface| tasty_model::SurfaceRegion { id, rect, surface })
                 })
                 .collect()
         } else {
@@ -449,7 +449,7 @@ impl crate::state::MainViewState {
     pub(crate) fn keyed_tab_regions(
         &self,
         core: &CoreState,
-        tab: &crate::model::Tab,
+        tab: &tasty_model::Tab,
         rect: PhysicalRect,
         scale: f32,
     ) -> Option<Vec<(u32, tasty_model::NodeKey, PhysicalRect)>> {
@@ -490,7 +490,7 @@ impl crate::state::MainViewState {
     pub(crate) fn pane_dividers(
         &self,
         core: &CoreState,
-        workspace: &crate::model::Workspace,
+        workspace: &tasty_model::Workspace,
         rect: PhysicalRect,
         scale: f32,
     ) -> Vec<PhysicalRect> {
@@ -512,7 +512,7 @@ impl crate::state::MainViewState {
             g.dividers
                 .into_iter()
                 .map(|(_, info, ratio)| {
-                    divider_rect(info, ratio, crate::model::PaneNode::border_width(scale))
+                    divider_rect(info, ratio, tasty_model::PaneNode::border_width(scale))
                 })
                 .collect()
         } else {
@@ -523,7 +523,7 @@ impl crate::state::MainViewState {
     pub(crate) fn surface_dividers(
         &self,
         core: &CoreState,
-        tab: &crate::model::Tab,
+        tab: &tasty_model::Tab,
         rect: PhysicalRect,
         scale: f32,
     ) -> Vec<PhysicalRect> {
@@ -540,11 +540,7 @@ impl crate::state::MainViewState {
             g.dividers
                 .into_iter()
                 .map(|(_, info, ratio)| {
-                    divider_rect(
-                        info,
-                        ratio,
-                        crate::model::SurfaceLayout::border_width(scale),
-                    )
+                    divider_rect(info, ratio, tasty_model::SurfaceLayout::border_width(scale))
                 })
                 .collect()
         } else {
@@ -559,15 +555,15 @@ mod explorer_floor;
 mod tests;
 
 /// 잎의 (id, 노드 키)를 기하 계산과 같은 순서(첫째 → 둘째)로 모은다.
-fn leaf_keys(layout: &crate::model::SurfaceLayout, out: &mut Vec<(u32, tasty_model::NodeKey)>) {
-    use crate::model::BinaryTree;
+fn leaf_keys(layout: &tasty_model::SurfaceLayout, out: &mut Vec<(u32, tasty_model::NodeKey)>) {
+    use tasty_model::BinaryTree;
     match layout {
-        crate::model::SurfaceLayout::Leaf(leaf) => {
+        tasty_model::SurfaceLayout::Leaf(leaf) => {
             if let Some(id) = layout.leaf_id() {
                 out.push((id, leaf.key()));
             }
         }
-        crate::model::SurfaceLayout::Split { first, second, .. } => {
+        tasty_model::SurfaceLayout::Split { first, second, .. } => {
             leaf_keys(first, out);
             leaf_keys(second, out);
         }

@@ -5,9 +5,9 @@
 //! 이 시험 밖이다.
 
 use crate::app::frame::frame_effect::{FrameEffect, GeometryEffect};
-use crate::model::{PhysicalPx, PhysicalRect};
 use crate::settings::BarsSettings;
 use crate::state::tests::test_state;
+use tasty_model::{PhysicalPx, PhysicalRect};
 
 const W: f32 = 1280.0;
 const H: f32 = 720.0;

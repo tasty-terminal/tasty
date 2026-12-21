@@ -27,7 +27,7 @@ pub(super) const ROW_B: u32 = 9_200;
 
 /// 행 `ROW` 와 같은 대상의 행 `ROW_B` 를 같은 창에 두고, `ROW_B` 를 강제로 끊긴 행으로 저장한다.
 fn force_detach_the_other_row(app: &mut App) {
-    let mut row_b = crate::model::Workspace::new_with_terminal_marker(
+    let mut row_b = tasty_model::Workspace::new_with_terminal_marker(
         ROW_B,
         "remote b".to_string(),
         9_201,
@@ -511,7 +511,7 @@ fn flag_the_other_row_force_detached(app: &App) {
 }
 
 pub(super) fn push_other_row_session_unflagged(app: &mut App, phase: SessionState) {
-    let mut row_b = crate::model::Workspace::new_with_terminal_marker(
+    let mut row_b = tasty_model::Workspace::new_with_terminal_marker(
         ROW_B,
         "remote b".to_string(),
         9_201,

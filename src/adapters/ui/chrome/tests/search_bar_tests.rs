@@ -1,7 +1,7 @@
 //! Exercise the real popup draw lifecycle, including its temporarily moved manager.
 use super::*;
-use crate::model::{PhysicalPx, PhysicalRect};
 use crate::state::tests::test_state;
+use tasty_model::{PhysicalPx, PhysicalRect};
 
 #[test]
 fn search_input_focus_text_and_invalid_edge_survive_popup_draw() {
@@ -10,7 +10,7 @@ fn search_input_focus_text_and_invalid_edge_survive_popup_draw() {
     let ctx = egui::Context::default();
     state.popups.open_at_focused(
         SEARCH_BAR_POPUP_ID,
-        crate::model::popup_kind::PopupScope::Window,
+        tasty_model::popup_kind::PopupScope::Window,
         egui::pos2(100.0, 100.0),
     );
     let frame = |state: &mut MainViewState, events, modifiers| {
@@ -110,7 +110,7 @@ fn search_input_has_canonical_height_and_unclipped_ring_in_the_sized_shell() {
     let ctx = egui::Context::default();
     state.popups.open_at_focused(
         SEARCH_BAR_POPUP_ID,
-        crate::model::popup_kind::PopupScope::Window,
+        tasty_model::popup_kind::PopupScope::Window,
         egui::pos2(100.0, 100.0),
     );
     // An undersized stale instance must be repaired by the registered per-frame sizer.
@@ -214,7 +214,7 @@ fn open_with_query(
 ) {
     state.popups.open_at_focused(
         SEARCH_BAR_POPUP_ID,
-        crate::model::popup_kind::PopupScope::Window,
+        tasty_model::popup_kind::PopupScope::Window,
         egui::pos2(100.0, 100.0),
     );
     for _ in 0..20 {
@@ -428,7 +428,7 @@ fn typing_searches_the_instance_target_not_the_focused_terminal() {
     state.popups.open_request(
         &crate::intent::OpenRequest::new(
             SEARCH_BAR_POPUP_ID,
-            crate::model::popup_kind::PopupScope::Window,
+            tasty_model::popup_kind::PopupScope::Window,
         )
         .at(egui::pos2(100.0, 100.0))
         .focused()
@@ -698,7 +698,7 @@ fn find_before_the_field_has_focus_is_not_taken() {
     let ctx = egui::Context::default();
     state.popups.open_at_focused(
         SEARCH_BAR_POPUP_ID,
-        crate::model::popup_kind::PopupScope::Window,
+        tasty_model::popup_kind::PopupScope::Window,
         egui::pos2(100.0, 100.0),
     );
     assert!(
@@ -719,7 +719,7 @@ fn a_find_in_the_first_band_pass_after_a_palette_open_is_read() {
     let ctx = egui::Context::default();
     state.popups.open_at_focused(
         SEARCH_BAR_POPUP_ID,
-        crate::model::popup_kind::PopupScope::Window,
+        tasty_model::popup_kind::PopupScope::Window,
         egui::pos2(100.0, 100.0),
     );
     assert!(
@@ -780,7 +780,7 @@ fn find_bindings_keep_their_meaning() {
                     state.popups.open_request(
                         &crate::intent::OpenRequest::new(
                             SEARCH_BAR_POPUP_ID,
-                            crate::model::popup_kind::PopupScope::Window,
+                            tasty_model::popup_kind::PopupScope::Window,
                         )
                         .at(egui::pos2(100.0, 100.0))
                         .focused()

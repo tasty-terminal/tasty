@@ -557,7 +557,7 @@ fn two_overlay_owners(
     PopupInstanceId,
 ) {
     use crate::adapters::ui::popup::{PopupInstances, PopupManager, PopupState};
-    use crate::model::LogicalPx;
+    use tasty_model::LogicalPx;
     let mut mgr = PopupManager::new();
     mgr.register(
         PopupState::new(
@@ -605,7 +605,7 @@ fn draw_overlay_owners(ctx: &Context, mgr: &mut crate::adapters::ui::popup::Popu
 
 /// A·B 상자 밖에 나온 두 메뉴 사각형. A의 것은 L, B의 것은 R 안에 있다.
 fn menus() -> (egui::Rect, egui::Rect) {
-    use crate::model::LogicalPx;
+    use tasty_model::LogicalPx;
     let menu_a = super::to_egui(super::rect(
         LogicalPx(40.0),
         LogicalPx(400.0),
@@ -833,7 +833,7 @@ fn a_registered_combo_reports_the_egui_open_state() {
 /// 아래 surface가 그 포인터를 받지 않는다. 덮는 사각형(창 전체) 때문에 등록 전에도 같다.
 #[test]
 fn a_combo_list_outside_the_remote_tool_keeps_its_focus() {
-    use crate::model::LogicalPx;
+    use tasty_model::LogicalPx;
     let (mut state, mut session) = scene(PANE_R);
     let engine = session.borrow_mut();
     let ctx = Context::default();
@@ -1184,9 +1184,9 @@ fn escape_closes_a_close_popup_whose_content_ignores_it() {
     {
         let engine = session.borrow_mut();
         let mut ws =
-            crate::model::Workspace::new_with_terminal_marker(row, "row".into(), row, row, row);
+            tasty_model::Workspace::new_with_terminal_marker(row, "row".into(), row, row, row);
         ws.mirror = true;
-        ws.remote_row = Some(crate::model::RemoteBinding {
+        ws.remote_row = Some(tasty_model::RemoteBinding {
             profile: "host".into(),
             remote_workspace: 4,
         });
@@ -1652,9 +1652,9 @@ fn escape_on_a_remote_row_only_unfocuses_it() {
     {
         let engine = session.borrow_mut();
         let mut ws =
-            crate::model::Workspace::new_with_terminal_marker(row, "row".into(), row, row, row);
+            tasty_model::Workspace::new_with_terminal_marker(row, "row".into(), row, row, row);
         ws.mirror = true;
-        ws.remote_row = Some(crate::model::RemoteBinding {
+        ws.remote_row = Some(tasty_model::RemoteBinding {
             profile: "host".into(),
             remote_workspace: 4,
         });

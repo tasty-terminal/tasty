@@ -200,7 +200,7 @@ impl App {
                         if target.user
                             && let Some(profile) = &target.profile
                         {
-                            ws.remote_row = Some(crate::model::RemoteBinding {
+                            ws.remote_row = Some(tasty_model::RemoteBinding {
                                 profile: profile.clone(),
                                 remote_workspace: workspace,
                             });

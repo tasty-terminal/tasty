@@ -1,4 +1,4 @@
-use crate::model::{PhysicalPx, PhysicalRect};
+use tasty_model::{PhysicalPx, PhysicalRect};
 
 use super::GpuState;
 

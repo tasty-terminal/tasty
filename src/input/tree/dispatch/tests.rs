@@ -21,7 +21,7 @@ fn a_followup_starts_after_settlement_and_does_not_chain_again() {
         .focused_surface_id(&session.core_state)
         .expect("selected surface");
     let other = sid + 10_000;
-    let mut row = crate::model::Workspace::new_with_terminal_marker(
+    let mut row = tasty_model::Workspace::new_with_terminal_marker(
         other,
         "Sibling".into(),
         other,
@@ -210,13 +210,8 @@ fn a_registered_surface_receives_its_own_mutable_object_when_ids_collide() {
         )),
     );
     let other = sid + 10_000;
-    let mut row = crate::model::Workspace::new_with_terminal_marker(
-        other,
-        "Mirror".into(),
-        other,
-        other,
-        sid,
-    );
+    let mut row =
+        tasty_model::Workspace::new_with_terminal_marker(other, "Mirror".into(), other, other, sid);
     row.mirror = true;
     let tab = &mut row.pane_layout_mut().find_pane_mut(other).unwrap().tabs[0];
     let leaf = tab.layout_mut().find_surface_leaf_mut(sid).unwrap();
@@ -333,7 +328,7 @@ fn replacing_a_mirror_drops_its_pending_focus_and_repeat_even_when_all_domain_id
     let ws = sid + 10_000;
     let mirror = || {
         let mut row =
-            crate::model::Workspace::new_with_terminal_marker(ws, "Mirror".into(), ws, ws, sid);
+            tasty_model::Workspace::new_with_terminal_marker(ws, "Mirror".into(), ws, ws, sid);
         row.mirror = true;
         row
     };

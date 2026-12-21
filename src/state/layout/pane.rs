@@ -22,8 +22,8 @@ impl RequestContext {
         #[cfg(feature = "gui")]
         self.toasts.push(
             crate::i18n::t("attach.toast.close_blocked_hard_occupied"),
-            crate::model::toast_kind::ToastKind::Warning,
-            crate::model::toast_kind::ToastScope::Window,
+            tasty_model::toast_kind::ToastKind::Warning,
+            tasty_model::toast_kind::ToastScope::Window,
         );
         true
     }
@@ -70,8 +70,8 @@ impl RequestContext {
                 #[cfg(feature = "gui")]
                 self.toasts.push(
                     crate::i18n::t("attach.toast.mirror_structural_blocked"),
-                    crate::model::toast_kind::ToastKind::Warning,
-                    crate::model::toast_kind::ToastScope::Window,
+                    tasty_model::toast_kind::ToastKind::Warning,
+                    tasty_model::toast_kind::ToastScope::Window,
                 );
             }
         }
@@ -83,7 +83,7 @@ impl RequestContext {
     #[cfg(feature = "gui")]
     pub(crate) fn pane_sibling_tab_focus_candidates(
         &self,
-        pane: &crate::model::Pane,
+        pane: &tasty_model::Pane,
         closing_tab_index: usize,
     ) -> Vec<u32> {
         let Some((before, after)) = pane.tabs.split_at_checked(closing_tab_index) else {
@@ -102,7 +102,7 @@ impl RequestContext {
     #[cfg(feature = "gui")]
     fn surface_close_focus_candidates(
         &self,
-        pane: &crate::model::Pane,
+        pane: &tasty_model::Pane,
         tab_index: usize,
         surface_id: u32,
     ) -> Vec<u32> {
@@ -265,7 +265,7 @@ impl RequestContext {
         let intent = crate::app::command::DomainIntent::CloseSurface {
             surface_id,
             presentation: capture.then(|| {
-                Box::new(crate::model::StructurePresentationSnapshot::capture(
+                Box::new(tasty_model::StructurePresentationSnapshot::capture(
                     engine.workspaces(),
                     engine.categories(),
                     &self.navigation,

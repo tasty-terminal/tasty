@@ -65,7 +65,7 @@ pub(crate) fn open(
     if paths.is_empty() {
         return;
     }
-    let scope = crate::model::popup_kind::PopupScope::Surface(surface_id);
+    let scope = tasty_model::popup_kind::PopupScope::Surface(surface_id);
     // 바뀔 항목의 읽기는 요청을 처리하기 전에 바로 멈춘다. 늦게 온 결과가 새 항목 자리에 들어가지 않는다.
     for p in state.popups.instances_of(EXPLORER_PROPERTIES_POPUP_ID) {
         if *p.scope() == scope
@@ -1283,7 +1283,7 @@ mod tests {
             .popups
             .instances_of(EXPLORER_PROPERTIES_POPUP_ID)
             .filter_map(|p| match *p.scope() {
-                crate::model::popup_kind::PopupScope::Surface(id) => Some(id),
+                tasty_model::popup_kind::PopupScope::Surface(id) => Some(id),
                 _ => None,
             })
             .collect();

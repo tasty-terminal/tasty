@@ -60,7 +60,7 @@ impl TransferProgress {
 /// 진행 행을 그 행의 surface 진행 팝업에 더한다. 그 surface의 팝업이 닫혀 있으면 포커스 없이 연다.
 /// surface마다 따로 열리고 각자 자기 행만 보인다.
 pub(crate) fn begin_progress_row(state: &mut MainViewState, row: TransferRow) {
-    let scope = crate::model::popup_kind::PopupScope::Surface(row.surface_id);
+    let scope = tasty_model::popup_kind::PopupScope::Surface(row.surface_id);
     if let Some(iid) = state
         .popups
         .instance_for(TRANSFER_PROGRESS_POPUP_ID, &scope)
@@ -125,8 +125,8 @@ pub(crate) fn upload_error_scope(
     surface_alive: bool,
     mirror_ws_id: u32,
     workspace_alive: bool,
-) -> Option<crate::model::popup_kind::PopupScope> {
-    use crate::model::popup_kind::PopupScope;
+) -> Option<tasty_model::popup_kind::PopupScope> {
+    use tasty_model::popup_kind::PopupScope;
     if surface_alive {
         Some(PopupScope::Surface(surface_id))
     } else if workspace_alive {
@@ -160,7 +160,7 @@ impl TransferErrorQueue {
 
 /// `items`를 데이터로 싣고 `scope` 가운데에 여는 요청.
 fn error_open_request(
-    scope: crate::model::popup_kind::PopupScope,
+    scope: tasty_model::popup_kind::PopupScope,
     items: std::collections::VecDeque<crate::state::Queued<TransferError>>,
 ) -> crate::intent::OpenRequest {
     crate::intent::OpenRequest::new(TRANSFER_ERROR_POPUP_ID, scope)
@@ -219,7 +219,7 @@ pub struct TransferRow {
 #[derive(Debug, Clone)]
 pub struct TransferError {
     /// 실패 팝업의 범위. 전송을 시작한 surface, 그 surface 가 닫힌 업로드는 그 mirror workspace 다.
-    pub scope: crate::model::popup_kind::PopupScope,
+    pub scope: tasty_model::popup_kind::PopupScope,
     /// 실패한 파일명.
     pub name: String,
     /// 실패 사유(원격 reason 또는 전송/프로토콜 에러 메시지).

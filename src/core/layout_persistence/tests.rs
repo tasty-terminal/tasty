@@ -117,7 +117,7 @@ fn saved_workspace_old_attach_mapping_is_read_and_not_written_back() {
 #[test]
 fn saved_workspace_without_category_field_defaults_to_normal() {
     use super::schema::SavedWorkspace;
-    use crate::model::NORMAL_CATEGORY_ID;
+    use tasty_model::NORMAL_CATEGORY_ID;
     // category가 없는 이전 저장 형식.
     let legacy = r#"{
         "name": "ws",

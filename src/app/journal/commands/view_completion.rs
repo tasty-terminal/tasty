@@ -143,7 +143,7 @@ impl crate::app::App {
                     .map(|id| {
                         (
                             id,
-                            crate::model::StructurePresentationSnapshot::capture(
+                            tasty_model::StructurePresentationSnapshot::capture(
                                 engine.workspaces(),
                                 engine.categories(),
                                 &main.state.navigation,
@@ -158,7 +158,7 @@ impl crate::app::App {
             }
             presentations.insert(
                 id,
-                crate::model::StructurePresentationSnapshot::capture(
+                tasty_model::StructurePresentationSnapshot::capture(
                     engine.workspaces(),
                     engine.categories(),
                     &state.navigation,
@@ -171,7 +171,7 @@ impl crate::app::App {
             {
                 presentations.insert(
                     id,
-                    crate::model::StructurePresentationSnapshot::capture(
+                    tasty_model::StructurePresentationSnapshot::capture(
                         engine.workspaces(),
                         engine.categories(),
                         &navigation,
@@ -491,8 +491,8 @@ fn show_failed_preset(
     {
         toasts.push(
             crate::i18n::t("preset.toast.apply_failed"),
-            crate::model::toast_kind::ToastKind::Error,
-            crate::model::toast_kind::ToastScope::Window,
+            tasty_model::toast_kind::ToastKind::Error,
+            tasty_model::toast_kind::ToastScope::Window,
         );
         true
     } else {
@@ -517,8 +517,8 @@ fn show_refused_split(
     if refused && origin.is_user() && !replay {
         toasts.push(
             crate::i18n::t("toast.split_refused"),
-            crate::model::toast_kind::ToastKind::Info,
-            crate::model::toast_kind::ToastScope::Window,
+            tasty_model::toast_kind::ToastKind::Info,
+            tasty_model::toast_kind::ToastScope::Window,
         );
         true
     } else {

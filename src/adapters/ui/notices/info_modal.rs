@@ -71,7 +71,7 @@ impl InfoModalQueue {
 fn open_request(
     items: std::collections::VecDeque<crate::state::Queued<InfoModal>>,
 ) -> crate::intent::OpenRequest {
-    crate::intent::OpenRequest::new(INFO_MODAL_ID, crate::model::popup_kind::PopupScope::Window)
+    crate::intent::OpenRequest::new(INFO_MODAL_ID, tasty_model::popup_kind::PopupScope::Window)
         .centered()
         .focused()
         .with_payload(popup::PopupPayload::InfoModal(InfoModalQueue {

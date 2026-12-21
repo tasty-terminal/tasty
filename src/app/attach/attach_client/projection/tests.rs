@@ -1,7 +1,7 @@
 use super::*;
 use crate::app::attach::attach_client::tests::test_ids;
-use crate::model::{PaneNode, SplitDirection, SurfaceLayout};
 use std::collections::{HashMap, HashSet};
+use tasty_model::{PaneNode, SplitDirection, SurfaceLayout};
 use tasty_remote::client_session::MirrorStructureIds;
 
 #[test]
@@ -344,7 +344,7 @@ fn build(
     tree: &serde_json::Value,
     map: &HashMap<u32, u32>,
     ids: &crate::runtime::journaling::id_reservations::ReservedIds,
-) -> crate::model::Workspace {
+) -> tasty_model::Workspace {
     let mut navigation = crate::state::navigation::SelectionScratch::default();
     let term: HashSet<u32> = map.values().copied().collect();
     build_mirror_workspace(
@@ -433,10 +433,10 @@ fn an_empty_tree_fallback_drops_every_old_key_below_the_workspace() {
 #[test]
 fn a_remote_row_placeholder_pane_drops_its_key() {
     let mut core = tasty_core::CoreState::new_base();
-    core.push_mirror_workspace(crate::model::Workspace::new_remote_row(
+    core.push_mirror_workspace(tasty_model::Workspace::new_remote_row(
         99,
         "row".into(),
-        crate::model::RemoteBinding {
+        tasty_model::RemoteBinding {
             profile: "p".into(),
             remote_workspace: 9,
         },

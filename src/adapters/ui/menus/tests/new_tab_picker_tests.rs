@@ -307,7 +307,7 @@ fn the_new_tab_picker_opens_in_the_pane_of_its_menu() {
         state
             .popups
             .open_scope(crate::adapters::ui::popup::kinds::file_picker::FILE_PICKER_POPUP_ID),
-        Some(&crate::model::popup_kind::PopupScope::Pane(20))
+        Some(&tasty_model::popup_kind::PopupScope::Pane(20))
     );
 }
 

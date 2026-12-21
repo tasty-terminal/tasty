@@ -212,7 +212,7 @@ pub(crate) fn save_profile_for_test(ctx: &egui::Context, view: &mut MainViewStat
     }
     let request = crate::intent::OpenRequest::new(
         REMOTE_TOOL_POPUP_ID,
-        crate::model::popup_kind::PopupScope::Window,
+        tasty_model::popup_kind::PopupScope::Window,
     );
     // intent-exempt: 시험 전용 도우미
     let iid = view.popups.open_request(&request, true).expect("opens");
@@ -358,7 +358,7 @@ mod tests {
             .open_request(
                 &crate::intent::OpenRequest::new(
                     REMOTE_TOOL_POPUP_ID,
-                    crate::model::popup_kind::PopupScope::Window,
+                    tasty_model::popup_kind::PopupScope::Window,
                 ),
                 true,
             )

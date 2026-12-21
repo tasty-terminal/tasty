@@ -46,7 +46,7 @@ pub(crate) fn locate(
 fn selected_surface(
     state: &MainViewState,
     engine: &EngineRead<'_>,
-    ws: &crate::model::Workspace,
+    ws: &tasty_model::Workspace,
 ) -> Option<u32> {
     state
         .navigation

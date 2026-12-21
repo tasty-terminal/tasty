@@ -8,7 +8,7 @@ use crate::adapters::ui::input::key_nodes::path_receiver;
 use crate::adapters::ui::input::key_route::KeyReceiver;
 use crate::adapters::ui::popup::key_input::window_input_test_support::window_key_decision_of;
 use crate::adapters::ui::popup::kinds::command_palette::COMMAND_PALETTE_POPUP_ID;
-use crate::model::popup_kind::PopupScope;
+use tasty_model::popup_kind::PopupScope;
 
 /// 팔레트 단축키(기본 preset 의 Ctrl+Shift+P).
 fn palette_key() -> egui::Event {

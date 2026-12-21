@@ -1,7 +1,7 @@
 //! 레이아웃 스윕의 그리기 판정: 활성 workspace의 그리는 탭만 `drawn`이고, 창이 그리지 않으면 모두 숨는다.
 use super::tests::{add_mirror_test_workspace, test_state};
 use crate::app::frame::frame_effect::{FrameEffect, GeometryEffect, LayoutTarget};
-use crate::model::{PhysicalPx, PhysicalRect};
+use tasty_model::{PhysicalPx, PhysicalRect};
 
 fn sweep(
     state: &mut super::RequestContext,

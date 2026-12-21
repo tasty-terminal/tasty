@@ -10,11 +10,11 @@
 //! 않는다. 두 조건을 함께 지킬 비율이 없으면 split 을 거절한다. 드래그와 창 크기 변경에서는 탐색기가 아닌
 //! 칸의 최소가 0 이다. 판정 대상은 split 으로 높이가 바뀌는 칸뿐이다.
 
-use crate::model::{
-    PANE_BORDER_WIDTH, PhysicalPx, PhysicalRect, SURFACE_BORDER_WIDTH, SplitDirection, WorkspaceId,
-};
 use tasty_core::CreationDestination;
 use tasty_ipc::protocol::JsonRpcResponse;
+use tasty_model::{
+    PANE_BORDER_WIDTH, PhysicalPx, PhysicalRect, SURFACE_BORDER_WIDTH, SplitDirection, WorkspaceId,
+};
 
 /// 이 거절을 다른 `-32602` 와 구별하는 `error.data.reason`.
 pub(crate) const REFUSAL_REASON: &str = "explorer_min_height";
@@ -344,7 +344,7 @@ fn content(pane_rect: PhysicalRect, tab_bar: PhysicalPx) -> PhysicalRect {
     }
 }
 
-fn explorer_heights(regions: Vec<crate::model::SurfaceRegion<'_>>) -> Vec<PhysicalPx> {
+fn explorer_heights(regions: Vec<tasty_model::SurfaceRegion<'_>>) -> Vec<PhysicalPx> {
     regions
         .into_iter()
         .filter(|region| region.surface.kind == EXPLORER)

@@ -4,11 +4,11 @@
 
 use std::sync::Arc;
 
-use crate::model::Surface;
 use crate::runtime::surfaces::egui_mesh_surface::EguiMeshSurface;
 use crate::runtime::surfaces::surface_registry::{
     KindSource, RegisteredRendering, SurfaceKindDef, SurfaceKindRegistry,
 };
+use tasty_model::Surface;
 use tasty_plugin_manifest::{HOST_API_VERSION, SurfaceKindDecl};
 
 /// registry가 static 문자열을 요구하므로 메모리를 반환하지 않는다. 철회 후 재등록하면 다시 할당한다.
@@ -196,7 +196,7 @@ fn build_and_register_egui_mesh_kind_def(
 }
 
 fn build_egui_mesh_surface(
-    sid: crate::model::SurfaceId,
+    sid: tasty_model::SurfaceId,
     data: &serde_json::Value,
     kind_static: &'static str,
     plugin_id: String,

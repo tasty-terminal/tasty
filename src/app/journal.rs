@@ -98,7 +98,7 @@ pub(crate) struct JournalApplication {
     forwards: std::collections::BTreeMap<u64, forward::Forward>,
     resource_cleanups: std::collections::BTreeMap<u64, resource_cleanup::Cleanup>,
     restorations: restorations::Restorations,
-    restored_views: HashMap<EngineId, crate::model::RestoredPresentation>,
+    restored_views: HashMap<EngineId, tasty_model::RestoredPresentation>,
     /// Why an engine's first workspace ended unpublished, for the View that cannot open it.
     #[cfg(feature = "gui")]
     first_workspace_failures: HashMap<EngineId, String>,
@@ -776,7 +776,7 @@ impl JournalApplication {
     pub(crate) fn take_restored_presentation(
         &mut self,
         id: EngineId,
-    ) -> Option<crate::model::RestoredPresentation> {
+    ) -> Option<tasty_model::RestoredPresentation> {
         self.restored_views.remove(&id)
     }
 

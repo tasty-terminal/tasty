@@ -26,7 +26,7 @@ pub struct ConvertPayload {
 pub fn open_request(surface_id: u32) -> crate::intent::OpenRequest {
     crate::intent::OpenRequest::new(
         CONVERT_POPUP_ID,
-        crate::model::popup_kind::PopupScope::Surface(surface_id),
+        tasty_model::popup_kind::PopupScope::Surface(surface_id),
     )
     .centered()
     .focused()

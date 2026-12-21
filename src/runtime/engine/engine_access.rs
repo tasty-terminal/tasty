@@ -97,12 +97,12 @@ impl Deref for EngineRef<'_> {
 }
 
 impl<'a> EngineRef<'a> {
-    pub(crate) fn find_surface_by_id(&self, id: u32) -> Option<&'a dyn crate::model::Surface> {
+    pub(crate) fn find_surface_by_id(&self, id: u32) -> Option<&'a dyn tasty_model::Surface> {
         self.surface_object(id)
     }
 }
 impl EngineMut<'_> {
-    pub(crate) fn find_surface_by_id(&self, id: u32) -> Option<&dyn crate::model::Surface> {
+    pub(crate) fn find_surface_by_id(&self, id: u32) -> Option<&dyn tasty_model::Surface> {
         self.surface_object(id)
     }
 }
@@ -113,8 +113,8 @@ impl EngineRef<'_> {
     pub(crate) fn classify_attach_surfaces(
         &self,
         workspace_id: u32,
-    ) -> crate::model::AttachSurfaceClass {
-        let mut class = crate::model::AttachSurfaceClass::default();
+    ) -> tasty_model::AttachSurfaceClass {
+        let mut class = tasty_model::AttachSurfaceClass::default();
         let Some(workspace) = self
             .core
             .workspaces()
@@ -162,7 +162,7 @@ impl EngineRef<'_> {
                 }
                 continue;
             }
-            if let Some(explorer) = s.as_any().downcast_ref::<crate::model::ExplorerPanel>() {
+            if let Some(explorer) = s.as_any().downcast_ref::<tasty_model::ExplorerPanel>() {
                 class
                     .explorers
                     .push((id, explorer.current_root().to_path_buf()));
@@ -186,7 +186,7 @@ impl EngineMut<'_> {
     pub(crate) fn classify_attach_surfaces(
         &self,
         workspace_id: u32,
-    ) -> crate::model::AttachSurfaceClass {
+    ) -> tasty_model::AttachSurfaceClass {
         self.as_ref().classify_attach_surfaces(workspace_id)
     }
 }
@@ -286,44 +286,44 @@ impl EngineMut<'_> {
 
 /// Borrowed presentation joins immutable View choices and live observations for one query.
 pub(crate) struct ObservedPresentation<'a> {
-    selection: &'a dyn crate::model::StructurePresentation,
+    selection: &'a dyn tasty_model::StructurePresentation,
     titles: &'a std::collections::HashMap<u32, tasty_model::SurfaceTitle>,
 }
 impl<'a> ObservedPresentation<'a> {
     pub(crate) fn new(
-        selection: &'a dyn crate::model::StructurePresentation,
+        selection: &'a dyn tasty_model::StructurePresentation,
         titles: &'a std::collections::HashMap<u32, tasty_model::SurfaceTitle>,
     ) -> Self {
         Self { selection, titles }
     }
 }
-impl crate::model::StructurePresentation for ObservedPresentation<'_> {
+impl tasty_model::StructurePresentation for ObservedPresentation<'_> {
     fn surface_title(&self, id: u32) -> Option<&tasty_model::SurfaceTitle> {
         self.titles.get(&id)
     }
-    fn pane_id(&self, workspace: &crate::model::Workspace) -> Option<u32> {
+    fn pane_id(&self, workspace: &tasty_model::Workspace) -> Option<u32> {
         self.selection.pane_id(workspace)
     }
-    fn tab_index(&self, pane: &crate::model::Pane) -> usize {
+    fn tab_index(&self, pane: &tasty_model::Pane) -> usize {
         self.selection.tab_index(pane)
     }
-    fn surface_id(&self, tab: &crate::model::Tab) -> Option<u32> {
+    fn surface_id(&self, tab: &tasty_model::Tab) -> Option<u32> {
         self.selection.surface_id(tab)
     }
     fn category_collapsed(&self, id: u32) -> bool {
         self.selection.category_collapsed(id)
     }
-    fn split_focus_second(&self, node: &crate::model::SplitNode) -> bool {
+    fn split_focus_second(&self, node: &tasty_model::SplitNode) -> bool {
         self.selection.split_focus_second(node)
     }
 }
 impl EngineRef<'_> {
-    pub(crate) fn tab_display_name(&self, tab: &crate::model::Tab, surface: Option<u32>) -> String {
+    pub(crate) fn tab_display_name(&self, tab: &tasty_model::Tab, surface: Option<u32>) -> String {
         tab.display_name(surface.and_then(|id| self.live.surface_titles.get(&id)))
     }
     pub(crate) fn observed_presentation<'a>(
         &'a self,
-        selection: &'a dyn crate::model::StructurePresentation,
+        selection: &'a dyn tasty_model::StructurePresentation,
     ) -> ObservedPresentation<'a> {
         ObservedPresentation {
             selection,

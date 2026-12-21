@@ -162,7 +162,7 @@ pub(crate) fn synchronize(
 pub(crate) fn sync_halted_clipping(
     view: &mut MainView,
     engine: &EngineRef<'_>,
-) -> std::collections::HashMap<u32, Vec<crate::model::PhysicalRect>> {
+) -> std::collections::HashMap<u32, Vec<tasty_model::PhysicalRect>> {
     #[cfg(target_os = "macos")]
     view.webview_key_bridge.input_order.cancel();
     let scale_factor = view.base.gpu.scale_factor() as f64;
@@ -195,11 +195,11 @@ struct HtmlSurfaces {
     /// 플랫폼에 넘길 논리 좌표.
     bounds: std::collections::HashMap<u32, crate::webview::WebViewBounds>,
     /// egui 툴팁 배치에 쓸 물리 사각형.
-    physical: std::collections::HashMap<u32, crate::model::PhysicalRect>,
+    physical: std::collections::HashMap<u32, tasty_model::PhysicalRect>,
     /// WebView 입력에서 뺄 host 입력 영역(WebView 기준 물리 px).
-    holes: std::collections::HashMap<u32, Vec<crate::model::PhysicalRect>>,
+    holes: std::collections::HashMap<u32, Vec<tasty_model::PhysicalRect>>,
     /// WebView 그림과 입력에서 함께 뺄 복원 안내 카드 영역(WebView 기준 물리 px).
-    clips: std::collections::HashMap<u32, Vec<crate::model::PhysicalRect>>,
+    clips: std::collections::HashMap<u32, Vec<tasty_model::PhysicalRect>>,
     all_ids: Vec<u32>,
 }
 
@@ -208,7 +208,7 @@ use navigation::mirrored_nav_state;
 
 /// native WebView를 둘 surface인지. 호스트 주소가 있는 surface와, 주소 띠(`address_band`)로 문서를 연
 /// 빈 surface다. 빈 탭은 사용자가 처음 주소를 열 때(사용자 탐색 큐에 들어올 때) 만들고 그 뒤로 둔다.
-fn hosts_webview(view: &MainView, surface: &dyn crate::model::Surface, sid: u32) -> bool {
+fn hosts_webview(view: &MainView, surface: &dyn tasty_model::Surface, sid: u32) -> bool {
     if let Some(remote) = surface.as_any().downcast_ref::<RemoteSurface>() {
         #[cfg(any(target_os = "linux", target_os = "macos", windows))]
         if let Some(session) = remote.http_session.as_ref()
@@ -307,7 +307,7 @@ enum UserNavPlan {
 
 fn plan_user_nav(
     nav: &crate::webview::WebViewUserNav,
-    info: &crate::model::WebViewNavInfo,
+    info: &tasty_model::WebViewNavInfo,
 ) -> UserNavPlan {
     use crate::webview::{WebViewHistoryStep, WebViewUserNav};
     let possible = match nav {
@@ -322,7 +322,7 @@ fn plan_user_nav(
     // 뒤로·앞으로가 같은 문서의 fragment 항목으로 가는 경우는 미리 알 수 없어 표지를 세운다(남은 한계).
     let mark_user_origin = match nav {
         WebViewUserNav::Open(url) => {
-            !crate::model::is_same_document_fragment_move(info.url.as_deref(), url)
+            !tasty_model::is_same_document_fragment_move(info.url.as_deref(), url)
         }
         _ => true,
     };
@@ -331,7 +331,7 @@ fn plan_user_nav(
 
 /// 호스트가 넣은 주소가 새 로드인지. 같은 문서 fragment 이동이면 호스트 로드 표지를 세우지 않는다.
 fn host_load_marks_origin(current: Option<&str>, url: &str) -> bool {
-    !crate::model::is_same_document_fragment_move(current, url)
+    !tasty_model::is_same_document_fragment_move(current, url)
 }
 
 /// 에이전트 히스토리 이동 한 건에 할 일.
@@ -347,7 +347,7 @@ enum AgentStepPlan {
 /// 가는지는 미리 알 수 없어 그 경우도 탐색으로 보고 표지를 세운다(남은 한계).
 fn plan_agent_history_step(
     step: crate::webview::WebViewHistoryStep,
-    info: &crate::model::WebViewNavInfo,
+    info: &tasty_model::WebViewNavInfo,
 ) -> AgentStepPlan {
     if step.loads(info) {
         AgentStepPlan::Navigate
@@ -496,7 +496,7 @@ fn resync_webview_urls(
 /// HashMap 순회 순서가 바뀌어도 같은 값으로 보도록 surface id 순으로 정렬한다.
 fn publish_native_content_rects(
     view: &mut MainView,
-    active: &std::collections::HashMap<u32, crate::model::PhysicalRect>,
+    active: &std::collections::HashMap<u32, tasty_model::PhysicalRect>,
     mut revealed: Vec<u32>,
 ) {
     revealed.sort_unstable();
@@ -562,7 +562,7 @@ fn sync_webviews(
         let (x, y) = {
             let logical = |value: f64| {
                 f64::from(
-                    crate::model::PhysicalPx(value as f32)
+                    tasty_model::PhysicalPx(value as f32)
                         .to_logical(scale_factor as f32)
                         .value(),
                 )
@@ -670,7 +670,7 @@ fn sync_webviews(
     let blocked = view.state.fullscreen_stage_active() || view.state.tutorial.active.is_some();
     let overlay_views: Vec<(
         &crate::webview::PlatformWebView,
-        Option<crate::model::PhysicalRect>,
+        Option<tasty_model::PhysicalRect>,
     )> = view
         .webviews
         .iter()
@@ -694,13 +694,13 @@ fn sync_webviews(
         .popups
         .visible_passive_rects()
         .into_iter()
-        .map(|r| crate::model::LogicalRect {
-            x: crate::model::LogicalPx(r.min.x),
-            y: crate::model::LogicalPx(r.min.y),
-            width: crate::model::LogicalPx(r.width()),
-            height: crate::model::LogicalPx(r.height()),
+        .map(|r| tasty_model::LogicalRect {
+            x: tasty_model::LogicalPx(r.min.x),
+            y: tasty_model::LogicalPx(r.min.y),
+            width: tasty_model::LogicalPx(r.width()),
+            height: tasty_model::LogicalPx(r.height()),
         });
-    let cover_rects: Vec<crate::model::PhysicalRect> = view
+    let cover_rects: Vec<tasty_model::PhysicalRect> = view
         .state
         .toasts
         .card_rects()
@@ -796,8 +796,8 @@ fn sync_webviews(
             else {
                 return false;
             };
-            let x = crate::model::PhysicalPx(page.x.value().round() + x as f32);
-            let y = crate::model::PhysicalPx(page.y.value().round() + y as f32);
+            let x = tasty_model::PhysicalPx(page.x.value().round() + x as f32);
+            let y = tasty_model::PhysicalPx(page.y.value().round() + y as f32);
             cards
                 .iter()
                 .any(|card| card.to_physical(scale_factor as f32).contains(x, y))
@@ -836,7 +836,7 @@ fn sync_webviews(
     // webview_chrome)가 다음 프레임에 읽어 loading/error chrome 을 그린다. 주소와 히스토리
     // 이동 가능 여부도 함께 옮긴다. borrow 충돌 회피를 위해 먼저 수집한 뒤 기록한다. 전이가
     // 있으면 mark_dirty 로 한 프레임 더 그려 chrome 을 갱신한다(가시성 전환 자체는 위에서 native 즉시 적용).
-    let navs: Vec<(u32, crate::webview::NavState, crate::model::WebViewNavInfo)> = view
+    let navs: Vec<(u32, crate::webview::NavState, tasty_model::WebViewNavInfo)> = view
         .webviews
         .iter()
         .map(|(s, w)| (*s, w.nav_state(), w.nav_info()))
@@ -927,7 +927,7 @@ fn find_surface_anywhere<'e>(
     _view: &MainView,
     engine: &EngineRef<'e>,
     surface_id: u32,
-) -> Option<&'e dyn crate::model::Surface> {
+) -> Option<&'e dyn tasty_model::Surface> {
     engine.find_surface_by_id(surface_id)
 }
 
@@ -1041,8 +1041,8 @@ fn update_html_script_banner(
 /// 토스트 카드나 passive popup 때문에 이 WebView를 숨길지. 겹치고 키보드 포커스가 없을 때만 참이다.
 /// 포커스 조회는 OS 호출이므로 겹칠 때만 한다.
 fn hidden_under_toast(
-    webview: Option<&crate::model::PhysicalRect>,
-    cards: &[crate::model::PhysicalRect],
+    webview: Option<&tasty_model::PhysicalRect>,
+    cards: &[tasty_model::PhysicalRect],
     receives_keyboard_input: impl FnOnce() -> bool,
 ) -> bool {
     webview.is_some_and(|rect| covered_by_any(rect, cards)) && !receives_keyboard_input()
@@ -1050,8 +1050,8 @@ fn hidden_under_toast(
 
 /// WebView 사각형이 토스트 카드 하나와라도 면적을 공유하면 참이다. 변이 맞닿기만 하면 거짓이다.
 fn covered_by_any(
-    webview: &crate::model::PhysicalRect,
-    cards: &[crate::model::PhysicalRect],
+    webview: &tasty_model::PhysicalRect,
+    cards: &[tasty_model::PhysicalRect],
 ) -> bool {
     cards.iter().any(|card| {
         card.x < webview.x + webview.width
@@ -1064,8 +1064,8 @@ fn covered_by_any(
 #[cfg(test)]
 mod toast_cover_tests {
     use super::{covered_by_any, hidden_under_toast};
-    use crate::model::{PhysicalPx, PhysicalRect};
     use crate::state::pointer::webview_overlay::OverlayMode;
+    use tasty_model::{PhysicalPx, PhysicalRect};
 
     fn reveal_wanted(overlay_open: bool, active: bool, under_toast: bool) -> bool {
         crate::state::pointer::webview_overlay::reveal_wanted(
@@ -1210,8 +1210,8 @@ mod toast_cover_tests {
 #[cfg(test)]
 mod nav_origin_tests {
     use super::*;
-    use crate::model::WebViewNavInfo;
     use crate::webview::WebViewUserNav;
+    use tasty_model::WebViewNavInfo;
 
     const A: &str = "file:///docs/a.html";
 

@@ -300,7 +300,7 @@ impl JournalApplication {
     pub(crate) fn queue_preset_capture(
         &mut self,
         session: &EngineSession,
-        presentation: &dyn crate::model::StructurePresentation,
+        presentation: &dyn tasty_model::StructurePresentation,
         kind: tasty_presets::PresetKind,
         source: u32,
         reply: PresetCaptureReply,
@@ -326,7 +326,7 @@ impl JournalApplication {
         engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
         engine_id: EngineId,
         binding: crate::runtime::journaling::journal_product::EngineBinding,
-        presentation: &dyn crate::model::StructurePresentation,
+        presentation: &dyn tasty_model::StructurePresentation,
         kind: tasty_presets::PresetKind,
         source: u32,
         reply: PresetCaptureReply,

@@ -16,10 +16,10 @@ fn entry(id: u64, path: &str) -> RestoreNoticeEntry {
 
 fn term_rect() -> PhysicalRect {
     PhysicalRect {
-        x: crate::model::PhysicalPx(0.0),
-        y: crate::model::PhysicalPx(0.0),
-        width: crate::model::PhysicalPx(1600.0),
-        height: crate::model::PhysicalPx(900.0),
+        x: tasty_model::PhysicalPx(0.0),
+        y: tasty_model::PhysicalPx(0.0),
+        width: tasty_model::PhysicalPx(1600.0),
+        height: tasty_model::PhysicalPx(900.0),
     }
 }
 
@@ -212,7 +212,7 @@ fn the_hole_follows_the_card_painted_in_the_frame_that_rewraps_it() {
         let mut heights = Vec::new();
         for width in [1600.0, 240.0, 240.0, 1600.0, 1600.0] {
             let work = PhysicalRect {
-                width: crate::model::PhysicalPx(width),
+                width: tasty_model::PhysicalPx(width),
                 ..term_rect()
             };
             let output = frame_output_in(&ctx, &mut state, &read, Input::Idle, work);
@@ -256,7 +256,7 @@ fn a_notice_returns_to_its_content_height_when_the_column_widens_again() {
         }
         let mut settled = |width| {
             let work = PhysicalRect {
-                width: crate::model::PhysicalPx(width),
+                width: tasty_model::PhysicalPx(width),
                 ..term_rect()
             };
             for _ in 0..3 {
@@ -299,7 +299,7 @@ fn restore_notices_leave_the_webview_alone() {
         state.popups.visible_passive_rects().is_empty(),
         "a notice must not hide the WebView under it"
     );
-    let physical = |v: f32, ppp: f32| crate::model::LogicalPx(v).to_physical(ppp);
+    let physical = |v: f32, ppp: f32| tasty_model::LogicalPx(v).to_physical(ppp);
     for ppp in [1.0_f32, 1.25, 1.5, 2.0] {
         let page = PhysicalRect {
             width: physical(1600.0, ppp),
@@ -460,8 +460,8 @@ fn the_chip_column_starts_below_a_search_bar_opened_this_frame() {
     let read = engine.read();
     let ctx = egui::Context::default();
     let narrow = PhysicalRect {
-        width: crate::model::PhysicalPx(520.0),
-        height: crate::model::PhysicalPx(400.0),
+        width: tasty_model::PhysicalPx(520.0),
+        height: tasty_model::PhysicalPx(400.0),
         ..term_rect()
     };
     frame_in(&ctx, &mut state, &read, narrow);

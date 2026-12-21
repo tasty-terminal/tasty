@@ -1,5 +1,5 @@
 use super::*;
-use crate::model::PhysicalPx;
+use tasty_model::PhysicalPx;
 fn rect() -> PhysicalRect {
     PhysicalRect {
         x: PhysicalPx(0.0),

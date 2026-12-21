@@ -6,8 +6,8 @@
 
 use crate::adapters::ui::popup::{PopupId, PopupPayload};
 use crate::intent::{DispatchedIntent, UiIntent};
-use crate::model::popup_kind::PopupScope;
 use crate::state::MainViewState;
+use tasty_model::popup_kind::PopupScope;
 
 /// 창 범위로 팝업 `id`를 대상 `payload`와 함께 연다. `origin`은 요청 출처를 붙인다.
 pub(crate) fn open(
@@ -90,9 +90,9 @@ mod tests {
                 .acquire_workspace(id, &members, &members, 7)
                 .expect("mirror workspace is free");
             let mut row =
-                crate::model::Workspace::new_with_terminal_marker(ROW, "row".into(), ROW, ROW, ROW);
+                tasty_model::Workspace::new_with_terminal_marker(ROW, "row".into(), ROW, ROW, ROW);
             row.mirror = true;
-            row.remote_row = Some(crate::model::RemoteBinding {
+            row.remote_row = Some(tasty_model::RemoteBinding {
                 profile: "host".into(),
                 remote_workspace: 4,
             });

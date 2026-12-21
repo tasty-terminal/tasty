@@ -1,7 +1,7 @@
 use super::*;
 use crate::core::host_event::PendingHostEvent;
-use crate::model::BinaryTree;
 use crate::state::layout_preview::{DividerCommit, LayoutTarget};
+use tasty_model::BinaryTree;
 
 /// pane 배치는 first와 second 안의 분할로, 첫 pane의 첫 tab은 surface 분할로 이루어진다.
 fn nested_layout() -> serde_json::Value {

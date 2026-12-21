@@ -266,7 +266,7 @@ impl App {
                     .sessions()
                     .find(|(_, engine)| owns(engine.core))
                     .map(|(state, engine)| {
-                        crate::model::StructurePresentationSnapshot::capture(
+                        tasty_model::StructurePresentationSnapshot::capture(
                             engine.workspaces(),
                             engine.categories(),
                             &state.navigation,

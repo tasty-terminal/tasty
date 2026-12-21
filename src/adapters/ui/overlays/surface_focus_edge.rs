@@ -6,10 +6,10 @@
 //! 띠 층은 `Order::Middle`이라 Foreground인 탭 바·host·plugin 팝업 셸보다 늘 아래다.
 
 use crate::app::plugins::plugin_display::PluginDisplay;
-use crate::model::PhysicalRect;
 use crate::runtime::engine::engine_read::EngineRead;
 use crate::state::MainViewState;
 use crate::state::focusing::surface_focus::FocusEdgeLeaf;
+use tasty_model::PhysicalRect;
 
 /// 이번 프레임의 띠 leaf를 모아 `state.surface_focus_edges`에 둔다. 탭 바가 탭과 높이를 고친 뒤,
 /// chrome 패널·점유 링과 같은 pane 배치(`pane_rects`)로 부른다.
@@ -207,7 +207,7 @@ mod scene_tests;
 #[cfg(test)]
 mod tests {
     use super::{ComposedPopup, composited_bodies, subtract};
-    use crate::model::{PhysicalPx, PhysicalRect};
+    use tasty_model::{PhysicalPx, PhysicalRect};
 
     fn r(x0: f32, y0: f32, x1: f32, y1: f32) -> egui::Rect {
         egui::Rect::from_min_max(egui::pos2(x0, y0), egui::pos2(x1, y1))

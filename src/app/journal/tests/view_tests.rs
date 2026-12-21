@@ -68,7 +68,7 @@ fn latest_view_supersedes_pending_tick_and_resume_ignores_legacy_positions() {
     let first = pane.tabs[0].id;
     let second = pane.tabs[1].id;
     let binding = session.journal_binding.clone().unwrap();
-    let mut choice = crate::model::StructurePresentationSnapshot::default();
+    let mut choice = tasty_model::StructurePresentationSnapshot::default();
     choice.selected_tabs.insert(pane_id, first);
     journal.queue_view(StoredView::capture(
         binding.clone(),
@@ -257,7 +257,7 @@ fn failed_view_write_retains_the_checkpoint_and_marks_its_engine_dirty() {
     let path = home.join_local("structure/views/slot-1/incarnation-1.json");
     // A fresh slot has no View manifest, so a valid sidecar holding a newer selection still blocks
     // an older save. A sidecar rejected when opening (unreadable or unsupported) would not.
-    let choice = crate::model::StructurePresentationSnapshot::default();
+    let choice = tasty_model::StructurePresentationSnapshot::default();
     let mut newer = serde_json::to_value(StoredView::capture(
         binding.clone(),
         &session.core_state,

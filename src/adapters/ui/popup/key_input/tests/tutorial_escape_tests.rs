@@ -159,7 +159,7 @@ fn explorer_scene() -> (
     register(&mut state);
     {
         let engine = session.borrow_mut();
-        let panel = crate::model::ExplorerPanel::new(sid, root.clone());
+        let panel = tasty_model::ExplorerPanel::new(sid, root.clone());
         state.explorer_views.get_or_init(&panel, None);
         start(&mut state);
         state.tutorial.keyboard_focus = false;

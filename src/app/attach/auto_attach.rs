@@ -49,8 +49,8 @@ use tasty_remote::ssh;
 use tasty_remote_profiles::{Passkeys, RemoteProfiles};
 
 use crate::app::App;
-use crate::model::RemoteBinding;
 use crate::view::ui::View as _;
+use tasty_model::RemoteBinding;
 use tasty_remote::client_session::SessionState;
 use tasty_remote::outbound::{AutoAttachOutcome, ReconnectSlot};
 use tasty_remote::transport::{AttachEndpoint, AttachWay};

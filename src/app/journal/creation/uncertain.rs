@@ -5,7 +5,7 @@ use super::*;
 /// objects (the private leaf and any replaced published one) end after their receipts.
 pub(in crate::app::journal) struct Withdrawn {
     pub(in crate::app::journal) installation: effect_runner::Installation,
-    pub(in crate::app::journal) surfaces: Vec<Box<dyn crate::model::Surface>>,
+    pub(in crate::app::journal) surfaces: Vec<Box<dyn tasty_model::Surface>>,
 }
 
 /// An uncertain transition retains either the installed owner or the rejected candidate receipt.

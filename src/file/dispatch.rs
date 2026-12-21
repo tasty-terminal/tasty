@@ -201,12 +201,12 @@ impl PickerOrigin {
         }
     }
 
-    fn scope(self) -> crate::model::popup_kind::PopupScope {
+    fn scope(self) -> tasty_model::popup_kind::PopupScope {
         match self {
             Self::Surface(sid) | Self::ShownIn(sid) => {
-                crate::model::popup_kind::PopupScope::Surface(sid)
+                tasty_model::popup_kind::PopupScope::Surface(sid)
             }
-            Self::Window => crate::model::popup_kind::PopupScope::Window,
+            Self::Window => tasty_model::popup_kind::PopupScope::Window,
         }
     }
 }

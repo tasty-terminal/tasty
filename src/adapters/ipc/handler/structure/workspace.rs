@@ -12,7 +12,7 @@ use tasty_ipc::stream::InheritCwd;
 pub(crate) fn resolve_category_param(
     engine: &crate::core::CoreState,
     params: &serde_json::Value,
-) -> Result<Option<crate::model::WorkspaceCategoryId>, String> {
+) -> Result<Option<tasty_model::WorkspaceCategoryId>, String> {
     let Some(token) = params::read_id_or_name(params, "category")? else {
         return Ok(None);
     };
@@ -24,7 +24,7 @@ pub(crate) fn resolve_category_param(
 
 /// 저장된 원격 행의 연결 대상. 로컬 workspace와 에이전트 mirror는 null이다.
 pub(crate) fn remote_row_to_json(
-    binding: &Option<crate::model::RemoteBinding>,
+    binding: &Option<tasty_model::RemoteBinding>,
 ) -> serde_json::Value {
     match binding {
         Some(binding) => json!({
@@ -38,7 +38,7 @@ pub(crate) fn remote_row_to_json(
 /// 저장된 원격 행의 연결 상태. 저장된 행이 아니면 null이다.
 fn remote_state(
     engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
-    ws: &crate::model::Workspace,
+    ws: &tasty_model::Workspace,
 ) -> serde_json::Value {
     if ws.remote_row.is_none() {
         return serde_json::Value::Null;

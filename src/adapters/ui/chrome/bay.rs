@@ -2,8 +2,8 @@
 
 use tasty_bay_layout::{Bay, BayCorners, BayLayout, BaySide, CornerOwner, solve};
 
-use crate::model::{LogicalPx, PhysicalPx, PhysicalRect};
 use crate::settings::Settings;
+use tasty_model::{LogicalPx, PhysicalPx, PhysicalRect};
 
 /// 메인 창의 최소 크기(논리 px). 첫 창과 새 창이 같은 값을 쓴다. 좌·우에 wide 사이드바를 함께 두어도 가운데가
 /// 남는 크기다(시험 `the_minimum_window_keeps_a_center_between_two_wide_sidebars`).

@@ -40,7 +40,7 @@ impl TerminalViewports {
         &self,
         engine: &EngineRead<'_>,
         id: u32,
-        rect: crate::model::PhysicalRect,
+        rect: tasty_model::PhysicalRect,
         key_focus: Option<u32>,
     ) -> Option<TerminalPaintRegion> {
         let terminal = engine.visible_terminal(id)?;

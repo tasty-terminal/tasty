@@ -510,12 +510,12 @@ impl WindowInput {
 }
 
 /// 시험 화면 1600x900 의 터미널 영역.
-fn layer_screen() -> crate::model::PhysicalRect {
-    crate::model::PhysicalRect {
-        x: crate::model::PhysicalPx(0.0),
-        y: crate::model::PhysicalPx(0.0),
-        width: crate::model::PhysicalPx(1600.0),
-        height: crate::model::PhysicalPx(900.0),
+fn layer_screen() -> tasty_model::PhysicalRect {
+    tasty_model::PhysicalRect {
+        x: tasty_model::PhysicalPx(0.0),
+        y: tasty_model::PhysicalPx(0.0),
+        width: tasty_model::PhysicalPx(1600.0),
+        height: tasty_model::PhysicalPx(900.0),
     }
 }
 
@@ -848,11 +848,11 @@ pub(crate) fn surface_marks(
     let ws = read
         .workspace_at(state.active_workspace_index(&read))
         .expect("workspace");
-    let screen = crate::model::PhysicalRect {
-        x: crate::model::PhysicalPx(0.0),
-        y: crate::model::PhysicalPx(0.0),
-        width: crate::model::PhysicalPx(1200.0),
-        height: crate::model::PhysicalPx(700.0),
+    let screen = tasty_model::PhysicalRect {
+        x: tasty_model::PhysicalPx(0.0),
+        y: tasty_model::PhysicalPx(0.0),
+        width: tasty_model::PhysicalPx(1200.0),
+        height: tasty_model::PhysicalPx(700.0),
     };
     let panes = state.pane_rects(&read, ws, screen, 1.0);
     crate::adapters::ui::overlays::surface_focus_edge::collect(state, &read, &panes, 1.0);

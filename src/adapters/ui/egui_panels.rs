@@ -1,11 +1,11 @@
 use egui::emath::GuiRounding as _;
 
 use crate::adapters::ui::surface::html_script_banner::remote_address_marker;
-use crate::model::PhysicalRect;
 use crate::runtime::engine::engine_read::EngineRead;
 use crate::state::MainViewState;
 use crate::state::focusing::focus_node::FocusNode;
 use crate::theme;
+use tasty_model::PhysicalRect;
 
 /// 탐색기의 최근 폴더를 RecentFiles에 저장할 kind. 주소창 자동완성에서 다시 읽는다.
 const EXPLORER_RECENT_KIND: &str = "directory";
@@ -147,7 +147,7 @@ pub fn draw_egui_panels(
     let mut pending_empty_action: Option<crate::empty_ui::EmptyAction> = None;
     // engine을 빌린 렌더 루프가 끝난 뒤 탐색기 액션을 적용한다.
     let mut pending_explorer_action: Option<(u32, crate::explorer_ui::ExplorerAction)> = None;
-    let mut pending_explorer_previews: Vec<(u32, crate::model::ExplorerPreview)> = Vec::new();
+    let mut pending_explorer_previews: Vec<(u32, tasty_model::ExplorerPreview)> = Vec::new();
     let mut drawn_explorers: Vec<u32> = Vec::new();
     let mut pending_explorer_hidden: Vec<(u32, bool)> = Vec::new();
 
@@ -1181,8 +1181,8 @@ mod explorer_command_tests {
             (A::GoForward, C::Forward),
             (A::GoUp, C::Up),
             (
-                A::SetSort(crate::model::SortColumn::Size),
-                C::Sort(crate::model::SortColumn::Size),
+                A::SetSort(tasty_model::SortColumn::Size),
+                C::Sort(tasty_model::SortColumn::Size),
             ),
             (A::NewTab, C::NewTab),
             (A::CloseTab(1), C::CloseTab(1)),

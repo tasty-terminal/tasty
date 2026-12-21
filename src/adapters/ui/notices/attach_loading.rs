@@ -1,9 +1,9 @@
 //! Attach drafts and nonblocking response wait. No timer owns a hidden View.
-use crate::model::{BinaryTree, LogicalPx, PhysicalRect};
 use crate::runtime::engine::engine_read::EngineRead;
 use crate::state::MainViewState;
 use crate::state::attach_pending::waits::{Wait, by_kind};
 use std::time::{Duration, Instant};
+use tasty_model::{BinaryTree, LogicalPx, PhysicalRect};
 
 pub(crate) fn draw(
     ctx: &egui::Context,
@@ -107,17 +107,17 @@ fn draw_waits(
         ) = entry.creation
         {
             let gap = if pane {
-                crate::model::PaneNode::border_width(scale)
+                tasty_model::PaneNode::border_width(scale)
             } else {
-                crate::model::SurfaceLayout::border_width(scale)
+                tasty_model::SurfaceLayout::border_width(scale)
             }
             .to_logical(scale);
             let divider = match direction {
-                crate::model::SplitDirection::Vertical => egui::Rect::from_min_max(
+                tasty_model::SplitDirection::Vertical => egui::Rect::from_min_max(
                     egui::pos2((LogicalPx(bounds.left()) - gap).value(), bounds.top()),
                     egui::pos2(bounds.left(), bounds.bottom()),
                 ),
-                crate::model::SplitDirection::Horizontal => egui::Rect::from_min_max(
+                tasty_model::SplitDirection::Horizontal => egui::Rect::from_min_max(
                     egui::pos2(bounds.left(), (LogicalPx(bounds.top()) - gap).value()),
                     egui::pos2(bounds.right(), bounds.top()),
                 ),
@@ -328,7 +328,7 @@ fn elapsed_label(seconds: u64) -> String {
 #[cfg(test)]
 mod chip_top_tests {
     use super::NoticeColumnPlace;
-    use crate::model::LogicalPx;
+    use tasty_model::LogicalPx;
 
     const GAP: LogicalPx = LogicalPx(8.0);
     const UNDER_TABS: LogicalPx = LogicalPx(44.0);
@@ -370,7 +370,7 @@ mod chip_top_tests {
 
 #[cfg(test)]
 mod chip_area_tests {
-    use crate::model::LogicalPx;
+    use tasty_model::LogicalPx;
 
     const BOUNDS: egui::Rect = egui::Rect {
         min: egui::pos2(0.0, 0.0),

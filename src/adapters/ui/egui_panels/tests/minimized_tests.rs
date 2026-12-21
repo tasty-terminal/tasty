@@ -1,7 +1,7 @@
 //! 최소화한 surface 의 egui 본문. 실제 빈 자리 surface 로 `draw_egui_panels` 를 돌고 그 프레임이 등록한 본문 영역을 본다.
 
 use crate::core::display_mode::SurfaceDisplayMode;
-use crate::model::PhysicalRect;
+use tasty_model::PhysicalRect;
 use tasty_type_geometry::length::PhysicalPx;
 
 fn frame(

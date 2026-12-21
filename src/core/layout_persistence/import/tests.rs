@@ -16,8 +16,8 @@ use super::surface_data::SurfaceData;
 use super::{
     ImportError, ImportMapping, ImportOutcome, ImportedView, ScrollbackSource, import_slot,
 };
-use crate::model::{PaneId, SurfaceId, WorkspaceCategoryId};
 use crate::runtime::journaling::journal::{self, engine_stream};
+use tasty_model::{PaneId, SurfaceId, WorkspaceCategoryId};
 
 const JOURNAL: &str = "journal-import-test";
 

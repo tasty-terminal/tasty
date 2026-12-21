@@ -4,7 +4,7 @@ use std::sync::{
 };
 use std::time::{Duration, Instant};
 
-use crate::model::{SurfaceId, WorkspaceId};
+use tasty_model::{SurfaceId, WorkspaceId};
 
 type NotificationId = u64;
 

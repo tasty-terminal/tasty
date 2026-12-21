@@ -533,7 +533,7 @@ mod tests {
     // 활성 workspace는 로컬로 두어 출발 surface 대신 활성 대상을 잘못 읽으면 드러나게 한다.
     fn push_background_mirror(engine: &mut crate::core::CoreState) -> (u32, u32) {
         let (ws_id, surface_id) = (9_000u32, 9_003u32);
-        let mut ws = crate::model::Workspace::new_with_terminal_marker(
+        let mut ws = tasty_model::Workspace::new_with_terminal_marker(
             ws_id,
             "mirror".to_string(),
             9_001,

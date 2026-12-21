@@ -1,10 +1,10 @@
 //! Tab bar actions → application and core state.
 
 use super::{PaneTabBarView, TabBarAction, compute_drop_index};
-use crate::model::LogicalPx;
 use crate::runtime::engine::engine_read::EngineRead;
 use crate::state::MainViewState;
 use egui::emath::GuiRounding as _;
+use tasty_model::LogicalPx;
 
 /// 탭바 동작을 처리한다. 직접 조작은 대상 pane으로 먼저 포커스를 옮긴다.
 pub fn apply_tab_bar_actions(

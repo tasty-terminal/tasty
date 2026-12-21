@@ -18,8 +18,8 @@ fn session_with_documents(
     EngineSession,
     std::sync::mpsc::Receiver<crate::plugin_bridge::host_cmd::HostCmd>,
 ) {
-    use crate::model::SplitDirection;
     use tasty_core::{DomainEvent as E, Placement, Ratio, SplitSpec, SurfaceSpec};
+    use tasty_model::SplitDirection;
     let spec = |id: u32, kind: &str| SurfaceSpec {
         id,
         kind: kind.into(),

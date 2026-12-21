@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 
-use crate::model::{
+use tasty_model::{
     EmptySurface, ExplorerPanel, ExplorerPreview, ExplorerTab, ExplorerViewMode, SortColumn,
     SortDir, Surface, WorkflowDirection, WorkflowGraphSurface, resolve_root,
 };
@@ -462,7 +462,7 @@ fn register_workflow_graph(registry: &SurfaceKindRegistry) {
 
 fn register_child_graph(registry: &SurfaceKindRegistry) {
     let make = |sid, _cwd: Option<&std::path::Path>, params: &Value| {
-        let surface = crate::model::ChildGraphSurface {
+        let surface = tasty_model::ChildGraphSurface {
             id: sid,
             base: params.get("base").and_then(parse_workspace_id),
             full_tree: params.get("full_tree").and_then(Value::as_bool),
@@ -480,7 +480,7 @@ fn register_child_graph(registry: &SurfaceKindRegistry) {
         snapshot: Arc::new(|s| {
             let panel = s
                 .as_any()
-                .downcast_ref::<crate::model::ChildGraphSurface>()?;
+                .downcast_ref::<tasty_model::ChildGraphSurface>()?;
             Some(json!({"base": panel.base, "full_tree": panel.full_tree}))
         }),
         preset_fields: vec![],
@@ -628,7 +628,7 @@ mod tests {
         assert_eq!(restored.kind(), "explorer");
         let ex = restored
             .as_any()
-            .downcast_ref::<crate::model::ExplorerPanel>()
+            .downcast_ref::<tasty_model::ExplorerPanel>()
             .unwrap();
         assert_eq!(ex.current_root(), root.as_path());
         assert_eq!(ex.cwd(), root.as_path());
@@ -857,7 +857,7 @@ mod tests {
         with_path["path"] = json!(abs_path("w/given").to_string_lossy());
         assert_eq!(name(None, &with_path), "given");
         // 둘 다 없으면 create 가 여는 홈의 이름이다. CLI 처럼 빠진 값을 null 로 보내도 같다.
-        let home = crate::model::default_root()
+        let home = tasty_model::default_root()
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_else(|| crate::i18n::t("surface.kind.explorer").to_string());
@@ -879,7 +879,7 @@ mod tests {
             .unwrap();
         let ex = restored
             .as_any()
-            .downcast_ref::<crate::model::ExplorerPanel>()
+            .downcast_ref::<tasty_model::ExplorerPanel>()
             .unwrap();
         assert_eq!(ex.cwd(), root.as_path());
         assert_eq!(ex.current_root(), root.as_path());
@@ -895,7 +895,7 @@ mod tests {
             .unwrap();
         let ex = s
             .as_any()
-            .downcast_ref::<crate::model::ExplorerPanel>()
+            .downcast_ref::<tasty_model::ExplorerPanel>()
             .unwrap();
         assert_eq!(ex.current_root(), cwd.as_path());
     }
@@ -909,7 +909,7 @@ mod tests {
             .unwrap();
         let ex = s
             .as_any()
-            .downcast_ref::<crate::model::ExplorerPanel>()
+            .downcast_ref::<tasty_model::ExplorerPanel>()
             .unwrap();
         let root = ex.cwd();
         assert!(
@@ -917,7 +917,7 @@ mod tests {
             "explorer root must never be relative: {root:?}"
         );
         assert_ne!(root, std::path::Path::new("."));
-        assert_eq!(root, crate::model::default_root());
+        assert_eq!(root, tasty_model::default_root());
     }
 
     #[test]
@@ -937,7 +937,7 @@ mod tests {
         ]) {
             let root = s
                 .as_any()
-                .downcast_ref::<crate::model::ExplorerPanel>()
+                .downcast_ref::<tasty_model::ExplorerPanel>()
                 .unwrap()
                 .cwd()
                 .to_path_buf();
@@ -963,7 +963,7 @@ mod tests {
         .unwrap();
         let ex = s
             .as_any()
-            .downcast_ref::<crate::model::ExplorerPanel>()
+            .downcast_ref::<tasty_model::ExplorerPanel>()
             .unwrap();
         assert_eq!(ex.cwd(), explicit.as_path());
 
@@ -972,7 +972,7 @@ mod tests {
             .unwrap();
         let ex = s
             .as_any()
-            .downcast_ref::<crate::model::ExplorerPanel>()
+            .downcast_ref::<tasty_model::ExplorerPanel>()
             .unwrap();
         assert_eq!(ex.cwd(), carry.as_path());
     }
@@ -981,7 +981,7 @@ mod tests {
     fn explorer_restore_normalizes_relative_snapshot_root() {
         let reg = registry_with_builtins();
         let def = reg.get("explorer").unwrap();
-        let home = crate::model::default_root();
+        let home = tasty_model::default_root();
 
         let dotted = json!({"tabs": [{"root": ".", "cwd": "."}], "active": 0});
         let ex = (def.restore)(1, None, &dotted)
@@ -989,7 +989,7 @@ mod tests {
             .unwrap();
         let ex = ex
             .as_any()
-            .downcast_ref::<crate::model::ExplorerPanel>()
+            .downcast_ref::<tasty_model::ExplorerPanel>()
             .unwrap();
         assert_eq!(ex.cwd(), home.as_path());
         assert_eq!(ex.current_root(), home.as_path());
@@ -1000,7 +1000,7 @@ mod tests {
             .unwrap();
         let ex = ex
             .as_any()
-            .downcast_ref::<crate::model::ExplorerPanel>()
+            .downcast_ref::<tasty_model::ExplorerPanel>()
             .unwrap();
         assert!(ex.cwd().is_absolute());
         assert_eq!(ex.cwd(), home.as_path());
@@ -1011,7 +1011,7 @@ mod tests {
             .unwrap();
         let ex = ex
             .as_any()
-            .downcast_ref::<crate::model::ExplorerPanel>()
+            .downcast_ref::<tasty_model::ExplorerPanel>()
             .unwrap();
         assert!(ex.cwd().is_absolute());
 
@@ -1022,7 +1022,7 @@ mod tests {
             .unwrap();
         let ex = ex
             .as_any()
-            .downcast_ref::<crate::model::ExplorerPanel>()
+            .downcast_ref::<tasty_model::ExplorerPanel>()
             .unwrap();
         assert_eq!(ex.cwd(), xy.as_path());
         assert_eq!(ex.current_root(), xy.as_path());

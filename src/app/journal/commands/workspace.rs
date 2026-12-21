@@ -237,7 +237,7 @@ fn reorder(request: &JsonRpcRequest, session: &EngineSession) -> Result<Resolved
 pub(super) fn remote_row_command(
     core: &crate::core::CoreState,
     order: &[u32],
-    workspace: &crate::model::Workspace,
+    workspace: &tasty_model::Workspace,
 ) -> Option<C> {
     Some(C::SetRemoteRow {
         id: workspace.id,
@@ -268,7 +268,7 @@ fn row_place(core: &crate::core::CoreState, order: &[u32], id: u32) -> (Option<u
 fn saved_row(
     core: &crate::core::CoreState,
     order: &[u32],
-    workspace: &crate::model::Workspace,
+    workspace: &tasty_model::Workspace,
 ) -> Option<tasty_core::RemoteRow> {
     let (after, rank) = row_place(core, order, workspace.id);
     Some(tasty_core::RemoteRow {

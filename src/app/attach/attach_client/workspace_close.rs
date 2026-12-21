@@ -224,10 +224,7 @@ pub(crate) fn forwarded_saved_row_close(
 }
 
 /// 지우는 surface가 저장된 원격 행 workspace의 전부이면 마지막 닫기 확인이다.
-fn empties_saved_row(
-    workspace: &crate::model::Workspace,
-    removed: &[u32],
-) -> Option<SavedRowClose> {
+fn empties_saved_row(workspace: &tasty_model::Workspace, removed: &[u32]) -> Option<SavedRowClose> {
     let all = workspace.all_surface_ids();
     (!all.is_empty() && all.iter().all(|surface| removed.contains(surface))).then_some(
         SavedRowClose {

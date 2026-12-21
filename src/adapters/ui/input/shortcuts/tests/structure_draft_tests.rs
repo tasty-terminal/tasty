@@ -6,10 +6,10 @@ use super::structure_tests::resolved;
 use crate::adapters::ui::menus::tools_menu::run_deferred_tools;
 use crate::app::command::DomainIntent;
 use crate::intent::{Intent, StructureTarget};
-use crate::model::SplitDirection;
 use crate::runtime::engine::engine_session::EngineSession;
 use crate::state::MainViewState;
 use crate::state::attach_pending::deferred::settle_first_created;
+use tasty_model::SplitDirection;
 
 /// 생성 대기 초안을 대상으로 한 구조 명령의 장면. 초안의 기준 surface 와 초안 id 를 돌려준다.
 fn draft_scene(

@@ -70,7 +70,7 @@ fn apply_result(
         if let Some(panel) = host
             .engine
             .find_surface_by_id(surface_id)
-            .and_then(|s| s.as_any().downcast_ref::<crate::model::ExplorerPanel>())
+            .and_then(|s| s.as_any().downcast_ref::<tasty_model::ExplorerPanel>())
         {
             let is_err = result.is_err();
             host.state

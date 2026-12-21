@@ -4,9 +4,9 @@ use egui::emath::GuiRounding as _;
 use tasty_type_appearance::theme::Theme;
 
 use crate::core::AttentionKind;
-use crate::model::PhysicalRect;
 use crate::state::MainViewState;
 use crate::theme;
+use tasty_model::PhysicalRect;
 
 pub fn draw_pane_dividers(ctx: &egui::Context, dividers: &[PhysicalRect], scale_factor: f32) {
     let th = theme::theme();
@@ -119,7 +119,7 @@ pub fn draw_surface_highlights(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::PhysicalPx;
+    use tasty_model::PhysicalPx;
 
     fn mk_rect(x: f32, y: f32, w: f32, h: f32) -> PhysicalRect {
         PhysicalRect {

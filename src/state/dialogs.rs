@@ -85,7 +85,7 @@ pub enum PendingNativeMenu {
         y: f32,
     },
     WorkspaceCategoryHeader {
-        cat_id: crate::model::WorkspaceCategoryId,
+        cat_id: tasty_model::WorkspaceCategoryId,
         x: f32,
         y: f32,
     },
@@ -182,7 +182,7 @@ pub struct DialogState {
     /// 복사 모드 진입 요청. 후속 단축키 처리에서 포커스를 확인한다.
     pub(crate) pending_enter_copy_mode: bool,
     /// 워크스페이스 프리셋 적용 대상 카테고리. 적용할 때 소비하고 닫을 때 지운다.
-    pub(crate) preset_apply_target_category: Option<crate::model::WorkspaceCategoryId>,
+    pub(crate) preset_apply_target_category: Option<tasty_model::WorkspaceCategoryId>,
     /// 탭·pane 프리셋 적용 대상. 팝업마다 열 때 정하고 그 팝업이 닫힐 때 지운다.
     #[cfg(feature = "gui")]
     pub(crate) preset_apply_targets:
@@ -493,7 +493,7 @@ pub(crate) struct FilePickerData {
 #[derive(Debug, Clone)]
 pub(crate) struct FinishedFilePicker {
     /// 피커가 열려 있던 범위. 결과를 넘기기 전까지 같은 범위의 새 피커를 막는다.
-    pub(crate) scope: crate::model::popup_kind::PopupScope,
+    pub(crate) scope: tasty_model::popup_kind::PopupScope,
     pub(crate) request_id: FilePickerRequestId,
     pub(crate) result: FilePickerResult,
     pub(crate) requester: Option<FilePickerRequester>,
@@ -607,7 +607,7 @@ pub enum RenameTarget {
     },
     NewCategory,
     CategoryName {
-        cat_id: crate::model::WorkspaceCategoryId,
+        cat_id: tasty_model::WorkspaceCategoryId,
     },
 }
 
@@ -629,8 +629,8 @@ impl RenameTarget {
     pub fn popup_scope(
         &self,
         engine: &crate::core::CoreState,
-    ) -> Option<crate::model::popup_kind::PopupScope> {
-        use crate::model::popup_kind::PopupScope;
+    ) -> Option<tasty_model::popup_kind::PopupScope> {
+        use tasty_model::popup_kind::PopupScope;
         match self {
             Self::WorkspaceName { workspace_id } | Self::WorkspaceSubtitle { workspace_id } => {
                 engine

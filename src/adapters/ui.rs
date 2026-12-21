@@ -73,8 +73,8 @@ pub fn draw_popups(
     ctx: &egui::Context,
     state: &mut crate::state::RequestContext,
     engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
-    pane_rects: &[(u32, crate::model::PhysicalRect)],
-    terminal_rect: crate::model::PhysicalRect,
+    pane_rects: &[(u32, tasty_model::PhysicalRect)],
+    terminal_rect: tasty_model::PhysicalRect,
     scale_factor: f32,
 ) -> LayoutContext {
     let draw_ctx = layout_context::build_layout_context(
@@ -94,7 +94,7 @@ pub(crate) fn draw_popups_in_layout(
     state: &mut crate::state::RequestContext,
     engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     draw_ctx: &LayoutContext,
-    terminal_rect: crate::model::PhysicalRect,
+    terminal_rect: tasty_model::PhysicalRect,
     scale_factor: f32,
 ) {
     // 닫힌 다음 프레임에는 무대 그리기가 실행되지 않아 일반 경로에서도 닫기 훅을 처리한다.
@@ -106,7 +106,7 @@ pub(crate) fn draw_popups_in_layout(
 
     popup::frame::draw_popup_layer(ctx, state, engine, draw_ctx);
     // 열 아래에 잇는 attach 대기 칩은 이번 프레임에 그린 자리(처음 띄우거나 옮긴 검색 막대 포함)로 열을 다시 잰다.
-    state.restore_notices.column_top = Some(crate::model::LogicalPx(
+    state.restore_notices.column_top = Some(tasty_model::LogicalPx(
         notice_column_now(state, terminal_rect, scale_factor)
             .rect
             .top(),
@@ -117,7 +117,7 @@ pub(crate) fn draw_popups_in_layout(
 /// 지금 창 범위 배너와 범위 위쪽에 붙은 팝업의 자리로 정한 안내 열.
 fn notice_column_now(
     state: &crate::state::RequestContext,
-    terminal_rect: crate::model::PhysicalRect,
+    terminal_rect: tasty_model::PhysicalRect,
     scale_factor: f32,
 ) -> popup::NoticeColumn {
     let mut obstacles = state.banners.window_scope_rects();
@@ -132,7 +132,7 @@ fn notice_column_now(
 
 /// PhysicalRect의 변환을 사용해 egui 논리 좌표를 만든다.
 /// egui API가 f32를 받는 이 경계에서만 길이 타입의 값을 꺼낸다.
-pub(crate) fn to_egui_rect(rect: crate::model::PhysicalRect, scale_factor: f32) -> egui::Rect {
+pub(crate) fn to_egui_rect(rect: tasty_model::PhysicalRect, scale_factor: f32) -> egui::Rect {
     let logical = rect.to_logical(scale_factor);
     egui::Rect::from_min_size(
         egui::pos2(logical.x.value(), logical.y.value()),

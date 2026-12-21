@@ -26,10 +26,10 @@ use crate::adapters::ui::popup::frame::draw_popup_layer;
 use crate::adapters::ui::popup::key_input::window_input_test_support::{PassHook, WindowInput};
 use crate::explorer_ui::view::ExplorerView;
 use crate::gfx::gpu::text_selection::HeldPastes;
-use crate::model::LogicalPx;
-use crate::model::PhysicalRect;
 use crate::state::RequestContext;
 use crate::state::focusing::focus_node::FocusNode;
+use tasty_model::LogicalPx;
+use tasty_model::PhysicalRect;
 
 /// L 에 탐색기 A(apple·banana·cherry), R 에 탐색기 B(xray·yak·zebra)가 있는 장면.
 struct TwoScene {
@@ -102,7 +102,7 @@ fn engine_scene(
             target: PANE_L,
             pane: PANE_R,
             split: tasty_core::SplitSpec {
-                direction: crate::model::SplitDirection::Vertical,
+                direction: tasty_model::SplitDirection::Vertical,
                 ratio: tasty_core::Ratio::from_f32(0.5),
                 placement: tasty_core::Placement::After,
             },
@@ -126,7 +126,7 @@ fn engine_scene(
     for (sid, dir) in [(SURFACE_L, a), (SURFACE_R, b)] {
         session.install_surface_object(
             sid,
-            Box::new(crate::model::ExplorerPanel::new(sid, dir.into())),
+            Box::new(tasty_model::ExplorerPanel::new(sid, dir.into())),
         );
     }
     state.navigation.select_pane(

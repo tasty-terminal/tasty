@@ -4,8 +4,8 @@ use super::{ScopePath, path_at, path_of_focus};
 use crate::adapters::ui::LayoutContext;
 use crate::adapters::ui::layout_context::SurfaceOwner;
 use crate::adapters::ui::popup::PopupScope;
-use crate::model::{LogicalPx, LogicalRect};
 use crate::state::RequestContext;
+use tasty_model::{LogicalPx, LogicalRect};
 
 pub(super) const WORKSPACE: u32 = 1;
 pub(super) const PANE_L: u32 = 10;
@@ -113,7 +113,7 @@ pub(super) fn scene(
             target: PANE_L,
             pane: PANE_R,
             split: tasty_core::SplitSpec {
-                direction: crate::model::SplitDirection::Vertical,
+                direction: tasty_model::SplitDirection::Vertical,
                 ratio: tasty_core::Ratio::from_f32(0.5),
                 placement: tasty_core::Placement::After,
             },
@@ -371,7 +371,7 @@ fn the_focus_path_is_the_same_from_the_engine_and_the_core_state() {
 
 #[test]
 fn the_layout_built_from_the_engine_records_who_owns_each_surface() {
-    use crate::model::{PhysicalPx, PhysicalRect};
+    use tasty_model::{PhysicalPx, PhysicalRect};
     let (mut state, mut session) = scene(PANE_L);
     // 탭 바가 있어야 콘텐츠 영역과 pane 사각형이 구별된다.
     state.tab_bar_height = PhysicalPx(30.0);

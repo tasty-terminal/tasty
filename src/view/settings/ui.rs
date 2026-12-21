@@ -598,7 +598,7 @@ impl SettingsUiState {
         // intent-exempt: 설정 창 내부 PopupManager 의 sub-popup open(충돌 팝업과 같은 경로).
         self.popups.open_centered_focused(
             FILE_PICKER_POPUP_ID,
-            crate::model::popup_kind::PopupScope::Window,
+            tasty_model::popup_kind::PopupScope::Window,
         );
     }
 
@@ -930,7 +930,7 @@ pub fn draw_settings_panel(ctx: &egui::Context, panel: SettingsPanelCtx<'_>) -> 
                                     }
                                     ui_state.popups.open_centered_focused(
                                         KEYBINDING_CONFLICT_POPUP_ID,
-                                        crate::model::popup_kind::PopupScope::Window,
+                                        tasty_model::popup_kind::PopupScope::Window,
                                     );
                                 }
 

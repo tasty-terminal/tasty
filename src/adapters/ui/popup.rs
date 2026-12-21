@@ -48,9 +48,9 @@ use tasty_type_geometry::length::LogicalPx;
 
 // 새 팝업은 popup::defs의 all_defs()에 등록한다.
 
-pub use crate::model::popup_kind::{PopupId, PopupScope};
 pub(crate) use lists::{PopupInput, PopupInputAddress, PopupInputPolicy};
 pub use payload::{PayloadSlot, PopupPayload};
+pub use tasty_model::popup_kind::{PopupId, PopupScope};
 pub use tasty_plugin_protocol::PopupCloseReason;
 pub use tasty_plugin_protocol::popup_decl::{
     PopupAnchor, PopupChrome, PopupContentMargin, PopupDecl, PopupDragHandle, PopupEscape,
@@ -1663,7 +1663,7 @@ mod tests {
         mgr.close(DUMMY_ID);
         assert!(mgr.take_closed_ids().is_empty());
 
-        mgr.open(DUMMY_ID, crate::model::popup_kind::PopupScope::Window);
+        mgr.open(DUMMY_ID, tasty_model::popup_kind::PopupScope::Window);
         mgr.close(DUMMY_ID);
         assert_eq!(mgr.take_closed_ids(), vec![DUMMY_ID]);
     }
@@ -1672,7 +1672,7 @@ mod tests {
     fn close_on_already_closed_popup_does_not_repush() {
         let mut mgr = PopupManager::new();
         mgr.register(dummy(false));
-        mgr.open(DUMMY_ID, crate::model::popup_kind::PopupScope::Window);
+        mgr.open(DUMMY_ID, tasty_model::popup_kind::PopupScope::Window);
         mgr.close(DUMMY_ID);
         assert_eq!(mgr.take_closed_ids(), vec![DUMMY_ID]);
 
@@ -1684,7 +1684,7 @@ mod tests {
     fn take_closed_queue_drains() {
         let mut mgr = PopupManager::new();
         mgr.register(dummy(false));
-        mgr.open(DUMMY_ID, crate::model::popup_kind::PopupScope::Window);
+        mgr.open(DUMMY_ID, tasty_model::popup_kind::PopupScope::Window);
         mgr.close(DUMMY_ID);
 
         assert_eq!(mgr.take_closed_ids(), vec![DUMMY_ID]);
@@ -1831,7 +1831,7 @@ mod tests {
         mgr.register(dummy(true));
         mgr.open_at_focused(
             DUMMY_ID,
-            crate::model::popup_kind::PopupScope::Window,
+            tasty_model::popup_kind::PopupScope::Window,
             egui::pos2(500.0, 500.0),
         );
 

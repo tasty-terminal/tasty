@@ -470,7 +470,7 @@ fn palette_edit_paths_run_on_the_enter_surface() {
 /// 쌓인 요청 중 새 workspace 요청의 카테고리.
 fn new_workspace_requests(
     state: &mut crate::state::MainViewState,
-) -> Vec<Option<crate::model::WorkspaceCategoryId>> {
+) -> Vec<Option<tasty_model::WorkspaceCategoryId>> {
     state
         .take_pending_intents()
         .into_iter()

@@ -9,7 +9,7 @@ use tasty_utils::local_path::LocalPathExt as _;
 
 use serde::{Deserialize, Serialize};
 
-use crate::model::RemoteBinding;
+use tasty_model::RemoteBinding;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ForceDetachedRows {

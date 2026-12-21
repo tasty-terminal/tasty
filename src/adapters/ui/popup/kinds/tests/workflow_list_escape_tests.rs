@@ -10,11 +10,11 @@ fn frame(
     engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     events: Vec<egui::Event>,
 ) {
-    let term = crate::model::PhysicalRect {
-        x: crate::model::PhysicalPx(0.0),
-        y: crate::model::PhysicalPx(0.0),
-        width: crate::model::PhysicalPx(1600.0),
-        height: crate::model::PhysicalPx(900.0),
+    let term = tasty_model::PhysicalRect {
+        x: tasty_model::PhysicalPx(0.0),
+        y: tasty_model::PhysicalPx(0.0),
+        width: tasty_model::PhysicalPx(1600.0),
+        height: tasty_model::PhysicalPx(900.0),
     };
     let raw = egui::RawInput {
         screen_rect: Some(egui::Rect::from_min_size(
@@ -52,7 +52,7 @@ fn one_escape_on_the_detail_view_returns_to_the_list() {
     }
     state.popups.open_at_focused(
         WORKFLOW_LIST_POPUP_ID,
-        crate::model::popup_kind::PopupScope::Window,
+        tasty_model::popup_kind::PopupScope::Window,
         egui::pos2(100.0, 100.0),
     );
     let ctx = egui::Context::default();
@@ -136,7 +136,7 @@ fn detail_scene() -> (
     }
     state.popups.open_at_focused(
         WORKFLOW_LIST_POPUP_ID,
-        crate::model::popup_kind::PopupScope::Window,
+        tasty_model::popup_kind::PopupScope::Window,
         egui::pos2(100.0, 100.0),
     );
     let ctx = egui::Context::default();
@@ -399,7 +399,7 @@ fn expanded_list(
         .open_request(
             &crate::intent::OpenRequest::new(
                 WORKFLOW_LIST_POPUP_ID,
-                crate::model::popup_kind::PopupScope::Surface(surface),
+                tasty_model::popup_kind::PopupScope::Surface(surface),
             )
             .centered()
             .focused(),

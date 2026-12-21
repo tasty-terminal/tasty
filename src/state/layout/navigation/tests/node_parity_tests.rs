@@ -10,7 +10,7 @@ use tasty_core::{DomainEvent as E, Placement, Ratio, SplitSpec};
 
 use super::tests::{Tree, hold, split, tab};
 use super::*;
-use crate::model::{
+use tasty_model::{
     RestoredPresentation, SplitDirection, SplitNode, StructurePresentation,
     StructurePresentationSnapshot,
 };
@@ -146,16 +146,16 @@ impl Reference {
         changed
     }
 
-    fn goto_tab(&mut self, pane: &Pane, index: usize) -> crate::model::TabSwitch {
+    fn goto_tab(&mut self, pane: &Pane, index: usize) -> tasty_model::TabSwitch {
         let Some(tab) = pane.tabs.get(index) else {
-            return crate::model::TabSwitch::OutOfRange {
+            return tasty_model::TabSwitch::OutOfRange {
                 tabs: pane.tabs.len(),
             };
         };
         if self.select_tab(pane, tab.id) {
-            crate::model::TabSwitch::Switched
+            tasty_model::TabSwitch::Switched
         } else {
-            crate::model::TabSwitch::AlreadyActive
+            tasty_model::TabSwitch::AlreadyActive
         }
     }
 
@@ -528,7 +528,7 @@ fn workspace(id: u32, pane: u32, tab_id: u32, surfaces: &[u32]) -> Workspace {
         tab.split_surface_by_id_generic(
             pair[0],
             SplitDirection::Horizontal,
-            crate::model::SurfaceDescriptor::new(pair[1], "empty"),
+            tasty_model::SurfaceDescriptor::new(pair[1], "empty"),
         );
     }
     ws

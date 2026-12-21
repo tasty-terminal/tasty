@@ -28,11 +28,11 @@ fn journal_publishes_an_empty_tab_while_the_window_thread_waits() {
         attachment: registry.attached_window(window).unwrap(),
         navigation: view.navigation.clone(),
         geometry: super::split_floor::SplitGeometry {
-            terminal_rect: crate::model::PhysicalRect {
-                x: crate::model::PhysicalPx(0.),
-                y: crate::model::PhysicalPx(0.),
-                width: crate::model::PhysicalPx(800.),
-                height: crate::model::PhysicalPx(600.),
+            terminal_rect: tasty_model::PhysicalRect {
+                x: tasty_model::PhysicalPx(0.),
+                y: tasty_model::PhysicalPx(0.),
+                width: tasty_model::PhysicalPx(800.),
+                height: tasty_model::PhysicalPx(600.),
             },
             tab_bar_height: view.tab_bar_height,
             scale: 1.,

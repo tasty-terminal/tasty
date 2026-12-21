@@ -56,12 +56,12 @@ use crate::adapters::ui::popup::kinds::transfer::{
 };
 use crate::adapters::ui::popup::{PopupId, title_bar_height};
 use crate::intent::{Intent, UiIntent};
-use crate::model::{PhysicalPx, PhysicalRect};
 use crate::state::{
     FileHandlerPickerData, FileHandlerPickerResult, FilePickerData, FilePickerResult, FpLoadState,
     PendingScriptConfirm, RenameTarget,
 };
 use tasty_approval::{ApprovalId, ApprovalRequest, Requester, Severity};
+use tasty_model::{PhysicalPx, PhysicalRect};
 
 const CONVERT_SURFACE_POPUP_ID: PopupId = "convert_surface";
 const RENAME_POPUP_ID: PopupId = "rename";
@@ -180,7 +180,7 @@ fn open_with_payload(
     payload: crate::adapters::ui::popup::PopupPayload,
 ) {
     state.popups.open_request(
-        &crate::intent::OpenRequest::new(id, crate::model::popup_kind::PopupScope::Window)
+        &crate::intent::OpenRequest::new(id, tasty_model::popup_kind::PopupScope::Window)
             .at(FIXED_POS)
             .focused()
             .with_payload(payload),
@@ -200,7 +200,7 @@ fn holds_payload(state: &crate::state::RequestContext, id: PopupId) -> bool {
 fn open_convert_with_selection(state: &mut crate::state::RequestContext, surface_id: u32) {
     let request = crate::intent::OpenRequest::new(
         CONVERT_SURFACE_POPUP_ID,
-        crate::model::popup_kind::PopupScope::Window,
+        tasty_model::popup_kind::PopupScope::Window,
     )
     .at(FIXED_POS)
     .focused()
@@ -290,7 +290,7 @@ fn rename_escape_close_clears_dialog_state() {
             RenameTarget::NewCategory,
             "abc".to_string(),
         ),
-        crate::model::popup_kind::PopupScope::Window,
+        tasty_model::popup_kind::PopupScope::Window,
         Some(FIXED_POS),
     );
 
@@ -310,7 +310,7 @@ fn rename_x_button_close_clears_dialog_state() {
             RenameTarget::NewCategory,
             "abc".to_string(),
         ),
-        crate::model::popup_kind::PopupScope::Window,
+        tasty_model::popup_kind::PopupScope::Window,
         Some(FIXED_POS),
     );
     let (pos, size) = primed_popup_geometry(RENAME_POPUP_ID, &mut state, &mut engine);
@@ -381,7 +381,7 @@ fn transfer_progress_close_intent_drops_its_rows() {
 
 fn xfer_err(name: &str) -> TransferError {
     TransferError {
-        scope: crate::model::popup_kind::PopupScope::Surface(1),
+        scope: tasty_model::popup_kind::PopupScope::Surface(1),
         name: name.to_string(),
         reason: "boom".to_string(),
         retry: None,
@@ -573,7 +573,7 @@ fn command_palette_outside_click_close_resets_query_and_selection() {
     assert!(!holds_payload(&state, COMMAND_PALETTE_POPUP_ID));
     state.popups.open(
         COMMAND_PALETTE_POPUP_ID,
-        crate::model::popup_kind::PopupScope::Window,
+        tasty_model::popup_kind::PopupScope::Window,
     );
     assert!(!holds_payload(&state, COMMAND_PALETTE_POPUP_ID));
 }
@@ -597,7 +597,7 @@ fn port_scanner_outside_click_close_preserves_scan_results() {
     };
     state.popups.open_at_focused(
         PORT_SCANNER_POPUP_ID,
-        crate::model::popup_kind::PopupScope::Window,
+        tasty_model::popup_kind::PopupScope::Window,
         FIXED_POS,
     );
 
@@ -753,7 +753,7 @@ fn confirm_delete_category_close_intent_drops_its_target_at_once() {
 fn occupied_workspace_with_popup(
     state: &mut crate::state::RequestContext,
     engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>,
-) -> (crate::model::WorkspaceId, Vec<u32>) {
+) -> (tasty_model::WorkspaceId, Vec<u32>) {
     let ws_id = engine.workspace_at(0).expect("workspace index is valid").id;
     let members = engine
         .workspace_at(0)
@@ -1072,7 +1072,7 @@ fn a_closed_confirm_leaves_no_target_behind() {
         assert!(!state.popups.is_open(id), "{id}");
         state
             .popups
-            .open(id, crate::model::popup_kind::PopupScope::Window);
+            .open(id, tasty_model::popup_kind::PopupScope::Window);
         assert!(!holds_payload(&state, id), "{id}");
     }
 }
@@ -1147,7 +1147,7 @@ fn open_picker_at_fixed_pos(state: &mut crate::state::MainViewState) {
         state,
         &crate::intent::OpenRequest::new(
             PICKER_POPUP_ID,
-            crate::model::popup_kind::PopupScope::Window,
+            tasty_model::popup_kind::PopupScope::Window,
         )
         .at(FIXED_POS)
         .focused()
@@ -1338,7 +1338,7 @@ fn open_file_picker_at_fixed_pos(state: &mut crate::state::MainViewState) {
         state,
         &crate::intent::OpenRequest::new(
             FILE_PICKER_POPUP_ID,
-            crate::model::popup_kind::PopupScope::Window,
+            tasty_model::popup_kind::PopupScope::Window,
         )
         .at(FIXED_POS)
         .focused()
@@ -1424,7 +1424,7 @@ fn approval_x_button_close_with_empty_queue_does_not_refire() {
     let mut engine = engine_session.borrow_mut();
     state.popups.open_at_focused(
         APPROVAL_POPUP_ID,
-        crate::model::popup_kind::PopupScope::Window,
+        tasty_model::popup_kind::PopupScope::Window,
         FIXED_POS,
     );
     push_approval(&mut engine, &mut state, "req-1");
@@ -1453,7 +1453,7 @@ fn an_approval_resolved_while_closed_is_not_reopened() {
     push_approval(&mut engine, &mut state, "req-1");
     state.popups.open_at_focused(
         APPROVAL_POPUP_ID,
-        crate::model::popup_kind::PopupScope::Window,
+        tasty_model::popup_kind::PopupScope::Window,
         FIXED_POS,
     );
     crate::intent::popup::handle(
@@ -1483,7 +1483,7 @@ fn approval_x_button_close_with_pending_queue_refires_open_popup() {
     push_approval(&mut engine, &mut state, "req-2");
     state.popups.open_at_focused(
         APPROVAL_POPUP_ID,
-        crate::model::popup_kind::PopupScope::Window,
+        tasty_model::popup_kind::PopupScope::Window,
         FIXED_POS,
     );
     let (pos, size) = primed_popup_geometry(APPROVAL_POPUP_ID, &mut state, &mut engine);
@@ -1513,7 +1513,7 @@ fn approval_close_intent_now_refires_open_popup() {
     push_approval(&mut engine, &mut state, "req-2");
     state.popups.open_at_focused(
         APPROVAL_POPUP_ID,
-        crate::model::popup_kind::PopupScope::Window,
+        tasty_model::popup_kind::PopupScope::Window,
         FIXED_POS,
     );
 
@@ -1550,7 +1550,7 @@ fn close_intent_now_clears_cleanup_after_next_frame() {
             RenameTarget::NewCategory,
             "abc".to_string(),
         ),
-        crate::model::popup_kind::PopupScope::Window,
+        tasty_model::popup_kind::PopupScope::Window,
         Some(FIXED_POS),
     );
 
@@ -1602,7 +1602,7 @@ fn accepting_a_tab_preset_keeps_the_open_workspace_preset_category() {
     state.dialogs.preset_apply_target_category = Some(1);
     state.popups.open_at_focused(
         APPLY_WORKSPACE_POPUP_ID,
-        crate::model::popup_kind::PopupScope::Window,
+        tasty_model::popup_kind::PopupScope::Window,
         FIXED_POS,
     );
     assert!(open_for_pane(
@@ -1653,7 +1653,7 @@ fn preset_apply_x_button_close_clears_selection_and_target_category() {
     );
     state.popups.open_at_focused(
         APPLY_WORKSPACE_POPUP_ID,
-        crate::model::popup_kind::PopupScope::Window,
+        tasty_model::popup_kind::PopupScope::Window,
         FIXED_POS,
     );
     let (pos, size) = primed_popup_geometry(APPLY_WORKSPACE_POPUP_ID, &mut state, &mut engine);
@@ -1687,7 +1687,7 @@ fn preset_apply_outside_click_close_clears_selection_and_target_category() {
     );
     state.popups.open_at_focused(
         APPLY_WORKSPACE_POPUP_ID,
-        crate::model::popup_kind::PopupScope::Window,
+        tasty_model::popup_kind::PopupScope::Window,
         FIXED_POS,
     );
 
@@ -1720,7 +1720,7 @@ fn preset_apply_cancel_action_close_clears_selection_and_target_category() {
     );
     state.popups.open_at_focused(
         APPLY_WORKSPACE_POPUP_ID,
-        crate::model::popup_kind::PopupScope::Window,
+        tasty_model::popup_kind::PopupScope::Window,
         FIXED_POS,
     );
 
@@ -1740,7 +1740,7 @@ fn preset_apply_cancel_action_close_clears_selection_and_target_category() {
 /// 닫힌 실패 팝업의 다음 실패는 닫힌 팝업의 범위로 다시 연다.
 #[test]
 fn the_next_transfer_error_opens_in_its_own_surface() {
-    use crate::model::popup_kind::PopupScope;
+    use tasty_model::popup_kind::PopupScope;
     let (mut state, mut engine_session) = test_state();
     let engine = engine_session.borrow_mut();
     let items = ["a.txt", "b.txt"]
@@ -1778,7 +1778,7 @@ fn the_next_transfer_error_opens_in_its_own_surface() {
 #[test]
 fn failures_in_two_surfaces_wait_in_their_own_popups() {
     use crate::adapters::ui::popup::kinds::transfer::push_error;
-    use crate::model::popup_kind::PopupScope;
+    use tasty_model::popup_kind::PopupScope;
     let (mut state, mut engine_session) = crate::state::tests::two_pane_fixture();
     let mut engine = engine_session.borrow_mut();
     for (name, sid) in [("a.txt", 101), ("b.txt", 201), ("c.txt", 101)] {
@@ -1851,7 +1851,7 @@ fn xfer_row(id: u64, surface_id: u32) -> crate::adapters::ui::popup::kinds::tran
 /// surface별 진행 팝업 인스턴스가 가진 행 id.
 fn progress_rows_by_surface(state: &crate::state::RequestContext) -> Vec<(u32, Vec<u64>)> {
     use crate::adapters::ui::popup::kinds::transfer::TRANSFER_PROGRESS_POPUP_ID;
-    use crate::model::popup_kind::PopupScope;
+    use tasty_model::popup_kind::PopupScope;
     let mut out: Vec<(u32, Vec<u64>)> = state
         .popups
         .instances_of(TRANSFER_PROGRESS_POPUP_ID)
@@ -1906,7 +1906,7 @@ fn uploads_in_two_surfaces_show_two_progress_popups_with_their_own_rows() {
     use crate::adapters::ui::popup::kinds::transfer::{
         TRANSFER_PROGRESS_POPUP_ID, begin_progress_row, progress_row_mut,
     };
-    use crate::model::popup_kind::PopupScope;
+    use tasty_model::popup_kind::PopupScope;
     let (mut state, _engine_session) = test_state();
     begin_progress_row(&mut state, xfer_row(1, 7));
     begin_progress_row(&mut state, xfer_row(2, 8));
@@ -1950,7 +1950,7 @@ fn uploads_in_two_surfaces_show_two_progress_popups_with_their_own_rows() {
 #[test]
 fn an_upload_failure_falls_back_to_its_mirror_workspace() {
     use crate::adapters::ui::popup::kinds::transfer::upload_error_scope;
-    use crate::model::popup_kind::PopupScope;
+    use tasty_model::popup_kind::PopupScope;
     assert_eq!(
         upload_error_scope(7, true, 3, true),
         Some(PopupScope::Surface(7))
@@ -1966,7 +1966,7 @@ fn an_upload_failure_falls_back_to_its_mirror_workspace() {
 #[test]
 fn a_pushed_failure_opens_in_its_own_scope() {
     use crate::adapters::ui::popup::kinds::transfer::push_error;
-    use crate::model::popup_kind::PopupScope;
+    use tasty_model::popup_kind::PopupScope;
     let (mut state, _engine_session) = test_state();
     let mut err = xfer_err("a.png");
     err.scope = PopupScope::Workspace(3);

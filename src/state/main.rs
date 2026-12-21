@@ -4,9 +4,9 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PendingMove {
     Workspace(u32),
-    Surface(crate::model::SurfaceId),
-    Tab(crate::model::TabId),
-    Pane(crate::model::PaneId),
+    Surface(tasty_model::SurfaceId),
+    Tab(tasty_model::TabId),
+    Pane(tasty_model::PaneId),
 }
 
 /// Every view holds a handle to the same app-owned slot. The source survives
@@ -178,7 +178,7 @@ pub struct MainViewState {
     /// 지금 화면에 드러난 네이티브 WebView 영역(물리 픽셀). egui보다 위에 그려지므로
     /// 탭 스트립 툴팁이 이 영역을 피해 배치한다. WebView 동기화가 매 프레임 갱신한다.
     #[cfg(feature = "gui")]
-    pub(crate) native_content_rects: Vec<crate::model::PhysicalRect>,
+    pub(crate) native_content_rects: Vec<tasty_model::PhysicalRect>,
     /// Popup manager for internal popups (notification panel, etc.).
     #[cfg(feature = "gui")]
     pub(crate) popups: crate::adapters::ui::PopupManager,
@@ -392,7 +392,7 @@ pub struct MainViewState {
     /// 직전 패스에 그린 타이틀바 패널의 배치 영역(물리 좌표). 타이틀바를 그리지 않은 패스 뒤에는 없다.
     /// 좌버튼 누름을 터미널로 보낼지 정할 때 egui 판정(직전 패스의 포인터 위치)을 보완한다.
     #[cfg(feature = "gui")]
-    pub(crate) titlebar_rect: Option<crate::model::PhysicalRect>,
+    pub(crate) titlebar_rect: Option<tasty_model::PhysicalRect>,
     /// 저장이 멈춘 동안 포인터가 받을 수 있는 영역(안내·닫기 버튼) 위에 있는지.
     #[cfg(feature = "gui")]
     pub(crate) halt_pointer_inside: bool,
@@ -516,7 +516,7 @@ pub struct MainViewState {
 
     /// 플러그인 팝업의 (instance_id, 콘텐츠 물리 rect). GPU가 z-order에 맞춰 mesh를 합성한다.
     #[cfg(feature = "gui")]
-    pub(crate) plugin_mesh_popup_regions: Vec<(u64, crate::model::PhysicalRect)>,
+    pub(crate) plugin_mesh_popup_regions: Vec<(u64, tasty_model::PhysicalRect)>,
 
     /// 이번 프레임에 포커스 띠를 칠할 leaf. 탭 바 갱신 뒤 한 번 모으고 링과 띠가 함께 읽는다.
     #[cfg(feature = "gui")]
@@ -538,7 +538,7 @@ pub struct MainViewState {
     /// 키 포커스가 있는 플러그인 팝업의 IME 캐럿(창 물리 좌표).
     /// PopupPaintFrame에서 받은 값을 렌더 때 갱신하며 MainView가 OS 후보창 위치에 사용한다.
     #[cfg(feature = "gui")]
-    pub(crate) plugin_popup_ime_cursor_area: Option<crate::model::PhysicalRect>,
+    pub(crate) plugin_popup_ime_cursor_area: Option<tasty_model::PhysicalRect>,
 
     /// 플러그인 팝업별 context 전송 상태. MeshForwardCommon을 사용한다.
     #[cfg(feature = "gui")]
@@ -574,7 +574,7 @@ pub struct MainViewState {
 
     /// 플러그인 배너의 (instance_id, 콘텐츠 물리 rect). 호스트 egui 뒤에 mesh를 합성한다.
     #[cfg(feature = "gui")]
-    pub(crate) plugin_mesh_banner_regions: Vec<(u64, crate::model::PhysicalRect)>,
+    pub(crate) plugin_mesh_banner_regions: Vec<(u64, tasty_model::PhysicalRect)>,
 
     /// 플러그인 배너별 context 전송 상태. MeshForwardCommon을 사용한다.
     #[cfg(feature = "gui")]

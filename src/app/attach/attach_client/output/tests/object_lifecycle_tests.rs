@@ -43,7 +43,7 @@ fn address(engine: &EngineMut<'_>, id: u32) -> *const () {
     let object = engine
         .surface_object(id)
         .unwrap_or_else(|| panic!("surface {id} has an object"));
-    object as *const dyn crate::model::Surface as *const ()
+    object as *const dyn tasty_model::Surface as *const ()
 }
 
 /// 새 연결(잎 하나, descriptor만 있는 문서 하나) → 구조 delta(잎이 다른 문서로 옮겨 감) → 구조 delta(잎이

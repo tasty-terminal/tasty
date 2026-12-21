@@ -23,7 +23,7 @@ pub(super) struct OverlayCut {
 impl OverlayCut {
     /// 요청의 영역은 이미 정수 물리 px 다. 반올림은 부동소수 오차만 흡수한다.
     pub fn from_request(request: &super::overlay::OverlayRequest<'_>) -> Self {
-        let px = |v: crate::model::PhysicalPx| v.value().round() as i32;
+        let px = |v: tasty_model::PhysicalPx| v.value().round() as i32;
         Self {
             regions: request
                 .regions

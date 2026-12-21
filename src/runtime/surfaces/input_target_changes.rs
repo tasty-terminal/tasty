@@ -1,6 +1,6 @@
 //! surface ID는 그대로인데 입력을 받는 대상이 바뀐 기록. 종류가 바뀐 surface는 앞 대상의 조합을 이어받지 않는다.
 //! 기록은 모든 창의 조합을 확인하는 발행 한 회차 동안만 남으므로 닫힌 surface의 것이 쌓이지 않는다.
-use crate::model::SurfaceId;
+use tasty_model::SurfaceId;
 
 #[derive(Default)]
 pub(crate) struct InputTargetChanges {

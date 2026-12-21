@@ -1,6 +1,6 @@
 use super::*;
-use crate::model::SplitDirection;
 use tasty_core::{DomainEvent as E, Placement, Ratio, SplitSpec, SurfaceSpec};
+use tasty_model::SplitDirection;
 
 fn fixture_events(ids: Vec<u32>, extra: Vec<E>) -> Vec<E> {
     let mut events = vec![E::CategoryCreated {
@@ -89,7 +89,7 @@ pub(super) fn hold(mut workspace: Workspace) -> crate::core::CoreState {
 }
 
 /// Set the default-focus hint on the split node `id` of `layout`, as a stored choice would.
-fn hint(layout: &crate::model::SurfaceLayout, id: NodeKey, focus_second: bool) {
+fn hint(layout: &tasty_model::SurfaceLayout, id: NodeKey, focus_second: bool) {
     layout.for_each_split(&mut |node| {
         if node.id() == id {
             node.hint().write_selection(Some(focus_second));
@@ -128,9 +128,9 @@ pub(super) fn split(target: u32, id: u32) -> E {
 
 /// The hint the owner reports for the split `id` while visiting it in `layout`.
 fn split_focus_second(
-    owner: &dyn crate::model::StructurePresentation,
-    layout: &crate::model::SurfaceLayout,
-    id: crate::model::NodeKey,
+    owner: &dyn tasty_model::StructurePresentation,
+    layout: &tasty_model::SurfaceLayout,
+    id: tasty_model::NodeKey,
 ) -> bool {
     let mut hint = None;
     layout.for_each_split(&mut |node| {
@@ -345,19 +345,19 @@ fn tab_navigation_reports_no_change_and_missing_targets_without_mutating_structu
     let mut nav = NavigationState::default();
     assert_eq!(
         nav.goto_tab(&workspaces, pane, 0),
-        crate::model::TabSwitch::AlreadyActive
+        tasty_model::TabSwitch::AlreadyActive
     );
     assert_eq!(
         nav.goto_tab(&workspaces, pane, 2),
-        crate::model::TabSwitch::Switched
+        tasty_model::TabSwitch::Switched
     );
     assert_eq!(
         nav.goto_tab(&workspaces, pane, 2),
-        crate::model::TabSwitch::AlreadyActive
+        tasty_model::TabSwitch::AlreadyActive
     );
     assert_eq!(
         nav.goto_tab(&workspaces, pane, 9),
-        crate::model::TabSwitch::OutOfRange { tabs: 3 }
+        tasty_model::TabSwitch::OutOfRange { tabs: 3 }
     );
     assert_eq!(nav.tab_id(pane), Some(12));
     assert_eq!(
@@ -383,13 +383,13 @@ fn legacy_split_hints_follow_node_identity_through_extract_and_resplit() {
     tab.split_surface_by_id_generic(
         1000,
         SplitDirection::Horizontal,
-        crate::model::SurfaceDescriptor::new(1001, "empty"),
+        tasty_model::SurfaceDescriptor::new(1001, "empty"),
     );
     let root = tab.layout().split_node().expect("split").id();
     tab.split_surface_by_id_generic(
         1001,
         SplitDirection::Vertical,
-        crate::model::SurfaceDescriptor::new(1002, "empty"),
+        tasty_model::SurfaceDescriptor::new(1002, "empty"),
     );
     let nav = NavigationState::default();
     hint(tab.layout(), root, false);
@@ -533,7 +533,7 @@ fn removed_category_presentation_is_reclaimed() {
     state.navigation.collapsed_categories_mut().insert(2);
     state
         .tab_bar_scroll
-        .insert(u32::MAX, crate::model::LogicalPx(12.0));
+        .insert(u32::MAX, tasty_model::LogicalPx(12.0));
     assert!(before.core_state.categories().iter().any(|c| c.id == 2));
     let after = fixture(vec![1], vec![]);
     state.reconcile_presentation(&after.core_state);

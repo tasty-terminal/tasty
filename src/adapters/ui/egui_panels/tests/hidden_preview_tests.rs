@@ -1,10 +1,10 @@
 //! 미리보기 경계선을 끄는 중에 가려진 탐색기. 가려진 탐색기는 그리지 않으므로 그 끌기를 그리기 쪽에서 끝낼 수 없다.
 
 use crate::app::engine_action::EngineAction;
-use crate::model::{ExplorerPanel, ExplorerPreview, PhysicalRect};
 use crate::runtime::engine::engine_session::EngineSession;
 use crate::state::RequestContext;
 use egui::{Event, Modifiers, PointerButton, pos2, vec2};
+use tasty_model::{ExplorerPanel, ExplorerPreview, PhysicalRect};
 use tasty_type_geometry::length::{LogicalPx, PhysicalPx};
 
 const W: f32 = 1000.0;

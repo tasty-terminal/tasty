@@ -69,7 +69,7 @@ pub(crate) struct RetiringKind {
 }
 
 impl RetiringKind {
-    pub(crate) fn capture(surface: &dyn crate::model::Surface) -> Self {
+    pub(crate) fn capture(surface: &dyn tasty_model::Surface) -> Self {
         Self {
             surface_id: surface.surface_id().expect("retiring leaf has an ID"),
             mesh: surface

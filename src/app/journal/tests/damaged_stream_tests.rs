@@ -313,7 +313,7 @@ fn a_view_save_waits_while_a_slot_is_damaged() {
             first.journal_binding.clone().unwrap(),
             &first.core_state,
             Some(workspace),
-            &crate::model::StructurePresentationSnapshot::default(),
+            &tasty_model::StructurePresentationSnapshot::default(),
         ),
     );
     let mut stall = StallBudget::new(&journal);
@@ -404,7 +404,7 @@ fn a_skipped_snapshot_row_survives_view_saves_and_restarts() {
                 first.journal_binding.clone().unwrap(),
                 &first.core_state,
                 Some(workspace),
-                &crate::model::StructurePresentationSnapshot::default(),
+                &tasty_model::StructurePresentationSnapshot::default(),
             ),
         );
         let mut stall = StallBudget::new(&journal);

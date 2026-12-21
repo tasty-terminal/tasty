@@ -133,7 +133,7 @@ pub(crate) enum EngineAction {
     #[cfg(feature = "gui")]
     ExplorerPreview {
         target: SurfaceBinding,
-        preview: crate::model::ExplorerPreview,
+        preview: tasty_model::ExplorerPreview,
     },
     /// 탐색기의 숨김 파일 표시 여부를 model 에 남겨 레이아웃 스냅샷에 싣는다.
     #[cfg(feature = "gui")]
@@ -148,7 +148,7 @@ pub(crate) enum EngineAction {
     WorkflowSelection {
         target: SurfaceBinding,
         workflow_id: Option<String>,
-        direction: crate::model::WorkflowDirection,
+        direction: tasty_model::WorkflowDirection,
     },
     RecordTyping {
         target: SurfaceBinding,
@@ -227,7 +227,7 @@ impl EngineAction {
                             .surface_object_mut(target.surface_id())
                             .and_then(|s| {
                                 s.as_any_mut()
-                                    .downcast_mut::<crate::model::ChildGraphSurface>()
+                                    .downcast_mut::<tasty_model::ChildGraphSurface>()
                             })
                 {
                     panel.base = *base;
@@ -463,7 +463,7 @@ impl EngineAction {
                     .and_then(|surface| {
                         surface
                             .as_any_mut()
-                            .downcast_mut::<crate::model::ExplorerPanel>()
+                            .downcast_mut::<tasty_model::ExplorerPanel>()
                     })
             && panel.preview != *preview
         {
@@ -488,7 +488,7 @@ impl EngineAction {
                     .and_then(|surface| {
                         surface
                             .as_any_mut()
-                            .downcast_mut::<crate::model::WorkflowGraphSurface>()
+                            .downcast_mut::<tasty_model::WorkflowGraphSurface>()
                     })
         {
             workflow.workflow_id = workflow_id.clone();
@@ -509,7 +509,7 @@ impl EngineAction {
             .and_then(|surface| {
                 surface
                     .as_any_mut()
-                    .downcast_mut::<crate::model::ExplorerPanel>()
+                    .downcast_mut::<tasty_model::ExplorerPanel>()
             })
         {
             explorer.active_tab_mut().set_cwd(folder.clone());

@@ -18,10 +18,10 @@ use crate::adapters::ui::popup::display::{self, CollapsedDraw};
 use crate::adapters::ui::popup::key_input::occlusion::{Occluder, PointOwnership, point_ownership};
 use crate::adapters::ui::popup::{self, PopupManager, PopupScope, key_input::press};
 use crate::app::plugins::plugin_display::PluginDisplay;
-use crate::model::LogicalPx;
 use crate::plugin::manifest::PopupAnchor;
 use crate::plugin_bridge::wire_scroll;
 use crate::state::RequestContext;
+use tasty_model::LogicalPx;
 use tasty_ui_widgets::CollapsedPlacement;
 
 mod cover_layers;
@@ -604,7 +604,7 @@ fn route_press(
 /// Marks the point in the shell's paint list where the plugin renderer supplies the body.
 pub(crate) struct PopupMeshPaint {
     pub(crate) instance: u64,
-    pub(crate) region: crate::model::PhysicalRect,
+    pub(crate) region: tasty_model::PhysicalRect,
 }
 
 struct MeshSnap {

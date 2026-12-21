@@ -1239,8 +1239,8 @@ mod view_tests {
 mod sizer_wiring_tests {
     use super::*;
     use crate::adapters::ui::draw_popups;
-    use crate::model::{PhysicalPx, PhysicalRect};
     use crate::state::tests::test_state;
+    use tasty_model::{PhysicalPx, PhysicalRect};
 
     fn run_one_frame(
         state: &mut MainViewState,
@@ -1264,7 +1264,7 @@ mod sizer_wiring_tests {
         state.popups.open_request(
             &crate::intent::OpenRequest::new(
                 COMMAND_PALETTE_POPUP_ID,
-                crate::model::popup_kind::PopupScope::Window,
+                tasty_model::popup_kind::PopupScope::Window,
             )
             .at(egui::pos2(100.0, 100.0))
             .focused()
@@ -1294,7 +1294,7 @@ mod sizer_wiring_tests {
         state.popups.open_request(
             &crate::intent::OpenRequest::new(
                 COMMAND_PALETTE_POPUP_ID,
-                crate::model::popup_kind::PopupScope::Window,
+                tasty_model::popup_kind::PopupScope::Window,
             )
             .at(egui::pos2(100.0, 100.0))
             .focused()

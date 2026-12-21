@@ -11,7 +11,7 @@ impl PlatformWebView {
         self.remote.designate(Designation::Url(url.to_string()));
         // 같은 문서의 fragment 이동은 load-changed 없이 끝난다(측정). Loading을 세우면 풀리지 않는다.
         if self.nav_state.get() == NavState::Done
-            && crate::model::is_same_document_fragment_move(self.webview.uri().as_deref(), url)
+            && tasty_model::is_same_document_fragment_move(self.webview.uri().as_deref(), url)
         {
             self.webview.load_uri(url);
             return;
@@ -58,9 +58,9 @@ impl PlatformWebView {
     }
 
     /// 주소 표시용 탐색 정보. 주소 선택 규칙은 `committed_document_url`이 정한다.
-    pub fn nav_info(&self) -> crate::model::WebViewNavInfo {
-        crate::model::WebViewNavInfo {
-            url: crate::model::committed_document_url(
+    pub fn nav_info(&self) -> tasty_model::WebViewNavInfo {
+        tasty_model::WebViewNavInfo {
+            url: tasty_model::committed_document_url(
                 self.nav_state.get(),
                 self.webview.uri().map(|u| u.to_string()),
                 self.committed_url.borrow().clone(),

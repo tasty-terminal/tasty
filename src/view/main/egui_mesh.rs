@@ -14,10 +14,10 @@ use tasty_plugin_protocol::{
 };
 
 use crate::app::plugins::plugin_display::PluginDisplay;
-use crate::model::{PhysicalPx, PhysicalRect};
 use crate::plugin_bridge::MeshForwardCommon;
 use crate::state::mesh_frames::{MeshButtonRoute, MeshButtonStage, MeshPress, MeshSide};
 use crate::state::pointer::pointer_grabs::{EndedPress, Grab};
+use tasty_model::{PhysicalPx, PhysicalRect};
 
 use super::MainView;
 use crate::view::ui::View as _;

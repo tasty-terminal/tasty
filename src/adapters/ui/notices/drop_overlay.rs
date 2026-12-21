@@ -4,8 +4,8 @@
 //! download 글리프 + "Drop to open" 라벨을 그린다(`tasty_ui_widgets::file_drop_overlay`).
 //! `HoveredFileCancelled` / `DroppedFile` 직후 사라진다.
 
-use crate::model::PhysicalRect;
 use crate::state::MainViewState;
+use tasty_model::PhysicalRect;
 
 /// 여러 파일을 끌어올 때 라벨 뒤에 붙는 개수 문구. 번역문은 이름 붙은 `{n}` 자리로 개수를 받는다.
 fn multi_files_label(count: usize) -> String {

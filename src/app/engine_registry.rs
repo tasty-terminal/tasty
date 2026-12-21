@@ -1028,7 +1028,7 @@ mod tests {
         };
         crate::adapters::ui::popup::kinds::file_handler_picker::open_for_test(
             &mut state,
-            crate::model::popup_kind::PopupScope::Window,
+            tasty_model::popup_kind::PopupScope::Window,
             data,
         );
         let window_key = state.window_key.get();

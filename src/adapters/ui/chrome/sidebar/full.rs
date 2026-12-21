@@ -18,7 +18,7 @@ pub(super) fn entry_view(
     pending: Option<crate::state::PendingMove>,
     engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     global_idx: usize,
-    ws: &crate::model::Workspace,
+    ws: &tasty_model::Workspace,
     active_ws: usize,
 ) -> WorkspaceEntryView {
     let surface_ids = ws.all_surface_ids();
@@ -48,7 +48,7 @@ pub(super) fn entry_view(
 /// 카테고리 표시가 켜져 있으면 저장된 순서로 그룹을 만든다. 행은 전역 워크스페이스 인덱스를 유지한다.
 pub(super) fn build_category_sections(
     notices: &crate::adapters::ui::notices::attach_notice::AttachNotices,
-    presentation: &dyn crate::model::StructurePresentation,
+    presentation: &dyn tasty_model::StructurePresentation,
     pending: Option<crate::state::PendingMove>,
     engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     active_ws: usize,
@@ -476,13 +476,13 @@ pub(crate) fn webview_holes(state: &MainViewState) -> impl Iterator<Item = egui:
 pub(crate) fn webview_notice_cards(
     state: &MainViewState,
     scale_factor: f32,
-) -> Vec<crate::model::PhysicalRect> {
+) -> Vec<tasty_model::PhysicalRect> {
     let physical = |r: egui::Rect| {
-        crate::model::LogicalRect {
-            x: crate::model::LogicalPx(r.min.x),
-            y: crate::model::LogicalPx(r.min.y),
-            width: crate::model::LogicalPx(r.width()),
-            height: crate::model::LogicalPx(r.height()),
+        tasty_model::LogicalRect {
+            x: tasty_model::LogicalPx(r.min.x),
+            y: tasty_model::LogicalPx(r.min.y),
+            width: tasty_model::LogicalPx(r.width()),
+            height: tasty_model::LogicalPx(r.height()),
         }
         .to_physical(scale_factor)
     };
@@ -531,7 +531,7 @@ pub(crate) fn separator_x(
         screen,
         layout,
         side,
-        crate::model::PhysicalPx(0.0),
+        tasty_model::PhysicalPx(0.0),
         scale_factor,
     )?;
     let [top, _] =

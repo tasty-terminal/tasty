@@ -27,7 +27,7 @@ impl App {
         command: &IpcCommand,
         checked: &crate::ipc::handler::CheckedRequest<'_>,
         session: &EngineSession,
-        presentation: &dyn crate::model::StructurePresentation,
+        presentation: &dyn tasty_model::StructurePresentation,
     ) -> bool {
         if command.request.method != "preset.capture" {
             return false;
@@ -48,7 +48,7 @@ impl App {
         &mut self,
         command: &IpcCommand,
         session: &EngineSession,
-        presentation: &dyn crate::model::StructurePresentation,
+        presentation: &dyn tasty_model::StructurePresentation,
     ) -> bool {
         let id = command.request.id.clone().unwrap_or_default();
         let (kind, source, name) =
@@ -172,7 +172,7 @@ impl App {
             .sessions()
             .find(|(_, engine)| owns(engine.core))
             .map(|(state, engine)| {
-                crate::model::StructurePresentationSnapshot::capture(
+                tasty_model::StructurePresentationSnapshot::capture(
                     engine.workspaces(),
                     engine.categories(),
                     &state.navigation,
@@ -216,7 +216,7 @@ impl App {
         engine: crate::runtime::engine::engine_session::EngineId,
         kind: tasty_presets::PresetKind,
         source: u32,
-        presentation: &crate::model::StructurePresentationSnapshot,
+        presentation: &tasty_model::StructurePresentationSnapshot,
         origin: &crate::intent::IntentOrigin,
     ) -> Result<(), String> {
         let view = self
@@ -279,8 +279,8 @@ impl App {
                 };
                 main.state.toasts.push(
                     crate::i18n::t(key),
-                    crate::model::toast_kind::ToastKind::Info,
-                    crate::model::toast_kind::ToastScope::Window,
+                    tasty_model::toast_kind::ToastKind::Info,
+                    tasty_model::toast_kind::ToastScope::Window,
                 );
                 if notice.origin.is_user() {
                     main.state.dialogs.pending_open_preset_window = true;
@@ -292,8 +292,8 @@ impl App {
                 if notice.origin.is_user() {
                     main.state.toasts.push(
                         crate::i18n::t("preset.toast.save_failed"),
-                        crate::model::toast_kind::ToastKind::Error,
-                        crate::model::toast_kind::ToastScope::Window,
+                        tasty_model::toast_kind::ToastKind::Error,
+                        tasty_model::toast_kind::ToastScope::Window,
                     );
                 }
             }

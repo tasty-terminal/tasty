@@ -38,7 +38,7 @@ pub(crate) fn draw_overlays(
     state: &mut MainViewState,
     engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     draw_ctx: &crate::adapters::ui::LayoutContext,
-    terminal_rect: crate::model::PhysicalRect,
+    terminal_rect: tasty_model::PhysicalRect,
     scale_factor: f32,
 ) {
     let reduced_motion = engine.settings.accessibility.reduced_motion;
@@ -153,7 +153,7 @@ pub(crate) fn draw_overlays(
 #[test]
 fn view_banner_begins_inside_the_scaled_work_area_below_the_top_bar() {
     use crate::adapters::ui::notices::banner::{BannerKey, BannerScope, BannerState, defs};
-    use crate::model::{PhysicalPx, PhysicalRect};
+    use tasty_model::{PhysicalPx, PhysicalRect};
     let (mut state, mut session) = crate::state::tests::test_state();
     let engine = session.borrow_mut();
     let theme = crate::theme::theme();

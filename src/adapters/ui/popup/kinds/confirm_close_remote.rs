@@ -292,7 +292,7 @@ mod tests {
                     body: crate::intent::Intent::Ui(crate::intent::UiIntent::ReopenPopup(
                         crate::intent::OpenRequest {
                             id: CONFIRM_CLOSE_REMOTE_POPUP_ID,
-                            scope: crate::model::popup_kind::PopupScope::Window,
+                            scope: tasty_model::popup_kind::PopupScope::Window,
                             placement: crate::intent::PopupPlacement::ScopeCenter,
                             focus: true,
                             ..
@@ -322,7 +322,7 @@ mod tests {
         }
         assert_eq!(
             state.popups.open_scope(CONFIRM_CLOSE_REMOTE_POPUP_ID),
-            Some(&crate::model::popup_kind::PopupScope::Window)
+            Some(&tasty_model::popup_kind::PopupScope::Window)
         );
         let rows: Vec<_> = state
             .popups

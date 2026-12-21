@@ -1040,7 +1040,7 @@ impl ExplorerViewStore {
     pub(crate) fn end_hidden_resizes(
         &mut self,
         drawn: &[SurfaceId],
-    ) -> Vec<(SurfaceId, crate::model::ExplorerPreview)> {
+    ) -> Vec<(SurfaceId, tasty_model::ExplorerPreview)> {
         let hidden = self
             .views
             .iter_mut()
@@ -1538,7 +1538,7 @@ mod tests {
 
     #[test]
     fn converting_away_and_back_under_the_same_id_shows_the_new_panels_preview() {
-        use crate::model::ExplorerPreview;
+        use tasty_model::ExplorerPreview;
         use tasty_type_geometry::length::LogicalPx;
         let mut store = ExplorerViewStore::default();
         let mut saved = ExplorerPanel::new(5, PathBuf::from("/w"));

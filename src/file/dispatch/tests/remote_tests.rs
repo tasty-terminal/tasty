@@ -1589,7 +1589,7 @@ fn push_other_mirror(
     let engine = engine_session.borrow_mut();
     let id = 900_002;
     let mut workspace =
-        crate::model::Workspace::new_with_terminal_marker(id, "other".into(), id, id, id);
+        tasty_model::Workspace::new_with_terminal_marker(id, "other".into(), id, id, id);
     workspace.mirror = true;
     engine.core.push_mirror_workspace(workspace);
     id

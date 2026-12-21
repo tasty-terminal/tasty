@@ -195,8 +195,8 @@ pub(crate) fn zoom_call_result(
 #[cfg(all(test, feature = "gui"))]
 mod tests {
     use super::*;
-    use crate::model::SplitDirection;
     use serde_json::json;
+    use tasty_model::SplitDirection;
 
     fn fixture(
         markdown_count: u32,
@@ -525,7 +525,7 @@ mod tests {
     // explicit_reload 는 생략·null·false 면 일반 요청이고 bool 이 아니면 거절한다. label·작성자·통지는 일반 요청과 같다.
     #[test]
     fn set_url_reads_explicit_reload_as_an_optional_boolean() {
-        use crate::model::Surface as _;
+        use tasty_model::Surface as _;
         let (state, mut engine_session) = fixture(0, true);
         let engine = engine_session.borrow_mut();
         let md_sid = focused_surface_id(&state, &engine.as_ref());

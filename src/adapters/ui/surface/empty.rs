@@ -1,8 +1,8 @@
 //! EmptySurface의 egui 렌더링. 가운데 Surface Type 버튼과, 빈 자리가 된 사유가 있으면 그 위의 문장.
 //! 모양은 갤러리와 같은 `tasty_ui_widgets::empty_surface`가 그린다. 여기서는 문장을 번역해 넘긴다.
 
-use crate::model::{EmptyCause, EmptyReason, EmptySurface};
 use crate::theme;
+use tasty_model::{EmptyCause, EmptyReason, EmptySurface};
 
 /// Action bubbled up from the empty surface UI.
 pub enum EmptyAction {

@@ -1,5 +1,5 @@
 use super::*;
-use crate::model::SplitDirection;
+use tasty_model::SplitDirection;
 
 fn test_engine() -> crate::runtime::engine::engine_session::EngineSession {
     use tasty_core::{DomainEvent as E, Placement, Ratio, SplitSpec, SurfaceSpec};

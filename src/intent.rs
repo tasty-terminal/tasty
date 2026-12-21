@@ -24,8 +24,8 @@ pub mod rename;
 #[cfg(all(debug_assertions, feature = "gui"))]
 pub mod watch;
 
-use crate::model::SplitDirection;
-use crate::model::popup_kind::{PopupId, PopupScope};
+use tasty_model::SplitDirection;
+use tasty_model::popup_kind::{PopupId, PopupScope};
 
 pub use preset::ClonedPreset;
 // 도메인도 origin을 사용하므로 정의를 core에 두고 여기서는 재수출한다.
@@ -155,7 +155,7 @@ pub enum Intent {
         kind: tasty_presets::PresetKind,
         name: String,
         /// Workspace 프리셋의 소속 카테고리. None이면 normal이며 Tab/Pane에서는 무시한다.
-        category: Option<crate::model::WorkspaceCategoryId>,
+        category: Option<tasty_model::WorkspaceCategoryId>,
         /// 탭·pane 프리셋을 적용할 pane. 팝업을 열 때 정한 대상이다. None이면 포커스 pane이다.
         target_pane_id: Option<u32>,
     },
@@ -170,7 +170,7 @@ pub enum Intent {
     CapturePreset {
         kind: tasty_presets::PresetKind,
         source: u32,
-        presentation: crate::model::StructurePresentationSnapshot,
+        presentation: tasty_model::StructurePresentationSnapshot,
     },
 
     /// 사용자 입력이 정한 surface를 분할한다. 대상은 입력 시점에 정하고, 해석할 때 포커스를 다시 읽지 않는다.
@@ -258,7 +258,7 @@ pub enum Intent {
         kind: Option<String>,
         params: serde_json::Value,
         /// 새 워크스페이스의 소속 카테고리. None이면 normal이다.
-        category: Option<crate::model::WorkspaceCategoryId>,
+        category: Option<tasty_model::WorkspaceCategoryId>,
         /// terminal workspace의 cwd 상속 원본. 입력 때 선택된 surface다.
         cwd_source: Option<u32>,
     },

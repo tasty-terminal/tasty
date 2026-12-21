@@ -10,7 +10,7 @@ impl Notification {
     pub(super) fn resolve(
         self,
         engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
-        presentation: &dyn crate::model::StructurePresentation,
+        presentation: &dyn tasty_model::StructurePresentation,
     ) -> Option<PendingHostEvent> {
         match self {
             Self::Ready(event) => Some(event),

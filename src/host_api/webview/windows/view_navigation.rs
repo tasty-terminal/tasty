@@ -214,7 +214,7 @@ impl PlatformWebView {
     }
 
     /// 주소 표시용 탐색 정보. 주소 선택 규칙은 `committed_document_url`이 정한다.
-    pub fn nav_info(&self) -> crate::model::WebViewNavInfo {
+    pub fn nav_info(&self) -> tasty_model::WebViewNavInfo {
         let live = webview_source(&self.webview).unwrap_or_else(|e| {
             self.note_nav_info_failure("Source", &e);
             None
@@ -229,8 +229,8 @@ impl PlatformWebView {
         if let Err(e) = unsafe { self.webview.CanGoForward(&mut forward) } {
             self.note_nav_info_failure("CanGoForward", &e);
         }
-        crate::model::WebViewNavInfo {
-            url: crate::model::committed_document_url(
+        tasty_model::WebViewNavInfo {
+            url: tasty_model::committed_document_url(
                 self.nav_state.get(),
                 live,
                 self.committed_url.borrow().clone(),

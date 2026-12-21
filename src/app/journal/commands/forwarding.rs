@@ -90,8 +90,8 @@ pub(super) fn local_op(
             let selected =
                 |pane: u32| source(super::create_spec::selected_in_view(core, view, pane));
             let axis = |direction| match direction {
-                crate::model::SplitDirection::Horizontal => SplitAxis::Horizontal,
-                crate::model::SplitDirection::Vertical => SplitAxis::Vertical,
+                tasty_model::SplitDirection::Horizontal => SplitAxis::Horizontal,
+                tasty_model::SplitDirection::Vertical => SplitAxis::Vertical,
             };
             match spec.destination {
                 super::create_spec::Destination::Tab { pane, .. } => Some(StructuralOp::NewTab {

@@ -132,7 +132,7 @@ pub(crate) fn split_tab_with_a_draft() -> (
                 data: None,
             },
             split: tasty_core::SplitSpec {
-                direction: crate::model::SplitDirection::Horizontal,
+                direction: tasty_model::SplitDirection::Horizontal,
                 ratio: tasty_core::Ratio::from_f32(0.5),
                 placement: tasty_core::Placement::After,
             },

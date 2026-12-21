@@ -1,6 +1,7 @@
 //! Presentation of non-interactive work. The request owns completion and cancellation.
 use super::{MainViewState, attach_pending::waits::WaitKind};
-use crate::{core::CoreState, model::PhysicalRect};
+use crate::core::CoreState;
+use tasty_model::PhysicalRect;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -130,7 +131,7 @@ impl MainViewState {
 #[cfg(all(test, debug_assertions))]
 mod tests {
     use super::*;
-    use crate::model::PhysicalPx;
+    use tasty_model::PhysicalPx;
 
     #[test]
     fn guards_and_bounds_share_the_same_branch() {

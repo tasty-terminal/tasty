@@ -112,10 +112,10 @@ fn a_drop_position_decides_even_without_a_cursor() {
 #[test]
 fn a_drop_off_any_surface_binds_the_pane_under_the_cursor() {
     use crate::file::dispatch::FileResultPlace;
-    use crate::model::PhysicalPx;
+    use tasty_model::PhysicalPx;
     let (mut state, engine) = crate::state::tests::two_pane_fixture();
     state.tab_bar_height = PhysicalPx(24.0);
-    let terminal_rect = crate::model::PhysicalRect {
+    let terminal_rect = tasty_model::PhysicalRect {
         x: PhysicalPx(0.0),
         y: PhysicalPx(0.0),
         width: PhysicalPx(800.0),

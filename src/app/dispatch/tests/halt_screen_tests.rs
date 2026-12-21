@@ -4,10 +4,10 @@
 use super::app_level::{PLUGIN, app, call};
 use super::halt_round_tests::round;
 use crate::app::App;
-use crate::model::EmptySurface;
 use crate::state::MainViewState;
 use serde_json::json;
 use std::time::{Duration, Instant};
+use tasty_model::EmptySurface;
 use winit::window::WindowId;
 
 const OTHER: &str = "com.example.other";

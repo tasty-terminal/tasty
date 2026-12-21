@@ -14,7 +14,7 @@ pub(crate) struct CompletionView {
 impl CompletionView {
     pub(crate) fn capture(
         core: &crate::core::CoreState,
-        presentation: &dyn crate::model::StructurePresentation,
+        presentation: &dyn tasty_model::StructurePresentation,
     ) -> Self {
         let mut focused_panes = std::collections::BTreeMap::new();
         let mut selected_tabs = std::collections::BTreeMap::new();

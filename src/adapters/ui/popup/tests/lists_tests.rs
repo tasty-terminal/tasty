@@ -190,7 +190,7 @@ fn removing_a_remote_row_rebinds_a_shared_pane_id_and_keeps_the_picker_until_the
         core.push_mirror_workspace(tasty_model::Workspace::new_remote_row(
             id,
             format!("row{id}"),
-            crate::model::RemoteBinding {
+            tasty_model::RemoteBinding {
                 profile: "p".into(),
                 remote_workspace: id,
             },
@@ -236,7 +236,7 @@ fn two_rows_sharing_pane_zero() -> tasty_core::CoreState {
         core.push_mirror_workspace(tasty_model::Workspace::new_remote_row(
             id,
             format!("row{id}"),
-            crate::model::RemoteBinding {
+            tasty_model::RemoteBinding {
                 profile: "p".into(),
                 remote_workspace: id,
             },
@@ -350,7 +350,7 @@ fn quiet_popups_rank_by_mount_order_when_declarations_arrive_out_of_order() {
     use crate::adapters::ui::popup::{PopupEscape, PopupInputPolicy, PopupKeyboard};
     let mut popups = PopupManager::new();
     for id in 1..=3 {
-        popups.mount_plugin_for_test(id, crate::model::popup_kind::PopupScope::Window);
+        popups.mount_plugin_for_test(id, tasty_model::popup_kind::PopupScope::Window);
     }
     let declared = |keyboard| PopupInputPolicy {
         keyboard,

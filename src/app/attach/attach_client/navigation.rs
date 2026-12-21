@@ -7,8 +7,8 @@ mod layout_tests;
 mod tests;
 
 use crate::ipc::stream::StructuralOp;
-use crate::model::Workspace;
 use std::collections::HashMap;
+use tasty_model::Workspace;
 use tasty_remote::client_session::PendingOpFocus;
 pub(super) fn pending_op_focus_for(
     op: &StructuralOp,

@@ -41,11 +41,11 @@ pub(super) fn emit_split(
     mgr: &mut PluginManager,
     original_pane: u32,
     new_pane: u32,
-    direction: crate::model::SplitDirection,
+    direction: tasty_model::SplitDirection,
 ) {
     let direction = match direction {
-        crate::model::SplitDirection::Horizontal => SplitDirection::Horizontal,
-        crate::model::SplitDirection::Vertical => SplitDirection::Vertical,
+        tasty_model::SplitDirection::Horizontal => SplitDirection::Horizontal,
+        tasty_model::SplitDirection::Vertical => SplitDirection::Vertical,
     };
     let payload = PaneSplit {
         original_pane,

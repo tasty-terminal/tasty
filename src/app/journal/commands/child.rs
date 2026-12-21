@@ -364,7 +364,7 @@ pub(super) fn launch_cwd(
 /// 확인했지만 plugin 을 거쳐 온 값이라 여기서 다시 확인한다. 모르는 값은 거절한다.
 pub(super) fn remote_cwd_source(
     input: &serde_json::Value,
-    pane: &crate::model::Pane,
+    pane: &tasty_model::Pane,
     id: &serde_json::Value,
 ) -> Result<super::create_spec::CwdSource, JsonRpcResponse> {
     use super::create_spec::CwdSource;

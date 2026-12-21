@@ -553,7 +553,7 @@ impl MainView {
                 self.state.dialogs.fallback_menu = Some(menu);
                 let req = crate::intent::OpenRequest::new(
                     ID,
-                    crate::model::popup_kind::PopupScope::Window,
+                    tasty_model::popup_kind::PopupScope::Window,
                 )
                 .at(pos)
                 .focused();
@@ -619,7 +619,7 @@ impl MainView {
             self.state.dialogs.fallback_menu = None;
             if let Some(instance) = self.state.popups.instance_for(
                 crate::adapters::ui::menus::fallback_menu::ID,
-                &crate::model::popup_kind::PopupScope::Window,
+                &tasty_model::popup_kind::PopupScope::Window,
             ) {
                 crate::input::tree::dispatch::close_popup(
                     &mut self.state,
@@ -1125,7 +1125,7 @@ impl MainView {
         ws_idx: usize,
     ) -> (
         Vec<crate::platform::native_menu::MenuItem>,
-        Vec<crate::model::WorkspaceCategoryId>,
+        Vec<tasty_model::WorkspaceCategoryId>,
     ) {
         use crate::platform::native_menu::MenuItem;
         let ws_count = engine.workspaces().len();
@@ -1206,7 +1206,7 @@ impl MainView {
         &mut self,
         engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
         ws_idx: usize,
-        move_targets: &[crate::model::WorkspaceCategoryId],
+        move_targets: &[tasty_model::WorkspaceCategoryId],
         id: u32,
     ) {
         if let Some(&cat_id) = move_targets.get((id - 200) as usize) {
@@ -1229,7 +1229,7 @@ impl MainView {
     fn handle_workspace_category_header_native_menu(
         &mut self,
         engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
-        cat_id: crate::model::WorkspaceCategoryId,
+        cat_id: tasty_model::WorkspaceCategoryId,
         x: f32,
         y: f32,
     ) {
@@ -2123,7 +2123,7 @@ fn open_pane_preset_popup(
 fn open_window_popup(state: &mut crate::state::MainViewState, id: &'static str) {
     state.dispatch_intent(
         crate::intent::UiIntent::OpenPopup(
-            crate::intent::OpenRequest::new(id, crate::model::popup_kind::PopupScope::Window)
+            crate::intent::OpenRequest::new(id, tasty_model::popup_kind::PopupScope::Window)
                 .centered()
                 .focused(),
         )

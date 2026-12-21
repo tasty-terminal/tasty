@@ -13,11 +13,11 @@ pub(super) fn collect_html_surfaces(
     let active_ws = view.state.active_workspace_index(engine);
     let mut active_html: std::collections::HashMap<u32, crate::webview::WebViewBounds> =
         std::collections::HashMap::new();
-    let mut active_physical: std::collections::HashMap<u32, crate::model::PhysicalRect> =
+    let mut active_physical: std::collections::HashMap<u32, tasty_model::PhysicalRect> =
         std::collections::HashMap::new();
-    let mut active_holes: std::collections::HashMap<u32, Vec<crate::model::PhysicalRect>> =
+    let mut active_holes: std::collections::HashMap<u32, Vec<tasty_model::PhysicalRect>> =
         std::collections::HashMap::new();
-    let mut active_clips: std::collections::HashMap<u32, Vec<crate::model::PhysicalRect>> =
+    let mut active_clips: std::collections::HashMap<u32, Vec<tasty_model::PhysicalRect>> =
         std::collections::HashMap::new();
     // 포커스를 받지 않는 팝업(복원 안내·단축키 도움말). native 창은 이 부분을 그리지 않고
     // 표시·포커스·bounds는 그대로 둔다.
@@ -55,12 +55,12 @@ pub(super) fn collect_html_surfaces(
             if let Some(pane) = ws.pane_layout().find_pane(*pane_id) {
                 // tab bar 아래 콘텐츠 영역 — 탭 내부 분할(SurfaceGroup)의 leaf rect
                 // 는 이 영역을 기준으로 계산한다(`impl_pty` / `focus` 와 동일 유도).
-                let content_rect = crate::model::PhysicalRect {
+                let content_rect = tasty_model::PhysicalRect {
                     x: pane_rect.x,
                     y: pane_rect.y + view.state.tab_bar_height,
                     width: pane_rect.width,
                     height: (pane_rect.height - view.state.tab_bar_height)
-                        .max(crate::model::PhysicalPx(1.0)),
+                        .max(tasty_model::PhysicalPx(1.0)),
                 };
                 for (tab_idx, tab) in pane.tabs.iter().enumerate() {
                     let Some(_) = tab.layout_if_initialized() else {
@@ -81,8 +81,8 @@ pub(super) fn collect_html_surfaces(
                         ));
                         crate::state::pointer::webview_edges::host_input_zones(
                             &dividers,
-                            crate::model::PhysicalPx(window.width as f32),
-                            crate::model::PhysicalPx(window.height as f32),
+                            tasty_model::PhysicalPx(window.width as f32),
+                            tasty_model::PhysicalPx(window.height as f32),
                             resize_band,
                             scale_factor as f32,
                         )
@@ -137,25 +137,25 @@ pub(super) fn collect_html_surfaces(
                                 scale_factor,
                             );
                             active_html.insert(sid, bounds);
-                            let webview_rect = crate::model::PhysicalRect {
-                                x: crate::model::PhysicalPx(physical.x as f32),
-                                y: crate::model::PhysicalPx(physical.y as f32),
-                                width: crate::model::PhysicalPx(physical.width as f32),
-                                height: crate::model::PhysicalPx(physical.height as f32),
+                            let webview_rect = tasty_model::PhysicalRect {
+                                x: tasty_model::PhysicalPx(physical.x as f32),
+                                y: tasty_model::PhysicalPx(physical.y as f32),
+                                width: tasty_model::PhysicalPx(physical.width as f32),
+                                height: tasty_model::PhysicalPx(physical.height as f32),
                             };
                             // native 창은 물리 px 를 반올림한 정수 사각형에 놓인다(`set_bounds`).
                             // 구멍도 같은 정수 사각형 기준으로 잘라 창 좌표와 한 픽셀도 어긋나지 않게 한다.
-                            let px = |v: f64| crate::model::PhysicalPx(v.round() as f32);
-                            let window_rect = crate::model::PhysicalRect {
+                            let px = |v: f64| tasty_model::PhysicalPx(v.round() as f32);
+                            let window_rect = tasty_model::PhysicalRect {
                                 x: px(physical.x),
                                 y: px(physical.y),
                                 width: px(physical.width),
                                 height: px(physical.height),
                             };
                             let holes = if page_input_yields_to_band(view, sid) {
-                                vec![crate::model::PhysicalRect {
-                                    x: crate::model::PhysicalPx(0.0),
-                                    y: crate::model::PhysicalPx(0.0),
+                                vec![tasty_model::PhysicalRect {
+                                    x: tasty_model::PhysicalPx(0.0),
+                                    y: tasty_model::PhysicalPx(0.0),
                                     width: window_rect.width,
                                     height: window_rect.height,
                                 }]

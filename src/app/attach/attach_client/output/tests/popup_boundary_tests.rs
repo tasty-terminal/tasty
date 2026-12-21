@@ -134,7 +134,7 @@ fn closed(id: u64) -> Value {
 #[test]
 fn a_windowed_mirror_reports_only_the_popup_its_applied_prefix_removed() {
     let (mut state, mut session) = crate::state::tests::test_state();
-    let mut row = crate::model::Workspace::new_with_terminal_marker(
+    let mut row = tasty_model::Workspace::new_with_terminal_marker(
         ROW,
         "mirror".into(),
         9_001,

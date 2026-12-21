@@ -322,7 +322,7 @@ fn the_webview_notice_cards_carry_the_sidebar_holes_in_physical_px() {
     state.sidebar_reopen_tip = [None, Some(rect(1180.0, 60.0))];
     state.sidebar_tooltips = vec![rect(900.0, 40.0)];
     state.banners.place_card_for_test(rect(32.0, 72.0));
-    let px = |r: &crate::model::PhysicalRect| (r.x.0, r.y.0, r.width.0, r.height.0);
+    let px = |r: &tasty_model::PhysicalRect| (r.x.0, r.y.0, r.width.0, r.height.0);
     let physical = |r: egui::Rect| {
         (
             r.min.x * 2.0,

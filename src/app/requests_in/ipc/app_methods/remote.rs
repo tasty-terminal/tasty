@@ -296,7 +296,7 @@ impl App {
 
         // 같은 연결 대상의 저장된 원격 행이 있으면 새 mirror를 만들지 않고 그 행을 연결한다.
         if let RemoteAttachTarget::Existing(remote_ws) = &target
-            && let Some(row) = self.saved_row_for_binding(&crate::model::RemoteBinding {
+            && let Some(row) = self.saved_row_for_binding(&tasty_model::RemoteBinding {
                 profile: conn.profile.clone(),
                 remote_workspace: *remote_ws,
             })

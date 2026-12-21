@@ -40,8 +40,8 @@ pub(crate) fn mesh_time_now() -> f64 {
 pub(crate) fn mesh_region_of(
     content_rect: egui::Rect,
     pixels_per_point: f32,
-) -> crate::model::PhysicalRect {
-    use crate::model::{LogicalPx, LogicalRect};
+) -> tasty_model::PhysicalRect {
+    use tasty_model::{LogicalPx, LogicalRect};
     LogicalRect {
         x: LogicalPx(content_rect.min.x),
         y: LogicalPx(content_rect.min.y),
@@ -56,10 +56,10 @@ pub(crate) fn mesh_region_of(
 /// 입력 위젯 전체 rect 대신 cursor_rect를 써야 후보창이 캐럿 옆에 놓인다.
 #[cfg(feature = "gui")]
 pub(crate) fn mesh_ime_cursor_area(
-    content_origin: crate::model::PhysicalRect,
+    content_origin: tasty_model::PhysicalRect,
     ime: &tasty_plugin_protocol::ImeCursorWire,
     pixels_per_point: f32,
-) -> crate::model::PhysicalRect {
+) -> tasty_model::PhysicalRect {
     let r = &ime.cursor_rect;
     mesh_cursor_area(
         content_origin,
@@ -70,11 +70,11 @@ pub(crate) fn mesh_ime_cursor_area(
 
 #[cfg(feature = "gui")]
 pub(crate) fn mesh_cursor_area(
-    content_origin: crate::model::PhysicalRect,
+    content_origin: tasty_model::PhysicalRect,
     [x, y, w, h]: [f32; 4],
     pixels_per_point: f32,
-) -> crate::model::PhysicalRect {
-    use crate::model::{LogicalPx, LogicalRect, PhysicalRect};
+) -> tasty_model::PhysicalRect {
+    use tasty_model::{LogicalPx, LogicalRect, PhysicalRect};
     let local = LogicalRect {
         x: LogicalPx(x),
         y: LogicalPx(y),
@@ -323,7 +323,7 @@ impl MeshForwardCommon {
 #[cfg(all(test, feature = "gui"))]
 mod tests {
     use super::*;
-    use crate::model::{PhysicalPx, PhysicalRect};
+    use tasty_model::{PhysicalPx, PhysicalRect};
     use tasty_plugin_protocol::{ImeCursorWire, RectWire};
 
     fn ime(cursor: RectWire) -> ImeCursorWire {

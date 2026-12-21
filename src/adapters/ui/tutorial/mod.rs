@@ -27,7 +27,7 @@ pub fn interrupt_and_reopen(state: &mut MainViewState) {
         UiIntent::OpenPopup(
             crate::intent::OpenRequest::new(
                 topic_popup::TUTORIAL_TOPICS_POPUP_ID,
-                crate::model::popup_kind::PopupScope::Window,
+                tasty_model::popup_kind::PopupScope::Window,
             )
             .centered()
             .focused(),

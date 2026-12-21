@@ -4,8 +4,8 @@
 #![cfg(debug_assertions)]
 
 use super::super::keys::input_segment::{key_focus, press_focus, segment_focus};
-use crate::model::PhysicalPx;
 use crate::runtime::engine::engine_read::EngineRead;
+use tasty_model::PhysicalPx;
 use winit::dpi::PhysicalPosition;
 use winit::event::{ElementState, MouseButton, MouseScrollDelta};
 

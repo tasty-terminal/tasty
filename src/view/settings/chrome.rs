@@ -6,8 +6,8 @@ use winit::event::{ElementState, MouseButton, WindowEvent};
 use winit::window::{ResizeDirection, Window};
 
 use crate::adapters::ui::titlebar::{self, TitlebarAction, TitlebarProps};
-use crate::model::{PhysicalPx, PhysicalRect};
 use crate::platform::window_chrome::{RESIZE_EDGE_MARGIN, resize_direction_at};
+use tasty_model::{PhysicalPx, PhysicalRect};
 
 /// 설정창 한 개의 제목 줄·가장자리 상태.
 pub(crate) struct SettingsChrome {

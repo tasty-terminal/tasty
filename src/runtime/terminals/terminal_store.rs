@@ -7,7 +7,7 @@ use std::sync::{Arc, atomic::AtomicU32};
 use tasty_terminal::{ColorPalette, Pty, ResourceGeneration, Terminal, TerminalRgb};
 use tasty_type_appearance::color::HexColor;
 
-use crate::model::SurfaceId;
+use tasty_model::SurfaceId;
 
 fn rgb(c: HexColor) -> TerminalRgb {
     TerminalRgb::new(c.r, c.g, c.b)

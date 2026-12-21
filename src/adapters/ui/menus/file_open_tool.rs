@@ -38,7 +38,7 @@ pub(crate) fn open_at(
         file_picker::FilePickerOptions::default(),
         file_picker::FilePickerOpenedBy::ToolsMenu,
         // 창 기능이다. 포커스 surface 는 시작 위치만 정한다.
-        crate::model::popup_kind::PopupScope::Window,
+        tasty_model::popup_kind::PopupScope::Window,
     )
     .is_err()
     {

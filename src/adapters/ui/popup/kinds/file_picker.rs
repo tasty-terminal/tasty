@@ -484,7 +484,7 @@ pub(crate) struct FilePickerBusy;
 /// 확정·취소 결과도 보호한다. 다른 범위의 피커는 막지 않는다.
 pub(crate) fn ensure_available(
     state: &MainViewState,
-    scope: &crate::model::popup_kind::PopupScope,
+    scope: &tasty_model::popup_kind::PopupScope,
 ) -> Result<(), FilePickerBusy> {
     if instances::has_picker_in(state, scope) {
         Err(FilePickerBusy)
@@ -516,7 +516,7 @@ pub(crate) fn open(
     location: crate::state::FilePickerLocation,
     options: FilePickerOptions,
     opened_by: FilePickerOpenedBy,
-    scope: crate::model::popup_kind::PopupScope,
+    scope: tasty_model::popup_kind::PopupScope,
 ) -> Result<(), FilePickerBusy> {
     ensure_available(state, &scope)?;
     let (mirror_ws_id, dir) = match location {

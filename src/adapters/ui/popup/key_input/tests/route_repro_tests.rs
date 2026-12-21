@@ -10,11 +10,11 @@ use super::{SURFACE_L, SURFACE_R, layout, rect, scene, surface_rect_l, to_egui};
 use crate::adapters::ui::popup::frame::draw_popup_layer;
 use crate::adapters::ui::popup::kinds::file_picker::FILE_PICKER_POPUP_ID;
 use crate::adapters::ui::popup::{PopupScope, defs};
-use crate::model::LogicalPx;
 use crate::plugin::PluginManager;
 use crate::plugin::manifest::PopupAnchor;
 use crate::plugin_bridge::popup_render::draw_plugin_popups;
 use crate::state::RequestContext;
+use tasty_model::LogicalPx;
 
 const PLUGIN: &str = "com.example.markdown";
 pub(super) const POPUP: u64 = 7;

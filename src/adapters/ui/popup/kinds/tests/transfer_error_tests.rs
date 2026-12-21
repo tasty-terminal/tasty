@@ -1,7 +1,7 @@
 //! 업로드 실패 팝업의 Retry·Dismiss 처리.
 
 use super::*;
-use crate::model::popup_kind::PopupScope;
+use tasty_model::popup_kind::PopupScope;
 
 const GONE_SURFACE: u32 = 9_999;
 
