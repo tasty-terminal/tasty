@@ -582,7 +582,7 @@ max 를 이긴다(트리거가 320 보다 넓으면 트리거를 따른다). 행
 
 디자인 시스템의 DTCG 토큰과 Rust `Theme` 필드, 그리고 실제 `th.*`/`theme.*` 호출처를 잇는 매핑 참조. [theme.md](theme.md) 의 토큰 구조를 호출처 관점에서 보충한다.
 
-> **vendor 상태**: DTCG 토큰 파일은 `crates/tasty-design-tokens/dtcg/tasty.tokens.json` 으로 **vendor 되어 있다** (토큰 수는 `crates/tasty-design-tokens/tests/freshness.rs` 가 고정). 치수 계열은 `crates/tasty-design-tokens/src/generated/` 에 const 로 생성되고 freshness·정합·색 드리프트 테스트가 CI 에서 일치를 강제한다. vendor 갱신 절차는 `crates/tasty-design-tokens/README.md`. **component tier(치수+색)는 `&Theme` 접근자로 생성돼**(`tasty-type-appearance/src/generated_component.rs`, [theme.md](theme.md) "Component tier 접근자") `tasty-ui-widgets` 위젯과 host chrome(`src/adapters/ui/`)이 소비 중.
+> **vendor 상태**: DTCG 토큰 파일은 `crates/tasty-design-tokens/dtcg/tasty.tokens.json` 으로 **vendor 되어 있다** (토큰 수는 `crates/tasty-design-tokens/tests/it/freshness.rs` 가 고정). 치수 계열은 `crates/tasty-design-tokens/src/generated/` 에 const 로 생성되고 freshness·정합·색 드리프트 테스트가 CI 에서 일치를 강제한다. vendor 갱신 절차는 `crates/tasty-design-tokens/README.md`. **component tier(치수+색)는 `&Theme` 접근자로 생성돼**(`tasty-type-appearance/src/generated_component.rs`, [theme.md](theme.md) "Component tier 접근자") `tasty-ui-widgets` 위젯과 host chrome(`src/adapters/ui/`)이 소비 중.
 
 ### 구조 모델
 
@@ -623,7 +623,7 @@ ANSI 16색은 개별 `th.*` 호출이 아니라 `theme.ansi_palette()` 배열로
 ### surface kind 색은 `surface_themes` map
 
 터미널/마크다운의 focused/unfocused × bg/fg 색은 `ThemeColors.surface_themes: BTreeMap<String, SurfaceTheme>` 에 들어가 `theme.surface("terminal")` / `theme.surface("markdown")` 헬퍼로 읽는다.
-Tasty가 바탕을 칠하는 kind의 포커스 바탕 쌍은 `surface-bed-focused`(Mocha `#000000`, Latte `#ffffff`)와 `surface-bed-unfocused`(Mocha base, Latte crust)다. 접근자는 `Theme::surface_bed_focused()`와 `Theme::surface_bed_unfocused()`이며 `crates/tasty-type-appearance/src/state_ink.rs`에 있다. `[surfaces.terminal]`과 `[surfaces.markdown]`의 bg 네 값은 내장 테마에서 이 쌍과 같다(`crates/tasty-design-tokens/tests/color_drift.rs`). 항목이 없는 kind(empty, explorer, workflow_graph, image)는 `surface("<kind>")`가 `FALLBACK_SURFACE`를 돌려주므로 이 접근자를 읽어야 한다.
+Tasty가 바탕을 칠하는 kind의 포커스 바탕 쌍은 `surface-bed-focused`(Mocha `#000000`, Latte `#ffffff`)와 `surface-bed-unfocused`(Mocha base, Latte crust)다. 접근자는 `Theme::surface_bed_focused()`와 `Theme::surface_bed_unfocused()`이며 `crates/tasty-type-appearance/src/state_ink.rs`에 있다. `[surfaces.terminal]`과 `[surfaces.markdown]`의 bg 네 값은 내장 테마에서 이 쌍과 같다(`crates/tasty-design-tokens/tests/it/color_drift.rs`). 항목이 없는 kind(empty, explorer, workflow_graph, image)는 `surface("<kind>")`가 `FALLBACK_SURFACE`를 돌려주므로 이 접근자를 읽어야 한다.
 
 토큰 체인은 대칭이 아니다. 사용자 테마에는 어떤 값도 보정하지 않으며 결과는 다음과 같다.
 
@@ -640,7 +640,7 @@ markdown 플러그인의 문서 바탕 `md-doc-bg`(→ `surface-markdown-focused
 
 ### neutral ramp 12단 ↔ ThemeColors 필드
 
-DTCG `primitive.color-neutral-*` 는 **elevation role 기준 넘버링**(0 = 최심 배경, 1100 = 최강 전경 — TOKENS.md)이며, catppuccin 평면 필드와 아래처럼 1:1 대응한다. 이 표가 색 드리프트 테스트(`crates/tasty-design-tokens/tests/color_drift.rs`)의 전거다. (`placeholder` 필드는 ramp 밖 — DTCG primitive 미대응.)
+DTCG `primitive.color-neutral-*` 는 **elevation role 기준 넘버링**(0 = 최심 배경, 1100 = 최강 전경 — TOKENS.md)이며, catppuccin 평면 필드와 아래처럼 1:1 대응한다. 이 표가 색 드리프트 테스트(`crates/tasty-design-tokens/tests/it/color_drift.rs`)의 전거다. (`placeholder` 필드는 ramp 밖 — DTCG primitive 미대응.)
 
 | DTCG primitive | ThemeColors 필드 | | DTCG primitive | ThemeColors 필드 |
 |---|---|---|---|---|

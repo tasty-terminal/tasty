@@ -7,7 +7,7 @@ set -u -o pipefail
 root="$(cd "$1" && pwd -P)"
 work="$(cd "$2" && pwd -P)"
 script="$root/scripts/release-fork-check.sh"
-test_name="the_release_fork_matches_the_contract_row"
+test_name="official_plugins_lock::the_release_fork_matches_the_contract_row"
 
 stub="$work/stub"
 mkdir -p "$stub"
@@ -45,7 +45,7 @@ case_() {
 pass_line="test $test_name ... ok"
 fail_line="test $test_name ... FAILED"
 case_ ok 0 0 0 "running 1 test" "fork-check: ok" "$pass_line"
-if grep -qxF "test -p tasty-doc-guards --locked --no-fail-fast --test official_plugins_lock -- --include-ignored --exact $test_name --nocapture" "$FAKE_ARGV_LOG"; then
+if grep -qxF "test -p tasty-doc-guards --locked --no-fail-fast --test it -- --include-ignored --exact $test_name --nocapture" "$FAKE_ARGV_LOG"; then
     echo "ok   argv"
 else
     echo "FAIL argv: $(cat "$FAKE_ARGV_LOG")"

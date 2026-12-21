@@ -259,7 +259,7 @@ top_right = "top"
 - Given 설정 창이 열려 있다 When agent IPC 가 입력 규칙·원격 전송 폴더·웹훅 외부 허용을 바꾼 뒤 창에서 다른 항목을 바꾸고 Save 한다 Then IPC 가 바꾼 값과 창의 변경이 모두 남는다(`merge.rs` 의 `fields_the_window_did_not_change_keep_their_current_values`, `input_rules_merge_per_app`).
 - Given 창과 다른 경로가 같은 필드를 다른 값으로 바꿨다 When Save 한다 Then 창의 값이 남고 그 경로가 warn 로그에 남는다(`a_field_changed_on_both_sides_takes_the_windows_value_and_is_reported`).
 - Keybindings 에서 키 조합 녹화 시 충돌이 있으면 확인 팝업이 뜬다.
-- Given 설정 창이 좁아 한 행의 컨트롤이 라벨 옆에 들어가지 않는다 When 그 서브탭을 연다 Then 그 행만 라벨 아래 행 시작 x 로 컨트롤이 내려가고, 창을 넓혀 16 이상 여유가 생기면 다시 나란해진다(`crates/tasty-ui-widgets/tests/settings_row_stack.rs`, `entries_tests::a_narrow_subtab_stacks_rows_and_starts_buttons_at_the_row_start`).
+- Given 설정 창이 좁아 한 행의 컨트롤이 라벨 옆에 들어가지 않는다 When 그 서브탭을 연다 Then 그 행만 라벨 아래 행 시작 x 로 컨트롤이 내려가고, 창을 넓혀 16 이상 여유가 생기면 다시 나란해진다(`crates/tasty-ui-widgets/tests/it/settings_row_stack.rs`, `entries_tests::a_narrow_subtab_stacks_rows_and_starts_buttons_at_the_row_start`).
 - Given 설정 파일의 디스크 보관 줄 수가 9223372036854775807 이다 When 성능 탭을 연다 Then 칸에 19자리가 그대로 보이고 칸 안에 모두 들어가며 값은 바뀌지 않는다(`number.rs` 시험).
 - Given 정수 칸을 편집한다 When 글자를 더 친다 Then 다음 프레임에 칸이 한 글자만큼 자라고 값 앞부분이 칸 밖으로 밀리지 않는다(`number.rs` 시험).
 - 플러그인이 설정 페이지를 contribute 하면 Plugins 탭/Appearance sub-tab 에 나타난다.

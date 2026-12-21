@@ -6,15 +6,18 @@ use tasty_design_tokens::{DTCG_JSON, dtcg};
 
 /// 커밋된 생성물. 생성기 출력 순서(`Generated::files`)와 같은 순서.
 const COMMITTED: &[(&str, &str)] = &[
-    ("mod.rs", include_str!("../src/generated/mod.rs")),
+    ("mod.rs", include_str!("../../src/generated/mod.rs")),
     (
         "primitive.rs",
-        include_str!("../src/generated/primitive.rs"),
+        include_str!("../../src/generated/primitive.rs"),
     ),
-    ("semantic.rs", include_str!("../src/generated/semantic.rs")),
+    (
+        "semantic.rs",
+        include_str!("../../src/generated/semantic.rs"),
+    ),
     (
         "component.rs",
-        include_str!("../src/generated/component.rs"),
+        include_str!("../../src/generated/component.rs"),
     ),
 ];
 
@@ -22,19 +25,19 @@ const COMMITTED: &[(&str, &str)] = &[
 const COMMITTED_TYPE_APPEARANCE: &[(&str, &str)] = &[
     (
         "semantic_color_generated.rs",
-        include_str!("../../tasty-type-appearance/src/semantic_color_generated.rs"),
+        include_str!("../../../tasty-type-appearance/src/semantic_color_generated.rs"),
     ),
     (
         "generated_component.rs",
-        include_str!("../../tasty-type-appearance/src/generated_component.rs"),
+        include_str!("../../../tasty-type-appearance/src/generated_component.rs"),
     ),
     (
         "generated_tracking.rs",
-        include_str!("../../tasty-type-appearance/src/generated_tracking.rs"),
+        include_str!("../../../tasty-type-appearance/src/generated_tracking.rs"),
     ),
     (
         "generated_ink_grounds.rs",
-        include_str!("../../tasty-type-appearance/src/generated_ink_grounds.rs"),
+        include_str!("../../../tasty-type-appearance/src/generated_ink_grounds.rs"),
     ),
 ];
 

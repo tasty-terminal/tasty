@@ -45,7 +45,7 @@ fn two_process_participants_preserve_unrelated_and_same_profile_deltas() {
     store.profile(put("shared"), None).unwrap();
     let spawn = |name: &str| {
         Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", "participant_child", "--nocapture"])
+            .args(["--exact", "participants::participant_child", "--nocapture"])
             .env("TASTY_PARTICIPANT_FIXTURE", dir.path())
             .env("TASTY_PARTICIPANT_NAME", name)
             .stdout(Stdio::null())

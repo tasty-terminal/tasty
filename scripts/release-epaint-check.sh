@@ -14,6 +14,7 @@
 set -e -o pipefail
 
 REQUIRED_TEST="the_release_fork_and_lock_match_the_contract_row"
+TEST_PATH="official_plugins_lock::$REQUIRED_TEST"
 
 REPO_ROOT="$(git rev-parse --show-toplevel)"
 cd "$REPO_ROOT"
@@ -28,10 +29,10 @@ if ! cargo fetch --locked; then
 fi
 
 rc=0
-cargo test -p tasty-doc-guards --locked --no-fail-fast --test official_plugins_lock \
-    -- --include-ignored --exact "$REQUIRED_TEST" 2>&1 | tee "$out" || rc=$?
+cargo test -p tasty-doc-guards --locked --no-fail-fast --test it \
+    -- --include-ignored --exact "$TEST_PATH" 2>&1 | tee "$out" || rc=$?
 
-passed="$(grep -cxF "test $REQUIRED_TEST ... ok" "$out" || true)"
+passed="$(grep -cxF "test $TEST_PATH ... ok" "$out" || true)"
 if [ "$rc" -ne 0 ]; then
     echo "[release-epaint-check] 실패: cargo test 종료 코드 $rc" >&2
     exit 1

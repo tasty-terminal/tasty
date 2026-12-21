@@ -107,7 +107,7 @@ raw memory KV에서 tasty. 접두사는 호스트 전용이다. plugin·agent는
 앞의 두 분류는 토큰을 요구하지 않기로 정한 정책이다. 공유 버퍼는 개수·총량 제한을
 아직 결정하지 않은 항목이므로 구분해서 읽는다.
 
-위 표는 `crates/tasty-doc-guards/tests/permission_free_methods_docs_parity.rs` 가 `METHOD_TABLE` 을 `crates/tasty-ipc/src/method_meta.rs` 에서 읽어 양방향으로 강제한다 — 새 메서드를 `plugin(&[])` 로 등록하면 이 표에도 넣어야 통과한다.
+위 표는 `crates/tasty-doc-guards/tests/it/permission_free_methods_docs_parity.rs` 가 `METHOD_TABLE` 을 `crates/tasty-ipc/src/method_meta.rs` 에서 읽어 양방향으로 강제한다 — 새 메서드를 `plugin(&[])` 로 등록하면 이 표에도 넣어야 통과한다.
 이 검사는 `doc-guards.yml`에서 경로 필터 없이 매 push에 실행된다
 ([CI 가이드](ci-gates.md)). `tests/method_table_readings_agree.rs`는 텍스트로 읽은
 메서드 표를 실제 런타임 목록과 대조한다. 검사기는 어느 근거 분류에 넣을지는 판단하지 않는다.
@@ -157,7 +157,7 @@ plugin 은 다른 plugin 의 namespace 를 토큰 없이 부르고, 자기 names
 2. `from_token`/`as_token` 매핑(scoped 면 `strip_prefix` + scope 검증 함수).
 3. `is_valid_<x>` 검증 함수 — **형식만**, owner 존재는 검증 안 함.
 4. runtime 게이트(`method_meta`) 연결.
-5. 이 문서의 [토큰 전체](#토큰-전체--무엇을-여나) 표 갱신 — `crates/tasty-doc-guards/tests/permission_token_docs_parity.rs` 가 강제하고, `doc-guards.yml` 이 develop·release·main push · PR 마다 그것을 돌린다 — 그 잡에는 경로 필터가 없어 **이 문서만 고친 push 에서도 돈다**([가드 검증](guard-verification.md) · [ci-gates](ci-gates.md)).
+5. 이 문서의 [토큰 전체](#토큰-전체--무엇을-여나) 표 갱신 — `crates/tasty-doc-guards/tests/it/permission_token_docs_parity.rs` 가 강제하고, `doc-guards.yml` 이 develop·release·main push · PR 마다 그것을 돌린다 — 그 잡에는 경로 필터가 없어 **이 문서만 고친 push 에서도 돈다**([가드 검증](guard-verification.md) · [ci-gates](ci-gates.md)).
 
 `ipc.invoke` 사례가 reference.
 

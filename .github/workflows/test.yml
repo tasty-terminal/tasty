@@ -44,12 +44,12 @@ jobs:
           echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
 
       - name: cargo test (IPC SemVer guards)
-        run: cargo test --locked -p tasty-ipc --no-default-features --no-fail-fast --test api_baseline_0_7 --test cli_naming_count_drift
+        run: cargo test --locked -p tasty-ipc --no-default-features --no-fail-fast --test it -- api_baseline_0_7 cli_naming_count_drift
 
       # IPC 검사가 실패해도 CHANGELOG 검사 결과를 수집한다.
       - name: cargo test (CHANGELOG guard)
         if: ${{ !cancelled() && steps.prepare.outcome == 'success' && steps.setup-path.outcome == 'success' }}
-        run: cargo test --locked -p tasty-doc-guards --no-fail-fast --test changelog_unreleased
+        run: cargo test --locked -p tasty-doc-guards --no-fail-fast --test it -- changelog_unreleased
 
   test-linux-x64:
     # push에서는 전체 테스트를 실행하지 않는다.

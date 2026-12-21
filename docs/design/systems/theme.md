@@ -44,7 +44,7 @@ UI의 색·글꼴 크기·간격은 `Theme`에서 읽는다. 이 문서는 테�
 | `tasty-type-appearance::theme` | `Theme` · `ThemeColors` · `PartialColors` · `ThemeSizing`/`SIZING` · `SurfaceTheme`/`FALLBACK_SURFACE` · `derive_overlays` · `Theme::surface(id)` | 없음 |
 | `tasty-themes` | 전역 `RwLock<Arc<Theme>>` + `theme()/set_theme()/pin_theme()` · `ThemeFile`(TOML) · mocha/latte 임베드 · scan/load/apply/resolve/install · `first_run_init`/`sync_builtin_themes` | `~/.tasty/themes/` |
 | `tasty-settings::appearance` | `AppearanceSettings.{theme,theme_base,theme_overrides,theme_is_light,ui_scale}` | settings IO |
-| `tasty-design-tokens` | 디자인 DTCG export vendor(`dtcg/tasty.tokens.json`, 토큰 수는 `crates/tasty-design-tokens/tests/freshness.rs` 가 고정) + 치수 const 생성(`crates/tasty-design-tokens/src/generated/` — primitive 는 `pub(crate)` 로 3-tier 규율 강제) + **component tier 접근자 생성**(`tasty-type-appearance/src/generated_component.rs` 로 산출 — `&Theme` 경유 치수·색 접근자, 아래 "Component tier 접근자") + freshness/`SIZING` 정합/mocha·latte 색 드리프트 가드 테스트. 생성 const 는 초기값·정합용 — 런타임 소비는 `&Theme` 경유(zoom 우회 금지). vendor 갱신 절차는 crate README | 없음 |
+| `tasty-design-tokens` | 디자인 DTCG export vendor(`dtcg/tasty.tokens.json`, 토큰 수는 `crates/tasty-design-tokens/tests/it/freshness.rs` 가 고정) + 치수 const 생성(`crates/tasty-design-tokens/src/generated/` — primitive 는 `pub(crate)` 로 3-tier 규율 강제) + **component tier 접근자 생성**(`tasty-type-appearance/src/generated_component.rs` 로 산출 — `&Theme` 경유 치수·색 접근자, 아래 "Component tier 접근자") + freshness/`SIZING` 정합/mocha·latte 색 드리프트 가드 테스트. 생성 const 는 초기값·정합용 — 런타임 소비는 `&Theme` 경유(zoom 우회 금지). vendor 갱신 절차는 crate README | 없음 |
 
 의존 방향은 `type-geometry ← type-appearance ← tasty-themes ← tasty-settings`다. `tasty-design-tokens` 는 `type-geometry` 만 런타임 의존(정합 테스트만 dev-deps 로 type-appearance/themes 참조) — 본체·egui 미의존.
 
@@ -80,7 +80,7 @@ is_light = false      # 선택. 없으면 이전 is_light 보존
 - UI 크기/간격(`spacing_*`/`border_width`/`item_height_*`/`font_size_*`)도 TOML 에 없다 — 모든 테마 공통 `SIZING` const.
 - **HexColor**: `#RGB` / `#RRGGBB`(alpha=255) / `#RRGGBBAA`. 직렬화는 alpha=255 면 6자리, 아니면 8자리.
 - `[terminal]` 강조색(`selection_bg` · `vi_cursor_bg` · `search_match_bg` · `search_match_active_bg`)의 alpha 는 **그 셀의 배경 위에 합성**된다 — 창 아래가 비치는 것이 아니다(이 문서). `search_match_active_fg` 는 불투명 글자색으로, 현재 검색 매치 칸에서만 셀 글자색을 덮어쓴다. 테마 파일에 키가 없으면 앞서 적용한 테마가 정한 값을 유지한다. 정한 값이 없거나 이 키가 없는 직렬화 색 집합(이 필드 이전 host 가 plugin 에 보낸 테마 스냅샷)이면 Theme 을 만들 때 base·text 중 active 채움(base 위 합성) 위에서 대비가 큰 색으로 도출한다.
-- 파생 잉크의 대비 맞춤은 Theme 을 만들 때(`with_colors_and_zoom`)와 밝기·plugin surface 색을 바꿀 때 `crates/tasty-type-appearance/src/ink_fit.rs` 가 한다. 대상과 칸은 생성 표 `generated_ink_grounds.rs`, 동작은 `crates/tasty-themes/tests/derived_ink_grades.rs` 시험이 정한다.
+- 파생 잉크의 대비 맞춤은 Theme 을 만들 때(`with_colors_and_zoom`)와 밝기·plugin surface 색을 바꿀 때 `crates/tasty-type-appearance/src/ink_fit.rs` 가 한다. 대상과 칸은 생성 표 `generated_ink_grounds.rs`, 동작은 `crates/tasty-themes/tests/it/derived_ink_grades.rs` 시험이 정한다.
 - **빌트인(`mocha`/`latte`) 파일은 직접 편집하지 말 것** — 앱 소유라 부팅 시 임베드 정본으로 되돌아간다. 커스텀 테마는 별도 id(예: `my-theme.toml`)로 만들고, 기존 테마 위 색 조정은 settings 의 `theme_overrides` 로 한다.
 
 ## 부팅 흐름 (`window_lifecycle.rs::boot_apply_theme`)
@@ -100,7 +100,7 @@ let pad = th.spacing_sm;
 
 host UI와 공용 위젯은 semantic 접근자를 사용한다. 원시 팔레트 필드는 테마 내부·색상 픽커·터미널 ANSI 처리·갤러리의 원시 팔레트 전시에 한정한다.
 
-직접 필드 접근은 [`design_token_adherence.rs`](../../../crates/tasty-doc-guards/tests/design_token_adherence.rs)가 소스를 읽어 검사한다. GUI 기능에 의존하지 않아 GUI·headless 빌드 조합과 관계없이 실행할 수 있다. CI의 `doc-guards.yml`은 경로 필터 없이 develop·release·main push와 PR에서 이 검사를 실행하도록 설정돼 있다. `crossplatform-check.yml`의 Windows 문서 검사와 headless 전체 테스트에도 포함된다. 워크플로 실행 조건과 실제 결과 확인 방법은 [CI 가이드](../../dev-guide/ci-gates.md)를 따른다.
+직접 필드 접근은 [`design_token_adherence.rs`](../../../crates/tasty-doc-guards/tests/it/design_token_adherence.rs)가 소스를 읽어 검사한다. GUI 기능에 의존하지 않아 GUI·headless 빌드 조합과 관계없이 실행할 수 있다. CI의 `doc-guards.yml`은 경로 필터 없이 develop·release·main push와 PR에서 이 검사를 실행하도록 설정돼 있다. `crossplatform-check.yml`의 Windows 문서 검사와 headless 전체 테스트에도 포함된다. 워크플로 실행 조건과 실제 결과 확인 방법은 [CI 가이드](../../dev-guide/ci-gates.md)를 따른다.
 
 대응 역할이 없으면 원시 색으로 되돌리지 않고 가까운 역할의 임시 alias와 `divergence:` 사유를 남겨 디자인에 요청한다. 역할이 확정되면 임시 alias를 제거한다.
 
@@ -343,7 +343,7 @@ Latte의 일부 어두운 배경과 글자 조합은 4.5:1 대비를 충족하�
 | `text_on_active()` · `-on-active` | surface-active. 글자는 hue 없이 `text_on_active()`, 글리프는 3:1의 `-on-active` | `accent_primary_on_active()` |
 | `text_on_active_hover()` | surface-active의 hover·press | 선택 행 라벨과 모양 글리프 |
 
-자체 채움이 있는 자식은 그 채움이 바탕이고, 채움이 없는 자식은 호스트의 현재 바탕을 읽는다. 기록된 표와 갤러리·사이트 검사는 내장 Mocha와 Latte만 잰다. 앱 시험(`crates/tasty-themes/tests/derived_ink_grades.rs`)은 내장 두 테마가 정본 값을 그대로 지키는지와, 사용자 팔레트에서 파생 잉크가 허용 칸의 등급을 넘는지(넘는 값이 없으면 정본 값을 두는지)를 본다. 사용자 테마는 제한·경고·차단 없이 적용한다. 보장 범위는 page `RULES.md` §11 "Built-in record and checks"를 따른다. 테마 파일의 색 필드와 그 순수 별칭은 준 값 그대로 쓰고 대비를 보장하지 않는다. 파생 잉크는 R1대로 허용 칸의 등급에 맞추고, 어느 극으로도 맞출 수 없으면 정본 값을 둔다. 파생 잉크는 그 필드에서 band 분기나 color-mix로 만든 잉크, 고정색 `control_thumb_raised`·`text_on_window_close`, band 역할 `text_on_accent`다.
+자체 채움이 있는 자식은 그 채움이 바탕이고, 채움이 없는 자식은 호스트의 현재 바탕을 읽는다. 기록된 표와 갤러리·사이트 검사는 내장 Mocha와 Latte만 잰다. 앱 시험(`crates/tasty-themes/tests/it/derived_ink_grades.rs`)은 내장 두 테마가 정본 값을 그대로 지키는지와, 사용자 팔레트에서 파생 잉크가 허용 칸의 등급을 넘는지(넘는 값이 없으면 정본 값을 두는지)를 본다. 사용자 테마는 제한·경고·차단 없이 적용한다. 보장 범위는 page `RULES.md` §11 "Built-in record and checks"를 따른다. 테마 파일의 색 필드와 그 순수 별칭은 준 값 그대로 쓰고 대비를 보장하지 않는다. 파생 잉크는 R1대로 허용 칸의 등급에 맞추고, 어느 극으로도 맞출 수 없으면 정본 값을 둔다. 파생 잉크는 그 필드에서 band 분기나 color-mix로 만든 잉크, 고정색 `control_thumb_raised`·`text_on_window_close`, band 역할 `text_on_accent`다.
 
 메뉴 행 글자는 이 규칙을 역할로 반영한다. `menu_item_fg()`는 semantic `text-secondary-raised`를 가리키며, 이 역할은 Mocha에서 neutral-1000(subtext1), Latte에서 neutral-1100(text, surface0 위 5.17:1)이다. hover 글자 `menu_item_fg_hover()`는 `text_on_active()`이고 hover는 `menu_item_bg_hover()` 채움으로도 구분한다.
 

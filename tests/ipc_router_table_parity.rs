@@ -20,7 +20,7 @@ const ROUTER_SOURCES: &[&str] = &[
 ];
 
 /// 이 디렉터리의 Rust 파일은 새 라우터도 포함하도록 비재귀 수집한다.
-const ROUTER_DIRS: &[&str] = &["src/app/ipc"];
+const ROUTER_DIRS: &[&str] = &["src/app/requests_in/ipc"];
 
 /// 줄 앞의 일반 문자열 바로 뒤에 =>가 오는 형태만 읽는다.
 fn arm_method(line: &str) -> Option<&str> {

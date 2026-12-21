@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 const ALLOWLIST_FILES: &[&str] = &[
     "crates/tasty-memory/src/scope.rs",
     "crates/tasty-terminal/src/disk_scrollback.rs",
-    "crates/tasty-terminal/tests/scrollback_capture.rs",
+    "crates/tasty-terminal/tests/it/scrollback_capture.rs",
 ];
 
 const PRUNE_DIRS: &[&str] = &["target", "dist", ".worktree", ".git", "node_modules"];

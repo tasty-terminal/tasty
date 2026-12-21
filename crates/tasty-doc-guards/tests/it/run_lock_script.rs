@@ -511,6 +511,7 @@ fn staging_refuses_a_held_lock_with_the_existing_message() {
 }
 
 // 표준 라이브러리만 필요한 시간 경계는 의존성을 추가하지 않고 공유한다.
-#[doc(hidden)]
-#[path = "../../tasty-utils/src/time_api.rs"]
-pub mod clock_api;
+// 이유: 공유 파일의 함수 중 이 시험이 쓰는 것은 일부다.
+#[allow(dead_code)]
+#[path = "../../../tasty-utils/src/time_api.rs"]
+mod clock_api;

@@ -83,7 +83,11 @@ fn cli_and_host_shaped_processes_share_latest_registry_without_ssh_or_app() {
     let dir = tempfile::tempdir().unwrap();
     let spawn = |role: &str| {
         Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", "local_command_child", "--nocapture"])
+            .args([
+                "--exact",
+                "local_file_participants::local_command_child",
+                "--nocapture",
+            ])
             .env("TASTY_HOME", dir.path())
             .env("TASTY_BACKEND_TEST_ROLE", role)
             .env_remove("TASTY_PARENT_HOME")
@@ -94,7 +98,11 @@ fn cli_and_host_shaped_processes_share_latest_registry_without_ssh_or_app() {
     // Keep both participants alive concurrently rather than constructing stale in-memory stores.
     let exe = std::env::current_exe().unwrap();
     let mut host = Command::new(exe)
-        .args(["--exact", "local_command_child", "--nocapture"])
+        .args([
+            "--exact",
+            "local_file_participants::local_command_child",
+            "--nocapture",
+        ])
         .env("TASTY_HOME", dir.path())
         .env("TASTY_BACKEND_TEST_ROLE", "host")
         .stdout(Stdio::null())

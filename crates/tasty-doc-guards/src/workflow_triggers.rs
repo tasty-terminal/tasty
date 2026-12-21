@@ -901,8 +901,8 @@ mod coverage_tests {
     fn the_coverage_answers_both_yes_and_no() {
         let c = coverage();
         assert!(
-            c.named.contains("changelog_unreleased"),
-            "SemVer 잡이 지목한 CHANGELOG 타깃을 못 읽었다: {c:?}"
+            c.named.contains("it"),
+            "SemVer 잡이 지목한 통합 시험 타깃(`--test it`)을 못 읽었다: {c:?}"
         );
         assert!(
             c.covers("cited_coordinates_exist", "tasty-doc-guards"),

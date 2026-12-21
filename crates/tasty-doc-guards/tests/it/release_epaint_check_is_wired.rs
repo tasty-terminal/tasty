@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use tasty_doc_guards::local_path::LocalPathExt as _;
 
 const SCRIPT: &str = "scripts/release-epaint-check.sh";
-const LOCK_TESTS: &str = "crates/tasty-doc-guards/tests/official_plugins_lock.rs";
+const LOCK_TESTS: &str = "crates/tasty-doc-guards/tests/it/official_plugins_lock.rs";
 const RUN_LINE: &str = "run: bash scripts/release-epaint-check.sh";
 const BUILD_JOBS: [&str; 5] = [
     "build-macos",
@@ -99,7 +99,8 @@ fn the_script_selects_an_ignored_lock_test_that_compares_the_fork_and_the_lock()
     }
     let script = read(SCRIPT);
     assert!(
-        script.contains("--include-ignored --exact \"$REQUIRED_TEST\""),
+        script.contains("--include-ignored --exact \"$TEST_PATH\"")
+            && script.contains("TEST_PATH=\"official_plugins_lock::$REQUIRED_TEST\""),
         "{SCRIPT}가 시험을 이름으로 고르지 않는다"
     );
     assert!(

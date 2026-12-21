@@ -6,4 +6,4 @@
 
 기존 공용 목록의 `DirEntryInfo`와 탐색기 UI는 로컬 경로도 담으므로 일부 필드가 아직 `PathBuf`다. 이 필드에서 원격 문자열을 꺼낼 때만 표시 어댑터를 거치고 파일시스템 조회는 서버에 요청한다. 원격 목록을 받지 못하면 로컬 항목을 대신 표시하지 않는다. 원격 쓰기는 열어 둔 메뉴의 surface 세대를 다시 확인한다.
 
-`cargo test -p tasty-doc-guards --test remote_path_boundary`는 목록 조립, 드래그와 선택기의 원격 분기에 클라이언트 OS 연산이 들어오면 실패한다. `cargo test -p tasty-utils --doc`에서 원격 값을 로컬 파일 조회에 직접 넘기면 컴파일되지 않는지 확인한다.
+`cargo test -p tasty-doc-guards --test it -- remote_path_boundary::`는 목록 조립, 드래그와 선택기의 원격 분기에 클라이언트 OS 연산이 들어오면 실패한다. `cargo test -p tasty-utils --doc`에서 원격 값을 로컬 파일 조회에 직접 넘기면 컴파일되지 않는지 확인한다.

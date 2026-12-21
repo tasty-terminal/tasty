@@ -127,7 +127,7 @@ Linux의 winit `EventLoop`는 프로세스마다 한 번만 만들 수 있다. `
 
 - 끝까지 기다리는 자식은 `output()` 으로 캡처하고, 실패할 때만 상태·stdout·stderr 를 실패 메시지에 싣는다.
 - 폴링하며 기다리거나 도중에 종료시키는 자식은 파이프가 차서 멈추지 않게 시험의 임시 경로에 있는 파일로
-  stdout·stderr 를 보내고, 실패 메시지에 그 내용을 싣는다(`crates/tasty-event-store/tests/crash.rs`,
+  stdout·stderr 를 보내고, 실패 메시지에 그 내용을 싣는다(`crates/tasty-event-store/tests/it/crash.rs`,
   `crates/tasty-reaper/tests/bound_spawn.rs`).
 - 출력이 필요 없으면 `Stdio::null()` 로 버린다.
 - 자식에 `ulimit -f` 같은 파일 크기 상한을 걸면 그 상한은 물려받은 stdout·stderr 에도 적용된다. 부모 출력이

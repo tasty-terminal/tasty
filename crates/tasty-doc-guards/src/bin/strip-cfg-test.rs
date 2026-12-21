@@ -28,7 +28,7 @@
 //!
 //! 이 계약을 바꿀 때는 tasty-official-plugins/scripts/install-judge.sh와
 //! tasty-official-plugins/scripts/check-plugin-version-bump.sh를
-//! 함께 고친다. tests/strip_cfg_test_bin.rs의 계약 시험이 이름·종료 코드를 고정한다.
+//! 함께 고친다. tests/it/strip_cfg_test_bin.rs의 계약 시험이 이름·종료 코드를 고정한다.
 
 use std::path::{Path, PathBuf};
 use tasty_doc_guards::local_path::LocalPathExt as _;

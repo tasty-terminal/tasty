@@ -1,6 +1,6 @@
 //! Exercise the main-window event entry with a real X11 key and a fixed terminal target.
 #![cfg(target_os = "linux")]
-#[path = "../../../src/x11_test_loop.rs"]
+#[path = "../../../../src/x11_test_loop.rs"]
 mod x11_test_loop;
 use tasty_view::edit_key::EditKey;
 use tasty_view::main_input::{HeldRoute, MainInputPort};

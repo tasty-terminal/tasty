@@ -354,22 +354,22 @@ check_new_file_judges() {
     if [ -n "$new_src" ]; then
         yellow "  새 소스 파일:"
         echo "$new_src" | sed 's/^/      /' >&2
-        suggest_target "crates/tasty-doc-guards/tests/no_emoji_in_source.rs" \
-            "cargo test --locked -p tasty-doc-guards --test no_emoji_in_source --test no_hardcoded_ui_strings" \
+        suggest_target "crates/tasty-doc-guards/tests/it/no_emoji_in_source.rs" \
+            "cargo test --locked -p tasty-doc-guards --test it -- no_emoji_in_source:: no_hardcoded_ui_strings::" \
             "소스의 이모지와 번역되지 않은 UI 문자열을 검사합니다."
     fi
     if [ -n "$new_doc" ]; then
         yellow "  새 문서:"
         echo "$new_doc" | sed 's/^/      /' >&2
-        suggest_target "crates/tasty-doc-guards/tests/cited_coordinates_exist.rs" \
-            "cargo test --locked -p tasty-doc-guards --test cited_coordinates_exist --test cited_anchors_resolve" \
+        suggest_target "crates/tasty-doc-guards/tests/it/cited_coordinates_exist.rs" \
+            "cargo test --locked -p tasty-doc-guards --test it -- cited_coordinates_exist:: cited_anchors_resolve::" \
             "문서의 파일 참조와 앵커를 검사합니다."
     fi
     if [ -n "$new_shell" ]; then
         yellow "  새 셸 스크립트:"
         echo "$new_shell" | sed 's/^/      /' >&2
-        suggest_target "crates/tasty-doc-guards/tests/no_early_exit_consumer_in_shell_pipes.rs" \
-            "cargo test --locked -p tasty-doc-guards --test no_early_exit_consumer_in_shell_pipes" \
+        suggest_target "crates/tasty-doc-guards/tests/it/no_early_exit_consumer_in_shell_pipes.rs" \
+            "cargo test --locked -p tasty-doc-guards --test it -- no_early_exit_consumer_in_shell_pipes::" \
             "셸 파이프라인의 오류 처리를 검사합니다. 확장자가 없는 Git 훅도 포함됩니다."
     fi
     if [ -n "$unknown" ]; then

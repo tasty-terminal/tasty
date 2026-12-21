@@ -99,7 +99,7 @@ tasty-page `develop`이 앞서 있는 것은 정상이다. 아직 반영하지 �
 
 | 대상 | 검사 | 안 따라오면 |
 |------|------|-------------|
-| 토큰 — `crates/tasty-design-tokens/dtcg/`의 `tasty.tokens.json`·`ground-ink-rules.json` | `design_source_tokens_track_the_app_export`가 SOURCE 커밋의 두 JSON과 바이트를, 정본 CSS와 토큰 이름을 비교한다. `crates/tasty-design-tokens/tests/freshness.rs`가 생성물과 JSON을 비교한다 | 문서 검사가 실패한다 |
+| 토큰 — `crates/tasty-design-tokens/dtcg/`의 `tasty.tokens.json`·`ground-ink-rules.json` | `design_source_tokens_track_the_app_export`가 SOURCE 커밋의 두 JSON과 바이트를, 정본 CSS와 토큰 이름을 비교한다. `crates/tasty-design-tokens/tests/it/freshness.rs`가 생성물과 JSON을 비교한다 | 문서 검사가 실패한다 |
 | 아이콘 — `crates/tasty-icons` | `design_source_icons_match_the_app_transcription`이 SOURCE 커밋의 아이콘 기하·채움·viewBox·선 굵기·cap/join을 비교한다. 앱 비교 기준은 `vendor/components/core/Icon.jsx`이고 SVG 파일과 Icon.jsx의 일치는 tasty-page `npm run check-icons`가 맡는다 | 문서 검사가 실패한다 |
 
 두 `design_source_*` 검사는 `crates/tasty-doc-guards/tests/`에 있고, SOURCE 커밋으로 체크아웃한 tasty-page 경로를

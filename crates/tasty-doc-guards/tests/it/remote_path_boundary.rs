@@ -19,7 +19,7 @@ fn remote_code(fragment: &str) -> bool {
 
 #[test]
 fn explorer_entries_and_drops_keep_remote_syntax() {
-    let entry = include_str!("../../../src/app/attach/attach_client/output/remote_entry.rs");
+    let entry = include_str!("../../../../src/app/attach/attach_client/output/remote_entry.rs");
     let entry = entry
         .split_once("let path = match dir")
         .unwrap()
@@ -29,7 +29,7 @@ fn explorer_entries_and_drops_keep_remote_syntax() {
         .0;
     assert!(remote_code(entry));
     assert!(entry.contains("RemotePath::new("));
-    let drag = include_str!("../../../src/adapters/ui/surface/explorer/view/drag.rs");
+    let drag = include_str!("../../../../src/adapters/ui/surface/explorer/view/drag.rs");
     let drag = drag
         .split_once("fn remote_verdict(")
         .unwrap()
@@ -43,7 +43,7 @@ fn explorer_entries_and_drops_keep_remote_syntax() {
 
 #[test]
 fn picker_keeps_native_operations_in_local_branches() {
-    let src = include_str!("../../../src/adapters/ui/popup/kinds/file_picker/paths.rs");
+    let src = include_str!("../../../../src/adapters/ui/popup/kinds/file_picker/paths.rs");
     let mut count = 0;
     for branch in src.split("if let Some(syntax) = syntax {").skip(1) {
         let remote = branch.split_once("} else {").unwrap().0;

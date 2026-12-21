@@ -15,6 +15,7 @@
 set -u -o pipefail
 
 REQUIRED_TEST="the_release_fork_matches_the_contract_row"
+TEST_PATH="official_plugins_lock::$REQUIRED_TEST"
 say() { echo "[release-fork-check] $*" >&2; }
 
 REPO_ROOT="$(git rev-parse --show-toplevel)" || { say "환경: 저장소 루트를 찾지 못했다."; exit 3; }
@@ -29,12 +30,12 @@ if ! cargo fetch --locked; then
 fi
 
 rc=0
-cargo test -p tasty-doc-guards --locked --no-fail-fast --test official_plugins_lock \
-    -- --include-ignored --exact "$REQUIRED_TEST" --nocapture 2>&1 | tee "$out" || rc=$?
+cargo test -p tasty-doc-guards --locked --no-fail-fast --test it \
+    -- --include-ignored --exact "$TEST_PATH" --nocapture 2>&1 | tee "$out" || rc=$?
 
 verdicts="$(grep -E '^fork-check: ' "$out" || true)"
 count="$(printf '%s' "$verdicts" | grep -c '' || true)"
-passed="$(grep -cxF "test $REQUIRED_TEST ... ok" "$out" || true)"
+passed="$(grep -cxF "test $TEST_PATH ... ok" "$out" || true)"
 if [ "$count" != "1" ]; then
     say "환경: 결과 줄(fork-check:)이 ${count}개다(1개여야 한다). cargo test 종료 코드 $rc"
     exit 3

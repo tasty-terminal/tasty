@@ -1009,7 +1009,7 @@ fn no_named_const_copies_a_ui_font_token() {
 #[test]
 fn the_two_sister_guards_scan_the_same_roots() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let sister = root.join_local("crates/tasty-doc-guards/tests/design_token_adherence.rs");
+    let sister = root.join_local("crates/tasty-doc-guards/tests/it/design_token_adherence.rs");
     let src = std::fs::read_to_string(&sister)
         .unwrap_or_else(|e| panic!("자매 가드를 읽지 못했다 ({}): {e}", sister.display()));
 

@@ -122,7 +122,7 @@ egui_extras Table의 헤더 배경은 공용 `Table`(`crates/tasty-ui-widgets/sr
 
 문자 수로 폭을 제한할 때는 `glyph_width`나 한 글자의 galley 폭보다 한 글자 추가 시 늘어나는 폭을 사용한다. `"00"`의 폭에서 `"0"`의 폭을 빼면 레이아웃의 픽셀 반올림을 반영할 수 있다.
 
-D2Coding 11px, 배율 1에서 확인한 예(`crates/tasty-gallery/tests/mono_metrics.rs`의 `a_character_costs_the_advance_the_token_records`, 배율 1은 같은 파일의 시험이 확인한다)에서는 공칭 advance가 5.5556px, 한 글자 galley가 5.5625px였지만 추가 글자의 폭은 6px였다. 헤더 390px의 예산은 65자이며 공칭값으로 계산한 70자는 419.56px가 되어 29.56px를 넘었다.
+D2Coding 11px, 배율 1에서 확인한 예(`crates/tasty-gallery/tests/it/mono_metrics.rs`의 `a_character_costs_the_advance_the_token_records`, 배율 1은 같은 파일의 시험이 확인한다)에서는 공칭 advance가 5.5556px, 한 글자 galley가 5.5625px였지만 추가 글자의 폭은 6px였다. 헤더 390px의 예산은 65자이며 공칭값으로 계산한 70자는 419.56px가 되어 29.56px를 넘었다.
 
 폰트 설치 경로도 확인한다. `GpuState::setup_egui_fonts`와 `font_registry::build_font_definitions` 모두 번들 고정폭 글꼴을 우선해야 한다. 첫 프레임의 `set_fonts`가 다른 글꼴로 덮어쓰면 앞서 측정한 폭을 사용할 수 없다.
 
@@ -230,7 +230,7 @@ State 셀은 `status_dot`(점 `status_dot_size` 8 + `space-xs` 4 + caption 11px 
   초기 상태 `REMOTE`, hub 테마 목록의 빈 상태 `THEME`·검색 결과 없음 `SEARCH`).
 - **굵기와 배율**: 제목은 시안에 굵기 지정이 없어 기본 굵기다. 글리프 크기는 `ui_scale`
   0.85 / 1 / 1.2 에서 20 / 24 / 29 다. 시안 표기 20.4 / 28.8 과의 차이는 Theme 배율 반올림이다.
-- **근거**: `crates/tasty-ui-widgets/src/lists/center_state.rs`, `crates/tasty-ui-widgets/tests/center_state.rs`.
+- **근거**: `crates/tasty-ui-widgets/src/lists/center_state.rs`, `crates/tasty-ui-widgets/tests/it/center_state.rs`.
 
 ## Button variant — egui 엔 CSS variant 없음 → fill/stroke 수동 조합
 
@@ -261,7 +261,7 @@ State 셀은 `status_dot`(점 `status_dot_size` 8 + `space-xs` 4 + caption 11px 
   라벨(열 폭에서 줄바꿈한 galley)과 도움말 아이콘은 커서와 무관한 자식 Ui 에 놓는다. 열 폭은
   `settings_label_column` 이 서브탭 라벨을 재서 정한다. 칸과 컨트롤 사이는 `settings_label_gap`
   (가로 줄의 `item_spacing.x` 를 빼고 16)이다.
-- **근거**: `crates/tasty-ui-widgets/src/settings/settings_row.rs`, 시험 `crates/tasty-ui-widgets/tests/settings_row_grid.rs`.
+- **근거**: `crates/tasty-ui-widgets/src/settings/settings_row.rs`, 시험 `crates/tasty-ui-widgets/tests/it/settings_row_grid.rs`.
 
 ## 설정 행 아래 글 — `set_max_width` 는 남은 폭보다 넓힐 수 있다
 

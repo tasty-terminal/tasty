@@ -202,7 +202,7 @@ echo "    각 변경을 따로 검사할 때는 인용 경로가 유효했더라
 echo "    두 변경을 합치면 경로가 사라질 수 있다."
 echo
 echo "    rebase 후 합쳐진 트리에서도 경로 검사를 실행해라:"
-echo "      cargo test -p tasty-doc-guards --locked --test cited_coordinates_exist"
+echo "      cargo test -p tasty-doc-guards --locked --test it -- cited_coordinates_exist::"
 
 echo
 echo "조사 끝. 판정은 사람이 한다 — 위 어느 항목도 그 자체로 위반이 아니다."

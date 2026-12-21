@@ -355,7 +355,7 @@ let mut inner = self.inner.lock().expect("poisoned");
 **복구하면 안 되는 락을 복구하거나 조용히 지나치는 것**을 잡는다. 그 밖은 안 본다.
 
 **보고 없는 복구는 별도 검사다.**
-`crates/tasty-doc-guards/tests/no_silent_poison_recovery.rs` 가 `src`·`crates` 를
+`crates/tasty-doc-guards/tests/it/no_silent_poison_recovery.rs` 가 `src`·`crates` 를
 훑고, `poison_recovery` 판정기가 인라인 closure/Err arm의 `into_inner()` 에 보고가
 있는지 본다. 테스트 전용 코드는 제외한다. 검사 실행 채널은 [ci-gates](ci-gates.md),
 구체적인 인식 범위는 `crates/tasty-doc-guards/src/poison_recovery.rs` 에 있다.
@@ -435,7 +435,7 @@ toast 도 요청하지 않은 일의 통지라, 어느 쪽이든 에이전트 �
 닿지 않는다는 [포커스 정책](../design/policies/focus.md)을 어기게 된다([IPC 서버](../architecture/ipc-server.md)).
 
 이 경로들은 winit `ActiveEventLoop` 가 있어야 돌아가 행동 테스트로 감쌀 수 없다 —
-`crates/tasty-doc-guards/tests/no_panic_in_window_creation.rs` 가 소스 형태로 패닉 재유입을 막는다.
+`crates/tasty-doc-guards/tests/it/no_panic_in_window_creation.rs` 가 소스 형태로 패닉 재유입을 막는다.
 
 ## 로그 메시지 작성
 

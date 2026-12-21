@@ -10,7 +10,7 @@ use tasty_type_appearance::generated_ink_grounds::{CELLS, GROUNDS};
 use tasty_type_appearance::ink_fit::{InkFitOutcome, InkTarget, Layer};
 use tasty_type_appearance::theme::Theme;
 
-const RULES_JSON: &str = include_str!("../../tasty-design-tokens/dtcg/ground-ink-rules.json");
+const RULES_JSON: &str = include_str!("../../../tasty-design-tokens/dtcg/ground-ink-rules.json");
 
 fn rules() -> Value {
     serde_json::from_str(RULES_JSON).expect("ground-ink-rules.json")

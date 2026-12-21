@@ -101,13 +101,13 @@ scripts/fetch-official-plugins.sh --platform <p> --out <폴더> [--all] [--lock 
      --tsv <임시 폴더>/plugins-linux-arm64.tsv --out official-plugins.lock.toml
    ```
 
-3. `cargo test -p tasty-doc-guards --test official_plugins_lock`로 완비·집합 가드를, `bash scripts/release-epaint-check.sh`로 (e)축을 확인하고, 잠금의 `[release]` 값이 아래 표의 현재 값과 맞는지 (a)~(d)축을 본다([계약 호환 가드](#계약-호환-가드)).
+3. `cargo test -p tasty-doc-guards --test it -- official_plugins_lock::`로 완비·집합 가드를, `bash scripts/release-epaint-check.sh`로 (e)축을 확인하고, 잠금의 `[release]` 값이 아래 표의 현재 값과 맞는지 (a)~(d)축을 본다([계약 호환 가드](#계약-호환-가드)).
 4. 한 플랫폼 이상에서 `scripts/fetch-official-plugins.sh --platform <p> --out <임시 폴더> --all`로 실제로 받아 본다.
 5. 호스트 시험 픽스처를 새 산출물로 다시 쓰고 확인한다. 잠금 파일과 바뀐 픽스처를 같은 커밋에 넣는다([호스트 시험 픽스처](#호스트-시험-픽스처)).
 
    ```bash
    bash scripts/sync-official-plugin-fixtures.sh --update
-   cargo test -p tasty-doc-guards --test official_plugin_fixtures
+   cargo test -p tasty-doc-guards --test it -- official_plugin_fixtures::
    ```
 
 ### 계약 호환 가드
@@ -190,7 +190,7 @@ scripts/resolve-official-plugins.sh --out <폴더> --work <폴더> [--target-ver
 
 **행↔포크 대조.** `bash scripts/release-fork-check.sh`는 잠금 없이 계약 행이 포크 커밋의 epaint 소스·빌드 입력과 맞는지만 본다(ignored 시험 `the_release_fork_matches_the_contract_row`). (e)축의 잠금 대조는 해석기의 조건 8이 후보마다 한다.
 
-시험: 오프라인 판정은 `official_plugins_resolve` 단위 시험과 `crates/tasty-doc-guards/tests/official_plugins_resolve_bin.rs`, 종료 코드는 `crates/tasty-doc-guards/tests/official_plugins_exit_codes.rs`·`crates/tasty-plugin-manifest/tests/validate_plugin_dirs_example.rs`, 셸 경로는 `scripts/tests/`의 `fetch-official-plugins.sh`·`resolve-official-plugins.sh`·`release-fork-check.sh`(각각 doc-guards 통합 시험이 돌린다)가 본다.
+시험: 오프라인 판정은 `official_plugins_resolve` 단위 시험과 `crates/tasty-doc-guards/tests/it/official_plugins_resolve_bin.rs`, 종료 코드는 `crates/tasty-doc-guards/tests/it/official_plugins_exit_codes.rs`·`crates/tasty-plugin-manifest/tests/validate_plugin_dirs_example.rs`, 셸 경로는 `scripts/tests/`의 `fetch-official-plugins.sh`·`resolve-official-plugins.sh`·`release-fork-check.sh`(각각 doc-guards 통합 시험이 돌린다)가 본다.
 
 ### 호스트 시험 픽스처
 
@@ -297,7 +297,7 @@ dist 스크립트는 플러그인을 빌드하지 않는다. 서명 키를 준�
 | Windows `.zip`·헤드리스 `.zip` | `plugins\` | 스테이징 폴더 복사 | 푼 트리의 파일 집합·SHA256 |
 | Windows `.msi` | `bin\plugins\` | 빌드 때 만드는 `target\bundled-plugins.wxs` | 관리 설치(또는 `dark.exe -x`) 트리의 파일 집합·SHA256 |
 
-최종 패키지를 풀어 상대 경로의 대소문자와 내용을 대조한다. 설치할 때 거부되는 하드 링크와 심볼릭 링크, Windows의 정션 등 재분석 지점도 패키지 검사에서 거부한다. Windows에서는 `pwsh -NoProfile -File scripts/tests/bundled-plugins.ps1`로 경로 변경, 파일 누락, 링크와 내용 변경을 시험한다. Unix에서는 `cargo test --locked -p tasty-doc-guards --test bundled_plugin_tree`를 실행한다.
+최종 패키지를 풀어 상대 경로의 대소문자와 내용을 대조한다. 설치할 때 거부되는 하드 링크와 심볼릭 링크, Windows의 정션 등 재분석 지점도 패키지 검사에서 거부한다. Windows에서는 `pwsh -NoProfile -File scripts/tests/bundled-plugins.ps1`로 경로 변경, 파일 누락, 링크와 내용 변경을 시험한다. Unix에서는 `cargo test --locked -p tasty-doc-guards --test it -- bundled_plugin_tree::`를 실행한다.
 
 - deb·rpm assets는 mode를 적지 않아 파일 권한을 그대로 싣는다. rpm의 폴더 항목만 권한 755를 명시한다. `build-linux.sh`가 서명 뒤 실행 권한이 있는 파일은 755, 나머지는 644로 맞춘다. 두 도구는 `--profile <p>`를 받으면 assets의 `target/release/` 접두를 `target/<p>/`로 바꿔 읽고, `target/bundled-plugins`는 그대로 읽는다.
 - MSI fragment는 받은 폴더를 그대로 옮긴 `DirectoryRef Id='PluginsDir'`와 `ComponentGroup Id='BundledPlugins'`다. Directory·Component·File Id는 상대 경로의 SHA-256 앞 24자리라 폴더 구성이 같으면 같다. `wix/main.wxs`는 `Bin` 아래에 빈 `PluginsDir`만 두고 `Binaries` 기능이 그 그룹을 담는다. `cargo wix --include`로 fragment를 넘긴다. doc-guards `wix_takes_bundled_plugins_from_the_generated_group`가 `main.wxs`에 플러그인 파일이 남지 않았는지와 이 연결을 확인한다. 생성 결과는 MSI를 만든 뒤 위 대조가 확인한다.

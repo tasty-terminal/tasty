@@ -26,7 +26,7 @@
    그때는 `src/dtcg/ink_grounds.rs`의 대응 표와 목록을 고친다.
 4. `cargo test -p tasty-design-tokens`로 검증한다.
    - 토큰 census(1835 = 171/274/1390)가 바뀌면 추가·삭제 항목을 확인하고
-     `tests/freshness.rs`의 스냅샷도 갱신한다.
+     `tests/it/freshness.rs`의 스냅샷도 갱신한다.
    - `sizing_parity`나 `color_drift`가 실패하면 디자인 변경 내용을 확인한다.
      검사를 통과시키려고 값을 임의로 맞추지 않는다.
 5. 두 JSON, `dtcg/SOURCE`, 재생성된 토큰 상수와 `tasty-type-appearance` 접근자, 필요한 시험 변경을
@@ -51,4 +51,4 @@ Latte만 값이 달라지는 새 semantic 역할은 생성기가 접근자를 �
 Theme 접근자만 만든다. 접근자는 각 항 토큰의 접근자를 읽어 계수를 곱해 더한다. 항마다 배율과
 반올림이 이미 적용된 값을 더하므로, 그 부분들로 그린 실제 폭과 같다. 문서 주석에는 배율 1의 값을 적는다.
 뺄셈·백분율·다른 단위 등 이 형태를 벗어난 식은 생성하지 않고 스킵 사유로 남긴다
-(`tests/calc_accessor.rs`).
+(`tests/it/calc_accessor.rs`).

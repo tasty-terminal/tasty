@@ -1,6 +1,6 @@
 //! DTCG 디자인 토큰을 저장하고 Rust 상수와 Theme 접근자를 생성한다.
 //! primitive → semantic → component, 총 1835 토큰을 `dtcg/tasty.tokens.json`에 보관한다.
-//! 생성 결과는 커밋하며 `tests/freshness.rs`가 현재 생성기 출력과 비교한다.
+//! 생성 결과는 커밋하며 `tests/it/freshness.rs`가 현재 생성기 출력과 비교한다.
 //!
 //! # Tier 규율 (컴파일 타임 강제)
 //!
@@ -16,7 +16,7 @@
 //! # 색 토큰
 //!
 //! 색 상수는 생성하지 않는다. Theme 접근자가 런타임 테마의 색을 반환하며
-//! `tests/color_drift.rs`는 DTCG와 내장 테마의 대응 값을 비교한다.
+//! `tests/it/color_drift.rs`는 DTCG와 내장 테마의 대응 값을 비교한다.
 //!
 //! # vendor 갱신
 //!

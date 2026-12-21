@@ -8,7 +8,7 @@ use tasty_doc_guards::temp_scratch::Scratch;
 const EXPECTED: [&str; 1] = ["crates/tasty-ansi/src/lib.rs"];
 
 /// 검출용 정규식 조각을 가진 이 파일은 제외한다.
-const SELF_PATH: &str = "crates/tasty-doc-guards/tests/strip_ansi_regex_parity.rs";
+const SELF_PATH: &str = "crates/tasty-doc-guards/tests/it/strip_ansi_regex_parity.rs";
 
 /// 한 줄의 r 따옴표 문자열 하나를 읽는다. 내용에 따옴표가 없다고 가정하며 const 선언도 대상이다.
 fn extract_literal(line: &str) -> Option<String> {

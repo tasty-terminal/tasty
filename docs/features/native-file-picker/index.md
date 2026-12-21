@@ -687,4 +687,4 @@ Open/Save는 기존640×480을 유지한다. 최소폭320과 3언어 안내 줄�
 `src/adapters/ui/preset/surface_settings/tests/browse_tests.rs`(필드/세대/rename/kind/leaf),
 `src/adapters/ui/popup/kinds/file_picker/tests/folder_tests.rs`(plugin `mode: "folder"` 의 현재/선택 폴더 확정, 파일 행·Loading 거절)를 검사한다.
 공용 footer의 3언어·너비·비활성 잉크는 `crates/tasty-ui-widgets/src/explorer/folder_picker/tests.rs`,
-갤러리 ID 정합은 `crates/tasty-gallery/tests/specimen_smoke.rs`에서 검사한다.
+갤러리 ID 정합은 `crates/tasty-gallery/tests/it/specimen_smoke.rs`에서 검사한다.

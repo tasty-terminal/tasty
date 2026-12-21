@@ -58,7 +58,12 @@ fn child_log(dir: &Path, role: &str) -> PathBuf {
 fn spawn_child(test: &str, dir: &Path, role: &str) -> Child {
     let out = std::fs::File::create(child_log(dir, role)).expect("child log");
     Command::new(std::env::current_exe().expect("test binary"))
-        .args(["--exact", test, "--test-threads=1", "--nocapture"])
+        .args([
+            "--exact",
+            &format!("crash::{test}"),
+            "--test-threads=1",
+            "--nocapture",
+        ])
         .env(ENV_CHILD, test)
         .env(ENV_DIR, dir)
         .env(ENV_ROLE, role)

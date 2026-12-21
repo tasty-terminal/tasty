@@ -17,9 +17,9 @@ use tasty_doc_guards::workflow_yaml::{
 const PREPARE_OK: &str = "steps.prepare.outcome == 'success'";
 const JUDGE_OK: &str = "steps.judge.outcome == 'success'";
 const SEMVER_PATH_OK: &str = "steps.setup-path.outcome == 'success'";
-const SEMVER_IPC_COMMAND: &str = "cargo test --locked -p tasty-ipc --no-default-features --no-fail-fast --test api_baseline_0_7 --test cli_naming_count_drift";
+const SEMVER_IPC_COMMAND: &str = "cargo test --locked -p tasty-ipc --no-default-features --no-fail-fast --test it -- api_baseline_0_7 cli_naming_count_drift";
 const SEMVER_CHANGELOG_COMMAND: &str =
-    "cargo test --locked -p tasty-doc-guards --no-fail-fast --test changelog_unreleased";
+    "cargo test --locked -p tasty-doc-guards --no-fail-fast --test it -- changelog_unreleased";
 
 /// Linux·macOS prepare 스텝의 `run` 값. 이 한 줄과 정확히 같아야 한다.
 const PREPARE_RUN_BASH: &str = "bash scripts/ci-prepare-workspace.sh";
@@ -612,10 +612,10 @@ fn semver_run_requires_the_owner_and_all_named_tests() {
     for (from, to) in [
         ("-p tasty-ipc ", "-p tasty "),
         ("-p tasty-doc-guards ", "-p tasty "),
-        (" --test cli_naming_count_drift\n", "\n"),
+        (" cli_naming_count_drift\n", "\n"),
         (
-            "--test changelog_unreleased\n",
-            "--test ci_build_cache_prepare_is_wired\n",
+            "changelog_unreleased\n",
+            "ci_build_cache_prepare_is_wired\n",
         ),
     ] {
         let all = mutated("test.yml", from, to);

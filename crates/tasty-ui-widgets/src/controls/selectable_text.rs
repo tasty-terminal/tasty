@@ -10,7 +10,7 @@
 //!
 //! 길이 인자(글자 크기·자간·말줄임 폭)는 `LogicalPx`로 받고 egui에 넘기는 지점에서만 숫자로 꺼낸다.
 //!
-//! 회귀 시험: `crates/tasty-ui-widgets/tests/selectable_text.rs`.
+//! 회귀 시험: `crates/tasty-ui-widgets/tests/it/selectable_text.rs`.
 
 use tasty_type_geometry::length::LogicalPx;
 

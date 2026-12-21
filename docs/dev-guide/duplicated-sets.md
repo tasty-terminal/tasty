@@ -49,7 +49,7 @@
 
 ## 플러그인 버전 검사의 비교 위치
 
-`scripts/check-plugin-version-bump.sh`의 `build_affecting` case 패턴과 `crates/tasty-doc-guards/tests/plugin_build_inputs_are_judged.rs`의 `JUDGED_PATTERNS`가 같은 목록이다. 스크립트는 바뀐 파일이 비교 위치인지 판정하고, 시험은 빌드 입력이 비교 위치 밖인지 판정한다. `the_judged_patterns_match_the_gate_script`가 스크립트의 case 줄을 읽어 두 목록을 순서까지 대조한다. 패턴을 바꾸면 CI 경로 필터(`plugin-version-check.yml`)도 함께 확인한다.
+`scripts/check-plugin-version-bump.sh`의 `build_affecting` case 패턴과 `crates/tasty-doc-guards/tests/it/plugin_build_inputs_are_judged.rs`의 `JUDGED_PATTERNS`가 같은 목록이다. 스크립트는 바뀐 파일이 비교 위치인지 판정하고, 시험은 빌드 입력이 비교 위치 밖인지 판정한다. `the_judged_patterns_match_the_gate_script`가 스크립트의 case 줄을 읽어 두 목록을 순서까지 대조한다. 패턴을 바꾸면 CI 경로 필터(`plugin-version-check.yml`)도 함께 확인한다.
 
 ## 원격 프로필의 아는 종류
 

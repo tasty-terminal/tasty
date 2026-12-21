@@ -18,7 +18,7 @@ DPI 수동 변환 검사는 `src/`와 `crates/`의 파일 수 하한을 각각 �
 |---|---|---|---|---|
 | 배포 후보 패키징 | macOS DMG · Windows x64 · Linux x64 | `build-check.yml` | release 브랜치 push 전부 및 수동 실행 | 태그 전 후보 검사 |
 | 포맷 | `cargo fmt --check` (+ `crates/tasty-plugin-sdk-wasm/` 매니페스트) | `format-check.yml` (ubuntu-latest) | develop·release·main push · PR · 수동 | [실측] |
-| SemVer 가드 | `cargo test --locked -p tasty-ipc --no-default-features --no-fail-fast --test api_baseline_0_7 --test cli_naming_count_drift` · `cargo test --locked -p tasty-doc-guards --no-fail-fast --test changelog_unreleased` | `test.yml` 의 `semver-guards` (Linux X64-check — [Linux 러너 배치](#linux-러너-배치)) | develop·release·main push · 수동 | [배선] |
+| SemVer 가드 | `cargo test --locked -p tasty-ipc --no-default-features --no-fail-fast --test it -- api_baseline_0_7 cli_naming_count_drift` · `cargo test --locked -p tasty-doc-guards --no-fail-fast --test it -- changelog_unreleased` | `test.yml` 의 `semver-guards` (Linux X64-check — [Linux 러너 배치](#linux-러너-배치)) | develop·release·main push · 수동 | [배선] |
 | macOS 컴파일(debug·release) + 단위테스트 | `cargo check --workspace --locked` · `cargo test --workspace --lib --bins --locked --no-fail-fast` · `cargo check --workspace --release --locked`(스텝 `cargo check (release)`) · `cargo check --workspace --release --no-default-features --locked`(스텝 `cargo check (headless, release)`) — 두 release 스텝은 debug_assertions가 꺼진 macOS gui·headless 코드의 컴파일을 보고 `target/release`를 써서 다른 스텝의 `target/debug`와 분리된다, [배선] | `crossplatform-check-macos.yml` 의 `check-macos` (self-hosted macOS) | develop·release·main push(문서 제외) · PR · 수동 | [실측] |
 | Windows lint(gui·headless·release·headless release) + 단위테스트 **+ 지목 통합** | `cargo clippy --workspace --all-targets --locked -- -D warnings` · `cargo clippy --workspace --all-targets --no-default-features --locked -- -D warnings`(스텝 `cargo clippy (headless)` — Windows에서만 컴파일되는 headless 코드의 lint, [실측]) · `cargo clippy --workspace --all-targets --release --locked -- -D warnings`(스텝 `cargo clippy (release)` — debug_assertions가 꺼진 Windows gui 코드의 lint, `target/release`를 써서 다른 스텝의 `target/debug`와 분리된다, [실측]) · `cargo clippy --workspace --all-targets --no-default-features --release --locked -- -D warnings`(스텝 `cargo clippy (headless, release)` — debug_assertions가 꺼진 Windows headless 코드의 lint, [배선]) · `cargo test --workspace --exclude tasty-doc-guards --lib --bins --locked --no-fail-fast` · `cargo test -p tasty-shm -p tasty-doc-guards --locked --no-fail-fast` | `crossplatform-check.yml` (self-hosted Windows) | develop·release·main push(문서 제외) · PR · 수동 | [실측] |
 | headless 컴파일 · 갤러리를 제외한 전체 스위트 · lint(debug·release) | `cargo check --workspace --exclude tasty-gallery --no-default-features --locked` · `cargo test --workspace --exclude tasty-gallery --no-default-features --locked --no-fail-fast` · `cargo clippy --workspace --exclude tasty-gallery --all-targets --no-default-features --locked -- -D warnings` · `cargo clippy --workspace --exclude tasty-gallery --all-targets --no-default-features --release --locked -- -D warnings`(스텝 `cargo clippy (headless, release)` — debug_assertions가 꺼진 headless 코드의 lint, `target/release`를 써서 다른 스텝의 `target/debug`와 분리된다, [실측]) | `crossplatform-check.yml` 의 `check-headless` (Linux, `[X64-check]`) | develop·release·main push(문서 제외) · PR · 수동 | [배선] |
@@ -121,7 +121,7 @@ CI에 해당 캐시가 없었다면 그 실행으로 캐시가 있는 환경까�
 
 #### 공식 플러그인 잠금 파일
 
-`official-plugins.lock.toml`의 완비·id 집합은 `crates/tasty-doc-guards/tests/official_plugins_lock.rs`가,
+`official-plugins.lock.toml`의 완비·id 집합은 `crates/tasty-doc-guards/tests/it/official_plugins_lock.rs`가,
 읽기 도구 `official-plugins`의 동작은 `official_plugins_bin.rs`가, `sign-bundle.sh --dir`의 계약은
 `sign_bundle_dir_contract.rs`가 확인한다. 모두 문서 가드라 `doc-guards.yml`(경로 필터 없음)과 Windows 잡의
 `-p tasty-doc-guards` 지목이 실행한다. 이 시험들은 네트워크를 쓰지 않는다. 실제 릴리스를 받아 해시를 대조하고
@@ -498,7 +498,7 @@ self-hosted 러너에서 도는 일반 검사 잡은 이전 실행의 `target/`�
     `desktop session`, `check-headless`와 `check-linux-gui`의 `disk`가 하나씩, `check-linux-gui`의
     `xvfb`가 있다. 네 단계 모두 취소되지 않은 실행에서 동작하며 단계 실패를 허용한다.
   - 관측용 gui e2e 스텝(`cargo test (linux, gui, e2e — 관측용)`)은 `continue-on-error: true`지만 준비 성공을 조건으로 둔다.
-- 배선 가드: `crates/tasty-doc-guards/tests/ci_build_cache_prepare_is_wired.rs`가 워크플로 글자로 확인한다.
+- 배선 가드: `crates/tasty-doc-guards/tests/it/ci_build_cache_prepare_is_wired.rs`가 워크플로 글자로 확인한다.
   워크플로를 고치다 생기는 실수(조건 하나 빠뜨림, 준비 스텝 순서·조건 변경, 표기 변경)를 막는 것이 목적이다. 받는 표기를 좁게
   고정하고 그 밖은 실패로 보낸다. 일부러 꾸민 우회 표기를 모두 막는 것은 목적이 아니다.
   정리를 끈 checkout 바로 뒤의 준비 스텝, 준비 스텝의 꼴, 위 조건, 패키징 워크플로의 정리 유지를 본다.
@@ -616,7 +616,7 @@ gh run list --workflow=<이름>.yml --limit 20
 `METHOD_TABLE`·`DEBUG_METHODS`를 사용하므로 단순 파일 이동으로 의존성 없는 문서 가드가
 되지 않는다. 입력이 모두 필터 밖으로 바뀌면 분리하거나 텍스트 판독으로 옮길지 재검토한다.
 `changelog_unreleased`는 문서 가드 전체 실행에 포함되며 `semver-guards`도
-`-p tasty-doc-guards --test changelog_unreleased`로 실행한다.
+`-p tasty-doc-guards --test it -- changelog_unreleased`로 실행한다.
 
 워크플로의 공용 판독 결과는 다음으로
 확인한다. 실행 전 `resolve_judge`와 `--check-fresh`의 최신성 검사를 따른다.
@@ -650,8 +650,8 @@ cargo build -p tasty-doc-guards --bin workflow-channels
 
 구조 저널 관련 시험도 위 표의 줄을 그대로 따른다. `tasty-core`·`tasty-event-store` 크레이트 안의 유닛 시험과
 본 바이너리의 `src/runtime/`·layout importer 유닛 시험은 lib 유닛 줄이라 기본 조합의 세 잡과 헤드리스 전체 스위트에서 돈다.
-실제 프로세스를 강제 종료하는 `crates/tasty-event-store/tests/crash.rs`와 잠금 상속을 확인하는
-`crates/tasty-event-store/tests/lock_inheritance.rs`는 통합 테스트라 자동 잡 중에서는 `check-headless` 잡에서만 돈다.
+실제 프로세스를 강제 종료하는 `crates/tasty-event-store/tests/it/crash.rs`와 잠금 상속을 확인하는
+`crates/tasty-event-store/tests/it/lock_inheritance.rs`는 통합 테스트라 자동 잡 중에서는 `check-headless` 잡에서만 돈다.
 뒤의 것은 `#![cfg(unix)]`라 Windows에서는 시험이 비어 있다.
 
 <a id="처방을-낼-때는-그-처방을-재는-채널의-이름을-함께-적는다"></a>

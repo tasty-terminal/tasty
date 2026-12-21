@@ -44,7 +44,7 @@
 
 - **본체** (`Cargo.toml` 루트): `develop`의 버전 커밋에서 올린다. `release`와 `main`은 그 커밋으로 fast-forward한다.([브랜치 전략](branching.md#버전)) 사용자가 *빌드를 요청* 했고, 마지막 빌드 이후 새 커밋이 있으며, 사용자가 막지 않았으면 **patch +1**. AI 자체 검증 빌드(`cargo build`/`test`)는 올리지 않는다.
 - **Plugin** (`crates/tasty-plugin-*/Cargo.toml`, 매니페스트 id가 잠금 파일에 있는 공식 플러그인 제외): 위 "버전 정책"의 Plugin 절이 정한 조건이면 **patch +1 을 같은 커밋에** 포함. 여러 plugin 변경 시 각각 독립 적용. 본체 규칙과 독립. 여러 작업 브랜치를 병렬로 진행할 때는 작업 브랜치에서 버전 줄을 건드리지 않고, 병합할 때 `scripts/plugin-bump-fixup.sh`로 합친 커밋에 붙인다. `develop`에 반영된 커밋이 증가를 함께 담는다는 점은 같다([git-hooks](git-hooks.md#작업-브랜치의-플러그인-버전-증가)).
-- **Plugin 매니페스트 lockstep** (`crates/tasty-plugin-*/tasty-plugin.toml`): 위 patch +1 과 함께 매니페스트 `version` 을 **동일 값**으로 맞춰 같은 커밋에 포함(`.sig` 는 `.gitignore` 된 빌드 산출물이라 커밋하지 않는다). Cargo.toml 만 올리면 `plugin.list`·업그레이드 판정이 노출·비교하는 매니페스트 version 이 어긋난다(version drift). `crates/tasty-doc-guards/tests/plugin_manifest_version_parity.rs` 가 정합을 강제한다(채널은 [ci-gates](ci-gates.md)). 자동 잡은 push 된 커밋만 보므로 커밋 전에는 직접 돌린다.
+- **Plugin 매니페스트 lockstep** (`crates/tasty-plugin-*/tasty-plugin.toml`): 위 patch +1 과 함께 매니페스트 `version` 을 **동일 값**으로 맞춰 같은 커밋에 포함(`.sig` 는 `.gitignore` 된 빌드 산출물이라 커밋하지 않는다). Cargo.toml 만 올리면 `plugin.list`·업그레이드 판정이 노출·비교하는 매니페스트 version 이 어긋난다(version drift). `crates/tasty-doc-guards/tests/it/plugin_manifest_version_parity.rs` 가 정합을 강제한다(채널은 [ci-gates](ci-gates.md)). 자동 잡은 push 된 커밋만 보므로 커밋 전에는 직접 돌린다.
 - **minor / major**: 사용자가 직접 지정. AI 가 임의로 올리지 않는다.
 
 본체 patch bump 절차: `Cargo.toml` patch +1 → `cargo build`(Cargo.lock 갱신) → `README.md`·`README.ko.md` 의 Version 배지(`badge/version-X.Y.Z-blue`)를 같은 값으로 갱신 → `Cargo.toml` + `Cargo.lock` + 두 README 를 **함께** 커밋(`chore: bump version to X.Y.Z`) → 아래 릴리스 절차로 이어감. 배지 갱신은 릴리스뿐 아니라 이 자동 patch +1 커밋에도 적용된다.
@@ -89,7 +89,7 @@ protocol 버전, epaint 버전·포크 rev, `HOST_API_VERSION`의 메이저, `MA
 ### 1. 버전 + CHANGELOG
 
 1. `Cargo.toml`(루트) `version` 갱신, `cargo build` 로 `Cargo.lock` 갱신.
-2. `CHANGELOG.md` 의 `## [Unreleased]` 를 새 버전 헤더로 promote 하고, 빈 `[Unreleased]` 를 다시 추가한다 (`crates/tasty-doc-guards/tests/changelog_unreleased.rs`가 헤더 존재를 확인).
+2. `CHANGELOG.md` 의 `## [Unreleased]` 를 새 버전 헤더로 promote 하고, 빈 `[Unreleased]` 를 다시 추가한다 (`crates/tasty-doc-guards/tests/it/changelog_unreleased.rs`가 헤더 존재를 확인).
    ```markdown
    ## [Unreleased]
 
@@ -108,13 +108,13 @@ protocol 버전, epaint 버전·포크 rev, `HOST_API_VERSION`의 메이저, `MA
 4. schema 변경이 있었다면 `crates/tasty-plugin-protocol/CHANGELOG.md` 도 동일 처리. protocol 버전을 올렸다면 이 처리는 [계약 값을 올리는 릴리스](#계약-값을-올리는-릴리스)의 별도 커밋에서 이미 끝나 있다. break/deprecation 분류는 [api-conventions](api-conventions.md) "안정성 정책".
 5. 공식 플러그인 잠금 파일(`official-plugins.lock.toml`)을 확인한다. 잠금을 갱신하지 않을 때도 아래 두 명령을 돌리고, 잠금의 `[release]` 값을 현재 tasty의 계약 값과 대조한다([계약 호환 가드](plugin-packaging.md#계약-호환-가드)의 (a)~(d)축 표). 첫 명령은 완비·집합 가드이고 계약 값은 보지 않는다. 둘째 명령은 develop 검사가 보지 않는 사본 트리 축(e)을 보는 릴리스 검사다. develop에서는 계약 값을 올린 커밋 뒤에 잠금이 계약과 맞지 않을 수 있다. 계약 값을 올린 릴리스는 [계약 값을 올리는 릴리스](#계약-값을-올리는-릴리스) 순서로 잠금이 이미 갱신돼 있어야 한다. 계약 값 대조가 다르면 이 단계에서 고치지 않고 릴리스를 멈춘 뒤 그 순서로 돌아간다. 공식 플러그인 레포에 이번 릴리스에 넣을 새 릴리스(이미 push된 tasty 커밋에서 빌드된 것)가 있거나 아래 확인이 실패하면 [잠금 파일 갱신](plugin-packaging.md#잠금-파일-갱신) 절차로 갱신해 이 단계의 커밋에 넣고 다시 돌린다. 릴리스 검사가 행과 포크 소스의 불일치로 실패하면 플러그인 릴리스를 요청하기 전에 계약 행부터 바로잡는다(같은 절의 "실패하면").
    ```bash
-   cargo test -p tasty-doc-guards --test official_plugins_lock
+   cargo test -p tasty-doc-guards --test it -- official_plugins_lock::
    bash scripts/release-epaint-check.sh
    ```
    잠금 파일을 갱신했으면 호스트 시험 픽스처도 다시 써서 같은 커밋에 넣는다([호스트 시험 픽스처](plugin-packaging.md#호스트-시험-픽스처)).
    ```bash
    bash scripts/sync-official-plugin-fixtures.sh --update
-   cargo test -p tasty-doc-guards --test official_plugin_fixtures
+   cargo test -p tasty-doc-guards --test it -- official_plugin_fixtures::
    ```
 
 ### 2. Plugin 매니페스트 서명
@@ -235,7 +235,7 @@ hotfix에 별도 경로는 없다. 수정을 `develop`에 반영하고 `develop`
 - 어느 경로였는지는 태그 실행의 잡 로그에서 `Reuse Build Check packages` 스텝의 `reused=` 줄과 빌드 스텝이 건너뛰어졌는지로 확인한다.
 - `release.yml`의 수동 실행(`workflow_dispatch`)은 재사용을 시도하지 않고 늘 빌드한다. 두 ARM64 잡은 Build Check에 없으므로 늘 빌드한다.
 - 권한: 다른 실행의 잡·아티팩트를 읽는 데는 `GITHUB_TOKEN`의 `actions: read`가 필요하다. `release.yml`은 워크플로 단위로 `actions: write`를 이미 갖고 있어 더한 권한은 없다.
-- 스크립트의 동작은 `scripts/tests/release-reuse-packages.sh`가 스텁 `gh`로 확인하고, `crates/tasty-doc-guards/tests/release_reuse_packages_script.rs`가 그 시험을 실행한다. 실제 아티팩트 올리기·받기는 이 시험이 보지 않는다.
+- 스크립트의 동작은 `scripts/tests/release-reuse-packages.sh`가 스텁 `gh`로 확인하고, `crates/tasty-doc-guards/tests/it/release_reuse_packages_script.rs`가 그 시험을 실행한다. 실제 아티팩트 올리기·받기는 이 시험이 보지 않는다.
 
 ### 7. 검증
 

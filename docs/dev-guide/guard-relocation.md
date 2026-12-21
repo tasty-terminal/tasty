@@ -52,7 +52,7 @@ GUI/headless, 컴파일/실행, 수동/자동을 구분한다. 다른 파일에 
 rebase나 병합 직후 다음 검사를 실행한다.
 
 ```bash
-cargo test -p tasty-doc-guards --locked --test cited_coordinates_exist
+cargo test -p tasty-doc-guards --locked --test it -- cited_coordinates_exist::
 ```
 
 ## 이동 전에 재는 법

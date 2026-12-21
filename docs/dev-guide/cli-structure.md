@@ -53,7 +53,7 @@ clap 이 첫 문단을 짧은 help(`-h`), 전체를 긴 help(`--help`)로 그대
 `//` 주석이나 `docs/` 로 내린다.
 
 `clap_help_text_is_english_only`
-(`crates/tasty-doc-guards/tests/no_hardcoded_ui_strings.rs`)는 `commands/`와
+(`crates/tasty-doc-guards/tests/it/no_hardcoded_ui_strings.rs`)는 `commands/`와
 `crates/tasty-cli/src/lib.rs`의 `///`에 CJK 문자가 있는지 검사한다. clap 항목인지까지
 구분하지 않으며, `#[cfg(test)]` 안의 코드와 그 앞 doc 주석만 제외한다.
 모듈 설명인 `//!`는 대상이 아니다. 이 파일들의 clap과 무관한 설명은 필요할 때만
@@ -67,7 +67,7 @@ clap 이 첫 문단을 짧은 help(`-h`), 전체를 긴 help(`--help`)로 그대
 ### 빈 설명 칸은 없다
 
 모든 하위 명령에 about, 모든 인자에 help를 작성한다.
-`crates/tasty-cli/tests/help_i18n_slots.rs`의 `every_subcommand_carries_an_about`와
+`crates/tasty-cli/tests/it/help_i18n_slots.rs`의 `every_subcommand_carries_an_about`와
 `arguments_without_help_do_not_increase`가 clap 트리를 검사하므로 다른 크레이트의
 명령(`tasty-tui-simulator`의 `debug sim` 등)도 포함한다.
 

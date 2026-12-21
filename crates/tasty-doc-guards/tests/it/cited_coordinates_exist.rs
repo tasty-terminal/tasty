@@ -535,8 +535,8 @@ fn the_path_scanner_takes_repo_shaped_citations_only() {
         ["src/state.rs"]
     );
     assert_eq!(
-        scan_paths("경로는 tests/layering.rs."),
-        ["tests/layering.rs"]
+        scan_paths("경로는 tests/it/layering.rs."),
+        ["tests/it/layering.rs"]
     );
     assert_eq!(
         scan_paths("`.github/workflows/format-check.yml` 이 본다"),
@@ -601,13 +601,13 @@ fn the_dir_scanner_needs_backticks_and_a_trailing_slash() {
 #[test]
 fn a_dead_coordinate_is_caught_and_a_live_one_is_not() {
     let root = &tasty_doc_guards::repo_root();
-    let live = "crates/tasty-doc-guards/tests/cited_coordinates_exist.rs";
+    let live = "crates/tasty-doc-guards/tests/it/cited_coordinates_exist.rs";
     assert_eq!(scan_paths(&format!("`{live}`")), [live]);
     assert!(
         resolve(root, "docs/x.md", live).is_some(),
         "존재하는 경로를 해석하지 못했다"
     );
-    let dead = "crates/tasty-doc-guards/tests/cited_coordinates_exist.rss";
+    let dead = "crates/tasty-doc-guards/tests/it/cited_coordinates_exist.rss";
     assert!(resolve(root, "docs/x.md", dead).is_none());
 
     assert!(

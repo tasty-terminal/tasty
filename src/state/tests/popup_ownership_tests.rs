@@ -90,7 +90,7 @@ fn closing_the_owner_cancels_its_child_picker() {
 }
 
 // 닫기 사유별 직접 호출을 검사한다. 각 진입점이 이 함수를 호출하는지는
-// crates/tasty-doc-guards/tests/plugin_popup_close_chokepoint.rs가 소스로 검사한다.
+// crates/tasty-doc-guards/tests/it/plugin_popup_close_chokepoint.rs가 소스로 검사한다.
 #[test]
 fn cascade_cleanup_is_independent_of_the_close_reason() {
     for reason in [
