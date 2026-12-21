@@ -541,7 +541,7 @@ Failed chrome 의 URL 줄은 `webview.set_url` 의 선택 인자 `label` 을 먼
 
 ### 갤러리 specimen
 
-`crates/tasty-gallery/src/catalog/components/html_chrome.rs` — Layouts › `Content viewers` ›
+`crates/tasty-gallery/src/catalog/components/viewers/html_chrome.rs` — Layouts › `Content viewers` ›
 `HTML (webview) chrome`. boundary / placeholder / loading / error 4 chrome 상태와 표시 경로 안내(`html-display-backend-notice`)를 전사(콘텐츠는
 overlay). 3자 매핑: [design-gallery-mapping.md](../../design/systems/design-gallery-mapping.md#surface-viewers-plugins).
 

@@ -1,7 +1,7 @@
 //! 툴팁·좁은 창 표본: 넓은 팝업이 제 크기로 창 안에 들어와 연 바 위에 놓이는지, 왼쪽 변 툴팁 창의 구분선 자리.
 
 use super::*;
-use crate::catalog::components::painted::paint;
+use crate::catalog::components::primitives::painted::paint;
 
 /// 정본 `popup-in-a-narrow-window`: 640 창, 오른쪽 넓은 사이드바, UI 배율 1.2. 알림 팝업은 작업 영역보다 넓고, 제
 /// 크기를 지킨 채 창 왼쪽 끝으로 당겨져 사이드바 위에 놓인다.

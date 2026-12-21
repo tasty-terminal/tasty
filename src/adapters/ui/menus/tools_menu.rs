@@ -818,8 +818,9 @@ mod row_tests {
     /// 갤러리의 도구 메뉴 예제가 앱과 같은 내장 항목을 같은 순서로 보인다.
     #[test]
     fn the_gallery_lists_the_same_built_in_tools() {
-        let gallery =
-            include_str!("../../../../crates/tasty-gallery/src/catalog/components/tools_menu.rs");
+        let gallery = include_str!(
+            "../../../../crates/tasty-gallery/src/catalog/components/chrome/tools_menu.rs"
+        );
         let list = gallery
             .split_once("const BUILTIN:")
             .and_then(|(_, rest)| rest.split_once("= ["))

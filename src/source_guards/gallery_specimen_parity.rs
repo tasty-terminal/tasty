@@ -14,47 +14,74 @@ const CATALOG_TREE: &str = "crates/tasty-gallery/src/catalog.rs";
 /// 전송 진행·실패나 적용 범위처럼 여러 popup ID가 한 specimen을 공유할 수 있다.
 #[cfg(feature = "gui")]
 const POPUP_SPECIMENS: &[(&str, &str)] = &[
-    ("screenshot_queue", "components/capture_queue.rs"),
-    ("notifications", "components/notification_panel.rs"),
-    ("convert_surface", "components/convert.rs"),
-    ("script_changed_confirm", "components/script_confirm.rs"),
-    ("fallback_menu", "components/explorer_context_menu.rs"),
-    ("rename", "components/rename_popup.rs"),
-    ("explorer_properties", "components/explorer_file_info.rs"),
-    ("explorer_conflict", "components/explorer_jobs.rs"),
-    ("search_bar", "components/search_bar.rs"),
-    ("tools_menu", "components/tools_menu.rs"),
-    ("display_windows", "components/display_windows.rs"),
-    ("info_modal", "components/info_modal.rs"),
-    ("approval", "components/approval.rs"),
-    ("file_handler_picker", "components/file_handler_picker.rs"),
-    ("file_picker", "components/file_picker.rs"),
-    ("port_scanner", "components/port_scanner.rs"),
-    ("command_palette", "components/command_palette.rs"),
-    ("hub_install", "components/hub_install.rs"),
-    ("child_graph", "components/workflow/child.rs"),
-    ("workflow_list", "components/workflow/window.rs"),
-    ("remote_tool", "components/remote.rs"),
-    ("remote_attach", "components/remote_attach.rs"),
-    ("transfer_progress", "components/transfer.rs"),
-    ("transfer_error", "components/transfer.rs"),
-    ("download_run", "components/download_run.rs"),
-    ("download_run_large", "components/download_run.rs"),
-    ("download_run_progress", "components/download_run.rs"),
-    ("apply_workspace_preset", "components/apply_preset.rs"),
-    ("apply_tab_preset", "components/apply_preset.rs"),
-    ("apply_pane_preset", "components/apply_preset.rs"),
+    ("screenshot_queue", "components/popups/capture_queue.rs"),
+    ("notifications", "components/chrome/notification_panel.rs"),
+    ("convert_surface", "components/popups/convert.rs"),
+    (
+        "script_changed_confirm",
+        "components/popups/script_confirm.rs",
+    ),
+    (
+        "fallback_menu",
+        "components/explorer/explorer_context_menu.rs",
+    ),
+    ("rename", "components/popups/rename_popup.rs"),
+    (
+        "explorer_properties",
+        "components/explorer/explorer_file_info.rs",
+    ),
+    ("explorer_conflict", "components/explorer/explorer_jobs.rs"),
+    ("search_bar", "components/chrome/search_bar.rs"),
+    ("tools_menu", "components/chrome/tools_menu.rs"),
+    ("display_windows", "components/popups/display_windows.rs"),
+    ("info_modal", "components/popups/info_modal.rs"),
+    ("approval", "components/popups/approval.rs"),
+    (
+        "file_handler_picker",
+        "components/explorer/file_handler_picker.rs",
+    ),
+    ("file_picker", "components/explorer/file_picker.rs"),
+    ("port_scanner", "components/popups/port_scanner.rs"),
+    ("command_palette", "components/popups/command_palette.rs"),
+    ("hub_install", "components/popups/hub_install.rs"),
+    ("child_graph", "components/viewers/workflow/child.rs"),
+    ("workflow_list", "components/viewers/workflow/window.rs"),
+    ("remote_tool", "components/remote_views/remote.rs"),
+    ("remote_attach", "components/remote_views/remote_attach.rs"),
+    ("transfer_progress", "components/remote_views/transfer.rs"),
+    ("transfer_error", "components/remote_views/transfer.rs"),
+    ("download_run", "components/remote_views/download_run.rs"),
+    (
+        "download_run_large",
+        "components/remote_views/download_run.rs",
+    ),
+    (
+        "download_run_progress",
+        "components/remote_views/download_run.rs",
+    ),
+    (
+        "apply_workspace_preset",
+        "components/popups/apply_preset.rs",
+    ),
+    ("apply_tab_preset", "components/popups/apply_preset.rs"),
+    ("apply_pane_preset", "components/popups/apply_preset.rs"),
     ("mouse_capture_banner_menu", "widgets/banner.rs"),
-    ("confirm_delete_category", "components/category_dialogs.rs"),
+    (
+        "confirm_delete_category",
+        "components/popups/category_dialogs.rs",
+    ),
     ("tutorial_topics", "widgets/tutorial.rs"),
     (
         "confirm_force_detach_workspace",
-        "components/occupancy_borders.rs",
+        "components/chrome/occupancy_borders.rs",
     ),
-    ("confirm_close_remote", "components/remote_row_menu.rs"),
+    (
+        "confirm_close_remote",
+        "components/remote_views/remote_row_menu.rs",
+    ),
     ("remote_row", "layouts_remote_row.rs"),
-    ("modifier_hint", "components/modifier_hint.rs"),
-    ("restore_notice", "components/restore_notice.rs"),
+    ("modifier_hint", "components/chrome/modifier_hint.rs"),
+    ("restore_notice", "components/chrome/restore_notice.rs"),
 ];
 
 /// specimen이 없는 popup과 미완성 사유. 검사를 통과하기 위한 일반 예외 목록이 아니다.
@@ -63,9 +90,9 @@ const POPUP_WITHOUT_SPECIMEN: &[(&str, &str)] = &[];
 
 /// blank 무대는 내용 없는 셸이므로 notifications와 같은 전체화면 specimen을 쓴다.
 const STAGE_SPECIMENS: &[(&str, &str)] = &[
-    ("blank", "components/fullscreen_stage.rs"),
-    ("notifications", "components/fullscreen_stage.rs"),
-    ("screenshot_selector", "components/capture_queue.rs"),
+    ("blank", "components/chrome/fullscreen_stage.rs"),
+    ("notifications", "components/chrome/fullscreen_stage.rs"),
+    ("screenshot_selector", "components/popups/capture_queue.rs"),
 ];
 
 /// specimen이 없는 무대와 미완성 사유.

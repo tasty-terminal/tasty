@@ -11,7 +11,7 @@ use tasty_ui_widgets::{TagVariant, tag_mono};
 
 use tasty_ui_widgets::surface_bed;
 
-use crate::catalog::components::sidebar::paint_ws_count_badge;
+use crate::catalog::components::chrome::sidebar::paint_ws_count_badge;
 use crate::catalog::spec::{StageVariant, TokenChip, cluster, dont, meta, note, stage};
 
 /// 섞인 분할 무대의 높이와 폭.
@@ -522,7 +522,7 @@ pub fn draw_attention_scale(ui: &mut egui::Ui, theme: &Theme) {
 #[cfg(test)]
 mod tests {
     use super::terminal_pane;
-    use crate::catalog::components::painted::{mocha_latte, paint};
+    use crate::catalog::components::primitives::painted::{mocha_latte, paint};
 
     /// 시안 `fakePane` 의 프롬프트는 터미널 내용이라 사용자·agent 패인 모두 `ansi-magenta` 다.
     #[test]

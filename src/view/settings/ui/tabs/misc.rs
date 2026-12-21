@@ -17,7 +17,7 @@ use crate::settings::{AUTO_TRIGGER_EVENTS, AutoTrigger, KeybindingSettings, Sett
 /// changed 배지 고정 높이 (디자인 `height: 16`).
 const BADGE_HEIGHT: LogicalPx = LogicalPx(16.0);
 // 빈 상태 글리프 크기는 `tasty-ui-widgets::tokens` 가 단일 출처다 — 갤러리
-// specimen(`components/script_manager.rs`)이 같은 상수를 읽는다.
+// specimen(`components/popups/script_manager.rs`)이 같은 상수를 읽는다.
 use tasty_ui_widgets::tokens::STRUCT_GAP_2;
 /// Add card 라벨 컬럼 폭 (디자인 `width: 100`).
 const ADD_LABEL_W: LogicalPx = LogicalPx(100.0);

@@ -12,20 +12,20 @@
 
 | 디자인 jsx 컴포넌트 | tasty 함수 | 갤러리 항목 |
 |---|---|---|
-| `RemoteTool`(container) | `draw_remote_tool_popup` | `components/remote.rs` `remote` spec (프레임 + 3탭 + add-bar + 목록). 셸(프레임·add-bar·목록 배치)은 갤러리가 본체 구성을 다시 그린 사본, **안의 탭 스트립과 로컬 ssh 섹션은 공용 view 호출** |
-| `TabBtn`(내부, 3탭) | `draw_tab_bar` (wrapper) → `tasty_ui_widgets::draw_tab_strip` | `components/remote.rs` `tab_bar` 이 **같은 공용 view 를 호출**한다 |
+| `RemoteTool`(container) | `draw_remote_tool_popup` | `components/remote_views/remote.rs` `remote` spec (프레임 + 3탭 + add-bar + 목록). 셸(프레임·add-bar·목록 배치)은 갤러리가 본체 구성을 다시 그린 사본, **안의 탭 스트립과 로컬 ssh 섹션은 공용 view 호출** |
+| `TabBtn`(내부, 3탭) | `draw_tab_bar` (wrapper) → `tasty_ui_widgets::draw_tab_strip` | `components/remote_views/remote.rs` `tab_bar` 이 **같은 공용 view 를 호출**한다 |
 | `WarnBadge` | `tasty_ui_widgets::warn_badge` — 경고 글리프(icon-glyph-xs) + `font-label` micro 글자 pill. 높이 `tag-size`, 좌우 `tag-padding-x`, 간격 `tag-gap`, 모서리 `tag-radius`, 채움 accent-warning × `tint-fill-alpha`, 테두리 accent-warning × `tint-border-alpha` | 같은 공용 view 를 세 탭 행과 프로토콜 필터가 부른다 |
 | `ListShell` | `draw_profile_list` / `draw_attach_list` / `draw_passkey_list` (add-bar+scroll 합침) | — |
-| `ProtocolFilter`(add-bar 버튼) | `tasty_ui_widgets::draw_protocol_filter_button` | `components/remote.rs` `remote-filter` spec — 닫힘 2 상태(가린 것 없음 / 1 개 가림) |
-| `ProtocolFilter`(드롭다운/팝오버) | `tasty_ui_widgets::draw_protocol_filter_body` (본체 wrapper `draw_protocol_filter` 가 memory·배치·닫기를 소유) | `components/remote.rs` `remote-filter` spec — 열림 1 상태 |
+| `ProtocolFilter`(add-bar 버튼) | `tasty_ui_widgets::draw_protocol_filter_button` | `components/remote_views/remote.rs` `remote-filter` spec — 닫힘 2 상태(가린 것 없음 / 1 개 가림) |
+| `ProtocolFilter`(드롭다운/팝오버) | `tasty_ui_widgets::draw_protocol_filter_body` (본체 wrapper `draw_protocol_filter` 가 memory·배치·닫기를 소유) | `components/remote_views/remote.rs` `remote-filter` spec — 열림 1 상태 |
 | 행 셸(`ProfileRow`·`AttachRow`·`PasskeyRow` 공통) | `tasty_ui_widgets::remote_list_row` + `remote_row_title` — 위아래 `space-md`·좌우 `space-xs`, 텍스트 열과 동작 묶음 사이 `space-sm`, 줄 간격 `size-2`, 아래 1px `separator`. 동작 묶음(Sm IconButton, 간격 `size-1`)은 행 오른쪽 끝 고정 자리라 긴 텍스트가 밀어내지 않는다. 첫 줄은 이름(body, text-primary · 흐린 행은 text-muted) + `  (label)`(text-muted)을 칩 폭을 뺀 나머지에서 말줄임하고, 칩은 Tag 또는 `WarnBadge` 다. 시안의 이름 weight 600 은 [표현 차이](design-parity-notes.md#css와-egui의-표현-차이)대로 색으로만 근사한다. 굵은 UI family(`tasty-ui-bold`, D2Coding Bold)는 등록돼 있지만 이 자리는 regular다 | 갤러리 세 행이 같은 공용 view 를 부른다 |
-| `ProfileRow` | `draw_profile_row` | `components/remote.rs` `profile_row` (`remote` spec) — 시안 seed 처럼 감지 실패(legacy-box, passkey missing 배지)와 모르는 type(scratch) 행을 포함한다. 행 동작 버튼은 본체와 같이 오른쪽부터 삭제(`TRASH`)·편집·재탐지(ssh 만) |
-| `ProfileForm` | `draw_profile_form` | `components/remote/forms.rs` `form_card` (`remote-profile-form` spec — SSH 추가·Host 검증 오류, `remote-generic-passkey-forms` spec — generic key-value와, 본체 폼처럼 모르는 형식(snb)일 때 Type 행 아래에 들여쓴 `accent-warning-raised` 안내 캡션(`remote_tool.type_unknown_hint`). SSH 폼의 shell=auto 안내는 본체처럼 Passkey 행 뒤에 둔다). 머리줄·탭·행·세그먼트는 `remote.rs`의 Attach 폼 헬퍼를 함께 쓴다 |
-| `LocalSshSection`(kit 정의 — 위 `space-md` 여백·`border-frame` 선·`space-sm` 안쪽 여백, 헤더와 빈 상태 줄 `size-2`/`space-xs`, 행 `space-xs`·alias↔target `label-detail-gap`) | `tasty_ui_widgets::draw_local_ssh_section` (본체 wrapper: `remote_tool.rs` 동명 함수 — i18n + 빈 상태 원인 판정) | `components/remote.rs` `remote` spec 이 **같은 공용 view 를 호출**한다. 호스트 4건 목록(host · db.internal · edge · eu-west-build-farm-bastion-01) 옆에 no hosts·no file·unreadable config 빈 상태 세 장 |
-| `AttachRow` | `draw_attach_row` | `components/remote.rs` `attach_row` (`remote-attach` spec) — 시안 `RemoteFrame tab="attach"`처럼 네 행이며, 감지 실패로 inactive인 행(legacy-attach)과 참조 프로필이 없는 행(old-attach)을 포함한다. 참조가 없는 행은 이름을 그대로 두고 대상 줄 뒤에 `profile missing` 경고 배지를 단다. 갤러리는 이 상태를 표본 데이터로 지정한다. 본체에서는 `attach_status`가 저장된 SSH 프로필에서 참조를 찾지 못할 때 이 상태를 만들며, 표본은 그때의 모습을 재현한다. 행 삭제 아이콘은 본체와 같이 `TRASH`. `x`(`CLOSE`)는 닫기·해제·필드 제거에만 쓴다 |
-| `AttachForm` | `draw_attach_form` | `components/remote.rs` `attach_form_card` (`remote-attach-form` spec, ref/inline 2변종) |
-| `PasskeyRow` | `draw_passkey_row` | `components/remote/passkeys.rs` `passkey_row` (`remote-passkeys` spec, Attach 앞) — gallery 미러 `RemoteFrame tab="passkeys"`의 네 행(가림, 긴 경로 보임(IconButton active + eyeOff), 가림, 모르는 kind)을 Mocha·Latte 두 장으로 그린다. 시안 seed kind `file`·`secret`은 tasty kind `path`·`inline`으로 옮긴다. 행 구조는 kit `PasskeyRow`(행 `space-md space-xs`, 이름 + kind Tag, 둘째 줄 mono 한 줄 말줄임, 동작 reveal·편집·trash 간격 `size-1`)다. 본체와 갤러리 모두 공용 행 셸을 쓴다 |
-| `PasskeyForm` | `draw_passkey_form` | `components/remote/forms.rs` `form_card` (`remote-generic-passkey-forms` spec — kind path 한 줄, inline 세 줄 secret) |
+| `ProfileRow` | `draw_profile_row` | `components/remote_views/remote.rs` `profile_row` (`remote` spec) — 시안 seed 처럼 감지 실패(legacy-box, passkey missing 배지)와 모르는 type(scratch) 행을 포함한다. 행 동작 버튼은 본체와 같이 오른쪽부터 삭제(`TRASH`)·편집·재탐지(ssh 만) |
+| `ProfileForm` | `draw_profile_form` | `components/remote_views/remote/forms.rs` `form_card` (`remote-profile-form` spec — SSH 추가·Host 검증 오류, `remote-generic-passkey-forms` spec — generic key-value와, 본체 폼처럼 모르는 형식(snb)일 때 Type 행 아래에 들여쓴 `accent-warning-raised` 안내 캡션(`remote_tool.type_unknown_hint`). SSH 폼의 shell=auto 안내는 본체처럼 Passkey 행 뒤에 둔다). 머리줄·탭·행·세그먼트는 `remote.rs`의 Attach 폼 헬퍼를 함께 쓴다 |
+| `LocalSshSection`(kit 정의 — 위 `space-md` 여백·`border-frame` 선·`space-sm` 안쪽 여백, 헤더와 빈 상태 줄 `size-2`/`space-xs`, 행 `space-xs`·alias↔target `label-detail-gap`) | `tasty_ui_widgets::draw_local_ssh_section` (본체 wrapper: `remote_tool.rs` 동명 함수 — i18n + 빈 상태 원인 판정) | `components/remote_views/remote.rs` `remote` spec 이 **같은 공용 view 를 호출**한다. 호스트 4건 목록(host · db.internal · edge · eu-west-build-farm-bastion-01) 옆에 no hosts·no file·unreadable config 빈 상태 세 장 |
+| `AttachRow` | `draw_attach_row` | `components/remote_views/remote.rs` `attach_row` (`remote-attach` spec) — 시안 `RemoteFrame tab="attach"`처럼 네 행이며, 감지 실패로 inactive인 행(legacy-attach)과 참조 프로필이 없는 행(old-attach)을 포함한다. 참조가 없는 행은 이름을 그대로 두고 대상 줄 뒤에 `profile missing` 경고 배지를 단다. 갤러리는 이 상태를 표본 데이터로 지정한다. 본체에서는 `attach_status`가 저장된 SSH 프로필에서 참조를 찾지 못할 때 이 상태를 만들며, 표본은 그때의 모습을 재현한다. 행 삭제 아이콘은 본체와 같이 `TRASH`. `x`(`CLOSE`)는 닫기·해제·필드 제거에만 쓴다 |
+| `AttachForm` | `draw_attach_form` | `components/remote_views/remote.rs` `attach_form_card` (`remote-attach-form` spec, ref/inline 2변종) |
+| `PasskeyRow` | `draw_passkey_row` | `components/remote_views/remote/passkeys.rs` `passkey_row` (`remote-passkeys` spec, Attach 앞) — gallery 미러 `RemoteFrame tab="passkeys"`의 네 행(가림, 긴 경로 보임(IconButton active + eyeOff), 가림, 모르는 kind)을 Mocha·Latte 두 장으로 그린다. 시안 seed kind `file`·`secret`은 tasty kind `path`·`inline`으로 옮긴다. 행 구조는 kit `PasskeyRow`(행 `space-md space-xs`, 이름 + kind Tag, 둘째 줄 mono 한 줄 말줄임, 동작 reveal·편집·trash 간격 `size-1`)다. 본체와 갤러리 모두 공용 행 셸을 쓴다 |
+| `PasskeyForm` | `draw_passkey_form` | `components/remote_views/remote/forms.rs` `form_card` (`remote-generic-passkey-forms` spec — kind path 한 줄, inline 세 줄 secret) |
 | `ConfirmDelete` | `draw_confirm_delete` | — |
 | `PasskeySelect` | `passkey_dropdown_row` | — |
 
@@ -252,8 +252,8 @@ Spec 하나가 갤러리 예제 둘이거나, 둘이 하나이거나, 경계가 
 | `gallery/workflow/index.jsx` "One row per workflow — across all workspaces" | `workflow-rows` | 아래 Workflows 절 `workflowRowItems` 행 |
 | `gallery/foundations/index.jsx` "Depth reads through surface tint, never shadow" | `elevation` | 떠 있는 표면의 두 그림자는 `floating` |
 | `gallery/layouts/index.jsx` "Sidebar — open and collapsed" | `sidebar` | 펼친 사이드바 두 표본("Full"·"Categories · full")은 본체와 같은 `tasty_sidebar::draw_full_sidebar_view`로 안쪽을 그리고, 표본마다 다른 `SidebarScope`를 준다. 숨긴 사이드바를 다시 여는 탭은 `bar-reopen`(Layouts) |
-| `gallery/layouts/bar-reopen.jsx` "Bar reopen button — one tab on each edge"·"Bar reopen button — its place along the edge" | `bar-reopen` (`components/bar_reopen.rs`) | 프레임(288 × 180)의 네 변 사각형은 `tasty_bay_layout::solve`(사이드바가 모서리를 갖는다)로 구한다. `edges`·`open`·`states`와 place Spec의 Stage 프레임 열하나를 한 표본에 그린다. 하단바의 두 프레임은 상태 바 자리에 본체와 같은 `draw_status_bar_view`를 그리고, 접힌 프레임은 첫 칸을 `bar_reopen_status_lead`(정본 `leadInset`) 뒤로 민다. 상·하 바는 공용 가로 바 뷰(로고와 Collapse)이고, 사이드바는 정본처럼 폭 96의 빈 열이다. 프레임은 정본처럼 누르지 않는 그림이라 탭은 `paint_bar_reopen` rest로 그린다. 조작 Stage(`LiveFrame`)와 tooltip·label View는 그리지 않는다 |
-| `gallery/layouts/running-count.jsx` "Workspace row — running count" | `workspace-row-running-count` (`components/sidebar_running_count.rs`) | 프레임은 `running-count-values`·`-row-states`·`-attention`·`-narrowest`·`-zero-column`·`-categories`·`-marks`·`-tooltip`과 배율 1의 폭 단계 셋(narrow 176 · medium 212 · wide 256) 목록이다. 단계와 배율의 짝은 `bars` 절 `scale-by-step`이 그린다. 칸·숫자·몸통 x는 본체 `draw_workspace_card`와 같은 `tasty_ui_widgets` 함수(`running_count_column`·`paint_running_count`·`workspace_row_body_offset`)로 그린다. 0은 숫자와 툴팁 없이 칸만 남겨 몸통 x가 0~99에서 같다. 다른 행 표본(`sidebar`·`sidebar-attached-ring`·attach 로딩·`movesource`·`attention-rows`·거절 행·`switch-ws`·`switch-cat`)도 같은 함수를 쓴다. 실행 중 표본은 값 1, idle은 0이다. 드래그 고스트에는 숫자가 없다 |
+| `gallery/layouts/bar-reopen.jsx` "Bar reopen button — one tab on each edge"·"Bar reopen button — its place along the edge" | `bar-reopen` (`components/chrome/bar_reopen.rs`) | 프레임(288 × 180)의 네 변 사각형은 `tasty_bay_layout::solve`(사이드바가 모서리를 갖는다)로 구한다. `edges`·`open`·`states`와 place Spec의 Stage 프레임 열하나를 한 표본에 그린다. 하단바의 두 프레임은 상태 바 자리에 본체와 같은 `draw_status_bar_view`를 그리고, 접힌 프레임은 첫 칸을 `bar_reopen_status_lead`(정본 `leadInset`) 뒤로 민다. 상·하 바는 공용 가로 바 뷰(로고와 Collapse)이고, 사이드바는 정본처럼 폭 96의 빈 열이다. 프레임은 정본처럼 누르지 않는 그림이라 탭은 `paint_bar_reopen` rest로 그린다. 조작 Stage(`LiveFrame`)와 tooltip·label View는 그리지 않는다 |
+| `gallery/layouts/running-count.jsx` "Workspace row — running count" | `workspace-row-running-count` (`components/chrome/sidebar_running_count.rs`) | 프레임은 `running-count-values`·`-row-states`·`-attention`·`-narrowest`·`-zero-column`·`-categories`·`-marks`·`-tooltip`과 배율 1의 폭 단계 셋(narrow 176 · medium 212 · wide 256) 목록이다. 단계와 배율의 짝은 `bars` 절 `scale-by-step`이 그린다. 칸·숫자·몸통 x는 본체 `draw_workspace_card`와 같은 `tasty_ui_widgets` 함수(`running_count_column`·`paint_running_count`·`workspace_row_body_offset`)로 그린다. 0은 숫자와 툴팁 없이 칸만 남겨 몸통 x가 0~99에서 같다. 다른 행 표본(`sidebar`·`sidebar-attached-ring`·attach 로딩·`movesource`·`attention-rows`·거절 행·`switch-ws`·`switch-cat`)도 같은 함수를 쓴다. 실행 중 표본은 값 1, idle은 0이다. 드래그 고스트에는 숫자가 없다 |
 | `gallery/layouts/bars.jsx` "Sidebar — width steps, the right edge, and the UI scale" | `sidebar-width-steps-and-the-right-edge` (`layouts_bars.rs`, 절 `bars` "Bars and widgets") | 조작 Stage(변·폭 단계·UI 배율)와 View `width-steps`·`right-edge`·`tooltip-sides`·`popup-in-a-narrow-window`·`scale-by-step`. Stage와 앞의 두 View는 본체와 같은 `tasty_sidebar::draw_full_sidebar_view`로 안쪽을 그리고 표본마다 다른 `SidebarScope`를 준다. 구분선·열린 알림 팝업·강제로 연 툴팁은 표본이 위에 그린다(툴팁·좁은 창 View는 `layouts_bars_tips.rs`). 좁은 창의 팝업 자리는 본체와 같은 `tasty_sidebar::keep_in_room`이 정한다. `scale-by-step` 열은 정본 `CountRow` 한 행과 `HARD_ROWS` 세 행이다. 본체 패널과 구분선의 경계 일치는 본체 시험(`sidebar/full_tests.rs`)이 본다 |
 | `gallery/layouts/bars.jsx` "Main window — a bar on each edge, and who takes the corners" | `main-window-bars-on-four-edges` (`layouts_bars_window.rs`, 절 `bars` "Bars and widgets") | 조작 Stage(정본 `WindowDemo`: 바 켜고 끄기·모서리 주인 바꾸기, 900 × 460, 타이틀바)와 View `corners`·`corner-collapse`·`bottom-bar-under-status-bar`. 네 변 사각형은 본체와 같은 `tasty_bay_layout::solve`로 구하고, 상·하 바 두께는 `band_height()`, 사이드바 두께는 폭 단계다. 가로 바는 `draw_bar_view`, 사이드바는 `draw_full_sidebar_view`, 접힌 바의 탭은 `bar_reopen_button`이다. 오른쪽 사이드바는 공용 뷰가 항목·머리글을 받지 않아 정본의 "Pinned" 머리글과 Git 드롭다운 대신 기본 워크스페이스·도구 모음을 그린다. 작업 영역의 터미널 글과 상태 바 글, 타이틀바의 창 제목은 그리지 않는다 |
 | `gallery/layouts/bars.jsx` "Top bar and bottom bar — one row of widgets" | `top-and-bottom-bars-one-row` (`layouts_bars_window.rs`, 절 `bars` "Bars and widgets") | Stage(UI 배율 medium의 폭 720 상단바·하단바)와 View `band-scales`(상단바 세 배율). 캡션 높이는 그린 `band_height()` 값이라 정본의 반올림(27.2·38.4)과 소수 자리가 다를 수 있다 |
@@ -269,9 +269,9 @@ Spec 하나가 갤러리 예제 둘이거나, 둘이 하나이거나, 경계가 
 | `gallery/layouts/surface-focus.jsx` "Surface focus on every kind" | `surface-focus-every-kind` | `surface_focus.rs`. kind 9개를 Mocha·Latte, focused·unfocused로 그리고 누르면 포커스가 옮는 예제를 둔다. 바탕은 `tasty_ui_widgets::surface_bed`, 띠는 `tasty_ui_widgets::SurfaceFocusEdge`. 시안 states 계약 `Surface focus edge`(host 4 × rest·focus)도 같은 표본에 둔다 |
 | `gallery/layouts/surface-focus.jsx` "Focus with rings, marks and keyboard focus" | `surface-focus-edge-with-marks` | `surface_focus.rs`. 칠하는 순서와 링이 있을 때 켜진 띠가 아래 행만 쓰는 규칙은 `SurfaceFocusEdge`에 있다. 링은 테두리 안쪽 leaf에 그린다. 시안 `gallery/overlays-dialogs/popup-focus.jsx`의 View `popup-focus-leaf-under-terminal-completed`도 이 표본 끝에 시안 `GroundThemes`처럼 Mocha·Latte 두 바탕으로 둔다(갤러리에 그 Spec이 아직 없다) |
 | `gallery/layouts/index.jsx` "Mixed split — terminal + markdown" | `mixed-split` | `layouts_settled.rs::draw_mixed_split`. 포커스가 터미널인 줄과 Markdown인 줄 두 칸 |
-| `gallery/layouts/index.jsx` "Focused · unfocused · agent" | `surface` | `components/surface_highlights.rs` |
-| `gallery/layouts/index.jsx` "Occupancy & completion borders" | `occupancy` | `components/occupancy_borders.rs` |
-| `gallery/layouts/index.jsx` "What the 24px bar carries, and what goes first when it can't" | `statusbar` | [공용 그리기 함수](#공용-crate-view-specimen-복제-0--본체와-같은-함수-호출) status bar 행. 탈락 단계는 `components/status_bar.rs` 의 cluster 셋 |
+| `gallery/layouts/index.jsx` "Focused · unfocused · agent" | `surface` | `components/chrome/surface_highlights.rs` |
+| `gallery/layouts/index.jsx` "Occupancy & completion borders" | `occupancy` | `components/chrome/occupancy_borders.rs` |
+| `gallery/layouts/index.jsx` "What the 24px bar carries, and what goes first when it can't" | `statusbar` | [공용 그리기 함수](#공용-crate-view-specimen-복제-0--본체와-같은-함수-호출) status bar 행. 탈락 단계는 `components/chrome/status_bar.rs` 의 cluster 셋 |
 | `gallery/loading/index.jsx` "Boot screen — full client area, centered stack" | `boot-loading-default` |  |
 | `gallery/loading/index.jsx` "Same stack, no responsive shrink" | `boot-loading-min` |  |
 | `gallery/loading/index.jsx` "Fixed-height phase slot — swap/omit never shifts the stack" | `boot-loading-phases` · `boot-loading-no-text` | 디자인 한 Spec ↔ 갤러리 둘 |
@@ -288,16 +288,16 @@ Spec 하나가 갤러리 예제 둘이거나, 둘이 하나이거나, 경계가 
 | `gallery/overlays-popups/index.jsx` "Workspace switch overlay — modifier held" | `switch-ws` | [switch_overlay](#switch_overlay-overlays) |
 | `gallery/overlays-popups/index.jsx` "Category switch overlay — Ctrl+Shift held" | `switch-cat` | [switch_overlay](#switch_overlay-overlays) |
 | `gallery/overlays-popups/toast-over-page.jsx` | `toast-over-page` | 페이지 위 단일 카드·스택, 키가 없는 페이지, 구멍을 지원하지 않는 환경. Mocha와 Latte를 함께 그린다. |
-| `gallery/overlays-popups/opaque-over-page.jsx` "Contract — popup over a page in opaque mode" | `webview-opaque` (`components/webview_opaque.rs`) | 여섯 결정·토큰·입력 경로 Note. 상자 가장자리 판정은 본체와 같은 `tasty_egui_theme::overlay_edge::BoxEdge` 다. 장면의 host 상자 점선은 `specimen-annotation-border` 로 그린다 |
+| `gallery/overlays-popups/opaque-over-page.jsx` "Contract — popup over a page in opaque mode" | `webview-opaque` (`components/viewers/webview_opaque.rs`) | 여섯 결정·토큰·입력 경로 Note. 상자 가장자리 판정은 본체와 같은 `tasty_egui_theme::overlay_edge::BoxEdge` 다. 장면의 host 상자 점선은 `specimen-annotation-border` 로 그린다 |
 | `gallery/overlays-popups/opaque-over-page.jsx` "A — convert_surface over a full-pane markdown page" | `webview-opaque-convert` | 셸은 `convert` 예제와 같은 그리기 함수(`convert::card`)에 가장자리만 바꿔 그린다. Mocha·Latte 줄은 툴바 테마와 관계없이 고정이다 |
 | `gallery/overlays-popups/opaque-over-page.jsx` "B — command palette across markdown page \| terminal" | `webview-opaque-palette` | 네 번째 열이 기각안(페이지 밖에만 scrim)이다. 기각 열은 상자를 불투명으로 두지만 host 상자 점선을 그리지 않는다 |
 | `gallery/overlays-popups/opaque-over-page.jsx` "C — Tools menu straddling sidebar \| page" | `webview-opaque-tools` | 메뉴는 `tools-menu` 예제와 같은 `tools_card` 다. 메뉴 위치는 시안 storyboard 좌표를 따라 점선이 surface-active Tools 버튼 위를 지나지 않는다 |
 | `gallery/overlays-popups/opaque-over-page.jsx` "D — file picker with the path-bar dropdown hanging over the page" | `webview-opaque-file-picker` | 카드와 `…` 메뉴는 `filepicker` 예제와 같은 함수다. 메뉴 항목은 갤러리 경로 데이터가 숨긴 조상(3개)이라 시안(6개)과 달리 카드 아래로 늘어지지 않는다. 두 상자의 점선은 따로 그린다 |
 | `gallery/overlays-tutorial/index.jsx` "Step 1 / 5 — 워크스페이스" | `tutorial-composite` | `widgets/tutorial.rs` |
 | `gallery/overlays-windows/index.jsx` "Two-pane remote-workspace picker — 4 states" | `remote-workspace-attach` · `remote-workspace-attach-states` | 아래 remote_attach 절(디자인 한 Spec ↔ 갤러리 둘) |
-| `gallery/overlays-windows/settings-bars.jsx` "Appearance › Bars — edit the bars where they are" | `settings-bars-edit-the-layout` (`components/settings_bars.rs`, 절 `settingsbars` "Settings › Appearance › Bars · Toolbars") | Stage는 한 초안 위에서 실제로 편집되는 Bars와 Toolbars 섹션이다(조작은 갤러리 안 초안에만 쓰고, 가로 시작 길이는 재지 않아 표 길이다). View `settings-bars-default`·`-four-edges`·`-empty-bar`·`-bar-off`·`-no-sidebar`·`-length-range`·`-widths`·`-add-widget`·`-add-widget-placed`·`-move-to`·`-corner-tooltip`·`-keyboard`·`-languages`·`-in-the-window`, 그리고 정본처럼 이 Spec 안의 `settings-display-ui-scale-note`(설정 창을 Appearance › Display로 열어 300 높이로 자른 칸, 섹션은 본체와 같은 `tasty_ui_widgets::display_section`). 섹션은 본체 설정 창과 같은 공용 그리기(`tasty_sidebar::bars_editor::draw_bars_pane`)이고 고정 프레임(`BarsFrame`: 처음 고른 변, 열어 둔 메뉴와 이유 툴팁, 모서리 툴팁, 길이 칸에 친 글자, 포커스·포인터 모양)을 받는다. 정본 표본 데이터의 플러그인 위젯 `k8s-lens`는 앱에 없어 표본 데이터로 그리고 View 라벨에 적는다. 다른 언어 View의 문구는 `t_lang_key`가 `lang/*.toml`에서 읽는다. `-in-the-window`는 `settings_control_metrics::appearance_crop`(설정 창을 Appearance › Bars로 열어 위에서 480 높이로 자른 칸)이다. View는 툴바에서 고른 테마로 그린다 |
-| `gallery/overlays-windows/settings-bars.jsx` "Appearance › Toolbars — a toolbar's items" | `settings-toolbars-edit-a-toolbars-items` (`components/settings_toolbars.rs`, 절 `settingsbars`) | View `settings-toolbars-default`·`-two`·`-unknown-id`·`-unknown-id-tooltip`·`-picker`·`-add-item`·`-empty`·`-keyboard`·`-languages`. 섹션은 본체 설정 창과 같은 공용 그리기(`tasty_sidebar::bars_editor::draw_toolbars_pane`)이고 고정 프레임(`ToolbarsFrame`: 고른 도구 모음, 열어 둔 Add item과 이유 툴팁, Add item 포커스 모양, 툴팁을 열어 둔 모르는 id)을 받는다. 한 초안 위의 실제 편집은 `settings-bars-edit-the-layout`의 Stage가 Bars와 함께 보인다. 미리보기는 입력을 받지 않는 층에 UI 배율 1로 그린다. View는 툴바에서 고른 테마로 그린다 |
-| `gallery/overlays-windows/remote-connect-toast.jsx` "Connect failed toast" | `remote-connect-failed-toast` (`components/remote_connect_toast.rs`) | View 셋을 갤러리 View 틀 셋으로 옮긴다(이름은 식별자, 화면에는 라벨). 카드는 본체와 같은 공용 단일 카드 함수이고, 글은 본체 `App::toast_attach_failure`와 같은 조립이다. 모서리 틀은 `font-rejected-toast`의 `main_corner`이고, 좁은 열에서 모서리와 카드가 줄어드는 것은 시안 `MainCorner`의 `maxWidth: 100%`를 옮긴 것이다(카드 상한은 본체 스택과 같은 `toast_card_width_cap`). Meta `once`는 시안보다 같은 글이 합쳐지는 조건을 더 적는다 |
+| `gallery/overlays-windows/settings-bars.jsx` "Appearance › Bars — edit the bars where they are" | `settings-bars-edit-the-layout` (`components/settings_pages/settings_bars.rs`, 절 `settingsbars` "Settings › Appearance › Bars · Toolbars") | Stage는 한 초안 위에서 실제로 편집되는 Bars와 Toolbars 섹션이다(조작은 갤러리 안 초안에만 쓰고, 가로 시작 길이는 재지 않아 표 길이다). View `settings-bars-default`·`-four-edges`·`-empty-bar`·`-bar-off`·`-no-sidebar`·`-length-range`·`-widths`·`-add-widget`·`-add-widget-placed`·`-move-to`·`-corner-tooltip`·`-keyboard`·`-languages`·`-in-the-window`, 그리고 정본처럼 이 Spec 안의 `settings-display-ui-scale-note`(설정 창을 Appearance › Display로 열어 300 높이로 자른 칸, 섹션은 본체와 같은 `tasty_ui_widgets::display_section`). 섹션은 본체 설정 창과 같은 공용 그리기(`tasty_sidebar::bars_editor::draw_bars_pane`)이고 고정 프레임(`BarsFrame`: 처음 고른 변, 열어 둔 메뉴와 이유 툴팁, 모서리 툴팁, 길이 칸에 친 글자, 포커스·포인터 모양)을 받는다. 정본 표본 데이터의 플러그인 위젯 `k8s-lens`는 앱에 없어 표본 데이터로 그리고 View 라벨에 적는다. 다른 언어 View의 문구는 `t_lang_key`가 `lang/*.toml`에서 읽는다. `-in-the-window`는 `settings_control_metrics::appearance_crop`(설정 창을 Appearance › Bars로 열어 위에서 480 높이로 자른 칸)이다. View는 툴바에서 고른 테마로 그린다 |
+| `gallery/overlays-windows/settings-bars.jsx` "Appearance › Toolbars — a toolbar's items" | `settings-toolbars-edit-a-toolbars-items` (`components/settings_pages/settings_toolbars.rs`, 절 `settingsbars`) | View `settings-toolbars-default`·`-two`·`-unknown-id`·`-unknown-id-tooltip`·`-picker`·`-add-item`·`-empty`·`-keyboard`·`-languages`. 섹션은 본체 설정 창과 같은 공용 그리기(`tasty_sidebar::bars_editor::draw_toolbars_pane`)이고 고정 프레임(`ToolbarsFrame`: 고른 도구 모음, 열어 둔 Add item과 이유 툴팁, Add item 포커스 모양, 툴팁을 열어 둔 모르는 id)을 받는다. 한 초안 위의 실제 편집은 `settings-bars-edit-the-layout`의 Stage가 Bars와 함께 보인다. 미리보기는 입력을 받지 않는 층에 UI 배율 1로 그린다. View는 툴바에서 고른 테마로 그린다 |
+| `gallery/overlays-windows/remote-connect-toast.jsx` "Connect failed toast" | `remote-connect-failed-toast` (`components/remote_views/remote_connect_toast.rs`) | View 셋을 갤러리 View 틀 셋으로 옮긴다(이름은 식별자, 화면에는 라벨). 카드는 본체와 같은 공용 단일 카드 함수이고, 글은 본체 `App::toast_attach_failure`와 같은 조립이다. 모서리 틀은 `font-rejected-toast`의 `main_corner`이고, 좁은 열에서 모서리와 카드가 줄어드는 것은 시안 `MainCorner`의 `maxWidth: 100%`를 옮긴 것이다(카드 상한은 본체 스택과 같은 `toast_card_width_cap`). Meta `once`는 시안보다 같은 글이 합쳐지는 조건을 더 적는다 |
 | `gallery/overlays-windows/index.jsx` "“+ New workspace” row — the escape from a dead-end remote" | `remote-workspace-attach-new-row` | 아래 remote_attach 절 `RaNewWsRow` 행 |
 | `gallery/overlays-windows/index.jsx` "Gestures & folder targets — the six open branches" | `filepicker-gesture-table` | [파일 피커](#파일-피커-overlays) |
 | `gallery/overlays-windows/index.jsx` "Settings · General › Remote transfer — 5th L2 subtab" | `settings-remote-transfer` | [Remote transfer](#settings--general--remote-transfer) |
@@ -340,8 +340,8 @@ Spec 하나가 갤러리 예제 둘이거나, 둘이 하나이거나, 경계가 
 | `gallery/explorer-ops/remaining-states.jsx` "Keyboard current item · drag-select rectangle" | `explorer-keyboard-select` | 테두리는 공용 `paint_cursor_ring`, 사각형은 `paint_marquee`(본체 `view/cursor.rs`·`view/marquee.rs` 와 같은 함수) |
 | `gallery/plugins/index.jsx` "HTML — address bar band" · `gallery/plugins/html-address-ink.jsx` (idle·read-only ink) | `html-address-states` · `html-address-placement` · `html-address-live` | shared `html_address_bar`; host `src/adapters/ui/surface/html_address.rs`. `html-address-states`의 empty·loading·failed 영역은 본체와 같은 `tasty_ui_widgets::webview_page_tile`로 그린다. 실제 페이지 내용만 표본으로 대체한다. |
 | `gallery/plugins/index.jsx` "HTML — webview chrome (4 states)" | `html-chrome` | [surface viewers](#surface-viewers-plugins) |
-| `gallery/plugins/index.jsx` "HTML — focus edge above the band" | `html-focus-edge` | `components/html_chrome.rs::draw_focus_edge` |
-| `gallery/plugins/index.jsx` "HTML and Markdown — display backend notice" | `html-display-backend-notice` | `components/html_display_backend.rs`. 타일은 본체와 같은 `tasty_ui_widgets::webview_page_tile`의 `Notice`이고, kind와 문구 키는 공용 `DisplayNotice`가 정한다. 네 kind(native-wayland · native-wayland-x · gdk-backend · gtk-init)를 220 × 150에 그리고, 주소 띠가 있는 html surface(원인 1)와 html mirror(원인 2), Latte 네 장을 함께 둔다. 시안 Views에 맞춰 kind × 네 언어(220 × 150), ja 160 × 150, 시안 `DB_OVERFLOW` 여섯 장의 스크롤 끝 프레임을 그린다. gtk-init은 해결책 줄이 비어 있다. 타일 바탕·1px 테두리는 다른 타일 상태와 같은 tasty 배치다 |
+| `gallery/plugins/index.jsx` "HTML — focus edge above the band" | `html-focus-edge` | `components/viewers/html_chrome.rs::draw_focus_edge` |
+| `gallery/plugins/index.jsx` "HTML and Markdown — display backend notice" | `html-display-backend-notice` | `components/viewers/html_display_backend.rs`. 타일은 본체와 같은 `tasty_ui_widgets::webview_page_tile`의 `Notice`이고, kind와 문구 키는 공용 `DisplayNotice`가 정한다. 네 kind(native-wayland · native-wayland-x · gdk-backend · gtk-init)를 220 × 150에 그리고, 주소 띠가 있는 html surface(원인 1)와 html mirror(원인 2), Latte 네 장을 함께 둔다. 시안 Views에 맞춰 kind × 네 언어(220 × 150), ja 160 × 150, 시안 `DB_OVERFLOW` 여섯 장의 스크롤 끝 프레임을 그린다. gtk-init은 해결책 줄이 비어 있다. 타일 바탕·1px 테두리는 다른 타일 상태와 같은 tasty 배치다 |
 | `gallery/plugins/index.jsx` "Markdown — document background follows focus" | `markdown-doc-bg` | `plugins_settled.rs::draw_doc_background`. 표·코드와 tile 4종, 표시 경로 안내 kind 4종을 두 상태로 그린다 |
 | `gallery/plugins/index.jsx` "Markdown — quote and find ink on both beds" | `markdown-quote-and-find-ink` | `markdown_viewer/quote_find.rs`. 인용은 `md-quote-fg`, 적중은 `md-find-hit-*`, 현재 적중은 `md-find-current-*`이고 두 상태로 그린다 |
 | `gallery/plugins/index.jsx` "HTML — settings (Appearance › HTML viewer)" | `plugin-settings` (Components) | [플러그인 설정 페이지](#플러그인-설정-페이지) |
@@ -359,15 +359,15 @@ Spec 하나가 갤러리 예제 둘이거나, 둘이 하나이거나, 경계가 
 
 | 디자인 원본 | 공용 crate view | 본체 wrapper | 갤러리 specimen |
 |---|---|---|---|
-| `gallery/layouts/index.jsx` **Workspace status bar** (하단 24px 바, 좌 요약 / 우 리마인더) | `tasty_ui_widgets::draw_status_bar_view` (`crates/tasty-ui-widgets/src/chrome/status_bar.rs`, `StatusBarData`→`StatusBarDrawResult`) | `src/adapters/ui/chrome/status_bar.rs::draw_status_bar` (Area·z-order·i18n 라벨 주입·action 적용) | `statusbar` (Layouts › Status bar, `components/status_bar.rs::draw`) · `statusbar-theme-cell` (`components/status_bar_theme_cell.rs::draw`) |
-| `gallery/layouts/remote-location.jsx` **Remote item** (`statusbar-remote-item`) | 같은 `draw_status_bar_view` 의 `StatusBarData::remote`(`StatusBarRemote`) | `src/adapters/ui/chrome/status_bar.rs::draw_status_bar`(`remote_of` 가 `EngineRead::mirror_location_of` 를 읽는다) | `statusbar-remote-item` (Layouts › Status bar, `components/status_bar_remote.rs::draw` — Mocha·Latte 나란히) |
-| `gallery/layouts/remote-location.jsx` **Path link on a mirror** (`terminal-link-remote`) | `tasty_ui_widgets::LinkRemoteTip`(`crates/tasty-ui-widgets/src/remote/remote_mark.rs`, 자리 `link_tip_rect`) | `src/adapters/ui/notices/link_remote_tip.rs::draw`(Area `Order::Tooltip`) | `terminal-link-remote` (Layouts › Status bar, `components/terminal_link_remote.rs::draw` — 링크 셀은 mock, 툴팁은 같은 `LinkRemoteTip::paint`) |
-| `gallery/parts/overlay-frames.jsx` `NumCap` (16px 숫자 키캡) | `tasty_ui_widgets::paint_num_keycap` (`crates/tasty-ui-widgets/src/controls/chip.rs`; 레이아웃 갈래는 같은 파일의 `num_keycap`) | `src/adapters/ui/overlays/switch_overlay.rs::paint_keycap` (slot 좌표·등장 페이드 alpha) | `switch` (Overlays, `components/switch_overlay.rs::keycap_at`) |
+| `gallery/layouts/index.jsx` **Workspace status bar** (하단 24px 바, 좌 요약 / 우 리마인더) | `tasty_ui_widgets::draw_status_bar_view` (`crates/tasty-ui-widgets/src/chrome/status_bar.rs`, `StatusBarData`→`StatusBarDrawResult`) | `src/adapters/ui/chrome/status_bar.rs::draw_status_bar` (Area·z-order·i18n 라벨 주입·action 적용) | `statusbar` (Layouts › Status bar, `components/chrome/status_bar.rs::draw`) · `statusbar-theme-cell` (`components/chrome/status_bar_theme_cell.rs::draw`) |
+| `gallery/layouts/remote-location.jsx` **Remote item** (`statusbar-remote-item`) | 같은 `draw_status_bar_view` 의 `StatusBarData::remote`(`StatusBarRemote`) | `src/adapters/ui/chrome/status_bar.rs::draw_status_bar`(`remote_of` 가 `EngineRead::mirror_location_of` 를 읽는다) | `statusbar-remote-item` (Layouts › Status bar, `components/remote_views/status_bar_remote.rs::draw` — Mocha·Latte 나란히) |
+| `gallery/layouts/remote-location.jsx` **Path link on a mirror** (`terminal-link-remote`) | `tasty_ui_widgets::LinkRemoteTip`(`crates/tasty-ui-widgets/src/remote/remote_mark.rs`, 자리 `link_tip_rect`) | `src/adapters/ui/notices/link_remote_tip.rs::draw`(Area `Order::Tooltip`) | `terminal-link-remote` (Layouts › Status bar, `components/remote_views/terminal_link_remote.rs::draw` — 링크 셀은 mock, 툴팁은 같은 `LinkRemoteTip::paint`) |
+| `gallery/parts/overlay-frames.jsx` `NumCap` (16px 숫자 키캡) | `tasty_ui_widgets::paint_num_keycap` (`crates/tasty-ui-widgets/src/controls/chip.rs`; 레이아웃 갈래는 같은 파일의 `num_keycap`) | `src/adapters/ui/overlays/switch_overlay.rs::paint_keycap` (slot 좌표·등장 페이드 alpha) | `switch` (Overlays, `components/chrome/switch_overlay.rs::keycap_at`) |
 | `gallery/overlays-banners/index.jsx` `BannerShellG` (배너 셸) | `tasty_ui_widgets::banner_shell` (`crates/tasty-ui-widgets/src/chrome/banner.rs`; 영역 `floating_banner_zone`) | `src/adapters/ui/notices/banner.rs::BannerManager::draw` (배치·z-order·디밍·hover) | `banner-*` (Overlays, `widgets/banner.rs` · `widgets/banner_mouse_capture.rs`) · `html-script-*` (`widgets/html_script_banner.rs`) |
 | `ui_kits/terminal/overlays/html_remote_banner.jsx` `HtmlRemoteBanner`·`HtmlRemoteMarker` | `tasty_ui_widgets::html_remote_banner`·`html_remote_marker` (`crates/tasty-ui-widgets/src/html/html_remote_banner.rs`) | `src/adapters/ui/surface/html_script_banner.rs::draw_one`(공용 큐) · `src/adapters/ui/surface/html_address.rs`(주소 입력란 끝 표지) | `html-remote-*`·`http-s-page-*` (Overlays, `widgets/html_remote_banner.rs`·`widgets/html_web_page.rs`) |
 | `ui_kits/terminal/overlays/html_script_banner.jsx` `HtmlScriptBanner`·`HtmlScriptMarker` | `tasty_ui_widgets::html_script_banner`·`html_script_marker` (`crates/tasty-ui-widgets/src/html/html_script_banner.rs`) | `src/adapters/ui/surface/html_script_banner.rs::draw_one`(페이지 위 카드) · `src/adapters/ui/chrome/tab_bar/tab.rs`(탭 오른쪽 묶음의 표지 칸·lock 클릭) | `html-script-*` (Overlays, `widgets/html_script_banner.rs`) |
 | `gallery/overlays-banners/index.jsx` `AttachSizeSyncBannerG` (attach mirror 터미널 크기 동기화 실패) | `tasty_ui_widgets::attach_size_sync_banner`·`attach_size_sync_banner_content` (`crates/tasty-ui-widgets/src/remote/attach_size_sync.rs`). 본문은 두 줄이다. 이름 줄은 한 줄로 두고 이름 칸만 `attach_sync_name_max_width`(160)에서 하한 `attach_sync_name_min_width`(40)까지 본래 폭 비율로 줄인 뒤 말줄임하며, 수·구분자·` ×k`·`+n` 은 줄지 않고 넘치는 끝은 잘라 그린다. 하한은 줄어들 때만 적용한다. 칸 = min(본래 폭, max(40, 줄인 폭))이라 40보다 짧은 이름은 제 폭을 지키고 뒤 조각이 바로 붙는다. 같은 이름은 한 항목으로 묶어 이름 뒤에 ` ×k`(`banner_body_fg`)를 붙인다. `N surfaces` 는 surface 수, `+n` 은 남은 항목 수다. 제목과 고정 문구는 줄 수를 제한하지 않는다. 고정 문구 줄(`remote.size_sync.hint`)은 감싸고 자르지 않는다. 다시 시도 중의 앞 Spinner 는 `Button::leading_icon_size` 로 14 칸에 `Spinner::paint_in` 을 그린다. 좁은 스코프 배치는 `banner_is_narrow` 판정을 view 의 `narrow` 로 받는다 | `src/adapters/ui/notices/banner.rs`(`BannerContentSource::AttachSizeSync`, Workspace 범위) · `src/adapters/ui/notices/attach_size_sync.rs`(창별 실패 상태·탭 이름) · `src/adapters/ui/overlays/overlay.rs`(버튼 → `Intent::AttachSizeSync`) | `attachsizesync` (Overlays, `widgets/attach_size_sync.rs`). 시안의 두 Spec 을 그대로 둔다: 기본·다시 시도 중·세 surface·같은 이름 두 번·같은 이름과 다른 이름 묶음, 그리고 Narrow Spec(360 스코프에 한 surface · Retry all · 다시 시도 중을 Mocha·Latte 로). 시안 Meta "body lines"·"plugin body rows"·"plugin tooltip" 의 plugin 쪽은 Stage 가 없어 같은 카드 끝 Banner body lines 에 `plugin_banner_body` 360 표본 둘(세 줄 · 두 줄 높이로 고정한 콘텐츠)로 둔다. 표본은 본체 호스트와 같이 `plugin_banner_body_host_tooltip` 안에서 그리고 `show_plugin_banner_body_tooltip` 으로 카드 아래 툴팁을 그린다 |
-| `gallery/overlays-windows/settings-frame-rate.jsx` `FrPage` (Settings › Terminal › Frame rate 본문) | `tasty_ui_widgets::frame_rate_section` (`crates/tasty-ui-widgets/src/settings/settings_frame_rate.rs`, `FrameRateCopy`·`FpsField`) | `src/view/settings/ui/tabs/frame_rate.rs::draw_frame_rate_tab`(번역 문구, 모니터 조회, draft 읽기·쓰기) | `terminal-frame-rate-*` (`components/settings_frame_rate.rs::page_frame`) — [Frame rate 매핑](#settings--terminal--frame-rate) |
+| `gallery/overlays-windows/settings-frame-rate.jsx` `FrPage` (Settings › Terminal › Frame rate 본문) | `tasty_ui_widgets::frame_rate_section` (`crates/tasty-ui-widgets/src/settings/settings_frame_rate.rs`, `FrameRateCopy`·`FpsField`) | `src/view/settings/ui/tabs/frame_rate.rs::draw_frame_rate_tab`(번역 문구, 모니터 조회, draft 읽기·쓰기) | `terminal-frame-rate-*` (`components/settings_pages/settings_frame_rate.rs::page_frame`) — [Frame rate 매핑](#settings--terminal--frame-rate) |
 | `gallery/overlays-banners/index.jsx` `BodyInkGrid` (`#bodyink`, 배너 본문 글자색 Mocha·Latte 대조) | 새 위젯 없음. 배너 본문은 `banner_body_fg()`, 크기 동기화 줄의 이름은 `text_secondary_raised()`를 읽는다 | 없음 | 별도 카드를 만들지 않는다. 같은 글자색은 각 배너 카드의 Mocha·Latte 표본과 `TASTY_GALLERY_THEME=latte` 캡처로 확인한다 |
 
 crate 쪽 view 가 **소유하지 않는 것**(=본체 wrapper 잔류): `egui::Area` 와 `LayerId`
@@ -389,11 +389,11 @@ crate 쪽 view 가 **소유하지 않는 것**(=본체 wrapper 잔류): `egui::A
 | `overlays/fallback_menu.jsx` (내용 폭, `fallback-menu-min-width` 160 ~ `fallback-menu-max-width` 320) | `src/adapters/ui/menus/fallback_menu.rs`(공용 본문 `MenuBody::context`) | `explorer-context` (Overlays) 맨 위 표본 (`explorer_context_menu/fallback.rs`) |
 | `gallery/overlays-popups/menu-body.jsx` 하위 메뉴의 부모 행·펼친 상자·왼쪽·아래·스크롤·좁은 창·긴 이름 | 같은 공용 본문 `MenuBody`(`tasty-ui-widgets/src/menu_body/submenu.rs`·`mark.rs`) | `explorer-context` (Overlays) 둘째 표본 (`explorer_context_menu/submenu.rs`). 앱의 워크스페이스 메뉴에서 행 일부만 옮겼다 |
 | `overlays/command_palette.jsx` (`palette-width` 540, × UI 배율) | `src/adapters/ui/popup/kinds/command_palette.rs::draw_command_palette_view` | `command_palette` (Overlays "Command palette") |
-| `gallery/overlays-dialogs/index.jsx` §`convert` · kit `info_modal.jsx` `ConvertSurfacePopup` (`convert-popup-width` 240 × ui_scale) | `src/adapters/ui/popup/convert.rs::draw_convert_view`(공용 `menu_item_kbd` 행 — 끝에 단축키 키캡) | `convert` · `convert-shortcut` · `convert-narrow` (Overlays "Convert surface", `components/convert.rs::draw`·`draw_shortcut`·`draw_narrow`) |
-| `gallery/overlays-dialogs/index.jsx` §`filehandler` (420px · 프레임은 `gallery/parts/overlay-frames.jsx` `FileHandlerFrame`) | `src/adapters/ui/popup/kinds/file_handler_picker.rs::draw_file_handler_picker_view` | `file_handler_picker` (Overlays "File handler picker", `components/file_handler_picker.rs::draw`) |
-| `gallery/overlays-dialogs/index.jsx` `file-handler-remote-path` (`FhRemoteMark`) | `src/adapters/ui/popup/kinds/file_handler_picker.rs::header_band`(공용 `tasty_ui_widgets::paint_fh_remote_mark`, 경로 상자 `file_handler::target_budget_chars_beside`) | `file-handler-remote-path` (Overlays, `components/file_handler_picker.rs::draw_remote_path` — 프레임은 mock(폭 420, 테두리 포함), 표지와 경로 생략은 본체와 같은 함수. Mocha·Latte 두 열에 정본 순서대로 로컬 전체 프레임·이름으로 연 경로(accent 형식)·링크 메뉴 경로(`format unknown`·전체 핸들러 그룹·1 회성 띠)·agent mirror 재연결 중·긴 경로 두 줄(호스트 짧음·상한)을 두고, 아래에 빈 호스트 View 를 둔다. 원격 목록은 built-in 행만이고 기본 Tag 가 없다) |
-| (시안 없음 — 확정 토큰 + `icons.json` `close`/`fit` 조합뿐이라 신규 시각 결정이 없었다, 근거 → [fullscreen-stage §디자인 소스](fullscreen-stage.md#디자인-소스--신규-시안-없이-만든-이유)) | `src/adapters/ui/overlays/fullscreen.rs::draw_fullscreen_stage`(셸: scrim+제목+종료 버튼) | `fullscreen-stage` (Overlays, `components/fullscreen_stage.rs::draw`) |
-| `ui_kits/terminal/overlays/info_modal.jsx` `PopupTitleBar`(fullscreen) · `gallery/overlays-dialogs/index.jsx` "Popup title bar" Spec | `src/adapters/ui/popup/draw.rs`(타이틀바 전체화면 버튼 — `fit` 아이콘, 24 칸) | `fullscreen-stage-titlebar` (Overlays, `components/fullscreen_stage.rs::draw_titlebar`) |
+| `gallery/overlays-dialogs/index.jsx` §`convert` · kit `info_modal.jsx` `ConvertSurfacePopup` (`convert-popup-width` 240 × ui_scale) | `src/adapters/ui/popup/convert.rs::draw_convert_view`(공용 `menu_item_kbd` 행 — 끝에 단축키 키캡) | `convert` · `convert-shortcut` · `convert-narrow` (Overlays "Convert surface", `components/popups/convert.rs::draw`·`draw_shortcut`·`draw_narrow`) |
+| `gallery/overlays-dialogs/index.jsx` §`filehandler` (420px · 프레임은 `gallery/parts/overlay-frames.jsx` `FileHandlerFrame`) | `src/adapters/ui/popup/kinds/file_handler_picker.rs::draw_file_handler_picker_view` | `file_handler_picker` (Overlays "File handler picker", `components/explorer/file_handler_picker.rs::draw`) |
+| `gallery/overlays-dialogs/index.jsx` `file-handler-remote-path` (`FhRemoteMark`) | `src/adapters/ui/popup/kinds/file_handler_picker.rs::header_band`(공용 `tasty_ui_widgets::paint_fh_remote_mark`, 경로 상자 `file_handler::target_budget_chars_beside`) | `file-handler-remote-path` (Overlays, `components/explorer/file_handler_picker.rs::draw_remote_path` — 프레임은 mock(폭 420, 테두리 포함), 표지와 경로 생략은 본체와 같은 함수. Mocha·Latte 두 열에 정본 순서대로 로컬 전체 프레임·이름으로 연 경로(accent 형식)·링크 메뉴 경로(`format unknown`·전체 핸들러 그룹·1 회성 띠)·agent mirror 재연결 중·긴 경로 두 줄(호스트 짧음·상한)을 두고, 아래에 빈 호스트 View 를 둔다. 원격 목록은 built-in 행만이고 기본 Tag 가 없다) |
+| (시안 없음 — 확정 토큰 + `icons.json` `close`/`fit` 조합뿐이라 신규 시각 결정이 없었다, 근거 → [fullscreen-stage §디자인 소스](fullscreen-stage.md#디자인-소스--신규-시안-없이-만든-이유)) | `src/adapters/ui/overlays/fullscreen.rs::draw_fullscreen_stage`(셸: scrim+제목+종료 버튼) | `fullscreen-stage` (Overlays, `components/chrome/fullscreen_stage.rs::draw`) |
+| `ui_kits/terminal/overlays/info_modal.jsx` `PopupTitleBar`(fullscreen) · `gallery/overlays-dialogs/index.jsx` "Popup title bar" Spec | `src/adapters/ui/popup/draw.rs`(타이틀바 전체화면 버튼 — `fit` 아이콘, 24 칸) | `fullscreen-stage-titlebar` (Overlays, `components/chrome/fullscreen_stage.rs::draw_titlebar`) |
 
 팔레트와 검색 바의 입력 칸은 본체와 갤러리 모두 공용 `Input`의 `Ground::Raised`를 쓴다. 채움은 `input-raised-bg`, 휴지·호버 테두리는 `input-raised-border`, 포커스는 `border-focus` 테두리와 1px 링이다. 검색 바의 정규식 오류는 포커스 유무와 관계없이 `accent-danger` 테두리를 쓰며 포커스 시 같은 색 링을 더한다. `command_palette` 견본은 normal·focused, `search_bar` 견본은 normal·focused·invalid focused·invalid blurred를 제공하며 현재 갤러리 테마(Mocha·Latte)를 따른다. 본체 검색 바 sizer는 `input-height` 28 + 상하 `popup-content-margin` 4씩으로 할당 높이 36을 만들고, 매니저가 그 바깥에 1px 테두리를 그려 외곽 높이는 38이다(배율 1). 본문 높이는 28이며 링은 패딩 영역까지 그릴 수 있다. 기존 할당 폭 360은 유지하므로 본체의 테두리 포함 폭은 362이고 CSS 셸의 border-box 폭은 360이다. 갤러리도 Input 28과 패딩·프레임 테두리를 사용하고, 오류 견본의 `.*`는 켜짐·`ab`는 꺼짐이다. 견본 포커스 표시는 `Input::focus_look`이고 실제 입력의 포커스는 TextEdit가 관리한다.
 
@@ -438,7 +438,7 @@ Installed 세 갈래·Attention·Add 를 한 페이지에 늘어놓고 상태별
 `crates/tasty-gallery/src/catalog/widgets/layout_1depth.rs` 은 이 창이 아니라 **리스트→상세
 배치 관용구 자체**를 보이는 별개 specimen 이다.)
 
-| 디자인 jsx 컴포넌트 | 본체 | 갤러리 함수 (`crates/tasty-gallery/src/catalog/components/plugins_window.rs`) |
+| 디자인 jsx 컴포넌트 | 본체 | 갤러리 함수 (`crates/tasty-gallery/src/catalog/components/popups/plugins_window.rs`) |
 |---|---|---|
 | `PluginsWindow`(container) | `src/view/plugins/ui.rs` `draw_plugins_panel` | `window` + `stage_size` — 탭 상태 `Tab`(Installed / Attention / Add(`add::Stage`: 막 엶 · 경로만 · 확인 뒤)) 로 본문이 갈린다 |
 | header + `Seg` 세그먼트 | 같음(헤더 밴드) | `header` — 본체와 갤러리 모두 공용 `tasty-ui-widgets` `plugins_header`(글리프·제목·구분선·탭 `plugins_segment_tab`·검색 입력·닫기)를 부른다. 탭은 Installed \| Attention(danger 배지) \| Add plugin. 필터 입력은 Installed 탭에서만. 닫기(X)는 본체와 같은 공용 `IconButton`이고, OS 제목 줄에 닫기 버튼이 없거나 있는지 확인되지 않을 때만 있다(본체 `PluginsUiState::os_close`). X가 없으면 필터가 `plugins-header-pad-right` 선에 선다. Spec `plugins-header-close`(`draw_header_close`)가 두 상태를 세 탭으로 보인다 |
@@ -517,7 +517,7 @@ specimen 간 중복 chrome 을 한 곳으로 모은 카탈로그 헬퍼 (`crates
 | `core/Badge` | `badge` / `badge_dot` · disabled `badge_disabled` — `badge-disabled-*` 중립 채움과 ink · 자리를 직접 정하는 화면(플러그인 창 탭, 사이드바·바 도구 모음)은 `badge_size`·`paint_badge_at` · 글자 상자가 아니라 숫자 잉크를 배지 가운데에 맞추고 모든 라벨이 같은 기준선을 쓴다(`notifications`의 알림 배지도 세로 자리가 같다) | `prim_chips` (클러스터 "disabled", "centering") |
 | `core/Tag`·`core/Badge` disabled 문맥 | `disabled_chip_scope` / `in_disabled_chip_scope` — 문맥 안의 `tag`·`badge`·`badge_dot`은 variant와 관계없이 disabled 변형으로 그린다 | disabled ListCtrl 행의 trailing(아래 `data/ListCtrl`) |
 | `core/Kbd` | `kbd`(키캡 시퀀스, 키 글자 `kbd-fg`, 사이 `+`는 `kbd-plus-fg`, 선택 행은 `kbd-plus-fg-active`) | `prim_chips` |
-| `gallery/components/index.jsx` "Selected row — meaning glyphs, match run, Kbd +" | 쉬는 행과 활성 행의 글리프 색, Tag, 일치 구간 밑줄, 키캡 `+` | `selected-row` (`components/selected_row.rs`) |
+| `gallery/components/index.jsx` "Selected row — meaning glyphs, match run, Kbd +" | 쉬는 행과 활성 행의 글리프 색, Tag, 일치 구간 밑줄, 키캡 `+` | `selected-row` (`components/primitives/selected_row.rs`) |
 | `forms/Checkbox` | `checkbox` | `prim_forms` |
 | `forms/Switch` | `switch` | `prim_forms` |
 | `forms/Select` | `select`(토큰 트리거 + egui popup 안의 공용 옵션 행 `menu_option` — 현재 값만 selected. 트리거 테두리는 쉴 때 `select-border`, 호버 `border-strong`, 목록이 열려 있는 동안 MultiSelect 와 같은 `select-border-focus` 에 시안 focus box-shadow 와 같은 바깥 1px ring. 글자는 값 `select-fg` · 미선택 `select-placeholder` · disabled 는 값 유무와 관계없이 `state-disabled-fg`(chevron 도). 회귀 검사 `crates/tasty-ui-widgets/tests/select_open_border.rs`) · `select_pinned`(상호작용 없이 같은 칠로 normal·hover·open 모양을 고정한 트리거 — 갤러리 상태 견본용) · `select_on`·`select_or_placeholder_on`(바탕 `Ground` 를 받는 같은 트리거 — `Ground::Raised` 면 상자 `select-raised-bg`·쉬는 테두리 `select-raised-border`, disabled `select-raised-disabled-bg`·`select-raised-disabled-border`, hover·open·글자는 그대로) · `select_or_placeholder`(같은 트리거 + "아직 안 고름" 상태 — 트리거에만 placeholder 를 `text_placeholder` 색으로. placeholder 는 목록의 행이 아니다 — 열린 목록은 실제 옵션만, 체크 없음. 값을 지울 수 있어야 하는 Select 는 "None" 같은 실제 옵션을 둔다) | `prim_forms`(시안 "Select states": Mocha·Latte 칸마다 value · hover · focus/open · no value · disabled+value · disabled+no value 여섯 칸, 칸 폭 `field-width-lg`. 아래 surface-raised 줄은 ground="raised" 의 value · focus/open · no value · disabled 와 비교용 panel 칸) · `prim_nav::draw_menu_item_selected` 의 "no value" 패널 |
@@ -560,7 +560,7 @@ thread-local mock. `crates/tasty-gallery/src/catalog/widgets/<name>.rs`.
 `crates/tasty-gallery/src/catalog/widgets/layout_1depth.rs`(`onedepth`). **대응하는 본체
 함수가 없다** — 특정 창이 아니라 좌측 고정 리스트(200) → 우측 detail 배치 관용구 자체를
 보이는 데모다. Plugins 창의 미러는 이것이 아니라
-`crates/tasty-gallery/src/catalog/components/plugins_window.rs` 이고, 그쪽은 목록 폭을 본체와
+`crates/tasty-gallery/src/catalog/components/popups/plugins_window.rs` 이고, 그쪽은 목록 폭을 본체와
 같은 접근자에서 읽고 — Installed `Theme::plugins_list_width`, Attention
 `Theme::plugins_attention_list_width`(둘 다 240) — 행 높이도 40 이다(위
 [Overlays — plugins window](#overlays--plugins-window) 절). 필터가 놓이는 자리도 다르다 —
@@ -570,7 +570,7 @@ thread-local mock. `crates/tasty-gallery/src/catalog/widgets/<name>.rs`.
 
 디자인 `ui_kits/terminal/overlays/settings_window.jsx` ↔ 본체
 `src/view/settings/ui.rs`(+ `settings/ui/tabs/*`, `keybindings_tab.rs`) ↔ 갤러리
-`components/settings.rs` (Overlays `settings` · `settings-controls` specimen). `settings` 는 시안 갤러리
+`components/settings_pages/settings.rs` (Overlays `settings` · `settings-controls` specimen). `settings` 는 시안 갤러리
 `SettingsFrame` 의 620×380 전시 구성(L1 탭 넷, L2 168 · 항목 셋, Theme preset 카드 둘, 버튼 줄)을 그대로
 옮긴다. 제품 창 1100×700 의 출처는 토큰 `settings-window-width`·`settings-window-height` 하나다. 본체는 창을 만들 때 그
 생성 상수(`component::settings::WINDOW_WIDTH`·`WINDOW_HEIGHT`, `src/app/modal/settings.rs`의 `settings_window_size`)를
@@ -581,9 +581,9 @@ thread-local mock. `crates/tasty-gallery/src/catalog/widgets/<name>.rs`.
 `Theme::settings_l1_height`(`settings-l1-height`, UI 배율 제외, 44)를 읽는다. Linux 설정창 제목 줄은 시안
 `ui_kits/terminal/overlays/settings_titlebar_linux.jsx` ↔ 본체 `src/view/settings/chrome.rs`(메인 타이틀바 렌더러
 `draw_titlebar_view`에 닫기 버튼 하나와 키보드 포커스 표시를 넘긴다) ↔ 갤러리
-`components/settings_titlebar_linux.rs`(`settings-titlebar-linux`, 시안 같은 이름 카드의 Mocha·Latte 칸)다. `settings-controls` 는
+`components/settings_pages/settings_titlebar_linux.rs`(`settings-titlebar-linux`, 시안 같은 이름 카드의 Mocha·Latte 칸)다. `settings-controls` 는
 시안 갤러리에 없는 갤러리 전용 예제로, 콘텐츠 열 최대 폭(620) 안에 행·스위치·색 override·언어 선택을 모았다.
-창 안 탭의 키보드 포커스는 시안 `overlays-windows/window-tab-focus.jsx` ↔ 갤러리 `components/window_tab_focus.rs`
+창 안 탭의 키보드 포커스는 시안 `overlays-windows/window-tab-focus.jsx` ↔ 갤러리 `components/chrome/window_tab_focus.rs`
 (`window-tabs-keyboard-focus`, 설정 구역 끝)다. 설정창·원격 창·플러그인 창 그림을 그대로 쓰고, 칸마다 한 탭을
 포커스 모양으로 고정한다. 원격 탭 줄은 시안의 세 칸을 따른다. `remote-tab-focus`는 Passkeys가 열린 채 Remote
 profiles에, `remote-tab-next-to-selected-focus`는 Attach가 열린 채 Passkeys에, `remote-selected-tab-focus`는
@@ -591,7 +591,7 @@ Attach가 열린 채 Attach에 포커스가 있다. 링 모양은 시안이 정�
 Layouts 의 `widgets/layout_2depth.rs`(`twodepth`)는 이 미러가 아니라 특정 창에 매이지
 않는 일반 2단계 레이아웃(168/40, 토큰으로 계산)이다.
 
-| 디자인 jsx 컴포넌트 | 본체 (`src/view/settings/ui.rs`) | 갤러리 (`components/settings.rs`) | 비고 |
+| 디자인 jsx 컴포넌트 | 본체 (`src/view/settings/ui.rs`) | 갤러리 (`components/settings_pages/settings.rs`) | 비고 |
 |---|---|---|---|
 | `SettingsWindow`(container, 824×472) · 갤러리 `SettingsFrame`(620×380) | `draw_settings_panel` | `draw` | 본체 창 크기는 `settings-window-width`/`-height`(1100×700)다. 갤러리는 시안 갤러리처럼 620×380 전시 크기로 그린다 |
 | L1 top tabs (underline) | `draw_l1_tab_band` | `l1_band` / `l1_tab` | 밑줄 스타일을 별도 탭 구현으로 복제하지 않는다. **공유 위젯을 쓰지 않는다** — 양쪽 다 자기 `Frame` 으로 밴드를 그린다. 좌측 타이틀·세로 구분선이 탭과 같은 줄에 들어가야 해서 탭만 담는 컨테이너에 안 맞는다 |
@@ -626,7 +626,7 @@ form-control 폭: `field-width-{xs,color,md,range,lg,xl}` = 90/110/160/180/200/3
 디자인 `ui_kits/terminal/overlays/settings_window.jsx`(Appearance › HTML 페이지) ↔
 본체 `src/view/settings/ui/tabs/appearance.rs` `draw_plugin_settings_page`(+ `tabs/plugin.rs` 의 `plugin_setting_row` /
 `draw_plugin_toggle` / `draw_plugin_select` / `draw_plugin_number`) ↔ 갤러리
-`components/plugin_settings.rs::draw` (Components › `Plugin settings page`).
+`components/settings_pages/plugin_settings.rs::draw` (Components › `Plugin settings page`).
 
 **미러 방식**: 갤러리는 main 바이너리에 비의존이므로 본체 렌더러(`Settings` 저장소 read/write 포함)를
 그대로 호출할 수 없다. 따라서 행 레이아웃·토큰만 공유 위젯(`tasty_ui_widgets::{switch,select}`)으로
@@ -643,7 +643,7 @@ form-control 폭: `field-width-{xs,color,md,range,lg,xl}` = 90/110/160/180/200/3
 | `Note` | Note 라벨 | caption · text-muted | |
 
 관계 규칙(디자인 `overlays-windows/settings-relation.jsx` 의 `plugin-settings-rules-rows`·`plugin-settings-rules-save`) ↔
-갤러리 `components/plugin_settings_rules.rs::draw_rows`·`draw_save`(같은 이름의 specimen). 공용 위젯은
+갤러리 `components/settings_pages/plugin_settings_rules.rs::draw_rows`·`draw_save`(같은 이름의 specimen). 공용 위젯은
 `SettingsRow::show_with_lines`(행 아래 줄) · `paint_relation_mark`(L1·L2 표지) · `save_blocked_notice`(푸터 알림)이고,
 본체는 `tabs/plugin.rs`(행 줄)와 `ui/plugin_rules.rs`(판정·표지·푸터·Show)에서 같은 함수를 부른다.
 
@@ -845,14 +845,14 @@ specimen 이 아니라) 실제 CSS 출력 내용까지 손으로 전사한다 �
 
 | surface | plugin draw | 갤러리 specimen | 핵심 토큰 |
 |---|---|---|---|
-| markdown | `tasty-official-plugins/crates/tasty-plugin-markdown/src/render.rs` (`pulldown-cmark` → `ammonia` sanitize → CSS custom property 주입, native OS WebView 가 렌더) | `components/markdown_viewer.rs`. 본문 색 대응(`--md-*` → 토큰, highlight.js 역할 → 팔레트)과 제목 단계는 `markdown_viewer/css_path.rs`의 `markdown-content-colour` · `markdown-heading-hierarchy` spec | 문서 바탕 `surface-bed-focused`·`surface-bed-unfocused` · 표 row·zebra는 `md-table-row-bg*`와 `-unfocused` 짝 · 본문 `text-secondary`(=override subtext1) · 링크 표본 `accent-primary-raised` · 코드 `surface-raised` · 헤딩 `font-size-prose-h1`(h1)↔`font-size-body`(h6) CSS 5단계 선형보간(CSS custom property `--md-h1`..`--md-h6`) |
-| image | `tasty-official-plugins/crates/tasty-plugin-image/src/render.rs` | `components/image_viewer.rs` (`image-viewer` spec, 편집 모드는 `image-paint` spec) | 캔버스 표본 `surface-bed-focused`·`surface-bed-unfocused` · 상태 칸 `bg-sidebar` · 도구 모음·되돌리기/다시 실행·zoom +/−·찾아보기 아이콘 버튼 `IconButton` sm(ghost, disabled는 잉크만) · 편집 바 Save `Button` Secondary·Cancel Ghost · zoom Fit `Button` Secondary · New Image·Save As 확인 `Button` Primary·Cancel Ghost · 파일명·zoom `text-muted` · zoom % mono `image-zoom-font-size`(11) · 최소 폭 `image-zoom-min-width`(40) · fallback `IMAGE` glyph · floating selection·손잡이 `accent-primary`, 손잡이 한 변 `image-handle-size`(6, 변 위 가운데) · 기본 붓 색 `accent-danger` · 붓 슬라이더 트랙 `surface-active` · 팝업 카드 `image-popup-width`(300) · `image-popup-pad-top`/`-pad-x`/`-gap`(12/14/10) · 제목 `image-popup-title-font-size`(14, semibold 는 egui 글꼴이 없어 보통 굵기) · 버튼·Width 줄 간격 `image-popup-btn-gap` · 크기 입력 `image-size-input-width`(64, 공용 `Input`) · 경로 줄 간격 `image-path-row-gap`(6) · 팝업 `shadow-modal` |
-| explorer | 본체 `src/adapters/ui/surface/explorer.rs`의 `draw_explorer` (plugin 아님) | `components/explorer_surface.rs` (`explorer-surface` spec). 탭 줄 `explorer_tab_bar::strip` · 보기 전환 `explorer_toolbar::seg_toggle` · 사이드바 `explorer_sidebar::two_region` · 상세 표 `explorer_view_cells::detail_table` 를 760×420 한 장으로 조립. 탭 줄·Up 글리프·보기 전환·상세 행은 본체 값을 그리며, 시안 값과의 차이는 Spec Note에 적는다. 보기 전환이 세그먼트 채움을 따른다는 결론은 `components/explorer_view_toggle.rs` (`explorer-view-toggle` spec — Mocha·Latte 상자마다 켜짐 · 꺼진 칸 hover · grid 켜짐 세 줄). 내용 영역 상태 화면은 `components/explorer_states.rs` (`explorer-states` spec — 빈 폴더 · 권한 거부(`accent-warning`) · 불러오는 중(Spinner) 세 칸과 `explorer_states/popups.rs`의 `favorite` · `rename` 두 팝업. 팝업은 시안 Spec 무대의 구성(Path·Name 라벨, Kbd 안내 줄, 확장자 보존 줄, sm 버튼, 여백 12/14/10)을 따르며 본체를 따르는 단독 팝업 예제와 따로 그린다) | 면 `bg-panel` · 파일 영역 표본 `surface-bed-focused`·`surface-bed-unfocused` · 탭 줄·사이드바 `bg-sidebar` · 보기 전환 `segtoggle-on-bg` · 선택 행 `surface-active` · 즐겨찾기 별 `accent-warning-glyph`(평소)·`accent-warning-on-active`(선택 행) |
-| html | OS native WebView overlay (`src/runtime/surfaces/surface_registry/webview_kind.rs`) | `components/html_chrome.rs` | 콘텐츠 토큰 무관 — chrome 만: 포커스는 위쪽 2px 띠(`surface-focus-edge-*`) · 테두리 없는 `bg-panel` 빈 경계 타일(글리프·라벨·URL 없음) · 빈 페이지 `glyph-dim` · `Spinner` 로딩 · 실패 시 `ALERT_CIRCLE`은 `accent-danger`, 제목은 `accent-danger-raised` |
+| markdown | `tasty-official-plugins/crates/tasty-plugin-markdown/src/render.rs` (`pulldown-cmark` → `ammonia` sanitize → CSS custom property 주입, native OS WebView 가 렌더) | `components/viewers/markdown_viewer.rs`. 본문 색 대응(`--md-*` → 토큰, highlight.js 역할 → 팔레트)과 제목 단계는 `markdown_viewer/css_path.rs`의 `markdown-content-colour` · `markdown-heading-hierarchy` spec | 문서 바탕 `surface-bed-focused`·`surface-bed-unfocused` · 표 row·zebra는 `md-table-row-bg*`와 `-unfocused` 짝 · 본문 `text-secondary`(=override subtext1) · 링크 표본 `accent-primary-raised` · 코드 `surface-raised` · 헤딩 `font-size-prose-h1`(h1)↔`font-size-body`(h6) CSS 5단계 선형보간(CSS custom property `--md-h1`..`--md-h6`) |
+| image | `tasty-official-plugins/crates/tasty-plugin-image/src/render.rs` | `components/viewers/image_viewer.rs` (`image-viewer` spec, 편집 모드는 `image-paint` spec) | 캔버스 표본 `surface-bed-focused`·`surface-bed-unfocused` · 상태 칸 `bg-sidebar` · 도구 모음·되돌리기/다시 실행·zoom +/−·찾아보기 아이콘 버튼 `IconButton` sm(ghost, disabled는 잉크만) · 편집 바 Save `Button` Secondary·Cancel Ghost · zoom Fit `Button` Secondary · New Image·Save As 확인 `Button` Primary·Cancel Ghost · 파일명·zoom `text-muted` · zoom % mono `image-zoom-font-size`(11) · 최소 폭 `image-zoom-min-width`(40) · fallback `IMAGE` glyph · floating selection·손잡이 `accent-primary`, 손잡이 한 변 `image-handle-size`(6, 변 위 가운데) · 기본 붓 색 `accent-danger` · 붓 슬라이더 트랙 `surface-active` · 팝업 카드 `image-popup-width`(300) · `image-popup-pad-top`/`-pad-x`/`-gap`(12/14/10) · 제목 `image-popup-title-font-size`(14, semibold 는 egui 글꼴이 없어 보통 굵기) · 버튼·Width 줄 간격 `image-popup-btn-gap` · 크기 입력 `image-size-input-width`(64, 공용 `Input`) · 경로 줄 간격 `image-path-row-gap`(6) · 팝업 `shadow-modal` |
+| explorer | 본체 `src/adapters/ui/surface/explorer.rs`의 `draw_explorer` (plugin 아님) | `components/explorer/explorer_surface.rs` (`explorer-surface` spec). 탭 줄 `explorer_tab_bar::strip` · 보기 전환 `explorer_toolbar::seg_toggle` · 사이드바 `explorer_sidebar::two_region` · 상세 표 `explorer_view_cells::detail_table` 를 760×420 한 장으로 조립. 탭 줄·Up 글리프·보기 전환·상세 행은 본체 값을 그리며, 시안 값과의 차이는 Spec Note에 적는다. 보기 전환이 세그먼트 채움을 따른다는 결론은 `components/explorer/explorer_view_toggle.rs` (`explorer-view-toggle` spec — Mocha·Latte 상자마다 켜짐 · 꺼진 칸 hover · grid 켜짐 세 줄). 내용 영역 상태 화면은 `components/explorer/explorer_states.rs` (`explorer-states` spec — 빈 폴더 · 권한 거부(`accent-warning`) · 불러오는 중(Spinner) 세 칸과 `explorer_states/popups.rs`의 `favorite` · `rename` 두 팝업. 팝업은 시안 Spec 무대의 구성(Path·Name 라벨, Kbd 안내 줄, 확장자 보존 줄, sm 버튼, 여백 12/14/10)을 따르며 본체를 따르는 단독 팝업 예제와 따로 그린다) | 면 `bg-panel` · 파일 영역 표본 `surface-bed-focused`·`surface-bed-unfocused` · 탭 줄·사이드바 `bg-sidebar` · 보기 전환 `segtoggle-on-bg` · 선택 행 `surface-active` · 즐겨찾기 별 `accent-warning-glyph`(평소)·`accent-warning-on-active`(선택 행) |
+| html | OS native WebView overlay (`src/runtime/surfaces/surface_registry/webview_kind.rs`) | `components/viewers/html_chrome.rs` | 콘텐츠 토큰 무관 — chrome 만: 포커스는 위쪽 2px 띠(`surface-focus-edge-*`) · 테두리 없는 `bg-panel` 빈 경계 타일(글리프·라벨·URL 없음) · 빈 페이지 `glyph-dim` · `Spinner` 로딩 · 실패 시 `ALERT_CIRCLE`은 `accent-danger`, 제목은 `accent-danger-raised` |
 
 glyph: `crates/tasty-icons` 의 `IMAGE`(image fallback) · `HTML`(webview) — 갤러리 아이콘 페이지 SURFACES 그룹에 전시. image 는
 `viewer`/`no-image` 2 cluster, image 편집 모드(`image-paint`)는 시안 Spec 무대(paint bar · floating selection · New Image · Save As 팝업)를 공용 `Button`·`IconButton`으로 전사한 Wrap 무대, html 은 `boundary`/`placeholder`/`loading`/`error` 4 cluster,
-markdown 주소 띠는 시안 `gallery/plugins/markdown-address.jsx` 의 네 Spec 을 `components/md_address.rs` 의 `markdown-address-bar`(Mocha·Latte 띠 상태 일곱 장: 로컬 편집+최근 목록, 로컬·원격 idle, 원격 편집·stale·끊김·이동 실패) · `markdown-address-folder`(폴더 버튼 상태와 세 언어 tooltip) · `markdown-address-failures`(원격 이동 실패 종류별 문장 다섯 가지와 30초 대기 행, en 과 영어 외 내장 언어 전부) · `markdown-address-narrow`(좁은 폭에서 Go 숨김, 필드 하한) 로 옮긴다. 쉬는 경로 글자는 `md-address-value-fg`, 대기 행 글자는 `md-address-pending-fg` 다. 본체 `render/address.rs` 와 같은 `md-address-*`·`input-*`·`icon-button-*` 토큰을 쓰고, 버튼은 공용 `IconButton` sm, 필드는 공용 `Input`(테두리 고리는 egui 위젯 규칙)이다. 플러그인 문구는 본체 번역표에 없어 시안 문구를 상수로 둔다.
+markdown 주소 띠는 시안 `gallery/plugins/markdown-address.jsx` 의 네 Spec 을 `components/viewers/md_address.rs` 의 `markdown-address-bar`(Mocha·Latte 띠 상태 일곱 장: 로컬 편집+최근 목록, 로컬·원격 idle, 원격 편집·stale·끊김·이동 실패) · `markdown-address-folder`(폴더 버튼 상태와 세 언어 tooltip) · `markdown-address-failures`(원격 이동 실패 종류별 문장 다섯 가지와 30초 대기 행, en 과 영어 외 내장 언어 전부) · `markdown-address-narrow`(좁은 폭에서 Go 숨김, 필드 하한) 로 옮긴다. 쉬는 경로 글자는 `md-address-value-fg`, 대기 행 글자는 `md-address-pending-fg` 다. 본체 `render/address.rs` 와 같은 `md-address-*`·`input-*`·`icon-button-*` 토큰을 쓰고, 버튼은 공용 `IconButton` sm, 필드는 공용 `Input`(테두리 고리는 egui 위젯 규칙)이다. 플러그인 문구는 본체 번역표에 없어 시안 문구를 상수로 둔다.
 markdown 본 spec 은 Column · Solo · Wrap 세 무대이고, 제목 단계 견본은 `markdown-heading-hierarchy` spec 의 Column 무대에 있다. 화면 전용 고정값(560/360/300, control 버튼 24×20/30×20)은
 용도를 명시한 모듈 상수.
 
@@ -903,7 +903,7 @@ markdown 본 spec 은 Column · Solo · Wrap 세 무대이고, 제목 단계 견
 | `PresetDiffTable` (grid `minmax(0,1.6fr) 1fr 1fr`) | `draw_preset_diff_table` (수동 갤리 페인트) | 헤더 `font-label` micro(10) uppercase muted + separator 헤어라인. 셀 padding space-sm/space-md. Action=body(13) text-secondary, 현재 바인딩 열=mono caption(11) muted, 바뀔 바인딩 열=mono term-sm(12), 변경=`accent-primary-raised`(색상만, bold 없음) |
 | `fullBleed` (Keybindings›Preset 만 표준 래퍼 우회) | `ui.rs` content 디스패치 `full_bleed` 분기 | DrillDown 이 자체 패딩+내부 스크롤 소유 |
 
-헤더에는 별도 close ✕를 두지 않는다. 하단 Cancel과 OS 타이틀바로 닫으며, 갤러리 `components/settings.rs`의 L1 밴드도 같다.
+헤더에는 별도 close ✕를 두지 않는다. 하단 Cancel과 OS 타이틀바로 닫으며, 갤러리 `components/settings_pages/settings.rs`의 L1 밴드도 같다.
 위젯 토큰은 [design-token-mapping §drilldown/listctrl](design-token-mapping.md)에 있다.
 문구는 `settings.keybindings.{select_preset_label,preset_*}` 키이고, 세 번째 열의 헤더는 프리셋 이름이다.
 
@@ -1043,15 +1043,15 @@ General L1의 마지막 L2 서브탭이다. 디자인은 원격 킷의
 
 | 디자인 jsx 컴포넌트 | 본체 함수 | 갤러리 항목 |
 |---|---|---|
-| `MacPermissionsPane`(콘텐츠 컬럼) | `src/view/settings/ui/tabs/macos_permissions.rs::draw_macos_permissions_tab` → `tasty_ui_widgets::mac_permissions` | `components/settings_macos_permissions.rs::draw` (`settings` 섹션 `settings-macos-permissions` spec) |
+| `MacPermissionsPane`(콘텐츠 컬럼) | `src/view/settings/ui/tabs/macos_permissions.rs::draw_macos_permissions_tab` → `tasty_ui_widgets::mac_permissions` | `components/settings_pages/settings_macos_permissions.rs::draw` (`settings` 섹션 `settings-macos-permissions` spec) |
 | `PermRow`(라벨·보조 설명 / 상태 / 행 버튼, 행 사이 1px `border-default` 선) | `mac_permissions`의 `PermRow` 행. 최소 높이 `perm-row-height`, 좁으면 상태와 버튼이 다음 줄 오른쪽으로 내려감 | 동 |
 | `PermStatus`(글리프 `icon-size-sm` + 단어, 간격 `perm-status-gap`) | `PermState::{Granted,Missing,Unknown,NotObservable}` → `perm-*-fg` 색과 글리프 check / alertCircle / helpCircle / eyeOff | 동 |
 | `Button primary`(Request all permissions) | `Button::Primary/Md`, 요청 중 `enabled(false)` | 동 |
 | FDA 행 `Button secondary sm`(Open System Settings) | `Button::Secondary/Sm` → `open_full_disk_access_settings()` | 동(열지 않고 그리기만) |
 | `mpNote`(설명 줄) | caption · `line-height-ui` · `text-muted` · `measure-xl`에서 줄바꿈. 요청 중에는 스피너 + `text-secondary` 진행 문구로 교체 | 동 |
 | `Tag`("debug", 손쉬운 사용 행) | debug 빌드에서만 행을 넣음 | E 시나리오 |
-| `InfoModalShell`(440 × 140..360, 본문 스크롤, 버튼 줄 위 스크롤 경계) | `src/adapters/ui/notices/info_modal.rs::draw_info_modal` → `tasty_ui_widgets::info_modal` | `components/info_modal.rs::draw` (`info-modal` spec) |
-| `PermissionNoticeModal`(강조 표기가 있는 본문) | 같은 셸, `InfoModal.emphasis = true` | `components/info_modal.rs::draw_permissions` (`info-modal-permissions` spec) |
+| `InfoModalShell`(440 × 140..360, 본문 스크롤, 버튼 줄 위 스크롤 경계) | `src/adapters/ui/notices/info_modal.rs::draw_info_modal` → `tasty_ui_widgets::info_modal` | `components/popups/info_modal.rs::draw` (`info-modal` spec) |
+| `PermissionNoticeModal`(강조 표기가 있는 본문) | 같은 셸, `InfoModal.emphasis = true` | `components/popups/info_modal.rs::draw_permissions` (`info-modal-permissions` spec) |
 | `PermNoticeBody({ fda })` | `tasty_platform::macos_permission_notice::permission_notice_body`(문단 조립, 본체·갤러리 공용). 서명 문단은 모든 갈래의 맨 끝 | `draw_permissions`의 never 4장 + stale·revoked 각 1장(맨 위) |
 | `mpSteps`(stale 번호 2단계 목록) | `info_modal` 번호 항목(문단 머리 `1. `): 본문 크기 · `text-primary` · 들여쓰기 `space-xl` · 항목 간격 `space-xs` | `draw_permission_branches`(`info-modal-permission-branches` spec)와 `draw_permissions`의 stale 장 |
 | `mpAside`(서명 보조 문단) | `info_modal` 보조 문단(문단 머리 `> `): caption · `text-muted`, 명령은 caption 크기 code run | `draw_permission_branches`의 never / stale / stale Latte / revoked(끝까지 스크롤) |
@@ -1064,7 +1064,7 @@ TCC 상태 하나만 그린다. 손쉬운 사용 행은 본체에서 debug 빌�
 보인다([호스트 호출 계약](../../dev-guide/plugin-permissions.md)).
 
 안내 모달은 제목을 공용 팝업 타이틀바에 둔다. 시안도 이 모양이다: 채움 `bg-sidebar`,
-높이 `control-height`, 한 줄 제목(넘치면 말줄임하고 잘렸을 때만 호버 Tooltip 으로 전체 제목, 위 → 아래 배치), 오른쪽 닫기 ×. 제목은 양쪽에 버튼 예약 폭을 대칭으로 비운 스트립 전체 기준 가운데에 온다(`tasty_ui_widgets::popup_title_text_rect`, 본체와 갤러리 공용). 예약 폭은 버튼 하나면 32, 전체화면 버튼까지 둘이면 60이고, 버튼은 IconButton sm(24 칸, `close`·`fit` 글리프, 호버·누름 표시)으로 그린다. 갤러리 Overlays "Info modal shell" 절의 `popup-title-bar` spec(`components/info_modal.rs::draw_title_bar`)이 시안 `gallery/overlays-dialogs/index.jsx` 의 두 버튼 Spec(알림 popup 머리, 짧은/긴 제목, Mocha·Latte)을 옮긴다. 제목은 모든 popup 에서 `font-size-max` 크기다(`tasty_ui_widgets::popup_title_font`, 본체와 갤러리 공용). 디자인의 semibold 는 굵기를 재현하지 않는다. 이 spec 의 머리는 본체 알림 popup 처럼 `border-frame` 선으로 그린다. 안내 모달만
+높이 `control-height`, 한 줄 제목(넘치면 말줄임하고 잘렸을 때만 호버 Tooltip 으로 전체 제목, 위 → 아래 배치), 오른쪽 닫기 ×. 제목은 양쪽에 버튼 예약 폭을 대칭으로 비운 스트립 전체 기준 가운데에 온다(`tasty_ui_widgets::popup_title_text_rect`, 본체와 갤러리 공용). 예약 폭은 버튼 하나면 32, 전체화면 버튼까지 둘이면 60이고, 버튼은 IconButton sm(24 칸, `close`·`fit` 글리프, 호버·누름 표시)으로 그린다. 갤러리 Overlays "Info modal shell" 절의 `popup-title-bar` spec(`components/popups/info_modal.rs::draw_title_bar`)이 시안 `gallery/overlays-dialogs/index.jsx` 의 두 버튼 Spec(알림 popup 머리, 짧은/긴 제목, Mocha·Latte)을 옮긴다. 제목은 모든 popup 에서 `font-size-max` 크기다(`tasty_ui_widgets::popup_title_font`, 본체와 갤러리 공용). 디자인의 semibold 는 굵기를 재현하지 않는다. 이 spec 의 머리는 본체 알림 popup 처럼 `border-frame` 선으로 그린다. 안내 모달만
 아래 선에 `info-modal-title-edge`를 쓴다. ×는 dismiss 버튼·Enter·Esc와
 같은 동작이고, 바깥 클릭으로는 닫히지 않는다.
 
@@ -1081,7 +1081,7 @@ General L1 의 첫 L2 "General". 디자인: `ui_kits/terminal/overlays/settings_
 
 | 디자인 jsx 컴포넌트 | 본체 함수 | 갤러리 항목 |
 |---|---|---|
-| `Row`(라벨 열 · gap 16 · 컨트롤) | `src/view/settings/ui/tabs/general.rs::draw_general_tab` — 행마다 `tasty_ui_widgets::SettingsRow`, 열 폭은 `settings_label_column` | `components/settings_general_grid.rs::draw` (`settings` 섹션 `settings-general-row-grid` spec) — Restore layout · Close behavior · Wheel scroll distance · Language · 웹훅 다섯 행 |
+| `Row`(라벨 열 · gap 16 · 컨트롤) | `src/view/settings/ui/tabs/general.rs::draw_general_tab` — 행마다 `tasty_ui_widgets::SettingsRow`, 열 폭은 `settings_label_column` | `components/settings_pages/settings_general_grid.rs::draw` (`settings` 섹션 `settings-general-row-grid` spec) — Restore layout · Close behavior · Wheel scroll distance · Language · 웹훅 다섯 행 |
 | `RowCaption`(Wheel scroll distance · Language) | 같은 함수 — `SettingsRow::caption` 로 휠 거리 설명과 언어 재시작 안내를 각 행 아래에 | 동 |
 | `WarnCallout`(웹훅 행) | 같은 함수 — `SettingsRow::warning` 이 `measure_md` 폭 안에서 `warning_callout` 을 그린다 | 동 |
 
@@ -1098,7 +1098,7 @@ General L1 의 4번째 L2 "Overlay" 의 한 행. 디자인: `gallery/parts/overl
 
 | 디자인 jsx 컴포넌트 | 본체 함수 | 갤러리 항목 |
 |---|---|---|
-| `ToastDragValue`(설정 숫자 모양) | `src/view/settings/ui/tabs/overlay.rs::draw_overlay_tab` → `number::number_field`(`NumberSpec::int(1.0, 10.0).step(0.5).decimals(1)`, 단위 `s`) — mono `Input` `field_width_xs`(90) · 오른쪽 정렬 · 단위 caption text-muted · 확정(blur/↵) 때 범위 제한과 0.5 눈금 · 범위 밖이면 danger 테두리와 범위 한 줄 | `components/settings_number.rs::draw_toast_duration`(`settings-overlay-toast-duration` spec) — 평소 `2.0` · 범위 밖 `14` 두 상태와 Meta. 편집 중 상태는 공용 `Input` 의 포커스 테두리라 갤러리에서는 칸을 눌렀을 때 보인다. `SettingsGeneralOverlayFrame` 창 틀 전체는 옮기지 않았다 |
+| `ToastDragValue`(설정 숫자 모양) | `src/view/settings/ui/tabs/overlay.rs::draw_overlay_tab` → `number::number_field`(`NumberSpec::int(1.0, 10.0).step(0.5).decimals(1)`, 단위 `s`) — mono `Input` `field_width_xs`(90) · 오른쪽 정렬 · 단위 caption text-muted · 확정(blur/↵) 때 범위 제한과 0.5 눈금 · 범위 밖이면 danger 테두리와 범위 한 줄 | `components/settings_pages/settings_number.rs::draw_toast_duration`(`settings-overlay-toast-duration` spec) — 평소 `2.0` · 범위 밖 `14` 두 상태와 Meta. 편집 중 상태는 공용 `Input` 의 포커스 테두리라 갤러리에서는 칸을 눌렀을 때 보인다. `SettingsGeneralOverlayFrame` 창 틀 전체는 옮기지 않았다 |
 
 ## Settings › General › Remote transfer
 
@@ -1109,7 +1109,7 @@ General L1 에 5번째 L2 서브탭 "Remote transfer" 추가 — 원격 mirror �
 
 | 디자인 jsx 컴포넌트 | 본체 함수 | 갤러리 항목 |
 |---|---|---|
-| `SettingsRemoteTransferFrame`(콘텐츠 컬럼) | `src/view/settings/ui/tabs/remote_transfer.rs::draw_remote_transfer_tab` | `components/settings_remote_transfer.rs::draw` (`settings` 섹션 `settings-remote-transfer` spec) |
+| `SettingsRemoteTransferFrame`(콘텐츠 컬럼) | `src/view/settings/ui/tabs/remote_transfer.rs::draw_remote_transfer_tab` | `components/settings_pages/settings_remote_transfer.rs::draw` (`settings` 섹션 `settings-remote-transfer` spec) |
 | `Mono`("Received files") | `mono` 헤딩(micro uppercase muted) | `mono_head` |
 | `Row`(Save folder) | `SettingsRow` + right_to_left(Browse→Input) | `SettingsRow` |
 | `Input block mono` + `Button secondary sm folder`(Browse…) | `Input::mono` + `Button::Secondary/Sm/FOLDER` + View-local Tasty Folder chooser | 동(선택 화면은 filepicker-folder-mode 견본) |
@@ -1137,7 +1137,7 @@ General L1 의 6번째 L2 서브탭이다(Remote transfer 다음, macOS 전용 D
 
 | 디자인 jsx 컴포넌트 | 본체 함수 | 갤러리 항목 |
 |---|---|---|
-| `SettingsRemoteAttachFrame`(콘텐츠 컬럼) | `src/view/settings/ui/tabs/remote_attach.rs::draw_remote_attach_tab` | `components/settings_remote_attach.rs::draw` (`settings` 섹션 `settings-remote-attach` spec) |
+| `SettingsRemoteAttachFrame`(콘텐츠 컬럼) | `src/view/settings/ui/tabs/remote_attach.rs::draw_remote_attach_tab` | `components/settings_pages/settings_remote_attach.rs::draw` (`settings` 섹션 `settings-remote-attach` spec) |
 | 헤딩 "Attach connections" | `settings.remote_attach.section`, `font-label` micro uppercase muted, `letter-spacing-caps` | 동(같은 토큰) |
 | 행 + 설명 | `SettingsRow` + `SettingsRow::caption` | 동 |
 | `Input block mono`(오른쪽 정렬) + 정적 `font-label` `s` | `number::integer_field`(`NumberSpec::int` 에 각 행의 범위 `HEARTBEAT_TIMEOUT_SECS_RANGE` 10~600 · `RECONNECT_TIMEOUT_SECS_RANGE` 0~3600, `suffix`, `settings.number.unit_s`). 칸과 단위 사이는 `number-field-unit-gap` | `seconds_control`(같은 `Input`·토큰) |
@@ -1170,7 +1170,7 @@ Misc L1 의 마지막 L2 서브탭 "Resource budget" — 장비 예산(CPU·메�
 
 | 디자인 jsx 컴포넌트 | 본체 함수 | 갤러리 항목 |
 |---|---|---|
-| `BudgetSubtab` (안내 · 경고 상자 · 두 구획) | `src/view/settings/ui/tabs/budget.rs::draw_budget_tab`. 잰 값은 App 이 창을 열 때 `budget_settings::facts` 로 읽어 `SettingsView::set_budget_facts` 로 넣는다 | `components/settings_budget.rs` 의 `draw`·`draw_values`·`draw_bounds`·`draw_other_instance`·`draw_sessions`·`draw_narrow` (`settings-budget*` spec 여섯) |
+| `BudgetSubtab` (안내 · 경고 상자 · 두 구획) | `src/view/settings/ui/tabs/budget.rs::draw_budget_tab`. 잰 값은 App 이 창을 열 때 `budget_settings::facts` 로 읽어 `SettingsView::set_budget_facts` 로 넣는다 | `components/settings_pages/settings_budget.rs` 의 `draw`·`draw_values`·`draw_bounds`·`draw_other_instance`·`draw_sessions`·`draw_narrow` (`settings-budget*` spec 여섯) |
 | `BField` + `Measured` + `Line` (칸 · 칸 뒤의 말 · 읽기 전용 줄 · 범위 줄 · 0 경고 줄) | 공용 `tasty_ui_widgets::budget_field`. 읽기와 확정은 `budget.rs::{look, settle, field}` 가 `tasty_agent::budget::units::read_field` 로 한다 | 같은 `budget_field`. 읽기는 kit `parseCpu`·`parseMem` 과 같은 규칙의 `settings_budget.rs::read` |
 | `BRow` (행마다의 쌓임 규칙) | 공용 `SettingsRow::show` | 같은 `SettingsRow::show` |
 | 안내 · `BudgetWarn` | 공용 `settings_apply_note` · `warning_callout` | 같은 두 함수 |
@@ -1191,7 +1191,7 @@ Misc L1 의 두 번째 L2 서브탭 "Task pipeline" — 작업 그래프 report 
 
 | 디자인 jsx 컴포넌트 | 본체 함수 | 갤러리 항목 |
 |---|---|---|
-| Spec 의 콘텐츠 컬럼(헤딩 REPORT LIMITS `font-label` micro uppercase muted) | `src/view/settings/ui/tabs/task_pipeline.rs::draw_task_pipeline_tab` | `components/settings_task_pipeline.rs::draw` (`settings` 섹션 `settings-task-pipeline` spec) — Mocha 기본 짝 · Latte 범위 밖 짝 |
+| Spec 의 콘텐츠 컬럼(헤딩 REPORT LIMITS `font-label` micro uppercase muted) | `src/view/settings/ui/tabs/task_pipeline.rs::draw_task_pipeline_tab` | `components/settings_pages/settings_task_pipeline.rs::draw` (`settings` 섹션 `settings-task-pipeline` spec) — Mocha 기본 짝 · Latte 범위 밖 짝 |
 | 숫자 행 두 개(mono Input, 값에 맞춰 자라고 하한 `number-field-min-width` 90, 오른쪽 정렬 + 정적 `B`) | `SettingsRow` + `number::integer_field`(`NumberSpec{suffix: Some("B")}`), 두 칸의 범위가 서로의 현재 값으로 좁혀진다(`tasty_settings::REPORT_*_BYTES_RANGE`) | `SettingsRow` + `bytes_control`(같은 범위 상수) |
 | 범위 줄(범위 밖일 때만, `accent-danger`, caption) | `number_field` 의 범위 줄 | `bytes_control` 의 범위 줄 |
 | 행별 muted 설명 · 행 사이 separator | `SettingsRow::caption` · `row_separator`(Remote transfer 와 공유) | `SettingsRow::caption` · `separator_line` |
@@ -1224,7 +1224,7 @@ Misc L1 의 두 번째 L2 서브탭 "Task pipeline" — 작업 그래프 report 
 | 구성 | 본체 함수 | 갤러리 항목 |
 |---|---|---|
 | 적용 시점 안내(탭 맨 위 한 번, info 글리프 `icon-size-sm` `settings-apply-note-glyph` + caption `settings-apply-note-fg`, 간격 `settings-apply-note-gap` 8, `measure-md` 에서 줄바꿈·말줄임 없음) | `tasty_ui_widgets::settings_apply_note` | 같은 함수 |
-| 스위치 두 행(PTY 선택 폴링 · 스크롤백 디스크 스왑) | `src/view/settings/ui/tabs/performance.rs::draw_performance_tab` — `SettingsRow::hint` + `tasty_ui_widgets::switch` | `components/settings_performance.rs::draw` — 기본값 · 스왑 끔 · -1 · 큰 설정 값 · 좁은 폭 360, Mocha·Latte |
+| 스위치 두 행(PTY 선택 폴링 · 스크롤백 디스크 스왑) | `src/view/settings/ui/tabs/performance.rs::draw_performance_tab` — `SettingsRow::hint` + `tasty_ui_widgets::switch` | `components/settings_pages/settings_performance.rs::draw` — 기본값 · 스왑 끔 · -1 · 큰 설정 값 · 좁은 폭 360, Mocha·Latte |
 | 디스크 보관 줄 수(mono Input, 값에 맞춰 자람, 왼쪽 정렬, 칸 뒤 단위 `settings.number.unit_lines`, -1 이면 단위 자리에 `settings.performance.no_limit`) | `number::integer_field`(`NumberSpec::int(-1, 100000000)` + `align(Left)` · `unit` · `no_limit` · `range_note`, 디스크 스왑이 꺼져 있으면 `enabled(false)`) | `lines_control`(같은 범위·단위·비활성 조건) |
 | 범위 줄(범위 밖일 때만, caption `number-field-note-fg`, `measure-md` 에서 줄바꿈, 칸 줄과 space-xs) — 문구 `settings.performance.disk_lines_range` | `tasty_ui_widgets::number_field_note` | 같은 함수 |
 
@@ -1253,7 +1253,7 @@ Misc L1 의 두 번째 L2 서브탭 "Task pipeline" — 작업 그래프 report 
 
 | 구성 | 본체 함수 | 갤러리 항목 |
 |---|---|---|
-| 섹션 본문: 두 행(출력 · 입력, `SettingsRow::hint`, Select `field-width-lg`)과 그 아래 캡션(caption `text-muted`, `measure-md`) | `src/view/settings/ui/tabs/frame_rate.rs::draw_frame_rate_tab` — 번역 문구·모니터 조회·draft 값만 넘기고 `tasty_ui_widgets::frame_rate_section` 을 부른다 | `components/settings_frame_rate.rs::page_frame` — 같은 `frame_rate_section`·같은 번역 키. 견본 틀(`bg-panel`, `border-frame`)은 갤러리 것 |
+| 섹션 본문: 두 행(출력 · 입력, `SettingsRow::hint`, Select `field-width-lg`)과 그 아래 캡션(caption `text-muted`, `measure-md`) | `src/view/settings/ui/tabs/frame_rate.rs::draw_frame_rate_tab` — 번역 문구·모니터 조회·draft 값만 넘기고 `tasty_ui_widgets::frame_rate_section` 을 부른다 | `components/settings_pages/settings_frame_rate.rs::page_frame` — 같은 `frame_rate_section`·같은 번역 키. 견본 틀(`bg-panel`, `border-frame`)은 갤러리 것 |
 | 선택지와 표기(가장 빠른 모니터 이하 + Match monitor, 범위 밖 저장 값은 Match monitor 앞 숫자 순서 자리에 `settings.frame_rate.fps_above_monitor`) | `tasty_settings::redraw_fps_rows`(`redraw_fps_options` + `RedrawFpsLabel::text`) | 같은 함수 |
 | 열린 목록(팝오버 틀, 최소 트리거 폭, 가장 긴 행에 맞춰 넓어짐) | `tasty_ui_widgets::select` 팝업 → `select_list` | `open_list` — `select_list` + `select_list_width`, 틀은 popup 과 같은 `menu-bg` · `menu-border` · `menu-radius` · `shadow-popover` · `popup-content-margin` |
 | 열린 HelpHint(8개 언어·행 조합) | `SettingsRow::hint` 의 `HelpHint` | `hint_open` — `HelpHint::open(true)`, 틀 폭 size-480, 라벨은 `tooltip-max-width` 의 반만큼 안쪽 |
@@ -1269,7 +1269,7 @@ Misc L1 의 두 번째 L2 서브탭 "Task pipeline" — 작업 그래프 report 
 | `capture-region-fit` | `RegionPicker.Fit`과 `Crop` | 가로·세로 축소, 원래 크기, 가장자리 선택, 좁은 창과 4개 언어의 안내 띠 |
 | `capture-region-any-picture` | 선택 바깥의 어둡기와 두 겹의 테두리 | 어두운 화면·밝은 화면·회색·체크무늬 위의 선택 영역 |
 
-본체는 `crates/tasty-platform/src/screen_capture/region.ps1`의 WinForms 창이고, 갤러리는 `crates/tasty-gallery/src/catalog/components/capture_region.rs`에서 합성한 그림으로 상태를 재현한다. 두 경로는 `tasty_ui_widgets::CaptureInks`와 테마의 크기·색 토큰을 공유한다. 글꼴과 키캡을 그리는 수단은 플랫폼에 따라 다르다. 갤러리는 화면이나 클립보드를 읽지 않는다.
+본체는 `crates/tasty-platform/src/screen_capture/region.ps1`의 WinForms 창이고, 갤러리는 `crates/tasty-gallery/src/catalog/components/popups/capture_region.rs`에서 합성한 그림으로 상태를 재현한다. 두 경로는 `tasty_ui_widgets::CaptureInks`와 테마의 크기·색 토큰을 공유한다. 글꼴과 키캡을 그리는 수단은 플랫폼에 따라 다르다. 갤러리는 화면이나 클립보드를 읽지 않는다.
 
 ## 파일 피커 (Overlays)
 
@@ -1344,7 +1344,7 @@ C 프레임보더) 중 **A 배지**를 쓴다. 본체와 갤러리의 다른 예
 ↔ 갤러리 `catalog/components/transfer.rs`. bulk 파일 전송 + mirror 터미널 이미지 붙여넣기 업로드에 대한
 사용자 피드백 UI. 진행률 막대는 완료 비율을 표시하며, 비율을 알 수 없는 작업의 `Spinner`와 구분한다.
 
-| 디자인 jsx | 본체 함수 (`popup/transfer.rs`) | 갤러리 함수 (`components/transfer.rs`) |
+| 디자인 jsx | 본체 함수 (`popup/transfer.rs`) | 갤러리 함수 (`components/remote_views/transfer.rs`) |
 |---|---|---|
 | `TransferProgressFrame`(container) | `draw_transfer_progress` (PopupDef draw_fn) | `progress_card` |
 | 헤더(download glyph + "Receiving file" + mono pct) | `header_band` | `header_band` |
@@ -1378,7 +1378,7 @@ i18n 6키(`transfer.progress.{title,cancel}` · `transfer.error.{title,body_suff
 Section `#downloadrun` ↔ 본체 `src/adapters/ui/popup/kinds/download_run.rs`(PopupDef `download_run` / `download_run_large` /
 `download_run_progress`)와 `transfer.rs`의 실패 팝업 다운로드 변형 ↔ 갤러리 `catalog/components/download_run.rs`.
 
-| 디자인 jsx | 본체 함수 | 갤러리 함수 (`components/download_run.rs`) |
+| 디자인 jsx | 본체 함수 | 갤러리 함수 (`components/remote_views/download_run.rs`) |
 |---|---|---|
 | `DownloadRunFrame`(container) | `draw_download_run` | `dialog_card` |
 | 헤더(제목 font-size-max semibold · `FhRemoteMark` · space-sm · 경로 mono caption muted) | `draw_download_run` 머리 Frame, 경로 줄은 `remote_path_line`(공용 `tasty_ui_widgets::paint_fh_remote_mark` + 남은 폭에서 `elide_front_mono`) | `dialog_card` 머리, 같은 형상의 `remote_path_line`(같은 공용 위젯, 표본 호스트 `host`) |
@@ -1633,7 +1633,7 @@ Mocha·Latte는 고정 테마(`mocha_fallback`·`latte_theme`)로 위아래에 �
 ### 폴더 선택 모드
 
 `gallery/parts/overlay-frames.jsx`의 `FilePickerFrame mode="folder"`는 기존 open/save의 `folderSel`과 별개다.
-갤러리 `filepicker-folder-mode`(`components/file_picker/folder.rs`)는 현재 폴더·선택 폴더·비활성 파일·
+갤러리 `filepicker-folder-mode`(`components/explorer/file_picker/folder.rs`)는 현재 폴더·선택 폴더·비활성 파일·
 빈 폴더·읽기 오류·로딩·Latte와 en/ko/ja의 긴 경로를 표시한다. 기본640×480, 설정 견본480×360,
 최소폭320(일본어 견본 높이420)을 유지한다. `FolderPickerFooter`(`folder_picker` 모듈, crate 루트 재수출)를 실제 view와 공유한다.
 
@@ -1653,7 +1653,7 @@ tasty-page `vendor/ui_kits/terminal/overlays/setup_wizard.jsx`의 WizardPanel과
 
 | 디자인 표본 | 갤러리 표본 |
 |---|---|
-| `settings-hub-themes-list` (닫힘, 불러오는 중, 결과 없음, 테마 없음, 실패) | Overlays `settings-hub-themes-list` (`components/hub_themes.rs::draw`) |
+| `settings-hub-themes-list` (닫힘, 불러오는 중, 결과 없음, 테마 없음, 실패) | Overlays `settings-hub-themes-list` (`components/settings_pages/hub_themes.rs::draw`) |
 | `settings-hub-themes-row` (행의 모든 상태) | Overlays `settings-hub-themes-row` (`draw_rows`) |
 | `setup-wizard-hub-themes` | Chrome `setup-wizard-hub-themes` (`draw_setup`). 테마 카드는 공용 `setup_theme_card`다 |
 

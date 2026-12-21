@@ -344,7 +344,7 @@ fn option_row(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::catalog::components::painted::paint;
+    use crate::catalog::components::primitives::painted::paint;
 
     /// 닫힌 아이콘 드롭다운 트리거는 Select rest 토큰(select-bg 채움, select-border 테두리)으로 그린다.
     #[test]

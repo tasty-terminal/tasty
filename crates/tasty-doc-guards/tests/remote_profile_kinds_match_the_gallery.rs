@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use tasty_doc_guards::local_path::LocalPathExt as _;
 
 const APP_FILE: &str = "crates/tasty-remote-profiles/src/profile.rs";
-const GALLERY_FILE: &str = "crates/tasty-gallery/src/catalog/components/remote.rs";
+const GALLERY_FILE: &str = "crates/tasty-gallery/src/catalog/components/remote_views/remote.rs";
 const ATTACH_TAB_KIND: &str = "tasty-attach";
 
 /// `const <name>: &[&str] = &[..]` 정의 하나의 문자열 집합.

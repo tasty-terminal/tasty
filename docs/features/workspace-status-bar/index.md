@@ -91,7 +91,7 @@ view 는 본체 binary 가 아니라 공용 crate `tasty-ui-widgets` 에 있어 
 - view(공용 crate): `crates/tasty-ui-widgets/src/chrome/status_bar.rs` `draw_status_bar_view(ui, &Theme, width, &StatusBarData) -> StatusBarDrawResult`. 셀 프리미티브(text / branch / kbd / glyph-button)와 축소 판정(`ItemWidths`·`items_at`·`drop_level`)은 이 모듈 private 이고, 판정은 같은 파일의 단위 시험으로 확인한다 — 순서·"테마는 안 빠진다"·"없는 항목은 gap 도 안 든다". 히트박스까지 이어지는지는 계약 테스트 `crates/tasty-ui-widgets/tests/status_bar_view.rs` 가 본다.
 - wrapper(본체): `src/adapters/ui/chrome/status_bar.rs` `draw_status_bar`(Area 생성 + focus surface read → 데이터 추출 + i18n 라벨 주입, 액션 적용: 팔레트 intent / 테마 settings), `STATUS_BAR_AREA_ID`/`status_bar_layer_id`(z-order를 정하는 공통 기준), `status_bar_bottom_inset`(= `status_bar_height` 토큰).
 - 브랜치 캐시: `src/state/branch.rs`(`git_branch` 상위 탐색 + worktree `gitdir:` 추적, `refresh_status_bar_branch`/`status_bar_branch`). 갱신 연결은 `src/app/ticks/busy.rs` 의 1Hz `poll_busy_states`(focus surface 만, 변화 시 `mark_dirty`).
-- 갤러리 specimen: `crates/tasty-gallery/src/catalog/components/status_bar.rs`(Layouts → Status bar) — 위 view 를 그대로 호출한다. 축소 변종은 단계를 지정하지 않고 **폭만** 넘긴다(단계는 view 가 정한다).
+- 갤러리 specimen: `crates/tasty-gallery/src/catalog/components/chrome/status_bar.rs`(Layouts → Status bar) — 위 view 를 그대로 호출한다. 축소 변종은 단계를 지정하지 않고 **폭만** 넘긴다(단계는 view 가 정한다).
 
 ## 화면
 

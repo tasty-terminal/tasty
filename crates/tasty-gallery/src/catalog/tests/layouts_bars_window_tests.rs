@@ -1,7 +1,7 @@
 //! 메인 창 표본: 네 변의 사각형은 `solve`가 정하고, 상·하 바는 `band-height`, 하단바는 상태바 아래다.
 
 use super::*;
-use crate::catalog::components::painted::paint;
+use crate::catalog::components::primitives::painted::paint;
 
 const ZOOMS: [f32; 3] = [0.85, 1.0, 1.2];
 

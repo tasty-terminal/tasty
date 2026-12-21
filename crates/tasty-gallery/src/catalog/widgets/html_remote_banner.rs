@@ -14,8 +14,8 @@ use tasty_ui_widgets::{
 use super::html_script_banner::{
     app_backdrop, caption, framed, mocha, page_stand_in, tab_strip, themed_card,
 };
-use crate::catalog::components::html_address::page_placeholder;
-use crate::catalog::components::html_address::remote::size_card;
+use crate::catalog::components::viewers::html_address::page_placeholder;
+use crate::catalog::components::viewers::html_address::remote::size_card;
 use crate::catalog::icons;
 use crate::catalog::spec::{self, StageVariant, TokenChip};
 use crate::i18n::t;
@@ -876,7 +876,7 @@ pub fn draw_queue(ui: &mut egui::Ui, theme: &Theme) {
 #[cfg(test)]
 mod queue_tests {
     use super::*;
-    use crate::catalog::components::painted::{mocha_latte, paint};
+    use crate::catalog::components::primitives::painted::{mocha_latte, paint};
 
     #[test]
     fn one_title_at_a_time_for_a_mirror_with_three_notices() {

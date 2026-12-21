@@ -118,7 +118,7 @@ fn the_toast_page_describes_its_cases_in_the_prose_family() {
     for _ in 0..2 {
         let out = ctx.run(egui::RawInput::default(), |ctx| {
             egui::CentralPanel::default().show(ctx, |ui| {
-                crate::catalog::components::toast::draw(ui, &theme);
+                crate::catalog::components::chrome::toast::draw(ui, &theme);
             });
         });
         shapes = out.shapes;

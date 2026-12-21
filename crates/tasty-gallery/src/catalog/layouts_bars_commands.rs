@@ -11,8 +11,8 @@ use tasty_egui_theme::overlay_edge::BoxEdge;
 use tasty_settings::KeybindingSettings;
 use tasty_type_appearance::theme::Theme;
 
-use crate::catalog::components::command_palette::{PaletteRow, palette_card_rows};
-use crate::catalog::components::settings_control_metrics::keybindings_general_crop;
+use crate::catalog::components::popups::command_palette::{PaletteRow, palette_card_rows};
+use crate::catalog::components::settings_pages::settings_control_metrics::keybindings_general_crop;
 use crate::catalog::icons;
 use crate::catalog::layouts_bars_band::view;
 use crate::catalog::layouts_bars_band::{self as band, Column};

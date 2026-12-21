@@ -5,7 +5,9 @@
 #![allow(clippy::let_underscore_must_use)]
 
 use tasty_gallery::catalog::chrome_loading;
-use tasty_gallery::catalog::components::{prim_drilldown, prim_listctrl, workflow};
+use tasty_gallery::catalog::components::{
+    primitives::prim_drilldown, primitives::prim_listctrl, viewers::workflow,
+};
 use tasty_ui_widgets::{Button, ButtonVariant, ControlSize, DrillDown, DrillDownView};
 
 fn run_frames(mut body: impl FnMut(&mut egui::Ui)) {
@@ -60,7 +62,7 @@ fn collect_id_clash_text(shape: &egui::epaint::Shape, out: &mut Vec<String>) {
 
 #[test]
 fn modifier_hint_specimen_은_id_충돌_없이_렌더된다() {
-    use tasty_gallery::catalog::components::modifier_hint;
+    use tasty_gallery::catalog::components::chrome::modifier_hint;
     let theme = tasty_themes::mocha_fallback();
     assert_no_id_clash("modifier_hint::draw", |ui| modifier_hint::draw(ui, &theme));
 }
@@ -91,7 +93,7 @@ fn listctrl_specimen_은_헤드리스로_렌더된다() {
 
 #[test]
 fn text_caret_specimen_은_헤드리스로_렌더된다() {
-    use tasty_gallery::catalog::components::prim_text_caret;
+    use tasty_gallery::catalog::components::primitives::prim_text_caret;
     let theme = tasty_themes::mocha_fallback();
     assert_no_id_clash("text-caret", |ui| prim_text_caret::draw(ui, &theme));
 }
@@ -222,7 +224,8 @@ fn workflow_레이아웃은_task_상태에_영향받지_않는다() {
 #[test]
 fn 신규_오버레이_specimen_은_헤드리스로_렌더된다() {
     use tasty_gallery::catalog::components::{
-        drop_overlay, info_modal, notification_panel, quit_modal, script_confirm,
+        chrome::drop_overlay, chrome::notification_panel, popups::info_modal, popups::quit_modal,
+        popups::script_confirm,
     };
     let theme = tasty_themes::mocha_fallback();
     run_frames(|ui| {
@@ -236,7 +239,9 @@ fn 신규_오버레이_specimen_은_헤드리스로_렌더된다() {
 
 #[test]
 fn 신규_크롬_specimen_은_헤드리스로_렌더된다() {
-    use tasty_gallery::catalog::components::{empty_surface, plugins_window, titlebar};
+    use tasty_gallery::catalog::components::{
+        chrome::empty_surface, chrome::titlebar, popups::plugins_window,
+    };
     let theme = tasty_themes::mocha_fallback();
     run_frames(|ui| {
         titlebar::draw(ui, &theme);
@@ -248,7 +253,7 @@ fn 신규_크롬_specimen_은_헤드리스로_렌더된다() {
 #[test]
 fn layout_shell_specimen_은_헤드리스로_렌더된다() {
     // 여러 프레임을 실행해 thread_local 상태 재사용 과정의 중복 대여도 확인한다.
-    use tasty_gallery::catalog::components::prim_layout_shell;
+    use tasty_gallery::catalog::components::primitives::prim_layout_shell;
     let theme = tasty_themes::mocha_fallback();
     run_frames(|ui| prim_layout_shell::draw(ui, &theme));
 }
@@ -258,7 +263,9 @@ type SpecFn = fn(&mut egui::Ui, &tasty_type_appearance::theme::Theme);
 
 #[test]
 fn 시안에서_옮긴_결정_specimen_은_id_충돌_없이_렌더된다() {
-    use tasty_gallery::catalog::components::{file_picker, remote, workflow};
+    use tasty_gallery::catalog::components::{
+        explorer::file_picker, remote_views::remote, viewers::workflow,
+    };
     use tasty_gallery::catalog::{
         components_settled, foundations_settled, layouts_settled, overlays_settled, plugins_settled,
     };
@@ -286,12 +293,12 @@ fn 시안에서_옮긴_결정_specimen_은_id_충돌_없이_렌더된다() {
         ("doc-background", plugins_settled::draw_doc_background),
         (
             "quote-find",
-            tasty_gallery::catalog::components::markdown_viewer::quote_find::spec().draw,
+            tasty_gallery::catalog::components::viewers::markdown_viewer::quote_find::spec().draw,
         ),
         ("address-states", plugins_settled::draw_address_states),
         (
             "md-large-file",
-            tasty_gallery::catalog::components::md_large_file::draw,
+            tasty_gallery::catalog::components::viewers::md_large_file::draw,
         ),
     ];
     for (label, draw) in specs {
@@ -303,7 +310,7 @@ fn 시안에서_옮긴_결정_specimen_은_id_충돌_없이_렌더된다() {
 fn folder_picker_specimens_have_no_duplicate_ids() {
     let theme = tasty_themes::mocha_fallback();
     assert_no_id_clash("filepicker-folder-mode", |ui| {
-        tasty_gallery::catalog::components::file_picker::draw_folder_mode(ui, &theme)
+        tasty_gallery::catalog::components::explorer::file_picker::draw_folder_mode(ui, &theme)
     });
 }
 

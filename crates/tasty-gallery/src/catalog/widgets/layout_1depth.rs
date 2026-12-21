@@ -1,5 +1,5 @@
 //! 목록과 상세 내용으로 나뉜 일반적인 레이아웃 예제.
-//! 실제 Plugins 창은 components/plugins_window.rs에서 별도 치수와 필터 배치로 보여준다.
+//! 실제 Plugins 창은 components/popups/plugins_window.rs에서 별도 치수와 필터 배치로 보여준다.
 
 use tasty_type_appearance::theme::Theme;
 

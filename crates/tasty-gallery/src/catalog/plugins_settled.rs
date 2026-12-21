@@ -5,8 +5,11 @@ use tasty_type_appearance::theme::Theme;
 use tasty_type_geometry::length::LogicalPx;
 use tasty_ui_widgets::surface_bed;
 
-use crate::catalog::components::markdown_viewer::document;
-use crate::catalog::components::{html_chrome, html_display_backend, md_address, md_large_file};
+use crate::catalog::components::viewers::markdown_viewer::document;
+use crate::catalog::components::{
+    viewers::html_chrome, viewers::html_display_backend, viewers::md_address,
+    viewers::md_large_file,
+};
 use crate::catalog::spec::{StageVariant, TokenChip, cluster, dont, meta, note, stage};
 
 /// 시안 바탕 견본의 치수: 폭 200, 안쪽 여백 12, 표와 코드 사이 8, 표 줄 12, 코드 칸 16, 라벨 간격 6.

@@ -2,7 +2,7 @@
 //! 나머지는 None 슬롯 하나, 문구 표는 네 언어의 번역 파일 값이다.
 
 use super::*;
-use crate::catalog::components::painted::paint;
+use crate::catalog::components::primitives::painted::paint;
 
 /// 팔레트 이름은 영어 라벨에서 끝 콜론을 뺀 것이다(본체 팔레트 시험과 같은 값).
 #[test]
@@ -60,7 +60,7 @@ fn the_palette_stage_draws_the_four_commands() {
 /// 함께 보이고, 두 명령은 None 슬롯 하나씩이다. 라벨 열은 화면의 모든 행으로 잰 폭이고 칸 높이는 320이다.
 #[test]
 fn the_keybindings_view_is_the_general_screen_cut_to_its_top() {
-    use crate::catalog::components::settings_control_metrics::{
+    use crate::catalog::components::settings_pages::settings_control_metrics::{
         CROP_FIELDS, general_row_data, keybindings_general_crop,
     };
     let th = crate::host_shell::latte_theme();

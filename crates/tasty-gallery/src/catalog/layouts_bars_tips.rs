@@ -15,8 +15,8 @@ use tasty_ui_widgets::{
     notification_summary, paint_running_count,
 };
 
-use crate::catalog::components::notification_panel;
-use crate::catalog::components::sidebar::{self, WsRowSpec};
+use crate::catalog::components::chrome::notification_panel;
+use crate::catalog::components::chrome::sidebar::{self, WsRowSpec};
 use crate::catalog::layouts_bars::{WindowRects, window};
 use crate::catalog::layouts_bars_band::{self as band, frame_stroke};
 use crate::catalog::popup_frame::{self, TitleButtons};

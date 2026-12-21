@@ -16,8 +16,8 @@ use tasty_ui_widgets::{
     BarReopenEdge, Button, ButtonVariant, ControlSize, bar_reopen_button, bar_reopen_rect,
 };
 
-use crate::catalog::components::sidebar::with_zoom;
-use crate::catalog::components::{bar_reopen, titlebar};
+use crate::catalog::components::chrome::sidebar::with_zoom;
+use crate::catalog::components::{chrome::bar_reopen, chrome::titlebar};
 use crate::catalog::layouts_bars::ui_zoom_for;
 use crate::catalog::layouts_bars_band::{
     self as band, Band, COUNTS, Column, NONE_UNREAD, Slot, caption, view,

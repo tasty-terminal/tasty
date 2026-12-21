@@ -229,7 +229,7 @@ pub fn draw_followups(ui: &mut egui::Ui, theme: &Theme) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::catalog::components::painted::paint;
+    use crate::catalog::components::primitives::painted::paint;
 
     /// 토스트 코드 예시 틀은 토스트 카드와 같은 toast-bg 채움과 toast-border 테두리다.
     #[test]

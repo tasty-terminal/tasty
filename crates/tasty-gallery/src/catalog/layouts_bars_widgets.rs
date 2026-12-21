@@ -4,7 +4,7 @@
 //!
 //! 가로 바는 `tasty_sidebar::draw_bar_view`, 세로 사이드바는 `tasty_sidebar::SidebarFullProps::draw_with`가 그린다
 //! (`layouts_bars_band.rs`). 드롭다운 메뉴 자리는 본체와 같은 `tasty_sidebar::place_dropdown`이 정하고, 메뉴는
-//! Tools 메뉴 표본(`components/tools_menu.rs`)이 그린다.
+//! Tools 메뉴 표본(`components/chrome/tools_menu.rs`)이 그린다.
 
 use tasty_bay_layout::BaySide;
 use tasty_egui_theme::overlay_edge::BoxEdge;
@@ -16,7 +16,7 @@ use tasty_type_appearance::theme::Theme;
 use tasty_type_geometry::length::LogicalPx;
 use tasty_ui_widgets::NotificationSummary;
 
-use crate::catalog::components::tools_menu;
+use crate::catalog::components::chrome::tools_menu;
 use crate::catalog::layouts_bars_band::{
     self as band, Band, COUNTS, Column, NONE_UNREAD, Slot, view,
 };
@@ -581,7 +581,7 @@ fn dropdown_directions(ui: &mut egui::Ui, th: &Theme) {
 
 /// 여섯 액자는 같은 구분선 규칙을 서로 다른 순서로 보여 준다.
 fn sidebar_widget_splits(ui: &mut egui::Ui, th: &Theme) {
-    use crate::catalog::components::sidebar::{self, SidebarSample};
+    use crate::catalog::components::chrome::sidebar::{self, SidebarSample};
     use tasty_sidebar::SidebarWidgetSpec as Spec;
     let items = [band::collapse(BaySide::Left)];
     let collapse = Spec {
@@ -820,7 +820,7 @@ mod tests;
 #[cfg(test)]
 #[test]
 fn six_sidebar_samples_split_only_between_the_specified_neighbours() {
-    use crate::catalog::components::painted::{mocha_latte, paint};
+    use crate::catalog::components::primitives::painted::{mocha_latte, paint};
     for (_, th) in mocha_latte() {
         let painted = paint(|ui| sidebar_widget_splits(ui, &th));
         let width = th.sidebar_width_narrow().value();

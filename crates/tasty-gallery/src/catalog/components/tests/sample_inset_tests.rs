@@ -1,6 +1,6 @@
 //! 포트·원격 표본에서 이 갤러리가 본체와 같은 역할 토큰으로 옮긴 치수를 그린 도형에서 잰다.
 
-use super::painted::{Painted, paint};
+use super::primitives::painted::{Painted, paint};
 use tasty_type_appearance::theme::Theme;
 
 /// 공용 Spinner 가 트랙 원에 곱하는 저대비 alpha(tasty-ui-widgets spinner.rs 의 TRACK_ALPHA, 정본
@@ -37,7 +37,7 @@ fn assert_inset(what: &str, left: f32, inner_left: f32, pad: f32) {
 #[test]
 fn the_ports_sample_rows_start_ports_pad_x_inside_the_window() {
     let th = theme();
-    let painted = paint(|ui| super::port_scanner::draw(ui, &th));
+    let painted = paint(|ui| super::popups::port_scanner::draw(ui, &th));
     let frame = window_frame(&th, &painted);
     let inner_left = frame.left() + th.border_width.value();
     let pad = th.ports_pad_x().value();
@@ -86,7 +86,7 @@ fn the_ports_sample_rows_start_ports_pad_x_inside_the_window() {
 #[test]
 fn the_remote_sample_detect_spinner_is_remote_detect_spinner_size() {
     let th = theme();
-    let painted = paint(|ui| super::remote::draw(ui, &th));
+    let painted = paint(|ui| super::remote_views::remote::draw(ui, &th));
     let track = th
         .spinner_indicator()
         .to_egui()
@@ -112,7 +112,7 @@ fn the_remote_sample_detect_spinner_is_remote_detect_spinner_size() {
 #[test]
 fn the_ports_sample_header_pads_its_row_by_space_md() {
     let th = theme();
-    let painted = paint(|ui| super::port_scanner::draw(ui, &th));
+    let painted = paint(|ui| super::popups::port_scanner::draw(ui, &th));
     let frame = window_frame(&th, &painted);
     let inner_top = frame.top() + th.border_width.value();
     let label = painted
@@ -170,7 +170,7 @@ fn the_ports_sample_header_pads_its_row_by_space_md() {
 #[test]
 fn narrow_ports_headers_keep_the_frame_width() {
     let th = theme();
-    let p = paint(|ui| super::port_scanner::draw(ui, &th));
+    let p = paint(|ui| super::popups::port_scanner::draw(ui, &th));
     for width in [390., 480.] {
         assert!(p.shapes.iter().any(|s|matches!(s,egui::Shape::Rect(r) if r.fill==th.bg_panel().to_egui() && (r.rect.width()-width).abs()<0.5 && r.stroke.color==th.border_strong().to_egui())),"{width}");
     }

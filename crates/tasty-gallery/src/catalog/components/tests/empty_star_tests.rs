@@ -1,6 +1,6 @@
 //! 포트·탐색기 표본의 빈 즐겨찾기 별이 본체처럼 투명도 배수 없이 glyph_dim 으로 칠해지는지 그린 도형에서 잰다.
 
-use super::painted::{Painted, paint};
+use super::primitives::painted::{Painted, paint};
 use tasty_type_appearance::theme::Theme;
 
 fn mocha() -> Theme {
@@ -31,7 +31,7 @@ fn the_ports_sample_empty_favorites_star_is_glyph_dim() {
         ("mocha", mocha()),
         ("latte", crate::host_shell::latte_theme()),
     ] {
-        let painted = paint(|ui| super::port_scanner::draw(ui, &th));
+        let painted = paint(|ui| super::popups::port_scanner::draw(ui, &th));
         let tint = star_before(
             &painted,
             &th,
@@ -52,7 +52,7 @@ fn the_explorer_sample_empty_favorites_star_is_glyph_dim() {
         ("mocha", mocha()),
         ("latte", crate::host_shell::latte_theme()),
     ] {
-        let painted = paint(|ui| super::explorer_sidebar::draw_favorites(ui, &th));
+        let painted = paint(|ui| super::explorer::explorer_sidebar::draw_favorites(ui, &th));
         let tint = star_before(
             &painted,
             &th,
@@ -71,7 +71,7 @@ fn the_explorer_sample_empty_favorites_star_is_glyph_dim() {
 #[test]
 fn the_explorer_sample_hint_names_the_menu_label_from_lang() {
     let th = mocha();
-    let painted = paint(|ui| super::explorer_sidebar::draw_favorites(ui, &th));
+    let painted = paint(|ui| super::explorer::explorer_sidebar::draw_favorites(ui, &th));
     let label = crate::i18n::t_lang("en", "explorer.context_menu.add_to_favorites");
     let menu = painted
         .texts

@@ -1,7 +1,7 @@
 //! Bars and widgets 표본: 사이드바 폭이 단계 px인지, 오른쪽 구분선의 자리·색, 좁은 단계에서도 수·배지가 크기를 지키는지.
 
 use super::*;
-use crate::catalog::components::painted::{Painted, paint};
+use crate::catalog::components::primitives::painted::{Painted, paint};
 
 /// 표본 창 하나를 그려 그 사각형과 그린 도형을 돌려준다.
 fn painted_window(side: BaySide, step: &str, scale: &str) -> (WindowRects, Painted) {

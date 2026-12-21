@@ -1,7 +1,7 @@
 //! Components › One keycap 표본을 그린 도형에서 잰다. 정본은 정착안 팔레트 패널 하나만 그린다.
 
 use super::draw_one_keycap;
-use crate::catalog::components::painted::{Painted, paint};
+use crate::catalog::components::primitives::painted::{Painted, paint};
 use tasty_type_appearance::theme::Theme;
 
 fn theme() -> Theme {

@@ -2,8 +2,8 @@
 //! 아래. 사각형은 그리는 패스 안에서 읽는다(요약 사각형은 그 패스의 `BarDrawResult`다).
 
 use super::*;
-use crate::catalog::components::painted::paint;
-use crate::catalog::components::sidebar::with_zoom;
+use crate::catalog::components::chrome::sidebar::with_zoom;
+use crate::catalog::components::primitives::painted::paint;
 
 /// 팝업(높이 400 × 배율)이 480 창 안에서 자리를 지키는 배율. 1.2에서는 팝업이 창과 같은 높이라 창 안에 두기가
 /// 팝업을 창 위 끝으로 옮긴다.

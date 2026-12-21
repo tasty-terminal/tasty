@@ -819,13 +819,13 @@ bulk 파일 전송과 mirror 터미널 이미지 붙여넣기 업로드에 대�
 - IPC: `src/adapters/ipc/handler/remote/attach.rs`(`attach.*`). 원격 브라우징/attach IPC는 `src/app/requests_in/ipc/app_methods/remote.rs`와 `src/app/attach/auto_attach.rs`를 거친다. `src/app/attach/attach_client.rs`는 원 engine/attempt에 연결된 결과를 Remote projection에 설치한다. IPC 경로는 사용자 선택을 옮기지 않는다.
 - GUI picker: `src/adapters/ui/popup/kinds/remote_attach.rs`가 `BrowserRequest`를 보내고 `src/app/remote/remote_browser.rs`가 원 browse owner를 확인해 연결한다. Connect는 원 engine/View의 mirror 설치 target에 사용자 활성화 의도를 고정한다.
   새 원격 workspace 생성도 같은 browser 요청/결과 경계를 사용한다.
-  갤러리 specimen 진입점·치수 상수: `crates/tasty-gallery/src/catalog/components/remote_attach.rs`(loaded / 새 행 5상태 / 우측 pane 상태).
+  갤러리 specimen 진입점·치수 상수: `crates/tasty-gallery/src/catalog/components/remote_views/remote_attach.rs`(loaded / 새 행 5상태 / 우측 pane 상태).
   자식 `remote_attach/new_row.rs`는 새 행 5상태, `panes.rs`는 좌우 pane 조립, `rows.rs`는 프로필·workspace 행과 공용 dot 슬롯을 담당한다.
 - mirror 비영속: 로컬 journal 모델과 Remote projection을 분리하며, 호환 export는 `src/runtime/journaling/journal_payload/legacy_export.rs`에서 로컬 모델만 읽는다.
 - mirror 이미지 붙여넣기 → 원격 업로드: `src/view/main/pointer/clipboard.rs`(이미지 분기에서 `Workspace.mirror` 판정 → 원 target을 담은 `EngineAction::ImageUpload`를 보내고 App이 해당 `RemoteState.pending_image_uploads`에 PNG 요청을 보관, 비-mirror 는 기존 로컬 PNG 경로 유지), `src/app/attach/image_upload.rs`(`poll_image_uploads`: 큐 drain → 백그라운드 `upload_file_over_bulk` → 결과 채널 → `dispatch_paste`(원격 경로 삽입) 또는 전송 실패 팝업 승격). 업로드 API 는 `src/app/attach/attach_client/bulk.rs::upload_file_over_bulk`(bulk 클라 송신, 동기 블로킹).
 - 전송 진행/실패 팝업: 호스트 팝업 `src/adapters/ui/popup/kinds/transfer.rs`(`TRANSFER_PROGRESS_POPUP_ID`/`TRANSFER_ERROR_POPUP_ID`, `TransferProgress`/`TransferRow`/`TransferError` + draw/sizer), PopupDef 등록 `defs.rs`(둘 다 headless scrim; progress `close_on_outside_click=false`), scrim/bg 매칭 `popup.rs`·`popup/draw.rs`, 진행 행은 surface 범위 인스턴스 데이터(`PopupPayload::TransferProgress`), 실패 큐는 범위별 인스턴스 데이터(`PopupPayload::TransferError`), 실패 닫기 훅 `PopupDef.on_close`(`transfer.rs`의 `on_close_transfer_error`).
   진행률 전달: `upload_file_over_bulk` 의 `on_progress(sent,total)` 콜백(bulk 송신 경로 침범 최소) → 이미지 업로드 워커가 `transfer_progress` 채널 + `AppEvent::TransferProgressTick`(`event.rs`/`event_handler.rs`) → `image_upload.rs`(`begin/drain/finish_transfer_progress_row`, `push_transfer_error`, `format_rate`; 실패 분류는 `BULK_REJECT_PREFIX` 접두로 거부 vs 전송에러).
-  갤러리 specimen `crates/tasty-gallery/src/catalog/components/transfer.rs`(progress/error 2종).
+  갤러리 specimen `crates/tasty-gallery/src/catalog/components/remote_views/transfer.rs`(progress/error 2종).
   i18n `[transfer.progress]`/`[transfer.error]`.
 - 브라우징 코어(CLI/IPC 공유)는 `crates/tasty-remote/src/browse.rs`의 `browse`와 `list_on`이다.
 - mesh mirror(egui-mesh surface): 프로토콜/분류/서버 구독·forward/클라이언트 렌더·입력 전체 상세는 [dev-guide/egui-mesh-channel "attach mesh mirror 소비 경로"](../../dev-guide/egui-mesh-channel.md#attach-mesh-mirror-소비-경로).
@@ -854,7 +854,7 @@ bulk 파일 전송과 mirror 터미널 이미지 붙여넣기 업로드에 대�
 
 - **mirror 활성** — 이름·subtitle 사이 Tag `info` REMOTE. 원격 출력이 오면 즉시 갱신(3초 tick 은 backstop). status dot 은 별개로 실행상태(running/idle)만 표시.
 - **점유 중(서버측)** — 그 surface 는 readonly. force-detach 되면 일반 surface 로 복귀.
-- **강제 끊기 확인 팝업** — 사이드바 워크스페이스 행 우클릭의 강제 끊기가 여는 380px destructive confirm(헤더 close 글리프 danger + 대상 이름이 든 본문 + 취소/강제 끊기(danger)). headless · window scope · 중앙 정렬이라 대상 워크스페이스가 비활성이어도 보인다. 갤러리 specimen 은 점유 테두리와 같은 카드에 있다(`crates/tasty-gallery/src/catalog/components/occupancy_borders.rs`).
+- **강제 끊기 확인 팝업** — 사이드바 워크스페이스 행 우클릭의 강제 끊기가 여는 380px destructive confirm(헤더 close 글리프 danger + 대상 이름이 든 본문 + 취소/강제 끊기(danger)). headless · window scope · 중앙 정렬이라 대상 워크스페이스가 비활성이어도 보인다. 갤러리 specimen 은 점유 테두리와 같은 카드에 있다(`crates/tasty-gallery/src/catalog/components/chrome/occupancy_borders.rs`).
 - **세션 끊김** — 자동 재연결(지수 백오프) 동안의 표시도 mirror 워크스페이스 상태로 흡수. 상태바 원격 항목은 원격 색을 빼고 재연결 상태어를 붙인다([원격 위치 표시](#원격-위치-표시)).
 
 ### 시각 소스

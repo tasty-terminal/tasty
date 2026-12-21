@@ -15,7 +15,7 @@ use tasty_sidebar::{
 use tasty_type_appearance::theme::Theme;
 use tasty_type_geometry::length::LogicalPx;
 
-use crate::catalog::components::notification_panel;
+use crate::catalog::components::chrome::notification_panel;
 use crate::catalog::layouts_bars_band::{
     self as band, Band, COUNTS, Column, NONE_UNREAD, Slot, view,
 };

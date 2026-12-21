@@ -287,7 +287,7 @@ fn lang_table(code: &str) -> std::collections::HashMap<String, String> {
 /// 그린 글자로 본다. 영어로는 같은 값을 가진 다른 키(예: explorer.nav.back)와 갈리지 않으므로 언어마다 그린다.
 #[test]
 fn callout_buttons_read_the_app_tutorial_keys_and_the_raised_ghost_ink() {
-    use crate::catalog::components::painted::{mocha_latte, paint};
+    use crate::catalog::components::primitives::painted::{mocha_latte, paint};
     for code in ["en", "ko", "ja", "zh-Hans"] {
         let table = lang_table(code);
         let tr = |key: &'static str| -> &str {
@@ -337,7 +337,7 @@ fn callout_buttons_read_the_app_tutorial_keys_and_the_raised_ghost_ink() {
 /// 있는지 본다.
 #[test]
 fn callout_specimen_stacks_the_body_above_the_button_row() {
-    use crate::catalog::components::painted::{mocha_latte, paint};
+    use crate::catalog::components::primitives::painted::{mocha_latte, paint};
     use crate::i18n::t;
     let buttons = [
         t("tutorial.btn_skip"),
@@ -417,7 +417,7 @@ const TRANSLUCENT_ACCENT_ALPHA: u8 = 128;
 
 /// Mocha·Latte 와 accent 만 반투명인 Mocha.
 fn marker_themes() -> Vec<(&'static str, tasty_type_appearance::theme::Theme)> {
-    use crate::catalog::components::painted::mocha_latte;
+    use crate::catalog::components::primitives::painted::mocha_latte;
     let mut colors = tasty_themes::mocha_fallback_colors();
     colors.blue = colors.blue.with_alpha(TRANSLUCENT_ACCENT_ALPHA);
     let translucent = tasty_type_appearance::theme::Theme::with_colors_and_zoom(colors, false, 1.0);
@@ -442,7 +442,7 @@ fn stroked_rects(shapes: &[egui::Shape]) -> Vec<&egui::epaint::RectShape> {
 /// 합성의 근사, `paint_marker`). 발광은 "glow + spotlight" 예제 하나에만 있다.
 #[test]
 fn marker_glow_layers_paint_the_design_glow_tokens() {
-    use crate::catalog::components::painted::paint;
+    use crate::catalog::components::primitives::painted::paint;
     for (name, th) in marker_themes() {
         let painted = paint(|ui| super::draw_marker(ui, &th));
         let strokes = stroked_rects(&painted.shapes);
@@ -483,7 +483,7 @@ fn marker_glow_layers_paint_the_design_glow_tokens() {
 /// 선택한 주제 행(surface-active 채움)의 테두리가 정본 토큰 색인지 그린 도형으로 본다.
 #[test]
 fn selected_topic_row_border_paints_the_design_token() {
-    use crate::catalog::components::painted::paint;
+    use crate::catalog::components::primitives::painted::paint;
     for (name, th) in marker_themes() {
         let active = th.surface_active().to_egui();
         let selected = paint(|ui| super::topic_popup(ui, &th, false));
@@ -504,7 +504,7 @@ fn selected_topic_row_border_paints_the_design_token() {
 /// 글자·스와치 색이 같은지 그린 결과로 본다.
 #[test]
 fn marker_token_chips_name_the_ring_and_both_glow_tokens() {
-    use crate::catalog::components::painted::paint;
+    use crate::catalog::components::primitives::painted::paint;
     for (name, th) in marker_themes() {
         let bed = th.surface_raised().to_egui();
         let painted = paint(|ui| super::draw_marker(ui, &th));

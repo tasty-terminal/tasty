@@ -54,7 +54,7 @@ egui는 위젯 사이에 `item_spacing`을 추가하므로 명시한 간격과 �
 | 대상(mono caption) | 15.4(caption 11 × 1.4), old-attach는 WarnBadge 16 | 18.375(`selectable_text`의 텍스트 편집 상자 여백) |
 | tasty/port 캡션 | 15.4 | 18(`kit::caption`을 둔 가로 줄의 최소 높이 `interact_size.y`) |
 
-공용 `remote_list_row`는 호출자가 그린 내용의 높이를 따른다. 셋째 줄은 본체가 `selectable_label`(`src/adapters/ui/popup/kinds/remote_tool.rs`), 갤러리가 `kit::caption`(`crates/tasty-gallery/src/catalog/components/remote.rs`)으로 그려 서로 다르다. 본체 행 높이는 재지 않았다.
+공용 `remote_list_row`는 호출자가 그린 내용의 높이를 따른다. 셋째 줄은 본체가 `selectable_label`(`src/adapters/ui/popup/kinds/remote_tool.rs`), 갤러리가 `kit::caption`(`crates/tasty-gallery/src/catalog/components/remote_views/remote.rs`)으로 그려 서로 다르다. 본체 행 높이는 재지 않았다.
 
 520×460 기본 프레임의 목록 높이는 332다. 프레임 안쪽 높이 458(460 − 테두리 1×2)에서 머리 48, 탭 36, add-bar 42를 뺀 값이다. 네 행 합은 333.5라 목록을 1.5 넘고, 갤러리 Attach 표본에 세로 스크롤바가 생긴다. 캡처에서 정수 픽셀로 찍힌 구분선 간격 84·83은 행 83.375가 반올림된 값이라 이 산식과 맞는다. 정본도 목록이 프레임보다 길면 스크롤한다.
 
@@ -338,7 +338,7 @@ State 셀은 `status_dot`(점 `status_dot_size` 8 + `space-xs` 4 + caption 11px 
 - **처방**: RTL 레이아웃은 그대로 쓰되 **그 안에 들어가는 키캡을 하나로 제한한다.** 키캡이
   하나면 시퀀스가 없으므로 역전될 것이 없다. 여러 키캡의 조합(chord)은 RTL 밖에서 그린다.
 - **근거**: 우측 Kbd 를 그리는 두 자리가 모두 이 형태다 —
-  `crates/tasty-gallery/src/catalog/components/modifier_hint.rs`(`hint_row`, 행 키캡은
+  `crates/tasty-gallery/src/catalog/components/chrome/modifier_hint.rs`(`hint_row`, 행 키캡은
   `sec.chord` 접두를 뗀 leaf 한 개) 와 `src/adapters/ui/overlays/modifier_hint_overlay.rs`(`draw_row`,
   `binding_leaf` 가 modifier 를 벗긴 leaf 한 개). 조합 전체를 보여주는 자리는 RTL 밖의
   `chord_head` 이고, 그래서 `kbd_parts` 가 부모 RTL 을 상속해도 뒤집힐 시퀀스가 없다.
@@ -393,7 +393,7 @@ State 셀은 `status_dot`(점 `status_dot_size` 8 + `space-xs` 4 + caption 11px 
 - **처방**: 그리기를 좌표 기반 함수 `paint_num_keycap`(`chip.rs`)으로 뽑아 두고, inline 위젯
   `num_keycap` 은 자리를 할당해 그것을 부른다. 갤러리 `keycap_at` 과 본체 `paint_keycap` 이 같은
   함수를 부르므로 그리기를 공유한다. 색·치수는 `switch-overlay-*` component 토큰에서 온다.
-- **구현**: `crates/tasty-gallery/src/catalog/components/switch_overlay.rs`와 본체의 `paint_keycap`이 같은 공용 함수를 사용한다.
+- **구현**: `crates/tasty-gallery/src/catalog/components/chrome/switch_overlay.rs`와 본체의 `paint_keycap`이 같은 공용 함수를 사용한다.
 
 ---
 
@@ -560,7 +560,7 @@ State 셀은 `status_dot`(점 `status_dot_size` 8 + `space-xs` 4 + caption 11px 
   인스턴스**(context 별 click-to-edit)로 노출한다(gallery-first).
 - **근거**: 디자인 `gallery/parts/explorer-kit.jsx` `PathField`. 소스
   `crates/tasty-ui-widgets/src/controls/path_field.rs`, specimen
-  `crates/tasty-gallery/src/catalog/components/prim_path_field.rs`. 소비 화면에서는 상태와 이동 처리를 별도로 연결한다.
+  `crates/tasty-gallery/src/catalog/components/primitives/prim_path_field.rs`. 소비 화면에서는 상태와 이동 처리를 별도로 연결한다.
 
 <a id="transfer-팝업--scrim_backdrop-스테이지가-카드보다-짧으면-클러스터가-겹친다-2026-07-23"></a>
 
@@ -568,7 +568,7 @@ State 셀은 `status_dot`(점 `status_dot_size` 8 + `space-xs` 4 + caption 11px 
 
 `scrim_backdrop`은 고정 영역을 확보하고 카드를 오버레이로 그린다. 가변 높이 카드가 영역보다 크면 부모의 배치 커서가 늘어나지 않아 다음 예제와 겹친다.
 
-갤러리 transfer 예제는 scrim 스테이지 없이 클러스터에 Frame을 직접 배치해 실제 높이만큼 공간을 확보한다. 본체의 scrim은 `draw.rs`가 담당한다. 파일 피커 예제도 같은 방식을 사용한다. 구현은 `crates/tasty-gallery/src/catalog/components/transfer.rs`다.
+갤러리 transfer 예제는 scrim 스테이지 없이 클러스터에 Frame을 직접 배치해 실제 높이만큼 공간을 확보한다. 본체의 scrim은 `draw.rs`가 담당한다. 파일 피커 예제도 같은 방식을 사용한다. 구현은 `crates/tasty-gallery/src/catalog/components/remote_views/transfer.rs`다.
 
 <a id="tab_bar--attention-kind-도입으로-옛-값-보존-divergence-가-해소됨-2026-08-10"></a>
 

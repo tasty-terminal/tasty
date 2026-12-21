@@ -11,7 +11,9 @@ use tasty_type_appearance::theme::Theme;
 use tasty_type_geometry::length::LogicalPx;
 use tasty_ui_widgets::{Button, ButtonVariant, ControlSize};
 
-use crate::catalog::components::{notification_panel, sidebar, sidebar_running_count};
+use crate::catalog::components::{
+    chrome::notification_panel, chrome::sidebar, chrome::sidebar_running_count,
+};
 use crate::catalog::layouts_bars_tips::{self as tips, Align, TipText};
 use crate::catalog::popup_frame::{self, TitleButtons};
 use crate::catalog::spec::{self, StageVariant, TokenChip};

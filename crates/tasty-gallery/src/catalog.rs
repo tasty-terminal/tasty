@@ -333,11 +333,11 @@ pub fn pages() -> Vec<Page> {
                     "buttons",
                     "Buttons",
                     specs!{
-                        "button", "Button", components::prim_button::draw =>
+                        "button", "Button", components::primitives::prim_button::draw =>
                             "Primary action and its variants — primary, secondary, ghost, danger, agent";
-                        "button-disabled", "Disabled — ink, never opacity", components::prim_button::draw_disabled =>
+                        "button-disabled", "Disabled — ink, never opacity", components::primitives::prim_button::draw_disabled =>
                             "Every variant draws the same neutral box with the disabled ink; accent fills drop out";
-                        "icon-button", "IconButton", components::prim_icon_button::draw =>
+                        "icon-button", "IconButton", components::primitives::prim_icon_button::draw =>
                             Some("Square icon-only control for toolbars and row affordances");
                     },
                 ),
@@ -345,13 +345,13 @@ pub fn pages() -> Vec<Page> {
                     "chips",
                     "Badge · Tag · Kbd",
                     specs!{
-                        "badge", "Badge", components::prim_chips::draw_badge =>
+                        "badge", "Badge", components::primitives::prim_chips::draw_badge =>
                             Some("Count or short status pill");
-                        "tag", "Tag", components::prim_chips::draw_tag =>
+                        "tag", "Tag", components::primitives::prim_chips::draw_tag =>
                             Some("Outlined label for surface kind or state");
-                        "kbd", "Kbd", components::prim_chips::draw_kbd =>
+                        "kbd", "Kbd", components::primitives::prim_chips::draw_kbd =>
                             Some("Keyboard shortcut keycaps");
-                        "selected-row", "Selected row", components::selected_row::draw =>
+                        "selected-row", "Selected row", components::primitives::selected_row::draw =>
                             Some("Meaning glyphs, chips, match run and Kbd + on surface-active, Mocha and Latte");
                         "kbd-one-keycap", "One keycap, no palette variant", components_settled::draw_one_keycap =>
                             "Both command palette rows use the shared Kbd keycap. The palette needs no larger cap, so there is only one size to maintain. A 16px cap centers on the text in a 28px row with 6px above and below.";
@@ -363,23 +363,23 @@ pub fn pages() -> Vec<Page> {
                     "forms",
                     "Form controls",
                     specs!{
-                        "input", "Input", components::prim_input::draw =>
+                        "input", "Input", components::primitives::prim_input::draw =>
                             Some("Single-line text field — icon, addon, mono, invalid, block");
-                        "codearea", "CodeArea", components::prim_code_area::draw =>
+                        "codearea", "CodeArea", components::primitives::prim_code_area::draw =>
                             "Multi-line mono field with a line-number gutter — error line, empty, disabled";
-                        "forms", "Select · Checkbox · Switch", components::prim_forms::draw =>
+                        "forms", "Select · Checkbox · Switch", components::primitives::prim_forms::draw =>
                             "Select = native dropdown styled like Input · Checkbox = standalone boolean (the MultiSelect option row) · Switch = boolean that applies immediately";
-                        "multiselect", "MultiSelect — many values in one control", components::prim_multiselect::draw =>
+                        "multiselect", "MultiSelect — many values in one control", components::primitives::prim_multiselect::draw =>
                             "Select sibling for more than one value — closed it is a Select, open a Checkbox menu that stays open; 3-branch plain-text summary";
-                        "searchable-select", "SearchableSelect — Select with a search field in its open list", components::prim_searchable_select::draw =>
+                        "searchable-select", "SearchableSelect — Select with a search field in its open list", components::primitives::prim_searchable_select::draw =>
                             "Select variant for one value out of a long list — closed it is a Select, open a menu popover with a search field, pinned rows, filtered MenuItem rows and no-match / loading status rows";
-                        "autocomplete", "AutoComplete", components::prim_autocomplete::draw =>
+                        "autocomplete", "AutoComplete", components::primitives::prim_autocomplete::draw =>
                             "Free-text trigger + candidate dropdown (typeahead) — substring filter, match highlight, max-height scroll";
-                        "path-field", "PathField", components::prim_path_field::draw =>
+                        "path-field", "PathField", components::primitives::prim_path_field::draw =>
                             "Shared address-bar path field — AutoComplete trigger + Go button, edit/navigate/revert";
-                        "text-caret", "Text caret — steady", components::prim_text_caret::draw =>
+                        "text-caret", "Text caret — steady", components::primitives::prim_text_caret::draw =>
                             "The caret in every UI text field is steady: drawn while the field and the window are focused, never blinking — matches the terminal cursor and keeps an idle focused field from waking the frame loop";
-                        "key-recorder-one-key-any-key", "KeyRecorder — one key, any key", components::key_recorder::draw =>
+                        "key-recorder-one-key-any-key", "KeyRecorder — one key, any key", components::primitives::key_recorder::draw =>
                             "Records one key as a value a setting sends, where the key itself is the point: the key a Sub event sends to a display window. It takes what the shortcut slots refuse: a key with no modifier (q, Enter, Tab, F5), a key with modifiers (ctrl+c) and Escape itself. A modifier pressed alone is not a key, so the slot keeps waiting. Because every key is a value, clearing and cancelling are not keys: the button after the slot clears a set key, and while recording the same place cancels. Leaving the slot also cancels, and the old value stays. It is the Keybindings record slot widened, not a second look: same size, edge, fill and mono keycap, and a set key is drawn in the window's keycap form for its OS.";
                     },
                 ),
@@ -387,13 +387,13 @@ pub fn pages() -> Vec<Page> {
                     "plugin-settings",
                     "Plugin settings page",
                     specs!{
-                        "plugin-settings", "Plugin-contributed settings rows", components::plugin_settings::draw =>
+                        "plugin-settings", "Plugin-contributed settings rows", components::settings_pages::plugin_settings::draw =>
                             Some("label · control rows — toggle / select / number");
-                        "settings-number", "Numbers in settings — one shape", components::settings_number::draw =>
+                        "settings-number", "Numbers in settings — one shape", components::settings_pages::settings_number::draw =>
                             "mono Input + static suffix, clamp on commit — default / out of range / disabled";
-                        "plugin-settings-rules-rows", "Plugin settings rules — a row that breaks a rule", components::plugin_settings_rules::draw_rows =>
+                        "plugin-settings-rules-rows", "Plugin settings rules — a row that breaks a rule", components::settings_pages::plugin_settings_rules::draw_rows =>
                             Some("the plugin's sentence under each require item that breaks a rule");
-                        "plugin-settings-rules-save", "Plugin settings rules — Save with a mismatch, and the way to it", components::plugin_settings_rules::draw_save =>
+                        "plugin-settings-rules-save", "Plugin settings rules — Save with a mismatch, and the way to it", components::settings_pages::plugin_settings_rules::draw_save =>
                             Some("marks on L1 · L2, footer count and Show left of Cancel");
                     },
                 ),
@@ -405,19 +405,19 @@ pub fn pages() -> Vec<Page> {
                             "tab",
                             "Tab",
                             Some("A surface tab and its status — active, idle, notification"),
-                            components::prim_tab::draw,
+                            components::primitives::prim_tab::draw,
                         ),
                         spec(
                             "tree-row",
                             "TreeRow",
                             Some("Disclosure row in the sidebar tree"),
-                            components::prim_nav::draw_tree_row,
+                            components::primitives::prim_nav::draw_tree_row,
                         ),
                         spec(
                             "menu-item",
                             "MenuItem",
                             Some("Row in a context or command menu"),
-                            components::prim_nav::draw_menu_item,
+                            components::primitives::prim_nav::draw_menu_item,
                         ),
                         spec(
                             "menu-item-selected",
@@ -426,7 +426,7 @@ pub fn pages() -> Vec<Page> {
                                  dropdowns, egui ComboBox): text-primary ink and a trailing accent \
                                  check, no fill. Fills keep their two jobs — pointer hover and \
                                  keyboard-active — so a selected row under the pointer shows both.",
-                            components::prim_nav::draw_menu_item_selected,
+                            components::primitives::prim_nav::draw_menu_item_selected,
                         ),
                         spec(
                             "drilldown",
@@ -440,7 +440,7 @@ pub fn pages() -> Vec<Page> {
                                  Preset (preset list → diff preview), replacing the old cramped \
                                  120px-list + right-preview split. Select a preset below, then \
                                  press ←.",
-                            components::prim_drilldown::draw,
+                            components::primitives::prim_drilldown::draw,
                         ),
                     ],
                 ),
@@ -448,17 +448,17 @@ pub fn pages() -> Vec<Page> {
                     "feedback",
                     "StatusDot · Status resolution · Spinner · Toast · Toast stack · Toast view · HelpHint",
                     specs!{
-                        "status-dot", "StatusDot", components::prim_status_dot::draw =>
+                        "status-dot", "StatusDot", components::primitives::prim_status_dot::draw =>
                             Some("One dot for a surface's live state");
-                        "status-resolution", "Status resolution", components::prim_status_resolution::draw =>
+                        "status-resolution", "Status resolution", components::primitives::prim_status_resolution::draw =>
                             Some("How owner and activity collapse to a single dot");
                         "dot-family", "The dot family — 8 generic, 6 in dense chrome, and the attached ring", components_settled::draw_dot_family =>
                             Some("status-dot-size 8 · status-dot-size-compact 6 · ring 2 / 2");
-                        "attach-loading", "Attach loading overlay and response wait", components::attach_loading::draw =>
+                        "attach-loading", "Attach loading overlay and response wait", components::remote_views::attach_loading::draw =>
                             Some("Paint-only slots; compact response count and oldest elapsed time");
-                        "attach-prelayout", "Attach pre-layout — normal tabs and both split axes", components::attach_loading::draw_prelayout =>
+                        "attach-prelayout", "Attach pre-layout — normal tabs and both split axes", components::remote_views::attach_loading::draw_prelayout =>
                             Some("Next frame layout; spinner on/off leaves geometry unchanged");
-                        "spinner", "Spinner", components::prim_spinner::draw =>
+                        "spinner", "Spinner", components::primitives::prim_spinner::draw =>
                             Some("Indeterminate progress — sizes and reduced-motion fallback");
                         "toast", "Toast", widgets::toast::draw =>
                             Some("Transient notification card");
@@ -466,11 +466,11 @@ pub fn pages() -> Vec<Page> {
                             Some("Native Wayland clipboard: what is off, why, and the fix · warning");
                         "toast-stack", "Toast stack", widgets::toast::draw_stack =>
                             Some("Bottom-right stack, newest at the bottom, oldest dropped past 5");
-                        "toast-view", "Toast view", components::toast::draw =>
+                        "toast-view", "Toast view", components::chrome::toast::draw =>
                             Some("draw_toast_scopes — scope stack, body wrap, alpha fade");
-                        "toast-over-page", "Toast over a page", components::webview_opaque::draw_page_toasts =>
+                        "toast-over-page", "Toast over a page", components::viewers::webview_opaque::draw_page_toasts =>
                             Some("Keyboard focus, per-card cutouts and fallback");
-                        "help-hint", "HelpHint · Tooltip", components::prim_help_hint::draw =>
+                        "help-hint", "HelpHint · Tooltip", components::primitives::prim_help_hint::draw =>
                             Some("Inline (?) glyph + hover tooltip bubble");
                     },
                 ),
@@ -478,11 +478,11 @@ pub fn pages() -> Vec<Page> {
                     "centerstate",
                     "CenterState — empty · loading · error",
                     specs!{
-                        "center-state", "One centred block for every empty list", components::prim_center_state::draw =>
+                        "center-state", "One centred block for every empty list", components::primitives::prim_center_state::draw =>
                             "loading · empty · error × file picker / Settings Scripts — glyph 24, sub slot always reserved";
-                        "center-state-action", "Error glyph and the action slot", components::prim_center_state::draw_action_slot =>
+                        "center-state-action", "Error glyph and the action slot", components::primitives::prim_center_state::draw_action_slot =>
                             "alertTriangle is part-owned · the action hangs 12 below the sub slot, outside the centring";
-                        "center-state-unsized", "Unsized host + action — symmetric natural height", components::prim_center_state::draw_unsized =>
+                        "center-state-unsized", "Unsized host + action — symmetric natural height", components::primitives::prim_center_state::draw_unsized =>
                             "no host height · with an action the part reserves 48 above and below, the action ends 12 above the edge";
                     },
                 ),
@@ -507,13 +507,13 @@ pub fn pages() -> Vec<Page> {
                     "data",
                     "Table · ListCtrl",
                     specs!{
-                        "table", "Table", components::prim_table::draw =>
+                        "table", "Table", components::primitives::prim_table::draw =>
                             Some("Sticky-header data grid — the shared Table widget");
-                        "listctrl", "ListCtrl", components::prim_listctrl::draw =>
+                        "listctrl", "ListCtrl", components::primitives::prim_listctrl::draw =>
                             "Row-selectable navigation list — pick one to drill into (pair with DrillDown)";
-                        "listctrl-disabled-trailing", "Disabled row with a trailing marker — the ink rule", components::prim_listctrl::draw_disabled_trailing =>
+                        "listctrl-disabled-trailing", "Disabled row with a trailing marker — the ink rule", components::primitives::prim_listctrl::draw_disabled_trailing =>
                             "Ink, never opacity — the chevron goes, the trailing Tag / Badge stays in its disabled variant";
-                        "keyboard-active", "Keyboard-active row", components::prim_listctrl::draw_keyboard_active =>
+                        "keyboard-active", "Keyboard-active row", components::primitives::prim_listctrl::draw_keyboard_active =>
                             "Selected fill and inks without the bar. A disabled row has no chevron";
                     },
                 ),
@@ -522,33 +522,33 @@ pub fn pages() -> Vec<Page> {
                     "Segmented control",
                     "Segmented",
                     Some("Mutually-exclusive toggle — explorer's grid/list/detail switch"),
-                    components::segmented::draw,
+                    components::primitives::segmented::draw,
                 ),
                 single(
                     "explorer-cells",
                     "Explorer view cells",
                     "Explorer view cells",
                     Some("grid cell (new) · list row (tree_row) · detail (Table + sort header)"),
-                    components::explorer_view_cells::draw,
+                    components::explorer::explorer_view_cells::draw,
                 ),
                 single(
                     "explorer-toolbar",
                     "Explorer toolbar",
                     "Address bar + view-mode toggle",
                     "surface-raised address box (clipped crumbs) + grid/list/detail icon toggle",
-                    components::explorer_toolbar::draw,
+                    components::explorer::explorer_toolbar::draw,
                 ),
-                components::explorer_ops::create_section(),
-                components::explorer_ops::search_section(),
+                components::explorer::explorer_ops::create_section(),
+                components::explorer::explorer_ops::search_section(),
                 section(
                     "explorer-sidebar",
                     "Explorer sidebar",
                     specs!{
-                        "explorer-sidebar-favorites", "Sidebar Favorites — populated vs. empty state", components::explorer_sidebar::draw_favorites =>
+                        "explorer-sidebar-favorites", "Sidebar Favorites — populated vs. empty state", components::explorer::explorer_sidebar::draw_favorites =>
                             Some("caption always shown · faint star + caption + hint when empty");
-                        "explorer-sidebar", "Sidebar layout — Favorites PINNED to the bottom (2-region split)", components::explorer_sidebar::draw =>
+                        "explorer-sidebar", "Sidebar layout — Favorites PINNED to the bottom (2-region split)", components::explorer::explorer_sidebar::draw =>
                             "Files scrolls on top · Favorites pinned at a computed height · fixed 1px boundary";
-                        "explorer-sidebar-short-cell", "Short cell — Favorites drops below 240, the cell stops at 180", components::explorer_sidebar::draw_short_cell =>
+                        "explorer-sidebar-short-cell", "Short cell — Favorites drops below 240, the cell stops at 180", components::explorer::explorer_sidebar::draw_short_cell =>
                             "Files only below a 240 body · split drag floor 180 (explorer-min-height) · compact state row below 120";
                     },
                 ),
@@ -556,13 +556,13 @@ pub fn pages() -> Vec<Page> {
                     "explorer-file-info",
                     "Explorer properties and preview",
                     specs!{
-                        "explorer-properties", "Properties — popup for one item · folder · several · remote", components::explorer_file_info::draw_properties =>
+                        "explorer-properties", "Properties — popup for one item · folder · several · remote", components::explorer::explorer_file_info::draw_properties =>
                             "360 popup scoped to the cell · keeps its item · 96 caption labels";
-                        "explorer-properties-actions", "Properties actions — time format · Open · permissions", components::explorer_props_actions::draw =>
+                        "explorer-properties-actions", "Properties actions — time format · Open · permissions", components::explorer::explorer_props_actions::draw =>
                             "time fields per format · Open footer as Enter · permission editor under the row";
-                        "explorer-preview", "Preview panel — text · image · other · loading · too large · unreadable", components::explorer_file_info::draw_preview =>
+                        "explorer-preview", "Preview panel — text · image · other · loading · too large · unreadable", components::explorer::explorer_file_info::draw_preview =>
                             Some("toggle · right side 288 (splitter 200 … 460) · 40 header");
-                        "explorer-thumbnails", "Grid thumbnails — 40 slot for every cell", components::explorer_file_info::draw_thumbnails =>
+                        "explorer-thumbnails", "Grid thumbnails — 40 slot for every cell", components::explorer::explorer_file_info::draw_thumbnails =>
                             Some("Grid only · local only · glyph in accent-info while loading");
                     },
                 ),
@@ -571,7 +571,7 @@ pub fn pages() -> Vec<Page> {
                     "Layout shell widgets",
                     "two-depth panel · overflow tab bar · content frame",
                     Some("tasty-ui-widgets 공용 함수를 직접 호출한다 (복제 아님 — demo=main)"),
-                    components::prim_layout_shell::draw,
+                    components::primitives::prim_layout_shell::draw,
                 ),
             ],
         },
@@ -663,8 +663,8 @@ pub fn pages() -> Vec<Page> {
             sections: vec![
                 single("plugin-setup-popup", "Integration setup", "Codex — optional shell integration after package approval", None, plugin_setup::draw),
                 single("html-notices-one-at-a-time","HTML notice queue","One floating card above a fixed page",None,widgets::html_remote_banner::draw_queue),
-                single("preset-kind-icons","Preset kind icons","Built-in, plugin and missing surface kinds",None,components::preset_editor::draw_kinds),
-                single("notification-sources","Notification sources","Surface, workspace, plugin, host and no source",None,components::notification_panel::draw_sources),
+                single("preset-kind-icons","Preset kind icons","Built-in, plugin and missing surface kinds",None,components::popups::preset_editor::draw_kinds),
+                single("notification-sources","Notification sources","Surface, workspace, plugin, host and no source",None,components::chrome::notification_panel::draw_sources),
                 section(
                     "plugin-recovery",
                     "Plugin installation approval",
@@ -672,10 +672,10 @@ pub fn pages() -> Vec<Page> {
                         "plugin-recovery-actions",
                         "Review and reinstall",
                         None,
-                        components::plugins_window::draw_recovery,
+                        components::popups::plugins_window::draw_recovery,
                     )],
                 ),
-                components::capture_region::section(),
+                components::popups::capture_region::section(),
                 section(
                     "scrim",
                     "Scrim & frame",
@@ -690,16 +690,16 @@ pub fn pages() -> Vec<Page> {
                             "min size · scope rect is the cap · only the front popup responds";
                     },
                 ),
-                components::webview_opaque::section(),
+                components::viewers::webview_opaque::section(),
                 section(
                     "scrim-scope",
                     "Scrim scope — window vs surface",
                     specs!{
-                        "scrim-scope", "The scrim covers the popup's scope, not always the window", components::scrim_scope::draw_scope =>
+                        "scrim-scope", "The scrim covers the popup's scope, not always the window", components::primitives::scrim_scope::draw_scope =>
                             "Surface-bound popups dim only their own surface — border in, neighbours out";
-                        "scrim-scope-child", "Parent and child share one scrim", components::scrim_scope::draw_child =>
+                        "scrim-scope-child", "Parent and child share one scrim", components::primitives::scrim_scope::draw_child =>
                             "A child picker inherits the scope — the scrim is painted once, never stacked";
-                        "collapse-a-surface-popup-that-does-not-fit-leaves-a-show-button", "Collapse — a surface popup that does not fit leaves a show button", components::collapsed_popup::draw =>
+                        "collapse-a-surface-popup-that-does-not-fit-leaves-a-show-button", "Collapse — a surface popup that does not fit leaves a show button", components::popups::collapsed_popup::draw =>
                             "Not shrunk — the popup's own frame keeps one show button in its scope";
                     },
                 ),
@@ -707,9 +707,9 @@ pub fn pages() -> Vec<Page> {
                     "fullscreen-stage",
                     "Fullscreen stage — the window-wide surface",
                     specs!{
-                        "fullscreen-stage", "Shell: scrim, title, exit button", components::fullscreen_stage::draw =>
+                        "fullscreen-stage", "Shell: scrim, title, exit button", components::chrome::fullscreen_stage::draw =>
                             "Separate content in the popup's shape — the original popup stays open behind it";
-                        "fullscreen-stage-titlebar", "Entry point — the popup title bar button", components::fullscreen_stage::draw_titlebar =>
+                        "fullscreen-stage-titlebar", "Entry point — the popup title bar button", components::chrome::fullscreen_stage::draw_titlebar =>
                             "Only a popup that declares a stage gets it · 24px fit button left of the X";
                     },
                 ),
@@ -868,24 +868,24 @@ pub fn pages() -> Vec<Page> {
                     "Command palette",
                     "Top-anchored, fuzzy, keyboard-first",
                     Some("540px · surface-raised · spawns under the title bar"),
-                    components::command_palette::draw,
+                    components::popups::command_palette::draw,
                 ),
-                single("screenshot-queue",crate::i18n::t("screenshot_queue.title"),"Reorder and restore screenshots",Some("Independent strips for the queue and history"),components::capture_queue::draw),
-                single("screenshot-selector",crate::i18n::t("screenshot_queue.capture_title"),"Choose regions",Some("Floating controls on the desktop preview"),components::capture_queue::selector),
+                single("screenshot-queue",crate::i18n::t("screenshot_queue.title"),"Reorder and restore screenshots",Some("Independent strips for the queue and history"),components::popups::capture_queue::draw),
+                single("screenshot-selector",crate::i18n::t("screenshot_queue.capture_title"),"Choose regions",Some("Floating controls on the desktop preview"),components::popups::capture_queue::selector),
                 single(
                     "tools",
                     "Tools menu",
                     "Tools menu — anchored, no scrim",
                     "content-width popover (160–240) · built-in tools, then plugin tools · no icons",
-                    components::tools_menu::draw,
+                    components::chrome::tools_menu::draw,
                 ),
                 section(
                     "ports",
                     "Listening ports",
                     specs!{
-                        "ports", "Live listeners, copy address", components::port_scanner::draw =>
+                        "ports", "Live listeners, copy address", components::popups::port_scanner::draw =>
                             Some("660×520 · 7-column table · sticky header");
-                        "ports-process-column", "Process column — a minimum, not a fixed width (on Table)", components::port_scanner::draw_process_column =>
+                        "ports-process-column", "Process column — a minimum, not a fixed width (on Table)", components::popups::port_scanner::draw_process_column =>
                             "Drawn on the shared Table with the popup's own columns · Process has a 200 floor and takes all the spare width · Address is fixed at its 140 floor · fixed columns never shrink · below the column budget the body scrolls sideways · no column hides · Process text ellipsises, the PID Tag stays";
                     },
                 ),
@@ -893,21 +893,21 @@ pub fn pages() -> Vec<Page> {
                     "remote",
                     "Remote connections",
                     specs!{
-                        "remote", "Profiles & passkeys", components::remote::draw =>
+                        "remote", "Profiles & passkeys", components::remote_views::remote::draw =>
                             Some("520×460 · three tabs · SSH targets, identity at the boundary");
-                        "remote-filter", "Protocol filter — button & dropdown", components::remote::draw_filter =>
+                        "remote-filter", "Protocol filter — button & dropdown", components::remote_views::remote::draw_filter =>
                             Some("add-bar funnel · checkbox list · apply-on-confirm");
-                        "remote-passkeys", "Passkeys tab — rows, reveal, unknown kind", components::remote::draw_passkeys =>
+                        "remote-passkeys", "Passkeys tab — rows, reveal, unknown kind", components::remote_views::remote::draw_passkeys =>
                             "right tab · hidden / revealed (active + eyeOff) / long revealed path / unknown kind · Mocha · Latte";
-                        "remote-attach", "Attach tab — tasty-attach targets", components::remote::draw_attach =>
+                        "remote-attach", "Attach tab — tasty-attach targets", components::remote_views::remote::draw_attach =>
                             Some("middle tab · ref/inline targets · remote tasty + port discovery");
-                        "remote-attach-form", "Attach form — reference vs. inline", components::remote::draw_attach_form =>
+                        "remote-attach-form", "Attach form — reference vs. inline", components::remote_views::remote::draw_attach_form =>
                             "Connection toggle · ssh_ref dropdown / inline fieldset · Remote tasty group";
-                        "remote-profile-form", "Profile form — SSH (the [112px · 1fr] row grid)", components::remote::draw_profile_form =>
+                        "remote-profile-form", "Profile form — SSH (the [112px · 1fr] row grid)", components::remote_views::remote::draw_profile_form =>
                             "add route inside the window · fixed 112 label column · pinned footer";
-                        "remote-generic-passkey-forms", "Generic & Passkey forms · badges", components::remote::draw_generic_passkey_forms =>
+                        "remote-generic-passkey-forms", "Generic & Passkey forms · badges", components::remote_views::remote::draw_generic_passkey_forms =>
                             Some("key-value fields · unknown-type hint caption · passkey path / inline");
-                        "remote-segment-rule", "Segmented active is an accent fill — tab strips keep the underline", components::remote::draw_segment_rule =>
+                        "remote-segment-rule", "Segmented active is an accent fill — tab strips keep the underline", components::remote_views::remote::draw_segment_rule =>
                             "tab strip = 2px accent underline (view) · segmented = accent-primary fill + text-on-accent (value) · surface-active stays row selection";
                     },
                 ),
@@ -919,32 +919,32 @@ pub fn pages() -> Vec<Page> {
                             "remote-workspace-attach",
                             "Two-pane picker — loaded",
                             "680×460 · attach profiles → remote workspace list · '+ New workspace' first · mirror on Connect",
-                            components::remote_attach::draw,
+                            components::remote_views::remote_attach::draw,
                         ),
                         spec(
                             "remote-workspace-attach-new-row",
                             "'+ New workspace' row — rest / hover / selected / creating / failed",
                             "first row of the loaded list · 34px · create on the remote and mirror that",
-                            components::remote_attach::draw_new_row,
+                            components::remote_views::remote_attach::draw_new_row,
                         ),
                         spec(
                             "remote-workspace-attach-states",
                             "Right-pane states — initial / connecting / error / empty",
                             "centered states off the left selection · empty stays on the list path",
-                            components::remote_attach::draw_states,
+                            components::remote_views::remote_attach::draw_states,
                         ),
-                        components::remote_connect_toast::spec(),
+                        components::remote_views::remote_connect_toast::spec(),
                         spec(
                             "remote-workspace-attach-empty-plans",
                             "Empty remote — plan A (center-state + CTA) vs plan B (list path)",
                             "§6-1 · plan B keeps the list path: caps header + one pre-selected new row + a muted line",
-                            components::remote_attach::draw_empty_plans,
+                            components::remote_views::remote_attach::draw_empty_plans,
                         ),
                         spec(
                             "remote-workspace-attach-decisions",
                             "Decisions — the eight open questions, resolved",
                             Some("What was chosen and why. This is the implementation spec."),
-                            components::remote_attach::draw_decisions,
+                            components::remote_views::remote_attach::draw_decisions,
                         ),
                     ],
                 ),
@@ -953,27 +953,27 @@ pub fn pages() -> Vec<Page> {
                     "transfer",
                     "Remote file transfer",
                     specs!{
-                        "transfer-progress", "Progress — determinate bar (system's first)", components::transfer::draw =>
+                        "transfer-progress", "Progress — determinate bar (system's first)", components::remote_views::transfer::draw =>
                             "400px · scrim-centered · recessed 4px track + accent fill, 0ms · row-repeat for multiple files";
-                        "transfer-failed", "Failed — rejected (Dismiss) vs. mid-transfer (Retry)", components::transfer::draw_error =>
+                        "transfer-failed", "Failed — rejected (Dismiss) vs. mid-transfer (Retry)", components::remote_views::transfer::draw_error =>
                             "danger glyph · mono reason well (command-well) · no danger-fill button";
-                        "download-run-dialog", "Download and run — asked when no handler here can open the remote file", components::download_run::draw =>
+                        "download-run-dialog", "Download and run — asked when no handler here can open the remote file", components::remote_views::download_run::draw =>
                             "400px · title + front-elided path · one-file line · old server disables the action";
-                        "download-run-large-file", "Download and run — over 1 MiB, asked once", components::download_run::draw_large =>
+                        "download-run-large-file", "Download and run — over 1 MiB, asked once", components::remote_views::download_run::draw_large =>
                             Some("attention glyph · name and rounded-up size · Esc = Cancel");
-                        "download-run-progress", "Download and run — progress with Stop download", components::download_run::draw_progress =>
+                        "download-run-progress", "Download and run — progress with Stop download", components::remote_views::download_run::draw_progress =>
                             Some("transfer progress shape · Esc and outside click do not close or stop");
-                        "download-run-failed", "Download and run — failed, one sentence per cause", components::download_run::draw_failed =>
+                        "download-run-failed", "Download and run — failed, one sentence per cause", components::remote_views::download_run::draw_failed =>
                             Some("UI face reason well · Dismiss only");
                     },
                 ),
-                components::remote_row_menu::close_remote_section(),
+                components::remote_views::remote_row_menu::close_remote_section(),
                 single(
                     "search",
                     "Search bar",
                     "Headless, sticky, top-right",
                     Some("360px body width · 28px Input + padding and border · no scrim"),
-                    components::search_bar::draw,
+                    components::chrome::search_bar::draw,
                 ),
                 section(
                     "workspace-categories",
@@ -983,14 +983,14 @@ pub fn pages() -> Vec<Page> {
                             "sidebar-context-menu",
                             "Sidebar context menu — target resolves under the cursor",
                             "background · category header · reserved · workspace row · 176px min",
-                            components::sidebar_context_menu::draw,
+                            components::chrome::sidebar_context_menu::draw,
                         ),
-                        components::remote_row_menu::menu_spec(),
+                        components::remote_views::remote_row_menu::menu_spec(),
                         spec(
                             "workspace-categories",
                             "Sidebar folders — dialogs",
                             "Create/rename (360px + inline validation) · delete confirm (380px danger)",
-                            components::category_dialogs::draw,
+                            components::popups::category_dialogs::draw,
                         ),
                     ],
                 ),
@@ -998,11 +998,11 @@ pub fn pages() -> Vec<Page> {
                     "switch",
                     "Switch-number overlay",
                     specs!{
-                        "switch-tab", "Tab switch — modifier held", components::switch_overlay::draw_tab =>
+                        "switch-tab", "Tab switch — modifier held", components::chrome::switch_overlay::draw_tab =>
                             Some(switch_captions()[0].as_str());
-                        "switch-ws", "Workspace switch — modifier held", components::switch_overlay::draw_workspace =>
+                        "switch-ws", "Workspace switch — modifier held", components::chrome::switch_overlay::draw_workspace =>
                             Some(switch_captions()[1].as_str());
-                        "switch-cat", "Category switch — modifier held", components::switch_overlay::draw_category =>
+                        "switch-cat", "Category switch — modifier held", components::chrome::switch_overlay::draw_category =>
                             Some(switch_captions()[2].as_str());
                     },
                 ),
@@ -1010,11 +1010,11 @@ pub fn pages() -> Vec<Page> {
                     "modhint",
                     "Modifier hints",
                     specs!{
-                        "modhint-hold", "Modifier hint panel — hold to reveal", components::modifier_hint::draw_hold =>
+                        "modhint-hold", "Modifier hint panel — hold to reveal", components::chrome::modifier_hint::draw_hold =>
                             "floating, focus-less · 500ms hold → fade in · bottom-left default · release dismisses instantly";
-                        "modhint-anatomy", "Anatomy & chord ordering", components::modifier_hint::draw_anatomy =>
+                        "modhint-anatomy", "Anatomy & chord ordering", components::chrome::modifier_hint::draw_anatomy =>
                             "chords containing the held modifier · size then Ctrl → Cmd/Alt → Option → Shift · keycap, role and plugin rows";
-                        "modhint", "Held-modifier shortcut panel", components::modifier_hint::draw =>
+                        "modhint", "Held-modifier shortcut panel", components::chrome::modifier_hint::draw =>
                             "220×400 · hold 500ms → fade in · focus-less, mouse-interactive · release vanishes";
                     },
                 ),
@@ -1023,17 +1023,17 @@ pub fn pages() -> Vec<Page> {
                     "Agent approval",
                     "Review the command before it runs",
                     Some("440px · the command and its grants, verbatim"),
-                    components::approval::draw,
+                    components::popups::approval::draw,
                 ),
                 section(
                     "convert",
                     "Convert surface",
                     specs!{
-                        "convert", "Convert popup — pick the kind to become", components::convert::draw =>
+                        "convert", "Convert popup — pick the kind to become", components::popups::convert::draw =>
                             "240 × ui_scale · shared title bar (× only) · one MenuItem per kind";
-                        "convert-shortcut", "Shortcut chip — each row's letter as a trailing keycap", components::convert::draw_shortcut =>
+                        "convert-shortcut", "Shortcut chip — each row's letter as a trailing keycap", components::popups::convert::draw_shortcut =>
                             "Kbd in the MenuItem slot · rest = hover = active · collision drops the chip · en · ko · ja";
-                        "convert-narrow", "Narrow popup, long title — width scales", components::convert::draw_narrow =>
+                        "convert-narrow", "Narrow popup, long title — width scales", components::popups::convert::draw_narrow =>
                             "ja · 1.2 before (literal 200) and after (240 × 1.2) · Mocha · Latte";
                     },
                 ),
@@ -1045,80 +1045,80 @@ pub fn pages() -> Vec<Page> {
                             "filehandler",
                             "Open with… — pick a handler",
                             Some("420px · built-in + plugin handlers, one list"),
-                            components::file_handler_picker::draw,
+                            components::explorer::file_handler_picker::draw,
                         ),
                         spec(
                             "filehandler-format",
                             "Detected format — one Tag in the header",
                             Some("accent Tag · “format unknown” when detection fails"),
-                            components::file_handler_picker::draw_format,
+                            components::explorer::file_handler_picker::draw_format,
                         ),
                         spec(
                             "filehandler-recent",
                             "Recent — a second group in the same list",
                             Some("Suggested → rule → Recent, one selection across both"),
-                            components::file_handler_picker::draw_recent,
+                            components::explorer::file_handler_picker::draw_recent,
                         ),
                         spec(
                             "filehandler-when",
                             "Relative time — six words and then a date",
                             Some("just now → {n}d ago → YYYY-MM-DD · column reserved"),
-                            components::file_handler_picker::draw_when,
+                            components::explorer::file_handler_picker::draw_when,
                         ),
                         spec(
                             "filehandler-path-cut",
                             "Header path — cut whole segments, measured not counted",
                             Some("390px line box · …/ prefix · 65 only as a fallback"),
-                            components::file_handler_picker::draw_path_cut,
+                            components::explorer::file_handler_picker::draw_path_cut,
                         ),
                         spec(
                             "file-handler-remote-path",
                             "Remote path — the host leads the path line",
                             "remote glyph + host (attach profile name) before the path · \
                              host capped at 160 · path front-elided in what the mark leaves",
-                            components::file_handler_picker::draw_remote_path,
+                            components::explorer::file_handler_picker::draw_remote_path,
                         ),
                         spec(
                             "filehandler-fallback",
                             "No suggestions — the whole catalog, one time only",
                             Some("All handlers in the attention tone + one-time strip"),
-                            components::file_handler_picker::draw_fallback,
+                            components::explorer::file_handler_picker::draw_fallback,
                         ),
                         spec(
                             "filehandler-empty",
                             "Empty — nothing to pick from",
                             Some("centered block · exit to Settings › Handlers"),
-                            components::file_handler_picker::draw_empty,
+                            components::explorer::file_handler_picker::draw_empty,
                         ),
                         spec(
                             "filehandler-long",
                             "Long list — cap the height, show the cut",
                             Some("264px scroll area + 20px fade, chrome never scrolls"),
-                            components::file_handler_picker::draw_long,
+                            components::explorer::file_handler_picker::draw_long,
                         ),
                         spec(
                             "filehandler-headless",
                             "One header, not two",
                             Some("headless frame · the rejected titlebar pairing"),
-                            components::file_handler_picker::draw_headless,
+                            components::explorer::file_handler_picker::draw_headless,
                         ),
                         spec(
                             "filehandler-footer",
                             "Footer — settled: Cancel / Open, nothing else",
                             Some("pure dispatcher — one-time open, nothing stored"),
-                            components::file_handler_picker::draw_footer,
+                            components::explorer::file_handler_picker::draw_footer,
                         ),
                         spec(
                             "filehandler-rows",
                             "Rows — the icon and the name are derived, not stored",
                             Some("kind → glyph · id segment → name · origin + full id"),
-                            components::file_handler_picker::draw_rows,
+                            components::explorer::file_handler_picker::draw_rows,
                         ),
                         spec(
                             "filehandler-default",
                             "Default Tag, and what the picker means now",
                             Some("ambiguous / explicit only · interaction contract"),
-                            components::file_handler_picker::draw_default_tag,
+                            components::explorer::file_handler_picker::draw_default_tag,
                         ),
                     ],
                 ),
@@ -1127,7 +1127,7 @@ pub fn pages() -> Vec<Page> {
                     "Apply preset",
                     "Apply a saved layout",
                     Some("440px · Workspace / Tab / Pane scope"),
-                    components::apply_preset::draw,
+                    components::popups::apply_preset::draw,
                 ),
                 section(
                     "preseteditor",
@@ -1144,19 +1144,19 @@ pub fn pages() -> Vec<Page> {
                                  sidebar idiom). Click a preset, switch its mini tabs, then hit \
                                  Edit — structure edits happen on the preview, a leaf's gear opens \
                                  its settings screen in this same column.",
-                            components::preset_view::draw,
+                            components::popups::preset_view::draw,
                         ),
                         spec(
                             "preseteditor",
                             "Demo-layout preview — view and edit",
                             "Workspace / Tab / Pane · pane card + tab strip + surface hairline",
-                            components::preset_editor::draw,
+                            components::popups::preset_editor::draw,
                         ),
                         spec(
                             "preseteditor-settings",
                             "Surface settings screen — parameters as a draft",
                             Some("header 44 · scrolling form · fixed 52 footer (Cancel · OK)"),
-                            components::preset_surface_settings::draw,
+                            components::popups::preset_surface_settings::draw,
                         ),
                     ],
                 ),
@@ -1164,9 +1164,9 @@ pub fn pages() -> Vec<Page> {
                     "markdown",
                     "Markdown open",
                     specs!{
-                        "markdown", "Edit or preview", components::markdown_open::draw =>
+                        "markdown", "Edit or preview", components::viewers::markdown_open::draw =>
                             Some("420px · two choice cards");
-                        "markdown-large-file", "Confirm large file", components::md_large_file::draw =>
+                        "markdown-large-file", "Confirm large file", components::viewers::md_large_file::draw =>
                             Some("360px · size tag + Cancel/Open");
                     },
                 ),
@@ -1175,28 +1175,28 @@ pub fn pages() -> Vec<Page> {
                     "Rename popup",
                     "One field, autofocused",
                     Some("360px · workspace / subtitle / tab / category — one shared view"),
-                    components::rename_popup::draw,
+                    components::popups::rename_popup::draw,
                 ),
                 single(
                     "explorer-context",
                     "Explorer context menu",
                     "Right-click — four targets",
                     Some("empty · file · folder · multi-select · nothing to paste · link target gone — menu_item reuse"),
-                    components::explorer_context_menu::draw,
+                    components::explorer::explorer_context_menu::draw,
                 ),
                 single(
                     "explorer-favorite",
                     "Add to favorites popup",
                     "Name a global favorite",
                     Some("360px · shared rename view · explorer metrics"),
-                    components::explorer_favorite_popup::draw,
+                    components::explorer::explorer_favorite_popup::draw,
                 ),
                 single(
                     "explorer-rename",
                     "Rename popup (explorer)",
                     "Rename a file or folder",
                     Some("360px · shared rename view · explorer metrics"),
-                    components::explorer_rename_popup::draw,
+                    components::explorer::explorer_rename_popup::draw,
                 ),
                 section(
                     "settings",
@@ -1206,221 +1206,221 @@ pub fn pages() -> Vec<Page> {
                             "settings",
                             "Settings — two-tier navigation",
                             "the largest dialog · L1 top tabs · L2 filterable sidebar · shown at 620×380",
-                            components::settings::draw,
+                            components::settings_pages::settings::draw,
                         ),
                         spec(
                             "settings-titlebar-linux",
                             "Settings window on Linux — title bar",
                             "the client-drawn row above the L1 band · close only · Mocha and Latte, active and inactive · close at rest, hover and press, keyboard focus",
-                            components::settings_titlebar_linux::draw,
+                            components::settings_pages::settings_titlebar_linux::draw,
                         ),
                         spec(
                             "settings-controls",
                             "Settings content — the control vocabulary",
                             "rows · switch · colour override · language select · gallery-only",
-                            components::settings::draw_controls,
+                            components::settings_pages::settings::draw_controls,
                         ),
                         spec(
                             "settings-hub-themes-list",
                             "Appearance › Theme — themes on Tasty Hub",
                             "closed until asked · search line keeps its place · loading, no match, no themes, not loaded",
-                            components::hub_themes::draw,
+                            components::settings_pages::hub_themes::draw,
                         ),
                         spec(
                             "settings-hub-themes-row",
                             "Themes on Tasty Hub — one theme, every state",
                             "Install · Update · Remove · one at a time · a failure adds one line under its row",
-                            components::hub_themes::draw_rows,
+                            components::settings_pages::hub_themes::draw_rows,
                         ),
                         spec(
                             "settings-appearance-colour-rows",
                             "Appearance › colour rows — the Default hex is read-only, not disabled",
                             "Default hex = Input readOnly (neutral box, text-secondary value, focusable, copyable) · override = normal Input",
-                            components::settings_appearance_colors::draw,
+                            components::settings_pages::settings_appearance_colors::draw,
                         ),
                         spec(
                             "settings-appearance-colors-header",
                             "Appearance › Colors header — Reset all",
                             "intro text + Reset all (ghost sm) · disabled with no override, count when overridden",
-                            components::settings_appearance_colors::draw_header,
+                            components::settings_pages::settings_appearance_colors::draw_header,
                         ),
                         spec(
                             "settings-appearance-terminal-rows",
                             "Appearance › Colors › Terminal-specific — 5 rows",
                             "search_match_active_fg right after search_match_active_bg · same plain swatch · Reset all includes it · 6 groups / 47 rows",
-                            components::settings_appearance_colors::draw_terminal_rows,
+                            components::settings_pages::settings_appearance_colors::draw_terminal_rows,
                         ),
                         spec(
                             "settings-appearance-font-override",
                             "Appearance › Font override — rows + preview below",
                             "label settings-label-width · control at its field width · trailing Use default · preview below the grid",
-                            components::settings_font_override::draw,
+                            components::settings_pages::settings_font_override::draw,
                         ),
-                        components::settings_font_rejected::file_spec(),
-                        components::settings_font_rejected::family_spec(),
-                        components::settings_font_rejected::toast_spec(),
+                        components::settings_pages::settings_font_rejected::file_spec(),
+                        components::settings_pages::settings_font_rejected::family_spec(),
+                        components::settings_pages::settings_font_rejected::toast_spec(),
                         spec(
                             "settings-appearance-general",
                             "Appearance › General — font rows, preview below",
                             "single column · settings row grid · preview below the rows at full content width · combo field-width-lg",
-                            components::settings_font_override::draw_general,
+                            components::settings_pages::settings_font_override::draw_general,
                         ),
                         spec(
                             "settings-file-extension-mapping",
                             "Handler › File Extension Mapping",
                             "Input + Add · per extension an ordered detector list · chevron IconButtons disabled, not hidden",
-                            components::settings_handler::draw_extension_mapping,
+                            components::settings_pages::settings_handler::draw_extension_mapping,
                         ),
                         spec(
                             "settings-file-detectors",
                             "Handler › File Detectors",
                             "two-line rows · origin Tag per source · user-only Remove · add card with patch / validation · Save-pending Undo",
-                            components::settings_file_handlers::draw_detectors,
+                            components::settings_pages::settings_file_handlers::draw_detectors,
                         ),
                         spec(
                             "settings-file-handlers",
                             "Handler › File Handlers",
                             "prio · <detector> → <action> · Open in for surfaces · add card with action kinds · Save-pending Undo",
-                            components::settings_file_handlers::draw_file_handlers,
+                            components::settings_pages::settings_file_handlers::draw_file_handlers,
                         ),
                         spec(
                             "settings-hook-handlers",
                             "Handler › Hook Handlers",
                             "registry rows — id · origin Tag · prio · Switch · shell cmd Input · add draft",
-                            components::settings_handler::draw_hook_handlers,
+                            components::settings_pages::settings_handler::draw_hook_handlers,
                         ),
                         spec(
                             "settings-hook-add-card-raised",
                             "Hook Handlers — add card on a raised ground",
                             "labels text-secondary-raised · Inputs and Cancel on the raised ground (Mocha + Latte)",
-                            components::settings_handler::draw_hook_add_card_raised,
+                            components::settings_pages::settings_handler::draw_hook_add_card_raised,
                         ),
                         spec(
                             "settings-hook-edited-default",
                             "Hook Handlers — edited default: mark + Revert",
                             "host / plugin row with a user patch · edited Tag · Revert → Undo + reverts on save (Mocha + Latte)",
-                            components::settings_hook_override::draw,
+                            components::settings_pages::settings_hook_override::draw,
                         ),
                         spec(
                             "settings-hook-seq-editor",
                             "Hook Handlers — IpcSequence text editor",
                             "inline CodeArea editor — normal · first error with gutter mark · empty note (Mocha + Latte)",
-                            components::settings_hook_seq::draw,
+                            components::settings_pages::settings_hook_seq::draw,
                         ),
                         spec(
                             "settings-general-row-grid",
                             "General › General — row grid, row captions, webhook row",
                             "label column = longest label clamped 150 … 240, gap 16 · wheel and language captions under their rows · webhook warning callout under its row",
-                            components::settings_general_grid::draw,
+                            components::settings_pages::settings_general_grid::draw,
                         ),
                         spec(
                             "settings-keybinding-rows",
                             "Keybindings — binding rows on the shared label column",
                             "label column = longest label clamped 150 … 240 · gap 16 · hint after the last word · long labels wrap",
-                            components::settings_keybinding_rows::draw,
+                            components::settings_pages::settings_keybinding_rows::draw,
                         ),
                         spec(
                             "settings-control-metrics",
                             "Settings · control metrics — shortcut rows · drag flip modifier",
                             "record button kb-record 140 × 24 · add 32 · rows kb-row-gap 8 · drag flip Select md after the General entries · font combo · open Select (Mocha + Latte)",
-                            components::settings_control_metrics::draw,
+                            components::settings_pages::settings_control_metrics::draw,
                         ),
                         spec(
                             "settings-macos-permissions",
                             "General › Permissions (macOS)",
                             "3-column table · glyph + word states · FDA row action · HelpHints · debug Tag · requesting spinner · stale grant caption (A–F, Mocha + Latte)",
-                            components::settings_macos_permissions::draw,
+                            components::settings_pages::settings_macos_permissions::draw,
                         ),
                         spec(
                             "settings-overlay-toast-duration",
                             "General › Overlay — toast duration",
                             "one row · mono Input 90 + static s · 1.0–10.0 step 0.5, clamp on commit",
-                            components::settings_number::draw_toast_duration,
+                            components::settings_pages::settings_number::draw_toast_duration,
                         ),
                         spec(
                             "settings-remote-transfer",
                             "General › Remote transfer",
                             "Save folder (mono Input + Browse…) · Maximum size (numeric + MiB) · settings-row grid",
-                            components::settings_remote_transfer::draw,
+                            components::settings_pages::settings_remote_transfer::draw,
                         ),
-                        components::settings_remote_attach::entry(),
+                        components::settings_pages::settings_remote_attach::entry(),
                         spec(
                             "settings-task-pipeline",
                             "Misc › Task pipeline",
                             "Note size limit · Attempt report limit (numeric + B) · settings-row grid · range line only when out of range",
-                            components::settings_task_pipeline::draw,
+                            components::settings_pages::settings_task_pipeline::draw,
                         ),
                         spec(
                             "settings-budget",
                             "Misc › Resource budget — no budget, nothing measured per session yet",
                             Some("안내 한 줄 · Machine budget(CPU · Memory) · Per-session amounts(Claude · Codex) · 칸 아래 읽기 전용 잰 값"),
-                            components::settings_budget::draw,
+                            components::settings_pages::settings_budget::draw,
                         ),
                         spec(
                             "settings-budget-values-and-measured",
                             "Resource budget — values per axis · this machine · measurement unavailable",
                             Some("축마다 따로 설정 · 설정한 칸 뒤에는 아무것도 없다 · 잴 수 없으면 그 사실을 적는다"),
-                            components::settings_budget::draw_values,
+                            components::settings_pages::settings_budget::draw_values,
                         ),
                         spec(
                             "settings-budget-bounds",
                             "Resource budget — over the maximum, a typo, a value that rounds to 0",
                             Some("상한 초과는 invalid 테두리와 범위 줄 · 읽을 수 없는 글자는 줄 없음 · 0 으로 내림되면 경고 한 줄"),
-                            components::settings_budget::draw_bounds,
+                            components::settings_pages::settings_budget::draw_bounds,
                         ),
                         spec(
                             "settings-budget-another-instance",
                             "Resource budget — another Tasty on this machine runs with a budget",
                             Some("안내 아래 경고 상자 · 칸은 그대로 고칠 수 있다"),
-                            components::settings_budget::draw_other_instance,
+                            components::settings_pages::settings_budget::draw_other_instance,
                         ),
                         spec(
                             "settings-budget-sessions",
                             "Resource budget — per-session amounts: set, empty, measured average, none yet",
                             Some("세션 종류마다 CPU · Memory · 빈 칸은 0 으로 계산 · 잰 평균은 칸을 채우지 않는다"),
-                            components::settings_budget::draw_sessions,
+                            components::settings_pages::settings_budget::draw_sessions,
                         ),
                         spec(
                             "settings-budget-narrow",
                             "Resource budget — narrow page",
                             Some("행마다 쌓임 규칙을 따로 따른다 · 줄은 칸 아래에서 줄을 바꾼다"),
-                            components::settings_budget::draw_narrow,
+                            components::settings_pages::settings_budget::draw_narrow,
                         ),
                         spec(
                             "settings-anomaly",
                             "Misc › Anomaly detection",
                             Some("Memory growth · Repeated calls · Call bursts · nine fields · notify off keeps numbers editable"),
-                            components::settings_anomaly_detection::draw,
+                            components::settings_pages::settings_anomaly_detection::draw,
                         ),
                         spec(
                             "settings-anomaly-off", "Anomaly detection · notification switches",
                             Some("All on · notification off while editing a number · numbers stay normal and editable"),
-                            components::settings_anomaly_detection::draw_off,
+                            components::settings_pages::settings_anomaly_detection::draw_off,
                         ),
                         spec(
                             "settings-anomaly-range",
                             "Anomaly detection · range and narrow",
                             Some("Typed 1 commits as 2 · minimum RSS 0 · narrow responsive rows"),
-                            components::settings_anomaly_detection::draw_range,
+                            components::settings_pages::settings_anomaly_detection::draw_range,
                         ),
                         spec(
                             "settings-anomaly-narrow", "Anomaly detection · narrow ko / ja",
                             Some("Existing settings_stack_row natural-width decision and hysteresis · captions wrap"),
-                            components::settings_anomaly_detection::draw_narrow,
+                            components::settings_pages::settings_anomaly_detection::draw_narrow,
                         ),
                         spec(
                             "settings-performance",
                             "Terminal › Performance",
                             "apply note on top · two switch rows · Lines kept on disk (numeric, unit after the field, -1 = no limit) · disabled while disk swap is off",
-                            components::settings_performance::draw,
+                            components::settings_pages::settings_performance::draw,
                         ),
                         spec(
                             "settings-performance-number",
                             "Terminal › Performance — the number field fits its value",
                             "field grows to its value · unit after the field · -1 = no limit in the unit's place · over range = invalid edge + range line · 9 / 10 / 19 digits · ko / ja · narrow 360",
-                            components::settings_performance::draw_number_field,
+                            components::settings_pages::settings_performance::draw_number_field,
                         ),
-                    ].into_iter().chain(components::settings_frame_rate::specs()).chain(components::window_tab_focus::specs()).collect(),
+                    ].into_iter().chain(components::settings_pages::settings_frame_rate::specs()).chain(components::chrome::window_tab_focus::specs()).collect(),
                 ),
                 section(
                     "settingsbars",
@@ -1429,12 +1429,12 @@ pub fn pages() -> Vec<Page> {
                         "settings-bars-edit-the-layout",
                         "Appearance › Bars — edit the bars where they are",
                         "a picture of the window, each edge one control · the chosen bar below: Use this bar, Width, its widgets with order and length · corner buttons · Add widget and Move to keep a place a widget cannot go, disabled with its reason · every layout allowed · the draft takes each edit, the main window takes it on Save",
-                        components::settings_bars::draw,
+                        components::settings_pages::settings_bars::draw,
                     ), spec(
                         "settings-toolbars-edit-a-toolbars-items",
                         "Appearance › Toolbars — a toolbar's items",
                         "choose a placed toolbar (Toolbar N · its bar) · a preview drawn as its bar draws it · its items in order, up, down, remove · Add item offers the app's items, one already in this toolbar disabled with its reason · the draft takes each edit, the main window takes it on Save",
-                        components::settings_toolbars::draw,
+                        components::settings_pages::settings_toolbars::draw,
                     )],
                 ),
                 single(
@@ -1442,19 +1442,19 @@ pub fn pages() -> Vec<Page> {
                     "Keybindings · Plugins",
                     "Plugin picker + per-command mode",
                     "settings Row grid 150 + 16 · one line per command: mode 160 · slot · ghost Reset · Select and Reset 28 · Custom = keybinding record slots kb-plugin-record-height 28 (one per key + add, None slot when empty) · Reset disabled without an override · draft dot · parse error caption · recording · empty",
-                    components::kb_plugins::draw,
+                    components::settings_pages::kb_plugins::draw,
                 ),
                 section(
                     "kbimportexport",
                     "Keybindings · Import / Export",
                     specs!{
-                        "kbimportexport-entry", "L2 placement & entry screen", components::kb_import_export::draw_entry =>
+                        "kbimportexport-entry", "L2 placement & entry screen", components::settings_pages::kb_import_export::draw_entry =>
                             "L2 separator above the last row · 2 action rows (Export secondary · Import primary) · export toast";
-                        "kbimportexport-preview", "Import preview — group headers, select column, long-table handling", components::kb_import_export::draw_preview =>
+                        "kbimportexport-preview", "Import preview — group headers, select column, long-table handling", components::settings_pages::kb_import_export::draw_preview =>
                             "32px select · 1.6fr action · 1fr current · 1fr imported · group header row · changed-only toggle";
-                        "kbimportexport-open-values", "Open values — failure, notices, tokens", components::kb_import_export::draw_open_values =>
+                        "kbimportexport-open-values", "Open values — failure, notices, tokens", components::settings_pages::kb_import_export::draw_open_values =>
                             "export failure inline in its row · one warning block, 3 lines then fold · parse copy without a line";
-                        "kbimportexport-remaining-values", "Open values — unknown failure reason, counts of one", components::kb_import_export::draw_remaining_values =>
+                        "kbimportexport-remaining-values", "Open values — unknown failure reason, counts of one", components::settings_pages::kb_import_export::draw_remaining_values =>
                             "catch-all clause \"the write didn't finish.\" · OS text on its own muted mono line, ellipsised, full text in the tooltip · singular header and line at one notice, with no fold link";
                     },
                 ),
@@ -1465,7 +1465,7 @@ pub fn pages() -> Vec<Page> {
                         "scripts-list",
                         "Scripts subsection — list, states & empty",
                         "name · path (middle-elided) · Kbd/Unbound · changed badge · auto-run trigger chips + Add trigger… · bind·rename·remove · empty state",
-                        components::script_manager::draw,
+                        components::popups::script_manager::draw,
                     )],
                 ),
                 section(
@@ -1487,21 +1487,21 @@ pub fn pages() -> Vec<Page> {
                     "Notification panel",
                     "Level counts · expand / acknowledge · closed source · empty",
                     Some("352×400 · 전체화면 무대를 선언한 유일한 popup (fit + X)"),
-                    components::notification_panel::draw,
+                    components::chrome::notification_panel::draw,
                 ),
                 section(
                     "info-modal",
                     "Info modal shell — notice queue",
                     specs!{
-                        "display-windows", "Display window picker", components::display_windows::draw =>
+                        "display-windows", "Display window picker", components::popups::display_windows::draw =>
                             "Empty, kept, open and deleting layouts with an inline confirmation";
-                        "info-modal", "One shell for every queued message", components::info_modal::draw =>
+                        "info-modal", "One shell for every queued message", components::popups::info_modal::draw =>
                             "440 × 140..360 · body text-secondary · dismiss = Primary, rightmost · DB error = Quit";
-                        "popup-title-bar", "Popup title bar — one or two buttons, title centred on the strip", components::info_modal::draw_title_bar =>
+                        "popup-title-bar", "Popup title bar — one or two buttons, title centred on the strip", components::popups::info_modal::draw_title_bar =>
                             "reserve 32 (× only) · 60 (fit + ×) per side · IconButton sm 24 · long title ellipsises in the band";
-                        "info-modal-permissions", "Permissions notice (macOS) — the long case", components::info_modal::draw_permissions =>
+                        "info-modal-permissions", "Permissions notice (macOS) — the long case", components::popups::info_modal::draw_permissions =>
                             "scroll top / mid / end · paths · lead-ins · command chip · scroll edge above buttons · FDA paragraph branches (never / stale / revoked)";
-                        "info-modal-permission-branches", "Permissions notice — FDA branches · signing aside", components::info_modal::draw_permission_branches =>
+                        "info-modal-permission-branches", "Permissions notice — FDA branches · signing aside", components::popups::info_modal::draw_permission_branches =>
                             "never / stale / stale Latte / revoked · scrolled to the end · stale steps as a numbered two-step list · signing paragraph last in every notice as secondary text";
                     },
                 ),
@@ -1509,40 +1509,40 @@ pub fn pages() -> Vec<Page> {
                     "restore-notice",
                     "Restore failure / save halt — non-focus notice, top right",
                     specs!{
-                        "restore-notice", "Restore failure — one flow", components::restore_notice::draw =>
+                        "restore-notice", "Restore failure — one flow", components::chrome::restore_notice::draw =>
                             "notice column · inset 8 · width 360 · no scrim · no focus · × = Continue";
-                        "restore-notice-variants", "Narrow window · long path · save halt", components::restore_notice::draw_variants =>
+                        "restore-notice-variants", "Narrow window · long path · save halt", components::chrome::restore_notice::draw_variants =>
                             Some("width = work area − 16 · path wraps anywhere · halt cause write");
                     },
                 ),
                 single(
-                    "hub-install", "Tasty Hub", "Install a script", None, components::hub_install::draw,
+                    "hub-install", "Tasty Hub", "Install a script", None, components::popups::hub_install::draw,
                 ),
                 single(
                     "script-confirm",
                     "Script changed confirm",
                     "TOFU gate — run the changed script?",
                     Some("360px · mono 경로 truncate · changed 태그 · Run anyway / Cancel"),
-                    components::script_confirm::draw,
+                    components::popups::script_confirm::draw,
                 ),
                 single(
                     "quit-modal",
                     "Quit confirmation",
                     "Quit or minimize to background",
                     Some("400×200 독립 창 · close_behavior = \"ask\" 경로"),
-                    components::quit_modal::draw,
+                    components::popups::quit_modal::draw,
                 ),
                 section(
                     "plugins-window",
                     "Plugins manager window",
                     specs!{
-                        "plugins-window", "Installed / Attention / Add plugin", components::plugins_window::draw =>
+                        "plugins-window", "Installed / Attention / Add plugin", components::popups::plugins_window::draw =>
                             "상태 11 · 헤더 48 + 목록 + 상세 전량 · builtin 점 · health danger dot";
-                        "plugins-header-close", "Plugins window — header close button", components::plugins_window::draw_header_close =>
+                        "plugins-header-close", "Plugins window — header close button", components::popups::plugins_window::draw_header_close =>
                             "Where the OS title bar has a close button the header has none · all three tabs follow the same rule";
-                        "plugin-add-hint-slot", "Add plugin — dashed empty hint · manifest read error", components::plugins_window::draw_hint_slot =>
+                        "plugin-add-hint-slot", "Add plugin — dashed empty hint · manifest read error", components::popups::plugins_window::draw_hint_slot =>
                             "Before Verify a dashed 1px border-default box · a read failure puts a solid accent-danger box in the same slot";
-                        "plugins-install-path", "Installed detail — install path · log path · Open folder", components::plugins_window::draw_install_paths =>
+                        "plugins-install-path", "Installed detail — install path · log path · Open folder", components::popups::plugins_window::draw_install_paths =>
                             "Open folder on the caption row, right · paths mono caption muted, wrap at any character, selectable · 380 ≈ 720 window, 540 ≈ 880 window";
                         "plugin-identity-mark", "Plugin identity mark — one component, two sizes", overlays_settled::draw_plugin_identity =>
                             "sm 32 on list rows · lg 46 on detail and preview · fixed tint bed";
@@ -1553,7 +1553,7 @@ pub fn pages() -> Vec<Page> {
                     "Drag & drop overlay",
                     "Drop to open — hover feedback on the terminal",
                     Some("inset 상자(fill 0.12 + 1px 보더 0.36) 안 download 글리프 + 강조색 라벨"),
-                    components::drop_overlay::draw,
+                    components::chrome::drop_overlay::draw,
                 ),
             ],
         },
@@ -1574,21 +1574,21 @@ pub fn pages() -> Vec<Page> {
                             "sidebar",
                             "Sidebar",
                             Some("Open 212 expands names; a collapsed sidebar is gone"),
-                            components::sidebar::draw,
+                            components::chrome::sidebar::draw,
                         ),
                         spec(
                             "bar-reopen",
                             "Bar reopen tab",
                             Some("A collapsed bar is gone; one tab on the work area's edge opens it again"),
-                            components::bar_reopen::draw,
+                            components::chrome::bar_reopen::draw,
                         ),
-                        spec("workspace-row-running-count", "Workspace row — running count", Some("Bare numeral between the dot and the name; running terminal surfaces, hidden tabs in, plugin surfaces out; 0 draws no numeral"), components::sidebar_running_count::draw),
-                        spec("notification-summary", "Notification summary", Some("Unread error, warning and info"), components::notification_panel::draw_summary),
+                        spec("workspace-row-running-count", "Workspace row — running count", Some("Bare numeral between the dot and the name; running terminal surfaces, hidden tabs in, plugin surfaces out; 0 draws no numeral"), components::chrome::sidebar_running_count::draw),
+                        spec("notification-summary", "Notification summary", Some("Unread error, warning and info"), components::chrome::notification_panel::draw_summary),
                         spec(
                             "sidebar-attached-ring",
                             "Attached ring in the workspace row",
                             "Every row reserves the derived dot slot (16 at scale 1); the name follows the running count column",
-                            components::sidebar::draw_attached_ring,
+                            components::chrome::sidebar::draw_attached_ring,
                         ),
                     ],
                 ),
@@ -1616,21 +1616,21 @@ pub fn pages() -> Vec<Page> {
                     "tabs",
                     "Tab strips",
                     specs!{
-                        "tabbar", "Pane tab strip", components::tab_bar::draw =>
+                        "tabbar", "Pane tab strip", components::chrome::tab_bar::draw =>
                             "24×150 tabs on bg-sidebar; active lifts to bg-panel + accent bar";
                         "tab-strip-tooltips", "Tooltips in the strip open upward — native content below", widgets::html_script_banner::draw_strip_tooltips =>
                             "top → bottom → inside the strip (1px border-width tolerance), first clear of every WebView rect · else inside the strip anyway";
-                        "tab-scroll-arrows", "Tab strip scroll arrows — disabled ink", components::tab_bar::draw_scroll_arrows =>
+                        "tab-scroll-arrows", "Tab strip scroll arrows — disabled ink", components::chrome::tab_bar::draw_scroll_arrows =>
                             "left chevron at the scroll start takes tab-scroll-arrow-fg-disabled · right chevron takes tab-scroll-arrow-fg";
-                        "tab-status-cluster", "Tab cell — the right-hand status cluster", components::tab_bar::draw_status_cluster =>
+                        "tab-status-cluster", "Tab cell — the right-hand status cluster", components::chrome::tab_bar::draw_status_cluster =>
                             "marker · move · busy · close in one fixed cluster · the label ellipsises first";
-                        "tab-scroll-arrow-shape", "Scroll arrows — chevron icon, square cell, no own fill", components::tab_bar::draw_scroll_shape =>
+                        "tab-scroll-arrow-shape", "Scroll arrows — chevron icon, square cell, no own fill", components::chrome::tab_bar::draw_scroll_shape =>
                             "chevron 12 · 24×24 cell on the strip ground · hover on the enabled side only";
-                        "tab-move-cue", "Move source scrolled out of view — the arrow on that side turns pink", components::tab_bar::draw_move_cue =>
+                        "tab-move-cue", "Move source scrolled out of view — the arrow on that side turns pink", components::chrome::tab_bar::draw_move_cue =>
                             "tab-scroll-arrow-move-fg until the target cell is fully inside the viewport";
                         "multitab", "Multi-tier tabs", widgets::multi_tab_layout::draw =>
                             Some("Workspace tier + pane tier, two levels max");
-                        "explorer-tabs", "Explorer internal tab strip", components::explorer_tab_bar::draw =>
+                        "explorer-tabs", "Explorer internal tab strip", components::explorer::explorer_tab_bar::draw =>
                             "Surface-local · 24px · bottom accent underline (vs pane top bar)";
                     },
                 ),
@@ -1644,7 +1644,7 @@ pub fn pages() -> Vec<Page> {
                             "24px read-only summary + one keyboard reminder · collapses grid → \
                              shell → surface id → palette cap → branch text (calls the real \
                              `tasty_ui_widgets` view)",
-                            components::status_bar::draw,
+                            components::chrome::status_bar::draw,
                         ),
                         spec(
                             "statusbar-remote-item",
@@ -1652,20 +1652,20 @@ pub fn pages() -> Vec<Page> {
                             "remote glyph + host (attach profile name) leads the left cluster \
                              in the remote hue · reconnecting drops to the bar's neutral ink + a \
                              status word · host capped at 160, drops last",
-                            components::status_bar_remote::draw,
+                            components::remote_views::status_bar_remote::draw,
                         ),
                         spec(
                             "terminal-link-remote",
                             "Path link on a mirror — say where it lives before the click",
                             "tooltip below the link run: Remote + remote glyph + host · \
                              link cells unchanged · no tooltip for a local path or a URL",
-                            components::terminal_link_remote::draw,
+                            components::remote_views::terminal_link_remote::draw,
                         ),
                         spec(
                             "statusbar-theme-cell",
                             "Theme cell — one glyph box, both themes (settled)",
                             "sun (Latte) and theme (Mocha) at one size — statusbar-glyph-size = icon-size-xs (12); the overshoot is fixed in the sun asset, not with a per-theme size",
-                            components::status_bar_theme_cell::draw,
+                            components::chrome::status_bar_theme_cell::draw,
                         ),
                     ],
                 ),
@@ -1688,11 +1688,11 @@ pub fn pages() -> Vec<Page> {
                             Some("1px line, ~7px hit-band, accent on hover, both axes");
                         "empty-surface-reason", "Empty surface — the reason above the button", layouts_empty_surface::draw =>
                             "no reason: the button alone · a plugin disabled, uninstalled or not responding: one sentence above the button, centred with it as one block";
-                        "surface", "Surface focus states", components::surface_highlights::draw =>
+                        "surface", "Surface focus states", components::chrome::surface_highlights::draw =>
                             Some("Focused and unfocused beds, agent dot");
                         "mixed-split", "Mixed split — terminal + markdown in one pane group", layouts_settled::draw_mixed_split =>
                             "each surface follows focus on one pair of beds · 36px address bar kept in split";
-                        "occupancy", "Occupancy & attention borders", components::occupancy_borders::draw =>
+                        "occupancy", "Occupancy & attention borders", components::chrome::occupancy_borders::draw =>
                             "needs-input yellow 2px · soft green 1px · hard peach 1px · completed blue 2px";
                     },
                 ),
@@ -1703,23 +1703,23 @@ pub fn pages() -> Vec<Page> {
                     "Move source highlight",
                     "Move source — dashed ring and off-screen glyph",
                     "2px pink dashed ring inside the target · move glyph on the nearest visible container",
-                    components::move_source::draw,
+                    components::chrome::move_source::draw,
                 ),
                 section(
                     "workflow-graph",
                     "Workflows · canvas & nodes",
                     specs!{
-                        "workflow-canvas", "Workflow canvas — read-only observation", components::workflow::canvas::draw =>
+                        "workflow-canvas", "Workflow canvas — read-only observation", components::viewers::workflow::canvas::draw =>
                             Some("레이어 배치 + 직교 엣지. 포트도 드래그 연결도 없다 — 관찰 전용");
-                        "workflow-node", "Task node — every execution state", components::workflow::node::draw_states =>
+                        "workflow-node", "Task node — every execution state", components::viewers::workflow::node::draw_states =>
                             Some("바 색 · 글리프 · 철자 라벨 세 채널로 상태를 동시에 표기");
-                        "workflow-kinds", "Task kinds", components::workflow::node::draw_kinds =>
+                        "workflow-kinds", "Task kinds", components::viewers::workflow::node::draw_kinds =>
                             Some("run / custom / reduce / wait_barrier / agent — 선행 글리프로 구분");
-                        "workflow-lod", "Level of detail · selection · overflow", components::workflow::node::draw_lod =>
+                        "workflow-lod", "Level of detail · selection · overflow", components::viewers::workflow::node::draw_lod =>
                             Some("full ≥ 0.7 · compact ≥ 0.4 · block < 0.4, 박스 크기는 불변");
-                        "workflow-edges", "Dependency edges", components::workflow::edges::draw =>
+                        "workflow-edges", "Dependency edges", components::viewers::workflow::edges::draw =>
                             "depends_on 실선 · fallback 6 3 · reduce 2 3 · binding 8 2 2 2 · transition 10 4, 화살촉은 의존하는 쪽";
-                        "workflow-routes", "Transitions · not selected", components::workflow::routes::draw =>
+                        "workflow-routes", "Transitions · not selected", components::viewers::workflow::routes::draw =>
                             "전이 선택 4 상태는 굵기·잉크만 바뀐다 · 미선택 노드는 skipped 카드에 라벨·툴팁만 다르다";
                     },
                 ),
@@ -1727,9 +1727,9 @@ pub fn pages() -> Vec<Page> {
                     "workflow-phase",
                     "Workflows · running phase & unknown reason",
                     specs!{
-                        "workflow-running-phase", "Running phase — only awaiting_input gets its own look", components::workflow::phase::draw_phases =>
+                        "workflow-running-phase", "Running phase — only awaiting_input gets its own look", components::viewers::workflow::phase::draw_phases =>
                             "입력 대기만 needs-input 노랑 전체 · 후처리·재시도 대기는 running 톤에 라벨과 실행 번호";
-                        "workflow-why", "Hover — the why-line for skipped, unknown and awaiting", components::workflow::phase::draw_why =>
+                        "workflow-why", "Hover — the why-line for skipped, unknown and awaiting", components::viewers::workflow::phase::draw_why =>
                             "name — label 다음 이유 한 줄 · 상세 패널의 입력 대기 알림과 Why unknown";
                     },
                 ),
@@ -1737,17 +1737,17 @@ pub fn pages() -> Vec<Page> {
                     "workflow-jobs",
                     "Workflows · runs and jobs",
                     specs!{
-                        "run-jobs-as-frames", "A run — each job a frame, needs between frames", components::workflow::run::draw_run =>
+                        "run-jobs-as-frames", "A run — each job a frame, needs between frames", components::viewers::workflow::run::draw_run =>
                             Some("job 마다 틀(머리 띠 24 · 안쪽 여백 12) · 틀 사이 needs 선은 depends_on 모양");
-                        "job-states-and-a-deferred-result", "Job state — six states and a deferred result", components::workflow::run::draw_job_states =>
+                        "job-states-and-a-deferred-result", "Job state — six states and a deferred result", components::viewers::workflow::run::draw_job_states =>
                             Some("job 은 자기 색 없이 task 상태 모양을 빌린다 · 미뤄진 결과는 라벨 뒤에 붙는다");
-                        "job-drawer-start-condition-and-why", "Selected job — start condition, why not started, why still active", components::workflow::run::draw_job_drawer =>
+                        "job-drawer-start-condition-and-why", "Selected job — start condition, why not started, why still active", components::viewers::workflow::run::draw_job_drawer =>
                             Some("시작 조건 · task 수 · job id · 막은 선행 job · 종결하지 않은 task");
-                        "tasks-of-a-pending-job-and-of-a-job-that-did-not-start", "Tasks of a job that has not opened, and of one that did not start", components::workflow::run::draw_job_tasks =>
+                        "tasks-of-a-pending-job-and-of-a-job-that-did-not-start", "Tasks of a job that has not opened, and of one that did not start", components::viewers::workflow::run::draw_job_tasks =>
                             Some("열리지 않은 job 의 task 는 waiting 그대로 · 미시작 job 의 task 는 JOB NOT STARTED");
-                        "job-result-edge-from-job", "Job result — from_job, job to task", components::workflow::run::draw_from_job =>
+                        "job-result-edge-from-job", "Job result — from_job, job to task", components::viewers::workflow::run::draw_from_job =>
                             Some("job 틀에서 task 로 · binding 색 · 파선 8 2 2 2 2 2");
-                        "run-row-and-header", "List row and header — a run's kind and its jobs", components::workflow::run::draw_rows_and_header =>
+                        "run-row-and-header", "List row and header — a run's kind and its jobs", components::viewers::workflow::run::draw_rows_and_header =>
                             Some("모든 행에 종류 태그 · 실행은 job 수와 실행 상태 값");
                     },
                 ),
@@ -1755,13 +1755,13 @@ pub fn pages() -> Vec<Page> {
                     "workflow-input",
                     "Workflows · input waits",
                     specs!{
-                        "input-wait-three-sources", "Waiting for an answer — node, declared agent, declared run, provider", components::workflow::input::draw_sources =>
+                        "input-wait-three-sources", "Waiting for an answer — node, declared agent, declared run, provider", components::viewers::workflow::input::draw_sources =>
                             Some("답 입력란 없음 · 알림 · 질문 · 선택지 · 기한 · 답 명령 한 줄과 복사 버튼");
-                        "input-wait-deadline-and-closed", "Deadline passed, and a wait that closed", components::workflow::input::draw_deadline_and_closed =>
+                        "input-wait-deadline-and-closed", "Deadline passed, and a wait that closed", components::viewers::workflow::input::draw_deadline_and_closed =>
                             Some("기한 경과는 카드 그대로 라벨만 · 닫힌 대기는 이유를 상세와 호버에");
-                        "input-wait-hover-lines", "Hover — a why-line per source", components::workflow::input::draw_hover =>
+                        "input-wait-hover-lines", "Hover — a why-line per source", components::viewers::workflow::input::draw_hover =>
                             Some("출처마다 있는 것만 적는 이유 한 줄");
-                        "input-wait-and-jobs-narrow", "Narrow — the drawer over the canvas, the header in two rows", components::workflow::run::draw_narrow =>
+                        "input-wait-and-jobs-narrow", "Narrow — the drawer over the canvas, the header in two rows", components::viewers::workflow::run::draw_narrow =>
                             Some("480 미만에서 상세가 캔버스를 덮고 640 미만에서 헤더가 두 줄");
                     },
                 ),
@@ -1769,9 +1769,9 @@ pub fn pages() -> Vec<Page> {
                     "workflow-budget",
                     "Workflows · budget wait",
                     specs!{
-                        "budget-wait-card-and-reasons", "A Ready task the budget holds — card and tooltip, one per reason", components::workflow::budget::draw_cards =>
+                        "budget-wait-card-and-reasons", "A Ready task the budget holds — card and tooltip, one per reason", components::viewers::workflow::budget::draw_cards =>
                             Some("Ready 그대로 · 라벨만 BUDGET WAIT · 툴팁에 이유마다 한 줄");
-                        "budget-wait-drawer", "Drawer — Reason for waiting, and the request a share is held for", components::workflow::budget::draw_drawer =>
+                        "budget-wait-drawer", "Drawer — Reason for waiting, and the request a share is held for", components::viewers::workflow::budget::draw_drawer =>
                             Some("이유마다 한 문장 · protected_for 는 몫이 잡힌 상대 요청");
                     },
                 ),
@@ -1783,53 +1783,53 @@ pub fn pages() -> Vec<Page> {
                             "workflow-chrome",
                             "Zoom cluster + minimap",
                             "캔버스 우하단 8px 안쪽 · 미니맵 560 미만에서 제거, 판독창 400 미만에서 제거",
-                            components::workflow::chrome::draw,
+                            components::viewers::workflow::chrome::draw,
                         ),
                         spec(
                             "workflow-runner",
                             "Host runner state",
                             Some("멈춘 러너 + 남은 ready 만 경고 톤 — 끝난 그래프의 정지는 muted"),
-                            components::workflow::runner::draw,
+                            components::viewers::workflow::runner::draw,
                         ),
                         spec(
                             "workflow-detail",
                             "Selected task details",
                             Some("288 폭 상세 패널, 에러 tail 은 경계가 정해진 스크롤 블록"),
-                            components::workflow::detail::draw,
+                            components::viewers::workflow::detail::draw,
                         ),
                         spec(
                             "workflow-states",
                             "Empty states and the cycle warning",
                             Some("워크스페이스 빈 상태 · 검색 무매치 · 사이클 배너"),
-                            components::workflow::states::draw,
+                            components::viewers::workflow::states::draw,
                         ),
                         spec(
                             "workflow-surface",
                             "Full-tab surface — wide and narrow",
                             Some("창 폭에 따라 헤더를 접고, 상세는 480 미만에서 캔버스 전체를 덮는다"),
-                            components::workflow::surface::draw,
+                            components::viewers::workflow::surface::draw,
                         ),
                         spec(
                             "graph-view-one-component-two-graphs",
                             "Shared graph view — states",
                             "본체 workflow surface·팝업과 같은 공통 그래프 뷰 · 빈 · 작은 · 큰 · 선택+상세 · 좁은 폭 · LOD 3단계",
-                            components::workflow::canvas::draw_states,
+                            components::viewers::workflow::canvas::draw_states,
                         ),
-                        spec("child-graph-surface-header", "Child graph base picker", None, components::workflow::child::picker),
-                        spec("child-graph-popup", "Child terminal graph", None,components::workflow::child::draw),
-                        spec("graph-drawer-over-the-canvas", "Graph detail over the canvas", None, components::workflow::canvas::draw_overlay),
-                        spec("graph-drawer-narrow-and-popup-minimum", "Narrow graph and popup detail", None, components::workflow::canvas::draw_narrow),
+                        spec("child-graph-surface-header", "Child graph base picker", None, components::viewers::workflow::child::picker),
+                        spec("child-graph-popup", "Child terminal graph", None,components::viewers::workflow::child::draw),
+                        spec("graph-drawer-over-the-canvas", "Graph detail over the canvas", None, components::viewers::workflow::canvas::draw_overlay),
+                        spec("graph-drawer-narrow-and-popup-minimum", "Narrow graph and popup detail", None, components::viewers::workflow::canvas::draw_narrow),
                     ],
                 ),
                 section(
                     "workflow-list",
                     "Workflows · list rows & workspace popup",
                     specs!{
-                        "workflow-rows", "Workflow list rows", components::workflow::rows::draw =>
+                        "workflow-rows", "Workflow list rows", components::viewers::workflow::rows::draw =>
                             Some("출처 태그 · rollup 상태 · mono done/total — 진행 막대는 없다");
-                        "workflow-window", "Workspace popup — list ⇄ single workflow", components::workflow::window::draw =>
+                        "workflow-window", "Workspace popup — list ⇄ single workflow", components::viewers::workflow::window::draw =>
                             "560 × 460, 목록에서 workflow로 이동하고 선택한 노드의 상세를 오른쪽에 표시";
-                        "workflow-window-detail", "Detail view — the header keeps the runner badge only", components::workflow::window::draw_detail =>
+                        "workflow-window-detail", "Detail view — the header keeps the runner badge only", components::viewers::workflow::window::draw_detail =>
                             "No second header — the back bar carries the compact zoom cluster and the runner badge";
                     },
                 ),
@@ -1838,14 +1838,14 @@ pub fn pages() -> Vec<Page> {
                     "Window titlebar (CSD)",
                     "Active · inactive · close hover",
                     Some("titlebar-height(36) · window-button-size(24) · 하단 1px"),
-                    components::titlebar::draw,
+                    components::chrome::titlebar::draw,
                 ),
                 single(
                     "empty-surface",
                     "Empty surface",
                     "One button, nothing else",
                     Some("포커스 바탕 전면 · 세로 중앙 · convert popup 을 연다"),
-                    components::empty_surface::draw,
+                    components::chrome::empty_surface::draw,
                 ),
             ],
         },
@@ -1858,13 +1858,13 @@ pub fn pages() -> Vec<Page> {
                     "Clipboard viewer popup",
                     "Clipboard viewer — read-only snapshot popup",
                     Some("480×360 · single column · type bar → code well · empty / read-failed"),
-                    components::clipboard_viewer::draw,
+                    components::viewers::clipboard_viewer::draw,
                 ),
                 section(
                     "git-viewer",
                     "Git worktree viewer popup",
                     specs!{
-                        "git-viewer", "Worktree rail + status / log / diff", components::git_viewer::draw =>
+                        "git-viewer", "Worktree rail + status / log / diff", components::viewers::git_viewer::draw =>
                             "≈960 · splitter H 0.25 · splitter V 0.5 · rail → status/log/diff";
                         "git-diff-toolbar", "Diff toolbar — a container height, not a button height", overlays_settled::draw_diff_toolbar =>
                             Some("git-toolbar-height 32 holds 28px controls");
@@ -1874,13 +1874,13 @@ pub fn pages() -> Vec<Page> {
                     "explorer",
                     "Explorer — the file-manager surface",
                     specs!{
-                        "explorer-surface", "Explorer surface — full layout (Detail view)", components::explorer_surface::draw =>
+                        "explorer-surface", "Explorer surface — full layout (Detail view)", components::explorer::explorer_surface::draw =>
                             "internal tabs · toolbar (nav · path field · view toggle) · 196px sidebar · Detail content";
-                        "explorer-view-toggle", "View toggle (SegToggle) — a segment, so it fills (settled)", components::explorer_view_toggle::draw =>
+                        "explorer-view-toggle", "View toggle (SegToggle) — a segment, so it fills (settled)", components::explorer::explorer_view_toggle::draw =>
                             "grid / list / detail picks a value · accent fill + on-accent ink · Mocha and Latte";
-                        "explorer-states", "Empty / permission / loading / read error · favorite + rename popups", components::explorer_states::draw =>
+                        "explorer-states", "Empty / permission / loading / read error · favorite + rename popups", components::explorer::explorer_states::draw =>
                             "Status screens fill the content area; the two small editors reuse the Popup/rename visual language. A read failure that is not a permission denial gets its own state with Retry and Go up instead of the empty folder line.";
-                    }.into_iter().chain(components::explorer_jobs::specs()).collect(),
+                    }.into_iter().chain(components::explorer::explorer_jobs::specs()).collect(),
                 ),
                 section(
                     "markdown-viewer",
@@ -1890,10 +1890,10 @@ pub fn pages() -> Vec<Page> {
                             "markdown-viewer",
                             "Markdown surface",
                             "6-level prose hierarchy · library-owned body leading · element catalog · load/empty states",
-                            components::markdown_viewer::draw,
+                            components::viewers::markdown_viewer::draw,
                         ),
                         plugins_settled::doc_background_spec(),
-                        components::markdown_viewer::quote_find::spec(),
+                        components::viewers::markdown_viewer::quote_find::spec(),
                         spec(
                             "markdown-address-states",
                             "Address bar states · large-file confirm",
@@ -1904,38 +1904,38 @@ pub fn pages() -> Vec<Page> {
                             "markdown-address-bar",
                             "Markdown — address band · local & remote mirror",
                             Some("Folder · (Reload) · editable field · Go · stale · disconnected · navigate failed"),
-                            components::md_address::draw,
+                            components::viewers::md_address::draw,
                         ),
                         spec(
                             "markdown-address-folder",
                             "Markdown — Folder button (Browse)",
                             Some("IconButton ghost sm · folderOpen · normal / hover / active / disabled"),
-                            components::md_address::draw_folder_button,
+                            components::viewers::md_address::draw_folder_button,
                         ),
                         spec(
                             "markdown-address-failures",
                             "Markdown — remote navigate failed by kind · still waiting",
                             Some("one error row, a sentence per kind · remote reason verbatim · status row after 30 s"),
-                            components::md_address::draw_failures,
+                            components::viewers::md_address::draw_failures,
                         ),
                         spec(
                             "markdown-address-narrow",
                             "Markdown — address band at narrow widths",
                             Some("Go hides when the field would drop below 160 · field floor 96"),
-                            components::md_address::draw_narrow,
+                            components::viewers::md_address::draw_narrow,
                         ),
-                        components::markdown_viewer::callout_kinds_spec(),
-                        components::markdown_viewer::content_colour_spec(),
-                        components::markdown_viewer::heading_hierarchy_spec(),
+                        components::viewers::markdown_viewer::callout_kinds_spec(),
+                        components::viewers::markdown_viewer::content_colour_spec(),
+                        components::viewers::markdown_viewer::heading_hierarchy_spec(),
                     ],
                 ),
-                components::image_viewer::section(),
+                components::viewers::image_viewer::section(),
                 section("html-address", "HTML address band", vec![
-                    spec("html-address-states", "Address band — states", Some("Shared host chrome; no document DOM injection"), components::html_address::draw_states),
-                    spec("html-address-placement", "Address band — placement", Some("Narrow / mirror / size and script cards"), components::html_address::draw_placement),
-                    spec("html-address-live", "Address band — live input", Some("Draft / Enter / Esc and pure URL resolution"), components::html_address::draw_live),
+                    spec("html-address-states", "Address band — states", Some("Shared host chrome; no document DOM injection"), components::viewers::html_address::draw_states),
+                    spec("html-address-placement", "Address band — placement", Some("Narrow / mirror / size and script cards"), components::viewers::html_address::draw_placement),
+                    spec("html-address-live", "Address band — live input", Some("Draft / Enter / Esc and pure URL resolution"), components::viewers::html_address::draw_live),
                 ]),
-                components::html_chrome::section(),
+                components::viewers::html_chrome::section(),
             ],
         },
         // ── Chrome ───────────────────────────────────────────────────
@@ -1955,7 +1955,7 @@ pub fn pages() -> Vec<Page> {
                         "setup-wizard-hub-themes",
                         "Appearance step — themes from Tasty Hub",
                         "last in the step · an installed theme is selected at once",
-                        components::hub_themes::draw_setup,
+                        components::settings_pages::hub_themes::draw_setup,
                     )],
                 ),
                 section(
@@ -2002,7 +2002,7 @@ pub fn pages() -> Vec<Page> {
 }
 
 fn file_picker_specs() -> Vec<Spec> {
-    use components::file_picker as picker;
+    use components::explorer::file_picker as picker;
     let entries = [
         (
             "filepicker",

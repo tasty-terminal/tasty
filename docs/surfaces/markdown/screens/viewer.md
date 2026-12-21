@@ -624,7 +624,7 @@ Windows의 찾기 칸은 OS 합성 Ctrl+F와 찾기 아이콘 클릭으로 찾�
 
 ## 갤러리 specimen
 
-`crates/tasty-gallery/src/catalog/components/markdown_viewer.rs` — Layouts › `Content viewers` ›
+`crates/tasty-gallery/src/catalog/components/viewers/markdown_viewer.rs` — Layouts › `Content viewers` ›
 `Markdown surface`. 갤러리는 live webview 를 띄우지 않으므로, 위 CSS 출력을 egui `Frame`/`Label`
 로 **손으로 근사**한다(픽셀 동일성은 비목표) — 헤딩/문단/링크/리스트/코드블록/표(격자+zebra)/캡션
 대표 문서 + 주소창 chrome 의 정적 근사 + TOC chrome 의 정적 근사(`toc_chrome` — 접기/펼치기·클릭

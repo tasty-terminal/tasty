@@ -163,7 +163,7 @@ const ALLOWLIST_PREFIXES: &[(&str, &str, Option<&str>)] = &[
     ),
     // Spinner 지름 견본만 면제한다. 같은 파일의 RichText 크기는 계속 검사해야 한다.
     (
-        "crates/tasty-gallery/src/catalog/components/prim_spinner.rs",
+        "crates/tasty-gallery/src/catalog/components/primitives/prim_spinner.rs",
         ".size(",
         Some("Spinner::new()"),
     ),
@@ -171,7 +171,7 @@ const ALLOWLIST_PREFIXES: &[(&str, &str, Option<&str>)] = &[
 
 #[test]
 fn the_spinner_exemption_discriminates_receiver() {
-    const SPIN: &str = "crates/tasty-gallery/src/catalog/components/prim_spinner.rs";
+    const SPIN: &str = "crates/tasty-gallery/src/catalog/components/primitives/prim_spinner.rs";
 
     assert!(exempt(
         SPIN,
@@ -184,7 +184,7 @@ fn the_spinner_exemption_discriminates_receiver() {
         "            ui.label(RichText::new(\"x\").size(13.0));"
     ));
     assert!(!exempt(
-        "crates/tasty-gallery/src/catalog/components/empty_surface.rs",
+        "crates/tasty-gallery/src/catalog/components/chrome/empty_surface.rs",
         ".size(",
         "    Spinner::new().size(30.0);"
     ));

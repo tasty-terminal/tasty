@@ -1,8 +1,8 @@
 //! 넘침 표본: 바보다 긴 위젯의 가로 스크롤, 바보다 짧은 위젯의 시작 정렬, 위젯 길이의 UI 배율.
 
 use super::*;
-use crate::catalog::components::painted::paint;
-use crate::catalog::components::sidebar::with_zoom;
+use crate::catalog::components::chrome::sidebar::with_zoom;
+use crate::catalog::components::primitives::painted::paint;
 use tasty_sidebar::{SidebarAnchor, bar_content_width, bar_slots};
 
 const ZOOMS: [f32; 3] = [0.85, 1.0, 1.2];

@@ -1,7 +1,7 @@
 //! 탐색기 사이드바 표본의 행 글리프(폴더·즐겨찾기 별)가 본체처럼 선택 행에서 on-active 잉크로 칠해지는지
 //! 그린 도형에서 잰다.
 
-use super::painted::{Painted, paint};
+use super::primitives::painted::{Painted, paint};
 use tasty_type_appearance::theme::Theme;
 
 fn themes() -> [(&'static str, Theme); 2] {
@@ -44,7 +44,7 @@ fn glyphs_before(painted: &Painted, label: &str) -> Vec<egui::Color32> {
 #[test]
 fn the_explorer_sample_folder_glyph_takes_text_on_active_on_the_selected_row() {
     for (name, th) in themes() {
-        let painted = paint(|ui| super::explorer_sidebar::draw_favorites(ui, &th));
+        let painted = paint(|ui| super::explorer::explorer_sidebar::draw_favorites(ui, &th));
         for tint in glyphs_before(&painted, "Downloads") {
             assert_eq!(
                 tint,
@@ -66,7 +66,7 @@ fn the_explorer_sample_folder_glyph_takes_text_on_active_on_the_selected_row() {
 #[test]
 fn the_explorer_sample_favorite_star_takes_accent_warning_on_active_on_the_selected_row() {
     for (name, th) in themes() {
-        let painted = paint(|ui| super::explorer_sidebar::draw_favorites(ui, &th));
+        let painted = paint(|ui| super::explorer::explorer_sidebar::draw_favorites(ui, &th));
         for tint in glyphs_before(&painted, "tasty") {
             assert_eq!(
                 tint,

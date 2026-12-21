@@ -58,7 +58,7 @@ tasty split --level surface --surface <SID> --type workflow_graph
   `not_selected`·`unavailable` 은 죽은 경로와 같은 `workflow-edge-dim` 실선 잉크로 둔다(숨기지 않는다). 관계는 파선 무늬가 알리고, 선택 노드의 강조색이 가장 앞선다.
 - 파선 배열은 vendor 토큰 `workflow-edge-dash-*`(strokeStyle)를 본체 `WorkflowRelation::dash` 와 갤러리
   `Rel::dash` 두 곳에 옮겨 둔 것이다. 루트 패키지 시험 `edge_dashes_match_the_vendor_tokens` 와
-  갤러리 `dash_tokens` 시험(`crates/tasty-gallery/src/catalog/components/workflow.rs`)이 각각 토큰 JSON 원본과 양방향으로 대조한다(토큰마다 관계 하나,
+  갤러리 `dash_tokens` 시험(`crates/tasty-gallery/src/catalog/components/viewers/workflow.rs`)이 각각 토큰 JSON 원본과 양방향으로 대조한다(토큰마다 관계 하나,
   실선 관계에는 토큰 없음). 색은 두 곳 모두 같은 Theme 접근자를 쓴다.
   선택 노드에 연결된 엣지는 강조색으로 표시한다.
 - **러너 배지**는 `idle` / `active` / `stopped` / `crashed`를 구분한다.

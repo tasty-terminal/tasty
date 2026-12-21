@@ -8,11 +8,11 @@ use tasty_utils::local_path::LocalPathExt as _;
 use tasty_type_appearance::theme::Theme;
 use tasty_type_appearance::toast_kind::ToastKind;
 
-use super::remote_connect_toast::{
+use super::remote_views::remote_connect_toast::{
     LANGS, LONG_PROFILE, PROFILE, RAW_SAMPLE, REMOTE_NUMBER, Reason, VIEWS, reason, spec,
     toast_text, view_cards,
 };
-use super::settings_font_rejected::themes;
+use super::settings_pages::settings_font_rejected::themes;
 
 const SPEC_ID: &str = "remote-connect-failed-toast";
 const TOL: f32 = 0.5;
@@ -251,7 +251,7 @@ fn render(body: f32) -> Drawn {
             egui::CentralPanel::default().show(ctx, |ui| {
                 ui.data_mut(|d| d.insert_temp(crate::catalog::spec::body_column_width_id(), body));
                 left = ui.max_rect().left();
-                super::remote_connect_toast::draw(ui, &theme);
+                super::remote_views::remote_connect_toast::draw(ui, &theme);
             });
         });
     }

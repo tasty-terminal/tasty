@@ -21,7 +21,7 @@ src/view/main/redraw.rs
 src/view/main/menus/category_menu.rs
 src/view/settings/ui.rs
 src/view/settings/ui/tabs/appearance.rs
-crates/tasty-gallery/src/catalog/components/preset_editor.rs
+crates/tasty-gallery/src/catalog/components/popups/preset_editor.rs
 crates/tasty-plugin-manifest/src/validate.rs
 src/adapters/ipc/handler.rs
 src/adapters/ui/popup/kinds/remote_attach.rs

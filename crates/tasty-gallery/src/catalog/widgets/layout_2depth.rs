@@ -1,5 +1,5 @@
 //! 상단 탭·왼쪽 섹션 목록·오른쪽 콘텐츠로 나뉜 일반적인 레이아웃 예제.
-//! 실제 Settings 창은 components/settings.rs에서 별도 치수로 보여준다.
+//! 실제 Settings 창은 components/settings_pages/settings.rs에서 별도 치수로 보여준다.
 
 use tasty_type_appearance::theme::Theme;
 

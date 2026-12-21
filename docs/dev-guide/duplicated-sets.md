@@ -53,7 +53,7 @@
 
 ## 원격 프로필의 아는 종류
 
-미등록 표시를 붙이지 않는 프로필 종류는 `crates/tasty-remote-profiles/src/profile.rs`의 `BUILTIN_KINDS`와 `SUGGESTED_KINDS`가 정하고 CLI와 GUI가 `is_known_kind`로 함께 읽는다. 갤러리는 이 크레이트에 의존하지 않아 `crates/tasty-gallery/src/catalog/components/remote.rs`의 `KNOWN_PROFILE_TYPES`에 사본을 둔다. 갤러리 표본은 Profiles 탭이므로 Attach 탭이 따로 다루는 `tasty-attach`는 사본에 없다. doc-guards `remote_profile_kinds_match_the_gallery`가 두 상수의 합집합에서 `tasty-attach`를 뺀 것과 사본을 집합으로 대조한다.
+미등록 표시를 붙이지 않는 프로필 종류는 `crates/tasty-remote-profiles/src/profile.rs`의 `BUILTIN_KINDS`와 `SUGGESTED_KINDS`가 정하고 CLI와 GUI가 `is_known_kind`로 함께 읽는다. 갤러리는 이 크레이트에 의존하지 않아 `crates/tasty-gallery/src/catalog/components/remote_views/remote.rs`의 `KNOWN_PROFILE_TYPES`에 사본을 둔다. 갤러리 표본은 Profiles 탭이므로 Attach 탭이 따로 다루는 `tasty-attach`는 사본에 없다. doc-guards `remote_profile_kinds_match_the_gallery`가 두 상수의 합집합에서 `tasty-attach`를 뺀 것과 사본을 집합으로 대조한다.
 
 ## 공식 플러그인 id 집합
 

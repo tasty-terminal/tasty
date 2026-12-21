@@ -1,8 +1,8 @@
 //! 위젯 표본: 가로 바 높이와 위젯 사이 선, 내용 길이 위젯, 고정 상태 항목의 바탕, 드롭다운 메뉴 자리.
 
 use super::*;
-use crate::catalog::components::painted::{Painted, paint};
-use crate::catalog::components::sidebar::with_zoom;
+use crate::catalog::components::chrome::sidebar::with_zoom;
+use crate::catalog::components::primitives::painted::{Painted, paint};
 
 const ZOOMS: [f32; 3] = [0.85, 1.0, 1.2];
 

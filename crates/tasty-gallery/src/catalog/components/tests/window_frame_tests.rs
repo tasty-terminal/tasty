@@ -61,7 +61,7 @@ fn assert_has_frame(sizes: &[egui::Vec2], (w, h): (f32, Option<f32>), what: &str
 fn the_approval_sample_is_approval_width_wide() {
     let th = tasty_themes::mocha_fallback();
     let sizes = frame_sizes(
-        super::approval::draw,
+        super::popups::approval::draw,
         th.bg_panel().to_egui(),
         th.border_frame().to_egui(),
     );
@@ -73,7 +73,7 @@ fn the_approval_sample_is_approval_width_wide() {
 fn the_ports_sample_window_is_the_ports_window_size() {
     let th = tasty_themes::mocha_fallback();
     let sizes = frame_sizes(
-        super::port_scanner::draw,
+        super::popups::port_scanner::draw,
         th.bg_panel().to_egui(),
         th.border_strong().to_egui(),
     );
@@ -86,7 +86,7 @@ fn the_ports_sample_window_is_the_ports_window_size() {
 fn the_remote_attach_sample_window_is_the_remote_picker_size() {
     let th = tasty_themes::mocha_fallback();
     let sizes = frame_sizes(
-        super::remote_attach::draw,
+        super::remote_views::remote_attach::draw,
         th.bg_panel().to_egui(),
         th.border_strong().to_egui(),
     );
@@ -104,9 +104,15 @@ fn the_remote_sample_windows_are_the_remote_window_size() {
     let th = tasty_themes::mocha_fallback();
     let want = outer(th.remote_window_width(), Some(th.remote_window_height()));
     let samples: [Sample; 3] = [
-        ("remote profiles", super::remote::draw),
-        ("remote attach tab", super::remote::draw_attach),
-        ("remote passkeys tab", super::remote::draw_passkeys),
+        ("remote profiles", super::remote_views::remote::draw),
+        (
+            "remote attach tab",
+            super::remote_views::remote::draw_attach,
+        ),
+        (
+            "remote passkeys tab",
+            super::remote_views::remote::draw_passkeys,
+        ),
     ];
     for (what, draw) in samples {
         let sizes = frame_sizes(draw, th.bg_panel().to_egui(), th.border_strong().to_egui());

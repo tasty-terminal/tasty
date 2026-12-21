@@ -17,7 +17,7 @@ use tasty_type_appearance::theme::Theme;
 use tasty_type_geometry::length::LogicalPx;
 use tasty_ui_widgets::{NotificationSummary, NotificationTone, TooltipPlacement};
 
-use crate::catalog::components::sidebar::{self, SidebarSample};
+use crate::catalog::components::chrome::sidebar::{self, SidebarSample};
 use crate::i18n::t;
 
 /// 정본 `NOTIFS.counts`(error 2, warning 1, info 14)와 `NOTIFS.latest`.

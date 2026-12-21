@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use tasty_gallery::catalog::components::key_recorder;
+use tasty_gallery::catalog::components::primitives::key_recorder;
 use tasty_gallery::host_shell::{self, GalleryState};
 
 use wgpu::TextureViewDescriptor;

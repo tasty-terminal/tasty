@@ -4,7 +4,7 @@
 use tasty_type_appearance::theme::Theme;
 use tasty_ui_widgets::{BadgeVariant, badge};
 
-use crate::catalog::components::sidebar::with_zoom;
+use crate::catalog::components::chrome::sidebar::with_zoom;
 use crate::catalog::spec::{StageVariant, TokenChip, cluster, meta, note, stage};
 
 /// 디자인 `--tasty-ui-scale-{sm,md,lg}` stop 값.

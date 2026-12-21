@@ -1074,7 +1074,7 @@ mod tests {
             assert_ne!(strong, sep);
             let inner_w = STRIP_TOOLTIP_W.value() - theme.border_width.value() * 2.0;
             for (stacked, want) in [(false, strong), (true, sep)] {
-                let p = crate::catalog::components::painted::paint(|ui| {
+                let p = crate::catalog::components::primitives::painted::paint(|ui| {
                     strip_tooltip_window(ui, &theme, "strip-tip-test", stacked)
                 });
                 let rules: Vec<_> = p

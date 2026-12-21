@@ -667,7 +667,7 @@ mod tests {
 
     #[test]
     fn the_reloading_notice_leaves_room_for_the_loading_tile() {
-        use crate::catalog::components::painted::{mocha_latte, paint};
+        use crate::catalog::components::primitives::painted::{mocha_latte, paint};
         for (_, th) in mocha_latte() {
             let p = paint(|ui| {
                 let (caption, variant) = flow()[2];

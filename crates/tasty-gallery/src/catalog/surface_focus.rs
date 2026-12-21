@@ -7,7 +7,7 @@ use tasty_type_appearance::theme::Theme;
 use tasty_type_geometry::length::LogicalPx;
 use tasty_ui_widgets::{SurfaceFocusEdge, surface_bed};
 
-use crate::catalog::components::markdown_viewer::document;
+use crate::catalog::components::viewers::markdown_viewer::document;
 use crate::catalog::spec::{StageVariant, TokenChip, cluster, do_, dont, meta, note, stage};
 use crate::catalog::{Section, Spec};
 

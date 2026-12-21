@@ -1,0 +1,31 @@
+//! 설정 창 예제.
+
+pub mod hub_themes;
+pub mod kb_import_export;
+pub mod kb_plugins;
+pub mod plugin_settings;
+pub mod plugin_settings_rules;
+pub mod settings;
+pub mod settings_anomaly_detection;
+pub mod settings_appearance_colors;
+pub mod settings_bars;
+pub mod settings_budget;
+pub mod settings_control_metrics;
+pub mod settings_file_handlers;
+pub mod settings_font_override;
+pub mod settings_font_rejected;
+pub mod settings_frame_rate;
+pub mod settings_general_grid;
+pub mod settings_handler;
+pub mod settings_hook_override;
+pub mod settings_hook_seq;
+pub mod settings_keybinding_rows;
+pub mod settings_macos_permissions;
+pub mod settings_narrow_rows;
+pub mod settings_number;
+pub mod settings_performance;
+pub mod settings_remote_attach;
+pub mod settings_remote_transfer;
+pub mod settings_task_pipeline;
+pub mod settings_titlebar_linux;
+pub mod settings_toolbars;

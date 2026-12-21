@@ -1,7 +1,7 @@
 //! 원격 끊음·보류 표본이 키트와 같은 제목·본문으로 그려지는지 그린 글자로 잰다.
 
 use super::*;
-use crate::catalog::components::painted::{PaintedText, paint};
+use crate::catalog::components::primitives::painted::{PaintedText, paint};
 use RemoteRowPopupKind as K;
 
 /// 글자 잉크 경계의 왼쪽 끝은 첫 글리프의 측면 여백만큼 다르다. 같은 열로 보는 허용치.
