@@ -256,5 +256,5 @@ impl AppServices {
 }
 
 #[cfg(test)]
-#[path = "impl_pty_tests.rs"]
+#[path = "tests/impl_pty_tests.rs"]
 mod tests;

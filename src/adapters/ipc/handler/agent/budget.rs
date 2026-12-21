@@ -463,5 +463,5 @@ pub fn handle_budget_set(
 }
 
 #[cfg(test)]
-#[path = "budget_tests.rs"]
+#[path = "tests/budget_tests.rs"]
 mod tests;

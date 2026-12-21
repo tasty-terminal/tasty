@@ -919,5 +919,5 @@ fn parse_user_handler_section(
 }
 
 #[cfg(test)]
-#[path = "registry_tests.rs"]
+#[path = "tests/registry_tests.rs"]
 mod tests;

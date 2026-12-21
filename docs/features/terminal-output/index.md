@@ -79,7 +79,7 @@ OS 크기 적용이 진행 중일 때 들어온 청크는 잠정으로 두고 �
 스캔 읽기와 OS 적용은 같은 이벤트 루프에서 돌아 잠정 상태가 읽기에 보이지 않는다. 보이면 그 범위는 `unknown`이다.
 `text` 대응은 원문 바이트를 `utf8_chunks`로 돌아 만들고 escape 제거는 `strip_ansi`와 같은 정규식의 매치 범위(`tasty_ansi::ansi_escape_ranges`)를 쓴다.
 그래서 `text`는 출처 정보가 생기기 전과 같다.
-값의 모양·생략 조건은 [API 레퍼런스](../../reference/api.md)에, 분류 판정의 정본은 `crates/tasty-terminal/src/scan_origins_tests.rs`에 있다.
+값의 모양·생략 조건은 [API 레퍼런스](../../reference/api.md)에, 분류 판정의 정본은 `crates/tasty-terminal/src/tests/scan_origins_tests.rs`에 있다.
 분류의 한계(구간 안에서 시작해 끝난 진짜 출력도 재그리기다)는 [적용이 일으킨 출력](../../design/policies/render-on-draw.md#적용이-일으킨-출력) 규칙과 같다.
 
 이 커서는 surface마다 하나다. 소비자가 여럿이면 서로의 데이터를 소비하므로 CLI 명령을 제공하지 않는다.

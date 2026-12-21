@@ -671,6 +671,7 @@ fn resolve_selection_path_candidate(
 }
 
 #[cfg(test)]
+#[path = "tests/disk_tests.rs"]
 mod disk_tests;
 
 #[cfg(test)]

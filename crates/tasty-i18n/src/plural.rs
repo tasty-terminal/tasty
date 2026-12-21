@@ -76,5 +76,5 @@ pub fn t_count(key: &str, n: u64, args: &[&str]) -> String {
 }
 
 #[cfg(test)]
-#[path = "plural_tests.rs"]
+#[path = "tests/plural_tests.rs"]
 mod tests;

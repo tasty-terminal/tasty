@@ -174,7 +174,7 @@ impl App {
 }
 
 #[cfg(all(test, target_os = "linux"))]
-#[path = "copy_waits_app_tests.rs"]
+#[path = "tests/copy_waits_app_tests.rs"]
 mod app_tests;
 
 #[cfg(test)]

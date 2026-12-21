@@ -1,5 +1,6 @@
 //! Shared file consumers use the existing file writer without depending on settings revisions.
 #[cfg(all(test, feature = "gui"))]
+#[path = "file_consumers/tests/wake_tests.rs"]
 mod wake_tests;
 
 use std::sync::Arc;

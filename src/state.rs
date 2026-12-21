@@ -7,6 +7,7 @@ mod closing;
 #[cfg(feature = "gui")]
 pub(crate) mod command_target;
 #[cfg(all(test, feature = "gui"))]
+#[path = "state/tests/convert_input_popup_tests.rs"]
 mod convert_input_popup_tests;
 #[cfg(feature = "gui")]
 mod detect;
@@ -37,6 +38,7 @@ pub(crate) mod focus_node;
 #[cfg(feature = "gui")]
 mod frame_layout;
 #[cfg(all(test, feature = "gui"))]
+#[path = "state/tests/fullscreen_stage_tests.rs"]
 mod fullscreen_stage_tests;
 #[cfg(feature = "gui")]
 mod handler_recent;
@@ -52,6 +54,7 @@ pub(crate) mod key_focus_exits;
 pub(crate) mod key_focus_give;
 mod layout;
 #[cfg(all(test, feature = "gui"))]
+#[path = "state/tests/layout_sweep_tests.rs"]
 mod layout_sweep_tests;
 #[cfg(feature = "gui")]
 pub(crate) mod loading;
@@ -61,10 +64,12 @@ pub mod mouse;
 #[cfg(feature = "gui")]
 pub(crate) mod pointer_grabs;
 #[cfg(all(test, feature = "gui"))]
+#[path = "state/tests/popup_close_tests.rs"]
 mod popup_close_tests;
 #[cfg(feature = "gui")]
 mod popup_key_owner;
 #[cfg(all(test, feature = "gui"))]
+#[path = "state/tests/popup_ownership_tests.rs"]
 mod popup_ownership_tests;
 #[cfg(feature = "gui")]
 pub(crate) mod popup_pointer;

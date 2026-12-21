@@ -53,5 +53,5 @@ impl RemoteSyntax {
 }
 
 #[cfg(test)]
-#[path = "remote_path_syntax_tests.rs"]
+#[path = "tests/remote_path_syntax_tests.rs"]
 mod tests;

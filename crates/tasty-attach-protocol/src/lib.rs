@@ -935,7 +935,7 @@ pub const METHOD_NOT_FOUND: i32 = -32601;
 pub const REQUEST_UNSUPPORTED: &str = "request_unsupported";
 
 #[cfg(test)]
-#[path = "control_tests.rs"]
+#[path = "tests/control_tests.rs"]
 mod tests;
 
 pub mod terminal_read;

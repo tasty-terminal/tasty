@@ -245,5 +245,5 @@ mod tests {
 }
 
 #[cfg(all(test, feature = "gui"))]
-#[path = "display_ledger_tests.rs"]
+#[path = "tests/display_ledger_tests.rs"]
 mod journal_tests;

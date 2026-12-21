@@ -149,5 +149,5 @@ fn press_origin(ctx: &egui::Context, held: egui::PointerButton, pos: egui::Pos2)
 }
 
 #[cfg(test)]
-#[path = "pointer_end_tests.rs"]
+#[path = "tests/pointer_end_tests.rs"]
 mod tests;

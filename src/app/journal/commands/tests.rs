@@ -760,30 +760,30 @@ fn headless_pending_category_intent_uses_the_explicit_engine_journal_admission()
     assert!(!journal.is_halted());
 }
 
-#[path = "metadata_tests.rs"]
+#[path = "tests/metadata_tests.rs"]
 mod metadata;
 
-#[path = "close_receipt_tests.rs"]
+#[path = "tests/close_receipt_tests.rs"]
 mod close_receipt;
 
-#[path = "replacement_settle_tests.rs"]
+#[path = "tests/replacement_settle_tests.rs"]
 mod replacement_settle;
 
-#[path = "preparation_tests.rs"]
+#[path = "tests/preparation_tests.rs"]
 mod preparation;
 
-#[path = "recovery_tests.rs"]
+#[path = "tests/recovery_tests.rs"]
 mod recovery;
 
 /// The child command uses `sh` arithmetic and waits on the PTY child process.
 #[cfg(unix)]
-#[path = "child_input_tests.rs"]
+#[path = "tests/child_input_tests.rs"]
 mod child_input;
 
-#[path = "closing_surfaces_tests.rs"]
+#[path = "tests/closing_surfaces_tests.rs"]
 mod closing_surfaces;
 
-#[path = "read_command_tests.rs"]
+#[path = "tests/read_command_tests.rs"]
 mod read_command;
 
 #[test]
@@ -829,23 +829,23 @@ fn each_keyed_journal_request_reports_only_its_initial_retry_decision() {
 }
 
 #[cfg(feature = "gui")]
-#[path = "divider_tests.rs"]
+#[path = "tests/divider_tests.rs"]
 mod divider;
 
 #[cfg(feature = "gui")]
-#[path = "split_ratio_event_tests.rs"]
+#[path = "tests/split_ratio_event_tests.rs"]
 mod split_ratio_event;
 
 #[cfg(all(feature = "gui", unix))]
-#[path = "process_start_tests.rs"]
+#[path = "tests/process_start_tests.rs"]
 mod process_start;
 
 #[cfg(all(feature = "gui", unix))]
-#[path = "composition_close_tests.rs"]
+#[path = "tests/composition_close_tests.rs"]
 mod composition_close;
 
 #[cfg(all(feature = "gui", target_os = "linux"))]
-#[path = "font_notice_tests.rs"]
+#[path = "tests/font_notice_tests.rs"]
 mod font_notice;
 
 #[test]

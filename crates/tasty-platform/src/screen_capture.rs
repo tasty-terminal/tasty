@@ -430,6 +430,7 @@ mod linux {
 }
 
 #[cfg(all(test, unix, not(target_os = "macos")))]
+#[path = "screen_capture/tests/linux_tests.rs"]
 mod linux_tests;
 
 #[cfg(test)]

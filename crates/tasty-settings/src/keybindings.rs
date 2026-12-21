@@ -427,7 +427,7 @@ mod presets;
 mod tests;
 
 #[cfg(test)]
-#[path = "keybindings/explorer_list_tests.rs"]
+#[path = "keybindings/tests/explorer_list_tests.rs"]
 mod explorer_list_tests;
 
 /// 적용한 설정만 반영한다. 설정 창의 편집 중인 값은 입력에 영향을 주지 않는다.

@@ -312,13 +312,16 @@ impl Drop for ProfileWork {
     }
 }
 #[cfg(test)]
+#[path = "preparation/tests/discard_tests.rs"]
 mod discard_tests;
 
 #[cfg(test)]
 mod tests;
 
 #[cfg(test)]
+#[path = "preparation/tests/admission_tests.rs"]
 mod admission_tests;
 
 #[cfg(test)]
+#[path = "preparation/tests/runtime_tests.rs"]
 mod runtime_tests;

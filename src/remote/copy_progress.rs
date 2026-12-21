@@ -379,5 +379,5 @@ impl CopyProgress {
 }
 
 #[cfg(test)]
-#[path = "copy_progress_tests.rs"]
+#[path = "tests/copy_progress_tests.rs"]
 mod tests;

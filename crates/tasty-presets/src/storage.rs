@@ -5,9 +5,11 @@
 
 mod command;
 #[cfg(test)]
+#[path = "storage/tests/command_tests.rs"]
 mod command_tests;
 mod mutation;
 #[cfg(test)]
+#[path = "storage/tests/mutation_tests.rs"]
 mod mutation_tests;
 mod observed;
 

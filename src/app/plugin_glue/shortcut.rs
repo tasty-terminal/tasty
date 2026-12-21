@@ -179,7 +179,7 @@ pub(crate) fn draft_bytes(draft: &Draft) -> usize {
 }
 
 #[cfg(test)]
-#[path = "shortcut_state_tests.rs"]
+#[path = "tests/shortcut_state_tests.rs"]
 mod state_tests;
 
 #[cfg(test)]

@@ -335,5 +335,5 @@ mod tests {
 }
 
 #[cfg(test)]
-#[path = "confirm_close_remote_dismiss_tests.rs"]
+#[path = "tests/confirm_close_remote_dismiss_tests.rs"]
 mod dismiss_tests;

@@ -568,4 +568,5 @@ mod cancellation_tests {
 }
 
 #[cfg(test)]
+#[path = "fs_list/tests/perf_tests.rs"]
 mod perf_tests;

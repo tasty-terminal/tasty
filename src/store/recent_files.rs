@@ -589,4 +589,5 @@ mod tests {
 }
 
 #[cfg(test)]
+#[path = "recent_files/tests/dirty_age_tests.rs"]
 mod dirty_age_tests;

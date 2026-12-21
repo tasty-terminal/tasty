@@ -821,7 +821,7 @@ mod windows;
 mod socket_file;
 
 #[cfg(all(test, unix))]
-#[path = "handle_channel/channel_tests.rs"]
+#[path = "handle_channel/tests/channel_tests.rs"]
 mod channel_tests;
 
 #[cfg(all(test, windows))]

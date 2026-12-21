@@ -603,87 +603,110 @@ pub use test_support::{CallerFeed, CallerStub, NamespaceStub};
 
 // 패키지 변경 뒤 확장 상태가 다시 계산되는지 검사한다.
 #[cfg(test)]
+#[path = "manager/tests/tests_derived_freshness.rs"]
 mod tests_derived_freshness;
 
 #[cfg(test)]
+#[path = "manager/tests/tests_extension_events.rs"]
 mod tests_extension_events;
 
 // 설치·활성 상태로 상속 환경변수 제거 규칙을 계산·반영하는지 검사한다.
 #[cfg(test)]
+#[path = "manager/tests/tests_inherited_env.rs"]
 mod tests_inherited_env;
 
 // 자동 reload의 기준값·변경 감지·교체 검사.
 #[cfg(test)]
+#[path = "manager/tests/tests_auto_reload.rs"]
 mod tests_auto_reload;
 
 // 저널이 중단된 뒤의 이벤트 수거 검사.
 #[cfg(test)]
+#[path = "manager/tests/tests_halted.rs"]
 mod tests_halted;
 
 // 실행 중 팝업 선언의 등록·조회·정리 검사.
 #[cfg(test)]
+#[path = "manager/tests/tests_popup_decls.rs"]
 mod tests_popup_decls;
 
 // popup 인스턴스 노드 키·선언 색인의 할당·조회·정리 검사.
 #[cfg(test)]
+#[path = "manager/tests/tests_popup_keys.rs"]
 mod tests_popup_keys;
 
 // 원 프로세스 회수 뒤 surface 닫기의 소멸 증거 검사.
 #[cfg(test)]
+#[path = "manager/tests/tests_retired_surface.rs"]
 mod tests_retired_surface;
 
 // 원 프로세스 회수 뒤 남은 surface 를 새 프로세스에 다시 게시하는지 검사.
 #[cfg(test)]
+#[path = "manager/tests/tests_reattach.rs"]
 mod tests_reattach;
 
 // namespace 소유자가 설치 매니페스트에서 계산되는지 검사한다.
 #[cfg(test)]
+#[path = "manager/tests/tests_namespace_table.rs"]
 mod tests_namespace_table;
 
 // plugin 주기 작업(PluginTick) 스케줄 — pump(now) 시간 주입 검증.
 #[cfg(test)]
+#[path = "manager/tests/tests_timers.rs"]
 mod tests_timers;
 
 // 메인 루프 정지 시간을 ping 무응답으로 세지 않는가(docs/dev-guide/timer-hub.md).
 #[cfg(test)]
+#[path = "manager/tests/tests_healthcheck.rs"]
 mod tests_healthcheck;
 
 #[cfg(test)]
+#[path = "manager/tests/tests_respawn.rs"]
 mod tests_respawn;
 
 // 부팅 기동의 실패를 다시 띄우고, 사용자가 켠 기동의 실패는 바로 알리는가.
 #[cfg(test)]
+#[path = "manager/tests/tests_boot_retry.rs"]
 mod tests_boot_retry;
 
 #[cfg(test)]
+#[path = "manager/tests/tests_lifecycle_toggle.rs"]
 mod tests_lifecycle_toggle;
 
 // 만료·취소로 이미 끝난 요청의 늦은 응답이 아무것도 다시 진행시키지 않는가.
 #[cfg(test)]
+#[path = "manager/tests/tests_late_response.rs"]
 mod tests_late_response;
 // 재발화 hop 하한이 dispatch 송신 · 응답 · publish 도착 세 자리에 이어졌는가(docs/reference/event-catalog.md#재발행과-응답).
 #[cfg(test)]
+#[path = "manager/tests/tests_relay_floor.rs"]
 mod tests_relay_floor;
 // namespace forward 가 정확히 한 번을 약속하지 않는다는 사실의 고정(docs/dev-guide/api-conventions.md#어느-경로에-걸리나--호스트가-아는-이름은-전부-안-plugin-고유-이름만-밖).
 #[cfg(test)]
+#[path = "manager/tests/tests_forward_idempotency.rs"]
 mod tests_forward_idempotency;
 // plugin 으로 넘긴 요청의 대기 항목이 hop 마다 원 IPC 요청의 번호를 드는가(docs/architecture/ipc-server.md#느린-요청-추적).
 #[cfg(test)]
+#[path = "manager/tests/tests_request_origin.rs"]
 mod tests_request_origin;
 
 #[cfg(test)]
 #[cfg(any(unix, windows))]
+#[path = "manager/tests/tests_retire.rs"]
 mod tests_retire;
 
 #[cfg(test)]
+#[path = "manager/tests/tests_connect.rs"]
 mod tests_connect;
 
 // 프로세스를 띄울 때마다 기동 기록을 한 건 쌓고 지금 프로세스의 기록만 꺼내는가.
 #[cfg(test)]
+#[path = "manager/tests/tests_start_records.rs"]
 mod tests_start_records;
 
 // 호스트 unicast 이벤트가 plugin 송신 큐에 들어갔는지 호출자가 아는가.
 #[cfg(test)]
+#[path = "manager/tests/tests_host_event_delivery.rs"]
 mod tests_host_event_delivery;
 
 #[cfg(test)]
@@ -1493,4 +1516,5 @@ prefix = "{prefix}"
 }
 
 #[cfg(test)]
+#[path = "manager/tests/tests_namespace_start.rs"]
 mod tests_namespace_start;

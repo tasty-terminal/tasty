@@ -323,5 +323,5 @@ pub(crate) fn shortcut_allowed(path: PathLevels, level: KeyLevel) -> bool {
 }
 
 #[cfg(test)]
-#[path = "key_level_tests.rs"]
+#[path = "tests/key_level_tests.rs"]
 mod tests;

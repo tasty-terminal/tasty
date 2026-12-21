@@ -109,4 +109,5 @@ pub(crate) fn prepare(
 }
 
 #[cfg(test)]
+#[path = "finish/tests/read_tests.rs"]
 mod read_tests;

@@ -461,5 +461,5 @@ pub struct QueueBytesSnapshot {
 }
 
 #[cfg(test)]
-#[path = "channel_bytes_tests.rs"]
+#[path = "tests/channel_bytes_tests.rs"]
 mod tests;

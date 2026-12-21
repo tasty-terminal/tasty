@@ -587,5 +587,5 @@ impl InputCuts {
 }
 
 #[cfg(test)]
-#[path = "frame_keys_tests.rs"]
+#[path = "tests/frame_keys_tests.rs"]
 mod tests;

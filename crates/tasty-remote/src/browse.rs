@@ -455,5 +455,5 @@ mod tests {
 }
 
 #[cfg(all(test, windows))]
-#[path = "browse_inherit_tests.rs"]
+#[path = "tests/browse_inherit_tests.rs"]
 mod inherit_tests;

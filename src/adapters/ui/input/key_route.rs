@@ -278,5 +278,5 @@ pub(crate) fn text_edit_builtin(key: egui::Key, m: egui::Modifiers) -> bool {
 }
 
 #[cfg(test)]
-#[path = "key_route_tests.rs"]
+#[path = "tests/key_route_tests.rs"]
 mod tests;

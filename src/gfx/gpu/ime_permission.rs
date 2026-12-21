@@ -74,5 +74,5 @@ pub(crate) fn window_ime_allowed(
 }
 
 #[cfg(test)]
-#[path = "ime_permission_tests.rs"]
+#[path = "tests/ime_permission_tests.rs"]
 mod tests;

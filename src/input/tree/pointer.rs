@@ -311,5 +311,5 @@ impl Node {
 }
 
 #[cfg(test)]
-#[path = "pointer_tests.rs"]
+#[path = "tests/pointer_tests.rs"]
 mod tests;

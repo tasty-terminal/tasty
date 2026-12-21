@@ -17,13 +17,16 @@ pub mod task_wait;
 pub mod units;
 
 #[cfg(test)]
-#[path = "budget/direct_tests.rs"]
+#[path = "budget/tests/direct_tests.rs"]
 mod direct_tests;
 #[cfg(test)]
+#[path = "budget/tests/judge_tests.rs"]
 mod judge_tests;
 #[cfg(test)]
+#[path = "budget/tests/ops_tests.rs"]
 mod ops_tests;
 #[cfg(test)]
+#[path = "budget/tests/units_tests.rs"]
 mod units_tests;
 
 use serde::{Deserialize, Serialize};

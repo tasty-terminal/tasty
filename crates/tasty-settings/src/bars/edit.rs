@@ -442,5 +442,5 @@ fn edge_mut(resolved: &mut ResolvedBars, edge: BarEdge) -> &mut Vec<BarWidget> {
 }
 
 #[cfg(test)]
-#[path = "edit_tests.rs"]
+#[path = "tests/edit_tests.rs"]
 mod tests;

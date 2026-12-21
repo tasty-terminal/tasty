@@ -945,7 +945,7 @@ pub(crate) fn shown_drop(
 }
 
 #[cfg(test)]
-#[path = "drag_tests.rs"]
+#[path = "tests/drag_tests.rs"]
 mod tests;
 
 /// Snapshot only the local source that owns the current internal gesture.
@@ -965,13 +965,13 @@ pub(crate) fn outbound_payload(
 }
 
 #[cfg(test)]
-#[path = "drag_scroll_tests.rs"]
+#[path = "tests/drag_scroll_tests.rs"]
 mod scroll_tests;
 
 #[cfg(test)]
-#[path = "drag_flow_tests.rs"]
+#[path = "tests/drag_flow_tests.rs"]
 mod flow_tests;
 
 #[cfg(test)]
-#[path = "drag_preview_tests.rs"]
+#[path = "tests/drag_preview_tests.rs"]
 mod preview_tests;

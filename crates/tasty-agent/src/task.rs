@@ -485,57 +485,57 @@ pub use workflow::{
 mod tests;
 
 #[cfg(test)]
-#[path = "task/typed_store_tests.rs"]
+#[path = "task/tests/typed_store_tests.rs"]
 mod typed_store_tests;
 
 #[cfg(test)]
-#[path = "task/graph_submit_tests.rs"]
+#[path = "task/tests/graph_submit_tests.rs"]
 mod graph_submit_tests;
 
 #[cfg(test)]
-#[path = "task/completion_tests.rs"]
+#[path = "task/tests/completion_tests.rs"]
 mod completion_tests;
 
 #[cfg(test)]
-#[path = "task/postprocess_store_tests.rs"]
+#[path = "task/tests/postprocess_store_tests.rs"]
 mod postprocess_store_tests;
 
 #[cfg(test)]
-#[path = "task/postprocess_too_large_tests.rs"]
+#[path = "task/tests/postprocess_too_large_tests.rs"]
 mod postprocess_too_large_tests;
 
 #[cfg(test)]
-#[path = "task/route_tests.rs"]
+#[path = "task/tests/route_tests.rs"]
 mod route_tests;
 
 #[cfg(test)]
-#[path = "task/workflow_store_tests.rs"]
+#[path = "task/tests/workflow_store_tests.rs"]
 mod workflow_store_tests;
 
 #[cfg(test)]
-#[path = "task/agent_tests.rs"]
+#[path = "task/tests/agent_tests.rs"]
 mod agent_tests;
 
 #[cfg(test)]
-#[path = "task/input_wait_tests.rs"]
+#[path = "task/tests/input_wait_tests.rs"]
 mod input_wait_tests;
 
 #[cfg(test)]
-#[path = "task/creator_tests.rs"]
+#[path = "task/tests/creator_tests.rs"]
 mod creator_tests;
 
 #[cfg(test)]
-#[path = "task/workflow_run_tests.rs"]
+#[path = "task/tests/workflow_run_tests.rs"]
 mod workflow_run_tests;
 
 #[cfg(test)]
-#[path = "task/workflow_judge_tests.rs"]
+#[path = "task/tests/workflow_judge_tests.rs"]
 mod workflow_judge_tests;
 
 #[cfg(test)]
-#[path = "task/workflow_own_tests.rs"]
+#[path = "task/tests/workflow_own_tests.rs"]
 mod workflow_own_tests;
 
 #[cfg(test)]
-#[path = "task/workflow_result_tests.rs"]
+#[path = "task/tests/workflow_result_tests.rs"]
 mod workflow_result_tests;

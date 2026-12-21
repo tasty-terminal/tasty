@@ -166,5 +166,5 @@ impl MainView {
 }
 
 #[cfg(test)]
-#[path = "explorer_history_tests.rs"]
+#[path = "tests/explorer_history_tests.rs"]
 mod tests;

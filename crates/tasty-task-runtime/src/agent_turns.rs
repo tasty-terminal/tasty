@@ -444,5 +444,5 @@ pub fn decide(
 }
 
 #[cfg(test)]
-#[path = "agent_turns_tests.rs"]
+#[path = "tests/agent_turns_tests.rs"]
 mod tests;

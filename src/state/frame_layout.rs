@@ -113,5 +113,5 @@ impl MainViewState {
 }
 
 #[cfg(test)]
-#[path = "frame_layout_tests.rs"]
+#[path = "tests/frame_layout_tests.rs"]
 mod tests;

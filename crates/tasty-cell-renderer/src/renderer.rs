@@ -998,12 +998,17 @@ fn clip_scissor(
 }
 
 #[cfg(test)]
+#[path = "renderer/tests/cell_decor_tests.rs"]
 mod cell_decor_tests;
 #[cfg(test)]
+#[path = "renderer/tests/cell_paint_tests.rs"]
 mod cell_paint_tests;
 #[cfg(test)]
+#[path = "renderer/tests/change_track_tests.rs"]
 mod change_track_tests;
 #[cfg(test)]
+#[path = "renderer/tests/hidden_cell_tests.rs"]
 mod hidden_cell_tests;
 #[cfg(test)]
+#[path = "renderer/tests/search_paint_tests.rs"]
 mod search_paint_tests;

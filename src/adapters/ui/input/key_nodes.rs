@@ -653,9 +653,9 @@ fn surface_content(
 }
 
 #[cfg(test)]
-#[path = "key_nodes_tests.rs"]
+#[path = "tests/key_nodes_tests.rs"]
 mod tests;
 
 #[cfg(test)]
-#[path = "explorer_escape_tests.rs"]
+#[path = "tests/explorer_escape_tests.rs"]
 mod explorer_escape_tests;

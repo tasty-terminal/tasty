@@ -30,7 +30,7 @@ surface 우클릭 컨텍스트 메뉴는 surface 종류에 따라 생산 경로�
   ("터미널 ID 복사")를 표시하지 않기 위해서다.
   빈 영역 메뉴를 열지 않는 폴더(권한 거부)에서는 content 빈 영역과 이 전체 rect 처리를 건너뛴다.
   판정은 `ExplorerView::opens_empty_area_menu`(`src/adapters/ui/surface/explorer/view.rs`) 하나다.
-- **fallback 의 explorer-aware 최후 방어선**: catch-all 이 어떤 이유(런타임 이벤트 프레이밍·좌표 미스 등)로 explorer 슬롯을 못 세우고 `emit_surface_menu_fallback` 이 발화하더라도, fallback 은 **explorer surface 위에서는 generic `Surface` 대신 빈영역 `Explorer` 메뉴**(paths 빈 vec + cwd = current_root)를 세운다. 첫 패스에서 각 패널의 explorer 여부와 `current_root` 를 `EguiPanelInfo.explorer_cwd` 로 캡처해 판별한다. 그 폴더가 빈 영역 메뉴를 열지 않으면(같은 `opens_empty_area_menu`, 이번 프레임에 그린 뷰로 판정) 아무 메뉴도 세우지 않는다. 그래서 explorer 위에는 어떤 경로로도 surface-op 메뉴가 노출되지 않는다. 결과별 시험은 `src/adapters/ui/egui_panels/menu_fallback_tests.rs`와 gui e2e `right_click_on_a_permission_denied_explorer_opens_no_menu`다. OS 무관 순수 로직(`#[cfg]` 불필요)이며, explorer 위 generic 메뉴는 원래 어느 OS 에서도 뜨면 안 되므로 플랫폼 공통으로 같은 선택 규칙을 적용한다.
+- **fallback 의 explorer-aware 최후 방어선**: catch-all 이 어떤 이유(런타임 이벤트 프레이밍·좌표 미스 등)로 explorer 슬롯을 못 세우고 `emit_surface_menu_fallback` 이 발화하더라도, fallback 은 **explorer surface 위에서는 generic `Surface` 대신 빈영역 `Explorer` 메뉴**(paths 빈 vec + cwd = current_root)를 세운다. 첫 패스에서 각 패널의 explorer 여부와 `current_root` 를 `EguiPanelInfo.explorer_cwd` 로 캡처해 판별한다. 그 폴더가 빈 영역 메뉴를 열지 않으면(같은 `opens_empty_area_menu`, 이번 프레임에 그린 뷰로 판정) 아무 메뉴도 세우지 않는다. 그래서 explorer 위에는 어떤 경로로도 surface-op 메뉴가 노출되지 않는다. 결과별 시험은 `src/adapters/ui/egui_panels/tests/menu_fallback_tests.rs`와 gui e2e `right_click_on_a_permission_denied_explorer_opens_no_menu`다. OS 무관 순수 로직(`#[cfg]` 불필요)이며, explorer 위 generic 메뉴는 원래 어느 OS 에서도 뜨면 안 되므로 플랫폼 공통으로 같은 선택 규칙을 적용한다.
 
 비-terminal 메뉴를 winit press와 egui release 양쪽에서 만들면 generic 메뉴가
 위치별 메뉴를 먼저 차지할 수 있다. 이를 피하기 위해 egui release 경로 한 곳에서 만든다.

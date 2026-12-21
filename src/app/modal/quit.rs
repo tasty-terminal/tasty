@@ -152,5 +152,5 @@ impl App {
 
 // X11 EventLoop 도우미로 창을 여는 시험이라 Linux 에서만 컴파일한다.
 #[cfg(all(test, target_os = "linux"))]
-#[path = "quit_tests.rs"]
+#[path = "tests/quit_tests.rs"]
 mod tests;

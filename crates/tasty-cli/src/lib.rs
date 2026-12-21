@@ -9,6 +9,7 @@ pub mod commands;
 mod contract;
 pub mod cwd_resolve;
 #[cfg(test)]
+#[path = "tests/cwd_test.rs"]
 mod cwd_test;
 pub mod dispatch;
 pub mod dynamic;

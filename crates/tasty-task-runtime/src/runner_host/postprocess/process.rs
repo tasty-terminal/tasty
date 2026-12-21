@@ -578,5 +578,5 @@ mod tests {
 }
 
 #[cfg(all(test, target_os = "linux"))]
-#[path = "host_watch_tests.rs"]
+#[path = "tests/host_watch_tests.rs"]
 mod host_watch_tests;

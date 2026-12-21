@@ -2,6 +2,7 @@
 
 mod matrix;
 #[cfg(test)]
+#[path = "attach_loading/tests/move_glyph_tests.rs"]
 mod move_glyph_tests;
 mod surface;
 

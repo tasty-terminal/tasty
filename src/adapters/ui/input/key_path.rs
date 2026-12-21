@@ -192,5 +192,5 @@ fn disable_numeric_axis(kb: &mut KeybindingSettings, axis: NumericAxis) {
 }
 
 #[cfg(test)]
-#[path = "key_path_tests.rs"]
+#[path = "tests/key_path_tests.rs"]
 mod tests;

@@ -165,5 +165,5 @@ impl SurfaceSizes {
 }
 
 #[cfg(test)]
-#[path = "surface_sizes_tests.rs"]
+#[path = "tests/surface_sizes_tests.rs"]
 mod tests;

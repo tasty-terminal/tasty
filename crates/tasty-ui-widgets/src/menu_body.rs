@@ -515,8 +515,8 @@ struct DrawnRows {
 }
 
 #[cfg(test)]
-#[path = "menu_body_submenu_tests.rs"]
+#[path = "tests/menu_body_submenu_tests.rs"]
 mod submenu_tests;
 #[cfg(test)]
-#[path = "menu_body_tests.rs"]
+#[path = "tests/menu_body_tests.rs"]
 mod tests;

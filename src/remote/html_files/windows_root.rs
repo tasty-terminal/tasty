@@ -115,5 +115,5 @@ fn open(root: Option<&File>, name: &mut [u16], directory: bool) -> io::Result<Fi
 }
 
 #[cfg(test)]
-#[path = "windows_root_tests.rs"]
+#[path = "tests/windows_root_tests.rs"]
 mod tests;

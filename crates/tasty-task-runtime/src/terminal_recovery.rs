@@ -289,4 +289,5 @@ fn finish_reconcile(output: MemoryOutput, access: &MemoryAccess) {
 }
 
 #[cfg(test)]
+#[path = "terminal_recovery/tests/lifetime_tests.rs"]
 mod lifetime_tests;

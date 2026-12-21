@@ -358,5 +358,5 @@ rendering = "egui-mesh"
 }
 
 #[cfg(test)]
-#[path = "lifecycle_install_tests.rs"]
+#[path = "tests/lifecycle_install_tests.rs"]
 mod install_tests;

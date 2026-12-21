@@ -257,5 +257,5 @@ fn trust_outcome(
 }
 
 #[cfg(test)]
-#[path = "discovery_reserved_tests.rs"]
+#[path = "tests/discovery_reserved_tests.rs"]
 mod reserved_tests;

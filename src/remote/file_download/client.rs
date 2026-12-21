@@ -22,5 +22,5 @@ pub(crate) fn client() -> MutexGuard<'static, Client> {
 }
 
 #[cfg(test)]
-#[path = "client_tests.rs"]
+#[path = "tests/client_tests.rs"]
 mod tests;

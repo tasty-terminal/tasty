@@ -351,5 +351,5 @@ mod tests {
 }
 
 #[cfg(test)]
-#[path = "restore_notice_popup_tests.rs"]
+#[path = "tests/restore_notice_popup_tests.rs"]
 mod popup_tests;

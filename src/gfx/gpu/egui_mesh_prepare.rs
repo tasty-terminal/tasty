@@ -1517,4 +1517,5 @@ mod tests {
 }
 
 #[cfg(test)]
+#[path = "egui_mesh_prepare/tests/popup_composite_tests.rs"]
 mod popup_composite_tests;

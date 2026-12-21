@@ -1227,5 +1227,5 @@ pub fn has_structure_journal_contract(method: &str) -> bool {
 }
 
 #[cfg(test)]
-#[path = "method_meta_tests.rs"]
+#[path = "tests/method_meta_tests.rs"]
 mod tests;

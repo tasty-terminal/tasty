@@ -375,5 +375,5 @@ impl RoutedPress {
 }
 
 #[cfg(test)]
-#[path = "route_tests.rs"]
+#[path = "tests/route_tests.rs"]
 mod tests;

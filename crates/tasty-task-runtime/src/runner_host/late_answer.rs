@@ -148,5 +148,5 @@ impl HostExecutor {
 }
 
 #[cfg(test)]
-#[path = "late_answer_tests.rs"]
+#[path = "tests/late_answer_tests.rs"]
 mod tests;

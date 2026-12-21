@@ -187,5 +187,5 @@ pub(crate) fn follow_tools_anchor(
 }
 
 #[cfg(test)]
-#[path = "tools_tests.rs"]
+#[path = "tests/tools_tests.rs"]
 mod tests;

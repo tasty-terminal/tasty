@@ -186,7 +186,7 @@ pub(crate) fn stored_records(
 }
 
 #[cfg(test)]
-#[path = "approval_records_store_tests.rs"]
+#[path = "tests/approval_records_store_tests.rs"]
 mod store_tests;
 
 #[cfg(test)]

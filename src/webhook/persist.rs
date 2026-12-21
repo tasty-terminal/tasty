@@ -252,4 +252,5 @@ mod tests {
 }
 
 #[cfg(test)]
+#[path = "persist/tests/backend_tests.rs"]
 mod backend_tests;

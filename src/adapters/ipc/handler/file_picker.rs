@@ -616,13 +616,13 @@ mod tests {
 }
 
 #[cfg(test)]
-#[path = "file_picker_scope_tests.rs"]
+#[path = "tests/file_picker_scope_tests.rs"]
 mod scope_tests;
 
 #[cfg(test)]
-#[path = "file_picker_instance_tests.rs"]
+#[path = "tests/file_picker_instance_tests.rs"]
 mod instance_tests;
 
 #[cfg(test)]
-#[path = "file_picker_fold_focus_tests.rs"]
+#[path = "tests/file_picker_fold_focus_tests.rs"]
 mod fold_focus_tests;

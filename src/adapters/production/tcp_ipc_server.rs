@@ -2,6 +2,7 @@
 //! 전송 타입은 crate::ipc::server에 두고 서버 구현만 이 모듈이 담당한다.
 
 #[cfg(test)]
+#[path = "tcp_ipc_server/tests/stream_bytes_tests.rs"]
 mod stream_bytes_tests;
 
 use tasty_utils::local_path::LocalPathExt as _;
@@ -31,14 +32,17 @@ use tasty_ipc::stream_hub::{StreamClientId, StreamContext};
 mod accept_clock;
 mod closing_drain;
 #[cfg(test)]
+#[path = "tcp_ipc_server/tests/closing_drain_tests.rs"]
 mod closing_drain_tests;
 mod first_line;
 mod first_request;
 #[cfg(test)]
+#[path = "tcp_ipc_server/tests/first_request_tests.rs"]
 mod first_request_tests;
 #[cfg(all(test, windows))]
 mod inherit_seam;
 #[cfg(all(test, windows))]
+#[path = "tcp_ipc_server/tests/inherit_tests.rs"]
 mod inherit_tests;
 
 /// 시험 이음새(`tasty_utils::socket_inherit::seam`)의 listener 자리 이름.
@@ -46,6 +50,7 @@ mod inherit_tests;
 const SEAM_LISTENER: &str = "ipc-server.listener";
 mod request_channel;
 #[cfg(test)]
+#[path = "tcp_ipc_server/tests/request_channel_tests.rs"]
 mod request_channel_tests;
 mod response_wait;
 mod stream_accept;
@@ -1889,6 +1894,7 @@ mod admission_tests {
 }
 
 #[cfg(test)]
+#[path = "tcp_ipc_server/tests/record_tests.rs"]
 mod record_tests;
 
 #[cfg(test)]
@@ -2477,6 +2483,7 @@ impl Drop for TcpIpcServer {
 }
 
 #[cfg(test)]
+#[path = "tcp_ipc_server/tests/handshake_tests.rs"]
 mod handshake_tests;
 
 #[cfg(test)]

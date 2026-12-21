@@ -6,6 +6,7 @@
 mod healthcheck;
 mod retirement;
 #[cfg(test)]
+#[path = "pump/tests/start_phase_tests.rs"]
 mod start_phase_tests;
 
 use std::sync::atomic::Ordering;

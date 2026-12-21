@@ -278,5 +278,5 @@ fn heartbeat_request(request: &JsonRpcRequest, rid: &str) -> JsonRpcRequest {
 }
 
 #[cfg(test)]
-#[path = "budget_wait_tests.rs"]
+#[path = "tests/budget_wait_tests.rs"]
 mod tests;

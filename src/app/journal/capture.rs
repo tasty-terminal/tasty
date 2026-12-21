@@ -1,6 +1,6 @@
 //! Bounded live capture scheduling. Persistence belongs to the worker, not the View or Core.
 #[cfg(test)]
-#[path = "capture_save_tests.rs"]
+#[path = "tests/capture_save_tests.rs"]
 mod save_tests;
 
 use super::*;
@@ -709,8 +709,8 @@ pub(crate) struct PresetPluginReply {
 }
 
 #[cfg(all(test, target_os = "linux"))]
-#[path = "capture_halt_tests.rs"]
+#[path = "tests/capture_halt_tests.rs"]
 pub(super) mod halt_tests;
 #[cfg(all(test, unix, feature = "gui"))]
-#[path = "capture_tests.rs"]
+#[path = "tests/capture_tests.rs"]
 mod tests;

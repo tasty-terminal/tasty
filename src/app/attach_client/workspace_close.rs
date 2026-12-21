@@ -2,6 +2,7 @@
 
 // X11 이벤트 루프로 App 을 만드는 시험이라 Linux 에서만 컴파일한다(`auto_attach::test_rig`와 같다).
 #[cfg(all(test, target_os = "linux"))]
+#[path = "workspace_close/tests/last_surface_tests.rs"]
 mod last_surface_tests;
 #[cfg(test)]
 mod tests;

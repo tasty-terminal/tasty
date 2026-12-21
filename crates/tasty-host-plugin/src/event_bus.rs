@@ -707,9 +707,9 @@ fn declared_list(declared: &[String]) -> String {
 }
 
 #[cfg(test)]
-#[path = "event_bus_tests.rs"]
+#[path = "tests/event_bus_tests.rs"]
 mod tests;
 
 #[cfg(test)]
-#[path = "event_bus_relay_tests.rs"]
+#[path = "tests/event_bus_relay_tests.rs"]
 mod relay_tests;

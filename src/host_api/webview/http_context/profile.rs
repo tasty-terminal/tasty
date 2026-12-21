@@ -164,6 +164,7 @@ pub(crate) fn reclaim_dead(
     reclaim::run(parent, max_entries)
 }
 #[cfg(test)]
+#[path = "profile/tests/lease_tests.rs"]
 mod lease_tests;
 #[cfg(test)]
 mod tests;

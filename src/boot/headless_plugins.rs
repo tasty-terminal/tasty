@@ -798,18 +798,25 @@ fn run_accepted(
 }
 
 #[cfg(test)]
+#[path = "headless_plugins/tests/accept_tests.rs"]
 mod accept_tests;
 #[cfg(test)]
+#[path = "headless_plugins/tests/cross_plugin_tests.rs"]
 mod cross_plugin_tests;
 #[cfg(test)]
+#[path = "headless_plugins/tests/halt_tests.rs"]
 mod halt_tests;
 #[cfg(test)]
+#[path = "headless_plugins/tests/meta_closed_surface_tests.rs"]
 mod meta_closed_surface_tests;
 #[cfg(test)]
+#[path = "headless_plugins/tests/mirror_invalidation_tests.rs"]
 mod mirror_invalidation_tests;
 #[cfg(test)]
+#[path = "headless_plugins/tests/settings_conform_entry_tests.rs"]
 mod settings_conform_entry_tests;
 #[cfg(test)]
+#[path = "headless_plugins/tests/settings_conform_tests.rs"]
 mod settings_conform_tests;
 
 #[cfg(test)]

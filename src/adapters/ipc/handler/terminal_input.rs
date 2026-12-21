@@ -279,4 +279,5 @@ mod tests {
 }
 
 #[cfg(test)]
+#[path = "terminal_input/tests/accept_tests.rs"]
 mod accept_tests;

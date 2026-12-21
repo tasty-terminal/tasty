@@ -403,7 +403,9 @@ impl Drop for ClientDocument {
 mod tests;
 
 #[cfg(test)]
+#[path = "html_http_client/tests/boundary_tests.rs"]
 mod boundary_tests;
 
 #[cfg(test)]
+#[path = "html_http_client/tests/worker_tests.rs"]
 mod worker_tests;

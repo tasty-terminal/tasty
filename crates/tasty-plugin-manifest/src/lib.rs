@@ -23,12 +23,16 @@ pub mod validate;
 pub mod validators;
 
 #[cfg(test)]
+#[path = "tests/hyphen_values_tests.rs"]
 mod hyphen_values_tests;
 #[cfg(test)]
+#[path = "tests/min_tasty_version_tests.rs"]
 mod min_tasty_version_tests;
 #[cfg(test)]
+#[path = "tests/settings_conform_tests.rs"]
 mod settings_conform_tests;
 #[cfg(test)]
+#[path = "tests/settings_relation_tests.rs"]
 mod settings_relation_tests;
 #[cfg(test)]
 mod tests;

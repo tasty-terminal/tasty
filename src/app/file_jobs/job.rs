@@ -1192,13 +1192,13 @@ use copy_meta::{FolderModes, keep_file_meta};
 pub(crate) mod leftover;
 
 #[cfg(test)]
-#[path = "job_tests.rs"]
+#[path = "tests/job_tests.rs"]
 pub(crate) mod tests;
 
 #[cfg(test)]
-#[path = "storage_failure_tests.rs"]
+#[path = "tests/storage_failure_tests.rs"]
 mod storage_failure_tests;
 
 #[cfg(test)]
-#[path = "os_trash_tests.rs"]
+#[path = "tests/os_trash_tests.rs"]
 mod os_trash_tests;

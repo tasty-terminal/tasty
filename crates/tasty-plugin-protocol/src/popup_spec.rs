@@ -190,5 +190,5 @@ pub struct PopupShowResult {
 }
 
 #[cfg(test)]
-#[path = "popup_spec_tests.rs"]
+#[path = "tests/popup_spec_tests.rs"]
 mod tests;

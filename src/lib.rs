@@ -36,6 +36,7 @@ mod input;
 mod intent;
 mod model;
 #[cfg(test)]
+#[path = "tests/namespace_table_for_tests.rs"]
 mod namespace_table_for_tests;
 #[cfg(all(test, feature = "gui"))]
 mod painted_test_support;

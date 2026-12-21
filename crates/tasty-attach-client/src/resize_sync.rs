@@ -368,5 +368,5 @@ impl ResizeSync {
 }
 
 #[cfg(test)]
-#[path = "resize_sync_tests.rs"]
+#[path = "tests/resize_sync_tests.rs"]
 mod tests;

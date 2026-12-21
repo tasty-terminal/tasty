@@ -439,6 +439,7 @@ fn header_frame(ctx: &egui::Context, th: &theme::Theme) -> egui::Frame {
 mod add;
 mod attention;
 #[cfg(test)]
+#[path = "ui/tests/header_tests.rs"]
 mod header_tests;
 mod list;
 #[cfg(test)]

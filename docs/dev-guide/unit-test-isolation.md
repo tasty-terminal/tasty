@@ -133,7 +133,7 @@ Linux의 winit `EventLoop`는 프로세스마다 한 번만 만들 수 있다. `
 - 자식에 `ulimit -f` 같은 파일 크기 상한을 걸면 그 상한은 물려받은 stdout·stderr 에도 적용된다. 부모 출력이
   이미 상한을 넘은 로그 파일이면 자식의 첫 출력부터 EFBIG 로 실패하고 오류 본문도 남지 않는다. 이 경우 출력은
   파이프(`output()`)로 받고 임시 경로의 파일로 보내지 않는다. 그 파일에도 같은 상한이 걸린다
-  (`crates/tasty-memory/src/batch/batch_tests.rs` 의 `a_commit_that_hits_a_real_write_error_publishes_nothing`).
+  (`crates/tasty-memory/src/batch/tests/batch_tests.rs` 의 `a_commit_that_hits_a_real_write_error_publishes_nothing`).
 
 실패 경로에서는 자식의 `test result: FAILED` 줄이 부모의 실패 메시지 안에 그대로 나온다. 이때 부모 실행도
 실패이므로 판정은 바뀌지 않는다.
@@ -653,7 +653,7 @@ webhooks.toml 섹션 API가 반환 전에 잠금을 풀었는지 `try_lock`으�
 이 단정을 쓰는 시험은 위의 자식 재실행 방식으로 자기 시험 하나만 `--test-threads=1`로 새 프로세스에서
 실행한다. 그 프로세스에서는 다른 시험이 자식을 띄우지 않는다. 부모는 자식의 성공 종료와
 `test result: ok. 1 passed`를 함께 확인해 이름 필터 오류를 통과로 세지 않는다.
-`crates/tasty-settings/src/webhook_port_file/backend_tests.rs`의 `unlocked()`는 이 자식 안에서만
+`crates/tasty-settings/src/webhook_port_file/tests/backend_tests.rs`의 `unlocked()`는 이 자식 안에서만
 실행되도록 확인한다. `crates/tasty-cli/src/local/port.rs`의 offline adapter 시험도 같은 방식이다.
 재시도형 단정은 쓰지 않는다. 해제가 늦어지는 결함도 통과시키기 때문이다.
 

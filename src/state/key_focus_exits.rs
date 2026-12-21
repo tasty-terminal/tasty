@@ -111,5 +111,5 @@ pub(crate) fn is_plugin_surface(engine: &EngineRead<'_>, surface_id: u32) -> boo
 }
 
 #[cfg(test)]
-#[path = "key_focus_exits_tests.rs"]
+#[path = "tests/key_focus_exits_tests.rs"]
 mod tests;

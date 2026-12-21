@@ -712,5 +712,5 @@ fn draw_item(
 }
 
 #[cfg(test)]
-#[path = "bar_tests.rs"]
+#[path = "tests/bar_tests.rs"]
 mod tests;

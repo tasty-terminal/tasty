@@ -1060,10 +1060,13 @@ pub(crate) use occupied::draw_occupied_overlays;
 
 pub(crate) mod held_document;
 #[cfg(test)]
+#[path = "egui_panels/tests/hidden_preview_tests.rs"]
 mod hidden_preview_tests;
 #[cfg(test)]
+#[path = "egui_panels/tests/menu_fallback_tests.rs"]
 mod menu_fallback_tests;
 #[cfg(test)]
+#[path = "egui_panels/tests/minimized_tests.rs"]
 mod minimized_tests;
 
 #[cfg(test)]

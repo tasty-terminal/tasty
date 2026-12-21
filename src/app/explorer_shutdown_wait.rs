@@ -18,5 +18,5 @@ pub(super) fn keep_waiting(remaining: usize, deadline: &mut Option<Instant>, now
 }
 
 #[cfg(test)]
-#[path = "explorer_shutdown_wait_tests.rs"]
+#[path = "tests/explorer_shutdown_wait_tests.rs"]
 mod tests;

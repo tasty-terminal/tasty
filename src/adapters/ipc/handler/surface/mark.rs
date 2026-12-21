@@ -407,5 +407,5 @@ mod tests {
 }
 
 #[cfg(test)]
-#[path = "mark_scan_tests.rs"]
+#[path = "tests/mark_scan_tests.rs"]
 mod scan_tests;

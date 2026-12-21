@@ -21,9 +21,11 @@ pub mod task_output_ref;
 mod task_tx;
 pub mod task_waker;
 #[cfg(test)]
+#[path = "tests/terminal_cleanup_tests.rs"]
 mod terminal_cleanup_tests;
 mod terminal_recovery;
 #[cfg(test)]
+#[path = "tests/terminal_recovery_tests.rs"]
 mod terminal_recovery_tests;
 mod workflow_run;
 pub use report::ReportSelection;

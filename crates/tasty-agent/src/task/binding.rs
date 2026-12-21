@@ -1062,5 +1062,5 @@ fn value_at<'v>(value: &'v Value, pointer: &str) -> Option<&'v Value> {
 }
 
 #[cfg(test)]
-#[path = "binding_tests.rs"]
+#[path = "tests/binding_tests.rs"]
 mod tests;

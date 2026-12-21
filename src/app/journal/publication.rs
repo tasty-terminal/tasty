@@ -924,5 +924,5 @@ impl JournalApplication {
 }
 
 #[cfg(all(test, feature = "gui"))]
-#[path = "popup_publication_tests.rs"]
+#[path = "tests/popup_publication_tests.rs"]
 mod popup_publication_tests;

@@ -300,7 +300,7 @@ fn global_hook_command(command: &str, strip: Vec<std::ffi::OsString>) -> std::pr
 }
 
 #[cfg(all(test, unix))]
-#[path = "global_pending_tests.rs"]
+#[path = "tests/global_pending_tests.rs"]
 mod pending_tests;
 
 #[cfg(test)]

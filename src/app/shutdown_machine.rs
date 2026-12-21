@@ -747,10 +747,11 @@ mod capture_file_tests {
 }
 
 #[cfg(all(test, target_os = "linux"))]
+#[path = "shutdown_machine/tests/settings_export_tests.rs"]
 mod settings_export_tests;
 
 #[cfg(all(test, target_os = "linux"))]
-#[path = "plugin_file_lifecycle/gui_shutdown_tests.rs"]
+#[path = "plugin_file_lifecycle/tests/gui_shutdown_tests.rs"]
 mod plugin_file_shutdown_tests;
 
 /// 레이아웃 복원을 끈 종료에서 engine 없이 보관된 디스플레이 레이아웃을 은퇴 대기열에 넣는다. 열린

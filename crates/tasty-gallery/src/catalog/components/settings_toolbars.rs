@@ -333,7 +333,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
 }
 
 #[cfg(test)]
-#[path = "settings_toolbars_tests.rs"]
+#[path = "tests/settings_toolbars_tests.rs"]
 mod tests;
 
 /// 정본 View 한 칸. 공용 칸의 줄바꿈 줄은 라벨과 창 콘텐츠 열을 옆으로 놓으므로, 본문을 세로로 쌓아 라벨 아래에 열이

@@ -581,21 +581,27 @@ fn postprocess_phase(task: &Task) -> Option<PostprocessPhase> {
 fn _agent_error_link(_e: AgentError) {}
 
 #[cfg(test)]
+#[path = "runner/tests/await_answer_tests.rs"]
 mod await_answer_tests;
 
 #[cfg(test)]
+#[path = "runner/tests/pending_tests.rs"]
 mod pending_tests;
 
 #[cfg(test)]
+#[path = "runner/tests/postprocess_tests.rs"]
 mod postprocess_tests;
 
 #[cfg(test)]
+#[path = "runner/tests/retried_tests.rs"]
 mod retried_tests;
 
 #[cfg(test)]
+#[path = "runner/tests/spawned_tests.rs"]
 mod spawned_tests;
 
 #[cfg(test)]
+#[path = "runner/tests/stop_tests.rs"]
 mod stop_tests;
 
 #[cfg(test)]

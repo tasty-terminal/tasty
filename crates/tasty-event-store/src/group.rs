@@ -171,4 +171,5 @@ impl CommitGroup<'_> {
 }
 
 #[cfg(test)]
+#[path = "group/tests/read_tests.rs"]
 mod read_tests;

@@ -765,5 +765,5 @@ fn elide_front_mono(ui: &egui::Ui, th: &theme::Theme, s: &str, max_w: f32) -> St
 }
 
 #[cfg(test)]
-#[path = "download_run_tests.rs"]
+#[path = "tests/download_run_tests.rs"]
 mod tests;

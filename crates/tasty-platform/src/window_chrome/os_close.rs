@@ -339,6 +339,7 @@ mod imp {
 }
 
 #[cfg(all(test, target_os = "linux"))]
+#[path = "os_close/tests/wm_name_tests.rs"]
 mod wm_name_tests;
 
 #[cfg(test)]

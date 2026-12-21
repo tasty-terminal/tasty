@@ -15,7 +15,7 @@ mod boot;
 mod memory;
 pub(crate) mod sessions;
 #[cfg(test)]
-#[path = "budget/sessions_tests.rs"]
+#[path = "budget/tests/sessions_tests.rs"]
 mod sessions_tests;
 mod usage;
 pub(crate) use boot::boot_id;

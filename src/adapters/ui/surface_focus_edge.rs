@@ -196,6 +196,7 @@ fn subtract(rect: egui::Rect, holes: &[egui::Rect]) -> Vec<egui::Rect> {
 }
 
 #[cfg(test)]
+#[path = "surface_focus_edge/tests/scene_tests.rs"]
 mod scene_tests;
 
 #[cfg(test)]

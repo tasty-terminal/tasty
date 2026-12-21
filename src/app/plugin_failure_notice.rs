@@ -120,5 +120,5 @@ fn notice(report: &FailureReport) -> (NotificationLevel, String, String) {
 }
 
 #[cfg(test)]
-#[path = "plugin_failure_notice_tests.rs"]
+#[path = "tests/plugin_failure_notice_tests.rs"]
 mod tests;

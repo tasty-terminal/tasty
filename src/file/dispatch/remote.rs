@@ -333,5 +333,5 @@ fn report_unsupported(
 }
 
 #[cfg(test)]
-#[path = "remote_tests.rs"]
+#[path = "tests/remote_tests.rs"]
 mod tests;

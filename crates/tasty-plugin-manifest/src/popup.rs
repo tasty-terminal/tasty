@@ -113,5 +113,5 @@ pub fn validate_popup_decl(id: &str, decl: &PopupDecl) -> Result<(), String> {
 }
 
 #[cfg(test)]
-#[path = "popup_tests.rs"]
+#[path = "tests/popup_tests.rs"]
 mod tests;

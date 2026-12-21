@@ -221,5 +221,5 @@ fn waiting_line(ui: &mut egui::Ui, theme: &Theme, text: &str) {
 }
 
 #[cfg(test)]
-#[path = "rename_popup_tests.rs"]
+#[path = "tests/rename_popup_tests.rs"]
 mod tests;

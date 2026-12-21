@@ -33,5 +33,5 @@ pub(crate) fn plugin_popup_edit_target(
 }
 
 #[cfg(test)]
-#[path = "edit_target_tests.rs"]
+#[path = "tests/edit_target_tests.rs"]
 mod tests;

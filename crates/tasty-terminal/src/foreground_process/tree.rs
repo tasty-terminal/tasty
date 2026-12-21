@@ -108,5 +108,5 @@ impl ProcessSnapshot {
 }
 
 #[cfg(test)]
-#[path = "tree_tests.rs"]
+#[path = "tests/tree_tests.rs"]
 mod tests;

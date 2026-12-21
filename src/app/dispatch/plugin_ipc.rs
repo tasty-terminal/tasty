@@ -686,9 +686,9 @@ mod tests {
 }
 
 #[cfg(all(test, target_os = "linux"))]
-#[path = "plugin_ipc_redraw_tests.rs"]
+#[path = "tests/plugin_ipc_redraw_tests.rs"]
 mod redraw_tests;
 
 #[cfg(all(test, target_os = "linux"))]
-#[path = "plugin_ipc_accept_tests.rs"]
+#[path = "tests/plugin_ipc_accept_tests.rs"]
 mod accept_tests;

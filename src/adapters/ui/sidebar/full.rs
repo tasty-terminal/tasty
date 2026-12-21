@@ -593,5 +593,5 @@ pub(super) fn apply_attach_loading(
 }
 
 #[cfg(test)]
-#[path = "full_tests.rs"]
+#[path = "tests/full_tests.rs"]
 mod tests;

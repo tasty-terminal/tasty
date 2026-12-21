@@ -47,8 +47,10 @@ pub struct PluginCliEntry {
 }
 
 #[cfg(test)]
+#[path = "tests/hyphen_tests.rs"]
 mod hyphen_tests;
 #[cfg(test)]
+#[path = "tests/min_version_tests.rs"]
 mod min_version_tests;
 #[cfg(test)]
 mod tests;

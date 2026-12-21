@@ -454,4 +454,5 @@ pub(crate) fn close_popup(state: &mut MainViewState, node: PopupNode, reason: Po
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+#[path = "dispatch/tests/visit_tests.rs"]
 mod visit_tests;

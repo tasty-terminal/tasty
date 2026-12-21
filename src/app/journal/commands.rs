@@ -1078,19 +1078,25 @@ impl Commands {
     }
 }
 #[cfg(test)]
+#[path = "commands/tests/close_history_tests.rs"]
 mod close_history_tests;
 #[cfg(test)]
+#[path = "commands/tests/close_pause_tests.rs"]
 mod close_pause_tests;
 #[cfg(test)]
+#[path = "commands/tests/close_remote_tests.rs"]
 mod close_remote_tests;
 #[cfg(test)]
+#[path = "commands/tests/remote_cwd_tests.rs"]
 mod remote_cwd_tests;
 // The selection follows a completed intent only in the GUI; headless keeps no View activation.
 #[cfg(all(test, feature = "gui"))]
+#[path = "commands/tests/remote_selection_tests.rs"]
 mod remote_selection_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(all(test, feature = "gui"))]
+#[path = "commands/tests/window_input_tests.rs"]
 mod window_input_tests;
 
 // Stream JSON through a hash so raw terminal input is never retained as a command digest.

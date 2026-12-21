@@ -401,5 +401,5 @@ fn show_band_bay<R>(
 }
 
 #[cfg(test)]
-#[path = "bars_tests.rs"]
+#[path = "tests/bars_tests.rs"]
 mod tests;

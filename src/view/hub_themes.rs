@@ -812,5 +812,5 @@ fn stopped() -> HubError {
 }
 
 #[cfg(test)]
-#[path = "hub_themes_tests.rs"]
+#[path = "tests/hub_themes_tests.rs"]
 mod tests;

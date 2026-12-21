@@ -1109,5 +1109,5 @@ impl PopupManager {
 }
 
 #[cfg(test)]
-#[path = "lists_tests.rs"]
+#[path = "tests/lists_tests.rs"]
 mod tests;

@@ -168,4 +168,5 @@ mod plugin_file_shutdown_tests {
 }
 
 #[cfg(all(test, target_os = "linux"))]
+#[path = "file_drain/tests/composition_tests.rs"]
 pub(super) mod composition_tests;

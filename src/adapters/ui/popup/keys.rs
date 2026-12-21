@@ -484,9 +484,9 @@ impl PopupKeys {
 }
 
 #[cfg(test)]
-#[path = "keys_tests.rs"]
+#[path = "tests/keys_tests.rs"]
 mod tests;
 
 #[cfg(test)]
-#[path = "keys_passage_tests.rs"]
+#[path = "tests/keys_passage_tests.rs"]
 mod passage_tests;

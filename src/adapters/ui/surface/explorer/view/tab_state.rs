@@ -249,5 +249,5 @@ impl ExplorerView {
 }
 
 #[cfg(test)]
-#[path = "tab_state_tests.rs"]
+#[path = "tests/tab_state_tests.rs"]
 mod tests;

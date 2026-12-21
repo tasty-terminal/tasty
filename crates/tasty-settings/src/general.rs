@@ -873,7 +873,7 @@ fn ensure_compiled_zshenv_in(dir: Option<&std::path::Path>) {
 /// 실제 OS 홈 조회가 None이 되는 환경은 이 시험에서 재현하지 않는다. HOME을 지워도
 /// passwd에서 홈을 찾을 수 있어 순수 함수에 None을 주입하는 검사와 구분한다.
 #[cfg(all(test, unix))]
-#[path = "general/shell_extension_tests.rs"]
+#[path = "general/tests/shell_extension_tests.rs"]
 mod shell_extension_tests;
 
 #[cfg(test)]

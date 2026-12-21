@@ -3203,13 +3203,15 @@ mod tests {
 
 // plugin 팝업 셸 테두리의 포커스 쌍 장면 시험. 인라인 `tests`의 장면 도우미를 쓴다.
 #[cfg(all(test, feature = "gui"))]
+#[path = "popup_render/tests/focus_border_tests.rs"]
 mod focus_border_tests;
 
 // 플러그인 프로세스 없이 렌더 루프의 사용자 활성화 기록과 정리를 검사한다.
 #[cfg(test)]
-#[path = "popup_render_activation_tests.rs"]
+#[path = "tests/popup_render_activation_tests.rs"]
 mod activation_tests;
 
 // 메인 창 plugin Window 덮개의 창 하한 장면 시험. host 장면 시험과 gfx 층 정렬 시험도 이 장면을 쓴다.
 #[cfg(all(test, feature = "gui"))]
+#[path = "popup_render/tests/cover_floor_tests.rs"]
 pub(crate) mod cover_floor_tests;

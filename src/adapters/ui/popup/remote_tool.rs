@@ -2,13 +2,16 @@
 //! tasty-attach 프로필은 Attach 탭에서만 다루며 SSH 프로필 참조 또는 직접 입력을 지원한다.
 
 #[cfg(test)]
+#[path = "remote_tool/tests/fade_tests.rs"]
 mod fade_tests;
 mod forms;
 #[cfg(test)]
+#[path = "remote_tool/tests/hint_color_tests.rs"]
 mod hint_color_tests;
 mod receipts;
 mod reveal;
 #[cfg(test)]
+#[path = "remote_tool/tests/reveal_tests.rs"]
 mod reveal_tests;
 pub(crate) use forms::{AttachForm, PasskeyForm, ProfileForm};
 use receipts::enqueue;

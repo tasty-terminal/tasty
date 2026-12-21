@@ -454,5 +454,5 @@ impl Drop for Session {
 mod tests;
 
 #[cfg(test)]
-#[path = "x11/proxy_tests.rs"]
+#[path = "x11/tests/proxy_tests.rs"]
 mod proxy_tests;

@@ -532,13 +532,17 @@ impl App {
 mod tests;
 
 #[cfg(all(test, feature = "gui"))]
+#[path = "plugin_file_lifecycle/tests/shortcut_tests.rs"]
 mod shortcut_tests;
 
 #[cfg(test)]
+#[path = "plugin_file_lifecycle/tests/classification_tests.rs"]
 mod classification_tests;
 
 #[cfg(all(test, target_os = "linux"))]
+#[path = "plugin_file_lifecycle/tests/shutdown_tests.rs"]
 pub(crate) mod shutdown_tests;
 
 #[cfg(all(test, feature = "gui", target_os = "linux"))]
+#[path = "plugin_file_lifecycle/tests/native_tests.rs"]
 pub(crate) mod native_tests;

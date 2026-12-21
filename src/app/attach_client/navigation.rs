@@ -1,6 +1,7 @@
 //! Mirror selection mapping; no transport or execution owner is required.
 
 #[cfg(test)]
+#[path = "navigation/tests/layout_tests.rs"]
 mod layout_tests;
 #[cfg(test)]
 mod tests;

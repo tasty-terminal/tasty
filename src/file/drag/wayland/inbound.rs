@@ -362,5 +362,5 @@ impl Inbound {
 }
 
 #[cfg(test)]
-#[path = "inbound_tests.rs"]
+#[path = "tests/inbound_tests.rs"]
 mod tests;

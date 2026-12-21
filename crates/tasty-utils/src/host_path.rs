@@ -288,5 +288,5 @@ fn components(path: &str, syntax: PathSyntax) -> (String, Vec<&str>) {
 }
 
 #[cfg(test)]
-#[path = "host_path_tests.rs"]
+#[path = "tests/host_path_tests.rs"]
 mod tests;

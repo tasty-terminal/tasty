@@ -925,5 +925,5 @@ fn all_paths(report: &Report) -> String {
 }
 
 #[cfg(test)]
-#[path = "ops_tests.rs"]
+#[path = "tests/ops_tests.rs"]
 mod tests;

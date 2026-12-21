@@ -1,6 +1,6 @@
 mod attach_mesh_input;
 #[cfg(all(test, target_os = "linux"))]
-#[path = "main/bay_frame_tests.rs"]
+#[path = "main/tests/bay_frame_tests.rs"]
 mod bay_frame_tests;
 mod category_menu;
 pub(crate) mod clipboard;

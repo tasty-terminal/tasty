@@ -3,6 +3,7 @@
 //! 저장도 원본 전체로 한다. 사본은 원본 리비전이 바뀌면 다시 복사한다.
 
 #[cfg(all(test, feature = "gui"))]
+#[path = "shared_list/tests/dirty_age_tests.rs"]
 mod dirty_age_tests;
 #[cfg(all(test, feature = "gui"))]
 mod tests;

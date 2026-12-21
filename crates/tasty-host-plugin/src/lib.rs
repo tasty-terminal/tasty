@@ -29,8 +29,10 @@ pub mod reserved_removal;
 pub mod settings_registry;
 pub mod start_phase;
 #[cfg(test)]
+#[path = "tests/test_fake_plugin.rs"]
 mod test_fake_plugin;
 #[cfg(test)]
+#[path = "tests/test_support.rs"]
 mod test_support;
 pub mod tool_registry;
 pub mod trust_verdict;

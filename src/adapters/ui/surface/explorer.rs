@@ -1606,11 +1606,14 @@ fn tool_icon(ui: &mut egui::Ui, theme: &Theme, icon: Icon, enabled: bool, tip: &
 }
 
 #[cfg(test)]
+#[path = "explorer/tests/grid_zoom_tests.rs"]
 mod grid_zoom_tests;
 #[cfg(test)]
+#[path = "explorer/tests/virtual_tests.rs"]
 mod virtual_tests;
 
 #[cfg(test)]
+#[path = "explorer/tests/seg_toggle_tests.rs"]
 mod seg_toggle_tests;
 
 #[cfg(test)]

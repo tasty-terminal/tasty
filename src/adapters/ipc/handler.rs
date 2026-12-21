@@ -1,11 +1,14 @@
 mod agent_children;
 mod checked;
 #[cfg(all(test, debug_assertions))]
+#[path = "handler/tests/cli_entry_debug_tests.rs"]
 mod cli_entry_debug_tests;
 #[cfg(test)]
+#[path = "handler/tests/cli_entry_tests.rs"]
 pub(crate) mod cli_entry_tests;
 // 헤드리스에는 attach.into_gui arm이 없다. GUI는 App 층이 먼저 답한다.
 #[cfg(all(test, not(feature = "gui")))]
+#[path = "handler/tests/attach_into_gui_headless_tests.rs"]
 mod attach_into_gui_headless_tests;
 mod completion_strategy;
 #[cfg(all(debug_assertions, feature = "gui"))]
@@ -28,6 +31,7 @@ mod debug_terminal;
 mod debug_webview_overlay;
 pub(crate) mod deferred;
 #[cfg(test)]
+#[path = "handler/tests/engine_socket_tests.rs"]
 mod engine_socket_tests;
 mod file_handler;
 #[cfg(feature = "gui")]
@@ -40,11 +44,14 @@ mod git_viewer;
 mod hook_handler;
 pub(crate) mod idempotency;
 #[cfg(test)]
+#[path = "handler/tests/intent_order_tests.rs"]
 mod intent_order_tests;
 #[cfg(test)]
+#[path = "handler/tests/message_queue_notice_tests.rs"]
 mod message_queue_notice_tests;
 // 창 라우터 호출자 검사는 해당 라우터와 같은 GUI 조건에서 실행한다.
 #[cfg(all(test, feature = "gui"))]
+#[path = "handler/tests/window_router_caller_tests.rs"]
 mod window_router_caller_tests;
 // `list_global` 이 두 hook 목록을 합산하므로 크레이트 안에서 보여야 한다.
 pub(crate) mod hooks;
@@ -78,6 +85,7 @@ mod pressure;
 pub(crate) mod pty;
 mod recent;
 #[cfg(test)]
+#[path = "handler/tests/remote_file_tests.rs"]
 mod remote_file_tests;
 mod remote_profile;
 mod settings;

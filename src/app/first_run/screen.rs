@@ -1,6 +1,7 @@
 mod command_line;
 mod draw;
 #[cfg(test)]
+#[path = "screen/tests/install_progress_tests.rs"]
 mod install_progress_tests;
 
 use super::{

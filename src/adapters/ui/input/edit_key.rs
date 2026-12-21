@@ -195,5 +195,5 @@ impl From<EditKey> for crate::webview::WebViewEditAction {
 }
 
 #[cfg(test)]
-#[path = "edit_key_tests.rs"]
+#[path = "tests/edit_key_tests.rs"]
 mod tests;

@@ -161,5 +161,5 @@ fn edit_request(mgr: &mut PluginManager, ask: &PluginEditAsk) -> Option<PluginEd
 }
 
 #[cfg(test)]
-#[path = "plugin_popup_edit_tests.rs"]
+#[path = "tests/plugin_popup_edit_tests.rs"]
 mod tests;

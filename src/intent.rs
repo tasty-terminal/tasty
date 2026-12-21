@@ -8,9 +8,11 @@
 //! 설계는 docs/design/flows/action-dispatch.md를 따른다.
 
 #[cfg(all(test, feature = "gui"))]
+#[path = "intent/tests/apply_error_tests.rs"]
 mod apply_error_tests;
 mod failure_feedback;
 #[cfg(all(test, feature = "gui"))]
+#[path = "intent/tests/palette_menu_tests.rs"]
 mod palette_menu_tests;
 // 헤드리스용 큐 처리를 GUI 조합의 시험에서도 검증한다.
 #[cfg(any(not(feature = "gui"), test))]

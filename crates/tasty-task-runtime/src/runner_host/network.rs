@@ -1132,5 +1132,5 @@ fn with_placed(mut handle: Value, status: &Value) -> Value {
 }
 
 #[cfg(test)]
-#[path = "network/placement_tests.rs"]
+#[path = "network/tests/placement_tests.rs"]
 mod tests;

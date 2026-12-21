@@ -12,6 +12,7 @@ pub(crate) mod ops;
 mod path_index;
 pub(crate) mod poll;
 #[cfg(test)]
+#[path = "view/tests/remote_cache_tests.rs"]
 mod remote_cache_tests;
 mod remote_reload;
 mod selection;

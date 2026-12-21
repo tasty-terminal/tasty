@@ -1299,5 +1299,5 @@ fn retract_edit(events: &mut Vec<egui::Event>, edit: EditKey) -> bool {
 }
 
 #[cfg(test)]
-#[path = "edit_keys_tests.rs"]
+#[path = "tests/edit_keys_tests.rs"]
 mod tests;

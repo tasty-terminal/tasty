@@ -438,5 +438,5 @@ edit_outcome_api!(super::EguiMeshSurface);
 edit_outcome_api!(super::EguiMeshPopup);
 
 #[cfg(test)]
-#[path = "edit_tests.rs"]
+#[path = "tests/edit_tests.rs"]
 mod tests;

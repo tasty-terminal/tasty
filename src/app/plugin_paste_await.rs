@@ -340,5 +340,5 @@ fn end_await(
 }
 
 #[cfg(test)]
-#[path = "plugin_paste_await_tests.rs"]
+#[path = "tests/plugin_paste_await_tests.rs"]
 mod tests;

@@ -965,16 +965,21 @@ pub(crate) fn main_view_class(
 }
 
 #[cfg(test)]
+#[path = "window_lifecycle/tests/new_engine_settings_tests.rs"]
 mod new_engine_settings_tests;
 
 #[cfg(test)]
+#[path = "window_lifecycle/tests/register_focus_tests.rs"]
 mod register_focus_tests;
 #[cfg(test)]
+#[path = "window_lifecycle/tests/theme_overrides_tests.rs"]
 mod theme_overrides_tests;
 // X11 EventLoop 도우미로 App 을 세우는 시험이라 Linux 에서만 컴파일한다.
 #[cfg(all(test, target_os = "linux"))]
+#[path = "window_lifecycle/tests/settings_conform_tests.rs"]
 mod settings_conform_tests;
 #[cfg(all(test, target_os = "linux"))]
+#[path = "window_lifecycle/tests/unsaved_theme_tests.rs"]
 mod unsaved_theme_tests;
 
 #[cfg(test)]

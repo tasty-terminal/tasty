@@ -69,5 +69,5 @@ pub fn check(task: &Task, what: &str, limit: usize) -> Result<(), String> {
 }
 
 #[cfg(test)]
-#[path = "record_limit_tests.rs"]
+#[path = "tests/record_limit_tests.rs"]
 mod tests;

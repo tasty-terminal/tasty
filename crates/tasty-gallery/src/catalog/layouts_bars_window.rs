@@ -785,5 +785,5 @@ pub fn draw_band(ui: &mut egui::Ui, theme: &Theme) {
 }
 
 #[cfg(test)]
-#[path = "layouts_bars_window_tests.rs"]
+#[path = "tests/layouts_bars_window_tests.rs"]
 mod tests;

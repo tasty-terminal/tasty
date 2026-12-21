@@ -2,6 +2,7 @@
 
 mod completion;
 #[cfg(test)]
+#[path = "decider/tests/poison_tests.rs"]
 mod poison_tests;
 mod transfer;
 

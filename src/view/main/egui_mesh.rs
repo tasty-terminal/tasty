@@ -1015,7 +1015,7 @@ impl MainView {
 }
 
 #[cfg(test)]
-#[path = "egui_mesh_button_tests.rs"]
+#[path = "tests/egui_mesh_button_tests.rs"]
 mod button_tests;
 
 #[cfg(test)]

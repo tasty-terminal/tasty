@@ -1036,5 +1036,5 @@ pub fn find(id: &str) -> Option<&'static PopupDef> {
 
 /// 정의마다 선언 값이 옛 id 명부와 같은지 표로 확인한다.
 #[cfg(test)]
-#[path = "decl_table_tests.rs"]
+#[path = "tests/decl_table_tests.rs"]
 mod decl_table_tests;

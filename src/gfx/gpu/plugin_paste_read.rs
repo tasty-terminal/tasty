@@ -136,5 +136,5 @@ pub(crate) fn plugin_read_tag(seq: u64) -> u64 {
 }
 
 #[cfg(test)]
-#[path = "plugin_paste_read_tests.rs"]
+#[path = "tests/plugin_paste_read_tests.rs"]
 mod tests;

@@ -363,4 +363,5 @@ impl HttpReply {
 mod tests;
 
 #[cfg(test)]
+#[path = "html_http/tests/correction_tests.rs"]
 mod correction_tests;

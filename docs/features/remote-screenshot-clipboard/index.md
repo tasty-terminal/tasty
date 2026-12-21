@@ -192,7 +192,7 @@ mirror 캡처는 전송을 접수한 것만으로 성공을 알리지 않는다.
 이 결과가 네이티브 영역 선택 UI의 검증을 뜻하지는 않는다. `clipboard.set_text`는 실제 CLI로 확인했다.
 
 결과 분류의 후보 순서·폴백·멈춤은 임시 `PATH` 의 도구 shim 으로 단위 시험한다
-(`crates/tasty-platform/src/screen_capture/linux_tests.rs`). shim 결과는 OS 네이티브 취소의 검증이 아니다.
+(`crates/tasty-platform/src/screen_capture/tests/linux_tests.rs`). shim 결과는 OS 네이티브 취소의 검증이 아니다.
 실제 도구로는 Linux X11(Xvfb)에서 scrot 1.10 의 Esc 취소·영역 선택 성공, 그리고 실행 중인
 gnome-screenshot 41.0 이 비정상 종료한 뒤 scrot 으로 넘어가 Esc 로 취소되는 흐름을 확인했다.
 Wayland 도구(grim·slurp)와 macOS 는 실제 실행하지 않았고 소스 기준이다.
@@ -210,4 +210,4 @@ Windows client 에서 Xvfb 디스플레이의 Linux GUI 서버로 SSH 터널을 
 - 원격 전송(client): `src/app/attach_client/bulk.rs`(`forward_capture_to_remote_clipboard`), `src/app/attach_client/wire.rs`(`send_control_frame`, `parse_reply`), `src/app/attach_client/output/apply_event.rs`(`MirrorEvent::CaptureResult`).
 - 원격 수신(server): `crates/tasty-attach-host/src/stream_hub.rs`(`CaptureUploadMsg`, `pump_inbound` 분류), `src/remote/capture_upload.rs`(`CaptureUploadRegistry`), `src/remote/server.rs`(`admit_capture_upload`, `prepare_capture`, `publish_capture`, `push_capture_result`, headless 전용 `finalize_capture_upload`), `src/app/image_jobs/capture.rs`(GUI worker 제출, Windows 게시, 회신 대조). GUI(`src/app/event_handler.rs::apply_capture_upload_msg`)와 headless(`src/boot/headless_stream.rs::apply_capture_uploads`) 양쪽 진입점이 같은 접수·저장·회신 함수를 쓴다.
 - IPC/CLI: `crates/tasty-ipc/src/method_meta.rs`(`clipboard.set_text` → `Permission::ClipboardWrite`), `src/app/ipc/app_methods.rs`(`ipc_handle_clipboard_set_text`), `crates/tasty-cli/src/commands/clipboard.rs`(`ClipboardCommands::SetText`), `crates/tasty-cli/src/request/clipboard.rs`.
-- 테스트: `crates/tasty-ipc/src/method_meta_tests.rs`(`clipboard_set_text_is_release`), `crates/tasty-attach-host/src/stream_hub.rs`(`pump_inbound_classifies_capture_chunk_and_commit`), `src/remote/capture_upload.rs`(누적/격리 단위 테스트), `crates/tasty-platform/src/screen_capture.rs`(경로·PNG 검사 단위 테스트), `crates/tasty-platform/src/screen_capture/linux_tests.rs`(후보 폴백·취소·출력 없음 분류 shim 시험).
+- 테스트: `crates/tasty-ipc/src/tests/method_meta_tests.rs`(`clipboard_set_text_is_release`), `crates/tasty-attach-host/src/stream_hub.rs`(`pump_inbound_classifies_capture_chunk_and_commit`), `src/remote/capture_upload.rs`(누적/격리 단위 테스트), `crates/tasty-platform/src/screen_capture.rs`(경로·PNG 검사 단위 테스트), `crates/tasty-platform/src/screen_capture/tests/linux_tests.rs`(후보 폴백·취소·출력 없음 분류 shim 시험).

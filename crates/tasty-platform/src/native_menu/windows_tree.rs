@@ -175,5 +175,5 @@ fn item_text(item: &MenuItem) -> String {
 }
 
 #[cfg(test)]
-#[path = "windows_tree_tests.rs"]
+#[path = "tests/windows_tree_tests.rs"]
 mod tests;

@@ -593,6 +593,7 @@ impl super::MainViewState {
 }
 
 #[cfg(test)]
+#[path = "attach_pending/tests/draft_action_tests.rs"]
 pub(crate) mod draft_action_tests;
 #[cfg(test)]
 mod tests;

@@ -713,7 +713,7 @@ mod tests {
 }
 
 #[cfg(test)]
-#[path = "intents_approval_tests.rs"]
+#[path = "tests/intents_approval_tests.rs"]
 mod approval_tests;
 
 /// 한 세션(창 또는 parked)의 요청 묶음을 들어온 순서대로 처리한다. 즉시 요청은 그 세션 상태에 바로 적용하고 Domain

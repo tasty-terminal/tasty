@@ -672,9 +672,11 @@ pub use error_loop::record_error;
 pub fn record_error(_msg: &str) {}
 
 #[cfg(test)]
+#[path = "crash_report/tests/panic_chain_tests.rs"]
 mod panic_chain_tests;
 
 #[cfg(test)]
+#[path = "crash_report/tests/level_check_tests.rs"]
 mod level_check_tests;
 
 #[cfg(test)]

@@ -89,5 +89,5 @@ impl App {
 }
 
 #[cfg(all(test, target_os = "linux"))]
-#[path = "attach_input_tests.rs"]
+#[path = "tests/attach_input_tests.rs"]
 mod tests;

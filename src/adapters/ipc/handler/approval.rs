@@ -246,13 +246,13 @@ pub use summary::{handle_summary_get, handle_summary_set};
 mod tests;
 
 #[cfg(test)]
-#[path = "approval/writer_tests.rs"]
+#[path = "approval/tests/writer_tests.rs"]
 mod writer_tests;
 
 #[cfg(test)]
-#[path = "approval/elevation_guard_tests.rs"]
+#[path = "approval/tests/elevation_guard_tests.rs"]
 mod elevation_guard_tests;
 
 #[cfg(test)]
-#[path = "approval/elevation_responder_tests.rs"]
+#[path = "approval/tests/elevation_responder_tests.rs"]
 mod elevation_responder_tests;

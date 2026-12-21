@@ -12,8 +12,10 @@ pub mod render;
 pub mod view;
 
 #[cfg(test)]
+#[path = "workflow_graph/tests/drawer_tests.rs"]
 mod drawer_tests;
 #[cfg(test)]
+#[path = "workflow_graph/tests/wheel_zoom_tests.rs"]
 mod wheel_zoom_tests;
 
 pub use render::{WorkflowChrome, draw_workflow_graph};

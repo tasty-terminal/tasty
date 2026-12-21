@@ -4,24 +4,33 @@ mod apply_event;
 mod copies;
 
 #[cfg(test)]
+#[path = "output/tests/capture_tests.rs"]
 mod capture_tests;
 #[cfg(test)]
+#[path = "output/tests/close_history_tests.rs"]
 mod close_history_tests;
 #[cfg(test)]
+#[path = "output/tests/close_order_tests.rs"]
 mod close_order_tests;
 #[cfg(test)]
+#[path = "output/tests/home_probe_tests.rs"]
 mod home_probe_tests;
 #[cfg(test)]
+#[path = "output/tests/http_tests.rs"]
 mod http_tests;
 #[cfg(test)]
+#[path = "output/tests/last_surface_close_tests.rs"]
 mod last_surface_close_tests;
 mod list_dir;
 #[cfg(test)]
+#[path = "output/tests/object_lifecycle_tests.rs"]
 mod object_lifecycle_tests;
 #[cfg(test)]
+#[path = "output/tests/popup_boundary_tests.rs"]
 mod popup_boundary_tests;
 mod remote_entry;
 #[cfg(test)]
+#[path = "output/tests/remote_entry_tests.rs"]
 mod remote_entry_tests;
 #[cfg(test)]
 pub(super) mod tests;

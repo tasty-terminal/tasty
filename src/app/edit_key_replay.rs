@@ -231,5 +231,5 @@ impl App {
 }
 
 #[cfg(test)]
-#[path = "edit_key_replay_tests.rs"]
+#[path = "tests/edit_key_replay_tests.rs"]
 mod tests;

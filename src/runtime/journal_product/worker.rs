@@ -3,18 +3,22 @@ mod assembly;
 mod binding;
 mod capture;
 #[cfg(test)]
+#[path = "worker/tests/credit_tests.rs"]
 mod credit_tests;
 mod effects;
 mod group;
 #[cfg(all(test, feature = "gui"))]
+#[path = "worker/tests/kept_retire_tests.rs"]
 mod kept_retire_tests;
 #[cfg(feature = "gui")]
 mod layout_trees;
 mod manifest_rebase;
 #[cfg(test)]
+#[path = "worker/tests/manifest_rebase_tests.rs"]
 mod manifest_rebase_tests;
 mod metrics;
 #[cfg(all(test, unix))]
+#[path = "worker/tests/preservation_tests.rs"]
 mod preservation_tests;
 mod recovery;
 mod resolve;

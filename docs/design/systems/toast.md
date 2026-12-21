@@ -45,7 +45,7 @@ Toast는 “복사됨”, “저장됨”처럼 사용자 조작의 결과를 �
 
 `file_handler.dispatch`는 사용자가 조작한 플러그인 팝업을 검증할 수 있으면 사용자 origin이 된다. markdown 파일열기 팝업이 이 경로다. 사용자 origin을 보존한 mirror forward는 원 요청의 실패 표시 정책을 유지한다. accepted 응답 뒤의 실패 사유는 이미 보낸 응답에 넣지 않고, 접수 응답의 `run`을 `failed`(원격이 결과 전에 끊기면 `unknown`)로 끝내 `run.result {run}`으로 돌려준다([file-handler](../../features/file-handler/index.md#접수-뒤-최종-결과)).
 
-관련 검사는 `src/intent/apply_error_tests.rs`, `src/app/attach_client/agent_origin.rs`, markdown 원문 요청 테스트에 있다. 이 테스트들이 모든 토스트 생성 경로를 검사하는 것은 아니다.
+관련 검사는 `src/intent/tests/apply_error_tests.rs`, `src/app/attach_client/agent_origin.rs`, markdown 원문 요청 테스트에 있다. 이 테스트들이 모든 토스트 생성 경로를 검사하는 것은 아니다.
 
 ### 새 경로를 검토할 때
 

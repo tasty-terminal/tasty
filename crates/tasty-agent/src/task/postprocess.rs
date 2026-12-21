@@ -620,5 +620,5 @@ pub fn finalize_postprocessed(
 }
 
 #[cfg(test)]
-#[path = "postprocess_tests.rs"]
+#[path = "tests/postprocess_tests.rs"]
 mod tests;

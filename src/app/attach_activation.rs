@@ -385,8 +385,11 @@ pub(crate) fn cancel_engine(
 }
 
 #[cfg(all(test, feature = "gui"))]
+#[path = "attach_activation/tests/first_event_tests.rs"]
 mod first_event_tests;
 #[cfg(test)]
+#[path = "attach_activation/tests/force_detach_tests.rs"]
 mod force_detach_tests;
 #[cfg(test)]
+#[path = "attach_activation/tests/order_tests.rs"]
 mod order_tests;

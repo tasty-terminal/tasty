@@ -259,5 +259,5 @@ impl ExplorerViewStore {
 }
 
 #[cfg(test)]
-#[path = "poll_tests.rs"]
+#[path = "tests/poll_tests.rs"]
 mod tests;

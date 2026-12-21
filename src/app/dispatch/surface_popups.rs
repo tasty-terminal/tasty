@@ -204,5 +204,5 @@ mod tests {
 }
 
 #[cfg(all(test, target_os = "linux"))]
-#[path = "surface_popups_tests.rs"]
+#[path = "tests/surface_popups_tests.rs"]
 mod open_tests;

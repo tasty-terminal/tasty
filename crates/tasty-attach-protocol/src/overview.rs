@@ -60,5 +60,5 @@ pub struct OverviewSurface {
 }
 
 #[cfg(test)]
-#[path = "overview_tests.rs"]
+#[path = "tests/overview_tests.rs"]
 mod tests;

@@ -996,9 +996,9 @@ pub fn drag_chip(
 }
 
 #[cfg(test)]
-#[path = "explorer_ops_layout_tests.rs"]
+#[path = "tests/explorer_ops_layout_tests.rs"]
 mod layout_tests;
 
 #[cfg(test)]
-#[path = "explorer_ops_card_key_tests.rs"]
+#[path = "tests/explorer_ops_card_key_tests.rs"]
 mod card_key_tests;

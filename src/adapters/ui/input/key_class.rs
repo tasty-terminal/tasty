@@ -386,5 +386,5 @@ pub(crate) fn winit_mods_of(m: egui::Modifiers, super_held: bool) -> ModifiersSt
 }
 
 #[cfg(test)]
-#[path = "key_class_tests.rs"]
+#[path = "tests/key_class_tests.rs"]
 mod tests;

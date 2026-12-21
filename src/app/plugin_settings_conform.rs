@@ -161,6 +161,7 @@ pub(crate) use headless::conform_headless;
 
 // X11 EventLoop 도우미(`x11_test_loop`)를 쓰므로 그 도우미가 있는 Linux gui 시험 빌드에만 둔다.
 #[cfg(all(test, target_os = "linux", feature = "gui"))]
+#[path = "plugin_settings_conform/tests/gui_tests.rs"]
 mod gui_tests;
 // 쓰는 시험이 있는 빌드에만 둔다: GUI 쪽 호출자는 모두 Linux gui 시험(X11 EventLoop 도우미)이고, headless 쪽
 // 호출자는 gui 없는 시험이다. 그 밖의 빌드(macOS·Windows gui 시험)에서는 쓰지 않는다.
@@ -173,4 +174,5 @@ pub(crate) mod test_support;
 mod tests;
 // 기동 입구 시험은 X11 EventLoop 도우미와 실제 프로세스로 뜨는 시험 플러그인을 쓴다.
 #[cfg(all(test, target_os = "linux", feature = "gui"))]
+#[path = "plugin_settings_conform/tests/entry_tests.rs"]
 mod entry_tests;

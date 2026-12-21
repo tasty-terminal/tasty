@@ -528,6 +528,7 @@ mod drag_flip;
 mod entries;
 mod entries_scripts;
 #[cfg(test)]
+#[path = "keybindings_tab/tests/entries_tests.rs"]
 mod entries_tests;
 mod import_export;
 #[cfg(test)]

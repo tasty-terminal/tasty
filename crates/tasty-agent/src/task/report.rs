@@ -465,5 +465,5 @@ pub(super) fn project_auto(task: &Task, include_raw: bool, now_ms: u64) -> Value
 }
 
 #[cfg(test)]
-#[path = "report_tests.rs"]
+#[path = "tests/report_tests.rs"]
 mod tests;

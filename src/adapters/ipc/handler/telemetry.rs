@@ -267,9 +267,11 @@ pub(crate) fn put_event(
 
 pub mod anomaly;
 #[cfg(test)]
+#[path = "telemetry/tests/caller_agent_id_tests.rs"]
 mod caller_agent_id_tests;
 pub mod cap;
 #[cfg(test)]
+#[path = "telemetry/tests/notice_text_tests.rs"]
 mod notice_text_tests;
 pub mod query;
 pub mod record;

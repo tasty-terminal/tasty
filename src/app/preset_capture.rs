@@ -1,5 +1,6 @@
 //! Nonblocking preset capture entry points; saved data outlives its originating View.
 #[cfg(all(test, target_os = "linux"))]
+#[path = "preset_capture/tests/shutdown_tests.rs"]
 pub(crate) mod shutdown_tests;
 
 use super::{App, journal::PresetCaptureReply};

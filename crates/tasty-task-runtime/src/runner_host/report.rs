@@ -270,5 +270,5 @@ impl MarkerSink {
 }
 
 #[cfg(test)]
-#[path = "report_tests.rs"]
+#[path = "tests/report_tests.rs"]
 mod tests;

@@ -383,7 +383,7 @@ fn menu_item(item: &MenuItem) -> gtk::MenuItem {
 }
 
 #[cfg(test)]
-#[path = "linux_submenu_tests.rs"]
+#[path = "tests/linux_submenu_tests.rs"]
 mod submenu_tests;
 
 #[cfg(test)]

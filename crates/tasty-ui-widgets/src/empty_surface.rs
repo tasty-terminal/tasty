@@ -210,5 +210,5 @@ pub fn empty_surface(
 }
 
 #[cfg(test)]
-#[path = "empty_surface_tests.rs"]
+#[path = "tests/empty_surface_tests.rs"]
 mod tests;

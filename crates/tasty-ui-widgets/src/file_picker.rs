@@ -1,6 +1,7 @@
 //! File picker presentation shared by the main popup and auxiliary windows.
 mod footer;
 #[cfg(test)]
+#[path = "file_picker/tests/host_badge_tests.rs"]
 mod host_badge_tests;
 mod path_bar;
 mod rows;

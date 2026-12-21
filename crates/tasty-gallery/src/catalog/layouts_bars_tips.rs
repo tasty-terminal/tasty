@@ -370,5 +370,5 @@ pub(crate) fn narrow_popup_rect(
 }
 
 #[cfg(test)]
-#[path = "layouts_bars_tips_tests.rs"]
+#[path = "tests/layouts_bars_tips_tests.rs"]
 mod tests;

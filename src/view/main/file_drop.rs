@@ -352,5 +352,5 @@ fn drop_result_place(
 }
 
 #[cfg(test)]
-#[path = "file_drop_tests.rs"]
+#[path = "tests/file_drop_tests.rs"]
 mod tests;

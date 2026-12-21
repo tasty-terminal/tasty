@@ -1983,9 +1983,11 @@ mod shutdown_tests {
 }
 
 #[cfg(test)]
+#[path = "process/tests/tests_parent_home.rs"]
 mod tests_parent_home;
 
 #[cfg(test)]
+#[path = "process/tests/tests_rx_end.rs"]
 mod tests_rx_end;
 
 pub mod channel_bytes;

@@ -496,7 +496,7 @@ pub(super) fn handle_debug_gpu_stall(
 }
 
 #[cfg(all(test, debug_assertions, feature = "gui"))]
-#[path = "debug_host_popup_instance_tests.rs"]
+#[path = "tests/debug_host_popup_instance_tests.rs"]
 mod host_popup_instance_tests;
 
 #[cfg(all(test, debug_assertions, feature = "gui"))]

@@ -660,7 +660,7 @@ impl ClientSessionState {
 }
 
 #[cfg(test)]
-#[path = "close_locally_tests.rs"]
+#[path = "tests/close_locally_tests.rs"]
 mod close_locally_tests;
 
 #[cfg(test)]

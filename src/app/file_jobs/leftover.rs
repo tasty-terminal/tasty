@@ -463,5 +463,5 @@ fn keep_the_rest(report: &mut Report, rest: &[Leftover]) {
 }
 
 #[cfg(test)]
-#[path = "leftover_tests.rs"]
+#[path = "tests/leftover_tests.rs"]
 mod tests;

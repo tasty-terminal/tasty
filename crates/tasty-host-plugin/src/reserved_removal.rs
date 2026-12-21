@@ -73,5 +73,5 @@ fn still_reserved(dir: &Path) -> Result<bool, ReservedRemovalError> {
 }
 
 #[cfg(test)]
-#[path = "reserved_removal_tests.rs"]
+#[path = "tests/reserved_removal_tests.rs"]
 mod tests;

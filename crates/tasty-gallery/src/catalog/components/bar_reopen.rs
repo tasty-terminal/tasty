@@ -471,5 +471,5 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
 }
 
 #[cfg(test)]
-#[path = "bar_reopen_tests.rs"]
+#[path = "tests/bar_reopen_tests.rs"]
 mod tests;

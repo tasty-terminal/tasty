@@ -458,5 +458,5 @@ mod tests {
 }
 
 #[cfg(all(test, windows))]
-#[path = "listener_inherit_tests.rs"]
+#[path = "tests/listener_inherit_tests.rs"]
 mod inherit_tests;

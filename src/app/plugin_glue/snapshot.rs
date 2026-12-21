@@ -179,5 +179,5 @@ fn reserved_entry(
 }
 
 #[cfg(test)]
-#[path = "snapshot_tests.rs"]
+#[path = "tests/snapshot_tests.rs"]
 mod tests;

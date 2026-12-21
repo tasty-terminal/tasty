@@ -354,5 +354,5 @@ fn as_micros(d: Duration) -> u64 {
 }
 
 #[cfg(test)]
-#[path = "slow_requests_tests.rs"]
+#[path = "tests/slow_requests_tests.rs"]
 mod tests;

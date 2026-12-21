@@ -255,5 +255,5 @@ impl BarsSettings {
 }
 
 #[cfg(test)]
-#[path = "resolve_tests.rs"]
+#[path = "tests/resolve_tests.rs"]
 mod tests;

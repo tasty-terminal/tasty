@@ -39,5 +39,5 @@ pub fn inherited() -> Vec<(OsString, OsString)> {
 }
 
 #[cfg(all(test, unix))]
-#[path = "child_env_tests.rs"]
+#[path = "tests/child_env_tests.rs"]
 mod tests;

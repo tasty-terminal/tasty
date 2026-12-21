@@ -14,6 +14,7 @@
 mod bindings;
 
 #[cfg(test)]
+#[path = "temp_path/tests/scope_tests.rs"]
 mod scope_tests;
 
 use std::path::Path;

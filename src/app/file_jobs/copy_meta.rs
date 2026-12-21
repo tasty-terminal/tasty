@@ -46,5 +46,5 @@ impl FolderModes {
 }
 
 #[cfg(test)]
-#[path = "copy_meta_tests.rs"]
+#[path = "tests/copy_meta_tests.rs"]
 mod tests;

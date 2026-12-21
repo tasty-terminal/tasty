@@ -2470,7 +2470,7 @@ mod default_font_section_tests {
 }
 
 #[cfg(test)]
-#[path = "font_rows_tests.rs"]
+#[path = "tests/font_rows_tests.rs"]
 mod font_rows_tests;
 
 #[cfg(test)]

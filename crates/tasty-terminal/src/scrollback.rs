@@ -940,15 +940,15 @@ impl Scrollback {
 }
 
 #[cfg(test)]
-#[path = "scrollback_disk_write_tests.rs"]
+#[path = "tests/scrollback_disk_write_tests.rs"]
 mod disk_write_tests;
 
 #[cfg(test)]
-#[path = "scrollback_disk_read_tests.rs"]
+#[path = "tests/scrollback_disk_read_tests.rs"]
 mod disk_read_tests;
 
 #[cfg(test)]
-#[path = "scrollback_disk_cap_tests.rs"]
+#[path = "tests/scrollback_disk_cap_tests.rs"]
 mod disk_cap_tests;
 
 #[cfg(test)]

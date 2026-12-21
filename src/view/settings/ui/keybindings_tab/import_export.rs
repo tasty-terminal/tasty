@@ -683,7 +683,9 @@ mod tests {
 }
 
 #[cfg(test)]
+#[path = "import_export/tests/observation_tests.rs"]
 mod observation_tests;
 
 #[cfg(test)]
+#[path = "import_export/tests/notices_tests.rs"]
 mod notices_tests;

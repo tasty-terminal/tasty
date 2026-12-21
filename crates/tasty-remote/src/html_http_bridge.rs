@@ -317,7 +317,9 @@ fn empty() -> Snapshot {
 mod tests;
 
 #[cfg(test)]
+#[path = "html_http_bridge/tests/boundary_tests.rs"]
 mod boundary_tests;
 
 #[cfg(test)]
+#[path = "html_http_bridge/tests/reload_tests.rs"]
 mod reload_tests;

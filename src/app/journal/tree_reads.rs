@@ -135,5 +135,5 @@ impl JournalApplication {
 }
 
 #[cfg(all(test, target_os = "linux"))]
-#[path = "tree_halt_tests.rs"]
+#[path = "tests/tree_halt_tests.rs"]
 mod halt_tests;

@@ -326,4 +326,5 @@ impl HtmlScriptState {
 mod tests;
 
 #[cfg(test)]
+#[path = "remote/tests/web_page_tests.rs"]
 mod web_page_tests;

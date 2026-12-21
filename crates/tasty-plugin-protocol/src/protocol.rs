@@ -940,5 +940,5 @@ pub enum BannerCloseReason {
 }
 
 #[cfg(test)]
-#[path = "protocol_tests.rs"]
+#[path = "tests/protocol_tests.rs"]
 mod tests;

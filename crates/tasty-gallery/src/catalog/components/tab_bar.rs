@@ -2,8 +2,10 @@
 
 mod kit_strip;
 #[cfg(test)]
+#[path = "tab_bar/tests/move_glyph_tests.rs"]
 mod move_glyph_tests;
 #[cfg(test)]
+#[path = "tab_bar/tests/strip_height_tests.rs"]
 mod strip_height_tests;
 
 use tasty_type_appearance::theme::Theme;

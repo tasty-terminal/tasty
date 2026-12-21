@@ -421,7 +421,7 @@ memory·state·file writer의 공통 관측은 [저장 실행기 관측](storage
   일으켜 원인과 메모리 쪽 상태를 본다. `io` 는 합성 오류 코드로 표만 본다.
 - 정리 연산: 같은 파일이 `BEFORE DELETE` trigger로 secret DELETE를 실패시켜 `purge_scope`·`purge_expired`가
   regular 삭제까지 되돌리고 카운터·변경 버퍼·commit 계측을 바꾸지 않는지 본다.
-- 실행 단위·쓰기 묶음: `crates/tasty-memory/src/batch/batch_tests.rs` 가 묶음 중간 요청의 페이지 상한
+- 실행 단위·쓰기 묶음: `crates/tasty-memory/src/batch/tests/batch_tests.rs` 가 묶음 중간 요청의 페이지 상한
   (`disk_full`), 다른 연결의 쓰기 잠금(`busy`)을 실제로 일으킨다. Unix에서는 파일 크기 상한(`ulimit -f`)을
   건 자식 프로세스에서 commit의 WAL 쓰기를 실패시켜 commit 단계 오류 뒤 카운터·변경 버퍼·commit 계측이
   그대로인지 본다. 정수가 아닌 version 행으로 단위 안 조회의 실제 저장 실패를, 단위 안의 직접 ROLLBACK으로

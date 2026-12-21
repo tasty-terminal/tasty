@@ -5,6 +5,7 @@
 //! 보기 모드는 다음 프레임에 갱신하고 편집 모드는 저장 직전에 충돌을 확인한다.
 
 #[cfg(test)]
+#[path = "preset/tests/cache_slot_tests.rs"]
 mod cache_slot_tests;
 mod demo_cache;
 pub mod demo_layout;
@@ -12,6 +13,7 @@ mod layout_base;
 pub mod surface_settings;
 mod toolbar;
 #[cfg(test)]
+#[path = "preset/tests/view_refresh_tests.rs"]
 mod view_refresh_tests;
 
 mod preview;

@@ -450,5 +450,5 @@ pub(crate) fn enter_window_debug<V: crate::view::ui::View + ?Sized>(
 }
 
 #[cfg(test)]
-#[path = "window_input_tests.rs"]
+#[path = "tests/window_input_tests.rs"]
 pub(crate) mod tests;

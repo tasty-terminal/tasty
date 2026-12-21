@@ -43,6 +43,7 @@ pub(crate) mod workspace_close;
 pub(crate) mod tests;
 // 이 시험은 X11 이벤트 루프로 App 을 만들어 Linux 에서만 컴파일한다(auto_attach::test_rig 와 같다).
 #[cfg(all(test, target_os = "linux"))]
+#[path = "attach_client/tests/session_object_lifecycle_tests.rs"]
 mod session_object_lifecycle_tests;
 // 이 재수출을 쓰는 App 시험은 X11 이벤트 루프가 필요해 Linux 에서만 컴파일한다.
 #[cfg(all(test, target_os = "linux"))]

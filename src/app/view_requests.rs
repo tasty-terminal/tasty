@@ -78,5 +78,5 @@ fn is_unset(view: &Weak<()>) -> bool {
 
 // X11 이벤트 루프로 App을 만드는 시험이라 Linux에서만 컴파일한다.
 #[cfg(all(test, target_os = "linux"))]
-#[path = "view_requests_tests.rs"]
+#[path = "tests/view_requests_tests.rs"]
 mod tests;

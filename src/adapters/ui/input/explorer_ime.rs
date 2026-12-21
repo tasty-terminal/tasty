@@ -324,11 +324,11 @@ impl crate::view::main::MainView {
 }
 
 #[cfg(test)]
-#[path = "explorer_ime_rename_tests.rs"]
+#[path = "tests/explorer_ime_rename_tests.rs"]
 mod rename_tests;
 
 #[cfg(test)]
-#[path = "explorer_ime_owner_tests.rs"]
+#[path = "tests/explorer_ime_owner_tests.rs"]
 mod owner_tests;
 
 #[cfg(test)]

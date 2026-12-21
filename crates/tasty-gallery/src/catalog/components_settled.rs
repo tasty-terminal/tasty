@@ -110,6 +110,7 @@ pub fn draw_one_keycap(ui: &mut egui::Ui, theme: &Theme) {
 }
 
 #[cfg(test)]
+#[path = "components_settled/tests/keycap_tests.rs"]
 mod keycap_tests;
 
 /// Components › Badge · Tag · Kbd — 글자 크기에 있던 글리프 값을 아이콘 크기로 옮긴다.

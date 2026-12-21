@@ -31,12 +31,15 @@ pub(crate) mod info_modal;
 pub mod layout_context;
 pub(crate) mod menu_keys;
 #[cfg(all(test, feature = "gui"))]
+#[path = "ui/tests/menu_parity_tests.rs"]
 mod menu_parity_tests;
 #[cfg(all(test, feature = "gui"))]
+#[path = "ui/tests/menu_submenu_tests.rs"]
 mod menu_submenu_tests;
 #[cfg(all(test, feature = "gui"))]
 pub(crate) mod menu_test_support;
 #[cfg(all(test, feature = "gui"))]
+#[path = "ui/tests/menu_window_tests.rs"]
 mod menu_window_tests;
 pub(crate) mod modifier_hint_overlay;
 pub(crate) mod mouse_capture_menu;

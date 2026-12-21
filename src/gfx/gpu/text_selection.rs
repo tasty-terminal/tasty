@@ -530,9 +530,9 @@ pub(crate) fn take_copied_text(
 }
 
 #[cfg(test)]
-#[path = "text_selection_tests.rs"]
+#[path = "tests/text_selection_tests.rs"]
 mod tests;
 
 #[cfg(test)]
-#[path = "text_selection_cut_tests.rs"]
+#[path = "tests/text_selection_cut_tests.rs"]
 mod cut_tests;

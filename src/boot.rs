@@ -19,6 +19,7 @@ mod headless_memory;
 #[cfg(not(feature = "gui"))]
 pub(crate) mod headless_plugins;
 #[cfg(all(test, not(feature = "gui")))]
+#[path = "boot/tests/headless_settings_tests.rs"]
 mod headless_settings_tests;
 #[cfg(not(feature = "gui"))]
 pub(crate) mod headless_stream;

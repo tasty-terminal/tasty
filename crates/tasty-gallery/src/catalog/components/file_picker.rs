@@ -6,14 +6,17 @@ mod folder;
 mod footer;
 mod indicator;
 #[cfg(test)]
+#[path = "file_picker/tests/indicator_tests.rs"]
 mod indicator_tests;
 mod path_bar;
 mod path_fit;
 mod row;
 mod row_focus;
 #[cfg(test)]
+#[path = "file_picker/tests/row_focus_tests.rs"]
 mod row_focus_tests;
 #[cfg(test)]
+#[path = "file_picker/tests/states_tests.rs"]
 mod states_tests;
 
 pub use folder::draw_folder_mode;

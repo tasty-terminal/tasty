@@ -322,6 +322,7 @@ fn is_col_in_range(col: usize, abs_row: usize, sel: &NormalizedSelection) -> boo
 }
 
 #[cfg(test)]
+#[path = "tests/disk_tests.rs"]
 mod disk_tests;
 
 #[cfg(test)]

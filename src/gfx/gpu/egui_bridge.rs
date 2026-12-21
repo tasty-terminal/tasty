@@ -941,9 +941,9 @@ mod tests {
 }
 
 #[cfg(test)]
-#[path = "egui_bridge_popup_order_tests.rs"]
+#[path = "tests/egui_bridge_popup_order_tests.rs"]
 mod popup_order_tests;
 
 #[cfg(test)]
-#[path = "egui_bridge_cover_floor_tests.rs"]
+#[path = "tests/egui_bridge_cover_floor_tests.rs"]
 mod cover_floor_tests;

@@ -440,5 +440,5 @@ pub fn paint_workflow_card(
 }
 
 #[cfg(test)]
-#[path = "workflow_card_tests.rs"]
+#[path = "tests/workflow_card_tests.rs"]
 mod tests;

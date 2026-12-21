@@ -172,6 +172,7 @@ fn add_restore_fields(surface: &dyn crate::model::Surface, entry: &mut serde_jso
 }
 
 #[cfg(test)]
+#[path = "list/tests/empty_reason_tests.rs"]
 mod empty_reason_tests;
 
 #[cfg(test)]

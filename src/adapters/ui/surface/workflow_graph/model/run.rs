@@ -310,5 +310,5 @@ fn job_data(
 }
 
 #[cfg(test)]
-#[path = "run_tests.rs"]
+#[path = "tests/run_tests.rs"]
 mod tests;

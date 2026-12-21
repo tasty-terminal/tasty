@@ -1,6 +1,6 @@
 //! The process hook registry owns the original file observation and disk revisions.
 #[cfg(test)]
-#[path = "persistence_tests.rs"]
+#[path = "tests/persistence_tests.rs"]
 mod tests;
 
 use std::path::{Path, PathBuf};

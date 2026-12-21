@@ -563,7 +563,7 @@ fn accept(
 }
 
 #[cfg(test)]
-#[path = "edit_arms_tests.rs"]
+#[path = "tests/edit_arms_tests.rs"]
 mod edit_arms_tests;
 
 #[cfg(test)]

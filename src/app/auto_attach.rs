@@ -9,28 +9,38 @@
 pub(crate) mod attach_peer;
 // X11 이벤트 루프로 App 을 만드는 시험이라 Linux 에서만 컴파일한다(preset_shutdown_tests 와 같다).
 #[cfg(all(test, target_os = "linux"))]
+#[path = "auto_attach/tests/explicit_after_stop_tests.rs"]
 mod explicit_after_stop_tests;
 #[cfg(all(test, target_os = "linux"))]
+#[path = "auto_attach/tests/force_detach_event_tests.rs"]
 mod force_detach_event_tests;
 #[cfg(all(test, target_os = "linux"))]
+#[path = "auto_attach/tests/force_detach_refusal_tests.rs"]
 mod force_detach_refusal_tests;
 #[cfg(all(test, target_os = "linux"))]
+#[path = "auto_attach/tests/force_detach_result_tests.rs"]
 mod force_detach_result_tests;
 #[cfg(all(test, target_os = "linux"))]
+#[path = "auto_attach/tests/force_detach_round_tests.rs"]
 mod force_detach_round_tests;
 mod notice;
 #[cfg(all(test, target_os = "linux"))]
+#[path = "auto_attach/tests/resync_discard_tests.rs"]
 mod resync_discard_tests;
 #[cfg(all(test, target_os = "linux"))]
+#[path = "auto_attach/tests/self_refusal_tests.rs"]
 mod self_refusal_tests;
 #[cfg(all(test, target_os = "linux"))]
+#[path = "auto_attach/tests/unknown_close_notice_tests.rs"]
 mod unknown_close_notice_tests;
 // X11 이벤트 루프로 App 을 만드는 시험이라 Linux 에서만 컴파일한다(preset_shutdown_tests 와 같다).
 #[cfg(all(test, target_os = "linux"))]
+#[path = "auto_attach/tests/reconnect_window_tests.rs"]
 mod reconnect_window_tests;
 pub(crate) mod row_use;
 // X11 이벤트 루프로 App 을 만드는 시험이라 Linux 에서만 컴파일한다(preset_shutdown_tests 와 같다).
 #[cfg(all(test, target_os = "linux"))]
+#[path = "auto_attach/tests/test_rig.rs"]
 pub(crate) mod test_rig;
 
 use std::time::Instant;

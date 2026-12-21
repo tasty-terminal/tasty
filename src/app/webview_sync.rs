@@ -3,6 +3,7 @@
 pub(crate) mod bed_focus;
 mod construction;
 #[cfg(test)]
+#[path = "webview_sync/tests/edge_tests.rs"]
 mod edge_tests;
 mod explicit_rebuild;
 mod lazy;

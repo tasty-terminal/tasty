@@ -286,4 +286,5 @@ impl NativeRuntime {
 pub(crate) mod tests;
 
 #[cfg(test)]
+#[path = "runtime/tests/tests_verify.rs"]
 mod tests_verify;

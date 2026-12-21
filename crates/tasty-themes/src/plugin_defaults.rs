@@ -314,4 +314,5 @@ mod tests {
 }
 
 #[cfg(test)]
+#[path = "plugin_defaults/tests/ink_refit_tests.rs"]
 mod ink_refit_tests;

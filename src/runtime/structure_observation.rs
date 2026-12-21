@@ -483,5 +483,5 @@ mod tests {
 }
 
 #[cfg(all(test, feature = "gui"))]
-#[path = "structure_observation_tests.rs"]
+#[path = "tests/structure_observation_tests.rs"]
 mod mirror_ratio_tests;

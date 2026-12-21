@@ -252,5 +252,5 @@ async fn linger<S: AsyncRead + AsyncWrite + Unpin>(io: &mut S) {
 }
 
 #[cfg(test)]
-#[path = "proxy_tests.rs"]
+#[path = "tests/proxy_tests.rs"]
 mod tests;

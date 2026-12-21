@@ -184,5 +184,5 @@ pub(crate) fn register(
 }
 
 #[cfg(test)]
-#[path = "user_path_tests.rs"]
+#[path = "tests/user_path_tests.rs"]
 mod tests;

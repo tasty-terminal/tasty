@@ -146,5 +146,5 @@ pub(crate) fn apply_outcome(
 }
 
 #[cfg(test)]
-#[path = "new_tab_picker_tests.rs"]
+#[path = "tests/new_tab_picker_tests.rs"]
 mod tests;

@@ -284,4 +284,5 @@ impl RequestContext {
 }
 
 #[cfg(test)]
+#[path = "pane/tests/close_origin_tests.rs"]
 mod close_origin_tests;

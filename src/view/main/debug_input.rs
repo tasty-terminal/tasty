@@ -624,7 +624,7 @@ fn map_egui_button(button: MouseButton) -> egui::PointerButton {
 }
 
 #[cfg(all(test, feature = "gui"))]
-#[path = "debug_input_escape_tests.rs"]
+#[path = "tests/debug_input_escape_tests.rs"]
 mod escape_tests;
 
 #[cfg(test)]

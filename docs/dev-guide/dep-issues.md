@@ -76,7 +76,7 @@ tiny_http = { path = "vendor/tiny_http" }
 
 ### 점검 / 전환 트리거
 
-- 전환 조건: 상류가 요청 단위로 잔여 body 를 읽지 않고 연결을 닫는 공개 API 를 릴리스 → 사본과 `[patch.crates-io]` 줄을 지우고 그 API 로 옮긴다. 옮긴 뒤 `src/webhook/listener_body_tests.rs` 의 `raw_oversize_*` 시험 넷(413)과 `raw_blocked_source_is_closed_without_draining`(429)이 통과해야 한다 — 뒤의 것은 이름 패턴이 달라 `raw_oversize_*` 로 걸리지 않는다.
+- 전환 조건: 상류가 요청 단위로 잔여 body 를 읽지 않고 연결을 닫는 공개 API 를 릴리스 → 사본과 `[patch.crates-io]` 줄을 지우고 그 API 로 옮긴다. 옮긴 뒤 `src/webhook/tests/listener_body_tests.rs` 의 `raw_oversize_*` 시험 넷(413)과 `raw_blocked_source_is_closed_without_draining`(429)이 통과해야 한다 — 뒤의 것은 이름 패턴이 달라 `raw_oversize_*` 로 걸리지 않는다.
 - RustSec 에 `tiny_http` 권고가 붙으면 사본에 수정을 옮기거나 상류 새 버전 위에 패치를 다시 얹는다.
 
 <a id="epaint-포크-패치"></a>
@@ -157,7 +157,7 @@ egui = { git = "https://github.com/tasty-terminal/egui-fix.git", rev = "10b7a48b
   - epaint 패치만 상류에 오고 egui 핀이 남으면 `[patch.crates-io]` 의 epaint 항목을 걷고, 포크 URL patch 절에 epaint 를 레지스트리 판으로 돌리는 줄을 넣는다(emath·ecolor·epaint_default_fonts 줄은 그대로). 포크 egui 가 workspace 경로로 요구하는 epaint `0.31.1` 과 호환되는 레지스트리 판이어야 하므로, 패치가 더 새 minor 에서 처음 상류에 오면 핀을 걷는 것만으로는 그 판을 고를 수 없다.
   - 둘 다 상류에 오면 두 항목과 포크 URL patch 절을 지운다.
   - epaint 를 레지스트리 판으로 바꾸는 두 경우는 공식 플러그인 계약 (e)축의 계약 행이 거절한다. 공식 플러그인 잠금을 맞는 릴리스로 바꾸고 (e)축 검사를 새 출처에 맞게 고치는 것도 걷는 조건이다([계약 호환 가드](plugin-packaging.md#계약-호환-가드)).
-- 상류 API 가 없으면 egui 를 올릴 때 이 패치들을 새 버전으로 옮긴다. 옮긴 뒤 `the_first_tab_after_closing_the_chooser_with_a_focused_crumb_moves_in_the_window`·`the_first_tab_after_closing_the_chooser_with_a_crumb_reached_by_shift_tab_moves_in_the_window`(`src/view/settings/ui/file_chooser_popup_tests.rs`)와 `a_cover_opened_with_the_close_floors_the_pass_on_the_top_candidate`·`a_cover_opened_with_the_only_close_floors_its_first_pass`(`src/adapters/ui/popup/cover_floor_tests.rs`)와 `src/plugin_bridge/popup_render/cover_floor_tests.rs` 를 돌린다. `a_window_area_first_drawn_on_the_expanded_pass_is_blocked_on_the_next_pass`(plugin 시험)와 `a_window_area_first_drawn_on_the_host_expand_pass_is_blocked_on_the_next_pass`(`src/adapters/ui/popup/cover_floor_tests.rs`)가 `place_above` 를 잰다.
+- 상류 API 가 없으면 egui 를 올릴 때 이 패치들을 새 버전으로 옮긴다. 옮긴 뒤 `the_first_tab_after_closing_the_chooser_with_a_focused_crumb_moves_in_the_window`·`the_first_tab_after_closing_the_chooser_with_a_crumb_reached_by_shift_tab_moves_in_the_window`(`src/view/settings/ui/tests/file_chooser_popup_tests.rs`)와 `a_cover_opened_with_the_close_floors_the_pass_on_the_top_candidate`·`a_cover_opened_with_the_only_close_floors_its_first_pass`(`src/adapters/ui/popup/tests/cover_floor_tests.rs`)와 `src/plugin_bridge/popup_render/tests/cover_floor_tests.rs` 를 돌린다. `a_window_area_first_drawn_on_the_expanded_pass_is_blocked_on_the_next_pass`(plugin 시험)와 `a_window_area_first_drawn_on_the_host_expand_pass_is_blocked_on_the_next_pass`(`src/adapters/ui/popup/tests/cover_floor_tests.rs`)가 `place_above` 를 잰다.
 
 <a id="은퇴-egui_commonmark--egui-버전-lockstep"></a>
 

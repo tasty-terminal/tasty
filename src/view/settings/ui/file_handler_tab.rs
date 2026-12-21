@@ -195,6 +195,7 @@ impl RowLabels {
 
 mod detectors;
 #[cfg(test)]
+#[path = "file_handler_tab/tests/draw_tests.rs"]
 mod draw_tests;
 mod extension_mapping;
 mod handlers;

@@ -340,9 +340,9 @@ fn fail_restarted_task(
 }
 
 #[cfg(test)]
-#[path = "restart_holders_tests.rs"]
+#[path = "tests/restart_holders_tests.rs"]
 mod tests;
 
 #[cfg(test)]
-#[path = "budget_restart_tests.rs"]
+#[path = "tests/budget_restart_tests.rs"]
 mod budget_restart_tests;

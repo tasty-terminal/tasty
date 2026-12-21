@@ -39,5 +39,5 @@ pub fn on_close(
 }
 
 #[cfg(test)]
-#[path = "topic_popup_tests.rs"]
+#[path = "tests/topic_popup_tests.rs"]
 mod tests;

@@ -505,4 +505,5 @@ fn hline(ui: &mut egui::Ui, theme: &Theme, color: egui::Color32) {
 }
 
 #[cfg(test)]
+#[path = "spec/tests/prose_tests.rs"]
 mod prose_tests;

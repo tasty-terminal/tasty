@@ -164,6 +164,7 @@ fn skip_the_cjk_ranges_before_the_cjk_font(fonts: &mut egui::FontDefinitions) {
 }
 
 #[cfg(test)]
+#[path = "app_fonts/tests/cjk_tests.rs"]
 mod cjk_tests;
 
 #[cfg(test)]

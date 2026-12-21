@@ -548,6 +548,7 @@ pub fn enqueue_approval(
 }
 
 #[cfg(test)]
+#[path = "approval/tests/focus_tests.rs"]
 mod focus_tests;
 
 #[cfg(test)]

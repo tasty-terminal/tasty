@@ -550,5 +550,5 @@ pub(super) fn actions(
 }
 
 #[cfg(test)]
-#[path = "list_keys_tests.rs"]
+#[path = "tests/list_keys_tests.rs"]
 mod tests;

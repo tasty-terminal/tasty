@@ -1,6 +1,6 @@
 //! 플러그인 팝업 닫기가 공용 큐를 우회하지 않도록 직접 호출을 검사한다.
 //! 큐를 처리할 때 자식 파일 피커도 취소하므로 매니저를 바로 부르면 자식 정리가 빠진다(docs/design/systems/popup.md).
-//! 사유별 정리 동작은 src/state/popup_ownership_tests.rs에서 검사한다.
+//! 사유별 정리 동작은 src/state/tests/popup_ownership_tests.rs에서 검사한다.
 //! 여기서는 주석 줄을 제외한 호출 문자열과 진입 파일의 공용 함수 이름을 확인한다.
 
 use std::path::{Path, PathBuf};

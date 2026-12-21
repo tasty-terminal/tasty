@@ -17,6 +17,7 @@ mod engine;
 mod routing;
 mod run;
 #[cfg(test)]
+#[path = "tests/run_tests.rs"]
 mod run_tests;
 #[cfg(test)]
 mod tests;

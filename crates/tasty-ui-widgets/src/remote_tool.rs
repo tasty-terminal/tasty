@@ -832,5 +832,5 @@ fn filter_link(ui: &mut egui::Ui, th: &Theme, label: &str) -> egui::Response {
 }
 
 #[cfg(test)]
-#[path = "remote_tool_tests.rs"]
+#[path = "tests/remote_tool_tests.rs"]
 mod tests;

@@ -860,5 +860,5 @@ fn require_surface_id(params: &Value) -> Result<u32> {
 }
 
 #[cfg(test)]
-#[path = "runtime_tests.rs"]
+#[path = "tests/runtime_tests.rs"]
 mod tests;

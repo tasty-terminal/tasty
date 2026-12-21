@@ -1,6 +1,7 @@
 //! Preserve mirror IDs and runtime instances while applying server descriptor kinds.
 
 #[cfg(test)]
+#[path = "survivors/tests/lifecycle_tests.rs"]
 mod lifecycle_tests;
 #[cfg(test)]
 mod tests;

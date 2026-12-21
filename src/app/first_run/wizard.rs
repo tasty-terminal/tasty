@@ -443,5 +443,5 @@ impl SetupWizard {
 }
 
 #[cfg(test)]
-#[path = "wizard_tests.rs"]
+#[path = "tests/wizard_tests.rs"]
 mod tests;

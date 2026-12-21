@@ -367,7 +367,7 @@ mod tests {
 }
 
 #[cfg(test)]
-#[path = "listener_body_tests.rs"]
+#[path = "tests/listener_body_tests.rs"]
 mod body_tests;
 #[cfg(test)]
 mod receipt_tests {

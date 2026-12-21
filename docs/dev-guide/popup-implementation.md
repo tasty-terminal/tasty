@@ -216,7 +216,7 @@ scrim 이 덮는 rect 는 그 팝업의 `PopupScope` rect 다 — `Surface` 범�
 칸 바깥을 팝업 없는 같은 화면과 견줘 차이가 0 인지 본다.
 
 매니저가 그리는 쪽은 `nothing_a_surface_scoped_popup_paints_lands_outside_its_surface`
-(`src/adapters/ui/popup/scrim_scope_tests.rs`)가 확인한다. 프레임이 만든 도형마다 실제로 칠해지는
+(`src/adapters/ui/popup/tests/scrim_scope_tests.rs`)가 확인한다. 프레임이 만든 도형마다 실제로 칠해지는
 자리(clip ∩ 도형 경계)를 구해 칸 안인지 본다. **scrim 색 사각형만 세는 시험으로는 이것이 안
 잡힌다**: clip 을 지우는 변이에서 scrim 색만 보던 시험은 차이를 놓쳤고 이 시험은 실패했다. 그리고
 그 시험의 픽스처는 좁은 칸이어야 한다 — 넉넉한 칸에서는 그림자가 경계에 닿지 않아 clip 이

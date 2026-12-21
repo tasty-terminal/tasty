@@ -834,5 +834,5 @@ pub(crate) fn session_permissions_waiting(core: &AppServices, token: &str) -> Op
 }
 
 #[cfg(test)]
-#[path = "gate_tests.rs"]
+#[path = "tests/gate_tests.rs"]
 mod tests;

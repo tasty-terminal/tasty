@@ -659,7 +659,7 @@ fn fire_hooks(lua: &Lua, event: &str, ctx: &serde_json::Value) {
 }
 
 #[cfg(test)]
-#[path = "engine_pending_tests.rs"]
+#[path = "tests/engine_pending_tests.rs"]
 mod pending_tests;
 
 #[cfg(test)]

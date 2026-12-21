@@ -104,5 +104,5 @@ pub(crate) fn parks_on_self_close(closed: Option<WindowRole>, remaining_main: us
 }
 
 #[cfg(test)]
-#[path = "role_tests.rs"]
+#[path = "tests/role_tests.rs"]
 mod tests;

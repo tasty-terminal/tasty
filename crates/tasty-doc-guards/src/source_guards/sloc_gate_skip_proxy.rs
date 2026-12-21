@@ -288,12 +288,12 @@ fn the_declaration_parser_still_sees_the_two_shapes_that_once_fooled_it() {
     };
 
     assert!(
-        has(&["src", "state", "popup_close_tests.rs"]),
+        has(&["src", "state", "tests", "popup_close_tests.rs"]),
         "`#[cfg(all(test, feature = \"gui\"))]` 형태를 못 읽는다 — 복합 cfg 안의 test 를 \
          함의로 판정해야 한다"
     );
     assert!(
-        has(&["src", "completion_strategy", "registry_tests.rs"]),
+        has(&["src", "completion_strategy", "tests", "registry_tests.rs"]),
         "`#[path = \"...\"]` 로 선언된 모듈을 못 따라간다 — 마스킹된 줄에는 경로가 없으니 \
          같은 줄 번호의 원문에서 꺼내야 한다"
     );

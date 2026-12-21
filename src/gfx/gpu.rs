@@ -26,6 +26,7 @@ mod shell_setup;
 mod surface_frame;
 mod surface_lifecycle;
 #[cfg(all(test, target_os = "linux"))]
+#[path = "gpu/tests/terminal_display_tests.rs"]
 mod terminal_display_tests;
 pub(crate) mod text_selection;
 mod window_cursor;

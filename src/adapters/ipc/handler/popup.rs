@@ -125,5 +125,5 @@ pub fn handle_open(
 // 헤드리스는 목록 조회만 제공한다. 닫기 경로가 없어 열기를 허용하지 않는다.
 
 #[cfg(all(test, feature = "gui"))]
-#[path = "popup_tests.rs"]
+#[path = "tests/popup_tests.rs"]
 mod tests;

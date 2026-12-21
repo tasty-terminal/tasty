@@ -235,4 +235,5 @@ fn selected_count(st: &State) -> usize {
 }
 
 #[cfg(test)]
+#[path = "kb_import_export/tests/painted_tests.rs"]
 mod painted_tests;

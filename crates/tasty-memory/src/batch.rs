@@ -539,4 +539,5 @@ pub(crate) fn plant_unreadable_row_for_tests(s: &MemoryStore) {
 }
 
 #[cfg(test)]
+#[path = "batch/tests/batch_tests.rs"]
 mod batch_tests;

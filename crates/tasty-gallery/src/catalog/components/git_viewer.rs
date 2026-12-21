@@ -812,5 +812,5 @@ fn vline(ui: &mut egui::Ui, theme: &Theme, x: LogicalPx, y0: LogicalPx, y1: Logi
 }
 
 #[cfg(test)]
-#[path = "git_viewer_tests.rs"]
+#[path = "tests/git_viewer_tests.rs"]
 mod tests;

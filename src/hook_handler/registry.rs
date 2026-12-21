@@ -811,5 +811,5 @@ pub fn install_default_sources() {
 }
 
 #[cfg(test)]
-#[path = "registry_tests.rs"]
+#[path = "tests/registry_tests.rs"]
 mod tests;

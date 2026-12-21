@@ -698,5 +698,5 @@ mod props_tests {
 }
 
 #[cfg(test)]
-#[path = "convert_instance_tests.rs"]
+#[path = "tests/convert_instance_tests.rs"]
 mod instance_tests;

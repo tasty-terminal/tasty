@@ -468,5 +468,5 @@ fn binds_host_command(commands: &super::captured::HostCommands) -> bool {
 }
 
 #[cfg(test)]
-#[path = "surface_action_tests.rs"]
+#[path = "tests/surface_action_tests.rs"]
 pub(super) mod tests;

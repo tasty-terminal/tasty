@@ -895,9 +895,9 @@ fn draw_marks(ui: &mut egui::Ui, theme: &Theme) {
 }
 
 #[cfg(test)]
-#[path = "layouts_remote_row_tests.rs"]
+#[path = "tests/layouts_remote_row_tests.rs"]
 mod tests;
 
 #[cfg(test)]
-#[path = "layouts_remote_row_tooltip_tests.rs"]
+#[path = "tests/layouts_remote_row_tooltip_tests.rs"]
 mod tooltip_tests;

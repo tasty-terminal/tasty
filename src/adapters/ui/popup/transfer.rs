@@ -827,7 +827,7 @@ fn format_mib(bytes: u64) -> String {
 pub(crate) use error_tests::draw_error_for_test;
 
 #[cfg(test)]
-#[path = "transfer_error_tests.rs"]
+#[path = "tests/transfer_error_tests.rs"]
 mod error_tests;
 
 #[cfg(test)]

@@ -145,12 +145,17 @@ pub mod webview_opaque;
 pub mod window_tab_focus;
 
 #[cfg(test)]
+#[path = "components/tests/empty_star_tests.rs"]
 mod empty_star_tests;
 #[cfg(test)]
+#[path = "components/tests/remote_connect_toast_tests.rs"]
 mod remote_connect_toast_tests;
 #[cfg(test)]
+#[path = "components/tests/sample_inset_tests.rs"]
 mod sample_inset_tests;
 #[cfg(test)]
+#[path = "components/tests/selected_row_ink_tests.rs"]
 mod selected_row_ink_tests;
 #[cfg(test)]
+#[path = "components/tests/window_frame_tests.rs"]
 mod window_frame_tests;

@@ -977,32 +977,44 @@ impl JournalApplication {
 }
 
 #[cfg(all(test, unix))]
+#[path = "journal/tests/bulk_restore_tests.rs"]
 mod bulk_restore_tests;
 #[cfg(all(test, unix, feature = "gui"))]
+#[path = "journal/tests/content_off_tests.rs"]
 mod content_off_tests;
 #[cfg(all(test, unix))]
+#[path = "journal/tests/damaged_stream_tests.rs"]
 mod damaged_stream_tests;
 #[cfg(all(test, unix))]
+#[path = "journal/tests/payload_failure_tests.rs"]
 mod payload_failure_tests;
 #[cfg(test)]
 mod stall_budget;
 #[cfg(all(test, any(not(feature = "gui"), target_os = "linux")))]
+#[path = "journal/tests/test_logs.rs"]
 pub(crate) mod test_logs;
 #[cfg(test)]
+#[path = "journal/tests/test_shell.rs"]
 pub(crate) mod test_shell;
 // 기동 맞춤 시험은 X11 EventLoop 도우미로 GUI App 을 세운다.
 #[cfg(all(test, target_os = "linux", feature = "gui"))]
+#[path = "journal/tests/settings_conform_pending_tests.rs"]
 mod settings_conform_pending_tests;
 #[cfg(all(test, unix))]
 mod tests;
 #[cfg(all(test, unix))]
+#[path = "journal/tests/unowned_tests.rs"]
 mod unowned_tests;
 
 #[cfg(all(test, unix, feature = "gui"))]
+#[path = "journal/tests/ephemeral_fallback_tests.rs"]
 mod ephemeral_fallback_tests;
 #[cfg(all(test, unix))]
+#[path = "journal/tests/legacy_import_failure_tests.rs"]
 mod legacy_import_failure_tests;
 #[cfg(all(test, unix, feature = "gui"))]
+#[path = "journal/tests/view_failure_tests.rs"]
 mod view_failure_tests;
 #[cfg(all(test, unix, feature = "gui"))]
+#[path = "journal/tests/view_tests.rs"]
 mod view_tests;

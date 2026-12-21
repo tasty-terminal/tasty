@@ -95,5 +95,5 @@ pub(crate) fn deliver_outcome(
 }
 
 #[cfg(test)]
-#[path = "file_picker_tests.rs"]
+#[path = "tests/file_picker_tests.rs"]
 mod tests;

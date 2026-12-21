@@ -134,5 +134,5 @@ fn remote_origin(engine: &CoreState, mirror_ws_id: u32, surface_id: Option<u32>)
 }
 
 #[cfg(test)]
-#[path = "file_open_tool_tests.rs"]
+#[path = "tests/file_open_tool_tests.rs"]
 mod tests;

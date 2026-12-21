@@ -3,6 +3,7 @@
 //! run_loop의 패닉을 잡아 crashed로 표시하며 다음 start가 재시작할 수 있다.
 
 #[cfg(test)]
+#[path = "runner_thread/tests/attempt_tests.rs"]
 mod attempt_tests;
 mod completion_reports;
 mod lifetime;
@@ -1128,7 +1129,7 @@ fn run_loop(
 }
 
 #[cfg(test)]
-#[path = "terminal_execution_tests.rs"]
+#[path = "tests/terminal_execution_tests.rs"]
 mod terminal_execution_tests;
 
 #[cfg(test)]
@@ -2192,45 +2193,45 @@ mod lifecycle_tests {
 }
 
 #[cfg(all(test, unix))]
-#[path = "runner_thread/postprocess_reload_tests.rs"]
+#[path = "runner_thread/tests/postprocess_reload_tests.rs"]
 mod postprocess_reload_tests;
 
 #[cfg(all(test, unix))]
-#[path = "runner_thread/unread_at_restart_tests.rs"]
+#[path = "runner_thread/tests/unread_at_restart_tests.rs"]
 mod unread_at_restart_tests;
 
 #[cfg(all(test, unix))]
-#[path = "runner_thread/recorded_holdings_tests.rs"]
+#[path = "runner_thread/tests/recorded_holdings_tests.rs"]
 mod recorded_holdings_tests;
 
 #[cfg(all(test, unix))]
-#[path = "runner_thread/cancel_stop_tests.rs"]
+#[path = "runner_thread/tests/cancel_stop_tests.rs"]
 mod cancel_stop_tests;
 
 #[cfg(all(test, unix))]
-#[path = "runner_thread/ttl_renewal_tests.rs"]
+#[path = "runner_thread/tests/ttl_renewal_tests.rs"]
 mod ttl_renewal_tests;
 
 #[cfg(test)]
-#[path = "runner_thread/reload_shrink_tests.rs"]
+#[path = "runner_thread/tests/reload_shrink_tests.rs"]
 mod reload_shrink_tests;
 
 #[cfg(test)]
-#[path = "runner_thread/restored_await_external_tests.rs"]
+#[path = "runner_thread/tests/restored_await_external_tests.rs"]
 mod restored_await_external_tests;
 
 #[cfg(test)]
-#[path = "runner_thread/input_wait_reload_tests.rs"]
+#[path = "runner_thread/tests/input_wait_reload_tests.rs"]
 mod input_wait_reload_tests;
 
 #[cfg(all(test, unix))]
-#[path = "runner_thread/post_spawn_tests.rs"]
+#[path = "runner_thread/tests/post_spawn_tests.rs"]
 mod post_spawn_tests;
 
 #[cfg(test)]
-#[path = "runner_thread/unanswered_completion_tests.rs"]
+#[path = "runner_thread/tests/unanswered_completion_tests.rs"]
 mod unanswered_completion_tests;
 
 #[cfg(test)]
-#[path = "runner_thread/stop_dispatch_tests.rs"]
+#[path = "runner_thread/tests/stop_dispatch_tests.rs"]
 mod stop_dispatch_tests;

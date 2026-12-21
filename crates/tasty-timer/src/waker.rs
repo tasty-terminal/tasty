@@ -210,5 +210,5 @@ mod tests {
 }
 
 #[cfg(test)]
-#[path = "waker_poison_tests.rs"]
+#[path = "tests/waker_poison_tests.rs"]
 mod poison_tests;

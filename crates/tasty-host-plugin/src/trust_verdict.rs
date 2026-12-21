@@ -139,5 +139,5 @@ pub fn sign_manifest_for_tests(dir: &Path, seed: [u8; 32]) -> std::io::Result<[u
 }
 
 #[cfg(test)]
-#[path = "trust_verdict_tests.rs"]
+#[path = "tests/trust_verdict_tests.rs"]
 mod tests;

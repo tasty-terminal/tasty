@@ -286,5 +286,5 @@ pub(crate) fn run_input_pass<S: InputPassState>(
 }
 
 #[cfg(test)]
-#[path = "input_pass_theme_tests.rs"]
+#[path = "tests/input_pass_theme_tests.rs"]
 mod theme_tests;

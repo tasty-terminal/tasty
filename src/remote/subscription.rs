@@ -429,5 +429,5 @@ pub(crate) fn admit_receipted_paste(
 }
 
 #[cfg(test)]
-#[path = "subscription_tests.rs"]
+#[path = "tests/subscription_tests.rs"]
 pub(crate) mod tests;

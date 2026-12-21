@@ -652,5 +652,5 @@ pub fn draw_toolbars_pane(
 }
 
 #[cfg(test)]
-#[path = "toolbars_tests.rs"]
+#[path = "tests/toolbars_tests.rs"]
 mod tests;

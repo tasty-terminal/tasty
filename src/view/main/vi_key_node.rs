@@ -45,5 +45,5 @@ pub(crate) fn vi_key_step(
 }
 
 #[cfg(test)]
-#[path = "vi_key_node_tests.rs"]
+#[path = "tests/vi_key_node_tests.rs"]
 mod tests;

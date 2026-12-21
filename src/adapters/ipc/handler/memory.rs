@@ -10,8 +10,10 @@ pub mod plan;
 pub mod secret;
 
 #[cfg(test)]
+#[path = "memory/tests/durable_tests.rs"]
 mod durable_tests;
 #[cfg(test)]
+#[path = "memory/tests/surface_scope_tests.rs"]
 mod surface_scope_tests;
 
 pub use advanced::{handle_export, handle_gc, handle_import, handle_query};

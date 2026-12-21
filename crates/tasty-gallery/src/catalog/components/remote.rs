@@ -19,17 +19,23 @@ mod forms;
 mod passkeys;
 pub(super) use passkeys::passkeys_frame;
 #[cfg(test)]
+#[path = "remote/tests/attach_meta_tests.rs"]
 mod attach_meta_tests;
 #[cfg(test)]
+#[path = "remote/tests/attach_rows_tests.rs"]
 mod attach_rows_tests;
 #[cfg(test)]
+#[path = "remote/tests/forms_tests.rs"]
 mod forms_tests;
 #[cfg(test)]
+#[path = "remote/tests/local_ssh_rows_tests.rs"]
 mod local_ssh_rows_tests;
 #[cfg(test)]
+#[path = "remote/tests/passkeys_meta_tests.rs"]
 mod passkeys_meta_tests;
 mod segment_rule;
 #[cfg(test)]
+#[path = "remote/tests/type_hint_tests.rs"]
 mod type_hint_tests;
 pub use forms::{draw_generic_passkey_forms, draw_profile_form};
 pub use passkeys::draw_passkeys;

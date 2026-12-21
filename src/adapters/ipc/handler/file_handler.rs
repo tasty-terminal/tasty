@@ -323,5 +323,5 @@ mod tests {
 }
 
 #[cfg(all(test, feature = "gui"))]
-#[path = "file_handler_origin_tests.rs"]
+#[path = "tests/file_handler_origin_tests.rs"]
 mod origin_tests;

@@ -29,15 +29,15 @@ const BASELINE_FILES: &[&str] = &[];
 /// 테스트 전용 파일과 근거. 부모의 test 조건과 참조가 여전히 남아 있는지 확인한다.
 const TEST_ONLY_FILES: &[(&str, &str)] = &[
     (
-        "src/adapters/ipc/handler/cli_entry_tests.rs",
+        "src/adapters/ipc/handler/tests/cli_entry_tests.rs",
         "CLI가 만든 요청을 제품 핸들러에 전달해 검증한다. 사용하는 핸들러·RequestContext 픽스처가 cfg(test) 전용이라 외부 통합 테스트에서 사용할 수 없다.",
     ),
     (
-        "src/adapters/ipc/handler/cli_entry_debug_tests.rs",
+        "src/adapters/ipc/handler/tests/cli_entry_debug_tests.rs",
         "동일한 요청 검증 중 debug 전용 항목을 분리한 파일이다. 부모에서 all(test, debug_assertions)로 선언해 제품 빌드에서 제외한다.",
     ),
     (
-        "src/adapters/ipc/handler/agent/postprocess_ipc_tests.rs",
+        "src/adapters/ipc/handler/agent/tests/postprocess_ipc_tests.rs",
         "agent.task_get 의 실제 응답을 CLI task-get 의 줄 생성 함수에 넣어 두 쪽이 같은 필드를 읽는지 검증한다. 응답을 만드는 핸들러 픽스처가 cfg(test) 전용이다.",
     ),
 ];
@@ -54,7 +54,13 @@ fn declared_under_cfg_test(rel: &str, root: &Path) -> Result<(), String> {
     let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
         return Err(format!("{rel}: 모듈 이름을 뽑을 수 없다"));
     };
+    // 시험 파일은 `tests/` 하위에 두고 부모 모듈이 `#[path]`로 선언한다.
     let dir = path.parent().unwrap_or(Path::new(""));
+    let dir = if dir.file_name().is_some_and(|n| n == "tests") {
+        dir.parent().unwrap_or(Path::new(""))
+    } else {
+        dir
+    };
     let candidates = [
         root.join_local(dir).with_extension("rs"),
         root.join_local(dir).join_local("mod.rs"),
@@ -78,10 +84,10 @@ fn declared_under_cfg_test(rel: &str, root: &Path) -> Result<(), String> {
         ));
     };
     // 속성과 선언 사이의 빈 줄·줄 주석은 건너뛰고 직전 조건을 확인한다.
-    let gate = lines[..i]
-        .iter()
-        .rev()
-        .find(|l| !l.trim().is_empty() && !l.trim().starts_with("//"));
+    let gate = lines[..i].iter().rev().find(|l| {
+        let l = l.trim();
+        !l.is_empty() && !l.starts_with("//") && !l.starts_with("#[path")
+    });
     match gate {
         Some(g) if implies_test(g) => Ok(()),
         Some(g) => Err(format!(
@@ -321,7 +327,7 @@ fn the_cfg_test_precondition_check_discriminates() {
     let root = &tasty_doc_guards::repo_root();
 
     assert!(
-        declared_under_cfg_test("src/adapters/ipc/handler/cli_entry_tests.rs", root).is_ok(),
+        declared_under_cfg_test("src/adapters/ipc/handler/tests/cli_entry_tests.rs", root).is_ok(),
         "면제 대상이 실제로 `#[cfg(test)]` 아래 있는데 검사가 거부한다"
     );
 
@@ -337,7 +343,11 @@ fn the_cfg_test_precondition_check_discriminates() {
     );
 
     assert!(
-        declared_under_cfg_test("src/adapters/ipc/handler/cli_entry_debug_tests.rs", root).is_ok(),
+        declared_under_cfg_test(
+            "src/adapters/ipc/handler/tests/cli_entry_debug_tests.rs",
+            root
+        )
+        .is_ok(),
         "게이트가 `#[cfg(test)]` 보다 좁거나 선언 앞에 주석이 있다는 이유로 거부한다"
     );
 

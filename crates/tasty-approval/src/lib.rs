@@ -714,7 +714,7 @@ fn now_ms() -> u64 {
 }
 
 #[cfg(test)]
-#[path = "lib_tests.rs"]
+#[path = "tests/lib_tests.rs"]
 mod tests;
 
 // Disconnected waiters have timed out; a full one-shot queue means a duplicate notification.

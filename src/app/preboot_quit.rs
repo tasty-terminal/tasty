@@ -51,5 +51,5 @@ pub(super) fn exit_from_boot_error() -> ! {
 
 // X11 EventLoop 도우미를 쓰는 시험이라 Linux 에서만 컴파일한다.
 #[cfg(all(test, target_os = "linux"))]
-#[path = "preboot_quit_tests.rs"]
+#[path = "tests/preboot_quit_tests.rs"]
 mod tests;

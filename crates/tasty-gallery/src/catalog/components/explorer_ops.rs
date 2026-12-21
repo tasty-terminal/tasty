@@ -24,6 +24,7 @@ use crate::i18n::{t, t_count, t_fmt, t_fmt2};
 
 mod drop_on_bed;
 #[cfg(test)]
+#[path = "explorer_ops/tests/edit_slot_tests.rs"]
 mod edit_slot_tests;
 mod hidden_create;
 mod kinds;

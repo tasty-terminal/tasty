@@ -4,6 +4,7 @@
 
 mod browse;
 #[cfg(test)]
+#[path = "surface_settings/tests/browse_tests.rs"]
 mod browse_tests;
 pub(crate) use browse::FieldBrowseRequest;
 

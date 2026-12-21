@@ -140,15 +140,15 @@ fn selected_handler_id(result: FileHandlerPickerResult) -> Option<crate::file::h
 }
 
 #[cfg(test)]
-#[path = "picker_apply_origin_tests.rs"]
+#[path = "tests/picker_apply_origin_tests.rs"]
 mod origin_tests;
 
 #[cfg(test)]
-#[path = "picker_apply_run_tests.rs"]
+#[path = "tests/picker_apply_run_tests.rs"]
 mod run_tests;
 
 #[cfg(test)]
-#[path = "picker_apply_place_tests.rs"]
+#[path = "tests/picker_apply_place_tests.rs"]
 mod place_tests;
 
 #[cfg(test)]

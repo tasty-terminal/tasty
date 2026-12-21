@@ -8,36 +8,48 @@
 //! 응답 제한은 매 프레임 sent_at의 경과 시간으로 확인하며 로컬 읽기에는 적용하지 않는다.
 
 #[cfg(test)]
+#[path = "file_picker/tests/admission_tests.rs"]
 mod admission_tests;
 mod apply;
 #[cfg(test)]
+#[path = "file_picker/tests/fold_tests.rs"]
 mod fold_tests;
 pub(crate) mod folder;
 #[cfg(test)]
+#[path = "file_picker/tests/folder_tests.rs"]
 mod folder_tests;
 pub(crate) mod instances;
 #[cfg(test)]
+#[path = "file_picker/tests/layout_tests.rs"]
 mod layout_tests;
 pub(crate) mod list_keys;
 mod location;
 #[cfg(test)]
+#[path = "file_picker/tests/menu_keys_app_tests.rs"]
 mod menu_keys_app_tests;
 #[cfg(test)]
+#[path = "file_picker/tests/pure_return_tests.rs"]
 mod pure_return_tests;
 #[cfg(test)]
+#[path = "file_picker/tests/remote_open_tests.rs"]
 mod remote_open_tests;
 
 #[cfg(test)]
+#[path = "file_picker/tests/list_keys_app_tests.rs"]
 mod list_keys_app_tests;
 mod paths;
 #[cfg(test)]
+#[path = "file_picker/tests/row_focus_app_tests.rs"]
 mod row_focus_app_tests;
 #[cfg(test)]
+#[path = "file_picker/tests/row_ink_tests.rs"]
 mod row_ink_tests;
 pub(crate) mod save;
 #[cfg(test)]
+#[path = "file_picker/tests/save_tests.rs"]
 mod save_tests;
 #[cfg(test)]
+#[path = "file_picker/tests/zoom_tests.rs"]
 mod zoom_tests;
 
 pub(crate) use location::locate;

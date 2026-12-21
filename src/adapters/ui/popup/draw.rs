@@ -1157,7 +1157,7 @@ pub(super) fn area_id_of(popup_id: PopupId, instance: PopupInstanceId) -> egui::
 }
 
 #[cfg(test)]
-#[path = "area_id_tests.rs"]
+#[path = "tests/area_id_tests.rs"]
 mod area_id_tests;
 
 #[cfg(test)]

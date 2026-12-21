@@ -308,5 +308,5 @@ pub fn draw_info_modal(
 }
 
 #[cfg(test)]
-#[path = "info_modal_queue_tests.rs"]
+#[path = "tests/info_modal_queue_tests.rs"]
 mod queue_tests;

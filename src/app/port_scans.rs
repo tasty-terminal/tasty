@@ -194,7 +194,7 @@ fn worker_wake(
 }
 
 #[cfg(all(test, target_os = "linux"))]
-#[path = "port_scans_tests.rs"]
+#[path = "tests/port_scans_tests.rs"]
 mod tests;
 
 /// Tasty 하위 프로세스의 소속을 모은 뒤 선택한 범위의 TCP 소켓을 조회한다.

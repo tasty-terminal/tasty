@@ -174,5 +174,5 @@ pub(crate) fn focus_changed(last_told: Option<bool>, told: bool) -> bool {
 }
 
 #[cfg(test)]
-#[path = "key_focus_tests.rs"]
+#[path = "tests/key_focus_tests.rs"]
 mod tests;

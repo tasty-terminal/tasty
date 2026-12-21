@@ -234,9 +234,9 @@ impl crate::app::App {
 }
 
 #[cfg(test)]
-#[path = "plugin_settings_notice_tests.rs"]
+#[path = "tests/plugin_settings_notice_tests.rs"]
 mod tests;
 
 #[cfg(test)]
-#[path = "plugin_settings_relation_notice_tests.rs"]
+#[path = "tests/plugin_settings_relation_notice_tests.rs"]
 mod relation_tests;

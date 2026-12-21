@@ -981,8 +981,10 @@ fn tool_command_to_method_params(command: &ToolCommands) -> (&'static str, serde
 static SURFACE_ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 #[cfg(test)]
+#[path = "request/tests/caller_agent_id_tests.rs"]
 mod caller_agent_id_tests;
 #[cfg(test)]
+#[path = "request/tests/workflow_submit_tests.rs"]
 mod workflow_submit_tests;
 
 #[cfg(test)]

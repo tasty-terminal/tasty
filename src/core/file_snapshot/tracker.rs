@@ -1,5 +1,6 @@
 //! Disk revisions for registry exports; effective-registry recomputation has a separate owner.
 #[cfg(test)]
+#[path = "tracker/tests/dirty_age_tests.rs"]
 mod dirty_age_tests;
 use super::{Document, PendingSave, Snapshot, Submit};
 use std::sync::{Arc, Mutex};

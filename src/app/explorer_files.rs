@@ -1054,6 +1054,7 @@ fn spawn_local(
 }
 
 #[cfg(test)]
+#[path = "explorer_files/tests/search_result_tests.rs"]
 mod search_result_tests;
 #[cfg(test)]
 mod tests;

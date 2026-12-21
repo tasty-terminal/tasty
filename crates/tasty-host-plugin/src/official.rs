@@ -89,5 +89,5 @@ pub(crate) fn bundle_source(bundle: &Path, id: &str) -> Result<Option<std::path:
 }
 
 #[cfg(test)]
-#[path = "official_tests.rs"]
+#[path = "tests/official_tests.rs"]
 mod tests;

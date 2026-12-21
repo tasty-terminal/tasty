@@ -1127,5 +1127,5 @@ mod tests {
 }
 
 #[cfg(test)]
-#[path = "modifier_hint_popup_tests.rs"]
+#[path = "tests/modifier_hint_popup_tests.rs"]
 mod popup_tests;

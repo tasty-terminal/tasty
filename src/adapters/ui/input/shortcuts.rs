@@ -1,5 +1,6 @@
 pub(crate) mod captured;
 #[cfg(test)]
+#[path = "shortcuts/tests/command_target_tests.rs"]
 mod command_target_tests;
 mod copy_paste;
 mod dispatch;
@@ -10,11 +11,14 @@ mod keybinding;
 pub(crate) mod modifier_hint;
 pub(crate) mod numeric;
 #[cfg(test)]
+#[path = "shortcuts/tests/refresh_tests.rs"]
 mod refresh_tests;
 pub(crate) mod structure;
 #[cfg(test)]
+#[path = "shortcuts/tests/structure_draft_tests.rs"]
 mod structure_draft_tests;
 #[cfg(test)]
+#[path = "shortcuts/tests/structure_tests.rs"]
 mod structure_tests;
 pub(crate) mod surface_actions;
 mod surface_view_actions;

@@ -753,5 +753,5 @@ fn effect(decision: Decision) -> WindowKey {
 }
 
 #[cfg(test)]
-#[path = "press_book_tests.rs"]
+#[path = "tests/press_book_tests.rs"]
 mod tests;

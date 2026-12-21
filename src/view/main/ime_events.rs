@@ -129,5 +129,5 @@ impl super::MainView {
 }
 
 #[cfg(test)]
-#[path = "ime_events_tests.rs"]
+#[path = "tests/ime_events_tests.rs"]
 pub(crate) mod tests;

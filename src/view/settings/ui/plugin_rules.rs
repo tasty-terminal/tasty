@@ -561,13 +561,13 @@ pub(super) fn paint_mark(
 }
 
 #[cfg(test)]
-#[path = "plugin_rules_tests.rs"]
+#[path = "tests/plugin_rules_tests.rs"]
 mod tests;
 
 #[cfg(test)]
-#[path = "plugin_rules_save_tests.rs"]
+#[path = "tests/plugin_rules_save_tests.rs"]
 pub(super) mod save_tests;
 
 #[cfg(test)]
-#[path = "plugin_rules_nan_tests.rs"]
+#[path = "tests/plugin_rules_nan_tests.rs"]
 mod nan_tests;

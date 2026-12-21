@@ -322,5 +322,5 @@ impl Terminal {
 }
 
 #[cfg(test)]
-#[path = "attach_stream_tests.rs"]
+#[path = "tests/attach_stream_tests.rs"]
 mod tests;

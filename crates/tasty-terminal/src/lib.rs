@@ -964,6 +964,7 @@ impl TerminalReadView<'_> {
 }
 
 #[cfg(test)]
+#[path = "tests/relayout_tests.rs"]
 mod relayout_tests;
 #[cfg(test)]
 mod tests;

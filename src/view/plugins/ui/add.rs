@@ -943,6 +943,8 @@ fn apply_folder_outcome(
 }
 
 #[cfg(test)]
+#[path = "add/tests/cancel_tests.rs"]
 mod cancel_tests;
 #[cfg(test)]
+#[path = "add/tests/folder_tests.rs"]
 mod folder_tests;

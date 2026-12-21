@@ -592,44 +592,44 @@ impl TaskExecutor for HostExecutor {
 }
 
 #[cfg(all(test, unix))]
-#[path = "runner_host/poll_interval_tests.rs"]
+#[path = "runner_host/tests/poll_interval_tests.rs"]
 mod poll_interval_tests;
 
 #[cfg(test)]
-#[path = "runner_host/typed_tests.rs"]
+#[path = "runner_host/tests/typed_tests.rs"]
 mod typed_tests;
 
 #[cfg(test)]
-#[path = "runner_host/binding_tests.rs"]
+#[path = "runner_host/tests/binding_tests.rs"]
 mod binding_tests;
 
 #[cfg(test)]
-#[path = "runner_host/record_limit_tests.rs"]
+#[path = "runner_host/tests/record_limit_tests.rs"]
 mod record_limit_tests;
 
 // The only test spawns a unix shell command; its helpers would be dead elsewhere.
 #[cfg(all(test, unix))]
-#[path = "runner_host/acquire_unknown_tests.rs"]
+#[path = "runner_host/tests/acquire_unknown_tests.rs"]
 mod acquire_unknown_tests;
 
 #[cfg(test)]
-#[path = "runner_host/unsaved_handle_tests.rs"]
+#[path = "runner_host/tests/unsaved_handle_tests.rs"]
 mod unsaved_handle_tests;
 
 #[cfg(test)]
-#[path = "runner_host/same_batch_acquire_tests.rs"]
+#[path = "runner_host/tests/same_batch_acquire_tests.rs"]
 mod same_batch_acquire_tests;
 
 #[cfg(test)]
-#[path = "runner_host/budget_gate_tests.rs"]
+#[path = "runner_host/tests/budget_gate_tests.rs"]
 mod budget_gate_tests;
 
 #[cfg(test)]
-#[path = "runner_host/budget_gate_writer_tests.rs"]
+#[path = "runner_host/tests/budget_gate_writer_tests.rs"]
 mod budget_gate_writer_tests;
 
 #[cfg(test)]
-#[path = "runner_host/scripted_ipc_tests.rs"]
+#[path = "runner_host/tests/scripted_ipc_tests.rs"]
 mod scripted_ipc;
 
 #[cfg(test)]
@@ -2377,5 +2377,5 @@ mod tests {
 }
 
 #[cfg(test)]
-#[path = "runner_host/failed_release_tests.rs"]
+#[path = "runner_host/tests/failed_release_tests.rs"]
 mod failed_release_tests;

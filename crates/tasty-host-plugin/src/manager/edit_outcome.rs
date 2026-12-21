@@ -237,5 +237,5 @@ impl PluginManager {
 }
 
 #[cfg(test)]
-#[path = "edit_outcome_tests.rs"]
+#[path = "tests/edit_outcome_tests.rs"]
 mod tests;

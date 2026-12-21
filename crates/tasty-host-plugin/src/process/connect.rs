@@ -226,5 +226,5 @@ fn start_io(
 }
 
 #[cfg(all(test, windows))]
-#[path = "connect_inherit_tests.rs"]
+#[path = "tests/connect_inherit_tests.rs"]
 mod inherit_tests;

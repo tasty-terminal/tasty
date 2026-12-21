@@ -1356,5 +1356,5 @@ pub(crate) fn retire_endpoint(endpoint: AttachEndpoint) -> RetirementReceipt {
 }
 
 #[cfg(test)]
-#[path = "transport_tests.rs"]
+#[path = "tests/transport_tests.rs"]
 pub(crate) mod tests;

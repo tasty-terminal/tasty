@@ -129,5 +129,5 @@ pub(crate) fn paint_row_line(
 }
 
 #[cfg(test)]
-#[path = "field_error_tests.rs"]
+#[path = "tests/field_error_tests.rs"]
 mod tests;

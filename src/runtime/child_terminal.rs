@@ -4,6 +4,7 @@ mod effects;
 mod persistence;
 mod relations;
 #[cfg(test)]
+#[path = "child_terminal/tests/test_support.rs"]
 mod test_support;
 mod transport;
 

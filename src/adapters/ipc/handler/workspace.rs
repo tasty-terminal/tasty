@@ -259,5 +259,5 @@ pub(crate) fn last_workspace_refusal() -> &'static str {
 }
 
 #[cfg(test)]
-#[path = "workspace_overview_tests.rs"]
+#[path = "tests/workspace_overview_tests.rs"]
 mod overview_tests;

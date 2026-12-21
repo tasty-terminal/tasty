@@ -472,5 +472,5 @@ mod on_close_drain_tests {
 }
 
 #[cfg(test)]
-#[path = "frame_orphan_tests.rs"]
+#[path = "tests/frame_orphan_tests.rs"]
 mod orphan_tests;

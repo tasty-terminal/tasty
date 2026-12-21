@@ -257,39 +257,39 @@ pub use task::*;
 pub use task_graph_submit::*;
 pub use workflow_run::{handle_workflow_delete, handle_workflow_submit};
 
-#[path = "agent/postprocess_ipc_tests.rs"]
+#[path = "agent/tests/postprocess_ipc_tests.rs"]
 #[cfg(test)]
 mod postprocess_ipc_tests;
 
-#[path = "agent/report_ipc_tests.rs"]
+#[path = "agent/tests/report_ipc_tests.rs"]
 #[cfg(test)]
 mod report_ipc_tests;
 
-#[path = "agent/holding_ttl_ipc_tests.rs"]
+#[path = "agent/tests/holding_ttl_ipc_tests.rs"]
 #[cfg(test)]
 mod holding_ttl_ipc_tests;
 
-#[path = "agent/record_limit_ipc_tests.rs"]
+#[path = "agent/tests/record_limit_ipc_tests.rs"]
 #[cfg(test)]
 mod record_limit_ipc_tests;
 
-#[path = "agent/terminal_recovery_ipc_tests.rs"]
+#[path = "agent/tests/terminal_recovery_ipc_tests.rs"]
 #[cfg(test)]
 mod terminal_recovery_ipc_tests;
 
-#[path = "agent/task_run_stop_ipc_tests.rs"]
+#[path = "agent/tests/task_run_stop_ipc_tests.rs"]
 #[cfg(test)]
 mod task_run_stop_ipc_tests;
 
-#[path = "agent/creator_ipc_tests.rs"]
+#[path = "agent/tests/creator_ipc_tests.rs"]
 #[cfg(test)]
 mod creator_ipc_tests;
 
-#[path = "agent/input_wait_ipc_tests.rs"]
+#[path = "agent/tests/input_wait_ipc_tests.rs"]
 #[cfg(test)]
 mod input_wait_ipc_tests;
 
-#[path = "agent/workflow_run_ipc_tests.rs"]
+#[path = "agent/tests/workflow_run_ipc_tests.rs"]
 #[cfg(test)]
 mod workflow_run_ipc_tests;
 

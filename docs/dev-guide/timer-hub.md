@@ -145,7 +145,7 @@ waker가 보호하는 값은 다음 데드라인과 정지 플래그다. 임계�
 대기 시작 후 다른 스레드가 poison을 만들 수도 있어 재획득의 보고를 생략하지 않는다.
 로그 규약은 [error-handling](error-handling.md)의 락 poison 절을 따른다.
 
-`crates/tasty-timer/src/waker_poison_tests.rs` 는 독립된 상태 락을 실제로 poison시키고
+`crates/tasty-timer/src/tests/waker_poison_tests.rs` 는 독립된 상태 락을 실제로 poison시키고
 최초 획득·무기한 대기·시간제한 대기 각각의 error 로그 한 번, 데드라인 실행,
 정지 처리를 검증한다. 사용자 환경이나 GUI 인스턴스를 사용하지 않는다.
 

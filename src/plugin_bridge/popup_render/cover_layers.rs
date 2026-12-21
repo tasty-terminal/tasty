@@ -53,5 +53,5 @@ pub(super) fn push_popup_layers(
 }
 
 #[cfg(test)]
-#[path = "cover_layers_tests.rs"]
+#[path = "tests/cover_layers_tests.rs"]
 mod tests;

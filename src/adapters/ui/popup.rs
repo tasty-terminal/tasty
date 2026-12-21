@@ -10,7 +10,7 @@ pub(crate) mod confirm_delete_category;
 pub(crate) mod confirm_force_detach_workspace;
 pub(crate) mod convert;
 #[cfg(test)]
-#[path = "popup/cx_keys_tests.rs"]
+#[path = "popup/tests/cx_keys_tests.rs"]
 mod cx_keys_tests;
 #[cfg(all(debug_assertions, feature = "gui"))]
 mod debug_view;
@@ -27,7 +27,7 @@ pub(crate) mod file_picker;
 pub(crate) mod focus;
 pub(crate) mod focus_border;
 #[cfg(test)]
-#[path = "popup/focus_owner_tests.rs"]
+#[path = "popup/tests/focus_owner_tests.rs"]
 mod focus_owner_tests;
 pub(crate) mod frame;
 pub(crate) mod frame_keys;
@@ -35,7 +35,7 @@ pub(crate) mod header_drag;
 pub(crate) mod hub_install;
 pub(crate) mod keys;
 #[cfg(test)]
-#[path = "popup/level_filter_tests.rs"]
+#[path = "popup/tests/level_filter_tests.rs"]
 mod level_filter_tests;
 mod lists;
 pub(crate) mod menu_boxes;
@@ -52,7 +52,7 @@ pub(crate) mod remote_tool;
 pub(crate) mod route;
 /// 프레임을 그려 scrim의 실제 영역을 검사한다.
 #[cfg(test)]
-#[path = "popup/scrim_scope_tests.rs"]
+#[path = "popup/tests/scrim_scope_tests.rs"]
 mod scrim_scope_tests;
 pub(crate) mod script_confirm;
 pub(crate) mod transfer;
@@ -62,7 +62,7 @@ pub(crate) mod workflow_list;
 #[cfg(all(test, feature = "gui"))]
 pub(crate) mod window_input_test_support;
 #[cfg(all(test, feature = "gui"))]
-#[path = "popup/window_key_gate_tests.rs"]
+#[path = "popup/tests/window_key_gate_tests.rs"]
 mod window_key_gate_tests;
 pub(crate) mod window_keys;
 pub(crate) mod window_segments;
@@ -1478,19 +1478,19 @@ pub(crate) fn focus_bar_count(out: &egui::FullOutput, frames: &[egui::Rect]) -> 
 }
 
 #[cfg(test)]
-#[path = "popup/parent_tests.rs"]
+#[path = "popup/tests/parent_tests.rs"]
 mod parent_tests;
 
 #[cfg(test)]
-#[path = "popup/open_when_tests.rs"]
+#[path = "popup/tests/open_when_tests.rs"]
 mod open_when_tests;
 
 #[cfg(test)]
-#[path = "popup/arrange_tests.rs"]
+#[path = "popup/tests/arrange_tests.rs"]
 mod arrange_tests;
 
 #[cfg(test)]
-#[path = "popup/edge_band_tests.rs"]
+#[path = "popup/tests/edge_band_tests.rs"]
 mod edge_band_tests;
 
 #[cfg(test)]

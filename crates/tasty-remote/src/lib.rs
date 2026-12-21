@@ -21,6 +21,7 @@ pub mod create;
 pub mod ssh;
 
 #[cfg(test)]
+#[path = "tests/attempt_retired_tests.rs"]
 mod attempt_retired_tests;
 /// 시험 전용: 연결 단계 사이에 시험이 끼어드는 자리. App 의 bulk 연결 시험도 쓴다.
 #[cfg(any(test, feature = "test-support"))]
@@ -30,6 +31,7 @@ pub mod client_session;
 /// Persistent connection/session ownership shared by host adapters without App/View dependencies.
 pub mod connection;
 #[cfg(test)]
+#[path = "tests/descriptor_resize_tests.rs"]
 mod descriptor_resize_tests;
 pub mod html_body;
 pub mod html_document;

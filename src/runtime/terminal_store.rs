@@ -415,6 +415,7 @@ impl TerminalStore {
 }
 
 #[cfg(all(test, feature = "gui"))]
+#[path = "terminal_store/tests/layout_tests.rs"]
 mod layout_tests;
 mod standalone;
 pub(crate) use standalone::{EXITED_RETENTION, PTY_ID_BASE, PtyReclaimReason, is_surface_id_space};

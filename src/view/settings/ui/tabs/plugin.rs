@@ -334,5 +334,5 @@ mod tests {
 }
 
 #[cfg(test)]
-#[path = "plugin_relation_tests.rs"]
+#[path = "tests/plugin_relation_tests.rs"]
 mod relation_tests;

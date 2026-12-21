@@ -250,6 +250,7 @@ mod anomaly;
 mod anomaly_thresholds;
 pub use anomaly_thresholds::*;
 #[cfg(test)]
+#[path = "tests/anomaly_threshold_tests.rs"]
 mod anomaly_threshold_tests;
 mod cap;
 mod gate;
@@ -270,8 +271,9 @@ pub use pressure::{
 pub use slow_requests::SlowRequestLog;
 
 #[cfg(test)]
-#[path = "lib_tests.rs"]
+#[path = "tests/lib_tests.rs"]
 mod tests;
 
 #[cfg(test)]
+#[path = "tests/rss_episode_tests.rs"]
 mod rss_episode_tests;

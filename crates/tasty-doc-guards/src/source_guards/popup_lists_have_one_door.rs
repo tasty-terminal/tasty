@@ -27,7 +27,7 @@ use crate::source_text::mask_non_code_aligned;
 const POPUP: &str = "src/adapters/ui/popup.rs";
 const POPUP_DIR: &str = "src/adapters/ui/popup/";
 const LISTS: &str = "src/adapters/ui/popup/lists.rs";
-const LISTS_TESTS: &str = "src/adapters/ui/popup/lists_tests.rs";
+const LISTS_TESTS: &str = "src/adapters/ui/popup/tests/lists_tests.rs";
 const TICKET: &str = "src/adapters/ui/popup/close_ticket.rs";
 const PLUGIN_MANAGER: &str = "crates/tasty-host-plugin/src/manager.rs";
 const PLUGIN_KEYS: &str = "crates/tasty-host-plugin/src/manager/popup_keys.rs";

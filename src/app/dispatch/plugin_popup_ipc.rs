@@ -226,5 +226,5 @@ fn check_open_scope(
 }
 
 #[cfg(test)]
-#[path = "plugin_popup_ipc_tests.rs"]
+#[path = "tests/plugin_popup_ipc_tests.rs"]
 mod tests;

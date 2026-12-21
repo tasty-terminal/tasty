@@ -113,5 +113,5 @@ fn vt() -> String {
 }
 
 #[cfg(test)]
-#[path = "descriptor_tests.rs"]
+#[path = "tests/descriptor_tests.rs"]
 mod tests;

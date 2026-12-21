@@ -1238,23 +1238,23 @@ impl WebViewKeySink for WebViewKeyBridge {
 }
 
 #[cfg(test)]
-#[path = "forward_press_tests.rs"]
+#[path = "tests/forward_press_tests.rs"]
 mod forward_press_tests;
 
 #[cfg(test)]
-#[path = "native_order_tests.rs"]
+#[path = "tests/native_order_tests.rs"]
 mod native_order_tests;
 
 #[cfg(test)]
-#[path = "notice_holder_tests.rs"]
+#[path = "tests/notice_holder_tests.rs"]
 mod notice_holder_tests;
 
 #[cfg(test)]
-#[path = "stale_press_tests.rs"]
+#[path = "tests/stale_press_tests.rs"]
 mod stale_press_tests;
 
 #[cfg(test)]
-#[path = "webviews_gone_tests.rs"]
+#[path = "tests/webviews_gone_tests.rs"]
 mod webviews_gone_tests;
 
 #[cfg(test)]

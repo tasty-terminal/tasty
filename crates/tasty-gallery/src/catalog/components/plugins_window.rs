@@ -4,6 +4,7 @@
 mod add;
 mod attention;
 #[cfg(test)]
+#[path = "plugins_window/tests/geometry_tests.rs"]
 mod geometry_tests;
 mod installed;
 mod reserved;

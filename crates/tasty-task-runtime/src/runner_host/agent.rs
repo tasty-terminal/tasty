@@ -576,5 +576,5 @@ impl HostExecutor {
 }
 
 #[cfg(test)]
-#[path = "agent_tests.rs"]
+#[path = "tests/agent_tests.rs"]
 mod tests;

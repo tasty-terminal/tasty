@@ -7,12 +7,16 @@ mod tab;
 mod workspace;
 
 #[cfg(test)]
+#[path = "host_events/tests/created_window_tests.rs"]
 mod created_window_tests;
 #[cfg(test)]
+#[path = "host_events/tests/focus_delivery_tests.rs"]
 mod focus_delivery_tests;
 #[cfg(all(test, unix))]
+#[path = "host_events/tests/process_delivery_tests.rs"]
 mod process_delivery_tests;
 #[cfg(test)]
+#[path = "host_events/tests/resize_delivery_tests.rs"]
 mod resize_delivery_tests;
 
 use crate::app::App;

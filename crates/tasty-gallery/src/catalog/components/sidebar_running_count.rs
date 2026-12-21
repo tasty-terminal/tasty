@@ -27,6 +27,7 @@ const ROW_STATES: [(RowState, &str); 6] = [
 ];
 
 #[cfg(test)]
+#[path = "sidebar_running_count/tests/move_glyph_tests.rs"]
 mod move_glyph_tests;
 
 /// 시안 `CountRow`의 표시 내용. 값이 곧 점 색이다.

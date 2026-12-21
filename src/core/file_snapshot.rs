@@ -1,5 +1,6 @@
 //! Owned file snapshots and storage-neutral receipts. Only the worker calls `write`.
 #[cfg(test)]
+#[path = "file_snapshot/tests/load_diagnostics_tests.rs"]
 mod load_diagnostics_tests;
 pub(crate) mod tracker;
 use std::path::PathBuf;

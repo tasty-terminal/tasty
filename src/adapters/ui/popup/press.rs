@@ -262,5 +262,5 @@ pub(crate) fn outside_press(
 }
 
 #[cfg(test)]
-#[path = "press_tests.rs"]
+#[path = "tests/press_tests.rs"]
 mod tests;

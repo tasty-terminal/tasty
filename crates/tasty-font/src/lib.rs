@@ -639,6 +639,7 @@ mod atlas;
 mod fallback;
 mod judge;
 #[cfg(test)]
+#[path = "tests/test_fonts.rs"]
 mod test_fonts;
 #[cfg(feature = "gpu")]
 pub use atlas::GlyphAtlas;

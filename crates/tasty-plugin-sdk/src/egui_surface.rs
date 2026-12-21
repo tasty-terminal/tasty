@@ -9,8 +9,10 @@ mod clock;
 pub mod edit;
 mod input;
 #[cfg(test)]
+#[path = "egui_surface/tests/press_look_tests.rs"]
 mod press_look_tests;
 #[cfg(test)]
+#[path = "egui_surface/tests/time_tests.rs"]
 mod time_tests;
 use input::build_raw_input;
 #[cfg(test)]

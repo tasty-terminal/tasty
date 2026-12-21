@@ -56,5 +56,5 @@ impl App {
 }
 
 #[cfg(all(test, target_os = "linux"))]
-#[path = "plugin_surface_dirty_tests.rs"]
+#[path = "tests/plugin_surface_dirty_tests.rs"]
 mod tests;

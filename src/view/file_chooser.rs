@@ -7,8 +7,10 @@
 //! 기능 문서: docs/features/native-file-picker/index.md.
 
 #[cfg(test)]
+#[path = "file_chooser/tests/directory_tests.rs"]
 mod directory_tests;
 #[cfg(test)]
+#[path = "file_chooser/tests/folder_tests.rs"]
 mod folder_tests;
 mod window;
 

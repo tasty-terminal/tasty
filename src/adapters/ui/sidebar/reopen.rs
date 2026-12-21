@@ -308,5 +308,5 @@ pub(crate) fn pointer_on_any_tab(
 }
 
 #[cfg(test)]
-#[path = "reopen_tests.rs"]
+#[path = "tests/reopen_tests.rs"]
 mod tests;

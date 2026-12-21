@@ -178,4 +178,5 @@ impl Drop for HttpDocuments {
 mod tests;
 
 #[cfg(test)]
+#[path = "html_http_session/tests/transport_tests.rs"]
 mod transport_tests;

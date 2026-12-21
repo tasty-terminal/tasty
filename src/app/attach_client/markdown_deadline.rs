@@ -140,5 +140,5 @@ impl App {
 }
 
 #[cfg(test)]
-#[path = "markdown_deadline_tests.rs"]
+#[path = "tests/markdown_deadline_tests.rs"]
 mod tests;

@@ -304,5 +304,5 @@ fn append_line_once(path: &Path, line: &str) -> Result<bool, String> {
 }
 
 #[cfg(test)]
-#[path = "unix_link_tests.rs"]
+#[path = "tests/unix_link_tests.rs"]
 mod tests;

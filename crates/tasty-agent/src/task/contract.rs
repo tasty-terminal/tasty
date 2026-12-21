@@ -1019,5 +1019,5 @@ impl TypedResult {
 }
 
 #[cfg(test)]
-#[path = "contract_tests.rs"]
+#[path = "tests/contract_tests.rs"]
 mod tests;

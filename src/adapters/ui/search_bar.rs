@@ -592,5 +592,5 @@ fn scroll_to_current_match(
 }
 
 #[cfg(test)]
-#[path = "search_bar_tests.rs"]
+#[path = "tests/search_bar_tests.rs"]
 mod tests;

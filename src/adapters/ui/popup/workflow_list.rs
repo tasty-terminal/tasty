@@ -802,15 +802,15 @@ fn draw_detail_graph(
 }
 
 #[cfg(test)]
-#[path = "workflow_list_escape_tests.rs"]
+#[path = "tests/workflow_list_escape_tests.rs"]
 mod escape_tests;
 
 #[cfg(test)]
-#[path = "workflow_list_resize_tests.rs"]
+#[path = "tests/workflow_list_resize_tests.rs"]
 mod resize_tests;
 
 #[cfg(test)]
-#[path = "workflow_list_poll_tests.rs"]
+#[path = "tests/workflow_list_poll_tests.rs"]
 mod poll_tests;
 
 #[cfg(test)]

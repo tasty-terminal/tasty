@@ -4,6 +4,7 @@
 mod memory_sink;
 mod shutdown;
 #[cfg(test)]
+#[path = "output_observer/tests/shutdown_tests.rs"]
 mod shutdown_tests;
 
 use tasty_utils::local_path::LocalPathExt as _;

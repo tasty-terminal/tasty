@@ -100,5 +100,5 @@ pub fn toolbar_item_specs<'a>(
 }
 
 #[cfg(test)]
-#[path = "toolbar_items_tests.rs"]
+#[path = "tests/toolbar_items_tests.rs"]
 mod tests;

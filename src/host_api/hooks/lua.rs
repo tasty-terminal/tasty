@@ -86,5 +86,5 @@ pub(crate) fn init_engine() -> Option<tasty_lua::LuaEngine> {
 }
 
 #[cfg(test)]
-#[path = "lua_tests.rs"]
+#[path = "tests/lua_tests.rs"]
 mod tests;

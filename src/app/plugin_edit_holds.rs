@@ -512,5 +512,5 @@ impl paste_await::AwaitSink for App {
 }
 
 #[cfg(test)]
-#[path = "plugin_edit_holds_tests.rs"]
+#[path = "tests/plugin_edit_holds_tests.rs"]
 mod tests;

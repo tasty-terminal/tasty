@@ -1032,12 +1032,15 @@ fn fill(f: &mut std::fs::File, buf: &mut [u8]) -> std::io::Result<usize> {
 mod sync_probe;
 
 #[cfg(test)]
+#[path = "builtin/tests/bundle_selection_tests.rs"]
 mod bundle_selection_tests;
 
 #[cfg(test)]
+#[path = "builtin/tests/bundle_identity_tests.rs"]
 mod bundle_identity_tests;
 
 #[cfg(test)]
+#[path = "builtin/tests/upgrade_retire_tests.rs"]
 mod upgrade_retire_tests;
 
 #[cfg(test)]

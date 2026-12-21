@@ -347,5 +347,5 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
 }
 
 #[cfg(test)]
-#[path = "layouts_bars_fit_tests.rs"]
+#[path = "tests/layouts_bars_fit_tests.rs"]
 mod tests;

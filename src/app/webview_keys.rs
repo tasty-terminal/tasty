@@ -918,7 +918,7 @@ fn native_refresh_outcome(
 }
 
 #[cfg(all(test, target_os = "linux"))]
-#[path = "webview_keys_state_tests.rs"]
+#[path = "tests/webview_keys_state_tests.rs"]
 mod state_tests;
 
 #[cfg(test)]

@@ -387,5 +387,5 @@ pub fn notifications_popup_sizer(
 }
 
 #[cfg(test)]
-#[path = "notification_tests.rs"]
+#[path = "tests/notification_tests.rs"]
 mod tests;

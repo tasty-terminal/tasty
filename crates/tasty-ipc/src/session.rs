@@ -428,5 +428,5 @@ impl<'a> SessionStore<'a> {
 }
 
 #[cfg(test)]
-#[path = "session_tests.rs"]
+#[path = "tests/session_tests.rs"]
 mod tests;

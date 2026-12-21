@@ -129,5 +129,5 @@ fn notice_job(theme: &Theme, notice: &SaveBlockedNotice<'_>, width: f32) -> egui
 }
 
 #[cfg(test)]
-#[path = "settings_relation_tests.rs"]
+#[path = "tests/settings_relation_tests.rs"]
 mod tests;

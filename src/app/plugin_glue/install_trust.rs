@@ -79,5 +79,5 @@ pub(crate) fn install_error_response(
 }
 
 #[cfg(test)]
-#[path = "install_trust_tests.rs"]
+#[path = "tests/install_trust_tests.rs"]
 mod tests;

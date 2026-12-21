@@ -4,6 +4,7 @@
 mod tests;
 // X11 이벤트 루프로 App 을 만드는 시험이라 Linux 에서만 컴파일한다.
 #[cfg(all(test, target_os = "linux"))]
+#[path = "forward/tests/markdown_deadline_tests.rs"]
 mod markdown_deadline_tests;
 
 use super::deliver_git_query_result;

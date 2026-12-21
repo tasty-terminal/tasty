@@ -376,5 +376,5 @@ fn to_op(request: &Request, mark: Option<&(String, u64)>) -> (ReadOp, bool) {
 }
 
 #[cfg(test)]
-#[path = "terminal_read_tests.rs"]
+#[path = "tests/terminal_read_tests.rs"]
 mod tests;

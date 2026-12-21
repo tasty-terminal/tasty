@@ -647,6 +647,7 @@ fn tab_ids(pane: &Pane) -> Vec<u32> {
 }
 
 #[cfg(all(test, feature = "gui"))]
+#[path = "navigation/tests/node_parity_tests.rs"]
 mod node_parity_tests;
 #[cfg(test)]
 mod tests;

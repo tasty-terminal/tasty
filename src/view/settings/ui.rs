@@ -2077,26 +2077,33 @@ fn draw_misc_content(ui: &mut egui::Ui, draft: &mut Settings, ui_state: &mut Set
 }
 
 #[cfg(test)]
+#[path = "ui/tests/file_chooser_popup_tests.rs"]
 mod file_chooser_popup_tests;
 
 #[cfg(test)]
 mod setup_test_window;
 
 #[cfg(test)]
+#[path = "ui/tests/setup_theme_tests.rs"]
 mod setup_theme_tests;
 
 #[cfg(test)]
+#[path = "ui/tests/two_pass_tests.rs"]
 mod two_pass_tests;
 
 #[cfg(test)]
+#[path = "ui/tests/waiting_save_tests.rs"]
 mod waiting_save_tests;
 
 #[cfg(test)]
+#[path = "ui/tests/plugin_number_save_tests.rs"]
 mod plugin_number_save_tests;
 
 #[cfg(all(test, debug_assertions))]
+#[path = "ui/tests/bars_section_tests.rs"]
 mod bars_section_tests;
 #[cfg(test)]
+#[path = "ui/tests/live_scale_tests.rs"]
 mod live_scale_tests;
 
 #[cfg(all(test, debug_assertions))]
