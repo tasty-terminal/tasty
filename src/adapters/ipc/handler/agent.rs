@@ -22,7 +22,7 @@ pub(super) fn now_ms() -> u64 {
 }
 
 pub(super) fn workspace_id_param(params: &Value, id: &Value) -> Result<u32, JsonRpcResponse> {
-    super::params::require_u32(params, "workspace_id", id)
+    super::pipeline::params::require_u32(params, "workspace_id", id)
 }
 
 pub(super) fn task_id_param(params: &Value, id: &Value) -> Result<TaskId, JsonRpcResponse> {
@@ -166,7 +166,7 @@ pub(super) fn reply_agent<T: Send + 'static>(
 ) -> JsonRpcResponse {
     core.reply_unit(
         id,
-        super::deferred::params_bytes(params),
+        super::pipeline::deferred::params_bytes(params),
         move |mem| Ok(body(mem)),
         move |core, id, result| match result {
             Ok(Ok(value)) => respond(core, id, value),
@@ -192,7 +192,7 @@ pub(super) fn reply_task<T: Send + 'static>(
     let reply_id = id.clone();
     let (request, recovery) = core
         .tasks
-        .unit_request_with_recovery(super::deferred::params_bytes(params), body);
+        .unit_request_with_recovery(super::pipeline::deferred::params_bytes(params), body);
     core.reply_with_memory(
         id,
         request,
@@ -211,7 +211,7 @@ pub(super) fn reply_task<T: Send + 'static>(
             },
             Err(failure) => {
                 recovery.schedule(core.tasks.memory_access());
-                super::deferred::unsettled_response(
+                super::pipeline::deferred::unsettled_response(
                     reply_id,
                     &failure,
                     super::memory::map_error_ref,

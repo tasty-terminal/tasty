@@ -1,6 +1,6 @@
 //! 요청의 plugin_id 대신 CallerContext의 owner로 플러그인 설정을 조회한다.
 
-use super::params::{self, p_try};
+use super::pipeline::params::{self, p_try};
 use serde_json::{Value, json};
 
 use crate::runtime::engine_read::EngineRead;

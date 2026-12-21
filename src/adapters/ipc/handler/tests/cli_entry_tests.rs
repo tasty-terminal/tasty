@@ -79,11 +79,13 @@ fn surface_query_cli_entry_points_reach_their_handlers() {
         assert_eq!(req.method, expected_method);
 
         let resp = match expected_method {
-            "surface.cursor_position" => {
-                super::surface::handle_cursor_position(&engine.as_ref(), json!(1), &req.params)
-            }
+            "surface.cursor_position" => super::structure::surface::handle_cursor_position(
+                &engine.as_ref(),
+                json!(1),
+                &req.params,
+            ),
             "surface.foreground_process" => {
-                let resp = super::surface::handle_foreground_process(
+                let resp = super::structure::surface::handle_foreground_process(
                     &engine.as_ref(),
                     json!(1),
                     &req.params,
@@ -95,7 +97,7 @@ fn surface_query_cli_entry_points_reach_their_handlers() {
                 }
                 resp
             }
-            _ => super::surface::handle_surface_locate(&engine, json!(1), &req.params),
+            _ => super::structure::surface::handle_surface_locate(&engine, json!(1), &req.params),
         };
         assert_params_were_understood(expected_method, &resp);
         assert!(
@@ -133,7 +135,7 @@ fn fire_hook_cli_entry_point_reaches_its_handler() {
         #[cfg(feature = "gui")]
         None,
     );
-    let resp = super::hooks::handle_surface_fire_hook(
+    let resp = super::extensions::hooks::handle_surface_fire_hook(
         &mut core,
         &mut scope,
         &mut engine,
@@ -193,7 +195,7 @@ fn session_cli_entry_points_reach_their_handlers() {
         },
     });
     assert_eq!(issue.method, "session.issue");
-    let resp = super::session::handle_issue(&core, &caller, json!(1), &issue.params);
+    let resp = super::terminals::session::handle_issue(&core, &caller, json!(1), &issue.params);
     assert_params_were_understood("session.issue", &resp);
     assert!(
         resp.result.is_some(),
@@ -207,14 +209,14 @@ fn session_cli_entry_points_reach_their_handlers() {
         },
     });
     assert_eq!(revoke.method, "session.revoke");
-    let resp = super::session::handle_revoke(&core, json!(1), &revoke.params);
+    let resp = super::terminals::session::handle_revoke(&core, json!(1), &revoke.params);
     assert_params_were_understood("session.revoke", &resp);
 
     let list = command_to_request(&Commands::Session {
         command: SessionCommands::List,
     });
     assert_eq!(list.method, "session.list");
-    let resp = super::session::handle_list(&core, json!(1));
+    let resp = super::terminals::session::handle_list(&core, json!(1));
     assert!(resp.result.is_some(), "목록 조회는 성공해야 한다");
 }
 
@@ -245,7 +247,7 @@ fn hook_handler_edit_cli_entry_points_reach_their_handlers() {
         },
     });
     assert_eq!(req.method, "hook_handler.get");
-    let resp = super::hook_handler::handle_get(json!(1), &req.params);
+    let resp = super::extensions::hook_handler::handle_get(json!(1), &req.params);
     let msg = resp.error.expect("없는 id 는 거절된다").message;
     assert!(msg.contains("not found"), "id 키가 안 읽혔다: {msg}");
 
@@ -261,7 +263,7 @@ fn hook_handler_edit_cli_entry_points_reach_their_handlers() {
         },
     });
     assert_eq!(req.method, "hook_handler.upsert");
-    let resp = super::hook_handler::handle_upsert(&core, json!(1), &req.params);
+    let resp = super::extensions::hook_handler::handle_upsert(&core, json!(1), &req.params);
     let msg = resp.error.expect("잘못된 source 는 거절된다").message;
     // 다른 오류에도 source가 나오므로, 이 오류에만 있는 선택지 목록을 확인한다.
     assert!(
@@ -281,7 +283,7 @@ fn hook_handler_edit_cli_entry_points_reach_their_handlers() {
             calls: Some(r#"[{"no_method_key":1}]"#.into()),
         },
     });
-    let resp = super::hook_handler::handle_upsert(&core, json!(1), &req.params);
+    let resp = super::extensions::hook_handler::handle_upsert(&core, json!(1), &req.params);
     let msg = resp
         .error
         .expect("스키마에 안 맞는 calls 는 거절된다")
@@ -295,7 +297,7 @@ fn hook_handler_edit_cli_entry_points_reach_their_handlers() {
         },
     });
     assert_eq!(req.method, "hook_handler.remove");
-    let resp = super::hook_handler::handle_remove(&core, json!(1), &req.params);
+    let resp = super::extensions::hook_handler::handle_remove(&core, json!(1), &req.params);
     let result = resp.result.expect("없는 id 제거는 오류가 아니다");
     assert_eq!(result["id"], absent, "id 키가 안 읽혔다");
     assert_eq!(result["existed"], false);

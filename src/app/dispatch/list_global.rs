@@ -9,8 +9,9 @@ use crate::app::App;
 use crate::app::window_access::engines_mut;
 use crate::ipc as host_ipc;
 use crate::ipc::handler::{
-    attach, hooks, notification, output, pane, pty, surface, surface_file, workspace,
-    workspace_category,
+    extensions::hooks, observe::notification, remote::attach, structure::pane, structure::surface,
+    structure::surface_file, structure::workspace, structure::workspace_category,
+    terminals::output, terminals::pty,
 };
 use crate::ipc::protocol::JsonRpcResponse;
 
@@ -116,7 +117,7 @@ impl App {
         match request.method.as_str() {
             "notification.counts" | "notification.read" => {
                 let read = request.method == "notification.read";
-                let selected = match crate::ipc::handler::notification_channel::selection(
+                let selected = match crate::ipc::handler::observe::notification_channel::selection(
                     &request.params,
                     read,
                 ) {
@@ -129,7 +130,7 @@ impl App {
                 for (_, mut engine) in engines_mut!(self).sessions() {
                     if read {
                         let (has_id, updated) =
-                            crate::ipc::handler::notification_channel::acknowledge(
+                            crate::ipc::handler::observe::notification_channel::acknowledge(
                                 &mut engine,
                                 &selected,
                             );
@@ -145,9 +146,11 @@ impl App {
                     }
                 }
                 Some(if read {
-                    crate::ipc::handler::notification_channel::read_response(id, found, changed)
+                    crate::ipc::handler::observe::notification_channel::read_response(
+                        id, found, changed,
+                    )
                 } else {
-                    crate::ipc::handler::notification_channel::counts_response(id, counts)
+                    crate::ipc::handler::observe::notification_channel::counts_response(id, counts)
                 })
             }
             "notification.list" => {

@@ -1,6 +1,6 @@
 //! Legacy category parameter and response semantics, resolved once after identity admission.
 use super::*;
-use crate::ipc::handler::params;
+use crate::ipc::handler::pipeline::params;
 use tasty_core::StructuralCommand;
 
 #[allow(clippy::large_enum_variant)] // reason: 호출부가 곧바로 해체하는 1회용 반환값이라 Box 할당이 순손실이다

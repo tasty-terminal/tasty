@@ -3,7 +3,7 @@
 - **Status**: Implemented
 - **주체**: AI Agent
 - **설계**: [Attach 메커니즘](../../dev-guide/attach-behavior.md) (soft 점유 소비자)
-- **코드**: `src/runtime/child_terminal.rs` (registry) · `src/adapters/ipc/handler/terminal.rs` (IPC) · `crates/tasty-cli/src/commands/terminal.rs` (CLI)
+- **코드**: `src/runtime/child_terminal.rs` (registry) · `src/adapters/ipc/handler/terminals/terminal.rs` (IPC) · `crates/tasty-cli/src/commands/terminal.rs` (CLI)
 - **화면**: 없음 — headless 전용 (자식은 일반 terminal surface 로 렌더; soft 점유 테두리는 [surface-highlight](../surface-highlight/index.md)/점유 계약)
 
 ## 새 자식의 대상 워크스페이스
@@ -348,7 +348,7 @@ Codex에는 이 출력 스캐너가 없으므로 같은 감시가 있다고 설�
 
 `terminal.children` 의 각 항목과 `terminal.state` 단건 응답은 판정에 사용한 세 필드를 모두
 포함한다. 두 경로가 같은 직렬화 지점(`liveness_fields`,
-`src/adapters/ipc/handler/terminal.rs`)을 거치므로 키 집합과 값이 구조적으로 일치한다.
+`src/adapters/ipc/handler/terminals/terminal.rs`)을 거치므로 키 집합과 값이 구조적으로 일치한다.
 
 | 필드 | 값 |
 |---|---|

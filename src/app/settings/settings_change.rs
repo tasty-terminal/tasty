@@ -678,7 +678,7 @@ mod boundary_tests {
             engine.runtime.settings.remote_transfer.max_mb, 4242,
             "applied to memory whether or not the save succeeded"
         );
-        let response = crate::ipc::handler::deferred::settings_outcome_response(
+        let response = crate::ipc::handler::pipeline::deferred::settings_outcome_response(
             serde_json::json!(1),
             Some(outcome),
             |id, changed, settings| {

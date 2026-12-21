@@ -1,6 +1,6 @@
 //! `memory.secret.*` IPC handlers (secret 영역).
 
-use crate::adapters::ipc::handler::params::{self, p_try};
+use crate::adapters::ipc::handler::pipeline::params::{self, p_try};
 use serde_json::{Value, json};
 use tasty_memory::{ListOpts, PutOpts};
 
@@ -8,7 +8,7 @@ use crate::app::services::AppServices;
 use tasty_ipc::caller::CallerContext;
 use tasty_ipc::protocol::JsonRpcResponse;
 
-use super::super::deferred::params_bytes;
+use super::super::pipeline::deferred::params_bytes;
 use super::{
     map_error_ref, optional_scope, parse_value, require_key, require_scope, secret_entry_to_json,
     stats_to_json,

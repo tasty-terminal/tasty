@@ -160,10 +160,12 @@ fn kill_parent(
         .get("surface")
         .and_then(|value| value.as_u64())
         .and_then(|id| u32::try_from(id).ok());
-    let external =
-        crate::ipc::handler::params::optional_external_parent(params, &serde_json::Value::Null)
-            .ok()?
-            .map(ParentKey::External);
+    let external = crate::ipc::handler::pipeline::params::optional_external_parent(
+        params,
+        &serde_json::Value::Null,
+    )
+    .ok()?
+    .map(ParentKey::External);
     match (surface, external) {
         (Some(_), Some(_)) => None,
         (Some(surface), None) => Some(ParentKey::Surface(surface)),
@@ -283,7 +285,7 @@ mod tests {
             json!("x".repeat(257)),
         ] {
             // 전달하지 않은 요청은 kill 의 일반 해석(close.rs)이 같은 공통 검증으로 거절한다.
-            let refused = crate::ipc::handler::params::optional_parent(
+            let refused = crate::ipc::handler::pipeline::params::optional_parent(
                 &json!({ "parent_external": invalid, "child": 0 }),
                 "surface",
                 &json!(null),

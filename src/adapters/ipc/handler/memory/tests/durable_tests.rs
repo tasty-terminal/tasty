@@ -294,10 +294,10 @@ fn every_memory_write_reports_a_fallback_store_as_not_durable() {
         include_str!("../../approval/request.rs"),
         include_str!("../../approval/respond.rs"),
         include_str!("../../approval/summary.rs"),
-        include_str!("../../meta.rs"),
-        include_str!("../../telemetry/cap.rs"),
-        include_str!("../../telemetry/record.rs"),
-        include_str!("../../session.rs"),
+        include_str!("../../structure/meta.rs"),
+        include_str!("../../observe/telemetry/cap.rs"),
+        include_str!("../../observe/telemetry/record.rs"),
+        include_str!("../../terminals/session.rs"),
     ];
 
     let mut checked = Vec::new();

@@ -198,7 +198,7 @@ impl Pending {
     fn take_retry_outcome(
         &mut self,
         result: &Result<ResultValue, JournalError>,
-    ) -> Option<crate::ipc::handler::idempotency::RetryOutcome> {
+    ) -> Option<crate::ipc::handler::pipeline::idempotency::RetryOutcome> {
         if self.retry_counted || self.request.idempotency_key.is_none() {
             return None;
         }
@@ -427,7 +427,7 @@ impl JournalApplication {
         self.admit_request(
             &command.request,
             Reply::Ipc(command.response_tx.clone()),
-            crate::ipc::handler::idempotency::caller_scope(caller),
+            crate::ipc::handler::pipeline::idempotency::caller_scope(caller),
             "ipc",
         );
         true
@@ -926,8 +926,8 @@ impl JournalApplication {
 
 fn retry_outcome(
     result: &Result<ResultValue, JournalError>,
-) -> Option<crate::ipc::handler::idempotency::RetryOutcome> {
-    use crate::ipc::handler::idempotency::RetryOutcome as O;
+) -> Option<crate::ipc::handler::pipeline::idempotency::RetryOutcome> {
+    use crate::ipc::handler::pipeline::idempotency::RetryOutcome as O;
     match result {
         Ok(ResultValue::NeedsResolution) => Some(O::Executed),
         Ok(ResultValue::JoinedAdmission { .. }) => Some(O::InFlight),
@@ -970,7 +970,7 @@ impl JournalApplication {
                 call_id: call.call_id,
                 binding: call.binding.clone(),
             },
-            crate::ipc::handler::idempotency::caller_scope(caller),
+            crate::ipc::handler::pipeline::idempotency::caller_scope(caller),
             "plugin",
         );
         true

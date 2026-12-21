@@ -90,7 +90,11 @@ pub(crate) fn deliver_outcome(
     crate::adapters::ui::file_open_tool::apply_outcome(state, engine, outcome);
     crate::adapters::ui::new_tab_picker::apply_outcome(state, engine, outcome);
     if let Some(req) = requester {
-        crate::adapters::ipc::handler::file_picker::deliver_result(plugin_manager, req, outcome);
+        crate::adapters::ipc::handler::extensions::file_picker::deliver_result(
+            plugin_manager,
+            req,
+            outcome,
+        );
     }
 }
 

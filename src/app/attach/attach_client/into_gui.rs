@@ -1,5 +1,5 @@
 //! GUI의 attach 요청은 큐에 넣고 대상의 신원은 인증된 handshake에서 판정한다.
-use crate::adapters::ipc::handler::attach;
+use crate::adapters::ipc::handler::remote::attach;
 use crate::app::App;
 use crate::ipc::server::{IpcCommand, send_response};
 use std::sync::mpsc::SyncSender;

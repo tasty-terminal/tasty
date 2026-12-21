@@ -53,9 +53,10 @@ impl Request {
                 "Missing '{missing}' parameter for {kind} type"
             )));
         }
-        let category = crate::ipc::handler::workspace::resolve_category_param(core, params)
-            .map_err(&bad)?
-            .unwrap_or(0);
+        let category =
+            crate::ipc::handler::structure::workspace::resolve_category_param(core, params)
+                .map_err(&bad)?
+                .unwrap_or(0);
         if kind == "empty" {
             return Err(internal(
                 "Cannot create workspace with empty surface kind".into(),

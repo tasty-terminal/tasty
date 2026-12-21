@@ -1,6 +1,6 @@
 use serde_json::{Value, json};
 
-use crate::adapters::ipc::handler::params::{self, p_try};
+use crate::adapters::ipc::handler::pipeline::params::{self, p_try};
 use crate::app::services::AppServices;
 use crate::runtime::engine_access::EngineMut;
 use tasty_ipc::caller::CallerContext;

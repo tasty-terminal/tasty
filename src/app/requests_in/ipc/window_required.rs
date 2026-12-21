@@ -2,7 +2,7 @@
 //! ID로 대상을 지정하는 ui.screenshot은 app_methods에 있다.
 
 #[cfg(debug_assertions)]
-use crate::adapters::ipc::handler::params;
+use crate::adapters::ipc::handler::pipeline::params;
 use crate::app::App;
 use crate::app::requests_in::ipc::IpcStep;
 #[cfg(debug_assertions)]
@@ -445,7 +445,7 @@ impl App {
         }
         if cmd.request.method.starts_with("surface.ime_") {
             let id = cmd.request.id.clone().unwrap_or(serde_json::Value::Null);
-            let response = host_ipc::handler::ime::handle_ime_method(
+            let response = host_ipc::handler::debugging::ime::handle_ime_method(
                 w,
                 &mut engine,
                 &cmd.request.method,

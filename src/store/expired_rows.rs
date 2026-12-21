@@ -55,7 +55,7 @@ mod tests {
             .unwrap();
             s.take_pending_changes();
         }
-        let core = crate::adapters::ipc::handler::deferred::tests::writer_core_with(
+        let core = crate::adapters::ipc::handler::pipeline::deferred::tests::writer_core_with(
             store.clone(),
             usize::MAX,
         );

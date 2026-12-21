@@ -48,7 +48,8 @@ fn assert_unknown(worker: &JournalWorker) {
         "uncertain physical COMMIT must invalidate the cached canonical cut"
     );
     assert_eq!(snapshot.unpublished_age_us, None);
-    let public = crate::adapters::ipc::handler::journal_pressure::snapshot_json(Some(&snapshot));
+    let public =
+        crate::adapters::ipc::handler::observe::journal_pressure::snapshot_json(Some(&snapshot));
     assert_eq!(public["publication_known"], false);
     assert!(public["unpublished_age_us"].is_null());
 }

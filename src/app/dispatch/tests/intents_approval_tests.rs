@@ -39,7 +39,7 @@ fn elevation_pending(core: &mut AppServices) -> (SessionToken, ApprovalId) {
 
 /// 재호출 때 요청 게이트가 보는 것과 같은 세션 조회 결과의 권한 목록.
 fn caller_permissions(core: &AppServices, token: &SessionToken) -> Vec<String> {
-    crate::ipc::handler::gate::session_permissions_waiting(core, &token.to_string())
+    crate::ipc::handler::pipeline::gate::session_permissions_waiting(core, &token.to_string())
         .expect("session must resolve to the agent")
 }
 

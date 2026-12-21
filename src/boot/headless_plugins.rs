@@ -432,11 +432,18 @@ fn gates_before_intercept<'a>(
     engine: &mut EngineMut<'_>,
     request: &'a crate::ipc::protocol::JsonRpcRequest,
     caller: &'a crate::ipc::caller::CallerContext,
-    progress: &mut crate::ipc::handler::gate::GateProgress,
-) -> crate::ipc::handler::gate::Step<
+    progress: &mut crate::ipc::handler::pipeline::gate::GateProgress,
+) -> crate::ipc::handler::pipeline::gate::Step<
     Result<crate::ipc::handler::CheckedRequest<'a>, crate::ipc::protocol::JsonRpcResponse>,
 > {
-    crate::ipc::handler::gate::decide(&mut app.services, window, engine, request, caller, progress)
+    crate::ipc::handler::pipeline::gate::decide(
+        &mut app.services,
+        window,
+        engine,
+        request,
+        caller,
+        progress,
+    )
 }
 
 fn defer_plugin_preset_capture_headless(
@@ -586,10 +593,10 @@ pub(crate) fn dispatch_plugin_call(
     engine: &mut EngineMut<'_>,
     call: PendingPluginCall,
     mut request: crate::ipc::protocol::JsonRpcRequest,
-    mut progress: crate::ipc::handler::gate::GateProgress,
+    mut progress: crate::ipc::handler::pipeline::gate::GateProgress,
     resumed: bool,
 ) {
-    use crate::ipc::handler::gate::Step;
+    use crate::ipc::handler::pipeline::gate::Step;
     // 기다리는 동안 plugin process가 바뀌었으면 원 호출에 답할 곳이 없다.
     if resumed
         && !app
@@ -617,9 +624,12 @@ pub(crate) fn dispatch_plugin_call(
             resumed,
         );
     };
-    if let Step::Pending =
-        crate::ipc::handler::gate::prepare(&app.services, &mut request, &caller, &mut progress)
-    {
+    if let Step::Pending = crate::ipc::handler::pipeline::gate::prepare(
+        &app.services,
+        &mut request,
+        &caller,
+        &mut progress,
+    ) {
         park(app, call, request, progress);
         return;
     }

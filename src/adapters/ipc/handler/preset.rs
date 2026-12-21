@@ -44,7 +44,7 @@ fn require_str<'a>(
     })
 }
 
-use super::params::require_u32;
+use super::pipeline::params::require_u32;
 
 fn with_store<R>(
     core: &crate::app::services::AppServices,

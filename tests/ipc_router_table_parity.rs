@@ -13,8 +13,8 @@ use tasty_ipc::method_meta::method_meta;
 
 const ROUTER_SOURCES: &[&str] = &[
     "src/adapters/ipc/handler.rs",
-    "src/adapters/ipc/handler/ime.rs",
-    "src/adapters/ipc/handler/debug_plugin.rs",
+    "src/adapters/ipc/handler/debugging/ime.rs",
+    "src/adapters/ipc/handler/debugging/debug_plugin.rs",
     "src/app/dispatch/list_global.rs",
     "src/boot/headless_dispatch.rs",
 ];

@@ -24,7 +24,7 @@ impl App {
 
     fn webview_open_request(&self, call: &PendingPluginCall) -> Result<String, String> {
         let surface_id =
-            crate::adapters::ipc::handler::params::read_u32(&call.params, "surface_id")
+            crate::adapters::ipc::handler::pipeline::params::read_u32(&call.params, "surface_id")
                 .map_err(|m| format!("webview.open_external: {m}"))?
                 .ok_or("webview.open_external: missing 'surface_id'")?;
         let url = call

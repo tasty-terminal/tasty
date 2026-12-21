@@ -117,7 +117,7 @@ pub(crate) fn close_retired_window<'a>(
     }
     for (outcome, requester) in crate::app::dispatch::file_picker::take_outcomes(retired) {
         if let Some(req) = requester {
-            crate::adapters::ipc::handler::file_picker::deliver_result(
+            crate::adapters::ipc::handler::extensions::file_picker::deliver_result(
                 mgr.as_deref_mut(),
                 &req,
                 &outcome,

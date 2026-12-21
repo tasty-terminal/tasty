@@ -191,7 +191,7 @@ impl SessionRoots {
         windows: impl Iterator<Item = WindowId>,
         surface: u32,
     ) -> Option<Option<std::path::PathBuf>> {
-        crate::ipc::handler::workspace::named_source_in(
+        crate::ipc::handler::structure::workspace::named_source_in(
             self.windows_in(windows)
                 .map(|(_, engine)| engine)
                 .chain(self.parked.iter().map(|session| session.as_ref().as_ref()))

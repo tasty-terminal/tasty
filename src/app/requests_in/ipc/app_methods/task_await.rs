@@ -1,6 +1,6 @@
 //! agent.task_await가 기다릴 허브를 요청 workspace의 소유 engine에서 고른다.
 
-use crate::adapters::ipc::handler::params;
+use crate::adapters::ipc::handler::pipeline::params;
 use crate::app::App;
 use crate::ipc::server::{IpcCommand, send_response};
 use crate::runtime::engine_access::EngineRef;

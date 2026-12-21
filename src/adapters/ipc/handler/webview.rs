@@ -1,6 +1,6 @@
 //! 플러그인이 RemoteSurface에 URL·실행 중 배율을 설정하면 sync_webviews가 native WebView에 반영한다.
 
-use super::params::require_u32;
+use super::pipeline::params::require_u32;
 use serde_json::Value;
 
 use tasty_ipc::protocol::JsonRpcResponse;
@@ -123,14 +123,14 @@ pub(crate) type ZoomRejection = (i32, String);
 /// `webview.set_zoom` 인자. `zoom` 은 생략할 수 없고 `null` 이면 플러그인 값을 놓는다.
 pub(crate) fn parse_set_zoom(params: &Value) -> Result<(u32, Option<f64>), ZoomRejection> {
     let invalid = |m: &str| (-32602, format!("webview.set_zoom: {m}"));
-    let sid = super::params::read_u32(params, "surface_id")
+    let sid = super::pipeline::params::read_u32(params, "surface_id")
         .map_err(|m| invalid(&m))?
         .ok_or_else(|| invalid("missing 'surface_id'"))?;
     if params.get("zoom").is_none() {
         return Err(invalid("missing 'zoom'"));
     }
     // `null` 은 읽기 결과가 `None` 이라 플러그인 값을 놓는다.
-    let zoom = super::params::read_f64(params, "zoom")
+    let zoom = super::pipeline::params::read_f64(params, "zoom")
         .map_err(|m| invalid(&m))?
         .filter(|z| z.is_finite())
         .map(|z| {

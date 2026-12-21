@@ -46,7 +46,7 @@ fn open_as(
             let caller = tasty_ipc::caller::CallerContext::Plugin {
                 plugin_id: "com.example.p".to_string(),
             };
-            let resp = crate::adapters::ipc::handler::file_picker::handle_trigger(
+            let resp = crate::adapters::ipc::handler::extensions::file_picker::handle_trigger(
                 state,
                 engine,
                 &caller,

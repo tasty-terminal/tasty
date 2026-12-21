@@ -2,7 +2,7 @@
 //! 설정처럼 별도 winit 창으로 뜨는 화면의 입력은 포커스된 메인 창 경로로 닿지 않는다.
 //! 사용자 입력 재현이므로 release에는 두지 않는다.
 
-use crate::adapters::ipc::handler::params;
+use crate::adapters::ipc::handler::pipeline::params;
 use crate::app::App;
 use crate::app::requests_in::ipc::IpcStep;
 use crate::ipc::protocol::JsonRpcResponse;

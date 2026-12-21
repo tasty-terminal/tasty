@@ -139,10 +139,12 @@ fn recovery_targets_the_empty_engine_even_with_another_workspace() {
     app.deliver_recovery_notices();
     let engine = app.engines.get(target).unwrap();
     assert!(engine.core.workspaces().is_empty());
-    let rows =
-        crate::ipc::handler::notification::handle_notification_list(&engine, serde_json::json!(1))
-            .result
-            .unwrap();
+    let rows = crate::ipc::handler::observe::notification::handle_notification_list(
+        &engine,
+        serde_json::json!(1),
+    )
+    .result
+    .unwrap();
     assert_eq!(rows[0]["body"], "empty engine");
     assert_eq!(rows[0]["source_kind"], "host");
     assert!(rows[0]["workspace_id"].is_null());

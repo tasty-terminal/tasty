@@ -157,7 +157,7 @@ picker에서 고른 핸들러는 이번 한 번만 실행한다. 형식별 기�
 
 ### 접수 뒤 최종 결과
 
-`file_handler.dispatch`와 `markdown.navigate`의 응답은 접수 확인이다. `accepted: true`의 의미는 그대로이며 `run`(실행 번호)이 추가됐다. 호출자는 `run.result {run}`으로 진행·최종 결과를 조회한다(`src/request_runs.rs`, 처리기 `src/adapters/ipc/handler/run_result.rs`).
+`file_handler.dispatch`와 `markdown.navigate`의 응답은 접수 확인이다. `accepted: true`의 의미는 그대로이며 `run`(실행 번호)이 추가됐다. 호출자는 `run.result {run}`으로 진행·최종 결과를 조회한다(`src/request_runs.rs`, 처리기 `src/adapters/ipc/handler/pipeline/run_result.rs`).
 
 - 응답: `{run, method, done, state, result, ...}`. 진행 중이면 `done: false`, `state: "running"`이다. `state`는 `succeeded`·`failed`·`cancelled` 중 하나로 끝난다. `result`는 표시 언어와 관계없는 영어 한 줄이다.
 - 처음 기록한 최종 결과만 남는다. 같은 파일을 겹쳐 요청해도 요청마다 run이 따로 있어 결과가 섞이지 않는다.

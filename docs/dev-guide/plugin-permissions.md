@@ -13,7 +13,7 @@
 | `crates/tasty-plugin-manifest/src/types.rs::Permission` | Agent 권한 enum + 토큰 매핑(`from_token`/`as_token`). 새 토큰은 여기 |
 | `crates/tasty-ipc/src/method_meta.rs::method_meta` | IPC 메서드 → Agent 에게 필요한 권한 / plugin 호출 가능 여부 (기준 표) |
 | `crates/tasty-ipc/src/caller.rs::CallerContext` | 호출자 종류 (Local / Internal / Plugin / Agent) + `ensure_allowed` |
-| `src/adapters/ipc/handler/gate.rs::decide` | 라우터 진입에서 `ensure_allowed` + capability elevation 자동 발행 + audit |
+| `src/adapters/ipc/handler/pipeline/gate.rs::decide` | 라우터 진입에서 `ensure_allowed` + capability elevation 자동 발행 + audit |
 | `crates/tasty-host-plugin/src/manager/ipc_dispatch.rs::validate_namespace_call` | plugin namespace 호출의 소유자 확인·자기 namespace 거절·owner 준비 |
 
 ## 호출자별 판정

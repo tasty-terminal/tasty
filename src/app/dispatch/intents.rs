@@ -324,15 +324,24 @@ impl App {
         &mut self,
         request: &'a ipc::protocol::JsonRpcRequest,
         caller: &'a ipc::caller::CallerContext,
-        progress: &mut ipc::handler::gate::GateProgress,
-    ) -> ipc::handler::gate::Step<
+        progress: &mut ipc::handler::pipeline::gate::GateProgress,
+    ) -> ipc::handler::pipeline::gate::Step<
         Result<ipc::handler::CheckedRequest<'a>, ipc::protocol::JsonRpcResponse>,
     > {
         let core = &mut self.services;
         if let Some((state, mut engine)) = engines_mut!(self).sessions().next() {
-            return ipc::handler::gate::decide(core, state, &mut engine, request, caller, progress);
+            return ipc::handler::pipeline::gate::decide(
+                core,
+                state,
+                &mut engine,
+                request,
+                caller,
+                progress,
+            );
         }
-        ipc::handler::gate::Step::Ready(ipc::handler::check_without_engine(request, caller))
+        ipc::handler::pipeline::gate::Step::Ready(ipc::handler::check_without_engine(
+            request, caller,
+        ))
     }
 
     /// commit된 telemetry 기록 뒤의 cap 액션·RSS 탐지를 첫 engine 문맥으로 실행한다.
@@ -342,10 +351,10 @@ impl App {
         }
         let core = &mut self.services;
         if let Some((state, mut engine)) = engines_mut!(self).sessions().next() {
-            ipc::handler::telemetry_follow_up::run(core, state, &mut engine);
+            ipc::handler::observe::telemetry_follow_up::run(core, state, &mut engine);
             return;
         }
-        ipc::handler::telemetry_follow_up::discard(core);
+        ipc::handler::observe::telemetry_follow_up::discard(core);
     }
 
     /// A picker opened from a plugin popup belongs to that popup even if focus moved between calls.

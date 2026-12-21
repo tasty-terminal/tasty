@@ -35,7 +35,7 @@ WebView를 만들 때는 네 설정을 모두 적용한다. 이후에도 스크�
 
 ## 숨은 동안 보고하는 값
 
-IPC·CLI는 대상의 실제 상태를 보고한다. 숨은 터미널이라면 `read screen`은 지금 grid의 내용을, `surface.list`의 `cols`·`rows`는 지금 grid의 크기를 돌려준다(`src/adapters/ipc/handler/surface/list.rs`). `tree`의 터미널 노드는 크기를 채우지 않는다(`cols`·`rows`가 0). 기록만 해 둔 대기 값은 실제 값과 섞지 않고 `surface.list`의 별도 필드 `pending_cols`·`pending_rows`로 낸다. 기록이 없거나 attach client가 크기를 정하는 hard 점유 surface면 두 키가 없다. 보이게 되면 기록이 적용되고 키가 사라진다. surface 스크린샷(`ui.screenshot`에 `surface_id`를 준 경로, `GpuState::capture_surface_to_png`)은 터미널의 지금 grid 크기로 찍으므로 숨은 터미널은 옛 grid 크기로 찍힌다.
+IPC·CLI는 대상의 실제 상태를 보고한다. 숨은 터미널이라면 `read screen`은 지금 grid의 내용을, `surface.list`의 `cols`·`rows`는 지금 grid의 크기를 돌려준다(`src/adapters/ipc/handler/structure/surface/list.rs`). `tree`의 터미널 노드는 크기를 채우지 않는다(`cols`·`rows`가 0). 기록만 해 둔 대기 값은 실제 값과 섞지 않고 `surface.list`의 별도 필드 `pending_cols`·`pending_rows`로 낸다. 기록이 없거나 attach client가 크기를 정하는 hard 점유 surface면 두 키가 없다. 보이게 되면 기록이 적용되고 키가 사라진다. surface 스크린샷(`ui.screenshot`에 `surface_id`를 준 경로, `GpuState::capture_surface_to_png`)은 터미널의 지금 grid 크기로 찍으므로 숨은 터미널은 옛 grid 크기로 찍힌다.
 
 ## 적용 사례: 숨은 터미널의 창 크기
 
@@ -87,7 +87,7 @@ dirty를 적용하는 시점(보이게 될 때의 grid reflow와 PTY 크기 통�
 - **journal halt 프레임**: halt 중에는 엔진을 읽기만 하므로 스윕하지 않고 동결된 grid를 그린다. halt는 같은 인스턴스에서 풀리지 않으므로 그 grid는 인스턴스가 끝날 때까지 유지된다.
 - **headless**: 화면이 없어 그릴 때가 오지 않는다. 레이아웃 리사이즈 스윕 `MainViewState::resize_all`은 `gui` 기능에서만 컴파일되므로 headless에는 미룰 창 크기 계산이 없다. headless 터미널의 크기는 만들 때의 기본 크기(`EngineRuntime`의 `default_cols`·`default_rows`)이거나 위 attach 크기 요청으로 정해진 값이다.
 
-에이전트가 surface나 터미널 크기를 직접 지정하는 IPC는 없다. surface 없이 셸을 만드는 `pty.spawn`은 엔진 기본 크기로 시작한다(`src/adapters/ipc/handler/pty.rs`).
+에이전트가 surface나 터미널 크기를 직접 지정하는 IPC는 없다. surface 없이 셸을 만드는 `pty.spawn`은 엔진 기본 크기로 시작한다(`src/adapters/ipc/handler/terminals/pty.rs`).
 
 ## 관련
 

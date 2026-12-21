@@ -539,7 +539,7 @@ fn the_debug_rank_follows_the_declaration_the_instance_opened_with() {
         open(&mut mgr, &mut state, &mut session, "viewer", opened);
         let stamp = |mgr: &PluginManager| {
             let id = serde_json::json!(1);
-            crate::adapters::ipc::handler::popup::handle_list(Some(mgr), id, |_| None)
+            crate::adapters::ipc::handler::debugging::popup::handle_list(Some(mgr), id, |_| None)
                 .result
                 .unwrap()["instances"][0]["z_seq"]
                 .as_u64()

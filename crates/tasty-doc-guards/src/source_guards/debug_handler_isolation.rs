@@ -15,6 +15,16 @@ use super::{mask_non_code, repo_root};
 
 const DISPATCH: &str = "src/adapters/ipc/handler.rs";
 const HANDLER_DIR: &str = "src/adapters/ipc/handler";
+/// 핸들러를 역할별로 묶은 하위 모듈. 묶음 파일은 모듈 선언만 담고 핸들러 파일은 그 디렉터리에 있다.
+const GROUPS: &[&str] = &[
+    "debugging",
+    "extensions",
+    "observe",
+    "pipeline",
+    "remote",
+    "structure",
+    "terminals",
+];
 
 /// 2026-09-05 핸들러 파일 45개를 측정한 뒤 수집 누락을 찾도록 둔 하한이다.
 const MIN_HANDLER_FILES: usize = 30;
@@ -46,6 +56,7 @@ fn declared_debug_gated(dispatch: &str) -> BTreeMap<String, bool> {
 fn module_decl(line: &str) -> Option<String> {
     let rest = line.strip_suffix(';')?;
     let rest = rest.strip_prefix("pub(crate) ").unwrap_or(rest);
+    let rest = rest.strip_prefix("pub(super) ").unwrap_or(rest);
     let rest = rest.strip_prefix("pub ").unwrap_or(rest);
     let name = rest.strip_prefix("mod ")?.trim();
     if name.is_empty()
@@ -93,14 +104,35 @@ fn a_debug_handler_is_isolated_by_its_declaration_not_its_name() {
     let root = repo_root();
     let dispatch = std::fs::read_to_string(root.join_local(DISPATCH))
         .unwrap_or_else(|e| panic!("{DISPATCH} 를 읽을 수 없다: {e}"));
-    let gated = declared_debug_gated(&dispatch);
+    let mut gated = declared_debug_gated(&dispatch);
 
     let dir = root.join_local(HANDLER_DIR);
+    let mut paths: Vec<std::path::PathBuf> = Vec::new();
+    let mut dirs = vec![dir.clone()];
+    for group in GROUPS {
+        let file = dir.join_local(format!("{group}.rs"));
+        let declarations = std::fs::read_to_string(&file)
+            .unwrap_or_else(|e| panic!("{} 를 읽을 수 없다: {e}", file.display()));
+        gated.extend(declared_debug_gated(&declarations));
+        dirs.push(dir.join_local(group));
+    }
+    for dir in &dirs {
+        for entry in std::fs::read_dir(dir).expect("핸들러 디렉토리를 읽어야 한다") {
+            paths.push(entry.expect("디렉토리 항목").path());
+        }
+    }
     let mut scanned = 0usize;
     let mut violations: Vec<String> = Vec::new();
-    for entry in std::fs::read_dir(&dir).expect("핸들러 디렉토리를 읽어야 한다") {
-        let path = entry.expect("디렉토리 항목").path();
+    for path in paths {
         if path.extension().is_none_or(|e| e != "rs") {
+            continue;
+        }
+        if path.parent() == Some(dir.as_path())
+            && path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .is_some_and(|stem| GROUPS.contains(&stem))
+        {
             continue;
         }
         let stem = path

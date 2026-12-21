@@ -88,7 +88,7 @@ busy가 false라는 것은 "작업이 끝났다"나 "성공했다"는 뜻이 아
 자식 상태는 child-terminal로 등록된 surface에만 있다. 저장 값이 아니라 조회할 때 `derive_child_state`(`src/core/state/child_liveness.rs`)가 훅 보고와 PTY·출력 관측을 합쳐 계산한다. 판정 우선순위와 응답 필드의 정본은 [child-terminal](../../features/child-terminal/index.md#훅과-출력-관측을-함께-사용하는-상태-판정)이다.
 
 - `ChildState` 값은 `Exited`·`NeedsInput`·`Idle`·`Active`·`Stale`이다. `Exited`는 surface가 라이브 트리에 없다는 뜻이며 OS 프로세스 종료를 확인한 값이 아니다.
-- 입력 `terminal.set_state`는 `idle`·`active`·`needs_input` 세 값만 받는다(`src/adapters/ipc/handler/terminal.rs`). `exited`·`stale`은 입력이 아니라 조회가 계산하는 값이다.
+- 입력 `terminal.set_state`는 `idle`·`active`·`needs_input` 세 값만 받는다(`src/adapters/ipc/handler/terminals/terminal.rs`). `exited`·`stale`은 입력이 아니라 조회가 계산하는 값이다.
 - 원격 자식은 연결이 끊긴 동안 마지막 관측을 쓰지 않는다. 조회는 `liveness`·`state`를 `unknown`, 근거를 `remote_disconnected`, 확신도를 `unobserved`로 보고한다(`remote_connection_fields`). 이것은 관측 불가이며 원격 자식의 종료가 아니다.
 
 ### 공통 표시 모드

@@ -60,7 +60,7 @@ pub(super) fn resolve_spawn(
         }
         return Ok(Some(spawn.request));
     }
-    use crate::ipc::handler::params;
+    use crate::ipc::handler::pipeline::params;
     let id = serde_json::Value::Null;
     let bad = |reason: String| JsonRpcResponse::invalid_params(id.clone(), reason);
     let input = &request.params;
@@ -216,7 +216,7 @@ fn spawn_parent(
     id: &serde_json::Value,
 ) -> Result<crate::core::child_parent::ParentKey, JsonRpcResponse> {
     use crate::core::child_parent::ParentKey;
-    use crate::ipc::handler::params;
+    use crate::ipc::handler::pipeline::params;
     match params::optional_external_parent(input, id)? {
         Some(external) => {
             for key in ["parent", "surface"] {
@@ -256,7 +256,7 @@ pub(super) fn resolve_respawn(
             "remote attach children cannot be respawned on the remote instance",
         ));
     }
-    let parent = crate::ipc::handler::params::optional_parent(input, "surface", &id)?
+    let parent = crate::ipc::handler::pipeline::params::optional_parent(input, "surface", &id)?
         .or_else(|| {
             session
                 .runtime
@@ -270,7 +270,7 @@ pub(super) fn resolve_respawn(
                 "missing 'surface' parameter (0 or >1 parents — specify --surface)",
             )
         })?;
-    let index = crate::ipc::handler::params::require_u32(input, "child", &id)?;
+    let index = crate::ipc::handler::pipeline::params::require_u32(input, "child", &id)?;
     let entry = session
         .runtime
         .child_terminals
@@ -278,7 +278,7 @@ pub(super) fn resolve_respawn(
         .ok_or_else(|| {
             JsonRpcResponse::invalid_params(
                 id.clone(),
-                crate::ipc::handler::terminal::child_not_found_message(
+                crate::ipc::handler::terminals::terminal::child_not_found_message(
                     &session.runtime.child_terminals,
                     &parent,
                     index,

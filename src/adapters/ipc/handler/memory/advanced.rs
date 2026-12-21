@@ -1,6 +1,6 @@
 //! 만료 항목 정리와 메모리 조회·내보내기·가져오기.
 
-use crate::adapters::ipc::handler::params::{self, p_try};
+use crate::adapters::ipc::handler::pipeline::params::{self, p_try};
 use serde_json::{Value, json};
 use std::collections::HashSet;
 use tasty_memory::{ListOpts, MemoryEntry, MemoryValue, Scope};
@@ -9,7 +9,7 @@ use crate::app::services::AppServices;
 use tasty_ipc::caller::CallerContext;
 use tasty_ipc::protocol::JsonRpcResponse;
 
-use super::super::deferred::params_bytes;
+use super::super::pipeline::deferred::params_bytes;
 use super::{
     decode_b64, entry_to_json, hide_host_keys, map_error_ref, optional_scope,
     reject_closed_surface_scope, reject_host_key, reject_pty_space_surface_scope, require_scope,

@@ -72,13 +72,13 @@ impl JournalApplication {
                     .and_then(|value| value.as_str())
                     .unwrap_or("terminal");
                 local::LocalDestination::Workspace(
-                    crate::ipc::handler::workspace::resolve_create_cwd(
+                    crate::ipc::handler::structure::workspace::resolve_create_cwd(
                         &request.params,
                         kind,
                         state.focused_surface_id(&session.core_state),
                         &session.as_ref(),
                         &|surface| {
-                            crate::ipc::handler::workspace::named_source_cwd(
+                            crate::ipc::handler::structure::workspace::named_source_cwd(
                                 &session.as_ref(),
                                 surface,
                             )

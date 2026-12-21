@@ -196,7 +196,8 @@ fn config_result(
                 json!({"disabled":id})
             };
             if *enabled {
-                body["start"] = crate::ipc::handler::plugin::start_json(mgr.start_status(id));
+                body["start"] =
+                    crate::ipc::handler::extensions::plugin::start_json(mgr.start_status(id));
             }
             let mut events = vec![CoreEvent::PluginEnableToggled {
                 plugin_id: id.clone(),

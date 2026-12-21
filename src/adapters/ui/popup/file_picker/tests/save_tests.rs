@@ -14,7 +14,7 @@ fn plugin_save_picker_returns_one_path_without_writing_and_preserves_admission()
     };
     let origin = state.focused_surface_id(&engine.read());
     let params = json!({"mode":"save", "location":"local", "default_name":"new.png", "filters":["png"], "start_dir":dir.path(), "origin_surface_id": origin});
-    let response = crate::adapters::ipc::handler::file_picker::handle_trigger(
+    let response = crate::adapters::ipc::handler::extensions::file_picker::handle_trigger(
         &mut state,
         &mut engine,
         &caller,
@@ -65,7 +65,7 @@ fn plugin_save_picker_returns_one_path_without_writing_and_preserves_admission()
         ),
         PopupAction::Close
     ));
-    let busy = crate::adapters::ipc::handler::file_picker::handle_trigger(
+    let busy = crate::adapters::ipc::handler::extensions::file_picker::handle_trigger(
         &mut state,
         &mut engine,
         &caller,

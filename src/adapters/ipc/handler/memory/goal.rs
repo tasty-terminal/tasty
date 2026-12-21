@@ -27,7 +27,7 @@ pub fn handle_goal_set(
     let owner = caller.owner().to_string();
     core.reply_unit(
         id,
-        super::super::deferred::params_bytes(params),
+        super::super::pipeline::deferred::params_bytes(params),
         move |s| goal_mod::goal_set(s, &owner, surface_id, &goal),
         |core, id, result| match result {
             Ok(version) => super::written(core, id, json!({ "ok": true, "version": version })),
@@ -49,7 +49,7 @@ pub fn handle_goal_get(
     };
     core.reply_unit(
         id,
-        super::super::deferred::params_bytes(params),
+        super::super::pipeline::deferred::params_bytes(params),
         move |s| goal_mod::goal_get(s, surface_id),
         |_, id, result| match result {
             Ok(Some(entry)) => JsonRpcResponse::success(id, entry_to_json(&entry)),
@@ -73,7 +73,7 @@ pub fn handle_goal_clear(
     let owner = caller.owner().to_string();
     core.reply_unit(
         id,
-        super::super::deferred::params_bytes(params),
+        super::super::pipeline::deferred::params_bytes(params),
         move |s| goal_mod::goal_clear(s, &owner, surface_id),
         |core, id, result| match result {
             Ok(()) => super::written(core, id, json!({ "ok": true })),

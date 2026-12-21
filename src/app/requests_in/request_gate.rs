@@ -10,7 +10,7 @@ use tasty_host_plugin::manager::PendingPluginCall;
 
 use crate::app::services::AppServices;
 use crate::ipc::caller::CallerContext;
-use crate::ipc::handler::gate::{self, GateProgress, Step};
+use crate::ipc::handler::pipeline::gate::{self, GateProgress, Step};
 use crate::ipc::protocol::JsonRpcRequest;
 use crate::ipc::server::IpcCommand;
 
@@ -151,7 +151,7 @@ impl GateQueue {
                     let id = cmd.request.id.clone().unwrap_or(serde_json::Value::Null);
                     crate::ipc::server::send_response(
                         &cmd.response_tx,
-                        crate::ipc::handler::gate::shutting_down(id),
+                        crate::ipc::handler::pipeline::gate::shutting_down(id),
                     );
                 }
                 Gated::Plugin { call, .. } => {

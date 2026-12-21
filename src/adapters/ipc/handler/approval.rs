@@ -86,7 +86,7 @@ pub(super) fn reply_after_record(
             })
         }
         RecordReceipt::Refused(error) => {
-            crate::adapters::ipc::handler::deferred::submit_error_response(id, &error)
+            crate::adapters::ipc::handler::pipeline::deferred::submit_error_response(id, &error)
         }
         RecordReceipt::Skipped => crate::adapters::ipc::handler::memory::written(core, id, body),
     }

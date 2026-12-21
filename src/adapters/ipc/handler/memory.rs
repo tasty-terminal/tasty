@@ -52,7 +52,7 @@ pub(super) fn require_str<'a>(
         .ok_or_else(|| JsonRpcResponse::invalid_params(id.clone(), format!("Missing '{key}'")))
 }
 
-use super::params::{self, p_try};
+use super::pipeline::params::{self, p_try};
 use serde_json::{Value, json};
 use tasty_memory::{
     ListOpts, MemoryArea, MemoryEntry, MemoryError, MemoryStats, MemoryValue, PutOpts, Scope,
@@ -442,7 +442,7 @@ pub fn handle_put(
         cas: p_try!(params::opt_int::<u64>(params, "cas", &id)),
     };
     let owner = caller.owner().to_string();
-    let bytes = super::deferred::params_bytes(params);
+    let bytes = super::pipeline::deferred::params_bytes(params);
     core.reply_unit(
         id,
         bytes,
@@ -472,7 +472,7 @@ pub fn handle_get(
     if let Err(e) = reject_host_key(caller, &key, &id) {
         return e;
     }
-    let bytes = super::deferred::params_bytes(params);
+    let bytes = super::pipeline::deferred::params_bytes(params);
     core.reply_unit(
         id,
         bytes,
@@ -505,7 +505,7 @@ pub fn handle_delete(
     }
     let cas = p_try!(params::opt_int::<u64>(params, "cas", &id));
     let owner = caller.owner().to_string();
-    let bytes = super::deferred::params_bytes(params);
+    let bytes = super::pipeline::deferred::params_bytes(params);
     core.reply_unit(
         id,
         bytes,
@@ -539,7 +539,7 @@ pub fn handle_list(
         offset: p_try!(params::opt_int::<usize>(params, "offset", &id)),
     };
     let caller = caller.clone();
-    let bytes = super::deferred::params_bytes(params);
+    let bytes = super::pipeline::deferred::params_bytes(params);
     core.reply_unit(
         id,
         bytes,
@@ -573,7 +573,7 @@ pub fn handle_exists(
     if let Err(e) = reject_host_key(caller, &key, &id) {
         return e;
     }
-    let bytes = super::deferred::params_bytes(params);
+    let bytes = super::pipeline::deferred::params_bytes(params);
     core.reply_unit(
         id,
         bytes,
@@ -605,7 +605,7 @@ pub fn handle_count(
     if hide_host && prefix.as_deref().is_some_and(is_host_key) {
         return JsonRpcResponse::success(id, json!({ "count": 0 }));
     }
-    let bytes = super::deferred::params_bytes(params);
+    let bytes = super::pipeline::deferred::params_bytes(params);
     core.reply_unit(
         id,
         bytes,
@@ -635,7 +635,7 @@ pub fn handle_scopes(
 ) -> JsonRpcResponse {
     core.reply_unit(
         id,
-        super::deferred::params_bytes(params),
+        super::pipeline::deferred::params_bytes(params),
         |s| s.scopes(),
         |_, id, result| match result {
             Ok(list) => JsonRpcResponse::success(id, json!({ "scopes": list })),
@@ -657,7 +657,7 @@ pub fn handle_stats(
     };
     core.reply_unit(
         id,
-        super::deferred::params_bytes(params),
+        super::pipeline::deferred::params_bytes(params),
         move |s| s.stats(scope.as_ref()),
         |_, id, result| match result {
             Ok(stats) => JsonRpcResponse::success(id, stats_to_json(&stats)),

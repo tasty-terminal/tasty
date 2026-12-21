@@ -1,6 +1,6 @@
 //! An existing attach holder may be asked to offer its own resources.
 //! The request carries no route. Only the dialer's local decision can start an offer.
-use crate::adapters::ipc::handler::params::read_int;
+use crate::adapters::ipc::handler::pipeline::params::read_int;
 use crate::app::App;
 use crate::request_runs::{self, RunState};
 use crate::view::ui::View as _;

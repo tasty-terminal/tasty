@@ -4,7 +4,7 @@ mod remote;
 mod task_await;
 
 use crate::AppEvent;
-use crate::adapters::ipc::handler::params;
+use crate::adapters::ipc::handler::pipeline::params;
 use crate::app::App;
 use crate::app::requests_in::ipc::IpcStep;
 use crate::app::window_access::engines_mut;
@@ -19,7 +19,7 @@ impl App {
         caller: &host_ipc::caller::CallerContext,
     ) -> IpcStep {
         // engine 라우터를 거치지 않는 변경도 멱등 키를 확인한다. 맡지 않은 메서드는 다음 단계가 다시 확인한다.
-        if let Some(step) = host_ipc::handler::idempotency::run_app_layer(
+        if let Some(step) = host_ipc::handler::pipeline::idempotency::run_app_layer(
             caller,
             cmd,
             IpcStep::Handled,
@@ -392,7 +392,7 @@ impl App {
                 return IpcStep::Handled;
             }
         };
-        let surface_id = match crate::adapters::ipc::handler::params::read_u32(
+        let surface_id = match crate::adapters::ipc::handler::pipeline::params::read_u32(
             &cmd.request.params,
             "surface_id",
         ) {
@@ -527,7 +527,7 @@ impl App {
         let id = cmd.request.id.clone().unwrap_or(serde_json::Value::Null);
         // 읽기 전용 메서드 표는 헤드리스와 공유한다.
         let surface_registry = self.services.registries.surface_registry.clone();
-        if let Some(response) = host_ipc::handler::plugin::dispatch_readonly(
+        if let Some(response) = host_ipc::handler::extensions::plugin::dispatch_readonly(
             &self.services,
             self.plugin_manager.as_ref(),
             &surface_registry,
@@ -602,7 +602,7 @@ impl App {
             }
             // 상태 변경은 헤드리스와 공유하고 결과 이벤트의 전달만 빌드별로 처리한다.
             "plugin.enable" | "plugin.disable" => {
-                host_ipc::handler::plugin::dispatch_lifecycle_toggle(
+                host_ipc::handler::extensions::plugin::dispatch_lifecycle_toggle(
                     self,
                     cmd.request.method.as_str(),
                     id,
@@ -611,14 +611,14 @@ impl App {
                 .expect("plugin toggle method")
             }
             "plugin.grant_agent_permission" => {
-                host_ipc::handler::session::handle_grant_agent_permission(
+                host_ipc::handler::terminals::session::handle_grant_agent_permission(
                     &self.services,
                     id,
                     &cmd.request.params,
                 )
             }
             "plugin.revoke_agent_permission" => {
-                host_ipc::handler::session::handle_revoke_agent_permission(
+                host_ipc::handler::terminals::session::handle_revoke_agent_permission(
                     &self.services,
                     id,
                     &cmd.request.params,
@@ -673,12 +673,16 @@ impl App {
                 }
                 self.plugin_file_reply(id, reply)
             }
-            "plugin.audit_follow" => {
-                host_ipc::handler::audit::handle_follow(&self.services, id, &cmd.request.params)
-            }
-            "plugin.audit_clear" => {
-                host_ipc::handler::audit::handle_clear(&self.services, id, &cmd.request.params)
-            }
+            "plugin.audit_follow" => host_ipc::handler::observe::audit::handle_follow(
+                &self.services,
+                id,
+                &cmd.request.params,
+            ),
+            "plugin.audit_clear" => host_ipc::handler::observe::audit::handle_clear(
+                &self.services,
+                id,
+                &cmd.request.params,
+            ),
             "plugin.request_permission" => {
                 // 창 생성 경로가 approval_store Arc를 공유하므로 첫 MainView를 사용한다.
                 // 창이 없으면 승인 popup을 표시할 수 없어 거절한다.
@@ -691,14 +695,15 @@ impl App {
                             engine.core,
                             None,
                         );
-                        let response = host_ipc::handler::session::handle_request_permission(
-                            core,
-                            &mut scope,
-                            &mut engine,
-                            caller,
-                            id,
-                            &cmd.request.params,
-                        );
+                        let response =
+                            host_ipc::handler::terminals::session::handle_request_permission(
+                                core,
+                                &mut scope,
+                                &mut engine,
+                                caller,
+                                id,
+                                &cmd.request.params,
+                            );
                         scope.finish().apply(&mut m.state, engine.core);
                         response
                     }
@@ -731,11 +736,17 @@ impl App {
     fn ipc_dispatch_events_fetch(&mut self, cmd: &IpcCommand) {
         let id = cmd.request.id.clone().unwrap_or(serde_json::Value::Null);
         let Some(mgr) = self.plugin_manager.as_ref() else {
-            send_response(&cmd.response_tx, crate::ipc::handler::events::no_bus(id));
+            send_response(
+                &cmd.response_tx,
+                crate::ipc::handler::observe::events::no_bus(id),
+            );
             return;
         };
         let bus = mgr.event_bus.clone();
-        let args = match crate::ipc::handler::events::FetchParams::parse(&cmd.request.params, &id) {
+        let args = match crate::ipc::handler::observe::events::FetchParams::parse(
+            &cmd.request.params,
+            &id,
+        ) {
             Ok(a) => a,
             Err(resp) => {
                 send_response(&cmd.response_tx, resp);
@@ -745,13 +756,13 @@ impl App {
         if args.wait.is_zero() {
             send_response(
                 &cmd.response_tx,
-                crate::ipc::handler::events::fetch(&bus, &args, id),
+                crate::ipc::handler::observe::events::fetch(&bus, &args, id),
             );
             return;
         }
         let response_tx = cmd.response_tx.clone();
         std::thread::spawn(move || {
-            let resp = crate::ipc::handler::events::fetch(&bus, &args, id);
+            let resp = crate::ipc::handler::observe::events::fetch(&bus, &args, id);
             send_response(&response_tx, resp);
         });
     }

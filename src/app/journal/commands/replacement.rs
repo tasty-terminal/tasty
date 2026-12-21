@@ -20,8 +20,8 @@ impl Request {
         let input = &request.params;
         let id = serde_json::Value::Null;
         let replacement = if request.method == "intent.move-surface" {
-            let source = crate::ipc::handler::params::require_u32(input, "source", &id)?;
-            let target = crate::ipc::handler::params::require_u32(input, "target", &id)?;
+            let source = crate::ipc::handler::pipeline::params::require_u32(input, "source", &id)?;
+            let target = crate::ipc::handler::pipeline::params::require_u32(input, "target", &id)?;
             tasty_core::Replacement {
                 source: tasty_core::EntityId {
                     kind: tasty_core::IdKind::Surface,

@@ -108,12 +108,16 @@ impl JournalApplication {
                     .ok_or_else(|| format!("preset not found: {}/{name}", kind.as_str()))?
             };
             let parse = |key| {
-                crate::ipc::handler::params::optional_u32(params, key, &serde_json::Value::Null)
-                    .map_err(|error| {
-                        error
-                            .error
-                            .map_or_else(|| "invalid preset target".into(), |error| error.message)
-                    })
+                crate::ipc::handler::pipeline::params::optional_u32(
+                    params,
+                    key,
+                    &serde_json::Value::Null,
+                )
+                .map_err(|error| {
+                    error
+                        .error
+                        .map_or_else(|| "invalid preset target".into(), |error| error.message)
+                })
             };
             let mut target = parse("target_pane_id")?.or(default_pane);
             if kind == tasty_presets::PresetKind::Pane

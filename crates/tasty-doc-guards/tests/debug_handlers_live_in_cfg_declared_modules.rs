@@ -64,6 +64,20 @@ fn whole_file_is_debug(text: &str) -> bool {
         .any(|l| l.trim().starts_with("#![cfg(") && l.contains("debug_assertions"))
 }
 
+/// 항목 앞의 `pub`·`pub(crate)`·`pub(super)`·`pub(in ..)`를 뗀다.
+fn without_visibility(line: &str) -> &str {
+    let t = line.trim_start();
+    let Some(rest) = t.strip_prefix("pub") else {
+        return t;
+    };
+    if let Some(scoped) = rest.strip_prefix('(') {
+        return scoped
+            .split_once(')')
+            .map_or(t, |(_, after)| after.trim_start());
+    }
+    rest.strip_prefix(' ').map_or(t, str::trim_start)
+}
+
 /// 형제 디렉터리명.rs 또는 디렉터리/mod.rs에서 선언의 cfg를 찾는다. 못 찾으면 없음으로 판정한다.
 fn declaration_is_debug_gated(root: &Path, file: &Path) -> bool {
     let Some(stem) = file.file_stem().and_then(|s| s.to_str()) else {
@@ -83,9 +97,7 @@ fn declaration_is_debug_gated(root: &Path, file: &Path) -> bool {
         let lines: Vec<&str> = text.lines().collect();
         for (i, line) in lines.iter().enumerate() {
             let t = line.trim();
-            let decl = t
-                .trim_start_matches("pub(crate) ")
-                .trim_start_matches("pub ");
+            let decl = without_visibility(t);
             if decl != format!("mod {stem};") {
                 continue;
             }
@@ -131,11 +143,8 @@ fn gated_items(text: &str) -> Vec<(usize, String)> {
         }
         let head = lines[j].trim_start();
         // cfg가 붙은 mod 선언은 분리 규칙을 충족하는 항목으로 구분한다.
-        let is_mod_decl = head
-            .trim_start_matches("pub(crate) ")
-            .trim_start_matches("pub ")
-            .starts_with("mod ");
-        let name = lines[j]
+        let is_mod_decl = without_visibility(head).starts_with("mod ");
+        let name = without_visibility(head)
             .split(|c: char| !(c.is_alphanumeric() || c == '_'))
             .find(|w| !w.is_empty() && !matches!(*w, "pub" | "crate" | "fn" | "mod" | "const"))
             .unwrap_or("<이름 없음>")

@@ -34,7 +34,7 @@ fn workspace_response_is_frozen_and_host_notification_is_emitted_once() {
         Some("workspace-meta"),
         1,
     );
-    let counts_before = crate::ipc::handler::idempotency::retry_counts();
+    let counts_before = crate::ipc::handler::pipeline::idempotency::retry_counts();
     let rx = send(&mut journal, initial.clone());
     let response = finish(&mut journal, &mut session, &rx);
     assert!(response.error.is_none(), "{response:?}");
@@ -63,7 +63,7 @@ fn workspace_response_is_frozen_and_host_notification_is_emitted_once() {
     let rx = send(&mut journal, initial);
     let replay = finish(&mut journal, &mut session, &rx);
     assert!(replay.idempotent_replay);
-    let counts_after = crate::ipc::handler::idempotency::retry_counts();
+    let counts_after = crate::ipc::handler::pipeline::idempotency::retry_counts();
     assert!(counts_after.executed > counts_before.executed);
     assert!(counts_after.replayed > counts_before.replayed);
     assert_eq!(replay.result, response.result);

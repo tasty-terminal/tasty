@@ -60,7 +60,7 @@ GUI 외부 IPC와 plugin host-call도 같은 경계를 사용한다.
 답할 수 있어서 제외하지 않으면 plugin으로 전달할 요청까지 거절된다.
 
 읽기 전용 plugin 조회는 GUI와 헤드리스 모두
-`crate::adapters::ipc::handler::plugin::READONLY_METHODS`와 `dispatch_readonly`를 쓴다.
+`crate::adapters::ipc::handler::extensions::plugin::READONLY_METHODS`와 `dispatch_readonly`를 쓴다.
 메서드 목록이나 처리 함수를 두 빌드에 따로 복제하지 않는다.
 
 ### 곁 — 등록된 kind 조회는 `plugin.*` 이 아니다
@@ -122,7 +122,7 @@ params는 바꾸지 않고, 소유자의 답은 호출자에게 같은 call id�
 읽는 것도 쓰는 것도 `App.plugin_manager` 하나다. 창을 안 본다.
 
 두 라우터가 **같은 함수**를 부른다 — `handler::plugin::dispatch_lifecycle_toggle`
-(`src/adapters/ipc/handler/plugin.rs`). 파라미터 이름·응답 칸 이름·오류 문구는
+(`src/adapters/ipc/handler/extensions/plugin.rs`). 파라미터 이름·응답 칸 이름·오류 문구는
 에이전트가 보는 계약이라 한 자리에만 둔다. 이 함수는 메서드 분류·파라미터 decode·오류 코드
 매핑만 하고, 매니저 변경과 surface kind 철회는 `src/app/plugins/plugin_lifecycle.rs`의 실행 함수가
 맡는다. 설정 파일 저장은 공용 파일 writer가 처리하고, 응답은 그 결과를 거둔 뒤 나간다.
@@ -209,7 +209,7 @@ GUI 조건에 따른다. 헤드리스는 창이 없다는 이유로 권한 요�
 | `{"plugins": []}` | 매니저는 있고, 디스크에 설치된 plugin 이 없다 |
 
 `Option<&PluginManager>`를 받는 세 핸들러(`plugin.list`·`plugin.show`·`plugin.extension.list`)는 `None`에 같은 오류를 반환한다.
-`src/adapters/ipc/handler/plugin.rs`의 단위 테스트가 이를 함께 비교한다.
+`src/adapters/ipc/handler/extensions/plugin.rs`의 단위 테스트가 이를 함께 비교한다.
 
 ## app 층 메서드 — 무엇이 답하고 무엇이 왜 없는가
 
@@ -257,7 +257,7 @@ GUI 조건에 따른다. 헤드리스는 창이 없다는 이유로 권한 요�
 
 ### 두 빌드가 같은 처리기로 답하는 `attach.*` (2)
 
-같은 `attach.*` 라도 점유를 강제로 푸는 두 메서드는 창이 필요 없어 공용 engine 처리기(`src/adapters/ipc/handler/attach.rs`)에 있다. 두 빌드가 같은 엔진 함수(`EngineMut::force_detach`·`force_detach_workspace`)로 점유를 풀고 holder 에 `force_detached` 를 보내며 같은 응답을 돌려준다. release 헤드리스(`--release --no-default-features`)도 같은 함수를 컴파일한다. GUI 가 없는 헤드리스 서버에서는 이 둘과 `tasty remote detach` 가 점유를 끊는 수단이다.
+같은 `attach.*` 라도 점유를 강제로 푸는 두 메서드는 창이 필요 없어 공용 engine 처리기(`src/adapters/ipc/handler/remote/attach.rs`)에 있다. 두 빌드가 같은 엔진 함수(`EngineMut::force_detach`·`force_detach_workspace`)로 점유를 풀고 holder 에 `force_detached` 를 보내며 같은 응답을 돌려준다. release 헤드리스(`--release --no-default-features`)도 같은 함수를 컴파일한다. GUI 가 없는 헤드리스 서버에서는 이 둘과 `tasty remote detach` 가 점유를 끊는 수단이다.
 
 | 메서드 | 하는 일 / 응답 |
 |--------|----------------|

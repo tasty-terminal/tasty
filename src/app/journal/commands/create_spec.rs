@@ -165,7 +165,7 @@ pub(super) fn named_source_cwd(
     engine: &crate::runtime::engine_access::EngineRef<'_>,
     surface: u32,
 ) -> Option<std::path::PathBuf> {
-    crate::ipc::handler::workspace::named_source_cwd(engine, surface).flatten()
+    crate::ipc::handler::structure::workspace::named_source_cwd(engine, surface).flatten()
 }
 
 /// View가 pane에서 고른 탭의 선택 surface. 기록이 없거나 낡았으면 첫 탭·첫 surface다.
@@ -310,7 +310,7 @@ impl Spec {
         view: &crate::runtime::journal_product::CompletionView,
         source: CwdSource,
     ) -> Result<Self, crate::ipc::protocol::JsonRpcResponse> {
-        use crate::ipc::{handler::params, protocol::JsonRpcResponse};
+        use crate::ipc::{handler::pipeline::params, protocol::JsonRpcResponse};
         let id = serde_json::Value::Null;
         let bad = |message: String| JsonRpcResponse::invalid_params(id.clone(), message);
         let mut input = request.params.clone();
@@ -397,7 +397,7 @@ impl Spec {
                 )
             }
             "split" => {
-                let surface = crate::ipc::handler::pane::resolve_surface_target(&input);
+                let surface = crate::ipc::handler::structure::pane::resolve_surface_target(&input);
                 let pane = params::optional_u32(&input, "target_pane", &id)?;
                 if surface.is_none() && pane.is_none() {
                     return Err(bad("Missing target. Use 'target_surface' (surface ID or nickname) and/or 'target_pane' (pane ID)".into()));

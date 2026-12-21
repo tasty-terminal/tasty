@@ -17,7 +17,7 @@ Workspace는 구조 트리의 최상위 객체다. 구조 외에 로컬·mirror 
 
 ### 선택과 active
 
-선택 workspace는 View마다 하나다. IPC `workspace.list`의 `active`는 요청한 창의 선택이다(`src/adapters/ipc/handler/workspace.rs`). 여러 engine을 합산한 목록에서는 창마다 active가 있으므로 true가 여러 개일 수 있다([포커스 정책](../../design/policies/focus.md#목록-조회)). active는 OS 포커스 창을 뜻하지 않는다. 선택이 사라지면 이전 순서의 다음 생존 workspace, 없으면 이전 생존 workspace를 고른다([포커스 정책](../../design/policies/focus.md#삭제로-인한-인덱스-이동에서도-포커스-대상은-보존된다)).
+선택 workspace는 View마다 하나다. IPC `workspace.list`의 `active`는 요청한 창의 선택이다(`src/adapters/ipc/handler/structure/workspace.rs`). 여러 engine을 합산한 목록에서는 창마다 active가 있으므로 true가 여러 개일 수 있다([포커스 정책](../../design/policies/focus.md#목록-조회)). active는 OS 포커스 창을 뜻하지 않는다. 선택이 사라지면 이전 순서의 다음 생존 workspace, 없으면 이전 생존 workspace를 고른다([포커스 정책](../../design/policies/focus.md#삭제로-인한-인덱스-이동에서도-포커스-대상은-보존된다)).
 
 ### 연결 상태
 

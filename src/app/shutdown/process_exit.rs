@@ -91,7 +91,7 @@ mod tests {
     #[test]
     fn an_old_exit_callback_cannot_close_a_replacement_with_the_same_surface_id() {
         let (mut state, mut session) = crate::state::tests::test_state();
-        let (mut core, _home) = crate::adapters::ipc::handler::pty::tests::core();
+        let (mut core, _home) = crate::adapters::ipc::handler::terminals::pty::tests::core();
         let mut engine = session.borrow_mut();
         let surface = engine
             .workspace_at(0)
@@ -151,7 +151,7 @@ mod tests {
     #[test]
     fn the_exit_notice_carries_the_observed_exit_code() {
         let (mut state, mut session) = crate::state::tests::test_state();
-        let (mut core, _home) = crate::adapters::ipc::handler::pty::tests::core();
+        let (mut core, _home) = crate::adapters::ipc::handler::terminals::pty::tests::core();
         let mut engine = session.borrow_mut();
         let surface = engine
             .workspace_at(0)
@@ -192,7 +192,7 @@ mod tests {
     fn queued_title_and_cwd_observations_keep_their_original_generation() {
         use crate::app::command::DomainIntent;
         let (_state, mut session) = crate::state::tests::test_state();
-        let (mut core, _home) = crate::adapters::ipc::handler::pty::tests::core();
+        let (mut core, _home) = crate::adapters::ipc::handler::terminals::pty::tests::core();
         let mut engine = session.borrow_mut();
         let surface = engine
             .workspace_at(0)

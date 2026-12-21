@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use crate::adapters::ipc::handler::params::{self, p_try};
+use crate::adapters::ipc::handler::pipeline::params::{self, p_try};
 use crate::runtime::engine_access::EngineMut;
 use serde_json::{Value, json};
 
@@ -638,7 +638,7 @@ pub fn handle_task_graph(
 
 /// workspace_id를 생략하면 현재 모든 workspace를 조회한다. 잘못된 타입은 거절한다.
 fn optional_workspace_id_param(params: &Value, id: &Value) -> Result<Option<u32>, JsonRpcResponse> {
-    crate::adapters::ipc::handler::params::optional_u32(params, "workspace_id", id)
+    crate::adapters::ipc::handler::pipeline::params::optional_u32(params, "workspace_id", id)
 }
 
 pub fn handle_workflow_list(
@@ -657,7 +657,7 @@ pub fn handle_workflow_list(
         .and_then(|v| v.as_bool())
         .unwrap_or(false);
     // 주면 그 surface 가 만든 task 가 있는 workflow 만 낸다.
-    let created_by = match crate::adapters::ipc::handler::params::optional_u32(
+    let created_by = match crate::adapters::ipc::handler::pipeline::params::optional_u32(
         params,
         "created_by_surface",
         &id,

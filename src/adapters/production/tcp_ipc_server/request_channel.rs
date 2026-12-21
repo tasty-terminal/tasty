@@ -127,7 +127,7 @@ impl<'a> RemoteRequests<'a> {
                     );
                 }
                 Err(EnqueueRefused::MainGone) => {
-                    return crate::ipc::handler::gate::shutting_down(id);
+                    return crate::ipc::handler::pipeline::gate::shutting_down(id);
                 }
             };
         let response = match response_wait::wait_until(&resp_rx, deadline) {
@@ -142,7 +142,7 @@ impl<'a> RemoteRequests<'a> {
             },
             // 주 스레드가 답 없이 명령을 놓았다. 종료 중일 때다.
             Waited::SenderDropped | Waited::PeerClosed => {
-                crate::ipc::handler::gate::shutting_down(id)
+                crate::ipc::handler::pipeline::gate::shutting_down(id)
             }
         };
         lifecycle.record_answer(&response);

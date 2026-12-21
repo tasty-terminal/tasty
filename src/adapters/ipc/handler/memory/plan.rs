@@ -1,6 +1,6 @@
 //! `memory.plan.*` IPC handlers.
 
-use crate::adapters::ipc::handler::params::{self, p_try};
+use crate::adapters::ipc::handler::pipeline::params::{self, p_try};
 use serde_json::{Value, json};
 use tasty_memory::plan as plan_mod;
 
@@ -63,7 +63,7 @@ pub fn handle_plan_create(
     let owner = caller.owner().to_string();
     core.reply_unit(
         id,
-        super::super::deferred::params_bytes(params),
+        super::super::pipeline::deferred::params_bytes(params),
         move |s| plan_mod::plan_create(s, &owner, workspace_id, &plan_id, &title, steps.clone()),
         |core, id, result| match result {
             Ok(version) => super::written(core, id, json!({ "ok": true, "version": version })),
@@ -89,7 +89,7 @@ pub fn handle_plan_get(
     };
     core.reply_unit(
         id,
-        super::super::deferred::params_bytes(params),
+        super::super::pipeline::deferred::params_bytes(params),
         move |s| plan_mod::plan_get(s, workspace_id, &plan_id),
         |_, id, result| match result {
             Ok(Some(plan)) => match serde_json::to_value(&plan) {
@@ -115,7 +115,7 @@ pub fn handle_plan_list(
     };
     core.reply_unit(
         id,
-        super::super::deferred::params_bytes(params),
+        super::super::pipeline::deferred::params_bytes(params),
         move |s| plan_mod::plan_list(s, workspace_id),
         |_, id, result| match result {
             Ok(plans) => {
@@ -144,7 +144,7 @@ pub fn handle_plan_delete(
     let owner = caller.owner().to_string();
     core.reply_unit(
         id,
-        super::super::deferred::params_bytes(params),
+        super::super::pipeline::deferred::params_bytes(params),
         move |s| plan_mod::plan_delete(s, &owner, workspace_id, &plan_id),
         |core, id, result| match result {
             Ok(()) => super::written(core, id, json!({ "ok": true })),
@@ -181,7 +181,7 @@ pub fn handle_plan_add_step(
     let owner = caller.owner().to_string();
     core.reply_unit(
         id,
-        super::super::deferred::params_bytes(params),
+        super::super::pipeline::deferred::params_bytes(params),
         move |s| {
             plan_mod::plan_add_step(
                 s,
@@ -223,7 +223,7 @@ pub fn handle_plan_remove_step(
     let owner = caller.owner().to_string();
     core.reply_unit(
         id,
-        super::super::deferred::params_bytes(params),
+        super::super::pipeline::deferred::params_bytes(params),
         move |s| plan_mod::plan_remove_step(s, &owner, workspace_id, &plan_id, &step_id, cas),
         |core, id, result| match result {
             Ok(version) => super::written(core, id, json!({ "ok": true, "version": version })),
@@ -280,7 +280,7 @@ pub fn handle_plan_update_step(
     let owner = caller.owner().to_string();
     core.reply_unit(
         id,
-        super::super::deferred::params_bytes(params),
+        super::super::pipeline::deferred::params_bytes(params),
         move |s| {
             plan_mod::plan_update_step(
                 s,

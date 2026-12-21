@@ -32,7 +32,7 @@ impl App {
         if command.request.method != "preset.capture" {
             return false;
         }
-        if let Some(handled) = crate::ipc::handler::idempotency::run_app_layer(
+        if let Some(handled) = crate::ipc::handler::pipeline::idempotency::run_app_layer(
             checked.caller(),
             command,
             true,
@@ -137,7 +137,7 @@ impl App {
         if command.request.method != "preset.capture" {
             return false;
         }
-        if let Some(handled) = crate::ipc::handler::idempotency::run_app_layer(
+        if let Some(handled) = crate::ipc::handler::pipeline::idempotency::run_app_layer(
             checked.caller(),
             command,
             true,

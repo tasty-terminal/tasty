@@ -1,7 +1,7 @@
 //! 승인 요청의 현재 상태와 저장된 기록 조회.
 
 use super::*;
-use crate::adapters::ipc::handler::params::{self, p_try};
+use crate::adapters::ipc::handler::pipeline::params::{self, p_try};
 use crate::app::services::AppServices;
 
 pub fn handle_cancel(
@@ -123,11 +123,14 @@ pub fn handle_list(
     params: &Value,
 ) -> JsonRpcResponse {
     let state_filter = params.get("state").and_then(|v| v.as_str());
-    let workspace_filter =
-        match crate::adapters::ipc::handler::params::optional_u32(params, "workspace_id", &id) {
-            Ok(v) => v,
-            Err(e) => return e,
-        };
+    let workspace_filter = match crate::adapters::ipc::handler::pipeline::params::optional_u32(
+        params,
+        "workspace_id",
+        &id,
+    ) {
+        Ok(v) => v,
+        Err(e) => return e,
+    };
 
     let mut records = core.approval_store.list();
     if let Some(f) = state_filter {
@@ -165,11 +168,14 @@ pub fn handle_history(
 ) -> JsonRpcResponse {
     let since = p_try!(params::opt_i64(params, "since", &id));
     let until = p_try!(params::opt_i64(params, "until", &id));
-    let workspace_filter =
-        match crate::adapters::ipc::handler::params::optional_u32(params, "workspace_id", &id) {
-            Ok(v) => v,
-            Err(e) => return e,
-        };
+    let workspace_filter = match crate::adapters::ipc::handler::pipeline::params::optional_u32(
+        params,
+        "workspace_id",
+        &id,
+    ) {
+        Ok(v) => v,
+        Err(e) => return e,
+    };
     let requester_filter = params
         .get("requester_id")
         .and_then(|v| v.as_str())
@@ -187,7 +193,7 @@ pub fn handle_history(
     // 여러 scope를 writer 안에서 한 번에 읽어 같은 시점의 기록을 본다.
     core.reply_unit(
         id,
-        crate::adapters::ipc::handler::deferred::params_bytes(params),
+        crate::adapters::ipc::handler::pipeline::deferred::params_bytes(params),
         move |s| {
             crate::app::approval::approval_records::stored_records(
                 s,

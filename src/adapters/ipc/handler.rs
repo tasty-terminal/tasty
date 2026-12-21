@@ -1,48 +1,23 @@
-mod agent_children;
-mod checked;
 #[cfg(all(test, debug_assertions))]
 #[path = "handler/tests/cli_entry_debug_tests.rs"]
 mod cli_entry_debug_tests;
 #[cfg(test)]
 #[path = "handler/tests/cli_entry_tests.rs"]
 pub(crate) mod cli_entry_tests;
+pub(crate) mod debugging;
+pub(crate) mod extensions;
+pub(crate) mod observe;
+pub(crate) mod pipeline;
+pub(crate) mod remote;
+pub(crate) mod structure;
+pub(crate) mod terminals;
 // 헤드리스에는 attach.into_gui arm이 없다. GUI는 App 층이 먼저 답한다.
 #[cfg(all(test, not(feature = "gui")))]
 #[path = "handler/tests/attach_into_gui_headless_tests.rs"]
 mod attach_into_gui_headless_tests;
-mod completion_strategy;
-#[cfg(all(debug_assertions, feature = "gui"))]
-mod debug;
-#[cfg(debug_assertions)]
-mod debug_display_mode;
-#[cfg(all(debug_assertions, feature = "gui"))]
-mod debug_empty_reason;
-#[cfg(all(debug_assertions, feature = "gui"))]
-mod debug_html_script;
-#[cfg(debug_assertions)]
-mod debug_nav;
-#[cfg(debug_assertions)]
-pub(crate) mod debug_plugin;
-#[cfg(debug_assertions)]
-mod debug_state;
-#[cfg(debug_assertions)]
-mod debug_terminal;
-#[cfg(all(debug_assertions, feature = "gui"))]
-mod debug_webview_overlay;
-pub(crate) mod deferred;
 #[cfg(test)]
 #[path = "handler/tests/engine_socket_tests.rs"]
 mod engine_socket_tests;
-mod file_handler;
-#[cfg(feature = "gui")]
-pub(crate) mod file_picker;
-pub(crate) mod gate;
-#[cfg(test)]
-pub(crate) mod gate_faults;
-#[cfg(feature = "gui")]
-mod git_viewer;
-mod hook_handler;
-pub(crate) mod idempotency;
 #[cfg(test)]
 #[path = "handler/tests/intent_order_tests.rs"]
 mod intent_order_tests;
@@ -50,80 +25,32 @@ mod intent_order_tests;
 #[path = "handler/tests/message_queue_notice_tests.rs"]
 mod message_queue_notice_tests;
 // 창 라우터 호출자 검사는 해당 라우터와 같은 GUI 조건에서 실행한다.
-#[cfg(all(test, feature = "gui"))]
-#[path = "handler/tests/window_router_caller_tests.rs"]
-mod window_router_caller_tests;
-// `list_global` 이 두 hook 목록을 합산하므로 크레이트 안에서 보여야 한다.
-pub(crate) mod hooks;
-// surface.file.list는 호스트의 전 창 합산 조회에서 사용한다.
-#[cfg(all(debug_assertions, target_os = "macos", feature = "gui"))]
-mod input_source;
-#[cfg(feature = "gui")]
-mod markdown;
-#[cfg(feature = "gui")]
-mod markdown_mirror;
+pub(crate) mod keybinding;
 mod memory;
 mod message;
-mod meta;
-pub(crate) mod notification;
-pub(crate) mod notification_channel;
-#[cfg(feature = "gui")]
-pub(crate) mod surface_file;
-// 증명을 남기는 file_picker 와 소비하는 markdown 이 GUI 전용이다.
-#[cfg(feature = "gui")]
-pub(crate) mod picker_proofs;
-mod run_result;
-// 창별 목록을 호스트에서 합산할 수 있도록 공개한다.
-pub(crate) mod journal_pressure;
-pub(crate) mod keybinding;
-pub(crate) mod output;
-pub(crate) mod pane;
-pub(crate) mod params;
-mod passkey;
 pub(crate) mod preset;
-mod pressure;
-pub(crate) mod pty;
-mod recent;
 #[cfg(test)]
 #[path = "handler/tests/remote_file_tests.rs"]
 mod remote_file_tests;
-mod remote_profile;
 mod settings;
-pub(crate) mod surface;
-pub(crate) mod tab;
-mod telemetry;
-pub(crate) mod telemetry_follow_up;
-pub(crate) mod terminal;
-mod terminal_input;
 pub(crate) mod theme;
-#[cfg(all(debug_assertions, feature = "gui"))]
-mod tool;
-pub(crate) mod tree_busy;
-mod webhook;
 pub(crate) mod webview;
-pub(crate) mod workspace;
-pub(crate) mod workspace_category;
+#[cfg(all(test, feature = "gui"))]
+#[path = "handler/tests/window_router_caller_tests.rs"]
+mod window_router_caller_tests;
 
 pub mod agent;
 pub mod approval;
-pub(crate) mod attach;
-pub mod audit;
-pub mod events;
-#[cfg(all(debug_assertions, feature = "gui"))]
-pub mod ime;
-pub mod plugin;
-// PluginManager 조회는 창 없이도 가능하다. debug 조건은 모듈 안에 있다.
-#[cfg(debug_assertions)]
-pub mod popup;
-pub mod session;
 
 #[cfg(feature = "gui")]
-pub(crate) use checked::check_without_engine;
-pub(crate) use checked::{AdmittedIpc, CheckedRequest, IpcAdmission, OwnedCheckedRequest};
-pub(crate) use deferred::{Accepted, Handled, ReplyTo};
+pub(crate) use pipeline::checked::check_without_engine;
+pub(crate) use pipeline::checked::{
+    AdmittedIpc, CheckedRequest, IpcAdmission, OwnedCheckedRequest,
+};
+pub(crate) use pipeline::deferred::{Accepted, Handled, ReplyTo};
 #[cfg(test)]
-pub(crate) use gate::check_request;
-pub(crate) use terminal_input::refuse_outside_plugin_start;
+pub(crate) use pipeline::gate::check_request;
+pub(crate) use terminals::terminal_input::refuse_outside_plugin_start;
 
 use crate::runtime::engine_access::EngineMut;
 use std::borrow::Cow;
@@ -207,11 +134,11 @@ pub(crate) enum EngineDispatch<'a> {
     Cached(JsonRpcResponse),
     Reply {
         response: JsonRpcResponse,
-        pending: Option<idempotency::Pending>,
+        pending: Option<pipeline::idempotency::Pending>,
     },
     Window {
         request: Cow<'a, JsonRpcRequest>,
-        pending: Option<idempotency::Pending>,
+        pending: Option<pipeline::idempotency::Pending>,
     },
 }
 
@@ -250,10 +177,11 @@ pub(crate) fn dispatch_engine<'a>(
 ) {
     let (_, request) = canonicalize_and_route(checked.request());
     let id = request.id.clone().unwrap_or(serde_json::Value::Null);
-    let pending = match idempotency::begin(core.now_instant(), checked.caller(), &request, &id) {
-        Ok(pending) => pending,
-        Err(answer) => return (EngineDispatch::Cached(answer), None),
-    };
+    let pending =
+        match pipeline::idempotency::begin(core.now_instant(), checked.caller(), &request, &id) {
+            Ok(pending) => pending,
+            Err(answer) => return (EngineDispatch::Cached(answer), None),
+        };
     if let Some(stale) = core.memory_replies().take_parked() {
         tracing::error!(id = %stale.id(), "a deferred memory reply was parked outside a request");
     }
@@ -273,14 +201,14 @@ pub(crate) fn dispatch_engine<'a>(
 
 fn finish_dispatch(
     core: &mut crate::app::services::AppServices,
-    pending: Option<idempotency::Pending>,
+    pending: Option<pipeline::idempotency::Pending>,
     response: JsonRpcResponse,
 ) -> Handled {
     if let Some(deferred) = core.memory_replies().take_parked() {
-        let pending = idempotency::hold(core.now_instant(), pending);
+        let pending = pipeline::idempotency::hold(core.now_instant(), pending);
         return Handled::Later(deferred.with_idempotency(pending));
     }
-    idempotency::finish(core.now_instant(), pending, &response);
+    pipeline::idempotency::finish(core.now_instant(), pending, &response);
     if let Some(accepted) = core.memory_replies().take_accepted() {
         return Handled::Accepted(accepted);
     }
@@ -407,7 +335,7 @@ pub(crate) fn check_cap_gate(
     id: &serde_json::Value,
     caps: Option<&[tasty_telemetry::CostCap]>,
 ) -> Option<JsonRpcResponse> {
-    if let Some(reason) = telemetry::check_cap_block(caller, caps) {
+    if let Some(reason) = observe::telemetry::check_cap_block(caller, caps) {
         tracing::warn!("ipc cap blocked: {reason}");
         let seq = core.telemetry_seq.next();
         crate::ipc::audit::record(
@@ -459,7 +387,7 @@ pub(crate) fn display_plugin_rss_anomalies(
 ) {
     let mut scope = crate::ipc::request_scope::GateScope::capture(state, engine);
     for anomaly in anomalies {
-        telemetry::fire_anomaly_notification(&mut scope, engine, anomaly);
+        observe::telemetry::fire_anomaly_notification(&mut scope, engine, anomaly);
     }
     let outputs = scope.finish();
     outputs.apply(state, engine);
@@ -484,10 +412,10 @@ pub(crate) fn hard_occupied_structural_guard(
     // 정수를 잘라 변환하면 다른 대상의 ID가 될 수 있으므로 범위를 검사한다.
     let ws_idx: usize = match method {
         "split" => {
-            let target_pane = params::read_int::<u32>(params, "target_pane")
+            let target_pane = pipeline::params::read_int::<u32>(params, "target_pane")
                 .ok()
                 .flatten();
-            let target_surface = pane::resolve_surface_target(params);
+            let target_surface = structure::pane::resolve_surface_target(params);
             target_pane
                 .and_then(|pid| engine.find_workspace_index_for_pane(pid))
                 .or_else(|| {
@@ -497,26 +425,35 @@ pub(crate) fn hard_occupied_structural_guard(
                 })?
         }
         "workspace.close" => {
-            if let Some(ws_id) = params::read_int::<u32>(params, "id").ok().flatten() {
+            if let Some(ws_id) = pipeline::params::read_int::<u32>(params, "id")
+                .ok()
+                .flatten()
+            {
                 engine
                     .workspaces()
                     .into_iter()
                     .position(|w| w.id == ws_id)?
             } else {
-                params::read_int::<usize>(params, "index").ok().flatten()?
+                pipeline::params::read_int::<usize>(params, "index")
+                    .ok()
+                    .flatten()?
             }
         }
         "tab.create" | "pane.close" | "tab.move" | "pty.attach_surface" => {
-            let pane_id = params::read_int::<u32>(params, "pane_id").ok().flatten()?;
+            let pane_id = pipeline::params::read_int::<u32>(params, "pane_id")
+                .ok()
+                .flatten()?;
             engine.find_workspace_index_for_pane(pane_id)?
         }
         "tab.close" => {
-            let tab_id = params::read_int::<u32>(params, "tab_id").ok().flatten()?;
+            let tab_id = pipeline::params::read_int::<u32>(params, "tab_id")
+                .ok()
+                .flatten()?;
             let pane_id = engine.find_pane_for_tab(tab_id)?;
             engine.find_workspace_index_for_pane(pane_id)?
         }
         "surface.close" | "markdown.navigate" | "surface.file.open" => {
-            let surface_id = params::read_int::<u32>(params, "surface_id")
+            let surface_id = pipeline::params::read_int::<u32>(params, "surface_id")
                 .ok()
                 .flatten()?;
             engine
@@ -533,14 +470,16 @@ pub(crate) fn hard_occupied_structural_guard(
                     .map(|last| active_ws_idx.min(last))
             };
             match params.get("kind").and_then(|v| v.as_str())? {
-                "tab" => match params::read_int::<u32>(params, "target_pane_id").ok()? {
+                "tab" => match pipeline::params::read_int::<u32>(params, "target_pane_id").ok()? {
                     Some(pid) => engine.find_workspace_index_for_pane(pid)?,
                     None => active()?,
                 },
-                "pane" => match params::read_int::<u32>(params, "target_workspace_id").ok()? {
-                    Some(ws_id) => engine.find_workspace_index_for_id(ws_id)?,
-                    None => active()?,
-                },
+                "pane" => {
+                    match pipeline::params::read_int::<u32>(params, "target_workspace_id").ok()? {
+                        Some(ws_id) => engine.find_workspace_index_for_id(ws_id)?,
+                        None => active()?,
+                    }
+                }
                 _ => return None,
             }
         }
@@ -631,42 +570,60 @@ fn route_engine_handler(
     Some(match request.method.as_str() {
         "clipboard.set_text" => crate::app::services::clipboard_set_text(core, id, &request.params),
         "system.info" => handle_system_info(window, &engine.read(), id),
-        "system.pressure" => pressure::handle_system_pressure(&*core, &engine.as_ref(), id),
-        "workspace.list" => workspace::handle_workspace_list(window, &engine.as_ref(), id),
-        "workspace.overview" => {
-            workspace::overview_response(id, workspace::overview_workspaces(&engine.as_ref()))
+        "system.pressure" => {
+            observe::pressure::handle_system_pressure(&*core, &engine.as_ref(), id)
         }
+        "workspace.list" => {
+            structure::workspace::handle_workspace_list(window, &engine.as_ref(), id)
+        }
+        "workspace.overview" => structure::workspace::overview_response(
+            id,
+            structure::workspace::overview_workspaces(&engine.as_ref()),
+        ),
         "workspace_category.list" => {
-            workspace_category::handle_list(window.presentation(), engine, id)
+            structure::workspace_category::handle_list(window.presentation(), engine, id)
         }
-        "pane.list" => pane::handle_pane_list(window.presentation(), engine, id),
-        "tab.list" => {
-            tab::handle_tab_list(window.presentation(), &engine.as_ref(), id, &request.params)
-        }
+        "pane.list" => structure::pane::handle_pane_list(window.presentation(), engine, id),
+        "tab.list" => structure::tab::handle_tab_list(
+            window.presentation(),
+            &engine.as_ref(),
+            id,
+            &request.params,
+        ),
         // terminal: child-terminal 관리와 점유 검사 (docs/dev-guide/attach-behavior.md)
-        "terminal.tell" => terminal::handle_tell(engine, id, &request.params),
-        "terminal.children" => terminal::handle_children(engine, id, &request.params),
-        "terminal.tree" => {
-            terminal::route_tree(core, engine, id, &request.params, checked.open_surfaces())
+        "terminal.tell" => terminals::terminal::handle_tell(engine, id, &request.params),
+        "terminal.children" => terminals::terminal::handle_children(engine, id, &request.params),
+        "terminal.tree" => terminals::terminal::route_tree(
+            core,
+            engine,
+            id,
+            &request.params,
+            checked.open_surfaces(),
+        ),
+        "terminal.parent" => terminals::terminal::handle_parent(engine, id, &request.params),
+        "terminal.state" => terminals::terminal::handle_state(engine, id, &request.params),
+        "terminal.respawn" => terminals::terminal::handle_respawn(engine, id, &request.params),
+        "terminal.broadcast" => terminals::terminal::handle_broadcast(engine, id, &request.params),
+        "terminal.set_state" => {
+            terminals::terminal::handle_set_state(core, engine, id, &request.params)
         }
-        "terminal.parent" => terminal::handle_parent(engine, id, &request.params),
-        "terminal.state" => terminal::handle_state(engine, id, &request.params),
-        "terminal.respawn" => terminal::handle_respawn(engine, id, &request.params),
-        "terminal.broadcast" => terminal::handle_broadcast(engine, id, &request.params),
-        "terminal.set_state" => terminal::handle_set_state(core, engine, id, &request.params),
         "terminal.spawn_targets" => {
-            terminal::handle_spawn_targets(core, engine, id, &request.params)
+            terminals::terminal::handle_spawn_targets(core, engine, id, &request.params)
         }
-        "terminal.set_nickname" => terminal::handle_set_nickname(core, engine, id, &request.params),
-        "terminal.adopt" => terminal::handle_adopt(core, engine, id, &request.params),
-        "terminal.release" => terminal::handle_release(core, engine, id, &request.params),
+        "terminal.set_nickname" => {
+            terminals::terminal::handle_set_nickname(core, engine, id, &request.params)
+        }
+        "terminal.adopt" => terminals::terminal::handle_adopt(core, engine, id, &request.params),
+        "terminal.release" => {
+            terminals::terminal::handle_release(core, engine, id, &request.params)
+        }
         // Surface에 연결하지 않은 백그라운드 PTY.
-        "pty.spawn" => pty::handle_spawn(core, engine, caller, id, &request.params),
-        "pty.write" => pty::handle_write(engine, id, &request.params),
-        "pty.read" => pty::handle_read(engine, id, &request.params),
-        "pty.wait" => pty::handle_wait(engine, id, &request.params),
-        "pty.kill" => pty::handle_kill(engine, id, &request.params),
-        "pty.list" => pty::handle_list(engine, id),
+        "pty.spawn" => terminals::pty::handle_spawn(core, engine, caller, id, &request.params),
+        "pty.write" => terminals::pty::handle_write(engine, id, &request.params),
+        "pty.read" => terminals::pty::handle_read(engine, id, &request.params),
+        "pty.wait" => terminals::pty::handle_wait(engine, id, &request.params),
+        "pty.kill" => terminals::pty::handle_kill(engine, id, &request.params),
+        "pty.list" => terminals::pty::handle_list(engine, id),
         // preset (layout preset CRUD + apply)
         "preset.list" => preset::handle_list(core, id, &request.params),
         "preset.get" => preset::handle_get(core, id, &request.params),
@@ -680,91 +637,133 @@ fn route_engine_handler(
             id,
             &request.params,
         ),
-        "surface.list" => surface::handle_surface_list(&engine.as_ref(), id),
-        "surface.kinds" => surface::handle_surface_kinds(&engine.read(), id),
-        "surface.send" => surface::handle_surface_send(core, engine, id, &request.params),
-        "surface.send_key" => surface::handle_surface_send_key(core, engine, id, &request.params),
+        "surface.list" => structure::surface::handle_surface_list(&engine.as_ref(), id),
+        "surface.kinds" => structure::surface::handle_surface_kinds(&engine.read(), id),
+        "surface.send" => {
+            structure::surface::handle_surface_send(core, engine, id, &request.params)
+        }
+        "surface.send_key" => {
+            structure::surface::handle_surface_send_key(core, engine, id, &request.params)
+        }
         "surface.send_combo" => {
-            surface::handle_surface_send_combo(core, engine, id, &request.params)
+            structure::surface::handle_surface_send_combo(core, engine, id, &request.params)
         }
-        "surface.send_to" => surface::handle_surface_send_to(core, engine, id, &request.params),
+        "surface.send_to" => {
+            structure::surface::handle_surface_send_to(core, engine, id, &request.params)
+        }
         "surface.set_mark" => {
-            surface::remote_read::set_mark(core, out, engine, id, &request.params)
+            structure::surface::remote_read::set_mark(core, out, engine, id, &request.params)
         }
-        "surface.completion" => surface::handle_completion(out, engine, id, &request.params),
+        "surface.completion" => {
+            structure::surface::handle_completion(out, engine, id, &request.params)
+        }
         "surface.attention.get" => {
-            surface::handle_attention_get(&engine.as_ref(), id, &request.params)
+            structure::surface::handle_attention_get(&engine.as_ref(), id, &request.params)
         }
         "surface.attention.clear" => {
-            surface::handle_attention_clear(out, engine, id, &request.params)
+            structure::surface::handle_attention_clear(out, engine, id, &request.params)
         }
         "surface.read_since_mark" => {
-            surface::remote_read::read_since_mark(core, engine, id, &request.params)
+            structure::surface::remote_read::read_since_mark(core, engine, id, &request.params)
         }
         "surface.read_since_scan_mark" => {
-            surface::handle_read_since_scan_mark(engine, id, &request.params)
+            structure::surface::handle_read_since_scan_mark(engine, id, &request.params)
         }
-        "surface.parse_since_mark" => surface::handle_parse_since_mark(engine, id, &request.params),
-        "surface.commands" => surface::handle_commands(core, engine, id, &request.params),
-        "surface.last_command" => surface::handle_last_command(core, engine, id, &request.params),
-        "surface.command_at" => surface::handle_command_at(core, engine, id, &request.params),
-        "output.observe_start" => output::handle_observe_start(core, engine, id, &request.params),
-        "output.observe_stop" => output::handle_observe_stop(core, engine, id, &request.params),
-        "output.observe_list" => output::handle_observe_list(core, &engine.as_ref(), id),
+        "surface.parse_since_mark" => {
+            structure::surface::handle_parse_since_mark(engine, id, &request.params)
+        }
+        "surface.commands" => {
+            structure::surface::handle_commands(core, engine, id, &request.params)
+        }
+        "surface.last_command" => {
+            structure::surface::handle_last_command(core, engine, id, &request.params)
+        }
+        "surface.command_at" => {
+            structure::surface::handle_command_at(core, engine, id, &request.params)
+        }
+        "output.observe_start" => {
+            terminals::output::handle_observe_start(core, engine, id, &request.params)
+        }
+        "output.observe_stop" => {
+            terminals::output::handle_observe_stop(core, engine, id, &request.params)
+        }
+        "output.observe_list" => terminals::output::handle_observe_list(core, &engine.as_ref(), id),
         "output.observe_info" => {
-            output::handle_observe_info(core, &engine.as_ref(), id, &request.params)
+            terminals::output::handle_observe_info(core, &engine.as_ref(), id, &request.params)
         }
         "surface.screen_text" => {
-            surface::remote_read::screen_text(core, engine, id, &request.params)
+            structure::surface::remote_read::screen_text(core, engine, id, &request.params)
         }
         "surface.cursor_position" => {
-            surface::handle_cursor_position(&engine.as_ref(), id, &request.params)
+            structure::surface::handle_cursor_position(&engine.as_ref(), id, &request.params)
         }
         "surface.mouse_tracking" => {
-            surface::handle_mouse_tracking(&engine.as_ref(), id, &request.params)
+            structure::surface::handle_mouse_tracking(&engine.as_ref(), id, &request.params)
         }
         "surface.foreground_process" => {
-            surface::handle_foreground_process(&engine.as_ref(), id, &request.params)
+            structure::surface::handle_foreground_process(&engine.as_ref(), id, &request.params)
         }
-        "surface.set_busy" => surface::busy::handle(engine, caller, id, &request.params),
-        "surface.locate" => surface::handle_surface_locate(engine, id, &request.params),
+        "surface.set_busy" => structure::surface::busy::handle(engine, caller, id, &request.params),
+        "surface.locate" => structure::surface::handle_surface_locate(engine, id, &request.params),
         "surface.is_typing" => handle_is_typing(&engine.as_ref(), id, &request.params),
         "surface.send_wait_idle" => handle_send_wait_idle(engine, id, &request.params),
         "surface.fire_hook" => {
-            hooks::handle_surface_fire_hook(core, window, engine, id, &request.params)
+            extensions::hooks::handle_surface_fire_hook(core, window, engine, id, &request.params)
         }
-        "surface.meta.set" => meta::handle_surface_meta_set(core, engine, id, &request.params),
-        "surface.meta.get" => meta::handle_surface_meta_get(core, engine, id, &request.params),
-        "surface.meta.unset" => meta::handle_surface_meta_unset(core, engine, id, &request.params),
-        "surface.meta.list" => meta::handle_surface_meta_list(core, engine, id, &request.params),
-        "surface.set_cwd" => surface::handle_set_cwd(&engine.as_ref(), id, &request.params),
-        "hook.set" => hooks::handle_hook_set(core, engine, id, &request.params),
-        "hook.list" => hooks::handle_hook_list(&engine.as_ref(), id, &request.params),
-        "hook.unset" => hooks::handle_hook_unset(core, engine, id, &request.params),
-        "global_hook.set" => hooks::handle_global_hook_set(core, engine, id, &request.params),
-        "global_hook.list" => hooks::handle_global_hook_list(&engine.as_ref(), id),
-        "global_hook.unset" => hooks::handle_global_hook_unset(core, engine, id, &request.params),
-        "webhook.register" => webhook::handle_register(core, caller, id, &request.params),
-        "webhook.list" => webhook::handle_list(core, id),
-        "webhook.info" => webhook::handle_info(core, id, &request.params),
-        "webhook.unregister" => webhook::handle_unregister(core, id, &request.params),
-        "webhook.sweep" => webhook::handle_sweep(core, id),
-        "webhook.config" => webhook::handle_config(core, out, &engine.read(), id, &request.params),
+        "surface.meta.set" => {
+            structure::meta::handle_surface_meta_set(core, engine, id, &request.params)
+        }
+        "surface.meta.get" => {
+            structure::meta::handle_surface_meta_get(core, engine, id, &request.params)
+        }
+        "surface.meta.unset" => {
+            structure::meta::handle_surface_meta_unset(core, engine, id, &request.params)
+        }
+        "surface.meta.list" => {
+            structure::meta::handle_surface_meta_list(core, engine, id, &request.params)
+        }
+        "surface.set_cwd" => {
+            structure::surface::handle_set_cwd(&engine.as_ref(), id, &request.params)
+        }
+        "hook.set" => extensions::hooks::handle_hook_set(core, engine, id, &request.params),
+        "hook.list" => extensions::hooks::handle_hook_list(&engine.as_ref(), id, &request.params),
+        "hook.unset" => extensions::hooks::handle_hook_unset(core, engine, id, &request.params),
+        "global_hook.set" => {
+            extensions::hooks::handle_global_hook_set(core, engine, id, &request.params)
+        }
+        "global_hook.list" => extensions::hooks::handle_global_hook_list(&engine.as_ref(), id),
+        "global_hook.unset" => {
+            extensions::hooks::handle_global_hook_unset(core, engine, id, &request.params)
+        }
+        "webhook.register" => {
+            extensions::webhook::handle_register(core, caller, id, &request.params)
+        }
+        "webhook.list" => extensions::webhook::handle_list(core, id),
+        "webhook.info" => extensions::webhook::handle_info(core, id, &request.params),
+        "webhook.unregister" => extensions::webhook::handle_unregister(core, id, &request.params),
+        "webhook.sweep" => extensions::webhook::handle_sweep(core, id),
+        "webhook.config" => {
+            extensions::webhook::handle_config(core, out, &engine.read(), id, &request.params)
+        }
         "webview.set_url" => webview::handle_set_url(&engine.as_ref(), caller, id, &request.params),
         #[cfg(feature = "gui")]
-        "surface.script_gate" => surface::handle_html_script(&engine.as_ref(), id, &request.params),
+        "surface.script_gate" => {
+            structure::surface::handle_html_script(&engine.as_ref(), id, &request.params)
+        }
         #[cfg(feature = "gui")]
         "surface.script_gate_allow" => {
-            surface::handle_html_script_allow(&engine.as_ref(), id, &request.params)
+            structure::surface::handle_html_script_allow(&engine.as_ref(), id, &request.params)
         }
         #[cfg(feature = "gui")]
         "surface.html_remote_allow" => {
-            surface::handle_html_remote_allow(&engine.as_ref(), id, &request.params)
+            structure::surface::handle_html_remote_allow(&engine.as_ref(), id, &request.params)
         }
         #[cfg(feature = "gui")]
-        "surface.html_nav" => surface::handle_html_nav(&engine.as_ref(), id, &request.params),
+        "surface.html_nav" => {
+            structure::surface::handle_html_nav(&engine.as_ref(), id, &request.params)
+        }
         #[cfg(feature = "gui")]
-        "surface.html_back" => surface::handle_html_history(
+        "surface.html_back" => structure::surface::handle_html_history(
             window,
             &engine.as_ref(),
             id,
@@ -772,7 +771,7 @@ fn route_engine_handler(
             crate::webview::WebViewHistoryStep::Back,
         ),
         #[cfg(feature = "gui")]
-        "surface.html_forward" => surface::handle_html_history(
+        "surface.html_forward" => structure::surface::handle_html_history(
             window,
             &engine.as_ref(),
             id,
@@ -780,7 +779,7 @@ fn route_engine_handler(
             crate::webview::WebViewHistoryStep::Forward,
         ),
         #[cfg(feature = "gui")]
-        "surface.html_reload" => surface::handle_html_history(
+        "surface.html_reload" => structure::surface::handle_html_history(
             window,
             &engine.as_ref(),
             id,
@@ -796,22 +795,24 @@ fn route_engine_handler(
         "message.read" => message::handle_message_read(core, engine, id, &request.params),
         "message.count" => message::handle_message_count(engine, id, &request.params),
         "message.clear" => message::handle_message_clear(core, engine, id, &request.params),
-        "notification.counts" | "notification.read" => notification_channel::handle(
+        "notification.counts" | "notification.read" => observe::notification_channel::handle(
             engine,
             id,
             &request.params,
             request.method == "notification.read",
         ),
-        "notification.list" => notification::handle_notification_list(&engine.as_ref(), id),
-        "notification.create" => {
-            notification::handle_notification_create(out, engine, id, &request.params)
+        "notification.list" => {
+            observe::notification::handle_notification_list(&engine.as_ref(), id)
         }
-        "file_handler.reload" => file_handler::handle_reload(core, id),
-        "file_handler.detectors" => file_handler::handle_detectors(core, id),
+        "notification.create" => {
+            observe::notification::handle_notification_create(out, engine, id, &request.params)
+        }
+        "file_handler.reload" => extensions::file_handler::handle_reload(core, id),
+        "file_handler.detectors" => extensions::file_handler::handle_detectors(core, id),
         // identify worker와 결과를 여는 창이 GUI에만 있다.
         // 헤드리스에서는 예약 성공 뒤 요청을 버리지 않도록 라우팅하지 않는다(docs/features/file-handler/index.md).
         #[cfg(feature = "gui")]
-        "file_handler.dispatch" => file_handler::handle_dispatch(
+        "file_handler.dispatch" => extensions::file_handler::handle_dispatch(
             out,
             window,
             &engine.as_ref(),
@@ -819,17 +820,19 @@ fn route_engine_handler(
             id,
             request.params.clone(),
         ),
-        "hook_handler.list" => hook_handler::handle_list(id),
-        "hook_handler.get" => hook_handler::handle_get(id, &request.params),
-        "hook_handler.upsert" => hook_handler::handle_upsert(core, id, &request.params),
-        "hook_handler.remove" => hook_handler::handle_remove(core, id, &request.params),
-        "hook_handler.reload" => hook_handler::handle_reload(core, id),
-        "hook_handler.dispatch" => hook_handler::handle_dispatch(core, id, &request.params),
-        "hook_handler.result" => hook_handler::handle_result(id, &request.params),
-        "run.result" => run_result::handle(id, caller, &request.params),
-        "completion_strategy.list" => completion_strategy::handle_list(id),
+        "hook_handler.list" => extensions::hook_handler::handle_list(id),
+        "hook_handler.get" => extensions::hook_handler::handle_get(id, &request.params),
+        "hook_handler.upsert" => extensions::hook_handler::handle_upsert(core, id, &request.params),
+        "hook_handler.remove" => extensions::hook_handler::handle_remove(core, id, &request.params),
+        "hook_handler.reload" => extensions::hook_handler::handle_reload(core, id),
+        "hook_handler.dispatch" => {
+            extensions::hook_handler::handle_dispatch(core, id, &request.params)
+        }
+        "hook_handler.result" => extensions::hook_handler::handle_result(id, &request.params),
+        "run.result" => pipeline::run_result::handle(id, caller, &request.params),
+        "completion_strategy.list" => extensions::completion_strategy::handle_list(id),
         #[cfg(feature = "gui")]
-        "markdown.navigate" => markdown::handle_navigate(
+        "markdown.navigate" => structure::markdown::handle_navigate(
             out,
             window,
             &engine.as_ref(),
@@ -838,14 +841,14 @@ fn route_engine_handler(
             request.params.clone(),
         ),
         // kind에 상관없이 최근 목록만 조회하므로 GUI가 필요 없다.
-        "recent.query" => recent::handle_query(window, id, request.params.clone()),
+        "recent.query" => observe::recent::handle_query(window, id, request.params.clone()),
         // 결과를 전달하는 App::dispatch_pending_git_query_forwards가 GUI 전용이다(docs/features/remote-attach/index.md).
         #[cfg(feature = "gui")]
-        "mirror.git.query" => git_viewer::handle_query(engine, id, &request.params, caller),
+        "mirror.git.query" => remote::git_viewer::handle_query(engine, id, &request.params, caller),
         // mirror 원문도 GUI의 전달 큐에서 처리한다(docs/features/remote-attach/index.md).
         #[cfg(feature = "gui")]
         "mirror.content.request" => {
-            markdown_mirror::handle_content_request(engine, id, &request.params, caller)
+            remote::markdown_mirror::handle_content_request(engine, id, &request.params, caller)
         }
         // host는 surface 변환·목록만 처리하고 픽셀 편집은 plugin이 처리한다.
         #[cfg(feature = "gui")]
@@ -853,8 +856,8 @@ fn route_engine_handler(
             JsonRpcResponse::internal_error(id, "host conversion bypassed journal admission")
         }
         #[cfg(feature = "gui")]
-        "surface.file.list" => match surface_file::kind(&request.params, &id) {
-            Ok(kind) => surface_file::handle_list(&engine.as_ref(), id, kind),
+        "surface.file.list" => match structure::surface_file::kind(&request.params, &id) {
+            Ok(kind) => structure::surface_file::handle_list(&engine.as_ref(), id, kind),
             Err(err) => err,
         },
         "memory.put" => memory::handle_put(core, engine, caller, id, &request.params),
@@ -957,10 +960,10 @@ fn route_engine_handler(
             settings::handle_get_plugin_setting(&engine.read(), caller, id, &request.params)
         }
         "settings.get_remote_transfer" => settings::handle_get_remote_transfer(&engine.read(), id),
-        "settings.get_input_rules" => terminal_input::get(&engine.read(), id),
+        "settings.get_input_rules" => terminals::terminal_input::get(&engine.read(), id),
         "settings.set_input_rule"
         | "settings.remove_input_rule"
-        | "settings.initialize_input_rule" => terminal_input::handle_input_rule_update(
+        | "settings.initialize_input_rule" => terminals::terminal_input::handle_input_rule_update(
             core,
             out,
             &engine.read(),
@@ -988,34 +991,45 @@ fn route_engine_handler(
             approval::handle_summary_get(core, engine, caller, id, &request.params)
         }
         "telemetry.record" => {
-            telemetry::handle_record(core, window, engine, caller, id, &request.params)
+            observe::telemetry::handle_record(core, window, engine, caller, id, &request.params)
         }
-        "telemetry.record_batch" => {
-            telemetry::handle_record_batch(core, window, engine, caller, id, &request.params)
+        "telemetry.record_batch" => observe::telemetry::handle_record_batch(
+            core,
+            window,
+            engine,
+            caller,
+            id,
+            &request.params,
+        ),
+        "telemetry.summary" => {
+            observe::telemetry::handle_summary(core, engine, caller, id, &request.params)
         }
-        "telemetry.summary" => telemetry::handle_summary(core, engine, caller, id, &request.params),
         "telemetry.timeseries" => {
-            telemetry::handle_timeseries(core, engine, caller, id, &request.params)
+            observe::telemetry::handle_timeseries(core, engine, caller, id, &request.params)
         }
-        "telemetry.top" => telemetry::handle_top(core, engine, caller, id, &request.params),
-        "telemetry.cap.set" => telemetry::handle_cap_set(core, engine, caller, id, &request.params),
+        "telemetry.top" => {
+            observe::telemetry::handle_top(core, engine, caller, id, &request.params)
+        }
+        "telemetry.cap.set" => {
+            observe::telemetry::handle_cap_set(core, engine, caller, id, &request.params)
+        }
         "telemetry.cap.list" => {
-            telemetry::handle_cap_list(core, engine, caller, id, &request.params)
+            observe::telemetry::handle_cap_list(core, engine, caller, id, &request.params)
         }
         "telemetry.cap.remove" => {
-            telemetry::handle_cap_remove(core, engine, caller, id, &request.params)
+            observe::telemetry::handle_cap_remove(core, engine, caller, id, &request.params)
         }
         "telemetry.cap.status" => {
-            telemetry::handle_cap_status(core, engine, caller, id, &request.params)
+            observe::telemetry::handle_cap_status(core, engine, caller, id, &request.params)
         }
         "telemetry.cap.reset" => {
-            telemetry::handle_cap_reset(core, engine, caller, id, &request.params)
+            observe::telemetry::handle_cap_reset(core, engine, caller, id, &request.params)
         }
         "telemetry.anomaly.list" => {
-            telemetry::handle_anomaly_list(core, engine, caller, id, &request.params)
+            observe::telemetry::handle_anomaly_list(core, engine, caller, id, &request.params)
         }
         "telemetry.session_summary" => {
-            telemetry::handle_session_summary(core, engine, caller, id, &request.params)
+            observe::telemetry::handle_session_summary(core, engine, caller, id, &request.params)
         }
         "agent.task_create" => agent::handle_task_create(core, engine, caller, id, &request.params),
         "agent.task_list" => agent::handle_task_list(core, engine, caller, id, &request.params),
@@ -1124,54 +1138,56 @@ fn route_engine_handler(
         "agent.rate_limit_status" => {
             agent::handle_rate_limit_status(core, engine, caller, id, &request.params)
         }
-        "session.issue" => session::handle_issue(core, caller, id, &request.params),
-        "session.revoke" => session::handle_revoke(core, id, &request.params),
-        "session.list" => session::handle_list(core, id),
-        "attach.release_marker" => attach::release_marker(engine, caller, id, &request.params),
+        "session.issue" => terminals::session::handle_issue(core, caller, id, &request.params),
+        "session.revoke" => terminals::session::handle_revoke(core, id, &request.params),
+        "session.list" => terminals::session::handle_list(core, id),
+        "attach.release_marker" => {
+            remote::attach::release_marker(engine, caller, id, &request.params)
+        }
         "attach.workspace_control" => {
-            attach::workspace_control(engine, caller, id, &request.params)
+            remote::attach::workspace_control(engine, caller, id, &request.params)
         }
         "attach.occupy_workspace" => {
-            attach::workspace_soft(engine, caller, id, &request.params, true)
+            remote::attach::workspace_soft(engine, caller, id, &request.params, true)
         }
         "attach.release_workspace" => {
-            attach::workspace_soft(engine, caller, id, &request.params, false)
+            remote::attach::workspace_soft(engine, caller, id, &request.params, false)
         }
-        "attach.acquire" => attach::handle_acquire(engine, id, &request.params),
-        "attach.release" => attach::handle_release(engine, id, &request.params),
-        "attach.force_detach" => attach::handle_force_detach(engine, id, &request.params),
+        "attach.acquire" => remote::attach::handle_acquire(engine, id, &request.params),
+        "attach.release" => remote::attach::handle_release(engine, id, &request.params),
+        "attach.force_detach" => remote::attach::handle_force_detach(engine, id, &request.params),
         "attach.force_detach_workspace" => {
-            attach::handle_force_detach_workspace(engine, id, &request.params)
+            remote::attach::handle_force_detach_workspace(engine, id, &request.params)
         }
         // attach.into_gui는 GUI App 층이 답한다. 헤드리스에는 mirror 큐를 처리할 쪽이 없으므로
         // 접수하지 않고 미라우팅 응답(-32017, 메서드 이름 포함)으로 거절한다.
-        "attach.list" => attach::handle_list(&engine.read(), id),
+        "attach.list" => remote::attach::handle_list(&engine.read(), id),
         "attach.agent_call" => {
-            agent_children::handle_call(core, engine, caller, id, &request.params)
+            remote::agent_children::handle_call(core, engine, caller, id, &request.params)
         }
         "attach.agent_target"
         | "attach.agent_commit"
         | "attach.child_notice"
-        | "attach.child_notices" => agent_children::handle_agent_method(
+        | "attach.child_notices" => remote::agent_children::handle_agent_method(
             engine,
             caller,
             id,
             request.method.as_str(),
             &request.params,
         ),
-        "remote.profile.list" => remote_profile::handle_list(id),
-        "remote.profile.get" => remote_profile::handle_get(id, &request.params),
-        "remote.profile.add" => remote_profile::handle_add(core, id, &request.params),
-        "remote.profile.detect" => remote_profile::handle_detect(core, id, &request.params),
-        "remote.profile.remove" => remote_profile::handle_remove(core, id, &request.params),
+        "remote.profile.list" => remote::remote_profile::handle_list(id),
+        "remote.profile.get" => remote::remote_profile::handle_get(id, &request.params),
+        "remote.profile.add" => remote::remote_profile::handle_add(core, id, &request.params),
+        "remote.profile.detect" => remote::remote_profile::handle_detect(core, id, &request.params),
+        "remote.profile.remove" => remote::remote_profile::handle_remove(core, id, &request.params),
         // SSH를 실행하지 않고 로컬 설정 파일을 읽는다.
-        "remote.profile.list_local" => remote_profile::handle_list_local(id),
-        "remote.profile.import" => remote_profile::handle_import(core, id, &request.params),
+        "remote.profile.list_local" => remote::remote_profile::handle_list_local(id),
+        "remote.profile.import" => remote::remote_profile::handle_import(core, id, &request.params),
         // 자격증명 조회는 비밀 값과 파일 경로를 반환하지 않는다.
-        "remote.passkey.list" => passkey::handle_list(id),
-        "remote.passkey.get" => passkey::handle_get(id, &request.params),
-        "remote.passkey.add" => passkey::handle_add(core, id, &request.params),
-        "remote.passkey.remove" => passkey::handle_remove(core, id, &request.params),
+        "remote.passkey.list" => remote::passkey::handle_list(id),
+        "remote.passkey.get" => remote::passkey::handle_get(id, &request.params),
+        "remote.passkey.add" => remote::passkey::handle_add(core, id, &request.params),
+        "remote.passkey.remove" => remote::passkey::handle_remove(core, id, &request.params),
         _ => return None,
     })
 }
@@ -1189,7 +1205,7 @@ fn route_window_handler(
     id: serde_json::Value,
 ) -> Option<JsonRpcResponse> {
     Some(match request.method.as_str() {
-        "file_picker.trigger" => file_picker::handle_trigger_with_proofs(
+        "file_picker.trigger" => extensions::file_picker::handle_trigger_with_proofs(
             state,
             engine,
             caller,
@@ -1210,37 +1226,54 @@ fn route_debug_handler(
     id: serde_json::Value,
 ) -> Option<JsonRpcResponse> {
     Some(match request.method.as_str() {
-        "ui.state" => debug_state::handle_ui_state(state, engine, id),
+        "ui.state" => debugging::debug_state::handle_ui_state(state, engine, id),
         // 설정 적용은 창이 없어도 동작하므로 debug_state에 둔다.
-        "debug.settings.apply" => {
-            debug_state::handle_debug_settings_apply(core, state, engine, id, &request.params)
-        }
+        "debug.settings.apply" => debugging::debug_state::handle_debug_settings_apply(
+            core,
+            state,
+            engine,
+            id,
+            &request.params,
+        ),
         // present를 막아 이벤트 루프 정지와 watchdog 진단을 재현한다.
         #[cfg(feature = "gui")]
-        "debug.gpu.stall" => debug::handle_debug_gpu_stall(id, &request.params),
+        "debug.gpu.stall" => debugging::debug::handle_debug_gpu_stall(id, &request.params),
         // 터미널 그리드 조회·수정은 헤드리스 debug에서도 제공한다.
         "debug.cell_info" => {
-            debug_terminal::handle_debug_cell_info(&engine.as_ref(), id, &request.params)
+            debugging::debug_terminal::handle_debug_cell_info(&engine.as_ref(), id, &request.params)
         }
-        "debug.screen_attrs" => {
-            debug_terminal::handle_debug_screen_attrs(&engine.as_ref(), id, &request.params)
+        "debug.screen_attrs" => debugging::debug_terminal::handle_debug_screen_attrs(
+            &engine.as_ref(),
+            id,
+            &request.params,
+        ),
+        "debug.glyph_color" => debugging::debug_terminal::handle_debug_glyph_color(
+            &engine.as_ref(),
+            id,
+            &request.params,
+        ),
+        "debug.feed_bytes" => {
+            debugging::debug_terminal::handle_debug_feed_bytes(engine, id, &request.params)
         }
-        "debug.glyph_color" => {
-            debug_terminal::handle_debug_glyph_color(&engine.as_ref(), id, &request.params)
-        }
-        "debug.feed_bytes" => debug_terminal::handle_debug_feed_bytes(engine, id, &request.params),
         #[cfg(feature = "gui")]
-        "debug.inject_mouse" => debug::handle_debug_inject_mouse(engine, id, &request.params),
+        "debug.inject_mouse" => {
+            debugging::debug::handle_debug_inject_mouse(engine, id, &request.params)
+        }
         #[cfg(feature = "gui")]
-        "debug.inject_key" => debug::handle_debug_inject_key(engine, id, &request.params),
+        "debug.inject_key" => {
+            debugging::debug::handle_debug_inject_key(engine, id, &request.params)
+        }
         // surface 이름을 쓰지만 CGEvent/TIS는 OS 전역에 작용한다. debug로 제한한다(docs/dev-guide/plugin-permissions.md).
         #[cfg(all(target_os = "macos", feature = "gui"))]
-        "surface.switch_input_source" => {
-            input_source::handle_switch_input_source(state, &engine.as_ref(), id, &request.params)
-        }
+        "surface.switch_input_source" => debugging::input_source::handle_switch_input_source(
+            state,
+            &engine.as_ref(),
+            id,
+            &request.params,
+        ),
         #[cfg(all(target_os = "macos", feature = "gui"))]
         "surface.raw_key" => {
-            input_source::handle_raw_key(state, &engine.as_ref(), id, &request.params)
+            debugging::input_source::handle_raw_key(state, &engine.as_ref(), id, &request.params)
         }
         // CLI와 메서드 표에는 같은 이름이 있으므로 오타 대신 플랫폼 미지원 오류를 반환한다.
         #[cfg(not(all(target_os = "macos", feature = "gui")))]
@@ -1248,38 +1281,44 @@ fn route_debug_handler(
             JsonRpcResponse::error(id.clone(), -32015, PLATFORM_ONLY_MACOS_GUI)
         }
         "debug.close_workspace" => {
-            debug_nav::handle_debug_close_workspace(state, engine, id, &request.params)
+            debugging::debug_nav::handle_debug_close_workspace(state, engine, id, &request.params)
         }
         "debug.switch_workspace" => {
-            debug_nav::handle_debug_switch_workspace(state, engine, id, &request.params)
+            debugging::debug_nav::handle_debug_switch_workspace(state, engine, id, &request.params)
         }
         "debug.switch_tab" => {
-            debug_nav::handle_debug_switch_tab(state, engine, id, &request.params)
+            debugging::debug_nav::handle_debug_switch_tab(state, engine, id, &request.params)
         }
-        "debug.surface.set_display_mode" => {
-            debug_display_mode::handle_set_display_mode(state, engine, id, &request.params)
-        }
+        "debug.surface.set_display_mode" => debugging::debug_display_mode::handle_set_display_mode(
+            state,
+            engine,
+            id,
+            &request.params,
+        ),
         #[cfg(feature = "gui")]
-        "debug.tool.list" => tool::handle_list(state, engine, id),
+        "debug.tool.list" => debugging::tool::handle_list(state, engine, id),
         #[cfg(feature = "gui")]
-        "debug.tool.invoke" => tool::handle_invoke(state, engine, id, &request.params),
+        "debug.tool.invoke" => debugging::tool::handle_invoke(state, engine, id, &request.params),
         #[cfg(feature = "gui")]
-        "debug.host_popup.list" => debug::handle_debug_host_popup_list(state, id),
+        "debug.host_popup.list" => debugging::debug::handle_debug_host_popup_list(state, id),
         #[cfg(feature = "gui")]
         "debug.host_popup.open" => {
-            debug::handle_debug_host_popup_open(state, engine, id, &request.params)
+            debugging::debug::handle_debug_host_popup_open(state, engine, id, &request.params)
         }
         #[cfg(feature = "gui")]
         "debug.host_popup.close" => {
-            debug::handle_debug_host_popup_close(state, id, &request.params)
+            debugging::debug::handle_debug_host_popup_close(state, id, &request.params)
         }
         #[cfg(feature = "gui")]
-        "debug.modifier_hint.hold" => {
-            debug::handle_debug_modhint_hold(state, &engine.as_ref(), id, &request.params)
-        }
+        "debug.modifier_hint.hold" => debugging::debug::handle_debug_modhint_hold(
+            state,
+            &engine.as_ref(),
+            id,
+            &request.params,
+        ),
         #[cfg(feature = "gui")]
         "debug.modifier_hint.state" => {
-            debug::handle_debug_modhint_state(state, &engine.as_ref(), id)
+            debugging::debug::handle_debug_modhint_state(state, &engine.as_ref(), id)
         }
         // 지정한 레이아웃 범위의 대기 표시와 입력 경계를 검사한다.
         #[cfg(feature = "gui")]
@@ -1305,27 +1344,34 @@ fn route_debug_handler(
         // plugin 때문에 빈 자리가 된 사유를 응답·모델에 재현한다(docs/surfaces/empty/index.md).
         #[cfg(feature = "gui")]
         "debug.surface.set_empty_reason" => {
-            debug_empty_reason::handle_set_empty_reason(engine, id, &request.params)
+            debugging::debug_empty_reason::handle_set_empty_reason(engine, id, &request.params)
         }
         #[cfg(feature = "gui")]
-        "debug.banner.list" => debug::handle_debug_banner_list(state, id),
+        "debug.banner.list" => debugging::debug::handle_debug_banner_list(state, id),
         #[cfg(feature = "gui")]
-        "debug.banner.show" => debug::handle_debug_banner_show(state, id, &request.params),
+        "debug.banner.show" => {
+            debugging::debug::handle_debug_banner_show(state, id, &request.params)
+        }
         #[cfg(feature = "gui")]
-        "debug.banner.close" => debug::handle_debug_banner_close(state, id, &request.params),
+        "debug.banner.close" => {
+            debugging::debug::handle_debug_banner_close(state, id, &request.params)
+        }
         #[cfg(feature = "gui")]
         "debug.banner.set_countdown" => {
-            debug::handle_debug_banner_set_countdown(state, id, &request.params)
+            debugging::debug::handle_debug_banner_set_countdown(state, id, &request.params)
         }
         // 사용자의 페이지 이동 조작을 재현한다(docs/surfaces/html/index.md).
         #[cfg(feature = "gui")]
-        "debug.webview.history" => {
-            debug_html_script::handle_history(state, &engine.as_ref(), id, &request.params)
-        }
+        "debug.webview.history" => debugging::debug_html_script::handle_history(
+            state,
+            &engine.as_ref(),
+            id,
+            &request.params,
+        ),
         // native WebView 오버레이 모드 조회·지원 모드 강제(docs/design/systems/webview.md).
         #[cfg(feature = "gui")]
         "debug.webview.overlay" => {
-            debug_webview_overlay::handle_overlay(state, id, &request.params)
+            debugging::debug_webview_overlay::handle_overlay(state, id, &request.params)
         }
         _ => return None,
     })
@@ -1359,14 +1405,14 @@ fn require_pane_id(
     params: &serde_json::Value,
     id: &serde_json::Value,
 ) -> Result<u32, JsonRpcResponse> {
-    params::require_u32(params, "pane_id", id)
+    pipeline::params::require_u32(params, "pane_id", id)
 }
 
 /// caller_surface_id는 부가 정보다. close 계열의 자기 보호와
 /// task_create·task_graph_submit의 생성자 기록(created_by_surface)에 쓴다.
 /// 범위는 검사하되 잘못된 값 때문에 본 요청을 거절하지는 않는다. 그 경우 None이다.
 pub(crate) fn caller_surface_id(params: &serde_json::Value) -> Option<u32> {
-    params::read_int::<u32>(params, "caller_surface_id")
+    pipeline::params::read_int::<u32>(params, "caller_surface_id")
         .ok()
         .flatten()
 }
@@ -1382,7 +1428,7 @@ fn handle_system_info(
     // 프로세스마다 다르다. SSH 너머의 상대가 이 프로세스 자신인지 판정할 때 쓴다.
     info["instance_id"] = tasty_ipc::instance::instance_id().into();
     // 재시도 가능 여부를 판단할 수 있도록 보존 시간·개수·응답 크기도 제공한다.
-    info["idempotency"] = idempotency::declaration();
+    info["idempotency"] = pipeline::idempotency::declaration();
     JsonRpcResponse::success(id, info)
 }
 
@@ -1478,7 +1524,7 @@ pub(crate) fn build_engine_tree(
             });
             t["active"] = json!(i == active_workspace);
             t["busy_count"] = json!(engine.busy_count(&ws.all_surface_ids()));
-            tree_busy::annotate_tree_busy(
+            structure::tree_busy::annotate_tree_busy(
                 &mut t,
                 &|sid| engine.is_surface_busy(sid),
                 &|sid, node| {
@@ -1530,7 +1576,7 @@ fn handle_send_wait_idle(
     params: &serde_json::Value,
 ) -> JsonRpcResponse {
     let (surface_id, text) =
-        match surface::decode_input_header("surface.send_wait_idle", params, &id) {
+        match structure::surface::decode_input_header("surface.send_wait_idle", params, &id) {
             Ok(input) => input,
             Err(error) => return error,
         };
@@ -1712,7 +1758,10 @@ mod system_info_tests {
         );
         let resp = handle_system_info(&scope, &engine.read(), serde_json::json!(1));
         let result = resp.result.expect("성공 응답이어야 한다");
-        assert_eq!(result["idempotency"], super::idempotency::declaration());
+        assert_eq!(
+            result["idempotency"],
+            super::pipeline::idempotency::declaration()
+        );
         assert_eq!(result["idempotency"]["survives_restart"], false);
     }
 

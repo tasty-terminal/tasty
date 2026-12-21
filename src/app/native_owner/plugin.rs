@@ -5,7 +5,7 @@ use crate::app::dispatch::{
     list_global::SessionList, plugin_ipc::finish_plugin_call, plugin_popup_ipc::declare_popup,
 };
 use crate::app::requests_in::request_gate::Gated;
-use crate::ipc::handler::{self, Handled, gate};
+use crate::ipc::handler::{self, Handled, pipeline::gate};
 use crate::ipc::protocol::{JsonRpcRequest, JsonRpcResponse};
 use crate::ipc::window_port::IpcWindow;
 use tasty_host_plugin::manager::PendingPluginCall;

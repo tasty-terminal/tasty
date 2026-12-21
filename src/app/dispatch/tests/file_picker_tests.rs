@@ -1,7 +1,7 @@
 //! 결과 전달 경로는 피커 결과를 호출자에게 넘길 뿐이다. 플러그인 요청에는 wire 이벤트 내용만 만든다.
 
 use super::{deliver_outcome, take_outcome};
-use crate::adapters::ipc::handler::file_picker::{handle_trigger, result_payload};
+use crate::adapters::ipc::handler::extensions::file_picker::{handle_trigger, result_payload};
 use crate::state::FilePickerResult;
 
 fn plugin_caller() -> tasty_ipc::caller::CallerContext {

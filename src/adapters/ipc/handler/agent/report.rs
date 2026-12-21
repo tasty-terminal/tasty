@@ -11,7 +11,7 @@ use crate::runtime::engine_access::EngineMut;
 
 use super::super::memory::mark_durability;
 use super::reply_task;
-use crate::adapters::ipc::handler::params::optional_u32;
+use crate::adapters::ipc::handler::pipeline::params::optional_u32;
 
 /// `address`(자식이 받은 `TASTY_TASK_REPORT` 값)가 가리키는 블록에 `text` 를 더한다. 상한에 걸려
 /// 잘리거나 저장하지 않아도 성공이며, 결과의 `result` 가 `stored`·`omitted` 를 알린다.

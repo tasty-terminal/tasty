@@ -113,9 +113,9 @@ pub(crate) struct AppServices {
     /// memory.db 요청 핸들. writer가 있으면 그 큐로, 없으면(시험 구성) 호출 스레드에서 바로 실행한다.
     memory_access: tasty_memory::writer::MemoryAccess,
     /// writer 결과를 기다려 응답할 요청.
-    memory_replies: crate::ipc::handler::deferred::MemoryReplies,
+    memory_replies: crate::ipc::handler::pipeline::deferred::MemoryReplies,
     /// commit된 telemetry 기록 뒤 창 문맥이 있어야 실행할 cap 액션·RSS 탐지. 메인 루프가 회차마다 비운다.
-    telemetry_follow_ups: crate::ipc::handler::telemetry_follow_up::FollowUps,
+    telemetry_follow_ups: crate::ipc::handler::observe::telemetry_follow_up::FollowUps,
     /// 예상하지 못한 writer 종료를 한 번만 알린다.
     memory_writer_end_reported: bool,
     /// state.db 전담 writer. GUI 부팅이 DB를 연 뒤 설치한다. 헤드리스와 DB를 열지 못한 실행에는 없다.
@@ -157,7 +157,7 @@ impl AppServices {
 
     pub(crate) fn telemetry_follow_ups(
         &self,
-    ) -> &crate::ipc::handler::telemetry_follow_up::FollowUps {
+    ) -> &crate::ipc::handler::observe::telemetry_follow_up::FollowUps {
         &self.telemetry_follow_ups
     }
 
@@ -200,7 +200,7 @@ impl AppServices {
         &self.memory_access
     }
 
-    pub(crate) fn memory_replies(&self) -> &crate::ipc::handler::deferred::MemoryReplies {
+    pub(crate) fn memory_replies(&self) -> &crate::ipc::handler::pipeline::deferred::MemoryReplies {
         &self.memory_replies
     }
 
@@ -335,7 +335,7 @@ impl AppServices {
     /// 원 호출자를 붙여 writer 결과를 기다리게 한다.
     pub(crate) fn defer_reply(
         &self,
-        deferred: crate::ipc::handler::deferred::Deferred,
+        deferred: crate::ipc::handler::pipeline::deferred::Deferred,
         to: crate::ipc::handler::ReplyTo,
     ) {
         self.memory_replies.push(deferred, to);
@@ -346,7 +346,7 @@ impl AppServices {
     pub(crate) fn poll_memory_replies(&self, plugins: Option<&mut crate::plugin::PluginManager>) {
         // writer 결과를 거두는 스레드다. 이 스레드가 writer 결과를 기다리면 debug 빌드에서 멈춘다.
         tasty_memory::writer::mark_result_reaping_thread();
-        let replies = crate::ipc::handler::deferred::MemoryReplies::poll(self);
+        let replies = crate::ipc::handler::pipeline::deferred::MemoryReplies::poll(self);
         if replies.is_empty() {
             return;
         }

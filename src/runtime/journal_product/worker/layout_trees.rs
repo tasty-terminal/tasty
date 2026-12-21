@@ -67,7 +67,7 @@ fn rows(
             row["active"] = json!(false);
             row["busy"] = json!(false);
             row["busy_count"] = json!(0);
-            crate::adapters::ipc::handler::tree_busy::annotate_tree_busy(
+            crate::adapters::ipc::handler::structure::tree_busy::annotate_tree_busy(
                 &mut row,
                 &|_| false,
                 &|_, _| {},

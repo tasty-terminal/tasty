@@ -315,10 +315,12 @@ fn the_start_round_posts_one_warning_for_the_replaced_values() {
     let _stub = fx.manager().start_caller_stub_for_test(&package());
     fx.pump();
     assert!(!fx.app.services.plugin_settings_notices.has_pending());
-    let rows =
-        crate::ipc::handler::notification::handle_notification_list(&fx.session.as_ref(), json!(1))
-            .result
-            .unwrap();
+    let rows = crate::ipc::handler::observe::notification::handle_notification_list(
+        &fx.session.as_ref(),
+        json!(1),
+    )
+    .result
+    .unwrap();
     assert_eq!(rows.as_array().unwrap().len(), 1);
     assert_eq!(rows[0]["source_kind"], "plugin");
     assert_eq!(rows[0]["plugin_id"], PLUGIN);

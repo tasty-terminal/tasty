@@ -1,7 +1,7 @@
 //! Freeze legacy workspace inputs after admission; local facts and mirror display have distinct owners.
 use super::display::{DisplayAction, DisplayContinuation};
 use super::*;
-use crate::ipc::handler::{params, workspace as legacy};
+use crate::ipc::handler::{pipeline::params, structure::workspace as legacy};
 use tasty_core::StructuralCommand as C;
 
 pub(super) struct Resolved {

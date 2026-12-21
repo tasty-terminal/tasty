@@ -11,7 +11,9 @@ use tasty_ipc::session::SessionStore;
 use tasty_memory::{MemoryConfig, MemoryStore};
 
 use crate::adapters::ipc::handler::approval::publish_capability_elevation_at;
-use crate::adapters::ipc::handler::deferred::tests::{make_request, run_request, writer_core_with};
+use crate::adapters::ipc::handler::pipeline::deferred::tests::{
+    make_request, run_request, writer_core_with,
+};
 use crate::app::services::AppServices;
 
 const AGENT: &str = "child:1";
@@ -45,7 +47,7 @@ fn issue_session(core: &AppServices) -> SessionToken {
 }
 
 fn has_permission(core: &AppServices, token: &SessionToken) -> bool {
-    crate::ipc::handler::gate::session_permissions_waiting(core, &token.to_string())
+    crate::ipc::handler::pipeline::gate::session_permissions_waiting(core, &token.to_string())
         .expect("session must resolve to the agent")
         .iter()
         .any(|p| p == PERMISSION)
@@ -152,7 +154,7 @@ fn ipc_approval_of_a_host_elevation_grants_the_permission() {
 /// 함께 되돌려질 수 있다.
 #[test]
 fn a_grant_that_fails_to_store_keeps_the_answer_and_grants_nothing() {
-    use crate::adapters::ipc::handler::gate_faults::{Faults, FaultyStore};
+    use crate::adapters::ipc::handler::pipeline::gate_faults::{Faults, FaultyStore};
     let _home = crate::test_support::TastyHomeGuard::new();
     let faults = Arc::new(Faults::default());
     let mut core = writer_core_with(

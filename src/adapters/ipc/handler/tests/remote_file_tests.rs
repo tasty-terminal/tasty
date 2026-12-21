@@ -1,6 +1,7 @@
 use crate::adapters::ipc::handler::{
-    deferred::{MemoryReplies, ReplyTo},
-    passkey, remote_profile,
+    pipeline::deferred::{MemoryReplies, ReplyTo},
+    remote::passkey,
+    remote::remote_profile,
 };
 use crate::app::{
     files::file_writer::settle::{HANG_LIMIT, settle},

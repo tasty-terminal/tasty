@@ -1,7 +1,7 @@
 //! 워크스페이스별 승인 요약 저장·조회.
 
 use super::*;
-use crate::adapters::ipc::handler::params::require_u32;
+use crate::adapters::ipc::handler::pipeline::params::require_u32;
 use crate::app::services::AppServices;
 
 pub fn handle_summary_set(
@@ -27,7 +27,7 @@ pub fn handle_summary_set(
     };
     core.reply_unit(
         id,
-        crate::adapters::ipc::handler::deferred::params_bytes(params),
+        crate::adapters::ipc::handler::pipeline::deferred::params_bytes(params),
         move |s| s.put(tasty_memory::HOST_OWNER, &scope, SUMMARY_KEY, &value, &opts),
         move |core, id, result| match result {
             Ok(_) => crate::adapters::ipc::handler::memory::written(
@@ -55,7 +55,7 @@ pub fn handle_summary_get(
     let scope = Scope::Workspace(workspace_id);
     core.reply_unit(
         id,
-        crate::adapters::ipc::handler::deferred::params_bytes(params),
+        crate::adapters::ipc::handler::pipeline::deferred::params_bytes(params),
         move |s| s.get(&scope, SUMMARY_KEY),
         move |_, id, result| match result {
             Ok(Some(e)) => {

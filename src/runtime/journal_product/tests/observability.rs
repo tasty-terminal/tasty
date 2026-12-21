@@ -73,7 +73,8 @@ fn assert_done(worker: &JournalWorker, before: tasty_event_store::StoreMetricsSn
         before,
         "read execution is not physical SQL commit"
     );
-    let public = crate::adapters::ipc::handler::journal_pressure::snapshot_json(Some(&done));
+    let public =
+        crate::adapters::ipc::handler::observe::journal_pressure::snapshot_json(Some(&done));
     assert_eq!(public["admitted"], 64);
     assert!(public["dirty_age_us"].is_null());
     assert_eq!(

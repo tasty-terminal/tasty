@@ -788,7 +788,7 @@ mod read_command;
 
 #[test]
 fn each_keyed_journal_request_reports_only_its_initial_retry_decision() {
-    use crate::ipc::handler::idempotency::RetryOutcome as O;
+    use crate::ipc::handler::pipeline::idempotency::RetryOutcome as O;
     let (_session, mut journal) = boot();
     for (key, result, expected) in [
         (
@@ -1220,7 +1220,7 @@ fn an_explicit_cwd_opens_an_explorer_there_from_every_creation_method() {
     let ws_dir = folder("ws");
     let params = serde_json::json!({"type":"explorer","cwd":ws_dir.to_string_lossy()});
     let (state, scope_engine) = crate::state::tests::test_state();
-    let cwd = crate::ipc::handler::workspace::resolve_create_cwd(
+    let cwd = crate::ipc::handler::structure::workspace::resolve_create_cwd(
         &params,
         "explorer",
         state.focused_surface_id(&scope_engine.core_state),

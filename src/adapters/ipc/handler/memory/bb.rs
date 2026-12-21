@@ -1,6 +1,6 @@
 //! `memory.bb.*` (blackboard) IPC handlers.
 
-use crate::adapters::ipc::handler::params::{self, p_try};
+use crate::adapters::ipc::handler::pipeline::params::{self, p_try};
 use serde_json::{Value, json};
 use tasty_memory::blackboard;
 
@@ -29,7 +29,7 @@ pub fn handle_bb_create(
     let owner = caller.owner().to_string();
     core.reply_unit(
         id,
-        super::super::deferred::params_bytes(params),
+        super::super::pipeline::deferred::params_bytes(params),
         move |s| blackboard::bb_create(s, &owner, workspace_id, &name, schema.clone()),
         |core, id, result| match result {
             Ok(version) => super::written(core, id, json!({ "ok": true, "version": version })),
@@ -65,7 +65,7 @@ pub fn handle_bb_put(
     let owner = caller.owner().to_string();
     core.reply_unit(
         id,
-        super::super::deferred::params_bytes(params),
+        super::super::pipeline::deferred::params_bytes(params),
         move |s| blackboard::bb_put(s, &owner, workspace_id, &name, &field, &value, cas),
         |core, id, result| match result {
             Ok(version) => super::written(core, id, json!({ "ok": true, "version": version })),
@@ -95,7 +95,7 @@ pub fn handle_bb_get(
     };
     core.reply_unit(
         id,
-        super::super::deferred::params_bytes(params),
+        super::super::pipeline::deferred::params_bytes(params),
         move |s| blackboard::bb_get(s, workspace_id, &name, &field),
         |_, id, result| match result {
             Ok(Some(entry)) => JsonRpcResponse::success(id, entry_to_json(&entry)),
@@ -122,7 +122,7 @@ pub fn handle_bb_get_all(
     };
     core.reply_unit(
         id,
-        super::super::deferred::params_bytes(params),
+        super::super::pipeline::deferred::params_bytes(params),
         move |s| blackboard::bb_get_all(s, workspace_id, &name),
         |_, id, result| match result {
             Ok(entries) => {
@@ -151,7 +151,7 @@ pub fn handle_bb_get_meta(
     };
     core.reply_unit(
         id,
-        super::super::deferred::params_bytes(params),
+        super::super::pipeline::deferred::params_bytes(params),
         move |s| blackboard::bb_get_meta(s, workspace_id, &name),
         |_, id, result| match result {
             Ok(Some(entry)) => JsonRpcResponse::success(id, entry_to_json(&entry)),
@@ -184,7 +184,7 @@ pub fn handle_bb_delete_field(
     let owner = caller.owner().to_string();
     core.reply_unit(
         id,
-        super::super::deferred::params_bytes(params),
+        super::super::pipeline::deferred::params_bytes(params),
         move |s| blackboard::bb_delete_field(s, &owner, workspace_id, &name, &field, cas),
         |core, id, result| match result {
             Ok(()) => super::written(core, id, json!({ "ok": true })),
@@ -211,7 +211,7 @@ pub fn handle_bb_delete(
     let owner = caller.owner().to_string();
     core.reply_unit(
         id,
-        super::super::deferred::params_bytes(params),
+        super::super::pipeline::deferred::params_bytes(params),
         move |s| blackboard::bb_delete(s, &owner, workspace_id, &name),
         |core, id, result| match result {
             Ok(removed) => super::written(core, id, json!({ "ok": true, "removed": removed })),
@@ -233,7 +233,7 @@ pub fn handle_bb_list(
     };
     core.reply_unit(
         id,
-        super::super::deferred::params_bytes(params),
+        super::super::pipeline::deferred::params_bytes(params),
         move |s| blackboard::bb_list(s, workspace_id),
         |_, id, result| match result {
             Ok(names) => {
@@ -261,7 +261,7 @@ pub fn handle_bb_exists(
     };
     core.reply_unit(
         id,
-        super::super::deferred::params_bytes(params),
+        super::super::pipeline::deferred::params_bytes(params),
         move |s| blackboard::bb_exists(s, workspace_id, &name),
         |_, id, result| match result {
             Ok(exists) => JsonRpcResponse::success(id, json!({ "exists": exists })),
@@ -292,7 +292,7 @@ pub fn handle_bb_snapshot(
     let owner = caller.owner().to_string();
     core.reply_unit(
         id,
-        super::super::deferred::params_bytes(params),
+        super::super::pipeline::deferred::params_bytes(params),
         move |s| blackboard::bb_snapshot(s, &owner, workspace_id, &name, &snapshot_id),
         |core, id, result| match result {
             Ok(version) => super::written(core, id, json!({ "ok": true, "version": version })),
@@ -322,7 +322,7 @@ pub fn handle_bb_snapshot_get(
     };
     core.reply_unit(
         id,
-        super::super::deferred::params_bytes(params),
+        super::super::pipeline::deferred::params_bytes(params),
         move |s| blackboard::bb_snapshot_get(s, workspace_id, &name, &snapshot_id),
         |_, id, result| match result {
             Ok(Some(snap)) => match serde_json::to_value(&snap) {
@@ -352,7 +352,7 @@ pub fn handle_bb_snapshot_list(
     };
     core.reply_unit(
         id,
-        super::super::deferred::params_bytes(params),
+        super::super::pipeline::deferred::params_bytes(params),
         move |s| blackboard::bb_snapshot_list(s, workspace_id, &name),
         |_, id, result| match result {
             Ok(ids) => {
@@ -385,7 +385,7 @@ pub fn handle_bb_snapshot_delete(
     let owner = caller.owner().to_string();
     core.reply_unit(
         id,
-        super::super::deferred::params_bytes(params),
+        super::super::pipeline::deferred::params_bytes(params),
         move |s| blackboard::bb_snapshot_delete(s, &owner, workspace_id, &name, &snapshot_id),
         |core, id, result| match result {
             Ok(()) => super::written(core, id, json!({ "ok": true })),
@@ -416,7 +416,7 @@ pub fn handle_bb_snapshot_restore(
     let owner = caller.owner().to_string();
     core.reply_unit(
         id,
-        super::super::deferred::params_bytes(params),
+        super::super::pipeline::deferred::params_bytes(params),
         move |s| blackboard::bb_snapshot_restore(s, &owner, workspace_id, &name, &snapshot_id),
         |core, id, result| match result {
             Ok(restored) => super::written(core, id, json!({ "ok": true, "restored": restored })),

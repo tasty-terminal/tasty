@@ -50,7 +50,7 @@ fn held_file_lock_keeps_runtime_and_original_reply_pending_until_receipt() {
         .join_local("plugins.toml");
     let lock = tasty_utils::file_replace::lock(&path).unwrap();
     let (tx, rx) = std::sync::mpsc::sync_channel(2);
-    let response = crate::ipc::handler::plugin::dispatch_lifecycle_toggle(
+    let response = crate::ipc::handler::extensions::plugin::dispatch_lifecycle_toggle(
         &mut app,
         "plugin.disable",
         serde_json::json!(73),
@@ -208,7 +208,7 @@ fn missing_manager_preserves_toggle_error_and_original_rpc_id() {
     app.plugin_manager = None;
     for method in ["plugin.enable", "plugin.disable"] {
         let (tx, rx) = std::sync::mpsc::sync_channel(1);
-        let response = crate::ipc::handler::plugin::dispatch_lifecycle_toggle(
+        let response = crate::ipc::handler::extensions::plugin::dispatch_lifecycle_toggle(
             &mut app,
             method,
             serde_json::json!(99),

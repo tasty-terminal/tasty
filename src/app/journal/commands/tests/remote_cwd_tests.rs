@@ -513,7 +513,7 @@ fn window_engine(
 /// 지목한 원본은 쓴다. explorer 원본은 로컬 규칙대로 그 root를 잇는다. 없는 surface, 모르는 값은 거절한다.
 #[test]
 fn a_workspace_create_follows_the_named_source() {
-    use crate::ipc::handler::workspace::{named_source_cwd, resolve_create_cwd};
+    use crate::ipc::handler::structure::workspace::{named_source_cwd, resolve_create_cwd};
     let dir = tempfile::tempdir().expect("temp dir");
     let (state, mut session) = window_engine(1, 10, A, B, dir.path());
     let root = dir.path().join_local(format!("e{A}"));
@@ -564,7 +564,7 @@ fn a_workspace_create_follows_the_named_source() {
 /// 잇는다. 어느 창에도 없으면 거절한다.
 #[test]
 fn a_workspace_create_finds_the_named_source_in_another_window() {
-    use crate::ipc::handler::workspace::{named_source_in, resolve_create_cwd};
+    use crate::ipc::handler::structure::workspace::{named_source_in, resolve_create_cwd};
     let dir = tempfile::tempdir().expect("temp dir");
     let (state, focused) = window_engine(1, 10, 101, 102, dir.path());
     let (_, other) = window_engine(2, 20, 201, 202, dir.path());

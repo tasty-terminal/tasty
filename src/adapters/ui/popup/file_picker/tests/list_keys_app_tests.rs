@@ -46,7 +46,7 @@ pub(super) fn open_picker(
     };
     let origin = state.focused_surface_id(&engine.read());
     let params = json!({"mode": mode, "location": "local", "start_dir": dir, "default_name": "keep.toml", "origin_surface_id": origin});
-    let response = crate::adapters::ipc::handler::file_picker::handle_trigger(
+    let response = crate::adapters::ipc::handler::extensions::file_picker::handle_trigger(
         state,
         engine,
         &caller,

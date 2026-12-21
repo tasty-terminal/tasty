@@ -113,7 +113,7 @@ origin 이 사용자가 아닌 `UiIntent::OpenPopup`·`TogglePopup` 은 `OpenReq
 - 비포커스 상태의 별도 시각 표현은 없다. 포커스가 없는 다른 팝업(알림 패널 등)과 같은 모양이다.
 - 팝업 내용이 자기가 키를 받는지 확인할 때는 `PopupCx.keys.receives()` 를 읽는다. draw 동안에는 매니저를 빌릴 수 없어 관리자가 그리기를 시작할 때 키 주인과 선언 `keyboard` 로 정해 넘긴다.
 
-파일 피커의 범위 회귀시험(`src/adapters/ipc/handler/tests/file_picker_scope_tests.rs`)은 plugin이 연 직후의
+파일 피커의 범위 회귀시험(`src/adapters/ipc/handler/extensions/tests/file_picker_scope_tests.rs`)은 plugin이 연 직후의
 passive 상태와 실제 포인터 클릭으로 포커스를 받은 상태를 각각 숨겼다가 복원한다. 두 경우 모두
 선택·요청·z 순서를 보존하고 숨은 동안 paint/hit/Esc/키 게이트에 참여하지 않으며 포커스 노드도 아니다.
 복원하면 피커가 포커스된 surface 를 덮으므로 두 경우 모두 포커스 노드가 된다. passive 표시는 클릭한 경우에만

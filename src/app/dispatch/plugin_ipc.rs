@@ -51,10 +51,10 @@ impl App {
         call: PendingPluginCall,
         caller: ipc::caller::CallerContext,
         mut request: ipc::protocol::JsonRpcRequest,
-        mut progress: ipc::handler::gate::GateProgress,
+        mut progress: ipc::handler::pipeline::gate::GateProgress,
         resumed: bool,
     ) {
-        use ipc::handler::gate::Step;
+        use ipc::handler::pipeline::gate::Step;
         // 기다리는 동안 plugin process가 바뀌었으면 원 호출에 답할 곳이 없다.
         if resumed
             && !self
@@ -74,9 +74,12 @@ impl App {
             );
             return;
         }
-        if let Step::Pending =
-            ipc::handler::gate::prepare(&self.services, &mut request, &caller, &mut progress)
-        {
+        if let Step::Pending = ipc::handler::pipeline::gate::prepare(
+            &self.services,
+            &mut request,
+            &caller,
+            &mut progress,
+        ) {
             self.gate_queue.park(
                 crate::app::requests_in::request_gate::Gated::Plugin {
                     call,

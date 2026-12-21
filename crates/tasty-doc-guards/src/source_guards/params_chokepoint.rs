@@ -17,7 +17,7 @@ const SCAN_DIRS: &[&str] = &["src/adapters/ipc/handler", "src/app/ipc"];
 const HANDLER_ROOT: &str = "src/adapters/ipc/handler.rs";
 
 /// 공용 숫자 판정을 재수출하고 JSON-RPC 오류로 변환하는 파일은 제외한다. 판정 구현은 core/param_bag.rs에 있다.
-const CHOKEPOINT: &str = "src/adapters/ipc/handler/params.rs";
+const CHOKEPOINT: &str = "src/adapters/ipc/handler/pipeline/params.rs";
 
 /// 수집 누락을 찾는 파일 수 하한. 2026-09-05 공용 params 파일을 제외하고 81개를 측정했다.
 const MIN_HANDLER_FILES: usize = 55;

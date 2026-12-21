@@ -25,9 +25,9 @@ EXEMPT_ALL=(
     "src/state/layout/tab.rs"
     "src/state/tests.rs"
     "src/state/layout/workspace.rs"
-    "src/adapters/ipc/handler/surface.rs"
-    "src/adapters/ipc/handler/tab.rs"
-    "src/adapters/ipc/handler/workspace.rs"
+    "src/adapters/ipc/handler/structure/surface.rs"
+    "src/adapters/ipc/handler/structure/tab.rs"
+    "src/adapters/ipc/handler/structure/workspace.rs"
     "src/view/settings/ui.rs"
 )
 # DemoLayout의 동명 메서드는 앱 도메인 호출이 아니므로 pane 패턴만 제외한다.

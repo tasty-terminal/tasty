@@ -13,7 +13,7 @@ use tasty_task_runtime::budget::BudgetRuntime;
 
 use super::super::memory::mark_durability;
 use super::{now_ms, reply_agent};
-use crate::adapters::ipc::handler::params;
+use crate::adapters::ipc::handler::pipeline::params;
 use crate::app::services::AppServices;
 
 /// 한 번의 판정 입력. writer 본문 안에서 읽어, 저장 실패로 본문이 다시 돌면 그때 값을 다시 읽는다.

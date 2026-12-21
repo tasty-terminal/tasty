@@ -126,7 +126,7 @@ impl Resume {
             JsonRpcResponse::error(id, error.code, error.message)
         } else if let Some(fixed) = self.fixed.as_ref().filter(|fixed| fixed.binds_children()) {
             let result = fixed.execute(&mut engine.terminal_input(), &self.bindings);
-            crate::ipc::handler::terminal::input_response(&engine.as_ref(), id, result)
+            crate::ipc::handler::terminals::terminal::input_response(&engine.as_ref(), id, result)
         } else if engine.live.occupancy.is_hard_occupied(self.surface) {
             JsonRpcResponse::invalid_params(
                 id,
@@ -144,7 +144,7 @@ impl Resume {
             )
         } else if let Some(fixed) = &self.fixed {
             let result = fixed.execute(&mut engine.terminal_input(), &self.bindings);
-            crate::ipc::handler::terminal::input_response(&engine.as_ref(), id, result)
+            crate::ipc::handler::terminals::terminal::input_response(&engine.as_ref(), id, result)
         } else {
             match other(services, engine, &self.checked.borrow()) {
                 crate::ipc::handler::Handled::Now(response) => response,
@@ -255,11 +255,11 @@ fn plan(
     if !supported(&request.method) {
         return None;
     }
-    let fixed = crate::ipc::handler::terminal::prepare_input(engine, request).ok()?;
+    let fixed = crate::ipc::handler::terminals::terminal::prepare_input(engine, request).ok()?;
     let targets = if let Some(fixed) = &fixed {
         fixed.targets()
     } else {
-        let (surface, _) = crate::ipc::handler::surface::decode_input_header(
+        let (surface, _) = crate::ipc::handler::structure::surface::decode_input_header(
             &request.method,
             &request.params,
             &serde_json::Value::Null,
@@ -348,7 +348,7 @@ impl JournalApplication {
         if !supported(&command.request.method) {
             return false;
         }
-        if let Some(handled) = crate::ipc::handler::idempotency::run_app_layer(
+        if let Some(handled) = crate::ipc::handler::pipeline::idempotency::run_app_layer(
             checked.caller(),
             command,
             true,
@@ -401,7 +401,7 @@ impl JournalApplication {
         self.admit_request(
             &request,
             Reply::Resume(resume),
-            crate::ipc::handler::idempotency::caller_scope(checked.caller()),
+            crate::ipc::handler::pipeline::idempotency::caller_scope(checked.caller()),
             "live-input-activation",
         );
         if let Some(pending) = self.commands.pending.get_mut(&ticket) {
@@ -459,7 +459,7 @@ impl JournalApplication {
         self.admit_request(
             &request,
             Reply::Resume(resume),
-            crate::ipc::handler::idempotency::caller_scope(checked.caller()),
+            crate::ipc::handler::pipeline::idempotency::caller_scope(checked.caller()),
             "plugin-input-activation",
         );
         if let Some(pending) = self.commands.pending.get_mut(&ticket) {
@@ -483,8 +483,9 @@ impl JournalApplication {
             session_token: None,
             response_timeout_ms: None,
         };
-        let scope =
-            crate::ipc::handler::idempotency::caller_scope(resume.checked.borrow().caller());
+        let scope = crate::ipc::handler::pipeline::idempotency::caller_scope(
+            resume.checked.borrow().caller(),
+        );
         let receipt = self
             .creations
             .iter()
@@ -529,7 +530,7 @@ impl crate::app::App {
         if !supported(&command.request.method) {
             return false;
         }
-        if let Some(handled) = crate::ipc::handler::idempotency::run_app_layer(
+        if let Some(handled) = crate::ipc::handler::pipeline::idempotency::run_app_layer(
             checked.caller(),
             command,
             true,
@@ -785,8 +786,9 @@ mod tests {
         let caller = crate::ipc::caller::CallerContext::local();
         let checked = crate::ipc::handler::check_request(core, state, engine, envelope, &caller)
             .unwrap_or_else(|_| panic!("request passes the entry check"));
-        let fixed = crate::ipc::handler::terminal::prepare_input(&engine.as_ref(), request)
-            .unwrap_or_else(|_| panic!("targets resolve"));
+        let fixed =
+            crate::ipc::handler::terminals::terminal::prepare_input(&engine.as_ref(), request)
+                .unwrap_or_else(|_| panic!("targets resolve"));
         let targets = fixed
             .as_ref()
             .map_or_else(|| vec![surface], |fixed| fixed.targets());

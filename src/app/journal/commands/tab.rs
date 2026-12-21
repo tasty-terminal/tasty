@@ -7,7 +7,7 @@ pub(super) fn rename(
 ) -> Result<workspace::Resolved, JsonRpcResponse> {
     let input = &request.params;
     let id = serde_json::Value::Null;
-    let tab_id = crate::ipc::handler::params::require_u32(input, "tab_id", &id)?;
+    let tab_id = crate::ipc::handler::pipeline::params::require_u32(input, "tab_id", &id)?;
     let core = &session.core_state;
     let pane_id = core.find_pane_for_tab(tab_id).ok_or_else(|| {
         JsonRpcResponse::invalid_params(id.clone(), format!("Tab id {tab_id} not found"))
@@ -56,12 +56,15 @@ pub(super) fn rename(
 
 pub(super) fn move_tab(request: &JsonRpcRequest) -> Result<workspace::Resolved, JsonRpcResponse> {
     let id = serde_json::Value::Null;
-    let pane_id = crate::ipc::handler::params::require_u32(&request.params, "pane_id", &id)?;
-    let tab_id = crate::ipc::handler::params::require_u32(&request.params, "tab_id", &id)?;
-    let to_index = crate::ipc::handler::params::opt_int::<usize>(&request.params, "to_index", &id)?
-        .ok_or_else(|| {
-            JsonRpcResponse::invalid_params(id.clone(), "missing fixed destination index")
-        })?;
+    let pane_id =
+        crate::ipc::handler::pipeline::params::require_u32(&request.params, "pane_id", &id)?;
+    let tab_id =
+        crate::ipc::handler::pipeline::params::require_u32(&request.params, "tab_id", &id)?;
+    let to_index =
+        crate::ipc::handler::pipeline::params::opt_int::<usize>(&request.params, "to_index", &id)?
+            .ok_or_else(|| {
+                JsonRpcResponse::invalid_params(id.clone(), "missing fixed destination index")
+            })?;
     Ok(workspace::Resolved {
         changes: vec![tasty_core::StructuralCommand::MoveTab {
             pane_id,
@@ -82,14 +85,15 @@ pub(super) fn move_public(
 ) -> Result<workspace::Resolved, JsonRpcResponse> {
     let id = serde_json::Value::Null;
     let params = &request.params;
-    let pane = crate::ipc::handler::params::require_u32(params, "pane_id", &id)?;
-    let from = crate::ipc::handler::params::opt_int::<usize>(params, "from_index", &id)?
+    let pane = crate::ipc::handler::pipeline::params::require_u32(params, "pane_id", &id)?;
+    let from = crate::ipc::handler::pipeline::params::opt_int::<usize>(params, "from_index", &id)?
         .ok_or_else(|| {
             JsonRpcResponse::invalid_params(id.clone(), "Missing 'from_index' parameter")
         })?;
-    let to = crate::ipc::handler::params::opt_int::<usize>(params, "to_index", &id)?.ok_or_else(
-        || JsonRpcResponse::invalid_params(id.clone(), "Missing 'to_index' parameter"),
-    )?;
+    let to = crate::ipc::handler::pipeline::params::opt_int::<usize>(params, "to_index", &id)?
+        .ok_or_else(|| {
+            JsonRpcResponse::invalid_params(id.clone(), "Missing 'to_index' parameter")
+        })?;
     let tab = session
         .core_state
         .find_pane_by_id(pane)

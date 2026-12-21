@@ -166,7 +166,7 @@ fn only_close_and_minimize_clear_the_active_modal() {
 #[test]
 fn every_routed_ui_state_reports_the_registry_modal() {
     let files = sources();
-    let handler = file(&files, "src/adapters/ipc/handler/debug_state.rs");
+    let handler = file(&files, "src/adapters/ipc/handler/debugging/debug_state.rs");
     assert!(
         handler.contains("\"modal_open\": false"),
         "handler 기본값이 모달 없음이 아니다. 헤드리스·원격 복제본은 모달을 갖지 않는다"

@@ -106,7 +106,7 @@ fn the_screen_answer_matches_the_local_handler() {
     let ReadOutcome::Ok { result } = read(&mut engine, 1, sid, &op) else {
         panic!("screen read failed");
     };
-    let local = crate::adapters::ipc::handler::surface::handle_screen_text(
+    let local = crate::adapters::ipc::handler::structure::surface::handle_screen_text(
         &engine.as_ref(),
         Value::Null,
         &json!({ "surface_id": sid }),
@@ -173,7 +173,7 @@ fn a_stale_stream_is_refused_and_the_shared_mark_is_left_alone() {
     feed(&mut engine, sid, b" after");
     engine.live.occupancy.acquire(sid, HOLDER).expect("lock");
     let shared = |engine: &mut EngineMut<'_>| {
-        crate::adapters::ipc::handler::surface::handle_read_since_mark(
+        crate::adapters::ipc::handler::structure::surface::handle_read_since_mark(
             engine,
             Value::Null,
             &json!({ "surface_id": sid }),

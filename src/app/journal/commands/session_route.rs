@@ -109,7 +109,7 @@ impl JournalApplication {
                     .and_then(|v| v.as_str())
                     .unwrap_or("terminal");
                 local::LocalDestination::Workspace(
-                    crate::ipc::handler::workspace::resolve_create_cwd(
+                    crate::ipc::handler::structure::workspace::resolve_create_cwd(
                         &request.params,
                         kind,
                         surface,

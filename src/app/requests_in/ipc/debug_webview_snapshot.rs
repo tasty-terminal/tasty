@@ -2,7 +2,7 @@
 //! `ui.screenshot`은 구조상 WebView를 담지 않고, OS 화면 캡처는 macOS에서 화면 기록 권한이 필요하다.
 //! 이 메서드는 WebView 자체에 그림을 요청하므로 권한 없이 동작한다. 지금은 macOS 백엔드만 구현했다.
 
-use crate::adapters::ipc::handler::params;
+use crate::adapters::ipc::handler::pipeline::params;
 use crate::app::App;
 use crate::app::requests_in::ipc::IpcStep;
 use crate::ipc::protocol::JsonRpcResponse;

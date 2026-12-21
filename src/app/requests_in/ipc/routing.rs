@@ -24,7 +24,7 @@ fn forward_owned_namespace(
         return false;
     }
     let owner = mgr.namespace_owner(&cmd.request.method);
-    host_ipc::handler::idempotency::forward_keeping_the_key(caller, cmd, |c| {
+    host_ipc::handler::pipeline::idempotency::forward_keeping_the_key(caller, cmd, |c| {
         let id = c.request.id.clone().unwrap_or(serde_json::Value::Null);
         mgr.forward_namespace_call(
             &c.request.method,
@@ -103,7 +103,7 @@ impl App {
         // It is synchronous, so retain its result before publishing the response.
         if cmd.request.method == "notification.read" {
             let id = cmd.request.id.clone().unwrap_or(serde_json::Value::Null);
-            let response = match host_ipc::handler::idempotency::begin(
+            let response = match host_ipc::handler::pipeline::idempotency::begin(
                 std::time::Instant::now(),
                 checked.caller(),
                 &cmd.request,
@@ -113,7 +113,7 @@ impl App {
                     let response = self
                         .dispatch_list_global(&cmd.request)
                         .expect("notification.read has a global handler");
-                    host_ipc::handler::idempotency::finish(
+                    host_ipc::handler::pipeline::idempotency::finish(
                         std::time::Instant::now(),
                         pending,
                         &response,

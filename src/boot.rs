@@ -962,7 +962,7 @@ fn run_headless(
             }
         }
         if !app.journal.is_halted() && !app.journal.pauses_observation() {
-            crate::ipc::handler::telemetry_follow_up::run(
+            crate::ipc::handler::observe::telemetry_follow_up::run(
                 &mut app.services,
                 &mut state,
                 &mut engine,

@@ -1,7 +1,7 @@
 //! 승인 요청 생성.
 
 use super::*;
-use crate::adapters::ipc::handler::params::{self, p_try};
+use crate::adapters::ipc::handler::pipeline::params::{self, p_try};
 
 pub fn handle_request(
     core: &mut crate::app::services::AppServices,
@@ -74,29 +74,35 @@ pub fn handle_request(
         },
     };
 
-    let surface_id =
-        match crate::adapters::ipc::handler::params::optional_u32(params, "surface_id", &id) {
-            Ok(v) => v,
-            Err(e) => return e,
-        };
+    let surface_id = match crate::adapters::ipc::handler::pipeline::params::optional_u32(
+        params,
+        "surface_id",
+        &id,
+    ) {
+        Ok(v) => v,
+        Err(e) => return e,
+    };
 
     // workspace_id, surface 소속, 활성 workspace 순으로 선택한다.
     // 대상이 없는 요청의 활성 workspace 기본값은 호환을 위해 유지한다(docs/design/policies/focus.md).
-    let targeted_workspace =
-        match crate::adapters::ipc::handler::params::optional_u32(params, "workspace_id", &id) {
-            Ok(v) => v,
-            Err(e) => return e,
-        }
-        .or_else(|| {
-            surface_id
-                .and_then(|sid| engine.find_workspace_index_for_surface(sid))
-                .map(|(idx, _)| {
-                    engine
-                        .workspace_at(idx)
-                        .expect("workspace index is valid")
-                        .id
-                })
-        });
+    let targeted_workspace = match crate::adapters::ipc::handler::pipeline::params::optional_u32(
+        params,
+        "workspace_id",
+        &id,
+    ) {
+        Ok(v) => v,
+        Err(e) => return e,
+    }
+    .or_else(|| {
+        surface_id
+            .and_then(|sid| engine.find_workspace_index_for_surface(sid))
+            .map(|(idx, _)| {
+                engine
+                    .workspace_at(idx)
+                    .expect("workspace index is valid")
+                    .id
+            })
+    });
     let workspace_id = targeted_workspace.or_else(|| {
         engine
             .workspace_at(window.active_workspace_index(engine))

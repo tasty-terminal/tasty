@@ -1,7 +1,7 @@
 //! `debug.toast` — 범위와 대상을 지정해 토스트를 띄운다.
 //! 토스트는 사용자 행동의 결과에만 뜨므로 release에는 두지 않는다. 격리 인스턴스에서 위치를 실측하는 진입점이다.
 
-use crate::adapters::ipc::handler::params;
+use crate::adapters::ipc::handler::pipeline::params;
 use crate::adapters::ui::{ToastKind, ToastScope};
 use crate::app::App;
 use crate::app::notices::auxiliary_toasts::auxiliary_toasts;

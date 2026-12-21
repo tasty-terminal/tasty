@@ -1,5 +1,5 @@
 use super::*;
-use crate::adapters::ipc::handler::deferred::{MemoryReplies, ReplyTo};
+use crate::adapters::ipc::handler::pipeline::deferred::{MemoryReplies, ReplyTo};
 use std::{
     sync::{Arc, Mutex, mpsc},
     time::{Duration, Instant},

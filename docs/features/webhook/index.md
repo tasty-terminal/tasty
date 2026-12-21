@@ -7,7 +7,7 @@
 - **Status**: Implemented
 - **주체**: 로컬 사용자 · AI Agent (`webhook.*` — `register` 만 plugin·Agent 허용(Agent 는 `network` 권한), 나머지 local-only)
 - **설계**: 이 문서(신뢰 모델·불변식) · [훅 (Surface / Global hooks)](../hooks/index.md)(공유 핸들러 레지스트리)
-- **코드**: `src/webhook/`(리스너·레지스트리·lifetime·인증·남용차단·영속화) · `src/adapters/ipc/handler/webhook.rs`(IPC) · `crates/tasty-cli/src/commands/webhook.rs`(CLI)
+- **코드**: `src/webhook/`(리스너·레지스트리·lifetime·인증·남용차단·영속화) · `src/adapters/ipc/handler/extensions/webhook.rs`(IPC) · `crates/tasty-cli/src/commands/webhook.rs`(CLI)
 - **화면**: 전용 화면 없음. GUI와 headless에서 동작하며 시작 경고와 실행 실패는 알림 저장소에 남긴다
 
 ## 목적

@@ -587,7 +587,7 @@ mod popup_layout_tests;
 fn picker_request_before_the_first_frame_finds_the_owner_in_the_second_parked_root() {
     use crate::adapters::ui::popup::{file_picker::FILE_PICKER_POPUP_ID, focus::PopupNode};
     use crate::ipc::caller::CallerContext;
-    use crate::ipc::handler::{Handled, gate};
+    use crate::ipc::handler::{Handled, pipeline::gate};
     if crate::test_support::rerun_alone(
         module_path!(),
         "picker_request_before_the_first_frame_finds_the_owner_in_the_second_parked_root",
@@ -788,7 +788,7 @@ fn two_windows_rank_locally_while_debug_lists_track_opens_and_raises_across_wind
         stamp
     };
     let plugin_stamp = |mgr: &PluginManager| {
-        crate::adapters::ipc::handler::popup::handle_list(Some(mgr), json!(1), |_| None)
+        crate::adapters::ipc::handler::debugging::popup::handle_list(Some(mgr), json!(1), |_| None)
             .result
             .unwrap()["instances"][0]["z_seq"]
             .as_u64()

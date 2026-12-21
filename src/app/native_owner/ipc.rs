@@ -3,7 +3,7 @@
 use super::Domain;
 use crate::app::dispatch::list_global::SessionList;
 use crate::app::requests_in::request_gate::{Gated, admit_on_session};
-use crate::ipc::handler::{AdmittedIpc, Handled, IpcAdmission, gate::GateProgress};
+use crate::ipc::handler::{AdmittedIpc, Handled, IpcAdmission, pipeline::gate::GateProgress};
 use crate::ipc::protocol::{JsonRpcRequest, JsonRpcResponse};
 use crate::ipc::request_scope::{RequestOutputs, RequestPresentation};
 use crate::ipc::server::{IpcCommand, send_response};
@@ -37,7 +37,9 @@ impl WindowCall {
         let cmd = self.admitted.command();
         send_response(
             &cmd.response_tx,
-            crate::ipc::handler::gate::shutting_down(cmd.request.id.clone().unwrap_or_default()),
+            crate::ipc::handler::pipeline::gate::shutting_down(
+                cmd.request.id.clone().unwrap_or_default(),
+            ),
         );
     }
 }

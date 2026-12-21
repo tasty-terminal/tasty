@@ -18,5 +18,5 @@ field	src/runtime/preset_plan.rs	tab	1
 field	src/view/preset/draft.rs	insert	2
 field	src/view/preset/draft.rs	remove	2
 field	src/view/preset/draft.rs	rename	3
-terminal	src/adapters/ipc/handler/pty.rs	handle_spawn	1
+terminal	src/adapters/ipc/handler/terminals/pty.rs	handle_spawn	1
 terminal	src/app/attach/attach_client/resources.rs	make_mirror_surface	1

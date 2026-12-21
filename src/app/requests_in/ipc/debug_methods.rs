@@ -1,10 +1,10 @@
 //! debug 빌드의 App 단위 조작·조회 요청을 처리한다.
 
-use crate::adapters::ipc::handler::params;
+use crate::adapters::ipc::handler::pipeline::params;
 use crate::app::App;
 use crate::app::requests_in::ipc::IpcStep;
 use crate::ipc as host_ipc;
-use crate::ipc::handler::debug_plugin;
+use crate::ipc::handler::debugging::debug_plugin;
 use crate::ipc::server::{IpcCommand, send_response};
 
 impl App {
@@ -115,7 +115,7 @@ impl App {
         if cmd.request.method.starts_with("debug.popup.") {
             let id = cmd.request.id.clone().unwrap_or(serde_json::Value::Null);
             let response = match cmd.request.method.as_str() {
-                "debug.popup.list" => host_ipc::handler::popup::handle_list(
+                "debug.popup.list" => host_ipc::handler::debugging::popup::handle_list(
                     self.plugin_manager.as_ref(),
                     id,
                     |instance| {
@@ -444,7 +444,7 @@ impl App {
         } else {
             None
         };
-        let response = host_ipc::handler::popup::handle_open(
+        let response = host_ipc::handler::debugging::popup::handle_open(
             self.plugin_manager.as_mut(),
             id,
             params,

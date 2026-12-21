@@ -63,7 +63,7 @@ fn open_picker(
     let caller = tasty_ipc::caller::CallerContext::Plugin {
         plugin_id: PLUGIN.into(),
     };
-    let response = crate::adapters::ipc::handler::file_picker::handle_trigger(
+    let response = crate::adapters::ipc::handler::extensions::file_picker::handle_trigger(
         state,
         engine,
         &caller,

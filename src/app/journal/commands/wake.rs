@@ -5,7 +5,7 @@ impl JournalApplication {
         let Some(pending) = self.commands.pending.get(&ticket) else {
             return;
         };
-        let surface = match crate::ipc::handler::params::require_u32(
+        let surface = match crate::ipc::handler::pipeline::params::require_u32(
             &pending.request.params,
             "surface_id",
             &serde_json::Value::Null,

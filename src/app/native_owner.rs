@@ -79,7 +79,7 @@ struct Domain {
     server: Option<Box<dyn crate::ports::ipc_server::IpcServerPort>>,
     waiting: Option<(
         crate::ipc::server::IpcCommand,
-        crate::ipc::handler::gate::GateProgress,
+        crate::ipc::handler::pipeline::gate::GateProgress,
     )>,
     gates: super::requests_in::request_gate::GateQueue,
     blocked: bool,

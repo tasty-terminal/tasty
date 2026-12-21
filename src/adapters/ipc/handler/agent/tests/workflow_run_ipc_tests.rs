@@ -444,7 +444,9 @@ fn an_unreadable_run_is_answered_differently_from_an_absent_one() {
 /// 통합 시험이 같은 파일의 답을 쓴다.
 #[test]
 fn a_submission_that_meets_a_full_disk_answers_that_its_outcome_is_unknown() {
-    use crate::ipc::handler::deferred::tests::{make_request, run_request, writer_core_with};
+    use crate::ipc::handler::pipeline::deferred::tests::{
+        make_request, run_request, writer_core_with,
+    };
     use tasty_utils::local_path::LocalPathExt as _;
     let answered: Value = serde_json::from_str(include_str!(
         "../../../../../../tests/attach_common/unstored_submission.json"

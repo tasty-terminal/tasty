@@ -900,7 +900,7 @@ fn open_picker_at(
     let caller = tasty_ipc::caller::CallerContext::Plugin {
         plugin_id: "com.example.crumbs".into(),
     };
-    let response = crate::adapters::ipc::handler::file_picker::handle_trigger(
+    let response = crate::adapters::ipc::handler::extensions::file_picker::handle_trigger(
         state,
         engine,
         &caller,

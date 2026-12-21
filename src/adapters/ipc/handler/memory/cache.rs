@@ -1,6 +1,6 @@
 //! `memory.cache.*` IPC handlers.
 
-use crate::adapters::ipc::handler::params::{self, p_try};
+use crate::adapters::ipc::handler::pipeline::params::{self, p_try};
 use serde_json::{Value, json};
 use tasty_memory::cache as cache_mod;
 
@@ -38,7 +38,7 @@ pub fn handle_cache_put(
     let owner = caller.owner().to_string();
     core.reply_unit(
         id,
-        super::super::deferred::params_bytes(params),
+        super::super::pipeline::deferred::params_bytes(params),
         move |s| cache_mod::cache_put(s, &owner, workspace_id, &key, &value, ttl_secs),
         |core, id, result| match result {
             Ok(version) => super::written(core, id, json!({ "ok": true, "version": version })),
@@ -64,7 +64,7 @@ pub fn handle_cache_get(
     };
     core.reply_unit(
         id,
-        super::super::deferred::params_bytes(params),
+        super::super::pipeline::deferred::params_bytes(params),
         move |s| cache_mod::cache_get(s, workspace_id, &key),
         |_, id, result| match result {
             Ok(Some(entry)) => JsonRpcResponse::success(id, entry_to_json(&entry)),
@@ -92,7 +92,7 @@ pub fn handle_cache_invalidate(
     let owner = caller.owner().to_string();
     core.reply_unit(
         id,
-        super::super::deferred::params_bytes(params),
+        super::super::pipeline::deferred::params_bytes(params),
         move |s| cache_mod::cache_invalidate(s, &owner, workspace_id, &key),
         |core, id, result| match result {
             Ok(()) => super::written(core, id, json!({ "ok": true })),
@@ -115,7 +115,7 @@ pub fn handle_cache_clear(
     let owner = caller.owner().to_string();
     core.reply_unit(
         id,
-        super::super::deferred::params_bytes(params),
+        super::super::pipeline::deferred::params_bytes(params),
         move |s| cache_mod::cache_clear(s, &owner, workspace_id),
         |core, id, result| match result {
             Ok(removed) => super::written(core, id, json!({ "ok": true, "removed": removed })),
@@ -137,7 +137,7 @@ pub fn handle_cache_list(
     };
     core.reply_unit(
         id,
-        super::super::deferred::params_bytes(params),
+        super::super::pipeline::deferred::params_bytes(params),
         move |s| cache_mod::cache_list(s, workspace_id),
         |_, id, result| match result {
             Ok(keys) => JsonRpcResponse::success(id, json!({ "keys": keys, "count": keys.len() })),

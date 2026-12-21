@@ -11,7 +11,10 @@ impl App {
             cmd.response_tx.clone(),
             cmd.request.id.clone().unwrap_or_default(),
         );
-        let id = crate::ipc::handler::params::read_int::<u32>(&cmd.request.params, "display_id");
+        let id = crate::ipc::handler::pipeline::params::read_int::<u32>(
+            &cmd.request.params,
+            "display_id",
+        );
         let request = match cmd.request.method.as_str() {
             "debug.display.kept" => {
                 let rows: Vec<_> = self
@@ -85,7 +88,8 @@ impl App {
             reply.reply_ok(serde_json::json!(rows));
             return IpcStep::Handled;
         }
-        let read = |key| crate::ipc::handler::params::read_int::<u64>(&cmd.request.params, key);
+        let read =
+            |key| crate::ipc::handler::pipeline::params::read_int::<u64>(&cmd.request.params, key);
         let window = |id: u64| {
             self.view
                 .views
@@ -114,7 +118,7 @@ impl App {
 
 impl App {
     pub(super) fn debug_pin(&mut self, cmd: &IpcCommand) -> IpcStep {
-        use crate::ipc::handler::params::read_int;
+        use crate::ipc::handler::pipeline::params::read_int;
         use crate::state::display::pins::Stage;
         let reply = IpcCompletion::new(
             cmd.response_tx.clone(),

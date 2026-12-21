@@ -45,22 +45,26 @@ impl Request {
     ) -> Result<Self, JsonRpcResponse> {
         if request.method == "terminal.kill" {
             let id = serde_json::Value::Null;
-            let parent =
-                crate::ipc::handler::params::optional_parent(&request.params, "surface", &id)?
-                    .or_else(|| {
-                        session
-                            .runtime
-                            .child_terminals
-                            .single_parent(&session.core_state.live_surface_ids())
-                            .map(crate::core::child_parent::ParentKey::Surface)
-                    })
-                    .ok_or_else(|| {
-                        JsonRpcResponse::invalid_params(
-                            id.clone(),
-                            "missing 'surface' parameter (0 or >1 parents — specify --surface)",
-                        )
-                    })?;
-            let index = crate::ipc::handler::params::require_u32(&request.params, "child", &id)?;
+            let parent = crate::ipc::handler::pipeline::params::optional_parent(
+                &request.params,
+                "surface",
+                &id,
+            )?
+            .or_else(|| {
+                session
+                    .runtime
+                    .child_terminals
+                    .single_parent(&session.core_state.live_surface_ids())
+                    .map(crate::core::child_parent::ParentKey::Surface)
+            })
+            .ok_or_else(|| {
+                JsonRpcResponse::invalid_params(
+                    id.clone(),
+                    "missing 'surface' parameter (0 or >1 parents — specify --surface)",
+                )
+            })?;
+            let index =
+                crate::ipc::handler::pipeline::params::require_u32(&request.params, "child", &id)?;
             let child = session
                 .runtime
                 .child_terminals
@@ -68,7 +72,7 @@ impl Request {
                 .ok_or_else(|| {
                     JsonRpcResponse::invalid_params(
                         id.clone(),
-                        crate::ipc::handler::terminal::child_not_found_message(
+                        crate::ipc::handler::terminals::terminal::child_not_found_message(
                             &session.runtime.child_terminals,
                             &parent,
                             index,
@@ -128,7 +132,7 @@ impl Request {
         if request.method == "workspace.close" {
             return Self::workspace(request, session, false, cause);
         }
-        use crate::ipc::handler::params;
+        use crate::ipc::handler::pipeline::params;
         use tasty_core::CloseTarget as T;
         let id = serde_json::Value::Null;
         let bad = |reason: String| JsonRpcResponse::invalid_params(id.clone(), reason);
@@ -293,7 +297,7 @@ impl Request {
         allow_last: bool,
         cause: Cause,
     ) -> Result<Self, JsonRpcResponse> {
-        use crate::ipc::handler::params;
+        use crate::ipc::handler::pipeline::params;
         let engine = session.as_ref();
         let id = serde_json::Value::Null;
         let bad = |reason: String| JsonRpcResponse::invalid_params(id.clone(), reason);
@@ -351,9 +355,9 @@ impl Request {
             )));
         }
         if !allow_last && engine.workspaces().len() == 1 {
-            return Err(bad(crate::ipc::handler::workspace::last_workspace_refusal(
-            )
-            .into()));
+            return Err(bad(
+                crate::ipc::handler::structure::workspace::last_workspace_refusal().into(),
+            ));
         }
         Ok(Self {
             #[cfg(feature = "gui")]

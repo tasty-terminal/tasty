@@ -13,7 +13,11 @@ pub(super) fn resolve(
     request: &JsonRpcRequest,
     session: &EngineSession,
 ) -> Result<create::Request, JsonRpcResponse> {
-    let id = crate::ipc::handler::params::require_u32(&request.params, "surface_id", &Value::Null)?;
+    let id = crate::ipc::handler::pipeline::params::require_u32(
+        &request.params,
+        "surface_id",
+        &Value::Null,
+    )?;
     let core = &session.core_state;
     let (index, _) = core
         .find_workspace_index_for_surface(id)

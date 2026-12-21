@@ -1012,7 +1012,7 @@ fn child_named_old(journal: &mut JournalApplication, session: &mut EngineSession
 /// `--cwd` 없는 respawn은 journal이 받지 않고 IPC 핸들러가 바로 처리한다(입력 전송과 관계 기록).
 fn direct_respawn(session: &mut EngineSession, params: serde_json::Value) -> JsonRpcResponse {
     let mut engine = session.borrow_mut();
-    crate::adapters::ipc::handler::terminal::handle_respawn(
+    crate::adapters::ipc::handler::terminals::terminal::handle_respawn(
         &mut engine,
         serde_json::json!(1),
         &params,

@@ -200,7 +200,7 @@ fn replaced_values_stay_out_of_the_ipc_list_and_event() {
         );
     }
 
-    let list = crate::adapters::ipc::handler::notification::handle_notification_list(
+    let list = crate::adapters::ipc::handler::observe::notification::handle_notification_list(
         &engine.as_ref(),
         serde_json::json!(1),
     )

@@ -14,14 +14,14 @@
 
 ## 라우팅
 
-JSON-RPC 라우터는 공통 요청 게이트(`src/adapters/ipc/handler/gate.rs`)의 권한·cap·rate 검사와 사용량 집계를 마친 요청만 `src/adapters/ipc/handler.rs::handle_checked_request`에 넘기고, 핸들러 탐색은 그 안의 `route_checked_request` 가 한다:
+JSON-RPC 라우터는 공통 요청 게이트(`src/adapters/ipc/handler/pipeline/gate.rs`)의 권한·cap·rate 검사와 사용량 집계를 마친 요청만 `src/adapters/ipc/handler.rs::handle_checked_request`에 넘기고, 핸들러 탐색은 그 안의 `route_checked_request` 가 한다:
 
 `dispatch_engine`이 `RequestScope`와 `IntentOutbox`로 요청별 결과를 모으고, `route_checked_request`가 그 결과를 적용한다.
 공통 엔진 핸들러가 처리하지 않은 요청은 `dispatch_window`가 GUI의 `route_window_handler`, debug의
 `route_debug_handler` 순서로 전달한다. 두 분기는 각각 feature/debug 조건으로 제한한다.
 
 엔진 debug 진입점은 `src/adapters/ipc/handler.rs`의 `route_debug_handler`다.
-입력 재현 구현인 `src/adapters/ipc/handler/debug.rs`는 파일 단위 debug 조건을 사용한다.
+입력 재현 구현인 `src/adapters/ipc/handler/debugging/debug.rs`는 파일 단위 debug 조건을 사용한다.
 창·플러그인 실행이 필요한 요청은 아래 App-level debug adapter가 처리한다.
 
 `route_debug_handler` 함수 자체가 `#[cfg(debug_assertions)]` 라 release 바이너리엔 분기 한 줄과 함수가 모두 사라진다. release 에서 debug 메서드를 부르면 `-32601`(`method_not_found`)로 떨어진다 — `src/adapters/ipc/handler.rs`의 `unrouted_for_external_caller` 는 **등록된 이름**이면 `-32017`(이 빌드 조합에 dispatch 팔이 없음)을, plugin 전용이면 `-32016` 을 답하지만, debug 메서드 표(`DEBUG_METHODS`)가 release 에서는 빈 표라 debug 메서드는 등록된 이름이 아니다. 그래서 모르는 이름과 같은 답이 된다(release 헤드리스 인스턴스에서 `debug.info` · `debug.popup.open` · `surface.raw_key` 가 전부 `-32601`, 2026-09-22 실측). `-32017` 은 release 에도 등록된 이름이 이 조합에서 빠진 경우(gui 전용 메서드를 헤드리스에 부른 것 등)의 답이다.

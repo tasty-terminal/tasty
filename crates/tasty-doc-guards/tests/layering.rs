@@ -331,7 +331,10 @@ fn the_cfg_test_precondition_check_discriminates() {
         "면제 대상이 실제로 `#[cfg(test)]` 아래 있는데 검사가 거부한다"
     );
 
-    let ungated = declared_under_cfg_test("src/adapters/ipc/handler/completion_strategy.rs", root);
+    let ungated = declared_under_cfg_test(
+        "src/adapters/ipc/handler/extensions/completion_strategy.rs",
+        root,
+    );
     assert!(
         ungated.is_err(),
         "게이트 없는 모듈을 통과시킨다 — 전제 검사가 판별력이 없다"

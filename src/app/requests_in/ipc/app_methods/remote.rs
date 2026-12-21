@@ -1,7 +1,7 @@
 //! 원격 workspace 조회·attach의 블로킹 연결 준비를 워커에서 수행한다.
 
 use crate::AppEvent;
-use crate::adapters::ipc::handler::params;
+use crate::adapters::ipc::handler::pipeline::params;
 use crate::app::App;
 use crate::ipc as host_ipc;
 use crate::ipc::server::{IpcCommand, send_response};

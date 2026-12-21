@@ -1,4 +1,4 @@
-use super::params::require_u32;
+use super::pipeline::params::require_u32;
 use serde_json::json;
 
 use tasty_ipc::protocol::JsonRpcResponse;
@@ -40,7 +40,7 @@ pub fn handle_message_read(
         Ok(sid) => sid,
         Err(e) => return e,
     };
-    let from = match super::params::optional_u32(params, "from_surface_id", &id) {
+    let from = match super::pipeline::params::optional_u32(params, "from_surface_id", &id) {
         Ok(v) => v,
         Err(e) => return e,
     };

@@ -4,7 +4,7 @@
 #![cfg(not(feature = "gui"))]
 
 use crate::app::App;
-use crate::ipc::handler::gate::GateProgress;
+use crate::ipc::handler::pipeline::gate::GateProgress;
 use crate::ipc::server::send_response;
 use crate::runtime::engine_access::EngineMut;
 use crate::state::RequestContext;
@@ -242,7 +242,7 @@ fn intercept_app_layer(
     cmd: &crate::ipc::server::IpcCommand,
 ) -> Option<Intercepted> {
     // 표에 등록된 Mutate 요청은 GUI와 같은 멱등 키 처리를 거친다.
-    if let Some(hit) = crate::ipc::handler::idempotency::run_app_layer(
+    if let Some(hit) = crate::ipc::handler::pipeline::idempotency::run_app_layer(
         caller,
         cmd,
         Some(Intercepted::Answered),
@@ -276,10 +276,10 @@ fn intercept_app_layer(
         return Some(Intercepted::Answered);
     }
     // 조회에는 매니저 메타데이터만 필요하다. 플러그인 설치·실행을 하지 않는다.
-    if crate::ipc::handler::plugin::is_readonly_method(&cmd.request.method) {
+    if crate::ipc::handler::extensions::plugin::is_readonly_method(&cmd.request.method) {
         super::headless_plugins::ensure_plugin_manager_metadata(app, &engine.as_ref());
         let surface_registry = engine.runtime.surface_registry.clone();
-        if let Some(resp) = crate::ipc::handler::plugin::dispatch_readonly(
+        if let Some(resp) = crate::ipc::handler::extensions::plugin::dispatch_readonly(
             &app.services,
             app.plugin_manager.as_ref(),
             &surface_registry,
@@ -293,9 +293,9 @@ fn intercept_app_layer(
         }
     }
     // 지정한 플러그인만 켜야 하므로 전체 discover_and_start 대신 공용 enable/disable을 사용한다.
-    if crate::ipc::handler::plugin::is_lifecycle_toggle_method(&cmd.request.method) {
+    if crate::ipc::handler::extensions::plugin::is_lifecycle_toggle_method(&cmd.request.method) {
         super::headless_plugins::ensure_plugin_manager_metadata(app, &engine.as_ref());
-        if let Some(resp) = crate::ipc::handler::plugin::dispatch_lifecycle_toggle(
+        if let Some(resp) = crate::ipc::handler::extensions::plugin::dispatch_lifecycle_toggle(
             app,
             &cmd.request.method,
             cmd.request.id.clone().unwrap_or(serde_json::Value::Null),
@@ -308,7 +308,7 @@ fn intercept_app_layer(
     // 승인 popup이 없어도 approval 레코드를 만들고 await·list·respond로 처리할 수 있다.
     if cmd.request.method == "plugin.request_permission" {
         let rpc_id = cmd.request.id.clone().unwrap_or(serde_json::Value::Null);
-        let resp = crate::ipc::handler::session::handle_request_permission(
+        let resp = crate::ipc::handler::terminals::session::handle_request_permission(
             &mut app.services,
             window,
             engine,
@@ -324,18 +324,20 @@ fn intercept_app_layer(
     if cmd.request.method == "events.fetch" {
         let rpc_id = cmd.request.id.clone().unwrap_or(serde_json::Value::Null);
         super::headless_plugins::ensure_plugin_manager_metadata(app, &engine.as_ref());
-        let args =
-            match crate::ipc::handler::events::FetchParams::parse(&cmd.request.params, &rpc_id) {
-                Ok(a) => a,
-                Err(resp) => {
-                    send_response(&cmd.response_tx, resp);
-                    return Some(Intercepted::Answered);
-                }
-            };
+        let args = match crate::ipc::handler::observe::events::FetchParams::parse(
+            &cmd.request.params,
+            &rpc_id,
+        ) {
+            Ok(a) => a,
+            Err(resp) => {
+                send_response(&cmd.response_tx, resp);
+                return Some(Intercepted::Answered);
+            }
+        };
         let Some(mgr) = app.plugin_manager.as_ref() else {
             send_response(
                 &cmd.response_tx,
-                crate::ipc::handler::events::no_bus(rpc_id),
+                crate::ipc::handler::observe::events::no_bus(rpc_id),
             );
             return Some(Intercepted::Answered);
         };
@@ -343,14 +345,14 @@ fn intercept_app_layer(
         if args.wait.is_zero() {
             send_response(
                 &cmd.response_tx,
-                crate::ipc::handler::events::fetch(&bus, &args, rpc_id),
+                crate::ipc::handler::observe::events::fetch(&bus, &args, rpc_id),
             );
             return Some(Intercepted::Answered);
         }
         // 긴 조회 대기가 다른 IPC 처리를 막지 않도록 워커에서 기다린다.
         let response_tx = cmd.response_tx.clone();
         std::thread::spawn(move || {
-            let resp = crate::ipc::handler::events::fetch(&bus, &args, rpc_id);
+            let resp = crate::ipc::handler::observe::events::fetch(&bus, &args, rpc_id);
             send_response(&response_tx, resp);
         });
         return Some(Intercepted::Answered);
@@ -454,7 +456,7 @@ fn intercept_debug_app_layer(
     // 아직 실행한 플러그인이 없어도 매니저를 준비해 빈 조회 결과를 반환한다.
     if cmd.request.method.starts_with("debug.event_bus.") {
         super::headless_plugins::ensure_plugin_manager_metadata(app, engine);
-        let resp = crate::ipc::handler::debug_plugin::handle_event_bus(
+        let resp = crate::ipc::handler::debugging::debug_plugin::handle_event_bus(
             app.plugin_manager.as_mut(),
             &cmd.request.method,
             &cmd.request.params,
@@ -466,8 +468,11 @@ fn intercept_debug_app_layer(
     // popup은 조회만 제공한다. 헤드리스에 닫기 처리가 없어 open을 허용하면 정리할 수 없다.
     if cmd.request.method == "debug.popup.list" {
         super::headless_plugins::ensure_plugin_manager_metadata(app, engine);
-        let resp =
-            crate::ipc::handler::popup::handle_list(app.plugin_manager.as_ref(), rpc_id, |_| None);
+        let resp = crate::ipc::handler::debugging::popup::handle_list(
+            app.plugin_manager.as_ref(),
+            rpc_id,
+            |_| None,
+        );
         send_response(&cmd.response_tx, resp);
         return Some(Intercepted::Answered);
     }
@@ -479,7 +484,7 @@ fn intercept_debug_app_layer(
     }
     if cmd.request.method == "debug.extension.invoke_hook" {
         super::headless_plugins::ensure_plugin_manager_metadata(app, engine);
-        crate::ipc::handler::debug_plugin::handle_extension_invoke_hook(
+        crate::ipc::handler::debugging::debug_plugin::handle_extension_invoke_hook(
             app.plugin_manager.as_mut(),
             &cmd.request.params,
             rpc_id,
@@ -511,7 +516,7 @@ fn forward_to_plugin_namespace(
     let Some(mgr) = app.plugin_manager.as_mut() else {
         return false;
     };
-    crate::ipc::handler::idempotency::forward_keeping_the_key(caller, cmd, |c| {
+    crate::ipc::handler::pipeline::idempotency::forward_keeping_the_key(caller, cmd, |c| {
         let id = c.request.id.clone().unwrap_or(serde_json::Value::Null);
         mgr.forward_namespace_call(
             &c.request.method,

@@ -5,7 +5,7 @@
 - **Status**: Implemented
 - **주체**: 원격 접속 사용자(점유 후 조작) · AI Agent(원격 mirror 를 정당한 행동으로 attach) · 로컬 사용자(GUI force-detach) · AI Agent(IPC·CLI force-detach)
 - **설계**: [원격 접속 프로필 + Passkey (remote_tool)](../remote-profiles/index.md) (attach 는 원격 대상 · 로컬 self-attach 는 debug 격리). 보안 위임 근거는 [에이전트 메모리 시스템](../../design/systems/memory.md) (loopback trust boundary). mirror 탭 제목 폴백의 i18n 은 [국제화 (i18n)](../../dev-guide/i18n.md)
-- **코드**: `src/core/attach.rs` 및 `crates/tasty-attach-host/src/attach.rs`(`OccupancyRegistry`), `src/remote/server.rs`, `src/app/attach/auto_attach.rs`, `src/adapters/ipc/handler/attach.rs`, `src/app/requests_in/ipc/app_methods/remote.rs`(`remote.workspaces`/`remote.attach`), `crates/tasty-remote/src/browse.rs`(브라우징 코어), CLI `crates/tasty-cli/src/commands/remote.rs`(clap 선언) · `crates/tasty-cli/src/local/{attach,remote_check,remote_workspaces}.rs`(실행)
+- **코드**: `src/core/attach.rs` 및 `crates/tasty-attach-host/src/attach.rs`(`OccupancyRegistry`), `src/remote/server.rs`, `src/app/attach/auto_attach.rs`, `src/adapters/ipc/handler/remote/attach.rs`, `src/app/requests_in/ipc/app_methods/remote.rs`(`remote.workspaces`/`remote.attach`), `crates/tasty-remote/src/browse.rs`(브라우징 코어), CLI `crates/tasty-cli/src/commands/remote.rs`(clap 선언) · `crates/tasty-cli/src/local/{attach,remote_check,remote_workspaces}.rs`(실행)
 - **화면**: [아래 절](#화면)
 
 ## 원격 플러그인 편집
@@ -816,7 +816,7 @@ bulk 파일 전송과 mirror 터미널 이미지 붙여넣기 업로드에 대�
 - 점유 레지스트리: `src/core/attach.rs` 및 `crates/tasty-attach-host/src/attach.rs` `OccupancyRegistry`(hard: `surface_locks` / `workspace_locks` / `surface_to_workspace`, acquire/release/force_detach/release_all_for_client · soft: 별도 엔트리 + acquire_soft/release_soft, docs/dev-guide/attach-behavior.md). 휘발성.
 - 런타임/스냅샷: `src/remote/server.rs`(서버측 수신, transport 무관 loopback), `src/remote/readonly.rs`(서버측 readonly mirror), `src/app/attach/attach_poll.rs`(3초 tick).
 - 저장된 원격 행의 연결·재연결: `src/app/attach/auto_attach.rs`(행을 띄우면 SSH 터널 + GUI mirror, 재연결 시간 창).
-- IPC: `src/adapters/ipc/handler/attach.rs`(`attach.*`). 원격 브라우징/attach IPC는 `src/app/requests_in/ipc/app_methods/remote.rs`와 `src/app/attach/auto_attach.rs`를 거친다. `src/app/attach/attach_client.rs`는 원 engine/attempt에 연결된 결과를 Remote projection에 설치한다. IPC 경로는 사용자 선택을 옮기지 않는다.
+- IPC: `src/adapters/ipc/handler/remote/attach.rs`(`attach.*`). 원격 브라우징/attach IPC는 `src/app/requests_in/ipc/app_methods/remote.rs`와 `src/app/attach/auto_attach.rs`를 거친다. `src/app/attach/attach_client.rs`는 원 engine/attempt에 연결된 결과를 Remote projection에 설치한다. IPC 경로는 사용자 선택을 옮기지 않는다.
 - GUI picker: `src/adapters/ui/popup/remote_attach.rs`가 `BrowserRequest`를 보내고 `src/app/remote/remote_browser.rs`가 원 browse owner를 확인해 연결한다. Connect는 원 engine/View의 mirror 설치 target에 사용자 활성화 의도를 고정한다.
   새 원격 workspace 생성도 같은 browser 요청/결과 경계를 사용한다.
   갤러리 specimen 진입점·치수 상수: `crates/tasty-gallery/src/catalog/components/remote_attach.rs`(loaded / 새 행 5상태 / 우측 pane 상태).

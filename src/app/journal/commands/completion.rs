@@ -54,7 +54,7 @@ impl JournalApplication {
         // leader without a request of its own.
         pending.in_flight = false;
         if let Some(outcome) = pending.take_retry_outcome(result) {
-            crate::ipc::handler::idempotency::note_journal_retry(outcome);
+            crate::ipc::handler::pipeline::idempotency::note_journal_retry(outcome);
         }
         let finished_command = completed_command_id(result);
         if let Some(command) = finished_command

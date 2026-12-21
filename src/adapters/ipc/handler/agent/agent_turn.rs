@@ -147,7 +147,7 @@ pub fn task_turn_report(
             format!("only the plugin that owns the '{provider}' namespace reports its turns"),
         );
     }
-    let surface = match super::super::params::require_u32(params, "surface_id", &id) {
+    let surface = match super::super::pipeline::params::require_u32(params, "surface_id", &id) {
         Ok(s) => s,
         Err(e) => return e,
     };

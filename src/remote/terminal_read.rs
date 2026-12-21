@@ -127,7 +127,7 @@ pub(crate) fn read(
     surface_id: u32,
     op: &ReadOp,
 ) -> ReadOutcome {
-    use crate::adapters::ipc::handler::surface;
+    use crate::adapters::ipc::handler::structure::surface;
     match op {
         ReadOp::ScreenText { lines, show_dim } => {
             let mut params = json!({ "surface_id": surface_id, "show_dim": show_dim });

@@ -697,7 +697,7 @@ mod tests {
             }),
         );
         drain_pending_intents(&mut core, &mut state, &mut engine);
-        let rows = crate::ipc::handler::notification::handle_notification_list(
+        let rows = crate::ipc::handler::observe::notification::handle_notification_list(
             &engine.as_ref(),
             serde_json::json!(1),
         )

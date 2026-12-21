@@ -231,7 +231,8 @@ pub fn handle_task_await_input(
             }
         },
     };
-    let timeout_ms = match super::super::params::opt_int::<u64>(params, "timeout_ms", &id) {
+    let timeout_ms = match super::super::pipeline::params::opt_int::<u64>(params, "timeout_ms", &id)
+    {
         Ok(t) => t,
         Err(e) => return e,
     };

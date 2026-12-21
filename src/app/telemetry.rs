@@ -19,7 +19,7 @@ pub(crate) fn persist_anomaly(core: &AppServices, anomaly: &Anomaly) {
         cas: None,
     };
     let bytes = key.len()
-        + crate::adapters::ipc::handler::deferred::params_bytes(match &value {
+        + crate::adapters::ipc::handler::pipeline::deferred::params_bytes(match &value {
             MemoryValue::Json(v) => v,
             _ => &serde_json::Value::Null,
         });

@@ -27,7 +27,7 @@ fn exercise(queued: bool) {
     let memory: Arc<Mutex<dyn MemoryStorage>> =
         Arc::new(Mutex::new(FaultyStore::new(faults.clone())));
     let mut core = if queued {
-        super::super::deferred::tests::writer_core_with(memory.clone(), usize::MAX)
+        super::super::pipeline::deferred::tests::writer_core_with(memory.clone(), usize::MAX)
     } else {
         super::super::cli_entry_tests::test_core_builder()
             .with_memory(memory.clone())

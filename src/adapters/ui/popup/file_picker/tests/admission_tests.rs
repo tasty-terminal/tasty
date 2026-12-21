@@ -1,7 +1,7 @@
 //! 모든 진입점의 중복 요청이 기존 요청·결과·부모 관계를 보존하는지 확인한다.
 
 use super::FILE_PICKER_POPUP_ID;
-use crate::adapters::ipc::handler::file_picker::{handle_trigger, result_payload};
+use crate::adapters::ipc::handler::extensions::file_picker::{handle_trigger, result_payload};
 use crate::adapters::ui::popup::{PopupScope, defs};
 use crate::app::dispatch::file_picker::{deliver_outcome, take_outcome};
 use crate::runtime::engine_access::EngineMut;

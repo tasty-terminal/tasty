@@ -219,10 +219,10 @@ impl App {
     pub(crate) fn ipc_dispatch_command(
         &mut self,
         mut cmd: crate::ipc::server::IpcCommand,
-        mut progress: crate::ipc::handler::gate::GateProgress,
+        mut progress: crate::ipc::handler::pipeline::gate::GateProgress,
         resumed: bool,
     ) -> IpcStep {
-        use crate::ipc::handler::gate::Step;
+        use crate::ipc::handler::pipeline::gate::Step;
         let caller = match super::super::requests_in::request_gate::prepare_ipc(
             &self.services,
             &self.journal,
@@ -266,7 +266,7 @@ impl App {
     pub(in crate::app) fn dispatch_admitted(
         &mut self,
         admitted: crate::ipc::handler::AdmittedIpc,
-        progress: crate::ipc::handler::gate::GateProgress,
+        progress: crate::ipc::handler::pipeline::gate::GateProgress,
     ) -> IpcStep {
         #[cfg(feature = "gui")]
         {
@@ -308,7 +308,7 @@ impl App {
     fn park_ipc(
         &mut self,
         cmd: crate::ipc::server::IpcCommand,
-        progress: crate::ipc::handler::gate::GateProgress,
+        progress: crate::ipc::handler::pipeline::gate::GateProgress,
         resumed: bool,
     ) -> IpcStep {
         self.gate_queue.park(
@@ -325,7 +325,7 @@ impl App {
         cmd: &crate::ipc::server::IpcCommand,
         caller: &crate::ipc::caller::CallerContext,
     ) -> IpcStep {
-        if let Some(step) = crate::ipc::handler::idempotency::run_app_layer(
+        if let Some(step) = crate::ipc::handler::pipeline::idempotency::run_app_layer(
             caller,
             cmd,
             IpcStep::Handled,

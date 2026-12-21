@@ -3,7 +3,7 @@
 - **Status**: Implemented
 - **주체**: 로컬 사용자 (Tools 메뉴 트리거 · 탭 스트립 메뉴 "새 HTML..." 트리거 · 설정·플러그인·프리셋의 로컬 파일/폴더 선택 · 이미지 다른 이름으로 저장) + plugin(`file_picker.trigger` IPC — plugin 호출자 전용, CLI·agent 는 `-32016`)
 - **설계**: [원격 attach (Remote attach)](../remote-attach/index.md) (attach 커스텀 이벤트 채널 + 하이브리드 신뢰 모델), [내부 팝업 시스템](../../design/systems/popup.md) (plugin 트리거 — 즉시 ack + 이벤트 push). 관련: [파일 핸들러 (File handler)](../file-handler/index.md)(옛 `fs.pick_file` 제거 — 이 피커가 그 자리를 대신한다)
-- **코드**: `src/adapters/ui/popup/file_picker.rs`(팝업 입력·결과 적용), `crates/tasty-ui-widgets/src/file_picker.rs`(표시 데이터와 그리기), `src/core/fs_list.rs`(공유 디렉토리 나열), `src/app/files/local_reads.rs`(로컬 읽기 실행), `src/adapters/ui/file_open_tool.rs`(Tools 메뉴·단축키 호출자 — 열기와 결과 적용), `src/adapters/ui/new_tab_picker.rs`(탭 스트립 메뉴 "새 HTML..." 호출자 — 열기와 결과 적용, 진입은 `src/view/main/redraw.rs`의 `apply_pane_menu_selection`), `src/adapters/ipc/handler/file_picker.rs`(`file_picker.trigger` — plugin 호출자, `"file_picker.result"` push), `src/app/dispatch/file_picker.rs`(결과를 꺼내 호출자에게 넘기는 drain), `src/remote/server/content_queries.rs`(서버측 `handle_list_dir_request`), `src/app/attach/attach_client/wire.rs`(client 원격 파싱 + `MirrorEvent::ListDirResult`), `crates/tasty-attach-host/src/stream_hub.rs`(`ListDirRequestMsg` 분류), `tasty-official-plugins/crates/tasty-plugin-markdown/src/popup.rs`(파일 열기 팝업 Browse caller), `tasty-official-plugins/crates/tasty-plugin-markdown/src/browse.rs`(주소창 폴더 버튼 caller), `tasty-official-plugins/crates/tasty-plugin-image/src/picker.rs`(이미지 저장 경로 caller), `src/adapters/ipc/handler/picker_proofs.rs`(확정 선택의 사용자 출처 증명), `src/view/file_chooser.rs`(Settings·Plugins·Preset의 로컬 전용 재사용)
+- **코드**: `src/adapters/ui/popup/file_picker.rs`(팝업 입력·결과 적용), `crates/tasty-ui-widgets/src/file_picker.rs`(표시 데이터와 그리기), `src/core/fs_list.rs`(공유 디렉토리 나열), `src/app/files/local_reads.rs`(로컬 읽기 실행), `src/adapters/ui/file_open_tool.rs`(Tools 메뉴·단축키 호출자 — 열기와 결과 적용), `src/adapters/ui/new_tab_picker.rs`(탭 스트립 메뉴 "새 HTML..." 호출자 — 열기와 결과 적용, 진입은 `src/view/main/redraw.rs`의 `apply_pane_menu_selection`), `src/adapters/ipc/handler/extensions/file_picker.rs`(`file_picker.trigger` — plugin 호출자, `"file_picker.result"` push), `src/app/dispatch/file_picker.rs`(결과를 꺼내 호출자에게 넘기는 drain), `src/remote/server/content_queries.rs`(서버측 `handle_list_dir_request`), `src/app/attach/attach_client/wire.rs`(client 원격 파싱 + `MirrorEvent::ListDirResult`), `crates/tasty-attach-host/src/stream_hub.rs`(`ListDirRequestMsg` 분류), `tasty-official-plugins/crates/tasty-plugin-markdown/src/popup.rs`(파일 열기 팝업 Browse caller), `tasty-official-plugins/crates/tasty-plugin-markdown/src/browse.rs`(주소창 폴더 버튼 caller), `tasty-official-plugins/crates/tasty-plugin-image/src/picker.rs`(이미지 저장 경로 caller), `src/adapters/ipc/handler/extensions/picker_proofs.rs`(확정 선택의 사용자 출처 증명), `src/view/file_chooser.rs`(Settings·Plugins·Preset의 로컬 전용 재사용)
 - **화면**: 없음 (popup 은 갤러리 specimen `crates/tasty-gallery/src/catalog/components/file_picker.rs` 로 시각 확인)
 
 ## 목적
@@ -118,7 +118,7 @@ forward/tap 도 동반 — file picker 뿐 아니라 mirror 연결 자체가 끊
 |---|---|---|
 | Tools 메뉴·단축키 | 로컬 경로마다 `DomainIntent::DispatchFile { depth: Deep, origin_surface_id: None, dispatch_origin: User, result_place: Pane(<피커를 연 pane>) }` 를 `from_user_menu("file_picker_confirm")` 로 보내 파일 핸들러로 연다. 결과 탭은 피커를 열 때의 pane 에 열린다. 피커가 열린 동안 포커스가 옮겨져도 그 pane 이고, 그 pane 이 닫혔으면 열지 않는다. 그 pane 이 mirror workspace 의 pane 이면 탭 대신 새 로컬 workspace 에 연다([파일 핸들러의 열 수 없는 자리](../file-handler/index.md#열-수-없는-자리)). 원격 경로는 위치 확정 때 정한 mirror surface 를 `origin_surface_id` 로 실은 같은 `DispatchFile` 로 원격 파일을 연다(원격 탐색기 더블클릭과 같은 경로). 원격에 열 수 있는 핸들러가 없으면 기존 안내가 뜬다. 클립보드는 바꾸지 않는다. | `src/adapters/ui/file_open_tool.rs::apply_outcome` |
 | 탭 스트립 "새 HTML..." | 경로마다 `DomainIntent::CreateTab { pane_id, kind: "html", surface_params: {"url": 경로}, activate: true }` 를 사용자 컨텍스트 메뉴 출처로 보낸다. pane 은 ID 로 고정하므로 피커가 열린 동안 활성 pane·탭·workspace 가 바뀌어도 메뉴를 연 pane 에 만든다. 그 pane 이 닫혔거나 원격 pane 의 mirror projection 이 바뀌었으면 아무것도 만들지 않는다. | `src/adapters/ui/new_tab_picker.rs::apply_outcome` |
-| plugin `file_picker.trigger` | 요청한 plugin 에 `"file_picker.result"` 만 보낸다. 호스트는 경로로 아무것도 열지 않는다. | `src/adapters/ipc/handler/file_picker.rs::deliver_result` |
+| plugin `file_picker.trigger` | 요청한 plugin 에 `"file_picker.result"` 만 보낸다. 호스트는 경로로 아무것도 열지 않는다. | `src/adapters/ipc/handler/extensions/file_picker.rs::deliver_result` |
 | 설정 창 파일 선택 | 연 화면(`consumer`)이 경로를 받아 입력칸 채우기·내보내기·가져오기에 쓴다. | `src/view/settings/ui.rs::apply_file_chooser_outcomes` |
 
 취소하면 어느 호출자도 동작하지 않는다. Tools 원격 열기에서 보관한 surface 가 피커가 열린 동안
@@ -267,7 +267,7 @@ markdown의 Browse와 주소창 폴더 버튼, 이미지 다른 이름으로 저
 1. plugin 이 `file_picker.trigger { filters?: string[], user_navigation_url?: string }` 를 호출한다(`gui`
    feature 전용). CLI·agent 호출자는 popup 을 열지 않고 `-32016` 을 받는다 — 결과를 받을
    곳이 없고 popup 이 사용자 입력 포커스를 가져가기 때문이다([파일 핸들러 (File handler)](../file-handler/index.md)). host 는 popup 확정을 **기다리지 않고** `{ request_id }` 만 즉시
-   회신한다(`src/adapters/ipc/handler/file_picker.rs::handle_trigger_with_proofs`, `handler.rs` 의 `file_picker.trigger` 분기가 부른다).
+   회신한다(`src/adapters/ipc/handler/extensions/file_picker.rs::handle_trigger_with_proofs`, `handler.rs` 의 `file_picker.trigger` 분기가 부른다).
 2. host 는 `(plugin_id, request_id)` 를 `FilePickerData.requester`(`FilePickerRequester`)
    에 기록하고 popup 을 연다. `request_id` 는 피커 요청 식별자와 같은 값이다. 이후 로컬/원격
    판별·엔트리 로드는 위 경로(Tools 메뉴 트리거와 동일)를 그대로 탄다.
@@ -597,7 +597,7 @@ view 는 `FilePickerProps` 만 받고 `FilePickerAction` 만 돌려주므로 상
   `file_picker/location.rs`(`locate`). `ensure_available`이 열린 요청과 미전달 결과를 보호하며 `open`도 같은 검사를 수행한다.
 - 호출자: `src/adapters/ui/file_open_tool.rs`(Tools 메뉴 `BuiltinAction::FilePicker` 와 단축키
   `open_file_picker_tool` 이 함께 쓰는 `open`/`apply_outcome`), `src/adapters/ui/new_tab_picker.rs`
-  ("새 HTML..." 의 `open`/`apply_outcome`), `src/adapters/ipc/handler/file_picker.rs`(`file_picker.trigger` —
+  ("새 HTML..." 의 `open`/`apply_outcome`), `src/adapters/ipc/handler/extensions/file_picker.rs`(`file_picker.trigger` —
   plugin 트리거, `deliver_result` 로 `"file_picker.result"` unicast, docs/design/systems/popup.md),
   `crates/tasty-ipc/src/method_meta.rs`(`file_picker.trigger` → `FsRead`).
 - Result drain: `src/app/dispatch/file_picker.rs`(`dispatch_pending_file_picker_results`,
@@ -611,8 +611,8 @@ view 는 `FilePickerProps` 만 받고 `FilePickerAction` 만 돌려주므로 상
   `FILE_PICKER_RESULT_EVENT`), `tasty-official-plugins/crates/tasty-plugin-markdown/src/browse.rs`(주소창 폴더 버튼 —
   `trigger_params`·`request_id_of`·`navigate_params`), `tasty-official-plugins/crates/tasty-plugin-markdown/src/main.rs`(`pending_file_picker`
   의 팝업·surface 출처 구분, `take_picker_result`, `on_event` 의 `"file_picker.result"` 수신).
-- 사용자 출처 증명: `src/adapters/ipc/handler/picker_proofs.rs`(`record`·`take`), 기록은
-  `deliver_result`, 소비는 `src/adapters/ipc/handler/markdown.rs`(`picked_by_user`).
+- 사용자 출처 증명: `src/adapters/ipc/handler/extensions/picker_proofs.rs`(`record`·`take`), 기록은
+  `deliver_result`, 소비는 `src/adapters/ipc/handler/structure/markdown.rs`(`picked_by_user`).
 - 원격 요청: `src/core/mod.rs`의 요청 값 `PendingListDirForward`/`next_list_dir_request_id`,
   `src/app/engine_action.rs`의 원 projection에 묶인 `ListDirectory` → `src/remote/state.rs`의 pending list 큐.
 - 원격 전송(client): `src/app/attach/attach_client/forward.rs`(조회 전달), `src/app/attach/attach_client/wire/list_dir.rs`(`parse_list_dir_result`), `src/app/attach/attach_client/output/apply_event.rs`(`MirrorEvent::ListDirResult` 적용, 항목 변환은 `output/remote_entry.rs`).
@@ -636,7 +636,7 @@ view 는 `FilePickerProps` 만 받고 `FilePickerAction` 만 돌려주므로 상
   경로 배열과 식별자만 남김 · 취소 · popup 출처 · 위치 결정), `src/adapters/ui/tests/file_open_tool_tests.rs`(로컬·원격
   열기 · surface 대체 · workspace 소멸 · 취소 · 늦은 결과), `src/adapters/ui/tests/new_tab_picker_tests.rs`(pane 고정 ·
   pane 닫힘 · 경로별 탭 · 늦은 결과 · mirror pane 거절), `src/app/dispatch/tests/file_picker_tests.rs`(plugin 결과
-  payload · 한 번만 꺼냄), `src/adapters/ipc/handler/file_picker.rs`(`tests` —
+  payload · 한 번만 꺼냄), `src/adapters/ipc/handler/extensions/file_picker.rs`(`tests` —
   trigger 성공/requester 기록/busy 거부/filters 전달, 실제 `MainViewState`/`CoreState` fixture),
   `crates/tasty-ipc/src/tests/method_meta_tests.rs`(`file_picker_trigger_requires_fs_read`),
   `tests/attach_list_dir_loopback.rs`(실제 서버 인스턴스 상대 loopback 왕복 3 종 — 성공/디렉토리
