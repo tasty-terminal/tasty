@@ -142,7 +142,7 @@ surface별 gate로, IPC는 `IpcPacer` 로 같은 문제를 막는다.
   → app/services/impl_pty.rs 가 이벤트 수집 → store/notification.rs (NotificationStore::add)
       ├── 병합: 같은 소스 coalesce 윈도우 내 → body 합치기
       └── FIFO 상한 초과 시 pop_front
-  → tasty-hooks (Notification 이벤트 훅)
+  → surface_hooks 모듈 (Notification 이벤트 훅)
 
 표시:
   → 사이드바 워크스페이스 배지(개수는 adapters/ui/sidebar/full.rs, 그리기는 crates/tasty-sidebar) + 알림 패널(adapters/ui/notification.rs, popup 시스템에

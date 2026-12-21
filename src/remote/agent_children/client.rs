@@ -4,7 +4,7 @@ pub(crate) use shared::{Adopted, CALL_REPLY_LIMIT, CallState, ERR_OUTCOME_UNKNOW
 use std::time::Instant;
 use tasty_ipc::agent_child::CallOutcome;
 use tasty_remote::agent_child as shared;
-type Hooks = std::sync::Arc<std::sync::Mutex<tasty_hooks::HookManager>>;
+type Hooks = std::sync::Arc<std::sync::Mutex<crate::surface_hooks::HookManager>>;
 pub(crate) type Call = shared::Call<ParentKey>;
 pub(crate) type Client = shared::Client<ParentKey, Hooks>;
 #[cfg(test)]
@@ -130,7 +130,11 @@ pub(crate) fn client_receive(workspace: u32, msg: AgentServerMsg) {
 /// 원격 자식 mirror surface 가 닫힌다. 늦은 종료 통지를 위해 훅을 옮겨 두고 기록을 남긴다.
 pub(crate) fn client_surface_closing(
     surface: u32,
-    hooks: Vec<(tasty_hooks::HookEvent, tasty_hooks::HookBinding, bool)>,
+    hooks: Vec<(
+        crate::surface_hooks::HookEvent,
+        crate::surface_hooks::HookBinding,
+        bool,
+    )>,
 ) {
     let mut client = client();
     let Some(child) = client.children.get_mut(&surface) else {
@@ -140,7 +144,7 @@ pub(crate) fn client_surface_closing(
         return;
     }
     child.gone_at = Some(Instant::now());
-    let mut manager = tasty_hooks::HookManager::new();
+    let mut manager = crate::surface_hooks::HookManager::new();
     for (event, binding, once) in hooks {
         manager.add_hook(surface, event, binding, once);
     }

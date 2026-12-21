@@ -1,7 +1,7 @@
 //! 내부 이벤트가 선택한 바인딩을 실행한다. Handler 참조는 등록부의 source·비활성 상태를 검사한다.
 //! InlineShell은 이 등록부 조회 없이 셸 명령으로 실행한다.
 
-use tasty_hooks::{HookBinding, HookEvent};
+use crate::surface_hooks::{HookBinding, HookEvent};
 
 use super::notice::{self, AutoOrigin};
 use super::shell_pool::{self, ShellJob};

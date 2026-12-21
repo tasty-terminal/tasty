@@ -170,7 +170,7 @@ fn retired_terminal_content_cannot_mutate_the_replacement_binding() {
 fn parked_session_keeps_terminal_hook_and_task_identity() {
     use crate::app::engine_registry::EngineRegistry;
     use crate::hook_runtime::HookExecutor;
-    use tasty_hooks::{HookBinding, HookEvent};
+    use crate::surface_hooks::{HookBinding, HookEvent};
     let (state, mut owner) = crate::state::tests::test_state();
     let sid = owner
         .core_state

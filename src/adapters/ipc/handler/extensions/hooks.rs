@@ -1,8 +1,8 @@
 use super::super::pipeline::params::require_u32;
 use super::super::pipeline::params::{self, p_try};
 use crate::runtime::engine::engine_access::{EngineMut, EngineRef};
+use crate::surface_hooks::HookEvent;
 use serde_json::json;
-use tasty_hooks::HookEvent;
 
 use crate::global_hooks::HookCondition;
 use tasty_ipc::protocol::JsonRpcResponse;
@@ -107,9 +107,9 @@ pub(crate) fn handle_hook_set(
                 );
             }
         }
-        tasty_hooks::HookBinding::Handler(handler_id.to_string())
+        crate::surface_hooks::HookBinding::Handler(handler_id.to_string())
     } else if let Some(command) = params.get("command").and_then(|v| v.as_str()) {
-        tasty_hooks::HookBinding::InlineShell(command.to_string())
+        crate::surface_hooks::HookBinding::InlineShell(command.to_string())
     } else {
         return JsonRpcResponse::invalid_params(id, "Missing 'command' or 'handler' parameter");
     };

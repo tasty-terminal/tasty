@@ -5658,7 +5658,6 @@ dependencies = [
  "tasty-file-handler",
  "tasty-font",
  "tasty-git-core",
- "tasty-hooks",
  "tasty-host-plugin",
  "tasty-html-script",
  "tasty-hub",
@@ -6022,15 +6021,6 @@ dependencies = [
  "serde",
  "tasty-utils",
  "tempfile",
- "tracing",
-]
-
-[[package]]
-name = "tasty-hooks"
-version = "0.1.0"
-dependencies = [
- "regex",
- "serde",
  "tracing",
 ]
 

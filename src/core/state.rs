@@ -197,7 +197,7 @@ mod runtime_counter_tests {
 
     #[test]
     fn two_engines_do_not_hand_out_the_same_hook_id() {
-        use tasty_hooks::{HookBinding, HookEvent, HookManager};
+        use crate::surface_hooks::{HookBinding, HookEvent, HookManager};
         let ids = RuntimeCounters::new();
         let mut a = HookManager::with_counter(ids.hook_counter());
         let mut b = HookManager::with_counter(ids.hook_counter());

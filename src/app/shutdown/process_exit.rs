@@ -40,7 +40,7 @@ pub(in crate::app) fn observe(
     let exec = core.hook_executor();
     for fired in engine
         .hooks
-        .fire(&exec, surface, tasty_hooks::HookEvent::ProcessExit)
+        .fire(&exec, surface, crate::surface_hooks::HookEvent::ProcessExit)
     {
         engine.enqueue_host_event(fired);
     }

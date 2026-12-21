@@ -51,6 +51,7 @@ mod runtime_ports;
 mod source_guards;
 mod state;
 mod store;
+mod surface_hooks;
 mod system_notice;
 #[cfg(feature = "gui")]
 mod view;

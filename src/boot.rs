@@ -483,10 +483,11 @@ fn fire_terminal_hooks(
         {
             continue;
         }
-        for fired in engine
-            .hooks
-            .fire(&exec, surface_id, tasty_hooks::HookEvent::OutputMatch(text))
-        {
+        for fired in engine.hooks.fire(
+            &exec,
+            surface_id,
+            crate::surface_hooks::HookEvent::OutputMatch(text),
+        ) {
             engine.enqueue_host_event(fired);
         }
     }

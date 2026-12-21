@@ -147,7 +147,6 @@ tokio = { version = "=1.54.1", features = ["rt-multi-thread", "macros", "sync", 
 flate2 = "=1.1.9"
 tasty-cell-renderer = { path = "crates/tasty-cell-renderer" }
 tasty-font = { path = "crates/tasty-font" }
-tasty-hooks = { path = "crates/tasty-hooks" }
 tasty-lua = { path = "crates/tasty-lua" }
 tasty-memory = { path = "crates/tasty-memory" }
 tasty-output = { path = "crates/tasty-output" }
@@ -501,8 +500,6 @@ opt-level = 3
 [profile.dev.package.tasty-font]
 opt-level = 3
 [profile.dev.package.tasty-git-core]
-opt-level = 3
-[profile.dev.package.tasty-hooks]
 opt-level = 3
 [profile.dev.package.tasty-host-plugin]
 opt-level = 3

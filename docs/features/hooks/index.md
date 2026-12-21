@@ -7,7 +7,7 @@
 - **Status**: Implemented
 - **주체**: 로컬 사용자 · AI Agent (`hook.*` / `global_hook.*`)
 - **설계**: 없음
-- **코드**: `tasty-hooks` 크레이트(`HookManager`/`HookEvent`/`HookBinding`), `hook.*`·`global_hook.*` 핸들러, 발화 판정·바인딩 실행·`HookFired` 생성 `HookRuntimeState::fire`(`src/hook_runtime/mod.rs`), 바인딩 실행 연결 `src/hook_runtime/trigger.rs`, 전역 훅 감시·셸 실행 `src/hook_runtime/global.rs`. IdleTimeout 판정: `HookRuntimeState::fire_idle_timeouts` + `src/hook_runtime/engine.rs`(터미널 출력 시각 제공), 전달: `src/app/ticks/idle_hooks.rs`(GUI 창과 parked engine)/`src/boot.rs`(headless). OutputMatch 라인 버퍼 공유: `src/runtime/terminals/output_observer.rs::ObserverRouter::dispatch_text`
+- **코드**: `src/surface_hooks.rs`(`HookManager`/`HookEvent`/`HookBinding`), `hook.*`·`global_hook.*` 핸들러, 발화 판정·바인딩 실행·`HookFired` 생성 `HookRuntimeState::fire`(`src/hook_runtime/mod.rs`), 바인딩 실행 연결 `src/hook_runtime/trigger.rs`, 전역 훅 감시·셸 실행 `src/hook_runtime/global.rs`. IdleTimeout 판정: `HookRuntimeState::fire_idle_timeouts` + `src/hook_runtime/engine.rs`(터미널 출력 시각 제공), 전달: `src/app/ticks/idle_hooks.rs`(GUI 창과 parked engine)/`src/boot.rs`(headless). OutputMatch 라인 버퍼 공유: `src/runtime/terminals/output_observer.rs::ObserverRouter::dispatch_text`
 - **화면**: 없음
 
 ## 목적
@@ -85,7 +85,7 @@ surface hook 은 `HookBinding` 으로 무엇을 실행할지 표현한다:
 - **`Handler(id)`** — 공유 훅 핸들러 레지스트리 핸들러 id 참조(`tasty set hook --handler <id>`). 등록 시 핸들러가 존재하고 `source` 가 hook 트리거를 수용(`hook` 또는 `any`)하는지 검증한다 — `webhook` 전용 핸들러는 거부된다.
 - **`InlineShell(cmd)`** — 하위호환 익명 셸(`tasty set hook --command "..."`). 레지스트리에 등록되지 않는 인라인 핸들러라 export/영속화 대상이 아니다.
 
-`tasty-hooks`는 surface와 이벤트를 매칭해 `FiredHook`을 반환한다. 레지스트리 조회와 실제 실행은
+`src/surface_hooks.rs`는 surface와 이벤트를 매칭해 `FiredHook`을 반환한다. 레지스트리 조회와 실제 실행은
 `hook_runtime::trigger::execute_binding`이 담당한다. 핸들러 정의 레지스트리는 엔진이 공유하고(`src/hook_handler/`),
 훅 등록·감시 상태는 `EngineSession.hooks`의 엔진별 `HookRuntimeState`가, 실행은 `src/hook_runtime/`이 맡는다. CoreState에는 훅 상태 원본을 두지 않는다.
 

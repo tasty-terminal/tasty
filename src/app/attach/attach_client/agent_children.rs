@@ -403,7 +403,7 @@ fn notice_outcome(
             if name != PROCESS_EXIT && !decl.hook_events.contains(&name) {
                 return reject(format!("event {name} is not declared by {}", child.plugin));
             }
-            let Some(event) = tasty_hooks::HookEvent::parse(&name) else {
+            let Some(event) = crate::surface_hooks::HookEvent::parse(&name) else {
                 return reject(format!("event {name} is not a hook event"));
             };
             let Some(engine) = engine else {

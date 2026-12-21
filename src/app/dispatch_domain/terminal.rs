@@ -45,10 +45,11 @@ impl App {
             );
         }
         let exec = self.services.hook_executor();
-        for fired in engine
-            .hooks
-            .fire(&exec, surface_id, tasty_hooks::HookEvent::Notification)
-        {
+        for fired in engine.hooks.fire(
+            &exec,
+            surface_id,
+            crate::surface_hooks::HookEvent::Notification,
+        ) {
             engine.enqueue_host_event(fired);
         }
         if let Some(base) = dirty_main {
@@ -118,7 +119,7 @@ impl App {
         let exec = self.services.hook_executor();
         for fired in engine
             .hooks
-            .fire(&exec, surface_id, tasty_hooks::HookEvent::Bell)
+            .fire(&exec, surface_id, crate::surface_hooks::HookEvent::Bell)
         {
             engine.enqueue_host_event(fired);
         }
@@ -143,10 +144,11 @@ impl App {
             return;
         };
         let exec = self.services.hook_executor();
-        for fired in engine
-            .hooks
-            .fire(&exec, surface_id, tasty_hooks::HookEvent::OutputMatch(text))
-        {
+        for fired in engine.hooks.fire(
+            &exec,
+            surface_id,
+            crate::surface_hooks::HookEvent::OutputMatch(text),
+        ) {
             engine.enqueue_host_event(fired);
         }
         if let Some(base) = dirty_main {
@@ -242,7 +244,7 @@ impl App {
         for fired in engine.hooks.fire(
             &exec,
             surface_id,
-            tasty_hooks::HookEvent::CommandCompleted(exit_code),
+            crate::surface_hooks::HookEvent::CommandCompleted(exit_code),
         ) {
             engine.enqueue_host_event(fired);
         }

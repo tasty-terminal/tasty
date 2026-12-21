@@ -19,8 +19,8 @@ impl EngineMut<'_> {
 
 #[cfg(test)]
 mod tests {
+    use crate::surface_hooks::{HookBinding, HookEvent};
     use std::time::{Duration, Instant};
-    use tasty_hooks::{HookBinding, HookEvent};
 
     /// Given 2초 전 출력으로 이미 발화한 idle-timeout 훅, When OS 크기 통지 뒤 재그리기 출력이 오면,
     /// Then 그 훅은 다시 발화하지 않고, 새 훅은 재그리기 전 출력부터 센 경과로 발화한다.

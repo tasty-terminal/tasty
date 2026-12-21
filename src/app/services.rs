@@ -574,8 +574,8 @@ impl AppServices {
         &mut self,
         engine: &mut EngineMut<'_>,
         surface_id: u32,
-        event: tasty_hooks::HookEvent,
-        binding: tasty_hooks::HookBinding,
+        event: crate::surface_hooks::HookEvent,
+        binding: crate::surface_hooks::HookBinding,
         once: bool,
     ) -> u64 {
         let id = engine

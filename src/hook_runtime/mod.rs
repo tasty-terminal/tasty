@@ -16,7 +16,7 @@ pub(crate) use worker::{Delivery, SequenceNotQueued, enqueue_sequence};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, AtomicU64};
 
-use tasty_hooks::{FiredHook, HookBinding, HookEvent, HookManager};
+use crate::surface_hooks::{FiredHook, HookBinding, HookEvent, HookManager};
 
 use crate::core::host_event::PendingHostEvent;
 use global::{GlobalHookManager, HookCondition};

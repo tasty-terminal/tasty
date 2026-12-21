@@ -1,4 +1,4 @@
-#![forbid(unsafe_code)]
+//! surface 훅의 이벤트 매칭과 바인딩 보관. 매칭된 바인딩만 반환하고 실행은 `hook_runtime`이 맡는다.
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -9,7 +9,7 @@ pub type HookId = u64;
 
 /// 이벤트에 연결한 실행 대상. 등록된 핸들러 ID 또는 호환용 인라인 셸 명령을 담는다.
 /// 인라인 명령은 레지스트리에 등록하거나 저장하지 않는다.
-/// 이 크레이트는 매칭된 바인딩만 반환하며 실제 실행과 source 검사는 호스트가 담당한다.
+/// 이 모듈은 매칭된 바인딩만 반환하며 실제 실행과 source 검사는 호스트가 담당한다.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum HookBinding {
@@ -265,8 +265,9 @@ impl HookManager {
             .any(|h| h.surface_id == surface_id && matches!(h.event, HookEvent::OutputMatch(_)))
     }
 
-    /// 이 surface 에 `IdleTimeout` 훅이 하나라도 등록돼 있는가. 외부 조회와 시험용이며,
+    /// 이 surface 에 `IdleTimeout` 훅이 하나라도 등록돼 있는가. 시험용이며,
     /// 호스트의 idle 판정은 `list_hooks` 로 검사할 surface 를 고른다.
+    #[cfg(test)]
     pub fn has_idle_timeout_hook(&self, surface_id: u32) -> bool {
         self.hooks
             .iter()
