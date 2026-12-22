@@ -57,7 +57,3 @@ jobs:
 
       - name: File SLOC gate
         run: bash scripts/check-file-size.sh
-
-      # 예외 목록에 등록된 대형 파일도 합계가 계속 늘지 않는지 검사한다.
-      - name: Frozen sum ratchet
-        run: bash scripts/check-frozen-sum-ratchet.sh

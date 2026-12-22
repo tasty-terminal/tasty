@@ -39,7 +39,7 @@ Unix 핸들 전달의 `cmsghdr.cmsg_len`은 Linux와 macOS/BSD의 필드 타입�
 
 ## 복잡도 게이트
 
-함수 cognitive 복잡도(clippy 내장 `cognitive_complexity` = `deny`, 임계 20)와 파일 SLOC(`tokei` + `scripts/check-file-size.sh`, 상한 1000)의 **신규/증가분**을 차단한다. **두 축은 강제 채널이 다르다** — cognitive 는 clippy `deny` 라 자동 잡의 컴파일 단계에서 막히고, 파일 SLOC 은 전용 워크플로(`complexity-check.yml`)가 담당한다 — **그 워크플로의 트리거와 실제 발사 여부는 시점마다 다르므로 여기 적지 않는다.** 판정이 필요하면 [ci-gates](ci-gates.md) 의 "트리거는 어느 ref 의 것인가" 를 보고, 거기 적힌 세 명령을 그 자리에서 다시 돌려라. 기존 초과분은 위치 단위로 동결한다 — 함수는 `#[allow(clippy::cognitive_complexity)] // complexity-exempt: <사유>`, 파일은 `.complexity-file-allowlist`. 여기서 threshold 를 *조이는* 것(cognitive 게이트 신설)은 위 원칙 #3(threshold 를 *푸는* 것 금지)과 모순이 아니라 계층 분리다. 상세: [complexity-gate.md](complexity-gate.md), [CI · 훅 게이트 매트릭스 — 어떤 검사가 어디서 도는가](ci-gates.md).
+함수 cognitive 복잡도(clippy 내장 `cognitive_complexity` = `deny`, 임계 20)의 **신규/증가분**과 파일 SLOC(`tokei` + `scripts/check-file-size.sh`, 상한 1000)을 **새로 넘는 파일**을 차단한다. **두 축은 강제 채널이 다르다** — cognitive 는 clippy `deny` 라 자동 잡의 컴파일 단계에서 막히고, 파일 SLOC 은 전용 워크플로(`complexity-check.yml`)가 담당한다 — **그 워크플로의 트리거와 실제 발사 여부는 시점마다 다르므로 여기 적지 않는다.** 판정이 필요하면 [ci-gates](ci-gates.md) 의 "트리거는 어느 ref 의 것인가" 를 보고, 거기 적힌 세 명령을 그 자리에서 다시 돌려라. 기존 초과분은 위치 단위 예외로 둔다 — 함수는 `#[allow(clippy::cognitive_complexity)] // complexity-exempt: <사유>`, 기존 초과 파일은 `.complexity-file-allowlist`에 둔다. 여기서 threshold 를 *조이는* 것(cognitive 게이트 신설)은 위 원칙 #3(threshold 를 *푸는* 것 금지)과 모순이 아니라 계층 분리다. 상세: [complexity-gate.md](complexity-gate.md), [CI · 훅 게이트 매트릭스 — 어떤 검사가 어디서 도는가](ci-gates.md).
 
 ## 결정 원칙
 

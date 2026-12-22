@@ -12,7 +12,7 @@ use crate::state::{PendingMove, PendingNativeMenu};
 use super::super::MainView;
 
 /// `open_native_menu`에서 둔 응답이 있으면 그 선택으로 끝내고 돌아가며, 없으면 `cont`를 되돌려 받는다.
-/// 동결 파일(`redraw.rs`)에 남는 debug 줄을 한 문장으로 줄이려고 매크로로 둔다.
+/// 파일 크기 예외인 `redraw.rs`에 남는 debug 줄을 한 문장으로 줄이려고 매크로로 둔다.
 macro_rules! answer_or_return {
     ($view:expr, $engine:expr, $items:expr, $cont:ident) => {
         let Err($cont) = $view.debug_answer_menu($engine, $items, $cont) else {

@@ -55,7 +55,7 @@ const KINDS: [CalloutKind; 5] = [
     ),
 ];
 
-/// 카탈로그 항목. 동결 명부의 `catalog.rs` 에는 이 호출 한 줄만 둔다.
+/// 카탈로그 항목. 파일 크기 예외 목록의 `catalog.rs` 에는 이 호출 한 줄만 둔다.
 pub fn spec() -> crate::catalog::Spec {
     crate::catalog::Spec {
         id: "markdown-callout-kinds",

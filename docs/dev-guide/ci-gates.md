@@ -27,7 +27,6 @@ DPI 수동 변환 검사는 `src/`와 `crates/`의 파일 수 하한을 각각 �
 | Android 터미널 코어·attach 프로토콜 컴파일 | `cargo check -p tasty-terminal -p tasty-terminal-link -p tasty-attach-protocol -p tasty-attach-client -p tasty-attach-host --target aarch64-linux-android --locked` (x64 Linux 러너에서 교차 컴파일, NDK 없음, 링크·실행 없음, 다섯 크레이트만) · `bash scripts/check-attach-host-deps.sh` · `bash scripts/check-attach-client-deps.sh`(attach 크레이트의 의존 그래프 검사) | `crossplatform-check.yml` 의 `check-android` (Linux X64-check) | develop·release·main push(문서 제외) · PR · 수동 | [실측] |
 | 문서·순수 소스 가드 | `cargo test -p tasty-doc-guards --locked --no-fail-fast` | `doc-guards.yml` (ubuntu-latest) | develop·release·main push · PR · 수동 — **경로 필터 없음**([가드 검증](guard-verification.md)) | [실측] |
 | 파일 SLOC | `bash scripts/check-file-size.sh` | `complexity-check.yml` (Linux X64-check) | develop·release·main push(문서 제외) · PR · 수동 | [실측] |
-| 동결 총합 래칫 | `bash scripts/check-frozen-sum-ratchet.sh` | `complexity-check.yml` (Linux X64-check, 같은 잡) | develop·release·main push(문서 제외) · PR · 수동 | [실측] |
 | Intent 규율 (범위와 한계는 [Intent 규율 검사](#intent-규율-검사)) | `bash scripts/check-intent-discipline.sh` — **`mask-source` 판정기를 먼저 짓는다** | `script-gates.yml` (Linux X64-check) | develop·release·main push(문서 제외) · PR · 수동 | [실측] |
 | 사유 없는 `#[allow]` (**상한 래칫**, 판정기 `mask-source` 선행) | `bash scripts/check-allow-reason.sh` | `script-gates.yml` (Linux X64-check) | develop·release·main push(문서 제외) · PR · 수동 | [실측] |
 | 공용 순회를 안 거치는 직접 `read_dir` (**상한 래칫**, 판정기 `mask-source` 선행) | `bash scripts/check-shared-walk-ratchet.sh` | `script-gates.yml` (Linux X64-check) | develop·release·main push(문서 제외) · PR · 수동 | [실측] |
@@ -421,7 +420,7 @@ push 범위의 모든 중간 커밋을 다시 빌드하도록 요구하지 않�
 |---|---|
 | pre-commit | staged 트리(추가된 코드와 셸 자산) |
 | pre-push B.9 | Git이 전달한 원격 tip과 로컬 tip의 차이 |
-| pre-push B.4, B.6~B.8, B.10~B.19 | 훅이 실행되는 작업 트리. 원격 확장이 있으면 push할 커밋을 깨끗이 체크아웃한 트리([원격 확장 위임](git-hooks.md#원격-확장-위임)) |
+| pre-push B.4, B.6~B.8, B.10~B.12, B.14~B.19 | 훅이 실행되는 작업 트리. 원격 확장이 있으면 push할 커밋을 깨끗이 체크아웃한 트리([원격 확장 위임](git-hooks.md#원격-확장-위임)) |
 | CI | push된 tip. 플러그인 버전 검사는 `before`와 tip의 차이 |
 
 검사 결과에는 커밋과 미커밋 변경 유무를 함께 적는다.
@@ -1162,7 +1161,7 @@ allow 검사에는 cfg_attr 안의 allow와 한글 `이유:` 표지도 포함한
 | pre-push | `cargo clippy --workspace --all-targets -- -D warnings` | 부분 — 훅은 실행하는 호스트의 기본 feature·기본 타깃으로 잰다. Linux 호스트에서 타깃·Cargo 설정이 같으면 `check-linux-gui` 의 `cargo clippy (linux, gui)` 스텝과 같은 조합이고 차이는 `--locked` 뿐이다. Windows 잡과는 OS·타깃에 따라 컴파일되는 코드가 다르다. 둘 다 `--workspace` 라 feature 를 워크스페이스 전체로 통합하지만, `tracing/log` 같은 갈래를 켜는 의존이 생기면 Windows 잡이 그 갈래를 보는지는 그 타깃의 의존 그래프에 달린다. 지금은 켜는 의존이 없다([크레이트를 지목한 clippy](#크레이트를-지목한-clippy-는-push-와-다른-feature-집합을-잰다)) |
 | pre-push | `cargo check --no-default-features` | 부분 — `check-headless` 의 `cargo check (headless)` 는 `cargo check --workspace --exclude tasty-gallery --no-default-features --locked` 다. 훅(B.6)은 루트에서 `--workspace` 없이 돌고 루트 `Cargo.toml` 에 `default-members` 가 없어 루트 패키지 `tasty` 와 그 의존만 컴파일하며 `--locked` 가 없다. 두 명령 모두 루트의 기본 `gui`를 끈다. CI는 갤러리를 제외한 나머지 workspace 멤버를 함께 선택하고, 훅은 루트의 일반·빌드 의존성만 선택한다. CI는 갤러리 lib·bin을 [별도 단계](#linux-갤러리-검사)에서 컴파일한다 |
 | pre-push | `cargo check --workspace --release --locked` | ✅ crossplatform-check.yml의 check-release와 같은 명령이다. debug 검사와 별도로 실행하며 bin 하나로 좁히지 않는다. |
-| pre-push | 파일 SLOC·동결 총합 래칫(B.12·B.13) | ✅ `complexity-check.yml`과 같은 스크립트다. 판정기는 B.11이 먼저 빌드한다. |
+| pre-push | 파일 SLOC(B.12) | ✅ `complexity-check.yml`과 같은 스크립트다. 판정기는 B.11이 먼저 빌드한다. |
 | pre-push | Intent 규율·allow 사유·공용 순회·구조 writer 래칫·셸 자산(B.14~B.18) | ✅ `script-gates.yml`과 같은 스크립트다. 셸 자산은 추적 파일 전체를 보며, CI와 달리 shellcheck를 받지 않아 도구가 없으면 실패한다. |
 | pre-push | 작업 트리 전체 `cargo fmt --check`(B.19, workspace 제외 크레이트 포함) | ✅ `format-check.yml`과 같은 두 명령이다. 커밋 훅에는 형식 검사가 없다. |
 | pre-push | `cargo test -p tasty --lib --locked --no-fail-fast -- source_guards::`(B.10) | ✅ `crossplatform-check.yml`·`crossplatform-check-macos.yml`의 `cargo test --workspace --lib --bins`가 이 모듈을 포함한다. 훅은 Linux·Windows·macOS 중 push하는 머신(원격 확장이 있으면 확장이 고른 빌드 머신)에서만 돌고 소스 가드만 실행한다. |

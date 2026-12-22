@@ -15,7 +15,6 @@ THRESHOLD=1000
 # 같은 디렉터리 목록으로 사본을 만들고 측정한다.
 SCAN_DIRS=(src crates)
 
-# 총합 검사도 이 플래그를 읽어 같은 사본을 측정한다.
 SHIPPING_JUDGE_FLAGS=(--neutralize-char-literal-quotes --blank-test-only-files)
 
 ALLOWLIST="$ROOT/.complexity-file-allowlist"

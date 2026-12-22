@@ -225,7 +225,7 @@ pub fn cfg_attr_lines<S: AsRef<str>>(lines: &[S], needle: &str) -> Vec<bool> {
 
 /// cfg의 항목 범위와 cfg_attr의 속성 범위를 함께 비운 사본을 만든다.
 /// 둘은 제거 범위가 다르므로 각각 판정하며 소비자는 이 결합 함수를 공유한다.
-/// SLOC·동결 총합·플러그인 버전 검사도 CLI 도구를 통해 이 결과를 사용한다.
+/// SLOC·플러그인 버전 검사도 CLI 도구를 통해 이 결과를 사용한다.
 /// 줄 번호를 유지하므로 내용 비교에서는 남은 빈 줄을 정규화해야 한다.
 pub fn blank_gated_lines(src: &str, needle: &str) -> String {
     let lines: Vec<&str> = src.split('\n').collect();

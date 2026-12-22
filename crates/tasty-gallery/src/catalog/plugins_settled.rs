@@ -144,7 +144,7 @@ fn table_and_code(ui: &mut egui::Ui, theme: &Theme, focused: bool) {
         });
 }
 
-/// 카탈로그 항목. 동결 명부의 `catalog.rs` 에는 이 호출 한 줄만 둔다.
+/// 카탈로그 항목. 파일 크기 예외 목록의 `catalog.rs` 에는 이 호출 한 줄만 둔다.
 pub fn doc_background_spec() -> crate::catalog::Spec {
     crate::catalog::spec(
         "markdown-doc-bg",

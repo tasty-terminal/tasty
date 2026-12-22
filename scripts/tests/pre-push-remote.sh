@@ -50,7 +50,7 @@ exit 0
 CHECK
 chmod +x "$fixture/check"
 cp "$fixture/check" "$fixture/bin/cargo"
-for gate in plugin-version-bump file-size frozen-sum-ratchet intent-discipline allow-reason shared-walk-ratchet core-writer-ratchet shell-assets; do
+for gate in plugin-version-bump file-size intent-discipline allow-reason shared-walk-ratchet core-writer-ratchet shell-assets; do
     cp "$fixture/check" "$repo/scripts/check-$gate.sh"
 done
 # 이 저장소의 .gitattributes처럼 줄바꿈을 LF로 고정한다. 없으면 core.autocrlf=true(Windows 러너 기본)인 곳에서
@@ -123,7 +123,7 @@ for sha in "$@"; do
         split-tree) res="$(printf '%s\n' "$res" | sed -E "/ group=compile tree=/s/ tree=[0-9a-f]+ / tree=$FAKE_OTHER_TREE /")" ;;
         other-sha) res="$(printf '%s\n' "$res" | sed "s/sha=$sha/sha=$FAKE_OTHER/")" ;;
         drop-item) res="$(printf '%s\n' "$res" | grep -v ' id=B.10 ')" ;;
-        swap-items) res="$(printf '%s\n' "$res" | sed -e 's/ id=B.12 / id=TMP /' -e 's/ id=B.13 / id=B.12 /' -e 's/ id=TMP / id=B.13 /')" ;;
+        swap-items) res="$(printf '%s\n' "$res" | sed -e 's/ id=B.12 / id=TMP /' -e 's/ id=B.14 / id=B.12 /' -e 's/ id=TMP / id=B.14 /')" ;;
         dirty) res="$(printf '%s\n' "$res" | sed 's/ clean=1 / clean=0 /')" ;;
         moved) res="$(printf '%s\n' "$res" | sed 's/ after=1 / after=0 /')" ;;
         other-hook) res="$(printf '%s\n' "$res" | sed -E 's/ hook=[0-9a-f]+ / hook=0000000000000000000000000000000000000000 /')" ;;
@@ -167,7 +167,7 @@ expect 0 "$(run_push ok '')" "원격 결과가 맞으면 통과"
 [ "$(cat "$fixture/ext-args")" = "$head" ] || bad "확장 인자: $(cat "$fixture/ext-args")"
 [ "$(cat "$fixture/ext-stdin")" = "$refs" ] || bad "확장 stdin: $(cat "$fixture/ext-stdin")"
 [ "$(lines "$FAKE_CALLS")" = 0 ] || bad "이 머신에서 검사가 돌았다: $(cat "$FAKE_CALLS")"
-[ "$(lines "$fixture/remote-calls")" = 16 ] || bad "원격 검사 호출 수 $(lines "$fixture/remote-calls")(B.9 하나와 빌드 항목 15개 호출)"
+[ "$(lines "$fixture/remote-calls")" = 15 ] || bad "원격 검사 호출 수 $(lines "$fixture/remote-calls")(B.9 하나와 빌드 항목 14개 호출)"
 
 # 2. 결과가 이번 push와 맞지 않으면 거절한다.
 expect 1 "$(run_push other-sha '')" "결과 줄의 커밋이 다르면 거절"
@@ -242,7 +242,7 @@ deletes_logged 1 || bad "섞인 push의 삭제 기록이 B.9 로그에 1개가 �
 ! grep -q "$skip_note" "$fixture/out" || bad "섞인 push인데 빌드 검사를 생략한다고 알렸다"
 [ "$(cat "$fixture/ext-args")" = "$head" ] || bad "섞인 push 확장 인자: $(cat "$fixture/ext-args")"
 [ "$(cat "$fixture/ext-stdin")" = "$refs" ] || bad "섞인 push 확장 stdin: $(cat "$fixture/ext-stdin")"
-[ "$(lines "$fixture/remote-calls")" = 16 ] || bad "섞인 push의 원격 검사 호출 수 $(lines "$fixture/remote-calls")(16이어야 한다)"
+[ "$(lines "$fixture/remote-calls")" = 15 ] || bad "섞인 push의 원격 검사 호출 수 $(lines "$fixture/remote-calls")(15여야 한다)"
 [ "$(lines "$FAKE_CALLS")" = 0 ] || bad "섞인 push에서 이 머신의 검사가 돌았다: $(cat "$FAKE_CALLS")"
 # 빈 Git 입력은 지금처럼 아무것도 하지 않는다.
 expect 0 "$(run_push ok '' '')" "push할 ref가 없으면 생략"
@@ -263,8 +263,8 @@ rc=0
 expect 1 "$rc" "맡긴 실행인데 확장이 또 있으면 거절"
 mv "$ext" "$fixture/ext.saved"
 expect 0 "$(run_push ok '')" "확장이 없으면 로컬 실행"
-[ "$(lines "$FAKE_CALLS")" = 16 ] || bad "로컬 검사 호출 수 $(lines "$FAKE_CALLS")(16이어야 한다)"
-grep -q "^PRE_PUSH_RESULT req=none sha=$head .* items=15 rc=0\$" "$fixture/out" || bad "로컬 결과 줄이 없거나 다르다"
+[ "$(lines "$FAKE_CALLS")" = 15 ] || bad "로컬 검사 호출 수 $(lines "$FAKE_CALLS")(15여야 한다)"
+grep -q "^PRE_PUSH_RESULT req=none sha=$head .* items=14 rc=0\$" "$fixture/out" || bad "로컬 결과 줄이 없거나 다르다"
 # 로컬 실행도 같은 규칙이다. 삭제할 ref만 있으면 빌드 검사가 없고, 섞이면 전부 돌고, 직접 실행은 B.9만 뺀다.
 expect 0 "$(run_push ok '' "$deletes")" "확장이 없을 때 삭제할 ref만 있는 push는 빌드 검사 없이 통과"
 deletes_logged 2 || bad "로컬 실행의 삭제 기록이 B.9 로그에 2개가 아니다"
@@ -273,12 +273,12 @@ grep -q "$skip_note" "$fixture/out" || bad "로컬 실행의 삭제만 하는 pu
 expect 0 "$(run_push ok '' "$mixed")" "확장이 없을 때 삭제와 일반 push가 섞이면 로컬에서 모두 검사"
 deletes_logged 1 || bad "로컬 실행의 섞인 push 삭제 기록이 B.9 로그에 1개가 아니다"
 ! grep -q "$skip_note" "$fixture/out" || bad "로컬 실행의 섞인 push인데 빌드 검사를 생략한다고 알렸다"
-[ "$(lines "$FAKE_CALLS")" = 16 ] || bad "로컬 실행의 섞인 push 검사 호출 수 $(lines "$FAKE_CALLS")(16이어야 한다)"
+[ "$(lines "$FAKE_CALLS")" = 15 ] || bad "로컬 실행의 섞인 push 검사 호출 수 $(lines "$FAKE_CALLS")(15여야 한다)"
 rc=0
 : > "$FAKE_CALLS"
 (cd "$repo" && bash .githooks/pre-push < /dev/null > "$fixture/out" 2>&1) || rc=$?
 expect 0 "$rc" "확장이 없을 때 직접 실행은 HEAD를 로컬에서 검사"
-[ "$(lines "$FAKE_CALLS")" = 15 ] || bad "로컬 직접 실행의 검사 호출 수 $(lines "$FAKE_CALLS")(B.9 없이 15여야 한다)"
+[ "$(lines "$FAKE_CALLS")" = 14 ] || bad "로컬 직접 실행의 검사 호출 수 $(lines "$FAKE_CALLS")(B.9 없이 14여야 한다)"
 ! grep -q "$skip_note" "$fixture/out" || bad "직접 실행인데 빌드 검사를 생략한다고 알렸다"
 export FAKE_FAIL_SCRIPT=check-plugin-version-bump.sh
 expect 1 "$(run_push ok '')" "로컬 실행에서 B.9가 실패하면 거절"
@@ -295,7 +295,7 @@ mv "$fixture/ext.saved" "$ext"
 
 # 8. 묶음: 확장은 nocompile·compile을 따로 돌려도 된다. 둘이 모두 맞을 때만 통과하고, 묶음 선택은 맡긴 실행에서만 받는다.
 expect 0 "$(run_push split '')" "두 묶음 결과가 모두 맞으면 통과"
-[ "$(lines "$fixture/remote-calls")" = 16 ] || bad "두 묶음의 원격 검사 호출 수 $(lines "$fixture/remote-calls")(16이어야 한다)"
+[ "$(lines "$fixture/remote-calls")" = 15 ] || bad "두 묶음의 원격 검사 호출 수 $(lines "$fixture/remote-calls")(15여야 한다)"
 [ "$(lines "$FAKE_CALLS")" = 0 ] || bad "두 묶음 위임에서 이 머신의 검사가 돌았다: $(cat "$FAKE_CALLS")"
 ! grep -q '^LEAK ' "$fixture/remote-calls" || bad "맡긴 실행의 입력 변수가 검사로 넘어갔다: $(grep -m3 '^LEAK ' "$fixture/remote-calls")"
 expect 1 "$(run_push split-missing '')" "compile 묶음 결과가 빠지면 거절"

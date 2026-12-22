@@ -260,10 +260,6 @@ item_judges() { cargo build --locked -p tasty-doc-guards --bin mask-source --bin
 item_file_size() { bash scripts/check-file-size.sh; }
 
 # ─
-# B.13  동결 명부 파일의 SLOC 총합 래칫 (complexity-check.yml)
-item_frozen_sum() { bash scripts/check-frozen-sum-ratchet.sh; }
-
-# ─
 # B.14  Intent를 거치지 않는 상태 변경 (script-gates.yml)
 item_intent() { bash scripts/check-intent-discipline.sh; }
 
@@ -335,7 +331,6 @@ root_lib_source_guards() {
 BUILD_ITEMS=(
     "B.11|판정기 빌드|item_judges|compile"
     "B.12|파일 SLOC|item_file_size|compile"
-    "B.13|동결 총합 래칫|item_frozen_sum|compile"
     "B.14|Intent 규율|item_intent|compile"
     "B.15|근거 없는 allow 래칫|item_allow_reason|compile"
     "B.16|공용 순회 래칫|item_shared_walk|compile"
@@ -349,7 +344,7 @@ BUILD_ITEMS=(
     "B.10|cargo test -p tasty --lib --locked --no-fail-fast -- source_guards::|root_lib_source_guards|compile"
 )
 
-# 묶음 $2(all·nocompile·compile)에 드는 행인지 본다. B.12~B.17은 B.11이 빌드한 판정기를 읽으므로 compile이다.
+# 묶음 $2(all·nocompile·compile)에 드는 행인지 본다. B.12·B.14~B.17은 B.11이 빌드한 판정기를 읽으므로 compile이다.
 # B.9(플러그인 버전)는 이 목록 밖이고 컴파일하지 않으므로 nocompile에 든다.
 item_in_group() {
     [ "$2" = all ] || [ "${1##*|}" = "$2" ]

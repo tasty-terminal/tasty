@@ -734,7 +734,7 @@ pub fn draw_drag(ui: &mut egui::Ui, theme: &Theme) {
     );
 }
 
-/// explorer 절에 더하는 파일 작업 예제들. 동결된 catalog.rs 를 늘리지 않도록 여기에 둔다.
+/// explorer 절에 더하는 파일 작업 예제들. 파일 크기 예외인 catalog.rs 를 늘리지 않도록 여기에 둔다.
 pub fn specs() -> Vec<crate::catalog::Spec> {
     use crate::catalog::Spec;
     let local = [

@@ -316,7 +316,7 @@ append 하게 해서 **실행 횟수**를 세야 갈린다. 저장소 밖 임시
 | 포맷 | `cargo fmt --check` |
 | 문서 검사 | `export TASTY_PAGE_DIR="$(bash scripts/fetch-design-source.sh)"` 뒤 `cargo test -p tasty-doc-guards --locked`. 디자인 정본 대조 시험이 `dtcg/SOURCE` 커밋의 tasty-page를 읽는다 |
 | 전체 테스트 | `cargo test --workspace --locked` |
-| 파일 크기·예외 총합 | `bash scripts/check-file-size.sh`와 `bash scripts/check-frozen-sum-ratchet.sh` |
+| 파일 크기 | `bash scripts/check-file-size.sh` |
 
 셸 검사는 `check-intent-discipline.sh`, `check-allow-reason.sh`,
 `check-shared-walk-ratchet.sh`, `check-core-writer-ratchet.sh`, `check-shell-assets.sh`를 사용한다.
