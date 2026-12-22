@@ -228,6 +228,24 @@ TASTY_E2E_DISPLAY=:77 cargo test --test e2e_tests
 `tests/spawn_diag`의 `SUITES_THAT_CALL_BUNDLED_PLUGINS` 목록에 넣는다.
 `common`, `webhook_common`, `gui_common`을 포함한 부팅 harness는 `apply_bundle_opt_in`을 공유한다.
 
+`apply_bundle_opt_in`은 자식이 쓸 번들 폴더를 하나로 정하고 자식 명령에 `TASTY_BUILTIN_PLUGINS_DIR`로 싣는다(아래 한 가지 예외).
+
+- 목록에 있는 테스트 바이너리에 번들이 있으면 그 폴더를 싣는다. 번들은 상속한 `TASTY_BUILTIN_PLUGINS_DIR`(폴더일 때), 실행 파일 옆 순서로 찾는다.
+  UTF-8이 아닌 상속값은 제품과 같이 없는 것으로 본다. 실행 파일 옆은 제품의 `current_exe` 폴더와 같게 잡는다.
+  Linux에서는 `current_exe`가 심볼릭 링크를 푼 실제 파일이므로 링크를 풀고, 다른 OS에서는 받은 경로의 폴더를 그대로 쓴다.
+  예외: 실행 파일 옆에서 고른 번들 폴더의 경로가 UTF-8이 아니면 변수를 싣지 않고 명령에서 지운다. 제품은 이 변수를 UTF-8 문자열로만 읽어 값을 버리지만,
+  변수가 없으면 실행 파일 옆의 같은 폴더를 스스로 찾으므로 결과는 같다.
+- 그 밖에는(목록에 없거나, 목록에 있어도 번들이 없으면) 그 실행의 격리된 데이터 홈 안에 만든 빈 폴더 `test-empty-plugin-bundle`을 싣는다.
+  폴더를 만들지 못하거나, 그 자리에 내용이 있거나, 경로가 UTF-8이 아니면 경로와 원인을 적고 자식을 띄우지 않는다.
+  빈 폴더는 위 예외와 다르다. 제품이 값을 버리면 빈 폴더로 격리를 보장할 수 없으므로 spawn 전에 멈춘다.
+  값을 버린 제품은 실행 파일 옆 번들을 먼저 찾고, 그것도 없으면 Linux에서 시스템 설치 경로를 찾는다.
+- 변수는 명령에 싣는다. 상속한 `TASTY_*` 변수를 명령에서 지우는 호출처는 지운 뒤에 `apply_bundle_opt_in`을 부른다.
+
+변수를 비워 두지 않는 이유는 제품의 탐색 순서다. 제품은 실행 파일 옆에 번들이 없으면 Linux에서 `/usr/lib/tasty/plugins`·`/usr/share/tasty/plugins`를 찾는다.
+변수를 비워 두면 패키지로 Tasty를 설치한 머신에서는 자식이 설치본의 번들을 골라, 같은 시험의 결과가 머신마다 달라진다.
+관측한 예: Tasty 0.14.0 deb가 설치된 Ubuntu 머신 두 대에서 개발 번들 없이 `attach_html_transfer_loopback`·`attach_markdown_content_loopback`을 돌리면
+surface kind는 등록되고 내용은 오지 않아, 준비 안내 없이 읽기 시간 초과로 실패했다. 설치본이 없는 머신에서는 같은 시험이 준비 안내와 함께 바로 실패했다.
+
 대상은 테스트 이름으로 추측하지 않는다. Explorer는 호스트 builtin이며 `webhook.*`도 호스트가 처리한다.
 목록은 실제 호출·surface 종류를 기준으로 정한다.
 플러그인이 필요한 테스트를 빠뜨리면 해당 호출이 실패해야 하며 목록과 harness 사용은 기존 검사가 확인한다.

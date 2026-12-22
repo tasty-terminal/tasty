@@ -1177,6 +1177,294 @@ TU: error: ../src/freedreno/vulkan/tu_knl.cc:387: failed to open device /dev/dri
         opened.entering("시험용 하네스"); // 안 죽어야 한다
     }
 
+    fn bundle_env_of(command: &std::process::Command) -> Option<std::path::PathBuf> {
+        bundle_env_entry_of(command)
+            .flatten()
+            .map(std::path::PathBuf::from)
+    }
+
+    /// 명령에 실린 번들 변수 항목. 항목이 없으면 None, 삭제면 Some(None), 값이면 Some(Some(값))이다.
+    fn bundle_env_entry_of(command: &std::process::Command) -> Option<Option<std::ffi::OsString>> {
+        command
+            .get_envs()
+            .find(|(key, _)| *key == std::ffi::OsStr::new(BUNDLE_DIR_ENV))
+            .map(|(_, value)| value.map(std::ffi::OsStr::to_os_string))
+    }
+
+    /// 번들을 쓰는 스위트도 고를 번들이 없으면 자식 명령에 격리 루트 안의 빈 폴더가 실린다.
+    /// 변수를 비워 두면 자식이 시스템 설치본의 번들을 쓴다.
+    #[test]
+    fn an_opted_in_suite_without_a_dev_bundle_is_kept_off_a_system_bundle() {
+        let probe = tasty_doc_guards::temp_scratch::Scratch::new("bundle-env-none");
+        let exe_dir = probe.path().join_local("bin");
+        let root = probe.path().join_local("home");
+        std::fs::create_dir_all(&exe_dir).expect("실행 파일 폴더");
+        for opted_in in [true, false] {
+            let mut command = std::process::Command::new("tasty-bundle-env-probe");
+            set_child_bundle_env(&mut command, opted_in, Some(&exe_dir), None, &root)
+                .expect("빈 번들 폴더 준비");
+            let dir = bundle_env_of(&command)
+                .expect("자식 명령에 번들 변수가 없다 — 자식이 시스템 설치본의 번들을 찾는다");
+            assert_eq!(
+                dir,
+                root.join_local(EMPTY_BUNDLE_DIR),
+                "opted_in={opted_in}"
+            );
+            assert!(
+                std::fs::read_dir(&dir).expect("빈 폴더").next().is_none(),
+                "빈 번들 폴더에 내용이 있다"
+            );
+        }
+    }
+
+    #[test]
+    fn an_opted_in_suite_with_a_dev_bundle_gets_that_bundle() {
+        let probe = tasty_doc_guards::temp_scratch::Scratch::new("bundle-env-staged");
+        let exe_dir = probe.path().join_local("bin");
+        let staged = exe_dir.join_local("builtin-plugins");
+        let root = probe.path().join_local("home");
+        std::fs::create_dir_all(&staged).expect("개발 번들");
+
+        let mut command = std::process::Command::new("tasty-bundle-env-probe");
+        set_child_bundle_env(&mut command, true, Some(&exe_dir), None, &root).expect("번들 선택");
+        assert_eq!(
+            bundle_env_of(&command),
+            Some(staged),
+            "준비된 개발 번들을 가렸다"
+        );
+
+        let inherited = probe.path().join_local("inherited");
+        std::fs::create_dir_all(&inherited).expect("상속 번들");
+        let mut command = std::process::Command::new("tasty-bundle-env-probe");
+        set_child_bundle_env(
+            &mut command,
+            true,
+            Some(&exe_dir),
+            Some(inherited.clone().into_os_string()),
+            &root,
+        )
+        .expect("번들 선택");
+        assert_eq!(bundle_env_of(&command), Some(inherited));
+
+        let mut command = std::process::Command::new("tasty-bundle-env-probe");
+        set_child_bundle_env(&mut command, false, Some(&exe_dir), None, &root)
+            .expect("빈 번들 폴더 준비");
+        assert_eq!(
+            bundle_env_of(&command),
+            Some(root.join_local(EMPTY_BUNDLE_DIR)),
+            "번들을 쓰지 않는 스위트에 번들을 실었다"
+        );
+    }
+
+    /// Linux에서 실행 파일 경로가 심볼릭 링크면 제품처럼 실제 파일 옆에서 번들을 찾는다.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_symlinked_binary_is_looked_up_beside_the_real_file() {
+        let probe = tasty_doc_guards::temp_scratch::Scratch::new("bundle-env-symlink");
+        let real_dir = tasty_utils::path_resolve::canonical(probe.path())
+            .expect("임시 폴더")
+            .join_local("real");
+        let staged = real_dir.join_local("builtin-plugins");
+        let link_dir = probe.path().join_local("link");
+        std::fs::create_dir_all(&staged).expect("개발 번들");
+        std::fs::create_dir_all(&link_dir).expect("링크 폴더");
+        std::fs::write(real_dir.join_local("tasty"), b"bin").expect("실행 파일");
+        let link = link_dir.join_local("tasty");
+        std::os::unix::fs::symlink(real_dir.join_local("tasty"), &link).expect("링크");
+
+        let exe_dir = child_exe_dir(&link);
+        assert_eq!(exe_dir.as_deref(), Some(real_dir.as_path()));
+        let mut command = std::process::Command::new("tasty-bundle-env-probe");
+        set_child_bundle_env(
+            &mut command,
+            true,
+            exe_dir.as_deref(),
+            None,
+            &probe.path().join_local("home"),
+        )
+        .expect("번들 선택");
+        assert_eq!(
+            bundle_env_of(&command),
+            Some(staged),
+            "실제 실행 파일 옆의 개발 번들을 가렸다"
+        );
+    }
+
+    /// 빈 폴더를 준비하지 못하면 변수를 싣지 않고 경로와 원인을 돌려준다.
+    #[test]
+    fn a_failed_empty_bundle_dir_reports_the_path_and_sets_nothing() {
+        let probe = tasty_doc_guards::temp_scratch::Scratch::new("bundle-env-fail");
+        let blocked = probe.path().join_local("not-a-dir");
+        std::fs::write(&blocked, b"x").expect("일반 파일");
+        let mut command = std::process::Command::new("tasty-bundle-env-probe");
+        let why = set_child_bundle_env(&mut command, true, None, None, &blocked)
+            .expect_err("일반 파일 아래에 폴더를 만들 수 없다");
+        assert!(
+            why.contains(&blocked.join_local(EMPTY_BUNDLE_DIR).display().to_string()),
+            "{why}"
+        );
+        assert_eq!(bundle_env_of(&command), None);
+
+        let root = probe.path().join_local("home");
+        std::fs::create_dir_all(root.join_local(EMPTY_BUNDLE_DIR).join_local("left-over"))
+            .expect("남은 내용");
+        let mut command = std::process::Command::new("tasty-bundle-env-probe");
+        let why = set_child_bundle_env(&mut command, false, None, None, &root)
+            .expect_err("내용이 있는 폴더를 빈 번들로 쓰지 않는다");
+        assert!(why.contains("left-over"), "{why}");
+        assert_eq!(bundle_env_of(&command), None);
+    }
+
+    /// 실제 명령 구성 경로: 번들을 쓰는 스위트의 실행 파일 옆에 번들이 없으면 미리 채우기 뒤에도
+    /// 자식 명령에 격리 홈 안의 빈 폴더가 실린다.
+    #[test]
+    fn the_spawn_path_pins_an_opted_in_child_without_a_bundle_to_the_empty_dir() {
+        let probe = tasty_doc_guards::temp_scratch::Scratch::new("bundle-env-spawn-path");
+        let bin_dir = probe.path().join_local("bin");
+        let home = probe.path().join_local("home");
+        std::fs::create_dir_all(&bin_dir).expect("실행 파일 폴더");
+        let bin = bin_dir.join_local("tasty");
+        std::fs::write(&bin, b"bin").expect("실행 파일");
+
+        let mut command = std::process::Command::new(&bin);
+        // 이 프로세스가 물려받은 값과 무관하게 본다.
+        command.env_remove(BUNDLE_DIR_ENV);
+        let mut prefilled = None;
+        apply_bundle_policy(&mut command, &home, true, &bin, |dir| {
+            prefilled = Some(dir.to_path_buf());
+        });
+        assert_eq!(prefilled.as_deref(), Some(home.as_path()));
+        assert_eq!(
+            bundle_env_of(&command),
+            Some(home.join_local(EMPTY_BUNDLE_DIR)),
+            "번들 없는 옵트인 자식의 번들 탐색을 열어 두었다 — 시스템 설치본의 번들을 쓰게 된다"
+        );
+    }
+
+    /// 호출처가 부르는 진입점을 지나 최종 명령의 환경을 본다.
+    /// 번들을 쓰는 테스트 바이너리에서 실행 파일 옆에 번들이 있으면 그 폴더가, 그 밖에는 격리 홈 안의 빈 폴더가 실린다.
+    /// 실행 파일 옆 번들의 경로가 UTF-8이 아니면 값 대신 변수 삭제가 실린다. 제품이 같은 폴더를 스스로 찾는다.
+    /// 어느 테스트 바이너리에서 돌든 명령에 이 변수의 항목이 없으면 안 된다.
+    #[test]
+    fn the_entry_point_leaves_the_bundle_dir_on_the_final_command() {
+        // 없는 실행 파일 경로를 일부러 준 재실행(부팅 차단 시나리오)에서는 진입점이 실행 파일 확인에서 멈춘다.
+        // 그 진단이 나온 횟수를 세는 시험이 있으므로 여기서 한 번 더 내지 않는다.
+        if std::env::var_os(INSTANCE_BIN_ENV)
+            .is_some_and(|v| !v.is_empty() && !std::path::Path::new(&v).is_file())
+        {
+            return;
+        }
+        let probe = tasty_doc_guards::temp_scratch::Scratch::new("bundle-env-entry");
+        let home = probe.path().join_local("home");
+        let bin = instance_bin();
+        let mut command = std::process::Command::new(&bin);
+        // 이 프로세스가 물려받은 값과 무관하게 본다.
+        command.env_remove(BUNDLE_DIR_ENV);
+
+        apply_bundle_opt_in(&mut command, &home);
+
+        let beside_the_binary = if suite_calls_bundled_plugins() {
+            child_exe_dir(std::path::Path::new(&bin))
+                .as_deref()
+                .and_then(|dir| pick_bundle_root(dir, None))
+        } else {
+            None
+        };
+        // 바깥 Option은 명령에 항목이 있는지, 안쪽 Option은 값(Some)인지 삭제(None)인지다.
+        let expected = match beside_the_binary {
+            Some(bundle) if bundle.to_str().is_none() => None,
+            Some(bundle) => Some(bundle.into_os_string()),
+            None => Some(home.join_local(EMPTY_BUNDLE_DIR).into_os_string()),
+        };
+        assert_eq!(
+            bundle_env_entry_of(&command),
+            Some(expected),
+            "진입점을 지난 명령에 하네스가 정한 번들 폴더가 없다 — 자식의 번들 탐색이 열려 시스템 설치본의 번들을 쓸 수 있다"
+        );
+    }
+
+    /// 실행 파일 옆에서 고른 번들의 경로가 UTF-8이 아니면 값을 싣지 않고 변수 삭제를 싣는다.
+    #[cfg(unix)]
+    #[test]
+    fn a_bundle_path_the_product_cannot_read_is_left_to_the_product_s_own_lookup() {
+        use std::os::unix::ffi::OsStringExt;
+        let probe = tasty_doc_guards::temp_scratch::Scratch::new("bundle-env-picked-not-utf8");
+        let exe_dir = probe
+            .path()
+            .join_local(std::ffi::OsString::from_vec(vec![b'b', 0xff, 0xfe]));
+        // 두 단계로 만든다. 건너뜀은 UTF-8이 아닌 성분 하나를 만드는 호출의 실패에만 해당한다.
+        if let Err(e) = std::fs::create_dir(&exe_dir) {
+            // UTF-8이 아닌 이름을 받지 않는 파일시스템(EILSEQ, EINVAL)에서는 이 분기를 만들 수 없어 건너뛴다.
+            // 권한·공간·I/O 같은 그 밖의 오류는 건너뛰지 않고 실패시킨다.
+            let name_refused = matches!(e.raw_os_error(), Some(libc::EILSEQ | libc::EINVAL));
+            assert!(
+                name_refused,
+                "UTF-8이 아닌 이름의 폴더 {} 를 만들지 못했다: {e}",
+                exe_dir.display()
+            );
+            init_test_tracing();
+            tracing::warn!(
+                "SKIP 삭제 분기 시험: 파일시스템이 UTF-8이 아닌 이름을 받지 않는다({e}) — {}",
+                exe_dir.display()
+            );
+            return;
+        }
+        let bundle = exe_dir.join_local("builtin-plugins");
+        if let Err(e) = std::fs::create_dir(&bundle) {
+            panic!("번들 폴더 {} 를 만들지 못했다: {e}", bundle.display());
+        }
+        let mut command = std::process::Command::new("tasty-bundle-env-probe");
+        set_child_bundle_env(
+            &mut command,
+            true,
+            Some(&exe_dir),
+            None,
+            &probe.path().join_local("home"),
+        )
+        .expect("번들 선택");
+        assert_eq!(
+            bundle_env_entry_of(&command),
+            Some(None),
+            "읽지 못할 값을 실었거나 변수 삭제를 싣지 않았다"
+        );
+    }
+
+    /// 제품은 번들 변수를 UTF-8 문자열로만 읽는다. 읽지 못할 빈 폴더 경로는 싣지 않고 알린다.
+    #[cfg(unix)]
+    #[test]
+    fn an_empty_bundle_path_the_product_cannot_read_is_refused() {
+        use std::os::unix::ffi::OsStringExt;
+        let probe = tasty_doc_guards::temp_scratch::Scratch::new("bundle-env-not-utf8");
+        let root = probe
+            .path()
+            .join_local(std::ffi::OsString::from_vec(vec![b'h', 0xff, 0xfe]));
+        let mut command = std::process::Command::new("tasty-bundle-env-probe");
+        let why = set_child_bundle_env(&mut command, false, None, None, &root)
+            .expect_err("제품이 읽지 못하는 경로를 빈 번들로 실었다");
+        assert!(why.contains("UTF-8"), "{why}");
+        assert!(why.contains(EMPTY_BUNDLE_DIR), "{why}");
+        assert_eq!(bundle_env_of(&command), None);
+    }
+
+    /// 명령에 이미 정하거나 지운 번들 변수가 이 프로세스의 값보다 먼저다. UTF-8이 아닌 값은 없는 것으로 본다.
+    #[test]
+    fn the_command_s_own_bundle_variable_wins_over_the_inherited_one() {
+        let mut command = std::process::Command::new("tasty-bundle-env-probe");
+        command.env(BUNDLE_DIR_ENV, "/somewhere/set");
+        assert_eq!(
+            child_inherited_bundle_dir(&command),
+            Some(std::ffi::OsString::from("/somewhere/set"))
+        );
+        command.env_remove(BUNDLE_DIR_ENV);
+        assert_eq!(child_inherited_bundle_dir(&command), None);
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStringExt;
+            let not_utf8 = std::ffi::OsString::from_vec(vec![b'/', 0xff, 0xfe]);
+            assert_eq!(utf8_only(Some(not_utf8)), None);
+        }
+    }
+
     #[test]
     fn a_daemon_without_a_window_is_asked_for_no_display() {
         assert_eq!(
@@ -1402,11 +1690,11 @@ fn expected_bundle_dir(
 
 /// 번들 누락 진단은 해당 시험이 실패했을 때 붙여 플러그인을 쓰지 않는 시험까지 막지 않는다.
 pub fn bundle_staging_note() -> String {
-    std::path::PathBuf::from(instance_bin())
-        .parent()
+    child_exe_dir(std::path::Path::new(&instance_bin()))
+        .as_deref()
         .and_then(|dir| {
             staged_bundle_note(
-                &expected_bundle_dir(dir, std::env::var_os("TASTY_BUILTIN_PLUGINS_DIR")),
+                &expected_bundle_dir(dir, inherited_bundle_dir()),
                 suite_calls_bundled_plugins(),
             )
         })
@@ -1461,21 +1749,136 @@ fn write_fake_browser(home: &std::path::Path) -> std::io::Result<std::path::Path
     Ok(script)
 }
 
-/// 번들이 필요 없는 스위트에는 빈 루트를 지정한다. 필요한 스위트는 스냅숏을 hardlink로 미리 채운다.
+/// 자식의 번들 탐색을 하네스가 정한 폴더 하나로 고정한다. 번들을 쓰는 스위트는 스냅숏을 hardlink로 미리 채운다.
+/// `tasty_home`은 이 실행의 격리된 데이터 홈이다. 빈 번들 폴더를 그 안에 만든다.
+/// 빈 폴더를 준비하지 못하면 자식을 띄우지 않고 시험을 멈춘다.
 /// 제품의 설치·업그레이드 판정은 그대로 적용된다.
+/// 명령에 번들 변수를 싣으므로 상속 변수를 지우는 호출처는 지운 뒤에 부른다.
 pub fn apply_bundle_opt_in(command: &mut std::process::Command, tasty_home: &std::path::Path) {
     // 실패 이유를 출력할 수 있도록 번들 준비 전에 subscriber를 설치한다.
     init_test_tracing();
-    if suite_calls_bundled_plugins() {
-        prefill_bundle_links(tasty_home);
-        return;
+    apply_bundle_policy(
+        command,
+        tasty_home,
+        suite_calls_bundled_plugins(),
+        std::path::Path::new(&instance_bin()),
+        prefill_bundle_links,
+    );
+}
+
+/// `apply_bundle_opt_in`의 본체. 스위트 종류·실행 파일·미리 채우기를 인자로 받아 시험이 같은 경로를 지나게 한다.
+fn apply_bundle_policy(
+    command: &mut std::process::Command,
+    tasty_home: &std::path::Path,
+    opted_in: bool,
+    bin: &std::path::Path,
+    prefill: impl FnOnce(&std::path::Path),
+) {
+    if opted_in {
+        prefill(tasty_home);
     }
-    // 이유: 내용이 없는 공용 디렉터리로 사용한다. 이 하네스는 파일을 쓰거나 지우지 않는다.
-    // 디렉터리 생성이 실패하면 환경변수를 설정하지 않아 제품의 원래 번들 탐색을 따른다.
-    let empty = std::env::temp_dir().join_local("tasty-test-empty-plugin-bundle");
-    if std::fs::create_dir_all(&empty).is_ok() && empty.is_dir() {
-        command.env("TASTY_BUILTIN_PLUGINS_DIR", &empty);
+    let exe_dir = child_exe_dir(bin);
+    let inherited = child_inherited_bundle_dir(command);
+    if let Err(why) =
+        set_child_bundle_env(command, opted_in, exe_dir.as_deref(), inherited, tasty_home)
+    {
+        panic!("자식의 번들 폴더를 정하지 못해 자식을 띄우지 않는다: {why}");
     }
+}
+
+/// 자식이 읽는 번들 환경변수 이름. 제품의 `bundle_root`가 가장 먼저 보는 값이다.
+const BUNDLE_DIR_ENV: &str = "TASTY_BUILTIN_PLUGINS_DIR";
+
+/// 격리 루트 안의 빈 번들 폴더 이름.
+const EMPTY_BUNDLE_DIR: &str = "test-empty-plugin-bundle";
+
+/// 자식 명령에 번들 환경변수를 싣는다.
+/// 번들을 쓰는 스위트에 고를 번들이 있으면 그 폴더를, 그 밖에는 `isolation_root` 안의 빈 폴더를 싣는다.
+/// 실행 파일 옆 번들이 없는데 변수를 비워 두면 제품은 시스템 설치 경로(Linux의 `/usr/lib/tasty/plugins` 등)의
+/// 번들로 넘어가고, 시험 결과가 머신에 설치된 Tasty에 따라 달라진다.
+/// 제품은 이 변수를 UTF-8 문자열로만 읽는다. 경로가 UTF-8이 아닐 때의 처리는 두 경우가 다르다.
+/// - 고른 번들 폴더: 변수를 싣지 않고 명령에서 지운다. 이 폴더는 실행 파일 옆에서 고른 것이라
+///   (상속값은 UTF-8만 받는다) 제품이 같은 폴더를 스스로 찾고, 시스템 설치 경로로 넘어가지 않는다.
+/// - 빈 폴더: 제품이 값을 버리면 빈 폴더로 격리를 보장할 수 없으므로 변수를 싣지 않고 경로와 원인을 돌려준다.
+///   호출처는 자식을 띄우지 않는다.
+///
+/// 빈 폴더를 만들지 못했거나 그 자리에 내용이 있을 때도 변수를 싣지 않고 경로와 원인을 돌려준다.
+fn set_child_bundle_env(
+    command: &mut std::process::Command,
+    opted_in: bool,
+    exe_dir: Option<&std::path::Path>,
+    inherited: Option<std::ffi::OsString>,
+    isolation_root: &std::path::Path,
+) -> Result<(), String> {
+    let picked = if opted_in {
+        exe_dir.and_then(|dir| pick_bundle_root(dir, inherited))
+    } else {
+        None
+    };
+    if let Some(bundle) = picked {
+        if bundle.to_str().is_some() {
+            command.env(BUNDLE_DIR_ENV, bundle);
+        } else {
+            // 제품은 UTF-8이 아닌 값을 읽지 않는다. 이 번들은 실행 파일 옆에서 고른 것이므로
+            // 변수를 지워 제품이 같은 폴더를 스스로 찾게 한다.
+            command.env_remove(BUNDLE_DIR_ENV);
+        }
+        return Ok(());
+    }
+    let empty = isolation_root.join_local(EMPTY_BUNDLE_DIR);
+    if empty.to_str().is_none() {
+        return Err(format!(
+            "빈 번들 폴더 경로 {} 가 UTF-8이 아니다. 제품은 이 변수를 UTF-8 문자열로만 읽어 값을 버리고 다른 번들을 찾는다",
+            empty.display()
+        ));
+    }
+    std::fs::create_dir_all(&empty)
+        .map_err(|e| format!("빈 번들 폴더 {} 를 만들지 못했다: {e}", empty.display()))?;
+    let mut entries = std::fs::read_dir(&empty)
+        .map_err(|e| format!("빈 번들 폴더 {} 를 읽지 못했다: {e}", empty.display()))?;
+    if let Some(entry) = entries.next() {
+        let found = entry
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .unwrap_or_else(|e| format!("(읽기 실패: {e})"));
+        return Err(format!(
+            "빈 번들 폴더 {} 에 내용이 있다: {found}",
+            empty.display()
+        ));
+    }
+    command.env(BUNDLE_DIR_ENV, &empty);
+    Ok(())
+}
+
+/// 자식이 실행 파일 옆 번들을 찾는 폴더. 제품은 `current_exe`의 폴더에서 찾는다.
+/// Linux의 `current_exe`는 심볼릭 링크를 푼 실제 파일을 주므로 Linux에서만 링크를 푼다(풀지 못하면 받은 경로).
+/// 다른 OS는 받은 경로의 폴더를 그대로 쓴다.
+fn child_exe_dir(bin: &std::path::Path) -> Option<std::path::PathBuf> {
+    #[cfg(target_os = "linux")]
+    let resolved = tasty_utils::path_resolve::canonical(bin).unwrap_or_else(|_| bin.to_path_buf());
+    #[cfg(not(target_os = "linux"))]
+    let resolved = bin.to_path_buf();
+    resolved.parent().map(std::path::Path::to_path_buf)
+}
+
+/// 자식이 물려받을 번들 환경변수 값. 명령에 이미 정하거나 지운 값이 있으면 그것을 따른다.
+fn child_inherited_bundle_dir(command: &std::process::Command) -> Option<std::ffi::OsString> {
+    let explicit = command
+        .get_envs()
+        .find(|(key, _)| *key == std::ffi::OsStr::new(BUNDLE_DIR_ENV))
+        .map(|(_, value)| value.map(std::ffi::OsStr::to_os_string));
+    match explicit {
+        Some(value) => utf8_only(value),
+        None => inherited_bundle_dir(),
+    }
+}
+
+/// 이 프로세스가 물려받은 번들 환경변수 값. 제품과 같이 UTF-8이 아닌 값은 없는 것으로 본다.
+fn inherited_bundle_dir() -> Option<std::ffi::OsString> {
+    std::env::var(BUNDLE_DIR_ENV).ok().map(Into::into)
+}
+
+fn utf8_only(value: Option<std::ffi::OsString>) -> Option<std::ffi::OsString> {
+    value.filter(|v| v.to_str().is_some())
 }
 
 /// 자식 바이너리 옆에 두어 빌드 결과와 같은 범위에서 정리할 수 있게 한다.
@@ -1516,9 +1919,9 @@ fn build_bundle_link_snapshot() -> Result<std::path::PathBuf, String> {
         ));
     }
     let bin = std::path::PathBuf::from(instance_bin());
-    let bin_dir = bin
-        .parent()
+    let bin_dir = child_exe_dir(&bin)
         .ok_or_else(|| format!("바이너리 경로에 부모가 없다: {}", bin.display()))?;
+    let bin_dir = bin_dir.as_path();
     let source = child_bundle_root(bin_dir)?;
     let cache_root = bin_dir.join_local(BUNDLE_LINK_CACHE_DIR);
     std::fs::create_dir_all(&cache_root)
@@ -1538,7 +1941,7 @@ fn build_bundle_link_snapshot() -> Result<std::path::PathBuf, String> {
 }
 
 fn child_bundle_root(bin_dir: &std::path::Path) -> Result<std::path::PathBuf, String> {
-    pick_bundle_root(bin_dir, std::env::var_os("TASTY_BUILTIN_PLUGINS_DIR"))
+    pick_bundle_root(bin_dir, inherited_bundle_dir())
         .ok_or_else(|| format!("{} 옆에 번들이 없다", bin_dir.display()))
 }
 

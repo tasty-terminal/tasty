@@ -12,12 +12,13 @@ use std::{
 
 fn cli(home: &Path, args: &[&str]) -> Output {
     let mut cmd = Command::new(spawn_diag::instance_bin());
-    spawn_diag::apply_bundle_opt_in(&mut cmd, home);
     for (key, _) in std::env::vars_os() {
         if key.to_string_lossy().starts_with("TASTY_") {
             cmd.env_remove(key);
         }
     }
+    // 상속 변수를 지운 뒤 적용해야 빈 번들 경로가 남는다.
+    spawn_diag::apply_bundle_opt_in(&mut cmd, home);
     cmd.env("TASTY_HOME", home)
         .env("NO_COLOR", "1")
         .args(args)
@@ -142,12 +143,13 @@ fn a_reply_bound_without_a_command_is_refused_instead_of_dropped() {
     std::fs::create_dir_all(&home).unwrap();
     std::fs::write(home.join_local("config.toml"), "[general]\nlanguage='en'\n").unwrap();
     let mut cmd = Command::new(spawn_diag::instance_bin());
-    spawn_diag::apply_bundle_opt_in(&mut cmd, &home);
     for (key, _) in std::env::vars_os() {
         if key.to_string_lossy().starts_with("TASTY_") {
             cmd.env_remove(key);
         }
     }
+    // 상속 변수를 지운 뒤 적용해야 빈 번들 경로가 남는다.
+    spawn_diag::apply_bundle_opt_in(&mut cmd, &home);
     let output = cmd
         .env("TASTY_HOME", &home)
         .env("TASTY_SURFACE_ID", "1")
