@@ -2,7 +2,7 @@
 
 - **Status**: Implemented
 - **주체**: AI Agent (여럿이 한 인스턴스 공유)
-- **설계**: 에이전트 작업 조율과 workflow 화면
+- **설계**: 에이전트 작업 조율과 workflow 화면 · [workflow 모델과 원칙](../../design/systems/workflow.md)
 - **코드**: `agent.*` 핸들러(`src/adapters/ipc/handler/agent.rs`), 영속 `tasty-memory`
 - **화면**: 둘 다 호스트의 작업 조회 데이터를 사용한다 — [workflow 그래프 surface](../../surfaces/workflow-graph/index.md)(`tasty new tab --type workflow_graph`)는 탭 하나를 점유하는 상주 관찰용, [workflow 목록 popup](screens/workflow-list-popup.md)(도구 메뉴 · `KeybindingSettings.toggle_workflow_list`)은 목록에서 하나를 골라 잠깐 확인하고 닫는 용도의 workspace 스코프 창이다. IPC/CLI 관측 수단(`agent.task_list`/`task_graph`/`task_get`/`workflow_list`/`workflow_get`)은 그대로 유효하다.
 - **메서드 목록**: [reference/api](../../reference/api.md#에이전트-협업-agent)
