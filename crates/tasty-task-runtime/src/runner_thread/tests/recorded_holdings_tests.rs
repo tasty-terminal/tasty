@@ -1,34 +1,36 @@
-//! metadata 가 holder 를 따로 정한 점유와 candidates 풀에서 얻은 lease 를 재시작 뒤에 되찾는다. 회차는 실제
-//! dispatch 로 시작하고, 러너 없이 끝나거나 새 러너가 이어받는다.
+//! 실제 dispatch 로 받은 풀 요소는 풀 관리자가 task id 로 기억하고 파일에 쓴다. 호스트가 다시 시작하면 새
+//! 관리자가 그 파일에서 배정을 되살리므로 회차를 이어받은 러너가 따로 다시 쥘 것이 없다. 회차는 러너 없이
+//! 끝나거나 새 러너가 이어받는다.
 
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use serde_json::{Value, json};
+use serde_json::Value;
 use tasty_agent::runner::{DispatchHandle, DispatchOutcome, RunnerLoop, TaskExecutor as _};
 use tasty_agent::task::TaskCreateOpts;
-use tasty_agent::{LeaseMode, LeaseStore, SemaphoreStore, Task, TaskCommand, TaskState, TaskStore};
+use tasty_agent::{Task, TaskCommand, TaskState, TaskStore};
 use tasty_memory::testing::faults::{Faults, FaultyStore};
 use tasty_memory::{HOST_OWNER, MemoryStore, MemoryValue, PutOpts, Scope};
 
 use super::lifetime::restored_runner;
 use super::{RunnerRegistry, now_ms, purge_and_reload_on_restart};
+use crate::pool::fixture::{define_slots, holders, outsider_takes, wants};
 use crate::process_gone_tests_support::Leftovers;
-use crate::runner_host::{
-    HANDLE_KEY_PREFIX, HoldingClock, HostExecutor, RunnerContext, handle_key, read_handle,
-};
+use crate::runner_host::{HANDLE_KEY_PREFIX, HostExecutor, RunnerContext, handle_key, read_handle};
 
-fn ctx() -> RunnerContext {
+fn ctx() -> (tempfile::TempDir, RunnerContext) {
     ctx_on(MemoryStore::open_in_memory().unwrap())
 }
 
 /// 고장을 넣을 수 있는 저장소 위의 문맥.
-fn faulty(faults: &Arc<Faults>) -> RunnerContext {
+fn faulty(faults: &Arc<Faults>) -> (tempfile::TempDir, RunnerContext) {
     ctx_on(FaultyStore::new(faults.clone()))
 }
 
-fn ctx_on(store: impl tasty_memory::MemoryStorage + 'static) -> RunnerContext {
+fn ctx_on(store: impl tasty_memory::MemoryStorage + 'static) -> (tempfile::TempDir, RunnerContext) {
+    let dir = tempfile::tempdir().unwrap();
     let ctx = RunnerContext {
         scope_stopping: Default::default(),
         memory: tasty_memory::writer::MemoryAccess::inline(Arc::new(Mutex::new(store))),
@@ -40,10 +42,26 @@ fn ctx_on(store: impl tasty_memory::MemoryStorage + 'static) -> RunnerContext {
         completion: Arc::new(crate::completion::fixture::Resolver::default()),
         report_limits: Default::default(),
         budget: Default::default(),
+        pools: Default::default(),
         host_dispatch_timeout: crate::runner_host::HOST_DISPATCH_TIMEOUT,
     };
-    ctx.with_store(|mem| SemaphoreStore::new(mem, HOST_OWNER).create(1, "gpu", 1, 1))
-        .unwrap();
+    define_pools(&ctx, dir.path());
+    (dir, ctx)
+}
+
+/// 요소 하나짜리 `gpu` 와 요소 둘짜리 `db`.
+fn define_pools(ctx: &RunnerContext, dir: &Path) {
+    define_slots(&ctx.pools, dir, "gpu", 1);
+    define_slots(&ctx.pools, dir, "db", 2);
+}
+
+/// 호스트가 다시 시작한 뒤의 문맥. 저장소는 그대로이고, 새 풀 관리자가 같은 폴더의 배정 표를 읽는다.
+fn restarted(ctx: &RunnerContext, dir: &Path) -> RunnerContext {
+    let ctx = RunnerContext {
+        pools: Default::default(),
+        ..ctx.clone()
+    };
+    define_pools(&ctx, dir);
     ctx
 }
 
@@ -61,26 +79,16 @@ impl Host {
         }
     }
 
-    /// 점유를 얻는 시각을 시험이 정한다.
-    fn on_clock(ctx: &RunnerContext, start_ms: u64) -> (Self, Arc<AtomicU64>) {
-        let (clock, at) = HoldingClock::manual(start_ms);
-        let host = Self {
-            exec: HostExecutor::new(ctx.clone()).with_holding_clock(clock),
-            left: Leftovers::default(),
-        };
-        (host, at)
-    }
-
-    /// 오래 도는 Run 하나를 실제 경로로 시작한다.
-    fn start(&mut self, ctx: &RunnerContext, metadata: Value) -> Run {
+    /// 오래 도는 Run 하나를 실제 경로로 시작한다. `pools` 의 풀마다 요소 하나를 그 풀 이름의 입력으로
+    /// 받는다.
+    fn start(&mut self, ctx: &RunnerContext, pools: &[&str]) -> Run {
         let seq = ctx.agent_seq.clone();
         let task = ctx.with_store(|mem| {
             let mut store = TaskStore::new(mem, HOST_OWNER, seq.as_ref());
             let command = TaskCommand::Run {
                 command: vec!["sleep".into(), "60".into()],
                 workspace_id: 1,
-                // 비우면 lease 로 얻은 자원을 작업 폴더로 쓴다.
-                cwd: Some("/".into()),
+                cwd: None,
             };
             let opts = TaskCreateOpts {
                 created_by_surface: None,
@@ -89,10 +97,16 @@ impl Host {
                 command,
                 depends_on: vec![],
                 on_failure: tasty_agent::OnFailure::Abort,
-                metadata,
+                metadata: Value::Null,
                 now_ms: 1,
             };
-            store.create(opts).unwrap()
+            let mut contract = None;
+            for pool in pools {
+                wants(&mut contract, pool, pool);
+            }
+            store
+                .create_typed(opts, contract.expect("a contract"))
+                .unwrap()
         });
         let pid = match self.exec.dispatch(&task) {
             DispatchOutcome::Started(DispatchHandle::ShellProcess { pid }) => pid,
@@ -132,18 +146,24 @@ fn running(ctx: &RunnerContext, id: &str) -> bool {
     task.unwrap().unwrap().state == TaskState::Running
 }
 
-/// gpu 의 holder 들과, 자원 a·b 의 lease holder.
-fn held(ctx: &RunnerContext) -> (Vec<String>, [Option<String>; 2]) {
-    ctx.with_store(|mem| {
-        let gpu = SemaphoreStore::new(&mut *mem, HOST_OWNER).get(1, "gpu");
-        let holders = gpu.unwrap().unwrap().holders;
-        let leases = LeaseStore::new(&mut *mem, HOST_OWNER);
-        let lease = |name| leases.get(1, name).unwrap().map(|l| l.holder);
-        (
-            holders.into_iter().map(|h| h.id).collect(),
-            [lease("a"), lease("b")],
-        )
-    })
+/// `gpu` 와 `db` 의 요소를 쥔 주인들.
+fn held(ctx: &RunnerContext) -> (Vec<String>, Vec<String>) {
+    (holders(&ctx.pools, "gpu"), holders(&ctx.pools, "db"))
+}
+
+/// 그 task 에 이어진 (풀, 요소 id).
+fn elements_of(ctx: &RunnerContext, id: &str) -> Vec<(String, String)> {
+    let held = ctx.pools.held_by_tasks(Some((1, id)));
+    let mut held: Vec<(String, String)> =
+        held.into_iter().map(|h| (h.pool, h.element.id)).collect();
+    held.sort();
+    held
+}
+
+fn pairs(of: &[(&str, &str)]) -> Vec<(String, String)> {
+    of.iter()
+        .map(|(pool, id)| (pool.to_string(), id.to_string()))
+        .collect()
 }
 
 fn holds(mut what: impl FnMut() -> bool) -> bool {
@@ -151,7 +171,7 @@ fn holds(mut what: impl FnMut() -> bool) -> bool {
     tasty_utils::test_wait::holds_by_every(deadline, Duration::from_millis(5), |_| what())
 }
 
-/// 새 러너를 세워 회차와 점유를 이어받게 한다.
+/// 새 러너를 세워 회차를 이어받게 한다.
 fn taken_over(ctx: &RunnerContext, run: &Run) -> RunnerLoop<HostExecutor> {
     let (runner, unread) = restored_runner(ctx, 1, Arc::new(AtomicBool::new(false)));
     assert!(!unread.is_left());
@@ -185,70 +205,107 @@ fn tick(ctx: &RunnerContext, runner: &mut RunnerLoop<HostExecutor>) {
     );
 }
 
-fn named_and_pooled() -> Value {
-    json!({"semaphore": {"name": "gpu", "holder": "team"}, "lease": {"candidates": ["a", "b"]}})
+const GPU_AND_DB: &[&str] = &["gpu", "db"];
+
+fn other() -> Vec<String> {
+    vec!["other".to_string()]
 }
 
-/// 먼저 a 를 다른 쪽이 쥐게 해, 풀에서 둘째 후보를 얻게 한다.
-fn lease_a_elsewhere(ctx: &RunnerContext) {
-    let acquired = ctx.with_store(|mem| {
-        LeaseStore::new(mem, HOST_OWNER).acquire(1, "a", "other", None, LeaseMode::Fail, 1)
+/// handle 의 종류를 `kind` 로 바꾼다.
+fn turn_handle_into(ctx: &RunnerContext, id: &str, kind: &DispatchHandle) {
+    let (id, kind) = (id.to_string(), serde_json::to_value(kind).unwrap());
+    ctx.with_store(move |mem| {
+        let mut stored = read_handle(&*mem, 1, &id).unwrap().unwrap();
+        let fields = stored.as_object_mut().unwrap();
+        fields.extend(kind.as_object().unwrap().clone());
+        let (scope, stored) = (Scope::Workspace(1), MemoryValue::Json(stored));
+        mem.put(
+            HOST_OWNER,
+            &scope,
+            &handle_key(&id),
+            &stored,
+            &PutOpts::default(),
+        )
+        .unwrap();
     });
-    assert!(acquired.unwrap().acquired);
 }
 
-fn team() -> Vec<String> {
-    vec!["team".to_string()]
-}
-
-/// 러너가 꺼진 동안 취소한 회차의 점유는 다음 시작이 돌려준다. 다른 쪽의 lease 는 그대로다.
+/// 시작한 회차에는 실제로 받은 요소가 이어진다. 그 기록은 풀 관리자에 있고 handle 에는 적지 않는다.
 #[test]
-fn holdings_of_a_run_cancelled_without_a_runner_are_returned_at_the_next_start() {
-    let ctx = ctx();
-    lease_a_elsewhere(&ctx);
+fn a_started_run_is_connected_to_the_elements_it_took() {
+    let (_dir, ctx) = ctx();
+    // db 의 첫 요소는 터미널이 쥐고 있어 둘째를 받는다.
+    assert_eq!(outsider_takes(&ctx.pools, "db", 7).unwrap().id, "e1");
     let mut host = Host::new(&ctx);
-    let run = host.start(&ctx, named_and_pooled());
-    let other = Some("other".to_string());
+    let run = host.start(&ctx, GPU_AND_DB);
+    assert_eq!(
+        elements_of(&ctx, &run.task.id),
+        pairs(&[("db", "e2"), ("gpu", "e1")])
+    );
+    let id = run.task.id.clone();
+    let handle = ctx.with_store(move |mem| read_handle(&*mem, 1, &id).unwrap().unwrap());
+    assert!(handle.get("holdings").is_none(), "{handle}");
+}
+
+/// 러너가 꺼진 동안 취소한 회차의 요소는 다음 시작이 돌려준다. 다른 주인의 배정은 그대로다.
+#[test]
+fn elements_of_a_run_cancelled_without_a_runner_are_returned_at_the_next_start() {
+    let (_dir, ctx) = ctx();
+    assert!(outsider_takes(&ctx.pools, "db", 7).is_some());
+    let mut host = Host::new(&ctx);
+    let run = host.start(&ctx, GPU_AND_DB);
+    let mine = run.task.id.clone();
     assert_eq!(
         held(&ctx),
-        (team(), [other.clone(), Some(run.task.id.clone())])
+        (vec![mine.clone()], vec!["other".to_string(), mine])
     );
     let Host { exec, left: _left } = host;
     drop(exec);
 
     set_state(&ctx, &run.task.id, TaskState::Cancelled);
     assert!(purge_and_reload_on_restart(&ctx, 1).is_empty());
-    assert_eq!(held(&ctx), (vec![], [other, None]));
+    assert_eq!(held(&ctx), (vec![], other()));
 }
 
-/// 살아 있는 회차를 이어받은 러너는 끝날 때까지 점유를 쥐고, 끝나면 돌려준다.
+/// 호스트가 다시 시작해도 살아 있는 회차의 요소는 그 task 에 이어져 있고, 회차가 끝나면 돌려준다.
 #[test]
-fn a_restored_run_returns_what_it_acquired_when_it_ends() {
-    let ctx = ctx();
+fn a_restored_run_keeps_what_it_acquired_and_returns_it_when_it_ends() {
+    let (dir, ctx) = ctx();
     let mut host = Host::new(&ctx);
-    let run = host.start(&ctx, named_and_pooled());
+    let run = host.start(&ctx, GPU_AND_DB);
     let Host { exec, left: _left } = host;
     drop(exec);
 
+    let ctx = restarted(&ctx, dir.path());
+    let mine = vec![run.task.id.clone()];
+    assert_eq!(
+        held(&ctx),
+        (mine.clone(), mine.clone()),
+        "새 호스트가 task 의 배정을 되살리지 않았다"
+    );
+    assert!(
+        outsider_takes(&ctx.pools, "gpu", 7).is_none(),
+        "이어진 요소를 다른 요청에 넘겼다"
+    );
     let registry = RunnerRegistry::new();
     assert!(registry.start(ctx.clone(), 1));
-    let mine = Some(run.task.id.clone());
-    assert_eq!(held(&ctx), (team(), [mine, None]));
+    assert!(running(&ctx, &run.task.id));
+    assert_eq!(held(&ctx), (mine.clone(), mine));
     run.kill();
     assert!(holds(|| !running(&ctx, &run.task.id)));
     assert!(
-        holds(|| held(&ctx) == (vec![], [None, None])),
+        holds(|| held(&ctx) == (vec![], vec![])),
         "left behind: {:?}",
         held(&ctx)
     );
 }
 
-/// 러너가 꺼진 동안 끝난 회차의 점유도 결과를 정하는 시작이 돌려준다.
+/// 러너가 꺼진 동안 끝난 회차의 요소도 결과를 정하는 시작이 돌려준다.
 #[test]
 fn a_run_that_ended_without_a_runner_returns_what_it_acquired() {
-    let ctx = ctx();
+    let (_dir, ctx) = ctx();
     let mut host = Host::new(&ctx);
-    let run = host.start(&ctx, named_and_pooled());
+    let run = host.start(&ctx, GPU_AND_DB);
     run.kill();
     // 이 실행을 띄운 쪽이 끝을 확인하고 결과를 저장할 때까지 기다린다.
     assert!(holds(|| !ctx.task_waker_hub.is_collecting(
@@ -260,184 +317,72 @@ fn a_run_that_ended_without_a_runner_returns_what_it_acquired() {
     drop(exec);
     purge_and_reload_on_restart(&ctx, 1);
     assert!(!running(&ctx, &run.task.id));
-    assert_eq!(held(&ctx), (vec![], [None, None]));
+    assert_eq!(held(&ctx), (vec![], vec![]));
 }
 
-/// 같은 holder 를 함께 쓰는 다른 회차가 돌고 있으면, 러너 없이 끝난 회차의 정리는 그 점유를 풀지 않는다.
+/// 호스트가 다시 시작한 뒤 취소한 회차의 정리는 그 task 의 요소만 돌려준다. 터미널이 쥔 요소는 그대로다.
 #[test]
-fn a_shared_holder_stays_while_another_run_uses_it() {
-    let ctx = ctx();
-    let shared = json!({"semaphore": {"name": "gpu", "holder": "team"}});
-    let (mut host, at) = Host::on_clock(&ctx, 1_000);
-    let first = host.start(&ctx, shared.clone());
-    at.store(2_000, std::sync::atomic::Ordering::SeqCst);
-    let second = host.start(&ctx, shared);
-    let Host { exec, left: _left } = host;
-    drop(exec);
-    // 같은 holder 를 다시 얻어 저장소의 시각이 바뀌었으니 먼저 얻은 회차의 기록도 그 시각이다.
-    let since = |id: &str| {
-        let id = id.to_string();
-        let handle = ctx.with_store(move |mem| read_handle(&*mem, 1, &id).unwrap().unwrap());
-        handle["holdings"]["semaphore"]["acquired_at"].as_u64()
-    };
-    assert_eq!(since(&first.task.id), Some(2_000));
-    assert_eq!(since(&second.task.id), Some(2_000));
-
-    // 나중에 얻은 회차가 먼저 끝나도, 남은 회차가 끝날 때 돌려준다.
-    set_state(&ctx, &second.task.id, TaskState::Cancelled);
-    assert_eq!(purge_and_reload_on_restart(&ctx, 1).len(), 1);
-    assert_eq!(held(&ctx).0, team(), "another run still uses it");
-    set_state(&ctx, &first.task.id, TaskState::Cancelled);
-    assert!(purge_and_reload_on_restart(&ctx, 1).is_empty());
-    assert!(held(&ctx).0.is_empty());
-}
-
-/// 회차가 얻은 뒤에 러너 밖에서 같은 holder 로 다시 얻은 점유와, 다른 holder 가 얻은 자원은 풀지 않는다.
-#[test]
-fn what_someone_acquired_later_is_not_released() {
-    let ctx = ctx();
+fn settling_a_cancelled_run_after_the_restart_returns_only_its_own_elements() {
+    let (dir, ctx) = ctx();
     let mut host = Host::new(&ctx);
-    let run = host.start(&ctx, named_and_pooled());
+    let run = host.start(&ctx, GPU_AND_DB);
     let Host { exec, left: _left } = host;
     drop(exec);
-    let later = u64::MAX / 2;
-    ctx.with_store(|mem| {
-        let mut permits = SemaphoreStore::new(&mut *mem, HOST_OWNER);
-        assert!(
-            permits
-                .acquire(1, "gpu", "team", None, later)
-                .unwrap()
-                .acquired
-        );
-        let mut leases = LeaseStore::new(&mut *mem, HOST_OWNER);
-        leases.release(1, "a", &run.task.id).unwrap();
-        let taken = leases.acquire(1, "a", "other", None, LeaseMode::Fail, later);
-        assert!(taken.unwrap().acquired);
-    });
+
+    let ctx = restarted(&ctx, dir.path());
+    assert_eq!(
+        elements_of(&ctx, &run.task.id),
+        pairs(&[("db", "e1"), ("gpu", "e1")])
+    );
+    assert_eq!(outsider_takes(&ctx.pools, "db", 8).unwrap().id, "e2");
     set_state(&ctx, &run.task.id, TaskState::Cancelled);
     assert!(purge_and_reload_on_restart(&ctx, 1).is_empty());
-    assert_eq!(held(&ctx), (team(), [Some("other".to_string()), None]));
+    assert_eq!(held(&ctx), (vec![], other()));
 }
 
-/// 러너 밖에서 같은 holder 로 다시 얻은 점유는 이어받은 회차가 끝나도 풀지 않는다. 자기 id 로 얻은 것은 푼다.
+/// 이어받은 회차가 끝나면 러너의 tick 이 그 요소를 돌려준다.
 #[test]
-fn a_restored_run_leaves_what_someone_acquired_again_while_no_runner_was_on() {
-    let ctx = ctx();
+fn a_taken_over_run_returns_its_elements_on_the_tick_that_sees_it_end() {
+    let (dir, ctx) = ctx();
     let mut host = Host::new(&ctx);
-    let run = host.start(&ctx, named_and_pooled());
+    let run = host.start(&ctx, GPU_AND_DB);
     let Host { exec, left: _left } = host;
     drop(exec);
-    let again = ctx.with_store(|mem| {
-        SemaphoreStore::new(mem, HOST_OWNER).acquire(1, "gpu", "team", None, u64::MAX / 2)
-    });
-    assert!(again.unwrap().acquired);
 
+    let ctx = restarted(&ctx, dir.path());
     let mut runner = taken_over(&ctx, &run);
+    assert_eq!(
+        elements_of(&ctx, &run.task.id),
+        pairs(&[("db", "e1"), ("gpu", "e1")])
+    );
     run.kill();
     assert!(holds(|| {
         tick(&ctx, &mut runner);
-        held(&ctx).1 == [None, None]
+        elements_of(&ctx, &run.task.id).is_empty()
     }));
     assert!(!running(&ctx, &run.task.id));
-    assert_eq!(held(&ctx).0, team());
+    assert_eq!(held(&ctx), (vec![], vec![]));
 }
 
-/// 프로세스 없이 외부 보고를 기다리는 회차도 얻은 점유를 이어받아, 끝나면 돌려준다.
+/// 정리 대상으로 판정한 회차의 요소는 그 뒤 handle 을 다시 읽지 못해도 돌려준다.
 #[test]
-fn a_restored_external_wait_returns_what_it_acquired_when_it_ends() {
-    a_restored_wait_returns_what_it_acquired(DispatchHandle::AwaitExternal {
-        wait_key: "report".into(),
-        deadline_ms: u64::MAX / 2,
-    });
-}
-
-/// 사용자의 답을 기다리는 회차도 같다.
-#[test]
-fn a_restored_input_wait_returns_what_it_acquired_when_it_ends() {
-    a_restored_wait_returns_what_it_acquired(DispatchHandle::AwaitAnswer {
-        wait_id: "w1".into(),
-        deadline_ms: None,
-    });
-}
-
-fn a_restored_wait_returns_what_it_acquired(wait: DispatchHandle) {
-    let ctx = ctx();
-    let mut host = Host::new(&ctx);
-    let run = host.start(&ctx, named_and_pooled());
-    let Host { exec, left: _left } = host;
-    drop(exec);
-    // 얻은 점유의 기록은 그대로 두고 handle 만 대기로 바꾼다.
-    let id = run.task.id.clone();
-    ctx.with_store(move |mem| {
-        let mut stored = read_handle(&*mem, 1, &id).unwrap().unwrap();
-        let wait = serde_json::to_value(&wait).unwrap();
-        let fields = stored.as_object_mut().unwrap();
-        fields.extend(wait.as_object().unwrap().clone());
-        let (scope, stored) = (Scope::Workspace(1), MemoryValue::Json(stored));
-        mem.put(
-            HOST_OWNER,
-            &scope,
-            &handle_key(&id),
-            &stored,
-            &PutOpts::default(),
-        )
-        .unwrap();
-    });
-
-    let mut runner = taken_over(&ctx, &run);
-    set_state(&ctx, &run.task.id, TaskState::Succeeded);
-    assert!(
-        holds(|| {
-            tick(&ctx, &mut runner);
-            held(&ctx) == (vec![], [None, None])
-        }),
-        "left behind: {:?}",
-        held(&ctx)
-    );
-}
-
-/// 정리 대상으로 판정한 handle 을 반환에도 쓴다. 다시 읽다가 실패해도 handle 에 적힌 점유까지 돌려준다.
-#[test]
-fn a_purged_run_returns_what_its_judged_handle_records_even_if_a_later_read_fails() {
+fn a_purged_run_returns_its_elements_even_if_a_later_handle_read_fails() {
     let faults = Arc::new(Faults::default().reading(HANDLE_KEY_PREFIX));
-    let ctx = faulty(&faults);
+    let (_dir, ctx) = faulty(&faults);
     let mut host = Host::new(&ctx);
-    let own_and_pooled = json!({"semaphore": {"name": "gpu"}, "lease": {"candidates": ["a", "b"]}});
-    let run = host.start(&ctx, own_and_pooled);
+    let run = host.start(&ctx, GPU_AND_DB);
     run.kill();
     let Host { exec, left: _left } = host;
     drop(exec);
-    // 이어 갈 수 없는 회차로 만든다. 얻은 점유의 기록은 남긴다.
-    let id = run.task.id.clone();
-    ctx.with_store(move |mem| {
-        let lost = DispatchHandle::AwaitDispatchAnswer {
-            workspace_id: 1,
-            task_id: id.clone(),
-            ipc_method: "acme.start".into(),
-        };
-        let mut stored = read_handle(&*mem, 1, &id).unwrap().unwrap();
-        let fields = stored.as_object_mut().unwrap();
-        fields.extend(
-            serde_json::to_value(&lost)
-                .unwrap()
-                .as_object()
-                .unwrap()
-                .clone(),
-        );
-        let (scope, stored) = (Scope::Workspace(1), MemoryValue::Json(stored));
-        mem.put(
-            HOST_OWNER,
-            &scope,
-            &handle_key(&id),
-            &stored,
-            &PutOpts::default(),
-        )
-        .unwrap();
-    });
-    assert_eq!(
-        held(&ctx),
-        (vec![run.task.id.clone()], [Some(run.task.id.clone()), None])
-    );
+    // 이어 갈 수 없는 회차로 만든다.
+    let lost = DispatchHandle::AwaitDispatchAnswer {
+        workspace_id: 1,
+        task_id: run.task.id.clone(),
+        ipc_method: "acme.start".into(),
+    };
+    turn_handle_into(&ctx, &run.task.id, &lost);
+    let mine = vec![run.task.id.clone()];
+    assert_eq!(held(&ctx), (mine.clone(), mine));
 
     Faults::arm(&faults.key_reads_passed, 1);
     Faults::arm(&faults.key_reads, 1);
@@ -446,5 +391,5 @@ fn a_purged_run_returns_what_its_judged_handle_records_even_if_a_later_read_fail
     Faults::arm(&faults.key_reads_passed, 0);
     Faults::arm(&faults.key_reads, 0);
     assert!(!running(&ctx, &run.task.id));
-    assert_eq!(held(&ctx), (vec![], [None, None]));
+    assert_eq!(held(&ctx), (vec![], vec![]));
 }

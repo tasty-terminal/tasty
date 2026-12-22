@@ -1,5 +1,5 @@
 //! 러너 스레드에서 작업을 실행한다. Run은 자식 프로세스, Custom은 IPC와 완료 전략을 사용한다.
-//! lease·작업 출력 치환, 실행 handle 보존, 폴링 결과 수집도 담당한다.
+//! 작업 출력 치환, 실행 handle 보존, 폴링 결과 수집도 담당한다.
 
 mod acquire;
 mod agent;
@@ -10,11 +10,12 @@ mod child_env;
 mod clock;
 mod command_inputs;
 mod dispatch;
-pub(crate) mod holding_warning;
+mod elements;
 mod holdings;
 mod late_answer;
 pub(crate) mod network;
 mod poll;
+mod pool_ops;
 mod postprocess;
 mod preprocess;
 mod record_room;
@@ -23,7 +24,6 @@ mod run_group;
 mod run_result;
 mod run_stop;
 mod store_keys;
-mod ttl_renewal;
 mod typed_inputs;
 mod unsaved_handles;
 #[cfg(test)]
@@ -39,18 +39,19 @@ use run_result::{drain_capped, drain_capped_observed, summarize_poll_response};
 pub(crate) use attempt_record::{HANDLE_ATTEMPT_FIELD, dispatch_attempt, handle_value};
 pub(crate) use clock::HoldingClock;
 pub(crate) use clock::now_ms;
-use command_inputs::{substitute_lease_resource, substitute_task_outputs};
+use command_inputs::substitute_task_outputs;
 use dispatch::DispatchFailure;
-pub(crate) use holding_warning::current_holding_warnings;
 #[cfg(test)]
 pub(crate) use holdings::budget_resumes_after_restart;
 pub(crate) use holdings::{
-    BudgetResume, budget_judgement, handle_resumes, holdings_to_adopt, own_lease, own_semaphore,
-    records_holdings, release_own_holdings, release_recorded,
+    BudgetResume, budget_judgement, check_pool_requests, handle_resumes, release_own_holdings,
+    wants_elements,
 };
 pub(crate) use late_answer::DISPATCH_OUTCOME_UNKNOWN;
+pub(crate) use pool_ops::PoolOps;
 #[cfg(all(test, unix))]
 pub(crate) use postprocess::postprocess_result_key;
+pub(crate) use postprocess::process as script_process;
 pub(crate) use postprocess::restored_handle as restored_postprocess_handle;
 pub(crate) use preprocess::lost_by_restart;
 pub(crate) use report::{SharedReportLimits, append as report_append};
@@ -60,11 +61,6 @@ pub(crate) use run_group::lookup_faults;
 #[cfg(all(test, unix))]
 pub(crate) use run_stop::stored_process;
 pub(crate) use run_stop::{RunProc, is_preparing, proc_of, process_of_record};
-use ttl_renewal::Holding;
-#[cfg(all(test, unix))]
-pub(crate) use ttl_renewal::MIN_HOLDING_TTL_MS;
-pub(crate) use ttl_renewal::check_holding_ttls;
-
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -108,6 +104,8 @@ pub(crate) struct RunnerContext {
     pub(crate) report_limits: Arc<SharedReportLimits>,
     /// 설정이 정하는 장비 예산과 메모리 측정기.
     pub(crate) budget: Arc<crate::budget::BudgetRuntime>,
+    /// 이 호스트의 자원 풀 배정 표. IPC 요청과 같은 것을 쓴다.
+    pub(crate) pools: crate::pool::PoolManager,
     /// host IPC 요청 하나의 응답 대기 상한. 제품 경로는 [`HOST_DISPATCH_TIMEOUT`]이고 시험만 바꾼다.
     pub(crate) host_dispatch_timeout: Duration,
 }
@@ -136,6 +134,73 @@ impl RunnerContext {
         f: impl Fn(&mut dyn MemoryStorage) -> R + Send + Sync + 'static,
     ) -> R {
         crate::store_call::blocking(&self.memory, f)
+    }
+
+    /// [`Self::with_memory`] 와 같되, 본문이 풀 요소의 정리를 `PoolOps` 에 적게 하고 본문이 끝난 뒤에 실행한다.
+    /// 본문은 다시 실행될 수 있어 배정 표 파일을 쓰는 일을 그 안에서 하지 않는다. `tasks` 는 본문이 요소를
+    /// 정리할 (workspace, task id)다.
+    ///
+    /// - writer 가 본문의 결과를 확정했을 때만 적힌 것을 실행한다. 확정하지 못했으면(저장 실패로 되돌려졌거나
+    ///   결과를 모른다) 본문이 함께 한 일(handle 삭제, 예산 반환)도 확정되지 않았으므로 요소를 건드리지 않는다.
+    ///   그 요소는 다음 정리나 주기 점검이 다시 본다.
+    /// - 본문이 판정한 때와 적힌 것을 실행하는 때 사이에 그 task 가 다시 시작되지 않게, 그동안 그 task 에 표지를
+    ///   세운다([`crate::pool::PoolManager::clearing_task`]). 러너는 표지가 선 task 를 다음 tick 으로 미룬다.
+    /// - 요소를 받은 task 가 그 사이 끝났거나 지워졌으면 그 요소를 이어서 정리한다(`settle_receivers`).
+    pub(crate) fn settling<R: crate::store_call::FromBlocked + Send + 'static>(
+        &self,
+        tasks: &[(u32, &str)],
+        f: impl Fn(&mut dyn MemoryStorage, &PoolOps) -> R + Send + Sync + 'static,
+    ) -> R {
+        let _marks: Vec<crate::pool::ClearingTask> = tasks
+            .iter()
+            .map(|(ws, id)| self.pools.clearing_task(*ws, id))
+            .collect();
+        let ops = PoolOps::new(self.pools.clone());
+        let inside = ops.clone();
+        let done = self.memory.run_blocking(0, move |mem| {
+            inside.begin();
+            f(mem, &inside)
+        });
+        match done {
+            Ok(result) => {
+                self.settle_receivers(ops.apply());
+                result
+            }
+            Err(blocked) => R::from_blocked(blocked),
+        }
+    }
+
+    /// 방금 요소를 넘겨받은 task 를 다시 본다. 넘길 곳을 정한 본문이 끝난 뒤에 그 task 가 취소되거나 지워졌으면
+    /// 그 task 의 정리는 요소가 오기 전에 이미 지나갔다. 여기서 그 요소를 정리한다. 넘긴 뒤에 끝나는 task 는 그
+    /// task 의 정리가 요소를 본다.
+    fn settle_receivers(&self, mut handed: Vec<(u32, String)>) {
+        // 넘겨받은 task 가 다시 넘길 수 있어 이어서 본다. 정의의 연결은 유한하지만 상한을 둔다.
+        for _ in 0..8 {
+            let mut next = Vec::new();
+            for (ws, id) in std::mem::take(&mut handed) {
+                let _mark = self.pools.clearing_task(ws, &id);
+                let ops = PoolOps::new(self.pools.clone());
+                let (inside, task_id) = (ops.clone(), id.clone());
+                let hub = self.task_waker_hub.clone();
+                let done = self.memory.run_blocking(0, move |mem| {
+                    inside.begin();
+                    holdings::settle_ended_receiver(mem, &inside, &hub, ws, &task_id)
+                });
+                match done {
+                    Ok(Ok(())) => next.extend(ops.apply()),
+                    Ok(Err(error)) => {
+                        tracing::debug!("agent task {id}: handed element not rechecked: {error}");
+                    }
+                    Err(blocked) => {
+                        tracing::debug!("agent task {id}: handed element not rechecked: {blocked}");
+                    }
+                }
+            }
+            if next.is_empty() {
+                return;
+            }
+            handed = next;
+        }
     }
 
     /// 시험 전용. writer 없는 구성의 저장소를 바로 잠그고 값을 빌리는 본문을 실행한다.
@@ -239,10 +304,18 @@ pub(crate) struct HostExecutor {
     closing: agent_spawn::ClosingSessions,
     /// 실행 중인 전처리. 끝나면 본 작업을 시작한다.
     preprocesses: preprocess::PreprocessRuns,
-    /// 이 executor가 얻은 permit. 재시작 뒤에는 저장된 handle에 적힌 점유로 되살린다.
-    held_permits: HashMap<TaskId, holdings::Held>,
-    /// 이 executor가 얻은 lease. 재시작 뒤에는 저장된 handle에 적힌 점유로 되살린다.
-    held_leases: HashMap<TaskId, holdings::Held>,
+    /// 스크립트를 실행하는 풀에서 요소를 받는 중인 요청.
+    element_jobs: HashMap<TaskId, elements::ElementJob>,
+    /// 빈 요소가 없다는 답을 받은 task 와 그때의 풀 상태.
+    unavailable: HashMap<TaskId, elements::Unavailable>,
+    /// 이번 dispatch 시도에 풀에서 새로 받은 요소. 회차를 시작하지 못하면 이것만 돌려준다.
+    fresh_takes: HashMap<TaskId, Vec<elements::Taken>>,
+    /// 자원(풀 요소·예산·이름 붙인 한도)을 받지 못해 기다리기 시작한 시각. task 의 대기 정책이 쓴다.
+    gate_waits: HashMap<TaskId, std::time::Instant>,
+    /// 끝난 task 에 남은 요소를 다음에 찾을 시각.
+    next_sweep: Option<std::time::Instant>,
+    /// tick 번호. 러너가 묻지 않게 된 풀 요청을 가려내는 데 쓴다.
+    tick: u64,
     /// workspace가 없는 handle도 삭제할 수 있도록 저장 시 task별 workspace를 기억한다.
     held_handles: HashMap<TaskId, u32>,
     /// 저장하지 못해 다음 tick 에 다시 저장할 handle.
@@ -251,8 +324,8 @@ pub(crate) struct HostExecutor {
     held_turns: HashMap<TaskId, u32>,
     /// 이 executor가 장비 예산에서 승인받은 회차의 workspace. 장부는 인스턴스 하나다.
     held_budget: HashMap<TaskId, u32>,
-    /// lease·permit·예산 가운데 반환을 저장하지 못한 것이 있어 다음 tick 에 다시 반환할 task. 반환할 때까지
-    /// 새 회차를 시작하지 않는다.
+    /// 예산 예약의 반환을 저장하지 못해 다음 tick 에 다시 반환할 task. 반환할 때까지 새 회차를 시작하지
+    /// 않는다.
     release_due: HashSet<TaskId>,
     /// workspace executor의 모든 PolledDispatch가 공유한다. 한 poll이라도 성공하면 유예를 초기화한다.
     injector_grace_deadline_ms: Option<u64>,
@@ -264,9 +337,7 @@ pub(crate) struct HostExecutor {
     /// 종결돼 프로세스 묶음의 종료를 기다리는 task 와, 묶음에 신호를 보냈는지. 끝난 것을 확인한 뒤에야 점유를
     /// 놓는다.
     stopping_runs: HashMap<TaskId, bool>,
-    /// TTL 을 둔 lease·permit 의 갱신 상태. `held_leases`·`held_permits` 와 함께 놓는다.
-    ttl_renewals: HashMap<(TaskId, ttl_renewal::Holding), ttl_renewal::TtlRenewal>,
-    /// TTL 점유와 task 조회 간격·기한에 쓰는 시각.
+    /// 예산 예약과 task 조회 간격·기한에 쓰는 시각.
     holding_clock: HoldingClock,
     /// 상한을 넘긴 Custom 요청의 늦은 응답 대기와, 응답 뒤 이어 간 handle.
     late: late_answer::LateAnswers,
@@ -290,8 +361,12 @@ impl HostExecutor {
             withdrawals: HashMap::new(),
             preprocesses: Default::default(),
             closing: Default::default(),
-            held_permits: HashMap::new(),
-            held_leases: HashMap::new(),
+            element_jobs: HashMap::new(),
+            unavailable: HashMap::new(),
+            fresh_takes: HashMap::new(),
+            gate_waits: HashMap::new(),
+            next_sweep: None,
+            tick: 0,
             held_handles: HashMap::new(),
             unsaved_handles: HashMap::new(),
             held_turns: HashMap::new(),
@@ -302,7 +377,6 @@ impl HostExecutor {
             run_procs: HashMap::new(),
             confirmed_ends: HashMap::new(),
             stopping_runs: HashMap::new(),
-            ttl_renewals: HashMap::new(),
             holding_clock: HoldingClock::system(),
             late: Default::default(),
             next_poll_ms: HashMap::new(),
@@ -319,8 +393,8 @@ impl HostExecutor {
         self
     }
 
-    /// TTL 점유와 task 조회 간격·기한의 시각을 `clock` 으로 정한다.
-    // 사용처인 TTL 갱신 시험이 unix 전용이다.
+    /// 예산 예약과 task 조회 간격·기한의 시각을 `clock` 으로 정한다.
+    // 사용처인 task 조회 간격 시험이 unix 전용이다.
     #[cfg(all(test, unix))]
     pub(crate) fn with_holding_clock(mut self, clock: HoldingClock) -> Self {
         self.holding_clock = clock;
@@ -396,12 +470,15 @@ impl HostExecutor {
             Ok(h) => {
                 let attempt = dispatch_attempt(task);
                 self.persist_handle(task.workspace_id, &task.id, &h, attempt.as_deref());
+                self.fresh_takes.remove(&task.id);
                 DispatchOutcome::Started(h)
             }
             Err(DispatchFailure::Permanent(e)) => DispatchOutcome::PermanentFail(e),
-            // 회차를 시작하지 않았으므로 얻은 점유를 돌려주고 다음 tick 에 처음부터 다시 얻는다.
+            // 회차를 시작하지 않았으므로 이번 시도에 얻은 것(예약, 풀에서 새로 받은 요소)을 돌려주고 다음
+            // tick 에 다시 얻는다. 넘겨받은 요소는 이 task 의 것이라 그대로 이어져 있다.
             Err(DispatchFailure::NothingRan(e)) => {
                 tracing::warn!("agent task {}: {e}; retrying on a later tick", task.id);
+                self.return_fresh_takes(&task.id);
                 DispatchOutcome::Deferred
             }
         };
@@ -428,12 +505,27 @@ impl TaskExecutor for HostExecutor {
         // 표시한 뒤에 task 를 읽는다. 그 사이 종결된 task 는 시작하지 않으므로, 종결된 뒤에 표시도
         // handle 도 없으면 프로세스가 없다.
         let _starting = self.ctx.task_waker_hub.begin_start(ws, &id);
+        // 요소를 입력으로 받는 제출이 이 workspace 의 계획을 저장하고 요소를 잇는 중이면 이 workspace 의 task 를
+        // 시작하지 않는다. 저장된 task 는 요소가 이어지기 전에 보이고, 잇지 못하면 그 실행은 통째로 지워진다.
+        // 표지를 먼저 보고 저장소를 읽는다: 표지가 없으면 접수는 끝났고, 지워진 task 는 아래 읽기에 없다.
+        // 끝난 이 task 의 요소를 정리하는 중일 때도 같다. 정리가 끝난 뒤에 시작해야 뒤늦은 반납이 새 회차의
+        // 요소를 놓지 않는다.
+        if self.ctx.pools.admitting(ws) || self.ctx.pools.is_clearing(ws, &id) {
+            // 풀 스크립트를 기다리는 요청은 이번 tick 에도 물은 것으로 친다. 묻지 않은 요청은 다음 tick 에
+            // 버려져 스크립트가 중단된다.
+            self.keep_element_job(&id);
+            return DispatchOutcome::Deferred;
+        }
         let seq = self.ctx.agent_seq.clone();
+        // workflow 실행의 task 는 저장소에 없으면 시작하지 않는다. 접수가 요소를 잇지 못해 없던 것으로 한 실행의
+        // task 이거나 그 사이 지워진 것이다.
+        let of_run = tasty_agent::task::workflow::run::run_of(task).is_some();
         let read = self.ctx.with_memory(move |mem| -> tasty_agent::Result<_> {
             let settling = mem.get(&Scope::Workspace(ws), &handle_key(&id))?.is_some();
-            let ended = TaskStore::new(mem, HOST_OWNER, seq.as_ref())
-                .get(ws, &id)?
-                .is_some_and(|task| task.state.is_terminal());
+            let ended = match TaskStore::new(mem, HOST_OWNER, seq.as_ref()).get(ws, &id)? {
+                Some(task) => task.state.is_terminal(),
+                None => of_run,
+            };
             Ok((settling, ended))
         });
         match read {
@@ -456,41 +548,13 @@ impl TaskExecutor for HostExecutor {
         if let Err(e) = self.record_fits(task, "the definition") {
             return DispatchOutcome::PermanentFail(e);
         }
-        match self.try_acquire_lease(task) {
-            Ok(None) => {}
-            Ok(Some(true)) => {}
-            Ok(Some(false)) => {
-                self.note_front_gate_deferred(task);
-                return DispatchOutcome::Deferred;
-            }
-            Err(e) => return DispatchOutcome::PermanentFail(format!("lease: {e}")),
-        }
-        match self.try_acquire_semaphore(task) {
-            Ok(None) => {}
-            Ok(Some(true)) => {}
-            Ok(Some(false)) => {
-                self.release_held(Holding::Lease, &task.id, false);
-                self.note_front_gate_deferred(task);
-                return DispatchOutcome::Deferred;
-            }
-            Err(e) => {
-                self.release_held(Holding::Lease, &task.id, false);
-                return DispatchOutcome::PermanentFail(format!("semaphore: {e}"));
-            }
-        }
-        // 예산은 마지막 게이트다. 모자라면 앞의 두 점유를 돌려줘 기다리는 동안 쥐고 있지 않는다.
-        if let Err(outcome) = self.pass_budget_gate(task) {
+        if let Err(outcome) = self.claim_resources(task) {
             return outcome;
         }
-        // lease를 먼저, 선행 작업 출력을 나중에 치환한다.
-        // 출력 데이터 안의 lease 표식을 다시 해석하지 않기 위한 순서다.
+        self.gate_waits.remove(&task.id);
         let mut substituted = task.clone();
         if substituted.is_typed() {
             self.issue_report_token(&mut substituted);
-        }
-        let leased = self.held_leases.get(&task.id).cloned();
-        if let Some(lease) = &leased {
-            substitute_lease_resource(&mut substituted.command, &lease.name);
         }
         let outputs_substituted = match self.collect_task_outputs(task) {
             Ok(outputs) if outputs.is_empty() => Ok(false),
@@ -501,9 +565,7 @@ impl TaskExecutor for HostExecutor {
         let dispatch_result = match outputs_substituted {
             Ok(changed) => {
                 // 바뀐 command만 저장해 조회와 실제 실행 인자를 맞춘다.
-                if let Some(lease) = &leased {
-                    self.persist_substituted_command(lease.ws, &substituted);
-                } else if changed {
+                if changed {
                     self.persist_substituted_command(task.workspace_id, &substituted);
                 }
                 // v2 입력은 치환을 마친 뒤 해석해 값이 다시 해석되지 않게 한다.
@@ -563,7 +625,9 @@ impl TaskExecutor for HostExecutor {
     }
 
     fn maintain(&mut self) {
-        // 아래에서 새로 놓는 점유보다 먼저 한다. 같은 tick 에 두 번 시도하지 않는다.
+        self.drop_unasked_element_jobs();
+        self.sweep_elements();
+        // 아래에서 새로 놓는 예약보다 먼저 한다. 같은 tick 에 두 번 시도하지 않는다.
         self.retry_releases();
         for task_id in self.preprocesses.terminated() {
             self.release_resources(&task_id);
@@ -578,7 +642,6 @@ impl TaskExecutor for HostExecutor {
             self.release_resources(&task_id);
         }
         self.save_unsaved_handles();
-        self.renew_holdings();
     }
 
     fn stop_requested(&self) -> bool {
@@ -621,6 +684,13 @@ mod unsaved_handle_tests;
 mod same_batch_acquire_tests;
 
 #[cfg(test)]
+#[path = "runner_host/tests/element_pass_tests.rs"]
+mod element_pass_tests;
+#[cfg(test)]
+#[path = "runner_host/tests/element_settle_tests.rs"]
+mod element_settle_tests;
+
+#[cfg(test)]
 #[path = "runner_host/tests/budget_gate_tests.rs"]
 mod budget_gate_tests;
 
@@ -654,6 +724,7 @@ mod tests {
             completion: Arc::new(crate::completion::fixture::Resolver::default()),
             report_limits: Default::default(),
             budget: Default::default(),
+            pools: Default::default(),
             host_dispatch_timeout: crate::runner_host::HOST_DISPATCH_TIMEOUT,
         };
         (td, ctx)
@@ -1808,184 +1879,66 @@ mod tests {
         assert!(!exec.held_handles.contains_key(&task_id));
     }
 
-    #[cfg(unix)]
+    /// 풀 `pool` 의 요소 하나를 입력 `wt` 로 받는 task.
+    fn mk_pool_task(id: &str, pool: &str) -> Task {
+        let mut task = mk_run_task(id, vec!["true"]);
+        crate::pool::fixture::wants(&mut task.contract, "wt", pool);
+        task
+    }
+
+    /// task 에 이어진 요소의 id.
+    fn held_element_ids(ctx: &RunnerContext, task: &Task) -> Vec<String> {
+        let held = ctx.pools.held_by_tasks(Some((task.workspace_id, &task.id)));
+        held.into_iter().map(|h| h.element.id).collect()
+    }
+
     #[test]
-    fn try_acquire_lease_pool_fixed_distributes_distinct_resources_and_defers() {
-        let (_td, ctx) = fresh_ctx();
-        let mut exec = HostExecutor::new(ctx);
-        let candidates = vec![
-            "slot-1".to_string(),
-            "slot-2".to_string(),
-            "slot-3".to_string(),
-        ];
+    fn claim_gives_each_task_a_distinct_element_and_reports_the_empty_pool() {
+        use crate::pool::fixture;
+        use elements::{Claim, Short};
+
+        let (td, ctx) = fresh_ctx();
+        fixture::define_slots(&ctx.pools, td.path(), "slots", 3);
+        let mut exec = HostExecutor::new(ctx.clone());
 
         let mut got = Vec::new();
         for i in 0..3 {
-            let mut task = mk_run_task(&format!("t-pool-{i}"), vec!["true"]);
-            task.metadata = json!({ "lease": { "candidates": candidates } });
+            let task = mk_pool_task(&format!("t-pool-{i}"), "slots");
             assert_eq!(
-                exec.try_acquire_lease(&task).unwrap(),
-                Some(true),
-                "task {i} should acquire a distinct slot"
+                exec.claim(&task),
+                Ok(Claim::Ready),
+                "task {i} should receive an element"
             );
-            got.push(exec.held_leases.get(&task.id).unwrap().name.clone());
+            // 이미 이어진 task 는 다시 물어도 새로 받지 않는다.
+            assert_eq!(exec.claim(&task), Ok(Claim::Ready));
+            let ids = held_element_ids(&ctx, &task);
+            assert_eq!(ids.len(), 1, "one element per input field: {ids:?}");
+            got.extend(ids);
         }
-        let mut sorted = got.clone();
-        sorted.sort();
-        sorted.dedup();
+        got.sort();
+        assert_eq!(got, ["e1", "e2", "e3"], "each task holds a different one");
+
+        // 남은 요소가 없으면 받지 못하고, 이어진 것도 없다.
+        let task4 = mk_pool_task("t-pool-3", "slots");
         assert_eq!(
-            sorted.len(),
-            3,
-            "expected 3 distinct resources, got {got:?}"
+            exec.claim(&task4),
+            Ok(Claim::Unavailable(Short::Pool("slots".into())))
         );
+        assert!(held_element_ids(&ctx, &task4).is_empty());
 
-        let mut task4 = mk_run_task("t-pool-3", vec!["true"]);
-        task4.metadata = json!({ "lease": { "candidates": candidates } });
-        assert_eq!(exec.try_acquire_lease(&task4).unwrap(), Some(false));
-        assert!(!exec.held_leases.contains_key(&task4.id));
-
-        for resource in exec.held_leases.values().map(|held| &held.name) {
-            assert!(
-                candidates.contains(resource),
-                "fixed mode must never synthesize, got {resource}"
-            );
-        }
+        let mut holders = fixture::holders(&ctx.pools, "slots");
+        holders.sort();
+        assert_eq!(holders, ["t-pool-0", "t-pool-1", "t-pool-2"]);
     }
 
-    #[cfg(unix)]
     #[test]
-    fn try_acquire_lease_pool_elastic_unbounded_synthesizes_beyond_candidates() {
-        let (_td, ctx) = fresh_ctx();
+    fn an_undefined_pool_fails_the_task_instead_of_waiting() {
+        let (td, ctx) = fresh_ctx();
+        ctx.pools.set_dir(td.path().to_path_buf());
         let mut exec = HostExecutor::new(ctx);
-        let candidates = vec![
-            "slot-1".to_string(),
-            "slot-2".to_string(),
-            "slot-3".to_string(),
-        ];
-
-        let mut got = Vec::new();
-        for i in 0..5 {
-            let mut task = mk_run_task(&format!("t-elastic-{i}"), vec!["true"]);
-            task.metadata = json!({ "lease": { "candidates": candidates, "elastic": {} } });
-            assert_eq!(
-                exec.try_acquire_lease(&task).unwrap(),
-                Some(true),
-                "task {i} must not wait under unbounded elastic"
-            );
-            got.push(exec.held_leases.get(&task.id).unwrap().name.clone());
-        }
-        let mut sorted = got.clone();
-        sorted.sort();
-        sorted.dedup();
-        assert_eq!(
-            sorted.len(),
-            5,
-            "expected 5 distinct resources, got {got:?}"
-        );
-        let synthesized_count = got.iter().filter(|r| !candidates.contains(r)).count();
-        assert_eq!(synthesized_count, 2, "3 fixed + 2 synthesized");
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn try_acquire_lease_pool_elastic_max_candidates_caps_synthesis() {
-        let (_td, ctx) = fresh_ctx();
-        let mut exec = HostExecutor::new(ctx);
-        let candidates = vec![
-            "slot-1".to_string(),
-            "slot-2".to_string(),
-            "slot-3".to_string(),
-        ];
-
-        let mut acquired = 0;
-        for i in 0..6 {
-            let mut task = mk_run_task(&format!("t-cap-{i}"), vec!["true"]);
-            task.metadata = json!({
-                "lease": { "candidates": candidates, "elastic": { "max_candidates": 4 } }
-            });
-            if exec.try_acquire_lease(&task).unwrap() == Some(true) {
-                acquired += 1;
-            }
-        }
-        assert_eq!(acquired, 4);
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn try_acquire_lease_resource_sugar_conflicts_with_single_candidate_pool() {
-        let (_td, ctx) = fresh_ctx();
-        let mut exec = HostExecutor::new(ctx);
-
-        let mut task_a = mk_run_task("t-sugar-a", vec!["true"]);
-        task_a.metadata = json!({ "lease": { "resource": "single-path" } });
-        assert_eq!(exec.try_acquire_lease(&task_a).unwrap(), Some(true));
-
-        let mut task_b = mk_run_task("t-sugar-b", vec!["true"]);
-        task_b.metadata = json!({ "lease": { "candidates": ["single-path"] } });
-        assert_eq!(
-            exec.try_acquire_lease(&task_b).unwrap(),
-            Some(false),
-            "candidates:['single-path'] must conflict with resource:'single-path' \
-             on the same lease key"
-        );
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn dispatch_persists_lease_substituted_cwd_for_task_get() {
-        use tasty_agent::TaskStore;
-
-        let (_td, ctx) = fresh_ctx();
-        let mut exec = HostExecutor::new(ctx.clone());
-        let dir = tempfile::tempdir().unwrap();
-        let dir_path = dir.path().to_str().unwrap().to_string();
-        // macOS 임시 경로는 symlink를 포함할 수 있어 pwd의 결과와 비교할 때 canonicalize한다.
-        let resolved_path = tasty_utils::path_resolve::canonical_native(dir.path())
-            .unwrap()
-            .to_str()
-            .unwrap()
-            .to_string();
-
-        let mut task = mk_run_task("t-persist-cwd", vec!["pwd"]);
-        task.metadata = json!({ "lease": { "resource": dir_path } });
-        ctx.with_store(|mem| {
-            let mut store = TaskStore::new(mem, HOST_OWNER, ctx.agent_seq.as_ref());
-            store.put(&task).unwrap();
-        });
-
-        let handle = match exec.dispatch(&task) {
-            DispatchOutcome::Started(h) => h,
-            other => panic!("expected Started, got {other:?}"),
-        };
-
-        let stored = ctx.with_store(|mem| {
-            let store = TaskStore::new(mem, HOST_OWNER, ctx.agent_seq.as_ref());
-            store.get(1, &task.id).unwrap().unwrap()
-        });
-        match stored.command {
-            TaskCommand::Run { cwd, .. } => {
-                assert_eq!(
-                    cwd,
-                    Some(std::path::PathBuf::from(&dir_path)),
-                    "stored task.command.cwd should reflect the acquired lease resource"
-                );
-            }
-            other => panic!("expected Run, got {other:?}"),
-        }
-
-        match poll_until_terminal(&mut exec, &handle, 40) {
-            PollOutcome::Done(r) => {
-                let stdout_text = r
-                    .output
-                    .as_ref()
-                    .and_then(|o| o.get("stdout"))
-                    .and_then(|s| s.get("text"))
-                    .and_then(|t| t.as_str())
-                    .unwrap_or("");
-                assert_eq!(stdout_text.trim(), resolved_path);
-            }
-            other => panic!("expected Done, got {other:?}"),
-        }
+        let task = mk_pool_task("t-nopool", "absent");
+        let reason = exec.claim(&task).expect_err("no such pool");
+        assert!(reason.contains("absent"), "{reason}");
     }
 
     fn outputs_of(pairs: &[(&str, serde_json::Value)]) -> HashMap<TaskId, serde_json::Value> {
@@ -2196,183 +2149,32 @@ mod tests {
         }
     }
 
-    #[cfg(unix)]
     #[test]
-    fn dispatch_fills_empty_run_cwd_with_acquired_lease_resource() {
-        let (_td, ctx) = fresh_ctx();
-        let mut exec = HostExecutor::new(ctx);
-        let dir = tempfile::tempdir().unwrap();
-        let dir_path = dir.path().to_str().unwrap().to_string();
-        // pwd는 symlink를 해석한 경로를 출력한다.
-        let resolved_path = tasty_utils::path_resolve::canonical_native(dir.path())
-            .unwrap()
-            .to_str()
-            .unwrap()
-            .to_string();
+    fn release_permit_returns_the_pool_element_for_the_next_task() {
+        use crate::pool::fixture;
+        use elements::{Claim, Short};
 
-        let mut task = mk_run_task("t-cwd-fill", vec!["pwd"]);
-        task.metadata = json!({ "lease": { "resource": dir_path } });
-
-        let handle = match exec.dispatch(&task) {
-            DispatchOutcome::Started(h) => h,
-            other => panic!("expected Started, got {other:?}"),
-        };
-        match poll_until_terminal(&mut exec, &handle, 40) {
-            PollOutcome::Done(r) => {
-                let stdout_text = r
-                    .output
-                    .as_ref()
-                    .and_then(|o| o.get("stdout"))
-                    .and_then(|s| s.get("text"))
-                    .and_then(|t| t.as_str())
-                    .unwrap_or("");
-                assert_eq!(
-                    stdout_text.trim(),
-                    resolved_path,
-                    "Run.cwd should have been filled with the acquired lease resource"
-                );
-            }
-            other => panic!("expected Done, got {other:?}"),
-        }
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn dispatch_substitutes_lease_placeholder_in_cwd_and_command_args() {
-        use tasty_agent::OnFailure;
-
-        let (_td, ctx) = fresh_ctx();
-        let mut exec = HostExecutor::new(ctx);
-        let dir = tempfile::tempdir().unwrap();
-        let dir_path = dir.path().to_str().unwrap().to_string();
-
-        let task = Task {
-            id: "t-placeholder".to_string(),
-            workspace_id: 1,
-            name: "placeholder".into(),
-            command: TaskCommand::Run {
-                command: vec!["echo".into(), "${lease.resource}".into()],
-                workspace_id: 1,
-                cwd: Some(std::path::PathBuf::from("${lease.resource}")),
-            },
-            state: tasty_agent::TaskState::Ready,
-            depends_on: vec![],
-            on_failure: OnFailure::Abort,
-            metadata: json!({ "lease": { "resource": dir_path } }),
-            result: None,
-            created_at: 0,
-            started_at: None,
-            finished_at: None,
-            reserved_for_fallback: false,
-            created_by_surface: None,
-            contract: None,
-            typed_result: None,
-            graph_id: None,
-            input_snapshot: None,
-            accepted: None,
-            report_token: None,
-            attempt: None,
-            route: None,
-            skip: None,
-        };
-
-        let handle = match exec.dispatch(&task) {
-            DispatchOutcome::Started(h) => h,
-            other => panic!("expected Started, got {other:?}"),
-        };
-        match poll_until_terminal(&mut exec, &handle, 40) {
-            PollOutcome::Done(r) => {
-                let stdout_text = r
-                    .output
-                    .as_ref()
-                    .and_then(|o| o.get("stdout"))
-                    .and_then(|s| s.get("text"))
-                    .and_then(|t| t.as_str())
-                    .unwrap_or("");
-                assert_eq!(
-                    stdout_text.trim(),
-                    dir_path,
-                    "command arg placeholder should also have been substituted"
-                );
-            }
-            other => panic!("expected Done, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn dispatch_substitutes_lease_placeholder_in_custom_params() {
-        use tasty_agent::OnFailure;
-
-        let (_td, ctx) = fresh_ctx();
+        let (td, ctx) = fresh_ctx();
+        fixture::define_slots(&ctx.pools, td.path(), "slots", 1);
         let mut exec = HostExecutor::new(ctx.clone());
-        let ipc = scripted_ipc::install(
-            &ctx,
-            vec![scripted_ipc::Step::Reply(Box::new(|cmd| {
-                assert_eq!(cmd.request.params.get("cwd"), Some(&json!("slot-1")));
-                json!({ "ok": true })
-            }))],
-            false,
-        );
-        let task = Task {
-            id: "t-custom-lease".to_string(),
-            workspace_id: 1,
-            name: "custom".into(),
-            command: TaskCommand::Custom {
-                ipc_method: "fake.spawn".into(),
-                params: json!({ "cwd": "${lease.resource}" }),
-                poll: None,
-            },
-            state: tasty_agent::TaskState::Ready,
-            depends_on: vec![],
-            on_failure: OnFailure::Abort,
-            metadata: json!({ "lease": { "candidates": ["slot-1"] } }),
-            result: None,
-            created_at: 0,
-            started_at: None,
-            finished_at: None,
-            reserved_for_fallback: false,
-            created_by_surface: None,
-            contract: None,
-            typed_result: None,
-            graph_id: None,
-            input_snapshot: None,
-            accepted: None,
-            report_token: None,
-            attempt: None,
-            route: None,
-            skip: None,
-        };
-        let handle = match exec.dispatch(&task) {
-            DispatchOutcome::Started(h) => h,
-            other => panic!("expected Started, got {other:?}"),
-        };
-        ipc.assert_all_steps_used();
-        assert!(matches!(handle, DispatchHandle::CustomImmediate(_)));
-    }
 
-    #[cfg(unix)]
-    #[test]
-    fn release_permit_returns_pool_resource_for_next_holder() {
-        let (_td, ctx) = fresh_ctx();
-        let mut exec = HostExecutor::new(ctx);
-        let candidates = vec!["slot-1".to_string()];
+        let task_a = mk_pool_task("t-rel-a", "slots");
+        assert_eq!(exec.claim(&task_a), Ok(Claim::Ready));
+        assert_eq!(fixture::holders(&ctx.pools, "slots"), ["t-rel-a"]);
 
-        let mut task_a = mk_run_task("t-rel-a", vec!["true"]);
-        task_a.metadata = json!({ "lease": { "candidates": candidates } });
-        assert_eq!(exec.try_acquire_lease(&task_a).unwrap(), Some(true));
-
-        let mut task_b = mk_run_task("t-rel-b", vec!["true"]);
-        task_b.metadata = json!({ "lease": { "candidates": candidates } });
-        assert_eq!(exec.try_acquire_lease(&task_b).unwrap(), Some(false));
-
-        exec.release_permit(&task_a.id);
-        assert!(!exec.held_leases.contains_key(&task_a.id));
-
-        assert_eq!(exec.try_acquire_lease(&task_b).unwrap(), Some(true));
+        let task_b = mk_pool_task("t-rel-b", "slots");
         assert_eq!(
-            exec.held_leases.get(&task_b.id).unwrap().name,
-            "slot-1".to_string()
+            exec.claim(&task_b),
+            Ok(Claim::Unavailable(Short::Pool("slots".into())))
         );
+
+        // 저장되지 않은 task 는 지워진 task 와 같아 요소를 풀로 돌려준다.
+        exec.release_permit(&task_a.id);
+        assert!(fixture::holders(&ctx.pools, "slots").is_empty());
+
+        assert_eq!(exec.claim(&task_b), Ok(Claim::Ready));
+        assert_eq!(held_element_ids(&ctx, &task_b), ["e1"]);
+        assert_eq!(fixture::holders(&ctx.pools, "slots"), ["t-rel-b"]);
     }
 }
 

@@ -1,5 +1,5 @@
 //! 재시작 정리와 장비 예산 장부: 부팅 정리는 장부 전체를 맞추고, 예산 요구량이 있는 대기 회차는
-//! 예산용 판정이 유지하면 점유를 풀지 않는다.
+//! 예산용 판정이 유지하면 풀 요소를 돌려주지 않는다.
 
 use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -8,7 +8,8 @@ use tasty_utils::local_path::LocalPathExt as _;
 use tasty_agent::budget::{self, Amount, Budget, EntryState, LedgerStore, PressureReading};
 use tasty_agent::runner::DispatchHandle;
 use tasty_agent::task::TaskCreateOpts;
-use tasty_agent::{OnFailure, SemaphoreStore, Task, TaskCommand, TaskState, TaskStore};
+use tasty_agent::task::contract::TaskContract;
+use tasty_agent::{OnFailure, Task, TaskCommand, TaskState, TaskStore};
 use tasty_memory::{HOST_OWNER, MemoryStore, PutOpts, Scope};
 
 use tasty_agent::runner::TaskExecutor;
@@ -16,6 +17,7 @@ use tasty_memory::testing::faults::{Faults, FaultyStore};
 
 use super::super::{purge_and_reload_on_restart, purge_stale_agent_state_on_boot};
 use super::{adopt_reloaded, rejudge_unwatched_budget_runs};
+use crate::pool::fixture::{define_slots, holders, task_takes, wants};
 use crate::runner_host::{
     BudgetResume, HANDLE_KEY_PREFIX, HostExecutor, RunnerContext, budget_gate,
     budget_resumes_after_restart, handle_key, handle_value,
@@ -37,8 +39,10 @@ fn ctx() -> (tempfile::TempDir, RunnerContext) {
         completion: Arc::new(crate::completion::fixture::Resolver::default()),
         report_limits: Default::default(),
         budget: Default::default(),
+        pools: Default::default(),
         host_dispatch_timeout: crate::runner_host::HOST_DISPATCH_TIMEOUT,
     };
+    define_slots(&ctx.pools, td.path(), "gpu", 1);
     ctx.budget.set_budget(mem_budget(8));
     (td, ctx)
 }
@@ -79,24 +83,44 @@ fn ledger<R>(ctx: &RunnerContext, f: impl FnOnce(&mut budget::Ledger) -> R) -> R
 }
 
 fn create(ctx: &RunnerContext, metadata: serde_json::Value, running: bool) -> Task {
+    create_with(ctx, None, metadata, running)
+}
+
+/// 풀 `gpu` 의 요소 하나를 입력 `gpu` 로 받고 메모리 1Gi 를 요구하는 Running task.
+fn create_gpu_holder(ctx: &RunnerContext) -> Task {
+    let mut contract = None;
+    wants(&mut contract, "gpu", "gpu");
+    let metadata = serde_json::json!({"resources": {"memory": "1Gi"}});
+    create_with(ctx, contract, metadata, true)
+}
+
+fn create_with(
+    ctx: &RunnerContext,
+    contract: Option<TaskContract>,
+    metadata: serde_json::Value,
+    running: bool,
+) -> Task {
     ctx.with_store(|mem| {
         let mut store = TaskStore::new(mem, HOST_OWNER, ctx.agent_seq.as_ref());
-        let t = store
-            .create(TaskCreateOpts {
-                created_by_surface: None,
+        let opts = TaskCreateOpts {
+            created_by_surface: None,
+            workspace_id: 1,
+            name: "budgeted".into(),
+            command: TaskCommand::Run {
+                command: vec!["true".into()],
                 workspace_id: 1,
-                name: "budgeted".into(),
-                command: TaskCommand::Run {
-                    command: vec!["true".into()],
-                    workspace_id: 1,
-                    cwd: None,
-                },
-                depends_on: vec![],
-                on_failure: OnFailure::Abort,
-                metadata,
-                now_ms: 1000,
-            })
-            .unwrap();
+                cwd: None,
+            },
+            depends_on: vec![],
+            on_failure: OnFailure::Abort,
+            metadata,
+            now_ms: 1000,
+        };
+        let t = match contract {
+            Some(contract) => store.create_typed(opts, contract),
+            None => store.create(opts),
+        }
+        .unwrap();
         if running {
             store
                 .set_state(1, &t.id, TaskState::Running, 1100)
@@ -118,44 +142,29 @@ fn state_of(ctx: &RunnerContext, id: &str) -> TaskState {
     })
 }
 
+/// 그 task 의 지금 회차의 handle 을 저장한다.
 fn put_handle(ctx: &RunnerContext, task: &Task, handle: &DispatchHandle) {
     let attempt = task.attempt.as_ref().map(|a| a.id.as_str());
+    let value = handle_value(serde_json::to_value(handle).unwrap(), attempt);
     ctx.with_store(|mem| {
         mem.put(
             HOST_OWNER,
             &Scope::Workspace(1),
             &handle_key(&task.id),
-            &handle_value(serde_json::to_value(handle).unwrap(), attempt),
+            &value,
             &PutOpts::default(),
         )
         .unwrap();
     });
 }
 
-/// task 가 자기 id 로 semaphore `gpu` 를 쥔다.
+/// task 에 풀 `gpu` 의 요소가 이어진다. 러너가 실행 전에 받은 상태다.
 fn hold_gpu(ctx: &RunnerContext, task: &Task) {
-    ctx.with_store(|mem| {
-        let mut sem = SemaphoreStore::new(mem, HOST_OWNER);
-        sem.create(1, "gpu", 1, 1000).unwrap();
-        assert!(
-            sem.acquire(1, "gpu", &task.id, None, 1000)
-                .unwrap()
-                .acquired
-        );
-    });
+    task_takes(&ctx.pools, "gpu", 1, &task.id);
 }
 
 fn gpu_holders(ctx: &RunnerContext) -> Vec<String> {
-    ctx.with_store(|mem| {
-        SemaphoreStore::new(mem, HOST_OWNER)
-            .get(1, "gpu")
-            .unwrap()
-            .unwrap()
-            .holders
-            .into_iter()
-            .map(|h| h.id)
-            .collect()
-    })
+    holders(&ctx.pools, "gpu")
 }
 
 fn has_handle(ctx: &RunnerContext, task: &Task) -> bool {
@@ -166,13 +175,9 @@ fn has_handle(ctx: &RunnerContext, task: &Task) -> bool {
     })
 }
 
-/// 자기 semaphore·예산 승인 예약을 쥐고 기한 `deadline_ms` 의 외부 완료를 기다리는 Running task.
+/// 풀 요소·예산 승인 예약을 쥐고 기한 `deadline_ms` 의 외부 완료를 기다리는 Running task.
 fn awaiting(ctx: &RunnerContext, deadline_ms: u64) -> Task {
-    let task = create(
-        ctx,
-        serde_json::json!({"semaphore": {"name": "gpu"}, "resources": {"memory": "1Gi"}}),
-        true,
-    );
+    let task = create_gpu_holder(ctx);
     hold_gpu(ctx, &task);
     put_handle(
         ctx,
@@ -188,13 +193,9 @@ fn awaiting(ctx: &RunnerContext, deadline_ms: u64) -> Task {
     task
 }
 
-/// 이 시험 프로세스를 Run 으로 삼아 자기 semaphore·예산 승인 예약을 쥔 Running task.
+/// 이 시험 프로세스를 Run 으로 삼아 풀 요소·예산 승인 예약을 쥔 Running task.
 fn running_shell(ctx: &RunnerContext) -> Task {
-    let task = create(
-        ctx,
-        serde_json::json!({"semaphore": {"name": "gpu"}, "resources": {"memory": "1Gi"}}),
-        true,
-    );
+    let task = create_gpu_holder(ctx);
     hold_gpu(ctx, &task);
     put_handle(
         ctx,
@@ -290,7 +291,7 @@ fn the_boot_cleanup_reconciles_a_granted_entry_of_a_workspace_it_did_not_restore
 }
 
 #[test]
-fn an_awaiting_task_with_budget_demand_keeps_its_permit_through_the_boot_cleanup() {
+fn an_awaiting_task_with_budget_demand_keeps_its_pool_member_through_the_boot_cleanup() {
     let (_td, ctx) = ctx();
     let task = awaiting(&ctx, u64::MAX);
     purge_stale_agent_state_on_boot(&ctx, &[1]);
@@ -300,31 +301,36 @@ fn an_awaiting_task_with_budget_demand_keeps_its_permit_through_the_boot_cleanup
 }
 
 #[test]
-fn an_awaiting_task_whose_deadline_passed_returns_its_permit_through_the_boot_cleanup() {
+fn an_awaiting_task_whose_deadline_passed_returns_its_pool_member_through_the_boot_cleanup() {
     let (_td, ctx) = ctx();
     let task = awaiting(&ctx, 1);
     purge_stale_agent_state_on_boot(&ctx, &[1]);
     assert!(matches!(state_of(&ctx, &task.id), TaskState::Failed { .. }));
     assert!(
         gpu_holders(&ctx).is_empty(),
-        "the expired wait kept its permit"
+        "the expired wait kept its pool member"
     );
     assert!(runner_states(&ctx).is_empty());
 }
 
 #[test]
-fn a_restored_wait_returns_its_permit_in_the_tick_it_ends() {
+fn a_restored_wait_returns_its_pool_member_in_the_tick_it_ends() {
     let (_td, ctx) = ctx();
     let task = awaiting(&ctx, u64::MAX);
     let restored = purge_and_reload_on_restart(&ctx, 1);
     assert_eq!(restored.len(), 1);
     let mut exec = HostExecutor::new(ctx.clone());
     adopt_reloaded(&ctx, 1, &mut exec, &task.id).unwrap();
-    // 외부 완료로 회차가 끝나면 러너가 같은 tick 에 점유를 놓는다.
+    // 외부 완료로 회차가 끝나면 러너가 같은 tick 에 요소와 예약을 놓는다.
+    ctx.with_store(|mem| {
+        TaskStore::new(mem, HOST_OWNER, ctx.agent_seq.as_ref())
+            .set_state(1, &task.id, TaskState::Succeeded, 1200)
+            .unwrap();
+    });
     exec.release_permit(&task.id);
     assert!(
         gpu_holders(&ctx).is_empty(),
-        "the permit waited for a later tick"
+        "the pool member waited for a later tick"
     );
     assert!(runner_states(&ctx).is_empty());
     assert!(!has_handle(&ctx, &task));
@@ -346,7 +352,7 @@ fn the_boot_reconcile_keeps_the_reservation_of_an_ended_task_whose_handle_remain
 
 #[test]
 fn a_task_read_failure_during_the_restore_keeps_the_handle_and_the_reservation() {
-    let faults = Arc::new(Faults::default().reading("tasty.agent.task."));
+    let faults = Arc::new(Faults::default().reading("tasty.agent.typed_task."));
     let (_td, ctx) = faulty(&faults);
     let task = running_shell(&ctx);
     Faults::arm(&faults.key_reads, 1);
@@ -398,16 +404,12 @@ fn the_runner_tick_returns_an_unwatched_budget_run_without_a_handle() {
     assert!(runner_states(&ctx).is_empty());
 }
 
-/// 다시 판정할 때 handle 을 한 번만 읽는다. 그 뒤 읽기가 실패해도 점유와 예약을 돌려주고 회차도 실패로 끝낸다.
+/// 다시 판정할 때 handle 을 한 번만 읽는다. 그 뒤 읽기가 실패해도 요소와 예약을 돌려주고 회차도 실패로 끝낸다.
 #[test]
 fn a_rejudged_run_is_settled_with_the_handle_read_for_the_judgement() {
     let faults = Arc::new(Faults::default().reading(HANDLE_KEY_PREFIX));
     let (_td, ctx) = faulty(&faults);
-    let task = create(
-        &ctx,
-        serde_json::json!({"semaphore": {"name": "gpu"}, "resources": {"memory": "1Gi"}}),
-        true,
-    );
+    let task = create_gpu_holder(&ctx);
     hold_gpu(&ctx, &task);
     ledger(&ctx, |l| {
         budget::runner_request(l, 1, &task.id, gib(1), &at(0));

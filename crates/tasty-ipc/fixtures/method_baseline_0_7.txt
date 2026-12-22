@@ -21,24 +21,21 @@
 #   플러그인은 plugin_callable 메서드를 승인 없이 부른다(docs/dev-guide/plugin-permissions.md).
 
 # image.open과 image.list는 종류 인자를 받는 surface.file.open과 surface.file.list로 이전했다.
+# 의도해 제거한 항목 (CHANGELOG.md 의 [Unreleased] 에 `(BREAK)` 로 적었다):
+#   agent.lease_acquire, agent.lease_release, agent.lease_list,
+#   agent.semaphore_create, agent.semaphore_acquire, agent.semaphore_release,
+#   agent.semaphore_list, agent.semaphore_delete — lease 와 semaphore 를 자원 풀
+#   (agent.pool_*) 로 대체했다(docs/features/agent-collaboration/index.md).
 agent.barrier_await
 agent.barrier_create
 agent.barrier_delete
 agent.barrier_list
 agent.barrier_signal
 agent.barrier_state
-agent.lease_acquire
-agent.lease_list
-agent.lease_release
 agent.rate_limit_list
 agent.rate_limit_remove
 agent.rate_limit_set
 agent.rate_limit_status
-agent.semaphore_acquire
-agent.semaphore_create
-agent.semaphore_delete
-agent.semaphore_list
-agent.semaphore_release
 agent.task_await
 agent.task_cancel
 agent.task_create

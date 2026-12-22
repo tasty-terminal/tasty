@@ -7,7 +7,7 @@ use serde_json::Value;
 use tasty_agent::{TaskId, TaskState, TaskStore};
 use tasty_memory::{HOST_OWNER, MemoryStorage, MemoryValue, Scope};
 
-use super::holdings::{put_handle, release_recorded};
+use super::holdings::{put_handle, release_own_holdings};
 use super::{HANDLE_ATTEMPT_FIELD, HostExecutor, handle_key, network, process_of_record};
 use crate::task_waker::StartingTask;
 
@@ -25,7 +25,6 @@ impl HostExecutor {
     pub(super) fn save_handle(&mut self, ws: u32, task_id: &TaskId, value: MemoryValue) {
         let starting = self.ctx.task_waker_hub.begin_start(ws, task_id);
         self.unsaved_handles.remove(task_id);
-        let value = self.with_holdings(task_id, value);
         let (id, put) = (task_id.clone(), value.clone());
         let saved = self
             .ctx
@@ -66,8 +65,9 @@ impl HostExecutor {
         self.unsaved_handles.retain(|task_id, unsaved| {
             let (seq, id) = (ctx.agent_seq.clone(), task_id.clone());
             let (ws, value) = (unsaved.ws, unsaved.value.clone());
-            let settled = ctx
-                .with_memory(move |mem| save_if_needed(mem, seq.as_ref(), ws, &id, &value, last));
+            let settled = ctx.settling(&[(ws, task_id.as_str())], move |mem, ops| {
+                save_if_needed(mem, ops, seq.as_ref(), ws, &id, &value, last)
+            });
             match settled {
                 Ok(true) => {
                     tracing::info!("persist handle {task_id}: settled after an earlier failure");
@@ -90,6 +90,7 @@ impl HostExecutor {
 /// 저장한다. 정리는 프로세스가 끝난 것을 확인한 뒤에만 handle 을 지운다. 확인과 저장은 같은 단위에서 한다.
 fn save_if_needed(
     mem: &mut dyn MemoryStorage,
+    ops: &super::PoolOps,
     seq: &AtomicU64,
     ws: u32,
     id: &TaskId,
@@ -118,11 +119,8 @@ fn save_if_needed(
         return Ok(true);
     }
     // 러너가 도는 동안의 점유는 이 task 를 놓는 tick 이 돌려준다.
-    if last
-        && running.is_none()
-        && let Some(task) = &task
-    {
-        release_recorded(mem, ws, task, handle)?;
+    if last && running.is_none() && task.is_some() {
+        release_own_holdings(mem, ops, ws, id)?;
     }
     Ok(last)
 }

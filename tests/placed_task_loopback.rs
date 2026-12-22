@@ -4,6 +4,8 @@
 #![cfg(unix)]
 
 mod common;
+#[path = "attach_common/machines_pools.rs"]
+mod machines_pools;
 #[path = "attach_common/machines_recovery.rs"]
 mod machines_recovery;
 #[path = "attach_common/machines_withdraw.rs"]

@@ -371,7 +371,6 @@ pub fn handle_task_get(
                 return Ok(Err(task_id.clone()));
             };
             let has_handle = tx.has_stored_handle(workspace_id, &task_id);
-            let holding_warnings = tx.task_holding_warnings(&scope, workspace_id, &task_id);
             let handle = if matches!(t.state, TaskState::Running) {
                 tx.dispatch_handle(workspace_id, &task_id)
             } else {
@@ -384,7 +383,6 @@ pub fn handle_task_get(
                 task: t,
                 revision,
                 has_handle,
-                holding_warnings,
                 handle,
                 run,
             }))
@@ -403,7 +401,6 @@ struct StoredTask {
     task: Task,
     revision: Option<u64>,
     has_handle: bool,
-    holding_warnings: Vec<Value>,
     handle: Option<DispatchHandle>,
     run: Option<tasty_agent::task::RunMembership>,
 }
@@ -413,7 +410,6 @@ fn stored_task_response(id: Value, stored: StoredTask) -> JsonRpcResponse {
         task: t,
         revision,
         has_handle,
-        holding_warnings,
         handle,
         run,
     } = stored;
@@ -422,15 +418,6 @@ fn stored_task_response(id: Value, stored: StoredTask) -> JsonRpcResponse {
             let phase = task_phase_with_handle(&t, has_handle);
             let mut v = serde_json::to_value(&t).unwrap_or(Value::Null);
             with_task_status(&mut v, &t);
-            // 러너가 TTL 을 갱신하지 못해 lease·permit 을 잃은 기록. 없으면 키를 싣지 않는다.
-            if !holding_warnings.is_empty()
-                && let Some(obj) = v.as_object_mut()
-            {
-                obj.insert(
-                    "holding_warnings".to_string(),
-                    Value::from(holding_warnings),
-                );
-            }
             if let (Some(phase), Some(obj)) = (phase, v.as_object_mut()) {
                 obj.insert("phase".to_string(), Value::from(phase));
             }

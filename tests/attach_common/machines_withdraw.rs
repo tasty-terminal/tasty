@@ -71,7 +71,7 @@ fn cancel_while_cut(lost_answer: bool) {
     eventually("the script still runs while unreachable", || {
         work.beat() > before
     });
-    assert_eq!(permits_held(&|m, p| central.call(m, p), ws), 1);
+    assert!(unsettled(&|m, p| central.call(m, p), ws, &task));
     relay.set_cut(false);
     work.stopped();
     assert_eq!(work.runs(), 1);
@@ -114,10 +114,10 @@ fn a_submission_that_arrives_after_the_cancel_does_not_run() {
         relay.spent()
     });
     cancel(&|m, p| central.call(m, p), ws, &task);
-    assert_eq!(permits_held(&|m, p| central.call(m, p), ws), 1);
+    assert!(unsettled(&|m, p| central.call(m, p), ws, &task));
     relay.set_cut(false);
-    eventually("the permit is returned", || {
-        permits_held(&|m, p| central.call(m, p), ws) == 0
+    eventually("the attempt is settled", || {
+        !unsettled(&|m, p| central.call(m, p), ws, &task)
     });
     let late = relay.deliver();
     assert!(late["result"].is_null(), "{late}");
@@ -140,21 +140,21 @@ fn cancel_an_unanswered_submission(call: Call<'_>, ws: u64, relay: &Relay, work:
 
 /// 저장하지 못한 제출은 맡은 머신이 키를 아는 동안에도 취소가 끝난다.
 #[test]
-fn cancelling_a_submission_the_machine_could_not_store_returns_the_permit() {
+fn cancelling_a_submission_the_machine_could_not_store_still_settles() {
     let node = TastyInstance::spawn();
     let relay = Relay::to(node.port());
     let (central, ws) = central_behind(&relay, node_record(&node));
     let call: Call<'_> = &|m, p| central.call(m, p);
     let work = Work::new();
-    cancel_an_unanswered_submission(call, ws, &relay, &work);
-    assert_eq!(permits_held(call, ws), 1);
+    let task = cancel_an_unanswered_submission(call, ws, &relay, &work);
+    assert!(unsettled(call, ws, &task));
     // 맡은 머신은 오류 답도 키와 함께 보관하므로 되풀이해 물어도 같은 답을 낸다.
     for _ in 0..40 {
         relay.plan("agent.workflow_delete", Meddle::Refuse(key_taken()));
         relay.plan(SUBMIT, Meddle::Refuse(unstored()));
     }
     relay.set_cut(false);
-    eventually("the permit is returned", || permits_held(call, ws) == 0);
+    eventually("the attempt is settled", || !unsettled(call, ws, &task));
     assert_eq!(relay.seen(SUBMIT), 2);
     assert_eq!(accepted_runs(&|m, p| node.call(m, p)), 0);
     assert_eq!(work.runs(), 0);
@@ -168,7 +168,7 @@ fn a_refusal_met_while_cancelling_is_remembered_after_a_restart() {
     let relay = Relay::to(node.port());
     let (mut central, ws) = restartable_central(&node, &relay);
     let work = Work::new();
-    cancel_an_unanswered_submission(&|m, p| central.call(m, p), ws, &relay, &work);
+    let task = cancel_an_unanswered_submission(&|m, p| central.call(m, p), ws, &relay, &work);
     relay.plan(SUBMIT, Meddle::Refuse(already_ran()));
     relay.plan("agent.workflow_list", Meddle::Pass);
     relay.plan("agent.workflow_list", Meddle::LoseAndCut);
@@ -176,22 +176,22 @@ fn a_refusal_met_while_cancelling_is_remembered_after_a_restart() {
     eventually("the refusal arrives and the link is cut", || relay.spent());
     let sent = relay.seen(SUBMIT);
     restart(&mut central, ws);
-    assert_eq!(permits_held(&|m, p| central.call(m, p), ws), 1);
+    assert!(unsettled(&|m, p| central.call(m, p), ws, &task));
     relay.plan("agent.workflow_delete", Meddle::Refuse(key_taken()));
     relay.set_cut(false);
-    eventually("the permit is returned", || {
-        permits_held(&|m, p| central.call(m, p), ws) == 0
+    eventually("the attempt is settled", || {
+        !unsettled(&|m, p| central.call(m, p), ws, &task)
     });
     assert_eq!(relay.seen(SUBMIT), sent);
     assert_eq!(work.runs(), 0);
 }
 
-/// 맡은 머신의 프로세스 묶음에 아직 끝나지 않은 구성원이 있으면 이 머신의 점유가 남는다.
+/// 맡은 머신의 프로세스 묶음에 아직 끝나지 않은 구성원이 있으면 이 머신은 그 회차를 정리하지 않는다.
 ///
 /// 구성원은 종료 신호를 받아도, 묶음 밖의 부모가 거둘 때까지 묶음에 남는다. 그 부모는 `reap` 이 생길
 /// 때까지 거두지 않는다.
 #[test]
-fn the_permit_stays_until_the_machine_confirms_its_processes_ended() {
+fn the_attempt_stays_unsettled_until_the_machine_confirms_its_processes_ended() {
     const LINGER: &str = r#"
 import os, sys, time
 d = sys.argv[1]
@@ -243,11 +243,11 @@ for _ in range(2400):
     // 맡긴 머신은 실행이 끝났다는 답을 받고도 확인을 되풀이한다.
     let looked = relay.seen(VIEW);
     eventually("the machine is asked again", || {
-        assert_eq!(permits_held(&|m, p| central.call(m, p), ws), 1);
+        assert!(unsettled(&|m, p| central.call(m, p), ws, &task));
         relay.seen(VIEW) > looked + 2
     });
     std::fs::write(work.0.path().join_local("reap"), "").expect("reap");
-    eventually("the permit is returned", || {
-        permits_held(&|m, p| central.call(m, p), ws) == 0
+    eventually("the attempt is settled", || {
+        !unsettled(&|m, p| central.call(m, p), ws, &task)
     });
 }

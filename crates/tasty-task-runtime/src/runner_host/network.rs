@@ -431,6 +431,27 @@ fn place_among(
             }
         }
     };
+    let needs = machine::Needs {
+        limits: match params.get("resources") {
+            None | Some(Value::Null) => Default::default(),
+            Some(resources) => tasty_agent::budget::units::parse_limits(resources)?,
+        },
+        pools: params
+            .get("pools")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|pool| pool.as_str().map(str::to_string))
+            .collect(),
+    };
+    // 같은 머신에서만 쓸 수 있는 요소를 받은 task 는 이 머신에서 돈다.
+    let bound_here = params
+        .get("elements")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .find(|field| params["input"][*field]["same_machine"] == true);
     let candidates: Vec<_> = list
         .iter()
         .filter(|(_, machine)| {
@@ -438,7 +459,14 @@ fn place_among(
                 .iter()
                 .all(|want| machine.labels.iter().any(|has| has == want))
         })
+        .filter(|(_, machine)| bound_here.is_none() || machine.this_machine)
         .collect();
+    if let (Some(field), true) = (bound_here, candidates.is_empty()) {
+        return Err(format!(
+            "input '{field}' holds an element that stays on this machine, and this machine is \
+             not a registered machine with the labels {labels:?} (tasty tool machine add --this)"
+        ));
+    }
     if candidates.is_empty() {
         return Err(if list.is_empty() {
             "no machine is registered (tasty tool machine add)".to_string()
@@ -448,14 +476,29 @@ fn place_among(
     }
     let mut notes = Vec::new();
     let mut ranked = Vec::new();
+    let (total, mut lacking) = (candidates.len(), 0);
     for (name, machine) in candidates {
         match Reach::to(machine, here).and_then(|link| link.capacity().map(|c| (link, c))) {
-            Ok((link, capacity)) => match capacity.headroom_after(demand) {
-                Some(headroom) => ranked.push((headroom, name, link)),
-                None => notes.push(format!("{name}: over its limit")),
+            Ok((link, (capacity, budget))) => match link.offers(&budget, &needs) {
+                machine::Offer::Never(why) => {
+                    lacking += 1;
+                    notes.push(format!("{name}: {why}"));
+                }
+                machine::Offer::Busy(why) => notes.push(format!("{name}: {why}")),
+                machine::Offer::Now => match capacity.headroom_after(demand) {
+                    Some(headroom) => ranked.push((headroom, name, link)),
+                    None => notes.push(format!("{name}: over its limit")),
+                },
             },
             Err(error) => notes.push(format!("{name}: {error}")),
         }
+    }
+    // 어느 후보에도 정의가 없으면 기다려도 받을 머신이 생기지 않는다.
+    if lacking == total {
+        return Err(format!(
+            "no machine with the labels {labels:?} defines what the task needs: {}",
+            notes.join("; ")
+        ));
     }
     ranked.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(b.1)));
     for (_, name, link) in ranked {
@@ -905,7 +948,6 @@ impl HostExecutor {
     ) -> Result<(), tasty_agent::AgentError> {
         let fresh = serde_json::to_value(polled(ws, ticket.clone())).unwrap_or(Value::Null);
         let fresh = handle_value(fresh, ticket["attempt"].as_str());
-        let fresh = self.with_holdings(id, fresh);
         let (seq, id, status) = (self.ctx.agent_seq.clone(), id.clone(), status.clone());
         self.ctx.with_memory(move |mem| {
             let (scope, key) = (Scope::Workspace(ws), handle_key(&id));

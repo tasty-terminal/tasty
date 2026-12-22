@@ -147,7 +147,10 @@ impl TypeDefs {
                     .map(|(i, v)| self.typed_at(items, v, &child_path(path, &i.to_string())))
                     .collect::<Result<_, _>>()?,
             ),
-            (TypeKind::Object { fields }, Value::Object(map)) => TypedValue::Object(
+            (
+                TypeKind::Object { fields } | TypeKind::PoolElement { fields, .. },
+                Value::Object(map),
+            ) => TypedValue::Object(
                 map.iter()
                     .map(|(name, v)| {
                         let fpath = child_path(path, name);

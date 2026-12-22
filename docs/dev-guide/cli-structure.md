@@ -119,7 +119,7 @@ clap 이 첫 문단을 짧은 help(`-h`), 전체를 긴 help(`--help`)로 그대
   사용자 조작을 재현하는 명령이라 표에서 명시적으로 "기타 명령"에 둔다. 루트 첫 부분에는 시작 안내
   (`list surfaces` → `send text` → `read screen`, 개별 도움말과 전체 트리)를 둔다.
   시작 안내의 예시는 `start_examples_parse`가 실제 파서로 확인한다.
-- `tasty agent`: 작업·workflow / 배리어·세마포어 / 임대(lease) / 속도 제한. 명령 경로는 그대로다.
+- `tasty agent`: 작업·workflow / 배리어 / 자원 풀 / 속도 제한. 명령 경로는 그대로다.
 - plugin 최상위 명령은 매니페스트의 `help_group`으로 그룹을 정한다. 생략하거나 모르는 값이면
   "플러그인 명령" 그룹이다. `internal = true`인 하위 명령은 그 plugin 도움말의 마지막
   "내부 연동" 그룹에 표시한다. 숨기거나 실행을 막지 않으며 `-a`와 직접 `--help`에도 나온다.

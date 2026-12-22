@@ -130,6 +130,8 @@ pub(crate) fn drain_pending_host_events(core: &AppServices, engine: &mut EngineM
     // 닫힌 surface 가 세션이었으면 그 사용량을 예산 장부에서 뺀다.
     for closed in engine.runtime.pending_lifecycle_events.drain(..) {
         crate::app::settings::session_budget::closed(core, closed.surface_id);
+        // 그 surface 에 묶인 풀 요소를 돌려준다.
+        core.tasks.pools().surface_closed(closed.surface_id);
     }
     for event in engine.take_pending_host_events() {
         if let crate::state::PendingHostEvent::HookFired {

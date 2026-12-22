@@ -1,10 +1,9 @@
-//! Reconcile task-owned semaphore and lease holders before runner restart.
+//! Reconcile the pool elements and budget reservations tasks hold before runner restart.
 
 use super::{RunnerContext, Unread, now_ms};
 use crate::runner_host::{
-    BudgetResume, HostExecutor, budget_judgement, handle_resumes, holdings_to_adopt, is_preparing,
-    own_lease, own_semaphore, process_of_record, read_handle, records_holdings,
-    release_own_holdings, release_recorded,
+    BudgetResume, HostExecutor, PoolOps, budget_judgement, handle_resumes, is_preparing,
+    process_of_record, read_handle, release_own_holdings, wants_elements,
 };
 use serde_json::Value;
 use tasty_agent::runner::RunnerLoop;
@@ -19,13 +18,11 @@ fn budget_keeps(handle: Option<&Value>, task: &Task) -> bool {
         && budget_judgement(handle, task) != BudgetResume::Return
 }
 
-/// 재시작 정리 대상: Running 이고 자기 id 로 점유를 쥔 task. 저장된 Run·후처리 handle 로 다시
-/// 감시할 회차는 뺀다. 그 프로세스는 살아 있을 수 있어 handle 복원이 점유를 유지하거나, 끝난 것을
-/// 확인한 뒤 반환한다([`crate::runner_host::release_own_holdings`]). 예산 요구량이 있는 회차는
+/// 재시작 정리 대상: Running 이고 풀 요소를 입력으로 받는 task. 저장된 Run·후처리 handle 로 다시
+/// 감시할 회차는 뺀다. 그 프로세스는 살아 있을 수 있어 요소를 쥔 채 이어 가고, 끝난 것을 확인한 뒤
+/// 반환한다([`crate::runner_host::release_own_holdings`]). 예산 요구량이 있는 회차는
 /// 예산용 판정([`budget_judgement`])이 유지하면 뺀다. handle 을 읽지 못한 회차는 판정하지 않고 `unread` 에
-/// 적는다. 판정에 쓴 handle 을 함께 돌려준다. 별도 holder 로 얻은 점유와 candidates 풀에서 얻은 lease 만
-/// 쥔 회차는 여기서 끝내지 않는다. 저장된 handle 에 적힌 점유를 이어받은 러너나 그 회차를 끝내는 쪽이
-/// 돌려준다.
+/// 적는다. 판정에 쓴 handle 을 함께 돌려준다.
 fn restart_candidates(
     ctx: &RunnerContext,
     workspace_id: u32,
@@ -39,7 +36,7 @@ fn restart_candidates(
         Ok(tasks
             .into_iter()
             .filter(|t| matches!(t.state, TaskState::Running))
-            .filter(|t| own_semaphore(t).is_some() || own_lease(t).is_some())
+            .filter(wants_elements)
             .map(|t| (read_handle(mem, workspace_id, &t.id), t))
             .collect::<Vec<_>>())
     });
@@ -83,9 +80,8 @@ pub(super) fn purge_stale_holders(
         workspace_id,
         candidates,
         "purge",
-        move |mem, task, handle| {
-            let handle = handle.unwrap_or(&Value::Null);
-            if let Err(e) = release_recorded(mem, workspace_id, task, handle) {
+        move |mem, ops, task, _| {
+            if let Err(e) = release_own_holdings(mem, ops, workspace_id, &task.id) {
                 tracing::warn!(
                     "purge: holdings of {} not all returned; a later cleanup returns them if its handle is stored: {e}",
                     task.id
@@ -106,14 +102,19 @@ fn settle_and_fail(
     workspace_id: u32,
     candidates: Vec<(Task, Option<Value>)>,
     context: &'static str,
-    settles: impl Fn(&mut dyn MemoryStorage, &Task, Option<&Value>) -> bool + Send + Sync + 'static,
+    settles: impl Fn(&mut dyn MemoryStorage, &PoolOps, &Task, Option<&Value>) -> bool
+    + Send
+    + Sync
+    + 'static,
 ) {
     let now = now_ms();
     let seq = ctx.agent_seq.clone();
-    let transitioned = ctx.with_memory(move |mem| {
+    let ids: Vec<String> = candidates.iter().map(|(task, _)| task.id.clone()).collect();
+    let marked: Vec<(u32, &str)> = ids.iter().map(|id| (workspace_id, id.as_str())).collect();
+    let transitioned = ctx.settling(&marked, move |mem, ops| {
         let mut transitioned = Vec::new();
         for (task, handle) in &candidates {
-            if !settles(&mut *mem, task, handle.as_ref()) {
+            if !settles(&mut *mem, ops, task, handle.as_ref()) {
                 continue;
             }
             let mut store = TaskStore::new(&mut *mem, HOST_OWNER, seq.as_ref());
@@ -132,8 +133,8 @@ fn settle_and_fail(
 }
 
 /// 복원한 회차가 부팅 정리가 남겨 둔 점유를 넘겨받는다. Run·후처리와, 예산용 판정이 유지한
-/// 대기(`AwaitExternal`·`PolledDispatch`·`BarrierPoll`)는 semaphore·lease·handle 을 넘겨받아 TTL 을
-/// 갱신하고 끝날 때 반환한다. 얻은 점유를 handle 에 적은 다른 대기도 같다. 승인 예약은 모든 복원 회차가 넘겨받는다. 앞 호스트의 전처리가 남았으면 그 종료를
+/// 대기(`AwaitExternal`·`PolledDispatch`·`BarrierPoll`)는 handle 을 넘겨받아 끝날 때
+/// 반환한다. 승인 예약은 모든 복원 회차가 넘겨받는다. 앞 호스트의 전처리가 남았으면 그 종료를
 /// 이어서 확인한다. 읽지 못하면 아무것도 넘겨받지 않고 오류를 돌려준다.
 pub(super) fn adopt_reloaded(
     ctx: &RunnerContext,
@@ -148,18 +149,16 @@ pub(super) fn adopt_reloaded(
         let adopted = match (&handle, task) {
             (Some(handle), Some(task))
                 if handle_resumes(handle, &task)
-                    || budget_judgement(Some(handle), &task) == BudgetResume::Keep
-                    || records_holdings(handle, &task) =>
+                    || budget_judgement(Some(handle), &task) == BudgetResume::Keep =>
             {
-                let held = holdings_to_adopt(mem, workspace_id, &task, handle)?;
-                Some((task, held))
+                Some(task)
             }
             _ => None,
         };
         Ok((handle, adopted))
     })?;
-    if let (Some(handle), Some((task, held))) = (&handle, adopted) {
-        exec.adopt_run(workspace_id, &task, handle, held);
+    if let (Some(handle), Some(task)) = (&handle, adopted) {
+        exec.adopt_run(workspace_id, &task, handle);
     }
     exec.adopt_budget(workspace_id, task_id);
     if let Some(handle) = &handle
@@ -234,7 +233,9 @@ pub(super) fn release_reloaded_holdings(
         );
         return false;
     };
-    if let Err(e) = ctx.with_memory(move |mem| release_own_holdings(mem, workspace_id, &task)) {
+    if let Err(e) = ctx.settling(&[(workspace_id, task_id)], move |mem, ops| {
+        release_own_holdings(mem, ops, workspace_id, &task.id)
+    }) {
         tracing::warn!(
             "agent runner ws{workspace_id}: holdings of {task_id} not all returned; its handle stays for a retry: {e}"
         );
@@ -285,7 +286,7 @@ pub(super) fn rejudge_unwatched_budget_runs(
         workspace_id,
         candidates,
         "budget re-check",
-        move |mem, task, _| {
+        move |mem, ops, task, _| {
             // 판정과 반환에 같은 handle 을 쓴다. 읽지 못하면 판정하지 않는다.
             let Ok(handle) = read_handle(&*mem, workspace_id, &task.id) else {
                 return false;
@@ -293,8 +294,7 @@ pub(super) fn rejudge_unwatched_budget_runs(
             if budget_judgement(handle.as_ref(), task) != BudgetResume::Return {
                 return false;
             }
-            let found = handle.as_ref().unwrap_or(&Value::Null);
-            let returned = release_recorded(mem, workspace_id, task, found);
+            let returned = release_own_holdings(mem, ops, workspace_id, &task.id);
             if let Err(e) = &returned {
                 tracing::warn!("budget re-check of {} kept its reservation: {e}", task.id);
             }

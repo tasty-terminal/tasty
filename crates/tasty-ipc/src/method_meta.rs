@@ -22,7 +22,7 @@ pub enum MethodEffect {
     Read,
     /// 상태를 바꾸지만 두 번째 전달이 **같은 끝 상태로 수렴**한다. 값을 호출자가 주는
     /// 쓰기(`*.set` · 이름을 지정한 삭제)와, 이미 멱등 계약을 문서로 든 것
-    /// (`agent.lease_acquire` 의 같은 holder 재획득)이 여기다.
+    /// (`agent.barrier_create` 의 같은 이름 재생성)이 여기다.
     Idempotent,
     /// 두 번째 전달이 **두 번째 효과**를 남긴다. 새 id 를 내는 생성, 누적되는 기록,
     /// 밖으로 나가는 전송, 그리고 시점이 값이 되는 것(`surface.set_mark`)이 여기다.
@@ -585,23 +585,8 @@ pub const METHOD_TABLE: &[(&str, MethodMeta)] = {
         ("agent.barrier_signal", plugin(Mutate, &[AgentManage])),
         ("agent.barrier_await", plugin(Read, &[AgentManage])),
         ("agent.barrier_state", plugin(Read, &[AgentManage])),
-        ("agent.semaphore_create", plugin(Idempotent, &[AgentManage])),
-        (
-            "agent.semaphore_set_permits",
-            plugin(Idempotent, &[AgentManage]),
-        ),
-        (
-            "agent.semaphore_acquire",
-            plugin(Idempotent, &[AgentManage]),
-        ),
-        (
-            "agent.semaphore_release",
-            plugin(Idempotent, &[AgentManage]),
-        ),
         ("agent.barrier_list", plugin(Read, &[AgentManage])),
         ("agent.barrier_delete", plugin(Idempotent, &[AgentManage])),
-        ("agent.semaphore_list", plugin(Read, &[AgentManage])),
-        ("agent.semaphore_delete", plugin(Idempotent, &[AgentManage])),
         // 장비 예산 장부. 예약 등록·반환과 예산 설정은 다시 보내면 다른 결과가 나올 수 있어 Mutate 다.
         // heartbeat 를 싣는 조회는 대기 항목의 시각만 새로 적어 다시 보내도 결과가 같다.
         ("agent.budget_reserve", plugin(Mutate, &[AgentManage])),
@@ -609,9 +594,12 @@ pub const METHOD_TABLE: &[(&str, MethodMeta)] = {
         ("agent.budget_release", plugin(Mutate, &[AgentManage])),
         ("agent.budget_list", plugin(Read, &[AgentManage])),
         ("agent.budget_set", plugin(Mutate, &[AgentManage])),
-        ("agent.lease_acquire", plugin(Idempotent, &[AgentManage])),
-        ("agent.lease_release", plugin(Idempotent, &[AgentManage])),
-        ("agent.lease_list", plugin(Read, &[AgentManage])),
+        // 자원 풀. 배정은 다시 보내면 요소를 하나 더 받으므로 Mutate 다. 목록은 풀의 읽기 스크립트를
+        // 실행하지만 호스트 상태를 바꾸지 않는다.
+        ("agent.pool_acquire", plugin(Mutate, &[AgentManage])),
+        ("agent.pool_release", plugin(Idempotent, &[AgentManage])),
+        ("agent.pool_list", plugin(Read, &[AgentManage])),
+        ("agent.pool_clear_fault", plugin(Idempotent, &[AgentManage])),
         ("agent.task_reduce", plugin(Mutate, &[AgentManage])),
         ("agent.rate_limit_set", plugin(Idempotent, &[AgentManage])),
         ("agent.rate_limit_list", plugin(Read, &[AgentManage])),

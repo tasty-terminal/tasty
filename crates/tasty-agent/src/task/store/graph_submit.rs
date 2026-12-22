@@ -480,6 +480,15 @@ impl TaskStore<'_> {
         let everything: Vec<&Task> = visible.iter().chain(planned.iter()).collect();
         route::check_route_inputs(&planned, &everything)
             .map_err(|f| AgentError::TypeContract(Box::new(f)))?;
+        if let Some((task, field, why)) =
+            super::super::binding::shared_element(everything.iter().copied())
+        {
+            let at = planned.iter().position(|t| t.id == task).map_or_else(
+                || "/tasks".to_string(),
+                |i| format!("/tasks/{i}/bindings/{field}"),
+            );
+            return Err(graph_error(why, at));
+        }
 
         let mut all = visible.to_vec();
         all.extend(planned.iter().cloned());

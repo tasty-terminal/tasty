@@ -148,6 +148,7 @@ mod answered {
             completion: Arc::new(crate::completion::fixture::Resolver::default()),
             report_limits: Default::default(),
             budget: Default::default(),
+            pools: Default::default(),
             host_dispatch_timeout: crate::runner_host::HOST_DISPATCH_TIMEOUT,
         }
     }
@@ -448,26 +449,35 @@ mod answered {
 
         use tasty_agent::runner::{DispatchOutcome, RunnerLoop, TaskExecutor};
         use tasty_agent::task::{TaskCreateOpts, contract::TaskContract};
-        use tasty_agent::{OnFailure, SemaphoreStore, TaskCommand, TaskState};
+        use tasty_agent::{OnFailure, TaskCommand, TaskState};
         use tasty_memory::testing::faults::{Faults, FaultyStore};
 
         use super::*;
+        use crate::pool::fixture as pool_fixture;
         use crate::runner_host::HANDLE_KEY_PREFIX;
 
-        /// 맡긴 task 하나가 도는 중인 저장소. 이 머신에서 semaphore 를 하나 쥔다.
+        /// 맡긴 task 하나가 도는 중인 저장소. 이 머신에서 풀 `gpu` 의 하나뿐인 요소가 그 task 에 이어져 있다.
         struct Placing {
             faults: Arc<Faults>,
             ctx: RunnerContext,
             task: Task,
             ticket: Value,
+            /// 풀 정의를 둔 폴더.
+            _pool_defs: tempfile::TempDir,
         }
 
         impl Placing {
             fn new(handle_status: Option<Value>, accepted: Option<Value>) -> Self {
                 let faults = Arc::new(Faults::default().reading(HANDLE_KEY_PREFIX));
                 let ctx = context(Arc::new(Mutex::new(FaultyStore::new(faults.clone()))));
-                let contract: TaskContract =
-                    serde_json::from_value(json!({"contract_version": 2})).unwrap();
+                let pool_defs = tempfile::tempdir().unwrap();
+                pool_fixture::define_slots(&ctx.pools, pool_defs.path(), "gpu", 1);
+                let contract: TaskContract = serde_json::from_value(json!({
+                    "contract_version": 2,
+                    "input_schema": {"type": "object",
+                                     "fields": {"gpu": {"type": "pool_element"}}},
+                    "bindings": {"gpu": {"take": "gpu"}}}))
+                .unwrap();
                 let command: TaskCommand = serde_json::from_value(json!({
                     "kind": "custom", "ipc_method": placed::RUN_METHOD,
                     "params": {"labels": [MACHINE]}}))
@@ -489,7 +499,7 @@ mod answered {
                                 command,
                                 depends_on: vec![],
                                 on_failure: OnFailure::Abort,
-                                metadata: json!({"semaphore": {"name": "gpu", "max": 1}}),
+                                metadata: Value::Null,
                                 now_ms: 1000,
                             },
                             contract,
@@ -503,9 +513,7 @@ mod answered {
                             .unwrap();
                     }
                     let task = store.get(1, &id).unwrap().unwrap();
-                    let mut semaphores = SemaphoreStore::new(&mut *mem, HOST_OWNER);
-                    semaphores.create(1, "gpu", 1, 1000).unwrap();
-                    semaphores.acquire(1, "gpu", &id, None, 1100).unwrap();
+                    pool_fixture::task_takes(&ctx.pools, "gpu", 1, &id);
                     let attempt = task.attempt.as_ref().map(|a| a.id.clone());
                     let value = handle_value(record, attempt.as_deref());
                     mem.put(
@@ -523,6 +531,7 @@ mod answered {
                     ctx,
                     task,
                     ticket,
+                    _pool_defs: pool_defs,
                 }
             }
 
@@ -536,18 +545,27 @@ mod answered {
                 exec
             }
 
+            /// 저장소의 task 를 `state` 로 끝낸다. 러너는 끝난 task 의 회차를 놓는다. 끝나지 않은 task 의
+            /// 요소는 회차를 놓아도 그 task 에 남으므로, 요소가 남는 이유를 가리려면 먼저 끝낸다.
+            fn ends(&self, state: TaskState) {
+                let seq = self.ctx.agent_seq.clone();
+                self.ctx.with_store(|mem| {
+                    TaskStore::new(mem, HOST_OWNER, seq.as_ref())
+                        .set_state(1, &self.task.id, state, 1200)
+                        .unwrap();
+                });
+            }
+
             fn stand(&self, exec: &HostExecutor) -> Stand {
                 let found = exec.stored_placement(1, &self.task.id).unwrap();
                 found.expect("the handle stays").1
             }
 
+            /// 풀 `gpu` 의 요소를 쥔 주인의 수. 쥔 주인은 이 task 뿐이어야 한다.
             fn holders(&self) -> usize {
-                self.ctx.with_store(|mem| {
-                    SemaphoreStore::new(mem, HOST_OWNER)
-                        .get(1, "gpu")
-                        .unwrap()
-                        .map_or(0, |s| s.holders.len())
-                })
+                let holders = pool_fixture::holders(&self.ctx.pools, "gpu");
+                assert!(holders.iter().all(|id| *id == self.task.id), "{holders:?}");
+                holders.len()
             }
         }
 
@@ -662,6 +680,7 @@ mod answered {
         fn cancelling_before_the_first_poll_after_a_restore_keeps_the_holdings() {
             let f = Placing::new(Some(Placing::at().status("running")), None);
             let mut exec = f.restored();
+            f.ends(TaskState::Cancelled);
             exec.release_permit(&f.task.id);
             assert_eq!(f.holders(), 1);
             assert_eq!(f.stand(&exec), Stand::At(Placing::at()));
@@ -671,6 +690,7 @@ mod answered {
         fn a_task_that_was_never_handed_over_returns_its_holdings_at_once() {
             let f = Placing::new(Some(json!({"state": "waiting", "reason": "busy"})), None);
             let mut exec = f.restored();
+            f.ends(TaskState::Cancelled);
             exec.release_permit(&f.task.id);
             assert_eq!(f.holders(), 0);
             assert!(exec.stored_placement(1, &f.task.id).unwrap().is_none());
@@ -687,6 +707,7 @@ mod answered {
                 exec.placements.get(&f.task.id),
                 Some(Placement::Restored)
             ));
+            f.ends(TaskState::Cancelled);
             Faults::arm(&f.faults.key_reads, 1);
             exec.release_permit(&f.task.id);
             assert_eq!(f.faults.key_reads.load(Ordering::SeqCst), 0);
@@ -708,6 +729,9 @@ mod answered {
                 panic!("{outcome:?}");
             };
             assert!(reason.starts_with(DISPATCH_OUTCOME_UNKNOWN), "{reason}");
+            f.ends(TaskState::Unknown {
+                reason: Some(reason),
+            });
             exec.release_permit(&f.task.id);
             assert_eq!(f.holders(), 1);
         }

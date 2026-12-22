@@ -1,9 +1,9 @@
-//! dispatch 게이트의 마지막 단계: 장비 예산. lease → semaphore → 예산 순이고, 예산이 모자라면
-//! 앞의 두 점유를 돌려주고 Deferred 로 둔다. 요구량을 선언하지 않은 task(0)는 이 게이트를 거치지 않는다.
-//! 승인은 그 task 자신의 dispatch 시도 안에서만 일어난다([`tasty_agent::budget::judge`]).
+//! dispatch 게이트의 장비 예산과 이름 붙인 한도. 예산이 모자라면 task 는 아무것도 쥐지 않은 채 대기
+//! 정책대로 기다리거나 실패한다. 승인받은 뒤 풀 요소를 받지 못하면 예약을 대기로 되돌린다
+//! ([`super::elements`]). 요구량을 선언하지 않은 task(0)는 이 게이트를 거치지 않는다. 승인은 그 task
+//! 자신의 dispatch 시도 안에서만 일어난다([`tasty_agent::budget::judge`]).
 
 use tasty_agent::budget::{self, GateDecision};
-use tasty_agent::runner::DispatchOutcome;
 use tasty_agent::{Task, TaskId};
 use tasty_memory::writer::Blocked;
 
@@ -12,9 +12,18 @@ use tasty_agent::budget::{EntryOrigin, EntryState, LedgerStore};
 use tasty_memory::HOST_OWNER;
 
 use super::holdings::{BudgetResume, budget_resumes_after_restart};
-use super::ttl_renewal::Holding;
 use super::{HostExecutor, RunnerContext};
 use crate::budget::{task_demand, transact};
+
+/// 예산 게이트의 결과.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum BudgetGate {
+    Granted,
+    /// 예산이나 이름 붙인 한도가 모자라 기다린다. task 의 대기 정책이 적용된다.
+    Waiting,
+    /// 판정을 저장하지 못했다. 정책과 상관없이 다음 tick 에 다시 판정한다.
+    Retry,
+}
 
 impl HostExecutor {
     /// 이 executor 가 아직 쥐거나 지켜보는 task: 예산 표지, 저장·넘겨받은 handle, 종료를 기다리는
@@ -28,22 +37,43 @@ impl HostExecutor {
             .collect()
     }
 
-    /// 앞 게이트를 통과한 뒤 예산 게이트를 지난다. 기다리거나 실패하면 lease·permit 을 돌려준다.
-    pub(super) fn pass_budget_gate(&mut self, task: &Task) -> Result<(), DispatchOutcome> {
-        let outcome = match self.try_acquire_budget(task) {
-            Ok(true) => return Ok(()),
-            Ok(false) => DispatchOutcome::Deferred,
-            Err(e) => DispatchOutcome::PermanentFail(format!("resources: {e}")),
+    /// 승인받은 예약을 대기 항목으로 되돌린다. 풀 요소를 받지 못해 실행하지 못한 task 가 예산만 쥔 채
+    /// 기다리지 않게 한다. 되돌리지 못하면 반환할 것으로 남겨 다음 tick 이 다시 한다.
+    pub(super) fn yield_budget(&mut self, task_id: &TaskId) {
+        let Some(&ws) = self.held_budget.get(task_id) else {
+            return;
         };
-        self.release_held(Holding::Permit, &task.id, false);
-        self.release_held(Holding::Lease, &task.id, false);
-        Err(outcome)
+        let id = task_id.clone();
+        let (runtime, clock) = (self.ctx.budget.clone(), self.holding_clock.clone());
+        let res = self.ctx.with_memory(move |mem| {
+            let ctx = runtime.snapshot(clock.now_ms()).context();
+            transact(mem, |l| budget::runner_yield(l, ws, &id, &ctx)).map(|_| ())
+        });
+        match res {
+            Ok(()) => {
+                self.held_budget.remove(task_id);
+            }
+            Err(e) => self.owe(task_id, false, "budget reservation", &e),
+        }
     }
 
     /// 요구량이 없으면 `Ok(true)`, 승인되면 `Ok(true)`, 기다리면 `Ok(false)`. 선언이 잘못됐거나
     /// 장부를 쓰지 못하면 `Err` 다.
+    #[cfg(test)]
     pub(super) fn try_acquire_budget(&mut self, task: &Task) -> Result<bool, String> {
+        self.budget_gate(task)
+            .map(|gate| gate == BudgetGate::Granted)
+    }
+
+    /// [`Self::try_acquire_budget`] 와 같되 기다리는 까닭을 가른다. 정의하지 않은 이름 붙인 한도나 그 전체
+    /// 양보다 큰 요구는 기다려도 받을 수 없으므로 `Err` 다.
+    pub(super) fn budget_gate(&mut self, task: &Task) -> Result<BudgetGate, String> {
         let amount = task_demand(task)?;
+        let limits = crate::budget::task_limits(task)?;
+        let defined = self.ctx.budget.limits();
+        if let Some(reason) = budget::limits_never_fit(&defined, &limits) {
+            return Err(reason);
+        }
         // 새 세션을 띄우는 agent task 는 세션이 뜰 때까지 그 종류의 세션 몫을 함께 잡는다. 세션이
         // 떠서 그 surface 의 항목으로 귀속되면 이 몫을 돌려준다.
         let session = match &task.command {
@@ -54,8 +84,13 @@ impl HostExecutor {
             } => self.ctx.budget.session_amount(provider),
             _ => budget::Amount::default(),
         };
-        if amount.is_zero() && session.is_zero() {
-            return Ok(true);
+        let demand = budget::RunnerDemand {
+            amount,
+            session,
+            limits,
+        };
+        if demand.is_zero() {
+            return Ok(BudgetGate::Granted);
         }
         let ws = task.workspace_id;
         let task_id = task.id.clone();
@@ -66,8 +101,8 @@ impl HostExecutor {
             transact(mem, |l| {
                 // 방금 뜨거나 닫힌 세션을 먼저 반영해 남은 몫을 지금 상태로 판정한다.
                 let seq = runtime.apply_sessions(l, &ctx);
-                let decision =
-                    budget::runner_request_with_session(l, ws, &task_id, amount, session, &ctx);
+                budget::set_limits(l, &defined);
+                let decision = budget::runner_request_for(l, ws, &task_id, demand.clone(), &ctx);
                 (decision, seq)
             })
         });
@@ -80,21 +115,21 @@ impl HostExecutor {
         match result {
             Ok(Ok(GateDecision::Granted)) => {
                 self.held_budget.insert(task.id.clone(), ws);
-                Ok(true)
+                Ok(BudgetGate::Granted)
             }
             Ok(Ok(GateDecision::Waiting(reasons))) => {
                 tracing::debug!(task = %task.id, ?reasons, "agent task waits for the machine budget");
-                Ok(false)
+                Ok(BudgetGate::Waiting)
             }
             Ok(Err(e)) => Err(e),
             // 접수되지 않았다. 바뀐 것이 없어 다음 tick 에 다시 판정한다.
-            Err(Blocked::Refused(_)) => Ok(false),
+            Err(Blocked::Refused(_)) => Ok(BudgetGate::Retry),
             Err(blocked @ Blocked::Storage(_)) => Err(blocked.to_string()),
             // 승인됐는지 모른다. 이 task 의 항목을 지운 뒤 다음 tick 에 다시 세운다.
             Err(Blocked::Unknown(_)) => {
                 self.held_budget.insert(task.id.clone(), ws);
                 self.release_budget(&task.id, false);
-                Ok(false)
+                Ok(BudgetGate::Retry)
             }
         }
     }
@@ -136,7 +171,7 @@ impl HostExecutor {
         }
     }
 
-    /// 앞 게이트(lease·semaphore)에서 막혔다. 예산 대기 항목이 있으면 연속 실패 수를 센다.
+    /// 예산을 보기 전에 풀 요소에서 막혔다. 예산 대기 항목이 있으면 연속 실패 수를 센다.
     pub(super) fn note_front_gate_deferred(&self, task: &Task) {
         if task.metadata.get("resources").is_none() {
             return;

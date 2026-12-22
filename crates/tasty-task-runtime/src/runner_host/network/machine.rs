@@ -71,12 +71,79 @@ impl Reach {
         }
     }
 
-    pub(super) fn capacity(&self) -> Result<Capacity, String> {
+    /// 그 머신의 예산과 쓰는 양, 그리고 조회 응답 전체(이름 붙인 한도를 읽는다).
+    pub(super) fn capacity(&self) -> Result<(Capacity, Value), String> {
         let view = self
             .request("agent.budget_list", json!({}), None)
             .map_err(|e| e.to_string())?;
-        serde_json::from_value(view).map_err(|e| format!("agent.budget_list: {e}"))
+        let capacity =
+            serde_json::from_value(view.clone()).map_err(|e| format!("agent.budget_list: {e}"))?;
+        Ok((capacity, view))
     }
+
+    /// 그 머신이 이름 붙인 한도와 자원 풀로 이 task 를 받을 수 있는가. 고르는 쪽은 받을 수 있는지만 묻고,
+    /// 요소의 배정은 맡은 머신이 한다.
+    pub(super) fn offers(&self, budget: &Value, needs: &Needs) -> Offer {
+        for (name, want) in &needs.limits {
+            let limit = &budget["limits"][name];
+            let (Some(total), Some(used)) = (limit["total"].as_u64(), limit["used"].as_u64())
+            else {
+                return Offer::Never(format!("limit '{name}' is not defined"));
+            };
+            if u64::from(*want) > total {
+                return Offer::Never(format!(
+                    "limit '{name}' is {total}, the task asks for {want}"
+                ));
+            }
+            if used + u64::from(*want) > total {
+                return Offer::Busy(format!("limit '{name}' is in use"));
+            }
+        }
+        for pool in &needs.pools {
+            let listed = match self.request("agent.pool_list", json!({ "pool": pool }), None) {
+                Ok(listed) => listed,
+                Err(CallError::Refused { message, .. }) => {
+                    return Offer::Never(format!("pool '{pool}': {message}"));
+                }
+                Err(e) => return Offer::Busy(format!("pool '{pool}': {e}")),
+            };
+            let Some(view) = listed["pools"].get(0) else {
+                return Offer::Never(format!("pool '{pool}' is not defined"));
+            };
+            if let Some(error) = view["error"].as_str() {
+                return Offer::Never(format!("pool '{pool}': {error}"));
+            }
+            let free = view["elements"]
+                .as_array()
+                .is_some_and(|all| all.iter().any(|e| e["state"] == "free"));
+            let creates = view["scripts"]
+                .as_array()
+                .is_some_and(|scripts| scripts.iter().any(|s| s == "create"));
+            if !free && !creates {
+                return Offer::Busy(format!("pool '{pool}' has no free element"));
+            }
+        }
+        Offer::Now
+    }
+}
+
+/// 맡길 task 가 그 머신에 요구하는 것 가운데 예산 말고의 것.
+#[derive(Debug, Default)]
+pub(super) struct Needs {
+    /// 이름 붙인 한도와 쓰는 양.
+    pub(super) limits: tasty_agent::budget::Limits,
+    /// 그 머신에서 요소를 받을 풀.
+    pub(super) pools: Vec<String>,
+}
+
+/// 후보가 task 를 받을 수 있는가.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Offer {
+    Now,
+    /// 지금은 자리가 없다. 기다리면 받을 수 있다.
+    Busy(String),
+    /// 그 머신에는 정의가 없어 기다려도 받을 수 없다.
+    Never(String),
 }
 
 /// 이 머신의 IPC 큐가 낸 실패를, 다른 머신이 같은 사실에 쓰는 답으로 옮긴다.

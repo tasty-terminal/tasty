@@ -7,9 +7,9 @@ use serde_json::{Value, json};
 use tasty_memory::Scope;
 use tasty_utils::id::WorkspaceId;
 
-use super::super::binding::{JobDocTypes, schema_at, source_schema_of};
+use super::super::binding::{self, JobDocTypes, schema_at, source_schema_of};
 use super::super::contract::{self, FailureStage, TaskFailure};
-use super::super::types::{TypeDefs, TypeSchema};
+use super::super::types::{TypeDefs, TypeKind, TypeSchema};
 use super::super::workflow::run::{
     self, JOB_KEY_PREFIX, JobSpec, MAX_RESULT_NAMES, MAX_SKELETON_BYTES, RUN_KEY_PREFIX,
     RUN_RECORD_FORMAT, ResultSource, StartWhen, WorkflowSpec,
@@ -194,6 +194,12 @@ impl TaskStore<'_> {
             jobs: planned.into_iter().flatten().collect(),
             warnings,
         };
+        if let Some((task, field, why)) = binding::shared_element(plan.tasks()) {
+            return Err(workflow_error(
+                format!("task {task}, input '{field}': {why}"),
+                "/jobs",
+            ));
+        }
         // 머리는 이름과 job 요약만 싣는다. 넣을 값이 정해졌으므로 여기서 크기를 잰다.
         let head = json!({
             "record_format": RUN_RECORD_FORMAT,
@@ -249,6 +255,8 @@ fn workflow_inputs(spec: &WorkflowSpec, template: bool) -> Result<(TypeSchema, V
     let schema = TypeSchema::from_json(&json!({"type": "object", "fields": spec.inputs}))
         .and_then(|s| defs.check_schema_at(&s, "").map(|()| s))
         .map_err(|e| workflow_error(format!("inputs: {e}"), format!("/inputs{}", e.path)))?;
+    binding::check_element_inputs(&defs, &schema)
+        .map_err(|why| workflow_error(format!("inputs: {why}"), "/inputs"))?;
     if template {
         return Ok((schema, Value::Null));
     }
@@ -262,10 +270,60 @@ fn workflow_inputs(spec: &WorkflowSpec, template: bool) -> Result<(TypeSchema, V
             )),
         };
     }
-    let value = defs
-        .validate(&schema, &given)
+    // 요소 타입 입력의 값은 요소 문서가 아니라 요소의 출처(새로 받기, 터미널이 받아 둔 요소)다.
+    let (plain, plain_given, elements) = split_element_inputs(&defs, &schema, given)?;
+    let mut value = defs
+        .validate(&plain, &plain_given)
         .map_err(|e| workflow_error(format!("input values: {e}"), format!("/inputs{}", e.path)))?;
+    if let Some(m) = value.as_object_mut() {
+        m.extend(elements);
+    }
     Ok((schema, value))
+}
+
+/// 입력 선언과 값을 요소 타입 입력과 나머지로 나눈다. 요소 타입 입력의 값은 출처 형식으로 검사한다.
+fn split_element_inputs(
+    defs: &TypeDefs,
+    schema: &TypeSchema,
+    given: Value,
+) -> Result<(TypeSchema, Value, serde_json::Map<String, Value>)> {
+    let elements = binding::element_fields(defs, schema);
+    let (TypeKind::Object { fields }, Value::Object(mut given)) = (schema.kind.clone(), given)
+    else {
+        return Err(workflow_error("input values must be an object", "/inputs"));
+    };
+    let mut plain = fields;
+    let mut values = serde_json::Map::new();
+    for (name, declared) in elements {
+        plain.remove(&name);
+        let at = format!("/inputs/{name}");
+        let Some(value) = given.remove(&name) else {
+            return Err(workflow_error(
+                format!(
+                    "input values: pool element input '{name}' needs a source: \
+                     {{\"take\": \"<pool>\"}} or {{\"held\": {{\"pool\": \"<pool>\", \"id\": \"<element>\"}}}}"
+                ),
+                at,
+            ));
+        };
+        let source = crate::pool::ElementSource::from_value(&value)
+            .map_err(|e| workflow_error(format!("input values: '{name}': {e}"), at.clone()))?;
+        if let Some(declared) = declared.filter(|d| d != source.pool()) {
+            return Err(workflow_error(
+                format!(
+                    "input values: '{name}' takes an element of pool '{declared}', not '{}'",
+                    source.pool()
+                ),
+                at,
+            ));
+        }
+        values.insert(name, value);
+    }
+    Ok((
+        TypeSchema::new(TypeKind::Object { fields: plain }),
+        Value::Object(given),
+        values,
+    ))
 }
 
 /// job 층 규칙: id 형식·중복, `needs` 존재·중복·자기 참조, `result` 이름 수·형식, 골격 크기.
@@ -353,6 +411,15 @@ pub(super) fn result_types(
                 format!("{loc}/from_task"),
             ));
         };
+        if source.read == binding::SourceRead::Element {
+            return Err(workflow_error(
+                format!(
+                    "result {name}: a pool element is not a job result; it goes back to the pool \
+                     when the last task holding it ends"
+                ),
+                format!("{loc}/read"),
+            ));
+        }
         let (defs, schema) = source_schema_of(task, source.read)
             .map_err(|m| workflow_error(format!("result {name}: {m}"), format!("{loc}/read")))?;
         let (sub, _) = schema_at(&defs, &schema, &source.pointer).map_err(|e| {

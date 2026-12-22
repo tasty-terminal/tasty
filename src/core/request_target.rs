@@ -196,7 +196,7 @@ fn numeric_or_numeric_string(params: &serde_json::Value, key: &str) -> Option<u6
 /// 라우터가 모든 engine의 열린 surface를 요청에 붙인다.
 #[cfg(feature = "gui")]
 pub(crate) fn needs_open_surfaces_of_every_engine(method: &str) -> bool {
-    method == "memory.import" || method == "terminal.tree"
+    method == "memory.import" || method == "terminal.tree" || method == "agent.pool_acquire"
 }
 
 /// 주어진 engine 전체의 열린 surface. 창·parked·임시 engine을 모두 넘겨야 한다.

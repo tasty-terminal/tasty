@@ -41,6 +41,11 @@ impl App {
         // 닫힌 surface 가 세션이었으면 그 사용량을 예산 장부에서 뺀다.
         for closed in &drained {
             crate::app::settings::session_budget::closed(&self.services, closed.surface_id);
+            // 그 surface 에 묶인 풀 요소를 돌려준다.
+            self.services
+                .tasks
+                .pools()
+                .surface_closed(closed.surface_id);
         }
         let scripts = self.autofire_scripts();
         let lua_send = crate::app::dispatch::lua_commands::lua_send!(self);

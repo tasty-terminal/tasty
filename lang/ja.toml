@@ -2325,8 +2325,11 @@ command_workspace_id_overridden = "--command JSON の workspace_id({}) が --wor
 flag_file_read_failed = "エラー: {} を読み込めませんでした ({} 用): {}"
 flag_not_json = "エラー: {} を JSON として解析できませんでした: {}"
 purge_filter_required = "エラー: --states または --older-than-ms を指定してください。条件なしでワークスペース内の全タスクを削除することはできません。"
-metadata_not_object = "エラー: --concurrency-limit と併用するには --metadata は JSON オブジェクトである必要があります"
-metadata_semaphore_conflict = "エラー: --metadata に既に 'semaphore' が設定されています — 削除するか --concurrency-limit を外してください"
+pool_def_bad_name = "'{}' はプール名として使えません。英小文字、数字、'_'、'-' で 1〜64 文字にしてください。"
+pool_def_not_object = "プール定義は JSON オブジェクトである必要があります。"
+pool_def_no_name = "プール名がありません。--name を指定するか、定義に `name` を入れてください。"
+pool_def_invalid = "プール定義を保存しませんでした: {}"
+pool_def_not_found = "'{}' という名前で保存されたプール定義はありません。`tasty agent pool-def-list` を確認してください。"
 report_address_missing = "エラー: report アドレスがありません。--address を指定するか、タスクランナーが起動したプロセス (TASTY_TASK_REPORT があります) から実行してください。"
 input_address_missing = "エラー: 入力待ちのアドレスがありません。--address を指定するか、タスクランナーが起動した `run` タスク (TASTY_TASK_INPUT があります) から実行してください。"
 report_address_invalid = "エラー: {}"
@@ -6603,7 +6606,7 @@ help = "出力形式: markdown | json (既定: markdown)"
 help = "ipc_calls の上位項目の件数 (既定: 10)"
 
 [cli.help._root.agent]
-about = "エージェントのタスク、barrier、semaphore、lease、reducer、呼び出しレート制限を管理します"
+about = "エージェントのタスク、barrier、リソースプール、reducer、呼び出しレート制限を管理します"
 
 [cli.help._root.agent.task-create]
 about = "ワークスペースにタスクを作成します。まだ実行はしません"
@@ -6626,9 +6629,6 @@ help = "失敗時の処理: abort | continue_downstream | fallback:<task_id> (�
 
 [cli.help._root.agent.task-create.arg.metadata]
 help = "メタデータ JSON（自由形式、task に付く）"
-
-[cli.help._root.agent.task-create.arg.concurrency_limit]
-help = "`metadata.semaphore.name` を簡単に指定するオプションです。同じセマフォのタスクの同時実行数を制限し、残りは許可が空くまで `ready` で待ちます。`--metadata` と併用するとマージしますが、既に `semaphore` があれば競合します。"
 
 [cli.help._root.agent.task-create.arg.reserved_for_fallback]
 help = "後のtask-create --on-failure fallback:<this-id>で主タスクに関連付けるまで、fallback候補をwaitingに保ちます。2つの呼び出しの間にrunnerが候補を実行するのを防ぎます。主タスクが関連付けられなければ待機し続けます"
@@ -6762,6 +6762,12 @@ help = "ワークフロー入力を `NAME=JSON` で渡す。文字列以外の�
 [cli.help._root.agent.workflow-submit.arg.file_inputs]
 help = "ワークフロー入力を `NAME=PATH` で渡す。ファイルの内容を文字列として送る。ファイルはコマンド実行時に読み込み、UTF-8 でなければならない。入力が複数あるときはオプションを繰り返す"
 
+[cli.help._root.agent.workflow-submit.arg.pool_inputs]
+help = "pool_element 型のワークフロー入力を `NAME=POOL` で 1 つ指定する。その入力を読むタスクが実行されるときに、そのプールの空き要素を受け取る。入力が複数ならオプションを繰り返す"
+
+[cli.help._root.agent.workflow-submit.arg.element_inputs]
+help = "pool_element 型のワークフロー入力を `NAME=POOL/ELEMENT` で 1 つ指定する。端末が `pool-acquire` で受け取っておいた要素である。その入力を読むタスクが要素の持ち主になる。入力が複数ならオプションを繰り返す"
+
 [cli.help._root.agent.workflow-submit.arg.task]
 help = "ワークフローが `tasks` に宣言したこのタスクだけを実行する。入力フィールドは `--input`、`--input-file`、`--input-json` で埋め、ワークフローの job は実行しない"
 
@@ -6788,6 +6794,12 @@ help = "ワークフロー入力を `NAME=JSON` で渡す。文字列以外の�
 
 [cli.help._root.agent.workflow-run.arg.file_inputs]
 help = "ワークフロー入力を `NAME=PATH` で渡す。ファイルの内容を文字列として送る。ファイルはコマンド実行時に読み込み、UTF-8 でなければならない。入力が複数あるときはオプションを繰り返す"
+
+[cli.help._root.agent.workflow-run.arg.pool_inputs]
+help = "pool_element 型のワークフロー入力を `NAME=POOL` で 1 つ指定する。その入力を読むタスクが実行されるときに、そのプールの空き要素を受け取る。入力が複数ならオプションを繰り返す"
+
+[cli.help._root.agent.workflow-run.arg.element_inputs]
+help = "pool_element 型のワークフロー入力を `NAME=POOL/ELEMENT` で 1 つ指定する。端末が `pool-acquire` で受け取っておいた要素である。その入力を読むタスクが要素の持ち主になる。入力が複数ならオプションを繰り返す"
 
 [cli.help._root.agent.workflow-run.arg.task]
 help = "定義が `tasks` に宣言したこのタスクだけを実行する"
@@ -7040,58 +7052,6 @@ help = "ワークスペース id（フォーカス非依存 — 必須）"
 [cli.help._root.agent.barrier-state.arg.name]
 help = "読む barrier 名"
 
-[cli.help._root.agent.semaphore-create]
-about = "permit N 個の semaphore を作る"
-
-[cli.help._root.agent.semaphore-create.arg.workspace_id]
-help = "ワークスペース id（フォーカス非依存 — 必須）"
-
-[cli.help._root.agent.semaphore-create.arg.name]
-help = "semaphore 名（ワークスペース内で一意）"
-
-[cli.help._root.agent.semaphore-create.arg.permits]
-help = "permit 数（1 以上）"
-
-[cli.help._root.agent.semaphore-set-permits]
-about = "セマフォの許可数を変更します。増やすとすぐに反映します。減らしても既存の許可は取り消さず、現在の保持者数が新しい上限を下回るまで新規取得を拒否します。"
-
-[cli.help._root.agent.semaphore-set-permits.arg.workspace_id]
-help = "ワークスペース id（フォーカス非依存 — 必須）"
-
-[cli.help._root.agent.semaphore-set-permits.arg.name]
-help = "サイズを変える semaphore 名"
-
-[cli.help._root.agent.semaphore-set-permits.arg.permits]
-help = "新しい permit 数（1 以上）"
-
-[cli.help._root.agent.semaphore-acquire]
-about = "permit を 1 つ取る。同じ holder なら idempotent だ"
-long = "許可を 1 つ取得します。同じ holder で繰り返し呼んでも追加取得しません。\n\n空きがなくても呼び出しは成功し、`acquired: false` と現在の holder 一覧を返します。終了コードだけでなく acquired を確認してください。待機機能はないため、必要なら呼び出し側で再試行してください。"
-
-[cli.help._root.agent.semaphore-acquire.arg.workspace_id]
-help = "ワークスペース id（フォーカス非依存 — 必須）"
-
-[cli.help._root.agent.semaphore-acquire.arg.name]
-help = "permit を取る semaphore 名"
-
-[cli.help._root.agent.semaphore-acquire.arg.holder]
-help = "holder id（空であってはならない）"
-
-[cli.help._root.agent.semaphore-acquire.arg.ttl_ms]
-help = "permitの有効期間（ミリ秒）です。同じholderで再取得すると更新され、期限切れのpermitはacquire/listの呼び出しで回収されます。省略すると期限はありません"
-
-[cli.help._root.agent.semaphore-release]
-about = "permit を返す。その holder が握っていなければ no-op"
-
-[cli.help._root.agent.semaphore-release.arg.workspace_id]
-help = "ワークスペース id（フォーカス非依存 — 必須）"
-
-[cli.help._root.agent.semaphore-release.arg.name]
-help = "その permit が属する semaphore 名"
-
-[cli.help._root.agent.semaphore-release.arg.holder]
-help = "今その permit を握っている holder id"
-
 [cli.help._root.agent.barrier-list]
 about = "ワークスペースの barrier を全て並べる"
 
@@ -7106,21 +7066,6 @@ help = "ワークスペース id（フォーカス非依存 — 必須）"
 
 [cli.help._root.agent.barrier-delete.arg.name]
 help = "削除する barrier 名"
-
-[cli.help._root.agent.semaphore-list]
-about = "ワークスペースの semaphore を全て並べる"
-
-[cli.help._root.agent.semaphore-list.arg.workspace_id]
-help = "ワークスペース id（フォーカス非依存 — 必須）"
-
-[cli.help._root.agent.semaphore-delete]
-about = "semaphore を削除する（無ければ no-op）"
-
-[cli.help._root.agent.semaphore-delete.arg.workspace_id]
-help = "ワークスペース id（フォーカス非依存 — 必須）"
-
-[cli.help._root.agent.semaphore-delete.arg.name]
-help = "削除する semaphore 名"
 
 [cli.help._root.agent.budget-reserve]
 about = "Tasty 外の作業のために、このマシンの予算から CPU とメモリを予約する"
@@ -7181,42 +7126,78 @@ help = "両方の軸を消す(無制限)"
 [cli.help._root.agent.budget-set.arg.session]
 help = "マシン予算ではなく、この種類(\"claude\"・\"codex\" などの provider)のセッション 1 つが台帳で占める量を設定する。値は切り上げ、消した軸は 0 になる"
 
-[cli.help._root.agent.lease-acquire]
-about = "任意の resource に lease を取る（勧告的・協調的）"
-long = "リソースの使用権を示す lease を取得します。参加者がこの表示を確認して従う方式であり、リソースへのアクセス自体を強制的に防ぐものではありません。\n\n競合時に `--mode fail` はエラーを返します。`--mode block` は待たずに成功応答へ `acquired: false` と現在の holder を含めます。取得できたかどうかは終了コードではなく acquired で確認してください。\n\n`--ttl-ms` を省略すると自動で期限切れになりません。同じ holder ID での `lease-release` が必要なため、holder が終了しても lease は残ります。再起動で整理するのは、タスクの実行が取得した lease だけです。"
+[cli.help._root.agent.budget-set.arg.limits]
+help = "名前付きの上限を定義する。このマシンで NAME を同時に使える総量である。task は使う量を `metadata.resources.limits` に書く。繰り返し指定でき、他のオプションとは併用しない"
 
-[cli.help._root.agent.lease-acquire.arg.workspace_id]
-help = "ワークスペース id（フォーカス非依存 — 必須）"
+[cli.help._root.agent.budget-set.arg.clear_limits]
+help = "名前付きの上限を削除する。繰り返し指定できる"
 
-[cli.help._root.agent.lease-acquire.arg.resource]
-help = "resource 識別子（例: `file:/path`, `workspace:foo`）"
+[cli.help._root.agent.pool-def-save]
+about = "リソースプール定義をこのマシンのプールフォルダーに保存する"
+long = "リソースプール定義をこのマシンのプールフォルダーに保存する。\n\nプールは、1 つずつ貸し出す要素(作業フォルダー、ポート、デバイスなど、スクリプトが名前を付けられるもの)の集まりである。定義は要素を直接列挙するか、要素を作成・読み取り・準備・削除するスクリプトを記述する。Tasty には何も送らない。Tasty はプールを使うたびに保存されたファイルを読むので、フォルダーのファイルを直接編集したりコピーして入れたりしても同じである。"
 
-[cli.help._root.agent.lease-acquire.arg.holder]
-help = "holder id（空であってはならない）"
+[cli.help._root.agent.pool-def-save.arg.file]
+help = "プール定義の JSON ファイル。`-` は標準入力"
 
-[cli.help._root.agent.lease-acquire.arg.ttl_ms]
-help = "有効期間 (ミリ秒)。省略すると期限はありません。期限切れの lease は次の `lease-acquire` または `lease-list` 呼び出し時に削除します。"
+[cli.help._root.agent.pool-def-save.arg.name]
+help = "プール名。省略すると定義の `name`"
 
-[cli.help._root.agent.lease-acquire.arg.mode]
-help = "衝突モード: fail | block（デフォルト: fail）。`block` は待たない — すぐに `acquired: false` で戻り、再試行は呼び出し側の仕事だ"
+[cli.help._root.agent.pool-def-list]
+about = "このマシンに保存されたプール定義を一覧表示する"
 
-[cli.help._root.agent.lease-release]
-about = "lease を解く。現在の holder だけが解ける"
+[cli.help._root.agent.pool-def-delete]
+about = "保存されたプール定義を削除する"
 
-[cli.help._root.agent.lease-release.arg.workspace_id]
-help = "ワークスペース id（フォーカス非依存 — 必須）"
+[cli.help._root.agent.pool-def-delete.arg.pool]
+help = "プール名。`pool-def-list` に表示される値"
 
-[cli.help._root.agent.lease-release.arg.resource]
-help = "lease を取った resource 識別子"
+[cli.help._root.agent.pool-list]
+about = "プールごとに、要素、各要素の保持者と受け取った時刻、待っている要求の数を表示する"
 
-[cli.help._root.agent.lease-release.arg.holder]
-help = "今その lease を握っている holder id"
+[cli.help._root.agent.pool-list.arg.pool]
+help = "このプールだけを表示する"
 
-[cli.help._root.agent.lease-list]
-about = "ワークスペースの lease を全て並べる（期限切れのものは自動 evict）"
+[cli.help._root.agent.pool-acquire]
+about = "プールから要素を 1 つこの端末の分として受け取り、出力する"
+long = "プールから要素を 1 つこの端末の分として受け取り、出力する。\n\n受け取った要素は、このコマンドが終わった後も端末に残る。Tasty の端末ではその端末が閉じたときに戻り、Tasty の外ではこのコマンドを実行したシェルが終わったときに戻る。`pool-release` で返したとき、`--for` で指定した時間が過ぎたとき、タスクに渡したとき(`workflow-run --input-element`)にも端末を離れる。渡されたタスクがその要素の持ち主になる。\n\n`--wait` がなければ、空き要素のないプールはすぐに `acquired: false` と答える。 要素を受け取れなかったときは、その応答を出力して 0 以外の終了コードで終わる。"
 
-[cli.help._root.agent.lease-list.arg.workspace_id]
-help = "ワークスペース id（フォーカス非依存 — 必須）"
+[cli.help._root.agent.pool-acquire.arg.pool]
+help = "要素を受け取るプール"
+
+[cli.help._root.agent.pool-acquire.arg.wait]
+help = "空き要素ができるまで待つ。待っている要求は到着順に受け取る"
+
+[cli.help._root.agent.pool-acquire.arg.timeout]
+help = "`--wait` と一緒に使う。この秒数が過ぎたら待つのをやめる"
+
+[cli.help._root.agent.pool-acquire.arg.for_secs]
+help = "端末が開いていても、この秒数が過ぎたら要素を返す"
+
+[cli.help._root.agent.pool-acquire.arg.pid]
+help = "要素を端末や呼び出したシェルではなく、このプロセスに結び付ける"
+
+[cli.help._root.agent.pool-acquire.arg.input]
+help = "プールのスクリプトに要求の入力として渡す JSON 値。インライン JSON または `@path/to/file.json`"
+
+[cli.help._root.agent.pool-release]
+about = "端末が持っている要素をプールに返す"
+long = "端末が持っている要素をプールに返す。\n\nタスクにつながっている要素は、そのタスクが終わったときに戻る。"
+
+[cli.help._root.agent.pool-release.arg.pool]
+help = "要素が属するプール"
+
+[cli.help._root.agent.pool-release.arg.element]
+help = "要素 id。`pool-acquire` と `pool-list` に表示された値"
+
+[cli.help._root.agent.pool-clear-fault]
+about = "プール要素の問題マークを消し、再び割り当てられるようにする"
+long = "プール要素の問題マークを消し、再び割り当てられるようにする。\n\n要素は準備スクリプトまたは削除スクリプトが失敗するとマークされ、マークを消すか Tasty を再起動するまで割り当てられない。"
+
+[cli.help._root.agent.pool-clear-fault.arg.pool]
+help = "要素が属するプール"
+
+[cli.help._root.agent.pool-clear-fault.arg.element]
+help = "要素 id。`pool-list` に表示された値。省略するとプールのすべてのマークを消す"
 
 [cli.help._root.agent.task-reduce]
 about = "N 個の task の結果を 1 つの値にまとめる（戦略: first_success | all | merge_json | concat_text | custom:<cmd>）"
@@ -7640,8 +7621,8 @@ other = "その他のコマンド:"
 internal = "内部連携 (フック・ヘルパーが呼び出す。直接使用しない):"
 plugin_commands = "コマンド:"
 agent_tasks = "タスク・ワークフロー:"
-agent_sync = "バリア・セマフォ:"
-agent_lease = "リース:"
+agent_sync = "バリア:"
+agent_pool = "リソースプール:"
 agent_rate_limit = "レート制限:"
 agent_budget = "マシンの予算:"
 

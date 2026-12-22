@@ -322,7 +322,7 @@ pub enum Commands {
         #[command(subcommand)]
         command: TelemetryCommands,
     },
-    /// Agent tasks, barriers, semaphores, leases, reducers, and rate limits.
+    /// Agent tasks, barriers, resource pools, reducers, and rate limits.
     Agent {
         #[command(subcommand)]
         command: AgentCommands,
@@ -1082,26 +1082,50 @@ mod workspace_category_tests {
     }
 
     #[test]
-    fn task_create_concurrency_limit_sets_semaphore_metadata() {
+    fn pool_acquire_names_its_owner_and_the_waiting_command() {
         let r = req(&[
             "tasty",
             "agent",
-            "task-create",
-            "--workspace-id",
-            "1",
-            "--name",
-            "t",
-            "--command",
-            r#"{"kind":"run","command":["true"]}"#,
-            "--concurrency-limit",
-            "cap2",
+            "pool-acquire",
+            "--pool",
+            "worktrees",
+            "--pid",
+            "4242",
+            "--wait",
+            "--timeout",
+            "30",
+            "--for",
+            "600",
+            "--input",
+            r#"{"size":2}"#,
         ]);
-        assert_eq!(r.method, "agent.task_create");
-        assert_eq!(r.params["metadata"]["semaphore"]["name"], "cap2");
+        assert_eq!(r.method, "agent.pool_acquire");
+        assert_eq!(r.params["pool"], "worktrees");
+        assert_eq!(r.params["owner"], serde_json::json!({"pid": 4242}));
+        assert_eq!(r.params["wait"], true);
+        assert_eq!(r.params["requester"]["pid"], std::process::id());
+        assert_eq!(r.params["timeout_ms"], 30_000);
+        assert_eq!(r.params["for_ms"], 600_000);
+        assert_eq!(r.params["input"], serde_json::json!({"size": 2}));
+
+        let r = req(&[
+            "tasty",
+            "agent",
+            "pool-release",
+            "--pool",
+            "worktrees",
+            "--element",
+            "wt-1",
+        ]);
+        assert_eq!(r.method, "agent.pool_release");
+        assert_eq!(
+            r.params,
+            serde_json::json!({"pool": "worktrees", "element": "wt-1"})
+        );
     }
 
     #[test]
-    fn task_create_without_concurrency_limit_has_no_metadata() {
+    fn task_create_without_metadata_sends_none() {
         let r = req(&[
             "tasty",
             "agent",
@@ -1114,27 +1138,6 @@ mod workspace_category_tests {
             r#"{"kind":"run","command":["true"]}"#,
         ]);
         assert!(r.params.get("metadata").is_none());
-    }
-
-    #[test]
-    fn task_create_concurrency_limit_merges_with_existing_metadata() {
-        let r = req(&[
-            "tasty",
-            "agent",
-            "task-create",
-            "--workspace-id",
-            "1",
-            "--name",
-            "t",
-            "--command",
-            r#"{"kind":"run","command":["true"]}"#,
-            "--metadata",
-            r#"{"foo":"bar"}"#,
-            "--concurrency-limit",
-            "cap2",
-        ]);
-        assert_eq!(r.params["metadata"]["foo"], "bar");
-        assert_eq!(r.params["metadata"]["semaphore"]["name"], "cap2");
     }
 
     #[test]

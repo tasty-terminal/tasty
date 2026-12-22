@@ -35,7 +35,7 @@ Agents hand work to other agents, and Tasty runs it in order.
 - Tasks form a dependency graph driven by a state machine. A task starts once everything it depends on has finished, and a dependency cycle is rejected when the task is created.
 - When a task fails, its downstream tasks can be skipped, allowed to continue, or replaced by a fallback task.
 - A finished task's output can be passed into a later task as input. A reduce task merges several results into one: first success, all, JSON merge, text concatenation, or a custom command.
-- Semaphores limit how many agents run at once, leases mark a resource as taken, barriers wait until several agents have arrived, and rate limits throttle calls.
+- Resource pools hand out one of several like resources (working folders, ports, devices) to each request and take it back when the request ends, barriers wait until several agents have arrived, and rate limits throttle calls.
 - A Claude or Codex child can be a node in the graph. The default completion states are idle or needs_input for Claude, and idle for Codex. Codex approval waits do not complete the node. A child exit invokes the failure policy.
 - Progress shows as a live graph in a tab (`tasty new tab --type workflow_graph`) and as JSON or Graphviz dot from the CLI.
 
@@ -77,7 +77,7 @@ cargo build --release
 
 ## Key Features
 
-- **Orchestrate multiple AI agents in one terminal** — a workflow plus barrier / semaphore / lease / reduce / rate-limit collaboration primitives coordinate parallel work ([`docs/features/agent-collaboration/index.md`](docs/features/agent-collaboration/index.md))
+- **Orchestrate multiple AI agents in one terminal** — a workflow plus barrier / resource pool / reduce / rate-limit collaboration primitives coordinate parallel work ([`docs/features/agent-collaboration/index.md`](docs/features/agent-collaboration/index.md))
 - **Runs fully headless** — create, tear down, and drive surface I/O with CLI/IPC alone, so it drops straight into CI/server environments (headless build: `cargo build --no-default-features`; the flag `--headless` does not make a GUI build headless, [`docs/features/headless-pty/index.md`](docs/features/headless-pty/index.md))
 - **Select and copy with the keyboard alone** — vi-style copy mode (hjkl movement, visual selection, search) with GPU cursor visualization ([`docs/features/clipboard/index.md`](docs/features/clipboard/index.md))
 - **Produce installers in one step** — `cargo build --profile dist` plus a Justfile wrapper auto-builds DMG / MSI / AppImage

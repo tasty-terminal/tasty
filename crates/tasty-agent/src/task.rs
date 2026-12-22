@@ -493,6 +493,10 @@ mod typed_store_tests;
 mod graph_submit_tests;
 
 #[cfg(test)]
+#[path = "task/tests/element_graph_tests.rs"]
+mod element_graph_tests;
+
+#[cfg(test)]
 #[path = "task/tests/completion_tests.rs"]
 mod completion_tests;
 

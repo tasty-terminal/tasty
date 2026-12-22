@@ -91,16 +91,12 @@ fn writes_outside_memory() -> Vec<(&'static str, Value)> {
             json!({ "workspace_id": 1, "content": "s" }),
         ),
         (
-            "agent.semaphore_create",
-            json!({ "workspace_id": 1, "name": "s", "permits": 1 }),
+            "agent.barrier_create",
+            json!({ "workspace_id": 1, "name": "s", "count_required": 1 }),
         ),
         (
-            "agent.semaphore_delete",
+            "agent.barrier_delete",
             json!({ "workspace_id": 1, "name": "s" }),
-        ),
-        (
-            "agent.lease_acquire",
-            json!({ "workspace_id": 1, "resource": "r", "holder": "h" }),
         ),
         (
             "telemetry.cap.set",
@@ -182,8 +178,13 @@ fn marks_durability(body: &str) -> bool {
 
 /// 응답을 만들며 표시를 붙이는 도우미와 그 정의 파일. 도우미 본문이 표시하는지는
 /// `every_marking_helper_marks_its_reply`가 확인한다.
-const MARKING_HELPERS: &[(&str, &str)] =
-    &[("reply_after_record", include_str!("../../approval.rs"))];
+const MARKING_HELPERS: &[(&str, &str)] = &[
+    ("reply_after_record", include_str!("../../approval.rs")),
+    (
+        "submit_response",
+        include_str!("../../agent/workflow_run.rs"),
+    ),
+];
 
 #[test]
 fn every_marking_helper_marks_its_reply() {
@@ -270,6 +271,18 @@ fn every_memory_write_reports_a_fallback_store_as_not_durable() {
             "agent.task_turn_report",
             "턴 경계를 메모리의 턴 표에만 적는다. 저장소에 쓰지 않는다",
         ),
+        (
+            "agent.pool_acquire",
+            "풀 배정은 호스트 메모리의 배정 표에만 둔다. 저장소에 쓰지 않는다",
+        ),
+        (
+            "agent.pool_release",
+            "풀 배정은 호스트 메모리의 배정 표에만 둔다. 저장소에 쓰지 않는다",
+        ),
+        (
+            "agent.pool_clear_fault",
+            "문제 표시는 호스트 메모리에만 둔다. 저장소에 쓰지 않는다",
+        ),
     ];
     let router = include_str!("../../../handler.rs");
     let sources = [
@@ -283,10 +296,8 @@ fn every_memory_write_reports_a_fallback_store_as_not_durable() {
         include_str!("../../agent/barrier.rs"),
         include_str!("../../agent/budget.rs"),
         include_str!("../../agent/input_wait.rs"),
-        include_str!("../../agent/lease.rs"),
         include_str!("../../agent/ratelimit.rs"),
         include_str!("../../agent/report.rs"),
-        include_str!("../../agent/semaphore.rs"),
         include_str!("../../agent/task.rs"),
         include_str!("../../agent/task_graph_submit.rs"),
         include_str!("../../agent/workflow_run.rs"),

@@ -292,11 +292,17 @@ fn cached_settlement_after_retry(typed: bool) {
     use crate::runner_host::handle_key;
     use tasty_memory::{MemoryValue, Scope};
     let f = Fixture::new();
+    // task `p` 와 task 가 아닌 요청이 요소를 하나씩 쥐는 풀.
+    let pool_defs = tempfile::tempdir().unwrap();
+    let pools = f.service.pools();
+    crate::pool::fixture::define_slots(pools, pool_defs.path(), "owned", 2);
     if typed {
         let graph = serde_json::from_value(serde_json::json!({
             "contract_version":2,"tasks":[{"id":"p",
             "command":{"kind":"run","workspace_id":1,"command":["true"]},
-            "output_schema":{"type":"int64"},"metadata":{"semaphore":{"name":"owned"}}}]
+            "output_schema":{"type":"int64"},
+            "input_schema":{"type":"object","fields":{"owned":{"type":"pool_element"}}},
+            "bindings":{"owned":{"take":"owned"}}}]
         }))
         .unwrap();
         f.service
@@ -306,8 +312,7 @@ fn cached_settlement_after_retry(typed: bool) {
         let task: Task = serde_json::from_value(serde_json::json!({
             "id":"p","workspace_id":1,"name":"p","created_at":1,
             "command":{"kind":"custom","ipc_method":"system.ping","params":{}},
-            "state":{"kind":"ready"},"on_failure":{"kind":"abort"},
-            "metadata":{"semaphore":{"name":"owned"}}
+            "state":{"kind":"ready"},"on_failure":{"kind":"abort"},"metadata":{}
         }))
         .unwrap();
         TaskStore::new(
@@ -346,14 +351,9 @@ fn cached_settlement_after_retry(typed: bool) {
             .unwrap();
     };
     install(old_id.as_deref());
-    {
-        let mut mem = f.memory.lock().unwrap();
-        let mut store = tasty_agent::SemaphoreStore::new(&mut *mem, HOST_OWNER);
-        store.create(1, "owned", 2, 1).unwrap();
-        for id in ["p", "foreign"] {
-            assert!(store.acquire(1, "owned", id, None, 2).unwrap().acquired);
-        }
-    }
+    crate::pool::fixture::task_takes(pools, "owned", 1, "p");
+    crate::pool::fixture::outsider_takes(pools, "owned", 1)
+        .expect("an element for the request that is not a task");
     let scope = f.scope.clone();
     let mut ticket = f
         .service
@@ -420,38 +420,25 @@ fn cached_settlement_after_retry(typed: bool) {
         assert_ne!(old_id, new_id);
     }
     install(new_id.as_deref());
-    {
-        let mut mem = f.memory.lock().unwrap();
-        assert!(
-            tasty_agent::SemaphoreStore::new(&mut *mem, HOST_OWNER)
-                .acquire(1, "owned", "p", None, 5)
-                .unwrap()
-                .acquired
-        );
-    }
+    // 취소한 회차의 요소는 handle 을 지우기 전에 반납됐다. 새 회차가 다시 받는다.
+    assert_eq!(crate::pool::fixture::holders(pools, "owned"), ["other"]);
+    crate::pool::fixture::task_takes(pools, "owned", 1, "p");
     deliver(delayed, f.service.memory_access());
     f.drain();
     // The worker has its own bounded lifetime. Observe the same two-second interval as the
     // counterexample, checking continuously rather than ending before it can run.
     let until = Instant::now() + Duration::from_secs(2);
     while Instant::now() < until {
-        let mut mem = f.memory.lock().unwrap();
+        let mem = f.memory.lock().unwrap();
         let entry = mem
             .get(&Scope::Workspace(1), &handle_key("p"))
             .unwrap()
             .expect("cached old settlement deleted the new running handle");
         assert_eq!(entry.value, MemoryValue::Json(record(new_id.as_deref())));
-        let mut holders = tasty_agent::SemaphoreStore::new(&mut *mem, HOST_OWNER)
-            .get(1, "owned")
-            .unwrap()
-            .unwrap()
-            .holders
-            .into_iter()
-            .map(|h| h.id)
-            .collect::<Vec<_>>();
-        holders.sort();
-        assert_eq!(holders, ["foreign", "p"]);
         drop(mem);
+        let mut holders = crate::pool::fixture::holders(pools, "owned");
+        holders.sort();
+        assert_eq!(holders, ["other", "p"]);
         tasty_utils::time::sleep(Duration::from_millis(2));
     }
     let current = f

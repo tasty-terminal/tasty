@@ -47,11 +47,14 @@ fn read(state: JobState, source: &ResultSource, lookup: &dyn Fn(&TaskId) -> Opti
         SourceRead::Output => task.as_ref().and_then(produced),
         // 세션은 task 가 실패했어도 세션에 닿았으면 싣는다. 받은 쪽이 그 세션을 이어 쓰거나 닫는다.
         SourceRead::Session => task.as_ref().and_then(crate::task::agent::session_value),
+        // 풀 요소는 job 결과에 싣지 않는다(제출 때 거절한다).
+        SourceRead::Element => None,
     };
     let Some(output) = found else {
         return Read::Missing(match source.read {
             SourceRead::Output => "not_succeeded",
             SourceRead::Session => "no_session",
+            SourceRead::Element => "not_a_value",
         });
     };
     match value_at(&output, &source.pointer) {

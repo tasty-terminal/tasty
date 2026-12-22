@@ -53,12 +53,6 @@ pub enum AgentCommands {
         /// Metadata JSON (free-form, attached to the task).
         #[arg(long)]
         metadata: Option<String>,
-        /// Shorthand for `metadata.semaphore.name` — caps how many tasks tagged
-        /// with the same semaphore name run concurrently (the rest wait as
-        /// `ready` until a permit frees up). Merges into `--metadata` if both
-        /// are given; conflicts if `--metadata` already sets `semaphore`.
-        #[arg(long)]
-        concurrency_limit: Option<String>,
         /// Keep this fallback candidate waiting until a later task-create links
         /// it with --on-failure fallback:<this-id>. This prevents the runner from
         /// executing it between the two calls. It remains waiting if no main task
@@ -219,6 +213,16 @@ pub enum AgentCommands {
         /// Repeat for more inputs.
         #[arg(long = "input-file", value_name = "NAME=PATH", value_parser = parse_text_input)]
         file_inputs: Vec<(String, String)>,
+        /// A workflow input of type pool_element as `NAME=POOL`: the task that
+        /// reads it takes a free element of that pool when it runs. Repeat for
+        /// more inputs.
+        #[arg(long = "input-pool", value_name = "NAME=POOL", value_parser = parse_text_input)]
+        pool_inputs: Vec<(String, String)>,
+        /// A workflow input of type pool_element as `NAME=POOL/ELEMENT`: an
+        /// element a terminal took with `pool-acquire`. The task that reads it
+        /// becomes its owner. Repeat for more inputs.
+        #[arg(long = "input-element", value_name = "NAME=POOL/ELEMENT", value_parser = parse_element_input)]
+        element_inputs: Vec<(String, serde_json::Value)>,
         /// Run only this task, one the workflow declares under `tasks`. Its
         /// input fields are filled from `--input`, `--input-file` and
         /// `--input-json`; the jobs of the workflow do not run.
@@ -253,6 +257,16 @@ pub enum AgentCommands {
         /// Repeat for more inputs.
         #[arg(long = "input-file", value_name = "NAME=PATH", value_parser = parse_text_input)]
         file_inputs: Vec<(String, String)>,
+        /// A workflow input of type pool_element as `NAME=POOL`: the task that
+        /// reads it takes a free element of that pool when it runs. Repeat for
+        /// more inputs.
+        #[arg(long = "input-pool", value_name = "NAME=POOL", value_parser = parse_text_input)]
+        pool_inputs: Vec<(String, String)>,
+        /// A workflow input of type pool_element as `NAME=POOL/ELEMENT`: an
+        /// element a terminal took with `pool-acquire`. The task that reads it
+        /// becomes its owner. Repeat for more inputs.
+        #[arg(long = "input-element", value_name = "NAME=POOL/ELEMENT", value_parser = parse_element_input)]
+        element_inputs: Vec<(String, serde_json::Value)>,
         /// Run only this task, one the definition declares under `tasks`.
         #[arg(long, value_name = "NAME")]
         task: Option<String>,
@@ -553,66 +567,6 @@ pub enum AgentCommands {
         #[arg(long)]
         name: String,
     },
-    /// Create a semaphore with N permits.
-    SemaphoreCreate {
-        /// Workspace id (focus-independent — required).
-        #[arg(long = "workspace", visible_alias = "workspace-id")]
-        workspace_id: u32,
-        /// Semaphore name (unique within the workspace).
-        #[arg(long)]
-        name: String,
-        /// Permit count (must be >= 1).
-        #[arg(long)]
-        permits: u32,
-    },
-    /// Change a semaphore's permit count in place. Growing takes effect at
-    /// once; shrinking drains — current holders are never revoked, new
-    /// acquires are refused until the holder count falls under the new limit.
-    SemaphoreSetPermits {
-        /// Workspace id (focus-independent — required).
-        #[arg(long = "workspace", visible_alias = "workspace-id")]
-        workspace_id: u32,
-        /// Semaphore name to resize.
-        #[arg(long)]
-        name: String,
-        /// New permit count (must be >= 1).
-        #[arg(long)]
-        permits: u32,
-    },
-    /// Acquire 1 permit. Idempotent for the same holder.
-    ///
-    /// A full semaphore is not an error: the call succeeds and reports
-    /// `acquired: false` along with the current holders, so read that field
-    /// rather than the exit code. There is no waiting mode — retrying is the
-    /// caller's job.
-    SemaphoreAcquire {
-        /// Workspace id (focus-independent — required).
-        #[arg(long = "workspace", visible_alias = "workspace-id")]
-        workspace_id: u32,
-        /// Semaphore name to acquire a permit from.
-        #[arg(long)]
-        name: String,
-        /// Holder id (must be non-empty).
-        #[arg(long)]
-        holder: String,
-        /// Expire this permit after this many milliseconds. Re-acquiring with
-        /// the same holder renews it; acquire/list calls reclaim expired permits.
-        /// Omit for no expiry.
-        #[arg(long)]
-        ttl_ms: Option<u64>,
-    },
-    /// Release a permit. No-op if holder isn't currently holding.
-    SemaphoreRelease {
-        /// Workspace id (focus-independent — required).
-        #[arg(long = "workspace", visible_alias = "workspace-id")]
-        workspace_id: u32,
-        /// Semaphore name the permit belongs to.
-        #[arg(long)]
-        name: String,
-        /// Holder id that currently holds the permit.
-        #[arg(long)]
-        holder: String,
-    },
     /// List all barriers in a workspace.
     BarrierList {
         /// Workspace id (focus-independent — required).
@@ -625,21 +579,6 @@ pub enum AgentCommands {
         #[arg(long = "workspace", visible_alias = "workspace-id")]
         workspace_id: u32,
         /// Barrier name to delete.
-        #[arg(long)]
-        name: String,
-    },
-    /// List all semaphores in a workspace.
-    SemaphoreList {
-        /// Workspace id (focus-independent — required).
-        #[arg(long = "workspace", visible_alias = "workspace-id")]
-        workspace_id: u32,
-    },
-    /// Delete a semaphore (no-op if missing).
-    SemaphoreDelete {
-        /// Workspace id (focus-independent — required).
-        #[arg(long = "workspace", visible_alias = "workspace-id")]
-        workspace_id: u32,
-        /// Semaphore name to delete.
         #[arg(long)]
         name: String,
     },
@@ -713,56 +652,108 @@ pub enum AgentCommands {
         /// values round up; a cleared axis is 0.
         #[arg(long, value_name = "KIND")]
         session: Option<String>,
+        /// Define a named limit: how much of NAME can be in use at once on
+        /// this machine. A task states what it uses under
+        /// `metadata.resources.limits`. Repeatable; given without the other
+        /// options.
+        #[arg(
+            long = "limit",
+            value_name = "NAME=AMOUNT",
+            value_parser = parse_limit_arg,
+            conflicts_with_all = ["cpu", "memory", "clear_cpu", "clear_memory", "clear", "session"]
+        )]
+        limits: Vec<(String, u32)>,
+        /// Remove a named limit. Repeatable.
+        #[arg(
+            long = "clear-limit",
+            value_name = "NAME",
+            conflicts_with_all = ["cpu", "memory", "clear_cpu", "clear_memory", "clear", "session"]
+        )]
+        clear_limits: Vec<String>,
     },
-    /// Acquire a lease on an arbitrary resource (advisory, cooperative).
+    /// Store a resource pool definition in this machine's pool folder.
     ///
-    /// Whether you got it is not the exit code. `--mode fail` turns a conflict
-    /// into an error, but `--mode block` succeeds and reports `acquired: false`
-    /// with the current holder — read that field. Nothing enforces the lease
-    /// either: it is a marker the participants agree to read.
+    /// A pool is a set of elements (working folders, ports, devices, anything
+    /// a script can name) handed out one at a time. The definition either
+    /// lists the elements or names the scripts that create, read, update and
+    /// delete them. Nothing is sent to Tasty: it reads the stored file the
+    /// next time the pool is used, so editing or copying a file into the
+    /// folder works the same.
+    PoolDefSave {
+        /// Pool definition JSON file, or `-` for standard input.
+        file: String,
+        /// Pool name. Defaults to the `name` in the definition.
+        #[arg(long)]
+        name: Option<String>,
+    },
+    /// List the pool definitions stored on this machine.
+    PoolDefList,
+    /// Delete a stored pool definition.
+    PoolDefDelete {
+        /// Pool name, as printed by `pool-def-list`.
+        pool: String,
+    },
+    /// Show pools: their elements, who holds each one and since when, and how many requests wait.
+    PoolList {
+        /// Show only this pool.
+        #[arg(long)]
+        pool: Option<String>,
+    },
+    /// Take one element of a pool for this terminal and print it.
     ///
-    /// Without `--ttl-ms` the lease never expires and only `lease-release` with
-    /// the same holder id frees it, so a holder that dies keeps the resource. The
-    /// restart cleanup does not cover that case — it only returns leases
-    /// that a task run acquired.
-    LeaseAcquire {
-        /// Workspace id (focus-independent — required).
-        #[arg(long = "workspace", visible_alias = "workspace-id")]
-        workspace_id: u32,
-        /// Resource identifier (e.g. `file:/path`, `workspace:foo`).
+    /// The element stays with the terminal after this command ends. In a
+    /// Tasty terminal it is returned when that terminal closes; outside
+    /// Tasty it is returned when the shell that ran this command ends. It is
+    /// also returned by `pool-release`, when the time given with `--for`
+    /// runs out, or when it is handed to a task (`workflow-run
+    /// --input-element`), which then owns it.
+    ///
+    /// Without `--wait`, a pool with no free element answers at once with
+    /// `acquired: false`. When no element was taken the command prints that
+    /// answer and exits with a non-zero status.
+    PoolAcquire {
+        /// Pool to take an element from.
         #[arg(long)]
-        resource: String,
-        /// Holder id (must be non-empty).
+        pool: String,
+        /// Wait until an element is free. Waiting requests are served in arrival order.
+        #[arg(long, default_value_t = false)]
+        wait: bool,
+        /// With `--wait`, give up after this many seconds.
+        #[arg(long, value_name = "SECONDS", requires = "wait")]
+        timeout: Option<u64>,
+        /// Return the element after this many seconds even if the terminal is still open.
+        #[arg(long = "for", value_name = "SECONDS")]
+        for_secs: Option<u64>,
+        /// Tie the element to this process instead of the terminal or the calling shell.
+        #[arg(long, value_name = "PID")]
+        pid: Option<u32>,
+        /// JSON value handed to the pool's scripts as the request input.
+        /// Accepts inline JSON or `@path/to/file.json`.
         #[arg(long)]
-        holder: String,
-        /// Time-to-live in milliseconds. Omit for a lease that never expires.
-        /// Expiry is lazy — an expired lease is evicted by the next `lease-acquire`
-        /// or `lease-list`, not at the moment it lapses.
-        #[arg(long)]
-        ttl_ms: Option<u64>,
-        /// Conflict mode: fail | block (default: fail). `block` does not wait —
-        /// it returns at once with `acquired: false`, and retrying is the caller's
-        /// job.
-        #[arg(long, default_value = "fail")]
-        mode: String,
+        input: Option<String>,
     },
-    /// Release a lease. Only the current holder can release.
-    LeaseRelease {
-        /// Workspace id (focus-independent — required).
-        #[arg(long = "workspace", visible_alias = "workspace-id")]
-        workspace_id: u32,
-        /// Resource identifier the lease was acquired on.
+    /// Return an element a terminal holds to its pool.
+    ///
+    /// An element connected to a task goes back when that task ends.
+    PoolRelease {
+        /// Pool the element belongs to.
         #[arg(long)]
-        resource: String,
-        /// Holder id that currently holds the lease.
+        pool: String,
+        /// Element id, as printed by `pool-acquire` and `pool-list`.
         #[arg(long)]
-        holder: String,
+        element: String,
     },
-    /// List all leases in a workspace (expired leases auto-evicted).
-    LeaseList {
-        /// Workspace id (focus-independent — required).
-        #[arg(long = "workspace", visible_alias = "workspace-id")]
-        workspace_id: u32,
+    /// Clear the problem mark on pool elements so they can be handed out again.
+    ///
+    /// An element is marked when its update or delete script fails, and stays
+    /// out of use until the mark is cleared or Tasty restarts.
+    PoolClearFault {
+        /// Pool the elements belong to.
+        #[arg(long)]
+        pool: String,
+        /// Element id, as printed by `pool-list`. Omit to clear every mark in the pool.
+        #[arg(long)]
+        element: Option<String>,
     },
     /// Combine results from N tasks into one value (strategies: first_success | all | merge_json | concat_text | custom:<cmd>).
     TaskReduce {
@@ -859,9 +850,37 @@ fn parse_text_input(arg: &str) -> Result<(String, String), String> {
     split_input(arg).map(|(n, v)| (n.to_string(), v.to_string()))
 }
 
+fn parse_element_input(arg: &str) -> Result<(String, serde_json::Value), String> {
+    let (name, value) = split_input(arg)?;
+    let (pool, element) = value
+        .split_once('/')
+        .filter(|(pool, element)| !pool.is_empty() && !element.is_empty())
+        .ok_or_else(|| format!("the value of {name} must be POOL/ELEMENT"))?;
+    Ok((
+        name.to_string(),
+        serde_json::json!({"held": {"pool": pool, "id": element}}),
+    ))
+}
+
 fn parse_json_input(arg: &str) -> Result<(String, serde_json::Value), String> {
     let (name, value) = split_input(arg)?;
     serde_json::from_str(value)
         .map(|v| (name.to_string(), v))
         .map_err(|e| format!("the value of {name} is not JSON: {e}"))
+}
+
+/// `--limit NAME=AMOUNT`.
+fn parse_limit_arg(s: &str) -> Result<(String, u32), String> {
+    let (name, amount) = s
+        .split_once('=')
+        .ok_or_else(|| "expected NAME=AMOUNT".to_string())?;
+    let amount: u32 = amount
+        .parse()
+        .ok()
+        .filter(|n| *n > 0)
+        .ok_or_else(|| "AMOUNT must be a whole number above 0".to_string())?;
+    if name.is_empty() {
+        return Err("NAME is empty".into());
+    }
+    Ok((name.to_string(), amount))
 }

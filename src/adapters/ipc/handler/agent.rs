@@ -46,8 +46,6 @@ pub(super) fn agent_err_to_response(id: Value, err: AgentError) -> JsonRpcRespon
         | InvalidArgument(_)
         | InvalidTransition { .. } => JsonRpcResponse::invalid_params(id, msg),
         AlreadyTerminal(_) => JsonRpcResponse::error(id, -32008, msg),
-        LeaseConflict { .. } => JsonRpcResponse::error(id, -32009, msg),
-        LeasePoolExhausted { .. } => JsonRpcResponse::error(id, -32012, msg),
         TaskReferenced { referenced_by, .. } => JsonRpcResponse::error_with_data(
             id,
             -32010,
@@ -237,10 +235,9 @@ mod agent_turn;
 mod barrier;
 pub(super) mod budget;
 mod input_wait;
-mod lease;
+pub(crate) mod pool;
 mod ratelimit;
 mod report;
-mod semaphore;
 pub(crate) mod task;
 mod task_graph_submit;
 mod task_graph_view;
@@ -249,10 +246,8 @@ mod workflow_run;
 pub use agent_turn::*;
 pub use barrier::*;
 pub use input_wait::{handle_task_answer, handle_task_await_input, handle_task_input_state};
-pub use lease::*;
 pub use ratelimit::*;
 pub use report::*;
-pub use semaphore::*;
 pub use task::*;
 pub use task_graph_submit::*;
 pub use workflow_run::{handle_workflow_delete, handle_workflow_submit};
@@ -265,9 +260,9 @@ mod postprocess_ipc_tests;
 #[cfg(test)]
 mod report_ipc_tests;
 
-#[path = "agent/tests/holding_ttl_ipc_tests.rs"]
+#[path = "agent/tests/pool_request_ipc_tests.rs"]
 #[cfg(test)]
-mod holding_ttl_ipc_tests;
+mod pool_request_ipc_tests;
 
 #[path = "agent/tests/record_limit_ipc_tests.rs"]
 #[cfg(test)]

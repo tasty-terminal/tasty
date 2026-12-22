@@ -225,7 +225,6 @@ pub(crate) fn evict_handle_key(ctx: &RunnerContext, workspace_id: u32, task_id: 
 pub(crate) fn evict_task_side_keys(ctx: &RunnerContext, workspace_id: u32, task_id: &str) {
     evict_handle_key(ctx, workspace_id, task_id);
     evict_run_result(ctx, workspace_id, task_id);
-    super::holding_warning::evict_holding_warnings(ctx, workspace_id, task_id);
 }
 
 /// [`evict_task_side_keys`]를 받은 저장소에서 한다. 키마다 실패를 로그로 남기고 다음 키로 간다.
@@ -239,7 +238,6 @@ pub(crate) fn evict_task_side_keys_in(
         handle_key(task_id),
         run_result_key(task_id),
         super::postprocess::postprocess_result_key(task_id),
-        super::holding_warning::holding_warning_key(task_id),
     ] {
         if let Err(e) = mem.delete(HOST_OWNER, &scope, &key, None) {
             tracing::warn!("evict {key}: {e}");

@@ -296,7 +296,7 @@ fn forward(request: &str, target: u16) -> Option<String> {
 }
 
 /// 맡기는 머신이 `port` 로 걸 때 쓸 레코드를 `slot`(알려진 데이터 홈 이름)에 게시한다.
-fn publish(user_home: &Path, slot: &str, mut record: ConnectionRecord, port: u16) {
+pub(crate) fn publish(user_home: &Path, slot: &str, mut record: ConnectionRecord, port: u16) {
     record.port = port;
     let _published = record
         .publish(&record_path_for(
@@ -306,7 +306,7 @@ fn publish(user_home: &Path, slot: &str, mut record: ConnectionRecord, port: u16
 }
 
 /// 맡기는 머신의 프로필과 머신 목록을 쓴다.
-fn enroll(tasty_home: &Path, machines: &[(&str, u16)]) {
+pub(crate) fn enroll(tasty_home: &Path, machines: &[(&str, u16)]) {
     let mut profiles = "version = 1\n".to_string();
     let mut list = tasty_machines::Machines::default();
     for (name, port) in machines {
@@ -330,9 +330,6 @@ pub(crate) fn node_record(node: &TastyInstance) -> ConnectionRecord {
     read_record(&node.connection_record_path()).expect("node record")
 }
 
-/// 맡긴 task 가 맡긴 머신에서 쥐는 semaphore.
-const PERMIT: &str = "placed-one";
-
 /// 맡긴 스크립트가 쓰는 폴더.
 pub(crate) struct Work(pub(crate) tempfile::TempDir);
 
@@ -351,8 +348,7 @@ impl Work {
             "jobs":[{"id":"main",
                 "graph":{"tasks":[{
                     "id":"build","placement":"network",
-                    "metadata":{"resources":{"cpu":"1"},
-                        "semaphore":{"name":PERMIT}},
+                    "metadata":{"resources":{"cpu":"1"}},
                     "on_failure":{"kind":"fallback","task":"instead"},
                     "command":{"workspace_id":ws,"kind":"run",
                         "command":["sh","-c",script,dir]}},
@@ -417,17 +413,13 @@ pub(crate) fn submit(call: Call<'_>, ws: u64, work: &Work) -> (String, String) {
 }
 
 pub(crate) fn submit_definition(call: Call<'_>, ws: u64, definition: &Value) -> (String, String) {
-    call(
-        "agent.semaphore_create",
-        json!({"workspace_id":ws,"name":PERMIT,"permits":1}),
-    );
     start_runner(call, ws);
     let submitted = call(SUBMIT, json!({"workspace_id":ws,"workflow":definition}));
     let run = submitted["run_id"].as_str().expect("run id");
     (format!("w:{run}"), format!("{run}.build"))
 }
 
-fn job_when_finished(call: Call<'_>, ws: u64, workflow: &str) -> Value {
+pub(crate) fn job_when_finished(call: Call<'_>, ws: u64, workflow: &str) -> Value {
     let mut last = Value::Null;
     let finished = tasty_utils::test_wait::holds_by_every(
         Instant::now() + WAIT,
@@ -452,14 +444,16 @@ pub(crate) fn recorded_as_running(call: Call<'_>, ws: u64, task: &str) {
     });
 }
 
-/// 맡기는 머신에서 task 의 semaphore 를 쥔 회차의 수.
-pub(crate) fn permits_held(call: Call<'_>, ws: u64) -> usize {
-    let list = call("agent.semaphore_list", json!({"workspace_id":ws}));
-    let rows = list["semaphores"].as_array().expect("semaphores");
-    rows.iter()
-        .filter(|row| row["name"] == PERMIT)
-        .map(|row| row["holders"].as_array().map_or(0, Vec::len))
-        .sum()
+/// 맡기는 머신이 이 task 의 끝난 회차를 아직 정리하지 못했는가. 맡은 머신의 실행이 끝난 것을 확인해야
+/// 정리가 끝나고, 그때까지 그 회차의 기록이 남아 task 를 지울 수 없다.
+pub(crate) fn unsettled(call: Call<'_>, ws: u64, task: &str) -> bool {
+    let plan = call(
+        "agent.task_purge",
+        json!({"workspace_id":ws,"dry_run":true,
+               "states":["cancelled","unknown","failed","succeeded"]}),
+    );
+    let skipped = plan["skipped"].as_array().expect("skipped");
+    skipped.iter().any(|id| id == task)
 }
 
 pub(crate) fn task_state(call: Call<'_>, ws: u64, task: &str) -> Value {
@@ -518,7 +512,6 @@ fn a_restarted_host_resumes_the_run_it_placed() {
 
     restart(&mut central, ws);
     assert_eq!(task_state(&|m, p| central.call(m, p), ws, &task), "running");
-    assert_eq!(permits_held(&|m, p| central.call(m, p), ws), 1);
     start_runner(&|m, p| central.call(m, p), ws);
     work.release();
 
@@ -596,8 +589,8 @@ fn a_lost_answer_does_not_run_the_task_again_after_the_machine_restarts() {
             task_state(&|m, p| central.call(m, p), ws, &task) == "unknown"
         });
         assert_eq!(accepted_runs(&|m, p| node.call(m, p)), 0);
-        eventually("the permit is returned", || {
-            permits_held(&|m, p| central.call(m, p), ws) == 0
+        eventually("the attempt is settled", || {
+            !unsettled(&|m, p| central.call(m, p), ws, &task)
         });
     }
     assert_eq!(work.runs(), 1);
@@ -728,14 +721,13 @@ fn a_machine_restarted_while_it_runs_the_task_ends_it_unknown() {
     );
     work.stays_running();
     assert_eq!(task_state(&|m, p| central.call(m, p), ws, &task), "running");
-    assert_eq!(permits_held(&|m, p| central.call(m, p), ws), 1);
     work.release();
 
     eventually("the outcome is unknown", || {
         task_state(&|m, p| central.call(m, p), ws, &task) == "unknown"
     });
-    eventually("the permit is returned", || {
-        permits_held(&|m, p| central.call(m, p), ws) == 0
+    eventually("the attempt is settled", || {
+        !unsettled(&|m, p| central.call(m, p), ws, &task)
     });
     assert!(!work.fell_back());
     assert_eq!(work.runs(), 1);
@@ -896,8 +888,8 @@ fn a_submission_that_already_ran_is_not_sent_again_when_its_run_is_not_listed() 
     eventually("the outcome is unknown", || {
         task_state(&|m, p| central.call(m, p), ws, &task) == "unknown"
     });
-    eventually("the permit is returned", || {
-        permits_held(&|m, p| central.call(m, p), ws) == 0
+    eventually("the attempt is settled", || {
+        !unsettled(&|m, p| central.call(m, p), ws, &task)
     });
     assert_eq!(relay.seen(SUBMIT), 2);
     assert_eq!(accepted_runs(&|m, p| node.call(m, p)), 0);

@@ -39,6 +39,8 @@ impl MemoryProbe for Unmeasured {
 /// 설정의 예산과 메모리 측정기. runner 와 IPC 처리가 같은 값을 본다.
 pub struct BudgetRuntime {
     budget: Mutex<Budget>,
+    /// 이 머신이 정의한 이름 붙인 한도.
+    limits: Mutex<budget::Limits>,
     probe: Mutex<Arc<dyn MemoryProbe>>,
     sessions: Mutex<sessions::Sessions>,
 }
@@ -47,6 +49,7 @@ impl Default for BudgetRuntime {
     fn default() -> Self {
         Self {
             budget: Mutex::new(Budget::default()),
+            limits: Mutex::default(),
             probe: Mutex::new(Arc::new(Unmeasured)),
             sessions: Mutex::default(),
         }
@@ -65,6 +68,16 @@ impl BudgetRuntime {
     /// 설정이 바뀌면 App 이 새 예산을 넣는다. 이미 승인된 예약은 그대로 둔다.
     pub fn set_budget(&self, budget: Budget) {
         *lock(&self.budget) = budget;
+    }
+
+    /// 이 머신이 정의한 이름 붙인 한도(이름 → 전체 양).
+    pub fn limits(&self) -> budget::Limits {
+        lock(&self.limits).clone()
+    }
+
+    /// 설정이 바뀌면 App 이 새 정의를 넣는다. 이미 승인된 항목은 그대로 둔다.
+    pub fn set_limits(&self, limits: budget::Limits) {
+        *lock(&self.limits) = limits;
     }
 
     pub fn set_probe(&self, probe: Arc<dyn MemoryProbe>) {
@@ -132,6 +145,14 @@ pub(crate) fn transact<R>(
     LedgerStore::new(mem, HOST_OWNER)
         .transact(f)
         .map_err(|e| e.to_string())
+}
+
+/// task metadata 가 적은 이름 붙인 한도의 사용량. 선언이 없으면 비어 있다.
+pub(crate) fn task_limits(task: &tasty_agent::Task) -> Result<budget::Limits, String> {
+    match task.metadata.get("resources") {
+        None | Some(serde_json::Value::Null) => Ok(budget::Limits::new()),
+        Some(v) => budget::units::parse_limits(v),
+    }
 }
 
 /// task metadata 의 요구량. 선언이 없으면 0 이다.
@@ -281,10 +302,7 @@ pub(crate) fn admit_remote(
     }) else {
         return Ok(true);
     };
-    if plan.tasks().count() != 1
-        || !task.metadata["semaphore"].is_null()
-        || !task.metadata["resource"].is_null()
-    {
+    if plan.tasks().count() != 1 {
         return Err(tasty_agent::AgentError::InvalidArgument(
             "placement requires a single independent task".into(),
         ));
@@ -298,21 +316,28 @@ pub(crate) fn admit_remote(
         } => runtime.session_amount(provider),
         _ => budget::Amount::default(),
     };
-    if amount.is_zero() && session.is_zero() {
+    let limits = task_limits(task).map_err(tasty_agent::AgentError::InvalidArgument)?;
+    let defined = runtime.limits();
+    // 이 머신이 정의하지 않은 한도를 쓰는 task 는 받지 않는다. 맡기는 쪽은 한도 정의를 보고 이 머신을
+    // 후보에서 뺀다.
+    if let Some(reason) = budget::limits_never_fit(&defined, &limits) {
+        tracing::info!("workflow admission declined: {reason}");
+        return Ok(false);
+    }
+    let demand = budget::RunnerDemand {
+        amount,
+        session,
+        limits,
+    };
+    if demand.is_zero() {
         return Ok(true);
     }
     let ctx = runtime.snapshot(now).context();
     LedgerStore::new(mem, HOST_OWNER).transact(|ledger| {
         runtime.apply_sessions(ledger, &ctx);
+        budget::set_limits(ledger, &defined);
         matches!(
-            budget::runner_request_with_session(
-                ledger,
-                plan.workspace_id,
-                &task.id,
-                amount,
-                session,
-                &ctx
-            ),
+            budget::runner_request_for(ledger, plan.workspace_id, &task.id, demand, &ctx),
             budget::GateDecision::Granted
         ) || task.metadata["workflow_admission"] == "queue"
     })

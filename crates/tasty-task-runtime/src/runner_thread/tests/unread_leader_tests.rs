@@ -1,14 +1,22 @@
-//! 리더의 시작 시각을 읽지 못한 정리. 끝났는지도 같은 프로세스인지도 모르므로, 다시 읽힐 때까지 점유와
+//! 리더의 시작 시각을 읽지 못한 정리. 끝났는지도 같은 프로세스인지도 모르므로, 다시 읽힐 때까지 풀 요소와
 //! handle 을 남기고 읽히면 그때 끝낸다.
 
 use crate::runner_host::{RunProc, lookup_faults};
 
 use super::*;
 
+/// 요소 하나짜리 풀 `gpu` 를 `dir` 에 정의한 문맥.
+fn pooled_ctx(mem: Arc<Mutex<dyn MemoryStorage>>, dir: &Path) -> RunnerContext {
+    let ctx = ctx_on(mem);
+    define_slots(&ctx.pools, dir, "gpu", 1);
+    ctx
+}
+
 /// 러너가 시작한 Run. executor 가 지켜본다.
 struct Watched {
     dir: tempfile::TempDir,
     mem: Arc<Mutex<dyn MemoryStorage>>,
+    ctx: RunnerContext,
     exec: HostExecutor,
     task: Task,
     handle: tasty_agent::runner::DispatchHandle,
@@ -19,20 +27,22 @@ impl Watched {
     fn started(command: impl FnOnce(&Path) -> Vec<String>) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let mem = memory(dir.path());
-        let ctx = ctx_on(mem.clone());
+        let ctx = pooled_ctx(mem.clone(), dir.path());
         let pid_file = dir.path().join_local("member.pid");
         let mut task = run_task(&mem, &ctx.agent_seq, &pid_file);
         set_command(&mut task, command(&pid_file));
-        let mut exec = HostExecutor::new(ctx);
+        let mut exec = HostExecutor::new(ctx.clone());
         let DispatchOutcome::Started(handle) = exec.dispatch(&task) else {
             panic!("dispatch");
         };
         let tasty_agent::runner::DispatchHandle::ShellProcess { pid } = handle else {
             panic!("{handle:?}");
         };
+        running_attempt(&mem, &ctx.agent_seq, &task.id);
         Self {
             dir,
             mem,
+            ctx,
             exec,
             task,
             handle,
@@ -50,30 +60,42 @@ impl Watched {
         ));
     }
 
+    /// 저장소에서 task 를 취소하고 러너가 그 회차를 놓는다. 요소는 끝난 task 의 것만 풀로 돌아간다.
+    fn cancel(&mut self) {
+        cancel_stored(&self.mem, &self.ctx.agent_seq, &self.task.id);
+        self.exec.release_permit(&self.task.id);
+    }
+
     fn member(&self) -> u32 {
         read_pid(&self.dir.path().join_local("member.pid"))
     }
 
     fn holds(&self) -> bool {
-        holds(&self.mem, &self.task.id)
+        holds(&self.ctx, &self.mem, &self.task.id)
     }
 
-    /// tick 의 정리를 돌려 점유와 handle 이 풀리는지 본다.
+    /// 요소도 handle 도 남지 않았는가.
+    fn returned(&self) -> bool {
+        gpu_holders(&self.ctx.pools).is_empty() && !handle_left(&self.mem, &self.task.id)
+    }
+
+    /// tick 의 정리를 돌려 요소와 handle 이 풀리는지 본다.
     fn eventually_returned(&mut self) -> bool {
-        let (mem, id, exec) = (&self.mem, &self.task.id, &mut self.exec);
+        let (ctx, mem, id, exec) = (&self.ctx, &self.mem, &self.task.id, &mut self.exec);
         tasty_utils::test_wait::holds_by_every(
             Instant::now() + WAIT,
             Duration::from_millis(10),
             |_| {
                 exec.maintain();
-                gpu_holders(mem).is_empty() && !handle_left(mem, id)
+                gpu_holders(&ctx.pools).is_empty() && !handle_left(mem, id)
             },
         )
     }
 }
 
-fn holds(mem: &Arc<Mutex<dyn MemoryStorage>>, id: &str) -> bool {
-    gpu_holders(mem) == vec![id.to_string()] && handle_left(mem, id)
+/// 그 task 가 요소를 쥐고 있고 handle 도 남았는가.
+fn holds(ctx: &RunnerContext, mem: &Arc<Mutex<dyn MemoryStorage>>, id: &str) -> bool {
+    gpu_holders(&ctx.pools) == vec![id.to_string()] && handle_left(mem, id)
 }
 
 /// 취소하는 tick 에 읽지 못하면 아무것도 놓지 않고, 다시 읽히는 tick 에 묶음을 끝낸 뒤 놓는다. 리더가 먼저
@@ -93,7 +115,7 @@ fn a_cancelled_run_keeps_its_holdings_until_its_leader_can_be_read() {
             wait_leader_reaped(run.pid);
         }
         lookup_faults::fail(run.pid, u32::MAX);
-        run.exec.release_permit(&run.task.id);
+        run.cancel();
         for _ in 0..3 {
             assert!(
                 run.holds(),
@@ -115,8 +137,8 @@ fn one_failed_lookup_does_not_release_a_cancelled_run() {
     let mut run = Watched::started(family_command);
     let member = run.member();
     lookup_faults::fail(run.pid, 1);
-    run.exec.release_permit(&run.task.id);
-    assert!(run.holds(), "끝내지 않은 Run 의 점유를 놓았다");
+    run.cancel();
+    assert!(run.holds(), "끝내지 않은 Run 의 요소를 놓았다");
     assert!(run.eventually_returned());
     assert!(gone(run.pid) && eventually_gone(member));
 }
@@ -136,9 +158,16 @@ fn a_finished_run_releases_without_ending_the_daemon_it_left() {
         run.finished();
         let daemon = run.member();
         lookup_faults::fail(run.pid, unread);
+        // 러너는 끝난 Run 의 결과를 기록한 뒤에 그 회차를 놓는다.
+        {
+            let mut guard = run.mem.lock().unwrap();
+            TaskStore::new(&mut *guard, HOST_OWNER, run.ctx.agent_seq.as_ref())
+                .set_state(1, &run.task.id, TaskState::Succeeded, 2000)
+                .unwrap();
+        }
         run.exec.release_permit(&run.task.id);
         lookup_faults::fail(run.pid, 0);
-        assert!(gpu_holders(&run.mem).is_empty(), "{unread}");
+        assert!(gpu_holders(&run.ctx.pools).is_empty(), "{unread}");
         assert!(!handle_left(&run.mem, &run.task.id), "{unread}");
         assert!(!gone(daemon), "정상 종료한 Run 의 데몬을 끝냈다: {unread}");
         RunProc {
@@ -162,7 +191,7 @@ fn a_run_that_ends_while_it_cannot_be_judged_is_released_by_its_watcher() {
     });
     let daemon = run.member();
     lookup_faults::fail(run.pid, u32::MAX);
-    run.exec.release_permit(&run.task.id);
+    run.cancel();
     run.exec.maintain();
     let held = run.holds();
     std::fs::write(run.dir.path().join_local("member.pid.go"), "").unwrap();
@@ -199,7 +228,7 @@ fn a_run_whose_pid_was_reused_releases_without_ending_the_other_process() {
         };
         run.exec.adopt_process(&run.task.id, proc);
         lookup_faults::fail(other.id(), unread);
-        run.exec.release_permit(&run.task.id);
+        run.cancel();
         assert_eq!(run.holds(), unread > 0, "{unread}");
         run.exec.maintain();
         assert!(!run.holds(), "{unread}");
@@ -212,7 +241,7 @@ fn a_run_whose_pid_was_reused_releases_without_ending_the_other_process() {
     }
 }
 
-/// 러너가 지켜보지 않는 동안 취소한 Run. 점유와 handle 이 남아 있다. task, 리더의 PID 와 시작 시각, 구성원의
+/// 러너가 지켜보지 않는 동안 취소한 Run. 풀 요소와 handle 이 남아 있다. task, 리더의 PID 와 시작 시각, 구성원의
 /// PID 를 돌려준다.
 fn cancelled_family(
     mem: &Arc<Mutex<dyn MemoryStorage>>,
@@ -222,12 +251,8 @@ fn cancelled_family(
     let pid_file = dir.join_local("member.pid");
     let task = run_task(mem, &ctx.agent_seq, &pid_file);
     let (pid, started_at, member) = spawn_family(&pid_file);
-    hold(mem, &ctx.agent_seq, &task.id, pid, started_at);
-    let mut guard = mem.lock().unwrap();
-    TaskStore::new(&mut *guard, HOST_OWNER, ctx.agent_seq.as_ref())
-        .cancel(1, &task.id, 2000)
-        .unwrap();
-    drop(guard);
+    hold(mem, &ctx.pools, &ctx.agent_seq, &task.id, pid, started_at);
+    cancel_stored(mem, &ctx.agent_seq, &task.id);
     (task, pid, started_at, member)
 }
 
@@ -236,7 +261,7 @@ fn cancelled_family(
 fn the_cancel_cleanup_ends_the_process_once_its_leader_can_be_read() {
     let dir = tempfile::tempdir().unwrap();
     let mem = memory(dir.path());
-    let ctx = ctx_on(mem.clone());
+    let ctx = pooled_ctx(mem.clone(), dir.path());
     let (task, leader, started_at, member) = cancelled_family(&mem, &ctx, dir.path());
     let captured = {
         let guard = mem.lock().unwrap();
@@ -247,15 +272,16 @@ fn the_cancel_cleanup_ends_the_process_once_its_leader_can_be_read() {
         super::super::settle::CapturedSettlement::new(task, revision, entry.unwrap().unwrap())
     };
     lookup_faults::fail(leader, u32::MAX);
+    let settler = ctx.clone();
     let settling =
-        std::thread::spawn(move || super::super::settle::settle_captured(&ctx, 1, &captured));
+        std::thread::spawn(move || super::super::settle::settle_captured(&settler, 1, &captured));
     let judged = || u32::MAX - lookup_faults::left(leader);
     assert!(tasty_utils::test_wait::holds_by_every(
         Instant::now() + WAIT,
         Duration::from_millis(5),
         |_| judged() >= 5,
     ));
-    assert!(!settling.is_finished() && holds(&mem, &task.id) && !gone(leader));
+    assert!(!settling.is_finished() && holds(&ctx, &mem, &task.id) && !gone(leader));
 
     lookup_faults::fail(leader, 0);
     let ended = eventually_gone(leader);
@@ -269,7 +295,7 @@ fn the_cancel_cleanup_ends_the_process_once_its_leader_can_be_read() {
     assert!(settling.join().unwrap());
     assert!(ended, "다시 읽힌 뒤에도 신호를 보내지 않았다");
     assert!(eventually_gone(member));
-    assert!(gpu_holders(&mem).is_empty() && !handle_left(&mem, &task.id));
+    assert!(gpu_holders(&ctx.pools).is_empty() && !handle_left(&mem, &task.id));
 }
 
 /// 러너 종료의 정리는 handle 을 읽는 동안 기한이 지났으면 한 번 확인만 하고 기다리지 않는다.
@@ -279,7 +305,7 @@ fn the_cleanup_of_a_stopping_runner_does_not_wait_past_the_deadline_it_read_thro
     let faults = Arc::new(Faults::default().reading(crate::runner_host::HANDLE_KEY_PREFIX));
     let dir = tempfile::tempdir().unwrap();
     let mem: Arc<Mutex<dyn MemoryStorage>> = Arc::new(Mutex::new(FaultyStore::new(faults.clone())));
-    let ctx = ctx_on(mem.clone());
+    let ctx = pooled_ctx(mem.clone(), dir.path());
     let (task, pid, started_at, member) = cancelled_family(&mem, &ctx, dir.path());
     // 끝난 것을 확인할 수 없는 동안 기한까지 되풀이해 확인한다. 그 횟수로 기다렸는지를 본다.
     lookup_faults::fail(pid, u32::MAX);
@@ -291,7 +317,7 @@ fn the_cleanup_of_a_stopping_runner_does_not_wait_past_the_deadline_it_read_thro
     *faults.on_read.lock().unwrap() = None;
     let judged = u32::MAX - lookup_faults::left(pid);
     lookup_faults::fail(pid, 0);
-    assert!(holds(&mem, &task.id));
+    assert!(holds(&ctx, &mem, &task.id));
     RunProc {
         pid,
         started_at: Some(started_at),
@@ -322,15 +348,22 @@ fn a_pid_taken_by_a_process_that_refuses_the_lookup_does_not_keep_the_holdings()
         started_at: Some(reused),
     };
     run.exec.adopt_process(&run.task.id, proc);
-    run.exec.release_permit(&run.task.id);
-    let released = gpu_holders(&run.mem).is_empty() && !handle_left(&run.mem, &run.task.id);
+    run.cancel();
+    let released = run.returned();
 
     // 저장된 handle 로 하는 정리.
     let dir = tempfile::tempdir().unwrap();
     let mem = memory(dir.path());
-    let ctx = ctx_on(mem.clone());
+    let ctx = pooled_ctx(mem.clone(), dir.path());
     let task = run_task(&mem, &ctx.agent_seq, &dir.path().join_local("unused.pid"));
-    hold(&mem, &ctx.agent_seq, &task.id, other.id(), reused);
+    hold(
+        &mem,
+        &ctx.pools,
+        &ctx.agent_seq,
+        &task.id,
+        other.id(),
+        reused,
+    );
     let ended = {
         let mut guard = mem.lock().unwrap();
         let mut store = TaskStore::new(&mut *guard, HOST_OWNER, ctx.agent_seq.as_ref());
@@ -346,7 +379,7 @@ fn a_pid_taken_by_a_process_that_refuses_the_lookup_does_not_keep_the_holdings()
 
     assert!(refused > 0);
     assert!(released, "취소하는 tick 에 놓지 않았다");
-    assert!(settled && gpu_holders(&mem).is_empty() && !handle_left(&mem, &task.id));
+    assert!(settled && gpu_holders(&ctx.pools).is_empty() && !handle_left(&mem, &task.id));
     assert!(alive, "다른 프로세스를 끝냈다");
 }
 

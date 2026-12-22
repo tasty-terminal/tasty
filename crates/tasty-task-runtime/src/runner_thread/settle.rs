@@ -148,14 +148,15 @@ fn release_captured(
     captured: &CapturedSettlement,
 ) -> tasty_agent::Result<bool> {
     let (captured, hub) = (captured.clone(), ctx.task_waker_hub.clone());
-    ctx.with_memory(move |mem| {
+    let task_id = captured.task.id.clone();
+    ctx.settling(&[(workspace, task_id.as_str())], move |mem, ops| {
         if hub.is_starting(workspace, &captured.task.id) {
             return Ok(false);
         }
         // Revalidate both identities in the same unit as CAS deletion and holdings release.
         // 점유를 먼저 돌려준다. 예산 반환이 실패하면 handle 을 남겨 다음 정리가 다시 한다.
         if captured.matches(mem, workspace)? {
-            release_own_holdings(mem, workspace, &captured.task)?;
+            release_own_holdings(mem, ops, workspace, &captured.task.id)?;
             mem.delete(
                 HOST_OWNER,
                 &Scope::Workspace(workspace),
@@ -397,14 +398,13 @@ fn record_attempt(value: &Value) -> Option<String> {
         .map(str::to_string)
 }
 
-/// 확인한 handle(`expected`, 회차와 프로세스)이 아직 그대로면, task 가 Running 이 아닐 때 그 task 가 자기
-/// id 로 쥔 점유를 반환하고 handle 을 지운다. 한 잠금 안에서 한다. handle 이 이미 지워졌거나 다른 회차·
-/// 프로세스의 것이면 아무것도 하지 않는다. 그 점유와 handle 은 다른 정리나 새 회차의 것이다. 옛
-/// 회차의 handle 이 남은 동안 새 회차는 시작하지 않으므로(dispatch 가 미룬다) 같은 holder id 의
-/// 점유는 옛 회차의 것이다.
+/// 확인한 handle(`expected`, 회차와 프로세스)이 아직 그대로면, task 가 Running 이 아닐 때 그 task 가 쥔
+/// 풀 요소와 예산 예약을 반환하고 handle 을 지운다. handle 이 이미 지워졌거나 다른 회차·프로세스의
+/// 것이면 아무것도 하지 않는다. 그 handle 은 다른 정리나 새 회차의 것이다. 옛 회차의 handle 이 남은 동안
+/// 새 회차는 시작하지 않으므로(dispatch 가 미룬다) 그 task 가 쥔 것은 옛 회차의 것이다.
 ///
-/// 점유를 먼저 돌려준다. task 를 읽지 못했거나 반환이 실패하면 handle 을 남기고 거짓을 돌려준다. 다음
-/// 정리가 그 handle 로 다시 한다. 이미 돌려준 점유를 다시 돌려주는 것은 효과가 없다.
+/// 쥔 것을 먼저 돌려준다. task 를 읽지 못했거나 반환이 실패하면 handle 을 남기고 거짓을 돌려준다. 다음
+/// 정리가 그 handle 로 다시 한다. 이미 돌려준 것을 다시 돌려주는 것은 효과가 없다.
 pub(crate) fn finalize(
     ctx: &RunnerContext,
     workspace_id: u32,
@@ -432,25 +432,32 @@ fn try_finalize(
     let scope = Scope::Workspace(workspace_id);
     let key = handle_key(task_id);
     let (seq, id, expected) = (ctx.agent_seq.clone(), task_id.to_string(), expected.clone());
-    ctx.with_memory(move |mem| -> tasty_agent::Result<()> {
-        let current = match mem.get(&scope, &key)?.map(|entry| entry.value) {
-            Some(MemoryValue::Json(value)) => Stored::of(&value),
-            Some(_) => Stored {
-                proc: None,
-                attempt: None,
-            },
-            None => return Ok(()),
-        };
-        if current != expected {
-            return Ok(());
-        }
-        let task = TaskStore::new(&mut *mem, HOST_OWNER, seq.as_ref()).get(workspace_id, &id)?;
-        if let Some(task) = task.filter(|task| !matches!(task.state, TaskState::Running)) {
-            release_own_holdings(mem, workspace_id, &task)?;
-        }
-        mem.delete(HOST_OWNER, &scope, &key, None)?;
-        Ok(())
-    })
+    ctx.settling(
+        &[(workspace_id, task_id)],
+        move |mem, ops| -> tasty_agent::Result<()> {
+            let current = match mem.get(&scope, &key)?.map(|entry| entry.value) {
+                Some(MemoryValue::Json(value)) => Stored::of(&value),
+                Some(_) => Stored {
+                    proc: None,
+                    attempt: None,
+                },
+                None => return Ok(()),
+            };
+            if current != expected {
+                return Ok(());
+            }
+            let task =
+                TaskStore::new(&mut *mem, HOST_OWNER, seq.as_ref()).get(workspace_id, &id)?;
+            match task {
+                Some(task) if matches!(task.state, TaskState::Running) => {}
+                Some(task) => release_own_holdings(mem, ops, workspace_id, &task.id)?,
+                // 지워진 task 의 handle 이다. 그 task 에 이어진 풀 요소는 handle 과 함께 놓는다.
+                None => ops.give_back_all(workspace_id, &id),
+            }
+            mem.delete(HOST_OWNER, &scope, &key, None)?;
+            Ok(())
+        },
+    )
 }
 
 /// 프로세스 묶음을 끝내고 [`KILL_CONFIRM_WAIT`] 안에 끝난 것을 확인했는가. 시작 시각이 없는 기록은 같은

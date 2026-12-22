@@ -320,13 +320,14 @@ mod through_the_runner {
     use tasty_utils::local_path::LocalPathExt as _;
 
     use serde_json::{Value, json};
+    use tasty_agent::TaskState;
     use tasty_agent::runner::RunnerLoop;
     use tasty_agent::task::postprocess::{PostprocessCause, PostprocessOutcome};
     use tasty_agent::task::{TaskGraphSpec, TaskStore};
-    use tasty_agent::{SemaphoreStore, TaskState};
 
     use super::super::super::tests::fresh_ctx;
     use super::super::super::*;
+    use crate::pool::fixture::define_slots;
 
     fn store_op<R>(ctx: &RunnerContext, f: impl FnOnce(&mut TaskStore) -> R) -> R {
         ctx.with_store(|mem| {
@@ -456,34 +457,27 @@ mod through_the_runner {
         );
     }
 
+    /// 풀 `gpu` 의 요소를 쥔 task.
     fn holders(ctx: &RunnerContext) -> Vec<String> {
-        ctx.with_store(|mem| {
-            SemaphoreStore::new(mem, HOST_OWNER)
-                .get(1, "gpu")
-                .unwrap()
-                .map(|s| s.holders.into_iter().map(|h| h.id).collect())
-                .unwrap_or_default()
-        })
+        crate::pool::fixture::holders(&ctx.pools, "gpu")
     }
 
     #[test]
-    fn the_permit_is_held_until_the_postprocess_finishes() {
+    fn the_pool_member_is_held_until_the_postprocess_finishes() {
         let (td, ctx) = fresh_ctx();
-        ctx.with_store(|mem| {
-            SemaphoreStore::new(mem, HOST_OWNER)
-                .create(1, "gpu", 1, 0)
-                .unwrap()
-        });
+        define_slots(&ctx.pools, td.path(), "gpu", 1);
         let log_s = td.path().join_local("order.log").display().to_string();
         submit(
             &ctx,
             json!({"contract_version": 2, "tasks": [
-                {"id": "judge", "metadata": {"semaphore": {"name": "gpu"}},
+                {"id": "judge", "input_schema": {"type": "object", "fields": {"gpu": {"type": "pool_element"}}},
+                 "bindings": {"gpu": {"take": "gpu"}},
                  "command": {"kind": "run", "workspace_id": 1, "command": ["true"]},
                  "postprocess": {"command": sh(format!(
                      "echo pp-start >> '{log_s}'; sleep 0.3; echo pp-end >> '{log_s}'; printf 1")),
                      "timeout_ms": 10000}},
-                {"id": "other", "metadata": {"semaphore": {"name": "gpu"}},
+                {"id": "other", "input_schema": {"type": "object", "fields": {"gpu": {"type": "pool_element"}}},
+                 "bindings": {"gpu": {"take": "gpu"}},
                  "command": {"kind": "run", "workspace_id": 1,
                              "command": sh(format!("echo other >> '{log_s}'"))}}
             ]}),
@@ -493,7 +487,7 @@ mod through_the_runner {
             get(c, "judge").state.is_terminal() && get(c, "other").state.is_terminal()
         });
         let order = log_lines(&td.path().join_local("order.log"));
-        // judge 가 먼저 permit 을 얻으면 후처리가 끝날 때까지 other 는 시작하지 않는다.
+        // judge 가 먼저 풀 요소를 받으면 후처리가 끝날 때까지 other 는 시작하지 않는다.
         if order.first().map(String::as_str) == Some("pp-start") {
             assert_eq!(order, ["pp-start", "pp-end", "other"]);
         } else {
@@ -504,19 +498,16 @@ mod through_the_runner {
 
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[test]
-    fn cancelling_kills_the_postprocess_before_the_permit_is_released() {
+    fn cancelling_kills_the_postprocess_before_the_pool_member_is_released() {
         let (td, ctx) = fresh_ctx();
-        ctx.with_store(|mem| {
-            SemaphoreStore::new(mem, HOST_OWNER)
-                .create(1, "gpu", 1, 0)
-                .unwrap()
-        });
+        define_slots(&ctx.pools, td.path(), "gpu", 1);
         let pidfile = td.path().join_local("child.pid");
         let pid_s = pidfile.display().to_string();
         submit(
             &ctx,
             json!({"contract_version": 2, "tasks": [
-                {"id": "judge", "metadata": {"semaphore": {"name": "gpu"}},
+                {"id": "judge", "input_schema": {"type": "object", "fields": {"gpu": {"type": "pool_element"}}},
+                 "bindings": {"gpu": {"take": "gpu"}},
                  "command": {"kind": "run", "workspace_id": 1, "command": ["true"]},
                  "postprocess": {"command": sh(format!(
                      "sleep 30 & echo $! > '{pid_s}'.tmp; mv '{pid_s}'.tmp '{pid_s}'; wait")),
@@ -536,10 +527,10 @@ mod through_the_runner {
             s.set_state(1, &"judge".to_string(), TaskState::Cancelled, now_ms())
                 .unwrap()
         });
-        // 취소를 반영한 tick 에서는 종료를 확인하기 전이라 permit 을 아직 쥐고 있다.
+        // 취소를 반영한 tick 에서는 종료를 확인하기 전이라 풀 요소를 아직 쥐고 있다.
         tick(&ctx, &mut runner, now_ms());
         assert_eq!(holders(&ctx), ["judge"]);
-        tick_until(&ctx, &mut runner, "permit released", |c, _| {
+        tick_until(&ctx, &mut runner, "pool member released", |c, _| {
             holders(c).is_empty()
         });
         assert!(
@@ -549,24 +540,22 @@ mod through_the_runner {
         assert_eq!(get(&ctx, "judge").state, TaskState::Cancelled);
     }
 
-    /// permit 을 쥐고 후처리 중인 judge 와, 그 후처리의 묶음에 넣은 구성원. 구성원은 시험의 자식이라 시험이
-    /// 회수할 때까지 (끝난 뒤에는 좀비로) 묶음에 남는다.
+    /// 풀 요소를 쥐고 후처리 중인 judge 와, 그 후처리의 프로세스 묶음에 넣은 프로세스. 그 프로세스는 시험의
+    /// 자식이라 시험이 회수할 때까지 (끝난 뒤에는 좀비로) 묶음에 남는다. 풀 정의는 `dir` 에 둔다.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     fn judge_with_a_member(
         ctx: &RunnerContext,
+        dir: &Path,
         timeout_ms: u64,
     ) -> (RunnerLoop<HostExecutor>, std::process::Child) {
         use std::os::unix::process::CommandExt as _;
 
-        ctx.with_store(|mem| {
-            SemaphoreStore::new(mem, HOST_OWNER)
-                .create(1, "gpu", 1, 0)
-                .unwrap()
-        });
+        define_slots(&ctx.pools, dir, "gpu", 1);
         submit(
             ctx,
             json!({"contract_version": 2, "tasks": [
-                {"id": "judge", "metadata": {"semaphore": {"name": "gpu"}},
+                {"id": "judge", "input_schema": {"type": "object", "fields": {"gpu": {"type": "pool_element"}}},
+                 "bindings": {"gpu": {"take": "gpu"}},
                  "command": {"kind": "run", "workspace_id": 1, "command": ["true"]},
                  "postprocess": {"command": ["sleep", "60"], "timeout_ms": timeout_ms}}
             ]}),
@@ -591,10 +580,10 @@ mod through_the_runner {
         (runner, member)
     }
 
-    /// 직접 자식의 회수와 감시자의 완료를 확인한 뒤, 구성원이 남은 동안의 tick 은 permit 을 돌려주지 않고
-    /// 구성원이 회수된 뒤에는 돌려준다.
+    /// 직접 자식의 회수와 감시자의 완료를 확인한 뒤, 묶음에 프로세스가 남은 동안의 tick 은 풀 요소를 돌려주지
+    /// 않고 그 프로세스가 회수된 뒤에는 돌려준다.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    fn assert_permit_waits_for_the_member(
+    fn assert_pool_member_waits_for_the_group(
         ctx: &RunnerContext,
         runner: &mut RunnerLoop<HostExecutor>,
         mut member: std::process::Child,
@@ -608,30 +597,32 @@ mod through_the_runner {
         }
         let held = holders(ctx);
         member.wait().unwrap();
-        assert_eq!(held, ["judge"], "묶음이 비기 전에 permit 을 돌려줬다");
-        tick_until(ctx, runner, "permit released", |c, _| holders(c).is_empty());
+        assert_eq!(held, ["judge"], "묶음이 비기 전에 풀 요소를 돌려줬다");
+        tick_until(ctx, runner, "pool member released", |c, _| {
+            holders(c).is_empty()
+        });
     }
 
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[test]
-    fn a_cancelled_postprocess_keeps_its_permit_until_its_whole_group_is_gone() {
-        let (_td, ctx) = fresh_ctx();
-        let (mut runner, member) = judge_with_a_member(&ctx, 60_000);
+    fn a_cancelled_postprocess_keeps_its_pool_member_until_its_whole_group_is_gone() {
+        let (td, ctx) = fresh_ctx();
+        let (mut runner, member) = judge_with_a_member(&ctx, td.path(), 60_000);
         store_op(&ctx, |s| {
             s.set_state(1, &"judge".to_string(), TaskState::Cancelled, now_ms())
                 .unwrap()
         });
         tick(&ctx, &mut runner, now_ms());
-        assert_permit_waits_for_the_member(&ctx, &mut runner, member);
+        assert_pool_member_waits_for_the_group(&ctx, &mut runner, member);
     }
 
-    /// 시간 초과로 끝낸 후처리도 묶음이 빈 뒤에 permit 을 돌려준다.
+    /// 시간 초과로 끝낸 후처리도 묶음이 빈 뒤에 풀 요소를 돌려준다.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[test]
-    fn a_timed_out_postprocess_keeps_its_permit_until_its_whole_group_is_gone() {
-        let (_td, ctx) = fresh_ctx();
-        let (mut runner, member) = judge_with_a_member(&ctx, 1_000);
-        assert_permit_waits_for_the_member(&ctx, &mut runner, member);
+    fn a_timed_out_postprocess_keeps_its_pool_member_until_its_whole_group_is_gone() {
+        let (td, ctx) = fresh_ctx();
+        let (mut runner, member) = judge_with_a_member(&ctx, td.path(), 1_000);
+        assert_pool_member_waits_for_the_group(&ctx, &mut runner, member);
         let state = get(&ctx, "judge").state;
         assert!(
             matches!(&state, TaskState::Failed { error } if error.contains("timeout")),

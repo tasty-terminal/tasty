@@ -31,8 +31,11 @@ fn fresh_ctx() -> (tempfile::TempDir, RunnerContext) {
         completion: Arc::new(crate::completion::fixture::Resolver::default()),
         report_limits: Default::default(),
         budget: Default::default(),
+        pools: Default::default(),
         host_dispatch_timeout: crate::runner_host::HOST_DISPATCH_TIMEOUT,
     };
+    // 풀을 요구하는 시험이 쓰는 요소 1개짜리 풀.
+    crate::pool::fixture::define_slots(&ctx.pools, td.path(), "gpu", 1);
     (td, ctx)
 }
 
@@ -299,14 +302,22 @@ fn dropping_the_registry_waits_until_the_postprocess_is_stopped_and_recorded() {
     );
 }
 
-/// 세마포어 gpu(permit 1)를 쥔 채 후처리 실행 1 을 시작한 judge. 이전 호스트가 저장한 후처리
+/// judge 에 풀 `gpu` 의 요소를 이어 둔다. 이전 호스트의 러너가 실행 전에 받은 것이고, 배정은 호스트가
+/// 다시 떠도 그 task 에 남는다.
+fn holds_gpu(ctx: &RunnerContext) {
+    crate::pool::fixture::task_takes(&ctx.pools, "gpu", 1, JUDGE);
+}
+
+/// 풀 gpu(요소 1개)의 요소를 받고 후처리 실행 1 을 시작한 judge. 이전 호스트가 저장한 후처리
 /// handle 은 `pid`·`started_at` 를 가리킨다.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 fn holding_judge_in_postprocess(ctx: &RunnerContext, pid: u32, started_at: u64) {
     let spec: TaskGraphSpec = serde_json::from_value(json!({
         "contract_version": 2,
         "tasks": [{"id": JUDGE, "output_schema": {"type": "boolean"},
-                   "metadata": {"semaphore": {"name": "gpu"}},
+                   "input_schema": {"type": "object",
+                                    "fields": {"gpu": {"type": "pool_element"}}},
+                   "bindings": {"gpu": {"take": "gpu"}},
                    "postprocess": {"command": ["true"], "timeout_ms": 10000,
                                    "retry": {"max_retries": 3}},
                    "command": {"kind": "run", "workspace_id": 1, "command": ["true"]}}]
@@ -333,11 +344,6 @@ fn holding_judge_in_postprocess(ctx: &RunnerContext, pid: u32, started_at: u64) 
         .unwrap()
     });
     begin(ctx, &attempt, 1);
-    ctx.with_store(|mem| {
-        let mut sem = tasty_agent::SemaphoreStore::new(mem, HOST_OWNER);
-        sem.create(1, "gpu", 1, 1).unwrap();
-        assert!(sem.acquire(1, "gpu", JUDGE, None, 1).unwrap().acquired);
-    });
     let handle = handle_value(
         serde_json::to_value(DispatchHandle::PostprocessProcess { pid, run: 1 }).unwrap(),
         Some(&attempt),
@@ -347,19 +353,12 @@ fn holding_judge_in_postprocess(ctx: &RunnerContext, pid: u32, started_at: u64) 
     };
     handle["started_at"] = json!(started_at);
     put(ctx, &handle_key(&id), handle);
+    holds_gpu(ctx);
 }
 
+/// 풀 `gpu` 의 요소를 쥔 task.
 fn gpu_holders(ctx: &RunnerContext) -> Vec<String> {
-    ctx.with_store(|mem| {
-        tasty_agent::SemaphoreStore::new(mem, HOST_OWNER)
-            .get(1, "gpu")
-            .unwrap()
-            .unwrap()
-            .holders
-            .into_iter()
-            .map(|h| h.id)
-            .collect()
-    })
+    crate::pool::fixture::holders(&ctx.pools, "gpu")
 }
 
 /// 이전 호스트가 띄운 후처리처럼 새 프로세스 그룹에서 오래 도는 프로세스. 회수는 별도 스레드가
@@ -433,11 +432,11 @@ fn tick_until(
     assert!(held, "{what}: {:?}", judge(ctx).state);
 }
 
-/// 재시작 뒤에도 살아 있는 후처리는 끝날 때까지 permit 을 쥔다. 끝나면 결과를 받을 수 없어 결과
-/// 불명으로 끝나고 그때 반환한다. 다시 실행하지 않는다.
+/// 재시작 뒤에도 살아 있는 후처리의 task 에는 풀 요소가 이어진 채 남고 끝날 때까지 쥔다. 끝나면 결과를
+/// 받을 수 없어 결과 불명으로 끝나고 그때 반환한다. 다시 실행하지 않는다.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
-fn a_live_postprocess_keeps_its_permit_across_a_restart_until_it_ends() {
+fn a_live_postprocess_keeps_its_pool_member_across_a_restart_until_it_ends() {
     let (_td, ctx) = fresh_ctx();
     let (pid, started_at, reaper) = spawn_postprocess_like();
     holding_judge_in_postprocess(&ctx, pid, started_at);
@@ -450,7 +449,11 @@ fn a_live_postprocess_keeps_its_permit_across_a_restart_until_it_ends() {
     assert_eq!(
         gpu_holders(&ctx),
         vec![JUDGE.to_string()],
-        "살아 있는 후처리의 permit 을 풀었다"
+        "살아 있는 후처리의 풀 요소를 쥐고 있지 않다"
+    );
+    assert!(
+        crate::pool::fixture::outsider_takes(&ctx.pools, "gpu", 7).is_none(),
+        "살아 있는 후처리의 풀 요소를 다른 요청이 받았다"
     );
 
     // SAFETY: 이 시험이 띄운 프로세스 그룹이다.
@@ -465,12 +468,12 @@ fn a_live_postprocess_keeps_its_permit_across_a_restart_until_it_ends() {
         matches!(&state, TaskState::Failed { error } if error.contains("outcome_unknown") && error.contains("ended after a host restart")),
         "{state:?}"
     );
-    tick_until(&ctx, &mut runner, "permit returned", || {
+    tick_until(&ctx, &mut runner, "pool member returned", || {
         gpu_holders(&ctx).is_empty()
     });
 }
 
-/// 재시작 동안 끝난 후처리(저장된 보고 없음)는 부팅 정리가 결과 불명으로 끝내고 permit 을 반환한다.
+/// 재시작 동안 끝난 후처리(저장된 보고 없음)는 부팅 정리가 결과 불명으로 끝내고 풀 요소를 돌려준다.
 /// 점유를 쥐었다는 이유로 `host restart` 실패가 되지 않는다.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
@@ -494,7 +497,7 @@ fn a_postprocess_that_ended_during_the_restart_ends_unknown_at_the_cleanup() {
 }
 
 /// 리더는 끝났는데 그룹 구성원이 남은 채 재시작한 경우(`/bin/sh` 가 없어 리더만 호스트 수명에
-/// 묶었거나, 구성원이 감시자의 유예 안에 아직 끝나지 않은 경우). 재시작 판정은 리더만 보므로 task 는 결과 불명으로 끝나고 permit 을 반환한다. 리더가
+/// 묶었거나, 구성원이 감시자의 유예 안에 아직 끝나지 않은 경우). 재시작 판정은 리더만 보므로 task 는 결과 불명으로 끝나고 풀 요소를 돌려준다. 리더가
 /// 끝난 그룹에는 신호를 보내지 않는다(그 id 가 다시 쓰였을 수 있다).
 #[cfg(target_os = "linux")]
 #[test]
@@ -557,21 +560,22 @@ fn a_dead_leader_ends_unknown_even_while_its_group_member_lives() {
 /// 재시작 뒤 넘겨받은 살아 있는 후처리를 취소하면 그 그룹을 끝내고, 끝난 것을 확인한 뒤 반환한다.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
-fn cancelling_a_restored_postprocess_kills_it_before_its_permit_returns() {
+fn cancelling_a_restored_postprocess_kills_it_before_its_pool_member_returns() {
     let (_td, ctx) = fresh_ctx();
     // 종료 확인은 러너가 tick 마다 한다. 회수 스레드는 기다리지 않는다.
     let (pid, started_at, _reaper) = spawn_postprocess_like();
     holding_judge_in_postprocess(&ctx, pid, started_at);
     let mut runner = restarted_runner(&ctx);
     tick(&ctx, &mut runner);
+    assert_eq!(gpu_holders(&ctx), vec![JUDGE.to_string()]);
     store_op(&ctx, |s| s.cancel(1, &JUDGE.to_string(), 5).unwrap());
-    tick_until(&ctx, &mut runner, "permit returned", || {
+    tick_until(&ctx, &mut runner, "pool member returned", || {
         gpu_holders(&ctx).is_empty()
     });
     assert!(gone(pid as i32), "취소한 후처리가 남았다");
 }
 
-/// gpu(permit 1)를 쥔 채 후처리를 기다리는 judge. `retry_wait` 이면 실행 1 이 실패해 실행 2 를
+/// 풀 gpu(요소 1개)의 요소를 받고 후처리를 기다리는 judge. `retry_wait` 이면 실행 1 이 실패해 실행 2 를
 /// 기다리고(저장된 handle 은 끝난 실행 1 의 후처리 handle), 아니면 본 작업만 끝났다(저장된 handle 은
 /// 본 작업의 Run handle). 후처리는 실행되면 `log` 에 한 줄을 남기고 true 를 낸다.
 fn holding_judge_pending(ctx: &RunnerContext, log: &std::path::Path, retry_wait: bool) {
@@ -579,7 +583,9 @@ fn holding_judge_pending(ctx: &RunnerContext, log: &std::path::Path, retry_wait:
     let spec: TaskGraphSpec = serde_json::from_value(json!({
         "contract_version": 2,
         "tasks": [{"id": JUDGE, "output_schema": {"type": "boolean"},
-                   "metadata": {"semaphore": {"name": "gpu"}},
+                   "input_schema": {"type": "object",
+                                    "fields": {"gpu": {"type": "pool_element"}}},
+                   "bindings": {"gpu": {"take": "gpu"}},
                    "postprocess": {"command": ["sh", "-c", script], "timeout_ms": 10000,
                                    "retry": {"max_retries": 3, "delay_ms": 200}},
                    "command": {"kind": "run", "workspace_id": 1, "command": ["true"]}}]
@@ -604,11 +610,6 @@ fn holding_judge_pending(ctx: &RunnerContext, log: &std::path::Path, retry_wait:
             2,
         )
         .unwrap()
-    });
-    ctx.with_store(|mem| {
-        let mut sem = tasty_agent::SemaphoreStore::new(mem, HOST_OWNER);
-        sem.create(1, "gpu", 1, 1).unwrap();
-        assert!(sem.acquire(1, "gpu", JUDGE, None, 1).unwrap().acquired);
     });
     let handle = if retry_wait {
         begin(ctx, &attempt, 1);
@@ -644,12 +645,13 @@ fn holding_judge_pending(ctx: &RunnerContext, log: &std::path::Path, retry_wait:
         panic!("handle value is JSON");
     };
     put(ctx, &handle_key(&id), handle);
+    holds_gpu(ctx);
 }
 
-/// 후처리를 기다리던 회차는 점유를 쥔 채 재시작을 넘어 예약대로 후처리를 실행하고, 끝난 뒤 반환한다.
-/// 점유를 쥐었다는 이유로 `host restart` 실패가 되지 않는다.
+/// 후처리를 기다리던 회차는 재시작을 넘어 풀 요소를 쥔 채 예약대로 후처리를 실행하고,
+/// 끝난 뒤 반환한다. 풀 요소를 받는다는 이유로 `host restart` 실패가 되지 않는다.
 #[test]
-fn a_pending_postprocess_keeps_its_permit_and_runs_as_scheduled_after_a_restart() {
+fn a_pending_postprocess_keeps_its_pool_member_and_runs_as_scheduled_after_a_restart() {
     for retry_wait in [false, true] {
         let (td, ctx) = fresh_ctx();
         let log = td.path().join_local("pp.log");
@@ -661,9 +663,18 @@ fn a_pending_postprocess_keeps_its_permit_and_runs_as_scheduled_after_a_restart(
             TaskState::Running,
             "retry_wait={retry_wait}"
         );
-        assert_eq!(gpu_holders(&ctx), vec![JUDGE.to_string()]);
+        assert_eq!(
+            gpu_holders(&ctx),
+            vec![JUDGE.to_string()],
+            "retry_wait={retry_wait}: 부팅 정리가 요소를 돌려줬다"
+        );
 
         let mut runner = restarted_runner(&ctx);
+        assert_eq!(
+            gpu_holders(&ctx),
+            vec![JUDGE.to_string()],
+            "retry_wait={retry_wait}"
+        );
         tick_until(&ctx, &mut runner, "postprocess ran", || {
             judge(&ctx).state.is_terminal()
         });
@@ -673,31 +684,47 @@ fn a_pending_postprocess_keeps_its_permit_and_runs_as_scheduled_after_a_restart(
             "retry_wait={retry_wait}"
         );
         assert_eq!(runs(&log), 1);
-        tick_until(&ctx, &mut runner, "permit returned", || {
+        tick_until(&ctx, &mut runner, "pool member returned", || {
             gpu_holders(&ctx).is_empty()
         });
     }
 }
 
 /// 본 작업은 끝났고 결과도 저장됐지만 task 에 반영하기 전에 재시작한 회차. 결과를 되찾은 뒤 남은 후처리를
-/// 실행하고 점유를 돌려준다. 되찾는 동안 permit 을 쓸 수 없어도 같다.
+/// 실행하고 풀 요소를 돌려준다.
 #[test]
-fn a_recovered_main_result_goes_on_to_the_postprocess_and_returns_its_permit() {
-    recovers_the_main_result_and_goes_on(false);
+fn a_recovered_main_result_goes_on_to_the_postprocess_and_returns_its_pool_member() {
+    for boots in [false, true] {
+        let case = format!("boots={boots}");
+        let (td, ctx) = fresh_ctx();
+        let log = td.path().join_local("pp.log");
+        holding_judge_with_a_saved_main_result(&ctx, &log);
+
+        if boots {
+            purge_stale_agent_state_on_boot(&ctx, &[1]);
+        }
+        let mut runner = restarted_runner(&ctx);
+        assert_eq!(
+            gpu_holders(&ctx),
+            vec![JUDGE.to_string()],
+            "{case}: 후처리가 남았는데 풀 요소를 쥐고 있지 않다"
+        );
+        tick_until(&ctx, &mut runner, &case, || judge(&ctx).state.is_terminal());
+        assert_eq!(judge(&ctx).state, TaskState::Succeeded, "{case}");
+        assert_eq!(runs(&log), 1, "{case}");
+        tick_until(&ctx, &mut runner, &case, || gpu_holders(&ctx).is_empty());
+    }
 }
 
-#[test]
-fn a_recovered_main_result_goes_on_even_if_its_permit_cannot_be_written_meanwhile() {
-    recovers_the_main_result_and_goes_on(true);
-}
-
-/// gpu(permit 1)를 쥔 judge. 본 작업이 성공한 결과는 저장됐지만 task 에는 아직 반영하지 않았다.
+/// 풀 gpu(요소 1개)의 요소를 받은 judge. 본 작업이 성공한 결과는 저장됐지만 task 에는 아직 반영하지 않았다.
 fn holding_judge_with_a_saved_main_result(ctx: &RunnerContext, log: &std::path::Path) {
     let script = format!("echo pp >> '{}'; printf true", log.display());
     let spec: TaskGraphSpec = serde_json::from_value(json!({
         "contract_version": 2,
         "tasks": [{"id": JUDGE, "output_schema": {"type": "boolean"},
-                   "metadata": {"semaphore": {"name": "gpu"}},
+                   "input_schema": {"type": "object",
+                                    "fields": {"gpu": {"type": "pool_element"}}},
+                   "bindings": {"gpu": {"take": "gpu"}},
                    "postprocess": {"command": ["sh", "-c", script], "timeout_ms": 10000},
                    "command": {"kind": "run", "workspace_id": 1, "command": ["true"]}}]
     }))
@@ -708,11 +735,6 @@ fn holding_judge_with_a_saved_main_result(ctx: &RunnerContext, log: &std::path::
         s.set_state(1, &id, TaskState::Running, 1).unwrap();
         s.get(1, &id).unwrap().unwrap().attempt.unwrap().id
     });
-    ctx.with_store(|mem| {
-        let mut sem = tasty_agent::SemaphoreStore::new(mem, HOST_OWNER);
-        sem.create(1, "gpu", 1, 1).unwrap();
-        assert!(sem.acquire(1, "gpu", JUDGE, None, 1).unwrap().acquired);
-    });
     let pid = 0xFFFF_FFFE_u32;
     let MemoryValue::Json(handle) = handle_value(
         serde_json::to_value(DispatchHandle::ShellProcess { pid }).unwrap(),
@@ -721,6 +743,7 @@ fn holding_judge_with_a_saved_main_result(ctx: &RunnerContext, log: &std::path::
         panic!("handle value is JSON");
     };
     put(ctx, &handle_key(&id), handle);
+    holds_gpu(ctx);
     put(
         ctx,
         &super::super::runner_host::run_result_key(&id),
@@ -728,41 +751,10 @@ fn holding_judge_with_a_saved_main_result(ctx: &RunnerContext, log: &std::path::
     );
 }
 
-fn recovers_the_main_result_and_goes_on(permit_writes_fail: bool) {
-    for boots in [false, true] {
-        let case = format!("permit_writes_fail={permit_writes_fail} boots={boots}");
-        let (td, mut ctx) = fresh_ctx();
-        let faults =
-            Arc::new(Faults::default().writing(tasty_agent::semaphore::SEMAPHORE_KEY_PREFIX));
-        use_faulty_store(&mut ctx, &faults);
-        let log = td.path().join_local("pp.log");
-        holding_judge_with_a_saved_main_result(&ctx, &log);
-
-        Faults::arm(
-            &faults.key_writes,
-            if permit_writes_fail { u32::MAX } else { 0 },
-        );
-        if boots {
-            purge_stale_agent_state_on_boot(&ctx, &[1]);
-        }
-        let mut runner = restarted_runner(&ctx);
-        Faults::arm(&faults.key_writes, 0);
-        assert_eq!(
-            gpu_holders(&ctx),
-            vec![JUDGE.to_string()],
-            "{case}: 후처리가 남았는데 permit 을 풀었다"
-        );
-        tick_until(&ctx, &mut runner, &case, || judge(&ctx).state.is_terminal());
-        assert_eq!(judge(&ctx).state, TaskState::Succeeded, "{case}");
-        assert_eq!(runs(&log), 1, "{case}");
-        tick_until(&ctx, &mut runner, &case, || gpu_holders(&ctx).is_empty());
-    }
-}
-
-/// 되찾은 본 작업의 점유를 넘겨받는 동안 저장소 읽기가 한 번 실패해도, 후처리까지 끝난 뒤 permit 이 남지 않는다.
+/// 되찾은 본 작업의 점유를 넘겨받는 동안 저장소 읽기가 한 번 실패해도, 후처리까지 끝난 뒤 풀 요소가 남지 않는다.
 /// 몇 번째 읽기가 실패하는지를 바꿔 가며 모두 본다.
 #[test]
-fn one_failed_read_during_the_start_does_not_leave_the_permit_behind() {
+fn one_failed_read_during_the_start_does_not_leave_the_pool_member_behind() {
     for key in [
         "tasty.agent.typed_task.",
         "tasty.agent.run_result.",
@@ -798,7 +790,7 @@ fn one_failed_read_during_the_start_does_not_leave_the_permit_behind() {
             if !judge(&ctx).state.is_terminal() {
                 tick_until(&ctx, &mut runner, &case, || judge(&ctx).state.is_terminal());
             }
-            assert!(gpu_holders(&ctx).is_empty(), "{case}: permit 이 남았다");
+            assert!(gpu_holders(&ctx).is_empty(), "{case}: 풀 요소가 남았다");
             if !failed {
                 assert!(passed > 0, "{key} 를 읽지 않았다");
                 break;
@@ -808,53 +800,118 @@ fn one_failed_read_during_the_start_does_not_leave_the_permit_behind() {
     }
 }
 
-/// 앞 정리가 permit 을 돌려주지 못한 후처리 단계의 회차도 host restart 실패로 끝난다. 후처리를 시작하지 않고,
-/// 남은 handle 로 다음 정리가 permit 을 돌려준다.
-#[test]
-fn an_unresumable_postprocess_fails_even_if_its_permit_could_not_be_returned() {
-    for started in [false, true] {
-        let (td, mut ctx) = fresh_ctx();
-        let faults =
-            Arc::new(Faults::default().writing(tasty_agent::semaphore::SEMAPHORE_KEY_PREFIX));
-        use_faulty_store(&mut ctx, &faults);
-        let log = td.path().join_local("pp.log");
-        holding_judge_pending(&ctx, &log, false);
-        let attempt = judge(&ctx).attempt.unwrap().id;
-        if started {
-            // 후처리의 시작을 적은 뒤 그 handle 은 저장하지 못했다. 남은 것은 본 작업의 handle 이다.
-            begin(&ctx, &attempt, 1);
-        } else {
-            let external = DispatchHandle::AwaitExternal {
-                wait_key: "1".into(),
-                deadline_ms: u64::MAX,
-            };
-            let MemoryValue::Json(external) =
-                handle_value(serde_json::to_value(external).unwrap(), Some(&attempt))
-            else {
-                panic!("handle value is JSON");
-            };
-            put(&ctx, &handle_key(JUDGE), external);
-        }
+/// 이어 갈 수 없는 후처리 단계의 회차를 저장한다. `started` 면 후처리의 시작을 적은 뒤 그 handle 은 저장하지
+/// 못해 본 작업의 handle 이 남았고, 아니면 후처리 단계에서 이어 갈 수 없는 대기 handle 이 남았다.
+fn unresumable_postprocess(ctx: &RunnerContext, log: &std::path::Path, started: bool) {
+    holding_judge_pending(ctx, log, false);
+    let attempt = judge(ctx).attempt.unwrap().id;
+    if started {
+        begin(ctx, &attempt, 1);
+    } else {
+        let external = DispatchHandle::AwaitExternal {
+            wait_key: "1".into(),
+            deadline_ms: u64::MAX,
+        };
+        let MemoryValue::Json(external) =
+            handle_value(serde_json::to_value(external).unwrap(), Some(&attempt))
+        else {
+            panic!("handle value is JSON");
+        };
+        put(ctx, &handle_key(JUDGE), external);
+    }
+}
 
-        Faults::arm(&faults.key_writes, u32::MAX);
+fn handle_is_left(ctx: &RunnerContext) -> bool {
+    ctx.with_store(|mem| mem.get(&Scope::Workspace(1), &handle_key(JUDGE)).unwrap())
+        .is_some()
+}
+
+/// 이어 갈 수 없는 후처리 단계의 회차는 host restart 실패로 끝난다. 후처리를 시작하지 않고, 쥐고 있던
+/// 풀 요소를 돌려준다.
+#[test]
+fn an_unresumable_postprocess_fails_without_running_and_holds_no_pool_member() {
+    for started in [false, true] {
+        let (td, ctx) = fresh_ctx();
+        let log = td.path().join_local("pp.log");
+        unresumable_postprocess(&ctx, &log, started);
+
         let mut runner = started_runner(&ctx);
         tick(&ctx, &mut runner);
         tick(&ctx, &mut runner);
-        Faults::arm(&faults.key_writes, 0);
         let state = judge(&ctx).state;
         assert!(
             matches!(&state, TaskState::Failed { error } if error == "host restart"),
             "started={started}: {state:?}"
         );
-        assert_eq!(gpu_holders(&ctx), vec![JUDGE.to_string()]);
-        settle::settle_unwatched_handles(&ctx, 1, &mut Default::default(), |_| false);
         assert!(gpu_holders(&ctx).is_empty(), "started={started}");
+        assert!(!handle_is_left(&ctx), "started={started}");
         assert_eq!(runs(&log), 0, "started={started}");
     }
 }
 
+/// 앞 정리가 예산 예약을 돌려주지 못한 후처리 단계의 회차도 host restart 실패로 끝난다. 후처리를 시작하지 않고,
+/// 남은 handle 로 다음 정리가 예약을 돌려준다.
+#[test]
+fn an_unresumable_postprocess_fails_even_if_its_reservation_could_not_be_returned() {
+    use tasty_agent::budget::{self, EntryOrigin, EntryState, LedgerStore};
+    let (td, mut ctx) = fresh_ctx();
+    let faults = Arc::new(Faults::default().reading(budget::STATE_KEY));
+    use_faulty_store(&mut ctx, &faults);
+    let memory = budget::Budget {
+        cpu_millis: None,
+        memory_mib: Some(8 * 1024),
+    };
+    ctx.budget.set_budget(memory);
+    let log = td.path().join_local("pp.log");
+    unresumable_postprocess(&ctx, &log, true);
+    // 이전 호스트가 이 회차로 받은 승인 예약.
+    ctx.with_store(|mem| {
+        let at = budget::Context {
+            budget: memory,
+            now_ms: 1,
+            pressure: budget::PressureReading::Unmeasured,
+            probe: &budget::SystemProbe,
+        };
+        let amount = budget::Amount {
+            cpu_millis: 0,
+            memory_mib: 1024,
+        };
+        let granted = LedgerStore::new(mem, HOST_OWNER)
+            .transact(|l| budget::runner_request(l, 1, JUDGE, amount, &at))
+            .unwrap();
+        assert_eq!(granted, budget::GateDecision::Granted);
+    });
+    let reserved = || {
+        ctx.with_store(|mem| {
+            let ledger = LedgerStore::new(mem, HOST_OWNER).load().unwrap();
+            ledger.entries.iter().any(|e| {
+                e.state == EntryState::Granted
+                    && matches!(&e.origin, EntryOrigin::Runner { task_id, .. } if task_id == JUDGE)
+            })
+        })
+    };
+
+    Faults::arm(&faults.key_reads, u32::MAX);
+    let mut runner = started_runner(&ctx);
+    tick(&ctx, &mut runner);
+    tick(&ctx, &mut runner);
+    Faults::arm(&faults.key_reads, 0);
+    let state = judge(&ctx).state;
+    assert!(
+        matches!(&state, TaskState::Failed { error } if error == "host restart"),
+        "{state:?}"
+    );
+    assert!(
+        reserved() && handle_is_left(&ctx),
+        "돌려주지 못한 예약이 있는데 handle 을 지웠다"
+    );
+    settle::settle_unwatched_handles(&ctx, 1, &mut Default::default(), |_| false);
+    assert!(!reserved() && !handle_is_left(&ctx));
+    assert_eq!(runs(&log), 0);
+}
+
 /// 시간 초과로 끝낸 후처리의 보고를 반영하기 전에 다시 시작해도, 묶음에 구성원이 남은 동안 보고를 반영하지
-/// 않고 permit 을 쥔다. 구성원은 시험의 자식이라 시험이 회수할 때까지 묶음에 남는다.
+/// 않고 풀 요소를 쥔다. 묶음의 구성원은 시험의 자식이라 시험이 회수할 때까지 묶음에 남는다.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
 fn a_restart_still_waits_for_the_group_of_a_timed_out_postprocess() {

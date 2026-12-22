@@ -169,7 +169,7 @@ mod tests {
     #[test]
     fn text_without_placeholder_yields_nothing() {
         assert!(
-            parse_refs("plain text with ${lease.resource}")
+            parse_refs("plain text with ${other.value}")
                 .unwrap()
                 .is_empty()
         );

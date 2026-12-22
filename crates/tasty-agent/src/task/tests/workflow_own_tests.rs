@@ -323,6 +323,72 @@ fn workflow_delete_refuses_an_open_run_and_removes_a_finished_one_whole() {
     );
 }
 
+/// 방금 접수한 실행은 끝나지 않았어도 통째로 없앨 수 있다. 판정이 첫 job 을 연 뒤에도 같다. 실행 중인 task 가
+/// 있으면 지우지 않는다.
+#[test]
+fn a_run_that_was_just_admitted_is_withdrawn_whole_unless_a_task_runs() {
+    let mut mem = MemoryStore::open_in_memory().unwrap();
+    let seq = AtomicU64::new(0);
+    let mut store = TaskStore::new(&mut mem, "_host", &seq);
+    let e = store.withdraw_workflow_run(WS, "w-1-000009").unwrap_err();
+    assert_eq!(reason(e), WorkflowRefusal::RunNotFound);
+
+    let run = submit(&mut store);
+    store.judge_workflow_run(WS, &run, 2).unwrap();
+    assert!(!workflow_keys(&store).is_empty());
+    let done = store.withdraw_workflow_run(WS, &run).unwrap();
+    assert_eq!(done.deleted, vec![id("check"), id("decide"), id("review")]);
+    assert_eq!(done.jobs, vec!["issue", "merge"]);
+    assert!(
+        workflow_keys(&store).is_empty(),
+        "{:?}",
+        workflow_keys(&store)
+    );
+    assert!(store.list(WS).unwrap().is_empty(), "no task is left");
+
+    let run = submit(&mut store);
+    store.judge_workflow_run(WS, &run, 3).unwrap();
+    store
+        .set_state(WS, &id("review"), TaskState::Running, 3)
+        .unwrap();
+    let keys = workflow_keys(&store);
+    let e = store.withdraw_workflow_run(WS, &run).unwrap_err();
+    assert!(matches!(e, AgentError::TaskRunning(_)), "{e:?}");
+    assert_eq!(workflow_keys(&store), keys, "nothing was removed");
+}
+
+/// 실행을 지우는 것과 그 task 의 예산 예약을 돌려주는 것은 한 묶음이다. 예산 장부를 읽지 못하면 실행도 지우지
+/// 않는다. 실행만 사라지고 실패로 끝나는 일이 없다.
+#[test]
+fn a_withdrawal_that_cannot_return_the_budget_removes_nothing() {
+    use tasty_memory::{MemoryValue, PutOpts};
+
+    let mut mem = MemoryStore::open_in_memory().unwrap();
+    let seq = AtomicU64::new(0);
+    // 해석할 수 없는 장부 항목.
+    let key = format!("{}broken", crate::budget::ENTRY_KEY_PREFIX);
+    mem.put(
+        "_host",
+        &Scope::Global,
+        &key,
+        &MemoryValue::Json(json!("not an entry")),
+        &PutOpts::default(),
+    )
+    .unwrap();
+    let mut store = TaskStore::new(&mut mem, "_host", &seq);
+    let run = submit(&mut store);
+    let keys = workflow_keys(&store);
+    assert!(store.withdraw_workflow_run(WS, &run).is_err());
+    assert_eq!(workflow_keys(&store), keys, "the run is still whole");
+    assert!(store.has_workflow_run(WS, &run).unwrap());
+
+    // 대조: 장부를 읽을 수 있으면 지운다.
+    mem.delete("_host", &Scope::Global, &key, None).unwrap();
+    let mut store = TaskStore::new(&mut mem, "_host", &seq);
+    store.withdraw_workflow_run(WS, &run).unwrap();
+    assert!(!store.has_workflow_run(WS, &run).unwrap());
+}
+
 /// 필터를 일부 task 만 채워 실행을 남길 때도 보고는 그 실행의 task 전체다.
 #[test]
 fn a_run_kept_by_a_partial_filter_is_reported_whole() {

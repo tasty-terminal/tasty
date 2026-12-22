@@ -19,12 +19,12 @@ runner의 성공 판정과 부모 대기열 수락은 서로 다른 증거다.
 |------|------|
 | `crates/tasty-agent/src/runner.rs` | `TaskExecutor` trait + `RunnerLoop::tick`(순수 로직) |
 | `crates/tasty-agent/src/platform/` | cross-platform pid liveness probe(`process_alive`) |
-| `crates/tasty-task-runtime/src/runner_host.rs` | `HostExecutor` — `TaskExecutor` host 구현 + `RunnerContext`(memory + agent_seq + host_ipc injector). 점유 획득·반환은 `runner_host/acquire.rs`, command 종류별 dispatch 는 `runner_host/dispatch.rs`, handle 완료 확인은 `runner_host/poll.rs` |
+| `crates/tasty-task-runtime/src/runner_host.rs` | `HostExecutor` — `TaskExecutor` host 구현 + `RunnerContext`(memory + agent_seq + host_ipc injector). 풀 요소 배정은 `runner_host/elements.rs`, 종결 뒤 반환은 `runner_host/acquire.rs`, command 종류별 dispatch 는 `runner_host/dispatch.rs`, handle 완료 확인은 `runner_host/poll.rs` |
 | `crates/tasty-task-runtime/src/runner_thread.rs` | `RunnerRegistry` — workspace 별 thread start/stop/status + 재시작 후 정리 |
 | `crates/tasty-task-runtime/src/service.rs` | `TaskService` — `AppServices.tasks` 로 조립되는 작업 실행 서비스. `RunnerRegistry`·`HookTaskWaits` 를 소유하고 `RunnerContext` 를 만든다. engine별 자원(task ID 순번·완료 대기 허브·사건 큐)은 `EngineSession.task_scope` 의 `TaskScope` 로 받는다. `TaskAwaiter` 는 대기자 등록 → 저장소 조회 → 대기 순서의 완료 대기 계약이다 |
 | `crates/tasty-task-runtime/src/task.rs` | `TaskService` 의 작업 API(생성·조회·취소·재시도·상태/결과 기록·reducer 입력 수집·삭제·정리, workflow 목록·조회, 훅 완료 반영 `resolve_hook_task_wait`). 서비스를 받지 않는 workflow 화면용 목록 함수 `task_list_in`·`workflow_list_in` 은 writer 요청 본문 안에서 저장소를 받아 서비스와 같은 구현으로 읽는다. 연산 본문은 `task_tx.rs` 의 `TaskTx` 가 writer 복합 연산 하나 안에서 실행하고, 대기자 깨우기·정리 시작 같은 효과는 `TaskEffects` 로 모으며, `terminal_recovery.rs` 가 commit 후 또는 결과 불명 뒤의 확인 읽기로 종결 의무를 전달한다 |
 | `crates/tasty-ipc/src/host_call.rs` | `HostIpcInjector` — runner thread 가 plugin IPC 를 동기 호출하는 통로 |
-| `src/adapters/ipc/handler/agent/` | `task`/`barrier`/`semaphore`/`lease`/`ratelimit` IPC 핸들러 |
+| `src/adapters/ipc/handler/agent/` | `task`/`barrier`/`pool`/`ratelimit` IPC 핸들러 |
 
 App의 `task_completion` adapter는 현재 등록된 완료 전략을 실행 크레이트의 `CompletionResolver`에 제공한다. runtime은 전역 App registry나 Core/View를 조회하지 않는다. workflow 대상 workspace 목록도 App이 명시 값으로 전달한다.
 
@@ -37,7 +37,7 @@ App의 `task_completion` adapter는 현재 등록된 완료 전략을 실행 크
    Active → 유지 / Done(result) → Succeeded / Failed(err) → Failed
 2. Ready task → executor.dispatch(task)  → DispatchOutcome 3-way:
    Started(h)    → handle 보관 + Ready→Running
-   Deferred      → 이번 tick 불가(permit 부족 등). state 전이 X, 다음 tick 재평가
+   Deferred      → 이번 tick 불가(빈 풀 요소 없음 등). state 전이 X, 다음 tick 재평가
    PermanentFail(e) → ImmediateFail handle wrap → 다음 tick poll 에서 Failed 흡수
 ```
 
@@ -47,7 +47,7 @@ state 전이는 `tasty-agent` 의 `is_valid_transition` 표를 따른다. `Ready
 
 | 다음 snapshot | 처리 |
 |---|---|
-| Running, 같은 회차(결과를 모르던 전이가 확정됨) | 그 handle 을 지켜본다(poll·완료 보고·permit 반환은 일반 Running 과 같다) |
+| Running, 같은 회차(결과를 모르던 전이가 확정됨) | 그 handle 을 지켜본다(poll·완료 보고·점유 반환은 일반 Running 과 같다) |
 | Ready, 같은 회차 | Running 전이를 다시 시도한다. 실패하면 그대로 두고 다음 tick 에 다시 본다 |
 | 종결(취소 등) | `release_permit` 으로 실행을 멈추고 점유를 돌려준다 |
 | 회차가 다르거나 Waiting·Unknown | 이 실행은 저장소에서 시작한 적 없는 회차라 멈추고 점유를 돌려준다. 그 뒤 Ready 가 되면 새로 시작한다 |
@@ -224,12 +224,8 @@ tasty agent task-create --workspace 1 --name tell-child --depends-on "$T_A" \
   흘리면 프롬프트에 `${task.t-x.ouput/id}` 가 그대로 박혀 나간다. 생성 시점 검증과
   dispatch 치환이 같은 파서를 쓰므로 둘의 판정이 갈릴 수 없다.
 - **치환된 command 는 store 에 되쓴다** — `task-get`/`task-list` 가 원본 placeholder
-  대신 실제로 호출된 값을 보여준다(lease 치환과 같은 이유).
-- **`${lease.resource}` 와 함께 쓸 수 있다.** 치환은 lease 먼저, 출력 나중이고 각각
-  1-pass 다 — 주입된 값 안의 placeholder 처럼 보이는 텍스트는 다시 해석되지 않는다.
-  순서가 이렇게 고정된 이유는 반대면 upstream 이 만든 문자열 안의 `${lease.resource}`
-  가 lease 치환의 입력이 되어, 자식 에이전트가 만든 데이터가 lease 의미론에 끼어들기
-  때문이다.
+  대신 실제로 호출된 값을 보여준다.
+- **치환은 1-pass 다** — 주입된 값 안의 placeholder 처럼 보이는 텍스트는 다시 해석되지 않는다.
 
 ## 완료 판정 전략 레지스트리 (`src/completion_strategy/`)
 
@@ -342,7 +338,7 @@ tick 머리의 `TaskStore::list` 가 실패하면 **빈 목록으로 흡수하�
 
 **자동 시작은 하지 않는다.** 호스트 재시작 후 어떤 workspace 의 runner thread 도 자동으로 켜지지 않는다 — `agent.task_run --action start` 로 수동(또는 plugin) 재개해야 한다. 대신 다음 두 가지를 보장한다:
 
-1. **재시작 후 정리는 부팅 시 1회, runner 없이도 수행한다.** `purge_stale_agent_state_on_boot`(`TaskService`, `crates/tasty-task-runtime/src/service.rs`)가 headless(`src/boot.rs`, host IPC injector 등록 + `CoreState` 확보 직후)와 GUI(`src/app/startup/boot_machine/work.rs` 의 `advance`, 첫 engine 을 만든 뒤 IPC 서버를 시작하기 전) 양쪽 부팅 경로에서 호출된다. 라이브 `CoreState::workspaces()` 합성 조회의 모든 workspace에 대해 아래 "호스트 재시작 후 정리 + 핸들 영속" 절의 3종 세트(`purge_stale_semaphore_holders`/`purge_stale_lease_holders`/`reload_handles`)를 수행한 뒤 Waiting task 전체의 readiness 를 다시 평가하고(`TaskStore::resettle_waiting` — 완료 쓰기 뒤 하류 반영 전에 멈췄거나 그래프 레코드를 쓴 뒤 readiness 반영 전에 멈춘 task 를 마무리한다. 이미 맞는 상태면 바꾸지 않는다), `reload_handles` 가 되살린 handle 목록은 버린다(이 시점엔 그걸 넘겨받아 poll 할 runner 가 없다 — 다음 수동 start 가 다시 reload 한다). task 가 없는 workspace 는 각 정화 함수가 candidates 없음으로 조기 반환하므로 실질적으로 no-op — "라이브 workspace ∩ task 보유 workspace" 교집합과 동치. 여러 번 호출해도 안전(idempotent): `alive` 분류는 부수효과가 없고, `dead`/`stale`/`precise` 분류는 이미 정리된 뒤엔 대상이 남지 않는다.
+1. **재시작 후 정리는 부팅 시 1회, runner 없이도 수행한다.** `purge_stale_agent_state_on_boot`(`TaskService`, `crates/tasty-task-runtime/src/service.rs`)가 headless(`src/boot.rs`, host IPC injector 등록 + `CoreState` 확보 직후)와 GUI(`src/app/startup/boot_machine/work.rs` 의 `advance`, 첫 engine 을 만든 뒤 IPC 서버를 시작하기 전) 양쪽 부팅 경로에서 호출된다. 라이브 `CoreState::workspaces()` 합성 조회의 모든 workspace에 대해 아래 "호스트 재시작 후 정리 + 핸들 영속" 절의 두 정리(`purge_stale_holders`/`reload_handles`)를 수행한 뒤 Waiting task 전체의 readiness 를 다시 평가하고(`TaskStore::resettle_waiting` — 완료 쓰기 뒤 하류 반영 전에 멈췄거나 그래프 레코드를 쓴 뒤 readiness 반영 전에 멈춘 task 를 마무리한다. 이미 맞는 상태면 바꾸지 않는다), `reload_handles` 가 되살린 handle 목록은 버린다(이 시점엔 그걸 넘겨받아 poll 할 runner 가 없다 — 다음 수동 start 가 다시 reload 한다). task 가 없는 workspace 는 각 정화 함수가 candidates 없음으로 조기 반환하므로 실질적으로 no-op — "라이브 workspace ∩ task 보유 workspace" 교집합과 동치. 여러 번 호출해도 안전(idempotent): `alive` 분류는 부수효과가 없고, `dead`/`stale`/`precise` 분류는 이미 정리된 뒤엔 대상이 남지 않는다.
 2. **정지 상태는 조회로 드러난다.** `task_run --action status` 뿐 아니라 `task_list`/`task_graph` 응답에도 `runner: { running, crashed, state, ready_count, running_count, store_error, list_failures }` 를 동반한다 — runner 가 꺼져 있어도(`running: false`) `ready_count`/`running_count` 는 store 를 직접 조회한 실제 값이라, "비-terminal task 는 있는데 아무도 안 돌리고 있다"가 이 응답만으로 드러난다. **그 조회 자체가 실패하면 두 카운트는 `null`** 이고 `store_error` 가 이유를 싣는다 — 0 을 돌려주면 "task 가 없다" 와 값이 같아져 이 계약이 거짓이 된다. 러너는 살아 있는데 계속 못 읽는 상태는 `list_failures`(연속 실패 횟수)로 드러난다: `running: true` 이면서 이 값이 크면 workflow 는 정지 상태다. `task_get` 응답은 task 가 `AwaitExternal` handle 로 외부 신호를 기다리는 중이면 `awaiting_external: { wait_key, deadline_ms }` 를 함께 실어 "그냥 running" 과 구분한다(`AwaitExternal` 의 poll 은 계약상 항상 Active 라 state 만으로는 대기 이유를 알 수 없다). CLI(`tasty agent task-{list,get,run}`)는 이 값들을 사람이 바로 읽는 텍스트로 렌더한다(`crates/tasty-cli/src/format.rs`) — runner 가 멈춰 있고 대기 중인 task 가 있으면 재개 커맨드까지 안내 문구로 보여준다.
 
 `hook_task_waits`(hook_id → task_id 매핑)는 **비영속**(프로세스 메모리 전용)이다 — 재시작하면 사라진다. hook ID 는 재시작 뒤 다시 발급될 수 있으므로 재시작 후 `AwaitExternal` task 는 **훅으로는 깨어나지 않고**, 그 handle 에 실린 `deadline_ms`(위 참조)로 마감된다.
@@ -355,7 +351,7 @@ tick 머리의 `TaskStore::list` 가 실패하면 **빈 목록으로 흡수하�
 
 ### 자동 GC
 
-`purge_stale_agent_state_on_boot`(`crates/tasty-task-runtime/src/runner_thread.rs`)의 같은 루프 안에서, 위 3종 세트 정화 직후 `gc_stale_tasks(ctx, workspace_id)` 가 한 번 더 돈다 — task 삭제 경로(`agent.task_delete`/`agent.task_purge`, `crates/tasty-agent/src/task/store/sweep.rs::{delete_checked,plan_sweep,apply_sweep_plan}`)와 정확히 같은 참조 안전 로직을 태우는 자동 스윕이다.
+`purge_stale_agent_state_on_boot`(`crates/tasty-task-runtime/src/runner_thread.rs`)의 같은 루프 안에서, 위 두 정리 직후 `gc_stale_tasks(ctx, workspace_id)` 가 한 번 더 돈다 — task 삭제 경로(`agent.task_delete`/`agent.task_purge`, `crates/tasty-agent/src/task/store/sweep.rs::{delete_checked,plan_sweep,apply_sweep_plan}`)와 정확히 같은 참조 안전 로직을 태우는 자동 스윕이다.
 
 - **임계값**: `AGENT_TASK_GC_MIN_AGE_MS`(`runner_thread/task_gc.rs`, 잠정 7일) — 상태와 무관하게 `now - 기준시각 >= 임계값` 인 task 가 후보. 기준시각은 terminal task 는 `finished_at`, 그 외(`waiting`/`ready`)는 `created_at`. 값 자체는 provisional — 실사용 데이터가 쌓이면 재검토 대상.
 - **상태를 terminal 로 제한하지 않는 이유**: 방치된 `waiting` task(예: 입력이 끝나지 않는 `Reduce`)를 terminal-only 로 제약하면 영원히 못 지우고, 그게 참조로 자기 입력들을 붙잡아 그 입력들도 영영 GC 대상에서 빠진다. `running` 은 `plan_sweep` 이 항상 후보에서 제외하므로 별도 처리가 필요 없다. handle 이 남은 task(종료 확인 중)도 `keep` 으로 넘겨 제외한다.
@@ -373,16 +369,51 @@ runner thread 는 `PluginManager` 를 소유하지 않아 직접 못 부른다. 
 
 | primitive | 통합 위치 | 결합 |
 |-----------|----------|------|
-| `Semaphore` | RunnerLoop dispatch | `task.metadata.semaphore = { name, holder?, ttl_ms? }`. `ttl_ms` 는 러너가 갱신(아래 dispatch 게이트) |
-| `Lease` | RunnerLoop dispatch | `task.metadata.lease = { resource, holder?, ttl_ms?, mode? }` 또는 pool 모드(`candidates`/`elastic` — 아래 "자원 풀 배정"). `ttl_ms` 는 러너가 갱신(아래 dispatch 게이트) |
+| 자원 풀 | RunnerLoop dispatch | 계약의 `pool_element` 타입 입력 필드. 필드마다 요소 하나가 task 에 이어져야 실행한다(아래 "자원 풀") |
 | `Barrier` | dispatch/poll | `WaitBarrier { name }` task(workflow 안 명시 gate) |
 | `RateLimit` | IPC dispatcher 미들웨어 | `(agent, "ipc_calls")` 호출당 1 차감 |
-| 장비 예산 | RunnerLoop dispatch | `task.metadata.resources = { cpu?, memory? }`. lease·semaphore 뒤 마지막 게이트(아래 "장비 예산") |
+| 장비 예산 | RunnerLoop dispatch | `task.metadata.resources = { cpu?, memory?, limits? }`. 풀 요소와 함께 한꺼번에 차지한다. `limits` 는 이름 붙인 한도다(아래 "장비 예산") |
 
-### dispatch 게이트 (lease → semaphore)
+### dispatch 게이트 (자원 풀 · 장비 예산)
 
-러너는 lease를 먼저 획득하고 semaphore를 획득한다. 다음 자원을 얻지 못하면 먼저 얻은
-자원을 즉시 반납한다. task가 성공·실패·취소로 끝나면 점유한 자원도 반납한다.
+러너는 task 의 조건을 한 번의 dispatch 시도에서 한꺼번에 차지한다(`claim_resources`,
+`runner_host/elements.rs`). 조건은 요소 입력 필드(`pool_element` 타입)마다의 풀 요소, 이름 붙인 한도, 장비
+예산이다. 하나라도 바로 받지 못하면 task 의 대기 정책(`metadata.on_unavailable`, 아래 "장비 예산")대로
+기다리거나 실패하고, 기다리는 동안에는 새로 받은 요소도 예약도 쥐지 않는다. 없어진 표기(`metadata.lease`·
+`metadata.semaphore`·`metadata.holder`)를 쓴 채 저장돼 있던 task 는 여기서 제출 때와 같은 이유로 실패한다. 순서는
+다음과 같다.
+
+1. 앞 task 의 요소와 터미널이 받아 둔 요소를 그 task 로 잇는다. 이미 배정된 요소의 주인을 바꾸는 연결이라
+   풀의 빈 요소를 차지하지 않는다. 앞 task 가 아직 끝나지 않았으면 다음 tick 에 다시 본다. 주인 바꾸기를 배정
+   표 파일에 쓰지 못했으면 요소는 앞 주인에게 그대로 있고, task 는 대기 정책을 따른다: `"wait"` 와 `wait_ms` 는
+   기다렸다가 쓸 수 있게 되면 넘겨받고, `"fail"` 은 실패한다.
+2. `take` 로 받을 풀의 정의를 읽는다. 정의가 없거나 잘못됐으면 예산을 보기 전에 task 가 실패한다. 예산이
+   모자라 기다리는 것이 잘못 적은 풀 이름을 가리지 않는다.
+3. 예산과 이름 붙인 한도를 승인받는다. 모자라면 풀에서 아무것도 받지 않고 기다린다. 다른 요청이 그 풀의
+   목록을 읽거나 고르는 중이면(풀 하나에서 한 번에 하나만 한다) 승인받지 않고 다음 tick 에 다시 본다. 차례를
+   얻지 못한 것은 빈 요소가 없는 것이 아니므로 `"fail"` 인 task 도 실패시키지 않고 미룬다. `"fail"` 은 차례를
+   얻어 목록을 본 뒤 실제로 빈 요소가 없을 때만 실패한다. `wait_ms` 는 차례를 얻지 못한 시간도 세고, 그 시간이
+   지나면 실패한다. 배정 표 파일을 읽지 못하는 동안에도 승인받지 않는다(이때는 대기 정책을 그대로 따른다).
+4. 승인받은 그 시도에서 `take` 요소를 풀에서 받는다. 받지 못하면 승인받은 예약을 대기 항목으로 되돌린다
+   (`runner_yield`, 최초 대기 시각은 그대로이고 연속 실패 수가 1 는다). 풀린 몫은 기다리던 다른 요청이 받는다.
+   그 사이 다른 요청이 풀을 읽기 시작했으면 차례를 기다리지 않고 예약을 되돌린 뒤(`acquire_now`) 3번처럼
+   미룬다. 풀이 스크립트를 실행하든 아니든 같다. 정의는 받을 때 다시 읽으므로, 고정 목록이던 풀이 그 사이
+   스크립트를 실행하는 풀로 바뀌었거나 앞 정의의 스크립트가 아직 차례를 쥐고 있을 수 있기 때문이다. 예약을 쥔
+   러너는 다른 요청의 스크립트를 기다리지 않는다. 이 task 의 풀 스크립트가 실제로 도는 동안에는 차지하는
+   중이므로 예약을 유지하고, 빈 요소가 없다는 답이 오면 되돌린다.
+
+회차를 시작하지 못하고 Ready 로 남는 경우(Custom 요청이 큐에서 만료)에는 이번 시도에 풀에서 새로 받은 요소와
+예약을 돌려주고 다음 tick 에 다시 얻는다. 넘겨받은 요소는 그 task 의 것이라 그대로 둔다.
+
+한계가 둘 있다. 풀 스크립트(`read`·`create`·`update`)가 도는 동안에는 예산과 한도의 예약을 쥐고 있으므로, 그
+시간만큼 다른 task 가 그 몫을 받지 못한다. 상한은 스크립트의 `timeout_ms` 다. 그리고 `take` 필드가 여럿인 task 는
+풀을 차례로 받으므로, 앞의 풀이 `create`·`delete` 를 등록했고 뒤의 풀에 빈 요소가 없으면 앞 풀의 요소를 만들었다가
+돌려주며 지우는 일이 5초(`RETRY_AFTER`)마다나 뒤 풀이 바뀔 때마다 되풀이된다.
+
+빈 요소가 없다고 확인한 풀은 반납이나 문제 표시 해제가 있거나 5초(`RETRY_AFTER`)가 지날 때까지 다시 묻지
+않고, 그동안 예산도 승인받지 않는다. 이미 이어진 요소(앞 task 에서 넘겨받은 것, 자동 재시도 앞 회차의 것)는
+task 가 기다리는 동안에도 그 task 의 것이다. task 가 끝나면 요소를 뒤 task 로 넘기거나 풀로 돌려주고 예약을
+반환한다. 아래에서 **점유**는 task 에 이어진 풀 요소와 예산 예약을 함께 가리킨다.
 
 실행 중인 Run·전처리·후처리가 밖에서 종결되면(취소 등) 그 프로세스 묶음을 끝내고, 끝난 것을 확인한 다음
 tick 에 자원을 반납한다(`release_permit` → `stop_run`, `maintain`). 생사를 모르는 프로세스가 쥔 자원을
@@ -450,36 +481,26 @@ Run 의 끝과 취소 때 끝내는 범위는 다르다.
 - **점유를 돌려주지 못했을 때**: 러너가 지켜보던 회차의 반환과 재시작 복원의 반환, 저장된 handle 로 하는
   정리(`settle::finalize` 와 러너 밖의 취소 정리)는 모두 점유를 먼저 반환하고 handle 을 지운다. task 를 읽지
   못했거나 반환을 저장하지 못하면 handle 을 남겨, 러너 tick 이나 다음 러너 시작이 다시 정리한다. 지켜보던
-  러너는 돌려주지 못한 lease·permit·예산을 tick 마다 한 번 다시 반환하고(`HostExecutor::retry_releases`), 모두
+  러너는 돌려주지 못한 예산 예약을 tick 마다 한 번 다시 반환하고(`HostExecutor::retry_releases`), 모두
   돌려줄 때까지 그 task 의 새 회차를 시작하지 않는다. 시작하지 못해 실패할 task 도 그때까지 Running 으로 둔다.
   러너가 끝날 때도 한 번 더 반환한다. 재시작 때 이어 갈 수 없는 회차(`purge_stale_holders`)는 반환하지 못해도
   바로 실패로 끝내고, 저장된 handle 이 있으면 위와 같이 다시 정리한다. 러너가 tick 마다
   다시 하는 반환은 처음 실패할 때만 경고하고 이어지는 실패는 debug 로 남긴다. 러너 시작의 정리 단계
   (`purge_stale_holders`, reload)와 그 뒤의 첫 tick 은 실패를 따로 세므로, 한 번의 시작에서 같은 점유의 경고가
-  단계마다 한 번씩 남을 수 있다. 지워진 semaphore 에는 돌려줄 permit 이 없으므로 반환한 것으로 본다.
-- **늦은 반환과 같은 holder**: 여러 task 가 metadata 의 `holder` 로 같은 holder 를 쓰면 점유 하나를 함께 쥐고, 먼저
-  끝난 task 의 반환이 그 점유를 푼다. 저장하지 못해 다시 하는 반환은 다르다. 같은 러너의 다른 task 가 그 점유를
-  쥐고 있거나, 저장소의 획득 시각이 자기가 얻은 시각과 다르면(그 뒤에 누가 같은 holder 로 다시 얻었다) 풀지 않고
-  자기 기록만 지운다. 저장된 handle 의 기록으로 하는 반환(재시작 정리·복원, 러너 밖의 취소 정리)도 holder 가 자기
-  task id 가 아니면 이 규칙을 따른다. 이때 함께 쥔 회차는 같은 workspace 의 저장된 handle 로 찾는다.
-- **얻은 점유의 기록**: handle 레코드의 `holdings` 에 회차가 실제로 얻은 semaphore·lease 의 이름, holder, 획득
-  시각을 적는다(`runner_host/holdings.rs`). 재시작 뒤에는 이 기록으로 `holder` 를 따로 지정한 점유와 `candidates`
-  풀에서 얻은 lease 를 찾는다. 같은 holder 의 재획득은 저장소의 획득 시각을 바꾸므로, handle 을 저장할 때 그
-  점유를 함께 쥔 회차들의 기록도 가장 늦은 시각으로 맞춘다. 기록이 없으면 metadata 로 아는 자기 id 의 점유만
-  다룬다. 러너가 없던 동안 누가 같은 holder 로 다시 얻은 점유는 이어받은 러너가 넘겨받지 않는다.
+  단계마다 한 번씩 남을 수 있다. 풀 요소의 반납은 풀 관리자의 배정 표를 바꾸며 task 저장소에 쓰지 않는다.
+  task 의 상태를 읽지 못해 정리하지 못한 요소는 그대로 남고, 다음 tick 의 재시도나 주기 점검(아래 "자원 풀")이
+  정리한다.
+- **요소 배정의 기록**: 요소의 배정은 풀 관리자가 task id 와 입력 필드 이름으로 기억하고
+  `pools/.assignments.json` 에도 쓴다(`crates/tasty-task-runtime/src/pool/persist.rs`). handle 레코드에는 적지 않는다.
+  호스트가 다시 떠도 task 의 배정은 그대로 남고, 러너는 task id 로 그 task 에 이어진 요소를 찾는다.
 
 한계:
 
-- 반환을 저장하지 못한 채 러너가 끝나거나 호스트가 꺼지면, 다음 러너 시작은 저장된 handle 에 적힌 점유와
-  Running task 의 metadata 로만 남은 점유를 찾는다. 다음 점유는 찾지 못해 TTL 이 지나거나 `semaphore-release`·`lease-release` 로
-  풀 때까지 남는다.
-  - handle 을 저장하기 전(예산을 기다리며 앞의 두 점유를 돌려줄 때 등)에 반환이 실패했고, task 가 Running 이 아니다.
-    task 가 Ready 로 남아 다음 러너가 다시 시작하면 같은 holder 로 다시 얻어 끝날 때 반환한다. 그 전에 취소하거나
-    지우면 남는다.
-  - 재시작 정리(`purge_stale_holders`)가 반환에 실패했고, 저장된 handle 이 없거나 해석할 수 없다. task 는 이미
-    실패로 끝났다.
-  - handle 을 저장하기 전에 호스트가 꺼진 회차가 `holder` 를 따로 지정해 얻은 점유와 `candidates` 풀에서 얻은
-    lease. 이때는 반환이 실패하지 않아도 남는다.
+- 예산 예약의 반환을 저장하지 못한 채 러너가 끝나거나 호스트가 꺼지면, 다음 러너 시작은 저장된 handle 과
+  Running task 로만 남은 예약을 찾는다. handle 을 저장하기 전에 반환이 실패했고 task 가 Running 이 아니면
+  그 예약은 `budget-release` 로 풀 때까지 남는다.
+- handle 을 저장하기 전에 호스트가 꺼진 회차는 재시작 정리(`purge_stale_holders`)가 host restart 실패로 끝내고
+  요소를 풀로 돌려준다. 그 회차의 프로세스가 살아 있어도 요소는 다른 요청에 배정될 수 있다.
 - 전처리 뒤의 본 작업을 띄우고 그 handle 을 저장하기 전에 호스트가 꺼지면, 저장된 것은 끝난 전처리의 handle 뿐이다.
   다음 정리는 남은 본 작업을 알지 못한 채 task 를 `unknown` 으로 끝내고 점유를 반환한다. 러너가 끝날 때까지
   그 handle 을 저장하지 못한 경우도 다음 러너 시작은 남은 본 작업을 알지 못한다. 다만 `unknown` 으로 끝내는 것은
@@ -512,7 +533,9 @@ macOS 실 기기 측정(Darwin 27.0 arm64, 격리 debug GUI 인스턴스):
 
 - 시작 시각은 살아 있는 프로세스에서 `ps -o lstart` 의 초와 일치했고 같은 PID 를 다시 읽어도 같았다.
   좀비와 root 프로세스도 읽었고, 회수한 PID 는 읽지 못했다.
-- `sh -c 'sleep 300 & …; exit 0'` Run 에 permit 1 인 semaphore 를 걸고 취소했다. 리더가 끝나고 sleep 이
+- 아래 측정은 점유가 permit 1개짜리 동시 실행 제한이던 때의 것이다. 반환 시점을 정하는 경로는 지금의 풀
+  요소와 같다.
+- `sh -c 'sleep 300 & …; exit 0'` Run 에 permit 1개 제한을 걸고 취소했다. 리더가 끝나고 sleep 이
   출력을 쥔 상태에서 그룹 SIGKILL 을 보냈다(01:15:01.202). kqueue 로 잡은 sleep 종료는 .203 이었다. permit 은
   다음 tick 인 .707 에 반환됐고 기다리던 task 가 그 permit 을 얻었다.
 - 리더가 살아 있는 Run(`sh -c 'sleep 300 & …; wait'`)은 호스트를 종료해도 남았다(부모가 launchd 로
@@ -527,7 +550,7 @@ macOS 실 기기 측정(Darwin 27.0 arm64, 격리 debug GUI 인스턴스):
 러너가 없을 때(러너를 멈췄거나 Tasty 재시작 뒤 아직 켜지 않음) 취소하면 `TaskService::task_cancel`
 이 정리를 시작하고 기다리지 않고 응답한다(`settle_ended_tasks_in_background`). 별도 스레드가 취소한
 task 와 함께 취소된 하류 중 handle 이 남은 task 의 프로세스 묶음을 끝내고, 종료를 확인하면 handle 을
-지우고 그 task 가 자기 id 로 쥔 semaphore·lease 를 반환한다. 확인하기 전까지 점유는 그대로 남아 다른
+지우고 그 task 가 쥔 풀 요소와 예산 예약을 반환한다. 확인하기 전까지 점유는 그대로 남아 다른
 task 에 배정되지 않는다. IPC 는 앱의 처리 경로에서 차례로 처리되므로, SIGKILL 이 늦게 듣는
 프로세스(D 상태 등)를 기다리느라 다른 IPC 를 막지 않게 하려는 것이다. 이 스레드는
 `BACKGROUND_CONFIRM_WAIT`(10분)까지 기다리고, 넘으면 둘 다 남겨 러너에 맡긴다. 스레드가
@@ -561,178 +584,298 @@ reload(러너 시작·부팅 정리)의 NotRunning 정리는 같은 정리를 �
 지우고 점유를 반환한다(`settle::finalize`, 한 잠금 안). 그 사이 다른 정리가 지웠거나 다른 회차의
 handle 이 들어왔으면 손대지 않는다. 그리고 task 에 이전 회차의 handle 이 남은 동안 러너는 그 task 의
 새 회차(retry 로 다시 Ready 가 된 task)를 시작하지 않고 Ready 로 둔다(`HostExecutor::dispatch` 가
-미룬다). 점유의 holder 는 task id 라서 새 회차가 같은 holder 로 다시 얻으면 멱등으로 통과해, 끝나지
-않은 옛 프로세스 묶음과 새 회차가 같은 permit 을 함께 쓰게 되기 때문이다. 이렇게 기다리는 task 는
+미룬다). 풀 요소는 회차가 아니라 task 에 이어져 있어서 새 회차는 앞 회차가 쥔 요소를 그대로 쓰게 되고,
+끝나지 않은 옛 프로세스 묶음과 새 회차가 같은 요소를 함께 쓰게 되기 때문이다. 이렇게 기다리는 task 는
 `task_get`·`task_list` 의 `phase` 가 `waiting_previous_attempt` 다.
 
 handle 이 남은 Running 아닌 task(종료 확인 중)는 지우지 않는다. `task_delete` 는 그 task 나 cascade 로
 함께 지울 참조자 중 하나라도 그렇다면 `-32602` 로 거절하고 이유(exit confirmation)를 싣는다.
 `task_purge` 와 자동 GC 는 그런 task 를 Running 처럼 후보에서 빼고, purge 는 `skipped`·`skipped_count`
 로 알린다(`TaskStore::plan_sweep` 의 `keep`). 지우면 handle 이 함께 지워져 확인 뒤 점유를 반환할
-정리가 없어지고, 반환은 task metadata 에서 자원 이름을 읽으므로 task 가 없으면 permit 이 남는다.
+정리가 없어진다.
 
-TTL을 생략하면 자동 만료하지 않는다.
+호스트가 다시 시작해도 task 에 이어진 요소의 배정은 배정 표 파일에서 되살아난다. 터미널이 받은 요소는
+프로세스에 묶인 것만, 그 프로세스가 살아 있고(생사를 판정하지 못할 때 포함) 사용 시간이 남았을 때 남는다(아래
+"자원 풀"의 "재시작").
 
-task 의 lease·semaphore TTL(`metadata.lease.ttl_ms`·`metadata.semaphore.ttl_ms`)은 러너가 갱신한다
-(`runner_host/ttl_renewal.rs`). 러너가 그 점유를 쥐고 있는 동안(task 가 종결돼 프로세스 종료를
-기다리는 동안 포함, 반환 전까지) TTL 의 절반이 지날 때마다 만료 시각을 지금 + TTL 로 늦춘다. 획득
-시각은 바꾸지 않는다(`LeaseStore::renew`·`SemaphoreStore::renew`). 절반 주기는 다음 갱신이 tick
-지연·저장소 대기로 늦어져도 남은 절반 안에 들면 만료되지 않게 하는 여유다. 재시작 뒤 넘겨받은
-Run·후처리·맡긴 실행의 lease·permit 도 넘겨받은 다음 tick 에 바로 늦추고 이어서 갱신한다.
+### 자원 풀
 
-TTL 의 하한은 `MIN_HOLDING_TTL_MS`(1초 = tick 500ms 의 두 배)다. 갱신은 TTL 의 절반이 지난 뒤
-처음 오는 tick 시작(`maintain`)에 하고, 그 tick 은 늦어도 절반 + tick 간격에 오므로 TTL 이 tick 의
-두 배 이상이어야 만료 전에 갱신된다. `task_create`·`task_graph_submit` 은 metadata(inline fallback
-포함)의 `lease.ttl_ms`·`semaphore.ttl_ms` 가 하한보다 짧으면 `-32602` 로 거절한다(`check_holding_ttls`).
-하한 검사가 생기기 전 버전에서 저장된 task 는 다시 검사하지 않으므로, 하한보다 짧은 TTL 을 가진 채
-남아 있으면 갱신 전에 만료될 수 있다.
+풀은 이름 하나와 요소 목록이다. Tasty 는 자원이 무엇인지 모른다. 빈 요소를 고르고 요소의 주인을
+기억하고 반납을 받을 뿐이고, 요소를 만들고·준비하고·치우는 일은 사용자가 풀에 등록한 스크립트가 한다.
+정의 형식과 스크립트 입출력, CLI 는 [에이전트 협업](../features/agent-collaboration/index.md#자원-풀)에 있다.
+여기서는 러너와 호스트의 동작을 적는다.
 
-만료 시각이 지났어도 다른 holder 가 가져가지 않았으면 다시 늦춘다. 이미 다른 holder 가 쥐었으면
-되찾지 않고 갱신을 멈추며, task 는 계속 실행된다(프로세스를 멈출 근거가 없다). 이 일은 task 조회의
-`holding_warnings`(`kind`·`name`·`holder`·`at_ms`·`message`·`attempt_id`)에 남는다. 기록은 그때의
-회차 id 를 담고, 조회는 지금 회차의 것만 보인다(retry 뒤에는 이전 회차의 경고가 보이지 않는다,
-v1 task 는 회차 id 가 없다)(`runner_host/holding_warning.rs`,
-memory 키 `tasty.agent.holding_warning.<task_id>`, task 당 최근 16건, task 를 지울 때 함께 지운다).
-러너가 tick 을 오래 건너뛴 경우(앱 멈춤·저장소 대기)에만 생긴다. 러너가 꺼진 동안에는 아무도
-갱신하지 않으므로, 그 사이 TTL 이 지나면 다른 holder 가 얻을 수 있다. TTL 은 이제 "task 를
-지켜보는 러너가 없어진 뒤 자원을 돌려받을 시간" 으로 정한다.
-
-호스트 재시작 시에는 회차가 얻은 점유만 정리한다. 자기 task id로 얻은 것과 handle에 적힌 것이다.
-외부 도구가 직접 잡은 점유는 그 도구나 운영자가 정리해야 한다.
-
-### 죽은 홀더와 한도 조정
-
-`semaphore-list`는 홀더의 `id`, `acquired_at`, `expires_at`을 보여준다.
-옛 형식으로 저장돼 획득 시각을 모르면 `acquired_at`을 생략하며 0으로 대신하지 않는다.
-저장된 옛 문자열 형식의 홀더도 계속 읽을 수 있다.
-
-`semaphore-acquire --ttl-ms <N>`은 `now + N`에 만료된다. 만료된 점유는 다음 acquire나
-list에서 회수한다. 같은 holder의 재획득은 중복 permit을 쓰지 않고 시각을 갱신한다.
-TTL 없이 잡은 점유는 자동 만료하지 않으므로 운영자가 실제 작업 상태를 확인해야 한다.
-
-한도를 바꿀 때는 삭제·재생성하지 않고 다음 명령을 쓴다. create는 기존 이름을 거절한다.
-
-```sh
-tasty agent semaphore-set-permits --workspace 1 --name cap2 --permits 3
-tasty agent semaphore-set-permits --workspace 1 --name cap2 --permits 1
-```
-
-한도를 줄여 현재 홀더 수보다 작아져도 기존 작업은 그대로 둔다.
-새 획득만 제한하고 반납을 기다리며, 그동안 `permits_available`은 0이다.
-`is_over_subscribed()`로 한도 초과 여부를 구분할 수 있다.
-홀더가 종료돼 반납할 수 없다면 `semaphore-release --holder <id>`로 대신 반납하거나
-한도를 늘릴 수 있다. 획득 시각만으로 종료를 단정하지 말고 작업의 실제 상태도 확인한다.
-
-### 동시성 제한 (concurrency limit)
-
-Semaphore 를 이 용도로 쓴다. 로컬 오케스트레이터(여러 task 를 동시에 굴리는 상위 도구)가 리소스가 약한 환경에서 "동시 실행 개수"에 상한을 두고 싶을 때 쓰는 패턴이다. `agent.rate_limit_*`(IPC dispatcher 미들웨어, 위 "rate_limit 미들웨어" 참조)는 *호출 빈도* 제한이고 `Local` caller를 면제하므로 이 목적에 맞지 않는다 — 여기서 쓰는 건 위 표의 `Semaphore` 통합이다.
-
-절차:
-
-1. 세마포어를 원하는 permit 수로 만든다: `agent semaphore-create --workspace 1 --name cap2 --permits 2`.
-2. 동시성을 묶고 싶은 task 들을 만들 때 각각 `--metadata '{"semaphore":{"name":"cap2"}}'` 를 붙인다(편의 플래그가 있으면 `--concurrency-limit cap2` 로 대체 가능 — 아래 "CLI 예" 참조).
-3. `metadata.semaphore` 를 안 붙인 task 는 이 제한과 무관하게 즉시 병렬 실행된다 — 세마포어는 **태그가 붙은 task 끼리만** 경쟁한다. 서로 다른 이름의 세마포어를 쓰면 그룹별로 독립된 상한을 걸 수 있다.
-
-동작(dispatch 게이트, 위 참조): permit 이 남아있는 동안은 태그된 task 가 즉시 `Running` 으로 전이하고, permit 이 바닥나면 dispatch 가 `Deferred` 를 반환해 `Ready` 상태를 유지한 채 다음 tick 에 재평가한다 — 큐잉이 자동이라 오케스트레이터가 직접 대기열을 관리할 필요가 없다. task 가 종결(Succeeded/Failed/Cancelled)되면 permit 이 자동 반환되고, 대기 중이던 다음 task 가 같은 tick 이후 자동으로 이어받는다.
-
-라이브 검증 예(2-permit 세마포어에 독립 task 4개, 각 4초 sleep):
-
-```sh
-tasty agent semaphore-create --workspace 1 --name cap2 --permits 2
-for i in 1 2 3 4; do
-  tasty agent task-create --workspace 1 --name "t$i" \
-    --command '{"kind":"run","command":["sleep","4"]}' \
-    --concurrency-limit cap2   # 또는 --metadata '{"semaphore":{"name":"cap2"}}'
-done
-tasty agent task-run --workspace 1 --action start
-tasty agent task-list --workspace 1   # 즉시 조회 시 2개만 running, 2개는 ready
-# … 4초 후
-tasty agent task-list --workspace 1   # 앞 2개가 끝나며 나머지 2개가 자동으로 running 전환
-tasty agent semaphore-list --workspace 1
-# 전부 종결 후 cap2 항목: permits_available == 2, holders: []
-# holders 원소는 { id, acquired_at?, expires_at? } — 누가 언제부터 잡고 있는지가 보인다
-```
-
-### 자원 풀 배정 (lease pool — `candidates`/`elastic`)
-
-`Semaphore`는 동시 실행 수를 제한한다. 각 task가 어느 자원을 배정받았는지도 알아야 할 때는 `Lease` pool을 쓴다. `task.metadata.lease`에 후보 목록을 지정하면 그중 하나를 배정한다.
-
-```jsonc
-{
-  "lease": {
-    "candidates": ["slot-1", "slot-2", "slot-3"],   // resource(단일 문자열) 대신 후보 배열
-    "holder": "...", "ttl_ms": 0, "mode": "block",  // 기존 필드와 동일 의미
-    "elastic": { "max_candidates": 4, "overflow_prefix": "slot-overflow-" }  // 생략하면 fixed
-  }
-}
-```
-
-`resource: "x"` 는 `candidates: ["x"]` 의 단일 후보 표현이다 — 둘 다 store 안에서 같은 `lease_key`(`crates/tasty-agent/src/lease.rs`) 위치에 쓰기 때문에 같은 자원을 점유한 것으로 판정한다(같은 자원을 가리키면 서로 충돌 판정된다). 별도 코드 경로 통합은 하지 않는다 — `resource` 단일 경로(`LeaseStore::acquire`)는 `agent.lease_acquire` IPC 등 기존 호출자의 `LeaseConflict` 에러 계약을 그대로 유지하려고 독립 구현을 보존한다.
-
-**두 서브모드 — `elastic` 은 반드시 명시적 opt-in, 기본은 fixed다:**
-
-- **fixed**(`elastic` 생략, 기본): `candidates` 안에서만 순회한다. 전부 점유 중이면 `mode` 에 따라 실패(`fail`) 또는 대기(`block` → Deferred, 다음 tick 재시도).
-- **elastic**(`elastic: {...}` — 빈 객체 `{}` 도 opt-in으로 인정): candidates 가 전부 소진되면 `overflow_prefix + N` 형태의 새 후보 이름을 store 가 원자적으로 합성해 즉시 배정한다. `max_candidates` 를 주면 그 상한(고정 candidates 개수 + 합성된 개수)까지만 증설하고, 넘으면 fixed 와 동일하게 대기한다.
-
-elastic은 새 자원 이름을 배정한다. 실제 자원은 task가 준비한다.
-다만 호출자가 그 이름을 받아 자원을 생성하면 추가 비용이 생기므로 자동 증설은 명시적으로
-선택해야 한다. 기본 fixed 모드는 선언한 후보 안에서만 배정한다.
-
-**원자성**: 새 candidate 이름 합성은 `LeaseStore::acquire_any` 한 호출 안에서(카운터 읽기 → 스캔 → 필요시 카운터 +1 → 새 이름으로 acquire) 순차 수행된다. 이 호출 전체가 `RunnerContext::store` 의 writer 복합 연산 하나 안에서 실행되므로(기존 `try_acquire_lease` 관례와 동일), 판단과 쓰기가 같은 transaction 안에서 끝난다 — 워크스페이스마다 runner thread 가 정확히 하나뿐이라 워크스페이스 내부 경쟁이 없고, 워크스페이스 간 경쟁은 memory writer 의 직렬 실행으로 정리된다. 결과를 모르면(`Unknown`) 같은 holder 의 점유를 돌려주고 다음 tick 으로 미룬다. 별도 CAS/락 primitive 를 새로 만들지 않는다.
-
-**합성된 candidate 의 재사용**: 카운터는 "지금까지 합성된 개수의 상한"일 뿐 현재 점유 개수가 아니다. 매 `acquire_any` 호출이 `candidates ++ (합성된 이름 전체)`를 다시 스캔하므로, 합성됐다가 release 된 이름은 다음 배정에서 빈 자리로 재발견돼 재사용된다 — 카운터가 오르는 건 그 스캔에서도 빈 자리가 전혀 없었을 때뿐이다.
-
-**dispatch 시점 치환**: 배정된 resource 식별자는 `dispatch_command` 호출 직전 `task.command` 에 주입된다(`substitute_lease_resource`, `crates/tasty-task-runtime/src/runner_host/command_inputs.rs`).
-
-- `TaskCommand::Run`: `cwd` 가 `None` 이면 곧장 그 resource 경로로 채운다(가장 흔한 용법 — "이 후보에서 실행해라"). `cwd`/`command` 인자 안에 `${lease.resource}` placeholder 가 있으면 그 부분만 실제 resource 로 치환한다(원래 값을 통째로 덮지 않음).
-- `TaskCommand::Custom.params`: JSON 트리 전체를 재귀적으로 훑어 문자열 값 안의 `${lease.resource}` 를 치환한다(예: `claude.spawn` 의 `cwd` 파라미터).
-- `${lease.resource}` 는 두 placeholder 중 하나다 — 선행 task 의 출력을 파라미터로 넘기는 `${task.<id>.output<pointer>}` 는 위 "선행 task 출력을 파라미터로 넘기기" 참조. 둘은 같은 dispatch 지점에서 lease → 출력 순으로 적용된다.
-- 배정된 이름에 해당하는 자원의 생성과 정리는 workflow 작성자가 스크립트에 정의한다.
-
-**아직 없는 디렉터리를 `cwd`로 지정하면 명령이 시작되지 않는다.** 운영체제는 명령 실행 전에 작업 디렉터리로 이동한다. 스크립트가 디렉터리를 만들려면 기존 경로(예: `/tmp`)를 `cwd`로 지정하고 `${lease.resource}`를 인자로 받아 디렉터리를 만든 뒤 이동한다.
-
-**release**: pool 모드로 얻은 자원도 일반 lease 와 동일하게 `release_held`(task 종결 시 자동 호출)로 반환된다 — `held_leases` 가 이미 "실제로 받은 resource 문자열"만 저장하므로 pool 여부와 무관하게 그대로 동작한다(재설계 불필요).
-
-lease pool 전용 CLI 플래그는 없다. `--metadata '{"lease":{"candidates":[...],"elastic":{...}}}'`로 지정한다.
-
-라이브 검증 예(3개 candidates 에 5개 task, fixed):
-
-```sh
-mkdir -p /tmp/slot-1 /tmp/slot-2 /tmp/slot-3
-for i in 1 2 3 4 5; do
-  tasty agent task-create --workspace 1 --name "t$i" \
-    --command '{"kind":"run","command":["pwd"]}' \
-    --metadata '{"lease":{"candidates":["/tmp/slot-1","/tmp/slot-2","/tmp/slot-3"]}}'
-done
-tasty agent task-run --workspace 1 --action start
-tasty agent task-list --workspace 1   # 3개만 running(서로 다른 cwd), 2개는 ready(대기)
-tasty agent task-get --workspace 1 --id t-...   # command.cwd 로 실제 배정된 candidate 확인
-```
-
-elastic 을 켜면 5개 모두 대기 없이 동시 실행되고, 그중 2개는 `/tmp/slot-3-overflow-1`/`-2` 처럼 아직 디스크에 없는 합성 경로를 받는다 — 위 "주의" 대로 `cwd` 를 그 합성 경로로 직접 채우면(fill-when-absent) spawn 이 즉시 실패하므로, `cwd` 는 존재하는 고정 경로에 두고 `${lease.resource}` 를 command 인자로 받아 스스로 `mkdir -p`/`cd` 하게 한다:
-
-```sh
-mkdir -p /tmp/slot-1 /tmp/slot-2 /tmp/slot-3
-for i in 1 2 3 4 5; do
-  tasty agent task-create --workspace 1 --name "e$i" \
-    --command '{"kind":"run","command":["sh","-c","mkdir -p \"$1\" && cd \"$1\" && pwd","_","${lease.resource}"],"cwd":"/tmp"}' \
-    --metadata '{"lease":{"candidates":["/tmp/slot-1","/tmp/slot-2","/tmp/slot-3"],"elastic":{}}}'
-done
-tasty agent task-run --workspace 1 --action start
-tasty agent task-list --workspace 1   # 5개 모두 즉시 running, 대기 없음
-tasty agent lease-list --workspace 1  # 3개 원본 + slot-3-overflow-1/-2 총 5개 holder
-```
-
-`cwd:"/tmp"`는 이미 존재하는 경로이므로 미생성 lease 경로 때문에 spawn이 실패하는 문제를 피한다. `sh -c '...' _ ${lease.resource}` 에서 `$1` 로 실제 배정된(원본 또는 합성) 경로를 받아 그 안에서 직접 생성·이동한다 — `${lease.resource}` 를 `cwd` 자체에 두는 방식(위 "주의")과 달리 이 패턴은 elastic 로 새로 합성된, 아직 존재하지 않는 경로에도 그대로 쓸 수 있다.
+- **정의와 배정 표**: 정의는 머신 단위로 데이터 홈의 `pools/<이름>.json` 이고 요청 때마다 읽는다
+  (`crates/tasty-agent/src/pool.rs`). 요소 목록의 정본은 읽기 스크립트의 출력(없으면 정의의 고정 목록)이고,
+  풀 관리자(`PoolManager`, `crates/tasty-task-runtime/src/pool.rs`)는 배정만 가진다. 배정 표는 메모리에 두고,
+  표에 반영할 변경을 저장할 때 `pools/.assignments.json` 에 쓴다(임시 파일에 쓴 뒤 이름을 바꾼다. 메모리만 바꾸고
+  쓰지 않는 변화는 아래 3). 받는 중이거나 반납 뒤
+  정리 중인 배정은 쓰지 않는다. 배정을 확정하는 일과 주인을 바꾸는 일은 각각 한 군데에서, 파일을 쓰는 차례를
+  쥔 채 한다(`pool/owner.rs`). 배정 표 파일과 목록(`agent.pool_list`)의 관계는 다음 넷이다.
+  1. 배정 표 파일이 정본이다. 호스트가 다시 뜨면 이 파일을 읽어 배정을 되살린다. task 의 배정은 그대로
+     되살린다. 터미널의 배정은 프로세스를 적은 것만, 그 프로세스가 살아 있고 사용 시간이 남았을 때 되살린다
+     (프로세스의 생사를 판정하지 못하면 살아 있는 것으로 본다). surface 만 적은 터미널의 배정과 접수 중의 임시
+     주인은 되살리지 않는다(아래 "재시작").
+  2. 새 주인과 받은 시각은 파일에 쓴 뒤에 목록과 답에 드러난다(확정, 주인 바꾸기). 터미널의 명시적
+     반납(`agent.pool_release`)은 파일에 쓴 뒤에 성공을 답한다. 쓰지 못하면 실패를 답하고 요소는 앞 주인이 그대로
+     쥔다. 쓰는 동안 그 주인의 surface 가 닫힌 경우만 다르다. 그 배정은 끝난 것이라 쓰지 못했어도 3 의 반납으로
+     풀로 돌아간다(명시적 반납은 요소가 돌아갔으므로 성공을 답한다).
+  3. 그 밖의 상태 변화에서는 목록이 메모리의 상태를 보이고, 배정 표에 반영할 변경이 있을 때 뒤의 쓰기가 파일을
+     맞춘다. 호스트가 스스로 하는
+     반납(주인의 프로세스 종료, 사용 시간 만료, surface 닫힘, task 나 접수가 받았다가 돌려주는 것, 끝난 task 의
+     정리), 접수가 요소를 쥔 동안의 처리, 거절된 확정의 정리, 반납 뒤 정리의 진행과 끝이 여기에 든다. 그 쓰기가
+     실패하면 터미널을 살피는 스레드(`agent-pool-reaper`)가 표를 다시 쓴다. 쓰기가 따르지 않는 변화도 있다.
+     접수가 쥔 요소의 원래 surface 가 닫힌 것은 배정에 표시만 하고, 그 자리에서 반납할 다른 배정이 없으면 표를
+     쓰지 않는다. 그 표시는 다음에 표를 쓸 때 파일에 반영된다. 그래서 목록이 잠시(다음 쓰기까지, 쓰기가 실패하면
+     다시 쓸 때까지) 파일과 어긋날 수 있다. 파일에는 앞 주인의 배정이 적혀 있는데 목록은 그 요소를 주인 없는
+     `preparing` 이나 `releasing` 으로, 정리를 마친 뒤에는 `free` 나 `fault` 로 보이거나 목록에서 뺀다.
+  4. 그 어긋남 동안 호스트가 멈추면 다시 뜰 때 1 대로 파일을 따른다. 그래서 이미 풀린 것으로 보였던 배정이
+     되살아날 수 있다(아래 "남은 한계"). 같은 요소가 두 주인에게 나가지는 않는다. 새 배정과 목록에 드러나는 확정된 새
+     주인은 표 전체를 파일에 쓰는 데 성공한 뒤에만 생기고 그 쓰기는 풀린 배정을 함께 빼므로, 파일에 앞 주인이
+     남아 있는 요소는 다른 주인에게 나간 적이 없다. 터미널의 요소를 접수 중의 임시 주인에게 옮기는 것만 파일을
+     쓰지 않는데, 임시 주인은 목록에 드러나지 않는다.
+  - 확정(`confirm`): 줄의 맨 앞인지 확인 → 기한·중단 확인 → 파일에 쓰기 → 기한·중단 다시 확인 → 메모리에
+    드러내기 → 드러낸 그 값(요소·주인·`since_ms`)으로 답 만들기. 줄에 선 요청은 드러내는 그 차례까지 줄의
+    자리를 지키므로, 뒤 요청은 앞 요청이 확정되거나 그만둔 뒤에야 풀을 본다. 쓰지 못했거나 쓰는 동안 기한이
+    지났거나 중단됐으면 그 주인과 시각을 드러내지 않고, 요소는 반납된 것처럼 정리한다(정리하는 동안 목록에는
+    주인 없는 `releasing` 으로 보인다). 파일에 먼저 적힌 것은 답하기
+    전에, 쓰는 차례를 쥔 채로 지운다. 반납 뒤 정리(삭제 판정)가 끝나기를 기다리지 않으므로, 거절한 배정이 정리가
+    도는 동안 파일에 남지 않는다(지우기 전에 호스트가 멈춘 경우는 아래 "남은 한계"). 지우는 쓰기가 실패하면 아래의 다시 쓰기가 맡는다. 사용
+    시간(`for_ms`)은 드러내는 때부터 센다. 파일에는 쓰기 직전부터 센 시각이 먼저 적히므로, 먼저 그
+    시각으로 드러내고, 다시 센 시각을 파일에 쓴 뒤에 메모리와 답을 그 시각으로 바꾼다. 쓰지 못하면 첫 쓰기의
+    시각 그대로다. 그래서 목록과 답은 파일에 적힌 것보다 늦은 시각을 보이지 않는다. 더 늦은 시각을 보이면,
+    호스트가 다시 뜬 뒤 파일의 시각에 요소가 풀려 보인 시간 안에 다른 요청에 나갈 수 있기 때문이다. 다시 센
+    시각을 쓰는 동안에는 그 배정에 표시(`recounting`)를 하고, 터미널을 살피는 스레드(`reap`)는 표시가 있는
+    배정을 건너뛴다. 메모리의 시각이 아직 첫 쓰기의 것이라, 그 시각으로 반납하면 다시 센 시각이 파일에 적히고도
+    요소가 그보다 일찍 돌아가기 때문이다. 쓰기가 끝나면 표시를 지우고, 그 뒤로는 메모리의 시각(쓰지 못했으면
+    첫 쓰기의 것)으로 본다.
+  - 주인 바꾸기(`transfer_if`): 파일에 먼저 쓰고, 쓴 뒤에 새 주인을 드러낸다(터미널의 요소를 접수 중의 임시
+    주인에게 옮기는 것은 파일을 쓰지 않는다). 쓰는 동안 요소는 앞 주인의
+    것으로 보이고 반납과 다른 주인 바꾸기를 받지 않는다. 쓰지 못하면 앞 주인이 그대로 쥐고, 쓰지 못했다고
+    답한다(쥐지 않은 요소라는 답과 구분된다). 쓰는 동안 앞 주인인 터미널의 surface 가 닫혔으면 그 배정은 끝난
+    것이라 쓰지 못했을 때 풀로 돌려준다. task 에서 task 로 넘기는 것을 쓰지 못한 요소에는 표시를 해서, 앞
+    task 의 요소를 한꺼번에 돌려주는 정리(`release_task`)가 건드리지 않게 한다. 터미널이 쥔 요소(임시 주인이
+    터미널에게서 가져온 것 포함)는 그 터미널의 배정이 살아 있을 때만 옮긴다. surface 가 열려 있고, 프로세스가
+    살아 있고, 사용 시간이 남아 있어야 한다. 만료된 배정은 1초마다 도는 스레드가 아직 반납하지 않았어도 쥔
+    것으로 보지 않는다. 두 번 본다: 쓰기 전에, 그리고 임시 파일을 다 쓴 뒤 이름을 바꾸기 직전에. 볼 때마다
+    시간이 걸리는 프로세스 조회를 먼저 모두 하고 사용 시간은 그 뒤에 읽은 한 시각으로 모두 본다(`first_lapsed`).
+    그래서 요소 여럿을 옮길 때 뒤쪽 배정을 조회하는 동안 앞쪽 배정의 사용 시간이 다한 것을 놓치지 않는다. 쓰는 동안 그 터미널이
+    끝났으면 이름을 바꾸지 않으므로 파일은 그대로이고 넘기지 않는다. 이름을 바꾼 뒤에는 다시 판정하지 않고,
+    파일에 적힌 것을 사실로 한다. 그 뒤에 되돌리면, 되돌려 쓰기 전에 호스트가 멈췄을 때 파일에는 메모리가 거절한
+    주인이 남기 때문이다. 그래서 이름을 바꾸는 그 순간에 끝난 배정만 넘긴 뒤에 끝난 것으로 다뤄진다. 접수가 확보한 요소 여럿은 한 번의 쓰기로 함께 옮긴다(`transfer_all`).
+    하나라도 옮길 수 없거나 쓰지 못하면 하나도 옮기지 않는다. 임시 주인이 쥔 동안 원래 surface 가 닫힌 요소는 그 사실을 배정에
+    적어 두고(`Origin::closed`), 그 뒤로는 task 로 옮기지도 그 터미널로 되돌리지도 않는다. 접수가 풀로
+    돌려준다. 파일을 바꾸기 직전의 확인을 이미 지난 이전은 위와 같이 그대로 둔다.
+  - 되돌리기(`revert`): 접수하지 못한 제출이 가져갔던 요소 가운데 원래 터미널의 배정이 살아 있는 것을 그
+    터미널에게 돌려놓는다. 파일 쓰기에 기대지 않는다. 메모리를 먼저 되돌리고 파일을 맞춘다. 터미널로 돌아간
+    배정은 그 터미널이 받았던 시각(`since_ms`)까지 되살아나므로 같은 배정이다. 처음 받을 때의 멱등 키로 다시
+    물으면 그 배정으로 답한다. 터미널로 되돌렸으면 그 수명을 살피는 스레드(`agent-pool-reaper`)가 돌고 있는지
+    확인하고 없으면 띄운다.
+  적히지 않은 배정은 재시작 뒤 잊혀 같은 요소를 또 내주게 되므로 새 배정과 파일을 쓰는 주인 바꾸기는 쓰지 못하면 하지
+  않는다. 반납과 되돌리기를 쓰지 못한 것은 경고를 남기고, 1초마다 도는 스레드(`agent-pool-reaper`)가 표를 다시
+  쓴다. 표는 통째로 쓴다. 배정마다 앞의 것보다 큰 시각(`since_ms`)을 줘서, 같은 주인이 같은 요소를 다시 받은
+  것도 다른 배정으로 가른다. task 저장소에는 배정을 적지 않는다.
+- **주인**: 요소는 언제나 주인 하나에만 이어진다(`Owner`). 주인은 셋 가운데 하나다. task 의 요소 입력 필드
+  하나(workspace·task id·필드 이름), 터미널(Tasty surface 이거나 PID 와 시작 시각으로 가리키는 프로세스),
+  workflow 제출을 접수하는 동안의 임시 주인이다. 임시 주인의 배정은 계획이 저장된 뒤에 task 로 옮긴다. 그동안 파일에는,
+  터미널이 쥐고 있던 요소면 그 터미널의 것으로 남기고(접수 중에 호스트가 멈추면, 그 배정이 파일에 남아 있을 때
+  위 "정의와 배정 표"의 1 대로 그 터미널의 것으로 되살아난다) 새로 받은 요소면 적지 않는다. 그 터미널의 surface 가 닫힌 뒤에 쓰는 표에는 그 배정을 넣지 않는다. 주인은 반납을 거치지 않고 바꿀 수 있다(`transfer`·`take_from_terminal`).
+- **저장소 본문 밖에서 바꾼다**: 배정 표에 반영할 변경은 배정 표 파일을 쓴다. task 저장소의 writer 본문은 다시
+  실행될 수 있어 저장소 밖의 효과를 내지 않으므로([저장 계약](../design/systems/storage-contract.md#memorydb-실행기)),
+  어떤 본문도 배정을 바꾸지 않는다. 끝난 task 의 요소를 정리하는 본문은 task 의 상태와 배정을 읽어 무엇을 할지만
+  적고(`PoolOps`, `runner_host/pool_ops.rs`), 본문이 끝난 뒤에 호출자가 적힌 것을 실행한다
+  (`RunnerContext::settling`). 본문이 다시 실행되면 앞 실행이 적은 것은 버린다. 적힌 일은 실행하는 때의 배정을
+  보고 한다(그 주인이 그때 쥔 요소만 옮기거나 돌려준다). 판정과 실행이 나뉘므로 셋을 지킨다.
+  - writer 가 본문의 결과를 확정했을 때만 실행한다. 확정하지 못했으면(저장 실패로 되돌려졌거나 결과를 모른다)
+    본문이 함께 한 일(handle 삭제, 예산 반환)도 확정되지 않았으므로 요소를 건드리지 않고, 다음 정리나 주기
+    점검이 다시 본다.
+  - 판정한 때부터 실행을 마칠 때까지 그 task 에 표지를 세운다(`PoolManager::clearing_task`). 러너는 표지가 선
+    task 를 시작하지 않고 다음 tick 으로 미룬다. 재시도된 task 는 앞 회차의 요소를 그대로 쓰므로(같은 배정이다),
+    표지가 없으면 판정 뒤에 재시도된 task 가 요소를 쥐고 시작한 다음에 뒤늦은 반납이 그 요소를 풀로 돌려준다.
+  - 요소를 넘긴 뒤에 받는 task 를 저장소에서 다시 본다(`settle_ended_receiver`). 넘길 곳을 정한 뒤에 그 task 가
+    취소되거나 지워졌으면 그 task 의 정리는 요소가 오기 전에 지나갔으므로, 넘긴 쪽이 그 요소를 이어서 정리한다.
+    러너가 그 task 의 회차를 시작하고 있는 중이면(시작 표시가 있다) 건드리지 않는다. 취소가 저장되기 전에 task 를
+    읽고 프로세스를 띄웠으나 handle 을 아직 저장하지 못한 회차가 그 요소를 쓰고 있을 수 있다. 그 회차의 끝을
+    처리하는 쪽이 정리한다.
+  접수는 계획을 저장한 뒤에 요소를 task 로 옮긴다(아래 "workflow 제출의 접수"). 그래서 파일에 task 의 것으로 적힌
+  요소는 언제나 저장된 task 의 것이다. 본문이 끝난 뒤 적힌 일을 하기 전에 호스트가 멈추면 요소는 끝난 task 에
+  이어진 채 남고, 다시 뜬 뒤 러너의 주기 점검이 정리한다.
+- **task 의 요소**: 러너는 dispatch 때 task 의 요소 입력 필드마다 요소가 이어졌는지 보고(`claim`,
+  `runner_host/elements.rs`), 없으면 그 필드의 binding 대로 받는다. `take` 는 풀에서 새로 받는다. `from_input` 은
+  그 실행의 입력 값이 `take` 면 새로 받고 `held` 면 터미널이 쥔 요소를 넘겨받는다. `from_task`(`read: "element"`)는
+  앞 task 의 요소를 넘겨받는다. 새로 받는 것은 예산과 한도를 승인받은 시도에서만 받는다(위 "dispatch 게이트").
+  새로 받을 것이 여럿이면 차례로 받고, 하나라도 받지 못하면 이번에 받은 것을 돌려준다. 이미 이어진 요소(넘겨받은 것, 앞 회차가 쥔 것)는 그대로 둔다. task 의 요청은 터미널 요청의
+  줄에 서지 않고 다음 tick 에 다시 요청하므로 task 사이에는 순서를 보장하지 않는다.
+- **넘기기와 반납**: task 가 끝난 것을 확인하면 그 task 의 요소를 정리한다(`settle_task_elements`,
+  `runner_host/holdings.rs`). 누가 받는지는 정의의 연결만으로 정하고 앞 task 에는 표기하지 않는다. 성공한 task 의
+  요소는, 그 필드를 `from_task`·`read: "element"` 로 받는 끝나지 않은 task 가 정확히 하나일 때 그 task 의 입력
+  필드로 옮긴다. 옮기는 것을 배정 표 파일에 쓰지 못했으면 요소를 풀로 돌려주지 않고 끝난 task 에 이어 둔다.
+  받는 task 가 dispatch 될 때 스스로 넘겨받거나 주기 점검이 다시 옮긴다. 저장된 handle 을 뒤늦게 정리하는
+  길(`release_own_holdings`)을 포함해 어떤 정리도 이렇게 이어 둔 요소를 풀로 돌려주지 않는다. 받는 task 가
+  끝났거나 없어져 넘길 곳이 없어진 뒤에야 돌려준다. 그 밖의 요소(받는 task 가 없는 것, 실패·취소된 task 의 것)는 풀로 돌려준다. 실패한 task 의
+  요소는 실패가 확정될 때 돌려주고, 취소됐거나 결과 불명(`unknown`)으로 끝난 task 의 요소는 그 프로세스가 끝난
+  것을 확인할 때까지 이어 두었다가 확인한 뒤에 돌려준다. 끝나지 않은 task 의 요소는 그대로 둔다. 자동
+  재시도로 Ready 로 돌아간 task 가 여기에 들어, 다음 회차가 같은 요소를 쓴다. 받는 task 가 먼저 dispatch 되면
+  스스로 넘겨받는다(`pull_passed`). 앞 task 가 끝나지 않았으면 다음 tick 에 다시 보고, 앞 task 가 성공하지
+  않았거나 그 필드에 이어진 요소가 없으면 `pool: …` 로 실패한다. 앞 task 의 자리가 비어 있어도, 그 사이 끝난
+  task 의 정리(종결 처리나 다른 러너의 주기 점검)가 받는 필드로 이미 옮겼으면 넘겨받은 것으로 본다. 넘겨받기를 배정 표 파일에 쓰지 못했으면
+  요소는 앞 task 에 이어진 채로 있고, 받는 task 는 대기 정책을 따른다(`"wait"`·`wait_ms` 는 기다리고 `"fail"` 은
+  실패한다). 게이트에서 실패해 실행하지 못한 task 는 쥔 요소를 모두
+  돌려준다(`release_elements`).
+- **제출 때의 검사**: 요소 타입은 object `input_schema` 의 최상위 필드에만 쓸 수 있고 optional·default·nullable 을
+  붙일 수 없다. 요소 필드의 binding 은 `take`, `from_task`·`read: "element"`(필드 이름 하나짜리 `pointer`,
+  `convert` 없음), `from_input`(`pointer`·`convert` 없음) 가운데 하나여야 한다. `from_task` 가 가리키는 task 에는 그
+  이름의 요소 입력 필드가 있어야 한다. 없어진 계약 키 `pass` 는 모르는 필드로 거절한다. 요소 하나나 요소 타입 workflow 입력 하나를 두 task 가 받는 정의는
+  거절한다(`shared_element`, `crates/tasty-agent/src/task/binding/pool.rs`). 요소 타입 workflow 입력의 값은
+  `{"take": …}` 나 `{"held": {"pool", "id"}}` 여야 하고, 타입에 풀을 적었으면 같은 풀이어야 한다. job 의
+  `result` 는 `read: "element"` 를 받지 않는다.
+- **workflow 제출의 접수**: 정의에 요소 타입이 있으면 접수를 별도 스레드(`agent-pool-admission`)에서 한다
+  (`admit_with_elements`, `src/adapters/ipc/handler/agent/workflow_run.rs`). `held` 로 준 요소는 접수와 함께
+  터미널에서 그 task 로 옮기고, 터미널이 쥔 요소가 아니면 접수하지 않는다. 받을 수 있을 때만 받는 실행(다른
+  머신이 맡긴 실행)의 `take` 요소도 접수 전에 받고, 받지 못하면 접수하지 않고 `busy` 로 답한다. 확보하는 동안
+  요소는 임시 주인의 것이다. 계획을 저장하지 못하면 확보한 요소를 원래 터미널이나 풀로 되돌린다. 배정 표 파일을
+  쓰지 못하는 동안에도 살아 있는 터미널의 요소는 그 터미널의 것으로 돌아가고 풀에 나오지 않는다. 원래 터미널이
+  그 사이 사라졌으면(surface 가 닫혔거나 프로세스가 끝났거나 사용 시간이 다했다) 그 요소는 풀로
+  돌려준다(`return_to_terminal`). 계획이 저장되면 그 뒤에, writer 본문 밖에서 요소를 task 로 옮긴다(`connect`).
+  한 번의 쓰기로 모두 옮기거나 하나도 옮기지 않는다. 미리 확보한 요소가 없는 제출(요소를 모두 실행할 차례에
+  받는 것)은 옮길 것이 없으므로 배정 표를 건드리지 않고 표지도 세우지 않는다. 배정 표를 쓸 수 없는 동안에도
+  접수되고, 그 task 는 실행할 차례에 대기 정책대로 받는다. 계획이 저장된 때부터는 task 가 러너에게 보이므로,
+  확보한 요소가 있는 접수는 계획을 저장하기 전에 그 workspace 에 표지를 세우고 접수를 마친 뒤에
+  내린다(`PoolManager::admission_gate`). 표지가 서 있는 동안 러너는 그 workspace 의 task 를 시작하지 않고 다음
+  tick 으로 미룬다(`dispatch`). 미룬 task 가 풀 스크립트를 기다리는 요청을 갖고 있으면 그 tick 에도 물은 것으로
+  쳐서(`keep_element_job`) 요청이 버려지지 않게 한다. 러너는
+  표지를 먼저 보고 그 뒤에 저장소와 이어진 요소를 읽는다. 표지가 없다고 본 뒤에 읽은 것은 접수가 끝난 뒤의
+  상태다. 표지는 메모리에만 있다.
+  요소를 옮기지 못하면(배정 표 파일을 쓰지 못했거나 그 사이 원래 터미널이 사라졌다) 그 실행은 접수하지 않는다.
+  확보한 요소를 원래 터미널이나 풀로 되돌리고, 저장한 실행을 없던 것으로 한다(`TaskTx::workflow_withdraw`:
+  task·job 레코드·실행 머리·활성화 레코드를 지우는 것과 접수할 때 잡은 예산 예약을 돌려주는 것이 원자 묶음
+  하나다. 실행만 사라지고 실패로 끝나는 일이 없다). 표지가 서 있어 그 실행의 task 는 하나도 시작되지 않았다.
+  러너는 저장소에 없는 실행의 task 를 시작하지 않는다. 답은 저장소의 실제 상태로 정한다(`withdraw`).
+  - 지웠으면 그 이유를 담은 실패로 답한다. 받을 수 있을 때만 받는 실행에는 `busy` 와 이유다.
+  - 지우는 요청이 실패했거나 결과를 모르면 그 실행이 저장돼 있는지 읽는다. 없으면 위와 같이 실패로 답한다.
+    사라진 실행을 접수했다고 답하지 않는다. 있으면 그 실행은 접수된 것이므로 접수했다고 답하고 응답의
+    `warnings` 에 요소를 잇지 못했다는 것과 지우지 못했다는 것을 싣는다. 요소는 이미 원래 주인(그 터미널의 배정이 끝났으면 풀)에게 돌아갔고, 그
+    task 는 실행할 차례에 binding 대로 스스로 받는다(`held` 는 그 터미널에게서 넘겨받고 `take` 는 풀에서 받는다).
+  - 저장돼 있는지도 읽지 못하면 접수했다고도 못했다고도 답하지 않고 그 저장 오류로 답한다.
+  접수하는 동안 호스트가 멈추면 다시 뜬 호스트는 마지막으로 쓰인 배정 표를 따른다(위 "정의와 배정 표"의
+  1·4). 요소를 task 로 옮기는 쓰기 전에 멈췄으면 파일에 그 task 의 배정은 없다. 터미널이 쥐고 있던 요소는 원래
+  터미널의 배정이 파일에 남아 있을 때만 그 터미널의 것으로 되살아난다(되살리는 조건은 아래 "재시작"과 같다. 그
+  사이 그 터미널의 surface 가 닫혔고 그것을 반영한 표가 쓰였으면 파일에 없다). 새로 받은 요소는 파일에 적히지
+  않았으므로 빈 것이다(아래 "남은 한계"). 옮기는 쓰기를 마친 뒤에 멈췄으면, 접수의 답을 보내기 전이어도 그
+  요소는 task 의 것으로 되살아난다. 그 밖의 `take` 요소는 실행할 차례에 받는다.
+- **주기 점검**: 러너는 1초마다(`SWEEP_EVERY`) task 에 이어진 요소 가운데 러너가 쥐거나 지켜보지 않는 task 의
+  것을 본다(`sweep_elements`). 종결된 지 5초(`SWEEP_AFTER_MS`)가 지났고 handle 이 남지 않은 task 의 요소를 위와
+  같은 규칙으로 넘기거나 돌려주고, 실행했던 task 의 요소였으면 경고를 남긴다. 저장소에 없는 task 의 요소도
+  돌려준다. 모두 위 "저장소 본문 밖에서 바꾼다"대로 본문이 끝난 뒤에 한다. 이 점검은 모든 workspace 의 배정을
+  보므로, 다른 러너가 시작하는 중이거나 handle 을 아직 저장하지 못한 회차의 task 도 눈에 들어온다. 그런 task 는
+  취소가 저장돼 있으면 저장소와 저장된 handle 만으로는 끝난 것으로 보이므로, 시작 표시(`is_starting`)가 선
+  task 의 요소는 건드리지 않는다. 시작 표시는 러너를 가리지 않고 handle 을 저장할 때까지 서 있다.
+- **스크립트를 실행하는 풀**: 풀 스크립트는 오래 걸릴 수 있어 러너 스레드에서 실행하지 않는다. 별도
+  스레드(`agent-pool-acquire`)가 요청하고 러너는 tick 마다 결과가 왔는지만 본다. 그 사이 task 가 종결되거나
+  지워져 러너가 더 묻지 않게 된 요청은 그만두고, 그 요청이 받은 요소와 유지하던 예약은 돌려준다. 러너가 결과를
+  읽기 전에 사라진 요청이 받은 요소도 풀로 돌아간다(`ElementJob` 의 drop). 빈 요소가 없다는
+  답을 받은 풀은 반납이나 문제 표시 해제가 있거나 5초(`RETRY_AFTER`)가 지날 때까지 다시 묻지 않는다.
+  스크립트가 없는 풀(정의의 고정 목록)은 그 자리에서 받는다. 그 요청은 풀 스크립트를 실행하지 않기로 하고
+  보낸다(`acquire_now` 의 `scripts: false`). 스크립트가 없다고 본 뒤에 정의가 스크립트를 쓰도록 바뀌었으면 풀
+  관리자가 받을 때 읽은 그 정의를 보고 받지 않으며, 러너는 예약을 되돌리고 다음 tick 에 요청 스레드로 다시
+  받는다. 그래서 러너 스레드는 정의가 언제 바뀌어도 풀 스크립트를 직접 실행하지 않는다. 풀 하나에서 목록 읽기와 고르기는 한 번에
+  하나만 한다. 터미널의 요청과 반납 뒤 정리는 그 차례를 기다린다. task 의 요청은 어느 풀에서도 기다리지 않고
+  다음 tick 에 다시 본다(위 "dispatch 게이트").
+- **터미널의 요청**: `agent.pool_acquire` 는 작업 스레드에서 받고 응답은 그 뒤에 보낸다
+  (`src/adapters/ipc/handler/agent/pool.rs`). 주인은 요청의 `owner` 가 적은 surface 나 프로세스이고 IPC 연결에는
+  묶지 않으므로, 받은 명령이 끝난 뒤에도 요소는 그 터미널의 것이다. surface 는 열려 있어야 하고 프로세스는 시작
+  시각을 읽을 수 있어야 한다. `wait` 요청은 도착한 순서로 줄을 서고, 줄에 기다리는 요청이 있는 동안 기다리지
+  않는 터미널 요청은 받지 못한다. 줄의 맨 앞 요청은 배정이 확정될 때까지(풀 스크립트가 도는 동안 포함) 자리를
+  지키고, 뒤 요청은 그 뒤에 풀을 본다. 줄에 선 뒤 작업 스레드를 띄우지 못한 요청은 줄에서 빠진다. `timeout_ms` 가
+  지난 요청은 풀의 차례를 기다리던 중이어도 새 스크립트를 시작하지 않고 요소도 받지 않는다. 기한 전에 시작한
+  스크립트가 기한 뒤에 성공해도, 배정 표 파일을 쓰는 동안 기한이 지나도 받지 않고 `timed_out` 으로 답하며, 그
+  요소는 반납된 것처럼 정리한다. `requester` 로 적은
+  프로세스가 끝나면 그 요청은 기다리기를 그만둔다. surface 가 닫히면 그 surface 에 묶인 배정을 반납하고, 그
+  surface 가 받는 중인 요청(줄에서 기다리는 것, 스크립트가 도는 것)도 그만두게 한다(`surface_closed`). 그 요청이
+  방금 받은 요소는 풀로 돌아간다. `for_ms` 를 준 배정은 응답에 실린 만료 시각(`owner.expires_at_ms`)을 따른다.
+  세는 시점은 위 "정의와 배정 표"의 확정에 적었다. 줄에서 기다린 시간과 풀 스크립트가 돈 시간은 넣지 않는다. 프로세스가 끝났거나 `for_ms` 가 지난 배정은 1초마다 도는 스레드(`agent-pool-reaper`)가
+  반납한다. 프로세스의 생사를 판정할 수 없으면 살아 있다고 본다. 같은 멱등 키로 다시 온 요청에는, 저장된 답이
+  요소를 받았다는 것이면 그때의 배정이 지금도 살아 있을 때만 그 답을 돌려준다. 답에 실은 배정 시각(`since_ms`)과
+  주인이 지금 배정과 같고 사용 시간이 남아 있어야 한다. 그 사이 반납됐거나 사용 시간이 다했거나(아직 거두기
+  전이어도) task 로 넘어갔거나 같은 터미널이 그 요소를 다시 받았으면 `-32009` 로 답한다(`checked_replay`).
+  `agent.pool_release` 는 터미널이 쥔 요소만 반납한다. task 에 이어진 요소는 task 가 끝나야 돌아온다. 반납의
+  성공과 실패는 위 "정의와 배정 표"의 2 를 따른다(`release_terminal`). 응답과 오류 코드는
+  [풀 메서드의 결과](../reference/api.md#풀-메서드의-결과)에 있다. 쓰는 동안 그 배정은 주인을 바꾸는
+  중(`Moving`)이라 다른 반납과 주인 바꾸기를 받지 않는다. 마지막 배정을 반납해 쓸 표가 비는 때에는 파일이
+  없다고 확인됐을 때만 쓰기를 건너뛴다. 파일이 있는지 볼 수 없으면(폴더에 들어갈 수 없는 경우 등) 전에 쓴 표가
+  남아 있을 수 있으므로 쓰지 못한 것으로 한다(`write_unless`).
+- **받지 못하는 경우**: 빈 요소가 없고 생성 스크립트가 없거나 `null` 을 내면 task 의 대기 정책(아래
+  [장비 예산](#장비-예산)의 "대기 정책")대로 기다리거나 실패한다. 생성 스크립트의 거절은 기억하지 않아 요청마다
+  다시 묻는다. 풀 정의가 없거나 읽을 수 없을 때, 생성·읽기 스크립트가 실패했을 때, 넘겨받을 요소가 없을 때는
+  정책과 상관없이 task 가 `pool: <이유>` 로 실패한다. 갱신 스크립트가 실패한 요소는 문제 표시를 달고 배정에서
+  빼며, 러너는 다른 빈 요소를 받는다. 있는 빈 요소가 모두 갱신에 실패하면 생성 스크립트가 있는 풀은 요소
+  하나를 만들어 본다(요청마다 한 번). 만든 요소의 갱신도 실패하거나, 생성 스크립트가 없거나 `null` 을 내면 빈
+  요소가 없다고 하지 않고 마지막 실패의 원인을 담아 실패한다(기다려도 풀리지 않는다). 대기 정책은 실제로 빈
+  요소가 없을 때 쓴다. 다른 요청이 그 풀을 읽는 중이어서 차례를 얻지 못한 것은 빈 요소가 없는 것이 아니라서
+  `"fail"` 인 task 도 미루고, `wait_ms` 만 그 시간을 센다. 배정 표 파일을 읽지 못하거나 주인 바꾸기를 쓰지 못하는
+  동안에는 대기 정책을 그대로 따른다(`"fail"` 이면 실패한다). 문제 표시는 호스트
+  메모리에만 있고 `pool-list` 에 이유와 함께 보이며 `pool-clear-fault` 나 호스트 재시작으로 풀린다.
+- **반납 뒤 줄이기**: 삭제 스크립트가 있는 풀은 반납 때마다 별도 스레드(`agent-pool-settle`)가 요소 목록을 읽어
+  `baseline` 을 넘는 만큼을 지운다(`shrink`). 지울 요소는 생성 스크립트로 나중에 만든 것부터 고르고, 그 가운데
+  그때 비어 있는 것(방금 반납된 것 포함)만 지운다. 쓰이고 있는 것은 그것이 반납될 때 다시 본다. 삭제가 실패한
+  요소에는 문제 표시를 단다. 생성한 순서는 배정 표 파일에 함께 쓴다. 정리가 끝날 때까지 반납된 요소의 상태는
+  `releasing` 이다.
+- **재시작**: 호스트가 다시 뜨면 부팅 정리(`purge_stale_agent_state_on_boot`)가 배정 표 파일을 읽는다
+  (`PoolManager::watch_restored`). 러너를 켜지 않았고 풀 요청이 없어도 여기서 읽으므로, 되살린 터미널 배정의
+  수명을 그때부터 살핀다. task 의 배정은 그대로 되살리고
+  러너가 task id 로 찾는다. 끝난 task 의 것은 위 주기 점검이, 이어 갈 수 없는 Running 회차의 것은 아래
+  `purge_stale_holders` 가 돌려준다. 터미널의 배정은 프로세스를 적은 것만, 그 프로세스가 살아 있고 사용 시간이
+  남았을 때 되살리고(프로세스의 생사를 판정하지 못하면 살아 있는 것으로 본다), 되살렸으면 그 수명을 살피는 스레드(`agent-pool-reaper`)를 바로 띄운다. surface 만 적은
+  배정은 돌려준다. 문제 표시는 되살리지 않는다. 파일이 있는데 읽거나 해석하지 못하면 누가 무엇을 쥐었는지 모르는
+  것이므로, 읽을 수 있을 때까지 어느 풀에서도 배정하지 않고 그 파일을 덮어쓰지 않는다. 요청 때마다 다시 읽으며,
+  파일을 고치거나 지우면 배정을 다시 한다.
+- **남은 한계**: 배정 표 파일과 메모리는 한 번에 바뀌지 않는다. 다음 사이에 호스트가 멈추면 다시 뜬 뒤의
+  상태가 답과 다를 수 있다.
+  - 확정이 파일에 쓴 뒤 기한·중단을 다시 확인해 거절하기로 하고 그 배정을 파일에서 지우기 전에 멈춘 경우, 또는
+    지우는 쓰기가 실패해 다시 쓰기 전에 멈춘 경우: 요청은 받지 못했다고 답을 들었거나 답을 듣지 못했는데, 다시
+    뜬 뒤 그 배정이 그 터미널(프로세스를 적었고 위 "재시작"의 조건에 맞을 때)의 것으로 되살아난다. 그 터미널이 `pool-release` 로
+    반납하거나, 프로세스가 끝나거나 사용 시간이 다하면 풀린다. 쓰기 전에 거절할지를 확정할 수는 없다. 기한과
+    중단은 쓰는 동안에도 올 수 있고, 적지 않은 배정을 먼저 드러내면 재시작 뒤 같은 요소가 두 번 나간다.
+  - 접수가 계획을 저장한 뒤 요소를 옮기기 전이나, 옮기지 못해 그 실행을 지우기 전에 멈춘 경우: 제출한 쪽은
+    답을 받지 못했고, 실행은 저장된 채 남는다. 다시 뜬 뒤에 그 실행을 접수하지 못한 것으로 가릴 표시는 저장소에도
+    파일에도 없다(저장 앞에 표시를 적으면 저장되지 않은 task 의 요소가 파일에 생긴다). 그 실행은 접수된 것으로
+    남고, task 는 실행할 차례에 binding 대로 요소를 스스로 받는다. `held` 요소는 위 "정의와 배정 표"의 1 대로 되살아난 그
+    터미널의 배정이 있으면 넘겨받고, 없으면 `pool: …` 로 실패한다.
+  - 접수가 계획을 저장한 뒤 요소를 옮기거나 그 실행을 지우기 전에, 맡긴 머신이 멱등 키로 그 실행을 조회한
+    경우(제출의 답을 잃고 다시 묻는 때다): 조회는 저장된 실행을 그대로 답하므로 맡긴 쪽은 접수된 실행으로 적고
+    지켜본다. 그 뒤 요소를 잇지 못해 실행이 지워지면 맡긴 쪽에는 다른 머신에 다시 맡기는 대신 사라진 실행이 결과
+    불명으로 남는다. 요소는 원래 주인(그 터미널의 배정이 끝났으면 풀)에게 돌아가 있다.
+  - 끝난 task 의 정리 본문이 끝난 뒤 적힌 일을 하기 전에 멈춘 경우: 요소가 끝난 task 에 이어진 채 남는다. 러너의
+    주기 점검이 정리하므로, 다시 뜬 뒤 러너가 하나도 돌지 않는 동안에는 그대로 남는다(다른 요청에 나가지
+    않는다).
+  - 목록이 파일보다 앞서 있는 동안(위 "정의와 배정 표"의 3) 멈춘 경우: 다시 뜬 호스트는 파일을 따른다. 풀린
+    것으로 보였던 배정이 파일에 남아 있었으면, 프로세스를 적은 터미널의 배정은 그 프로세스가 살아 있고(생사를
+    판정하지 못할 때 포함) 사용 시간이 남았을 때 그 프로세스의 것으로 되살아나고, 그 프로세스가 끝나거나 `pool-release` 로 반납하거나 사용
+    시간이 다하면 풀린다. task 의 배정은 그 task 의 것으로 되살아난다. 끝난 task 의 것은 주기 점검이 다시
+    돌려주고, 끝나지 않은 task 의 것은 그 task 가 쥔 채 실행할 차례에 이어진 요소로 쓴다. surface 만 적은
+    터미널의 배정은 되살아나지 않는다. 같은 요소가 두 주인에게 나가지 않는다.
+- **없어진 표기**: `metadata.lease`·`metadata.semaphore`·`metadata.holder` 는 제출·생성 때 이유와 함께 `-32602` 로
+  거절한다(`check_pool_requests`). 잘못 적은 `metadata.on_unavailable` 도 같다. 인라인 fallback 의 metadata 도
+  함께 본다. 이 표기를 쓴 채 이미 저장돼 있던 task 는 실행 차례에 같은 이유로 실패한다(`claim`).
+- **다른 머신에 맡긴 task**: 제출 때 요소 입력을 두 머신에 나눈다(`crates/tasty-agent/src/task/workflow/placed.rs`).
+  `take` 필드는 맡은 머신의 풀에서 받고 task 가 끝나면 그 머신의 풀로 돌아간다. 그런 필드를 같은 그래프의
+  다른 task 가 `from_task`·`read: "element"` 로 받는 정의는 `…/bindings/<필드>` 위치로 거절한다. 그 밖의 요소 필드(앞 task 가 넘긴 것, workflow 입력)는 이 머신의 task 가 쥔 채 요소
+  문서만 값으로 넘긴다. 고르는 머신은 후보마다 `agent.budget_list` 와 `agent.pool_list` 로 이름 붙인 한도와 풀을
+  받을 수 있는지 묻는다(`Reach::offers`, `runner_host/network/machine.rs`). 한도나 풀을 정의하지 않았거나, 한도의
+  전체 양이 요구보다 작거나, 풀의 정의나 요소 목록을 읽지 못하는 후보는 뺀다. 모든 후보가 그러면 기다리지 않고
+  task 가 실패한다. 한도가 다 쓰였거나 빈 요소가 없고 생성 스크립트도 없는 후보는 이번에는 건너뛴다. 요소의
+  배정은 고른 머신이 접수할 때 하고(위 "workflow 제출의 접수"), 그때 받지 못하면 `busy` 로 답해 고르는 쪽이 다른
+  머신을 보거나 기다린다. 넘기는 요소 문서에 `same_machine: true` 가 있으면 후보는 이 머신뿐이다. 이 머신이 맞는
+  라벨로 머신 목록에 없으면 task 가 바로 실패한다.
 
 <a id="호스트-재시작-정화--핸들-영속"></a>
 
 ### 호스트 재시작 후 정리 + 핸들 영속
 
-`held_permits`/`held_handles` 는 in-memory only이라 재시작 시 비지만, store 의 holders/handle 은 영속이라 leak 가능. `judge_at_start`(`crates/tasty-task-runtime/src/runner_thread.rs`)로 묶여 있고, **runner thread 없이도** 호출 가능하다 — 부팅 경로(위 "재시작 계약")와 `run_loop` 진입부(수동/plugin start) 양쪽이 이 함수 하나를 공유한다:
+executor 의 `held_handles`·`held_budget` 는 in-memory only이라 재시작 시 비지만, 풀 배정 표 파일과 store 의 handle·예산 예약은 영속이라 leak 가능. `judge_at_start`(`crates/tasty-task-runtime/src/runner_thread.rs`)로 묶여 있고, **runner thread 없이도** 호출 가능하다 — 부팅 경로(위 "재시작 계약")와 `run_loop` 진입부(수동/plugin start) 양쪽이 이 함수 하나를 공유한다:
 
-- `purge_stale_holders` — Running task 중 `metadata.*.holder` 가 자기 task id 이거나 생략된(기본값이 task id 다) semaphore·lease 와 그 task 의 예산 예약을 release 하고 task=Failed("host restart"). 돌려주지 못한 것이 있어도 실패로 끝낸다. 저장된 handle 이 있으면 남겨서 켜져 있는 러너의 tick(`settle::settle_unwatched_handles`)이나 다음 러너 시작이 그 handle 로 다시 돌려준다. handle 이 없으면 다시 돌려줄 근거가 없다(위 "dispatch 게이트"의 한계). 단 저장된 handle(지금 회차의 것)로 다시 감시할 task 는 건드리지 않는다(`runner_host/holdings.rs::handle_resumes`). 본 작업 중이면 `ShellProcess`, 후처리 실행을 시작한(`started`) 회차면 같은 실행 번호의 `PostprocessProcess` 다. 그 점유는 아래 reload 가 정한다. 후처리를 기다리는(`pending`, 재시도 대기 포함) 회차도 뺀다. 실행 중인 프로세스는 없지만 reload 가 예약대로 후처리를 실행하므로 점유를 쥔 채 이어 간다(그때 저장된 handle 은 직전 본 작업의 `ShellProcess` 나 직전 실행의 `PostprocessProcess` 다). 점유가 없는 같은 단계의 task 와 결과가 같다. 다른 머신에 맡긴 회차(`poll_method` 가 `machines.run` 인 `PolledDispatch`)도 뺀다. 그 실행은 이 호스트가 꺼진 동안에도 돌기 때문이다. 전처리 중이던 회차(`preprocess` 를 적은 `AwaitDispatchAnswer`)도 빼고, 아래 reload 가 전처리가 끝난 것을 확인한 뒤 반환한다. 예산 요구량이 있는 회차는 예산용 판정(`budget_judgement`)이 이어 간다고 보면(기한 안의 `AwaitExternal`, `PolledDispatch`, `BarrierPoll` 등) 뺀다. 정리 대상의 점유는 판정할 때 읽은 handle 의 기록으로 찾아 반환하고, handle 을 다시 읽지 않는다.
-- `reload_handles`(key `tasty.agent.handle.<task_id>`, workspace scope) — `ShellProcess` 는 저장한 PID·시작 시각으로 같은 프로세스가 살아 있는지 검사(`process_start::is_same_process`, 시작 시각이 없는 옛 레코드는 PID 생존만 본다. alive 복원 / dead 는 영속 `run_result`로 저장된 결과를 반영, 없으면 `unknown`). 같은 호스트에서 러너만 멈췄다 켜면 이전 감시자가 출력 수집과 결과 저장을 마칠 때까지 기다린다. 같은 workspace·작업·PID의 저장 결과가 있으면 새 러너가 해당 종료 코드와 출력을 회수한다. 결과 레코드의 `pid`·`started_at` 이 handle 의 PID·시작 시각과 다르면 다른 회차의 결과라 쓰지 않는다. handle 에 시작 시각이 없으면 PID 만 본다. 되찾은 결과가 본 작업의 성공이고 후처리가 남았으면 점유와 handle 을 남기고 러너가 후처리를 이어 실행한다. 호스트 자체를 재시작하면 기존 감시자는 사라진다. 프로세스가 살아 있는 동안 task 는 Running 이고 semaphore·lease 를 쥔다. 러너 시작 때 executor 가 그 점유(handle 의 `holdings` 에 적힌 것 포함)와 handle 을 넘겨받아(`adopt_run`) 끝날 때 반환한다. 끝날 때 회수할 결과가 없으면 `unknown`(`reason`: `run result lost: pid N ended after a host restart …`)이 된다. 저장된 결과가 없는 죽은 pid 도 `unknown`(`… ended before the runner resumed watching it …`)이다. 호스트가 내려간 동안 끝난 경우와, 부팅 정리 뒤 러너를 켜기 전에 끝난 경우(부팅 정리는 살아 있는 handle 을 복원만 하고 감시하지 않는다)가 여기에 든다. 이렇게 task 를 끝내면(저장 결과 또는 `unknown`) 그 task 가 자기 id 로 쥔 점유를 반환한다(`release_own_holdings`). handle 에 적힌 다른 holder 의 점유와 풀에서 얻은 lease 도 함께 반환한다(위 "dispatch 게이트"의 "얻은 점유의 기록"). 그 사이 TTL 이 지나 다른 holder 가 얻은 자원은 holder 가 달라 건드리지 않는다. 러너를 켜지 않으면 감시할 주체가 없어 끝난 뒤에도 다음 러너 시작까지 점유가 남는다. handle 이 남았는데 task 가 이미 Running 이 아니면(러너가 꺼진 동안 `cancel` 했는데 그때 정리를 마치지 못한 경우 등) 위 "dispatch 게이트" 의 러너 없는 취소와 같은 정리(`settle_ended_task`)를 한다. 남은 프로세스 묶음을 끝내고 종료를 확인한 뒤 handle 을 지우고 그 task 가 자기 id 로 쥔 semaphore·lease 를 반환한다. 부팅 정리와 러너 시작(러너를 멈췄다 다시 켤 때) 모두 이 경로를 지난다. `PolledDispatch`/`BarrierPoll` 은 insert-only 복원(다음 tick poll). `AwaitDispatchAnswer` 는 응답 통로가 재시작을 넘지 못하므로 바로 `unknown`(`dispatch outcome unknown: …`)으로 확정한다. 전처리 중이던 회차면 남은 전처리 묶음을 먼저 끝낸다. 2초 안에 끝난 것을 확인하지 못하면 handle 과 점유를 남기고 러너가 넘겨받아, tick 마다 다시 확인하며 점유의 TTL 을 갱신하고 끝난 것을 확인하면 `unknown` 으로 확정해 반환한다. 부팅 정리처럼 넘겨받을 러너가 없으면 다음 러너 시작이 다시 확인한다. PolledDispatch 첫 poll 이 injector 미준비면 `INJECTOR_GRACE_MS=30s` 안에서 Active 유지. `AwaitExternal { deadline_ms, .. }` 은 `deadline_ms` 가 이미 지났으면 즉시 `Failed`(구 포맷도 `deadline_ms` 기본값 0 이라 이 분기), 아직이면 insert-only 복원하고 저장된 기한을 공유 대기에 다시 건다. poll 은 관여하지 않고, 켜져 있는 러너의 tick 이 기한을 검사해 지나면 시간 초과로 끝낸다(위 "재시작 계약" 참조). 그때 task 를 읽지 못했거나 다시 내면 기록될 수 있는 저장 오류로 실패를 기록하지 못하면 대기를 되돌려 다음 검사에서 다시 한다(조건은 위 "재시작 계약").
+- `purge_stale_holders` — Running task 중 풀 요소를 입력으로 받는 것(`wants_elements`)의 요소와 예산 예약을 release 하고 task=Failed("host restart"). 돌려주지 못한 것이 있어도 실패로 끝낸다. 저장된 handle 이 있으면 남겨서 켜져 있는 러너의 tick(`settle::settle_unwatched_handles`)이나 다음 러너 시작이 그 handle 로 다시 돌려준다. handle 이 없으면 다시 돌려줄 근거가 없다(위 "dispatch 게이트"의 한계). 단 저장된 handle(지금 회차의 것)로 다시 감시할 task 는 건드리지 않는다(`runner_host/holdings.rs::handle_resumes`). 본 작업 중이면 `ShellProcess`, 후처리 실행을 시작한(`started`) 회차면 같은 실행 번호의 `PostprocessProcess` 다. 그 점유는 아래 reload 가 정한다. 후처리를 기다리는(`pending`, 재시도 대기 포함) 회차도 뺀다. 실행 중인 프로세스는 없지만 reload 가 예약대로 후처리를 실행하므로 점유를 쥔 채 이어 간다(그때 저장된 handle 은 직전 본 작업의 `ShellProcess` 나 직전 실행의 `PostprocessProcess` 다). 점유가 없는 같은 단계의 task 와 결과가 같다. 다른 머신에 맡긴 회차(`poll_method` 가 `machines.run` 인 `PolledDispatch`)도 뺀다. 그 실행은 이 호스트가 꺼진 동안에도 돌기 때문이다. 전처리 중이던 회차(`preprocess` 를 적은 `AwaitDispatchAnswer`)도 빼고, 아래 reload 가 전처리가 끝난 것을 확인한 뒤 반환한다. 예산 요구량이 있는 회차는 예산용 판정(`budget_judgement`)이 이어 간다고 보면(기한 안의 `AwaitExternal`, `PolledDispatch`, `BarrierPoll` 등) 뺀다. 정리 대상의 요소와 예약은 task id 로 찾아 반환한다(`release_own_holdings`).
+- `reload_handles`(key `tasty.agent.handle.<task_id>`, workspace scope) — `ShellProcess` 는 저장한 PID·시작 시각으로 같은 프로세스가 살아 있는지 검사(`process_start::is_same_process`, 시작 시각이 없는 옛 레코드는 PID 생존만 본다. alive 복원 / dead 는 영속 `run_result`로 저장된 결과를 반영, 없으면 `unknown`). 같은 호스트에서 러너만 멈췄다 켜면 이전 감시자가 출력 수집과 결과 저장을 마칠 때까지 기다린다. 같은 workspace·작업·PID의 저장 결과가 있으면 새 러너가 해당 종료 코드와 출력을 회수한다. 결과 레코드의 `pid`·`started_at` 이 handle 의 PID·시작 시각과 다르면 다른 회차의 결과라 쓰지 않는다. handle 에 시작 시각이 없으면 PID 만 본다. 되찾은 결과가 본 작업의 성공이고 후처리가 남았으면 점유와 handle 을 남기고 러너가 후처리를 이어 실행한다. 호스트 자체를 재시작하면 기존 감시자는 사라진다. 프로세스가 살아 있는 동안 task 는 Running 이고 풀 요소와 예산 예약을 쥔다. 러너 시작 때 executor 가 handle 과 예산 예약을 넘겨받아(`adopt_run`·`adopt_budget`) 끝날 때 반환한다. 풀 요소의 배정은 풀 관리자가 task id 로 이어 가므로 넘겨받을 것이 없다. 끝날 때 회수할 결과가 없으면 `unknown`(`reason`: `run result lost: pid N ended after a host restart …`)이 된다. 저장된 결과가 없는 죽은 pid 도 `unknown`(`… ended before the runner resumed watching it …`)이다. 호스트가 내려간 동안 끝난 경우와, 부팅 정리 뒤 러너를 켜기 전에 끝난 경우(부팅 정리는 살아 있는 handle 을 복원만 하고 감시하지 않는다)가 여기에 든다. 이렇게 task 를 끝내면(저장 결과 또는 `unknown`) 그 task 가 쥔 점유를 반환한다(`release_own_holdings`). 성공한 task 가 넘기기로 한 요소는 받는 task 로 옮긴다. 러너를 켜지 않으면 감시할 주체가 없어 끝난 뒤에도 다음 러너 시작까지 점유가 남는다. handle 이 남았는데 task 가 이미 Running 이 아니면(러너가 꺼진 동안 `cancel` 했는데 그때 정리를 마치지 못한 경우 등) 위 "dispatch 게이트" 의 러너 없는 취소와 같은 정리(`settle_ended_task`)를 한다. 남은 프로세스 묶음을 끝내고 종료를 확인한 뒤 handle 을 지우고 그 task 가 쥔 풀 요소와 예산 예약을 반환한다. 부팅 정리와 러너 시작(러너를 멈췄다 다시 켤 때) 모두 이 경로를 지난다. `PolledDispatch`/`BarrierPoll` 은 insert-only 복원(다음 tick poll). `AwaitDispatchAnswer` 는 응답 통로가 재시작을 넘지 못하므로 바로 `unknown`(`dispatch outcome unknown: …`)으로 확정한다. 전처리 중이던 회차면 남은 전처리 묶음을 먼저 끝낸다. 2초 안에 끝난 것을 확인하지 못하면 handle 과 점유를 남기고 러너가 넘겨받아, tick 마다 다시 확인하고 끝난 것을 확인하면 `unknown` 으로 확정해 반환한다. 부팅 정리처럼 넘겨받을 러너가 없으면 다음 러너 시작이 다시 확인한다. PolledDispatch 첫 poll 이 injector 미준비면 `INJECTOR_GRACE_MS=30s` 안에서 Active 유지. `AwaitExternal { deadline_ms, .. }` 은 `deadline_ms` 가 이미 지났으면 즉시 `Failed`(구 포맷도 `deadline_ms` 기본값 0 이라 이 분기), 아직이면 insert-only 복원하고 저장된 기한을 공유 대기에 다시 건다. poll 은 관여하지 않고, 켜져 있는 러너의 tick 이 기한을 검사해 지나면 시간 초과로 끝낸다(위 "재시작 계약" 참조). 그때 task 를 읽지 못했거나 다시 내면 기록될 수 있는 저장 오류로 실패를 기록하지 못하면 대기를 되돌려 다음 검사에서 다시 한다(조건은 위 "재시작 계약").
 - **읽지 못한 것은 없는 것으로 보지 않는다**(`runner_thread/unread.rs`). 저장된 handle·보고·실행 결과·task 나 그 목록을 읽지 못했거나 결과를 기록하지 못한 회차는 끝났다고 판정하지 않고 handle 과 점유를 남긴다. 켜져 있는 러너는 tick 마다 그 회차만 다시 판정해(`retry_unread`) 이어받거나 끝낸다. 목록을 읽지 못했으면 러너가 지켜보지 않는 회차를 모두 다시 본다. 부팅 정리는 다시 볼 tick 이 없어 다음 러너 시작에 맡긴다. 이어받은 뒤의 조회도 저장된 보고나 결과를 읽지 못하면 다음 tick 에 다시 읽는다. 복원한 `AwaitExternal` 의 기한이 지났을 때 task 를 읽지 못했거나 다시 내면 기록될 수 있는 저장 오류로 시간 초과를 기록하지 못하면 다음 검사로 미룬다. 읽기 오류가 이어지면 회차마다 처음 한 번만 경고하고 그 뒤는 debug 로 남긴다.
 
 `ReduceImmediate`/`CustomImmediate`/`ImmediateFail` 은 영속 안 함(다음 tick 즉시 흡수 + reload 시 재dispatch side-effect 위험).
@@ -754,17 +897,21 @@ tasty agent lease-list --workspace 1  # 3개 원본 + slot-3-overflow-1/-2 총 5
 
 **단위.** CPU 는 정수·소수 코어(`"2"`, `"0.5"`) 또는 `<정수>m`, 메모리는 `Ki`·`Mi`·`Gi`·`Ti`(1024 기반)를 붙인 정수나 접미사 없는 바이트 정수다. 요구량은 올림한다. 0 보다 크고 1m 보다 작은 CPU 는 거절한다.
 
-**runner 게이트.** `task.metadata.resources = { cpu?, memory? }` 가 요구량이고, 선언이 없거나 두 축이 모두 0 이면 장부를 거치지 않고 지금처럼 진행한다. 게이트 순서는 lease → semaphore → 예산이다. 예산이 모자라면 이미 얻은 lease·permit 을 돌려주고 Deferred 로 남는다(다음 tick 에 다시 판정). 잘못된 선언(다른 필드, 형식 오류)은 그 회차를 `resources: …` 로 실패시키고 lease·permit 을 돌려준다. 예산 값과 가용 메모리는 장부를 쓰는 writer 본문 안에서 읽고, 저장 실패로 본문이 다시 돌면 그때 다시 읽는다(IPC 등록·조회도 같다). 승인된 예약은 회차가 끝날 때 lease·semaphore 와 함께 반환한다(`release_resources`). 반환을 저장하지 못하면 러너가 기록을 남겨 다음 tick 에 다시 반환한다. runner task 의 대기 항목은 그 task 자신의 dispatch 시도에서만 승인된다. 다른 판정에서는 순서와 보호 몫 계산에 쓰이고, 직전 시도에서 앞 게이트를 통과한 항목(연속 실패 수 0)이 남은 몫에 들면 자기 몫을 남겨 두어 뒤 요청(외부 예약 포함)이 그 몫을 먼저 가져가지 못한다. 보호 대상의 몫은 보호 몫으로 한 번만 뺀다. 러너는 5초마다(`PRUNE_INTERVAL_MS`) 그 workspace 의 대기 항목 중 task 가 더 이상 Ready 가 아닌 것(취소·삭제 등)을 지우고, 승인 항목 중 task 가 끝났거나 지워졌고 종료가 확인된 것(러너가 예산 표지·handle 을 쥐거나 종료를 기다리지 않고 저장 handle 도 없다)을 반환한다. 멈춘 러너의 대기 항목은 순서·보호에서 빠진다.
+**runner 게이트.** `task.metadata.resources = { cpu?, memory?, limits? }` 가 요구량이고, 선언이 없거나 두 축이 모두 0 이고 이름 붙인 한도도 없으면 장부를 거치지 않고 지금처럼 진행한다. 예산과 이름 붙인 한도는 풀 요소와 한꺼번에 차지한다(위 "dispatch 게이트"). 예산이나 이름 붙인 한도가 모자라면 task 의 대기 정책(아래)대로 기다리거나 실패하고, 기다리는 동안 풀에서 요소를 받지 않는다. 승인받은 뒤 풀 요소를 받지 못하면 예약을 대기 항목으로 되돌린다. 잘못된 선언(다른 필드, 형식 오류)은 그 회차를 `resources: …` 로 실패시키고 풀 요소를 돌려준다. 예산 값과 가용 메모리는 장부를 쓰는 writer 본문 안에서 읽고, 저장 실패로 본문이 다시 돌면 그때 다시 읽는다(IPC 등록·조회도 같다). 승인된 예약은 회차가 끝날 때 풀 요소의 정리와 함께 반환한다(`release_resources`). 반환을 저장하지 못하면 러너가 기록을 남겨 다음 tick 에 다시 반환한다. runner task 의 대기 항목은 그 task 자신의 dispatch 시도에서만 승인된다. 다른 판정에서는 순서와 보호 몫 계산에 쓰이고, 직전 시도에서 풀 요소에 막히지 않은 항목(연속 실패 수 0)이 남은 몫에 들면 자기 몫을 남겨 두어 뒤 요청(외부 예약 포함)이 그 몫을 먼저 가져가지 못한다. 보호 대상의 몫은 보호 몫으로 한 번만 뺀다. 러너는 5초마다(`PRUNE_INTERVAL_MS`) 그 workspace 의 대기 항목 중 task 가 더 이상 Ready 가 아닌 것(취소·삭제 등)을 지우고, 승인 항목 중 task 가 끝났거나 지워졌고 종료가 확인된 것(러너가 예산 표지·handle 을 쥐거나 종료를 기다리지 않고 저장 handle 도 없다)을 반환한다. 멈춘 러너의 대기 항목은 순서·보호에서 빠진다.
 
-**판정.** 한 번의 판정은 (1) 보호 대상의 자격 재확인 (2) 보호 대상 승인 시도 (3) 나머지를 처음 줄 선 시각 순으로 훑어 남은 몫에 드는 요청을 승인하는 순서다. 앞 요청이 안 들어가도 뒤의 작은 요청은 들어가면 승인한다. 16분(`PROTECT_AFTER_MS`)보다 오래 기다린 요청 중 가장 오래된 하나가 보호 대상이 되고, 그 몫을 남겨 두려고 다른 요청이 `protected_for` 로 기다린다. runner 항목이 앞 게이트(lease·semaphore)에서 연달아 2번 막히면 보호를 잃는다. 판정 전에는 늘 주인이 사라졌거나 기한·heartbeat 가 지난 외부 항목을 지운다. 보호 몫은 "예산 − 바로 뜬 사용량" 안에서만 잡는다. 그 안에 들 수 없으면 보호를 멈추고(`blocked_by_direct`) 일반 순서로 승인한다. 예산 전체보다 큰 요청은 `no_candidate` 다.
+**이름 붙인 한도.** 머신마다 이름으로 정하는 계수기다. 설정 `[agent.budget_limits]` 의 `<이름> = <전체 양>` 이고, 이름은 소문자 `a-z`·숫자·`_`·`-` 1~64자, 양은 1 이상의 정수다. `tasty agent budget-set --limit <이름>=<양>` 이 정하고 `--clear-limit <이름>` 이 지운다(IPC `agent.budget_set {limits: {"<이름>": <양>|null}}`). 예산과 같은 설정 변경 경계로 저장하며 `cpu`·`memory`·`clear`·`session` 과 한 요청에 함께 줄 수 없다. 설정을 읽을 때 이름이 틀렸거나 양이 0 인 항목은 버린다. task 는 `metadata.resources.limits = {"<이름>": <쓰는 양>}` 에 쓰는 양(1 이상의 정수)을 적는다. 승인된 runner 예약이 쓰는 양의 합이 전체 양을 넘지 않을 때만 승인한다(`LimitRoom`, `budget/judge.rs`). 전체 양이 10 인 한도를 3·6·2 씩 쓰는 task 는 앞의 둘이 승인되고 셋째는 남은 1 에 들지 않아 기다린다. CPU·메모리 예산을 설정하지 않아도 한도는 판정한다. 이 머신이 정의하지 않은 이름과 전체 양보다 큰 요구는 기다려도 받을 수 없으므로 그 회차를 `resources: …` 로 바로 실패시킨다(`limits_never_fit`). 외부 예약(`budget_reserve`)은 이름 붙인 한도를 쓰지 않는다.
+
+**대기 정책.** `metadata.on_unavailable` 이 풀 요소와 예산·이름 붙인 한도를 바로 받지 못할 때의 동작을 정한다(`UnavailablePolicy`, `crates/tasty-agent/src/pool.rs`). `"wait"`(기본)는 상한 없이 기다린다. `"fail"` 은 바로 실패한다. `{"wait_ms": N}` 은 처음 받지 못한 때부터 N 밀리초가 지나면 실패한다. 두 게이트에서 기다린 시간은 합쳐서 재고, 러너의 메모리에 있어 러너를 다시 시작하면 처음부터 잰다. 실패 사유는 받지 못한 것(`a free element of pool '<풀>'`, `the machine budget`)에 `is not available …` 을 붙인 글이다. 정의가 잘못된 요청(정의하지 않은 풀, 풀 스크립트 실패, 정의하지 않은 한도, 한도의 전체 양보다 큰 요구)은 정책과 상관없이 바로 실패한다. 예산 판정을 저장하지 못했을 때는 정책과 상관없이 다음 tick 에 다시 판정한다. 값을 잘못 적으면 제출·생성 때 `-32602` 로 거절한다.
+
+**판정.** 한 번의 판정은 (1) 보호 대상의 자격 재확인 (2) 보호 대상 승인 시도 (3) 나머지를 처음 줄 선 시각 순으로 훑어 남은 몫에 드는 요청을 승인하는 순서다. 앞 요청이 안 들어가도 뒤의 작은 요청은 들어가면 승인한다. 16분(`PROTECT_AFTER_MS`)보다 오래 기다린 요청 중 가장 오래된 하나가 보호 대상이 되고, 그 몫을 남겨 두려고 다른 요청이 `protected_for` 로 기다린다. runner 항목이 앞 게이트(자원 풀)에서 연달아 2번 막히면 보호를 잃는다. 판정 전에는 늘 주인이 사라졌거나 기한·heartbeat 가 지난 외부 항목을 지운다. 보호 몫은 "예산 − 바로 뜬 사용량" 안에서만 잡는다. 그 안에 들 수 없으면 보호를 멈추고(`blocked_by_direct`) 일반 순서로 승인한다. 예산 전체보다 큰 요청은 `no_candidate` 다.
 
 **메모리 압박 보류.** 예산이 설정된 장비에서만, 대기열 요청의 새 승인에만 건다. 판정마다 가용 메모리(Linux `/proc/meminfo` 의 `MemAvailable`, 다른 OS 는 `sysinfo`)를 읽어, 진입선 E = max(4 GiB, 전체의 10%) 아래면 새 승인을 `memory_pressure` 로 보류하고 해제선 R = min(1.5 × E, E + (전체 − E) / 2) 이상으로 회복하면 푼다. Linux 에서 `MemAvailable` 이 0(1 MiB 미만)이면 잰 값 0 으로 보아 보류한다. 필드가 없거나 읽지 못했을 때, 그리고 `sysinfo` 가 가용 0 을 줄 때(가용 값을 주지 않는 OS)는 잴 수 없음이다. 잴 수 없으면 `pressure_unmeasured`, 전체가 E 이하인 장비는 `pressure_disabled_small_memory` 로 보류하지 않는다. 요구량 0 task 와 직접 띄운 것에는 걸리지 않는다.
 
 **외부 예약.** `budget-reserve --cpu 4 --memory 16Gi --holder ci` 는 곧바로 예약(`id`·`state`·`reasons`)을 돌려주고, `--wait` 면 5초마다 `agent.budget_get {id, heartbeat: true}` 로 묻다가 승인되면 승인된 예약을 둘째 줄로 출력한다. heartbeat 조회는 먼저 기한·heartbeat 가 지난 항목을 지운 뒤 heartbeat 를 적으므로, 30초 넘게 끊겼던 id 는 `not_found` 다. heartbeat 없는 `budget_get` 은 장부를 읽고 판정만 하며 쓰지 않는다. heartbeat 응답을 받지 못하면(연결 끊김, 이 명령의 연결에 거는 10초 읽기 기한 초과) CLI 가 다시 연결해 받은 id 로 계속 묻는다. 기다리는 사이 예산이 줄어 `no_candidate` 가 되면 CLI 가 자기 예약을 반환하고 등록 때와 같은 `{"state":"no_candidate"}` 와 종료 코드 1로 끝난다. 대기 중 CLI 가 끝나 heartbeat 가 30초 끊기면 대기 항목을 지운다. 예약은 주인 프로세스(`--owner-pid`, 기본은 명령을 실행한 프로세스의 부모)의 PID 와 시작 시각을 등록 때 읽어 두고, 그 프로세스가 없거나 PID 가 다른 프로세스에 다시 쓰이면 반환한다. 시작 시각을 읽지 못하면(권한·읽기 실패) 판정할 수 없어 남긴다. `--ttl-ms` 를 주면 그 시간 뒤에 반환한다. 원시 IPC 는 `owner_pid`·`ttl_ms` 가 둘 다 없거나, `ttl_ms` 가 0 이거나, 읽는 필드(`cpu`·`memory`·`holder`·`owner_pid`·`owner_start`·`ttl_ms`·`wait`·`request_key`) 밖의 키(`limit` 등)가 있으면 거절한다. CLI 는 실행마다 `request_key` 를 한 번 만들어 멱등 키로도 싣고, 전송이 실패했거나 읽기 기한이 지나 결과를 모르면 다시 연결해 같은 키로 다시 보낸다. 같은 키로 다시 온 등록은 기존 항목을 돌려준다. `budget-release --id` 는 예약 id 로만 반환하고, 이미 반환된 id 는 `released: false` 다.
 
-**재시작.** 장부는 instance memory(scope Global)의 `tasty.budget.entry.<id>`·`tasty.budget.state` 에 있다. 러너 시작(`judge_at_start`)이 handle 복원 뒤 그 workspace 의 승인된 runner 예약을 맞춘다. 부팅 정리는 장부 전체를 맞춘다. 복원하지 않은 workspace 의 승인 예약도 같은 규칙으로 판정하고, 모든 runner 대기 항목을 멈춤으로 표시해 순서·보호에서 뺀다(그 workspace 의 러너가 시작하면 지운다). task 가 Running 이고 지금 회차의 저장 handle 이 복원 대상(`ShellProcess`·후처리 규칙은 `handle_resumes` 와 같고, 기한 안의 `AwaitExternal`·`PolledDispatch`·`BarrierPoll`)이면 유지하고, 러너가 예약과 함께 그 회차의 semaphore·lease·handle 을 넘겨받아 TTL 을 갱신하고 끝날 때 반환한다(`adopt_run`·`adopt_budget`). handle 이 없거나 다른 회차의 것이거나 기한이 지난 `AwaitExternal` 이면 반환한다. 종결한 task 라도 handle 이 남았으면 그 프로세스가 끝난 것을 아직 확인하지 못했으므로 남긴다. handle 은 한 번만 읽어 판정하고 반환에도 그 handle 을 쓴다. task·handle 을 읽지 못하면 남겨 두고 다음 복원이나 정리가 다시 판정한다. lease·semaphore 재시작 정리도 같다(위 "읽지 못한 것은 없는 것으로 보지 않는다"). handle 복원도 task 를 읽지 못하면 handle 을 지우지 않는다. 기한이 지나 실패로 확정한 회차는 자기 semaphore·lease·예약도 반환한다. 요구량을 선언한 Running 회차는 lease·semaphore 재시작 정리도 이 판정을 따른다. 유지하거나 판정할 수 없으면 점유를 풀지 않고 실패로 바꾸지 않으며, 러너가 5초마다 지켜보지 않는 그런 회차를 다시 판정해 반환으로 바뀌면 점유와 예약을 돌려주고 host restart 실패로 바꾼다. 러너 없는 취소 뒤 정리(`release_own_holdings`)도 예약을 반환한다. 예약 반환을 저장하지 못하면 handle 을 남기고 오류를 기록하며, 러너 tick 의 끝난 task 예약 반환이 다시 반환한다. 장부에 부팅 id(Linux `/proc/sys/kernel/random/boot_id`, 다른 OS 는 부팅 시각)를 적어 두고, 앱 시작 때 다르면 외부 예약을 모두 반환한다.
+**재시작.** 장부는 instance memory(scope Global)의 `tasty.budget.entry.<id>`·`tasty.budget.state` 에 있다. 러너 시작(`judge_at_start`)이 handle 복원 뒤 그 workspace 의 승인된 runner 예약을 맞춘다. 부팅 정리는 장부 전체를 맞춘다. 복원하지 않은 workspace 의 승인 예약도 같은 규칙으로 판정하고, 모든 runner 대기 항목을 멈춤으로 표시해 순서·보호에서 뺀다(그 workspace 의 러너가 시작하면 지운다). task 가 Running 이고 지금 회차의 저장 handle 이 복원 대상(`ShellProcess`·후처리 규칙은 `handle_resumes` 와 같고, 기한 안의 `AwaitExternal`·`PolledDispatch`·`BarrierPoll`)이면 유지하고, 러너가 예약과 그 회차의 handle 을 넘겨받아 끝날 때 반환한다(`adopt_run`·`adopt_budget`). handle 이 없거나 다른 회차의 것이거나 기한이 지난 `AwaitExternal` 이면 반환한다. 종결한 task 라도 handle 이 남았으면 그 프로세스가 끝난 것을 아직 확인하지 못했으므로 남긴다. handle 은 한 번만 읽어 판정하고 반환에도 그 handle 을 쓴다. task·handle 을 읽지 못하면 남겨 두고 다음 복원이나 정리가 다시 판정한다. 풀 요소의 재시작 정리도 같다(위 "읽지 못한 것은 없는 것으로 보지 않는다"). handle 복원도 task 를 읽지 못하면 handle 을 지우지 않는다. 기한이 지나 실패로 확정한 회차는 자기 풀 요소와 예약도 반환한다. 요구량을 선언한 Running 회차는 풀 요소의 재시작 정리도 이 판정을 따른다. 유지하거나 판정할 수 없으면 점유를 풀지 않고 실패로 바꾸지 않으며, 러너가 5초마다 지켜보지 않는 그런 회차를 다시 판정해 반환으로 바뀌면 점유와 예약을 돌려주고 host restart 실패로 바꾼다. 러너 없는 취소 뒤 정리(`release_own_holdings`)도 예약을 반환한다. 예약 반환을 저장하지 못하면 handle 을 남기고 오류를 기록하며, 러너 tick 의 끝난 task 예약 반환이 다시 반환한다. 장부에 부팅 id(Linux `/proc/sys/kernel/random/boot_id`, 다른 OS 는 부팅 시각)를 적어 두고, 앱 시작 때 다르면 외부 예약을 모두 반환한다.
 
-**조회.** `budget-list` 는 예산(`budget`), 승인된 대기열 요청 합(`used`), 바로 뜬 사용량 합(`direct`), 압박 상태(`pressure`: `normal`·`hold`·`pressure_unmeasured`·`pressure_disabled_small_memory`, 예산이 없으면 없음)와 항목 목록을 낸다. 항목은 `id`·`state`(`waiting`·`granted`)·`kind`(`runner`·`external`·`direct`)·`cpu`·`memory`·`first_waiting_at` 과 대기 사유 `reasons`(`insufficient_cpu`·`insufficient_memory`·`protected_for`(`request`)·`no_candidate`·`memory_pressure`·`blocked_by_direct`), 보호 대상이면 `protected: true` 를 싣는다.
+**조회.** `budget-list` 는 예산(`budget`), 승인된 대기열 요청 합(`used`), 바로 뜬 사용량 합(`direct`), 압박 상태(`pressure`: `normal`·`hold`·`pressure_unmeasured`·`pressure_disabled_small_memory`, 예산이 없으면 없음), 이름 붙인 한도마다 전체 양과 승인된 항목이 쓰는 양(`limits: {"<이름>": {total, used}}`, 정의한 한도가 없으면 없음)과 항목 목록을 낸다. 항목은 `id`·`state`(`waiting`·`granted`)·`kind`(`runner`·`external`·`direct`)·`cpu`·`memory`·`first_waiting_at` 과 대기 사유 `reasons`(`insufficient_cpu`·`insufficient_memory`·`protected_for`(`request`)·`no_candidate`·`memory_pressure`·`blocked_by_direct`·`insufficient_limit`(`name`)·`undefined_limit`(`name`)), 보호 대상이면 `protected: true` 를 싣는다.
 
 **세션의 잰 평균.** 설정 창 Resource budget 페이지는 종류별 사용량 값 옆에 그 종류 세션의 잰 평균을 보인다. 참고 값이고 장부와 설정에 쓰지 않는다. 창을 열 때 `BudgetRuntime::live_sessions`(이 실행에서 열린 것을 본 세션의 surface 와 종류)에서 PTY 가 있는 세션의 프로세스 pid 를 모으고, `tasty_task_runtime::budget::session_averages` 가 `sysinfo` 로 프로세스 표를 한 번 읽어 세션 프로세스 트리마다 메모리(상주 크기 합)와 CPU(쓴 CPU 시간 합 ÷ 세션 프로세스가 떠 있던 시간)를 재고 종류별로 평균한다. 읽지 못한 세션은 평균에서 빠지고, 뜬 지 1초가 안 된 세션은 CPU 를 재지 않는다. 이미 끝난 자손이 쓴 CPU 시간과 닫힌 세션의 값은 들어가지 않는다. 재시작 전에 열린 세션은 장부 항목이 남아 있어도 다시 열리기 전까지 재지 않는다(`crates/tasty-task-runtime/src/budget/usage.rs`).
 
@@ -802,11 +949,14 @@ tasty agent task-list --workspace 1 --state waiting,ready,running     # 콤마 �
 **단, "빈 값" 의 의미는 두 커맨드가 다르다.** `task_list` 는 빈 값(`[]` / `""` / 콤마만)을 "필터 없음"(= 전체)으로 접지만, `task_purge` 는 **키가 있는데 이름이 하나도 없으면 "매칭 없음"** 으로 본다 — 즉 `{"states": [], "older_than_ms": ...}` 는 아무것도 지우지 않는다. 상태 목록을 동적으로 조립하는 호출자가 상태를 하나도 안 골랐을 때, 파괴적 명령에서 그걸 "상태 무관 전체 삭제" 로 승격시키지 않기 위해서다. `states` 키가 **아예 없거나 `null`** 이면 그건 그대로 "상태 필터 없음" 이므로 `older_than_ms` 만으로 전체가 후보가 된다(둘 다 미지정이면 `TaskService::task_purge` 가 거부).
 
 ```sh
-tasty agent task-create --workspace 1 --name build --command '{"kind":"run","command":["cargo","build"]}' \
-  --concurrency-limit cap2   # metadata.semaphore.name=cap2 를 자동 조립(위 "동시성 제한" 참조)
+tasty agent pool-acquire --pool worktrees --wait --timeout 60        # 요소 하나를 받아 이 터미널에 묶는다
+tasty agent workflow-run --workspace 1 build --input-element tree=worktrees/wt-1   # 받아 둔 요소를 workflow 입력으로 넘긴다
+tasty agent workflow-run --workspace 1 build --input-pool tree=worktrees           # 실행할 차례에 풀에서 새로 받게 한다
+tasty agent pool-release --pool worktrees --element wt-1             # 넘기지 않은 요소를 먼저 돌려준다
+tasty agent budget-set --limit build_run=2                           # 이름 붙인 한도를 정한다
 ```
 
-`--concurrency-limit` 는 `--metadata` 에 `metadata.semaphore = { name: <값> }` 하나를 채워 넣는 단축일 뿐이다 — `--metadata` 를 이미 쓰고 있으면 그 JSON 객체에 `semaphore` 키를 병합하고(다른 키는 보존), `--metadata` 가 이미 `semaphore` 를 담고 있으면(어느 쪽을 취할지 모호) 에러로 거부한다. `holder` 지정 등 더 세밀한 제어가 필요하면 이 플래그 대신 `--metadata '{"semaphore":{"name":"...","holder":"..."}}'` 를 직접 쓴다.
+`--input-pool` 과 `--input-element` 는 `pool_element` 타입으로 선언한 workflow 입력에만 쓰고 여러 번 줄 수 있다(위 "자원 풀" 참조).
 
 ```sh
 tasty agent workflow-list                                   # 살아있는 전 workspace 의 workflow
@@ -936,7 +1086,7 @@ v2 task 의 fallback 이 이미 실행됐으면(Ready·Running·Succeeded) 그 t
 - 보고의 회차가 지금 회차와 다르면 적용하지 않는다(`stale_attempt`). 회차 id 를 생략하면 지금 회차로 본다.
 - 이미 끝난 회차에 같은 내용(결과·종결 종류)의 보고가 다시 오면 같은 레코드를 `duplicate: true` 로 돌려주고 하류 반영만 다시 시도한다. 다른 내용이면 거절한다(`different_report`). 회차를 끝낸 보고의 지문(결과와 종결 종류의 FNV-1a 64 해시)은 `attempt.completion.digest` 에 남는다. 보고 없이 끝난 task(취소·건너뜀)에 온 보고는 `already_terminal` 로 거절한다.
 - 거절은 IPC 에서 `-32018` 이고 `error.data` 에 `reason`·`attempt_id`(보고한 회차)·`current_attempt_id` 를 싣는다.
-- 러너는 기록하지 못한 보고를 보관하고 다음 tick 에 같은 보고를 다시 낸다. 그동안 그 task 를 다시 poll 하지 않고 handle 과 permit(세마포어·lease)을 유지한다. 거절된 보고는 다시 내지 않는다.
+- 러너는 기록하지 못한 보고를 보관하고 다음 tick 에 같은 보고를 다시 낸다. 그동안 그 task 를 다시 poll 하지 않고 handle 과 점유(풀 요소·예산 예약)를 유지한다. 거절된 보고는 다시 내지 않는다.
 - 결과 불명 응답은 성공으로 바꾸지 않는다. v1·v2 완료, IPC 전이, 일회성 훅 완료는 뒤따르는 강한 읽기로 영속 종결 의무를 확인한 다음 timeout 0 대기자와 사건 피드에 전달한다. 재시작 복구는 남은 의무와 복구 중 새로 생긴 의무를 같은 방식으로 처리한다. 이미 종결된 하류도 자체 의무가 있어 재보고가 반환한 전이 목록에 의존하지 않는다. 러너의 v2 동일 보고 재전송과 `after_unanswered` 판정은 유지하며, 알림 전달은 고유 ID로 중복을 막는다. 명령·외부 부수효과를 이 확인 때문에 다시 실행하지 않는다.
 - 종결 의무는 [저장 계약](../design/systems/storage-contract.md#task-종결-알림의-영속-의무)의 additive schema를 따른다. 전달 뒤 정확한 의무 ID를 확인 처리한다. 같은 허브는 같은 ID를 한 번만 발행하며 별도 회차는 v1도 새 ID를 쓴다. 전달과 확인 사이에 프로세스가 종료되면 재시작 후 같은 `terminal_id`가 재발행될 수 있다. 외부 소비자는 이 ID로 재전달을 구분한다. 피드는 휘발성 bounded 큐이며 외부 수신 확인은 보장하지 않는다.
 - 확인 읽기가 실패하거나 알 수 없는 schema를 만나면 알리지 않고 원본을 보존한다. 다음 task 변경의 확인 읽기 또는 부팅·러너 시작 때 다시 읽는다. 주기적으로 무조건 발행하지 않는다. 과거 회차의 의무는 과거 사건으로 전달하되 현재 task가 실행 중이면 그 대기자를 깨우지 않는다.
@@ -947,10 +1097,10 @@ v2 task 의 fallback 이 이미 실행됐으면(Ready·Running·Succeeded) 그 t
 | 성공(`Collected`) | 본 작업 사본만 비운 성공. 정의 760 KiB·본 작업 custom 응답 240 KiB·출력 `"ok"` 는 1,107,029 B 로 넘쳤다가 795,606 B 의 Succeeded 로 기록됐다(시험 `a_collected_report_drops_the_main_result_copy_and_still_succeeds`) | `result_too_large` 실패. 정의 300 KiB·stdout 250 KiB(pointer 사용)는 1,113,107 B → 1,092,601 B → 308,563 B 의 Failed 였다 |
 | 실패 | `result_too_large` 실패 | — |
 
-- 저장소가 계속 실패하면 permit 을 쥐는 시간에 상한이 없다. 재시도 횟수나 시간으로 포기하지 않는다. 포기하면 결과가 기록되지 않은 채 Running 인 task 의 permit 을 풀어 같은 자원을 다른 task 에 넘기게 되기 때문이다. 묶이는 permit 은 보고가 보류된 task 마다 하나다. 줄인 보고마저 기록하지 못하는 경우(레코드의 다른 필드가 커서 출력을 빼도 memory 값 상한을 넘는 경우)도 같다. 그 보고를 보관해 다시 내는 동안 task 는 Running 이고 permit 을 쥔다. 새로 만드는 task 는 아래 §task 레코드 크기의 상한이 이 경우를 실행 전에 막는다. 남는 경우는 상한이 생기기 전에 저장돼 이미 Running 인 task, 결과 몫을 남기지 못할 만큼 memory 값 상한이 작은 경우(아래 표)다. 풀리는 시점은 셋이다.
+- 저장소가 계속 실패하면 점유를 쥐는 시간에 상한이 없다. 재시도 횟수나 시간으로 포기하지 않는다. 포기하면 결과가 기록되지 않은 채 Running 인 task 의 점유를 풀어 같은 자원을 다른 task 에 넘기게 되기 때문이다. 묶이는 것은 보고가 보류된 task 가 쥔 점유다. 줄인 보고마저 기록하지 못하는 경우(레코드의 다른 필드가 커서 출력을 빼도 memory 값 상한을 넘는 경우)도 같다. 그 보고를 보관해 다시 내는 동안 task 는 Running 이고 점유를 쥔다. 새로 만드는 task 는 아래 §task 레코드 크기의 상한이 이 경우를 실행 전에 막는다. 남는 경우는 상한이 생기기 전에 저장돼 이미 Running 인 task, 결과 몫을 남기지 못할 만큼 memory 값 상한이 작은 경우(아래 표)다. 풀리는 시점은 셋이다.
   1. 저장이 회복돼 같은 보고가 기록되거나 거절될 때.
-  2. 러너를 멈춘 뒤 다음 러너 시작·부팅의 정리가 Running task 를 마무리할 때. 보류됐던 보고는 메모리에만 있어 사라진다. Run 은 저장된 실행 결과로 확정하거나(없으면 `unknown`) 그때 점유를 반환한다. 다른 머신에 맡긴 task 는 이어 기다린다. 전처리 중이던 task 는 전처리가 끝난 것을 확인한 뒤 `unknown` 으로 끝내고 점유를 반환한다. 그 밖의 task 는 `purge_stale_semaphore_holders`·`purge_stale_lease_holders` 가 점유를 회수하고 Failed 로 끝낸다.
-  3. task 가 밖에서 종결됐을 때(취소 등). 다음 tick 의 종결 흡수가 보류 보고를 한 번 더 내고, 그 보고가 이미 끝난 task 라 거절되면 permit 을 푼다. 저장소가 여전히 실패하면 이 경우에도 계속 쥔다.
+  2. 러너를 멈춘 뒤 다음 러너 시작·부팅의 정리가 Running task 를 마무리할 때. 보류됐던 보고는 메모리에만 있어 사라진다. Run 은 저장된 실행 결과로 확정하거나(없으면 `unknown`) 그때 점유를 반환한다. 다른 머신에 맡긴 task 는 이어 기다린다. 전처리 중이던 task 는 전처리가 끝난 것을 확인한 뒤 `unknown` 으로 끝내고 점유를 반환한다. 그 밖의 task 는 `purge_stale_holders` 가 점유를 회수하고 Failed 로 끝낸다.
+  3. task 가 밖에서 종결됐을 때(취소 등). 다음 tick 의 종결 흡수가 보류 보고를 한 번 더 내고, 그 보고가 이미 끝난 task 라 거절되면 점유를 푼다. 저장소가 여전히 실패하면 이 경우에도 계속 쥔다.
 - 재시작 복구(죽은 pid, 저장된 실행 결과, 기한이 지난 외부 완료 대기)는 handle 레코드에 함께 저장한 dispatch 회차 id(`attempt_id` 키)로 보고한다. 재시도 뒤 남은 옛 회차의 handle 은 `stale_attempt` 로 거절돼 지워지고 새 회차를 끝내지 않는다. 회차 id 가 없는 레코드(v1 task, 회차 저장 전에 만든 handle)는 지금 회차로 보고한다. 기록에 실패하면 handle 을 남겨 다음 reload 가 다시 보고한다.
 - 완료 쓰기는 끝났지만 하류 반영 중에 실패하면 오류를 돌려준다. 러너는 같은 보고를 다시 내 하류 반영을 마치고, 다시 낼 보고가 없는 재시작 뒤에는 부팅·러너 시작의 readiness 재평가가 마친다.
 - push 완료 전략의 훅 대기는 dispatch 한 회차 id 를 함께 저장한다. 늦게 온 훅이나 만료가 다음 회차를 끝내지 않는다.
@@ -993,7 +1143,7 @@ run·agent task 는 본 작업 앞에 실행할 CLI 하나를 선언할 수 있�
 
 - `command`: 실행 파일과 인자. 셸을 거치지 않는다. `cwd` 는 생략하면 호스트 프로세스의 디렉터리다. `timeout_ms` 는 1 이상 24 시간(`MAX_PREPROCESS_TIMEOUT_MS`) 이하로 꼭 적는다. 그 밖의 키는 거절한다.
 - 표준 입력으로 이 회차의 입력 값을 JSON 하나로 받는다(입력이 없으면 `null`). 환경은 run 과 같은 규칙으로 거른 것에 입력 환경 변수를 더한 것이다. 표준 출력은 쓰지 않는다.
-- 게이트(lease·semaphore·예산)를 지나고 입력을 해석한 뒤에 시작한다. 도는 동안 task 는 Running 이고 러너의 handle 은 `await_dispatch_answer`(`ipc_method: "preprocess"`)다. 종료 코드 0 이면 그 자리에서 본 작업을 시작하고 저장된 handle 을 본 작업의 것으로 바꾼다.
+- 게이트(자원 풀·예산)를 지나고 입력을 해석한 뒤에 시작한다. 도는 동안 task 는 Running 이고 러너의 handle 은 `await_dispatch_answer`(`ipc_method: "preprocess"`)다. 종료 코드 0 이면 그 자리에서 본 작업을 시작하고 저장된 handle 을 본 작업의 것으로 바꾼다.
 - 0 이 아닌 종료, 시간 초과, 시작 실패면 본 작업을 시작하지 않고 회차가 실패한다. 직접 자식이 0 으로 끝났어도 그것이 만든 프로세스가 stdout 이나 stderr 를 쥔 채 시간이 초과되면 실패다. 사유는 `preprocess: …` 로 시작하고 stderr 의 끝 2 KiB 를 붙인다. 시간 초과와 취소 때는 전처리가 만든 프로세스 묶음을 끝낸다.
 - 진행은 실행기 안에만 둔다. 전처리 도중 호스트가 다시 뜨면 전처리를 다시 실행하지 않고, 남은 전처리가 끝난 것을 확인한 뒤 회차를 결과 불명(Unknown)으로 끝낸다. 그때까지 task 는 Running 이고 점유를 쥔다(위 "호스트 재시작 후 정리").
 - `"placement": "network"` task 의 전처리는 정의와 함께 넘어가 task 를 맡은 머신에서 돈다.
@@ -1033,7 +1183,7 @@ run·custom task 는 본 작업 뒤 CLI 하나를 실행해 그 stdout 을 최�
 1. 본 작업이 성공하면 task 는 Running 으로 남고 회차의 `attempt.postprocess` 에 본 작업 결과(`execution`)와 진행(`phase`)이 기록된다. 본 작업이 실패하면 후처리 없이 끝난다.
 2. 호스트는 `phase` 를 `started` 로 기록한 뒤 프로세스를 띄운다. 러너는 본 작업이 끝난 tick 에 첫 실행을 시작한다.
 3. 실행 보고가 재시도 대상 실패이고 횟수가 남았으면 `phase` 는 `pending`(다음 `run`, `not_before_ms`)이 되고 task 는 Running 이다. 아니면 그 보고로 결과를 확정하고 종결한다. 종결·`on_failure`·하류 반영은 이때 한 번 일어난다.
-4. 세마포어·lease 는 본 작업부터 마지막 종결까지 쥔다. 다음 task 는 후처리가 끝난 뒤에야 Ready 가 된다.
+4. 풀 요소와 예산 예약은 본 작업부터 마지막 종결까지 쥔다. 다음 task 는 후처리가 끝난 뒤에야 Ready 가 된다.
 
 재시도 예산을 다 쓴 후처리 실패는 task 의 실패로 끝난다. 후처리만 다시 실행하는 수동 재시도는 없다. 그 task 의 하류는 일반 실패와 같이 실패 정책을 따른다(`depends_on` 하류는 `upstream_unavailable` 로 건너뛰고, `on_failure` fallback 이 있으면 실행한다). 다른 갈래는 계속 진행하고, workflow 요약은 진행할 작업이 남아 있는 동안 진행 상태다. 끝까지 진행한 뒤 끝까지 성공한 다른 갈래가 있으면 `partially_failed`, 없으면 `failed` 다. 다시 실행하려면 `retry` 로 본 작업부터 새 회차를 연다.
 
@@ -1080,8 +1230,8 @@ stdout 해석과 성공 판정:
 
 - stdout 256 KiB(`MAX_POSTPROCESS_STDOUT_BYTES`): 출력은 task 레코드의 `typed_result.output` 과 v1 투영 `result.output` 에 두 번 들어가고, pointer 를 쓰면 `raw.postprocess.stdout` 에도 들어간다. 레코드 하나가 memory 값 상한 1 MiB 안에 남도록 그 3분의 1 아래로 잡았다.
 - stderr 16 KiB tail(`POSTPROCESS_STDERR_TAIL_BYTES`): 진단용이며 같은 레코드에 들어간다. 마지막 실행의 것만 남긴다.
-- `timeout_ms` 24시간(`MAX_POSTPROCESS_TIMEOUT_MS`): 무기한 대기는 받지 않는다. 모델 호출 같은 긴 작업을 담되 permit 을 하루 넘게 쥐지 않게 한다.
-- 재시도 10번(`MAX_POSTPROCESS_RETRIES`)·대기 1시간(`MAX_POSTPROCESS_RETRY_DELAY_MS`): 재시도 동안 permit 을 쥐므로 횟수와 대기를 유한하게 묶는다. 재시도로 넘어간 실행의 요약도 레코드에 쌓인다.
+- `timeout_ms` 24시간(`MAX_POSTPROCESS_TIMEOUT_MS`): 무기한 대기는 받지 않는다. 모델 호출 같은 긴 작업을 담되 점유를 하루 넘게 쥐지 않게 한다.
+- 재시도 10번(`MAX_POSTPROCESS_RETRIES`)·대기 1시간(`MAX_POSTPROCESS_RETRY_DELAY_MS`): 재시도 동안 점유를 쥐므로 횟수와 대기를 유한하게 묶는다. 재시도로 넘어간 실행의 요약도 레코드에 쌓인다.
 - 정상 종료 대기(executor 3초 = 그룹 종료 뒤 파이프 EOF 를 기다리는 2초 + 저장 시간, runner registry 4초): 멈춘 runner 가 앱 종료를 막지 않게 한다.
 
 결과:
@@ -1093,8 +1243,8 @@ stdout 해석과 성공 판정:
 
 - 실행·출력 수집은 작업 스레드에서 하며 저장소 잠금은 시작 기록과 결과 저장에만 잡는다. stdin 쓰기와 stdout·stderr 읽기는 서로 다른 스레드라 stdin 을 읽지 않는 CLI 나 출력이 큰 CLI 도 막히지 않는다.
 - 시간 초과·취소는 그 실행이 만든 프로세스 그룹(Unix, 자식을 새 그룹 리더로 띄운다)이나 job(Windows)만 종료한다. 직접 자식이 끝난 뒤에도 자손이 파이프를 쥐고 있으면 EOF 를 기다리다 시간 초과로 그룹을 종료한다. Linux 는 끝난 리더를 회수하지 않고 관찰해 그룹을 종료할 때까지 그룹 id 가 재사용되지 않는다. 다른 Unix 는 종료를 요청할 때 리더를 이미 회수했으면 바로 종료하지 않고, 그 뒤의 러너 tick 이 그룹이 빌 때까지 신호를 보낸다. 스스로 새 세션·그룹으로 옮긴 프로세스나 Windows 에서 job 에 넣기 전에 만든 프로세스는 종료 대상에 들지 않는다.
-- 취소하거나 시간 초과로 끝낸 실행의 permit 은 실행이 끝난 것을 확인한 tick 에 놓는다. 확인 범위는 위 "dispatch 게이트"의 후처리 항목에 있다.
-- 각 실행 보고는 `tasty.agent.postprocess_result.<task id>` 에 회차 id 와 함께 저장한다. 재시작하면 `phase` 로 복원한다. `pending` 은 점유를 쥔 채 예약대로 실행하고, `started` 는 같은 회차·번호의 저장된 보고가 있으면 그것으로 확정한다. 시간 초과나 취소로 멈춘 실행의 보고면, 저장한 handle 의 PID·시작 시각으로 프로세스 그룹이 빈 것을 확인한 뒤에 확정한다. 그때까지 task 는 Running 이고 점유를 쥔다. 이 확인은 그룹에 신호를 다시 보내지 않는다(리더가 끝나 그 id 가 다시 쓰였을 수 있다). 그동안 task 를 취소하면, 러너가 켜져 있을 때는 남은 구성원을 기다리지 않고 점유를 반환한다. 러너가 꺼져 있을 때는 취소 정리가 그룹이 빌 때까지 최대 10분(`BACKGROUND_CONFIRM_WAIT`)을 기다렸다가 반환하고, 그때까지 비지 않으면 handle 과 점유를 남긴다. 남은 것은 다음 러너 시작과 그 러너의 tick 이 그룹이 빈 것을 확인한 뒤 반환한다. 보고가 없으면 저장한 handle 의 PID·시작 시각(`started_at`)이 가리키는 같은 프로세스가 아직 살아 있는지 본다. 살아 있으면 그 handle 로 기다리며 task 는 Running, semaphore·lease 는 그대로 쥔다(재시작한 호스트는 출력 파이프를 읽을 수 없으니 기다리는 것은 끝뿐이다). 끝났을 때 보고가 저장돼 있으면 위와 같이 확정하고, 없으면 `outcome_unknown`(`… ended after a host restart and its result could not be collected …`)으로 끝내고 점유를 반환한다. 살아 있지 않거나 시작 시각이 없는 handle 이면 reload 가 바로 `outcome_unknown` 으로 확정하고 점유를 반환한다(Run 의 결과 불명과 같다). 점유를 쥐었다고 `host restart` 실패가 되지 않는다. 결과 불명인 실행은 재시도 예산이 남아도 다시 실행하지 않는다. 다시 실행하려면 `retry` 로 새 회차를 연다(본 작업부터 실행한다).
+- 취소하거나 시간 초과로 끝낸 실행의 점유는 실행이 끝난 것을 확인한 tick 에 놓는다. 확인 범위는 위 "dispatch 게이트"의 후처리 항목에 있다.
+- 각 실행 보고는 `tasty.agent.postprocess_result.<task id>` 에 회차 id 와 함께 저장한다. 재시작하면 `phase` 로 복원한다. `pending` 은 점유를 쥔 채 예약대로 실행하고, `started` 는 같은 회차·번호의 저장된 보고가 있으면 그것으로 확정한다. 시간 초과나 취소로 멈춘 실행의 보고면, 저장한 handle 의 PID·시작 시각으로 프로세스 그룹이 빈 것을 확인한 뒤에 확정한다. 그때까지 task 는 Running 이고 점유를 쥔다. 이 확인은 그룹에 신호를 다시 보내지 않는다(리더가 끝나 그 id 가 다시 쓰였을 수 있다). 그동안 task 를 취소하면, 러너가 켜져 있을 때는 남은 구성원을 기다리지 않고 점유를 반환한다. 러너가 꺼져 있을 때는 취소 정리가 그룹이 빌 때까지 최대 10분(`BACKGROUND_CONFIRM_WAIT`)을 기다렸다가 반환하고, 그때까지 비지 않으면 handle 과 점유를 남긴다. 남은 것은 다음 러너 시작과 그 러너의 tick 이 그룹이 빈 것을 확인한 뒤 반환한다. 보고가 없으면 저장한 handle 의 PID·시작 시각(`started_at`)이 가리키는 같은 프로세스가 아직 살아 있는지 본다. 살아 있으면 그 handle 로 기다리며 task 는 Running, 점유는 그대로 쥔다(재시작한 호스트는 출력 파이프를 읽을 수 없으니 기다리는 것은 끝뿐이다). 끝났을 때 보고가 저장돼 있으면 위와 같이 확정하고, 없으면 `outcome_unknown`(`… ended after a host restart and its result could not be collected …`)으로 끝내고 점유를 반환한다. 살아 있지 않거나 시작 시각이 없는 handle 이면 reload 가 바로 `outcome_unknown` 으로 확정하고 점유를 반환한다(Run 의 결과 불명과 같다). 점유를 쥐었다고 `host restart` 실패가 되지 않는다. 결과 불명인 실행은 재시도 예산이 남아도 다시 실행하지 않는다. 다시 실행하려면 `retry` 로 새 회차를 연다(본 작업부터 실행한다).
 - 러너가 멈추면(명시 stop·workspace 정리·앱 종료) 진행 중인 후처리를 `cancelled` 로 중단하고 보고를 저장한다. task 상태는 바꾸지 않으므로 다음 러너 시작이나 재시작까지 Running(`postprocessing`)으로 보인다. 그때 이 보고로 실패하며 재시도 예산이 남아도 다시 실행하지 않는다. 보고를 저장하기 전에 호스트가 끝났으면 `outcome_unknown` 이다.
 - 정상 종료 때는 그룹 종료와 보고 저장을 기다린다. executor 는 작업 스레드를 최대 3초, runner registry 는 runner 스레드를 최대 4초 기다린 뒤 경고하고 돌아간다. 보통은 수십 ms 안에 끝난다.
 - 비정상 종료(SIGTERM·SIGKILL 등, Tasty 에는 SIGTERM 처리기가 없다): Linux·macOS 는 후처리 그룹에 호스트 종료 감시자(`/bin/sh` 한 줄, `crates/tasty-task-runtime/src/runner_host/postprocess/host_watch.rs`)를 넣는다. 호스트가 끝나면 감시자가 그룹 전체에 SIGTERM 을 보내고 유예(`GRACE_SECS`) 뒤 SIGKILL 을 보내므로, 리더가 띄운 프로세스도 SIGTERM 을 무시하는 리더도 남지 않는다. 유예 타이머는 PATH 에 기대지 않는 `/bin/sleep` 이고, 그것이 없거나 실행되지 않으면 유예 없이 바로 SIGKILL 한다. 감시자는 기본 동작이 종료·정지인 신호 가운데 두 OS 의 `/bin/sh` 가 모두 이름을 아는 23개(HUP·INT·QUIT·ILL·TRAP·ABRT·BUS·FPE·USR1·SEGV·USR2·PIPE·ALRM·TERM·TSTP·TTIN·TTOU·XCPU·XFSZ·VTALRM·PROF·SYS·IO)를 무시하고, Linux 는 PWR·STKFLT 와 실시간 신호(SIGRTMIN~SIGRTMAX, glibc 에서 34~64)를 번호로, macOS 는 EMT 를 더 무시한다. 그래서 후처리가 자기 그룹에 보낸 이 신호들로는 끝나지 않는다. 감시자는 무시를 세운 뒤에 준비를 알리고 호스트는 그 뒤에야 명령을 실행하므로, 명령이 처음 보낸 그룹 신호도 감시자를 끝내지 않는다. 셸이 목록의 이름을 몰라 무시를 세우지 못하면 감시자는 준비를 알리지 않고 끝나며 명령은 실행되지 않는다. SIGKILL·SIGSTOP 은 막을 수 없고, glibc 가 스레드 구현에 쓰는 Linux 신호 32·33 은 목록에 없다. 후처리가 그룹에 이 신호를 보내면 감시자가 끝나거나 멈추고 그 뒤 호스트가 죽으면 그룹이 남을 수 있다. 호스트가 실행을 정리할 때(정상 끝남·취소·시간 초과) 감시자는 그룹에 신호를 보내지 않고 해제된다. Linux 는 리더를 회수하지 않고 관찰하므로 호스트가 그룹을 SIGKILL 로 끝내며 감시자도 함께 끝난다. macOS 는 리더가 먼저 끝나 회수한 뒤에는 이 자리의 그룹 SIGKILL 을 건너뛰고 감시자만 해제한다. 스스로 끝난 후처리면 그룹에 남은 구성원은 살아 있을 수 있다. 취소와 시간 초과면 그 뒤의 러너 tick 이 남은 구성원에 SIGKILL 을 보내고 그룹이 빈 뒤에 점유를 반환한다. 리더가 끝나도 남은 구성원(그룹을 떠난 자손 포함)이 stdout·stderr 를 쥐고 있으면, 그것이 끝나 출력이 닫히거나 `timeout_ms` 에 이를 때까지 후처리는 끝나지 않는다. 기한에 이르면 `timeout` 으로 실패한다. Linux 는 그때 그룹을 끝내고, macOS 는 다음 러너 tick 이 끝낸다. 예를 들어 `sh -c 'sleep 300 & exit 0'` 은 `sleep` 이 출력을 쥔다. `timeout_ms` 가 300초보다 길면 `sleep` 이 끝나 출력이 닫히는 약 300초 뒤에 후처리가 끝나고, 더 짧으면 기한에 `timeout` 으로 실패한다(시간 초과 정리). `sleep` 의 출력을 `>/dev/null 2>&1` 로 떼면 리더가 끝나는 대로 끝난다. 감시자를 띄우지 못하면 명령을 실행하지 않고 시작 실패(`spawn`)로 끝난다. macOS 는 감시자의 stdin 을 개인 임시 폴더의 FIFO 로 만든다(std 파이프는 CLOEXEC 를 나중에 세워 동시에 띄운 다른 자식에게 쓰기 끝이 샐 수 있다). 임시 폴더에 만들지 못하면 감시자를 띄우지 못한 것과 같다. 감시자가 그룹 구성원이라 기다리는 동안 그 그룹 id 는 다시 쓰이지 않는다. `/bin/sh` 가 없으면 Linux 는 리더만 호스트 수명에 묶어(`tasty_reaper::spawn_bound_to_host`, PDEATHSIG) 리더가 SIGTERM 을 받고, 그룹의 다른 프로세스는 리더가 전달하지 않으면 남는다. macOS 는 이때 묶지 않아 그룹 전체가 남는다. Windows 는 실행별 KILL_ON_JOB_CLOSE job 이 호스트 종료와 함께 닫혀 job 안의 프로세스가 끝난다. 재시작 뒤 리더가 살아 있으면 위처럼 끝날 때까지 점유를 쥐고 기다리며, 그동안 `cancel` 하면 그 그룹을 끝낸다. 리더가 끝난 뒤 남은 그룹 구성원은 정리하지 않는다. 저장된 보고가 없으면 재시작 판정은 리더만 보므로 구성원이 살아 있어도 task 는 `outcome_unknown` 으로 끝난다. 시간 초과나 취소 보고가 저장돼 있으면 위의 "각 실행 보고" 항목처럼 그룹이 빌 때까지 기다린 뒤 그 보고로 확정한다. 이어지는 두 경우도 저장된 보고가 없을 때다. Linux·macOS 에서 호스트가 유예 안에 다시 시작해 SIGTERM 을 무시한 리더가 아직 살아 있으면, 감시자의 SIGKILL 로 리더가 끝난 뒤 `outcome_unknown` 으로 끝나고 점유를 반환한다. 리더가 이미 끝났으면 SIGTERM 을 무시한 구성원이 유예 동안 남아 있어도 기다리지 않고 바로 `outcome_unknown` 으로 끝나 점유를 반환한다(그 구성원은 유예 뒤 감시자가 끝낸다). 예를 들어 `["sh", "-c", "sleep 300; echo x"]` 는 `sh`·`sleep` 이 모두 끝난다.
@@ -1109,6 +1259,10 @@ stdout 해석과 성공 판정:
 | `{"from_task": "<id>", "pointer": "/a/b", "convert": ...}` | 다른 task 의 최종 출력에서 JSON Pointer 위치의 값. `pointer` 를 생략하면 출력 전체 |
 | `{"from_task": "<id>", "read": "session", "pointer": ...}` | agent task 가 쓴 세션 값 `{provider: string, surface_id: int64}`. 원본이 agent task 가 아니면 생성 때 거절한다. 값은 Tasty 가 그 task 에 연결한 surface 하나이고, 세션이 따로 연 것은 담지 않는다. 세션이 아직 열려 있는지는 확인하지 않는다 |
 | `{"one_of": [{"from_task": ..., "pointer": ...}, ...], "convert": ...}` | 성공한 원본 하나의 값. 본 작업과 fallback 중 실행된 쪽을 받을 때 쓴다. 원본마다 `read` 를 줄 수 있다 |
+| `{"take": "<풀>", "input": <값>}` | [자원 풀](#자원-풀)에서 요소 하나를 새로 받는다. `pool_element` 타입 필드만 채운다. `input` 은 생략할 수 있고 풀의 생성·갱신 스크립트에 넘어간다. `convert` 는 받지 않는다 |
+| `{"from_task": "<id>", "read": "element", "pointer": "/<필드>"}` | 앞 task 의 요소. 앞 task 가 성공으로 끝날 때 넘어온다. `pointer` 는 그 task 의 요소 입력 필드 이름 하나다. `pool_element` 타입 필드만 채우고, 받은 task 가 그 요소의 새 주인이 된다 |
+
+`pool_element` 타입 필드의 값은 요소 문서 `{pool: string, id: string, value: <타입>, same_machine?: boolean}` 이다. 타입은 `{"type": "pool_element", "pool"?: "<풀>", "value"?: <타입>}` 이고 `value` 를 생략하면 json 이다. 이 필드는 위의 `take`, `read: "element"`, 또는 요소 타입 workflow 입력을 통째로 읽는 `from_input`(`pointer`·`convert` 없음)으로만 채운다. 값은 task 기록이 아니라 풀 배정에서 읽는다.
 
 - 원본 task 는 같은 그래프나 같은 workspace 의 v2 task 여야 한다. binding 은 의존성이기도 해서 원본이 끝나기 전에는 실행되지 않고, 삭제 보호·workflow 묶음·순환 검사·`task_graph` 의 `binding` 간선에 포함된다.
 - 생성할 때 원본의 출력 타입에서 포인터 위치의 타입을 구해 필드 타입에 대입 가능한지 검사한다. 암묵 변환은 없다. `convert` 로만 바꾼다: `to_string`(int64·boolean·enum → 10진·`true`/`false`·값 문자열), `int64_to_float64`(정확히 표현되는 값만, 아니면 `out_of_range`), `assert`(값을 바꾸지 않고 실행 시 입력 스키마로 검사한다. `json` 출력 안을 가리킬 때 쓴다).
@@ -1118,7 +1272,7 @@ stdout 해석과 성공 판정:
 
 #### 실행할 때
 
-러너는 dispatch 직전에(lease 와 v1 placeholder 치환 뒤) binding 을 해석해 입력 값을 만들고 입력 스키마로 검사한다. 결과는 task 의 `input_snapshot` 에 저장한다: `resolved_at`, `value`(선언 타입대로 직렬화), `sources`(읽은 원본마다 필드·task·포인터와 값을 낸 원본 회차 `producer_attempt`), `execution`(실제로 넘긴 argv 요소·stdin 여부·custom params·agent 지시문과 새 세션 옵션·wait_barrier 의 barrier 이름), 실패 시 `failure`. 원본을 나중에 다시 실행해도 snapshot 은 바뀌지 않는다. `retry` 는 snapshot 을 지운다. 해석이나 검사에 실패하면 실행하지 않고 실패 단계 `input` 으로 끝난다(`error.location` 은 `/bindings/<필드>`).
+러너는 dispatch 직전에(풀 요소를 받고 v1 placeholder 를 치환한 뒤) binding 을 해석해 입력 값을 만들고 입력 스키마로 검사한다. 결과는 task 의 `input_snapshot` 에 저장한다: `resolved_at`, `value`(선언 타입대로 직렬화), `sources`(읽은 원본마다 필드·task·포인터와 값을 낸 원본 회차 `producer_attempt`), `execution`(실제로 넘긴 argv 요소·stdin 여부·custom params·agent 지시문과 새 세션 옵션·wait_barrier 의 barrier 이름), 실패 시 `failure`. 원본을 나중에 다시 실행해도 snapshot 은 바뀌지 않는다. `retry` 는 snapshot 을 지운다. 해석이나 검사에 실패하면 실행하지 않고 실패 단계 `input` 으로 끝난다(`error.location` 은 `/bindings/<필드>`).
 
 입력은 `input_mapping` 이 정한 자리에만 값으로 들어간다. 원본 command 는 바꾸지 않으며 값 안의 `${...}`·`$(...)`·공백을 다시 해석하지 않는다.
 
@@ -1203,14 +1357,14 @@ task 레코드는 memory 값 하나라 직렬화가 memory 값 상한(기본 1 M
 |---|---|
 | `agent.task_create`(CLI `task-create`) | 만들지 않는다. `-32602` 와 `invalid argument: task record too large: task <id>: the definition makes the task record <n> bytes, over the <상한> byte limit for a task before its result; …` |
 | `agent.task_graph_submit`·`agent.task_graph_validate`(CLI `task-graph-submit`, `--dry-run`) | 아무것도 저장하지 않는다. `-32602`, `error.data` 의 단계는 `input`, `location` 은 그 task(`/tasks/<i>`) |
-| 실행 직전 v1 출력·lease 치환 | 실행하지 않고 `task output substitution: task record too large: task <id>: the command with substituted values makes the task record …` 실패로 끝낸다. 치환한 command 는 저장하지 않는다 |
+| 실행 직전 v1 출력 치환 | 실행하지 않고 `task output substitution: task record too large: task <id>: the command with substituted values makes the task record …` 실패로 끝낸다. 치환한 command 는 저장하지 않는다 |
 | 실행 직전 v2 입력 해석 | 실행하지 않고 입력 단계 실패(`location` 은 `/bindings`)로 끝낸다. snapshot 의 `value`·`execution` 은 비운다 |
 | 상한이 생기기 전에 저장된 레코드의 실행 | Running 으로 바꾸기 전에 재서 시작하지 않고 Ready 에서 바로 실패로 끝낸다. 사유는 고정된 `task record too large: the definition leaves no room for a result` 이고 상태에만 싣는다. 회차 기록·`started_at`·결과(v1 `result`, v2 `typed_result`)는 붙이지 않는다. 크기를 담은 자세한 사유는 warn 로그에 남긴다 |
 
 - 사유는 모두 `task record too large: ` 로 시작해 다른 입력 오류와 구별된다.
 - 상한은 저장할 그대로(초기 상태 포함) 잰다. 그래프는 활성화 전 상태(`waiting`)로 잰다.
 - 이미 Running 인 옛 레코드는 바꾸지 않는다. 그 결과를 기록하지 못하면 위 보류 규칙을 따른다.
-- 시작하지 않은 실패도 상태가 `ready` 에서 `failed` 와 고정 사유로 바뀌고 `finished_at` 이 붙는 만큼 커진다. memory 값 상한까지 남은 몫이 v1 은 94 B, v2 는 135 B(봉투 포함 전 직렬화 기준) 이상이어야 기록된다(시험 `an_old_record_just_under_the_memory_entry_limit_still_fails`). 그보다 작으면 실패도 기록하지 못해 Ready 로 남는다. 시작하지 않았으므로 회차 기록·permit·lease·semaphore 는 없고, 러너는 tick 마다 다시 시작을 시도하며 warn 로그를 남긴다(시험 `an_old_record_without_room_for_the_failure_stays_ready`). 레코드를 다시 쓰지 않는 `task-delete` 로 정리한다.
+- 시작하지 않은 실패도 상태가 `ready` 에서 `failed` 와 고정 사유로 바뀌고 `finished_at` 이 붙는 만큼 커진다. memory 값 상한까지 남은 몫이 v1 은 94 B, v2 는 135 B(봉투 포함 전 직렬화 기준) 이상이어야 기록된다(시험 `an_old_record_just_under_the_memory_entry_limit_still_fails`). 그보다 작으면 실패도 기록하지 못해 Ready 로 남는다. 시작하지 않았으므로 회차 기록과 점유는 없고, 러너는 tick 마다 다시 시작을 시도하며 warn 로그를 남긴다(시험 `an_old_record_without_room_for_the_failure_stays_ready`). 레코드를 다시 쓰지 않는 `task-delete` 로 정리한다.
 - 후처리 회차 진행(`attempt.postprocess` 에 저장하는 본 작업 응답, 256 KiB 까지)은 이 몫에 넣지 않았다.
 
 ### 그래프 제출
@@ -1290,9 +1444,9 @@ task 레코드는 memory 값 하나라 직렬화가 memory 값 상한(기본 1 M
   - 맡길 수 있는 것은 `run` task 와 `agent` task 이고, 입력은 object `input_schema` 이거나 없어야 한다. 그 밖의 값은 `…/placement`, `…/labels`, `…/command/kind`, `…/input_schema` 위치로 거절한다.
   - `agent` task 는 부모 surface 를 적지 않은 새 세션(`"session": {"kind": "new"}`)만 맡길 수 있다. 맡은 머신에는 이 머신의 surface 도 다른 task 의 세션도 없으므로 `existing`·`from_task`·`from_input` 은 `…/command/session`, `parent_surface` 는 `…/command/session/parent_surface` 위치로 거절한다. 넘기는 정의에는 `close_when_done: true` 를 넣어, task 가 끝나면 맡은 머신이 그 세션을 닫는다. 그 세션은 이 머신에서 이어 쓸 수 없으므로 앞 대화가 필요한 일은 필요한 글을 입력 값으로 넘긴다(`--input-file`, `from_task` 출력). 후처리가 없으면 출력은 마지막 답변(string)이다.
   - 후보는 머신 목록에 있는 것뿐이다. 이 머신 자신도 목록에 올려 두었을 때만(`tasty tool machine add <이름> --this`) 후보가 되고, 그때는 다른 머신과 같은 규칙으로 고른다. 올려 두지 않으면 `"network"` task 는 이 머신에서 돌지 않는다.
-  - 고르는 규칙: 라벨이 모두 맞는 머신만 후보다. 후보마다 예산 한도와 지금 쓰는 양을 물어, `metadata.resources` 의 요청을 더 받고도 한도 안인 머신을 남는 비율(CPU·메모리 가운데 더 빠듯한 쪽)이 큰 순서로 시도한다. 맡은 머신은 자기 예산 장부로 다시 판정해 받을 수 없으면 거절하고, 그러면 다음 머신으로 넘어간다. 제출을 보낸 뒤 답을 받지 못했으면 그 머신이 받았을 수 있으므로 다른 머신으로 넘어가지 않는다(아래 "한 번만 실행"). 받을 머신이 지금 없으면 3초 뒤 다시 고른다. 등록된 머신이 없거나 라벨이 맞는 머신이 하나도 없으면 기다리지 않고 실패한다.
+  - 고르는 규칙: 라벨이 모두 맞는 머신만 후보다. 후보마다 예산 한도와 지금 쓰는 양을 물어, `metadata.resources` 의 요청을 더 받고도 한도 안인 머신을 남는 비율(CPU·메모리 가운데 더 빠듯한 쪽)이 큰 순서로 시도한다. task 가 쓰는 이름 붙인 한도와 맡은 머신에서 받을 풀(`take` 필드)을 정의하지 않은 후보는 빼고, 모든 후보가 그러면 기다리지 않고 실패한다([자원 풀](#자원-풀)의 "다른 머신에 맡긴 task"). 맡은 머신은 자기 예산 장부로 다시 판정해 받을 수 없으면 거절하고, 그러면 다음 머신으로 넘어간다. 제출을 보낸 뒤 답을 받지 못했으면 그 머신이 받았을 수 있으므로 다른 머신으로 넘어가지 않는다(아래 "한 번만 실행"). 받을 머신이 지금 없으면 3초 뒤 다시 고른다. 등록된 머신이 없거나 라벨이 맞는 머신이 하나도 없으면 기다리지 않고 실패한다.
   - 넘어가는 것: task 정의(명령·`input_mapping`·`postprocess`·`allowed_exit_codes`·`metadata`)와 해석을 마친 입력 값, 정의의 `types`. 맡은 머신은 이름이 `remote-tasks` 인 workspace(없으면 만든다)에서 그 task 하나를 단독 실행하고(`agent.workflow_submit` 의 `task`), 자원 요청은 그 머신의 예산에서 잡힌다. 명령의 `workspace_id` 는 그 workspace 로 바뀐다. 파일이나 작업 폴더는 옮기지 않으므로 `cwd` 와 명령의 경로는 맡은 머신의 것이어야 한다.
-  - 이 머신에 남는 것: task 의 `id`·`name`·`depends_on`·`bindings`·`on_failure`·`transitions`, 입력·출력의 타입, `metadata` 의 `semaphore`·`resource`(점유는 이 머신에서 판정한다). 저장되는 task 는 `ipc_method` 가 `machines.run` 인 custom task 이고 원래 정의는 그 `params.definition` 에 들어 있다. 출력의 타입은 적은 `output_schema`, 없으면 `postprocess` 의 형식(json·text), 그것도 없으면 종료 코드(int64)다.
+  - 이 머신에 남는 것: task 의 `id`·`name`·`depends_on`·`bindings`·`on_failure`·`transitions`, 입력·출력의 타입. `metadata` 는 남지 않는다(자원 요청은 맡은 머신에서 판정한다). `take` 로 받는 요소 필드는 이 머신에서 일반 값이 되고 요소는 맡은 머신이 자기 풀에서 받는다. 저장되는 task 는 `ipc_method` 가 `machines.run` 인 custom task 이고 원래 정의는 그 `params.definition` 에 들어 있다. 출력의 타입은 적은 `output_schema`, 없으면 `postprocess` 의 형식(json·text), 그것도 없으면 종료 코드(int64)다.
   - 진행 상태: task 의 접수 응답(`accepted`)에 `{"state": "placing"|"waiting"|"running"|"unreachable", "machine", "workspace_id", "request_key"|("workflow", "run_id"), "runner_instance"?, "reason"?}` 로 남는다. `runner_instance` 는 이 머신이 러너를 켠 때의 맡은 머신 호스트(`system.info` 의 `instance_id`)다(아래 "맡은 머신의 재시작"). 접수한 것을 알기 전에는 제출의 멱등 키(`request_key`)를, 안 뒤에는 `workflow` 와 `run_id` 를 싣는다. 다시 보내지 않기로 한 제출이면 `"submission": "ran"|"key_taken"` 을 더한다(아래 "제출의 오류"). 같은 값을 실행 handle 의 `placed` 에도 저장하고, 호스트가 다시 뜨면 handle 의 기록으로 같은 실행을 이어 기다린다. handle 에 `placed` 가 없으면 접수 응답에서 읽는다(0.17.3 까지는 접수 응답에만 적었다). 재시도가 접수 응답을 지우므로, 호스트가 다시 뜨거나 러너를 시작할 때 접수 응답의 맡긴 곳을 handle 로 옮겨 적는다. 이 저장이 실패한 채 다음 러너 시작 전에 취소와 재시도가 이어지면 맡긴 곳을 잃어, 앞 회차의 실행을 회수하지 못하고 점유를 먼저 놓을 수 있다. 맡긴 곳을 아는 기록은, 남은 실행이 없는 것을 확인해 `waiting` 으로 돌아갈 때만 비운다. 기록을 읽지 못하면 없는 것으로 보지 않고 다음 조회에서 다시 읽는다. 맡은 머신의 실행이 실패하면 그 사유를 실어 이 task 가 실패한다.
   - 한 번만 실행: 제출을 보내기 전에 보낼 머신과 workspace, 멱등 키를 먼저 저장한다(`"state": "placing"`). 접수했는지 모르면(접속 끊김, `-32061`, 저장 실패가 아니면서 `data.outcome` 이 `unknown` 인 오류, 답을 받기 전에 이 호스트가 꺼진 경우) 다른 머신으로 넘어가지 않고, 그 머신에 다시 닿을 때까지 기다려 `agent.workflow_list` 에 그 `workspace_id` 와 `request_key` 를 주어 접수한 실행을 찾는다. 있으면 그 실행을 이어 기다리고, 없으면 같은 workspace 에 같은 키로 다시 맡긴다. 같은 요청이라, 처음 제출이 뒤늦게 닿아도 그 머신은 다시 실행하지 않고 앞의 답을 돌려준다. 실행 기록의 `request_key` 로 찾으므로 맡은 머신이 다시 시작해 workspace 를 복원했거나 멱등 키의 보존 기간이 지났어도 같은 실행을 찾는다. 접수하지 않은 것을 확인한 뒤 다시 고를 때는 새 키를 쓴다. 맡은 머신은 자리가 없다는 답도 키와 함께 보관하므로 같은 키로는 자리가 난 뒤에도 그 답이 돌아오기 때문이다. 다시 고르기를 기다리던 중(`waiting`)에 이 호스트가 다시 시작해도 새 키로 시작한다. 조회한 머신에 해석하지 못한 실행 기록이 있으면(`agent.workflow_list` 응답의 `unreadable`) 그것이 이 제출의 실행일 수 있으므로, 실행이 없다고 보지 않고 자리를 지키며 다시 묻는다. 이 필드를 내지 않는 머신(0.17.3 까지)에서는 그런 기록이 있어도 실행이 없는 것으로 읽는다. 키에는 회차마다 무작위 값을 넣는다. workspace·task 의 id 는 같은 머신에 맡기는 다른 Tasty 에서도 같을 수 있는데, 키가 같으면 그쪽의 실행을 이어받거나 취소하게 되기 때문이다. 같은 요청을 한 번만 실행하는 것은 맡은 머신이 키를 기억하는 동안만 보장된다(아래 "키의 보존 범위").
   - 맡은 머신의 오류: 맡기기·이어받기·기다리기·취소가 [오류 계약](api-conventions.md)에 따라 같은 판정을 쓴다(`runner_host/network/machine.rs` 의 `meaning`). 다시 걸라는 답(`-32062`·`-32065`·`-32066`·`-32067`)이면 자리를 유지하고 3초 뒤 다시 보낸다. 결과를 모르는 답이면 조회로 확인한다. 최종으로 읽는 것은 실행이나 workspace 가 없다는 답(메시지가 `unknown workflow id:` 로 시작하거나 `no live workspace <id>` 인 `-32602`, 그리고 `run_not_found`)과, 제출한 정의를 받지 않는다는 답(제출의 `-32602` 등)뿐이다. 조회가 그 밖의 오류로 실패하면 자리를 지키고 다시 묻는다. 실행 기록이 있지만 해석하지 못했다는 답은 `-32603` 이라 실행이 없다는 답과 다르다(0.17.3 까지의 머신은 모양이나 형식 표지가 다른 기록에도 `-32602` 로 답하므로 메시지로 가른다).
@@ -1309,13 +1463,12 @@ task 레코드는 memory 값 하나라 직렬화가 memory 값 상한(기본 1 M
   - 확인할 수 없는 실행: 맡겼거나 맡겼을 수 있는 실행을 그 머신이 모른다고 답하면 task 는 실패가 아니라 `unknown`(`reason` 머리말 `dispatch outcome unknown:`)으로 끝난다(아래 "한계"의 `unknown` 과 같다). 실패했을 때의 fallback 과 재시도를 시작하지 않으며, 맡은 머신에서 효과를 확인한 뒤 `retry`·`cancel` 로 정한다. headless 는 다시 시작하면 workspace 를 복원하지 않으므로, 실행을 맡은 headless 가 다시 시작하면 이렇게 끝난다.
   - 맡은 머신의 재시작: 다시 시작한 Tasty 의 runner 는 저절로 켜지지 않는다. 이 머신은 runner 를 켠 때의 호스트를 `runner_instance` 로 적어 두고, 접수가 확인된 실행을 기다리는 동안 지금 호스트의 `instance_id` 를 3초마다 비교한다. 다르면 그 머신의 `remote-tasks` runner 를 켜 달라고 요청하고 새 값을 적는다. 같은 주소에서 바로 다시 떠 조회가 한 번도 실패하지 않아도 알아보며, 같은 호스트면 접속이 끊겼다 이어졌어도 요청하지 않는다. 사람이 멈춘 runner 일 수 있기 때문이다. 접수했는지 모르는 제출을 이어받을 때 그 실행을 찾았으면, 실행의 상태를 먼저 읽고 같은 기준으로 정한다. 찾은 실행이 없어 다시 맡길 때는 호스트가 바뀌었으면 제출하기 전에 켠다. 적어 둔 값이 없거나(이 값을 적지 않던 버전의 기록) 그 머신이 `instance_id` 를 주지 않으면, 새로 접속했을 때 한 번 요청한다. 응답의 `running` 이 참이 아니면 켜지지 않은 것이므로(앞의 runner 가 멈추는 중 등) 3초 뒤에 다시 요청한다. 확인하는 것은 실행이 끝나지 않았고, 그 task 가 시작한 것으로 적혀 있거나(`waiting_on` 의 상태가 `running`) job 판정만 남았을 때(`judgment_pending`)뿐이다. task 가 아직 시작하지 않은 것으로 적혀 있으면(`ready`) 켜지 않는다. 그 머신이 프로세스를 띄운 뒤 적기 전에 꺼졌을 수 있어, 켜면 두 번 실행될 수 있기 때문이다. 그때는 맡은 머신에서 실행 여부를 확인하고 runner 를 켠다. runner 를 켜면 그 workspace 의 다른 `ready` task 도 시작한다. 그 가운데 프로세스를 띄운 직후 적기 전에 꺼진 task 가 있으면 두 번 실행될 수 있다. 새 task 를 맡기느라 runner 를 켤 때도 같다.
   - 맡은 머신의 결과 불명: 맡은 머신의 task 가 `unknown` 이 되면 그 실행은 저절로 끝나지 않으므로 이 머신의 task 도 위의 "확인할 수 없는 실행"과 같이 `unknown` 으로 끝낸다. 이어서 그 머신의 실행을 취소하고, 정리를 확인한 뒤 점유를 돌려준다. 앞 호스트가 띄운 `run` 의 종료 코드는 다시 시작한 뒤에 받을 수 없으므로(아래 "한계"), 실행 중에 다시 시작한 GUI 의 실행은 프로세스가 끝났을 때 이렇게 끝난다.
-  - 취소: task 를 취소하면 맡은 머신의 실행도 취소한다. 러너가 꺼져 있거나 호스트가 다시 시작한 뒤라도 저장된 기록으로 취소한다. 그 머신이 실행의 프로세스까지 정리한 것을 확인할 때까지 task 의 점유(semaphore·lease)와 handle 을 남기고 그 task 의 새 회차를 시작하지 않는다(아래 "점유가 먼저 풀리는 경우"와, 위 "진행 상태"에서 옮겨 적지 못한 0.17.3 의 기록은 예외). 취소 직후 러너가 취소를 보기 전에 재시도해도 같다. 앞 회차의 회수가 끝난 뒤에 재시도한 회차를 시작한다. 확인하지 못하면 3초마다 다시 시도한다(한 번에 10분까지. 러너가 켜져 있으면 이어서, 아니면 다음 러너 시작이나 호스트 시작 때 다시 한다). 취소가 아니어도 실행이 끝났을 때 프로세스가 남아 있으면(시한이 지난 task 등) task 의 결과는 바로 확정하고 점유만 같은 방법으로 남긴다.
+  - 취소: task 를 취소하면 맡은 머신의 실행도 취소한다. 러너가 꺼져 있거나 호스트가 다시 시작한 뒤라도 저장된 기록으로 취소한다. 그 머신이 실행의 프로세스까지 정리한 것을 확인할 때까지 task 의 handle 을 남기고 그 task 의 새 회차를 시작하지 않는다(아래 "점유가 먼저 풀리는 경우"와, 위 "진행 상태"에서 옮겨 적지 못한 0.17.3 의 기록은 예외). 취소 직후 러너가 취소를 보기 전에 재시도해도 같다. 앞 회차의 회수가 끝난 뒤에 재시도한 회차를 시작한다. 확인하지 못하면 3초마다 다시 시도한다(한 번에 10분까지. 러너가 켜져 있으면 이어서, 아니면 다음 러너 시작이나 호스트 시작 때 다시 한다). 취소가 아니어도 실행이 끝났을 때 프로세스가 남아 있으면(시한이 지난 task 등) task 의 결과는 바로 확정하고 점유만 같은 방법으로 남긴다.
     - 프로세스 확인: 실행이 `finished` 여도 프로세스는 아직 살아 있을 수 있다. 그래서 `agent.workflow_delete` 의 미리보기(`dry_run`)를 묻는다. 그 머신은 프로세스가 끝난 것을 확인하지 못한 task 가 있으면 거절한다. 미리보기는 아무것도 지우지 않는다. 이 조회는 배치를 맡을 수 있는 모든 버전(0.16.0 부터)에 있다. 0.17.3 까지의 머신은 취소와 동시에 시작되던 프로세스와 handle 목록 읽기 실패를 거절 사유로 보지 않으므로, 그 경우에는 프로세스보다 점유를 먼저 놓을 수 있다.
     - 접수했는지 모르는 제출: 먼저 멱등 키로 실행을 찾는다. 없으면 아직 처리되지 않았을 수 있으므로, 같은 키로 존재하지 않는 실행의 삭제 미리보기를 보내 키를 먼저 차지한다. 그러면 제출이 뒤늦게 닿아도 `-32063` 으로 거절되어 실행되지 않는다. 그 머신이 이미 아는 키라고 답하면 같은 제출을 다시 보내 앞의 답을 받고, 접수한 실행이면 취소한다. 앞의 답이 저장했는지 모른다는 것이면 조회로 정한다. 다시 보내지 말라는 답(`-32063`·`-32064`)은 받은 즉시 handle 의 `placed` 에도 적으므로, 적은 뒤에는 호스트가 다시 시작해도 다시 보내지 않는다. 저장하지 못하면 다음 시도에서 접속과 조회보다 먼저 다시 적는다. 저장하지 못한 바로 그 시도의 조회에서 실행을 찾았을 때만 다시 적지 않고 그 실행을 취소한다. 적기 전에 호스트가 꺼지거나 시도 상한(10분)에 닿으면, 다음 회수가 같은 키의 제출을 한 번 더 보낼 수 있다. 키가 남아 있으면 같은 거절을 다시 받아 실행되지 않고, 키를 차지하려던 요청과 다시 보낸 제출 사이에 키가 만료됐으면 새로 접수될 수 있다. 실행의 id 를 받으면 같은 시도에서 취소를 요청한다. 앞의 답이 `-32064` 면 다시 보내지 않고 조회하며, 조회에 없으면 남은 실행이 없는 것으로 본다. `-32063` 이면 다시 보내지 않고, 실행이 조회되거나 키가 만료돼 직접 차지할 때까지 점유를 남긴다. 막을 수 있는 범위는 위 "키의 보존 범위"와 같다.
     - 정리를 끝내는 답: 실행이나 workspace 가 없다는 답이면 취소할 대상이 없으므로 정리를 끝낸다. 그 머신이 목록에 없으면 닿을 길이 없어 확인할 수 없으므로 점유를 남기고, 같은 이름으로 다시 등록하면 이어서 취소한다.
     - 점유가 먼저 풀리는 경우: 다음 경우에는 맡은 머신의 프로세스가 아직 돌고 있어도 점유가 풀릴 수 있다.
       - 실행을 맡은 headless 가 다시 시작한 경우: 그 머신은 workspace 를 복원하지 않아 실행이 없다고 답하고, 이 머신은 정리를 끝낸다. 명령의 프로세스는 호스트와 따로 살아 있을 수 있다.
-      - TTL 을 준 점유: TTL 은 러너가 켜져 있을 때만 갱신한다(이 머신에서 도는 `run` task 와 같다). 러너가 멈춘 동안에는 취소를 확인하기 전에 만료될 수 있다. TTL 을 주지 않은 점유는 만료하지 않는다.
       - 맡긴 `agent` task: 맡은 머신은 task 가 끝나면 세션을 닫으라고 요청하고 닫히기를 기다리지 않은 채 정리를 마친다. 이 머신에서 도는 `agent` task 와 같은 기준이다.
       - 응답을 잃은 custom 요청(맡긴 `agent` task 가 세션을 여는 요청 등): 맡은 머신이 요청의 응답을 기다리다 다시 시작하면 결과 불명으로 끝내며 점유를 놓는다. 요청이 시작한 일은 이어지고 있을 수 있지만 확인할 프로세스가 없다. 이 머신에서 도는 custom task 도 다시 시작하면 확인 없이 점유를 놓으므로 같은 기준이다.
 - task 단독 실행: 제출 요청에 `task: "<이름>"`(CLI `--task <이름>`)을 주면 정의의 job 은 실행하지 않고 선언한 그 task 하나만 실행한다. 그 task 의 `input_schema` 필드가 그대로 이 실행의 입력이 되어 `inputs`(CLI `--input`·`--input-file`·`--input-json`)로 채운다. `input_schema` 는 object 이거나 없어야 한다. 실행은 job `task` 하나와 그 이름을 id 로 하는 task 하나(저장 id `<실행 id>.<이름>`)로 이뤄지고, task 의 출력은 job 결과의 `output` 으로 나온다.
@@ -1563,7 +1716,7 @@ v2 task 는 `tasty.agent.typed_task.<id>` 키에 `{"record_format": "tasty.task/
 
 ## 한계
 
-호스트가 Run 의 자식이 끝나기 전에 죽으면 자식은 init(1) 등으로 넘어가 Tasty 가 종료 코드를 받을 수 없다. 재시작 뒤 그 task 는 결과를 꾸미지 않고 `unknown`(`state.reason` 에 사유)이 된다. 프로세스가 아직 살아 있으면 끝날 때까지 Running 으로 기다린 뒤 `unknown` 이 된다. `unknown` 은 종결이 아니다. 하류는 실패 전파 없이 기다리고(workflow 집계에서는 `blocked`), fallback 도 실행되지 않는다. 사람이 결과를 확인한 뒤 `retry`(새 회차로 다시 실행)나 `cancel` 로 정한다. 감시 프로세스를 두어 종료 코드를 남기는 방식은 쓰지 않는다. semaphore·lease 를 쥔 Run 도 같다. 프로세스가 살아 있는 동안 점유를 유지하고, 끝난 것을 확인한 때 반환한다. `unknown` task 는 점유를 쥐지 않으며 `retry` 가 새 회차로 다시 얻는다. 감시할 Run handle 이 없는 Running task 의 점유는 부팅 정리(`purge_stale_{semaphore,lease}_holders`)가 반환하고 `Failed("host restart")` 로 끝낸다.
+호스트가 Run 의 자식이 끝나기 전에 죽으면 자식은 init(1) 등으로 넘어가 Tasty 가 종료 코드를 받을 수 없다. 재시작 뒤 그 task 는 결과를 꾸미지 않고 `unknown`(`state.reason` 에 사유)이 된다. 프로세스가 아직 살아 있으면 끝날 때까지 Running 으로 기다린 뒤 `unknown` 이 된다. `unknown` 은 종결이 아니다. 하류는 실패 전파 없이 기다리고(workflow 집계에서는 `blocked`), fallback 도 실행되지 않는다. 사람이 결과를 확인한 뒤 `retry`(새 회차로 다시 실행)나 `cancel` 로 정한다. 감시 프로세스를 두어 종료 코드를 남기는 방식은 쓰지 않는다. 풀 요소나 예산 예약을 쥔 Run 도 같다. 프로세스가 살아 있는 동안 점유를 유지하고, 끝난 것을 확인한 때 반환한다. `unknown` task 는 점유를 쥐지 않으며 `retry` 가 새 회차로 다시 얻는다. 감시할 Run handle 이 없는 Running task 의 점유는 부팅 정리(`purge_stale_holders`)가 반환하고 `Failed("host restart")` 로 끝낸다.
 
 같은 이유로 **캡처한 stdout/stderr 도 유실된다** — 자식은 호스트 재시작 후에도 살아남지만(수명 계약은 그대로 유지), 파이프를 들고 있던 드레인 스레드는 호스트와 함께 사라지므로 그 사이의 출력은 다시 읽을 방법이 없다. 장시간 작업(빌드/배포)의 결과 보존이 중요해지면 `pty.*` 기반 별도 경로가 더 맞다.
 
@@ -1577,12 +1730,12 @@ v2 task 는 `tasty.agent.typed_task.<id>` 키에 `{"record_format": "tasty.task/
 
 ### 시계 변경
 
-러너와 협업 기능의 기한·간격은 벽시계(unix 밀리초)로 잰다. task 기한, lease·permit 만료 시각, barrier 시간 제한은 레코드와 handle에 저장된다. 재시작 뒤 task 기한을 어떻게 쓰는지는 task 종류마다 다르다(표 아래). 조회 간격과 injector 준비 유예는 러너 메모리에만 있다. 판정은 그 값을 보는 때(러너 tick `TICK_INTERVAL` 500ms, 획득·조회 호출)의 시각으로 한다. 컴퓨터 시계가 바뀌어도 보정하지 않는다. 시계가 뒤로 가면 기한과 간격이 그만큼 늦게 지난다. 앞으로 뛰면 새 시각이 넘어선 기한만 일찍 지나고, 처리는 그 값을 검사하는 지점에서 일어난다. 다른 기능에 공통인 규칙은 [시각과 시간대](../design/systems/time.md#컴퓨터-시계가-바뀌면)에 있다.
+러너와 협업 기능의 기한·간격은 벽시계(unix 밀리초)로 잰다. task 기한과 barrier 시간 제한은 레코드와 handle에 저장된다. 재시작 뒤 task 기한을 어떻게 쓰는지는 task 종류마다 다르다(표 아래). 조회 간격과 injector 준비 유예는 러너 메모리에만 있다. 판정은 그 값을 보는 때(러너 tick `TICK_INTERVAL` 500ms, 획득·조회 호출)의 시각으로 한다. 컴퓨터 시계가 바뀌어도 보정하지 않는다. 시계가 뒤로 가면 기한과 간격이 그만큼 늦게 지난다. 앞으로 뛰면 새 시각이 넘어선 기한만 일찍 지나고, 처리는 그 값을 검사하는 지점에서 일어난다. 다른 기능에 공통인 규칙은 [시각과 시간대](../design/systems/time.md#컴퓨터-시계가-바뀌면)에 있다.
 
 | 대상 | 시계가 뒤로 가면 | 앞으로 뛰어 새 시각이 경계를 넘으면 |
 |---|---|---|
 | task 기한(Custom 조회, agent 턴, push 완료 대기의 `deadline_ms`) | 시간 초과가 그만큼 늦다 | 기한을 검사하는 지점(표 아래)에서 시간 초과로 끝난다 |
-| lease·permit 만료와 barrier 시간 제한(TTL·timeout을 준 것만. 없으면 만료하지 않는다) | 점유와 barrier가 그만큼 더 유지된다. TTL 갱신도 같은 시계를 따르므로 갱신과 만료는 어긋나지 않는다 | 만료 시각을 넘은 점유는 만료로 판정돼 다음 갱신 전에 다른 holder가 얻을 수 있다. timeout을 넘긴 열린 barrier는 시간 초과로 끝난다 |
+| barrier 시간 제한(timeout을 준 것만. 없으면 만료하지 않는다) | barrier가 그만큼 더 유지된다 | timeout을 넘긴 열린 barrier는 시간 초과로 끝난다 |
 | 조회 간격(`interval_ms`, 지난 조회를 끝낸 시각 + 간격) | 다음 조회가 뒤로 간 만큼 미뤄진다. 그동안 기한 검사는 tick마다 한다 | 다음 tick에 조회한다 |
 | injector 준비 유예(`INJECTOR_GRACE_MS`, 첫 미준비 응답 때 그 시각 + 30초로 잡는다) | 유예가 그만큼 길어진다 | 유예 기한을 넘긴 뒤 받은 미준비 응답에서 실패한다 |
 | 후처리 재시도(`not_before_ms`, 직전 후처리 실행의 보고를 기록한 시각 + `retry_delay_ms`) | 재시도가 뒤로 간 만큼 늦다 | 그 시각을 넘긴 다음 tick에 재시도를 시작한다 |
@@ -1607,7 +1760,7 @@ task 기한은 실행 중에 종류마다 다음 지점에서 검사한다.
 
 ## 저장 키에 사용하는 이름
 
-barrier·semaphore·rate-limit 이름과 task ID는 소문자 `a-z`, 숫자, `.`, `_`, `-`를 사용한다.
+barrier·rate-limit 이름과 task ID는 소문자 `a-z`, 숫자, `.`, `_`, `-`를 사용한다.
 저장 키 전체는 256바이트 이하이며, 각 종류의 내부 접두사 길이만큼 이름의 한도가 줄어든다.
 빈 값은 기존 규칙대로 허용한다. 생성뿐 아니라 조회·삭제·획득 등 이름을 받는 경로에 같은
 검사를 적용하고 위반은 `-32602` 입력 오류로 반환한다.
@@ -1615,4 +1768,4 @@ barrier·semaphore·rate-limit 이름과 task ID는 소문자 `a-z`, 숫자, `.`
 공용 `tasty_agent::component_key`는 허용 문자와 전체 길이를 `tasty_memory`의 규칙으로
 확인한다. 오류에는 입력한 값 기준의 위치·문자·남은 바이트 한도를 싣는다.
 비ASCII 문자를 바이트로 잘라 잘못 표시하지 않는다. 새 저장소도 이 함수를 사용한다.
-lease의 resource는 키 구성요소를 인코딩하므로 임의 문자열을 받는 별도 규칙이다.
+자원 풀 이름은 정의 파일 이름이 되므로 소문자 `a-z`, 숫자, `_`, `-` 1~64자만 받는다.

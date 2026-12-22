@@ -33,11 +33,12 @@ impl Waiting {
         script: &str,
         timeout_ms: u64,
     ) -> Self {
-        let gpu = serde_json::json!({"semaphore": {"name": "gpu", "ttl_ms": 600_000}});
-        Self::with(dir, mem, script, timeout_ms, gpu, "true")
+        let metadata = serde_json::json!({});
+        Self::with(dir, mem, script, timeout_ms, metadata, "true", true)
     }
 
-    /// `main` 은 본 작업이 자기 폴더에서 돌릴 셸 명령이다.
+    /// `main` 은 본 작업이 자기 폴더에서 돌릴 셸 명령이다. 요소 1개짜리 풀 `gpu` 를 그 폴더에 정의한다.
+    /// `takes_gpu` 면 task 는 그 요소 하나를 입력 `slot` 으로 받는다.
     fn with(
         dir: tempfile::TempDir,
         mem: Arc<Mutex<dyn MemoryStorage>>,
@@ -45,8 +46,10 @@ impl Waiting {
         timeout_ms: u64,
         metadata: serde_json::Value,
         main: &str,
+        takes_gpu: bool,
     ) -> Self {
         let ctx = ctx_on(mem.clone());
+        define_slots(&ctx.pools, dir.path(), "gpu", 1);
         let pid_file = dir.path().join_local("preprocess.pid");
         let script = format!("echo $$ > preprocess.pid; {script}");
         let contract: TaskContract = serde_json::from_value(serde_json::json!({
@@ -54,9 +57,14 @@ impl Waiting {
             "preprocess": {"command": ["sh", "-c", script], "timeout_ms": timeout_ms,
                            "cwd": dir.path()}}))
         .unwrap();
+        let mut contract = Some(contract);
+        if takes_gpu {
+            wants(&mut contract, "slot", "gpu");
+        }
+        let contract = contract.expect("a contract");
         let task = {
             let mut guard = mem.lock().unwrap();
-            let task = TaskStore::new(&mut *guard, HOST_OWNER, &ctx.agent_seq)
+            TaskStore::new(&mut *guard, HOST_OWNER, &ctx.agent_seq)
                 .create_typed(
                     TaskCreateOpts {
                         created_by_surface: None,
@@ -74,11 +82,7 @@ impl Waiting {
                     },
                     contract,
                 )
-                .unwrap();
-            SemaphoreStore::new(&mut *guard, HOST_OWNER)
-                .create(1, "gpu", 1, 1000)
-                .unwrap();
-            task
+                .unwrap()
         };
         Self {
             _dir: dir,
@@ -182,7 +186,7 @@ impl Waiting {
             "정리가 시작 표시를 확인하지 않았다"
         );
         assert!(
-            !settling.is_finished() && self.holds_permit(),
+            !settling.is_finished() && self.holds_pool_member(),
             "본 작업이 도는데 점유를 놓았다"
         );
         settling
@@ -192,8 +196,8 @@ impl Waiting {
         std::fs::write(self._dir.path().join_local("go"), "").unwrap();
     }
 
-    fn holds_permit(&self) -> bool {
-        gpu_holders(&self.mem) == vec![self.task.id.clone()]
+    fn holds_pool_member(&self) -> bool {
+        gpu_holders(&self.ctx.pools) == vec![self.task.id.clone()]
             && handle_left(&self.mem, &self.task.id)
     }
 
@@ -204,7 +208,7 @@ impl Waiting {
             Duration::from_millis(10),
             |_| {
                 self.tick(runner);
-                gpu_holders(&self.mem).is_empty() && !handle_left(&self.mem, &self.task.id)
+                gpu_holders(&self.ctx.pools).is_empty() && !handle_left(&self.mem, &self.task.id)
             },
         )
     }
@@ -222,6 +226,12 @@ impl Waiting {
         put_handle(&self.mem, &self.task.id, handle);
     }
 
+    /// 호스트가 다시 시작한 상태다. task 의 배정은 풀 관리자가 파일에서 되살리므로 앞 호스트가 받은 요소가
+    /// 그 task 에 이어진 채 남는다.
+    fn host_restarted(&self) {
+        assert!(self.holds_pool_member());
+    }
+
     /// 앞 호스트가 남긴 전처리를 복원한 러너.
     fn restored(&self) -> RunnerLoop<HostExecutor> {
         super::super::restored_runner(&self.ctx, 1, Arc::new(AtomicBool::new(false))).0
@@ -229,7 +239,7 @@ impl Waiting {
 
     /// 점유가 풀렸는가. 풀렸으면 그때 전처리 프로세스는 이미 없어야 한다.
     fn returned_after(&self, pid: u32) -> bool {
-        let returned = gpu_holders(&self.mem).is_empty();
+        let returned = gpu_holders(&self.ctx.pools).is_empty();
         assert!(!returned || gone(pid), "전처리가 남았는데 점유를 놓았다");
         returned
     }
@@ -260,20 +270,20 @@ fn a_task_retried_while_preparing_starts_again_only_after_its_preparation_ended(
     );
     assert!(restarted, "재시도한 회차가 시작되지 않았다");
     assert!(gone(first), "두 전처리가 함께 돌았다");
-    assert_eq!(gpu_holders(&f.mem), vec![f.task.id.clone()]);
+    assert_eq!(gpu_holders(&f.ctx.pools), vec![f.task.id.clone()]);
     let second = read_pid(&f.pid_file);
     drop(runner);
     assert!(eventually_gone(second));
 }
 
 #[test]
-fn cancelling_a_preparing_task_returns_its_permit_after_the_preparation_ended() {
+fn cancelling_a_preparing_task_returns_its_pool_member_after_the_preparation_ended() {
     let f = Waiting::new();
     let (mut runner, pid) = f.started();
     f.cancel();
     f.tick(&mut runner);
     assert_eq!(
-        gpu_holders(&f.mem),
+        gpu_holders(&f.ctx.pools),
         vec![f.task.id.clone()],
         "종료를 확인하기 전에 놓았다"
     );
@@ -309,25 +319,29 @@ fn a_cancel_settled_outside_the_runner_waits_for_the_preparation_to_end() {
     drop(runner);
 }
 
-/// 호스트가 꺼진 뒤에도 남은 전처리가 있으면, 끝낸 것을 확인한 뒤 점유를 놓고 결과 불명으로 끝낸다.
+/// 호스트가 꺼진 뒤에도 남은 전처리가 있으면, 끝낸 것을 확인한 뒤 handle 을 지우고 결과 불명으로 끝낸다.
 #[test]
-fn a_restart_ends_the_preparation_left_by_the_last_host_before_returning_its_permit() {
+fn a_restart_ends_the_preparation_left_by_the_last_host_and_fails_the_attempt() {
     let f = Waiting::new();
     let (runner, pid) = f.started();
+    f.host_restarted();
     let reloaded = super::super::purge_and_reload_on_restart(&f.ctx, 1);
     assert!(reloaded.is_empty());
     assert!(f.returned_after(pid), "끝난 회차의 점유가 남았다");
+    assert!(!handle_left(&f.mem, &f.task.id));
     let state = f.current().state;
     assert!(matches!(state, TaskState::Unknown { .. }), "{state:?}");
     drop(runner);
 }
 
-/// 남은 전처리가 끝난 것을 확인하지 못하면 점유와 handle 을 남기고, 다음 복원이 확인한 뒤 끝낸다.
+/// 남은 전처리가 끝난 것을 확인하지 못하면 handle 과 요소를 남기고, 다음 복원이 확인한 뒤 끝낸다
+/// ([`a_runner_settles_a_preparation_that_ends_after_the_restart`]).
 #[test]
-fn a_restart_keeps_the_permit_while_the_preparation_is_not_confirmed_ended() {
+fn a_restart_keeps_the_pool_element_while_the_preparation_is_not_confirmed_ended() {
     let f = Waiting::new();
     let (runner, pid) = f.started();
     let mut member = spawn_member(pid);
+    f.host_restarted();
 
     // 남긴 전처리를 러너에 넘긴다. 부팅 정리처럼 받는 러너가 없으면 다음 복원이 다시 본다.
     assert_eq!(
@@ -335,8 +349,8 @@ fn a_restart_keeps_the_permit_while_the_preparation_is_not_confirmed_ended() {
         1
     );
     assert_eq!(f.current().state, TaskState::Running);
-    assert_eq!(gpu_holders(&f.mem), vec![f.task.id.clone()]);
     assert!(handle_left(&f.mem, &f.task.id));
+    assert!(f.holds_pool_member(), "확인하지 못한 회차의 요소를 놓았다");
 
     member.wait().unwrap();
     assert!(super::super::purge_and_reload_on_restart(&f.ctx, 1).is_empty());
@@ -365,36 +379,32 @@ fn a_restart_does_not_wait_for_a_process_that_reused_the_pid_of_the_preparation(
     let started_at = process_start::start_time(other.id()).unwrap();
     handle["preprocess"] = serde_json::json!({"pid": other.id(), "started_at": started_at + 1});
     f.put(&handle);
+    f.host_restarted();
 
     super::super::purge_and_reload_on_restart(&f.ctx, 1);
     let state = f.current().state;
     assert!(matches!(state, TaskState::Unknown { .. }), "{state:?}");
-    assert!(gpu_holders(&f.mem).is_empty());
+    assert!(gpu_holders(&f.ctx.pools).is_empty());
     assert!(!handle_left(&f.mem, &f.task.id));
     assert!(other.try_wait().is_none(), "다른 프로세스를 끝냈다");
     drop(runner);
 }
 
-/// 재시작 정리가 확인하지 못한 전처리는 켜져 있는 러너가 다시 확인한다.
+/// 재시작 정리가 확인하지 못한 전처리는 켜져 있는 러너가 다시 확인한다. 그동안 요소는 그 task 에
+/// 이어져 있어 다른 요청이 받지 못한다.
 #[test]
 fn a_runner_settles_a_preparation_that_ends_after_the_restart() {
     let f = Waiting::new();
     let (last_host, pid) = f.started();
     let mut member = spawn_member(pid);
-    let expires = || {
-        let mut guard = f.mem.lock().unwrap();
-        let gpu = SemaphoreStore::new(&mut *guard, HOST_OWNER).get(1, "gpu");
-        gpu.unwrap().unwrap().holders[0].expires_at.unwrap()
-    };
-    let before = expires();
+    f.host_restarted();
 
     let mut runner = f.restored();
     for _ in 0..3 {
         f.tick(&mut runner);
         assert_eq!(f.current().state, TaskState::Running);
-        assert!(f.holds_permit());
+        assert!(f.holds_pool_member());
     }
-    assert!(expires() > before, "기다리는 동안 점유를 이어 가지 않았다");
     member.wait().unwrap();
     assert!(f.eventually_returned(&mut runner));
     let state = f.current().state;
@@ -408,6 +418,7 @@ fn a_retry_waits_for_a_preparation_left_by_the_last_host() {
     let f = Waiting::new();
     let (last_host, pid) = f.started();
     let mut member = spawn_member(pid);
+    f.host_restarted();
     let mut runner = f.restored();
     std::fs::remove_file(&f.pid_file).unwrap();
     f.cancel();
@@ -415,7 +426,7 @@ fn a_retry_waits_for_a_preparation_left_by_the_last_host() {
     for _ in 0..3 {
         f.tick(&mut runner);
         assert_eq!(f.current().state, TaskState::Ready);
-        assert!(f.holds_permit());
+        assert!(f.holds_pool_member());
     }
     member.wait().unwrap();
     assert!(tasty_utils::test_wait::holds_by_every(
@@ -524,7 +535,7 @@ fn a_cancel_settled_in_the_background_waits_for_a_command_being_started() {
     ));
     drop(starting);
     assert!(settling.join().unwrap());
-    assert!(f.holds_permit(), "본 작업이 도는데 점유를 놓았다");
+    assert!(f.holds_pool_member(), "본 작업이 도는데 점유를 놓았다");
 }
 
 /// 리더가 0 으로 끝났어도 시간 초과로 멈춘 전처리는 실패다.
@@ -564,7 +575,7 @@ fn holdings_stay_until_the_process_group_of_the_preparation_is_empty() {
         }
         for _ in 0..3 {
             f.tick(&mut runner);
-            assert!(f.holds_permit(), "{script}");
+            assert!(f.holds_pool_member(), "{script}");
         }
         assert!(f.current().state.is_terminal());
         member.wait().unwrap();
@@ -592,14 +603,14 @@ fn members_left_after_the_leader_was_collected_are_ended() {
         ),
         "남은 구성원을 끝내지 않았다"
     );
-    assert!(f.holds_permit());
+    assert!(f.holds_pool_member());
     kept.wait().unwrap();
     assert!(f.eventually_returned(&mut runner));
 }
 
 /// 러너가 취소를 본 tick 바로 뒤나 보기 전에 멈춰도, 끝낸 전처리의 점유를 돌려주고 끝난다.
 #[test]
-fn a_runner_that_stops_after_a_cancel_returns_the_permit() {
+fn a_runner_that_stops_after_a_cancel_returns_the_pool_member() {
     for seen in [true, false] {
         let f = Waiting::new();
         let (mut runner, pid) = f.started();
@@ -621,25 +632,25 @@ fn a_runner_that_stops_keeps_the_holdings_of_a_running_task() {
     super::super::end_runner(&f.ctx, 1, runner);
     assert!(gone(pid));
     assert_eq!(f.current().state, TaskState::Running);
-    assert!(f.holds_permit());
+    assert!(f.holds_pool_member());
 }
 
 /// 본 작업의 handle 을 끝내 저장하지 못했으면, 러너가 끝날 때의 정리도 저장된 전처리의 handle 만 보고
 /// 점유를 놓지 않는다.
 #[test]
-fn a_runner_that_stops_keeps_the_permit_of_a_run_whose_handle_was_not_saved() {
+fn a_runner_that_stops_keeps_the_pool_member_of_a_run_whose_handle_was_not_saved() {
     let f = Waiting::new();
     let (runner, pid) = f.started();
     f.cancel();
     drop(runner);
-    assert!(gone(pid) && f.holds_permit());
+    assert!(gone(pid) && f.holds_pool_member());
     let settle = || super::super::settle::settle_at_runner_end(&f.ctx, 1, Instant::now() + WAIT);
     let unsaved = f.ctx.task_waker_hub.begin_start(1, &f.task.id);
     settle();
-    assert!(f.holds_permit(), "본 작업이 도는데 점유를 놓았다");
+    assert!(f.holds_pool_member(), "본 작업이 도는데 점유를 놓았다");
     drop(unsaved);
     settle();
-    assert!(gpu_holders(&f.mem).is_empty() && !handle_left(&f.mem, &f.task.id));
+    assert!(gpu_holders(&f.ctx.pools).is_empty() && !handle_left(&f.mem, &f.task.id));
 }
 
 /// 저장소의 task 를 다시 읽기 전에 시작하는 중이라고 표시한다. 저장소를 붙잡아 러너를 그 읽기에 세워 두고 본다.
@@ -699,7 +710,7 @@ fn a_runner_that_stops_ends_the_members_left_by_a_finished_preparation() {
 /// 끝나지 않은 전처리가 지금 회차의 것이 아니면, 그 전처리로 지금 회차를 끝내지 않도록 러너에 넘기지 않는다.
 #[test]
 fn a_restart_does_not_hand_over_a_preparation_of_another_attempt() {
-    // 점유가 있으면 재시작 정리가 그 회차를 먼저 끝내므로 점유가 없는 task 로 본다.
+    // 풀 요소를 받는 task 면 재시작 정리가 그 회차를 먼저 끝내므로 요소를 받지 않는 task 로 본다.
     let dir = tempfile::tempdir().unwrap();
     let mem = memory(dir.path());
     let f = Waiting::with(
@@ -709,6 +720,7 @@ fn a_restart_does_not_hand_over_a_preparation_of_another_attempt() {
         60_000,
         serde_json::json!({}),
         "true",
+        false,
     );
     let (last_host, pid) = f.started();
     let mut member = spawn_member(pid);
@@ -728,18 +740,18 @@ fn a_restart_does_not_hand_over_a_preparation_of_another_attempt() {
 /// 본 작업의 handle 을 끝내 저장하지 못한 채 러너가 내려가도, 러너 밖의 취소 정리는 저장된 전처리의
 /// handle 만 보고 점유를 놓지 않는다. 다음 러너가 시작하면 예전처럼 정리한다.
 #[test]
-fn a_run_whose_handle_was_never_saved_keeps_its_permit_after_the_runner_is_gone() {
+fn a_run_whose_handle_was_never_saved_keeps_its_pool_member_after_the_runner_is_gone() {
     use tasty_memory::testing::faults::{Faults, FaultyStore};
     let faults = Arc::new(Faults::default().writing(crate::runner_host::HANDLE_KEY_PREFIX));
     let mem: Arc<Mutex<dyn MemoryStorage>> = Arc::new(Mutex::new(FaultyStore::new(faults.clone())));
-    let gpu = serde_json::json!({"semaphore": {"name": "gpu"}});
     let f = Waiting::with(
         tempfile::tempdir().unwrap(),
         mem,
         UNTIL_GO,
         60_000,
-        gpu,
+        serde_json::json!({}),
         "echo $$ > main.pid; exec sleep 60",
+        true,
     );
     let (mut runner, _) = f.started();
     f.go();
@@ -758,7 +770,7 @@ fn a_run_whose_handle_was_never_saved_keeps_its_permit_after_the_runner_is_gone(
     let next = f.restored();
     assert!(!f.ctx.task_waker_hub.is_starting(1, &f.task.id));
     assert!(settling.join().unwrap());
-    assert!(gpu_holders(&f.mem).is_empty() && !handle_left(&f.mem, &f.task.id));
+    assert!(gpu_holders(&f.ctx.pools).is_empty() && !handle_left(&f.mem, &f.task.id));
     drop(next);
     let main_proc = crate::runner_host::RunProc {
         pid: main,
@@ -771,25 +783,32 @@ fn a_run_whose_handle_was_never_saved_keeps_its_permit_after_the_runner_is_gone(
     assert!(eventually_gone(main));
 }
 
-/// 점유를 돌려주지 못했거나 task 를 읽지 못했으면 handle 을 남기고, 다음 정리가 둘 다 정리한다.
+/// 예산 예약을 돌려주지 못했거나 task 를 읽지 못했으면 handle 을 남기고, 다음 정리가 모두 정리한다.
 #[test]
 fn a_handle_stays_until_the_holdings_of_its_task_are_returned() {
-    use tasty_agent::{LeaseStore, lease::LEASE_KEY_PREFIX, semaphore::SEMAPHORE_KEY_PREFIX};
+    use tasty_agent::budget::{self, EntryOrigin, EntryState, LedgerStore};
     use tasty_memory::testing::faults::{Faults, FaultyStore};
-    for unread in [SEMAPHORE_KEY_PREFIX, LEASE_KEY_PREFIX, "tasty.agent.task."] {
+    for unread in [budget::STATE_KEY, "tasty.agent.task."] {
         let faults = Arc::new(Faults::default().reading(unread));
         let mem: Arc<Mutex<dyn MemoryStorage>> =
             Arc::new(Mutex::new(FaultyStore::new(faults.clone())));
-        let both = serde_json::json!({"semaphore": {"name": "gpu"}, "lease": {"resource": "db"}});
+        let memory = serde_json::json!({"resources": {"memory": "1Gi"}});
         let dir = tempfile::tempdir().unwrap();
-        let f = Waiting::with(dir, mem, "exec sleep 60", 60_000, both, "true");
-        let leased = || {
+        let f = Waiting::with(dir, mem, "exec sleep 60", 60_000, memory, "true", true);
+        f.ctx.budget.set_budget(budget::Budget {
+            cpu_millis: None,
+            memory_mib: Some(8 * 1024),
+        });
+        let reserved = || {
             let mut guard = f.mem.lock().unwrap();
-            let lease = LeaseStore::new(&mut *guard, HOST_OWNER).get(1, "db");
-            lease.unwrap().is_some()
+            let ledger = LedgerStore::new(&mut *guard, HOST_OWNER).load().unwrap();
+            ledger.entries.iter().any(|e| {
+                e.state == EntryState::Granted
+                    && matches!(&e.origin, EntryOrigin::Runner { task_id, .. } if *task_id == f.task.id)
+            })
         };
         let (runner, pid) = f.started();
-        assert!(f.holds_permit() && leased());
+        assert!(f.holds_pool_member() && reserved());
         f.cancel();
         drop(runner);
         assert!(gone(pid));
@@ -800,25 +819,30 @@ fn a_handle_stays_until_the_holdings_of_its_task_are_returned() {
         let unused = faults.key_reads.load(std::sync::atomic::Ordering::SeqCst);
         assert_eq!(unused, 0, "{unread}");
         assert!(handle_left(&f.mem, &f.task.id), "{unread}");
+        assert!(reserved(), "{unread}");
 
         assert!(super::super::settle_ended_task(&f.ctx, 1, &ended));
         assert!(!handle_left(&f.mem, &f.task.id), "{unread}");
-        assert!(gpu_holders(&f.mem).is_empty() && !leased(), "{unread}");
+        assert!(
+            gpu_holders(&f.ctx.pools).is_empty() && !reserved(),
+            "{unread}"
+        );
     }
 }
 
-/// semaphore 가 이미 지워졌으면 돌려줄 것이 없다. handle 이 영영 남지 않는다.
+/// 풀의 정의가 이미 지워졌어도 요소를 돌려준 것으로 끝난다. handle 이 영영 남지 않는다.
 #[test]
-fn a_semaphore_that_no_longer_exists_does_not_keep_the_handle() {
+fn a_pool_whose_definition_no_longer_exists_does_not_keep_the_handle() {
     let f = Waiting::new();
     let (runner, _) = f.started();
     f.cancel();
     drop(runner);
-    SemaphoreStore::new(&mut *f.mem.lock().unwrap(), HOST_OWNER)
-        .delete(1, "gpu")
-        .unwrap();
+    assert!(f.holds_pool_member());
+    std::fs::remove_file(tasty_agent::pool::def_path(f._dir.path(), "gpu")).unwrap();
     assert!(super::super::settle_ended_task(&f.ctx, 1, &f.current()));
     assert!(!handle_left(&f.mem, &f.task.id));
+    let held = f.ctx.pools.held_by_tasks(Some((1, &f.task.id)));
+    assert!(held.is_empty());
 }
 
 /// 러너가 끝날 때의 정리는 기한이 지났으면 시작하지 않는다. 남은 것은 다음 정리의 몫이다.
@@ -830,7 +854,7 @@ fn the_cleanup_of_a_stopping_runner_starts_nothing_after_its_deadline() {
     drop(runner);
     assert!(gone(pid));
     super::super::settle::settle_at_runner_end(&f.ctx, 1, Instant::now());
-    assert!(f.holds_permit(), "기한이 지난 뒤에 정리를 시작했다");
+    assert!(f.holds_pool_member(), "기한이 지난 뒤에 정리를 시작했다");
     super::super::settle::settle_at_runner_end(&f.ctx, 1, Instant::now() + WAIT);
-    assert!(gpu_holders(&f.mem).is_empty() && !handle_left(&f.mem, &f.task.id));
+    assert!(gpu_holders(&f.ctx.pools).is_empty() && !handle_left(&f.mem, &f.task.id));
 }

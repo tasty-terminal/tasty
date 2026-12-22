@@ -19,7 +19,6 @@ pub(super) fn agent_command_to_method_params(
             depends_on,
             on_failure,
             metadata,
-            concurrency_limit,
             reserved_for_fallback,
         } => build_task_create_params(
             *workspace_id,
@@ -28,7 +27,6 @@ pub(super) fn agent_command_to_method_params(
             depends_on,
             on_failure,
             metadata.as_deref(),
-            concurrency_limit.as_deref(),
             *reserved_for_fallback,
         ),
         TaskGraphSubmit {
@@ -119,6 +117,8 @@ pub(super) fn agent_command_to_method_params(
             inputs,
             json_inputs,
             file_inputs,
+            pool_inputs,
+            element_inputs,
             task,
             ..
         } => workflow_submit(
@@ -126,7 +126,7 @@ pub(super) fn agent_command_to_method_params(
             *workspace_id,
             file,
             &text_inputs(inputs, file_inputs),
-            json_inputs,
+            &with_element_inputs(json_inputs, pool_inputs, element_inputs),
             task.as_deref(),
         ),
         WorkflowRun {
@@ -136,6 +136,8 @@ pub(super) fn agent_command_to_method_params(
             inputs,
             json_inputs,
             file_inputs,
+            pool_inputs,
+            element_inputs,
             task,
             ..
         } => workflow_submit(
@@ -143,7 +145,7 @@ pub(super) fn agent_command_to_method_params(
             *workspace_id,
             &stored_definition(definition),
             &text_inputs(inputs, file_inputs),
-            json_inputs,
+            &with_element_inputs(json_inputs, pool_inputs, element_inputs),
             task.as_deref(),
         ),
         WorkflowDefSave { .. } | WorkflowDefList | WorkflowDefDelete { .. } => {
@@ -345,58 +347,6 @@ pub(super) fn agent_command_to_method_params(
             "agent.barrier_state",
             serde_json::json!({ "workspace_id": *workspace_id, "name": name }),
         ),
-        SemaphoreCreate {
-            workspace_id,
-            name,
-            permits,
-        } => (
-            "agent.semaphore_create",
-            serde_json::json!({
-                "workspace_id": *workspace_id,
-                "name": name,
-                "permits": *permits,
-            }),
-        ),
-        SemaphoreSetPermits {
-            workspace_id,
-            name,
-            permits,
-        } => (
-            "agent.semaphore_set_permits",
-            serde_json::json!({
-                "workspace_id": *workspace_id,
-                "name": name,
-                "permits": *permits,
-            }),
-        ),
-        SemaphoreAcquire {
-            workspace_id,
-            name,
-            holder,
-            ttl_ms,
-        } => {
-            let mut p = serde_json::json!({
-                "workspace_id": *workspace_id,
-                "name": name,
-                "holder": holder,
-            });
-            if let Some(t) = ttl_ms {
-                p["ttl_ms"] = serde_json::Value::from(*t);
-            }
-            ("agent.semaphore_acquire", p)
-        }
-        SemaphoreRelease {
-            workspace_id,
-            name,
-            holder,
-        } => (
-            "agent.semaphore_release",
-            serde_json::json!({
-                "workspace_id": *workspace_id,
-                "name": name,
-                "holder": holder,
-            }),
-        ),
         BarrierList { workspace_id } => (
             "agent.barrier_list",
             serde_json::json!({ "workspace_id": *workspace_id }),
@@ -405,53 +355,17 @@ pub(super) fn agent_command_to_method_params(
             "agent.barrier_delete",
             serde_json::json!({ "workspace_id": *workspace_id, "name": name }),
         ),
-        SemaphoreList { workspace_id } => (
-            "agent.semaphore_list",
-            serde_json::json!({ "workspace_id": *workspace_id }),
-        ),
-        SemaphoreDelete { workspace_id, name } => (
-            "agent.semaphore_delete",
-            serde_json::json!({ "workspace_id": *workspace_id, "name": name }),
-        ),
         BudgetReserve { .. }
         | BudgetGet { .. }
         | BudgetRelease { .. }
         | BudgetList
         | BudgetSet { .. } => budget_command_params(command),
-        LeaseAcquire {
-            workspace_id,
-            resource,
-            holder,
-            ttl_ms,
-            mode,
-        } => {
-            let mut p = serde_json::json!({
-                "workspace_id": *workspace_id,
-                "resource": resource,
-                "holder": holder,
-                "mode": mode,
-            });
-            if let Some(t) = ttl_ms {
-                p["ttl_ms"] = serde_json::Value::from(*t);
-            }
-            ("agent.lease_acquire", p)
+        PoolDefSave { .. } | PoolDefList | PoolDefDelete { .. } => {
+            unreachable!("pool-def commands run locally")
         }
-        LeaseRelease {
-            workspace_id,
-            resource,
-            holder,
-        } => (
-            "agent.lease_release",
-            serde_json::json!({
-                "workspace_id": *workspace_id,
-                "resource": resource,
-                "holder": holder,
-            }),
-        ),
-        LeaseList { workspace_id } => (
-            "agent.lease_list",
-            serde_json::json!({ "workspace_id": *workspace_id }),
-        ),
+        PoolList { .. } | PoolAcquire { .. } | PoolRelease { .. } | PoolClearFault { .. } => {
+            pool_command_params(command)
+        }
         TaskReduce {
             workspace_id,
             inputs,
@@ -514,7 +428,6 @@ fn build_task_create_params(
     depends_on: &[String],
     on_failure: &str,
     metadata: Option<&str>,
-    concurrency_limit: Option<&str>,
     reserved_for_fallback: bool,
 ) -> (&'static str, serde_json::Value) {
     let mut command_val = parse_inline_or_file_json(cmd_spec, "--command");
@@ -522,7 +435,6 @@ fn build_task_create_params(
     let metadata_val = metadata
         .map(|s| parse_inline_or_file_json(s, "--metadata"))
         .unwrap_or(serde_json::Value::Null);
-    let metadata_val = apply_concurrency_limit(metadata_val, concurrency_limit);
     let on_failure_val = parse_on_failure(on_failure);
 
     let mut p = serde_json::json!({
@@ -671,7 +583,7 @@ fn inject_command_workspace_id(
 }
 
 /// `--command` 같은 인자: 인라인 JSON 또는 `@path/to/file.json`.
-fn parse_inline_or_file_json(s: &str, flag: &str) -> serde_json::Value {
+pub(crate) fn parse_inline_or_file_json(s: &str, flag: &str) -> serde_json::Value {
     let json_text = if let Some(path) = s.strip_prefix('@') {
         match std::fs::read_to_string(path) {
             Ok(t) => t,
@@ -701,29 +613,42 @@ fn parse_inline_or_file_json(s: &str, flag: &str) -> serde_json::Value {
     }
 }
 
-/// concurrency-limit를 metadata.semaphore.name에 넣는다. 지정하지 않으면 원래 metadata를 유지한다.
-/// metadata에 semaphore가 이미 있으면 두 설정 중 하나를 임의로 고르지 않고 거절한다.
-fn apply_concurrency_limit(
-    metadata_val: serde_json::Value,
-    concurrency_limit: Option<&str>,
-) -> serde_json::Value {
-    let Some(name) = concurrency_limit else {
-        return metadata_val;
-    };
-    let mut obj = match metadata_val {
-        serde_json::Value::Null => serde_json::Map::new(),
-        serde_json::Value::Object(map) => map,
-        _ => {
-            crate::out::errln!("{}", tasty_i18n::t("cli.agent.metadata_not_object"));
-            std::process::exit(1);
-        }
-    };
-    if obj.contains_key("semaphore") {
-        crate::out::errln!("{}", tasty_i18n::t("cli.agent.metadata_semaphore_conflict"));
-        std::process::exit(1);
+/// 받은 요소를 묶을 터미널. `--pid` 가 먼저다. Tasty 터미널 안이면 그 surface 이고, 밖이면 이 명령을 부른 셸
+/// 프로세스다.
+fn pool_owner(pid: Option<u32>) -> serde_json::Value {
+    if let Some(pid) = pid {
+        return serde_json::json!({ "pid": pid });
     }
-    obj.insert("semaphore".to_string(), serde_json::json!({ "name": name }));
-    serde_json::Value::Object(obj)
+    let surface = std::env::var("TASTY_SURFACE_ID")
+        .ok()
+        .and_then(|id| id.parse::<u32>().ok());
+    if let Some(surface) = surface {
+        return serde_json::json!({ "surface_id": surface });
+    }
+    match tasty_agent::platform::parent::parent_pid() {
+        Some(parent) => serde_json::json!({
+            "pid": parent,
+            "started_at": tasty_agent::platform::process_start::start_time(parent),
+        }),
+        None => serde_json::json!({}),
+    }
+}
+
+/// `--input-pool` 과 `--input-element` 를 요소 타입 입력의 값(요소의 출처)으로 바꿔 JSON 입력에 더한다.
+fn with_element_inputs(
+    json_inputs: &[(String, serde_json::Value)],
+    pool_inputs: &[(String, String)],
+    element_inputs: &[(String, serde_json::Value)],
+) -> Vec<(String, serde_json::Value)> {
+    let takes = pool_inputs
+        .iter()
+        .map(|(name, pool)| (name.clone(), serde_json::json!({ "take": pool })));
+    json_inputs
+        .iter()
+        .cloned()
+        .chain(takes)
+        .chain(element_inputs.iter().cloned())
+        .collect()
 }
 
 /// 선택 인자는 준 것만 싣는다.
@@ -813,6 +738,61 @@ fn report_params(command: &ReportCommands) -> (&'static str, serde_json::Value) 
     )
 }
 
+/// 자원 풀 명령의 IPC 메서드와 인자.
+fn pool_command_params(command: &AgentCommands) -> (&'static str, serde_json::Value) {
+    use AgentCommands::*;
+    match command {
+        PoolList { pool } => {
+            let mut p = serde_json::json!({});
+            if let Some(pool) = pool {
+                p["pool"] = serde_json::Value::from(pool.as_str());
+            }
+            ("agent.pool_list", p)
+        }
+        PoolAcquire {
+            pool,
+            wait,
+            timeout,
+            for_secs,
+            pid,
+            input,
+        } => {
+            let mut p = serde_json::json!({ "pool": pool, "owner": pool_owner(*pid) });
+            if *wait {
+                p["wait"] = serde_json::Value::Bool(true);
+                // 기다리는 동안 이 명령이 끝나면 호스트가 기다리기를 그만둔다.
+                let me = std::process::id();
+                p["requester"] = serde_json::json!({
+                    "pid": me,
+                    "started_at": tasty_agent::platform::process_start::start_time(me),
+                });
+            }
+            if let Some(secs) = timeout {
+                p["timeout_ms"] = serde_json::Value::from(secs.saturating_mul(1000));
+            }
+            if let Some(secs) = for_secs {
+                p["for_ms"] = serde_json::Value::from(secs.saturating_mul(1000));
+            }
+            if let Some(input) = input {
+                p["input"] = parse_inline_or_file_json(input, "--input");
+            }
+            ("agent.pool_acquire", p)
+        }
+        PoolRelease { pool, element } => (
+            "agent.pool_release",
+            serde_json::json!({ "pool": pool, "element": element }),
+        ),
+        PoolClearFault { pool, element } => {
+            let mut p = serde_json::json!({ "pool": pool });
+            if let Some(element) = element {
+                p["element"] = serde_json::Value::from(element.as_str());
+            }
+            ("agent.pool_clear_fault", p)
+        }
+        _ => unreachable!("not a pool command"),
+    }
+}
+
 /// `budget-*` 명령의 IPC 이름과 인자.
 fn budget_command_params(command: &AgentCommands) -> (&'static str, serde_json::Value) {
     use AgentCommands::*;
@@ -845,8 +825,20 @@ fn budget_command_params(command: &AgentCommands) -> (&'static str, serde_json::
             clear_memory,
             clear,
             session,
+            limits,
+            clear_limits,
         } => {
             let mut p = serde_json::Map::new();
+            if !limits.is_empty() || !clear_limits.is_empty() {
+                let mut map = serde_json::Map::new();
+                for name in clear_limits {
+                    map.insert(name.clone(), serde_json::Value::Null);
+                }
+                for (name, amount) in limits {
+                    map.insert(name.clone(), serde_json::Value::from(*amount));
+                }
+                p.insert("limits".into(), serde_json::Value::Object(map));
+            }
             if let Some(kind) = session {
                 p.insert("session".into(), serde_json::Value::from(kind.as_str()));
             }

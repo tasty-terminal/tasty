@@ -1,4 +1,5 @@
-//! [`InputBinding`] 의 JSON 형식 — `literal`, `from_task`, `from_input` 중 하나와 그에 딸린 필드.
+//! [`InputBinding`] 의 JSON 형식 — `literal`, `from_task`, `from_job`, `from_input`, `take`,
+//! `one_of` 중 하나와 그에 딸린 필드.
 
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -66,6 +67,12 @@ impl Serialize for InputBinding {
                     );
                 }
             }
+            InputBinding::Take { request } => {
+                m.insert("take".into(), Value::String(request.take.clone()));
+                if let Some(input) = &request.input {
+                    m.insert("input".into(), input.clone());
+                }
+            }
         }
         Value::Object(m).serialize(s)
     }
@@ -127,9 +134,23 @@ impl<'de> Deserialize<'de> for InputBinding {
                 },
                 convert,
             }
+        } else if let Some(v) = m.remove("take") {
+            let Value::String(take) = v else {
+                return Err(D::Error::custom("'take' must be a pool name"));
+            };
+            if convert.is_some() {
+                return Err(D::Error::custom("a take binding takes no 'convert'"));
+            }
+            InputBinding::Take {
+                request: crate::pool::TakeRequest {
+                    take,
+                    input: m.remove("input"),
+                },
+            }
         } else {
             return Err(D::Error::custom(
-                "binding needs one of 'literal', 'from_task', 'from_job', 'from_input' or 'one_of'",
+                "binding needs one of 'literal', 'from_task', 'from_job', 'from_input', \
+                 'take' or 'one_of'",
             ));
         };
         if let Some(k) = m.keys().next() {

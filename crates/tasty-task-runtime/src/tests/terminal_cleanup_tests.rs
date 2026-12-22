@@ -4,12 +4,13 @@ use std::time::{Duration, Instant};
 #[cfg(target_os = "linux")]
 use tasty_utils::local_path::LocalPathExt as _;
 
-use tasty_agent::{AgentError, LeaseStore, SemaphoreStore, Task, TaskStore};
+use tasty_agent::{AgentError, Task, TaskStore};
 use tasty_memory::testing::faults::{Faults, FaultyStore};
 use tasty_memory::writer::{MemoryAccess, MemoryRequest, MemoryWriter, WriterStore, settle};
 use tasty_memory::{HOST_OWNER, MemoryStorage, MemoryValue, Scope};
 
 use crate::event_feed::AgentEvent;
+use crate::pool::fixture as pool_fixture;
 use crate::runner_host::handle_key;
 use crate::{TaskEffects, TaskScope, TaskService};
 
@@ -20,6 +21,8 @@ struct Fixture {
     faults: Arc<Faults>,
     service: TaskService,
     scope: TaskScope,
+    /// 풀 정의를 둔 폴더.
+    _pool_defs: tempfile::TempDir,
 }
 
 impl Fixture {
@@ -48,11 +51,13 @@ impl Fixture {
             Arc::new(crate::completion::fixture::Resolver::default()),
         );
         let scope = TaskScope::new(service.runner_registry().clone());
+        // task 둘과 task 가 아닌 요청 하나가 두 풀에서 요소를 하나씩 쥔다.
+        let pool_defs = tempfile::tempdir().unwrap();
+        for pool in ["owned", "dirs"] {
+            pool_fixture::define_slots(service.pools(), pool_defs.path(), pool, 3);
+        }
         {
             let mut mem = memory.lock().unwrap();
-            SemaphoreStore::new(&mut *mem, HOST_OWNER)
-                .create(1, "owned", 3, 1)
-                .unwrap();
             for (id, state, dependencies) in [
                 ("parent", "running", vec![]),
                 ("child", "waiting", vec!["parent"]),
@@ -61,8 +66,7 @@ impl Fixture {
                     "id":id,"workspace_id":1,"name":id,"created_at":1,
                     "command":{"kind":"custom","ipc_method":"system.ping","params":{}},
                     "state":{"kind":state},"depends_on":dependencies,
-                    "on_failure":{"kind":"abort"},
-                    "metadata":{"semaphore":{"name":"owned"},"lease":{"resource":id}}
+                    "on_failure":{"kind":"abort"},"metadata":{}
                 }))
                 .unwrap();
                 TaskStore::new(&mut *mem, HOST_OWNER, scope.agent_seq())
@@ -78,15 +82,9 @@ impl Fixture {
                     &Default::default(),
                 )
                 .unwrap();
-                assert!(
-                    SemaphoreStore::new(&mut *mem, HOST_OWNER)
-                        .acquire(1, "owned", id, None, 1)
-                        .unwrap()
-                        .acquired
-                );
-                LeaseStore::new(&mut *mem, HOST_OWNER)
-                    .acquire(1, id, id, None, Default::default(), 1)
-                    .unwrap();
+                for pool in ["owned", "dirs"] {
+                    pool_fixture::task_takes(service.pools(), pool, 1, id);
+                }
             }
             let mut other = TaskStore::read_record(&*mem, 1, &"parent".into())
                 .unwrap()
@@ -107,12 +105,10 @@ impl Fixture {
                 &Default::default(),
             )
             .unwrap();
-            SemaphoreStore::new(&mut *mem, HOST_OWNER)
-                .acquire(1, "owned", "foreign", None, 1)
-                .unwrap();
-            LeaseStore::new(&mut *mem, HOST_OWNER)
-                .acquire(1, "untouched", "foreign", None, Default::default(), 1)
-                .unwrap();
+            for (connection, pool) in [(1, "owned"), (2, "dirs")] {
+                pool_fixture::outsider_takes(service.pools(), pool, connection)
+                    .expect("an element for the request that is not a task");
+            }
         }
         Self {
             writer,
@@ -120,6 +116,7 @@ impl Fixture {
             faults,
             service,
             scope,
+            _pool_defs: pool_defs,
         }
     }
 
@@ -243,29 +240,26 @@ fn cleanup_after_delayed_continuations(queued: bool, stolen: bool, unknown: bool
         "cleanup lost: queued={queued}, earlier_recovery={stolen}, unknown={unknown}"
     );
     assert!(f.wait_for(|| f.pending() == 0));
-    let mut mem = f.memory.lock().unwrap();
+    // 요소는 저장소 본문이 끝난 뒤에 돌려준다. handle 이 지워진 직후에는 아직일 수 있다.
+    assert!(f.wait_for(|| {
+        ["owned", "dirs"]
+            .iter()
+            .all(|pool| pool_fixture::holders(f.service.pools(), pool) == ["other"])
+    }));
+    let mem = f.memory.lock().unwrap();
     assert!(
         mem.get(&Scope::Workspace(1), &handle_key("other-running"))
             .unwrap()
             .is_some()
     );
-    let holders = SemaphoreStore::new(&mut *mem, HOST_OWNER)
-        .get(1, "owned")
-        .unwrap()
-        .unwrap()
-        .holders;
-    assert_eq!(holders.len(), 1);
-    assert_eq!(
-        holders[0].id, "foreign",
-        "only task-owned holdings may be returned"
-    );
-    for id in ["parent", "child"] {
-        assert!(
-            LeaseStore::new(&mut *mem, HOST_OWNER)
-                .get(1, id)
-                .unwrap()
-                .is_none()
+    for pool in ["owned", "dirs"] {
+        assert_eq!(
+            pool_fixture::holders(f.service.pools(), pool),
+            ["other"],
+            "only task-owned holdings of pool {pool} may be returned"
         );
+    }
+    for id in ["parent", "child"] {
         assert!(
             TaskStore::read_record(&*mem, 1, &id.into())
                 .unwrap()
@@ -275,14 +269,6 @@ fn cleanup_after_delayed_continuations(queued: bool, stolen: bool, unknown: bool
                 .is_terminal()
         );
     }
-    assert_eq!(
-        LeaseStore::new(&mut *mem, HOST_OWNER)
-            .get(1, "untouched")
-            .unwrap()
-            .unwrap()
-            .holder,
-        "foreign"
-    );
     drop(mem);
     let events = f.scope.event_queue().take_pending().0;
     let mut finished: Vec<_> = events
@@ -398,14 +384,7 @@ fn queued_cancel_after_an_earlier_ack_reaps_its_owned_shell_once() {
     }));
     assert!(!std::path::Path::new(&format!("/proc/{pid}")).exists());
     assert_eq!(std::fs::read_to_string(&marker).unwrap(), "once\n");
-    let mut mem = f.memory.lock().unwrap();
-    let holders = SemaphoreStore::new(&mut *mem, HOST_OWNER)
-        .get(1, "owned")
-        .unwrap()
-        .unwrap()
-        .holders;
-    assert_eq!(holders.len(), 1);
-    assert_eq!(holders[0].id, "foreign");
+    assert!(f.wait_for(|| pool_fixture::holders(f.service.pools(), "owned") == ["other"]));
     if let Some(path) = std::env::var_os("TASTY_TASK_CLEANUP_EVIDENCE_DIR") {
         std::fs::write(
             std::path::Path::new(&path).join_local("owned-shell.json"),

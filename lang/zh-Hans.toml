@@ -2338,8 +2338,11 @@ command_workspace_id_overridden = "--command JSON 的 workspace_id({}) 与 --wor
 flag_file_read_failed = "错误：读取 {} 用于 {} 时失败：{}"
 flag_not_json = "错误：将 {} 解析为 JSON 时失败：{}"
 purge_filter_required = "错误：指定 --states 或 --older-than-ms。不允许无条件删除工作区中的所有任务。"
-metadata_not_object = "错误：与 --concurrency-limit 一起使用时，--metadata 必须为 JSON 对象"
-metadata_semaphore_conflict = "错误：--metadata 已设置 'semaphore'，移除该项或去掉 --concurrency-limit"
+pool_def_bad_name = "'{}' 不能用作资源池名称。请使用 1-64 个小写字母、数字、'_' 和 '-'。"
+pool_def_not_object = "资源池定义必须是 JSON 对象。"
+pool_def_no_name = "资源池没有名称。传入 --name，或在定义中加入 `name`。"
+pool_def_invalid = "未保存资源池定义：{}"
+pool_def_not_found = "没有名为 '{}' 的已保存资源池定义。请查看 `tasty agent pool-def-list`。"
 report_address_missing = "错误：缺少报告地址。传入 --address，或从任务运行器启动的进程中运行（该进程设置了 TASTY_TASK_REPORT）。"
 input_address_missing = "错误：缺少输入等待地址。传入 --address，或从任务运行器启动的 `run` 任务中运行（该任务设置了 TASTY_TASK_INPUT）。"
 report_address_invalid = "错误：{}"
@@ -6807,7 +6810,7 @@ help = "输出格式：markdown | json（默认值：markdown）"
 help = "ipc_calls 的排名靠前条目数（默认值：10）"
 
 [cli.help._root.agent]
-about = "智能体任务、屏障、信号量、租约、归约器和速率限制"
+about = "智能体任务、屏障、资源池、归约器和速率限制"
 
 [cli.help._root.agent.task-create]
 about = "在工作区中创建任务但不启动"
@@ -6833,9 +6836,6 @@ help = "失败处理策略：abort | continue_downstream | fallback:<task_id>（
 
 [cli.help._root.agent.task-create.arg.metadata]
 help = "元数据 JSON（自由格式，附加到任务）"
-
-[cli.help._root.agent.task-create.arg.concurrency_limit]
-help = "`metadata.semaphore.name` 的简写，限制带有相同信号量名称的任务的并发运行数（其余任务以 `ready` 状态等待，直至有可用许可）。与 `--metadata` 同时指定时会合并；若 `--metadata` 已设置 `semaphore` 则冲突"
 
 [cli.help._root.agent.task-create.arg.reserved_for_fallback]
 help = "让此回退候选任务保持等待，直到后续 task-create 通过 --on-failure fallback:<this-id> 将其关联。这样可防止运行器在两次调用之间执行它。如果始终没有主任务引用它，则一直等待"
@@ -6975,6 +6975,12 @@ help = "以 `NAME=JSON` 形式给出一个工作流输入，用于非字符串�
 [cli.help._root.agent.workflow-submit.arg.file_inputs]
 help = "以 `NAME=PATH` 形式给出一个工作流输入，文件的内容按字符串发送。文件在命令运行时读取，必须是 UTF-8。有多个输入时重复该选项"
 
+[cli.help._root.agent.workflow-submit.arg.pool_inputs]
+help = "以 `NAME=POOL` 给出一个 pool_element 类型的工作流输入。读取该输入的任务运行时从该资源池取一个空闲元素。多个输入时重复此选项"
+
+[cli.help._root.agent.workflow-submit.arg.element_inputs]
+help = "以 `NAME=POOL/ELEMENT` 给出一个 pool_element 类型的工作流输入，即终端用 `pool-acquire` 取得的元素。读取该输入的任务成为元素的所有者。多个输入时重复此选项"
+
 [cli.help._root.agent.workflow-submit.arg.task]
 help = "只运行工作流在 `tasks` 中声明的这一个任务。它的输入字段由 `--input`、`--input-file` 和 `--input-json` 填写，工作流的 job 不会运行"
 
@@ -7001,6 +7007,12 @@ help = "以 `NAME=JSON` 形式给出一个工作流输入，用于非字符串�
 
 [cli.help._root.agent.workflow-run.arg.file_inputs]
 help = "以 `NAME=PATH` 形式给出一个工作流输入，文件的内容按字符串发送。文件在命令运行时读取，必须是 UTF-8。有多个输入时重复该选项"
+
+[cli.help._root.agent.workflow-run.arg.pool_inputs]
+help = "以 `NAME=POOL` 给出一个 pool_element 类型的工作流输入。读取该输入的任务运行时从该资源池取一个空闲元素。多个输入时重复此选项"
+
+[cli.help._root.agent.workflow-run.arg.element_inputs]
+help = "以 `NAME=POOL/ELEMENT` 给出一个 pool_element 类型的工作流输入，即终端用 `pool-acquire` 取得的元素。读取该输入的任务成为元素的所有者。多个输入时重复此选项"
 
 [cli.help._root.agent.workflow-run.arg.task]
 help = "只运行定义在 `tasks` 中声明的这一个任务"
@@ -7259,61 +7271,6 @@ help = "工作区 ID（不依赖焦点，必填）"
 [cli.help._root.agent.barrier-state.arg.name]
 help = "要读取的屏障名称"
 
-[cli.help._root.agent.semaphore-create]
-about = "创建具有 N 个许可的信号量"
-
-[cli.help._root.agent.semaphore-create.arg.workspace_id]
-help = "工作区 ID（不依赖焦点，必填）"
-
-[cli.help._root.agent.semaphore-create.arg.name]
-help = "信号量名称（工作区内唯一）"
-
-[cli.help._root.agent.semaphore-create.arg.permits]
-help = "许可数量（必须 >= 1）"
-
-[cli.help._root.agent.semaphore-set-permits]
-about = "就地更改信号量的许可数量。增加时立即生效；减少时等待现有许可释放——不会撤销现有持有者的许可，在持有者数量降至新上限以下之前拒绝新的获取请求"
-
-[cli.help._root.agent.semaphore-set-permits.arg.workspace_id]
-help = "工作区 ID（不依赖焦点，必填）"
-
-[cli.help._root.agent.semaphore-set-permits.arg.name]
-help = "要调整许可数量的信号量名称"
-
-[cli.help._root.agent.semaphore-set-permits.arg.permits]
-help = "新的许可数量（必须 >= 1）"
-
-[cli.help._root.agent.semaphore-acquire]
-about = "获取 1 个许可。对同一持有者具有幂等性"
-long = """
-获取 1 个许可。对同一持有者具有幂等性。
-
-信号量已满不算错误：调用仍然成功，并返回 `acquired: false` 及当前持有者，因此应读取该字段，而非退出码。没有等待模式——重试由调用方负责。"""
-
-[cli.help._root.agent.semaphore-acquire.arg.workspace_id]
-help = "工作区 ID（不依赖焦点，必填）"
-
-[cli.help._root.agent.semaphore-acquire.arg.name]
-help = "要从中获取许可的信号量名称"
-
-[cli.help._root.agent.semaphore-acquire.arg.holder]
-help = "持有者 ID（不得为空）"
-
-[cli.help._root.agent.semaphore-acquire.arg.ttl_ms]
-help = "许可在指定毫秒数后过期。以同一持有者重新获取会续期；acquire/list 调用会回收过期许可。省略则永不过期"
-
-[cli.help._root.agent.semaphore-release]
-about = "释放许可。若持有者当前未持有许可，则不执行任何操作"
-
-[cli.help._root.agent.semaphore-release.arg.workspace_id]
-help = "工作区 ID（不依赖焦点，必填）"
-
-[cli.help._root.agent.semaphore-release.arg.name]
-help = "许可所属的信号量名称"
-
-[cli.help._root.agent.semaphore-release.arg.holder]
-help = "当前持有该许可的持有者 ID"
-
 [cli.help._root.agent.barrier-list]
 about = "列出工作区中的所有屏障"
 
@@ -7328,21 +7285,6 @@ help = "工作区 ID（不依赖焦点，必填）"
 
 [cli.help._root.agent.barrier-delete.arg.name]
 help = "要删除的屏障名称"
-
-[cli.help._root.agent.semaphore-list]
-about = "列出工作区中的所有信号量"
-
-[cli.help._root.agent.semaphore-list.arg.workspace_id]
-help = "工作区 ID（不依赖焦点，必填）"
-
-[cli.help._root.agent.semaphore-delete]
-about = "删除信号量（不存在时不执行操作）"
-
-[cli.help._root.agent.semaphore-delete.arg.workspace_id]
-help = "工作区 ID（不依赖焦点，必填）"
-
-[cli.help._root.agent.semaphore-delete.arg.name]
-help = "要删除的信号量名称"
 
 [cli.help._root.agent.budget-reserve]
 about = "为 Tasty 之外的工作，从本机预算中预留 CPU 和内存"
@@ -7403,47 +7345,78 @@ help = "删除两个轴(不限制)"
 [cli.help._root.agent.budget-set.arg.session]
 help = "不设置机器预算,而是设置这一种类(\"claude\"、\"codex\" 等 provider)的一个会话在账本中占用的量。数值向上取整,清除的轴为 0"
 
-[cli.help._root.agent.lease-acquire]
-about = "获取任意资源的租约（建议性、协作式）"
-long = """
-获取任意资源的租约（建议性、协作式）。
+[cli.help._root.agent.budget-set.arg.limits]
+help = "定义一个具名限额:本机上 NAME 可同时使用的总量。task 在 `metadata.resources.limits` 中写明自己使用的量。可重复给出,不与其他选项同时使用"
 
-退出码不表示是否获取成功。`--mode fail` 会将冲突视为错误，但 `--mode block` 会成功返回，并报告 `acquired: false` 和当前持有者，须读取该字段。租约也没有强制约束机制：它只是参与者约定读取的标记。
+[cli.help._root.agent.budget-set.arg.clear_limits]
+help = "删除一个具名限额。可重复给出"
 
-不指定 `--ttl-ms` 时，租约永不过期，只有使用相同持有者 ID 的 `lease-release` 才能释放，因此持有者终止后仍会占用资源。重启清理不涵盖这种情况，只释放任务运行时获取的租约。"""
+[cli.help._root.agent.pool-def-save]
+about = "将资源池定义保存到本机的资源池文件夹"
+long = "将资源池定义保存到本机的资源池文件夹。\n\n资源池是一组逐个借出的元素(工作文件夹、端口、设备等脚本可以命名的任何东西)。定义要么直接列出元素，要么指定创建、读取、准备和删除元素的脚本。不会向 Tasty 发送任何内容：Tasty 每次使用资源池时读取已保存的文件，因此直接编辑文件夹中的文件或复制文件进去效果相同。"
 
-[cli.help._root.agent.lease-acquire.arg.workspace_id]
-help = "工作区 ID（不依赖焦点，必填）"
+[cli.help._root.agent.pool-def-save.arg.file]
+help = "资源池定义 JSON 文件，`-` 表示标准输入"
 
-[cli.help._root.agent.lease-acquire.arg.resource]
-help = "资源标识符（如 `file:/path`、`workspace:foo`）"
+[cli.help._root.agent.pool-def-save.arg.name]
+help = "资源池名称。省略 = 定义中的 `name`"
 
-[cli.help._root.agent.lease-acquire.arg.holder]
-help = "持有者 ID（不得为空）"
+[cli.help._root.agent.pool-def-list]
+about = "列出本机保存的资源池定义"
 
-[cli.help._root.agent.lease-acquire.arg.ttl_ms]
-help = "有效期，单位为毫秒。省略则租约永不过期。过期采用延迟清理：过期租约在下次 `lease-acquire` 或 `lease-list` 时移除，而非在到期时立即移除"
+[cli.help._root.agent.pool-def-delete]
+about = "删除已保存的资源池定义"
 
-[cli.help._root.agent.lease-acquire.arg.mode]
-help = "冲突模式：fail | block（默认：fail）。`block` 不会等待，会立即返回 `acquired: false`，重试由调用方负责"
+[cli.help._root.agent.pool-def-delete.arg.pool]
+help = "资源池名称，即 `pool-def-list` 输出的值"
 
-[cli.help._root.agent.lease-release]
-about = "释放租约。仅当前持有者可释放"
+[cli.help._root.agent.pool-list]
+about = "显示各资源池的元素、各元素的持有者和取得时间，以及等待的请求数"
 
-[cli.help._root.agent.lease-release.arg.workspace_id]
-help = "工作区 ID（不依赖焦点，必填）"
+[cli.help._root.agent.pool-list.arg.pool]
+help = "只显示这个资源池"
 
-[cli.help._root.agent.lease-release.arg.resource]
-help = "获取租约时使用的资源标识符"
+[cli.help._root.agent.pool-acquire]
+about = "从资源池取一个元素归本终端所有并输出"
+long = "从资源池取一个元素归本终端所有并输出。\n\n此命令结束后，元素仍留在终端。在 Tasty 终端中，终端关闭时归还；在 Tasty 之外，运行此命令的 shell 结束时归还。用 `pool-release` 归还、`--for` 指定的时间用完，或把它交给任务(`workflow-run --input-element`)时，元素也会离开终端。接收的任务成为该元素的所有者。\n\n不带 `--wait` 时，没有空闲元素的资源池会立即回答 `acquired: false`。未取得元素时，命令输出该回答并以非零状态码退出。"
 
-[cli.help._root.agent.lease-release.arg.holder]
-help = "当前持有该租约的持有者 ID"
+[cli.help._root.agent.pool-acquire.arg.pool]
+help = "要取元素的资源池"
 
-[cli.help._root.agent.lease-list]
-about = "列出工作区中的所有租约（自动移除过期租约）"
+[cli.help._root.agent.pool-acquire.arg.wait]
+help = "等到有空闲元素为止。等待的请求按到达顺序取得"
 
-[cli.help._root.agent.lease-list.arg.workspace_id]
-help = "工作区 ID（不依赖焦点，必填）"
+[cli.help._root.agent.pool-acquire.arg.timeout]
+help = "与 `--wait` 一起使用。超过这个秒数就不再等待"
+
+[cli.help._root.agent.pool-acquire.arg.for_secs]
+help = "即使终端仍然打开，超过这个秒数也归还元素"
+
+[cli.help._root.agent.pool-acquire.arg.pid]
+help = "把元素绑定到这个进程，而不是终端或调用命令的 shell"
+
+[cli.help._root.agent.pool-acquire.arg.input]
+help = "作为请求输入交给资源池脚本的 JSON 值。可写内联 JSON 或 `@path/to/file.json`"
+
+[cli.help._root.agent.pool-release]
+about = "把终端持有的元素归还给资源池"
+long = "把终端持有的元素归还给资源池。\n\n连接到任务的元素在该任务结束时归还。"
+
+[cli.help._root.agent.pool-release.arg.pool]
+help = "元素所属的资源池"
+
+[cli.help._root.agent.pool-release.arg.element]
+help = "元素 id，即 `pool-acquire` 和 `pool-list` 显示的值"
+
+[cli.help._root.agent.pool-clear-fault]
+about = "清除资源池元素的问题标记，使其可以再次分配"
+long = "清除资源池元素的问题标记，使其可以再次分配。\n\n元素在准备脚本或删除脚本失败时被标记，在清除标记或重启 Tasty 之前不会被分配。"
+
+[cli.help._root.agent.pool-clear-fault.arg.pool]
+help = "元素所属的资源池"
+
+[cli.help._root.agent.pool-clear-fault.arg.element]
+help = "元素 id，即 `pool-list` 显示的值。省略则清除资源池的全部标记"
 
 [cli.help._root.agent.task-reduce]
 about = "将 N 个任务的结果合并为一个值（策略：first_success | all | merge_json | concat_text | custom:<cmd>）"
@@ -7922,8 +7895,8 @@ other = "其他命令："
 internal = "内部集成（由钩子和辅助程序调用，不供直接使用）："
 plugin_commands = "命令："
 agent_tasks = "任务与工作流："
-agent_sync = "屏障与信号量："
-agent_lease = "租约："
+agent_sync = "屏障："
+agent_pool = "资源池："
 agent_rate_limit = "速率限制："
 agent_budget = "本机预算："
 

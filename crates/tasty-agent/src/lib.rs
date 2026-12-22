@@ -1,4 +1,4 @@
-//! workflow와 barrier·semaphore·lease·reducer·rate limit, 장비 예산 장부를 제공한다.
+//! workflow와 barrier·자원 풀 정의·reducer·rate limit, 장비 예산 장부를 제공한다.
 //!
 //! 상태와 영속 처리는 tasty-memory를 사용하며 GUI·IPC 실행은 호스트가 담당한다.
 //! custom reducer에는 셸 실행 함수를 주입할 수 있고, run_custom_shell을 기본값으로 제공한다.
@@ -7,25 +7,22 @@
 pub mod barrier;
 pub mod budget;
 pub mod child_env;
-pub mod lease;
 pub mod platform;
+pub mod pool;
 pub mod rate_limit;
 pub mod reducer;
 pub mod runner;
-pub mod semaphore;
 pub mod task;
 
 use thiserror::Error;
 
 pub use barrier::{Barrier, BarrierState, BarrierStore};
-pub use lease::{AcquireAnyOutcome, ElasticSpec, Lease, LeaseMode, LeaseStore};
 pub use rate_limit::{ConsumeOutcome, RateLimit, RateLimitStore};
 pub use reducer::{
     ReducerInput, TypedReducerInput, extract_paths, reduce_in_process, reduce_typed,
     reduce_with_custom, run_custom_shell, run_custom_shell_with_env,
 };
 pub use runner::{DispatchHandle, DispatchOutcome, PollOutcome, RunnerLoop, TaskExecutor};
-pub use semaphore::{AcquireOutcome, ReleaseOutcome, Semaphore, SemaphoreHolder, SemaphoreStore};
 pub use task::{
     InlineFallbackSpec, OnFailure, PollSpec, PollSpecRef, ReducerStrategy, RouteDecision,
     SkipReason, Task, TaskCommand, TaskGraph, TaskId, TaskResult, TaskState, TaskStore,
@@ -48,16 +45,6 @@ pub enum AgentError {
     AlreadyTerminal(String),
     #[error("invalid argument: {0}")]
     InvalidArgument(String),
-    #[error("lease conflict: '{resource}' held by '{holder}'")]
-    LeaseConflict { resource: String, holder: String },
-    /// pool 모드(`LeaseStore::acquire_any`)에서 fixed candidates 가 전부
-    /// 점유 중이거나(elastic 이면) `max_candidates` 상한까지 합성해도 빈
-    /// 자리가 없을 때 `LeaseMode::Fail` 에서 반환.
-    #[error("lease pool exhausted: none of {candidates:?} available for '{holder}'")]
-    LeasePoolExhausted {
-        candidates: Vec<String>,
-        holder: String,
-    },
     /// task 삭제 시 다른 task 가 여전히 참조 중(`depends_on`/`Fallback.task`/
     /// `Reduce.inputs`) — `--cascade`/`--force` 없이는 거부. `referenced_by` 를
     /// 응답 `error.data` 에 실어 호출자가 다음 행동을 정할 수 있게 한다.
@@ -262,18 +249,6 @@ mod component_key_tests {
     }
 
     #[test]
-    fn semaphore_name_is_judged_in_caller_coordinates() {
-        let mut m = mem();
-        let mut store = SemaphoreStore::new(&mut m, "_host");
-        assert_caller_error(store.create(1, "v6S", 1, 0).unwrap_err(), "semaphore name");
-        assert_caller_error(
-            store.acquire(1, "v6S", "h", None, 0).unwrap_err(),
-            "semaphore name",
-        );
-        assert_caller_error(store.delete(1, "v6S").unwrap_err(), "semaphore name");
-    }
-
-    #[test]
     fn barrier_rate_limit_and_task_ids_are_judged_the_same_way() {
         let mut m = mem();
         assert_caller_error(
@@ -300,12 +275,12 @@ mod component_key_tests {
     #[test]
     fn a_multibyte_char_is_named_as_typed_and_counted_in_chars() {
         let mut m = mem();
-        let mut store = SemaphoreStore::new(&mut m, "_host");
+        let mut store = BarrierStore::new(&mut m, "_host");
         for (name, want) in [
             ("aé", "invalid char at 1: 'é'"),
             ("ab한글", "invalid char at 2: '한'"),
         ] {
-            let err = store.create(1, name, 1, 0).unwrap_err();
+            let err = store.create(1, name, 1, None, 0).unwrap_err();
             let AgentError::InvalidArgument(msg) = &err else {
                 panic!("expected InvalidArgument, got {err:?}");
             };
@@ -316,10 +291,12 @@ mod component_key_tests {
     #[test]
     fn too_long_name_reports_the_budget_left_after_the_prefix() {
         let mut m = mem();
-        let mut store = SemaphoreStore::new(&mut m, "_host");
-        let budget = tasty_memory::MAX_KEY_LEN - semaphore::SEMAPHORE_KEY_PREFIX.len();
-        store.create(1, "a".repeat(budget), 1, 0).unwrap();
-        let err = store.create(1, "a".repeat(budget + 1), 1, 0).unwrap_err();
+        let mut store = BarrierStore::new(&mut m, "_host");
+        let budget = tasty_memory::MAX_KEY_LEN - barrier::BARRIER_KEY_PREFIX.len();
+        store.create(1, "a".repeat(budget), 1, None, 0).unwrap();
+        let err = store
+            .create(1, "a".repeat(budget + 1), 1, None, 0)
+            .unwrap_err();
         let AgentError::InvalidArgument(msg) = &err else {
             panic!("expected InvalidArgument, got {err:?}");
         };

@@ -41,6 +41,8 @@ pub(crate) enum SettingsChange {
         memory: Option<Option<u32>>,
         session: Option<String>,
     },
+    /// 이름 붙인 한도(`agent.budget_limits`). 값이 `None` 인 이름은 지운다.
+    AgentLimits(Vec<(String, Option<u32>)>),
     /// debug 전용 전체 교체. 호출자가 이미 합친 설정이다.
     #[cfg(debug_assertions)]
     Replace(Box<Settings>),
@@ -139,6 +141,17 @@ impl SettingsChange {
                     agent.budget_sessions.insert(kind.clone(), value);
                 }
                 Ok(*agent != before)
+            }
+            Self::AgentLimits(changes) => {
+                let limits = &mut settings.agent.budget_limits;
+                let before = limits.clone();
+                for (name, total) in changes {
+                    match total {
+                        Some(total) => limits.insert(name.clone(), *total),
+                        None => limits.remove(name),
+                    };
+                }
+                Ok(*limits != before)
             }
             #[cfg(debug_assertions)]
             Self::Replace(new) => {

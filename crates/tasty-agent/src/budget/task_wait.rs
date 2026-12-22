@@ -75,6 +75,8 @@ fn reasons_of(reasons: &[WaitReason]) -> (Vec<TaskWaitWhy>, Option<&str>) {
             }
             WaitReason::InsufficientCpu => TaskWaitWhy::InsufficientCpu,
             WaitReason::InsufficientMemory => TaskWaitWhy::InsufficientMemory,
+            // 이름 붙인 한도의 대기는 장부 조회가 이름과 함께 보인다. 화면이 쓰는 이유 목록에는 없다.
+            WaitReason::InsufficientLimit { .. } | WaitReason::UndefinedLimit { .. } => continue,
         };
         if !whys.contains(&why) {
             whys.push(why);
@@ -136,6 +138,7 @@ mod tests {
                     cpu_millis: 1000,
                     memory_mib: 1024,
                 },
+                limits: Default::default(),
                 state: EntryState::Waiting,
                 first_waiting_at: 1,
                 granted_at: None,
@@ -160,6 +163,7 @@ mod tests {
             used: Amount::default(),
             direct: Amount::default(),
             pressure: None,
+            limits: Default::default(),
             entries,
         }
     }

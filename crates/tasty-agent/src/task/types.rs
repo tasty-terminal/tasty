@@ -60,6 +60,12 @@ pub enum TypeKind {
     Json,
     /// 같은 계약의 `types` 에 선언한 이름 있는 타입.
     Ref(String),
+    /// 자원 풀의 요소 하나. 값은 `{pool, id, value, same_machine?}` 문서이고 `fields` 가 그 모양이다.
+    /// `pool` 을 적으면 그 풀의 요소만 받는다. 값은 스크립트 출력이 아니라 풀 배정에서 온다.
+    PoolElement {
+        pool: Option<String>,
+        fields: BTreeMap<String, FieldSchema>,
+    },
 }
 
 /// object 필드 하나. `optional` 은 필드 부재 허용, `default` 는 부재 시 채울 값이다.
@@ -94,6 +100,31 @@ impl TypeSchema {
         Self::new(TypeKind::String { max_len: None })
     }
 
+    /// 자원 풀 요소 타입. `value` 는 요소 값의 타입이다.
+    pub fn pool_element(pool: Option<String>, value: TypeSchema) -> Self {
+        let field = |schema, optional| FieldSchema {
+            schema,
+            optional,
+            default: None,
+        };
+        let fields = [
+            ("pool".to_string(), field(Self::string(), false)),
+            ("id".to_string(), field(Self::string(), false)),
+            ("value".to_string(), field(value, false)),
+            (
+                "same_machine".to_string(),
+                field(Self::new(TypeKind::Boolean), true),
+            ),
+        ]
+        .into();
+        Self::new(TypeKind::PoolElement { pool, fields })
+    }
+
+    /// 자원 풀 요소 타입인가(참조는 따라가지 않는다).
+    pub fn is_pool_element(&self) -> bool {
+        matches!(self.kind, TypeKind::PoolElement { .. })
+    }
+
     /// 오류 메시지에 쓰는 짧은 타입 표기.
     pub fn describe(&self) -> String {
         let base = match &self.kind {
@@ -115,6 +146,8 @@ impl TypeSchema {
             TypeKind::Unit => "unit".to_string(),
             TypeKind::Json => "json".to_string(),
             TypeKind::Ref(name) => name.clone(),
+            TypeKind::PoolElement { pool: None, .. } => "pool_element".to_string(),
+            TypeKind::PoolElement { pool: Some(p), .. } => format!("pool_element({p})"),
         };
         if self.nullable {
             format!("{base}?")
@@ -265,6 +298,7 @@ impl TypeSchema {
                     TypeKind::List { .. } => "list",
                     TypeKind::Unit => "unit",
                     TypeKind::Json => "json",
+                    TypeKind::PoolElement { .. } => "pool_element",
                     TypeKind::Ref(_) => unreachable!("handled above"),
                 };
                 m.insert("type".into(), Value::String(ty.into()));
@@ -307,6 +341,16 @@ impl TypeSchema {
                 m.insert("items".into(), items.to_json());
                 if let Some(n) = max_len {
                     m.insert("max_len".into(), Value::from(*n));
+                }
+            }
+            TypeKind::PoolElement { pool, fields } => {
+                if let Some(pool) = pool {
+                    m.insert("pool".into(), Value::String(pool.clone()));
+                }
+                if let Some(value) = fields.get("value")
+                    && !matches!(value.schema.kind, TypeKind::Json)
+                {
+                    m.insert("value".into(), value.schema.to_json());
                 }
             }
             _ => {}
@@ -478,10 +522,35 @@ fn parse_schema(
             }
             "unit" => (TypeKind::Unit, &[]),
             "json" => (TypeKind::Json, &[]),
+            "pool_element" => {
+                let pool = match m.get("pool") {
+                    None => None,
+                    Some(Value::String(name)) if crate::pool::valid_pool_name(name) => {
+                        Some(name.clone())
+                    }
+                    Some(other) => {
+                        return Err(invalid(
+                            &child_path(path, "pool"),
+                            "pool name",
+                            describe_value(other),
+                        ));
+                    }
+                };
+                let value = match m.get("value") {
+                    None => TypeSchema::json(),
+                    Some(v) => parse_schema(v, &child_path(path, "value"), depth + 1, false)?.0,
+                };
+                let TypeKind::PoolElement { fields, .. } =
+                    TypeSchema::pool_element(None, value).kind
+                else {
+                    unreachable!("pool_element builds a pool element kind")
+                };
+                (TypeKind::PoolElement { pool, fields }, &["pool", "value"])
+            }
             other => {
                 return Err(invalid(
                     &child_path(path, "type"),
-                    "boolean|int64|float64|string|enum|object|list|unit|json",
+                    "boolean|int64|float64|string|enum|object|list|unit|json|pool_element",
                     format!("\"{other}\""),
                 ));
             }
@@ -500,6 +569,13 @@ fn parse_schema(
                 format!("\"{key}\""),
             ));
         }
+    }
+    if nullable && matches!(kind, TypeKind::PoolElement { .. }) {
+        return Err(invalid(
+            &child_path(path, "nullable"),
+            "no 'nullable' on a pool element",
+            "nullable: true",
+        ));
     }
     if nullable && matches!(kind, TypeKind::Unit | TypeKind::Json) {
         // unit·json 은 이미 null 을 받는다. 두 표기가 같은 뜻이 되지 않게 거절한다.
@@ -637,7 +713,7 @@ impl TypeDefs {
                 stack.pop();
                 r
             }
-            TypeKind::Object { fields } => {
+            TypeKind::Object { fields } | TypeKind::PoolElement { fields, .. } => {
                 for (fname, field) in fields {
                     let fpath = child_path(&child_path(path, "fields"), fname);
                     self.check_schema(&field.schema, &fpath, stack, depth + 1)?;
@@ -808,7 +884,7 @@ impl TypeDefs {
                     ))
                 }
             }
-            TypeKind::Object { fields } => {
+            TypeKind::Object { fields } | TypeKind::PoolElement { fields, .. } => {
                 let Value::Object(obj) = value else {
                     return Err(mismatch());
                 };

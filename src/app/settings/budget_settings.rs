@@ -15,6 +15,7 @@ pub(crate) fn budget(settings: &AgentSettings) -> Budget {
 pub(crate) fn apply(core: &crate::app::services::AppServices, settings: &tasty_settings::Settings) {
     let rt = core.tasks.budget();
     rt.set_budget(budget(&settings.agent));
+    rt.set_limits(settings.agent.budget_limits.clone());
     rt.set_session_amounts(
         settings
             .agent
@@ -137,6 +138,17 @@ mod tests {
             tasty_settings::MAX_BUDGET_CPU_MILLICORES,
             tasty_agent::budget::units::MAX_CPU_MILLIS
         );
+        assert_eq!(
+            tasty_settings::MAX_BUDGET_LIMIT_NAME_LEN,
+            tasty_agent::budget::units::MAX_LIMIT_NAME_LEN
+        );
+        for name in ["build_run", "a-1", "", "Build", "a b"] {
+            assert_eq!(
+                tasty_settings::limit_name_ok(name),
+                tasty_agent::budget::units::valid_limit_name(name),
+                "{name:?}"
+            );
+        }
         assert!(budget(&AgentSettings::default()).is_unlimited());
     }
 

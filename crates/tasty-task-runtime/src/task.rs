@@ -11,7 +11,6 @@ use tasty_agent::{
 };
 use tasty_memory::HOST_OWNER;
 
-use crate::task_tx::TaskTx;
 use crate::{TaskScope, TaskService};
 
 impl TaskService {
@@ -96,24 +95,6 @@ impl TaskService {
     ) -> Result<Option<Task>, AgentError> {
         let (scope, task_id) = (scope.clone(), task_id.clone());
         self.transact(move |tx| tx.task_get(&scope, workspace_id, &task_id))
-    }
-
-    /// 러너가 TTL 을 갱신하지 못해 task 의 지금 회차가 점유를 잃은 기록. 없으면 빈 목록.
-    pub fn task_holding_warnings(
-        &self,
-        scope: &TaskScope,
-        workspace_id: u32,
-        task_id: &TaskId,
-    ) -> Vec<serde_json::Value> {
-        let (svc, scope, id) = (self.clone(), scope.clone(), task_id.clone());
-        self.memory_access()
-            .run_blocking(0, move |mem| {
-                TaskTx::new(mem, &svc).task_holding_warnings(&scope, workspace_id, &id)
-            })
-            .unwrap_or_else(|error| {
-                tracing::warn!(%error, %task_id, "holding warnings not read");
-                Vec::new()
-            })
     }
 
     /// task 와 그 레코드 revision 을 같은 writer 요청 안에서 읽는다.
@@ -444,7 +425,7 @@ impl TaskService {
 
 /// 지울 task(cascade 면 그 참조자 포함) 중 Running 이 아닌데 handle 이 남은 것이 있으면 거절한다.
 /// 그 task 는 이전 회차의 프로세스가 끝난 것을 아직 확인하지 못했다. 지우면 handle 이 사라져 확인 뒤
-/// semaphore·lease 를 반환할 정리가 없어진다. Running 은 `delete_checked` 가 거절한다.
+/// 풀 요소와 예산 예약을 반환할 정리가 없어진다. Running 은 `delete_checked` 가 거절한다.
 pub(crate) fn reject_settling_targets(
     store: &TaskStore<'_>,
     workspace_id: u32,
@@ -476,7 +457,7 @@ pub(crate) fn reject_settling_targets(
 /// 이전 회차의 종료를 확인하는 중인 task 를 지우지 않는다. 지우면 점유를 반환할 정리가 없어진다.
 pub(crate) fn settling_refusal(task_id: &TaskId) -> AgentError {
     AgentError::InvalidArgument(format!(
-        "task {task_id} is waiting for exit confirmation: the processes of its previous attempt have not been confirmed ended, and its semaphore and lease are returned after that; delete it once they end"
+        "task {task_id} is waiting for exit confirmation: the processes of its previous attempt have not been confirmed ended, and its pool members and budget reservation are returned after that; delete it once they end"
     ))
 }
 
@@ -497,7 +478,7 @@ mod tests {
     #[test]
     fn typed_graph_tasks_refuse_output_placeholders_with_a_location() {
         let ok = task(json!({"kind": "custom", "ipc_method": "system.ping",
-                             "params": {"cwd": "${lease.resource}"}}));
+                             "params": {"cwd": "${other.value}"}}));
         assert!(reject_output_placeholders(0, &ok).is_ok());
         let bad = task(json!({"kind": "run", "workspace_id": 1,
                               "command": ["echo", "${task.p.output/x}"]}));

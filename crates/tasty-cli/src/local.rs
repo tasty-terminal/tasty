@@ -8,6 +8,7 @@ pub mod hook_dispatch;
 pub mod input_wait;
 pub mod machine;
 pub mod passkey;
+pub mod pool_defs;
 pub mod port;
 pub mod remote_check;
 pub mod remote_detach;

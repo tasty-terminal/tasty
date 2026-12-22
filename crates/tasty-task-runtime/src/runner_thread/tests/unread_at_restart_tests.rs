@@ -9,13 +9,14 @@ use serde_json::{Value, json};
 use tasty_agent::runner::DispatchHandle;
 use tasty_agent::task::postprocess::{PostprocessOutcome, PostprocessPhase, PostprocessReport};
 use tasty_agent::task::{Completion, TaskGraphSpec};
-use tasty_agent::{SemaphoreStore, Task, TaskResult, TaskState, TaskStore};
+use tasty_agent::{Task, TaskResult, TaskState, TaskStore};
 use tasty_memory::testing::faults::{Faults, FaultyStore};
 use tasty_memory::{HOST_OWNER, MemoryValue, PutOpts, Scope};
 
 use super::{
     PostprocessCause, RunnerRegistry, purge_and_reload_on_restart, purge_stale_agent_state_on_boot,
 };
+use crate::pool::fixture::{define_slots, holders, task_takes};
 use crate::process_gone_tests_support::OwnedChild;
 use crate::runner_host::{
     HANDLE_KEY_PREFIX, RunnerContext, handle_key, handle_value, postprocess_result_key,
@@ -26,9 +27,11 @@ const JOB: &str = "job";
 const DEAD_PID: u32 = 0xFFFF_FFFE;
 const WAIT: Duration = Duration::from_secs(20);
 
-fn ctx(faults: &Arc<Faults>) -> RunnerContext {
+/// 고장을 넣을 수 있는 저장소 위의 문맥. 요소 하나짜리 풀 `gpu` 가 있다.
+fn ctx(faults: &Arc<Faults>) -> (tempfile::TempDir, RunnerContext) {
     let store = FaultyStore::new(faults.clone());
-    RunnerContext {
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = RunnerContext {
         scope_stopping: Default::default(),
         memory: tasty_memory::writer::MemoryAccess::inline(Arc::new(Mutex::new(store))),
         agent_seq: Arc::new(AtomicU64::new(0)),
@@ -39,8 +42,11 @@ fn ctx(faults: &Arc<Faults>) -> RunnerContext {
         completion: Arc::new(crate::completion::fixture::Resolver::default()),
         report_limits: Default::default(),
         budget: Default::default(),
+        pools: Default::default(),
         host_dispatch_timeout: crate::runner_host::HOST_DISPATCH_TIMEOUT,
-    }
+    };
+    define_slots(&ctx.pools, dir.path(), "gpu", 1);
+    (dir, ctx)
 }
 
 fn tasks<R>(ctx: &RunnerContext, f: impl FnOnce(&mut TaskStore) -> R) -> R {
@@ -64,9 +70,11 @@ fn put(ctx: &RunnerContext, key: &str, value: Value) {
         .unwrap();
 }
 
-/// permit 하나인 gpu 를 쥔 Running 회차. `extra` 를 task 정의에 더한다. 회차 id 를 돌려준다.
+/// 요소 하나인 풀 gpu 의 요소를 쥔 Running 회차. `extra` 를 task 정의에 더한다. 회차 id 를 돌려준다.
 fn holding_job(ctx: &RunnerContext, extra: Value) -> String {
-    let mut task = json!({"id": JOB, "metadata": {"semaphore": {"name": "gpu"}},
+    let mut task = json!({"id": JOB,
+        "input_schema": {"type": "object", "fields": {"gpu": {"type": "pool_element"}}},
+        "bindings": {"gpu": {"take": "gpu"}},
         "command": {"kind": "run", "workspace_id": 1, "command": ["true"]}});
     let fields = extra.as_object().expect("fields").clone();
     task.as_object_mut().unwrap().extend(fields);
@@ -78,11 +86,7 @@ fn holding_job(ctx: &RunnerContext, extra: Value) -> String {
         store.set_state(1, &id, TaskState::Running, 1).unwrap();
         store.get(1, &id).unwrap().unwrap().attempt.unwrap().id
     });
-    ctx.with_store(|mem| {
-        let mut permits = SemaphoreStore::new(mem, HOST_OWNER);
-        permits.create(1, "gpu", 1, 1).unwrap();
-        assert!(permits.acquire(1, "gpu", JOB, None, 1).unwrap().acquired);
-    });
+    task_takes(&ctx.pools, "gpu", 1, JOB);
     attempt
 }
 
@@ -96,8 +100,7 @@ fn put_handle(ctx: &RunnerContext, attempt: &str, handle: &DispatchHandle, start
 }
 
 fn gpu_is_held(ctx: &RunnerContext) -> bool {
-    let gpu = ctx.with_store(|mem| SemaphoreStore::new(mem, HOST_OWNER).get(1, "gpu"));
-    !gpu.unwrap().unwrap().holders.is_empty()
+    !holders(&ctx.pools, "gpu").is_empty()
 }
 
 fn holds(what: impl FnMut() -> bool) -> bool {
@@ -107,14 +110,17 @@ fn holds(what: impl FnMut() -> bool) -> bool {
     })
 }
 
-/// 러너 하나가 회차를 끝낼 때까지 기다린다. 그 뒤 점유도 돌려줘야 한다.
+/// 러너 하나가 회차를 끝낼 때까지 기다린다. 그 뒤 요소도 돌려줘야 한다.
 fn finish(ctx: &RunnerContext, registry: &RunnerRegistry) -> Task {
     assert!(registry.start(ctx.clone(), 1));
     assert!(
         holds(|| !running(ctx)),
         "the runner never came back to the run"
     );
-    assert!(holds(|| !gpu_is_held(ctx)), "the permit is left behind");
+    assert!(
+        holds(|| !gpu_is_held(ctx)),
+        "the pool member is left behind"
+    );
     job(ctx)
 }
 
@@ -130,7 +136,7 @@ fn saved_run_result(ctx: &RunnerContext) {
 #[test]
 fn a_saved_run_result_that_was_not_read_is_read_again() {
     let faults = Arc::new(Faults::default().reading("tasty.agent.run_result."));
-    let ctx = ctx(&faults);
+    let (_dir, ctx) = ctx(&faults);
     saved_run_result(&ctx);
     Faults::arm(&faults.key_reads, 1);
     let job = finish(&ctx, &RunnerRegistry::new());
@@ -138,11 +144,11 @@ fn a_saved_run_result_that_was_not_read_is_read_again() {
     assert_eq!(job.state, TaskState::Succeeded, "{:?}", job.result);
 }
 
-/// 부팅 정리는 다시 읽을 tick 이 없으므로 회차와 점유를 남기고 러너 시작에 맡긴다.
+/// 부팅 정리는 다시 읽을 tick 이 없으므로 회차와 요소를 남기고 러너 시작에 맡긴다.
 #[test]
 fn the_boot_cleanup_leaves_a_run_it_could_not_read_to_the_runner() {
     let faults = Arc::new(Faults::default().reading("tasty.agent.run_result."));
-    let ctx = ctx(&faults);
+    let (_dir, ctx) = ctx(&faults);
     saved_run_result(&ctx);
     Faults::arm(&faults.key_reads, u32::MAX);
     purge_stale_agent_state_on_boot(&ctx, &[1]);
@@ -159,20 +165,20 @@ fn the_boot_cleanup_leaves_a_run_it_could_not_read_to_the_runner() {
 #[test]
 fn a_run_is_found_again_after_the_handles_were_not_listed() {
     let faults = Arc::new(Faults::default().listing(HANDLE_KEY_PREFIX));
-    let ctx = ctx(&faults);
+    let (_dir, ctx) = ctx(&faults);
     saved_run_result(&ctx);
     Faults::arm(&faults.prefix_lists, 1);
     let job = finish(&ctx, &RunnerRegistry::new());
     assert_eq!(job.state, TaskState::Succeeded, "{:?}", job.result);
 }
 
-/// task 목록을 읽지 못한 시작도 이어 갈 실행이 없는 회차의 점유를 돌려준다.
+/// task 목록을 읽지 못한 시작도 이어 갈 실행이 없는 회차의 요소를 돌려준다.
 #[test]
 fn a_holder_is_found_again_after_the_tasks_were_not_listed() {
     // 시작은 목록을 여러 번 읽는다. 어느 것이 실패해도 같다.
     for failures in 1..=4 {
         let faults = Arc::new(Faults::default().listing("tasty.agent.typed_task."));
-        let ctx = ctx(&faults);
+        let (_dir, ctx) = ctx(&faults);
         holding_job(&ctx, json!({}));
         let registry = RunnerRegistry::new();
         Faults::arm(&faults.prefix_lists, failures);
@@ -201,11 +207,11 @@ fn start_time(pid: u32) -> Value {
     json!(tasty_agent::platform::process_start::start_time(pid).expect("the start time"))
 }
 
-/// handle 을 읽지 못했으면 살아 있는 Run 을 실패로 끝내거나 그 permit 을 풀지 않는다.
+/// handle 을 읽지 못했으면 살아 있는 Run 을 실패로 끝내거나 그 요소를 돌려주지 않는다.
 #[test]
-fn a_live_run_whose_handle_was_not_read_keeps_its_permit() {
+fn a_live_run_whose_handle_was_not_read_keeps_its_pool_member() {
     let faults = Arc::new(Faults::default().reading(HANDLE_KEY_PREFIX));
-    let ctx = ctx(&faults);
+    let (_dir, ctx) = ctx(&faults);
     let attempt = holding_job(&ctx, json!({}));
     let child = OwnedChild::leading_group(sleeper(0));
     let handle = DispatchHandle::ShellProcess { pid: child.id() };
@@ -215,7 +221,10 @@ fn a_live_run_whose_handle_was_not_read_keeps_its_permit() {
     purge_and_reload_on_restart(&ctx, 1);
     Faults::arm(&faults.key_reads, 0);
     assert_eq!(job(&ctx).state, TaskState::Running);
-    assert!(gpu_is_held(&ctx), "the permit of a live run was returned");
+    assert!(
+        gpu_is_held(&ctx),
+        "the pool member of a live run was returned"
+    );
 
     let registry = RunnerRegistry::new();
     assert!(registry.start(ctx.clone(), 1));
@@ -250,7 +259,7 @@ fn in_postprocess(ctx: &RunnerContext) -> String {
 #[test]
 fn a_postprocess_report_that_was_not_read_is_read_again() {
     let faults = Arc::new(Faults::default().reading(&postprocess_result_key("")));
-    let ctx = ctx(&faults);
+    let (_dir, ctx) = ctx(&faults);
     let attempt = in_postprocess(&ctx);
     let handle = DispatchHandle::PostprocessProcess {
         pid: DEAD_PID,
@@ -276,13 +285,13 @@ fn a_postprocess_report_that_was_not_read_is_read_again() {
     assert_eq!(output, json!(false), "the saved report was not used");
 }
 
-/// 시간 초과로 끝낸 후처리의 묶음에 구성원이 남았으면, 보고를 읽지 못한 때가 있어도 묶음이 빌 때까지 permit 을
+/// 시간 초과로 끝낸 후처리의 묶음에 구성원이 남았으면, 보고를 읽지 못한 때가 있어도 묶음이 빌 때까지 풀 요소를
 /// 쥐고 보고를 반영하지 않는다. 실패하는 읽기가 복원의 것인지 그 뒤 tick 의 것인지를 바꿔 본다.
 #[test]
 fn an_unread_report_does_not_end_the_wait_for_the_process_group() {
     for passed in 0..3 {
         let faults = Arc::new(Faults::default().reading(&postprocess_result_key("")));
-        let ctx = ctx(&faults);
+        let (_dir, ctx) = ctx(&faults);
         let attempt = in_postprocess(&ctx);
         let mut leader = sleeper(0);
         let pid = leader.id();

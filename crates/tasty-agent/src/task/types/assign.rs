@@ -101,7 +101,14 @@ fn assignable_at(
             }
             assignable_at(sd, si, dd, di, &child_path(path, "items"), depth + 1)
         }
-        (TypeKind::Object { fields: sf }, TypeKind::Object { fields: df }) => {
+        // 요소는 요소 자리에만 들어간다. 받는 쪽이 풀을 적었으면 같은 풀의 요소여야 한다.
+        (TypeKind::PoolElement { pool: sp, .. }, TypeKind::PoolElement { pool: Some(dp), .. })
+            if sp.as_ref() != Some(dp) =>
+        {
+            Err(fail())
+        }
+        (TypeKind::Object { fields: sf }, TypeKind::Object { fields: df })
+        | (TypeKind::PoolElement { fields: sf, .. }, TypeKind::PoolElement { fields: df, .. }) => {
             if let Some(extra) = sf.keys().find(|k| !df.contains_key(*k)) {
                 return Err(err(
                     TypeErrorKind::UnexpectedField,

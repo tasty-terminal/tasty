@@ -25,6 +25,10 @@ pub struct AgentSettings {
     /// `claude`·`codex` 등)다. 적지 않은 종류는 0 이고 장부에는 개수만 보인다.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub budget_sessions: BTreeMap<String, SessionBudget>,
+    /// 이름 붙인 한도. 키는 한도 이름이고 값은 이 머신에서 그 이름으로 동시에 쓸 수 있는 전체 양이다.
+    /// task 는 `metadata.resources.limits` 에 쓰는 양을 적는다. 적지 않은 이름은 이 머신에 없는 한도다.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub budget_limits: BTreeMap<String, u32>,
 }
 
 /// 세션 종류 하나의 사용량 값. 단위는 예산과 같다.
@@ -41,6 +45,18 @@ impl SessionBudget {
     }
 }
 
+/// 한도 이름 하나의 길이 상한. `tasty_agent::budget::units` 와 같아야 하고 루트 패키지 시험이 대조한다.
+pub const MAX_BUDGET_LIMIT_NAME_LEN: usize = 64;
+
+/// 한도 이름: 소문자·숫자·`_`·`-`.
+pub fn limit_name_ok(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= MAX_BUDGET_LIMIT_NAME_LEN
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
+}
+
 impl AgentSettings {
     pub fn validate(&self) -> Result<(), String> {
         if let Some((kind, s)) = self
@@ -51,6 +67,16 @@ impl AgentSettings {
             return Err(format!(
                 "agent.budget_sessions.{kind}.cpu_millicores {} is above {MAX_BUDGET_CPU_MILLICORES}",
                 s.cpu_millicores
+            ));
+        }
+        if let Some((name, _)) = self
+            .budget_limits
+            .iter()
+            .find(|(name, total)| !limit_name_ok(name) || **total == 0)
+        {
+            return Err(format!(
+                "agent.budget_limits.{name} needs a name of lowercase letters, digits, '_' and '-' \
+                 and a whole number above 0"
             ));
         }
         match self.budget_cpu_millicores {
@@ -76,6 +102,13 @@ impl AgentSettings {
                     s.cpu_millicores = 0;
                 }
             }
+            *changed = true;
+        }
+        let before = self.budget_limits.len();
+        self.budget_limits
+            .retain(|name, total| limit_name_ok(name) && *total > 0);
+        if self.budget_limits.len() != before {
+            tracing::warn!("agent.budget_limits has an invalid name or a 0 → those are dropped");
             *changed = true;
         }
         if let Err(e) = self.validate() {
@@ -114,6 +147,21 @@ mod tests {
         assert!(changed);
         assert_eq!(s.budget_cpu_millicores, None);
         assert_eq!(s.budget_memory_mib, Some(1));
+    }
+
+    #[test]
+    fn limits_are_read_by_name_and_an_invalid_entry_is_dropped_on_load() {
+        let mut set: AgentSettings =
+            toml::from_str("[budget_limits]\nbuild_run = 2\nBad = 3\nzero = 0\n").unwrap();
+        assert!(set.validate().is_err());
+        let mut changed = false;
+        set.normalize(&mut changed);
+        assert!(changed);
+        assert_eq!(
+            set.budget_limits,
+            BTreeMap::from([("build_run".to_string(), 2)])
+        );
+        assert!(set.validate().is_ok());
     }
 
     #[test]

@@ -14,8 +14,8 @@ use tasty_utils::local_path::LocalPathExt as _;
 use tasty_agent::runner::{DispatchHandle, DispatchOutcome, PollOutcome, RunnerLoop, TaskExecutor};
 use tasty_agent::task::TaskCreateOpts;
 use tasty_agent::{
-    BarrierState, BarrierStore, LeaseMode, LeaseStore, OnFailure, SemaphoreStore, Task,
-    TaskCommand, TaskId, TaskResult, TaskState, TaskStore,
+    BarrierState, BarrierStore, OnFailure, Task, TaskCommand, TaskId, TaskResult, TaskState,
+    TaskStore,
 };
 use tasty_memory::MemoryStore;
 use tempfile::TempDir;
@@ -459,29 +459,36 @@ fn tick_with_store<E: TaskExecutor>(
     }
 }
 
-// semaphore-gated dispatch + WaitBarrier 통합 시나리오.
-// HostExecutor 가 본 crate 외부에 있으므로, *test-local* SemaphoreAwareExec /
-// BarrierAwareExec 가 동일한 규약 (metadata.semaphore 컨벤션, BarrierPoll handle)
-// 을 사용해 runner 와 store 의 상호작용을 검증한다.
+// 자리로 막는 dispatch + WaitBarrier 통합 시나리오.
+// 실제 executor 와 풀 관리자는 이 crate 밖에 있으므로, 이 파일의 PoolAwareExec / BarrierAwareExec 가 같은
+// 규약(자리를 받지 못하면 Deferred, 끝나면 release_permit 으로 반납, BarrierPoll handle)을
+// 써서 runner 와 store 의 상호작용을 검증한다.
 
 use std::cell::RefCell;
 use std::rc::Rc;
 
-struct SemaphoreAwareExec {
-    mem: Rc<RefCell<MemoryStore>>,
+/// 시험용 키 `metadata.test_gates` 에 적힌 풀마다 자리 하나를 받아야 실행하는 executor. 풀의 남은
+/// 자리는 직접 센다.
+struct PoolAwareExec {
+    /// 풀 이름과 남은 자리 수.
+    free: HashMap<String, u32>,
+    /// task 가 자리를 받은 풀.
+    held: HashMap<TaskId, Vec<String>>,
     polls: HashMap<String, std::collections::VecDeque<PollOutcome>>,
     handle_to_task: HashMap<u32, String>,
-    held_permits: HashMap<TaskId, (u32, String, String)>,
     next_pid: u32,
 }
 
-impl SemaphoreAwareExec {
-    fn new(mem: Rc<RefCell<MemoryStore>>) -> Self {
+impl PoolAwareExec {
+    fn new(pools: &[(&str, u32)]) -> Self {
         Self {
-            mem,
+            free: pools
+                .iter()
+                .map(|(name, count)| (name.to_string(), *count))
+                .collect(),
+            held: HashMap::new(),
             polls: HashMap::new(),
             handle_to_task: HashMap::new(),
-            held_permits: HashMap::new(),
             next_pid: 1,
         }
     }
@@ -489,32 +496,43 @@ impl SemaphoreAwareExec {
         self.polls
             .insert(task_id.to_string(), outcomes.into_iter().collect());
     }
+    /// 자리를 받은 task 의 id.
+    fn holders(&self) -> Vec<&str> {
+        let mut ids: Vec<&str> = self.held.keys().map(String::as_str).collect();
+        ids.sort_unstable();
+        ids
+    }
 }
 
-impl TaskExecutor for SemaphoreAwareExec {
+impl TaskExecutor for PoolAwareExec {
     fn dispatch(&mut self, task: &Task) -> DispatchOutcome {
-        if let Some(meta) = task.metadata.get("semaphore").and_then(|v| v.as_object()) {
-            let name = match meta.get("name").and_then(|v| v.as_str()) {
-                Some(n) => n.to_string(),
-                None => return DispatchOutcome::PermanentFail("missing semaphore.name".into()),
-            };
-            let holder = meta
-                .get("holder")
-                .and_then(|v| v.as_str())
-                .unwrap_or(task.id.as_str())
-                .to_string();
-            let mut mem = self.mem.borrow_mut();
-            let mut store = SemaphoreStore::new(&mut *mem, "_host");
-            // 이 test executor 에는 시계가 없고 TTL 도 쓰지 않는다 — 만료 없는 점유.
-            let outcome = match store.acquire(task.workspace_id, &name, &holder, None, 0) {
-                Ok(o) => o,
-                Err(e) => return DispatchOutcome::PermanentFail(format!("semaphore: {e}")),
-            };
-            if !outcome.acquired {
-                return DispatchOutcome::Deferred;
+        let wanted: Vec<String> = task
+            .metadata
+            .get("test_gates")
+            .and_then(|gates| gates.as_array())
+            .into_iter()
+            .flatten()
+            .filter_map(|gate| gate.as_str().map(str::to_string))
+            .collect();
+        // 요구한 풀에서 모두 받을 수 있을 때만 받는다.
+        for request in &wanted {
+            match self.free.get(request) {
+                None => {
+                    return DispatchOutcome::PermanentFail(format!(
+                        "pool: '{request}' is not defined"
+                    ));
+                }
+                Some(0) => return DispatchOutcome::Deferred,
+                Some(_) => {}
             }
-            self.held_permits
-                .insert(task.id.clone(), (task.workspace_id, name, holder));
+        }
+        for request in &wanted {
+            if let Some(free) = self.free.get_mut(request) {
+                *free -= 1;
+            }
+        }
+        if !wanted.is_empty() {
+            self.held.insert(task.id.clone(), wanted);
         }
         let pid = self.next_pid;
         self.next_pid += 1;
@@ -538,16 +556,17 @@ impl TaskExecutor for SemaphoreAwareExec {
     }
 
     fn release_permit(&mut self, task_id: &TaskId) {
-        if let Some((ws, name, holder)) = self.held_permits.remove(task_id) {
-            let mut mem = self.mem.borrow_mut();
-            let mut store = SemaphoreStore::new(&mut *mem, "_host");
-            let _ = store.release(ws, &name, &holder); // idempotent
+        // 이미 돌려준 task 는 다시 돌려주지 않는다.
+        for pool in self.held.remove(task_id).unwrap_or_default() {
+            if let Some(free) = self.free.get_mut(&pool) {
+                *free += 1;
+            }
         }
     }
 }
 
-fn tick_semaphore_exec(
-    runner: &mut RunnerLoop<SemaphoreAwareExec>,
+fn tick_pool_exec(
+    runner: &mut RunnerLoop<PoolAwareExec>,
     mem: &Rc<RefCell<MemoryStore>>,
     seq: &AtomicU64,
     now_ms: u64,
@@ -598,23 +617,17 @@ fn tick_semaphore_exec(
 }
 
 #[test]
-fn semaphore_gated_dispatch_serializes_two_tasks() {
+fn pool_gated_dispatch_serializes_two_tasks() {
     let td = tempfile::tempdir().expect("tempdir");
     let mem = MemoryStore::open(&td.path().join_local("mem.db")).expect("mem");
     let mem = Rc::new(RefCell::new(mem));
     let seq = AtomicU64::new(0);
 
-    {
-        let mut m = mem.borrow_mut();
-        let mut s = SemaphoreStore::new(&mut *m, "_host");
-        s.create(1, "g", 1, 1000).unwrap();
-    }
-
     let (id1, id2) = {
         let mut m = mem.borrow_mut();
         let mut store = TaskStore::new(&mut *m, "_host", &seq);
-        let meta1 = serde_json::json!({ "semaphore": { "name": "g" } });
-        let meta2 = serde_json::json!({ "semaphore": { "name": "g" } });
+        let meta1 = serde_json::json!({ "test_gates": ["g"] });
+        let meta2 = serde_json::json!({ "test_gates": ["g"] });
         let t1 = store
             .create(TaskCreateOpts {
                 created_by_surface: None,
@@ -642,17 +655,8 @@ fn semaphore_gated_dispatch_serializes_two_tasks() {
         (t1.id, t2.id)
     };
 
-    {
-        let mut m = mem.borrow_mut();
-        let mut store = TaskStore::new(&mut *m, "_host", &seq);
-        for tid in [&id1, &id2] {
-            let mut t = store.get(1, tid).unwrap().unwrap();
-            t.metadata = serde_json::json!({ "semaphore": { "name": "g", "holder": tid } });
-            store.put(&t).unwrap();
-        }
-    }
-
-    let mut exec = SemaphoreAwareExec::new(mem.clone());
+    // 자리가 하나뿐인 풀.
+    let mut exec = PoolAwareExec::new(&[("g", 1)]);
     exec.script(
         &id1,
         vec![PollOutcome::Done(TaskResult {
@@ -672,17 +676,18 @@ fn semaphore_gated_dispatch_serializes_two_tasks() {
 
     let mut runner = RunnerLoop::new(exec);
 
-    tick_semaphore_exec(&mut runner, &mem, &seq, 2000);
+    tick_pool_exec(&mut runner, &mem, &seq, 2000);
     {
         let mut m = mem.borrow_mut();
         let store = TaskStore::new(&mut *m, "_host", &seq);
         let t1 = store.get(1, &id1).unwrap().unwrap();
         let t2 = store.get(1, &id2).unwrap().unwrap();
-        assert_eq!(t1.state, TaskState::Running, "t1 acquired permit");
+        assert_eq!(t1.state, TaskState::Running, "t1 took the only member");
         assert_eq!(t2.state, TaskState::Ready, "t2 deferred");
     }
+    assert_eq!(runner.executor.holders(), [id1.as_str()]);
 
-    tick_semaphore_exec(&mut runner, &mem, &seq, 2500);
+    tick_pool_exec(&mut runner, &mem, &seq, 2500);
     {
         let mut m = mem.borrow_mut();
         let store = TaskStore::new(&mut *m, "_host", &seq);
@@ -691,14 +696,17 @@ fn semaphore_gated_dispatch_serializes_two_tasks() {
         assert_eq!(t1.state, TaskState::Succeeded);
         assert_eq!(t2.state, TaskState::Running, "t2 acquired after release");
     }
+    assert_eq!(runner.executor.holders(), [id2.as_str()]);
 
-    tick_semaphore_exec(&mut runner, &mem, &seq, 3000);
+    tick_pool_exec(&mut runner, &mem, &seq, 3000);
     {
         let mut m = mem.borrow_mut();
         let store = TaskStore::new(&mut *m, "_host", &seq);
         let t2 = store.get(1, &id2).unwrap().unwrap();
         assert_eq!(t2.state, TaskState::Succeeded);
     }
+    assert!(runner.executor.holders().is_empty());
+    assert_eq!(runner.executor.free["g"], 1);
 }
 
 struct BarrierAwareExec {
@@ -864,242 +872,6 @@ fn wait_barrier_task_succeeds_after_signals() {
             store.get(1, &wb_id).unwrap().unwrap().state,
             TaskState::Succeeded
         );
-    }
-}
-
-struct LeaseAwareExec {
-    mem: Rc<RefCell<MemoryStore>>,
-    polls: HashMap<String, std::collections::VecDeque<PollOutcome>>,
-    handle_to_task: HashMap<u32, String>,
-    held_leases: HashMap<TaskId, (u32, String, String)>,
-    next_pid: u32,
-}
-
-impl LeaseAwareExec {
-    fn new(mem: Rc<RefCell<MemoryStore>>) -> Self {
-        Self {
-            mem,
-            polls: HashMap::new(),
-            handle_to_task: HashMap::new(),
-            held_leases: HashMap::new(),
-            next_pid: 1,
-        }
-    }
-    fn script(&mut self, task_id: &str, outcomes: Vec<PollOutcome>) {
-        self.polls
-            .insert(task_id.to_string(), outcomes.into_iter().collect());
-    }
-}
-
-impl TaskExecutor for LeaseAwareExec {
-    fn dispatch(&mut self, task: &Task) -> DispatchOutcome {
-        if let Some(meta) = task.metadata.get("lease").and_then(|v| v.as_object()) {
-            let resource = match meta.get("resource").and_then(|v| v.as_str()) {
-                Some(r) => r.to_string(),
-                None => return DispatchOutcome::PermanentFail("missing lease.resource".into()),
-            };
-            let holder = meta
-                .get("holder")
-                .and_then(|v| v.as_str())
-                .unwrap_or(task.id.as_str())
-                .to_string();
-            let mut mem = self.mem.borrow_mut();
-            let mut store = LeaseStore::new(&mut *mem, "_host");
-            let outcome = match store.acquire(
-                task.workspace_id,
-                &resource,
-                &holder,
-                None,
-                LeaseMode::Block,
-                0,
-            ) {
-                Ok(o) => o,
-                Err(e) => return DispatchOutcome::PermanentFail(format!("lease: {e}")),
-            };
-            if !outcome.acquired {
-                return DispatchOutcome::Deferred;
-            }
-            self.held_leases
-                .insert(task.id.clone(), (task.workspace_id, resource, holder));
-        }
-        let pid = self.next_pid;
-        self.next_pid += 1;
-        self.handle_to_task.insert(pid, task.id.clone());
-        DispatchOutcome::Started(DispatchHandle::ShellProcess { pid })
-    }
-
-    fn poll(&mut self, handle: &DispatchHandle) -> PollOutcome {
-        let pid = match handle {
-            DispatchHandle::ShellProcess { pid } => *pid,
-            _ => return PollOutcome::Active,
-        };
-        let task_id = match self.handle_to_task.get(&pid) {
-            Some(t) => t.clone(),
-            None => return PollOutcome::Active,
-        };
-        self.polls
-            .get_mut(&task_id)
-            .and_then(|q| q.pop_front())
-            .unwrap_or(PollOutcome::Active)
-    }
-
-    fn release_permit(&mut self, task_id: &TaskId) {
-        if let Some((ws, resource, holder)) = self.held_leases.remove(task_id) {
-            let mut mem = self.mem.borrow_mut();
-            let mut store = LeaseStore::new(&mut *mem, "_host");
-            let _ = store.release(ws, &resource, &holder); // idempotent
-        }
-    }
-}
-
-fn tick_lease_exec(
-    runner: &mut RunnerLoop<LeaseAwareExec>,
-    mem: &Rc<RefCell<MemoryStore>>,
-    seq: &AtomicU64,
-    now_ms: u64,
-) {
-    let snapshot = {
-        let mut m = mem.borrow_mut();
-        TaskStore::new(&mut *m, "_host", seq)
-            .list(1)
-            .unwrap_or_default()
-    };
-    let staged: RefCell<Vec<(String, Option<TaskResult>, Option<TaskState>)>> =
-        RefCell::new(Vec::new());
-    runner.tick(
-        1,
-        now_ms,
-        &snapshot,
-        |_ws, id, st, _now| {
-            let mut s = staged.borrow_mut();
-            match s.iter_mut().find(|(i, _, _)| i == id) {
-                Some((_, _, slot)) => *slot = Some(st),
-                None => s.push((id.clone(), None, Some(st))),
-            }
-            Ok(())
-        },
-        |_ws, id, c, _now| {
-            let mut s = staged.borrow_mut();
-            let st = c.outcome.state();
-            match s.iter_mut().find(|(i, _, _)| i == id) {
-                Some((_, slot, st_slot)) => {
-                    *slot = Some(c.result);
-                    *st_slot = Some(st);
-                }
-                None => s.push((id.clone(), Some(c.result), Some(st))),
-            }
-            Ok(())
-        },
-    );
-    let mut m = mem.borrow_mut();
-    let mut store = TaskStore::new(&mut *m, "_host", seq);
-    for (id, r_opt, st_opt) in staged.into_inner() {
-        if let Some(r) = r_opt {
-            let _ = store.set_result(1, &id, r); // test helper — set 외 에러는 무시
-        }
-        if let Some(st) = st_opt {
-            let _ = store.set_state(1, &id, st, now_ms); // test helper — set 외 에러는 무시
-        }
-    }
-}
-
-#[test]
-fn lease_gated_dispatch_serializes_two_tasks() {
-    let td = tempfile::tempdir().expect("tempdir");
-    let mem = MemoryStore::open(&td.path().join_local("mem.db")).expect("mem");
-    let mem = Rc::new(RefCell::new(mem));
-    let seq = AtomicU64::new(0);
-
-    let (id1, id2) = {
-        let mut m = mem.borrow_mut();
-        let mut store = TaskStore::new(&mut *m, "_host", &seq);
-        let meta1 = serde_json::json!({ "lease": { "resource": "file:/shared" } });
-        let meta2 = serde_json::json!({ "lease": { "resource": "file:/shared" } });
-        let t1 = store
-            .create(TaskCreateOpts {
-                created_by_surface: None,
-                workspace_id: 1,
-                name: "t1".into(),
-                command: run_cmd(),
-                depends_on: vec![],
-                on_failure: OnFailure::Abort,
-                metadata: meta1,
-                now_ms: 1100,
-            })
-            .unwrap();
-        let t2 = store
-            .create(TaskCreateOpts {
-                created_by_surface: None,
-                workspace_id: 1,
-                name: "t2".into(),
-                command: run_cmd(),
-                depends_on: vec![],
-                on_failure: OnFailure::Abort,
-                metadata: meta2,
-                now_ms: 1101,
-            })
-            .unwrap();
-        (t1.id, t2.id)
-    };
-
-    {
-        let mut m = mem.borrow_mut();
-        let mut store = TaskStore::new(&mut *m, "_host", &seq);
-        for tid in [&id1, &id2] {
-            let mut t = store.get(1, tid).unwrap().unwrap();
-            t.metadata = serde_json::json!({
-                "lease": { "resource": "file:/shared", "holder": tid }
-            });
-            store.put(&t).unwrap();
-        }
-    }
-
-    let mut exec = LeaseAwareExec::new(mem.clone());
-    exec.script(
-        &id1,
-        vec![PollOutcome::Done(TaskResult {
-            exit_code: Some(0),
-            output: None,
-            error: None,
-        })],
-    );
-    exec.script(
-        &id2,
-        vec![PollOutcome::Done(TaskResult {
-            exit_code: Some(0),
-            output: None,
-            error: None,
-        })],
-    );
-
-    let mut runner = RunnerLoop::new(exec);
-
-    tick_lease_exec(&mut runner, &mem, &seq, 2000);
-    {
-        let mut m = mem.borrow_mut();
-        let store = TaskStore::new(&mut *m, "_host", &seq);
-        let t1 = store.get(1, &id1).unwrap().unwrap();
-        let t2 = store.get(1, &id2).unwrap().unwrap();
-        assert_eq!(t1.state, TaskState::Running, "t1 acquired lease");
-        assert_eq!(t2.state, TaskState::Ready, "t2 deferred");
-    }
-
-    tick_lease_exec(&mut runner, &mem, &seq, 2500);
-    {
-        let mut m = mem.borrow_mut();
-        let store = TaskStore::new(&mut *m, "_host", &seq);
-        let t1 = store.get(1, &id1).unwrap().unwrap();
-        let t2 = store.get(1, &id2).unwrap().unwrap();
-        assert_eq!(t1.state, TaskState::Succeeded);
-        assert_eq!(t2.state, TaskState::Running, "t2 acquired after release");
-    }
-
-    tick_lease_exec(&mut runner, &mem, &seq, 3000);
-    {
-        let mut m = mem.borrow_mut();
-        let store = TaskStore::new(&mut *m, "_host", &seq);
-        let t2 = store.get(1, &id2).unwrap().unwrap();
-        assert_eq!(t2.state, TaskState::Succeeded);
     }
 }
 

@@ -1188,6 +1188,7 @@ mod tests {
             completion: Arc::new(crate::completion::fixture::Resolver::default()),
             report_limits: Default::default(),
             budget: Default::default(),
+            pools: Default::default(),
             host_dispatch_timeout: crate::runner_host::HOST_DISPATCH_TIMEOUT,
         };
         (td, ctx)
@@ -2207,10 +2208,6 @@ mod recorded_holdings_tests;
 #[cfg(all(test, unix))]
 #[path = "runner_thread/tests/cancel_stop_tests.rs"]
 mod cancel_stop_tests;
-
-#[cfg(all(test, unix))]
-#[path = "runner_thread/tests/ttl_renewal_tests.rs"]
-mod ttl_renewal_tests;
 
 #[cfg(test)]
 #[path = "runner_thread/tests/reload_shrink_tests.rs"]

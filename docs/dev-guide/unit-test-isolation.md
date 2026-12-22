@@ -546,12 +546,6 @@ CI 는 `.github/workflows/crossplatform-check.yml` 의 `check-headless` 잡이 �
     끝나지 않는 대기만 끝낸다. `StallBudget`을 쓰지 않은 이유는 Windows에서 쉰 시간을 모두 세어 10초 기한과
     다르지 않기 때문이다. 잠금을 놓지 않은 변이는 301초에 flush 대기로 실패한다. 부하가 이 상한을 넘기면
     다시 실패할 수 있지만 그때의 메시지는 응답 유실과 구별되고 writer 계측을 함께 출력한다.
-- 제품이 시각으로 판정하면 시험이 시각을 정한다: tasty-task-runtime 의 TTL 갱신 시험은 러너가
-  tick 마다 갱신하는 lease·permit 이 TTL(300ms) 뒤에도 남는지 본다. 실제 시각으로 tick 을 돌리면
-  부하로 tick 이 늦을 때 갱신 전에 만료돼 실패했다. 지금은 `HostExecutor` 가 점유를 얻고 갱신할 때
-  `HoldingClock` 을 읽고, 시험은 `HoldingClock::manual` 시각을 tick 마다 TTL 의 1/6 씩 올린다.
-  다른 holder 의 획득과 만료 판정도 그 시각으로 하며, 매 tick 의 `maintain` 직전에 점유가 아직
-  만료되지 않았는지 단언해 갱신 누락과 늦은 갱신 주기를 함께 잡는다.
   주입 시계와 실제 시각이 섞인 경우도 같다. `pty.rs`의 유휴 회수 시험은 spawn 기준 시각이 `FakeClock`의
   고정 시각이고 `lazy_sweep`은 실제 시각과 비교한다. 한도 1초일 때는 `core()` 생성 뒤 1초가 지나면
   회수 단계 전에 spawn이나 list가 먼저 회수해 실패했다. `core()` 바로 뒤에 1100ms를 쉬면 항상 재현됐고,

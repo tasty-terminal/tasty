@@ -35,7 +35,7 @@ Tasty 의 모든 API 는 **사용자 행동**(키보드/마우스/OS 네이티�
 - 작업은 의존 관계 그래프와 상태 기계로 관리한다. 의존하는 작업이 모두 끝나야 다음 작업이 시작되고, 순환 의존은 작업을 만들 때 거부한다.
 - 작업이 실패하면 뒤따르는 작업을 건너뛰거나, 그대로 진행시키거나, 대체 작업으로 넘길 수 있다.
 - 끝난 작업의 출력을 뒤 작업의 입력으로 넘길 수 있다. reduce 작업은 여러 결과를 하나로 합친다(첫 성공, 전체 수집, JSON 병합, 텍스트 이어붙이기, 사용자 명령).
-- semaphore 는 동시에 도는 에이전트 수를 제한하고, lease 는 자원을 사용 중으로 표시하고, barrier 는 여러 에이전트가 모일 때까지 기다리고, rate limit 은 호출 빈도를 제한한다.
+- 자원 풀은 같은 종류의 자원 여러 개(작업 폴더·포트·장치)를 요청마다 하나씩 나눠 주고 요청이 끝나면 돌려받고, barrier 는 여러 에이전트가 모일 때까지 기다리고, rate limit 은 호출 빈도를 제한한다.
 - 자식 Claude·Codex도 그래프의 노드가 된다. 기본 완료 기준은 Claude의 idle·needs_input, Codex의 idle이다. Codex의 승인 대기는 완료로 처리하지 않는다. 자식이 종료되면 실패 정책을 적용한다.
 - 진행 상황은 탭에서 실시간 그래프로 보고(`tasty new tab --type workflow_graph`), CLI 에서는 JSON 이나 Graphviz dot 으로 받는다.
 
@@ -77,7 +77,7 @@ cargo build --release
 
 ## 핵심 기능
 
-- **여러 AI 에이전트의 작업을 한 터미널에서 조율한다** — workflow와 barrier·semaphore·lease·reduce·rate-limit으로 병렬 작업을 관리([`docs/features/agent-collaboration/index.md`](docs/features/agent-collaboration/index.md))
+- **여러 AI 에이전트의 작업을 한 터미널에서 조율한다** — workflow와 barrier·자원 풀·reduce·rate-limit으로 병렬 작업을 관리([`docs/features/agent-collaboration/index.md`](docs/features/agent-collaboration/index.md))
 - **GUI 없이도 완전히 동작한다** — CLI/IPC 만으로 surface 를 만들고 끄고 입출력까지 다룰 수 있어 CI/서버 환경에 그대로 올라간다(headless 빌드: `cargo build --no-default-features` — gui 빌드에 `--headless` 를 줘도 headless 가 되지 않는다, [`docs/features/headless-pty/index.md`](docs/features/headless-pty/index.md))
 - **키보드만으로 화면을 선택·복사한다** — vi 스타일 카피 모드(hjkl 이동·visual 선택·검색)와 GPU 커서 시각화([`docs/features/clipboard/index.md`](docs/features/clipboard/index.md))
 - **배포용 설치 파일을 한 번에 뽑는다** — `cargo build --profile dist` + Justfile 로 DMG / MSI / AppImage 를 자동 빌드

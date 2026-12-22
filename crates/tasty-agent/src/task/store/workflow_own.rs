@@ -260,6 +260,55 @@ impl TaskStore<'_> {
         })
     }
 
+    /// 그 실행의 머리가 저장돼 있는가.
+    pub fn has_workflow_run(&self, workspace_id: WorkspaceId, run_id: &str) -> Result<bool> {
+        Ok(record::read_head(&*self.mem, workspace_id, run_id)?.is_some())
+    }
+
+    /// 방금 접수한 실행을 없던 것으로 한다. 접수한 쪽이 접수를 마무리하지 못했을 때 부른다. 실행이 끝났는지
+    /// 묻지 않고 task·job 레코드·실행 머리·활성화 레코드를 지우고, 접수할 때 그 task 몫으로 잡은 예산 예약을
+    /// 돌려준다. 이 모두가 원자 묶음 하나다: 실행만 지워지고 예약이 남거나 그 반대인 상태가 없다. 호출자는 그
+    /// 실행의 task 가 하나도 시작되지 않게 막은 채 부른다. 그래도 실행 중인 task 가 있으면 지우지 않고 거절한다.
+    pub fn withdraw_workflow_run(
+        &mut self,
+        workspace_id: WorkspaceId,
+        run_id: &str,
+    ) -> Result<WorkflowDeleteReport> {
+        let head = record::read_head(&*self.mem, workspace_id, run_id)?.ok_or_else(|| {
+            refused(
+                run_id,
+                None,
+                None,
+                WorkflowRefusal::RunNotFound,
+                format!("no workflow run {run_id} in workspace {workspace_id}"),
+            )
+        })?;
+        let all = self.list(workspace_id)?;
+        let mut deleted = Vec::new();
+        for t in all.iter().filter(|t| run_of(t) == Some(run_id)) {
+            if matches!(t.state, TaskState::Running) {
+                return Err(AgentError::TaskRunning(t.id.clone()));
+            }
+            deleted.push(t.id.clone());
+        }
+        deleted.sort();
+        let jobs: Vec<String> = head.jobs.iter().map(|j| j.id.clone()).collect();
+        let owner = self.owner.clone();
+        self.delete_run_records_and(workspace_id, run_id, &deleted, &jobs, |staged| {
+            crate::budget::LedgerStore::new(staged, &owner).transact(|ledger| {
+                for id in &deleted {
+                    crate::budget::runner_forget(ledger, workspace_id, id);
+                }
+            })
+        })?;
+        Ok(WorkflowDeleteReport {
+            run_id: run_id.to_string(),
+            deleted,
+            jobs,
+            dry_run: false,
+        })
+    }
+
     /// 실행의 task·job 레코드·머리를 원자 묶음 하나로 지운다.
     pub(super) fn delete_run_records(
         &mut self,
@@ -267,6 +316,18 @@ impl TaskStore<'_> {
         run_id: &str,
         tasks: &[TaskId],
         jobs: &[String],
+    ) -> Result<()> {
+        self.delete_run_records_and(workspace_id, run_id, tasks, jobs, |_| Ok(()))
+    }
+
+    /// [`Self::delete_run_records`] 와 같되, 같은 원자 묶음에 `also` 가 하는 쓰기를 함께 넣는다.
+    fn delete_run_records_and(
+        &mut self,
+        workspace_id: WorkspaceId,
+        run_id: &str,
+        tasks: &[TaskId],
+        jobs: &[String],
+        also: impl FnOnce(&mut StagedMemory) -> Result<()>,
     ) -> Result<()> {
         let (owner, seq) = (self.owner.clone(), self.seq);
         let scope = Scope::Workspace(workspace_id);
@@ -286,6 +347,7 @@ impl TaskStore<'_> {
                 .delete(&owner, &scope, &record::run_key(run_id)?, None)?;
             store.prune_graph_records(workspace_id)?;
         }
+        also(&mut staged)?;
         staged
             .commit()
             .map_err(|e| AgentError::from(e.error))

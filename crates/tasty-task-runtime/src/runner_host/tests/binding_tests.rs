@@ -105,7 +105,7 @@ fn a_tick_between_staging_and_activation_dispatches_nothing() {
 fn run_inputs_reach_argv_and_stdin_as_values_without_reinterpretation() {
     let (_td, ctx) = fresh_ctx();
     let mut runner = RunnerLoop::new(HostExecutor::new(ctx.clone()));
-    let tricky = "${task.p.output} $(echo injected) ${lease.resource}";
+    let tricky = "${task.p.output} $(echo injected) ${other.value}";
     let graph = json!({"contract_version": 2, "tasks": [
         {"id": "p", "command": {"kind": "custom", "ipc_method": "system.ping"},
          "output_schema": {"type": "object", "fields": {"msg": {"type": "string"}}}},
@@ -378,6 +378,50 @@ fn mapped_cwd_is_resolved_when_the_task_runs() {
             dir.to_str()
         );
     }
+}
+
+/// 요소 타입 입력 필드는 이 task 에 이어진 풀 요소의 문서를 받는다. 문서는 입력 snapshot 에 들어가고 매핑한
+/// 자리(cwd·argv)로 실행에 넘어간다.
+#[cfg(unix)]
+#[test]
+fn a_pool_element_taken_for_the_task_reaches_the_input_snapshot_and_the_command() {
+    use crate::pool::fixture;
+
+    let (td, ctx) = fresh_ctx();
+    let mut runner = RunnerLoop::new(HostExecutor::new(ctx.clone()));
+    let dir = td.path().join_local("element dir");
+    std::fs::create_dir(&dir).unwrap();
+    std::fs::write(dir.join_local("marker"), "").unwrap();
+    fixture::define(
+        &ctx.pools,
+        td.path(),
+        json!({"name": "wt", "elements": [{"id": "wt-a", "value": dir}]}),
+    );
+    let graph = json!({"contract_version": 2, "tasks": [
+        {"id": "c",
+         "command": {"kind": "run", "workspace_id": 1,
+             "command": ["sh", "-c", "test -f marker && printf '%s' \"$1\"", "sh"]},
+         "input_schema": {"type": "object", "fields": {
+             "tree": {"type": "pool_element", "pool": "wt", "value": {"type": "string"}}}},
+         "bindings": {"tree": {"take": "wt"}},
+         "input_mapping": {"cwd": "/tree/value", "args": ["/tree/id"]}}
+    ]});
+    store_op(&ctx, |s| s.submit_graph(1, spec(graph), 0).unwrap());
+    tick_until_terminal(&ctx, &mut runner, "c");
+
+    let c = get(&ctx, "c");
+    assert_eq!(c.state, TaskState::Succeeded, "{:?}", c.result);
+    let snap = c.input_snapshot.expect("snapshot");
+    assert_eq!(
+        snap.value.to_internal(),
+        json!({"tree": {"pool": "wt", "id": "wt-a", "value": dir}})
+    );
+    assert_eq!(snap.execution.cwd.as_deref(), dir.to_str());
+    assert_eq!(snap.execution.args, vec!["wt-a".to_string()]);
+    let raw = c.typed_result.expect("typed result").raw;
+    assert_eq!(raw.execution.expect("raw output")["stdout"]["text"], "wt-a");
+    // 끝난 task 는 요소를 돌려준다.
+    assert!(fixture::holders(&ctx.pools, "wt").is_empty());
 }
 
 #[cfg(unix)]

@@ -151,7 +151,7 @@ pub enum PollOutcome {
 /// dispatch 의 3-way 결과.
 ///
 /// - `Started(h)` — dispatch 성공, Ready → Running 전이 + handle 보관.
-/// - `Deferred` — 이번 tick 의 dispatch 불가 (예: semaphore permit 미점유).
+/// - `Deferred` — 이번 tick 의 dispatch 불가 (예: 빈 풀 요소 없음).
 ///   state 전이 X, 다음 tick 재시도.
 /// - `PermanentFail(e)` — 즉시 실패. 기존 `Err(String)` 흡수 — `ImmediateFail` handle
 ///   로 wrapping 되어 다음 tick poll 에서 Failed 로 흡수된다.
@@ -173,7 +173,7 @@ pub trait TaskExecutor {
         self.poll(handle)
     }
     /// task 가 종결(Succeeded/Failed/Cancelled) 됐을 때 permit 등을 해제.
-    /// 기본 구현은 no-op — semaphore 통합이 없는 executor 는 override 불필요.
+    /// 기본 구현은 no-op — 점유를 쥐지 않는 executor 는 override 불필요.
     fn release_permit(&mut self, _task_id: &TaskId) {}
     /// 저장소에 예약된 후처리 실행을 시작한다([`crate::task::TaskStore::begin_postprocess_run`]
     /// 을 기록한 뒤에만 프로세스를 띄운다). 기본 구현은 후처리를 실행하지 못한다.

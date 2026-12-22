@@ -2327,8 +2327,11 @@ command_workspace_id_overridden = "--command JSON의 workspace_id({})가 --works
 flag_file_read_failed = "오류: {} 파일을 읽지 못했습니다 ({} 옵션에 사용): {}"
 flag_not_json = "오류: {} 옵션 값을 JSON으로 읽을 수 없습니다: {}"
 purge_filter_required = "오류: --states 또는 --older-than-ms를 지정하세요. 워크스페이스의 모든 작업을 조건 없이 삭제할 수 없습니다."
-metadata_not_object = "오류: --concurrency-limit과 함께 쓰려면 --metadata가 JSON 객체여야 합니다"
-metadata_semaphore_conflict = "오류: --metadata에 이미 'semaphore'가 있습니다. 이를 지우거나 --concurrency-limit을 빼세요"
+pool_def_bad_name = "풀 이름에 '{}' 값을 쓸 수 없습니다. 영문 소문자, 숫자, '_', '-' 로 1~64자를 쓰세요."
+pool_def_not_object = "풀 정의는 JSON 객체여야 합니다."
+pool_def_no_name = "풀 이름이 없습니다. --name 을 주거나 정의에 `name` 을 넣으세요."
+pool_def_invalid = "풀 정의를 저장하지 않았습니다: {}"
+pool_def_not_found = "'{}' 이름으로 저장된 풀 정의가 없습니다. `tasty agent pool-def-list` 를 보세요."
 report_address_missing = "오류: report 주소가 없습니다. --address를 주거나 작업 러너가 띄운 프로세스(TASTY_TASK_REPORT가 있음)에서 실행하세요."
 input_address_missing = "오류: 입력 대기 주소가 없습니다. --address를 주거나 작업 러너가 띄운 `run` 작업(TASTY_TASK_INPUT이 있음)에서 실행하세요."
 report_address_invalid = "오류: {}"
@@ -6605,7 +6608,7 @@ help = "출력 형식: markdown | json (기본값: markdown)"
 help = "ipc_calls 의 상위 항목 개수 (기본값: 10)"
 
 [cli.help._root.agent]
-about = "에이전트 작업·barrier·semaphore·lease·reducer·호출 비율 제한을 관리합니다"
+about = "에이전트 작업·barrier·자원 풀·reducer·호출 비율 제한을 관리합니다"
 
 [cli.help._root.agent.task-create]
 about = "워크스페이스에 작업을 만들되 바로 실행하지는 않습니다"
@@ -6628,9 +6631,6 @@ help = "실패 시 처리: abort | continue_downstream | fallback:<task_id>(기�
 
 [cli.help._root.agent.task-create.arg.metadata]
 help = "메타데이터 JSON (자유 형식, task 에 붙는다)"
-
-[cli.help._root.agent.task-create.arg.concurrency_limit]
-help = "`metadata.semaphore.name`을 지정하는 간단한 옵션입니다. 같은 세마포어의 작업이 동시에 실행될 수를 제한하며 나머지는 사용권이 날 때까지 `ready`로 기다립니다. `--metadata`와 함께 쓰면 병합하지만 이미 `semaphore`가 있으면 충돌합니다."
 
 [cli.help._root.agent.task-create.arg.reserved_for_fallback]
 help = "나중에 task-create --on-failure fallback:<this-id>로 본 작업과 연결할 때까지 fallback 후보를 waiting으로 둡니다. 두 호출 사이에 러너가 후보를 실행하는 일을 막습니다. 본 작업이 끝내 연결되지 않으면 계속 대기합니다"
@@ -6764,6 +6764,12 @@ help = "워크플로 입력 하나를 `NAME=JSON` 으로 준다. 문자열이 �
 [cli.help._root.agent.workflow-submit.arg.file_inputs]
 help = "워크플로 입력 하나를 `NAME=PATH` 로 준다. 파일의 글을 문자열로 보낸다. 파일은 명령을 실행할 때 읽으며 UTF-8 이어야 한다. 입력이 여럿이면 옵션을 반복한다"
 
+[cli.help._root.agent.workflow-submit.arg.pool_inputs]
+help = "pool_element 타입의 워크플로 입력 하나를 `NAME=POOL` 로 준다. 그 입력을 읽는 작업이 실행될 때 그 풀의 빈 요소를 받는다. 입력이 여럿이면 옵션을 반복한다"
+
+[cli.help._root.agent.workflow-submit.arg.element_inputs]
+help = "pool_element 타입의 워크플로 입력 하나를 `NAME=POOL/ELEMENT` 로 준다. 터미널이 `pool-acquire` 로 받아 둔 요소다. 그 입력을 읽는 작업이 요소의 주인이 된다. 입력이 여럿이면 옵션을 반복한다"
+
 [cli.help._root.agent.workflow-submit.arg.task]
 help = "워크플로가 `tasks` 에 선언한 이 작업 하나만 실행한다. 그 작업의 입력 필드를 `--input`, `--input-file`, `--input-json` 으로 채우고, 워크플로의 job 은 실행하지 않는다"
 
@@ -6790,6 +6796,12 @@ help = "워크플로 입력 하나를 `NAME=JSON` 으로 준다. 문자열이 �
 
 [cli.help._root.agent.workflow-run.arg.file_inputs]
 help = "워크플로 입력 하나를 `NAME=PATH` 로 준다. 파일의 글을 문자열로 보낸다. 파일은 명령을 실행할 때 읽으며 UTF-8 이어야 한다. 입력이 여럿이면 옵션을 반복한다"
+
+[cli.help._root.agent.workflow-run.arg.pool_inputs]
+help = "pool_element 타입의 워크플로 입력 하나를 `NAME=POOL` 로 준다. 그 입력을 읽는 작업이 실행될 때 그 풀의 빈 요소를 받는다. 입력이 여럿이면 옵션을 반복한다"
+
+[cli.help._root.agent.workflow-run.arg.element_inputs]
+help = "pool_element 타입의 워크플로 입력 하나를 `NAME=POOL/ELEMENT` 로 준다. 터미널이 `pool-acquire` 로 받아 둔 요소다. 그 입력을 읽는 작업이 요소의 주인이 된다. 입력이 여럿이면 옵션을 반복한다"
 
 [cli.help._root.agent.workflow-run.arg.task]
 help = "정의가 `tasks` 에 선언한 이 작업 하나만 실행한다"
@@ -7042,58 +7054,6 @@ help = "워크스페이스 id (포커스 무관 — 필수)"
 [cli.help._root.agent.barrier-state.arg.name]
 help = "읽을 barrier 이름"
 
-[cli.help._root.agent.semaphore-create]
-about = "permit N 개짜리 세마포어를 만든다"
-
-[cli.help._root.agent.semaphore-create.arg.workspace_id]
-help = "워크스페이스 id (포커스 무관 — 필수)"
-
-[cli.help._root.agent.semaphore-create.arg.name]
-help = "세마포어 이름 (워크스페이스 안에서 유일)"
-
-[cli.help._root.agent.semaphore-create.arg.permits]
-help = "permit 수 (1 이상)"
-
-[cli.help._root.agent.semaphore-set-permits]
-about = "세마포어의 사용권 수를 바꿉니다. 늘리면 즉시 적용합니다. 줄여도 기존 사용권을 회수하지 않으며, 현재 사용자 수가 새 한도보다 적어질 때까지 신규 획득 요청을 거절합니다."
-
-[cli.help._root.agent.semaphore-set-permits.arg.workspace_id]
-help = "워크스페이스 id (포커스 무관 — 필수)"
-
-[cli.help._root.agent.semaphore-set-permits.arg.name]
-help = "크기를 바꿀 세마포어 이름"
-
-[cli.help._root.agent.semaphore-set-permits.arg.permits]
-help = "새 permit 수 (1 이상)"
-
-[cli.help._root.agent.semaphore-acquire]
-about = "permit 하나를 잡는다. 같은 holder 면 idempotent 하다"
-long = "사용권 하나를 획득합니다. 같은 holder로 반복 호출해도 추가로 획득하지 않습니다.\n\n빈자리가 없으면 호출은 성공하되 `acquired: false`와 현재 holder 목록을 반환합니다. 종료 코드만 보지 말고 acquired 값을 확인하세요. 기다리는 기능은 없으므로 필요하면 호출자가 다시 시도해야 합니다."
-
-[cli.help._root.agent.semaphore-acquire.arg.workspace_id]
-help = "워크스페이스 id (포커스 무관 — 필수)"
-
-[cli.help._root.agent.semaphore-acquire.arg.name]
-help = "permit 을 가져올 세마포어 이름"
-
-[cli.help._root.agent.semaphore-acquire.arg.holder]
-help = "holder id (비어 있으면 안 된다)"
-
-[cli.help._root.agent.semaphore-acquire.arg.ttl_ms]
-help = "permit의 유효 기간(밀리초)입니다. 같은 holder로 다시 획득하면 갱신하며, 만료된 permit은 acquire/list 호출에서 회수합니다. 생략하면 만료되지 않습니다"
-
-[cli.help._root.agent.semaphore-release]
-about = "permit 을 반납한다. 그 holder 가 쥐고 있지 않으면 no-op"
-
-[cli.help._root.agent.semaphore-release.arg.workspace_id]
-help = "워크스페이스 id (포커스 무관 — 필수)"
-
-[cli.help._root.agent.semaphore-release.arg.name]
-help = "그 permit 이 속한 세마포어 이름"
-
-[cli.help._root.agent.semaphore-release.arg.holder]
-help = "지금 그 permit 을 쥐고 있는 holder id"
-
 [cli.help._root.agent.barrier-list]
 about = "워크스페이스의 barrier 를 전부 나열한다"
 
@@ -7108,21 +7068,6 @@ help = "워크스페이스 id (포커스 무관 — 필수)"
 
 [cli.help._root.agent.barrier-delete.arg.name]
 help = "지울 barrier 이름"
-
-[cli.help._root.agent.semaphore-list]
-about = "워크스페이스의 세마포어를 전부 나열한다"
-
-[cli.help._root.agent.semaphore-list.arg.workspace_id]
-help = "워크스페이스 id (포커스 무관 — 필수)"
-
-[cli.help._root.agent.semaphore-delete]
-about = "세마포어를 지운다 (없으면 no-op)"
-
-[cli.help._root.agent.semaphore-delete.arg.workspace_id]
-help = "워크스페이스 id (포커스 무관 — 필수)"
-
-[cli.help._root.agent.semaphore-delete.arg.name]
-help = "지울 세마포어 이름"
 
 [cli.help._root.agent.budget-reserve]
 about = "Tasty 밖의 작업을 위해 이 장비의 예산에서 CPU와 메모리를 예약한다"
@@ -7183,42 +7128,78 @@ help = "두 축을 모두 지운다(제한 없음)"
 [cli.help._root.agent.budget-set.arg.session]
 help = "장비 예산 대신 이 종류(\"claude\"·\"codex\" 같은 provider)의 세션 하나가 장부에서 차지하는 양을 정한다. 값은 올림하고 비운 축은 0 이다"
 
-[cli.help._root.agent.lease-acquire]
-about = "임의 resource 에 lease 를 잡는다 (권고적·협조적)"
-long = "리소스의 사용권을 표시하는 lease를 획득합니다. 참여자가 이 표시를 확인하고 따르는 방식이며 리소스 접근 자체를 강제로 막지는 않습니다.\n\n충돌 시 `--mode fail`은 오류를 반환합니다. `--mode block`은 기다리지 않고 성공 응답에 `acquired: false`와 현재 holder를 담습니다. 획득 여부는 종료 코드가 아니라 acquired로 확인하세요.\n\n`--ttl-ms`를 생략하면 자동 만료되지 않습니다. 같은 holder ID로 `lease-release`해야 해제되므로 holder가 종료되어도 lease는 남습니다. 재시작 때 정리하는 대상은 작업 실행이 얻은 lease뿐입니다."
+[cli.help._root.agent.budget-set.arg.limits]
+help = "이름 붙인 한도를 정한다. 이 머신에서 NAME 을 동시에 쓸 수 있는 전체 양이다. task 는 쓰는 양을 `metadata.resources.limits` 에 적는다. 여러 번 줄 수 있고 다른 옵션과 함께 주지 않는다"
 
-[cli.help._root.agent.lease-acquire.arg.workspace_id]
-help = "워크스페이스 id (포커스 무관 — 필수)"
+[cli.help._root.agent.budget-set.arg.clear_limits]
+help = "이름 붙인 한도를 지운다. 여러 번 줄 수 있다"
 
-[cli.help._root.agent.lease-acquire.arg.resource]
-help = "resource 식별자 (예: `file:/path`, `workspace:foo`)"
+[cli.help._root.agent.pool-def-save]
+about = "자원 풀 정의를 이 장비의 풀 폴더에 저장한다"
+long = "자원 풀 정의를 이 장비의 풀 폴더에 저장한다.\n\n풀은 하나씩 빌려주는 요소(작업 폴더, 포트, 장치 등 스크립트가 이름 붙일 수 있는 것)의 모음이다. 정의는 요소를 직접 나열하거나, 요소를 만들고 읽고 준비하고 지우는 스크립트를 적는다. Tasty 로 보내는 것은 없다. Tasty 는 풀을 쓸 때마다 저장된 파일을 읽으므로, 폴더의 파일을 직접 고치거나 복사해 넣어도 같다."
 
-[cli.help._root.agent.lease-acquire.arg.holder]
-help = "holder id (비어 있으면 안 된다)"
+[cli.help._root.agent.pool-def-save.arg.file]
+help = "풀 정의 JSON 파일. `-` 는 표준 입력"
 
-[cli.help._root.agent.lease-acquire.arg.ttl_ms]
-help = "유효 기간(밀리초). 생략하면 만료되지 않습니다. 만료된 lease는 다음 `lease-acquire`나 `lease-list` 호출 때 제거합니다."
+[cli.help._root.agent.pool-def-save.arg.name]
+help = "풀 이름. 생략하면 정의의 `name`"
 
-[cli.help._root.agent.lease-acquire.arg.mode]
-help = "충돌 모드: fail | block (기본값: fail). `block` 은 기다리지 않는다 — 곧바로 `acquired: false` 로 돌아오고, 재시도는 호출자 몫이다"
+[cli.help._root.agent.pool-def-list]
+about = "이 장비에 저장된 풀 정의를 나열한다"
 
-[cli.help._root.agent.lease-release]
-about = "lease 를 푼다. 현재 holder 만 풀 수 있다"
+[cli.help._root.agent.pool-def-delete]
+about = "저장된 풀 정의를 지운다"
 
-[cli.help._root.agent.lease-release.arg.workspace_id]
-help = "워크스페이스 id (포커스 무관 — 필수)"
+[cli.help._root.agent.pool-def-delete.arg.pool]
+help = "풀 이름. `pool-def-list` 에 나온 값"
 
-[cli.help._root.agent.lease-release.arg.resource]
-help = "lease 를 잡았던 resource 식별자"
+[cli.help._root.agent.pool-list]
+about = "풀마다 요소, 요소를 가진 쪽과 받은 시각, 기다리는 요청 수를 보여 준다"
 
-[cli.help._root.agent.lease-release.arg.holder]
-help = "지금 그 lease 를 쥐고 있는 holder id"
+[cli.help._root.agent.pool-list.arg.pool]
+help = "이 풀만 보여 준다"
 
-[cli.help._root.agent.lease-list]
-about = "워크스페이스의 lease 를 전부 나열한다 (만료된 것은 자동 evict)"
+[cli.help._root.agent.pool-acquire]
+about = "풀에서 요소 하나를 이 터미널 몫으로 받아 출력한다"
+long = "풀에서 요소 하나를 이 터미널 몫으로 받아 출력한다.\n\n받은 요소는 이 명령이 끝난 뒤에도 터미널에 남는다. Tasty 터미널에서는 그 터미널이 닫힐 때 돌아가고, Tasty 밖에서는 이 명령을 실행한 셸이 끝날 때 돌아간다. `pool-release` 로 돌려줄 때, `--for` 로 준 시간이 지났을 때, 작업에 넘겼을 때(`workflow-run --input-element`)에도 터미널을 떠난다. 넘겨받은 작업이 그 요소의 주인이 된다.\n\n`--wait` 가 없으면 빈 요소가 없는 풀은 곧바로 `acquired: false` 로 답한다. 요소를 받지 못하면 그 응답을 출력하고 0이 아닌 종료 코드로 끝난다."
 
-[cli.help._root.agent.lease-list.arg.workspace_id]
-help = "워크스페이스 id (포커스 무관 — 필수)"
+[cli.help._root.agent.pool-acquire.arg.pool]
+help = "요소를 받을 풀"
+
+[cli.help._root.agent.pool-acquire.arg.wait]
+help = "빈 요소가 생길 때까지 기다린다. 기다리는 요청은 온 순서대로 받는다"
+
+[cli.help._root.agent.pool-acquire.arg.timeout]
+help = "`--wait` 와 함께 쓴다. 이 초가 지나면 기다리기를 그만둔다"
+
+[cli.help._root.agent.pool-acquire.arg.for_secs]
+help = "터미널이 열려 있어도 이 초가 지나면 요소를 돌려준다"
+
+[cli.help._root.agent.pool-acquire.arg.pid]
+help = "요소를 터미널이나 명령을 부른 셸 대신 이 프로세스에 묶는다"
+
+[cli.help._root.agent.pool-acquire.arg.input]
+help = "풀의 스크립트에 요청 입력으로 넘기는 JSON 값. 인라인 JSON 또는 `@path/to/file.json`"
+
+[cli.help._root.agent.pool-release]
+about = "터미널이 가진 요소를 풀에 돌려준다"
+long = "터미널이 가진 요소를 풀에 돌려준다.\n\n작업에 이어진 요소는 그 작업이 끝날 때 돌아간다."
+
+[cli.help._root.agent.pool-release.arg.pool]
+help = "요소가 속한 풀"
+
+[cli.help._root.agent.pool-release.arg.element]
+help = "요소 id. `pool-acquire` 와 `pool-list` 에 나온 값"
+
+[cli.help._root.agent.pool-clear-fault]
+about = "풀 요소의 문제 표시를 지워 다시 배정될 수 있게 한다"
+long = "풀 요소의 문제 표시를 지워 다시 배정될 수 있게 한다.\n\n요소는 준비 스크립트나 삭제 스크립트가 실패하면 표시되고, 표시를 지우거나 Tasty 를 다시 시작할 때까지 배정되지 않는다."
+
+[cli.help._root.agent.pool-clear-fault.arg.pool]
+help = "요소가 속한 풀"
+
+[cli.help._root.agent.pool-clear-fault.arg.element]
+help = "요소 id. `pool-list` 에 나온 값. 생략하면 풀의 모든 표시를 지운다"
 
 [cli.help._root.agent.task-reduce]
 about = "task N 개의 결과를 하나의 값으로 합친다 (전략: first_success | all | merge_json | concat_text | custom:<cmd>)"
@@ -7642,8 +7623,8 @@ other = "기타 명령:"
 internal = "내부 연동 (훅·도우미가 호출하며 직접 사용하지 않음):"
 plugin_commands = "명령:"
 agent_tasks = "작업·워크플로:"
-agent_sync = "배리어·세마포어:"
-agent_lease = "임대(lease):"
+agent_sync = "배리어:"
+agent_pool = "자원 풀:"
 agent_rate_limit = "속도 제한:"
 agent_budget = "장비 예산:"
 

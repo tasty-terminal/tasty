@@ -22,6 +22,10 @@ pub enum Rounding {
     Down,
 }
 
+/// 이름 붙인 한도의 양(이름 → 양). 머신에서는 그 이름으로 동시에 쓸 수 있는 전체 양이고, 요청에서는
+/// 쓰는 양이다.
+pub type Limits = std::collections::BTreeMap<String, u32>;
+
 /// CPU·메모리 양. 장부 안의 단위는 밀리코어와 MiB 다.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Amount {
@@ -186,14 +190,17 @@ pub fn read_field(
 }
 
 /// task `metadata.resources` 또는 예약 요청의 `{cpu?, memory?}` 를 요구량으로 바꾼다(올림).
-/// 없는 축은 0 이다. `limit` 같은 다른 필드는 받지 않는다.
+/// 없는 축은 0 이다. 이름 붙인 한도(`limits`)는 [`parse_limits`] 가 읽는다. 그 밖의 필드는 받지 않는다.
 pub fn parse_request(value: &serde_json::Value) -> Result<Amount, String> {
     let obj = value.as_object().ok_or_else(|| {
         "resources must be an object like {\"cpu\": \"2\", \"memory\": \"9Gi\"}".to_string()
     })?;
-    if let Some(other) = obj.keys().find(|k| *k != "cpu" && *k != "memory") {
+    if let Some(other) = obj
+        .keys()
+        .find(|k| *k != "cpu" && *k != "memory" && *k != LIMITS_KEY)
+    {
         return Err(format!(
-            "resources: unknown field {other:?} (only 'cpu' and 'memory' are read)"
+            "resources: unknown field {other:?} (only 'cpu', 'memory' and 'limits' are read)"
         ));
     }
     let text = |key: &str| -> Result<Option<String>, String> {
@@ -214,6 +221,52 @@ pub fn parse_request(value: &serde_json::Value) -> Result<Amount, String> {
             .transpose()?
             .unwrap_or(0),
     })
+}
+
+/// 이름 붙인 한도를 적는 필드.
+pub const LIMITS_KEY: &str = "limits";
+/// 한도 이름의 최대 길이.
+pub const MAX_LIMIT_NAME_LEN: usize = 64;
+
+/// 한도 이름으로 쓸 수 있는가. 영문 소문자·숫자·`_`·`-` 이다.
+pub fn valid_limit_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= MAX_LIMIT_NAME_LEN
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
+}
+
+/// `{"<이름>": <양>}` 을 읽는다. 양은 0 보다 큰 정수다. task 의 `resources.limits`(쓰는 양)와 머신의 한도
+/// 정의(전체 양)가 같은 모양이다.
+pub fn parse_limit_map(value: &serde_json::Value, what: &str) -> Result<Limits, String> {
+    let obj = value
+        .as_object()
+        .ok_or_else(|| format!("{what} must be an object like {{\"build_run\": 1}}"))?;
+    let mut limits = Limits::new();
+    for (name, amount) in obj {
+        if !valid_limit_name(name) {
+            return Err(format!(
+                "{what}: {name:?} is not a limit name (lowercase letters, digits, '_' and '-', \
+                 up to {MAX_LIMIT_NAME_LEN} characters)"
+            ));
+        }
+        let amount = amount
+            .as_u64()
+            .and_then(|n| u32::try_from(n).ok())
+            .filter(|n| *n > 0)
+            .ok_or_else(|| format!("{what}.{name} must be a whole number above 0"))?;
+        limits.insert(name.clone(), amount);
+    }
+    Ok(limits)
+}
+
+/// task `metadata.resources` 가 적은 이름 붙인 한도의 사용량. 적지 않았으면 비어 있다.
+pub fn parse_limits(resources: &serde_json::Value) -> Result<Limits, String> {
+    match resources.get(LIMITS_KEY) {
+        None | Some(serde_json::Value::Null) => Ok(Limits::new()),
+        Some(value) => parse_limit_map(value, "resources.limits"),
+    }
 }
 
 /// 밀리코어를 사람이 읽는 값으로(정수 코어면 `"2"`, 아니면 `"500m"`).

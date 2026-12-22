@@ -21,6 +21,8 @@
 
 ### Added
 
+- [자원 풀](docs/features/agent-collaboration/index.md#자원-풀)을 추가했다. 풀마다 요소의 고정 목록이나 요소를 만들고·읽고·준비하고·지우는 스크립트를 등록하면, Tasty가 빈 요소를 골라 작업의 입력 필드나 터미널 하나에 잇고 작업이 끝나거나 터미널이 닫히면 돌려받는다. 작업은 `pool_element` 타입 입력으로 요소를 받는다. 뒤 작업이 그 요소를 입력으로 받게 정의하면(`from_task` … `read: "element"`), 앞 작업이 성공으로 끝날 때 요소가 풀로 돌아가지 않고 뒤 작업으로 넘어간다. 터미널은 `tasty agent pool-acquire`·`pool-release`로 받고 돌려주며(`pool-acquire`는 요소를 받지 못하면 0이 아닌 종료 코드로 끝난다), `workflow-run --input-element`로 받아 둔 요소를 작업에 넘긴다. 정의는 `pool-def-save`·`pool-def-list`·`pool-def-delete`로, 상태와 문제 표시는 `pool-list`·`pool-clear-fault`로 다룬다.
+- [이름 붙인 한도](docs/features/agent-collaboration/index.md#장비-예산과-이름-붙인-한도)를 추가했다. `tasty agent budget-set --limit <이름>=<양>`(설정 `[agent.budget_limits]`)으로 머신마다 한도를 정하고, 작업이 `metadata.resources.limits`에 쓰는 양을 적으면 쓰는 양의 합이 한도를 넘지 않게 실행한다. 작업의 `metadata.on_unavailable`은 풀 요소나 예산·한도를 바로 받지 못할 때 기다릴지 실패할지를 정한다. 작업은 풀 요소·한도·예산을 모두 받을 수 있을 때 한꺼번에 차지하고, 기다리는 동안에는 새로 받은 요소나 예약을 쥐지 않는다.
 - 데스크톱 앱을 시작할 때 [기본 제공 플러그인의 업데이트와 새 플러그인](docs/features/plugin-system/index.md#시작할-때-번들-업데이트)을 함께 확인하고 설치를 미룰 수 있다.
 - Workflow가 여는 [새 agent 세션](docs/dev-guide/agent-runner.md#새-세션-옵션)에 provider 옵션을 지정하거나 앞 단계의 결과로 선택할 수 있다.
 - 원격 워크스페이스의 workflow 그래프도 [예산을 기다리는 작업](docs/surfaces/workflow-graph/screens/graph.md#예산을-기다리는-task)과 그 이유를 보인다. 원격 쪽 Tasty도 이 버전 이상이어야 한다.
@@ -62,13 +64,11 @@
 
 ### Fixed
 
-- 저장소 오류로 [task의 점유](docs/dev-guide/agent-runner.md#dispatch-게이트-lease--semaphore)를 돌려주지 못하면 semaphore나 lease가 계속 잡혀 있던 문제를 고쳤다. 러너가 켜져 있는 동안 돌려줄 때까지 다시 시도하며, 그동안 같은 task를 다시 시작하지 않는다. 러너가 먼저 꺼지면 남을 수 있는 경우는 같은 절의 "한계"에 있다.
 - 러너를 다시 시작할 때 앞 회차가 저장한 실행 결과로 지금 회차를 끝낼 수 있던 문제를 고쳤다.
-- Linux와 macOS에서 후처리를 취소하거나 후처리가 시간을 초과하면, 후처리의 프로세스 그룹에 남은 프로세스(스스로 다른 세션이나 그룹으로 옮긴 것은 제외)가 모두 끝나기 전에 [점유](docs/dev-guide/agent-runner.md#dispatch-게이트-lease--semaphore)를 돌려줄 수 있던 문제를 고쳤다. 후처리의 시작 시각을 읽지 못했을 때와 Windows에서는 전과 같이 직접 띄운 프로세스의 종료만 확인한다.
+- Linux와 macOS에서 후처리를 취소하거나 후처리가 시간을 초과하면, 후처리의 프로세스 그룹에 남은 프로세스(스스로 다른 세션이나 그룹으로 옮긴 것은 제외)가 모두 끝나기 전에 [점유](docs/dev-guide/agent-runner.md#dispatch-게이트-자원-풀--장비-예산)를 돌려줄 수 있던 문제를 고쳤다. 후처리의 시작 시각을 읽지 못했을 때와 Windows에서는 전과 같이 직접 띄운 프로세스의 종료만 확인한다.
 - 본 작업이 끝난 직후 러너를 다시 시작하면 [후처리](docs/dev-guide/agent-runner.md#호스트-재시작-후-정리--핸들-영속)가 남은 task가 끝나지 않던 문제를 고쳤다. 이제 후처리를 이어 실행한다.
 - 이벤트가 밀려 플러그인 창을 열지 못할 때 플러그인이 답을 받지 못하고, 이것이 되풀이되면 새 창 요청이 모두 거절되던 문제를 고쳤다. 이제 [`-32065`](docs/architecture/boot-sequence.md)로 답한다.
 - 러너를 시작할 때 저장소를 한 번 읽지 못하면 실행 중인 task를 실패나 결과 불명으로 끝내고 점유를 돌려주거나, 남은 task를 다음 시작까지 잊던 문제를 고쳤다. 이제 읽을 수 있을 때까지 [점유를 남기고 다시 확인한다](docs/dev-guide/agent-runner.md#호스트-재시작-후-정리--핸들-영속). 재시작 뒤 복원한 외부 보고 대기의 시간 초과를 저장소가 잠시 받지 못해 기록하지 못하면 task가 계속 실행 중으로 남던 문제도 고쳤다.
-- `holder`를 따로 지정한 semaphore·lease와 `candidates` 풀에서 얻은 lease가 재시작 뒤에 남아 다른 task를 막던 문제를 고쳤다. [실제로 얻은 점유](docs/dev-guide/agent-runner.md#호스트-재시작-후-정리--핸들-영속)를 저장해 두었다가 회차가 끝나면 돌려준다.
 - 이벤트가 밀려 파일을 열지 못할 때 [파일 처리](docs/features/file-handler/index.md) 실행이 끝나지 않던 문제를 고쳤다. 이제 실패로 끝난다.
 - 터미널로 보내는 입력이 debug 빌드 로그에, 엔진이 없는 창이 받은 키 입력이 경고 로그에 그대로 남던 문제를 고쳤다.
 - Linux에서 [WebView](docs/design/systems/webview.md) 위의 안내나 단축키 도움말을 닫은 뒤 그 자리가 검게 남는 경우가 있던 것을 고쳤다. 잘라 냈던 페이지 그림이 다시 드러나면 페이지 전체를 다시 그린다.
@@ -109,14 +109,11 @@
 - [파일 핸들러 선택기](docs/features/file-handler/index.md)의 그룹 라벨 자간을 디자인에 맞췄다.
 - 저장된 워크플로 실행이나 작업의 기록을 해석하지 못했을 때, 조회가 실행이나 작업이 없거나 인자가 잘못됐다는 오류(`-32602`)로 답하던 문제를 고쳤다. 이제 내부 오류(`-32603`)로 답한다.
 - 다른 머신에 맡긴 [워크플로 작업](docs/dev-guide/agent-runner.md#workflow-실행)이 접수 응답을 잃었을 때 다른 머신에서 한 번 더 실행될 수 있던 문제를 고쳤다. 이제 처음 맡긴 머신에 다시 닿아 그 실행을 이어받는다.
-- 세마포어나 리스를 쥔 작업을 다른 머신에 맡긴 동안 Tasty를 다시 시작하면, 그 작업을 실패로 끝내고 점유를 돌려주던 문제를 고쳤다. 이제 점유를 유지하고 맡긴 실행을 이어 기다린다.
 - 다른 머신에 맡긴 작업이 그 머신의 일시적인 거절(명령 큐 포화 등)이나 저장 실패(디스크 가득 참 등) 때문에 실패하던 문제를 고쳤다. 이제 다시 시도하며, 저장하지 못한 것을 그 머신에서 확인하면 다른 머신에도 맡긴다. 실행했을 수 있는데 확인할 수 없는 작업은 실패가 아니라 결과 불명(`unknown`)으로 끝나며, 대체 작업이나 재시도를 시작하지 않는다.
-- 다른 머신에 맡긴 작업을 러너가 꺼져 있거나 그 머신과 연결이 끊긴 동안 취소하면 그 머신의 실행이 계속되던 문제를 고쳤다. 연결될 때까지 취소를 다시 시도한다. 작업의 점유는 그 머신이 프로세스까지 끝냈거나 실행이 없다고 답할 때까지 유지하며, 그때까지 재시도를 시작하지 않는다. TTL을 준 점유는 러너가 꺼져 있는 동안 먼저 만료될 수 있다.
-- 작업을 취소하자마자 재시도하면, 취소한 프로세스나 다른 머신에 맡긴 실행이 계속되고 재시도한 작업도 시작되지 않던 문제를 고쳤다. 명령·전처리·후처리와 맡긴 실행은 앞의 것이 [끝난 것을 확인한 뒤](docs/dev-guide/agent-runner.md#dispatch-게이트-lease--semaphore)에 시작한다.
-- [전처리](docs/dev-guide/agent-runner.md#전처리-cli-preprocess)가 도는 작업을 취소하거나 그동안 Tasty를 다시 시작하면, 전처리가 끝나기 전에 세마포어나 리스를 돌려주던 문제를 고쳤다. 다시 시작한 뒤에는 남은 전처리가 끝난 것을 확인하고, 그 작업은 실패가 아니라 결과 불명(`unknown`)으로 끝난다.
+- 다른 머신에 맡긴 작업을 러너가 꺼져 있거나 그 머신과 연결이 끊긴 동안 취소하면 그 머신의 실행이 계속되던 문제를 고쳤다. 연결될 때까지 취소를 다시 시도한다. 그 머신이 프로세스까지 끝냈거나 실행이 없다고 답할 때까지 재시도를 시작하지 않는다.
+- 작업을 취소하자마자 재시도하면, 취소한 프로세스나 다른 머신에 맡긴 실행이 계속되고 재시도한 작업도 시작되지 않던 문제를 고쳤다. 명령·전처리·후처리와 맡긴 실행은 앞의 것이 [끝난 것을 확인한 뒤](docs/dev-guide/agent-runner.md#dispatch-게이트-자원-풀--장비-예산)에 시작한다.
+- [전처리](docs/dev-guide/agent-runner.md#전처리-cli-preprocess)가 도는 작업을 취소하거나 그동안 Tasty를 다시 시작하면, 전처리가 끝난 것을 확인하지 않고 그 작업을 정리하던 문제를 고쳤다. 다시 시작한 뒤에는 남은 전처리가 끝난 것을 확인하고, 그 작업은 실패가 아니라 결과 불명(`unknown`)으로 끝난다.
 - 전처리가 끝나는 순간에 작업을 취소하면 본 작업이 시작될 수 있던 문제와, 전처리가 시간을 초과했는데도 본 작업을 시작할 수 있던 문제를 고쳤다.
-- 전처리나 후처리가 도는 작업을 취소한 직후 러너를 멈추면 세마포어나 리스가 다음 러너 시작까지 남던 문제를 고쳤다. 프로세스가 3초 안에 끝나지 않거나 취소한 작업을 바로 재시도한 경우에는 다음 러너가 시작할 때 돌려준다.
-- 러너가 지켜보지 않는 동안 취소한 작업을 정리하다가 저장에 실패하면 세마포어나 리스가 돌아오지 않을 수 있던 문제를 고쳤다. 이제 다음 정리에서 다시 돌려준다.
 - `agent.workflow_list`를 `request_key`로 조회할 때 해석하지 못한 실행 기록을 알리지 않고 빼던 문제를 고쳤다. 이제 [`unreadable`](docs/reference/api.md#에이전트-협업-agent)에 싣는다. 작업을 맡긴 머신에 이런 기록이 있으면 실행이 없다고 보지 않고 다시 맡기지 않는다.
 - 자리가 없다는 답을 받고 기다리던 [맡긴 작업](docs/dev-guide/agent-runner.md#workflow-실행)이 Tasty를 다시 시작한 뒤 자리가 났어도 앞의 거절을 한 번 더 받던 문제를 고쳤다.
 - 다른 머신에 맡긴 작업이 실행되는 동안 그 머신의 Tasty가 다시 시작하거나 그 머신에서 결과를 알 수 없게 되면, 맡긴 쪽에 계속 실행 중으로 보이던 문제를 고쳤다. 이제 결과 불명(`unknown`)으로 끝나고 점유를 돌려준다.
@@ -182,6 +179,8 @@
 
 ### Removed
 
+- (BREAK) semaphore와 lease를 자원 풀과 이름 붙인 한도로 대체했다. semaphore·lease 명령을 부르거나 task에 `metadata.semaphore`·`metadata.lease`를 적던 workflow와 스크립트가 영향을 받는다. 자원 하나를 골라 쓰는 일에는 [자원 풀](docs/features/agent-collaboration/index.md#자원-풀)의 `pool_element` 입력을, 동시 실행 수를 세는 일에는 [이름 붙인 한도](docs/features/agent-collaboration/index.md#장비-예산과-이름-붙인-한도)(`metadata.resources.limits`)를 쓴다. CLI `tasty agent semaphore-create`·`semaphore-acquire`·`semaphore-release`·`semaphore-set-permits`·`semaphore-list`·`semaphore-delete`·`lease-acquire`·`lease-release`·`lease-list`와 `task-create --concurrency-limit`, 같은 이름의 IPC `agent.semaphore_*`·`agent.lease_*`가 없어졌다. task의 `metadata.semaphore`·`metadata.lease`·`metadata.holder`는 만들거나 제출할 때 이유와 함께 거절한다. 명령의 `${lease.resource}` 치환, 점유의 TTL과 `task-get`의 `holding_warnings`도 없어졌다. 저장소에 남은 semaphore·lease 기록은 읽지 않는다.
+- (BREAK) 다른 머신에 맡기는 task의 동시 실행 제한을 맡기는 머신에서 판정하지 않는다. `take`로 받는 풀 요소와 이름 붙인 한도는 맡은 머신의 것을 쓴다. 그 풀이나 한도를 정의하지 않은 머신은 후보에서 빠지고, 정의한 후보가 하나도 없으면 작업이 바로 실패한다.
 - (BREAK) Agent 세션 권한 토큰 `ui.tool_item`을 지웠다. 아무 IPC도 열지 않던 토큰이라 세션이 할 수 있는 일은 달라지지 않는다. `session.issue`나 `plugin.grant_agent_permission`에 이 토큰을 넘기면 알 수 없는 토큰으로 거절하므로 목록에서 뺀다.
 - (BREAK) Agent 세션 권한 토큰 `process.spawn`·`completion_strategy.define`·`file_handler.define`·`file_handler.extend:<id>`·`file_handler.handle:<id>`·`hook_handler.define`·`hook_handler.handle:<id>`·`ext:<plugin_id>`를 지웠다. 모두 아무 IPC도 열지 않던 토큰이라 세션이 할 수 있는 일은 달라지지 않는다. `ui.tool_item`과 같이 `session.issue`나 `plugin.grant_agent_permission`에 넘기면 알 수 없는 토큰으로 거절하므로 목록에서 뺀다. 저장된 세션에 남은 토큰은 무시한다.
 

@@ -1,29 +1,31 @@
-//! 점유 반환을 저장하지 못한 회차. handle 과 점유의 기록을 남겨 다음 tick 이나 다음 복원이 다시 반환한다.
-//! 저장 실패는 실제 저장소에서 주입한다.
+//! 예산 예약의 반환을 저장하지 못한 회차. handle 과 예약의 기록을 남겨 다음 tick 이나 다음 복원이 다시
+//! 반환한다. 풀 요소는 task 가 끝난 것을 저장소에서 확인한 뒤에 돌려주므로, 장부만 읽지 못할 때는 곧바로
+//! 돌아가고 저장소 전체가 멈춘 동안에는 task 에 이어진 채 남는다. 저장 실패는 실제 저장소에서 주입한다.
 
 use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use serde_json::json;
+use tasty_agent::budget::{self, Budget, EntryOrigin, EntryState, LedgerStore};
 use tasty_agent::runner::{DispatchHandle, DispatchOutcome, TaskExecutor};
-use tasty_agent::semaphore::SEMAPHORE_KEY_PREFIX;
 use tasty_agent::task::TaskCreateOpts;
-use tasty_agent::{
-    LeaseMode, LeaseStore, OnFailure, SemaphoreStore, Task, TaskCommand, TaskId, TaskState,
-    TaskStore,
-};
+use tasty_agent::{OnFailure, Task, TaskCommand, TaskId, TaskState, TaskStore};
 use tasty_memory::testing::faults::{Faults, FaultyStore};
 use tasty_memory::{HOST_OWNER, MemoryStorage, Scope};
 
+use super::elements::{Claim, Short};
 use super::{HostExecutor, RunnerContext, handle_key};
+use crate::pool::fixture::{define_slots, holders, outsider_takes, wants};
 
 /// 어느 호스트도 쓰지 않는 PID. 끝난 실행의 handle 에 쓴다.
 const DEAD_PID: u32 = 0xFFFF_FFFE;
 
-fn ctx(faults: &Arc<Faults>) -> RunnerContext {
+/// 고장을 넣을 수 있는 저장소 위의 문맥. 요소 1개짜리 풀 `gpu` 와 메모리 예산 8Gi 를 둔다. 돌려준 폴더는
+/// 풀 정의가 있는 곳이라 시험이 끝날 때까지 쥔다.
+fn ctx(faults: &Arc<Faults>) -> (tempfile::TempDir, RunnerContext) {
     let memory: Arc<Mutex<dyn MemoryStorage>> =
         Arc::new(Mutex::new(FaultyStore::new(faults.clone())));
-    RunnerContext {
+    let ctx = RunnerContext {
         scope_stopping: Arc::new(AtomicBool::new(false)),
         memory: tasty_memory::writer::MemoryAccess::inline(memory),
         agent_seq: Arc::new(AtomicU64::new(0)),
@@ -34,47 +36,70 @@ fn ctx(faults: &Arc<Faults>) -> RunnerContext {
         completion: Arc::new(crate::completion::fixture::Resolver::default()),
         report_limits: Default::default(),
         budget: Default::default(),
+        pools: Default::default(),
         host_dispatch_timeout: crate::runner_host::HOST_DISPATCH_TIMEOUT,
-    }
+    };
+    let dir = tempfile::tempdir().unwrap();
+    define_slots(&ctx.pools, dir.path(), "gpu", 1);
+    ctx.budget.set_budget(Budget {
+        cpu_millis: None,
+        memory_mib: Some(8 * 1024),
+    });
+    (dir, ctx)
 }
 
-/// semaphore 와 lease 를 하나씩 쥐고 도는 task.
-fn running(ctx: &RunnerContext) -> Task {
+/// 장부를 읽지 못하게 해 예약 반환이 저장되지 않게 하는 고장.
+fn ledger_faults() -> Arc<Faults> {
+    Arc::new(Faults::default().reading(budget::STATE_KEY))
+}
+
+/// 예산 예약을 요구하는 task 의 metadata.
+fn budget_only() -> serde_json::Value {
+    json!({"resources": {"memory": "1Gi"}})
+}
+
+/// `metadata` 로 만든 Ready task. 풀 `gpu` 의 요소 하나를 입력 `slot` 으로 받는다. 요소와 예약은 아직
+/// 받지 않았다.
+fn ready(ctx: &RunnerContext, name: &str, metadata: serde_json::Value) -> Task {
     let seq = ctx.agent_seq.clone();
     ctx.with_store(|mem| {
-        let mut store = TaskStore::new(&mut *mem, HOST_OWNER, seq.as_ref());
-        let id = store
-            .create(TaskCreateOpts {
-                created_by_surface: None,
+        let mut contract = None;
+        wants(&mut contract, "slot", "gpu");
+        let opts = TaskCreateOpts {
+            created_by_surface: None,
+            workspace_id: 1,
+            name: name.into(),
+            command: TaskCommand::Run {
+                command: vec!["true".into()],
                 workspace_id: 1,
-                name: "holds".into(),
-                command: TaskCommand::Run {
-                    command: vec!["true".into()],
-                    workspace_id: 1,
-                    cwd: None,
-                },
-                depends_on: vec![],
-                on_failure: OnFailure::Abort,
-                metadata: json!({"semaphore": {"name": "gpu"}, "lease": {"resource": "db"}}),
-                now_ms: 1000,
-            })
+                cwd: None,
+            },
+            depends_on: vec![],
+            on_failure: OnFailure::Abort,
+            metadata,
+            now_ms: 1000,
+        };
+        TaskStore::new(mem, HOST_OWNER, seq.as_ref())
+            .create_typed(opts, contract.expect("a contract"))
             .unwrap()
-            .id;
-        store.set_state(1, &id, TaskState::Running, 1100).unwrap();
-        let task = store.get(1, &id).unwrap().unwrap();
-        let mut semaphores = SemaphoreStore::new(&mut *mem, HOST_OWNER);
-        semaphores.create(1, "gpu", 1, 1000).unwrap();
-        semaphores.acquire(1, "gpu", &id, None, 1100).unwrap();
-        LeaseStore::new(&mut *mem, HOST_OWNER)
-            .acquire(1, "db", &id, None, LeaseMode::Fail, 1100)
-            .unwrap();
-        task
     })
 }
 
-/// 그 task 를 지켜보는 executor. 저장된 handle 은 끝난 프로세스의 것이다.
+/// 풀 요소와 예산 예약을 요구하며 도는 task. 요소와 예약은 executor 가 받는다([`acquire_both`]).
+fn running(ctx: &RunnerContext) -> Task {
+    let task = ready(ctx, "holds", budget_only());
+    set_state(ctx, &task.id, TaskState::Running)
+}
+
+fn acquire_both(exec: &mut HostExecutor, task: &Task) {
+    assert_eq!(exec.claim(task), Ok(Claim::Ready));
+    assert_eq!(exec.try_acquire_budget(task), Ok(true));
+}
+
+/// 요소와 예약을 받고 그 task 를 지켜보는 executor. 저장된 handle 은 끝난 프로세스의 것이다.
 fn watching(ctx: &RunnerContext, task: &Task) -> HostExecutor {
     let mut exec = HostExecutor::new(ctx.clone());
+    acquire_both(&mut exec, task);
     exec.persist_handle(
         1,
         &task.id,
@@ -95,47 +120,50 @@ fn set_state(ctx: &RunnerContext, id: &TaskId, state: TaskState) -> Task {
     })
 }
 
-/// (permit 을 쥔 수, lease 가 있는가, handle 이 있는가)
+/// (풀 `gpu` 의 요소를 쥔 주인 수, 그 task 의 승인 예약이 있는가, handle 이 있는가)
 fn left(ctx: &RunnerContext, id: &TaskId) -> (usize, bool, bool) {
+    let held = holders(&ctx.pools, "gpu").len();
     ctx.with_store(|mem| {
-        let gpu = SemaphoreStore::new(&mut *mem, HOST_OWNER)
-            .get(1, "gpu")
-            .unwrap()
-            .expect("the semaphore");
-        let db = LeaseStore::new(&mut *mem, HOST_OWNER).get(1, "db").unwrap();
+        let ledger = LedgerStore::new(&mut *mem, HOST_OWNER).load().unwrap();
+        let reserved = ledger.entries.iter().any(|e| {
+            e.state == EntryState::Granted
+                && matches!(&e.origin, EntryOrigin::Runner { task_id, .. } if task_id == id)
+        });
         let handle = mem.get(&Scope::Workspace(1), &handle_key(id)).unwrap();
-        (gpu.holders.len(), db.is_some(), handle.is_some())
+        (held, reserved, handle.is_some())
     })
 }
 
-/// tick 에서 permit 반환이 실패하면 handle 을 남기고, 저장소가 돌아온 다음 tick 에 반환하고 지운다.
+/// tick 에서 예약 반환이 실패하면 handle 을 남기고, 저장소가 돌아온 다음 tick 에 반환하고 지운다. 요소는
+/// 반환이 실패한 tick 에 이미 돌아간다(task 가 끝난 것은 읽을 수 있다).
 #[test]
-fn a_permit_the_tick_could_not_return_keeps_its_handle_and_is_returned_by_a_later_tick() {
-    let faults = Arc::new(Faults::default().writing(SEMAPHORE_KEY_PREFIX));
-    let ctx = ctx(&faults);
+fn a_reservation_the_tick_could_not_return_keeps_its_handle_and_is_returned_by_a_later_tick() {
+    let faults = ledger_faults();
+    let (_dir, ctx) = ctx(&faults);
     let task = running(&ctx);
     let mut exec = watching(&ctx, &task);
     set_state(&ctx, &task.id, TaskState::Cancelled);
     assert_eq!(left(&ctx, &task.id), (1, true, true));
 
-    Faults::arm(&faults.key_writes, u32::MAX);
+    Faults::arm(&faults.key_reads, u32::MAX);
     exec.release_permit(&task.id);
     exec.maintain();
+    Faults::arm(&faults.key_reads, 0);
     assert_eq!(
         left(&ctx, &task.id),
-        (1, false, true),
-        "돌려주지 못한 permit 이 있는데 handle 을 지웠다"
+        (0, true, true),
+        "돌려주지 못한 예약이 있는데 handle 을 지웠거나, 요소를 곧바로 돌려주지 않았다"
     );
-    Faults::arm(&faults.key_writes, 0);
     exec.maintain();
     assert_eq!(left(&ctx, &task.id), (0, false, false));
 }
 
-/// 저장소 전체가 멈춘 tick 에 끝난 회차도 permit 과 lease 를 모두 돌려준다.
+/// 저장소 전체가 멈춘 tick 에 끝난 회차는 task 가 끝난 것을 확인하지 못해 요소를 이어 둔다. 저장소가 돌아온
+/// 뒤 요소와 예약을 함께 돌려준다.
 #[test]
 fn holdings_released_while_storage_is_down_are_returned_once_it_works_again() {
     let faults = Arc::new(Faults::default());
-    let ctx = ctx(&faults);
+    let (_dir, ctx) = ctx(&faults);
     let task = running(&ctx);
     let mut exec = watching(&ctx, &task);
     set_state(&ctx, &task.id, TaskState::Cancelled);
@@ -144,162 +172,98 @@ fn holdings_released_while_storage_is_down_are_returned_once_it_works_again() {
     exec.release_permit(&task.id);
     Faults::arm(&faults.units_before_body, 0);
     assert_eq!(left(&ctx, &task.id), (1, true, true));
+    assert!(
+        outsider_takes(&ctx.pools, "gpu", 7).is_none(),
+        "끝난 것을 확인하지 못한 task 의 요소를 다른 요청이 받았다"
+    );
     exec.maintain();
     assert_eq!(left(&ctx, &task.id), (0, false, false));
+    assert!(
+        outsider_takes(&ctx.pools, "gpu", 7).is_some(),
+        "돌아간 요소를 다른 요청이 받지 못했다"
+    );
 }
 
-/// handle 없이 얻은 점유(시작하지 못한 회차)도 다시 돌려준다. 그 전에는 새 회차를 시작하지 않는다. 시작하면
-/// 늦은 반환이 새 회차의 점유를 놓는다.
+/// handle 없이 받은 예약(시작하지 못한 회차)도 다시 돌려준다. 그 전에는 새 회차를 시작하지 않는다. 끝나지
+/// 않은 task 의 요소는 다음 회차가 쓰도록 이어 둔다.
 #[test]
-fn an_attempt_waits_until_the_holdings_of_the_one_before_it_are_returned() {
-    let faults = Arc::new(Faults::default().writing(SEMAPHORE_KEY_PREFIX));
-    let ctx = ctx(&faults);
+fn an_attempt_waits_until_the_reservation_of_the_one_before_it_is_returned() {
+    let faults = ledger_faults();
+    let (_dir, ctx) = ctx(&faults);
     let task = running(&ctx);
     let mut exec = HostExecutor::new(ctx.clone());
-    assert_eq!(exec.try_acquire_semaphore(&task), Ok(Some(true)));
-    Faults::arm(&faults.key_writes, u32::MAX);
+    acquire_both(&mut exec, &task);
+    Faults::arm(&faults.key_reads, u32::MAX);
     exec.release_permit(&task.id);
-    Faults::arm(&faults.key_writes, 0);
+    Faults::arm(&faults.key_reads, 0);
+    assert_eq!(left(&ctx, &task.id), (1, true, false));
 
     let outcome = exec.dispatch(&task);
     assert!(
         matches!(outcome, DispatchOutcome::Deferred),
-        "앞 회차의 점유가 남았는데 시작했다: {outcome:?}"
+        "앞 회차의 예약이 남았는데 시작했다: {outcome:?}"
     );
-    exec.maintain();
-    assert_eq!(left(&ctx, &task.id).0, 0);
-}
-
-/// 복원이 끝난 것을 확인한 회차의 permit 을 돌려주지 못하면 handle 을 남겨 다음 복원이 돌려준다.
-#[test]
-fn a_permit_the_reload_could_not_return_keeps_its_handle_for_the_next_one() {
-    let faults = Arc::new(Faults::default().writing(SEMAPHORE_KEY_PREFIX));
-    let ctx = ctx(&faults);
-    let task = running(&ctx);
-    drop(watching(&ctx, &task));
-
-    Faults::arm(&faults.key_writes, u32::MAX);
-    crate::runner_thread::reload_persistent_handles(&ctx, 1);
     assert_eq!(
         left(&ctx, &task.id),
-        (1, false, true),
-        "돌려주지 못한 permit 이 있는데 handle 을 지웠다"
+        (1, true, false),
+        "미룬 회차가 요소를 더 받았거나 놓았다"
     );
-    Faults::arm(&faults.key_writes, 0);
+    exec.maintain();
+    assert_eq!(left(&ctx, &task.id), (1, false, false));
+    assert_eq!(holders(&ctx.pools, "gpu"), std::slice::from_ref(&task.id));
+}
+
+/// 복원이 끝난 것을 확인한 회차의 예약을 돌려주지 못하면 handle 을 남겨 다음 복원이 돌려준다.
+#[test]
+fn a_reservation_the_reload_could_not_return_keeps_its_handle_for_the_next_one() {
+    let faults = ledger_faults();
+    let (_dir, ctx) = ctx(&faults);
+    let task = running(&ctx);
+    drop(watching(&ctx, &task));
+    assert_eq!(left(&ctx, &task.id), (1, true, true));
+
+    Faults::arm(&faults.key_reads, u32::MAX);
+    crate::runner_thread::reload_persistent_handles(&ctx, 1);
+    Faults::arm(&faults.key_reads, 0);
+    assert_eq!(
+        left(&ctx, &task.id),
+        (0, true, true),
+        "돌려주지 못한 예약이 있는데 handle 을 지웠거나, 끝난 회차의 요소를 돌려주지 않았다"
+    );
     crate::runner_thread::reload_persistent_handles(&ctx, 1);
     assert_eq!(left(&ctx, &task.id), (0, false, false));
 }
 
-/// `metadata` 로 만든 Ready task. 점유는 아직 얻지 않았다.
-fn ready(ctx: &RunnerContext, name: &str, metadata: serde_json::Value) -> Task {
-    let seq = ctx.agent_seq.clone();
-    ctx.with_store(|mem| {
-        TaskStore::new(mem, HOST_OWNER, seq.as_ref())
-            .create(TaskCreateOpts {
-                created_by_surface: None,
-                workspace_id: 1,
-                name: name.into(),
-                command: TaskCommand::Run {
-                    command: vec!["true".into()],
-                    workspace_id: 1,
-                    cwd: None,
-                },
-                depends_on: vec![],
-                on_failure: OnFailure::Abort,
-                metadata,
-                now_ms: 1000,
-            })
-            .unwrap()
-    })
-}
-
-/// 같은 holder 를 쓰는 task 의 metadata.
-fn shared_holder() -> serde_json::Value {
-    json!({"semaphore": {"name": "gpu", "holder": "shared"},
-           "lease": {"resource": "db", "holder": "shared"}})
-}
-
-fn acquire_both(exec: &mut HostExecutor, task: &Task) {
-    assert_eq!(exec.try_acquire_lease(task), Ok(Some(true)));
-    assert_eq!(exec.try_acquire_semaphore(task), Ok(Some(true)));
-}
-
-/// 점유를 얻은 뒤 저장소가 멈춘 동안 놓아, 돌려줄 것이 남은 executor.
+/// 요소와 예약을 받은 뒤 저장소가 멈춘 동안 놓아, 돌려줄 예약이 남은 executor. 요소는 task 에 이어져 있다.
 fn owing(ctx: &RunnerContext, faults: &Faults, task: &Task) -> HostExecutor {
-    ctx.with_store(|mem| {
-        SemaphoreStore::new(mem, HOST_OWNER)
-            .create(1, "gpu", 1, 1000)
-            .unwrap()
-    });
     let mut exec = HostExecutor::new(ctx.clone());
     acquire_both(&mut exec, task);
     Faults::arm(&faults.units_before_body, u32::MAX);
     exec.release_permit(&task.id);
     Faults::arm(&faults.units_before_body, 0);
+    assert_eq!(left(ctx, &task.id), (1, true, false));
     exec
 }
 
-/// 반환이 늦어진 사이 다른 task 가 같은 holder 로 얻은 점유는 늦은 반환이 풀지 않는다.
+/// 끝난 것을 확인하지 못한 task 의 요소는 다른 task 가 받지 못한다. 저장소가 돌아온 뒤의 늦은 반환이 끝난
+/// task 의 요소를 돌려주면 그때 받는다.
 #[test]
-fn a_late_return_leaves_what_another_task_took_with_the_same_holder() {
+fn a_late_return_gives_the_element_back_and_only_then_another_task_takes_it() {
     let faults = Arc::new(Faults::default());
-    let ctx = ctx(&faults);
-    let first = ready(&ctx, "first", shared_holder());
-    let second = ready(&ctx, "second", shared_holder());
+    let (_dir, ctx) = ctx(&faults);
+    let first = ready(&ctx, "first", budget_only());
+    let second = ready(&ctx, "second", json!({}));
     let mut exec = owing(&ctx, &faults, &first);
-    acquire_both(&mut exec, &second);
+    assert_eq!(
+        exec.claim(&second),
+        Ok(Claim::Unavailable(Short::Pool("gpu".into())))
+    );
 
+    set_state(&ctx, &first.id, TaskState::Cancelled);
     exec.maintain();
-    let (permits, lease, _) = left(&ctx, &second.id);
-    assert_eq!((permits, lease), (1, true), "다른 task 가 쥔 점유를 풀었다");
-    exec.release_permit(&second.id);
-    let (permits, lease, _) = left(&ctx, &second.id);
-    assert_eq!((permits, lease), (0, false));
-}
-
-/// 러너 밖에서 같은 holder 로 다시 얻은 점유도 그대로 둔다.
-#[test]
-fn a_late_return_leaves_what_was_taken_again_outside_the_runner() {
-    let faults = Arc::new(Faults::default());
-    let ctx = ctx(&faults);
-    let task = ready(&ctx, "first", shared_holder());
-    let mut exec = owing(&ctx, &faults, &task);
-    let later = super::now_ms() + 60_000;
-    ctx.with_store(|mem| {
-        SemaphoreStore::new(&mut *mem, HOST_OWNER)
-            .acquire(1, "gpu", "shared", None, later)
-            .unwrap();
-        LeaseStore::new(mem, HOST_OWNER)
-            .acquire(1, "db", "shared", None, LeaseMode::Fail, later)
-            .unwrap();
-    });
-    exec.maintain();
-    let (permits, lease, _) = left(&ctx, &task.id);
-    assert_eq!((permits, lease), (1, true), "밖에서 얻은 점유를 풀었다");
-}
-
-/// 같은 holder 를 함께 쥔 두 task 의 반환이 모두 늦어져도 점유가 남지 않는다.
-#[test]
-fn late_returns_of_tasks_sharing_one_holder_leave_nothing_held() {
-    let faults = Arc::new(Faults::default());
-    let ctx = ctx(&faults);
-    let first = ready(&ctx, "first", shared_holder());
-    let second = ready(&ctx, "second", shared_holder());
-    ctx.with_store(|mem| {
-        SemaphoreStore::new(mem, HOST_OWNER)
-            .create(1, "gpu", 1, 1000)
-            .unwrap()
-    });
-    let mut exec = HostExecutor::new(ctx.clone());
-    acquire_both(&mut exec, &first);
-    acquire_both(&mut exec, &second);
-    Faults::arm(&faults.units_before_body, u32::MAX);
-    exec.release_permit(&first.id);
-    exec.release_permit(&second.id);
-    Faults::arm(&faults.units_before_body, 0);
-    exec.maintain();
-    let (permits, lease, _) = left(&ctx, &first.id);
-    assert_eq!((permits, lease), (0, false));
+    assert_eq!(left(&ctx, &first.id), (0, false, false));
+    assert_eq!(exec.claim(&second), Ok(Claim::Ready));
+    assert_eq!(holders(&ctx.pools, "gpu"), std::slice::from_ref(&second.id));
 }
 
 /// 이 스레드에서 난 경고의 수.
@@ -331,16 +295,16 @@ fn warnings_in(f: impl FnOnce()) -> usize {
     seen.load(std::sync::atomic::Ordering::SeqCst)
 }
 
-/// 주입한 permit 쓰기 실패가 일어난 수.
-fn failed_writes(faults: &Faults) -> u32 {
-    u32::MAX - faults.key_writes.load(std::sync::atomic::Ordering::SeqCst)
+/// 주입한 장부 읽기 실패가 일어난 수.
+fn failed_reads(faults: &Faults) -> u32 {
+    u32::MAX - faults.key_reads.load(std::sync::atomic::Ordering::SeqCst)
 }
 
 /// 반환이 계속 실패하면 tick 마다 한 번만 시도하고, 경고는 처음 실패할 때만 남긴다.
 #[test]
 fn a_return_that_keeps_failing_is_tried_once_a_tick_and_warned_about_once() {
-    let faults = Arc::new(Faults::default().writing(SEMAPHORE_KEY_PREFIX));
-    let ctx = ctx(&faults);
+    let faults = ledger_faults();
+    let (_dir, ctx) = ctx(&faults);
     let task = running(&ctx);
     let mut exec = watching(&ctx, &task);
     set_state(&ctx, &task.id, TaskState::Cancelled);
@@ -348,65 +312,81 @@ fn a_return_that_keeps_failing_is_tried_once_a_tick_and_warned_about_once() {
     exec.run_procs.remove(&task.id);
     exec.stopping_runs.insert(task.id.clone(), false);
 
-    Faults::arm(&faults.key_writes, u32::MAX);
+    Faults::arm(&faults.key_reads, u32::MAX);
     let warnings = warnings_in(|| {
         exec.maintain();
-        assert_eq!(failed_writes(&faults), 1, "같은 tick 에 다시 시도했다");
+        assert_eq!(failed_reads(&faults), 1, "같은 tick 에 다시 시도했다");
         for tick in 2..=5 {
             exec.maintain();
             exec.release_permit(&task.id);
-            assert_eq!(failed_writes(&faults), tick, "tick 마다 한 번이 아니다");
+            assert_eq!(failed_reads(&faults), tick, "tick 마다 한 번이 아니다");
         }
     });
     assert_eq!(warnings, 1, "같은 경고를 되풀이했다");
-    Faults::arm(&faults.key_writes, 0);
+    Faults::arm(&faults.key_reads, 0);
+    assert_eq!(left(&ctx, &task.id), (0, true, true));
     exec.maintain();
     assert_eq!(left(&ctx, &task.id), (0, false, false));
 }
 
-/// handle 을 저장하기 전(예산 대기 등)에 돌려주지 못한 점유는 러너가 끝날 때 한 번 더 돌려준다.
+/// handle 을 저장하기 전에 돌려주지 못한 예약은 러너가 끝날 때 한 번 더 돌려준다. 끝나지 않은 task 의 요소는
+/// 그 task 에 이어진 채 남고, 다음 러너가 그 요소로 실행한다.
 #[test]
 fn a_runner_that_ends_returns_what_it_still_owes_without_a_handle() {
     let faults = Arc::new(Faults::default());
-    let ctx = ctx(&faults);
-    let task = ready(&ctx, "waits", shared_holder());
+    let (_dir, ctx) = ctx(&faults);
+    let task = ready(&ctx, "waits", budget_only());
     let exec = owing(&ctx, &faults, &task);
+    let element = |ctx: &RunnerContext| -> Vec<String> {
+        let held = ctx.pools.held_by_tasks(Some((1, &task.id)));
+        held.into_iter().map(|h| h.element.id).collect()
+    };
+    let before = element(&ctx);
+    assert_eq!(before.len(), 1);
     let runner = tasty_agent::runner::RunnerLoop::new(exec);
     crate::runner_thread::end_runner(&ctx, 1, runner);
-    assert_eq!(left(&ctx, &task.id), (0, false, false));
+    assert_eq!(left(&ctx, &task.id), (1, false, false));
+
+    let mut next = HostExecutor::new(ctx.clone());
+    assert_eq!(next.claim(&task), Ok(Claim::Ready));
+    assert_eq!(element(&ctx), before, "다음 러너가 다른 요소를 받았다");
 }
 
-/// 러너가 지켜보지 않는 handle 의 점유를 돌려주지 못해도 경고는 처음 한 번만 남기고 tick 마다 다시 한다.
+/// 러너가 지켜보지 않는 handle 의 예약을 돌려주지 못해도 경고는 처음 한 번만 남기고 tick 마다 다시 한다.
+/// 끝난 회차의 요소는 처음 정리에서 돌아간다.
 #[test]
 fn an_unwatched_handle_that_cannot_be_settled_is_warned_about_once() {
-    let faults = Arc::new(Faults::default().writing(SEMAPHORE_KEY_PREFIX));
-    let ctx = ctx(&faults);
+    let faults = ledger_faults();
+    let (_dir, ctx) = ctx(&faults);
     let task = running(&ctx);
     drop(watching(&ctx, &task));
     set_state(&ctx, &task.id, TaskState::Cancelled);
+    assert_eq!(left(&ctx, &task.id), (1, true, true));
 
     let mut unreturned = Default::default();
     let mut settle = || {
         crate::runner_thread::settle::settle_unwatched_handles(&ctx, 1, &mut unreturned, |_| false);
     };
-    Faults::arm(&faults.key_writes, u32::MAX);
+    Faults::arm(&faults.key_reads, u32::MAX);
     let warnings = warnings_in(|| {
         for tick in 1..=4 {
             settle();
-            assert_eq!(failed_writes(&faults), tick);
+            assert_eq!(failed_reads(&faults), tick);
         }
     });
     assert_eq!(warnings, 1, "같은 경고를 되풀이했다");
-    Faults::arm(&faults.key_writes, 0);
+    Faults::arm(&faults.key_reads, 0);
+    assert_eq!(left(&ctx, &task.id), (0, true, true));
     settle();
     assert_eq!(left(&ctx, &task.id), (0, false, false));
 }
 
-/// task 의 상태를 계속 읽지 못하면 tick 마다 다시 읽고, 경고는 처음 한 번만 남긴다.
+/// task 의 상태를 계속 읽지 못하면 tick 마다 다시 읽고, 경고는 처음 한 번만 남긴다. 끝난 것을 확인하지
+/// 못했으므로 요소와 예약을 그대로 둔다.
 #[test]
 fn a_state_that_keeps_failing_to_read_is_warned_about_once() {
     let faults = Arc::new(Faults::default().reading("tasty.agent.task."));
-    let ctx = ctx(&faults);
+    let (_dir, ctx) = ctx(&faults);
     let task = running(&ctx);
     drop(watching(&ctx, &task));
     set_state(&ctx, &task.id, TaskState::Cancelled);

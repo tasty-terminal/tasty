@@ -17,10 +17,18 @@ use super::{Task, TaskCommand, TaskId, TaskState};
 
 mod format;
 mod mapping;
+mod pointer;
+mod pool;
 #[cfg(all(test, unix))]
 use mapping::check_readable_file;
 pub use mapping::{ArgSource, FileArg, InputMapping, ResolvedExecution};
 use mapping::{check_mapping, resolve_execution};
+use pointer::{is_array_index, value_at};
+pub use pointer::{pointer_tokens, schema_at};
+pub use pool::{
+    RunValues, check_element_inputs, element_fields, element_inputs, element_schema, is_element,
+    shared_element,
+};
 
 /// 입력 필드 하나를 채우는 방법.
 #[derive(Debug, Clone, PartialEq)]
@@ -50,6 +58,9 @@ pub enum InputBinding {
         source: InputSource,
         convert: Option<Conversion>,
     },
+    /// 자원 풀에서 요소 하나를 새로 받는다. 요소 타입(`pool_element`) 입력 필드만 채운다. 받은 요소는
+    /// task 가 끝날 때 뒤 task 로 넘어가거나 풀로 돌아간다.
+    Take { request: crate::pool::TakeRequest },
 }
 
 /// `from_input` 이 읽는 workflow 입력. `pointer` 는 그 입력 값 안의 위치이고 빈 문자열은 값 전체다.
@@ -111,6 +122,9 @@ pub enum SourceRead {
     Output,
     /// agent task 가 쓴 세션(`{provider, surface_id}`). 그 task 가 세션에 닿았으면 값이 있다.
     Session,
+    /// task 가 성공으로 끝날 때 그 task 에 이어져 있던 풀 요소(요소 타입 입력 필드 → 요소 문서). 값은
+    /// task 기록이 아니라 풀 배정에서 오고, 넘겨받은 task 가 그 요소의 새 주인이 된다.
+    Element,
 }
 
 impl SourceRead {
@@ -134,6 +148,7 @@ pub fn source_schema_of(task: &Task, read: SourceRead) -> Result<(TypeDefs, Type
             "task {} is not an agent task and has no session",
             task.id
         )),
+        SourceRead::Element => element_schema(task),
     }
 }
 
@@ -142,6 +157,8 @@ pub fn source_value(task: &Task, read: SourceRead) -> Option<Value> {
     match read {
         SourceRead::Output => producer_output(task),
         SourceRead::Session => super::agent::session_value(task),
+        // 넘겨받은 요소는 풀 배정에서 읽는다(`RunValues::elements`).
+        SourceRead::Element => None,
     }
 }
 
@@ -163,7 +180,8 @@ impl InputBinding {
         match self {
             InputBinding::Literal(_)
             | InputBinding::FromJob { .. }
-            | InputBinding::FromInput { .. } => &[],
+            | InputBinding::FromInput { .. }
+            | InputBinding::Take { .. } => &[],
             InputBinding::FromTask { source, .. } => std::slice::from_ref(source),
             InputBinding::OneOf { sources, .. } => sources,
         }
@@ -177,9 +195,17 @@ impl InputBinding {
         }
     }
 
+    /// 풀에서 요소를 새로 받는 요청. `take` 가 아니면 없다.
+    pub fn take_request(&self) -> Option<&crate::pool::TakeRequest> {
+        match self {
+            InputBinding::Take { request } => Some(request),
+            _ => None,
+        }
+    }
+
     fn convert(&self) -> Option<Conversion> {
         match self {
-            InputBinding::Literal(_) => None,
+            InputBinding::Literal(_) | InputBinding::Take { .. } => None,
             InputBinding::FromTask { convert, .. }
             | InputBinding::OneOf { convert, .. }
             | InputBinding::FromJob { convert, .. }
@@ -279,110 +305,6 @@ pub fn needs_input(contract: &TaskContract) -> bool {
         || contract.input_schema.is_some()
 }
 
-// ── JSON Pointer ────────────────────────────────────────────────────────────
-
-/// RFC 6901 pointer 를 토큰으로 나눈다. 빈 문자열은 전체다.
-pub fn pointer_tokens(pointer: &str) -> Result<Vec<String>, String> {
-    if pointer.is_empty() {
-        return Ok(Vec::new());
-    }
-    let Some(rest) = pointer.strip_prefix('/') else {
-        return Err(format!(
-            "JSON pointer '{pointer}' must be empty or start with '/'"
-        ));
-    };
-    rest.split('/')
-        .map(|raw| {
-            let mut out = String::with_capacity(raw.len());
-            let mut chars = raw.chars();
-            while let Some(c) = chars.next() {
-                if c == '~' {
-                    match chars.next() {
-                        Some('0') => out.push('~'),
-                        Some('1') => out.push('/'),
-                        _ => {
-                            return Err(format!(
-                                "JSON pointer '{pointer}' has an invalid '~' escape"
-                            ));
-                        }
-                    }
-                } else {
-                    out.push(c);
-                }
-            }
-            Ok(out)
-        })
-        .collect()
-}
-
-fn is_array_index(token: &str) -> bool {
-    !token.is_empty()
-        && token.bytes().all(|b| b.is_ascii_digit())
-        && (token == "0" || !token.starts_with('0'))
-}
-
-/// 스키마 안에서 pointer 가 가리키는 타입. 두 번째 값은 그 위치의 값이 빠질 수 있는지
-/// (default 없는 optional 필드를 지난다)다. list 원소와 `json` 안쪽은 실행 시 확인한다.
-pub fn schema_at(
-    defs: &TypeDefs,
-    schema: &TypeSchema,
-    pointer: &str,
-) -> Result<(TypeSchema, bool), TypeError> {
-    let mismatch = |at: &str, expected: &str, actual: String| TypeError {
-        kind: TypeErrorKind::TypeMismatch,
-        path: at.to_string(),
-        expected: expected.to_string(),
-        actual,
-    };
-    let tokens = pointer_tokens(pointer).map_err(|m| mismatch(pointer, "a JSON pointer", m))?;
-    let mut cur = schema.clone();
-    let mut may_be_absent = false;
-    let mut at = String::new();
-    for token in tokens {
-        at = format!("{at}/{}", token.replace('~', "~0").replace('/', "~1"));
-        let resolved = defs.resolve(&cur)?;
-        if resolved.nullable {
-            may_be_absent = true;
-        }
-        let next = match resolved.kind {
-            TypeKind::Object { fields } => match fields.get(&token) {
-                Some(FieldSchema {
-                    schema,
-                    optional,
-                    default,
-                }) => {
-                    if *optional && default.is_none() {
-                        may_be_absent = true;
-                    }
-                    schema.clone()
-                }
-                None => {
-                    return Err(TypeError {
-                        kind: TypeErrorKind::MissingField,
-                        path: at,
-                        expected: "a field declared in the source output".into(),
-                        actual: format!("\"{token}\""),
-                    });
-                }
-            },
-            TypeKind::List { items, .. } if is_array_index(&token) => (**items).clone(),
-            TypeKind::Json => return Ok((TypeSchema::json(), may_be_absent)),
-            other => {
-                return Err(mismatch(
-                    &at,
-                    "an object field or list index",
-                    format!(
-                        "{} has no \"{token}\"",
-                        TypeSchema::new(other.clone()).describe()
-                    ),
-                ));
-            }
-        };
-        cur = next;
-    }
-    Ok((cur, may_be_absent))
-}
-
 /// 출력 스키마. v1 task 의 출력은 구조가 정해지지 않은 json 이다.
 pub fn output_schema_of(task: &Task) -> (TypeDefs, TypeSchema) {
     match &task.contract {
@@ -431,10 +353,28 @@ pub fn check_inputs<'a>(
         .resolve(&input)
         .map_err(|e| typed(e, format!("{at}/input_schema")))?;
     let fields = match resolved.kind {
-        TypeKind::Object { fields } => Some(fields),
+        TypeKind::Object { fields } | TypeKind::PoolElement { fields, .. } => Some(fields),
         _ => None,
     };
 
+    if let Some(why) = pool::misplaced_element(&defs, &input, true) {
+        return Err(input_failure(
+            format!("task {task_id}: {why}"),
+            format!("{at}/input_schema"),
+        ));
+    }
+    if let Some(why) = contract
+        .output_schema
+        .as_ref()
+        .and_then(|output| pool::misplaced_element(&defs, output, false))
+    {
+        return Err(input_failure(
+            format!(
+                "task {task_id}: {why} (a later task receives an element with from_task and read \"element\")"
+            ),
+            format!("{at}/output_schema"),
+        ));
+    }
     if fields.is_none() && !contract.bindings.is_empty() {
         return Err(input_failure(
             format!(
@@ -498,7 +438,9 @@ fn check_binding<'a>(
     let target = &field.schema;
     let jobs = run.map(|r| r.jobs);
     let field_may_be_absent = field.optional || field.default.is_some();
+    pool::check_element_binding(task_id, defs, field, binding, loc)?;
     match binding {
+        InputBinding::Take { .. } => Ok(()),
         InputBinding::Literal(v) => defs.validate(target, v).map(|_| ()).map_err(|mut e| {
             e.path = format!("/literal{}", e.path);
             typed_failure(Some(task_id), e, loc.to_string(), None)
@@ -760,7 +702,7 @@ fn check_typed_source(
 // ── 실행 직전 해석 ───────────────────────────────────────────────────────────
 
 /// binding 을 해석해 입력 snapshot 을 만든다. `lookup` 은 저장소의 producer 를 찾는다.
-/// `base_params` 는 lease·v1 placeholder 를 치환한 custom params 다.
+/// `base_params` 는 v1 placeholder 를 치환한 custom params 다.
 pub fn resolve_inputs(
     task: &Task,
     contract: &TaskContract,
@@ -790,8 +732,33 @@ pub fn resolve_inputs_with_jobs(
     jobs: &impl Fn(&str) -> Option<Value>,
     inputs: &impl Fn() -> Option<Value>,
 ) -> InputSnapshot {
+    fn no_element(_: &str) -> Option<Value> {
+        None
+    }
+    let outside = RunValues {
+        jobs,
+        inputs,
+        elements: &no_element,
+    };
+    resolve_inputs_from(task, contract, base_params, now_ms, lookup, outside)
+}
+
+/// [`resolve_inputs_with_jobs`] 에 이 task 에 이어진 풀 요소를 더한 해석.
+pub fn resolve_inputs_from<J, I, P>(
+    task: &Task,
+    contract: &TaskContract,
+    base_params: Option<&Value>,
+    now_ms: u64,
+    lookup: &impl Fn(&TaskId) -> Option<Task>,
+    outside: RunValues<'_, J, I, P>,
+) -> InputSnapshot
+where
+    J: Fn(&str) -> Option<Value>,
+    I: Fn() -> Option<Value>,
+    P: Fn(&str) -> Option<Value>,
+{
     let mut pins = Vec::new();
-    match resolve_value(task, contract, &mut pins, lookup, jobs, inputs).and_then(|value| {
+    match resolve_value(task, contract, &mut pins, lookup, outside).and_then(|value| {
         let execution = resolve_execution(task, contract, &value, base_params)?;
         Ok((value, execution))
     }) {
@@ -816,6 +783,7 @@ fn what(read: SourceRead) -> &'static str {
     match read {
         SourceRead::Output => "output",
         SourceRead::Session => "session",
+        SourceRead::Element => "element",
     }
 }
 
@@ -829,14 +797,19 @@ fn producer_output(producer: &Task) -> Option<Value> {
     }
 }
 
-fn resolve_value(
+fn resolve_value<J, I, P>(
     task: &Task,
     contract: &TaskContract,
     pins: &mut Vec<SourcePin>,
     lookup: &impl Fn(&TaskId) -> Option<Task>,
-    jobs: &impl Fn(&str) -> Option<Value>,
-    inputs: &impl Fn() -> Option<Value>,
-) -> Result<TypedValue, TaskFailure> {
+    outside: RunValues<'_, J, I, P>,
+) -> Result<TypedValue, TaskFailure>
+where
+    J: Fn(&str) -> Option<Value>,
+    I: Fn() -> Option<Value>,
+    P: Fn(&str) -> Option<Value>,
+{
+    let (jobs, inputs, elements) = (outside.jobs, outside.inputs, outside.elements);
     let defs = contract.defs();
     let input = contract.input_schema();
     let fail = |msg: String, loc: String| input_failure(format!("task {}: {msg}", task.id), loc);
@@ -898,6 +871,11 @@ fn resolve_value(
                 Ok(Some(cur.clone()))
             };
         let raw = match binding {
+            // 요소 타입 필드의 값은 어느 binding 이든 이 task 에 이어진 요소의 문서다.
+            _ if pool::is_element(&defs, &field.schema) => {
+                Some(pool::read(&task.id, elements, name, &loc)?)
+            }
+            InputBinding::Take { .. } => unreachable!("'take' fills only a pool element field"),
             InputBinding::Literal(v) => Some(v.clone()),
             // 경로가 선택되지 않은 source 의 값은 없다. 빠져도 되는 필드는 비워 둔다.
             InputBinding::FromTask { source, .. }
@@ -916,6 +894,9 @@ fn resolve_value(
                             }
                             SourceRead::Session => {
                                 format!("source task {} has not used a session", source.from_task)
+                            }
+                            SourceRead::Element => {
+                                format!("source task {} passed no pool element", source.from_task)
                             }
                         },
                         loc.clone(),
@@ -1046,19 +1027,6 @@ fn convert_value(convert: Option<Conversion>, v: Value) -> Result<Value, TypeErr
                 .ok_or_else(|| mismatch("a finite float64", &v))
         }
     }
-}
-
-fn value_at<'v>(value: &'v Value, pointer: &str) -> Option<&'v Value> {
-    let tokens = pointer_tokens(pointer).ok()?;
-    let mut cur = value;
-    for t in &tokens {
-        cur = match cur {
-            Value::Object(m) => m.get(t.as_str())?,
-            Value::Array(a) => a.get(t.parse::<usize>().ok()?)?,
-            _ => return None,
-        };
-    }
-    Some(cur)
 }
 
 #[cfg(test)]

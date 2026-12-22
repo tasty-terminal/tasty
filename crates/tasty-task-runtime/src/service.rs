@@ -93,6 +93,8 @@ pub struct TaskService {
     report_limits: Arc<crate::runner_host::SharedReportLimits>,
     /// 설정이 정하는 장비 예산과 메모리 측정기. 러너 스레드와 IPC 처리가 공유한다.
     pub(crate) budget_runtime: Arc<crate::budget::BudgetRuntime>,
+    /// 자원 풀의 배정 표. 러너 스레드와 IPC 처리가 공유한다.
+    pools: crate::pool::PoolManager,
     /// 저장소가 memory 대체 모드면 그 원인. 재시작 복구를 요구한 그래프를 거절하는 데 쓴다.
     store_fallback: Option<String>,
     /// 러너의 host IPC 응답 대기 상한(밀리초). 다음에 시작하는 러너부터 쓴다. 시험만 바꾼다.
@@ -114,6 +116,7 @@ impl TaskService {
             agent_turns: Arc::new(crate::agent_turns::AgentTurns::new()),
             report_limits: Default::default(),
             budget_runtime: Default::default(),
+            pools: Default::default(),
             store_fallback: None,
             host_dispatch_timeout_ms: Arc::new(std::sync::atomic::AtomicU64::new(
                 crate::runner_host::HOST_DISPATCH_TIMEOUT.as_millis() as u64,
@@ -130,6 +133,11 @@ impl TaskService {
     /// 저장소가 재시작 뒤에도 남는가.
     pub fn store_durable(&self) -> bool {
         self.store_fallback.is_none()
+    }
+
+    /// 자원 풀 관리자. 이 서비스의 러너와 같은 배정 표를 쓴다.
+    pub fn pools(&self) -> &crate::pool::PoolManager {
+        &self.pools
     }
 
     pub(crate) fn report_limits(&self) -> &crate::runner_host::SharedReportLimits {
@@ -166,6 +174,7 @@ impl TaskService {
             completion: self.completion.clone(),
             report_limits: self.report_limits.clone(),
             budget: self.budget_runtime.clone(),
+            pools: self.pools.clone(),
             host_dispatch_timeout: std::time::Duration::from_millis(
                 self.host_dispatch_timeout_ms
                     .load(std::sync::atomic::Ordering::Acquire),
@@ -188,6 +197,9 @@ impl TaskService {
     /// writer 요청을 하나씩 기다리며 하고, 부팅 단계는 그 스레드가 끝나기를 기다린다. 이전 실행의
     /// 점유·handle 정리가 부팅 뒤 처리하는 IPC 요청보다 먼저 확정되게 하려는 것이다.
     pub fn purge_stale_agent_state_on_boot(&self, scope: &TaskScope, workspace_ids: &[u32]) {
+        // 저장된 풀 배정을 여기서 읽는다. 되살린 터미널 배정의 수명(프로세스 종료·사용 시간)을 살피는 일이
+        // 러너나 다음 풀 요청을 기다리지 않고 시작된다.
+        self.pools.watch_restored();
         let ctx = self.runner_context(scope);
         std::thread::scope(|s| {
             let spawned = std::thread::Builder::new()

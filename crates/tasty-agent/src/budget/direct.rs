@@ -37,6 +37,7 @@ pub fn open(
     ledger.entries.push(Entry {
         id,
         amount,
+        limits: Default::default(),
         state: EntryState::Granted,
         first_waiting_at: now_ms,
         granted_at: Some(now_ms),

@@ -7,16 +7,19 @@ use std::sync::{Arc, Mutex, OnceLock};
 use serde_json::json;
 use tasty_agent::runner::{DispatchHandle, TaskExecutor};
 use tasty_agent::task::TaskCreateOpts;
-use tasty_agent::{OnFailure, SemaphoreStore, Task, TaskCommand, TaskId, TaskState, TaskStore};
+use tasty_agent::{OnFailure, Task, TaskCommand, TaskId, TaskState, TaskStore};
 use tasty_memory::testing::faults::{Faults, FaultyStore};
 use tasty_memory::{HOST_OWNER, MemoryStorage, MemoryValue, PutOpts, Scope};
 
 use super::{HostExecutor, RunnerContext, handle_key};
+use crate::pool::fixture::{define_slots, task_takes, wants};
 
-fn ctx(faults: &Arc<Faults>) -> RunnerContext {
+/// 고장을 넣을 수 있는 저장소 위의 문맥. 요소 1개짜리 풀 `gpu` 를 둔다. 돌려준 폴더는 풀 정의가 있는
+/// 곳이라 시험이 끝날 때까지 쥔다.
+fn ctx(faults: &Arc<Faults>) -> (tempfile::TempDir, RunnerContext) {
     let memory: Arc<Mutex<dyn MemoryStorage>> =
         Arc::new(Mutex::new(FaultyStore::new(faults.clone())));
-    RunnerContext {
+    let ctx = RunnerContext {
         scope_stopping: Arc::new(AtomicBool::new(false)),
         memory: tasty_memory::writer::MemoryAccess::inline(memory),
         agent_seq: Arc::new(AtomicU64::new(0)),
@@ -27,8 +30,12 @@ fn ctx(faults: &Arc<Faults>) -> RunnerContext {
         completion: Arc::new(crate::completion::fixture::Resolver::default()),
         report_limits: Default::default(),
         budget: Default::default(),
+        pools: Default::default(),
         host_dispatch_timeout: crate::runner_host::HOST_DISPATCH_TIMEOUT,
-    }
+    };
+    let dir = tempfile::tempdir().unwrap();
+    define_slots(&ctx.pools, dir.path(), "gpu", 1);
+    (dir, ctx)
 }
 
 fn saved(ctx: &RunnerContext, id: &str) -> Option<serde_json::Value> {
@@ -40,35 +47,36 @@ fn saved(ctx: &RunnerContext, id: &str) -> Option<serde_json::Value> {
     }
 }
 
-/// semaphore 를 하나 쥐고 도는 task.
+/// 풀 `gpu` 의 요소를 하나 쥐고 도는 task.
 fn running(ctx: &RunnerContext) -> Task {
     let seq = ctx.agent_seq.clone();
-    ctx.with_store(|mem| {
+    let task = ctx.with_store(|mem| {
         let mut store = TaskStore::new(&mut *mem, HOST_OWNER, seq.as_ref());
-        let id = store
-            .create(TaskCreateOpts {
-                created_by_surface: None,
+        let opts = TaskCreateOpts {
+            created_by_surface: None,
+            workspace_id: 1,
+            name: "unsaved".into(),
+            command: TaskCommand::Run {
+                command: vec!["true".into()],
                 workspace_id: 1,
-                name: "unsaved".into(),
-                command: TaskCommand::Run {
-                    command: vec!["true".into()],
-                    workspace_id: 1,
-                    cwd: None,
-                },
-                depends_on: vec![],
-                on_failure: OnFailure::Abort,
-                metadata: json!({"semaphore": {"name": "gpu"}}),
-                now_ms: 1000,
-            })
+                cwd: None,
+            },
+            depends_on: vec![],
+            on_failure: OnFailure::Abort,
+            metadata: serde_json::Value::Null,
+            now_ms: 1000,
+        };
+        let mut contract = None;
+        wants(&mut contract, "gpu", "gpu");
+        let id = store
+            .create_typed(opts, contract.expect("a contract"))
             .unwrap()
             .id;
         store.set_state(1, &id, TaskState::Running, 1100).unwrap();
-        let task = store.get(1, &id).unwrap().unwrap();
-        let mut semaphores = SemaphoreStore::new(&mut *mem, HOST_OWNER);
-        semaphores.create(1, "gpu", 1, 1000).unwrap();
-        semaphores.acquire(1, "gpu", &id, None, 1100).unwrap();
-        task
-    })
+        store.get(1, &id).unwrap().unwrap()
+    });
+    task_takes(&ctx.pools, "gpu", 1, &task.id);
+    task
 }
 
 fn cancel(ctx: &RunnerContext, id: &TaskId) -> Task {
@@ -81,11 +89,9 @@ fn cancel(ctx: &RunnerContext, id: &TaskId) -> Task {
     })
 }
 
+/// 풀 `gpu` 의 요소를 쥔 주인 수.
 fn holders(ctx: &RunnerContext) -> usize {
-    ctx.with_store(|mem| {
-        let gpu = SemaphoreStore::new(mem, HOST_OWNER).get(1, "gpu").unwrap();
-        gpu.expect("the semaphore").holders.len()
-    })
+    crate::pool::fixture::holders(&ctx.pools, "gpu").len()
 }
 
 /// 이미 끝나 회수된 프로세스의 PID.
@@ -107,10 +113,38 @@ fn while_storage_fails(faults: &Faults, work: impl FnOnce()) {
     Faults::arm(&faults.units_before_body, 0);
 }
 
+/// 정리 본문이 끝까지 돌았지만 writer 가 그 결과를 확정하지 못했다. 본문이 함께 한 일(예산 반환)이 확정되지
+/// 않았으므로 본문이 적어 둔 요소의 반납도 실행하지 않는다. 확정된 뒤에야 요소가 풀린다.
+#[test]
+fn elements_are_not_returned_when_the_cleanup_body_was_not_confirmed() {
+    use super::holdings::release_own_holdings;
+
+    let faults = Arc::new(Faults::default());
+    let (_dir, ctx) = ctx(&faults);
+    let id: TaskId = running(&ctx).id;
+    cancel(&ctx, &id);
+    assert_eq!(holders(&ctx), 1);
+    let release = |ctx: &RunnerContext| {
+        let task = id.clone();
+        ctx.settling(&[(1, id.as_str())], move |mem, ops| {
+            release_own_holdings(mem, ops, 1, &task)
+        })
+    };
+    Faults::arm(&faults.units_after_body, u32::MAX);
+    assert!(release(&ctx).is_err(), "the unit was not confirmed");
+    Faults::arm(&faults.units_after_body, 0);
+    assert_eq!(holders(&ctx), 1, "the element stays with the task");
+    assert!(!ctx.pools.is_clearing(1, &id), "the mark is down again");
+
+    assert!(release(&ctx).is_ok());
+    assert!(ctx.pools.wait_settled(std::time::Duration::from_secs(30)));
+    assert_eq!(holders(&ctx), 0);
+}
+
 #[test]
 fn a_handle_that_could_not_be_saved_is_saved_once_storage_works_again() {
     let faults = Arc::new(Faults::default());
-    let ctx = ctx(&faults);
+    let (_dir, ctx) = ctx(&faults);
     let mut exec = HostExecutor::new(ctx.clone());
     let id: TaskId = running(&ctx).id;
     // 프로세스가 끝났어도 도는 회차의 것이면 저장한다. 다음 복원이 그것으로 결과를 정한다.
@@ -129,7 +163,7 @@ fn a_handle_that_could_not_be_saved_is_saved_once_storage_works_again() {
 #[test]
 fn an_unsaved_handle_of_another_attempt_is_not_saved_for_the_running_one() {
     let faults = Arc::new(Faults::default());
-    let ctx = ctx(&faults);
+    let (_dir, ctx) = ctx(&faults);
     let mut exec = HostExecutor::new(ctx.clone());
     let id = running(&ctx).id;
     let handle = DispatchHandle::ShellProcess { pid: ended_pid() };
@@ -145,7 +179,7 @@ fn an_unsaved_handle_of_another_attempt_is_not_saved_for_the_running_one() {
 #[test]
 fn a_released_task_is_not_given_its_unsaved_handle_back() {
     let faults = Arc::new(Faults::default());
-    let ctx = ctx(&faults);
+    let (_dir, ctx) = ctx(&faults);
     let mut exec = HostExecutor::new(ctx.clone());
     let id: TaskId = "t-unsaved".into();
     while_storage_fails(&faults, || {
@@ -160,7 +194,7 @@ fn a_released_task_is_not_given_its_unsaved_handle_back() {
 #[test]
 fn an_unsaved_handle_does_not_replace_one_that_names_where_the_task_was_placed() {
     let faults = Arc::new(Faults::default());
-    let ctx = ctx(&faults);
+    let (_dir, ctx) = ctx(&faults);
     let mut exec = HostExecutor::new(ctx.clone());
     let id: TaskId = "t-unsaved".into();
     while_storage_fails(&faults, || {
@@ -187,7 +221,7 @@ fn an_unsaved_handle_does_not_replace_one_that_names_where_the_task_was_placed()
 fn a_handle_that_was_already_settled_is_not_brought_back() {
     for last in [false, true] {
         let faults = Arc::new(Faults::default());
-        let ctx = ctx(&faults);
+        let (_dir, ctx) = ctx(&faults);
         let mut exec = HostExecutor::new(ctx.clone());
         let id = running(&ctx).id;
         let handle = DispatchHandle::ShellProcess { pid: ended_pid() };
@@ -214,7 +248,7 @@ fn a_handle_that_was_already_settled_is_not_brought_back() {
 #[test]
 fn the_unsaved_handle_of_a_cancelled_task_is_saved_while_its_process_is_left() {
     let faults = Arc::new(Faults::default());
-    let ctx = ctx(&faults);
+    let (_dir, ctx) = ctx(&faults);
     let mut exec = HostExecutor::new(ctx.clone());
     let id = running(&ctx).id;
     let pid = std::process::id();
@@ -230,9 +264,9 @@ fn the_unsaved_handle_of_a_cancelled_task_is_saved_while_its_process_is_left() {
 /// 저장하지 못한 채 프로세스가 끝났으면 handle 을 남기지 않는다. 러너가 끝날 때면 점유도 돌려준다. 그
 /// 뒤로는 돌려줄 곳이 없다. 러너가 도는 동안은 task 를 놓는 tick 의 몫이다.
 #[test]
-fn an_ended_task_whose_handle_was_never_saved_does_not_keep_its_permit() {
+fn an_ended_task_whose_handle_was_never_saved_does_not_keep_its_pool_member() {
     let faults = Arc::new(Faults::default());
-    let ctx = ctx(&faults);
+    let (_dir, ctx) = ctx(&faults);
     let mut exec = HostExecutor::new(ctx.clone());
     let id = running(&ctx).id;
     let handle = DispatchHandle::ShellProcess { pid: ended_pid() };
@@ -249,7 +283,7 @@ fn an_ended_task_whose_handle_was_never_saved_does_not_keep_its_permit() {
 #[test]
 fn a_run_counts_as_starting_until_its_handle_is_saved() {
     let faults = Arc::new(Faults::default());
-    let ctx = ctx(&faults);
+    let (_dir, ctx) = ctx(&faults);
     let mut exec = HostExecutor::new(ctx.clone());
     let id = running(&ctx).id;
     let handle = DispatchHandle::ShellProcess { pid: ended_pid() };
@@ -267,7 +301,7 @@ fn a_run_counts_as_starting_until_its_handle_is_saved() {
 #[test]
 fn a_handle_saved_when_the_runner_stops_is_settled_after_its_preparation_ended() {
     let faults = Arc::new(Faults::default());
-    let ctx = ctx(&faults);
+    let (_dir, ctx) = ctx(&faults);
     let mut exec = HostExecutor::new(ctx.clone());
     let task = running(&ctx);
     let spec = serde_json::from_value(json!({"command": ["sleep", "60"], "timeout_ms": 60_000}));
@@ -285,7 +319,7 @@ fn a_handle_saved_when_the_runner_stops_is_settled_after_its_preparation_ended()
 #[test]
 fn the_last_save_comes_before_the_processes_are_ended() {
     let faults = Arc::new(Faults::default().writing(super::HANDLE_KEY_PREFIX));
-    let ctx = ctx(&faults);
+    let (_dir, ctx) = ctx(&faults);
     let mut exec = HostExecutor::new(ctx.clone());
     let task = running(&ctx);
     let spec = serde_json::from_value(json!({"command": ["sleep", "60"], "timeout_ms": 60_000}));
@@ -312,7 +346,7 @@ fn the_last_save_comes_before_the_processes_are_ended() {
 fn a_preparation_whose_watcher_did_not_start_is_not_left_registered() {
     use super::preprocess::WATCHER_STACK;
     use super::run_group::WATCHES;
-    let ctx = ctx(&Arc::new(Faults::default()));
+    let (_dir, ctx) = ctx(&Arc::new(Faults::default()));
     let mut exec = HostExecutor::new(ctx.clone());
     let task = running(&ctx);
     let spec = serde_json::from_value(json!({"command": ["sleep", "60"], "timeout_ms": 60_000}));

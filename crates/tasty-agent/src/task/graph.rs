@@ -215,7 +215,8 @@ impl<'a> TaskGraph<'a> {
             match binding {
                 InputBinding::Literal(_)
                 | InputBinding::FromJob { .. }
-                | InputBinding::FromInput { .. } => {}
+                | InputBinding::FromInput { .. }
+                | InputBinding::Take { .. } => {}
                 InputBinding::FromTask { source, .. } => {
                     match &self.tasks.get(&source.from_task)?.state {
                         TaskState::Succeeded => {}
@@ -401,7 +402,8 @@ impl<'a> TaskGraph<'a> {
             match binding {
                 InputBinding::Literal(_)
                 | InputBinding::FromJob { .. }
-                | InputBinding::FromInput { .. } => {}
+                | InputBinding::FromInput { .. }
+                | InputBinding::Take { .. } => {}
                 InputBinding::FromTask { source, .. } => {
                     let s = self.tasks.get(&source.from_task)?;
                     match route::path_status(s) {

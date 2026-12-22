@@ -189,7 +189,7 @@ impl<'a> TaskTx<'a> {
         reserved_for_fallback: bool,
     ) -> Result<Task, AgentError> {
         self.track(scope, opts.workspace_id, false);
-        crate::runner_host::check_holding_ttls(&opts.name, &opts.metadata, &opts.on_failure)
+        crate::runner_host::check_pool_requests(&opts.name, &opts.metadata, &opts.on_failure)
             .map_err(AgentError::InvalidArgument)?;
         let seq = scope.agent_seq().clone();
         let mut store = self.store(&seq);
@@ -230,7 +230,7 @@ impl<'a> TaskTx<'a> {
             let plan = store.plan_graph(workspace_id, spec, now_ms)?;
             for (i, t) in plan.tasks.iter().enumerate() {
                 crate::task::reject_output_placeholders(i, t)?;
-                crate::runner_host::check_holding_ttls(&t.id, &t.metadata, &t.on_failure)
+                crate::runner_host::check_pool_requests(&t.id, &t.metadata, &t.on_failure)
                     .map_err(AgentError::InvalidArgument)?;
             }
             if dry_run {
@@ -288,7 +288,7 @@ impl<'a> TaskTx<'a> {
         let plan = store.plan_workflow(workspace_id, spec, now_ms)?;
         for (i, t) in plan.tasks().enumerate() {
             crate::task::reject_output_placeholders(i, t)?;
-            crate::runner_host::check_holding_ttls(&t.id, &t.metadata, &t.on_failure)
+            crate::runner_host::check_pool_requests(&t.id, &t.metadata, &t.on_failure)
                 .map_err(AgentError::InvalidArgument)?;
         }
         if dry_run {
@@ -432,6 +432,34 @@ impl<'a> TaskTx<'a> {
         Ok(report)
     }
 
+    /// 방금 접수한 실행을 없던 것으로 한다. 접수한 쪽이 요소를 task 에 잇지 못했을 때 부른다. 실행의 레코드를
+    /// 모두 지우고, 접수할 때 그 task 몫으로 잡은 예산 예약을 돌려준다(원자 묶음 하나). 호출자는 그 workspace 의
+    /// task 가 시작되지 않게 막은 채 부른다.
+    pub fn workflow_withdraw(
+        &mut self,
+        scope: &TaskScope,
+        workspace_id: u32,
+        run_id: &str,
+    ) -> Result<WorkflowDeleteReport, AgentError> {
+        let seq = scope.agent_seq().clone();
+        let report = self
+            .store(&seq)
+            .withdraw_workflow_run(workspace_id, run_id)?;
+        self.evict_side_keys(workspace_id, report.deleted.clone());
+        Ok(report)
+    }
+
+    /// 그 실행이 저장돼 있는가. 접수를 물리려다 결과를 확정하지 못한 쪽이 답을 정하려고 읽는다.
+    pub fn workflow_run_stored(
+        &mut self,
+        scope: &TaskScope,
+        workspace_id: u32,
+        run_id: &str,
+    ) -> Result<bool, AgentError> {
+        let seq = scope.agent_seq().clone();
+        self.store(&seq).has_workflow_run(workspace_id, run_id)
+    }
+
     pub fn task_get(
         &mut self,
         scope: &TaskScope,
@@ -440,21 +468,6 @@ impl<'a> TaskTx<'a> {
     ) -> Result<Option<Task>, AgentError> {
         let seq = scope.agent_seq().clone();
         self.store(&seq).get(workspace_id, task_id)
-    }
-
-    /// 러너가 TTL 을 갱신하지 못해 task 의 지금 회차가 점유를 잃은 기록. 없으면 빈 목록.
-    pub fn task_holding_warnings(
-        &mut self,
-        scope: &TaskScope,
-        workspace_id: u32,
-        task_id: &TaskId,
-    ) -> Vec<serde_json::Value> {
-        crate::runner_host::current_holding_warnings(
-            &mut *self.mem,
-            scope.agent_seq().as_ref(),
-            workspace_id,
-            task_id,
-        )
     }
 
     /// task 와 그 레코드 revision 을 같은 단위에서 읽는다.

@@ -7,8 +7,9 @@
 //! 여기서는 JSON 을 고쳐 쓸 뿐이다. 배치를 맡기는 task 는 custom task(`machines.run`)로 바뀌고, 원래
 //! 정의는 그 params 안에 "task 하나만 단독 실행하는 정의"로 들어간다. 입력의 형식과 값의 출처, 그래프
 //! 안의 자리, 출력의 형식은 그대로 이 머신의 task 에 남으므로 그 뒤의 읽기·검증·연결은 다른 task 와
-//! 같다. 실행에 쓰는 자원 요청(`metadata.resources`)은 맡은 머신의 예산에서 판정하도록 정의와 함께
-//! 넘어가고 이 머신의 예산에서는 빠진다.
+//! 같다. 실행에 쓰는 자원 요청(`metadata.resources`)은 맡은 머신이 판정하도록 정의와 함께 넘어가고 이
+//! 머신에서는 빠진다. 풀에서 새로 받는 요소(`take`)는 맡은 머신의 풀에서 받고, 앞 task 가 넘긴 요소는
+//! 이 머신의 task 가 쥔 채 그 문서만 값으로 넘긴다.
 
 use serde_json::{Map, Value, json};
 
@@ -30,8 +31,88 @@ const LOCAL_KEYS: [&str; 6] = [
     "on_failure",
     "transitions",
 ];
-/// 이 머신에서 판정하는 점유. 맡은 머신으로 넘기지 않는다.
-const LOCAL_GATES: [&str; 2] = ["semaphore", "resource"];
+
+/// 입력 필드의 타입이 풀 요소인가. 이름 있는 타입은 정의의 `types` 에서 한 번 따라간다.
+fn is_element(schema: &Value, workflow: &Value) -> bool {
+    let kind = schema.get("type").and_then(Value::as_str);
+    kind == Some("pool_element")
+        || kind.and_then(|name| workflow.get("types")?.get(name)?.get("type")?.as_str())
+            == Some("pool_element")
+}
+
+fn field_schema<'a>(side: &'a mut Map<String, Value>, field: &str) -> Option<&'a mut Value> {
+    side.get_mut("input_schema")?.pointer_mut(field)
+}
+
+/// 풀 요소 입력을 두 머신에 나눈다. `take` 로 새로 받는 요소는 맡은 머신이 자기 풀에서 받도록 요청을
+/// 값으로 넘기고(이 머신의 필드는 일반 값이 된다), 이 머신의 task 가 이미 쥔 요소는 문서만 넘긴다(맡은
+/// 머신의 필드는 일반 값이 된다). 반환: 맡은 머신에서 받는 풀 이름과, 문서로 넘기는 필드 이름.
+/// 같은 그래프에서 `task` 의 요소 입력 `field` 를 넘겨받는 task 의 id.
+fn receiver_of<'a>(
+    siblings: &'a [Value],
+    task: &Map<String, Value>,
+    field: &str,
+) -> Option<&'a str> {
+    let id = task.get("id")?;
+    let pointer = format!("/{}", field.replace('~', "~0").replace('/', "~1"));
+    siblings.iter().find_map(|other| {
+        let receives = other.get("bindings")?.as_object()?.values().any(|binding| {
+            binding.get("from_task") == Some(id)
+                && binding.get("read") == Some(&json!("element"))
+                && binding.get("pointer") == Some(&json!(pointer))
+        });
+        receives.then(|| other.get("id")?.as_str()).flatten()
+    })
+}
+
+fn split_elements(
+    task: &Map<String, Value>,
+    (workflow, siblings): (&Value, &[Value]),
+    local: &mut Map<String, Value>,
+    remote: &mut Map<String, Value>,
+    at: &str,
+) -> Result<(Vec<Value>, Vec<Value>), Located> {
+    let mut taken = Vec::new();
+    let mut carried = Vec::new();
+    let fields: Vec<(String, Value)> = task
+        .get("input_schema")
+        .and_then(|schema| schema.get("fields"))
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+        .filter(|(_, schema)| is_element(schema, workflow))
+        .map(|(name, schema)| (name.clone(), schema.clone()))
+        .collect();
+    let plain = json!({"type": "json"});
+    for (name, _) in fields {
+        let binding = task.get("bindings").and_then(|b| b.get(&name));
+        let field = format!("/fields/{name}");
+        if let Some(request) = binding.filter(|b| b.get("take").is_some()) {
+            if let Some(receiver) = receiver_of(siblings, task, &name) {
+                return Err((
+                    format!(
+                        "input '{name}' is taken on the machine that runs the task and goes back \
+                         to that machine's pool; task {receiver} cannot receive it"
+                    ),
+                    format!("{at}/bindings/{name}"),
+                ));
+            }
+            taken.push(request["take"].clone());
+            if let Some(slot) = field_schema(local, &field) {
+                *slot = plain.clone();
+            }
+            if let Some(slot) = local.get_mut("bindings").and_then(|b| b.get_mut(&name)) {
+                *slot = json!({ "literal": request });
+            }
+        } else {
+            carried.push(json!(name));
+            if let Some(slot) = field_schema(remote, &field) {
+                *slot = plain.clone();
+            }
+        }
+    }
+    Ok((taken, carried))
+}
 
 /// 맡은 머신이 조회·취소에 낸 인자 오류(`-32602`)의 메시지가, 그 실행이나 workspace 가 없다는 답인가.
 /// 다른 인자 오류는 실행이 없다는 뜻이 아니다. 0.17.3 까지의 머신은 해석하지 못한 기록에도 같은 코드로
@@ -92,7 +173,11 @@ fn check_agent_session(task: &Map<String, Value>, at: &str) -> Result<(), Locate
     Ok(())
 }
 
-fn place(task: &Map<String, Value>, workflow: &Value, at: &str) -> Result<Value, Located> {
+fn place(
+    task: &Map<String, Value>,
+    (workflow, siblings): (&Value, &[Value]),
+    at: &str,
+) -> Result<Value, Located> {
     let labels = labels_of(task, at)?;
     match task.pointer_kind() {
         Some("run") => {}
@@ -137,7 +222,11 @@ fn place(task: &Map<String, Value>, workflow: &Value, at: &str) -> Result<Value,
     {
         session.insert("close_when_done".into(), json!(true));
     }
-    // 점유(semaphore·lease)는 이 머신에서 판정하고, 자원 요청은 맡은 머신에서 판정한다.
+    if let Some(schema) = input {
+        local.insert("input_schema".into(), schema.clone());
+    }
+    let (taken, carried) = split_elements(task, (workflow, siblings), &mut local, &mut remote, at)?;
+    // 자원 요청은 맡은 머신에서 판정한다.
     let mut remote_meta = match remote.remove("metadata") {
         None | Some(Value::Null) => Map::new(),
         Some(Value::Object(meta)) => meta,
@@ -148,11 +237,8 @@ fn place(task: &Map<String, Value>, workflow: &Value, at: &str) -> Result<Value,
             ));
         }
     };
-    let mut local_meta = Map::new();
-    for gate in LOCAL_GATES {
-        if let Some(value) = remote_meta.remove(gate) {
-            local_meta.insert(gate.to_string(), value);
-        }
+    if let Some(reason) = crate::pool::removed_gate_reason(&Value::Object(remote_meta.clone())) {
+        return Err((reason, format!("{at}/metadata")));
     }
     let resources = remote_meta.get("resources").cloned();
     // 맡은 머신은 받을 수 있을 때만 받는다. 못 받으면 고르는 쪽이 다른 머신을 보거나 기다린다.
@@ -172,16 +258,19 @@ fn place(task: &Map<String, Value>, workflow: &Value, at: &str) -> Result<Value,
     if let Some(resources) = resources {
         params.insert("resources".into(), resources);
     }
+    // 고르는 쪽이 후보를 거르는 데 쓴다: 그 머신에 있어야 하는 풀과, 같은 머신에 묶일 수 있는 요소 입력.
+    if !taken.is_empty() {
+        params.insert("pools".into(), Value::Array(taken));
+    }
+    if !carried.is_empty() {
+        params.insert("elements".into(), Value::Array(carried));
+    }
     params.insert("definition".into(), Value::Object(definition));
 
     local.insert("output_schema".into(), output_schema(task));
-    if let Some(schema) = input {
-        local.insert("input_schema".into(), schema.clone());
+    if input.is_some() {
         // 해석한 입력 전체를 params 의 `input` 에 넣어 맡은 머신에 그대로 넘긴다.
         local.insert("input_mapping".into(), json!({"params": {"/input": ""}}));
-    }
-    if !local_meta.is_empty() {
-        local.insert("metadata".into(), Value::Object(local_meta));
     }
     local.insert(
         "command".into(),
@@ -223,7 +312,11 @@ pub fn rewrite(workflow: &mut Value) -> Result<(), Located> {
                 None => {}
                 Some(Value::String(place)) if place == "local" => {}
                 Some(Value::String(to)) if to == "network" => {
-                    *task = place(fields, &shared, &at)?;
+                    let siblings = shared
+                        .pointer(&format!("/jobs/{i}/graph/tasks"))
+                        .and_then(Value::as_array)
+                        .map_or(&[][..], Vec::as_slice);
+                    *task = place(fields, (&shared, siblings), &at)?;
                     continue;
                 }
                 Some(_) => {
@@ -287,7 +380,7 @@ mod tests {
             "bindings": {"sha": {"from_task": "prepare"}},
             "input_schema": {"type": "object", "fields": {"sha": {"type": "string"}}},
             "input_mapping": {"stdin": true},
-            "metadata": {"resources": {"cpu": "4"}, "semaphore": {"name": "one", "max": 1}},
+            "metadata": {"resources": {"cpu": "4"}},
             "postprocess": {"command": ["cat"], "timeout_ms": 1000},
             "command": {"kind": "run", "workspace_id": 3, "command": ["make"]}}));
         rewrite(&mut workflow).unwrap();
@@ -297,11 +390,8 @@ mod tests {
         assert_eq!(task["bindings"], json!({"sha": {"from_task": "prepare"}}));
         assert_eq!(task["output_schema"], json!({"type": "json"}));
         assert_eq!(task["input_mapping"], json!({"params": {"/input": ""}}));
-        // 점유는 이 머신에 남고 자원 요청은 정의와 함께 넘어간다.
-        assert_eq!(
-            task["metadata"],
-            json!({"semaphore": {"name": "one", "max": 1}})
-        );
+        // 자원 요청은 정의와 함께 넘어가고 이 머신의 task 에는 남지 않는다.
+        assert!(task.get("metadata").is_none());
         assert!(task.get("placement").is_none() && task.get("postprocess").is_none());
         let command = &task["command"];
         assert_eq!(command["kind"], "custom");
@@ -358,6 +448,61 @@ mod tests {
                 "input_schema": {"type": "string"}})),
             "/jobs/0/graph/tasks/0/input_schema"
         );
+        // 맡은 머신의 풀에서 받은 요소는 그 머신의 풀로 돌아가므로 뒤 task 로 넘길 수 없다.
+        let mut handed_on = definition(json!({"id": "a", "placement": "network", "command": run,
+            "input_schema": {"type": "object", "fields": {"slot": {"type": "pool_element"}}},
+            "bindings": {"slot": {"take": "gpu"}}}));
+        handed_on["jobs"][0]["graph"]["tasks"]
+            .as_array_mut()
+            .expect("tasks")
+            .push(json!({"id": "b", "command": run,
+                "input_schema": {"type": "object", "fields": {"slot": {"type": "pool_element"}}},
+                "bindings": {"slot": {"from_task": "a", "read": "element", "pointer": "/slot"}}}));
+        let (reason, at) = rewrite(&mut handed_on).unwrap_err();
+        assert_eq!(at, "/jobs/0/graph/tasks/0/bindings/slot");
+        assert!(reason.contains("task b cannot receive it"), "{reason}");
+        // 없어진 표기는 맡기기 전에 이유와 함께 거절한다.
+        let (reason, at) = rewrite(&mut definition(json!({"id": "a", "placement": "network",
+            "command": run, "metadata": {"semaphore": {"name": "one", "max": 1}}})))
+        .unwrap_err();
+        assert_eq!(at, "/jobs/0/graph/tasks/0/metadata");
+        assert!(reason.contains("pool_element"), "{reason}");
+    }
+
+    /// 새로 받는 요소는 맡은 머신이 자기 풀에서 받고, 이 머신의 task 가 쥔 요소는 문서만 넘어간다.
+    #[test]
+    fn pool_element_inputs_are_split_between_the_two_machines() {
+        let mut workflow = definition(json!({
+            "id": "build", "placement": "network",
+            "bindings": {"slot": {"take": "gpu", "input": {"size": 2}},
+                "tree": {"from_task": "alloc", "read": "element", "pointer": "/tree"}},
+            "input_schema": {"type": "object", "fields": {
+                "slot": {"type": "pool_element", "pool": "gpu"},
+                "tree": {"type": "pool_element"}}},
+            "command": {"kind": "run", "workspace_id": 3, "command": ["make"]}}));
+        rewrite(&mut workflow).unwrap();
+        let task = &workflow["jobs"][0]["graph"]["tasks"][0];
+        assert_eq!(
+            task["input_schema"]["fields"]["slot"],
+            json!({"type": "json"})
+        );
+        assert_eq!(
+            task["bindings"]["slot"],
+            json!({"literal": {"take": "gpu", "input": {"size": 2}}})
+        );
+        assert_eq!(
+            task["input_schema"]["fields"]["tree"],
+            json!({"type": "pool_element"})
+        );
+        let params = &task["command"]["params"];
+        assert_eq!(params["pools"], json!(["gpu"]));
+        assert_eq!(params["elements"], json!(["tree"]));
+        let remote = &params["definition"]["tasks"][REMOTE_TASK]["input_schema"]["fields"];
+        assert_eq!(
+            remote["slot"],
+            json!({"type": "pool_element", "pool": "gpu"})
+        );
+        assert_eq!(remote["tree"], json!({"type": "json"}));
     }
 
     /// agent task 는 부모 surface 없는 새 세션만 맡긴다. 넘기는 정의의 세션은 끝나면 닫도록 바뀌고,

@@ -185,7 +185,10 @@ pub(crate) fn dispatch_engine<'a>(
     let id = request.id.clone().unwrap_or(serde_json::Value::Null);
     let pending = match idempotency::begin(core.now_instant(), checked.caller(), &request, &id) {
         Ok(pending) => pending,
-        Err(answer) => return (EngineDispatch::Cached(answer), None),
+        Err(answer) => {
+            let answer = agent::pool::checked_replay(core, &request.method, answer);
+            return (EngineDispatch::Cached(answer), None);
+        }
     };
     if let Some(stale) = core.memory_replies().take_parked() {
         tracing::error!(id = %stale.id(), "a deferred memory reply was parked outside a request");
@@ -1018,37 +1021,23 @@ fn route_engine_handler(
         "agent.budget_release" => agent::budget::handle_budget_release(core, id, &request.params),
         "agent.budget_list" => agent::budget::handle_budget_list(core, id, &request.params),
         "agent.budget_set" => agent::budget::handle_budget_set(core, out, id, &request.params),
-        "agent.semaphore_create" => {
-            agent::handle_semaphore_create(core, engine, caller, id, &request.params)
+        "agent.pool_acquire" => {
+            // 다른 창의 surface 도 묶을 수 있게, 라우터가 붙인 모든 engine 의 열린 surface 를 먼저 본다.
+            let open = |surface: u32| match checked.open_surfaces() {
+                Some(open) => open.contains(&surface),
+                None => engine.as_ref().has_surface(surface),
+            };
+            agent::pool::handle_acquire(core, id, &request.params, &open)
         }
-        "agent.semaphore_set_permits" => {
-            agent::handle_semaphore_set_permits(core, engine, caller, id, &request.params)
-        }
-        "agent.semaphore_acquire" => {
-            agent::handle_semaphore_acquire(core, engine, caller, id, &request.params)
-        }
-        "agent.semaphore_release" => {
-            agent::handle_semaphore_release(core, engine, caller, id, &request.params)
-        }
+        "agent.pool_release" => agent::pool::handle_release(core, id, &request.params),
+        "agent.pool_list" => agent::pool::handle_list(core, id, &request.params),
+        "agent.pool_clear_fault" => agent::pool::handle_clear_fault(core, id, &request.params),
         "agent.barrier_list" => {
             agent::handle_barrier_list(core, engine, caller, id, &request.params)
         }
         "agent.barrier_delete" => {
             agent::handle_barrier_delete(core, engine, caller, id, &request.params)
         }
-        "agent.semaphore_list" => {
-            agent::handle_semaphore_list(core, engine, caller, id, &request.params)
-        }
-        "agent.semaphore_delete" => {
-            agent::handle_semaphore_delete(core, engine, caller, id, &request.params)
-        }
-        "agent.lease_acquire" => {
-            agent::handle_lease_acquire(core, engine, caller, id, &request.params)
-        }
-        "agent.lease_release" => {
-            agent::handle_lease_release(core, engine, caller, id, &request.params)
-        }
-        "agent.lease_list" => agent::handle_lease_list(core, engine, caller, id, &request.params),
         "agent.task_reduce" => agent::handle_task_reduce(core, engine, caller, id, &request.params),
         "agent.rate_limit_set" => {
             agent::handle_rate_limit_set(core, engine, caller, id, &request.params)

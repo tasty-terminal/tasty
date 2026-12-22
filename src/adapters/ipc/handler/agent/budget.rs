@@ -312,7 +312,9 @@ pub fn handle_budget_list(core: &AppServices, id: Value, params: &Value) -> Json
                     .transact(|l| rt.apply_sessions(l, &snap.ctx()))?;
                 applied.store(seq, std::sync::atomic::Ordering::Relaxed);
             }
-            let ledger = LedgerStore::new(mem, HOST_OWNER).load()?;
+            let mut ledger = LedgerStore::new(mem, HOST_OWNER).load()?;
+            // 이름 붙인 한도는 지금 설정의 정의로 보인다(읽은 장부에만 적고 저장하지 않는다).
+            budget::set_limits(&mut ledger, &rt.limits());
             Ok::<_, AgentError>(budget::view(&ledger, &snap.ctx()))
         },
         move |core, id, view| {
@@ -371,7 +373,70 @@ fn axis(
     }
 }
 
-/// `{cpu?, memory?, clear?, session?}`. 설정(`agent.budget_*`)을 고치고 저장한 뒤 응답한다. 설정
+/// `{limits: {"<이름>": <양>|null}}`. 이름 붙인 한도(`agent.budget_limits`)를 고친다. `null` 은 그
+/// 이름을 지운다. 다른 인자와 함께 주지 않는다.
+fn handle_limits_set(
+    core: &AppServices,
+    out: &mut crate::ipc::window_port::IntentOutbox,
+    id: Value,
+    params: &Value,
+) -> JsonRpcResponse {
+    let Some(given) = params.get("limits").and_then(Value::as_object) else {
+        return JsonRpcResponse::invalid_params(
+            id,
+            "'limits' must be an object like {\"build_run\": 2}",
+        );
+    };
+    if ["cpu", "memory", "clear", "session"]
+        .iter()
+        .any(|key| params.get(key).is_some_and(|v| !v.is_null()))
+    {
+        return JsonRpcResponse::invalid_params(id, "'limits' is given on its own");
+    }
+    if given.is_empty() {
+        return JsonRpcResponse::invalid_params(id, "'limits' names at least one limit");
+    }
+    let mut changes = Vec::new();
+    for (name, total) in given {
+        if !budget::units::valid_limit_name(name) {
+            return JsonRpcResponse::invalid_params(
+                id,
+                format!(
+                    "{name:?} is not a limit name (lowercase letters, digits, '_' and '-', up to \
+                     {} characters)",
+                    budget::units::MAX_LIMIT_NAME_LEN
+                ),
+            );
+        }
+        let total = match total {
+            Value::Null => None,
+            other => match other
+                .as_u64()
+                .and_then(|n| u32::try_from(n).ok())
+                .filter(|n| *n > 0)
+            {
+                Some(n) => Some(n),
+                None => {
+                    return JsonRpcResponse::invalid_params(
+                        id,
+                        format!("limits.{name} must be a whole number above 0, or null to remove"),
+                    );
+                }
+            },
+        };
+        changes.push((name.clone(), total));
+    }
+    core.request_settings_change(
+        id,
+        crate::app::settings::settings_change::SettingsChange::AgentLimits(changes),
+        |intent| out.push(intent),
+        move |id, _changed, settings| {
+            JsonRpcResponse::success(id, json!({ "limits": settings.agent.budget_limits }))
+        },
+    )
+}
+
+/// `{cpu?, memory?, clear?, session?}` 또는 `{limits}`. 설정(`agent.budget_*`)을 고치고 저장한 뒤 응답한다. 설정
 /// 창과 같은 설정 변경 경계를 지난다. `session` 이 있으면 예산이 아니라 그 세션 종류 하나가 장부에서
 /// 차지하는 양(`agent.budget_sessions.<종류>`)을 고친다. 사용량이라 올림으로 읽는다.
 pub fn handle_budget_set(
@@ -380,6 +445,9 @@ pub fn handle_budget_set(
     id: Value,
     params: &Value,
 ) -> JsonRpcResponse {
+    if params.get("limits").is_some_and(|v| !v.is_null()) {
+        return handle_limits_set(core, out, id, params);
+    }
     let clear = params
         .get("clear")
         .and_then(Value::as_bool)

@@ -847,25 +847,16 @@ pub(crate) mod tests {
         };
         let (created, later) = run_request(
             &mut core,
-            &call(1, "agent.semaphore_create", json!({"permits": 1})),
+            &call(1, "agent.barrier_create", json!({"count_required": 2})),
         );
         assert!(later);
         assert!(created.error.is_none(), "{created:?}");
-        let (first, _) = run_request(
-            &mut core,
-            &call(2, "agent.semaphore_acquire", json!({"holder": "a"})),
-        );
+        let (first, _) = run_request(&mut core, &call(2, "agent.barrier_signal", json!({})));
+        assert_eq!(first.result.expect("first signal")["state"], json!("open"));
+        let (second, _) = run_request(&mut core, &call(3, "agent.barrier_signal", json!({})));
         assert_eq!(
-            first.result.expect("first acquire")["acquired"],
-            json!(true)
-        );
-        let (second, _) = run_request(
-            &mut core,
-            &call(3, "agent.semaphore_acquire", json!({"holder": "b"})),
-        );
-        assert_eq!(
-            second.result.expect("second acquire")["acquired"],
-            json!(false)
+            second.result.expect("second signal")["state"],
+            json!("closed")
         );
         let (missing, later) = run_request(
             &mut core,

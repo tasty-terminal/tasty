@@ -9,11 +9,13 @@ pub mod completion;
 pub mod event_feed;
 pub mod graph_view;
 pub mod hook_wait;
+pub mod pool;
 #[cfg(all(test, unix))]
 mod process_gone_tests_support;
 mod report;
 pub(crate) mod runner_host;
 pub(crate) mod runner_thread;
+pub mod script_exec;
 mod service;
 mod store_call;
 pub mod task;

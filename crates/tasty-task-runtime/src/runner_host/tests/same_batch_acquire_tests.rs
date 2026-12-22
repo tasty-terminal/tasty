@@ -1,23 +1,24 @@
-//! 같은 writer 묶음에 들어간 두 러너의 permit 획득. 뒤 요청은 앞 요청의 반영을 보고 판정하므로 크기 1
-//! semaphore 는 한쪽만 얻는다. 운영과 같은 writer 와 `try_acquire_semaphore` 경로를 쓴다.
+//! 같은 tick 에 요소 1개짜리 풀을 요구한 두 task. 요소는 한쪽만 받고 다른 쪽은 받지 못한 채 미뤄진다.
+//! 러너 둘이 동시에 요구해도 같다(배정 표는 호스트에 하나다).
 
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, Mutex, OnceLock};
-use std::time::{Duration, Instant};
+use std::sync::atomic::{AtomicBool, AtomicU64};
+use std::sync::{Arc, Barrier, Mutex, OnceLock};
 
-use tasty_agent::{OnFailure, SemaphoreStore, Task, TaskCommand, TaskState};
-use tasty_memory::writer::{ChangeFeed, MemoryAccess, MemoryRequest, WriterStore};
+use tasty_agent::task::TaskCreateOpts;
+use tasty_agent::{OnFailure, Task, TaskCommand, TaskState, TaskStore};
+use tasty_memory::writer::MemoryAccess;
 use tasty_memory::{HOST_OWNER, MemoryStorage, MemoryStore};
-use tasty_utils::batch_writer::{Limits, SystemClock};
 
+use super::elements::{Claim, Short};
 use super::{HostExecutor, RunnerContext};
+use crate::pool::fixture::{define_slots, holders, wants};
 
-const WAIT: Duration = Duration::from_secs(10);
-
-fn ctx_on(memory: MemoryAccess) -> RunnerContext {
+fn ctx() -> RunnerContext {
+    let memory: Arc<Mutex<dyn MemoryStorage>> =
+        Arc::new(Mutex::new(MemoryStore::open_in_memory().unwrap()));
     RunnerContext {
         scope_stopping: Arc::new(AtomicBool::new(false)),
-        memory,
+        memory: MemoryAccess::inline(memory),
         agent_seq: Arc::new(AtomicU64::new(0)),
         host_ipc: Arc::new(OnceLock::new()),
         task_waker_hub: Arc::new(crate::task_waker::TaskWakerHub::new()),
@@ -26,11 +27,18 @@ fn ctx_on(memory: MemoryAccess) -> RunnerContext {
         completion: Arc::new(crate::completion::fixture::Resolver::default()),
         report_limits: Default::default(),
         budget: Default::default(),
+        pools: Default::default(),
         host_dispatch_timeout: crate::runner_host::HOST_DISPATCH_TIMEOUT,
     }
 }
 
 fn task(id: &str) -> Task {
+    let mut task = plain_task(id);
+    wants(&mut task.contract, "slot", "gpu");
+    task
+}
+
+fn plain_task(id: &str) -> Task {
     Task {
         id: id.to_string(),
         workspace_id: 1,
@@ -43,7 +51,7 @@ fn task(id: &str) -> Task {
         state: TaskState::Ready,
         depends_on: vec![],
         on_failure: OnFailure::Abort,
-        metadata: serde_json::json!({"semaphore": {"name": "gpu"}}),
+        metadata: serde_json::Value::Null,
         reserved_for_fallback: false,
         created_by_surface: None,
         contract: None,
@@ -62,110 +70,105 @@ fn task(id: &str) -> Task {
     }
 }
 
-type Gate = Arc<(Mutex<bool>, Condvar)>;
+/// `id` 를 이름으로 저장소에 만든 task 와 그 id. 계약이 있는 task 는 실행 전에 입력을 저장하므로 저장소에
+/// 있어야 실행된다.
+#[cfg_attr(
+    not(unix),
+    allow(dead_code, reason = "only the tests that run shell scripts use it")
+)]
+fn stored(ctx: &RunnerContext, id: &str) -> Task {
+    let task = task(id);
+    let seq = ctx.agent_seq.clone();
+    ctx.with_store(|mem| {
+        let opts = TaskCreateOpts {
+            created_by_surface: None,
+            workspace_id: 1,
+            name: task.name,
+            command: task.command,
+            depends_on: vec![],
+            on_failure: task.on_failure,
+            metadata: task.metadata,
+            now_ms: 0,
+        };
+        TaskStore::new(mem, HOST_OWNER, seq.as_ref())
+            .create_typed(opts, task.contract.expect("a contract"))
+            .unwrap()
+    })
+}
 
-fn open(gate: &Gate) {
-    *gate.0.lock().unwrap() = true;
-    gate.1.notify_all();
+/// 한 러너의 같은 tick 에서 앞 task 가 요소를 받으면 뒤 task 는 Deferred 다. 앞 task 가 끝나 요소가 풀로
+/// 돌아오면 받는다.
+#[cfg(unix)]
+#[test]
+fn two_tasks_wanting_a_single_element_in_one_tick_start_one_and_defer_the_other() {
+    use tasty_agent::runner::{DispatchOutcome, TaskExecutor};
+
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = ctx();
+    define_slots(&ctx.pools, dir.path(), "gpu", 1);
+    let mut exec = HostExecutor::new(ctx.clone());
+    let (first, second) = (stored(&ctx, "t-a"), stored(&ctx, "t-b"));
+
+    let outcome = exec.dispatch(&first);
+    assert!(
+        matches!(outcome, DispatchOutcome::Started(_)),
+        "{outcome:?}"
+    );
+    assert!(matches!(exec.dispatch(&second), DispatchOutcome::Deferred));
+    assert_eq!(holders(&ctx.pools, "gpu"), std::slice::from_ref(&first.id));
+
+    // 끝나지 않은 task 의 요소는 회차를 놓아도 그 task 에 남는다.
+    let seq = ctx.agent_seq.clone();
+    ctx.with_store(|mem| {
+        TaskStore::new(mem, HOST_OWNER, seq.as_ref())
+            .cancel(1, &first.id, 1)
+            .unwrap();
+    });
+    exec.release_resources(&first.id);
+    assert!(matches!(
+        exec.dispatch(&second),
+        DispatchOutcome::Started(_)
+    ));
+    assert_eq!(holders(&ctx.pools, "gpu"), std::slice::from_ref(&second.id));
 }
 
 #[test]
-fn two_acquires_in_one_batch_grant_a_single_permit_once() {
-    let store: Arc<Mutex<dyn MemoryStorage>> =
-        Arc::new(Mutex::new(MemoryStore::open_in_memory().unwrap()));
-    {
-        let mut guard = store.lock().unwrap();
-        SemaphoreStore::new(&mut *guard, HOST_OWNER)
-            .create(1, "gpu", 1, 1000)
-            .unwrap();
-    }
-    let changes = Arc::new(ChangeFeed::default());
-    let mut writer = tasty_memory::writer::spawn(
-        WriterStore::shared(store.clone()),
-        changes.clone(),
-        Limits::default(),
-        Arc::new(SystemClock),
-        Arc::new(|| {}),
-    )
-    .unwrap();
-    let handle = writer.handle();
-    let access = MemoryAccess::writer(handle.clone(), changes);
-
-    // 앞 묶음을 실행 중에 붙잡아 두 획득이 그 뒤 한 묶음으로 모이게 한다.
-    let gate: Gate = Arc::new((Mutex::new(false), Condvar::new()));
-    let entered = Arc::new(AtomicBool::new(false));
-    let (g, e) = (gate.clone(), entered.clone());
-    let mut blocker = access
-        .submit(MemoryRequest::unit(0, move |_| {
-            e.store(true, Ordering::SeqCst);
-            let mut opened = g.0.lock().unwrap();
-            while !*opened {
-                opened = g.1.wait(opened).unwrap();
-            }
-            Ok(())
-        }))
-        .unwrap();
-    let deadline = Instant::now() + WAIT;
-    assert!(
-        tasty_utils::test_wait::holds_by(deadline, || entered.load(Ordering::SeqCst)),
-        "the blocking batch did not start"
-    );
-
+fn two_runners_asking_at_once_grant_a_single_element_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = ctx();
+    define_slots(&ctx.pools, dir.path(), "gpu", 1);
+    let start = Arc::new(Barrier::new(2));
     let racers: Vec<_> = ["t-a", "t-b"]
         .into_iter()
         .map(|id| {
-            let ctx = ctx_on(access.clone());
+            let (ctx, start) = (ctx.clone(), start.clone());
             std::thread::spawn(move || {
                 let mut exec = HostExecutor::new(ctx);
-                exec.try_acquire_semaphore(&task(id))
+                start.wait();
+                (id, exec.claim(&task(id)))
             })
         })
         .collect();
-    assert!(
-        tasty_utils::test_wait::holds_by(deadline, || handle.stats().admitted >= 3),
-        "the acquires were not admitted"
-    );
-    open(&gate);
-    assert!(blocker.wait_timeout(WAIT).is_some());
-    let got: Vec<Option<bool>> = racers
-        .into_iter()
-        .map(|t| t.join().unwrap().expect("acquire answered"))
-        .collect();
+    let got: Vec<(&str, Result<Claim, String>)> =
+        racers.into_iter().map(|t| t.join().unwrap()).collect();
 
-    let stats = handle.stats();
+    let granted: Vec<&str> = got
+        .iter()
+        .filter(|(_, g)| *g == Ok(Claim::Ready))
+        .map(|(id, _)| *id)
+        .collect();
+    assert_eq!(granted.len(), 1, "a single element went to {got:?}");
+    // 진 쪽은 차례를 기다리지 않는다. 이긴 쪽이 고르는 중이었으면 차례를 얻지 못했다는 답을, 고른 뒤였으면 빈
+    // 요소가 없다는 답을 받는다.
     assert_eq!(
-        stats.batches, 2,
-        "the acquires did not share one batch: {stats:?}"
-    );
-    assert_eq!(stats.batch_size_max, 2);
-    assert_eq!(
-        got.iter().filter(|g| **g == Some(true)).count(),
-        1,
-        "a single permit went to {got:?}"
-    );
-    assert_eq!(
-        got.iter().filter(|g| **g == Some(false)).count(),
+        got.iter()
+            .filter(|(_, g)| {
+                *g == Ok(Claim::Unavailable(Short::Pool("gpu".into())))
+                    || *g == Ok(Claim::Unavailable(Short::Turn("gpu".into())))
+            })
+            .count(),
         1,
         "{got:?}"
     );
-    {
-        let mut guard = store.lock().unwrap();
-        let holders = SemaphoreStore::new(&mut *guard, HOST_OWNER)
-            .get(1, "gpu")
-            .unwrap()
-            .unwrap()
-            .holders;
-        assert_eq!(holders.len(), 1);
-    }
-
-    writer.begin_shutdown();
-    // poll 은 끝난 worker 를 join 하기만 한다(종료는 앞에서 시작했다). 마지막 읽기로 쓴다.
-    assert!(
-        tasty_utils::test_wait::holds_by_every(
-            deadline + WAIT,
-            Duration::from_millis(1),
-            |_| writer.poll_shutdown() == 0
-        ),
-        "writer did not join"
-    );
+    assert_eq!(holders(&ctx.pools, "gpu"), granted);
 }

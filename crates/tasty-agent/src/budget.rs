@@ -35,7 +35,7 @@ use tasty_memory::{BatchMode, ListOpts, MemoryStorage, MemoryValue, PutOpts, Sco
 pub use judge::{JudgeInput, Judgement, PROTECT_AFTER_MS, WaitReason};
 pub use pressure::{PressureReading, PressureStatus};
 pub use task_wait::{HeldFor, TaskWait, TaskWaitWhy, task_waits};
-pub use units::{Amount, Budget, Rounding};
+pub use units::{Amount, Budget, Limits, Rounding};
 
 use crate::{AgentError, Result};
 
@@ -53,7 +53,7 @@ pub enum EntryOrigin {
     Runner {
         workspace_id: u32,
         task_id: String,
-        /// 앞 게이트(lease·semaphore)에서 연달아 막힌 횟수. 예산 게이트에 이르면 0 이다.
+        /// 앞 게이트(자원 풀)에서 연달아 막힌 횟수. 예산 게이트에 이르면 0 이다.
         #[serde(default)]
         front_gate_failures: u32,
         /// 그 workspace 의 runner 가 멈춰 순서·보호 계산에서 빠졌다.
@@ -112,6 +112,9 @@ pub enum EntryState {
 pub struct Entry {
     pub id: String,
     pub amount: Amount,
+    /// 이름 붙인 한도에서 쓰는 양. 승인된 동안 그 이름의 남은 양에서 빠진다.
+    #[serde(default, skip_serializing_if = "Limits::is_empty")]
+    pub limits: Limits,
     pub state: EntryState,
     /// 처음 장부에 선 시각. 순서와 보호 시간의 기준이다.
     pub first_waiting_at: u64,
@@ -133,6 +136,10 @@ pub struct LedgerState {
     /// 외부 예약을 적은 부팅. 부팅이 바뀌면 외부 예약을 모두 반환한다.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub boot_id: Option<String>,
+    /// 이 머신이 정의한 이름 붙인 한도(이름 → 전체 양). 설정에서 읽어 판정 전에 적는다
+    /// ([`set_limits`]).
+    #[serde(default, skip_serializing_if = "Limits::is_empty")]
+    pub limits: Limits,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -275,6 +282,62 @@ pub fn runner_request_with_session(
     session: Amount,
     ctx: &Context<'_>,
 ) -> GateDecision {
+    let demand = RunnerDemand {
+        amount,
+        session,
+        limits: Limits::new(),
+    };
+    runner_request_for(ledger, workspace_id, task_id, demand, ctx)
+}
+
+/// runner task 하나가 요구하는 것: CPU·메모리, 새 세션의 대기분, 이름 붙인 한도.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RunnerDemand {
+    pub amount: Amount,
+    pub session: Amount,
+    pub limits: Limits,
+}
+
+impl RunnerDemand {
+    pub fn is_zero(&self) -> bool {
+        self.amount.is_zero() && self.session.is_zero() && self.limits.is_empty()
+    }
+}
+
+/// 요구한 이름 붙인 한도 가운데 이 머신이 받을 수 없는 것의 이유. 정의하지 않은 이름과 전체 양보다 큰
+/// 요구는 기다려도 받을 수 없다.
+pub fn limits_never_fit(defined: &Limits, wanted: &Limits) -> Option<String> {
+    wanted
+        .iter()
+        .find_map(|(name, amount)| match defined.get(name) {
+            None => Some(format!("limit '{name}' is not defined on this machine")),
+            Some(total) if amount > total => Some(format!(
+                "limit '{name}' is {total} on this machine and the task asks for {amount}"
+            )),
+            Some(_) => None,
+        })
+}
+
+/// 이 머신이 정의한 이름 붙인 한도를 장부에 적는다. 이미 승인된 항목은 그대로 둔다.
+pub fn set_limits(ledger: &mut Ledger, defined: &Limits) {
+    if &ledger.state.limits != defined {
+        ledger.state.limits = defined.clone();
+    }
+}
+
+/// [`runner_request_with_session`] 에 이름 붙인 한도를 더한다.
+pub fn runner_request_for(
+    ledger: &mut Ledger,
+    workspace_id: u32,
+    task_id: &str,
+    demand: RunnerDemand,
+    ctx: &Context<'_>,
+) -> GateDecision {
+    let RunnerDemand {
+        amount,
+        session,
+        limits,
+    } = demand;
     let amount = Amount {
         cpu_millis: amount.cpu_millis.saturating_add(session.cpu_millis),
         memory_mib: amount.memory_mib.saturating_add(session.memory_mib),
@@ -286,6 +349,7 @@ pub fn runner_request_with_session(
             ledger.entries.push(Entry {
                 id,
                 amount,
+                limits: Limits::new(),
                 state: EntryState::Waiting,
                 first_waiting_at: ctx.now_ms,
                 granted_at: None,
@@ -305,6 +369,7 @@ pub fn runner_request_with_session(
         return GateDecision::Granted;
     }
     entry.amount = amount;
+    entry.limits = limits;
     if let EntryOrigin::Runner {
         front_gate_failures,
         runner_stopped,
@@ -362,6 +427,34 @@ pub fn runner_release(
         settle(ledger, ctx, None);
     }
     !gone.is_empty()
+}
+
+/// 승인받은 runner task 가 다른 조건(풀 요소)을 채우지 못해 실행하지 못했다. 예약을 대기 항목으로
+/// 되돌리고(최초 대기 시각은 그대로) 앞 게이트 실패로 센 뒤, 풀린 몫으로 기다리던 요청을 판정한다.
+pub fn runner_yield(
+    ledger: &mut Ledger,
+    workspace_id: u32,
+    task_id: &str,
+    ctx: &Context<'_>,
+) -> bool {
+    let Some(idx) = ledger.runner_index(workspace_id, task_id) else {
+        return false;
+    };
+    let entry = &mut ledger.entries[idx];
+    if entry.state != EntryState::Granted {
+        return false;
+    }
+    entry.state = EntryState::Waiting;
+    entry.granted_at = None;
+    if let EntryOrigin::Runner {
+        front_gate_failures,
+        ..
+    } = &mut entry.origin
+    {
+        *front_gate_failures = front_gate_failures.saturating_add(1);
+    }
+    settle(ledger, ctx, None);
+    true
 }
 
 /// runner task 의 항목을 판정 없이 지운다. 판정 입력이 없는 정리 경로(재시작·runner 없는 취소 뒤
@@ -483,6 +576,7 @@ pub fn external_reserve(
     ledger.entries.push(Entry {
         id: id.clone(),
         amount: req.amount,
+        limits: Default::default(),
         state: EntryState::Waiting,
         first_waiting_at: ctx.now_ms,
         granted_at: None,
@@ -560,7 +654,43 @@ pub struct LedgerView {
     pub direct: Amount,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pressure: Option<PressureStatus>,
+    /// 이름 붙인 한도마다 전체 양과 승인된 항목이 쓰는 양.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub limits: std::collections::BTreeMap<String, LimitView>,
     pub entries: Vec<EntryView>,
+}
+
+/// 이름 붙인 한도 하나의 조회 모양.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LimitView {
+    pub total: u32,
+    pub used: u32,
+}
+
+/// 정의된 이름 붙인 한도마다 승인된 항목이 쓰는 양을 센다.
+fn limit_views(ledger: &Ledger) -> std::collections::BTreeMap<String, LimitView> {
+    let mut views: std::collections::BTreeMap<String, LimitView> = ledger
+        .state
+        .limits
+        .iter()
+        .map(|(name, total)| {
+            let view = LimitView {
+                total: *total,
+                used: 0,
+            };
+            (name.clone(), view)
+        })
+        .collect();
+    let granted = ledger
+        .entries
+        .iter()
+        .filter(|e| e.state == EntryState::Granted);
+    for (name, amount) in granted.flat_map(|e| e.limits.iter()) {
+        if let Some(view) = views.get_mut(name) {
+            view.used = view.used.saturating_add(*amount);
+        }
+    }
+    views
 }
 
 fn clamp(v: u64) -> u32 {
@@ -590,6 +720,7 @@ pub fn view(ledger: &Ledger, ctx: &Context<'_>) -> LedgerView {
             memory_mib: clamp(direct.mem),
         },
         pressure: j.pressure_status,
+        limits: limit_views(ledger),
         entries,
     }
 }

@@ -252,7 +252,7 @@ arm(gui 창 라우터)이 있어 `plugin_only` 표식을 달지 않는다. 그�
 | `-32007` | memory.* | 용량·크기 상한 초과(quota_exceeded·value_too_large) |
 | `-32007` | 권한 상승 게이트(전 메서드) | 정책이 막았다(cap_blocked) |
 | `-32008` | agent.* | task 가 이미 끝났다(already terminal) |
-| `-32009` | agent.* | lease 충돌 |
+| `-32009` | agent.pool_* | 풀 요소를 터미널이 쥐고 있지 않다. 메서드별 조건은 [풀 메서드의 결과](../reference/api.md#풀-메서드의-결과) |
 | `-32009` | memory.* | 이미 있다(already_exists) |
 | `-32010` | agent.* | task 를 다른 task 가 참조한다(`data.referenced_by`) |
 | `-32010` | approval.* | 이미 응답한 요청이다(already_responded) |
@@ -260,7 +260,7 @@ arm(gui 창 라우터)이 있어 `plugin_only` 표식을 달지 않는다. 그�
 | `-32010` | rate limit 게이트(전 메서드) | 호출자의 `ipc_calls` 버킷이 비었다 |
 | `-32011` | agent.* | task 가 실행 중이라 삭제할 수 없다 |
 | `-32011` | approval.* | 요청자가 스스로 응답했다(self_response_forbidden) |
-| `-32012` | agent.* | lease pool 소진 |
+| `-32012` | agent.pool_* | 풀 요청을 처리하지 못했다. 메서드별 조건은 [풀 메서드의 결과](../reference/api.md#풀-메서드의-결과) |
 | `-32012` | approval.* | 응답 대기 시간 초과(timed_out) |
 | `-32013` | approval.* | 요청이 취소됐다(cancelled) |
 | `-32014` | approval.* | 승인 저장소 락이 poison 됐다(store_poisoned) |

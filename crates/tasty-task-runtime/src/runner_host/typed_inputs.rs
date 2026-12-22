@@ -1,11 +1,11 @@
 //! v2 입력을 실행 직전에 해석해 snapshot 으로 고정하고 실행 인자에 넣는다.
 //!
-//! 해석은 lease·v1 placeholder 치환 뒤에 한다. 입력 값은 snapshot 의 `execution` 이 정한
+//! 해석은 v1 placeholder 치환 뒤에 한다. 입력 값은 snapshot 의 `execution` 이 정한
 //! 자리(run argv 요소·stdin, custom params)에 값 그대로 들어가며 다시 치환하지 않는다.
 //! 원본 command 는 저장소에서 바꾸지 않는다.
 
 use serde_json::Value;
-use tasty_agent::task::binding::{needs_input, resolve_inputs_with_jobs};
+use tasty_agent::task::binding::{RunValues, needs_input, resolve_inputs_from};
 use tasty_agent::task::contract::AcceptedResponse;
 use tasty_agent::{Task, TaskCommand, TaskStore};
 use tasty_memory::HOST_OWNER;
@@ -29,6 +29,17 @@ impl HostExecutor {
         let seq = self.ctx.agent_seq.clone();
         let ws = task.workspace_id;
         let (subject, now) = (task.clone(), now_ms());
+        // 이 task 에 이어진 풀 요소. 요소 타입 입력 필드가 읽는다.
+        let connected: Vec<(String, Value)> = self
+            .ctx
+            .pools
+            .held_by_tasks(Some((ws, &task.id)))
+            .into_iter()
+            .map(|h| {
+                let document = tasty_agent::pool::element_document(&h.pool, &h.element);
+                (h.slot, document)
+            })
+            .collect();
         let snapshot = self.ctx.with_memory(move |mem| {
             let mut store = TaskStore::new(mem, HOST_OWNER, seq.as_ref());
             let snapshot = {
@@ -36,14 +47,23 @@ impl HostExecutor {
                 // workflow job 의 task 는 같은 실행의 job 결과 문서를 `from_job` 으로 읽는다.
                 let run = tasty_agent::task::workflow::run::run_of(&subject);
                 let jobs = |job: &str| run.and_then(|r| store.workflow_job_result(ws, r, job));
-                resolve_inputs_with_jobs(
+                let elements = |field: &str| {
+                    connected
+                        .iter()
+                        .find(|(slot, _)| slot == field)
+                        .map(|(_, document)| document.clone())
+                };
+                resolve_inputs_from(
                     &subject,
                     &contract,
                     base_params.as_ref(),
                     now,
                     &lookup,
-                    &jobs,
-                    &|| run.and_then(|r| store.workflow_run_inputs(ws, r)),
+                    RunValues {
+                        jobs: &jobs,
+                        inputs: &|| run.and_then(|r| store.workflow_run_inputs(ws, r)),
+                        elements: &elements,
+                    },
                 )
             };
             // 저장소가 크기 상한으로 snapshot 을 입력 실패로 바꿀 수 있어 저장한 것을 쓴다.

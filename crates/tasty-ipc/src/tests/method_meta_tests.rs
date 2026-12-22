@@ -356,11 +356,12 @@ fn agent_task_set_result_is_local_only() {
 }
 
 #[test]
-fn agent_lease_methods_require_agent_manage() {
+fn agent_pool_methods_require_agent_manage() {
     for name in [
-        "agent.lease_acquire",
-        "agent.lease_release",
-        "agent.lease_list",
+        "agent.pool_acquire",
+        "agent.pool_release",
+        "agent.pool_list",
+        "agent.pool_clear_fault",
     ] {
         let m = method_meta(name).unwrap_or_else(|| panic!("registered: {name}"));
         assert!(m.plugin_callable, "{name} should be plugin-callable");
@@ -372,15 +373,12 @@ fn agent_lease_methods_require_agent_manage() {
 }
 
 #[test]
-fn agent_barrier_semaphore_methods_require_agent_manage() {
+fn agent_barrier_methods_require_agent_manage() {
     for name in [
         "agent.barrier_create",
         "agent.barrier_signal",
         "agent.barrier_await",
         "agent.barrier_state",
-        "agent.semaphore_create",
-        "agent.semaphore_acquire",
-        "agent.semaphore_release",
     ] {
         let m = method_meta(name).unwrap_or_else(|| panic!("registered: {name}"));
         assert!(m.plugin_callable, "{name} should be plugin-callable");
@@ -753,7 +751,8 @@ fn the_effect_axis_is_redelivery_not_the_verb() {
     assert_eq!(eff("surface.read_since_scan_mark"), Mutate);
     assert_eq!(eff("surface.set_mark"), Mutate);
     assert_eq!(eff("surface.meta.set"), Idempotent);
-    assert_eq!(eff("agent.lease_acquire"), Idempotent);
+    assert_eq!(eff("agent.pool_acquire"), Mutate);
+    assert_eq!(eff("agent.pool_release"), Idempotent);
     assert_eq!(eff("workspace.create"), Mutate);
     assert_eq!(eff("output.observe_start"), Mutate);
     assert_eq!(eff("tab.close"), Idempotent);

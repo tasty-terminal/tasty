@@ -228,6 +228,8 @@ top_right = "top"
 
 장비 예산(표 `[agent]` 의 `budget_cpu_millicores`·`budget_memory_mib`, 정수, 기본 없음 = 제한 없음)과 세션 종류별 사용량 값(표 `[agent.budget_sessions.<종류>]` 의 `cpu_millicores`·`memory_mib`, 정수, 기본 없음 = 0)은 설정 창 Misc 의 마지막 서브탭 Resource budget 에서 고친다. `tasty agent budget-set` 도 설정 창 Save 와 같은 경로로 바꾸고 저장하며, `config.toml` 을 고친 뒤 다시 시작해도 된다.
 
+이름 붙인 한도(표 `[agent.budget_limits]` 의 `<이름> = <전체 양>`, 1 이상의 정수)는 이 페이지에 칸이 없다. `tasty agent budget-set --limit <이름>=<양>`·`--clear-limit <이름>` 으로 정하거나 `config.toml` 을 고친 뒤 다시 시작한다([이름 붙인 한도](../agent-collaboration/index.md#장비-예산과-이름-붙인-한도)).
+
 - 칸은 CLI 가 받는 글자를 그대로 받는다: CPU 는 코어 수(`2`, `0.5`)나 밀리코어(`1500m`), 메모리는 `Ki`·`Mi`·`Gi`·`Ti`(1024 기준)를 붙인 정수나 단위 없는 바이트 수다. 예산은 내림, 세션 사용량은 올림으로 읽는다(`budget-set` 과 같다). 저장한 뒤 칸은 저장 값의 표기(`1500m`, `48Gi`)로 보인다.
 - 빈 칸도 값이다. 장비 예산의 빈 칸은 제한 없음이고 칸 뒤에 "no limit" 이 보인다. 세션 사용량의 빈 칸은 0 이고 칸 뒤에 "counts as 0" 이 보인다. 세션 종류의 두 축이 모두 비면 그 종류의 표를 지운다.
 - 입력 중에는 보정하지 않고 Enter 나 포커스 이동에서 확정한다. 상한(CPU 1000000m, 메모리 4294967295 MiB)을 넘는 값은 확정 전까지 칸 테두리와 범위 줄("At most …. Value to save: ….")로 알리고 확정하면 상한으로 저장한다. 읽을 수 없는 글자는 줄 없이 마지막 값으로 돌아간다. 장비 예산 값이 0 으로 저장되면(1 MiB 미만의 메모리, `0`) 그 자원을 요구하는 task 가 시작할 수 없다는 경고 한 줄이 칸 아래에 붙는다.

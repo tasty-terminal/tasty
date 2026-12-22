@@ -1,62 +1,8 @@
-//! Resolve lease placeholders and frozen upstream outputs before dispatch.
+//! Resolve frozen upstream outputs before dispatch.
 
 use crate::task_output_ref;
 use std::collections::HashMap;
 use tasty_agent::{TaskCommand, TaskId};
-
-/// 실행 전에 lease로 받은 자원을 넣는 표식. Run 인자·cwd와 Custom의 문자열 값에 적용한다.
-const LEASE_RESOURCE_PLACEHOLDER: &str = "${lease.resource}";
-
-/// Run의 cwd가 없으면 lease 자원으로 채우고, 있으면 표식만 치환한다.
-/// Custom의 JSON 문자열 값도 치환하며 Reduce·WaitBarrier는 바꾸지 않는다.
-pub(super) fn substitute_lease_resource(command: &mut TaskCommand, resource: &str) {
-    match command {
-        TaskCommand::Run { command, cwd, .. } => {
-            for arg in command.iter_mut() {
-                if arg.contains(LEASE_RESOURCE_PLACEHOLDER) {
-                    *arg = arg.replace(LEASE_RESOURCE_PLACEHOLDER, resource);
-                }
-            }
-            match cwd {
-                None => *cwd = Some(std::path::PathBuf::from(resource)),
-                Some(existing) => {
-                    if let Some(s) = existing.to_str()
-                        && s.contains(LEASE_RESOURCE_PLACEHOLDER)
-                    {
-                        *cwd = Some(std::path::PathBuf::from(
-                            s.replace(LEASE_RESOURCE_PLACEHOLDER, resource),
-                        ));
-                    }
-                }
-            }
-        }
-        TaskCommand::Custom { params, .. } => {
-            substitute_lease_resource_in_json(params, resource);
-        }
-        _ => {}
-    }
-}
-
-fn substitute_lease_resource_in_json(value: &mut serde_json::Value, resource: &str) {
-    match value {
-        serde_json::Value::String(s) => {
-            if s.contains(LEASE_RESOURCE_PLACEHOLDER) {
-                *s = s.replace(LEASE_RESOURCE_PLACEHOLDER, resource);
-            }
-        }
-        serde_json::Value::Array(arr) => {
-            for v in arr.iter_mut() {
-                substitute_lease_resource_in_json(v, resource);
-            }
-        }
-        serde_json::Value::Object(map) => {
-            for v in map.values_mut() {
-                substitute_lease_resource_in_json(v, resource);
-            }
-        }
-        _ => {}
-    }
-}
 
 /// JSON 문자열 전체가 표식 하나이면 원래 값의 타입을 유지한다. 다른 글자와 섞이면 문자열로 보간한다.
 /// Run 인자·cwd는 문자열로 보간하며 바뀐 값이 있으면 true다. 문법은 task_output_ref가 담당한다.

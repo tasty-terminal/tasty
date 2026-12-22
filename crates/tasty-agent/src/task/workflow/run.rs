@@ -436,7 +436,8 @@ pub fn scope_task_ids(run_id: &str, jobs: &mut [JobSpec]) {
                     }
                     InputBinding::Literal(_)
                     | InputBinding::FromJob { .. }
-                    | InputBinding::FromInput { .. } => {}
+                    | InputBinding::FromInput { .. }
+                    | InputBinding::Take { .. } => {}
                 }
             }
             if let Some(transitions) = &mut task.transitions {

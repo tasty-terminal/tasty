@@ -22,7 +22,10 @@ pub mod webhook_port_file;
 
 use serde::{Deserialize, Serialize};
 
-pub use agent::{AgentSettings, MAX_BUDGET_CPU_MILLICORES, SessionBudget};
+pub use agent::{
+    AgentSettings, MAX_BUDGET_CPU_MILLICORES, MAX_BUDGET_LIMIT_NAME_LEN, SessionBudget,
+    limit_name_ok,
+};
 pub use anomaly_detection::*;
 pub use persistence::FileObservation;
 pub use redraw_cap::*;

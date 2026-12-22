@@ -93,6 +93,19 @@ fn classify(command: &Commands) -> Result<Option<Box<dyn ClientCommand + '_>>> {
             all: *all,
         }),
 
+        Commands::Agent {
+            command: AgentCommands::PoolDefSave { file, name },
+        } => Box::new(crate::local::pool_defs::Save {
+            file,
+            name: name.as_deref(),
+        }),
+        Commands::Agent {
+            command: AgentCommands::PoolDefList,
+        } => Box::new(crate::local::pool_defs::List),
+        Commands::Agent {
+            command: AgentCommands::PoolDefDelete { pool },
+        } => Box::new(crate::local::pool_defs::Delete { pool }),
+
         // ── raw 스트림 / 터널 경유 조회 ─────────────────────────────────────
         Commands::Tool {
             command:

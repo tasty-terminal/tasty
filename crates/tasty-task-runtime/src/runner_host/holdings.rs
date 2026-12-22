@@ -1,144 +1,73 @@
-//! 회차가 얻은 semaphore·lease 를 handle 에 적어 두는 기록과, 재시작 뒤 그 점유를 누가 정리하는가. 부팅 정리·handle 복원·복원한 회차의 확정이 같은 판정을 쓴다.
+//! task 가 쥔 풀 요소를 누가 언제 정리하는가와, 재시작 뒤 이어 갈 회차의 판정. 부팅 정리·handle 복원·복원한
+//! 회차의 확정이 같은 판정을 쓴다.
 //!
-//! 재시작 뒤에도 Run·후처리 프로세스는 살아 있을 수 있다. 생사를 모르는 동안 같은 자원을 다른
-//! task 에 넘기지 않도록, 저장된 handle 로 다시 감시할 회차는 부팅 정리가 점유를 풀지 않는다.
-//! 프로세스가 살아 있으면 점유를 유지하고, 끝난 것을 확인한 뒤(저장 결과로 확정하거나 결과
-//! 불명) 반환한다.
+//! 요소의 배정은 풀 관리자가 task id 로 기억하고 파일에도 쓴다([`crate::pool`]). 호스트가 다시 떠도 task 의
+//! 배정은 그대로 남으므로 handle 에는 적지 않는다. task 가 끝난 것을 확인하면, 성공한 task 의 요소는 정의의
+//! 연결대로 받는 task 로 옮기고 나머지는 풀로 돌려준다([`settle_task_elements`]).
+
+use std::sync::atomic::AtomicU64;
 
 use serde::Deserialize as _;
-use serde_json::{Value, json};
+use serde_json::Value;
 use tasty_agent::runner::DispatchHandle;
+use tasty_agent::task::binding::{InputBinding, SourceRead, element_inputs};
 use tasty_agent::task::postprocess::PostprocessPhase;
 use tasty_agent::task::workflow::placed::RUN_METHOD;
-use tasty_agent::{AgentError, LeaseStore, SemaphoreStore, Task, TaskCommand, TaskId};
-use tasty_memory::{HOST_OWNER, ListOpts, MemoryStorage, MemoryValue, PutOpts, Scope};
+use tasty_agent::{Task, TaskCommand, TaskState, TaskStore};
+use tasty_memory::{HOST_OWNER, MemoryStorage, MemoryValue, PutOpts, Scope};
 
-use super::store_keys::{HANDLE_KEY_PREFIX, handle_key};
-use super::ttl_renewal::{Holding, holding_ttl};
+use super::pool_ops::PoolOps;
+use super::store_keys::{handle_key, read_handle};
 use super::{HANDLE_ATTEMPT_FIELD, HostExecutor};
+use crate::pool::Owner;
 
-/// handle 레코드에 회차가 실제로 얻은 점유를 적는 필드. 종류마다 `{name, holder, acquired_at}` 하나다. metadata
-/// 만으로는 `candidates` 풀에서 어느 자원을 얻었는지, 다른 holder 의 점유를 정말 얻었는지 알 수 없다.
-const HOLDINGS_FIELD: &str = "holdings";
-
-const KINDS: [Holding; 2] = [Holding::Permit, Holding::Lease];
-
-/// task 가 자기 id 로 쥐는 semaphore 이름. 다른 holder 를 지정한 점유는 handle 의 기록으로만 찾는다.
-pub(crate) fn own_semaphore(task: &Task) -> Option<String> {
-    own_holding(task, "semaphore", "name")
+/// task 가 풀 요소를 입력으로 받는가.
+pub(crate) fn wants_elements(task: &Task) -> bool {
+    task.contract
+        .as_ref()
+        .is_some_and(|c| !element_inputs(c).is_empty())
 }
 
-/// task 가 자기 id 로 쥐는 lease 자원. `candidates` 만 지정한 pool 에서 얻은 자원은 handle 의 기록으로만
-/// 찾는다.
-pub(crate) fn own_lease(task: &Task) -> Option<String> {
-    own_holding(task, "lease", "resource")
-}
-
-fn own_holding(task: &Task, kind: &str, field: &str) -> Option<String> {
-    let meta = task.metadata.get(kind)?.as_object()?;
-    let holder = meta.get("holder").and_then(Value::as_str);
-    if holder.is_some_and(|h| h != task.id) {
-        return None;
-    }
-    Some(meta.get(field)?.as_str()?.to_string())
-}
-
-/// 저장소의 lease 나 permit 하나.
-#[derive(Debug, Clone)]
-pub(crate) struct Held {
-    pub(super) ws: u32,
-    pub(super) name: String,
-    pub(super) holder: String,
-    /// 저장소에 적힌 획득 시각. handle 에 기록이 없는 점유를 넘겨받으면 모른다.
-    pub(super) since: Option<u64>,
-}
-
-impl Held {
-    pub(super) fn new(ws: u32, name: String, holder: String, since: Option<u64>) -> Self {
-        Self {
-            ws,
-            name,
-            holder,
-            since,
-        }
-    }
-
-    /// 저장소에서 같은 점유인가. 같은 holder 로 여러 task 가 함께 쥘 수 있다.
-    pub(super) fn is_same(&self, other: &Held) -> bool {
-        (self.ws, &self.name, &self.holder) == (other.ws, &other.name, &other.holder)
-    }
-
-    /// 로그에 적을 이름.
-    pub(super) fn describe(&self, kind: Holding) -> String {
-        format!("{} '{}' ({})", kind.label(), self.name, self.holder)
-    }
-}
-
-/// metadata 로 아는, task 가 자기 id 로 쥔 점유. 획득 시각은 모른다.
-fn own_held(ws: u32, task: &Task, kind: Holding) -> Option<Held> {
-    let name = match kind {
-        Holding::Permit => own_semaphore(task),
-        Holding::Lease => own_lease(task),
-    }?;
-    Some(Held::new(ws, name, task.id.clone(), None))
-}
-
-/// 회차의 점유: handle 에 적힌 것, 없으면 metadata 로 아는 자기 id 의 것.
-fn held_by(ws: u32, task: &Task, handle: &Value, kind: Holding) -> Option<Held> {
-    recorded(ws, handle, kind).or_else(|| own_held(ws, task, kind))
-}
-
-/// handle 에 적힌 점유.
-fn recorded(ws: u32, handle: &Value, kind: Holding) -> Option<Held> {
-    let record = handle.get(HOLDINGS_FIELD)?.get(kind.label())?;
-    let text = |field: &str| Some(record.get(field)?.as_str()?.to_string());
-    let since = record.get("acquired_at").and_then(Value::as_u64);
-    Some(Held::new(ws, text("name")?, text("holder")?, since))
-}
-
-fn record(handle: &mut Value, kind: Holding, held: &Held) {
-    if let Some(fields) = handle.as_object_mut() {
-        let holdings = fields.entry(HOLDINGS_FIELD).or_insert_with(|| json!({}));
-        holdings[kind.label()] =
-            json!({"name": held.name, "holder": held.holder, "acquired_at": held.since});
-    }
-}
-
-/// 지금 회차의 handle 에 얻은 점유가 적혀 있는가.
-pub(crate) fn records_holdings(handle: &Value, task: &Task) -> bool {
-    handle.get(HANDLE_ATTEMPT_FIELD).and_then(Value::as_str)
-        == task.attempt.as_ref().map(|a| a.id.as_str())
-        && handle.get(HOLDINGS_FIELD).is_some()
-}
-
-/// 같은 workspace 의 다른 task 가운데 저장된 handle 에 같은 점유를 적은 것.
-fn sharing(
-    mem: &dyn MemoryStorage,
-    task_id: &str,
-    kind: Holding,
-    held: &Held,
-) -> tasty_agent::Result<Vec<(String, Value, Held)>> {
-    let opts = ListOpts {
-        prefix: Some(HANDLE_KEY_PREFIX.to_string()),
-        ..Default::default()
-    };
-    let mine = handle_key(task_id);
-    let entries = mem.list(&Scope::Workspace(held.ws), &opts)?;
-    Ok(entries
+/// `task` 가 `from` 이 `slot` 에서 넘기는 요소를 받는 입력 필드.
+fn receiving_field<'a>(task: &'a Task, from: &str, slot: &str) -> Option<&'a String> {
+    let pointer = format!("/{}", slot.replace('~', "~0").replace('/', "~1"));
+    element_inputs(task.contract.as_ref()?)
         .into_iter()
-        .filter(|entry| entry.key != mine)
-        .filter_map(|entry| match entry.value {
-            MemoryValue::Json(value) => {
-                let other = recorded(held.ws, &value, kind).filter(|other| other.is_same(held))?;
-                Some((entry.key, value, other))
-            }
-            _ => None,
+        .find(|(_, binding)| {
+            matches!(binding, InputBinding::FromTask { source, .. }
+                if source.from_task == from
+                    && source.read == SourceRead::Element
+                    && source.pointer == pointer)
         })
-        .collect())
+        .map(|(field, _)| field)
 }
 
-/// handle 을 저장한다. 같은 holder 의 재획득은 저장소의 획득 시각을 바꾸므로, 점유를 함께 쥔 회차들의 기록을
-/// 가장 늦은 시각으로 맞춘다. 그러지 않으면 먼저 얻은 회차가 나중에 끝날 때 남의 점유로 보고 풀지 않는다.
+/// 제출·생성 때 task 의 자원 표기를 검사한다. 없어진 표기(`metadata.lease`·`metadata.semaphore`·
+/// `metadata.holder`)와 잘못 적은 대기 정책을 이유와 함께 거절한다. 인라인 fallback 도 본다.
+pub(crate) fn check_pool_requests(
+    task: &str,
+    metadata: &Value,
+    on_failure: &tasty_agent::OnFailure,
+) -> Result<(), String> {
+    if let Some(reason) = tasty_agent::pool::removed_gate_reason(metadata) {
+        return Err(format!("task {task}: {reason}"));
+    }
+    tasty_agent::pool::UnavailablePolicy::from_metadata(metadata)
+        .map_err(|reason| format!("task {task}: {reason}"))?;
+    if let tasty_agent::OnFailure::Fallback {
+        inline: Some(spec), ..
+    } = on_failure
+    {
+        check_pool_requests(
+            &format!("{task} (inline fallback {})", spec.name),
+            &spec.metadata,
+            &spec.on_failure,
+        )?;
+    }
+    Ok(())
+}
+
+/// handle 을 저장한다.
 pub(super) fn put_handle(
     mem: &mut dyn MemoryStorage,
     ws: u32,
@@ -146,92 +75,8 @@ pub(super) fn put_handle(
     value: &MemoryValue,
 ) -> tasty_agent::Result<()> {
     let (scope, opts) = (Scope::Workspace(ws), PutOpts::default());
-    let mut value = value.clone();
-    if let MemoryValue::Json(handle) = &mut value {
-        for kind in KINDS {
-            let Some(mut held) = recorded(ws, handle, kind).filter(|h| h.holder != task_id) else {
-                continue;
-            };
-            let others = sharing(mem, task_id, kind, &held)?;
-            held.since = others.iter().map(|o| o.2.since).fold(held.since, Ord::max);
-            record(handle, kind, &held);
-            for (key, mut other, its) in others {
-                if its.since != held.since {
-                    record(&mut other, kind, &held);
-                    mem.put(HOST_OWNER, &scope, &key, &MemoryValue::Json(other), &opts)?;
-                }
-            }
-        }
-    }
-    mem.put(HOST_OWNER, &scope, &handle_key(task_id), &value, &opts)?;
+    mem.put(HOST_OWNER, &scope, &handle_key(task_id), value, &opts)?;
     Ok(())
-}
-
-/// 저장소의 같은 holder 점유의 획득 시각. 점유나 시각이 없으면 `None` 이다.
-fn stored_since(
-    mem: &mut dyn MemoryStorage,
-    kind: Holding,
-    held: &Held,
-) -> tasty_agent::Result<Option<u64>> {
-    Ok(match kind {
-        Holding::Permit => {
-            let semaphore = SemaphoreStore::new(mem, HOST_OWNER).get(held.ws, &held.name)?;
-            let holders = semaphore.map(|s| s.holders).unwrap_or_default();
-            let stored = holders.iter().find(|h| h.id == held.holder);
-            stored.and_then(|h| h.acquired_at)
-        }
-        Holding::Lease => LeaseStore::new(mem, HOST_OWNER)
-            .get(held.ws, &held.name)?
-            .filter(|lease| lease.holder == held.holder)
-            .map(|lease| lease.acquired_at),
-    })
-}
-
-/// 자기가 얻은 뒤에 누가 같은 holder 로 다시 얻었는가. 시각을 모르면 아니라고 본다.
-fn taken_again(
-    mem: &mut dyn MemoryStorage,
-    kind: Holding,
-    held: &Held,
-) -> tasty_agent::Result<bool> {
-    let stored = stored_since(mem, kind, held)?;
-    Ok(held.since.zip(stored).is_some_and(|(own, now)| own != now))
-}
-
-/// 저장소에서 점유를 푼다. `late` 는 앞에서 저장하지 못한 반환을 다시 하는 것이다. 그때는 자기가 얻은 뒤에
-/// 누가 같은 holder 로 다시 얻은 점유를 풀지 않는다.
-pub(super) fn release_stored(
-    mem: &mut dyn MemoryStorage,
-    kind: Holding,
-    held: &Held,
-    late: bool,
-) -> tasty_agent::Result<()> {
-    let (ws, name, holder) = (held.ws, &held.name, &held.holder);
-    match kind {
-        Holding::Permit => {
-            let released = taken_again(mem, kind, held).and_then(|again| {
-                if late && again {
-                    return Ok(());
-                }
-                let mut store = SemaphoreStore::new(mem, HOST_OWNER);
-                store.release(ws, name, holder).map(drop)
-            });
-            match released {
-                // 지워졌거나 레코드를 해석할 수 없는 semaphore 에서는 돌려줄 permit 을 찾을 수 없다.
-                Err(AgentError::InvalidArgument(why)) => {
-                    tracing::warn!("{} has no permit to return: {why}", held.describe(kind));
-                    Ok(())
-                }
-                released => released,
-            }
-        }
-        Holding::Lease => {
-            if late && taken_again(mem, kind, held)? {
-                return Ok(());
-            }
-            let mut store = LeaseStore::new(mem, HOST_OWNER);
-            store.release(ws, name, holder).map(drop)
-        }
-    }
 }
 
 /// 머신 네트워크에 배치를 맡긴 task 인가.
@@ -324,117 +169,157 @@ pub(crate) fn budget_judgement(handle: Option<&Value>, task: &Task) -> BudgetRes
     }
 }
 
-/// 끝난 것을 확인한 회차의 점유를 저장된 handle 의 기록과 metadata 로 찾아 반환한다. 그 사이 TTL 이 지나 다른
-/// holder 가 쥔 자원은 holder 가 달라 건드리지 않는다. 하나가 실패해도 나머지를 반환하고 첫 오류를 돌려준다.
-/// handle 을 읽지 못하면 metadata 로 아는 것만 반환하고 그 오류를 돌려준다. 호출자는 그때 다시 반환할
-/// 근거(handle·예약)를 남긴다. 이미 반환한 것을 다시 반환해도 효과가 없다.
-pub(crate) fn release_own_holdings(
+/// 끝난 task 가 쥔 요소를 어떻게 정리할지 정해 `ops` 에 적는다. 저장소 본문 안에서 부르고, 풀은 읽기만 한다.
+/// 적은 것은 본문이 끝난 뒤에 실행된다([`PoolOps`]). 누가 받는지는 정의의 연결(받는 task 의 `from_task` …
+/// `read: "element"` binding)만으로 정한다. 성공한 task 의 요소는, 그것을 받는 끝나지 않은 task 가 정확히 하나일
+/// 때 그 task 로 옮긴다. 그 밖의 요소(받는 task 가 없는 것, 실패·취소·건너뛴 task 의 것)는 풀로 돌려준다. 끝나지
+/// 않은 task 의 요소는 그대로 둔다. 저장소에 없는 task 의 요소는 돌려준다. 결과 불명(`Unknown`)인 task 는 종결이
+/// 아니지만, 이 함수는 그 회차의 프로세스가 끝난 것을 확인한 뒤에만 불리므로 요소를 돌려준다. 재시도하면 다시
+/// 받는다.
+///
+/// 호출자는 그 task 의 프로세스가 끝난 것을 확인한 쪽이다(`swept` 가 거짓). 취소됐거나 결과 불명인 task 의
+/// 요소는 그때까지 이어져 있다. `swept` 는 주기 점검이 부른 경우다. 그때는 종결된 지 얼마 안 됐거나 프로세스가
+/// 끝난 것을 아직 확인하지 못한(handle 이 남은) task 를 건드리지 않고, 실행했던 task 에 요소가 남아 있었으면
+/// 경고로 남긴다.
+pub(crate) fn settle_task_elements(
     mem: &mut dyn MemoryStorage,
+    ops: &PoolOps,
     workspace_id: u32,
-    task: &Task,
+    task_id: &str,
+    swept: bool,
 ) -> tasty_agent::Result<()> {
-    let handle = super::read_handle(mem, workspace_id, &task.id);
-    let found = handle.as_ref().ok().and_then(Option::as_ref);
-    let released = release_recorded(mem, workspace_id, task, found.unwrap_or(&Value::Null));
-    handle.map(drop).and(released)
-}
-
-/// [`release_own_holdings`] 를 이미 읽은 handle 로 한다.
-pub(crate) fn release_recorded(
-    mem: &mut dyn MemoryStorage,
-    workspace_id: u32,
-    task: &Task,
-    handle: &Value,
-) -> tasty_agent::Result<()> {
-    let mut release = |kind| match held_by(workspace_id, task, handle, kind) {
-        Some(held) if held.holder == task.id => release_stored(&mut *mem, kind, &held, false),
-        // 여러 task 가 함께 쓰는 holder 일 수 있다. 저장된 handle 이 남은 다른 회차도 쥐고 있으면 마지막 회차가
-        // 돌려준다.
-        Some(held) if sharing(mem, &task.id, kind, &held)?.is_empty() => {
-            release_stored(&mut *mem, kind, &held, true)
+    let held = ops.pools().held_by_tasks(Some((workspace_id, task_id)));
+    if held.is_empty() {
+        return Ok(());
+    }
+    let id = task_id.to_string();
+    // 주기 점검만 handle 을 본다. 종결을 처리하는 쪽은 프로세스가 끝난 것을 이미 확인했다.
+    let handle_left = swept && read_handle(&*mem, workspace_id, task_id)?.is_some();
+    let seq = AtomicU64::new(0);
+    let store = TaskStore::new(mem, HOST_OWNER, &seq);
+    let task = store.get(workspace_id, &id)?;
+    let Some(task) = task else {
+        // 요소마다 짚어 돌려준다. 넘기지 못해 이어 둔 요소도 여기서는 돌려준다: 넘길 task 가 없다.
+        for h in held {
+            let from = Owner::task(workspace_id, task_id, &h.slot);
+            let why = format!("was connected to deleted task {task_id}");
+            ops.give_back(&h.pool, &h.element.id, from, Some(why));
         }
-        _ => Ok(()),
+        return Ok(());
     };
-    let permit = release(Holding::Permit);
-    let lease = release(Holding::Lease);
-    let id = task.id.clone();
-    let budget = tasty_agent::budget::LedgerStore::new(&mut *mem, HOST_OWNER)
-        .transact(|l| tasty_agent::budget::runner_forget(l, workspace_id, &id))
-        .map(drop);
-    permit.and(lease).and(budget)
-}
-
-/// 복원한 회차가 넘겨받을 점유. 다른 holder 로 얻은 것은 러너가 없던 동안 누가 다시 얻었으면 넘겨받지 않는다.
-/// 넘겨받으면 남의 TTL 을 늦추고 끝날 때 남의 점유를 푼다.
-pub(crate) fn holdings_to_adopt(
-    mem: &mut dyn MemoryStorage,
-    ws: u32,
-    task: &Task,
-    handle: &Value,
-) -> tasty_agent::Result<Vec<(Holding, Held)>> {
-    let mut adopted = Vec::new();
-    for kind in KINDS {
-        let Some(held) = held_by(ws, task, handle, kind) else {
-            continue;
-        };
-        if held.holder == task.id || !taken_again(mem, kind, &held)? {
-            adopted.push((kind, held));
+    let ended = task.state.is_terminal() || matches!(task.state, TaskState::Unknown { .. });
+    if !ended {
+        return Ok(());
+    }
+    if swept {
+        let settled_long_ago = task
+            .finished_at
+            .is_some_and(|at| at + super::acquire::SWEEP_AFTER_MS <= super::now_ms());
+        if handle_left || !settled_long_ago {
+            return Ok(());
         }
     }
-    Ok(adopted)
+    let succeeded = task.state == TaskState::Succeeded;
+    let others = if succeeded {
+        store.list(workspace_id)?
+    } else {
+        Vec::new()
+    };
+    for h in held {
+        let from = Owner::task(workspace_id, task_id, &h.slot);
+        let receivers: Vec<(&Task, &String)> = others
+            .iter()
+            .filter(|t| !t.state.is_terminal())
+            .filter_map(|t| receiving_field(t, task_id, &h.slot).map(|field| (t, field)))
+            .collect();
+        if let [(receiver, field)] = receivers.as_slice()
+            && succeeded
+        {
+            let to = Owner::task(workspace_id, &receiver.id, field);
+            ops.hand_on(&h.pool, &h.element.id, from, to);
+            continue;
+        }
+        if receivers.len() > 1 {
+            tracing::error!(
+                "pool '{}': element '{}' of task {task_id} has {} receivers; returned to the pool",
+                h.pool,
+                h.element.id,
+                receivers.len()
+            );
+        }
+        let why = (swept && task.attempt.is_some())
+            .then(|| format!("was still connected to ended task {task_id}"));
+        ops.give_back(&h.pool, &h.element.id, from, why);
+    }
+    Ok(())
+}
+
+/// 방금 요소를 넘겨받은 task 가 그 사이 끝났거나 지워졌으면 그 요소를 정리한다. 끝나지 않았으면 아무것도 하지
+/// 않는다. handle 이 남은 task 는 그 회차의 끝을 처리하는 쪽이 정리하므로 건드리지 않는다. 러너가 그 task 의
+/// 회차를 시작하고 있는 중이어도 건드리지 않는다: 러너는 시작 표시를 한 뒤에 task 를 읽으므로, 취소가 저장되기
+/// 전에 읽고 프로세스를 띄웠으나 handle 을 아직 저장하지 못한 회차가 그 요소를 쓰고 있을 수 있다. 그 회차의
+/// 끝을 처리하는 쪽이 정리한다.
+pub(crate) fn settle_ended_receiver(
+    mem: &mut dyn MemoryStorage,
+    ops: &PoolOps,
+    hub: &crate::task_waker::TaskWakerHub,
+    workspace_id: u32,
+    task_id: &str,
+) -> tasty_agent::Result<()> {
+    if hub.is_starting(workspace_id, &task_id.to_string()) {
+        return Ok(());
+    }
+    let seq = AtomicU64::new(0);
+    let task =
+        TaskStore::new(&mut *mem, HOST_OWNER, &seq).get(workspace_id, &task_id.to_string())?;
+    match task {
+        Some(task) if !task.state.is_terminal() => return Ok(()),
+        Some(_) if read_handle(&*mem, workspace_id, task_id)?.is_some() => return Ok(()),
+        _ => {}
+    }
+    settle_task_elements(mem, ops, workspace_id, task_id, false)
+}
+
+/// 끝난 것을 확인한 회차가 쥔 풀 요소와 예산 예약을 돌려준다. 성공한 task 의 요소 가운데 받는 task 가 있는 것은 그 task 로
+/// 옮긴다([`settle_task_elements`]). 그 밖의 task 는(끝나기 직전의 것 포함) 쥔 요소를 모두 돌려준다. 요소의
+/// 정리는 `ops` 에 적고 본문이 끝난 뒤에 실행된다. 이미 돌려준 것을 다시 돌려줘도 효과가 없다. 예약을 돌려주지
+/// 못하면 그 오류를 돌려준다. 호출자는 그때 다시 반환할 근거(handle·예약)를 남긴다.
+pub(crate) fn release_own_holdings(
+    mem: &mut dyn MemoryStorage,
+    ops: &PoolOps,
+    workspace_id: u32,
+    task_id: &str,
+) -> tasty_agent::Result<()> {
+    settle_task_elements(&mut *mem, ops, workspace_id, task_id, false)?;
+    // 끝나지 않은 채 정리되는 회차(재시작 뒤 이어 가지 못하는 것)의 요소는 위에서 남는다. 여기서 돌려준다.
+    // 받는 task 로 넘기는 것을 쓰지 못해 이어 둔 요소는 건드리지 않는다.
+    ops.give_back_all(workspace_id, task_id);
+    let id = task_id.to_string();
+    tasty_agent::budget::LedgerStore::new(&mut *mem, HOST_OWNER)
+        .transact(|l| tasty_agent::budget::runner_forget(l, workspace_id, &id))
+        .map(drop)
 }
 
 impl HostExecutor {
-    /// 재시작 뒤 복원한 회차(Run·후처리·다른 머신의 실행)의 점유와 저장된 handle(`handle`)을 이 executor 의
-    /// 기록으로 되살린다. 그래야 회차가 끝날 때 `release_resources` 가 반환한다. `held` 는
-    /// [`holdings_to_adopt`] 가 찾은 점유다.
-    pub(crate) fn adopt_run(
-        &mut self,
-        workspace_id: u32,
-        task: &Task,
-        handle: &Value,
-        held: Vec<(Holding, Held)>,
-    ) {
+    /// 재시작 뒤 복원한 회차(Run·후처리·다른 머신의 실행)와 저장된 handle(`handle`)을 이 executor 의 기록으로
+    /// 되살린다. 그래야 회차가 끝날 때 `release_resources` 가 반환한다. 풀 요소의 배정은 풀 관리자가 task id 로
+    /// 이어 가므로 여기서 되살릴 것이 없다.
+    pub(crate) fn adopt_run(&mut self, workspace_id: u32, task: &Task, handle: &Value) {
         self.held_handles.insert(task.id.clone(), workspace_id);
         self.adopt_placement(task);
         if let Some(proc) = super::process_of_record(handle) {
             self.adopt_process(&task.id, proc);
         }
-        for (kind, held) in held {
-            self.held(kind).insert(task.id.clone(), held);
-            // 내려가 있던 동안 지난 시간을 모르니 다음 tick 에 바로 늦춘다.
-            if let Some(ttl) = holding_ttl(task, kind) {
-                self.track_renewal(&task.id, kind, ttl, 0);
-            }
-        }
-    }
-
-    /// 저장할 handle 값에 이 executor 가 그 task 로 쥔 점유를 적는다.
-    pub(super) fn with_holdings(&self, task_id: &TaskId, mut value: MemoryValue) -> MemoryValue {
-        if let MemoryValue::Json(handle) = &mut value {
-            for (kind, all) in [
-                (Holding::Permit, &self.held_permits),
-                (Holding::Lease, &self.held_leases),
-            ] {
-                if let Some(held) = all.get(task_id) {
-                    record(handle, kind, held);
-                }
-            }
-        }
-        value
     }
 
     /// 시험 전용. 저장된 handle 을 읽어 [`Self::adopt_run`] 한다.
     #[cfg(test)]
     pub(crate) fn adopt_restored_run(&mut self, workspace_id: u32, task: &Task) {
         let id = task.id.clone();
-        let of = task.clone();
-        let found = self.ctx.with_memory(move |mem| -> tasty_agent::Result<_> {
-            let handle = super::read_handle(mem, workspace_id, &id)?.unwrap_or_default();
-            let held = holdings_to_adopt(mem, workspace_id, &of, &handle)?;
-            Ok((handle, held))
-        });
-        let (handle, held) = found.expect("the stored handle and holdings");
-        self.adopt_run(workspace_id, task, &handle, held);
+        let found = self
+            .ctx
+            .with_memory(move |mem| super::read_handle(mem, workspace_id, &id));
+        let handle = found.expect("the stored handle").unwrap_or_default();
+        self.adopt_run(workspace_id, task, &handle);
     }
 }

@@ -11,13 +11,13 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use super::pressure::{self, PressureReading, PressureStatus};
-use super::units::{Amount, Budget};
+use super::units::{Amount, Budget, Limits};
 use super::{Entry, EntryOrigin, EntryState, Ledger};
 
 /// 대기 시간이 이보다 길면 보호 대상이 될 수 있다(T5, 16분).
 pub const PROTECT_AFTER_MS: u64 = 960_000;
 
-/// runner 항목이 앞 게이트(lease·semaphore)에서 연달아 막힌 횟수가 이 값에 이르면 보호를 잃는다.
+/// runner 항목이 앞 게이트(자원 풀)에서 연달아 막힌 횟수가 이 값에 이르면 보호를 잃는다.
 pub const FRONT_GATE_LOSS: u32 = 2;
 
 /// 대기 사유. 한 요청에 여럿이 함께 붙을 수 있다(CPU·메모리 모두 부족 등).
@@ -36,6 +36,14 @@ pub enum WaitReason {
     MemoryPressure,
     /// 보호 대상인데 바로 뜬 사용량 때문에 보호 몫을 잡을 수 없어 보호를 잠시 멈췄다.
     BlockedByDirect,
+    /// 이름 붙인 한도의 남은 양이 모자란다.
+    InsufficientLimit {
+        name: String,
+    },
+    /// 이 머신이 정의하지 않은 이름이거나 전체 양보다 큰 요구라 지금 정의로는 승인될 수 없다.
+    UndefinedLimit {
+        name: String,
+    },
 }
 
 /// 판정에 쓰는 바깥 값.
@@ -114,6 +122,50 @@ impl Room {
     }
 }
 
+/// 이름 붙인 한도마다 남은 양. 정의한 전체 양에서 승인된 항목이 쓰는 양을 뺀 것이다.
+struct LimitRoom<'a> {
+    defined: &'a Limits,
+    used: BTreeMap<&'a str, u64>,
+}
+
+impl<'a> LimitRoom<'a> {
+    fn from(ledger: &'a Ledger) -> Self {
+        let mut room = Self {
+            defined: &ledger.state.limits,
+            used: BTreeMap::new(),
+        };
+        for e in &ledger.entries {
+            if !is_direct(e) && e.state == EntryState::Granted {
+                room.take(e);
+            }
+        }
+        room
+    }
+
+    fn take(&mut self, e: &'a Entry) {
+        for (name, amount) in &e.limits {
+            *self.used.entry(name.as_str()).or_default() += u64::from(*amount);
+        }
+    }
+
+    /// 이 항목이 지금 들어가지 못하는 이유. 비어 있으면 들어간다.
+    fn short(&self, e: &Entry) -> Vec<WaitReason> {
+        let mut reasons = Vec::new();
+        for (name, amount) in &e.limits {
+            let used = self.used.get(name.as_str()).copied().unwrap_or(0);
+            match self.defined.get(name) {
+                Some(total) if amount <= total => {
+                    if used + u64::from(*amount) > u64::from(*total) {
+                        reasons.push(WaitReason::InsufficientLimit { name: name.clone() });
+                    }
+                }
+                _ => reasons.push(WaitReason::UndefinedLimit { name: name.clone() }),
+            }
+        }
+        reasons
+    }
+}
+
 fn is_direct(e: &Entry) -> bool {
     matches!(e.origin, EntryOrigin::Direct { .. })
 }
@@ -164,6 +216,27 @@ fn may_grant(e: &Entry, input: &JudgeInput<'_>) -> bool {
     }
 }
 
+/// 예산이 없을 때의 판정: 이름 붙인 한도에 들어가는 요청을 최초 대기 시각 순으로 승인한다.
+fn judge_limits_only<'a>(
+    waiting: &[&'a Entry],
+    mut limits: LimitRoom<'a>,
+    input: &JudgeInput<'_>,
+    out: &mut Judgement,
+) {
+    for e in waiting {
+        let reasons = limits.short(e);
+        if !reasons.is_empty() {
+            out.waiting.insert(e.id.clone(), reasons);
+        } else if may_grant(e, input) {
+            out.granted.push(e.id.clone());
+            limits.take(e);
+        } else if runner_fields(e).is_some_and(|(k, _)| k == 0) {
+            // 자기 시도에서 승인받을 runner 항목의 몫은 남겨 둔다.
+            limits.take(e);
+        }
+    }
+}
+
 /// 장부 한 번의 판정.
 pub fn judge(ledger: &Ledger, input: JudgeInput<'_>) -> Judgement {
     let mut out = Judgement::default();
@@ -177,13 +250,11 @@ pub fn judge(ledger: &Ledger, input: JudgeInput<'_>) -> Judgement {
         (a.first_waiting_at, a.id.as_str()).cmp(&(b.first_waiting_at, b.id.as_str()))
     });
 
-    // 예산이 없으면 요구량과 상관없이 승인한다(사유도 압박 판정도 없다).
+    let mut limits = LimitRoom::from(ledger);
+
+    // 예산이 없으면 CPU·메모리 요구량과 상관없이 승인한다(압박 판정도 없다). 이름 붙인 한도만 본다.
     if input.budget.is_unlimited() {
-        out.granted = waiting
-            .iter()
-            .filter(|e| may_grant(e, &input))
-            .map(|e| e.id.clone())
-            .collect();
+        judge_limits_only(&waiting, limits, &input, &mut out);
         return out;
     }
 
@@ -222,8 +293,10 @@ pub fn judge(ledger: &Ledger, input: JudgeInput<'_>) -> Judgement {
         && !hold
         && may_grant(p, &input)
         && room.fits(p.amount)
+        && limits.short(p).is_empty()
     {
         room.take(p.amount);
+        limits.take(p);
         out.granted.push(p.id.clone());
         granted_protected = true;
         out.protected = None;
@@ -236,7 +309,7 @@ pub fn judge(ledger: &Ledger, input: JudgeInput<'_>) -> Judgement {
             continue;
         }
         let mut reasons = Vec::new();
-        if e.amount.is_zero() {
+        if e.amount.is_zero() && e.limits.is_empty() {
             if may_grant(e, &input) {
                 out.granted.push(e.id.clone());
             }
@@ -276,8 +349,10 @@ pub fn judge(ledger: &Ledger, input: JudgeInput<'_>) -> Judgement {
                 });
             }
         }
+        reasons.extend(limits.short(e));
         if reasons.is_empty() && may_grant(e, &input) {
             room.take(e.amount);
+            limits.take(e);
             out.granted.push(e.id.clone());
         } else {
             // 남은 몫에 드는 앞선 자격 있는 runner 항목(직전 시도에서 앞 게이트를 통과한 k = 0)은
@@ -285,6 +360,7 @@ pub fn judge(ledger: &Ledger, input: JudgeInput<'_>) -> Judgement {
             // 않게 한다(최초 대기 시각 순). 보호 대상의 몫은 `reserve` 로 이미 뺐다.
             if reasons.is_empty() && !is_share && runner_fields(e).is_some_and(|(k, _)| k == 0) {
                 room.take(e.amount);
+                limits.take(e);
             }
             out.waiting.insert(e.id.clone(), reasons);
         }

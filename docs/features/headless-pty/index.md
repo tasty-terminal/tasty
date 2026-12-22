@@ -2,7 +2,7 @@
 
 ## 원칙과 현재 동작
 
-[자원·설정 원칙](../../principles/performance-and-settings.md)에 맞춰 강제 자원 통제와 선택 도구를 구분한다. 동시 개수는 제한하지 않는다. ID 공간이 소진됐을 때만 생성을 거절하며 이는 ID 무결성을 지키는 제한이다. 동시 실행 수를 맞추고 싶은 호출자는 선택형 조율 기능인 [semaphore](../agent-collaboration/index.md#semaphore)로 spawn 전에 permit을 얻고 kill 뒤 반납한다. 별도 설정은 두지 않는다. 실행 중인 PTY는 유휴 시간만으로 끝내지 않는다. 끝내는 경로는 명시적 `pty.kill`과 호출자가 spawn에서 고른 유휴 제한(`idle_timeout_secs`)뿐이다. 이미 끝난 항목의 정리는 Tasty 내부 저장 관리이며, Tasty가 스스로 항목을 지운 결과는 [결과 전달 원칙](../../principles/feedback-and-recovery.md)에 따라 알림과 `pty.*` 응답 문자열로 전달한다.
+[자원·설정 원칙](../../principles/performance-and-settings.md)에 맞춰 강제 자원 통제와 선택 도구를 구분한다. 동시 개수는 제한하지 않는다. ID 공간이 소진됐을 때만 생성을 거절하며 이는 ID 무결성을 지키는 제한이다. 동시 실행 수를 맞추고 싶은 호출자는 선택형 조율 기능인 [자원 풀](../agent-collaboration/index.md#자원-풀)에서 spawn 전에 구성원을 받고 kill 뒤 반납한다. 별도 설정은 두지 않는다. 실행 중인 PTY는 유휴 시간만으로 끝내지 않는다. 끝내는 경로는 명시적 `pty.kill`과 호출자가 spawn에서 고른 유휴 제한(`idle_timeout_secs`)뿐이다. 이미 끝난 항목의 정리는 Tasty 내부 저장 관리이며, Tasty가 스스로 항목을 지운 결과는 [결과 전달 원칙](../../principles/feedback-and-recovery.md)에 따라 알림과 `pty.*` 응답 문자열로 전달한다.
 
 - **Status**: Implemented
 - **주체**: AI Agent

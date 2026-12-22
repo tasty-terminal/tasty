@@ -221,7 +221,6 @@ scope=global command 단축키는 조합키만, scope=surface 는 단일 키도 
 - `attempt_id` 는 v2 task 의 실행 회차 id(`agent.task_get` 의 `attempt.id`)이고 회차가 없는 task 는 생략한다. `revision` 은 종결을 기록한 뒤 읽은 레코드 revision 으로 `agent.task_get`·`agent.task_await` 의 `revision` 과 같은 값이다. 레코드는 쓸 때마다 revision 이 커지므로, 다시 읽은 레코드의 `revision` 이 사건의 값보다 작지 않으면 이 사건 이후의 레코드다. 이 비교는 같은 레코드의 수명 안에서만 성립한다. task 를 지우고 같은 id 로 다시 제출하면 revision 은 1부터 다시 시작하므로, 그 사이에 삭제·재제출이 있었을 수 있으면 `attempt_id`·`state` 도 함께 대조한다. 읽지 못했으면 생략한다. `skip` 은 건너뛴 이유가 기록된 v2 task 에만 실리며 `agent.task_get` 의 `skip` 과 같은 모양이다(`{"reason": "branch_not_selected"}`, `{"reason": "upstream_unavailable", "source", "source_state"}` 또는 `{"reason": "job_not_started"}`). 경로가 선택되지 않아 끝난 task 와 선행 실패로 건너뛴 task, 시작 조건이 거짓이라 열리지 않은 workflow job 의 task 를 이 필드로 구분한다.
 - **실패 사유·task 결과·명령 출력을 안 싣는다.** 사건은 종결 사실과 레코드를 다시 읽을 좌표(`task_id`·`attempt_id`·`revision`)만 알리고, 실패 사유·결과는 레코드가 정본이다. 필요하면 `task_id` 로 `agent.task_get` 을 불러 읽고, `revision` 으로 그 레코드가 이 사건 이후의 것인지 확인한다.
 - **`agent.barrier_closed` 에 시간 초과는 안 온다.** barrier 의 `timed_out` 은 전이가 일어나는 순간이 없고 조회할 때 현재 시각으로 판단한다.
-- **lease 만료는 사건이 아니다.** 같은 이유다 — 만료는 읽을 때 확인하는 조건이고, 그것을 사건으로 내면 발생 시점이 "누가 언제 조회했나" 에 달린다.
 - 등급이 Experimental 이라 minor 에서 키·payload 가 바뀔 수 있다. 구독 조건은 다른 키와 같다 — 매니페스트 `event_subscribe` 가 그 키를 덮으면 받는다.
 
 ### IME / Theme / Language / Notification / Hook / System

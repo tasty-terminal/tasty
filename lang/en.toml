@@ -2391,8 +2391,11 @@ command_workspace_id_overridden = "--command JSON's workspace_id({}) differs fro
 flag_file_read_failed = "Error: reading {} for {}: {}"
 flag_not_json = "Error: parsing {} as JSON: {}"
 purge_filter_required = "Error: specify --states or --older-than-ms. Deleting every task in the workspace without a condition is not allowed."
-metadata_not_object = "Error: --metadata must be a JSON object to combine with --concurrency-limit"
-metadata_semaphore_conflict = "Error: --metadata already sets 'semaphore' — remove it or drop --concurrency-limit"
+pool_def_bad_name = "'{}' is not a valid pool name. Use 1-64 characters of lowercase letters, digits, '_' and '-'."
+pool_def_not_object = "a pool definition must be a JSON object."
+pool_def_no_name = "the pool has no name. Pass --name or add `name` to the definition."
+pool_def_invalid = "the pool definition was not stored: {}"
+pool_def_not_found = "no stored pool definition is named '{}'. See `tasty agent pool-def-list`."
 report_address_missing = "Error: no report address. Pass --address, or run this from a process the task runner started (it sets TASTY_TASK_REPORT)."
 input_address_missing = "Error: no input address. Pass --address, or run this from a `run` task the task runner started (it sets TASTY_TASK_INPUT)."
 report_address_invalid = "Error: {}"
@@ -6705,7 +6708,7 @@ help = "Output format: markdown | json (default: markdown)"
 help = "Number of top entries for ipc_calls (default: 10)"
 
 [cli.help._root.agent]
-about = "Agent tasks, barriers, semaphores, leases, reducers, and rate limits"
+about = "Agent tasks, barriers, resource pools, reducers, and rate limits"
 
 [cli.help._root.agent.task-create]
 about = "Create a task in a workspace without starting it"
@@ -6728,9 +6731,6 @@ help = "On-failure policy: abort | continue_downstream | fallback:<task_id> (def
 
 [cli.help._root.agent.task-create.arg.metadata]
 help = "Metadata JSON (free-form, attached to the task)"
-
-[cli.help._root.agent.task-create.arg.concurrency_limit]
-help = "Shorthand for `metadata.semaphore.name` — caps how many tasks tagged with the same semaphore name run concurrently (the rest wait as `ready` until a permit frees up). Merges into `--metadata` if both are given; conflicts if `--metadata` already sets `semaphore`"
 
 [cli.help._root.agent.task-create.arg.reserved_for_fallback]
 help = "Keep this fallback candidate waiting until a later task-create links it with --on-failure fallback:<this-id>. This prevents the runner from executing it between the two calls. It remains waiting if no main task ever references it"
@@ -6864,6 +6864,12 @@ help = "A workflow input as `NAME=JSON`, for values that are not strings (number
 [cli.help._root.agent.workflow-submit.arg.file_inputs]
 help = "A workflow input as `NAME=PATH`; the text of the file is sent as a string. The file is read when the command runs and must be UTF-8. Repeat for more inputs"
 
+[cli.help._root.agent.workflow-submit.arg.pool_inputs]
+help = "A workflow input of type pool_element as `NAME=POOL`: the task that reads it takes a free element of that pool when it runs. Repeat for more inputs"
+
+[cli.help._root.agent.workflow-submit.arg.element_inputs]
+help = "A workflow input of type pool_element as `NAME=POOL/ELEMENT`: an element a terminal took with `pool-acquire`. The task that reads it becomes its owner. Repeat for more inputs"
+
 [cli.help._root.agent.workflow-submit.arg.task]
 help = "Run only this task, one the workflow declares under `tasks`. Its input fields are filled from `--input`, `--input-file` and `--input-json`; the jobs of the workflow do not run"
 
@@ -6890,6 +6896,12 @@ help = "A workflow input as `NAME=JSON`, for values that are not strings. Repeat
 
 [cli.help._root.agent.workflow-run.arg.file_inputs]
 help = "A workflow input as `NAME=PATH`; the text of the file is sent as a string. The file is read when the command runs and must be UTF-8. Repeat for more inputs"
+
+[cli.help._root.agent.workflow-run.arg.pool_inputs]
+help = "A workflow input of type pool_element as `NAME=POOL`: the task that reads it takes a free element of that pool when it runs. Repeat for more inputs"
+
+[cli.help._root.agent.workflow-run.arg.element_inputs]
+help = "A workflow input of type pool_element as `NAME=POOL/ELEMENT`: an element a terminal took with `pool-acquire`. The task that reads it becomes its owner. Repeat for more inputs"
 
 [cli.help._root.agent.workflow-run.arg.task]
 help = "Run only this task, one the definition declares under `tasks`"
@@ -7142,58 +7154,6 @@ help = "Workspace id (focus-independent — required)"
 [cli.help._root.agent.barrier-state.arg.name]
 help = "Barrier name to read"
 
-[cli.help._root.agent.semaphore-create]
-about = "Create a semaphore with N permits"
-
-[cli.help._root.agent.semaphore-create.arg.workspace_id]
-help = "Workspace id (focus-independent — required)"
-
-[cli.help._root.agent.semaphore-create.arg.name]
-help = "Semaphore name (unique within the workspace)"
-
-[cli.help._root.agent.semaphore-create.arg.permits]
-help = "Permit count (must be >= 1)"
-
-[cli.help._root.agent.semaphore-set-permits]
-about = "Change a semaphore's permit count in place. Growing takes effect at once; shrinking drains — current holders are never revoked, new acquires are refused until the holder count falls under the new limit"
-
-[cli.help._root.agent.semaphore-set-permits.arg.workspace_id]
-help = "Workspace id (focus-independent — required)"
-
-[cli.help._root.agent.semaphore-set-permits.arg.name]
-help = "Semaphore name to resize"
-
-[cli.help._root.agent.semaphore-set-permits.arg.permits]
-help = "New permit count (must be >= 1)"
-
-[cli.help._root.agent.semaphore-acquire]
-about = "Acquire 1 permit. Idempotent for the same holder"
-long = "Acquire 1 permit. Idempotent for the same holder.\n\nA full semaphore is not an error: the call succeeds and reports `acquired: false` along with the current holders, so read that field rather than the exit code. There is no waiting mode — retrying is the caller's job."
-
-[cli.help._root.agent.semaphore-acquire.arg.workspace_id]
-help = "Workspace id (focus-independent — required)"
-
-[cli.help._root.agent.semaphore-acquire.arg.name]
-help = "Semaphore name to acquire a permit from"
-
-[cli.help._root.agent.semaphore-acquire.arg.holder]
-help = "Holder id (must be non-empty)"
-
-[cli.help._root.agent.semaphore-acquire.arg.ttl_ms]
-help = "Expire this permit after this many milliseconds. Re-acquiring with the same holder renews it; acquire/list calls reclaim expired permits. Omit for no expiry"
-
-[cli.help._root.agent.semaphore-release]
-about = "Release a permit. No-op if holder isn't currently holding"
-
-[cli.help._root.agent.semaphore-release.arg.workspace_id]
-help = "Workspace id (focus-independent — required)"
-
-[cli.help._root.agent.semaphore-release.arg.name]
-help = "Semaphore name the permit belongs to"
-
-[cli.help._root.agent.semaphore-release.arg.holder]
-help = "Holder id that currently holds the permit"
-
 [cli.help._root.agent.barrier-list]
 about = "List all barriers in a workspace"
 
@@ -7208,21 +7168,6 @@ help = "Workspace id (focus-independent — required)"
 
 [cli.help._root.agent.barrier-delete.arg.name]
 help = "Barrier name to delete"
-
-[cli.help._root.agent.semaphore-list]
-about = "List all semaphores in a workspace"
-
-[cli.help._root.agent.semaphore-list.arg.workspace_id]
-help = "Workspace id (focus-independent — required)"
-
-[cli.help._root.agent.semaphore-delete]
-about = "Delete a semaphore (no-op if missing)"
-
-[cli.help._root.agent.semaphore-delete.arg.workspace_id]
-help = "Workspace id (focus-independent — required)"
-
-[cli.help._root.agent.semaphore-delete.arg.name]
-help = "Semaphore name to delete"
 
 [cli.help._root.agent.budget-reserve]
 about = "Reserve CPU and memory from this machine's budget for work outside Tasty"
@@ -7283,42 +7228,78 @@ help = "Remove both axes (no limit)"
 [cli.help._root.agent.budget-set.arg.session]
 help = "Set what one session of this kind (a provider such as \"claude\" or \"codex\") takes in the ledger instead of the machine budget. The values round up; a cleared axis is 0"
 
-[cli.help._root.agent.lease-acquire]
-about = "Acquire a lease on an arbitrary resource (advisory, cooperative)"
-long = "Acquire a lease on an arbitrary resource (advisory, cooperative).\n\nWhether you got it is not the exit code. `--mode fail` turns a conflict into an error, but `--mode block` succeeds and reports `acquired: false` with the current holder — read that field. Nothing enforces the lease either: it is a marker the participants agree to read.\n\nWithout `--ttl-ms` the lease never expires and only `lease-release` with the same holder id frees it, so a holder that dies keeps the resource. The restart cleanup does not cover that case — it only returns leases that a task run acquired."
+[cli.help._root.agent.budget-set.arg.limits]
+help = "Define a named limit: how much of NAME can be in use at once on this machine. A task states what it uses under `metadata.resources.limits`. Repeatable; given without the other options"
 
-[cli.help._root.agent.lease-acquire.arg.workspace_id]
-help = "Workspace id (focus-independent — required)"
+[cli.help._root.agent.budget-set.arg.clear_limits]
+help = "Remove a named limit. Repeatable"
 
-[cli.help._root.agent.lease-acquire.arg.resource]
-help = "Resource identifier (e.g. `file:/path`, `workspace:foo`)"
+[cli.help._root.agent.pool-def-save]
+about = "Store a resource pool definition in this machine's pool folder"
+long = "Store a resource pool definition in this machine's pool folder.\n\nA pool is a set of elements (working folders, ports, devices, anything a script can name) handed out one at a time. The definition either lists the elements or names the scripts that create, read, update and delete them. Nothing is sent to Tasty: it reads the stored file the next time the pool is used, so editing or copying a file into the folder works the same."
 
-[cli.help._root.agent.lease-acquire.arg.holder]
-help = "Holder id (must be non-empty)"
+[cli.help._root.agent.pool-def-save.arg.file]
+help = "Pool definition JSON file, or `-` for standard input"
 
-[cli.help._root.agent.lease-acquire.arg.ttl_ms]
-help = "Time-to-live in milliseconds. Omit for a lease that never expires. Expiry is lazy — an expired lease is evicted by the next `lease-acquire` or `lease-list`, not at the moment it lapses"
+[cli.help._root.agent.pool-def-save.arg.name]
+help = "Pool name. Defaults to the `name` in the definition"
 
-[cli.help._root.agent.lease-acquire.arg.mode]
-help = "Conflict mode: fail | block (default: fail). `block` does not wait — it returns at once with `acquired: false`, and retrying is the caller's job"
+[cli.help._root.agent.pool-def-list]
+about = "List the pool definitions stored on this machine"
 
-[cli.help._root.agent.lease-release]
-about = "Release a lease. Only the current holder can release"
+[cli.help._root.agent.pool-def-delete]
+about = "Delete a stored pool definition"
 
-[cli.help._root.agent.lease-release.arg.workspace_id]
-help = "Workspace id (focus-independent — required)"
+[cli.help._root.agent.pool-def-delete.arg.pool]
+help = "Pool name, as printed by `pool-def-list`"
 
-[cli.help._root.agent.lease-release.arg.resource]
-help = "Resource identifier the lease was acquired on"
+[cli.help._root.agent.pool-list]
+about = "Show pools: their elements, who holds each one and since when, and how many requests wait"
 
-[cli.help._root.agent.lease-release.arg.holder]
-help = "Holder id that currently holds the lease"
+[cli.help._root.agent.pool-list.arg.pool]
+help = "Show only this pool"
 
-[cli.help._root.agent.lease-list]
-about = "List all leases in a workspace (expired leases auto-evicted)"
+[cli.help._root.agent.pool-acquire]
+about = "Take one element of a pool for this terminal and print it"
+long = "Take one element of a pool for this terminal and print it.\n\nThe element stays with the terminal after this command ends. In a Tasty terminal it is returned when that terminal closes; outside Tasty it is returned when the shell that ran this command ends. It is also returned by `pool-release`, when the time given with `--for` runs out, or when it is handed to a task (`workflow-run --input-element`), which then owns it.\n\nWithout `--wait`, a pool with no free element answers at once with `acquired: false`. When no element was taken the command prints that answer and exits with a non-zero status."
 
-[cli.help._root.agent.lease-list.arg.workspace_id]
-help = "Workspace id (focus-independent — required)"
+[cli.help._root.agent.pool-acquire.arg.pool]
+help = "Pool to take an element from"
+
+[cli.help._root.agent.pool-acquire.arg.wait]
+help = "Wait until an element is free. Waiting requests are served in arrival order"
+
+[cli.help._root.agent.pool-acquire.arg.timeout]
+help = "With `--wait`, give up after this many seconds"
+
+[cli.help._root.agent.pool-acquire.arg.for_secs]
+help = "Return the element after this many seconds even if the terminal is still open"
+
+[cli.help._root.agent.pool-acquire.arg.pid]
+help = "Tie the element to this process instead of the terminal or the calling shell"
+
+[cli.help._root.agent.pool-acquire.arg.input]
+help = "JSON value handed to the pool's scripts as the request input. Accepts inline JSON or `@path/to/file.json`"
+
+[cli.help._root.agent.pool-release]
+about = "Return an element a terminal holds to its pool"
+long = "Return an element a terminal holds to its pool.\n\nAn element connected to a task goes back when that task ends."
+
+[cli.help._root.agent.pool-release.arg.pool]
+help = "Pool the element belongs to"
+
+[cli.help._root.agent.pool-release.arg.element]
+help = "Element id, as printed by `pool-acquire` and `pool-list`"
+
+[cli.help._root.agent.pool-clear-fault]
+about = "Clear the problem mark on pool elements so they can be handed out again"
+long = "Clear the problem mark on pool elements so they can be handed out again.\n\nAn element is marked when its update or delete script fails, and stays out of use until the mark is cleared or Tasty restarts."
+
+[cli.help._root.agent.pool-clear-fault.arg.pool]
+help = "Pool the elements belong to"
+
+[cli.help._root.agent.pool-clear-fault.arg.element]
+help = "Element id, as printed by `pool-list`. Omit to clear every mark in the pool"
 
 [cli.help._root.agent.task-reduce]
 about = "Combine results from N tasks into one value (strategies: first_success | all | merge_json | concat_text | custom:<cmd>)"
@@ -7742,8 +7723,8 @@ other = "Other commands:"
 internal = "Internal integration (called by hooks and helpers; not for direct use):"
 plugin_commands = "Commands:"
 agent_tasks = "Tasks and workflows:"
-agent_sync = "Barriers and semaphores:"
-agent_lease = "Leases:"
+agent_sync = "Barriers:"
+agent_pool = "Resource pools:"
 agent_rate_limit = "Rate limits:"
 agent_budget = "Machine budget:"
 

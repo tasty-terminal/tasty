@@ -62,6 +62,7 @@ fn direct(ledger: &mut Ledger, amount: Amount, surface_id: u32) {
     ledger.entries.push(Entry {
         id: format!("d{surface_id}"),
         amount,
+        limits: Default::default(),
         state: EntryState::Granted,
         first_waiting_at: 0,
         granted_at: Some(0),
@@ -323,7 +324,7 @@ fn a_protected_runner_share_is_kept_once_when_another_judgement_meets_it() {
 
 #[test]
 fn a_runner_entry_blocked_at_a_front_gate_does_not_keep_its_share() {
-    // runner A 가 직전 시도에서 lease·semaphore 에 막혔으면(k = 1) 자격 있는 앞선 요청이 아니다.
+    // runner A 가 직전 시도에서 풀 요소에 막혔으면(k = 1) 자격 있는 앞선 요청이 아니다.
     // 몫이 돌아오면 뒤에 온 외부 B 가 승인된다.
     let mut l = Ledger::default();
     let c = ctx(mem_budget(8), 0);
@@ -338,6 +339,34 @@ fn a_runner_entry_blocked_at_a_front_gate_does_not_keep_its_share() {
     assert_eq!(state(&l, &b), EntryState::Waiting);
     assert!(external_release(&mut l, &ci, &later));
     assert_eq!(state(&l, &b), EntryState::Granted);
+}
+
+#[test]
+fn a_granted_runner_entry_that_yields_waits_again_and_frees_its_share() {
+    // 승인받은 뒤 풀 요소를 받지 못한 runner A 는 예약을 대기로 되돌린다. 최초 대기 시각은 그대로이고,
+    // 풀린 몫으로 기다리던 외부 B 가 승인된다.
+    let mut l = Ledger::default();
+    let c = ctx(mem_budget(8), 0);
+    assert_eq!(
+        runner_request(&mut l, 1, "a", mem(8), &c),
+        GateDecision::Granted
+    );
+    let later = ctx(mem_budget(8), 5);
+    let b = ext(&mut l, mem(8), &later);
+    assert_eq!(state(&l, &b), EntryState::Waiting);
+    assert!(runner_yield(&mut l, 1, "a", &later));
+    assert_eq!(state(&l, &b), EntryState::Granted);
+    let a = &l.entries[l.runner_index(1, "a").unwrap()];
+    assert_eq!((a.state, a.first_waiting_at), (EntryState::Waiting, 0));
+    assert!(matches!(
+        a.origin,
+        EntryOrigin::Runner {
+            front_gate_failures: 1,
+            ..
+        }
+    ));
+    // 대기 항목은 되돌릴 것이 없다.
+    assert!(!runner_yield(&mut l, 1, "a", &later));
 }
 
 #[test]
@@ -616,4 +645,118 @@ fn every_positive_grant_keeps_granted_plus_direct_plus_new_within_the_budget() {
             }
         }
     }
+}
+
+fn limit(name: &str, amount: u32) -> Limits {
+    Limits::from([(name.to_string(), amount)])
+}
+
+fn limited_request(l: &mut Ledger, task: &str, limits: Limits, c: &Context<'_>) -> GateDecision {
+    let demand = RunnerDemand {
+        limits,
+        ..Default::default()
+    };
+    runner_request_for(l, 1, task, demand, c)
+}
+
+#[test]
+fn a_named_limit_lets_only_as_many_tasks_run_as_it_holds() {
+    // xxx_run 이 2 인 머신에서 1 씩 쓰는 task 셋: 둘만 승인되고 셋째는 하나가 끝나야 들어간다.
+    let mut l = Ledger::default();
+    set_limits(&mut l, &limit("xxx_run", 2));
+    let c = ctx(Budget::default(), 0);
+    for task in ["a", "b"] {
+        assert_eq!(
+            limited_request(&mut l, task, limit("xxx_run", 1), &c),
+            GateDecision::Granted
+        );
+    }
+    assert_eq!(
+        limited_request(&mut l, "c", limit("xxx_run", 1), &c),
+        GateDecision::Waiting(vec![WaitReason::InsufficientLimit {
+            name: "xxx_run".into()
+        }])
+    );
+    assert_eq!(view(&l, &c).limits["xxx_run"].used, 2);
+    assert!(runner_release(&mut l, 1, "a", &c));
+    assert_eq!(
+        limited_request(&mut l, "c", limit("xxx_run", 1), &c),
+        GateDecision::Granted
+    );
+}
+
+#[test]
+fn weighted_requests_fill_a_named_limit_by_their_amounts() {
+    // yyy_run 10 에 3·6·2: 3 과 6 이 들어가고(9), 2 는 남은 1 에 못 들어간다. 3 이 끝나면 들어간다.
+    let mut l = Ledger::default();
+    set_limits(&mut l, &limit("yyy_run", 10));
+    let c = ctx(Budget::default(), 0);
+    assert_eq!(
+        limited_request(&mut l, "three", limit("yyy_run", 3), &c),
+        GateDecision::Granted
+    );
+    assert_eq!(
+        limited_request(&mut l, "six", limit("yyy_run", 6), &c),
+        GateDecision::Granted
+    );
+    assert!(matches!(
+        limited_request(&mut l, "two", limit("yyy_run", 2), &c),
+        GateDecision::Waiting(_)
+    ));
+    assert_eq!(view(&l, &c).limits["yyy_run"].used, 9);
+    assert!(runner_release(&mut l, 1, "three", &c));
+    assert_eq!(
+        limited_request(&mut l, "two", limit("yyy_run", 2), &c),
+        GateDecision::Granted
+    );
+    assert_eq!(view(&l, &c).limits["yyy_run"].used, 8);
+}
+
+#[test]
+fn a_limit_the_machine_does_not_define_never_fits() {
+    let defined = limit("xxx_run", 2);
+    assert_eq!(
+        limits_never_fit(&defined, &limit("zzz_run", 1)).as_deref(),
+        Some("limit 'zzz_run' is not defined on this machine")
+    );
+    assert!(limits_never_fit(&defined, &limit("xxx_run", 3)).is_some());
+    assert_eq!(limits_never_fit(&defined, &limit("xxx_run", 2)), None);
+
+    let mut l = Ledger::default();
+    set_limits(&mut l, &defined);
+    let c = ctx(Budget::default(), 0);
+    assert_eq!(
+        limited_request(&mut l, "t", limit("zzz_run", 1), &c),
+        GateDecision::Waiting(vec![WaitReason::UndefinedLimit {
+            name: "zzz_run".into()
+        }])
+    );
+}
+
+#[test]
+fn a_named_limit_and_the_memory_budget_must_both_have_room() {
+    let mut l = Ledger::default();
+    set_limits(&mut l, &limit("xxx_run", 1));
+    let c = ctx(mem_budget(8), 0);
+    let demand = |gib| RunnerDemand {
+        amount: mem(gib),
+        limits: limit("xxx_run", 1),
+        ..Default::default()
+    };
+    assert_eq!(
+        runner_request_for(&mut l, 1, "a", demand(4), &c),
+        GateDecision::Granted
+    );
+    // 메모리는 남지만 한도가 찼다.
+    assert_eq!(
+        runner_request_for(&mut l, 1, "b", demand(2), &c),
+        GateDecision::Waiting(vec![WaitReason::InsufficientLimit {
+            name: "xxx_run".into()
+        }])
+    );
+    // 한도를 쓰지 않는 요청은 한도와 무관하게 들어간다.
+    assert_eq!(
+        runner_request(&mut l, 1, "c", mem(2), &c),
+        GateDecision::Granted
+    );
 }

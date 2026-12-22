@@ -1,15 +1,17 @@
-//! dispatch 게이트의 예산 단계. 예산이 모자라면 앞 게이트의 lease·permit 을 돌려주고 Deferred 다.
+//! dispatch 게이트가 task 의 조건(풀 요소·이름 붙인 한도·예산)을 한꺼번에 차지하는지. 하나라도 모자라면
+//! Deferred 이고, 기다리는 task 는 요소도 예약도 쥐지 않는다. 기다리지 않는 task 는 실패한다.
 
 use std::sync::atomic::AtomicU64;
 
 use tasty_agent::budget::{self, Amount, Budget, EntryOrigin, EntryState, LedgerStore};
 use tasty_agent::runner::{DispatchOutcome, TaskExecutor};
 use tasty_agent::task::TaskCreateOpts;
-use tasty_agent::{LeaseStore, OnFailure, SemaphoreStore, Task, TaskCommand, TaskStore};
+use tasty_agent::{OnFailure, Task, TaskCommand, TaskStore};
 use tasty_memory::{HOST_OWNER, MemoryStorage};
 
 use super::HostExecutor;
 use super::tests::fresh_ctx;
+use crate::pool::fixture::{define_slots, holders, outsider_takes, task_takes, wants};
 
 const GI: u32 = 1024;
 
@@ -21,23 +23,40 @@ fn mem_budget(gib: u32) -> Budget {
 }
 
 fn create(mem: &mut dyn MemoryStorage, metadata: serde_json::Value) -> Task {
+    create_wanting(mem, metadata, &[])
+}
+
+/// 풀마다 요소 하나를 그 풀 이름의 입력으로 받는 task.
+fn create_wanting(
+    mem: &mut dyn MemoryStorage,
+    metadata: serde_json::Value,
+    pools: &[&str],
+) -> Task {
     let seq = AtomicU64::new(0);
-    TaskStore::new(mem, HOST_OWNER, &seq)
-        .create(TaskCreateOpts {
+    let mut contract = None;
+    for pool in pools {
+        wants(&mut contract, pool, pool);
+    }
+    let opts = TaskCreateOpts {
+        workspace_id: 1,
+        name: "build".into(),
+        command: TaskCommand::Run {
+            command: vec!["true".into()],
             workspace_id: 1,
-            name: "build".into(),
-            command: TaskCommand::Run {
-                command: vec!["true".into()],
-                workspace_id: 1,
-                cwd: None,
-            },
-            depends_on: vec![],
-            on_failure: OnFailure::Abort,
-            metadata,
-            now_ms: 1,
-            created_by_surface: None,
-        })
-        .unwrap()
+            cwd: None,
+        },
+        depends_on: vec![],
+        on_failure: OnFailure::Abort,
+        metadata,
+        now_ms: 1,
+        created_by_surface: None,
+    };
+    let mut store = TaskStore::new(mem, HOST_OWNER, &seq);
+    match contract {
+        Some(contract) => store.create_typed(opts, contract),
+        None => store.create(opts),
+    }
+    .unwrap()
 }
 
 /// 외부 예약으로 예산을 채운다.
@@ -88,41 +107,179 @@ fn runner_entries(mem: &mut dyn MemoryStorage) -> Vec<(EntryState, u32)> {
 }
 
 #[test]
-fn a_budget_shortage_returns_the_lease_and_the_permit() {
-    let (_td, ctx) = fresh_ctx();
+fn a_task_waiting_for_the_budget_holds_no_pool_element() {
+    let (td, ctx) = fresh_ctx();
     ctx.budget.set_budget(mem_budget(4));
+    define_slots(&ctx.pools, td.path(), "gpu", 1);
+    define_slots(&ctx.pools, td.path(), "build", 1);
     let task = ctx.with_store(|mem| {
-        SemaphoreStore::new(&mut *mem, HOST_OWNER)
-            .create(1, "build", 1, 1)
-            .unwrap();
         fill(mem, mem_budget(4), 4);
-        create(
+        create_wanting(
             mem,
-            serde_json::json!({
-                "lease": {"resource": "gpu-0"},
-                "semaphore": {"name": "build"},
-                "resources": {"memory": "2Gi"},
-            }),
+            serde_json::json!({"resources": {"memory": "2Gi"}}),
+            &["gpu", "build"],
+        )
+    });
+    let mut exec = HostExecutor::new(ctx.clone());
+    for _ in 0..2 {
+        assert!(matches!(exec.dispatch(&task), DispatchOutcome::Deferred));
+        for pool in ["gpu", "build"] {
+            assert!(
+                holders(&ctx.pools, pool).is_empty(),
+                "no element of {pool} is taken while the budget is short"
+            );
+        }
+    }
+    // 기다리는 task 가 쥐지 않았으므로 다른 요청이 받는다.
+    assert!(outsider_takes(&ctx.pools, "gpu", 7).is_some());
+    ctx.with_store(|mem| assert_eq!(runner_entries(mem), vec![(EntryState::Waiting, 0)]));
+}
+
+#[test]
+fn a_task_waiting_for_a_pool_element_holds_no_budget_and_takes_everything_once_all_fit() {
+    let (td, ctx) = fresh_ctx();
+    ctx.budget.set_budget(mem_budget(4));
+    define_slots(&ctx.pools, td.path(), "gpu", 1);
+    define_slots(&ctx.pools, td.path(), "build", 1);
+    let task = ctx.with_store(|mem| {
+        create_wanting(
+            mem,
+            serde_json::json!({"resources": {"memory": "3Gi"}}),
+            &["build", "gpu"],
+        )
+    });
+    let taken = outsider_takes(&ctx.pools, "gpu", 7).expect("the only gpu");
+    let mut exec = HostExecutor::new(ctx.clone());
+    for _ in 0..2 {
+        assert!(matches!(exec.dispatch(&task), DispatchOutcome::Deferred));
+        assert!(
+            holders(&ctx.pools, "build").is_empty(),
+            "the free element of the other pool is not kept"
+        );
+        ctx.with_store(|mem| {
+            let entries = runner_entries(mem);
+            assert_eq!(entries.len(), 1);
+            assert_eq!(entries[0].0, EntryState::Waiting, "the grant went back");
+            assert!(entries[0].1 >= 1, "counted as blocked before the budget");
+        });
+    }
+    // 예산을 쥐지 않았으므로 다른 요청이 그 몫을 받는다.
+    let other =
+        ctx.with_store(|mem| create(mem, serde_json::json!({"resources": {"memory": "3Gi"}})));
+    assert_eq!(exec.try_acquire_budget(&other), Ok(true));
+    assert!(matches!(exec.dispatch(&task), DispatchOutcome::Deferred));
+    assert!(holders(&ctx.pools, "build").is_empty());
+
+    // 요소와 예산이 모두 비면 한 번에 차지하고 실행한다.
+    exec.release_resources(&other.id);
+    ctx.pools
+        .release_terminal("gpu", &taken.id)
+        .expect("the outsider returns it");
+    assert!(matches!(exec.dispatch(&task), DispatchOutcome::Started(_)));
+    for pool in ["gpu", "build"] {
+        assert_eq!(holders(&ctx.pools, pool), std::slice::from_ref(&task.id));
+    }
+    ctx.with_store(|mem| {
+        let granted = runner_entries(mem)
+            .into_iter()
+            .filter(|(state, _)| *state == EntryState::Granted)
+            .count();
+        assert_eq!(granted, 1);
+    });
+}
+
+#[test]
+fn a_task_waiting_for_a_named_limit_holds_no_pool_element() {
+    let (td, ctx) = fresh_ctx();
+    ctx.budget
+        .set_limits([("xxx_run".to_string(), 1)].into_iter().collect());
+    define_slots(&ctx.pools, td.path(), "build", 1);
+    let uses = serde_json::json!({"resources": {"limits": {"xxx_run": 1}}});
+    let (first, second) = ctx.with_store(|mem| {
+        (
+            create(mem, uses.clone()),
+            create_wanting(mem, uses.clone(), &["build"]),
+        )
+    });
+    let mut exec = HostExecutor::new(ctx.clone());
+    assert_eq!(exec.try_acquire_budget(&first), Ok(true));
+    assert!(matches!(exec.dispatch(&second), DispatchOutcome::Deferred));
+    assert!(holders(&ctx.pools, "build").is_empty());
+
+    exec.release_resources(&first.id);
+    assert!(matches!(
+        exec.dispatch(&second),
+        DispatchOutcome::Started(_)
+    ));
+    assert_eq!(
+        holders(&ctx.pools, "build"),
+        std::slice::from_ref(&second.id)
+    );
+}
+
+/// 스크립트로 요소를 읽는 풀은 러너 밖에서 받는다. 받는 동안에는 승인받은 예약을 유지하고, 빈 요소가 없다는
+/// 답이 오면 예약을 대기로 되돌린다.
+#[cfg(unix)]
+#[test]
+fn a_scripted_pool_without_a_free_element_gives_the_grant_back() {
+    let (td, ctx) = fresh_ctx();
+    ctx.budget.set_budget(mem_budget(4));
+    crate::pool::fixture::define(
+        &ctx.pools,
+        td.path(),
+        serde_json::json!({"name": "build", "read": {
+            "command": ["sh", "-c", "echo '[{\"id\":\"a\",\"value\":\"/a\"}]'"],
+            "timeout_ms": 10_000}}),
+    );
+    outsider_takes(&ctx.pools, "build", 7).expect("the only element");
+    let task = ctx.with_store(|mem| {
+        create_wanting(
+            mem,
+            serde_json::json!({"resources": {"memory": "2Gi"}}),
+            &["build"],
         )
     });
     let mut exec = HostExecutor::new(ctx.clone());
     assert!(matches!(exec.dispatch(&task), DispatchOutcome::Deferred));
-    assert!(exec.held_permits.is_empty() && exec.held_leases.is_empty());
-    ctx.with_store(|mem| {
-        let sem = SemaphoreStore::new(&mut *mem, HOST_OWNER)
-            .get(1, "build")
-            .unwrap()
-            .unwrap();
-        assert!(sem.holders.is_empty(), "the permit went back");
-        let lease = LeaseStore::new(&mut *mem, HOST_OWNER)
-            .get(1, "gpu-0")
-            .unwrap();
-        assert!(
-            lease.is_none_or(|l| l.holder != task.id),
-            "the lease went back"
-        );
-        assert_eq!(runner_entries(mem), vec![(EntryState::Waiting, 0)]);
+    let mut settled = false;
+    for _ in 0..500 {
+        tasty_utils::time::sleep(std::time::Duration::from_millis(10));
+        exec.maintain();
+        assert!(matches!(exec.dispatch(&task), DispatchOutcome::Deferred));
+        let entries = ctx.with_store(runner_entries);
+        if entries == vec![(EntryState::Waiting, 1)] {
+            settled = true;
+            break;
+        }
+        assert_eq!(entries, vec![(EntryState::Granted, 0)], "held while asking");
+    }
+    assert!(settled, "the grant goes back once the pool answers");
+    assert_eq!(holders(&ctx.pools, "build"), ["other"]);
+}
+
+#[test]
+fn a_task_that_does_not_wait_fails_on_a_budget_shortage_and_returns_its_elements() {
+    let (td, ctx) = fresh_ctx();
+    ctx.budget.set_budget(mem_budget(4));
+    define_slots(&ctx.pools, td.path(), "build", 1);
+    let task = ctx.with_store(|mem| {
+        fill(mem, mem_budget(4), 4);
+        create_wanting(
+            mem,
+            serde_json::json!({"resources": {"memory": "2Gi"}, "on_unavailable": "fail"}),
+            &["build"],
+        )
     });
+    let mut exec = HostExecutor::new(ctx.clone());
+    match exec.dispatch(&task) {
+        DispatchOutcome::PermanentFail(e) => assert_eq!(
+            e,
+            "the machine budget is not available and the task does not wait"
+        ),
+        _ => panic!("expected a permanent failure"),
+    }
+    assert!(holders(&ctx.pools, "build").is_empty());
+    assert!(outsider_takes(&ctx.pools, "build", 7).is_some());
 }
 
 #[test]
@@ -158,41 +315,45 @@ fn a_granted_reservation_goes_back_when_the_attempt_releases_its_resources() {
 }
 
 #[test]
-fn a_front_gate_block_counts_against_the_waiting_entry() {
-    let (_td, ctx) = fresh_ctx();
+fn a_task_that_does_not_wait_fails_on_an_empty_pool_and_returns_its_grant() {
+    let (td, ctx) = fresh_ctx();
     ctx.budget.set_budget(mem_budget(4));
+    define_slots(&ctx.pools, td.path(), "build", 1);
+    outsider_takes(&ctx.pools, "build", 7).expect("the only element");
     let task = ctx.with_store(|mem| {
-        SemaphoreStore::new(&mut *mem, HOST_OWNER)
-            .create(1, "build", 1, 1)
-            .unwrap();
-        fill(mem, mem_budget(4), 4);
-        create(
+        create_wanting(
             mem,
-            serde_json::json!({"semaphore": {"name": "build"}, "resources": {"memory": "2Gi"}}),
+            serde_json::json!({"resources": {"memory": "2Gi"}, "on_unavailable": "fail"}),
+            &["build"],
         )
     });
     let mut exec = HostExecutor::new(ctx.clone());
-    assert!(matches!(exec.dispatch(&task), DispatchOutcome::Deferred));
+    match exec.dispatch(&task) {
+        DispatchOutcome::PermanentFail(e) => assert_eq!(
+            e,
+            "a free element of pool 'build' is not available and the task does not wait"
+        ),
+        _ => panic!("expected a permanent failure"),
+    }
     ctx.with_store(|mem| {
-        SemaphoreStore::new(&mut *mem, HOST_OWNER)
-            .acquire(1, "build", "someone-else", None, 1)
-            .unwrap();
+        let granted = runner_entries(mem)
+            .into_iter()
+            .filter(|(state, _)| *state == EntryState::Granted)
+            .count();
+        assert_eq!(granted, 0, "a failed task keeps no reservation");
     });
-    assert!(matches!(exec.dispatch(&task), DispatchOutcome::Deferred));
-    ctx.with_store(|mem| assert_eq!(runner_entries(mem), vec![(EntryState::Waiting, 1)]));
 }
 
 #[test]
-fn an_invalid_resources_declaration_fails_the_attempt_and_returns_the_permit() {
-    let (_td, ctx) = fresh_ctx();
+fn an_invalid_resources_declaration_fails_the_attempt_and_returns_the_pool_element() {
+    let (td, ctx) = fresh_ctx();
     ctx.budget.set_budget(mem_budget(4));
+    define_slots(&ctx.pools, td.path(), "build", 1);
     let task = ctx.with_store(|mem| {
-        SemaphoreStore::new(&mut *mem, HOST_OWNER)
-            .create(1, "build", 1, 1)
-            .unwrap();
-        create(
+        create_wanting(
             mem,
-            serde_json::json!({"semaphore": {"name": "build"}, "resources": {"memory": "lots"}}),
+            serde_json::json!({"resources": {"memory": "lots"}}),
+            &["build"],
         )
     });
     let mut exec = HostExecutor::new(ctx.clone());
@@ -200,7 +361,8 @@ fn an_invalid_resources_declaration_fails_the_attempt_and_returns_the_permit() {
         DispatchOutcome::PermanentFail(e) => assert!(e.starts_with("resources:"), "{e}"),
         _ => panic!("expected a permanent failure"),
     }
-    assert!(exec.held_permits.is_empty());
+    assert!(holders(&ctx.pools, "build").is_empty());
+    assert!(outsider_takes(&ctx.pools, "build", 7).is_some());
 }
 
 #[test]
@@ -421,13 +583,320 @@ fn a_restart_keeps_a_reservation_whose_task_cannot_be_read() {
 }
 
 #[test]
-fn the_cleanup_without_a_runner_returns_the_reservation() {
-    let (_td, ctx) = fresh_ctx();
+fn the_cleanup_without_a_runner_returns_the_reservation_and_the_pool_element() {
+    let (td, ctx) = fresh_ctx();
     ctx.budget.set_budget(mem_budget(8));
+    define_slots(&ctx.pools, td.path(), "gpu", 1);
     let mut exec = HostExecutor::new(ctx.clone());
     let task = granted_running(&ctx, &mut exec);
+    task_takes(&ctx.pools, "gpu", 1, &task.id);
+    assert_eq!(holders(&ctx.pools, "gpu"), std::slice::from_ref(&task.id));
+    let ops = super::PoolOps::new(ctx.pools.clone());
     ctx.with_store(|mem| {
-        super::release_own_holdings(mem, 1, &task).unwrap();
+        super::release_own_holdings(mem, &ops, 1, &task.id).unwrap();
         assert!(granted_tasks(mem).is_empty());
     });
+    ops.apply();
+    assert!(holders(&ctx.pools, "gpu").is_empty());
+}
+
+#[test]
+fn a_stored_task_with_a_removed_gate_fails_at_its_turn_with_the_submit_reason() {
+    let (_td, ctx) = fresh_ctx();
+    for key in ["lease", "semaphore", "holder"] {
+        // 이 표기를 받던 판이 저장한 task. 저장소는 표기를 보지 않는다.
+        let task = ctx.with_store(|mem| create(mem, serde_json::json!({key: {"name": "db"}})));
+        let mut exec = HostExecutor::new(ctx.clone());
+        match exec.dispatch(&task) {
+            DispatchOutcome::PermanentFail(e) => {
+                let reason = tasty_agent::pool::removed_gate_reason(&task.metadata)
+                    .expect("the reason given at submit");
+                assert_eq!(e, format!("task {}: {reason}", task.id));
+                assert!(e.contains(&format!("metadata.{key} is no longer supported")));
+            }
+            _ => panic!("a task with metadata.{key} must not run"),
+        }
+    }
+}
+
+#[test]
+fn a_missing_pool_definition_fails_the_task_even_while_the_budget_is_short() {
+    let (td, ctx) = fresh_ctx();
+    ctx.budget.set_budget(mem_budget(4));
+    ctx.pools.set_dir(td.path().to_path_buf());
+    let task = ctx.with_store(|mem| {
+        fill(mem, mem_budget(4), 4);
+        create_wanting(
+            mem,
+            serde_json::json!({"resources": {"memory": "2Gi"}}),
+            &["no-such-pool"],
+        )
+    });
+    let mut exec = HostExecutor::new(ctx.clone());
+    match exec.dispatch(&task) {
+        DispatchOutcome::PermanentFail(e) => {
+            assert!(e.starts_with("pool: "), "{e}");
+            assert!(e.contains("no-such-pool"), "{e}");
+        }
+        _ => panic!("the wrong pool name is not hidden by the budget wait"),
+    }
+    ctx.with_store(|mem| assert_eq!(runner_entries(mem), vec![]));
+}
+
+#[test]
+fn a_task_takes_nothing_while_the_saved_assignments_cannot_be_read() {
+    use tasty_utils::local_path::LocalPathExt as _;
+
+    let (td, ctx) = fresh_ctx();
+    ctx.budget.set_budget(mem_budget(4));
+    define_slots(&ctx.pools, td.path(), "build", 1);
+    let file = td.path().join_local(".assignments.json");
+    std::fs::write(&file, "{ not json").expect("a broken file");
+    let task = ctx.with_store(|mem| {
+        create_wanting(
+            mem,
+            serde_json::json!({"resources": {"memory": "2Gi"}}),
+            &["build"],
+        )
+    });
+    let mut exec = HostExecutor::new(ctx.clone());
+    assert!(matches!(exec.dispatch(&task), DispatchOutcome::Deferred));
+    ctx.with_store(|mem| {
+        let granted = runner_entries(mem)
+            .into_iter()
+            .filter(|(state, _)| *state == EntryState::Granted)
+            .count();
+        assert_eq!(
+            granted, 0,
+            "no budget is held while nothing can be assigned"
+        );
+    });
+    // 파일을 고치면 받는다.
+    std::fs::remove_file(&file).expect("the file removed");
+    assert!(matches!(exec.dispatch(&task), DispatchOutcome::Started(_)));
+    assert_eq!(holders(&ctx.pools, "build"), std::slice::from_ref(&task.id));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_task_holds_no_budget_while_another_request_reads_the_pool() {
+    use tasty_utils::local_path::LocalPathExt as _;
+
+    let (td, ctx) = fresh_ctx();
+    ctx.budget.set_budget(mem_budget(4));
+    let log = td.path().join_local("read.log");
+    let script = format!(
+        "echo read >> '{}'; sleep 1; echo '[{{\"id\":\"a\",\"value\":\"/a\"}},{{\"id\":\"b\",\"value\":\"/b\"}}]'",
+        log.display()
+    );
+    crate::pool::fixture::define(
+        &ctx.pools,
+        td.path(),
+        serde_json::json!({"name": "build", "read": {
+            "command": ["sh", "-c", script], "timeout_ms": 20_000}}),
+    );
+    let task = ctx.with_store(|mem| {
+        create_wanting(
+            mem,
+            serde_json::json!({"resources": {"memory": "2Gi"}}),
+            &["build"],
+        )
+    });
+    // 다른 요청이 풀을 읽는 중이다.
+    let pools = ctx.pools.clone();
+    let other = std::thread::spawn(move || outsider_takes(&pools, "build", 7));
+    for _ in 0..2_000 {
+        if ctx.pools.turn_taken("build") {
+            break;
+        }
+        tasty_utils::time::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(
+        ctx.pools.turn_taken("build"),
+        "the other request is reading"
+    );
+
+    let mut exec = HostExecutor::new(ctx.clone());
+    assert!(matches!(exec.dispatch(&task), DispatchOutcome::Deferred));
+    ctx.with_store(|mem| {
+        assert_eq!(
+            runner_entries(mem),
+            vec![],
+            "the budget is not asked for before the pool's turn is free"
+        );
+    });
+    other
+        .join()
+        .expect("the other request")
+        .expect("its element");
+
+    // 차례가 비면 예산을 승인받고 요소를 받아 실행한다.
+    let mut started = false;
+    for _ in 0..2_000 {
+        exec.maintain();
+        if matches!(exec.dispatch(&task), DispatchOutcome::Started(_)) {
+            started = true;
+            break;
+        }
+        tasty_utils::time::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(started, "the task runs once the pool is free");
+    assert_eq!(holders(&ctx.pools, "build").len(), 2);
+}
+
+/// 읽기가 `secs` 초 걸리는 풀 `build` 를 정의하고, 다른 요청이 그 풀을 읽는 중인 상태를 만든다.
+#[cfg(unix)]
+fn another_request_reading(
+    ctx: &super::RunnerContext,
+    dir: &std::path::Path,
+    secs: u32,
+) -> std::thread::JoinHandle<Option<tasty_agent::pool::PoolElement>> {
+    let script = format!("sleep {secs}; echo '[{{\"id\":\"a\",\"value\":\"/a\"}}]'");
+    crate::pool::fixture::define(
+        &ctx.pools,
+        dir,
+        serde_json::json!({"name": "build", "read": {
+            "command": ["sh", "-c", script], "timeout_ms": 20_000}}),
+    );
+    let pools = ctx.pools.clone();
+    let other = std::thread::spawn(move || outsider_takes(&pools, "build", 7));
+    for _ in 0..2_000 {
+        if ctx.pools.turn_taken("build") {
+            break;
+        }
+        tasty_utils::time::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(
+        ctx.pools.turn_taken("build"),
+        "the other request is reading"
+    );
+    other
+}
+
+/// 차례를 얻지 못한 것은 빈 요소가 없는 것이 아니다. 바로 실패하는 정책의 task 도 미루고, 차례를 얻어 목록을
+/// 본 뒤 실제로 빈 요소가 없을 때 실패한다.
+#[cfg(unix)]
+#[test]
+fn a_task_that_does_not_wait_is_held_back_while_another_request_reads_the_pool() {
+    let (td, ctx) = fresh_ctx();
+    ctx.budget.set_budget(mem_budget(4));
+    let other = another_request_reading(&ctx, td.path(), 1);
+    let task = ctx.with_store(|mem| {
+        create_wanting(
+            mem,
+            serde_json::json!({"resources": {"memory": "2Gi"}, "on_unavailable": "fail"}),
+            &["build"],
+        )
+    });
+    let mut exec = HostExecutor::new(ctx.clone());
+    assert!(matches!(exec.dispatch(&task), DispatchOutcome::Deferred));
+    ctx.with_store(|mem| assert_eq!(runner_entries(mem), vec![], "no budget is asked for"));
+    // 다른 요청이 하나뿐인 요소를 받아 갔다. 이제 목록을 보고 빈 요소가 없어 실패한다.
+    other
+        .join()
+        .expect("the other request")
+        .expect("its element");
+    let mut failed = None;
+    for _ in 0..2_000 {
+        exec.maintain();
+        match exec.dispatch(&task) {
+            DispatchOutcome::PermanentFail(e) => {
+                failed = Some(e);
+                break;
+            }
+            DispatchOutcome::Deferred => {}
+            _ => panic!("the task has no element to run with"),
+        }
+        tasty_utils::time::sleep(std::time::Duration::from_millis(10));
+    }
+    assert_eq!(
+        failed.as_deref(),
+        Some("a free element of pool 'build' is not available and the task does not wait")
+    );
+}
+
+/// 예산을 쥘 러너는 다른 요청의 스크립트를 기다리지 않는다. 앞 정의의 읽기가 차례를 쥔 채로 정의가 고정
+/// 목록으로 바뀌어도 같다.
+#[cfg(unix)]
+#[test]
+fn a_task_does_not_wait_for_a_read_of_the_definition_the_pool_had_before() {
+    let (td, ctx) = fresh_ctx();
+    ctx.budget.set_budget(mem_budget(4));
+    let other = another_request_reading(&ctx, td.path(), 2);
+    define_slots(&ctx.pools, td.path(), "build", 2);
+    let task = ctx.with_store(|mem| {
+        create_wanting(
+            mem,
+            serde_json::json!({"resources": {"memory": "2Gi"}}),
+            &["build"],
+        )
+    });
+    let mut exec = HostExecutor::new(ctx.clone());
+    let asked = std::time::Instant::now();
+    assert!(matches!(exec.dispatch(&task), DispatchOutcome::Deferred));
+    assert!(
+        asked.elapsed() < std::time::Duration::from_secs(1),
+        "the runner did not wait for the other request's script"
+    );
+    assert!(ctx.pools.turn_taken("build"), "the read is still running");
+    ctx.with_store(|mem| assert_eq!(runner_entries(mem), vec![], "no budget is held"));
+    drop(other.join().expect("the other request"));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_task_that_waits_a_while_fails_once_the_pool_was_being_read_that_long() {
+    let (td, ctx) = fresh_ctx();
+    let other = another_request_reading(&ctx, td.path(), 2);
+    let task = ctx.with_store(|mem| {
+        create_wanting(
+            mem,
+            serde_json::json!({"on_unavailable": {"wait_ms": 50}}),
+            &["build"],
+        )
+    });
+    let mut exec = HostExecutor::new(ctx.clone());
+    assert!(matches!(exec.dispatch(&task), DispatchOutcome::Deferred));
+    tasty_utils::time::sleep(std::time::Duration::from_millis(120));
+    assert!(ctx.pools.turn_taken("build"), "the read is still running");
+    match exec.dispatch(&task) {
+        DispatchOutcome::PermanentFail(e) => assert_eq!(
+            e,
+            "pool 'build', which another request is reading, is not available after waiting 50 ms"
+        ),
+        _ => panic!("expected a permanent failure"),
+    }
+    other.join().expect("the other request");
+}
+
+/// 요소를 받는 요청의 결과를 러너가 읽기 전에 러너가 사라졌다. 그 요청이 받은 요소는 풀로 돌아온다.
+#[cfg(unix)]
+#[test]
+fn an_element_a_runner_never_picked_up_goes_back_to_the_pool() {
+    let (td, ctx) = fresh_ctx();
+    crate::pool::fixture::define(
+        &ctx.pools,
+        td.path(),
+        serde_json::json!({"name": "build", "read": {
+            "command": ["sh", "-c", "echo '[{\"id\":\"a\",\"value\":\"/a\"}]'"],
+            "timeout_ms": 20_000}}),
+    );
+    let task = ctx.with_store(|mem| create_wanting(mem, serde_json::json!({}), &["build"]));
+    let mut exec = HostExecutor::new(ctx.clone());
+    assert!(matches!(exec.dispatch(&task), DispatchOutcome::Deferred));
+    // 요청 스레드가 요소를 받았다. 러너는 아직 그 결과를 읽지 않았다.
+    for _ in 0..2_000 {
+        if !holders(&ctx.pools, "build").is_empty() {
+            break;
+        }
+        tasty_utils::time::sleep(std::time::Duration::from_millis(5));
+    }
+    assert_eq!(holders(&ctx.pools, "build"), std::slice::from_ref(&task.id));
+    drop(exec);
+    assert!(ctx.pools.wait_settled(std::time::Duration::from_secs(30)));
+    assert!(
+        holders(&ctx.pools, "build").is_empty(),
+        "nothing stays with a task no runner started"
+    );
+    assert!(outsider_takes(&ctx.pools, "build", 7).is_some());
 }
