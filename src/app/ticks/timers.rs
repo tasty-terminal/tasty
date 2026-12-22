@@ -26,7 +26,6 @@ pub(crate) enum Tick {
     #[cfg(feature = "gui")]
     WebviewKeyPoll,
     /// 변경이 있을 때만 예약해 레이아웃을 저장한다. 반복 타이머로 두면 idle에서도 계속 깨어난다.
-    #[cfg(feature = "gui")]
     LayoutFlush,
     /// 보이는 workflow surface의 조회 예약. 닫히거나 배경으로 가면 취소해야 한다.
     #[cfg(feature = "gui")]
@@ -66,11 +65,9 @@ pub(crate) const BUSY_TICK_INTERVAL: Duration = Duration::from_secs(1);
 pub(crate) const ATTACH_POLL_INTERVAL: Duration = Duration::from_secs(3);
 
 /// 마지막 변경이 아니라 첫 dirty 시각을 기준으로 저장을 예약한다.
-#[cfg(feature = "gui")]
 pub(crate) const LAYOUT_FLUSH_DEBOUNCE: Duration = Duration::from_millis(500);
 
 /// 다른 깨움에 함께 처리할 수 있는 여유 시간. Lax도 next_due + slack으로 즉시 대기 계산에 참여한다.
-#[cfg(feature = "gui")]
 pub(crate) const LAYOUT_FLUSH_SLACK: Duration = Duration::from_millis(500);
 
 /// backoff 최소 간격. 지난 재시도 시각 보정에 쓰며 실제 backoff 상태는 auto_attach가 관리한다.
@@ -146,14 +143,12 @@ pub(crate) fn min_deadline(a: Option<Instant>, b: Option<Instant>) -> Option<Ins
 }
 
 /// 현재 또는 지난 데드라인만 now + period로 옮겨 즉시 재깨움을 막는다. 미래 시각은 유지한다.
-#[cfg(feature = "gui")]
 fn not_before_next_period(at: Instant, now: Instant, period: Duration) -> Instant {
     if at > now { at } else { now + period }
 }
 
 /// 외부 상태에서 만든 절대시각은 이 함수를 통해 등록한다.
 /// 상태 갱신이 멈춰도 지난 시각을 반복 등록하지 않게 한다.
-#[cfg(feature = "gui")]
 fn arm_derived(
     hub: &mut TimerHub<Tick>,
     key: Tick,
@@ -167,7 +162,6 @@ fn arm_derived(
 
 /// 저장 가능한 engine들의 가장 이른 첫 dirty 시각을 사용한다.
 /// None은 dirty 자체가 없다는 뜻이 아니라 지금 저장할 대상이 없다는 뜻이다.
-#[cfg(feature = "gui")]
 pub(crate) fn sync_layout_flush_timer(
     hub: &mut TimerHub<Tick>,
     earliest_dirty_since: Option<Instant>,

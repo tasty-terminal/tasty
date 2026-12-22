@@ -1925,66 +1925,17 @@ fn mirror_forward_requests_are_refused_by_name_in_a_headless_daemon() {
     );
 }
 
-/// 헤드리스는 레이아웃 슬롯을 점유하지 않는다. 필드 누락과 명시적인 null을 구별한다.
+/// 헤드리스도 레이아웃 슬롯을 잡고 그 번호를 답한다. 다시 시작하면 이 슬롯의 구성을 복원한다.
 #[cfg(not(feature = "gui"))]
 #[test]
-fn a_headless_daemon_answers_that_it_holds_no_layout_slot() {
+fn a_headless_daemon_answers_the_layout_slot_it_holds() {
     let _lane = lane();
     let tasty = common::shared();
     let info = tasty.call("system.info", json!({}));
-    assert!(
-        info.as_object()
-            .is_some_and(|o| o.contains_key("layout_slot")),
-        "system.info 가 layout_slot 칸을 아예 안 냈다 — 소비자 쪽에서 null 과 구별되지 않는다: {info}"
-    );
     assert_eq!(
         info["layout_slot"],
-        serde_json::Value::Null,
-        "헤드리스는 레이아웃 슬롯을 잡지 않는다: {info}"
-    );
-}
-
-/// 실제 부팅 로그가 기본 warn 필터에서 복원 미지원 안내를 내보내는지 확인한다.
-/// 메시지 반환값만 검사하면 호출 누락이나 로그 레벨 변경을 찾지 못한다.
-#[cfg(not(feature = "gui"))]
-#[test]
-fn a_headless_daemon_warns_at_boot_that_restore_layout_is_ignored() {
-    let _lane = lane();
-    let tasty = common::TastyInstance::spawn_with_restore_layout();
-    // 메인 루프 응답을 기다려 부팅 안내 이후에 검사한다. 이어지는 폴링은 stderr 수집 지연을 기다린다.
-    tasty.call("system.info", json!({}));
-    let deadline = std::time::Instant::now() + Duration::from_secs(5);
-    let mut found = None;
-    assert!(
-        tasty_utils::test_wait::holds_by_every(deadline, Duration::from_millis(50), |_| {
-            found = tasty.find_stderr(|l| l.contains("general.restore_layout is on"));
-            found.is_some()
-        }),
-        "헤드리스 부팅 로그에서 restore_layout 미지원 안내를 찾지 못했다. 호출·로그 레벨·수집 상태를 확인한다:\n{}",
-        tasty.startup_diagnostics()
-    );
-    let line = found.expect("held implies a found line");
-    // 파이프에도 ANSI 색이 들어올 수 있어 레벨 토큰 비교 전에 제거한다.
-    let mut plain = String::with_capacity(line.len());
-    let mut chars = line.chars();
-    while let Some(c) = chars.next() {
-        if c == '\u{1b}' {
-            for c in chars.by_ref() {
-                if c.is_ascii_alphabetic() {
-                    break;
-                }
-            }
-        } else {
-            plain.push(c);
-        }
-    }
-    assert!(
-        plain.split_whitespace().any(|token| token == "WARN"),
-        "부팅 고지가 warn 이 아니다 — 기본 필터가 warn 이라 이 줄이 보인 것은 필터가 바뀐 탓일 수 있다: {plain}"
-    );
-    assert!(
-        plain.contains("does not save or restore layouts"),
-        "고지가 무엇을 안 하는지 말하지 않는다: {plain}"
+        json!(1),
+        "빈 홈에서 처음 뜬 헤드리스는 1번 슬롯을 잡는다: {info}"
     );
 }
 

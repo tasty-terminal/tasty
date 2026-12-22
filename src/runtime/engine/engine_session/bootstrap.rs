@@ -149,10 +149,12 @@ impl EngineSession {
             test_host_commands: None,
         };
         session.persistence.display = display;
-        session
-            .runtime
-            .child_terminals
-            .bind_owner(session.persistence.layout_stream());
+        // headless는 engine이 하나뿐이라 슬롯을 쥐어도 자식 터미널 항목을 슬롯으로 가르지 않고 모두 소유한다.
+        #[cfg(feature = "gui")]
+        let owner = session.persistence.layout_stream();
+        #[cfg(not(feature = "gui"))]
+        let owner = None;
+        session.runtime.child_terminals.bind_owner(owner);
 
         Ok(session)
     }

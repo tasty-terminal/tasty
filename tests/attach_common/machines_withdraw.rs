@@ -24,7 +24,6 @@ fn cancelling_a_placed_task_stops_it_on_the_machine() {
 }
 
 /// 다시 시작한 뒤 runner 를 켜기 전에 취소해도 맡은 머신의 실행이 멈춘다.
-#[cfg(feature = "gui")]
 #[test]
 fn cancelling_after_a_restart_without_a_runner_stops_the_machine() {
     let node = TastyInstance::spawn();
@@ -78,7 +77,6 @@ fn cancel_while_cut(lost_answer: bool) {
 }
 
 /// 다시 시작한 runner 가 맡긴 실행을 한 번 조회한 뒤에 취소해도 맡은 머신의 실행이 멈춘다.
-#[cfg(feature = "gui")]
 #[test]
 fn cancelling_after_the_first_poll_of_a_restarted_runner_stops_the_machine() {
     let node = TastyInstance::spawn();
@@ -161,7 +159,6 @@ fn cancelling_a_submission_the_machine_could_not_store_still_settles() {
 }
 
 /// 회수 중에 다시 보내지 말라는 답을 받았으면, 호스트가 다시 시작한 뒤에도 그 제출을 보내지 않는다.
-#[cfg(feature = "gui")]
 #[test]
 fn a_refusal_met_while_cancelling_is_remembered_after_a_restart() {
     let node = TastyInstance::spawn();

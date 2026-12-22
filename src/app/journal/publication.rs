@@ -693,7 +693,7 @@ impl JournalApplication {
                 | EngineSelection::ImportedSlot { .. }
                 | EngineSelection::Display { .. }),
             ) => selection.layout_stream().map(LayoutStream::stream_name),
-            Some(EngineSelection::FreshHeadless) => engine_binding
+            Some(EngineSelection::Slotless) => engine_binding
                 .as_ref()
                 .map(|binding| binding.stream.clone()),
             None => session
@@ -805,7 +805,6 @@ impl JournalApplication {
         for issue in &bound.issues {
             self.report_binding_issue(id, issue);
         }
-        #[cfg(feature = "gui")]
         if bound.restore_legacy_metadata {
             // writer 순서를 따르므로 이 engine의 뒤 요청은 정리된 상태를 본다. 메인 루프는 기다리지 않는다.
             session.runtime.memory_access.submit_detached(

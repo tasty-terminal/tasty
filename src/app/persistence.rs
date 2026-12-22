@@ -1,7 +1,9 @@
 //! 레이아웃 변경을 타이머·종료·창 닫기 시점에 저장한다.
 
+#[cfg(feature = "gui")]
 use crate::app::App;
 
+#[cfg(feature = "gui")]
 impl App {
     /// 창과 parked engine을 저장한다. debounce는 호출자가 처리한다.
     /// force이면 내용 복원 설정에 따라 dirty가 없어도 저장할 수 있다.
@@ -79,6 +81,7 @@ impl App {
 }
 
 /// engine 하나의 저장 예약 시각. 저장 자격은 슬롯이 아니라 영속 레이아웃 stream(슬롯이나 디스플레이)이다.
+/// headless engine도 이 값으로 저장을 예약한다.
 pub(crate) fn layout_dirty_since(
     restore_layout: bool,
     persistence: &crate::runtime::engine::engine_session::EnginePersistence,
@@ -135,9 +138,9 @@ mod schedulable_dirty_tests {
     #[test]
     fn display_save_eligibility_follows_stream() {
         use super::layout_dirty_since;
-        let mut headless = crate::runtime::engine::engine_session::EnginePersistence::new(None);
-        headless.dirty.mark_dirty();
-        assert_eq!(layout_dirty_since(true, &headless), None, "headless engine");
+        let mut slotless = crate::runtime::engine::engine_session::EnginePersistence::new(None);
+        slotless.dirty.mark_dirty();
+        assert_eq!(layout_dirty_since(true, &slotless), None, "slotless engine");
         let mut display = crate::runtime::engine::engine_session::EnginePersistence::new(None);
         display.display = Some(crate::runtime::journaling::layout_stream::DisplayId(1));
         display.dirty.mark_dirty();

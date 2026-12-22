@@ -23,7 +23,6 @@ const LEGACY_LAYOUT_FILE: &str = "layout.json";
 const SLOT_EXT: &str = "json";
 
 /// 홈 선택·격리는 tasty_home에 맡기고 그 아래 layouts를 쓴다.
-#[cfg(feature = "gui")]
 fn layouts_dir() -> Option<PathBuf> {
     tasty_utils::path::tasty_home().map(|d| d.join_local(LAYOUTS_SUBDIR))
 }
@@ -95,8 +94,7 @@ fn slot_of_path(path: &Path) -> Option<LayoutSlotId> {
     slot
 }
 
-/// 새 창의 슬롯 배정용. 불완전한 목록도 읽은 만큼 쓴다(journal이 아는 슬롯과 합친다).
-#[cfg(feature = "gui")]
+/// 새 창과 headless engine의 슬롯 배정용. 불완전한 목록도 읽은 만큼 쓴다(journal이 아는 슬롯과 합친다).
 pub(crate) fn list_slots() -> Vec<LayoutSlotId> {
     match layouts_dir() {
         Some(dir) => list_slots_in(&dir).slots,
@@ -441,7 +439,6 @@ impl LayoutDirtyTracker {
     }
 
     /// 호스트가 저장 기한 계산에 사용할 최초 변경 시각.
-    #[cfg(feature = "gui")]
     pub fn dirty_since(&self) -> Option<Instant> {
         self.dirty_since
     }

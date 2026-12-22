@@ -8,7 +8,9 @@ pub(crate) enum EngineSelection {
         slot: u32,
         resume: bool,
     },
-    FreshHeadless,
+    /// 슬롯도 디스플레이 레이아웃도 없는 engine(플러그인 창). 열 때마다 새 stream을 발급받고 다음
+    /// 실행이 이어 쓰지 않는다.
+    Slotless,
     /// 디스플레이 윈도우 레이아웃. `resume`이 거짓이면 그 stream을 새 incarnation으로 비우고 시작한다.
     Display {
         id: DisplayId,
@@ -21,13 +23,13 @@ pub(crate) enum EngineSelection {
 }
 
 impl EngineSelection {
-    /// 이 선택이 여는 영속 레이아웃. headless는 그때 발급한 stream을 쓰므로 `None`이다.
+    /// 이 선택이 여는 영속 레이아웃. 슬롯 없는 engine은 그때 발급한 stream을 쓰므로 `None`이다.
     pub(crate) fn layout_stream(&self) -> Option<LayoutStream> {
         match self {
             Self::Slot { slot, .. } => Some(LayoutStream::Slot(*slot)),
             Self::ImportedSlot { source } => Some(LayoutStream::Slot(source.destination_slot)),
             Self::Display { id, .. } => Some(LayoutStream::Display(*id)),
-            Self::FreshHeadless => None,
+            Self::Slotless => None,
         }
     }
 }
@@ -48,7 +50,6 @@ pub(crate) struct BoundEngine {
     /// One-use bootstrap source; consumed when the initial live projection is built.
     pub(crate) model: tasty_core::JournalModel,
     /// Successful legacy import in the original resumed incarnation; App owns memory cleanup.
-    #[cfg(feature = "gui")]
     pub(crate) restore_legacy_metadata: bool,
     pub(crate) imported_view: Option<crate::core::layout_persistence::import::ImportedView>,
     /// 엔진은 열었지만 일부 복원 자료를 쓰지 못한 사실. App이 알림으로 옮긴다.

@@ -542,7 +542,7 @@ fn a_window_opened_on_a_kind_creates_its_first_tab_like_a_new_tab() {
             window.first_plugin_surface = Some((kind.into(), params.clone()));
         }
         journal
-            .begin_engine(&window, EngineSelection::FreshHeadless)
+            .begin_engine(&window, EngineSelection::Slotless)
             .unwrap();
         let engine = window.id;
         wait_until(

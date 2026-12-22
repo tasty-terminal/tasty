@@ -42,7 +42,6 @@ pub(crate) mod loop_measurement;
 pub(crate) mod modal;
 #[cfg(feature = "gui")]
 mod native_owner;
-#[cfg(feature = "gui")]
 pub(crate) mod persistence;
 pub(crate) mod publication_input;
 #[cfg(feature = "gui")]

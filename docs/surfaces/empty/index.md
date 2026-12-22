@@ -57,7 +57,7 @@
 
 ## headless·원격 제약
 
-- 헤드리스에도 등록된다. 헤드리스는 레이아웃을 저장·복원하지 않으므로(`EngineSelection::FreshHeadless`) 앱 재시작에서 오는 복원 자리가 없다.
+- 헤드리스에도 등록된다. 헤드리스도 다시 시작하면 저장된 구성을 복원하므로 터미널 복원 자리가 생긴다. 첫 workspace 의 선택된 탭만 바로 열리고 나머지는 `tasty wake --surface <ID>` 나 attach 에서 열린다([layout-persistence](../../features/layout-persistence/index.md)).
 - attach mirror의 빈 자리와 plugin 대기 자리는 위 생성 절을 따른다. 점유 규칙은 [remote-attach](../../features/remote-attach/index.md)에 있다.
 
 ## 검증 기준

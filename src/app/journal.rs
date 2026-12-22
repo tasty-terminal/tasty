@@ -32,7 +32,6 @@ use crate::runtime::engine::engine_session::{EngineId, EngineSession};
 use crate::runtime::journaling::journal_product::{
     Completion, EngineSelection, JournalWorker, Request, ResultValue, Work,
 };
-#[cfg(feature = "gui")]
 pub(crate) use capture::CaptureCause;
 #[cfg(all(test, target_os = "linux"))]
 pub(crate) use capture::PresetCaptureCompletion;
@@ -364,6 +363,21 @@ impl JournalApplication {
                 select_available_slot: false,
             },
         );
+        Ok(())
+    }
+
+    /// 프로세스의 첫 engine을 연다. 저널에 은퇴하지 않은 슬롯이 있으면 요청한 번호 대신 그 가운데
+    /// 가장 낮은 번호를 쓴다(GUI의 첫 창과 headless의 engine).
+    pub(crate) fn begin_first_engine(
+        &mut self,
+        session: &EngineSession,
+        selection: EngineSelection,
+    ) -> Result<(), String> {
+        self.begin_engine(session, selection)?;
+        self.opening
+            .get_mut(&session.id)
+            .expect("opening first engine")
+            .select_available_slot = true;
         Ok(())
     }
 

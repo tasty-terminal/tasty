@@ -16,18 +16,17 @@ pub(super) struct CaptureRejection {
     lower_bound: u64,
 }
 /// capture를 요청한 이유. 디스플레이 윈도우를 닫아 레이아웃을 보관할 때는 레이아웃 복원 설정과
-/// 관계없이 남기므로 설정을 보지 않는다. 메인 창은 어느 이유든 설정을 따른다.
-#[cfg(feature = "gui")]
+/// 관계없이 남기므로 설정을 보지 않는다. 메인 창과 headless engine은 어느 이유든 설정을 따른다.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum CaptureCause {
     /// 저장 타이머·종료·명시 저장.
     Save,
     /// 창을 닫으며 레이아웃을 보존한다.
+    #[cfg(feature = "gui")]
     PreserveClose,
 }
 
 impl JournalApplication {
-    #[cfg(feature = "gui")]
     pub(crate) fn queue_surface_capture(
         &mut self,
         session: &EngineSession,
@@ -35,14 +34,17 @@ impl JournalApplication {
         cause: CaptureCause,
     ) {
         // 영속 레이아웃(슬롯이나 디스플레이)이 없는 engine은 원인과 관계없이 capture하지 않는다.
-        let Some(layout) = session.persistence.layout_stream() else {
+        if session.persistence.layout_stream().is_none() {
             return;
+        }
+        let kept_regardless = match cause {
+            CaptureCause::Save => false,
+            #[cfg(feature = "gui")]
+            CaptureCause::PreserveClose => matches!(
+                session.persistence.layout_stream(),
+                Some(crate::runtime::journaling::layout_stream::LayoutStream::Display(_))
+            ),
         };
-        let kept_regardless = cause == CaptureCause::PreserveClose
-            && matches!(
-                layout,
-                crate::runtime::journaling::layout_stream::LayoutStream::Display(_)
-            );
         if self.is_halted() || !(session.runtime.settings.general.restore_layout || kept_regardless)
         {
             return;
@@ -53,7 +55,6 @@ impl JournalApplication {
             .or_insert(force);
         (self.wake)();
     }
-    #[cfg(feature = "gui")]
     pub(crate) fn has_pending_capture(&self, engine: EngineId) -> bool {
         self.capture_requests.contains_key(&engine)
             || self

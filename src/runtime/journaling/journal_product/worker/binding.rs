@@ -256,7 +256,6 @@ fn bound(
     } else {
         None
     };
-    #[cfg(feature = "gui")]
     let restore_legacy_metadata = legacy_view.is_some();
     let restored_view = if matches!(
         selection,
@@ -280,7 +279,6 @@ fn bound(
         binding,
         imported_view: restored_view,
         issues,
-        #[cfg(feature = "gui")]
         restore_legacy_metadata,
         model,
     }))

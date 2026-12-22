@@ -254,11 +254,6 @@ impl TastyInstance {
         Self::spawn_configured(false, false, &[], extra)
     }
 
-    /// restore_layout을 켜야 하는 시작 동작은 별도 인스턴스에서 확인한다.
-    pub fn spawn_with_restore_layout() -> Self {
-        Self::spawn_configured(false, true, &[], "")
-    }
-
     fn spawn_configured(
         inherit_cwd: bool,
         restore_layout: bool,

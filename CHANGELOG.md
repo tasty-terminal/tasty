@@ -34,6 +34,7 @@
 
 ### Changed
 
+- (BREAK) headless 빌드도 다시 시작하면 [저장된 구성의 모든 workspace를 같은 ID로 복원한다](docs/features/layout-persistence/index.md#슬롯-배정). 전에는 매번 빈 workspace 하나로 시작했다. 그 workspace의 task와 맡은 실행도 데스크톱 앱과 같은 규칙으로 이어지고 runner는 꺼진 채 시작한다. 설정을 바꾸지 않은 headless는 다음 시작부터 이전 workspace가 돌아온다. 전처럼 빈 상태로 시작하려면 설정 파일에 `general.restore_layout = false`를 둔다. `system.info`의 `layout_slot`은 headless에서 `null` 대신 잡은 슬롯 번호를 답하고, 복원 설정이 무시된다는 시작 경고는 없앴다.
 - 워크스페이스 우클릭 메뉴의 ["카테고리로 이동"](docs/features/workspace-category/index.md)이 하위 메뉴로 펼쳐진다. 카테고리가 늘어도 메뉴가 길어지지 않으며, 옮길 다른 카테고리가 없으면 비활성으로 보인다. GTK 메뉴를 열 수 없는 Linux 환경에서 Tasty가 [직접 그리는 메뉴](docs/dev-guide/context-menu.md#하위-메뉴의-펼침)도 같은 하위 메뉴를 펼친다.
 - (BREAK) 플러그인 [설치 승인](docs/features/plugin-system/index.md#설치-승인과-실행-전-대조)이 관리자만 쓸 수 있는 OS 저장소에 플러그인별 승인 값을 남긴다. 데이터 폴더의 승인 기록만으로는 실행되지 않는다. 이전 버전에서 설치한 플러그인은 모두 확인 필요로 표시되며, 플러그인 창에서 현재 파일을 승인하거나 다시 설치해야 실행된다. Linux GUI의 인증은 `pkexec`를 쓴다.
 - (BREAK) 플러그인 매니페스트의 [서명 판정](docs/features/plugin-system/index.md)은 Tasty에 내장된 키만 본다. 플러그인 추가 화면의 "키 신뢰 후 그래도 추가"와 `known-plugins.toml`을 없앴다. 내장 키로 확인되지 않는 플러그인은 미인증이며, 미인증 선택을 저장하지 않으므로 설치할 때마다 경고를 보고 `Add anyway` 또는 `--allow-unverified`를 골라야 한다. 남아 있는 `known-plugins.toml`은 읽지 않는다.

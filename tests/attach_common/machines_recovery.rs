@@ -33,8 +33,8 @@ pub(crate) fn eventually(what: &str, mut holds: impl FnMut() -> bool) {
     );
 }
 
-/// 같은 홈으로 다시 시작할 수 있는 호스트. GUI 빌드는 workspace 를 복원한다. headless 빌드는 복원하지
-/// 않아, 다시 시작하면 그 workspace 의 실행을 조회하거나 다룰 수 없다.
+/// 같은 홈으로 다시 시작할 수 있는 호스트. GUI 빌드와 headless 빌드 모두 다시 시작하면 workspace 를
+/// 복원하므로, 그 workspace 의 실행을 이어서 조회하고 다룰 수 있다.
 pub(crate) struct Host {
     home: SharedHome,
     running: Option<(ChildReaper, StderrCapture)>,
@@ -60,7 +60,7 @@ impl Host {
         host
     }
 
-    fn boot(&mut self) {
+    pub(crate) fn boot(&mut self) {
         let port_file = self.home.tasty_home().join_local("tasty.port");
         if port_file.exists() {
             std::fs::remove_file(&port_file).expect("old port file");
@@ -100,6 +100,17 @@ impl Host {
         .expect("host record")
     }
 
+    /// 호스트의 데이터 홈.
+    pub(crate) fn tasty_home(&self) -> PathBuf {
+        self.home.tasty_home()
+    }
+
+    /// 이 홈으로 호스트를 띄우는 명령. 시작에 실패하는 경우를 볼 때 쓴다.
+    #[cfg(not(feature = "gui"))]
+    pub(crate) fn command(&self) -> std::process::Command {
+        self.home.host_command()
+    }
+
     /// 사용자 홈. 데이터 홈(`.tasty`)의 부모다.
     fn user_home(&self) -> PathBuf {
         self.home.tasty_home().parent().expect("root").to_path_buf()
@@ -119,10 +130,8 @@ pub(crate) enum Meddle {
     /// 전달하고, 온 답 대신 이 오류로 답한다.
     Replace(Value),
     /// 전달하지 않고 이 결과로 답한다.
-    #[cfg(feature = "gui")]
     Answer(Value),
     /// 그대로 전달한다. 뒤의 요청에 할 일을 정할 때 앞의 요청을 건너뛰게 한다.
-    #[cfg(feature = "gui")]
     Pass,
     /// 전달하고 답을 버린다.
     Lose,
@@ -131,7 +140,6 @@ pub(crate) enum Meddle {
     /// 전달하지 않고 쥔 채 답 없이 접속을 끝낸다. 나중에 [`Relay::deliver`] 로 전달한다.
     Hold,
     /// 전달하지 않고, 거는 쪽이 접속을 닫을 때까지 답을 기다리게 한다.
-    #[cfg(feature = "gui")]
     Stall,
 }
 
@@ -239,10 +247,8 @@ impl RelayState {
         let error = |error: Value| format!("{}\n", json!({"jsonrpc":"2.0","id":1,"error":error}));
         let answer = match planned {
             None => forward(&request, target),
-            #[cfg(feature = "gui")]
             Some(Meddle::Pass) => forward(&request, target),
             Some(Meddle::Refuse(with)) => Some(error(with)),
-            #[cfg(feature = "gui")]
             Some(Meddle::Answer(result)) => Some(format!(
                 "{}\n",
                 json!({"jsonrpc":"2.0","id":1,"result":result})
@@ -257,7 +263,6 @@ impl RelayState {
                 holds = true;
                 None
             }
-            #[cfg(feature = "gui")]
             Some(Meddle::Stall) => {
                 // 답하지 않는 것이 효과라 기다리기 시작할 때 끝난 것으로 센다.
                 self.plans.lock().expect("plans").underway -= 1;
@@ -377,7 +382,6 @@ impl Work {
     }
 
     /// 스크립트가 지금도 적고 있는지 본다.
-    #[cfg(feature = "gui")]
     fn stays_running(&self) {
         let before = self.beat();
         eventually("the script keeps running", || self.beat() > before);
@@ -487,7 +491,6 @@ pub(crate) fn central_behind(relay: &Relay, record: ConnectionRecord) -> (TastyI
     (central, ws)
 }
 
-#[cfg(feature = "gui")]
 pub(crate) fn restart(central: &mut Host, ws: u64) {
     central.crash();
     central.boot();
@@ -500,7 +503,6 @@ pub(crate) fn restart(central: &mut Host, ws: u64) {
 }
 
 /// 맡긴 쪽이 꺼졌다 다시 떠도 맡긴 실행을 이어 기다리고, 그 결과를 받는다.
-#[cfg(feature = "gui")]
 #[test]
 fn a_restarted_host_resumes_the_run_it_placed() {
     let node = TastyInstance::spawn();
@@ -578,28 +580,15 @@ fn a_lost_answer_does_not_run_the_task_again_after_the_machine_restarts() {
     );
     relay.set_cut(false);
 
-    if cfg!(feature = "gui") {
-        // 접수한 실행을 찾아 이어 기다린다.
-        recorded_as_running(&|m, p| central.call(m, p), ws, &task);
-        assert_eq!(accepted_runs(&|m, p| node.call(m, p)), 1);
-    } else {
-        // 맡은 머신에서 그 실행을 조회할 수 없다. 실행했을 수 있으므로 실패가 아니라 결과 불명이고,
-        // 실패했을 때의 대체 task 를 시작하지 않는다.
-        eventually("the outcome is unknown", || {
-            task_state(&|m, p| central.call(m, p), ws, &task) == "unknown"
-        });
-        assert_eq!(accepted_runs(&|m, p| node.call(m, p)), 0);
-        eventually("the attempt is settled", || {
-            !unsettled(&|m, p| central.call(m, p), ws, &task)
-        });
-    }
+    // 다시 시작한 머신이 workspace 를 복원하므로, 접수한 실행을 찾아 이어 기다린다.
+    recorded_as_running(&|m, p| central.call(m, p), ws, &task);
+    assert_eq!(accepted_runs(&|m, p| node.call(m, p)), 1);
     assert_eq!(work.runs(), 1);
     assert!(!work.fell_back());
     work.release();
 }
 
 /// 지금부터 만든 task 가 끝날 때까지 기다린다. 그 앞의 조회에서 러너가 저장한 것은 그때 남아 있다.
-#[cfg(feature = "gui")]
 fn runner_completes_a_round(call: Call<'_>, ws: u64) {
     let task = call(
         "agent.task_create",
@@ -614,7 +603,6 @@ fn runner_completes_a_round(call: Call<'_>, ws: u64) {
 
 /// 다시 시작한 직후 또 꺼져도 처음에 맡긴 실행을 이어받는다. 그 사이 더 여유 있는 머신이 생겨도 또
 /// 맡기지 않는다.
-#[cfg(feature = "gui")]
 #[test]
 fn a_second_restart_after_the_first_poll_resumes_the_same_run() {
     let node = TastyInstance::spawn();
@@ -661,7 +649,6 @@ fn a_second_restart_after_the_first_poll_resumes_the_same_run() {
 
 /// 맡은 머신이 자리가 없다고 답한 뒤 맡긴 쪽이 다시 시작했다. 자리가 나면 다음 제출이 바로 접수된다. 앞의
 /// 키로 다시 내면 자리가 났어도 맡은 머신이 보관한 거절이 돌아온다.
-#[cfg(feature = "gui")]
 #[test]
 fn a_restart_after_a_busy_answer_submits_under_a_new_key() {
     let node = TastyInstance::spawn();
@@ -699,7 +686,6 @@ fn a_restart_after_a_busy_answer_submits_under_a_new_key() {
 /// 접수가 확인된 실행을 기다리는 동안 맡은 머신이 다시 시작해도 그 실행의 끝을 안다. 다시 시작한 머신의
 /// runner 는 저절로 켜지지 않고, 그 머신은 앞 호스트가 띄운 프로세스의 종료 코드를 받을 수 없어 결과 불명으로
 /// 끝낸다. 맡긴 쪽도 결과 불명으로 끝내고, 그 머신의 실행을 정리한 뒤 점유를 돌려준다.
-#[cfg(feature = "gui")]
 #[test]
 fn a_machine_restarted_while_it_runs_the_task_ends_it_unknown() {
     let mut node = Host::start();

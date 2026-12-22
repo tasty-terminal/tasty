@@ -56,7 +56,7 @@ impl SessionBoot<'_> {
             .expect("initial GUI engine has a slot");
         let resume = self.session.runtime.settings.general.restore_layout;
         progress.phase = BootPhase::WaitingJournal;
-        match self.journal.begin_first_gui_engine(
+        match self.journal.begin_first_engine(
             self.session,
             crate::runtime::journaling::journal_product::EngineSelection::Slot { slot, resume },
         ) {

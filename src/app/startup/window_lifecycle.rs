@@ -764,7 +764,7 @@ impl App {
             use crate::runtime::journaling::journal_product::EngineSelection;
             let selection = if let Some(request) = plugin {
                 session.first_plugin_surface = Some((request.decl.kind, request.params));
-                EngineSelection::FreshHeadless
+                EngineSelection::Slotless
             } else if let Some((id, resume, _)) = display {
                 EngineSelection::Display { id, resume }
             } else {

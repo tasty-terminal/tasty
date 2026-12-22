@@ -107,6 +107,6 @@ host event 큐도 같은 세 처리 지점에서 비운다. `HookFired`는 대�
 
 헤드리스는 mirror 구조 변경을 forward 큐에 넣지 않는다. `forwarded: false`와 기존 -32603 오류로 응답하며 attach client가 없어 전달할 수 없다는 사유를 설명한다. 같은 구조 메서드는 일반 헤드리스 workspace에서 동작하므로 메서드 미지원 -32017로 바꾸지 않는다. 아직 mirror 생성 경로가 GUI 전용이어도 core 자체에서 거절해 향후 조용한 성공과 큐 누적을 막는다. 헤드리스 attach client를 지원하게 되면 전송과 결과 반영을 구현한 뒤 이 제한을 재검토한다.
 
-헤드리스 workspace는 프로세스 수명 동안만 유지되고 레이아웃을 저장·복원하지 않는다. restore_layout이 켜진 경우 부팅에서 warn으로 알리며 system.info의 layout_slot:null이 슬롯 미점유를 나타낸다. 레거시 layout 이관·scrollback 정리 부팅 훅은 공유 홈의 GUI 데이터를 위해 계속 실행한다. 자동 복원을 도입하면 예상 밖 셸 재기동, ID 변화, 프로세스 간 슬롯 충돌, lazy plugin 복원을 함께 해결해야 한다. 같은 설정을 GUI와 공유하므로 복원 설정 때문에 헤드리스 부팅을 실패시키지 않는다.
+헤드리스도 GUI 첫 창과 같은 코드로 레이아웃 슬롯 하나를 잡고, 다시 시작하면 그 슬롯의 모든 workspace를 같은 ID로 복원한다([layout-persistence](../features/layout-persistence/index.md)). `general.restore_layout`이 꺼져 있으면 그 슬롯을 비우고 기본 workspace 하나로 시작한다. system.info의 layout_slot은 잡은 슬롯 번호다. 레거시 layout 이관·scrollback 정리 부팅 훅은 두 조합이 같이 실행한다. 다르게 두는 것은 화면에 딸린 부분이다. 헤드리스는 활성 workspace·탭 선택(View)을 저장하지 않고, 복원 뒤 첫 workspace의 선택된 탭만 바로 열며, 구조 저장소를 열지 못하거나 기록을 복원하지 못하거나 첫 workspace를 만들지 못하면 임시 저장소로 넘어가지 않고 실패 종료 코드로 끝난다.
 
 관련 문서: [IPC 지원 범위](headless-ipc-surface.md) · [MainViewState 소유권](app-state-ownership.md) · [빌드](build.md)

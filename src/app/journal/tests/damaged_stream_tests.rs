@@ -250,13 +250,70 @@ fn the_worker_refuses_to_open_a_damaged_slot() {
     drop(home);
 }
 
+/// Opens the process's first engine the way the first GUI window and the headless engine do.
+fn boot_first(slot: u32) -> (JournalApplication, EngineSession) {
+    let mut journal = JournalApplication::new(Arc::new(|| {})).unwrap();
+    let mut session = session(Some(slot));
+    journal
+        .begin_first_engine(&session, EngineSelection::Slot { slot, resume: true })
+        .unwrap();
+    let mut stall = StallBudget::new(&journal);
+    loop {
+        journal.poll_bootstrap(&mut [&mut session], None).unwrap();
+        journal.poll_restore_bootstrap(&session).unwrap();
+        if journal.is_ready(session.id) {
+            return (journal, session);
+        }
+        stall.nap("first engine bootstrap with a damaged slot");
+    }
+}
+
 #[test]
-fn headless_starts_a_fresh_stream_despite_a_damaged_slot() {
-    let home = damaged_home();
-    let (journal, engine) = boot(EngineSelection::FreshHeadless, None);
+fn the_first_engine_restores_the_lowest_readable_slot_past_a_damaged_one() {
+    let home = damaged_home_with(&[1]);
+    let (journal, engine) = boot_first(1);
     assert!(!journal.is_halted());
-    assert!(engine.journal_binding.is_some());
+    assert_eq!(engine.persistence.slot, Some(2));
+    assert_eq!(workspace_names(&engine), vec!["slot-2".to_owned()]);
     drop(journal);
+    drop(home);
+}
+
+#[test]
+fn the_first_engine_starts_a_fresh_slot_when_every_saved_slot_is_damaged() {
+    let home = damaged_home_with(&[1, 2, 3]);
+    let connection = rusqlite::Connection::open(home.database()).unwrap();
+    let count = |connection: &rusqlite::Connection| -> i64 {
+        connection
+            .query_row(
+                "SELECT COUNT(*) FROM events WHERE stream_id IN
+                 ('structure:slot-1', 'structure:slot-2', 'structure:slot-3')",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap()
+    };
+    let before = count(&connection);
+    let (mut journal, engine) = boot_first(1);
+    assert!(!journal.is_halted());
+    assert_eq!(engine.persistence.slot, Some(4));
+    assert_eq!(engine.core_state.local_workspaces().len(), 1);
+    assert!(
+        !workspace_names(&engine)
+            .iter()
+            .any(|name| name.starts_with("slot-"))
+    );
+    assert_eq!(
+        journal.take_notices().len(),
+        3,
+        "one warning for each damaged slot"
+    );
+    drop(journal);
+    assert_eq!(
+        count(&connection),
+        before,
+        "the damaged slots get no new records"
+    );
     drop(home);
 }
 

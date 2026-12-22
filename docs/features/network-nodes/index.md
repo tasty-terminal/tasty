@@ -609,7 +609,6 @@ workflow와 task는 `local`로 따로 선언할 수 있다(2026-12-22 결정). `
 - 한 번도 접속한 적 없는 꺼진 머신은 기기 ID를 몰라, 다른 길로 닿는 같은 머신과 합쳐지지 않는다.
 - workflow를 workspace와 따로 갖는 것은 지금 코드에 없다. task 저장과 runner가 workspace 단위라, 그 변경이 들어오기 전에는 넘겨받은 workflow가 "workflow와 workspace"의 원칙대로 남지 않는다.
 - 라벨을 머신 자신이 갖는 것, `local` 선언, 명시적 같은 머신 연결, 마스터가 요소가 있는 머신을 기준으로 머신을 고르는 것, 새로 시작할 때 이어받은 요소를 다루는 규칙, 배정마다의 번호도 지금 코드에 없다. 지금은 라벨이 머신 목록에 있고 `placement`를 적지 않은 task가 그 머신에서 돈다. `same_machine` 요소를 입력으로 받은 task의 후보를 맡기는 머신 하나로 좁히는 것은 지금 코드에 있다. 자원 풀과 이름 붙인 한도는 지금 코드에 있고 머신마다 따로 판정한다([자원 풀](../agent-collaboration/index.md#자원-풀)).
-- headless는 다시 시작할 때 workspace를 복원하지 않는다. 넘겨받은 workflow는 지정한 workspace를 되살려 이어 가지만, 모든 workspace를 복원하는 것은 이 기능과 별개의 일이다.
 - 구성 요청은 구성 시점의 모양만 본다. 그 뒤에 허브의 머신 목록이 바뀌어도 다시 구성하기 전에는 그래프에 반영되지 않는다.
 
 ## Acceptance Criteria

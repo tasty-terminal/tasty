@@ -36,7 +36,7 @@ surface ID는 `[1, PTY_ID_BASE)`, PTY ID는 `0x8000_0000` 이상이다.
 큰 정수를 u32로 바꿀 때는 검사된 변환을 사용한다. headless PTY의 OSC 133은 surface 명령 인덱스에 넣지 않는다.
 
 레이아웃 복원 부팅에서는 surface 카운터의 시작값을 정할 때 PTY 범위의 오래된 scope를 제외하고
-오류 로그를 남긴 뒤 삭제한다. 복원을 하지 않는 headless나 restore_layout 비활성 실행에는 이 정리가 없다.
+오류 로그를 남긴 뒤 삭제한다. restore_layout 비활성 실행에는 이 정리가 없다.
 그 경우 카운터가 1부터 시작하므로 잘못된 scope에서 시작값을 물려받지는 않는다.
 
 ### 자원 회수

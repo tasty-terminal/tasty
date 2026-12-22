@@ -158,6 +158,14 @@ pub(crate) fn apply_terminal_cwd_changed(engine: &mut EngineMut<'_>, surface_id:
     engine.mark_layout_dirty();
 }
 
+/// 셸이 명령 완료를 알리면 그 명령의 출력이 든 스크롤백이 저장되도록 레이아웃을 dirty로 둔다.
+/// GUI의 명령 완료 처리와 같은 저장 규칙이다. 구조와 cwd가 그대로여도 저장이 예약된다.
+pub(crate) fn apply_terminal_command_completed(engine: &mut EngineMut<'_>, surface_id: u32) {
+    if engine.has_surface(surface_id) {
+        engine.mark_layout_dirty();
+    }
+}
+
 /// 시험이 intent 하나를 headless 적용 경로로 실행한다.
 #[cfg(test)]
 pub(crate) fn apply_one_for_test(
@@ -1028,6 +1036,30 @@ mod tests {
         assert!(
             engine.persistence.dirty.is_dirty(),
             "attach 스냅샷 갱신에 필요한 layout dirty를 설정해야 한다"
+        );
+    }
+
+    #[test]
+    fn a_completed_command_marks_the_layout_dirty_so_its_output_is_saved() {
+        let (_core, _state, mut engine_session, sid) = fixture();
+        let mut engine = engine_session.borrow_mut();
+        engine.persistence.dirty.clear();
+
+        apply_terminal_command_completed(&mut engine, sid + 1000);
+        assert!(
+            !engine.persistence.dirty.is_dirty(),
+            "없는 surface의 완료는 저장을 예약하지 않는다"
+        );
+
+        apply_terminal_command_completed(&mut engine, sid);
+        assert!(engine.persistence.dirty.is_dirty());
+    }
+
+    #[test]
+    fn the_headless_pty_drain_applies_the_command_completion() {
+        assert!(
+            include_str!("../boot.rs").contains("headless::apply_terminal_command_completed"),
+            "src/boot.rs 의 PTY drain 이 명령 완료를 저장 예약에 반영하지 않는다"
         );
     }
 

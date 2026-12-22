@@ -92,7 +92,7 @@ fn open_main(
     };
     let mut journal = JournalApplication::new(Arc::new(|| {})).unwrap();
     if first_gui_engine {
-        journal.begin_first_gui_engine(session, selection).unwrap();
+        journal.begin_first_engine(session, selection).unwrap();
     } else {
         journal.begin_engine(session, selection).unwrap();
     }

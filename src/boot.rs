@@ -17,6 +17,8 @@ mod file_drain;
 #[cfg(not(feature = "gui"))]
 pub(crate) mod headless_dispatch;
 #[cfg(not(feature = "gui"))]
+mod headless_layout;
+#[cfg(not(feature = "gui"))]
 mod headless_memory;
 #[cfg(not(feature = "gui"))]
 pub(crate) mod headless_plugins;
@@ -293,13 +295,16 @@ pub(crate) fn app_error_info(error: &anyhow::Error) -> crate::gpu::BootErrorInfo
     crate::gpu::BootErrorInfo { title, body, hint }
 }
 
+/// 레이아웃 저장 기한이 지났는지 돌려준다. 저장 요청은 engine을 빌리지 않은 호출자가 한다.
 #[cfg(not(feature = "gui"))]
 fn run_due_timers(
     app: &mut crate::app::App,
     state: &mut crate::state::RequestContext,
     engine: &mut EngineMut<'_>,
-) {
+) -> bool {
     use std::time::Instant;
+
+    let mut layout_flush = false;
 
     for key in app.timers.drain_due(Instant::now()) {
         match key {
@@ -339,10 +344,12 @@ fn run_due_timers(
                 let now_ms = u64::try_from(app.services.now_unix_millis()).unwrap_or(0);
                 app.services.submit_periodic_prune(now_ms);
             }
+            crate::app::ticks::timers::Tick::LayoutFlush => layout_flush = true,
         }
     }
     // 두 허브의 최솟값으로 기다렸으므로 플러그인 기한도 함께 처리한다.
     headless_plugins::pump_plugins_if_due(app, state, engine, Instant::now());
+    layout_flush
 }
 
 #[cfg(not(feature = "gui"))]
@@ -389,6 +396,9 @@ fn handle_terminal_output(
             }
             crate::app::command::CoreEvent::TerminalCwdChanged { surface_id, .. } => {
                 crate::intent::headless::apply_terminal_cwd_changed(engine, surface_id);
+            }
+            crate::app::command::CoreEvent::TerminalCommandCompleted { surface_id, .. } => {
+                crate::intent::headless::apply_terminal_command_completed(engine, surface_id);
             }
             event => fire_terminal_hooks(app, engine, vec![event]),
         }
@@ -478,17 +488,14 @@ fn bootstrap_engine(
     let base_waker = factory.make_default_waker();
     // 부팅 때 한 번 전체 슬롯을 기준으로 마이그레이션·scrollback GC를 수행한다.
     crate::core::layout_persistence::migrate_and_gc_on_boot(boot_settings.general.restore_layout);
-    if let Some(notice) = layout_persistence_notice(boot_settings.general.restore_layout) {
-        tracing::warn!("{notice}");
-    }
-    // 헤드리스는 슬롯을 점유하지 않으며 레이아웃을 저장·복원하지 않는다.
+    // GUI의 첫 창과 같은 규칙으로 슬롯 하나를 쥐고 그 레이아웃을 복원·저장한다.
     let mut engine = crate::runtime::engine::engine_session::EngineSession::for_journal(
         crate::runtime::engine::engine_session::EngineSessionSpec {
             cols: 80,
             rows: 24,
             waker: base_waker,
             shared_ids: None,
-            layout_slot: None,
+            layout_slot: Some(headless_layout::initial_slot()),
             memory: app.services.memory_access().clone(),
             runner_registry: std::sync::Arc::clone(app.services.tasks.runner_registry()),
         },
@@ -496,23 +503,7 @@ fn bootstrap_engine(
         app.services.registries.clone(),
     )?;
     engine.runtime.waker_factory = Some(factory);
-    app.journal
-        .begin_engine(
-            &engine,
-            crate::runtime::journaling::journal_product::EngineSelection::FreshHeadless,
-        )
-        .map_err(anyhow::Error::msg)?;
-    while engine.journal_binding.is_none() || !app.journal.is_ready(engine.id) {
-        app.journal
-            .poll_bootstrap(&mut [&mut engine], app.plugin_manager.as_mut())
-            .map_err(anyhow::Error::msg)?;
-        app.journal
-            .poll_restore_bootstrap(&engine)
-            .map_err(anyhow::Error::msg)?;
-        if !app.journal.is_ready(engine.id) {
-            tasty_utils::time::sleep(std::time::Duration::from_millis(1));
-        }
-    }
+    headless_layout::open(app, &mut engine)?;
     crate::app::settings::task_report::apply(&app.services, boot_settings);
     crate::app::settings::budget_settings::apply_at_boot(
         &app.services,
@@ -538,15 +529,6 @@ fn bootstrap_engine(
         app.services.memory_init_fallback(),
     );
     Ok(engine)
-}
-
-/// 기본으로 켜진 레이아웃 복원 설정이 헤드리스에서는 적용되지 않음을 알린다.
-#[cfg(not(feature = "gui"))]
-fn layout_persistence_notice(restore_layout: bool) -> Option<&'static str> {
-    restore_layout.then_some(
-        "general.restore_layout is on, but a headless build does not save or restore layouts: \
-         workspaces last for this process only (system.info reports layout_slot: null)",
-    )
 }
 
 #[cfg(not(feature = "gui"))]
@@ -934,6 +916,11 @@ fn run_headless(
             );
         }
         app.dispatch_pending_memory_changes();
+        headless_layout::sync_flush_timer(
+            &mut app.timers,
+            engine.runtime.settings.general.restore_layout,
+            engine.persistence,
+        );
         let deadline = if app.journal.is_halted() {
             app.plugin_manager
                 .as_ref()
@@ -987,8 +974,12 @@ fn run_headless(
             Wait::Disconnected => break,
         };
 
-        if !app.journal.is_halted() && !app.journal.pauses_observation() {
-            run_due_timers(&mut app, &mut state, &mut engine);
+        if !app.journal.is_halted()
+            && !app.journal.pauses_observation()
+            && run_due_timers(&mut app, &mut state, &mut engine)
+        {
+            headless_layout::flush(&mut app, &session, false);
+            engine = session.borrow_mut();
         }
 
         let Some(event) = pending else {
@@ -1046,6 +1037,7 @@ fn finish_headless_shutdown(
     // 게이트 결과를 기다리던 요청은 실행하지 않고 종료 오류로 답한다.
     app.gate_queue.reject_all(app.plugin_manager.as_mut());
     drain_headless_publication(app, session);
+    headless_layout::save_at_shutdown(app, session);
     app.journal.begin_process_shutdown();
     // Begin stop now; the loop below observes this same retained receipt until its deadline.
     let _ = session.poll_runner_stop(&app.services.tasks);
@@ -1091,19 +1083,8 @@ use memory_shutdown::drain_headless_memory_writer;
 
 #[cfg(all(test, not(feature = "gui")))]
 mod tests {
-    use super::{layout_persistence_notice, rewake_if_left};
+    use super::rewake_if_left;
     use std::ops::ControlFlow;
-
-    #[test]
-    fn a_restore_layout_setting_is_announced_as_ignored() {
-        let notice = layout_persistence_notice(true).expect("켜진 설정은 알려야 한다");
-        assert!(notice.contains("restore_layout") && notice.contains("headless"));
-        assert!(
-            notice.contains("layout_slot: null"),
-            "system.info에서 확인할 필드도 안내해야 한다"
-        );
-        assert_eq!(layout_persistence_notice(false), None);
-    }
 
     #[test]
     fn a_round_that_left_commands_wakes_the_loop_again() {
@@ -1146,7 +1127,7 @@ mod journal_event_tests {
                 rows: 24,
                 waker: waker.waker_factory().make_default_waker(),
                 shared_ids: None,
-                layout_slot: None,
+                layout_slot: Some(1),
                 memory: app.services.memory_access().clone(),
                 runner_registry: Arc::clone(app.services.tasks.runner_registry()),
             },
@@ -1157,7 +1138,10 @@ mod journal_event_tests {
         app.journal
             .begin_engine(
                 &session,
-                crate::runtime::journaling::journal_product::EngineSelection::FreshHeadless,
+                crate::runtime::journaling::journal_product::EngineSelection::Slot {
+                    slot: 1,
+                    resume: true,
+                },
             )
             .unwrap();
         let mut state = crate::state::CommandContext::new(

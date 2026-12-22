@@ -24,19 +24,6 @@ pub(super) struct Retirements {
 }
 
 impl JournalApplication {
-    pub(crate) fn begin_first_gui_engine(
-        &mut self,
-        session: &EngineSession,
-        selection: EngineSelection,
-    ) -> Result<(), String> {
-        self.begin_engine(session, selection)?;
-        self.opening
-            .get_mut(&session.id)
-            .expect("opening first engine")
-            .select_available_slot = true;
-        Ok(())
-    }
-
     pub(crate) fn known_layout_slots(&self) -> impl Iterator<Item = u32> + '_ {
         self.known_slots
             .iter()
@@ -387,7 +374,7 @@ mod tests {
         session.persistence.slot = Some(1); // Early legacy-file selection has no journal data yet.
         let mut journal = JournalApplication::new(Arc::new(|| {})).unwrap();
         journal
-            .begin_first_gui_engine(
+            .begin_first_engine(
                 &session,
                 EngineSelection::Slot {
                     slot: 1,
