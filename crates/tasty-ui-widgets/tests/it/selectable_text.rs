@@ -199,7 +199,7 @@ fn drag_selects_and_copies(kind: Kind) {
     let mut h = Harness::new(kind);
     let rect = h.settled_rect();
     let start = pos2(rect.left() + 1.0, rect.center().y);
-    // 포인터가 위젯 밖 오른쪽으로 크게 나가도 선택은 줄 끝까지 이어진다(egui #3816).
+    // 포인터가 위젯 밖 오른쪽으로 크게 나가도 선택은 줄 끝까지 이어진다(egui #3816, 0.37에도 남아 있다).
     let outside = pos2(rect.right() + 200.0, rect.center().y);
     h.frame(vec![Event::PointerMoved(start)]);
     h.frame(vec![press(start, true)]);

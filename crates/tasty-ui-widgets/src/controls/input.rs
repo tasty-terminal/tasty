@@ -335,7 +335,11 @@ impl<'a> Input<'a> {
                 let ink = theme.state_disabled_fg().to_egui();
                 (egui::RichText::new(self.placeholder).color(ink), ink)
             };
-            // egui의 비활성 Ui는 색을 배경 쪽으로 흐리므로 대신 비대화형 TextEdit로 입력을 막는다.
+            // 꺼진 칸은 비대화형 TextEdit로 입력을 막고 egui의 비활성 Ui(`ui.disable()`)는 쓰지 않는다.
+            // 비활성 Ui는 이 테마에서 색을 배경 쪽으로 흐린다(`fade_towards_background`). 그 Ui만 흐림을
+            // 꺼도(`fade_towards_background = false`, `disabled_alpha = 1.0`) 그린 도형은 같지만 응답이
+            // hover를 내지 않아 꺼진 칸의 전체 값 Tooltip이 없어진다(egui 0.37, 2026-12-22 확인).
+            // 회귀 시험: `crates/tasty-ui-widgets/tests/it/input_disabled.rs`.
             // 읽기 전용은 변경할 수 없는 &str 버퍼를 넘겨 편집만 막고 포커스·선택·복사는 둔다.
             let mut view: &str = buf.as_str();
             let text: &mut dyn egui::TextBuffer = if read_only { &mut view } else { buf };
