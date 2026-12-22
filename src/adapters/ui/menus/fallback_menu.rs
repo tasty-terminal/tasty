@@ -89,8 +89,8 @@ impl Menu {
         )
     }
 
-    /// 열린 채로 항목을 바꾼다.
-    #[cfg(test)]
+    /// 열린 채로 항목을 바꾼다. 쓰는 시험이 debug 빌드에만 있다.
+    #[cfg(all(test, debug_assertions))]
     pub(in super::super) fn set_items(&mut self, items: &[MenuItem]) {
         self.items = items.to_vec();
     }

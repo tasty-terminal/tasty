@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # 통합 검사 파일의 read_dir( 출현 횟수를 마스킹 사본에서 세어 고정 상한과 비교한다.
 # 함수 별칭이나 다른 표기는 찾지 못하며, 같은 개수의 추가·삭제는 상쇄된다.
-# src 내부 단위 검사와 하위 모듈 파일은 집계하지 않는다. 정책은 docs/dev-guide/guard-population.md.
+# 세는 파일은 tests 바로 아래의 Cargo 통합 시험 타깃 파일과, tests/it 바로 아래의 파일이다. tests/it 아래에서는
+# 크레이트의 통합 시험을 바이너리 하나로 묶는 타깃의 진입 파일 tests/it/main.rs 와, 그 파일이 선언하는 모듈 파일을
+# 센다. src 내부 단위 검사와 그 밖의 하위 모듈 파일은 집계하지 않는다. 정책은 docs/dev-guide/guard-population.md.
 
 set -euo pipefail
 
@@ -11,9 +13,9 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 judge_pin_target_dir
 cd "$ROOT"
 
-SCAN_SPECS=('tests/*.rs' 'crates/*/tests/*.rs')
+SCAN_SPECS=('tests/*.rs' 'tests/it/*.rs' 'crates/*/tests/*.rs' 'crates/*/tests/it/*.rs')
 
-# tests 바로 아래의 추적 파일만 센다. git pathspec은 하위 경로도 고를 수 있어 깊이를 별도로 제한한다.
+# 각 자리 바로 아래의 추적 파일만 센다. git pathspec은 하위 경로도 고를 수 있어 깊이를 별도로 제한한다.
 SCAN_ONE_LAYER=""
 SCAN_DIRS=()
 for _spec in "${SCAN_SPECS[@]}"; do
@@ -28,7 +30,7 @@ SCAN_ONE_LAYER="^(${SCAN_ONE_LAYER#|})\$"
 FILES=$(git ls-files -- "${SCAN_SPECS[@]}" | grep -E "$SCAN_ONE_LAYER" || true)
 
 if [ -z "$FILES" ]; then
-    echo "통합 테스트 타깃을 찾지 못해 아무것도 안 봤다. 이 결과를 직접"
+    echo "통합 시험 파일을 찾지 못해 아무것도 안 봤다. 이 결과를 직접"
     echo "순회가 0건이라는 뜻으로 해석하지 마라."
     exit 2
 fi
@@ -38,8 +40,8 @@ UNTRACKED=$(git ls-files --others --exclude-standard -- "${SCAN_SPECS[@]}" \
     | grep -E "$SCAN_ONE_LAYER" || true)
 
 if [ -n "$UNTRACKED" ]; then
-    echo "인덱스에 없는 통합 테스트 타깃이 있다 — 이 상태에서는 판정하지 않는다."
-    echo "아래 미추적 파일이 Cargo 타깃일 수 있지만 현재 Git 파일 목록에는 없다."
+    echo "인덱스에 없는 통합 시험 파일이 있다 — 이 상태에서는 판정하지 않는다."
+    echo "아래 미추적 파일이 Cargo 타깃이거나 tests/it/main.rs 가 선언한 모듈일 수 있지만 현재 Git 파일 목록에는 없다."
     echo "누락된 집계로 상한을 판단하지 않도록 검사를 중단한다."
     printf '%s\n' "$UNTRACKED" | sed 's/^/  /'
     echo "git add 한 뒤 다시 돌려라."
@@ -47,7 +49,7 @@ if [ -n "$UNTRACKED" ]; then
 fi
 
 # 원문에 든 합성 입력과 주석을 실제 호출로 세지 않도록 마스킹한다.
-target_count=$(printf '%s\n' "$FILES" | wc -l)
+file_count=$(printf '%s\n' "$FILES" | wc -l)
 
 resolve_judge mask-source TASTY_MASK_SOURCE_BIN "$ROOT"
 MASK_BIN="$JUDGE_BIN"
@@ -68,18 +70,21 @@ fi
 # 직접 순회 수의 상한. 넘으면 실패하고 줄어든 것은 실패가 아니다.
 CAP=54
 
-# 통합 테스트 타깃 수의 하한. 줄어든 순회 수가 수집 일부 누락 때문이 아닌지 가른다. 늘어나는 것은 실패가 아니다.
+# 통합 시험 파일 수의 하한. 줄어든 순회 수가 수집 일부 누락 때문이 아닌지 가른다. 늘어나는 것은 실패가 아니다.
 # 2026-10-10 3cba284fd 에서 195개였다. 두세 크레이트의 시험을 옮기거나 합쳐도 남는 여유를 뒀다.
-MIN_TARGETS=140
+# 2026-12-21 에 타깃 파일 대부분이 tests/it 아래의 모듈로 옮겨 가서 그 자리도 함께 센다(2026-12-22 e502ccb662 에서
+# tests 바로 아래 35개와 tests/it 아래 201개, 합 236개).
+MIN_FILES=140
 
-if [ "$target_count" -lt "$MIN_TARGETS" ]; then
-    echo "통합 테스트 타깃이 ${target_count}개로 하한 ${MIN_TARGETS} 보다 적다 — 수집이 일부 빠졌다."
-    echo "이 상태의 순회 수로는 판정하지 않는다. 수집 범위와 명령을 확인해라. 하한을 내려서 통과시키지 마라."
+if [ "$file_count" -lt "$MIN_FILES" ]; then
+    echo "통합 시험 파일이 ${file_count}개로 하한 ${MIN_FILES} 보다 적다 — 수집이 일부 빠졌다."
+    echo "이 상태의 순회 수로는 판정하지 않는다. 시험 파일이 SCAN_SPECS(${SCAN_SPECS[*]}) 밖으로"
+    echo "옮겨 갔는지와 명령을 확인해라. 하한을 내려서 통과시키지 마라."
     exit 2
 fi
 
 if [ "$SCAN_ROOT" = "$ROOT" ]; then
-    echo "훑을 통합 테스트 타깃 ${target_count}개 — 세지 않았다."
+    echo "훑을 통합 시험 파일 ${file_count}개 — 세지 않았다."
     echo
     echo "[shared-walk] 판정 불가 — 판정기가 없다(또는 낡았다)."
     echo "  원문에는 주석·문자열도 포함되므로 상한(${CAP})과"
@@ -108,8 +113,8 @@ while IFS= read -r file; do
     count=$((count + hits))
 done <<<"$FILES"
 
-echo "통합 테스트 타깃 ${target_count}개를 훑었다."
-echo "통합 테스트 타깃의 직접 read_dir( : ${count}건 (상한 ${CAP})"
+echo "통합 시험 파일 ${file_count}개를 훑었다."
+echo "통합 시험 파일의 직접 read_dir( : ${count}건 (상한 ${CAP})"
 echo
 
 if [ "$count" -gt "$CAP" ]; then

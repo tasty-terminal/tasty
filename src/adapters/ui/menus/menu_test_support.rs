@@ -887,7 +887,8 @@ impl Window {
             .is_instance_focused(self.popup(kind).instance)
     }
 
-    /// 디버그 IPC가 답하는 하위 메뉴의 열림.
+    /// 디버그 IPC가 답하는 하위 메뉴의 열림. 그 답은 debug 빌드에만 있다.
+    #[cfg(debug_assertions)]
     pub(in super::super) fn child_open(&self, kind: Kind) -> bool {
         let instances = self.state.popups.debug_instances(kind.popup());
         instances[0]["child_open"] == true

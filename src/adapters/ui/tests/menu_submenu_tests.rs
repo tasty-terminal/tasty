@@ -225,6 +225,8 @@ fn only_a_press_outside_both_boxes_closes_the_menu() {
 }
 
 /// 하위 메뉴가 열리기를 기다리는 동안 부모가 실행 행이 되면, 기한 앞뒤 어느 때 온 새 Esc든 하나로 메뉴를 닫는다.
+// 하위 메뉴의 열림을 debug 빌드에만 있는 debug IPC 답으로 읽는다.
+#[cfg(debug_assertions)]
 #[test]
 fn an_escape_closes_the_menu_when_the_parent_lost_its_submenu_while_waiting() {
     for drawn in 0..=REST + 2 {
@@ -649,6 +651,8 @@ fn escapes_that_arrive_before_a_draw_act_one_by_one() {
 }
 
 /// 메뉴가 무시할 반복 Esc가 도착해도, 그리기 전에 관찰한 하위 메뉴의 열림은 그대로다.
+// 하위 메뉴의 열림을 debug 빌드에만 있는 debug IPC 답으로 읽는다.
+#[cfg(debug_assertions)]
 #[test]
 fn a_repeated_escape_does_not_report_the_open_submenu_as_closed() {
     for kind in KINDS {

@@ -9,6 +9,8 @@ pub(crate) mod debug_boot_fault;
 #[cfg(feature = "gui")]
 pub(crate) mod display_backend;
 #[cfg(feature = "gui")]
+mod drop_trace;
+#[cfg(feature = "gui")]
 pub(crate) mod event_loop;
 #[cfg(not(feature = "gui"))]
 mod file_drain;
@@ -274,7 +276,7 @@ fn run_gui(
     app.run_window_loop(event_loop)?;
     // 저널 잠금은 App과 함께 놓이므로, 다음 소유자가 낡은 기록을 보지 않게 그 전에 지운다.
     single_instance::instance_file::remove_owned();
-    drop_app_with_trace(app);
+    drop_trace::drop_app_with_trace(app);
     #[cfg(target_os = "linux")]
     drop(display_owner);
 
@@ -289,71 +291,6 @@ pub(crate) fn app_error_info(error: &anyhow::Error) -> crate::gpu::BootErrorInfo
     let hint = crate::i18n::t("boot.app_error.hint").to_string();
     tracing::error!("boot failed before the first window: {error:#}\n{title}\n{body}\n{hint}");
     crate::gpu::BootErrorInfo { title, body, hint }
-}
-
-/// event_loop 종료 이후 App Drop도 기다릴 수 있어 별도 시간으로 측정한다.
-#[cfg(feature = "gui")]
-fn drop_app_with_trace(app: App) {
-    use std::time::Instant;
-
-    use crate::app::shutdown::shutdown_trace;
-
-    // 여러 destructor 호출의 시간을 전역 누적기 전후 차이로 합산한다.
-    let before = DropTailCounters::snapshot();
-
-    let t_drop = Instant::now();
-    drop(app);
-    let drop_ms = shutdown_trace::elapsed_ms(t_drop);
-
-    DropTailCounters::snapshot().log_delta(&before);
-    tracing::info!(
-        target: "tasty::shutdown",
-        ms = drop_ms,
-        "S5 drop_tail (run_app return -> App drop 완료)"
-    );
-    if let Some(t0) = shutdown_trace::started_at() {
-        tracing::info!(
-            target: "tasty::shutdown",
-            ms = shutdown_trace::elapsed_ms(t0),
-            "shutdown_total_with_drop (사용자 체감 종료 시간)"
-        );
-    }
-    #[cfg(debug_assertions)]
-    crate::app::loop_measurement::finish();
-}
-
-#[cfg(feature = "gui")]
-struct DropTailCounters {
-    pty: (std::time::Duration, u64),
-    ssh: (std::time::Duration, u64),
-}
-
-#[cfg(feature = "gui")]
-impl DropTailCounters {
-    fn snapshot() -> Self {
-        Self {
-            pty: tasty_terminal::pty_drop_totals(),
-            ssh: tasty_remote::ssh::tunnel_drop_totals(),
-        }
-    }
-
-    fn log_delta(&self, before: &Self) {
-        use crate::app::shutdown::shutdown_trace::duration_ms;
-
-        tracing::info!(
-            target: "tasty::shutdown",
-            ms = duration_ms(self.pty.0.saturating_sub(before.pty.0)),
-            // layout surface 수가 아니라 실제 PTY를 가진 backend 수다.
-            ptys = self.pty.1 - before.pty.1,
-            "S5b pty_drop (Pty::drop 합계)"
-        );
-        tracing::info!(
-            target: "tasty::shutdown",
-            ms = duration_ms(self.ssh.0.saturating_sub(before.ssh.0)),
-            tunnels = self.ssh.1 - before.ssh.1,
-            "S5c ssh_tunnel_drop (터널 해제 합계)"
-        );
-    }
 }
 
 #[cfg(not(feature = "gui"))]

@@ -64,6 +64,7 @@
 | `src/adapters/ui/popup/kinds/file_picker.rs` | `file_picker/paths.rs` | 필터·로컬 및 원격 경로·breadcrumb 계산 |
 | `src/app/dispatch_domain.rs` | `dispatch_domain/terminal.rs` | 터미널 이벤트의 상태·알림 반영 |
 | `src/app/journal/commands.rs` | `commands/headless.rs` | 헤드리스 요청 소유권 확인·응답 완료 |
+| `src/boot.rs` | `boot/drop_trace.rs` | GUI 종료 끝의 App Drop 시간 기록 |
 
 ## 로컬 재현
 
