@@ -929,6 +929,9 @@ mod placement;
 #[path = "sim_handover_tests.rs"]
 mod handover;
 
+#[path = "sim_results_tests.rs"]
+mod results;
+
 #[test]
 fn a_connection_that_opens_after_the_timeout_gets_no_configure_request() {
     let net = Net::new();

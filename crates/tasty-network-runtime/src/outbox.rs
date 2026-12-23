@@ -139,6 +139,7 @@ impl NetworkNodes {
                         "seq": item.carried.seq,
                         "slot": item.carried.slot,
                         "kind": item.carried.kind,
+                        "master": item.carried.master,
                         "body": item.carried.body,
                         "state": if item.sent.is_some() { "not_taken" } else { "not_asked" },
                         "sent": item.sent,

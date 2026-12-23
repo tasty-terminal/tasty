@@ -6,7 +6,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Condvar, Mutex, Weak};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
@@ -72,6 +72,10 @@ struct Polled {
 pub(crate) struct Upward {
     pub(crate) outbox: Mutex<Option<Arc<Outbox>>>,
     pub(crate) inbox: Mutex<Option<Arc<Inbox>>>,
+    /// 받은 항목 목록이 바뀌었음을 결과를 기다리는 스레드에 알린다. 이 잠금을 쥔 채 사본의 잠금만 잡는다.
+    pub(crate) arrived: (Mutex<()>, Condvar),
+    /// 지금 이 프로그램이 처리하는, 네트워크로 온 제출의 요청 키와 그 수.
+    pub(crate) submitting: Mutex<BTreeMap<String, u32>>,
     /// 소속 정보의 상위가 마지막으로 당겨 간 시각.
     pub(crate) pulled_at: Mutex<Option<u64>>,
     /// 이 프로그램이 주기 통신을 쓰기로 했다.

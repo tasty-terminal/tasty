@@ -13,6 +13,7 @@ use tasty_network_nodes::{
 };
 
 use crate::channels::{CallError, WhenBusy, millis};
+use crate::results::SUBMIT_METHOD;
 use crate::{ERR_NETWORK_REFUSED, NetworkNodes, Refusal, TIMEOUT_MS_RANGE};
 
 /// 마지막 노드가 이 crate 밖에서 처리하는 메서드. 이 프로그램의 일반 요청으로 넘긴다.
@@ -21,7 +22,7 @@ pub const HOST_METHODS: &[&str] = &[
     "system.info",
     "agent.budget_list",
     "agent.pool_list",
-    "agent.workflow_submit",
+    SUBMIT_METHOD,
     "agent.workflow_list",
     "agent.workflow_get",
     "agent.workflow_delete",
@@ -165,6 +166,17 @@ impl NetworkNodes {
                 }
                 if method == OFFER_METHOD {
                     return self.answer_offer(&relay.params, host);
+                }
+                if method == SUBMIT_METHOD
+                    && let Some(key) = relay.key.clone()
+                {
+                    // 접수되기 전에 적어야 바로 끝난 workflow의 결과도 담긴다.
+                    let taking = self
+                        .take_on(&key, &relay.master)
+                        .map_err(|refusal| refusal.error())?;
+                    let answer = host(method, relay.params, relay.key);
+                    taking.answered(answer.as_ref().ok());
+                    return answer;
                 }
                 host(method, relay.params, relay.key)
             }

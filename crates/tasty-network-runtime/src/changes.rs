@@ -506,6 +506,7 @@ mod tests {
             seq: 1,
             slot: 1,
             kind: kind.into(),
+            master: None,
             body,
         }
     }

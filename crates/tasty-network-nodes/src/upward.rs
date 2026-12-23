@@ -9,9 +9,10 @@
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::membership::Membership;
+use crate::results::{Expected, Progress, Report, WORKFLOW_KIND};
 
 /// 주기 통신의 메서드 이름.
 pub const PULL_METHOD: &str = "network.pull";
@@ -22,6 +23,8 @@ pub const PAGE_BYTES: u64 = FRAME_BYTES - 8 * 1024;
 /// 항목 하나의 크기 상한. 어느 노드의 목록에서도 응답 하나에 혼자 실린다(자리 번호는 노드마다 달라
 /// 자릿수가 늘 수 있어 그만큼을 남긴다).
 pub const ITEM_BYTES: u64 = PAGE_BYTES - 64;
+/// workflow 상태 하나의 크기 상한. 항목에서 기기 ID 둘, 번호와 종류의 자리를 뺀 값이다.
+pub const REPORT_BYTES: u64 = ITEM_BYTES - 1024;
 
 /// 주기 통신의 요청. 상위가 내려보내는 답(`replies`)은 아직 없다.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -119,11 +122,20 @@ pub struct Carried {
     /// 싣는 노드의 목록에서의 자리 번호.
     pub slot: u64,
     pub kind: String,
+    /// 이 항목을 받을 마스터의 기기 ID. 그 마스터의 네트워크에 속해 있을 때만 싣는다. 없으면 어느 마스터에나
+    /// 싣는다.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub master: Option<String>,
     #[serde(default)]
     pub body: Value,
 }
 
 impl Carried {
+    /// 마스터가 `master`인 네트워크에서 실을 항목인가.
+    fn goes_to(&self, master: &str) -> bool {
+        self.master.as_deref().is_none_or(|own| own == master)
+    }
+
     fn bytes(&self) -> u64 {
         serde_json::to_vec(self).map_or(u64::MAX, |bytes| bytes.len() as u64)
     }
@@ -169,18 +181,17 @@ pub struct Outbox {
     /// 하위의 기기 ID → 그 하위에서 받아 저장을 마친 `next`.
     #[serde(default)]
     pub cursors: BTreeMap<String, u64>,
+    /// 네트워크로 맡았고 아직 끝났다고 알리지 않은 workflow: 요청 키 → 맡긴 마스터의 기기 ID. 끝났다는
+    /// 항목을 담는 것과 여기서 빼는 것이 함께 저장되게 같은 파일에 둔다.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub entrusted: BTreeMap<String, String>,
 }
 
 impl Outbox {
-    fn add(&mut self, origin: String, seq: u64, kind: String, body: Value) -> Carried {
+    /// 항목에 이 목록의 새 자리 번호를 매겨 끝에 둔다.
+    fn add(&mut self, mut carried: Carried) -> Carried {
         self.last_slot += 1;
-        let carried = Carried {
-            origin,
-            seq,
-            slot: self.last_slot,
-            kind,
-            body,
-        };
+        carried.slot = self.last_slot;
         self.items.push(Item {
             carried: carried.clone(),
             sent: None,
@@ -190,11 +201,22 @@ impl Outbox {
 
     /// 기기 ID가 `me`인 이 노드가 만든 항목을 담는다. 프레임에 들지 않는 항목은 담지 않는다.
     pub fn push(&mut self, me: &str, kind: &str, body: Value) -> Result<Carried, PushError> {
+        self.push_for(None, me, kind, body)
+    }
+
+    fn push_for(
+        &mut self,
+        master: Option<String>,
+        me: &str,
+        kind: &str,
+        body: Value,
+    ) -> Result<Carried, PushError> {
         let probe = Carried {
             origin: me.to_string(),
             seq: self.last_seq + 1,
             slot: self.last_slot + 1,
             kind: kind.to_string(),
+            master,
             body,
         };
         let bytes = probe.bytes();
@@ -202,7 +224,22 @@ impl Outbox {
             return Err(PushError::TooLarge { bytes });
         }
         self.last_seq += 1;
-        Ok(self.add(probe.origin, probe.seq, probe.kind, probe.body))
+        Ok(self.add(probe))
+    }
+
+    /// 맡은 workflow의 상태를 항목으로 담는다. 항목 하나의 크기를 넘으면 큰 출력부터 비운다. 끝난 것이면
+    /// 맡은 목록에서 뺀다. 맡은 키가 아니면 담지 않고 거짓이다. 항목은 맡긴 마스터에게만 간다.
+    pub fn report(&mut self, me: &str, mut report: Report) -> Result<bool, PushError> {
+        let Some(master) = self.entrusted.get(&report.key).cloned() else {
+            return Ok(false);
+        };
+        report.shrink(REPORT_BYTES);
+        let (key, ended) = (report.key.clone(), report.ended);
+        self.push_for(Some(master), me, WORKFLOW_KIND, json!(report))?;
+        if ended {
+            self.entrusted.remove(&key);
+        }
+        Ok(true)
     }
 
     /// 자리 번호가 `ack` 이하이고 실어 보낸 적이 있는 항목을 지운다. 지운 것이 있으면 `true`다.
@@ -215,11 +252,20 @@ impl Outbox {
     }
 
     /// 자리 번호 순서로 `max_bytes`에 드는 만큼 싣고 실어 보낸 기록을 남긴다. 둘째 값은 실은 마지막
-    /// 항목의 자리 번호고, 실은 것이 없으면 `ack`다.
-    pub fn page(&mut self, ack: u64, max_bytes: u64, now_ms: u64) -> (Vec<Carried>, u64) {
+    /// 항목의 자리 번호고, 실은 것이 없으면 `ack`다. `master`가 아닌 마스터의 항목은 싣지 않고 남긴다.
+    pub fn page(
+        &mut self,
+        master: &str,
+        ack: u64,
+        max_bytes: u64,
+        now_ms: u64,
+    ) -> (Vec<Carried>, u64) {
         let mut used = 0u64;
         let mut carried = Vec::new();
         for item in &mut self.items {
+            if !item.carried.goes_to(master) {
+                continue;
+            }
             used = used.saturating_add(item.carried.bytes()).saturating_add(1);
             if used > max_bytes {
                 break;
@@ -234,19 +280,36 @@ impl Outbox {
             carried.push(item.carried.clone());
         }
         let next = carried.last().map_or(ack, |last| last.slot);
+        if !carried.is_empty() {
+            self.move_behind(master, next);
+        }
         (carried, next)
     }
 
+    /// `next`까지 실으면서 건너뛴 항목이 있으면 남긴 항목을 순서대로 목록의 끝으로 옮겨 새 자리 번호를 매긴다.
+    /// 앞 네트워크에서 실어 보냈지만 확인받지 못한 항목은 실어 보낸 기록이 있어, 번호가 그대로면 뒤 항목의
+    /// `ack`에 함께 지워진다.
+    fn move_behind(&mut self, master: &str, next: u64) {
+        let skipped = |item: &Item| !item.carried.goes_to(master) && item.carried.slot < next;
+        if !self.items.iter().any(skipped) {
+            return;
+        }
+        let (stay, mut moved): (Vec<Item>, Vec<Item>) = std::mem::take(&mut self.items)
+            .into_iter()
+            .partition(|item| item.carried.goes_to(master));
+        for item in &mut moved {
+            self.last_slot += 1;
+            item.carried.slot = self.last_slot;
+        }
+        self.items = stay;
+        self.items.append(&mut moved);
+    }
+
     /// 하위 `below`의 응답에 실린 항목을 자기 목록에 더하고, 그 하위에 다음에 보낼 `ack`를 적는다.
-    /// 항목은 새 자리 번호를 받고 처음 만든 노드의 번호는 그대로 둔다.
+    /// 항목은 새 자리 번호를 받고 처음 만든 노드의 번호와 받을 마스터는 그대로 둔다.
     pub fn take(&mut self, below: &str, response: &PullResponse) {
         for item in &response.items {
-            self.add(
-                item.origin.clone(),
-                item.seq,
-                item.kind.clone(),
-                item.body.clone(),
-            );
+            self.add(item.clone());
         }
         self.cursors.insert(below.to_string(), response.next);
     }
@@ -290,7 +353,7 @@ pub fn answer(
         return (response, false);
     }
     let removed = outbox.ack(request.ack);
-    let (items, next) = outbox.page(request.ack, PAGE_BYTES, now_ms);
+    let (items, next) = outbox.page(&request.master, request.ack, PAGE_BYTES, now_ms);
     let changed = removed || !items.is_empty();
     (
         PullResponse {
@@ -314,9 +377,14 @@ pub struct Handled {
 }
 
 /// 마스터의 받은 항목 목록. 받아 저장한 항목(`waiting`)을 하나씩 꺼내 처리하고, 처리한 항목의
-/// `(처음 만든 기기 ID, 순번)`을 남겨 같은 항목이 다시 와도 한 번만 처리한다.
+/// `(처음 만든 기기 ID, 순번)`을 남겨 같은 항목이 다시 와도 한 번만 처리한다. workflow의 상태는
+/// 여기 두지 않고 받는 그때 `expected`에 반영한다. 앞 항목의 처리가 막혀도 결과가 기다리지 않게 하려는 것이다.
+/// 다시 온 것은 `expected`가 순번과 종결로 가린다.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Inbox {
+    /// 마스터 자신이 만든 항목에 마지막으로 매긴 순번.
+    #[serde(default)]
+    pub last_own_seq: u64,
     /// 하위의 기기 ID → 그 하위에서 받아 저장을 마친 `next`.
     #[serde(default)]
     pub cursors: BTreeMap<String, u64>,
@@ -326,6 +394,10 @@ pub struct Inbox {
     /// 처리한 항목.
     #[serde(default)]
     pub handled: Vec<Handled>,
+    /// 결과를 기다리는 workflow: 요청 키 → 맡은 기기와 지금까지 온 것. 항목을 반영하는 것과 그 하위에
+    /// 다음에 보낼 `ack`가 함께 저장되게 같은 파일에 둔다.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub expected: BTreeMap<String, Expected>,
 }
 
 impl Inbox {
@@ -339,12 +411,24 @@ impl Inbox {
                 .any(|item| item.origin == origin && item.seq == seq)
     }
 
+    /// 받은 항목 하나를 둔다. workflow의 상태는 기다리는 쪽에 바로 반영하고, 기다리지 않는 키나 맡은 기기가
+    /// 아닌 노드의 것은 버린다.
+    fn put(&mut self, item: Carried) {
+        if item.kind != WORKFLOW_KIND {
+            self.waiting.push(item);
+        } else if let Ok(report) = serde_json::from_value::<Report>(item.body)
+            && let Some(expected) = self.expected.get_mut(&report.key)
+        {
+            expected.hear(&item.origin, item.seq, report);
+        }
+    }
+
     /// 하위 `below`의 응답에 실린 항목을 받은 항목 목록에 두고, 그 하위에 다음에 보낼 `ack`를 적는다.
     /// 이미 받았거나 처리한 항목은 다시 두지 않는다.
     pub fn take(&mut self, below: &str, response: &PullResponse) {
         for item in &response.items {
             if !self.known(&item.origin, item.seq) {
-                self.waiting.push(item.clone());
+                self.put(item.clone());
             }
         }
         self.cursors.insert(below.to_string(), response.next);
@@ -354,26 +438,39 @@ impl Inbox {
         self.cursors.get(below).copied().unwrap_or(0)
     }
 
-    /// 마스터가 직접 본 변화를 받은 항목 목록에 둔다. 하위에서 올라온 항목과 같이 꺼져도 남고 한 번만
-    /// 처리된다. 순번은 마스터 자신이 만든 항목 가운데 가장 큰 것의 다음이다.
+    /// 마스터가 직접 본 변화나 자기가 돌린 workflow의 상태를 받은 항목 목록에 둔다. 하위에서 올라온
+    /// 항목과 같이 꺼져도 남고 한 번만 처리된다. 순번은 마스터 자신이 마지막으로 매긴 것의 다음이다.
     pub fn add_own(&mut self, origin: &str, kind: &str, body: Value) -> u64 {
-        let waiting = self.waiting.iter().map(|item| (&item.origin, item.seq));
-        let handled = self.handled.iter().map(|item| (&item.origin, item.seq));
-        let seq = waiting
-            .chain(handled)
-            .filter(|(from, _)| from.as_str() == origin)
-            .map(|(_, seq)| seq)
-            .max()
-            .unwrap_or(0)
-            + 1;
-        self.waiting.push(Carried {
+        self.last_own_seq += 1;
+        let seq = self.last_own_seq;
+        self.put(Carried {
             origin: origin.to_string(),
             seq,
             slot: 0,
             kind: kind.to_string(),
+            master: None,
             body,
         });
         seq
+    }
+
+    /// `node`가 돌리는 `key`의 항목을 기다린다. 이미 같은 기기를 기다리고 있으면 바뀌는 것이 없고 거짓이다.
+    pub fn expect(&mut self, node: &str, key: &str) -> bool {
+        let same = |expected: &Expected| expected.device_id == node;
+        if self.expected.get(key).is_some_and(same) {
+            return false;
+        }
+        self.expected.insert(key.to_string(), Expected::of(node));
+        true
+    }
+
+    /// 기다리는 workflow의 지금 상태.
+    pub fn progress(&self, key: &str) -> Progress {
+        match self.expected.get(key).map(|expected| &expected.last) {
+            None => Progress::NotExpected,
+            Some(Some(last)) if last.ended => Progress::Ended(last.clone()),
+            Some(last) => Progress::Open(last.clone()),
+        }
     }
 
     /// 받은 항목 하나를 꺼내 처리한 것으로 적는다. 꺼낼 것이 없으면 `None`이다.

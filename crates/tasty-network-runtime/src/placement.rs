@@ -21,6 +21,7 @@ use crate::channels::CallError;
 use crate::host::HostError;
 use crate::membership::describe;
 use crate::relay::HostCall;
+use crate::results::SUBMIT_METHOD;
 use crate::{ERR_NETWORK_REFUSED, NetworkNodes};
 
 /// 가능 여부의 답을 기다리는 시간.
@@ -171,7 +172,7 @@ impl NetworkNodes {
             .seen_device_id()
             .map_err(|refusal| Failure::NotSent(refusal.message))?;
         if node == me {
-            return self.ask_here(method, params, key, wait);
+            return self.ask_here(&me, method, params, key, wait);
         }
         let route = self
             .shown_graph()
@@ -186,6 +187,7 @@ impl NetworkNodes {
 
     fn ask_here(
         &self,
+        me: &str,
         method: &str,
         params: Value,
         key: Option<&str>,
@@ -204,12 +206,21 @@ impl NetworkNodes {
                 .answer_offer(&params, &here)
                 .map_err(|error| answered(&error));
         }
-        self.host()
-            .call(method, params, key, wait)
-            .map_err(|error| match error {
-                HostError::Answered(error) => answered(&error),
-                HostError::NoAnswer(why) => Failure::NoAnswer(why),
-            })
+        let taking = match key.filter(|_| method == SUBMIT_METHOD) {
+            Some(key) => Some(
+                self.take_on(key, me)
+                    .map_err(|refusal| Failure::NotSent(refusal.message))?,
+            ),
+            None => None,
+        };
+        let answer = self.host().call(method, params, key, wait);
+        if let Some(taking) = taking {
+            taking.answered(answer.as_ref().ok());
+        }
+        answer.map_err(|error| match error {
+            HostError::Answered(error) => answered(&error),
+            HostError::NoAnswer(why) => Failure::NoAnswer(why),
+        })
     }
 
     pub(crate) fn offer(&self, node: &str, needs: &Needs) -> Result<Offer, Failure> {
@@ -440,7 +451,7 @@ impl WorkflowNodes for NetworkNodes {
     }
 
     fn submit(&self, node: &str, key: &str, workflow: &Value) -> Result<Submitted, Failure> {
-        let method = "agent.workflow_submit";
+        let method = SUBMIT_METHOD;
         let answer = self.ask(node, method, workflow.clone(), Some(key), REQUEST_WAIT)?;
         if answer["admission"] == "busy" {
             return Ok(Submitted::Busy);

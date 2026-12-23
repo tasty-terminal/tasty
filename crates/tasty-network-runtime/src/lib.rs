@@ -38,6 +38,7 @@
 //! - `leave`: 스스로 소속 벗기와 거부한 마스터의 소속 벗기, 이탈 통지 기간의 기억.
 //! - `release`: 전하지 못한 해제의 기록과 다시 알리기.
 //! - `placement`: 마스터가 네트워크의 머신에 workflow를 맡기기와 가능 여부에 답하기.
+//! - `results`: 맡은 workflow의 상태와 결과를 위로 올리기와, 마스터가 그것을 기다리기.
 //! - `changes`: 구성 명령 없이 알게 된 변화를 마스터의 그래프에 적기.
 //! - `view`: 주 스레드가 읽는 네트워크 상태의 사본과, 주 스레드가 파일과 느린 잠금에 닿지 않게 하는 표시.
 
@@ -62,6 +63,7 @@ mod poll;
 mod refusal;
 mod relay;
 mod release;
+mod results;
 #[cfg(test)]
 mod seam;
 mod service;

@@ -167,11 +167,11 @@ fn the_first_ack_removes_only_the_first_item_when_two_went_one_response_each() {
     hub.take("b", &pulled(&mut leaf_with("b", 1), "h", 0, 1));
     // 응답 하나에 항목 하나만 든다.
     let one = hub.items[0].carried.bytes() + 1;
-    let (first, next) = hub.page(0, one, 10);
+    let (first, next) = hub.page("m", 0, one, 10);
     assert_eq!((keys(&first), next), (vec![("a".to_string(), 1)], 1));
     assert!(hub.ack(next));
     assert_eq!(slots(&hub), [2]);
-    let (second, next) = hub.page(1, one, 20);
+    let (second, next) = hub.page("m", 1, one, 20);
     assert_eq!((keys(&second), next), (vec![("b".to_string(), 1)], 2));
     assert!(hub.ack(next));
     assert!(hub.items.is_empty());

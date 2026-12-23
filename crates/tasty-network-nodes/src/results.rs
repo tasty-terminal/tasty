@@ -1,0 +1,192 @@
+//! 맡긴 workflow의 상태와 결과가 주기 통신으로 올라오는 자리.
+//!
+//! 맡은 노드는 네트워크로 받은 제출의 요청 키를 "위로 올릴 목록"과 같은 파일에 적어 두고, 그 workflow의
+//! 상태가 바뀌거나 끝나면 [`Report`]를 항목으로 담는다. 마스터는 기다리는 키와 맡은 기기 ID를 받은 항목
+//! 목록과 같은 파일에 적어 두고, 올라온 항목을 거기에 반영한다. workflow는 요청 키로만 가리킨다.
+//!
+//! # 맡은 노드에서 부르는 순서([`WorkflowReports`])
+//!
+//! 1. 네트워크로 온 제출의 키는 이 프로그램에 넘어오기 전에 저절로 적힌다. 부를 것이 없다.
+//! 2. workflow의 상태가 바뀔 때마다 [`WorkflowReports::report`]를 바뀐 순서대로 부른다. 네트워크로 맡은
+//!    것이 아니면 거짓이 돌아오고 담기는 것이 없으므로 가려서 부르지 않아도 된다.
+//! 3. 끝났을 때는 결과까지 넣어 `ended`를 참으로 부른다. 그 뒤로 이 노드의 실행 기록이 지워져도 결과는
+//!    전해진다.
+//! 4. 프로그램을 시작한 뒤 한 번 [`WorkflowReports::entrusted`]의 키마다 실행 기록을 본다. 끝났는데 알리기
+//!    전에 꺼졌을 수 있다. 끝났으면 3을 하고, 실행이 없다고 확인됐으면 [`WorkflowReports::forget`]을 부른다.
+//!    실행 기록을 읽지 못했으면 그대로 둔다.
+//!
+//! # 맡긴 마스터에서 부르는 순서([`WorkflowResults`])
+//!
+//! 1. 맡길 머신과 키를 자기 기록에 적는다.
+//! 2. [`WorkflowResults::expect`], 그다음 제출([`crate::WorkflowNodes::submit`])을 부른다. 받지 않아 같은 키로
+//!    다음 머신에 맡길 때도 그 머신으로 다시 `expect`를 부른다.
+//! 3. [`WorkflowResults::wait`]를 되풀이해 부른다. 시한마다 돌아오므로 그 사이에 취소를 볼 수 있다.
+//! 4. 결과를 자기 기록에 적은 뒤 [`WorkflowResults::done`]을 부른다. [`Report::too_large`]가 있으면 끝났지만
+//!    결과가 너무 커서 `jobs`가 비어 온 것이다. 새 키로 새로 맡길 때도 앞 키에 부른다.
+//!    그 뒤에 온 그 키의 항목은 버려진다.
+//! 5. 다시 시작했으면 자기 기록에 있는 머신과 키로 `expect`부터 다시 부른다. 이미 온 것은 남아 있다.
+
+use std::collections::BTreeMap;
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+/// workflow의 상태와 결과를 싣는 항목의 종류.
+pub const WORKFLOW_KIND: &str = "workflow";
+
+/// 맡은 workflow 하나의 상태.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Report {
+    /// 제출의 요청 키.
+    pub key: String,
+    /// 맡은 머신이 부르는 상태 이름. 이 crate는 해석하지 않는다.
+    pub state: String,
+    /// 끝났는가. 참이면 이 키의 마지막 항목이다.
+    #[serde(default)]
+    pub ended: bool,
+    /// 제출한 정의의 job 이름마다의 결과 문서 `{state, outputs, output_missing}`. 끝나지 않았으면 비어 있다.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub jobs: BTreeMap<String, Value>,
+    /// 출력을 다 비워도 한 번에 보낼 수 없어 `jobs`를 통째로 비웠으면 원래의 직렬화한 크기(바이트).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub too_large: Option<u64>,
+}
+
+fn bytes_of(value: &impl Serialize) -> u64 {
+    serde_json::to_vec(value).map_or(u64::MAX, |bytes| bytes.len() as u64)
+}
+
+impl Report {
+    /// 직렬화한 크기가 `limit` 안에 들도록 큰 출력부터 `null`로 비우고, 그 job의 `output_missing`에
+    /// `{name, reason: "too_large", bytes}`를 남긴다. 크기가 같으면 job과 출력의 이름 순서다. 출력을 다
+    /// 비워도 넘으면 `jobs`를 통째로 비우고 원래 크기를 [`Report::too_large`]에 적는다.
+    pub fn shrink(&mut self, limit: u64) {
+        let whole = bytes_of(self);
+        if whole <= limit {
+            return;
+        }
+        let mut size = whole;
+        let mut outputs: Vec<(u64, String, String)> = Vec::new();
+        for (job, doc) in &self.jobs {
+            for (name, value) in doc["outputs"].as_object().into_iter().flatten() {
+                if !value.is_null() {
+                    outputs.push((bytes_of(value), job.clone(), name.clone()));
+                }
+            }
+        }
+        outputs.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| (&a.1, &a.2).cmp(&(&b.1, &b.2))));
+        for (bytes, job, name) in outputs {
+            if size <= limit {
+                return;
+            }
+            let Some(doc) = self.jobs.get_mut(&job) else {
+                continue;
+            };
+            doc["outputs"][&name] = Value::Null;
+            let missing = json!({ "name": name, "reason": "too_large", "bytes": bytes });
+            // 출력이 아주 많을 수 있어 문서 전체를 다시 재지 않고 바뀐 만큼만 셈한다.
+            let mut added = bytes_of(&Value::Null) + bytes_of(&missing);
+            if let Some(list) = doc.get_mut("output_missing").and_then(Value::as_array_mut) {
+                added += u64::from(!list.is_empty());
+                list.push(missing);
+            } else {
+                let before = bytes_of(doc);
+                doc["output_missing"] = json!([]);
+                added += bytes_of(doc).saturating_sub(before);
+                doc["output_missing"] = json!([missing]);
+            }
+            size = size.saturating_sub(bytes).saturating_add(added);
+        }
+        if size > limit {
+            self.jobs.clear();
+            self.too_large = Some(whole);
+        }
+    }
+}
+
+/// 마스터가 기다리는 workflow 하나.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Expected {
+    /// 맡은 기기 ID. 이 기기가 만든 항목만 듣는다.
+    pub device_id: String,
+    /// 마지막으로 반영한 항목의 순번. 길이 바뀌어 앞의 항목이 늦게 오면 듣지 않는다.
+    #[serde(default)]
+    pub seq: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last: Option<Report>,
+}
+
+impl Expected {
+    pub fn of(device_id: &str) -> Self {
+        Self {
+            device_id: device_id.to_string(),
+            seq: 0,
+            last: None,
+        }
+    }
+
+    /// `origin`이 만든 순번 `seq`의 항목을 반영한다. 반영했으면 참이다. 끝난 뒤에는 바뀌지 않는다.
+    pub fn hear(&mut self, origin: &str, seq: u64, report: Report) -> bool {
+        let ended = self.last.as_ref().is_some_and(|last| last.ended);
+        if origin != self.device_id || seq <= self.seq || ended {
+            return false;
+        }
+        self.seq = seq;
+        self.last = Some(report);
+        true
+    }
+}
+
+/// 기다리는 workflow의 지금 상태.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Progress {
+    /// 끝나지 않았다. 마지막으로 올라온 상태가 있으면 함께 준다.
+    Open(Option<Report>),
+    /// 끝났다. [`WorkflowResults::done`]을 부를 때까지 남는다.
+    Ended(Report),
+    /// 기다리는 키가 아니다. `expect`를 부르지 않았거나 `done`을 불렀다.
+    NotExpected,
+}
+
+/// 맡은 노드가 workflow의 상태를 위로 올리는 자리. 부르는 순서는 이 모듈의 설명에 있다.
+///
+/// `report`와 `forget`은 디스크에 쓴다. 화면을 그리거나 명령을 처리하는 스레드에서 부르지 않는다.
+pub trait WorkflowReports: Send + Sync {
+    /// 네트워크로 맡았고 아직 끝났다고 알리지 않은 workflow의 키. 제출이 아직 처리되는 중인 것은 뺀다.
+    /// 기다리지 않는다.
+    fn entrusted(&self) -> Result<Vec<String>, String>;
+
+    /// 상태 하나를 올린다. 디스크에 저장한 뒤에 참으로 돌아온다. 네트워크로 맡은 키가 아니거나 이미 끝났다고
+    /// 알린 키면 거짓이고 아무것도 담지 않는다. 한 번에 보낼 수 없는 크기면 큰 출력부터 비우고, 그래도 넘으면
+    /// `jobs` 없이 상태와 원래 크기([`Report::too_large`])만 올린다. 오류면 담기지 않았으니 다시 부른다.
+    fn report(&self, report: Report) -> Result<bool, String>;
+
+    /// 실행이 없다고 확인된 키를 잊는다. 마스터에 알리지 않는다.
+    fn forget(&self, key: &str) -> Result<(), String>;
+}
+
+/// 마스터가 맡긴 workflow의 결과를 받는 자리. 부르는 순서는 이 모듈의 설명에 있다.
+///
+/// `expect`와 `done`은 디스크에 쓰고 `wait`는 기다린다. 화면을 그리거나 명령을 처리하는 스레드에서 부르지
+/// 않는다. 맡은 노드가 꺼졌거나 실행을 잃었는지는 여기서 알 수 없다. 그것은
+/// [`crate::WorkflowNodes::find`]와 [`crate::WorkflowNodes::read`]로 본다.
+pub trait WorkflowResults: Send + Sync {
+    /// `node`가 돌리는 `key`의 항목을 기다린다. 제출하기 전에 부른다. 같은 머신으로 다시 부르면 이미 온 것을
+    /// 그대로 두고, 다른 머신으로 부르면 앞 머신의 것을 버리고 새로 기다린다.
+    fn expect(&self, node: &str, key: &str) -> Result<(), String>;
+
+    /// 지금까지 온 것. 기다리지 않는다.
+    fn progress(&self, key: &str) -> Result<Progress, String>;
+
+    /// 끝날 때까지, 길어도 `timeout`까지 기다린다. 시한이 지나면 그때까지 온 것이다. 기다리는 키가 아니면 바로
+    /// 돌아온다.
+    fn wait(&self, key: &str, timeout: Duration) -> Result<Progress, String>;
+
+    /// 결과를 다 썼거나 더 기다리지 않는다. 그 키를 지우고, 뒤에 온 그 키의 항목은 버린다.
+    fn done(&self, key: &str) -> Result<(), String>;
+}
+
+#[cfg(test)]
+#[path = "results_tests.rs"]
+mod tests;
