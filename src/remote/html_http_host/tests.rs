@@ -10,6 +10,10 @@ use tasty_ipc::{
     stream::{StreamFrame, StreamTag},
     stream_hub::{SinkReceiver, StreamInbound},
 };
+/// Setup threads and their limit are process-wide: hosts of tests that run beside each other use up
+/// the limit, and a host's drop cannot tell its own setup from theirs. One host exists at a time.
+/// A failed test is reported by its own panic, so the next one ignores the poison.
+static HOSTS: Mutex<()> = Mutex::new(());
 fn id() -> TransferId {
     TransferId {
         epoch: 1,
@@ -35,9 +39,14 @@ struct Host {
     hub: StreamHub,
     rx: SinkReceiver,
     wake: Arc<std::sync::atomic::AtomicUsize>,
+    /// Released after `drop` has seen this host's setup end.
+    _only: std::sync::MutexGuard<'static, ()>,
 }
 impl Host {
     fn new(url: &str) -> Self {
+        let only = HOSTS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let wake = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let notified = wake.clone();
         let mut session = crate::runtime::engine::engine_session::EngineSession::new(
@@ -95,6 +104,7 @@ impl Host {
             hub,
             rx,
             wake,
+            _only: only,
         }
     }
     fn begin(&self, url: &str, upload: &[u8]) -> HttpRequest {
@@ -148,10 +158,12 @@ impl Host {
     }
     fn commit(&mut self, url: &str, upload: &[u8]) -> wire::ResponseId {
         self.send(self.begin(url, upload));
-        assert!(matches!(
-            self.receive(),
-            HttpReply::UploadReady { offset: 0, .. }
-        ));
+        let reply = self.receive();
+        assert!(
+            matches!(reply, HttpReply::UploadReady { offset: 0, .. }),
+            "expected the upload window, got {}",
+            describe(&reply)
+        );
         if !upload.is_empty() {
             self.send(HttpRequest::Upload {
                 id: id(),

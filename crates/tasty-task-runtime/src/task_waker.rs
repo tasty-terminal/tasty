@@ -77,8 +77,9 @@ pub struct TaskWakerHub {
     feed: std::sync::Arc<crate::event_feed::AgentEventQueue>,
 }
 
-pub(crate) struct CollectingRun<'a>(&'a TaskWakerHub, (u32, TaskId, u32));
-impl Drop for CollectingRun<'_> {
+/// [`TaskWakerHub::collect_run`] 의 표시. 버리면 지운다.
+pub(crate) struct CollectingRun(std::sync::Arc<TaskWakerHub>, (u32, TaskId, u32));
+impl Drop for CollectingRun {
     fn drop(&mut self) {
         self.0.collecting().remove(&self.1);
     }
@@ -195,10 +196,17 @@ impl TaskWakerHub {
             &TASK_WAKER_POISONED,
         )
     }
-    pub(crate) fn collect_run(&self, ws: u32, id: &TaskId, pid: u32) -> CollectingRun<'_> {
+    /// 이 Run 의 결과를 모으고 있다고 적는다. 실행을 시작한 쪽이 handle 을 돌려주기 전에 부르고, 결과를 저장한
+    /// 뒤에 버린다. 그래야 표시가 없는 Run 은 결과가 이미 저장됐거나 이 호스트가 모으지 않는 것이다.
+    pub(crate) fn collect_run(
+        self: &std::sync::Arc<Self>,
+        ws: u32,
+        id: &TaskId,
+        pid: u32,
+    ) -> CollectingRun {
         let key = (ws, id.clone(), pid);
         self.collecting().insert(key.clone());
-        CollectingRun(self, key)
+        CollectingRun(self.clone(), key)
     }
     pub(crate) fn is_collecting(&self, ws: u32, id: &TaskId, pid: u32) -> bool {
         self.collecting().contains(&(ws, id.clone(), pid))

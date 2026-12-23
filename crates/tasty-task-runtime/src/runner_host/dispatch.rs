@@ -280,11 +280,12 @@ impl HostExecutor {
                     task.id.clone(),
                     (RunProc { pid, started_at }, run_ended.clone()),
                 );
+                // watcher 스레드가 늦게 돌기 시작해도 다른 러너가 이 Run 을 결과 없이 끝난 것으로 보지 않게 먼저 적는다.
+                let collecting = hub.collect_run(ws, &task_id_clone, pid);
                 // 자식 종료 뒤에도 상속된 파이프가 열려 있으면 drain join은 계속 기다릴 수 있다.
                 let watcher = thread::Builder::new()
                     .name(format!("agent-shell-watcher-pid{pid}"))
                     .spawn(move || {
-                        let collecting = hub.collect_run(ws, &task_id_clone, pid);
                         let proc = RunProc { pid, started_at };
                         let status = child.wait();
                         let (stdout, stderr) = (stdout_thread.join(), stderr_thread.join());

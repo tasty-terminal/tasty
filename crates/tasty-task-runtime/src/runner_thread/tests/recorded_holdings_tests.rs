@@ -306,13 +306,11 @@ fn a_run_that_ended_without_a_runner_returns_what_it_acquired() {
     let (_dir, ctx) = ctx();
     let mut host = Host::new(&ctx);
     let run = host.start(&ctx, GPU_AND_DB);
+    let collecting = || ctx.task_waker_hub.is_collecting(1, &run.task.id, run.pid);
+    assert!(collecting(), "a started run is not marked as collecting");
     run.kill();
     // 이 실행을 띄운 쪽이 끝을 확인하고 결과를 저장할 때까지 기다린다.
-    assert!(holds(|| !ctx.task_waker_hub.is_collecting(
-        1,
-        &run.task.id,
-        run.pid
-    )));
+    assert!(holds(|| !collecting()));
     let Host { exec, left: _left } = host;
     drop(exec);
     purge_and_reload_on_restart(&ctx, 1);

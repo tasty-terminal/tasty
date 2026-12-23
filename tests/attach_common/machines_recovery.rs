@@ -67,7 +67,8 @@ impl Host {
         }
         let child = spawn_diag::spawn_child(self.home.host_command()).expect("host");
         let mut child = ChildReaper::new(child);
-        let stderr = StderrCapture::start(child.child().stderr.take(), 80);
+        // panic 메시지는 backtrace 앞에 나온다. 80줄이면 backtrace 만 남으므로 보관한 줄을 모두 보인다.
+        let stderr = StderrCapture::start(child.child().stderr.take(), 256);
         self.running = Some((child, stderr));
         let mut port = None;
         eventually("the host answers", || {
@@ -93,7 +94,8 @@ impl Host {
     }
 
     pub(crate) fn call(&self, method: &str, params: Value) -> Value {
-        let answer = common::exchange(self.port, method, &params, WAIT).expect(method);
+        let answer = common::exchange(self.port, method, &params, WAIT)
+            .unwrap_or_else(|error| panic!("{method}: {error}\n{}", self.stderr_tail()));
         assert!(answer["error"].is_null(), "{method}: {answer}");
         answer["result"].clone()
     }
@@ -105,6 +107,15 @@ impl Host {
             .as_str()
             .unwrap_or_else(|| panic!("{method} was not refused: {answer}"))
             .to_string()
+    }
+
+    /// 응답을 받지 못했을 때 호스트가 끝났는지 가릴 수 있게 보이는 stderr 의 끝.
+    fn stderr_tail(&self) -> String {
+        self.running
+            .as_ref()
+            .map_or_else(String::new, |(_, stderr)| {
+                format!("--- host stderr ---\n{}", stderr.tail())
+            })
     }
 
     fn record(&self) -> ConnectionRecord {

@@ -195,7 +195,11 @@ fn a_holder_is_found_again_after_the_tasks_were_not_listed() {
             holds(|| !running(&ctx)),
             "{failures}: the runner never came back to the holder"
         );
-        assert!(!gpu_is_held(&ctx), "{failures}");
+        // 요소는 실패 상태를 저장한 뒤에 돌려준다(`RunnerContext::settling`). 그 사이에는 아직 쥐고 있다.
+        assert!(
+            holds(|| !gpu_is_held(&ctx)),
+            "{failures}: the pool member is left behind"
+        );
         let state = job(&ctx).state;
         assert!(
             matches!(&state, TaskState::Failed { error } if error == "host restart"),
