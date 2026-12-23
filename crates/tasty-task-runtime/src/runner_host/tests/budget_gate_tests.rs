@@ -914,13 +914,8 @@ fn an_element_a_runner_never_picked_up_goes_back_to_the_pool() {
     let task = ctx.with_store(|mem| create_wanting(mem, serde_json::json!({}), &["build"]));
     let mut exec = HostExecutor::new(ctx.clone());
     assert!(matches!(exec.dispatch(&task), DispatchOutcome::Deferred));
-    // 요청 스레드가 요소를 받았다. 러너는 아직 그 결과를 읽지 않았다.
-    for _ in 0..2_000 {
-        if !holders(&ctx.pools, "build").is_empty() {
-            break;
-        }
-        tasty_utils::time::sleep(std::time::Duration::from_millis(5));
-    }
+    // 요청 스레드가 요소를 받고 끝났다. 러너는 아직 그 결과를 읽지 않았다.
+    exec.wait_element_job(&task.id);
     assert_eq!(holders(&ctx.pools, "build"), std::slice::from_ref(&task.id));
     drop(exec);
     assert!(ctx.pools.wait_settled(std::time::Duration::from_secs(30)));
@@ -928,5 +923,47 @@ fn an_element_a_runner_never_picked_up_goes_back_to_the_pool() {
         holders(&ctx.pools, "build").is_empty(),
         "nothing stays with a task no runner started"
     );
+    assert!(outsider_takes(&ctx.pools, "build", 7).is_some());
+}
+
+/// 요청 스레드가 배정을 파일에 쓰는 동안 러너가 사라졌다. 쓰기가 끝난 뒤 그 요소도 풀로 돌아온다.
+#[cfg(unix)]
+#[test]
+fn an_element_still_being_recorded_when_its_runner_goes_away_goes_back_to_the_pool() {
+    use std::sync::{Mutex, mpsc};
+    use std::time::{Duration, Instant};
+
+    const LONG: Duration = Duration::from_secs(30);
+    let (td, ctx) = fresh_ctx();
+    crate::pool::fixture::define(
+        &ctx.pools,
+        td.path(),
+        serde_json::json!({"name": "build", "read": {
+            "command": ["sh", "-c", "echo '[{\"id\":\"a\",\"value\":\"/a\"}]'"],
+            "timeout_ms": 20_000}}),
+    );
+    let (writing, began) = mpsc::channel();
+    let (release, gate) = mpsc::channel::<()>();
+    let gate = Mutex::new(Some((writing, gate)));
+    ctx.pools.before_rename(move || {
+        // 첫 쓰기만 멈춘다.
+        let first = gate.lock().expect("the gate").take();
+        if let Some((writing, gate)) = first {
+            writing.send(()).expect("the test waits");
+            gate.recv_timeout(LONG).expect("the test lets it go");
+        }
+    });
+    let task = ctx.with_store(|mem| create_wanting(mem, serde_json::json!({}), &["build"]));
+    let mut exec = HostExecutor::new(ctx.clone());
+    assert!(matches!(exec.dispatch(&task), DispatchOutcome::Deferred));
+    began.recv_timeout(LONG).expect("the write began");
+    drop(exec);
+    release.send(()).expect("the write waits");
+    let free = tasty_utils::test_wait::holds_by_every(
+        Instant::now() + LONG,
+        Duration::from_millis(1),
+        |_| holders(&ctx.pools, "build").is_empty(),
+    );
+    assert!(free, "the element stayed with a task no runner started");
     assert!(outsider_takes(&ctx.pools, "build", 7).is_some());
 }

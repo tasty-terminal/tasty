@@ -104,7 +104,7 @@ impl PoolManager {
     /// 주인이 끝났거나 사용 시간이 다한 터미널 배정을 반납하고, 요청한 프로세스가 끝난 요청을 그만두게
     /// 한다.
     pub fn reap(&self) {
-        let now = crate::runner_host::now_ms();
+        let now = self.now_ms();
         // 쓰지 못한 반납이나 되돌리기가 있으면 표를 다시 쓴다.
         if self.state().unsaved {
             self.persist();

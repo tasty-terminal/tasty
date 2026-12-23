@@ -25,6 +25,37 @@ fn fixture() -> Fixture {
     Fixture { dir, pools }
 }
 
+/// 풀이 쓰는 시각. [`ManualTime::advance`] 로만 움직이므로, 시험이 늦게 돌아도 사용 시간이 저절로 다하지 않는다.
+#[derive(Clone)]
+struct ManualTime {
+    clock: crate::runner_host::HoldingClock,
+    now: Arc<std::sync::atomic::AtomicU64>,
+}
+
+impl ManualTime {
+    fn advance(&self, ms: u64) {
+        self.now.fetch_add(ms, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// 같은 시각을 쓰는 새 관리자. 다시 뜬 호스트다.
+    fn manager(&self, dir: &std::path::Path) -> PoolManager {
+        let pools = PoolManager::new();
+        pools.set_clock(self.clock.clone());
+        pools.set_dir(dir.to_path_buf());
+        pools
+    }
+}
+
+/// 시각을 시험이 움직이는 풀.
+fn timed_fixture() -> (Fixture, ManualTime) {
+    let start = crate::runner_host::now_ms();
+    let (clock, now) = crate::runner_host::HoldingClock::manual(start);
+    let time = ManualTime { clock, now };
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let pools = time.manager(dir.path());
+    (Fixture { dir, pools }, time)
+}
+
 fn stop() -> Arc<ScriptStop> {
     Arc::new(ScriptStop::new())
 }
@@ -1001,7 +1032,7 @@ fn an_assignment_that_cannot_be_saved_is_not_made() {
 
 #[test]
 fn a_restored_terminal_assignment_is_returned_when_its_use_time_ends() {
-    let f = fixture();
+    let (f, time) = timed_fixture();
     f.slots("slots", 1);
     let owner = Owner::Terminal(TerminalOwner {
         for_ms: Some(300),
@@ -1010,9 +1041,9 @@ fn a_restored_terminal_assignment_is_returned_when_its_use_time_ends() {
     let held = f.take("slots", &owner).expect("an element");
 
     // 다시 뜬 호스트: 터미널 요청이 새로 오지 않아도 되살린 배정의 수명을 살핀다.
-    let restarted = PoolManager::new();
-    restarted.set_dir(f.dir.path().to_path_buf());
+    let restarted = time.manager(f.dir.path());
     assert!(restarted.terminal_owner_of("slots", &held.id).is_some());
+    time.advance(300);
     let deadline = std::time::Instant::now() + SETTLE;
     while restarted.terminal_owner_of("slots", &held.id).is_some() {
         assert!(

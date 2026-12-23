@@ -62,15 +62,15 @@ impl Drop for ClearingTask {
 }
 
 /// 터미널의 배정이 끝났는가. 터미널이 쥔 요소에만 뜻이 있다.
-fn lapsed(a: &Assignment) -> bool {
-    first_lapsed(&[Some(a)]).is_some()
+fn lapsed(a: &Assignment, now_ms: impl FnOnce() -> u64) -> bool {
+    first_lapsed(&[Some(a)], now_ms).is_some()
 }
 
 /// 터미널의 배정이 끝났거나 배정이 없는 첫 자리. 주인을 바꾸는 동안 surface 가 닫힌 것도 끝난 것이다.
 /// 프로세스 조회는 시간이 걸리므로 먼저 모두 하고, 사용 시간은 그 뒤에 읽은 한 시각으로 모두 본다. 그래서
 /// 답은 조회가 다 끝난 시점의 것이고, 앞 자리를 본 뒤 뒤 자리를 보는 동안 앞 자리의 사용 시간이 다한 것을
 /// 놓치지 않는다.
-fn first_lapsed(list: &[Option<&Assignment>]) -> Option<usize> {
+fn first_lapsed(list: &[Option<&Assignment>], now_ms: impl FnOnce() -> u64) -> Option<usize> {
     let terminal = |a: &Assignment| match &a.owner {
         Owner::Terminal(t) => Some(t.clone()),
         _ => None,
@@ -89,7 +89,7 @@ fn first_lapsed(list: &[Option<&Assignment>]) -> Option<usize> {
             hook();
         }
     });
-    let now = crate::runner_host::now_ms();
+    let now = now_ms();
     list.iter().position(|a| {
         a.and_then(terminal)
             .is_some_and(|t| t.expires_at_ms.is_some_and(|at| at <= now))
@@ -116,8 +116,8 @@ fn started(owner: &Owner, now_ms: u64) -> Owner {
 
 impl PoolManager {
     /// 배정마다 다른 시각. 같은 요소를 같은 주인이 다시 받아도 앞의 배정과 구분된다.
-    fn next_since(state: &mut State) -> u64 {
-        state.last_since = crate::runner_host::now_ms().max(state.last_since + 1);
+    fn next_since(&self, state: &mut State) -> u64 {
+        state.last_since = self.now_ms().max(state.last_since + 1);
         state.last_since
     }
 
@@ -151,7 +151,7 @@ impl PoolManager {
         let mut state = self.state();
         let mut refused = refusal(&state);
         let mut wrote = false;
-        let since = Self::next_since(&mut state);
+        let since = self.next_since(&mut state);
         let asked = state
             .pools
             .get(pool)
@@ -161,7 +161,7 @@ impl PoolManager {
         let mut filed = None;
         if let (Some(owner), None) = (&asked, &refused) {
             // 파일에는 쓰기 직전부터 센 사용 시간을 적는다. 드러낼 때 다시 세고 파일을 맞춘다.
-            let as_filed = started(owner, crate::runner_host::now_ms());
+            let as_filed = started(owner, self.now_ms());
             let written = self.write_as(state, pool, &element.id, &as_filed, since);
             filed = Some(as_filed);
             wrote = written;
@@ -184,7 +184,7 @@ impl PoolManager {
             // 답은 파일에 적힌 것보다 늦은 시각을 보이지 않는다. 더 늦은 시각을 보이면, 그 뒤 호스트가 다시 떴을
             // 때 파일의 시각에 요소가 풀려 보인 시간 안에 다른 요청에 나갈 수 있다. 쓰지 못하면 첫 쓰기의 시각
             // 그대로다.
-            let counted = started(owner, crate::runner_host::now_ms());
+            let counted = started(owner, self.now_ms());
             let timed = matches!(&counted, Owner::Terminal(t) if t.expires_at_ms.is_some());
             let shown = filed.filter(|_| timed).unwrap_or_else(|| counted.clone());
             a.owner = shown.clone();
@@ -357,7 +357,7 @@ impl PoolManager {
     ) -> Moved {
         let turn = recover_mutex(self.inner.persist.lock());
         let mut state = self.state();
-        let since = Self::next_since(&mut state);
+        let since = self.next_since(&mut state);
         let Some(a) = state
             .pools
             .get_mut(pool)
@@ -366,7 +366,7 @@ impl PoolManager {
         else {
             return Moved::NotHeld;
         };
-        if lapsed(a) {
+        if lapsed(a, || self.now_ms()) {
             return Moved::NotHeld;
         }
         let element = a.element(element_id);
@@ -378,7 +378,7 @@ impl PoolManager {
                 .pools
                 .get(pool)
                 .and_then(|p| p.assigned.get(element_id));
-            first_lapsed(&[at]).is_some()
+            first_lapsed(&[at], || self.now_ms()).is_some()
         };
         let wrote = self.write_with(state, &[(pool, element_id, &to, since)], ended);
         let written = wrote == Wrote::Done;
@@ -434,12 +434,12 @@ impl PoolManager {
                 at.filter(|a| a.phase == Phase::Held && a.owner.is_terminal())
             })
             .collect();
-        if let Some(at) = first_lapsed(&list) {
+        if let Some(at) = first_lapsed(&list, || self.now_ms()) {
             return MovedAll::NotHeld(at);
         }
         let mut entries: Vec<(&str, &str, &Owner, u64)> = Vec::new();
         for HeldRef { pool, id } in elements {
-            let since = Self::next_since(&mut state);
+            let since = self.next_since(&mut state);
             if let Some(a) = state
                 .pools
                 .get_mut(pool)
@@ -456,7 +456,7 @@ impl PoolManager {
                 .iter()
                 .map(|e| state.pools.get(&e.pool).and_then(|p| p.assigned.get(&e.id)))
                 .collect();
-            first_lapsed(&list)
+            first_lapsed(&list, || self.now_ms())
         };
         let wrote = self.write_with(state, &entries, || ended_at().is_some());
         let ended = ended_at().filter(|_| wrote == Wrote::Stopped);
@@ -525,7 +525,7 @@ impl PoolManager {
     fn give_back_to_terminal(&self, pool: &str, element_id: &str, from: &Owner) -> bool {
         let _turn = recover_mutex(self.inner.persist.lock());
         let mut state = self.state();
-        let now = crate::runner_host::now_ms();
+        let now = self.now_ms();
         let Some(a) = state
             .pools
             .get_mut(pool)

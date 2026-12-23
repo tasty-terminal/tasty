@@ -49,13 +49,13 @@ impl PoolManager {
     /// 저장된 배정을 되살린다. task 의 배정은 그대로 두고 러너가 task 의 상태를 보고 정리한다. 확보된 요소도
     /// 그대로 두고 확보한 쪽이 정리한다. 다만 프로세스를 적지 않은 터미널로는 돌아갈 수 없다. 터미널의
     /// 배정은 프로세스를 적은 것만, 그 프로세스가 살아 있고(생사를 판정하지 못하면 살아 있는 것으로 본다) 사용
-    /// 시간이 남았을 때 남긴다. surface 만 적힌 배정은 그 surface 가 이 프로세스의
+    /// 시간이 `now` 에 남았을 때 남긴다. surface 만 적힌 배정은 그 surface 가 이 프로세스의
     /// 것이 아니므로 남기지 않는다.
     ///
     /// 파일이 없으면 배정이 없는 것이다. 파일이 있는데 읽거나 해석하지 못하면 `Err` 다. 그때는 누가 무엇을
     /// 쥐었는지 모르므로 아무것도 되살리지 않고, 호출자는 읽을 때까지 배정하지 않는다. 터미널의 배정을
     /// 되살렸으면 `Ok(true)` 다.
-    pub(super) fn restore(state: &mut State, dir: &Path) -> Result<bool, String> {
+    pub(super) fn restore(state: &mut State, dir: &Path, now: u64) -> Result<bool, String> {
         let path = dir.join_local(ASSIGNMENTS_FILE);
         let unreadable = |e: &dyn std::fmt::Display| {
             format!(
@@ -72,7 +72,6 @@ impl PoolManager {
         let saved: Saved = serde_json::from_str(&text).map_err(|e| unreadable(&e))?;
         let mut terminals = false;
         let mut last_since = 0;
-        let now = crate::runner_host::now_ms();
         for (name, pool) in saved.pools {
             let at = state.pools.entry(name.clone()).or_default();
             at.created = pool.created;

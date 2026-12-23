@@ -115,7 +115,7 @@ fn ending_a_hold_that_cannot_be_written_leaves_it_held() {
 /// 없어도 사용 시간이 다한 배정이 돌아온다.
 #[test]
 fn a_restarted_host_returns_a_restored_assignment_whose_time_ends_without_any_request() {
-    let f = fixture();
+    let (f, time) = timed_fixture();
     f.slots("slots", 1);
     let brief = Owner::Terminal(TerminalOwner {
         for_ms: Some(700),
@@ -137,9 +137,9 @@ fn a_restarted_host_returns_a_restored_assignment_whose_time_ends_without_any_re
             .contains(&format!("\"{}\"", element.id))
     };
     assert!(named(&record), "the record names the element");
-    let again = PoolManager::new();
-    again.set_dir(copy.path().to_path_buf());
+    let again = time.manager(copy.path());
     again.watch_restored();
+    time.advance(700);
     // 그 뒤로 이 관리자에는 아무 요청도 하지 않는다. 파일만 본다.
     let mut gone = false;
     for _ in 0..600 {
@@ -226,7 +226,7 @@ fn the_list_shows_no_owner_before_the_assignment_is_written_and_none_that_is_not
 /// 되돌리면 끝난 터미널이 아니라 풀로 간다.
 #[test]
 fn an_assignment_whose_use_time_ran_out_is_handed_to_nobody_unless_it_was_held_before() {
-    let f = fixture();
+    let (f, time) = timed_fixture();
     f.slots("slots", 3);
     let brief = || {
         Owner::Terminal(TerminalOwner {
@@ -243,7 +243,7 @@ fn an_assignment_whose_use_time_ran_out_is_handed_to_nobody_unless_it_was_held_b
     );
     // 만료됐지만 주기 점검이 아직 반납하지 않은 배정.
     let lapsed = f.take("slots", &brief()).expect("the last element");
-    pause(160);
+    time.advance(160);
     assert_eq!(
         f.pools.take_given("slots", &lapsed.id, plan_task()),
         Moved::NotHeld
@@ -288,7 +288,7 @@ fn a_hold_outlives_its_terminal_and_is_then_undone_into_the_pool() {
 /// 메모리가 거절한 주인을 되살린다.
 #[test]
 fn a_move_that_was_written_stands_when_the_use_time_runs_out_during_the_write() {
-    let f = fixture();
+    let (f, time) = timed_fixture();
     f.slots("slots", 1);
     let terminal = Owner::Terminal(TerminalOwner {
         for_ms: Some(150),
@@ -299,9 +299,8 @@ fn a_move_that_was_written_stands_when_the_use_time_runs_out_during_the_write() 
     let at_stop = Arc::new(std::sync::Mutex::new(None));
     let (dir, seen) = (f.dir.path().to_path_buf(), at_stop.clone());
     at_write(&f, 1, move || {
-        pause(300);
-        let again = PoolManager::new();
-        again.set_dir(dir.clone());
+        time.advance(300);
+        let again = time.manager(&dir);
         *seen.lock().expect("the view") = Some(again.held_by_tasks(None).len());
     });
     assert!(done(&f.pools.take_given("slots", &held.id, plan_task())));
@@ -318,7 +317,7 @@ fn a_move_that_was_written_stands_when_the_use_time_runs_out_during_the_write() 
 /// 넘기지 않는다. 메모리도 파일도 그 task 를 주인으로 적지 않는다.
 #[test]
 fn a_use_time_that_runs_out_before_the_record_is_replaced_stops_the_move() {
-    let f = fixture();
+    let (f, time) = timed_fixture();
     f.slots("slots", 1);
     let terminal = Owner::Terminal(TerminalOwner {
         for_ms: Some(150),
@@ -326,7 +325,7 @@ fn a_use_time_that_runs_out_before_the_record_is_replaced_stops_the_move() {
     });
     let held = f.take("slots", &terminal).expect("an element");
     let record = std::fs::read(assignments_file(&f)).expect("the record");
-    f.pools.before_rename(|| pause(300));
+    f.pools.before_rename(move || time.advance(300));
     assert_eq!(
         f.pools.take_given("slots", &held.id, plan_task()),
         Moved::NotHeld
@@ -349,7 +348,7 @@ fn a_use_time_that_runs_out_before_the_record_is_replaced_stops_the_move() {
 /// 여럿을 확보하는 쓰기도 같다. 쓰는 동안 하나의 배정이 끝나면 하나도 확보하지 않는다.
 #[test]
 fn a_use_time_that_runs_out_before_the_record_is_replaced_stops_the_whole_hold() {
-    let f = fixture();
+    let (f, time) = timed_fixture();
     f.slots("slots", 2);
     let lasting = f
         .take("slots", &Owner::Terminal(process_owner(true)))
@@ -359,7 +358,7 @@ fn a_use_time_that_runs_out_before_the_record_is_replaced_stops_the_whole_hold()
         ..process_owner(true)
     });
     let held = f.take("slots", &brief).expect("the other element");
-    f.pools.before_rename(|| pause(300));
+    f.pools.before_rename(move || time.advance(300));
     let refs = [at_slots(&lasting), at_slots(&held)];
     assert_eq!(f.pools.hold(HOLDER, &refs), MovedAll::NotHeld(1));
     f.pools.before_rename(|| {});
@@ -371,14 +370,14 @@ fn a_use_time_that_runs_out_before_the_record_is_replaced_stops_the_whole_hold()
 /// 이미 사용 시간이 다한 배정은 쓰기 전에 걸러져 파일을 건드리지 않는다.
 #[test]
 fn a_lapsed_assignment_is_refused_before_anything_is_written() {
-    let f = fixture();
+    let (f, time) = timed_fixture();
     f.slots("slots", 1);
     let terminal = Owner::Terminal(TerminalOwner {
         for_ms: Some(40),
         ..process_owner(true)
     });
     let held = f.take("slots", &terminal).expect("an element");
-    pause(90);
+    time.advance(90);
     let writes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let count = writes.clone();
     f.pools.after_write(move || {
@@ -436,7 +435,7 @@ fn elements_whose_hold_cannot_be_written_all_stay_with_their_terminal() {
 /// 하나라도 터미널의 배정이 끝났거나 터미널의 것이 아니면 하나도 확보하지 않고, 어느 것인지 알린다.
 #[test]
 fn one_element_no_terminal_holds_stops_the_whole_hold() {
-    let f = fixture();
+    let (f, time) = timed_fixture();
     f.slots("slots", 3);
     let lasting = f
         .take("slots", &Owner::Terminal(process_owner(true)))
@@ -447,7 +446,7 @@ fn one_element_no_terminal_holds_stops_the_whole_hold() {
     });
     let lapsed = f.take("slots", &brief).expect("a second element");
     let running = f.take("slots", &plan_task()).expect("the last element");
-    pause(120);
+    time.advance(120);
     for other in [&lapsed, &running] {
         let refs = [at_slots(&lasting), at_slots(other)];
         assert_eq!(f.pools.hold(HOLDER, &refs), MovedAll::NotHeld(1));

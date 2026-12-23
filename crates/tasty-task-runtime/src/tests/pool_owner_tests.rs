@@ -563,7 +563,7 @@ mod boundaries {
     /// 시간은 조회가 다 끝난 뒤의 한 시각으로 보므로 하나도 확보하지 않는다.
     #[test]
     fn a_use_time_that_runs_out_while_the_other_holders_are_checked_stops_the_whole_hold() {
-        let f = fixture();
+        let (f, time) = timed_fixture();
         f.slots("slots", 2);
         let brief = Owner::Terminal(TerminalOwner {
             for_ms: Some(400),
@@ -578,7 +578,7 @@ mod boundaries {
         BETWEEN_CHECKS.with(|hook| {
             *hook.borrow_mut() = Some(Box::new(move || {
                 if calls.fetch_add(1, Ordering::SeqCst) == 1 {
-                    pause(700);
+                    time.advance(700);
                 }
             }));
         });
@@ -594,15 +594,16 @@ mod boundaries {
     #[test]
     fn the_watch_does_not_return_an_element_on_the_first_use_time_while_the_corrected_one_is_written()
      {
-        let f = fixture();
+        let (f, time) = timed_fixture();
         f.slots("slots", 1);
         let writes = AtomicUsize::new(0);
         let pools = f.pools.clone();
+        let asked = time.clock.now_ms();
         let watch = Arc::new(std::sync::Mutex::new(None));
         let started = watch.clone();
         f.pools.after_write(move || {
             match writes.fetch_add(1, Ordering::SeqCst) {
-                0 => pause(1_700),
+                0 => time.advance(1_700),
                 1 => {
                     // 다시 센 시각이 파일에 적혔고 확정은 아직 메모리를 바꾸지 않았다.
                     let pools = pools.clone();
@@ -617,7 +618,6 @@ mod boundaries {
             for_ms: Some(1_500),
             ..process_owner(true)
         });
-        let asked = crate::runner_host::now_ms();
         let grant = f
             .pools
             .acquire_grant("slots", &owner, None, None, None, &stop())

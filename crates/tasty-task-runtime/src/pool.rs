@@ -347,6 +347,9 @@ struct Inner {
     /// 시험이 임시 파일을 쓴 뒤 이름을 바꾸기 직전에 끼워 넣는 일. 쓰는 동안 주인이 끝나는 경합을 만든다.
     #[cfg(test)]
     before_rename: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
+    /// 시험이 직접 움직이는 시각. 없으면 컴퓨터의 시각이다.
+    #[cfg(test)]
+    clock: Mutex<Option<crate::runner_host::HoldingClock>>,
 }
 
 /// 확정한 배정. 요소의 값과 주인, 배정 시각은 확정한 그 차례의 것이다.
@@ -376,6 +379,8 @@ impl Default for PoolManager {
                 after_write: Mutex::new(None),
                 #[cfg(test)]
                 before_rename: Mutex::new(None),
+                #[cfg(test)]
+                clock: Mutex::new(None),
             }),
         }
     }
@@ -447,6 +452,15 @@ impl PoolManager {
         Self::default()
     }
 
+    /// 배정 시각과 사용 시간에 쓰는 지금 시각.
+    fn now_ms(&self) -> u64 {
+        #[cfg(test)]
+        if let Some(clock) = recover_mutex(self.inner.clock.lock()).as_ref() {
+            return clock.now_ms();
+        }
+        crate::runner_host::now_ms()
+    }
+
     /// 정의 폴더를 고정한다. 정하지 않으면 요청 때마다 데이터 홈의 `pools` 다.
     pub fn set_dir(&self, dir: PathBuf) {
         *recover_mutex(self.inner.dir.lock()) = Some(dir);
@@ -467,7 +481,7 @@ impl PoolManager {
         if let Some(dir) = dir
             && state.loaded.as_ref() != Some(&dir)
         {
-            match Self::restore(&mut state, &dir) {
+            match Self::restore(&mut state, &dir, self.now_ms()) {
                 Ok(terminals) => {
                     state.loaded = Some(dir);
                     state.unreadable = None;
@@ -830,7 +844,7 @@ impl PoolManager {
                 value: element.value.clone(),
                 same_machine: element.same_machine,
                 phase: Phase::Preparing,
-                since_ms: crate::runner_host::now_ms(),
+                since_ms: self.now_ms(),
                 origin: None,
                 orphaned: false,
                 returning: None,
@@ -1022,6 +1036,11 @@ impl PoolManager {
     /// 배정 표의 임시 파일을 쓴 뒤 이름을 바꾸기 직전마다 `f` 를 부른다.
     pub(crate) fn before_rename(&self, f: impl Fn() + Send + Sync + 'static) {
         *recover_mutex(self.inner.before_rename.lock()) = Some(Arc::new(f));
+    }
+
+    /// 이 관리자가 `clock` 의 시각을 쓰게 한다. 풀을 처음 쓰기 전에 부른다.
+    pub(crate) fn set_clock(&self, clock: crate::runner_host::HoldingClock) {
+        *recover_mutex(self.inner.clock.lock()) = Some(clock);
     }
 }
 

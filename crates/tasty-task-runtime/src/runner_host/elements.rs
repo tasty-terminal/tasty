@@ -562,6 +562,19 @@ impl HostExecutor {
         }
     }
 
+    /// 그 task 의 요청 스레드가 결과를 두고 끝나기를 기다린다. 결과는 가져가지 않는다.
+    #[cfg(all(test, unix))]
+    pub(super) fn wait_element_job(&self, task_id: &TaskId) {
+        let job = self.element_jobs.get(task_id).expect("a pool request");
+        let ended = tasty_utils::test_wait::holds_by_every(
+            Instant::now() + Duration::from_secs(30),
+            Duration::from_millis(1),
+            |_| job.thread.is_finished(),
+        );
+        assert!(ended, "the pool request of task {task_id} did not end");
+        assert!(matches!(*slot(&job.slot), Slot::Done(Ok(_))));
+    }
+
     pub(super) fn drop_element_job(&mut self, task_id: &TaskId) {
         self.unavailable.remove(task_id);
         self.fresh_takes.remove(task_id);
