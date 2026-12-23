@@ -137,7 +137,9 @@ pub use drawing::attention::{
 pub use drawing::dashed_edge::paint_dashed_outline;
 pub use drawing::display_text::nfc as display_nfc;
 pub use drawing::drop_target::{DropTintSlot, paint_drop_ring, paint_drop_tint};
-pub use drawing::held_press::{PointerPress, pointer_press, watch_pointer_presses};
+pub use drawing::held_press::{
+    PointerPress, hover_button_in_use, pointer_press, watch_pointer_presses,
+};
 pub use drawing::label_font::{
     label_font, label_font_family, label_font_family_for, set_label_language,
 };

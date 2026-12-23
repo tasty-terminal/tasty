@@ -138,6 +138,16 @@ pub fn pointer_press(ctx: &egui::Context, key: egui::Id, lost: bool) -> PointerP
     press
 }
 
+/// hover일 때만 그리는 버튼을 이번 패스에도 그려야 하는지. 포인터가 버튼 위에 있거나, 버튼을 누르고 있거나, 방금 뗐으면
+/// 참이다.
+///
+/// 이런 버튼을 담은 칸의 `hovered()`만 보고 그리면 클릭을 잃는다. egui는 떼는 패스에 클릭된 위젯만 hover로 보므로 칸의
+/// hover가 꺼지고, 그 패스에 버튼을 등록하지 않으면 클릭을 받을 곳이 없다.
+pub fn hover_button_in_use(ctx: &egui::Context, button: egui::Id) -> bool {
+    ctx.read_response(button)
+        .is_some_and(|r| r.hovered() || r.is_pointer_button_down_on() || r.clicked())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

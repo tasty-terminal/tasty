@@ -1683,6 +1683,15 @@ mod tests {
             ),
             "{kept:?}"
         );
+        // 비활성 탭의 닫기 버튼도 누르는 동안 남아 그 탭을 닫는다.
+        let kept = click_while_a_tab_closes(close, Primary, 2, 0);
+        assert!(
+            matches!(
+                kept.as_slice(),
+                [TabBarAction::CloseTab { tab_index: 0, .. }]
+            ),
+            "{kept:?}"
+        );
         let gone = click_while_a_tab_closes(close, Primary, 0, 1);
         assert!(gone.is_empty(), "{gone:?}");
         let marker = |id: egui::Id| id.with("html_script_marker");
@@ -1696,6 +1705,60 @@ mod tests {
         );
         let gone = click_while_a_tab_closes(marker, Primary, 0, 1);
         assert!(gone.is_empty(), "{gone:?}");
+    }
+
+    /// 비활성 탭의 닫기 버튼은 포인터가 탭 위에 있거나 누르는 동안 보이고, 떼면 그 탭을 닫는다.
+    #[test]
+    fn an_inactive_tabs_close_button_stays_until_its_click_is_taken() {
+        let pane = mk_pane(1, &["a", "b"], 0, true);
+        let tab = tab_widget_id(pane.tab_key(1));
+        let ctx = tasty_egui_theme::new_context();
+        let frame = |events: Vec<egui::Event>| {
+            let mut actions = Vec::new();
+            let raw = egui::RawInput {
+                events,
+                ..Default::default()
+            };
+            run_frame(&ctx, &pane, raw, &mut actions);
+            actions.retain(|action| !matches!(action, TabBarAction::AutoScrollToActiveTab { .. }));
+            actions
+        };
+        let close = || {
+            ctx.read_response(tab.with("close"))
+                .map(|r| r.rect.center())
+        };
+        // Area가 크기를 재고 페이드인을 마칠 때까지 입력 없이 그린다.
+        for _ in 0..30 {
+            frame(Vec::new());
+        }
+        assert!(close().is_none(), "no pointer on the tab");
+        let on_tab = ctx.read_response(tab).expect("the tab").rect.center();
+        frame(vec![egui::Event::PointerMoved(on_tab)]);
+        frame(Vec::new());
+        let at = close().expect("the pointer is on the tab");
+        frame(vec![egui::Event::PointerMoved(at)]);
+        let button = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        for events in [vec![button(true)], Vec::new(), Vec::new()] {
+            let held = frame(events);
+            assert!(held.is_empty(), "{held:?}");
+            assert!(close().is_some(), "the button is held");
+        }
+        let released = frame(vec![button(false)]);
+        assert!(
+            matches!(
+                released.as_slice(),
+                [TabBarAction::CloseTab { tab_index: 1, .. }]
+            ),
+            "{released:?}"
+        );
+        frame(vec![egui::Event::PointerMoved(egui::pos2(20.0, 300.0))]);
+        frame(Vec::new());
+        assert!(close().is_none(), "the pointer left the tab");
     }
 
     /// 분홍 화살표 클릭은 한 칸 스크롤만 낸다. 대상으로 건너뛰거나 포커스를 옮기지 않는다.

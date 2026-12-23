@@ -608,6 +608,22 @@ fn a_tab_close_press_closes_no_other_tab() {
     });
 }
 
+/// 비활성 탭에 포인터를 올려 닫기 버튼을 누르면 그 탭이 닫히고 활성 탭은 그대로다.
+#[test]
+fn an_inactive_tabs_close_button_closes_it() {
+    alone!("an_inactive_tabs_close_button_closes_it");
+    with_three_tabs(|app, window, tabs| {
+        let left = egui::PointerButton::Primary;
+        let other = || ("surface.list", json!({}));
+        click_across(app, window, tab_widget(tabs[0]), left, other(), None);
+        // 닫기 버튼은 포인터가 탭 위에 있을 때 보인다.
+        hover(app, window, tab_widget(tabs[1]));
+        let button = tab_widget(tabs[1]).with("close");
+        click_across(app, window, button, left, other(), None);
+        assert_eq!(shown_tabs(app).1, [tabs[0], tabs[2]]);
+    });
+}
+
 /// 끄는 동안 앞 탭이 닫혀도 끌던 탭이 옮겨지고, 끌던 탭이 닫히면 순서를 바꾸지 않고 끝난다.
 #[test]
 fn a_tab_drag_keeps_its_target_when_another_closes() {

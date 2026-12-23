@@ -263,6 +263,9 @@ fn tab_strip(
             ui.scope_id().with(("explorer_tab", i)),
             egui::Sense::click(),
         );
+        // 포인터가 닫기 버튼 위에 있으면 egui는 탭이 아니라 버튼만 hover로 본다.
+        let close_id = ui.scope_id().with(("explorer_tab_close", i));
+        let hovered = resp.hovered() || tasty_ui_widgets::hover_button_in_use(ui.ctx(), close_id);
 
         if i > 0 && !is_active {
             ui.painter().vline(
@@ -284,7 +287,7 @@ fn tab_strip(
             );
             ui.painter()
                 .rect_filled(indicator, 0.0, theme.accent_primary().to_egui());
-        } else if resp.hovered() {
+        } else if hovered {
             ui.painter()
                 .rect_filled(tab_rect, 0.0, theme.overlay_hover().to_egui_premultiplied());
         }
@@ -310,7 +313,7 @@ fn tab_strip(
         );
 
         // close ✕ — 활성 상시 / 비활성 hover. 탭이 1개면 표시하지 않음.
-        if panel.tabs.len() > 1 && (is_active || resp.hovered()) {
+        if panel.tabs.len() > 1 && (is_active || hovered) {
             let close_rect = egui::Rect::from_min_size(
                 egui::pos2(
                     tab_rect.max.x - pad_x - icon_xs,
@@ -318,11 +321,7 @@ fn tab_strip(
                 ),
                 egui::vec2(icon_xs, icon_xs),
             );
-            let close_resp = ui.interact(
-                close_rect,
-                ui.scope_id().with(("explorer_tab_close", i)),
-                egui::Sense::click(),
-            );
+            let close_resp = ui.interact(close_rect, close_id, egui::Sense::click());
             icons::CLOSE
                 .image(icon_xs, theme.text_muted().to_egui())
                 .paint_at(ui, close_rect);
@@ -1615,6 +1614,10 @@ mod virtual_tests;
 #[cfg(test)]
 #[path = "explorer/tests/seg_toggle_tests.rs"]
 mod seg_toggle_tests;
+
+#[cfg(test)]
+#[path = "explorer/tests/tab_strip_tests.rs"]
+mod tab_strip_tests;
 
 #[cfg(test)]
 mod tests {

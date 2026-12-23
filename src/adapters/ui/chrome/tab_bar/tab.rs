@@ -194,14 +194,18 @@ pub(super) fn draw_tab(
             paint_loading_tooltip(ui, context, &resp, name, tab_rect);
         }
         // lock 칸은 click만 받아 click_and_drag인 탭 응답의 hover를 빼앗지 않는다. lock hover에도 close가 보인다.
-        let show_close = !pending && (is_active || resp.hovered());
+        let close_id = tab_id.with("close");
+        let show_close = !pending
+            && (is_active
+                || resp.hovered()
+                || tasty_ui_widgets::hover_button_in_use(ui.ctx(), close_id));
         let close_clicked = if show_close {
             let close_rect = slot_rect(cluster.close);
             // 닫기 칸의 입력과 아이콘을 뷰포트 안으로 자른다. 스크롤로 가려진 탭의 닫기 칸이
             // 스크롤 화살표 밑에 놓여도 화살표 클릭을 가로채지 않는다.
             let prev_clip = ui.clip_rect();
             ui.set_clip_rect(clip_rect.intersect(prev_clip));
-            let cr = ui.interact(close_rect, tab_id.with("close"), super::POINTER_CLICK);
+            let cr = ui.interact(close_rect, close_id, super::POINTER_CLICK);
             if cr.hovered() {
                 painter.rect_filled(
                     close_rect,
