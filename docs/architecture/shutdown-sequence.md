@@ -60,7 +60,7 @@ Preset 완료 수거는 새 capture를 접수하지 않는다. 이미 끝난 cap
 
 Linux에서 `src/boot.rs`의 `run_gui`는 `App` 생성 전에 winit의 `OwnedDisplayHandle`을
 보관한다. `run_app`은 이벤트 루프를 소비하며, `App`의 View와 Window는 공유
-`gpu_instance`·`gpu_adapter`보다 먼저 해제된다. 따라서 Window의 연결 소유권만으로는
+`gpu_instance`·`shared_gpu`보다 먼저 해제된다. 따라서 Window의 연결 소유권만으로는
 마지막 GPU destructor가 끝날 때까지 native display를 유지할 수 없다.
 Wayland의 GLES/EGL 정리는 surface에서 빌린 display를 다시 사용하므로,
 실제 렌더링에 선택된 adapter가 Vulkan이어도 이 수명이 필요하다.

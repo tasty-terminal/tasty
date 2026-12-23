@@ -298,9 +298,9 @@ pub(crate) struct App {
     /// 창마다 Instance를 만들지 않도록 공유한다. 모든 surface보다 오래 유지한다.
     #[cfg(feature = "gui")]
     pub(crate) gpu_instance: Arc<std::sync::OnceLock<wgpu::Instance>>,
-    /// 첫 창의 surface로 선택한 어댑터를 다른 창에서도 재사용한다.
+    /// 첫 창의 surface로 선택한 어댑터와 열린 창들의 device를 다른 창에서도 재사용한다.
     #[cfg(feature = "gui")]
-    pub(crate) gpu_adapter: Option<Arc<wgpu::Adapter>>,
+    pub(crate) shared_gpu: crate::gpu::shared_device::SharedGpu,
     /// 다른 윈도우에 마지막으로 알린 공용 목록 원본 리비전(Explorer 즐겨찾기, 포트 즐겨찾기).
     #[cfg(feature = "gui")]
     pub(crate) shared_lists_announced: [u64; 2],
@@ -496,7 +496,7 @@ impl App {
             transfer_progress_tx,
             transfer_progress_rx,
             gpu_instance: Default::default(),
-            gpu_adapter: None,
+            shared_gpu: Default::default(),
             shared_lists_announced: [0, 0],
         };
         app.hold_marked_targets();
@@ -568,7 +568,7 @@ impl App {
         crate::clipboard::terminal::TerminalClipboard::new(window, self.view.display_owner.clone())
     }
 
-    /// 창별 GPU 상태를 만들되 instance와 첫 창에서 선택한 adapter는 공유한다.
+    /// 창별 GPU 상태를 만들되 instance, 첫 창에서 선택한 adapter, 열린 창의 device는 공유한다.
     #[cfg(feature = "gui")]
     pub(crate) fn create_gpu_state(
         &mut self,
@@ -625,9 +625,9 @@ impl App {
         let proxy = self.view.proxy.clone();
         let display_owner = self.view.display_owner.clone();
         let window_for_clipboard = window.clone();
-        let build = |selected: &mut Option<Arc<wgpu::Adapter>>| {
+        let build = |shared: &mut crate::gpu::shared_device::SharedGpu| {
             let mut gpu = pollster::block_on(async move {
-                if selected.is_none() {
+                if shared.adapter.is_none() {
                     #[cfg(debug_assertions)]
                     if let Some(ms) = std::env::var("TASTY_DEBUG_INITIAL_DEVICE_STALL_MS")
                         .ok()
@@ -639,13 +639,18 @@ impl App {
                     }
                     let adapter =
                         select_gpu_adapter(instance.get_or_init(new_gpu_instance), &window).await?;
-                    *selected = Some(Arc::new(adapter));
+                    shared.adapter = Some(Arc::new(adapter));
                 }
-                let adapter =
-                    Arc::clone(selected.as_ref().expect("gpu_adapter set above when None"));
+                let adapter = Arc::clone(
+                    shared
+                        .adapter
+                        .as_ref()
+                        .expect("adapter set above when None"),
+                );
                 GpuState::new_with_font(
                     instance.get().expect("selected GPU has an instance"),
                     &adapter,
+                    &mut shared.device,
                     window,
                     appearance,
                     theme_runtime,
@@ -659,9 +664,9 @@ impl App {
             Ok(gpu)
         };
         if self.hub.ipc_server.is_some() || self.state.boot.is_some() {
-            self.with_native_resources(|_, selected| build(selected))
+            self.with_native_resources(|_, shared| build(shared))
         } else {
-            build(&mut self.gpu_adapter)
+            build(&mut self.shared_gpu)
         }
     }
 }

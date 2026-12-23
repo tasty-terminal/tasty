@@ -57,6 +57,9 @@ disallowed-methods = [
     { path = "jiff::tz::TimeZone::try_system", reason = "clock::local_zone을 사용하세요." },
     { path = "jiff::Timestamp::now", reason = "clock::now을 사용하세요." },
     { path = "jiff::ZonedDateTime::now", reason = "clock::now을 사용하세요." },
+
+    # 분야: GPU
+    { path = "wgpu::Device::poll", reason = "장치 분실이 이 호출에서 드러나면 패닉합니다. 끝난 제출을 거두려면 빈 queue.submit을 사용하세요.", allow-invalid = true },
 ]
 
 # 운영체제 인증을 제외한 대화상자는 Tasty UI에서 그린다.

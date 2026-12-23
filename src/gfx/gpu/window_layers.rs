@@ -89,6 +89,7 @@ impl WindowLayers for MainWindowLayers<'_> {
         #[cfg(target_os = "macos")]
         if self.state.toasts.present_opens_cutout() {
             let submitted = self.gpu.queue.submit([]);
+            #[allow(clippy::disallowed_methods)] // reason: present 제출이 끝나기를 기다린다
             if let Err(e) = self.gpu.device.poll(wgpu::PollType::Wait {
                 submission_index: Some(submitted),
                 timeout: None,

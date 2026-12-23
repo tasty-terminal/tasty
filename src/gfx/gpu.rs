@@ -17,6 +17,9 @@ mod ime_field;
 pub(crate) mod ime_permission;
 pub(crate) mod input_pass;
 pub(crate) mod loading;
+#[cfg(all(test, debug_assertions, target_os = "linux"))]
+#[path = "gpu/tests/lost_device_tests.rs"]
+mod lost_device_tests;
 #[cfg(windows)]
 mod overlay_bitmap;
 mod overlay_paint;
@@ -28,6 +31,10 @@ mod screenshot;
 #[cfg(all(test, debug_assertions, target_os = "linux"))]
 #[path = "gpu/tests/secondary_surface_tests.rs"]
 mod secondary_surface_tests;
+pub(crate) mod shared_device;
+#[cfg(all(test, debug_assertions, target_os = "linux"))]
+#[path = "gpu/tests/shared_device_tests.rs"]
+mod shared_device_tests;
 mod shell_setup;
 mod surface_error;
 mod surface_frame;
@@ -300,6 +307,8 @@ pub struct GpuState {
     window_cursor_reset: bool,
     /// 타이틀바 닫기 등을 해당 창의 AppEvent로 보내는 proxy.
     pub(super) proxy: EventLoopProxy<AppEvent>,
+    /// 이 창이 쥔 공유 device. 위의 GPU 자원이 모두 놓인 뒤 버려지도록 마지막에 둔다.
+    _device_lease: shared_device::DeviceLease,
 }
 
 impl GpuState {
@@ -317,6 +326,7 @@ impl GpuState {
         Self::new_with_font(
             instance,
             adapter,
+            &mut shared_device::DeviceSlot::default(),
             window,
             appearance,
             Some(theme_runtime),
@@ -331,7 +341,8 @@ impl GpuState {
     #[allow(clippy::too_many_arguments)] // reason: same window bootstrap resources plus a premeasured terminal font
     pub(crate) async fn new_with_font(
         instance: &wgpu::Instance,
-        adapter: &Arc<wgpu::Adapter>,
+        adapter: &wgpu::Adapter,
+        devices: &mut shared_device::DeviceSlot,
         window: Arc<Window>,
         appearance: &AppearanceSettings,
         theme_runtime: Option<tasty_themes::ThemeRuntime>,
@@ -342,52 +353,16 @@ impl GpuState {
         let size = window.inner_size();
         let scale_factor = window.scale_factor() as f32;
 
-        let surface = instance.create_surface(window.clone())?;
-
         tracing::info!(
             "GPU adapter: {} ({:?})",
             adapter.get_info().name,
             adapter.get_info().backend
         );
 
-        let (device, queue) = adapter
-            .request_device(&wgpu::DeviceDescriptor {
-                label: Some("tasty_device"),
-                required_features: wgpu::Features::empty(),
-                required_limits: wgpu::Limits::default(),
-                memory_hints: wgpu::MemoryHints::MemoryUsage,
-                experimental_features: wgpu::ExperimentalFeatures::disabled(),
-                trace: wgpu::Trace::Off,
-            })
-            .await?;
-
-        let surface_caps = surface.get_capabilities(adapter);
-        let surface_format = surface_caps
-            .formats
-            .iter()
-            .find(|f| !f.is_srgb())
-            .copied()
-            .or_else(|| surface_caps.formats.first().copied())
-            .ok_or_else(|| anyhow::anyhow!("no supported surface format found"))?;
-
-        // 가상 디스플레이에서는 Fifo만으로 프레임 상한을 알 수 없어 실제 선택값을 기록한다.
-        let present_mode = pick_present_mode(&surface_caps.present_modes);
-        tracing::info!(
-            "surface present_mode={present_mode:?} (available: {:?})",
-            surface_caps.present_modes
-        );
-        let config = initial_surface_config(
-            size,
-            device.limits().max_texture_dimension_2d,
-            surface_format,
-            present_mode,
-            surface_caps
-                .alpha_modes
-                .first()
-                .copied()
-                .unwrap_or(wgpu::CompositeAlphaMode::Auto),
-        );
-        surface.configure(&device, &config);
+        let (surface, config, lease) =
+            shared_device::configured_surface(instance, adapter, devices, &window, size).await?;
+        let (device, queue) = (lease.0.device.clone(), lease.0.queue.clone());
+        let surface_format = config.format;
         #[cfg(target_os = "macos")]
         drawable::main(&window);
 
@@ -524,6 +499,7 @@ impl GpuState {
             egui_input_cuts: Default::default(),
             window_cursor_reset: false,
             proxy,
+            _device_lease: lease,
         })
     }
 

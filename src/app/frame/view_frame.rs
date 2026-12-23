@@ -300,12 +300,12 @@ impl App {
                 == crate::state::pointer::webview_overlay::OverlayHostSlot::Attached
         {
             let instance = self.gpu_instance.clone();
-            self.with_native_resources(|views, adapter| {
+            self.with_native_resources(|views, shared| {
                 if let Some(view) = views.views.get_mut(&id).and_then(|v| v.as_main_mut()) {
                     super::super::webview::webview_sync::settle_overlay_host(
                         view,
                         instance.get().expect("rendering window has a GPU"),
-                        adapter.as_deref(),
+                        shared.adapter.as_deref(),
                     );
                 }
             });
@@ -319,6 +319,30 @@ impl App {
         self.begin_plugin_field_edit(id);
         self.poll_port_scans();
         self.redraw_windows_for_shared_lists();
+        self.open_queued_menu(id);
+    }
+
+    /// 이 프레임이 맡긴 네이티브 메뉴를 연다. 여는 호출이 사용자가 메뉴를 닫을 때까지 돌아오지 않는 OS가 있어
+    /// domain을 세션 스레드에 넘기고 부른다. 그 사이 창의 engine이 없어졌으면 고른 항목을 버린다.
+    fn open_queued_menu(&mut self, id: winit::window::WindowId) {
+        let queued = self
+            .view
+            .views
+            .get(&id)
+            .and_then(|view| view.as_main())
+            .is_some_and(|main| main.queued_menu.is_some());
+        if !queued {
+            return;
+        }
+        let closed = self.with_native_view(id, |main| main.show_queued_menu());
+        let Some(closed) = closed.flatten() else {
+            return;
+        };
+        if let Some(main) = self.view.views.get_mut(&id).and_then(|v| v.as_main_mut())
+            && let Some(engine) = self.engines.window_read(id)
+        {
+            main.finish_closed_menu(&engine, closed);
+        }
     }
 
     /// 공용 목록(Explorer·포트 즐겨찾기) 원본이 마지막으로 알린 리비전 뒤에 바뀌었으면 모든 메인 윈도우를

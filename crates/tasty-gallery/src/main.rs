@@ -528,6 +528,7 @@ fn capture_to_png(
         let _ = tx.send(r); // 수신자가 사라지면 캡처 결과를 전달할 곳이 없으므로 무시한다.
     });
     // map 콜백 완료를 기다린다.
+    #[allow(clippy::disallowed_methods)] // reason: 읽기 매핑이 끝나기를 기다린다
     if let Err(e) = device.poll(wgpu::PollType::wait_indefinitely()) {
         tracing::warn!("gallery screenshot poll failed: {e}");
         return;

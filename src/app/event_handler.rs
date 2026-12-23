@@ -1453,7 +1453,12 @@ impl App {
             // OLE pumps nested Win32 messages; AppKit can synchronously invoke source callbacks.
             // The View and engine read guards above have both been released.
             if let Some(request) = request {
-                request.start(self.view.proxy.clone());
+                let proxy = self.view.proxy.clone();
+                // DoDragDrop은 사용자가 놓을 때까지 돌아오지 않는다. 그동안 세션 스레드가 domain을 맡는다.
+                #[cfg(target_os = "windows")]
+                self.with_native_resources(|_, _| request.start(proxy));
+                #[cfg(target_os = "macos")]
+                request.start(proxy);
             }
         }
         self.process_preset_edits(id);

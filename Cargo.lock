@@ -5759,6 +5759,7 @@ version = "0.17.3"
 dependencies = [
  "anyhow",
  "arboard",
+ "ash",
  "base64 0.22.1",
  "block2 0.6.2",
  "cc",

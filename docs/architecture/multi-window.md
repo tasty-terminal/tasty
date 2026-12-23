@@ -1,6 +1,6 @@
 # 멀티 윈도우 아키텍처
 
-tasty 는 **단일 프로세스 · 메인 스레드 단일 winit 이벤트 루프**로 여러 OS 윈도우(모달 포함)를 돌린다. 창 스레드가 네이티브 이벤트를 기다리거나 화면을 제출하는 동안에는 세션 스레드(`tasty-session-owner`, `src/app/native_owner.rs`)가 engine·journal·공유 서비스·플러그인 관리자·IPC 서버를 넘겨받아 요청과 출력을 처리하고, 창 콜백이 시작될 때 돌려준다. 소유자는 언제나 한 스레드다. `App`(winit `ApplicationHandler`)이 도메인·외부통신·GUI 세 부분을 합성한다.
+tasty 는 **단일 프로세스 · 메인 스레드 단일 winit 이벤트 루프**로 여러 OS 윈도우(모달 포함)를 돌린다. 창 스레드가 네이티브 이벤트를 기다리거나 창의 GPU 자원을 만들거나 화면을 제출하거나, 닫힐 때까지 돌아오지 않는 네이티브 메뉴·파일 드래그를 여는 동안에는 세션 스레드(`tasty-session-owner`, `src/app/native_owner.rs`)가 engine·journal·공유 서비스·플러그인 관리자·IPC 서버를 넘겨받아 요청과 출력을 처리하고, 창 콜백이 시작될 때 돌려준다. 소유자는 언제나 한 스레드다. `App`(winit `ApplicationHandler`)이 도메인·외부통신·GUI 세 부분을 합성한다.
 
 ## 구조
 
@@ -130,7 +130,13 @@ engine의 존재 여부는 창 관계와 parked 관계를 함께 확인한다. �
 
 ## 윈도우 간 GPU·통신
 
-- 각 View 는 자체 wgpu surface + egui 컨텍스트 보유(`ViewBase.gpu`). wgpu adapter/device 는 공유.
+- 각 View는 자기 wgpu surface, 파이프라인, 글리프 아틀라스와 egui 컨텍스트를 가진다(`ViewBase.gpu`). surface 형식과 표시 방식도 창마다 고른다. wgpu instance와 첫 창의 surface로 고른 adapter는 `App`이 한 번 만들어 나눠 쓴다.
+- wgpu device와 queue는 열린 창들이 나눠 쓴다(`src/gfx/gpu/shared_device.rs`). 첫 창, 새 창, 설정·종료 확인 모달, 플러그인 창이 모두 같은 길로 받는다. device 생성은 드라이버가 돌려줄 때까지 창 스레드를 세우므로, 쓰고 있는 device가 있으면 새 창은 만들지 않고 받는다.
+  - 소유자는 창이다. `App`은 약한 참조만 가지므로 마지막 창이 닫히면 device와 그 메모리를 돌려주고, 다음 창이 새로 만든다.
+  - 창을 닫으면 그 창의 버퍼와 텍스처를 놓은 뒤 빈 제출로 끝난 제출의 자원을 한 번 거둔다. 닫을 때 GPU가 아직 끝내지 않은 제출의 자원은 다음 제출이나 회수 때 돌아온다. Vulkan은 surface를 놓을 때 device가 유휴가 되기를 기다리므로 닫는 즉시 돌아온다.
+  - 창의 surface를 구성하거나 크기를 바꾸거나 놓을 때 그 device의 앞선 제출이 끝나기를 기다린다. device가 하나이므로 다른 창의 제출도 기다린다.
+  - device를 분실하면 다음에 여는 창이 새 device를 만든다. 분실된 device를 쓰던 창은 새 device로 옮기지 않으므로 다시 열어야 한다. 창끼리 device를 나눠 쓰므로 분실은 그 device를 쓰는 모든 창에 미친다.
+  - surface 구성은 창 스레드에서 한다. 창마다 필요하고, 크기를 바꿀 때 창 스레드에서 하는 작업과 같다.
 - 윈도우 간 직접 통신 없음 — 모두 도메인(Core)·Intent 큐를 경유.
 
 ## 단일 프로세스 · 단일 이벤트 루프 근거
@@ -138,7 +144,7 @@ engine의 존재 여부는 창 관계와 parked 관계를 함께 확인한다. �
 | 관점 | 근거 |
 |------|------|
 | 상태 접근 | engine을 가진 스레드(창 스레드 또는 세션 스레드) 하나가 engine을 대여하고 공유 서비스는 필요한 Arc/Mutex를 사용한다. 창끼리 구조 사본을 동기화하는 IPC는 없다 |
-| GPU 리소스 | wgpu adapter/device 윈도우 간 공유 가능 |
+| GPU 리소스 | wgpu adapter·device·queue를 창끼리 나눠 쓴다 |
 | winit 호환 | winit 은 프로세스당 이벤트 루프 1개를 전제 |
 | 크래시 격리 | 셸은 이미 별도 OS 프로세스(PTY) — 셸 크래시가 tasty 로 전파 안 됨 |
 | 리소스 방어 | 스크롤백 상한 + PTY 읽기 채널 버퍼 제한 |

@@ -126,6 +126,7 @@ impl GpuState {
             }
         });
         crate::stall_watchdog::StallSite::Readback.take();
+        #[allow(clippy::disallowed_methods)] // reason: 읽기 매핑이 끝나기를 기다린다
         if let Err(e) = self.device.poll(wgpu::PollType::wait_indefinitely()) {
             tracing::warn!("screenshot poll failed: {e}");
         }

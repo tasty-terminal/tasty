@@ -13,4 +13,5 @@ pub(super) mod menu_target;
 pub(super) mod move_menu;
 pub(crate) mod plugin_menu;
 pub(super) mod preset_actions;
+pub(crate) mod queued_menu;
 pub(super) mod saved_row_menu;

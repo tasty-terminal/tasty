@@ -1078,5 +1078,9 @@ mod halt_event_tests;
 mod closed_workspace_tests;
 
 #[cfg(target_os = "linux")]
+#[path = "native_menu_tests.rs"]
+mod native_menu_tests;
+
+#[cfg(target_os = "linux")]
 #[path = "popup_close_redraw_tests.rs"]
 mod popup_close_redraw_tests;

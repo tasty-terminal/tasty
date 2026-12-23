@@ -15,11 +15,11 @@ use std::sync::{Arc, mpsc::Receiver};
 use std::time::{Duration, Instant};
 use tasty_utils::test_wait::holds_by_every;
 
-const LIMIT: Duration = Duration::from_secs(30);
+pub(super) const LIMIT: Duration = Duration::from_secs(30);
 const AGENT: &str = "child:closed-workspace";
 
 /// 저널에 묶인 engine 하나를 보관한 App. 구조 명령이 실제 저널을 거쳐 공개된다.
-fn app(event_loop: &winit::event_loop::EventLoop<crate::AppEvent>) -> App {
+pub(super) fn app(event_loop: &winit::event_loop::EventLoop<crate::AppEvent>) -> App {
     let mut app = crate::app::preset_shutdown_tests::make_gui(event_loop.create_proxy());
     let mut settings = crate::settings::Settings::default();
     settings.general.shell = "/bin/sh".into();
@@ -62,7 +62,7 @@ fn app(event_loop: &winit::event_loop::EventLoop<crate::AppEvent>) -> App {
     app
 }
 
-fn external(app: &mut App, method: &str, params: Value) -> Receiver<JsonRpcResponse> {
+pub(super) fn external(app: &mut App, method: &str, params: Value) -> Receiver<JsonRpcResponse> {
     park_external_request(
         app,
         json!({"jsonrpc":"2.0","id":1,"method":method,"params":params}),
@@ -70,7 +70,7 @@ fn external(app: &mut App, method: &str, params: Value) -> Receiver<JsonRpcRespo
 }
 
 /// 창 스레드가 멈춘 동안 외부 요청 하나를 끝까지 처리한다.
-fn run_while_lent(app: &mut App, method: &str, params: Value) {
+pub(super) fn run_while_lent(app: &mut App, method: &str, params: Value) {
     let reply = external(app, method, params);
     let response = app
         .with_native_resources(|_, _| reply.recv_timeout(LIMIT))
@@ -79,7 +79,7 @@ fn run_while_lent(app: &mut App, method: &str, params: Value) {
     app.poll_journal_application();
 }
 
-fn workspace_ids(app: &App) -> Vec<u32> {
+pub(super) fn workspace_ids(app: &App) -> Vec<u32> {
     let engines = app.engines();
     let (_, _, engine) = engines.window_pairs().next().expect("window");
     engine

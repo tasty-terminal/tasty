@@ -475,11 +475,11 @@ impl super::App {
 
     pub(in crate::app) fn with_native_resources<R>(
         &mut self,
-        action: impl FnOnce(&mut super::ViewRegistry, &mut Option<Arc<wgpu::Adapter>>) -> R,
+        action: impl FnOnce(&mut super::ViewRegistry, &mut crate::gpu::shared_device::SharedGpu) -> R,
     ) -> R {
         self.publish_domain();
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            action(&mut self.view, &mut self.gpu_adapter)
+            action(&mut self.view, &mut self.shared_gpu)
         }));
         self.reclaim_domain();
         match result {

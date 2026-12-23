@@ -87,6 +87,8 @@ impl OverlayBitmap {
         // The visibility gate requires this frame, never the previous popup. Stop waiting on a stalled GPU.
         let deadline = Instant::now() + Duration::from_millis(250);
         loop {
+            #[allow(clippy::disallowed_methods)]
+            // reason: 읽기 매핑이 끝났는지 상한 안에서 확인한다
             if let Err(e) = gpu.device.poll(wgpu::PollType::Poll) {
                 return Err(format!("overlay readback poll failed: {e}"));
             }

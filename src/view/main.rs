@@ -162,6 +162,10 @@ pub struct MainView {
     /// 마지막으로 pointer_moved 를 forward 한 mesh surface — `CursorLeft` 및
     /// surface 전환 시 `PointerGone` 1 회 forward 판정에 쓴다. `mouse.rs::update_mesh_hover`.
     pub(crate) mesh_pointer_hover: Option<MeshHoverTarget>,
+    /// App이 domain을 넘긴 뒤 열 네이티브 메뉴(`menus/queued_menu.rs`).
+    pub(crate) queued_menu: Option<menus::queued_menu::QueuedMenu>,
+    #[cfg(test)]
+    pub(crate) menu_stub: Option<menus::queued_menu::MenuStub>,
     /// Linux 비동기 네이티브 메뉴와 결과 처리. macOS·Windows는 호출에서 결과가 돌아온다.
     pub(crate) fallback_cont: Option<MenuContinuation>,
     pub(crate) pending_menu: Option<PendingNativeMenuSlot>,
@@ -299,6 +303,9 @@ impl MainView {
             egui_mesh: std::collections::HashMap::new(),
             attach_mesh_input: std::collections::HashMap::new(),
             mesh_pointer_hover: None,
+            queued_menu: None,
+            #[cfg(test)]
+            menu_stub: None,
             fallback_cont: None,
             pending_menu: None,
             menu_dismiss_swallow: Vec::new(),

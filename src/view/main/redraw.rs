@@ -502,59 +502,6 @@ impl MainView {
         self.state.shows_any_surface(engine, &[surface_id])
     }
 
-    /// native 메뉴를 열고 결과를 cont에 전달한다.
-    /// macOS/Windows의 Ready는 즉시 처리하며 Linux의 Pending은 이후 폴링으로 회수한다.
-    pub(super) fn open_native_menu(
-        &mut self,
-        engine: &EngineRead<'_>,
-        x: f32,
-        y: f32,
-        items: &[crate::platform::native_menu::MenuItem],
-        cont: impl FnOnce(&mut MainView, &EngineRead<'_>, Option<u32>) + 'static,
-    ) {
-        use crate::platform::native_menu::{
-            MenuOutcome, show_context_menu, warn_if_menu_anchor_scale_premise_broken,
-        };
-        // `x`/`y` 는 논리 좌표다. 플랫폼 백엔드가 그것을 **자기** 논리 좌표계로
-        // 읽으므로, 두 좌표계의 배율이 같다는 전제가 성립해야 앵커가 맞는다.
-        // Linux/GTK 에서만 그 둘의 출처가 갈린다(winit vs GDK) — 깨지면 경고한다.
-
-        #[cfg(debug_assertions)]
-        super::menus::debug_menu::answer_or_return!(self, engine, items, cont);
-        // TrackPopupMenu는 중첩 메시지 루프를 돈다.
-        #[cfg(windows)]
-        crate::host_api::webview::entering_nested_message_loop();
-        match show_context_menu(self.base.winit.as_ref(), x as f64, y as f64, items) {
-            #[cfg(target_os = "linux")]
-            MenuOutcome::Unavailable => {
-                use crate::adapters::ui::menus::fallback_menu::{ID, Menu};
-                let (menu, pos) = Menu::new(&self.base.gpu.egui_ctx, items, egui::pos2(x, y));
-                self.state.dialogs.fallback_menu = Some(menu);
-                let req = crate::intent::OpenRequest::new(
-                    ID,
-                    tasty_model::popup_kind::PopupScope::Window,
-                )
-                .at(pos)
-                .focused();
-                self.fallback_cont = Some(Box::new(cont));
-                self.state.dispatch_intent(
-                    crate::intent::UiIntent::OpenPopup(req).from_user_menu("fallback_menu"),
-                );
-                self.mark_dirty();
-            }
-            MenuOutcome::Ready(result) => {
-                cont(self, engine, result);
-                self.mark_dirty();
-            }
-            MenuOutcome::Pending(handle) => {
-                warn_if_menu_anchor_scale_premise_broken(self.base.winit.scale_factor());
-                self.pending_menu = Some((handle, Box::new(cont)));
-                // 메뉴를 연 프레임만 그린다. 이후 폴링은 about_to_wait가 진행한다.
-                self.mark_dirty();
-            }
-        }
-    }
-
     /// 메뉴 결과를 비차단 조회하고 완료됐으면 후처리를 실행한다.
     /// redraw에서는 새 메뉴 요청보다 먼저, 대기 중에는 8ms 주기로 호출한다. 조회는 GTK 대기 이벤트를 비우므로 지금
     /// 상태로 키 쥘 곳을 게시한 뒤 돈다(`key_release::publish_before_gtk_pump`).

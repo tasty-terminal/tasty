@@ -445,6 +445,8 @@ sysinfo = "0.35"
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 # X11 커서 재진입 시험이 winit 창의 XI2 Motion 을 따로 구독해 서버가 낸 motion 을 확인한다.
 x11rb = { version = "0.13", features = ["xinput"] }
+# GPU 장치 분실 시험이 fence 조회를 실패시킨다. wgpu-hal이 쓰는 판과 같아야 형식이 맞는다.
+ash = "0.38"
 
 # gui_common이 GUI 선택 의존성을 사용하므로 headless 테스트에서 제외한다.
 [[test]]

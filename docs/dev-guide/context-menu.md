@@ -12,7 +12,7 @@ surface 우클릭 컨텍스트 메뉴는 surface 종류에 따라 생산 경로�
   이 함수가 mouse-tracking 위임 여부도 판단한다(docs/surfaces/terminal/index.md).
   `terminal_menu_open_state`는 **Linux에서는 release**, **macOS/Windows에서는 press**에 메뉴를 연다.
   Linux에서는 버튼을 누른 상태로 GTK `popup_at_rect()`를 호출하면 메뉴가 표시되지 않을 수 있다.
-  macOS/Windows의 `show_context_menu`는 `MenuOutcome::Ready`를 동기적으로 반환하므로
+  macOS/Windows의 `show_context_menu`는 메뉴가 닫힌 뒤 `MenuOutcome::Ready`를 반환하므로
   기존 press 시점을 사용한다. Linux도 입력을 받는 곳은 winit이며, 메뉴를 여는 시점만 다르다.
 - **terminal 링크 위**: `handle_right_button`은 mouse-tracking 위임보다 링크를 먼저 확인한다.
   링크 위라면 `PendingNativeMenu::TerminalLink`를 설정하고(`src/view/main/menus/link_menu.rs`),
@@ -62,14 +62,15 @@ if resp.secondary_clicked() {
 
 `process_pending_native_menu()` 가 `PendingNativeMenu` 를 꺼내 메뉴를 띄우고, 선택 결과 처리는
 **continuation 으로 예약**한다. 메뉴 표시는 반드시 `open_native_menu` 를 거친다 —
-`show_context_menu` 를 직접 부르면 Linux 의 `Pending` 을 흘려 메뉴가 뜬 채 남는다.
+`show_context_menu` 를 직접 부르면 Linux 의 `Pending` 을 흘려 메뉴가 뜬 채 남고, macOS·Windows 에서는
+메뉴가 닫힐 때까지 요청과 터미널 출력이 멈춘다.
 
 ```rust
 PendingNativeMenu::MyMenu { data, x, y } => {
     let items = [MenuItem::new(1, "Action A"), MenuItem::new(2, "Action B")];
     self.open_native_menu(engine, x, y, &items, move |this, engine, result| {
-        // Linux 는 continuation 이 여러 프레임 뒤에 실행된다 — 그 사이 대상이
-        // 사라졌을 수 있으므로 대상 id 유효성을 여기서 다시 확인하고 무효하면 반환.
+        // continuation 은 메뉴가 닫힌 뒤에 실행된다 — 그 사이 대상이 사라졌을 수
+        // 있으므로 대상 id 유효성을 여기서 다시 확인하고 무효하면 반환.
         if !engine.has_surface(surface_id) {
             return;
         }
@@ -235,7 +236,8 @@ API 형태는 세 OS 가 같지만 **언제 결과가 나오는지**는 다르�
 
 - **macOS / Windows**: 항상 `Ready`. NSMenu / `TrackPopupMenu` 가 메인 윈도우의 런루프·메시지
   펌프 안에서 메뉴를 트래킹하므로 호출이 돌아온 시점에 이미 끝나 있다 — continuation 이 같은
-  프레임에 실행된다(예전 동기 계약과 타이밍 동일).
+  프레임 끝에 실행된다. 여는 호출은 사용자가 메뉴를 닫을 때까지 창 스레드를 잡으므로, 그동안 세션
+  스레드가 engine을 넘겨받아 요청과 터미널 출력을 처리한다(아래 "여는 시점과 소유자").
 - **Linux**: 메뉴를 띄우면 `Pending`, 띄울 수 없는 환경이면 `Unavailable`. GTK 는 자기 main context 를 따로 돌려야 하는데, 그 루프를 winit
   콜백 안에서 돌리면 winit 이벤트 루프가 그동안 통째로 막힌다(grab 실패 시 최대 30 초 — WM
   "응답 없음" 배너 + 입력/렌더 정지). 그래서 팝업만 띄우고 즉시 반환한다.
@@ -243,6 +245,17 @@ API 형태는 세 OS 가 같지만 **언제 결과가 나오는지**는 다르�
 호출부(`MainView::pending_menu` + `poll_pending_native_menu`)가 두 경로를 모두 다루므로 새
 메뉴를 추가할 때 플랫폼 분기를 쓸 일은 없다. 결정 근거·대안은
 [docs/design/systems/popup.md](../design/systems/popup.md).
+
+#### 여는 시점과 소유자
+
+`open_native_menu`는 메뉴를 바로 열지 않고 `MainView::queued_menu`에 맡긴다(`src/view/main/menus/queued_menu.rs`). 프레임이 끝나면 `App::open_queued_menu`(`src/app/frame/view_frame.rs`)가 engine 빌림이 없는 상태에서 `with_native_view`로 메뉴를 연다. 그래서 세 OS 모두 다음이 같다.
+
+- 메뉴가 열려 있는 동안 에이전트의 요청과 터미널 출력이 계속 처리된다. 대상 surface, 탭, workspace가 그 사이 닫히거나 옮겨질 수 있다.
+- 창이 필요한 요청이 앞에 있으면 그 뒤 요청은 순서를 지키려고 메뉴가 닫힐 때까지 기다린다.
+- continuation은 메뉴가 닫힌 뒤의 engine을 받는다. 메뉴를 열 때 읽은 인덱스를 쓰지 않고 ID로 다시 찾는다.
+- 메뉴가 열린 동안 창의 engine이 없어졌으면 고른 항목을 버린다.
+
+`src/app/dispatch/tests/native_menu_tests.rs`가 요청의 회신을 받아야 닫히는 메뉴로 이 동작을 검사한다.
 
 ### Linux 구현 (GTK 3, X11 only)
 

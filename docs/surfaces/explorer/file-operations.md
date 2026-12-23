@@ -208,7 +208,7 @@ explorer 칸마다 최근 10 단계(`history::MAX_STEPS`)의 되돌리기 이력
 
 로컬 Explorer 항목은 기존 내부 드래그 문턱을 넘은 뒤, 버튼을 누른 채 원본 윈도우 경계를 벗어나면 OS 파일 드래그로 넘긴다. 같은 윈도우 안에서는 기존 폴더 대상 판정과 이동·복사 규칙을 유지한다. 원격 origin의 경로는 OS에 내보내지 않는다.
 
-- Windows는 winit UI 스레드에서 `OleInitialize` 후 Shell `IDataObject`(파일 목록 `CF_HDROP`와 Shell ID 목록)를 `DoDragDrop`에 넘긴다. View·engine borrow를 해제한 App 단계에서 모달 루프를 실행한다. `DRAGDROP_S_DROP`과 `DROPEFFECT_COPY`가 모두 확인돼야 수락으로 처리하며 취소·실패·불명은 구분한다. OLE 기본 커서를 쓰고 클립보드를 바꾸지 않는다.
+- Windows는 winit UI 스레드에서 `OleInitialize` 후 Shell `IDataObject`(파일 목록 `CF_HDROP`와 Shell ID 목록)를 `DoDragDrop`에 넘긴다. View·engine borrow를 해제한 App 단계에서 모달 루프를 실행하고, 그동안 세션 스레드가 요청과 터미널 출력을 처리한다. 창이 필요한 요청이 앞에 있으면 그 뒤 요청은 순서를 지키려고 드래그가 끝날 때까지 기다린다. `DRAGDROP_S_DROP`과 `DROPEFFECT_COPY`가 모두 확인돼야 수락으로 처리하며 취소·실패·불명은 구분한다. OLE 기본 커서를 쓰고 클립보드를 바꾸지 않는다.
 - macOS는 실제 held gesture의 `NSEvent`, 파일 URL, `NSWorkspace`의 시스템 파일 아이콘으로 `NSDraggingSession`을 시작한다. main thread에서 source와 session을 실제 종료 콜백까지 보관한다. 콜백은 View를 직접 빌리지 않고 윈도우·세션 ID를 가진 App 이벤트를 보낸다. 완료 시 원래 `SurfaceBinding`을 재확인하며 늦은 완료는 다른 제스처를 종료하지 않는다. source가 닫혀도 네이티브 객체를 먼저 해제하지 않는다. AppKit에는 공개 세션 강제 종료 API가 없으므로 호스트 취소는 operation mask와 완료 소비를 무효화하고 실제 종료까지 객체를 유지한다.
 - X11은 별도 연결의 `XdndSelection`에 `text/uri-list`를 제공한다. winit이 전달한 원래 제스처의 좌표와 버튼 해제만 사용하며 포인터를 조회하거나 grab하지 않는다. XDND v5의 Copy 수락·완료를 구분하고 큰 목록은 INCR로 전송한다. `CLIPBOARD`는 건드리지 않는다.
 - X11의 `XdndProxy`는 자기 자신을 가리키는 실제 윈도우인지 먼저 검증한 뒤, 그 프록시의 `XdndAware`와 버전으로 수신 여부를 결정한다. 원래 대상에 `XdndAware`가 없어도 유효한 프록시로 보낼 수 있다. 메시지는 프록시에 전달하되 대상 ID는 원래 윈도우를 유지한다. 자기 참조가 없거나 파괴된 프록시는 무시하고 원래 대상의 awareness로 돌아간다. 다른 연결·프로토콜 오류는 전파한다([XDND 명세](https://johnlindal.wixsite.com/xdnd/technical-details)).

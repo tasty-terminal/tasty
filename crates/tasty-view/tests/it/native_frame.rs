@@ -101,6 +101,7 @@ impl WindowLayers for Canvas {
             .map_async(wgpu::MapMode::Read, move |result| {
                 sent.send(result).unwrap()
             });
+        #[allow(clippy::disallowed_methods)] // reason: 읽기 매핑이 끝나기를 기다린다
         self.device
             .poll(wgpu::PollType::wait_indefinitely())
             .unwrap();
