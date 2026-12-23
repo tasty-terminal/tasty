@@ -431,6 +431,7 @@ impl NetworkNodes {
                 &route,
                 CONFIGURE_METHOD,
                 json!(request),
+                None,
                 Duration::from_millis(timeout_ms),
             );
             match answer.map(serde_json::from_value::<ConfigureResponse>) {

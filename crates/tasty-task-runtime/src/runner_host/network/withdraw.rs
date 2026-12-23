@@ -20,7 +20,8 @@ use tasty_agent::task::workflow::placed;
 use tasty_machines::CallError;
 
 use super::machine::{
-    Handed, Lookup, Meaning, Occupied, Reach, find_run, meaning, occupy_key, open, settled, submit,
+    Handed, Lookup, Meaning, Occupied, Reach, cancel_run, find_run, meaning, occupy_key, open,
+    read_run, settled, submit,
 };
 use super::{POLL_EVERY, Placed, RETRY_EVERY, Resend, Stand, Target, stand_in, write_place};
 use crate::runner_host::RunnerContext;
@@ -174,10 +175,10 @@ fn step(
     if let Stand::Maybe(sent) = &*stand {
         keep(sent);
     }
-    let Some(machine) = stand.machine() else {
+    let Some(site) = stand.site() else {
         return Step::Over;
     };
-    let link = match open(machine, ctx.host_ipc.get()) {
+    let link = match open(site, ctx.host_ipc.get(), ctx.network.get()) {
         Ok(link) => link,
         Err(why) => return Step::Unknown(why),
     };
@@ -254,14 +255,9 @@ fn listed_run(link: &Reach, sent: &Target) -> Result<Option<Placed>, CallError> 
 }
 
 pub(super) fn cancel(link: &Reach, at: &Placed) -> Step {
-    let task = format!("{}.{}", at.run_id, placed::REMOTE_TASK);
     // 이미 끝난 실행이면 거절한다. 남았는지는 아래 조회로 정한다.
-    let cancelled = link.request("agent.task_cancel", json!({"id": task}), None);
-    let view = link.request(
-        "agent.workflow_get",
-        json!({"id": at.workflow, "format": "json"}),
-        None,
-    );
+    let cancelled = cancel_run(link, at);
+    let view = read_run(link, at);
     match (view, cancelled) {
         (Ok(view), _) if view["run"]["state"] == "finished" => match settled(link, at) {
             Ok(true) => Step::Over,

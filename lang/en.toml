@@ -2298,6 +2298,7 @@ not_found_list_hint = "Remote profile '{}' not found (tasty tool remote-profile 
 show_passkey_missing = "  (passkey missing)"
 show_status_disabled = "detection failed (disabled) — tasty tool remote-profile detect {}"
 show_ref_note = "(reference)"
+announce_failed = "Saved, but the running Tasty was not told that remote profile '{}' changed: {}"
 updated = "Updated: remote profile '{}'."
 detect_ok = "Re-detection succeeded: '{}' -> port_mode={} (enabled)."
 detect_failed = "Re-detection failed: {}\n  '{}' stays disabled — check the remote environment, then run 'tasty tool remote-profile detect {}' again."
@@ -5315,7 +5316,7 @@ about = "Network node role and labels of this machine, and the graph a master bu
 about = "Print this machine's network role, or set it when a role is given"
 
 [cli.help._root.tool.network.role.arg.role]
-help = "Role to set: `master` starts configures and keeps the graph, `hub` has machines below it, `leaf` only answers"
+help = "Role to set: `master` starts configures, keeps the graph and picks the machine for each network task, `hub` has machines below it, `leaf` only answers"
 
 [cli.help._root.tool.network.labels]
 about = "Print this machine's labels, or replace them with `set`"

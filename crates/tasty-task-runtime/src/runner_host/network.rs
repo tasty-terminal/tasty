@@ -3,6 +3,9 @@
 //! 머신을 고르고, 맡기고, 끝나기를 기다리는 일은 task 마다 스레드 하나가 한다. 접속(SSH)과 요청이
 //! 블로킹이라 runner tick 에서 하지 않는다. runner 는 그 스레드가 적어 둔 상태만 읽는다.
 //!
+//! 이 Tasty 가 네트워크의 마스터면 후보와 고르는 순서를 네트워크 노드가 정한다([`nodes`]). 그 밖의
+//! Tasty 는 아래와 같이 자기 머신 목록에서 고른다. 맡긴 뒤의 판정은 두 길이 같다.
+//!
 //! 후보는 머신 목록에 있는 것뿐이다. 이 머신 자신도 목록에 올려 두었을 때만 후보가 된다.
 //!
 //! 고르는 규칙: 등록된 머신 가운데 task 의 라벨을 모두 가진 것만 후보다. 후보마다 한도와 지금 쓰는
@@ -21,6 +24,7 @@
 //! 이 머신의 task 가 먼저 끝나면(취소 등) 맡은 머신의 실행을 회수한다([`withdraw`]).
 
 mod machine;
+mod nodes;
 mod runner_watch;
 pub(crate) mod withdraw;
 
@@ -36,7 +40,7 @@ use tasty_agent::task::contract::AcceptedResponse;
 use tasty_agent::task::workflow::placed;
 use tasty_agent::{Task, TaskId, TaskResult, TaskStore};
 use tasty_ipc::host_call::HostIpcInjector;
-use tasty_machines::{Machines, Usage};
+use tasty_machines::Machines;
 use tasty_memory::{HOST_OWNER, MemoryStorage, MemoryValue, PutOpts, Scope};
 
 use super::attempt_record::{HANDLE_ATTEMPT_FIELD, handle_value};
@@ -44,9 +48,10 @@ use super::holdings::put_handle;
 use super::{DISPATCH_OUTCOME_UNKNOWN, HostExecutor, RunnerContext, dispatch_attempt, handle_key};
 use crate::task_waker::PlacementWork;
 use machine::{
-    Handed, Lookup, Meaning, Reach, find_run, instance, meaning, open, settled, start_runner,
-    submit,
+    Handed, Lookup, Meaning, Reach, find_run, instance, meaning, open, read_run, settled,
+    start_runner, submit,
 };
+use nodes::{Nodes, Run, bound_here, demands, labels, place_on_nodes};
 use runner_watch::RunnerWatch;
 
 /// 맡긴 실행의 상태를 묻는 간격.
@@ -63,9 +68,7 @@ static STATUS_POISON_REPORTED: AtomicBool = AtomicBool::new(false);
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Placed {
     machine: String,
-    /// 그 머신의 workflow id(`w:<실행 id>`).
-    workflow: String,
-    run_id: String,
+    run: Run,
     /// 러너를 켠 때의 그 머신 호스트. 모르면 없다(옛 기록, id 를 주지 않는 호스트).
     runner_on: Option<String>,
 }
@@ -84,17 +87,32 @@ fn runner_on(status: &Value) -> Option<String> {
 
 impl Placed {
     fn status(&self, state: &str) -> Value {
-        let status = json!({"state": state, "machine": self.machine,
-            "workflow": self.workflow, "run_id": self.run_id});
+        let status = match &self.run {
+            Run::Listed { workflow, run_id } => json!({"state": state, "machine": self.machine,
+                "workflow": workflow, "run_id": run_id}),
+            Run::Keyed { device_id, key } => json!({"state": state, "machine": self.machine,
+                "device_id": device_id, "request_key": key, "accepted": true}),
+        };
         with_runner_on(status, self.runner_on.as_deref())
     }
 
     /// 저장해 둔 상태에서 읽는다. 아직 맡기지 않은 상태(`waiting`)면 없다.
     fn from_status(status: &Value) -> Option<Self> {
+        let text = |field: &str| Some(status.get(field)?.as_str()?.to_string());
+        let run = if status["accepted"] == true {
+            Run::Keyed {
+                device_id: text("device_id")?,
+                key: text("request_key")?,
+            }
+        } else {
+            Run::Listed {
+                workflow: text("workflow")?,
+                run_id: text("run_id")?,
+            }
+        };
         Some(Self {
-            machine: status.get("machine")?.as_str()?.to_string(),
-            workflow: status.get("workflow")?.as_str()?.to_string(),
-            run_id: status.get("run_id")?.as_str()?.to_string(),
+            machine: text("machine")?,
+            run,
             runner_on: runner_on(status),
         })
     }
@@ -104,6 +122,8 @@ impl Placed {
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Target {
     machine: String,
+    /// 네트워크의 머신이면 그 기기 ID.
+    device: Option<String>,
     key: String,
     /// 같은 제출을 다시 보내도 되는가.
     resend: Resend,
@@ -135,6 +155,9 @@ impl Resend {
 impl Target {
     fn status(&self, state: &str) -> Value {
         let mut status = json!({"state": state, "machine": self.machine, "request_key": self.key});
+        if let Some(device_id) = &self.device {
+            status["device_id"] = json!(device_id);
+        }
         if let Some(name) = self.resend.name() {
             status["submission"] = json!(name);
         }
@@ -144,6 +167,7 @@ impl Target {
     fn from_status(status: &Value) -> Option<Self> {
         Some(Self {
             machine: status.get("machine")?.as_str()?.to_string(),
+            device: status["device_id"].as_str().map(str::to_string),
             key: status.get("request_key")?.as_str()?.to_string(),
             resend: [Resend::Ran, Resend::KeyTaken]
                 .into_iter()
@@ -156,8 +180,10 @@ impl Target {
     fn accepted_as(&self, workflow: &str) -> Placed {
         Placed {
             machine: self.machine.clone(),
-            workflow: workflow.to_string(),
-            run_id: workflow.strip_prefix("w:").unwrap_or(workflow).to_string(),
+            run: Run::Listed {
+                workflow: workflow.to_string(),
+                run_id: workflow.strip_prefix("w:").unwrap_or(workflow).to_string(),
+            },
             runner_on: self.runner_on.clone(),
         }
     }
@@ -193,11 +219,12 @@ impl Stand {
         }
     }
 
-    fn machine(&self) -> Option<&str> {
+    /// 맡긴 머신의 이름과, 네트워크의 머신이면 기기 ID.
+    fn site(&self) -> Option<(&str, Option<&str>)> {
         match self {
             Self::Nowhere => None,
-            Self::Maybe(sent) => Some(&sent.machine),
-            Self::At(placed) => Some(&placed.machine),
+            Self::Maybe(sent) => Some((&sent.machine, sent.device.as_deref())),
+            Self::At(placed) => Some(placed.site()),
         }
     }
 
@@ -338,7 +365,7 @@ impl Flight {
         ticket: &Value,
         stand: Stand,
         waiting: Option<Value>,
-        here: Option<HostIpcInjector>,
+        (here, nodes): (Option<HostIpcInjector>, Option<Nodes>),
         hub: Arc<crate::task_waker::TaskWakerHub>,
         ws: u32,
     ) -> Result<Self, String> {
@@ -366,6 +393,7 @@ impl Flight {
                     params: &ticket["params"],
                     board: &shared,
                     here: here.as_ref(),
+                    nodes: nodes.as_ref(),
                     wake: &wake,
                 }
                 .fly(stand);
@@ -391,8 +419,12 @@ fn place(
     key: &str,
     params: &Value,
     here: Option<&HostIpcInjector>,
+    nodes: Option<&Nodes>,
     announce: &dyn Fn(&Target) -> bool,
 ) -> Result<Choice, String> {
+    if let Some(nodes) = nodes.filter(|nodes| nodes.is_master()) {
+        return place_on_nodes(nodes, key, params, announce);
+    }
     let list = Machines::path()
         .and_then(|path| Machines::load_from(&path))
         .map_err(|e| e.to_string())?;
@@ -406,44 +438,9 @@ fn place_among(
     here: Option<&HostIpcInjector>,
     announce: &dyn Fn(&Target) -> bool,
 ) -> Result<Choice, String> {
-    let labels: Vec<&str> = params
-        .get("labels")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_str)
-        .collect();
-    let demand = match params.get("resources") {
-        None | Some(Value::Null) => Usage::default(),
-        Some(resources) => {
-            let amount = tasty_agent::budget::units::parse_request(resources)?;
-            Usage {
-                cpu_millis: amount.cpu_millis,
-                memory_mib: amount.memory_mib,
-            }
-        }
-    };
-    let needs = machine::Needs {
-        limits: match params.get("resources") {
-            None | Some(Value::Null) => Default::default(),
-            Some(resources) => tasty_agent::budget::units::parse_limits(resources)?,
-        },
-        pools: params
-            .get("pools")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter_map(|pool| pool.as_str().map(str::to_string))
-            .collect(),
-    };
-    // 같은 머신에서만 쓸 수 있는 요소를 받은 task 는 이 머신에서 돈다.
-    let bound_here = params
-        .get("elements")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_str)
-        .find(|field| params["input"][*field]["same_machine"] == true);
+    let labels = labels(params);
+    let (demand, needs) = demands(params)?;
+    let bound_here = bound_here(params);
     let candidates: Vec<_> = list
         .iter()
         .filter(|(_, machine)| {
@@ -493,7 +490,19 @@ fn place_among(
         ));
     }
     ranked.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(b.1)));
-    for (_, name, link) in ranked {
+    let ranked = ranked.into_iter().map(|(_, name, link)| (name, link));
+    hand_over(ranked, notes, key, params, announce)
+}
+
+/// 고른 순서대로 맡긴다. 받지 않은 머신은 까닭을 적고 다음 머신을 본다.
+fn hand_over<'a>(
+    ranked: impl Iterator<Item = (&'a str, Reach)>,
+    mut notes: Vec<String>,
+    key: &str,
+    params: &Value,
+    announce: &dyn Fn(&Target) -> bool,
+) -> Result<Choice, String> {
+    for (name, link) in ranked {
         // 제출 전의 실패는 남긴 것이 없으므로 다른 머신을 본다.
         // 호스트를 먼저 읽는다. 그 뒤에 다시 시작하면 적어 둔 것과 달라 러너를 다시 켠다.
         let ready = instance(&link).and_then(|on| start_runner(&link).map(|()| on));
@@ -506,6 +515,10 @@ fn place_among(
         };
         let sent = Target {
             machine: name.to_string(),
+            device: match &link {
+                Reach::Node(node) => Some(node.device_id.clone()),
+                Reach::Link(_) | Reach::Here(_) => None,
+            },
             key: key.to_string(),
             resend: Resend::Allowed,
             runner_on,
@@ -599,6 +612,7 @@ struct Pilot<'a> {
     params: &'a Value,
     board: &'a Board,
     here: Option<&'a HostIpcInjector>,
+    nodes: Option<&'a Nodes>,
     /// runner 를 깨워 상태를 바로 저장하게 한다.
     wake: &'a dyn Fn(),
 }
@@ -664,9 +678,13 @@ impl Pilot<'_> {
     }
 
     fn choose(&self, link: &mut Option<Reach>) -> Result<Option<Stand>, Status> {
-        let choice = place(&self.next_key(), self.params, self.here, &|sent| {
-            self.announce(sent)
-        });
+        let choice = place(
+            &self.next_key(),
+            self.params,
+            self.here,
+            self.nodes,
+            &|sent| self.announce(sent),
+        );
         match choice.map_err(|why| Status::Failed(why, Remote::Gone))? {
             Choice::Stand(stand, opened) => {
                 *link = opened;
@@ -697,7 +715,8 @@ impl Pilot<'_> {
     ) -> Result<Option<Stand>, Status> {
         self.key_used.set(true);
         let machine = sent.machine.as_str();
-        let opened = match open(machine, self.here) {
+        let site = (machine, sent.device.as_deref());
+        let opened = match open(site, self.here, self.nodes) {
             Ok(opened) => opened,
             Err(why) => {
                 self.unreachable(stand, why);
@@ -790,7 +809,7 @@ impl Pilot<'_> {
             Some(link) => Ok(link),
             None => {
                 self.runner.reconnected();
-                open(&at.machine, self.here)
+                open(at.site(), self.here, self.nodes)
             }
         };
         let opened = match reached {
@@ -800,11 +819,7 @@ impl Pilot<'_> {
                 return Ok(None);
             }
         };
-        let view = match opened.request(
-            "agent.workflow_get",
-            json!({"id": at.workflow, "format": "json"}),
-            None,
-        ) {
+        let view = match read_run(&opened, at) {
             Ok(view) => view,
             Err(error) if meaning(&error) == Meaning::Absent => {
                 return Err(Status::Lost(format!(
@@ -893,7 +908,7 @@ impl HostExecutor {
             &ticket,
             Stand::Nowhere,
             None,
-            self.ctx.host_ipc.get().cloned(),
+            self.ctx.ways(),
             self.ctx.task_waker_hub.clone(),
             task.workspace_id,
         )?;
@@ -979,7 +994,7 @@ impl HostExecutor {
                 ticket,
                 stand,
                 waiting,
-                self.ctx.host_ipc.get().cloned(),
+                self.ctx.ways(),
                 self.ctx.task_waker_hub.clone(),
                 ws,
             ) {
@@ -1164,3 +1179,7 @@ fn with_placed(mut handle: Value, status: &Value) -> Value {
 #[cfg(test)]
 #[path = "network/tests/placement_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "network/tests/node_tests.rs"]
+mod node_tests;

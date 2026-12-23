@@ -85,13 +85,13 @@ impl ClientCommand for ToolSsh<'_> {
     }
 }
 
-/// `tasty tool remote-profile ...` — 프로필 CRUD (ssh + tasty-attach), 로컬 (IPC 미경유).
+/// `tasty tool remote-profile ...` — 프로필 CRUD (ssh + tasty-attach). 파일을 직접 고친다.
 pub struct ToolRemoteProfile<'a> {
     pub command: &'a RemoteProfileCommands,
 }
 impl ClientCommand for ToolRemoteProfile<'_> {
-    fn run(self: Box<Self>, _ctx: &ClientCtx<'_>) -> Result<()> {
-        crate::local::remote_profile::run(self.command)
+    fn run(self: Box<Self>, ctx: &ClientCtx<'_>) -> Result<()> {
+        crate::local::remote_profile::run(self.command, ctx.port_file)
     }
 }
 
@@ -131,12 +131,13 @@ pub struct ToolAttach<'a> {
     pub list: bool,
 }
 impl ClientCommand for ToolAttach<'_> {
-    fn run(self: Box<Self>, _ctx: &ClientCtx<'_>) -> Result<()> {
+    fn run(self: Box<Self>, ctx: &ClientCtx<'_>) -> Result<()> {
         if self.list {
-            return crate::local::remote_profile::run(&RemoteProfileCommands::List {
+            let list = RemoteProfileCommands::List {
                 json: false,
                 kind: Some("tasty-attach".to_string()),
-            });
+            };
+            return crate::local::remote_profile::run(&list, ctx.port_file);
         }
         let Some(name) = self.name.as_deref() else {
             anyhow::bail!(

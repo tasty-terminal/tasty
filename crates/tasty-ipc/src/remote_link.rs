@@ -14,6 +14,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 use tasty_utils::local_path::LocalPathExt as _;
 
+pub use tasty_net_frame::ReadFailure;
 pub use tasty_net_identity::{DeviceKey, IdentityError};
 pub use tasty_net_transport::{
     AcceptConfig, Accepted, AttachRequest, AttemptCancel, BulkChannel, BulkRequest, ChannelReader,

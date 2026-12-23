@@ -11,7 +11,9 @@ use std::time::{Duration, Instant};
 
 use common::TastyInstance;
 use network_nodes_common::restartable::Restartable;
-use network_nodes_common::{Node, chain, configure, device_id, node, refusal, register};
+use network_nodes_common::{
+    Node, chain, cli, configure, device_id, node, publish, refusal, register,
+};
 use serde_json::{Value, json};
 use tasty_utils::local_path::LocalPathExt as _;
 
@@ -239,6 +241,50 @@ fn a_profile_pointed_at_another_device_brings_that_device_in_without_a_configure
     assert_eq!(node(&graph, &first_id)["state"], "unreachable", "{graph}");
     // 옛 기기에는 해제가 가지 않는다.
     assert_eq!(membership(&first)["master"], master_id.as_str());
+}
+
+/// CLI 가 흐름에 쓰이지 않는 프로필을 고쳐도 실행 중인 마스터가 그 연결에 나타난 다른 기기를 안다. 파일만
+/// 고친 것은 모른다.
+#[test]
+fn a_profile_edited_with_the_cli_is_checked_by_the_running_master() {
+    let first = TastyInstance::spawn();
+    let second = TastyInstance::spawn();
+    let master = TastyInstance::spawn();
+    master.call("network.role_set", json!({"role": "master"}));
+    register(
+        &master,
+        first.port(),
+        &first.connection_record_path(),
+        "node-a",
+    );
+    let host = |port: u16| format!("127.0.0.1:{port}");
+    let add = ["tool", "remote-profile", "add-attach", "--name", "node-b"];
+    cli(
+        &master,
+        &[&add[..], &["--host", &host(first.port())]].concat(),
+    );
+    let add = ["tool", "machine", "add", "node-b", "--profile", "node-b"];
+    cli(&master, &add);
+    let (first_id, second_id) = (device_id(&first), device_id(&second));
+    assert_eq!(configure(&master, json!({}))["state"], "completed");
+    assert_eq!(state(&master, &first_id), "connected");
+
+    // 같은 기기로 가는 프로필이 둘이면 이름이 앞선 것으로 채널을 연다. node-b 에는 채널이 없다.
+    publish(&master, &second.connection_record_path());
+    let file = master.tasty_home().join_local("remote-profiles.toml");
+    let text = std::fs::read_to_string(&file).expect("profiles");
+    let (before, node_b) = text.split_once("name = \"node-b\"").expect("node-b");
+    let moved = node_b.replacen(&host(first.port()), &host(second.port()), 1);
+    assert_ne!(moved, node_b);
+    std::fs::write(&file, format!("{before}name = \"node-b\"{moved}")).expect("profiles");
+    tasty_utils::time::sleep(Duration::from_secs(3));
+    assert_eq!(state(&master, &second_id), "");
+
+    let edit = ["tool", "remote-profile", "edit", "--name", "node-b"];
+    cli(&master, &[&edit[..], &["--label", "moved"]].concat());
+    eventually("the new device is connected", || {
+        state(&master, &second_id) == "connected"
+    });
 }
 
 /// 거부 목록은 기기 ID 만 받고, 소속 벗기는 인자를 받지 않는다.

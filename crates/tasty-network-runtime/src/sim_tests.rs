@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
-use tasty_ipc::remote_link::RequestError;
+use tasty_ipc::remote_link::{ReadFailure, RequestError};
 use tasty_network_nodes::{
     CONFIGURE_METHOD, DEFAULT_MAX_RESPONSE_BYTES, MIN_MAX_RESPONSE_BYTES, RELAY_METHOD,
 };
@@ -19,6 +19,7 @@ use crate::{Below, Channel, Target};
 use crate::{Host, NetworkNodes};
 
 struct SimHost {
+    net: Arc<Net>,
     id: String,
     home: PathBuf,
 }
@@ -34,6 +35,18 @@ impl Host for SimHost {
 
     fn version(&self) -> String {
         "1.0.0".to_string()
+    }
+
+    fn call(
+        &self,
+        method: &str,
+        params: Value,
+        key: Option<&str>,
+        _wait: Duration,
+    ) -> Result<Value, crate::HostError> {
+        self.net
+            .answer_as_program(&self.id, method, &params, key)
+            .map_err(crate::HostError::Answered)
     }
 }
 
@@ -51,10 +64,16 @@ enum Peer {
     SlowToFail(Duration),
     /// 접속이 이만큼 걸린 뒤에 성공한다.
     SlowToOpen(NetworkNodes, Duration),
+    /// 요청 채널은 열리지만 요청마다 이 실패를 낸다.
+    Fails(Arc<dyn Fn() -> RequestError + Send + Sync>),
 }
 
 /// 구성 요청에 답한 직후에 부르는 함수. 인자는 답한 노드의 기기 ID다.
 type AfterConfigure = Box<dyn Fn(&str) + Send>;
+/// 답을 잃을 때 부르는 함수.
+type OnLost = Box<dyn FnOnce() + Send>;
+/// 노드의 프로그램이 일반 요청에 하는 답: 노드, 메서드, 인자, 멱등 키.
+type Program = Arc<dyn Fn(&str, &str, &Value, Option<&str>) -> Result<Value, Value> + Send + Sync>;
 
 #[derive(Default)]
 struct Net {
@@ -73,6 +92,13 @@ struct Net {
     /// 고친 프로필: `(프로필을 가진 노드, 프로필)` → 지금 가리키는 노드. 없으면 프로필 이름의 노드다.
     points: Mutex<BTreeMap<(String, String), String>>,
     after_configure: Mutex<Option<AfterConfigure>>,
+    program: Mutex<Option<Program>>,
+    /// 자기 자신을 머신 목록에 올린 노드.
+    selves: Mutex<Vec<String>>,
+    /// 자기 자신을 올리는 일이 걸리는 시간이나, 실패하는 까닭.
+    listing: Mutex<Option<Result<Duration, String>>>,
+    /// 다음에 넘기는 요청의 답을 한 번 잃을 상대. 상대는 요청을 처리하고, 답 전에 채널이 끊긴다.
+    lost: Mutex<BTreeMap<String, OnLost>>,
 }
 
 struct SimBelow {
@@ -96,6 +122,23 @@ impl Below for SimBelow {
                 profile: id.clone(),
             })
             .collect())
+    }
+
+    fn this_machine(&self) -> Result<Option<String>, String> {
+        let listed = lock(&self.net.selves).contains(&self.me);
+        Ok(listed.then(|| "myself".to_string()))
+    }
+
+    fn list_this_machine(&self) -> Result<(), String> {
+        let listing = lock(&self.net.listing).clone();
+        if let Some(wait) = listing {
+            tasty_utils::time::sleep(wait?);
+        }
+        let mut selves = lock(&self.net.selves);
+        if !selves.contains(&self.me) {
+            selves.push(self.me.clone());
+        }
+        Ok(())
     }
 
     fn open(&self, profile: &str) -> Result<Box<dyn Channel>, String> {
@@ -146,9 +189,13 @@ impl SimChannel {
     /// 상대 노드가 요청 채널로 받은 것처럼 답하게 한다.
     fn ask(&self, node: &NetworkNodes, method: &str, params: Value) -> Result<Value, RequestError> {
         let labels = node.settings().labels;
-        let answer = node.answer(&self.from, method, params, &|method, _, _| {
-            assert_eq!(method, "system.info");
-            Ok(json!({ "network_labels": labels }))
+        let answer = node.answer(&self.from, method, params, &|method, params, key| {
+            if lock(&self.net.program).is_none() {
+                assert_eq!(method, "system.info");
+                return Ok(json!({ "network_labels": labels }));
+            }
+            let key = key.as_deref();
+            self.net.answer_as_program(&self.to, method, &params, key)
         });
         if method == CONFIGURE_METHOD
             && let Some(after) = lock(&self.net.after_configure).as_ref()
@@ -176,8 +223,18 @@ impl Channel for SimChannel {
         if let Some(counted) = counted {
             *lock(counted).entry(self.to.clone()).or_default() += 1;
         }
+        let lost = (method == RELAY_METHOD)
+            .then(|| lock(&self.net.lost).remove(&self.to))
+            .flatten();
+        if let (Some(lost), Peer::Node(node)) = (lost, &self.peer) {
+            // 처리는 끝났고 그 결과만 돌아오지 않는다.
+            drop(self.ask(node, method, params));
+            lost();
+            return Err(RequestError::Closed(ReadFailure::PeerClosed));
+        }
         match &self.peer {
             Peer::Node(node) | Peer::SlowToOpen(node, _) => self.ask(node, method, params),
+            Peer::Fails(failure) => Err(failure()),
             Peer::Slow(node, wait) => {
                 if *wait >= timeout {
                     tasty_utils::time::sleep(timeout);
@@ -232,6 +289,7 @@ impl Net {
             .expect("home");
         let node = NetworkNodes::new(
             SimHost {
+                net: Arc::clone(self),
                 id: id.to_string(),
                 home,
             },
@@ -303,6 +361,17 @@ impl Net {
             }
             _ => panic!("no node {id}"),
         }
+    }
+
+    fn answer_as_program(
+        &self,
+        id: &str,
+        method: &str,
+        params: &Value,
+        key: Option<&str>,
+    ) -> Result<Value, Value> {
+        let program = lock(&self.program).clone().expect("a program");
+        program(id, method, params, key)
     }
 
     fn asked(&self, id: &str) -> u32 {
@@ -853,6 +922,12 @@ mod stored;
 
 #[path = "sim_profile_tests.rs"]
 mod profile;
+
+#[path = "sim_placement_tests.rs"]
+mod placement;
+
+#[path = "sim_handover_tests.rs"]
+mod handover;
 
 #[test]
 fn a_connection_that_opens_after_the_timeout_gets_no_configure_request() {

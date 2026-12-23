@@ -2234,6 +2234,7 @@ not_found_list_hint = "リモートプロファイル '{}' が見つかりませ
 show_passkey_missing = "  (passkey なし)"
 show_status_disabled = "検出失敗(無効) — tasty tool remote-profile detect {}"
 show_ref_note = "(参照)"
+announce_failed = "保存しましたが、実行中の Tasty にリモートプロファイル '{}' の変更を通知できませんでした: {}"
 updated = "更新: リモートプロファイル '{}'。"
 detect_ok = "再検出成功: '{}' → port_mode={} (有効)。"
 detect_failed = "再検出失敗: {}\n  '{}' は無効状態です — リモート環境を確認してから 'tasty tool remote-profile detect {}' を再実行してください。"
@@ -5213,7 +5214,7 @@ about = "このマシンのネットワークノードの役割とラベル、�
 about = "このマシンのネットワーク上の役割を表示する。役割を指定するとその役割に変更する"
 
 [cli.help._root.tool.network.role.arg.role]
-help = "設定する役割: `master` は構成を開始してグラフを保存する。`hub` は配下にマシンを持つ。`leaf` は受けたリクエストに答えるだけ"
+help = "設定する役割: `master` は構成を開始してグラフを保存し、ネットワーク task を実行するマシンを選ぶ。`hub` は配下にマシンを持つ。`leaf` は受けたリクエストに答えるだけ"
 
 [cli.help._root.tool.network.labels]
 about = "このマシンのラベルを表示する。`set` でラベルを置き換える"

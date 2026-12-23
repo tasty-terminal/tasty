@@ -66,12 +66,7 @@ pub fn register_labeled(
     labels: &[&str],
 ) {
     let home = central.data_home();
-    let _published = tasty_ipc::connection_record::read_record(record)
-        .unwrap()
-        .publish(&tasty_ipc::connection_record::record_path_for(
-            &central.home().join_local(".tasty-debug/tasty.port"),
-        ))
-        .unwrap();
+    publish(central, record);
     std::fs::write(
         home.join_local("remote-profiles.toml"),
         format!(
@@ -80,18 +75,53 @@ pub fn register_labeled(
         ),
     )
     .expect("profile");
-    let mut list = tasty_machines::Machines::default();
-    list.add(
-        name,
-        tasty_machines::Machine {
-            profile: name.to_string(),
-            this_machine: false,
-            labels: labels.iter().map(|label| (*label).to_string()).collect(),
-        },
-    )
-    .expect("machine");
-    list.save_to(&home.join_local("machines.json"))
-        .expect("list");
+    let machine = tasty_machines::Machine {
+        profile: name.to_string(),
+        this_machine: false,
+        labels: labels.iter().map(|label| (*label).to_string()).collect(),
+    };
+    // 마스터가 된 호스트는 자기 자신을 이 목록에 올린다. 그 항목은 남긴다.
+    tasty_machines::Machines::edit(&home.join_local("machines.json"), |list| {
+        let others: Vec<String> = list
+            .iter()
+            .filter(|(_, listed)| !listed.this_machine)
+            .map(|(listed, _)| listed.to_string())
+            .collect();
+        for other in others {
+            list.remove(&other);
+        }
+        list.add(name, machine)
+    })
+    .expect("list");
+}
+
+/// `central` 이 loopback 프로필로 접속할 때 읽는 연결 레코드를 그 노드의 것으로 바꾼다.
+pub fn publish(central: &impl Node, record: &std::path::Path) {
+    let _published = tasty_ipc::connection_record::read_record(record)
+        .unwrap()
+        .publish(&tasty_ipc::connection_record::record_path_for(
+            &central.home().join_local(".tasty-debug/tasty.port"),
+        ))
+        .unwrap();
+}
+
+/// 이 빌드의 CLI 를 그 호스트의 데이터 폴더에서 실행하고 표준 출력을 돌려준다.
+pub fn cli(instance: &impl Node, args: &[&str]) -> String {
+    let record = instance.record().display().to_string();
+    let port_file = record.strip_suffix(".record-v2").expect("record path");
+    let output = std::process::Command::new(crate::common::spawn_diag::instance_bin())
+        .args(["--port-file", port_file])
+        .args(args)
+        .env("HOME", instance.home())
+        .env("TASTY_HOME", instance.data_home())
+        .env_remove("TASTY_SURFACE_ID")
+        .stdin(std::process::Stdio::null())
+        .output()
+        .expect("run the CLI");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{args:?}: {stderr}");
+    assert_eq!(stderr, "", "{args:?}");
+    String::from_utf8(output.stdout).expect("CLI output")
 }
 
 /// 구성을 시작하고 끝난 상태를 읽는다.

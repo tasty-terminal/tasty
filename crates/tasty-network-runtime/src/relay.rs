@@ -8,15 +8,26 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use tasty_network_nodes::{
-    APPLY_METHOD, ApplyRequest, CONFIGURE_METHOD, PULL_METHOD, RELAY_METHOD, RELEASE_METHOD,
-    RelayRequest,
+    APPLY_METHOD, ApplyRequest, CONFIGURE_METHOD, OFFER_METHOD, PULL_METHOD, RELAY_METHOD,
+    RELEASE_METHOD, RelayRequest,
 };
 
-use crate::channels::{CallError, millis};
+use crate::channels::{CallError, WhenBusy, millis};
 use crate::{ERR_NETWORK_REFUSED, NetworkNodes, Refusal, TIMEOUT_MS_RANGE};
 
 /// 마지막 노드가 이 crate 밖에서 처리하는 메서드. 이 프로그램의 일반 요청으로 넘긴다.
-pub const HOST_METHODS: &[&str] = &["system.info"];
+/// 라벨 재조회와, 마스터가 맡긴 workflow의 제출 · 조회 · 취소에 쓰는 것이다.
+pub const HOST_METHODS: &[&str] = &[
+    "system.info",
+    "agent.budget_list",
+    "agent.pool_list",
+    "agent.workflow_submit",
+    "agent.workflow_list",
+    "agent.workflow_get",
+    "agent.workflow_delete",
+    "agent.task_cancel",
+    "agent.task_run",
+];
 
 /// 답이 한 프레임을 넘었다는 요청 채널의 오류 코드. 넘기는 노드가 그대로 위로 올린다.
 const RESPONSE_TOO_LARGE: &str = "net.response_too_large";
@@ -96,6 +107,7 @@ impl NetworkNodes {
                 })
             },
             timeout,
+            WhenBusy::of(&passed.method),
         );
         match sent {
             Ok(answer) => {
@@ -142,7 +154,7 @@ impl NetworkNodes {
             CONFIGURE_METHOD => self.answer_configure(sender, relay.params),
             APPLY_METHOD => self.answer_apply(sender, relay.params),
             RELEASE_METHOD => self.answer_release(sender, relay.params),
-            method if HOST_METHODS.contains(&method) => {
+            method if method == OFFER_METHOD || HOST_METHODS.contains(&method) => {
                 let membership = self.read_membership().map_err(|refusal| refusal.error())?;
                 if !membership.is_some_and(|own| own.from_parent(&relay.master, sender)) {
                     return Err(Refusal::new(
@@ -150,6 +162,9 @@ impl NetworkNodes {
                         "this Tasty takes that request only from the node above it in its own network",
                     )
                     .error());
+                }
+                if method == OFFER_METHOD {
+                    return self.answer_offer(&relay.params, host);
                 }
                 host(method, relay.params, relay.key)
             }

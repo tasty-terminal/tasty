@@ -1109,7 +1109,8 @@ fn route_engine_handler(
         | "network.reject_list"
         | "network.reject_add"
         | "network.reject_remove"
-        | "network.membership_leave" => network::handle(
+        | "network.membership_leave"
+        | "network.profile_changed" => network::handle(
             core,
             engine.read().settings,
             out,

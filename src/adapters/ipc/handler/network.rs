@@ -1,5 +1,5 @@
 //! `network.*`: 이 머신의 네트워크 역할과 라벨과 소속, 마스터의 제외 목록과 구성과 그래프, 라벨 재조회,
-//! 거부 목록과 소속 벗기.
+//! 거부 목록과 소속 벗기, 이 프로그램 밖에서 고친 접속 프로필의 알림.
 //!
 //! 역할과 라벨, 제외 목록, 거부 목록은 설정(`[network]`)이라 설정 변경 경계를 지난다. 구성은 다른 머신에
 //! 접속해 기다리므로 여기서는 시작만 하고 진행은 `network.configure_status`로 읽는다. 라벨 재조회도 같다.
@@ -126,6 +126,13 @@ pub(crate) fn handle(
             )
         }
         "network.membership_leave" => leave_later(core, id),
+        "network.profile_changed" => match params.get("name").and_then(Value::as_str) {
+            Some(name) => {
+                core.network.profile_changed(name);
+                JsonRpcResponse::success(id, json!({ "name": name }))
+            }
+            None => JsonRpcResponse::invalid_params(id, "Missing required 'name' parameter"),
+        },
         "network.configure_status" => {
             let config_id = match params.get("config_id") {
                 None | Some(Value::Null) => None,

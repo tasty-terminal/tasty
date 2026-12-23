@@ -97,6 +97,7 @@ fn a_read_before_the_state_is_loaded_is_refused_and_does_not_wait() {
     let net = Net::new();
     let node = NetworkNodes::new(
         SimHost {
+            net: Arc::clone(&net),
             id: "n".into(),
             home: home.path().to_path_buf(),
         },

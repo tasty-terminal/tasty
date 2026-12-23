@@ -1,0 +1,273 @@
+//! 마스터가 네트워크의 머신에 workflow를 맡기는 길을 여러 노드로 돌려 본다. 각 노드의 프로그램은
+//! [`Programs`]가 흉내 낸다.
+
+use tasty_network_nodes::placement::{Failure, Found, Submitted};
+use tasty_network_nodes::{Needs, TaskNeeds, WorkflowNodes};
+
+use super::leave::{chain, eventually, fast, network, rejecting, state};
+use super::*;
+
+/// 노드마다의 프로그램: 받은 요청과 접수한 workflow.
+#[derive(Default)]
+pub(super) struct Programs {
+    /// `(노드, 메서드, 멱등 키)`.
+    asked: Mutex<Vec<(String, String, Option<String>)>>,
+    /// `(노드, 멱등 키)`마다의 workflow id.
+    taken: Mutex<BTreeMap<(String, String), String>>,
+    /// 자리가 없는 노드.
+    full: Mutex<Vec<String>>,
+}
+
+impl Programs {
+    pub(super) fn install(net: &Net) -> Arc<Self> {
+        let programs = Arc::new(Self::default());
+        let answering = Arc::clone(&programs);
+        *lock(&net.program) = Some(Arc::new(move |node, method, params, key| {
+            answering.answer(node, method, params, key)
+        }));
+        programs
+    }
+
+    fn answer(
+        &self,
+        node: &str,
+        method: &str,
+        params: &Value,
+        key: Option<&str>,
+    ) -> Result<Value, Value> {
+        lock(&self.asked).push((node.into(), method.into(), key.map(str::to_string)));
+        let of = |key: &str| (node.to_string(), key.to_string());
+        let run = || {
+            let id = params["id"].as_str().or(params["run_id"].as_str());
+            let known = lock(&self.taken)
+                .values()
+                .any(|run| id.is_some_and(|id| id == run || Some(id) == run.strip_prefix("w:")));
+            known.then_some(())
+        };
+        Ok(match method {
+            "agent.budget_list" => json!({"budget": {"cpu_millis": 1000},
+                "used": {"cpu_millis": if lock(&self.full).contains(&node.to_string()) { 1000 } else { 0 }}}),
+            "agent.workflow_submit" => {
+                let id = format!("w:{node}-1");
+                lock(&self.taken).insert(of(key.expect("a key")), id.clone());
+                json!({ "id": id })
+            }
+            "agent.workflow_list" => {
+                let key = params["request_key"].as_str().expect("request_key");
+                let found = lock(&self.taken).get(&of(key)).cloned();
+                json!({"workflows": found.iter().map(|id| json!({ "id": id })).collect::<Vec<_>>()})
+            }
+            "agent.workflow_get" if run().is_some() => {
+                let task = format!("{node}-1.t");
+                json!({"run": {"state": "running", "on": node, "jobs": [{"task_ids": [task]}]}})
+            }
+            "agent.workflow_delete" if key.is_some() => {
+                let used = lock(&self.taken).contains_key(&of(key.unwrap_or_default()));
+                let code = if used { -32063 } else { -32023 };
+                return Err(
+                    json!({"code": code, "message": "no", "data": {"reason": "run_not_found"}}),
+                );
+            }
+            "agent.workflow_delete" if run().is_some() => {
+                return Err(json!({"code": -32602, "message": "its processes are still ending"}));
+            }
+            "agent.task_cancel" => json!({}),
+            "agent.task_run" => json!({ "running": true }),
+            "system.info" => json!({"instance_id": format!("on-{node}"), "network_labels": []}),
+            _ => return Err(json!({"code": -32602, "message": format!("no {method} here")})),
+        })
+    }
+
+    pub(super) fn asked(&self, node: &str, method: &str) -> Vec<Option<String>> {
+        lock(&self.asked)
+            .iter()
+            .filter(|(at, what, _)| at == node && what == method)
+            .map(|(_, _, key)| key.clone())
+            .collect()
+    }
+}
+
+pub(super) fn needs(labels: &[&str], cpu_millis: u32) -> Needs {
+    Needs {
+        tasks: vec![TaskNeeds {
+            labels: labels.iter().map(|label| (*label).to_string()).collect(),
+            cpu_millis,
+            ..Default::default()
+        }],
+    }
+}
+
+pub(super) fn ready(master: &NetworkNodes, needs: &Needs) -> Vec<String> {
+    let choice = master.choose(needs, false).expect("a choice");
+    let mut ids: Vec<String> = choice.ready.into_iter().map(|one| one.device_id).collect();
+    ids.sort();
+    ids
+}
+
+/// 마스터 → 허브 → leaf. leaf에만 라벨이 있다.
+fn labelled_chain(net: &Arc<Net>) -> NetworkNodes {
+    let master = net.add_with("m", NetworkRole::Master, &["h"], fast());
+    let hub = net.add_with("h", NetworkRole::Hub, &["l"], fast());
+    let leaf = net.add_with(
+        "l",
+        NetworkRole::Leaf,
+        &[],
+        NetworkSettings {
+            labels: vec!["os.far".into()],
+            ..fast()
+        },
+    );
+    for node in [&master, &hub, &leaf] {
+        node.start_polling();
+    }
+    assert_eq!(configure(&master)["state"], "completed");
+    eventually("the master is in its own list", || {
+        lock(&net.selves).contains(&"m".to_string())
+    });
+    master
+}
+
+#[test]
+fn a_workflow_reaches_the_leaf_below_a_hub_by_its_key_alone() {
+    let net = Net::new();
+    let master = labelled_chain(&net);
+    let programs = Programs::install(&net);
+    let choice = master.choose(&needs(&["os.far"], 500), false).unwrap();
+    assert_eq!(choice.ready.len(), 1, "{choice:?}");
+    // 마스터의 목록에 없는 노드는 그 노드를 지정한 허브의 이름으로 보인다.
+    assert_eq!(choice.ready[0].name, "to-l");
+    let node = choice.ready[0].device_id.as_str();
+    assert_eq!(node, "l");
+
+    assert_eq!(master.instance(node), Ok(Some("on-l".into())));
+    assert_eq!(master.start_runner(node), Ok(()));
+    assert_eq!(master.find(node, "k"), Ok(Found::Absent));
+    assert_eq!(master.read(node, "k"), Ok(None));
+    assert_eq!(master.settled(node, "k"), Ok(true));
+    let sent = master.submit(node, "k", &json!({"workflow": {}}));
+    assert_eq!(sent, Ok(Submitted::Accepted));
+    assert_eq!(
+        programs.asked("l", "agent.workflow_submit"),
+        [Some("k".into())]
+    );
+    assert_eq!(master.find(node, "k"), Ok(Found::Here));
+    let view = master.read(node, "k").unwrap().expect("a view");
+    assert_eq!(view["run"]["on"], "l");
+    assert_eq!(master.settled(node, "k"), Ok(false));
+    assert_eq!(master.cancel(node, "k"), Ok(()));
+    assert_eq!(programs.asked("l", "agent.task_cancel").len(), 1);
+    // 이미 제출된 키는 차지하지 못한다.
+    assert_eq!(master.hold_key(node, "k"), Ok(false));
+    assert_eq!(master.hold_key(node, "other"), Ok(true));
+    // 허브는 넘기기만 했다.
+    assert_eq!(programs.asked("h", "agent.workflow_submit").len(), 0);
+}
+
+#[test]
+fn the_candidates_are_the_connected_nodes_and_the_master_while_it_is_listed() {
+    let net = Net::new();
+    let master = labelled_chain(&net);
+    let programs = Programs::install(&net);
+    assert_eq!(ready(&master, &needs(&[], 0)), ["h", "l", "m"]);
+    lock(&programs.full).push("h".into());
+    assert_eq!(ready(&master, &needs(&[], 1)), ["l", "m"]);
+    lock(&net.selves).clear();
+    assert_eq!(ready(&master, &needs(&[], 1)), ["l"]);
+    assert!(master.choose(&needs(&["os.none"], 0), false).is_err());
+    // 이 머신에서만 돌 수 있는 일은 이 머신이 목록에 없으면 받을 곳이 없다.
+    assert!(master.choose(&needs(&[], 0), true).is_err());
+    // 어느 머신의 한도보다도 많이 요구한다.
+    assert!(master.choose(&needs(&[], 1001), false).is_err());
+
+    // 네트워크를 나간 노드는 후보가 아니다.
+    let leaf = net.node("l");
+    leaf.apply(&rejecting("m", &leaf.settings()));
+    eventually("the master sees that the leaf left", || {
+        state(&master, "l") == "rejected"
+    });
+    let left = master.submit("l", "k", &json!({}));
+    assert!(matches!(left, Err(Failure::NotSent(_))), "{left:?}");
+    assert_eq!(programs.asked("l", "agent.workflow_submit").len(), 0);
+}
+
+#[test]
+fn a_master_that_was_never_configured_gives_work_to_itself_until_it_is_unlisted() {
+    let net = Net::new();
+    let programs = Programs::install(&net);
+    let master = net.add("m", NetworkRole::Master, &[]);
+    eventually("the master lists itself", || !lock(&net.selves).is_empty());
+    assert_eq!(ready(&master, &needs(&[], 0)), ["m"]);
+    assert_eq!(master.submit("m", "k", &json!({})), Ok(Submitted::Accepted));
+    assert_eq!(
+        programs.asked("m", "agent.workflow_submit"),
+        [Some("k".into())]
+    );
+
+    // 사용자가 목록에서 뺀 뒤 다시 시작해도 다시 올라가지 않는다.
+    let marker = super::stored::file(&net, "m", "self-seeded");
+    eventually("the marker is written", || marker.exists());
+    lock(&net.selves).clear();
+    let master = net.restart("m");
+    tasty_utils::time::sleep(Duration::from_millis(300));
+    assert!(lock(&net.selves).is_empty());
+    assert!(master.choose(&needs(&[], 0), false).is_err());
+}
+
+#[test]
+fn a_node_that_is_not_a_master_neither_lists_itself_nor_sends_work() {
+    let net = Net::new();
+    let hub = net.add("h", NetworkRole::Hub, &["l"]);
+    tasty_utils::time::sleep(Duration::from_millis(200));
+    assert!(lock(&net.selves).is_empty());
+    assert!(!hub.is_master());
+    let sent = hub.submit("l", "k", &json!({}));
+    assert!(matches!(sent, Err(Failure::NotSent(_))), "{sent:?}");
+}
+
+#[test]
+fn a_node_that_cannot_be_reached_took_nothing_and_an_answer_of_the_last_node_is_kept() {
+    let net = Net::new();
+    let (master, _hub, _leaf) = chain(&net);
+    let programs = Programs::install(&net);
+    let refused = master.view("l", "w:unknown");
+    assert!(
+        matches!(refused, Err(Failure::Answered { code: -32602, .. })),
+        "{refused:?}"
+    );
+    net.swap("l", Peer::Down);
+    let sent = master.submit("l", "k", &json!({}));
+    assert!(matches!(sent, Err(Failure::NotSent(_))), "{sent:?}");
+    net.swap("h", Peer::Down);
+    let sent = master.submit("l", "k", &json!({}));
+    assert!(matches!(sent, Err(Failure::NotSent(_))), "{sent:?}");
+    assert_eq!(programs.asked("l", "agent.workflow_submit").len(), 0);
+}
+
+#[test]
+fn only_the_node_above_in_the_own_network_may_ask_and_only_the_listed_requests() {
+    let net = Net::new();
+    let nodes = network(
+        &net,
+        &[
+            ("m", NetworkRole::Master, &["l"]),
+            ("l", NetworkRole::Leaf, &[]),
+        ],
+    );
+    let leaf = &nodes[1];
+    let programs = Programs::install(&net);
+    let relayed = |from: &str, method: &str| {
+        let params = json!({"master": "m", "route": [], "method": method,
+            "params": {"needs": {"tasks": []}}, "timeout_ms": 1000});
+        let answer = leaf.answer(from, RELAY_METHOD, params, &|method, params, key| {
+            programs.answer("l", method, &params, key.as_deref())
+        });
+        answer.map_err(|error| error["code"].as_i64())
+    };
+    assert_eq!(relayed("m", "network.offer").unwrap()["can"], "now");
+    assert_eq!(relayed("x", "network.offer"), Err(Some(-32026)));
+    assert_eq!(relayed("x", "agent.budget_list"), Err(Some(-32026)));
+    assert_eq!(relayed("m", "surface.close"), Err(Some(-32601)));
+    // 넘겨받은 요청으로만 답한다.
+    let direct = leaf.answer("m", "network.offer", json!({}), &|_, _, _| Ok(json!({})));
+    assert_eq!(direct.unwrap_err()["code"], -32601);
+}

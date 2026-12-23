@@ -28,6 +28,18 @@ impl Host for TestHost {
     fn version(&self) -> String {
         VERSION.to_string()
     }
+
+    fn call(
+        &self,
+        method: &str,
+        _params: Value,
+        _key: Option<&str>,
+        _wait: std::time::Duration,
+    ) -> Result<Value, crate::HostError> {
+        Err(crate::HostError::NoAnswer(format!(
+            "{method} is not answered here"
+        )))
+    }
 }
 
 /// 머신 목록이 빈 머신.
@@ -36,6 +48,14 @@ struct NoMachines;
 impl Below for NoMachines {
     fn targets(&self) -> Result<Vec<Target>, String> {
         Ok(Vec::new())
+    }
+
+    fn this_machine(&self) -> Result<Option<String>, String> {
+        Ok(None)
+    }
+
+    fn list_this_machine(&self) -> Result<(), String> {
+        Ok(())
     }
 
     fn open(&self, profile: &str) -> Result<Box<dyn Channel>, String> {
@@ -201,6 +221,18 @@ impl Host for NoKeyHost {
 
     fn version(&self) -> String {
         VERSION.to_string()
+    }
+
+    fn call(
+        &self,
+        method: &str,
+        _params: Value,
+        _key: Option<&str>,
+        _wait: std::time::Duration,
+    ) -> Result<Value, crate::HostError> {
+        Err(crate::HostError::NoAnswer(format!(
+            "{method} is not answered here"
+        )))
     }
 }
 

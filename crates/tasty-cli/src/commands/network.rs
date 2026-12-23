@@ -26,7 +26,7 @@ impl NetworkRoleArg {
 pub enum NetworkCommands {
     /// Print this machine's network role, or set it when a role is given
     Role {
-        /// Role to set: `master` starts configures and keeps the graph, `hub` has machines below it, `leaf` only answers
+        /// Role to set: `master` starts configures, keeps the graph and picks the machine for each network task, `hub` has machines below it, `leaf` only answers
         #[arg(value_enum)]
         role: Option<NetworkRoleArg>,
     },

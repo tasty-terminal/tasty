@@ -2241,6 +2241,7 @@ not_found_list_hint = "未找到远程配置档 '{}'（tasty tool remote-profile
 show_passkey_missing = "  （缺少 Passkey）"
 show_status_disabled = "检测失败（已禁用）— tasty tool remote-profile detect {}"
 show_ref_note = "（引用）"
+announce_failed = "已保存，但未能将远程配置档 '{}' 的更改通知正在运行的 Tasty：{}"
 updated = "已更新：远程配置档 '{}'。"
 detect_ok = "重新检测成功：'{}' -> port_mode={}（已启用）。"
 detect_failed = """
@@ -5364,7 +5365,7 @@ about = "此机器的网络节点角色和标签,以及主节点通过配置机�
 about = "输出此机器的网络角色。给出角色时改为该角色"
 
 [cli.help._root.tool.network.role.arg.role]
-help = "要设置的角色:`master` 发起配置并保存图,`hub` 下面还有机器,`leaf` 只应答收到的请求"
+help = "要设置的角色:`master` 发起配置、保存图,并为网络 task 选择机器,`hub` 下面还有机器,`leaf` 只应答收到的请求"
 
 [cli.help._root.tool.network.labels]
 about = "输出此机器的标签。用 `set` 替换标签"

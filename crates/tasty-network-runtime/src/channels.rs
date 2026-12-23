@@ -4,16 +4,21 @@
 //! 하위로 가는 요청은 줄을 선다. 끊긴 채널은 다음 요청 때 다시 연다.
 
 use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, TryLockError};
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
+use tasty_ipc::protocol::{
+    ERR_COMMAND_QUEUE_FULL, ERR_CONNECTION_LIMIT_REACHED, ERR_EXPIRED_BEFORE_RUN,
+    ERR_FIRST_LINE_IDLE,
+};
 use tasty_ipc::remote_link::RequestError;
+use tasty_network_nodes::OFFER_METHOD;
 use tasty_settings::NetworkRole;
 
-use crate::NetworkNodes;
 use crate::below::Channel;
 use crate::service::lock;
+use crate::{ERR_NETWORK_REFUSED, NetworkNodes};
 
 /// 하위 하나로 가는 채널. 아직 열지 않았거나 끊겼으면 비어 있다.
 #[derive(Default)]
@@ -70,6 +75,27 @@ pub(crate) enum CallError {
     TooLarge,
 }
 
+/// 하위로 가는 채널을 다른 요청이 쓰고 있을 때 하는 일.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum WhenBusy {
+    /// 앞 요청이 끝나기를 기다린다.
+    Wait,
+    /// 이번 요청에만 쓰는 채널을 하나 더 연다.
+    OpenAnother,
+}
+
+impl WhenBusy {
+    /// 마지막 노드가 처리할 `method`를 보낼 때 하는 일. 가능 여부는 여러 노드에 한꺼번에 묻고 짧게
+    /// 기다린다. 꺼진 노드에 접속하는 질문이 같은 하위를 거치는 다른 질문의 시간을 다 쓰지 않게 한다.
+    pub(crate) fn of(method: &str) -> Self {
+        if method == OFFER_METHOD {
+            Self::OpenAnother
+        } else {
+            Self::Wait
+        }
+    }
+}
+
 impl NetworkNodes {
     /// 흐름상 하위 목록을 바꾼다. 목록에서 빠진 하위의 채널은 닫고, 새 하위의 채널은 뒤에서 연다.
     pub(crate) fn hold(&self, below: &[String]) {
@@ -123,6 +149,12 @@ impl NetworkNodes {
         lock(&self.inner.channels.held).keys().cloned().collect()
     }
 
+    /// 그 하위로 열어 둔 채널이 있는가.
+    #[cfg(test)]
+    pub(crate) fn has_open_line(&self, device_id: &str) -> bool {
+        lock(&self.line(device_id).open).is_some()
+    }
+
     fn line(&self, device_id: &str) -> Arc<Line> {
         Arc::clone(
             lock(&self.inner.channels.held)
@@ -137,12 +169,16 @@ impl NetworkNodes {
     /// `timeout`은 이 호출을 시작한 때부터 잰다. 채널을 얻는 데 그 시간을 다 썼으면 요청을 보내지 않는다.
     /// 보내는 쪽이 기다리기를 그만둔 요청이 뒤늦게 하위에 닿지 않게 한다. `params`는 보내는 때에 남은
     /// 시간을 받아 요청을 만든다.
+    ///
+    /// 첫 요청을 쓴 뒤 답을 받기 전에 채널이 끊겼으면 하위는 그 요청을 처리했을 수 있다. 그때는 다시 보낸
+    /// 요청이 처리된 결과를 얻지 못하는 한 [`CallError::NoAnswer`]다.
     pub(crate) fn call_below(
         &self,
         device_id: &str,
         method: &str,
         params: &dyn Fn(Duration) -> Value,
         timeout: Duration,
+        when_busy: WhenBusy,
     ) -> Result<Value, CallError> {
         let deadline = Instant::now() + timeout;
         let left = || {
@@ -154,7 +190,16 @@ impl NetworkNodes {
             }
         };
         let line = self.line(device_id);
-        let mut open = crate::view::lock_io(&line.open);
+        crate::view::off_main("a request to a node below");
+        let mut open = match (line.open.try_lock(), when_busy) {
+            (Ok(open), _) => open,
+            (Err(TryLockError::WouldBlock), WhenBusy::OpenAnother) => {
+                let channel = self.open_line(device_id)?;
+                let timeout = left()?;
+                return settled(channel.call(method, params(timeout), timeout));
+            }
+            (Err(_), _) => crate::view::lock_io(&line.open),
+        };
         // 프로필이 바뀐 채널은 버리고 새 프로필로 다시 연다.
         if open.as_ref().is_some_and(|channel| channel.stale()) {
             *open = None;
@@ -174,8 +219,7 @@ impl NetworkNodes {
         let failure = match first.call(method, params(timeout), timeout) {
             Err(error @ (RequestError::Io(_) | RequestError::Closed(_))) => error,
             other => {
-                let keep = !matches!(other, Err(RequestError::Protocol(_)));
-                if keep {
+                if keeps_channel(&other, when_busy) {
                     *open = Some(first);
                 }
                 return settled(other);
@@ -187,26 +231,29 @@ impl NetworkNodes {
             return Err(broken(not_written, &failure));
         }
         // 쥐고 있던 채널이 그사이에 끊겼다. 다시 열어 한 번 더 보낸다.
+        let ended = |answer: Result<Value, CallError>| {
+            if not_written {
+                answer
+            } else {
+                answer.map_err(after_a_lost_answer)
+            }
+        };
         let again = match self.open_line(device_id) {
             Ok(channel) => channel,
-            Err(error) if not_written => return Err(error.into()),
-            Err(error) => return Err(CallError::NoAnswer(error.to_string())),
+            Err(error) => return ended(Err(error.into())),
         };
         let timeout = match left() {
             Ok(left) => left,
             Err(late) => {
                 *open = Some(again);
-                return Err(late);
+                return ended(Err(late));
             }
         };
         let answer = again.call(method, params(timeout), timeout);
-        if !matches!(
-            answer,
-            Err(RequestError::Io(_) | RequestError::Closed(_) | RequestError::Protocol(_))
-        ) {
+        if keeps_channel(&answer, when_busy) {
             *open = Some(again);
         }
-        settled(answer)
+        ended(settled(answer))
     }
 
     /// 노드 하나에 요청을 보내고 `timeout`까지 답을 기다린다. 그 노드로 열어 둔 하위 채널이 있으면 그
@@ -220,7 +267,13 @@ impl NetworkNodes {
         timeout: Duration,
     ) -> Result<Value, CallError> {
         if lock(&self.inner.channels.held).contains_key(device_id) {
-            return self.call_below(device_id, method, &|_| params.clone(), timeout);
+            return self.call_below(
+                device_id,
+                method,
+                &|_| params.clone(),
+                timeout,
+                WhenBusy::Wait,
+            );
         }
         let channel = self.open_line(device_id)?;
         settled(channel.call(method, params, timeout))
@@ -302,6 +355,9 @@ impl NetworkNodes {
 /// 채널을 얻는 사이에 시한이 지나 보내지 않은 요청의 까닭.
 const TOO_LATE: &str = "the timeout passed before the request could be sent";
 
+/// 요청을 처리하던 중의 실패. 저장소가 바빠 시작하지 못한 것도 이 코드로 답한다.
+const INTERNAL_ERROR: i32 = -32603;
+
 /// 요청에 적는 남은 시간(밀리초).
 pub(crate) fn millis(left: Duration) -> u64 {
     u64::try_from(left.as_millis()).unwrap_or(u64::MAX)
@@ -314,6 +370,50 @@ fn broken(not_written: bool, failure: &RequestError) -> CallError {
     } else {
         CallError::NoAnswer(why)
     }
+}
+
+/// 이 답을 받은 뒤에도 채널을 다음 요청에 쓰는가. 시한을 넘긴 가능 여부 질문의 채널은 버린다. 하위가
+/// 꺼진 노드에 아직 접속하는 중일 수 있고, 그동안 그 채널의 다음 요청에는 답하지 않는다.
+fn keeps_channel(answer: &Result<Value, RequestError>, when_busy: WhenBusy) -> bool {
+    match answer {
+        Err(RequestError::Io(_) | RequestError::Closed(_) | RequestError::Protocol(_)) => false,
+        Err(RequestError::TimedOut) => when_busy == WhenBusy::Wait,
+        _ => true,
+    }
+}
+
+/// 앞서 보낸 요청의 답을 잃은 뒤 다시 보낸 요청의 실패. 다시 보낸 요청이 처리되지 않았다는 답은 앞의
+/// 요청도 처리되지 않았다는 뜻이 아니므로, 처리됐는지 모르는 것으로 바꾼다.
+fn after_a_lost_answer(error: CallError) -> CallError {
+    let why = match &error {
+        CallError::NoProfile | CallError::NotSent(_) => crate::membership::describe(&error),
+        CallError::Remote(answer) if not_run(answer) => answer["message"]
+            .as_str()
+            .map_or_else(|| answer.to_string(), str::to_string),
+        _ => return error,
+    };
+    CallError::NoAnswer(format!(
+        "the answer to the first request was lost, and the request sent again was not run: {why}"
+    ))
+}
+
+/// 요청을 처리하지 않았다는 오류인가: 넘기는 노드가 아래로 보내지 않았거나, 네트워크의 요청으로 받지
+/// 않았거나, 명령을 시작하지 않았거나, 저장하지 못했다.
+fn not_run(error: &Value) -> bool {
+    if let Some(sent) = error.pointer("/data/relay/sent") {
+        return sent == false;
+    }
+    let code = error["code"].as_i64();
+    [
+        ERR_NETWORK_REFUSED,
+        ERR_CONNECTION_LIMIT_REACHED,
+        ERR_COMMAND_QUEUE_FULL,
+        ERR_FIRST_LINE_IDLE,
+        ERR_EXPIRED_BEFORE_RUN,
+        INTERNAL_ERROR,
+    ]
+    .iter()
+    .any(|known| code == Some(i64::from(*known)))
 }
 
 fn settled(answer: Result<Value, RequestError>) -> Result<Value, CallError> {

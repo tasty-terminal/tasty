@@ -103,6 +103,7 @@ pub struct TaskService {
     memory: tasty_memory::writer::MemoryAccess,
     /// App과 같은 Arc다. IPC 서버 시작 뒤 주입된 값을 러너 스레드가 읽는다.
     host_ipc: Arc<OnceLock<HostIpcInjector>>,
+    network: crate::runner_host::NetworkCell,
     runner_registry: Arc<RunnerRegistry>,
     hook_task_waits: Arc<HookTaskWaits>,
     agent_turns: Arc<crate::agent_turns::AgentTurns>,
@@ -131,6 +132,7 @@ impl TaskService {
         Self {
             memory,
             host_ipc,
+            network: Arc::default(),
             completion,
             workflow_workspace: runner_registry.workflow_workspace_cell(),
             runner_registry,
@@ -149,6 +151,14 @@ impl TaskService {
     /// 저장소가 memory 대체 모드임을 알린다. `cause` 는 대체 모드의 원인 이름이다.
     pub fn with_store_fallback(mut self, cause: Option<String>) -> Self {
         self.store_fallback = cause;
+        self
+    }
+
+    /// 네트워크의 머신에 workflow를 맡기는 길을 넣는다. 이 Tasty가 마스터일 때 `placement: network` task가
+    /// 이 길로 간다.
+    pub fn with_network(self, network: Arc<dyn tasty_network_nodes::WorkflowNodes>) -> Self {
+        // 방금 만든 서비스라 아직 비어 있다.
+        self.network.get_or_init(|| network);
         self
     }
 
@@ -190,6 +200,7 @@ impl TaskService {
             memory: self.memory.clone(),
             agent_seq: scope.agent_seq().clone(),
             host_ipc: self.host_ipc.clone(),
+            network: self.network.clone(),
             task_waker_hub: scope.waker_hub().clone(),
             hook_task_waits: self.hook_task_waits.clone(),
             agent_turns: self.agent_turns.clone(),

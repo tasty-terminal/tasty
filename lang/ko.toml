@@ -2236,6 +2236,7 @@ not_found_list_hint = "'{}' 원격 프로필을 찾을 수 없습니다 (tasty t
 show_passkey_missing = "  (passkey 없음)"
 show_status_disabled = "감지 실패(비활성) — tasty tool remote-profile detect {}"
 show_ref_note = "(참조)"
+announce_failed = "저장했지만 실행 중인 Tasty에 원격 프로필 '{}'의 변경을 알리지 못했습니다: {}"
 updated = "갱신: 원격 프로필 '{}'."
 detect_ok = "재감지 성공: '{}' → port_mode={} (활성)."
 detect_failed = "재감지 실패: {}\n  '{}' 프로필은 비활성 상태입니다. 원격 환경을 확인한 뒤 'tasty tool remote-profile detect {}' 명령을 다시 실행하세요."
@@ -5215,7 +5216,7 @@ about = "이 머신의 네트워크 노드 역할과 라벨, 그리고 마스터
 about = "이 머신의 네트워크 역할을 출력한다. 역할을 주면 그 역할로 바꾼다"
 
 [cli.help._root.tool.network.role.arg.role]
-help = "바꿀 역할: `master`는 구성을 시작하고 그래프를 저장한다. `hub`는 아래에 머신이 더 있다. `leaf`는 받은 요청에 답하기만 한다"
+help = "바꿀 역할: `master`는 구성을 시작하고 그래프를 저장하며 네트워크 task를 돌릴 머신을 고른다. `hub`는 아래에 머신이 더 있다. `leaf`는 받은 요청에 답하기만 한다"
 
 [cli.help._root.tool.network.labels]
 about = "이 머신의 라벨을 출력한다. `set`으로 라벨을 바꾼다"

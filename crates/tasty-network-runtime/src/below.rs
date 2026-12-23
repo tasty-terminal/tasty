@@ -37,6 +37,12 @@ pub trait Below: Send + Sync + 'static {
     /// 프로필로 요청 채널을 연다. 실패하면 그 까닭이다.
     fn open(&self, profile: &str) -> Result<Box<dyn Channel>, String>;
 
+    /// 머신 목록에서 이 머신 자신을 가리키는 항목의 이름. 없으면 이 머신은 맡길 후보가 아니다.
+    fn this_machine(&self) -> Result<Option<String>, String>;
+
+    /// 이 머신 자신을 머신 목록에 올린다. 이미 있으면 그대로 둔다.
+    fn list_this_machine(&self) -> Result<(), String>;
+
     /// 접속 프로필 `changed`의 설정이 바뀌었을 때 가는 곳이 달라질 수 있는, 요청 채널을 여는 프로필.
     /// 그 프로필 자신과, 그것을 거쳐 접속하는 프로필이다.
     fn profiles_using(&self, changed: &str) -> Vec<String> {

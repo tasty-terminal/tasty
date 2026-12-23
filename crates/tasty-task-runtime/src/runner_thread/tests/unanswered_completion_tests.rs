@@ -24,6 +24,7 @@ fn setup() -> (Arc<Faults>, RunnerContext, Arc<AgentEventQueue>) {
         memory: tasty_memory::writer::MemoryAccess::inline(memory),
         agent_seq: Arc::new(AtomicU64::new(0)),
         host_ipc: Arc::new(OnceLock::new()),
+        network: Arc::default(),
         task_waker_hub: Arc::new(TaskWakerHub::with_feed(feed.clone())),
         hook_task_waits: Arc::new(crate::hook_wait::HookTaskWaits::new()),
         agent_turns: Default::default(),

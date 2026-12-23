@@ -72,7 +72,7 @@ fn run(args: &[&str]) {
     };
     match command {
         ToolCommands::RemoteProfile { command } => {
-            tasty_cli::local::remote_profile::run(&command).unwrap()
+            tasty_cli::local::remote_profile::run(&command, None).unwrap()
         }
         ToolCommands::Passkey { command } => tasty_cli::local::passkey::run(&command).unwrap(),
         _ => panic!("unexpected command"),

@@ -103,6 +103,8 @@ pub enum CallError {
         message: String,
         data: Option<Value>,
     },
+    /// 그 머신에 닿지 않았다. 아무것도 실행되지 않았고 그대로 다시 보내도 된다.
+    NotSent(String),
     /// 답을 받지 못했다(접속 실패, 시간 초과, 읽을 수 없는 답). 요청이 실행됐는지는 알 수 없다.
     Unreachable(String),
 }
@@ -111,6 +113,7 @@ impl std::fmt::Display for CallError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Refused { code, message, .. } => write!(f, "refused (code {code}): {message}"),
+            Self::NotSent(why) => write!(f, "not sent: {why}"),
             Self::Unreachable(why) => write!(f, "unreachable: {why}"),
         }
     }

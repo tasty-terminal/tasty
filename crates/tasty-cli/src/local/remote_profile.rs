@@ -1,8 +1,14 @@
 //! remote-profile은 로컬 프로필 파일을 직접 읽고 쓴다. --name으로 대상을 지정한다.
 //! --identity 경로는 `<name>-key` passkey로 저장하고 프로필에는 그 이름만 기록한다.
+//! 프로필을 저장한 뒤에는 이 데이터 폴더에서 실행 중인 Tasty에 이름을 알린다.
+
+use std::net::TcpStream;
+use std::time::Duration;
 
 use anyhow::{Context, Result};
 use tasty_i18n::{t, t_args, t_fmt, t_fmt2};
+use tasty_ipc::client::IpcConnection;
+use tasty_ipc::protocol::JsonRpcRequest;
 use tasty_remote_profiles::{
     ConfigAvailability, ImportError, PasskeyCommand, Passkeys, ProfileCommand, ProfileOutcome,
     ProfilePatch, RemoteFileStore, RemoteProfile, RemoteProfiles, SshConfigHost,
@@ -37,10 +43,61 @@ fn set_patch(
 fn save_profile(
     p: RemoteProfile,
     identity: Option<&String>,
+    port_file: Option<&str>,
     command: impl FnOnce(RemoteProfile) -> ProfileCommand,
 ) -> Result<ProfileOutcome> {
     let linked = identity.map(|path| link_identity_passkey(&p.name, path).1);
-    Ok(RemoteFileStore::for_home()?.profile(command(p), linked)?)
+    let name = p.name.clone();
+    let saved = RemoteFileStore::for_home()?.profile(command(p), linked)?;
+    announce(&name, port_file);
+    Ok(saved)
+}
+
+/// 실행 중인 Tasty의 답을 기다리는 시간. 받은 쪽은 확인을 시작만 하고 답한다.
+const ANNOUNCE_WAIT: Duration = Duration::from_secs(5);
+
+/// 저장한 프로필의 이름을 실행 중인 Tasty에 알린다. 실행 중이 아니면 알릴 곳이 없다. 알리지 못해도
+/// 저장은 끝났으므로 명령을 실패로 하지 않고 표준 오류에 적는다.
+fn announce(name: &str, port_file: Option<&str>) {
+    let Ok(port) = crate::port_file::read_port_diagnosed(port_file) else {
+        return;
+    };
+    if crate::port_file::exited_owner(port_file, port).is_some() {
+        return;
+    }
+    // 강제로 끝난 헤드리스 인스턴스의 포트 파일은 남아 있을 수 있다. 듣는 쪽이 없으면 꺼진 것이다.
+    let Ok(stream) = TcpStream::connect(("127.0.0.1", port)) else {
+        return;
+    };
+    if let Err(error) = tell(stream, name, port_file) {
+        crate::out::errln!(
+            "{}",
+            t_fmt2(
+                "cli.remote_profile.announce_failed",
+                name,
+                &format!("{error:#}")
+            )
+        );
+    }
+}
+
+fn tell(stream: TcpStream, name: &str, port_file: Option<&str>) -> Result<()> {
+    let mut connection =
+        IpcConnection::local(stream, crate::port_file::read_matching_record(port_file)?)?;
+    let request = JsonRpcRequest {
+        jsonrpc: "2.0".into(),
+        method: "network.profile_changed".into(),
+        params: serde_json::json!({ "name": name }),
+        id: Some(serde_json::json!(1)),
+        session_token: None,
+        caller_agent_id: None,
+        response_timeout_ms: None,
+        idempotency_key: None,
+    };
+    connection
+        .send_reading_within(&request, ANNOUNCE_WAIT)?
+        .map(|_| ())
+        .context("no answer")
 }
 
 // The first commit succeeds before any SSH execution. The result patch has an in-lock
@@ -77,9 +134,9 @@ fn detect_saved(
     Ok(result)
 }
 
-/// `tasty tool remote-profile ...` 로컬 분기 진입점(IPC 미경유).
+/// `tasty tool remote-profile ...` 로컬 분기 진입점.
 #[allow(clippy::cognitive_complexity)] // complexity-exempt: CLI 서브커맨드 평면 match 디스패치 — arm 수 많으나 중첩 얕음, 분해 시 라우팅 추적만 어려워짐
-pub fn run(command: &RemoteProfileCommands) -> Result<()> {
+pub fn run(command: &RemoteProfileCommands, own_port_file: Option<&str>) -> Result<()> {
     match command {
         RemoteProfileCommands::AddSsh {
             name,
@@ -110,7 +167,7 @@ pub fn run(command: &RemoteProfileCommands) -> Result<()> {
             if let Some(idf) = identity {
                 p.passkey_ref = Some(link_identity_passkey(name, idf).0);
             }
-            let saved = save_profile(p, identity.as_ref(), ProfileCommand::Insert)?;
+            let saved = save_profile(p, identity.as_ref(), own_port_file, ProfileCommand::Insert)?;
             let detect = detect_saved(saved.profile, false)
                 .context("profile save committed; detection status update failed")?;
             let key = "cli.remote_profile.ssh_added";
@@ -172,7 +229,7 @@ pub fn run(command: &RemoteProfileCommands) -> Result<()> {
             } else {
                 None
             };
-            save_profile(p, linked_identity, ProfileCommand::Insert)?;
+            save_profile(p, linked_identity, own_port_file, ProfileCommand::Insert)?;
             let key = "cli.remote_profile.attach_added";
             outln!("{}", t_fmt(key, name))?;
             Ok(())
@@ -346,6 +403,7 @@ pub fn run(command: &RemoteProfileCommands) -> Result<()> {
                 },
                 linked,
             )?;
+            announce(name, own_port_file);
             let detect =
                 if shell.is_some() && saved.profile.as_ref().is_some_and(|p| p.kind == "ssh") {
                     detect_saved(saved.profile, false)
@@ -396,7 +454,7 @@ pub fn run(command: &RemoteProfileCommands) -> Result<()> {
             let profiles = RemoteProfiles::load();
             let p = prepare_import(&profiles, &enumerate_hosts(), from, name, label.clone())
                 .map_err(import_error_message)?;
-            save_profile(p, None, ProfileCommand::Insert)?;
+            save_profile(p, None, own_port_file, ProfileCommand::Insert)?;
             outln!("{}", t_fmt2("cli.remote_profile.import_added", name, from))?;
             // 셸 감지는 SSH 접속을 발생시키므로 가져오기에 묶지 않는다 — 여러 건을
             // 가져올 때 접속이 연쇄로 일어난다. 필요할 때 사용자가 직접 돌린다.

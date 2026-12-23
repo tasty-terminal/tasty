@@ -71,6 +71,9 @@ pub struct NetworkSettings {
     pub reject_masters: Vec<String>,
     /// 소속을 벗은 뒤 주기 통신에 그 까닭을 답하는 기간(초)이다.
     pub leave_notice_secs: u64,
+    /// 마스터만 읽는다. 머신 고르기의 가중치 식이다. 없으면 받을 수 있는 머신 가운데 추첨한다.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub placement_weight: Option<String>,
 }
 
 impl Default for NetworkSettings {
@@ -83,6 +86,7 @@ impl Default for NetworkSettings {
             poll_interval_ms: DEFAULT_NETWORK_POLL_INTERVAL_MS,
             reject_masters: Vec::new(),
             leave_notice_secs: DEFAULT_NETWORK_LEAVE_NOTICE_SECS,
+            placement_weight: None,
         }
     }
 }
@@ -135,6 +139,7 @@ impl NetworkSettings {
                 self.leave_notice_secs
             ));
         }
+        self.check_weight()?;
         let not_an_id = |id: &&String| {
             id.is_empty()
                 || id.len() > NETWORK_DEVICE_ID_MAX_LEN
@@ -151,8 +156,23 @@ impl NetworkSettings {
         Ok(())
     }
 
-    /// 설정 파일의 값이 검사를 통과하지 못하면 이 절을 기본값으로 되돌린다.
+    fn check_weight(&self) -> Result<(), String> {
+        match &self.placement_weight {
+            Some(weight) => tasty_network_nodes::Weight::parse(weight)
+                .map(drop)
+                .map_err(|why| format!("network.placement_weight: {why}")),
+            None => Ok(()),
+        }
+    }
+
+    /// 설정 파일의 값이 검사를 통과하지 못하면 이 절을 기본값으로 되돌린다. 가중치 식만은 틀려도 식이
+    /// 없는 것으로 두고 나머지 값을 지킨다.
     pub(crate) fn normalize(&mut self, changed: &mut bool) {
+        if let Err(e) = self.check_weight() {
+            tracing::warn!("{e} → ignored, machines are drawn at random");
+            self.placement_weight = None;
+            *changed = true;
+        }
         if let Err(e) = self.validate() {
             tracing::warn!("{e} → network reset to defaults");
             *self = Self::default();
@@ -227,6 +247,42 @@ mod tests {
             ..Default::default()
         };
         assert!(bad.validate().is_err());
+    }
+
+    #[test]
+    fn a_placement_weight_is_kept_only_when_it_can_be_read() {
+        assert_eq!(NetworkSettings::default().placement_weight, None);
+        let text = "[network]\nplacement_weight = \"1 - {cpu.value} / {cpu.limit}\"\n";
+        let parsed: Settings = toml::from_str(text).unwrap();
+        assert!(parsed.network.validate().is_ok());
+        let written = toml::to_string_pretty(&parsed).unwrap();
+        let again: Settings = toml::from_str(&written).unwrap();
+        assert_eq!(again.network, parsed.network);
+        let bad = NetworkSettings {
+            placement_weight: Some("1 - cpu".into()),
+            ..Default::default()
+        };
+        assert!(bad.validate().is_err());
+    }
+
+    #[test]
+    fn a_weight_that_cannot_be_read_is_dropped_and_the_rest_of_the_section_stays() {
+        let text = |weight: &str| {
+            format!(
+                "[network]\nrole = \"master\"\nmax_depth = 3\nexclude = [\"x\"]\nlabels = [\"gpu\"]\n\
+                 poll_interval_ms = 250\nreject_masters = [\"abc\"]\nleave_notice_secs = 5\n{weight}"
+            )
+        };
+        let mut settings: Settings =
+            toml::from_str(&text("placement_weight = \"1 - cpu\"\n")).unwrap();
+        // 적용할 때는 거절한다.
+        assert!(settings.validate_runtime().is_err());
+        assert!(settings.normalize().changed);
+        let without: Settings = toml::from_str(&text("")).unwrap();
+        assert_eq!(settings.network, without.network);
+        assert_eq!(settings.network.role, NetworkRole::Master);
+        assert_eq!(settings.network.reject_masters, ["abc"]);
+        assert!(settings.validate_runtime().is_ok());
     }
 
     #[test]

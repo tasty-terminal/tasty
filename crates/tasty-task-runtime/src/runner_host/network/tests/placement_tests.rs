@@ -8,6 +8,7 @@ const MACHINE: &str = "no-such-machine-in-tests";
 fn sent() -> Target {
     Target {
         machine: MACHINE.into(),
+        device: None,
         key: "placed:1:t:a1".into(),
         resend: Resend::Allowed,
         runner_on: None,
@@ -141,6 +142,7 @@ mod answered {
             memory: tasty_memory::writer::MemoryAccess::inline(memory),
             agent_seq: Arc::new(AtomicU64::new(0)),
             host_ipc: Arc::default(),
+            network: Arc::default(),
             task_waker_hub: Arc::new(crate::task_waker::TaskWakerHub::new()),
             hook_task_waits: Arc::new(crate::hook_wait::HookTaskWaits::new()),
             agent_turns: Default::default(),
@@ -194,6 +196,7 @@ mod answered {
             params: &params,
             board: &board,
             here: None,
+            nodes: None,
             wake: &|| {},
         };
         let next = pilot.watch(&at, &stand, &mut Some(reach));
@@ -897,6 +900,7 @@ mod answered {
                 params: &params,
                 board: &board,
                 here: ctx.host_ipc.get(),
+                nodes: None,
                 wake: &|| {},
             };
             let out = work(&pilot, &mut None);

@@ -9,19 +9,66 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, SystemTime};
 
 use serde_json::{Value, json};
+use tasty_ipc::host_call::{HostIpcInjector, InjectError};
 use tasty_ipc::remote_link::{RequestClient, RequestError};
-use tasty_network_runtime::{Below, Channel, Host, NetworkNodes, Target};
+use tasty_network_runtime::{Below, Channel, Host, HostError, NetworkNodes, Target};
 use tasty_remote_profiles::{RemoteProfile, RemoteProfiles};
 use tasty_settings::NetworkSettings;
 
 /// 이 프로그램이 네트워크 노드 실행에 주는 것.
-struct TastyHost;
+struct TastyHost {
+    /// 이 프로그램의 IPC 큐. 호스트가 IPC를 연 뒤에 들어온다.
+    ipc: Arc<OnceLock<HostIpcInjector>>,
+}
+
+fn own_device_id() -> Result<String, String> {
+    tasty_ipc::remote_link::device_key()
+        .map(|key| key.id().to_string())
+        .map_err(|error| error.to_string())
+}
+
+/// 이 프로그램의 IPC 큐가 낸 실패. 실행되지 않은 것이 확실하면 다른 머신이 같은 사실에 쓰는 오류로 답한다.
+fn queue_error(error: InjectError) -> HostError {
+    let message = error.to_string();
+    let answered = |code: i32| HostError::Answered(json!({ "code": code, "message": message }));
+    match error {
+        InjectError::Rpc {
+            code,
+            message,
+            data,
+        } => {
+            let mut error = json!({ "code": code, "message": message });
+            if let Some(data) = data {
+                error["data"] = data;
+            }
+            HostError::Answered(error)
+        }
+        InjectError::Refused(_) => answered(tasty_ipc::protocol::ERR_COMMAND_QUEUE_FULL),
+        InjectError::Expired(_) => answered(tasty_ipc::protocol::ERR_EXPIRED_BEFORE_RUN),
+        InjectError::Send(_) | InjectError::Timeout(_) | InjectError::Disconnected => {
+            HostError::NoAnswer(message)
+        }
+    }
+}
 
 impl Host for TastyHost {
     fn device_id(&self) -> Result<String, String> {
-        tasty_ipc::remote_link::device_key()
-            .map(|key| key.id().to_string())
-            .map_err(|error| error.to_string())
+        own_device_id()
+    }
+
+    fn call(
+        &self,
+        method: &str,
+        params: Value,
+        key: Option<&str>,
+        wait: Duration,
+    ) -> Result<Value, HostError> {
+        let not_open = || HostError::NoAnswer("this Tasty does not take requests yet".into());
+        self.ipc
+            .get()
+            .ok_or_else(not_open)?
+            .dispatch_keyed(method, params, wait, key)
+            .map_err(queue_error)
     }
 
     fn data_home(&self) -> Option<PathBuf> {
@@ -64,6 +111,21 @@ impl Below for ListedMachines {
                 }) as Box<dyn Channel>
             })
             .map_err(|error| format!("{error:#}"))
+    }
+
+    fn this_machine(&self) -> Result<Option<String>, String> {
+        tasty_machines::Machines::path()
+            .and_then(|path| tasty_machines::Machines::load_from(&path))
+            .map(|list| list.this_machine().map(str::to_string))
+            .map_err(|error| error.to_string())
+    }
+
+    fn list_this_machine(&self) -> Result<(), String> {
+        tasty_machines::Machines::path()
+            .and_then(|path| {
+                tasty_machines::Machines::edit(&path, tasty_machines::Machines::add_this_machine)
+            })
+            .map_err(|error| error.to_string())
     }
 
     /// attach 프로필 자신과, 바뀐 SSH 프로필을 가리키는 attach 프로필.
@@ -150,9 +212,9 @@ impl Channel for Opened {
     }
 }
 
-/// 이 프로그램의 네트워크 노드 서비스.
-pub(crate) fn service() -> NetworkNodes {
-    NetworkNodes::new(TastyHost, Arc::new(ListedMachines))
+/// 이 프로그램의 네트워크 노드 서비스. `ipc`는 이 프로그램이 자기 자신에게 요청을 넣는 큐다.
+pub(crate) fn service(ipc: Arc<OnceLock<HostIpcInjector>>) -> NetworkNodes {
+    NetworkNodes::new(TastyHost { ipc }, Arc::new(ListedMachines))
 }
 
 /// 요청 채널의 연결 스레드가 쓰는 서비스. 주 스레드가 시작할 때 한 번 둔다.
@@ -179,7 +241,7 @@ pub(crate) fn apply(core: &crate::app::services::AppServices, settings: &tasty_s
 pub(crate) fn identity_json(settings: &NetworkSettings) -> Value {
     json!({
         // 주 스레드는 기기 키 파일을 읽지 않는다. 서비스가 시작할 때 읽어 둔 값을 쓴다.
-        "device_id": serving().map_or_else(|| TastyHost.device_id().ok(), NetworkNodes::known_device_id),
+        "device_id": serving().map_or_else(|| own_device_id().ok(), NetworkNodes::known_device_id),
         "network_role": settings.role.as_str(),
         "network_labels": settings.labels,
     })

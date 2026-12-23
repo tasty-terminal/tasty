@@ -88,12 +88,17 @@ pub(crate) const INJECTOR_UNINIT_MSG: &str = "host IPC injector not initialized"
 /// injector가 아직 준비되지 않은 poll 실패를 잠시 Active로 두는 유예 시간.
 pub(crate) const INJECTOR_GRACE_MS: u64 = 30_000;
 
+/// 호스트가 시작할 때 한 번 넣는, 네트워크의 머신에 workflow를 맡기는 길.
+pub(crate) type NetworkCell = Arc<OnceLock<Arc<dyn tasty_network_nodes::WorkflowNodes>>>;
+
 #[derive(Clone)]
 pub(crate) struct RunnerContext {
     pub(crate) scope_stopping: Arc<std::sync::atomic::AtomicBool>,
     pub(crate) memory: tasty_memory::writer::MemoryAccess,
     pub(crate) agent_seq: Arc<AtomicU64>,
     pub(crate) host_ipc: Arc<OnceLock<HostIpcInjector>>,
+    /// 네트워크의 머신에 workflow를 맡기는 길. 네트워크 노드가 없는 구성이면 비어 있다.
+    pub(crate) network: crate::runner_host::NetworkCell,
     /// Core를 거치지 않는 러너의 종료 처리도 대기자를 깨울 수 있도록 같은 hub를 공유한다.
     pub(crate) task_waker_hub: Arc<crate::task_waker::TaskWakerHub>,
     /// 러너가 push 대기를 등록하고 호스트가 훅 결과를 전달하는 공유 매핑.
@@ -720,6 +725,7 @@ mod tests {
             memory: tasty_memory::writer::MemoryAccess::inline(Arc::new(Mutex::new(mem))),
             agent_seq: Arc::new(AtomicU64::new(0)),
             host_ipc: Arc::new(OnceLock::new()),
+            network: Arc::default(),
             task_waker_hub: Arc::new(crate::task_waker::TaskWakerHub::new()),
             hook_task_waits: Arc::new(crate::hook_wait::HookTaskWaits::new()),
             agent_turns: Default::default(),

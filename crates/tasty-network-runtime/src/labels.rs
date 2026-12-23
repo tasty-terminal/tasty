@@ -60,7 +60,7 @@ impl NetworkNodes {
         let mut nodes = Vec::new();
         for (device_id, route) in asked {
             let answer = self
-                .send_down(master, route, "system.info", json!({}), ASK_TIMEOUT)
+                .send_down(master, route, "system.info", json!({}), None, ASK_TIMEOUT)
                 .map_err(|error| describe(&error))
                 .and_then(|info| labels_of(&info));
             match answer {

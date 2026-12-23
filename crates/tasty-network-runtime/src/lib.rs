@@ -37,6 +37,7 @@
 //! - `poll`: 흐름상 하위를 주기마다 당기는 스레드.
 //! - `leave`: 스스로 소속 벗기와 거부한 마스터의 소속 벗기, 이탈 통지 기간의 기억.
 //! - `release`: 전하지 못한 해제의 기록과 다시 알리기.
+//! - `placement`: 마스터가 네트워크의 머신에 workflow를 맡기기와 가능 여부에 답하기.
 //! - `changes`: 구성 명령 없이 알게 된 변화를 마스터의 그래프에 적기.
 //! - `view`: 주 스레드가 읽는 네트워크 상태의 사본과, 주 스레드가 파일과 느린 잠금에 닿지 않게 하는 표시.
 
@@ -56,6 +57,7 @@ mod link;
 mod master;
 mod membership;
 mod outbox;
+mod placement;
 mod poll;
 mod refusal;
 mod relay;
@@ -71,7 +73,7 @@ mod tests;
 mod view;
 
 pub use below::{Below, Channel, Target};
-pub use host::Host;
+pub use host::{Host, HostError};
 pub use master::{MAX_RESPONSE_BYTES_RANGE, TIMEOUT_MS_RANGE};
 pub use refusal::{ERR_NETWORK_REFUSED, Refusal};
 pub use relay::{HOST_METHODS, HostCall};

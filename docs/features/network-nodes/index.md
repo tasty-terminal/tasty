@@ -3,7 +3,7 @@
 - **Status**: Partial — 신원(기기 ID·역할·라벨), 구성(허브의 다시 보내기, 그래프 취합, 제외 목록, `depth` 상한, 크기 제한, 부분 갱신), 구성 적용과 소속, 허브의 한 칸 넘기기, 마스터가 보내는 해제, 라벨 재조회, 주기 통신과 "위로 올릴 목록", 거부와 스스로 벗기, 구성 명령 없이 일어난 변화(거부, 연결을 끊음, 소속 없음, 하위에 다른 기기가 나타남)의 반영, 전하지 못한 해제의 기록과 다시 알리기가 코드에 있다. 구현된 범위는 "구현된 범위"에 적었다. 나머지 동작은 아직 코드에 없다.
 - **주체**: 로컬 사용자, AI Agent
 - **설계**: 이 문서
-- **코드**: `crates/tasty-network-nodes`(구성 요청·응답 `wire.rs`, 허브가 요청을 넘기는 규칙 `forward.rs`, 응답의 크기 제한 `size.rs`, 그래프 취합 `graph.rs`, 저장된 그래프를 새 응답으로 고치기 `update.rs`, 소속과 구성 적용·해제의 판정 `membership.rs`, 내려보낼 해제와 적용의 대상과 순서 `plan.rs`, 주기 통신의 요청·응답과 목록의 번호·`ack` 규칙 `upward.rs`, 기기 ID 기록 `peers.rs`. 값의 계산과 직렬화 형식만 있고 파일을 읽고 쓰지 않는다), `crates/tasty-settings/src/network.rs`(`[network]` 절), `crates/tasty-network-runtime`(구성 요청에 답하기 `answer.rs`, 마스터의 구성 실행 `master.rs`, 허브의 전달 `hub.rs`, 머신 목록 전부에 보내고 모으기 `fanout.rs`, 머신 목록과 요청 채널 `below.rs`, 머신 하나로 가는 접속 `link.rs`, 흐름상 하위로 열어 두는 채널 `channels.rs`, 이 머신의 소속과 위에서 온 구성 적용·해제 받기 `membership.rs`, 요청 채널로 온 요청 가르기와 한 칸 넘기기 `relay.rs`, 마스터가 흐름을 따라 보내는 요청 `down.rs`, 마스터가 내려보내는 해제와 구성 적용 `establish.rs`, 라벨 재조회 `labels.rs`, 이 노드의 "위로 올릴 목록"과 `network.pull`에 답하기 `outbox.rs`, 마스터의 받은 항목 목록 `inbox.rs`, 흐름상 하위를 주기마다 당기는 스레드 `poll.rs`, 주 스레드가 읽는 사본 `view.rs`, 저장 위치와 파일 읽기·쓰기, 그래프 보이기 `store.rs`, 역할과 진행 상태 `service.rs`; 기기 ID · 데이터 폴더 · 버전은 `Host` trait로, 머신 목록과 머신으로 가는 요청 채널은 `Below` trait로 받아 `tasty-machines`·`tasty-remote`에 의존하지 않는다), `src/network_nodes.rs`(`Host`와 `Below`의 구현: 머신 목록 읽기와 attach 프로필로 요청 채널 열기. 설정 변경과 요청 채널을 서비스에 잇는다), `src/adapters/ipc/handler/network.rs`(IPC), `src/adapters/production/tcp_ipc_server/request_channel.rs`(요청 채널 갈래). 아직 없는 동작 가운데 규칙(목록의 번호와 ack, 머신 고르기와 가중치)은 `crates/tasty-network-nodes`에, 실행(주기 통신, 목록 저장)은 `crates/tasty-network-runtime`에 역할마다 모듈을 나눠 얹는다. task 실행(`crates/tasty-task-runtime`)과 만나는 자리는 trait 하나로 잇고 두 crate가 서로에 의존하지 않는다
+- **코드**: `crates/tasty-network-nodes`(구성 요청·응답 `wire.rs`, 허브가 요청을 넘기는 규칙 `forward.rs`, 응답의 크기 제한 `size.rs`, 그래프 취합 `graph.rs`, 저장된 그래프를 새 응답으로 고치기 `update.rs`, 소속과 구성 적용·해제의 판정 `membership.rs`, 내려보낼 해제와 적용의 대상과 순서 `plan.rs`, 주기 통신의 요청·응답과 목록의 번호·`ack` 규칙 `upward.rs`, 기기 ID 기록 `peers.rs`, 가능 여부의 질문과 판정 `offer.rs`, 가중치 식 `weight.rs`, workflow를 맡기는 trait `WorkflowNodes` `placement.rs`. 값의 계산과 직렬화 형식만 있고 파일을 읽고 쓰지 않는다), `crates/tasty-settings/src/network.rs`(`[network]` 절), `crates/tasty-network-runtime`(구성 요청에 답하기 `answer.rs`, 마스터의 구성 실행 `master.rs`, 허브의 전달 `hub.rs`, 머신 목록 전부에 보내고 모으기 `fanout.rs`, 머신 목록과 요청 채널 `below.rs`, 머신 하나로 가는 접속 `link.rs`, 흐름상 하위로 열어 두는 채널 `channels.rs`, 이 머신의 소속과 위에서 온 구성 적용·해제 받기 `membership.rs`, 요청 채널로 온 요청 가르기와 한 칸 넘기기 `relay.rs`, 마스터가 흐름을 따라 보내는 요청 `down.rs`, 머신 고르기와 맡기기(`WorkflowNodes`의 구현)·가능 여부에 답하기 `placement.rs`, 마스터가 내려보내는 해제와 구성 적용 `establish.rs`, 라벨 재조회 `labels.rs`, 이 노드의 "위로 올릴 목록"과 `network.pull`에 답하기 `outbox.rs`, 마스터의 받은 항목 목록 `inbox.rs`, 흐름상 하위를 주기마다 당기는 스레드 `poll.rs`, 주 스레드가 읽는 사본 `view.rs`, 저장 위치와 파일 읽기·쓰기, 그래프 보이기 `store.rs`, 역할과 진행 상태 `service.rs`; 기기 ID · 데이터 폴더 · 버전 · 자기 자신에게 넣는 요청은 `Host` trait로, 머신 목록과 머신으로 가는 요청 채널은 `Below` trait로 받아 `tasty-machines`·`tasty-remote`에 의존하지 않는다), `src/network_nodes.rs`(`Host`와 `Below`의 구현: 머신 목록 읽기와 attach 프로필로 요청 채널 열기. 설정 변경과 요청 채널을 서비스에 잇는다), `src/adapters/ipc/handler/network.rs`(IPC), `src/adapters/production/tcp_ipc_server/request_channel.rs`(요청 채널 갈래). task 실행(`crates/tasty-task-runtime`)은 `WorkflowNodes`만 부르고, 두 실행 crate는 서로에 의존하지 않는다
 - **화면**: 없음 — 디자인 대기. 설정 화면의 탭과 구성 화면은 디자인이 나온 뒤에 만든다. 화면에 둘 것으로 정해진 요소는 "인터페이스"에 적었다.
 
 ## 목적
@@ -31,8 +31,8 @@ workflow의 실행 모델, workspace 지정, 자원 풀과 이름 붙인 한도�
 - 부분 갱신: `configure --under <기기 ID>`(IPC `network.configure`의 `under`)는 저장된 그래프의 "연결됨" 노드 하나에 구성 요청을 흐름을 따라 넘기고, 돌아온 응답으로 그 노드에서 나가는 연결선과 그 아래를 바꾼다. 마스터 자신과 "연결됨"이 아닌 노드는 대상이 아니다(`bad_under`). 요청의 `path`는 마스터에서 그 노드의 상위까지의 흐름이고 `depth`는 `max_depth`에서 그 노드의 depth를 뺀 값이다. 그 노드가 내보내야 하는 때(`remaining_ms`)는 응답 대기 시한에서 허브의 여유와 같은 몫을 뺀 값이다. 요청이 그 노드에 닿지 못했거나 답을 얻지 못하면 구성은 실패로 끝나고 그래프는 바뀌지 않는다.
 - 구성 적용: 구성이나 부분 갱신이 성공하면 마스터가 해제를 먼저(앞 그래프의 depth가 큰 노드부터), 그다음 구성 적용을(depth가 작은 노드부터) 내려보낸다. 구성 적용은 "연결됨" 노드 모두에 간다. 받은 노드는 소속 정보(마스터, 상위, `depth`, `config_id`, 흐름상 하위 목록)를 데이터 폴더의 `network/membership.json`에 저장한다. 요청에 적힌 상위가 보낸 것만 받고, 이미 다른 마스터의 네트워크에 속해 있으면 거절한다(`other_network`). 거부 목록은 소속 파일을 잠그고 저장하기 직전에 다시 보고, 저장한 직후에도 한 번 더 봐서 그사이에 거부 목록에 든 마스터의 소속을 남기지 않는다. 소속을 벗은 기억(이탈 통지 기간의 답)을 적고 지우는 일도 소속을 지우고 저장하는 것과 같은 잠금 안에서 한다. 거절한 노드는 마스터가 "다른 네트워크 소속"으로 고치고 흐름을 다시 계산해, `parent`·`depth`·흐름상 하위 목록이 바뀐 노드에 새 `config_id`로 구성 적용을 다시 보낸다. 그래프의 노드에는 마지막으로 적용한 `config_id`(`applied_config_id`)가 적힌다. 구성의 끝난 상태에는 노드마다의 해제와 적용 결과가 `membership.released`·`membership.applied`로 실린다.
 - 소속 조회: `tasty tool network membership`(IPC `network.membership`)이 이 머신의 소속 정보를 낸다. 속해 있지 않으면 `null`이다.
-- 하위 채널: 마스터와 허브는 흐름상 하위의 기기 ID를 기기 ID 기록에서 프로필로 찾아 요청 채널을 열어 둔다. 흐름상 하위 목록에서 빠진 하위의 채널은 닫는다. 채널 하나는 요청을 하나씩 처리한다. 쥐고 있던 채널이 끊겨 있으면 다음 요청 때 한 번 다시 열어 보낸다. 다시 시작한 허브는 넘길 요청이 올 때 소속 정보의 하위로 채널을 연다.
-- 한 칸 넘기기: `network.relay { master, route, method, params, key?, timeout_ms }`. 마스터는 흐름의 첫 노드에 보내고 `route`에 그 뒤의 기기 ID를 적는다. 받은 노드는 `route`가 비었으면 마지막 노드로서 처리하고, 아니면 `route`의 첫 기기로 가는 하위 채널에 나머지를 넘긴다. 넘기는 것은 소속 정보의 마스터가 `master`와 같고 소속 정보의 상위가 보낸 것, 그리고 다음 기기가 흐름상 하위인 것뿐이다. 마지막 노드가 받는 메서드는 `network.configure`·`network.apply`·`network.release`·`system.info`다. 앞의 셋은 각자의 받는 조건을 따르고 `system.info`는 자기 네트워크의 상위가 보낸 것만 받는다. 넘기는 노드가 낸 실패에는 오류의 `data.relay`(`{at, next, sent}`)가 있고 마지막 노드가 낸 실패에는 없다. `sent`가 `false`면 다음 노드에 아무것도 보내지 않은 것이다(`not_member`·`not_below`·`relay_not_sent`). 보낸 뒤 답을 받지 못했으면 `relay_no_answer`다. 아래에서 난 오류와 `net.response_too_large`는 고치지 않고 올린다. `key`는 중간 노드가 해석하지 않고 넘기고 마지막 노드가 그 요청의 멱등 키로 쓴다.
+- 하위 채널: 마스터와 허브는 흐름상 하위의 기기 ID를 기기 ID 기록에서 프로필로 찾아 요청 채널을 열어 둔다. 흐름상 하위 목록에서 빠진 하위의 채널은 닫는다. 채널 하나는 요청을 하나씩 처리한다. 쥐고 있던 채널이 끊겨 있으면 다음 요청 때 한 번 다시 열어 보낸다. 요청을 쓴 뒤 답을 받기 전에 끊긴 것이면 하위가 그 요청을 처리했을 수 있으므로, 다시 보낸 요청이 처리된 결과를 받지 못하는 한 답을 받지 못한 것(`relay_no_answer`)으로 다룬다. 가능 여부 질문(`network.offer`)은 채널이 쓰이는 중이면 줄을 서지 않고 그 질문에만 쓰는 채널을 하나 더 연다. 꺼진 머신에 묻는 동안 같은 허브 아래의 다른 머신이 시한을 넘기지 않게 하기 위해서다. 시한을 넘긴 가능 여부 질문의 채널은 버리고 다음 요청 때 새로 연다. 다시 시작한 허브는 넘길 요청이 올 때 소속 정보의 하위로 채널을 연다.
+- 한 칸 넘기기: `network.relay { master, route, method, params, key?, timeout_ms }`. 마스터는 흐름의 첫 노드에 보내고 `route`에 그 뒤의 기기 ID를 적는다. 받은 노드는 `route`가 비었으면 마지막 노드로서 처리하고, 아니면 `route`의 첫 기기로 가는 하위 채널에 나머지를 넘긴다. 넘기는 것은 소속 정보의 마스터가 `master`와 같고 소속 정보의 상위가 보낸 것, 그리고 다음 기기가 흐름상 하위인 것뿐이다. 마지막 노드가 받는 메서드는 `network.configure`·`network.apply`·`network.release`와, 맡기기에 쓰는 `network.offer`·`system.info`·`agent.budget_list`·`agent.pool_list`·`agent.workflow_submit`·`agent.workflow_list`·`agent.workflow_get`·`agent.workflow_delete`·`agent.task_cancel`·`agent.task_run`이다. 앞의 셋은 각자의 받는 조건을 따르고 나머지는 자기 네트워크의 상위가 보낸 것만 받는다. 넘기는 노드가 낸 실패에는 오류의 `data.relay`(`{at, next, sent}`)가 있고 마지막 노드가 낸 실패에는 없다. `sent`가 `false`면 다음 노드에 아무것도 보내지 않은 것이다(`not_member`·`not_below`·`relay_not_sent`). 보낸 뒤 답을 받지 못했으면 `relay_no_answer`다. 아래에서 난 오류와 `net.response_too_large`는 고치지 않고 올린다. `key`는 중간 노드가 해석하지 않고 넘기고 마지막 노드가 그 요청의 멱등 키로 쓴다.
 - 해제: 마스터는 앞 그래프에서 구성 적용을 받은 노드 가운데, 새 그래프에 가리키는 연결선이 하나도 남지 않은 노드와 "제외됨"이 된 노드에 `network.release { master, config_id, route }`를 보낸다. 앞 그래프의 흐름에서 그 노드까지 가는 첫 노드에 보내고, `route`에 그 뒤의 기기 ID를 대상까지 적는다. 받은 노드는 `route`가 비었으면 대상으로서 처리하고, 아니면 `route`의 첫 기기에 나머지를 넘긴다("전하지 못한 해제"). `config_id`는 그 노드에 마지막으로 적용한 값이다. 받은 노드는 소속 정보의 상위가 보낸 것만 받고(`not_parent`), 지금 소속의 `config_id`가 같을 때만 소속 정보를 지운다(다르면 `{released: false, reason: "other_config"}`). 허브는 흐름상 하위마다 보낼 해제를 "전하지 못한 해제"의 파일에 먼저 적고, 그다음 소속 정보를 지우고, 그 뒤에 하위마다 해제를 보낸다. 스스로 벗을 때와 마스터를 거부할 때도 같은 순서다. 적지 못했으면 소속을 지우지 않고 거절한다(`undelivered_unreadable`·`undelivered_unsaved`). 하위가 답한 해제는 기록에서 지우고, 닿지 않은 하위의 것은 남겨 다시 보내며 답에 적는다. 하위에 싣는 `config_id`는 그 허브가 그 하위로 넘긴 마지막 구성 적용의 값이다. 적은 뒤 소속을 지우기 전에 꺼진 허브는 소속이 그대로이므로 다시 켜질 때 적어 둔 것을 버리고, 지운 뒤에 꺼진 허브는 다시 켜질 때 그 해제를 보낸다.
 - 라벨 재조회: `tasty tool network labels refresh [<기기 ID>]`(IPC `network.labels_refresh`)는 마스터가 "연결됨" 노드에 `system.info`를 흐름을 따라 넘겨 라벨을 다시 읽고 그래프에 적는다. 구성과 같은 자리에서 돌아 둘이 함께 돌지 않고, 끝난 상태는 `network.configure_status`로 읽는다.
 - 받지 않은 `network.*` 요청은 `-32026`과 `data.reason`(`not_master`·`configure_running`·`unknown_config`·`no_device_key`·`no_data_home`·`machines_unreadable`·`graph_unreadable`·`state_loading`·`configure_not_started`·`bad_max_response`·`bad_under`·`bad_node`·`membership_unreadable`·`membership_unsaved`·`other_network`·`not_parent`·`not_member`·`not_below`·`relay_not_sent`·`relay_no_answer`·`rejected`·`undelivered_unreadable`·`undelivered_unsaved`·`outbox_unusable`·`inbox_unusable`·`item_too_large`)으로 답한다.
@@ -50,12 +50,17 @@ workflow의 실행 모델, workspace 지정, 자원 풀과 이름 붙인 한도�
 - 스스로 벗기: `tasty tool network membership leave`(IPC `network.membership_leave`). 소속 정보를 지우고, 허브면 흐름상 하위마다 해제를 보낸 뒤 `{ left: true, master, below }`를 답한다. 소속이 없으면 `{ left: false, reason: "no_membership" }`이다. 파일을 고치고 하위를 기다리는 일이라 네트워크 스레드에서 하고 끝나면 답한다.
 - 이탈 통지 기간: 설정 `[network] leave_notice_secs`(기본 60, 1~86400). 벗은 노드는 이 기간 동안 옛 마스터의 이름으로 당기는 주기 통신에 벗은 까닭과 전하지 못한 해제의 대상을 답한다. 벗은 까닭은 메모리에만 있어, 다시 시작한 노드는 "소속 없음"으로 보인다.
 - 구성 명령 없이 일어난 변화: 당긴 쪽은 하위의 답에서 그 하위가 자기를 거쳐 적용된 소속을 벗었음을 알면(거부함, 연결을 끊음, 소속이 없거나 다른 마스터의 소속) 까닭이 바뀔 때마다 한 번 위로 알린다. 허브는 "위로 올릴 목록"의 항목으로 올리고, 마스터는 그래프에서 그 노드를 "거부함"·"연결을 끊음"·"소속 없음"으로 적고 흐름을 다시 계산해 구성 적용을 새 `config_id`로 다시 내려보낸다. 벗은 노드로만 닿던 노드는 "흐름 없음"이 되고 다른 길이 있는 노드는 그 길로 옮겨 간다. 벗은 노드가 전하지 못한 해제의 대상은 그래프의 그 노드에 `undelivered`로 적힌다. 당긴 쪽은 자기 이탈 통지 기간 동안 그 노드를 계속 당겨 "연결을 끊음" 뒤의 "소속 없음"을 본다. 그 노드가 다음 구성 요청에 답하면 표시는 지워진다.
-- 하위에 다른 기기가 나타남: 하위 채널이나 주기 통신 채널을 열었을 때 기기 ID 기록과 다른 기기가 답하면, 허브는 항목 `below_new_device`를 올리고 마스터는 그 연결 하나만 다시 구성한다(구성 요청의 `only`에 그 머신 이름을 실어 그 프로필을 가진 노드에 흐름으로 보낸다). 새 기기의 노드가 그래프에 더해지고 구성 적용을 받는다. 옛 기기로 가던 그 연결선은 "연결 불가"로 남고 옛 기기에는 해제가 가지 않는다. 다시 구성한 응답이 실패(다른 마스터, 크기 제한)면 실패한 지도를 `graph-failed.json`에 저장하고 흐름에 쓰는 그래프에는 그 연결선의 결과만 적는다. 열어 둔 채널의 프로필 정의가 바뀌면 그 채널을 버리고 다시 열어 이 확인을 거친다. 알리는 때는 그 프로필의 기록이 한 기기에서 다른 기기로 바뀌는 때다. 본 것을 저장한 뒤에(허브는 "위로 올릴 목록", 마스터는 받은 항목 목록) `peers.json`을 바꾸고, 저장하지 못했으면 기록을 그대로 두어 다음에 열 때 같은 차이를 다시 본다. 실행 중인 Tasty에서 접속 프로필을 저장하면, 그 Tasty가 마스터이거나 소속이 있는 허브일 때 바뀐 attach 프로필(SSH 프로필이 바뀌었으면 그것을 가리키는 attach 프로필)로 가는 머신 목록의 연결을 한 번 열어 기기 ID를 확인한다. 흐름에 쓰이지 않아 열어 둔 채널이 없는 연결도 이때 안다.
+- 하위에 다른 기기가 나타남: 하위 채널이나 주기 통신 채널을 열었을 때 기기 ID 기록과 다른 기기가 답하면, 허브는 항목 `below_new_device`를 올리고 마스터는 그 연결 하나만 다시 구성한다(구성 요청의 `only`에 그 머신 이름을 실어 그 프로필을 가진 노드에 흐름으로 보낸다). 새 기기의 노드가 그래프에 더해지고 구성 적용을 받는다. 옛 기기로 가던 그 연결선은 "연결 불가"로 남고 옛 기기에는 해제가 가지 않는다. 다시 구성한 응답이 실패(다른 마스터, 크기 제한)면 실패한 지도를 `graph-failed.json`에 저장하고 흐름에 쓰는 그래프에는 그 연결선의 결과만 적는다. 열어 둔 채널의 프로필 정의가 바뀌면 그 채널을 버리고 다시 열어 이 확인을 거친다. 알리는 때는 그 프로필의 기록이 한 기기에서 다른 기기로 바뀌는 때다. 본 것을 저장한 뒤에(허브는 "위로 올릴 목록", 마스터는 받은 항목 목록) `peers.json`을 바꾸고, 저장하지 못했으면 기록을 그대로 두어 다음에 열 때 같은 차이를 다시 본다. 실행 중인 Tasty에서 접속 프로필을 저장하거나 그 머신에서 `tasty tool remote-profile`로 저장하면(명령이 저장한 뒤 `network.profile_changed`로 알린다), 그 Tasty가 마스터이거나 소속이 있는 허브일 때 바뀐 attach 프로필(SSH 프로필이 바뀌었으면 그것을 가리키는 attach 프로필)로 가는 머신 목록의 연결을 한 번 열어 기기 ID를 확인한다. 흐름에 쓰이지 않아 열어 둔 채널이 없는 연결도 이때 안다.
 - 전하지 못한 해제: 해제를 받을 노드나 길 중간의 노드에 닿지 못한 노드는 데이터 폴더 `network/undelivered-release.json`에 `{ target, master, config_id, route }`를 적고, 30초마다 다시 보낸다. 다시 시작한 뒤에도 남는다. 닿아서 답을 받았거나(벗었든 `config_id`가 달라 벗지 않았든) 그 노드가 같은 길로 다시 편입되면 기록을 지운다. 중간 노드는 `{ passed: "delivered", answer }`나 `{ passed: "kept", at, detail }`로 답하고, 적어 두지도 못했으면 `undelivered_unsaved`로 거절한다. 구성의 끝난 상태에서 해제 결과는 `released`·`not_released`·`kept`(어느 노드가 적어 두었는지 `detail`에 있다)·`undelivered`다. 당긴 쪽이 옛 `config_id`로 답하는 하위를 보면 적어 둔 해제를 그때 다시 보낸다. 다시 편입해서 지우는 것은 방금 적용한 `config_id`와 다른 소속을 끝내려던 기록뿐이다. 다음 노드로 가는 프로필 기록이 `peers.json`에 없으면 다시 보낼 길이 없으므로 그 기록을 지우고 로그에 남긴다. 접속 실패는 기록을 남긴다. 넘겨받은 해제를 그 까닭으로 넘기지 못한 중간 노드는 `{ passed: "delivered", answer: { released: false, reason: "no_route" } }`로 답한다.
 - 마스터가 흐름을 저장한 직후 꺼지는 경우: 마스터는 새 그래프를 저장할 때 보낼 해제를 그래프 파일의 `releasing`에, 내려보낼 구성 적용(노드와 `config_id`)을 `applying`에 함께 적는다. 구성으로 생긴 적용과 구성 명령 없이 일어난 변화로 생긴 적용이 모두 그렇다. 해제는 전했거나 어느 노드가 적어 둔 것만 `releasing`에서 비우고, 전하지도 적어 두지도 못한 것은 남긴다. 다시 시작한 마스터는 남아 있는 해제를 "전하지 못한 해제"로 옮겨 바로 다시 보내고, 남아 있는 구성 적용을 적어 둔 `config_id` 그대로 마저 내려보낸 뒤 `applying`을 비운다. 다음 구성이나 변화가 먼저 오면 그 일이 남은 구성 적용을 먼저 마저 보낸다.
 - 답하지 못한 노드에서 나가던(앞 그래프에서 옮겨 온) 연결선이 제외 목록의 기기를 가리키면 "제외됨"으로 고친다. 허브가 답하지 못한 구성에서도 그 아래의 제외한 노드가 해제 대상이 된다.
 
-아직 없는 것: 주기 통신의 `replies`와 제출·결과·task 상태 변화 항목, 이탈한 노드의 task 멈춤과 멈춤 확인, 구성 적용이 닿지 않은 노드의 처리(구성의 끝난 상태에 결과만 남는다), 머신 고르기와 맡기기, 제출 넘기기, `local` 선언, 1 MiB보다 큰 크기 제한값, 화면.
+- 머신 고르기와 맡기기: 역할이 `master`인 Tasty는 `placement: network` task를 task 하나짜리 workflow로 바꿔 네트워크의 머신에 맡긴다. 후보는 그래프의 "연결됨" 노드와, 머신 목록에 올라 있을 때의 자기 자신이다. 라벨이 맞는 후보에 `network.offer { needs }`를 동시에 묻고(10초까지 기다린다), 지금 받을 수 있다고 답한 머신을 가중치 순서(식이 없으면 추첨)로 두어 맡긴다. 받지 않거나 닿지 않은 머신은 건너뛰고 다음 머신에 맡긴다. 보낸 뒤 답을 받지 못하면 그 머신이 받았을 수 있으므로 자리를 지킨다. 요청은 허브를 거쳐 가고, 마스터 자신에게 맡길 때는 자기 IPC 명령 큐에 넣는다. 결과는 지금의 원격 배치처럼 맡긴 쪽이 0.5초마다 물어서 받는다. 실행 기록에는 표시 이름과 기기 ID, 제출의 요청 키를 적는다([agent-runner](../../dev-guide/agent-runner.md)의 "배치").
+- `network.offer`의 `needs`는 `{ tasks: [{ labels, cpu_millis, memory_mib, limits, pools }] }`이고, 그 workflow의 모든 task를 만족해야 받는다. 답은 `{ can: "now"|"busy"|"never", why?, values }`다. 답하는 노드는 자기 `agent.budget_list`와 `agent.pool_list`를 조회해 판정하며 아무것도 차지하지 않는다. 요청 채널로만 받고 일반 IPC 메서드로는 없다. 모든 후보가 `never`면 기다리지 않고 실패한다.
+- 자기 자신을 머신 목록에 올리기: 역할이 `master`인 Tasty는 켤 때와 역할이 바뀔 때 목록에 자기 자신(`this-machine`)을 한 번 올리고 표지 `network/self-seeded`를 남긴다. 이미 `this_machine` 항목이 있으면 그대로 둔다. 표지가 있으면 다시 올리지 않으므로 사용자가 뺀 것이 남는다. 마스터는 머신을 고르기 전에도 이 일이 끝났는지 보고, 끝나지 않았으면 끝낸 뒤에 후보를 읽는다. 올리지 못했는데 후보가 하나도 없거나 이 머신에서만 돌 수 있는 task면, 실패하지 않고 그 까닭을 기다리는 사유에 적은 채 다시 고를 때 또 올려 본다.
+- 역할이 `master`가 아닌 Tasty는 지금처럼 자기 머신 목록에서 직접 골라 맡긴다. 직접 맡긴 실행은 그 뒤 역할이 바뀌어도 맡긴 길로 끝까지 잇는다.
+
+아직 없는 것: 주기 통신의 `replies`와 제출·결과·task 상태 변화 항목, 이탈한 노드의 task 멈춤과 멈춤 확인, 구성 적용이 닿지 않은 노드의 처리(구성의 끝난 상태에 결과만 남는다), 여러 task를 한 묶음으로 맡기기, 제출 넘기기, `local` 선언, 1 MiB보다 큰 크기 제한값, 화면.
 
 ## 지금의 원격 배치와의 관계
 
@@ -102,7 +107,6 @@ exclude = []             # 마스터만 읽는다. 기기 ID 목록
 labels = []              # 이 머신의 라벨
 reject_masters = []      # 이 머신이 거부하는 마스터의 기기 ID 목록
 leave_notice_secs = 60   # 이탈한 뒤 옛 상위에 이탈한 까닭과 멈춤 확인을 답하는 기간
-workspace = "..."        # 마스터만 읽는다. 넘겨받은 workflow가 쓸 workspace
 placement_weight = "..." # 마스터만 읽는다. 머신 고르기의 가중치 식. 없으면 무작위
 ```
 
@@ -138,7 +142,7 @@ placement_weight = "..." # 마스터만 읽는다. 머신 고르기의 가중치
 
 ### 통신 길
 
-노드 사이의 통신은 handshake v2 [원격 요청 채널](../remote-attach/index.md#원격-요청-채널)로 한다. 이 채널은 상대의 기기 ID를 서명으로 확인하고, 연결을 열어 둔 채 호출마다 시한을 줄 수 있다. 이 채널이 받는 메서드는 `workspace.overview`, `workspace.create`와 이 기능의 `network.configure`·`network.apply`·`network.release`·`network.relay`·`network.pull`이다. `network.pull`은 넘겨받은 요청(`network.relay`)의 마지막 노드로는 받지 않는다. 이 기능의 메서드는 다른 머신에 접속해 기다리는 일이 있어 주 스레드의 IPC 명령 큐를 거치지 않고 그 연결의 스레드에서 답한다. 넘겨받은 요청의 마지막 노드가 `system.info`를 처리할 때만 그 요청을 IPC 명령 큐에 넣는다.
+노드 사이의 통신은 handshake v2 [원격 요청 채널](../remote-attach/index.md#원격-요청-채널)로 한다. 이 채널은 상대의 기기 ID를 서명으로 확인하고, 연결을 열어 둔 채 호출마다 시한을 줄 수 있다. 이 채널이 받는 메서드는 `workspace.overview`, `workspace.create`와 이 기능의 `network.configure`·`network.apply`·`network.release`·`network.relay`·`network.pull`이다. `network.pull`은 넘겨받은 요청(`network.relay`)의 마지막 노드로는 받지 않는다. 이 기능의 메서드는 다른 머신에 접속해 기다리는 일이 있어 주 스레드의 IPC 명령 큐를 거치지 않고 그 연결의 스레드에서 답한다. 넘겨받은 요청의 마지막 노드가 `system.info`와 맡기기에 쓰는 `agent.*` 요청을 처리할 때, 그리고 `network.offer`에 답하려고 예산과 풀을 조회할 때만 IPC 명령 큐를 쓴다.
 
 - 요청 채널 하나는 요청을 하나씩 처리한다. 오래 걸리는 요청이 주기 통신을 막지 않도록 하위 하나에 주기 통신용 채널과 그 밖의 요청용 채널을 따로 연다.
 - 이 채널의 요청 하나와 응답 하나는 각각 한 프레임(지금 1 MiB)을 넘을 수 없다. 넘을 수 있는 자리마다의 규칙은 "구성 응답의 크기 제한", "아래 방향", "위 방향", "넘긴 workflow의 상태와 결과"에 적었다.
@@ -376,9 +380,9 @@ placement_weight = "..." # 마스터만 읽는다. 머신 고르기의 가중치
 
 - 마스터는 `network.relay { master, route, method, params, key?, timeout_ms }`를 흐름의 첫 노드에 보낸다. `route`는 거쳐 갈 기기 ID 목록이다.
 - 받은 노드는 `route`가 비었으면 자기에게 온 요청으로 처리한다. 아니면 `route`의 첫 기기로 가는 하위 채널에 나머지를 넘긴다. 허브는 그래프 전체를 갖지 않아도 된다. 자기 하위의 기기 ID만 알면 한 칸을 넘길 수 있다.
-- 마지막 노드가 받는 메서드는 허용 목록으로 좁힌다. 지금 배치가 맡은 머신에 보내는 것(한도와 사용량 조회, workflow 제출·조회·삭제·취소, runner 시작, `system.info`, workspace 찾기·만들기), 가능 여부 질의, 멈춤과 회수에 쓰는 요청("멈춤과 회수의 전달"), 그리고 `network.configure`·`network.apply`·`network.release`다. 라벨 재조회는 `system.info`로 한다.
+- 마지막 노드가 받는 메서드는 허용 목록으로 좁힌다. 지금 배치가 맡은 머신에 보내는 것(한도와 사용량 조회, workflow 제출·조회·삭제·취소, runner 시작, `system.info`), 가능 여부 질의, 멈춤과 회수에 쓰는 요청("멈춤과 회수의 전달"), 그리고 `network.configure`·`network.apply`·`network.release`다. 라벨 재조회는 `system.info`로 한다.
 - 멱등 키(`key`)는 중간 노드가 해석하지 않고 넘기고, 마지막 노드가 그 요청의 멱등 키로 쓴다. "한 번만 실행"이 이 키에 기대기 때문이다.
-- 중간에서 끊겨 실행됐는지 모르는 경우는 지금 배치와 같은 판정을 쓴다. 같은 키로 조회해 실행이 있으면 이어서 기다린다. 실행이 없고 다시 보내도 되는 경우에만 같은 머신에 같은 키로 다시 맡긴다. 기록을 읽지 못했거나, 쓰던 workspace가 사라졌거나, 다시 보내지 말라는 답을 받았으면 같은 키로 다시 보내지 않는다([agent-runner](../../dev-guide/agent-runner.md) "배치"의 "한 번만 실행"과 "제출의 오류"). 답이 없거나 기록을 잠깐 읽지 못한 것(I/O 오류 등)은 확정이 아니므로 같은 머신에 다시 조회한다. 맡은 머신이 그 키의 기록이 없다고 답했거나 그 실행을 찾을 수 없다고 답했을 때만 확인할 수 없는 실행으로 확정해, 그 회차를 실패(이유 `run_unconfirmed`)로 기록하고 새로 시작한다("다시 시작한 뒤"). 넘기는 노드가 낸 실패("다음 노드에 닿지 못했고 아무것도 보내지 않음")와 마지막 노드가 낸 실패는 오류 `data`로 구분한다.
+- 중간에서 끊겨 실행됐는지 모르는 경우는 지금 배치와 같은 판정을 쓴다. 같은 키로 조회해 실행이 있으면 이어서 기다린다. 실행이 없고 다시 보내도 되는 경우에만 같은 머신에 같은 키로 다시 맡긴다. 기록을 읽지 못했거나, 다시 보내지 말라는 답을 받았으면 같은 키로 다시 보내지 않는다([agent-runner](../../dev-guide/agent-runner.md) "배치"의 "한 번만 실행"과 "제출의 오류"). 답이 없거나 기록을 잠깐 읽지 못한 것(I/O 오류 등)은 확정이 아니므로 같은 머신에 다시 조회한다. 맡은 머신이 그 키의 기록이 없다고 답했거나 그 실행을 찾을 수 없다고 답했을 때만 확인할 수 없는 실행으로 확정해, 그 회차를 실패(이유 `run_unconfirmed`)로 기록하고 새로 시작한다("다시 시작한 뒤"). 넘기는 노드가 낸 실패("다음 노드에 닿지 못했고 아무것도 보내지 않음")와 마지막 노드가 낸 실패는 오류 `data`로 구분한다.
 - 넘긴 요청의 응답이 한 프레임을 넘으면 `net.response_too_large`가 그대로 마스터까지 올라온다. 구성 요청의 응답은 요청에 실린 크기 제한을 따른다("구성 응답의 크기 제한").
 
 #### 위 방향: 주기 통신
@@ -488,7 +492,9 @@ placement_weight = "..." # 마스터만 읽는다. 머신 고르기의 가중치
 - 마스터는 받을 수 있다고 답한 머신마다 식을 계산해 값이 가장 큰 머신을 고른다. 여유가 부족한 머신은 가능 여부에서 이미 빠지므로 식이 여유를 따질 필요가 없다.
 - 가중치가 같은 머신이 여럿이면 그 가운데서 무작위로 뽑는다.
 - 변수가 task의 선택 조건에 든 값이고 받을 수 있다고 답한 머신은 그 조건을 모두 갖추었으므로, 계산할 수 없는 머신은 원칙상 없다. 그래도 실제로 계산할 수 없는 머신이 생기면 후순위로 둔다. 가중치가 있는 머신이 하나도 없을 때만 그 가운데서 무작위로 뽑는다.
-- 식의 문법과 변수 이름의 형식은 구현 설계에서 정한다.
+- 식은 숫자, `{이름.필드}` 변수, `+`·`-`·`*`·`/`와 괄호로만 이뤄진다. 길이는 1024바이트까지다. 해석되지 않는 식은 설정을 적용할 때 거절된다. 설정 파일에 직접 적은 식이 해석되지 않으면 경고를 남기고 식이 없는 것(추첨)으로 두며, `[network]`의 나머지 값은 지킨다.
+- 변수는 `{cpu.value}`·`{cpu.limit}`(코어), `{memory.value}`·`{memory.limit}`(MiB), task가 쓰는 이름 붙인 한도의 `{<이름>.value}`·`{<이름>.limit}`, task가 요구한 풀의 `{<이름>.total}`(요소 수)·`{<이름>.free}`(빈 요소 수)다. `value`는 지금 쓰는 양이다. 예산은 task가 요구하지 않아도 판정에 들므로 `cpu`와 `memory`의 `value`는 늘 실린다. `limit`은 그 머신이 예산을 정했을 때만 있다. `cpu`·`memory`라는 이름을 붙인 한도는 판정에만 쓰이고, `{cpu.*}`·`{memory.*}`는 늘 예산의 값이다.
+- 없는 변수를 쓰거나 0으로 나누면 그 머신의 값은 계산할 수 없다.
 
 ### local 선언
 
@@ -540,7 +546,7 @@ workflow와 task는 `local`로 따로 선언할 수 있다(2026-12-22 결정). `
 마스터도 같은 Tasty이므로 넘겨받은 workflow를 다른 workflow와 다르게 다루지 않는다(2026-12-22 결정). Workflow 모델과 원칙 문서의 ["Workflow와 workspace"](../../design/systems/workflow.md#workflow와-workspace)가 그대로 적용된다.
 
 - workflow는 Tasty가 workspace와 따로 갖는다. workflow는 돌 workspace 하나를 지정해서 쓸 뿐이고, 실행 기록과 상태는 workspace에 속하지 않는다. 여러 workflow가 같은 workspace를 지정할 수 있다.
-- 마스터는 넘겨받은 workflow가 쓸 workspace 하나를 자기 설정(`[network] workspace`)으로 지정한다(2026-12-22 결정). 제출한 노드는 지정하지 않는다. 지정된 뒤에는 일반 workflow가 지정한 workspace와 똑같이 다룬다. 설정을 적지 않았을 때의 기본값은 구현 설계에서 정한다.
+- 넘겨받은 workflow의 task도 맡은 머신의 [workflow workspace](../../dev-guide/agent-runner.md#workflow-workspace)에서 돈다. 제출한 노드도 마스터도 workspace를 지정하지 않는다.
 - workspace가 없어져도 workflow는 중단되거나 없어지지 않는다. 다음 task를 넣을 때 지정한 workspace가 없으면 되살리고 거기에 넣는다.
 - 마스터가 다시 시작한 뒤 workspace를 복원한다고 가정하지 않는다. 다시 시작한 뒤에도 workflow는 남아 있고, 지정한 workspace가 없으면 위와 같이 되살려 이어 간다.
 - 되살릴 때 같은 workspace임을 판별하는 기준은 Workflow 모델과 원칙 문서가 미정으로 두었다. 이 문서는 그 결정을 따른다.
@@ -585,7 +591,7 @@ workflow와 task는 `local`로 따로 선언할 수 있다(2026-12-22 결정). `
   - 끝난 로컬 실행의 기록 넣기 명령.
   - Tasty를 끄는 명령에 "이어서 하겠다"는 표지를 남기는 선택지를 더한다. 표지를 남기고 끄면 다시 켠 뒤 돌리던 실행과 맡겼던 task를 이어받고, 남기지 않고 끄면 새로 시작한다.
   - `system.info` 응답에 기기 ID와 네트워크 역할, 라벨, 이 기능을 알리는 capability 이름을 더한다.
-- **노드 사이 (요청 채널)**: `network.configure`, `network.apply`, `network.release`, `network.relay`, `network.pull`.
+- **노드 사이 (요청 채널)**: `network.configure`, `network.apply`, `network.release`, `network.relay`, `network.pull`, `network.offer`(`network.relay`에 실린 것만 받는다).
 - **사용자 트리거**: 구성 화면에 구성 버튼을 두고 그 옆에 응답 대기 시한을 넣는 숫자 입력과 구성 응답의 크기 제한값을 넣는 입력을 둔다. 실행할 때마다 값을 바로 바꿀 수 있다. 화면의 모양과 값은 디자인 대기다.
 
 ## 시험 방법
@@ -629,6 +635,7 @@ workflow와 task는 `local`로 따로 선언할 수 있다(2026-12-22 결정). `
 
 ## 남은 한계
 
+- 가능 여부의 답은 10초까지 기다린다. 읽기 스크립트가 그보다 오래 걸리는 풀을 요구하는 task는 그 머신에 배치되지 않고 기다린다.
 - 주기 통신이 한 칸씩 당기므로 depth가 d인 노드의 결과는 주기의 d배쯤 늦게 마스터에 닿는다. 넘긴 workflow에 대한 질의의 답은 그 두 배쯤 걸린다.
 - 표지 없이 끈 노드에 맡긴 task는 그 노드가 돌아와 판정을 올릴 때까지 새로 시작되지 않는다. 마스터가 꺼진 방식을 알 길이 그 노드가 올리는 판정뿐이기 때문이다.
 - 실행을 확인할 수 없어 새로 시작한 task는 두 번 돌 수 있다. 기록을 잃은 노드에 앞 회차의 프로세스가 남아 있던 경우다. 마스터는 앞 회차의 결과를 반영하지 않을 뿐이고 그 프로세스를 멈추지 못한다. 그 회차가 쥐던 요소는 문제 표시가 달려 사용자가 풀 때까지 쓰이지 않는다.
@@ -652,10 +659,9 @@ workflow와 task는 `local`로 따로 선언할 수 있다(2026-12-22 결정). `
 - 하위는 바로 위 한 칸만 본다. 허브가 가져간 뒤 그 위에서 멈춘 항목은 제출한 노드에서 "가져감"으로 보인다.
 - 한 번도 접속한 적 없는 꺼진 머신은 기기 ID를 몰라, 다른 길로 닿는 같은 머신과 합쳐지지 않는다.
 - workflow를 workspace와 따로 갖는 것 가운데 저장과 runner는 지금 코드에 있다. 닫힌 workspace를 이름으로 다시 여는 것은 없어, 그 workspace의 surface가 필요한 task는 workspace가 닫히면 그 회차에 실패한다.
-- 라벨을 머신 자신이 갖는 것, `local` 선언, 명시적 같은 머신 연결, 마스터가 요소가 있는 머신을 기준으로 머신을 고르는 것, 새로 시작할 때 이어받은 요소를 다루는 규칙, 배정마다의 번호도 지금 코드에 없다. 지금은 라벨이 머신 목록에 있고 `placement`를 적지 않은 task가 그 머신에서 돈다. `same_machine` 요소를 입력으로 받은 task의 후보를 맡기는 머신 하나로 좁히는 것은 지금 코드에 있다. 자원 풀과 이름 붙인 한도는 지금 코드에 있고 머신마다 따로 판정한다([자원 풀](../agent-collaboration/index.md#자원-풀)).
+- 직접 맡기기와 머신 목록의 라벨을 없애는 것, `local` 선언, 명시적 같은 머신 연결, 마스터가 요소가 있는 머신을 기준으로 머신을 고르는 것, 새로 시작할 때 이어받은 요소를 다루는 규칙, 배정마다의 번호도 지금 코드에 없다. 마스터가 아닌 Tasty는 지금도 머신 목록의 라벨로 골라 직접 맡기고, `placement`를 적지 않은 task가 그 머신에서 돈다. `same_machine` 요소를 입력으로 받은 task의 후보를 맡기는 머신 하나로 좁히는 것은 지금 코드에 있다. 자원 풀과 이름 붙인 한도는 지금 코드에 있고 머신마다 따로 판정한다([자원 풀](../agent-collaboration/index.md#자원-풀)).
 - 허브는 넘겨받은 해제(`route`가 남은 `network.release`)를 보낸 쪽이 누구든 다음 노드로 넘긴다. 신뢰 경계는 프로필의 SSH 접속이다. 요청 채널을 열 수 있는 쪽은 그 머신에서 소속 벗기를 직접 실행할 수도 있으므로 권한 검사를 더하지 않는다.
 - 앞 그래프에서 흐름이 없던 노드의 해제는 그 노드를 가리키는 연결선을 적은 허브를 거쳐 간다. 그 허브가 그 노드의 실제 상위가 아니면 노드는 해제를 받지 않는다(`not_parent`). 그 노드의 소속은 그 머신에서 `tasty tool network membership leave`로 푼다.
-- 접속 프로필을 실행 중인 Tasty를 거치지 않고 고치면(`tasty tool remote-profile`은 프로필 파일을 직접 고친다) 흐름에 쓰이지 않는 프로필의 변경은 그 프로필로 다음에 접속할 때까지 모른다. 열어 둔 채널이 있는 프로필은 다음 요청 때 안다.
 - 구성 요청은 구성 시점의 모양만 본다. 그 뒤에 허브의 머신 목록이 바뀌어도 다시 구성하기 전에는 그래프에 반영되지 않는다.
 
 ## Acceptance Criteria
@@ -792,7 +798,7 @@ workflow와 task는 `local`로 따로 선언할 수 있다(2026-12-22 결정). `
 - Given `local`이 아닌 workflow에 `local` task를 넣은 정의, When 제출하면, Then 거절한다.
 - Given 값만 다루는 task와 명령을 실행하는 task가 든 `local`이 아닌 workflow, When leaf에서 제출하면, Then 값만 다루는 task는 마스터에서 처리되고 나머지는 마스터가 고른 머신에서 돈다.
 - Given 이 머신의 기존 세션을 쓰는 agent task가 든 `local`이 아닌 workflow, When 제출하면, Then 거절한다.
-- Given 마스터 설정에 적은 workspace, When 넘겨받은 workflow가 돌면, Then 그 workspace를 쓰고 제출한 노드가 준 값으로 바뀌지 않는다.
+- Given 넘겨받은 workflow, When 그 task가 한 머신에서 돌면, Then 그 머신의 workflow workspace에서 돈다.
 - Given 넘긴 workflow, When leaf에서 상태를 물으면, Then 주기 통신을 거쳐 마스터의 답이 돌아오고 조회에 그 상태와 받은 시각이 보인다.
 - Given 한 요청 프레임에 다 들어가지 않는 답들, When 상위가 여러 주기에 걸쳐 당기면, Then 답이 모두 전해지고 그 주기마다 항목도 그대로 올라온다.
 - Given 마스터 → 허브 → leaf에서 leaf가 올린 질의, When 허브가 마스터의 답을 받아 정상으로 응답한 뒤 leaf에 넘기기 전에 다시 시작하면, Then 답이 leaf에 닿고 leaf의 조회에 한 번 보인다.

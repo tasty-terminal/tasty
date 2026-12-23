@@ -26,6 +26,7 @@ fn ctx_with(
         memory: tasty_memory::writer::MemoryAccess::inline(Arc::new(Mutex::new(mem))),
         agent_seq: Arc::new(AtomicU64::new(0)),
         host_ipc: Arc::new(OnceLock::new()),
+        network: Arc::default(),
         task_waker_hub: Arc::new(TaskWakerHub::new()),
         hook_task_waits,
         agent_turns: Default::default(),

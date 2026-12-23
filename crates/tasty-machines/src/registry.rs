@@ -127,6 +127,45 @@ impl Machines {
         std::fs::rename(&partial, path).map_err(io)
     }
 
+    /// 파일의 목록을 읽어 고치고 다시 쓴다. 다른 프로세스나 스레드가 함께 고쳐도 어느 쪽의 변경도 사라지지
+    /// 않게 파일 잠금 안에서 한다. `change`가 실패하면 쓰지 않는다. 메인 루프에서 부르지 않는다.
+    pub fn edit<T, E: From<RegistryError>>(
+        path: &Path,
+        change: impl FnOnce(&mut Self) -> Result<T, E>,
+    ) -> Result<T, E> {
+        let io = |error| RegistryError::Io(path.to_path_buf(), error);
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir).map_err(io)?;
+        }
+        let _held = tasty_utils::file_replace::lock(path).map_err(io)?;
+        let mut list = Self::load_from(path)?;
+        let done = change(&mut list)?;
+        list.save_to(path)?;
+        Ok(done)
+    }
+
+    /// 이 머신 자신을 가리키는 항목의 이름.
+    pub fn this_machine(&self) -> Option<&str> {
+        self.iter()
+            .find(|(_, machine)| machine.this_machine)
+            .map(|(name, _)| name)
+    }
+
+    /// 이 머신 자신을 `this-machine`으로 올린다. 이미 올라 있으면 그대로 둔다.
+    pub fn add_this_machine(&mut self) -> Result<(), RegistryError> {
+        if self.this_machine().is_some() {
+            return Ok(());
+        }
+        self.add(
+            "this-machine",
+            Machine {
+                profile: String::new(),
+                this_machine: true,
+                labels: Vec::new(),
+            },
+        )
+    }
+
     /// 머신을 더한다. 같은 이름이 있으면 거절한다. 라벨은 정렬하고 겹친 것을 하나로 둔다.
     pub fn add(&mut self, name: &str, mut machine: Machine) -> Result<(), RegistryError> {
         if !valid_name(name) {
@@ -175,6 +214,44 @@ mod tests {
             this_machine: false,
             labels: labels.iter().map(|l| (*l).to_string()).collect(),
         }
+    }
+
+    #[test]
+    fn edits_made_at_the_same_time_are_all_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join_local("home").join_local("machines.json");
+        std::thread::scope(|scope| {
+            for n in 0..8 {
+                let path = &path;
+                scope.spawn(move || {
+                    Machines::edit(path, |list| list.add(&format!("m{n}"), machine("box", &[])))
+                        .unwrap();
+                });
+            }
+        });
+        assert_eq!(Machines::load_from(&path).unwrap().iter().count(), 8);
+        let refused = Machines::edit(&path, |list| {
+            list.remove("m0");
+            list.add("m1", machine("box", &[]))
+        });
+        assert!(matches!(refused, Err(RegistryError::Exists(_))));
+        assert_eq!(Machines::load_from(&path).unwrap().iter().count(), 8);
+    }
+
+    #[test]
+    fn this_machine_is_listed_once() {
+        let mut list = Machines::default();
+        list.add_this_machine().unwrap();
+        assert_eq!(list.this_machine(), Some("this-machine"));
+        list.remove("this-machine");
+        let me = Machine {
+            this_machine: true,
+            ..machine("", &["gpu"])
+        };
+        list.add("desk", me).unwrap();
+        list.add_this_machine().unwrap();
+        assert_eq!(list.this_machine(), Some("desk"));
+        assert_eq!(list.iter().count(), 1);
     }
 
     #[test]

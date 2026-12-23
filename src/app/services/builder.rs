@@ -173,11 +173,13 @@ impl AppServicesBuilder {
             None => anyhow::bail!("memory writer missing"),
         };
         let host_ipc_injector = Arc::new(OnceLock::new());
+        let network = crate::network_nodes::service(Arc::clone(&host_ipc_injector));
         let tasks = tasty_task_runtime::TaskService::new(
             memory_access.clone(),
             Arc::clone(&host_ipc_injector),
             Arc::new(crate::app::task_completion::AppCompletionResolver),
         )
+        .with_network(Arc::new(network.clone()))
         .with_store_fallback(
             self.memory_init_fallback
                 .as_ref()
@@ -232,7 +234,7 @@ impl AppServicesBuilder {
             telemetry_seq: Arc::new(tasty_telemetry::TelemetrySeq::new()),
             anomaly_detector: Arc::new(tasty_telemetry::AnomalyDetector::new()),
             attach_heartbeat: Default::default(),
-            network: crate::network_nodes::service(),
+            network,
             reconnect_window_secs: Arc::new(std::sync::atomic::AtomicU64::new(
                 tasty_settings::DEFAULT_RECONNECT_TIMEOUT_SECS,
             )),

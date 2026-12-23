@@ -30,6 +30,7 @@ fn ctx(faults: &Arc<Faults>) -> (tempfile::TempDir, RunnerContext) {
         memory: tasty_memory::writer::MemoryAccess::inline(memory),
         agent_seq: Arc::new(AtomicU64::new(0)),
         host_ipc: Arc::new(OnceLock::new()),
+        network: Arc::default(),
         task_waker_hub: Arc::new(crate::task_waker::TaskWakerHub::new()),
         hook_task_waits: Arc::new(crate::hook_wait::HookTaskWaits::new()),
         agent_turns: Default::default(),

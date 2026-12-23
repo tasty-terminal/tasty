@@ -49,7 +49,7 @@ fn status_row(name: &str, machine: &Machine) -> Value {
 /// `tasty tool machine ...` 로컬 분기 진입점.
 pub fn run(command: &MachineCommands) -> Result<()> {
     let path = Machines::path().map_err(explain)?;
-    let mut list = Machines::load_from(&path).map_err(explain)?;
+    let load = || Machines::load_from(&path).map_err(explain);
     match command {
         MachineCommands::Add {
             name,
@@ -74,22 +74,24 @@ pub fn run(command: &MachineCommands) -> Result<()> {
                 this_machine: *this,
                 labels: labels.clone(),
             };
-            list.add(name, machine).map_err(explain)?;
-            list.save_to(&path).map_err(explain)?;
+            Machines::edit(&path, |list| list.add(name, machine)).map_err(explain)?;
             outln!("{}", t_fmt("cli.machine.added", name))?;
         }
         MachineCommands::List => {
-            let rows: Vec<Value> = list.iter().map(|(n, m)| row(n, m)).collect();
+            let rows: Vec<Value> = load()?.iter().map(|(n, m)| row(n, m)).collect();
             outln!("{}", serde_json::to_string_pretty(&rows)?)?;
         }
         MachineCommands::Remove { name } => {
-            if list.remove(name).is_none() {
+            let removed = Machines::edit(&path, |list| {
+                Ok::<_, RegistryError>(list.remove(name).is_some())
+            });
+            if !removed.map_err(explain)? {
                 bail!("{}", t_fmt("cli.machine.not_found", name));
             }
-            list.save_to(&path).map_err(explain)?;
             outln!("{}", t_fmt("cli.machine.removed", name))?;
         }
         MachineCommands::Status { name } => {
+            let list = load()?;
             let rows: Vec<Value> = match name {
                 Some(name) => {
                     let machine = list

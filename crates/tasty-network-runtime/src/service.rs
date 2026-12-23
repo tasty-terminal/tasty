@@ -47,6 +47,8 @@ pub(crate) struct Inner {
     pub(crate) releases: crate::release::Releases,
     /// 이 머신이 마지막으로 벗은 소속. 이탈 통지 기간 동안만 쓴다.
     pub(crate) departure: Mutex<Option<crate::leave::Departed>>,
+    /// 이 머신을 머신 목록에 한 번 올리는 동안 쥔다.
+    pub(crate) seeding: Mutex<()>,
 }
 
 /// 이 프로세스의 네트워크 노드 서비스. 복제본은 같은 상태를 본다.
@@ -78,6 +80,7 @@ impl NetworkNodes {
                 changes: crate::changes::Changes::default(),
                 releases: crate::release::Releases::default(),
                 departure: Mutex::new(None),
+                seeding: Mutex::new(()),
             }),
         };
         let loader = service.clone();
@@ -106,6 +109,11 @@ impl NetworkNodes {
         self.leave_rejected_master_later();
         // 시작할 때의 파일 읽기가 설정보다 먼저 끝났으면 마스터가 내려보내다 만 구성 적용을 여기서 본다.
         self.resume_applies_later();
+        self.list_this_machine_later();
+    }
+
+    pub(crate) fn host(&self) -> &dyn Host {
+        self.inner.host.as_ref()
     }
 
     pub(crate) fn settings(&self) -> NetworkSettings {

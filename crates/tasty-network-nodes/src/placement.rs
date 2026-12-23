@@ -1,0 +1,96 @@
+//! workflow를 돌리는 쪽이 네트워크의 머신에 workflow를 맡기는 자리.
+//!
+//! 맡기는 것은 workflow 하나이고, 맡긴 쪽이 정한 요청 키로만 가리킨다. 맡은 머신은 그 workflow를 자기 것과
+//! 똑같이 돌리며, 맡긴 쪽의 workflow나 task를 모른다. 그래서 이 trait에는 task나 실행을 가리키는 값이 없다.
+//! 제출의 내용과 읽은 상태는 맡은 머신의 workflow 요청이 받고 답하는 JSON이고, 여기서는 해석하지 않는다.
+//!
+//! 요청은 모두 다른 머신의 답을 기다린다. 화면을 그리거나 명령을 처리하는 스레드에서 부르지 않는다.
+
+use serde_json::Value;
+
+use crate::offer::Needs;
+
+/// 맡겨 볼 머신 하나.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Candidate {
+    /// 기기 ID. 이 trait의 요청이 머신을 가리키는 값이다.
+    pub device_id: String,
+    /// 사람에게 보이는 이름.
+    pub name: String,
+}
+
+/// 머신을 고른 결과. 자원을 잡아 둔 것이 아니라서 맡은 머신이 제출을 거절할 수 있다.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Choice {
+    /// 지금 받을 수 있다고 답한 머신을 맡겨 볼 순서로 둔다. 앞 머신이 거절하면 다음 머신에 맡긴다.
+    pub ready: Vec<Candidate>,
+    /// 지금 받을 수 없는 머신과 그 까닭.
+    pub notes: Vec<String>,
+}
+
+/// 요청 하나의 실패.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Failure {
+    /// 그 머신에 닿지 않았다. 아무것도 실행되지 않았고 그대로 다시 보내도 된다.
+    NotSent(String),
+    /// 보냈지만 답을 받지 못했다. 실행됐는지 알 수 없다.
+    NoAnswer(String),
+    /// 그 머신이 오류로 답했다. 뜻은 코드와 `data`가 정한다.
+    Answered {
+        code: i64,
+        message: String,
+        data: Option<Value>,
+    },
+}
+
+/// 제출의 답.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Submitted {
+    Accepted,
+    /// 지금 자리가 없어 받지 않았다. 남은 것이 없다.
+    Busy,
+}
+
+/// 요청 키로 찾은 결과.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Found {
+    Here,
+    Absent,
+    /// 나온 것은 없지만 그 머신이 읽지 못한 기록이 있다. 그 기록이 이 키의 것일 수 있다.
+    Unreadable(String),
+}
+
+/// 네트워크의 머신에 workflow를 맡기는 길. `node`는 기기 ID, `key`는 요청 키다.
+pub trait WorkflowNodes: Send + Sync {
+    /// 이 Tasty가 네트워크의 머신을 고르는 마스터인가. 기다리지 않는다.
+    fn is_master(&self) -> bool;
+
+    /// `needs`의 모든 task를 만족하는 머신을 고른다. `only_here`면 이 머신만 본다. 기다려도 받을 머신이
+    /// 생기지 않으면 `Err`다.
+    fn choose(&self, needs: &Needs, only_here: bool) -> Result<Choice, String>;
+
+    /// workflow 하나를 제출한다. 같은 키로 같은 내용을 다시 보내면 그 머신은 한 번만 실행한다.
+    fn submit(&self, node: &str, key: &str, workflow: &Value) -> Result<Submitted, Failure>;
+
+    /// 그 키로 접수한 workflow가 있는가.
+    fn find(&self, node: &str, key: &str) -> Result<Found, Failure>;
+
+    /// 상태와, 끝났으면 결과. 그 키의 workflow가 없으면 `None`이다.
+    fn read(&self, node: &str, key: &str) -> Result<Option<Value>, Failure>;
+
+    /// 취소를 시작한다. 이미 끝났으면 오류일 수 있다. 끝났는지는 [`Self::read`]로 본다.
+    fn cancel(&self, node: &str, key: &str) -> Result<(), Failure>;
+
+    /// 끝난 workflow의 프로세스까지 정리했는가. 그 키의 workflow가 없으면 참이다.
+    fn settled(&self, node: &str, key: &str) -> Result<bool, Failure>;
+
+    /// 아직 닿지 않은 제출이 뒤늦게 실행되지 않도록 키를 먼저 차지한다. 그 머신이 이 키의 제출을 이미 알면
+    /// 거짓이다.
+    fn hold_key(&self, node: &str, key: &str) -> Result<bool, Failure>;
+
+    /// 그 머신에서 지금 답하는 Tasty의 id. 그 Tasty가 다시 시작하면 바뀐다.
+    fn instance(&self, node: &str) -> Result<Option<String>, Failure>;
+
+    /// 그 머신이 받은 workflow를 돌리게 한다. 이미 돌리고 있으면 바뀌는 것이 없다.
+    fn start_runner(&self, node: &str) -> Result<(), Failure>;
+}
