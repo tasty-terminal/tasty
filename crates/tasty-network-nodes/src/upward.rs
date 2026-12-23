@@ -44,13 +44,70 @@ pub struct PullResponse {
     pub next: u64,
 }
 
+/// 노드가 당긴 쪽의 네트워크에서 소속을 벗은 까닭.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Departure {
+    /// 해제를 받았다.
+    Released,
+    /// 그 마스터를 거부한다.
+    Rejected,
+    /// 그 머신에서 명령으로 벗었다("연결을 끊었다").
+    Left,
+}
+
 /// 답하는 노드의 지금 상태.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Status {
     pub role: String,
+    /// 그 노드가 속한 네트워크의 마스터. 속해 있지 않으면 없다.
+    #[serde(default)]
+    pub master: Option<String>,
     /// 그 노드의 소속을 만든 구성 적용의 식별자. 속해 있지 않으면 없다.
     #[serde(default)]
     pub config_id: Option<String>,
+    /// 당긴 쪽의 네트워크에서 소속을 벗은 까닭. 거부는 거부 목록에 있는 동안, 그 밖에는 이탈 통지 기간
+    /// 동안 싣는다.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub departed: Option<Departure>,
+    /// 소속을 벗은 노드가 해제를 전하지 못한 노드의 기기 ID. 아래 허브가 알린 것도 합친다.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub undelivered: Vec<String>,
+}
+
+/// 당긴 쪽이 응답의 `status`에서 읽은 그 하위의 소속.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Seen {
+    /// 당긴 쪽의 네트워크에 속해 있다.
+    Member,
+    /// 해제를 받아 벗었다. 해제를 보낸 쪽이 이미 아는 일이다.
+    Released,
+    /// 마스터를 거부한다.
+    Rejected,
+    /// 명령으로 벗었다.
+    Left,
+    /// 이 네트워크의 소속을 갖고 있지 않다.
+    NoMembership,
+}
+
+impl Status {
+    /// 마스터가 `master`인 네트워크에서 당긴 쪽이 본 이 노드의 소속.
+    pub fn seen_from(&self, master: &str) -> Seen {
+        match self.departed {
+            Some(Departure::Released) => Seen::Released,
+            Some(Departure::Rejected) => Seen::Rejected,
+            Some(Departure::Left) => Seen::Left,
+            None if self.master.as_deref() == Some(master) => Seen::Member,
+            None => Seen::NoMembership,
+        }
+    }
+}
+
+/// 소속을 벗은 노드가 그 네트워크의 주기 통신에 답할 때 싣는 것.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Notice {
+    pub departed: Departure,
+    pub undelivered: Vec<String>,
 }
 
 /// 응답에 실려 한 칸 올라가는 항목.
@@ -201,20 +258,30 @@ impl Outbox {
 }
 
 /// `sender`가 보낸 주기 통신에 답한다. 소속 정보에 적힌 상위가 자기 네트워크의 마스터 이름으로 당길
-/// 때만 `ack`를 듣고 항목을 싣는다. 다른 머신에는 `status`만 답한다. 둘째 값은 목록이 바뀌었는지다.
+/// 때만 `ack`를 듣고 항목을 싣는다. 다른 머신에는 `status`만 답한다. `notice`는 당긴 쪽의 네트워크에서
+/// 소속을 벗은 노드가 싣는 까닭이고, 그때는 항목을 싣지 않는다. 둘째 값은 목록이 바뀌었는지다.
 pub fn answer(
     outbox: &mut Outbox,
     membership: Option<&Membership>,
     role: &str,
+    notice: Option<Notice>,
     sender: &str,
     request: &PullRequest,
     now_ms: u64,
 ) -> (PullResponse, bool) {
+    let (departed, undelivered) = match notice {
+        Some(notice) => (Some(notice.departed), notice.undelivered),
+        None => (None, Vec::new()),
+    };
     let status = Status {
         role: role.to_string(),
+        master: membership.map(|own| own.master.clone()),
         config_id: membership.map(|own| own.config_id.clone()),
+        departed,
+        undelivered,
     };
-    if !membership.is_some_and(|own| own.from_parent(&request.master, sender)) {
+    if departed.is_some() || !membership.is_some_and(|own| own.from_parent(&request.master, sender))
+    {
         let response = PullResponse {
             status,
             items: Vec::new(),
@@ -285,6 +352,28 @@ impl Inbox {
 
     pub fn cursor(&self, below: &str) -> u64 {
         self.cursors.get(below).copied().unwrap_or(0)
+    }
+
+    /// 마스터가 직접 본 변화를 받은 항목 목록에 둔다. 하위에서 올라온 항목과 같이 꺼져도 남고 한 번만
+    /// 처리된다. 순번은 마스터 자신이 만든 항목 가운데 가장 큰 것의 다음이다.
+    pub fn add_own(&mut self, origin: &str, kind: &str, body: Value) -> u64 {
+        let waiting = self.waiting.iter().map(|item| (&item.origin, item.seq));
+        let handled = self.handled.iter().map(|item| (&item.origin, item.seq));
+        let seq = waiting
+            .chain(handled)
+            .filter(|(from, _)| from.as_str() == origin)
+            .map(|(_, seq)| seq)
+            .max()
+            .unwrap_or(0)
+            + 1;
+        self.waiting.push(Carried {
+            origin: origin.to_string(),
+            seq,
+            slot: 0,
+            kind: kind.to_string(),
+            body,
+        });
+        seq
     }
 
     /// 받은 항목 하나를 꺼내 처리한 것으로 적는다. 꺼낼 것이 없으면 `None`이다.

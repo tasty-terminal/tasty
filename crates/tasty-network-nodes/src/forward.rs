@@ -30,6 +30,7 @@ pub fn below(request: &ConfigureRequest, me: &str) -> Option<ConfigureRequest> {
         exclude: request.exclude.clone(),
         remaining_ms: request.remaining_ms - margin_ms(request.remaining_ms),
         max_response_bytes: request.max_response_bytes,
+        only: None,
     })
 }
 
@@ -46,6 +47,7 @@ mod tests {
             exclude: vec!["x".into()],
             remaining_ms,
             max_response_bytes: 70_000,
+            only: Some("one".into()),
         }
     }
 
@@ -57,6 +59,8 @@ mod tests {
         assert_eq!(next.remaining_ms, 8_000);
         assert_eq!(next.exclude, ["x"]);
         assert_eq!(next.max_response_bytes, 70_000);
+        // 한 머신에만 보내라는 표시는 받은 허브까지만 간다.
+        assert_eq!(next.only, None);
         assert_eq!((next.config_id.as_str(), next.master.as_str()), ("c1", "m"));
     }
 

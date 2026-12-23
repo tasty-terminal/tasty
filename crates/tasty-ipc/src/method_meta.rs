@@ -627,6 +627,10 @@ pub const METHOD_TABLE: &[(&str, MethodMeta)] = {
         ("network.membership", local_only(Read)),
         ("network.pending", local_only(Read)),
         ("network.labels_refresh", local_only(Mutate)),
+        ("network.reject_list", local_only(Read)),
+        ("network.reject_add", local_only(Idempotent)),
+        ("network.reject_remove", local_only(Idempotent)),
+        ("network.membership_leave", local_only(Mutate)),
         ("session.list", local_only(Read)),
         // attach 점유 제어
         // 스트림 점유는 handshake에서 처리한다. JSON-RPC attach 제어는 여기 등록한다.

@@ -19,7 +19,7 @@ impl NetworkNodes {
     /// 구성 요청 하나의 답. 오류는 JSON-RPC 오류 객체다. `sender`는 handshake가 확인한 보낸 쪽의 기기
     /// ID다. 요청의 `path`는 보낸 쪽에서 끝나야 한다.
     ///
-    /// leaf와 멈춘 노드(이미 지나온 노드, 다른 마스터, 다른 네트워크 소속)는 자기 정보만 답한다. 허브는 자기 머신 목록의
+    /// leaf와 멈춘 노드(이미 지나온 노드, 다른 마스터, 거부함, 다른 네트워크 소속)는 자기 정보만 답한다. 허브는 자기 머신 목록의
     /// 머신에 요청을 다시 보내고 그 답을 기다리므로, 이 호출은 요청의 `remaining_ms`까지 걸릴 수 있다.
     /// 올릴 응답이 요청의 크기 제한을 넘으면 제한 안에 드는 만큼만 실은 실패 응답을 낸다.
     pub fn answer_configure(&self, sender: &str, params: Value) -> Result<Value, Value> {
@@ -69,8 +69,9 @@ impl NetworkNodes {
         })
     }
 
-    /// 요청을 받은 이 노드의 정보. 이미 지나온 노드, 다른 마스터, 다른 네트워크 소속은 멈춘 답이다.
-    /// `member_of`는 이 노드가 속한 네트워크의 마스터다. 다른 마스터인지는 소속보다 먼저 본다.
+    /// 요청을 받은 이 노드의 정보. 이미 지나온 노드, 다른 마스터, 거부함, 다른 네트워크 소속은 멈춘
+    /// 답이다. `member_of`는 이 노드가 속한 네트워크의 마스터다. 다른 마스터인지는 거부와 소속보다 먼저
+    /// 본다.
     fn node_for(
         &self,
         request: &ConfigureRequest,
@@ -82,6 +83,8 @@ impl NetworkNodes {
             Some(Stop::AlreadyVisited)
         } else if role == NetworkRole::Master && request.master != device_id {
             Some(Stop::OtherMaster)
+        } else if self.rejects(&request.master) {
+            Some(Stop::Rejected)
         } else if member_of.is_some_and(|master| master != request.master) {
             Some(Stop::OtherNetwork)
         } else {

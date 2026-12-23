@@ -6,11 +6,13 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use tasty_network_nodes::membership::{self, Applied, Released};
-use tasty_network_nodes::{ApplyRequest, Membership, RELEASE_METHOD, ReleaseRequest};
+use tasty_network_nodes::upward::Departure;
+use tasty_network_nodes::{ApplyRequest, Membership, ReleaseRequest};
 use tasty_utils::local_path::LocalPathExt as _;
 
-use crate::channels::CallError;
-use crate::store::{MEMBERSHIP_FILE, load_membership, remove_membership, save_membership};
+use crate::channels::{CallError, NO_PROFILE};
+use crate::release::Passed;
+use crate::store::{MEMBERSHIP_FILE, load_membership, save_membership};
 use crate::view::lock_io;
 use crate::{NetworkNodes, Refusal};
 
@@ -25,7 +27,7 @@ fn invalid(what: &str, message: &str) -> Value {
 }
 
 impl NetworkNodes {
-    fn membership_path(&self) -> Result<PathBuf, Refusal> {
+    pub(crate) fn membership_path(&self) -> Result<PathBuf, Refusal> {
         Ok(self.dir()?.join_local(MEMBERSHIP_FILE))
     }
 
@@ -47,11 +49,16 @@ impl NetworkNodes {
     }
 
     /// 구성 적용 하나의 답. `sender`는 handshake가 확인한 보낸 쪽의 기기 ID다. 요청에 적힌 상위가 보낸
-    /// 것만 받고, 이미 다른 마스터의 네트워크에 속해 있으면 거절한다. 받으면 소속을 저장하고 흐름상 하위의
-    /// 채널을 연다.
+    /// 것만 받고, 거부하는 마스터의 것과 이미 다른 마스터의 네트워크에 속해 있을 때는 거절한다. 받으면
+    /// 소속을 저장하고 흐름상 하위의 채널을 연다.
     pub fn answer_apply(&self, sender: &str, params: Value) -> Result<Value, Value> {
         let request: ApplyRequest =
             serde_json::from_value(params).map_err(|error| invalid("apply", &error.to_string()))?;
+        if self.rejects(&request.master) {
+            return Err(Refusal::new("rejected", "this Tasty rejects that master").error());
+        }
+        #[cfg(test)]
+        crate::seam::reach(self, "apply_checked");
         let path = self.membership_path().map_err(|r| r.error())?;
         let stored = {
             let _held = lock_io(&self.inner.membership_file);
@@ -68,15 +75,29 @@ impl NetworkNodes {
                     .error());
                 }
                 Applied::Store(stored) => {
+                    // 거부 목록은 저장하기 직전에 잠금 안에서 다시 본다.
+                    if self.rejects(&request.master) {
+                        return Err(
+                            Refusal::new("rejected", "this Tasty rejects that master").error()
+                        );
+                    }
                     save_membership(&path, &stored).map_err(|error| {
                         Refusal::new("membership_unsaved", format!("{}: {error}", path.display()))
                             .error()
                     })?;
                     self.publish(|view| view.membership = Ok(Some(stored.clone())));
+                    // 앞 소속을 벗은 기억은 새 소속을 저장한 잠금 안에서 지운다.
+                    self.forget_departure();
                     stored
                 }
             }
         };
+        // 저장하는 사이에 그 마스터가 거부 목록에 들었으면, 설정을 적용한 쪽은 사본에서 이 소속을 보지
+        // 못했을 수 있다. 여기서 벗는다.
+        if self.rejects(&request.master) {
+            self.leave_rejected_master();
+            return Err(Refusal::new("rejected", "this Tasty rejects that master").error());
+        }
         let below: Vec<String> = stored
             .below
             .iter()
@@ -88,11 +109,17 @@ impl NetworkNodes {
     }
 
     /// 해제 하나의 답. 소속 정보에 적힌 상위가 보낸 것만 받고, 끝내려는 소속의 `config_id`가 지금 소속의
-    /// 것과 같을 때만 지운다. 소속은 해제가 정해지는 즉시 지우고, 허브는 그 뒤에 흐름상 하위마다 해제를
-    /// 전파한다. 하위에 접속하고 답을 기다리는 동안에는 소속 파일의 잠금을 쥐지 않는다.
+    /// 것과 같을 때만 지운다. 허브는 하위마다 보낼 해제를 적어 둔 뒤에 소속을 지우고(`drop_membership`),
+    /// 그 뒤에 흐름상 하위마다 해제를 전파한다. 하위에 접속하고 답을 기다리는 동안에는 소속 파일의 잠금을 쥐지 않는다.
+    ///
+    /// 남은 길(`route`)이 있는 해제는 이 노드의 것이 아니다. 길의 첫 노드에 넘기고, 닿지 못하면 적어
+    /// 둔다(`release`).
     pub fn answer_release(&self, sender: &str, params: Value) -> Result<Value, Value> {
         let request: ReleaseRequest = serde_json::from_value(params)
             .map_err(|error| invalid("release", &error.to_string()))?;
+        if !request.route.is_empty() {
+            return self.pass_on_release(&request);
+        }
         let path = self.membership_path().map_err(|r| r.error())?;
         let left = {
             let _held = lock_io(&self.inner.membership_file);
@@ -113,25 +140,21 @@ impl NetworkNodes {
                 }
                 Released::Release => {}
             }
-            remove_membership(&path).map_err(|error| {
-                Refusal::new("membership_unsaved", format!("{}: {error}", path.display())).error()
-            })?;
-            self.publish(|view| view.membership = Ok(None));
+            if let Some(current) = &current {
+                self.drop_membership(&path, current, Departure::Released)
+                    .map_err(|refusal| refusal.error())?;
+            }
             current
         };
-        self.refresh_polling();
         // 하위 채널은 전파가 끝날 때까지 쥐고 있다가 닫는다.
-        let below = left.map_or_else(Vec::new, |left| self.propagate(&left));
-        // 전파하는 사이에 새 구성 적용을 받았으면 그 하위 채널을 닫지 않는다.
-        if matches!(self.read_membership(), Ok(None)) {
-            self.hold(&[]);
-        }
+        let below = left.map_or_else(Vec::new, |left| self.departed(&left));
         Ok(json!({ "released": true, "below": below }))
     }
 
     /// 흐름상 하위마다 해제를 보낸다. 하위마다 따로 보내, 닿지 않는 하위 하나가 다른 하위를 늦추지 않게
-    /// 한다. 답은 하위마다의 결과다.
-    fn propagate(&self, leaving: &Membership) -> Vec<Value> {
+    /// 한다. 하위마다의 해제는 소속을 지우기 전에 적어 둔 것이다. 하위가 답하면 그 기록을 지우고, 닿지 않은
+    /// 하위의 것은 남겨 다시 보낸다(`kept`). 답은 하위마다의 결과다.
+    pub(crate) fn propagate(&self, leaving: &Membership) -> Vec<Value> {
         std::thread::scope(|scope| {
             let sent: Vec<_> = leaving
                 .below
@@ -145,30 +168,29 @@ impl NetworkNodes {
                                 "detail": "no apply went to that node through this one",
                             });
                         };
-                        let params = json!(ReleaseRequest {
-                            master: leaving.master.clone(),
-                            config_id: config_id.clone(),
-                        });
-                        let answer = self.call_below(
-                            &child.device_id,
-                            RELEASE_METHOD,
-                            &|_| params.clone(),
+                        let passed = self.pass_release(
+                            &leaving.master,
+                            config_id,
+                            std::slice::from_ref(&child.device_id),
                             PROPAGATE_TIMEOUT,
                         );
-                        match answer {
-                            Ok(answer) => json!({
+                        match passed {
+                            Passed::Answered(answer) => json!({
                                 "device_id": child.device_id,
                                 "delivered": true,
                                 "answer": answer,
                             }),
-                            Err(error) => {
-                                tracing::warn!(device_id = %child.device_id, ?error, "a release did not reach a node below");
-                                json!({
-                                    "device_id": child.device_id,
-                                    "delivered": false,
-                                    "detail": describe(&error),
-                                })
-                            }
+                            Passed::Kept(why) => json!({
+                                "device_id": child.device_id,
+                                "delivered": false,
+                                "kept": true,
+                                "detail": why,
+                            }),
+                            Passed::Lost(why) | Passed::NoRoute(why) => json!({
+                                "device_id": child.device_id,
+                                "delivered": false,
+                                "detail": why,
+                            }),
                         }
                     })
                 })
@@ -210,6 +232,7 @@ fn unreadable(path: &std::path::Path, error: &std::io::Error) -> Value {
 
 pub(crate) fn describe(error: &CallError) -> String {
     match error {
+        CallError::NoProfile => NO_PROFILE.to_string(),
         CallError::NotSent(why) => format!("not sent: {why}"),
         CallError::NoAnswer(why) => format!("no answer: {why}"),
         CallError::Remote(error) => format!("refused: {error}"),

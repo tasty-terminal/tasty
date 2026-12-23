@@ -22,6 +22,8 @@ pub(crate) const PEERS_FILE: &str = "peers.json";
 /// 이 머신의 소속.
 pub(crate) const MEMBERSHIP_FILE: &str = "membership.json";
 
+/// 전하지 못한 해제의 기록.
+pub(crate) const UNDELIVERED_FILE: &str = "undelivered-release.json";
 /// 이 노드의 "위로 올릴 목록".
 pub(crate) const OUTBOX_FILE: &str = "outbox.json";
 /// 마스터의 받은 항목 목록.

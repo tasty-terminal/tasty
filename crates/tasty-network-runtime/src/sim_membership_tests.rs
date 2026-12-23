@@ -220,8 +220,9 @@ fn excluding_a_node_below_a_hub_releases_it_through_the_hub() {
     assert_eq!(results(&ended, "released"), pairs(&[("l", "released")]));
     assert_eq!(results(&ended, "applied"), pairs(&[("h", "applied")]));
     assert_eq!(membership(&leaf), Value::Null);
-    // 해제는 허브를 거쳐 갔다. 허브는 그 뒤의 구성 적용으로 그 하위의 채널을 닫았다.
-    assert_eq!(net.relayed("l"), relayed + 1);
+    // 해제는 남은 길과 함께 허브를 거쳐 갔다(leaf는 자기 상위가 보낸 해제만 받는다). 한 칸 넘기기는 쓰지
+    // 않는다. 허브는 그 뒤의 구성 적용으로 그 하위의 채널을 닫았다.
+    assert_eq!(net.relayed("l"), relayed);
     assert_eq!(below(&hub), Vec::<String>::new());
     assert_eq!(hub.held(), Vec::<String>::new());
     let graph = master.show(false).expect("graph");

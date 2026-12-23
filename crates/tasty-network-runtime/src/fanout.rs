@@ -26,14 +26,17 @@ pub(crate) struct Deadlines {
 
 impl NetworkNodes {
     /// `request`를 머신 목록의 머신 전부에 보내고, 모두 답하거나 `deadlines.collect`가 되면 그때까지의
-    /// 결과를 머신 이름 순서로 돌려준다. 확인한 기기 ID는 `dir`의 기록에 적는다.
+    /// 결과를 머신 이름 순서로 돌려준다. 확인한 기기 ID는 `dir`의 기록에 적는다. `only`를 주면 목록에서
+    /// 그 이름의 머신에만 보낸다.
     pub(crate) fn send_to_all(
         &self,
         dir: &Path,
         request: &ConfigureRequest,
         deadlines: Deadlines,
+        only: Option<&str>,
     ) -> Result<Vec<LinkReport>, Refusal> {
-        let targets = self.targets()?;
+        let mut targets = self.targets()?;
+        targets.retain(|target| only.is_none_or(|only| target.machine == only));
         let peers = self.read_peers(dir);
         let (tx, rx) = mpsc::channel();
         let profiles: BTreeMap<String, String> = targets
@@ -151,7 +154,41 @@ impl NetworkNodes {
         })
     }
 
-    /// 요청 채널을 열 때마다 확인한 기기 ID를 적는다. 기록과 달라도 거절하지 않고 새 값으로 바꾼다.
+    /// 기기 ID 기록. 읽지 못하면 그 까닭이다.
+    pub(crate) fn load_peers(&self, dir: &Path) -> Result<Peers, String> {
+        let path = dir.join_local(PEERS_FILE);
+        let _held = crate::view::lock_io(&self.inner.peers_file);
+        load_peers(&path).map_err(|error| format!("{}: {error}", path.display()))
+    }
+
+    /// 프로필 하나로 채널을 열어 기기 ID(`seen`)를 확인했다. 기록이 없던 프로필이면 적는다. 기록이 다른
+    /// 기기였으면 하위 연결에 다른 기기가 나타난 것이다. 그것을 알릴 곳에 저장한 뒤에 기록을 바꾼다.
+    /// 저장하지 못했으면 기록을 두어, 다음에 열 때 같은 차이를 다시 본다. 기록이 바뀌는 때에만 알리므로
+    /// 채널 여럿이 같은 기기를 함께 보아도 한 번만 알린다.
+    pub(crate) fn saw_device(&self, dir: &Path, profile: &str, seen: &str) {
+        let path = dir.join_local(PEERS_FILE);
+        let _held = crate::view::lock_io(&self.inner.peers_file);
+        let mut peers = match load_peers(&path) {
+            Ok(peers) => peers,
+            Err(error) => {
+                tracing::warn!(path = %path.display(), %error, "the device ID record is unreadable; it stays as it is");
+                return;
+            }
+        };
+        let recorded = peers.get(profile).map(str::to_string);
+        if recorded.as_deref() == Some(seen) {
+            return;
+        }
+        if recorded.is_some() && !self.new_device_below(profile, seen) {
+            return;
+        }
+        peers.record(profile, seen);
+        if let Err(error) = save_peers(&path, &peers) {
+            tracing::warn!(path = %path.display(), %error, "the device ID record was not saved");
+        }
+    }
+
+    /// 구성 요청을 보내며 확인한 기기 ID를 적는다. 기록과 달라도 거절하지 않고 새 값으로 바꾼다.
     /// 구성 요청 여럿이 한꺼번에 지나갈 수 있어 읽고 고쳐 쓰는 동안 잠근다.
     pub(crate) fn record_peers(&self, dir: &Path, seen: &[(String, String)]) {
         if seen.is_empty() {

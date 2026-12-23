@@ -39,6 +39,14 @@ pub(crate) struct Inner {
     pub(crate) upward: crate::poll::Upward,
     /// 주 스레드가 읽는 네트워크 상태의 사본.
     pub(crate) view: Mutex<crate::view::View>,
+    /// 저장된 그래프를 읽어 고쳐 쓰는 일(구성, 라벨 적기, 그래프 다시 계산)을 하나씩 하게 한다.
+    pub(crate) graph_work: Mutex<()>,
+    /// 마스터가 구성 명령 없이 알게 된 변화와 그것을 그래프에 적는 스레드.
+    pub(crate) changes: crate::changes::Changes,
+    /// 전하지 못한 해제의 기록과 다시 알리는 스레드.
+    pub(crate) releases: crate::release::Releases,
+    /// 이 머신이 마지막으로 벗은 소속. 이탈 통지 기간 동안만 쓴다.
+    pub(crate) departure: Mutex<Option<crate::leave::Departed>>,
 }
 
 /// 이 프로세스의 네트워크 노드 서비스. 복제본은 같은 상태를 본다.
@@ -66,6 +74,10 @@ impl NetworkNodes {
                 channels: crate::channels::Channels::default(),
                 upward: crate::poll::Upward::default(),
                 view: Mutex::default(),
+                graph_work: Mutex::new(()),
+                changes: crate::changes::Changes::default(),
+                releases: crate::release::Releases::default(),
+                departure: Mutex::new(None),
             }),
         };
         let loader = service.clone();
@@ -90,6 +102,10 @@ impl NetworkNodes {
         *lock(&self.inner.settings) = settings;
         // 역할이 바뀌면 주기 통신이 돌아야 하는지도 바뀐다.
         self.refresh_polling();
+        // 자기 마스터를 거부 목록에 넣었으면 바로 소속을 벗는다. 파일을 고치므로 따로 띄운 스레드가 한다.
+        self.leave_rejected_master_later();
+        // 시작할 때의 파일 읽기가 설정보다 먼저 끝났으면 마스터가 내려보내다 만 구성 적용을 여기서 본다.
+        self.resume_applies_later();
     }
 
     pub(crate) fn settings(&self) -> NetworkSettings {

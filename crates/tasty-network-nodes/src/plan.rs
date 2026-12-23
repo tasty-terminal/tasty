@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use crate::graph::{Graph, Node, NodeState};
+use crate::graph::{Applying, Graph, Node, NodeState};
 use crate::membership::ApplyRequest;
 
 /// 해제 하나.
@@ -82,6 +82,33 @@ pub fn applies(graph: &Graph, config_id: &str) -> Vec<ApplyStep> {
                 },
                 device_id,
             })
+        })
+        .collect();
+    steps.sort_by(|a, b| (a.request.depth, &a.device_id).cmp(&(b.request.depth, &b.device_id)));
+    steps
+}
+
+/// 그래프에 적어 둔 구성 적용의 `(노드, config_id)`.
+pub fn applying_of(steps: &[ApplyStep]) -> Vec<Applying> {
+    steps
+        .iter()
+        .map(|step| Applying {
+            device_id: step.device_id.clone(),
+            config_id: step.request.config_id.clone(),
+        })
+        .collect()
+}
+
+/// 그래프에 내려보내는 중으로 적혀 있는 구성 적용. 적어 둔 `config_id` 그대로다. 그사이 "연결됨"이 아니게 된
+/// 노드의 것은 없다. `depth`가 작은 노드부터 늘어놓는다.
+pub fn applies_left(graph: &Graph) -> Vec<ApplyStep> {
+    let mut steps: Vec<ApplyStep> = graph
+        .applying
+        .iter()
+        .filter_map(|left| {
+            applies(graph, &left.config_id)
+                .into_iter()
+                .find(|step| step.device_id == left.device_id)
         })
         .collect();
     steps.sort_by(|a, b| (a.request.depth, &a.device_id).cmp(&(b.request.depth, &b.device_id)));

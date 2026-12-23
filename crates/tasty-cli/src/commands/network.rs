@@ -47,8 +47,16 @@ pub enum NetworkCommands {
         #[arg(long)]
         under: Option<String>,
     },
-    /// Print this machine's membership as JSON: the master of its network, the node above it and its depth. `null` when it belongs to no network
-    Membership,
+    /// Print this machine's membership as JSON: the master of its network, the node above it and its depth. `null` when it belongs to no network. `leave` drops it
+    Membership {
+        #[command(subcommand)]
+        command: Option<NetworkMembershipCommands>,
+    },
+    /// Print the device IDs of the masters this machine refuses to join, or change them with `add` and `remove`
+    Reject {
+        #[command(subcommand)]
+        command: Option<NetworkRejectCommands>,
+    },
     /// Print what this node still has to send up as JSON: each item with how often and when it was carried in a pull answer, and when the node above last pulled. On a master, also the items it received
     Pending,
     /// Master only: print the device IDs left out of every configure, or change them with `add` and `remove`
@@ -74,6 +82,28 @@ pub enum NetworkExcludeCommands {
         device_id: String,
     },
     /// Remove a device ID from the exclude list
+    Remove {
+        /// Device ID to remove
+        device_id: String,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum NetworkMembershipCommands {
+    /// Leave the network this machine belongs to: drop the membership and release the nodes below it. The master learns it on its next pull. Prints the result as JSON
+    Leave,
+}
+
+#[derive(Subcommand)]
+pub enum NetworkRejectCommands {
+    /// Print the reject list
+    List,
+    /// Add the device ID of a master to the reject list. This machine answers its configure requests with a refusal, and leaves its network when it belongs to it
+    Add {
+        /// Device ID of the master, as shown by `tool network membership`
+        device_id: String,
+    },
+    /// Remove a device ID from the reject list. The machine joins again on the next configure of that master
     Remove {
         /// Device ID to remove
         device_id: String,

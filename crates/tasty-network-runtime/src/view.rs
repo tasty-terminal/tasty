@@ -131,6 +131,11 @@ impl NetworkNodes {
                             format!("{}: {error}", path.display()),
                         )
                     });
+                    // 소속을 벗다가 꺼졌으면 하위에 보내려던 해제가 남아 있다. 소속이 그대로면 버리고,
+                    // 지워졌으면 다시 보낼 기록으로 옮긴다.
+                    if let Ok(own) = &read {
+                        self.settle_staged(own.is_some());
+                    }
                     self.publish(|view| view.membership = read);
                 }
                 for (file, failed) in [(GRAPH_FILE, false), (FAILED_GRAPH_FILE, true)] {
@@ -144,6 +149,7 @@ impl NetworkNodes {
                                     format!("{}: {error}", path.display()),
                                 )
                             });
+                    let flow = read.as_ref().ok().cloned().flatten().filter(|_| !failed);
                     self.publish(|view| {
                         if failed {
                             view.failed_graph = read;
@@ -151,6 +157,10 @@ impl NetworkNodes {
                             view.graph = read;
                         }
                     });
+                    if !failed {
+                        // 꺼지기 전에 내려보내지 못한 해제와 적어 둔 해제를 다시 보낸다.
+                        self.recover_releases(flow.as_deref());
+                    }
                 }
             }
         }
@@ -165,6 +175,10 @@ impl NetworkNodes {
         }
         self.publish(|view| view.loaded = true);
         self.refresh_polling();
+        // 꺼져 있는 동안 설정 파일에서 자기 마스터를 거부 목록에 넣었을 수 있다.
+        self.leave_rejected_master();
+        // 내려보내다 꺼진 마스터는 구성 적용을 마저 내려보낸다.
+        self.resume_applies_later();
     }
 
     /// 시작할 때의 파일 읽기가 끝날 때까지 기다린다.

@@ -102,9 +102,19 @@ impl NetworkNodes {
         let membership = self.read_membership().map_err(|refusal| refusal.error())?;
         let role = self.settings().role.as_str();
         let now = now_ms();
+        // 당긴 쪽의 네트워크에서 소속을 벗었으면 그 까닭을 답하고 항목을 싣지 않는다.
+        let notice = self.notice_for(&request.master);
         let response = self
             .with_outbox(|outbox| {
-                upward::answer(outbox, membership.as_ref(), role, sender, &request, now)
+                upward::answer(
+                    outbox,
+                    membership.as_ref(),
+                    role,
+                    notice,
+                    sender,
+                    &request,
+                    now,
+                )
             })
             .map_err(|refusal| refusal.error())?;
         if membership.is_some_and(|own| own.from_parent(&request.master, sender)) {

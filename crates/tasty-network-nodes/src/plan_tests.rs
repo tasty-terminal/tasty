@@ -135,3 +135,26 @@ fn a_node_that_did_not_answer_keeps_its_applied_config_and_is_released_when_take
     assert_eq!(steps[0].config_id, "c1");
     assert_eq!(steps[0].route.as_deref(), Some(&["l".to_string()][..]));
 }
+
+#[test]
+fn the_applies_left_on_a_graph_keep_their_config_ids() {
+    let graph = established(None, "c1", &[hub("a", vec![leaf("x")]), leaf("b")]);
+    let mut steps = applies(&graph, "c2");
+    steps.retain(|step| step.device_id != "b");
+    let mut graph = graph;
+    graph.applying = applying_of(&steps);
+    graph.applying[1].config_id = "c3".into();
+    let left = applies_left(&graph);
+    let shown: Vec<(&str, &str)> = left
+        .iter()
+        .map(|step| (step.device_id.as_str(), step.request.config_id.as_str()))
+        .collect();
+    assert_eq!(shown, [("a", "c2"), ("x", "c3")]);
+    assert_eq!(left[1].route, ["a", "x"]);
+    // 그래프에 없는 노드의 것은 없다.
+    graph.applying.push(Applying {
+        device_id: "gone".into(),
+        config_id: "c2".into(),
+    });
+    assert_eq!(applies_left(&graph).len(), 2);
+}

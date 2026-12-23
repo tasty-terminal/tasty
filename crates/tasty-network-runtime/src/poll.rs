@@ -7,15 +7,19 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use tasty_ipc::remote_link::RequestError;
-use tasty_network_nodes::upward::{Inbox, Outbox, PULL_METHOD, PullRequest, PullResponse, Status};
+use tasty_network_nodes::Gone;
+use tasty_network_nodes::upward::{
+    Inbox, Outbox, PULL_METHOD, PullRequest, PullResponse, Seen, Status,
+};
 use tasty_settings::NetworkRole;
 
 use crate::NetworkNodes;
 use crate::below::Channel;
+use crate::changes::Fact;
 use crate::service::{Inner, lock};
 use crate::store::now_ms;
 
@@ -32,6 +36,23 @@ struct Plan {
     /// 이 노드가 마스터라 받은 항목을 받은 항목 목록에 둔다. 아니면 자기 "위로 올릴 목록"에 더한다.
     as_master: bool,
     below: Vec<String>,
+    /// 당기는 하위마다 이 노드가 아는 그 하위의 소속(`config_id`). 마스터는 마지막으로 적용한 값이고,
+    /// 허브는 자기를 거쳐 적용된 값이다. 적용한 적이 없으면 없다.
+    known: BTreeMap<String, String>,
+}
+
+/// 소속을 벗었다고 답한 하위. 이 노드가 그것을 위로 알렸다.
+#[derive(Debug, Clone)]
+struct GoneBelow {
+    /// 그 하위가 벗은 소속.
+    config_id: String,
+    /// 마지막으로 알린 까닭.
+    gone: Gone,
+    /// 그때 함께 알린, 그 하위가 전하지 못한 해제의 대상. 벗은 직후의 답에는 아직 비어 있을 수 있다.
+    undelivered: Vec<String>,
+    /// 이때까지는 계속 당긴다. 이 노드의 이탈 통지 기간이다. 그 뒤로는 새 소속이 적용될 때까지 당기지
+    /// 않는다.
+    until: Instant,
 }
 
 /// 하위 하나의 주기 통신 상태.
@@ -62,10 +83,12 @@ pub(crate) struct Upward {
     /// 스레드가 돌고 있는 하위.
     workers: Mutex<BTreeSet<String>>,
     polled: Mutex<BTreeMap<String, Polled>>,
+    /// 소속을 벗었다고 답한 하위.
+    gone: Mutex<BTreeMap<String, GoneBelow>>,
 }
 
 /// 스레드가 서비스를 붙잡아 두지 않게 약한 참조로 든다. 서비스가 사라졌거나 멈췄으면 없다.
-fn alive(inner: &Weak<Inner>) -> Option<NetworkNodes> {
+pub(crate) fn alive(inner: &Weak<Inner>) -> Option<NetworkNodes> {
     let inner = inner.upgrade()?;
     (!inner.upward.stopped.load(Ordering::Relaxed)).then_some(NetworkNodes { inner })
 }
@@ -147,29 +170,184 @@ impl NetworkNodes {
     }
 
     /// 지금 당길 대상. 마스터는 저장된 그래프에서 자기의 흐름상 하위를, 그 밖의 노드는 소속 정보의
-    /// 흐름상 하위를 당긴다. 소속이 없는 노드는 당기지 않는다.
+    /// 흐름상 하위를 당긴다. 소속이 없는 노드는 당기지 않는다. 소속을 벗었다고 답한 하위는 이 노드의
+    /// 이탈 통지 기간 동안만 더 당긴다.
     fn pull_plan(&self) -> Option<Plan> {
-        if self.settings().role == NetworkRole::Master {
+        let mut plan = if self.settings().role == NetworkRole::Master {
             let me = self.device_id().ok()?;
             let graph = self.shown_graph().ok()??;
-            return Some(Plan {
-                below: graph.flow_children(&me),
+            let below = graph.flow_children(&me);
+            let known = below
+                .iter()
+                .filter_map(|id| Some((id.clone(), graph.node(id)?.applied_config_id.clone()?)))
+                .collect();
+            Plan {
+                below,
+                known,
                 master: me,
                 config_id: graph.config.config_id.clone(),
                 as_master: true,
-            });
+            }
+        } else {
+            let own = self.read_membership().ok()??;
+            Plan {
+                below: own
+                    .below
+                    .iter()
+                    .map(|child| child.device_id.clone())
+                    .collect(),
+                known: own
+                    .below
+                    .iter()
+                    .filter_map(|child| Some((child.device_id.clone(), child.config_id.clone()?)))
+                    .collect(),
+                master: own.master,
+                config_id: own.config_id,
+                as_master: false,
+            }
+        };
+        let now = Instant::now();
+        let mut gone = lock(&self.inner.upward.gone);
+        // 흐름상 하위도 아니고 통지 기간도 지난 하위는 잊는다.
+        gone.retain(|device_id, left| now < left.until || plan.below.contains(device_id));
+        for (device_id, left) in gone.iter() {
+            let same = plan.known.get(device_id) == Some(&left.config_id);
+            if now < left.until {
+                if !plan.below.contains(device_id) {
+                    plan.below.push(device_id.clone());
+                    plan.known.insert(device_id.clone(), left.config_id.clone());
+                }
+            } else if same {
+                // 그 소속을 벗었다고 알린 하위는 새 소속이 적용될 때까지 당기지 않는다.
+                plan.below.retain(|id| id != device_id);
+            }
         }
-        let own = self.read_membership().ok()??;
-        Some(Plan {
-            below: own
-                .below
-                .iter()
-                .map(|child| child.device_id.clone())
-                .collect(),
-            master: own.master,
-            config_id: own.config_id,
-            as_master: false,
-        })
+        Some(plan)
+    }
+
+    /// 당긴 하위의 답에서 그 하위의 소속을 읽는다. 이 노드가 아는 소속을 벗었으면 한 번 알린다. 마스터는
+    /// 바로 그래프에 적고, 허브는 "위로 올릴 목록"에 담아 마스터까지 올린다.
+    fn judge(&self, plan: &Plan, below: &str, status: &Status) {
+        let seen = match status.seen_from(&plan.master) {
+            Seen::Member => {
+                lock(&self.inner.upward.gone).remove(below);
+                // 옛 소속으로 답하는 노드에 전하지 못한 해제가 있으면 지금 다시 보낸다.
+                if let Some(config_id) = &status.config_id {
+                    self.saw_old_membership(below, config_id);
+                }
+                return;
+            }
+            // 해제를 받아 벗은 것은 해제를 보낸 쪽이 이미 안다.
+            Seen::Released => return,
+            Seen::Rejected => Gone::Rejected,
+            Seen::Left => Gone::Left,
+            Seen::NoMembership => Gone::NoMembership,
+        };
+        // 이 노드를 거쳐 적용된 소속이 없는 하위는 소속이 없는 것이 맞다.
+        let Some(config_id) = plan.known.get(below) else {
+            return;
+        };
+        {
+            let mut gone = lock(&self.inner.upward.gone);
+            let told = gone.get(below).filter(|left| left.config_id == *config_id);
+            if told.is_some_and(|left| left.gone == seen && left.undelivered == status.undelivered)
+            {
+                return;
+            }
+            // 그 하위의 통지 기간이 이 노드의 것과 같아도 기억을 지운 뒤의 답("소속 없음")을 보도록 당기는
+            // 간격 세 번만큼 더 본다.
+            let settings = self.settings();
+            let notice = Duration::from_secs(settings.leave_notice_secs)
+                + Duration::from_millis(settings.poll_interval_ms.saturating_mul(3));
+            let until = told.map_or_else(|| Instant::now() + notice, |left| left.until);
+            gone.insert(
+                below.to_string(),
+                GoneBelow {
+                    config_id: config_id.clone(),
+                    gone: seen,
+                    undelivered: status.undelivered.clone(),
+                    until,
+                },
+            );
+        }
+        tracing::info!(device_id = %below, gone = ?seen, "a node below is no longer a member of this network");
+        if plan.as_master {
+            self.note_fact(Fact::Departed {
+                device_id: below.to_string(),
+                config_id: config_id.clone(),
+                gone: seen,
+                undelivered: status.undelivered.clone(),
+            });
+            return;
+        }
+        let body = Fact::departed_body(below, config_id, &status.undelivered);
+        if let Err(refusal) = self.push_item(Fact::kind_of(seen), body) {
+            tracing::warn!(
+                reason = refusal.reason,
+                "{}; the change is told again on the next pull",
+                refusal.message
+            );
+            lock(&self.inner.upward.gone).remove(below);
+        }
+    }
+
+    /// 그 하위가 소속을 벗었다고 알린 기억을 지운다. 다음에 당길 때 같은 답을 보면 다시 알린다.
+    pub(crate) fn forget_gone(&self, below: &str) {
+        lock(&self.inner.upward.gone).remove(below);
+    }
+
+    /// 하위 연결에 기록과 다른 기기가 나타났다. `profile`은 그 연결의 프로필이다. 마스터는 자기 목록에서의
+    /// 머신 이름과 나타난 기기 ID를 받은 항목 목록에 저장하고 그 연결을 다시 구성한다. 소속이 있는 허브는
+    /// 같은 내용을 "위로 올릴 목록"에 담아 마스터까지 올린다. 네트워크에 속하지 않은 노드는 알릴 곳이 없다.
+    /// 알릴 것을 저장하지 못했으면 거짓이다.
+    pub(crate) fn new_device_below(&self, profile: &str, device_id: &str) -> bool {
+        let targets = match self.targets() {
+            Ok(targets) => targets,
+            Err(refusal) => {
+                tracing::warn!(reason = refusal.reason, "{}", refusal.message);
+                return false;
+            }
+        };
+        let Some(target) = targets.into_iter().find(|target| target.profile == profile) else {
+            tracing::debug!(%profile, "another device answers on a profile that is not on the machine list");
+            return true;
+        };
+        let machine = target.machine;
+        let body = json!({ "machine": machine, "device_id": device_id });
+        let kept = if self.settings().role == NetworkRole::Master {
+            self.device_id().and_then(|me| {
+                self.with_inbox(|inbox| {
+                    inbox.add_own(&me, crate::changes::BELOW_NEW_DEVICE, body);
+                    ((), true)
+                })
+            })
+        } else {
+            match self.read_membership() {
+                Ok(Some(_)) => self
+                    .push_item(crate::changes::BELOW_NEW_DEVICE, body)
+                    .map(|_| ()),
+                Ok(None) => return true,
+                Err(refusal) => Err(refusal),
+            }
+        };
+        match kept {
+            Ok(()) => {
+                tracing::info!(%machine, %device_id, "another device appeared on a connection below");
+                if self.settings().role == NetworkRole::Master {
+                    // 저장해 둔 항목을 꺼내 그 연결을 다시 구성한다.
+                    self.handle_changes();
+                }
+                true
+            }
+            Err(refusal) => {
+                tracing::warn!(
+                    reason = refusal.reason,
+                    "{}; the new device is told when the connection is opened again",
+                    refusal.message
+                );
+                false
+            }
+        }
     }
 
     /// 하위 하나를 한 번 당긴다. 채널이 없으면 열고, 답을 얻지 못한 채널은 버려 다음에 다시 연다.
@@ -180,6 +358,11 @@ impl NetworkNodes {
             entry.failures = entry.failures.saturating_add(1);
             entry.error = Some(error);
         };
+        // 프로필이 바뀐 하위의 채널은 다음 접속을 기다리지 않고 다시 연다.
+        if channel.as_ref().is_some_and(|open| open.stale()) {
+            *channel = None;
+            self.drop_line(below);
+        }
         if channel.is_none() {
             match self.open_line(below) {
                 Ok(opened) => {
@@ -188,7 +371,7 @@ impl NetworkNodes {
                     let entry = polled.entry(below.to_string()).or_default();
                     entry.opens = entry.opens.saturating_add(1);
                 }
-                Err(error) => return failed(error),
+                Err(error) => return failed(error.to_string()),
             }
         }
         let Some(open) = channel.as_ref() else {
@@ -242,8 +425,9 @@ impl NetworkNodes {
             return failed(refusal.message);
         }
         if plan.as_master && moved {
-            self.handle_waiting();
+            self.handle_changes();
         }
+        self.judge(plan, below, &response.status);
         let mut polled = lock(&self.inner.upward.polled);
         let entry = polled.entry(below.to_string()).or_default();
         entry.last_pulled_at_ms = Some(now_ms());
@@ -285,12 +469,15 @@ fn manage(inner: &Weak<Inner>) {
                 *running = false;
                 *lock(&service.inner.upward.plan) = None;
                 lock(&service.inner.upward.polled).clear();
+                lock(&service.inner.upward.gone).clear();
                 return;
             }
         }
         // 꺼지기 전에 받아 저장해 둔 항목이 있으면 처리한다.
-        if service.settings().role == NetworkRole::Master {
-            service.handle_waiting();
+        if service.settings().role == NetworkRole::Master
+            && matches!(service.seen(|view| view.inbox.clone()), Ok(inbox) if !inbox.waiting.is_empty())
+        {
+            service.handle_changes();
         }
         let wait = service.plan_pulls(inner);
         drop(service);

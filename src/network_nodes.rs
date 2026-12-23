@@ -5,12 +5,13 @@
 //! 뜻은 docs/features/network-nodes/index.md에 있다.
 
 use std::path::PathBuf;
-use std::sync::{Arc, OnceLock};
-use std::time::Duration;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, SystemTime};
 
 use serde_json::{Value, json};
 use tasty_ipc::remote_link::{RequestClient, RequestError};
 use tasty_network_runtime::{Below, Channel, Host, NetworkNodes, Target};
+use tasty_remote_profiles::{RemoteProfile, RemoteProfiles};
 use tasty_settings::NetworkSettings;
 
 /// 이 프로그램이 네트워크 노드 실행에 주는 것.
@@ -51,22 +52,101 @@ impl Below for ListedMachines {
     }
 
     fn open(&self, profile: &str) -> Result<Box<dyn Channel>, String> {
+        // 접속하기 전에 읽어 둔다. 접속하는 사이에 프로필이 바뀌면 이 채널은 낡은 것으로 보인다.
+        let opened_with = ProfileState::read(profile);
         tasty_remote::transport::AttachEndpoint::profile(profile.to_string())
             .request_client(tasty_remote::browse::PROBE_TIMEOUT)
-            .map(|client| Box::new(Opened(client)) as Box<dyn Channel>)
+            .map(|client| {
+                Box::new(Opened {
+                    client,
+                    profile: profile.to_string(),
+                    opened_with: Mutex::new(opened_with),
+                }) as Box<dyn Channel>
+            })
             .map_err(|error| format!("{error:#}"))
+    }
+
+    /// attach 프로필 자신과, 바뀐 SSH 프로필을 가리키는 attach 프로필.
+    fn profiles_using(&self, changed: &str) -> Vec<String> {
+        attach_profiles_using(&RemoteProfiles::load(), changed)
     }
 }
 
-struct Opened(RequestClient);
+/// `changed`가 attach 프로필이면 그 프로필, SSH 프로필이면 그것을 가리키는 attach 프로필들.
+fn attach_profiles_using(profiles: &RemoteProfiles, changed: &str) -> Vec<String> {
+    profiles
+        .profiles
+        .iter()
+        .filter(|profile| {
+            profile
+                .as_attach()
+                .is_some_and(|attach| profile.name == changed || attach.ssh_ref() == Some(changed))
+        })
+        .map(|profile| profile.name.clone())
+        .collect()
+}
+
+/// 채널을 열 때 본 프로필. 프로필 파일이 고쳐진 때와, 그 프로필과 그것이 가리키는 SSH 프로필의 정의다.
+#[derive(Clone, PartialEq)]
+struct ProfileState {
+    modified: Option<SystemTime>,
+    defined: Vec<RemoteProfile>,
+}
+
+impl ProfileState {
+    fn modified() -> Option<SystemTime> {
+        let file = RemoteProfiles::path()?;
+        std::fs::metadata(file)
+            .and_then(|meta| meta.modified())
+            .ok()
+    }
+
+    fn read(profile: &str) -> Self {
+        let modified = Self::modified();
+        let profiles = RemoteProfiles::load();
+        let mut defined = Vec::new();
+        if let Some(own) = profiles.get(profile) {
+            defined.push(own.clone());
+            let linked = own.as_attach().and_then(|attach| attach.ssh_ref());
+            if let Some(ssh) = linked.and_then(|name| profiles.get(name)) {
+                defined.push(ssh.clone());
+            }
+        }
+        Self { modified, defined }
+    }
+}
+
+struct Opened {
+    client: RequestClient,
+    profile: String,
+    opened_with: Mutex<ProfileState>,
+}
 
 impl Channel for Opened {
     fn device_id(&self) -> String {
-        self.0.peer().device_id().to_string()
+        self.client.peer().device_id().to_string()
     }
 
     fn call(&self, method: &str, params: Value, timeout: Duration) -> Result<Value, RequestError> {
-        self.0.call(method, params, timeout)
+        self.client.call(method, params, timeout)
+    }
+
+    /// 프로필 파일이 고쳐졌고 이 프로필(또는 그것이 가리키는 SSH 프로필)의 정의가 달라졌으면 낡았다.
+    /// 다른 프로필만 고쳐졌으면 고쳐진 때만 새로 적어 다음에는 파일을 다시 읽지 않는다.
+    fn stale(&self) -> bool {
+        let mut opened_with = self
+            .opened_with
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if ProfileState::modified() == opened_with.modified {
+            return false;
+        }
+        let now = ProfileState::read(&self.profile);
+        if now.defined != opened_with.defined {
+            return true;
+        }
+        *opened_with = now;
+        false
     }
 }
 
@@ -118,5 +198,29 @@ mod tests {
         assert_eq!(shown["network_role"], "leaf");
         assert_eq!(shown["network_labels"], json!(["os.linux"]));
         assert_eq!(shown["device_id"].as_str().map(str::len), Some(64));
+    }
+
+    #[test]
+    fn a_changed_profile_names_the_attach_profiles_that_connect_through_it() {
+        let attach = |name: &str, ssh: Option<&str>| {
+            let mut profile = RemoteProfile::new(name, "tasty-attach");
+            if let Some(ssh) = ssh {
+                profile.fields.insert("ssh_ref".into(), ssh.into());
+            }
+            profile
+        };
+        let profiles = RemoteProfiles {
+            version: 1,
+            profiles: vec![
+                RemoteProfile::new("box", "ssh"),
+                attach("box-tasty", Some("box")),
+                attach("other-tasty", Some("other")),
+                attach("inline", None),
+            ],
+        };
+        // SSH 프로필이 바뀌면 그것을 가리키는 attach 프로필이다. SSH 프로필 자신은 요청 채널을 열지 않는다.
+        assert_eq!(attach_profiles_using(&profiles, "box"), ["box-tasty"]);
+        assert_eq!(attach_profiles_using(&profiles, "inline"), ["inline"]);
+        assert!(attach_profiles_using(&profiles, "none").is_empty());
     }
 }

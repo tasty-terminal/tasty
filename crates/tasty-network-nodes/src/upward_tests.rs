@@ -47,6 +47,7 @@ fn pulled(outbox: &mut Outbox, parent: &str, ack: u64, now_ms: u64) -> PullRespo
         outbox,
         Some(&member(parent)),
         "leaf",
+        None,
         parent,
         &pull(ack),
         now_ms,
@@ -111,13 +112,17 @@ fn only_the_parent_of_the_own_network_gets_items_and_is_heard() {
             config_id: "c1".into(),
             ack: 1,
         };
-        let (response, changed) = answer(&mut leaf, membership, "leaf", sender, &request, 20);
+        let (response, changed) = answer(&mut leaf, membership, "leaf", None, sender, &request, 20);
         assert!(response.items.is_empty(), "{sender} {master}");
         assert_eq!((response.next, changed), (1, false));
         assert_eq!(response.status.role, "leaf");
         assert_eq!(
             response.status.config_id,
             membership.map(|own| own.config_id.clone())
+        );
+        assert_eq!(
+            response.status.master,
+            membership.map(|own| own.master.clone())
         );
     }
     // 그 ack들은 듣지 않았다.
@@ -283,4 +288,76 @@ fn an_item_that_cannot_ride_alone_in_a_response_is_not_taken() {
     let response = pulled(&mut leaf, "m", 0, 1);
     assert_eq!(response.items.len(), 1);
     assert!(serde_json::to_vec(&response).expect("json").len() as u64 <= FRAME_BYTES);
+}
+
+#[test]
+fn a_node_that_left_tells_why_and_carries_no_items() {
+    let mut leaf = leaf_with("l", 1);
+    for departed in [Departure::Rejected, Departure::Left, Departure::Released] {
+        let notice = Notice {
+            departed,
+            undelivered: vec!["x".into()],
+        };
+        // 소속이 없는 노드다. 벗은 네트워크의 옛 상위가 당긴다.
+        let (response, changed) = answer(&mut leaf, None, "hub", Some(notice), "h", &pull(0), 30);
+        assert!(response.items.is_empty() && !changed);
+        assert_eq!(response.next, 0);
+        assert_eq!(response.status.departed, Some(departed));
+        assert_eq!(response.status.undelivered, ["x"]);
+        assert_eq!(response.status.master, None);
+    }
+    assert_eq!(leaf.items[0].sent, None);
+}
+
+#[test]
+fn the_puller_reads_the_membership_of_the_node_below_from_its_status() {
+    let status = |master: Option<&str>, departed| Status {
+        role: "leaf".into(),
+        master: master.map(str::to_string),
+        config_id: master.map(|_| "c1".to_string()),
+        departed,
+        undelivered: Vec::new(),
+    };
+    assert_eq!(status(Some("m"), None).seen_from("m"), Seen::Member);
+    // 소속이 없거나 다른 마스터의 네트워크에 속한 노드는 이 네트워크의 소속을 갖고 있지 않다.
+    assert_eq!(status(None, None).seen_from("m"), Seen::NoMembership);
+    assert_eq!(
+        status(Some("other"), None).seen_from("m"),
+        Seen::NoMembership
+    );
+    for (departed, seen) in [
+        (Departure::Rejected, Seen::Rejected),
+        (Departure::Left, Seen::Left),
+        (Departure::Released, Seen::Released),
+    ] {
+        assert_eq!(status(None, Some(departed)).seen_from("m"), seen);
+    }
+    let json = serde_json::to_value(status(None, Some(Departure::Left))).unwrap();
+    assert_eq!(json["departed"], "left");
+    assert_eq!(json.get("undelivered"), None);
+    // 평소의 답에는 벗은 까닭이 없다.
+    assert_eq!(
+        serde_json::to_value(status(Some("m"), None))
+            .unwrap()
+            .get("departed"),
+        None
+    );
+}
+
+#[test]
+fn what_the_master_saw_itself_waits_with_its_own_numbers() {
+    let mut inbox = Inbox::default();
+    assert_eq!(
+        inbox.add_own("m", "below_new_device", json!({"machine": "box"})),
+        1
+    );
+    assert_eq!(
+        inbox.add_own("m", "below_new_device", json!({"machine": "other"})),
+        2
+    );
+    assert!(inbox.handle_next(7).is_some());
+    // 처리한 항목의 번호도 다시 쓰지 않는다.
+    assert_eq!(inbox.add_own("m", "below_new_device", json!({})), 3);
+    assert_eq!(inbox.waiting.len(), 2);
+    assert_eq!(inbox.handled[0].seq, 1);
 }

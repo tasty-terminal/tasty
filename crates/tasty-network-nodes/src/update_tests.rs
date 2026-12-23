@@ -235,3 +235,165 @@ fn a_hub_that_could_not_read_its_list_keeps_what_was_below_it() {
         .collect();
     assert_eq!(released, ["x"]);
 }
+
+/// 마스터 아래 허브 a와 b, a 아래 x, a와 b 아래 y. y의 흐름은 기기 ID가 작은 a다.
+fn two_hubs() -> Graph {
+    established(
+        None,
+        "c1",
+        &[
+            hub("a", vec![leaf("x"), leaf("y")]),
+            hub("b", vec![leaf("y")]),
+        ],
+    )
+}
+
+#[test]
+fn after_a_hub_rejects_the_node_only_it_reached_has_no_flow_and_the_other_takes_the_other_way() {
+    let graph = two_hubs();
+    assert_eq!(graph.node("y").unwrap().parent.as_deref(), Some("a"));
+    let (next, lost) = departed(&graph, "a", Gone::Rejected, &[]);
+    assert_eq!(lost, ["x", "y"].map(String::from).into());
+    assert_eq!(state(&next, "a"), NodeState::Rejected);
+    assert_eq!(next.node("a").unwrap().gone, Some(Gone::Rejected));
+    assert_eq!(next.node("a").unwrap().depth, None);
+    // 거부한 허브로만 닿던 노드는 흐름이 없다. 다른 길이 있는 노드는 그 길이 흐름이 된다.
+    assert_eq!(state(&next, "x"), NodeState::NoFlow);
+    assert_eq!(state(&next, "y"), NodeState::Connected);
+    assert_eq!(next.node("y").unwrap().parent.as_deref(), Some("b"));
+    // 그 허브 아래에 있던 노드는 소속을 잃었다. 적용한 config_id를 지운다.
+    for id in ["a", "x", "y"] {
+        assert_eq!(next.node(id).unwrap().applied_config_id, None, "{id}");
+    }
+    assert_eq!(
+        next.node("b").unwrap().applied_config_id.as_deref(),
+        Some("c1")
+    );
+    // 연결선은 그대로 남고 구성 기록도 앞의 것이다.
+    assert_eq!(next.links, graph.links);
+    assert_eq!(next.config, graph.config);
+    // 값이 바뀌지 않은 노드는 다시 적용할 대상이 아니고, 허브 아래에 있던 "연결됨" 노드는 대상이다.
+    let again = crate::plan::applies_after_change(&graph, &next, "c2", &lost);
+    let ids: Vec<&str> = again.iter().map(|step| step.device_id.as_str()).collect();
+    assert_eq!(ids, ["b", "y"]);
+}
+
+#[test]
+fn a_node_that_left_or_has_no_membership_is_shown_so_until_it_answers_a_configure_again() {
+    let graph = two_hubs();
+    for (gone, shown) in [
+        (Gone::Left, NodeState::Left),
+        (Gone::NoMembership, NodeState::NoMembership),
+    ] {
+        let (next, lost) = departed(&graph, "x", gone, &["z".to_string()]);
+        assert!(lost.is_empty());
+        assert_eq!(state(&next, "x"), shown);
+        assert_eq!(next.node("x").unwrap().undelivered, ["z"]);
+        assert_eq!(state(&next, "y"), NodeState::Connected);
+        // 다른 노드가 답하지 못한 구성에서는 표시가 남는다.
+        let kept = again(
+            &next,
+            &[
+                failed("a", LinkResult::NoResponse),
+                hub("b", vec![leaf("y")]),
+            ],
+        );
+        assert_eq!(state(&kept, "x"), shown);
+        // 그 노드가 구성 요청에 다시 답하면 그 답대로다.
+        let back = again(
+            &next,
+            &[
+                hub("a", vec![leaf("x"), leaf("y")]),
+                hub("b", vec![leaf("y")]),
+            ],
+        );
+        assert_eq!(state(&back, "x"), NodeState::Connected);
+        assert_eq!(back.node("x").unwrap().gone, None);
+        assert!(back.node("x").unwrap().undelivered.is_empty());
+    }
+}
+
+#[test]
+fn a_node_that_answers_that_it_rejects_the_master_is_shown_as_rejecting() {
+    let mut rejecting = leaf("x");
+    rejecting.result = LinkResult::Rejected;
+    if let Some(response) = rejecting.response.as_mut() {
+        response.node.stop = Some(crate::Stop::Rejected);
+        response.node.version = None;
+        response.node.labels = None;
+    }
+    assert_eq!(
+        LinkResult::of_answer(rejecting.response.as_ref().unwrap()),
+        LinkResult::Rejected
+    );
+    let graph = established(None, "c1", &[hub("a", vec![rejecting, leaf("y")])]);
+    assert_eq!(state(&graph, "x"), NodeState::Rejected);
+    assert_eq!(graph.node("x").unwrap().applied_config_id, None);
+    assert_eq!(graph.config.outcome, crate::Outcome::Completed);
+    assert_eq!(state(&graph, "y"), NodeState::Connected);
+}
+
+#[test]
+fn another_device_on_a_connection_becomes_a_new_node_and_the_old_one_stays() {
+    // a와 b가 같은 기기 x를 지정했다. a의 그 연결에 다른 기기 z가 나타났다.
+    let graph = established(
+        None,
+        "c1",
+        &[hub("a", vec![leaf("x")]), hub("b", vec![leaf("x")])],
+    );
+    let mut link = leaf("z");
+    link.machine = "x".into();
+    let next = new_device(&graph, config("c2"), "a", &link, 9);
+    assert_eq!(state(&next, "z"), NodeState::Connected);
+    assert_eq!(next.node("z").unwrap().parent.as_deref(), Some("a"));
+    // 옛 기기는 다른 허브 아래에 그대로 남는다.
+    assert_eq!(state(&next, "x"), NodeState::Connected);
+    assert_eq!(next.node("x").unwrap().parent.as_deref(), Some("b"));
+    assert_eq!(
+        next.node("x").unwrap().applied_config_id.as_deref(),
+        Some("c1")
+    );
+    let to_x: Vec<LinkResult> = next
+        .links
+        .iter()
+        .filter(|edge| edge.from == "a" && edge.to.as_deref() == Some("x"))
+        .map(|edge| edge.result)
+        .collect();
+    assert_eq!(to_x, [LinkResult::Unreachable]);
+
+    // 닿는 다른 길이 없는 옛 기기는 "연결 불가"로 그래프에 남는다.
+    let alone = established(None, "c1", &[hub("a", vec![leaf("x")])]);
+    let next = new_device(&alone, config("c2"), "a", &link, 9);
+    assert_eq!(state(&next, "x"), NodeState::Unreachable);
+    assert_eq!(
+        next.node("x").unwrap().applied_config_id.as_deref(),
+        Some("c1")
+    );
+    assert_eq!(state(&next, "z"), NodeState::Connected);
+    // 새 연결의 요청이 답을 얻지 못하면 그 연결선의 결과만 그렇게 적힌다.
+    let mut silent = failed("z", LinkResult::NoResponse);
+    silent.machine = "x".into();
+    let next = new_device(&alone, config("c2"), "a", &silent, 9);
+    assert_eq!(state(&next, "z"), NodeState::NoResponse);
+    assert_eq!(state(&next, "a"), NodeState::Connected);
+}
+
+#[test]
+fn a_node_put_on_the_exclude_list_is_excluded_even_when_the_hub_above_it_did_not_answer() {
+    let graph = established(None, "c1", &[hub("a", vec![hub("h", vec![leaf("x")])])]);
+    let mut excluding = config("c2");
+    excluding.exclude = vec!["x".into()];
+    // a는 답했지만 h는 답하지 못했다. h에서 나가던 연결선은 앞 그래프의 값이다.
+    let links = [hub("a", vec![failed("h", LinkResult::Unreachable)])];
+    let next = reconfigured(Some(&graph), excluding, &master(), &links, 9);
+    assert_eq!(state(&next, "x"), NodeState::Excluded);
+    assert_eq!(next.node("x").unwrap().applied_config_id, None);
+    // 해제는 앞 그래프의 흐름으로 간다.
+    let steps = crate::plan::releases(&graph, &next);
+    assert_eq!(steps.len(), 1);
+    assert_eq!(steps[0].device_id, "x");
+    assert_eq!(
+        steps[0].route.as_deref(),
+        Some(&["a", "h", "x"].map(String::from)[..])
+    );
+}

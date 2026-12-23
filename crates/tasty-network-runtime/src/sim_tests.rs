@@ -70,6 +70,8 @@ struct Net {
     homes: Mutex<BTreeMap<String, tempfile::TempDir>>,
     /// 머신 목록을 읽지 못하는 노드.
     unreadable: Mutex<Vec<String>>,
+    /// 고친 프로필: `(프로필을 가진 노드, 프로필)` → 지금 가리키는 노드. 없으면 프로필 이름의 노드다.
+    points: Mutex<BTreeMap<(String, String), String>>,
     after_configure: Mutex<Option<AfterConfigure>>,
 }
 
@@ -97,7 +99,9 @@ impl Below for SimBelow {
     }
 
     fn open(&self, profile: &str) -> Result<Box<dyn Channel>, String> {
-        let peer = lock(&self.net.peers).get(profile).cloned();
+        let to = self.net.pointed(&self.me, profile);
+        let profile = profile.to_string();
+        let peer = lock(&self.net.peers).get(&to).cloned();
         match peer {
             None | Some(Peer::Down) => Err("the machine is down".to_string()),
             Some(Peer::SlowToFail(wait)) => {
@@ -109,16 +113,18 @@ impl Below for SimBelow {
                 Ok(Box::new(SimChannel {
                     net: Arc::clone(&self.net),
                     from: self.me.clone(),
-                    to: profile.to_string(),
-                    restarts: self.net.restarts(profile),
+                    restarts: self.net.restarts(&to),
+                    to,
+                    profile,
                     peer: Peer::Node(node),
                 }))
             }
             Some(peer) => Ok(Box::new(SimChannel {
                 net: Arc::clone(&self.net),
                 from: self.me.clone(),
-                to: profile.to_string(),
-                restarts: self.net.restarts(profile),
+                restarts: self.net.restarts(&to),
+                to,
+                profile,
                 peer,
             })),
         }
@@ -129,6 +135,8 @@ struct SimChannel {
     net: Arc<Net>,
     from: String,
     to: String,
+    /// 이 채널을 연 프로필.
+    profile: String,
     /// 채널을 열 때 상대가 다시 시작한 횟수.
     restarts: u32,
     peer: Peer,
@@ -184,6 +192,10 @@ impl Channel for SimChannel {
             Peer::Down | Peer::SlowToFail(_) => Err(RequestError::Protocol("down")),
         }
     }
+
+    fn stale(&self) -> bool {
+        self.net.pointed(&self.from, &self.profile) != self.to
+    }
 }
 
 impl Net {
@@ -229,6 +241,8 @@ impl Net {
             }),
         );
         node.wait_loaded();
+        // 전하지 못한 해제를 시험이 기다릴 수 있는 간격으로 다시 보낸다.
+        node.set_release_retry(Duration::from_millis(200));
         node.apply(settings);
         lock(&self.peers).insert(id.to_string(), Peer::Node(node.clone()));
         node
@@ -241,6 +255,19 @@ impl Net {
         let settings = old.settings();
         *lock(&self.restarts).entry(id.to_string()).or_default() += 1;
         self.start(id, &settings)
+    }
+
+    /// `from`의 프로필이 지금 가리키는 노드.
+    fn pointed(&self, from: &str, profile: &str) -> String {
+        lock(&self.points)
+            .get(&(from.to_string(), profile.to_string()))
+            .cloned()
+            .unwrap_or_else(|| profile.to_string())
+    }
+
+    /// `from`이 `was`를 가리키던 프로필을 `now`를 가리키게 고친다. 머신 목록의 이름은 그대로다.
+    fn repoint(&self, from: &str, was: &str, now: &str) {
+        lock(&self.points).insert((from.to_string(), was.to_string()), now.to_string());
     }
 
     fn restarts(&self, id: &str) -> u32 {
@@ -257,6 +284,12 @@ impl Net {
 
     fn relayed(&self, id: &str) -> u32 {
         lock(&self.relayed).get(id).copied().unwrap_or(0)
+    }
+
+    /// 프로필이 가리키는 상대를 바꾸고, 그 노드로 열려 있던 채널을 끊는다.
+    fn swap(&self, id: &str, peer: Peer) {
+        *lock(&self.restarts).entry(id.to_string()).or_default() += 1;
+        self.set(id, peer);
     }
 
     fn set(&self, id: &str, peer: Peer) {
@@ -805,6 +838,21 @@ mod carried;
 
 #[path = "sim_main_thread_tests.rs"]
 mod main_thread;
+
+#[path = "sim_leave_tests.rs"]
+mod leave;
+
+#[path = "sim_release_tests.rs"]
+mod release;
+
+#[path = "sim_device_tests.rs"]
+mod device;
+
+#[path = "sim_stored_tests.rs"]
+mod stored;
+
+#[path = "sim_profile_tests.rs"]
+mod profile;
 
 #[test]
 fn a_connection_that_opens_after_the_timeout_gets_no_configure_request() {

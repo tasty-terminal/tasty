@@ -981,7 +981,8 @@ fn network_command_to_method_params(
     command: &crate::commands::network::NetworkCommands,
 ) -> (&'static str, serde_json::Value) {
     use crate::commands::network::{
-        NetworkCommands, NetworkExcludeCommands, NetworkLabelsCommands,
+        NetworkCommands, NetworkExcludeCommands, NetworkLabelsCommands, NetworkMembershipCommands,
+        NetworkRejectCommands,
     };
     match command {
         NetworkCommands::Role { role: None } => ("network.role_get", serde_json::json!({})),
@@ -1005,7 +1006,27 @@ fn network_command_to_method_params(
                 None => serde_json::json!({}),
             },
         ),
-        NetworkCommands::Membership => ("network.membership", serde_json::json!({})),
+        NetworkCommands::Membership { command: None } => {
+            ("network.membership", serde_json::json!({}))
+        }
+        NetworkCommands::Membership {
+            command: Some(NetworkMembershipCommands::Leave),
+        } => ("network.membership_leave", serde_json::json!({})),
+        NetworkCommands::Reject {
+            command: None | Some(NetworkRejectCommands::List),
+        } => ("network.reject_list", serde_json::json!({})),
+        NetworkCommands::Reject {
+            command: Some(NetworkRejectCommands::Add { device_id }),
+        } => (
+            "network.reject_add",
+            serde_json::json!({ "device_id": device_id }),
+        ),
+        NetworkCommands::Reject {
+            command: Some(NetworkRejectCommands::Remove { device_id }),
+        } => (
+            "network.reject_remove",
+            serde_json::json!({ "device_id": device_id }),
+        ),
         NetworkCommands::Pending => ("network.pending", serde_json::json!({})),
         NetworkCommands::Configure {
             timeout,

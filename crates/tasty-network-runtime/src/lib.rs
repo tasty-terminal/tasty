@@ -35,10 +35,14 @@
 //! - `outbox`: 이 노드의 "위로 올릴 목록"과 `network.pull`에 답하기.
 //! - `inbox`: 마스터의 받은 항목 목록과 한 번만 처리하기.
 //! - `poll`: 흐름상 하위를 주기마다 당기는 스레드.
+//! - `leave`: 스스로 소속 벗기와 거부한 마스터의 소속 벗기, 이탈 통지 기간의 기억.
+//! - `release`: 전하지 못한 해제의 기록과 다시 알리기.
+//! - `changes`: 구성 명령 없이 알게 된 변화를 마스터의 그래프에 적기.
 //! - `view`: 주 스레드가 읽는 네트워크 상태의 사본과, 주 스레드가 파일과 느린 잠금에 닿지 않게 하는 표시.
 
 mod answer;
 mod below;
+mod changes;
 mod channels;
 mod down;
 mod establish;
@@ -47,6 +51,7 @@ mod host;
 mod hub;
 mod inbox;
 mod labels;
+mod leave;
 mod link;
 mod master;
 mod membership;
@@ -54,6 +59,9 @@ mod outbox;
 mod poll;
 mod refusal;
 mod relay;
+mod release;
+#[cfg(test)]
+mod seam;
 mod service;
 #[cfg(test)]
 mod sim_tests;

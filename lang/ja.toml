@@ -5215,7 +5215,28 @@ about = "マスター専用: ノードにラベルを問い合わせ直してグ
 help = "問い合わせるノードのデバイス ID。省略すると接続済みのすべてのノードに問い合わせる"
 
 [cli.help._root.tool.network.membership]
-about = "このマシンの所属情報を JSON で出力する: ネットワークのマスター、上位ノード、depth。どのネットワークにも属していなければ `null`"
+about = "このマシンの所属情報を JSON で出力する: ネットワークのマスター、上位ノード、depth。どのネットワークにも属していなければ `null`。`leave` で所属を外す"
+
+[cli.help._root.tool.network.membership.leave]
+about = "このマシンが属するネットワークから抜ける: 所属を消し、下位ノードに解除を送る。マスターは次に取得するときに知る。結果を JSON で出力する"
+
+[cli.help._root.tool.network.reject]
+about = "このマシンが編入を拒否するマスターのデバイス ID の一覧を表示する。`add` と `remove` で変更する"
+
+[cli.help._root.tool.network.reject.list]
+about = "拒否リストを表示する"
+
+[cli.help._root.tool.network.reject.add]
+about = "拒否リストにマスターのデバイス ID を追加する。このマシンはそのマスターの構成リクエストに拒否で答え、そのネットワークに属していれば抜ける"
+
+[cli.help._root.tool.network.reject.add.arg.device_id]
+help = "マスターのデバイス ID。`tool network membership` に表示される値"
+
+[cli.help._root.tool.network.reject.remove]
+about = "拒否リストからデバイス ID を削除する。そのマスターが次に構成するときに再び編入される"
+
+[cli.help._root.tool.network.reject.remove.arg.device_id]
+help = "削除するデバイス ID"
 
 [cli.help._root.tool.network.pending]
 about = "このノードが上位へ送る項目の一覧を JSON で出力する: 項目ごとの定期通信の応答に載せた回数と時刻、上位が最後に取りに来た時刻。マスターでは受け取った項目も出力する"

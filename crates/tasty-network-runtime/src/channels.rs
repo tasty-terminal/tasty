@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 use tasty_ipc::remote_link::RequestError;
+use tasty_settings::NetworkRole;
 
 use crate::NetworkNodes;
 use crate::below::Channel;
@@ -26,9 +27,39 @@ pub(crate) struct Channels {
     held: Mutex<BTreeMap<String, Arc<Line>>>,
 }
 
+/// 채널을 열지 못한 까닭.
+#[derive(Debug)]
+pub(crate) enum OpenError {
+    /// 그 기기로 가는 프로필이 기기 ID 기록에 없다. 다시 해도 같다.
+    NoProfile,
+    Other(String),
+}
+
+impl std::fmt::Display for OpenError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NoProfile => f.write_str(NO_PROFILE),
+            Self::Other(why) => f.write_str(why),
+        }
+    }
+}
+
+impl From<OpenError> for CallError {
+    fn from(error: OpenError) -> Self {
+        match error {
+            OpenError::NoProfile => Self::NoProfile,
+            OpenError::Other(why) => Self::NotSent(why),
+        }
+    }
+}
+
+pub(crate) const NO_PROFILE: &str = "no profile is recorded for that device";
+
 /// 하위에 보낸 요청이 답을 얻지 못한 까닭.
 #[derive(Debug)]
 pub(crate) enum CallError {
+    /// 그 기기로 가는 프로필이 이 노드의 기기 ID 기록에 없다. 아무것도 보내지 않았고 다시 해도 같다.
+    NoProfile,
     /// 하위에 닿지 못했고 아무것도 보내지 않았다.
     NotSent(String),
     /// 보냈지만 답을 받지 못했다. 처리됐는지 모른다.
@@ -124,10 +155,14 @@ impl NetworkNodes {
         };
         let line = self.line(device_id);
         let mut open = crate::view::lock_io(&line.open);
+        // 프로필이 바뀐 채널은 버리고 새 프로필로 다시 연다.
+        if open.as_ref().is_some_and(|channel| channel.stale()) {
+            *open = None;
+        }
         let was_held = open.is_some();
         let first = match open.take() {
             Some(channel) => channel,
-            None => self.open_line(device_id).map_err(CallError::NotSent)?,
+            None => self.open_line(device_id)?,
         };
         let timeout = match left() {
             Ok(left) => left,
@@ -154,8 +189,8 @@ impl NetworkNodes {
         // 쥐고 있던 채널이 그사이에 끊겼다. 다시 열어 한 번 더 보낸다.
         let again = match self.open_line(device_id) {
             Ok(channel) => channel,
-            Err(error) if not_written => return Err(CallError::NotSent(error)),
-            Err(error) => return Err(CallError::NoAnswer(error)),
+            Err(error) if not_written => return Err(error.into()),
+            Err(error) => return Err(CallError::NoAnswer(error.to_string())),
         };
         let timeout = match left() {
             Ok(left) => left,
@@ -174,22 +209,91 @@ impl NetworkNodes {
         settled(answer)
     }
 
+    /// 노드 하나에 요청을 보내고 `timeout`까지 답을 기다린다. 그 노드로 열어 둔 하위 채널이 있으면 그
+    /// 채널로 보내고, 없으면 이번 요청에만 쓰는 채널을 연다. 흐름상 하위가 아닌 노드에 해제를 다시 보낼 때
+    /// 쓴다.
+    pub(crate) fn call_node(
+        &self,
+        device_id: &str,
+        method: &str,
+        params: Value,
+        timeout: Duration,
+    ) -> Result<Value, CallError> {
+        if lock(&self.inner.channels.held).contains_key(device_id) {
+            return self.call_below(device_id, method, &|_| params.clone(), timeout);
+        }
+        let channel = self.open_line(device_id)?;
+        settled(channel.call(method, params, timeout))
+    }
+
+    /// 하위의 프로필이 바뀌었다. 그 하위로 열어 둔 채널을 버려 다음 요청이 새 프로필로 열게 한다.
+    pub(crate) fn drop_line(&self, device_id: &str) {
+        let line = lock(&self.inner.channels.held).get(device_id).cloned();
+        if let Some(line) = line {
+            *crate::view::lock_io(&line.open) = None;
+        }
+    }
+
+    /// 접속 프로필 `changed`의 설정이 바뀌었다. 이 노드가 마스터이거나 소속이 있는 허브면, 그 프로필로 가는
+    /// 머신 목록의 연결을 한 번 열어 기기 ID를 확인한다. 흐름에 쓰이지 않아 열어 둔 채널이 없는 연결도
+    /// 다음 접속을 기다리지 않고 다른 기기가 나타난 것을 안다(`saw_device`). 사본만 보고 스레드를
+    /// 띄우므로 부른 쪽은 기다리지 않는다.
+    pub fn profile_changed(&self, changed: &str) {
+        let uses_profiles = match self.settings().role {
+            NetworkRole::Master => true,
+            NetworkRole::Hub => {
+                matches!(self.seen(|view| view.membership.clone()), Ok(Some(_)))
+            }
+            NetworkRole::Leaf => false,
+        };
+        if !uses_profiles {
+            return;
+        }
+        let (service, changed) = (self.clone(), changed.to_string());
+        let spawned = std::thread::Builder::new()
+            .name("network-profile".into())
+            .spawn(move || service.check_profile(&changed));
+        if let Err(error) = spawned {
+            tracing::warn!(%error, "the thread that checks a changed profile did not start");
+        }
+    }
+
+    fn check_profile(&self, changed: &str) {
+        let (Ok(dir), Ok(targets)) = (self.dir(), self.targets()) else {
+            return;
+        };
+        for profile in self.inner.below.profiles_using(changed) {
+            if !targets.iter().any(|target| target.profile == profile) {
+                continue;
+            }
+            match self.inner.below.open(&profile) {
+                Ok(channel) => self.saw_device(&dir, &profile, &channel.device_id()),
+                Err(error) => {
+                    tracing::debug!(%profile, %error, "the changed profile did not open; the next connection checks its device");
+                }
+            }
+        }
+    }
+
     /// 하위의 기기 ID를 기기 ID 기록에서 프로필로 찾아 채널을 연다. 그 프로필에서 다른 기기가 답하면 열지
-    /// 않는다. 확인한 기기 ID는 기록에 적는다.
-    pub(crate) fn open_line(&self, device_id: &str) -> Result<Box<dyn Channel>, String> {
-        let dir = self.dir().map_err(|refusal| refusal.message)?;
-        let peers = self.read_peers(&dir);
+    /// 않고, 하위 연결에 다른 기기가 나타난 것으로 다룬다(`saw_device`).
+    pub(crate) fn open_line(&self, device_id: &str) -> Result<Box<dyn Channel>, OpenError> {
+        let dir = self
+            .dir()
+            .map_err(|refusal| OpenError::Other(refusal.message))?;
+        // 기록을 읽지 못한 것은 프로필 기록이 없는 것과 다르다.
+        let peers = self.load_peers(&dir).map_err(OpenError::Other)?;
         let profile = peers
             .profile_of(device_id)
-            .ok_or("no profile is recorded for that device")?
+            .ok_or(OpenError::NoProfile)?
             .to_string();
-        let channel = self.inner.below.open(&profile)?;
+        let channel = self.inner.below.open(&profile).map_err(OpenError::Other)?;
         let seen = channel.device_id();
-        self.record_peers(&dir, &[(profile.clone(), seen.clone())]);
+        self.saw_device(&dir, &profile, &seen);
         if seen != device_id {
-            return Err(format!(
+            return Err(OpenError::Other(format!(
                 "the profile {profile} now reaches another device ({seen})"
-            ));
+            )));
         }
         Ok(channel)
     }

@@ -1,7 +1,9 @@
-//! `network.*`: 이 머신의 네트워크 역할과 라벨과 소속, 마스터의 제외 목록과 구성과 그래프, 라벨 재조회.
+//! `network.*`: 이 머신의 네트워크 역할과 라벨과 소속, 마스터의 제외 목록과 구성과 그래프, 라벨 재조회,
+//! 거부 목록과 소속 벗기.
 //!
-//! 역할과 라벨, 제외 목록은 설정(`[network]`)이라 설정 변경 경계를 지난다. 구성은 다른 머신에 접속해 기다리므로
-//! 여기서는 시작만 하고 진행은 `network.configure_status`로 읽는다. 라벨 재조회도 같다.
+//! 역할과 라벨, 제외 목록, 거부 목록은 설정(`[network]`)이라 설정 변경 경계를 지난다. 구성은 다른 머신에
+//! 접속해 기다리므로 여기서는 시작만 하고 진행은 `network.configure_status`로 읽는다. 라벨 재조회도 같다.
+//! 소속 벗기는 소속 파일을 고치고 하위에 해제를 보내므로 따로 띄운 스레드에서 하고, 끝나면 답한다.
 
 use serde_json::{Value, json};
 use tasty_settings::{NetworkRole, Settings};
@@ -100,6 +102,30 @@ pub(crate) fn handle(
                 |id, _changed, settings| JsonRpcResponse::success(id, exclude_view(settings)),
             )
         }
+        "network.reject_list" => JsonRpcResponse::success(id, reject_view(settings)),
+        "network.reject_add" | "network.reject_remove" => {
+            let Some(device_id) = params
+                .get("device_id")
+                .and_then(Value::as_str)
+                .filter(|device_id| device_id_ok(device_id))
+            else {
+                return JsonRpcResponse::invalid_params(
+                    id,
+                    "'device_id' must be a device ID (64 lowercase hex characters)",
+                );
+            };
+            // 거부한 마스터가 지금의 마스터면 설정이 서비스로 옮겨질 때 소속을 벗는다.
+            core.request_settings_change(
+                id,
+                SettingsChange::NetworkReject {
+                    device_id: device_id.to_string(),
+                    add: method == "network.reject_add",
+                },
+                |intent| out.push(intent),
+                |id, _changed, settings| JsonRpcResponse::success(id, reject_view(settings)),
+            )
+        }
+        "network.membership_leave" => leave_later(core, id),
         "network.configure_status" => {
             let config_id = match params.get("config_id") {
                 None | Some(Value::Null) => None,
@@ -129,6 +155,48 @@ fn labels_view(settings: &Settings) -> Value {
 
 fn exclude_view(settings: &Settings) -> Value {
     json!({ "exclude": settings.network.exclude })
+}
+
+fn reject_view(settings: &Settings) -> Value {
+    json!({ "reject_masters": settings.network.reject_masters })
+}
+
+/// 소속을 벗는다. 소속 파일을 지우고 하위에 해제를 보내는 일은 주 스레드가 기다리지 않게 따로 띄운
+/// 스레드에서 하고, 끝나면 그 결과로 답한다.
+fn leave_later(core: &AppServices, id: Value) -> JsonRpcResponse {
+    let (tx, rx) = std::sync::mpsc::channel::<JsonRpcResponse>();
+    let wake = core.reply_wake();
+    let network = core.network.clone();
+    let reply_id = id.clone();
+    let spawned = std::thread::Builder::new()
+        .name("network-leave".to_string())
+        .spawn(move || {
+            if tx.send(answer(reply_id, network.leave())).is_err() {
+                tracing::debug!("the caller of network.membership_leave left before the reply");
+            }
+            wake();
+        });
+    if let Err(error) = spawned {
+        return JsonRpcResponse::internal_error(
+            id,
+            format!("could not start the thread that leaves the network: {error}"),
+        );
+    }
+    let lost_id = id.clone();
+    core.reply_with_file(
+        id,
+        move || match rx.try_recv() {
+            Ok(response) => Some(response),
+            Err(std::sync::mpsc::TryRecvError::Empty) => None,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                Some(JsonRpcResponse::internal_error(
+                    lost_id.clone(),
+                    "leaving the network ended without a result",
+                ))
+            }
+        },
+        |_, response| response,
+    )
 }
 
 /// 기기 ID의 모양인가. 공개키 32바이트를 소문자 16진수로 적은 64자다.

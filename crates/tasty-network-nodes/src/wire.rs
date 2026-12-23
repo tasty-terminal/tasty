@@ -41,6 +41,10 @@ pub struct ConfigureRequest {
     pub remaining_ms: u64,
     /// 응답 하나의 크기 제한.
     pub max_response_bytes: u64,
+    /// 받은 허브가 자기 머신 목록에서 이 이름의 머신에만 다시 보낸다. 그 머신의 연결에 다른 기기가
+    /// 나타났을 때 마스터가 그 연결 하나만 다시 구성하는 데 쓴다. 아래로는 넘기지 않는다.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub only: Option<String>,
 }
 
 /// 다시 보내지 않고 멈춘 까닭.
@@ -53,6 +57,8 @@ pub enum Stop {
     AlreadyVisited,
     /// 받은 머신이 이미 다른 마스터의 네트워크에 속해 있다.
     OtherNetwork,
+    /// 받은 머신이 이 마스터를 거부한다.
+    Rejected,
 }
 
 /// 응답을 낸 노드 자신의 정보.
@@ -115,6 +121,8 @@ pub enum LinkResult {
     TooLarge,
     /// 상대가 이미 다른 마스터의 네트워크에 속해 있다.
     OtherNetwork,
+    /// 상대가 이 마스터를 거부한다.
+    Rejected,
 }
 
 impl LinkResult {
@@ -128,6 +136,7 @@ impl LinkResult {
             Some(Stop::OtherMaster) => Self::OtherMaster,
             Some(Stop::AlreadyVisited) => Self::AlreadyVisited,
             Some(Stop::OtherNetwork) => Self::OtherNetwork,
+            Some(Stop::Rejected) => Self::Rejected,
         }
     }
 }
@@ -211,8 +220,10 @@ mod tests {
             exclude: vec!["x".into()],
             remaining_ms: 9_000,
             max_response_bytes: DEFAULT_MAX_RESPONSE_BYTES,
+            only: None,
         };
         let json = serde_json::to_value(&request).unwrap();
+        assert_eq!(json.get("only"), None);
         assert_eq!(
             serde_json::from_value::<ConfigureRequest>(json).unwrap(),
             request

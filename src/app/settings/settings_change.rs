@@ -52,6 +52,11 @@ pub(crate) enum SettingsChange {
         device_id: String,
         add: bool,
     },
+    /// 거부 목록(`network.reject_masters`)에 마스터의 기기 ID 하나를 넣거나(`add`) 뺀다.
+    NetworkReject {
+        device_id: String,
+        add: bool,
+    },
     /// debug 전용 전체 교체. 호출자가 이미 합친 설정이다.
     #[cfg(debug_assertions)]
     Replace(Box<Settings>),
@@ -181,6 +186,18 @@ impl SettingsChange {
                 if *add {
                     network.exclude.push(device_id.clone());
                     network.exclude.sort();
+                }
+                network.validate()?;
+                let changed = settings.network != network;
+                settings.network = network;
+                Ok(changed)
+            }
+            Self::NetworkReject { device_id, add } => {
+                let mut network = settings.network.clone();
+                network.reject_masters.retain(|id| id != device_id);
+                if *add {
+                    network.reject_masters.push(device_id.clone());
+                    network.reject_masters.sort();
                 }
                 network.validate()?;
                 let changed = settings.network != network;

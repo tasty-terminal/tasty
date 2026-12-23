@@ -203,6 +203,10 @@ fn execute(root: PathBuf, request: Request) -> Result<Output, Failure> {
                 });
             }
             super::status::clear_explicit(&store, &mut value)?;
+            // 네트워크 노드가 바뀐 프로필의 연결에 다른 기기가 나타났는지 확인하게 한다.
+            if let (Some(saved), Some(nodes)) = (&value.profile, crate::network_nodes::serving()) {
+                nodes.profile_changed(&saved.name);
+            }
             (Value::Profile(value), detect)
         }
         Request::Passkey(command) => {

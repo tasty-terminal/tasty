@@ -5366,7 +5366,28 @@ about = "仅主节点:重新向节点询问标签并写入图。以 JSON 输出�
 help = "要询问的节点的设备 ID。省略时询问所有已连接的节点"
 
 [cli.help._root.tool.network.membership]
-about = "以 JSON 输出此机器的归属信息:所属网络的主节点、上级节点和 depth。不属于任何网络时为 `null`"
+about = "以 JSON 输出此机器的归属信息:所属网络的主节点、上级节点和 depth。不属于任何网络时为 `null`。用 `leave` 退出"
+
+[cli.help._root.tool.network.membership.leave]
+about = "退出此机器所属的网络: 删除归属并向下级节点发送解除。主节点在下次拉取时得知。以 JSON 输出结果"
+
+[cli.help._root.tool.network.reject]
+about = "打印此机器拒绝加入的主节点的设备 ID 列表,用 `add` 和 `remove` 修改"
+
+[cli.help._root.tool.network.reject.list]
+about = "打印拒绝列表"
+
+[cli.help._root.tool.network.reject.add]
+about = "把主节点的设备 ID 加入拒绝列表。此机器对该主节点的配置请求回答拒绝,若属于其网络则退出"
+
+[cli.help._root.tool.network.reject.add.arg.device_id]
+help = "主节点的设备 ID,即 `tool network membership` 显示的值"
+
+[cli.help._root.tool.network.reject.remove]
+about = "从拒绝列表中移除设备 ID。该主节点下次配置时会重新加入"
+
+[cli.help._root.tool.network.reject.remove.arg.device_id]
+help = "要移除的设备 ID"
 
 [cli.help._root.tool.network.pending]
 about = "以 JSON 输出此节点待上送的项目:每个项目随周期通信应答发出的次数和时间,以及上级最近一次拉取的时间。在主节点上还输出已收到的项目"

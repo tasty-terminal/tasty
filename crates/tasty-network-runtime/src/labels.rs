@@ -94,6 +94,8 @@ impl NetworkNodes {
     fn write_labels(&self, dir: &Path, read: Vec<(String, Vec<String>)>) -> Result<(), String> {
         let path = dir.join_local(GRAPH_FILE);
         let describe = |error: std::io::Error| format!("{}: {error}", path.display());
+        // 그래프를 읽어 고쳐 쓰는 다른 일과 겹치지 않게 한다.
+        let _work = crate::view::lock_io(&self.inner.graph_work);
         let Some(mut graph) = load_graph(&path).map_err(describe)? else {
             return Ok(());
         };

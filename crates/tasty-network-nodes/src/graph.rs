@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use serde::{Deserialize, Serialize};
 
+use crate::release::Undelivered;
 use crate::wire::{LinkReport, LinkResult, NodeInfo, ROLE_HUB, ROLE_MASTER, Stop};
 
 /// 구성 한 번의 결과.
@@ -40,6 +41,12 @@ pub enum NodeState {
     NoFlow,
     /// 이미 다른 마스터의 네트워크에 속해 있다.
     OtherNetwork,
+    /// 이 마스터를 거부한다.
+    Rejected,
+    /// 구성 뒤에 그 머신에서 명령으로 소속을 벗었다.
+    Left,
+    /// 구성 뒤에 이 네트워크의 소속을 갖고 있지 않은 것이 드러났다.
+    NoMembership,
     Excluded,
     OldVersion,
     OtherMaster,
@@ -51,6 +58,28 @@ pub enum NodeState {
     Unreachable,
     /// 접속하지 못했고 그 프로필의 기기 ID 기록도 없다.
     UnreachableUnidentified,
+}
+
+/// 구성 뒤에 노드가 소속을 벗은 까닭. 주기 통신으로 알게 된다.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Gone {
+    /// 자기 마스터를 거부 목록에 넣었다.
+    Rejected,
+    /// 그 머신에서 명령으로 벗었다.
+    Left,
+    /// 이 네트워크의 소속을 갖고 있지 않다.
+    NoMembership,
+}
+
+impl Gone {
+    fn state(self) -> NodeState {
+        match self {
+            Self::Rejected => NodeState::Rejected,
+            Self::Left => NodeState::Left,
+            Self::NoMembership => NodeState::NoMembership,
+        }
+    }
 }
 
 /// 이 노드를 지정한 쪽과 그 목록에서의 머신 이름.
@@ -81,6 +110,12 @@ pub struct Node {
     /// 싣는다.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub applied_config_id: Option<String>,
+    /// 구성 뒤에 소속을 벗은 까닭. 그 노드가 구성 요청에 다시 답하면 지워진다.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gone: Option<Gone>,
+    /// 이 노드가 소속을 벗으면서 해제를 전하지 못했다고 알린 노드의 기기 ID.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub undelivered: Vec<String>,
 }
 
 /// 방향이 있는 연결선(지정한 쪽 → 지정된 쪽).
@@ -101,6 +136,21 @@ pub struct Graph {
     pub config: ConfigRecord,
     pub nodes: Vec<Node>,
     pub links: Vec<Edge>,
+    /// 이 그래프로 바뀌면서 내려보내는 중인 해제. 그래프와 한 파일에 저장해, 내려보내기 전에 꺼진
+    /// 마스터가 다시 켜져 마저 전하게 한다. 다 내려보냈으면 비어 있다.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub releasing: Vec<Undelivered>,
+    /// 이 그래프로 바뀌면서 내려보내는 중인 구성 적용. 그래프와 한 파일에 저장해, 내려보내는 도중에 꺼진
+    /// 마스터가 다시 켜져 같은 `config_id`로 마저 내려보내게 한다. 다 내려보냈으면 비어 있다.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub applying: Vec<Applying>,
+}
+
+/// 내려보내는 중인 구성 적용 하나.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Applying {
+    pub device_id: String,
+    pub config_id: String,
 }
 
 /// 노드를 가리는 열쇠. 기기 ID를 모르는 노드는 보고한 쪽과 머신 이름으로 구분하고 서로 합치지 않는다.
@@ -131,6 +181,8 @@ pub(crate) struct Known {
     pub(crate) labels: Option<Vec<String>>,
     pub(crate) labels_read_at_ms: Option<u64>,
     pub(crate) applied_config_id: Option<String>,
+    pub(crate) gone: Option<Gone>,
+    pub(crate) undelivered: Vec<String>,
 }
 
 /// 그래프를 만드는 사실: 발견한 연결선 전부와 노드마다 아는 것. 흐름과 상태는 여기서 계산한다.
@@ -164,6 +216,8 @@ impl Facts {
                         .then(|| node.labels.clone()),
                     labels_read_at_ms: node.labels_read_at_ms,
                     applied_config_id: node.applied_config_id.clone(),
+                    gone: node.gone,
+                    undelivered: node.undelivered.clone(),
                 };
                 Some((key, known))
             })
@@ -199,6 +253,9 @@ impl Facts {
             };
             // 평소의 답이 멈춘 답보다 많이 알려 준다(버전, 라벨). 먼저 본 평소의 답을 남긴다.
             let known = self.known.entry(key).or_default();
+            // 구성 요청에 답한 노드는 소속을 벗었다는 앞 표시를 벗는다. 그 답이 지금의 사실이다.
+            known.gone = None;
+            known.undelivered.clear();
             if known.labels.is_none() {
                 known.role = Some(response.node.role.clone());
                 if response.node.stop.is_none() {
@@ -238,7 +295,7 @@ pub(crate) fn known_of_master(master: &NodeInfo, now_ms: u64) -> Known {
         version: master.version.clone(),
         labels: master.labels.clone(),
         labels_read_at_ms: master.labels.is_some().then_some(now_ms),
-        applied_config_id: None,
+        ..Known::default()
     }
 }
 
@@ -264,6 +321,7 @@ pub(crate) fn rebuild(mut config: ConfigRecord, master: &str, facts: Facts) -> G
         draft.incoming.push(edge.result);
     }
     let role_of = |key: &Key| known.get(key).and_then(|known| known.role.as_deref());
+    let gone_of = |key: &Key| known.get(key).and_then(|known| known.gone);
 
     // 마스터에서 "닿음"인 연결선만 따라 너비 우선으로 간다. 허브(와 마스터)에서 나가는 연결선만 더 따라간다.
     // 한 층을 다 본 뒤에 다음 층의 부모를 정해, 길이가 같은 길에서는 부모의 기기 ID가 작은 쪽이 남는다.
@@ -282,7 +340,8 @@ pub(crate) fn rebuild(mut config: ConfigRecord, master: &str, facts: Facts) -> G
                 let (LinkResult::Reached, Some(to)) = (edge.result, edge.to.as_ref()) else {
                     continue;
                 };
-                if flow.contains_key(to) {
+                // 소속을 벗은 노드로는 흐름이 가지 않는다.
+                if flow.contains_key(to) || gone_of(&Key::Id(to.clone())).is_some() {
                     continue;
                 }
                 let parent = next.entry(to.clone()).or_insert_with(|| from.clone());
@@ -327,6 +386,8 @@ pub(crate) fn rebuild(mut config: ConfigRecord, master: &str, facts: Facts) -> G
             let known = known.get(key).cloned().unwrap_or_default();
             let state = if is_other_master(key, draft) {
                 NodeState::OtherMaster
+            } else if let Some(gone) = known.gone.filter(|_| flow.is_none()) {
+                gone.state()
             } else {
                 state_of(key, draft, flow.is_some())
             };
@@ -350,6 +411,8 @@ pub(crate) fn rebuild(mut config: ConfigRecord, master: &str, facts: Facts) -> G
                             | NodeState::Unreachable
                     )
                 }),
+                gone: known.gone,
+                undelivered: known.undelivered,
                 device_id,
             }
         })
@@ -367,6 +430,8 @@ pub(crate) fn rebuild(mut config: ConfigRecord, master: &str, facts: Facts) -> G
         config,
         nodes,
         links: edges,
+        releasing: Vec::new(),
+        applying: Vec::new(),
     }
 }
 
@@ -376,6 +441,8 @@ fn state_of(key: &Key, draft: &Draft, in_flow: bool) -> NodeState {
         NodeState::Connected
     } else if has(LinkResult::TooLarge) {
         NodeState::TooLarge
+    } else if has(LinkResult::Rejected) {
+        NodeState::Rejected
     } else if has(LinkResult::OtherNetwork) {
         NodeState::OtherNetwork
     } else if has(LinkResult::Excluded) {
@@ -455,6 +522,20 @@ impl Graph {
         };
         route.push(device_id.to_string());
         Some(route)
+    }
+
+    /// 흐름에서 그 노드 아래에 있는 노드 전부의 기기 ID. 그 노드 자신은 없다.
+    pub fn flow_below(&self, device_id: &str) -> BTreeSet<String> {
+        let mut below = BTreeSet::new();
+        let mut frontier = vec![device_id.to_string()];
+        while let Some(at) = frontier.pop() {
+            for child in self.flow_children(&at) {
+                if below.insert(child.clone()) {
+                    frontier.push(child);
+                }
+            }
+        }
+        below
     }
 
     /// 그 노드의 흐름상 하위(그 노드가 `parent`인 노드)의 기기 ID.

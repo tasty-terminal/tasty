@@ -28,6 +28,9 @@ pub struct ReleaseRequest {
     pub master: String,
     /// 끝내려는 소속의 `config_id`.
     pub config_id: String,
+    /// 받은 노드 다음에 거쳐 갈 기기 ID. 마지막이 해제 대상이다. 비었으면 받은 노드가 대상이다.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub route: Vec<String>,
 }
 
 /// 한 칸 넘기기(`network.relay`)가 싣는 값.
@@ -246,6 +249,7 @@ mod tests {
         let ask = |master: &str, config_id: &str| ReleaseRequest {
             master: master.into(),
             config_id: config_id.into(),
+            route: Vec::new(),
         };
         assert_eq!(release(None, &ask("m", "c2"), "h"), Released::NoMembership);
         assert_eq!(

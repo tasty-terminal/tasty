@@ -22,6 +22,11 @@ pub trait Channel: Send {
 
     /// 요청 하나를 보내고 `timeout`까지 답을 기다린다.
     fn call(&self, method: &str, params: Value, timeout: Duration) -> Result<Value, RequestError>;
+
+    /// 이 채널을 연 프로필이 그 뒤에 바뀌었는가. 바뀐 프로필의 채널은 버리고 다시 연다.
+    fn stale(&self) -> bool {
+        false
+    }
 }
 
 /// 이 머신 아래의 머신들.
@@ -31,4 +36,10 @@ pub trait Below: Send + Sync + 'static {
 
     /// 프로필로 요청 채널을 연다. 실패하면 그 까닭이다.
     fn open(&self, profile: &str) -> Result<Box<dyn Channel>, String>;
+
+    /// 접속 프로필 `changed`의 설정이 바뀌었을 때 가는 곳이 달라질 수 있는, 요청 채널을 여는 프로필.
+    /// 그 프로필 자신과, 그것을 거쳐 접속하는 프로필이다.
+    fn profiles_using(&self, changed: &str) -> Vec<String> {
+        vec![changed.to_string()]
+    }
 }

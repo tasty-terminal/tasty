@@ -1105,7 +1105,11 @@ fn route_engine_handler(
         | "network.exclude_remove"
         | "network.membership"
         | "network.pending"
-        | "network.labels_refresh" => network::handle(
+        | "network.labels_refresh"
+        | "network.reject_list"
+        | "network.reject_add"
+        | "network.reject_remove"
+        | "network.membership_leave" => network::handle(
             core,
             engine.read().settings,
             out,

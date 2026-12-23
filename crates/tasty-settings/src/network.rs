@@ -11,10 +11,14 @@ pub const NETWORK_MAX_DEPTH_RANGE: (u32, u32) = (1, 64);
 pub const DEFAULT_NETWORK_POLL_INTERVAL_MS: u64 = 1000;
 /// `poll_interval_ms`로 받는 범위.
 pub const NETWORK_POLL_INTERVAL_MS_RANGE: (u64, u64) = (100, 600_000);
+/// `leave_notice_secs`의 기본값. 소속을 벗은 노드가 주기 통신에 그 까닭을 답하는 기간(초)이다.
+pub const DEFAULT_NETWORK_LEAVE_NOTICE_SECS: u64 = 60;
+/// `leave_notice_secs`로 받는 범위.
+pub const NETWORK_LEAVE_NOTICE_SECS_RANGE: (u64, u64) = (1, 86_400);
 /// 라벨 전체를 JSON 배열로 직렬화한 크기의 상한(바이트). 구성 응답에서 빠질 수 없는 부분이
 /// 응답 크기 제한의 최솟값 안에 들게 한다.
 pub const NETWORK_LABELS_MAX_BYTES: usize = 32 * 1024;
-/// 기기 ID 한 개의 길이 상한(바이트). 제외 목록의 항목을 거르는 데 쓴다.
+/// 기기 ID 한 개의 길이 상한(바이트). 제외 목록과 거부 목록의 항목을 거르는 데 쓴다.
 pub const NETWORK_DEVICE_ID_MAX_LEN: usize = 128;
 
 /// 이 머신이 네트워크에서 맡는 역할.
@@ -63,6 +67,10 @@ pub struct NetworkSettings {
     pub labels: Vec<String>,
     /// 마스터와 허브가 읽는다. 흐름상 하위를 당기는 간격(밀리초)이다.
     pub poll_interval_ms: u64,
+    /// 이 머신이 거부하는 마스터의 기기 ID 목록이다.
+    pub reject_masters: Vec<String>,
+    /// 소속을 벗은 뒤 주기 통신에 그 까닭을 답하는 기간(초)이다.
+    pub leave_notice_secs: u64,
 }
 
 impl Default for NetworkSettings {
@@ -73,6 +81,8 @@ impl Default for NetworkSettings {
             exclude: Vec::new(),
             labels: Vec::new(),
             poll_interval_ms: DEFAULT_NETWORK_POLL_INTERVAL_MS,
+            reject_masters: Vec::new(),
+            leave_notice_secs: DEFAULT_NETWORK_LEAVE_NOTICE_SECS,
         }
     }
 }
@@ -118,12 +128,25 @@ impl NetworkSettings {
                 "network.labels take {bytes} bytes, above the limit of {NETWORK_LABELS_MAX_BYTES}"
             ));
         }
-        if let Some(bad) = self.exclude.iter().find(|id| {
+        let (lo, hi) = NETWORK_LEAVE_NOTICE_SECS_RANGE;
+        if !(lo..=hi).contains(&self.leave_notice_secs) {
+            return Err(format!(
+                "network.leave_notice_secs {} is outside {lo}..={hi}",
+                self.leave_notice_secs
+            ));
+        }
+        let not_an_id = |id: &&String| {
             id.is_empty()
                 || id.len() > NETWORK_DEVICE_ID_MAX_LEN
                 || !id.bytes().all(|b| b.is_ascii_graphic())
-        }) {
+        };
+        if let Some(bad) = self.exclude.iter().find(not_an_id) {
             return Err(format!("network.exclude: {bad:?} is not a device ID"));
+        }
+        if let Some(bad) = self.reject_masters.iter().find(not_an_id) {
+            return Err(format!(
+                "network.reject_masters: {bad:?} is not a device ID"
+            ));
         }
         Ok(())
     }
@@ -178,6 +201,32 @@ mod tests {
         assert!(with(lo - 1).validate().is_err() && with(hi + 1).validate().is_err());
         let parsed: Settings = toml::from_str("[network]\npoll_interval_ms = 250\n").unwrap();
         assert_eq!(parsed.network.poll_interval_ms, 250);
+    }
+
+    #[test]
+    fn the_reject_list_and_the_leave_notice_are_read_and_checked() {
+        let defaults = NetworkSettings::default();
+        assert!(defaults.reject_masters.is_empty());
+        assert_eq!(defaults.leave_notice_secs, 60);
+        let parsed: Settings =
+            toml::from_str("[network]\nreject_masters = [\"abc\"]\nleave_notice_secs = 5\n")
+                .unwrap();
+        assert_eq!(parsed.network.reject_masters, ["abc"]);
+        assert_eq!(parsed.network.leave_notice_secs, 5);
+        assert!(parsed.network.validate().is_ok());
+        let (lo, hi) = NETWORK_LEAVE_NOTICE_SECS_RANGE;
+        for (leave_notice_secs, ok) in [(lo, true), (hi, true), (lo - 1, false), (hi + 1, false)] {
+            let settings = NetworkSettings {
+                leave_notice_secs,
+                ..Default::default()
+            };
+            assert_eq!(settings.validate().is_ok(), ok, "{leave_notice_secs}");
+        }
+        let bad = NetworkSettings {
+            reject_masters: vec![String::new()],
+            ..Default::default()
+        };
+        assert!(bad.validate().is_err());
     }
 
     #[test]

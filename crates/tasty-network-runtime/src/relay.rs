@@ -101,15 +101,30 @@ impl NetworkNodes {
             Ok(answer) => {
                 if passed.route.is_empty()
                     && passed.method == APPLY_METHOD
-                    && let Ok(applied) = serde_json::from_value::<ApplyRequest>(passed.params)
+                    && let Ok(applied) =
+                        serde_json::from_value::<ApplyRequest>(passed.params.clone())
                 {
                     self.note_applied_below(&next, &applied.config_id);
+                }
+                // 같은 마스터가 다시 편입한 노드에 보내려던 옛 해제는 더 보내지 않는다.
+                if passed.method == APPLY_METHOD {
+                    let target = passed.route.last().unwrap_or(&next);
+                    if let Ok(applied) =
+                        serde_json::from_value::<ApplyRequest>(passed.params.clone())
+                    {
+                        self.applied_again(&passed.master, target, &applied.config_id);
+                    }
                 }
                 Ok(answer)
             }
             // 아래에서 난 오류는 고치지 않고 올린다.
             Err(CallError::Remote(error)) => Err(error),
             Err(CallError::TooLarge) => Err(json!({ "code": RESPONSE_TOO_LARGE })),
+            Err(error @ CallError::NoProfile) => Err(stopped(
+                "relay_not_sent",
+                false,
+                crate::membership::describe(&error),
+            )),
             Err(CallError::NotSent(why)) => Err(stopped("relay_not_sent", false, why)),
             Err(CallError::NoAnswer(why)) => Err(stopped("relay_no_answer", true, why)),
         }

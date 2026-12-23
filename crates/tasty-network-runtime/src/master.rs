@@ -8,7 +8,8 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use tasty_network_nodes::{
     CONFIGURE_METHOD, ConfigRecord, ConfigureRequest, ConfigureResponse, Graph, LinkReport,
-    LinkResult, MAX_MAX_RESPONSE_BYTES, MIN_MAX_RESPONSE_BYTES, NodeInfo, Outcome, forward, update,
+    LinkResult, MAX_MAX_RESPONSE_BYTES, MIN_MAX_RESPONSE_BYTES, NodeInfo, Outcome, Undelivered,
+    forward, plan, update,
 };
 use tasty_settings::{NetworkRole, NetworkSettings};
 use tasty_utils::local_path::LocalPathExt as _;
@@ -51,9 +52,10 @@ struct Plan {
     dir: std::path::PathBuf,
     timeout_ms: u64,
     max_response_bytes: u64,
-    /// 시작할 때 저장돼 있던 그래프.
+    /// 구성 스레드가 일을 시작할 때 저장돼 있던 그래프.
     prev: Option<Graph>,
-    under: Option<Under>,
+    /// 아래만 다시 구성할 노드의 기기 ID.
+    under: Option<String>,
 }
 
 impl NetworkNodes {
@@ -107,21 +109,39 @@ impl NetworkNodes {
                     })
             })
             .transpose()?;
-        let plan = Plan {
+        let mut plan = Plan {
             master,
             dir,
             config_id: new_config_id(),
             settings,
             timeout_ms,
             max_response_bytes,
-            prev,
-            under,
+            prev: None,
+            under: under.map(|under| under.device_id),
         };
         // 머신 목록은 구성 스레드가 읽는다. 읽지 못하면 그 구성이 실패로 끝난다.
         self.start_job(plan.config_id.clone(), move |service, _| {
-            match &plan.under {
-                None => service.run_configure(&plan),
-                Some(under) => service.run_under(&plan, under),
+            // 그래프를 읽어 고쳐 쓰는 일은 하나씩 한다. 구성 명령 없이 알게 된 변화를 적는 일이 끝난 뒤의
+            // 그래프에서 시작한다.
+            let _work = crate::view::lock_io(&service.inner.graph_work);
+            plan.prev = match service.shown_graph() {
+                Ok(graph) => graph.map(|graph| Graph::clone(&graph)),
+                Err(refusal) => return not_run(&plan, &refusal.message, Instant::now()),
+            };
+            let Some(device_id) = &plan.under else {
+                return service.run_configure(&plan);
+            };
+            let under = plan
+                .prev
+                .as_ref()
+                .and_then(|graph| under_of(graph, device_id));
+            match under {
+                Some(under) => service.run_under(&plan, &under),
+                None => not_run(
+                    &plan,
+                    "the node is no longer a connected node of the stored graph",
+                    Instant::now(),
+                ),
             }
         })
     }
@@ -200,6 +220,7 @@ impl NetworkNodes {
             exclude: plan.settings.exclude.clone(),
             remaining_ms: plan.timeout_ms,
             max_response_bytes: plan.max_response_bytes,
+            only: None,
         };
         let deadlines = Deadlines {
             answer: deadline,
@@ -207,7 +228,7 @@ impl NetworkNodes {
         };
         let config = Self::config_of(plan);
         let now = config.configured_at_ms;
-        let reports = match self.send_to_all(&plan.dir, &request, deadlines) {
+        let reports = match self.send_to_all(&plan.dir, &request, deadlines, None) {
             Ok(reports) => reports,
             Err(refusal) => return not_run(plan, &refusal.message, started),
         };
@@ -240,6 +261,7 @@ impl NetworkNodes {
             exclude: plan.settings.exclude.clone(),
             remaining_ms: plan.timeout_ms - forward::margin_ms(plan.timeout_ms),
             max_response_bytes: plan.max_response_bytes,
+            only: None,
         };
         let answer = self.send_down(
             master,
@@ -303,14 +325,82 @@ impl NetworkNodes {
             let saved = self.keep_graph(&plan.dir, FAILED_GRAPH_FILE, &graph);
             return summary(&graph, &saved, None, started);
         }
-        // 흐름을 먼저 저장한다. 내려보내는 도중에 꺼져도 다시 켠 마스터가 새 흐름을 안다.
-        if let Err(error) = self.keep_graph(&plan.dir, GRAPH_FILE, &graph) {
-            return summary(&graph, &Err(error), None, started);
-        }
-        let (graph, membership) = self.establish(plan.prev.as_ref(), graph);
-        let saved = self.keep_graph(&plan.dir, GRAPH_FILE, &graph);
-        self.refresh_polling();
+        let config_id = graph.config.config_id.clone();
+        let (graph, saved, membership) =
+            self.settle_flow(&plan.dir, plan.prev.as_ref(), graph, &config_id);
         summary(&graph, &saved, Some(membership), started)
+    }
+
+    /// 흐름에 쓰는 그래프를 `graph`로 바꾸고 해제와 구성 적용을 내려보낸다. 흐름과 내려보낼 해제, 내려보낼
+    /// 구성 적용(노드와 `config_id`)을 한 파일에 먼저 저장한다. 내려보내는 도중에 꺼져도 다시 켠 마스터가
+    /// 새 흐름을 알고, 내려보내지 못한 해제를 마저 전하고, 구성 적용을 같은 `config_id`로 마저
+    /// 내려보낸다. 답은 고친 그래프, 저장 결과, 노드마다의 결과다.
+    pub(crate) fn settle_flow(
+        &self,
+        dir: &Path,
+        prev: Option<&Graph>,
+        mut graph: Graph,
+        config_id: &str,
+    ) -> (Graph, Result<(), String>, Value) {
+        // 앞 그래프에 내려보내다 만 구성 적용이 있으면 먼저 마저 보낸다. 해제에 싣는 `config_id`는 노드가
+        // 실제로 가진 소속의 것이어야 한다.
+        let finished = prev
+            .filter(|prev| !prev.applying.is_empty())
+            .map(|prev| self.finish_applies(dir, prev.clone()));
+        let prev = finished.as_ref().or(prev);
+        let mut releases = prev
+            .map(|prev| plan::releases(prev, &graph))
+            .unwrap_or_default();
+        // 앞에서 전하지도 적어 두지도 못한 해제를 함께 보낸다.
+        for left in prev
+            .map(|prev| prev.releasing.as_slice())
+            .unwrap_or_default()
+        {
+            if !releases
+                .iter()
+                .any(|step| step.device_id == left.target && step.config_id == left.config_id)
+            {
+                releases.push(plan::ReleaseStep {
+                    device_id: left.target.clone(),
+                    config_id: left.config_id.clone(),
+                    route: Some(left.route.clone()),
+                });
+            }
+        }
+        let master = graph.master().map(str::to_string).unwrap_or_default();
+        graph.releasing = releases
+            .iter()
+            .filter_map(|step| Undelivered::new(&master, &step.config_id, step.route.as_ref()?))
+            .collect();
+        let steps = plan::applies(&graph, config_id);
+        graph.applying = plan::applying_of(&steps);
+        if let Err(error) = self.keep_graph(dir, GRAPH_FILE, &graph) {
+            return (graph, Err(error), Value::Null);
+        }
+        let (graph, membership) = self.establish(dir, &releases, graph, steps);
+        let saved = self.keep_graph(dir, GRAPH_FILE, &graph);
+        self.refresh_polling();
+        (graph, saved, membership)
+    }
+
+    /// 그래프에 내려보내는 중으로 적혀 있는 구성 적용을 적어 둔 `config_id` 그대로 마저 내려보내고
+    /// 저장한다. 내려보내다 꺼진 마스터가 다시 켜졌을 때 한다.
+    pub(crate) fn finish_applies(&self, dir: &Path, graph: Graph) -> Graph {
+        let Some(master) = graph.master().map(str::to_string) else {
+            return graph;
+        };
+        let steps = plan::applies_left(&graph);
+        tracing::info!(
+            left = steps.len(),
+            "sending the applies that were left when this master stopped"
+        );
+        self.hold(&graph.flow_children(&master));
+        let (graph, applied) = self.apply_rounds(dir, &master, graph, steps);
+        tracing::info!(applied = %json!(applied), "sent the applies that were left");
+        if let Err(error) = self.keep_graph(dir, GRAPH_FILE, &graph) {
+            tracing::warn!(%error, "the graph was not saved after the applies that were left");
+        }
+        graph
     }
 }
 
@@ -360,6 +450,7 @@ fn summary(
     membership: Option<Value>,
     started: Instant,
 ) -> Value {
+    let membership = membership.filter(|membership| !membership.is_null());
     let (state, reason) = match (&graph.config.outcome, saved) {
         (_, Err(error)) => ("failed", Some(format!("the graph was not saved: {error}"))),
         (Outcome::Completed, Ok(())) => ("completed", None),

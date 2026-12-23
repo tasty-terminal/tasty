@@ -1,6 +1,7 @@
 //! 마스터의 받은 항목 목록. 하위에서 당겨 온 항목을 데이터 폴더에 저장한 뒤 하나씩 꺼내 처리한다.
 //! 처리한 항목의 번호를 함께 남겨, 같은 항목이 다시 오거나 처리하다 꺼졌다 켜져도 한 번만 처리한다.
-//! 지금 올라오는 항목은 시험 항목뿐이라 처리는 처리한 목록에 적는 것이다.
+//! 하위가 소속을 벗었거나 하위 연결에 다른 기기가 나타났다는 항목은 그래프에 적고(`changes`), 그 밖의
+//! 항목(시험 항목)은 처리한 목록에 적기만 한다.
 
 use serde_json::{Value, json};
 use tasty_network_nodes::upward::Inbox;
@@ -9,7 +10,7 @@ use tasty_utils::local_path::LocalPathExt as _;
 
 use std::sync::Arc;
 
-use crate::store::{INBOX_FILE, load_kept, now_ms, save_kept};
+use crate::store::{INBOX_FILE, load_kept, save_kept};
 use crate::view::lock_io;
 use crate::{NetworkNodes, Refusal};
 
@@ -46,31 +47,6 @@ impl NetworkNodes {
             self.publish(|view| view.inbox = Ok(kept));
         }
         Ok(result)
-    }
-
-    /// 받아 둔 항목을 모두 처리한다. 항목 하나를 처리할 때마다 저장한다.
-    pub(crate) fn handle_waiting(&self) {
-        loop {
-            let handled = self.with_inbox(|inbox| {
-                let handled = inbox.handle_next(now_ms());
-                let changed = handled.is_some();
-                (handled, changed)
-            });
-            match handled {
-                Ok(Some(item)) => {
-                    tracing::info!(origin = %item.origin, seq = item.seq, kind = %item.kind, "handled an item that came up from a node below");
-                }
-                Ok(None) => return,
-                Err(refusal) => {
-                    tracing::warn!(
-                        reason = refusal.reason,
-                        "{}; the received items wait",
-                        refusal.message
-                    );
-                    return;
-                }
-            }
-        }
     }
 
     /// 마스터의 받은 항목 목록. 마스터가 아니면 `null`이다.
