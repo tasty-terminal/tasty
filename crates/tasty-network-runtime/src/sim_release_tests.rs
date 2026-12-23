@@ -153,8 +153,32 @@ fn what_the_second_hub_could_not_release_reaches_the_master_in_the_answer_of_the
         ],
     );
     let (master, h1, h2) = (&nodes[0], &nodes[1], &nodes[2]);
+    // 첫 허브는 소속을 지운 때부터 통지 기간을 세고, 둘째 허브의 답은 그 뒤에 온다. 답을 기다리는 시한보다
+    // 긴 기본 기간을 써서, 답이 늦어도 기간 안에 마스터가 당기게 한다.
+    for node in [master, h1] {
+        node.apply(&NetworkSettings {
+            leave_notice_secs: NetworkSettings::default().leave_notice_secs,
+            ..node.settings()
+        });
+    }
     net.swap("l", Peer::Down);
-    let answer = h1.leave().expect("left");
+    let shown = |undelivered: &str| {
+        let graph = master.show(false).expect("graph");
+        let h1 = node(&graph, "h1");
+        h1["state"] == "left" && h1["undelivered"] == json!([undelivered])
+    };
+    // 둘째 허브에 해제를 보내기 전에 마스터가 첫 허브의 이탈을 먼저 본다. 그때는 둘째 허브로 보낼 해제가
+    // 아직 전하지 못한 것이다.
+    let gate = crate::seam::hold(h1, "membership_dropped");
+    let leaving = {
+        let h1 = h1.clone();
+        std::thread::spawn(move || h1.leave())
+    };
+    gate.wait_reached();
+    eventually("the master shows the release not sent yet", || shown("h2"));
+
+    gate.release();
+    let answer = leaving.join().expect("joined").expect("left");
     assert_eq!(answer["below"][0]["device_id"], "h2");
     assert_eq!(answer["below"][0]["delivered"], true, "{answer}");
     let deeper = &answer["below"][0]["answer"]["below"][0];
@@ -166,11 +190,7 @@ fn what_the_second_hub_could_not_release_reaches_the_master_in_the_answer_of_the
     assert_eq!(membership(h2), Value::Null);
     eventually(
         "the master shows the first hub as left with the node it could not release",
-        || {
-            let graph = master.show(false).expect("graph");
-            node(&graph, "h1")["state"] == "left"
-                && node(&graph, "h1")["undelivered"] == json!(["l"])
-        },
+        || shown("l"),
     );
 }
 
