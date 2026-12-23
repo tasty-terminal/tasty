@@ -148,7 +148,8 @@ pub(crate) fn tab(
             egui::vec2(hit, hit),
         );
         let mut mui = ui.new_child(egui::UiBuilder::new().max_rect(m));
-        html_script_marker(&mut mui, theme, kind, tip, Some(rect), &[]);
+        let id = mui.unique_id().with("marker");
+        html_script_marker(&mut mui, id, theme, kind, tip, Some(rect), &[]);
         cluster_left = m.left();
         marker_rect = Some(m);
     }

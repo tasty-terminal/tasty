@@ -59,25 +59,23 @@ pub(in super::super) fn append(
 }
 
 use super::super::MainView;
+use super::menu_target::tab_position;
 use crate::runtime::engine::engine_read::EngineRead;
 impl MainView {
     pub(in super::super) fn handle_tab_native_menu(
         &mut self,
         engine: &EngineRead<'_>,
-        pane_id: u32,
-        tab_index: usize,
+        tab_id: u32,
         x: f32,
         y: f32,
     ) {
-        // 메뉴가 열린 동안 탭 순서가 바뀌어도 같은 탭을 가리키도록 ID로 고정한다.
-        let target =
-            super::super::menus::menu_target::TabMenuTarget::capture(engine, pane_id, tab_index);
-        let tab_id = target.tab_id();
+        // 우클릭한 뒤 이 화면을 제출하는 동안 닫혔으면 열지 않는다.
+        let Some((pane_id, tab_index)) = tab_position(engine, tab_id) else {
+            return;
+        };
         let mut items = self.build_tab_context_menu_items(engine, pane_id, tab_index, tab_id);
-        let choices = if self.state.display_window
-            && let Some(tab) = tab_id
-        {
-            append(&self.state.dialogs.displays.menu, &mut items, tab)
+        let choices = if self.state.display_window {
+            append(&self.state.dialogs.displays.menu, &mut items, tab_id)
         } else {
             Vec::new()
         };
@@ -86,14 +84,14 @@ impl MainView {
                 this.state.dialogs.displays.menu.action = Some(*choice);
                 return;
             }
-            if let (Some(tab_id), Some(item)) = (tab_id, result)
+            if let Some(item) = result
                 && this.apply_tab_move_selection(engine, tab_id, item)
             {
                 return;
             }
             // continuation 은 메뉴가 닫힌 뒤(플랫폼에 따라 여러 프레임 뒤)
             // 실행된다 — 그 사이 탭이 닫혔거나 옮겨졌을 수 있으므로 현재 위치를 다시 찾는다.
-            let Some((pane_id, tab_index)) = target.resolve(engine) else {
+            let Some((pane_id, tab_index)) = tab_position(engine, tab_id) else {
                 return;
             };
             this.apply_tab_menu_selection(engine, pane_id, tab_index, result);

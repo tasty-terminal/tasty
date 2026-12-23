@@ -15,6 +15,10 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::{JoinHandle, Thread};
 use winit::window::WindowId;
 
+/// 시험이 다음 화면 제출 중에 할 일. 바깥 호출은 domain을 넘기기 전에, 돌려준 것은 넘긴 동안 부른다.
+#[cfg(test)]
+pub(crate) type DuringPresent = Box<dyn FnOnce(&mut super::App) -> Box<dyn FnOnce()>>;
+
 /// The object has exactly one owner, including during native presentation.
 pub(crate) struct DomainField<T>(Option<Box<T>>);
 
@@ -448,7 +452,13 @@ impl super::App {
         frame: crate::gpu::PreparedFrame,
     ) -> bool {
         let mut frame = Some(frame);
+        #[cfg(test)]
+        let during = self.during_present.take().map(|before| before(self));
         let shown = self.with_native_view(window, |main| {
+            #[cfg(test)]
+            if let Some(during) = during {
+                during();
+            }
             frame
                 .take()
                 .is_some_and(|frame| main.submit_gpu_frame(frame))

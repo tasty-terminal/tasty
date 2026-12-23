@@ -559,7 +559,7 @@ fn a_card_drag_ends_when_its_workspaces_widget_is_not_drawn() {
     let ctx = tasty_egui_theme::new_context();
     let drag = || {
         Some(crate::state::WsDragState {
-            ws_idx: 0,
+            workspace_id: engine.read().workspace_at(0).expect("workspace").id,
             current_y: 200.0,
             side: BaySide::Left,
         })
@@ -609,7 +609,7 @@ fn a_card_drag_does_not_follow_its_workspaces_widget_to_the_other_sidebar() {
         },
     ];
     state.dialogs.ws_drag = Some(crate::state::WsDragState {
-        ws_idx: 0,
+        workspace_id: engine.read().workspace_at(0).expect("workspace").id,
         current_y: 200.0,
         side: BaySide::Left,
     });
@@ -661,7 +661,7 @@ fn a_card_drag_ends_when_its_workspaces_widget_gets_no_room() {
     ];
     let still = || vec![egui::Event::PointerMoved(at)];
     state.dialogs.ws_drag = Some(crate::state::WsDragState {
-        ws_idx: 0,
+        workspace_id: engine.read().workspace_at(0).expect("workspace").id,
         current_y: 200.0,
         side: BaySide::Left,
     });

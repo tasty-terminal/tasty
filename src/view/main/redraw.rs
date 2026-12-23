@@ -594,17 +594,14 @@ impl MainView {
         super::menus::debug_menu::capture_or_note!(self, pending);
 
         match pending {
-            PendingNativeMenu::Tab {
-                pane_id,
-                tab_index,
-                x,
-                y,
-            } => self.handle_tab_native_menu(engine, pane_id, tab_index, x, y),
+            PendingNativeMenu::Tab { tab_id, x, y } => {
+                self.handle_tab_native_menu(engine, tab_id, x, y)
+            }
             PendingNativeMenu::Pane { pane_id, x, y } => {
                 self.handle_pane_native_menu(engine, pane_id, x, y)
             }
-            PendingNativeMenu::Workspace { ws_idx, x, y } => {
-                self.handle_workspace_native_menu(engine, ws_idx, x, y)
+            PendingNativeMenu::Workspace { workspace_id, x, y } => {
+                self.handle_workspace_native_menu(engine, workspace_id, x, y)
             }
             PendingNativeMenu::WorkspaceCategoryHeader { cat_id, x, y } => {
                 self.handle_workspace_category_header_native_menu(engine, cat_id, x, y)
@@ -701,13 +698,12 @@ impl MainView {
 
     /// tab 우클릭 컨텍스트 메뉴 항목 구성. move left/right 는 인접 위치
     /// 존재 여부로 활성/비활성을 미리 계산하고, 이곳으로 이동 항목은 대기 슬롯에 따라 켜고 끈다.
-    /// 탭 ID 를 잡지 못하면(`tab_id` None) 이동 묶음을 붙이지 않는다.
     pub(super) fn build_tab_context_menu_items(
         &mut self,
         engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
         pane_id: u32,
         tab_index: usize,
-        tab_id: Option<u32>,
+        tab_id: u32,
     ) -> Vec<crate::platform::native_menu::MenuItem> {
         use crate::platform::native_menu::MenuItem;
         let tab_count = self
@@ -737,22 +733,20 @@ impl MainView {
             MenuItem::new(5, crate::i18n::t("preset.context.save_as_tab_preset")),
             MenuItem::new(6, crate::i18n::t("preset.context.save_as_pane_preset")),
         ];
-        if let Some(tab_id) = tab_id {
-            Self::push_tab_move_items(
-                self.state.move_slot.get(),
-                &mut items,
-                tab_id,
-                engine.find_pane_for_tab(tab_id),
-            );
-            if engine
-                .find_workspace_index_for_pane(pane_id)
-                .and_then(|i| engine.workspace_at(i))
-                .is_some_and(|w| !w.mirror)
-            {
-                items.push(MenuItem::separator());
-                items.push(menu_row(14, "tab_context_menu.pop_out_tab"));
-                items.push(menu_row(15, "tab_context_menu.pop_out_pane"));
-            }
+        Self::push_tab_move_items(
+            self.state.move_slot.get(),
+            &mut items,
+            tab_id,
+            engine.find_pane_for_tab(tab_id),
+        );
+        if engine
+            .find_workspace_index_for_pane(pane_id)
+            .and_then(|i| engine.workspace_at(i))
+            .is_some_and(|w| !w.mirror)
+        {
+            items.push(MenuItem::separator());
+            items.push(menu_row(14, "tab_context_menu.pop_out_tab"));
+            items.push(menu_row(15, "tab_context_menu.pop_out_pane"));
         }
         items
     }
@@ -919,16 +913,19 @@ impl MainView {
     fn handle_workspace_native_menu(
         &mut self,
         engine: &EngineRead<'_>,
-        ws_idx: usize,
+        workspace_id: u32,
         x: f32,
         y: f32,
     ) {
-        let target = super::menus::menu_target::WorkspaceMenuTarget::capture(engine, ws_idx);
+        // 우클릭한 뒤 이 화면을 제출하는 동안 닫혔으면 열지 않는다.
+        let Some(ws_idx) = engine.find_workspace_index_for_id(workspace_id) else {
+            return;
+        };
         let (items, move_targets) =
             Self::build_workspace_context_menu_items(self.state.move_slot.get(), engine, ws_idx);
         self.open_native_menu(engine, x, y, &items, move |this, engine, result| {
             // 메뉴가 열려 있는 동안 워크스페이스가 닫히거나 옮겨졌을 수 있어 현재 위치를 다시 찾는다.
-            let Some(ws_idx) = target.resolve(engine) else {
+            let Some(ws_idx) = engine.find_workspace_index_for_id(workspace_id) else {
                 return;
             };
             match result {

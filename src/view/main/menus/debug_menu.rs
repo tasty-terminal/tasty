@@ -312,14 +312,13 @@ mod tests {
         };
         let (x, y) = (0.0, 0.0);
         let menus = [
-            PendingNativeMenu::Tab {
-                pane_id: 1,
-                tab_index: 0,
+            PendingNativeMenu::Tab { tab_id: 1, x, y },
+            PendingNativeMenu::Pane { pane_id: 1, x, y },
+            PendingNativeMenu::Workspace {
+                workspace_id: 1,
                 x,
                 y,
             },
-            PendingNativeMenu::Pane { pane_id: 1, x, y },
-            PendingNativeMenu::Workspace { ws_idx: 0, x, y },
             PendingNativeMenu::TerminalSurface {
                 surface_id: 1,
                 x,

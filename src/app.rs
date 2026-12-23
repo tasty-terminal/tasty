@@ -137,6 +137,8 @@ pub(crate) struct App {
     pub(crate) publication_inputs: publication_input::PublicationInputs,
     /// 요청 게이트의 저장 결과를 기다리는 IPC 명령·plugin 호출. 접수 순서대로 하나씩 진행한다.
     pub(crate) gate_queue: requests_in::request_gate::GateQueue,
+    #[cfg(all(test, feature = "gui"))]
+    pub(crate) during_present: Option<native_owner::DuringPresent>,
     /// 연결되지 않은 저장된 원격 행을 쓰려는 요청. 연결되거나 상한이 지나면 진행한다.
     #[cfg(feature = "gui")]
     pub(crate) row_waits: attach::auto_attach::row_use::RowWaits,
@@ -410,6 +412,8 @@ impl App {
             }),
             publication_inputs: Default::default(),
             gate_queue: Default::default(),
+            #[cfg(all(test, feature = "gui"))]
+            during_present: None,
             #[cfg(feature = "gui")]
             row_waits: Default::default(),
             #[cfg(feature = "gui")]
@@ -544,6 +548,8 @@ impl App {
             preset_io: Default::default(),
             publication_inputs: Default::default(),
             gate_queue: Default::default(),
+            #[cfg(all(test, feature = "gui"))]
+            during_present: None,
             #[cfg(feature = "gui")]
             row_waits: Default::default(),
             #[cfg(feature = "gui")]

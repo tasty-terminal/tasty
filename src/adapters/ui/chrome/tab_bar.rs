@@ -31,6 +31,8 @@ pub struct PaneTabBarView {
     pub draft_pane: Option<u64>,
     // Keep model indices stable while a close is pending.
     pub closing_tabs: std::collections::BTreeSet<usize>,
+    /// 확정된 탭의 ID. 초안 탭은 이 목록 뒤에 붙고 `draft_tabs`의 ID를 쓴다.
+    pub tab_ids: Vec<u32>,
     pub draft_tabs: Vec<Option<u64>>,
     pub loading: Vec<bool>,
     pub pane_id: u32,
@@ -58,6 +60,13 @@ pub struct PaneTabBarView {
 }
 
 impl PaneTabBarView {
+    fn tab_key(&self, index: usize) -> TabKey {
+        match self.draft_tabs.get(index).copied().flatten() {
+            Some(draft) => TabKey::Draft(draft),
+            None => TabKey::Committed(self.tab_ids[index]),
+        }
+    }
+
     fn visible_count(&self) -> usize {
         self.tab_names.len().saturating_sub(self.closing_tabs.len())
     }
@@ -100,6 +109,19 @@ pub fn pane_tab_bar_layer(pane_id: u32) -> egui::LayerId {
         egui::Order::Foreground,
         egui::Id::unique(format!("pane_tabs_{pane_id}")),
     )
+}
+
+/// 탭 칸이 그리는 탭. 확정된 탭의 ID와 초안의 ID는 따로 매겨진다.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum TabKey {
+    Committed(u32),
+    Draft(u64),
+}
+
+/// 탭 하나의 응답 id. 칸 안의 닫기 버튼과 표지의 id도 여기서 나온다. egui는 누를 때의 id를 기억했다가 뗄 때
+/// 찾으므로 순번으로 만들지 않는다. 순번이면 누른 사이 앞 탭이 닫혔을 때 다음 탭이 클릭된다.
+pub(crate) fn tab_widget_id(tab: TabKey) -> egui::Id {
+    egui::Id::unique(("tab", tab))
 }
 
 /// attach 대기 pane(초안 pane)의 탭 바 Area 레이어.
@@ -311,6 +333,21 @@ fn tab_move_mark(
     }
 }
 
+/// 끄는 탭의 지금 위치. 끌던 탭이 그 pane에서 없어졌으면 뗌 동작이 오지 않으므로 드롭 없이 드래그를 끝낸다.
+fn tab_drag_view(state: &mut MainViewState, engine: &EngineRead<'_>) -> Option<TabDragView> {
+    let view = state.dialogs.tab_drag.as_ref().and_then(|d| {
+        Some(TabDragView {
+            pane_id: d.pane_id,
+            tab_index: d.tab_index(engine)?,
+            current_x: d.current_x,
+        })
+    });
+    if view.is_none() {
+        state.dialogs.tab_drag = None;
+    }
+    view
+}
+
 /// 화면 입력을 만들고 결과를 앱 상태에 반영한다.
 pub fn draw_pane_tab_bars(
     ctx: &egui::Context,
@@ -367,6 +404,7 @@ pub fn draw_pane_tab_bars(
                         })
                         .collect()
                 },
+                tab_ids: pane.tabs.iter().map(|tab| tab.id).collect(),
                 draft_tabs: Vec::new(),
                 loading: Vec::new(),
                 pane_id,
@@ -510,6 +548,7 @@ pub fn draw_pane_tab_bars(
         panes.push(PaneTabBarView {
             draft_pane: Some(id.0),
             closing_tabs: Default::default(),
+            tab_ids: Vec::new(),
             draft_tabs: vec![Some(id.0)],
             loading: vec![!entry.failed && now.duration_since(entry.receipt.admitted) >= delay],
             pane_id: entry.pane,
@@ -544,11 +583,7 @@ pub fn draw_pane_tab_bars(
     let tab_w = appearance.tab_width;
     let tab_font_size = appearance.tab_font_size;
 
-    let drag = state.dialogs.tab_drag.as_ref().map(|d| TabDragView {
-        pane_id: d.pane_id,
-        tab_index: d.tab_index,
-        current_x: d.current_x,
-    });
+    let drag = tab_drag_view(state, engine);
 
     // 사용자 modifier 입력으로 갱신한 스냅샷에서 키캡을 표시할 pane을 읽는다.
     let switch_overlay_pane = state.switch_overlay().and_then(|o| match o.target {
@@ -819,6 +854,7 @@ mod tests {
         PaneTabBarView {
             draft_pane: None,
             closing_tabs: Default::default(),
+            tab_ids: (0..n as u32).map(|i| pane_id * 100 + i).collect(),
             draft_tabs: Vec::new(),
             loading: Vec::new(),
             pane_id,
@@ -1551,6 +1587,115 @@ mod tests {
         })
         .textures_delta
         .clear();
+    }
+
+    /// 탭 세 개를 그린 화면의 `at`을 누르고, `closed`를 뺀 화면을 그린 뒤 뗀다. 뗀 패스의 동작을 돌려준다.
+    /// 가운데 탭은 스크립트 표지를 가진다. `active`는 처음 활성 탭이다.
+    fn click_while_a_tab_closes(
+        part: impl Fn(egui::Id) -> egui::Id,
+        pressed: egui::PointerButton,
+        active: usize,
+        closed: usize,
+    ) -> Vec<TabBarAction> {
+        let mut before = mk_pane(1, &["a", "b", "c"], active, true);
+        for (index, marker) in before.tab_html_script_marker.iter_mut().enumerate() {
+            *marker = Some(TabScriptMarker {
+                surface_id: 10 + index as u32,
+                kind: tasty_ui_widgets::HtmlScriptMarkerKind::Blocked,
+                web: false,
+            });
+        }
+        let mut after = before.clone();
+        after.tab_names.remove(closed);
+        after.tab_ids.remove(closed);
+        after.tab_html_script_marker.remove(closed);
+        after.active_tab = active - usize::from(closed < active);
+        let widget = part(tab_widget_id(before.tab_key(1)));
+        let ctx = tasty_egui_theme::new_context();
+        let frame = |pane: &PaneTabBarView, events: Vec<egui::Event>| {
+            let mut actions = Vec::new();
+            let raw = egui::RawInput {
+                events,
+                ..Default::default()
+            };
+            run_frame(&ctx, pane, raw, &mut actions);
+            actions
+        };
+        // Area가 크기를 재고 페이드인을 마칠 때까지 입력 없이 그린다.
+        for _ in 0..30 {
+            frame(&before, Vec::new());
+        }
+        let tab = ctx.read_response(tab_widget_id(before.tab_key(1)));
+        let tab = tab.expect("the tab").rect.center();
+        frame(&before, vec![egui::Event::PointerMoved(tab)]);
+        frame(&before, Vec::new());
+        let at = ctx.read_response(widget).expect("the widget").rect.center();
+        frame(&before, vec![egui::Event::PointerMoved(at)]);
+        let button = |down| egui::Event::PointerButton {
+            pos: at,
+            button: pressed,
+            pressed: down,
+            modifiers: egui::Modifiers::NONE,
+        };
+        frame(&before, vec![button(true)]);
+        frame(&after, Vec::new());
+        let mut actions = frame(&after, vec![button(false)]);
+        actions.retain(|action| !matches!(action, TabBarAction::AutoScrollToActiveTab { .. }));
+        actions
+    }
+
+    #[test]
+    fn a_tab_click_stays_on_its_tab_when_an_earlier_one_closes_while_pressed() {
+        use egui::PointerButton::{Primary, Secondary};
+        let tab = |id: egui::Id| id;
+        let left = click_while_a_tab_closes(tab, Primary, 0, 0);
+        assert!(
+            matches!(
+                left.as_slice(),
+                [TabBarAction::SwitchTab { tab_index: 0, .. }]
+            ),
+            "{left:?}"
+        );
+        let left = click_while_a_tab_closes(tab, Primary, 0, 1);
+        assert!(left.is_empty(), "{left:?}");
+        let right = click_while_a_tab_closes(tab, Secondary, 0, 0);
+        assert!(
+            matches!(
+                right.as_slice(),
+                [TabBarAction::OpenContextMenu { tab_index: 0, .. }]
+            ),
+            "{right:?}"
+        );
+        let right = click_while_a_tab_closes(tab, Secondary, 0, 1);
+        assert!(right.is_empty(), "{right:?}");
+    }
+
+    #[test]
+    fn a_close_or_marker_click_stays_on_its_tab_when_another_closes_while_pressed() {
+        use egui::PointerButton::Primary;
+        let close = |id: egui::Id| id.with("close");
+        // 활성 탭의 닫기 버튼은 포인터가 없어도 보이므로 누른 탭이 남으면 그 탭을 닫는다.
+        let kept = click_while_a_tab_closes(close, Primary, 1, 0);
+        assert!(
+            matches!(
+                kept.as_slice(),
+                [TabBarAction::CloseTab { tab_index: 0, .. }]
+            ),
+            "{kept:?}"
+        );
+        let gone = click_while_a_tab_closes(close, Primary, 0, 1);
+        assert!(gone.is_empty(), "{gone:?}");
+        let marker = |id: egui::Id| id.with("html_script_marker");
+        let kept = click_while_a_tab_closes(marker, Primary, 0, 0);
+        assert!(
+            matches!(
+                kept.as_slice(),
+                [TabBarAction::ShowHtmlScriptBanner { surface_id: 11 }]
+            ),
+            "{kept:?}"
+        );
+        let gone = click_while_a_tab_closes(marker, Primary, 0, 1);
+        assert!(gone.is_empty(), "{gone:?}");
     }
 
     /// 분홍 화살표 클릭은 한 칸 스크롤만 낸다. 대상으로 건너뛰거나 포커스를 옮기지 않는다.

@@ -54,7 +54,7 @@ pub(super) fn draw_tab(
     let is_busy = info.tab_is_busy.get(i).copied().unwrap_or(false);
     // Fill 스타일만 활성 탭 배경을 채운다. Underline/Dot 은
     // 배경을 비활성과 동일하게 두고 별도 마커로 표시.
-    let tab_id = egui::Id::unique(("tab", info.pane_id, info.draft_pane, i));
+    let tab_id = super::tab_widget_id(info.tab_key(i));
     let fill_active =
         is_active && props.active_tab_indicator == crate::settings::ActiveTabIndicator::Fill;
     let (tab_bg, text_color) =
@@ -188,8 +188,8 @@ pub(super) fn draw_tab(
         // close 버튼 (active or hover) — 우측 끝. 클릭은
         // SwitchTab 보다 우선.
         let marker_hovered = marker_slot.is_some_and(|(slot, _)| ui.rect_contains_pointer(slot));
-        let marker_clicked =
-            marker_slot.and_then(|slot| paint_html_script_marker(ui, context, i, tab_rect, slot));
+        let marker_clicked = marker_slot
+            .and_then(|slot| paint_html_script_marker(ui, context, tab_id, tab_rect, slot));
         if loading && !marker_hovered {
             paint_loading_tooltip(ui, context, &resp, name, tab_rect);
         }
@@ -201,11 +201,7 @@ pub(super) fn draw_tab(
             // 스크롤 화살표 밑에 놓여도 화살표 클릭을 가로채지 않는다.
             let prev_clip = ui.clip_rect();
             ui.set_clip_rect(clip_rect.intersect(prev_clip));
-            let cr = ui.interact(
-                close_rect,
-                egui::Id::unique(("tabclose", info.pane_id, i)),
-                super::POINTER_CLICK,
-            );
+            let cr = ui.interact(close_rect, tab_id.with("close"), super::POINTER_CLICK);
             if cr.hovered() {
                 painter.rect_filled(
                     close_rect,
@@ -438,7 +434,7 @@ pub(super) fn status_cluster(
 fn paint_html_script_marker(
     ui: &mut egui::Ui,
     context: &TabRenderContext<'_, '_>,
-    i: usize,
+    tab_id: egui::Id,
     cell: egui::Rect,
     (slot, marker): (egui::Rect, super::TabScriptMarker),
 ) -> Option<u32> {
@@ -448,14 +444,11 @@ fn paint_html_script_marker(
         HtmlScriptMarkerKind::Allowed if marker.web => "banner.html_script.marker_allowed_web",
         HtmlScriptMarkerKind::Allowed => "banner.html_script.marker_allowed",
     });
-    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(slot).id_salt((
-        "html_script_marker",
-        context.info.pane_id,
-        i,
-    )));
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(slot));
     child.set_clip_rect(context.clip_rect.intersect(ui.clip_rect()));
     let resp = tasty_ui_widgets::html_script_marker(
         &mut child,
+        tab_id.with("html_script_marker"),
         context.props.theme,
         marker.kind,
         tooltip,

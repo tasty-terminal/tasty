@@ -88,12 +88,17 @@ pub fn apply_tab_bar_actions(
                 tab_index,
                 pos,
             } => {
-                state.dialogs.pending_native_menu = Some(crate::state::PendingNativeMenu::Tab {
-                    pane_id,
-                    tab_index,
-                    x: pos.x,
-                    y: pos.y,
-                });
+                if let Some(tab) = engine
+                    .find_pane_by_id(pane_id)
+                    .and_then(|pane| pane.tabs.get(tab_index))
+                {
+                    state.dialogs.pending_native_menu =
+                        Some(crate::state::PendingNativeMenu::Tab {
+                            tab_id: tab.id,
+                            x: pos.x,
+                            y: pos.y,
+                        });
+                }
             }
             TabBarAction::OpenPaneContextMenu { pane_id, pos } => {
                 state.dialogs.pending_native_menu = Some(crate::state::PendingNativeMenu::Pane {
@@ -111,11 +116,16 @@ pub fn apply_tab_bar_actions(
                     });
             }
             TabBarAction::DragStart { pane_id, tab_index } => {
-                state.dialogs.tab_drag = Some(crate::state::TabDragState {
-                    pane_id,
-                    tab_index,
-                    current_x: 0.0,
-                });
+                if let Some(tab) = engine
+                    .find_pane_by_id(pane_id)
+                    .and_then(|pane| pane.tabs.get(tab_index))
+                {
+                    state.dialogs.tab_drag = Some(crate::state::TabDragState {
+                        pane_id,
+                        tab_id: tab.id,
+                        current_x: 0.0,
+                    });
+                }
             }
             TabBarAction::DragUpdate { pane_id, mouse_x } => {
                 if let Some(ref mut drag) = state.dialogs.tab_drag
@@ -191,6 +201,7 @@ fn apply_drag_end(
 ) {
     if let Some(drag) = state.dialogs.tab_drag.take()
         && drag.pane_id == pane_id
+        && let Some(from) = drag.tab_index(engine)
         && let Some(pane_info) = panes.iter().find(|i| i.pane_id == pane_id)
     {
         let pane_rect = pane_info.rect;
@@ -205,32 +216,27 @@ fn apply_drag_end(
             separator_w,
             pane_logical_w,
         );
-        if pane_info.closing_tabs.contains(&drag.tab_index) {
+        if pane_info.closing_tabs.contains(&from) {
             return;
         }
         let target = pane_info.model_index(target);
         // mirror 워크스페이스는 로컬 탭 순서 변경 대신 MoveTab 을 원격으로
         // forward 한다(로컬 실행은 원격 트리와 어긋남).
-        if target != drag.tab_index {
+        if target != from {
             let mirror_op = engine
                 .find_pane_by_id(pane_id)
                 .and_then(|p| p.tabs.get(state.navigation.tab_index(p)))
                 .and_then(|t| state.navigation.surface_id(t))
                 .map(|sid| crate::ipc::stream::StructuralOp::MoveTab {
                     anchor_surface_id: sid,
-                    from_index: drag.tab_index,
+                    from_index: from,
                     to_index: target,
                 });
-            if !state.forward_mirror_structural(engine, mirror_op, Vec::new())
-                && let Some(tab_id) = engine
-                    .find_pane_by_id(pane_id)
-                    .and_then(|pane| pane.tabs.get(drag.tab_index))
-                    .map(|tab| tab.id)
-            {
+            if !state.forward_mirror_structural(engine, mirror_op, Vec::new()) {
                 state.dispatch_intent(
                     crate::app::command::DomainIntent::MoveTab {
                         pane_id,
-                        tab_id,
+                        tab_id: drag.tab_id,
                         to_index: target,
                     }
                     .from_user_menu("tab_drag"),

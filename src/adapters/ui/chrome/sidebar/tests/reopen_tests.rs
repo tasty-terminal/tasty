@@ -548,6 +548,7 @@ fn the_right_tab_covers_the_end_slot_of_an_overflowing_strip_and_takes_its_press
     let pane = PaneTabBarView {
         draft_pane: None,
         closing_tabs: Default::default(),
+        tab_ids: (0..n as u32).collect(),
         draft_tabs: Vec::new(),
         loading: Vec::new(),
         pane_id: 1,
@@ -810,6 +811,7 @@ fn the_top_bar_tab_covers_only_the_empty_end_slot_of_the_strip() {
         let panes = [PaneTabBarView {
             draft_pane: None,
             closing_tabs: Default::default(),
+            tab_ids: (0..n as u32).collect(),
             draft_tabs: Vec::new(),
             loading: Vec::new(),
             pane_id: 1,

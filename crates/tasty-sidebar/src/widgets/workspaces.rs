@@ -170,6 +170,7 @@ pub(crate) fn draw(
                         &section.label,
                         section.collapsed,
                         section.entries.len(),
+                        props.scope.category_header_id(section.id),
                     );
                     *resize_priority_hovered |= header.hovered;
                     // 카테고리 키캡은 오른쪽에 표시하고 접힘 상태 chevron은 유지한다.
@@ -398,6 +399,7 @@ fn draw_category_header(
     label: &str,
     collapsed: bool,
     count: usize,
+    id: egui::Id,
 ) -> HeaderInteraction {
     let pad_top = th.sidebar_category_header_pad_y().value();
     let pad_bottom = th.sidebar_category_header_pad_y().value();
@@ -406,10 +408,11 @@ fn draw_category_header(
     let gap = th.spacing_xs.value();
     let label_h = 18.0; // draw_section_heading 헤딩 행 높이와 동일.
     let total_h = pad_top + label_h + pad_bottom;
-    let (rect, resp) = ui.allocate_exact_size(
+    let (rect, _) = ui.allocate_exact_size(
         egui::vec2(ui.available_width(), total_h),
-        egui::Sense::click(),
+        egui::Sense::hover(),
     );
+    let resp = ui.interact(rect, id, egui::Sense::click());
     let border_w = th.border_width.value();
     ui.painter()
         .rect_filled(rect, 0.0, th.sidebar_category_header_bg().to_egui());
@@ -509,12 +512,12 @@ fn draw_ws_row(
     let fade = tasty_ui_widgets::num_keycap_fade(
         ui.ctx(),
         th,
-        (props.scope, "ws_full", global_idx),
+        (props.scope, "ws_full", ws.id),
         props.workspace_switch_held,
     );
     // 행 채움은 내용보다 먼저 칠해야 하므로 카드 응답의 hover를 그리기 전에 읽는다. 카드를 처음 그리는
     // 프레임에는 응답이 없어 hover 가 아니다.
-    let card_id = props.scope.card_id(global_idx);
+    let card_id = props.scope.card_id(ws.id);
     let hovered = ui.ctx().read_response(card_id).is_some_and(|r| r.hovered());
     let card = draw_workspace_card(
         ui,

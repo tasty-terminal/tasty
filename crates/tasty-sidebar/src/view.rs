@@ -9,6 +9,8 @@ use tasty_type_appearance::theme::Theme;
 /// 사이드바의 워크스페이스 행 입력.
 #[derive(Debug, Clone)]
 pub struct WorkspaceEntryView {
+    /// 워크스페이스 ID. 카드의 위젯 id를 만든다.
+    pub id: u32,
     /// Skip painting this row while keeping the engine index for later rows.
     pub closing: bool,
     pub loading_since: Option<std::time::Instant>,
@@ -62,9 +64,18 @@ impl SidebarScope {
         egui::Id::unique(("tasty_sidebar_scope", self.0))
     }
 
-    /// 전역 인덱스 `global_idx` 워크스페이스 카드의 응답 id.
-    pub(crate) fn card_id(self, global_idx: usize) -> egui::Id {
-        self.id().with(("ws_card", global_idx))
+    /// 워크스페이스 카드의 응답 id. egui는 누를 때의 id를 기억했다가 뗄 때 찾으므로 순번으로 만들지 않는다.
+    /// 순번이면 누른 사이 앞 카드가 닫혔을 때 다음 카드가 클릭된다.
+    pub fn card_id(self, workspace_id: u32) -> egui::Id {
+        self.id().with(("ws_card", workspace_id))
+    }
+
+    /// 카테고리 헤더의 응답 id. 카드와 같은 이유로 카테고리 ID로 만든다.
+    pub(crate) fn category_header_id(
+        self,
+        category: tasty_utils::id::WorkspaceCategoryId,
+    ) -> egui::Id {
+        self.id().with(("category_header", category))
     }
 }
 
@@ -499,6 +510,7 @@ mod tests {
 
     fn mock_ws(name: &str, is_active: bool) -> WorkspaceEntryView {
         WorkspaceEntryView {
+            id: crate::test_id(name),
             closing: false,
             loading_since: None,
             name: name.to_string(),
@@ -950,7 +962,7 @@ mod tests {
     #[test]
     fn the_occupied_dot_tooltip_area_is_hovered_on_a_card() {
         let (ctx, _output, _theme) = hovered_loading_card(true);
-        let card = crate::SidebarScope::MAIN.card_id(1);
+        let card = crate::SidebarScope::MAIN.card_id(crate::test_id("build-farm"));
         assert!(ctx.read_response(card).is_some_and(|r| r.hovered()));
         assert!(
             ctx.read_response(card.with("occupied_dot"))
@@ -1027,7 +1039,7 @@ mod tests {
         }
         let theme = test_theme();
         let card = ctx
-            .read_response(crate::SidebarScope::MAIN.card_id(1))
+            .read_response(crate::SidebarScope::MAIN.card_id(workspaces[1].id))
             .expect("card");
         let numeral = x_of(&texts, "3");
         assert_eq!(
@@ -1082,7 +1094,7 @@ mod tests {
             .find(|(t, _)| t == "3")
             .expect("numeral painted");
         let card = ctx
-            .read_response(crate::SidebarScope::MAIN.card_id(0))
+            .read_response(crate::SidebarScope::MAIN.card_id(workspaces[0].id))
             .expect("card");
         let at = egui::pos2(*x + 1.0, card.rect.min.y + 6.0);
         let mut events = vec![vec![egui::Event::PointerMoved(at)], vec![]];
@@ -1251,7 +1263,7 @@ mod tests {
     fn the_tooltip_zone_covers_the_numeral_and_leaves_the_row_click_alone() {
         let workspaces = [mock_ws_busy("busy", 3)];
         let (ctx, _) = on_the_numeral(&workspaces, false);
-        let card = crate::SidebarScope::MAIN.card_id(0);
+        let card = crate::SidebarScope::MAIN.card_id(workspaces[0].id);
         assert!(ctx.read_response(card).is_some_and(|r| r.hovered()));
         assert!(
             ctx.read_response(card.with("running_count"))
@@ -1271,7 +1283,7 @@ mod tests {
         let ctx = tasty_egui_theme::new_context();
         let workspaces = [mock_ws_busy("quiet", 0)];
         drop(counted_frame(&ctx, &workspaces, egui::RawInput::default()));
-        let card = crate::SidebarScope::MAIN.card_id(0);
+        let card = crate::SidebarScope::MAIN.card_id(workspaces[0].id);
         assert!(ctx.read_response(card).is_some());
         assert!(ctx.read_response(card.with("running_count")).is_none());
     }
@@ -1333,6 +1345,7 @@ mod tests {
             rows with a trailing ellipsis by the description renderer.";
         let ws = vec![
             WorkspaceEntryView {
+                id: 1,
                 closing: false,
                 loading_since: None,
                 name: "A workspace name long enough to require single-line ellipsis".into(),
@@ -1349,6 +1362,7 @@ mod tests {
                 is_active: true,
             },
             WorkspaceEntryView {
+                id: 2,
                 closing: false,
                 loading_since: None,
                 name: "title only".into(),
@@ -1365,6 +1379,7 @@ mod tests {
                 is_active: false,
             },
             WorkspaceEntryView {
+                id: 3,
                 closing: false,
                 loading_since: None,
                 name: "title + description".into(),
@@ -1490,7 +1505,7 @@ mod tests {
     fn two_scopes_in_one_pass_keep_their_own_hover_active_track_and_anchors() {
         let (theme, kb) = (test_theme(), tasty_settings::KeybindingSettings::default());
         let first = [mock_ws("a", true), mock_ws("b", false)];
-        let second = [mock_ws("c", false), mock_ws("d", true)];
+        let second = [mock_ws("a", false), mock_ws("b", true)];
         let scopes = [crate::SidebarScope("left"), crate::SidebarScope("right")];
         let ctx = tasty_egui_theme::new_context();
         let frame = |ctx: &egui::Context, pointer: Option<egui::Pos2>| {
@@ -1542,19 +1557,19 @@ mod tests {
         };
         frame(&ctx, None);
         let left_card = ctx
-            .read_response(scopes[0].card_id(0))
+            .read_response(scopes[0].card_id(first[0].id))
             .expect("left card")
             .rect;
         frame(&ctx, Some(left_card.center()));
         let anchors = frame(&ctx, Some(left_card.center()));
         let hovered = |scope: crate::SidebarScope| {
-            ctx.read_response(scope.card_id(0))
+            ctx.read_response(scope.card_id(first[0].id))
                 .is_some_and(|r| r.hovered())
         };
         assert!(hovered(scopes[0]));
         assert!(
             !hovered(scopes[1]),
-            "the same index in the other scope is not hovered"
+            "the same workspace in the other scope is not hovered"
         );
 
         let track = |scope: crate::SidebarScope| {

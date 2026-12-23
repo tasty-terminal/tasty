@@ -23,6 +23,7 @@ pub(super) fn entry_view(
 ) -> WorkspaceEntryView {
     let surface_ids = ws.all_surface_ids();
     let view = WorkspaceEntryView {
+        id: ws.id,
         closing: false,
         loading_since: None,
         name: ws.name.clone(),
@@ -141,15 +142,25 @@ pub fn draw_full_sidebar(
     );
     super::full::apply_attach_loading(state, engine, &mut workspaces, &mut sections);
 
+    // 끌던 워크스페이스가 닫혔으면 드롭 없이 드래그를 끝낸다.
+    if let Some(drag) = &state.dialogs.ws_drag
+        && engine
+            .find_workspace_index_for_id(drag.workspace_id)
+            .is_none()
+    {
+        state.dialogs.ws_drag = None;
+    }
     // 드래그는 시작한 변의 워크스페이스 위젯만 받는다(다른 변의 위젯은 그 좌표로 드롭을 내지 않는다).
     let drag = state
         .dialogs
         .ws_drag
         .as_ref()
         .filter(|d| d.side == side)
-        .map(|d| DragSnapshot {
-            ws_idx: d.ws_idx,
-            current_y: d.current_y,
+        .and_then(|d| {
+            Some(DragSnapshot {
+                ws_idx: engine.find_workspace_index_for_id(d.workspace_id)?,
+                current_y: d.current_y,
+            })
         });
 
     let tools_label = t("sidebar.tools_button");
@@ -291,15 +302,23 @@ pub fn draw_full_sidebar(
                 state.switch_workspace(engine, i);
             }
             SidebarFullAction::WorkspaceContextMenu { ws_idx, x, y } => {
-                state.dialogs.pending_native_menu =
-                    Some(crate::state::PendingNativeMenu::Workspace { ws_idx, x, y });
+                if let Some(ws) = engine.workspace_at(ws_idx) {
+                    state.dialogs.pending_native_menu =
+                        Some(crate::state::PendingNativeMenu::Workspace {
+                            workspace_id: ws.id,
+                            x,
+                            y,
+                        });
+                }
             }
             SidebarFullAction::DragStart { ws_idx, y } => {
-                state.dialogs.ws_drag = Some(crate::state::WsDragState {
-                    ws_idx,
-                    current_y: y,
-                    side,
-                });
+                if let Some(ws) = engine.workspace_at(ws_idx) {
+                    state.dialogs.ws_drag = Some(crate::state::WsDragState {
+                        workspace_id: ws.id,
+                        current_y: y,
+                        side,
+                    });
+                }
             }
             SidebarFullAction::DragUpdate { y } => {
                 if let Some(drag) = state.dialogs.ws_drag.as_mut() {
@@ -310,10 +329,9 @@ pub fn draw_full_sidebar(
                 drop_target,
                 target_category,
             } => {
-                let from = state.dialogs.ws_drag.as_ref().map(|d| d.ws_idx);
-                state.dialogs.ws_drag = None;
-                if let Some(from) = from
-                    && from < engine.workspaces().len()
+                let dragged = state.dialogs.ws_drag.take();
+                if let Some(from) =
+                    dragged.and_then(|d| engine.find_workspace_index_for_id(d.workspace_id))
                 {
                     let src_cat = engine
                         .workspace_at(from)

@@ -340,9 +340,11 @@ pub enum HtmlScriptMarkerKind {
 /// Blocked 마커만 클릭을 받고 hover 채움을 가진다. Allowed 마커는 툴팁만 있다. 마커는 pane 탭 줄에 놓이고 그 줄은
 /// 키보드 정지점이 아니므로 포인터 클릭만 받는다.
 /// 툴팁은 탭 스트립 규칙([`Tooltip::placement_clear_of_native`])으로 `native` 영역을 피해 배치한다.
+/// `id`는 마커의 응답 id다. 누른 사이 앞 탭이 닫혀도 같은 탭의 마커로 남도록 호출자가 탭에서 만든다.
 /// `cell`은 마커가 든 탭 칸이며 위·아래가 모두 막혔을 때 스트립 안 후보의 기준이 된다.
 pub fn html_script_marker(
     ui: &mut egui::Ui,
+    id: egui::Id,
     theme: &Theme,
     kind: HtmlScriptMarkerKind,
     tooltip: &str,
@@ -363,7 +365,8 @@ pub fn html_script_marker(
             egui::Sense::hover(),
         ),
     };
-    let (rect, resp) = ui.allocate_exact_size(egui::vec2(hit, hit), sense);
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(hit, hit), egui::Sense::hover());
+    let resp = ui.interact(rect, id, sense);
     let color = if kind == HtmlScriptMarkerKind::Blocked && resp.hovered() {
         theme.html_script_marker_fg_hover()
     } else {

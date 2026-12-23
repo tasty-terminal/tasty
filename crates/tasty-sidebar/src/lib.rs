@@ -130,3 +130,10 @@ impl SidebarAnchor {
         ctx.data(|data| data.get_temp::<egui::Rect>(id.with("unclipped")))
     }
 }
+
+/// 시험용 워크스페이스 ID. 이름이 다르면 ID도 다르다.
+#[cfg(test)]
+fn test_id(name: &str) -> u32 {
+    name.bytes()
+        .fold(0, |id: u32, b| id.wrapping_mul(31).wrapping_add(b.into()))
+}

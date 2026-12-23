@@ -27,6 +27,7 @@ fn context(theme: &Theme) -> egui::Context {
 
 fn workspace(name: &str, is_active: bool) -> WorkspaceEntryView {
     WorkspaceEntryView {
+        id: crate::test_id(name),
         closing: false,
         loading_since: None,
         name: name.to_string(),
@@ -964,7 +965,7 @@ fn a_mark_tooltip_stands_above_its_mark_and_every_row_tooltip_faces_the_work_are
     let theme = theme(1.0);
     let delay = theme.tooltip_delay().to_secs_f64();
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1000.0, 600.0));
-    let card = crate::SidebarScope::MAIN.card_id(0);
+    let card = crate::SidebarScope::MAIN.card_id(1);
     let hover = |list: &[WorkspaceEntryView], work_area: WorkAreaSide, zone: egui::Id| {
         let (side, x) = match work_area {
             WorkAreaSide::Left => (tasty_bay_layout::BaySide::Right, 1000.0 - WIDTH),
@@ -1011,10 +1012,12 @@ fn a_mark_tooltip_stands_above_its_mark_and_every_row_tooltip_faces_the_work_are
     for work_area in [WorkAreaSide::Left, WorkAreaSide::Right] {
         let busy = [WorkspaceEntryView {
             busy_count: 3,
+            id: 1,
             ..workspace("busy", false)
         }];
         let refused = [WorkspaceEntryView {
             attach_refusal: Some("host refused".into()),
+            id: 1,
             ..workspace("refused", false)
         }];
         let (tips, mark) = hover(&refused, work_area, card.with("refusal"));
@@ -1042,9 +1045,13 @@ fn a_mark_tooltip_stands_above_its_mark_and_every_row_tooltip_faces_the_work_are
             loading_since: Some(tasty_utils::test_wait::ago(std::time::Duration::from_secs(
                 1,
             ))),
+            id: 1,
             ..workspace("farm", false)
         }];
-        let plain = [workspace("plain", false)];
+        let plain = [WorkspaceEntryView {
+            id: 1,
+            ..workspace("plain", false)
+        }];
         for rows in [&plain[..], &loading[..]] {
             let (tips, row) = hover(rows, work_area, card);
             assert_eq!(tips.len(), 1, "{work_area:?} {} {tips:?}", rows[0].name);
@@ -1246,4 +1253,98 @@ fn given_items_draw_an_icon_item_at_the_row_end_and_a_forced_look() {
         walk(&clipped.shape, settings, hover)
     });
     assert!(washed, "the forced hover wash was not laid on {settings:?}");
+}
+
+// ── 누른 사이 앞 항목이 닫힌 클릭 ──
+
+/// `before`에서 `widget`을 누르고, `after`를 그린 뒤 뗀다. 뗀 패스의 동작을 돌려준다.
+fn click_across(
+    before: &SidebarFullProps<'_>,
+    after: &SidebarFullProps<'_>,
+    widget: egui::Id,
+    pressed: egui::PointerButton,
+) -> Vec<SidebarFullAction> {
+    const HEIGHT: f32 = 600.0;
+    let ctx = context(before.theme);
+    drop(frame(&ctx, before, HEIGHT, Vec::new()));
+    let at = ctx.read_response(widget).expect("the widget").rect.center();
+    drop(frame(&ctx, before, HEIGHT, moved(at)));
+    drop(frame(&ctx, before, HEIGHT, button(at, pressed, true)));
+    drop(frame(&ctx, after, HEIGHT, Vec::new()));
+    frame(&ctx, after, HEIGHT, button(at, pressed, false)).actions
+}
+
+#[test]
+fn a_card_click_stays_on_its_workspace_when_an_earlier_one_closes_while_pressed() {
+    let theme = theme(1.0);
+    let kb = tasty_settings::KeybindingSettings::default();
+    let all = workspaces(3);
+    let pressed = crate::SidebarScope::MAIN.card_id(all[1].id);
+    let click = |after: &[WorkspaceEntryView], button| {
+        click_across(
+            &props(&theme, &kb, &all, &NO_UNREAD, None),
+            &props(&theme, &kb, after, &NO_UNREAD, None),
+            pressed,
+            button,
+        )
+    };
+    let closed = [all[0].clone(), all[2].clone()];
+    let left = click(&all[1..], egui::PointerButton::Primary);
+    assert!(
+        matches!(left.as_slice(), [SidebarFullAction::WorkspaceClicked(0)]),
+        "{left:?}"
+    );
+    let left = click(&closed, egui::PointerButton::Primary);
+    assert!(left.is_empty(), "{left:?}");
+    let right = click(&all[1..], egui::PointerButton::Secondary);
+    assert!(
+        matches!(
+            right.as_slice(),
+            [SidebarFullAction::WorkspaceContextMenu { ws_idx: 0, .. }]
+        ),
+        "{right:?}"
+    );
+    let right = click(&closed, egui::PointerButton::Secondary);
+    assert!(right.is_empty(), "{right:?}");
+}
+
+#[test]
+fn a_category_click_stays_on_its_category_when_an_earlier_one_goes_while_pressed() {
+    let theme = theme(1.0);
+    let kb = tasty_settings::KeybindingSettings::default();
+    let all: Vec<_> = (1..=3)
+        .map(|id| crate::CategorySectionView {
+            id,
+            label: format!("category {id}"),
+            collapsed: false,
+            entries: Vec::new(),
+        })
+        .collect();
+    let with = |categories| SidebarFullProps {
+        categories: Some(categories),
+        ..props(&theme, &kb, &[], &NO_UNREAD, None)
+    };
+    let pressed = crate::SidebarScope::MAIN.category_header_id(2);
+    let click = |after, button| click_across(&with(&all), &with(after), pressed, button);
+    let closed = [all[0].clone(), all[2].clone()];
+    let left = click(&all[1..], egui::PointerButton::Primary);
+    assert!(
+        matches!(
+            left.as_slice(),
+            [SidebarFullAction::CategoryHeaderToggle(2)]
+        ),
+        "{left:?}"
+    );
+    let left = click(&closed, egui::PointerButton::Primary);
+    assert!(left.is_empty(), "{left:?}");
+    let right = click(&all[1..], egui::PointerButton::Secondary);
+    assert!(
+        matches!(
+            right.as_slice(),
+            [SidebarFullAction::CategoryHeaderContextMenu { cat_id: 2, .. }]
+        ),
+        "{right:?}"
+    );
+    let right = click(&closed, egui::PointerButton::Secondary);
+    assert!(right.is_empty(), "{right:?}");
 }

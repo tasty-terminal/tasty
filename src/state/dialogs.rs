@@ -20,12 +20,12 @@ pub struct TerminalLinkMenu {
     pub(crate) remote_path: bool,
 }
 
-/// A pending native context menu request.
+/// A pending native context menu request. 화면을 제출한 뒤에 처리하며 그 사이 다른 요청이 대상을 닫거나 옮길 수 있어
+/// 순번이 아니라 ID를 담는다.
 #[derive(Clone)]
 pub enum PendingNativeMenu {
     Tab {
-        pane_id: u32,
-        tab_index: usize,
+        tab_id: u32,
         x: f32,
         y: f32,
     },
@@ -35,7 +35,7 @@ pub enum PendingNativeMenu {
         y: f32,
     },
     Workspace {
-        ws_idx: usize,
+        workspace_id: u32,
         x: f32,
         y: f32,
     },
@@ -214,15 +214,29 @@ pub struct PendingScriptConfirm {
 #[derive(Clone)]
 pub struct TabDragState {
     pub(crate) pane_id: u32,
-    pub(crate) tab_index: usize,
+    /// 끄는 동안 앞 탭이 닫힐 수 있어 순번이 아니라 ID를 담는다.
+    pub(crate) tab_id: u32,
     /// Current mouse x in logical pixels (for insert position calculation).
     pub(crate) current_x: f32,
+}
+
+#[cfg(feature = "gui")]
+impl TabDragState {
+    /// 끄는 탭이 그 pane에서 지금 놓인 순번. 닫혔거나 다른 pane으로 옮겨졌으면 None이다.
+    pub(crate) fn tab_index(
+        &self,
+        engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
+    ) -> Option<usize> {
+        let pane = engine.find_pane_by_id(self.pane_id)?;
+        pane.tabs.iter().position(|tab| tab.id == self.tab_id)
+    }
 }
 
 /// Workspace drag-and-drop state (UI-only, not persisted).
 #[derive(Clone)]
 pub struct WsDragState {
-    pub(crate) ws_idx: usize,
+    /// 끄는 동안 앞 워크스페이스가 닫힐 수 있어 순번이 아니라 ID를 담는다.
+    pub(crate) workspace_id: u32,
     /// Current mouse y in logical pixels (for insert position calculation).
     pub(crate) current_y: f32,
     /// 드래그를 시작한 사이드바의 변. 그 변의 워크스페이스 위젯만 드래그를 받는다.

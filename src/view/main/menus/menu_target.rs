@@ -2,56 +2,15 @@
 
 use crate::core::CoreState;
 
-/// workspace 메뉴를 연 대상. 인덱스는 에이전트의 닫기·이동으로 다른 workspace를 가리킬 수 있어 ID로 보관한다.
-#[derive(Debug, Clone, Copy)]
-pub(in super::super) struct WorkspaceMenuTarget {
-    workspace_id: Option<u32>,
-}
-
-impl WorkspaceMenuTarget {
-    pub(in super::super) fn capture(engine: &CoreState, ws_idx: usize) -> Self {
-        Self {
-            workspace_id: engine.workspace_at(ws_idx).map(|w| w.id),
-        }
-    }
-
-    /// 대상의 현재 인덱스. 대상이 사라졌으면 None이다.
-    pub(in super::super) fn resolve(&self, engine: &CoreState) -> Option<usize> {
-        engine.find_workspace_index_for_id(self.workspace_id?)
-    }
-}
-
-/// 탭 메뉴를 연 대상. 탭 순서가 바뀌어도 같은 탭을 가리키도록 ID로 보관한다.
-#[derive(Debug, Clone, Copy)]
-pub(in super::super) struct TabMenuTarget {
-    tab_id: Option<u32>,
-}
-
-impl TabMenuTarget {
-    pub(in super::super) fn capture(engine: &CoreState, pane_id: u32, tab_index: usize) -> Self {
-        Self {
-            tab_id: engine
-                .find_pane_by_id(pane_id)
-                .and_then(|p| p.tabs.get(tab_index))
-                .map(|t| t.id),
-        }
-    }
-
-    pub(in super::super) fn tab_id(&self) -> Option<u32> {
-        self.tab_id
-    }
-
-    /// 대상의 현재 (pane_id, 탭 인덱스). 대상이 사라졌으면 None이다.
-    pub(in super::super) fn resolve(&self, engine: &CoreState) -> Option<(u32, usize)> {
-        let tab_id = self.tab_id?;
-        let pane_id = engine.find_pane_for_tab(tab_id)?;
-        let index = engine
-            .find_pane_by_id(pane_id)?
-            .tabs
-            .iter()
-            .position(|t| t.id == tab_id)?;
-        Some((pane_id, index))
-    }
+/// 탭의 현재 (pane_id, 탭 인덱스). 탭이 사라졌으면 None이다.
+pub(in super::super) fn tab_position(engine: &CoreState, tab_id: u32) -> Option<(u32, usize)> {
+    let pane_id = engine.find_pane_for_tab(tab_id)?;
+    let index = engine
+        .find_pane_by_id(pane_id)?
+        .tabs
+        .iter()
+        .position(|t| t.id == tab_id)?;
+    Some((pane_id, index))
 }
 
 #[cfg(test)]
@@ -103,52 +62,20 @@ mod tests {
     }
 
     #[test]
-    fn workspace_target_follows_its_workspace_after_agent_close() {
+    fn a_tab_keeps_its_id_and_takes_its_new_position_after_a_reorder() {
         let before = fixture(vec![]);
-        let target = WorkspaceMenuTarget::capture(&before.core_state, 1);
-        let after = fixture(vec![E::WorkspaceClosed { id: 1 }]);
-        assert_eq!(target.resolve(&after.core_state), Some(0));
-        assert_eq!(after.core_state.workspace_at(0).unwrap().id, 2);
-    }
-
-    #[test]
-    fn workspace_target_follows_its_workspace_after_reorder() {
-        let before = fixture(vec![]);
-        let target = WorkspaceMenuTarget::capture(&before.core_state, 1);
-        let after = fixture(vec![E::WorkspaceMoved {
-            id: 2,
-            category: 0,
-            index: 0,
-        }]);
-        assert_eq!(target.resolve(&after.core_state), Some(0));
-    }
-
-    #[test]
-    fn workspace_target_is_gone_after_its_workspace_closes() {
-        let before = fixture(vec![]);
-        let target = WorkspaceMenuTarget::capture(&before.core_state, 1);
-        let after = fixture(vec![E::WorkspaceClosed { id: 2 }]);
-        assert_eq!(target.resolve(&after.core_state), None);
-    }
-
-    #[test]
-    fn tab_target_follows_its_tab_after_reorder() {
-        let before = fixture(vec![]);
-        let target = TabMenuTarget::capture(&before.core_state, 1, 1);
+        assert_eq!(tab_position(&before.core_state, 4), Some((1, 1)));
         let after = fixture(vec![E::TabMoved {
             id: 1,
             pane: 1,
             index: 2,
         }]);
-        assert_eq!(target.resolve(&after.core_state), Some((1, 0)));
-        assert_eq!(target.tab_id(), Some(4));
+        assert_eq!(tab_position(&after.core_state, 4), Some((1, 0)));
     }
 
     #[test]
-    fn tab_target_is_gone_after_its_tab_closes() {
-        let before = fixture(vec![]);
-        let target = TabMenuTarget::capture(&before.core_state, 1, 0);
+    fn a_closed_tab_has_no_position() {
         let after = fixture(vec![E::TabClosed { id: 1 }]);
-        assert_eq!(target.resolve(&after.core_state), None);
+        assert_eq!(tab_position(&after.core_state, 1), None);
     }
 }

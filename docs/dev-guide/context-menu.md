@@ -43,7 +43,7 @@ egui render 루프 안에서는 OS 네이티브 메뉴를 직접 호출할 수 �
 
 ```rust
 pub enum PendingNativeMenu {
-    Tab { pane_id: u32, tab_index: usize, x: f32, y: f32 },
+    Tab { tab_id: u32, x: f32, y: f32 },
     Pane { pane_id: u32, x: f32, y: f32 },
     ExplorerFavorite { surface_id: u32, path: PathBuf, x: f32, y: f32 },
     // … (전체 목록은 src/state/dialogs.rs)
@@ -313,5 +313,6 @@ feature 에 없으므로, 둘 중 하나라도 빠지면 이름 필터에 **실�
 1. `PendingNativeMenu` variant 추가(좌표 `x/y` 필수).
 2. egui `secondary_clicked()` → `pending_native_menu` 설정.
 3. `process_pending_native_menu()` 에 match 분기 → 핸들러에서 `open_native_menu(x, y, &items, cont)` 호출(`show_context_menu` 직접 호출 금지).
-4. 대상은 인덱스가 아니라 ID로 캡처하고, continuation 시작부에서 현재 위치를 다시 찾는다. 메뉴가 열려 있는 동안 에이전트가 대상을 닫거나 순서를 바꿀 수 있다. 사라졌으면 반환한다. workspace·탭 메뉴는 `src/view/main/menus/menu_target.rs`의 `WorkspaceMenuTarget`·`TabMenuTarget`을 쓴다.
+4. variant에는 대상의 인덱스가 아니라 우클릭한 순간의 ID를 담는다. 메뉴는 그 화면을 제출한 뒤에 열리고, 제출하는 동안과 메뉴가 열려 있는 동안 에이전트가 대상을 닫거나 순서를 바꿀 수 있다. workspace와 탭 메뉴는 항목을 만들기 전과 continuation 시작부에서 ID로 현재 위치를 찾는다. 항목을 만들 때 이미 닫혔으면 메뉴를 열지 않는다. 그 뒤에 닫히면 메뉴는 열릴 수 있고, 고른 항목은 버린다.
+   우클릭을 받는 위젯의 id도 순번이 아니라 ID로 만든다. egui는 누를 때의 위젯 id를 기억했다가 뗄 때 찾으므로, 순번이면 누른 사이 앞 항목이 닫혔을 때 옆 항목이 클릭된다.
 5. 항목 텍스트는 `crate::i18n::t()` + `lang/{en,ko,ja,zh-Hans}.toml` 키 추가.

@@ -84,9 +84,10 @@ pub(crate) fn paint_ws_count_badge(
 }
 
 /// 표본 사이드바의 워크스페이스 행. 본체 행 입력(`WorkspaceEntryView`)을 그대로 쓴다.
-/// (이름, 완료 배지 수, 활성, 원격 미러).
-fn entry(name: &str, completion: usize, active: bool, mirror: bool) -> WorkspaceEntryView {
+/// (워크스페이스 ID, 이름, 완료 배지 수, 활성, 원격 미러).
+fn entry(id: u32, name: &str, completion: usize, active: bool, mirror: bool) -> WorkspaceEntryView {
     WorkspaceEntryView {
+        id,
         closing: false,
         loading_since: None,
         name: name.to_owned(),
@@ -108,18 +109,18 @@ fn entry(name: &str, completion: usize, active: bool, mirror: bool) -> Workspace
 /// "infra" 는 mirror + 완료 배지 공존 데모(채널 분리: glyph / badge 별도 축).
 pub(crate) fn flat_entries() -> Vec<WorkspaceEntryView> {
     vec![
-        entry("main", 0, true, false),
-        entry("infra", 2, false, true),
-        entry("agent", 0, false, false),
+        entry(1, "main", 0, true, false),
+        entry(2, "infra", 2, false, true),
+        entry(3, "agent", 0, false, false),
     ]
 }
 
 /// 카테고리 그룹 데모 데이터 (디자인 데모셋: normal / Services / Archived). 행은 전역 인덱스를 유지한다.
 fn category_sections() -> (Vec<WorkspaceEntryView>, Vec<CategorySectionView>) {
     let workspaces = vec![
-        entry("main", 0, true, false),
-        entry("review", 3, false, false),
-        entry("agent", 0, false, true),
+        entry(1, "main", 0, true, false),
+        entry(2, "review", 3, false, false),
+        entry(3, "agent", 0, false, true),
     ];
     let sections = vec![
         CategorySectionView {
