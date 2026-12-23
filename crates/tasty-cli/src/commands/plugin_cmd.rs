@@ -3,6 +3,7 @@
 use clap::Subcommand;
 
 use super::machine::MachineCommands;
+use super::network::NetworkCommands;
 use super::passkey::PasskeyCommands;
 use super::remote_profile::RemoteProfileCommands;
 
@@ -302,5 +303,11 @@ pub enum ToolCommands {
     Machine {
         #[command(subcommand)]
         command: MachineCommands,
+    },
+    /// Network node role and labels of this machine, and the graph a master builds
+    /// by configuring the machines on its machine list.
+    Network {
+        #[command(subcommand)]
+        command: NetworkCommands,
     },
 }

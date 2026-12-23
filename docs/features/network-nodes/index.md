@@ -1,9 +1,9 @@
 # 네트워크 노드 (마스터 · 허브 · leaf)
 
-- **Status**: Planned — 설계만 있다. 이 문서의 동작은 아직 코드에 없다.
+- **Status**: Partial — 신원(기기 ID·역할·라벨), 구성(허브의 다시 보내기, 그래프 취합, 제외 목록, `depth` 상한, 크기 제한, 부분 갱신), 구성 적용과 소속, 허브의 한 칸 넘기기, 마스터가 보내는 해제, 라벨 재조회, 주기 통신과 "위로 올릴 목록"(항목은 시험 항목뿐이다)이 코드에 있다. 구현된 범위는 "구현된 범위"에 적었다. 나머지 동작은 아직 코드에 없다.
 - **주체**: 로컬 사용자, AI Agent
 - **설계**: 이 문서
-- **코드**: 없음. 얹을 자리는 `crates/tasty-settings`, `crates/tasty-machines`, `crates/tasty-remote`, `crates/tasty-task-runtime/src/runner_host/network.rs`, `src/adapters/production/tcp_ipc_server/request_channel.rs`
+- **코드**: `crates/tasty-network-nodes`(구성 요청·응답 `wire.rs`, 허브가 요청을 넘기는 규칙 `forward.rs`, 응답의 크기 제한 `size.rs`, 그래프 취합 `graph.rs`, 저장된 그래프를 새 응답으로 고치기 `update.rs`, 소속과 구성 적용·해제의 판정 `membership.rs`, 내려보낼 해제와 적용의 대상과 순서 `plan.rs`, 주기 통신의 요청·응답과 목록의 번호·`ack` 규칙 `upward.rs`, 기기 ID 기록 `peers.rs`. 값의 계산과 직렬화 형식만 있고 파일을 읽고 쓰지 않는다), `crates/tasty-settings/src/network.rs`(`[network]` 절), `crates/tasty-network-runtime`(구성 요청에 답하기 `answer.rs`, 마스터의 구성 실행 `master.rs`, 허브의 전달 `hub.rs`, 머신 목록 전부에 보내고 모으기 `fanout.rs`, 머신 목록과 요청 채널 `below.rs`, 머신 하나로 가는 접속 `link.rs`, 흐름상 하위로 열어 두는 채널 `channels.rs`, 이 머신의 소속과 위에서 온 구성 적용·해제 받기 `membership.rs`, 요청 채널로 온 요청 가르기와 한 칸 넘기기 `relay.rs`, 마스터가 흐름을 따라 보내는 요청 `down.rs`, 마스터가 내려보내는 해제와 구성 적용 `establish.rs`, 라벨 재조회 `labels.rs`, 이 노드의 "위로 올릴 목록"과 `network.pull`에 답하기 `outbox.rs`, 마스터의 받은 항목 목록 `inbox.rs`, 흐름상 하위를 주기마다 당기는 스레드 `poll.rs`, 주 스레드가 읽는 사본 `view.rs`, 저장 위치와 파일 읽기·쓰기, 그래프 보이기 `store.rs`, 역할과 진행 상태 `service.rs`; 기기 ID · 데이터 폴더 · 버전은 `Host` trait로, 머신 목록과 머신으로 가는 요청 채널은 `Below` trait로 받아 `tasty-machines`·`tasty-remote`에 의존하지 않는다), `src/network_nodes.rs`(`Host`와 `Below`의 구현: 머신 목록 읽기와 attach 프로필로 요청 채널 열기. 설정 변경과 요청 채널을 서비스에 잇는다), `src/adapters/ipc/handler/network.rs`(IPC), `src/adapters/production/tcp_ipc_server/request_channel.rs`(요청 채널 갈래). 아직 없는 동작 가운데 규칙(목록의 번호와 ack, 머신 고르기와 가중치)은 `crates/tasty-network-nodes`에, 실행(주기 통신, 목록 저장)은 `crates/tasty-network-runtime`에 역할마다 모듈을 나눠 얹는다. task 실행(`crates/tasty-task-runtime`)과 만나는 자리는 trait 하나로 잇고 두 crate가 서로에 의존하지 않는다
 - **화면**: 없음 — 디자인 대기. 설정 화면의 탭과 구성 화면은 디자인이 나온 뒤에 만든다. 화면에 둘 것으로 정해진 요소는 "인터페이스"에 적었다.
 
 ## 목적
@@ -13,6 +13,41 @@
 마스터가 정하는 것은 task를 돌릴 머신뿐이다. 라벨, 자원 풀, 이름 붙인 한도는 머신 자신의 설정이고 그 머신이 관리한다. 네트워크 전체에 걸친 풀이나 한도는 없다.
 
 workflow의 실행 모델, workspace 지정, 자원 풀과 이름 붙인 한도의 동작은 [Workflow 모델과 원칙 문서](../../design/systems/workflow.md)가 정한다. 이 문서는 그 가운데 네트워크에 걸친 부분을 다룬다.
+
+## 구현된 범위
+
+지금 코드에 있는 것은 다음이다(2026-12-23). 이 밖의 절은 설계다.
+
+- 설정 `[network]`의 `role`·`labels`·`max_depth`·`exclude`. 역할과 라벨은 `tasty tool network role`·`labels`(IPC `network.role_get`·`role_set`·`labels_get`·`labels_set`)로 읽고 바꾼다. `labels set`은 설계의 인터페이스 목록에 없던 명령이다. 라벨을 설정 파일을 직접 고치지 않고 바꾸는 데 쓴다.
+- `system.info`의 `device_id`·`network_role`·`network_labels`와 capability `network.nodes`.
+- 주 스레드의 규칙: 주 스레드(화면을 그리는 스레드, headless에서는 명령을 처리하는 스레드)는 네트워크 상태 파일(소속, 그래프, 두 목록, 기기 ID 기록, 머신 목록)을 읽거나 쓰지 않고, 네트워크 스레드가 파일이나 다른 머신을 기다리는 동안 쥐는 잠금을 기다리지 않는다. 네트워크 스레드는 파일을 읽거나 쓴 직후에 그 값을 메모리의 사본(`view.rs`)으로 내보내고, 주 스레드가 받는 조회(`network.membership`·`network.pending`·`network.show`)와 구성·라벨 재조회의 시작은 그 사본에서 답하고 바로 돌아온다. 시작할 때의 파일 읽기는 따로 띄운 스레드가 하고, 그 읽기가 끝나기 전의 조회는 `state_loading`으로 거절한다. 구성을 시작할 때 머신 목록은 구성 스레드가 읽으므로, 읽지 못하면 시작을 거절하지 않고 그 구성이 실패로 끝난다. debug 빌드는 주 스레드가 이 파일이나 잠금에 닿으면 그 자리에서 멈춘다. 뒤에 더하는 기능(맡기기, 결과)도 이 규칙을 따른다.
+- 요청 채널의 `network.configure`. leaf는 자기 정보만 답한다. 이미 다른 마스터의 네트워크에 속한 노드도 다시 보내지 않고 "다른 네트워크 소속"으로 답한다(다른 마스터인지를 먼저 본다). 허브는 자기 머신 목록의 머신에 동시에 다시 보내고(`path`에 자기를 더하고 `depth`를 하나 줄인다) 돌아온 응답을 고치지 않고 올린다. 받은 `depth`가 0인 허브는 접속하지 않고 연결선도 싣지 않는다. 자기 머신 목록을 읽지 못한 허브는 연결선 없이 `links_unread: true`로 답한다. 목록이 빈 것과 다르다. 요청의 `path`가 마스터에서 시작해 handshake가 확인한 보낸 쪽에서 끝나지 않거나 `max_response_bytes`가 64 KiB~1 MiB 밖이면 `-32602`로 거절한다. 멈추는 답은 "이미 지나온 노드", "다른 마스터", "다른 네트워크 소속" 셋이다.
+- 허브의 여유: 허브는 하위에 `remaining_ms`에서 여유(받은 값의 5분의 1, 0.5초보다 작지 않다)를 뺀 값을 준다. 하위가 내보내야 하는 때에서 여유의 절반이 더 지나면 모으기를 끝내고, 그때까지 답하지 않은 하위의 연결선을 "응답 없음"으로 적어 올린다. 받은 `remaining_ms`가 600초보다 크면 600초로 본다. 접속에 시한을 다 써 남은 시간이 0이면 구성 요청을 보내지 않고 그 연결선을 "응답 없음"으로 적는다. `remaining_ms`가 0인 요청을 받은 허브는 다시 보내지 않고 자기 정보만 답한다.
+- 크기 제한: 올릴 응답(봉투 몫 256바이트 포함)이 요청의 `max_response_bytes`를 넘으면 실패 응답(`too_large: true`)을 올린다. 자기 노드 정보, 자기 머신 목록의 연결선, 아래에서 올라온 응답의 차례로 제한 안에 드는 만큼 싣는다. 통째로 들지 않는 아래 응답은 그 응답의 노드 정보와 연결선을 같은 차례로 드는 만큼 싣는다. 마스터는 "크기 제한을 넘음" 연결선이 하나라도 있으면 구성을 실패로 끝낸다.
+- 마스터의 구성: `tasty tool network configure [--under <기기 ID>] [--timeout <초>] [--max-response <바이트>]`(IPC `network.configure`·`network.configure_status`). 자기 머신 목록의 머신에 동시에 접속해 응답을 모으고, 기기 ID로 합쳐 흐름(`depth`·`parent`)과 상태를 정한 그래프를 저장한다. 직접 붙은 노드에 `depth`로 `max_depth - 1`을 보낸다. 연결선의 결과는 닿음, 연결 불가, 응답 없음, 크기 제한을 넘음, 옛 버전, 제외됨, 다른 네트워크 소속, 다른 마스터, 이미 지나온 노드다. 응답 대기 시한은 1~600초, 크기 제한값은 64 KiB~1 MiB를 받는다. 1 MiB보다 큰 값은 요청 채널의 프레임 상한을 올리기 전까지 거절한다.
+- 제외 목록: `tasty tool network exclude add|remove <기기 ID>`, `exclude list`(IPC `network.exclude_add`·`exclude_remove`·`exclude_list`). `add`와 `remove`는 마스터에서만 받고, 마스터가 아니면 구성 명령과 같은 `not_master`로 거절한다. 마스터의 설정에 저장되고 구성 요청에 실려 허브까지 간다. 보내는 쪽은 그 프로필의 기기 ID 기록이 목록에 있으면 접속하지 않고, 기록이 없으면 handshake 뒤에 거른다.
+- 그래프와 기록 파일(데이터 폴더의 `network/`): `graph.json`(흐름에 쓰는 그래프), `graph-failed.json`(마지막으로 실패한 구성의 지도), `peers.json`(프로필 이름마다 마지막으로 확인한 기기 ID). `tasty tool network show [--failed]`(IPC `network.show`)가 저장된 그래프를 낸다.
+- 다시 구성할 때 앞 그래프와 합치기: 자기 머신 목록을 모아 답한 노드에서 나가는 연결선은 그 응답의 것으로 바꾼다. 요청을 받았지만 답하지 못한 노드, 머신 목록을 읽지 못했다고 답한 허브(`links_unread`), "이미 지나온 노드"로 멈춘 답을 낸 노드에서 나가던 연결선과 그 아래의 노드는 앞 그래프의 값을 그대로 옮겨 온다. 그래서 순환이 있는 네트워크에서 한 노드 아래만 다시 구성해도 그 위 노드의 다른 가지는 바뀌지 않는다. 답하지 못한 노드("응답 없음"·"연결 불가")는 `applied_config_id`도 앞 값을 옮겨 온다. 그 노드를 나중에 목록에서 빼면 해제가 나간다. 앞 그래프에 그 노드의 흐름이 없으면 그 노드를 가리키는 연결선을 적은 "연결됨" 노드 가운데 가장 얕은(같으면 기기 ID가 작은) 노드를 거쳐 보낸다. 목록에서 빠졌거나 제외돼 요청을 받지 않은 노드의 아래는 뺀다. 실패한 구성의 지도에는 이번에 모은 것만 담는다.
+- 부분 갱신: `configure --under <기기 ID>`(IPC `network.configure`의 `under`)는 저장된 그래프의 "연결됨" 노드 하나에 구성 요청을 흐름을 따라 넘기고, 돌아온 응답으로 그 노드에서 나가는 연결선과 그 아래를 바꾼다. 마스터 자신과 "연결됨"이 아닌 노드는 대상이 아니다(`bad_under`). 요청의 `path`는 마스터에서 그 노드의 상위까지의 흐름이고 `depth`는 `max_depth`에서 그 노드의 depth를 뺀 값이다. 그 노드가 내보내야 하는 때(`remaining_ms`)는 응답 대기 시한에서 허브의 여유와 같은 몫을 뺀 값이다. 요청이 그 노드에 닿지 못했거나 답을 얻지 못하면 구성은 실패로 끝나고 그래프는 바뀌지 않는다.
+- 구성 적용: 구성이나 부분 갱신이 성공하면 마스터가 해제를 먼저(앞 그래프의 depth가 큰 노드부터), 그다음 구성 적용을(depth가 작은 노드부터) 내려보낸다. 구성 적용은 "연결됨" 노드 모두에 간다. 받은 노드는 소속 정보(마스터, 상위, `depth`, `config_id`, 흐름상 하위 목록)를 데이터 폴더의 `network/membership.json`에 저장한다. 요청에 적힌 상위가 보낸 것만 받고, 이미 다른 마스터의 네트워크에 속해 있으면 거절한다(`other_network`). 거절한 노드는 마스터가 "다른 네트워크 소속"으로 고치고 흐름을 다시 계산해, `parent`·`depth`·흐름상 하위 목록이 바뀐 노드에 새 `config_id`로 구성 적용을 다시 보낸다. 그래프의 노드에는 마지막으로 적용한 `config_id`(`applied_config_id`)가 적힌다. 구성의 끝난 상태에는 노드마다의 해제와 적용 결과가 `membership.released`·`membership.applied`로 실린다.
+- 소속 조회: `tasty tool network membership`(IPC `network.membership`)이 이 머신의 소속 정보를 낸다. 속해 있지 않으면 `null`이다.
+- 하위 채널: 마스터와 허브는 흐름상 하위의 기기 ID를 기기 ID 기록에서 프로필로 찾아 요청 채널을 열어 둔다. 흐름상 하위 목록에서 빠진 하위의 채널은 닫는다. 채널 하나는 요청을 하나씩 처리한다. 쥐고 있던 채널이 끊겨 있으면 다음 요청 때 한 번 다시 열어 보낸다. 다시 시작한 허브는 넘길 요청이 올 때 소속 정보의 하위로 채널을 연다.
+- 한 칸 넘기기: `network.relay { master, route, method, params, key?, timeout_ms }`. 마스터는 흐름의 첫 노드에 보내고 `route`에 그 뒤의 기기 ID를 적는다. 받은 노드는 `route`가 비었으면 마지막 노드로서 처리하고, 아니면 `route`의 첫 기기로 가는 하위 채널에 나머지를 넘긴다. 넘기는 것은 소속 정보의 마스터가 `master`와 같고 소속 정보의 상위가 보낸 것, 그리고 다음 기기가 흐름상 하위인 것뿐이다. 마지막 노드가 받는 메서드는 `network.configure`·`network.apply`·`network.release`·`system.info`다. 앞의 셋은 각자의 받는 조건을 따르고 `system.info`는 자기 네트워크의 상위가 보낸 것만 받는다. 넘기는 노드가 낸 실패에는 오류의 `data.relay`(`{at, next, sent}`)가 있고 마지막 노드가 낸 실패에는 없다. `sent`가 `false`면 다음 노드에 아무것도 보내지 않은 것이다(`not_member`·`not_below`·`relay_not_sent`). 보낸 뒤 답을 받지 못했으면 `relay_no_answer`다. 아래에서 난 오류와 `net.response_too_large`는 고치지 않고 올린다. `key`는 중간 노드가 해석하지 않고 넘기고 마지막 노드가 그 요청의 멱등 키로 쓴다.
+- 해제: 마스터는 앞 그래프에서 구성 적용을 받은 노드 가운데, 새 그래프에 가리키는 연결선이 하나도 남지 않은 노드와 "제외됨"이 된 노드에 `network.release { master, config_id }`를 앞 그래프의 흐름으로 보낸다. `config_id`는 그 노드에 마지막으로 적용한 값이다. 받은 노드는 소속 정보의 상위가 보낸 것만 받고(`not_parent`), 지금 소속의 `config_id`가 같을 때만 소속 정보를 지운다(다르면 `{released: false, reason: "other_config"}`). 허브는 지우기 전에 흐름상 하위마다 해제를 보낸다. 하위에 싣는 `config_id`는 그 허브가 그 하위로 넘긴 마지막 구성 적용의 값이다(주기 통신이 생기면 그 `status`에서 읽는다). 닿지 않은 하위는 기다리지 않고 답에 적는다.
+- 라벨 재조회: `tasty tool network labels refresh [<기기 ID>]`(IPC `network.labels_refresh`)는 마스터가 "연결됨" 노드에 `system.info`를 흐름을 따라 넘겨 라벨을 다시 읽고 그래프에 적는다. 구성과 같은 자리에서 돌아 둘이 함께 돌지 않고, 끝난 상태는 `network.configure_status`로 읽는다.
+- 받지 않은 `network.*` 요청은 `-32026`과 `data.reason`(`not_master`·`configure_running`·`unknown_config`·`no_device_key`·`no_data_home`·`machines_unreadable`·`graph_unreadable`·`state_loading`·`configure_not_started`·`bad_max_response`·`bad_under`·`bad_node`·`membership_unreadable`·`membership_unsaved`·`other_network`·`not_parent`·`not_member`·`not_below`·`relay_not_sent`·`relay_no_answer`·`outbox_unusable`·`inbox_unusable`·`item_too_large`)으로 답한다.
+- 구성은 시작할 때의 설정(역할·라벨·`max_depth`·제외 목록)으로 끝까지 간다. 도는 동안 역할이나 라벨을 바꿔도 그 구성의 그래프에는 시작할 때의 마스터 정보가 저장된다.
+- 모으는 시한까지 끝나지 않은 머신 가운데 연결이 맺어져 기기 ID를 확인한 머신은 "응답 없음"이고, 연결이 맺어지지 않은 머신은 "연결 불가"다.
+- `max_depth`를 바꾸는 명령은 없다. 설정 파일의 `[network] max_depth`로 정한다.
+
+- 주기 통신: 마스터와 허브는 흐름상 하위마다 스레드 하나와 주기 통신용 요청 채널 하나를 두고 `[network] poll_interval_ms`(기본 1000, 100~600000)마다 `network.pull { master, config_id, ack }`을 부른다. 마스터는 저장된 그래프에서 자기의 흐름상 하위를, 그 밖의 노드는 소속 정보의 흐름상 하위를 당긴다. 소속이 없는 노드는 당기지 않는다. 주기 통신 스레드는 마스터이거나 소속이 있는 동안에만 돈다. 소속을 저장하거나 지웠을 때, 역할이 바뀌었을 때, 구성이 끝났을 때 켜고 끈다. 네트워크를 쓰지 않는 Tasty에는 이 스레드가 없다. 당길 대상은 1초 안에 다시 읽는다. 답을 기다리는 시간은 10초고, 답을 얻지 못한 채널은 버리고 다음 주기에 다시 연다. `replies`는 아직 싣지 않는다.
+- `network.pull`의 응답은 `{ status: { role, config_id }, items, next }`다. `status.config_id`는 그 노드의 소속의 `config_id`고 속해 있지 않으면 `null`이다. 소속 정보의 상위가 자기 네트워크의 마스터 이름으로 당길 때만 `ack`를 듣고 항목을 싣는다. 다른 머신에는 `status`만 답하고 `next`는 받은 `ack` 그대로다. 실은 항목이 없을 때의 `next`도 받은 `ack` 그대로다.
+- "위로 올릴 목록"은 데이터 폴더 `network/outbox.json`에 둔다. 항목은 `{ origin, seq, slot, kind, body }`(처음 만든 기기 ID와 순번, 자리 번호, 종류, 내용)와 실어 보낸 기록 `sent { count, first_ms, last_ms }`다. 허브가 하위마다 어디까지 받아 저장했는지(다음에 보낼 `ack`)도 같은 파일에 있어, 받은 항목과 그 `ack`가 함께 저장된다. 쓰기는 내용을 디스크에 내린 뒤 바꿔 넣는다. `ack`는 자리 번호가 그 값 이하이고 실어 보낸 적이 있는 항목만 지운다. 응답 하나에는 자리 번호 순서로 프레임(1 MiB)에서 8 KiB를 뺀 크기까지 싣고, 그 크기에 혼자 들지 않는 항목은 만들 때 `item_too_large`로 거절한다.
+- 마스터의 받은 항목 목록은 `network/inbox.json`이다. 받아 저장한 항목(`waiting`)을 하나씩 처리해 `handled`로 옮기고, 이미 받았거나 처리한 `(origin, seq)`는 다시 두지 않는다. 다시 시작한 마스터는 저장돼 있던 `waiting`을 처리한다. 지금 올라오는 항목은 debug 빌드의 시험 항목(`network.debug_outbox_push`, 종류 `debug`)뿐이라 처리는 `handled`에 적는 것이다.
+- `tasty tool network pending`(IPC `network.pending`)은 `{ items, last_pulled_at_ms, pulling, received }`다. `items`의 항목마다 `state`가 실어 보낸 적이 있으면 `not_taken`("상위가 가져가지 않음"), 없으면 `not_asked`("아직 묻지 않음")다. `last_pulled_at_ms`는 소속 정보의 상위가 마지막으로 당겨 간 시각이고 다시 시작하면 비워진다. `pulling`은 이 노드가 당기는 하위마다의 상태 `{ device_id, last_pulled_at_ms, failures, opens, error, status }`(`failures`는 이어서 실패한 횟수, `opens`는 주기 통신용 채널을 연 횟수)다. `received`는 마스터의 받은 항목 목록 `{ waiting, handled }`이고 마스터가 아니면 `null`이다. `network.show`의 그래프에는 같은 하위별 상태가 `poll`로 붙는다(실패한 구성의 지도에는 붙지 않는다).
+- 소속을 벗은 노드의 목록에 남은 항목과 그 뒤에 담은 항목은 지우지 않고 조회에 보인다.
+
+아직 없는 것: 주기 통신의 `replies`와 시험 항목 말고의 항목 종류(제출·결과·상태 변화), 거부("거부함"의 답)와 스스로 벗기(`membership leave`), 전하지 못한 해제의 기록과 다시 알리기, 이탈 통지 기간, 하위에 다른 기기가 나타났을 때의 갱신, 구성 적용이 닿지 않은 노드의 처리(구성의 끝난 상태에 결과만 남는다), 머신 고르기와 맡기기, 제출 넘기기, `local` 선언, 1 MiB보다 큰 크기 제한값, 화면.
 
 ## 지금의 원격 배치와의 관계
 
@@ -95,7 +130,7 @@ placement_weight = "..." # 마스터만 읽는다. 머신 고르기의 가중치
 
 ### 통신 길
 
-노드 사이의 통신은 handshake v2 [원격 요청 채널](../remote-attach/index.md#원격-요청-채널)로 한다. 이 채널은 상대의 기기 ID를 서명으로 확인하고, 연결을 열어 둔 채 호출마다 시한을 줄 수 있다. 지금 이 채널이 받는 메서드는 `workspace.overview`와 `workspace.create`뿐이므로 이 기능의 메서드(`network.configure`·`network.apply`·`network.release`·`network.relay`·`network.pull`)를 더 받게 한다. 이 메서드들은 다른 머신에 접속해 기다리는 일이 있어 주 스레드의 IPC 명령 큐가 아니라 별도 스레드에서 처리한다.
+노드 사이의 통신은 handshake v2 [원격 요청 채널](../remote-attach/index.md#원격-요청-채널)로 한다. 이 채널은 상대의 기기 ID를 서명으로 확인하고, 연결을 열어 둔 채 호출마다 시한을 줄 수 있다. 이 채널이 받는 메서드는 `workspace.overview`, `workspace.create`와 이 기능의 `network.configure`·`network.apply`·`network.release`·`network.relay`·`network.pull`이다. `network.pull`은 넘겨받은 요청(`network.relay`)의 마지막 노드로는 받지 않는다. 이 기능의 메서드는 다른 머신에 접속해 기다리는 일이 있어 주 스레드의 IPC 명령 큐를 거치지 않고 그 연결의 스레드에서 답한다. 넘겨받은 요청의 마지막 노드가 `system.info`를 처리할 때만 그 요청을 IPC 명령 큐에 넣는다.
 
 - 요청 채널 하나는 요청을 하나씩 처리한다. 오래 걸리는 요청이 주기 통신을 막지 않도록 하위 하나에 주기 통신용 채널과 그 밖의 요청용 채널을 따로 연다.
 - 이 채널의 요청 하나와 응답 하나는 각각 한 프레임(지금 1 MiB)을 넘을 수 없다. 넘을 수 있는 자리마다의 규칙은 "구성 응답의 크기 제한", "아래 방향", "위 방향", "넘긴 workflow의 상태와 결과"에 적었다.
@@ -287,7 +322,7 @@ placement_weight = "..." # 마스터만 읽는다. 머신 고르기의 가중치
   - "제외됨"이 됐을 때.
 - 그 노드를 가리키던 쪽이 이번 구성에서 요청을 받았지만 답하지 못했으면 뺀 것이 아니다. 그런 노드와 연결선은 앞 그래프의 값을 그대로 옮겨 오고 해제를 보내지 않는다. 옮겨 온 것도 재구성의 3~5번을 같이 거치므로, 위의 허브가 "응답 없음"이면 "흐름 없음"으로 남는다.
 - 가리키던 쪽이 목록에서 빠졌거나 제외돼 이번 구성에서 요청을 받지 않았으면 옮겨 오지 않는다. 그 아래의 노드와 연결선도 그래프에서 뺀다. 다른 길로 닿는 노드는 그 길의 연결선으로 남는다. 빠지는 허브가 해제를 받아 아래로 전파하므로 함께 빠진 노드도 소속을 잃는다.
-- 허브의 소속이 해제되면 그 허브가 아래 노드들에 해제를 전파한다(2026-12-22 결정). 마스터의 해제를 받았을 때, 자기 마스터를 거부 목록에 넣었을 때, 그 머신에서 명령으로 벗을 때 모두 같다. 허브는 흐름상 하위마다 `network.release`를 보내고, 받은 하위가 허브면 같은 일을 되풀이한다. 하위 채널은 이탈 통지 기간이 지난 뒤에 닫는다(아래 "이탈과 멈춤 확인"). 닿지 않은 하위는 기다리지 않고 "전하지 못한 해제"로 적어 둔다.
+- 허브의 소속이 해제되면 그 허브가 아래 노드들에 해제를 전파한다(2026-12-22 결정). 마스터의 해제를 받았을 때, 자기 마스터를 거부 목록에 넣었을 때, 그 머신에서 명령으로 벗을 때 모두 같다. 허브는 자기 소속을 먼저 지운 뒤 흐름상 하위마다 `network.release`를 보내고, 받은 하위가 허브면 같은 일을 되풀이한다. 하위에 접속하고 답을 기다리는 동안에도 그 허브의 소속 조회(`network.membership`)는 바로 답한다. 하위 채널은 이탈 통지 기간이 지난 뒤에 닫는다(아래 "이탈과 멈춤 확인"). 닿지 않은 하위는 기다리지 않고 "전하지 못한 해제"로 적어 둔다.
 - 노드는 소속 정보에 적힌 상위의 채널로 온 해제만 받는다. 마스터의 해제도 흐름을 따라 그 상위를 거쳐 온다.
 - 해제는 끝내려는 소속의 `config_id`를 싣는다. 받은 노드는 지금 소속의 `config_id`가 그 값과 같을 때만 해제한다. 다르면 아무것도 하지 않고 그렇게 답한다. 그래서 같은 상위로 다시 편입된 뒤에 도착한 옛 해제는 새 소속을 지우지 못한다. 마스터가 보내는 해제는 그 노드에 마지막으로 적용한 `config_id`를 싣고, 허브가 전파하는 해제는 주기 통신의 `status`로 알고 있는 그 하위의 `config_id`를 싣는다. "전하지 못한 해제"의 기록에도 이 값을 적는다.
 - "연결 불가", "응답 없음"으로 바뀐 노드는 뺀 것이 아니다. 그래프에 남고 소속도 그대로다. 그 아래에 있어 "흐름 없음"이 된 노드도 같다.
@@ -549,7 +584,7 @@ workflow와 task는 `local`로 따로 선언할 수 있다(2026-12-22 결정). `
 
 한 컴퓨터에서 데이터 폴더(`TASTY_HOME`)가 다른 Tasty 여러 개를 띄우고 loopback 직결 프로필로 서로를 머신 목록에 올린다. 지금 `tests/attach_common/machines.rs`가 쓰는 방식이다.
 
-기기 키는 데이터 폴더마다 따로 만들어지지만, 시험 빌드(`test-support` feature)의 Tasty는 데이터 폴더와 상관없이 임시 폴더의 키 하나를 쓴다(`crates/tasty-ipc/src/remote_link.rs`의 `device_key`). 그 빌드에서는 모든 인스턴스의 기기 ID가 같아 서로 같은 머신으로 판정된다. 이 기능의 통합 시험은 인스턴스마다 다른 기기 키를 쓰는 빌드나 설정에서 돌린다.
+기기 키는 데이터 폴더마다 따로 만들어진다. 시험 빌드(`test-support` feature)의 Tasty는 환경변수 `TASTY_HOME`을 받았으면 그 폴더의 키를 쓰고, 받지 않았으면 임시 폴더의 키 하나를 쓴다(`crates/tasty-ipc/src/remote_link.rs`의 `device_key`). 통합 시험의 인스턴스는 모두 `TASTY_HOME`을 따로 받으므로 인스턴스마다 기기 ID가 다르고, 한 인스턴스가 거는 쪽일 때의 기기 ID와 받는 쪽일 때의 기기 ID가 같다.
 
 - 단위(그래프): 사슬, 다이아몬드(긴 길의 응답이 먼저 도착), 길이가 같은 두 길에서 부모의 기기 ID가 작은 쪽이 `parent`가 되는 것, A ↔ B 순환, 같은 기기가 세 길로 나오는 경우, 서로 다른 허브가 보고한 기기 미확인 노드 둘, 짧은 연결선은 실패하고 긴 길은 닿은 노드, 허브가 거부한 뒤의 다시 계산(그 허브로만 닿던 노드는 "흐름 없음", 다른 길이 있는 노드는 그 길).
 - 단위(크기 제한): 라벨이 32 KiB를 꽉 채운 노드의 빠질 수 없는 부분만 든 실패 응답이 64 KiB 안에 든다. 32 KiB를 넘는 라벨 설정은 거절한다.

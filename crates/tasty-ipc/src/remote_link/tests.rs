@@ -391,3 +391,22 @@ fn reverse_offer_requires_approval_and_uses_the_local_target_and_id() {
         assert!(ProviderLink::accepted(*mirror).is_none());
     }
 }
+
+#[test]
+fn the_test_key_folder_follows_the_data_home_when_one_is_given() {
+    let shared = std::env::temp_dir().join_local("tasty-test-device-key");
+    assert_eq!(test_key_dir(None), shared);
+    assert_eq!(test_key_dir(Some("".into())), shared);
+    assert_eq!(test_key_dir(Some("  ".into())), shared);
+    let home = tempfile::tempdir().unwrap();
+    assert_eq!(
+        test_key_dir(Some(home.path().as_os_str().to_owned())),
+        home.path()
+    );
+    // 폴더가 다르면 기기 ID가 다르다.
+    let other = tempfile::tempdir().unwrap();
+    assert_ne!(
+        device_key_in(home.path()).unwrap().id(),
+        device_key_in(other.path()).unwrap().id()
+    );
+}

@@ -1,0 +1,95 @@
+//! `tasty tool network ...` — 네트워크 노드의 **clap 선언**.
+//!
+//! 역할과 라벨, 소속, 그래프 조회는 단발 IPC 다. `configure` 와 `labels refresh` 는
+//! [`crate::local::network`] 가 호스트에 일을 시작시키고 끝날 때까지 진행 상태를 읽는다.
+
+use clap::{Subcommand, ValueEnum};
+
+#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum NetworkRoleArg {
+    Master,
+    Hub,
+    Leaf,
+}
+
+impl NetworkRoleArg {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Master => "master",
+            Self::Hub => "hub",
+            Self::Leaf => "leaf",
+        }
+    }
+}
+
+#[derive(Subcommand)]
+pub enum NetworkCommands {
+    /// Print this machine's network role, or set it when a role is given
+    Role {
+        /// Role to set: `master` starts configures and keeps the graph, `hub` has machines below it, `leaf` only answers
+        #[arg(value_enum)]
+        role: Option<NetworkRoleArg>,
+    },
+    /// Print this machine's labels, or replace them with `set`
+    Labels {
+        #[command(subcommand)]
+        command: Option<NetworkLabelsCommands>,
+    },
+    /// Master only: send a configure request to every machine on the machine list, wait for the answers and store the graph. Prints the result as JSON
+    Configure {
+        /// Seconds to wait for the answers (default: 10)
+        #[arg(long)]
+        timeout: Option<u64>,
+        /// Size limit of one configure answer in bytes, from 65536 to 1048576 (default: 1048576). A configure with an answer over the limit fails
+        #[arg(long)]
+        max_response: Option<u64>,
+        /// Configure again only what is below this node: the device ID of a connected node, as shown by `tool network show`
+        #[arg(long)]
+        under: Option<String>,
+    },
+    /// Print this machine's membership as JSON: the master of its network, the node above it and its depth. `null` when it belongs to no network
+    Membership,
+    /// Print what this node still has to send up as JSON: each item with how often and when it was carried in a pull answer, and when the node above last pulled. On a master, also the items it received
+    Pending,
+    /// Master only: print the device IDs left out of every configure, or change them with `add` and `remove`
+    Exclude {
+        #[command(subcommand)]
+        command: Option<NetworkExcludeCommands>,
+    },
+    /// Master only: print the stored graph as JSON
+    Show {
+        /// Print the map of the last configure that failed
+        #[arg(long)]
+        failed: bool,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum NetworkExcludeCommands {
+    /// Print the exclude list
+    List,
+    /// Add a device ID to the exclude list. No configure request goes to that machine, and nothing below it is explored through it
+    Add {
+        /// Device ID, as shown by `tool network show`
+        device_id: String,
+    },
+    /// Remove a device ID from the exclude list
+    Remove {
+        /// Device ID to remove
+        device_id: String,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum NetworkLabelsCommands {
+    /// Replace this machine's labels with the given ones. No label clears them
+    Set {
+        /// Labels: lowercase letters, digits, '_', '-' and '.', 1-64 characters each
+        labels: Vec<String>,
+    },
+    /// Master only: ask the nodes for their labels again and write them on the graph. Prints the result as JSON
+    Refresh {
+        /// Device ID of the node to ask. Every connected node when left out
+        node: Option<String>,
+    },
+}

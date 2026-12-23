@@ -431,6 +431,8 @@ event bus 두 건은 매니저를 **메타데이터 층까지만** 세운다 —
 
 `debug.*`의 판정은 위 "`debug.*`" 절에 있다.
 
+`network.*` 열세 개(`role_get`·`role_set`·`labels_get`·`labels_set`·`labels_refresh`·`configure`·`configure_status`·`show`·`exclude_list`·`exclude_add`·`exclude_remove`·`membership`·`pending`)는 두 빌드가 같은 처리기(`src/adapters/ipc/handler/network.rs`)로 답한다. 창이 필요 없다. 노드 사이의 요청(요청 채널의 `network.configure`·`network.apply`·`network.release`·`network.relay`)은 IPC 명령 큐를 거치지 않고 연결 스레드에서 답하므로 이 문서의 라우팅과 무관하다. 넘겨받은 요청의 마지막 노드가 처리하는 `system.info`만 IPC 명령 큐로 들어와 여느 `system.info`와 같이 답한다.
+
 `surface.file.open`·`surface.file.list`는 GUI 호스트 전용이므로 헤드리스에서 `-32017`로 거절된다. 라우팅 도달 여부와 기능 지원
 여부를 구분한다. 두 메서드는 위 "헤드리스 구현 없음 — 파일 화면" 표에 있다.
 

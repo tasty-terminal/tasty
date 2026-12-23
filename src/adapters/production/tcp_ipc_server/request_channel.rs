@@ -96,6 +96,11 @@ impl<'a> RemoteRequests<'a> {
                 NOT_ON_THIS_CHANNEL,
             ));
         }
+        self.enqueue(method, params, None)
+    }
+
+    /// 메서드 하나를 IPC 명령 큐에 넣고 답을 기다린다. 부르는 쪽이 받는 메서드를 이미 가렸다.
+    fn enqueue(&self, method: &str, params: Value, key: Option<String>) -> Result<Value, Value> {
         let id = Value::from(self.next_id.fetch_add(1, Ordering::Relaxed));
         let request = JsonRpcRequest {
             jsonrpc: "2.0".to_string(),
@@ -105,7 +110,7 @@ impl<'a> RemoteRequests<'a> {
             session_token: None,
             caller_agent_id: None,
             response_timeout_ms: Some(u64::try_from(self.bound.as_millis()).unwrap_or(u64::MAX)),
-            idempotency_key: None,
+            idempotency_key: key,
         };
         validate_options(&request)?;
         answer(self.dispatch(request, id))
@@ -151,7 +156,18 @@ impl<'a> RemoteRequests<'a> {
 }
 
 impl RequestHandler for RemoteRequests<'_> {
-    fn handle(&self, _peer: &PeerInfo, method: &str, params: Value) -> Result<Value, Value> {
+    fn handle(&self, peer: &PeerInfo, method: &str, params: Value) -> Result<Value, Value> {
+        // 노드 사이의 요청은 주 스레드의 명령 큐를 거치지 않고 이 연결 스레드에서 답한다. 다른 머신에 접속해
+        // 기다리는 일이 있어서다. 넘겨받은 요청의 마지막 노드로서 처리하는 이 프로그램의 메서드만 큐에 넣는다.
+        if method.starts_with("network.")
+            && let Some(network) = crate::network_nodes::serving()
+        {
+            let sender = peer.device_id().to_string();
+            return network.answer(&sender, method, params, &|method, params, key| {
+                // 네트워크 노드 서비스가 넘기는 메서드는 그쪽의 허용 목록에 든 것뿐이다.
+                self.enqueue(method, params, key)
+            });
+        }
         self.call(method, params)
     }
 }

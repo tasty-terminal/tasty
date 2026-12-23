@@ -53,8 +53,7 @@ pub fn device_key() -> Result<DeviceKey, DeviceKeyError> {
     KEY.get_or_init(|| {
         // 시험 빌드는 어느 스레드가 먼저 불러도 실제 데이터 루트에 키를 만들지 않는다.
         #[cfg(any(test, feature = "test-support"))]
-        // 이유: 시험 기기 키는 실행마다 같아도 된다. 동시에 처음 만들 때는 라이브러리가 먼저 게시한 키를 함께 읽는다(load_or_create).
-        return device_key_in(&std::env::temp_dir().join_local("tasty-test-device-key"));
+        return device_key_in(&test_key_dir(std::env::var_os("TASTY_HOME")));
         #[cfg(not(any(test, feature = "test-support")))]
         {
             let home = tasty_utils::path::tasty_home().ok_or(DeviceKeyError::NoHome)?;
@@ -62,6 +61,21 @@ pub fn device_key() -> Result<DeviceKey, DeviceKeyError> {
         }
     })
     .clone()
+}
+
+/// 시험 빌드가 기기 키를 두는 폴더. `TASTY_HOME`을 따로 받은 인스턴스는 그 폴더의 키를 써서,
+/// 인스턴스마다 기기 ID가 다르고 한 인스턴스의 거는 쪽 ID와 받는 쪽 ID가 같다. `TASTY_HOME`이
+/// 없으면 임시 폴더의 키 하나를 쓴다. 그 키는 실행마다 같아도 되고, 동시에 처음 만들 때는
+/// 라이브러리가 먼저 게시한 키를 함께 읽는다(load_or_create).
+#[cfg(any(test, feature = "test-support"))]
+fn test_key_dir(home: Option<std::ffi::OsString>) -> std::path::PathBuf {
+    // 데이터 루트(`tasty_home()`)가 환경변수를 읽는 규칙과 같다: 앞뒤 공백을 떼고 실행 폴더 기준으로 푼다.
+    home.as_deref()
+        .and_then(std::ffi::OsStr::to_str)
+        .map(str::trim)
+        .filter(|home| !home.is_empty())
+        .and_then(|home| tasty_utils::path_resolve::resolve_os_path(home).ok())
+        .unwrap_or_else(|| std::env::temp_dir().join_local("tasty-test-device-key"))
 }
 
 /// `dir`의 기기 키. [`device_key`]가 데이터 루트로 부르고, 시험은 임시 폴더로 부른다.

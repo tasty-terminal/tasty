@@ -4316,6 +4316,12 @@ about = "Artificially block the next frame's GPU present to reproduce an event l
 [cli.help._root.debug.gpu-stall.arg.ms]
 help = "How long to block, in milliseconds"
 
+[cli.help._root.debug.network-push]
+about = "Put a test item into this node's list of items to send up the network (debug builds only)"
+
+[cli.help._root.debug.network-push.arg.text]
+help = "Text carried in the item"
+
 [cli.help._root.debug.ime-enable]
 about = "Enable IME composition mode"
 
@@ -5275,6 +5281,72 @@ about = "Connect to each machine and print its budget limit and current use as J
 
 [cli.help._root.tool.machine.status.arg.name]
 help = "Name of one machine to ask (default: every registered machine)"
+
+[cli.help._root.tool.network]
+about = "Network node role and labels of this machine, and the graph a master builds by configuring the machines on its machine list"
+
+[cli.help._root.tool.network.role]
+about = "Print this machine's network role, or set it when a role is given"
+
+[cli.help._root.tool.network.role.arg.role]
+help = "Role to set: `master` starts configures and keeps the graph, `hub` has machines below it, `leaf` only answers"
+
+[cli.help._root.tool.network.labels]
+about = "Print this machine's labels, or replace them with `set`"
+
+[cli.help._root.tool.network.labels.set]
+about = "Replace this machine's labels with the given ones. No label clears them"
+
+[cli.help._root.tool.network.labels.set.arg.labels]
+help = "Labels: lowercase letters, digits, '_', '-' and '.', 1-64 characters each"
+
+[cli.help._root.tool.network.configure]
+about = "Master only: send a configure request to every machine on the machine list, wait for the answers and store the graph. Prints the result as JSON"
+
+[cli.help._root.tool.network.configure.arg.timeout]
+help = "Seconds to wait for the answers (default: 10)"
+
+[cli.help._root.tool.network.configure.arg.max_response]
+help = "Size limit of one configure answer in bytes, from 65536 to 1048576 (default: 1048576). A configure with an answer over the limit fails"
+
+[cli.help._root.tool.network.configure.arg.under]
+help = "Configure again only what is below this node: the device ID of a connected node, as shown by `tool network show`"
+
+[cli.help._root.tool.network.labels.refresh]
+about = "Master only: ask the nodes for their labels again and write them on the graph. Prints the result as JSON"
+
+[cli.help._root.tool.network.labels.refresh.arg.node]
+help = "Device ID of the node to ask. Every connected node when left out"
+
+[cli.help._root.tool.network.membership]
+about = "Print this machine's membership as JSON: the master of its network, the node above it and its depth. `null` when it belongs to no network"
+
+[cli.help._root.tool.network.pending]
+about = "Print what this node still has to send up as JSON: each item with how often and when it was carried in a pull answer, and when the node above last pulled. On a master, also the items it received"
+
+[cli.help._root.tool.network.exclude]
+about = "Master only: print the device IDs left out of every configure, or change them with `add` and `remove`"
+
+[cli.help._root.tool.network.exclude.list]
+about = "Print the exclude list"
+
+[cli.help._root.tool.network.exclude.add]
+about = "Add a device ID to the exclude list. No configure request goes to that machine, and nothing below it is explored through it"
+
+[cli.help._root.tool.network.exclude.add.arg.device_id]
+help = "Device ID, as shown by `tool network show`"
+
+[cli.help._root.tool.network.exclude.remove]
+about = "Remove a device ID from the exclude list"
+
+[cli.help._root.tool.network.exclude.remove.arg.device_id]
+help = "Device ID to remove"
+
+[cli.help._root.tool.network.show]
+about = "Master only: print the stored graph as JSON"
+
+[cli.help._root.tool.network.show.arg.failed]
+help = "Print the map of the last configure that failed"
 
 [cli.machine]
 profile_or_this = "Give either --profile <name> or --this."

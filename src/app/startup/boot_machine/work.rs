@@ -207,6 +207,7 @@ impl BootWork {
                         .collect::<Vec<_>>(),
                 );
                 crate::app::attach::attach_heartbeat::apply(services, &self.progress.settings);
+                crate::network_nodes::apply(services, &self.progress.settings);
                 if let Some((launch, mut hub)) = self.transport.take() {
                     engine.remote.set_notifier(launch.stream_ctx.hub.clone());
                     launch.start(&mut hub, services);

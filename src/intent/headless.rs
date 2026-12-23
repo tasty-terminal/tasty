@@ -317,6 +317,7 @@ fn apply_settings(
     crate::app::settings::budget_settings::apply(core, &new_settings);
     crate::app::settings::anomaly_settings::apply(core, &new_settings);
     crate::app::attach::attach_heartbeat::apply(core, &new_settings);
+    crate::network_nodes::apply(core, &new_settings);
     core.settings_saves_mut()
         .seed_plugin_baseline(&engine.runtime.settings.plugin_settings);
     engine.runtime.settings = new_settings.clone();

@@ -177,6 +177,8 @@ mirror 이름·부제·설명·분류와 혼합 표시 순서는 비영속 App c
 `tasty-plugin-manifest`(매니페스트 스키마·파서) · `tasty-ipc`(JSON-RPC 메시지·caller·audit·method_meta·port trait·클라이언트 연결·HostIpcInjector·StreamHub. 프레임 코덱은 tasty-network 의 `tasty-net-frame` 을 다시 내보낸다. 연결 레코드(`connection_record`)의 경로·게시·권한 검사 읽기는 `tasty-net-identity` 를 쓴다. TCP 소켓 처리는 본체 tcp_ipc_server adapter, 이 문서) · `tasty-host-plugin`(호스트의 plugin manager·process·event bus·registry)
 
 ### 실행 runtime
+`tasty-network-nodes`(네트워크 노드의 순수 규칙: 구성 요청·응답 모양, 허브가 요청을 넘기는 규칙, 응답 크기 제한, 그래프 취합. 접속·스레드·파일을 모른다, → serde만) · `tasty-network-runtime`(네트워크 노드의 실행: 구성 요청에 답하기, 마스터의 구성, 허브의 전달, 그래프와 기기 ID 기록 파일. 기기 ID·데이터 폴더·버전은 `Host`로, 머신 목록과 요청 채널은 `Below`로 받아 root가 구현한다, → network-nodes/settings/ipc/utils. `tasty-task-runtime`과 서로 의존하지 않는다)
+
 `tasty-task-runtime`(TaskService/TaskScope·runner thread·작업 실행·완료 대기 hub/feed와 hook wait. task 원본은 tasty-agent/MemoryStorage이며 App/Core/View 의존 없음, → agent/memory/ipc/machines/utils, Windows·Linux에서는 reaper도). App은 실제 completion registry resolver와 명시 workflow 대상 값을 주입한다. runner stop, task 취소, OS child 종료는 별개 계약이다.
 
 ### 번들 plugin

@@ -43,6 +43,11 @@ pub enum DebugCommands {
         #[arg(long, default_value_t = 8000)]
         ms: u64,
     },
+    /// Put a test item into this node's list of items to send up the network (debug builds only)
+    NetworkPush {
+        /// Text carried in the item
+        text: String,
+    },
     /// Enable IME composition mode
     ImeEnable,
     /// Disable IME composition mode and clear preedit

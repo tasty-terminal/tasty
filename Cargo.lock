@@ -5833,6 +5833,8 @@ dependencies = [
  "tasty-machines",
  "tasty-memory",
  "tasty-model",
+ "tasty-network-nodes",
+ "tasty-network-runtime",
  "tasty-output",
  "tasty-platform",
  "tasty-plugin-manifest",
@@ -6425,6 +6427,29 @@ dependencies = [
  "tasty-net-ssh",
  "tracing",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "tasty-network-nodes"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "tasty-network-runtime"
+version = "0.1.0"
+dependencies = [
+ "rand 0.9.4",
+ "serde",
+ "serde_json",
+ "tasty-ipc",
+ "tasty-network-nodes",
+ "tasty-settings",
+ "tasty-utils",
+ "tempfile",
+ "tracing",
 ]
 
 [[package]]

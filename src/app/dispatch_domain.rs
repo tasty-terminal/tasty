@@ -750,6 +750,7 @@ impl App {
         crate::app::settings::budget_settings::apply(&self.services, &new_settings);
         crate::app::settings::anomaly_settings::apply(&self.services, &new_settings);
         crate::app::attach::attach_heartbeat::apply(&self.services, &new_settings);
+        crate::network_nodes::apply(&self.services, &new_settings);
         crate::view::install_redraw_caps(&new_settings.performance);
         let prev_settings = self
             .engines()

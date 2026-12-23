@@ -96,6 +96,7 @@ GUI 테스트 바이너리와 headless 데몬의 혼합을 동종 조합의 검�
 | 프로세스 자원을 외부에서 측정 | `tests/soak_memory.rs` | 프로세스 트리 RSS 를 `pid()` 로 밖에서 잰다. 다른 테스트의 활동이 섞이면 측정이 무의미해진다 |
 | 연결 상대가 다른 프로세스이거나 홈과 연결 레코드를 격리해야 함 | `tests/remote_attach_token_caller.rs` | mirror attach 는 자기 자신을 거절하므로 서버를 받는 쪽과 다른 프로세스로 띄운다. 받는 쪽은 공유 인스턴스를 쓴다. 자기 포트 거절 시험(`the_own_port_is_refused_for_a_token_too`)은 자기 홈에 자기 레코드를 게시해야 해서, 같은 자리에 다른 서버의 레코드를 두는 공유 인스턴스 대신 전용 인스턴스 하나를 쓴다 |
 | 호스트 사이의 동작과 호스트의 재시작이 검증 대상임 | `tests/placed_task_loopback.rs` | 다른 머신에 맡긴 task 를 보려고 시험마다 맡기는 호스트와 맡은 호스트를 띄우고 다시 시작한다. 한꺼번에 뜨는 호스트가 많아, 응답 상한이 있는 시험이 늦어지지 않도록 다른 시험과 바이너리를 나눈다 |
+| 호스트마다 기기 ID·역할·라벨이 달라야 함 | `tests/network_nodes_loopback.rs`, `tests/network_nodes_membership.rs`, `tests/network_nodes_poll.rs` | 네트워크 노드의 신원과 구성을 보려고 시험마다 마스터와 그 아래 호스트를 따로 띄우고 역할을 바꾼다. 공유 인스턴스의 역할을 바꾸면 다른 시험이 본 `system.info`가 달라진다 |
 
 웹훅 하네스(`tests/webhook_common/mod.rs`)는 인스턴스마다 `TASTY_HOME`/`webhooks.toml` 을 시딩해야 해서 공유 진입점이 없고, 재시작 영속성 테스트는 같은 HOME 을 물려받는 두 번째 인스턴스가 검증 대상 그 자체다.
 

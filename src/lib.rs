@@ -37,6 +37,7 @@ mod intent;
 #[cfg(test)]
 #[path = "tests/namespace_table_for_tests.rs"]
 mod namespace_table_for_tests;
+mod network_nodes;
 #[cfg(all(test, feature = "gui"))]
 mod painted_test_support;
 mod perf_stats;

@@ -4214,6 +4214,12 @@ about = "次フレームのGPU presentを意図的に止めイベントループ
 [cli.help._root.debug.gpu-stall.arg.ms]
 help = "停止時間（ms）"
 
+[cli.help._root.debug.network-push]
+about = "このノードの上位へ送る項目の一覧に試験用の項目を入れる(debug ビルド専用)"
+
+[cli.help._root.debug.network-push.arg.text]
+help = "項目に載せる文字列"
+
 [cli.help._root.debug.ime-enable]
 about = "IME変換モードを有効化"
 
@@ -5173,6 +5179,72 @@ about = "各マシンに接続し、予算の上限と現在の使用量を JSON
 
 [cli.help._root.tool.machine.status.arg.name]
 help = "問い合わせるマシン 1 台の名前(既定: 登録済みのすべてのマシン)"
+
+[cli.help._root.tool.network]
+about = "このマシンのネットワークノードの役割とラベル、およびマスターがマシン一覧のマシンを構成して作るグラフ"
+
+[cli.help._root.tool.network.role]
+about = "このマシンのネットワーク上の役割を表示する。役割を指定するとその役割に変更する"
+
+[cli.help._root.tool.network.role.arg.role]
+help = "設定する役割: `master` は構成を開始してグラフを保存する。`hub` は配下にマシンを持つ。`leaf` は受けたリクエストに答えるだけ"
+
+[cli.help._root.tool.network.labels]
+about = "このマシンのラベルを表示する。`set` でラベルを置き換える"
+
+[cli.help._root.tool.network.labels.set]
+about = "このマシンのラベルを指定したラベルに置き換える。ラベルを指定しなければすべて消す"
+
+[cli.help._root.tool.network.labels.set.arg.labels]
+help = "ラベル: 小文字、数字、'_'、'-'、'.' からなる 1〜64 文字"
+
+[cli.help._root.tool.network.configure]
+about = "マスター専用: マシン一覧のすべてのマシンに構成リクエストを送り、応答を待ってグラフを保存する。結果を JSON で出力する"
+
+[cli.help._root.tool.network.configure.arg.timeout]
+help = "応答を待つ秒数(既定値 10)"
+
+[cli.help._root.tool.network.configure.arg.max_response]
+help = "構成応答ひとつのサイズ上限(バイト、65536〜1048576、既定値 1048576)。上限を超える応答があると構成は失敗する"
+
+[cli.help._root.tool.network.configure.arg.under]
+help = "このノードの配下だけを再構成する。接続済みノードのデバイス ID で、`tool network show` に表示される値"
+
+[cli.help._root.tool.network.labels.refresh]
+about = "マスター専用: ノードにラベルを問い合わせ直してグラフに書き込む。結果を JSON で出力する"
+
+[cli.help._root.tool.network.labels.refresh.arg.node]
+help = "問い合わせるノードのデバイス ID。省略すると接続済みのすべてのノードに問い合わせる"
+
+[cli.help._root.tool.network.membership]
+about = "このマシンの所属情報を JSON で出力する: ネットワークのマスター、上位ノード、depth。どのネットワークにも属していなければ `null`"
+
+[cli.help._root.tool.network.pending]
+about = "このノードが上位へ送る項目の一覧を JSON で出力する: 項目ごとの定期通信の応答に載せた回数と時刻、上位が最後に取りに来た時刻。マスターでは受け取った項目も出力する"
+
+[cli.help._root.tool.network.exclude]
+about = "マスター専用: すべての構成から外すデバイス ID の一覧を表示する。`add` と `remove` で変更する"
+
+[cli.help._root.tool.network.exclude.list]
+about = "除外リストを表示する"
+
+[cli.help._root.tool.network.exclude.add]
+about = "除外リストにデバイス ID を追加する。そのマシンには構成リクエストを送らず、その下もその経路では探索しない"
+
+[cli.help._root.tool.network.exclude.add.arg.device_id]
+help = "デバイス ID。`tool network show` に表示される値"
+
+[cli.help._root.tool.network.exclude.remove]
+about = "除外リストからデバイス ID を削除する"
+
+[cli.help._root.tool.network.exclude.remove.arg.device_id]
+help = "削除するデバイス ID"
+
+[cli.help._root.tool.network.show]
+about = "マスター専用: 保存されたグラフを JSON で出力する"
+
+[cli.help._root.tool.network.show.arg.failed]
+help = "最後に失敗した構成の地図を出力する"
 
 [cli.machine]
 profile_or_this = "--profile <名前> か --this のどちらかを指定してください。"

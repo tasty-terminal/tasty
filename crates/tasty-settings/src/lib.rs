@@ -5,6 +5,7 @@ mod bars;
 /// 단축키 설정 — `KeybindingSettings` 와 그 값의 해석 규칙([`keybindings::parse`]).
 pub mod keybindings;
 pub mod merge;
+mod network;
 mod persistence;
 mod port;
 mod port_impl;
@@ -27,6 +28,7 @@ pub use agent::{
     limit_name_ok,
 };
 pub use anomaly_detection::*;
+pub use network::*;
 pub use persistence::FileObservation;
 pub use redraw_cap::*;
 pub use remote_attach::*;
@@ -111,6 +113,8 @@ pub struct Settings {
     pub remote_transfer: RemoteTransferSettings,
     /// 원격 attach 연결의 무응답 끊김 시간.
     pub remote_attach: RemoteAttachSettings,
+    /// 네트워크 노드의 역할과 라벨, 구성 값.
+    pub network: NetworkSettings,
     /// 메인 창 바 배치. 네 변의 바와 위젯, 도구 모음 항목, 모서리를 둔다.
     pub bars: BarsSettings,
     /// 웹훅 리스너의 외부 수신 허용. `#[serde(default)]`로 누락 시 loopback만 받는다.
@@ -147,7 +151,8 @@ impl Settings {
         self.agent.validate()?;
         self.performance.validate()?;
         self.anomaly_detection.validate()?;
-        self.remote_attach.validate()
+        self.remote_attach.validate()?;
+        self.network.validate()
     }
 
     /// 전역 Theme 설치에 필요한 UI 배율·모션 설정을 함께 반환한다.
@@ -339,6 +344,7 @@ impl Settings {
         self.agent.normalize(&mut report.changed);
         self.anomaly_detection.normalize(&mut report.changed);
         self.remote_attach.normalize(&mut report.changed);
+        self.network.normalize(&mut report.changed);
 
         report
     }

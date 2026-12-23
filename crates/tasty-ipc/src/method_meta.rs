@@ -612,6 +612,21 @@ pub const METHOD_TABLE: &[(&str, MethodMeta)] = {
         // 플러그인이 자식 세션을 발급·철회할 수 있다. 전체 목록은 운영자용으로 제한한다.
         ("session.issue", plugin(Mutate, &[AgentManage])),
         ("session.revoke", plugin(Idempotent, &[AgentManage])),
+        // 네트워크 노드. 역할과 라벨은 목록 전체를 바꾸는 설정이라 다시 보내도 결과가 같다.
+        // 구성은 다시 보내면 구성을 한 번 더 실행한다.
+        ("network.role_get", local_only(Read)),
+        ("network.role_set", local_only(Idempotent)),
+        ("network.labels_get", local_only(Read)),
+        ("network.labels_set", local_only(Idempotent)),
+        ("network.configure", local_only(Mutate)),
+        ("network.configure_status", local_only(Read)),
+        ("network.show", local_only(Read)),
+        ("network.exclude_list", local_only(Read)),
+        ("network.exclude_add", local_only(Idempotent)),
+        ("network.exclude_remove", local_only(Idempotent)),
+        ("network.membership", local_only(Read)),
+        ("network.pending", local_only(Read)),
+        ("network.labels_refresh", local_only(Mutate)),
         ("session.list", local_only(Read)),
         // attach 점유 제어
         // 스트림 점유는 handshake에서 처리한다. JSON-RPC attach 제어는 여기 등록한다.
@@ -851,6 +866,11 @@ pub const DEBUG_METHODS: &[(&str, MethodMeta)] = &[
     ("debug.feed_bytes", local_only(MethodEffect::Mutate)),
     // GPU 결함 주입 — 이벤트 루프를 실제로 멎게 만드는 파괴적 표면이라 plugin 미노출.
     ("debug.gpu.stall", local_only(MethodEffect::Mutate)),
+    // 네트워크 노드의 "위로 올릴 목록"에 시험 항목을 넣는다.
+    (
+        "network.debug_outbox_push",
+        local_only(MethodEffect::Mutate),
+    ),
     ("debug.inject_mouse", local_only(MethodEffect::Mutate)),
     ("debug.inject_key", local_only(MethodEffect::Mutate)),
     // 텍스트는 키와 별도 이벤트이므로 egui-key만으로 TextEdit에 입력할 수 없다.

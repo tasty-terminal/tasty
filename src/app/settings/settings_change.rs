@@ -43,6 +43,15 @@ pub(crate) enum SettingsChange {
     },
     /// 이름 붙인 한도(`agent.budget_limits`). 값이 `None` 인 이름은 지운다.
     AgentLimits(Vec<(String, Option<u32>)>),
+    /// 이 머신의 네트워크 역할(`network.role`).
+    NetworkRole(tasty_settings::NetworkRole),
+    /// 이 머신의 라벨(`network.labels`). 목록 전체를 바꾼다.
+    NetworkLabels(Vec<String>),
+    /// 마스터의 제외 목록(`network.exclude`)에 기기 ID 하나를 넣거나(`add`) 뺀다.
+    NetworkExclude {
+        device_id: String,
+        add: bool,
+    },
     /// debug 전용 전체 교체. 호출자가 이미 합친 설정이다.
     #[cfg(debug_assertions)]
     Replace(Box<Settings>),
@@ -152,6 +161,31 @@ impl SettingsChange {
                     };
                 }
                 Ok(*limits != before)
+            }
+            Self::NetworkRole(role) => {
+                let changed = settings.network.role != *role;
+                settings.network.role = *role;
+                Ok(changed)
+            }
+            Self::NetworkLabels(labels) => {
+                let mut network = settings.network.clone();
+                network.labels.clone_from(labels);
+                network.validate()?;
+                let changed = settings.network != network;
+                settings.network = network;
+                Ok(changed)
+            }
+            Self::NetworkExclude { device_id, add } => {
+                let mut network = settings.network.clone();
+                network.exclude.retain(|id| id != device_id);
+                if *add {
+                    network.exclude.push(device_id.clone());
+                    network.exclude.sort();
+                }
+                network.validate()?;
+                let changed = settings.network != network;
+                settings.network = network;
+                Ok(changed)
             }
             #[cfg(debug_assertions)]
             Self::Replace(new) => {

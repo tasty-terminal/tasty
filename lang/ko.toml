@@ -4216,6 +4216,12 @@ about = "다음 프레임의 GPU present를 의도적으로 막아 이벤트 루
 [cli.help._root.debug.gpu-stall.arg.ms]
 help = "차단 시간(ms)"
 
+[cli.help._root.debug.network-push]
+about = "이 노드의 위로 올릴 목록에 시험 항목을 넣는다(debug 빌드 전용)"
+
+[cli.help._root.debug.network-push.arg.text]
+help = "항목에 실을 글"
+
 [cli.help._root.debug.ime-enable]
 about = "IME 조합 모드 활성화"
 
@@ -5175,6 +5181,72 @@ about = "각 머신에 접속해 예산 한도와 지금 쓰는 양을 JSON으�
 
 [cli.help._root.tool.machine.status.arg.name]
 help = "물어볼 머신 하나의 이름(기본: 등록된 모든 머신)"
+
+[cli.help._root.tool.network]
+about = "이 머신의 네트워크 노드 역할과 라벨, 그리고 마스터가 머신 목록의 머신을 구성해 만드는 그래프"
+
+[cli.help._root.tool.network.role]
+about = "이 머신의 네트워크 역할을 출력한다. 역할을 주면 그 역할로 바꾼다"
+
+[cli.help._root.tool.network.role.arg.role]
+help = "바꿀 역할: `master`는 구성을 시작하고 그래프를 저장한다. `hub`는 아래에 머신이 더 있다. `leaf`는 받은 요청에 답하기만 한다"
+
+[cli.help._root.tool.network.labels]
+about = "이 머신의 라벨을 출력한다. `set`으로 라벨을 바꾼다"
+
+[cli.help._root.tool.network.labels.set]
+about = "이 머신의 라벨을 준 라벨로 바꾼다. 라벨을 주지 않으면 모두 지운다"
+
+[cli.help._root.tool.network.labels.set.arg.labels]
+help = "라벨: 소문자, 숫자, '_', '-', '.'로 된 1~64자"
+
+[cli.help._root.tool.network.configure]
+about = "마스터 전용: 머신 목록의 모든 머신에 구성 요청을 보내고 응답을 기다린 뒤 그래프를 저장한다. 결과를 JSON으로 출력한다"
+
+[cli.help._root.tool.network.configure.arg.timeout]
+help = "응답을 기다리는 시간(초, 기본값 10)"
+
+[cli.help._root.tool.network.configure.arg.max_response]
+help = "구성 응답 하나의 크기 제한(바이트, 65536~1048576, 기본값 1048576). 제한을 넘는 응답이 있으면 구성이 실패한다"
+
+[cli.help._root.tool.network.configure.arg.under]
+help = "이 노드의 아래만 다시 구성한다. \"연결됨\" 노드의 기기 ID이고 `tool network show`에 나온 값이다"
+
+[cli.help._root.tool.network.labels.refresh]
+about = "마스터 전용: 노드에 라벨을 다시 묻고 그래프에 적는다. 결과를 JSON으로 출력한다"
+
+[cli.help._root.tool.network.labels.refresh.arg.node]
+help = "물을 노드의 기기 ID. 주지 않으면 \"연결됨\" 노드 모두에 묻는다"
+
+[cli.help._root.tool.network.membership]
+about = "이 머신의 소속 정보를 JSON으로 출력한다: 네트워크의 마스터, 상위 노드, depth. 어느 네트워크에도 속하지 않으면 `null`이다"
+
+[cli.help._root.tool.network.pending]
+about = "이 노드가 위로 올릴 목록을 JSON으로 출력한다: 항목마다 주기 통신 응답에 실어 보낸 횟수와 시각, 상위가 마지막으로 당겨 간 시각. 마스터에서는 받은 항목도 출력한다"
+
+[cli.help._root.tool.network.exclude]
+about = "마스터 전용: 모든 구성에서 빼는 기기 ID 목록을 출력한다. `add`와 `remove`로 바꾼다"
+
+[cli.help._root.tool.network.exclude.list]
+about = "제외 목록을 출력한다"
+
+[cli.help._root.tool.network.exclude.add]
+about = "제외 목록에 기기 ID를 넣는다. 그 머신에는 구성 요청이 가지 않고 그 아래도 그 길로는 탐색하지 않는다"
+
+[cli.help._root.tool.network.exclude.add.arg.device_id]
+help = "기기 ID. `tool network show`에 나온 값이다"
+
+[cli.help._root.tool.network.exclude.remove]
+about = "제외 목록에서 기기 ID를 뺀다"
+
+[cli.help._root.tool.network.exclude.remove.arg.device_id]
+help = "뺄 기기 ID"
+
+[cli.help._root.tool.network.show]
+about = "마스터 전용: 저장된 그래프를 JSON으로 출력한다"
+
+[cli.help._root.tool.network.show.arg.failed]
+help = "마지막으로 실패한 구성의 지도를 출력한다"
 
 [cli.machine]
 profile_or_this = "--profile <이름> 또는 --this 중 하나를 지정하세요."

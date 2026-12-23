@@ -206,6 +206,21 @@ fn classify(command: &Commands) -> Result<Option<Box<dyn ClientCommand + '_>>> {
         } => Box::new(crate::local::input_wait::InputWait {
             request: crate::request::command_to_request(command),
         }),
+        Commands::Tool {
+            command:
+                ToolCommands::Network {
+                    command:
+                        crate::commands::network::NetworkCommands::Configure { .. }
+                        | crate::commands::network::NetworkCommands::Labels {
+                            command:
+                                Some(crate::commands::network::NetworkLabelsCommands::Refresh {
+                                    ..
+                                }),
+                        },
+                },
+        } => Box::new(crate::local::network::Configure {
+            request: crate::request::command_to_request(command),
+        }),
         Commands::Agent {
             command: AgentCommands::BudgetReserve { .. },
         } => Box::new(crate::local::budget_wait::BudgetReserveWait {

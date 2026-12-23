@@ -117,6 +117,7 @@ pub const RESERVED_IPC_PREFIXES: &[&str] = &[
     "memory",
     "message",
     "mirror",
+    "network",
     "notification",
     "output",
     "pane",

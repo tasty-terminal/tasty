@@ -7,6 +7,7 @@ pub mod file_dispatch;
 pub mod hook_dispatch;
 pub mod input_wait;
 pub mod machine;
+pub mod network;
 pub mod passkey;
 pub mod pool_defs;
 pub mod port;

@@ -12,6 +12,7 @@ pub mod list_set;
 pub mod machine;
 pub mod memory;
 pub mod move_send;
+pub mod network;
 pub mod new_close;
 pub mod notification;
 pub mod output;

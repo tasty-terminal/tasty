@@ -1,0 +1,15 @@
+[package]
+name = "tasty-network-nodes"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Network node roles for Tasty: the configure request and answer, and the graph a master builds from the answers"
+repository = "https://github.com/tasty-terminal/tasty"
+
+[dependencies]
+# Serialization
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[lints]
+workspace = true

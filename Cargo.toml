@@ -153,6 +153,9 @@ tasty-output = { path = "crates/tasty-output" }
 tasty-approval = { path = "crates/tasty-approval" }
 tasty-telemetry = { path = "crates/tasty-telemetry" }
 tasty-agent = { path = "crates/tasty-agent" }
+tasty-machines = { path = "crates/tasty-machines" }
+tasty-network-nodes = { path = "crates/tasty-network-nodes" }
+tasty-network-runtime = { path = "crates/tasty-network-runtime" }
 tasty-task-runtime = { path = "crates/tasty-task-runtime" }
 tasty-dag-layout = { path = "crates/tasty-dag-layout" }
 tasty-bay-layout = { path = "crates/tasty-bay-layout" }
@@ -422,8 +425,6 @@ tasty-test-support = { path = "crates/tasty-test-support" }
 tasty-host-plugin = { path = "crates/tasty-host-plugin", features = ["test-support"] }
 # writer 없이 바로 실행하는 핸들과 시험이 직접 잠그는 공유 저장소를 활성화한다.
 tasty-memory = { path = "crates/tasty-memory", features = ["test-support"] }
-# 실행한 인스턴스에 머신 통로를 열어 한도와 사용량을 읽는 시험이 쓴다.
-tasty-machines = { path = "crates/tasty-machines" }
 # 설치 전에 버려진 연결의 시도 취소가 등록 소켓을 닫았는지 App 시험이 읽는다.
 tasty-remote = { path = "crates/tasty-remote", features = ["test-support"] }
 # 시험 빌드의 기기 키를 임시 폴더에 둔다(실제 데이터 루트에 키를 만들지 않는다).

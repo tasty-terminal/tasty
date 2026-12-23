@@ -816,6 +816,7 @@ fn run_headless(
     app.hub.webhook = Some(webhook);
     // 서버가 받는 첫 연결부터 설정값을 쓰도록 IPC를 열기 전에 반영한다.
     crate::app::attach::attach_heartbeat::apply(&app.services, &boot_settings);
+    crate::network_nodes::apply(&app.services, &boot_settings);
     start_ipc_and_seed(&mut app, &waker);
 
     // 처음 만든 홈에도 namespace 선언이 있어야 하므로 번들은 부팅 때 설치한다. 프로세스 시작은 지연한다.

@@ -11,6 +11,8 @@ pub(super) mod debug_html_script;
 #[cfg(debug_assertions)]
 pub(super) mod debug_nav;
 #[cfg(debug_assertions)]
+pub(super) mod debug_network;
+#[cfg(debug_assertions)]
 pub(crate) mod debug_plugin;
 #[cfg(debug_assertions)]
 pub(super) mod debug_state;

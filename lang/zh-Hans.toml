@@ -4356,6 +4356,12 @@ about = "人为阻塞下一帧的 GPU 呈现，以复现事件循环停滞（用
 [cli.help._root.debug.gpu-stall.arg.ms]
 help = "阻塞时长，单位为毫秒"
 
+[cli.help._root.debug.network-push]
+about = "向此节点的待上送列表放入一个测试项目(仅 debug 构建)"
+
+[cli.help._root.debug.network-push.arg.text]
+help = "项目携带的文本"
+
 [cli.help._root.debug.ime-enable]
 about = "启用 IME 组合输入模式"
 
@@ -5324,6 +5330,72 @@ about = "连接每台机器,以 JSON 输出其预算上限和当前用量"
 
 [cli.help._root.tool.machine.status.arg.name]
 help = "要查询的一台机器的名称(默认:所有已登记的机器)"
+
+[cli.help._root.tool.network]
+about = "此机器的网络节点角色和标签,以及主节点通过配置机器列表中的机器而建立的图"
+
+[cli.help._root.tool.network.role]
+about = "输出此机器的网络角色。给出角色时改为该角色"
+
+[cli.help._root.tool.network.role.arg.role]
+help = "要设置的角色:`master` 发起配置并保存图,`hub` 下面还有机器,`leaf` 只应答收到的请求"
+
+[cli.help._root.tool.network.labels]
+about = "输出此机器的标签。用 `set` 替换标签"
+
+[cli.help._root.tool.network.labels.set]
+about = "把此机器的标签替换为给出的标签。不给标签则全部清除"
+
+[cli.help._root.tool.network.labels.set.arg.labels]
+help = "标签:由小写字母、数字、'_'、'-'、'.' 组成,每个 1-64 个字符"
+
+[cli.help._root.tool.network.configure]
+about = "仅主节点:向机器列表中的每台机器发送配置请求,等待应答后保存图。以 JSON 输出结果"
+
+[cli.help._root.tool.network.configure.arg.timeout]
+help = "等待应答的秒数(默认 10)"
+
+[cli.help._root.tool.network.configure.arg.max_response]
+help = "单个配置应答的大小上限(字节,65536 到 1048576,默认 1048576)。有应答超过上限时配置失败"
+
+[cli.help._root.tool.network.configure.arg.under]
+help = "只重新配置此节点之下的部分。值为已连接节点的设备 ID,即 `tool network show` 显示的值"
+
+[cli.help._root.tool.network.labels.refresh]
+about = "仅主节点:重新向节点询问标签并写入图。以 JSON 输出结果"
+
+[cli.help._root.tool.network.labels.refresh.arg.node]
+help = "要询问的节点的设备 ID。省略时询问所有已连接的节点"
+
+[cli.help._root.tool.network.membership]
+about = "以 JSON 输出此机器的归属信息:所属网络的主节点、上级节点和 depth。不属于任何网络时为 `null`"
+
+[cli.help._root.tool.network.pending]
+about = "以 JSON 输出此节点待上送的项目:每个项目随周期通信应答发出的次数和时间,以及上级最近一次拉取的时间。在主节点上还输出已收到的项目"
+
+[cli.help._root.tool.network.exclude]
+about = "仅主节点: 打印所有配置都会排除的设备 ID 列表,用 `add` 和 `remove` 修改"
+
+[cli.help._root.tool.network.exclude.list]
+about = "打印排除列表"
+
+[cli.help._root.tool.network.exclude.add]
+about = "把设备 ID 加入排除列表。配置请求不会发往该机器,也不会经它探索其下的机器"
+
+[cli.help._root.tool.network.exclude.add.arg.device_id]
+help = "设备 ID,即 `tool network show` 显示的值"
+
+[cli.help._root.tool.network.exclude.remove]
+about = "从排除列表中移除设备 ID"
+
+[cli.help._root.tool.network.exclude.remove.arg.device_id]
+help = "要移除的设备 ID"
+
+[cli.help._root.tool.network.show]
+about = "仅主节点:以 JSON 输出已保存的图"
+
+[cli.help._root.tool.network.show.arg.failed]
+help = "输出最近一次失败配置的地图"
 
 [cli.machine]
 profile_or_this = "请指定 --profile <名称> 或 --this 之一。"

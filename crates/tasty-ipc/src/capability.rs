@@ -14,7 +14,14 @@ pub struct Capability {
 pub const NOTIFICATION_LEVELS: &str = "notification.levels";
 pub const NOTIFICATION_LEVELS_VERSION: u32 = 1;
 
+/// 네트워크 노드: `system.info`의 기기 ID·역할·라벨과 `network.*` 메서드, 요청 채널의 구성 요청.
+pub const NETWORK_NODES: &str = "network.nodes";
+
 pub const CAPABILITIES: &[Capability] = &[
+    Capability {
+        name: NETWORK_NODES,
+        version: 1,
+    },
     Capability {
         name: NOTIFICATION_LEVELS,
         version: NOTIFICATION_LEVELS_VERSION,

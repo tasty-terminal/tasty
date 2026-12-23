@@ -48,6 +48,8 @@ pub(crate) struct AppServices {
     pub(crate) anomaly_detector: Arc<tasty_telemetry::AnomalyDetector>,
     /// 이 프로세스가 맺는 새 attach 연결(서버·클라이언트·bulk)의 무응답 제한.
     pub(crate) attach_heartbeat: tasty_ipc::stream::SharedHeartbeatTimeout,
+    /// 네트워크 노드 서비스. 설정을 적용할 때 역할과 라벨의 사본을 받는다.
+    pub(crate) network: tasty_network_runtime::NetworkNodes,
     /// 저장된 원격 행의 재연결 시간(초). 설정을 적용할 때 바뀐다.
     pub(crate) reconnect_window_secs: Arc<std::sync::atomic::AtomicU64>,
     clock: Arc<dyn Clock>,

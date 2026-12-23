@@ -65,6 +65,13 @@ fn methods_outside_the_allow_list_get_method_not_found_and_never_reach_the_queue
         "workspace.list",
         "system.info",
         "surface.send",
+        // 노드 사이의 요청(구성 요청, 구성 적용, 해제, 한 칸 넘기기)은 연결 스레드가 답하고, 그 밖의
+        // network 메서드는 이 채널에 없다. 어느 쪽도 이 길로는 주 스레드의 큐에 들어가지 않는다.
+        "network.configure",
+        "network.apply",
+        "network.release",
+        "network.relay",
+        "network.role_set",
         long.as_str(),
     ] {
         let error = handler

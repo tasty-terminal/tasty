@@ -28,6 +28,7 @@ mod message_queue_notice_tests;
 pub(crate) mod keybinding;
 mod memory;
 mod message;
+mod network;
 pub(crate) mod preset;
 #[cfg(test)]
 #[path = "handler/tests/remote_file_tests.rs"]
@@ -1086,6 +1087,26 @@ fn route_engine_handler(
             request.method.as_str(),
             &request.params,
         ),
+        "network.role_get"
+        | "network.role_set"
+        | "network.labels_get"
+        | "network.labels_set"
+        | "network.configure"
+        | "network.configure_status"
+        | "network.show"
+        | "network.exclude_list"
+        | "network.exclude_add"
+        | "network.exclude_remove"
+        | "network.membership"
+        | "network.pending"
+        | "network.labels_refresh" => network::handle(
+            core,
+            engine.read().settings,
+            out,
+            id,
+            request.method.as_str(),
+            &request.params,
+        ),
         "remote.profile.list" => remote_profile::handle_list(id),
         "remote.profile.get" => remote_profile::handle_get(id, &request.params),
         "remote.profile.add" => remote_profile::handle_add(core, id, &request.params),
@@ -1252,6 +1273,10 @@ fn route_debug_handler(
                 _ => JsonRpcResponse::invalid_params(id, "Invalid loading scope or progress"),
             }
         }
+        // 시험 항목을 이 노드의 "위로 올릴 목록"에 넣는다(docs/features/network-nodes/index.md).
+        "network.debug_outbox_push" => {
+            debugging::debug_network::handle_outbox_push(core, id, &request.params)
+        }
         // plugin 때문에 빈 자리가 된 사유를 응답·모델에 재현한다(docs/surfaces/empty/index.md).
         #[cfg(feature = "gui")]
         "debug.surface.set_empty_reason" => {
@@ -1340,6 +1365,13 @@ fn handle_system_info(
     info["instance_id"] = tasty_ipc::instance::instance_id().into();
     // 재시도 가능 여부를 판단할 수 있도록 보존 시간·개수·응답 크기도 제공한다.
     info["idempotency"] = idempotency::declaration();
+    // 기기 ID는 요청 채널의 handshake에서 상대가 확인하는 값과 같다.
+    if let (Some(info), serde_json::Value::Object(identity)) = (
+        info.as_object_mut(),
+        crate::network_nodes::identity_json(&engine.settings.network),
+    ) {
+        info.extend(identity);
+    }
     JsonRpcResponse::success(id, info)
 }
 
