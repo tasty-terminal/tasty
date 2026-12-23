@@ -81,27 +81,6 @@ pub(super) fn designated_workspaces(
     }
 }
 
-/// 이전 버전이 workspace 저장 범위에 남긴 끝나지 않은 task 기록이 있으면 응답에 그 사실 한 줄을
-/// 싣는다. 그 기록은 목록에 나오지 않고 실행되지 않는다.
-pub(super) fn with_legacy_notice(
-    core: &crate::app::services::AppServices,
-    mut response: JsonRpcResponse,
-) -> JsonRpcResponse {
-    let count = core.tasks.legacy_unfinished();
-    if count != 0
-        && let Some(Value::Object(result)) = response.result.as_mut()
-    {
-        result.insert(
-            "legacy_notice".into(),
-            Value::from(format!(
-                "{count} unfinished task record(s) written by an earlier version remain in \
-                 workspace storage; they are not listed, run or deleted"
-            )),
-        );
-    }
-    response
-}
-
 pub(super) fn task_id_param(params: &Value, id: &Value) -> Result<TaskId, JsonRpcResponse> {
     params
         .get("id")

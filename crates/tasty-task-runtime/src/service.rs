@@ -117,8 +117,6 @@ pub struct TaskService {
     store_fallback: Option<String>,
     /// 러너의 host IPC 응답 대기 상한(밀리초). 다음에 시작하는 러너부터 쓴다. 시험만 바꾼다.
     host_dispatch_timeout_ms: Arc<std::sync::atomic::AtomicU64>,
-    /// 부팅 때 센, 옛 자리(workspace 저장 범위)에 남은 끝나지 않은 task 기록 수.
-    legacy_unfinished: Arc<AtomicU64>,
     /// 이 호스트의 workflow workspace id. 모든 task 실행이 쓰는 workspace 다. 아직 없으면 0 이다.
     workflow_workspace: Arc<std::sync::atomic::AtomicU32>,
 }
@@ -145,7 +143,6 @@ impl TaskService {
             host_dispatch_timeout_ms: Arc::new(std::sync::atomic::AtomicU64::new(
                 crate::runner_host::HOST_DISPATCH_TIMEOUT.as_millis() as u64,
             )),
-            legacy_unfinished: Default::default(),
         }
     }
 
@@ -250,8 +247,7 @@ impl TaskService {
 
     /// 이전 실행이 남긴 runner 상태를 정리한다. runner 스레드를 자동 시작하지는 않는다. 정리 대상은
     /// task 와 handle 이 지정한 workspace 전체이고(지금 없는 workspace 포함), 받은 것은 지금 살아 있는
-    /// workspace 다. 살아 있는 workspace 의 옛 저장 자리에 끝나지 않은 task 기록이 남았으면 그 수를 세어
-    /// 알린다(옮기거나 지우거나 실행하지 않는다).
+    /// workspace 다.
     /// 부팅 단계가 첫 창을 띄우기 전에 부른다. 정리는 저장소를 여러 번 읽고 쓰므로 별도 스레드에서
     /// writer 요청을 하나씩 기다리며 하고, 부팅 단계는 그 스레드가 끝나기를 기다린다. 이전 실행의
     /// 점유·handle 정리가 부팅 뒤 처리하는 IPC 요청보다 먼저 확정되게 하려는 것이다.
@@ -264,7 +260,6 @@ impl TaskService {
             let spawned = std::thread::Builder::new()
                 .name("agent-boot-purge".into())
                 .spawn_scoped(s, || {
-                    self.count_legacy_unfinished(&ctx, workspace_ids);
                     let designated =
                         crate::runner_thread::designated_workspaces(&ctx, workspace_ids);
                     crate::runner_thread::purge_stale_agent_state_on_boot(&ctx, &designated)
@@ -278,35 +273,6 @@ impl TaskService {
                 Err(error) => tracing::error!(%error, "agent boot purge thread not started"),
             }
         });
-    }
-
-    fn count_legacy_unfinished(&self, ctx: &RunnerContext, live: &[u32]) {
-        let workspaces = live.to_vec();
-        let counted = ctx.with_memory(move |mem| {
-            tasty_agent::task::legacy::count_unfinished(&*mem, &workspaces)
-        });
-        match counted {
-            Ok(count) => {
-                self.legacy_unfinished
-                    .store(count, std::sync::atomic::Ordering::Release);
-                if count != 0 {
-                    tracing::warn!(
-                        count,
-                        "unfinished task records written by an earlier version remain in workspace storage; they are not listed, run or deleted"
-                    );
-                }
-            }
-            Err(error) => {
-                tracing::warn!(%error, "task records of an earlier version were not counted")
-            }
-        }
-    }
-
-    /// 부팅 때 센, 이전 버전이 workspace 저장 범위에 남긴 끝나지 않은 task 기록 수. 그 기록은 목록에
-    /// 나오지 않고 실행되지 않는다.
-    pub fn legacy_unfinished(&self) -> u64 {
-        self.legacy_unfinished
-            .load(std::sync::atomic::Ordering::Acquire)
     }
 
     pub fn agent_turns(&self) -> &crate::agent_turns::AgentTurns {

@@ -1,6 +1,5 @@
 //! task 와 workflow 는 workspace 밖에 저장된다. 지정한 workspace 가 지금 없어도 목록에 나오고, id 로
-//! 대상을 정하는 명령은 `workspace_id` 없이 동작한다. 이전 버전이 workspace 저장 범위에 남긴 끝나지
-//! 않은 기록은 응답의 한 줄로 알린다.
+//! 대상을 정하는 명령은 `workspace_id` 없이 동작한다.
 
 use std::sync::{Arc, Mutex};
 
@@ -165,50 +164,6 @@ fn the_host_runner_counts_tasks_of_a_closed_workspace() {
 
     assert_eq!(status["state"], json!("stopped"));
     assert_eq!(status["ready_count"], json!(1));
-}
-
-#[test]
-fn unfinished_records_of_an_earlier_version_are_announced_and_not_listed() {
-    let (mut core, memory) = core();
-    let before = ok(call(&mut core, "agent.workflow_list", json!({})));
-    assert_eq!(before.get("legacy_notice"), None);
-    for (id, kind) in [
-        ("old-a", "ready"),
-        ("old-b", "running"),
-        ("old-c", "succeeded"),
-    ] {
-        memory
-            .lock()
-            .unwrap()
-            .put(
-                HOST_OWNER,
-                &Scope::Workspace(1),
-                &format!("tasty.agent.task.{id}"),
-                &MemoryValue::Json(json!({"state": {"kind": kind}})),
-                &PutOpts::default(),
-            )
-            .unwrap();
-    }
-
-    let scope = core.tasks.host_scope();
-    core.tasks.purge_stale_agent_state_on_boot(&scope, &[1]);
-
-    let list = ok(call(&mut core, "agent.workflow_list", json!({})));
-    let notice = list["legacy_notice"].as_str().expect("notice");
-    assert!(
-        notice.starts_with("2 unfinished task record(s)"),
-        "{notice}"
-    );
-    assert_eq!(listed_ids(&list), Vec::<String>::new());
-    let submitted = ok(call(
-        &mut core,
-        "agent.workflow_submit",
-        json!({"workflow": workflow()}),
-    ));
-    assert!(submitted["legacy_notice"].is_string());
-    // 옛 기록은 그 자리에 그대로 남는다.
-    let kept = tasty_agent::task::legacy::count_unfinished(&*memory.lock().unwrap(), &[1]);
-    assert_eq!(kept.unwrap(), 2);
 }
 
 /// 제출은 workspace 를 지정하지 않는다. `workspace_id` 가 적혀 있으면 무시하지 않고 거절하며, 적지 않은

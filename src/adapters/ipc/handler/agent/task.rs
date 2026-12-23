@@ -701,7 +701,7 @@ pub fn handle_workflow_list(
             let workspaces = super::designated_workspaces(tx, &scope, workspace_id)?;
             tx.workflow_list(&scope, &workspaces)
         },
-        move |core, id, workflows: Vec<tasty_agent::WorkflowSummary>| {
+        move |_core, id, workflows: Vec<tasty_agent::WorkflowSummary>| {
             let workflows = match created_by {
                 Some(surface) => tasty_agent::workflows_created_by(workflows, surface),
                 None => workflows,
@@ -710,18 +710,15 @@ pub fn handle_workflow_list(
                 .iter()
                 .map(|d| workflow_summary_json(d, include_tasks))
                 .collect();
-            super::with_legacy_notice(
-                core,
-                JsonRpcResponse::success(
-                    id,
-                    json!({
-                        "total": rendered.len(),
-                        "attention":workflows.iter().flat_map(|w|&w.attention).collect::<Vec<_>>(),
-                        "workflows": rendered,
-                        // 지정한 workspace 가 지금 없는 workflow 도 든다.
-                        "scope": "host",
-                    }),
-                ),
+            JsonRpcResponse::success(
+                id,
+                json!({
+                    "total": rendered.len(),
+                    "attention":workflows.iter().flat_map(|w|&w.attention).collect::<Vec<_>>(),
+                    "workflows": rendered,
+                    // 지정한 workspace 가 지금 없는 workflow 도 든다.
+                    "scope": "host",
+                }),
             )
         },
     )

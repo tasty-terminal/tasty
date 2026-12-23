@@ -64,9 +64,7 @@ pub fn handle_workflow_submit(
         id,
         params,
         move |tx| tx.workflow_admit(&scope, workspace_id, spec.clone(), dry_run, now_ms()),
-        move |core, id, plan| {
-            super::with_legacy_notice(core, submit_response(core, id, Admitted::of(plan), dry_run))
-        },
+        move |core, id, plan| submit_response(core, id, Admitted::of(plan), dry_run),
     )
 }
 

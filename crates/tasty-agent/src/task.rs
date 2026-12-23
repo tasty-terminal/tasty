@@ -454,7 +454,6 @@ pub mod binding;
 pub mod contract;
 mod graph;
 pub mod input_wait;
-pub mod legacy;
 pub mod postprocess;
 pub mod preprocess;
 mod record;
