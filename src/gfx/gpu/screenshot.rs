@@ -38,6 +38,87 @@ fn write_png(pixels: &[u8], width: u32, height: u32, path: &std::path::Path) {
     }
 }
 
+type Save = Box<dyn FnOnce() + Send>;
+
+/// Writes the captures of every window on one thread, in the order they were taken. Two captures
+/// may name the same file: the later one must end up in it, and two writers would mix their bytes.
+struct Saves(std::sync::Mutex<Option<std::sync::mpsc::Sender<Save>>>);
+
+static SAVES: Saves = Saves::new();
+static SAVES_POISONED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+impl Saves {
+    const fn new() -> Self {
+        Self(std::sync::Mutex::new(None))
+    }
+
+    /// Queues `save` without waiting. The thread starts with the first capture.
+    fn push(&self, save: Save) -> std::io::Result<()> {
+        let mut queue = tasty_utils::poison::recover_mutex(
+            self.0.lock(),
+            "the screenshot save queue",
+            &SAVES_POISONED,
+        );
+        let save = match queue.as_ref() {
+            Some(saves) => match saves.send(save) {
+                Ok(()) => return Ok(()),
+                // The thread ended with a panic, which the panic hook logged.
+                Err(unsent) => unsent.0,
+            },
+            None => save,
+        };
+        let (saves, jobs) = std::sync::mpsc::channel::<Save>();
+        std::thread::Builder::new()
+            .name("screenshot".into())
+            .spawn(move || {
+                for save in jobs {
+                    save();
+                }
+            })?;
+        saves
+            .send(save)
+            .map_err(|_| std::io::Error::other("the screenshot thread ended"))?;
+        *queue = Some(saves);
+        Ok(())
+    }
+}
+
+/// Longest wait for the GPU to finish the copy. A lost device may never report it.
+const MAP_LIMIT: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// Map `buffer` for CPU read, wait until the map completes, and copy the mapped bytes out (so the
+/// buffer can be unmapped before returning). Returns `None` if the map failed or never completed.
+fn map_and_read(queue: &wgpu::Queue, buffer: &wgpu::Buffer) -> Option<Vec<u8>> {
+    let buffer_slice = buffer.slice(..);
+    let (tx, rx) = std::sync::mpsc::channel();
+    buffer_slice.map_async(wgpu::MapMode::Read, move |result| {
+        if let Err(e) = tx.send(result) {
+            tracing::warn!("screenshot map_async result send failed: {e}");
+        }
+    });
+    crate::stall_watchdog::StallSite::Readback.take();
+    let deadline = std::time::Instant::now() + MAP_LIMIT;
+    // An empty submission collects finished work without waiting. A blocking poll would keep device
+    // locks that the window thread needs while it draws, and it panics on a lost device.
+    let mapped = loop {
+        queue.submit([]);
+        match rx.recv_timeout(std::time::Duration::from_millis(2)) {
+            Ok(result) => break result.is_ok(),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+                if std::time::Instant::now() < deadline => {}
+            Err(_) => break false,
+        }
+    };
+    if !mapped {
+        return None;
+    }
+    let data = buffer_slice.get_mapped_range().ok()?;
+    let owned = data.to_vec();
+    drop(data);
+    buffer.unmap();
+    Some(owned)
+}
+
 impl GpuState {
     /// Capture a texture of the given pixel dimensions to a PNG file.
     ///
@@ -45,6 +126,9 @@ impl GpuState {
     /// surface texture) with `COPY_SRC` usage. `width`/`height` are the texture's
     /// pixel size — for the swapchain pass this is `self.size`, for an offscreen
     /// surface capture it is the surface's own pixel size.
+    ///
+    /// Only the copy is submitted here. The [`Saves`] thread waits for the GPU, converts the pixels
+    /// and writes the file, so neither the readback nor a slow target disk holds the window.
     pub(super) fn capture_frame_to_png(
         &self,
         texture: &wgpu::Texture,
@@ -54,12 +138,23 @@ impl GpuState {
     ) {
         let (buffer, padded_bytes_per_row) =
             self.copy_texture_to_readback_buffer(texture, width, height);
-        let Some(data) = self.map_and_read(&buffer) else {
-            tracing::warn!("failed to capture screenshot");
-            return;
+        let queue = self.queue.clone();
+        let path = path.to_path_buf();
+        let finish = move || {
+            let Some(data) = map_and_read(&queue, &buffer) else {
+                tracing::warn!("failed to capture screenshot");
+                return;
+            };
+            let pixels = bgra_to_rgb(&data, width, height, padded_bytes_per_row);
+            write_png(&pixels, width, height, &path);
         };
-        let pixels = bgra_to_rgb(&data, width, height, padded_bytes_per_row);
-        write_png(&pixels, width, height, path);
+        // Tests read the file right after this call.
+        if cfg!(test) {
+            return finish();
+        }
+        if let Err(e) = SAVES.push(Box::new(finish)) {
+            tracing::warn!("cannot start the screenshot thread: {e}");
+        }
     }
 
     /// Copy `texture` into a freshly allocated readback buffer (rows padded to
@@ -112,34 +207,6 @@ impl GpuState {
 
         self.submit_commands(std::iter::once(encoder.finish()));
         (buffer, padded_bytes_per_row)
-    }
-
-    /// Map `buffer` for CPU read, block until the map completes, and copy the
-    /// mapped bytes out (so the buffer can be unmapped before returning).
-    /// Returns `None` if the map itself failed.
-    fn map_and_read(&self, buffer: &wgpu::Buffer) -> Option<Vec<u8>> {
-        let buffer_slice = buffer.slice(..);
-        let (tx, rx) = std::sync::mpsc::channel();
-        buffer_slice.map_async(wgpu::MapMode::Read, move |result| {
-            if let Err(e) = tx.send(result) {
-                tracing::warn!("screenshot map_async result send failed: {e}");
-            }
-        });
-        crate::stall_watchdog::StallSite::Readback.take();
-        #[allow(clippy::disallowed_methods)] // reason: 읽기 매핑이 끝나기를 기다린다
-        if let Err(e) = self.device.poll(wgpu::PollType::wait_indefinitely()) {
-            tracing::warn!("screenshot poll failed: {e}");
-        }
-
-        if let Ok(Ok(())) = rx.recv() {
-            let data = buffer_slice.get_mapped_range().ok()?;
-            let owned = data.to_vec();
-            drop(data);
-            buffer.unmap();
-            Some(owned)
-        } else {
-            None
-        }
     }
 
     /// Capture a single terminal surface to PNG via an offscreen render pass.
@@ -259,5 +326,46 @@ impl GpuState {
         // Restore the projection uniform for the visible frame.
         self.renderer
             .resize(&self.queue, self.size.width, self.size.height);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Saves;
+    use std::sync::mpsc::channel;
+    use std::time::Duration;
+    use tasty_utils::local_path::LocalPathExt as _;
+
+    /// A later capture of the same file waits for a slow earlier one and is what the file keeps.
+    #[test]
+    fn captures_of_one_file_are_written_in_the_order_they_were_taken() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join_local("same.png");
+        let saves = Saves::new();
+        let (release, held) = channel::<()>();
+        let (done, writes) = channel();
+        for (value, wait) in [("first", Some(held)), ("second", None)] {
+            let (path, done) = (path.clone(), done.clone());
+            saves
+                .push(Box::new(move || {
+                    if let Some(held) = wait {
+                        held.recv().ok();
+                    }
+                    std::fs::write(&path, value).unwrap();
+                    done.send(value).unwrap();
+                }))
+                .unwrap();
+        }
+        // The first save cannot finish before this release, whatever the second one does.
+        let early = writes.recv_timeout(Duration::from_millis(200));
+        assert!(
+            early.is_err(),
+            "{early:?} was written past the held capture"
+        );
+        drop(release);
+        let limit = Duration::from_secs(10);
+        let order = [(); 2].map(|()| writes.recv_timeout(limit).unwrap());
+        assert_eq!(order, ["first", "second"]);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "second");
     }
 }

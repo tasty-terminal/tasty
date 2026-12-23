@@ -50,7 +50,7 @@ pub use bars::{
 
 pub use general::{
     DEFAULT_WHEEL_LINE_SCROLL, GeneralSettings, IntegratedShell, LinkModifier,
-    ShellIntegrationStatus,
+    ShellIntegrationFiles, ShellIntegrationStatus,
 };
 pub use keybindings::crud::{SwitchAxis, SwitchStep};
 pub use keybindings::{KeybindingSettings, ScriptBinding};

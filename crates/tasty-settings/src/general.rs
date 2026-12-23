@@ -471,10 +471,7 @@ impl GeneralSettings {
 
     fn shell_args_in(&self, shell: &str, dir: Option<&std::path::Path>) -> Vec<String> {
         match tasty_utils::shell_family::ShellFamily::detect(shell) {
-            tasty_utils::shell_family::ShellFamily::Bash => {
-                ensure_compiled_bashrc_in(dir);
-                bash_rcfile_args_in(dir)
-            }
+            tasty_utils::shell_family::ShellFamily::Bash => bash_rcfile_args_in(dir),
             _ => Vec::new(),
         }
     }
@@ -597,13 +594,12 @@ fn shell_envs_in(shell: &str, dir: Option<&std::path::Path>) -> Vec<(String, Str
     zsh_shell_envs_in(dir)
 }
 
-/// zsh 통합의 환경변수. 홈을 찾지 못하면 wrapper를 만들거나 ZDOTDIR를 주입하지 않는다.
+/// zsh 통합의 환경변수. 홈을 찾지 못하면 ZDOTDIR를 주입하지 않는다.
 fn zsh_shell_envs_in(dir: Option<&std::path::Path>) -> Vec<(String, String)> {
     // 상대 ZDOTDIR가 자식 셸의 cwd에서 다시 해석되지 않도록 홈이 없으면 생략한다.
     let Some(zdotdir) = tasty_zsh_integration_dir_in(dir) else {
         return Vec::new();
     };
-    ensure_compiled_zshenv_in(dir);
     let mut envs = vec![("ZDOTDIR".to_string(), zdotdir.to_string_lossy().to_string())];
     // 원래 ZDOTDIR의 미설정과 빈 값을 구분해 wrapper가 복원할 수 있도록 전달한다.
     if let Ok(orig) = std::env::var("ZDOTDIR") {
@@ -867,6 +863,60 @@ fn ensure_compiled_zshenv_in(dir: Option<&std::path::Path>) {
     }
     let compiled = compose_zsh_zshenv();
     write_generated_file(&path, &compiled);
+}
+
+/// 셸의 실행 인자와 환경변수가 가리키는 통합 파일. 인자를 정한 스레드가 홈을 읽어 만들고, 셸을 띄우는
+/// 스레드가 띄우기 직전에 [`Self::write`]를 부른다. 셸은 시작하면서 이 파일을 읽으므로 먼저 있어야 한다.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ShellIntegrationFiles {
+    dir: Option<std::path::PathBuf>,
+    bash: bool,
+    zsh: bool,
+}
+
+impl ShellIntegrationFiles {
+    /// [`GeneralSettings::shell_args_for`]·[`GeneralSettings::shell_envs_for`]가 낸 값에서 고른다. 사용자가 준
+    /// 다른 rc 경로는 고르지 않는다.
+    pub fn for_launch(args: &[String], envs: &[(String, String)]) -> Self {
+        Self::for_launch_in(args, envs, tasty_dir())
+    }
+
+    fn for_launch_in(
+        args: &[String],
+        envs: &[(String, String)],
+        dir: Option<std::path::PathBuf>,
+    ) -> Self {
+        let rcfile = bash_rcfile_args_in(dir.as_deref());
+        let zdotdir = tasty_zsh_integration_dir_in(dir.as_deref())
+            .map(|path| path.to_string_lossy().into_owned());
+        Self {
+            bash: !rcfile.is_empty() && args.starts_with(&rcfile),
+            zsh: zdotdir.is_some_and(|own| {
+                envs.iter()
+                    .any(|(key, value)| key == "ZDOTDIR" && *value == own)
+            }),
+            dir,
+        }
+    }
+
+    /// 파일이 없거나 이전 동작 스탬프면 다시 만든다. 디스크를 기다리므로 메인 루프에서 부르지 않는다.
+    pub fn write(&self) {
+        // 여러 스레드가 동시에 셸을 띄울 수 있고 임시 파일 이름은 하나다.
+        static WRITING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        if !self.bash && !self.zsh {
+            return;
+        }
+        tasty_utils::loop_thread::assert_may_wait("shell integration files");
+        let _writing = WRITING
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if self.bash {
+            ensure_compiled_bashrc_in(self.dir.as_deref());
+        }
+        if self.zsh {
+            ensure_compiled_zshenv_in(self.dir.as_deref());
+        }
+    }
 }
 
 /// 시험은 홈=None 입력과 상대 홈의 절대화·각 호출자의 전달을 확인한다.
@@ -1456,6 +1506,31 @@ mod tests {
         );
         assert_eq!(
             shell_integration_status_in("zsh", dir),
+            ShellIntegrationStatus::Active(IntegratedShell::Zsh)
+        );
+    }
+
+    /// 인자를 정하는 것만으로는 파일이 생기지 않고, 그 인자로 띄우기 직전의 `write`가 만든다.
+    #[test]
+    fn the_launch_and_not_the_arguments_writes_the_files() {
+        let home = TmpHome::new();
+        let dir = Some(home.path().to_path_buf());
+        let bash = settings_with_shell("/bin/bash").shell_args_in("/bin/bash", dir.as_deref());
+        let zsh = shell_envs_in("/bin/zsh", dir.as_deref());
+        assert_eq!(file_count(home.path()), 0);
+
+        let own = ["--rcfile".to_string(), "/elsewhere/bashrc.default".into()];
+        ShellIntegrationFiles::for_launch_in(&own, &[], dir.clone()).write();
+        assert_eq!(file_count(home.path()), 0, "사용자의 rc는 만들지 않는다");
+
+        ShellIntegrationFiles::for_launch_in(&bash, &[], dir.clone()).write();
+        assert_eq!(
+            shell_integration_status_in("bash", dir.as_deref()),
+            ShellIntegrationStatus::Active(IntegratedShell::Bash)
+        );
+        ShellIntegrationFiles::for_launch_in(&[], &zsh, dir.clone()).write();
+        assert_eq!(
+            shell_integration_status_in("zsh", dir.as_deref()),
             ShellIntegrationStatus::Active(IntegratedShell::Zsh)
         );
     }

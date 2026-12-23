@@ -102,6 +102,8 @@ pub(crate) struct TerminalStore {
 
     /// Terminal 등록과 별도로 설정하는 디스크 scrollback 저장 ID.
     scrollback_persist_ids: HashMap<SurfaceId, String>,
+    /// 작업 스레드가 띄웠고 [`Self::adopt_started`]가 아직 넣지 않은 PTY.
+    started: standalone::StartedPtys,
 }
 
 impl TerminalStore {
@@ -126,6 +128,7 @@ impl TerminalStore {
             next_pty_id,
             exited_retention: EXITED_RETENTION,
             reclaimed: std::collections::VecDeque::new(),
+            started: Default::default(),
         }
     }
 
@@ -417,7 +420,7 @@ impl TerminalStore {
 #[cfg(all(test, feature = "gui"))]
 #[path = "terminal_store/tests/layout_tests.rs"]
 mod layout_tests;
-mod standalone;
+pub(crate) mod standalone;
 pub(crate) use standalone::{EXITED_RETENTION, PTY_ID_BASE, PtyReclaimReason, is_surface_id_space};
 
 #[cfg(test)]

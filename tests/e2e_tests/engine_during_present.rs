@@ -98,9 +98,74 @@ fn same_gui_engine_completes_requests_before_acquire_resumes() {
     exercise_native_stall("acquire", "debug stall injected before acquire");
 }
 
+/// 캡처는 창 스레드에서 복사만 맡기고 GPU 결과 대기와 PNG 저장은 다른 스레드가 한다. 그 대기를 늘려 두어도
+/// 창이 다음 그리기와 창 요청을 이어 가고, 캡처는 대기가 끝난 뒤 요청한 순서대로 파일로 남는다.
 #[test]
-fn same_gui_engine_completes_requests_during_terminal_readback() {
-    exercise_native_stall("readback", "debug stall injected before readback");
+fn a_slow_screenshot_readback_does_not_hold_the_window() {
+    let app = TastyInstance::spawn_with_env(&[("TASTY_LOG", "warn,tasty::stall=warn")]);
+    wait_for_window(&app);
+    let log = super::host_log(&app.tasty_home());
+    let dir = tempfile::tempdir().unwrap();
+    let (held, next) = (
+        dir.path().join_local("held.png"),
+        dir.path().join_local("next.png"),
+    );
+    let surface = app.first_surface_id();
+    let capture = |path: &std::path::Path| {
+        let answer = app.call(
+            "ui.screenshot",
+            json!({"surface_id": surface, "path": path}),
+        );
+        assert_eq!(answer["scheduled"], true, "{answer}");
+    };
+    let complete = |path: &std::path::Path| {
+        image::open(path).is_ok_and(|frame| frame.width() > 0 && frame.height() > 0)
+    };
+
+    let hold = Duration::from_millis(8000);
+    let deadline = Instant::now() + hold;
+    app.call(
+        "debug.gpu.stall",
+        json!({"ms": hold.as_millis() as u64, "site": "readback"}),
+    );
+    capture(&held);
+    let every = Duration::from_millis(5);
+    assert!(
+        tasty_utils::test_wait::holds_by_every(deadline, every, |_| {
+            std::fs::read_to_string(&log)
+                .is_ok_and(|lines| lines.contains("debug stall injected before readback"))
+        }),
+        "the readback never started: {}",
+        app.stderr_tail()
+    );
+    // 창 스레드가 답하는 요청이다. 다음 캡처의 요청은 창을 한 번 더 그리게 한다.
+    let drawn = || app.call("system.gpu_stats", json!({}))["windows"][0]["repaint"].clone();
+    let before = drawn();
+    capture(&next);
+    assert!(
+        tasty_utils::test_wait::holds_by_every(deadline, every, |_| drawn() != before),
+        "the window waited for the readback: {}",
+        app.stderr_tail()
+    );
+    assert!(!held.exists(), "the held capture finished before its stall");
+    assert!(
+        tasty_utils::test_wait::holds_by_every(deadline + Duration::from_secs(10), every, |_| {
+            next.exists()
+        }),
+        "the next capture was lost"
+    );
+    assert!(
+        complete(&held),
+        "the next capture was written before the held one"
+    );
+    assert!(
+        tasty_utils::test_wait::holds_by_every(
+            Instant::now() + Duration::from_secs(10),
+            every,
+            |_| { complete(&next) }
+        ),
+        "the next capture was not finished"
+    );
 }
 
 #[cfg(target_os = "linux")]
@@ -221,14 +286,6 @@ fn exercise_native_stall(site: &str, entry: &str) {
             "debug.gpu.stall",
             json!({"ms":hold.as_millis() as u64, "site": site}),
         );
-    }
-    // Keep the first connection alive until its readback returns. A second capture below
-    // requests the pixels produced by PTY writes made during this first readback.
-    let mut initial_capture = (site == "readback").then(|| connect(app.port()));
-    if let Some(socket) = initial_capture.as_mut() {
-        let request = json!({"jsonrpc":"2.0","id":6,"method":"ui.screenshot",
-            "params":{"surface_id":terminal,"path":dir.path().join_local("initial.png")}});
-        socket.send(&request);
     }
     #[cfg(target_os = "linux")]
     if let Some(window) = window {

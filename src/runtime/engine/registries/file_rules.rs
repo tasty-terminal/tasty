@@ -17,6 +17,63 @@ struct State {
     tracker: Tracker,
     sink: Option<Submit>,
 }
+impl State {
+    /// The current revision, or why the file cannot be read again now.
+    fn reloadable(&self) -> Result<u64, String> {
+        let (revision, _, pending) = self.tracker.status();
+        if pending != 0 {
+            return Err(
+                "file handler saves are still pending; retry reload after completion".into(),
+            );
+        }
+        Ok(revision)
+    }
+}
+/// A reload that has not read the file yet.
+pub(crate) struct Reload {
+    path: PathBuf,
+    revision: u64,
+}
+pub(crate) struct ReloadedRules {
+    revision: u64,
+    table: toml::Table,
+    document: Arc<Document>,
+    text: String,
+    exists: bool,
+}
+impl ReloadedRules {
+    pub(crate) fn exists(&self) -> bool {
+        self.exists
+    }
+    pub(crate) fn weight(&self) -> usize {
+        self.text
+            .len()
+            .saturating_mul(2)
+            .saturating_add(std::mem::size_of::<Self>())
+    }
+}
+impl Reload {
+    pub(crate) fn read(self) -> ReloadedRules {
+        tasty_utils::loop_thread::assert_may_wait("file handler rules read");
+        let mut exists = false;
+        let mut owned = String::new();
+        let (table, document) = Document::load_with::<toml::Table>(self.path, |text| {
+            exists = text.is_some();
+            let text = text.unwrap_or("");
+            let table = toml::from_str(text).map_err(|e| e.to_string())?;
+            FileHandlerRegistry::validate_user_config_text(text)?;
+            owned = text.to_owned();
+            Ok(table)
+        });
+        ReloadedRules {
+            revision: self.revision,
+            table,
+            document,
+            text: owned,
+            exists,
+        }
+    }
+}
 impl FileRules {
     pub(crate) fn load(
         path: &Path,
@@ -82,26 +139,46 @@ impl FileRules {
     pub(crate) fn dirty_age_us(&self) -> Option<u64> {
         self.lock().tracker.dirty_age_us()
     }
+    #[cfg(test)]
     pub(crate) fn reload(
         &self,
         format: &FileFormatRegistry,
         handler: &FileHandlerRegistry,
     ) -> Result<Vec<tasty_file_handler::RejectedUserHandler>, String> {
-        let mut state = self.lock();
-        if state.tracker.status().2 != 0 {
-            return Err(
-                "file handler saves are still pending; retry reload after completion".into(),
-            );
-        }
-        let (_table, document, rejected) = read(&self.path, format, handler);
+        self.finish_reload(self.begin_reload()?.read(), format, handler)
+    }
+    /// The file to read for a reload, refused while a save of it is pending. [`Reload::read`]
+    /// needs no lock and runs on a worker; [`Self::finish_reload`] runs on the main loop.
+    pub(crate) fn begin_reload(&self) -> Result<Reload, String> {
+        Ok(Reload {
+            path: self.path.clone(),
+            revision: self.lock().reloadable()?,
+        })
+    }
+    pub(crate) fn finish_reload(
+        &self,
+        read: ReloadedRules,
+        format: &FileFormatRegistry,
+        handler: &FileHandlerRegistry,
+    ) -> Result<Vec<tasty_file_handler::RejectedUserHandler>, String> {
+        let ReloadedRules {
+            revision,
+            table: _table,
+            document,
+            text,
+            ..
+        } = read;
         if let Some(error) = document.load_error() {
             return Err(error);
         }
-        let tracker = Tracker::loaded(
-            "file:file-handlers.toml",
-            document,
-            state.tracker.status().0 + 1,
-        );
+        let mut state = self.lock();
+        // A save accepted during the read would be lost under the older contents.
+        if state.reloadable()? != revision {
+            return Err("file handlers changed during the reload; retry".into());
+        }
+        format.replace_user_config_text(&text)?;
+        let rejected = handler.replace_user_config_text(&text)?;
+        let tracker = Tracker::loaded("file:file-handlers.toml", document, revision + 1);
         if let Some(sink) = &state.sink {
             tracker.install_sink(sink.clone());
         }

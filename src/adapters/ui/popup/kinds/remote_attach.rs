@@ -81,6 +81,7 @@ pub struct UiState {
     request: Option<u64>,
     ready: bool,
     created: Option<u32>,
+    profiles: super::file_view::FileView<RemoteProfiles>,
 }
 
 impl UiState {
@@ -228,7 +229,10 @@ fn cancel_browse(send: &mut dyn FnMut(BrowserRequest), st: &mut UiState) {
     if let Some(id) = st.request.take() {
         send(BrowserRequest::Cancel { id });
     }
-    *st = UiState::default();
+    *st = UiState {
+        profiles: st.profiles.clone(),
+        ..Default::default()
+    };
 }
 /// 팝업이 닫히면 남은 조회를 취소한다. 본문이 연결로 넘긴 조회는 이미 상태에서 빠져 있다.
 pub fn on_close_remote_attach_popup(
@@ -319,8 +323,10 @@ pub(in super::super) fn draw_remote_attach_popup(
 
     let mut close = attach_created(&mut send, &mut st);
 
-    let profiles = RemoteProfiles::load();
-    let summaries = attach_summaries(&profiles);
+    let summaries = st
+        .profiles
+        .latest(ui.ctx(), |home, _| RemoteProfiles::load_in(home))
+        .map(|profiles| attach_summaries(&profiles));
 
     let full = ui.max_rect();
     ui.spacing_mut().item_spacing = egui::vec2(0.0, 0.0);
@@ -360,7 +366,13 @@ pub(in super::super) fn draw_remote_attach_popup(
         ),
     );
 
-    if let Some(name) = draw_left_pane(ui, &th, left_rect, &summaries, st.attach_sel.as_deref()) {
+    if let Some(name) = draw_left_pane(
+        ui,
+        &th,
+        left_rect,
+        summaries.as_deref(),
+        st.attach_sel.as_deref(),
+    ) {
         connect(&view, &mut send, &mut st, name);
     }
     let mut right_rect = right_rect;
@@ -563,11 +575,13 @@ fn draw_left_pane(
     ui: &mut egui::Ui,
     th: &Theme,
     rect: egui::Rect,
-    profiles: &[ProfileSummary],
+    profiles: Option<&[ProfileSummary]>,
     selected: Option<&str>,
 ) -> Option<String> {
     let mut clicked: Option<String> = None;
     let mut list = titled_column(ui, th, rect, t("remote_attach.attach_profiles"), None);
+    // 아직 읽지 못했으면 비었다는 문구도 그리지 않는다.
+    let profiles = profiles?;
     egui::ScrollArea::vertical()
         .id_salt("remote_attach.profiles")
         .scroll_source(tasty_egui_theme::NO_DRAG_SCROLL)

@@ -1,6 +1,8 @@
+use std::borrow::Borrow;
 use std::fs::{File, OpenOptions};
 use std::io::{BufReader, Read, Seek, SeekFrom, Write};
 use std::path::PathBuf;
+use std::sync::Arc;
 use tasty_utils::local_path::LocalPathExt as _;
 
 use termwiz::cell::{Blink, CellAttributes, Underline};
@@ -18,17 +20,58 @@ pub(crate) const HEADER_LEN: u64 = 8; // 4-byte magic + 4-byte version
 
 /// Serialize lines as FILE_MAGIC | FORMAT_VERSION:u32 | { len:u32 | line_bytes }*.
 /// The host stores this blob under its data directory.
-pub fn serialize_lines(lines: &[ScrollbackLine]) -> Vec<u8> {
+pub fn serialize_lines<L: Borrow<ScrollbackLine>>(lines: &[L]) -> Vec<u8> {
     let mut buf = Vec::with_capacity(HEADER_LEN as usize + lines.len() * 64);
+    push_header(&mut buf);
+    push_records(&mut buf, lines);
+    buf
+}
+
+pub(crate) fn push_header(buf: &mut Vec<u8>) {
     buf.extend_from_slice(FILE_MAGIC);
     buf.extend_from_slice(&FORMAT_VERSION.to_le_bytes());
+}
+
+pub(crate) fn push_records<L: Borrow<ScrollbackLine>>(buf: &mut Vec<u8>, lines: &[L]) {
     for line in lines {
-        let bytes = serialize_line(line);
-        let len = bytes.len() as u32;
-        buf.extend_from_slice(&len.to_le_bytes());
+        let bytes = serialize_line(line.borrow());
+        buf.extend_from_slice(&(bytes.len() as u32).to_le_bytes());
         buf.extend_from_slice(&bytes);
     }
-    buf
+}
+
+/// The records of a [`DiskScrollback`] at one moment. While it is alive the owner never cuts or
+/// overwrites that part of the file, so reading it later still yields those records.
+pub(crate) struct FrozenRecords {
+    file: File,
+    start: u64,
+    len: u64,
+    _lease: Arc<()>,
+}
+
+impl FrozenRecords {
+    pub(crate) fn len(&self) -> u64 {
+        self.len
+    }
+
+    /// Append the record bytes as stored. On error `buf` keeps its previous length.
+    pub(crate) fn read_into(&self, buf: &mut Vec<u8>) -> std::io::Result<()> {
+        let before = buf.len();
+        let mut file = &self.file;
+        file.seek(SeekFrom::Start(self.start))?;
+        let read = file.take(self.len).read_to_end(buf);
+        match read {
+            Ok(read) if read as u64 == self.len => Ok(()),
+            Ok(_) => {
+                buf.truncate(before);
+                Err(std::io::Error::other("scrollback file ended early"))
+            }
+            Err(e) => {
+                buf.truncate(before);
+                Err(e)
+            }
+        }
+    }
 }
 
 /// Read a serialized blob. Reject mismatched magic or version; keep complete records before a truncated tail.
@@ -77,6 +120,8 @@ pub struct DiskScrollback {
     /// Set once a failed compaction dropped retained rows and reported it; cleared when a
     /// compaction succeeds, so a lasting fault is reported once rather than per row.
     loss_reported: bool,
+    /// Shared with every live [`FrozenRecords`] of the current file.
+    frozen: Arc<()>,
     /// Read-side opens of the backing file, for tests that pin the per-call open count.
     #[cfg(test)]
     read_opens: std::sync::atomic::AtomicUsize,
@@ -118,7 +163,11 @@ impl DiskScrollback {
         // reason: shared directory only; create_instance_file uses a unique create_new path per owner.
         let dir = std::env::temp_dir().join_local(subdir);
         std::fs::create_dir_all(&dir)?;
-        let (file_path, mut f) = create_instance_file(&dir, surface_id)?;
+        Self::new_in(&dir, surface_id)
+    }
+
+    pub(crate) fn new_in(dir: &std::path::Path, surface_id: u32) -> std::io::Result<Self> {
+        let (file_path, mut f) = create_instance_file(dir, surface_id)?;
         let mut owner = Self {
             file_path,
             head: 0,
@@ -127,6 +176,7 @@ impl DiskScrollback {
             writer: None,
             position_known: true,
             loss_reported: false,
+            frozen: Arc::new(()),
             #[cfg(test)]
             read_opens: std::sync::atomic::AtomicUsize::new(0),
             #[cfg(test)]
@@ -157,7 +207,7 @@ impl DiskScrollback {
     /// All or nothing: on error no line of the batch is recorded, the counters keep their
     /// previous values and the file is cut back to the last complete record, so the next
     /// batch starts where the failed one did.
-    pub fn push_lines(&mut self, lines: &[ScrollbackLine]) -> std::io::Result<usize> {
+    pub fn push_lines<L: Borrow<ScrollbackLine>>(&mut self, lines: &[L]) -> std::io::Result<usize> {
         if lines.is_empty() {
             return Ok(0);
         }
@@ -172,7 +222,7 @@ impl DiskScrollback {
         let result = (|| {
             for line in lines {
                 offsets.push(start + written + buf.len() as u64);
-                let bytes = serialize_line(line);
+                let bytes = serialize_line(line.borrow());
                 buf.extend_from_slice(&(bytes.len() as u32).to_le_bytes());
                 buf.extend_from_slice(&bytes);
                 if buf.len() >= WRITE_CHUNK {
@@ -275,6 +325,19 @@ impl DiskScrollback {
         Ok(())
     }
 
+    /// Freeze the stored records for a later read, or `None` when there are none.
+    pub(crate) fn freeze(&self) -> std::io::Result<Option<FrozenRecords>> {
+        if self.line_count() == 0 {
+            return Ok(None);
+        }
+        Ok(Some(FrozenRecords {
+            file: self.open_for_read()?,
+            start: self.start_offset(),
+            len: self.records_len(),
+            _lease: self.frozen.clone(),
+        }))
+    }
+
     /// Serialized bytes of every stored line, excluding the file header. This equals the
     /// record bytes `serialize_lines` produces for the same lines when no append failed.
     pub fn records_len(&self) -> u64 {
@@ -343,7 +406,8 @@ impl DiskScrollback {
     /// full disk) cannot grow the file or the offset table past the cap. A missing backing file
     /// is replaced by a fresh instance file so later rows read back again; otherwise the file is
     /// cut to its header through the held handle. If neither works, the counters still restart
-    /// and the next append overwrites from the header.
+    /// and the next append overwrites from the header, or continues after the records that a
+    /// snapshot still reads.
     fn restart_after_failure(&mut self, lost: usize, error: &std::io::Error) {
         self.restart_storage();
         self.report_compaction_loss(lost, error);
@@ -363,8 +427,20 @@ impl DiskScrollback {
         };
         if let Err(e) = restarted {
             tracing::debug!("disk scrollback restart after a failed compaction failed: {e}");
-            self.reset_to_header(false);
+            if Arc::strong_count(&self.frozen) > 1 {
+                self.forget_records_in_place();
+            } else {
+                self.reset_to_header(false);
+            }
         }
+    }
+
+    /// Forget every record but keep writing after them: a snapshot still reads those bytes. The
+    /// file may pass its cap until a later compaction finds the snapshot gone or can make a file.
+    fn forget_records_in_place(&mut self) {
+        let end = self.file_size;
+        self.reset_to_header(false);
+        self.file_size = end;
     }
 
     /// Warn once per failure streak; later failures in the same streak only log at debug.
@@ -407,6 +483,7 @@ impl DiskScrollback {
             return Err(e);
         }
         drop(self.writer.replace(file));
+        self.frozen = Arc::new(());
         let old = std::mem::replace(&mut self.file_path, path);
         if let Err(e) = std::fs::remove_file(&old)
             && e.kind() != std::io::ErrorKind::NotFound
@@ -429,6 +506,7 @@ impl DiskScrollback {
     /// Switch to the compacted copy whose first record was at `base` in the old file.
     fn adopt_copy(&mut self, path: PathBuf, writer: File, base: u64) {
         drop(self.writer.replace(writer));
+        self.frozen = Arc::new(());
         let old = std::mem::replace(&mut self.file_path, path);
         if let Err(e) = std::fs::remove_file(&old)
             && e.kind() != std::io::ErrorKind::NotFound
@@ -493,8 +571,12 @@ impl DiskScrollback {
     }
 
     /// Discard all on-disk scrollback, truncating the file back to just the
-    /// header. Used by ED3 (`CSI 3J`) erase-scrollback.
+    /// header. Used by ED3 (`CSI 3J`) erase-scrollback. A file that a snapshot still reads is
+    /// left as it is and replaced by a new one.
     pub fn clear(&mut self) -> std::io::Result<()> {
+        if Arc::strong_count(&self.frozen) > 1 {
+            return self.replace_with_fresh_file();
+        }
         let file = self
             .writer
             .as_ref()
@@ -1030,7 +1112,7 @@ mod tests {
     #[test]
     fn deserialize_rejects_versions_outside_the_readable_range() {
         for version in [OLDEST_READABLE_VERSION - 1, FORMAT_VERSION + 1] {
-            let mut blob = serialize_lines(&[]);
+            let mut blob = serialize_lines::<ScrollbackLine>(&[]);
             blob[4..8].copy_from_slice(&version.to_le_bytes());
             assert!(deserialize_lines(&blob).is_none(), "version {version}");
         }
@@ -1197,7 +1279,7 @@ mod tests {
 
     #[test]
     fn empty_batch_round_trip() {
-        let bytes = serialize_lines(&[]);
+        let bytes = serialize_lines::<ScrollbackLine>(&[]);
         let out = deserialize_lines(&bytes).expect("deserialize");
         assert!(out.is_empty());
     }

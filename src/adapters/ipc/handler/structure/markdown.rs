@@ -35,7 +35,10 @@ pub fn handle_navigate(
         Err(e) => return JsonRpcResponse::error(id, -32602, format!("invalid params: {e}")),
     };
     // mirror surface의 경로는 원격 파일이므로 존재 여부를 원격 서버가 판단한다.
-    if !engine.is_mirror_surface(req.surface_id) && !std::path::Path::new(&req.path).exists() {
+    // 제때 답하지 않는 마운트면 접수한다. 경로를 여는 단계가 실패를 알린다.
+    if !engine.is_mirror_surface(req.surface_id)
+        && tasty_utils::path_probe::exists(std::path::Path::new(&req.path)) == Some(false)
+    {
         return JsonRpcResponse::error(id, -32602, format!("path not found: {}", req.path));
     }
 

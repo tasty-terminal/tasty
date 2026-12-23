@@ -109,7 +109,7 @@ pub(crate) fn apply_file_picker_result(
             run,
             format!("file handler {handler_id} is no longer registered"),
         );
-        state.record_file_handler_pick(&handler_id);
+        state.record_file_handler_pick(core.file_command_queue().as_ref(), &handler_id);
         return;
     };
     // true는 요청 수락을 뜻하며 외부 프로그램이나 plugin의 최종 성공 확인은 아니다.
@@ -129,7 +129,7 @@ pub(crate) fn apply_file_picker_result(
             open.picked = Some(handler_id);
             return;
         }
-        state.record_file_handler_pick(&handler_id);
+        state.record_file_handler_pick(core.file_command_queue().as_ref(), &handler_id);
     }
 }
 

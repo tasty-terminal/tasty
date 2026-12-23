@@ -1,4 +1,5 @@
 use std::collections::VecDeque;
+use std::sync::Arc;
 
 use termwiz::cell::CellAttributes;
 
@@ -191,7 +192,8 @@ impl ScrollbackLineBuilder {
 
 /// Scrollback buffer with optional disk-backed storage.
 pub(crate) struct Scrollback {
-    lines: VecDeque<ScrollbackLine>,
+    /// Rows never change once stored, so a snapshot shares them instead of copying their text.
+    lines: VecDeque<Arc<ScrollbackLine>>,
     limit: usize,
     /// Content identity and retained coordinate origin; no display owner state.
     pub(crate) epoch: crate::ContentEpoch,
@@ -252,13 +254,13 @@ impl Scrollback {
     /// The stored rows are the same as pushing the lines one call each, unless the disk
     /// write fails.
     pub fn push_lines(&mut self, lines: impl IntoIterator<Item = ScrollbackLine>) {
-        self.lines.extend(lines);
+        self.lines.extend(lines.into_iter().map(Arc::new));
         self.flush_to_disk();
     }
 
     /// Pop the most recent line from the back (for rows grow restoration).
     pub fn pop_back(&mut self) -> Option<ScrollbackLine> {
-        self.lines.pop_back()
+        self.lines.pop_back().map(Arc::unwrap_or_clone)
     }
 
     /// Number of lines in memory only (for resize operations).
@@ -279,7 +281,7 @@ impl Scrollback {
         if index < disk_count {
             None // Disk lines can't be returned as reference — use line_owned()
         } else {
-            self.lines.get(index - disk_count)
+            self.lines.get(index - disk_count).map(Arc::as_ref)
         }
     }
 
@@ -307,7 +309,7 @@ impl Scrollback {
                 .as_ref()
                 .and_then(|ds| ds.read_line(index).ok().flatten())
         } else {
-            self.lines.get(index - disk_count).cloned()
+            self.line(index).cloned()
         }
     }
 
@@ -346,6 +348,17 @@ impl Scrollback {
             .map(|line| disk_scrollback::serialized_record_len(line) as u64)
             .sum();
         disk_scrollback::HEADER_LEN + disk + memory
+    }
+
+    /// Freeze every retained row without copying text or reading the disk file.
+    fn snapshot(&self) -> crate::history_snapshot::HistorySnapshot {
+        let disk = self.disk.as_ref().and_then(|ds| {
+            ds.freeze().unwrap_or_else(|e| {
+                tracing::warn!("disk scrollback snapshot failed: {e}");
+                None
+            })
+        });
+        crate::history_snapshot::HistorySnapshot::new(disk, self.lines.iter().cloned().collect())
     }
 
     /// Returns `true` if the line at `index` was soft-wrapped (auto-wrap at
@@ -387,7 +400,7 @@ impl Scrollback {
             self.first_row = self.first_row.saturating_add(excess);
             return;
         };
-        let mut spilled: Vec<ScrollbackLine> = self.lines.drain(..excess).collect();
+        let mut spilled: Vec<Arc<ScrollbackLine>> = self.lines.drain(..excess).collect();
         if let Some(cap) = self.disk_limit {
             // Rows the cap would drop right after writing are dropped before it, so one large
             // batch never grows the file or the offset table past the cap.
@@ -487,6 +500,14 @@ impl TerminalState {
     /// disk rows. Persistence uses it to reject oversized history before copying it.
     pub fn scrollback_serialized_len(&self) -> u64 {
         self.scrollback.serialized_len()
+    }
+
+    /// The rows `scrollback_lines_all` and then `screen_snapshot_lines` would return, frozen now
+    /// and serialized later by whoever holds the snapshot.
+    pub fn history_snapshot(&self) -> crate::HistorySnapshot {
+        let mut snapshot = self.scrollback.snapshot();
+        snapshot.append(self.screen_snapshot_lines());
+        snapshot
     }
 
     /// Snapshot the current visible screen as `ScrollbackLine` records.

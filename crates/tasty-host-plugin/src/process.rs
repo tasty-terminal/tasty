@@ -39,15 +39,16 @@ const DIRTY_RECTS_WHAT: &str = "plugin dirty-rects map";
 // 이 잠금은 복구해 계속 쓰지 않고 연산을 생략하며 처음 한 번 경고한다.
 static WITH_HANDLE_STREAM_POISONED: AtomicBool = AtomicBool::new(false);
 
-/// 보조 채널의 첫 사용 시 연결을 기다리는 한도. 시작 직후 호출을 고려해 500ms를 둔다.
+/// 보조 채널의 첫 사용 시 연결을 기다리는 한도. 시작 직후 호출을 고려해 500ms를 둔다. 부르는 쪽이 메인
+/// 루프이므로 프로세스마다 한 번만 기다리고, 그 뒤로는 연결됐는지 보기만 한다.
 const HANDLE_STREAM_MATERIALIZE_TIMEOUT: Duration = Duration::from_millis(500);
 
 /// 보조 핸들 채널 상태 머신. spawn 시점에 Pending(rx) 또는 Unavailable로 초기화되고,
 /// 첫 사용 시 Pending → Ready(stream)으로 전이. Ready 전이 시 reader 스레드도 함께
 /// 시작되어 plugin이 보내는 Dirty 메시지를 수신한다.
 enum HandleStreamState {
-    /// 아직 plugin이 보조 채널에 connect하지 않음. mailbox에서 try-recv 대기.
-    Pending(mpsc::Receiver<HandleStream>),
+    /// 아직 plugin이 보조 채널에 connect하지 않음. mailbox에서 try-recv 대기. 값은 다음 사용이 기다릴 한도다.
+    Pending(mpsc::Receiver<HandleStream>, Duration),
     /// 한 번 materialize 완료. write 핸들은 Arc로 공유 — reader 스레드가 Pong을
     /// 응답할 때도 같은 stream을 쓴다.
     Ready(Arc<Mutex<HandleStream>>),
@@ -430,7 +431,7 @@ impl PluginProcess {
         });
 
         let initial_state = match handle_stream_rx {
-            Some(rx) => HandleStreamState::Pending(rx),
+            Some(rx) => HandleStreamState::Pending(rx, HANDLE_STREAM_MATERIALIZE_TIMEOUT),
             None => HandleStreamState::Unavailable,
         };
         Ok(Self {
@@ -504,23 +505,23 @@ impl PluginProcess {
         match &*state {
             HandleStreamState::Ready(arc) => return Some(arc.clone()),
             HandleStreamState::Unavailable => return None,
-            HandleStreamState::Pending(_) => {}
+            HandleStreamState::Pending(..) => {}
         }
-        let rx = match std::mem::replace(&mut *state, HandleStreamState::Unavailable) {
-            HandleStreamState::Pending(rx) => rx,
+        let (rx, limit) = match std::mem::replace(&mut *state, HandleStreamState::Unavailable) {
+            HandleStreamState::Pending(rx, limit) => (rx, limit),
             other => {
                 *state = other;
                 return None;
             }
         };
-        match self.materialize_handle_stream(rx) {
+        match self.materialize_handle_stream(rx, limit) {
             Ok(arc) => {
                 *state = HandleStreamState::Ready(arc.clone());
                 Some(arc)
             }
             // 재시도 가능(timeout) — rx 를 Pending 으로 되돌려 다음 호출이 이어받는다.
             Err(Some(rx)) => {
-                *state = HandleStreamState::Pending(rx);
+                *state = HandleStreamState::Pending(rx, Duration::ZERO);
                 None
             }
             // 영구 불가(disconnected / reader split 실패 / reader thread spawn 실패)
@@ -535,8 +536,9 @@ impl PluginProcess {
     fn materialize_handle_stream(
         &self,
         rx: mpsc::Receiver<HandleStream>,
+        limit: Duration,
     ) -> Result<Arc<Mutex<HandleStream>>, Option<mpsc::Receiver<HandleStream>>> {
-        let stream = match rx.recv_timeout(HANDLE_STREAM_MATERIALIZE_TIMEOUT) {
+        let stream = match rx.recv_timeout(limit) {
             Ok(s) => s,
             Err(mpsc::RecvTimeoutError::Timeout) => {
                 tracing::warn!(
@@ -1302,6 +1304,20 @@ mod tests {
 
     fn a_request(id: u64) -> PluginRequest {
         PluginRequest::new("noop", serde_json::json!({}), id)
+    }
+
+    /// 보조 채널을 잇지 않은 플러그인을 기다리는 것은 처음 한 번뿐이다. 그 뒤에 이어지면 그때 쓸 수 있다.
+    #[test]
+    fn an_unconnected_aux_channel_is_waited_for_once() {
+        let proc = PluginProcess::stub_for_test("com.example.noaux");
+        let (_tx, rx) = mpsc::channel();
+        *proc.handle_state.lock().unwrap() =
+            HandleStreamState::Pending(rx, Duration::from_millis(1));
+        assert!(proc.with_handle_stream(|_| ()).is_none());
+        assert!(matches!(
+            &*proc.handle_state.lock().unwrap(),
+            HandleStreamState::Pending(_, Duration::ZERO)
+        ));
     }
 
     /// 포화로 버린 요청 수를 다음으로 큐에 들어가는 요청에 합쳐 보낸다.

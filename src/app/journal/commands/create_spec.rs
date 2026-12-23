@@ -61,10 +61,15 @@ pub(in crate::app) fn explicit_cwd(params: &serde_json::Value) -> Option<std::pa
         .map(std::path::PathBuf::from)
 }
 
-/// 없는 폴더를 cwd 로 받은 생성 요청의 거절 사유.
+/// 없는 폴더를 cwd 로 받은 생성 요청의 거절 사유. 제때 답하지 않는 마운트면 접수하고, 터미널을 띄우는 스레드가
+/// 띄우기 직전에 다시 확인한다([`PreparationInput::cwd_required`]).
+///
+/// [`PreparationInput::cwd_required`]: crate::runtime::journaling::journal_product::PreparationInput::cwd_required
 pub(in crate::app) fn refuse_missing_cwd(cwd: Option<&std::path::Path>) -> Result<(), String> {
     match cwd {
-        Some(path) if !path.is_dir() => Err(format!("cwd does not exist: {}", path.display())),
+        Some(path) if tasty_utils::path_probe::is_dir(path) == Some(false) => {
+            Err(format!("cwd does not exist: {}", path.display()))
+        }
         _ => Ok(()),
     }
 }

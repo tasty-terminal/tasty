@@ -650,6 +650,34 @@ fn a_missing_earlier_theme_gives_way_to_the_fallback() {
     assert_eq!(saved[0], saved[1], "the window and the wizard differ");
 }
 
+/// 테마 화면에 들어오면 이 창이 쓰는 데이터 루트의 테마 폴더를 다시 읽는다. 테마 목록이 프로세스 전역이라 혼자 돈다.
+#[test]
+fn entering_the_theme_page_rereads_the_folder_of_this_window() {
+    if rerun_alone(
+        module_path!(),
+        "entering_the_theme_page_rereads_the_folder_of_this_window",
+    ) {
+        return;
+    }
+    let _home = IsolatedHome::new();
+    let ocean = write_ocean("#102331");
+    let mut window = window(plain(MOCHA), edited(MOCHA));
+    std::fs::copy(&ocean, ocean.with_file_name("dune.toml")).expect("copy");
+    window.state.active_tab = SettingsTab::Appearance;
+    window.state.appearance_sub_tab = AppearanceSubTab::Theme;
+    window.draw(Vec::new());
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    assert!(
+        tasty_utils::test_wait::holds_by(deadline, || {
+            let themes = tasty_themes::scan_themes();
+            ["dune", "ocean"]
+                .iter()
+                .all(|id| themes.iter().any(|theme| theme.id == *id))
+        }),
+        "the themes of this window are listed"
+    );
+}
+
 /// 기다리는 동안 다른 테마를 누르면 제거가 끝나도 저장하지 않고, 다시 누른 Save가 그 테마를 저장한다. 테마 목록이
 /// 프로세스 전역이라 혼자 돈다.
 #[test]

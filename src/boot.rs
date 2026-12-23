@@ -874,6 +874,7 @@ fn run_headless(
         engine.poll_child_registry_effects();
         app.finish_preset_files();
         app.finish_plugin_files();
+        engine.runtime.terminals.adopt_started();
         app.services
             .poll_memory_replies(app.plugin_manager.as_mut());
         crate::intent::headless::settle_settings_saves(&mut app.services);

@@ -494,6 +494,10 @@ pub struct MainViewState {
     #[cfg(feature = "gui")]
     pub(crate) pending_os_opens: Vec<crate::app::files::os_open::WindowOpen>,
 
+    /// 허브 팝업에서 확인한 설치. App이 파일을 쓰고 등록까지 끝낸다.
+    #[cfg(feature = "gui")]
+    pub(crate) pending_hub_installs: Vec<crate::app::settings::hub_installs::HubInstall>,
+
     /// 사용자가 선택한 파일 처리기 이력. 창을 만들 때 공용 파일에서 읽고 선택할 때마다 저장한다.
     #[cfg(feature = "gui")]
     pub(crate) file_handler_recent: crate::file::handler::recent::RecentPicks,

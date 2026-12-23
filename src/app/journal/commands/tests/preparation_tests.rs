@@ -157,6 +157,57 @@ fn a_held_terminal_start_lets_another_engine_finish_and_does_not_pause_observati
     assert_eq!(journal.spawner.executed(), executed + 1);
 }
 
+/// The folder check at the request can be too early or get no answer from a slow mount. The shell
+/// must not start in the home folder instead of the one that was asked for.
+#[test]
+fn a_named_folder_that_is_gone_when_the_shell_starts_fails_the_creation() {
+    let (mut session, mut journal) = boot();
+    let created = create(&mut journal, 829);
+    assert!(
+        reply(&mut journal, &mut [&mut session], &created)
+            .error
+            .is_none()
+    );
+    let workspaces = session.core_state.local_workspaces();
+    let surface = workspaces.last().unwrap().all_surface_ids()[0];
+    let kept = session.runtime.terminals.generation(surface);
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().to_path_buf();
+    let held = journal.spawner.hold();
+    let created = send(
+        &mut journal,
+        request(
+            "surface.respawn_terminal",
+            serde_json::json!({"surface_id": surface, "cwd": path}),
+            None,
+            830,
+        ),
+    );
+    let engine = session.id;
+    wait_until(
+        &mut journal,
+        &mut [&mut session],
+        "creation reaches the spawner",
+        |journal, _| preparing(journal, engine),
+    );
+    folder.close().unwrap();
+    drop(held);
+    let response = reply(&mut journal, &mut [&mut session], &created);
+    let error = response.error.expect("the named folder is gone");
+    assert!(
+        error
+            .message
+            .contains(&format!("cwd does not exist: {}", path.display())),
+        "{error:?}"
+    );
+    assert_ne!(
+        error.code,
+        crate::ipc::protocol::ERR_OPERATION_RECOVERY_REQUIRED,
+        "nothing started, so the failure is known"
+    );
+    assert_eq!(session.runtime.terminals.generation(surface), kept);
+}
+
 #[test]
 fn a_full_spawner_refuses_a_creation_before_anything_starts() {
     let (mut session, mut journal) = boot();

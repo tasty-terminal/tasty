@@ -1,4 +1,4 @@
-//! 이벤트에 연결된 스크립트를 읽고 등록 해시와 같을 때 실행 요청을 보낸다.
+//! 이벤트에 연결된 스크립트의 실행을 요청한다. Lua 워커가 파일을 읽고 등록 해시와 같을 때만 실행한다.
 //! 변경·읽기 실패·제출 거절·억제는 로그와 경고 알림을 남기고 건너뛴다. 자동 승인이나 확인 팝업은 만들지 않는다.
 //! 실행 중과 완료 직후의 재진입을 억제하지만 지연된 이벤트 연쇄 전체를 차단한다고 보장하지 않는다.
 
@@ -7,6 +7,7 @@ use std::sync::atomic::AtomicU64;
 #[cfg(any(feature = "gui", test))]
 use std::sync::atomic::Ordering;
 
+use tasty_lua::LoadRefusal;
 use tasty_settings::ScriptRegistry;
 
 use super::lua_runs::{AutofireProblem, LuaRuns, RunOrigin, autofire_notice};
@@ -68,12 +69,8 @@ fn display_name(entry: &tasty_settings::ScriptEntry) -> String {
     }
 }
 
-/// 등록 해시와 같은 소스를 읽는다. 읽지 못했거나 바뀌었으면 경고 알림을 돌려준다.
-fn read_approved(
-    event: &str,
-    name: &str,
-    entry: &tasty_settings::ScriptEntry,
-) -> Result<String, SystemNotice> {
+/// 등록 해시와 같은 소스를 읽는다. Lua 워커가 부른다. 거절한 이유는 실행 결과로 돌아와 알림이 된다.
+fn read_approved(event: &str, entry: &tasty_settings::ScriptEntry) -> Result<String, LoadRefusal> {
     let source = tasty_settings::ScriptEntry::resolve_path(&entry.path)
         .and_then(std::fs::read_to_string)
         .map_err(|e| {
@@ -82,7 +79,7 @@ fn read_approved(
                 "autofire '{event}': script read failed {}: {e}",
                 entry.path.display()
             );
-            autofire_notice(event, name, AutofireProblem::ReadFailed(&e.to_string()))
+            LoadRefusal::ReadFailed(e.to_string())
         })?;
     if tasty_settings::hash_bytes(source.as_bytes()) != entry.sha256 {
         tracing::warn!(
@@ -91,7 +88,7 @@ fn read_approved(
              (re-approve in Settings › Misc › Scripts)",
             entry.name
         );
-        return Err(autofire_notice(event, name, AutofireProblem::Changed));
+        return Err(LoadRefusal::Changed);
     }
     Ok(source)
 }
@@ -105,11 +102,11 @@ fn try_run_entry(
     entry: &tasty_settings::ScriptEntry,
 ) -> Option<SystemNotice> {
     let name = display_name(entry);
-    let source = match read_approved(event, &name, entry) {
-        Ok(source) => source,
-        Err(notice) => return Some(notice),
+    let load = {
+        let (event, entry) = (event.to_string(), entry.clone());
+        move || read_approved(&event, &entry)
     };
-    match lua.submit_script(&source, Some(&name), Some(guard.issue_token())) {
+    match lua.submit_loaded(load, Some(&name), Some(guard.issue_token())) {
         Ok(ticket) => {
             let event = event.to_string();
             runs.record(ticket, RunOrigin::Autofire { event, name });
@@ -409,7 +406,7 @@ mod tests {
     #[test]
     fn dispatch_blocks_on_tofu_mismatch() {
         let engine = tasty_lua::LuaEngine::new().expect("init");
-        let (path, _real, _dir) = temp_script("tofu", "local x = 1");
+        let (path, _real, _dir) = temp_script("tofu", "ran = true");
         let stale = tasty_settings::hash_bytes(b"original content");
         let reg = registry_with(path, stale.clone(), "window.create.post");
         let mut guard = AutofireGuard::new();
@@ -422,13 +419,23 @@ mod tests {
             &mut runs,
             "window.create.post",
         );
-        assert_eq!(
-            guard.submitted, 0,
-            "TOFU 불일치 → 실행 차단 (해시 갱신 없음)"
+        assert!(
+            notices.is_empty(),
+            "확인은 워커가 하므로 요청할 때는 모른다"
         );
-        assert!(!guard.suppressed(), "차단은 제출이 아니므로 가드 미점유");
-        assert_eq!(notices.len(), 1);
-        assert_lua_warning(&notices[0], "window.create.post");
+        // 실행됐다면 전역 값이 남는다.
+        engine
+            .eval("assert(ran == nil)")
+            .expect("바뀐 스크립트는 실행하지 않는다");
+        let settled = runs.settle(engine.drain_run_outcomes());
+        assert_eq!(
+            settled.notices,
+            [autofire_notice(
+                "window.create.post",
+                "t",
+                AutofireProblem::Changed
+            )]
+        );
         assert_eq!(
             reg.entries_for_event("window.create.post")
                 .next()
@@ -455,9 +462,14 @@ mod tests {
             &mut runs,
             "tab.create.post",
         );
-        assert_eq!(guard.submitted, 0);
-        assert_eq!(notices.len(), 1);
-        assert_lua_warning(&notices[0], "tab.create.post");
+        assert!(notices.is_empty());
+        engine.eval("return 0").expect("worker alive");
+        let settled = runs.settle(engine.drain_run_outcomes());
+        assert_eq!(settled.notices.len(), 1);
+        assert_lua_warning(&settled.notices[0], "tab.create.post");
+        guard.checkpoint();
+        guard.checkpoint();
+        assert!(!guard.suppressed(), "읽지 못한 요청도 완료로 센다");
     }
 
     #[test]

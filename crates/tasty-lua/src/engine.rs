@@ -107,6 +107,26 @@ pub enum RunFailure {
     Error(String),
     /// 실행 기한을 넘겨 중단했다.
     TimedOut,
+    /// 소스를 얻지 못해 실행하지 않았다. [`LuaEngine::submit_loaded`]로 낸 요청에만 온다.
+    NotLoaded(LoadRefusal),
+}
+
+/// 워커가 소스를 읽다가 실행하지 않기로 한 이유.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum LoadRefusal {
+    #[error("{0}")]
+    ReadFailed(String),
+    /// 등록할 때 승인한 내용과 다르다.
+    #[error("the file changed since it was approved")]
+    Changed,
+}
+
+/// 워커에서 소스를 얻는 함수. 파일 읽기가 요청한 스레드를 기다리게 하지 않는다.
+type SourceLoader = Box<dyn FnOnce() -> Result<String, LoadRefusal> + Send>;
+
+enum ScriptSource {
+    Text(String),
+    Load(SourceLoader),
 }
 
 /// 제출한 스크립트 한 건의 결과. 워커가 결과 채널로 보낸다.
@@ -133,7 +153,7 @@ enum LuaJob {
     },
     /// 임의 소스 실행 (메인을 막지 않음 — 단축키/디버그/자동실행 트리거).
     Run {
-        source: String,
+        source: ScriptSource,
         name: Option<String>,
         /// 있으면 실행 결과를 결과 채널로 보낸다.
         ticket: Option<RunTicket>,
@@ -169,6 +189,8 @@ pub struct LuaEngine {
     #[cfg(test)]
     shutdown_sent: Option<std::sync::mpsc::Sender<()>>,
     worker: Option<JoinHandle<()>>,
+    /// 엔진을 버릴 때 워커를 기다리는 시간.
+    join_limit: Duration,
 }
 
 impl LuaEngine {
@@ -215,6 +237,7 @@ impl LuaEngine {
             #[cfg(test)]
             shutdown_sent: None,
             worker: Some(worker),
+            join_limit: tasty_utils::thread_join::EXIT_LIMIT,
         })
     }
 
@@ -271,7 +294,7 @@ impl LuaEngine {
     pub fn run_script(&self, source: &str, name: Option<&str>) {
         self.send_ff(
             LuaJob::Run {
-                source: source.to_string(),
+                source: ScriptSource::Text(source.to_string()),
                 name: name.map(str::to_string),
                 ticket: None,
                 token: None,
@@ -291,6 +314,26 @@ impl LuaEngine {
         name: Option<&str>,
         token: Option<CompletionToken>,
     ) -> Result<RunTicket, RunRejected> {
+        self.submit(ScriptSource::Text(source.to_string()), name, token)
+    }
+
+    /// [`LuaEngine::submit_script`]와 같지만 소스를 워커가 `load`로 얻는다. `load`가 거절하면 실행하지
+    /// 않고 [`RunFailure::NotLoaded`]를 결과로 보낸다. 읽는 시간은 실행 기한에 넣지 않는다.
+    pub fn submit_loaded(
+        &self,
+        load: impl FnOnce() -> Result<String, LoadRefusal> + Send + 'static,
+        name: Option<&str>,
+        token: Option<CompletionToken>,
+    ) -> Result<RunTicket, RunRejected> {
+        self.submit(ScriptSource::Load(Box::new(load)), name, token)
+    }
+
+    fn submit(
+        &self,
+        source: ScriptSource,
+        name: Option<&str>,
+        token: Option<CompletionToken>,
+    ) -> Result<RunTicket, RunRejected> {
         if self
             .reserved_outcomes
             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
@@ -302,7 +345,7 @@ impl LuaEngine {
         }
         let ticket = self.next_ticket.fetch_add(1, Ordering::Relaxed);
         let job = LuaJob::Run {
-            source: source.to_string(),
+            source,
             name: name.map(str::to_string),
             ticket: Some(ticket),
             token,
@@ -372,16 +415,28 @@ impl LuaEngine {
 }
 
 impl LuaEngine {
-    /// Shutdown을 보내고 현재 job을 마친 워커를 join한다.
+    /// Shutdown을 보내고 현재 job을 마친 워커를 join한다. 워커가 응답 없는 디스크의 스크립트를 읽는 중이면
+    /// 돌아오지 않을 수 있으므로 `join_limit`까지만 기다린다. 가득 찬 큐에 Shutdown을 넣는 시간도 여기에 든다.
     fn join_worker(&mut self) {
-        // 큐가 가득 차 있어도 Shutdown 은 반드시 도달해야 하므로 블로킹 send 사용.
-        // 이미 워커가 죽어 disconnect 여도 정상 — 아래 join 이 정리한다.
-        let shutdown = Queued {
+        let deadline = Instant::now() + self.join_limit;
+        let mut shutdown = Queued {
             job: LuaJob::Shutdown,
             pending: None,
         };
-        if let Err(e) = self.job_tx.send(shutdown) {
-            tracing::trace!(target: "tasty_lua", "shutdown send skipped (worker gone): {e}");
+        loop {
+            match self.job_tx.try_send(shutdown) {
+                Ok(()) => break,
+                // 이미 워커가 죽었다. 아래 join이 정리한다.
+                Err(TrySendError::Disconnected(_)) => {
+                    tracing::trace!(target: "tasty_lua", "shutdown send skipped (worker gone)");
+                    break;
+                }
+                Err(TrySendError::Full(_)) if Instant::now() >= deadline => break,
+                Err(TrySendError::Full(unsent)) => {
+                    shutdown = unsent;
+                    tasty_utils::time::sleep(Duration::from_millis(2));
+                }
+            }
         }
         #[cfg(test)]
         if let Some(notice) = self.shutdown_sent.take()
@@ -389,10 +444,20 @@ impl LuaEngine {
         {
             tracing::debug!("shutdown observer gone");
         }
-        if let Some(handle) = self.worker.take()
-            && let Err(e) = handle.join()
+        use tasty_utils::thread_join::{JoinEnd, join_until};
+        match self
+            .worker
+            .take()
+            .map(|worker| join_until(worker, deadline))
         {
-            tracing::warn!(target: "tasty_lua", "lua worker join failed: {e:?}");
+            None | Some(JoinEnd::Joined) => {}
+            Some(JoinEnd::Panicked) => {
+                tracing::warn!(target: "tasty_lua", "lua worker panicked");
+            }
+            Some(JoinEnd::TimedOut) => tracing::warn!(
+                target: "tasty_lua",
+                "lua worker did not finish its script in time; leaving it to the process exit"
+            ),
         }
     }
 }
@@ -443,7 +508,7 @@ fn worker_loop(
                 ticket,
                 token,
             } => {
-                let result = run_job(&lua, (&deadline, &hit), budget, &source, name.as_deref());
+                let result = run_job(&lua, (&deadline, &hit), budget, source, name.as_deref());
                 if let Some(ticket) = ticket {
                     outcomes.send(RunOutcome { ticket, result });
                 }
@@ -476,11 +541,15 @@ fn run_job(
     lua: &Lua,
     (deadline, hit): (&SharedDeadline, &DeadlineHit),
     budget: Duration,
-    source: &str,
+    source: ScriptSource,
     name: Option<&str>,
 ) -> Result<(), RunFailure> {
+    let source = match source {
+        ScriptSource::Text(source) => source,
+        ScriptSource::Load(load) => load().map_err(RunFailure::NotLoaded)?,
+    };
     hit.store(false, Ordering::SeqCst);
-    guarded(deadline, budget, || exec_source(lua, source, name)).map_err(|e| {
+    guarded(deadline, budget, || exec_source(lua, &source, name)).map_err(|e| {
         tracing::warn!(target: "tasty_lua", "script run failed: {e}");
         if hit.swap(false, Ordering::SeqCst) {
             RunFailure::TimedOut
@@ -1037,7 +1106,7 @@ mod tests {
             &lua,
             (&deadline, &hit),
             budget,
-            "slow_host_call(80) error('boom')",
+            ScriptSource::Text("slow_host_call(80) error('boom')".into()),
             Some("slow.lua"),
         );
         assert!(started.elapsed() >= budget, "전제: 예산을 넘겼다");
@@ -1046,13 +1115,25 @@ mod tests {
             other => panic!("원래 사유가 남아야 한다: {other:?}"),
         }
         assert_eq!(
-            run_job(&lua, (&deadline, &hit), budget, "while true do end", None),
+            run_job(
+                &lua,
+                (&deadline, &hit),
+                budget,
+                ScriptSource::Text("while true do end".into()),
+                None
+            ),
             Err(RunFailure::TimedOut),
             "기한 hook이 중단한 실행만 시간 초과다"
         );
         assert!(
             matches!(
-                run_job(&lua, (&deadline, &hit), budget, "error('next')", None),
+                run_job(
+                    &lua,
+                    (&deadline, &hit),
+                    budget,
+                    ScriptSource::Text("error('next')".into()),
+                    None
+                ),
                 Err(RunFailure::Error(_))
             ),
             "앞선 시간 초과 표지는 다음 실행에 남지 않는다"
@@ -1145,6 +1226,39 @@ mod tests {
         }
         drop(engine);
         assert_eq!(counter.load(Ordering::SeqCst), 4);
+    }
+
+    /// 스크립트 읽기가 돌아오지 않아도, 큐가 가득 차 있어도 엔진의 drop은 돌아온다.
+    #[test]
+    fn dropping_the_engine_leaves_a_script_read_that_never_returns() {
+        let mut engine = LuaEngine::new().expect("init");
+        engine.join_limit = Duration::from_millis(20);
+        let (started, reading) = std::sync::mpsc::channel();
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        let load = Box::new(move || {
+            started.send(()).ok();
+            held.recv().ok();
+            Err(LoadRefusal::ReadFailed("released".into()))
+        });
+        engine
+            .submit_loaded(load, None, None)
+            .expect("the read is accepted");
+        reading
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the worker reads the script");
+        for _ in 0..JOB_QUEUE_CAP {
+            engine.run_script("local x = 1", None);
+        }
+        let (dropped, done) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            drop(engine);
+            dropped.send(()).ok();
+        });
+        assert!(
+            done.recv_timeout(Duration::from_secs(10)).is_ok(),
+            "the drop waited for the read"
+        );
+        drop(release);
     }
 
     /// 메인이 결과를 꺼내지 않는 동안 결과 슬롯이 다 차면 접수 단계에서 거절한다.

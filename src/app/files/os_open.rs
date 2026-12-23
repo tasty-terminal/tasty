@@ -241,6 +241,7 @@ impl App {
                 picked,
             } => {
                 crate::file::dispatch::finish_system_open(run, opened);
+                let queue = self.services.file_command_queue();
                 let Some(main) = window
                     .and_then(|window| self.view.views.get_mut(&window))
                     .and_then(|view| {
@@ -250,7 +251,8 @@ impl App {
                     return;
                 };
                 if let Some(handler) = picked.filter(|_| opened) {
-                    main.state.record_file_handler_pick(&handler);
+                    main.state
+                        .record_file_handler_pick(queue.as_ref(), &handler);
                 }
                 if let Some((message, scope)) = failure.filter(|_| !opened) {
                     main.state.toasts.push(message, ToastKind::Error, scope);

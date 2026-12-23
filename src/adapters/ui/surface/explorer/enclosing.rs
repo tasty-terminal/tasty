@@ -18,6 +18,30 @@ pub(crate) enum EnclosingRow {
     None,
 }
 
+/// 파일시스템에서 읽은 항목의 링크 상태.
+enum LinkOnDisk {
+    NotALink,
+    Target(PathBuf),
+    TargetGone(PathBuf),
+    Unresolved,
+}
+
+fn link_on_disk(path: &Path) -> LinkOnDisk {
+    if !std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink()) {
+        return LinkOnDisk::NotALink;
+    }
+    match std::fs::metadata(path) {
+        Ok(_) => link_target(path).map_or(LinkOnDisk::Unresolved, LinkOnDisk::Target),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => LinkOnDisk::TargetGone(
+            std::fs::read_link(path)
+                .ok()
+                .and_then(|t| Some(path.parent()?.join_local(t)))
+                .unwrap_or_else(|| path.to_path_buf()),
+        ),
+        Err(_) => LinkOnDisk::Unresolved,
+    }
+}
+
 impl ExplorerView {
     /// 지금 목록이 하위 폴더 검색 결과인가. 컨텍스트 메뉴가 결과에 열기 행을 붙일 때 쓴다.
     pub(crate) fn is_search_result(&self) -> bool {
@@ -34,24 +58,13 @@ impl ExplorerView {
     }
 
     /// 들어 있는 폴더에서 보기 행의 상태. 대상이 사라진 링크(`metadata` 가 `NotFound`)만 꺼진 행이다.
+    /// 제때 답하지 않는 마운트의 항목은 행이 없다.
     pub(crate) fn enclosing_row(&self, path: &Path) -> EnclosingRow {
-        let is_link = std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink());
-        let item = if is_link {
-            match std::fs::metadata(path) {
-                Ok(_) => link_target(path),
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                    let target = std::fs::read_link(path)
-                        .ok()
-                        .and_then(|t| Some(path.parent()?.join_local(t)))
-                        .unwrap_or_else(|| path.to_path_buf());
-                    return EnclosingRow::TargetGone(target);
-                }
-                Err(_) => None,
-            }
-        } else if self.search_root().is_some() {
-            Some(path.to_path_buf())
-        } else {
-            None
+        let item = match tasty_utils::path_probe::ask(path, link_on_disk) {
+            Some(LinkOnDisk::NotALink) => self.search_root().is_some().then(|| path.to_path_buf()),
+            Some(LinkOnDisk::Target(item)) => Some(item),
+            Some(LinkOnDisk::TargetGone(target)) => return EnclosingRow::TargetGone(target),
+            Some(LinkOnDisk::Unresolved) | None => None,
         };
         match item.and_then(|item| Some((item.parent()?.to_path_buf(), item))) {
             Some((folder, item)) => EnclosingRow::Target(folder, item),

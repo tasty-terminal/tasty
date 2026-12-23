@@ -1,12 +1,16 @@
 use super::Failure;
 #[cfg(feature = "gui")]
 use super::detection;
-use crate::app::{files::file_writer::command, services::AppServices};
+use crate::app::{
+    files::file_writer::{FileExecutor, command},
+    services::AppServices,
+};
 use std::path::PathBuf;
 use tasty_remote_profiles::{
     ManagedCleanup, PasskeyCommand, PasskeyOutcome, ProfileCommand, ProfileOutcome, ProfilePatch,
-    RemoteFileStore,
+    RemoteFileStore, RemoteProfiles, SshConfigHost, prepare_import,
 };
+use tasty_utils::batch_writer::Handle;
 
 #[cfg(feature = "gui")]
 use tasty_remote_profiles::{Passkey, Passkeys};
@@ -16,6 +20,13 @@ pub(crate) enum Request {
         command: Box<ProfileCommand>,
         linked: Option<PasskeyCommand>,
         detect: bool,
+    },
+    /// The name check and the insert are one ordered command.
+    Import {
+        hosts: Vec<SshConfigHost>,
+        from: String,
+        name: String,
+        label: Option<String>,
     },
     Passkey(PasskeyCommand),
     #[cfg(feature = "gui")]
@@ -66,6 +77,12 @@ impl Output {
 }
 pub(crate) type Ticket = command::Ticket<Result<Output, Failure>>;
 pub(crate) fn submit(core: &AppServices, request: Request) -> Result<Ticket, Failure> {
+    submit_to(core.file_command_queue().as_ref(), request)
+}
+pub(super) fn submit_to(
+    queue: Option<&Handle<FileExecutor>>,
+    request: Request,
+) -> Result<Ticket, Failure> {
     validate(&request)?;
     let root = tasty_utils::path::tasty_home()
         .ok_or_else(|| Failure::Read("remote files home is unavailable".into()))?;
@@ -73,7 +90,7 @@ pub(crate) fn submit(core: &AppServices, request: Request) -> Result<Ticket, Fai
         .saturating_add(root.as_os_str().len())
         .saturating_add(256);
     command::submit_classified(
-        core.file_command_queue().as_ref(),
+        queue,
         bytes,
         move || execute(root, request),
         output_bytes,
@@ -128,6 +145,22 @@ fn request_bytes(request: &Request) -> usize {
             };
             bytes.saturating_add(linked.as_ref().map_or(0, key_bytes))
         }
+        Request::Import {
+            hosts,
+            from,
+            name,
+            label,
+        } => hosts
+            .iter()
+            .map(|host| {
+                std::mem::size_of::<SshConfigHost>()
+                    + host.alias.len()
+                    + host.source.as_os_str().len()
+            })
+            .sum::<usize>()
+            .saturating_add(from.len())
+            .saturating_add(name.len())
+            .saturating_add(label.as_ref().map_or(0, String::len)),
         Request::Passkey(value) => key_bytes(value),
         #[cfg(feature = "gui")]
         Request::InsertPasskey(value) => key_bytes(value),
@@ -181,6 +214,29 @@ fn key_result(result: PasskeyOutcome) -> Result<Value, Failure> {
 }
 fn execute(root: PathBuf, request: Request) -> Result<Output, Failure> {
     let store = RemoteFileStore::at(root.clone());
+    let request = match request {
+        Request::Import {
+            hosts,
+            from,
+            name,
+            label,
+        } => {
+            let profile = prepare_import(
+                &RemoteProfiles::load_in(Some(&root)),
+                &hosts,
+                &from,
+                &name,
+                label,
+            )
+            .map_err(Failure::Import)?;
+            Request::Profile {
+                command: Box::new(ProfileCommand::Insert(profile)),
+                linked: None,
+                detect: false,
+            }
+        }
+        other => other,
+    };
     let (value, detect) = match request {
         Request::Profile {
             command,
@@ -209,6 +265,7 @@ fn execute(root: PathBuf, request: Request) -> Result<Output, Failure> {
             }
             (Value::Profile(value), detect)
         }
+        Request::Import { .. } => unreachable!("an import became a profile insert above"),
         Request::Passkey(command) => {
             let removing = matches!(&command, PasskeyCommand::Remove { .. });
             let value = store.passkey(command).map_err(Failure::Mutation)?;
@@ -263,6 +320,7 @@ fn execute(root: PathBuf, request: Request) -> Result<Output, Failure> {
 fn validate(request: &Request) -> Result<(), Failure> {
     let key = match request {
         Request::Profile { linked, .. } => linked.as_ref(),
+        Request::Import { .. } => None,
         Request::Passkey(key) => Some(key),
         #[cfg(feature = "gui")]
         Request::InsertPasskey(key) => Some(key),

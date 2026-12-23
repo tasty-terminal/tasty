@@ -57,7 +57,7 @@ impl Passkey {
 }
 
 /// `~/.tasty/passkeys.toml` 전체 — 자격증명 목록 + 스키마 버전.
-#[derive(Default, Debug, Clone, Serialize, Deserialize)]
+#[derive(Default, Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Passkeys {
     #[serde(default)]
     pub version: u32,
@@ -67,7 +67,11 @@ pub struct Passkeys {
 
 /// `~/.tasty/passkeys.toml` 경로.
 pub fn passkeys_file() -> Option<PathBuf> {
-    tasty_home().map(|dir| dir.join_local("passkeys.toml"))
+    tasty_home().map(|home| passkeys_file_in(&home))
+}
+
+fn passkeys_file_in(home: &Path) -> PathBuf {
+    home.join_local("passkeys.toml")
 }
 
 /// inline 비밀 파일 디렉토리 `~/.tasty/passkeys/`.
@@ -108,9 +112,14 @@ impl Passkeys {
     }
 
     /// 로드한다. 없거나 파싱 실패면 빈 목록(default)으로 폴백한다.
-    #[allow(clippy::cognitive_complexity)] // complexity-exempt: 파일 없음/읽기 실패/파싱 실패 3갈래를 각각 로그 후 기본값 폴백 — RemoteProfiles::load 와 동형 패턴(설정 파일이 없어도 부팅을 막지 않는다는 정책의 반복 구현).
     pub fn load() -> Self {
-        let Some(path) = Self::path() else {
+        Self::load_in(tasty_home().as_deref())
+    }
+
+    /// 데이터 루트를 받는 [`Self::load`]. 다른 스레드에서 읽을 때는 부르는 쪽이 루트를 구해 넘긴다.
+    #[allow(clippy::cognitive_complexity)] // complexity-exempt: 파일 없음/읽기 실패/파싱 실패 3갈래를 각각 로그 후 기본값 폴백 — RemoteProfiles::load 와 동형 패턴(설정 파일이 없어도 부팅을 막지 않는다는 정책의 반복 구현).
+    pub fn load_in(home: Option<&Path>) -> Self {
+        let Some(path) = home.map(passkeys_file_in) else {
             tracing::info!("no passkeys path available, using empty list");
             return Self::default();
         };

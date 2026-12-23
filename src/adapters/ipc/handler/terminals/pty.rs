@@ -5,6 +5,8 @@
 
 use super::super::pipeline::params::{self, p_try};
 use crate::runtime::engine::engine_access::EngineMut;
+use crate::runtime::terminals::terminal_store::standalone::{StartedPty, StartedPtys};
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::Instant;
 
 use serde_json::{Value, json};
@@ -80,56 +82,137 @@ pub(crate) fn handle_spawn(
         Err(error) => return JsonRpcResponse::error(id, -32000, error.to_string()),
     };
 
-    // surface를 만들지 않고 셸만 시작한다. command는 최초 stdin 입력으로 보낸다.
-    let cols = engine.runtime.default_cols;
-    let rows = engine.runtime.default_rows;
-    let sh = crate::core::state::ShellConfig::from_settings(&engine.runtime.settings);
-    let waker = engine.make_waker(pty_id);
-    let working_dir = cwd.as_deref().map(std::path::Path::new);
-    let initial_input = if command.is_empty() {
-        None
-    } else {
-        Some(format!("{}\n", command.join(" ")))
-    };
-    let (terminal, mut pty) = match tasty_terminal::spawn_terminal(
-        tasty_terminal::TerminalConfig {
-            cols,
-            rows,
-            shell: sh.shell_ref(),
-            args: &sh.args_ref(),
-            extra_env: &sh.envs_ref(),
-            surface_id: pty_id,
-            working_dir,
-            initial_input: initial_input.as_deref(),
+    let launch = Launch {
+        id: pty_id,
+        cols: engine.runtime.default_cols,
+        rows: engine.runtime.default_rows,
+        shell: crate::core::state::ShellConfig::from_settings(&engine.runtime.settings),
+        waker: engine.make_waker(pty_id),
+        meta: tasty_terminal::StandalonePty {
+            owner_agent_id: owner_agent_id.clone(),
+            cwd: cwd.clone(),
+            command: command.clone(),
+            created_at: now,
+            last_activity: now,
+            idle_timeout: idle_timeout_secs.map(std::time::Duration::from_secs),
+            exited_at: None,
         },
-        waker,
-    ) {
-        Ok(t) => t,
-        Err(e) => {
-            return JsonRpcResponse::internal_error(id, format!("pty spawn failed: {e}"));
-        }
     };
-    pty.set_standalone(tasty_terminal::StandalonePty {
-        owner_agent_id: owner_agent_id.clone(),
-        cwd: cwd.clone(),
-        command: command.clone(),
-        created_at: now,
-        last_activity: now,
-        idle_timeout: idle_timeout_secs.map(std::time::Duration::from_secs),
-        exited_at: None,
+    let answer = json!({
+        "pty_id": pty_id,
+        "owner_agent_id": owner_agent_id,
+        "command": command,
+        "cwd": cwd,
+        "idle_timeout_secs": idle_timeout_secs,
     });
-    engine.runtime.terminals.insert(pty_id, terminal, Some(pty));
-
-    JsonRpcResponse::success(
-        id,
-        json!({
-            "pty_id": pty_id,
-            "owner_agent_id": owner_agent_id,
-            "command": command,
-            "cwd": cwd,
-            "idle_timeout_secs": idle_timeout_secs,
-        }),
+    let started = match launch.start(
+        engine.runtime.terminals.started_ptys(),
+        core.reply_wake(),
+        !cfg!(test),
+    ) {
+        Ok(started) => started,
+        Err(e) => return JsonRpcResponse::internal_error(id, format!("pty spawn failed: {e}")),
+    };
+    // 스레드 없이 띄운 시험은 여기서 끝난다.
+    engine.runtime.terminals.adopt_started();
+    core.reply_with_file(
+        id.clone(),
+        move || match started.try_recv() {
+            Ok(result) => Some(result),
+            Err(TryRecvError::Empty) => None,
+            Err(TryRecvError::Disconnected) => Some(Err("the session closed".to_string())),
+        },
+        move |_, result| match result {
+            Ok(()) => JsonRpcResponse::success(id, answer),
+            Err(e) => JsonRpcResponse::internal_error(id, format!("pty spawn failed: {e}")),
+        },
     )
+}
+
+/// 띄울 PTY 하나. surface를 만들지 않고 셸만 시작한다. command는 최초 stdin 입력으로 보낸다.
+struct Launch {
+    id: u32,
+    cols: usize,
+    rows: usize,
+    shell: crate::core::state::ShellConfig,
+    waker: tasty_terminal::Waker,
+    meta: tasty_terminal::StandalonePty,
+}
+
+impl Launch {
+    /// 셸 파일이나 작업 폴더가 있는 디스크를 기다릴 수 있으므로 요청마다 스레드에서 띄운다. 받는 쪽은 PTY가
+    /// 저장소에 들어간 뒤 `Ok`를 받는다. `threaded`가 거짓이면 그 자리에서 띄운다.
+    fn start(
+        self,
+        started: StartedPtys,
+        wake: std::sync::Arc<dyn Fn() + Send + Sync>,
+        threaded: bool,
+    ) -> std::io::Result<Receiver<Result<(), String>>> {
+        let (tx, rx) = channel();
+        let integration =
+            tasty_settings::ShellIntegrationFiles::for_launch(&self.shell.args, &self.shell.envs);
+        let work = move || {
+            let id = self.id;
+            let waker = self.waker.clone();
+            integration.write();
+            match self.spawn() {
+                Ok((terminal, pty)) => {
+                    let wake_reply = wake.clone();
+                    started.push(StartedPty {
+                        id,
+                        terminal,
+                        pty,
+                        adopted: Box::new(move || {
+                            if tx.send(Ok(())).is_err() {
+                                tracing::debug!("nobody waits for pty {id}");
+                            }
+                            // 저장소에 들어가기 전에 온 출력은 받을 항목이 없어 지나갔을 수 있다.
+                            waker();
+                            wake_reply();
+                        }),
+                    });
+                }
+                Err(e) => {
+                    if tx.send(Err(e)).is_err() {
+                        tracing::debug!("nobody waits for the failure of pty {id}");
+                    }
+                }
+            }
+            wake();
+        };
+        if threaded {
+            std::thread::Builder::new()
+                .name("pty-spawn".into())
+                .spawn(work)?;
+        } else {
+            work();
+        }
+        Ok(rx)
+    }
+
+    fn spawn(self) -> Result<(tasty_terminal::Terminal, tasty_terminal::Pty), String> {
+        if let Some(cwd) = &self.meta.cwd {
+            crate::runtime::journaling::effect_runner::require_folder(cwd.as_ref())?;
+        }
+        let command = &self.meta.command;
+        let initial_input = (!command.is_empty()).then(|| format!("{}\n", command.join(" ")));
+        let (terminal, mut pty) = tasty_terminal::spawn_terminal(
+            tasty_terminal::TerminalConfig {
+                cols: self.cols,
+                rows: self.rows,
+                shell: self.shell.shell_ref(),
+                args: &self.shell.args_ref(),
+                extra_env: &self.shell.envs_ref(),
+                surface_id: self.id,
+                working_dir: self.meta.cwd.as_deref().map(std::path::Path::new),
+                initial_input: initial_input.as_deref(),
+            },
+            self.waker,
+        )
+        .map_err(|e| e.to_string())?;
+        pty.set_standalone(self.meta);
+        Ok((terminal, pty))
+    }
 }
 
 /// `pty.write` — 실행 중 PTY 에 입력(stdin)을 그대로 보낸다(as-is, 자동 제출 없음 —
@@ -573,6 +656,80 @@ pub(crate) mod tests {
             !odd.contains("레지스트리에 없다") && !odd.contains("안에 받지 못했다"),
             "조기 반환 진단이 대상 부재나 시간 초과 진단과 구분되지 않는다: {odd}"
         );
+    }
+
+    /// 스레드가 띄운 PTY는 저장소에 들어간 뒤에야 응답으로 나간다. 저장소가 사라지면 실패로 끝난다.
+    #[test]
+    fn a_pty_started_on_a_thread_is_answered_after_it_is_stored() {
+        let mut session = engine();
+        let engine = session.borrow_mut();
+        let start = |id: u32| {
+            let now = Instant::now();
+            Launch {
+                id,
+                cols: 80,
+                rows: 24,
+                shell: crate::core::state::ShellConfig::from_settings(&engine.runtime.settings),
+                waker: std::sync::Arc::new(|| {}),
+                meta: tasty_terminal::StandalonePty {
+                    owner_agent_id: "owner".into(),
+                    cwd: None,
+                    command: Vec::new(),
+                    created_at: now,
+                    last_activity: now,
+                    idle_timeout: None,
+                    exited_at: None,
+                },
+            }
+        };
+        let (woke, wakes) = channel();
+        let woke = std::sync::Mutex::new(woke);
+        let wake: std::sync::Arc<dyn Fn() + Send + Sync> = std::sync::Arc::new(move || {
+            woke.lock().unwrap().send(()).ok();
+        });
+        let limit = std::time::Duration::from_secs(30);
+
+        let id = engine.runtime.terminals.reserve_pty_id().unwrap();
+        let started = engine.runtime.terminals.started_ptys();
+        let answer = start(id).start(started, wake.clone(), true).unwrap();
+        wakes
+            .recv_timeout(limit)
+            .expect("the thread wakes the loop");
+        assert_eq!(answer.try_recv(), Err(TryRecvError::Empty));
+        assert!(!engine.runtime.terminals.is_standalone(id));
+        engine.runtime.terminals.adopt_started();
+        assert_eq!(answer.try_recv(), Ok(Ok(())));
+        assert!(engine.runtime.terminals.is_standalone(id));
+
+        let gone = StartedPtys::default();
+        let answer = start(id + 1).start(gone.clone(), wake, true).unwrap();
+        drop(gone);
+        assert_eq!(
+            answer.recv_timeout(limit),
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected)
+        );
+    }
+
+    /// 명시한 폴더가 없으면 홈에서 띄우지 않고 실패로 답한다.
+    #[test]
+    fn a_missing_named_folder_fails_the_spawn() {
+        use tasty_utils::local_path::LocalPathExt as _;
+        let mut session = engine();
+        let mut engine = session.borrow_mut();
+        let (mut core, _home) = core();
+        let folder = tempfile::tempdir().unwrap();
+        let missing = folder.path().join_local("missing");
+        let response = handle_spawn(
+            &mut core,
+            &mut engine,
+            &CallerContext::local(),
+            json!(1),
+            &json!({ "cwd": missing }),
+        );
+        let answer = serde_json::to_string(&response).unwrap();
+        assert!(answer.contains("cwd does not exist"), "{answer}");
+        let listed = handle_list(&mut engine, json!(2));
+        assert_eq!(listed.result.unwrap()["ptys"], json!([]));
     }
 
     #[test]

@@ -37,6 +37,7 @@ impl Work {
             Self::PreserveFailedPayload(_) => "PreserveFailedPayload",
             Self::PutPreparation(_) => "PutPreparation",
             Self::PutPowerOn(..) => "PutPowerOn",
+            Self::PutPowerOff(..) => "PutPowerOff",
             Self::PutPayload(_) => "PutPayload",
             Self::ClaimRetirement { .. } => "ClaimRetirement",
             Self::RetirementFinished { .. } => "RetirementFinished",

@@ -23,9 +23,13 @@ pub(crate) struct TerminalJob {
     pub(super) cols: usize,
     pub(super) rows: usize,
     pub(super) shell: Option<String>,
+    /// Files the shell reads while starting. The worker writes them right before the spawn.
+    pub(super) integration: tasty_settings::ShellIntegrationFiles,
     pub(super) arguments: Vec<String>,
     pub(super) environment: Vec<(String, String)>,
     pub(super) working_dir: Option<std::path::PathBuf>,
+    /// The request named this folder, so a missing one fails instead of falling back to home.
+    pub(super) working_dir_required: bool,
     pub(super) initial_input: Option<String>,
     pub(super) waker: tasty_terminal::Waker,
     pub(super) palette: ColorPalette,
@@ -89,6 +93,8 @@ pub(crate) struct TerminalSpawner {
     /// results still have owners then; nothing they wait for may start a child anymore.
     closing: Arc<AtomicBool>,
     thread: Option<std::thread::JoinHandle<()>>,
+    /// How long the drop waits for the worker.
+    join_limit: std::time::Duration,
     #[cfg(test)]
     gate: Arc<test_gate::Gate>,
     #[cfg(test)]
@@ -126,6 +132,7 @@ impl TerminalSpawner {
             sender: Some(sender),
             closing,
             thread: Some(thread),
+            join_limit: tasty_utils::thread_join::EXIT_LIMIT,
             #[cfg(test)]
             gate,
             #[cfg(test)]
@@ -191,7 +198,8 @@ impl TerminalSpawner {
 impl Drop for TerminalSpawner {
     /// Closing the queue skips every job that has not started and lets the worker finish the
     /// running one and reap every abandoned child. The PTY retirement escalates to a kill after
-    /// its grace period, so the join is bounded.
+    /// its grace period, but a file the running job reads may be on a disk that stopped answering,
+    /// so the join has a limit. A worker left behind starts no child.
     fn drop(&mut self) {
         self.closing.store(true, Ordering::Release);
         self.sender = None;
@@ -202,10 +210,18 @@ impl Drop for TerminalSpawner {
         if self.probe.is_abandoned() {
             return;
         }
-        if let Some(thread) = self.thread.take()
-            && thread.join().is_err()
+        use tasty_utils::thread_join::{JoinEnd, join_until};
+        let deadline = std::time::Instant::now() + self.join_limit;
+        match self
+            .thread
+            .take()
+            .map(|thread| join_until(thread, deadline))
         {
-            tracing::error!("terminal preparation worker panicked");
+            None | Some(JoinEnd::Joined) => {}
+            Some(JoinEnd::Panicked) => tracing::error!("terminal preparation worker panicked"),
+            Some(JoinEnd::TimedOut) => tracing::warn!(
+                "terminal preparation worker did not finish in time; leaving it to the process exit"
+            ),
         }
     }
 }
@@ -269,6 +285,16 @@ impl Worker {
     }
 
     fn start(&mut self, job: TerminalJob) -> SpawnOutcome {
+        job.integration.write();
+        if job.working_dir_required
+            && let Some(folder) = &job.working_dir
+        {
+            super::require_folder(folder).map_err(before_child)?;
+        }
+        // The files above can take long enough for the App to close meanwhile.
+        if self.closing.load(Ordering::Acquire) {
+            return Err(before_child("the app is closing".into()));
+        }
         let args: Vec<_> = job.arguments.iter().map(String::as_str).collect();
         let environment: Vec<_> = job
             .environment
@@ -345,6 +371,14 @@ impl Worker {
     }
 }
 
+/// A failure that is known to have started no child.
+fn before_child(reason: String) -> PreparationFailure {
+    PreparationFailure {
+        reason,
+        uncertain: false,
+    }
+}
+
 /// A job that only exits; tests use it to occupy the queue.
 #[cfg(test)]
 pub(crate) fn test_job(lease: EffectLease) -> TerminalJob {
@@ -354,9 +388,11 @@ pub(crate) fn test_job(lease: EffectLease) -> TerminalJob {
         cols: 80,
         rows: 24,
         shell: Some("/bin/sh".into()),
+        integration: Default::default(),
         arguments: vec!["-c".into(), "exit 0".into()],
         environment: Vec::new(),
         working_dir: None,
+        working_dir_required: false,
         initial_input: None,
         waker: Arc::new(|| {}),
         palette: crate::runtime::terminals::terminal_store::current_terminal_palette(),
@@ -386,6 +422,8 @@ pub(crate) mod test_gate {
         /// Whether the worker has taken a job and waits at the gate.
         parked: bool,
         fail_after_start: bool,
+        /// Closing the spawner does not release the job, as a read that never returns.
+        stuck: bool,
     }
     pub(crate) struct Held(std::sync::Arc<Gate>);
 
@@ -417,8 +455,15 @@ pub(crate) mod test_gate {
         pub(super) fn fails_after_start(&self) -> bool {
             self.state.lock().unwrap().fail_after_start
         }
+        pub(super) fn stay_stuck(&self) {
+            self.state.lock().unwrap().stuck = true;
+        }
         pub(super) fn release_all(&self) {
-            self.state.lock().unwrap().holds = 0;
+            let mut state = self.state.lock().unwrap();
+            if state.stuck {
+                return;
+            }
+            state.holds = 0;
             self.changed.notify_all();
         }
     }
@@ -475,6 +520,36 @@ mod tests {
             "no queued job ran after the queue closed"
         );
         drop((held, first, second));
+    }
+
+    /// A job inside a read that never returns does not hold the App's exit.
+    #[test]
+    fn closing_the_spawner_leaves_a_job_that_never_returns() {
+        let mut spawner = TerminalSpawner::spawn(Arc::new(|| {})).unwrap();
+        spawner.join_limit = std::time::Duration::from_millis(20);
+        let gate = spawner.gate.clone();
+        let held = spawner.hold();
+        gate.stay_stuck();
+        let pending = spawner
+            .submit(test_job(lease()))
+            .unwrap_or_else(|(_, reason)| panic!("{reason}"));
+        let limit = std::time::Duration::from_secs(10);
+        assert!(
+            tasty_utils::test_wait::holds_by(std::time::Instant::now() + limit, || {
+                spawner.parked()
+            }),
+            "the worker takes the job"
+        );
+        let (closed, done) = mpsc::channel();
+        std::thread::spawn(move || {
+            drop(spawner);
+            closed.send(()).ok();
+        });
+        assert!(
+            done.recv_timeout(limit).is_ok(),
+            "the close waited for the job"
+        );
+        drop((held, pending));
     }
 
     /// 빈 실행값이나 허용하지 않는 셸은 COMSPEC(cmd.exe)으로 빠지지 않고 자식 없는 실패가 된다.

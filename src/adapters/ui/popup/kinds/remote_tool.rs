@@ -118,10 +118,30 @@ pub struct UiState {
     filter_open: bool,
     /// 팝업을 여는 동안 한 번 읽는 SSH config 캐시. 닫으면 지우며 파일 변경 감시는 하지 않는다.
     local: Option<LocalSshCache>,
+    files: super::file_view::FileView<ToolFiles>,
+}
+
+/// 팝업이 보여 주는 파일들. 창 스레드 밖에서 읽는다.
+#[derive(PartialEq)]
+struct ToolFiles {
+    profiles: RemoteProfiles,
+    passkeys: Passkeys,
+    local: LocalSshCache,
+}
+
+impl ToolFiles {
+    /// SSH config는 처음 한 번만 읽는다. Include가 가리키는 파일까지 모두 읽기 때문이다.
+    fn read(home: Option<&std::path::Path>, previous: Option<&Self>) -> Self {
+        Self {
+            profiles: RemoteProfiles::load_in(home),
+            passkeys: Passkeys::load_in(home),
+            local: previous.map_or_else(load_local_ssh, |it| it.local.clone()),
+        }
+    }
 }
 
 /// 로컬 ssh config 스냅샷. 목록 렌더가 파일 I/O 없이 돌 수 있는 최소 정보다.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 struct LocalSshCache {
     hosts: Vec<SshConfigHost>,
     /// 표시용 config 경로(`~/.ssh/config`).
@@ -291,8 +311,10 @@ pub(in super::super) fn draw_remote_tool_popup(
         egui::Popup::open_id(&ctx, egui::Id::unique(FILTER_POPUP_ID));
     }
 
-    let mut profiles = RemoteProfiles::load();
-    let passkeys = Passkeys::load();
+    let files = st.files.latest(&ctx, ToolFiles::read);
+    if st.local.is_none() {
+        st.local = files.as_ref().map(|files| files.local.clone());
+    }
 
     // Escape: Form/Confirm 은 목록으로 돌아간다. 자식 드롭다운이 열려 있으면 읽지 않는다(그 Esc 는 드롭다운이 닫는다).
     // 목록의 Esc 는 읽지 않는다. 중앙 단계가 선언대로 닫는다.
@@ -360,12 +382,17 @@ pub(in super::super) fn draw_remote_tool_popup(
         .inner_margin(content_margin)
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing = saved_spacing;
+            // 처음 읽기가 끝나기 전에는 비었다는 문구도 그리지 않는다.
+            let Some(files) = &files else {
+                return;
+            };
+            let ToolFiles {
+                profiles, passkeys, ..
+            } = &**files;
             match st.tab {
-                Tab::Profiles => {
-                    draw_profiles_tab(ui, pen, &mut st, &mut profiles, &passkeys, filter)
-                }
-                Tab::Attach => draw_attach_tab(ui, pen, &mut st, &mut profiles, &passkeys),
-                Tab::Passkeys => draw_passkeys_tab(ui, &th, &mut st, &passkeys),
+                Tab::Profiles => draw_profiles_tab(ui, pen, &mut st, profiles, passkeys, filter),
+                Tab::Attach => draw_attach_tab(ui, pen, &mut st, profiles, passkeys),
+                Tab::Passkeys => draw_passkeys_tab(ui, &th, &mut st, passkeys),
             }
         });
 
@@ -529,7 +556,7 @@ fn draw_profiles_tab(
     ui: &mut egui::Ui,
     pen: Pen<'_>,
     st: &mut UiState,
-    profiles: &mut RemoteProfiles,
+    profiles: &RemoteProfiles,
     passkeys: &Passkeys,
     filter: &mut HashSet<String>,
 ) {
@@ -603,7 +630,7 @@ fn draw_profile_list(
     let known: Vec<String> = passkeys.passkeys.iter().map(|k| k.name.clone()).collect();
     // SSH config는 캐시에서 읽고 프로필과 같은 스크롤 영역에 표시한다.
     // 프로필 목록이 비어도 가져올 호스트를 볼 수 있도록 로컬 섹션은 남긴다.
-    let local = st.local.get_or_insert_with(load_local_ssh);
+    let local = st.local.get_or_insert_with(LocalSshCache::default);
     let mut action: Option<(usize, ProfileRowAction)> = None;
     let mut local_import: Option<String> = None;
     scroll_list_with_fade(ui, th, |ui| {
@@ -1225,7 +1252,7 @@ fn draw_attach_tab(
     ui: &mut egui::Ui,
     pen: Pen<'_>,
     st: &mut UiState,
-    profiles: &mut RemoteProfiles,
+    profiles: &RemoteProfiles,
     passkeys: &Passkeys,
 ) {
     let th = pen.th;
@@ -1452,7 +1479,7 @@ fn draw_attach_form(
     ui: &mut egui::Ui,
     pen: Pen<'_>,
     st: &mut UiState,
-    profiles: &mut RemoteProfiles,
+    profiles: &RemoteProfiles,
     passkeys: &Passkeys,
 ) {
     let th = pen.th;

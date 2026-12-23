@@ -6,6 +6,7 @@ mod binding;
 mod color;
 mod events;
 mod handle;
+mod history_snapshot;
 mod io;
 mod modes;
 mod mouse_report;
@@ -46,6 +47,7 @@ pub use attach_stream::{
 pub use binding::ResourceGeneration;
 pub use color::{ColorPalette, TerminalRgb};
 pub use events::*;
+pub use history_snapshot::HistorySnapshot;
 pub use io::WriteAck;
 pub use mouse_report::encode_mouse_report;
 pub use output_buffer::{

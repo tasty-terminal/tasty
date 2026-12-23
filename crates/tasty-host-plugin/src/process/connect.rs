@@ -1,6 +1,6 @@
 //! 플러그인의 연결 대기와 송수신 스레드 시작을 별도 스레드에 맡긴다.
 //! 연결 전 요청은 큐에 쌓이고 결과는 ConnectSlot에 남겨 pump가 처리한다.
-//! 대기 스레드를 만들지 못하면 호출한 스레드에서 기다린다.
+//! 대기 스레드를 만들지 못하면 기다리지 않고 연결 실패로 끝낸다. 부르는 쪽은 메인 루프다.
 
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Condvar, Mutex};
@@ -119,32 +119,19 @@ pub(super) struct ConnectJob {
 }
 
 /// 별도 스레드에서 연결을 기다리고 결과가 나오면 호스트를 깨운다.
-/// 스레드를 만들지 못하면 호출한 스레드에서 기다린다.
+/// 스레드를 만들지 못하면 연결 실패로 남긴다. 매니저가 연결이 안 온 플러그인처럼 거둔다.
 pub(super) fn start(job: ConnectJob) -> Arc<ConnectSlot> {
     let slot = ConnectSlot::connecting();
     let for_thread = Arc::clone(&slot);
     let name = format!("plugin-connect-{}", sanitize_id(&job.plugin_id));
-    // 스레드 생성 실패 시 호출자가 작업을 되찾을 수 있도록 공유 슬롯에 넣는다.
-    let job_slot = Arc::new(Mutex::new(Some(job)));
-    let job_for_thread = Arc::clone(&job_slot);
-    let spawned = std::thread::Builder::new().name(name).spawn(move || {
-        let job =
-            tasty_utils::poison::recover_mutex(job_for_thread.lock(), SLOT_WHAT, &SLOT_POISONED)
-                .take();
-        if let Some(job) = job {
-            run(job, &for_thread);
-        }
-    });
+    let plugin_id = job.plugin_id.clone();
+    let spawned = std::thread::Builder::new()
+        .name(name)
+        .spawn(move || run(job, &for_thread));
     if let Err(e) = spawned {
-        let job =
-            tasty_utils::poison::recover_mutex(job_slot.lock(), SLOT_WHAT, &SLOT_POISONED).take();
-        if let Some(job) = job {
-            tracing::warn!(
-                "plugin '{}' connect thread could not start ({e}) — waiting inline",
-                job.plugin_id
-            );
-            run(job, &slot);
-        }
+        slot.settle(ConnectState::Failed(format!(
+            "plugin '{plugin_id}' connect thread could not start: {e}"
+        )));
     }
     slot
 }

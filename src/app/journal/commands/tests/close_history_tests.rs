@@ -203,6 +203,9 @@ fn captured_history(journal: &JournalApplication, ticket: u64) -> Vec<(u32, Opti
                 SurfaceData::Terminal { scrollback, .. } => (
                     surface.surface,
                     scrollback.map(|bytes| {
+                        assert!(bytes.is_empty(), "the main loop copied the history");
+                        let mut bytes = Vec::new();
+                        surface.history.as_ref().unwrap().serialize_into(&mut bytes);
                         bytes
                             .windows(SMALL_MARKER.len())
                             .any(|window| window == SMALL_MARKER.as_bytes())

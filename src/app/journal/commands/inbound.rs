@@ -396,7 +396,9 @@ fn missing_document_file(
 ) -> Option<String> {
     let file = params.get("file")?.as_str()?;
     let kind = registry.get_live(surface_kind)?;
-    (kind.opens_file() && !std::path::Path::new(file).exists()).then(|| {
+    let gone = kind.opens_file()
+        && tasty_utils::path_probe::exists(std::path::Path::new(file)) == Some(false);
+    gone.then(|| {
         format!(
             "{}{file}",
             tasty_ipc::stream::STRUCTURAL_REASON_PATH_NOT_FOUND_PREFIX

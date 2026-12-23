@@ -413,6 +413,7 @@ fn prepare_workspace(
             }),
             restore: None,
             discard_capture: false,
+            cwd_required: false,
         }),
     );
     let ResultValue::InputStored(DataRef(input)) = finished(worker, ticket).unwrap() else {
@@ -938,6 +939,7 @@ fn complete_conversion_and_reap(
             shell: None,
             restore: None,
             discard_capture: false,
+            cwd_required: false,
         }),
     );
     let ResultValue::InputStored(input) = finished(worker, 10).unwrap() else {

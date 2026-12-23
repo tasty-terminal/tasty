@@ -78,7 +78,7 @@ PtyState의 standalone 표시가 제거되어 이후에는 surface API로 다룬
 
 | CLI | IPC method | 권한 | 목적 |
 |-----|-----------|------|------|
-| `tasty pty spawn [--cwd <dir>] [--idle-timeout <secs>] [-- <cmd>...]` | `pty.spawn` | `TerminalSpawn` | headless PTY 를 띄우고 pty id 반환. command(trailing var-arg) 생략 시 bare shell, 지정 시 즉시 실행(initial stdin 주입). 선택 `idle_timeout_secs`(1 이상)를 주면 그 PTY 에만 유휴 제한을 둔다. 동시 개수로 거절하지 않으며 ID 공간 소진 때만 `-32000` 에러. |
+| `tasty pty spawn [--cwd <dir>] [--idle-timeout <secs>] [-- <cmd>...]` | `pty.spawn` | `TerminalSpawn` | headless PTY 를 띄우고 pty id 반환. `--cwd` 의 폴더가 없으면 띄우지 않고 `cwd does not exist` 로 실패한다. command(trailing var-arg) 생략 시 bare shell, 지정 시 즉시 실행(initial stdin 주입). 선택 `idle_timeout_secs`(1 이상)를 주면 그 PTY 에만 유휴 제한을 둔다. 동시 개수로 거절하지 않으며 ID 공간 소진 때만 `-32000` 에러. |
 | `tasty pty write --id <n> "<text>"` | `pty.write` | `TerminalWrite` | 실행 중 PTY 에 stdin 을 as-is 전송(자동 제출 없음 — 개행은 호출자 포함). idle 리셋. |
 | `tasty pty read --id <n> [--lines <k>] [--show-dim]` | `pty.read` | `TerminalRead` | 현재 화면 텍스트 읽기(옵션 `lines`=내용 기준 마지막 N줄 — 하단 공백 행 건너뜀, 모자라면 스크롤백에서 채움). `surface.screen_text` 와 동일 추출이며 진단 필드(`is_terminal`·`scrollback_len`·`alt_screen`·`dim_omitted_rows`)도 같이 낸다 — N 보다 적게 왔을 때 "그게 전부" 와 "잘렸다" 를 가른다. idle 리셋. dim(ghost-suggestion, 예: Claude Code 자동완성 제안) 셀은 기본 제외 — `--show-dim`/`show_dim:true` 로 포함. |
 | `tasty pty state --id <n>` (예전 이름 `pty wait`) | `pty.wait` | `TerminalRead` | 즉시 반환 폴링(blocking 아님). exit cell 조회 → `{exited, exit_code, success}`. idle 리셋. |

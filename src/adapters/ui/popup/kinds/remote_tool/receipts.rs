@@ -119,6 +119,7 @@ fn settle(
     result: Result<FileValue, String>,
 ) {
     let mut state = read_ui(payload);
+    state.files.reread();
     match (&request.action, result) {
         (FileAction::SaveProfile(form), result)
             if form == &state.pform && reveal::saved_by(request, &state.profile_edit) =>

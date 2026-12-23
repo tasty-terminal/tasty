@@ -21,11 +21,21 @@ pub fn handle_observe_start(
         Err(e) => return JsonRpcResponse::invalid_params(id, e),
     };
     match core.observer_register(engine, spec) {
-        Ok(observer_id) => {
-            let info = core
-                .observer_info(&engine.as_ref(), observer_id)
-                .expect("just-registered observer must exist");
-            JsonRpcResponse::success(id, json!({ "observer_id": observer_id, "info": info }))
+        Ok((observer_id, start)) => {
+            let info = core.observer_info(&engine.as_ref(), observer_id);
+            let reply_id = id.clone();
+            // 파일 sink는 worker가 파일을 연 뒤에 답한다.
+            core.reply_with_file(
+                id,
+                move || start.poll(),
+                move |_, started| match started {
+                    Ok(()) => JsonRpcResponse::success(
+                        reply_id,
+                        json!({ "observer_id": observer_id, "info": info }),
+                    ),
+                    Err(e) => observer_error_to_response(reply_id, e),
+                },
+            )
         }
         Err(e) => observer_error_to_response(id, e),
     }
@@ -42,7 +52,17 @@ pub fn handle_observe_stop(
         None => return JsonRpcResponse::invalid_params(id, "Missing 'observer_id'"),
     };
     match core.observer_unregister(engine, observer_id) {
-        Ok(()) => JsonRpcResponse::success(id, json!({ "observer_id": observer_id })),
+        // sink가 닫힌 뒤에 답한다. 기다리는 동안 메인 루프는 다른 일을 한다.
+        Ok(end) => {
+            let reply_id = id.clone();
+            core.reply_with_file(
+                id,
+                move || end.is_finished().then_some(()),
+                move |_, ()| {
+                    JsonRpcResponse::success(reply_id, json!({ "observer_id": observer_id }))
+                },
+            )
+        }
         Err(e) => observer_error_to_response(id, e),
     }
 }

@@ -95,6 +95,7 @@ pub(crate) fn describe(
                     params: serde_json::json!({}),
                     restore: None,
                     discard_capture: false,
+                    cwd_required: false,
                     shell: (placeholder.kind == "terminal").then(|| ShellRecipe {
                         executable: shell.shell.clone(),
                         arguments: shell.args.clone(),
@@ -157,6 +158,7 @@ pub(crate) fn from_saved(id: u32, value: &tasty_core::Surface, shell: ShellRecip
             params: serde_json::json!({}),
             restore: None,
             discard_capture: false,
+            cwd_required: false,
             shell: (value.kind == "terminal").then_some(shell),
         },
     }

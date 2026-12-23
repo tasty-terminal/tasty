@@ -43,7 +43,16 @@ fn save(
     let start = Instant::now();
     let surfaces = surface_capture::capture(session).unwrap();
     let capture_us = elapsed(start);
-    let payload_bytes: usize = surfaces.iter().map(|surface| surface.bytes.len()).sum();
+    let payload_bytes: usize = surfaces
+        .iter()
+        .map(|surface| {
+            surface.bytes.len()
+                + surface
+                    .history
+                    .as_ref()
+                    .map_or(0, tasty_terminal::HistorySnapshot::serialized_len)
+        })
+        .sum();
     let work = Work::Capture {
         binding: binding.clone(),
         surfaces,
@@ -130,12 +139,9 @@ fn measure_case(
     let telemetry_control = io_delta(&telemetry_before, &thread_io(current_tid()));
     let copy_io_before = thread_io(current_tid());
     let start = Instant::now();
-    let frozen = session
-        .runtime
-        .terminals
-        .get(sid)
-        .unwrap()
-        .capture_history_and_screen();
+    let terminal = session.runtime.terminals.get(sid).unwrap();
+    let mut frozen = terminal.scrollback_lines_all();
+    frozen.extend(terminal.screen_snapshot_lines());
     let copy_us = elapsed(start);
     let copied_rows = frozen.len();
     let screen_rows = copied_rows - rows - append;
@@ -158,6 +164,9 @@ fn measure_case(
     let mut captured = surface_capture::capture(&session).unwrap();
     let full_capture_us = elapsed(start);
     assert_eq!(captured.len(), 1);
+    let start = Instant::now();
+    surface_capture::write_history(&mut captured);
+    let history_write_us = elapsed(start);
     let start = Instant::now();
     let decoded = SurfaceData::decode(&captured[0].bytes).unwrap();
     let decode_copy_us = elapsed(start);
@@ -248,7 +257,7 @@ fn measure_case(
             "copied_row_struct_bytes": copied_rows * std::mem::size_of::<tasty_terminal::ScrollbackLine>(), "copied_rows": copied_rows, "screen_rows": screen_rows,
             "copy_io": copy_io, "telemetry_only_io": telemetry_control, "tssb_serialize_us": serialize_us, "tssb_bytes": serialized_len,
             "surface_data_decode_copy_us": decode_copy_us, "surface_data_encode_copy_us": encode_copy_us,
-            "full_capture_us": full_capture_us, "lookup_rewrite_us": lookup_rewrite_us, "rewritten_payload_bytes": rewritten_payload_bytes},
+            "full_capture_us": full_capture_us, "history_write_us": history_write_us, "lookup_rewrite_us": lookup_rewrite_us, "rewritten_payload_bytes": rewritten_payload_bytes},
         "control": {"no_pty": true, "lazy_capture_count": 0, "read_lease_preserved": true,
             "dormant_ref_view_preserved": true, "full_roundtrip": true,
             "same_body_without_change": append == 0}

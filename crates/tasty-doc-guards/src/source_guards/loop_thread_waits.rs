@@ -39,6 +39,13 @@ const WAITS: &[&str] = &[
     "File::open(",
     "File::create(",
     "OpenOptions::new(",
+    // 경로 확인. `tasty_utils::path_probe`로 묻는다.
+    ".exists()",
+    ".is_dir()",
+    ".is_file()",
+    ".metadata()",
+    ".symlink_metadata()",
+    ".canonicalize()",
 ];
 
 struct Folder {
@@ -68,12 +75,12 @@ const FOLDERS: &[Folder] = &[
     Folder {
         path: "src/view/",
         min_files: 80,
-        limit: 2,
+        limit: 3,
     },
     Folder {
         path: "src/adapters/ui/",
         min_files: 150,
-        limit: 11,
+        limit: 15,
     },
     Folder {
         path: "src/adapters/ipc/handler/",
@@ -137,6 +144,8 @@ fn each_waiting_call_is_found_and_look_alikes_are_not() {
         "File::open(path)",
         "File::create(path)",
         "OpenOptions::new().append(true)",
+        "if path.exists() {",
+        "let folder = path.is_dir();",
     ] {
         assert_eq!(waiting_lines(line).len(), 1, "{line}");
     }
@@ -146,6 +155,7 @@ fn each_waiting_call_is_found_and_look_alikes_are_not() {
         "use std::os::unix::fs::MetadataExt;",
         "fn volume(file: &std::fs::File) -> u32 {",
         "rx.try_recv()",
+        "tasty_utils::path_probe::is_dir(&path)",
         "self.handle_open_uri(modal, uri)",
         "pub(crate) fn open_uri(uri: &str) -> bool {",
         "// std::fs::read(path)",

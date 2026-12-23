@@ -575,6 +575,7 @@ fn handle_work(
         } => {
             // 복원 명령을 읽지 못하면 앞 capture를 남기고 dirty 상태로 다시 시도한다.
             restore.fill(&mut surfaces)?;
+            crate::runtime::surfaces::surface_capture::write_history(&mut surfaces);
             capture::persist(
                 executor,
                 ticket,
@@ -595,6 +596,7 @@ fn handle_work(
             if let Err(error) = restore.fill(&mut surfaces) {
                 tracing::warn!("close capture kept no restore command: {error}");
             }
+            crate::runtime::surfaces::surface_capture::write_history(&mut surfaces);
             let admitted = pending
                 .get_mut(&ticket)
                 .ok_or("close capture has no admitted request")?;
@@ -718,6 +720,10 @@ fn handle_work(
         }
         Work::PutPowerOn(mut input, id, lookup) => {
             crate::runtime::surfaces::surface_capture::prepare_power_on(&mut input, id, lookup)?;
+            handle_work(executor, home, pending, ticket, Work::PutPreparation(input))
+        }
+        Work::PutPowerOff(mut input, history) => {
+            crate::runtime::surfaces::surface_capture::add_power_history(&mut input, history)?;
             handle_work(executor, home, pending, ticket, Work::PutPreparation(input))
         }
         Work::PutPreparation(input) => {

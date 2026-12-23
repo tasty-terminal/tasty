@@ -298,6 +298,7 @@ impl Proposal {
 
     /// 설치 버튼을 누른 뒤 호출한다. 확인 뒤 파일이 바뀌면 다시 확인해야 한다.
     pub fn install(self, approve_replace: bool) -> Result<PathBuf, HubError> {
+        tasty_utils::loop_thread::assert_may_wait("hub install");
         if self.replaces_existing() && !approve_replace {
             return Err(invalid());
         }

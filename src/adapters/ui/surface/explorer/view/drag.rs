@@ -569,6 +569,22 @@ fn start(
     );
 }
 
+/// 놓을 폴더에 관해 묻는다. 제때 답하지 않는 마운트면 `None`이고, 호출한 쪽은 놓기를 막지 않고 복사로 둔다.
+/// 작업 엔진이 다시 확인하고 실패를 알린다.
+fn ask_dest<T: Send + 'static>(
+    dest: &Path,
+    work: impl FnOnce(&Path) -> T + Send + 'static,
+) -> Option<T> {
+    tasty_utils::path_probe::ask(dest, work)
+}
+
+/// [`resolve`]. 제때 답하지 않으면 읽지 못한 경로처럼 그대로 비교한다.
+fn resolve_paths(paths: &[PathBuf], dest: &Path) -> (Vec<PathBuf>, PathBuf) {
+    let asked = paths.to_vec();
+    ask_dest(dest, move |dest| resolve(&asked, dest))
+        .unwrap_or_else(|| (paths.to_vec(), dest.to_path_buf()))
+}
+
 /// 대상 폴더의 디스크·쓰기 가능 여부와 비교할 경로. 대상이나 원본이 바뀔 때만 다시 읽는다.
 fn probe<'a>(state: &'a mut DragState, dest: &Path, paths: &[PathBuf]) -> &'a Probe {
     let stale = state
@@ -580,9 +596,13 @@ fn probe<'a>(state: &'a mut DragState, dest: &Path, paths: &[PathBuf]) -> &'a Pr
         state.probe = Some(Probe {
             dest: dest.to_path_buf(),
             paths: paths.to_vec(),
-            same_volume: same_volume(first, dest),
-            writable: writable(dest),
-            resolved: resolve(paths, dest),
+            same_volume: ask_dest(dest, {
+                let first = first.to_path_buf();
+                move |dest| same_volume(&first, dest)
+            })
+            .unwrap_or(false),
+            writable: ask_dest(dest, writable).unwrap_or(true),
+            resolved: resolve_paths(paths, dest),
         });
     }
     state.probe.as_ref().expect("probe was just filled")
@@ -890,7 +910,8 @@ fn os_frame(
         view.ops.drag.note_drop_tint(kind, &dest);
         paint_drop(ui, theme, slots, ring, kind);
     }
-    let single_dir = matches!(os.paths.as_slice(), [one] if one.is_dir());
+    let single_dir =
+        matches!(os.paths.as_slice(), [one] if tasty_utils::path_probe::is_dir(one) == Some(true));
     chip(
         ctx,
         theme,
@@ -937,8 +958,9 @@ pub(crate) fn shown_drop(
     let decided = match blocked(view, None) {
         Some(reason) => Verdict::No(reason),
         None => {
-            let (resolved, into) = resolve(paths, &dest);
-            verdict(&resolved, &into, false, writable(&dest), false, None)
+            let (resolved, into) = resolve_paths(paths, &dest);
+            let writable = ask_dest(&dest, writable).unwrap_or(true);
+            verdict(&resolved, &into, false, writable, false, None)
         }
     };
     Some((dest, decided))

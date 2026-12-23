@@ -94,6 +94,7 @@ impl App {
         for session in self.engines.all_sessions_mut() {
             progress.merge(session.observer_router.poll_shutdown());
         }
+        progress.merge(self.services.closed_observers().poll_shutdown());
         progress
     }
 
@@ -101,6 +102,7 @@ impl App {
         for session in self.engines.all_sessions() {
             session.observer_router.fence_submissions();
         }
+        self.services.closed_observers().fence_submissions();
     }
 
     /// shutdown_step_closing_surfaces에서 surface.closed를 보낸 뒤 호출한다.

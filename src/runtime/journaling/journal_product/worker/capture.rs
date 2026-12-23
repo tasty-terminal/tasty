@@ -189,6 +189,7 @@ fn without_scrollback(
             activation: surface.activation.map(|activation| activation.generation),
             bytes: data.encode().map_err(|error| error.to_string())?,
             restore_pending: false,
+            history: None,
         });
     }
     Ok(stripped)

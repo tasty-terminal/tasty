@@ -11,21 +11,43 @@ fn passkey_meta(p: &tasty_remote_profiles::Passkey) -> Value {
     json!({ "name": p.name, "kind": p.kind })
 }
 
-pub(crate) fn handle_list(id: Value) -> JsonRpcResponse {
-    let passkeys = Passkeys::load();
-    let arr: Vec<_> = passkeys.passkeys.iter().map(passkey_meta).collect();
-    JsonRpcResponse::success(id, json!({ "passkeys": arr }))
+pub(crate) fn handle_list(core: &crate::app::services::AppServices, id: Value) -> JsonRpcResponse {
+    files::read(
+        core,
+        id,
+        |home| {
+            let passkeys = Passkeys::load_in(home);
+            Value::Array(passkeys.passkeys.iter().map(passkey_meta).collect())
+        },
+        |_, id, passkeys| JsonRpcResponse::success(id, json!({ "passkeys": passkeys })),
+    )
 }
 
-pub(crate) fn handle_get(id: Value, params: &Value) -> JsonRpcResponse {
+pub(crate) fn handle_get(
+    core: &crate::app::services::AppServices,
+    id: Value,
+    params: &Value,
+) -> JsonRpcResponse {
     let Some(name) = params.get("name").and_then(|v| v.as_str()) else {
         return JsonRpcResponse::invalid_params(id, "Missing required 'name' parameter");
     };
-    let passkeys = Passkeys::load();
-    match passkeys.get(name) {
-        Some(p) => JsonRpcResponse::success(id, json!({ "passkey": passkey_meta(p) })),
-        None => JsonRpcResponse::error(id, -32040, format!("passkey '{name}' not found")),
-    }
+    let name = name.to_owned();
+    let wanted = name.clone();
+    files::read(
+        core,
+        id,
+        move |home| {
+            Passkeys::load_in(home)
+                .get(&wanted)
+                .map_or(Value::Null, passkey_meta)
+        },
+        move |_, id, passkey| match passkey {
+            Value::Null => {
+                JsonRpcResponse::error(id, -32040, format!("passkey '{name}' not found"))
+            }
+            passkey => JsonRpcResponse::success(id, json!({ "passkey": passkey })),
+        },
+    )
 }
 
 /// path는 사용자 파일을 참조하고 inline은 관리 파일에 저장한다. 값은 응답하지 않는다.

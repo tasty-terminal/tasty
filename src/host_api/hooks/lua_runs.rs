@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use tasty_lua::{RunFailure, RunRejected, RunTicket};
+use tasty_lua::{LoadRefusal, RunFailure, RunRejected, RunTicket};
 
 use crate::system_notice::SystemNotice;
 
@@ -64,7 +64,14 @@ impl LuaRuns {
                 RunOrigin::Autofire { event, name } => settled.notices.push(autofire_notice(
                     &event,
                     &name,
-                    AutofireProblem::Failed(&failure),
+                    match &failure {
+                        RunFailure::NotLoaded(LoadRefusal::ReadFailed(error)) => {
+                            AutofireProblem::ReadFailed(error)
+                        }
+                        RunFailure::NotLoaded(LoadRefusal::Changed) => AutofireProblem::Changed,
+                        RunFailure::Error(reason) => AutofireProblem::Failed(reason),
+                        RunFailure::TimedOut => AutofireProblem::TimedOut,
+                    },
                 )),
                 #[cfg(feature = "gui")]
                 shortcut @ RunOrigin::Shortcut { .. } => {
@@ -95,7 +102,8 @@ pub(crate) enum AutofireProblem<'a> {
     /// 등록 뒤 파일이 바뀌어 TOFU 규칙으로 막았다.
     Changed,
     Rejected(RunRejected),
-    Failed(&'a RunFailure),
+    Failed(&'a str),
+    TimedOut,
 }
 
 /// 자동실행 경고 알림. 경고 로그는 호출자가 따로 남긴다.
@@ -122,11 +130,11 @@ pub(crate) fn autofire_notice(
             "lua_run.autofire_failed_title",
             t_args("lua_run.autofire_unavailable", &[script, event]),
         ),
-        AutofireProblem::Failed(RunFailure::Error(reason)) => (
+        AutofireProblem::Failed(reason) => (
             "lua_run.autofire_failed_title",
             t_args("lua_run.autofire_error", &[script, event, reason]),
         ),
-        AutofireProblem::Failed(RunFailure::TimedOut) => (
+        AutofireProblem::TimedOut => (
             "lua_run.autofire_failed_title",
             t_args("lua_run.autofire_timed_out", &[script, event]),
         ),
@@ -163,6 +171,11 @@ pub(crate) fn shortcut_failure_text(name: &str, failure: &ShortcutFailure<'_>) -
             fit_fragment(reason, |r| t_fmt2("lua_run.toast.failed", name, r))
         }
         ShortcutFailure::Run(RunFailure::TimedOut) => t_fmt("lua_run.toast.timed_out", name),
+        ShortcutFailure::Run(RunFailure::NotLoaded(refusal)) => {
+            fit_fragment(&refusal.to_string(), |e| {
+                t_fmt2("lua_run.toast.read_failed", name, e)
+            })
+        }
     }
 }
 

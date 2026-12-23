@@ -57,7 +57,7 @@ fn execution_borrows_keep_one_terminal_and_one_task_scope() {
 }
 
 #[test]
-fn session_drop_joins_observer_and_preserves_external_task_handles() {
+fn session_drop_leaves_the_observer_to_the_app_and_preserves_external_task_handles() {
     let mut owner = session();
     let sid = owner
         .core_state
@@ -66,7 +66,8 @@ fn session_drop_joins_observer_and_preserves_external_task_handles() {
         .all_surface_ids()[0];
     let memory = owner.runtime.memory_access.clone();
     let feed = Arc::clone(owner.task_scope.event_queue());
-    let observer = owner
+    let closed = crate::output_observer::ClosedSinks::default();
+    let (observer, _) = owner
         .observer_router
         .register(
             ObserverSpec {
@@ -75,14 +76,21 @@ fn session_drop_joins_observer_and_preserves_external_task_handles() {
                 kinds: None,
                 sink: SinkSpec::Memory { max_records: 0 },
             },
-            memory.clone(),
+            crate::output_observer::SinkHost {
+                closed: closed.clone(),
+                ..memory.clone().into()
+            },
         )
         .expect("observer worker");
     owner
         .observer_router
         .dispatch_text(sid, "/session-owner/accepted.rs\n");
-    // No sleep or explicit join: the owning Session must finish the observer's accepted work.
     drop(owner);
+    // The app owns the worker now and must still see its accepted work finish.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    assert!(tasty_utils::test_wait::holds_by(deadline, || {
+        closed.poll_shutdown().pending == 0
+    }));
     let records = memory
         .lock_inline_for_tests()
         .unwrap()

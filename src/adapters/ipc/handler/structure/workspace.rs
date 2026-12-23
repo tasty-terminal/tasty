@@ -205,7 +205,7 @@ pub(crate) fn resolve_create_cwd(
         .and_then(|v| v.as_str())
         .map(std::path::PathBuf::from);
     if let Some(p) = &explicit_cwd
-        && !p.is_dir()
+        && tasty_utils::path_probe::is_dir(p) == Some(false)
     {
         return Err(JsonRpcResponse::invalid_params(
             id.clone(),

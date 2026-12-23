@@ -2,7 +2,8 @@
 
 use std::path::PathBuf;
 use std::process::Command;
-use std::sync::mpsc::{SyncSender, TrySendError};
+use std::sync::OnceLock;
+use std::sync::mpsc::{Sender, SyncSender, TrySendError, channel};
 
 use mlua::{Lua, LuaSerdeExt, Table, Value};
 
@@ -77,8 +78,25 @@ pub(crate) fn install(
     Ok(())
 }
 
-/// 메인 스레드에서 현재 Tasty 실행 파일을 CLI 인자로 실행한다. 완료는 기다리지 않는다.
-pub fn run_tasty_cli(args: &[String]) {
+/// 현재 Tasty 실행 파일을 CLI 인자로 실행하도록 맡긴다. 프로세스 생성은 실행 파일이 있는 디스크를
+/// 기다릴 수 있으므로 전용 스레드가 부른 순서대로 하고, 호출자는 생성도 완료도 기다리지 않는다.
+pub fn run_tasty_cli(args: Vec<String>) {
+    static SPAWNER: OnceLock<Option<Sender<Vec<String>>>> = OnceLock::new();
+    let spawner = SPAWNER.get_or_init(|| {
+        let (tx, rx) = channel::<Vec<String>>();
+        std::thread::Builder::new()
+            .name("lua-run-cli".into())
+            .spawn(move || rx.iter().for_each(|args| spawn_tasty_cli(&args)))
+            .inspect_err(|e| tracing::warn!(target: "tasty_lua", "run_cli thread failed: {e}"))
+            .ok()
+            .map(|_| tx)
+    });
+    if spawner.as_ref().is_none_or(|tx| tx.send(args).is_err()) {
+        tracing::warn!(target: "tasty_lua", "run_cli: spawner unavailable - dropped");
+    }
+}
+
+fn spawn_tasty_cli(args: &[String]) {
     let Some(exe) = current_exe() else {
         tracing::warn!(target: "tasty_lua", "run_cli: cannot resolve current_exe");
         return;

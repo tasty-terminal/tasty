@@ -72,6 +72,7 @@ fn fixture(home: &std::path::Path) -> Fixture {
             shell: None,
             restore: None,
             discard_capture: false,
+            cwd_required: false,
         }),
     );
     let ResultValue::InputStored(input) = finished(&worker, 13).unwrap() else {

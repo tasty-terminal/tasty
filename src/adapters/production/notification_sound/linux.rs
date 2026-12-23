@@ -47,22 +47,12 @@ pub struct LinuxBeepPlayer;
 
 impl NotificationSoundPlayer for LinuxBeepPlayer {
     fn play(&self) {
-        let strat = *STRATEGY.get_or_init(detect_strategy);
-        if matches!(strat, Strategy::TtyBell) {
-            if let Err(error) = std::io::stderr().write_all(b"\x07") {
-                tracing::debug!(%error, "TTY bell write failed");
+        // 재생 방법 확인(자식 프로세스 실행)과 재생, 막힌 터미널에 쓰는 bell까지 모두 이 스레드가 기다린다.
+        if let Err(error) = std::thread::Builder::new().name("bell".into()).spawn(|| {
+            if let Err(error) = play_sound(*STRATEGY.get_or_init(detect_strategy)) {
+                tracing::warn!(%error, "notification sound playback failed");
             }
-            return;
-        }
-        // 재생이 끝날 때까지 UI를 막지 않고 자식 프로세스를 회수한다.
-        if let Err(error) = std::thread::Builder::new()
-            .name("bell".into())
-            .spawn(move || {
-                if let Err(error) = play_external(strat) {
-                    tracing::warn!(%error, "notification sound playback failed");
-                }
-            })
-        {
+        }) {
             tracing::warn!(%error, "cannot start notification sound thread");
         }
     }
@@ -80,7 +70,7 @@ fn bell_pcm() -> [u8; 2000] {
     pcm
 }
 
-fn play_external(strategy: Strategy) -> std::io::Result<()> {
+fn play_sound(strategy: Strategy) -> std::io::Result<()> {
     let status = match strategy {
         Strategy::Paplay => Command::new("paplay")
             .arg(PAPLAY_SOUND)
@@ -103,7 +93,7 @@ fn play_external(strategy: Strategy) -> std::io::Result<()> {
             write?;
             status
         }
-        Strategy::TtyBell => unreachable!("TTY bell needs no external player"),
+        Strategy::TtyBell => return std::io::stderr().write_all(b"\x07"),
     };
     if !status.success() {
         return Err(std::io::Error::other(status.to_string()));

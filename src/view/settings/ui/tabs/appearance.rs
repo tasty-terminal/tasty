@@ -103,10 +103,7 @@ fn draw_appearance_theme(ui: &mut egui::Ui, settings: &mut Settings, hub: Option
     );
     vspace(ui, th.spacing_sm);
 
-    // ~/.tasty/themes/ 의 디스크 변경을 settings 화면 진입 시 한 번 더 반영.
-    if let Err(e) = tasty_themes::rescan() {
-        tracing::warn!("themes rescan failed: {e}");
-    }
+    reread_themes_on_entry(ui.ctx());
     let entries = tasty_themes::scan_themes();
     for entry in &entries {
         let is_current = settings.appearance.theme == entry.id;
@@ -127,6 +124,38 @@ fn draw_appearance_theme(ui: &mut egui::Ui, settings: &mut Settings, hub: Option
 
     if let Some(hub) = hub {
         hub.show_in_settings(ui, &th, &settings.appearance);
+    }
+}
+
+/// 테마 화면에 들어온 프레임에서 테마 폴더를 한 번 다시 읽는다. 창 스레드 밖에서 읽고, 끝나면 다시 그린다.
+fn reread_themes_on_entry(ctx: &egui::Context) {
+    let frame = ctx.cumulative_frame_nr();
+    let shown = ctx.data_mut(|data| {
+        let last =
+            data.get_temp_mut_or_insert_with(egui::Id::unique("settings.themes.shown"), || None);
+        last.replace(frame)
+    });
+    if shown.is_some_and(|last: u64| last + 1 >= frame) {
+        return;
+    }
+    let dir = match tasty_themes::themes_dir() {
+        Ok(dir) => dir,
+        Err(e) => {
+            tracing::warn!("themes rescan failed: {e}");
+            return;
+        }
+    };
+    let ctx = ctx.clone();
+    let spawned = std::thread::Builder::new()
+        .name("theme-scan".into())
+        .spawn(move || {
+            if let Err(e) = tasty_themes::rescan_in(&dir) {
+                tracing::warn!("themes rescan failed: {e}");
+            }
+            ctx.request_repaint();
+        });
+    if let Err(e) = spawned {
+        tracing::warn!("theme scan could not start: {e}");
     }
 }
 

@@ -94,10 +94,11 @@ fn hover_text(e: &DirEntryInfo, remote: bool) -> Option<String> {
 
 /// 끊긴 링크 툴팁 문구. 링크가 가리키던 경로를 쓰고, 그것도 읽지 못하면 링크 자신의 경로다.
 fn missing_target_text(e: &DirEntryInfo) -> String {
-    let target = std::fs::read_link(&e.path).map_or_else(
-        |_| e.path.display().to_string(),
-        |p| p.display().to_string(),
-    );
+    let target = tasty_utils::path_probe::ask(&e.path, |link| std::fs::read_link(link).ok())
+        .flatten()
+        .unwrap_or_else(|| e.path.clone())
+        .display()
+        .to_string();
     t("explorer.link.target_missing").replace("{path}", &target)
 }
 

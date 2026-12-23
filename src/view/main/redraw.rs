@@ -1281,7 +1281,9 @@ impl MainView {
                 .and_then(|s| Self::resolve_selection_open_path(&engine.as_ref(), s));
         let mut items = terminal_selection_items(
             has_selection,
-            selection_open_path.as_deref().map(std::path::Path::is_dir),
+            selection_open_path
+                .as_deref()
+                .and_then(tasty_utils::path_probe::is_dir),
         );
         items.push(menu_row(23, "child_graph.surface_menu_item"));
         items.push(menu_row(1, "terminal_context_menu.copy_surface_id"));

@@ -7,55 +7,61 @@ use serde_json::{Value, json};
 
 use tasty_ipc::protocol::JsonRpcResponse;
 use tasty_remote_profiles::{
-    ImportError, PasskeyCommand, ProfileCommand, RemoteProfile, RemoteProfiles,
-    config_availability, enumerate_hosts, imported_as, is_valid_shell, prepare_import,
-    sanitize_passkey_name, shell_to_port_mode, user_config_path,
+    PasskeyCommand, ProfileCommand, RemoteProfile, RemoteProfiles, config_availability,
+    enumerate_hosts, imported_as, is_valid_shell, sanitize_passkey_name, shell_to_port_mode,
+    user_config_path,
 };
 
 /// 존재하지 않는 프로필 이름 또는 SSH alias.
 const ERR_NOT_FOUND: i32 = -32040;
 
-/// import 이름 충돌. 다른 이름을 쓰거나 add의 upsert로 덮어쓸 수 있다.
-const ERR_NAME_CONFLICT: i32 = -32041;
-
-fn import_error_response(id: Value, err: ImportError) -> JsonRpcResponse {
-    match err {
-        ImportError::UnknownAlias(a) => JsonRpcResponse::error(
-            id,
-            ERR_NOT_FOUND,
-            format!("ssh config alias '{a}' not found"),
-        ),
-        ImportError::NameTaken(n) => JsonRpcResponse::error(
-            id,
-            ERR_NAME_CONFLICT,
-            format!("remote profile '{n}' exists"),
-        ),
-    }
-}
-
 fn profile_to_json(p: &RemoteProfile) -> Value {
     serde_json::to_value(p).unwrap_or(Value::Null)
 }
 
-pub(crate) fn handle_list(id: Value) -> JsonRpcResponse {
-    let profiles = RemoteProfiles::load();
-    let arr: Vec<_> = profiles.profiles.iter().map(profile_to_json).collect();
-    JsonRpcResponse::success(id, json!({ "profiles": arr }))
+pub(crate) fn handle_list(core: &crate::app::services::AppServices, id: Value) -> JsonRpcResponse {
+    files::read(
+        core,
+        id,
+        |home| {
+            let profiles = RemoteProfiles::load_in(home);
+            Value::Array(profiles.profiles.iter().map(profile_to_json).collect())
+        },
+        |_, id, profiles| JsonRpcResponse::success(id, json!({ "profiles": profiles })),
+    )
 }
 
-pub(crate) fn handle_get(id: Value, params: &Value) -> JsonRpcResponse {
+pub(crate) fn handle_get(
+    core: &crate::app::services::AppServices,
+    id: Value,
+    params: &Value,
+) -> JsonRpcResponse {
     let Some(name) = params.get("name").and_then(|v| v.as_str()) else {
         return JsonRpcResponse::invalid_params(id, "Missing required 'name' parameter");
     };
-    let profiles = RemoteProfiles::load();
-    match profiles.get(name) {
-        Some(p) => JsonRpcResponse::success(id, json!({ "profile": profile_to_json(p) })),
-        None => JsonRpcResponse::error(
-            id,
-            ERR_NOT_FOUND,
-            format!("remote profile '{name}' not found"),
-        ),
-    }
+    let name = name.to_owned();
+    let wanted = name.clone();
+    files::read(
+        core,
+        id,
+        move |home| {
+            RemoteProfiles::load_in(home)
+                .get(&wanted)
+                .map_or(Value::Null, profile_to_json)
+        },
+        move |_, id, profile| match profile {
+            Value::Null => not_found(id, &name),
+            profile => JsonRpcResponse::success(id, json!({ "profile": profile })),
+        },
+    )
+}
+
+fn not_found(id: Value, name: &str) -> JsonRpcResponse {
+    JsonRpcResponse::error(
+        id,
+        ERR_NOT_FOUND,
+        format!("remote profile '{name}' not found"),
+    )
 }
 
 fn apply_profile_fields(p: &mut RemoteProfile, params: &Value) {
@@ -195,33 +201,45 @@ pub(crate) fn handle_add(
 
 /// `remote.profile.detect` { name } → 재감지(프로브 체인)를 워커 스레드에서 실행.
 pub(crate) fn handle_detect(
-    core: &mut crate::app::services::AppServices,
+    core: &crate::app::services::AppServices,
     id: Value,
     params: &Value,
 ) -> JsonRpcResponse {
     let Some(name) = params.get("name").and_then(|v| v.as_str()) else {
         return JsonRpcResponse::invalid_params(id, "Missing required 'name' parameter");
     };
-    let profiles = RemoteProfiles::load();
-    if profiles.get(name).is_none() {
-        return JsonRpcResponse::error(
-            id,
-            ERR_NOT_FOUND,
-            format!("remote profile '{name}' not found"),
-        );
-    }
-    if let Err(error) = core.profile_detections.enqueue(name.to_string()) {
-        return JsonRpcResponse::internal_error(id, error);
-    }
-    JsonRpcResponse::success(id, json!({ "detecting": true, "name": name }))
+    let name = name.to_owned();
+    let wanted = name.clone();
+    files::read(
+        core,
+        id,
+        move |home| Value::Bool(RemoteProfiles::load_in(home).get(&wanted).is_some()),
+        move |core, id, known| {
+            if known != Value::Bool(true) {
+                return not_found(id, &name);
+            }
+            if let Err(error) = core.profile_detections.enqueue(name.clone()) {
+                return JsonRpcResponse::internal_error(id, error);
+            }
+            JsonRpcResponse::success(id, json!({ "detecting": true, "name": name }))
+        },
+    )
 }
 
 /// SSH config와 Include에서 Host alias를 읽는다. Match exec를 실행할 수 있는 ssh -G는 쓰지 않는다.
 /// hostname/user/port는 표시용이며 프로필에 복사하지 않는다.
 /// config_exists/readable로 파일 부재·읽기 실패·빈 목록을 구분한다.
 /// readable은 최상위 파일만 뜻하며 Include 읽기 실패는 코어에서 경고한다.
-pub(crate) fn handle_list_local(id: Value) -> JsonRpcResponse {
-    let profiles = RemoteProfiles::load();
+pub(crate) fn handle_list_local(
+    core: &crate::app::services::AppServices,
+    id: Value,
+) -> JsonRpcResponse {
+    files::read_ssh_config(core, id, local_hosts)
+}
+
+/// Include가 가리키는 파일까지 모두 읽으므로 메인 루프에서 부르지 않는다.
+fn local_hosts(home: Option<&std::path::Path>) -> Value {
+    let profiles = RemoteProfiles::load_in(home);
     let aliases: Vec<Value> = enumerate_hosts()
         .into_iter()
         .map(|h| {
@@ -237,15 +255,12 @@ pub(crate) fn handle_list_local(id: Value) -> JsonRpcResponse {
         .collect();
     let path = user_config_path();
     let avail = config_availability(path.as_deref());
-    JsonRpcResponse::success(
-        id,
-        json!({
-            "aliases": aliases,
-            "config_path": path.as_ref().map(|p| p.display().to_string()),
-            "config_exists": avail.exists,
-            "config_readable": avail.readable,
-        }),
-    )
+    json!({
+        "aliases": aliases,
+        "config_path": path.as_ref().map(|p| p.display().to_string()),
+        "config_exists": avail.exists,
+        "config_readable": avail.readable,
+    })
 }
 
 /// alias만 host에 저장한다. 실제 접속 설정은 접속 시 SSH가 해석한다.
@@ -265,28 +280,7 @@ pub(crate) fn handle_import(
         .get("label")
         .and_then(|v| v.as_str())
         .map(str::to_string);
-    let profiles = RemoteProfiles::load();
-    let profile = match prepare_import(&profiles, &enumerate_hosts(), from, name, label) {
-        Ok(p) => p,
-        Err(e) => return import_error_response(id, e),
-    };
-    let name = name.to_owned();
-    let from = from.to_owned();
-    files::reply(
-        core,
-        id,
-        files::Request::Profile {
-            command: Box::new(ProfileCommand::Insert(profile)),
-            linked: None,
-            detect: false,
-        },
-        move |_, id, _| {
-            JsonRpcResponse::success(
-                id,
-                json!({"saved":true,"name":name,"from":from,"detecting":false}),
-            )
-        },
-    )
+    files::import(core, id, from.to_owned(), name.to_owned(), label)
 }
 
 pub(crate) fn handle_remove(
@@ -308,20 +302,4 @@ pub(crate) fn handle_remove(
         },
         move |_, id, _| JsonRpcResponse::success(id, json!({"removed":true,"name":name})),
     )
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn import_error_codes_are_distinct_and_stable() {
-        let unknown = import_error_response(json!(1), ImportError::UnknownAlias("nope".into()));
-        let taken = import_error_response(json!(2), ImportError::NameTaken("dup".into()));
-        let code = |r: &JsonRpcResponse| r.error.as_ref().expect("error 응답이어야 한다").code;
-        assert_eq!(code(&unknown), -32040);
-        assert_eq!(code(&taken), -32041);
-        assert_ne!(code(&taken), -32602);
-        assert!(taken.result.is_none());
-    }
 }

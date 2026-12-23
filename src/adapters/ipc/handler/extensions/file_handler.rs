@@ -12,20 +12,43 @@ use serde_json::json;
 use crate::app::services::AppServices;
 #[cfg(feature = "gui")]
 use crate::file::format::{DetectDepth, FileTarget};
+use crate::runtime::engine::registries::file_rules::ReloadedRules;
 use tasty_ipc::protocol::JsonRpcResponse;
 
 pub fn handle_reload(core: &AppServices, id: serde_json::Value) -> JsonRpcResponse {
-    let outcome = match core.reload_file_handlers() {
-        Ok(outcome) => outcome,
+    let reload = match core.begin_file_handler_reload() {
+        Ok(reload) => reload,
         Err(error) => return JsonRpcResponse::internal_error(id, error),
     };
-    JsonRpcResponse::success(
+    let ticket = match crate::app::files::file_writer::command::submit(
+        core.file_command_queue().as_ref(),
+        256,
+        move || reload.read(),
+        ReloadedRules::weight,
+    ) {
+        Ok(ticket) => ticket,
+        Err(error) => return JsonRpcResponse::internal_error(id, error.message),
+    };
+    let answer_id = id.clone();
+    core.reply_with_file(
         id,
-        json!({
-            "path": outcome.path.display().to_string(),
-            "exists": outcome.exists,
-            "rejected": rejected_json(&outcome.rejected),
-        }),
+        move || ticket.poll(),
+        move |core, result| {
+            let reloaded = result
+                .map_err(|error| error.message)
+                .and_then(|read| core.finish_file_handler_reload(read));
+            match reloaded {
+                Ok(outcome) => JsonRpcResponse::success(
+                    answer_id,
+                    json!({
+                        "path": outcome.path.display().to_string(),
+                        "exists": outcome.exists,
+                        "rejected": rejected_json(&outcome.rejected),
+                    }),
+                ),
+                Err(error) => JsonRpcResponse::internal_error(answer_id, error),
+            }
+        },
     )
 }
 

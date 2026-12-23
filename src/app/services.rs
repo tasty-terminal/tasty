@@ -120,6 +120,7 @@ pub(crate) struct AppServices {
     memory_access: tasty_memory::writer::MemoryAccess,
     /// writer 결과를 기다려 응답할 요청.
     memory_replies: crate::ipc::handler::pipeline::deferred::MemoryReplies,
+    closed_observers: crate::output_observer::ClosedSinks,
     /// commit된 telemetry 기록 뒤 창 문맥이 있어야 실행할 cap 액션·RSS 탐지. 메인 루프가 회차마다 비운다.
     telemetry_follow_ups: crate::ipc::handler::observe::telemetry_follow_up::FollowUps,
     /// 예상하지 못한 writer 종료를 한 번만 알린다.
@@ -540,22 +541,31 @@ impl AppServices {
         &mut self,
         engine: &mut EngineMut<'_>,
         spec: crate::output_observer::ObserverSpec,
-    ) -> Result<u64, crate::output_observer::ObserverError> {
-        let id = engine
-            .observer_router
-            .register(spec, self.memory_access.clone())?;
+    ) -> Result<(u64, crate::output_observer::SinkStart), crate::output_observer::ObserverError>
+    {
+        let host = crate::output_observer::SinkHost {
+            memory: self.memory_access.clone(),
+            wake: self.reply_wake(),
+            closed: self.closed_observers.clone(),
+        };
+        let registered = engine.observer_router.register(spec, host)?;
         engine.sync_output_event_gates();
-        Ok(id)
+        Ok(registered)
     }
 
     pub(crate) fn observer_unregister(
         &mut self,
         engine: &mut EngineMut<'_>,
         observer_id: u64,
-    ) -> Result<(), crate::output_observer::ObserverError> {
-        engine.observer_router.unregister(observer_id)?;
+    ) -> Result<crate::output_observer::SinkEnd, crate::output_observer::ObserverError> {
+        let end = engine.observer_router.unregister(observer_id)?;
         engine.sync_output_event_gates();
-        Ok(())
+        Ok(end)
+    }
+
+    /// 사라진 engine이 남긴 observer worker.
+    pub(crate) fn closed_observers(&self) -> &crate::output_observer::ClosedSinks {
+        &self.closed_observers
     }
 
     pub(crate) fn observer_list(

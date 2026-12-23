@@ -155,7 +155,7 @@ pub(super) fn resolve_spawn(
         )));
     }
     if let Some(path) = &cwd
-        && !std::path::Path::new(path).is_dir()
+        && tasty_utils::path_probe::is_dir(std::path::Path::new(path)) == Some(false)
     {
         return Err(bad(format!("cwd does not exist: {path}")));
     }
@@ -186,11 +186,12 @@ pub(super) fn resolve_spawn(
         has_command: command.is_some(),
         replacing: false,
     };
-    result
+    let preparation = result
         .input
         .as_mut()
-        .ok_or_else(|| bad("child preparation input missing".into()))?
-        .child = Some(recipe);
+        .ok_or_else(|| bad("child preparation input missing".into()))?;
+    preparation.cwd_required = recipe.cwd.is_some();
+    preparation.child = Some(recipe);
     result.plan.destination = tasty_core::CreationDestination::Tab {
         pane,
         tab: 0,
@@ -291,7 +292,7 @@ pub(super) fn resolve_respawn(
     let cwd = optional_str(input, "cwd").ok_or_else(|| {
         JsonRpcResponse::invalid_params(id.clone(), "structural child respawn requires cwd")
     })?;
-    if !std::path::Path::new(&cwd).is_dir() {
+    if tasty_utils::path_probe::is_dir(std::path::Path::new(&cwd)) == Some(false) {
         return Err(JsonRpcResponse::invalid_params(
             id.clone(),
             format!("cwd does not exist: {cwd}"),
@@ -314,20 +315,21 @@ pub(super) fn resolve_respawn(
         .ok_or_else(|| JsonRpcResponse::invalid_params(id, "child surface disappeared"))?
         .id;
     let command = optional_str(input, "command");
-    result.input.as_mut().expect("fresh preparation").child =
-        Some(crate::runtime::journaling::journal_product::ChildRecipe {
-            parent,
-            index,
-            workspace,
-            runtime_epoch: result.binding.runtime_epoch,
-            cwd: Some(cwd),
-            role: optional_str(input, "role").or_else(|| entry.role.clone()),
-            // 명시한 값만 싣는다. 설치가 이 값을 꺼내 명시 대입으로 저장하고, 없으면 준비와 설치 사이의
-            // nickname 변경을 덮지 않는다.
-            nickname: optional_str(input, "nickname"),
-            has_command: command.is_some(),
-            replacing: true,
-        });
+    let preparation = result.input.as_mut().expect("fresh preparation");
+    preparation.cwd_required = true;
+    preparation.child = Some(crate::runtime::journaling::journal_product::ChildRecipe {
+        parent,
+        index,
+        workspace,
+        runtime_epoch: result.binding.runtime_epoch,
+        cwd: Some(cwd),
+        role: optional_str(input, "role").or_else(|| entry.role.clone()),
+        // 명시한 값만 싣는다. 설치가 이 값을 꺼내 명시 대입으로 저장하고, 없으면 준비와 설치 사이의
+        // nickname 변경을 덮지 않는다.
+        nickname: optional_str(input, "nickname"),
+        has_command: command.is_some(),
+        replacing: true,
+    });
     result.shape = create::Shape::ChildRespawn { index };
     result.one_shot_input = command
         .map(|body| crate::runtime::terminals::pending_submit::ChildInput { body, holder: None });

@@ -23,11 +23,13 @@ pub(crate) fn start_directory(value: &str) -> PathBuf {
     let Ok(path) = tasty_utils::path_resolve::resolve_path(value) else {
         return home;
     };
-    if path.is_dir() {
+    // 제때 답하지 않는 마운트의 경로는 그대로 연다. 목록을 읽는 worker가 오류를 알린다.
+    let usable = |path: &std::path::Path| tasty_utils::path_probe::is_dir(path) != Some(false);
+    if usable(&path) {
         path
     } else {
         path.parent()
-            .filter(|p| p.is_dir())
+            .filter(|p| usable(p))
             .map(PathBuf::from)
             .unwrap_or(home)
     }

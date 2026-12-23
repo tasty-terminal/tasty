@@ -47,16 +47,42 @@ pub fn handle_list(id: serde_json::Value) -> JsonRpcResponse {
 }
 
 /// 사용자 설정만 다시 읽는다. host/plugin 기본값은 유지하며 적용 거절 항목의 별도 보고는 없다.
-pub fn handle_reload(_core: &AppServices, id: serde_json::Value) -> JsonRpcResponse {
+pub fn handle_reload(core: &AppServices, id: serde_json::Value) -> JsonRpcResponse {
     let hook = hook_handler::global();
     crate::app::files::file_consumers::report("hook-handlers.toml", hook.poll_file());
-    match hook.reload_file() {
-        Ok(path) => JsonRpcResponse::success(
-            id,
-            json!({ "path": path.display().to_string(), "exists": path.exists() }),
-        ),
-        Err(error) => JsonRpcResponse::internal_error(id, error),
-    }
+    let reload = match hook.begin_reload() {
+        Ok(reload) => reload,
+        Err(error) => return JsonRpcResponse::internal_error(id, error),
+    };
+    let ticket = match crate::app::files::file_writer::command::submit(
+        core.file_command_queue().as_ref(),
+        256,
+        move || reload.read(),
+        |read| read.weight(),
+    ) {
+        Ok(ticket) => ticket,
+        Err(error) => return JsonRpcResponse::internal_error(id, error.message),
+    };
+    let answer_id = id.clone();
+    core.reply_with_file(
+        id,
+        move || ticket.poll(),
+        move |_, result| {
+            let reloaded = result.map_err(|error| error.message).and_then(|read| {
+                let exists = read.found();
+                hook_handler::global()
+                    .finish_reload(read)
+                    .map(|path| (path, exists))
+            });
+            match reloaded {
+                Ok((path, exists)) => JsonRpcResponse::success(
+                    answer_id,
+                    json!({ "path": path.display().to_string(), "exists": exists }),
+                ),
+                Err(error) => JsonRpcResponse::internal_error(answer_id, error),
+            }
+        },
+    )
 }
 
 /// 등록된 핸들러를 ID로 실행한다. body/headers/query는 params의 값에만 치환한다.

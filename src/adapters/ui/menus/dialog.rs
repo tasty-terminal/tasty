@@ -283,6 +283,11 @@ pub(crate) fn rename_popup_target_alive(
         .is_some_and(|r| rename_target_exists(&r.target, engine))
 }
 
+/// 항목이 없다고 확인했는지. 제때 답하지 않는 마운트의 항목은 있는 것으로 둔다.
+fn is_gone(path: &std::path::Path) -> bool {
+    tasty_utils::path_probe::exists(path) == Some(false)
+}
+
 fn rename_target_exists(
     target: &RenameTarget,
     engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
@@ -300,13 +305,13 @@ fn rename_target_exists(
             surface_id,
         } => {
             binding.current_in(engine)
-                && (engine.mirror_workspace_of(*surface_id).is_some() || path.exists())
+                && (engine.mirror_workspace_of(*surface_id).is_some() || !is_gone(path))
         }
         RenameTarget::ExplorerAddFavorite { path, binding } => {
             binding.current_in(engine)
                 && match binding.mirror_workspace() {
                     Some(ws) => engine.favorite_host(ws).is_some(),
-                    None => !engine.is_mirror_surface(binding.surface_id()) && path.exists(),
+                    None => !engine.is_mirror_surface(binding.surface_id()) && !is_gone(path),
                 }
         }
         RenameTarget::NewCategory => true,

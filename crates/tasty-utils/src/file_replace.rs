@@ -241,7 +241,7 @@ impl Drop for WriteLock {
 }
 
 /// `path`의 쓰기 잠금을 잡는다. 다른 Tasty 프로세스가 쥐고 있으면 풀릴 때까지 기다린다.
-/// 메인 루프에서 부르지 않는다.
+/// 부팅의 첫 단계와 종료가 아니면 메인 루프에서 부르지 않는다.
 pub fn lock(path: &Path) -> io::Result<WriteLock> {
     let file = open_lock_file(path)?;
     file.lock()?;

@@ -1,8 +1,7 @@
 //! 링크로 요청된 항목의 검증 결과를 이 앱 안에서 확인한다.
 use super::super::{PopupAction, PopupDef, PopupPayload};
-use crate::app::settings::settings_change::{
-    self, SettingsChange, SettingsOutcome, SettingsPoll, SettingsWait,
-};
+use crate::app::settings::hub_installs::{Asker, HubInstall, Progress, Script};
+use crate::app::settings::settings_change::{SettingsOutcome, SettingsPoll, SettingsWait};
 use crate::i18n::t;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use tasty_hub::{Client, HubAddress, InstallLink, Kind, Proposal};
@@ -12,6 +11,8 @@ pub enum Review {
     Requested(String),
     Loading(Receiver<Result<Proposal, String>>),
     Ready(Box<Proposal>, bool),
+    /// App이 확인한 파일을 쓰는 중이다.
+    Installing(Receiver<Progress>),
     Saving(SettingsWait),
     Message(String),
 }
@@ -36,63 +37,64 @@ fn prepare(raw: &str, ctx: &egui::Context) -> Review {
     let Some(home) = tasty_utils::path::tasty_home() else {
         return Review::Message(t("hub.install.unavailable").into());
     };
+    let work = move || {
+        Client::new(address, env!("CARGO_PKG_VERSION"))
+            .review(link)
+            .and_then(|download| Proposal::new(download, home))
+            .map_err(|e| e.to_string())
+    };
+    match run("hub-review", ctx, work) {
+        Some(rx) => Review::Loading(rx),
+        None => Review::Message(t("hub.install.unavailable").into()),
+    }
+}
+
+/// `work`를 작업 스레드에서 돌리고 결과가 오면 팝업을 다시 그린다. 스레드를 만들지 못하면 `None`이다.
+fn run<T: Send + 'static>(
+    name: &str,
+    ctx: &egui::Context,
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Option<Receiver<T>> {
     let (tx, rx) = mpsc::sync_channel(1);
     let ctx = ctx.clone();
-    if std::thread::Builder::new()
-        .name("hub-review".into())
+    std::thread::Builder::new()
+        .name(name.into())
         .spawn(move || {
-            let result = Client::new(address, env!("CARGO_PKG_VERSION"))
-                .review(link)
-                .and_then(|download| Proposal::new(download, home))
-                .map_err(|e| e.to_string());
-            if tx.send(result).is_ok() {
+            if tx.send(work()).is_ok() {
                 ctx.request_repaint();
             }
         })
-        .is_err()
-    {
-        return Review::Message(t("hub.install.unavailable").into());
-    }
-    Review::Loading(rx)
+        .is_ok()
+        .then_some(rx)
 }
 
 fn installed() -> Review {
     Review::Message(t("hub.install.done").into())
 }
 
-fn install(
-    dispatch: impl FnOnce(crate::intent::DispatchedIntent),
-    proposal: Proposal,
-    overwrite: bool,
-    ctx: &egui::Context,
-) -> Review {
+/// 쓰기와 등록을 App에 맡긴다. 이 팝업이 먼저 닫혀도 끝까지 진행한다.
+fn install(proposal: Proposal, overwrite: bool, ctx: &egui::Context) -> (HubInstall, Review) {
     let download = proposal.download();
-    let script = (download.link().kind() == Kind::Script)
-        .then(|| (download.name().to_owned(), download.digest().to_owned()));
-    let path = match proposal.install(overwrite) {
-        Ok(path) => path,
-        Err(error) => return Review::Message(error.to_string()),
+    let script = (download.link().kind() == Kind::Script).then(|| Script {
+        name: download.name().to_owned(),
+        sha256: download.digest().to_owned(),
+    });
+    let (reply, progress) = mpsc::channel();
+    let ctx = ctx.clone();
+    let install = HubInstall {
+        work: Box::new(move || proposal.install(overwrite).map_err(|e| e.to_string())),
+        script,
+        asker: Asker {
+            reply,
+            wake: std::sync::Arc::new(move || ctx.request_repaint()),
+        },
     };
-    if let Some((name, sha256)) = script {
-        let ctx = ctx.clone();
-        let (done, wait) =
-            settings_change::pair(std::sync::Arc::new(move || ctx.request_repaint()));
-        dispatch(
-            crate::app::command::DomainIntent::ChangeSettings {
-                change: SettingsChange::HubScript { name, path, sha256 },
-                done,
-            }
-            .from_user_menu("hub_install"),
-        );
-        Review::Saving(wait)
-    } else {
-        installed()
-    }
+    (install, Review::Installing(progress))
 }
 
 fn body(
     ui: &mut egui::Ui,
-    dispatch: impl FnOnce(crate::intent::DispatchedIntent),
+    installs: &mut Vec<HubInstall>,
     engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     cx: &mut super::super::PopupCx<'_>,
 ) -> PopupAction {
@@ -104,6 +106,15 @@ fn body(
         Review::Loading(rx) => match rx.try_recv() {
             Ok(Ok(value)) => **review = Review::Ready(Box::new(value), false),
             Ok(Err(reason)) => **review = Review::Message(reason),
+            Err(TryRecvError::Disconnected) => {
+                **review = Review::Message(t("hub.install.unavailable").into())
+            }
+            Err(TryRecvError::Empty) => {}
+        },
+        Review::Installing(rx) => match rx.try_recv() {
+            Ok(Progress::Done) => **review = installed(),
+            Ok(Progress::Registering(wait)) => **review = Review::Saving(wait),
+            Ok(Progress::Failed(reason)) => **review = Review::Message(reason),
             Err(TryRecvError::Disconnected) => {
                 **review = Review::Message(t("hub.install.unavailable").into())
             }
@@ -167,6 +178,10 @@ fn body(
             ui.label(message.as_str());
             close = ui.button(t("hub.install.close")).clicked();
         }
+        // 확인한 뒤에는 되돌리지 않는다. 다른 방법으로 닫아도 설치와 등록은 끝까지 간다.
+        Review::Installing(..) => {
+            ui.spinner();
+        }
         _ => {
             ui.spinner();
             close = ui.button(t("hub.install.cancel")).clicked();
@@ -185,7 +200,9 @@ fn body(
         {
             Review::Message(t("hub.install.bound").into())
         } else {
-            install(dispatch, *proposal, overwrite, ui.ctx())
+            let (install, review) = install(*proposal, overwrite, ui.ctx());
+            installs.push(install);
+            review
         };
         ui.ctx().request_repaint();
     }
@@ -210,9 +227,7 @@ pub(in super::super) fn definition(theme: &crate::theme::Theme) -> PopupDef {
         sizer: None,
         drag_region: None,
         on_open: None,
-        draw_fn: |ui, state, engine, cx| {
-            body(ui, |intent| state.dispatch_intent(intent), engine, cx)
-        },
+        draw_fn: |ui, state, engine, cx| body(ui, &mut state.pending_hub_installs, engine, cx),
         #[cfg(debug_assertions)]
         debug_payload: None,
         on_close: None,

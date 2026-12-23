@@ -15,6 +15,7 @@ mod sandbox;
 
 pub use bridge::{HostCommand, LuaSnapshot};
 pub use engine::{
-    CompletionToken, LuaEngine, LuaEngineError, RunFailure, RunOutcome, RunRejected, RunTicket,
+    CompletionToken, LoadRefusal, LuaEngine, LuaEngineError, RunFailure, RunOutcome, RunRejected,
+    RunTicket,
 };
 pub use host_api::run_tasty_cli;

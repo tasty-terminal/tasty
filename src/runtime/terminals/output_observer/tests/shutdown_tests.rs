@@ -1,6 +1,7 @@
 use super::*;
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
+use tasty_output::ParsedItem;
 use tasty_utils::test_wait::holds_by_every;
 
 fn delayed() -> (ObserverRouter, mpsc::Sender<()>, mpsc::Receiver<()>) {
@@ -11,12 +12,7 @@ fn delayed() -> (ObserverRouter, mpsc::Sender<()>, mpsc::Receiver<()>) {
         done.send(()).unwrap();
     });
     let mut router = ObserverRouter::new();
-    router.retired.push(RetiredSink {
-        id: 1,
-        join,
-        tally: Arc::new(memory_sink::SinkTally::default()),
-        dropped: 0,
-    });
+    router.retired.add(1, join, Default::default(), 0);
     (router, release, finished)
 }
 
@@ -53,12 +49,12 @@ fn a_delayed_sink_stays_owned_until_its_actual_nonblocking_join() {
 #[test]
 fn an_observer_worker_panic_is_joined_but_not_clean_completion() {
     let mut router = ObserverRouter::new();
-    router.retired.push(RetiredSink {
-        id: 2,
-        join: thread::spawn(|| panic!("owned observer worker fault")),
-        tally: Arc::new(memory_sink::SinkTally::default()),
-        dropped: 0,
-    });
+    router.retired.add(
+        2,
+        thread::spawn(|| panic!("owned observer worker fault")),
+        Default::default(),
+        0,
+    );
     let progress = joined(&mut router);
     assert_eq!(progress.joined, 1);
     assert_eq!(progress.panicked, 1);
@@ -159,8 +155,10 @@ fn a_failed_file_sink_is_not_reported_as_clean_just_because_it_joined() {
     assert!(!progress.clean());
 }
 
+/// The app keeps running when an engine goes away. Its router must not wait for the store, and the
+/// app must still own the accepted work until it is stored.
 #[test]
-fn normal_retirement_keeps_accepted_memory_and_retention_work_owned_until_completion() {
+fn dropping_a_router_leaves_accepted_work_to_the_app_without_waiting() {
     use tasty_memory::writer::{ChangeFeed, MemoryAccess, WriterStore};
     use tasty_utils::batch_writer::{Limits, SystemClock};
     let store: Arc<Mutex<dyn tasty_memory::MemoryStorage>> = Arc::new(Mutex::new(
@@ -176,8 +174,9 @@ fn normal_retirement_keeps_accepted_memory_and_retention_work_owned_until_comple
     )
     .unwrap();
     let locked = store.lock().unwrap();
+    let closed = ClosedSinks::default();
     let mut router = ObserverRouter::new();
-    let id = router
+    let (id, _) = router
         .register(
             ObserverSpec {
                 surface_id: Some(3),
@@ -185,7 +184,10 @@ fn normal_retirement_keeps_accepted_memory_and_retention_work_owned_until_comple
                 kinds: None,
                 sink: SinkSpec::Memory { max_records: 1 },
             },
-            MemoryAccess::writer(writer.handle(), changes),
+            SinkHost {
+                closed: closed.clone(),
+                ..MemoryAccess::writer(writer.handle(), changes).into()
+            },
         )
         .unwrap();
     router.dispatch_text(3, "/owned/first.rs\n/owned/second.rs\n");
@@ -193,22 +195,17 @@ fn normal_retirement_keeps_accepted_memory_and_retention_work_owned_until_comple
     assert!(holds_by_every(deadline, Duration::from_millis(1), |_| {
         writer.stats().admitted != 0
     }));
-    router.drop_surface(3);
-    let (started, seen_start) = mpsc::channel();
-    let (dropped, seen_drop) = mpsc::channel();
-    let owner = thread::spawn(move || {
-        started.send(()).unwrap();
-        drop(router);
-        dropped.send(()).unwrap();
-    });
-    seen_start.recv_timeout(Duration::from_secs(1)).unwrap();
-    let premature_drop = seen_drop.recv_timeout(Duration::from_millis(100));
+    // The store stays locked here, so a Drop that waited would never return.
+    drop(router);
+    assert_eq!(closed.poll_shutdown().pending, 1);
     drop(locked);
-    owner.join().unwrap();
-    assert!(
-        premature_drop.is_err(),
-        "ordinary retirement detached accepted work"
-    );
+    let deadline = Instant::now() + Duration::from_secs(10);
+    assert!(holds_by_every(deadline, Duration::from_millis(1), |_| {
+        closed.poll_shutdown().pending == 0
+    }));
+    let progress = closed.poll_shutdown();
+    assert_eq!(progress.joined, 1);
+    assert!(progress.clean(), "{progress:?}");
     let records = store
         .lock()
         .unwrap()

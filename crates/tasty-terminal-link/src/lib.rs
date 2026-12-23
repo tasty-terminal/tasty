@@ -568,7 +568,8 @@ fn resolve_link_target(candidate: &str, cwd: Option<&Path>, mirror: bool) -> Opt
         cwd?.join_local(p)
     };
     // canonicalize로 심볼릭 링크나 Windows UNC 표기를 바꾸지 않고 원래 경로를 URI로 만든다.
-    if !mirror && !abs.exists() {
+    // 제때 답하지 않는 마운트의 경로는 링크로 보지 않는다.
+    if !mirror && tasty_utils::path_probe::exists(&abs) != Some(true) {
         return None;
     }
     Some(path_to_file_uri(&abs))
@@ -664,7 +665,8 @@ fn resolve_selection_path_candidate(
     } else {
         cwd?.join_local(p)
     };
-    if !mirror && !abs.exists() {
+    // 제때 답하지 않는 마운트의 경로는 링크로 보지 않는다.
+    if !mirror && tasty_utils::path_probe::exists(&abs) != Some(true) {
         return None;
     }
     Some(abs)

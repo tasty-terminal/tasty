@@ -304,6 +304,7 @@ impl AppServicesBuilder {
             memory_writer: self.memory_writer,
             memory_access,
             memory_replies: Default::default(),
+            closed_observers: Default::default(),
             telemetry_follow_ups: Default::default(),
             memory_writer_end_reported: false,
             #[cfg(any(feature = "gui", test))]

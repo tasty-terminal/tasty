@@ -40,6 +40,10 @@
 
 ### Changed
 
+- [출력 observer](docs/features/terminal-output/index.md#스트리밍-옵저버)의 `dropped`는 이제 처리가 밀려 파싱하지 않고 버린 줄의 수다. 밀린 줄이 옵저버마다 8 MiB를 넘을 때부터 버린다. 전에는 파싱한 항목 256개가 밀리면 버렸다. `total_in`·`total_out`·`dropped`는 출력보다 조금 늦게 반영된다.
+- `pty.spawn`에 없는 폴더를 `cwd`로 주면 홈에서 띄우지 않고 [`cwd does not exist`로 실패한다](docs/features/headless-pty/index.md#인터페이스).
+- 자기 인스턴스를 상대로 한 `remote.offer_*` 요청은 바로 거절되지 않고 접수된 뒤 실행이 `cannot offer to this instance`로 실패한다.
+- 등록한 뒤 바뀌었거나 읽을 수 없는 스크립트의 자동실행 경고는 실행 차례가 됐을 때 뜬다. 그 사이 같은 이벤트가 다시 오면 다른 자동실행처럼 한 번 건너뛴다.
 - (BREAK) workflow 정의를 저장하거나 실행하면 안에 적힌 task를 데이터 폴더의 `tasks`에 따로 저장하고 정의에는 task id를 적는다. 전에 저장한 정의는 실행되지 않으므로 `workflow-def-save`로 다시 저장한다. `workflow-submit`·`workflow-run`의 `--task`는 없앴다. task 하나만 실행하려면 `task-def-save`로 저장하고 `task-create --task <id>`를 쓴다.
 - (BREAK) workflow 실행과 task 실행의 기록을 나누고 workspace 밖에 [저장한다](docs/design/systems/workflow.md#v2-실행-모델). workspace를 지워도 실행은 남아 끝까지 돌고 `workflow-list`에 나온다. 이 버전 전에 만든 task와 workflow 실행은 읽지 않는다. 필요한 workflow는 다시 제출한다.
 - (BREAK) `tasty agent task-create`는 job 하나와 자리 하나인 workflow 실행을 만든다. 답은 실행 id(`run_id`)이고, `task-get`·`task-await`·`task-cancel`·`task-retry`가 받는 task 실행 id는 자리가 시작한 뒤 `task_run`에 있다. `--depends-on`·`--on-failure`·`--reserved-for-fallback`은 없앴다. 순서와 실패 처리는 workflow 정의에 적는다.
@@ -85,6 +89,7 @@
 
 ### Fixed
 
+- 느린 디스크나 응답 없는 네트워크 마운트, 응답 없는 다른 프로그램 때문에 창과 다른 명령이 함께 멈추던 자리를 고쳤다. 터미널을 닫거나 끌 때의 기록 저장, 출력 observer, `pty.spawn`, 스크린샷 저장, 원격 프로필·passkey·hook 설정 읽기, 설정 창의 테마·단축키 가져오기·플러그인 폴더 확인, hub 설치, 탐색기의 경로 확인, OSC 52 클립보드 읽기(X11), 알림음과 Lua 자동실행이 그렇다([메인 루프에서 기다리지 않기](docs/dev-guide/main-loop-waits.md)).
 - 데스크톱 앱에서 workflow의 [agent task](docs/dev-guide/agent-runner.md#agent-task)가 새 세션을 열지 못하고 `target not found`로 실패하던 것을 고쳤다. 플러그인이 workspace를 숫자 id로 지정한 요청도 그 workspace가 있는 창으로 간다.
 - workflow 그래프에서 긴 실행 이름이 러너 상태와 겹치지 않게 줄이고, 상세 패널의 긴 task 실행 id와 job 이름은 패널 안에서 줄을 바꾼다.
 - `tasty agent task-reduce`의 custom 전략이 셸 명령을 실행하는 동안 창과 다른 명령이 멈추던 것을 고쳤다. 끝나지 않는 명령을 적어도 Tasty는 계속 응답한다.

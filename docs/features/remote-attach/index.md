@@ -562,7 +562,8 @@ tasty remote attach 513 --into-gui --reverse --profile office
 첫 명령의 42는 제공 장비의 워크스페이스 번호다. 로컬 전용 IPC `remote.offer_workspace`는
 `profile`과 `workspace_id`를 받는다. 승인 요청은 상대 Tasty 안에 나타난다.
 거절하거나 60초가 지나면 점유하지 않는다. 한 번 허용하면 기존 화면을 유지하면서 원격 행이 추가된다.
-`run.result`의 성공은 상대가 제안을 승인했다는 뜻이다. 실제 점유 상태는 제공 장비의 `attach.list`에서 확인한다.
+`run.result`의 성공은 상대가 제안을 승인했다는 뜻이다. 프로필이 이 인스턴스 자신을 가리키면 요청은 접수되고 run이
+`cannot offer to this instance`로 실패한다. 실제 점유 상태는 제공 장비의 `attach.list`에서 확인한다.
 다른 미러와 저장된 원격 행은 제안할 수 없다. 네트워크가 끊기면 제공 장비가 재연결 설정 시간 안에 다시 제안한다.
 수락할 때는 매번 승인이 필요하다. 같은 기기·인스턴스와 워크스페이스가 돌아오면 미러 자리를 재사용한다.
 직접 연결을 해제하거나 `--no-reconnect`로 시작한 경우에는 다시 제안하지 않는다.

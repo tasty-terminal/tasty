@@ -97,7 +97,9 @@ impl GlobalHookManager {
                 self.created_at.insert(id, now);
             }
             HookCondition::File(path) => {
-                self.last_mtime.insert(id, file_mtime(path));
+                if let Some(mtime) = file_mtime(path) {
+                    self.last_mtime.insert(id, mtime);
+                }
                 self.run_tokens.insert(id, Arc::new(()));
             }
         }
@@ -191,7 +193,12 @@ impl GlobalHookManager {
                     // 같은 mtime으로 내용이 바뀌거나 시각이 복원되면 변경을 놓칠 수 있다.
                     let current = file_mtime(path);
                     // 조회 실패는 기존 mtime을 유지한다. 같은 mtime으로 다시 생긴 파일도 구분하지 못한다.
-                    if let Some(mtime) = current {
+                    if let Some(current) = current
+                        && !self.last_mtime.contains_key(id)
+                    {
+                        // 등록할 때 제때 답하지 않아 기준이 없다. 처음 읽은 시각을 기준으로 삼는다.
+                        file_mtime_updates.push((*id, current));
+                    } else if let Some(Some(mtime)) = current {
                         let last = self.last_mtime.get(id).copied().unwrap_or(None);
                         if last != Some(mtime) {
                             if pending {
@@ -274,8 +281,11 @@ pub(super) fn global_job(command: &str, pending: Option<Arc<()>>) -> super::shel
 
 /// 심볼릭 링크를 따라 metadata의 수정 시각을 읽는다. 실패는 None이다.
 /// 디렉터리 경로도 읽을 수 있지만 내부 파일 내용의 변경까지 재귀 추적하지는 않는다.
-fn file_mtime(path: &std::path::Path) -> Option<SystemTime> {
-    std::fs::metadata(path).and_then(|m| m.modified()).ok()
+/// 바깥 `None`은 마운트가 제때 답하지 않은 것이다. 다음 확인에서 다시 읽는다.
+fn file_mtime(path: &std::path::Path) -> Option<Option<SystemTime>> {
+    tasty_utils::path_probe::ask(path, |path| {
+        std::fs::metadata(path).and_then(|m| m.modified()).ok()
+    })
 }
 
 /// 전역 훅 명령을 sh/cmd로 감싼 Command를 만든다. `strip` 키는 상속 환경에서 지운다. 터미널 셸과 같은

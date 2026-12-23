@@ -16,6 +16,52 @@ pub(super) struct UserFile {
     original: toml::Table,
     tracker: Tracker,
 }
+
+/// A reload that has not read the file yet.
+pub(crate) struct Reload {
+    path: PathBuf,
+    revision: u64,
+}
+pub(crate) struct ReloadedFile {
+    reload: Reload,
+    original: toml::Table,
+    decls: Vec<super::UserHookHandlerSettingsDecl>,
+    document: std::sync::Arc<Document>,
+    exists: bool,
+    bytes: usize,
+}
+impl ReloadedFile {
+    pub(crate) fn found(&self) -> bool {
+        self.exists
+    }
+    pub(crate) fn weight(&self) -> usize {
+        self.bytes.saturating_add(std::mem::size_of::<Self>())
+    }
+}
+impl Reload {
+    pub(crate) fn read(self) -> ReloadedFile {
+        tasty_utils::loop_thread::assert_may_wait("hook handler file read");
+        let mut exists = false;
+        let mut bytes = 0;
+        let ((original, decls), document) = Document::load_with(self.path.clone(), |text| {
+            exists = text.is_some();
+            let text = text.unwrap_or("");
+            let original = toml::from_str::<toml::Table>(text).map_err(|e| e.to_string())?;
+            let decls = parse_user_handler_section(text).map_err(|e| e.to_string())?;
+            bytes = text.len();
+            Ok((original, decls))
+        });
+        ReloadedFile {
+            reload: self,
+            original,
+            decls,
+            document,
+            exists,
+            bytes,
+        }
+    }
+}
+
 impl HookHandlerRegistry {
     pub(super) fn load_file(&self, path: &Path) {
         let (original, document) = Document::load_with(path.to_owned(), |text| {
@@ -96,31 +142,54 @@ impl HookHandlerRegistry {
             .as_ref()
             .and_then(|f| f.tracker.finish_shutdown())
     }
+    /// The file to read for a reload, refused while a save of it is pending. Reading it takes no
+    /// registry lock, so [`Reload::read`] can run on a worker and [`Self::finish_reload`] on the
+    /// main loop.
+    pub(crate) fn begin_reload(&self) -> Result<Reload, String> {
+        let file = self.file.lock().unwrap();
+        let (revision, path) = Self::reloadable(file.as_ref())?;
+        Ok(Reload {
+            path: path.to_owned(),
+            revision,
+        })
+    }
+
+    #[cfg(test)]
     pub(crate) fn reload_file(&self) -> Result<PathBuf, String> {
-        let mut file = self.file.lock().unwrap();
-        let previous = file
-            .as_ref()
-            .ok_or("hook handler file was not initialized")?;
-        if previous.tracker.status().2 != 0 {
-            return Err("hook handler saves are pending; retry reload after completion".into());
-        }
-        let path = previous.path.clone();
-        let revision = previous.tracker.status().0 + 1;
-        let (original, document) = Document::load_with(path.clone(), |text| {
-            let text = text.unwrap_or("");
-            let original = toml::from_str::<toml::Table>(text).map_err(|e| e.to_string())?;
-            let decls = parse_user_handler_section(text).map_err(|e| e.to_string())?;
-            self.replace_user_decls(decls);
-            Ok(original)
-        });
+        self.finish_reload(self.begin_reload()?.read())
+    }
+
+    pub(crate) fn finish_reload(&self, read: ReloadedFile) -> Result<PathBuf, String> {
+        let ReloadedFile {
+            reload: Reload { path, revision },
+            original,
+            decls,
+            document,
+            ..
+        } = read;
         if let Some(error) = document.load_error() {
             return Err(error);
         }
+        let mut file = self.file.lock().unwrap();
+        // A save accepted during the read would be lost under the older contents.
+        if Self::reloadable(file.as_ref())?.0 != revision {
+            return Err("hook handlers changed during the reload; retry".into());
+        }
+        self.replace_user_decls(decls);
         *file = Some(UserFile {
             path: path.clone(),
             original,
-            tracker: Tracker::loaded("hook-handlers", document, revision),
+            tracker: Tracker::loaded("hook-handlers", document, revision + 1),
         });
         Ok(path)
+    }
+
+    fn reloadable(file: Option<&UserFile>) -> Result<(u64, &Path), String> {
+        let file = file.ok_or("hook handler file was not initialized")?;
+        let (revision, _, pending) = file.tracker.status();
+        if pending != 0 {
+            return Err("hook handler saves are pending; retry reload after completion".into());
+        }
+        Ok((revision, &file.path))
     }
 }

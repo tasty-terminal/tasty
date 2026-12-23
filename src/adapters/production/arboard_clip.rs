@@ -16,6 +16,8 @@ use std::sync::Mutex;
 #[derive(Default)]
 pub struct ArboardClipboard {
     clipboard: Mutex<Option<ClipboardContext>>,
+    #[cfg(all(target_os = "linux", feature = "gui"))]
+    x11_reads: x11_reads::Reads,
 }
 
 impl ArboardClipboard {
@@ -57,18 +59,34 @@ impl ClipboardSystem for ArboardClipboard {
     }
 
     /// On the event loop of a native Wayland start, a foreign selection is read in the background:
-    /// the handle waits in this thread's table until `finish_read_text` takes its result.
+    /// the handle waits in this thread's table until `finish_read_text` takes its result. An X11
+    /// selection is read on a thread, because arboard waits up to 4 s for an owner that hangs.
     fn begin_read_text(&self) -> TextRead {
         #[cfg(target_os = "linux")]
         if let Some(selection) = crate::file::drag::TextSelection::on_this_thread() {
             return wayland_reads::begin(selection);
+        }
+        #[cfg(all(target_os = "linux", feature = "gui"))]
+        if tasty_utils::loop_thread::is_marked() {
+            // A context of its own: the shared one stays free for a copy during the wait.
+            return self.x11_reads.begin(|| {
+                ClipboardContext::new(core_display())
+                    .get_text()?
+                    .ok_or_else(|| anyhow::anyhow!("clipboard has no text"))
+            });
         }
         Ok(self.read_text())
     }
 
     fn finish_read_text(&self, token: u64) -> Option<anyhow::Result<String>> {
         #[cfg(target_os = "linux")]
-        return wayland_reads::finish(token);
+        {
+            #[cfg(feature = "gui")]
+            if x11_reads::owns(token) {
+                return self.x11_reads.finish(token);
+            }
+            wayland_reads::finish(token)
+        }
         #[cfg(not(target_os = "linux"))]
         Some(Err(anyhow::anyhow!("no pending clipboard read {token}")))
     }
@@ -83,6 +101,100 @@ impl ClipboardSystem for ArboardClipboard {
                 .map_err(ClipboardError::TransferFailed)?);
         }
         Ok(crate::clipboard::files::write_text_and_image(text, image)?)
+    }
+}
+
+/// X11 reads running on their own threads, keyed by token.
+#[cfg(all(target_os = "linux", feature = "gui"))]
+mod x11_reads {
+    use crate::ports::clipboard::TextRead;
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+    use std::sync::mpsc::{Receiver, TryRecvError, sync_channel};
+
+    /// Keeps these tokens apart from the Wayland ones, which count up from 1.
+    const TOKEN_BASE: u64 = 1 << 63;
+
+    pub(super) fn owns(token: u64) -> bool {
+        token >= TOKEN_BASE
+    }
+
+    type Waiting = HashMap<u64, Receiver<anyhow::Result<String>>>;
+
+    /// The lock covers only the table, never a read.
+    #[derive(Default)]
+    pub(super) struct Reads(Mutex<(u64, Waiting)>);
+
+    impl Reads {
+        pub(super) fn begin(
+            &self,
+            read: impl FnOnce() -> anyhow::Result<String> + Send + 'static,
+        ) -> TextRead {
+            let (tx, rx) = sync_channel(1);
+            if let Err(error) = std::thread::Builder::new()
+                .name("x11-clipboard-read".into())
+                .spawn(move || {
+                    if tx.send(read()).is_err() {
+                        tracing::debug!("nobody waits for the clipboard text");
+                    }
+                })
+            {
+                return Ok(Err(error.into()));
+            }
+            let mut table = self
+                .0
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            table.0 += 1;
+            let token = TOKEN_BASE + table.0;
+            table.1.insert(token, rx);
+            Err(token)
+        }
+
+        pub(super) fn finish(&self, token: u64) -> Option<anyhow::Result<String>> {
+            let mut table = self
+                .0
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let outcome = match table.1.get(&token).map(Receiver::try_recv) {
+                Some(Err(TryRecvError::Empty)) => return None,
+                Some(Ok(result)) => result,
+                Some(Err(TryRecvError::Disconnected)) => {
+                    Err(anyhow::anyhow!("the clipboard read ended without a result"))
+                }
+                None => return Some(Err(anyhow::anyhow!("no pending clipboard read {token}"))),
+            };
+            table.1.remove(&token);
+            Some(outcome)
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn a_slow_read_is_waited_for_without_holding_the_caller() {
+            let reads = Reads::default();
+            let (go, wait) = std::sync::mpsc::channel::<()>();
+            let token = reads
+                .begin(move || {
+                    wait.recv()?;
+                    Ok("text".into())
+                })
+                .expect_err("the text is not there yet");
+            assert!(owns(token));
+            assert!(reads.finish(token).is_none());
+            go.send(()).unwrap();
+            let limit = std::time::Instant::now() + std::time::Duration::from_secs(30);
+            let mut text = None;
+            assert!(tasty_utils::test_wait::holds_by(limit, || {
+                text = reads.finish(token);
+                text.is_some()
+            }));
+            assert_eq!(text.unwrap().unwrap(), "text");
+            assert!(reads.finish(token).unwrap().is_err(), "the token is spent");
+        }
     }
 }
 

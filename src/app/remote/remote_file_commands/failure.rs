@@ -1,7 +1,7 @@
 use super::super::super::files::file_writer::command;
 use serde_json::{Value, json};
 use tasty_ipc::protocol::JsonRpcResponse;
-use tasty_remote_profiles::{MutationFailure, MutationReason};
+use tasty_remote_profiles::{ImportError, MutationFailure, MutationReason};
 
 pub(crate) enum Failure {
     Mutation(MutationFailure),
@@ -14,6 +14,7 @@ pub(crate) enum Failure {
     Invalid(String),
     Read(String),
     Missing(String),
+    Import(ImportError),
     Cleanup {
         message: String,
         removed: bool,
@@ -39,6 +40,12 @@ impl Failure {
             Self::Status { source, .. } => {
                 format!("remote profile committed; status update failed: {source}")
             }
+            Self::Import(ImportError::UnknownAlias(alias)) => {
+                format!("ssh config alias '{alias}' not found")
+            }
+            Self::Import(ImportError::NameTaken(name)) => {
+                format!("remote profile '{name}' exists")
+            }
             Self::Invalid(error) | Self::Read(error) | Self::Missing(error) => error.clone(),
             Self::Cleanup { message, .. } => {
                 format!("passkey list committed; managed file cleanup failed: {message}")
@@ -57,7 +64,8 @@ impl Failure {
     pub(crate) fn response(&self, id: Value) -> JsonRpcResponse {
         let code = match self {
             Self::Invalid(_) => -32602,
-            Self::Missing(_) => -32040,
+            Self::Missing(_) | Self::Import(ImportError::UnknownAlias(_)) => -32040,
+            Self::Import(ImportError::NameTaken(_)) => -32041,
             Self::Mutation(error) | Self::Status { source: error, .. } => match error.reason {
                 MutationReason::AlreadyExists => -32041,
                 MutationReason::NotFound => -32040,
@@ -102,5 +110,21 @@ impl Failure {
             _ => {}
         }
         JsonRpcResponse::error_with_data(id, code, self.message(), data)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn import_error_codes_are_distinct_and_stable() {
+        let answer = |error| Failure::Import(error).response(json!(1));
+        let unknown = answer(ImportError::UnknownAlias("nope".into()));
+        let taken = answer(ImportError::NameTaken("dup".into()));
+        let code = |r: &JsonRpcResponse| r.error.as_ref().expect("error 응답이어야 한다").code;
+        assert_eq!(code(&unknown), -32040);
+        assert_eq!(code(&taken), -32041);
+        assert!(taken.result.is_none());
     }
 }

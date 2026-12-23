@@ -267,6 +267,8 @@ pub struct PluginsUiState {
     pub add_preview: Option<AddPreview>,
     /// 매니페스트를 읽지 못했거나 검사에 실패한 이유. 있으면 안내 상자 자리에 오류 상자를 둔다.
     pub add_error: Option<AddError>,
+    /// 확인을 누른 폴더. 매니페스트와 서명은 창 스레드 밖에서 읽는다.
+    pub(crate) add_check: Option<add::FolderCheck>,
     /// 추가 요청을 보냈고 App의 결과를 기다린다. 그동안 두 버튼을 끈다.
     pub add_in_flight: bool,
     /// 미인증 판정을 막 보였다. 다음 프레임에 Cancel 로 포커스를 옮기고 지운다.

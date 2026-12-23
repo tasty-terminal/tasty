@@ -168,7 +168,7 @@ impl Changes {
         })
     }
 
-    /// 작업이 끝났으면 결과를 거두고 테마 목록을 다시 읽는다.
+    /// 작업이 끝났으면 결과를 거둔다. 테마 목록은 작업 스레드가 이미 다시 읽었다([`RescanOnDrop`]).
     fn collect(&mut self) {
         let Some(result) = self.running.as_ref().and_then(|it| take(&it.result)) else {
             return;
@@ -176,10 +176,6 @@ impl Changes {
         let Some(running) = self.running.take() else {
             return;
         };
-        // 실패한 설치도 파일을 이미 썼을 수 있다.
-        if let Err(error) = tasty_themes::rescan() {
-            tracing::warn!("themes rescan failed: {error}");
-        }
         let (installed, outcome) = match result {
             Some((installed, outcome)) => (Some(installed), outcome),
             None => (None, Err(stopped())),
@@ -506,6 +502,7 @@ impl HubThemes {
         let before = self.installed.clone();
         let dir = self.dir.clone();
         let work = move || -> ChangeResult {
+            let _rescan = RescanOnDrop(dir.clone());
             let result = match change {
                 Change::Install => client
                     .download_theme(&id)
@@ -614,6 +611,9 @@ impl HubThemes {
             screen: WaitingScreen::new(&tasty_egui_theme::new_context()),
         });
         move |outcome| {
+            if let Err(error) = tasty_themes::rescan() {
+                tracing::warn!("themes rescan failed: {error}");
+            }
             tx.send((installed, outcome))
                 .expect("the change is still held");
         }
@@ -664,7 +664,9 @@ impl HubThemes {
         let (go, wait) = std::sync::mpsc::channel();
         let screen = WaitingScreen::new(ctx);
         let waiting = screen.clone();
+        let dir = self.dir.clone();
         let work = move || -> ChangeResult {
+            let _rescan = RescanOnDrop(dir);
             wait.recv().expect("the test lets the worker go");
             panic!("the worker stops without a result")
         };
@@ -773,6 +775,17 @@ impl Drop for WakeOnDrop {
     fn drop(&mut self) {
         if let Some(wake) = &self.0 {
             wake();
+        }
+    }
+}
+
+/// 작업 스레드가 설치·제거를 마칠 때 테마 목록을 다시 읽는다. 실패하거나 패닉한 작업도 파일을 이미 바꿨을 수 있다.
+struct RescanOnDrop(PathBuf);
+
+impl Drop for RescanOnDrop {
+    fn drop(&mut self) {
+        if let Err(error) = tasty_themes::rescan_in(&self.0) {
+            tracing::warn!("themes rescan failed: {error}");
         }
     }
 }

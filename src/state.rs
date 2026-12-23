@@ -438,6 +438,8 @@ impl RequestContext {
             #[cfg(feature = "gui")]
             pending_os_opens: Vec::new(),
             #[cfg(feature = "gui")]
+            pending_hub_installs: Vec::new(),
+            #[cfg(feature = "gui")]
             file_handler_recent: handler_recent::load(),
             #[cfg(feature = "gui")]
             drop_hover: None,

@@ -63,7 +63,7 @@ impl App {
         };
         for cmd in engine.drain_commands() {
             match cmd {
-                HostCommand::RunCli(args) => tasty_lua::run_tasty_cli(&args),
+                HostCommand::RunCli(args) => tasty_lua::run_tasty_cli(args),
             }
         }
     }

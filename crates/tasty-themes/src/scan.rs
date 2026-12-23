@@ -23,16 +23,29 @@ pub struct ThemeEntry {
 static CACHE: OnceLock<Mutex<Vec<ThemeEntry>>> = OnceLock::new();
 
 fn cache() -> &'static Mutex<Vec<ThemeEntry>> {
-    CACHE.get_or_init(|| Mutex::new(do_scan().unwrap_or_default()))
+    CACHE.get_or_init(|| {
+        let entries = themes_dir().and_then(|dir| do_scan(&dir));
+        Mutex::new(entries.unwrap_or_default())
+    })
 }
 
 /// 목록 복제·교체 중 poison이 발생하면 값을 복구하고 최초 한 번 로그를 남긴다.
 pub(crate) const CACHE_WHAT: &str = "the theme scan cache";
 pub(crate) static CACHE_POISON_REPORTED: AtomicBool = AtomicBool::new(false);
 
-/// 디스크에서 다시 스캔하여 캐시 갱신.
+/// 디스크에서 다시 스캔하여 캐시 갱신. 테마 파일을 모두 읽으므로 메인 루프에서 부르지 않는다.
 pub fn rescan() -> Result<Vec<ThemeEntry>, ThemeStoreError> {
-    let entries = do_scan()?;
+    rescan_in(&themes_dir()?)
+}
+
+/// 테마 폴더를 이미 아는 스레드가 쓰는 [`rescan`].
+pub fn rescan_in(dir: &std::path::Path) -> Result<Vec<ThemeEntry>, ThemeStoreError> {
+    // 한 번에 하나만 훑는다. 먼저 시작한 훑기가 늦게 끝나 새 목록을 옛 목록으로 덮지 않게 한다.
+    static SCANNING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _scanning = SCANNING
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let entries = do_scan(dir)?;
     let lock = cache();
     let mut guard =
         tasty_utils::poison::recover_mutex(lock.lock(), CACHE_WHAT, &CACHE_POISON_REPORTED);
@@ -55,10 +68,9 @@ pub(crate) fn with_themes<R>(read: impl FnOnce(&[ThemeEntry]) -> R) -> R {
 }
 
 #[allow(clippy::cognitive_complexity)] // complexity-exempt: 테마 디렉토리 스캔 — 확장자/스템/읽기/파싱 4단계 조기 continue 나열, tasty-presets::storage::scan_dir 와 동형 패턴.
-fn do_scan() -> Result<Vec<ThemeEntry>, ThemeStoreError> {
-    let dir = themes_dir()?;
+fn do_scan(dir: &std::path::Path) -> Result<Vec<ThemeEntry>, ThemeStoreError> {
     let mut out = Vec::new();
-    let read_dir = match fs::read_dir(&dir) {
+    let read_dir = match fs::read_dir(dir) {
         Ok(it) => it,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(out),
         Err(e) => return Err(e.into()),

@@ -78,7 +78,7 @@ pub create: Arc<dyn Fn(SurfaceId, Option<&Path>, &serde_json::Value)
 
 두 번째 인자 `Option<&Path>`가 cwd다. 기본 제공 종류와 plugin 종류 모두 이 인자를 받는다. 워크스페이스 첫 surface·새 탭·ConvertSurface·SplitPane·SplitSurface의 생성 요청이 cwd를 담고, 생성을 실행하는 `effect_runner::prepare`가 그 cwd를 kind의 `create`에 전달한다.
 
-IPC 생성(`workspace.create` 의 `resolve_create_cwd`, `tab.create`·`split` 의 `create_spec`)은 명시 `cwd` 를 kind 와 관계없이 담는다. 명시값이 없을 때 지목한 surface·포커스 surface 에서 이어받는 것은 terminal 뿐이다. 다른 kind 는 cwd 없이 만들어 자기 기본값(explorer 는 홈)을 쓴다. `tab.create` 는 명시 `cwd` 가 있으면 kind 기본 params 의 `@home` 을 풀지 않는다. 그래야 explorer 의 `path = "@home"` 기본값이 명시 cwd 를 가리지 않는다. 없는 폴더를 명시하면 kind 와 관계없이 `cwd does not exist` 로 거절한다.
+IPC 생성(`workspace.create` 의 `resolve_create_cwd`, `tab.create`·`split` 의 `create_spec`)은 명시 `cwd` 를 kind 와 관계없이 담는다. 명시값이 없을 때 지목한 surface·포커스 surface 에서 이어받는 것은 terminal 뿐이다. 다른 kind 는 cwd 없이 만들어 자기 기본값(explorer 는 홈)을 쓴다. `tab.create` 는 명시 `cwd` 가 있으면 kind 기본 params 의 `@home` 을 풀지 않는다. 그래야 explorer 의 `path = "@home"` 기본값이 명시 cwd 를 가리지 않는다. 없는 폴더를 명시하면 kind 와 관계없이 `cwd does not exist` 로 거절한다. 터미널은 셸을 띄우기 직전에 다시 확인하므로, 접수한 뒤 폴더가 없어졌거나 접수 때 디스크가 답하지 않았어도 홈에서 열리지 않고 같은 사유로 실패한다.
 
 `tab.create`·`split`의 존재 검사는 상속한 cwd에도 적용된다. 그래서 surface의 cwd 폴더가 지워졌으면 IPC `new tab`은 cwd를 명시하지 않는 한 `cwd does not exist`로 거절된다. 복원된 markdown처럼 문서 폴더에서 cwd를 얻은 surface도 같고, 재시작 여부로 결과가 갈리지 않는다. 호출자는 있는 폴더를 `--cwd`로 명시한다. 탭바 `+`와 단축키는 이 IPC 검사를 지나지 않는다.
 

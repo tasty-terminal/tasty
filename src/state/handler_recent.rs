@@ -16,15 +16,28 @@ pub(super) fn load() -> crate::file::handler::recent::RecentPicks {
 }
 
 impl RequestContext {
-    pub(crate) fn record_file_handler_pick(&mut self, id: &crate::file::handler::HandlerId) {
+    /// 이력을 바꾸고 저장을 파일 큐에 맡긴다. 큐는 맡긴 순서대로 쓰고 종료 때 비워지므로 마지막 선택이 남는다.
+    pub(crate) fn record_file_handler_pick(
+        &mut self,
+        queue: Option<
+            &tasty_utils::batch_writer::Handle<crate::app::files::file_writer::FileExecutor>,
+        >,
+        id: &crate::file::handler::HandlerId,
+    ) {
         self.file_handler_recent.record(id);
         let path = file_handler_recent_path();
-        if let Err(e) = self.file_handler_recent.save_atomic(&path) {
-            tracing::warn!(
-                path = %path.display(),
-                error = %e,
-                "file_handler_recent: atomic save failed",
-            );
+        let picks = self.file_handler_recent.clone();
+        let save = move || {
+            if let Err(e) = picks.save_atomic(&path) {
+                tracing::warn!(
+                    path = %path.display(),
+                    error = %e,
+                    "file_handler_recent: atomic save failed",
+                );
+            }
+        };
+        if let Err(e) = crate::app::files::file_writer::command::submit(queue, 0, save, |()| 0) {
+            tracing::warn!(error = ?e, "file_handler_recent: save not queued");
         }
     }
 }

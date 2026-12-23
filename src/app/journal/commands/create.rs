@@ -104,6 +104,7 @@ impl Request {
                 params: params.clone(),
                 restore: None,
                 discard_capture: false,
+                cwd_required: super::create_spec::explicit_cwd(params).is_some(),
                 shell: (kind == "terminal").then_some(ShellRecipe {
                     executable: shell.shell,
                     arguments: shell.args,
@@ -562,8 +563,12 @@ impl JournalApplication {
             .get(&session.id)
             .cloned()
             .unwrap_or_default();
+        let mut stopped_history = None;
         let resolved = if pending.request.method == "surface.power" {
-            super::power::resolve(&pending.request, session)
+            super::power::resolve(&pending.request, session).map(|(request, history)| {
+                stopped_history = history;
+                request
+            })
         } else if pending.request.method == "terminal.spawn" {
             let caller_plugin = match &pending.reply {
                 super::Reply::Plugin { plugin_id, .. } => Some(plugin_id.clone()),
@@ -640,7 +645,12 @@ impl JournalApplication {
                         return;
                     }
                 };
-                let work = if pending.request.method == "surface.power"
+                let work = if let Some(history) = stopped_history {
+                    let Work::PutPreparation(input) = work else {
+                        unreachable!("power keeps its slot")
+                    };
+                    Work::PutPowerOff(input, history)
+                } else if pending.request.method == "surface.power"
                     && resource.plan.surface.kind == "terminal"
                 {
                     let Work::PutPreparation(input) = work else {

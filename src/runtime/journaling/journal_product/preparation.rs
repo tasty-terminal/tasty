@@ -17,6 +17,10 @@ pub(crate) struct PreparationInput {
     /// 원본 capture를 읽지 못한 복원이다. 활성화 때 capture를 다시 읽지 않고 빈 상태로 시작한다.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) discard_capture: bool,
+    /// 요청이 `cwd`를 명시했다. 터미널을 띄우는 스레드가 띄우기 직전에 폴더인지 보고, 아니면 실패로 끝낸다.
+    /// 상속한 폴더와 이전 세션의 복원에는 쓰지 않는다. 그때 없는 폴더는 홈으로 대신한다.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) cwd_required: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

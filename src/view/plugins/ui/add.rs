@@ -18,6 +18,7 @@ pub(super) fn draw_add_tab(
     ui_state: &mut PluginsUiState,
     actions: &mut Vec<PluginsAction>,
 ) {
+    poll_folder_check(ctx, snapshot, ui_state);
     let th = theme::theme();
     let key_owner =
         crate::view::window_input::WindowPopups::window_popups(&mut ui_state.folder_chooser)
@@ -188,6 +189,7 @@ fn draw_path_picker(
         &mut ui_state.add_path_input,
     );
     if picker.changed {
+        ui_state.add_check = None;
         ui_state.add_preview = None;
         ui_state.add_error = None;
     }
@@ -362,6 +364,7 @@ fn has_add_state(ui_state: &PluginsUiState) -> bool {
 /// `Add` 탭의 상태를 초기 입력 화면으로 되돌린다.
 pub(super) fn reset_add_state(ui_state: &mut PluginsUiState) {
     ui_state.reinstall = None;
+    ui_state.add_check = None;
     ui_state.add_preview = None;
     ui_state.add_error = None;
     ui_state.add_path_input.clear();
@@ -389,14 +392,73 @@ pub(super) fn begin_reinstall(
     }
 }
 
+/// 확인할 폴더를 정하고 앞선 판정을 버린다. 읽기는 다음에 그릴 때 [`poll_folder_check`]가 시작한다.
 fn try_validate_path(ui_state: &mut PluginsUiState, snapshot: &PluginsSnapshot) {
-    let raw = ui_state.add_path_input.trim().to_string();
     ui_state.add_error = None;
     ui_state.add_preview = None;
+    ui_state.add_check = None;
+    let raw = ui_state.add_path_input.trim();
     if raw.is_empty() {
         return;
     }
-    let path = std::path::PathBuf::from(&raw);
+    let path = std::path::PathBuf::from(raw);
+    // 화면 시험은 누른 자리에서 판정을 본다. 기다리는 경로는 `check_tests`가 따로 확인한다.
+    if cfg!(test) {
+        apply_checked(ui_state, snapshot, check_folder(path));
+    } else {
+        ui_state.add_check = Some(FolderCheck::Asked(path));
+    }
+}
+
+/// 확인을 누른 폴더의 읽기.
+#[derive(Debug)]
+pub(crate) enum FolderCheck {
+    Asked(std::path::PathBuf),
+    Reading(std::sync::mpsc::Receiver<CheckedFolder>),
+}
+
+pub(crate) struct CheckedFolder {
+    path: std::path::PathBuf,
+    manifest_sha256: String,
+    checked: Result<(crate::plugin::Manifest, AddTrustState), AddError>,
+}
+
+/// 누른 확인의 읽기를 시작하거나 끝난 결과를 거둔다. 그동안 경로를 고치거나 취소했으면 결과를 버린다.
+fn poll_folder_check(
+    ctx: &egui::Context,
+    snapshot: &PluginsSnapshot,
+    ui_state: &mut PluginsUiState,
+) {
+    use std::sync::mpsc::TryRecvError;
+    match ui_state.add_check.take() {
+        None => {}
+        Some(FolderCheck::Asked(path)) => {
+            let (done, result) = std::sync::mpsc::sync_channel(1);
+            let ctx = ctx.clone();
+            let spawned = std::thread::Builder::new()
+                .name("plugin-folder-check".into())
+                .spawn(move || {
+                    if done.send(check_folder(path)).is_ok() {
+                        ctx.request_repaint();
+                    }
+                });
+            match spawned {
+                Ok(_) => ui_state.add_check = Some(FolderCheck::Reading(result)),
+                Err(error) => ui_state.add_error = Some(AddError::Read(error.to_string())),
+            }
+        }
+        Some(FolderCheck::Reading(result)) => match result.try_recv() {
+            Ok(checked) => apply_checked(ui_state, snapshot, checked),
+            Err(TryRecvError::Empty) => ui_state.add_check = Some(FolderCheck::Reading(result)),
+            Err(TryRecvError::Disconnected) => {
+                ui_state.add_error = Some(AddError::Read("the folder check stopped".into()));
+            }
+        },
+    }
+}
+
+fn check_folder(path: std::path::PathBuf) -> CheckedFolder {
+    tasty_utils::loop_thread::assert_may_wait("plugin folder check");
     // 보일 내용을 읽기 전에 digest 를 잡는다. 그 사이 파일이 바뀌면 설치가 거절되고, 보이지 않은
     // 내용이 이 digest 로 승인되는 일은 없다. 읽지 못하면 빈 값이라 설치가 거절된다.
     let manifest_sha256 =
@@ -405,18 +467,32 @@ fn try_validate_path(ui_state: &mut PluginsUiState, snapshot: &PluginsSnapshot) 
     // 최소 Tasty 버전은 이 판이 모르는 선언보다 먼저 판정한다(읽기 오류는 아래 read가 알린다).
     let admitted = crate::plugin::Manifest::admit_host_tasty(&path)
         .map_err(|e| AddError::Invalid(tasty_host_plugin::manifest_error::describe(&e)));
-    let checked = match admitted.and_then(|()| {
-        crate::plugin::Manifest::read(&path).map_err(|e| AddError::Read(e.to_string()))
-    }) {
-        Err(e) => Err(e),
-        Ok(m) => m
-            .validate()
-            .and_then(|()| crate::plugin_bridge::manifest_validate::validate_bin_extras(&m))
-            .map(|()| m)
-            .map_err(|e| AddError::Invalid(tasty_host_plugin::manifest_error::describe(&e))),
-    };
+    let checked = admitted
+        .and_then(|()| {
+            crate::plugin::Manifest::read(&path).map_err(|e| AddError::Read(e.to_string()))
+        })
+        .and_then(|m| {
+            m.validate()
+                .and_then(|()| crate::plugin_bridge::manifest_validate::validate_bin_extras(&m))
+                .map(|()| m)
+                .map_err(|e| AddError::Invalid(tasty_host_plugin::manifest_error::describe(&e)))
+        })
+        .map(|manifest| (manifest, compute_trust_state(&path)));
+    CheckedFolder {
+        path,
+        manifest_sha256,
+        checked,
+    }
+}
+
+fn apply_checked(ui_state: &mut PluginsUiState, snapshot: &PluginsSnapshot, folder: CheckedFolder) {
+    let CheckedFolder {
+        path,
+        manifest_sha256,
+        checked,
+    } = folder;
     match checked {
-        Ok(manifest) => {
+        Ok((manifest, trust_state)) => {
             if let Some((id, _)) = &ui_state.reinstall
                 && manifest.id != *id
             {
@@ -424,7 +500,6 @@ fn try_validate_path(ui_state: &mut PluginsUiState, snapshot: &PluginsSnapshot) 
                 return;
             }
             let already = snapshot.plugins.iter().any(|p| p.id == manifest.id);
-            let trust_state = compute_trust_state(&path);
             // 미인증 판정을 처음 보이면 Cancel 이 포커스를 받는다. Enter 로 설치되지 않는다.
             ui_state.add_focus_pending = trust_state.is_unverified();
             ui_state.add_preview = Some(AddPreview {
@@ -957,6 +1032,9 @@ fn apply_folder_outcome(
 #[cfg(test)]
 #[path = "add/tests/cancel_tests.rs"]
 mod cancel_tests;
+#[cfg(test)]
+#[path = "add/tests/check_tests.rs"]
+mod check_tests;
 #[cfg(test)]
 #[path = "add/tests/folder_tests.rs"]
 mod folder_tests;

@@ -3,14 +3,14 @@
 //! - 모든 append 기록은 저마다 키를 받아 저장된다. 같은 키로 합치지 않는다.
 //! - 보존 삭제(`max_records`)는 저장이 확정된 키만 센다. 넘친 옛 키의 삭제는 다음 묶음에 싣는다.
 //! - writer가 접수하지 않은 기록(`submit_rejected`)과 writer가 거절했거나 확정하지 못한 기록
-//!   (`store_failed`)을 따로 센다. 채널이 차서 버린 기록은 router의 `dropped`가 센다.
-//! - sink는 결과를 기다리지 않고 다음 항목을 받는다. 채널이 끊기면 남은 결과를 기다린 뒤 끝난다.
+//!   (`store_failed`)을 따로 센다. 밀린 줄이 상한을 넘어 버린 줄은 router의 `dropped`가 센다.
+//! - sink는 결과를 기다리지 않고 다음 항목을 받는다. 줄 파싱도 이 worker가 한다(`line_feed`). 채널이 끊기면 남은 결과를 기다린 뒤 끝난다.
 
 use std::collections::VecDeque;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc::{Receiver, RecvTimeoutError};
-use std::time::Duration;
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
+use std::sync::mpsc::RecvTimeoutError;
+use std::time::{Duration, Instant};
 
 use serde_json::json;
 use tasty_memory::writer::{Failure, MemoryAccess, MemoryOutput, MemoryRequest, MemoryTicket};
@@ -19,14 +19,17 @@ use tasty_memory::{
 };
 use tasty_output::ParsedItem;
 
+use super::line_feed::ItemSource;
 use super::{ObserverId, unix_ms_now};
 
 /// 결과를 기다리는 묶음이 있을 때 채널을 기다리는 시간. 그사이 끝난 결과를 거둔다.
 const RESULT_POLL: Duration = Duration::from_millis(5);
 /// 채널이 끊긴 뒤 남은 결과를 기다리는 시간. 넘기면 결과를 모른 채 끝낸다.
 const FINAL_WAIT: Duration = Duration::from_secs(30);
-/// 한 묶음에 싣는 기록 수. 채널 용량과 같다.
-const BATCH_RECORDS: usize = super::SINK_CHANNEL_CAP;
+/// 묶음 하나를 모으는 시간. 출력이 쉬지 않고 이어져도 찾은 항목을 이 안에 writer에 넘긴다.
+const BATCH_WAIT: Duration = Duration::from_millis(100);
+/// 한 묶음에 싣는 기록 수.
+const BATCH_RECORDS: usize = 256;
 
 /// router의 정보 조회와 공유하는 sink 집계.
 #[derive(Debug, Default)]
@@ -35,9 +38,28 @@ pub(super) struct SinkTally {
     submissions_closed: std::sync::Mutex<bool>,
     pub(super) submit_rejected: AtomicU64,
     pub(super) store_failed: AtomicU64,
+    /// 파싱·종류 필터 뒤 나온 항목 수.
+    pub(super) total_in: AtomicU64,
+    /// sink의 저장 단계에 넘긴 항목 수.
+    pub(super) total_out: AtomicU64,
+    /// 마지막으로 넘긴 시각(Unix ms). 아직 없으면 0이다.
+    last_event_ms: AtomicI64,
+    /// worker가 할 일을 모두 끝냈다. 파일은 닫혔고 메모리 저장의 결과를 거뒀다.
+    pub(super) finished: AtomicBool,
+    /// 파일을 열지 못해 시작하지 못했다. router가 등록을 지운다.
+    pub(super) not_started: AtomicBool,
 }
 
 impl SinkTally {
+    pub(super) fn handed_over(&self) {
+        self.total_out.fetch_add(1, Ordering::Relaxed);
+        self.last_event_ms.store(unix_ms_now(), Ordering::Relaxed);
+    }
+
+    pub(super) fn last_event_ms(&self) -> Option<i64> {
+        Some(self.last_event_ms.load(Ordering::Relaxed)).filter(|at| *at != 0)
+    }
+
     pub(super) fn close_submissions(&self) {
         *self.submissions() = true;
     }
@@ -79,7 +101,7 @@ struct MemorySink {
 pub(super) fn run(
     observer_id: ObserverId,
     max_records: usize,
-    rx: Receiver<ParsedItem>,
+    mut rx: impl ItemSource,
     memory: MemoryAccess,
     tally: Arc<SinkTally>,
 ) {
@@ -107,8 +129,10 @@ pub(super) fn run(
             }
         };
         let mut items: Vec<ParsedItem> = first.into_iter().collect();
+        let until = Instant::now() + BATCH_WAIT;
         while items.len() < BATCH_RECORDS
-            && let Ok(item) = rx.try_recv()
+            && Instant::now() < until
+            && let Ok(item) = rx.try_recv(until)
         {
             items.push(item);
         }

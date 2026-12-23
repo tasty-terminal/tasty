@@ -5,6 +5,7 @@ use crate::core::layout_persistence::import::surface_data::SurfaceData;
 use crate::runtime::surfaces::surface_capture::{capture_selected, decode_power};
 use base64::Engine;
 use serde_json::{Value, json};
+use tasty_terminal::HistorySnapshot;
 
 fn bad(reason: impl Into<String>) -> JsonRpcResponse {
     JsonRpcResponse::invalid_params(Value::Null, reason.into())
@@ -12,7 +13,7 @@ fn bad(reason: impl Into<String>) -> JsonRpcResponse {
 pub(super) fn resolve(
     request: &JsonRpcRequest,
     session: &EngineSession,
-) -> Result<create::Request, JsonRpcResponse> {
+) -> Result<(create::Request, Option<HistorySnapshot>), JsonRpcResponse> {
     let id = crate::ipc::handler::pipeline::params::require_u32(
         &request.params,
         "surface_id",
@@ -27,9 +28,9 @@ pub(super) fn resolve(
     {
         return Err(bad("local unoccupied surface required"));
     }
-    let (kind, cwd, restore) = match request.params["state"].as_str() {
+    let ((kind, cwd, restore), history) = match request.params["state"].as_str() {
         Some("off") => stop(session, id)?,
-        Some("on") => start(session, id)?,
+        Some("on") => (start(session, id)?, None),
         _ => return Err(bad("state must be on or off")),
     };
     let spec = create_spec::Spec {
@@ -47,16 +48,21 @@ pub(super) fn resolve(
         .as_mut()
         .ok_or_else(|| bad("missing preparation"))?
         .restore = Some(restore);
-    Ok(result)
+    Ok((result, history))
 }
 
 type Recipe = (String, Option<std::path::PathBuf>, Value);
 
-fn stop(session: &EngineSession, id: u32) -> Result<Recipe, JsonRpcResponse> {
+/// terminal 내용은 자료에 넣지 않고 따로 돌려준다. 저장 worker가 `add_power_history`로 붙인다.
+fn stop(
+    session: &EngineSession,
+    id: u32,
+) -> Result<(Recipe, Option<HistorySnapshot>), JsonRpcResponse> {
     let owner = session
         .surface_object(id)
         .ok_or_else(|| bad("surface is not ready"))?;
     let kind = owner.kind();
+    let mut history = None;
     let data = match kind {
         "terminal" => {
             let mut captures = capture_selected(
@@ -65,9 +71,10 @@ fn stop(session: &EngineSession, id: u32) -> Result<Recipe, JsonRpcResponse> {
                 session.runtime.settings.general.restore_surface_content,
             )
             .map_err(bad)?;
-            let capture = captures
+            let mut capture = captures
                 .pop()
                 .ok_or_else(|| bad("terminal has no active process"))?;
+            history = capture.history.take();
             SurfaceData::decode(&capture.bytes).map_err(|e| bad(e.to_string()))?
         }
         _ => {
@@ -98,9 +105,12 @@ fn stop(session: &EngineSession, id: u32) -> Result<Recipe, JsonRpcResponse> {
     let payload = base64::engine::general_purpose::STANDARD
         .encode(data.encode().map_err(|e| bad(e.to_string()))?);
     Ok((
-        "empty".into(),
-        cwd,
-        json!({"power_v1":{"kind":kind,"payload":payload}}),
+        (
+            "empty".into(),
+            cwd,
+            json!({"power_v1":{"kind":kind,"payload":payload}}),
+        ),
+        history,
     ))
 }
 
@@ -138,9 +148,10 @@ fn start(session: &EngineSession, id: u32) -> Result<Recipe, JsonRpcResponse> {
                 return Err(bad("surface kind cannot be stopped"));
             }
             if kind != "explorer"
-                && data["file"]
-                    .as_str()
-                    .is_none_or(|file| !std::path::Path::new(file).is_file())
+                && data["file"].as_str().is_none_or(|file| {
+                    let file = std::path::Path::new(file);
+                    tasty_utils::path_probe::ask(file, std::path::Path::is_file) == Some(false)
+                })
             {
                 return Err(bad("document unavailable"));
             }

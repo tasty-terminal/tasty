@@ -23,7 +23,7 @@ pub use file::{ParseError, ThemeFile};
 pub use global::{ThemePin, ThemeSnapshot, mutate_theme, pin_theme, set_theme, theme};
 pub use plugin_defaults::{add_plugin_surface_default, apply_plugin_defaults_to};
 pub use port::ThemeStorage;
-pub use scan::{ThemeEntry, rescan, scan_themes};
+pub use scan::{ThemeEntry, rescan, rescan_in, scan_themes};
 pub use state::{
     ThemeRuntime, apply_theme, install_global, install_global_with_runtime, reapply_theme, resolve,
     resolve_with_runtime,

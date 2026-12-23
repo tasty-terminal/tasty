@@ -138,7 +138,14 @@ fn normalize(path: &Path) -> PathBuf {
 /// 로컬 경로의 이동 대상을 정한다. 폴더는 그 폴더로, 파일은 그 파일이 든 폴더로 간다. 링크는 풀지 않고
 /// 링크 경로 그대로 쓴다. 폴더를 가리키는 링크는 그 링크를 열고, 파일을 가리키는 링크와 대상이 없는 링크는
 /// 링크가 든 폴더에서 링크를 고른다. 대상이 없는 링크도 목록에 항목으로 보이기 때문이다.
+///
+/// 제때 답하지 않는 마운트의 경로는 폴더로 보고 연다. 목록을 읽는 worker가 결과나 오류를 알린다.
 fn check_local(path: PathBuf) -> Result<AddressTarget, AddressRejection> {
+    tasty_utils::path_probe::ask(&path, |path| check_on_disk(path.to_path_buf()))
+        .unwrap_or(Ok(AddressTarget::Folder(path)))
+}
+
+fn check_on_disk(path: PathBuf) -> Result<AddressTarget, AddressRejection> {
     match std::fs::metadata(&path) {
         Ok(meta) if meta.is_dir() => Ok(AddressTarget::Folder(path)),
         Ok(_) => Ok(file_in_folder(path)),

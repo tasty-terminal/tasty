@@ -427,6 +427,9 @@ impl Domain {
 
     pub(super) fn poll_ipc(&mut self, published: &std::sync::atomic::AtomicBool) -> bool {
         self.services.poll_memory_writer();
+        for session in self.sessions.ordered_mut() {
+            session.runtime.terminals.adopt_started();
+        }
         self.services.poll_memory_replies(self.plugins.as_mut());
         self.window_calls.expire();
         self.window_calls.refuse_halted(&self.journal);

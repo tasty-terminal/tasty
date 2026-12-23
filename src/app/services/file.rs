@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 
 use crate::app::services::AppServices;
+use crate::runtime::engine::registries::file_rules::{Reload, ReloadedRules};
 
 pub(crate) struct ReloadFileHandlersOutcome {
     pub(crate) path: PathBuf,
@@ -18,18 +19,30 @@ impl AppServices {
             .map(|parts| crate::app::files::file_consumers::sink(parts.writer.handle()))
     }
 
-    pub(crate) fn reload_file_handlers(&self) -> Result<ReloadFileHandlersOutcome, String> {
+    pub(crate) fn begin_file_handler_reload(&self) -> Result<Reload, String> {
         crate::app::files::file_consumers::poll(&self.registries);
         let rules = self
             .registries
             .file_rules
             .as_ref()
             .ok_or("file handler path is unavailable")?;
-        let rejected = rules.reload(&self.registries.file_format, &self.registries.file_handler)?;
-        let path = rules.path().to_owned();
-        let exists = path.exists();
+        rules.begin_reload()
+    }
+
+    pub(crate) fn finish_file_handler_reload(
+        &self,
+        read: ReloadedRules,
+    ) -> Result<ReloadFileHandlersOutcome, String> {
+        let registries = &self.registries;
+        let rules = registries
+            .file_rules
+            .as_ref()
+            .ok_or("file handler path is unavailable")?;
+        let exists = read.exists();
+        let rejected =
+            rules.finish_reload(read, &registries.file_format, &registries.file_handler)?;
         Ok(ReloadFileHandlersOutcome {
-            path,
+            path: rules.path().to_owned(),
             exists,
             rejected,
         })

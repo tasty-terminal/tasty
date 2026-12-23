@@ -337,9 +337,14 @@ fn prepare_inner(
             cols: shell.cols,
             rows: shell.rows,
             shell: (!shell.executable.is_empty()).then_some(shell.executable),
+            integration: tasty_settings::ShellIntegrationFiles::for_launch(
+                &shell.arguments,
+                &shell.environment,
+            ),
             arguments: shell.arguments,
             environment: shell.environment,
             working_dir: input.cwd.clone(),
+            working_dir_required: input.cwd_required,
             initial_input: shell
                 .restore_command
                 .as_ref()
@@ -624,6 +629,17 @@ impl PreparedMaterialization {
             release.retain_remote(receipt);
         }
         release.retain_surface(self.leaf.surface);
+    }
+}
+
+/// Checks a folder that a request named, right before its shell starts. The PTY library starts the
+/// shell in the home folder when the folder is missing and reports no error.
+pub(crate) fn require_folder(path: &std::path::Path) -> Result<(), String> {
+    tasty_utils::loop_thread::assert_may_wait("working folder check");
+    if path.is_dir() {
+        Ok(())
+    } else {
+        Err(format!("cwd does not exist: {}", path.display()))
     }
 }
 

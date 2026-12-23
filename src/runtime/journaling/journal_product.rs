@@ -207,6 +207,8 @@ pub(crate) enum Work {
         u32,
         crate::runtime::surfaces::surface_capture::RestoreLookup,
     ),
+    /// 끈 terminal의 내용을 저장 자료에 붙인 뒤 [`Work::PutPreparation`]으로 처리한다.
+    PutPowerOff(PreparationInput, tasty_terminal::HistorySnapshot),
     PutPayload(Vec<u8>),
     ClaimRetirement {
         stream: String,
@@ -831,6 +833,10 @@ pub(crate) fn request_size(work: &Work) -> usize {
         }
         Work::PutPayload(bytes) => bytes.len(),
         Work::PutPreparation(input) | Work::PutPowerOn(input, ..) => json_len(input),
+        // 내용은 base64로 싣는다.
+        Work::PutPowerOff(input, history) => {
+            json_len(input).saturating_add(history.serialized_len().div_ceil(3).saturating_mul(4))
+        }
         #[cfg(feature = "gui")]
         Work::ClaimForward { stream, operation } => stream.len().saturating_add(operation.0.len()),
         Work::ClaimPreparation { stream, operation }

@@ -63,7 +63,47 @@ impl PtyReclaimReason {
     }
 }
 
+/// 작업 스레드가 띄운 PTY를 저장소에 넘기는 자리. 저장소가 먼저 사라지면 여기 남은 [`Pty`]의 Drop이 자식을 끝낸다.
+#[derive(Clone, Default)]
+pub(crate) struct StartedPtys(std::sync::Arc<std::sync::Mutex<Vec<StartedPty>>>);
+
+pub(crate) struct StartedPty {
+    pub(crate) id: u32,
+    pub(crate) terminal: tasty_terminal::Terminal,
+    pub(crate) pty: Pty,
+    /// 저장소에 넣은 뒤 부른다. 기다리는 응답이 이때부터 ID를 돌려줄 수 있다.
+    pub(crate) adopted: Box<dyn FnOnce() + Send>,
+}
+
+impl StartedPtys {
+    /// 잠금은 목록에 넣고 꺼내는 동안만 잡는다.
+    pub(crate) fn push(&self, started: StartedPty) {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(started);
+    }
+    fn take(&self) -> Vec<StartedPty> {
+        std::mem::take(
+            &mut *self
+                .0
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        )
+    }
+}
+
 impl TerminalStore {
+    pub(crate) fn started_ptys(&self) -> StartedPtys {
+        self.started.clone()
+    }
+    /// 작업 스레드가 띄운 PTY를 넣는다. 메인 루프가 지연 응답을 확인하기 직전에 부른다.
+    pub(crate) fn adopt_started(&mut self) {
+        for started in self.started.take() {
+            self.insert(started.id, started.terminal, Some(started.pty));
+            (started.adopted)();
+        }
+    }
     pub(crate) fn reserve_pty_id(&self) -> Result<u32, PtySpawnError> {
         self.next_pty_id
             .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))

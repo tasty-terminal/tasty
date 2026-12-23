@@ -450,14 +450,15 @@ pub(crate) fn draw_file_picker(
 }
 
 /// 원격은 로컬에서 검사하지 않고 주어진 경로를 사용한다. 없으면 서버가 홈으로 해석할 빈 문자열이다.
-/// 로컬은 실제 절대 디렉터리만 채택하며 아니면 홈을 사용한다.
+/// 로컬은 실제 절대 디렉터리만 채택하며 아니면 홈을 사용한다. 제때 답하지 않는 마운트의 경로는 그대로 열고
+/// 목록을 읽는 worker가 오류를 알린다.
 fn initial_dir(is_remote: bool, requested: Option<String>) -> String {
     if is_remote {
         return requested.unwrap_or_default();
     }
     requested
         .map(PathBuf::from)
-        .filter(|p| p.is_absolute() && p.is_dir())
+        .filter(|p| p.is_absolute() && tasty_utils::path_probe::is_dir(p) != Some(false))
         .unwrap_or_else(|| tasty_utils::path::os_home_dir().unwrap_or_else(|| PathBuf::from("/")))
         .to_string_lossy()
         .to_string()

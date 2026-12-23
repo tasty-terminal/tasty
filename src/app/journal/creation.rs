@@ -200,6 +200,7 @@ impl Creation {
                 params: serde_json::Value::Null,
                 restore: None,
                 discard_capture: false,
+                cwd_required: false,
                 shell: None,
             },
         };
@@ -224,6 +225,7 @@ impl Creation {
             .clone()
             .unwrap_or_else(|| ("terminal".into(), serde_json::json!({})));
         let cwd = super::commands::create_spec::explicit_cwd(&params);
+        let cwd_required = cwd.is_some();
         super::commands::create_spec::complete_first_surface_params(
             &session.as_ref(),
             &kind,
@@ -271,6 +273,7 @@ impl Creation {
                 params,
                 restore: None,
                 discard_capture: false,
+                cwd_required,
                 shell: session
                     .first_plugin_surface
                     .is_none()

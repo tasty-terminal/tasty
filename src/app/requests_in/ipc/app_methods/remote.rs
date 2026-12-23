@@ -42,14 +42,11 @@ impl App {
                 params::read_int::<u32>(args, "workspace_id")?.ok_or("workspace_id is required")?,
             )
         };
-        if let Ok(tasty_remote::transport::AttachWay::Loopback(port)) = conn.attach_way()
-            && Some(port) == self.services.own_ipc_port()
-        {
-            return Err("cannot offer to this instance".into());
-        }
+        let route = tasty_remote::transport::AttachEndpoint::profile(conn.profile.clone());
         self.start_workspace_offer(
             target,
-            tasty_remote::transport::AttachEndpoint::profile(conn.profile),
+            route,
+            Some(conn),
             crate::request_runs::reader_of(caller),
             match args.get("no_reconnect") {
                 None | Some(serde_json::Value::Bool(false)) => self.reconnect_window(),
@@ -63,6 +60,7 @@ impl App {
         &self,
         target: AttachTarget,
         mut route: tasty_remote::transport::AttachEndpoint,
+        not_this_instance: Option<RemoteConnParams>,
         owner: Option<String>,
         reconnect_window: std::time::Duration,
     ) -> Result<u64, String> {
@@ -101,9 +99,24 @@ impl App {
             AttachTarget::None => return Err("a local target is required".into()),
         };
         let run = request_runs::begin(method, owner, details);
+        let own_port = self.services.own_ipc_port();
         let task = std::thread::Builder::new()
             .name("offer-workspace".into())
             .spawn(move || {
+                // 프로필 파일을 읽고 접속 대상을 찾으므로 요청을 받은 스레드에서 확인하지 않는다.
+                if let Some(conn) = not_this_instance
+                    && let Ok(tasty_remote::transport::AttachWay::Loopback(port)) =
+                        conn.attach_way()
+                    && Some(port) == own_port
+                {
+                    request_runs::finish(
+                        run,
+                        RunState::Failed,
+                        "cannot offer to this instance",
+                        serde_json::Value::Null,
+                    );
+                    return;
+                }
                 let timeout = ctx.heartbeat_timeout.get();
                 let offered = route.offer_target(target, &ctx.hub, timeout);
                 match offered {

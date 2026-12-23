@@ -13,6 +13,13 @@ pub(crate) struct AppState {
         crate::app::settings::settings_files::export::PendingExport,
     )>,
     #[cfg(feature = "gui")]
+    pub(crate) settings_imports: Vec<(
+        WindowId,
+        std::sync::mpsc::Receiver<crate::app::settings::settings_files::SettingsFileResult>,
+    )>,
+    #[cfg(feature = "gui")]
+    pub(crate) hub_installs: Vec<crate::app::settings::hub_installs::Running>,
+    #[cfg(feature = "gui")]
     pub(crate) remote_browsers:
         std::collections::HashMap<u64, crate::app::remote::remote_browser::BrowserTarget>,
     pub(crate) started: bool,

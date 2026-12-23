@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use tasty_utils::local_path::LocalPathExt as _;
 
 use anyhow::Result;
@@ -317,7 +317,7 @@ impl<'a> AttachView<'a> {
 }
 
 /// `~/.tasty/remote-profiles.toml` 전체 — 프로필 목록 + 스키마 버전.
-#[derive(Default, Debug, Clone, Serialize, Deserialize)]
+#[derive(Default, Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RemoteProfiles {
     #[serde(default)]
     pub version: u32,
@@ -328,7 +328,11 @@ pub struct RemoteProfiles {
 impl RemoteProfiles {
     /// 저장 파일 경로: `~/.tasty/remote-profiles.toml`.
     pub fn path() -> Option<PathBuf> {
-        tasty_home().map(|dir| dir.join_local("remote-profiles.toml"))
+        tasty_home().map(|home| Self::path_in(&home))
+    }
+
+    fn path_in(home: &Path) -> PathBuf {
+        home.join_local("remote-profiles.toml")
     }
 
     fn ensure_dir() -> Result<()> {
@@ -341,9 +345,14 @@ impl RemoteProfiles {
     }
 
     /// 파일이 없거나 읽기·파싱에 실패하면 빈 목록으로 시작한다.
-    #[allow(clippy::cognitive_complexity)] // complexity-exempt: 파일 없음/읽기 실패/파싱 실패 3갈래를 각각 로그 후 기본값 폴백 — Passkeys::load 와 동형 패턴.
     pub fn load() -> Self {
-        let Some(path) = Self::path() else {
+        Self::load_in(tasty_home().as_deref())
+    }
+
+    /// 데이터 루트를 받는 [`Self::load`]. 다른 스레드에서 읽을 때는 부르는 쪽이 루트를 구해 넘긴다.
+    #[allow(clippy::cognitive_complexity)] // complexity-exempt: 파일 없음/읽기 실패/파싱 실패 3갈래를 각각 로그 후 기본값 폴백 — Passkeys::load 와 동형 패턴.
+    pub fn load_in(home: Option<&Path>) -> Self {
+        let Some(path) = home.map(Self::path_in) else {
             tracing::info!("no remote-profiles path available, using empty list");
             return Self::default();
         };

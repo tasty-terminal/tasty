@@ -164,7 +164,7 @@ fn open_result(
     surface_id: u32,
     path: &std::path::Path,
 ) {
-    let action = if path.is_dir() {
+    let action = if tasty_utils::path_probe::is_dir(path) == Some(true) {
         crate::explorer_ui::ExplorerAction::Navigate(path.to_path_buf())
     } else {
         crate::explorer_ui::ExplorerAction::OpenFile(path.to_path_buf())

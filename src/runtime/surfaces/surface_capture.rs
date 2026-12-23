@@ -10,6 +10,9 @@ pub(crate) struct CapturedSurface {
     pub bytes: Vec<u8>,
     /// terminal 자료의 `restore_command`를 비워 두었다. journal worker가 [`RestoreLookup::fill`]로 채운다.
     pub restore_pending: bool,
+    /// `bytes` 뒤에 붙일 terminal 내용. journal worker가 [`write_history`]로 붙인다. 메인 루프는 줄을
+    /// 복사하지 않는다.
+    pub history: Option<tasty_terminal::HistorySnapshot>,
 }
 
 /// capture가 비워 둔 terminal의 `restore.command`를 journal worker가 memory writer 순서로 읽어 채운다.
@@ -87,8 +90,40 @@ impl CapturedSurface {
         self.kind
             .len()
             .saturating_add(self.bytes.len())
+            .saturating_add(
+                self.history
+                    .as_ref()
+                    .map_or(0, tasty_terminal::HistorySnapshot::serialized_len),
+            )
             .saturating_add(96)
     }
+
+    /// 미뤄 둔 terminal 내용을 `bytes`에 붙인다. 저장 worker에서 부른다.
+    fn write_history(&mut self) {
+        if let Some(history) = self.history.take() {
+            history.serialize_into(&mut self.bytes);
+        }
+    }
+}
+
+/// capture가 미뤄 둔 terminal 내용을 모두 붙인다. 머리를 다시 쓰는 [`RestoreLookup::fill`] 뒤에 부르면
+/// 내용을 한 번 더 복사하지 않는다.
+pub(crate) fn write_history(surfaces: &mut [CapturedSurface]) {
+    for surface in surfaces {
+        surface.write_history();
+    }
+}
+
+/// 내용이 뒤에 붙을 terminal 자료의 머리.
+fn terminal_header(cwd: Option<String>, with_history: bool) -> Result<Vec<u8>, String> {
+    SurfaceData::Terminal {
+        cwd,
+        restore_command: None,
+        scrollback_ref: None,
+        scrollback: with_history.then(Vec::new),
+    }
+    .encode()
+    .map_err(|error| error.to_string())
 }
 
 /// The caller serializes captures for an engine. The worker allocates persistent content sequence
@@ -104,7 +139,7 @@ pub(crate) fn capture(session: &EngineSession) -> Result<Vec<CapturedSurface>, S
     capture_selected(session, None, include_content)
 }
 /// Serialized terminal history the next [`capture`] would copy, summed without reading disk rows.
-/// Each surface's encoded bytes contain its whole history, so the request is at least this large.
+/// Each surface's stored bytes contain its whole history, so the request is at least this large.
 pub(crate) fn content_lower_bound(session: &EngineSession) -> u64 {
     let engine = session.as_ref();
     if !engine.runtime.settings.general.restore_surface_content {
@@ -162,62 +197,64 @@ pub(crate) fn capture_selected(
             {
                 continue;
             }
-            let data = if descriptor.kind == "terminal" {
-                if let Some(terminal) = engine.runtime.terminals.get(id) {
-                    // 복원 명령은 journal worker가 writer 순서로 읽어 채운다(RestoreLookup).
-                    let restore_command = None;
-                    let lines = include_content.then(|| terminal.capture_history_and_screen());
-                    SurfaceData::Terminal {
-                        cwd: engine
-                            .runtime
-                            .terminals
-                            .cwd(id)
-                            .map(|cwd| cwd.to_string_lossy().into_owned()),
-                        restore_command,
-                        scrollback_ref: None,
-                        scrollback: lines
-                            .map(|lines| tasty_terminal::disk_scrollback::serialize_lines(&lines)),
-                    }
-                } else {
-                    // Legacy lazy terminals are consumed by the import adapter; capture must not
-                    // manufacture a replacement seed from current focus or default shell settings.
+            if descriptor.kind == "terminal" {
+                // Legacy lazy terminals are consumed by the import adapter; capture must not
+                // manufacture a replacement seed from current focus or default shell settings.
+                let Some(terminal) = engine.runtime.terminals.get(id) else {
                     continue;
-                }
-            } else if let Some(empty) = owner.as_any().downcast_ref::<tasty_model::EmptySurface>() {
-                if let Some(saved) = &empty.powered_off {
-                    SurfaceData::Generic {
-                        data: serde_json::json!({"power_v1":saved}),
-                        cwd: empty.cwd.as_ref().map(|p| p.to_string_lossy().into_owned()),
+                };
+                let cwd = engine
+                    .runtime
+                    .terminals
+                    .cwd(id)
+                    .map(|cwd| cwd.to_string_lossy().into_owned());
+                // 복원 명령은 journal worker가 writer 순서로 읽어 채운다(RestoreLookup).
+                result.push(CapturedSurface {
+                    surface: id,
+                    kind: descriptor.kind.clone(),
+                    activation: descriptor.activation_generation,
+                    bytes: terminal_header(cwd, include_content)?,
+                    restore_pending: true,
+                    history: include_content.then(|| terminal.history_snapshot()),
+                });
+                continue;
+            }
+            let data =
+                if let Some(empty) = owner.as_any().downcast_ref::<tasty_model::EmptySurface>() {
+                    if let Some(saved) = &empty.powered_off {
+                        SurfaceData::Generic {
+                            data: serde_json::json!({"power_v1":saved}),
+                            cwd: empty.cwd.as_ref().map(|p| p.to_string_lossy().into_owned()),
+                        }
+                    } else {
+                        match &empty.deferred {
+                            Some(saved) => SurfaceData::Generic {
+                                data: saved.snapshot.clone(),
+                                cwd: None,
+                            },
+                            None => continue,
+                        }
                     }
                 } else {
-                    match &empty.deferred {
-                        Some(saved) => SurfaceData::Generic {
-                            data: saved.snapshot.clone(),
-                            cwd: None,
-                        },
-                        None => continue,
+                    let definition = engine
+                        .runtime
+                        .surface_registry
+                        .get(&descriptor.kind)
+                        .ok_or_else(|| {
+                            format!("cannot capture unregistered kind {}", descriptor.kind)
+                        })?;
+                    SurfaceData::Generic {
+                        data: (definition.snapshot)(owner).unwrap_or_else(|| serde_json::json!({})),
+                        cwd: saved_cwd(owner),
                     }
-                }
-            } else {
-                let definition = engine
-                    .runtime
-                    .surface_registry
-                    .get(&descriptor.kind)
-                    .ok_or_else(|| {
-                        format!("cannot capture unregistered kind {}", descriptor.kind)
-                    })?;
-                SurfaceData::Generic {
-                    data: (definition.snapshot)(owner).unwrap_or_else(|| serde_json::json!({})),
-                    cwd: saved_cwd(owner),
-                }
-            };
-            let restore_pending = matches!(data, SurfaceData::Terminal { .. });
+                };
             result.push(CapturedSurface {
                 surface: id,
                 kind: descriptor.kind.clone(),
                 activation: descriptor.activation_generation,
                 bytes: data.encode().map_err(|error| error.to_string())?,
-                restore_pending,
+                restore_pending: false,
+                history: None,
             });
         }
     }
@@ -256,20 +293,24 @@ pub(crate) fn add_history_within(
             omitted.push(surface.surface);
             continue;
         }
-        let mut data = SurfaceData::decode(&surface.bytes).map_err(|e| e.to_string())?;
-        if let SurfaceData::Terminal { scrollback, .. } = &mut data {
-            *scrollback = Some(tasty_terminal::disk_scrollback::serialize_lines(
-                &terminal.capture_history_and_screen(),
-            ));
-        }
-        let bytes = data.encode().map_err(|e| e.to_string())?;
-        let grown = bytes.len().saturating_sub(surface.bytes.len());
+        let SurfaceData::Terminal { cwd, .. } =
+            SurfaceData::decode(&surface.bytes).map_err(|e| e.to_string())?
+        else {
+            continue;
+        };
+        let bytes = terminal_header(cwd, true)?;
+        let history = terminal.history_snapshot();
+        let grown = bytes
+            .len()
+            .saturating_add(history.serialized_len())
+            .saturating_sub(surface.bytes.len());
         if grown > remaining {
             omitted.push(surface.surface);
             continue;
         }
         remaining -= grown;
         surface.bytes = bytes;
+        surface.history = Some(history);
     }
     omitted.sort_unstable();
     Ok(omitted)
@@ -281,6 +322,26 @@ pub(crate) fn decode_power(value: &serde_json::Value) -> Result<SurfaceData, Str
         .decode(value.as_str().ok_or("missing power payload")?)
         .map_err(|e| e.to_string())?;
     SurfaceData::decode(&data).map_err(|e| e.to_string())
+}
+
+/// 끈 terminal의 저장 자료에 내용을 붙인다. 저장 worker에서 부른다.
+pub(crate) fn add_power_history(
+    input: &mut crate::runtime::journaling::journal_product::PreparationInput,
+    history: tasty_terminal::HistorySnapshot,
+) -> Result<(), String> {
+    use base64::Engine;
+    let engine = base64::engine::general_purpose::STANDARD;
+    let payload = input
+        .restore
+        .as_mut()
+        .and_then(|restore| restore.pointer_mut("/power_v1/payload"))
+        .ok_or("missing power payload")?;
+    let mut data = engine
+        .decode(payload.as_str().ok_or("invalid power payload")?)
+        .map_err(|e| e.to_string())?;
+    history.serialize_into(&mut data);
+    *payload = engine.encode(data).into();
+    Ok(())
 }
 
 /// Only the live metadata store supplies commands. Never execute a command
@@ -303,6 +364,7 @@ pub(crate) fn prepare_power_on(
         kind: "terminal".into(),
         activation: None,
         restore_pending: true,
+        history: None,
         bytes: SurfaceData::Terminal {
             cwd,
             restore_command: None,
@@ -346,6 +408,7 @@ mod tests {
             activation: None,
             bytes: data.encode().expect("encode"),
             restore_pending: true,
+            history: None,
         }
     }
 

@@ -381,7 +381,7 @@ impl App {
         };
         let route = AttachEndpoint::reuse(endpoint, session.state.bulk_port);
         let started = self
-            .start_workspace_offer(target, route, None, self.reconnect_window())
+            .start_workspace_offer(target, route, None, None, self.reconnect_window())
             .is_ok();
         respond(
             session,

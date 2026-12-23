@@ -128,6 +128,7 @@ impl Builder<'_, '_> {
                         shell,
                         restore: None,
                         discard_capture: false,
+                        cwd_required: false,
                     },
                 );
                 self.snapshot.surfaces.insert(

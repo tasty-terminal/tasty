@@ -10,7 +10,8 @@ pub(super) fn drain(
     session.observer_router.begin_shutdown();
     let mut reported_wait = false;
     loop {
-        let progress = session.observer_router.poll_shutdown();
+        let mut progress = session.observer_router.poll_shutdown();
+        progress.merge(app.services.closed_observers().poll_shutdown());
         if progress.pending != 0 && !std::mem::replace(&mut reported_wait, true) {
             tracing::info!(target: "tasty::shutdown", pending = progress.pending, "observer_sink_wait_started");
         }
@@ -41,6 +42,7 @@ pub(super) fn drain(
             "headless observer shutdown timed out; sink workers remain unjoined",
         ) {
             session.observer_router.fence_submissions();
+            app.services.closed_observers().fence_submissions();
             progress.record_outcome(started.elapsed());
             return;
         }
