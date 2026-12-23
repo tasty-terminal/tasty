@@ -1,22 +1,35 @@
-//! 제출 — 정의를 검증하고, 쥐고 있는 풀 요소를 확보하고, 엔진에 실행을 만들게 한다. 파일과 엔진을 기다리므로
-//! 별도 스레드에서만 부른다.
+//! 제출 — 정의를 검증하고, 이 머신이 실행을 만들지 마스터에 넘길지 가른다. 실행을 만들 때는 쥐고 있는 풀
+//! 요소를 확보하고 엔진에 맡긴다. 파일과 엔진을 기다리므로 별도 스레드에서만 부른다.
+//!
+//! 위에서부터 처음 맞는 것을 따른다.
+//!
+//! 1. 정의가 `local` 이거나 네트워크가 이 머신에 맡긴 제출이면 이 머신에서 모든 task 를 돌린다.
+//! 2. 이 머신이 마스터면 실행을 만들고 task 마다 머신을 골라 맡긴다.
+//! 3. 그 밖에는 실행을 만들지 않고 제출을 넘긴다.
+//!
+//! 아래에서 올라와 마스터가 받은 제출([`Submitter::take`])은 같은 제출의 실행이 이미 있으면 그 실행으로 답하고,
+//! 없으면 이 머신이 아직 마스터일 때만 실행을 만든다. 다시 넘기지 않는다.
 
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use tasty_agent::pool::HeldRef;
+use tasty_agent::task_def::version_id;
 use tasty_memory::writer::MemoryAccess;
+use tasty_network_nodes::submit::{self, HandError, HandedOver, Stand, Submissions};
 use tasty_task_runtime::task_runs::{Admission, HoldRefused};
 use tasty_workflow::{
-    DefinitionError, Error, Prepared, Refusal, SaveError, SlotState, TaskRuns, Template,
+    DefinitionError, Error, Prepared, Refusal, SaveError, SlotState, TaskRuns, Template, Work,
 };
+use tasty_workflow_runtime::read::{self, Made};
 use tasty_workflow_runtime::view::WorkflowRun;
-use tasty_workflow_runtime::{Submission, WorkflowService, read};
+use tasty_workflow_runtime::{Submission, WorkflowService};
 
 use super::{Undecided, Workflows, wait_engine};
 use crate::adapters::ipc::handler::pipeline::deferred::CallerWatch;
-use crate::adapters::workflow_task_runs::{CheckOnly, only_tries};
+use crate::adapters::workflow_task_runs::{CheckOnly, check_installed, check_placed, only_tries};
 use crate::app::services::AppServices;
 
 /// 받지 못한 실행을 닫고 지우기를 기다리는 시간.
@@ -30,6 +43,8 @@ pub(crate) const SINGLE_SLOT: &str = "task";
 
 pub(crate) enum Outcome<T = Started> {
     Started(T),
+    /// 이 머신에 실행을 만들지 않고 마스터에 넘겼다.
+    HandedOver(HandedOver),
     /// 바로 받을 수 있을 때만 받는 실행을 지금은 받지 못한다. 실행은 남지 않는다.
     Busy(String),
     /// 저장에 실패했고 실행이 남았는지 읽지도 못했다. 요청 키로 찾으면 정해진다.
@@ -49,6 +64,8 @@ pub(crate) struct Origin {
     pub request_key: Option<String>,
     pub surface: Option<u32>,
     pub caller: CallerWatch,
+    /// 아래에서 올라와 마스터가 받은 제출이다.
+    pub from_below: bool,
 }
 
 /// 바로 받을 수 있을 때만 받는 실행의 판정.
@@ -57,6 +74,12 @@ enum Verdict {
     Busy(String),
     /// 아직 정해지지 않았다. 요청했으면 그 task 실행이다.
     Pending(Option<String>),
+}
+
+/// 요청의 해시. 정의는 task 를 id 로 가리키지 않는 것([`Submitter::whole`])이다. 머신마다 저장된 task 가 달라도
+/// 같은 요청이면 같다.
+fn digest(workflow: &Value, inputs: &Value) -> String {
+    version_id(&json!({ "workflow": workflow, "inputs": inputs }))
 }
 
 /// job 과 그 자리 id.
@@ -77,6 +100,11 @@ pub(crate) fn check(own: &Workflows, workflow: &Value, inputs: &Value) -> Result
     let tasks = CheckOnly::new(&own.tasks);
     let prepared = Prepared::read(workflow, inputs, &tasks)?;
     only_tries(prepared.template(), &|task| tasks.tries(task))?;
+    if prepared.template().local {
+        check_installed(prepared.template(), &|task| tasks.content(task))?;
+    } else {
+        check_placed(prepared.template(), &|task| tasks.content(task))?;
+    }
     let missing = prepared
         .unfilled()
         .map(|name| format!("input '{name}' has no value; a submission must give it"));
@@ -89,6 +117,7 @@ pub(crate) fn check(own: &Workflows, workflow: &Value, inputs: &Value) -> Result
 pub(crate) struct Submitter {
     own: Workflows,
     memory: MemoryAccess,
+    submissions: Arc<dyn Submissions>,
 }
 
 impl Submitter {
@@ -96,7 +125,51 @@ impl Submitter {
         Self {
             own: core.workflows.clone(),
             memory: core.memory_access().clone(),
+            submissions: core.submissions.clone(),
         }
+    }
+
+    /// 아래에서 올라온 제출의 실행을 찾거나 만든다. 실행의 id 로 답한다. 오류가 `Definition` 이면 다시 해도 같은
+    /// 거절이고, 그 밖의 오류는 나중에 다시 하면 달라질 수 있다.
+    pub(crate) fn take(
+        &self,
+        key: String,
+        workflow: &Value,
+        inputs: &Value,
+        caller: CallerWatch,
+    ) -> Result<Outcome<String>, Error> {
+        let Some(_deciding) = self.deciding_key(&key) else {
+            let why = format!("a submission with request key '{key}' is still being decided");
+            return Err(Error::Tasks(why));
+        };
+        let (asked, digest) = (key.clone(), digest(workflow, inputs));
+        let made = self
+            .memory
+            .run_blocking(0, move |mem| read::made_from(&*mem, &asked, &digest))
+            .map_err(|e| Error::Store(e.to_string()))??;
+        match made {
+            Made::Run(run_id) => return Ok(Outcome::Started(run_id)),
+            Made::Other(run_id) => {
+                let why = format!(
+                    "request key '{key}' was already used by a different submission, which became \
+                     workflow run {run_id}"
+                );
+                return Err(invalid(why, ""));
+            }
+            Made::No => {}
+        }
+        let origin = Origin {
+            request_key: Some(key),
+            surface: None,
+            caller,
+            from_below: true,
+        };
+        Ok(match self.decide(workflow, inputs, origin)? {
+            Outcome::Started(started) => Outcome::Started(started.run_id),
+            Outcome::HandedOver(handed) => Outcome::HandedOver(handed),
+            Outcome::Busy(why) => Outcome::Busy(why),
+            Outcome::Unknown(why) => Outcome::Unknown(why),
+        })
     }
 
     pub(crate) fn submit(
@@ -105,6 +178,13 @@ impl Submitter {
         inputs: &Value,
         origin: Origin,
     ) -> Result<Outcome, Error> {
+        // 정하는 동안 같은 키로 올라온 제출이 실행을 또 만들지 않게 한다.
+        let key = origin.request_key.as_deref();
+        let _deciding = key.and_then(|key| self.deciding_key(key));
+        self.decide(workflow, inputs, origin)
+    }
+
+    fn decide(&self, workflow: &Value, inputs: &Value, origin: Origin) -> Result<Outcome, Error> {
         let prepared = Prepared::read(workflow, inputs, &self.own.tasks)?;
         let missing: Vec<&str> = prepared.unfilled().collect();
         if !missing.is_empty() {
@@ -112,6 +192,27 @@ impl Submitter {
             return Err(invalid(message, "/inputs"));
         }
         let tries = only_tries(prepared.template(), &|task| self.own.tasks.tries(task))?;
+        let here = prepared.template().local || self.entrusted(&origin)?;
+        if here {
+            check_installed(prepared.template(), &|task| self.own.tasks.content(task))?;
+        } else {
+            check_placed(prepared.template(), &|task| self.own.tasks.content(task))?;
+            match self.submissions.stand().map_err(Error::Tasks)? {
+                Stand::Master => {}
+                Stand::Member | Stand::Alone if origin.from_below => {
+                    let why = "this machine is no longer the master; the submission stays here";
+                    return Err(Error::Tasks(why.into()));
+                }
+                stand @ (Stand::Member | Stand::Alone) => {
+                    let handed = self.hand_over(workflow, inputs, &prepared, origin, stand)?;
+                    return Ok(Outcome::HandedOver(handed));
+                }
+            }
+        }
+        let request_digest = match &origin.request_key {
+            Some(_) => Some(digest(&self.whole(workflow, prepared.template())?, inputs)),
+            None => None,
+        };
         let started = Started {
             run_id: WorkflowService::new_run_id(),
             name: prepared.template().name.clone(),
@@ -143,7 +244,9 @@ impl Submitter {
             run_id: run_id.clone(),
             prepared,
             request_key: origin.request_key,
+            request_digest,
             created_by_surface: origin.surface,
+            local: here,
         };
         let submitted = wait_engine(|done| self.own.engine.submit(submission, done));
         let stored = match submitted {
@@ -178,6 +281,105 @@ impl Submitter {
             tracing::warn!(%run_id, %error, "held pool elements were not returned");
         }
         Ok(Outcome::Started(started))
+    }
+
+    /// 네트워크가 이 머신에 맡긴 제출인가. 맡길 때 요청 키를 먼저 저장하므로 키로 안다.
+    fn entrusted(&self, origin: &Origin) -> Result<bool, Error> {
+        match &origin.request_key {
+            Some(key) if !origin.from_below => {
+                self.submissions.entrusted(key).map_err(Error::Tasks)
+            }
+            _ => Ok(false),
+        }
+    }
+
+    /// 실행을 만들지 않고 넘긴다. 다른 머신이 읽을 수 있게 저장된 task 는 그 내용을 싣는다.
+    fn hand_over(
+        &self,
+        workflow: &Value,
+        inputs: &Value,
+        prepared: &Prepared,
+        origin: Origin,
+        stand: Stand,
+    ) -> Result<HandedOver, Error> {
+        if let Some((pool, id)) = prepared.held()?.first() {
+            let message = format!(
+                "element '{id}' of pool '{pool}' is held on this machine; only a workflow with \
+                 \"local\": true can take it here"
+            );
+            return Err(invalid(message, "/inputs"));
+        }
+        let workflow = self.whole(workflow, prepared.template())?;
+        let key = origin.request_key;
+        let request_key = key.unwrap_or_else(WorkflowService::new_run_id);
+        let one = submit::Submission {
+            key: request_key.clone(),
+            workflow,
+            inputs: inputs.clone(),
+        };
+        let handed_over = self.submissions.hand_over(one).map_err(|why| match why {
+            HandError::TooLarge { bytes } => invalid(
+                format!("the workflow is too large to hand over ({bytes} bytes)"),
+                "",
+            ),
+            HandError::KeyTaken => invalid(
+                format!(
+                    "request key '{request_key}' was already used by a different submission that \
+                     has not left this machine; use a new key"
+                ),
+                "",
+            ),
+            HandError::Unavailable(why) => Error::Tasks(why),
+        })?;
+        Ok(HandedOver {
+            handed_over,
+            in_network: stand == Stand::Member,
+            request_key,
+            name: prepared.template().name.clone(),
+            warnings: prepared.warnings().to_vec(),
+            jobs: jobs(prepared.template()),
+        })
+    }
+
+    /// 이 머신의 task 저장소 없이 읽을 수 있는 정의.
+    fn whole(&self, workflow: &Value, template: &Template) -> Result<Value, Error> {
+        let mut workflow = workflow.clone();
+        self.carry_contents(&mut workflow, template)?;
+        Ok(workflow)
+    }
+
+    /// 정의의 자리가 id 로 가리키는 task 를 검증할 때 고정한 판의 내용으로 바꾼다. 하위 정의도 같다.
+    fn carry_contents(&self, workflow: &mut Value, template: &Template) -> Result<(), Error> {
+        for (i, job) in template.jobs.iter().enumerate() {
+            for (j, slot) in job.slots.iter().enumerate() {
+                let at = format!("/jobs/{i}/graph/tasks/{j}");
+                match &slot.work {
+                    Work::Task(task) => {
+                        if let Some(written) = workflow.pointer_mut(&format!("{at}/task"))
+                            && written.is_string()
+                        {
+                            *written = self.own.tasks.content(task)?;
+                        }
+                    }
+                    Work::Call(call) => {
+                        let child = workflow.pointer_mut(&format!("{at}/call/definition"));
+                        let child = child.ok_or_else(|| {
+                            Error::Unreadable(format!("no called definition at {at}"))
+                        })?;
+                        self.carry_contents(child, &call.template)?;
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// 이 키의 제출을 처리하는 동안의 표지. 이미 처리하고 있으면 없다.
+    fn deciding_key(&self, key: &str) -> Option<Deciding> {
+        let submitting = &self.own.submitting;
+        submitting
+            .begin(key)
+            .then(|| Deciding(submitting.clone(), key.to_string()))
     }
 
     fn undecided(&self, run_id: &str) -> Deciding {
@@ -337,7 +539,8 @@ impl Submitter {
         Ok(deleted)
     }
 
-    /// 저장된 task 하나를 실행하는 정의. `task` 는 task id 이거나 내용이고, 내용이면 저장한다.
+    /// 저장된 task 하나를 실행하는 정의. `task` 는 task id 이거나 내용이고, 내용이면 저장한다. task 가 `local`
+    /// 이면 정의도 `local` 이다.
     pub(crate) fn single(&self, task: &Value) -> Result<Value, Error> {
         let tasks = &self.own.tasks;
         let (id, name) = match task {
@@ -356,7 +559,8 @@ impl Submitter {
             .pin(&id)?
             .ok_or_else(|| invalid(format!("no task {id} is stored"), "/task"))?;
         let input = tasks.contract(&pinned)?.input;
-        Ok(tasty_workflow::single(&id, &input, name)?)
+        let local = tasks.content(&pinned)?.get("local") == Some(&json!(true));
+        Ok(tasty_workflow::single(&id, &input, name, local)?)
     }
 
     /// 자리 하나짜리 실행의 task 실행 id 와 고정한 task.
@@ -379,7 +583,7 @@ impl Submitter {
     }
 }
 
-/// 접수를 정하는 중이라는 표지. 버려지면 내려간다.
+/// 접수나 요청 키의 제출을 정하는 중이라는 표지. 버려지면 내려간다.
 struct Deciding(Undecided, String);
 
 impl Drop for Deciding {

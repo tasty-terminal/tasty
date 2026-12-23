@@ -966,3 +966,6 @@ fn a_hub_that_gets_a_request_with_no_time_left_answers_for_itself_only() {
     assert!(answer.get("links").is_none(), "{answer}");
     assert_eq!(net.asked("l"), 0);
 }
+
+#[path = "sim_submit_tests.rs"]
+mod submit;

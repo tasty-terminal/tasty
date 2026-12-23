@@ -85,6 +85,10 @@ impl TaskRuns for Tasks {
         })
     }
 
+    fn placeable(&self, _: &PinnedTask) -> Answer<std::result::Result<(), Refused>> {
+        Ok(Ok(()))
+    }
+
     fn request(&self, request: &RunRequest) -> Answer<String> {
         self.up()?;
         if let Some(id) = self.find(&request.key)? {
@@ -192,7 +196,9 @@ impl World {
             run_id: WorkflowService::new_run_id(),
             prepared: Prepared::read(definition, &Value::Null, &*self.tasks).unwrap(),
             request_key: key.map(str::to_string),
+            request_digest: key.map(|key| format!("digest of {key}")),
             created_by_surface: Some(3),
+            local: false,
         }
     }
 

@@ -16,9 +16,6 @@ pub enum MachineCommands {
         /// Register this machine itself, so that requests sent to the list can also come here. No profile is used
         #[arg(long, conflicts_with = "profile")]
         this: bool,
-        /// Label for choosing this machine (repeatable): lowercase letters, digits, '_', '-' and '.'
-        #[arg(long = "label")]
-        labels: Vec<String>,
     },
     /// Print the registered machines as JSON
     List,

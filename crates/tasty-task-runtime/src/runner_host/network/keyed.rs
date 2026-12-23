@@ -1,4 +1,4 @@
-//! 네트워크의 머신에 맡긴 실행을 기다린다. 맡긴 곳은 기기 ID 와 요청 키로 가리킨다.
+//! 맡긴 실행을 기다린다. 맡긴 곳은 기기 ID 와 요청 키로 가리킨다.
 //!
 //! 결과는 위로 올라오는 항목([`tasty_network_nodes::WorkflowResults`])으로만 받는다. 그 자리는 맡은 머신이
 //! 다시 시작했는지, 실행을 잃었는지 말해 주지 않으므로 [`RETRY_EVERY`] 마다 상태를 한 번 물어 러너를 켜고
@@ -11,19 +11,21 @@
 //! [`let_go`] 로 그 키를 놓는다.
 
 use std::cell::{Cell, RefCell};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 use tasty_agent::task::{RUN_START_UNKNOWN, UnconfirmedCause, UnconfirmedRun, placed};
 use tasty_network_nodes::{Progress, Report};
 
-use super::machine::{Meaning, Reach, meaning, node_error, open, read_run, settled};
-use super::nodes::Run;
+use super::machine::{Node, read_run, settled};
 use super::{
-    POLL_EVERY, Pilot, Placed, RETRY_EVERY, Remote, Stand, Status, detail_of, needs_a_runner,
+    Pilot, Placed, RETRY_EVERY, Remote, Stand, Status, Target, detail_of, needs_a_runner,
     not_admitted, unknown_reason,
 };
 use crate::runner_host::Network;
+
+/// 결과를 한 번에 기다리는 상한. 그 사이의 취소는 그만큼 늦게 본다.
+pub(super) const POLL_EVERY: Duration = Duration::from_millis(500);
 
 /// 결과를 기다리는 동안의 기억.
 #[derive(Default)]
@@ -43,26 +45,32 @@ pub(super) struct Awaited<'a> {
 }
 
 impl Placed {
-    /// 네트워크의 머신에 맡긴 실행이면 그것을 가리키는 값.
-    pub(super) fn awaited(&self) -> Option<Awaited<'_>> {
-        match &self.run {
-            Run::Listed { .. } => None,
-            Run::Keyed { device_id, key } => Some(Awaited {
-                machine: &self.machine,
-                device_id,
-                key,
-            }),
+    pub(super) fn awaited(&self) -> Awaited<'_> {
+        Awaited {
+            machine: &self.machine,
+            device_id: &self.device_id,
+            key: &self.key,
+        }
+    }
+}
+
+impl Target {
+    pub(super) fn awaited(&self) -> Awaited<'_> {
+        Awaited {
+            machine: &self.machine,
+            device_id: &self.device_id,
+            key: &self.key,
         }
     }
 }
 
 impl Stand {
-    /// 결과를 기다리는 키. 네트워크의 머신에 맡기지 않았으면 없다.
+    /// 결과를 기다리는 키. 아무 데도 보내지 않았으면 없다.
     pub(super) fn awaited_key(&self) -> Option<&str> {
         match self {
             Self::Nowhere => None,
-            Self::Maybe(sent) => sent.device.as_ref().map(|_| sent.key.as_str()),
-            Self::At(at) => at.awaited().map(|awaited| awaited.key),
+            Self::Maybe(sent) => Some(&sent.key),
+            Self::At(at) => Some(&at.key),
         }
     }
 }
@@ -80,10 +88,7 @@ fn lost(network: &Network, awaited: Awaited<'_>) -> Result<bool, String> {
     let on_the_way = network
         .results
         .on_the_way(awaited.device_id, awaited.key)
-        .map_err(|failure| {
-            let error = node_error(failure);
-            format!("whether its result is on the way is not known: {error}")
-        })?;
+        .map_err(|failure| format!("whether its result is on the way is not known: {failure}"))?;
     if on_the_way {
         return Ok(false);
     }
@@ -192,10 +197,9 @@ impl Pilot<'_> {
     pub(super) fn wait_for_result(
         &self,
         at: &Placed,
-        awaited: Awaited<'_>,
         stand: &Stand,
-        link: &mut Option<Reach>,
     ) -> Result<Option<Stand>, Status> {
+        let awaited = at.awaited();
         let Some(network) = self.nodes else {
             self.unreachable(stand, "this Tasty runs without network nodes".into());
             return Ok(None);
@@ -212,7 +216,7 @@ impl Pilot<'_> {
         let mut next = None;
         if due.is_none_or(|due| Instant::now() >= due) {
             self.waiting.look_at.set(Some(Instant::now() + RETRY_EVERY));
-            next = self.look(at, awaited, stand, link)?;
+            next = self.look(at, awaited, stand)?;
             if matches!(next, Some(Stand::Nowhere)) {
                 return Ok(next);
             }
@@ -231,8 +235,8 @@ impl Pilot<'_> {
 
     fn ended(&self, at: &Placed, report: &Report) -> Status {
         // 실행이 끝났어도 그 프로세스는 아직 살아 있을 수 있다.
-        let gone = open(at.site(), self.here, self.nodes)
-            .is_ok_and(|link| settled(&link, at).is_ok_and(|settled| settled));
+        let gone = Node::open(&at.device_id, self.nodes)
+            .is_ok_and(|node| settled(&node, at).is_ok_and(|settled| settled));
         let remote = if gone {
             Remote::Gone
         } else {
@@ -250,24 +254,17 @@ impl Pilot<'_> {
         at: &Placed,
         awaited: Awaited<'_>,
         stand: &Stand,
-        link: &mut Option<Reach>,
     ) -> Result<Option<Stand>, Status> {
-        let opened = match link.take() {
-            Some(link) => link,
-            None => {
-                self.runner.reconnected();
-                match open(at.site(), self.here, self.nodes) {
-                    Ok(link) => link,
-                    Err(why) => {
-                        self.show_unreachable(stand, why);
-                        return Ok(None);
-                    }
-                }
+        let node = match Node::open(&at.device_id, self.nodes) {
+            Ok(node) => node,
+            Err(why) => {
+                self.show_unreachable(stand, why);
+                return Ok(None);
             }
         };
-        let view = match read_run(&opened, at) {
-            Ok(view) => view,
-            Err(error) if meaning(&error) == Meaning::Absent => {
+        let view = match read_run(&node, at) {
+            Ok(Some(view)) => view,
+            Ok(None) => {
                 return match self.is_lost(awaited) {
                     Ok(true) => Err(self.unconfirmed(
                         awaited,
@@ -299,16 +296,11 @@ impl Pilot<'_> {
             return Ok(Some(Stand::Nowhere));
         }
         let started = needs_a_runner(&view)
-            .then(|| {
-                // 묻는 간격은 이미 지났다.
-                self.runner.next.set(None);
-                self.runner.keep(&opened, at)
-            })
+            .then(|| self.runner.keep(&node, at))
             .flatten()
             .map(Stand::At);
         let status = started.as_ref().unwrap_or(stand).working();
         self.board.set(Status::Working(status));
-        *link = Some(opened);
         Ok(started)
     }
 }

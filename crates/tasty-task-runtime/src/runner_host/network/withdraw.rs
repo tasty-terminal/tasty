@@ -5,10 +5,10 @@
 //! handle 과 점유를 남기고, 그동안 그 task 의 새 회차는 시작하지 않는다
 //! ([`crate::runner_thread::settle`] 의 프로세스 정리와 같은 규칙). 확인하지 못한 것은 남은 것으로 본다.
 //!
-//! 네트워크의 머신에는 취소를 한 번 보내고 결과가 올라오기를 기다린다. 그 자리는 이 머신에 있어 기다리는 동안
-//! 요청을 보내지 않는다([`cancel_and_wait`]).
+//! 취소를 한 번 보내고 결과가 올라오기를 기다린다. 그 자리는 이 머신에 있어 기다리는 동안 요청을 보내지
+//! 않는다([`cancel_and_wait`]).
 //!
-//! 접속이 블로킹이라 task 마다 스레드 하나가 한다. 맡기는 스레드([`super::Flight`])가 아직 돌고 있으면
+//! 요청이 블로킹이라 task 마다 스레드 하나가 한다. 맡기는 스레드([`super::Flight`])가 아직 돌고 있으면
 //! 그것이 끝난 뒤에 시작한다. 그래야 이 호스트의 제출이 회수 뒤에 나가지 않는다. 이미 보낸 제출이
 //! 뒤늦게 닿는 것은 그 멱등 키를 먼저 차지해 막는다([`occupy_key`]).
 
@@ -20,16 +20,16 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use tasty_agent::TaskId;
 use tasty_agent::task::placed;
-use tasty_machines::CallError;
 use tasty_network_nodes::Progress;
+use tasty_network_nodes::placement::Failure;
 
-use super::keyed::let_go;
+use super::keyed::{POLL_EVERY, let_go};
 use super::machine::{
-    Handed, Lookup, Meaning, Occupied, Reach, cancel_run, find_run, meaning, occupy_key, open,
-    read_run, settled, submit,
+    Handed, Lookup, Meaning, Node, Occupied, cancel_run, find_run, meaning, occupy_key, read_run,
+    settled, submit,
 };
-use super::{POLL_EVERY, Placed, RETRY_EVERY, Resend, Stand, Target, write_place};
-use crate::runner_host::{Network, RunnerContext};
+use super::{Placed, RETRY_EVERY, Resend, Stand, Target, write_place};
+use crate::runner_host::RunnerContext;
 use crate::runner_thread::settle::{BACKGROUND_CONFIRM_WAIT, Stored, finalize};
 use crate::task_waker::PlacementWork;
 
@@ -179,27 +179,24 @@ fn step(
     if let Stand::Maybe(sent) = &*stand {
         keep(sent);
     }
-    let Some(site) = stand.site() else {
-        return Step::Over;
+    let device_id = match &*stand {
+        Stand::Nowhere => return Step::Over,
+        Stand::Maybe(sent) => &sent.device_id,
+        Stand::At(at) => &at.device_id,
     };
-    let link = match open(site, ctx.host_ipc.get(), ctx.network.get()) {
-        Ok(link) => link,
+    let node = match Node::open(device_id, ctx.network.get()) {
+        Ok(node) => node,
         Err(why) => return Step::Unknown(why),
     };
     if let Stand::Maybe(sent) = stand {
-        match accepted_run(&link, sent, params, keep) {
+        match accepted_run(&node, sent, params, keep) {
             Ok(Some(at)) => *stand = Stand::At(at),
             Ok(None) => return Step::Over,
-            Err(error) => return unconfirmed(&error),
+            Err(error) => return Step::Unknown(error.to_string()),
         }
     }
     match &*stand {
-        Stand::At(at) => match (at.awaited(), ctx.network.get()) {
-            (Some(awaited), Some(network)) => {
-                cancel_and_wait(network, &link, at, awaited.key, going_on)
-            }
-            _ => cancel(&link, at),
-        },
+        Stand::At(at) => cancel_and_wait(&node, at, going_on),
         Stand::Nowhere | Stand::Maybe(_) => Step::Over,
     }
 }
@@ -215,14 +212,6 @@ fn released(ctx: &RunnerContext, stand: &Stand) -> Step {
     }
 }
 
-/// 실행이 없다는 답만 끝난 것으로 읽는다.
-fn unconfirmed(error: &CallError) -> Step {
-    match meaning(error) {
-        Meaning::Absent => Step::Over,
-        _ => Step::Unknown(error.to_string()),
-    }
-}
-
 /// 접수했는지 모르는 제출이 남긴 실행. `None` 이면 그 제출은 실행되지 않았고 앞으로도 실행되지 않는다.
 ///
 /// 조회에 없다는 것만으로는 부족하다. 보낸 제출이 아직 처리되지 않았을 수 있다. 그래서 멱등 키를 먼저
@@ -234,64 +223,58 @@ fn unconfirmed(error: &CallError) -> Step {
 /// 요청이 키를 쓴다는 답(`KeyTaken`)이면 그것이 버전이 달라 모양이 바뀐 앞의 제출이고 아직 처리 중일
 /// 수 있다. 그래서 조회에 없어도 키가 만료돼 직접 차지할 때까지 확인하지 못한 것으로 둔다.
 pub(super) fn accepted_run(
-    link: &Reach,
+    node: &Node,
     sent: &mut Target,
     params: &Value,
     keep: &mut dyn FnMut(&Target),
-) -> Result<Option<Placed>, CallError> {
-    if let Some(at) = listed_run(link, sent)? {
+) -> Result<Option<Placed>, Failure> {
+    if let Some(at) = listed_run(node, sent)? {
         return Ok(Some(at));
     }
     if sent.resend == Resend::Ran {
         return Ok(None);
     }
-    match occupy_key(link, sent)? {
-        Occupied::Ours => listed_run(link, sent),
-        Occupied::ByTheSubmission if sent.resend == Resend::KeyTaken => Err(
-            CallError::Unreachable("another request holds the key of the submission".into()),
-        ),
-        Occupied::ByTheSubmission => match submit(link, sent, params) {
+    match occupy_key(node, sent)? {
+        Occupied::Ours => listed_run(node, sent),
+        Occupied::ByTheSubmission if sent.resend == Resend::KeyTaken => Err(Failure::NoAnswer(
+            "another request holds the key of the submission".into(),
+        )),
+        Occupied::ByTheSubmission => match submit(node, sent, params) {
             Handed::Accepted(at) => Ok(Some(at)),
             Handed::Busy(_) | Handed::Refused(_) => Ok(None),
             Handed::NotTaken(why) | Handed::Unknown(why) | Handed::Unreadable(why) => {
-                Err(CallError::Unreachable(why))
+                Err(Failure::NoAnswer(why))
             }
             Handed::LookUp(resend, why) => {
                 sent.resend = resend;
                 keep(sent);
                 if resend == Resend::KeyTaken {
-                    return Err(CallError::Unreachable(why));
+                    return Err(Failure::NoAnswer(why));
                 }
-                listed_run(link, sent)
+                listed_run(node, sent)
             }
         },
     }
 }
 
 /// 조회에 나온 실행. 읽지 못한 기록이 있으면 그것이 이 제출의 실행일 수 있으므로 없다고 하지 않고 오류다.
-fn listed_run(link: &Reach, sent: &Target) -> Result<Option<Placed>, CallError> {
-    match find_run(link, sent)? {
+fn listed_run(node: &Node, sent: &Target) -> Result<Option<Placed>, Failure> {
+    match find_run(node, sent)? {
         Lookup::Found(at) => Ok(Some(at)),
         Lookup::Absent => Ok(None),
-        Lookup::Unreadable(why) => Err(CallError::Unreachable(why)),
+        Lookup::Unreadable(why) => Err(Failure::NoAnswer(why)),
     }
 }
 
-/// 네트워크의 머신에 맡긴 실행을 끝낸다. 취소를 한 번 보내고 [`RETRY_EVERY`] 동안 결과가 올라오기를 기다린다.
+/// 맡긴 실행을 끝낸다. 취소를 한 번 보내고 [`RETRY_EVERY`] 동안 결과가 올라오기를 기다린다.
 /// 결과가 왔다는 것은 실행이 끝났다는 뜻일 뿐이라 그 프로세스까지 정리됐는지는 따로 묻는다. 결과를 기다리는
 /// 키가 아니면(이미 놓은 뒤 꺼진 경우) 상태를 물어 정한다.
-pub(super) fn cancel_and_wait(
-    network: &Network,
-    link: &Reach,
-    at: &Placed,
-    key: &str,
-    going_on: &dyn Fn() -> bool,
-) -> Step {
-    let ended = |progress| matches!(progress, Ok(Progress::Ended(_)));
-    if ended(network.results.progress(key)) {
-        return tidied(link, at);
+pub(super) fn cancel_and_wait(node: &Node, at: &Placed, going_on: &dyn Fn() -> bool) -> Step {
+    let results = &node.network.results;
+    if matches!(results.progress(&at.key), Ok(Progress::Ended(_))) {
+        return tidied(node, at);
     }
-    let cancelled = cancel_run(link, at);
+    let cancelled = cancel_run(node, at);
     if let Err(error) = &cancelled {
         match meaning(error) {
             Meaning::Absent => return Step::Over,
@@ -302,36 +285,31 @@ pub(super) fn cancel_and_wait(
     }
     let until = Instant::now() + RETRY_EVERY;
     while going_on() && Instant::now() < until {
-        match network.results.wait(key, POLL_EVERY) {
-            Ok(Progress::Ended(_)) => return tidied(link, at),
+        match results.wait(&at.key, POLL_EVERY) {
+            Ok(Progress::Ended(_)) => return tidied(node, at),
             Ok(Progress::Open(_)) => {}
             Ok(Progress::NotExpected) | Err(_) => break,
         }
     }
-    judged(link, at, cancelled)
+    judged(node, at, cancelled)
 }
 
 /// 끝난 실행의 프로세스까지 정리됐는가.
-fn tidied(link: &Reach, at: &Placed) -> Step {
-    match settled(link, at) {
+fn tidied(node: &Node, at: &Placed) -> Step {
+    match settled(node, at) {
         Ok(true) => Step::Over,
         Ok(false) => Step::Ending,
         Err(error) => Step::Unknown(error.to_string()),
     }
 }
 
-/// 직접 맡긴 실행을 취소하고 바로 상태를 묻는다.
-pub(super) fn cancel(link: &Reach, at: &Placed) -> Step {
-    // 이미 끝난 실행이면 거절한다. 남았는지는 아래 조회로 정한다.
-    judged(link, at, cancel_run(link, at))
-}
-
 /// 취소를 보낸 뒤의 상태를 물어 정한다.
-fn judged(link: &Reach, at: &Placed, cancelled: Result<(), CallError>) -> Step {
-    match (read_run(link, at), cancelled) {
-        (Ok(view), _) if view["workflow"]["state"] == "finished" => tidied(link, at),
-        (Ok(_), Ok(_)) => Step::Ending,
-        (Ok(_), Err(error)) => Step::Unknown(error.to_string()),
-        (Err(error), _) => unconfirmed(&error),
+fn judged(node: &Node, at: &Placed, cancelled: Result<(), Failure>) -> Step {
+    match (read_run(node, at), cancelled) {
+        // 실행이 없으면 끝난 것이다.
+        (Ok(None), _) => Step::Over,
+        (Ok(Some(view)), _) if view["workflow"]["state"] == "finished" => tidied(node, at),
+        (Ok(Some(_)), Ok(())) => Step::Ending,
+        (Ok(Some(_)), Err(error)) | (Err(error), _) => Step::Unknown(error.to_string()),
     }
 }

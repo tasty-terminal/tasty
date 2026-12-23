@@ -7,6 +7,7 @@ use crate::definition::Definition;
 use crate::element::{run_elements, source_from_value};
 use crate::error::Result;
 use crate::extract::extract;
+use crate::network;
 use crate::plan::{Template, plan, run_input_schema};
 use crate::ports::{ElementFrom, TaskRuns};
 use crate::resolve::{RunInputs, run_inputs};
@@ -25,6 +26,7 @@ impl Prepared {
         let definition = Definition::from_json(&extract(definition, tasks)?)?;
         let plan = plan(&definition, tasks)?;
         let inputs = run_inputs(&plan.template, inputs)?;
+        network::check(&plan.template, &inputs.values, tasks)?;
         Ok(Self {
             template: plan.template,
             inputs,

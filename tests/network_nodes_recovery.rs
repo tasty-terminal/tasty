@@ -13,9 +13,7 @@ mod network_nodes_common;
 use std::time::{Duration, Instant};
 
 use network_nodes_common::restartable::Restartable;
-use network_nodes_common::{
-    Node, chain, cli, cli_with_notes, configure, device_id, register, register_labeled,
-};
+use network_nodes_common::{Node, chain, cli, cli_with_notes, configure, device_id, register};
 use serde_json::{Value, json};
 use tasty_memory::{HOST_OWNER, MemoryStore, MemoryValue, PutOpts, Scope};
 use tasty_utils::local_path::LocalPathExt as _;
@@ -79,7 +77,7 @@ impl Work {
                       [ -e \"$0/go\" ] && exit 0; echo beat >> \"$0/beat\"; sleep 0.1; done; exit 1";
         json!({"contract_version": 2, "jobs": [{"id": "main",
             "graph": {"tasks": [{"id": "build", "task": {
-                "placement": "network", "labels": labels,
+                "labels": labels,
                 "metadata": {"resources": {"cpu": "1"}},
                 "command": {"kind": "run", "command": ["sh", "-c", script, dir]}}}]},
             "result": {"out": {"from_task": "build"}}}]})
@@ -123,7 +121,11 @@ fn started_master() -> Restartable {
 }
 
 fn place(master: &Restartable, work: &Work, labels: &[&str]) -> Placed {
-    let definition = work.definition(labels);
+    place_definition(master, work, &work.definition(labels))
+}
+
+/// `definition`의 자리 `build`가 `work`의 스크립트를 돌린다.
+fn place_definition(master: &Restartable, work: &Work, definition: &Value) -> Placed {
     let submitted = master.call("agent.workflow_submit", json!({"workflow": definition}));
     let run = submitted["run_id"].as_str().expect("run id").to_string();
     let task = common::task_run_of(|m, p| master.call(m, p), &run, "build");
@@ -308,12 +310,11 @@ impl Net {
     /// 꺼 둔 leaf를 켠다. 포트가 바뀌므로 허브의 프로필을 다시 잇는다.
     fn boot_leaf(&mut self) {
         boot(&mut self.leaf);
-        register_labeled(
+        register(
             &self.hub,
             self.leaf.ipc_port(),
             &self.leaf.record(),
             "leaf-a",
-            &["listed.label"],
         );
     }
 
@@ -409,6 +410,16 @@ fn a_run_whose_record_is_lost_is_kept_as_unconfirmed_and_placed_again() {
         }
     }
     net.boot_leaf();
+    // 없는 실행은 읽지 못한 실행과 다른 코드로 답한다.
+    let absent = common::exchange(
+        net.leaf.ipc_port(),
+        "agent.workflow_get",
+        &json!({"run_id": "w-1-000999"}),
+        Duration::from_secs(10),
+    )
+    .expect("an answer");
+    assert_eq!(absent["error"]["code"], -32023, "{absent}");
+    assert_eq!(absent["error"]["data"]["reason"], "run_not_found");
     // 앞 실행의 스크립트는 아직 돌고 있다. 새 회차가 따로 시작한다.
     eventually("the task runs again", || work.runs() == 2);
     work.release();
@@ -565,13 +576,7 @@ fn a_run_the_machine_had_not_admitted_when_it_went_down_is_no_failure() {
         "agent.budget_reserve",
         json!({"cpu": "2", "holder": "someone", "ttl_ms": 600_000}),
     );
-    register_labeled(
-        &net.hub,
-        net.leaf.ipc_port(),
-        &net.leaf.record(),
-        "leaf-a",
-        &["listed.label"],
-    );
+    register(&net.hub, net.leaf.ipc_port(), &net.leaf.record(), "leaf-a");
     eventually("the leaf ends the run without starting it", || {
         runs(&net.leaf).iter().all(|(_, state)| state == "finished")
     });
@@ -622,6 +627,79 @@ fn a_cancel_while_the_hub_is_off_arrives_once_it_is_back() {
     free_again(&net.leaf);
     eventually("the attempt is settled", || settled(&net.master, &placed));
     assert_eq!(work.runs(), 1);
+}
+
+/// 다시 시작한 마스터는 러너가 없어도 맡긴 실행을 멈춘다. 러너가 그 실행을 이어받은 뒤에도 같다.
+#[test]
+fn a_cancel_after_the_master_restarts_stops_the_process() {
+    for with_runner in [false, true] {
+        let mut net = Net::new();
+        let work = Work::new();
+        let placed = net.place(&work);
+        if with_runner {
+            restart_master(&mut net.master);
+            // 상태를 묻는 간격(3초)이 지나 이어받은 실행을 한 번은 본 뒤다.
+            tasty_utils::time::sleep(Duration::from_secs(4));
+        } else {
+            net.master.crash();
+            boot(&mut net.master);
+        }
+        work.stays_running();
+        cancel(&net.master, &placed);
+        work.stopped();
+        free_again(&net.leaf);
+        assert_eq!(work.runs(), 1);
+    }
+}
+
+/// 맡은 머신의 프로세스 묶음에 아직 끝나지 않은 구성원이 있으면 마스터는 그 회차를 정리하지 않는다.
+///
+/// 구성원은 종료 신호를 받아도, 묶음 밖의 부모가 거둘 때까지 묶음에 남는다. 그 부모는 `reap`이 생길 때까지
+/// 거두지 않는다.
+#[test]
+fn the_attempt_stays_unsettled_until_the_machine_confirms_its_processes_ended() {
+    const LINGER: &str = r#"
+import os, sys, time
+d = sys.argv[1]
+group = os.getpgrp()
+if os.fork() == 0:
+    os.setpgid(0, 0)
+    null = os.open(os.devnull, os.O_RDWR)
+    for fd in (0, 1, 2):
+        os.dup2(null, fd)
+    member = os.fork()
+    if member == 0:
+        os.setpgid(0, group)
+        open(d + "/runs", "a").write("run\n")
+        time.sleep(240)
+        os._exit(0)
+    for _ in range(2400):
+        if os.path.exists(d + "/reap"):
+            break
+        time.sleep(0.1)
+    os.waitpid(member, 0)
+    os._exit(0)
+for _ in range(2400):
+    open(d + "/beat", "a").write("beat\n")
+    time.sleep(0.1)
+"#;
+    let net = Net::new();
+    let work = Work::new();
+    let mut definition = work.definition(&[LEAF_ONLY]);
+    let dir = work.0.path().to_str().expect("utf-8");
+    definition["jobs"][0]["graph"]["tasks"][0]["task"]["command"]["command"] =
+        json!(["python3", "-c", LINGER, dir]);
+    let placed = place_definition(&net.master, &work, &definition);
+    cancel(&net.master, &placed);
+    work.stopped();
+    eventually("the leaf reports the run finished", || {
+        runs(&net.leaf).iter().all(|(_, state)| state == "finished")
+    });
+    // 마스터가 끝난 실행을 몇 번 더 확인하는 동안에도 정리하지 않는다.
+    tasty_utils::time::sleep(Duration::from_secs(8));
+    assert!(!settled(&net.master, &placed));
+    std::fs::write(work.0.path().join_local("reap"), "").expect("reap");
+    eventually("the attempt is settled", || settled(&net.master, &placed));
 }
 
 /// 맡은 노드가 시작 표시만 남기고 꺼진 것과 같은 기록을 만든다. 그 노드는 다시 돌리지 않고 마스터가 새 회차를

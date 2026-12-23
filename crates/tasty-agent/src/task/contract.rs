@@ -456,7 +456,7 @@ fn contract_error(message: impl Into<String>) -> TaskFailure {
     TaskFailure::new(FailureStage::Input, message)
 }
 
-/// 정의의 계약을 검사한다.
+/// 정의의 계약을 검사한다. 이 머신에 무엇이 설치돼 있는지는 보지 않는다.
 pub fn check_contract(contract: &TaskContract, command: &TaskCommand) -> Result<(), TaskFailure> {
     if contract.contract_version != TASK_CONTRACT_V2 {
         return Err(contract_error(format!(
@@ -494,14 +494,13 @@ pub fn check_contract(contract: &TaskContract, command: &TaskCommand) -> Result<
     }
 
     if let TaskCommand::Agent {
-        provider,
         instruction,
         timeout_ms,
         session,
         ..
     } = command
     {
-        super::agent::check_command(provider, instruction, *timeout_ms).map_err(contract_error)?;
+        super::agent::check_command(instruction, *timeout_ms).map_err(contract_error)?;
         super::agent::check_session_input(contract, session).map_err(contract_error)?;
     }
     if let TaskCommand::HumanInput {

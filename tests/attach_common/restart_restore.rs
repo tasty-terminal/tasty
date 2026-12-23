@@ -6,7 +6,7 @@
 use super::*;
 #[cfg(not(feature = "gui"))]
 use common::spawn_diag::{self, ChildReaper, StderrCapture};
-use machines_recovery::{Host, eventually, restart, start_runner, task_state};
+use restartable_host::{Host, eventually, restart, start_runner, task_state};
 use tasty_utils::local_path::LocalPathExt as _;
 
 /// 목록의 각 줄에서 고른 칸만 남긴다. id 순으로 정렬해 순서가 달라도 같은 구성으로 본다.
@@ -117,7 +117,7 @@ fn a_restarted_host_keeps_the_runner_off_and_does_not_run_the_task_again() {
                   [ -e \"$0/go\" ] && exit 0; sleep 0.1; done; exit 1";
     let created = host.call(
         "agent.task_create",
-        json!({"task":{"name":"long",
+        json!({"task":{"name":"long","local":true,
             "command":{"kind":"run","command":["sh","-c",script,dir]}}}),
     );
     let run = created["run_id"].as_str().expect("run id");
@@ -167,7 +167,7 @@ fn the_workflow_workspace_refuses_to_close_and_is_the_same_after_a_restart() {
     // task 실행은 그 workspace 에서 돈다.
     let created = host.call(
         "agent.task_create",
-        json!({"task":{"command":{"kind":"run","command":["true"]}}}),
+        json!({"task":{"local":true,"command":{"kind":"run","command":["true"]}}}),
     );
     let run = created["run_id"].as_str().expect("run id");
     let task = common::task_run_of(|m, p| host.call(m, p), run, "task");

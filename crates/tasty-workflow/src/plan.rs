@@ -36,6 +36,9 @@ pub struct Template {
     pub name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub version: Option<String>,
+    /// 제출받은 머신에서만 돈다. 하위 정의에 없어도 부르는 실행이 그렇다면 함께 그렇다.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub local: bool,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub types: BTreeMap<String, TypeSchema>,
     #[serde(default, skip_serializing_if = "Map::is_empty")]
@@ -162,6 +165,7 @@ fn plan_template(
     Ok(Template {
         name: definition.name.clone(),
         version: definition.version.clone(),
+        local: definition.local,
         types: definition.types.clone(),
         inputs: definition.inputs.clone(),
         jobs: jobs.into_iter().flatten().collect(),

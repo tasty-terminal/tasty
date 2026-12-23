@@ -18,7 +18,7 @@ use crate::{NetworkNodes, Refusal};
 /// 맡은 머신이 workflow를 접수하는 요청.
 pub(crate) const SUBMIT_METHOD: &str = "agent.workflow_submit";
 
-fn text(refusal: Refusal) -> String {
+pub(crate) fn text(refusal: Refusal) -> String {
     format!("{} ({})", refusal.message, refusal.reason)
 }
 

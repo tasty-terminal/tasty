@@ -15,7 +15,7 @@ fn competing_runs_cannot_both_take_the_last_cpu() {
     let submit = |mode: &str| {
         server.call(
             "agent.workflow_submit",
-            json!({"workflow":{"contract_version":2,"jobs":[{"id":"execute","graph":{"tasks":[
+            json!({"workflow":{"contract_version":2,"local":true,"jobs":[{"id":"execute","graph":{"tasks":[
               {"id":"hold","task":{
                 "metadata":{"workflow_admission":mode,"resources":{"cpu":"1"}},
                 "command":{"kind":"run","command":["sleep","10"]}}}
@@ -98,11 +98,12 @@ fn a_task_gets_the_workflow_input_in_a_job_and_alone() {
     let server = TastyInstance::spawn();
     runner(&server);
     let check = json!({
+        "local":true,
         "input_schema":{"type":"object","fields":{"sha":{"type":"string"}}},
         "command":{"kind":"run","command":["sh","-c","grep -q -e abc123 -e def456"]},
         "input_mapping":{"stdin":true}});
     let definition = json!({
-        "contract_version":2,
+        "contract_version":2,"local":true,
         "inputs":{"commit":{"type":"string"}},
         "jobs":[{"id":"main",
             "graph":{"tasks":[
@@ -148,6 +149,7 @@ fn a_preprocess_runs_before_the_command_and_stops_it_when_it_fails() {
     let started = dir.path().join_local("started");
     let definition = |pre: &str| {
         json!({
+            "local":true,
             "input_schema":{"type":"object","fields":{"brief":{"type":"string"}}},
             "preprocess":{"command":["sh","-c",pre,"pre",note.to_str().expect("path")],
                 "timeout_ms":10000},
@@ -202,7 +204,7 @@ fn a_workflow_call_passes_a_directory_and_returns_the_child_job_document() {
             "bindings":{"dir":{"from_input":"dir"}}}]},
          "result":{"code":{"from_task":"check"}}}
     ]});
-    let body = json!({"workflow":{"contract_version":2,"jobs":[
+    let body = json!({"workflow":{"contract_version":2,"local":true,"jobs":[
         {"id":"parent","graph":{"tasks":[{"id":"call",
             "call":{"definition":child,"job":"read"},
             "bindings":{"dir":{"literal":dir}}}]},
@@ -232,7 +234,7 @@ fn a_run_takes_a_pool_element_or_is_not_admitted() {
     let server = TastyInstance::spawn();
     runner(&server);
     let workflow = |inputs: Value, from: Value, metadata: Value| {
-        json!({"contract_version":2,
+        json!({"contract_version":2,"local":true,
             "inputs":inputs,
             "jobs":[{"id":"work","graph":{"tasks":[{"id":"build","bindings":{"tree":from},
                 "task":{"command":{"kind":"run","command":["sleep","30"]},"metadata":metadata,

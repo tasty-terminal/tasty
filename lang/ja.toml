@@ -5168,9 +5168,6 @@ help = "マシンへの接続に使う tasty-attach プロファイル名"
 [cli.help._root.tool.machine.add.arg.this]
 help = "このマシン自身を登録し、一覧に送るリクエストがこのマシンにも来られるようにする。プロファイルは使わない"
 
-[cli.help._root.tool.machine.add.arg.labels]
-help = "このマシンを選ぶためのラベル(複数指定可): 英小文字、数字、'_'、'-'、'.'"
-
 [cli.help._root.tool.machine.list]
 about = "登録済みのマシンを JSON で出力する"
 
@@ -5247,7 +5244,7 @@ about = "拒否リストからデバイス ID を削除する。そのマスタ�
 help = "削除するデバイス ID"
 
 [cli.help._root.tool.network.pending]
-about = "このノードが上位へ送る項目の一覧を JSON で出力する: 項目ごとの定期通信の応答に載せた回数と時刻、上位が最後に取りに来た時刻。マスターでは受け取った項目も出力する"
+about = "このノードが上位へ送る項目の一覧を JSON で出力する: 項目ごとの定期通信の応答に載せた回数と時刻、上位が最後に取りに来た時刻。マスターでは受け取った項目も出力する。引き渡した提出は定義と入力の代わりに `name` と `request_key` を表示する"
 
 [cli.help._root.tool.network.exclude]
 about = "マスター専用: すべての構成から外すデバイス ID の一覧を表示する。`add` と `remove` で変更する"
@@ -5273,6 +5270,12 @@ about = "マスター専用: 保存されたグラフを JSON で出力する"
 [cli.help._root.tool.network.show.arg.failed]
 help = "最後に失敗した構成の地図を出力する"
 
+[cli.handed_over]
+waiting = "引き渡し待ち: このマシンには実行を作成していません。提出がネットワークのマスターに届くと、マスターが実行を作成します。リクエストキー: {}。`tasty tool network pending` で確認してください。"
+on_hold = "警告: このマシンはネットワークに属していないため、提出をここに保管し、自動では実行しません。"
+taken_on_join = "警告: このマシンがネットワークに入ると、上位ノードが提出を受け取り、マスターが実行します。"
+run_here = "警告: 今このマシンで実行するには、ワークフロー定義に `\"local\": true` を書くか `task-create --local` を使い、新しいリクエストキーで提出し直してください。保管した提出は残り、このマシンがネットワークに入ると実行されます。"
+
 [cli.machine]
 profile_or_this = "--profile <名前> か --this のどちらかを指定してください。"
 added = "追加: マシン '{}'。"
@@ -5280,7 +5283,6 @@ removed = "削除: マシン '{}'。"
 not_found = "'{}' という名前のマシンはありません。`tasty tool machine list` で確認してください。"
 exists = "'{}' という名前のマシンは既にあります。"
 bad_name = "'{}' はマシン名に使えません。英小文字、数字、'_'、'-' の 1〜64 文字にしてください。"
-bad_label = "'{}' はラベルに使えません。英小文字、数字、'_'、'-'、'.' の 1〜64 文字にしてください。"
 
 [cli.help._root.plugin]
 about = "プラグインの管理 (一覧、インストール、削除、有効化、無効化、ログ)"
@@ -6709,7 +6711,7 @@ about = "エージェントのタスク、barrier、リソースプール、redu
 
 [cli.help._root.agent.task-create]
 about = "タスクを 1 つ実行します。保存したタスク定義、またはここに書いたコマンドを使います"
-long = "タスクを 1 つ実行します。保存したタスク定義、またはここに書いたコマンドを使います。\n\nタスクは job 1 つとタスク 1 つからなるワークフロー実行になり、どちらも名前は `task` です。そのため、ほかの実行と同じように一覧に表示され、やり直しも削除もできます。応答は実行 id を返し、タスクが開始していれば `task-get` と `task-await` が受け取るタスク実行 id も返します。\n\n`task-run --action start`でタスクrunnerを明示的に起動してください。ホストの起動だけではrunnerは開始されません。runnerがないとReadyのタスクは待機したままとなり、task-awaitがタイムアウトすることがあります。"
+long = "タスクを 1 つ実行します。保存したタスク定義、またはここに書いたコマンドを使います。\n\nタスクは job 1 つとタスク 1 つからなるワークフロー実行になり、どちらも名前は `task` です。そのため、ほかの実行と同じように一覧に表示され、やり直しも削除もできます。応答は実行 id を返し、タスクが開始していれば `task-get` と `task-await` が受け取るタスク実行 id も返します。タスクをネットワークに引き渡した場合、応答には実行の代わりに `handed_over` があり、stderr に案内を出力します。\n\n`task-run --action start`でタスクrunnerを明示的に起動してください。ホストの起動だけではrunnerは開始されません。runnerがないとReadyのタスクは待機したままとなり、task-awaitがタイムアウトすることがあります。"
 
 [cli.help._root.agent.task-create.arg.name]
 help = "表示名"
@@ -6719,6 +6721,12 @@ help = "タスクのコマンドを JSON で指定します (例: `{\"kind\":\"r
 
 [cli.help._root.agent.task-create.arg.metadata]
 help = "メタデータ JSON（自由形式、task に付く）"
+
+[cli.help._root.agent.task-create.arg.local]
+help = "このマシンでタスクを実行する。指定しないとネットワークタスクになり、ネットワークのマスターではないマシンでは実行せずに引き渡す"
+
+[cli.help._root.agent.task-create.arg.labels]
+help = "タスクを実行するマシンに必要なラベル。複数を求めるには繰り返す"
 
 [cli.help._root.agent.task-create.arg.best_effort]
 help = "Tasty がデータをメモリだけに置いているときも実行を受け付ける。その実行は Tasty を終了すると失われる"
@@ -6797,7 +6805,7 @@ help = "形式: `table` | `json` | `dot`. デフォルト: `table` (親 ID 表).
 
 [cli.help._root.agent.workflow-submit]
 about = "保存されるワークフロー実行を提出します。実行は複数の job からなり、job 1 つは task グラフ 1 つで、必要な job がすべて終わり開始条件が真になると開きます"
-long = "保存されるワークフロー実行を提出します。実行は複数の job からなり、job 1 つは task グラフ 1 つで、必要な job がすべて終わり開始条件が真になると開きます。\n\n定義に直接書いたタスクは先にタスク定義として保存し、実行はその時点の各タスクのバージョンを使います。その後、実行全体を検証し、1 回のアトミックな書き込みで保存します。検証に失敗した定義は何も開始しません。前の job がない job は保存直後に開きます。"
+long = "保存されるワークフロー実行を提出します。実行は複数の job からなり、job 1 つは task グラフ 1 つで、必要な job がすべて終わり開始条件が真になると開きます。\n\n定義に直接書いたタスクは先にタスク定義として保存し、実行はその時点の各タスクのバージョンを使います。その後、実行全体を検証し、1 回のアトミックな書き込みで保存します。検証に失敗した定義は何も開始しません。前の job がない job は保存直後に開きます。\n\nネットワークのマスターではないマシンで `\"local\": true` のないワークフローを提出すると、実行を作らずネットワークに引き渡します。応答に `handed_over` があり、stderr に案内を出力し、終了コードは 0 です。"
 
 [cli.help._root.agent.workflow-submit.arg.dry_run]
 help = "ワークフローを実行せず、検証のみ行います"

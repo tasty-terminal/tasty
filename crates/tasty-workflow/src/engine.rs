@@ -53,13 +53,17 @@ pub struct SlotError {
     pub error: Error,
 }
 
-/// 실행을 만들 때 부르는 쪽이 정하는 것. 엔진은 어느 것도 판정에 쓰지 않는다.
+/// 실행을 만들 때 부르는 쪽이 정하는 것.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct StartOptions {
     /// 실행 id. 없으면 엔진이 정한다. 저장 키에 쓰므로 `[a-z0-9_-]` 여야 한다.
     pub run_id: Option<String>,
     pub request_key: Option<String>,
+    /// 요청 키와 함께 남기는 요청의 해시([`crate::record::RunRecord::request_digest`]).
+    pub request_digest: Option<String>,
     pub created_by_surface: Option<u32>,
+    /// 정의가 선언하지 않았어도 이 머신에서만 돌린다.
+    pub local: bool,
 }
 
 #[derive(Debug, PartialEq)]
@@ -114,7 +118,9 @@ impl<'a> Engine<'a> {
                 run.run_id = id;
             }
             run.request_key = options.request_key;
+            run.request_digest = options.request_digest;
             run.created_by_surface = options.created_by_surface;
+            run.local |= options.local;
             if let Some(size) = oversize(&run, limit) {
                 let message = format!(
                     "the workflow takes {size} bytes to record; one record holds at most {limit}"

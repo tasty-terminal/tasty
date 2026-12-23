@@ -9,7 +9,6 @@ description = "Task execution, runner lifecycle, hook completion, and engine tas
 tasty-agent = { path = "../tasty-agent" }
 tasty-memory = { path = "../tasty-memory" }
 tasty-ipc = { path = "../tasty-ipc" }
-tasty-machines = { path = "../tasty-machines" }
 tasty-network-nodes = { path = "../tasty-network-nodes" }
 tasty-utils = { path = "../tasty-utils" }
 serde = { version = "1", features = ["derive"] }

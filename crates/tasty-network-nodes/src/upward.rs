@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 
 use crate::membership::Membership;
 use crate::results::{Expected, Progress, Report, WORKFLOW_KIND};
+use crate::submit::{HandError, SUBMISSION_KIND, Submission};
 
 /// 주기 통신의 메서드 이름.
 pub const PULL_METHOD: &str = "network.pull";
@@ -123,7 +124,8 @@ pub struct Carried {
     pub slot: u64,
     pub kind: String,
     /// 이 항목을 받을 마스터의 기기 ID. 그 마스터의 네트워크에 속해 있을 때만 싣는다. 없으면 어느 마스터에나
-    /// 싣는다.
+    /// 싣는다. 제출은 처음 실을 때 정해지고, 받은 허브도 그대로 지킨다. 답을 잃었을 뿐 그 마스터가 받았을 수
+    /// 있어, 다른 마스터까지 받으면 두 번 돈다.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub master: Option<String>,
     #[serde(default)]
@@ -142,8 +144,10 @@ impl Carried {
 }
 
 /// 항목을 응답에 실어 보낸 기록.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Sent {
+    /// 마지막으로 실어 보낸 네트워크의 마스터.
+    pub to: String,
     pub count: u32,
     pub first_ms: u64,
     pub last_ms: u64,
@@ -204,6 +208,18 @@ impl Outbox {
         self.push_for(None, me, kind, body)
     }
 
+    /// 다음 순번과 자리 번호를 매긴 항목. 담지는 않는다.
+    fn next(&self, master: Option<String>, me: &str, kind: &str, body: Value) -> Carried {
+        Carried {
+            origin: me.to_string(),
+            seq: self.last_seq + 1,
+            slot: self.last_slot + 1,
+            kind: kind.to_string(),
+            master,
+            body,
+        }
+    }
+
     fn push_for(
         &mut self,
         master: Option<String>,
@@ -211,14 +227,7 @@ impl Outbox {
         kind: &str,
         body: Value,
     ) -> Result<Carried, PushError> {
-        let probe = Carried {
-            origin: me.to_string(),
-            seq: self.last_seq + 1,
-            slot: self.last_slot + 1,
-            kind: kind.to_string(),
-            master,
-            body,
-        };
+        let probe = self.next(master, me, kind, body);
         let bytes = probe.bytes();
         if bytes > ITEM_BYTES {
             return Err(PushError::TooLarge { bytes });
@@ -242,6 +251,41 @@ impl Outbox {
         Ok(true)
     }
 
+    /// 마스터에 넘길 제출을 항목으로 담는다. 이 노드가 담은 같은 제출이 목록에 있으면 담지 않고 그 항목을 준다.
+    /// 하위에서 받은 항목은 키가 같아도 보지 않는다. 같은 요청인지는 마스터가 가린다. 둘째 값은 새로 담았는지다.
+    pub fn hand_over(
+        &mut self,
+        me: &str,
+        submission: &Submission,
+    ) -> Result<(Carried, bool), HandError> {
+        let body = json!(submission);
+        let known = self.items.iter().map(|item| &item.carried).find(|item| {
+            item.kind == SUBMISSION_KIND && item.origin == me && item.body["key"] == submission.key
+        });
+        if let Some(known) = known {
+            return if known.body == body {
+                Ok((known.clone(), false))
+            } else {
+                Err(HandError::KeyTaken)
+            };
+        }
+        // 실을 때 받을 마스터를 적으므로 그 자리까지 센다. 기기 ID의 길이는 모두 같다.
+        let sent = self.next(Some(me.to_string()), me, SUBMISSION_KIND, body);
+        let bytes = sent.bytes();
+        if bytes > ITEM_BYTES {
+            let bytes = usize::try_from(bytes).unwrap_or(usize::MAX);
+            return Err(HandError::TooLarge { bytes });
+        }
+        self.last_seq += 1;
+        Ok((
+            self.add(Carried {
+                master: None,
+                ..sent
+            }),
+            true,
+        ))
+    }
+
     /// `master`에게 갈 항목 가운데 요청 키가 `key`인 workflow의 것이 남아 있는가.
     pub fn holds(&self, master: &str, key: &str) -> bool {
         self.items.iter().map(|item| &item.carried).any(|item| {
@@ -259,7 +303,7 @@ impl Outbox {
     }
 
     /// 자리 번호 순서로 `max_bytes`에 드는 만큼 싣고 실어 보낸 기록을 남긴다. 둘째 값은 실은 마지막
-    /// 항목의 자리 번호고, 실은 것이 없으면 `ack`다. `master`가 아닌 마스터의 항목은 싣지 않고 남긴다.
+    /// 항목의 자리 번호고, 실은 것이 없으면 `ack`다. 다른 마스터에게 갈 항목은 싣지 않고 남긴다.
     pub fn page(
         &mut self,
         master: &str,
@@ -273,18 +317,25 @@ impl Outbox {
             if !item.carried.goes_to(master) {
                 continue;
             }
-            used = used.saturating_add(item.carried.bytes()).saturating_add(1);
+            let mut sending = item.carried.clone();
+            if sending.kind == SUBMISSION_KIND {
+                sending.master = Some(master.to_string());
+            }
+            used = used.saturating_add(sending.bytes()).saturating_add(1);
             if used > max_bytes {
                 break;
             }
-            let sent = item.sent.get_or_insert(Sent {
+            item.carried.master.clone_from(&sending.master);
+            let sent = item.sent.get_or_insert_with(|| Sent {
+                to: String::new(),
                 count: 0,
                 first_ms: now_ms,
                 last_ms: now_ms,
             });
+            sent.to = master.to_string();
             sent.count = sent.count.saturating_add(1);
             sent.last_ms = now_ms;
-            carried.push(item.carried.clone());
+            carried.push(sending);
         }
         let next = carried.last().map_or(ack, |last| last.slot);
         if !carried.is_empty() {
@@ -383,8 +434,9 @@ pub struct Handled {
     pub handled_at_ms: u64,
 }
 
-/// 마스터의 받은 항목 목록. 받아 저장한 항목(`waiting`)을 하나씩 꺼내 처리하고, 처리한 항목의
-/// `(처음 만든 기기 ID, 순번)`을 남겨 같은 항목이 다시 와도 한 번만 처리한다. workflow의 상태는
+/// 마스터의 받은 항목 목록. 받아 저장한 항목(`waiting`)을 처리한 뒤에 꺼내고, 처리한 항목의
+/// `(처음 만든 기기 ID, 순번)`을 남겨 같은 항목이 다시 와도 한 번만 처리한다. 넘어온 제출과 그 밖의 항목은
+/// 따로 처리해, 어느 쪽이 막혀도 다른 쪽은 나아간다. workflow의 상태는
 /// 여기 두지 않고 받는 그때 `expected`에 반영한다. 앞 항목의 처리가 막혀도 결과가 기다리지 않게 하려는 것이다.
 /// 다시 온 것은 `expected`가 순번과 종결로 가린다.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -480,17 +532,39 @@ impl Inbox {
         }
     }
 
-    /// 받은 항목 하나를 꺼내 처리한 것으로 적는다. 꺼낼 것이 없으면 `None`이다.
-    pub fn handle_next(&mut self, now_ms: u64) -> Option<Handled> {
-        if self.waiting.is_empty() {
-            return None;
-        }
-        let item = self.waiting.remove(0);
+    /// 받은 순서로 첫째인, 제출이 아닌 항목.
+    pub fn next_change(&self) -> Option<&Carried> {
+        self.waiting
+            .iter()
+            .find(|item| item.kind != SUBMISSION_KIND)
+    }
+
+    /// 아직 처리하지 않은 제출.
+    pub fn submissions(&self) -> impl Iterator<Item = &Carried> {
+        self.waiting
+            .iter()
+            .filter(|item| item.kind == SUBMISSION_KIND)
+    }
+
+    /// 처리를 마친 항목을 꺼내 처리한 것으로 적는다. `body`가 있으면 그것을 내용으로 남긴다. 기다리는 항목이
+    /// 아니면 `None`이다.
+    pub fn finish(
+        &mut self,
+        origin: &str,
+        seq: u64,
+        body: Option<Value>,
+        now_ms: u64,
+    ) -> Option<Handled> {
+        let at = self
+            .waiting
+            .iter()
+            .position(|item| item.origin == origin && item.seq == seq)?;
+        let item = self.waiting.remove(at);
         let handled = Handled {
             origin: item.origin,
             seq: item.seq,
             kind: item.kind,
-            body: item.body,
+            body: body.unwrap_or(item.body),
             handled_at_ms: now_ms,
         };
         self.handled.push(handled.clone());

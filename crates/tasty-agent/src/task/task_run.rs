@@ -107,15 +107,26 @@ fn reduce_input_schema() -> TypeSchema {
 }
 
 impl RunDefinition {
-    /// 저장된 정의의 내용을 읽는다.
+    /// 사용자가 적은 정의의 내용을 읽는다.
     pub fn read(content: &Value) -> std::result::Result<Self, TaskFailure> {
+        Self::of(crate::task_def::read_written(content))
+    }
+
+    /// 배치를 맡기는 실행으로 바꾼 내용([`super::placed::rewrite`])까지 읽는다.
+    pub fn read_runnable(content: &Value) -> std::result::Result<Self, TaskFailure> {
+        Self::of(crate::task_def::read_content(content))
+    }
+
+    fn of(
+        read: std::result::Result<crate::task_def::TaskSpec, crate::task_def::TaskDefError>,
+    ) -> std::result::Result<Self, TaskFailure> {
         let failed = |e: crate::task_def::TaskDefError| match e {
             crate::task_def::TaskDefError::Invalid { reason, location } => {
                 refusal(reason.to_string(), location)
             }
             other => refusal(other.to_string(), ""),
         };
-        let spec = crate::task_def::read_content(content).map_err(failed)?;
+        let spec = read.map_err(failed)?;
         let input_schema = match &spec.command {
             TaskCommand::Reduce { .. } => Some(reduce_input_schema()),
             _ => spec.input_schema,
@@ -138,7 +149,16 @@ impl RunDefinition {
         })
     }
 
-    /// 이 정의로 실행할 수 있는지 본다.
+    /// 이 정의에 필요한 것이 이 머신에 있는지 본다. 이 머신에서 돌릴 정의에만 묻는다.
+    pub fn check_installed(&self) -> std::result::Result<(), TaskFailure> {
+        match &self.command {
+            TaskCommand::Agent { provider, .. } => super::agent::check_provider(provider)
+                .map_err(|why| refusal(why, "/command/provider")),
+            _ => Ok(()),
+        }
+    }
+
+    /// 어느 머신에서도 실행할 수 없는 정의면 거절한다.
     fn check(&self, task_id: &str) -> std::result::Result<(), TaskFailure> {
         super::contract::check_contract(&self.contract, &self.command)?;
         super::binding::check_run_inputs(task_id, &self.contract, &self.command)
@@ -152,6 +172,47 @@ impl RunDefinition {
     }
 }
 
+/// 어느 머신에서 어떤 입력으로 요청해도 실행할 수 없는 정의면 거절한다. 설치 상태는 보지 않는다.
+pub fn check_definition(
+    task_id: &str,
+    definition: &RunDefinition,
+    record_limit: usize,
+) -> std::result::Result<(), TaskFailure> {
+    definition.check(task_id)?;
+    let run = run_task(0, empty_origin(task_id), definition.clone(), 0);
+    super::record_limit::check(&run, "the request", record_limit).map_err(|why| refusal(why, ""))
+}
+
+/// 배치를 맡기면 원래 내용이 그대로 있어도 기록이 커진다. 어떤 입력으로 요청해도 맡기는 실행의 기록이 상한을
+/// 넘으면 거절한다. 이 머신이 직접 돌리는 내용은 [`check_definition`] 이 본 그대로다.
+pub fn check_placed(
+    task_id: &str,
+    content: &Value,
+    record_limit: usize,
+) -> std::result::Result<(), TaskFailure> {
+    let mut origin = empty_origin(task_id);
+    match super::placed::rewrite(content, &mut origin, false)? {
+        Some(placed) => {
+            let placed = RunDefinition::read_runnable(&placed)?;
+            check_definition(task_id, &placed, record_limit)
+        }
+        None => Ok(()),
+    }
+}
+
+fn empty_origin(task_id: &str) -> RunOrigin {
+    RunOrigin {
+        key: String::new(),
+        task_id: task_id.to_string(),
+        version: String::new(),
+        input: Value::Null,
+        elements: BTreeMap::new(),
+        keep: Vec::new(),
+        refused: None,
+        retried: false,
+    }
+}
+
 /// 요청을 실행 기록으로 만든다. 저장하지는 않는다. 실행할 수 없는 정의면 그 까닭을 기록에 남기고
 /// (`refused`), 러너가 그것으로 실패시킨다.
 pub fn new_run(
@@ -161,7 +222,11 @@ pub fn new_run(
     now_ms: u64,
     record_limit: usize,
 ) -> Task {
-    let checked = definition.and_then(|found| found.check(&origin.task_id).map(|()| found));
+    let checked = definition.and_then(|found| {
+        found.check(&origin.task_id)?;
+        found.check_installed()?;
+        Ok(found)
+    });
     let mut task = match checked {
         Ok(found) => run_task(workspace_id, origin.clone(), found, now_ms),
         Err(why) => {

@@ -5319,9 +5319,6 @@ help = "连接该机器所用的 tasty-attach 配置名称"
 [cli.help._root.tool.machine.add.arg.this]
 help = "登记本机自身,使发往列表的请求也可以落到本机。不使用配置"
 
-[cli.help._root.tool.machine.add.arg.labels]
-help = "用于选择这台机器的标签(可重复指定):小写字母、数字、'_'、'-'、'.'"
-
 [cli.help._root.tool.machine.list]
 about = "以 JSON 输出已登记的机器"
 
@@ -5398,7 +5395,7 @@ about = "从拒绝列表中移除设备 ID。该主节点下次配置时会重�
 help = "要移除的设备 ID"
 
 [cli.help._root.tool.network.pending]
-about = "以 JSON 输出此节点待上送的项目:每个项目随周期通信应答发出的次数和时间,以及上级最近一次拉取的时间。在主节点上还输出已收到的项目"
+about = "以 JSON 输出此节点待上送的项目:每个项目随周期通信应答发出的次数和时间,以及上级最近一次拉取的时间。在主节点上还输出已收到的项目。已移交的提交显示 `name` 和 `request_key`,不显示其定义和输入"
 
 [cli.help._root.tool.network.exclude]
 about = "仅主节点: 打印所有配置都会排除的设备 ID 列表,用 `add` 和 `remove` 修改"
@@ -5424,6 +5421,12 @@ about = "仅主节点:以 JSON 输出已保存的图"
 [cli.help._root.tool.network.show.arg.failed]
 help = "输出最近一次失败配置的地图"
 
+[cli.handed_over]
+waiting = "等待移交：未在这台机器上创建运行。提交到达网络主节点后，由主节点创建运行。请求键：{}。请用 `tasty tool network pending` 查看。"
+on_hold = "警告：这台机器不属于任何网络，提交保留在此处，不会自动运行。"
+taken_on_join = "警告：这台机器加入网络后，上级节点会取走该提交，由主节点运行。"
+run_here = "警告：要现在在这台机器上运行，请在工作流定义中写入 `\"local\": true`，或使用 `task-create --local`，并以新的请求键重新提交。保留的提交仍会留在此处，这台机器加入网络后会运行。"
+
 [cli.machine]
 profile_or_this = "请指定 --profile <名称> 或 --this 之一。"
 added = "已添加:机器 '{}'。"
@@ -5431,7 +5434,6 @@ removed = "已移除:机器 '{}'。"
 not_found = "没有名为 '{}' 的机器。请用 `tasty tool machine list` 查看。"
 exists = "名为 '{}' 的机器已存在。"
 bad_name = "'{}' 不能用作机器名称。请使用 1~64 个小写字母、数字、'_'、'-'。"
-bad_label = "'{}' 不能用作标签。请使用 1~64 个小写字母、数字、'_'、'-'、'.'。"
 
 [cli.help._root.plugin]
 about = "管理插件（list、install、remove、enable、disable、logs）"
@@ -6913,7 +6915,7 @@ about = "智能体任务、屏障、资源池、归约器和速率限制"
 
 [cli.help._root.agent.task-create]
 about = "运行一个任务：已保存的任务定义，或在此给出的命令"
-long = "运行一个任务：已保存的任务定义，或在此给出的命令。\n\n该任务会成为一个由一个 job 和一个任务组成的工作流运行，两者的名称都是 `task`，因此可以像其他运行一样列出、重试和删除。应答给出运行 ID；如果任务已开始，还会给出 `task-get` 和 `task-await` 接受的任务运行 ID。\n\n使用 `task-run --action start` 显式启动任务运行器；宿主启动时不会自动启动运行器。没有运行器时，就绪任务会留在队列中，task-await 可能超时。"
+long = "运行一个任务：已保存的任务定义，或在此给出的命令。\n\n该任务会成为一个由一个 job 和一个任务组成的工作流运行，两者的名称都是 `task`，因此可以像其他运行一样列出、重试和删除。应答给出运行 ID；如果任务已开始，还会给出 `task-get` 和 `task-await` 接受的任务运行 ID。任务移交给网络时，应答中有 `handed_over` 而没有运行，并在 stderr 输出提示。\n\n使用 `task-run --action start` 显式启动任务运行器；宿主启动时不会自动启动运行器。没有运行器时，就绪任务会留在队列中，task-await 可能超时。"
 
 [cli.help._root.agent.task-create.arg.name]
 help = "显示名称"
@@ -6923,6 +6925,12 @@ help = "JSON 形式的 TaskCommand（例如 `{\"kind\":\"run\",\"command\":[\"ca
 
 [cli.help._root.agent.task-create.arg.metadata]
 help = "元数据 JSON（自由格式，附加到任务）"
+
+[cli.help._root.agent.task-create.arg.local]
+help = "在这台机器上运行任务。不指定时任务为网络任务：在不是网络主节点的机器上不会运行，而是移交给网络"
+
+[cli.help._root.agent.task-create.arg.labels]
+help = "运行任务的机器必须具有的标签。重复指定可要求多个标签"
 
 [cli.help._root.agent.task-create.arg.best_effort]
 help = "即使 Tasty 只在内存中保存数据，也接受此运行。Tasty 退出后该运行会丢失"
@@ -7001,7 +7009,7 @@ help = "格式：table | json | dot。默认值：table（父 ID 表）。表中
 
 [cli.help._root.agent.workflow-submit]
 about = "提交一个会被存储的工作流运行：由多个 job 组成，每个 job 是一个任务图，在其所需的 job 全部结束且开始条件成立时打开"
-long = "提交一个会被存储的工作流运行：由多个 job 组成，每个 job 是一个任务图，在其所需的 job 全部结束且开始条件成立时打开。\n\n直接写在定义中的任务会先保存为任务定义，运行使用各任务当时的版本。随后校验整个运行，并以一次原子写入保存；校验失败的定义不会启动任何内容。没有前置 job 的 job 在保存后立即打开。"
+long = "提交一个会被存储的工作流运行：由多个 job 组成，每个 job 是一个任务图，在其所需的 job 全部结束且开始条件成立时打开。\n\n直接写在定义中的任务会先保存为任务定义，运行使用各任务当时的版本。随后校验整个运行，并以一次原子写入保存；校验失败的定义不会启动任何内容。没有前置 job 的 job 在保存后立即打开。\n\n在不是网络主节点的机器上提交没有 `\"local\": true` 的工作流时，不会在此创建运行，而是移交给网络：应答中有 `handed_over`，在 stderr 输出提示，退出码为 0。"
 
 [cli.help._root.agent.workflow-submit.arg.dry_run]
 help = "仅验证工作流，不运行"

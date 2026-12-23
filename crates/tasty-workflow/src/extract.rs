@@ -248,7 +248,8 @@ impl<'t> Inliner<'t> {
 }
 
 /// 최상위 `tasks` 에 선언한 task 하나만 실행하는 정의를 만든다. 그 task 의 입력 필드가 그대로 실행
-/// 입력이 되고, 출력은 job `task` 의 결과 `output` 이다. 돌려주는 정의는 [`extract`] 를 거쳐야 한다.
+/// 입력이 되고, 출력은 job `task` 의 결과 `output` 이다. 정의나 그 task 가 `local` 이면
+/// 만든 정의도 그렇다. 돌려주는 정의는 [`extract`] 를 거쳐야 한다.
 pub fn standalone(definition: &Value, name: &str) -> Checked<Value> {
     let declared = declarations(definition)?;
     let Some(content) = declared.get(name) else {
@@ -276,10 +277,13 @@ pub fn standalone(definition: &Value, name: &str) -> Checked<Value> {
         .map(|field| (field.clone(), json!({ "from_input": field })))
         .collect();
     let mut out = Map::new();
-    for key in ["contract_version", "types"] {
+    for key in ["contract_version", "local", "types"] {
         if let Some(v) = definition.get(key) {
             out.insert(key.to_string(), v.clone());
         }
+    }
+    if content.get("local") == Some(&json!(true)) {
+        out.insert("local".into(), json!(true));
     }
     out.insert("name".into(), json!(name));
     out.insert("tasks".into(), json!({ name: content }));
@@ -296,8 +300,14 @@ pub fn standalone(definition: &Value, name: &str) -> Checked<Value> {
 }
 
 /// 저장된 task 하나만 실행하는 정의를 만든다. 자리 id 는 [`STANDALONE_JOB`] 이고, `input` 은 그 task 의
-/// 입력 타입이다. 입력 필드가 그대로 실행 입력이 되고 출력은 job `task` 의 결과 `output` 이다.
-pub fn single(task_id: &str, input: &TypeSchema, name: Option<&str>) -> Checked<Value> {
+/// 입력 타입이다. 입력 필드가 그대로 실행 입력이 되고 출력은 job `task` 의 결과 `output` 이다. `local` 은 그 task 의
+/// 내용이 적은 값이다.
+pub fn single(
+    task_id: &str,
+    input: &TypeSchema,
+    name: Option<&str>,
+    local: bool,
+) -> Checked<Value> {
     let refuse = |why: String| DefinitionError::new(why, "/input_schema");
     let schema = serde_json::to_value(input).map_err(|e| refuse(e.to_string()))?;
     let fields = match schema.get("fields").and_then(Value::as_object) {
@@ -325,6 +335,9 @@ pub fn single(task_id: &str, input: &TypeSchema, name: Option<&str>) -> Checked<
     });
     if let Some(name) = name {
         out["name"] = json!(name);
+    }
+    if local {
+        out["local"] = json!(true);
     }
     Ok(out)
 }

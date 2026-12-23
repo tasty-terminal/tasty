@@ -3626,6 +3626,7 @@ fn typed_int64_outputs_survive_javascript_through_ipc_and_cli() {
     let created = tasty.call(
         "agent.task_create",
         json!({"task": {
+            "local": true,
             "command": {"kind": "run", "command": ["true"]},
             "output_schema": {"type": "list", "items": {"type": "int64"}},
             "postprocess": {"command": ["sh", "-c", printed], "timeout_ms": 10000}}}),
@@ -3677,7 +3678,7 @@ fn typed_workflow(
 ) -> serde_json::Value {
     let args_script = format!("printf '%s\\n' \"$1\" >> '{}'", args_log.display());
     let stdin_script = format!("cat >> '{}'", stdin_log.display());
-    json!({"contract_version": 2, "name": TYPED, "jobs": [{"id": "main", "graph": {"tasks": [
+    json!({"contract_version": 2, "name": TYPED, "local": true, "jobs": [{"id": "main", "graph": {"tasks": [
         {"id": "use.args",
          "bindings": {"n": {"from_task": "count.src"}},
          "task": {
@@ -3760,7 +3761,7 @@ fn stopped_runner_holds_a_submitted_task(tasty: &TastyInstance, dir: &std::path:
     let script = format!("echo once >> '{}'", later_log.display());
     let created = tasty.call(
         "agent.task_create",
-        json!({"task": {"command": {"kind": "run", "command": ["sh", "-c", script]}}}),
+        json!({"task": {"local": true, "command": {"kind": "run", "command": ["sh", "-c", script]}}}),
     );
     let run_id = created["run_id"].as_str().expect("run id");
     let id = common::task_run_of(|m, p| tasty.call(m, p), run_id, "task");

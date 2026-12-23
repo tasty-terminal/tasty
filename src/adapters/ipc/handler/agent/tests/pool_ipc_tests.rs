@@ -211,7 +211,7 @@ fn an_element_connected_to_a_task_is_not_released_through_the_terminal_command()
 /// `slots` 의 요소를 `tree` 입력으로 받는 task 하나짜리 workflow. `from` 은 요소의 출처다.
 fn workflow_with(inputs: Value, from: Value, metadata: Value) -> Value {
     let schema = json!({"type": "object", "fields": {"tree": {"type": "pool_element"}}});
-    json!({"contract_version": 2, "name": "one",
+    json!({"contract_version": 2, "local": true, "name": "one",
         "inputs": inputs,
         "jobs": [{"id": "work", "graph": {"tasks": [{"id": "build",
             "task": {"command": {"kind": "run", "command": ["true"]},

@@ -21,13 +21,11 @@ use tasty_memory::MemoryStorage;
 
 use crate::TaskService;
 
-/// 실행을 맡긴 머신.
+/// 실행을 맡긴 네트워크의 머신.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlacedOn {
     pub machine: String,
-    /// 네트워크를 거쳐 맡겼을 때만 있다. 머신 목록에서 직접 고른 머신은 이름만 적는다.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub device_id: Option<String>,
+    pub device_id: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -257,7 +255,7 @@ fn placed_on(task: &Task) -> Option<PlacedOn> {
     let text = |key: &str| Some(status.get(key)?.as_str()?.to_string());
     Some(PlacedOn {
         machine: text("machine")?,
-        device_id: text("device_id"),
+        device_id: text("device_id")?,
     })
 }
 
@@ -465,7 +463,7 @@ mod tests {
             "request_key": SECRET, "accepted": true});
         let expected = Some(PlacedOn {
             machine: "leaf-a".into(),
-            device_id: Some("d1".into()),
+            device_id: "d1".into(),
         });
         let mut run = place(status);
         let shown = TaskRunCard::new(run.clone(), None);
@@ -485,9 +483,6 @@ mod tests {
         run.accepted = None;
         assert_eq!(TaskRunCard::new(run, None).placed_on, expected);
 
-        let listed = place(json!({"state": "running", "machine": "box", "run_id": "r1"}));
-        let listed = TaskRunCard::new(listed, None).placed_on.unwrap();
-        assert_eq!((listed.machine.as_str(), listed.device_id), ("box", None));
         let waiting = place(json!({"state": "waiting", "reason": "none is free"}));
         assert_eq!(TaskRunCard::new(waiting, None).placed_on, None);
         // 이 머신이 부르는 다른 메서드의 접수 응답은 머신 이름으로 읽지 않는다.

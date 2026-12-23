@@ -22,6 +22,7 @@ mod engine;
 mod error;
 mod extract;
 mod graph;
+mod network;
 mod plan;
 mod ports;
 mod prepare;
@@ -42,8 +43,8 @@ pub use error::{DefinitionError, Error, Failure, Refusal, Result};
 pub use extract::{extract, single, standalone};
 pub use plan::{Call, Job, Plan, Slot, Template, Work, plan};
 pub use ports::{
-    ElementFrom, Host, PinnedTask, RunRequest, RunStore, SaveError, TaskContract, TaskRunReport,
-    TaskRunState, TaskRuns, Unavailable, Write,
+    ElementFrom, Host, PinnedTask, Refused, RunRequest, RunStore, SaveError, TaskContract,
+    TaskRunReport, TaskRunState, TaskRuns, Unavailable, Write,
 };
 pub use prepare::Prepared;
 pub use read::{

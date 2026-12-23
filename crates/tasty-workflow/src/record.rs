@@ -52,6 +52,9 @@ pub struct RunRecord {
     pub created_at: u64,
     /// 제출 요청의 키. 응답을 잃은 호출자가 실행을 찾는 데 쓴다.
     pub request_key: Option<String>,
+    /// 키를 준 제출의 정의와 입력에서 만든 해시. 같은 키로 온 제출이 같은 요청인지 가린다.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request_digest: Option<String>,
     /// 제출한 surface. 목록을 거르는 데만 쓴다.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub created_by_surface: Option<u32>,

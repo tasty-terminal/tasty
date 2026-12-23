@@ -58,6 +58,8 @@ pub struct RunRequest {
     pub elements: BTreeMap<String, ElementFrom>,
     /// 실행이 성공해도 풀에 돌려주지 않을 요소 필드.
     pub keep: Vec<String>,
+    /// 이 머신에서 돌린다. 아니면 task 쪽이 머신을 골라 맡길 수 있다.
+    pub here: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -108,6 +110,14 @@ pub enum SaveError {
     Unavailable(Unavailable),
 }
 
+/// 네트워크의 머신에 맡길 수 없는 task 와 그 까닭.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Refused {
+    pub message: String,
+    /// task 내용 안의 JSON Pointer.
+    pub location: String,
+}
+
 /// task 정의와 task 실행. task 쪽이 구현한다. 실행 id 와 요청 키는 저장 키에 쓸 수 있는 글자
 /// (`[a-z0-9._-]`)여야 한다.
 pub trait TaskRuns {
@@ -116,6 +126,8 @@ pub trait TaskRuns {
     /// task 의 지금 판. 그런 task 가 없으면 없다.
     fn pin(&self, task_id: &str) -> Result<Option<PinnedTask>, Unavailable>;
     fn contract(&self, task: &PinnedTask) -> Result<TaskContract, Unavailable>;
+    /// 그 task 를 네트워크의 머신에 맡길 수 있는가. 자리의 연결이 아니라 task 의 내용만 본다.
+    fn placeable(&self, task: &PinnedTask) -> Result<Result<(), Refused>, Unavailable>;
     /// 실행을 요청하고 실행 id 를 받는다. 같은 키로 이미 만든 실행이 있으면 그것을 돌려준다. 실행하지
     /// 못할 까닭이 있으면 실행이 실패로 끝나고, 이 호출의 오류는 답하지 못했다는 뜻뿐이다.
     fn request(&self, request: &RunRequest) -> Result<String, Unavailable>;

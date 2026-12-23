@@ -13,14 +13,13 @@ use crate::out::outln;
 fn explain(error: RegistryError) -> anyhow::Error {
     match error {
         RegistryError::BadName(name) => anyhow!("{}", t_fmt("cli.machine.bad_name", &name)),
-        RegistryError::BadLabel(label) => anyhow!("{}", t_fmt("cli.machine.bad_label", &label)),
         RegistryError::Exists(name) => anyhow!("{}", t_fmt("cli.machine.exists", &name)),
         other => anyhow!("{other}"),
     }
 }
 
 fn row(name: &str, machine: &Machine) -> Value {
-    let mut out = json!({"name": name, "labels": machine.labels});
+    let mut out = json!({"name": name});
     if machine.this_machine {
         out["this_machine"] = json!(true);
     } else {
@@ -55,7 +54,6 @@ pub fn run(command: &MachineCommands) -> Result<()> {
             name,
             profile,
             this,
-            labels,
         } => {
             let profile = match (profile, this) {
                 (Some(profile), false) => profile.clone(),
@@ -72,7 +70,6 @@ pub fn run(command: &MachineCommands) -> Result<()> {
             let machine = Machine {
                 profile,
                 this_machine: *this,
-                labels: labels.clone(),
             };
             Machines::edit(&path, |list| list.add(name, machine)).map_err(explain)?;
             outln!("{}", t_fmt("cli.machine.added", name))?;

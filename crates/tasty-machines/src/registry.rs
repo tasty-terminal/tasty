@@ -16,9 +16,6 @@ pub struct Machine {
     /// 목록을 가진 이 머신 자신이다. 프로필 없이 이 머신의 Tasty 포트로 바로 닿는다.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub this_machine: bool,
-    /// 이 머신을 고르는 데 쓰는 라벨. 뜻은 쓰는 쪽이 정한다.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub labels: Vec<String>,
 }
 
 /// 이름으로 찾는 머신 목록.
@@ -35,8 +32,6 @@ pub enum RegistryError {
     NoHome,
     /// 이름이 `[a-z0-9_-]` 1~64자가 아니다.
     BadName(String),
-    /// 라벨이 `[a-z0-9_.-]` 1~64자가 아니다.
-    BadLabel(String),
     /// 같은 이름의 머신이 이미 있다.
     Exists(String),
     /// 파일을 읽거나 쓰지 못했다.
@@ -50,7 +45,6 @@ impl std::fmt::Display for RegistryError {
         match self {
             Self::NoHome => write!(f, "the Tasty data home is unknown"),
             Self::BadName(name) => write!(f, "machine name {name:?} is not [a-z0-9_-]{{1,64}}"),
-            Self::BadLabel(label) => write!(f, "label {label:?} is not [a-z0-9_.-]{{1,64}}"),
             Self::Exists(name) => write!(f, "machine {name:?} already exists"),
             Self::Io(path, error) => write!(f, "{}: {error}", path.display()),
             Self::Format(path, error) => write!(f, "{}: {error}", path.display()),
@@ -66,14 +60,6 @@ pub fn valid_name(name: &str) -> bool {
         && name
             .bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
-}
-
-/// 라벨로 쓸 수 있는 문자열인가.
-pub fn valid_label(label: &str) -> bool {
-    (1..=64).contains(&label.len())
-        && label.bytes().all(|b| {
-            b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'_' | b'-' | b'.')
-        })
 }
 
 impl Machine {
@@ -161,24 +147,18 @@ impl Machines {
             Machine {
                 profile: String::new(),
                 this_machine: true,
-                labels: Vec::new(),
             },
         )
     }
 
-    /// 머신을 더한다. 같은 이름이 있으면 거절한다. 라벨은 정렬하고 겹친 것을 하나로 둔다.
-    pub fn add(&mut self, name: &str, mut machine: Machine) -> Result<(), RegistryError> {
+    /// 머신을 더한다. 같은 이름이 있으면 거절한다.
+    pub fn add(&mut self, name: &str, machine: Machine) -> Result<(), RegistryError> {
         if !valid_name(name) {
             return Err(RegistryError::BadName(name.to_string()));
-        }
-        if let Some(bad) = machine.labels.iter().find(|label| !valid_label(label)) {
-            return Err(RegistryError::BadLabel(bad.clone()));
         }
         if self.machines.contains_key(name) {
             return Err(RegistryError::Exists(name.to_string()));
         }
-        machine.labels.sort();
-        machine.labels.dedup();
         self.machines.insert(name.to_string(), machine);
         Ok(())
     }
@@ -208,11 +188,10 @@ impl Machines {
 mod tests {
     use super::*;
 
-    fn machine(profile: &str, labels: &[&str]) -> Machine {
+    fn machine(profile: &str) -> Machine {
         Machine {
             profile: profile.to_string(),
             this_machine: false,
-            labels: labels.iter().map(|l| (*l).to_string()).collect(),
         }
     }
 
@@ -224,7 +203,7 @@ mod tests {
             for n in 0..8 {
                 let path = &path;
                 scope.spawn(move || {
-                    Machines::edit(path, |list| list.add(&format!("m{n}"), machine("box", &[])))
+                    Machines::edit(path, |list| list.add(&format!("m{n}"), machine("box")))
                         .unwrap();
                 });
             }
@@ -232,7 +211,7 @@ mod tests {
         assert_eq!(Machines::load_from(&path).unwrap().iter().count(), 8);
         let refused = Machines::edit(&path, |list| {
             list.remove("m0");
-            list.add("m1", machine("box", &[]))
+            list.add("m1", machine("box"))
         });
         assert!(matches!(refused, Err(RegistryError::Exists(_))));
         assert_eq!(Machines::load_from(&path).unwrap().iter().count(), 8);
@@ -246,7 +225,7 @@ mod tests {
         list.remove("this-machine");
         let me = Machine {
             this_machine: true,
-            ..machine("", &["gpu"])
+            ..machine("")
         };
         list.add("desk", me).unwrap();
         list.add_this_machine().unwrap();
@@ -259,13 +238,9 @@ mod tests {
         let me = Machine {
             profile: String::new(),
             this_machine: true,
-            labels: vec!["linux".into()],
         };
         let text = serde_json::to_value(&me).unwrap();
-        assert_eq!(
-            text,
-            serde_json::json!({"this_machine": true, "labels": ["linux"]})
-        );
+        assert_eq!(text, serde_json::json!({"this_machine": true}));
         assert_eq!(serde_json::from_value::<Machine>(text).unwrap(), me);
         // 앞서 쓴 목록의 항목은 다른 머신으로 읽힌다.
         let old: Machine = serde_json::from_value(serde_json::json!({"profile": "box"})).unwrap();
@@ -280,34 +255,44 @@ mod tests {
         let path = dir.path().join_local("nested").join_local("machines.json");
         assert!(Machines::load_from(&path).unwrap().is_empty());
         let mut list = Machines::default();
-        list.add("build-box", machine("box", &["linux", "gpu", "linux"]))
-            .unwrap();
+        list.add("build-box", machine("box")).unwrap();
         list.save_to(&path).unwrap();
         let read = Machines::load_from(&path).unwrap();
         assert_eq!(read, list);
-        assert_eq!(read.get("build-box").unwrap().labels, ["gpu", "linux"]);
         assert!(!path.with_extension("json.partial").exists());
     }
 
     #[test]
-    fn add_refuses_a_bad_name_a_bad_label_and_a_taken_name() {
+    fn add_refuses_a_bad_name_and_a_taken_name() {
         let mut list = Machines::default();
         assert!(matches!(
-            list.add("../x", machine("p", &[])),
+            list.add("../x", machine("p")),
             Err(RegistryError::BadName(_))
         ));
+        list.add("a", machine("p")).unwrap();
         assert!(matches!(
-            list.add("a", machine("p", &["Has Space"])),
-            Err(RegistryError::BadLabel(_))
-        ));
-        list.add("a", machine("p", &[])).unwrap();
-        assert!(matches!(
-            list.add("a", machine("q", &[])),
+            list.add("a", machine("q")),
             Err(RegistryError::Exists(_))
         ));
         assert_eq!(list.get("a").unwrap().profile, "p");
-        assert_eq!(list.remove("a"), Some(machine("p", &[])));
+        assert_eq!(list.remove("a"), Some(machine("p")));
         assert_eq!(list.remove("a"), None);
+    }
+
+    /// 목록에 남아 있는 `labels`는 읽지 않고, 다시 쓰면 사라진다.
+    #[test]
+    fn labels_left_in_the_file_are_not_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join_local("machines.json");
+        std::fs::write(
+            &path,
+            r#"{"machines": {"a": {"profile": "p", "labels": ["Not A Label", "gpu"]}}}"#,
+        )
+        .unwrap();
+        let list = Machines::load_from(&path).unwrap();
+        assert_eq!(list.get("a"), Some(&machine("p")));
+        list.save_to(&path).unwrap();
+        assert!(!std::fs::read_to_string(&path).unwrap().contains("labels"));
     }
 
     #[test]

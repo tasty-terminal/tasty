@@ -57,7 +57,7 @@ fn a_result_carries_the_session_of_a_failed_slot() {
     definition["jobs"][0]["result"] = json!({
         "used": {"from_task": "used", "read": "session"},
         "unused": {"from_task": "unused", "read": "session"}});
-    let run = w.submit(definition);
+    let run = w.submit(local(definition));
     let id = w.task_run(&run, "used");
     w.tasks
         .change(&id, |r| r.report.session = Some(json!("session-1")));

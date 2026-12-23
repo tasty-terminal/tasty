@@ -7,6 +7,7 @@ pub mod task_text;
 use anyhow::Result;
 
 use super::{AgentCommands, Commands, ListCommands, TerminalCommands};
+use crate::commands::{ToolCommands, network::NetworkCommands};
 use crate::out::{errln, out, outln};
 
 pub fn format_output(command: &Commands, result: &serde_json::Value) -> Result<()> {
@@ -19,6 +20,15 @@ pub fn format_output(command: &Commands, result: &serde_json::Value) -> Result<(
         Commands::Terminal {
             command: TerminalCommands::Tree { format, .. },
         } if format == child_table::TABLE_FORMAT && child_table::write_table(result)? => Ok(()),
+        Commands::Tool {
+            command:
+                ToolCommands::Network {
+                    command: NetworkCommands::Pending,
+                },
+        } => {
+            let shown = crate::handed_over::pending(result);
+            outln!("{}", serde_json::to_string_pretty(&shown).unwrap())
+        }
         _ => {
             outln!("{}", serde_json::to_string_pretty(result).unwrap())
         }

@@ -408,7 +408,7 @@ fn a_session_is_read_from_a_task_that_keeps_one() {
     ]));
     assert_eq!(e.location, "/jobs/0/graph/tasks/1/bindings/s/read");
 
-    let run = w.graph(vec![
+    let run = w.local_graph(vec![
         slot("talk", json!({"session": true}), json!({})),
         takes("next", "s", json!({"type": "string"}), read),
     ]);
@@ -425,7 +425,7 @@ fn a_one_of_reads_the_session_of_the_slot_that_succeeded() {
     let talk = |id: &str| slot(id, json!({"session": true}), json!({}));
     let read = |id: &str| json!({"from_task": id, "read": "session"});
     let mut w = World::new();
-    let run = w.graph(vec![
+    let run = w.local_graph(vec![
         talk("a"),
         talk("b"),
         takes(

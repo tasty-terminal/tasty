@@ -44,8 +44,12 @@ pub struct Submission {
     /// 부르는 쪽이 자기 스레드에서 검증해 둔다. 거절할 정의가 엔진 스레드까지 오지 않는다.
     pub prepared: Prepared,
     pub request_key: Option<String>,
+    /// 요청 키와 함께 남기는, 정의와 입력의 해시.
+    pub request_digest: Option<String>,
     /// 제출한 surface. 목록을 거르는 데만 쓴다.
     pub created_by_surface: Option<u32>,
+    /// 정의가 `local` 이 아니어도 모든 task 를 이 머신에서 돌린다.
+    pub local: bool,
 }
 
 /// 실행의 상태가 바뀌었다.
@@ -317,7 +321,9 @@ impl Worker {
         let options = StartOptions {
             run_id: Some(submission.run_id),
             request_key: submission.request_key,
+            request_digest: submission.request_digest,
             created_by_surface: submission.created_by_surface,
+            local: submission.local,
         };
         let submitted = self.with_engine(|e| e.start(submission.prepared, options))?;
         self.changed(&RunChange {

@@ -5269,9 +5269,6 @@ help = "Name of the tasty-attach profile used to reach the machine"
 [cli.help._root.tool.machine.add.arg.this]
 help = "Register this machine itself, so that requests sent to the list can also come here. No profile is used"
 
-[cli.help._root.tool.machine.add.arg.labels]
-help = "Label for choosing this machine (repeatable): lowercase letters, digits, '_', '-' and '.'"
-
 [cli.help._root.tool.machine.list]
 about = "Print the registered machines as JSON"
 
@@ -5348,7 +5345,7 @@ about = "Remove a device ID from the reject list. The machine joins again on the
 help = "Device ID to remove"
 
 [cli.help._root.tool.network.pending]
-about = "Print what this node still has to send up as JSON: each item with how often and when it was carried in a pull answer, and when the node above last pulled. On a master, also the items it received"
+about = "Print what this node still has to send up as JSON: each item with how often and when it was carried in a pull answer, and when the node above last pulled. On a master, also the items it received. A handed-over submission shows its `name` and `request_key` instead of its definition and inputs"
 
 [cli.help._root.tool.network.exclude]
 about = "Master only: print the device IDs left out of every configure, or change them with `add` and `remove`"
@@ -5374,6 +5371,12 @@ about = "Master only: print the stored graph as JSON"
 [cli.help._root.tool.network.show.arg.failed]
 help = "Print the map of the last configure that failed"
 
+[cli.handed_over]
+waiting = "Waiting to be handed over: no run was made on this machine. The network master makes the run after the submission reaches it. Request key: {}. See `tasty tool network pending`."
+on_hold = "Warning: this machine belongs to no network, so the submission is kept here and does not run by itself."
+taken_on_join = "Warning: when this machine joins a network, the node above takes the submission and the master runs it."
+run_here = "Warning: to run it on this machine now, submit it again under a new request key with `\"local\": true` in the workflow definition, or with `task-create --local`. The submission kept here stays and still runs once this machine joins a network."
+
 [cli.machine]
 profile_or_this = "Give either --profile <name> or --this."
 added = "Added machine '{}'."
@@ -5381,7 +5384,6 @@ removed = "Removed machine '{}'."
 not_found = "No machine named '{}'. See `tasty tool machine list`."
 exists = "A machine named '{}' already exists."
 bad_name = "'{}' is not a valid machine name. Use 1-64 characters of lowercase letters, digits, '_' and '-'."
-bad_label = "'{}' is not a valid label. Use 1-64 characters of lowercase letters, digits, '_', '-' and '.'."
 
 [cli.help._root.plugin]
 about = "Manage plugins (list, install, remove, enable, disable, logs)"
@@ -6810,7 +6812,7 @@ about = "Agent tasks, barriers, resource pools, reducers, and rate limits"
 
 [cli.help._root.agent.task-create]
 about = "Run one task: a saved task definition, or a command given here"
-long = "Run one task: a saved task definition, or a command given here.\n\nThe task becomes a workflow run with one job and one task, both named `task`, so it is listed, retried and deleted like any other run. The answer names the run and, once the task has started, the id of the task run that `task-get` and `task-await` take.\n\nStart the task runner explicitly with `task-run --action start`; host startup does not start it for you. Without a runner, ready tasks remain queued and task-await can time out."
+long = "Run one task: a saved task definition, or a command given here.\n\nThe task becomes a workflow run with one job and one task, both named `task`, so it is listed, retried and deleted like any other run. The answer names the run and, once the task has started, the id of the task run that `task-get` and `task-await` take. When the task is handed over to the network, the answer has `handed_over` instead of a run and a notice goes to stderr.\n\nStart the task runner explicitly with `task-run --action start`; host startup does not start it for you. Without a runner, ready tasks remain queued and task-await can time out."
 
 [cli.help._root.agent.task-create.arg.name]
 help = "Display name"
@@ -6820,6 +6822,12 @@ help = "TaskCommand as JSON (e.g. `{\"kind\":\"run\",\"command\":[\"cargo\",\"bu
 
 [cli.help._root.agent.task-create.arg.metadata]
 help = "Metadata JSON (free-form, attached to the task)"
+
+[cli.help._root.agent.task-create.arg.local]
+help = "Run the task on this machine. Without it the task is a network task: on a machine that is not a network master it is handed over instead of running here"
+
+[cli.help._root.agent.task-create.arg.labels]
+help = "Label that the machine running the task must have. Repeat to require more labels"
 
 [cli.help._root.agent.task-create.arg.best_effort]
 help = "Accept the run even while Tasty keeps its data only in memory. The run is then lost when Tasty exits"
@@ -6898,7 +6906,7 @@ help = "Format: table | json | dot. Default: table (parent ID table). The table 
 
 [cli.help._root.agent.workflow-submit]
 about = "Submit a stored workflow run: jobs, each one task graph, that open when the jobs they need have finished and their start condition holds"
-long = "Submit a stored workflow run: jobs, each one task graph, that open when the jobs they need have finished and their start condition holds.\n\nTasks written in the definition are saved as task definitions first, and the run uses the version each task has at that moment. The whole run is then validated and stored in one atomic write; a definition that fails validation starts nothing. Root jobs open right after the run is stored."
+long = "Submit a stored workflow run: jobs, each one task graph, that open when the jobs they need have finished and their start condition holds.\n\nTasks written in the definition are saved as task definitions first, and the run uses the version each task has at that moment. The whole run is then validated and stored in one atomic write; a definition that fails validation starts nothing. Root jobs open right after the run is stored.\n\nA workflow without `\"local\": true` that is submitted on a machine that is not a network master is handed over instead: no run is made here, the answer has `handed_over`, and a notice goes to stderr with exit status 0."
 
 [cli.help._root.agent.workflow-submit.arg.dry_run]
 help = "Validate the workflow without running it"

@@ -324,6 +324,7 @@ fn the_caller_chooses_the_run_id_and_who_submitted() {
             run_id: Some("chosen".into()),
             request_key: Some("k".into()),
             created_by_surface: Some(7),
+            ..Default::default()
         };
         w.engine().start(prepared.expect("prepare"), options)
     };
@@ -387,7 +388,7 @@ fn a_stored_task_runs_alone_with_its_input_fields_as_run_inputs() {
         "output_schema": {"type": "int64"}});
     let id = w.tasks.save(&content).expect("save");
     let input = TypeSchema::from_json(&content["input_schema"]).expect("schema");
-    let definition = single(&id, &input, Some("alone")).expect("definition");
+    let definition = single(&id, &input, Some("alone"), false).expect("definition");
     let run = w.submit_with(definition, json!({"n": 3}));
     assert_eq!(w.input(&run, "task"), json!({"n": 3}));
     w.done(&run, "task", json!(4));
@@ -395,9 +396,9 @@ fn a_stored_task_runs_alone_with_its_input_fields_as_run_inputs() {
     assert_eq!(w.view(&run).run.name.as_deref(), Some("alone"));
 
     let id = w.tasks.save(&json!({})).expect("save");
-    let run = w.submit(single(&id, &TypeSchema::unit(), None).expect("definition"));
+    let run = w.submit(single(&id, &TypeSchema::unit(), None, false).expect("definition"));
     assert_eq!(w.state(&run, "task"), SlotState::Requested);
-    assert!(single(&id, &TypeSchema::json(), None).is_err());
+    assert!(single(&id, &TypeSchema::json(), None, false).is_err());
 }
 
 #[test]

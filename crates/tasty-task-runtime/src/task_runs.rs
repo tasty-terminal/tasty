@@ -50,6 +50,8 @@ pub struct RunRequest {
     pub elements: BTreeMap<String, ElementOrigin>,
     /// 성공해도 풀에 돌려주지 않을 요소 필드.
     pub keep: Vec<String>,
+    /// 이 머신에서 돌린다. 아니면 머신을 골라 맡길 수 있다.
+    pub here: bool,
 }
 
 /// 정의의 입력·출력 타입.
@@ -120,13 +122,17 @@ fn refused(message: impl Into<String>, location: &str) -> TaskFailure {
     }
 }
 
-/// 이 머신에서 돌릴 내용. 머신 네트워크에 맡기는 정의는 배치를 맡기는 실행으로 바꾼다.
-fn runnable(content: &Value, origin: &mut RunOrigin) -> Result<RunDefinition, TaskFailure> {
+/// 이 머신의 러너가 돌릴 내용. `here` 가 아니면 `run` 과 `agent` 는 배치를 맡기는 실행으로 바꾼다.
+fn runnable(
+    content: &Value,
+    origin: &mut RunOrigin,
+    here: bool,
+) -> Result<RunDefinition, TaskFailure> {
     let definition = RunDefinition::read(content)?;
     crate::runner_host::check_pool_requests(&definition.metadata)
         .map_err(|why| refused(why, "/metadata"))?;
-    match placed::rewrite(content, origin)? {
-        Some(placed) => RunDefinition::read(&placed),
+    match placed::rewrite(content, origin, here)? {
+        Some(placed) => RunDefinition::read_runnable(&placed),
         None => Ok(definition),
     }
 }
@@ -166,7 +172,7 @@ impl TaskRunDesk {
     }
 
     /// 저장된 판의 내용. 안쪽 오류는 기다려도 낫지 않는 것(없음, 바뀐 파일)이다.
-    fn content(
+    pub fn content(
         &self,
         task_id: &str,
         version: &str,
@@ -188,7 +194,7 @@ impl TaskRunDesk {
     pub fn types(&self, task_id: &str, version: &str) -> Result<DefinitionTypes, Unanswered> {
         let definition = self
             .content(task_id, version)?
-            .and_then(|content| RunDefinition::read(&content))
+            .and_then(|content| RunDefinition::read_runnable(&content))
             .map_err(|why| Unanswered(why.message))?;
         let contract: &TaskContract = &definition.contract;
         Ok(DefinitionTypes {
@@ -235,7 +241,7 @@ impl TaskRunDesk {
             refused: None,
             retried: false,
         };
-        let definition = content.and_then(|content| runnable(&content, &mut origin));
+        let definition = content.and_then(|content| runnable(&content, &mut origin, request.here));
         // 앞의 조회와 이 쓰기 사이에 같은 키가 들어왔어도 저장소가 한 묶음 안에서 다시 본다.
         let id = self.tasks.transact({
             let scope = self.scope.clone();

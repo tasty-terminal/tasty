@@ -12,15 +12,15 @@ use tasty_agent::pool::{HeldRef, TakeRequest, UnavailablePolicy, removed_gate_re
 use tasty_agent::task::contract::TaskFailure;
 use tasty_agent::task::placed;
 use tasty_agent::task::record_limit::MAX_RECORD_BEFORE_RESULT_BYTES;
-use tasty_agent::task::task_run::{ElementOrigin, RunDefinition, RunOrigin, new_run};
+use tasty_agent::task::task_run::{self, ElementOrigin, RunDefinition, check_definition};
 use tasty_agent::task_def::{self, TaskDefError, files};
 use tasty_contract::types::TypeDefs;
 use tasty_task_runtime::task_runs::{self, TaskRunDesk, Unanswered};
 use tasty_task_runtime::{RunWatcher, TaskService};
-use tasty_workflow::{DefinitionError, Failure};
+use tasty_workflow::{DefinitionError, Error, Failure};
 use tasty_workflow::{
-    ElementFrom, PinnedTask, RunRequest, SaveError, TaskContract, TaskRunReport, TaskRunState,
-    TaskRuns, Unavailable,
+    ElementFrom, PinnedTask, Refused, RunRequest, SaveError, TaskContract, TaskRunReport,
+    TaskRunState, TaskRuns, Unavailable,
 };
 use tasty_workflow::{RunState, Template, Work};
 use tasty_workflow_runtime::{RunChange, RunObserver, WorkflowService};
@@ -47,6 +47,14 @@ impl EngineTasks {
 
     pub fn desk(&self) -> &TaskRunDesk {
         &self.desk
+    }
+
+    /// 저장된 판의 내용.
+    pub fn content(&self, task: &PinnedTask) -> Result<Value, Unavailable> {
+        self.desk
+            .content(&task.task_id, &task.version)
+            .map_err(unavailable)?
+            .map_err(|why| Unavailable(why.message))
     }
 
     /// 저장된 판이 바로 받을 수 있을 때만 받기로 한 task(`metadata.workflow_admission: "try"`)인가.
@@ -107,6 +115,7 @@ impl EngineTasks {
             input: Value::Null,
             elements: BTreeMap::new(),
             keep: Vec::new(),
+            here: true,
         };
         self.request(&request).expect("a task run")
     }
@@ -143,7 +152,13 @@ impl RunWatcher for ToEngine {
 /// 정의를 검증만 한다. 직접 적은 task 를 저장하지 않고 들고 있다.
 pub struct CheckOnly<'a> {
     stored: &'a EngineTasks,
-    written: RefCell<BTreeMap<String, Arc<RunDefinition>>>,
+    written: RefCell<BTreeMap<String, Arc<Written>>>,
+}
+
+/// 정의에 직접 적은 task.
+struct Written {
+    content: Value,
+    read: RunDefinition,
 }
 
 impl<'a> CheckOnly<'a> {
@@ -157,12 +172,20 @@ impl<'a> CheckOnly<'a> {
     /// [`EngineTasks::tries`] 와 같다. 직접 적은 task 는 들고 있는 내용에서 본다.
     pub fn tries(&self, task: &PinnedTask) -> bool {
         match self.written(&task.task_id) {
-            Some(read) => placed::wants_immediate_admission(&read.metadata),
+            Some(task) => placed::wants_immediate_admission(&task.read.metadata),
             None => self.stored.tries(task),
         }
     }
 
-    fn written(&self, task_id: &str) -> Option<Arc<RunDefinition>> {
+    /// [`EngineTasks::content`] 와 같다.
+    pub fn content(&self, task: &PinnedTask) -> Result<Value, Unavailable> {
+        match self.written(&task.task_id) {
+            Some(written) => Ok(written.content.clone()),
+            None => self.stored.content(task),
+        }
+    }
+
+    fn written(&self, task_id: &str) -> Option<Arc<Written>> {
         self.written.borrow().get(task_id).cloned()
     }
 }
@@ -174,9 +197,13 @@ fn checking<T>() -> Result<T, Unavailable> {
 
 impl TaskRuns for CheckOnly<'_> {
     fn save(&self, content: &Value) -> Result<String, SaveError> {
-        let read = checked(content)?;
+        let written = Written {
+            read: checked(content)?,
+            content: content.clone(),
+        };
         let id = task_def::content_id(content);
-        self.written.borrow_mut().insert(id.clone(), Arc::new(read));
+        let mut kept = self.written.borrow_mut();
+        kept.insert(id.clone(), Arc::new(written));
         Ok(id)
     }
 
@@ -192,15 +219,23 @@ impl TaskRuns for CheckOnly<'_> {
     }
 
     fn contract(&self, task: &PinnedTask) -> Result<TaskContract, Unavailable> {
-        let Some(read) = self.written(&task.task_id) else {
+        let Some(written) = self.written(&task.task_id) else {
             return self.stored.contract(task);
         };
+        let read = &written.read;
         Ok(TaskContract {
             types: TypeDefs::default(),
             input: read.contract.input_schema(),
             output: read.contract.output_schema(&read.command),
             session: read.session(),
         })
+    }
+
+    fn placeable(&self, task: &PinnedTask) -> Result<Result<(), Refused>, Unavailable> {
+        match self.written(&task.task_id) {
+            Some(written) => Ok(placeable(&written.content)),
+            None => self.stored.placeable(task),
+        }
     }
 
     fn request(&self, _: &RunRequest) -> Result<String, Unavailable> {
@@ -226,7 +261,8 @@ impl TaskRuns for CheckOnly<'_> {
     }
 }
 
-/// 정의에 직접 적은 내용을 읽는다. 어떤 입력으로 요청해도 실행할 수 없는 내용이면 그 자리와 함께 거절한다.
+/// 정의에 직접 적은 내용을 읽는다. 어느 머신에서 어떤 입력으로 요청해도 실행할 수 없는 내용이면 그 자리와 함께
+/// 거절한다. 어느 머신에서 돌지 아직 모르므로 설치 상태는 보지 않는다([`check_installed`]).
 fn checked(content: &Value) -> Result<RunDefinition, SaveError> {
     task_def::check(content).map_err(save_error)?;
     let read = RunDefinition::read(content).map_err(invalid)?;
@@ -238,26 +274,73 @@ fn checked(content: &Value) -> Result<RunDefinition, SaveError> {
         return Err(metadata(why));
     }
     UnavailablePolicy::from_metadata(&read.metadata).map_err(metadata)?;
-    let mut origin = RunOrigin {
-        key: String::new(),
-        task_id: task_def::content_id(content),
-        version: String::new(),
-        input: Value::Null,
-        elements: BTreeMap::new(),
-        keep: Vec::new(),
-        refused: None,
-        retried: false,
-    };
-    // 다른 머신에 맡기는 내용은 맡기는 실행으로 바꿔 본다. 원래 명령은 맡은 머신이 검사한다.
-    let runs_here = match placed::rewrite(content, &mut origin).map_err(invalid)? {
-        Some(placed) => RunDefinition::read(&placed).map_err(invalid)?,
-        None => read.clone(),
-    };
-    let limit = MAX_RECORD_BEFORE_RESULT_BYTES;
-    match new_run(0, origin, Ok(runs_here), 0, limit).run.refused {
-        Some(why) => Err(invalid(why)),
-        None => Ok(read),
+    let id = task_def::content_id(content);
+    check_definition(&id, &read, MAX_RECORD_BEFORE_RESULT_BYTES).map_err(invalid)?;
+    Ok(read)
+}
+
+/// 이 머신에서 돌릴 정의의 task 가 쓰는 것이 이 머신에 있는지 본다. 다른 머신에 맡길 task 는 맡은 머신이 본다.
+pub fn check_installed(
+    template: &Template,
+    content: &dyn Fn(&PinnedTask) -> Result<Value, Unavailable>,
+) -> Result<(), Error> {
+    check_tasks(template, &|task| {
+        let read = RunDefinition::read(&content(task)?);
+        Ok(read.and_then(|read| read.check_installed()))
+    })
+}
+
+/// 머신을 골라 맡길 정의의 task 가 맡기는 모양으로도 실행 기록 하나에 드는지 본다.
+pub fn check_placed(
+    template: &Template,
+    content: &dyn Fn(&PinnedTask) -> Result<Value, Unavailable>,
+) -> Result<(), Error> {
+    check_tasks(template, &|task| {
+        let content = content(task)?;
+        let limit = MAX_RECORD_BEFORE_RESULT_BYTES;
+        Ok(task_run::check_placed(&task.task_id, &content, limit))
+    })
+}
+
+/// task 하나의 판정. 거절이면 그 까닭과 task 안의 위치다.
+type Judged = Result<(), TaskFailure>;
+
+/// task 마다 `check` 를 보고 처음 거절된 것을 정의 안의 위치와 함께 준다. 하위 workflow 의 task 도 본다.
+fn check_tasks(
+    template: &Template,
+    check: &dyn Fn(&PinnedTask) -> Result<Judged, Unavailable>,
+) -> Result<(), Error> {
+    for (i, job) in template.jobs.iter().enumerate() {
+        for (j, slot) in job.slots.iter().enumerate() {
+            let at = format!("/jobs/{i}/graph/tasks/{j}");
+            match &slot.work {
+                Work::Task(task) => {
+                    check(task)?.map_err(|why| {
+                        let message = format!("task {}: {}", slot.id, why.message);
+                        let location = why.location.unwrap_or_default();
+                        DefinitionError::new(message, format!("{at}/task{location}"))
+                    })?;
+                }
+                Work::Call(call) => {
+                    check_tasks(&call.template, check).map_err(|e| match e {
+                        Error::Definition(e) => {
+                            let at = format!("{at}/call/definition{}", e.location);
+                            DefinitionError::new(e.message, at).into()
+                        }
+                        other => other,
+                    })?;
+                }
+            }
+        }
     }
+    Ok(())
+}
+
+fn placeable(content: &Value) -> Result<(), Refused> {
+    placed::placeable(content).map_err(|why| Refused {
+        message: why.message,
+        location: why.location.unwrap_or_default(),
+    })
 }
 
 fn invalid(why: TaskFailure) -> SaveError {
@@ -347,6 +430,10 @@ impl TaskRuns for EngineTasks {
         })
     }
 
+    fn placeable(&self, task: &PinnedTask) -> Result<Result<(), Refused>, Unavailable> {
+        self.content(task).map(|content| placeable(&content))
+    }
+
     fn request(&self, request: &RunRequest) -> Result<String, Unavailable> {
         let elements = &request.elements;
         self.desk
@@ -360,6 +447,7 @@ impl TaskRuns for EngineTasks {
                     .map(|(field, from)| (field.clone(), origin(from)))
                     .collect(),
                 keep: request.keep.clone(),
+                here: request.here,
             })
             .map_err(unavailable)
     }

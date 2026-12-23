@@ -72,6 +72,40 @@ pub fn by_request_key(mem: &dyn MemoryStorage, key: &str) -> Result<Listing> {
     })
 }
 
+/// 그 요청 키로 온 제출의 실행.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Made {
+    /// 같은 요청이 이미 이 실행이 됐다.
+    Run(String),
+    /// 다른 요청이 그 키를 썼다. 그 실행의 id 다.
+    Other(String),
+    No,
+}
+
+/// 요청 키가 `key` 이고 요청의 해시가 `digest` 인 제출이 실행이 됐는가. 읽지 못한 기록이 있어 아니라고 할 수
+/// 없으면 오류다.
+pub fn made_from(mem: &dyn MemoryStorage, key: &str, digest: &str) -> Result<Made> {
+    let (runs, unreadable) = matches(mem, key)?;
+    let same = |v: &&RunView| v.run.request_digest.as_deref() == Some(digest);
+    if let Some(view) = runs.iter().find(same) {
+        return Ok(Made::Run(view.run.run_id.clone()));
+    }
+    if !unreadable.is_empty() {
+        return Err(may_hold_the_key(&unreadable));
+    }
+    Ok(match runs.first() {
+        Some(view) => Made::Other(view.run.run_id.clone()),
+        None => Made::No,
+    })
+}
+
+fn may_hold_the_key(unreadable: &[String]) -> Error {
+    Error::Unreadable(format!(
+        "workflow runs that cannot be read may hold the request key: {}",
+        unreadable.join(", ")
+    ))
+}
+
 /// 실행 하나를 [`crate::RunObserver`] 가 받는 모양으로 읽는다. 없으면 없다.
 pub fn change(mem: &dyn MemoryStorage, run_id: &str) -> Result<Option<RunChange>> {
     let found = RunView::load(&Reading(mem), run_id)?;
@@ -86,10 +120,7 @@ pub fn change_by_request_key(mem: &dyn MemoryStorage, key: &str) -> Result<Optio
     match last {
         Some(view) => Ok(Some(RunChange::of(view))),
         None if unreadable.is_empty() => Ok(None),
-        None => Err(Error::Unreadable(format!(
-            "workflow runs that cannot be read may hold the request key: {}",
-            unreadable.join(", ")
-        ))),
+        None => Err(may_hold_the_key(&unreadable)),
     }
 }
 

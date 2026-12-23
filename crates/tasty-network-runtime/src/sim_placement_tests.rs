@@ -16,6 +16,10 @@ pub(super) struct Programs {
     taken: Mutex<BTreeMap<(String, String), String>>,
     /// 자리가 없는 노드.
     full: Mutex<Vec<String>>,
+    /// 앞의 러너가 아직 멈추는 중인 노드.
+    stopping: Mutex<Vec<String>>,
+    /// 제출에 하는 오류 답. 없으면 접수한다.
+    pub(super) submit_error: Mutex<Option<Value>>,
 }
 
 impl Programs {
@@ -35,7 +39,10 @@ impl Programs {
         params: &Value,
         key: Option<&str>,
     ) -> Result<Value, Value> {
-        lock(&self.asked).push((node.into(), method.into(), key.map(str::to_string)));
+        // 마스터가 아래에서 받은 제출은 멱등 키 없이 오고 요청 키를 인자에 싣는다.
+        let below = params["from_below"].as_str();
+        let asked = key.or(below).map(str::to_string);
+        lock(&self.asked).push((node.into(), method.into(), asked));
         let of = |key: &str| (node.to_string(), key.to_string());
         let run = || {
             let known = lock(&self.taken)
@@ -47,8 +54,12 @@ impl Programs {
             "agent.budget_list" => json!({"budget": {"cpu_millis": 1000},
                 "used": {"cpu_millis": if lock(&self.full).contains(&node.to_string()) { 1000 } else { 0 }}}),
             "agent.workflow_submit" => {
+                if let Some(error) = lock(&self.submit_error).clone() {
+                    return Err(error);
+                }
                 let id = format!("{node}-1");
-                lock(&self.taken).insert(of(key.expect("a key")), id.clone());
+                let key = key.or(below).expect("a key");
+                lock(&self.taken).insert(of(key), id.clone());
                 json!({ "run_id": id })
             }
             "agent.workflow_list" => {
@@ -71,6 +82,9 @@ impl Programs {
                 return Err(json!({"code": -32602, "message": "its processes are still ending"}));
             }
             "agent.workflow_cancel" if run().is_some() && params["slot"] == "task" => json!({}),
+            "agent.task_run" if lock(&self.stopping).contains(&node.to_string()) => {
+                json!({"running": false, "state": "stopping"})
+            }
             "agent.task_run" => json!({ "running": true }),
             "system.info" => json!({"instance_id": format!("on-{node}"), "network_labels": []}),
             _ => return Err(json!({"code": -32602, "message": format!("no {method} here")})),
@@ -147,6 +161,22 @@ fn a_node_that_takes_no_work_is_neither_chosen_nor_given_a_workflow() {
     }
     // 허브는 받는다.
     assert_eq!(master.submit("h", "k", &json!({})), Ok(Submitted::Accepted));
+}
+
+/// 앞의 러너가 아직 멈추는 중이라는 답은 켜진 것이 아니다.
+#[test]
+fn a_runner_that_is_still_stopping_was_not_started() {
+    let net = Net::new();
+    let master = labelled_chain(&net);
+    let programs = Programs::install(&net);
+    lock(&programs.stopping).push("l".into());
+    let not_started = master.start_runner("l");
+    assert!(
+        matches!(&not_started, Err(Failure::NoAnswer(why)) if why.contains("stopping")),
+        "{not_started:?}"
+    );
+    lock(&programs.stopping).clear();
+    assert_eq!(master.start_runner("l"), Ok(()));
 }
 
 #[test]

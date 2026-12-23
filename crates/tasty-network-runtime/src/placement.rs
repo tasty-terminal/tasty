@@ -77,14 +77,6 @@ fn failed(error: CallError) -> Failure {
     }
 }
 
-fn why(failure: &Failure) -> String {
-    match failure {
-        Failure::NotSent(why) => format!("not reached: {why}"),
-        Failure::NoAnswer(why) => format!("no answer: {why}"),
-        Failure::Answered { code, message, .. } => format!("refused (code {code}): {message}"),
-    }
-}
-
 fn unexpected(method: &str) -> Failure {
     Failure::NoAnswer(format!("{method} answered an unexpected shape"))
 }
@@ -296,7 +288,7 @@ impl NetworkNodes {
     }
 
     /// [`Self::listed`]와 같고, 읽지 못한 기록이 있으면 모르는 것으로 본다.
-    fn known(&self, node: &str, key: &str) -> Result<Option<String>, Failure> {
+    pub(crate) fn known(&self, node: &str, key: &str) -> Result<Option<String>, Failure> {
         match self.listed(node, key)? {
             Ok(id) => Ok(Some(id)),
             Err(None) => Ok(None),
@@ -370,7 +362,7 @@ fn rank(
                 never += usize::from(offer.can == Can::Never);
                 notes.push(format!("{name}: {}", offer.why.unwrap_or_default()));
             }
-            Err(failure) => notes.push(format!("{name}: {}", why(&failure))),
+            Err(failure) => notes.push(format!("{name}: {failure}")),
         }
     }
     if never == asked {

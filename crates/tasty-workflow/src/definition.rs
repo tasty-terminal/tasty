@@ -20,6 +20,8 @@ pub struct Definition {
     pub name: Option<String>,
     /// 저장한 정의를 구분하는 이름표. 실행에는 쓰지 않는다.
     pub version: Option<String>,
+    /// 제출받은 머신에서만 돈다. 그 머신에 묶인 값과 연결을 쓸 수 있다.
+    pub local: bool,
     /// 실행 입력 선언이 참조하는 이름 있는 타입.
     pub types: BTreeMap<String, TypeSchema>,
     /// 실행 입력의 선언(이름 → object 필드 선언).
@@ -95,6 +97,7 @@ const TOP_KEYS: &[&str] = &[
     "contract_version",
     "name",
     "version",
+    "local",
     "types",
     "inputs",
     "jobs",
@@ -188,6 +191,7 @@ impl Definition {
         Ok(Self {
             name: top.optional("name")?.flatten(),
             version: top.optional("version")?.flatten(),
+            local: top.optional("local")?.unwrap_or_default(),
             types: top.table("types")?,
             inputs: top.optional("inputs")?.unwrap_or_default(),
             jobs: jobs

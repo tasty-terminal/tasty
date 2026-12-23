@@ -15,6 +15,7 @@ pub mod dispatch;
 pub mod dynamic;
 pub mod events;
 pub mod format;
+mod handed_over;
 pub mod help;
 mod help_error;
 mod help_frame;
@@ -1097,6 +1098,19 @@ mod workspace_category_tests {
         assert!(r.params.get("inputs").is_none() && r.params.get("durability").is_none());
         let r = req(&[&written[..], &[command, "--metadata", r#"{"a":1}"#]].concat());
         assert_eq!(r.params["task"]["metadata"], serde_json::json!({"a": 1}));
+        let r = req(&[&written[..], &[command, "--local"]].concat());
+        assert_eq!(r.params["task"]["local"], true);
+        assert!(r.params["task"].get("labels").is_none());
+        let r = req(&[
+            &written[..],
+            &[command, "--label", "gpu", "--label", "linux"],
+        ]
+        .concat());
+        assert_eq!(
+            r.params["task"]["labels"],
+            serde_json::json!(["gpu", "linux"])
+        );
+        assert!(r.params["task"].get("local").is_none());
 
         let stored = ["tasty", "agent", "task-create", "--task", "build"];
         let more = ["--input", "sha=1", "--input-json", "n=2", "--best-effort"];
@@ -1111,6 +1125,9 @@ mod workspace_category_tests {
             &["tasty", "agent", "task-create", "--command", command],
             &[&stored[..], &["--name", "t"]].concat(),
             &[&stored[..], &["--command", command]].concat(),
+            &[&stored[..], &["--local"]].concat(),
+            &[&stored[..], &["--label", "gpu"]].concat(),
+            &[&written[..], &[command, "--local", "--label", "gpu"]].concat(),
         ] {
             assert!(Cli::try_parse_from(wrong).is_err(), "{wrong:?}");
         }

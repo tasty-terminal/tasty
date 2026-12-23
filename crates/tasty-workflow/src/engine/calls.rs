@@ -194,9 +194,11 @@ impl Batch<'_> {
             )
         };
         let first = self.children(run_id, slot_id, round)?.len();
+        let local = self.view(run_id)?.run.local;
         let mut opened = Vec::with_capacity(checked.len());
         for (i, inputs) in checked.into_iter().enumerate() {
             let mut child = self.new_run(call.template.clone(), inputs)?;
+            child.local |= local;
             child.parent = Some(Parent {
                 run_id: run_id.to_string(),
                 slot_id: slot_id.to_string(),

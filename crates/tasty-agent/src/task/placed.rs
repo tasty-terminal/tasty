@@ -1,8 +1,8 @@
 //! 머신 네트워크에 배치를 맡기는 실행.
 //!
-//! 정의의 `placement` 가 어디서 돌지를 정한다. 적지 않거나 `"local"` 이면 이 머신의 runner 가 바로
-//! 돌린다. `"network"` 면 등록된 머신 가운데 하나를 골라 그 머신에 맡기고 출력만 돌려받는다.
-//! `labels` 는 고를 머신이 모두 가져야 하는 라벨이다.
+//! 실행을 요청하는 쪽이 이 머신에서 돌릴지를 정한다. 이 머신에서 돌린다고 하면 runner 가 바로 돌린다.
+//! 아니면 `run` 과 `agent` 는 머신 가운데 하나를 골라 그 머신에 맡기고 출력만 돌려받으며, `reduce` 는 이
+//! 머신이 직접 돌린다. 정의의 `labels` 는 고를 머신이 모두 가져야 하는 라벨이다.
 //!
 //! 여기서는 요청받은 실행 하나의 내용을 고쳐 쓴다. 배치를 맡기는 실행은 custom([`RUN_METHOD`])으로
 //! 바뀌고, 원래 내용은 그 params 안에 "그 task 하나만 돌리는 제출"로 들어간다. 입력과 출력의 타입은
@@ -89,59 +89,70 @@ fn check_agent_session(content: &Value) -> Result<(), TaskFailure> {
     Ok(())
 }
 
-/// `placement` 를 읽어, 배치를 맡기는 실행이면 이 머신에서 돌릴 내용으로 바꾼다. 새로 받을 요소는
-/// `origin` 에서 빠져 맡은 머신에 내는 제출로 옮겨 간다. 이 머신에서 도는 실행이면 `None` 이다.
-pub fn rewrite(content: &Value, origin: &mut RunOrigin) -> Result<Option<Value>, TaskFailure> {
-    let network = match content.get("placement") {
-        None => false,
-        Some(Value::String(place)) if place == "local" => false,
-        Some(Value::String(place)) if place == "network" => true,
-        Some(_) => {
-            return Err(refused(
-                "'placement' must be \"local\" or \"network\"",
-                "/placement",
-            ));
-        }
+/// 입력 필드의 타입. 입력이 없으면 비어 있다.
+fn input_fields(content: &Value) -> Result<Map<String, Value>, TaskFailure> {
+    let Some(schema) = content.get("input_schema") else {
+        return Ok(Map::new());
     };
-    if !network {
-        if content.get("labels").is_some() {
+    match schema.get("fields").and_then(Value::as_object) {
+        Some(fields) if schema.get("type") == Some(&json!("object")) => Ok(fields.clone()),
+        _ => Err(refused(
+            "a task placed on the network takes an object input_schema or none",
+            "/input_schema",
+        )),
+    }
+}
+
+/// 이 머신에 매이지 않은 workflow 에 둘 수 있는 내용인가. `run` 과 `agent` 는 고른 머신에 맡기고 `reduce` 는
+/// 실행을 만든 머신이 직접 돌린다.
+pub fn placeable(content: &Value) -> Result<(), TaskFailure> {
+    if content.get("local") == Some(&json!(true)) {
+        return Err(refused(
+            "a local task needs a workflow with \"local\": true",
+            "/local",
+        ));
+    }
+    labels_of(content)?;
+    match command_kind(content) {
+        Some("reduce") => return Ok(()),
+        Some("run") => {}
+        Some("agent") => check_agent_session(content)?,
+        _ => {
             return Err(refused(
-                "'labels' choose a machine and apply only with placement \"network\"",
-                "/labels",
+                "only run, agent and reduce tasks can leave this machine; any other kind needs a \
+                 workflow with \"local\": true",
+                "/command/kind",
             ));
         }
+    }
+    input_fields(content).map(drop)
+}
+
+/// 배치를 맡기는 실행이면 이 머신에서 돌릴 내용으로 바꾼다. 새로 받을 요소는 `origin` 에서 빠져 맡은 머신에
+/// 내는 제출로 옮겨 간다. `here` 면 이 머신에서 도는 실행이라 `local` 과 `labels` 를 보지 않는다. 이 머신에서
+/// 도는 실행이면 `None` 이다.
+pub fn rewrite(
+    content: &Value,
+    origin: &mut RunOrigin,
+    here: bool,
+) -> Result<Option<Value>, TaskFailure> {
+    if here {
+        return Ok(None);
+    }
+    placeable(content)?;
+    if command_kind(content) == Some("reduce") {
         return Ok(None);
     }
     place(content, origin).map(Some)
 }
 
+/// [`placeable`] 을 지난 `run`·`agent` 의 내용을 바꾼다.
 fn place(content: &Value, origin: &mut RunOrigin) -> Result<Value, TaskFailure> {
     let labels = labels_of(content)?;
-    match command_kind(content) {
-        Some("run") => {}
-        Some("agent") => check_agent_session(content)?,
-        _ => {
-            return Err(refused(
-                "a task placed on the network must be a run or agent task",
-                "/command/kind",
-            ));
-        }
-    }
+    let mut fields = input_fields(content)?;
     let mut remote = content.clone();
-    let mut fields = match content.get("input_schema") {
-        None => Map::new(),
-        Some(schema) => match schema.get("fields").and_then(Value::as_object) {
-            Some(fields) if schema.get("type") == Some(&json!("object")) => fields.clone(),
-            _ => {
-                return Err(refused(
-                    "a task placed on the network takes an object input_schema or none",
-                    "/input_schema",
-                ));
-            }
-        },
-    };
     if let Some(map) = remote.as_object_mut() {
-        map.remove("placement");
+        map.remove("local");
         map.remove("labels");
     }
     // 맡은 머신에 연 세션은 이 머신에서 이어 쓸 수 없다. 끝나면 그 머신이 닫게 한다.

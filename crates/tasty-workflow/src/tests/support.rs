@@ -124,6 +124,19 @@ impl TaskRuns for Tasks {
         })
     }
 
+    fn placeable(&self, task: &PinnedTask) -> Result<Result<(), Refused>, Unavailable> {
+        self.up()?;
+        let contents = self.contents.borrow();
+        // 내용이 스스로 밝힌 자리로 거절한다. 실제 판정은 task 쪽이 시험한다.
+        Ok(match contents[&task.task_id].get("stays") {
+            Some(at) => Err(Refused {
+                message: "it stays here".into(),
+                location: at.as_str().expect("a location").into(),
+            }),
+            None => Ok(()),
+        })
+    }
+
     fn request(&self, request: &RunRequest) -> Result<String, Unavailable> {
         self.up()?;
         if self.refuse_requests.get() {
@@ -329,6 +342,11 @@ impl World {
         self.submit(one_job(slots))
     }
 
+    /// job 하나짜리 `local` workflow 를 제출한다.
+    pub fn local_graph(&mut self, slots: Vec<Value>) -> String {
+        self.submit(local(one_job(slots)))
+    }
+
     /// 제출이 거절된 까닭. 실행 기록은 남지 않는다.
     pub fn refused(&mut self, definition: Value) -> DefinitionError {
         self.refused_with(definition, Value::Null)
@@ -429,6 +447,12 @@ impl World {
 
 pub fn one_job(slots: Vec<Value>) -> Value {
     json!({"contract_version": 2, "jobs": [{"id": "main", "graph": {"tasks": slots}}]})
+}
+
+/// 제출받은 머신에서만 도는 workflow 로 바꾼다.
+pub fn local(mut definition: Value) -> Value {
+    definition["local"] = json!(true);
+    definition
 }
 
 /// 자리. `content` 는 task 내용이고 `wiring` 은 자리가 적는 것이다.

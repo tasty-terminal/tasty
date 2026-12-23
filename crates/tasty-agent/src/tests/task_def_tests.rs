@@ -53,9 +53,13 @@ fn a_definition_holds_only_what_the_task_does_and_its_contract() {
     check(&run_task()).unwrap();
     check(&json!({"command": {"kind": "run", "command": ["true"]}})).unwrap();
     let mut placed = run_task();
-    placed["placement"] = json!("network");
     placed["labels"] = json!(["linux"]);
     check(&placed).unwrap();
+    placed["local"] = json!(false);
+    check(&placed).unwrap();
+    let mut bound = run_task();
+    bound["local"] = json!(true);
+    check(&bound).unwrap();
 
     let location = |content: Value| match check(&content).unwrap_err() {
         TaskDefError::Invalid { location, .. } => location,
@@ -70,6 +74,7 @@ fn a_definition_holds_only_what_the_task_does_and_its_contract() {
         "transitions",
         "use",
         "task",
+        "placement",
     ] {
         let mut content = run_task();
         content[key] = json!({});
@@ -84,6 +89,12 @@ fn a_definition_holds_only_what_the_task_does_and_its_contract() {
     let mut content = run_task();
     content["metadata"] = json!(3);
     assert_eq!(location(content), "/metadata");
+    let mut content = run_task();
+    content["local"] = json!("yes");
+    assert_eq!(location(content), "/local");
+    // 라벨은 다른 머신을 고르는 조건이다.
+    placed["local"] = json!(true);
+    assert_eq!(location(placed), "/labels");
 }
 
 /// 다른 task 를 가리키는 내용은 task 정의가 아니다.
@@ -156,4 +167,26 @@ fn a_definition_that_only_names_a_type_is_refused() {
     };
     assert_eq!(location, "/input_schema/fields/sha");
     assert_eq!(reason, Refusal::TypeNameOnly("Sha".into()));
+}
+
+/// 다른 머신에 맡기는 실행은 엔진만 만든다. 바꾼 내용은 실행으로 읽을 수 있다.
+#[test]
+fn a_definition_cannot_name_the_method_that_places_a_run() {
+    use crate::task::task_run::RunDefinition;
+    let content = json!({"command": {"kind": "custom", "ipc_method": "machines.run"}});
+    let folder = tempfile::tempdir().expect("a folder");
+    for refused in [
+        check(&content).expect_err("refused"),
+        files::save(folder.path(), None, &content).expect_err("refused"),
+    ] {
+        let TaskDefError::Invalid { location, .. } = refused else {
+            panic!("{refused}");
+        };
+        assert_eq!(location, "/command/ipc_method");
+    }
+    assert!(RunDefinition::read(&content).is_err());
+    assert!(RunDefinition::read_runnable(&content).is_ok());
+    // 대조: 다른 메서드는 받는다.
+    let other = json!({"command": {"kind": "custom", "ipc_method": "system.ping"}});
+    assert!(check(&other).is_ok());
 }

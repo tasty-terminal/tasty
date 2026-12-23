@@ -10,7 +10,7 @@ fn a_task_definition_over_the_record_limit_is_refused_and_starts_nothing() {
     let mut host = Host::new();
     let mut large = plain();
     large["metadata"] = json!({"pad": "m".repeat(MAX_RECORD_BEFORE_RESULT_BYTES)});
-    let workflow = json!({"contract_version": 2, "jobs": [{"id": "main", "graph": {"tasks": [
+    let workflow = json!({"contract_version": 2, "local": true, "jobs": [{"id": "main", "graph": {"tasks": [
         {"id": "a", "task": plain()}, {"id": "b", "task": large}]}}]});
 
     let (code, data) = host.refused("agent.task_create", json!({ "task": large }));

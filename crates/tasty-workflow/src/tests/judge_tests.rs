@@ -165,7 +165,7 @@ fn a_request_names_nothing_of_the_workflow() {
     for request in runs.values().map(|r| &r.request) {
         let mut keys: Vec<&String> = request.as_object().expect("object").keys().collect();
         keys.sort();
-        assert_eq!(keys, ["elements", "input", "keep", "key", "task"]);
+        assert_eq!(keys, ["elements", "here", "input", "keep", "key", "task"]);
         let text = request.to_string();
         for name in [
             run.as_str(),

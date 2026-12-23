@@ -57,7 +57,7 @@ pub enum NetworkCommands {
         #[command(subcommand)]
         command: Option<NetworkRejectCommands>,
     },
-    /// Print what this node still has to send up as JSON: each item with how often and when it was carried in a pull answer, and when the node above last pulled. On a master, also the items it received
+    /// Print what this node still has to send up as JSON: each item with how often and when it was carried in a pull answer, and when the node above last pulled. On a master, also the items it received. A handed-over submission shows its `name` and `request_key` instead of its definition and inputs
     Pending,
     /// Master only: print the device IDs left out of every configure, or change them with `add` and `remove`
     Exclude {

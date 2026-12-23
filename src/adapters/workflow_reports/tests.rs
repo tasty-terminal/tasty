@@ -404,8 +404,8 @@ fn a_run_that_ended_without_being_admitted_is_not_reported() {
 mod lost_ends {
     use tasty_contract::types::{TypeDefs, TypeSchema};
     use tasty_workflow::{
-        PinnedTask, Prepared, RunRequest, SaveError, TaskContract, TaskRunReport, TaskRunState,
-        TaskRuns, Unavailable,
+        PinnedTask, Prepared, Refused, RunRequest, SaveError, TaskContract, TaskRunReport,
+        TaskRunState, TaskRuns, Unavailable,
     };
     use tasty_workflow_runtime::{Submission, WorkflowService};
 
@@ -437,6 +437,9 @@ mod lost_ends {
                 output: TypeSchema::json(),
                 session: None,
             })
+        }
+        fn placeable(&self, _: &PinnedTask) -> Answer<Result<(), Refused>> {
+            Ok(Ok(()))
         }
         fn request(&self, request: &RunRequest) -> Answer<String> {
             *self.key.lock().unwrap() = Some(request.key.clone());
@@ -518,7 +521,9 @@ mod lost_ends {
             run_id: "w-lost".into(),
             prepared: Prepared::read(&definition, &Value::Null, &*tasks).unwrap(),
             request_key: Some("k".into()),
+            request_digest: None,
             created_by_surface: None,
+            local: false,
         };
         wait(|done| service.submit(submission, done)).unwrap();
         reports.until(&["checked", "kept k open"]);

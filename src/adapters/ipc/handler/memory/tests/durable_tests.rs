@@ -363,8 +363,8 @@ fn every_memory_write_reports_a_fallback_store_as_not_durable() {
 fn a_fallback_store_refuses_a_submission_that_needs_a_restart_to_survive() {
     let mut core = core_with(Some(fallback()));
     core.workflows.start(&core.tasks);
-    let task = json!({"command": {"kind": "custom", "ipc_method": "system.ping"}});
-    let workflow = json!({"contract_version": 2, "jobs": [
+    let task = json!({"local": true, "command": {"kind": "custom", "ipc_method": "system.ping"}});
+    let workflow = json!({"contract_version": 2, "local": true, "jobs": [
         {"id": "main", "graph": {"tasks": [{"id": "only", "task": task}]}}]});
     let submissions = [
         ("agent.workflow_submit", json!({ "workflow": workflow })),

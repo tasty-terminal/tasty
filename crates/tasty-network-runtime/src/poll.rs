@@ -451,6 +451,7 @@ impl NetworkNodes {
         }
         if plan.as_master && moved {
             self.handle_changes();
+            self.handle_submissions();
         }
         self.judge(plan, below, &response.status);
         let mut polled = lock(&self.inner.upward.polled);
@@ -500,9 +501,12 @@ fn manage(inner: &Weak<Inner>) {
         }
         // 꺼지기 전에 받아 저장해 둔 항목이 있으면 처리한다.
         if service.settings().role == NetworkRole::Master
-            && matches!(service.seen(|view| view.inbox.clone()), Ok(inbox) if !inbox.waiting.is_empty())
+            && let Ok(inbox) = service.seen(|view| view.inbox.clone())
         {
-            service.handle_changes();
+            if inbox.next_change().is_some() {
+                service.handle_changes();
+            }
+            service.handle_submissions();
         }
         let wait = service.plan_pulls(inner);
         drop(service);

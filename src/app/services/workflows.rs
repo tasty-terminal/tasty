@@ -47,8 +47,9 @@ impl Undecided {
         ))
     }
 
-    pub(crate) fn begin(&self, run_id: &str) {
-        self.with(|ids| ids.insert(run_id.to_string()));
+    /// 이미 들어 있으면 거짓이다.
+    pub(crate) fn begin(&self, run_id: &str) -> bool {
+        self.with(|ids| ids.insert(run_id.to_string()))
     }
 
     pub(crate) fn end(&self, run_id: &str) {
@@ -94,6 +95,8 @@ pub(crate) struct Workflows {
     pub(crate) engine: WorkflowService,
     pub(crate) tasks: EngineTasks,
     pub(crate) undecided: Undecided,
+    /// 이 프로세스가 지금 제출을 처리하고 있는 요청 키. 실행이 저장되기 전에는 키로 찾아도 나오지 않는다.
+    pub(crate) submitting: Undecided,
     /// 호스트가 끝나는 중이다. 접수를 정하던 제출은 기다리기를 멈춘다.
     pub(crate) stopping: Arc<AtomicBool>,
     memory: MemoryAccess,
@@ -138,6 +141,7 @@ impl Workflows {
             engine,
             tasks: runs,
             undecided,
+            submitting: Undecided::default(),
             stopping: Arc::default(),
             memory,
             reports,

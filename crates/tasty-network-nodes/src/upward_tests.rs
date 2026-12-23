@@ -74,6 +74,20 @@ fn leaf_with(me: &str, count: usize) -> Outbox {
     outbox
 }
 
+/// 받은 항목 하나를 처리한다.
+fn handle_next(inbox: &mut Inbox, now_ms: u64) -> Option<Handled> {
+    let next = inbox.next_change().cloned()?;
+    inbox.finish(&next.origin, next.seq, None, now_ms)
+}
+
+fn submission(key: &str) -> Submission {
+    Submission {
+        key: key.into(),
+        workflow: json!({"name": "build", "jobs": []}),
+        inputs: json!({"n": 1}),
+    }
+}
+
 #[test]
 fn an_item_stays_until_the_ack_and_a_lost_response_brings_it_again() {
     let mut leaf = leaf_with("l", 1);
@@ -86,6 +100,7 @@ fn an_item_stays_until_the_ack_and_a_lost_response_brings_it_again() {
     assert_eq!(
         leaf.items[0].sent,
         Some(Sent {
+            to: "m".into(),
             count: 2,
             first_ms: 10,
             last_ms: 20
@@ -127,7 +142,7 @@ fn only_the_parent_of_the_own_network_gets_items_and_is_heard() {
     }
     // 그 ack들은 듣지 않았다.
     assert_eq!(slots(&leaf), [1]);
-    assert_eq!(leaf.items[0].sent.map(|sent| sent.count), Some(1));
+    assert_eq!(leaf.items[0].sent.as_ref().map(|sent| sent.count), Some(1));
 }
 
 #[test]
@@ -228,9 +243,9 @@ fn a_master_that_goes_down_before_storing_gets_the_item_again_and_after_storing_
     keep(&mut disk, |inbox: &mut Inbox| inbox.take("l", &response)).expect("stored");
     let mut restarted = disk.load().expect("loaded");
     assert_eq!(restarted.waiting.len(), 1);
-    let handled = restarted.handle_next(9).expect("handled");
+    let handled = handle_next(&mut restarted, 9).expect("handled");
     assert_eq!((handled.origin.as_str(), handled.seq), ("l", 1));
-    assert_eq!(restarted.handle_next(10), None);
+    assert_eq!(handle_next(&mut restarted, 10), None);
 }
 
 #[test]
@@ -242,11 +257,11 @@ fn a_master_handles_the_same_origin_and_seq_once() {
     inbox.take("l", &response);
     inbox.take("l", &response);
     assert_eq!(inbox.waiting.len(), 1);
-    assert!(inbox.handle_next(5).is_some());
+    assert!(handle_next(&mut inbox, 5).is_some());
     // 처리한 뒤에 같은 항목이 다른 길로 다시 온다.
     inbox.take("other-hub", &response);
     assert!(inbox.waiting.is_empty());
-    assert_eq!(inbox.handle_next(6), None);
+    assert_eq!(handle_next(&mut inbox, 6), None);
     assert_eq!(inbox.handled.len(), 1);
 }
 
@@ -355,9 +370,126 @@ fn what_the_master_saw_itself_waits_with_its_own_numbers() {
         inbox.add_own("m", "below_new_device", json!({"machine": "other"})),
         2
     );
-    assert!(inbox.handle_next(7).is_some());
+    assert!(handle_next(&mut inbox, 7).is_some());
     // 처리한 항목의 번호도 다시 쓰지 않는다.
     assert_eq!(inbox.add_own("m", "below_new_device", json!({})), 3);
     assert_eq!(inbox.waiting.len(), 2);
     assert_eq!(inbox.handled[0].seq, 1);
+}
+
+/// 마스터가 `master`인 네트워크에서 `ack`를 듣고 실은 항목의 순번.
+fn page_for(outbox: &mut Outbox, master: &str, ack: u64) -> (Vec<u64>, u64) {
+    outbox.ack(ack);
+    let (items, next) = outbox.page(master, ack, PAGE_BYTES, 1);
+    (items.iter().map(|item| item.seq).collect(), next)
+}
+
+#[test]
+fn a_submission_goes_only_to_the_master_it_was_carried_to_first() {
+    let mut leaf = Outbox::default();
+    leaf.hand_over("l", &submission("k-1")).expect("kept");
+    assert_eq!(page_for(&mut leaf, "a", 0), (vec![1], 1));
+    // 답을 잃은 채 다른 네트워크로 옮겼다. 그 뒤에 담은 제출과 다른 항목은 새 마스터에 실린다.
+    leaf.hand_over("l", &submission("k-2")).expect("kept");
+    leaf.push("l", "debug", json!({})).expect("pushed");
+    let (carried, next) = page_for(&mut leaf, "b", 0);
+    assert_eq!(carried, [2, 3]);
+    // 새 마스터의 확인은 건너뛴 제출을 지우지 않는다.
+    assert_eq!(page_for(&mut leaf, "b", next).0, Vec::<u64>::new());
+    let left: Vec<u64> = leaf.items.iter().map(|item| item.carried.seq).collect();
+    assert_eq!(left, [1]);
+    // 앞 네트워크로 돌아오면 그 마스터에 다시 실린다.
+    assert_eq!(page_for(&mut leaf, "a", 0).0, [1]);
+}
+
+#[test]
+fn an_item_that_is_not_a_submission_goes_to_the_next_master_after_it_was_carried() {
+    let mut leaf = leaf_with("l", 1);
+    assert_eq!(page_for(&mut leaf, "a", 0).0, [1]);
+    assert_eq!(page_for(&mut leaf, "b", 0).0, [1]);
+    assert_eq!(
+        leaf.items[0].sent.as_ref().map(|sent| sent.to.as_str()),
+        Some("b")
+    );
+}
+
+/// 허브가 받아 두기만 하고 위로는 올리지 못한 채 다른 네트워크로 옮긴다.
+#[test]
+fn a_hub_keeps_the_master_that_a_submission_from_below_was_carried_to() {
+    let mut leaf = Outbox::default();
+    leaf.hand_over("l", &submission("k")).expect("kept");
+    let mut hub = Outbox::default();
+    hub.take("l", &pulled(&mut leaf, "h", 0, 1));
+    hub.push("h", "debug", json!({})).expect("pushed");
+
+    let (carried, next) = hub.page("other", 0, PAGE_BYTES, 2);
+    let kinds: Vec<&str> = carried.iter().map(|item| item.kind.as_str()).collect();
+    assert_eq!(kinds, ["debug"]);
+    hub.ack(next);
+    // 처음 실린 마스터의 네트워크에서는 두 칸 위의 허브도 같은 마스터를 안다.
+    let (carried, _) = hub.page("m", 0, PAGE_BYTES, 3);
+    assert_eq!(carried.len(), 1);
+    assert_eq!(carried[0].kind, SUBMISSION_KIND);
+    assert_eq!(carried[0].master.as_deref(), Some("m"));
+}
+
+#[test]
+fn the_same_key_is_one_item_only_for_the_same_submission_of_this_node() {
+    let mut hub = Outbox::default();
+    let (first, added) = hub.hand_over("h", &submission("k")).expect("kept");
+    assert!(added);
+    let (again, added) = hub.hand_over("h", &submission("k")).expect("kept");
+    assert_eq!((again, added), (first, false));
+    let mut other = submission("k");
+    other.inputs = json!({"n": 2});
+    assert_eq!(hub.hand_over("h", &other), Err(HandError::KeyTaken));
+
+    // 하위에서 받은 항목은 키가 같아도 이 노드의 제출이 아니다.
+    let mut leaf = Outbox::default();
+    leaf.hand_over("l", &submission("from-leaf")).expect("kept");
+    hub.take("l", &pulled(&mut leaf, "h", 0, 1));
+    let (own, added) = hub.hand_over("h", &submission("from-leaf")).expect("kept");
+    assert_eq!((own.origin.as_str(), added), ("h", true));
+    assert_eq!(hub.items.len(), 3);
+}
+
+/// 실을 때 마스터를 적으면 항목이 커진다. 담을 때 받은 것은 그래도 한 응답에 실린다.
+#[test]
+fn the_largest_submission_that_is_kept_still_fits_with_its_master() {
+    let (me, master) = ("a".repeat(64), "b".repeat(64));
+    let of = |length: usize| {
+        let mut one = submission("k");
+        one.inputs = json!("x".repeat(length));
+        one
+    };
+    let mut fits = usize::try_from(ITEM_BYTES).expect("fits");
+    while Outbox::default().hand_over(&me, &of(fits)).is_err() {
+        fits -= 1;
+    }
+    let mut leaf = Outbox::default();
+    leaf.hand_over(&me, &of(fits)).expect("kept");
+    assert_eq!(leaf.page(&master, 0, PAGE_BYTES, 1).0.len(), 1);
+}
+
+#[test]
+fn a_waiting_submission_does_not_hold_the_other_items_back() {
+    let mut leaf = Outbox::default();
+    leaf.hand_over("l", &submission("k")).expect("kept");
+    leaf.push("l", "debug", json!({})).expect("pushed");
+    let mut inbox = Inbox::default();
+    inbox.take("l", &pulled(&mut leaf, "m", 0, 1));
+    assert_eq!(handle_next(&mut inbox, 2).map(|item| item.seq), Some(2));
+    assert_eq!(handle_next(&mut inbox, 3), None);
+    assert_eq!(inbox.submissions().count(), 1);
+
+    let taken = submission("k").taken(crate::submit::Verdict::RunId("run-1".into()));
+    let handled = inbox
+        .finish("l", 1, Some(json!(taken)), 4)
+        .expect("finished");
+    assert_eq!(
+        handled.body,
+        json!({"key": "k", "workflow": {"name": "build"}, "run_id": "run-1"})
+    );
+    assert_eq!(inbox.finish("l", 1, None, 5), None);
+    assert!(inbox.waiting.is_empty());
 }

@@ -33,6 +33,9 @@ pub(crate) struct AppServicesBuilder {
     /// 시험이 미리 정해 두는 workflow workspace. 제품은 부팅 뒤 실제 workspace 로 채운다.
     #[cfg(test)]
     workflow_workspace: Option<u32>,
+    /// 시험이 네트워크 대신 두는 자리.
+    #[cfg(test)]
+    submissions: Option<Arc<dyn tasty_network_nodes::submit::Submissions>>,
     memory_writer: Option<super::MemoryWriterParts>,
     file_writer: Option<crate::app::files::file_writer::FileWriterParts>,
 }
@@ -54,6 +57,8 @@ impl AppServicesBuilder {
             memory_init_fallback: None,
             #[cfg(test)]
             workflow_workspace: None,
+            #[cfg(test)]
+            submissions: None,
             memory_writer: None,
             file_writer: None,
         }
@@ -111,6 +116,14 @@ impl AppServicesBuilder {
         fallback: Option<tasty_memory::InitFallback>,
     ) -> Self {
         self.memory_init_fallback = fallback;
+        self
+    }
+    #[cfg(test)]
+    pub(crate) fn with_submissions(
+        mut self,
+        submissions: Arc<dyn tasty_network_nodes::submit::Submissions>,
+    ) -> Self {
+        self.submissions = Some(submissions);
         self
     }
     /// task 가 도는 workflow workspace 를 미리 정한다.
@@ -212,7 +225,7 @@ impl AppServicesBuilder {
             memory_access.clone(),
             &tasks,
             definitions,
-            on_network,
+            on_network.clone(),
         );
         let registry_config = home
             .tasty_config()
@@ -232,7 +245,11 @@ impl AppServicesBuilder {
                 .map(|parts| Arc::new(parts.writer.handle()) as crate::file_command::Queue),
             crate::webhook::config::config_path(),
         ));
+        let submissions: Arc<dyn tasty_network_nodes::submit::Submissions> = on_network;
+        #[cfg(test)]
+        let submissions = self.submissions.unwrap_or(submissions);
         Ok(AppServices {
+            submissions,
             registries,
             #[cfg(feature = "gui")]
             navigation_proofs: Default::default(),

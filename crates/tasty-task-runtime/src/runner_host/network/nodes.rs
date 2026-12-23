@@ -1,133 +1,68 @@
-//! 마스터가 네트워크의 머신에 맡기는 갈래. 맡긴 곳은 기기 ID 와 요청 키로 가리킨다. 후보와 순서는
-//! 네트워크 노드([`tasty_network_nodes::WorkflowNodes`])가 정한다.
+//! 네트워크의 머신 가운데 골라 맡긴다. 후보와 순서는 네트워크 노드([`tasty_network_nodes::WorkflowNodes`])가
+//! 정한다.
 
 use serde_json::Value;
-use tasty_ipc::host_call::HostIpcInjector;
-use tasty_machines::Usage;
+use tasty_network_nodes::{Needs, TaskNeeds};
 
-use super::machine::{self, Reach};
-use super::{Choice, Placed, Target, hand_over};
-use crate::runner_host::{Network, RunnerContext};
+use super::machine::Node;
+use super::{Choice, Target, hand_over};
+use crate::runner_host::Network;
 
-/// 맡은 머신에서 그 실행을 가리키는 값.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum Run {
-    /// 직접 맡긴 실행. 그 머신의 workflow 실행 id 다.
-    Listed { run_id: String },
-    /// 네트워크의 머신에 맡긴 실행. 그 머신의 기기 ID 와 제출의 멱등 키다.
-    Keyed { device_id: String, key: String },
-}
-
-impl Placed {
-    /// 맡긴 머신의 이름과, 네트워크의 머신이면 기기 ID.
-    pub(super) fn site(&self) -> (&str, Option<&str>) {
-        let device = match &self.run {
-            Run::Listed { .. } => None,
-            Run::Keyed { device_id, .. } => Some(device_id.as_str()),
-        };
-        (&self.machine, device)
-    }
-}
-
-impl Target {
-    /// 네트워크의 머신이 이 키의 제출을 접수했다.
-    pub(super) fn accepted_by(&self, device_id: &str) -> Placed {
-        Placed {
-            machine: self.machine.clone(),
-            run: Run::Keyed {
-                device_id: device_id.to_string(),
-                key: self.key.clone(),
-            },
-            runner_on: self.runner_on.clone(),
-        }
-    }
-}
-
-/// 머신이 모두 가져야 하는 라벨.
-pub(super) fn labels(params: &Value) -> Vec<&str> {
-    params
-        .get("labels")
-        .and_then(Value::as_array)
+/// 이름의 목록인 필드.
+fn names(params: &Value, field: &str) -> Vec<String> {
+    params[field]
+        .as_array()
         .into_iter()
         .flatten()
-        .filter_map(Value::as_str)
+        .filter_map(|name| name.as_str().map(str::to_string))
         .collect()
 }
 
-/// 요청한 예산과, 예산 말고 맡을 머신에 있어야 하는 것.
-pub(super) fn demands(params: &Value) -> Result<(Usage, machine::Needs), String> {
-    let demand = match params.get("resources") {
-        None | Some(Value::Null) => Usage::default(),
-        Some(resources) => {
-            let amount = tasty_agent::budget::units::parse_request(resources)?;
-            Usage {
-                cpu_millis: amount.cpu_millis,
-                memory_mib: amount.memory_mib,
-            }
-        }
+/// 맡을 머신이 갖춰야 하는 것.
+pub(super) fn needs(params: &Value) -> Result<TaskNeeds, String> {
+    let mut needs = TaskNeeds {
+        labels: names(params, "labels"),
+        pools: names(params, "pools"),
+        ..TaskNeeds::default()
     };
-    let needs = machine::Needs {
-        limits: match params.get("resources") {
-            None | Some(Value::Null) => Default::default(),
-            Some(resources) => tasty_agent::budget::units::parse_limits(resources)?,
-        },
-        pools: params
-            .get("pools")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter_map(|pool| pool.as_str().map(str::to_string))
-            .collect(),
-    };
-    Ok((demand, needs))
+    if let Some(resources) = params.get("resources").filter(|value| !value.is_null()) {
+        let amount = tasty_agent::budget::units::parse_request(resources)?;
+        needs.cpu_millis = amount.cpu_millis;
+        needs.memory_mib = amount.memory_mib;
+        needs.limits = tasty_agent::budget::units::parse_limits(resources)?;
+    }
+    Ok(needs)
 }
 
 /// 같은 머신에서만 쓸 수 있는 요소를 받은 입력. 그런 task 는 이 머신에서 돈다.
-pub(super) fn bound_here(params: &Value) -> Option<&str> {
-    params
-        .get("elements")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_str)
-        .find(|field| params["input"][*field]["same_machine"] == true)
+fn bound_here(params: &Value) -> bool {
+    names(params, "elements")
+        .iter()
+        .any(|field| params["input"][field]["same_machine"] == true)
 }
 
-/// 마스터가 네트워크의 머신 가운데 골라 맡긴다. 맡기는 것은 task 하나짜리 workflow 다.
-pub(super) fn place_on_nodes(
-    network: &Network,
+/// 머신을 골라 맡긴다. 맡기는 것은 task 하나짜리 workflow 다. `Err` 는 기다려도 풀리지 않는 실패다.
+pub(super) fn place(
     key: &str,
     params: &Value,
+    network: Option<&Network>,
     announce: &dyn Fn(&Target) -> bool,
 ) -> Result<Choice, String> {
-    let (demand, needs) = demands(params)?;
-    let needs = tasty_network_nodes::Needs {
-        tasks: vec![tasty_network_nodes::TaskNeeds {
-            labels: labels(params).into_iter().map(str::to_string).collect(),
-            cpu_millis: demand.cpu_millis,
-            memory_mib: demand.memory_mib,
-            limits: needs.limits,
-            pools: needs.pools,
-        }],
+    let Some(network) = network.filter(|network| network.nodes.is_master()) else {
+        return Ok(Choice::Wait(
+            "this Tasty is not the master of a network, so it gives no work to a machine".into(),
+        ));
     };
-    let choice = network.nodes.choose(&needs, bound_here(params).is_some())?;
-    let ready: Vec<_> = choice
-        .ready
-        .iter()
-        .map(|one| {
-            let node = machine::Node {
-                network: network.clone(),
-                device_id: one.device_id.clone(),
-            };
-            (one.name.as_str(), Reach::Node(node))
-        })
-        .collect();
-    hand_over(ready.into_iter(), choice.notes, key, params, announce)
-}
-
-impl RunnerContext {
-    /// 맡기는 스레드가 머신에 닿는 길.
-    pub(super) fn ways(&self) -> (Option<HostIpcInjector>, Option<Network>) {
-        (self.host_ipc.get().cloned(), self.network.get().cloned())
-    }
+    let needs = Needs {
+        tasks: vec![needs(params)?],
+    };
+    let choice = network.nodes.choose(&needs, bound_here(params))?;
+    let ready = choice.ready.into_iter().map(|one| {
+        let node = Node {
+            network: network.clone(),
+            device_id: one.device_id,
+        };
+        (one.name, node)
+    });
+    hand_over(ready, choice.notes, key, params, announce)
 }

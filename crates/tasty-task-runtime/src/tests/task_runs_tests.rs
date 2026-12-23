@@ -126,6 +126,7 @@ impl Host {
             input,
             elements: BTreeMap::new(),
             keep: Vec::new(),
+            here: true,
         }
     }
 
@@ -791,9 +792,10 @@ fn a_run_that_cannot_run_fails_with_the_reason() {
     assert!(ends(missing).message.contains("is not stored"));
 
     let mut content = sh("true");
-    content["placement"] = json!("elsewhere");
-    let why = ends(host.asks("k2", content));
-    assert_eq!(why.location.as_deref(), Some("/placement"));
+    content["local"] = json!(true);
+    let mut asked = host.asks("k2", content);
+    asked.here = false;
+    assert_eq!(ends(asked).location.as_deref(), Some("/local"));
 
     // 입력이 타입에 맞지 않는다. 요소를 차지하지 않는다.
     let mut content = placed("true");
@@ -899,14 +901,13 @@ impl WorkflowResults for OneMachine {
 }
 
 #[test]
-fn a_network_task_whose_only_input_is_taken_there_is_handed_over() {
+fn a_task_placed_elsewhere_whose_only_input_is_taken_there_is_handed_over() {
     let dirs = Dirs::new();
     let mut host = dirs.host();
     let machine = Arc::new(OneMachine::default());
     host.svc = host.svc.with_network(machine.clone(), machine.clone());
-    let mut content = placed("true");
-    content["placement"] = json!("network");
-    let mut asked = host.asks("k1", content);
+    let mut asked = host.asks("k1", placed("true"));
+    asked.here = false;
     assert_eq!(asked.input, json!({}));
     asked.elements.insert("place".into(), take());
     let run = host.desk.request(asked).unwrap();

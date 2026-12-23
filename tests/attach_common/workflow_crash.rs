@@ -1,6 +1,6 @@
 //! 호스트가 정리할 틈 없이 꺼져도 제출한 workflow 가 이어지고, 같은 일을 두 번 하지 않는지 본다.
 
-use super::machines_recovery::{Host, eventually, restart};
+use super::restartable_host::{Host, eventually, restart};
 use super::*;
 use tasty_utils::local_path::LocalPathExt as _;
 
@@ -33,7 +33,7 @@ fn a_run_submitted_just_before_the_host_dies_runs_once() {
         // 러너가 꺼져 있으면 명령이 도는 중에 꺼지는 경우가 섞이지 않는다.
         let submitted = host.call(
             "agent.workflow_submit",
-            json!({"workflow":{"contract_version":2,"jobs":[
+            json!({"workflow":{"contract_version":2,"local":true,"jobs":[
                 {"id":"first","graph":{"tasks":[{"id":"one","task":counted(dir.path())}]}},
                 {"id":"second","needs":["first"],
                  "graph":{"tasks":[{"id":"two","task":counted(dir.path())}]}}]}}),
@@ -63,7 +63,7 @@ fn a_task_that_ended_just_before_the_host_dies_opens_the_next_one() {
     start_runner(&host);
     let submitted = host.call(
         "agent.workflow_submit",
-        json!({"workflow":{"contract_version":2,"jobs":[{"id":"main","graph":{"tasks":[
+        json!({"workflow":{"contract_version":2,"local":true,"jobs":[{"id":"main","graph":{"tasks":[
             {"id":"work","task":counted(dir.path())},
             {"id":"ask","depends_on":["work"],
              "task":{"command":{"kind":"human_input","prompt":"Go on?"}}}]}}]}}),

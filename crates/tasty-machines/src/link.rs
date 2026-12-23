@@ -153,35 +153,6 @@ pub struct Capacity {
     pub direct: Usage,
 }
 
-impl Capacity {
-    /// 요청을 더 받은 뒤 남는 양의 비율(0.0~1.0). 두 축 가운데 더 빠듯한 쪽이다. 한도가 없는 축은
-    /// 1.0 으로 치고, 요청이 한도를 넘는 축이 있으면 `None` 이다.
-    pub fn headroom_after(&self, request: Usage) -> Option<f64> {
-        let axis = |limit: Option<u32>, used: u32, direct: u32, want: u32| match limit {
-            None => Some(1.0),
-            Some(limit) => {
-                let taken = u64::from(used) + u64::from(direct) + u64::from(want);
-                (taken <= u64::from(limit) && limit > 0)
-                    .then(|| (f64::from(limit) - taken as f64) / f64::from(limit))
-                    .or((limit == 0 && taken == 0).then_some(0.0))
-            }
-        };
-        let cpu = axis(
-            self.limit.cpu_millis,
-            self.used.cpu_millis,
-            self.direct.cpu_millis,
-            request.cpu_millis,
-        )?;
-        let memory = axis(
-            self.limit.memory_mib,
-            self.used.memory_mib,
-            self.direct.memory_mib,
-            request.memory_mib,
-        )?;
-        Some(cpu.min(memory))
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -198,48 +169,5 @@ mod tests {
         assert_eq!(capacity.limit.cpu_millis, Some(8000));
         assert_eq!(capacity.limit.memory_mib, None);
         assert_eq!(capacity.used.memory_mib, 512);
-        // 8000 가운데 2000 + 1000 + 1000 을 쓰면 절반이 남는다. 메모리는 한도가 없다.
-        let left = capacity.headroom_after(Usage {
-            cpu_millis: 1000,
-            memory_mib: 4096,
-        });
-        assert_eq!(left, Some(0.5));
-    }
-
-    #[test]
-    fn a_request_over_the_limit_has_no_headroom() {
-        let capacity = Capacity {
-            limit: Limit {
-                cpu_millis: Some(4000),
-                memory_mib: Some(1024),
-            },
-            used: Usage {
-                cpu_millis: 3000,
-                memory_mib: 0,
-            },
-            direct: Usage::default(),
-        };
-        assert_eq!(
-            capacity.headroom_after(Usage {
-                cpu_millis: 2000,
-                memory_mib: 0
-            }),
-            None
-        );
-        assert_eq!(
-            capacity.headroom_after(Usage {
-                cpu_millis: 0,
-                memory_mib: 2048
-            }),
-            None
-        );
-        // 더 빠듯한 축이 답이다: CPU 0.0, 메모리 0.5.
-        assert_eq!(
-            capacity.headroom_after(Usage {
-                cpu_millis: 1000,
-                memory_mib: 512
-            }),
-            Some(0.0)
-        );
     }
 }

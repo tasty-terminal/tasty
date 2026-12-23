@@ -54,17 +54,6 @@ pub fn device_id(instance: &impl Node) -> String {
 
 /// `central` 의 데이터 홈에 `node` 를 가리키는 프로필과 머신 목록을 쓴다.
 pub fn register(central: &impl Node, node_port: u16, record: &std::path::Path, name: &str) {
-    register_labeled(central, node_port, record, name, &[]);
-}
-
-/// [`register`]와 같고, 머신 목록의 항목에 라벨을 적는다.
-pub fn register_labeled(
-    central: &impl Node,
-    node_port: u16,
-    record: &std::path::Path,
-    name: &str,
-    labels: &[&str],
-) {
     let home = central.data_home();
     publish(central, record);
     std::fs::write(
@@ -75,11 +64,8 @@ pub fn register_labeled(
         ),
     )
     .expect("profile");
-    let machine = tasty_machines::Machine {
-        profile: name.to_string(),
-        this_machine: false,
-        labels: labels.iter().map(|label| (*label).to_string()).collect(),
-    };
+    let machine: tasty_machines::Machine =
+        serde_json::from_value(json!({ "profile": name })).expect("machine");
     // 마스터가 된 호스트는 자기 자신을 이 목록에 올린다. 그 항목은 남긴다.
     tasty_machines::Machines::edit(&home.join_local("machines.json"), |list| {
         let others: Vec<String> = list
@@ -187,13 +173,6 @@ pub fn refusal(instance: &TastyInstance, method: &str, params: Value) -> (i64, S
 pub fn chain(master: &impl Node, hub: &impl Node, leaf: &impl Node) -> (String, String) {
     hub.call("network.role_set", json!({"role": "hub"}));
     register(master, hub.ipc_port(), &hub.record(), "hub-a");
-    // 머신 목록에 적힌 라벨은 그래프에 나오지 않는다. 그래프의 라벨은 그 머신이 답한 것이다.
-    register_labeled(
-        hub,
-        leaf.ipc_port(),
-        &leaf.record(),
-        "leaf-a",
-        &["listed.label"],
-    );
+    register(hub, leaf.ipc_port(), &leaf.record(), "leaf-a");
     (device_id(hub), device_id(leaf))
 }

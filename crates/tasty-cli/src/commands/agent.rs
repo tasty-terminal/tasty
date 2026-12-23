@@ -68,14 +68,16 @@ pub enum AgentCommands {
     /// The task becomes a workflow run with one job and one task, both named
     /// `task`, so it is listed, retried and deleted like any other run. The
     /// answer names the run and, once the task has started, the id of the task
-    /// run that `task-get` and `task-await` take.
+    /// run that `task-get` and `task-await` take. When the task is handed over
+    /// to the network, the answer has `handed_over` instead of a run and a
+    /// notice goes to stderr.
     ///
     /// Start the task runner explicitly with `task-run --action start`;
     /// host startup does not start it for you.
     /// Without a runner, ready tasks remain queued and task-await can time out.
     TaskCreate {
         /// Id of a saved task definition. Its current version runs.
-        #[arg(long, conflicts_with_all = ["name", "command", "metadata"], required_unless_present = "command")]
+        #[arg(long, conflicts_with_all = ["name", "command", "metadata", "local", "labels"], required_unless_present = "command")]
         task: Option<String>,
         /// Display name.
         #[arg(long, required_unless_present = "task")]
@@ -87,6 +89,15 @@ pub enum AgentCommands {
         /// Metadata JSON (free-form, attached to the task).
         #[arg(long)]
         metadata: Option<String>,
+        /// Run the task on this machine. Without it the task is a network task:
+        /// on a machine that is not a network master it is handed over instead
+        /// of running here.
+        #[arg(long)]
+        local: bool,
+        /// Label that the machine running the task must have. Repeat to require
+        /// more labels.
+        #[arg(long = "label", value_name = "LABEL", conflicts_with = "local")]
+        labels: Vec<String>,
         #[command(flatten)]
         run: RunInputs,
     },
@@ -158,6 +169,10 @@ pub enum AgentCommands {
     /// the run uses the version each task has at that moment. The whole run is
     /// then validated and stored in one atomic write; a definition that fails
     /// validation starts nothing. Root jobs open right after the run is stored.
+    ///
+    /// A workflow without `"local": true` that is submitted on a machine that is
+    /// not a network master is handed over instead: no run is made here, the
+    /// answer has `handed_over`, and a notice goes to stderr with exit status 0.
     WorkflowSubmit {
         /// Validate the workflow without running it.
         #[arg(long)]

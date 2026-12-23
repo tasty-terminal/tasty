@@ -55,6 +55,7 @@ pub fn handle_task_create(
             let workflow = submitter.single(&task)?;
             Ok(match submitter.submit(&workflow, &inputs, origin)? {
                 Outcome::Started(run) => Outcome::Started(submitter.single_slot(&run.run_id)?),
+                Outcome::HandedOver(handed) => Outcome::HandedOver(handed),
                 Outcome::Busy(reason) => Outcome::Busy(reason),
                 Outcome::Unknown(why) => Outcome::Unknown(why),
             })

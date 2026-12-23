@@ -1,8 +1,8 @@
 //! task 정의 — task 하나가 하는 일과 그 입출력 규칙.
 //!
 //! 정의는 `name`, `command`, 입력·출력 규칙(`input_schema`·`output_schema`·`input_mapping`·
-//! `allowed_exit_codes`·`merge_conflict`·`preprocess`·`postprocess`), `metadata`, 그리고 어디서 돌지
-//! (`placement`·`labels`)만 갖는다. 다른 task 를 가리키는 값은 없고 타입을 이름으로 쓰지도 않는다. 값이
+//! `allowed_exit_codes`·`merge_conflict`·`preprocess`·`postprocess`), `metadata`, 그리고 어디서 돌 수
+//! 있는지(`local`·`labels`)만 갖는다. 다른 task 를 가리키는 값은 없고 타입을 이름으로 쓰지도 않는다. 값이
 //! 어디서 오는지와 무엇 다음에 도는지는 실행을 요청하는 쪽이 정한다.
 //!
 //! 내용에서 판 id 를 만든다([`version_id`]). 같은 내용은 같은 판이고, 판은 고쳐 쓰지 않는다. 파일로
@@ -17,6 +17,8 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 pub(crate) use spec::TaskSpec;
 
+use crate::task::TaskCommand;
+use crate::task::placed::RUN_METHOD;
 use crate::task::types::{TypeDefs, TypeErrorKind};
 use spec::command_unread_key;
 
@@ -32,11 +34,11 @@ const CONTENT_KEYS: [&str; 12] = [
     "preprocess",
     "postprocess",
     "metadata",
-    "placement",
+    "local",
     "labels",
 ];
-/// 어디서 돌지를 정하는 키. 실행을 요청받을 때 배치 규칙이 읽고 검사하므로 여기서는 모양을 보지 않는다.
-const PLACEMENT_KEYS: [&str; 2] = ["placement", "labels"];
+/// 어디서 돌 수 있는지를 적는 키. 하는 일과 입출력 규칙에는 들지 않는다.
+const PLACEMENT_KEYS: [&str; 2] = ["local", "labels"];
 /// 내용에서 만든 task id 의 앞머리. 뒤에 판 id 가 붙는다.
 pub const CONTENT_ID_PREFIX: &str = "t-";
 /// task id 의 길이 상한. id 는 폴더 이름이 된다.
@@ -129,12 +131,25 @@ fn invalid(reason: Refusal, location: impl Into<String>) -> TaskDefError {
     }
 }
 
-/// 내용이 task 정의인지 본다.
+/// 내용이 사용자가 적을 수 있는 task 정의인지 본다.
 pub fn check(content: &Value) -> Result<(), TaskDefError> {
-    read_content(content).map(drop)
+    read_written(content).map(drop)
 }
 
-/// 내용을 검사하고 읽는다.
+/// 사용자가 적은 내용을 검사하고 읽는다. 다른 머신에 맡기는 메서드는 실행을 요청받은 쪽만 만든다. 정의에 적은 것을
+/// 받으면 `local` 인 workflow 의 task 도 다른 머신에서 돈다.
+pub(crate) fn read_written(content: &Value) -> Result<TaskSpec, TaskDefError> {
+    let spec = read_content(content)?;
+    match &spec.command {
+        TaskCommand::Custom { ipc_method, .. } if ipc_method == RUN_METHOD => {
+            let reason = format!("'{RUN_METHOD}' cannot be called by a task definition");
+            Err(invalid(Refusal::Detail(reason), "/command/ipc_method"))
+        }
+        _ => Ok(spec),
+    }
+}
+
+/// 내용을 검사하고 읽는다. 배치를 맡기는 실행으로 바꾼 내용도 받는다.
 pub(crate) fn read_content(content: &Value) -> Result<TaskSpec, TaskDefError> {
     if !content.is_object() {
         return Err(invalid(Refusal::NotObject, ""));
@@ -152,6 +167,7 @@ pub(crate) fn read_content(content: &Value) -> Result<TaskSpec, TaskDefError> {
     if reduces && content.get("input_schema").is_some() {
         return Err(invalid(Refusal::ReduceInputType, "/input_schema"));
     }
+    check_place(content)?;
     let mut read = content.clone();
     if let Some(fields) = read.as_object_mut() {
         fields.retain(|key, _| !PLACEMENT_KEYS.contains(&key.as_str()));
@@ -186,6 +202,24 @@ pub(crate) fn read_content(content: &Value) -> Result<TaskSpec, TaskDefError> {
         return Err(invalid(Refusal::MetadataNotObject, "/metadata"));
     }
     Ok(spec)
+}
+
+/// `local` 은 이 task 를 제출받은 머신에서만 돌린다는 선언이고 `labels` 는 다른 머신을 고르는 조건이라 함께
+/// 쓰지 않는다. `labels` 의 모양은 머신을 고르는 규칙이 본다.
+fn check_place(content: &Value) -> Result<(), TaskDefError> {
+    let local = match content.get("local") {
+        None => false,
+        Some(Value::Bool(local)) => *local,
+        Some(_) => {
+            let reason = Refusal::Detail("'local' must be true or false".into());
+            return Err(invalid(reason, "/local"));
+        }
+    };
+    if local && content.get("labels").is_some() {
+        let reason = "'labels' choose a machine and do not apply to a local task";
+        return Err(invalid(Refusal::Detail(reason.into()), "/labels"));
+    }
+    Ok(())
 }
 
 /// 키를 정렬한 JSON 글. 같은 내용은 키를 적은 순서와 관계없이 같은 글이 된다.

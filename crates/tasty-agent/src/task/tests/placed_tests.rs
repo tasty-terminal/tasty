@@ -26,7 +26,7 @@ fn origin(input: Value, elements: &[(&str, ElementOrigin)]) -> RunOrigin {
 }
 
 fn placed(content: &Value, origin: &mut RunOrigin) -> Value {
-    rewrite(content, origin).unwrap().expect("network")
+    rewrite(content, origin, false).unwrap().expect("network")
 }
 
 const REMOTE: &str = "/command/params/definition/jobs/0/graph/tasks/0";
@@ -34,7 +34,7 @@ const REMOTE: &str = "/command/params/definition/jobs/0/graph/tasks/0";
 #[test]
 fn a_network_task_becomes_a_custom_task_that_carries_its_content() {
     let content = json!({
-        "name": "Build", "placement": "network", "labels": ["linux"],
+        "name": "Build", "local": false, "labels": ["linux"],
         "input_schema": {"type": "object", "fields": {"sha": {"type": "string"}}},
         "input_mapping": {"stdin": true},
         "metadata": {"resources": {"cpu": "4"}},
@@ -62,59 +62,97 @@ fn a_network_task_becomes_a_custom_task_that_carries_its_content() {
         slot["task"]["metadata"],
         json!({"resources": {"cpu": "4"}, "workflow_admission": "try"})
     );
-    assert!(slot["task"].get("placement").is_none() && slot["task"].get("labels").is_none());
+    assert!(slot["task"].get("local").is_none() && slot["task"].get("labels").is_none());
 
     // 고쳐 쓴 내용은 그대로 이 머신에서 돌 수 있는 정의이고, 넘기는 내용도 정의다.
-    let run = new_run(1, origin, RunDefinition::read(&local), 0, usize::MAX);
+    let run = new_run(
+        1,
+        origin,
+        RunDefinition::read_runnable(&local),
+        0,
+        usize::MAX,
+    );
     assert_eq!(run.run.refused, None);
     crate::task_def::check(&slot["task"]).unwrap();
 }
 
 #[test]
-fn a_local_task_is_left_as_it_is() {
+fn a_run_kept_on_this_machine_is_left_as_it_is() {
+    let run = json!({"kind": "run", "command": ["true"]});
     for content in [
-        json!({"command": {"kind": "run", "command": ["true"]}}),
-        json!({"placement": "local", "command": {"kind": "run", "command": ["true"]}}),
+        json!({"command": run}),
+        json!({"local": true, "command": run}),
+        json!({"labels": ["linux"], "command": run}),
+        json!({"command": {"kind": "wait_barrier", "name": "b"}}),
     ] {
         let mut origin = origin(Value::Null, &[]);
-        assert_eq!(rewrite(&content, &mut origin), Ok(None));
+        assert_eq!(rewrite(&content, &mut origin, true), Ok(None));
     }
+    // 대조: 이 머신에 두지 않으면 맡기거나 거절한다.
+    let plain = json!({"command": run});
+    let away = rewrite(&plain, &mut origin(Value::Null, &[]), false);
+    assert_eq!(
+        away.unwrap().unwrap()["command"]["ipc_method"],
+        json!(RUN_METHOD)
+    );
+}
+
+/// 모으는 일은 실행을 만든 머신이 직접 한다.
+#[test]
+fn a_reduce_task_is_never_placed() {
+    let content = json!({"command": {"kind": "reduce", "strategy": {"kind": "first_success"}}});
+    assert_eq!(placeable(&content), Ok(()));
+    let mut origin = origin(Value::Null, &[]);
+    assert_eq!(rewrite(&content, &mut origin, false), Ok(None));
 }
 
 #[test]
-fn rewrite_refuses_what_it_cannot_place() {
+fn what_cannot_be_placed_is_refused_where_it_is_written() {
     let run = json!({"kind": "run", "command": ["true"]});
-    let refused = |content: Value| {
-        rewrite(&content, &mut origin(Value::Null, &[]))
-            .unwrap_err()
-            .location
-            .unwrap()
+    let session = |session: Value| {
+        json!({"command": {"kind": "agent", "provider": "claude", "session": session,
+            "instruction": "do it"}})
     };
-    assert_eq!(
-        refused(json!({"placement": "cloud", "command": run})),
-        "/placement"
-    );
-    assert_eq!(
-        refused(json!({"labels": ["linux"], "command": run})),
-        "/labels"
-    );
-    assert_eq!(
-        refused(json!({"placement": "network", "labels": "linux", "command": run})),
-        "/labels"
-    );
-    assert_eq!(
-        refused(json!({"placement": "network", "command": {"kind": "wait_barrier", "name": "b"}})),
-        "/command/kind"
-    );
-    assert_eq!(
-        refused(json!({"placement": "network", "command": run,
-            "input_schema": {"type": "string"}})),
-        "/input_schema"
-    );
+    for (content, at) in [
+        (json!({"local": true, "command": run}), "/local"),
+        (json!({"labels": "linux", "command": run}), "/labels"),
+        (
+            json!({"command": run, "input_schema": {"type": "string"}}),
+            "/input_schema",
+        ),
+        (
+            json!({"command": {"kind": "wait_barrier", "name": "b"}}),
+            "/command/kind",
+        ),
+        (
+            json!({"command": {"kind": "human_input", "prompt": "?"}}),
+            "/command/kind",
+        ),
+        (
+            json!({"command": {"kind": "custom", "ipc_method": "system.ping"}}),
+            "/command/kind",
+        ),
+        (
+            session(json!({"kind": "existing", "surface_id": 4})),
+            "/command/session",
+        ),
+        (
+            session(json!({"kind": "new", "parent_surface": 4})),
+            "/command/session/parent_surface",
+        ),
+    ] {
+        let judged = placeable(&content).unwrap_err();
+        assert_eq!(judged.location.as_deref(), Some(at), "{content}");
+        // 실행을 요청받을 때도 같은 까닭으로 거절한다.
+        let asked = rewrite(&content, &mut origin(Value::Null, &[]), false);
+        assert_eq!(asked, Err(judged));
+    }
+    assert_eq!(placeable(&json!({"local": false, "command": run})), Ok(()));
+    assert_eq!(placeable(&session(json!({"kind": "new"}))), Ok(()));
 }
 
 fn with_elements() -> (Value, RunOrigin) {
-    let content = json!({"placement": "network",
+    let content = json!({
         "input_schema": {"type": "object", "fields": {
             "slot": {"type": "pool_element", "pool": "gpu"},
             "tree": {"type": "pool_element"}}},
@@ -165,7 +203,7 @@ fn pool_element_inputs_are_split_between_the_two_machines() {
 /// 남지 않는다.
 #[test]
 fn a_task_whose_only_input_is_taken_there_has_no_input_here() {
-    let content = json!({"placement": "network",
+    let content = json!({
         "input_schema": {"type": "object", "fields": {
             "slot": {"type": "pool_element", "pool": "gpu"}}},
         "command": {"kind": "run", "command": ["make"]}});
@@ -177,7 +215,13 @@ fn a_task_whose_only_input_is_taken_there_has_no_input_here() {
         let mut origin = origin(input, &[("slot", take.clone())]);
         let local = placed(&content, &mut origin);
         assert!(local.get("input_schema").is_none());
-        let run = new_run(1, origin, RunDefinition::read(&local), 0, usize::MAX);
+        let run = new_run(
+            1,
+            origin,
+            RunDefinition::read_runnable(&local),
+            0,
+            usize::MAX,
+        );
         let failure = resolve_run_input(&run, 1, &|_| None).failure;
         (failure, local["command"]["params"].clone())
     };
@@ -194,7 +238,7 @@ fn a_task_whose_only_input_is_taken_there_has_no_input_here() {
 fn an_element_taken_on_the_other_machine_cannot_be_kept() {
     let (content, mut origin) = with_elements();
     origin.keep = vec!["slot".into()];
-    let why = rewrite(&content, &mut origin).unwrap_err();
+    let why = rewrite(&content, &mut origin, false).unwrap_err();
     assert_eq!(why.location.as_deref(), Some("/input/slot"));
 }
 
@@ -203,7 +247,7 @@ fn an_element_taken_on_the_other_machine_cannot_be_kept() {
 #[test]
 fn an_agent_task_is_placed_only_with_a_new_session_and_closes_it() {
     let agent = |session: Value| {
-        json!({"placement": "network",
+        json!({
             "input_schema": {"type": "object", "fields": {"opts": {"type": "json"}}},
             "input_mapping": {"input_block": true},
             "command": {"kind": "agent", "provider": "claude",
@@ -222,26 +266,11 @@ fn an_agent_task_is_placed_only_with_a_new_session_and_closes_it() {
         json!({"kind": "new", "cwd": "/work", "options": options, "close_when_done": true})
     );
     assert_eq!(task["input_mapping"], json!({"input_block": true}));
-
-    let refused = |session: Value| {
-        rewrite(&agent(session), &mut origin(json!({}), &[]))
-            .unwrap_err()
-            .location
-            .unwrap()
-    };
-    assert_eq!(
-        refused(json!({"kind": "existing", "surface_id": 4})),
-        "/command/session"
-    );
-    assert_eq!(
-        refused(json!({"kind": "new", "parent_surface": 4})),
-        "/command/session/parent_surface"
-    );
 }
 
 #[test]
 fn the_submission_carries_the_input_and_names_no_workspace() {
-    let content = json!({"placement": "network",
+    let content = json!({
         "input_schema": {"type": "object", "fields": {"sha": {"type": "string"}}},
         "input_mapping": {"args": ["/sha"]},
         "command": {"kind": "run", "command": ["make"]}});

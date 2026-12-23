@@ -34,7 +34,7 @@ fn handover(task_run: &str) -> ElementFrom {
 #[test]
 fn an_element_moves_along_a_chain_and_only_kept_fields_stay_out_of_the_pool() {
     let mut w = World::new();
-    let run = w.graph(vec![
+    let run = w.local_graph(vec![
         taker("assign"),
         receiver("build", "assign"),
         receiver("clean", "build"),
@@ -74,7 +74,7 @@ fn tree_of(task_run: &str) -> (String, String) {
 #[test]
 fn an_element_left_behind_by_a_receiver_that_never_took_it_is_released() {
     let mut w = World::new();
-    let run = w.graph(vec![
+    let run = w.local_graph(vec![
         taker("assign"),
         receiver("build", "assign"),
         plain("other"),
@@ -91,7 +91,7 @@ fn an_element_left_behind_by_a_receiver_that_never_took_it_is_released() {
 #[test]
 fn a_receiver_retried_from_unknown_still_releases_what_it_left() {
     let mut w = World::new();
-    let run = w.graph(vec![taker("assign"), receiver("build", "assign")]);
+    let run = w.local_graph(vec![taker("assign"), receiver("build", "assign")]);
     w.done(&run, "assign", json!({}));
     let build = w.task_run(&run, "build");
     w.tasks.end(&build, TaskRunState::Unknown, None);
@@ -108,7 +108,7 @@ fn an_element_is_released_when_its_receiver_will_not_run() {
     let mut w = World::new();
     let mut build = receiver("build", "assign");
     build["depends_on"] = json!(["check"]);
-    let run = w.graph(vec![taker("assign"), plain("check"), build]);
+    let run = w.local_graph(vec![taker("assign"), plain("check"), build]);
     w.done(&run, "assign", json!({}));
     assert_eq!(w.slot(&run, "assign").elements, ["tree"]);
     assert!(w.tasks.releases.borrow().is_empty());
@@ -127,7 +127,7 @@ fn an_element_is_released_when_its_receiver_will_not_run() {
 #[test]
 fn an_element_whose_receiver_was_cancelled_first_is_released_on_success() {
     let mut w = World::new();
-    let run = w.graph(vec![taker("assign"), receiver("build", "assign")]);
+    let run = w.local_graph(vec![taker("assign"), receiver("build", "assign")]);
     w.engine().cancel_slot(&run, "build").expect("cancel");
     w.done(&run, "assign", json!({}));
     assert_eq!(w.tasks.releases.borrow().len(), 1);
@@ -137,7 +137,7 @@ fn an_element_whose_receiver_was_cancelled_first_is_released_on_success() {
 #[test]
 fn a_release_that_did_not_arrive_is_sent_again_after_the_run_has_finished() {
     let mut w = World::new();
-    let run = w.graph(vec![taker("assign"), receiver("build", "assign")]);
+    let run = w.local_graph(vec![taker("assign"), receiver("build", "assign")]);
     w.engine().cancel_slot(&run, "build").expect("cancel");
     w.tasks.end("r-0", TaskRunState::Succeeded, Some(json!({})));
     // 결과와 회수 기록을 쓴 묶음 뒤에 멈춘다. 전하고도 기록을 지우지 못한다.
@@ -162,7 +162,7 @@ fn an_element_is_released_when_the_route_fails() {
     assign["transitions"] = json!({"cases": [
         {"when": {"compare": {"path": "/n", "op": "eq", "value": 1}}, "to": ["build"]}],
         "no_match": "finish"});
-    let run = w.graph(vec![assign, receiver("build", "assign")]);
+    let run = w.local_graph(vec![assign, receiver("build", "assign")]);
     w.done(&run, "assign", json!({}));
     assert_eq!(w.state(&run, "assign"), SlotState::Failed);
     assert_eq!(w.tasks.releases.borrow().len(), 1);
@@ -267,7 +267,7 @@ fn a_run_input_supplies_the_source_of_an_element() {
 #[test]
 fn a_release_for_a_deleted_task_run_is_given_up() {
     let mut w = World::new();
-    let run = w.graph(vec![taker("assign"), receiver("build", "assign")]);
+    let run = w.local_graph(vec![taker("assign"), receiver("build", "assign")]);
     w.engine().cancel_slot(&run, "build").expect("cancel");
     w.tasks.end("r-0", TaskRunState::Succeeded, Some(json!({})));
     w.disk.left = Some(1);

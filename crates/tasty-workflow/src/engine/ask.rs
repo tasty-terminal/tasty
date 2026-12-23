@@ -88,7 +88,7 @@ enum Answer {
 }
 
 /// 저장된 자리로 요청을 만든다. 입력도 자리를 열 때 적은 것이라 언제 만들어도 같다.
-fn request_of(rec: &SlotRecord, slot: &Slot, key: &str) -> Result<RunRequest> {
+fn request_of(rec: &SlotRecord, slot: &Slot, key: &str, here: bool) -> Result<RunRequest> {
     let Work::Task(task) = &slot.work else {
         return Err(Error::Unreadable(format!("task {} is a call", slot.id)));
     };
@@ -102,6 +102,7 @@ fn request_of(rec: &SlotRecord, slot: &Slot, key: &str) -> Result<RunRequest> {
         input: input.value,
         elements: input.elements,
         keep: slot.keep.iter().cloned().collect(),
+        here,
     })
 }
 
@@ -197,7 +198,7 @@ impl Engine<'_> {
                     let seen = tasks.status(&id)?;
                     return Ok(Some(Answer::Found(id, seen)));
                 }
-                let id = tasks.request(&request_of(rec, slot, key)?)?;
+                let id = tasks.request(&request_of(rec, slot, key, view.run.local)?)?;
                 Ok(Some(Answer::Started(id)))
             }
         }

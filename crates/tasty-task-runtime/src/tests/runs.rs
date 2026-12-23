@@ -28,7 +28,7 @@ pub(crate) fn run_in(workspace_id: u32, id: &str, content: Value, input: Value) 
         refused: None,
         retried: false,
     };
-    let definition = RunDefinition::read(&content);
+    let definition = RunDefinition::read_runnable(&content);
     let limit = MAX_RECORD_BEFORE_RESULT_BYTES;
     let mut run = new_run(workspace_id, origin, definition, 1000, limit);
     run.id = id.into();

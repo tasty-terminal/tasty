@@ -1,27 +1,21 @@
 //! 머신 네트워크에 배치를 맡긴 task(`machines.run`).
 //!
-//! 머신을 고르고, 맡기고, 끝나기를 기다리는 일은 task 마다 스레드 하나가 한다. 접속(SSH)과 요청이
-//! 블로킹이라 runner tick 에서 하지 않는다. runner 는 그 스레드가 적어 둔 상태만 읽는다.
+//! 머신을 고르고, 맡기고, 끝나기를 기다리는 일은 task 마다 스레드 하나가 한다. 요청이 블로킹이라 runner
+//! tick 에서 하지 않는다. runner 는 그 스레드가 적어 둔 상태만 읽는다.
 //!
-//! 이 Tasty 가 네트워크의 마스터면 후보와 고르는 순서를 네트워크 노드가 정한다([`nodes`]). 그 밖의
-//! Tasty 는 아래와 같이 자기 머신 목록에서 고른다. 맡긴 뒤의 판정은 두 길이 같다.
-//!
-//! 후보는 머신 목록에 있는 것뿐이다. 이 머신 자신도 목록에 올려 두었을 때만 후보가 된다.
-//!
-//! 고르는 규칙: 등록된 머신 가운데 task 의 라벨을 모두 가진 것만 후보다. 후보마다 한도와 지금 쓰는
-//! 양을 물어, 요청을 더 받고도 한도 안인 머신을 남는 비율이 큰 순서로 시도한다. 맡은 머신은 자기
-//! 예산 장부로 다시 판정해 받을 수 없으면 거절하고, 그러면 다음 머신으로 넘어간다. 받을 머신이 지금
+//! 맡기는 것은 네트워크의 마스터뿐이다. 후보와 고르는 순서는 네트워크 노드가 정한다([`nodes`]). 맡은 머신은
+//! 자기 예산 장부로 다시 판정해 받을 수 없으면 거절하고, 그러면 다음 머신으로 넘어간다. 받을 머신이 지금
 //! 없으면 기다렸다 다시 고른다.
 //!
-//! 맡긴 뒤의 상태(머신·workspace·실행 id)는 task 의 접수 응답과 실행 handle 에 저장한다. 호스트가 다시
-//! 뜨면 handle 의 기록으로 같은 실행을 이어 기다린다. 접수 응답은 조회에 보이는 사본이다. 직접 맡긴 실행은
-//! 끝날 때까지 상태를 묻고([`Pilot::watch`]), 네트워크의 머신에 맡긴 실행은 올라오는 결과를 기다린다([`keyed`]).
+//! 맡긴 뒤의 상태(머신의 이름과 기기 ID, 요청 키)는 task 의 접수 응답과 실행 handle 에 저장한다. 호스트가 다시
+//! 뜨면 handle 의 기록으로 같은 실행을 이어 기다린다. 접수 응답은 조회에 보이는 사본이다. 맡긴 실행이
+//! 끝나면 그 결과가 올라온다([`keyed`]).
 //!
 //! 한 task 는 한 머신에서 한 번만 돈다. 그래서 제출을 보내기 전에 보낼 머신을 먼저 저장하고, 답을 받지
 //! 못했으면(접속 끊김, 이 호스트의 재시작) 다른 머신으로 넘어가지 않는다. 그 머신에서 멱등 키로 접수한
-//! 실행을 찾고, 없을 때만 같은 workspace 에 같은 키로 다시 맡긴다. 앞의 제출이 뒤늦게 닿아도 그 머신은 같은
-//! 키의 같은 요청을 한 번만 실행한다. 직접 맡긴 실행은 확인할 길이 없으면 결과 불명으로 끝낸다. 네트워크의
-//! 머신에 맡긴 실행은 그 회차를 실패로 적고 새 키로 다시 맡긴다([`Status::Unconfirmed`]).
+//! 실행을 찾고, 없을 때만 같은 키로 다시 맡긴다. 앞의 제출이 뒤늦게 닿아도 그 머신은 같은
+//! 키의 같은 요청을 한 번만 실행한다. 실행을 확인할 길이 없으면 그 회차를 실패로 적고 새 키로 다시
+//! 맡긴다([`Status::Unconfirmed`]).
 //!
 //! 이 머신의 task 가 먼저 끝나면(취소 등) 맡은 머신의 실행을 회수한다([`withdraw`]).
 
@@ -42,8 +36,6 @@ use tasty_agent::runner::{DispatchHandle, PollOutcome};
 use tasty_agent::task::contract::{AcceptedResponse, FailureCode};
 use tasty_agent::task::{UnconfirmedCause, UnconfirmedRun, placed};
 use tasty_agent::{Task, TaskId, TaskResult, TaskStore};
-use tasty_ipc::host_call::HostIpcInjector;
-use tasty_machines::Machines;
 use tasty_memory::{HOST_OWNER, MemoryValue, PutOpts, Scope};
 
 use super::attempt_record::{HANDLE_ATTEMPT_FIELD, handle_value};
@@ -52,16 +44,11 @@ use super::{
     DISPATCH_OUTCOME_UNKNOWN, HostExecutor, Network, RunnerContext, dispatch_attempt, handle_key,
 };
 use crate::task_waker::PlacementWork;
-use keyed::{Awaited, Waiting, let_go};
-use machine::{
-    Handed, Lookup, Meaning, Reach, find_run, instance, meaning, open, read_run, settled,
-    start_runner, submit,
-};
-use nodes::{Run, bound_here, demands, labels, place_on_nodes};
+use keyed::{Waiting, let_go};
+use machine::{Handed, Lookup, Node, find_run, instance, start_runner, submit};
+use nodes::place;
 use runner_watch::RunnerWatch;
 
-/// 맡긴 실행의 상태를 묻는 간격.
-const POLL_EVERY: Duration = Duration::from_millis(500);
 /// 받을 머신이 없거나 머신에 닿지 못했을 때 다시 해 보기까지의 간격.
 const RETRY_EVERY: Duration = Duration::from_secs(3);
 /// 저장한 handle 레코드에서 맡긴 곳을 담는 키. handle 의 `kind`·`data` 옆에 둔다.
@@ -70,12 +57,14 @@ const PLACED_FIELD: &str = "placed";
 const RUNNER_INSTANCE_FIELD: &str = "runner_instance";
 static STATUS_POISON_REPORTED: AtomicBool = AtomicBool::new(false);
 
-/// 맡긴 실행이 있는 곳.
+/// 맡긴 실행이 있는 곳. 그 머신에서는 제출의 멱등 키로 가리킨다.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Placed {
+    /// 사람에게 보이는 이름.
     machine: String,
-    run: Run,
-    /// 러너를 켠 때의 그 머신 호스트. 모르면 없다(옛 기록, id 를 주지 않는 호스트).
+    device_id: String,
+    key: String,
+    /// 러너를 켠 때의 그 머신 호스트.
     runner_on: Option<String>,
 }
 
@@ -93,32 +82,21 @@ fn runner_on(status: &Value) -> Option<String> {
 
 impl Placed {
     fn status(&self, state: &str) -> Value {
-        let status = match &self.run {
-            Run::Listed { run_id } => {
-                json!({"state": state, "machine": self.machine, "run_id": run_id})
-            }
-            Run::Keyed { device_id, key } => json!({"state": state, "machine": self.machine,
-                "device_id": device_id, "request_key": key, "accepted": true}),
-        };
+        let status = json!({"state": state, "machine": self.machine,
+            "device_id": self.device_id, "request_key": self.key, "accepted": true});
         with_runner_on(status, self.runner_on.as_deref())
     }
 
-    /// 저장해 둔 상태에서 읽는다. 아직 맡기지 않은 상태(`waiting`)면 없다.
+    /// 저장해 둔 상태에서 읽는다. 접수를 확인하지 않은 상태면 없다.
     fn from_status(status: &Value) -> Option<Self> {
         let text = |field: &str| Some(status.get(field)?.as_str()?.to_string());
-        let run = if status["accepted"] == true {
-            Run::Keyed {
-                device_id: text("device_id")?,
-                key: text("request_key")?,
-            }
-        } else {
-            Run::Listed {
-                run_id: text("run_id")?,
-            }
-        };
+        if status["accepted"] != true {
+            return None;
+        }
         Some(Self {
             machine: text("machine")?,
-            run,
+            device_id: text("device_id")?,
+            key: text("request_key")?,
             runner_on: runner_on(status),
         })
     }
@@ -128,8 +106,7 @@ impl Placed {
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Target {
     machine: String,
-    /// 네트워크의 머신이면 그 기기 ID.
-    device: Option<String>,
+    device_id: String,
     key: String,
     /// 같은 제출을 다시 보내도 되는가.
     resend: Resend,
@@ -160,10 +137,8 @@ impl Resend {
 
 impl Target {
     fn status(&self, state: &str) -> Value {
-        let mut status = json!({"state": state, "machine": self.machine, "request_key": self.key});
-        if let Some(device_id) = &self.device {
-            status["device_id"] = json!(device_id);
-        }
+        let mut status = json!({"state": state, "machine": self.machine,
+            "device_id": self.device_id, "request_key": self.key});
         if let Some(name) = self.resend.name() {
             status["submission"] = json!(name);
         }
@@ -173,7 +148,7 @@ impl Target {
     fn from_status(status: &Value) -> Option<Self> {
         Some(Self {
             machine: status.get("machine")?.as_str()?.to_string(),
-            device: status["device_id"].as_str().map(str::to_string),
+            device_id: status.get("device_id")?.as_str()?.to_string(),
             key: status.get("request_key")?.as_str()?.to_string(),
             resend: [Resend::Ran, Resend::KeyTaken]
                 .into_iter()
@@ -183,12 +158,12 @@ impl Target {
         })
     }
 
-    fn accepted_as(&self, run_id: &str) -> Placed {
+    /// 그 머신이 이 제출을 접수했다.
+    fn accepted(&self) -> Placed {
         Placed {
             machine: self.machine.clone(),
-            run: Run::Listed {
-                run_id: run_id.to_string(),
-            },
+            device_id: self.device_id.clone(),
+            key: self.key.clone(),
             runner_on: self.runner_on.clone(),
         }
     }
@@ -199,7 +174,7 @@ impl Target {
 enum Stand {
     /// 어느 머신에도 보내지 않았다.
     Nowhere,
-    /// 이 머신의 이 workspace 에 제출을 보냈거나 보내려 했다. 접수했는지는 모른다.
+    /// 이 머신에 제출을 보냈거나 보내려 했다. 접수했는지는 모른다.
     Maybe(Target),
     At(Placed),
 }
@@ -218,15 +193,6 @@ impl Stand {
             return Self::Nowhere;
         }
         handle.get(PLACED_FIELD).map_or(Self::Nowhere, Self::of)
-    }
-
-    /// 맡긴 머신의 이름과, 네트워크의 머신이면 기기 ID.
-    fn site(&self) -> Option<(&str, Option<&str>)> {
-        match self {
-            Self::Nowhere => None,
-            Self::Maybe(sent) => Some((&sent.machine, sent.device.as_deref())),
-            Self::At(placed) => Some(placed.site()),
-        }
     }
 
     fn status(&self, state: &str) -> Value {
@@ -260,9 +226,9 @@ enum Status {
     Working(Value),
     Done(Value, Remote),
     Failed(String, Remote),
-    /// 실행했을 수 있는데 확인할 수 없다.
+    /// 실행했을 수 있는데 확인할 수 없고, 다시 맡길 수도 없다.
     Lost(String),
-    /// 네트워크의 머신에 맡긴 실행을 확인할 수 없다. 이 회차를 실패로 적고 다음 회차를 연다.
+    /// 맡긴 실행을 확인할 수 없다. 이 회차를 실패로 적고 다음 회차를 연다.
     Unconfirmed(UnconfirmedRun),
 }
 
@@ -347,7 +313,7 @@ impl Flight {
         ticket: &Value,
         stand: Stand,
         waiting: Option<Value>,
-        (here, nodes): (Option<HostIpcInjector>, Option<Network>),
+        nodes: Option<Network>,
         hub: Arc<crate::task_waker::TaskWakerHub>,
         ws: u32,
     ) -> Result<Self, String> {
@@ -375,7 +341,6 @@ impl Flight {
                     waiting: Waiting::default(),
                     params: &ticket["params"],
                     board: &shared,
-                    here: here.as_ref(),
                     nodes: nodes.as_ref(),
                     wake: &wake,
                 }
@@ -390,118 +355,34 @@ impl Flight {
 /// 머신을 고른 결과.
 enum Choice {
     /// 이 머신에 맡겼거나, 맡겼는지 모른다.
-    Stand(Stand, Option<Reach>),
+    Stand(Stand),
     /// 지금 받을 머신이 없다.
     Wait(String),
     /// 그만두라는 요청을 받았다.
     Stopped,
 }
 
-/// 머신을 골라 맡긴다. `Err` 는 기다려도 풀리지 않는 실패다.
-fn place(
-    key: &str,
-    params: &Value,
-    here: Option<&HostIpcInjector>,
-    nodes: Option<&Network>,
-    announce: &dyn Fn(&Target) -> bool,
-) -> Result<Choice, String> {
-    if let Some(nodes) = nodes.filter(|network| network.nodes.is_master()) {
-        return place_on_nodes(nodes, key, params, announce);
-    }
-    let list = Machines::path()
-        .and_then(|path| Machines::load_from(&path))
-        .map_err(|e| e.to_string())?;
-    place_among(&list, key, params, here, announce)
-}
-
-fn place_among(
-    list: &Machines,
-    key: &str,
-    params: &Value,
-    here: Option<&HostIpcInjector>,
-    announce: &dyn Fn(&Target) -> bool,
-) -> Result<Choice, String> {
-    let labels = labels(params);
-    let (demand, needs) = demands(params)?;
-    let bound_here = bound_here(params);
-    let candidates: Vec<_> = list
-        .iter()
-        .filter(|(_, machine)| {
-            labels
-                .iter()
-                .all(|want| machine.labels.iter().any(|has| has == want))
-        })
-        .filter(|(_, machine)| bound_here.is_none() || machine.this_machine)
-        .collect();
-    if let (Some(field), true) = (bound_here, candidates.is_empty()) {
-        return Err(format!(
-            "input '{field}' holds an element that stays on this machine, and this machine is \
-             not a registered machine with the labels {labels:?} (tasty tool machine add --this)"
-        ));
-    }
-    if candidates.is_empty() {
-        return Err(if list.is_empty() {
-            "no machine is registered (tasty tool machine add)".to_string()
-        } else {
-            format!("no registered machine has the labels {labels:?}")
-        });
-    }
-    let mut notes = Vec::new();
-    let mut ranked = Vec::new();
-    let (total, mut lacking) = (candidates.len(), 0);
-    for (name, machine) in candidates {
-        match Reach::to(machine, here).and_then(|link| link.capacity().map(|c| (link, c))) {
-            Ok((link, (capacity, budget))) => match link.offers(&budget, &needs) {
-                machine::Offer::Never(why) => {
-                    lacking += 1;
-                    notes.push(format!("{name}: {why}"));
-                }
-                machine::Offer::Busy(why) => notes.push(format!("{name}: {why}")),
-                machine::Offer::Now => match capacity.headroom_after(demand) {
-                    Some(headroom) => ranked.push((headroom, name, link)),
-                    None => notes.push(format!("{name}: over its limit")),
-                },
-            },
-            Err(error) => notes.push(format!("{name}: {error}")),
-        }
-    }
-    // 어느 후보에도 정의가 없으면 기다려도 받을 머신이 생기지 않는다.
-    if lacking == total {
-        return Err(format!(
-            "no machine with the labels {labels:?} defines what the task needs: {}",
-            notes.join("; ")
-        ));
-    }
-    ranked.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(b.1)));
-    let ranked = ranked.into_iter().map(|(_, name, link)| (name, link));
-    hand_over(ranked, notes, key, params, announce)
-}
-
 /// 고른 순서대로 맡긴다. 받지 않은 머신은 까닭을 적고 다음 머신을 본다.
-fn hand_over<'a>(
-    ranked: impl Iterator<Item = (&'a str, Reach)>,
+fn hand_over(
+    ready: impl Iterator<Item = (String, Node)>,
     mut notes: Vec<String>,
     key: &str,
     params: &Value,
     announce: &dyn Fn(&Target) -> bool,
 ) -> Result<Choice, String> {
-    for (name, link) in ranked {
+    for (name, node) in ready {
         // 제출 전의 실패는 남긴 것이 없으므로 다른 머신을 본다.
         // 호스트를 먼저 읽는다. 그 뒤에 다시 시작하면 적어 둔 것과 달라 러너를 다시 켠다.
-        let ready = instance(&link).and_then(|on| start_runner(&link).map(|()| on));
-        let runner_on = match ready {
-            Ok(ready) => ready,
+        let runner_on = match instance(&node).and_then(|on| start_runner(&node).map(|()| on)) {
+            Ok(runner_on) => runner_on,
             Err(error) => {
                 notes.push(format!("{name}: {error}"));
                 continue;
             }
         };
         let sent = Target {
-            machine: name.to_string(),
-            device: match &link {
-                Reach::Node(node) => Some(node.device_id.clone()),
-                Reach::Link(_) | Reach::Here(_) => None,
-            },
+            machine: name.clone(),
+            device_id: node.device_id.clone(),
             key: key.to_string(),
             resend: Resend::Allowed,
             runner_on,
@@ -510,28 +391,24 @@ fn hand_over<'a>(
             return Ok(Choice::Stopped);
         }
         // 결과는 맡긴 곳을 저장한 뒤, 제출하기 전부터 기다린다. 그래야 기다리는 키는 언제나 handle 에 적혀 있다.
-        if let Reach::Node(node) = &link
-            && let Err(why) = node.network.results.expect(&node.device_id, key)
-        {
+        if let Err(why) = node.network.results.expect(&node.device_id, key) {
             notes.push(format!("{name}: {why}"));
             continue;
         }
-        match submit(&link, &sent, params) {
-            Handed::Accepted(at) => return Ok(Choice::Stand(Stand::At(at), Some(link))),
+        match submit(&node, &sent, params) {
+            Handed::Accepted(at) => return Ok(Choice::Stand(Stand::At(at))),
             // 받았을 수 있는 머신을 두고 다른 머신에 맡기면 두 번 실행된다.
             Handed::Unknown(why) | Handed::Unreadable(why) => {
                 tracing::warn!("machine {name} may have taken the task: {why}");
-                return Ok(Choice::Stand(Stand::Maybe(sent), None));
+                return Ok(Choice::Stand(Stand::Maybe(sent)));
             }
             Handed::LookUp(resend, why) => {
                 tracing::warn!("machine {name} must not be sent the task again: {why}");
                 // 키를 다른 요청이 쓰고 있을 뿐이면, 이 자리를 새로 고르는 중이라 앞서 맡긴 실행은 없다.
                 // 다만 버전이 바뀌어 모양이 달라진 앞의 제출일 수 있으므로 조회한 뒤에만 넘어간다.
                 if resend == Resend::KeyTaken {
-                    match find_run(&link, &sent) {
-                        Ok(Lookup::Found(at)) => {
-                            return Ok(Choice::Stand(Stand::At(at), Some(link)));
-                        }
+                    match find_run(&node, &sent) {
+                        Ok(Lookup::Found(at)) => return Ok(Choice::Stand(Stand::At(at))),
                         Ok(Lookup::Absent) => {
                             notes.push(format!("{name}: {why}"));
                             continue;
@@ -539,32 +416,13 @@ fn hand_over<'a>(
                         Ok(Lookup::Unreadable(_)) | Err(_) => {}
                     }
                 }
-                return Ok(Choice::Stand(Stand::Maybe(Target { resend, ..sent }), None));
+                return Ok(Choice::Stand(Stand::Maybe(Target { resend, ..sent })));
             }
             Handed::Busy(why) | Handed::NotTaken(why) => notes.push(format!("{name}: {why}")),
             Handed::Refused(why) => return Err(format!("machine {name} refused the task: {why}")),
         }
     }
     Ok(Choice::Wait(notes.join("; ")))
-}
-
-/// 맡긴 실행의 조회 응답에서 끝났는지 읽는다. 끝나지 않았으면 `None` 이다.
-fn outcome(view: &Value) -> Option<Result<Value, String>> {
-    let run = view.get("workflow")?;
-    if run.get("state")? != "finished" {
-        return None;
-    }
-    let job = &run["jobs"][0];
-    let state = job["state"].as_str().unwrap_or("unknown");
-    if state != "succeeded" {
-        return Some(Err(format!("{state}: {}", detail_of(&job["result"]))));
-    }
-    Some(
-        job["result"]["outputs"]
-            .get(placed::REMOTE_TASK_OUTPUT)
-            .cloned()
-            .ok_or_else(|| "the run finished without an output".to_string()),
-    )
 }
 
 /// 맡은 머신이 자원을 받지 못해 시작하지 않고 끝낸 실행이면 그 까닭. 접수를 정하는 중에 그 머신이 꺼졌다
@@ -620,7 +478,6 @@ struct Pilot<'a> {
     waiting: Waiting,
     params: &'a Value,
     board: &'a Board,
-    here: Option<&'a HostIpcInjector>,
     nodes: Option<&'a Network>,
     /// runner 를 깨워 상태를 바로 저장하게 한다.
     wake: &'a dyn Fn(),
@@ -663,12 +520,11 @@ impl Pilot<'_> {
     }
 
     fn fly(&self, mut stand: Stand) {
-        let mut link: Option<Reach> = None;
         while !self.board.stopped() {
             let next = match &stand {
-                Stand::Nowhere => self.choose(&mut link),
-                Stand::Maybe(sent) => self.claim(sent, &stand, &mut link),
-                Stand::At(at) => self.watch(at, &stand, &mut link),
+                Stand::Nowhere => self.choose(),
+                Stand::Maybe(sent) => self.claim(sent, &stand),
+                Stand::At(at) => self.wait_for_result(at, &stand),
             };
             match next {
                 Ok(Some(next)) => stand = next,
@@ -690,16 +546,11 @@ impl Pilot<'_> {
         stand
     }
 
-    fn choose(&self, link: &mut Option<Reach>) -> Result<Option<Stand>, Status> {
+    fn choose(&self) -> Result<Option<Stand>, Status> {
         let key = self.next_key();
-        let choice = place(&key, self.params, self.here, self.nodes, &|sent| {
-            self.announce(sent)
-        });
+        let choice = place(&key, self.params, self.nodes, &|sent| self.announce(sent));
         match choice.map_err(|why| Status::Failed(why, Remote::Gone))? {
-            Choice::Stand(stand, opened) => {
-                *link = opened;
-                Ok(Some(self.settle_at(stand)))
-            }
+            Choice::Stand(stand) => Ok(Some(self.settle_at(stand))),
             Choice::Wait(reason) => {
                 self.wait(&key, reason);
                 Ok(None)
@@ -725,93 +576,50 @@ impl Pilot<'_> {
     }
 
     /// 접수했는지 모르는 머신에서 실행을 찾는다. 없으면 같은 자리에 같은 키로 다시 맡긴다. 다시 보내지
-    /// 말라는 답을 받은 제출이면 다시 맡기지 않고, 확인할 수 없는 실행으로 끝낸다. 네트워크의 머신이면 결과가
-    /// 이미 왔거나 올라오는 중인지부터 본다. 끝난 실행의 기록이 지워졌으면 조회에는 없다.
-    fn claim(
-        &self,
-        sent: &Target,
-        stand: &Stand,
-        link: &mut Option<Reach>,
-    ) -> Result<Option<Stand>, Status> {
+    /// 말라는 답을 받은 제출이면 다시 맡기지 않고, 확인할 수 없는 실행으로 끝낸다. 결과가 이미 왔거나 올라오는
+    /// 중인지도 본다. 끝난 실행의 기록이 지워졌으면 조회에는 없다.
+    fn claim(&self, sent: &Target, stand: &Stand) -> Result<Option<Stand>, Status> {
         self.key_used.set(true);
         let machine = sent.machine.as_str();
-        let site = (machine, sent.device.as_deref());
-        let awaited = sent.device.as_deref().map(|device_id| Awaited {
-            machine,
-            device_id,
-            key: &sent.key,
-        });
-        if let Some(awaited) = awaited {
-            match self.has_arrived(awaited) {
-                Ok(true) => return Ok(Some(Stand::At(sent.accepted_by(awaited.device_id)))),
-                Ok(false) => {}
-                Err(why) => {
-                    self.unreachable(stand, why);
-                    return Ok(None);
-                }
-            }
-        }
-        let opened = match open(site, self.here, self.nodes) {
-            Ok(opened) => opened,
-            Err(why) => {
-                self.unreachable(stand, why);
-                return Ok(None);
-            }
+        let awaited = sent.awaited();
+        let unreachable = |why: String| {
+            self.unreachable(stand, why);
+            Ok(None)
         };
-        match find_run(&opened, sent) {
-            // 찾은 실행은 지켜보는 쪽([`Self::watch`])이 상태를 읽고 러너를 켤지 정한다.
-            Ok(Lookup::Found(at)) => {
-                self.runner.reconnected();
-                *link = Some(opened);
-                return Ok(Some(self.settle_at(Stand::At(at))));
-            }
+        match self.has_arrived(awaited) {
+            Ok(true) => return Ok(Some(Stand::At(sent.accepted()))),
+            Ok(false) => {}
+            Err(why) => return unreachable(why),
+        }
+        let node = match Node::open(&sent.device_id, self.nodes) {
+            Ok(node) => node,
+            Err(why) => return unreachable(why),
+        };
+        match find_run(&node, sent) {
+            // 찾은 실행은 결과를 기다리는 쪽([`Self::wait_for_result`])이 상태를 읽고 러너를 켤지 정한다.
+            Ok(Lookup::Found(at)) => return Ok(Some(self.settle_at(Stand::At(at)))),
             Ok(Lookup::Absent) => {}
             // 읽지 못한 기록이 이 제출의 실행일 수 있다.
-            Ok(Lookup::Unreadable(why)) => {
-                self.unreachable(stand, why);
-                return Ok(None);
-            }
-            // 맡은 머신이 다시 시작해 그 workspace 를 잃은 경우 등이다. 또 맡기면 두 번 실행될 수 있다.
-            Err(error) if meaning(&error) == Meaning::Absent => {
-                return Err(Status::Lost(format!(
-                    "machine {machine} may have run the task, and its run cannot be read: {error}"
-                )));
-            }
-            Err(error) => {
-                self.unreachable(stand, error.to_string());
-                return Ok(None);
-            }
+            Ok(Lookup::Unreadable(why)) => return unreachable(why),
+            Err(error) => return unreachable(error.to_string()),
         }
-        if let Some(awaited) = awaited {
-            match self.is_lost(awaited) {
-                Ok(true) if sent.resend == Resend::Allowed => {}
-                Ok(true) => {
-                    return Err(self.unconfirmed(
-                        awaited,
-                        UnconfirmedCause::NoRecord,
-                        "it already took this submission or its key, and has no run for it",
-                    ));
-                }
-                // 결과가 올라오는 중이면 그 머신이 접수한 것이다.
-                Ok(false) => {
-                    let at = Stand::At(sent.accepted_by(awaited.device_id));
-                    return Ok(Some(self.settle_at(at)));
-                }
-                Err(why) => {
-                    self.unreachable(stand, why);
-                    return Ok(None);
-                }
+        match self.is_lost(awaited) {
+            Ok(true) if sent.resend == Resend::Allowed => {}
+            Ok(true) => {
+                return Err(self.unconfirmed(
+                    awaited,
+                    UnconfirmedCause::NoRecord,
+                    "it already took this submission or its key, and has no run for it",
+                ));
             }
-        }
-        if sent.resend != Resend::Allowed {
-            return Err(Status::Lost(format!(
-                "machine {machine} already took this submission or its key, and lists no run for it"
-            )));
+            // 결과가 올라오는 중이면 그 머신이 접수한 것이다.
+            Ok(false) => return Ok(Some(self.settle_at(Stand::At(sent.accepted())))),
+            Err(why) => return unreachable(why),
         }
         // 러너를 켠 뒤로 그 머신이 다시 시작했으면 러너가 꺼져 있다.
-        let on = instance(&opened).and_then(|now| {
-            if now.is_none() || now != sent.runner_on {
-                start_runner(&opened)?;
+        let on = instance(&node).and_then(|now| {
+            if now != sent.runner_on {
+                start_runner(&node)?;
             }
             Ok(now)
         });
@@ -826,11 +634,8 @@ impl Pilot<'_> {
             }
         };
         let stand = &Stand::Maybe(sent.clone());
-        match submit(&opened, sent, self.params) {
-            Handed::Accepted(at) => {
-                *link = Some(opened);
-                Ok(Some(self.settle_at(Stand::At(at))))
-            }
+        match submit(&node, sent, self.params) {
+            Handed::Accepted(at) => Ok(Some(self.settle_at(Stand::At(at)))),
             Handed::Busy(why) => {
                 self.wait(&sent.key, format!("{machine}: {why}"));
                 Ok(Some(Stand::Nowhere))
@@ -852,75 +657,6 @@ impl Pilot<'_> {
                 Remote::Gone,
             )),
         }
-    }
-
-    fn watch(
-        &self,
-        at: &Placed,
-        stand: &Stand,
-        link: &mut Option<Reach>,
-    ) -> Result<Option<Stand>, Status> {
-        if let Some(awaited) = at.awaited() {
-            return self.wait_for_result(at, awaited, stand, link);
-        }
-        let reached = match link.take() {
-            Some(link) => Ok(link),
-            None => {
-                self.runner.reconnected();
-                open(at.site(), self.here, self.nodes)
-            }
-        };
-        let opened = match reached {
-            Ok(opened) => opened,
-            Err(why) => {
-                self.unreachable(stand, why);
-                return Ok(None);
-            }
-        };
-        let view = match read_run(&opened, at) {
-            Ok(view) => view,
-            Err(error) if meaning(&error) == Meaning::Absent => {
-                return Err(Status::Lost(format!(
-                    "the run on machine {} can no longer be read: {error}",
-                    at.machine
-                )));
-            }
-            Err(error) => {
-                self.unreachable(stand, error.to_string());
-                return Ok(None);
-            }
-        };
-        let Some(outcome) = outcome(&view) else {
-            if let Some(why) = unknown_reason(&view) {
-                return Err(Status::Lost(format!(
-                    "the run on machine {} does not end by itself: its task ended with an unknown outcome: {why}",
-                    at.machine
-                )));
-            }
-            let started = needs_a_runner(&view)
-                .then(|| self.runner.keep(&opened, at))
-                .flatten()
-                .map(Stand::At);
-            let status = started.as_ref().unwrap_or(stand).working();
-            self.board.set(Status::Working(status));
-            *link = Some(opened);
-            self.board.pause(POLL_EVERY);
-            return Ok(started);
-        };
-        if let (Err(_), Some(why)) = (&outcome, not_admitted(&view)) {
-            self.key_used.set(true);
-            self.wait(self.ticket_key, format!("{}: {why}", at.machine));
-            return Ok(Some(Stand::Nowhere));
-        }
-        // 실행이 끝났다고 답해도 그 프로세스는 아직 살아 있을 수 있다(시한이 지난 task 등).
-        let remote = match settled(&opened, at) {
-            Ok(true) => Remote::Gone,
-            Ok(false) | Err(_) => Remote::MayRemain,
-        };
-        Err(match outcome {
-            Ok(output) => Status::Done(output, remote),
-            Err(why) => Status::Failed(format!("task on {}: {why}", at.machine), remote),
-        })
     }
 }
 
@@ -970,7 +706,7 @@ impl HostExecutor {
             &ticket,
             Stand::Nowhere,
             None,
-            self.ctx.ways(),
+            self.ctx.network.get().cloned(),
             self.ctx.task_waker_hub.clone(),
             task.workspace_id,
         )?;
@@ -1056,7 +792,7 @@ impl HostExecutor {
                 ticket,
                 stand,
                 waiting,
-                self.ctx.ways(),
+                self.ctx.network.get().cloned(),
                 self.ctx.task_waker_hub.clone(),
                 ws,
             ) {
@@ -1286,6 +1022,10 @@ fn with_placed(mut handle: Value, status: &Value) -> Value {
     }
     handle
 }
+
+#[cfg(test)]
+#[path = "network/tests/fake.rs"]
+mod fake;
 
 #[cfg(test)]
 #[path = "network/tests/placement_tests.rs"]

@@ -51,6 +51,8 @@ pub(crate) struct AppServices {
     pub(crate) attach_heartbeat: tasty_ipc::stream::SharedHeartbeatTimeout,
     /// 네트워크 노드 서비스. 설정을 적용할 때 역할과 라벨의 사본을 받는다.
     pub(crate) network: tasty_network_runtime::NetworkNodes,
+    /// 제출을 이 머신에서 돌릴지 마스터에 넘길지 가르는 자리.
+    pub(crate) submissions: Arc<dyn tasty_network_nodes::submit::Submissions>,
     /// 저장된 원격 행의 재연결 시간(초). 설정을 적용할 때 바뀐다.
     pub(crate) reconnect_window_secs: Arc<std::sync::atomic::AtomicU64>,
     clock: Arc<dyn Clock>,

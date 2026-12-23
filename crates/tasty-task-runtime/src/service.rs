@@ -151,8 +151,8 @@ impl TaskService {
         self
     }
 
-    /// 네트워크의 머신에 workflow를 맡기는 길과 그 결과를 받는 길을 넣는다. 이 Tasty가 마스터일 때 `placement: network` task가
-    /// 이 길로 간다.
+    /// 네트워크의 머신에 workflow를 맡기는 길과 그 결과를 받는 길을 넣는다. 이 Tasty가 마스터일 때 `local`이 아닌 workflow의
+    /// `run`·`agent` task가 이 길로 간다.
     pub fn with_network(
         self,
         nodes: Arc<dyn tasty_network_nodes::WorkflowNodes>,

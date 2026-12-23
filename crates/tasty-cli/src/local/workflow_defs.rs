@@ -18,7 +18,8 @@ use anyhow::{Result, bail};
 use serde_json::{Value, json};
 use tasty_agent::task_def::{self, TaskDefError, files};
 use tasty_workflow::{
-    Error, PinnedTask, RunRequest, SaveError, TaskContract, TaskRunReport, TaskRuns, Unavailable,
+    Error, PinnedTask, Refused, RunRequest, SaveError, TaskContract, TaskRunReport, TaskRuns,
+    Unavailable,
 };
 
 use crate::dispatch::{ClientCommand, ClientCtx};
@@ -88,6 +89,9 @@ impl TaskRuns for Collected {
         no_runs()
     }
     fn contract(&self, _: &PinnedTask) -> Result<TaskContract, Unavailable> {
+        no_runs()
+    }
+    fn placeable(&self, _: &PinnedTask) -> Result<Result<(), Refused>, Unavailable> {
         no_runs()
     }
     fn request(&self, _: &RunRequest) -> Result<String, Unavailable> {

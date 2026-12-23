@@ -26,7 +26,7 @@ fn trying(mut task: Value) -> Value {
 }
 
 fn one(task: Value, bindings: Value, inputs: Value) -> Value {
-    json!({"contract_version": 2, "inputs": inputs, "jobs": [{"id": "work", "graph": {"tasks": [
+    json!({"contract_version": 2, "local": true, "inputs": inputs, "jobs": [{"id": "work", "graph": {"tasks": [
         {"id": "build", "task": task, "bindings": bindings}]}}]})
 }
 
@@ -80,6 +80,7 @@ fn submitting(
         request_key: Some(KEY.into()),
         surface: None,
         caller,
+        from_below: false,
     };
     std::thread::spawn(move || submitter.submit(&workflow, &inputs, origin))
 }
@@ -88,6 +89,7 @@ fn busy(done: JoinHandle<Result<Outcome, Error>>) -> String {
     match done.join().expect("the submission") {
         Ok(Outcome::Busy(why)) => why,
         Ok(Outcome::Started(run)) => panic!("run {} was accepted", run.run_id),
+        Ok(Outcome::HandedOver(handed)) => panic!("handed over: {handed:?}"),
         Ok(Outcome::Unknown(why)) => panic!("unknown: {why}"),
         Err(error) => panic!("{error}"),
     }

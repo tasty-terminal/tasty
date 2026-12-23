@@ -33,7 +33,10 @@ impl Drop for Host {
 impl Host {
     pub(super) fn new() -> Self {
         let store = MemoryStore::open_in_memory().expect("store");
-        let memory: Arc<Mutex<dyn MemoryStorage>> = Arc::new(Mutex::new(store));
+        Self::with(Arc::new(Mutex::new(store)))
+    }
+
+    pub(super) fn with(memory: Arc<Mutex<dyn MemoryStorage>>) -> Self {
         let core = test_core_builder()
             .with_memory(memory.clone())
             .build()
@@ -77,8 +80,9 @@ impl Host {
         refused(self.call(method, params))
     }
 
-    /// `task` 하나를 실행하게 하고 그 task 실행 id 를 돌려준다. 러너가 꺼져 있어 `ready` 다.
-    pub(super) fn task_run(&mut self, task: Value) -> String {
+    /// `task` 하나를 이 머신에서 실행하게 하고 그 task 실행 id 를 돌려준다. 러너가 꺼져 있어 `ready` 다.
+    pub(super) fn task_run(&mut self, mut task: Value) -> String {
+        task["local"] = json!(true);
         let created = self.ok("agent.task_create", json!({ "task": task }));
         self.requested(created["run_id"].as_str().expect("run id"), "task")
     }
@@ -152,14 +156,14 @@ pub(super) fn refused(response: JsonRpcResponse) -> (i32, Value) {
     (error.code, error.data.unwrap_or(Value::Null))
 }
 
-/// `true` 를 실행하는 task.
+/// 이 머신에서 `true` 를 실행하는 task.
 pub(super) fn plain() -> Value {
-    json!({"command": {"kind": "run", "command": ["true"]}})
+    json!({"local": true, "command": {"kind": "run", "command": ["true"]}})
 }
 
-/// job 둘짜리 workflow. 뒤 job 은 앞 job 이 성공해야 열린다.
+/// 이 머신에서만 도는 job 둘짜리 workflow. 뒤 job 은 앞 job 이 성공해야 열린다.
 pub(super) fn two_jobs() -> Value {
-    json!({"contract_version": 2, "name": "batch", "jobs": [
+    json!({"contract_version": 2, "local": true, "name": "batch", "jobs": [
         {"id": "issue", "graph": {"tasks": [{"id": "review", "task": plain()}]}},
         {"id": "merge", "needs": ["issue"], "graph": {"tasks": [{"id": "decide", "task": plain()}]}}
     ]})

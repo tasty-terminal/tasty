@@ -149,10 +149,8 @@ fn phase_line(card: &Value, phase: &str) -> String {
 pub(super) fn machine_line(card: &Value) -> Option<String> {
     let placed = card.get("placed_on")?;
     let machine = text(placed, "machine")?;
-    Some(match text(placed, "device_id") {
-        Some(device) => format!("machine: {machine} (device {device})"),
-        None => format!("machine: {machine}"),
-    })
+    let device = text(placed, "device_id")?;
+    Some(format!("machine: {machine} (device {device})"))
 }
 
 /// 예산 게이트가 미룬 까닭.
@@ -286,8 +284,6 @@ mod tests {
             lines.contains(&"machine: leaf-a (device d1)".to_string()),
             "{lines:?}"
         );
-        run["placed_on"] = json!({"machine": "leaf-a"});
-        assert_eq!(machine_line(&run).as_deref(), Some("machine: leaf-a"));
     }
 
     #[test]

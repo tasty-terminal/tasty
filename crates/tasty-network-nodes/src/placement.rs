@@ -43,6 +43,16 @@ pub enum Failure {
     },
 }
 
+impl std::fmt::Display for Failure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NotSent(why) => write!(f, "not reached: {why}"),
+            Self::NoAnswer(why) => write!(f, "no answer: {why}"),
+            Self::Answered { code, message, .. } => write!(f, "refused (code {code}): {message}"),
+        }
+    }
+}
+
 /// 제출의 답.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Submitted {

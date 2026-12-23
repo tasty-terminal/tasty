@@ -225,13 +225,8 @@ pub fn answer_excerpt(answer: &str) -> (String, bool) {
     }
 }
 
-/// 생성 시 agent command 를 검사한다.
-pub(crate) fn check_command(
-    provider: &str,
-    instruction: &str,
-    timeout_ms: Option<u64>,
-) -> Result<(), String> {
-    check_provider(provider)?;
+/// 생성 시 agent command 의 모양을 검사한다. provider 의 자격은 [`check_provider`] 가 본다.
+pub(crate) fn check_command(instruction: &str, timeout_ms: Option<u64>) -> Result<(), String> {
     if instruction.trim().is_empty() {
         return Err("agent instruction must not be empty".into());
     }

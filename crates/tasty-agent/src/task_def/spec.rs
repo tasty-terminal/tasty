@@ -10,7 +10,7 @@ use crate::task::postprocess::PostprocessSpec;
 use crate::task::preprocess::PreprocessSpec;
 use crate::task::types::TypeSchema;
 
-/// 어디서 돌지(`placement`·`labels`)를 뺀 정의의 내용.
+/// 어디서 돌 수 있는지(`local`·`labels`)를 뺀 정의의 내용.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct TaskSpec {

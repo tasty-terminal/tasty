@@ -9,6 +9,7 @@ mod definition_tests;
 mod element_tests;
 mod extract_tests;
 mod judge_tests;
+mod local_tests;
 mod result_tests;
 mod route_tests;
 mod wiring_tests;

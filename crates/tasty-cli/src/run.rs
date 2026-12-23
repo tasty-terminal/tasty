@@ -714,6 +714,9 @@ fn run_client_inner(command: Commands, port_file: Option<&str>, envelope: Envelo
             if let Some(notice) = already_disconnected_notice(&request.method, &value) {
                 crate::out::errln!("{notice}");
             }
+            if let Some(notice) = crate::handed_over::notice(&value) {
+                crate::out::errln!("{notice}");
+            }
             if let Some(failure) = failure {
                 crate::out::errln!("{failure}");
                 std::process::exit(1);

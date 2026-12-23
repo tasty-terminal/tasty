@@ -16,11 +16,23 @@ pub(super) fn agent_command_to_method_params(
             name,
             command: cmd_spec,
             metadata,
+            local,
+            labels,
             run,
         } => {
             let task = match task {
                 Some(id) => serde_json::Value::from(id.as_str()),
-                None => task_content(name.as_deref(), cmd_spec.as_deref(), metadata.as_deref()),
+                None => {
+                    let mut content =
+                        task_content(name.as_deref(), cmd_spec.as_deref(), metadata.as_deref());
+                    if *local {
+                        content["local"] = serde_json::Value::from(true);
+                    }
+                    if !labels.is_empty() {
+                        content["labels"] = serde_json::Value::from(labels.as_slice());
+                    }
+                    content
+                }
             };
             let mut p = serde_json::json!({ "task": task });
             put_run_inputs(&mut p, run);

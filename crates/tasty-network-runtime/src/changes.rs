@@ -204,7 +204,7 @@ impl NetworkNodes {
         }
     }
 
-    /// 받아 둔 항목 하나를 처리한다. 항목이 알리는 변화를 그래프에 적은 뒤에 처리한 것으로 적는다. 적다가
+    /// 받아 둔 항목 하나를 처리한다. 넘어온 제출은 따로 처리한다(`submit`). 항목이 알리는 변화를 그래프에 적은 뒤에 처리한 것으로 적는다. 적다가
     /// 꺼지면 다시 켜져 같은 항목을 다시 처리하는데, 이미 적힌 변화는 다시 적히지 않는다. 그래프를 읽거나
     /// 저장하지 못했으면 항목을 그대로 두고 끝낸다. 주기 통신의 관리 스레드가 다음 주기에 다시 처리하게
     /// 한다. 처리한 항목이 있으면 참이다.
@@ -212,7 +212,7 @@ impl NetworkNodes {
         if self.settings().role != NetworkRole::Master {
             return false;
         }
-        let next = self.with_inbox(|inbox| (inbox.waiting.first().cloned(), false));
+        let next = self.with_inbox(|inbox| (inbox.next_change().cloned(), false));
         let item = match next {
             Ok(Some(item)) => item,
             Ok(None) => return false,
@@ -232,7 +232,7 @@ impl NetworkNodes {
             return false;
         }
         let handled = self.with_inbox(|inbox| {
-            let handled = inbox.handle_next(now_ms());
+            let handled = inbox.finish(&item.origin, item.seq, None, now_ms());
             let changed = handled.is_some();
             (handled, changed)
         });

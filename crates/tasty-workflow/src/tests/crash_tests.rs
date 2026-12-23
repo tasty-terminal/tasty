@@ -241,7 +241,7 @@ fn everything() -> Value {
         "job": "main", "foreach": {"field": "all", "item": "n"}}});
     call["call"]["definition"]["inputs"] = json!({"n": {"type": "int64"}});
     call["bindings"] = json!({"all": {"literal": [1, 2, 3]}});
-    json!({"contract_version": 2, "jobs": [
+    json!({"contract_version": 2, "local": true, "jobs": [
         {"id": "work", "graph": {"tasks": [
             slot("assign", tree(), json!({"bindings": {"tree": {"take": "trees"}},
                 "transitions": {"cases": [

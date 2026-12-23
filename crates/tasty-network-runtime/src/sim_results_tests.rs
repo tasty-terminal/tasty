@@ -35,14 +35,14 @@ fn ended(key: &str) -> Progress {
 }
 
 /// 노드의 목록에 남은 항목 수.
-fn left(node: &NetworkNodes) -> usize {
+pub(super) fn left(node: &NetworkNodes) -> usize {
     node.pending().expect("pending")["items"]
         .as_array()
         .map_or(0, Vec::len)
 }
 
 /// 마스터의 받은 항목 목록 가운데 하나. `waiting`이나 `handled`다.
-fn received(master: &NetworkNodes, list: &str) -> Vec<Value> {
+pub(super) fn received(master: &NetworkNodes, list: &str) -> Vec<Value> {
     master.pending().expect("pending")["received"][list]
         .as_array()
         .cloned()
@@ -56,7 +56,7 @@ fn listen_again(master: &NetworkNodes, node: &str, key: &str) {
 }
 
 /// 마스터 → 허브 → leaf. 구성까지 마쳤고 주기 통신은 돌지 않는다.
-fn quiet() -> (Arc<Net>, NetworkNodes, NetworkNodes, NetworkNodes) {
+pub(super) fn quiet() -> (Arc<Net>, NetworkNodes, NetworkNodes, NetworkNodes) {
     let net = Net::new();
     let master = net.add_with("m", NetworkRole::Master, &["h"], fast());
     let hub = net.add_with("h", NetworkRole::Hub, &["l"], fast());
@@ -73,18 +73,18 @@ fn entrust(master: &NetworkNodes, node: &str, key: &str) {
 }
 
 /// `upper`가 `lower`를 한 번 당겨 답을 받는다. 아직 저장하지 않았다.
-struct Hop {
+pub(super) struct Hop {
     response: PullResponse,
     below: &'static str,
 }
 
 impl Hop {
-    fn pull(upper: (&str, &NetworkNodes), lower: (&'static str, &NetworkNodes)) -> Self {
+    pub(super) fn pull(upper: (&str, &NetworkNodes), lower: (&'static str, &NetworkNodes)) -> Self {
         Self::pull_in("m", upper, lower)
     }
 
     /// 마스터가 `master`인 네트워크에서 당긴다.
-    fn pull_in(
+    pub(super) fn pull_in(
         master: &str,
         upper: (&str, &NetworkNodes),
         lower: (&'static str, &NetworkNodes),
@@ -105,12 +105,12 @@ impl Hop {
         }
     }
 
-    fn keep_at_the_hub(&self, hub: &NetworkNodes) {
+    pub(super) fn keep_at_the_hub(&self, hub: &NetworkNodes) {
         hub.with_outbox(|outbox| (outbox.take(self.below, &self.response), true))
             .expect("kept");
     }
 
-    fn keep_at_the_master(&self, master: &NetworkNodes) {
+    pub(super) fn keep_at_the_master(&self, master: &NetworkNodes) {
         master
             .with_inbox(|inbox| (inbox.take(self.below, &self.response), true))
             .expect("kept");

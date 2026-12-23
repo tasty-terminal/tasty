@@ -43,6 +43,8 @@ pub(crate) struct Inner {
     pub(crate) graph_work: Mutex<()>,
     /// 마스터가 구성 명령 없이 알게 된 변화와 그것을 그래프에 적는 스레드.
     pub(crate) changes: crate::changes::Changes,
+    /// 넘어온 제출을 실행으로 만드는 스레드.
+    pub(crate) arrivals: crate::submit::Arrivals,
     /// 전하지 못한 해제의 기록과 다시 알리는 스레드.
     pub(crate) releases: crate::release::Releases,
     /// 이 머신이 마지막으로 벗은 소속. 이탈 통지 기간 동안만 쓴다.
@@ -80,6 +82,7 @@ impl NetworkNodes {
                 view: Mutex::default(),
                 graph_work: Mutex::new(()),
                 changes: crate::changes::Changes::default(),
+                arrivals: crate::submit::Arrivals::default(),
                 releases: crate::release::Releases::default(),
                 departure: Mutex::new(None),
                 seeding: Mutex::new(()),

@@ -4,4 +4,5 @@ pub mod fake_clock;
 pub mod mock_clipboard;
 pub mod mock_ipc_server;
 pub mod mock_waker_factory;
+pub mod submissions;
 pub mod tmp_home;

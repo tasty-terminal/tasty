@@ -38,11 +38,18 @@ task 는 한 가지 일을 하는 정의이고, workflow 는 task 를 자리에 
 | 정의 파일을 실행 | `tasty agent workflow-submit <파일>`. `--dry-run` 이면 검사만 하고 job 수와 task 수를 답한다 |
 | 정의를 저장하고 실행 | `workflow-def-save <파일>` 뒤 `workflow-run <이름[@버전]>` |
 | task 정의를 저장 | `task-def-save <파일>`. 정의의 자리에서 `"task": "<id>"` 로 가리킨다 |
-| task 하나만 실행 | `task-create`. job 하나와 자리 하나(id 는 둘 다 `task`)인 workflow 실행이 된다 |
+| task 하나만 실행 | `task-create`. job 하나와 자리 하나(id 는 둘 다 `task`)인 workflow 실행이 된다. `--local` 이면 이 머신에서 돌고, `--label <라벨>`(반복 가능)은 돌릴 머신이 가져야 하는 라벨이다. 저장한 task 를 가리키는 `--task` 와는 함께 쓰지 못하고, 그때는 task 정의에 적은 `local`·`labels` 를 쓴다 |
 | 자리 하나를 취소·재시도 | `workflow-cancel <실행 id> <자리 id>`, `workflow-retry <실행 id> <자리 id>` |
 | 끝난 실행을 삭제 | `workflow-delete <실행 id>`. 하위 실행과 task 실행 기록도 함께 지운다 |
 
 실행 입력은 `--input NAME=VALUE`(문자열), `--input-json`, `--input-file`, `--input-pool`, `--input-element` 로 준다. 선언하지 않은 입력, 타입이 다른 값, 빠진 필수 입력이 있으면 제출을 거절한다. `--dry-run` 은 실행 환경을 검사하지 않는다. `--request-key` 로 같은 키를 다시 보내면 실행을 새로 만들지 않고 첫 답을 준다.
+
+**어디서 도는가.** 정의의 최상위에 `"local": true` 를 적은 workflow 는 제출받은 머신에서 돈다. 적지 않은 workflow 는 네트워크 workflow 다. 제출받은 머신이 [네트워크의 마스터](../network-nodes/index.md)면 실행을 만들고 task 마다 돌릴 머신을 고른다. 마스터가 아니면 실행을 만들지 않고 "위로 올릴 목록"에 담아 마스터로 넘긴다.
+
+- 넘긴 제출의 답에는 `run_id` 대신 `handed_over`(제출 항목의 `origin`·`seq`)가 있다. CLI 는 표준 출력에 그 JSON 을, 표준 오류에 넘김 대기 안내를 쓰고 종료 코드 0 으로 끝난다. 넘긴 제출은 `workflow-list` 에 나오지 않고 `tasty tool network pending` 에 이름·요청 키·상태로 나온다.
+- 네트워크에 속하지 않은 머신에 내면 경고를 더한다. 제출은 그 머신에 남아 저절로 돌지 않고, 네트워크에 들어가면 상위 노드가 가져간다. 바로 돌리려면 `local` 로 다시 제출한다. 보관된 제출은 그대로 남는다.
+- 머신 한 대만 쓸 때는 역할을 `master` 로 정하면(`tasty tool network role master`) `local` 없이도 그 머신에서 돈다([권장 설정](../../design/systems/workflow.md#머신-한-대로-쓸-때의-권장-설정)).
+- task 에도 `"local": true` 를 적을 수 있고 `local` workflow 에만 들어간다. 다른 머신에 맡길 수 없는 task(`custom`, `wait_barrier`, `human_input`, 새 세션이 아니거나 `parent_surface` 를 적은 `agent`, object 가 아닌 `input_schema`)는 `local` workflow 에서만 쓴다. 네트워크 workflow 에 들어 있으면 위치와 함께 거절한다.
 
 - **task 의 종류**: `run`, `custom`(선택적 `poll`), `reduce`, `wait_barrier`, `agent`, `human_input`(사람의 답을 기다린다. 답은 `tasty agent task-answer`, 기다리는 내용과 답할 명령은 `task-get` 의 출력에 있다)
 - **task 실행의 상태**: `ready`, `running`, `succeeded`, `failed`, `cancelled`, `unknown`. 앞 자리를 기다리거나 건너뛴 자리는 아직 task 실행이 없다. 그 상태는 workflow 실행의 자리가 갖는다.
@@ -154,7 +161,7 @@ CLI `workflow-run`·`workflow-submit`은 요소 타입 입력을 `--input-pool <
 
 요소를 다음 작업에 넘기는 것은 받는 작업의 binding만으로 정하고, 앞 작업에는 아무것도 적지 않는다. 작업이 성공으로 끝나고 그 필드를 받는 끝나지 않은 작업이 정확히 하나면 요소가 풀로 돌아가지 않고 그 작업으로 넘어간다. 받는 작업이 없는 요소와 실패한 작업의 요소는 작업이 끝날 때 풀로 돌아간다. 취소됐거나 결과 불명(`unknown`)으로 끝난 작업의 요소는 그 프로세스가 끝난 것을 확인한 뒤에 돌아간다. 요소 하나나 요소 타입 workflow 입력 하나를 두 작업이 받는 정의는 제출할 때 거절한다. 자동 재시도로 다시 Ready가 된 작업은 요소를 그대로 쥔다. 요소는 job의 `result`로 읽을 수 없다.
 
-다른 머신에 맡기는 작업의 `take` 필드는 맡은 머신의 풀에서 받고 작업이 끝나면 그 머신의 풀로 돌아간다. 그런 필드는 다른 작업이 넘겨받을 수 없다. 앞 작업이 넘겼거나 workflow 입력으로 받은 요소는 맡기는 머신의 작업이 쥔 채 요소 문서만 값으로 넘기고, `same_machine` 요소면 후보는 맡기는 머신뿐이다([자원 풀](../../dev-guide/agent-runner.md#자원-풀)).
+다른 머신에 맡기는 작업의 `take` 필드는 맡은 머신의 풀에서 받고 작업이 끝나면 그 머신의 풀로 돌아간다. `local` 이 아닌 workflow 에서는 풀에서 받은 요소를 뒤 작업에 넘기는 연결과 앞 작업의 세션을 이어 쓰는 연결을 제출할 때 거절한다. 터미널이 쥔 요소(`held`)를 입력으로 준 제출은 마스터로 넘길 수 없어 거절한다. 마스터에 직접 낸 제출은 받으며, 요소는 마스터의 작업이 쥔 채 요소 문서만 값으로 넘기고 `same_machine` 요소면 후보는 마스터뿐이다([자원 풀](../../dev-guide/agent-runner.md#자원-풀)).
 
 **받지 못할 때.** 작업의 `metadata.on_unavailable`이 빈 요소나 예산·이름 붙인 한도를 바로 받지 못할 때의 동작을 정한다. 풀의 배정 기록을 읽거나 쓰지 못해 요소를 잇지 못할 때도 같은 값을 따른다(`"fail"`이면 실패한다). 다른 요청이 그 풀을 읽는 중이어서 차례를 얻지 못한 것은 빈 요소가 없는 것이 아니다. 이때는 `"fail"`이어도 실패하지 않고 차례를 얻을 때까지 미뤄지며, 차례를 얻어 목록을 본 뒤 실제로 빈 요소가 없을 때 실패한다. `{"wait_ms": N}`은 차례를 얻지 못한 시간도 센다. `"wait"`(기본)는 받을 때까지 기다리고, `"fail"`은 바로 실패하며, `{"wait_ms": N}`은 N 밀리초를 기다린 뒤 실패한다. 작업은 풀 요소·이름 붙인 한도·예산을 모두 받을 수 있을 때 한꺼번에 차지한다. 기다리는 동안에는 풀에서 새로 받은 요소도 예약도 쥐지 않으므로, 한쪽만 잡은 채 다른 작업을 막지 않는다. 다만 그 작업의 풀 스크립트가 도는 동안에는 예산과 한도의 예약을 쥐고 있다. 그리고 `take` 필드가 여럿인 작업은 풀을 차례로 받으므로, 앞의 풀이 `create`·`delete`를 등록했고 뒤의 풀에 빈 요소가 없으면 앞 풀의 요소를 만들었다가 지우는 일이 되풀이될 수 있다. 앞 작업에서 넘겨받았거나 터미널이 넘긴 요소는 이미 그 작업의 것이라 기다리는 동안에도 남는다. 정의가 잘못된 요청(정의하지 않은 풀이나 한도, 스크립트 실패, 한도의 전체 양보다 큰 요구)은 이 값과 상관없이 바로 실패한다.
 
@@ -178,10 +185,10 @@ CLI `workflow-run`·`workflow-submit`은 요소 타입 입력을 `--input-pool <
 
 ## 자식 에이전트를 workflow의 자리로
 
-Claude / Codex 자식을 **띄우고 그 완료를 기다리는 일**을 자리 하나로 표현할 수 있다. 결과를 타입으로 받으려면 [agent task](#agent-task)를 쓰고, 세션을 띄우고 끝나기만 기다리면 되면 `custom` task 로 plugin 의 spawn 메서드를 호출한다. 코어는 어떤 에이전트인지 모른 채 IPC dispatch → 폴링만 한다.
+Claude / Codex 자식을 **띄우고 그 완료를 기다리는 일**을 자리 하나로 표현할 수 있다. 결과를 타입으로 받으려면 [agent task](#agent-task)를 쓰고, 세션을 띄우고 끝나기만 기다리면 되면 `custom` task 로 plugin 의 spawn 메서드를 호출한다. `custom` 은 다른 머신에 맡길 수 없으므로 `local` 로 제출한다. 코어는 어떤 에이전트인지 모른 채 IPC dispatch → 폴링만 한다.
 
 ```sh
-tasty agent task-create --name spawn-worker \
+tasty agent task-create --name spawn-worker --local \
   --command '{"kind":"custom","ipc_method":"claude.spawn",
               "params":{"surface_id":560,
                         "cwd":"/home/me/work/sample","prompt":"이 디렉토리의 테스트를 고쳐라"}}'
@@ -213,7 +220,7 @@ poll 파라미터 키가 다른 것은 각 plugin 의 state 핸들러가 요구�
 `tell` 에도 기본 전략(`tell-wait`)이 있어 **자식이 그 지시를 마칠 때까지** 노드가 `running` 에 머문다. Claude 자식의 서브에이전트 종료나 백그라운드 작업을 남긴 채 끝난 응답은 지시를 마친 것으로 보지 않는다. 단 남은 작업이 Monitor뿐이면 마친 것으로 본다. 그래서 workflow의 `spawn-wait`·`tell-wait` 노드가 끝나고, Monitor가 아직 실행 중인 채 다음 노드가 시작될 수 있다. Monitor가 아닌 백그라운드 작업이 남았으면 그 작업이 끝난 뒤 이어지는 턴의 응답이 끝나야 노드가 끝난다. 끝나지 않는 백그라운드 명령(개발 서버 등)을 남기면 노드도 끝나지 않으므로 제한 시간을 둔다([Claude 통합](https://github.com/tasty-terminal/tasty-official-plugins/blob/develop/docs/plugins/claude/index.md)). spawn 노드와 달리 `surface_id` 는 **자식** surface 다:
 
 ```sh
-tasty agent task-create --name tell-worker \
+tasty agent task-create --name tell-worker --local \
   --command '{"kind":"custom","ipc_method":"claude.tell",
               "params":{"surface_id":561,"message":"방금 고친 테스트를 다시 돌려라"}}'
 ```

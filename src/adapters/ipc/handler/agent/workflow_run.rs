@@ -3,6 +3,7 @@
 use serde_json::{Value, json};
 use tasty_ipc::caller::CallerContext;
 use tasty_ipc::protocol::{JsonRpcRequest, JsonRpcResponse};
+use tasty_network_nodes::submit::FROM_BELOW;
 
 use super::super::memory::mark_durability;
 use super::super::pipeline::deferred::CallerWatch;
@@ -12,7 +13,8 @@ use crate::adapters::ipc::handler::caller_surface_id;
 use crate::app::services::AppServices;
 use crate::app::services::workflows::submission::{Origin, Outcome, Submitter, check};
 
-/// `{workflow, inputs?, durability?}`. 요청의 멱등 키는 실행의 `request_key` 로 남는다.
+/// `{workflow, inputs?, durability?, from_below?}`. 요청의 멱등 키는 실행의 `request_key` 로 남는다. 마스터가 아래에서
+/// 받은 제출은 멱등 키 대신 `from_below` 에 그 요청 키를 싣고, 답에는 `run_id` 만 있다.
 pub fn handle_workflow_submit(
     core: &AppServices,
     _caller: &CallerContext,
@@ -37,6 +39,16 @@ pub fn handle_workflow_submit(
     if let Err(refused) = accepts_submission(core, params, &id) {
         return refused;
     }
+    match params.get(FROM_BELOW) {
+        None => {}
+        Some(Value::String(key)) if !key.is_empty() => {
+            return take_from_below(core, id, request, key.clone(), workflow, inputs);
+        }
+        Some(_) => {
+            let why = format!("'{FROM_BELOW}' must be the request key of a submission");
+            return JsonRpcResponse::invalid_params(id, why);
+        }
+    }
     let (submitter, origin) = (Submitter::new(core), origin(request));
     let (request_key, caller) = (origin.request_key.clone(), origin.caller.clone());
     let response = reply_in_thread(
@@ -60,7 +72,28 @@ pub fn handle_workflow_submit(
     response
 }
 
-/// 제출의 답. 실행을 만들었으면 `reply` 가 만든 것이다.
+fn take_from_below(
+    core: &AppServices,
+    id: Value,
+    request: &JsonRpcRequest,
+    key: String,
+    workflow: Value,
+    inputs: Value,
+) -> JsonRpcResponse {
+    let (submitter, caller) = (Submitter::new(core), CallerWatch::of(request));
+    let watched = caller.clone();
+    let response = reply_in_thread(
+        core,
+        id,
+        "workflow-submit",
+        move || submitter.take(key, &workflow, &inputs, caller),
+        |core, id, outcome| submitted(core, id, outcome, |run_id| json!({ "run_id": run_id })),
+    );
+    core.memory_replies().watch_parked(watched);
+    response
+}
+
+/// 제출의 답. 실행을 만들었으면 `reply` 가 만든 것이고, 넘겼으면 `run_id` 가 없는 `HandedOver` 다.
 pub(super) fn submitted<T>(
     core: &AppServices,
     id: Value,
@@ -71,6 +104,7 @@ pub(super) fn submitted<T>(
         Outcome::Started(started) => {
             mark_durability(core, JsonRpcResponse::success(id, reply(started)))
         }
+        Outcome::HandedOver(handed) => JsonRpcResponse::success(id, json!(handed)),
         Outcome::Busy(reason) => {
             JsonRpcResponse::success(id, json!({"admission": "busy", "reason": reason}))
         }
@@ -89,6 +123,7 @@ pub(super) fn origin(request: &JsonRpcRequest) -> Origin {
         // 만든 surface 는 기록용 부가 정보다. 없거나 틀린 값이면 기록하지 않고 요청은 받는다.
         surface: caller_surface_id(&request.params),
         caller: CallerWatch::of(request),
+        from_below: false,
     }
 }
 

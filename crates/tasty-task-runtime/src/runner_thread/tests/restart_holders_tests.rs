@@ -269,7 +269,7 @@ fn a_placed_run_cancelled_before_its_first_poll_keeps_the_pool_member() {
     })
     .unwrap();
     handle["placed"] = json!({"state": "running",
-        "machine": "no-such-machine-in-tests", "run_id": "abc"});
+        "machine": "a", "device_id": "id-a", "request_key": "k", "accepted": true});
     put_handle(&ctx, &id, handle);
     holds_gpu(&ctx, &id);
 
@@ -305,7 +305,7 @@ fn a_restart_keeps_the_member_of_a_cancelled_attempt_that_is_not_confirmed_ended
     .unwrap();
     // 어느 머신 목록에도 없는 이름이라 회수가 닿을 곳이 없다.
     handle["placed"] = json!({"state": "running",
-        "machine": "no-such-machine-in-tests", "run_id": "abc"});
+        "machine": "a", "device_id": "id-a", "request_key": "k", "accepted": true});
     put_handle(&ctx, &id, handle);
     holds_gpu(&ctx, &id);
     cancel(&ctx, &id);
