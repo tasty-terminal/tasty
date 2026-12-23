@@ -1,6 +1,6 @@
 //! 엔진 스레드와 그 스레드에 넣는 명령.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex};
@@ -30,6 +30,10 @@ pub type SharedTaskRuns = Arc<dyn TaskRuns + Send + Sync>;
 /// 명령의 답을 받는 함수. 엔진 스레드에서 한 번 부르므로 오래 걸리는 일을 하지 않는다. 엔진 스레드가
 /// 멈춰 명령을 처리하지 못하면 부르지 않고 버린다.
 pub type Done<T> = Box<dyn FnOnce(Result<T, Error>) + Send>;
+
+/// 기록을 아직 지우면 안 되는 실행의 요청 키. 지금 답하지 못하면 `Err` 다. 엔진 스레드에서 부르므로 오래 걸리는
+/// 일을 하지 않는다.
+pub type KeptKeys = Box<dyn Fn() -> Result<BTreeSet<String>, String> + Send>;
 
 /// 제출 하나.
 #[derive(Debug, Clone, PartialEq)]
@@ -74,8 +78,9 @@ impl RunChange {
 
 /// 실행의 상태 변화를 듣는 자리. 최상위 실행만 알리고 하위 실행은 알리지 않는다.
 ///
-/// 실행마다 바뀐 순서대로 부른다. 끝남은 기록에 적은 뒤에 알리므로, 적고 나서 알리기 전에 꺼지면 그 알림은
-/// 다시 오지 않는다. 켠 뒤 [`crate::read::change_by_request_key`] 로 확인한다.
+/// 실행마다 바뀐 순서대로 부른다. 끝남은 기록에 적은 뒤에 알린다. 적고 나서 꺼지거나 적은 기록을 다시 읽지
+/// 못하면, 또는 적는 쓰기가 결과를 모르는 채 실패하면 그 알림은 다시 오지 않는다. 끝을 놓치면 안 되는 쪽은 켠
+/// 뒤와 그 뒤에도 주기마다 [`crate::read::change`] 나 [`crate::read::change_by_request_key`] 로 확인한다.
 pub trait RunObserver: Send + Sync {
     fn changed(&self, change: RunChange);
 }
@@ -118,6 +123,7 @@ impl WorkflowService {
         let (commands, queue) = channel();
         let stopping = Arc::new(AtomicBool::new(false));
         let worker = Worker {
+            kept_keys: None,
             store: MemoryRuns::new(memory),
             tasks,
             observers,
@@ -163,6 +169,12 @@ impl WorkflowService {
             *thread = Thread::Running(handle);
             Ok(())
         })
+    }
+
+    /// 오래된 실행을 지워도 된다. 꺼지기 전에 알리지 못한 끝을 모두 옮긴 뒤에 부른다. 그 전에는 지우지 않는다.
+    /// 지울 때마다 `kept_keys` 를 불러 그 키의 실행은 남긴다. 답하지 못하면 그때는 아무것도 지우지 않는다.
+    pub fn allow_run_cleanup(&self, kept_keys: KeptKeys) {
+        self.push(move |worker| worker.kept_keys = Some(kept_keys));
     }
 
     /// 새 명령을 받지 않고, 하던 명령을 마치면 스레드를 끝낸다. 기다리지 않는다.
@@ -255,6 +267,8 @@ struct Worker {
     tasks: SharedTaskRuns,
     observers: Vec<Arc<dyn RunObserver>>,
     stopping: Arc<AtomicBool>,
+    /// 오래된 실행을 지울 때 남길 키. 지워도 된다고 하기 전에는 없다.
+    kept_keys: Option<KeptKeys>,
     caught_up: Option<CaughtUp>,
     /// 꺼진 동안 끝난 실행을 아직 다 읽지 못했다.
     behind: bool,
@@ -267,8 +281,9 @@ impl Worker {
             if Instant::now() >= reconcile_at {
                 self.reconcile();
                 reconcile_at = Instant::now() + RECONCILE_EVERY;
-                // 다 읽기 전에는 지우지 않는다.
-                if !self.behind && Instant::now() >= cleanup_at {
+                // 다 읽고 허락을 받기 전에는 지우지 않는다.
+                let may_clean_up = !self.behind && self.kept_keys.is_some();
+                if may_clean_up && Instant::now() >= cleanup_at {
                     self.clean_up();
                     cleanup_at = Instant::now() + CLEANUP_EVERY;
                 }
@@ -346,9 +361,17 @@ impl Worker {
     }
 
     fn clean_up(&mut self) {
+        let kept = match self.kept_keys.as_ref().map(|kept| kept()) {
+            Some(Ok(kept)) => kept,
+            Some(Err(why)) => {
+                tracing::warn!(%why, "old workflow runs stay: which of them are still needed is not known");
+                return;
+            }
+            None => return,
+        };
         let keep = u64::try_from(KEEP_FINISHED.as_millis()).unwrap_or(u64::MAX);
         let cutoff = Clock.now_ms().saturating_sub(keep);
-        match self.with_engine(|e| e.delete_finished_before(cutoff)) {
+        match self.with_engine(|e| e.delete_finished_before(cutoff, &kept)) {
             Ok(deleted) if deleted.is_empty() => {}
             Ok(deleted) => tracing::info!(count = deleted.len(), "old workflow runs deleted"),
             Err(error) => tracing::warn!(%error, "old workflow runs could not be deleted"),

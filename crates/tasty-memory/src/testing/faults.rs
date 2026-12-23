@@ -8,9 +8,9 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
 use crate::{
-    BatchMode, BatchResult, ImportStats, ListOpts, MemoryChange, MemoryConfig, MemoryEntry,
-    MemoryError, MemoryStats, MemoryStorage, MemoryStore, MemoryValue, PurgeStats, PutOpts, Result,
-    Scope, WriteOp,
+    BatchFailure, BatchMode, BatchResult, ImportStats, ListOpts, MemoryChange, MemoryConfig,
+    MemoryEntry, MemoryError, MemoryStats, MemoryStorage, MemoryStore, MemoryValue, PurgeStats,
+    PutOpts, Result, Scope, WriteOp,
 };
 
 /// 남은 실패 횟수. 0이면 실패를 내지 않는다. 접두어는 만들 때 정한다.
@@ -34,6 +34,8 @@ pub struct Faults {
     pub units_after_writing: AtomicU32,
     /// `write_prefix`로 시작하는 키의 `put`. 그 키는 저장되지 않는다.
     pub key_writes: AtomicU32,
+    /// `write_prefix`로 시작하는 키가 든 쓰기 묶음을 저장하고도 실패로 답한다. 저장된 것을 부르는 쪽은 모른다.
+    pub batches_stored_unknown: AtomicU32,
     write_prefix: Option<String>,
     /// 실행 단위가 `write_prefix`로 시작하는 키를 쓸 때마다, 쓰기 직전에 부른다.
     pub on_write: Mutex<Option<Box<dyn Fn() + Send>>>,
@@ -265,15 +267,26 @@ macro_rules! faulty_storage {
                 self.inner.stats_secret(owner, scope)
             }
             fn write_batch(&mut self, mode: BatchMode, ops: &[WriteOp]) -> BatchResult {
+                let mut watched = false;
                 for op in ops {
                     match op {
                         WriteOp::Put { key, .. }
                         | WriteOp::Delete { key, .. }
                         | WriteOp::PutSecret { key, .. }
-                        | WriteOp::DeleteSecret { key, .. } => self.note_write(key),
+                        | WriteOp::DeleteSecret { key, .. } => {
+                            watched |= self.faults.writes(key);
+                            self.note_write(key);
+                        }
                     }
                 }
-                self.inner.write_batch(mode, ops)
+                let stored = self.inner.write_batch(mode, ops)?;
+                if watched && Faults::take(&self.faults.batches_stored_unknown) {
+                    return Err(BatchFailure {
+                        index: None,
+                        error: io_failure(),
+                    });
+                }
+                Ok(stored)
             }
             fn run_unit(
                 &mut self,

@@ -222,6 +222,7 @@ fn run_task(workspace_id: u32, origin: RunOrigin, found: RunDefinition, now_ms: 
         accepted: None,
         report_token: None,
         attempt: None,
+        unconfirmed: Vec::new(),
         run: Box::new(origin),
     }
 }

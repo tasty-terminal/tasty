@@ -126,6 +126,29 @@ fn labelled_chain(net: &Arc<Net>) -> NetworkNodes {
     master
 }
 
+/// 실행 기록이 남지 않는 프로그램은 고르지 않고, 그 전에 고른 제출도 받지 않는다. 맡은 키로도 적지 않는다.
+#[test]
+fn a_node_that_takes_no_work_is_neither_chosen_nor_given_a_workflow() {
+    let net = Net::new();
+    let master = labelled_chain(&net);
+    let programs = Programs::install(&net);
+    let leaf = net.node("l");
+    leaf.take_no_work("its store does not survive a restart".into());
+    master.take_no_work("its store does not survive a restart".into());
+    let choice = master.choose(&needs(&["os.far"], 500), false).unwrap();
+    assert!(choice.ready.is_empty(), "{choice:?}");
+    assert!(choice.notes[0].contains("does not survive"), "{choice:?}");
+    for (id, node) in [("l", &leaf), ("m", &master)] {
+        let sent = master.submit(id, "k", &json!({}));
+        assert!(matches!(sent, Err(Failure::NotSent(_))), "{id}: {sent:?}");
+        assert_eq!(programs.asked(id, "agent.workflow_submit"), []);
+        let entrusted = tasty_network_nodes::WorkflowReports::entrusted(node);
+        assert_eq!(entrusted, Ok(vec![]), "{id}");
+    }
+    // 허브는 받는다.
+    assert_eq!(master.submit("h", "k", &json!({})), Ok(Submitted::Accepted));
+}
+
 #[test]
 fn a_workflow_reaches_the_leaf_below_a_hub_by_its_key_alone() {
     let net = Net::new();

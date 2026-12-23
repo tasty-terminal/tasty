@@ -22,6 +22,7 @@ mod report;
 mod run_group;
 mod run_result;
 mod run_stop;
+mod starting;
 pub(crate) mod store_keys;
 mod typed_inputs;
 mod unsaved_handles;
@@ -59,6 +60,9 @@ pub(crate) use run_group::lookup_faults;
 #[cfg(all(test, unix))]
 pub(crate) use run_stop::stored_process;
 pub(crate) use run_stop::{RunProc, is_preparing, proc_of, process_of_record};
+pub(crate) use starting::{
+    end_as_unknown, is_start_mark, may_have_started, start_unknown, unknown_handle,
+};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
@@ -66,6 +70,7 @@ use std::time::Duration;
 
 use serde_json::json;
 use tasty_agent::runner::{DispatchHandle, DispatchOutcome, PollOutcome, TaskExecutor};
+use tasty_agent::task::UnconfirmedRun;
 use tasty_agent::{Task, TaskCommand, TaskId, TaskResult, TaskStore};
 use tasty_memory::{HOST_OWNER, MemoryStorage, MemoryValue, PutOpts, Scope};
 
@@ -85,15 +90,22 @@ pub(crate) const INJECTOR_UNINIT_MSG: &str = "host IPC injector not initialized"
 /// injector가 아직 준비되지 않은 poll 실패를 잠시 Active로 두는 유예 시간.
 pub(crate) const INJECTOR_GRACE_MS: u64 = 30_000;
 
-/// 호스트가 시작할 때 한 번 넣는, 네트워크의 머신에 workflow를 맡기는 길.
-pub(crate) type NetworkCell = Arc<OnceLock<Arc<dyn tasty_network_nodes::WorkflowNodes>>>;
+/// 네트워크의 머신에 workflow를 맡기고 그 결과를 받는 길.
+#[derive(Clone)]
+pub(crate) struct Network {
+    pub(crate) nodes: Arc<dyn tasty_network_nodes::WorkflowNodes>,
+    pub(crate) results: Arc<dyn tasty_network_nodes::WorkflowResults>,
+}
+
+/// 호스트가 시작할 때 한 번 넣는 [`Network`].
+pub(crate) type NetworkCell = Arc<OnceLock<Network>>;
 
 #[derive(Clone)]
 pub(crate) struct RunnerContext {
     pub(crate) scope_stopping: Arc<std::sync::atomic::AtomicBool>,
     pub(crate) memory: tasty_memory::writer::MemoryAccess,
     pub(crate) host_ipc: Arc<OnceLock<HostIpcInjector>>,
-    /// 네트워크의 머신에 workflow를 맡기는 길. 네트워크 노드가 없는 구성이면 비어 있다.
+    /// 네트워크의 머신에 workflow를 맡기고 결과를 받는 길. 네트워크 노드가 없는 구성이면 비어 있다.
     pub(crate) network: crate::runner_host::NetworkCell,
     /// Core를 거치지 않는 러너의 종료 처리도 대기자를 깨울 수 있도록 같은 hub를 공유한다.
     pub(crate) task_waker_hub: Arc<crate::task_waker::TaskWakerHub>,
@@ -268,6 +280,8 @@ pub(crate) struct HostExecutor {
     placements: HashMap<TaskId, network::Placement>,
     /// 끝난 배치 task 가운데 맡은 머신의 실행이 끝나기를 기다리는 것.
     withdrawals: HashMap<TaskId, network::Withdrawal>,
+    /// handle 을 지우기 전에, 맡긴 실행의 결과를 기다리던 것을 놓아야 하는 task.
+    results_due: HashSet<TaskId>,
     /// task 가 끝나면 닫을 agent 세션.
     closing: agent_spawn::ClosingSessions,
     /// 실행 중인 전처리. 끝나면 본 작업을 시작한다.
@@ -326,6 +340,7 @@ impl HostExecutor {
             shell_children: HashMap::new(),
             placements: HashMap::new(),
             withdrawals: HashMap::new(),
+            results_due: HashSet::new(),
             preprocesses: Default::default(),
             closing: Default::default(),
             element_jobs: HashMap::new(),
@@ -409,7 +424,8 @@ impl HostExecutor {
         self.held_handles.contains_key(task_id)
     }
 
-    fn evict_handle(&mut self, task_id: &TaskId) {
+    /// handle 을 지운다. 지우지 못하면 다음 tick 에 다시 지운다.
+    fn evict_handle(&mut self, task_id: &TaskId, late: bool) {
         self.unsaved_handles.remove(task_id);
         let Some(ws) = self.held_handles.remove(task_id) else {
             return;
@@ -418,10 +434,15 @@ impl HostExecutor {
         let res = self
             .ctx
             .with_memory(move |mem| mem.delete(HOST_OWNER, &Scope::Global, &key, None));
-        if let Err(e) = res {
-            tracing::warn!("evict handle {task_id}: {e}");
-        }
         evict_run_result(&self.ctx, ws, task_id);
+        // 남은 handle 은 다음 회차가 시작했다는 뜻으로 읽힐 수 있다. 지울 때까지 새 회차를 시작하지 않는다.
+        // 다음 회차를 열면서 이미 지웠으면 없다([`Self::reopen_placement`]).
+        if let Err(e) = res
+            && !matches!(e, tasty_memory::MemoryError::NotFound { .. })
+        {
+            self.held_handles.insert(task_id.clone(), ws);
+            self.owe(task_id, late, "the handle", &e);
+        }
     }
 }
 
@@ -524,6 +545,11 @@ impl TaskExecutor for HostExecutor {
             .resolve_typed_inputs(&mut resolved)
             .map_err(DispatchFailure::from)
             .and_then(|()| {
+                self.mark_starting(task).map_err(|error| {
+                    DispatchFailure::NothingRan(format!("the start is not recorded: {error}"))
+                })
+            })
+            .and_then(|()| {
                 // 전처리가 있으면 그것부터 실행하고, 끝난 뒤 본 작업을 시작한다.
                 match resolved.contract.preprocess.clone() {
                     Some(spec) => self
@@ -566,6 +592,15 @@ impl TaskExecutor for HostExecutor {
 
     fn start_postprocess(&mut self, task: &Task, attempt_id: &str, run: u32) -> DispatchHandle {
         self.start_postprocess_run(task, attempt_id, run)
+    }
+
+    fn reopen_unconfirmed(
+        &mut self,
+        task: &Task,
+        run: &UnconfirmedRun,
+        now_ms: u64,
+    ) -> tasty_agent::Result<()> {
+        self.reopen_placement(task, run, now_ms)
     }
 
     fn maintain(&mut self) {
@@ -1652,7 +1687,7 @@ mod tests {
         });
         assert!(present_before, "persist should write entry");
 
-        exec.evict_handle(&task_id);
+        exec.evict_handle(&task_id, false);
         let present_after: bool = ctx.with_store(|mem| {
             mem.get(&Scope::Global, &handle_key(&task_id))
                 .map(|v| v.is_some())

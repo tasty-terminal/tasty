@@ -154,7 +154,13 @@ fn run_to_end(f: &mut Fixture, mut now: u64) {
 #[test]
 fn an_unanswered_handle_save_and_running_transition_start_the_attempt_once() {
     let mut f = fixture(Faults::default().writing(HANDLE_KEY_PREFIX));
-    Faults::arm(&f.faults.units_after_writing, 1);
+    // 첫 쓰기는 프로세스를 띄우기 전의 시작 표시다. 띄운 뒤의 handle 저장만 답을 잃는다.
+    let (faults, writes) = (Arc::downgrade(&f.faults), AtomicU32::new(0));
+    *f.faults.on_write.lock().unwrap() = Some(Box::new(move || {
+        if writes.fetch_add(1, Ordering::SeqCst) == 1 {
+            Faults::arm(&faults.upgrade().unwrap().units_after_writing, 1);
+        }
+    }));
     let fails = AtomicU32::new(2);
     tick(&mut f, 1100, &fails);
     assert_eq!(
@@ -162,6 +168,7 @@ fn an_unanswered_handle_save_and_running_transition_start_the_attempt_once() {
         0,
         "주입이 닿지 않았다"
     );
+    assert_eq!(fails.load(Ordering::SeqCst), 1, "회차를 시작하지 않았다");
     // Running 이 확정되기 전 tick 에서 남은 handle 정리가 돈다.
     tick(&mut f, 1200, &fails);
     assert_eq!(

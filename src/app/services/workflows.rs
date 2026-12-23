@@ -8,11 +8,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use tasty_memory::writer::MemoryAccess;
+use tasty_network_nodes::WorkflowReports;
+use tasty_task_runtime::task_runs::{Admission, TaskRunDesk};
 use tasty_task_runtime::{RunnerStopObservation, TaskService};
 use tasty_utils::poison::recover_mutex;
 use tasty_workflow::{Error, RunState};
 use tasty_workflow_runtime::{Done, WorkflowService, read};
 
+use crate::adapters::workflow_reports::ReportUp;
 use crate::adapters::workflow_task_runs::{EndHolds, EngineTasks, ToEngine};
 
 static UNDECIDED_POISONED: AtomicBool = AtomicBool::new(false);
@@ -65,6 +68,26 @@ impl Undecided {
     }
 }
 
+/// 끝난 실행이 자원을 받지 못해 시작하지 않은 것인가. 그런 실행은 자리가 하나다. 기록이 지워졌으면 아니다.
+fn not_admitted(memory: &MemoryAccess, desk: &TaskRunDesk, run_id: &str) -> Result<bool, String> {
+    let id = run_id.to_string();
+    let view = memory
+        .run_blocking(0, move |mem| read::run(&*mem, &id))
+        .map_err(|error| error.to_string())?
+        .map_err(|error| error.to_string())?;
+    let mut slots = view.into_iter().flat_map(|v| v.jobs).flat_map(|j| j.slots);
+    let (Some(slot), None) = (slots.next(), slots.next()) else {
+        return Ok(false);
+    };
+    let Some(task_run) = slot.task_run else {
+        return Ok(false);
+    };
+    let admission = desk
+        .recorded_admission(&task_run)
+        .map_err(|error| error.0)?;
+    Ok(matches!(admission, Some(Admission::Busy { .. })))
+}
+
 /// workflow 엔진과 그것이 쓰는 task 쪽.
 #[derive(Clone)]
 pub(crate) struct Workflows {
@@ -74,21 +97,41 @@ pub(crate) struct Workflows {
     /// 호스트가 끝나는 중이다. 접수를 정하던 제출은 기다리기를 멈춘다.
     pub(crate) stopping: Arc<AtomicBool>,
     memory: MemoryAccess,
+    /// 네트워크로 맡은 실행의 상태를 위로 올린다.
+    reports: ReportUp,
+    /// 네트워크로 맡고 아직 끝났다고 올리지 않은 키를 아는 쪽.
+    entrusted: Arc<dyn WorkflowReports>,
 }
 
 impl Workflows {
     /// 러너를 켤 수 있기 전에 만든다. 끝난 실행을 놓치지 않게 감시를 먼저 잇는다. 엔진 스레드는
     /// [`Self::start`] 가 띄운다.
-    pub(crate) fn new(memory: MemoryAccess, tasks: &TaskService, definitions: PathBuf) -> Self {
+    pub(crate) fn new(
+        memory: MemoryAccess,
+        tasks: &TaskService,
+        definitions: PathBuf,
+        reports: Arc<dyn WorkflowReports>,
+    ) -> Self {
+        let entrusted = reports.clone();
         let runs = EngineTasks::new(tasks.clone(), definitions);
+        let ended = (memory.clone(), runs.desk().clone());
+        let reports = ReportUp::new(
+            memory.clone(),
+            reports,
+            tasks.store_durable(),
+            Arc::new(move |run_id| not_admitted(&ended.0, &ended.1, run_id)),
+        );
         let undecided = Undecided::default();
         let engine = WorkflowService::new(
             memory.clone(),
             Arc::new(runs.clone()),
-            vec![Arc::new(EndHolds {
-                desk: runs.desk().clone(),
-                undecided: undecided.clone(),
-            })],
+            vec![
+                Arc::new(EndHolds {
+                    desk: runs.desk().clone(),
+                    undecided: undecided.clone(),
+                }),
+                Arc::new(reports.clone()),
+            ],
         );
         tasks.set_run_watcher(Arc::new(ToEngine(engine.clone())));
         Self {
@@ -97,16 +140,30 @@ impl Workflows {
             undecided,
             stopping: Arc::default(),
             memory,
+            reports,
+            entrusted,
         }
     }
 
     /// 앞 실행의 점유와 중단된 실행을 정리한 뒤에 부른다. 엔진이 꺼진 동안 끝난 실행을 모두 읽은 다음에야
-    /// 오래된 task 실행의 삭제를 허락한다. 먼저 지우면 읽지 못한 결과가 사라진다.
+    /// 오래된 task 실행의 삭제를 허락한다. 먼저 지우면 읽지 못한 결과가 사라진다. 오래된 workflow 실행의
+    /// 삭제는 앞 프로세스가 위로 올리지 못한 결과를 올린 뒤에 허락하고, 그 뒤로도 아직 끝났다고 올리지 않은
+    /// 실행은 남긴다.
     pub(crate) fn start(&self, tasks: &TaskService) {
+        if let Err(error) = self.reports.start() {
+            tracing::error!(%error, "the workflow reporting thread did not start");
+        }
         let (own, tasks) = (self.clone(), tasks.clone());
         let caught_up = Box::new(move || {
             own.return_left_holds();
             tasks.allow_run_cleanup();
+            let (engine, entrusted) = (own.engine.clone(), own.entrusted.clone());
+            own.reports.check(Box::new(move || {
+                engine.allow_run_cleanup(Box::new(move || {
+                    let keys = entrusted.entrusted()?;
+                    Ok(keys.into_iter().collect())
+                }));
+            }));
         });
         if let Err(error) = self.engine.start(caught_up) {
             tracing::error!(%error, "the workflow engine thread did not start");

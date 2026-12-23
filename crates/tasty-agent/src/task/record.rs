@@ -42,6 +42,8 @@ pub(crate) struct TaskWire {
     report_token: Option<super::report::ReportToken>,
     #[serde(default)]
     attempt: Option<TaskAttempt>,
+    #[serde(default)]
+    unconfirmed: Vec<super::UnconfirmedAttempt>,
     run: Box<super::task_run::RunOrigin>,
 }
 
@@ -66,6 +68,7 @@ impl TryFrom<TaskWire> for Task {
             accepted,
             report_token,
             attempt,
+            unconfirmed,
             run,
         } = wire;
         let input_snapshot = input_snapshot
@@ -93,6 +96,7 @@ impl TryFrom<TaskWire> for Task {
             accepted,
             report_token,
             attempt,
+            unconfirmed,
             run,
         })
     }

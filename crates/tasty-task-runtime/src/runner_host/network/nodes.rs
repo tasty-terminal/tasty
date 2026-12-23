@@ -1,18 +1,13 @@
 //! 마스터가 네트워크의 머신에 맡기는 갈래. 맡긴 곳은 기기 ID 와 요청 키로 가리킨다. 후보와 순서는
 //! 네트워크 노드([`tasty_network_nodes::WorkflowNodes`])가 정한다.
 
-use std::sync::Arc;
-
 use serde_json::Value;
 use tasty_ipc::host_call::HostIpcInjector;
 use tasty_machines::Usage;
 
 use super::machine::{self, Reach};
 use super::{Choice, Placed, Target, hand_over};
-use crate::runner_host::RunnerContext;
-
-/// 네트워크의 머신에 workflow 를 맡기는 길.
-pub(super) type Nodes = Arc<dyn tasty_network_nodes::WorkflowNodes>;
+use crate::runner_host::{Network, RunnerContext};
 
 /// 맡은 머신에서 그 실행을 가리키는 값.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -100,7 +95,7 @@ pub(super) fn bound_here(params: &Value) -> Option<&str> {
 
 /// 마스터가 네트워크의 머신 가운데 골라 맡긴다. 맡기는 것은 task 하나짜리 workflow 다.
 pub(super) fn place_on_nodes(
-    nodes: &Nodes,
+    network: &Network,
     key: &str,
     params: &Value,
     announce: &dyn Fn(&Target) -> bool,
@@ -115,13 +110,13 @@ pub(super) fn place_on_nodes(
             pools: needs.pools,
         }],
     };
-    let choice = nodes.choose(&needs, bound_here(params).is_some())?;
+    let choice = network.nodes.choose(&needs, bound_here(params).is_some())?;
     let ready: Vec<_> = choice
         .ready
         .iter()
         .map(|one| {
             let node = machine::Node {
-                nodes: nodes.clone(),
+                network: network.clone(),
                 device_id: one.device_id.clone(),
             };
             (one.name.as_str(), Reach::Node(node))
@@ -132,7 +127,7 @@ pub(super) fn place_on_nodes(
 
 impl RunnerContext {
     /// 맡기는 스레드가 머신에 닿는 길.
-    pub(super) fn ways(&self) -> (Option<HostIpcInjector>, Option<Nodes>) {
+    pub(super) fn ways(&self) -> (Option<HostIpcInjector>, Option<Network>) {
         (self.host_ipc.get().cloned(), self.network.get().cloned())
     }
 }

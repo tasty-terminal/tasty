@@ -160,7 +160,7 @@ pub fn handle_workflow_slot(
                 let reply = json!({"run_id": run_id, "slot": slot});
                 mark_durability(core, JsonRpcResponse::success(id, reply))
             }
-            Err(error) => refused_at(id, error, &run_id, Some(&slot)),
+            Err(error) => refused_at(core, id, error, &run_id, Some(&slot)),
         },
     )
 }
@@ -194,7 +194,7 @@ pub fn handle_workflow_delete(
                 let reply = json!({"run_id": run_id, "deleted": deleted, "dry_run": dry_run});
                 mark_durability(core, JsonRpcResponse::success(id, reply))
             }
-            Err(error) => refused_at(id, error, &run_id, None),
+            Err(error) => refused_at(core, id, error, &run_id, None),
         },
     )
 }

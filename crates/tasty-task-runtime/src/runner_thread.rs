@@ -36,7 +36,8 @@ use tasty_memory::{HOST_OWNER, MemoryValue, Scope};
 
 use super::runner_host::{
     HANDLE_ATTEMPT_FIELD, HANDLE_KEY_PREFIX, RUN_RESULT_LOST, RunnerContext, handle_key,
-    load_run_result, lost_by_restart, proc_of, process_of_record, restored_postprocess_handle,
+    is_start_mark, load_run_result, lost_by_restart, proc_of, process_of_record,
+    restored_postprocess_handle, start_unknown, unknown_handle,
 };
 use tasty_agent::runner::PollOutcome;
 use tasty_agent::task::postprocess::PostprocessCause;
@@ -670,8 +671,10 @@ fn classify_persisted_handle(
         .get(HANDLE_ATTEMPT_FIELD)
         .and_then(|a| a.as_str())
         .map(str::to_string);
+    let start_unrecorded = is_start_mark(&v);
     let handle: DispatchHandle = match serde_json::from_value(v) {
         Ok(h) => h,
+        Err(_) if start_unrecorded => unknown_handle(),
         Err(e) => {
             tracing::warn!("reload handle {task_id} deserialize: {e}");
             return HandleClassification::Stale(task_id);
@@ -696,7 +699,6 @@ fn classify_persisted_handle(
         Ok(None) => return HandleClassification::Stale(task_id),
         Err(error) => return HandleClassification::Unread(task_id, error),
     };
-    crate::runner_host::network::move_place_to_handle(ctx, workspace_id, &task, &record);
     if !matches!(task.state, TaskState::Running) {
         return HandleClassification::NotRunning(Box::new(task));
     }
@@ -718,6 +720,9 @@ fn classify_persisted_handle(
             );
         }
         return HandleClassification::Alive(task_id, h);
+    }
+    if start_unrecorded {
+        return HandleClassification::Precise(task_id, attempt, PollOutcome::Lost(start_unknown()));
     }
 
     match &handle {

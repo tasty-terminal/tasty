@@ -410,6 +410,12 @@ impl TaskRunDesk {
     }
 
     pub fn admission(&self, task_run: &str) -> Result<Admission, Unanswered> {
+        self.recorded_admission(task_run)?
+            .ok_or_else(|| Unanswered(format!("no task run {task_run}")))
+    }
+
+    /// [`Self::admission`] 과 같다. 실행의 기록이 없으면 없다.
+    pub fn recorded_admission(&self, task_run: &str) -> Result<Option<Admission>, Unanswered> {
         let id = task_run.to_string();
         let read = self
             .tasks
@@ -417,11 +423,13 @@ impl TaskRunDesk {
                 let started = crate::runner_host::has_stored_handle(&*mem, &id);
                 Ok(TaskStore::locate(&*mem, &id)?.map(|(task, _)| (task, started)))
             })?;
-        let (task, started) = read.ok_or_else(|| Unanswered(format!("no task run {task_run}")))?;
+        let Some((task, started)) = read else {
+            return Ok(None);
+        };
         if !placed::wants_immediate_admission(&task.metadata) {
-            return Ok(Admission::Admitted);
+            return Ok(Some(Admission::Admitted));
         }
-        Ok(match &task.state {
+        Ok(Some(match &task.state {
             TaskState::Ready => Admission::Pending,
             // 자원을 받지 못한 회차도 실패로 끝나기 전에 잠깐 이 상태를 지난다. handle 은 시작한 회차에만 있다.
             TaskState::Running if !started => Admission::Pending,
@@ -433,7 +441,7 @@ impl TaskRunDesk {
                 }
             }
             _ => Admission::Admitted,
-        })
+        }))
     }
 
     /// 러너가 아직 시작하지 않은 실행을 취소한다. 참이면 이 실행은 명령을 띄운 적이 없고 앞으로도 띄우지 않는다.

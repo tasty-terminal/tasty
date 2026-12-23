@@ -267,8 +267,8 @@ pub(super) fn run_outcome_to_value(outcome: &PollOutcome) -> serde_json::Value {
             "reason": reason,
         }),
         PollOutcome::Active => json!({ "kind": "active" }),
-        // Run 의 결과 셀에는 후처리 보고가 들어가지 않는다.
-        PollOutcome::Postprocessed(_) => json!({ "kind": "active" }),
+        // Run 의 결과 셀에는 후처리 보고도 다른 머신에 맡긴 실행의 판정도 들어가지 않는다.
+        PollOutcome::Postprocessed(_) | PollOutcome::Unconfirmed(_) => json!({ "kind": "active" }),
     }
 }
 

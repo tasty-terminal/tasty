@@ -107,6 +107,13 @@ pub fn publish(central: &impl Node, record: &std::path::Path) {
 
 /// 이 빌드의 CLI 를 그 호스트의 데이터 폴더에서 실행하고 표준 출력을 돌려준다.
 pub fn cli(instance: &impl Node, args: &[&str]) -> String {
+    let (stdout, stderr) = cli_with_notes(instance, args);
+    assert_eq!(stderr, "", "{args:?}");
+    stdout
+}
+
+/// [`cli`]와 같고, 결과와 따로 표준 오류에 쓴 글도 돌려준다.
+pub fn cli_with_notes(instance: &impl Node, args: &[&str]) -> (String, String) {
     let record = instance.record().display().to_string();
     let port_file = record.strip_suffix(".record-v2").expect("record path");
     let output = std::process::Command::new(crate::common::spawn_diag::instance_bin())
@@ -120,8 +127,8 @@ pub fn cli(instance: &impl Node, args: &[&str]) -> String {
         .expect("run the CLI");
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "{args:?}: {stderr}");
-    assert_eq!(stderr, "", "{args:?}");
-    String::from_utf8(output.stdout).expect("CLI output")
+    let stdout = String::from_utf8(output.stdout).expect("CLI output");
+    (stdout, stderr.into_owned())
 }
 
 /// 구성을 시작하고 끝난 상태를 읽는다.

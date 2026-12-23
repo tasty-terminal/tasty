@@ -33,7 +33,7 @@ pub use offer::{Needs, OFFER_METHOD, Offer, TaskNeeds};
 pub use peers::Peers;
 pub use placement::WorkflowNodes;
 pub use release::{Undelivered, UndeliveredList};
-pub use results::{Progress, Report, WorkflowReports, WorkflowResults};
+pub use results::{HOLDS_METHOD, Progress, Report, WorkflowReports, WorkflowResults};
 pub use upward::{Inbox, Outbox, PULL_METHOD, PullRequest, PullResponse};
 pub use weight::Weight;
 pub use wire::{

@@ -1,5 +1,7 @@
 //! 끝난 실행의 삭제. 지우는 단위는 최상위 실행이고 그 아래의 하위 실행을 함께 지운다.
 
+use std::collections::BTreeSet;
+
 use super::Engine;
 use crate::error::{Error, Refusal, Result};
 use crate::ports::Write;
@@ -56,9 +58,13 @@ impl Engine<'_> {
         Ok(found)
     }
 
-    /// `cutoff_ms` 이전에 끝난 최상위 실행을 하위 실행과 함께 지운다. 읽지 못하는 기록과 지울 수 없는
-    /// 실행은 남긴다. 반환: 지운 실행 id.
-    pub fn delete_finished_before(&mut self, cutoff_ms: u64) -> Result<Vec<String>> {
+    /// `cutoff_ms` 이전에 끝난 최상위 실행을 하위 실행과 함께 지운다. 읽지 못하는 기록, 지울 수 없는 실행,
+    /// 요청 키가 `kept_keys` 에 있는 실행은 남긴다. 반환: 지운 실행 id.
+    pub fn delete_finished_before(
+        &mut self,
+        cutoff_ms: u64,
+        kept_keys: &BTreeSet<String>,
+    ) -> Result<Vec<String>> {
         let old: Vec<String> = self
             .store
             .list(RUN_KEY_PREFIX)
@@ -66,6 +72,11 @@ impl Engine<'_> {
             .into_iter()
             .filter_map(|(key, value)| decode::<RunRecord>(&key, value, Some(RUN_FORMAT)).ok())
             .filter(|run| run.parent.is_none() && run.finished_at.is_some_and(|at| at <= cutoff_ms))
+            .filter(|run| {
+                !run.request_key
+                    .as_ref()
+                    .is_some_and(|key| kept_keys.contains(key))
+            })
             .map(|run| run.run_id)
             .collect();
         let mut deleted = Vec::new();

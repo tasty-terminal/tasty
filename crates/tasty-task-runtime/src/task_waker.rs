@@ -141,12 +141,6 @@ impl TaskWakerHub {
             .then(|| PlacementHold(self.clone(), key))
     }
 
-    /// 이 task 의 회수가 돌고 있는가.
-    pub(crate) fn is_withdrawing(&self, ws: u32, id: &TaskId) -> bool {
-        self.placements()
-            .contains(&(ws, id.clone(), PlacementWork::Withdraw))
-    }
-
     fn starting(&self) -> std::sync::MutexGuard<'_, HashMap<(u32, TaskId), usize>> {
         tasty_utils::poison::recover_mutex(
             self.starting.lock(),

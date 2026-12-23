@@ -78,8 +78,9 @@ pub(super) fn finalize_precise_tasks(
             PollOutcome::Exited(r) => Completion::exited(attempt.clone(), r.clone()),
             PollOutcome::Lost(reason) => Completion::lost(attempt.clone(), reason.clone()),
             PollOutcome::Postprocessed(r) => Completion::postprocessed(attempt.clone(), r.clone()),
-            // 저장된 결과가 종결이 아니면 이전처럼 handle 만 지운다.
-            PollOutcome::Active => {
+            // 저장된 결과가 종결이 아니면 이전처럼 handle 만 지운다. 다른 머신에 맡긴 실행은 러너가 이어
+            // 기다리므로 여기서 정하지 않는다.
+            PollOutcome::Active | PollOutcome::Unconfirmed(_) => {
                 evict_handle(ctx, workspace_id, task_id);
                 continue;
             }

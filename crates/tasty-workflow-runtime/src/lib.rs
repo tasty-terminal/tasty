@@ -15,4 +15,6 @@ mod tests;
 pub mod view;
 mod view_of;
 
-pub use service::{Done, RunChange, RunObserver, SharedTaskRuns, Submission, WorkflowService};
+pub use service::{
+    Done, KeptKeys, RunChange, RunObserver, SharedTaskRuns, Submission, WorkflowService,
+};

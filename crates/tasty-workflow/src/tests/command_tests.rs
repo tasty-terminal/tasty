@@ -1,5 +1,7 @@
 //! 취소, 재시도, 삭제.
 
+use std::collections::BTreeSet;
+
 use serde_json::{Value, json};
 use tasty_contract::types::TypeSchema;
 
@@ -265,9 +267,13 @@ fn old_finished_runs_are_deleted_and_open_or_newer_ones_stay() {
     let newer = w.graph(vec![plain("a")]);
     w.done(&newer, "a", json!({}));
     let cutoff = w.view(&old).run.finished_at.expect("finished");
-    let none = w.engine().delete_finished_before(cutoff - 1);
+    let none_kept = BTreeSet::new();
+    let none = w.engine().delete_finished_before(cutoff - 1, &none_kept);
     assert_eq!(none, Ok(vec![]));
-    let deleted = w.engine().delete_finished_before(cutoff).expect("delete");
+    let deleted = w
+        .engine()
+        .delete_finished_before(cutoff, &none_kept)
+        .expect("delete");
     assert_eq!(deleted.len(), 3);
     assert!(deleted.contains(&old));
     let left = load_all(&w.disk).expect("read");
@@ -276,6 +282,22 @@ fn old_finished_runs_are_deleted_and_open_or_newer_ones_stay() {
     let mut expected = vec![open, newer];
     expected.sort();
     assert_eq!(ids, expected);
+}
+
+#[test]
+fn an_old_run_stays_while_its_request_key_is_needed() {
+    let mut w = World::new();
+    let definition = one_job(vec![plain("a")]);
+    let submitted = w.engine().submit(&definition, &Value::Null, Some("key"));
+    let submitted = submitted.expect("submitted").run_id;
+    w.done(&submitted, "a", json!({}));
+    let cutoff = w.view(&submitted).run.finished_at.expect("finished");
+    let needed = BTreeSet::from(["key".to_string()]);
+    let kept = w.engine().delete_finished_before(cutoff, &needed);
+    assert_eq!(kept, Ok(vec![]));
+    let other = BTreeSet::from(["other".to_string()]);
+    let deleted = w.engine().delete_finished_before(cutoff, &other);
+    assert_eq!(deleted, Ok(vec![submitted]));
 }
 
 #[test]

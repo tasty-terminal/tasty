@@ -8,8 +8,8 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use tasty_network_nodes::{
-    APPLY_METHOD, ApplyRequest, CONFIGURE_METHOD, OFFER_METHOD, PULL_METHOD, RELAY_METHOD,
-    RELEASE_METHOD, RelayRequest,
+    APPLY_METHOD, ApplyRequest, CONFIGURE_METHOD, HOLDS_METHOD, OFFER_METHOD, PULL_METHOD,
+    RELAY_METHOD, RELEASE_METHOD, RelayRequest,
 };
 
 use crate::channels::{CallError, WhenBusy, millis};
@@ -155,7 +155,10 @@ impl NetworkNodes {
             CONFIGURE_METHOD => self.answer_configure(sender, relay.params),
             APPLY_METHOD => self.answer_apply(sender, relay.params),
             RELEASE_METHOD => self.answer_release(sender, relay.params),
-            method if method == OFFER_METHOD || HOST_METHODS.contains(&method) => {
+            method
+                if [OFFER_METHOD, HOLDS_METHOD].contains(&method)
+                    || HOST_METHODS.contains(&method) =>
+            {
                 let membership = self.read_membership().map_err(|refusal| refusal.error())?;
                 if !membership.is_some_and(|own| own.from_parent(&relay.master, sender)) {
                     return Err(Refusal::new(
@@ -167,9 +170,13 @@ impl NetworkNodes {
                 if method == OFFER_METHOD {
                     return self.answer_offer(&relay.params, host);
                 }
+                if method == HOLDS_METHOD {
+                    return self.answer_holds(&relay.master, &relay.params);
+                }
                 if method == SUBMIT_METHOD
                     && let Some(key) = relay.key.clone()
                 {
+                    self.takes_work().map_err(|refusal| refusal.error())?;
                     // 접수되기 전에 적어야 바로 끝난 workflow의 결과도 담긴다.
                     let taking = self
                         .take_on(&key, &relay.master)

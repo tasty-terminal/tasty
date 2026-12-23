@@ -123,9 +123,20 @@ impl Submitter {
         let held: Vec<HeldRef> = held.map(|(pool, id)| HeldRef { pool, id }).collect();
         // 정할 때까지 이 실행은 요청 키로 찾는 쪽에 아직 모르는 실행이다. 버려지면 정한 것이다.
         let undecided = (tries || !held.is_empty()).then(|| self.undecided(&run_id));
+        // 그동안 이 실행의 변화는 네트워크로도 올라가지 않는다.
+        let reporting = tries.then(|| {
+            let key = origin.request_key.as_deref();
+            self.own.reports.undecided(&run_id, key)
+        });
+        let not_taken = |removed| {
+            if let Some(reporting) = reporting {
+                reporting.refused(removed);
+            }
+        };
         if !held.is_empty()
             && let Err(refused) = self.own.tasks.desk().hold(&run_id, &held)
         {
+            not_taken(true);
             return refused_hold(refused, tries);
         }
         let submission = Submission {
@@ -155,7 +166,7 @@ impl Submitter {
             )));
         }
         if tries && let Some(reason) = self.not_admitted(&run_id, &origin.caller) {
-            self.withdraw(&run_id);
+            not_taken(self.withdraw(&run_id));
             return Ok(Outcome::Busy(reason));
         }
         drop(undecided);
@@ -250,8 +261,8 @@ impl Submitter {
         }
     }
 
-    /// 시작하지 않고 끝난 실행을 닫고 지운다. 요소는 원래 쥐던 쪽으로 돌아간다.
-    fn withdraw(&self, run_id: &str) {
+    /// 시작하지 않고 끝난 실행을 닫고 지운다. 요소는 원래 쥐던 쪽으로 돌아간다. 지웠으면 참이다.
+    fn withdraw(&self, run_id: &str) -> bool {
         self.own.tasks.desk().undo_hold(run_id);
         let stopping = self.own.stopping.load(Ordering::Acquire);
         let until = Instant::now()
@@ -262,7 +273,7 @@ impl Submitter {
             };
         loop {
             match self.delete(run_id, false) {
-                Ok(_) => return,
+                Ok(_) => return true,
                 Err(Error::Refused {
                     reason: Refusal::RunOpen,
                     ..
@@ -270,7 +281,7 @@ impl Submitter {
                 Err(Error::Definition(_)) if Instant::now() < until => {}
                 Err(error) => {
                     tracing::warn!(%run_id, %error, "a run that was not admitted stays recorded");
-                    return;
+                    return false;
                 }
             }
             tasty_utils::time::sleep(POLL);

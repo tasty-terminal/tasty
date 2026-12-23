@@ -3,7 +3,6 @@
 //! 오류 코드의 뜻은 `docs/dev-guide/api-conventions.md` 의 표를 따른다. 맡기기·이어받기·기다리기·회수가
 //! 모두 [`meaning`] 하나로 판정한다.
 
-use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -15,10 +14,9 @@ use tasty_ipc::protocol::{
     ERR_REQUEST_LINE_TOO_LONG,
 };
 use tasty_machines::{CallError, Capacity, Link, Machine, Machines};
-use tasty_network_nodes::WorkflowNodes;
 use tasty_network_nodes::placement::{Failure, Found, Submitted};
 
-use super::{Placed, Resend, Run, Target};
+use super::{Network, Placed, Resend, Run, Target};
 
 /// 이 머신 자신에게 보내는 요청 하나를 기다리는 상한.
 const HERE_TIMEOUT: Duration = Duration::from_secs(30);
@@ -41,12 +39,12 @@ pub(super) enum Reach {
 
 /// 네트워크의 머신 하나.
 pub(super) struct Node {
-    pub(super) nodes: Arc<dyn WorkflowNodes>,
+    pub(super) network: Network,
     pub(super) device_id: String,
 }
 
 /// 네트워크로 보낸 요청의 실패를, 직접 보낸 요청이 같은 사실에 쓰는 답으로 옮긴다.
-fn node_error(failure: Failure) -> CallError {
+pub(super) fn node_error(failure: Failure) -> CallError {
     match failure {
         Failure::NotSent(why) => CallError::NotSent(why),
         Failure::NoAnswer(why) => CallError::Unreachable(why),
@@ -207,12 +205,12 @@ fn here_error(error: InjectError) -> CallError {
 pub(super) fn open(
     (machine, device): (&str, Option<&str>),
     here: Option<&HostIpcInjector>,
-    nodes: Option<&Arc<dyn WorkflowNodes>>,
+    network: Option<&Network>,
 ) -> Result<Reach, String> {
     if let Some(device_id) = device {
-        let nodes = nodes.ok_or("this Tasty runs without network nodes")?;
+        let network = network.ok_or("this Tasty runs without network nodes")?;
         return Ok(Reach::Node(Node {
-            nodes: nodes.clone(),
+            network: network.clone(),
             device_id: device_id.to_string(),
         }));
     }
@@ -306,7 +304,11 @@ pub(super) fn meaning(error: &CallError) -> Meaning {
 /// 못하면 그 머신은 오류 없이 `running: false` 로 답한다. 그것은 켜지 못한 것으로 본다.
 pub(super) fn start_runner(link: &Reach) -> Result<(), CallError> {
     if let Reach::Node(node) = link {
-        return node.nodes.start_runner(&node.device_id).map_err(node_error);
+        return node
+            .network
+            .nodes
+            .start_runner(&node.device_id)
+            .map_err(node_error);
     }
     let status = link.request("agent.task_run", json!({"action": "start"}), None)?;
     match status.get("running") {
@@ -321,7 +323,11 @@ pub(super) fn start_runner(link: &Reach) -> Result<(), CallError> {
 /// 그 머신에서 지금 답하는 호스트의 id. 호스트가 다시 시작하면 바뀐다. 주지 않는 호스트면 `None` 이다.
 pub(super) fn instance(link: &Reach) -> Result<Option<String>, CallError> {
     if let Reach::Node(node) = link {
-        return node.nodes.instance(&node.device_id).map_err(node_error);
+        return node
+            .network
+            .nodes
+            .instance(&node.device_id)
+            .map_err(node_error);
     }
     let info = link.request("system.info", json!({}), None)?;
     Ok(info
@@ -357,6 +363,7 @@ pub(super) fn submit(link: &Reach, sent: &Target, params: &Value) -> Handed {
     };
     let answer = match link {
         Reach::Node(node) => node
+            .network
             .nodes
             .submit(&node.device_id, &sent.key, &request)
             .map(|submitted| match submitted {
@@ -413,7 +420,7 @@ pub(super) enum Lookup {
 /// 이 키로 접수한 실행을 제출한 곳에서 찾는다.
 pub(super) fn find_run(link: &Reach, sent: &Target) -> Result<Lookup, CallError> {
     if let Reach::Node(node) = link {
-        let found = node.nodes.find(&node.device_id, &sent.key);
+        let found = node.network.nodes.find(&node.device_id, &sent.key);
         return Ok(match found.map_err(node_error)? {
             Found::Here => Lookup::Found(sent.accepted_by(&node.device_id)),
             Found::Absent => Lookup::Absent,
@@ -454,6 +461,7 @@ fn mismatched() -> CallError {
 pub(super) fn read_run(link: &Reach, at: &Placed) -> Result<Value, CallError> {
     match (link, &at.run) {
         (Reach::Node(node), Run::Keyed { key, .. }) => node
+            .network
             .nodes
             .read(&node.device_id, key)
             .map_err(node_error)?
@@ -472,9 +480,11 @@ pub(super) fn read_run(link: &Reach, at: &Placed) -> Result<Value, CallError> {
 /// 맡긴 실행의 취소를 시작한다. 이미 끝난 실행이면 거절한다.
 pub(super) fn cancel_run(link: &Reach, at: &Placed) -> Result<(), CallError> {
     match (link, &at.run) {
-        (Reach::Node(node), Run::Keyed { key, .. }) => {
-            node.nodes.cancel(&node.device_id, key).map_err(node_error)
-        }
+        (Reach::Node(node), Run::Keyed { key, .. }) => node
+            .network
+            .nodes
+            .cancel(&node.device_id, key)
+            .map_err(node_error),
         (Reach::Link(_) | Reach::Here(_), Run::Listed { run_id }) => {
             let slot = json!({"run_id": run_id, "slot": placed::REMOTE_TASK});
             link.request("agent.workflow_cancel", slot, None).map(drop)
@@ -489,7 +499,11 @@ pub(super) fn cancel_run(link: &Reach, at: &Placed) -> Result<(), CallError> {
 pub(super) fn settled(link: &Reach, at: &Placed) -> Result<bool, CallError> {
     let run_id = match (link, &at.run) {
         (Reach::Node(node), Run::Keyed { key, .. }) => {
-            return node.nodes.settled(&node.device_id, key).map_err(node_error);
+            return node
+                .network
+                .nodes
+                .settled(&node.device_id, key)
+                .map_err(node_error);
         }
         (Reach::Link(_) | Reach::Here(_), Run::Listed { run_id }) => run_id,
         _ => return Err(mismatched()),
@@ -518,7 +532,7 @@ pub(super) enum Occupied {
 /// 실행의 삭제 미리보기라 그 머신에서 아무것도 바꾸지 않는다.
 pub(super) fn occupy_key(link: &Reach, sent: &Target) -> Result<Occupied, CallError> {
     if let Reach::Node(node) = link {
-        let ours = node.nodes.hold_key(&node.device_id, &sent.key);
+        let ours = node.network.nodes.hold_key(&node.device_id, &sent.key);
         return Ok(if ours.map_err(node_error)? {
             Occupied::Ours
         } else {

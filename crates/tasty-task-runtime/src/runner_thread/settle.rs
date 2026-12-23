@@ -23,8 +23,8 @@ use tasty_memory::{HOST_OWNER, MemoryValue, Scope};
 use super::RunnerContext;
 use crate::runner_host::network::withdraw;
 use crate::runner_host::{
-    HANDLE_ATTEMPT_FIELD, HANDLE_KEY_PREFIX, RunProc, Termination, handle_key, process_of_record,
-    read_handle, release_own_holdings,
+    HANDLE_ATTEMPT_FIELD, HANDLE_KEY_PREFIX, RunProc, Termination, end_as_unknown, handle_key,
+    may_have_started, process_of_record, read_handle, release_own_holdings,
 };
 
 /// 프로세스 묶음을 끝낸 뒤 종료를 확인할 때까지 기다리는 상한. SIGKILL·job 종료는 보통 수 ms
@@ -389,6 +389,9 @@ fn record_attempt(value: &Value) -> Option<String> {
 /// 것이면 아무것도 하지 않는다. 그 handle 은 다른 정리나 새 회차의 것이다. 옛 회차의 handle 이 남은 동안
 /// 새 회차는 시작하지 않으므로(dispatch 가 미룬다) 그 task 가 쥔 것은 옛 회차의 것이다.
 ///
+/// `ready` 인 task 에 다음 회차의 handle 이나 시작 표시가 남았으면 그 회차를 시작했을 수 있다. 그 회차는 결과
+/// 불명으로 끝낸다. 그대로 두면 다음 러너가 처음부터 다시 실행한다.
+///
 /// 쥔 것을 먼저 돌려준다. task 를 읽지 못했거나 반환이 실패하면 handle 을 남기고 거짓을 돌려준다. 다음
 /// 정리가 그 handle 로 다시 한다. 이미 돌려준 것을 다시 돌려주는 것은 효과가 없다.
 pub(crate) fn finalize(
@@ -418,31 +421,42 @@ fn try_finalize(
     let scope = Scope::Global;
     let key = handle_key(task_id);
     let (id, expected) = (task_id.to_string(), expected.clone());
-    ctx.settling(
+    let now = super::now_ms();
+    let ended = ctx.settling(
         &[(workspace_id, task_id)],
-        move |mem, ops| -> tasty_agent::Result<()> {
+        move |mem, ops| -> tasty_agent::Result<Option<Task>> {
             let current = match mem.get(&scope, &key)?.map(|entry| entry.value) {
                 Some(MemoryValue::Json(value)) => Stored::of(&value),
                 Some(_) => Stored {
                     proc: None,
                     attempt: None,
                 },
-                None => return Ok(()),
+                None => return Ok(None),
             };
             if current != expected {
-                return Ok(());
+                return Ok(None);
             }
+            let mut ended = None;
             let task = TaskStore::new(&mut *mem, HOST_OWNER).get(workspace_id, &id)?;
             match task {
                 Some(task) if matches!(task.state, TaskState::Running) => {}
+                // 시작했는지 모르는 회차를 다시 시작하지 않는다.
+                Some(task) if may_have_started(&task, current.attempt.as_deref()) => {
+                    ended = Some(end_as_unknown(&mut *mem, workspace_id, &task, now)?);
+                    release_own_holdings(mem, ops, workspace_id, &task.id)?;
+                }
                 Some(task) => release_own_holdings(mem, ops, workspace_id, &task.id)?,
                 // 지워진 task 의 handle 이다. 그 task 에 이어진 풀 요소는 handle 과 함께 놓는다.
                 None => ops.give_back_all(workspace_id, &id),
             }
             mem.delete(HOST_OWNER, &scope, &key, None)?;
-            Ok(())
+            Ok(ended)
         },
-    )
+    )?;
+    if ended.is_some() {
+        ctx.fire_terminal_tasks(workspace_id, ended);
+    }
+    Ok(())
 }
 
 /// 프로세스 묶음을 끝내고 [`KILL_CONFIRM_WAIT`] 안에 끝난 것을 확인했는가. 시작 시각이 없는 기록은 같은

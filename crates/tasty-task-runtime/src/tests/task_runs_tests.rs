@@ -10,7 +10,7 @@ use tasty_memory::MemoryStore;
 use tasty_memory::testing::faults::{Faults, FaultyStore};
 use tasty_memory::writer::MemoryAccess;
 use tasty_network_nodes::placement::{self, Failure, Found, Submitted};
-use tasty_network_nodes::{Needs, WorkflowNodes};
+use tasty_network_nodes::{Needs, Progress, Report, WorkflowNodes, WorkflowResults};
 use tasty_utils::local_path::LocalPathExt as _;
 use tasty_utils::test_wait::holds_by_every;
 
@@ -867,12 +867,43 @@ impl WorkflowNodes for OneMachine {
     }
 }
 
+impl WorkflowResults for OneMachine {
+    fn expect(&self, _: &str, _: &str) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn progress(&self, key: &str) -> Result<Progress, String> {
+        Ok(Progress::Ended(Report {
+            key: key.into(),
+            state: "finished".into(),
+            ended: true,
+            jobs: BTreeMap::from([(
+                "task".to_string(),
+                json!({"state": "succeeded", "outputs": {"output": 0}, "output_missing": []}),
+            )]),
+            too_large: None,
+        }))
+    }
+
+    fn wait(&self, key: &str, _: Duration) -> Result<Progress, String> {
+        self.progress(key)
+    }
+
+    fn on_the_way(&self, _: &str, _: &str) -> Result<bool, Failure> {
+        Ok(false)
+    }
+
+    fn done(&self, _: &str) -> Result<(), String> {
+        Ok(())
+    }
+}
+
 #[test]
 fn a_network_task_whose_only_input_is_taken_there_is_handed_over() {
     let dirs = Dirs::new();
     let mut host = dirs.host();
     let machine = Arc::new(OneMachine::default());
-    host.svc = host.svc.with_network(machine.clone());
+    host.svc = host.svc.with_network(machine.clone(), machine.clone());
     let mut content = placed("true");
     content["placement"] = json!("network");
     let mut asked = host.asks("k1", content);

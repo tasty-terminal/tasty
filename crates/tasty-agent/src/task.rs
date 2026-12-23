@@ -243,6 +243,9 @@ pub struct Task {
     /// 마지막 실행 회차. Running 전이마다 새 회차를 만든다.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attempt: Option<TaskAttempt>,
+    /// 맡은 머신에서 확인하지 못해 실패로 적은 앞 회차. 오래된 것부터다.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unconfirmed: Vec<UnconfirmedAttempt>,
     /// 이 실행을 만든 요청. 저장된 정의의 어느 판을 어떤 값으로 도는지다.
     pub run: Box<task_run::RunOrigin>,
 }
@@ -311,6 +314,7 @@ mod store;
 pub mod task_run;
 pub mod terminal;
 pub mod timing;
+pub mod unconfirmed;
 
 /// task 계약의 값 타입. 정의는 `tasty-contract` 에 있다.
 pub use tasty_contract::types;
@@ -320,6 +324,7 @@ pub use attempt::{Completion, CompletionOutcome, CompletionReceipt, TaskAttempt}
 pub use binding::{InputMapping, InputSnapshot};
 pub use contract::{FailureCode, TaskContract, TypedResult};
 pub use store::*;
+pub use unconfirmed::{RUN_START_UNKNOWN, UnconfirmedAttempt, UnconfirmedCause, UnconfirmedRun};
 #[cfg(test)]
 #[path = "task/tests/runs.rs"]
 pub(crate) mod runs;

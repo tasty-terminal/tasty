@@ -242,6 +242,13 @@ impl Outbox {
         Ok(true)
     }
 
+    /// `master`에게 갈 항목 가운데 요청 키가 `key`인 workflow의 것이 남아 있는가.
+    pub fn holds(&self, master: &str, key: &str) -> bool {
+        self.items.iter().map(|item| &item.carried).any(|item| {
+            item.kind == WORKFLOW_KIND && item.goes_to(master) && item.body["key"] == key
+        })
+    }
+
     /// 자리 번호가 `ack` 이하이고 실어 보낸 적이 있는 항목을 지운다. 지운 것이 있으면 `true`다.
     /// 실어 보낸 적이 없는 항목은 상위가 받았을 수 없으므로 번호가 `ack` 이하여도 남긴다.
     pub fn ack(&mut self, ack: u64) -> bool {

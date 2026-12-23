@@ -7,6 +7,7 @@
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
+use tasty_network_nodes::placement::Failure;
 use tasty_network_nodes::results::WORKFLOW_KIND;
 use tasty_network_nodes::upward::{PushError, REPORT_BYTES};
 use tasty_network_nodes::{Progress, Report, WorkflowReports, WorkflowResults};
@@ -35,7 +36,7 @@ impl Taking<'_> {
     pub(crate) fn answered(self, answer: Option<&Value>) {
         if self.added
             && answer.is_some_and(|answer| answer["admission"] == "busy")
-            && let Err(why) = self.service.forget(&self.key)
+            && let Err(why) = self.service.not_taken(&self.key)
         {
             tracing::warn!(key = %self.key, %why, "a workflow that was not taken stays on the list of entrusted ones");
         }
@@ -60,6 +61,10 @@ impl NetworkNodes {
         *lock(&self.inner.upward.submitting)
             .entry(key.to_string())
             .or_default() += 1;
+        // 파일에 적기 전에 둔다. `forget`이 이것을 못 봤으면 아래의 적기가 그 뒤에 돌아 키를 다시 적는다.
+        if let Some(taken) = lock(&self.inner.upward.taken).as_mut() {
+            taken.insert(key.to_string());
+        }
         let mut taking = Taking {
             service: self,
             key: key.to_string(),
@@ -73,6 +78,17 @@ impl NetworkNodes {
             (!known, !known)
         })?;
         Ok(taking)
+    }
+
+    /// 이 노드의 "위로 올릴 목록"에 그 키의 항목이 남아 있는지 답한다.
+    pub(crate) fn answer_holds(&self, master: &str, params: &Value) -> Result<Value, Value> {
+        let Some(key) = params["key"].as_str() else {
+            return Err(json!({ "code": -32602, "message": "missing key" }));
+        };
+        let held = self
+            .with_outbox(|outbox| (outbox.holds(master, key), false))
+            .map_err(|refusal| refusal.error())?;
+        Ok(json!({ "held": held }))
     }
 
     /// 마스터가 자기 자신에게 맡긴 workflow의 상태를 받은 항목 목록에 둔다. 두 파일 사이에 꺼지면 맡은 키가
@@ -128,9 +144,25 @@ impl WorkflowReports for NetworkNodes {
         }
     }
 
-    fn forget(&self, key: &str) -> Result<(), String> {
+    fn forget(&self, key: &str) -> Result<bool, String> {
+        self.with_outbox(|outbox| {
+            // 확인을 마친 뒤에는 받은 제출을 모으지 않으므로 잊어도 되는지 알 수 없다.
+            let free = lock(&self.inner.upward.taken)
+                .as_ref()
+                .is_some_and(|taken| !taken.contains(key));
+            let forgotten = free && outbox.entrusted.remove(key).is_some();
+            (forgotten, forgotten)
+        })
+        .map_err(text)
+    }
+
+    fn not_taken(&self, key: &str) -> Result<(), String> {
         self.with_outbox(|outbox| ((), outbox.entrusted.remove(key).is_some()))
             .map_err(text)
+    }
+
+    fn checked(&self) {
+        *lock(&self.inner.upward.taken) = None;
     }
 }
 
@@ -161,6 +193,18 @@ impl WorkflowResults for NetworkNodes {
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .0;
         }
+    }
+
+    fn on_the_way(&self, node: &str, key: &str) -> Result<bool, Failure> {
+        for above in self.way_up(node)? {
+            #[cfg(test)]
+            crate::seam::reach(self, "asking whether a node holds a result");
+            if self.held_at(&above, key)? {
+                return Ok(true);
+            }
+        }
+        let here = self.progress(key).map_err(Failure::NotSent)?;
+        Ok(matches!(here, Progress::Ended(_)))
     }
 
     fn done(&self, key: &str) -> Result<(), String> {

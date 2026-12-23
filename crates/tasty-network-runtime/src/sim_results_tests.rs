@@ -280,7 +280,7 @@ fn only_what_came_through_the_network_and_was_taken_is_entrusted() {
     assert!(master.submit("l", "k", &json!({})).is_err());
     let leaf = net.restart("l");
     assert_eq!(leaf.entrusted(), Ok(vec!["k".to_string()]));
-    leaf.forget("k").expect("forgotten");
+    assert_eq!(leaf.forget("k"), Ok(true));
     assert_eq!(leaf.entrusted(), Ok(vec![]));
     assert_eq!(leaf.report(report("k", "finished")), Ok(false));
 }
@@ -506,4 +506,143 @@ fn an_end_with_very_many_small_outputs_reaches_the_master_with_a_mark() {
         ..report("k", "finished")
     };
     assert_eq!(master.wait("k", LONG), Ok(Progress::Ended(marked)));
+}
+
+/// 켠 뒤의 확인이 실행이 없다고 읽은 다음, 잊기 전에 같은 키의 제출이 접수됐다.
+#[test]
+fn a_key_submitted_again_during_the_check_after_a_start_is_not_forgotten() {
+    let (net, master, _hub, leaf) = quiet();
+    // 앞 프로그램은 키만 적고 접수하지 못한 채 꺼졌다.
+    *lock(&net.program) = Some(Arc::new(|_, _, _, _| {
+        Err(json!({"code": -32061, "message": "late"}))
+    }));
+    master.expect("l", "k").expect("expected");
+    assert!(master.submit("l", "k", &json!({})).is_err());
+    let leaf = {
+        drop(leaf);
+        net.restart("l")
+    };
+    assert_eq!(leaf.entrusted(), Ok(vec!["k".to_string()]));
+
+    Programs::install(&net);
+    assert_eq!(master.submit("l", "k", &json!({})), Ok(Submitted::Accepted));
+    assert_eq!(leaf.forget("k"), Ok(false));
+    assert_eq!(leaf.report(report("k", "finished")), Ok(true));
+    assert_eq!(left(&leaf), 1);
+}
+
+/// 잊은 다음에 온 제출은 키를 다시 적는다. 확인을 마친 뒤에는 어느 키도 잊지 않는다.
+#[test]
+fn a_key_is_written_again_after_it_was_forgotten_and_kept_after_the_check() {
+    let (net, master, _hub, leaf) = quiet();
+    drop(leaf);
+    let leaf = net.restart("l");
+    for key in ["k", "other"] {
+        leaf.with_outbox(|outbox| {
+            outbox.entrusted.insert(key.into(), "m".into());
+            ((), true)
+        })
+        .expect("written before the start");
+    }
+    assert_eq!(leaf.forget("k"), Ok(true));
+    entrust(&master, "l", "k");
+    leaf.checked();
+    assert_eq!(leaf.forget("other"), Ok(false));
+    assert_eq!(leaf.report(report("k", "finished")), Ok(true));
+    // 자리가 없어 받지 않은 제출의 키는 확인을 마친 뒤에도 지운다.
+    *lock(&net.program) = Some(Arc::new(|_, _, _, _| Ok(json!({"admission": "busy"}))));
+    assert_eq!(master.submit("l", "k2", &json!({})), Ok(Submitted::Busy));
+    assert_eq!(leaf.entrusted(), Ok(vec!["other".to_string()]));
+}
+
+/// 답이 시한을 넘긴 제출의 키는 다시 낸 제출이 자리가 없다는 답을 받아도 남는다. 접수하지 않은 것을 아는 쪽이
+/// 확인을 마친 뒤에도 지운다.
+#[test]
+fn the_key_of_a_submission_refused_too_late_is_removed_by_the_one_that_refused_it() {
+    let (net, master, _hub, leaf) = quiet();
+    leaf.checked();
+    *lock(&net.program) = Some(Arc::new(|_, _, _, _| {
+        Err(json!({"code": -32061, "message": "late"}))
+    }));
+    assert!(master.submit("l", "k", &json!({})).is_err());
+    *lock(&net.program) = Some(Arc::new(|_, _, _, _| Ok(json!({"admission": "busy"}))));
+    assert_eq!(master.submit("l", "k", &json!({})), Ok(Submitted::Busy));
+    assert_eq!(leaf.entrusted(), Ok(vec!["k".to_string()]));
+    assert_eq!(leaf.not_taken("k"), Ok(()));
+    assert_eq!(leaf.entrusted(), Ok(vec![]));
+    assert_eq!(leaf.report(report("k", "finished")), Ok(false));
+}
+
+#[test]
+fn a_result_is_on_the_way_until_the_master_lets_it_go() {
+    let (_net, master, hub, leaf) = quiet();
+    entrust(&master, "l", "k");
+    entrust(&master, "l", "other");
+    assert_eq!(master.on_the_way("l", "k"), Ok(false));
+    leaf.report(report("k", "finished")).expect("kept");
+    assert_eq!(master.on_the_way("l", "k"), Ok(true));
+    assert_eq!(master.on_the_way("l", "other"), Ok(false));
+
+    // leaf에서는 지워졌고 허브에만 있다.
+    for _ in 0..2 {
+        Hop::pull(("h", &hub), ("l", &leaf)).keep_at_the_hub(&hub);
+    }
+    assert_eq!((left(&leaf), left(&hub)), (0, 1));
+    assert_eq!(master.on_the_way("l", "k"), Ok(true));
+
+    // 허브에서도 지워졌고 마스터가 받았다.
+    for _ in 0..2 {
+        Hop::pull(("m", &master), ("h", &hub)).keep_at_the_master(&master);
+    }
+    assert_eq!(left(&hub), 0);
+    assert_eq!(master.on_the_way("l", "k"), Ok(true));
+    master.done("k").expect("done");
+    assert_eq!(master.on_the_way("l", "k"), Ok(false));
+}
+
+/// leaf에 물은 뒤 허브에 묻기 전에 항목이 허브에서 마스터로 올라가도 찾는다.
+#[test]
+fn a_result_that_moves_up_while_the_nodes_are_asked_is_found() {
+    const ASKING: &str = "asking whether a node holds a result";
+    let (_net, master, hub, leaf) = quiet();
+    entrust(&master, "l", "k");
+    leaf.report(report("k", "finished")).expect("kept");
+    for _ in 0..2 {
+        Hop::pull(("h", &hub), ("l", &leaf)).keep_at_the_hub(&hub);
+    }
+    let leaf_is_asked = crate::seam::hold(&master, ASKING);
+    let asking = {
+        let master = master.clone();
+        std::thread::spawn(move || master.on_the_way("l", "k"))
+    };
+    leaf_is_asked.wait_reached();
+    let hub_is_asked = crate::seam::hold(&master, ASKING);
+    leaf_is_asked.release();
+    hub_is_asked.wait_reached();
+    for _ in 0..2 {
+        Hop::pull(("m", &master), ("h", &hub)).keep_at_the_master(&master);
+    }
+    assert_eq!((left(&leaf), left(&hub)), (0, 0));
+    hub_is_asked.release();
+    assert_eq!(asking.join().expect("the asking thread"), Ok(true));
+}
+
+#[test]
+fn a_node_that_does_not_answer_leaves_the_question_open() {
+    let (net, master, _hub, _leaf) = quiet();
+    entrust(&master, "l", "k");
+    net.swap("l", Peer::Down);
+    assert!(master.on_the_way("l", "k").is_err());
+    assert!(master.on_the_way("nobody", "k").is_err());
+}
+
+#[test]
+fn what_the_master_keeps_for_itself_has_no_way_to_ask() {
+    let net = Net::new();
+    let master = net.add("m", NetworkRole::Master, &[]);
+    Programs::install(&net);
+    entrust(&master, "m", "k");
+    assert_eq!(master.on_the_way("m", "k"), Ok(false));
+    master.report(report("k", "finished")).expect("kept");
+    assert_eq!(master.on_the_way("m", "k"), Ok(true));
 }

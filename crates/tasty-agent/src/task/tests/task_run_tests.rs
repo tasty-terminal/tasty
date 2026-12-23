@@ -188,6 +188,82 @@ fn an_ended_run_is_retried_from_ready_with_its_first_input() {
     });
 }
 
+/// 확인하지 못한 회차는 실패로 남고 같은 실행의 다음 번호가 이어진다. 요청한 요소의 출처는 그대로 쓸 수 있다.
+#[test]
+fn an_unconfirmed_attempt_is_kept_and_the_next_one_follows() {
+    use crate::task::{UnconfirmedCause, UnconfirmedRun};
+    let mut mem = MemoryStore::open_in_memory().unwrap();
+    with_store(&mut mem, |store| {
+        let run = run_of(echo(), origin("k1"));
+        store.create_run(&run).unwrap();
+        let unconfirmed = |cause| UnconfirmedRun {
+            device_id: "d1".into(),
+            machine: "mini".into(),
+            cause,
+        };
+        let first = format!("{}#1", run.id);
+        // 시작하지 않은 실행은 놓을 회차가 없다.
+        let no_record = unconfirmed(UnconfirmedCause::NoRecord);
+        assert!(
+            store
+                .reopen_unconfirmed(WS, &run.id, &first, &no_record, 15)
+                .is_err()
+        );
+        store
+            .set_state(WS, &run.id, TaskState::Running, 20)
+            .unwrap();
+        // 다른 회차의 판정은 적용하지 않는다.
+        let second = format!("{}#2", run.id);
+        assert!(
+            store
+                .reopen_unconfirmed(WS, &run.id, &second, &no_record, 25)
+                .is_err()
+        );
+        assert_eq!(
+            store.get(WS, &run.id).unwrap().unwrap().state,
+            TaskState::Running
+        );
+
+        let ready = store
+            .reopen_unconfirmed(WS, &run.id, &first, &no_record, 30)
+            .unwrap();
+        assert_eq!(ready.state, TaskState::Ready);
+        assert_eq!((ready.started_at, ready.finished_at), (None, None));
+        assert!(!ready.run.retried);
+        store
+            .set_state(WS, &run.id, TaskState::Running, 40)
+            .unwrap();
+        let lost = unconfirmed(UnconfirmedCause::ResultLost);
+        store
+            .reopen_unconfirmed(WS, &run.id, &second, &lost, 50)
+            .unwrap();
+        store
+            .set_state(WS, &run.id, TaskState::Running, 60)
+            .unwrap();
+        store.complete(WS, &run.id, exit_zero(), 70).unwrap();
+
+        let ended = store.get(WS, &run.id).unwrap().unwrap();
+        assert_eq!(ended.state, TaskState::Succeeded);
+        assert_eq!(ended.attempt.unwrap().number, 3);
+        assert_eq!(
+            serde_json::to_value(&ended.unconfirmed).unwrap(),
+            json!([
+                {"attempt_id": first, "number": 1, "started_at": 20, "finished_at": 30,
+                 "reason": "run_unconfirmed", "cause": "no_record", "device_id": "d1", "machine": "mini"},
+                {"attempt_id": second, "number": 2, "started_at": 40, "finished_at": 50,
+                 "reason": "run_unconfirmed", "cause": "result_lost", "device_id": "d1", "machine": "mini"},
+            ])
+        );
+        // 끝난 실행은 되돌리지 않는다.
+        let third = format!("{}#3", run.id);
+        assert!(
+            store
+                .reopen_unconfirmed(WS, &run.id, &third, &lost, 80)
+                .is_err()
+        );
+    });
+}
+
 #[test]
 fn old_runs_are_deleted_with_their_key_unless_kept() {
     let mut mem = MemoryStore::open_in_memory().unwrap();

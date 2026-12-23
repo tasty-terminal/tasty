@@ -174,12 +174,19 @@ impl AppServicesBuilder {
         };
         let host_ipc_injector = Arc::new(OnceLock::new());
         let network = crate::network_nodes::service(Arc::clone(&host_ipc_injector));
+        if let Some(fallback) = &self.memory_init_fallback {
+            network.take_no_work(format!(
+                "the memory store of this Tasty does not survive a restart ({})",
+                fallback.cause
+            ));
+        }
+        let on_network = Arc::new(network.clone());
         let tasks = tasty_task_runtime::TaskService::new(
             memory_access.clone(),
             Arc::clone(&host_ipc_injector),
             Arc::new(crate::app::task_completion::AppCompletionResolver),
         )
-        .with_network(Arc::new(network.clone()))
+        .with_network(on_network.clone(), on_network.clone())
         .with_store_fallback(
             self.memory_init_fallback
                 .as_ref()
@@ -201,8 +208,12 @@ impl AppServicesBuilder {
             .ok_or_else(|| {
                 anyhow::anyhow!("the data home that keeps task definitions is unknown")
             })?;
-        let workflows =
-            super::workflows::Workflows::new(memory_access.clone(), &tasks, definitions);
+        let workflows = super::workflows::Workflows::new(
+            memory_access.clone(),
+            &tasks,
+            definitions,
+            on_network,
+        );
         let registry_config = home
             .tasty_config()
             .map(|path| path.join_local("file-handlers.toml"));

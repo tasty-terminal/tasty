@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use serde_json::Value;
 
 use super::parent_table::{self, IdOrder, TableRow};
+use super::task_text;
 
 fn text(value: &Value, key: &str) -> Option<String> {
     value.get(key).and_then(Value::as_str).map(str::to_string)
@@ -47,7 +48,7 @@ pub(super) fn body(result: &Value) -> String {
                     Some(state_label(result, slot)),
                     Some(job.to_string()),
                     text(slot, "task_run"),
-                    Some(slot_note(workflow, slot)),
+                    Some(slot_note(result, slot)),
                 ],
                 id,
             }
@@ -90,6 +91,12 @@ fn job_table(workflow: &Value) -> String {
     parent_table::render(&["start_when", "state", "note"], rows, IdOrder::Text)
 }
 
+/// 자리가 요청한 task 실행의 보기.
+fn task_run_of<'a>(result: &'a Value, slot: &Value) -> Option<&'a Value> {
+    let run = slot.get("task_run")?.as_str()?;
+    result.get("task_runs")?.get(run)
+}
+
 /// 자리의 상태. 요청한 task 실행이 있으면 그 실행의 지금 상태를, 갈래에서 고르지 않아 건너뛴 자리는
 /// `not selected` 를 보인다.
 pub(super) fn state_label(result: &Value, slot: &Value) -> String {
@@ -101,10 +108,8 @@ pub(super) fn state_label(result: &Value, slot: &Value) -> String {
         {
             "not selected".into()
         }
-        "requested" => slot
-            .get("task_run")
-            .and_then(Value::as_str)
-            .and_then(|run| result.get("task_runs")?.get(run)?.pointer("/state/kind"))
+        "requested" => task_run_of(result, slot)
+            .and_then(|run| run.pointer("/state/kind"))
             .and_then(Value::as_str)
             .map_or(state, str::to_string),
         _ => state,
@@ -112,8 +117,9 @@ pub(super) fn state_label(result: &Value, slot: &Value) -> String {
 }
 
 /// 상태만으로 알 수 없는 것: 저절로는 열리지 않는 자리, 건너뛰게 한 앞 자리, 대신한 자리가 성공한 실패,
-/// 실패한 까닭, 부른 job 과 그 실행.
-fn slot_note(workflow: &Value, slot: &Value) -> String {
+/// 실패한 까닭, 부른 job 과 그 실행, 실행을 맡긴 머신.
+fn slot_note(result: &Value, slot: &Value) -> String {
+    let workflow = &result["workflow"];
     let is = |key: &str| slot.get(key).and_then(Value::as_bool) == Some(true);
     let mut notes = Vec::new();
     if let Some(job) = slot.pointer("/work/job").and_then(Value::as_str) {
@@ -141,6 +147,7 @@ fn slot_note(workflow: &Value, slot: &Value) -> String {
     if let Some(error) = slot.get("error").and_then(|error| text(error, "message")) {
         notes.push(error);
     }
+    notes.extend(task_run_of(result, slot).and_then(task_text::machine_line));
     notes.join("; ")
 }
 
@@ -206,6 +213,15 @@ pub(super) mod tests {
              | late | check | requested | issue | - | calls main: r2 |\n\
              | other | check | not selected | issue | - | - |\n"
         );
+    }
+
+    #[test]
+    fn a_task_given_to_another_machine_names_it() {
+        let result = json!({"task_runs": {
+            "tr-1": {"placed_on": {"machine": "leaf-a", "device_id": "d1"}}, "tr-2": {}}});
+        let note = |run: &str| slot_note(&result, &json!({"id": "a", "task_run": run}));
+        assert_eq!(note("tr-1"), "machine: leaf-a (device d1)");
+        assert_eq!(note("tr-2"), "");
     }
 
     #[test]

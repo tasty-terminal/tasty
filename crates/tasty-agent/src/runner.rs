@@ -19,7 +19,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::task::attempt::SHRUNK_ERROR_LIMIT;
 use crate::task::postprocess::{self, PostprocessCause, PostprocessPhase, PostprocessReport};
-use crate::task::{Completion, CompletionOutcome, Task, TaskId, TaskResult, TaskState};
+use crate::task::{
+    Completion, CompletionOutcome, Task, TaskId, TaskResult, TaskState, UnconfirmedRun,
+};
 use crate::{AgentError, Result};
 
 /// dispatch / poll 결과를 묶는 핸들. variant 별 의미:
@@ -143,6 +145,8 @@ pub enum PollOutcome {
     Exited(TaskResult),
     /// 실행은 끝났을 수 있지만 결과를 회수할 수 없다. task 는 Unknown 이 된다.
     Lost(String),
+    /// 다른 머신에 맡긴 실행을 확인할 수 없다고 확정했다. 이 회차를 실패로 적고 다음 회차를 연다.
+    Unconfirmed(UnconfirmedRun),
     /// 후처리 실행 하나가 끝났다.
     Postprocessed(PostprocessReport),
 }
@@ -182,6 +186,20 @@ pub trait TaskExecutor {
             PostprocessCause::Spawn,
             "this executor does not run postprocess commands",
         ))
+    }
+    /// 확인하지 못한 회차를 실패로 적고 task 를 Ready 로 되돌린다
+    /// ([`crate::task::TaskStore::reopen_unconfirmed`]). 오류면 아무것도 바뀌지 않았고 다음 tick 에 다시
+    /// 부른다. 기본 구현은 맡긴 실행을 모르므로 거절한다.
+    fn reopen_unconfirmed(
+        &mut self,
+        _task: &Task,
+        _run: &UnconfirmedRun,
+        _now_ms: u64,
+    ) -> Result<()> {
+        Err(AgentError::InvalidTransition {
+            from: "running".into(),
+            to: "ready".into(),
+        })
     }
     /// 매 tick 처음에 부른다. 종료를 기다리는 자원의 정리 등에 쓴다.
     fn maintain(&mut self) {}
@@ -330,6 +348,24 @@ impl<E: TaskExecutor> RunnerLoop<E> {
         }
     }
 
+    /// 확인하지 못한 회차를 놓고 task 를 다음 회차로 넘긴다. 다시 시도할 오류면 회차를 계속 지켜본다. 다음
+    /// tick 의 poll 이 같은 답을 낸다. 거절되면(그 사이 취소 등) 다른 종결처럼 회차를 놓는다.
+    fn reopen(&mut self, task: &Task, run: &UnconfirmedRun, now_ms: u64) {
+        match self.executor.reopen_unconfirmed(task, run, now_ms) {
+            Err(e) if completion_retryable(&e) => {
+                tracing::warn!(
+                    "runner: unconfirmed run of {} not recorded, retrying next tick: {e}",
+                    task.id
+                );
+                return;
+            }
+            Err(e) => tracing::warn!("runner: unconfirmed run of {} rejected: {e}", task.id),
+            Ok(()) => {}
+        }
+        self.running.remove(&task.id);
+        self.executor.release_permit(&task.id);
+    }
+
     /// 예약 시각이 된 후처리 실행을 시작한다.
     fn start_postprocess(&mut self, task: &Task, run: u32) {
         let Some(attempt) = task.attempt.as_ref().map(|a| a.id.clone()) else {
@@ -446,6 +482,10 @@ impl<E: TaskExecutor> RunnerLoop<E> {
                         PollOutcome::Failed(err) => Completion::failed(attempt, err),
                         PollOutcome::Exited(result) => Completion::exited(attempt, result),
                         PollOutcome::Lost(reason) => Completion::lost(attempt, reason),
+                        PollOutcome::Unconfirmed(run) => {
+                            self.reopen(task, &run, now_ms);
+                            continue;
+                        }
                         PollOutcome::Postprocessed(report) => {
                             Completion::postprocessed(attempt, report)
                         }
@@ -1152,3 +1192,7 @@ mod tests {
         assert!(runner.executor.released.borrow().is_empty());
     }
 }
+
+#[cfg(test)]
+#[path = "runner/tests/unconfirmed_tests.rs"]
+mod unconfirmed_tests;

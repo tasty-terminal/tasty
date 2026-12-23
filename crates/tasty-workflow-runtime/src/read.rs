@@ -72,6 +72,12 @@ pub fn by_request_key(mem: &dyn MemoryStorage, key: &str) -> Result<Listing> {
     })
 }
 
+/// 실행 하나를 [`crate::RunObserver`] 가 받는 모양으로 읽는다. 없으면 없다.
+pub fn change(mem: &dyn MemoryStorage, run_id: &str) -> Result<Option<RunChange>> {
+    let found = RunView::load(&Reading(mem), run_id)?;
+    Ok(found.as_ref().map(RunChange::of))
+}
+
 /// 그 요청 키의 실행을 [`crate::RunObserver`] 가 받는 모양으로 읽는다. 켠 뒤 놓친 알림을 채우는 데 쓴다.
 /// 같은 키의 실행이 여럿이면 마지막에 만든 것이다. 읽지 못한 기록이 있어 없다고 할 수 없으면 오류다.
 pub fn change_by_request_key(mem: &dyn MemoryStorage, key: &str) -> Result<Option<RunChange>> {

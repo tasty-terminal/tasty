@@ -220,7 +220,7 @@ child 목록과 workflow를 AI에게 주는 기본 텍스트 형식이다. 표�
 | b | - | lint | ready |
 ```
 
-- `workflow-get`은 같은 형식의 표 둘을 빈 줄로 나눠 쓴다. 앞은 job 표(id는 job id, parents는 `needs`, 열은 `start_when`·`state`·`note`), 뒤는 task 표(id는 자리 id, 열은 `state`·`job`·`task_run`·`note`)다. 앞 job의 결과를 읽는 관계는 job 표의 parents로만 보인다.
+- `workflow-get`은 같은 형식의 표 둘을 빈 줄로 나눠 쓴다. 앞은 job 표(id는 job id, parents는 `needs`, 열은 `start_when`·`state`·`note`), 뒤는 task 표(id는 자리 id, 열은 `state`·`job`·`task_run`·`note`)다. 다른 머신에 맡긴 task의 `note`에는 `machine: <이름> (device <기기 ID>)`가 있다. 앞 job의 결과를 읽는 관계는 job 표의 parents로만 보인다.
 - 값 없음은 `-`다. 값이 정확히 `-`인 경우와 구분하지 않으므로 필요하면 `--format json`을 쓴다.
 - 부모가 여럿이면 공백 없이 쉼표로 잇고, 같은 id는 한 번만 적으며, id 순으로 정렬한다. 표에 없는 부모도 그대로 적는다.
 - 행 순서는 뿌리를 id 순으로 두는 깊이 우선 전위 순회다. 형제도 id 순으로 방문하고, 부모가 여럿인 행은 처음 닿는 자리에 한 번만 둔다. 표 밖의 부모만 가진 행은 뿌리다. 순환이라 뿌리에서 닿지 않는 행은 가장 작은 id부터 이어서 걷는다.

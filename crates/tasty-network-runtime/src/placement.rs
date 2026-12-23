@@ -9,11 +9,13 @@ use std::time::Duration;
 
 use rand::Rng as _;
 use serde_json::{Value, json};
-use tasty_ipc::protocol::{ERR_IDEMPOTENCY_KEY_CONFLICT, METHOD_NOT_FOUND};
+use tasty_ipc::protocol::ERR_IDEMPOTENCY_KEY_CONFLICT;
 use tasty_network_nodes::offer::{Can, PoolView, judge};
 use tasty_network_nodes::placement::{Candidate, Choice, Failure, Found, Submitted};
 use tasty_network_nodes::weight::order;
-use tasty_network_nodes::{Needs, NodeState, OFFER_METHOD, Offer, Weight, WorkflowNodes};
+use tasty_network_nodes::{
+    HOLDS_METHOD, Needs, NodeState, OFFER_METHOD, Offer, Weight, WorkflowNodes,
+};
 use tasty_settings::NetworkRole;
 use tasty_utils::local_path::LocalPathExt as _;
 
@@ -31,6 +33,7 @@ const REQUEST_WAIT: Duration = Duration::from_secs(30);
 /// 이 머신을 머신 목록에 한 번 올렸다는 표지.
 const SEEDED_FILE: &str = "self-seeded";
 const INVALID_PARAMS: i64 = -32602;
+const NOT_CONNECTED: &str = "that node is not a connected node of the stored graph";
 /// workflow 요청을 받지 않았다. 까닭은 `data.reason`에 있다.
 const WORKFLOW_REFUSED: i64 = -32023;
 
@@ -92,6 +95,13 @@ impl NetworkNodes {
         let needs: Needs = serde_json::from_value(params["needs"].clone()).map_err(
             |error| json!({ "code": INVALID_PARAMS, "message": format!("Invalid needs: {error}") }),
         )?;
+        if let Err(refusal) = self.takes_work() {
+            return Ok(json!(Offer {
+                can: Can::Busy,
+                why: Some(refusal.message),
+                values: BTreeMap::new(),
+            }));
+        }
         let budget = host("agent.budget_list", json!({}), None)?;
         let mut pools = BTreeMap::new();
         for name in needs.pools() {
@@ -178,9 +188,7 @@ impl NetworkNodes {
             .shown_graph()
             .map_err(|refusal| Failure::NotSent(refusal.message))?
             .and_then(|graph| graph.route_to(node))
-            .ok_or_else(|| {
-                Failure::NotSent("that node is not a connected node of the stored graph".into())
-            })?;
+            .ok_or_else(|| Failure::NotSent(NOT_CONNECTED.into()))?;
         self.send_down(&me, &route, method, params, key, wait)
             .map_err(failed)
     }
@@ -208,7 +216,8 @@ impl NetworkNodes {
         }
         let taking = match key.filter(|_| method == SUBMIT_METHOD) {
             Some(key) => Some(
-                self.take_on(key, me)
+                self.takes_work()
+                    .and_then(|()| self.take_on(key, me))
                     .map_err(|refusal| Failure::NotSent(refusal.message))?,
             ),
             None => None,
@@ -232,6 +241,31 @@ impl NetworkNodes {
             OFFER_WAIT,
         )?;
         serde_json::from_value(answer).map_err(|_| unexpected(OFFER_METHOD))
+    }
+
+    /// `node`부터 이 마스터 바로 아래까지, 항목이 올라오는 차례의 노드. 자기 자신에게 맡긴 것은 거치는 노드가
+    /// 없다.
+    pub(crate) fn way_up(&self, node: &str) -> Result<Vec<String>, Failure> {
+        let not_sent = |refusal: crate::Refusal| Failure::NotSent(refusal.message);
+        if node == self.seen_device_id().map_err(not_sent)? {
+            return Ok(Vec::new());
+        }
+        let mut route = self
+            .shown_graph()
+            .map_err(not_sent)?
+            .and_then(|graph| graph.route_to(node))
+            .ok_or_else(|| Failure::NotSent(NOT_CONNECTED.into()))?;
+        route.reverse();
+        Ok(route)
+    }
+
+    /// 그 노드의 "위로 올릴 목록"에 그 키의 항목이 남아 있는가.
+    pub(crate) fn held_at(&self, node: &str, key: &str) -> Result<bool, Failure> {
+        let params = json!({ "key": key });
+        let answer = self.ask(node, HOLDS_METHOD, params, None, REQUEST_WAIT)?;
+        answer["held"]
+            .as_bool()
+            .ok_or_else(|| unexpected(HOLDS_METHOD))
     }
 
     /// 그 키로 접수한 workflow의 id. 없으면 읽지 못한 기록이 있는지를 함께 준다.
@@ -335,11 +369,6 @@ fn rank(
             Ok(offer) => {
                 never += usize::from(offer.can == Can::Never);
                 notes.push(format!("{name}: {}", offer.why.unwrap_or_default()));
-            }
-            // 이 요청을 모르는 옛 판이다. 그 머신을 새 판으로 바꾸기 전에는 받지 못한다.
-            Err(Failure::Answered { code, .. }) if code == i64::from(METHOD_NOT_FOUND) => {
-                never += 1;
-                notes.push(format!("{name}: its Tasty is too old to take work"));
             }
             Err(failure) => notes.push(format!("{name}: {}", why(&failure))),
         }
@@ -610,18 +639,11 @@ mod tests {
 
     #[test]
     fn it_fails_only_when_no_machine_can_ever_take_it() {
-        let old = || {
-            Err(Failure::Answered {
-                code: i64::from(METHOD_NOT_FOUND),
-                message: "Method not found".into(),
-                data: None,
-            })
-        };
         let with = |other| {
             let all = offers(&[("a", Ok((Can::Never, 0.0))), ("b", other)]);
             rank(all, None, &mut |_| 0)
         };
-        assert!(with(old()).is_err());
+        assert!(with(Ok((Can::Never, 0.0))).is_err());
         assert!(with(Ok((Can::Busy, 0.0))).is_ok());
         assert!(with(Err(Failure::NotSent("down".into()))).is_ok());
     }

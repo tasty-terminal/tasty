@@ -78,7 +78,7 @@ pub fn handle_task_list(
         id,
         params,
         move |mem| Ok(cards.read_all(mem, now_ms())?),
-        |id, cards| {
+        |_, id, cards| {
             let mut tasks: Vec<TaskRunCard> = cards.into_values().collect();
             tasks.sort_by(|a, b| (a.created_at, &a.run_id).cmp(&(b.created_at, &b.run_id)));
             JsonRpcResponse::success(id, json!({"total": tasks.len(), "tasks": tasks}))
@@ -144,7 +144,7 @@ pub fn handle_task_get(
                 "session": session,
             }))
         },
-        JsonRpcResponse::success,
+        |_, id, reply| JsonRpcResponse::success(id, reply),
     )
 }
 
@@ -192,7 +192,7 @@ fn command_slot(core: &AppServices, id: Value, params: &Value, retry: bool) -> J
         },
         move |core, id, done| match done {
             Some(Ok(reply)) => mark_durability(core, JsonRpcResponse::success(id, reply)),
-            Some(Err((error, at))) => refused_at(id, error, &at.run_id, Some(&at.slot_id)),
+            Some(Err((error, at))) => refused_at(core, id, error, &at.run_id, Some(&at.slot_id)),
             None => super::agent_err_to_response(id, AgentError::TaskNotFound(not_found)),
         },
     )

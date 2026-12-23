@@ -68,7 +68,6 @@ struct Polled {
 }
 
 /// 위 방향의 상태: 목록의 메모리 사본과 주기 통신 스레드가 나눠 쓰는 것.
-#[derive(Default)]
 pub(crate) struct Upward {
     pub(crate) outbox: Mutex<Option<Arc<Outbox>>>,
     pub(crate) inbox: Mutex<Option<Arc<Inbox>>>,
@@ -76,6 +75,8 @@ pub(crate) struct Upward {
     pub(crate) arrived: (Mutex<()>, Condvar),
     /// 지금 이 프로그램이 처리하는, 네트워크로 온 제출의 요청 키와 그 수.
     pub(crate) submitting: Mutex<BTreeMap<String, u32>>,
+    /// 이 프로그램이 시작한 뒤 받은 제출의 요청 키. 시작한 뒤의 확인을 마치면 더 모으지 않아 없다.
+    pub(crate) taken: Mutex<Option<BTreeSet<String>>>,
     /// 소속 정보의 상위가 마지막으로 당겨 간 시각.
     pub(crate) pulled_at: Mutex<Option<u64>>,
     /// 이 프로그램이 주기 통신을 쓰기로 했다.
@@ -89,6 +90,26 @@ pub(crate) struct Upward {
     polled: Mutex<BTreeMap<String, Polled>>,
     /// 소속을 벗었다고 답한 하위.
     gone: Mutex<BTreeMap<String, GoneBelow>>,
+}
+
+impl Default for Upward {
+    fn default() -> Self {
+        Self {
+            taken: Mutex::new(Some(BTreeSet::new())),
+            outbox: Mutex::default(),
+            inbox: Mutex::default(),
+            arrived: Default::default(),
+            submitting: Mutex::default(),
+            pulled_at: Mutex::default(),
+            enabled: AtomicBool::default(),
+            stopped: AtomicBool::default(),
+            running: Mutex::default(),
+            plan: Mutex::default(),
+            workers: Mutex::default(),
+            polled: Mutex::default(),
+            gone: Mutex::default(),
+        }
+    }
 }
 
 /// 스레드가 서비스를 붙잡아 두지 않게 약한 참조로 든다. 서비스가 사라졌거나 멈췄으면 없다.

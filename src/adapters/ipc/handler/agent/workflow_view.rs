@@ -10,7 +10,7 @@ use tasty_workflow::Error;
 use tasty_workflow_runtime::read;
 use tasty_workflow_runtime::view::WorkflowRun;
 
-use super::engine_call::reply_read;
+use super::engine_call::{not_seen, reply_read};
 use super::now_ms;
 use super::task::runner_status_value;
 use crate::adapters::ipc::handler::pipeline::params::optional_u32;
@@ -48,6 +48,7 @@ pub fn handle_workflow_list(
     };
     let cards = core.tasks.cards();
     let undecided = core.workflows.undecided.clone();
+    let by_key = request_key.is_some();
     reply_read(
         core,
         id,
@@ -78,7 +79,14 @@ pub fn handle_workflow_list(
             };
             Ok((found, tasks))
         },
-        |id, (mut found, tasks)| {
+        move |core, id, (mut found, tasks)| {
+            // 한 제출의 실행을 찾는 물음이다. 없다는 답을 보고 부르는 쪽이 다시 제출할 수 있다.
+            if by_key
+                && found.runs.is_empty()
+                && let Err(unknown) = not_seen(core, &id)
+            {
+                return unknown;
+            }
             if tasks.is_none() {
                 for run in &mut found.runs {
                     run.inputs = Value::Null;
@@ -129,7 +137,7 @@ pub fn handle_workflow_get(
             let runner = TaskTx::new(mem, &tasks).host_runner_status(&scope);
             Ok((run, cards, runner))
         },
-        |id, (run, cards, runner)| {
+        |_, id, (run, cards, runner)| {
             JsonRpcResponse::success(
                 id,
                 json!({
@@ -201,7 +209,9 @@ pub fn handle_workflow_report(
             }
             Ok((run, tasks))
         },
-        |id, (run, tasks)| JsonRpcResponse::success(id, json!({"workflow": run, "tasks": tasks})),
+        |_, id, (run, tasks)| {
+            JsonRpcResponse::success(id, json!({"workflow": run, "tasks": tasks}))
+        },
     )
 }
 
@@ -221,6 +231,6 @@ pub fn handle_task_references(
         id,
         params,
         move |mem| Ok(read::runs_using_task(&*mem, &task_id)?),
-        |id, runs| JsonRpcResponse::success(id, json!({ "runs": runs })),
+        |_, id, runs| JsonRpcResponse::success(id, json!({ "runs": runs })),
     )
 }

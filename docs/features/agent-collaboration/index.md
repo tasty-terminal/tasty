@@ -67,7 +67,7 @@ int64 값은 내부에서는 정수로 들고, 직렬화할 때(저장·IPC·CLI
 
 - `workflow-list` 는 호스트의 workflow 실행을 만든 순서로 모두 낸다. 하위 workflow 호출과 `task-create` 가 만든 실행도 들어 있다. `--request-key` 로 한 제출만 고르고, `--include-tasks` 면 실행 입력과 job 결과, task 실행을 함께 싣는다. 해석하지 못한 기록의 id 는 `unreadable` 에 나온다.
 - `workflow-get --id <실행 id>` 는 실행 하나의 job 표와 task 표를 [부모 ID 표](../../dev-guide/cli-structure.md#부모-id-표-formatparent_tablers)로 낸다. `--format json` 은 IPC 응답 `{workflow, task_runs, runner}` 그대로이고 `--format dot` 은 CLI 가 그 응답으로 만든다. `workflow.edges` 의 종류는 `depends_on`·`fallback`·`reduce`·`binding`·`transition`·`from_job` 이다. dot 과 workflow 화면은 같은 쌍의 `depends_on` 과 `binding` 을 `binding` 한 줄로 줄여 그린다.
-- `task-list` 와 `task-get --id <task 실행 id>` 는 task 실행을 낸다. `task-get` 의 응답은 그 실행이 든 workflow 의 실행 id 와 자리(`workflow`), 레코드 `revision`, 확정된 출력과 세션을 함께 싣는다. 자리가 아직 task 실행을 만들지 않았으면 `workflow-get` 으로만 보인다.
+- `task-list` 와 `task-get --id <task 실행 id>` 는 task 실행을 낸다. `task-get` 의 응답은 그 실행이 든 workflow 의 실행 id 와 자리(`workflow`), 레코드 `revision`, 확정된 출력과 세션을 함께 싣는다. 다른 머신에 맡긴 실행이면 `task.placed_on` 에 그 머신의 이름과 기기 ID 가 있고, 글 출력에는 `machine:` 줄로 보인다. 자리가 아직 task 실행을 만들지 않았으면 `workflow-get` 으로만 보인다.
 
 실행 id 는 호스트를 넘어 겹치지 않고 앞에 붙는 표시가 없다. 실행의 `created_by_surface` 는 제출 요청의 `caller_surface_id` 이고, CLI 는 `TASTY_SURFACE_ID` 를 이 값으로 싣는다. 값이 없거나 틀리면 남기지 않고 요청은 그대로 받는다. 이 값은 호출자가 밝힌 부가 정보이며 인증된 신원이 아니다. `agent.workflow_list` 에 `created_by_surface` 를 주면 그 surface 가 만든 실행만 낸다.
 

@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use tasty_contract::types::{TypeDefs, TypeSchema};
 use tasty_memory::writer::MemoryAccess;
-use tasty_memory::{MemoryStorage, MemoryStore};
+use tasty_memory::{HOST_OWNER, MemoryStorage, MemoryStore, MemoryValue, PutOpts, Scope};
 use tasty_utils::local_path::LocalPathExt as _;
 use tasty_workflow::*;
 
@@ -311,6 +311,64 @@ fn the_caller_is_not_told_while_the_task_side_does_not_answer() {
     assert!(rx.try_recv().is_err());
     w.tasks.down.store(false, Ordering::SeqCst);
     rx.recv_timeout(WAIT).unwrap();
+    stop(&service);
+}
+
+/// 오래전에 끝난 실행의 기록.
+fn put_old(w: &World, id: &str) {
+    let record = json!({"record_format": "tasty.workflow_run/v2", "run_id": id, "created_at": 1,
+        "finished_at": 1, "request_key": format!("key-{id}"), "state": "finished", "jobs": []});
+    let key = format!("tasty.workflow.run.{id}");
+    let put = move |mem: &mut dyn MemoryStorage| {
+        let value = MemoryValue::Json(record.clone());
+        mem.put(
+            HOST_OWNER,
+            &Scope::Global,
+            &key,
+            &value,
+            &PutOpts::default(),
+        )
+        .map(drop)
+    };
+    w.memory.run_blocking(0, put).unwrap().unwrap();
+}
+
+#[test]
+fn old_runs_are_deleted_once_allowed_except_the_ones_still_needed() {
+    let w = World::new();
+    put_old(&w, "old");
+    put_old(&w, "needed");
+    let kept = |id: &'static str| w.read(move |mem| read::run(mem, id)).unwrap().is_some();
+
+    let (service, _changes) = w.started();
+    // 이 명령은 다 읽은 차례의 정리 뒤에 처리된다.
+    let deletable = answer(|done| service.delete_run("old".into(), true, done));
+    assert_eq!(deletable, Ok(vec!["old".to_string()]));
+    assert!(kept("old"));
+    service.allow_run_cleanup(Box::new(|| Ok(["key-needed".to_string()].into())));
+    let until = Instant::now() + WAIT;
+    while kept("old") {
+        assert!(Instant::now() < until, "the old run was not deleted");
+        tasty_utils::time::sleep(Duration::from_millis(20));
+    }
+    assert!(kept("needed"));
+    stop(&service);
+}
+
+#[test]
+fn nothing_is_deleted_while_the_needed_runs_are_unknown() {
+    let w = World::new();
+    put_old(&w, "old");
+    let (service, _changes) = w.started();
+    let (tx, asked) = channel();
+    service.allow_run_cleanup(Box::new(move || {
+        tx.send(()).unwrap();
+        Err("not read yet".into())
+    }));
+    asked.recv_timeout(WAIT).unwrap();
+    // 이 명령은 그 차례의 정리 뒤에 처리된다.
+    let deletable = answer(|done| service.delete_run("old".into(), true, done));
+    assert_eq!(deletable, Ok(vec!["old".to_string()]));
     stop(&service);
 }
 

@@ -151,11 +151,16 @@ impl TaskService {
         self
     }
 
-    /// 네트워크의 머신에 workflow를 맡기는 길을 넣는다. 이 Tasty가 마스터일 때 `placement: network` task가
+    /// 네트워크의 머신에 workflow를 맡기는 길과 그 결과를 받는 길을 넣는다. 이 Tasty가 마스터일 때 `placement: network` task가
     /// 이 길로 간다.
-    pub fn with_network(self, network: Arc<dyn tasty_network_nodes::WorkflowNodes>) -> Self {
+    pub fn with_network(
+        self,
+        nodes: Arc<dyn tasty_network_nodes::WorkflowNodes>,
+        results: Arc<dyn tasty_network_nodes::WorkflowResults>,
+    ) -> Self {
         // 방금 만든 서비스라 아직 비어 있다.
-        self.network.get_or_init(|| network);
+        self.network
+            .get_or_init(|| crate::runner_host::Network { nodes, results });
         self
     }
 

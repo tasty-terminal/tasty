@@ -51,6 +51,8 @@ pub(crate) fn card(run_id: &str, state: TaskState) -> TaskRunCard {
         answer_command: None,
         wait_closed: None,
         budget_wait: None,
+        placed_on: None,
+        unconfirmed: Vec::new(),
     }
 }
 

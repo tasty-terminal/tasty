@@ -7,8 +7,10 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 use tasty_agent::budget::{TaskWait, task_waits};
+use tasty_agent::task::UnconfirmedAttempt;
 use tasty_agent::task::contract::TypedResult;
 use tasty_agent::task::input_wait::{InputWait, WaitClosed, answer_command};
+use tasty_agent::task::placed;
 use tasty_agent::task::postprocess::PostprocessPhase;
 use tasty_agent::task::report::project_task;
 use tasty_agent::task::task_run::RunDefinition;
@@ -18,6 +20,15 @@ use tasty_agent::{ReducerStrategy, Task, TaskCommand, TaskState, TaskStore};
 use tasty_memory::MemoryStorage;
 
 use crate::TaskService;
+
+/// 실행을 맡긴 머신.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlacedOn {
+    pub machine: String,
+    /// 네트워크를 거쳐 맡겼을 때만 있다. 머신 목록에서 직접 고른 머신은 이름만 적는다.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device_id: Option<String>,
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TaskRunCard {
@@ -70,6 +81,13 @@ pub struct TaskRunCard {
     /// 예산 게이트가 미룬 까닭.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub budget_wait: Option<TaskWait>,
+    /// 지금 회차를 맡긴 머신. 이 머신이 돌리는 실행과 아직 머신을 고르지 못한 실행에는 없다. 제출의 답을
+    /// 기다리는 동안에는 제출을 보낸 머신이다.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub placed_on: Option<PlacedOn>,
+    /// 맡은 머신에서 확인하지 못해 실패로 적은 앞 회차. 오래된 것부터다.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unconfirmed: Vec<UnconfirmedAttempt>,
 }
 
 impl TaskRunCard {
@@ -108,6 +126,8 @@ impl TaskRunCard {
                 .and_then(|a| a.input_waits_closed.last())
                 .map(|closed| closed.closed),
             budget_wait: budget_wait.filter(|_| task.state == TaskState::Ready),
+            placed_on: placed_on(&task),
+            unconfirmed: task.unconfirmed,
             task_id: task.run.task_id,
             task_version: task.run.version,
             run_id: task.id,
@@ -121,7 +141,7 @@ impl TaskRunCard {
     }
 
     /// 다른 머신으로 보낼 사본. 명령의 인자를 뺀다. agent 지시문과 custom 의 params 는 처음부터 싣지
-    /// 않는다.
+    /// 않는다. 맡긴 머신의 이름과 기기 ID 는 사용자가 적은 명령이나 입력이 아니므로 그대로 보낸다.
     pub fn for_remote(mut self) -> Self {
         self.command_text = remote_text(&self.command_kind, self.command_text);
         self
@@ -219,6 +239,26 @@ fn strategy_name(strategy: &ReducerStrategy) -> &'static str {
         ReducerStrategy::ConcatText => "concat_text",
         ReducerStrategy::Custom { .. } => "custom",
     }
+}
+
+/// 접수 응답에 적힌 맡긴 머신. 끝난 실행의 접수 응답은 결과의 raw 에 있다.
+fn placed_on(task: &Task) -> Option<PlacedOn> {
+    let TaskCommand::Custom { ipc_method, .. } = &task.command else {
+        return None;
+    };
+    if ipc_method != placed::RUN_METHOD {
+        return None;
+    }
+    let ended = task.typed_result.as_ref();
+    let accepted = ended
+        .and_then(|result| result.raw.accepted.as_ref())
+        .or(task.accepted.as_ref())?;
+    let status = accepted.response.as_ref()?;
+    let text = |key: &str| Some(status.get(key)?.as_str()?.to_string());
+    Some(PlacedOn {
+        machine: text("machine")?,
+        device_id: text("device_id"),
+    })
 }
 
 /// 실패 사유. 상태에 실린 글이 먼저고, 없으면 결과의 오류다.
@@ -345,6 +385,8 @@ impl CardReader {
 #[cfg(test)]
 mod tests {
     use serde_json::json;
+    use tasty_agent::TaskResult;
+    use tasty_agent::task::contract::{AcceptedResponse, finalize_result};
 
     use super::*;
     use crate::test_runs::run_of;
@@ -406,6 +448,55 @@ mod tests {
         // 대조: 이 머신의 보기에는 명령 전체가 있다.
         let here = card(json!({"command": {"kind": "run", "command": ["deploy", SECRET]}}));
         assert_eq!(here.command_text, format!("deploy {SECRET}"));
+    }
+
+    #[test]
+    fn a_run_given_to_another_machine_names_it_while_it_runs_and_after_it_ends() {
+        tasty_test_support::namespace_owners::publish_fixture();
+        let place = |status: serde_json::Value| {
+            let content = json!({"command": {"kind": "custom",
+                "ipc_method": placed::RUN_METHOD, "params": {}}});
+            let mut run = run_of("tr-card", content);
+            assert_eq!(run.run.refused, None);
+            run.accepted = Some(AcceptedResponse::capture(&status));
+            run
+        };
+        let status = json!({"state": "running", "machine": "leaf-a", "device_id": "d1",
+            "request_key": SECRET, "accepted": true});
+        let expected = Some(PlacedOn {
+            machine: "leaf-a".into(),
+            device_id: Some("d1".into()),
+        });
+        let mut run = place(status);
+        let shown = TaskRunCard::new(run.clone(), None);
+        assert_eq!(shown.placed_on, expected);
+        // 다른 머신으로 보내는 사본에도 있고, 제출의 요청 키는 어디에도 없다.
+        let sent = shown.for_remote();
+        assert_eq!(sent.placed_on, expected);
+        assert!(!serde_json::to_string(&sent).unwrap().contains(SECRET));
+
+        // 결과를 확정하면 접수 응답은 결과의 raw 로 옮겨 간다.
+        let ended = TaskResult {
+            exit_code: None,
+            output: Some(json!(0)),
+            error: None,
+        };
+        run.typed_result = Some(finalize_result(&run, &ended));
+        run.accepted = None;
+        assert_eq!(TaskRunCard::new(run, None).placed_on, expected);
+
+        let listed = place(json!({"state": "running", "machine": "box", "run_id": "r1"}));
+        let listed = TaskRunCard::new(listed, None).placed_on.unwrap();
+        assert_eq!((listed.machine.as_str(), listed.device_id), ("box", None));
+        let waiting = place(json!({"state": "waiting", "reason": "none is free"}));
+        assert_eq!(TaskRunCard::new(waiting, None).placed_on, None);
+        // 이 머신이 부르는 다른 메서드의 접수 응답은 머신 이름으로 읽지 않는다.
+        let mut here = run_of(
+            "tr-here",
+            json!({"command": {"kind": "custom", "ipc_method": "plugin.go", "params": {}}}),
+        );
+        here.accepted = Some(AcceptedResponse::capture(&json!({"machine": "leaf-a"})));
+        assert_eq!(TaskRunCard::new(here, None).placed_on, None);
     }
 
     #[test]

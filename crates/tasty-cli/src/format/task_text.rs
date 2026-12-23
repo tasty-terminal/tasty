@@ -102,6 +102,7 @@ fn detail_at(result: &Value, now_ms: u64) -> Vec<String> {
         text(card, "command_kind").unwrap_or("?"),
         text(card, "command_text").unwrap_or("")
     ));
+    lines.extend(machine_line(card));
     lines.extend(budget_line(card));
     lines.extend(session_line(card));
     lines.extend(input_lines(card, now_ms));
@@ -142,6 +143,16 @@ fn phase_line(card: &Value, phase: &str) -> String {
         }
         _ => format!("phase: {phase}"),
     }
+}
+
+/// 실행을 맡긴 머신. 다른 허브의 머신과 이름이 같을 수 있어 기기 ID 를 함께 보인다.
+pub(super) fn machine_line(card: &Value) -> Option<String> {
+    let placed = card.get("placed_on")?;
+    let machine = text(placed, "machine")?;
+    Some(match text(placed, "device_id") {
+        Some(device) => format!("machine: {machine} (device {device})"),
+        None => format!("machine: {machine}"),
+    })
 }
 
 /// 예산 게이트가 미룬 까닭.
@@ -263,6 +274,20 @@ mod tests {
                 "  two",
             ]
         );
+    }
+
+    #[test]
+    fn detail_names_the_machine_the_run_was_given_to() {
+        let mut run = card(json!({"kind": "running"}), "executing");
+        assert_eq!(machine_line(&run), None);
+        run["placed_on"] = json!({"machine": "leaf-a", "device_id": "d1"});
+        let lines = detail_at(&json!({"task": run}), 0);
+        assert!(
+            lines.contains(&"machine: leaf-a (device d1)".to_string()),
+            "{lines:?}"
+        );
+        run["placed_on"] = json!({"machine": "leaf-a"});
+        assert_eq!(machine_line(&run).as_deref(), Some("machine: leaf-a"));
     }
 
     #[test]

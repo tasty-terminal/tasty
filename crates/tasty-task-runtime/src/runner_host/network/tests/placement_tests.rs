@@ -89,8 +89,8 @@ fn handle_with(status: Option<Value>) -> Value {
 
 #[test]
 fn a_handle_names_the_machine_from_before_the_submission_until_it_waits_again() {
-    let read = |status: Value| Stand::recorded(&handle_with(Some(status)), || None);
-    assert_eq!(Stand::recorded(&handle_with(None), || None), Stand::Nowhere);
+    let read = |status: Value| Stand::recorded(&handle_with(Some(status)));
+    assert_eq!(Stand::recorded(&handle_with(None)), Stand::Nowhere);
     assert_eq!(read(json!({"state": "placing"})), Stand::Nowhere);
     for state in ["placing", "unreachable"] {
         assert_eq!(read(sent().status(state)), Stand::Maybe(sent()));
@@ -103,21 +103,9 @@ fn a_handle_names_the_machine_from_before_the_submission_until_it_waits_again() 
     assert_eq!(read(at.status("unreachable")), Stand::At(at));
     let waiting = json!({"state": "waiting", "reason": "box: busy"});
     assert_eq!(read(waiting), Stand::Nowhere);
-}
-
-/// 0.17.3 까지는 맡긴 곳을 접수 응답에만 적었다. handle 에 적힌 것이 있으면 그것이 먼저다.
-#[test]
-fn a_handle_without_a_place_is_read_from_the_accepted_response() {
-    let at = sent().accepted_as("abc");
-    let accepted = || Some(at.status("running"));
-    assert_eq!(
-        Stand::recorded(&handle_with(None), accepted),
-        Stand::At(at.clone())
-    );
-    let waiting = handle_with(Some(json!({"state": "waiting", "reason": "busy"})));
-    assert_eq!(Stand::recorded(&waiting, accepted), Stand::Nowhere);
     let other = json!({"kind": "polled_dispatch", "data": {"poll_method": "agent.other"}});
-    assert_eq!(Stand::recorded(&other, accepted), Stand::Nowhere);
+    let other = with_placed(other, &sent().status("placing"));
+    assert_eq!(Stand::recorded(&other), Stand::Nowhere);
 }
 
 #[test]
@@ -201,6 +189,7 @@ mod answered {
             ticket_key: "k",
             key_used: Cell::new(false),
             runner: RunnerWatch::default(),
+            waiting: Waiting::default(),
             params: &params,
             board: &board,
             here: None,
@@ -233,7 +222,6 @@ mod answered {
         for step in [
             Step::Error(-32065, "queue full".into()),
             Step::Error(-32061, "timeout".into()),
-            // 0.17.3 까지의 머신은 해석하지 못한 기록에도 인자 오류로 답한다.
             Step::Error(-32602, "workflow_run is not json".into()),
             maybe_stored("io"),
             Step::ErrorWith(-32603, json!({"storage_failure": "busy"})),
@@ -331,6 +319,10 @@ mod answered {
         Step::answer(json!({"workflows": []}))
     }
 
+    fn unreadable() -> Step {
+        Step::answer(json!({"workflows": [], "unreadable": ["w-1"]}))
+    }
+
     fn the_run() -> Step {
         Step::answer(json!({"workflows": [{"run_id": "abc"}]}))
     }
@@ -376,6 +368,27 @@ mod answered {
         assert_eq!(find(no_run()), Ok(None));
         assert_eq!(find(the_run()), Ok(Some(sent().accepted_as("abc"))));
         assert!(find(Step::Error(-32065, "queue full".into())).is_err());
+        assert!(find(unreadable()).is_err());
+    }
+
+    /// 읽지 못한 기록이 이 제출의 실행일 수 있다. 어느 차례의 조회에서든 실행이 없다고 하지 않는다.
+    #[test]
+    fn a_withdrawal_does_not_take_an_unreadable_record_for_no_run() {
+        let find = |sent: &mut Target, steps| {
+            let (reach, scripted) = machine(steps);
+            let found = accepted_run(&reach, sent, &params());
+            scripted.assert_all_steps_used();
+            found
+        };
+        assert!(find(&mut sent(), vec![unreadable()]).is_err());
+        let taken = Step::ErrorWith(-32023, json!({"reason": "run_not_found"}));
+        assert!(find(&mut sent(), vec![no_run(), taken, unreadable()]).is_err());
+        let mut ran = Target {
+            resend: Resend::Ran,
+            ..sent()
+        };
+        assert!(find(&mut ran, vec![unreadable()]).is_err());
+        assert_eq!(find(&mut ran, vec![no_run()]), Ok(None));
     }
 
     /// 키를 차지한 뒤에도 없을 때만 실행이 없다. 차지하는 사이 접수된 실행은 다시 찾은 조회에 나온다.
@@ -482,7 +495,7 @@ mod answered {
         }
 
         impl Placing {
-            fn new(handle_status: Option<Value>, accepted: Option<Value>) -> Self {
+            fn new(handle_status: Option<Value>) -> Self {
                 let faults = Arc::new(Faults::default().reading(HANDLE_KEY_PREFIX));
                 let ctx = context(Arc::new(Mutex::new(FaultyStore::new(faults.clone()))));
                 let pool_defs = tempfile::tempdir().unwrap();
@@ -500,12 +513,6 @@ mod answered {
                     );
                     let task = started(&mut *mem, pool_fixture::wants(run, "gpu", "gpu"));
                     let id = task.id.clone();
-                    let task = match accepted {
-                        Some(accepted) => TaskStore::new(&mut *mem, HOST_OWNER)
-                            .set_accepted(1, &id, AcceptedResponse::capture(&accepted))
-                            .unwrap(),
-                        None => task,
-                    };
                     pool_fixture::task_takes(&ctx.pools, "gpu", 1, &id);
                     let attempt = task.attempt.as_ref().map(|a| a.id.clone());
                     let value = handle_value(record, attempt.as_deref());
@@ -565,7 +572,7 @@ mod answered {
         /// 취소하지 않는다.
         #[test]
         fn a_new_placement_does_not_take_a_run_someone_else_left_under_the_old_key() {
-            let f = Placing::new(None, None);
+            let f = Placing::new(None);
             let attempt = dispatch_attempt(&f.task);
             let old = format!("placed:{}:{}:{attempt}", f.task.workspace_id, f.task.id);
             let mut exec = HostExecutor::new(f.ctx.clone());
@@ -619,7 +626,7 @@ mod answered {
 
         #[test]
         fn the_first_poll_after_a_restore_keeps_the_recorded_place() {
-            let f = Placing::new(Some(Placing::at().status("running")), None);
+            let f = Placing::new(Some(Placing::at().status("running")));
             let mut exec = f.restored();
             let outcome = exec.poll_network(&f.task.id, 1, &f.ticket);
             assert!(matches!(outcome, PollOutcome::Active));
@@ -629,7 +636,7 @@ mod answered {
         /// 맡긴 task 가 쥔 점유는 재시작 정리의 대상이 아니다. handle 을 읽지 못해도 실행이 남은 것으로 본다.
         #[test]
         fn a_restart_neither_fails_the_task_nor_returns_its_holdings() {
-            let f = Placing::new(Some(Placing::at().status("running")), None);
+            let f = Placing::new(Some(Placing::at().status("running")));
             for unread in [0, 1] {
                 Faults::arm(&f.faults.key_reads, unread);
                 crate::runner_thread::purge_stale_agent_state_on_boot(&f.ctx, &[1]);
@@ -646,7 +653,7 @@ mod answered {
         #[test]
         fn a_restored_wait_stays_recorded_after_the_first_poll() {
             let waiting = json!({"state": "waiting", "reason": "busy"});
-            let f = Placing::new(Some(waiting.clone()), None);
+            let f = Placing::new(Some(waiting.clone()));
             let mut exec = f.restored();
             let outcome = exec.poll_network(&f.task.id, 1, &f.ticket);
             assert!(matches!(outcome, PollOutcome::Active));
@@ -658,17 +665,8 @@ mod answered {
         }
 
         #[test]
-        fn a_run_recorded_only_in_the_accepted_response_is_resumed() {
-            let f = Placing::new(None, Some(Placing::at().status("running")));
-            let mut exec = f.restored();
-            assert_eq!(f.stand(&exec), Stand::At(Placing::at()));
-            exec.poll_network(&f.task.id, 1, &f.ticket);
-            assert_eq!(f.stand(&exec), Stand::At(Placing::at()));
-        }
-
-        #[test]
         fn cancelling_before_the_first_poll_after_a_restore_keeps_the_holdings() {
-            let f = Placing::new(Some(Placing::at().status("running")), None);
+            let f = Placing::new(Some(Placing::at().status("running")));
             let mut exec = f.restored();
             f.ends(TaskState::Cancelled);
             exec.release_permit(&f.task.id);
@@ -678,7 +676,7 @@ mod answered {
 
         #[test]
         fn a_task_that_was_never_handed_over_returns_its_holdings_at_once() {
-            let f = Placing::new(Some(json!({"state": "waiting", "reason": "busy"})), None);
+            let f = Placing::new(Some(json!({"state": "waiting", "reason": "busy"})));
             let mut exec = f.restored();
             f.ends(TaskState::Cancelled);
             exec.release_permit(&f.task.id);
@@ -688,7 +686,7 @@ mod answered {
 
         #[test]
         fn an_unread_record_neither_places_again_nor_returns_the_holdings() {
-            let f = Placing::new(Some(Placing::at().status("running")), None);
+            let f = Placing::new(Some(Placing::at().status("running")));
             let mut exec = f.restored();
             Faults::arm(&f.faults.key_reads, 1);
             let outcome = exec.poll_network(&f.task.id, 1, &f.ticket);
@@ -708,7 +706,7 @@ mod answered {
         /// 확인할 수 없는 실행은 결과 불명으로 끝나고, 회수를 확인할 때까지 점유가 남는다.
         #[test]
         fn a_lost_run_ends_unknown_and_keeps_the_holdings() {
-            let f = Placing::new(Some(Placing::at().status("running")), None);
+            let f = Placing::new(Some(Placing::at().status("running")));
             let mut exec = f.restored();
             let board = Board::new(&Stand::At(Placing::at()));
             board.set(Status::Lost("its run cannot be read".into()));
@@ -730,7 +728,7 @@ mod answered {
         /// 시작한다.
         #[test]
         fn a_retry_saved_before_the_runner_saw_the_cancel_withdraws_the_run_and_then_starts() {
-            let f = Placing::new(Some(Placing::at().status("running")), None);
+            let f = Placing::new(Some(Placing::at().status("running")));
             let id = f.task.id.clone();
             let mut runner = RunnerLoop::new(f.restored());
             runner
@@ -780,29 +778,6 @@ mod answered {
                 runner.executor.placements.get(&id),
                 Some(Placement::Flying(_))
             ));
-        }
-
-        /// 0.17.3 은 맡긴 곳을 접수 응답에만 적었고 재시도는 그 응답을 지운다. 새 버전으로 다시 시작할 때
-        /// handle 에 옮겨 적으므로, 러너가 취소를 보기 전에 재시도해도 옛 실행을 회수한다.
-        #[test]
-        fn a_restart_moves_an_accepted_place_to_the_handle_before_a_retry_can_erase_it() {
-            let f = Placing::new(None, Some(Placing::at().status("running")));
-            crate::runner_thread::purge_stale_agent_state_on_boot(&f.ctx, &[1]);
-            let task = f.ctx.with_store(|mem| {
-                let mut store = TaskStore::new(mem, HOST_OWNER);
-                store.cancel(1, &f.task.id, 1200).unwrap();
-                store.retry(1, &f.task.id, 1300).unwrap()
-            });
-            assert!(task.accepted.is_none());
-            crate::runner_thread::settle::settle_unwatched_handles(
-                &f.ctx,
-                1,
-                &mut Default::default(),
-                |_| false,
-            );
-            assert_eq!(f.holders(), 1);
-            let exec = HostExecutor::new(f.ctx.clone());
-            assert_eq!(f.stand(&exec), Stand::At(Placing::at()));
         }
 
         /// 회수 중에 다시 보내지 말라는 답을 받은 머신. 그 답을 낸 뒤 첫 조회에서 호스트가 꺼진다.
@@ -885,6 +860,7 @@ mod answered {
                 ticket_key: "k",
                 key_used: Cell::new(false),
                 runner: RunnerWatch::default(),
+                waiting: Waiting::default(),
                 params: &params,
                 board: &board,
                 here: ctx.host_ipc.get(),
@@ -1005,8 +981,8 @@ mod answered {
             });
         }
 
-        /// 접수 응답을 잃은 제출의 실행을 찾았으면 그 실행을 지켜보는 쪽이 러너를 켤지 정한다. 시작하지 않은
-        /// 것으로 적힌 실행이면 켜지 않고, 끝난 실행이면 호스트를 묻지 않고 결과를 받는다.
+        /// 접수 응답을 잃은 제출의 실행을 찾았으면 그 실행을 지켜보는 쪽이 러너를 켤지 정한다. 끝난 실행이면
+        /// 호스트를 묻지 않고 결과를 받는다.
         #[test]
         fn a_run_found_by_its_key_is_watched_before_its_runner_is_started() {
             let sent = Target {
@@ -1027,9 +1003,6 @@ mod answered {
                     pilot.watch(at, &stand, link)
                 })
             };
-            let ready = unfinished("ready");
-            assert_eq!(taken_up(vec![found(), ready]), Ok(None));
-
             let finished = Step::answer(json!({"workflow": {"state": "finished", "jobs": [
                 {"state": "succeeded", "result": {"outputs": {"output": 7}}}]}}));
             let settled = Step::answer(json!({"deleted": []}));
@@ -1121,19 +1094,17 @@ mod answered {
             }
         }
 
-        /// 아직 시작하지 않은 것으로 적힌 task 는, 시작한 뒤 기록하기 전에 꺼졌을 수 있어 켜지 않는다.
+        /// 맡은 머신은 시작했는지 모르는 task 를 결과 불명으로 끝낸다. 시작하지 않은 것으로 적힌 task 는 실행한
+        /// 적이 없으므로, 그 머신이 다시 시작했으면 러너를 켜야 나아간다.
         #[test]
-        fn a_run_whose_task_is_not_recorded_as_started_does_not_get_a_runner() {
-            let at = sent().accepted_as("abc");
-            let stand = Stand::At(at.clone());
-            reopened(vec![unfinished("ready")], |pilot, link| {
-                assert_eq!(pilot.watch(&at, &stand, link), Ok(None));
-            });
+        fn a_run_whose_task_has_not_started_gets_its_runner_started() {
+            let steps = vec![unfinished("ready"), host("second"), start(true, "running")];
+            watched_after_starting_on("first", true, steps);
         }
 
         #[test]
         fn a_withdrawal_started_again_does_not_resend_a_refused_submission() {
-            let f = Placing::new(Some(sent().status("unreachable")), None);
+            let f = Placing::new(Some(sent().status("unreachable")));
             let machine = Refusing::behind(&f, -32064, || {});
             assert!(!machine.withdraw(&f));
             assert_eq!(machine.submissions.load(Ordering::SeqCst), 1);
@@ -1147,7 +1118,7 @@ mod answered {
         /// 저장하지 못했으면 다음 시도에서 다시 저장한다.
         #[test]
         fn a_refusal_that_was_not_saved_is_saved_by_the_next_try() {
-            let f = Placing::new(Some(sent().status("unreachable")), None);
+            let f = Placing::new(Some(sent().status("unreachable")));
             let (faults, stopping) = (f.faults.clone(), f.ctx.scope_stopping.clone());
             let machine = Refusing::behind(&f, -32063, move || {
                 Faults::arm(&faults.key_reads, 1);
@@ -1164,7 +1135,7 @@ mod answered {
         /// 같은 task 의 새 회차가 handle 을 바꿔 썼으면 옛 회차의 답을 적지 않는다.
         #[test]
         fn a_refusal_is_not_written_over_the_handle_of_a_later_attempt() {
-            let f = Placing::new(Some(sent().status("unreachable")), None);
+            let f = Placing::new(Some(sent().status("unreachable")));
             let (ctx, id) = (f.ctx.clone(), f.task.id.clone());
             let later = Target {
                 key: "placed:later".into(),
@@ -1188,7 +1159,7 @@ mod answered {
         /// 러너가 없는 정리도 읽지 못한 handle 을 없는 것으로 보지 않는다.
         #[test]
         fn settling_keeps_a_handle_it_could_not_read() {
-            let f = Placing::new(Some(Placing::at().status("running")), None);
+            let f = Placing::new(Some(Placing::at().status("running")));
             Faults::arm(&f.faults.key_reads, 1);
             assert!(!crate::runner_thread::settle_ended_task(&f.ctx, 1, &f.task));
             assert_eq!(f.holders(), 1);
@@ -1196,7 +1167,7 @@ mod answered {
 
         #[test]
         fn an_attempt_is_not_started_while_an_earlier_handle_is_unread_or_the_task_has_ended() {
-            let f = Placing::new(Some(Placing::at().status("running")), None);
+            let f = Placing::new(Some(Placing::at().status("running")));
             let mut exec = HostExecutor::new(f.ctx.clone());
             Faults::arm(&f.faults.key_reads, 1);
             assert!(matches!(exec.dispatch(&f.task), DispatchOutcome::Deferred));
@@ -1215,7 +1186,7 @@ mod answered {
         /// 나오므로 조회를 되풀이한다.
         #[test]
         fn an_unreachable_machine_stays_recorded_while_the_runner_polls() {
-            let f = Placing::new(Some(sent().status("placing")), None);
+            let f = Placing::new(Some(sent().status("placing")));
             let mut exec = f.restored();
             let reported = tasty_utils::test_wait::holds_by_every(
                 Instant::now() + Duration::from_secs(10),

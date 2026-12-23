@@ -56,6 +56,7 @@ pub(super) fn is_placed(task: &Task) -> bool {
 /// 대기 포함) 회차는 실행 중인 프로세스가 없지만 예약대로 후처리를 실행하므로 점유를 쥔 채
 /// 이어 간다(점유가 없는 같은 단계의 task 와 같다). 그때 저장된 handle 은 직전 본 작업이나
 /// 후처리 실행의 것이다. 다른 머신에 맡긴 회차도 이어 간다. 그 실행은 이 호스트가 꺼진 동안에도 돈다.
+/// 시작 표시만 남은 회차도 결과 불명으로 끝낸 뒤 점유를 돌려주도록 이어 갈 것으로 본다.
 /// 전처리 중이던 회차는 이어 가지 않지만, 남은 전처리가 끝난 것을 확인한 뒤에 점유를 돌려주도록 여기서는
 /// 이어 갈 것으로 본다.
 pub(crate) fn handle_resumes(value: &Value, task: &Task) -> bool {
@@ -67,6 +68,9 @@ pub(crate) fn handle_resumes(value: &Value, task: &Task) -> bool {
     let current_attempt = attempt.map(|a| a.id.as_str());
     if saved_attempt != current_attempt {
         return false;
+    }
+    if super::is_start_mark(value) {
+        return true;
     }
     let preparing = super::run_stop::is_preparing(value);
     match (DispatchHandle::deserialize(value), phase) {

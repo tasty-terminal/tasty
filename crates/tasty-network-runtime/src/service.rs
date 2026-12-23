@@ -1,7 +1,7 @@
 //! 역할과 라벨, 구성의 진행 상태를 든 서비스.
 
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use serde_json::Value;
 use tasty_network_nodes::NodeInfo;
@@ -49,6 +49,8 @@ pub(crate) struct Inner {
     pub(crate) departure: Mutex<Option<crate::leave::Departed>>,
     /// 이 머신을 머신 목록에 한 번 올리는 동안 쥔다.
     pub(crate) seeding: Mutex<()>,
+    /// 이 프로그램이 workflow를 맡지 않는 까닭. 맡으면 없다.
+    takes_no_work: OnceLock<String>,
 }
 
 /// 이 프로세스의 네트워크 노드 서비스. 복제본은 같은 상태를 본다.
@@ -81,6 +83,7 @@ impl NetworkNodes {
                 releases: crate::release::Releases::default(),
                 departure: Mutex::new(None),
                 seeding: Mutex::new(()),
+                takes_no_work: OnceLock::new(),
             }),
         };
         let loader = service.clone();
@@ -91,6 +94,20 @@ impl NetworkNodes {
             tracing::warn!(%error, "the network state thread did not start; the state stays unread");
         }
         service
+    }
+
+    /// 이 프로그램이 도는 동안 네트워크에서 workflow를 맡지 않는다. 가능 여부에는 지금 받을 수 없다고 답하고,
+    /// 제출은 받지 않는다. 실행 기록이 다시 시작한 뒤에 남지 않는 프로그램이 시작할 때 부른다.
+    pub fn take_no_work(&self, why: String) {
+        self.inner.takes_no_work.get_or_init(|| why);
+    }
+
+    /// 제출을 받는가. 받지 않으면 그 까닭이다.
+    pub(crate) fn takes_work(&self) -> Result<(), Refusal> {
+        match self.inner.takes_no_work.get() {
+            None => Ok(()),
+            Some(why) => Err(Refusal::new("store_not_durable", why)),
+        }
     }
 
     /// 설정의 `[network]` 절을 옮긴다. 검사를 통과하지 못한 값은 기본값으로 바꾼다.

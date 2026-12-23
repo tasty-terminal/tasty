@@ -98,8 +98,8 @@ impl HostExecutor {
             return;
         }
         self.release_budget(task_id, false);
-        if !self.release_due.contains(task_id) {
-            self.evict_handle(task_id);
+        if !self.release_due.contains(task_id) && self.results_let_go(task_id, false) {
+            self.evict_handle(task_id, false);
         }
     }
 
@@ -111,9 +111,13 @@ impl HostExecutor {
             self.settle_elements(&task_id);
             self.release_budget(&task_id, true);
             // 또 돌려주지 못했으면 `owe` 가 다시 넣어 둔다.
-            if !self.release_due.contains(&task_id) {
-                tracing::info!("agent task {task_id}: holdings settled after an earlier failure");
-                self.evict_handle(&task_id);
+            if !self.release_due.contains(&task_id) && self.results_let_go(&task_id, true) {
+                self.evict_handle(&task_id, true);
+                if !self.release_due.contains(&task_id) {
+                    tracing::info!(
+                        "agent task {task_id}: holdings settled after an earlier failure"
+                    );
+                }
             }
         }
     }

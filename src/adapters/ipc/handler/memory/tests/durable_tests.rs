@@ -391,3 +391,43 @@ fn a_fallback_store_refuses_a_submission_that_needs_a_restart_to_survive() {
     assert_eq!(total(&mut core), 2);
     core.workflows.engine.request_stop();
 }
+
+/// 임시 저장소에 없는 실행은 원래 저장소에 있을 수 있다. 없다는 답을 보고 다시 제출하면 두 번 실행된다.
+#[test]
+fn a_fallback_store_does_not_say_that_a_run_is_absent() {
+    let asked = [
+        ("agent.workflow_list", json!({ "request_key": "k" })),
+        ("agent.workflow_get", json!({ "run_id": "w-1" })),
+        ("agent.workflow_report", json!({ "run_id": "w-1" })),
+        (
+            "agent.workflow_cancel",
+            json!({ "run_id": "w-1", "slot": "a" }),
+        ),
+        (
+            "agent.workflow_delete",
+            json!({ "run_id": "w-1", "dry_run": true }),
+        ),
+    ];
+    let mut core = core_with(Some(fallback()));
+    core.workflows.start(&core.tasks);
+    for (method, params) in &asked {
+        let error = call_raw(&mut core, method, params.clone())
+            .error
+            .unwrap_or_else(|| panic!("{method} 이 실행이 없다고 답했다"));
+        assert_eq!(error.code, -32603, "{method}");
+        let data = error.data.expect("data");
+        assert_eq!(data["store_durable"], false, "{method}");
+        assert_eq!(data["cause"], "corrupt", "{method}");
+    }
+    core.workflows.engine.request_stop();
+
+    let mut core = core_with(None);
+    core.workflows.start(&core.tasks);
+    let (list, others) = asked.split_first().expect("methods");
+    assert_eq!(call(&mut core, list.0, list.1.clone())["total"], 0);
+    for (method, params) in others {
+        let error = call_raw(&mut core, method, params.clone()).error;
+        assert_eq!(error.expect("no such run").code, -32023, "{method}");
+    }
+    core.workflows.engine.request_stop();
+}

@@ -99,7 +99,7 @@ pub(super) fn reply_in_thread<T: Send + 'static>(
     }
     reply_when(core, id, rx, |core, id, result| match result {
         Ok(value) => respond(core, id, value),
-        Err(error) => engine_err_to_response(id, error),
+        Err(error) => engine_err_to_response(core, id, error),
     })
 }
 
@@ -127,24 +127,44 @@ pub(super) fn reply_read<T: Send + 'static>(
     id: Value,
     params: &Value,
     mut body: impl FnMut(&mut dyn MemoryStorage) -> Result<T, ReadError> + Send + 'static,
-    respond: impl FnOnce(Value, T) -> JsonRpcResponse + Send + 'static,
+    respond: impl FnOnce(&AppServices, Value, T) -> JsonRpcResponse + Send + 'static,
 ) -> JsonRpcResponse {
     core.reply_unit(
         id,
         super::super::pipeline::deferred::params_bytes(params),
         move |mem| Ok(body(mem)),
-        move |_, id, read| match read {
-            Ok(Ok(value)) => respond(id, value),
-            Ok(Err(ReadError::Workflow(error))) => engine_err_to_response(id, error),
+        move |core, id, read| match read {
+            Ok(Ok(value)) => respond(core, id, value),
+            Ok(Err(ReadError::Workflow(error))) => engine_err_to_response(core, id, error),
             Ok(Err(ReadError::Task(error))) => agent_err_to_response(id, error),
             Err(error) => JsonRpcResponse::error(id, -32603, format!("memory: {error}")),
         },
     )
 }
 
+/// 찾은 실행이 지금 연 저장소에 없다. 이 호스트가 자기 저장소를 열지 못해 임시 저장소를 쓰면 원래의 기록을 보지
+/// 못한 것이므로, 실행이 없다고 하지 않고 지금 답하지 못한다고 한다.
+pub(super) fn not_seen(core: &AppServices, id: &Value) -> Result<(), JsonRpcResponse> {
+    let Some(cause) = core.tasks.store_fallback() else {
+        return Ok(());
+    };
+    Err(JsonRpcResponse::error_with_data(
+        id.clone(),
+        -32603,
+        "this host could not open its memory store, so whether it has that workflow run is not known"
+            .to_string(),
+        json!({"store_durable": false, "cause": cause}),
+    ))
+}
+
 /// 정의 오류에는 정의 안의 위치를, 거절에는 사유를 싣는다. 명령이 가리킨 실행과 자리를 알면
 /// [`refused_at`] 을 쓴다.
-pub(super) fn engine_err_to_response(id: Value, error: Error) -> JsonRpcResponse {
+fn engine_err_to_response(core: &AppServices, id: Value, error: Error) -> JsonRpcResponse {
+    if matches!(error, Error::RunNotFound(_))
+        && let Err(unknown) = not_seen(core, &id)
+    {
+        return unknown;
+    }
     let message = error.to_string();
     let (reason, run_id, slot) = match error {
         Error::Definition(e) => {
@@ -166,12 +186,13 @@ pub(super) fn engine_err_to_response(id: Value, error: Error) -> JsonRpcResponse
 
 /// 명령이 가리킨 실행과 자리를 거절에 싣는다.
 pub(super) fn refused_at(
+    core: &AppServices,
     id: Value,
     error: Error,
     run_id: &str,
     slot: Option<&str>,
 ) -> JsonRpcResponse {
-    let mut resp = engine_err_to_response(id, error);
+    let mut resp = engine_err_to_response(core, id, error);
     if let Some(data) = resp.error.as_mut().and_then(|e| e.data.as_mut())
         && data.get("reason").is_some()
     {

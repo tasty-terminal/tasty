@@ -21,10 +21,20 @@ pub struct Restartable {
 impl Restartable {
     /// `extra_config`는 설정 파일 끝에 붙인다.
     pub fn start(extra_config: &str) -> Self {
+        Self::start_with(|text| text + extra_config)
+    }
+
+    /// 다시 시작하면 workspace 를 복원하는 호스트. 그 workspace 의 실행을 이어서 조회하고 다룰 때 쓴다.
+    pub fn start_restoring(extra_config: &str) -> Self {
+        Self::start_with(|text| {
+            text.replace("restore_layout = false", "restore_layout = true") + extra_config
+        })
+    }
+
+    fn start_with(config_of: impl FnOnce(String) -> String) -> Self {
         let home = SharedHome::new();
         let config = home.tasty_home().join_local("config.toml");
-        let mut text = std::fs::read_to_string(&config).expect("config");
-        text.push_str(extra_config);
+        let text = config_of(std::fs::read_to_string(&config).expect("config"));
         std::fs::write(&config, text).expect("config");
         let mut host = Self {
             home,

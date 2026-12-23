@@ -13,7 +13,12 @@
 //!    전해진다.
 //! 4. 프로그램을 시작한 뒤 한 번 [`WorkflowReports::entrusted`]의 키마다 실행 기록을 본다. 끝났는데 알리기
 //!    전에 꺼졌을 수 있다. 끝났으면 3을 하고, 실행이 없다고 확인됐으면 [`WorkflowReports::forget`]을 부른다.
-//!    실행 기록을 읽지 못했으면 그대로 둔다.
+//!    실행 기록을 읽지 못했으면 그대로 두고 나중에 다시 본다. 모든 키를 처리했으면
+//!    [`WorkflowReports::checked`]를 부른다. 그 전에는 끝난 실행의 기록을 지우지 않는다. 실행 기록이 다시
+//!    시작한 뒤에 남지 않는 프로그램은 없다고 확인할 수 없으므로 `forget`을 부르지 않는다.
+//! 5. 그 뒤로도 주기마다 `entrusted`의 키를 보고, 끝났는데 알리지 못한 것이 있으면 3을 한다. `entrusted`에 있는
+//!    키의 실행 기록은 지우지 않는다.
+//! 6. 실행을 만든 뒤에 접수하지 않기로 했으면 3 대신 [`WorkflowReports::not_taken`]을 부른다.
 //!
 //! # 맡긴 마스터에서 부르는 순서([`WorkflowResults`])
 //!
@@ -25,6 +30,9 @@
 //!    결과가 너무 커서 `jobs`가 비어 온 것이다. 새 키로 새로 맡길 때도 앞 키에 부른다.
 //!    그 뒤에 온 그 키의 항목은 버려진다.
 //! 5. 다시 시작했으면 자기 기록에 있는 머신과 키로 `expect`부터 다시 부른다. 이미 온 것은 남아 있다.
+//! 6. 맡은 노드가 그 키의 실행이 없다고 답하면 [`WorkflowResults::on_the_way`]를 부르고, 거짓이면 그 뒤에
+//!    [`WorkflowResults::progress`]를 본다. 끝난 실행의 기록이 지워진 뒤 결과가 아직 올라오는 중일 수 있다. 올라오는
+//!    것도 온 것도 없을 때만 실행을 잃은 것이다.
 
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -32,8 +40,13 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::placement::Failure;
+
 /// workflow의 상태와 결과를 싣는 항목의 종류.
 pub const WORKFLOW_KIND: &str = "workflow";
+
+/// 그 노드의 "위로 올릴 목록"에 요청 키 `key`의 항목이 남아 있는지 묻는 메서드. 답은 `{held}`다.
+pub const HOLDS_METHOD: &str = "network.holds";
 
 /// 맡은 workflow 하나의 상태.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -162,8 +175,17 @@ pub trait WorkflowReports: Send + Sync {
     /// `jobs` 없이 상태와 원래 크기([`Report::too_large`])만 올린다. 오류면 담기지 않았으니 다시 부른다.
     fn report(&self, report: Report) -> Result<bool, String>;
 
-    /// 실행이 없다고 확인된 키를 잊는다. 마스터에 알리지 않는다.
-    fn forget(&self, key: &str) -> Result<(), String>;
+    /// 시작한 뒤의 확인에서 실행이 없다고 읽은 키를 잊는다. 마스터에 알리지 않는다. 이 프로그램이 시작한 뒤
+    /// 같은 키의 제출을 받았으면 읽은 뒤에 실행이 생겼을 수 있으므로 잊지 않고 거짓이다.
+    fn forget(&self, key: &str) -> Result<bool, String>;
+
+    /// 접수하지 않은 제출의 키를 지운다. 마스터에 알리지 않는다. 그 키의 명령이 실행된 적이 없고 앞으로도 실행되지
+    /// 않을 때만 부른다. 제출한 쪽이 답을 기다리지 않고 떠났거나, 접수를 정하는 중에 꺼진 경우다. 언제든 부를 수
+    /// 있다.
+    fn not_taken(&self, key: &str) -> Result<(), String>;
+
+    /// 시작한 뒤의 확인을 마쳤다. 이 뒤로 [`Self::forget`]은 아무것도 잊지 않는다. 기다리지 않는다.
+    fn checked(&self);
 }
 
 /// 마스터가 맡긴 workflow의 결과를 받는 자리. 부르는 순서는 이 모듈의 설명에 있다.
@@ -182,6 +204,12 @@ pub trait WorkflowResults: Send + Sync {
     /// 끝날 때까지, 길어도 `timeout`까지 기다린다. 시한이 지나면 그때까지 온 것이다. 기다리는 키가 아니면 바로
     /// 돌아온다.
     fn wait(&self, key: &str, timeout: Duration) -> Result<Progress, String>;
+
+    /// `node`가 `key`로 만든 항목이 이 마스터까지 올라오는 길의 어느 노드에 남아 있는가. `node`부터 위로 한
+    /// 칸씩 묻고 마지막에 이 노드가 받은 것을 본다. 끝난 결과를 이미 받았어도 참이다. 항목은 위에서 저장한 뒤에야 아래에서 지워지므로 이
+    /// 순서로 물으면 옮겨 가는 항목을 놓치지 않는다. 한 노드라도 답하지 않으면 오류이고, 그때는 없다고 보지
+    /// 않는다. 요청을 보내고 답을 기다린다.
+    fn on_the_way(&self, node: &str, key: &str) -> Result<bool, Failure>;
 
     /// 결과를 다 썼거나 더 기다리지 않는다. 그 키를 지우고, 뒤에 온 그 키의 항목은 버린다.
     fn done(&self, key: &str) -> Result<(), String>;
