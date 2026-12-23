@@ -2320,6 +2320,34 @@ workflow_def_not_object = "ワークフロー定義は JSON オブジェクト�
 workflow_def_no_name = "定義に `name` がありません。--name で名前を指定してください。"
 workflow_def_not_found = "'{}' に一致する保存済みワークフロー定義がありません。`tasty agent workflow-def-list` で確認してください。"
 workflow_def_delete_needs_version = "'{}@VERSION' でバージョンを指定するか、すべてのバージョンを削除するには --all を付けてください。"
+workflow_def_invalid_at = "定義の {} が正しくありません: {}"
+task_def_invalid = "タスク定義を保存しませんでした: {}"
+task_def_invalid_at = "タスク定義の {} が正しくありません: {}"
+task_def_bad_id = "'{}' はタスク id として使えません。英小文字、数字、'_'、'-' で 1〜64 文字にしてください。"
+task_def_id_not_of_content = "'{}' は内容から作る id の形式ですが、この内容の id は '{}' です。--id を省略するか、別の id を指定してください。"
+task_def_not_found = "'{}' に一致する保存済みタスク定義がありません。`tasty agent task-def-list` で確認してください。"
+task_def_in_use = "保存済みのワークフロー定義がタスク '{}' を参照しているため削除しませんでした: {}。"
+workflow_task_ambiguous = "定義のタスクのうち '{}' に一致するものが複数あります: {}。このタスク id のいずれかを --task に指定してください。"
+task_def_use_unknown = "タスク '{}' を削除しませんでした。保存済みのワークフロー定義を読み取れません: {}"
+task_def_altered = "{}: 内容が変更され、ファイル名のバージョン id と一致しません。保存済みのバージョンは書き換えません。新しい内容は `tasty agent task-def-save` で保存してください。"
+task_def_not_object = "タスクは JSON オブジェクトでなければなりません"
+task_def_names_workflow = "別のワークフローを呼び出すタスクはタスク定義にできません"
+task_def_names_tasks = "reduce タスクは読み取るタスクを参照するため、タスク定義にできません"
+task_def_names_session = "別のタスクのセッションを使う agent タスクはタスク定義にできません"
+task_def_unknown_key = "タスク定義に `{}` という項目はありません"
+task_def_metadata_not_object = "`metadata` は JSON オブジェクトでなければなりません"
+task_def_engine_metadata = "`metadata.{}` はワークフローエンジンが設定するため、定義には書けません"
+task_def_type_name_only = "型 '{}' が名前だけで書かれています。タスク定義はワークフロー定義の `types` なしで読み取るため、型そのものを書いてください"
+task_def_beside_ref = "`ref` と並べて `{}` を書くことはできません"
+task_def_undeclared_type = "型 '{}' が `types` にありません"
+task_def_recursive_type = "型 '{}' が自分自身を含んでいます"
+workflow_def_tasks_not_object = "`tasks` は名前ごとにタスク宣言を書いた JSON オブジェクトでなければなりません"
+workflow_def_declaration_key = "タスク宣言に `{}` は書けません。その宣言を使う job のタスクに書いてください"
+workflow_def_beside_task = "タスクを参照する job のタスクに `{}` は書けません"
+workflow_def_use_not_name = "`use` は宣言したタスクの名前でなければなりません"
+workflow_def_use_unknown = "`use` が宣言されていないタスクを参照しています: {}"
+workflow_def_task_kind = "`task` はタスク id かタスクの内容でなければなりません"
+workflow_def_needs_task_id = "保存済みの定義のタスクは `task` にタスク id で書く必要があります"
 inputs_empty = "エラー: --inputs にタスク ID を 1 つ以上指定してください"
 flag_file_read_failed = "エラー: {} を読み込めませんでした ({} 用): {}"
 flag_not_json = "エラー: {} を JSON として解析できませんでした: {}"
@@ -6865,10 +6893,10 @@ help = "pool_element 型のワークフロー入力を `NAME=POOL` で 1 つ指�
 help = "pool_element 型のワークフロー入力を `NAME=POOL/ELEMENT` で 1 つ指定する。端末が `pool-acquire` で受け取っておいた要素である。その入力を読むタスクが要素の持ち主になる。入力が複数ならオプションを繰り返す"
 
 [cli.help._root.agent.workflow-run.arg.task]
-help = "定義が `tasks` に宣言したこのタスクだけを実行する"
+help = "このタスクだけを実行する。定義の `tasks` で宣言した名前、または job のタスクが参照するタスクを、job のタスクの id、タスク id、タスクの `name` のいずれかで選ぶ"
 
 [cli.help._root.agent.workflow-def-save]
-about = "ワークフロー定義ファイルを名前とバージョンで保存し、後で `workflow-run` で実行できるようにします。定義は Tasty データフォルダーの `workflows` フォルダーにファイルとして保管し、同じ名前とバージョンで保存し直すと置き換えます"
+about = "ワークフロー定義ファイルを名前とバージョンで保存し、後で `workflow-run` で実行できるようにします。定義は Tasty データフォルダーの `workflows` フォルダーにファイルとして保管し、同じ名前とバージョンで保存し直すと置き換えます。定義に直接書かれたタスクはタスク定義として別に保存し、保存した定義はそのタスクを id で参照します"
 
 [cli.help._root.agent.workflow-def-save.arg.file]
 help = "ワークフロー JSON ファイル。`-` は標準入力"
@@ -6890,6 +6918,30 @@ help = "保存した定義を `NAME@VERSION` で指定する。`--all` と併用
 
 [cli.help._root.agent.workflow-def-delete.arg.all]
 help = "その名前の保存済みバージョンをすべて削除する"
+
+[cli.help._root.agent.task-def-save]
+about = "タスク定義ファイルを保存し、ワークフロー定義から id で参照できるようにします。タスク定義は Tasty データフォルダーの `tasks` フォルダーにファイルとして保管します。同じ id で異なる内容を保存するとバージョンが増え、ワークフローは最後に保存したバージョンを使います"
+
+[cli.help._root.agent.task-def-save.arg.file]
+help = "タスク JSON ファイル。`-` は標準入力"
+
+[cli.help._root.agent.task-def-save.arg.id]
+help = "保存する id（英小文字、数字、`_`、`-`）。省略すると内容から作った id"
+
+[cli.help._root.agent.task-def-list]
+about = "保存したタスク定義をバージョンとともに一覧します"
+
+[cli.help._root.agent.task-def-get]
+about = "保存したタスク定義を出力します"
+
+[cli.help._root.agent.task-def-get.arg.task]
+help = "保存したタスクを `ID` で指定する。現在以外のバージョンは `ID@VERSION`"
+
+[cli.help._root.agent.task-def-delete]
+about = "保存したタスク定義をすべてのバージョンごと削除します。保存済みのワークフロー定義がそのタスクを参照している間は拒否します"
+
+[cli.help._root.agent.task-def-delete.arg.task]
+help = "保存したタスクの id"
 
 [cli.help._root.agent.workflow-delete]
 about = "終わったワークフロー実行をまとめて削除します（task、job 記録、実行記録）。実行の task は 1 つずつ削除できません"

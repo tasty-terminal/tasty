@@ -127,6 +127,14 @@ fn task_id(task: &Value) -> Option<TaskId> {
     task.get("id").and_then(Value::as_str).map(str::to_string)
 }
 
+/// `command` 하나에서 읽는 쪽이 쓰지 않는 키의 위치(`command` 기준 JSON Pointer)와 거절 문구.
+pub fn command_unread_key(command: &Value) -> Option<(String, String)> {
+    let location = ignored_key::<TaskCommand>(command)?;
+    let key = location.rsplit('/').next().unwrap_or_default();
+    let message = unknown_field(&unescape(key));
+    Some((location, message))
+}
+
 /// 읽기에 성공한 그래프에서 `command`·`on_failure` 안의 모르는 키를 찾는다.
 fn first_ignored_key(value: &Value) -> Option<(String, String, Option<TaskId>)> {
     tasks(value).find_map(|(i, task)| {

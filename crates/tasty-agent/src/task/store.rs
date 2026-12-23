@@ -600,6 +600,7 @@ mod complete;
 #[cfg(test)]
 pub(super) use complete::FAIL_COMPLETION_PUT;
 mod graph_parse;
+pub use graph_parse::command_unread_key;
 mod input_wait;
 pub use input_wait::{
     AnswerOutcome, AnswerRefusal, AnswerRequest, DeclareOutcome, DeclareRefusal, DeclareRequest,

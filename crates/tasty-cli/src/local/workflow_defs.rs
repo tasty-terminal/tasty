@@ -1,8 +1,15 @@
 //! 저장한 workflow 정의. 데이터 홈의 `workflows/<이름>/<버전>.json` 에 파일로 둔다.
 //!
-//! 정의는 그 자체로 무엇을 실행할지 완결되므로 파일 하나가 공유 단위다. 사람이 열어 고치거나 다른
-//! 곳에서 받은 파일을 같은 자리에 두면 그대로 목록에 나오고 실행할 수 있다. 저장·목록·삭제는 이
-//! 폴더만 다루고 호스트와 통신하지 않는다. 실행은 파일을 읽어 `agent.workflow_submit` 으로 보낸다.
+//! 저장된 정의는 job 의 task 자리에 task id 를 적어 task 정의(`tasks/<task id>/<판 id>.json`,
+//! [`tasty_agent::task_def`])를 가리킨다. 저장할 때 정의 안에 직접 적힌 task 를 꺼내 따로 저장하고 자리를
+//! 참조로 바꾼다([`extract`]). 사람이 열어 고치거나 다른 곳에서 받은 파일을 같은 자리에 두면 그대로
+//! 목록에 나오고 실행할 수 있다. 자리가 task id 를 가리키지 않는 파일은 틀린 정의라 읽을 때 거절한다
+//! ([`load`]). 읽기는 파일을 쓰지 않는다.
+//!
+//! 저장·목록·삭제는 정의 폴더만 다루고 호스트와 통신하지 않는다. 실행은 파일을 읽어 참조를 내용으로 푼
+//! 뒤 `agent.workflow_submit` 으로 보낸다.
+
+pub mod extract;
 
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -10,8 +17,11 @@ use tasty_utils::local_path::LocalPathExt as _;
 
 use anyhow::{Result, bail};
 use serde_json::{Value, json};
+use tasty_agent::task_def::files;
 
 use crate::dispatch::{ClientCommand, ClientCtx};
+
+use extract::Extracted;
 
 /// 이름과 버전의 길이 상한.
 const MAX_PART_LEN: usize = 64;
@@ -28,6 +38,33 @@ fn library() -> Result<PathBuf> {
         Some(dir) => Ok(dir),
         None => bail!("{}", tasty_i18n::t("cli.agent.workflow_def_no_home")),
     }
+}
+
+/// task 정의 폴더.
+pub fn task_library() -> Result<PathBuf> {
+    match files::tasks_dir() {
+        Some(dir) => Ok(dir),
+        None => bail!("{}", tasty_i18n::t("cli.agent.workflow_def_no_home")),
+    }
+}
+
+/// 꺼낸 task 를 task 정의 폴더에 저장한다.
+fn store_tasks(tasks: &Path, extracted: &[Extracted]) -> Result<()> {
+    for task in extracted {
+        files::save(tasks, Some(&task.id), &task.content)
+            .map_err(|e| anyhow::anyhow!(super::task_defs::task_error(&e)))?;
+    }
+    Ok(())
+}
+
+/// 정의에 직접 적힌 task 를 꺼낸다. 오류에는 정의 안의 위치를 붙인다.
+fn extracted(definition: &Value) -> Result<extract::Extraction> {
+    extract::extract(definition).map_err(|error| anyhow::anyhow!(invalid_at(error)))
+}
+
+/// 정의 안의 위치를 붙인 오류 문구.
+pub fn invalid_at((message, location): extract::Located) -> String {
+    tasty_i18n::t_fmt2("cli.agent.workflow_def_invalid_at", &location, &message)
 }
 
 fn valid_name(name: &str) -> bool {
@@ -85,13 +122,21 @@ pub struct Stored {
 
 /// 정의를 저장한다. 이름과 버전은 인자가 먼저이고 없으면 정의의 `name`·`version` 이다. 저장한
 /// 파일에는 그 이름과 버전을 적는다. 같은 버전이 있으면 덮어쓴다.
+///
+/// 정의 안에 직접 적힌 task 는 먼저 `tasks` 폴더에 저장하고, 정의에는 그 task id 를 적는다. 돌려주는
+/// 두 번째 값이 꺼낸 task 다.
 pub fn save(
     root: &Path,
+    tasks: &Path,
     definition: &Value,
     name: Option<&str>,
     version: Option<&str>,
-) -> Result<Stored> {
-    let Some(fields) = definition.as_object() else {
+) -> Result<(Stored, Vec<Extracted>)> {
+    if !definition.is_object() {
+        bail!("{}", tasty_i18n::t("cli.agent.workflow_def_not_object"));
+    }
+    let extraction = extracted(definition)?;
+    let Some(fields) = extraction.definition.as_object() else {
         bail!("{}", tasty_i18n::t("cli.agent.workflow_def_not_object"));
     };
     let from = |key: &str| fields.get(key).and_then(Value::as_str);
@@ -105,71 +150,102 @@ pub fn save(
     let mut stored = fields.clone();
     stored.insert("name".into(), json!(name));
     stored.insert("version".into(), json!(version));
-    let dir = root.join_local(name);
-    std::fs::create_dir_all(&dir)?;
-    let path = dir.join_local(format!("{version}.json"));
-    let text = serde_json::to_string_pretty(&Value::Object(stored))?;
-    // 옆에 쓰고 바꿔 넣어, 쓰다 끊겨도 읽는 쪽이 반쪽 파일을 보지 않는다.
-    let partial = dir.join_local(format!(".{version}.json.partial"));
-    std::fs::write(&partial, text + "\n")?;
-    std::fs::rename(&partial, &path)?;
-    Ok(Stored {
-        name: name.to_string(),
-        version: version.to_string(),
-        saved: tasty_utils::time::now_system(),
-        path,
-    })
+    // task 를 먼저 둔다. 정의가 가리키는 task 가 없는 순간이 생기지 않는다.
+    store_tasks(tasks, &extraction.tasks)?;
+    let path = root.join_local(name).join_local(format!("{version}.json"));
+    let text = serde_json::to_string_pretty(&Value::Object(stored))? + "\n";
+    files::write_beside(&path, text.as_bytes())?;
+    Ok((
+        Stored {
+            name: name.to_string(),
+            version: version.to_string(),
+            saved: tasty_utils::time::now_system(),
+            path,
+        },
+        extraction.tasks,
+    ))
+}
+
+/// 저장본을 읽는다. 자리가 task id 를 가리키는 모양이 아니면 틀린 정의로 거절한다. 오류에는 파일 위치를
+/// 붙인다.
+pub fn load(stored: &Stored) -> Result<Value> {
+    let at = |e: &dyn std::fmt::Display| anyhow::anyhow!("{}: {e}", stored.path.display());
+    let bytes = std::fs::read(&stored.path).map_err(|e| at(&e))?;
+    let definition: Value = serde_json::from_slice(&bytes).map_err(|e| at(&e))?;
+    extract::check_stored(&definition).map_err(|error| at(&invalid_at(error)))?;
+    Ok(definition)
+}
+
+/// 폴더의 항목. 폴더가 없으면 비어 있고, 읽지 못하면 그 위치를 알린다.
+fn entries(dir: &Path) -> Result<Vec<(PathBuf, std::fs::Metadata)>> {
+    let missing = |e: &std::io::Error| e.kind() == std::io::ErrorKind::NotFound;
+    let at = |path: &Path, e: std::io::Error| anyhow::anyhow!("{}: {e}", path.display());
+    let listing = match std::fs::read_dir(dir) {
+        Ok(listing) => listing,
+        Err(e) if missing(&e) => return Ok(Vec::new()),
+        Err(e) => return Err(at(dir, e)),
+    };
+    let mut out = Vec::new();
+    for entry in listing {
+        let path = entry.map_err(|e| at(dir, e))?.path();
+        match std::fs::metadata(&path) {
+            Ok(metadata) => out.push((path, metadata)),
+            // 훑는 사이에 지워진 항목이다. 대상이 없는 링크는 항목이 남아 있으므로 오류다.
+            Err(e) if missing(&e) && std::fs::symlink_metadata(&path).is_err() => {}
+            Err(e) => return Err(at(&path, e)),
+        }
+    }
+    Ok(out)
 }
 
 /// 이름 하나의 저장된 버전. 오래 저장한 것부터다(마지막이 가장 최근).
-fn versions(root: &Path, name: &str) -> Vec<Stored> {
-    let mut out: Vec<Stored> = std::fs::read_dir(root.join_local(name))
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|entry| {
-            let path = entry.path();
-            let version = path
-                .file_name()?
-                .to_str()?
-                .strip_suffix(".json")?
-                .to_string();
-            let saved = entry.metadata().ok()?.modified().ok()?;
-            valid_version(&version).then(|| Stored {
-                name: name.to_string(),
-                version,
-                path,
-                saved,
-            })
-        })
-        .collect();
+fn versions(root: &Path, name: &str) -> Result<Vec<Stored>> {
+    let mut out = Vec::new();
+    for (path, metadata) in entries(&root.join_local(name))? {
+        let Some(version) = path
+            .file_name()
+            .and_then(|file| file.to_str()?.strip_suffix(".json"))
+            .filter(|version| valid_version(version))
+            .map(String::from)
+        else {
+            continue;
+        };
+        out.push(Stored {
+            name: name.to_string(),
+            version,
+            saved: metadata.modified()?,
+            path,
+        });
+    }
     out.sort_by(|a, b| {
         a.saved
             .cmp(&b.saved)
             .then_with(|| a.version.cmp(&b.version))
     });
-    out
+    Ok(out)
 }
 
 /// 저장된 정의 전체. 이름 순이고 이름 안에서는 오래 저장한 것부터다.
-pub fn list(root: &Path) -> Vec<Stored> {
-    let mut names: Vec<String> = std::fs::read_dir(root)
+pub fn list(root: &Path) -> Result<Vec<Stored>> {
+    let mut names: Vec<String> = entries(root)?
         .into_iter()
-        .flatten()
-        .flatten()
-        .filter(|entry| entry.path().is_dir())
-        .filter_map(|entry| entry.file_name().into_string().ok())
+        .filter(|(_, metadata)| metadata.is_dir())
+        .filter_map(|(path, _)| Some(path.file_name()?.to_str()?.to_string()))
         .filter(|name| valid_name(name))
         .collect();
     names.sort();
-    names.iter().flat_map(|name| versions(root, name)).collect()
+    let mut out = Vec::new();
+    for name in &names {
+        out.extend(versions(root, name)?);
+    }
+    Ok(out)
 }
 
 /// `이름[@버전]` 이 가리키는 저장본. 버전을 생략하면 가장 최근에 저장한 것이다.
 pub fn resolve(root: &Path, reference: &str) -> Result<Stored> {
     let (name, version) = split_reference(reference);
     check(name, version)?;
-    let all = versions(root, name);
+    let all = versions(root, name)?;
     let found = match version {
         Some(version) => all.into_iter().find(|s| s.version == version),
         None => all.into_iter().next_back(),
@@ -190,7 +266,7 @@ pub fn delete(root: &Path, reference: &str, all: bool) -> Result<Vec<Stored>> {
     check(name, version)?;
     let targets = match (version, all) {
         (Some(_), _) => vec![resolve(root, reference)?],
-        (None, true) => versions(root, name),
+        (None, true) => versions(root, name)?,
         (None, false) => bail!(
             "{}",
             tasty_i18n::t_fmt("cli.agent.workflow_def_delete_needs_version", name)
@@ -216,6 +292,14 @@ fn row(stored: &Stored) -> Value {
     json!({"name": stored.name, "version": stored.version, "path": stored.path})
 }
 
+fn task_row(task: &Extracted) -> Value {
+    let mut row = json!({"id": task.id});
+    if let Some(name) = task.content.get("name") {
+        row["name"] = name.clone();
+    }
+    row
+}
+
 fn print(value: &Value) -> Result<()> {
     crate::out::outln!("{}", serde_json::to_string_pretty(value)?)?;
     Ok(())
@@ -230,8 +314,16 @@ pub struct Save<'a> {
 impl ClientCommand for Save<'_> {
     fn run(self: Box<Self>, _ctx: &ClientCtx<'_>) -> Result<()> {
         let definition = crate::request::read_json_file(self.file);
-        let stored = save(&library()?, &definition, self.name, self.version)?;
-        print(&row(&stored))
+        let (stored, tasks) = save(
+            &library()?,
+            &task_library()?,
+            &definition,
+            self.name,
+            self.version,
+        )?;
+        let mut row = row(&stored);
+        row["tasks"] = tasks.iter().map(task_row).collect();
+        print(&row)
     }
 }
 
@@ -239,7 +331,7 @@ impl ClientCommand for Save<'_> {
 pub struct List;
 impl ClientCommand for List {
     fn run(self: Box<Self>, _ctx: &ClientCtx<'_>) -> Result<()> {
-        let rows: Vec<Value> = list(&library()?).iter().map(row).collect();
+        let rows: Vec<Value> = list(&library()?)?.iter().map(row).collect();
         print(&json!({ "definitions": rows }))
     }
 }
@@ -260,84 +352,5 @@ impl ClientCommand for Delete<'_> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn definition(version: &str) -> Value {
-        json!({"contract_version": 2, "name": "build-check", "version": version, "jobs": []})
-    }
-
-    /// 저장한 정의가 목록에 나오고, 버전을 생략하면 가장 최근에 저장한 것이 잡힌다. 같은 버전을
-    /// 다시 저장하면 덮어쓴다.
-    #[test]
-    fn a_saved_definition_is_listed_and_the_latest_save_is_the_default() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path();
-        let first = save(root, &definition("1"), None, None).unwrap();
-        assert_eq!(
-            first.path,
-            root.join_local("build-check").join_local("1.json")
-        );
-        tasty_utils::time::sleep(std::time::Duration::from_millis(20));
-        save(root, &definition("2"), None, None).unwrap();
-        let listed: Vec<(String, String)> = list(root)
-            .into_iter()
-            .map(|s| (s.name, s.version))
-            .collect();
-        assert_eq!(
-            listed,
-            [
-                ("build-check".to_string(), "1".to_string()),
-                ("build-check".to_string(), "2".to_string())
-            ]
-        );
-        assert_eq!(resolve(root, "build-check").unwrap().version, "2");
-        assert_eq!(resolve(root, "build-check@1").unwrap().version, "1");
-        assert!(resolve(root, "build-check@9").is_err());
-        assert!(resolve(root, "other").is_err());
-        // 이름과 버전은 인자가 정의보다 먼저다. 저장한 파일에 그 값이 적힌다.
-        let renamed = save(root, &definition("1"), Some("nightly"), Some("2026.12")).unwrap();
-        let text = std::fs::read_to_string(&renamed.path).unwrap();
-        let stored: Value = serde_json::from_str(&text).unwrap();
-        assert_eq!(stored["name"], "nightly");
-        assert_eq!(stored["version"], "2026.12");
-        assert_eq!(list(root).len(), 3);
-    }
-
-    /// 이름과 버전으로 저장 폴더 밖을 가리킬 수 없다.
-    #[test]
-    fn a_name_or_version_cannot_leave_the_library() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path();
-        for (name, version) in [
-            ("../x", "1"),
-            ("a/b", "1"),
-            ("ok", "../1"),
-            ("ok", ".hidden"),
-            ("", "1"),
-        ] {
-            assert!(
-                save(root, &definition("1"), Some(name), Some(version)).is_err(),
-                "{name}@{version}"
-            );
-        }
-        assert!(resolve(root, "../x").is_err());
-        assert!(delete(root, "ok@../1", false).is_err());
-        assert!(list(root).is_empty());
-    }
-
-    /// 버전을 적지 않은 삭제는 `all` 이 있어야 한다. 마지막 버전을 지우면 이름도 목록에서 빠진다.
-    #[test]
-    fn deleting_needs_a_version_or_all() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path();
-        save(root, &definition("1"), None, None).unwrap();
-        save(root, &definition("2"), None, None).unwrap();
-        assert!(delete(root, "build-check", false).is_err());
-        assert_eq!(list(root).len(), 2, "거절한 삭제는 아무것도 지우지 않는다");
-        assert_eq!(delete(root, "build-check@1", false).unwrap().len(), 1);
-        assert_eq!(delete(root, "build-check", true).unwrap().len(), 1);
-        assert!(list(root).is_empty());
-        assert!(!root.join_local("build-check").exists());
-    }
-}
+#[path = "tests/workflow_defs_tests.rs"]
+mod tests;

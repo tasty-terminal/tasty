@@ -2386,6 +2386,34 @@ workflow_def_not_object = "the workflow definition must be a JSON object."
 workflow_def_no_name = "the definition has no `name`. Give one with --name."
 workflow_def_not_found = "no saved workflow definition matches '{}'. See `tasty agent workflow-def-list`."
 workflow_def_delete_needs_version = "give a version as '{}@VERSION', or add --all to delete every version."
+workflow_def_invalid_at = "the definition is not valid at {}: {}"
+task_def_invalid = "the task definition was not stored: {}"
+task_def_invalid_at = "the task definition is not valid at {}: {}"
+task_def_bad_id = "'{}' is not a valid task id. Use 1-64 characters of lowercase letters, digits, '_' and '-'."
+task_def_id_not_of_content = "'{}' has the form of an id made from content, but the id of this content is '{}'. Omit --id or give another id."
+task_def_not_found = "no saved task definition matches '{}'. See `tasty agent task-def-list`."
+task_def_in_use = "task '{}' was not deleted because saved workflow definitions name it: {}."
+workflow_task_ambiguous = "'{}' matches more than one task of the definition: {}. Give one of these task ids to --task."
+task_def_use_unknown = "task '{}' was not deleted because a saved workflow definition could not be read: {}"
+task_def_altered = "{}: the content was changed and no longer matches the version id in the file name. Versions are not edited. Save the new content with `tasty agent task-def-save`."
+task_def_not_object = "a task must be a JSON object"
+task_def_names_workflow = "a task that calls another workflow cannot be a task definition"
+task_def_names_tasks = "a reduce task names the tasks it reads, so it cannot be a task definition"
+task_def_names_session = "an agent task that takes the session of another task cannot be a task definition"
+task_def_unknown_key = "a task definition has no field `{}`"
+task_def_metadata_not_object = "`metadata` must be a JSON object"
+task_def_engine_metadata = "`metadata.{}` is set by the workflow engine and cannot be written in a definition"
+task_def_type_name_only = "type '{}' is given only by name. A task definition is read without the `types` of a workflow definition, so write the type itself"
+task_def_beside_ref = "`{}` cannot be written beside `ref`"
+task_def_undeclared_type = "type '{}' is not declared in `types`"
+task_def_recursive_type = "type '{}' contains itself"
+workflow_def_tasks_not_object = "`tasks` must be a JSON object of task declarations by name"
+workflow_def_declaration_key = "`{}` cannot be written in a task declaration. Write it on the job task that uses the declaration"
+workflow_def_beside_task = "`{}` cannot be written on a job task that names a task"
+workflow_def_use_not_name = "`use` must be the name of a declared task"
+workflow_def_use_unknown = "`use` names a task that is not declared: {}"
+workflow_def_task_kind = "`task` must be a task id or the content of a task"
+workflow_def_needs_task_id = "a task of a saved definition must be given as `task` with a task id"
 inputs_empty = "Error: --inputs must contain at least one task id"
 flag_file_read_failed = "Error: reading {} for {}: {}"
 flag_not_json = "Error: parsing {} as JSON: {}"
@@ -6967,10 +6995,10 @@ help = "A workflow input of type pool_element as `NAME=POOL`: the task that read
 help = "A workflow input of type pool_element as `NAME=POOL/ELEMENT`: an element a terminal took with `pool-acquire`. The task that reads it becomes its owner. Repeat for more inputs"
 
 [cli.help._root.agent.workflow-run.arg.task]
-help = "Run only this task, one the definition declares under `tasks`"
+help = "Run only this task: one the definition declares under `tasks`, or one a job task names, given by the id of the job task, the task id or the `name` of the task"
 
 [cli.help._root.agent.workflow-def-save]
-about = "Save a workflow definition file under a name and version so it can be run later with `workflow-run`. Definitions are kept as files in the `workflows` folder of the Tasty data directory; saving the same name and version again replaces it"
+about = "Save a workflow definition file under a name and version so it can be run later with `workflow-run`. Definitions are kept as files in the `workflows` folder of the Tasty data directory; saving the same name and version again replaces it. Tasks written in the definition are saved as task definitions, and the saved definition names them by id"
 
 [cli.help._root.agent.workflow-def-save.arg.file]
 help = "Workflow JSON file, or `-` to read standard input"
@@ -6992,6 +7020,30 @@ help = "Saved definition as `NAME@VERSION`, or `NAME` together with `--all`"
 
 [cli.help._root.agent.workflow-def-delete.arg.all]
 help = "Delete every saved version of the name"
+
+[cli.help._root.agent.task-def-save]
+about = "Save a task definition file so workflow definitions can name it by id. Task definitions are kept as files in the `tasks` folder of the Tasty data directory. Saving different content under the same id adds a version, and the version saved last is the one a workflow uses"
+
+[cli.help._root.agent.task-def-save.arg.file]
+help = "Task JSON file, or `-` to read standard input"
+
+[cli.help._root.agent.task-def-save.arg.id]
+help = "Id to save under (lowercase letters, digits, `_`, `-`). Omitted = an id made from the content"
+
+[cli.help._root.agent.task-def-list]
+about = "List the saved task definitions with their versions"
+
+[cli.help._root.agent.task-def-get]
+about = "Print a saved task definition"
+
+[cli.help._root.agent.task-def-get.arg.task]
+help = "Saved task as `ID`, or `ID@VERSION` for a version other than the current one"
+
+[cli.help._root.agent.task-def-delete]
+about = "Delete a saved task definition with all its versions. Refused while a saved workflow definition names the task"
+
+[cli.help._root.agent.task-def-delete.arg.task]
+help = "Id of the saved task"
 
 [cli.help._root.agent.workflow-delete]
 about = "Delete a finished workflow run as a whole: its tasks, job records and run record. Tasks of a run cannot be deleted one by one"

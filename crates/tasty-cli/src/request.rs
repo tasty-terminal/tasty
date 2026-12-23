@@ -1076,6 +1076,9 @@ mod caller_agent_id_tests;
 #[cfg(test)]
 #[path = "request/tests/workflow_submit_tests.rs"]
 mod workflow_submit_tests;
+#[cfg(test)]
+#[path = "request/tests/workflow_task_refs_tests.rs"]
+mod workflow_task_refs_tests;
 
 #[cfg(test)]
 mod tests {

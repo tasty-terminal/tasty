@@ -2333,6 +2333,34 @@ workflow_def_not_object = "工作流定义必须是 JSON 对象。"
 workflow_def_no_name = "定义中没有 `name`。请用 --name 指定名称。"
 workflow_def_not_found = "没有与 '{}' 匹配的已保存工作流定义。请用 `tasty agent workflow-def-list` 查看。"
 workflow_def_delete_needs_version = "请以 '{}@VERSION' 指定版本，或加上 --all 删除所有版本。"
+workflow_def_invalid_at = "定义的 {} 处无效：{}"
+task_def_invalid = "未保存任务定义：{}"
+task_def_invalid_at = "任务定义的 {} 处无效：{}"
+task_def_bad_id = "'{}' 不能用作任务 ID。请使用 1-64 个小写字母、数字、'_' 和 '-'。"
+task_def_id_not_of_content = "'{}' 是由内容生成的 ID 的格式，但此内容的 ID 是 '{}'。请省略 --id 或指定其他 ID。"
+task_def_not_found = "没有与 '{}' 匹配的已保存任务定义。请用 `tasty agent task-def-list` 查看。"
+task_def_in_use = "未删除任务 '{}'，因为以下已保存的工作流定义引用了它：{}。"
+workflow_task_ambiguous = "定义中有多个任务与 '{}' 匹配：{}。请将其中一个任务 ID 传给 --task。"
+task_def_use_unknown = "未删除任务 '{}'，因为无法读取已保存的工作流定义：{}"
+task_def_altered = "{}：内容已被修改，与文件名中的版本 ID 不符。已保存的版本不会被改写。请用 `tasty agent task-def-save` 保存新内容。"
+task_def_not_object = "任务必须是 JSON 对象"
+task_def_names_workflow = "调用其他工作流的任务不能作为任务定义"
+task_def_names_tasks = "reduce 任务会引用它读取的任务，因此不能作为任务定义"
+task_def_names_session = "使用其他任务会话的 agent 任务不能作为任务定义"
+task_def_unknown_key = "任务定义没有 `{}` 字段"
+task_def_metadata_not_object = "`metadata` 必须是 JSON 对象"
+task_def_engine_metadata = "`metadata.{}` 由工作流引擎设置，不能写在定义中"
+task_def_type_name_only = "类型 '{}' 只写了名称。读取任务定义时没有工作流定义的 `types`，请直接写出该类型"
+task_def_beside_ref = "`ref` 旁边不能写 `{}`"
+task_def_undeclared_type = "`types` 中没有类型 '{}'"
+task_def_recursive_type = "类型 '{}' 包含自身"
+workflow_def_tasks_not_object = "`tasks` 必须是按名称列出任务声明的 JSON 对象"
+workflow_def_declaration_key = "任务声明中不能写 `{}`。请写在使用该声明的 job 任务上"
+workflow_def_beside_task = "引用任务的 job 任务上不能写 `{}`"
+workflow_def_use_not_name = "`use` 必须是已声明任务的名称"
+workflow_def_use_unknown = "`use` 引用了未声明的任务：{}"
+workflow_def_task_kind = "`task` 必须是任务 ID 或任务内容"
+workflow_def_needs_task_id = "已保存定义中的任务必须在 `task` 中写任务 ID"
 inputs_empty = "错误：--inputs 必须包含至少一个任务 ID"
 flag_file_read_failed = "错误：读取 {} 用于 {} 时失败：{}"
 flag_not_json = "错误：将 {} 解析为 JSON 时失败：{}"
@@ -7078,10 +7106,10 @@ help = "以 `NAME=POOL` 给出一个 pool_element 类型的工作流输入。读
 help = "以 `NAME=POOL/ELEMENT` 给出一个 pool_element 类型的工作流输入，即终端用 `pool-acquire` 取得的元素。读取该输入的任务成为元素的所有者。多个输入时重复此选项"
 
 [cli.help._root.agent.workflow-run.arg.task]
-help = "只运行定义在 `tasks` 中声明的这一个任务"
+help = "只运行此任务：在定义的 `tasks` 中声明的名称，或 job 任务引用的任务（用 job 任务的 ID、任务 ID 或任务的 `name` 指定）"
 
 [cli.help._root.agent.workflow-def-save]
-about = "按名称和版本保存工作流定义文件，之后可用 `workflow-run` 运行。定义以文件形式保存在 Tasty 数据目录的 `workflows` 文件夹中；用相同的名称和版本再次保存会替换原有文件"
+about = "按名称和版本保存工作流定义文件，之后可用 `workflow-run` 运行。定义以文件形式保存在 Tasty 数据目录的 `workflows` 文件夹中；用相同的名称和版本再次保存会替换原有文件。直接写在定义中的任务会另存为任务定义，保存的定义通过 ID 引用这些任务"
 
 [cli.help._root.agent.workflow-def-save.arg.file]
 help = "工作流 JSON 文件，`-` 表示标准输入"
@@ -7103,6 +7131,30 @@ help = "以 `NAME@VERSION` 指定已保存的定义；与 `--all` 一起使用�
 
 [cli.help._root.agent.workflow-def-delete.arg.all]
 help = "删除该名称的所有已保存版本"
+
+[cli.help._root.agent.task-def-save]
+about = "保存任务定义文件，使工作流定义可以通过 ID 引用它。任务定义以文件形式保存在 Tasty 数据目录的 `tasks` 文件夹中。用相同的 ID 保存不同的内容会新增一个版本，工作流使用最后保存的版本"
+
+[cli.help._root.agent.task-def-save.arg.file]
+help = "任务 JSON 文件，`-` 表示标准输入"
+
+[cli.help._root.agent.task-def-save.arg.id]
+help = "保存用的 ID（小写字母、数字、`_`、`-`）。省略 = 由内容生成的 ID"
+
+[cli.help._root.agent.task-def-list]
+about = "列出已保存的任务定义及其版本"
+
+[cli.help._root.agent.task-def-get]
+about = "输出已保存的任务定义"
+
+[cli.help._root.agent.task-def-get.arg.task]
+help = "以 `ID` 指定已保存的任务；若不是当前版本，则用 `ID@VERSION`"
+
+[cli.help._root.agent.task-def-delete]
+about = "删除已保存的任务定义及其所有版本。若已保存的工作流定义引用了该任务，则拒绝删除"
+
+[cli.help._root.agent.task-def-delete.arg.task]
+help = "已保存任务的 ID"
 
 [cli.help._root.agent.workflow-delete]
 about = "整体删除一个已结束的工作流运行：其任务、job 记录和运行记录。属于该工作流运行的任务不能逐个删除"

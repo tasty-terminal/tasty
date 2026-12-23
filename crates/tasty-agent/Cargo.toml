@@ -10,7 +10,9 @@ tasty-contract = { path = "../tasty-contract" }
 tasty-memory = { path = "../tasty-memory" }
 tasty-utils = { path = "../tasty-utils" }
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+# float_roundtrip: 저장한 실수를 다시 읽어도 같은 값이라 task 정의의 판 id 가 그대로다.
+serde_json = { version = "1", features = ["float_roundtrip"] }
+sha2 = "0.10"
 thiserror = "2"
 tracing = "0.1"
 uuid = { version = "1", features = ["v4"] }

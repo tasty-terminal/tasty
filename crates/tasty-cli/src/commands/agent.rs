@@ -238,14 +238,17 @@ pub enum AgentCommands {
         /// becomes its owner. Repeat for more inputs.
         #[arg(long = "input-element", value_name = "NAME=POOL/ELEMENT", value_parser = parse_element_input)]
         element_inputs: Vec<(String, serde_json::Value)>,
-        /// Run only this task, one the definition declares under `tasks`.
+        /// Run only this task: one the definition declares under `tasks`, or
+        /// one a job task names, given by the id of the job task, the task id
+        /// or the `name` of the task.
         #[arg(long, value_name = "NAME")]
         task: Option<String>,
     },
     /// Save a workflow definition file under a name and version so it can be
     /// run later with `workflow-run`. Definitions are kept as files in the
     /// `workflows` folder of the Tasty data directory; saving the same name
-    /// and version again replaces it.
+    /// and version again replaces it. Tasks written in the definition are
+    /// saved as task definitions, and the saved definition names them by id.
     WorkflowDefSave {
         /// Workflow JSON file, or `-` to read standard input.
         file: String,
@@ -267,6 +270,32 @@ pub enum AgentCommands {
         /// Delete every saved version of the name.
         #[arg(long, default_value_t = false)]
         all: bool,
+    },
+    /// Save a task definition file so workflow definitions can name it by id.
+    /// Task definitions are kept as files in the `tasks` folder of the Tasty
+    /// data directory. Saving different content under the same id adds a
+    /// version, and the version saved last is the one a workflow uses.
+    TaskDefSave {
+        /// Task JSON file, or `-` to read standard input.
+        file: String,
+        /// Id to save under (lowercase letters, digits, `_`, `-`). Omitted =
+        /// an id made from the content.
+        #[arg(long)]
+        id: Option<String>,
+    },
+    /// List the saved task definitions with their versions.
+    TaskDefList,
+    /// Print a saved task definition.
+    TaskDefGet {
+        /// Saved task as `ID`, or `ID@VERSION` for a version other than the
+        /// current one.
+        task: String,
+    },
+    /// Delete a saved task definition with all its versions. Refused while a
+    /// saved workflow definition names the task.
+    TaskDefDelete {
+        /// Id of the saved task.
+        task: String,
     },
     /// Delete a finished workflow run as a whole: its tasks, job records and
     /// run record. Tasks of a run cannot be deleted one by one.

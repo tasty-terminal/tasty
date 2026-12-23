@@ -92,6 +92,21 @@ fn classify(command: &Commands) -> Result<Option<Box<dyn ClientCommand + '_>>> {
             definition,
             all: *all,
         }),
+        Commands::Agent {
+            command: AgentCommands::TaskDefSave { file, id },
+        } => Box::new(crate::local::task_defs::Save {
+            file,
+            id: id.as_deref(),
+        }),
+        Commands::Agent {
+            command: AgentCommands::TaskDefList,
+        } => Box::new(crate::local::task_defs::List),
+        Commands::Agent {
+            command: AgentCommands::TaskDefGet { task },
+        } => Box::new(crate::local::task_defs::Get { task }),
+        Commands::Agent {
+            command: AgentCommands::TaskDefDelete { task },
+        } => Box::new(crate::local::task_defs::Delete { task }),
 
         Commands::Agent {
             command: AgentCommands::PoolDefSave { file, name },

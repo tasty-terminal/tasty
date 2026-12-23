@@ -4,8 +4,8 @@ mod workflow;
 
 use crate::commands::{AgentCommands, ReportCommands};
 use crate::format::graph_table::ipc_format;
+use workflow::{Source, text_inputs, workflow_submit};
 pub(crate) use workflow::{read_json_file, workflow_submit_key};
-use workflow::{stored_definition, text_inputs, workflow_submit};
 
 pub(super) fn agent_command_to_method_params(
     command: &AgentCommands,
@@ -108,7 +108,7 @@ pub(super) fn agent_command_to_method_params(
             ..
         } => workflow_submit(
             *dry_run,
-            file,
+            Source::File(file),
             &text_inputs(inputs, file_inputs),
             &with_element_inputs(json_inputs, pool_inputs, element_inputs),
             task.as_deref(),
@@ -125,13 +125,16 @@ pub(super) fn agent_command_to_method_params(
             ..
         } => workflow_submit(
             *dry_run,
-            &stored_definition(definition),
+            Source::Stored(definition),
             &text_inputs(inputs, file_inputs),
             &with_element_inputs(json_inputs, pool_inputs, element_inputs),
             task.as_deref(),
         ),
         WorkflowDefSave { .. } | WorkflowDefList | WorkflowDefDelete { .. } => {
             unreachable!("workflow-def commands run locally")
+        }
+        TaskDefSave { .. } | TaskDefList | TaskDefGet { .. } | TaskDefDelete { .. } => {
+            unreachable!("task-def commands run locally")
         }
         WorkflowDelete { run_id, dry_run } => (
             "agent.workflow_delete",

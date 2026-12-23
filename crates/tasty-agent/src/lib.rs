@@ -13,6 +13,7 @@ pub mod rate_limit;
 pub mod reducer;
 pub mod runner;
 pub mod task;
+pub mod task_def;
 
 use thiserror::Error;
 
