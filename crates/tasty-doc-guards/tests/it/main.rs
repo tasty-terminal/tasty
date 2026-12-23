@@ -62,4 +62,5 @@ mod tar_launcher_script;
 mod terminal_viewport_ownership;
 mod wix_takes_bundled_plugins_from_the_generated_group;
 mod wix_user_data_removal_needs_checkbox;
+mod workflow_crate_depends_only_on_contract;
 mod workspace_lints_are_inherited;

@@ -562,6 +562,8 @@ opt-level = 3
 opt-level = 3
 [profile.dev.package.tasty-utils]
 opt-level = 3
+[profile.dev.package.tasty-workflow]
+opt-level = 3
 [profile.dev.package.tasty-i18n]
 opt-level = 3
 # 폭·링크·선택 검사는 셀마다 반복 실행하므로 개발 빌드에서도 최적화한다.

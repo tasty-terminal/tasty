@@ -1,0 +1,14 @@
+//! 엔진 시험. 가짜 task 쪽과, 쓰기 사이에 멈추는 가짜 저장소 위에서 돈다.
+
+mod support;
+
+mod call_tests;
+mod command_tests;
+mod crash_tests;
+mod definition_tests;
+mod element_tests;
+mod extract_tests;
+mod judge_tests;
+mod result_tests;
+mod route_tests;
+mod wiring_tests;

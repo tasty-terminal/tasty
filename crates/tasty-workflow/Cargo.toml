@@ -1,0 +1,15 @@
+[package]
+name = "tasty-workflow"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Workflow engine of Tasty: definitions, slot wiring, judgment and the request order toward task runs"
+repository = "https://github.com/tasty-terminal/tasty"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tasty-contract = { path = "../tasty-contract" }
+
+[lints]
+workspace = true
