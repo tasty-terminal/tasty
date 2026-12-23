@@ -340,6 +340,70 @@ fn only_the_node_above_in_the_own_network_may_ask_and_only_the_listed_requests()
     assert_eq!(direct.unwrap_err()["code"], -32601);
 }
 
+/// 새 세션을 여는 task에는 답하는 머신이 자기 세션 몫을 더해 판정한다. 접수가 잡는 양과 같다.
+#[test]
+fn a_task_that_opens_a_session_is_judged_with_the_share_of_the_machine_asked() {
+    let net = Net::new();
+    let nodes = network(
+        &net,
+        &[
+            ("m", NetworkRole::Master, &["l"]),
+            ("l", NetworkRole::Leaf, &[]),
+        ],
+    );
+    let answer = |budget: &Value, tasks: Value| {
+        let params = json!({"master": "m", "route": [], "method": "network.offer",
+            "params": {"needs": {"tasks": tasks}}, "timeout_ms": 1000});
+        let answer = nodes[1].answer("m", RELAY_METHOD, params, &|method, _, _| {
+            assert_eq!(method, "agent.budget_list");
+            Ok(budget.clone())
+        });
+        answer.expect("an offer")["can"].clone()
+    };
+    let opens = |now: bool| json!([{"now": now, "session": "claude"}]);
+    // 이어 쓰는 세션은 종류를 싣지 않는다.
+    let goes_on = json!([{"now": true}]);
+    let budget = |used: u32, pressure: &str| {
+        json!({"budget": {"cpu_millis": 2000}, "used": {"cpu_millis": used, "memory_mib": 0},
+            "direct": {"cpu_millis": 0, "memory_mib": 0}, "pressure": pressure,
+            "sessions": {"claude": {"cpu_millis": 500, "memory_mib": 1024}}})
+    };
+
+    assert_eq!(answer(&budget(1500, "normal"), opens(true)), "now");
+    // 메모리 압박으로 보류하는 중이다.
+    assert_eq!(answer(&budget(0, "hold"), opens(true)), "busy");
+    assert_eq!(answer(&budget(0, "hold"), opens(false)), "now");
+    assert_eq!(answer(&budget(0, "hold"), goes_on.clone()), "now");
+    // 남은 몫이 세션 몫보다 적다.
+    assert_eq!(answer(&budget(1501, "normal"), opens(true)), "busy");
+    assert_eq!(answer(&budget(1501, "normal"), opens(false)), "now");
+    assert_eq!(answer(&budget(1501, "normal"), goes_on), "now");
+    // task가 적은 요구와 세션 몫을 더한 것이 총량을 넘으면 기다려도 받을 수 없다.
+    for now in [true, false] {
+        let asks = |cpu: u32| json!([{"now": now, "session": "claude", "cpu_millis": cpu}]);
+        assert_eq!(answer(&budget(0, "normal"), asks(1500)), "now");
+        assert_eq!(answer(&budget(0, "normal"), asks(1501)), "never");
+    }
+
+    // 세션 몫을 정하지 않았거나 다른 종류에만 정한 머신은 더할 것이 없다.
+    for sessions in [
+        Value::Null,
+        json!({"codex": {"cpu_millis": 500, "memory_mib": 0}}),
+    ] {
+        let mut without = budget(2000, "hold");
+        without["sessions"] = sessions;
+        assert_eq!(answer(&without, opens(true)), "now");
+    }
+    // 예산이 없는 머신은 세션 몫이 있어도 막지 않는다.
+    let mut unlimited = budget(2000, "normal");
+    unlimited["budget"] = json!({});
+    unlimited
+        .as_object_mut()
+        .expect("an object")
+        .remove("pressure");
+    assert_eq!(answer(&unlimited, opens(true)), "now");
+}
+
 /// 함께 맡긴 task에 밖의 끝난 모양을 채우고 그 가운데 하나를 취소한다. 허브를 거쳐 맡은 머신에만 닿는다.
 #[test]
 fn the_tasks_placed_together_are_filled_and_cancelled_on_their_machine() {

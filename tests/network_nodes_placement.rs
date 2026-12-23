@@ -214,6 +214,69 @@ fn an_agent_task_reaches_the_machine_with_a_session_that_closes_when_done() {
     );
 }
 
+/// 자원을 적지 않은 agent task도 새 세션을 열면 맡을 머신의 세션 몫이 필요하다. 몫이 들어갈 자리가 없는 머신에는
+/// 맡기지 않는다. 이 시험의 provider는 없으므로, 맡겼다면 그 머신이 정의를 거절한 까닭이 남는다.
+#[test]
+fn an_agent_task_waits_until_the_machine_has_room_for_its_session() {
+    let provider = "no-such-provider";
+    let node = TastyInstance::spawn();
+    let share = |cpu: &str| {
+        node.call("agent.budget_set", json!({"session": provider, "cpu": cpu}));
+    };
+    node.call("agent.budget_set", json!({"cpu": "2"}));
+    let master = master_with(&node);
+    let ask = || {
+        let slot = json!({"id": "build", "task": {
+            "labels": ["only.node"],
+            "command": {"kind": "agent", "provider": provider,
+                "session": {"kind": "new"}, "instruction": "do it"}}});
+        submit_slot(&master, &json!({}), &slot, &json!({}))
+    };
+
+    // 세션 몫이 예산 전체보다 크면 기다려도 받을 수 없다.
+    share("3");
+    let job = finished(&master, &ask());
+    assert_eq!(job["state"], "failed", "{job}");
+    let record = record_of(&master, &job).to_string();
+    assert!(
+        record.contains("limit 'cpu' is smaller than what a task asks for"),
+        "{record}"
+    );
+
+    // 남은 몫이 세션 몫보다 적은 동안에는 기다린다.
+    share("1500m");
+    let taken = node.call(
+        "agent.budget_reserve",
+        json!({"cpu": "1", "holder": "someone", "ttl_ms": 600_000}),
+    );
+    let id = ask();
+    let mut last = Value::Null;
+    let waits = tasty_utils::test_wait::holds_by_every(
+        Instant::now() + Duration::from_secs(60),
+        Duration::from_millis(100),
+        |_| {
+            let run = view(&master, &id);
+            last = run["jobs"][0]["slots"][0]["task_run"]
+                .as_str()
+                .map_or(run.clone(), |task| {
+                    common::stored_task_run(|m, p| master.call(m, p), task)
+                });
+            last.to_string().contains("limit 'cpu' is in use") || run["state"] == "finished"
+        },
+    );
+    assert!(waits, "{last}");
+    assert!(last.to_string().contains("limit 'cpu' is in use"), "{last}");
+    assert_eq!(runs(&node), 0);
+
+    node.call("agent.budget_release", json!({"id": taken["id"]}));
+    let job = finished(&master, &id);
+    let record = record_of(&master, &job).to_string();
+    assert!(
+        record.contains("machine node-a refused the task") && record.contains(provider),
+        "{record}"
+    );
+}
+
 /// 요소를 받는 task는 그 풀을 정의한 머신으로만 간다. 정의한 머신이 없으면 기다리지 않고 실패한다.
 #[test]
 fn a_task_that_takes_an_element_runs_on_the_machine_that_defines_the_pool() {

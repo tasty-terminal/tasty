@@ -43,6 +43,7 @@ pub(crate) fn needs(task: &Value) -> Result<TaskNeeds, String> {
     let mut needs = TaskNeeds {
         labels: names(task, "labels"),
         pools: names(task, "pools"),
+        session: task["session"].as_str().map(str::to_string),
         now: task["now"] == true,
         ..TaskNeeds::default()
     };

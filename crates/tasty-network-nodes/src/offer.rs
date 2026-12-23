@@ -23,6 +23,10 @@ pub struct TaskNeeds {
     pub memory_mib: u32,
     /// 이름 붙인 한도와 쓰는 양.
     pub limits: BTreeMap<String, u32>,
+    /// 새로 여는 agent 세션의 종류. 세션 하나의 몫은 머신마다 다르므로, 답하는 머신이 자기 몫을 `cpu_millis`와
+    /// `memory_mib`에 더한 뒤 [`judge`]에 넘긴다.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub session: Option<String>,
     /// 요소를 받을 자원 풀.
     pub pools: Vec<String>,
     /// 맡기자마자 도는 task인가. 아니면 지금 자리가 없어도 맡을 수 있으므로 기다려도 받을 수 없는지만 본다.
@@ -100,7 +104,7 @@ pub enum PoolView {
     Unread(String),
 }
 
-/// `budget`은 예산 조회의 답, `pools`는 [`Needs::pools`]마다의 조회다.
+/// `needs`에는 새 세션의 몫이 이미 더해져 있어야 한다([`TaskNeeds::session`]). `budget`은 예산 조회의 답, `pools`는 [`Needs::pools`]마다의 조회다.
 pub fn judge(needs: &Needs, budget: &Value, pools: &BTreeMap<String, PoolView>) -> Offer {
     let mut values = BTreeMap::new();
     let mut verdict = Verdict::default();
@@ -120,6 +124,13 @@ pub fn judge(needs: &Needs, budget: &Value, pools: &BTreeMap<String, PoolView>) 
             });
             verdict.weigh(name, want, taken, limit, task.now);
         }
+    }
+    // 메모리 압박으로 새 승인을 보류하는 동안에는 맡겨도 승인되지 않는다. 요구가 없는 task는 보류에 걸리지 않는다.
+    let held = |task: &TaskNeeds| {
+        task.now && (task.cpu_millis > 0 || task.memory_mib > 0 || !task.limits.is_empty())
+    };
+    if budget["pressure"] == "hold" && needs.tasks.iter().any(held) {
+        verdict.busy("the memory of this machine is low".into());
     }
     for task in &needs.tasks {
         for (name, want) in &task.limits {
@@ -307,6 +318,25 @@ mod tests {
         over["budget"]["cpu_millis"] = json!(3500);
         let offer = judge(&needs(&[cpu(0)]), &over, &BTreeMap::new());
         assert_eq!(offer.can, Can::Busy);
+    }
+
+    #[test]
+    fn a_machine_low_on_memory_takes_only_tasks_that_ask_for_nothing_now() {
+        let can = |pressure: &str, task: TaskNeeds| {
+            let mut budget = budget();
+            budget["pressure"] = json!(pressure);
+            judge(&needs(&[task]), &budget, &BTreeMap::new()).can
+        };
+        assert_eq!(can("normal", cpu(500)), Can::Now);
+        assert_eq!(can("hold", cpu(500)), Can::Busy);
+        assert_eq!(can("hold", gpu(1)), Can::Busy);
+        assert_eq!(can("hold", cpu(0)), Can::Now);
+        let later = TaskNeeds {
+            now: false,
+            ..cpu(500)
+        };
+        assert_eq!(can("hold", later), Can::Now);
+        assert_eq!(can("hold", cpu(9000)), Can::Never);
     }
 
     #[test]

@@ -299,6 +299,21 @@ pub struct RunnerDemand {
 }
 
 impl RunnerDemand {
+    /// 승인될 때 잡는 CPU·메모리: 요구량과 새 세션의 대기분을 더한 것. 다른 머신에 "지금 받을 수 있는가"를 답할
+    /// 때도 이 양으로 판정한다.
+    pub fn held(&self) -> Amount {
+        Amount {
+            cpu_millis: self
+                .amount
+                .cpu_millis
+                .saturating_add(self.session.cpu_millis),
+            memory_mib: self
+                .amount
+                .memory_mib
+                .saturating_add(self.session.memory_mib),
+        }
+    }
+
     pub fn is_zero(&self) -> bool {
         self.amount.is_zero() && self.session.is_zero() && self.limits.is_empty()
     }
@@ -333,15 +348,10 @@ pub fn runner_request_for(
     demand: RunnerDemand,
     ctx: &Context<'_>,
 ) -> GateDecision {
+    let amount = demand.held();
     let RunnerDemand {
-        amount,
-        session,
-        limits,
+        session, limits, ..
     } = demand;
-    let amount = Amount {
-        cpu_millis: amount.cpu_millis.saturating_add(session.cpu_millis),
-        memory_mib: amount.memory_mib.saturating_add(session.memory_mib),
-    };
     let idx = match ledger.runner_index(workspace_id, task_id) {
         Some(i) => i,
         None => {

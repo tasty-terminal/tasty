@@ -8,6 +8,7 @@ repository = "https://github.com/tasty-terminal/tasty"
 
 [dependencies]
 # Workspace crates
+tasty-agent = { path = "../tasty-agent" }
 tasty-ipc = { path = "../tasty-ipc" }
 tasty-network-nodes = { path = "../tasty-network-nodes" }
 tasty-settings = { path = "../tasty-settings" }

@@ -8,7 +8,9 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use rand::Rng as _;
+use serde::Deserialize as _;
 use serde_json::{Value, json};
+use tasty_agent::budget::{Amount, RunnerDemand};
 use tasty_ipc::protocol::ERR_IDEMPOTENCY_KEY_CONFLICT;
 use tasty_network_nodes::offer::{Can, PoolView, judge};
 use tasty_network_nodes::placement::{Candidate, Choice, Failure, Found, Submitted};
@@ -33,6 +35,7 @@ const REQUEST_WAIT: Duration = Duration::from_secs(30);
 /// 이 머신을 머신 목록에 한 번 올렸다는 표지.
 const SEEDED_FILE: &str = "self-seeded";
 const INVALID_PARAMS: i64 = -32602;
+const INTERNAL_ERROR: i64 = -32603;
 const NOT_CONNECTED: &str = "that node is not a connected node of the stored graph";
 /// workflow 요청을 받지 않았다. 까닭은 `data.reason`에 있다.
 const WORKFLOW_REFUSED: i64 = -32023;
@@ -79,6 +82,35 @@ fn failed(error: CallError) -> Failure {
     }
 }
 
+/// 새 세션을 여는 task의 요구를, 이 머신이 접수할 때 잡는 양([`RunnerDemand::held`])으로 바꾼다. `budget`은 이
+/// 머신의 예산 조회다.
+fn add_session_shares(needs: &mut Needs, budget: &Value) -> Result<(), Value> {
+    for task in &mut needs.tasks {
+        // 몫을 정하지 않은 종류의 세션은 아무것도 차지하지 않는다.
+        let share = task
+            .session
+            .take()
+            .and_then(|kind| budget["sessions"].get(kind));
+        let Some(share) = share else {
+            continue;
+        };
+        let session = Amount::deserialize(share).map_err(|error| {
+            json!({ "code": INTERNAL_ERROR, "message": format!("Invalid session share: {error}") })
+        })?;
+        let demand = RunnerDemand {
+            amount: Amount {
+                cpu_millis: task.cpu_millis,
+                memory_mib: task.memory_mib,
+            },
+            session,
+            ..Default::default()
+        };
+        let held = demand.held();
+        (task.cpu_millis, task.memory_mib) = (held.cpu_millis, held.memory_mib);
+    }
+    Ok(())
+}
+
 fn unexpected(method: &str) -> Failure {
     Failure::NoAnswer(format!("{method} answered an unexpected shape"))
 }
@@ -86,7 +118,7 @@ fn unexpected(method: &str) -> Failure {
 impl NetworkNodes {
     /// 가능 여부에 답한다. 이 머신의 예산과 자원 풀을 조회해 판정할 뿐이고 자원을 잡지 않는다.
     pub(crate) fn answer_offer(&self, params: &Value, host: HostCall<'_>) -> Result<Value, Value> {
-        let needs: Needs = serde_json::from_value(params["needs"].clone()).map_err(
+        let mut needs: Needs = serde_json::from_value(params["needs"].clone()).map_err(
             |error| json!({ "code": INVALID_PARAMS, "message": format!("Invalid needs: {error}") }),
         )?;
         if let Err(refusal) = self.takes_work() {
@@ -97,6 +129,7 @@ impl NetworkNodes {
             }));
         }
         let budget = host("agent.budget_list", json!({}), None)?;
+        add_session_shares(&mut needs, &budget)?;
         let mut pools = BTreeMap::new();
         for name in needs.pools() {
             let view = match host("agent.pool_list", json!({ "pool": name }), None) {

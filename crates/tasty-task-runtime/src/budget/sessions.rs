@@ -6,7 +6,7 @@
 //! 같은 알림을 다시 반영해도 결과가 같다(열기는 같은 세대가 있으면 그대로 두고, 닫기는 없으면
 //! 아무것도 지우지 않는다).
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 
 use tasty_agent::budget::{Amount, Context, Ledger, direct};
 
@@ -50,6 +50,15 @@ impl BudgetRuntime {
     /// 뜰 때 값 그대로 둔다.
     pub fn set_session_amounts(&self, amounts: HashMap<String, Amount>) {
         lock(&self.sessions).amounts = amounts;
+    }
+
+    /// 사용량 값을 정한 종류 전부.
+    pub fn session_amounts(&self) -> BTreeMap<String, Amount> {
+        let sessions = lock(&self.sessions);
+        let amounts = sessions.amounts.iter();
+        amounts
+            .map(|(kind, amount)| (kind.clone(), *amount))
+            .collect()
     }
 
     /// 그 종류 세션 하나의 사용량 값. 적지 않은 종류는 0 이다(장부에는 개수만 보인다).

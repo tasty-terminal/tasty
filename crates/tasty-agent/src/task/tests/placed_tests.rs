@@ -281,6 +281,58 @@ fn an_agent_task_is_placed_only_with_a_new_session_and_closes_it() {
         json!({"kind": "new", "cwd": "/work", "options": options, "close_when_done": true})
     );
     assert_eq!(task["input_mapping"], json!({"input_block": true}));
+    // 맡을 머신이 자기 세션 몫을 더해 판정한다.
+    let needs = &local["command"]["params"]["tasks"];
+    assert_eq!(
+        *needs,
+        json!([{"labels": [], "now": true, "session": "claude"}])
+    );
+}
+
+/// 새로 여는 세션의 종류만 싣는다. 이어 쓰는 세션은 이미 그 머신의 장부에 있다.
+#[test]
+fn only_a_task_that_opens_a_session_asks_for_room_for_it() {
+    let agent = |session: Value| {
+        json!({"command": {"kind": "agent", "provider": "codex", "instruction": "go",
+            "session": session},
+            "input_schema": {"type": "object", "fields": {"s": {"type": "json"}}}})
+    };
+    let tasks = BTreeMap::from([
+        ("a".into(), shared(agent(json!({"kind": "new"})), &[], true)),
+        (
+            "b".into(),
+            shared(
+                agent(json!({"kind": "from_input", "pointer": "/s"})),
+                &["a"],
+                false,
+            ),
+        ),
+        (
+            "c".into(),
+            shared(agent(json!({"kind": "new"})), &[], false),
+        ),
+        (
+            "d".into(),
+            shared(
+                json!({"command": {"kind": "run", "command": ["true"]}}),
+                &[],
+                true,
+            ),
+        ),
+    ]);
+    let local = bundled(&["a", "b", "c", "d"], &tasks);
+    let asked = local["command"]["params"]["tasks"].as_array().unwrap();
+    let asked: Vec<_> = asked.iter().map(|t| (&t["session"], &t["now"])).collect();
+    let (codex, none, now, later) = (json!("codex"), Value::Null, json!(true), json!(false));
+    assert_eq!(
+        asked,
+        [
+            (&codex, &now),
+            (&none, &later),
+            (&codex, &later),
+            (&none, &now)
+        ]
+    );
 }
 
 #[test]

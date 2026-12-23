@@ -324,6 +324,11 @@ pub fn handle_budget_list(core: &AppServices, id: Value, params: &Value) -> Json
                 .confirm_sessions(confirmed.load(std::sync::atomic::Ordering::Relaxed));
             match serde_json::to_value(view) {
                 Ok(mut v) => {
+                    // 새 세션을 여는 작업을 이 머신에 맡길 수 있는지 판정하는 쪽이 읽는다.
+                    let sessions = core.tasks.budget().session_amounts();
+                    if !sessions.is_empty() {
+                        v["sessions"] = json!(sessions);
+                    }
                     // 장부는 인스턴스마다 따로다. 이 장비의 다른 인스턴스도 예산을 나눠 주고 있으면
                     // 두 예산의 합이 장비를 넘을 수 있어 그 사실을 함께 싣는다.
                     let others = crate::app::settings::budget_settings::other_instances();

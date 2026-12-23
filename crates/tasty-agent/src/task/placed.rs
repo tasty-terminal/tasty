@@ -151,11 +151,23 @@ pub fn placeable(content: &Value) -> Result<Placement, TaskFailure> {
     Ok(Placement::Away { session })
 }
 
-/// 맡은 머신이 갖춰야 하는 것. `pools` 는 요소를 새로 받을 풀이고, `now` 는 맡기자마자 도는가다.
+/// 맡은 머신에서 새 세션을 여는 내용이면 그 종류(provider).
+fn opened_session(content: &Value) -> Option<&str> {
+    if command_kind(content) != Some("agent") || check_agent_session(content) != Ok(None) {
+        return None;
+    }
+    content.pointer("/command/provider")?.as_str()
+}
+
+/// 맡은 머신이 갖춰야 하는 것. `pools` 는 요소를 새로 받을 풀이고, `now` 는 맡기자마자 도는가다. 새로 열 세션은
+/// 종류만 싣는다. 세션 하나의 몫은 머신마다 달라 그 머신이 더한다.
 pub fn needs(content: &Value, pools: &BTreeSet<String>, now: bool) -> Result<Value, TaskFailure> {
     let mut needs = json!({ "labels": labels_of(content)?, "now": now });
     if let Some(resources) = content.pointer("/metadata/resources") {
         needs["resources"] = resources.clone();
+    }
+    if let Some(kind) = opened_session(content) {
+        needs["session"] = json!(kind);
     }
     // 고르는 쪽이 후보를 거르는 데 쓴다: 그 머신에 있어야 하는 풀.
     if !pools.is_empty() {
