@@ -35,7 +35,7 @@ mod terminal_read;
 
 mod file_download;
 pub(crate) mod saved_row;
-mod user_waits;
+pub(crate) mod user_waits;
 mod wire;
 pub(crate) mod workspace_close;
 

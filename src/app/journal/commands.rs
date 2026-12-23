@@ -14,6 +14,7 @@ mod forwarding;
 #[cfg(not(feature = "gui"))]
 mod headless;
 pub(crate) mod inbound;
+mod input_order;
 mod intents;
 pub(crate) mod live_resume;
 mod local;
@@ -242,6 +243,14 @@ pub(super) struct Commands {
     /// 다음 `admit_intent_request`가 가져갈 run. 호출자가 admission 앞뒤로 넣고 비운다.
     intent_completion: Option<u64>,
     completed_live: Vec<(live_resume::Resume, JsonRpcResponse)>,
+    /// 보류한 요청 뒤에 온 사용자 입력. 대상 터미널은 이미 떠 있다.
+    #[cfg(feature = "gui")]
+    held_user_inputs: Vec<input_order::UserInput>,
+    /// 보류했다가 쓴 연속 캡처 대기열 붙여넣기의 결과. 창이 멈춘 동안에도 쓰므로 App이 나중에 거둔다.
+    #[cfg(feature = "gui")]
+    ended_pastes: Vec<crate::app::screenshot::screenshot_queue::run::TicketEnd>,
+    /// 다음에 보류할 입력의 도착 순서.
+    input_order: u64,
     completed_remote: Vec<(inbound::RemoteReply, JsonRpcResponse)>,
     completed_host_events: Vec<(EngineId, notification::Notification)>,
     /// 플러그인의 spawn·respawn 이 확정한 세션. 예산 장부에 알린 뒤 비운다.
@@ -312,6 +321,10 @@ impl Commands {
         self.completed_live
             .iter()
             .any(|(resume, _)| resume.engine == engine)
+            || self
+                .held_user_inputs
+                .iter()
+                .any(|input| input.engine == engine)
             || self.pending.values().any(|pending| {
                 matches!(&pending.reply,Reply::Resume(resume) if resume.engine==engine)
                     || pending
@@ -468,30 +481,9 @@ impl JournalApplication {
             .len()
             + crate::runtime::journaling::journal_product::request_size(&work)
             + reply_weight(&reply);
-        let held: usize = self
-            .commands
-            .pending
-            .values()
-            .map(|pending| pending.bytes)
-            .sum::<usize>()
-            .saturating_add(
-                self.commands
-                    .completed_live
-                    .iter()
-                    .map(|(resume, _)| resume.weight())
-                    .sum::<usize>(),
-            );
-        if self.commands.pending.len() + self.commands.completed_live.len() >= MAX_PENDING
-            || held.saturating_add(bytes) > tasty_ipc::admission::QUEUED_BYTES_LIMIT
-        {
-            self.commands.deliver(
-                reply,
-                JsonRpcResponse::error(
-                    request.id.clone().unwrap_or_default(),
-                    crate::ipc::protocol::ERR_COMMAND_QUEUE_FULL,
-                    "structure admission queue is full",
-                ),
-            );
+        if self.commands.is_full(bytes) {
+            self.commands
+                .deliver(reply, queue_full(request.id.clone().unwrap_or_default()));
             (self.wake)();
             return;
         }
@@ -610,13 +602,7 @@ impl JournalApplication {
             .values()
             .map(|pending| pending.bytes)
             .sum::<usize>()
-            .saturating_add(
-                self.commands
-                    .completed_live
-                    .iter()
-                    .map(|(resume, _)| resume.weight())
-                    .sum::<usize>(),
-            );
+            .saturating_add(self.commands.waiting_input_weight());
         if total > tasty_ipc::admission::QUEUED_BYTES_LIMIT {
             let response = JsonRpcResponse::error(
                 serde_json::Value::Null,
@@ -889,6 +875,8 @@ impl JournalApplication {
                 JsonRpcResponse::internal_error(serde_json::Value::Null, reason),
             );
         }
+        #[cfg(feature = "gui")]
+        self.commands.drop_user_inputs(reason);
         for (_, pending) in std::mem::take(&mut self.commands.pending) {
             self.commands.deliver(
                 pending.reply,
@@ -947,6 +935,14 @@ fn retry_outcome(
         Err(JournalError::KeyConflict) => Some(O::Conflicted),
         _ => None,
     }
+}
+
+fn queue_full(id: serde_json::Value) -> JsonRpcResponse {
+    JsonRpcResponse::error(
+        id,
+        crate::ipc::protocol::ERR_COMMAND_QUEUE_FULL,
+        "structure admission queue is full",
+    )
 }
 
 fn oversized_response(id: serde_json::Value) -> JsonRpcResponse {

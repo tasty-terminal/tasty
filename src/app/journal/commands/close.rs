@@ -594,13 +594,7 @@ impl JournalApplication {
             .filter(|(other, _)| **other != ticket)
             .map(|(_, pending)| pending.bytes)
             .fold(0usize, usize::saturating_add)
-            .saturating_add(
-                self.commands
-                    .completed_live
-                    .iter()
-                    .map(|(resume, _)| resume.weight())
-                    .fold(0usize, usize::saturating_add),
-            );
+            .saturating_add(self.commands.waiting_input_weight());
         let pending = self
             .commands
             .pending

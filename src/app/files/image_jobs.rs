@@ -174,7 +174,7 @@ impl crate::app::App {
             file,
         } = saved;
         match (file, request.queue_ticket) {
-            (Ok(file), _) => self.deliver_saved_paste(engine, &request, file),
+            (Ok(file), _) => self.deliver_saved_paste(engine, request, file),
             (Err(reason), Some(ticket)) => {
                 tracing::warn!(%reason, "capture queue paste copy failed");
                 self.end_queue_paste(ticket, PasteRejection::SaveFailed);
@@ -196,32 +196,23 @@ impl crate::app::App {
         });
     }
 
-    /// 경로를 입력하지 못한 파일은 여기서 결과와 함께 버려져 회수된다.
+    /// 같은 터미널에 먼저 보류한 입력이 있으면 경로도 그 뒤에 보류한다.
     fn deliver_saved_paste(
         &mut self,
         engine: crate::runtime::engine::engine_session::EngineId,
-        request: &paste::PasteRequest,
+        request: paste::PasteRequest,
         file: paste::SavedFile,
     ) {
-        let Some(mut engine) = self.engines.get_mut(engine) else {
-            tracing::debug!("clipboard image saved after its engine retired; file removed");
-            if let Some(ticket) = request.queue_ticket {
-                self.end_queue_paste(ticket, PasteRejection::Shutdown);
-            }
+        if self
+            .input_waits_behind(engine, request.target.surface_id())
+            .is_some()
+        {
+            self.journal.hold_saved_image(engine, request, file);
             return;
-        };
-        let delivery = paste::deliver(&mut engine, request, file);
-        if delivery != paste::PasteDelivery::Delivered {
-            tracing::debug!(
-                ?delivery,
-                "clipboard image path not delivered; file removed"
-            );
         }
-        if let Some(ticket) = request.queue_ticket {
-            self.finish_queue_ticket(TicketEnd {
-                ticket,
-                outcome: paste::ticket_outcome(&delivery),
-            });
+        let end = paste::finish(self.engines.get_mut(engine).as_mut(), &request, file);
+        if let Some(end) = end {
+            self.finish_queue_ticket(end);
         }
     }
 

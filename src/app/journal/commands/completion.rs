@@ -515,6 +515,12 @@ impl JournalApplication {
                 .iter()
                 .find(|session| session.id == resume.engine)
                 .and_then(|session| session.runtime.terminals.generation(resume.surface));
+            let produced = sessions
+                .iter()
+                .find(|session| session.id == resume.engine)
+                .and_then(|session| session.core_state.find_surface_by_id(resume.surface))
+                .and_then(|surface| surface.activation_generation);
+            self.share_activation(resume, produced);
         }
         self.commands.opened_sessions.extend(tag_plugin_session(
             &pending.reply,

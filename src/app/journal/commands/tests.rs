@@ -789,6 +789,13 @@ mod closing_surfaces;
 #[path = "tests/read_command_tests.rs"]
 mod read_command;
 
+#[path = "tests/input_order_tests.rs"]
+mod input_order;
+
+#[cfg(all(feature = "gui", target_os = "linux"))]
+#[path = "tests/user_input_order_tests.rs"]
+mod user_input_order;
+
 #[test]
 fn each_keyed_journal_request_reports_only_its_initial_retry_decision() {
     use crate::ipc::handler::pipeline::idempotency::RetryOutcome as O;

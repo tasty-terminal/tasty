@@ -98,6 +98,7 @@
 
 ### Fixed
 
+- 다시 시작한 뒤 아직 셸이 뜨지 않은 터미널에 입력을 잇따라 보내면 가끔 [뒤에 보낸 입력이 먼저 들어가던](docs/architecture/index.md) 문제를 고쳤다. `tasty send text`와 플러그인이 보낸 입력, 키보드와 붙여넣기가 모두 온 순서대로 들어간다.
 - 느린 디스크나 응답 없는 네트워크 마운트, 응답 없는 다른 프로그램 때문에 창과 다른 명령이 함께 멈추던 자리를 고쳤다. 터미널을 닫거나 끌 때의 기록 저장, 출력 observer, `pty.spawn`, 스크린샷 저장, 원격 프로필·passkey·hook 설정 읽기, 설정 창의 테마·단축키 가져오기·플러그인 폴더 확인, hub 설치, 탐색기의 경로 확인, OSC 52 클립보드 읽기(X11), 알림음과 Lua 자동실행이 그렇다([메인 루프에서 기다리지 않기](docs/dev-guide/main-loop-waits.md)).
 - 데스크톱 앱에서 workflow의 [agent task](docs/dev-guide/agent-runner.md#agent-task)가 새 세션을 열지 못하고 `target not found`로 실패하던 것을 고쳤다. 플러그인이 workspace를 숫자 id로 지정한 요청도 그 workspace가 있는 창으로 간다.
 - workflow 그래프에서 긴 실행 이름이 러너 상태와 겹치지 않게 줄이고, 상세 패널의 긴 task 실행 id와 job 이름은 패널 안에서 줄을 바꾼다.

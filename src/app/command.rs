@@ -36,6 +36,28 @@ pub(crate) enum SendPayload {
     },
 }
 
+#[cfg(feature = "gui")]
+impl SendPayload {
+    /// 나중에 쓸 입력을 지금의 터미널에 묶는다. 이미 묶인 입력은 원래 터미널을 유지한다.
+    pub(crate) fn bound_to(self, generation: tasty_terminal::ResourceGeneration) -> Self {
+        match self {
+            Self::Bytes(bytes) => Self::Bound { generation, bytes },
+            Self::Text(text) => Self::Bound {
+                generation,
+                bytes: text.into_bytes(),
+            },
+            bound @ Self::Bound { .. } => bound,
+        }
+    }
+
+    pub(crate) fn len(&self) -> usize {
+        match self {
+            Self::Bytes(bytes) | Self::Bound { bytes, .. } => bytes.len(),
+            Self::Text(text) => text.len(),
+        }
+    }
+}
+
 /// 입력에는 비밀번호가 들어갈 수 있어 종류와 바이트 수만 낸다. 이 값을 담은 요청의 `{:?}` 로그에도 적용된다.
 impl std::fmt::Debug for SendPayload {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

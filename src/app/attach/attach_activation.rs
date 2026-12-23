@@ -325,7 +325,13 @@ pub(crate) fn poll(
             crate::remote::server::reject_attach(hub, request.client, reason, None);
             continue;
         }
-        if request.leaves.iter().any(|leaf| leaf.physical.is_none()) {
+        // Input that was held before this attach is written or refused first. The client could
+        // otherwise write ahead of it once the grant is ready.
+        if request
+            .leaves
+            .iter()
+            .any(|leaf| leaf.physical.is_none() || journal.holds_input(request.engine, leaf.id))
+        {
             pending.push(request);
             continue;
         }

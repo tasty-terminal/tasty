@@ -1,13 +1,20 @@
 //! Bounded, process-local input continuation after committed lazy activation.
 //! The journal only sees the activation request. Original input is never a durable replay payload.
+//! The shell is registered before the activation reply returns, so an input that arrives in between
+//! joins the held ones ([`super::input_order`]) instead of being written first.
+use super::input_order::ReadyInput;
 use super::*;
 
 pub(super) struct Resume {
+    /// Arrival order among held inputs. Later targets of one request keep the first order.
+    pub order: u64,
     pub engine: EngineId,
     pub surface: u32,
     checked: crate::ipc::handler::OwnedCheckedRequest,
     reply: Return,
     pub generation: Option<tasty_terminal::ResourceGeneration>,
+    /// The activation `surface` had when this wait began.
+    pub activation: Option<u64>,
     fixed: Option<crate::app::requests_in::terminal_input::PreparedTerminalInput>,
     bindings: crate::app::requests_in::terminal_input::Bindings,
     remaining: std::collections::VecDeque<(u32, Option<u64>)>,
@@ -75,6 +82,10 @@ impl Return {
     }
 }
 impl Resume {
+    /// Every terminal this request writes to, including those that were already running.
+    pub fn targets(&self) -> impl Iterator<Item = u32> + '_ {
+        self.bindings.keys().copied()
+    }
     pub fn weight(&self) -> usize {
         self.checked.weight()
             + std::mem::size_of::<Self>()
@@ -241,18 +252,23 @@ fn deferred(surface: u32, engine: &crate::runtime::engine::engine_access::Engine
             })
             .is_some_and(|placeholder| placeholder.kind == "terminal")
 }
-/// 재개를 보류한 요청이 나중에 다시 실행될 때 필요한 값 — 해석해 둔 입력,
-/// 대상별 리소스 세대, 남은 대상 큐.
-type ResumeCarryOver = (
-    Option<crate::app::requests_in::terminal_input::PreparedTerminalInput>,
-    crate::app::requests_in::terminal_input::Bindings,
-    std::collections::VecDeque<(u32, Option<u64>)>,
-);
+/// 재개를 보류한 요청이 나중에 다시 실행될 때 필요한 값.
+struct HeldInput {
+    fixed: Option<crate::app::requests_in::terminal_input::PreparedTerminalInput>,
+    /// 대상별 리소스 세대.
+    bindings: crate::app::requests_in::terminal_input::Bindings,
+    /// 셸을 띄워야 하는 대상. 비어 있으면 먼저 보류한 입력만 기다린다.
+    remaining: std::collections::VecDeque<(u32, Option<u64>)>,
+    /// 대상이 하나인 입력이 쓰는 surface.
+    surface: u32,
+}
 
+/// 바로 실행할 수 있으면 None이다. `held`는 그 surface에 먼저 보류한 입력이 남았는지 답한다.
 fn plan(
     request: &JsonRpcRequest,
     engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
-) -> Option<ResumeCarryOver> {
+    held: impl Fn(u32) -> bool,
+) -> Option<HeldInput> {
     if !supported(&request.method) {
         return None;
     }
@@ -285,14 +301,28 @@ fn plan(
             )
         })
         .collect::<std::collections::VecDeque<_>>();
-    if remaining.is_empty() {
+    // 점유됐거나 사라진 대상은 기다리지 않고 바로 거절된다.
+    let queued = || {
+        targets.iter().any(|surface| {
+            engine.runtime.terminals.contains(*surface)
+                && !engine.live.occupancy.is_hard_occupied(*surface)
+                && held(*surface)
+        })
+    };
+    if remaining.is_empty() && !queued() {
         return None;
     }
+    let surface = *targets.first()?;
     let bindings = targets
         .into_iter()
         .map(|surface| (surface, engine.runtime.terminals.generation(surface)))
         .collect();
-    Some((fixed, bindings, remaining))
+    Some(HeldInput {
+        fixed,
+        bindings,
+        remaining,
+        surface,
+    })
 }
 impl JournalApplication {
     #[cfg(feature = "gui")]
@@ -304,7 +334,17 @@ impl JournalApplication {
         presentation: impl Fn(EngineId) -> Option<crate::ipc::request_scope::RequestPresentation>,
         effects: &mut Vec<(EngineId, crate::ipc::request_scope::RequestOutputs)>,
     ) {
-        for (resume, response) in std::mem::take(&mut self.commands.completed_live) {
+        for input in self.take_ready_inputs() {
+            let (resume, response) = match input {
+                ReadyInput::Request(resume, response) => (resume, response),
+                ReadyInput::User(input) => {
+                    let mut engine = sessions
+                        .get_mut(input.engine)
+                        .map(|session| session.borrow_mut());
+                    self.write_user_input(input, services, engine.as_mut());
+                    continue;
+                }
+            };
             let id = resume.engine;
             let Some((session, scope)) = sessions.get_mut(id).zip(presentation(id)) else {
                 resume.reject("pending input engine disappeared", manager.as_deref_mut());
@@ -367,47 +407,18 @@ impl JournalApplication {
         id: EngineId,
         engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
     ) -> bool {
-        let Some((fixed, bindings, mut remaining)) = plan(&command.request, engine) else {
+        let Some(held) = plan(&command.request, engine, |surface| {
+            self.commands.holds_input(id, surface)
+        }) else {
             return false;
         };
-        let Some((surface, activation)) = remaining.pop_front() else {
-            return false;
-        };
-        let request = JsonRpcRequest {
-            caller_agent_id: None,
-            jsonrpc: "2.0".into(),
-            method: "intent.wake".into(),
-            params: serde_json::json!({"surface_id":surface,"activation":activation}),
-            id: None,
-            idempotency_key: None,
-            session_token: None,
-            response_timeout_ms: None,
-        };
-        let resume = Resume {
-            engine: id,
-            surface,
-            checked: checked.to_owned_without_key(),
-            reply: Return::Ipc(command.response_tx.clone()),
-            generation: None,
-            fixed,
-            bindings,
-            remaining,
-        };
-        let receipt = self
-            .creations
-            .iter()
-            .filter(|((engine, _), _)| *engine == id)
-            .find_map(|(_, creation)| creation.join_restore(surface, activation));
-        let ticket = self.next_ticket;
-        self.admit_request(
-            &request,
-            Reply::Resume(resume),
-            crate::ipc::handler::pipeline::idempotency::caller_scope(checked.caller()),
+        self.hold_input(
+            held,
+            checked,
+            id,
+            Return::Ipc(command.response_tx.clone()),
             "live-input-activation",
         );
-        if let Some(pending) = self.commands.pending.get_mut(&ticket) {
-            pending.activation_wait = receipt;
-        }
         true
     }
     pub(crate) fn defer_plugin_input(
@@ -418,62 +429,83 @@ impl JournalApplication {
         call: &tasty_host_plugin::manager::PendingPluginCall,
         manager: Option<&crate::plugin::PluginManager>,
     ) -> bool {
-        let Some((fixed, bindings, mut remaining)) = plan(checked.request(), engine) else {
-            return false;
-        };
-        let Some((surface, activation)) = remaining.pop_front() else {
+        let Some(held) = plan(checked.request(), engine, |surface| {
+            self.commands.holds_input(id, surface)
+        }) else {
             return false;
         };
         if !manager.is_some_and(|manager| manager.plugin_call_is_current(call)) {
             return true;
         }
-        let request = JsonRpcRequest {
-            caller_agent_id: None,
-            jsonrpc: "2.0".into(),
-            method: "intent.wake".into(),
-            params: serde_json::json!({"surface_id":surface,"activation":activation}),
-            id: None,
-            idempotency_key: None,
-            session_token: None,
-            response_timeout_ms: None,
-        };
-        let resume = Resume {
-            engine: id,
-            surface,
-            checked: checked.to_owned_without_key(),
-            reply: Return::Plugin {
+        self.hold_input(
+            held,
+            checked,
+            id,
+            Return::Plugin {
                 plugin: call.plugin_id.clone(),
                 call: call.call_id,
                 binding: call.binding.clone(),
             },
+            "plugin-input-activation",
+        );
+        true
+    }
+
+    fn hold_input(
+        &mut self,
+        held: HeldInput,
+        checked: &crate::ipc::handler::CheckedRequest<'_>,
+        engine: EngineId,
+        reply: Return,
+        origin: &str,
+    ) {
+        let HeldInput {
+            fixed,
+            bindings,
+            mut remaining,
+            surface,
+        } = held;
+        let next = remaining.pop_front();
+        let mut resume = Resume {
+            order: self.commands.next_input_order(),
+            engine,
+            surface,
+            checked: checked.to_owned_without_key(),
+            reply,
             generation: None,
+            activation: None,
             fixed,
             bindings,
             remaining,
         };
-        let receipt = self
-            .creations
-            .iter()
-            .filter(|((engine, _), _)| *engine == id)
-            .find_map(|(_, creation)| creation.join_restore(surface, activation));
-        let ticket = self.next_ticket;
-        self.admit_request(
-            &request,
-            Reply::Resume(resume),
-            crate::ipc::handler::pipeline::idempotency::caller_scope(checked.caller()),
-            "plugin-input-activation",
-        );
-        if let Some(pending) = self.commands.pending.get_mut(&ticket) {
-            pending.activation_wait = receipt;
+        if let Some((surface, activation)) = next {
+            resume.surface = surface;
+            self.activate_for(resume, surface, activation, origin);
+        } else {
+            // Every shell runs already. Only the inputs held earlier are still ahead of this one.
+            resume.generation = resume.bindings.get(&surface).copied().flatten();
+            self.queue_ready_input(resume);
         }
-        true
     }
+
     pub(super) fn continue_live_resume(
         &mut self,
         resume: Resume,
         surface: u32,
         activation: Option<u64>,
     ) {
+        self.activate_for(resume, surface, activation, "live-input-activation");
+    }
+
+    /// Asks for the activation of one target. The input is delivered with its reply.
+    fn activate_for(
+        &mut self,
+        mut resume: Resume,
+        surface: u32,
+        activation: Option<u64>,
+        origin: &str,
+    ) {
+        resume.activation = activation;
         let request = JsonRpcRequest {
             caller_agent_id: None,
             jsonrpc: "2.0".into(),
@@ -493,14 +525,35 @@ impl JournalApplication {
             .filter(|((engine, _), _)| *engine == resume.engine)
             .find_map(|(_, creation)| creation.join_restore(surface, activation));
         let ticket = self.next_ticket;
-        self.admit_request(
-            &request,
-            Reply::Resume(resume),
-            scope,
-            "live-input-activation",
-        );
+        self.admit_request(&request, Reply::Resume(resume), scope, origin);
         if let Some(pending) = self.commands.pending.get_mut(&ticket) {
             pending.activation_wait = receipt;
+        }
+    }
+    /// `resume` started the shell of its surface. Inputs that began waiting for the same surface
+    /// before that expect the old activation; they now expect the one it produced. The same holds
+    /// for a request that still waits for another of its terminals and comes to this one later.
+    pub(super) fn share_activation(&mut self, resume: &Resume, produced: Option<u64>) {
+        for pending in self.commands.pending.values_mut() {
+            if let Reply::Resume(later) = &mut pending.reply
+                && later.engine == resume.engine
+            {
+                for (surface, activation) in &mut later.remaining {
+                    if *surface == resume.surface && *activation == resume.activation {
+                        *activation = produced;
+                    }
+                }
+            }
+            if pending.activation_wait.is_none()
+                && let Reply::Resume(later) = &mut pending.reply
+                && later.engine == resume.engine
+                && later.surface == resume.surface
+                && later.activation == resume.activation
+                && pending.request.params.get("activation").is_some()
+            {
+                later.activation = produced;
+                pending.request.params["activation"] = serde_json::json!(produced);
+            }
         }
     }
     #[cfg(not(feature = "gui"))]
@@ -512,7 +565,7 @@ impl JournalApplication {
         engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>,
         mut manager: Option<&mut crate::plugin::PluginManager>,
     ) {
-        for (resume, response) in std::mem::take(&mut self.commands.completed_live) {
+        for ReadyInput::Request(resume, response) in self.take_ready_inputs() {
             if resume.engine == id {
                 resume.execute(services, state, engine, response, manager.as_deref_mut());
             } else {
@@ -645,8 +698,20 @@ impl crate::app::App {
         )
     }
     pub(crate) fn finish_live_inputs(&mut self) {
-        for (resume, response) in std::mem::take(&mut self.journal.commands.completed_live) {
+        for input in self.journal.take_ready_inputs() {
             let services = &mut self.services;
+            let (resume, response) = match input {
+                ReadyInput::Request(resume, response) => (resume, response),
+                ReadyInput::User(input) => {
+                    let mut engine = self
+                        .engines
+                        .session_mut(input.engine)
+                        .map(|session| session.borrow_mut());
+                    self.journal
+                        .write_user_input(input, services, engine.as_mut());
+                    continue;
+                }
+            };
             let manager = self.plugin_manager.as_mut();
             let Some(mut context) =
                 crate::app::window_access::engines_mut!(self).resolve(resume.engine)
@@ -661,6 +726,15 @@ impl crate::app::App {
                 response,
                 manager,
             );
+        }
+        // The session thread may have run the held inputs, so this does not depend on the loop above.
+        let ended = self.journal.take_ended_pastes();
+        if !ended.is_empty() {
+            for end in ended {
+                self.finish_queue_ticket(end);
+            }
+            // The next item of the capture queue is saved now.
+            self.poll_image_jobs();
         }
     }
 }
@@ -799,11 +873,13 @@ mod tests {
             .collect();
         let (tx, rx) = mpsc::sync_channel(1);
         let resume = Resume {
+            order: 0,
             engine: EngineId::for_test(),
             surface,
             checked: checked.to_owned_without_key(),
             reply: Return::Ipc(tx),
             generation: engine.runtime.terminals.generation(surface),
+            activation: None,
             fixed,
             bindings,
             remaining: Default::default(),

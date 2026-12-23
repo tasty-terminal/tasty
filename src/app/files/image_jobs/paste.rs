@@ -103,6 +103,35 @@ pub(crate) fn ticket_outcome(
     }
 }
 
+/// 경로를 입력하고, 대기열 붙여넣기면 그 번호표의 결과를 돌려준다. 경로를 입력하지 못한 파일은 여기서
+/// 버려져 회수된다. `engine`이 None이면 저장하거나 기다리는 동안 engine이 끝난 것이다.
+pub(crate) fn finish(
+    engine: Option<&mut EngineMut<'_>>,
+    request: &PasteRequest,
+    file: SavedFile,
+) -> Option<crate::app::screenshot::screenshot_queue::run::TicketEnd> {
+    use crate::app::screenshot::screenshot_queue::run::{PasteRejection, TicketEnd, TicketOutcome};
+    let outcome = match engine {
+        Some(engine) => {
+            let delivery = deliver(engine, request, file);
+            if delivery != PasteDelivery::Delivered {
+                tracing::debug!(
+                    ?delivery,
+                    "clipboard image path not delivered; file removed"
+                );
+            }
+            ticket_outcome(&delivery)
+        }
+        None => {
+            tracing::debug!("clipboard image saved after its engine retired; file removed");
+            TicketOutcome::Rejected(PasteRejection::Shutdown)
+        }
+    };
+    request
+        .queue_ticket
+        .map(|ticket| TicketEnd { ticket, outcome })
+}
+
 /// 저장·업로드를 마친 이미지 경로를 `surface` 본문에 넣는지. 최소화한 대상에는 넣지 않는다. 로컬 저장 완료와 mirror
 /// 업로드 완료가 같은 판정을 쓴다.
 pub(crate) fn takes_finished_path(live: &crate::core::live::LiveDomainState, surface: u32) -> bool {

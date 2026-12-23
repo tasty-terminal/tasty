@@ -285,6 +285,30 @@ impl App {
             return Ok(());
         }
         let input_receipt = self.user_input_receipt(&origin, &intent, dispatched.admitted);
+        let behind = match &intent {
+            crate::app::command::DomainIntent::SendToSurface { surface_id, .. } => {
+                self.input_waits_behind(id, *surface_id)
+            }
+            _ => None,
+        };
+        let intent = match (behind, intent) {
+            (
+                Some(generation),
+                crate::app::command::DomainIntent::SendToSurface {
+                    surface_id,
+                    payload,
+                },
+            ) => {
+                self.journal.hold_user_input(
+                    id,
+                    surface_id,
+                    payload.bound_to(generation),
+                    input_receipt,
+                );
+                return Ok(());
+            }
+            (_, intent) => intent,
+        };
         let core = &mut self.services;
         let Some(DispatchCtx {
             state,
