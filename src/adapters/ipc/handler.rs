@@ -1094,11 +1094,15 @@ fn route_engine_handler(
         | "network.exclude_remove"
         | "network.membership"
         | "network.pending"
+        | "network.pending_run_local"
+        | "network.handed_over"
+        | "network.record_add"
         | "network.labels_refresh"
         | "network.reject_list"
         | "network.reject_add"
         | "network.reject_remove"
         | "network.membership_leave"
+        | "network.shutdown"
         | "network.profile_changed" => network::handle(
             core,
             engine.read().settings,

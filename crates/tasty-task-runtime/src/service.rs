@@ -35,6 +35,8 @@ pub(crate) struct HostScope {
     pub(crate) on: std::sync::atomic::AtomicBool,
     /// 켜져 있는 동안 러너 스레드가 있어야 하는 workspace. 정지 중인 스레드가 끝난 뒤 다시 시작한다.
     pub(crate) wanted: std::sync::Mutex<std::collections::BTreeSet<u32>>,
+    /// 러너 스레드를 아직 띄우지 않는다. 켜 달라는 요청은 `wanted` 에 남는다.
+    held: std::sync::atomic::AtomicBool,
     /// 호스트 종료 때 요청한 정지. 한 번만 요청하고 끝날 때까지 같은 것을 본다.
     pub(crate) shutdown: std::sync::Mutex<Option<RunnerStopReceipt>>,
 }
@@ -49,6 +51,7 @@ impl HostScope {
             event_queue,
             on: std::sync::atomic::AtomicBool::new(false),
             wanted: Default::default(),
+            held: Default::default(),
             shutdown: Default::default(),
         }
     }
@@ -339,8 +342,57 @@ impl TaskService {
         &self.runner_registry
     }
 
+    /// 앞 프로세스가 맡았던 실행을 어떻게 할지 정할 때까지 러너 스레드를 띄우지 않는다. 그동안 켜 달라는 요청은
+    /// 받아 두고 [`Self::let_runners_start`] 에서 이룬다.
+    pub fn hold_runners(&self) {
+        let host = self.runner_registry.host();
+        host.held.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// 러너 스레드를 띄워도 된다. 그동안 받아 둔 요청대로 켠다.
+    pub fn let_runners_start(&self) {
+        let host = self.runner_registry.host();
+        host.held.store(false, std::sync::atomic::Ordering::SeqCst);
+        self.start_wanted_runners();
+    }
+
+    /// 러너가 꺼져 있는 동안, 끝난 실행에 남은 프로세스와 점유를 한 번 정리한다. 켜져 있으면 러너가 한다.
+    /// 저장소를 기다린다.
+    pub fn settle_left_runs(&self) {
+        if self.host_runner_on() {
+            return;
+        }
+        let ctx = self.runner_context(&self.host_scope());
+        match ctx.with_memory(|mem| crate::runner_thread::run_workspaces(&*mem)) {
+            Ok(workspaces) => {
+                for workspace in workspaces {
+                    let mut told = crate::runner_thread::settle::Unsettled::default();
+                    crate::runner_thread::settle::settle_unwatched_handles(
+                        &ctx,
+                        workspace,
+                        &mut told,
+                        |_| false,
+                    );
+                }
+            }
+            Err(error) => tracing::warn!(%error, "left task runs not settled"),
+        }
+    }
+
+    /// 네트워크의 머신에서 멈춘 것을 확인하지 못한 채 새로 시작한 실행에, 멈추라고 한 번씩 다시 알린다. 다른 머신의
+    /// 답을 기다린다.
+    pub fn resend_network_stops(&self) {
+        if let Some(network) = self.runner_context(&self.host_scope()).network.get() {
+            crate::runner_host::network::withdraw::resend_stops(network);
+        }
+    }
+
     /// 이미 실행 중이면 false다. 작업 취소나 OS 자식 종료와는 별개의 계약이다.
     pub fn runner_start(&self, scope: &TaskScope, workspace_id: u32) -> bool {
+        let host = self.runner_registry.host();
+        if host.held.load(std::sync::atomic::Ordering::SeqCst) {
+            return false;
+        }
         self.runner_registry
             .start(self.runner_context(scope), workspace_id)
     }
@@ -458,6 +510,12 @@ impl TaskService {
     /// 러너를 그 스레드가 끝난 뒤 시작한다. 아직 끝나지 않은 스레드 수를 돌려준다.
     pub fn poll_runner_stops(&self) -> usize {
         let remaining = self.runner_registry.poll_stops();
+        self.start_wanted_runners();
+        remaining
+    }
+
+    /// 호스트 러너가 켜져 있으면, 러너 스레드가 있어야 하는데 없는 workspace 의 러너를 시작한다.
+    fn start_wanted_runners(&self) {
         let host = self.runner_registry.host();
         if host.on.load(std::sync::atomic::Ordering::Acquire) {
             let wanted: Vec<u32> = host
@@ -474,7 +532,6 @@ impl TaskService {
                 }
             }
         }
-        remaining
     }
 
     /// 시험 전용. workspace 러너 스레드가 실제로 끝났는가. 회수하지 않는다.

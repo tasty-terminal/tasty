@@ -29,6 +29,7 @@ impl WorkflowRun {
             edges: edges(view),
             parent: run.parent.clone(),
             children: run.children.clone(),
+            ran_on: run.ran_on.clone(),
         }
     }
 }
@@ -70,6 +71,7 @@ fn slot(view: &RunView, slot: &Slot, stuck: &Stuck<'_>) -> SlotView {
         skip: record.skip.clone(),
         error: record.error.clone(),
         finished_at: record.finished_at,
+        output: view.run.ran_on.as_ref().and(record.output.clone()),
         recovered: view.recovered(&slot.id),
         blocked: record.state == SlotState::Pending && stuck.slots.contains(slot.id.as_str()),
     }

@@ -4,6 +4,7 @@
 //! 맡은 쪽은 상위가 넘긴 제출을 이 프로그램에 넣기 전에 요청 키를 적는다([`NetworkNodes::take_on`]).
 //! 마스터가 자기 자신에게 맡긴 것은 당겨 갈 상위가 없으므로 받은 항목 목록에 바로 둔다.
 
+use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
@@ -13,10 +14,14 @@ use tasty_network_nodes::upward::{PushError, REPORT_BYTES};
 use tasty_network_nodes::{Progress, Report, WorkflowReports, WorkflowResults};
 
 use crate::service::lock;
+use crate::store::now_ms;
 use crate::{NetworkNodes, Refusal};
 
 /// 맡은 머신이 workflow를 접수하는 요청.
 pub(crate) const SUBMIT_METHOD: &str = "agent.workflow_submit";
+
+/// 접수되지 않고 끝난 로컬 실행의 까닭.
+const NOT_FREE: &str = "what the workflow takes was not free when it was submitted";
 
 pub(crate) fn text(refusal: Refusal) -> String {
     format!("{} ({})", refusal.message, refusal.reason)
@@ -36,9 +41,23 @@ impl Taking<'_> {
     pub(crate) fn answered(self, answer: Option<&Value>) {
         if self.added
             && answer.is_some_and(|answer| answer["admission"] == "busy")
-            && let Err(why) = self.service.not_taken(&self.key)
+            && let Err(why) = self.service.drop_entrusted(&self.key)
         {
             tracing::warn!(key = %self.key, %why, "a workflow that was not taken stays on the list of entrusted ones");
+        }
+    }
+
+    /// 적는 사이에 그 네트워크에서 벗어 제출을 받지 않는다. 이 제출이 새로 적은 것을 지운다.
+    fn refused(self) {
+        if !self.added {
+            return;
+        }
+        let forgotten = self.service.with_outbox(|outbox| {
+            let listed = outbox.entrusted.remove(&self.key).is_some();
+            ((), outbox.drop_verdict(&self.key) || listed)
+        });
+        if let Err(refusal) = forgotten {
+            tracing::warn!(key = %self.key, why = refusal.message, "a workflow that was not taken stays on the list of entrusted ones");
         }
     }
 }
@@ -52,6 +71,9 @@ impl Drop for Taking<'_> {
                 submitting.remove(&self.key);
             }
         }
+        drop(submitting);
+        // 처리하는 사이에 벗어 멈춰야 하는 것이 됐을 수 있다.
+        self.service.tell_runs_to_stop();
     }
 }
 
@@ -70,14 +92,37 @@ impl NetworkNodes {
             key: key.to_string(),
             added: false,
         };
+        // 앞에 벗으면서 멈출 것으로 옮기지 못한 것이 있으면 먼저 옮긴다. 그 뒤에 맡는 것과 섞이지 않는다.
+        self.move_left_runs()?;
+        // 종료 기록은 이 목록을 읽어 적는다. 같은 잠금 안에서 보므로, 여기 적은 키는 기록에 들거나 받지 않은 것이다.
         taking.added = self.with_outbox(|outbox| {
+            if let Err(refusal) = self.takes_work() {
+                return (Err(refusal), false);
+            }
             let known = outbox.entrusted.get(key).map(String::as_str) == Some(master);
             if !known {
                 outbox.entrusted.insert(key.to_string(), master.to_string());
             }
-            (!known, !known)
-        })?;
+            (Ok(!known), !known)
+        })??;
+        // 소속을 확인한 뒤 적기 전에 벗었으면, 벗을 때 멈출 것으로 옮긴 목록에 이 키가 없다.
+        if self.device_id()? != master
+            && self
+                .seen(|view| view.membership.clone())?
+                .is_none_or(|own| own.master != master)
+        {
+            taking.refused();
+            return Err(Refusal::new(
+                "not_member",
+                "this Tasty left that master's network while it took the workflow",
+            ));
+        }
         Ok(taking)
+    }
+
+    fn drop_entrusted(&self, key: &str) -> Result<(), String> {
+        self.with_outbox(|outbox| ((), outbox.entrusted.remove(key).is_some()))
+            .map_err(text)
     }
 
     /// 이 노드의 "위로 올릴 목록"에 그 키의 항목이 남아 있는지 답한다.
@@ -115,12 +160,30 @@ impl WorkflowReports for NetworkNodes {
         Ok(outbox
             .entrusted
             .keys()
+            .chain(outbox.running_here())
             .filter(|key| !submitting.contains_key(*key))
             .cloned()
             .collect())
     }
 
     fn report(&self, report: Report) -> Result<bool, String> {
+        if self.stopped_by_shutdown(&report).map_err(text)? {
+            return Ok(false);
+        }
+        // 로컬 실행은 올리지 않고 끝난 것만 적는다.
+        let local = self.with_outbox(|outbox| match outbox.local_run_mut(&report.key) {
+            Some(run) => {
+                let ended = report.ended && run.ended_at_ms.is_none();
+                if ended {
+                    run.ended_at_ms = Some(now_ms());
+                }
+                (true, ended)
+            }
+            None => (false, false),
+        });
+        if local.map_err(text)? {
+            return Ok(true);
+        }
         let me = self.device_id().map_err(text)?;
         let master = self
             .with_outbox(|outbox| (outbox.entrusted.get(&report.key).cloned(), false))
@@ -146,6 +209,11 @@ impl WorkflowReports for NetworkNodes {
 
     fn forget(&self, key: &str) -> Result<bool, String> {
         self.with_outbox(|outbox| {
+            // 로컬 실행의 실행이 지워졌다. 더 도는 것이 아니다.
+            if let Some(run) = outbox.local_run_mut(key) {
+                run.ended_at_ms.get_or_insert_with(now_ms);
+                return (true, true);
+            }
             // 확인을 마친 뒤에는 받은 제출을 모으지 않으므로 잊어도 되는지 알 수 없다.
             let free = lock(&self.inner.upward.taken)
                 .as_ref()
@@ -156,9 +224,15 @@ impl WorkflowReports for NetworkNodes {
         .map_err(text)
     }
 
-    fn not_taken(&self, key: &str) -> Result<(), String> {
-        self.with_outbox(|outbox| ((), outbox.entrusted.remove(key).is_some()))
-            .map_err(text)
+    fn not_taken(&self, key: &str, run_id: &str) -> Result<(), String> {
+        self.with_outbox(|outbox| {
+            let entrusted = outbox.entrusted.remove(key).is_some();
+            (
+                (),
+                outbox.local_not_taken(key, run_id, NOT_FREE) || entrusted,
+            )
+        })
+        .map_err(text)
     }
 
     fn checked(&self) {
@@ -168,13 +242,34 @@ impl WorkflowReports for NetworkNodes {
 
 impl WorkflowResults for NetworkNodes {
     fn expect(&self, node: &str, key: &str) -> Result<(), String> {
-        self.with_inbox(|inbox| ((), inbox.expect(node, key)))
-            .map_err(text)
+        // 종료 기록은 이 목록을 읽어 적는다. 같은 잠금 안에서 보므로, 여기 적은 키는 기록에 들거나 맡기지 않은 것이다.
+        self.with_inbox(|inbox| {
+            let known = inbox.expected.get(key);
+            if known.is_some_and(|one| one.device_id == node) {
+                return (Ok(()), false);
+            }
+            if self.inner.shutting_down.load(Ordering::SeqCst) {
+                let why = "this Tasty is shutting down and hands over nothing new";
+                return (Err(Refusal::new("shutting_down", why)), false);
+            }
+            (Ok(()), inbox.expect(node, key))
+        })
+        .and_then(|kept| kept)
+        .map_err(text)
     }
 
     fn progress(&self, key: &str) -> Result<Progress, String> {
-        self.seen(|view| Ok(view.inbox.clone()?.progress(key)))
-            .map_err(text)
+        let inbox = self.seen(|view| view.inbox.clone()).map_err(text)?;
+        let progress = inbox.progress(key);
+        if progress != (Progress::Stopping { give_up: false }) {
+            return Ok(progress);
+        }
+        let give_up = inbox
+            .expected
+            .get(key)
+            .and_then(|one| Some(self.stop_is_out_of_reach(&one.device_id, one.stop?)))
+            .unwrap_or(false);
+        Ok(Progress::Stopping { give_up })
     }
 
     fn wait(&self, key: &str, timeout: Duration) -> Result<Progress, String> {
@@ -185,7 +280,11 @@ impl WorkflowResults for NetworkNodes {
         loop {
             let progress = self.progress(key)?;
             let left = deadline.saturating_duration_since(Instant::now());
-            if left.is_zero() || !matches!(progress, Progress::Open(_)) {
+            let waits = matches!(
+                progress,
+                Progress::Open(_) | Progress::Stopping { give_up: false }
+            );
+            if left.is_zero() || !waits {
                 return Ok(progress);
             }
             held = changed
@@ -204,11 +303,22 @@ impl WorkflowResults for NetworkNodes {
             }
         }
         let here = self.progress(key).map_err(Failure::NotSent)?;
-        Ok(matches!(here, Progress::Ended(_)))
+        Ok(matches!(here, Progress::Ended(_) | Progress::Stopped))
     }
 
     fn done(&self, key: &str) -> Result<(), String> {
-        self.with_inbox(|inbox| ((), inbox.expected.remove(key).is_some()))
+        self.with_inbox(|inbox| ((), inbox.let_go(key)))
             .map_err(text)
+    }
+
+    fn confirm_stop(&self, node: &str, key: &str) -> Result<(), String> {
+        self.with_inbox(|inbox| ((), inbox.confirm_stop(node, key)))
+            .map_err(text)
+    }
+
+    fn stops_left(&self) -> Result<Vec<(String, String)>, String> {
+        let inbox = self.seen(|view| view.inbox.clone()).map_err(text)?;
+        let stops = inbox.stops.iter();
+        Ok(stops.map(|(key, on)| (on.clone(), key.clone())).collect())
     }
 }

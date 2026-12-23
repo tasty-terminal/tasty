@@ -60,7 +60,7 @@ impl NetworkNodes {
         #[cfg(test)]
         crate::seam::reach(self, "apply_checked");
         let path = self.membership_path().map_err(|r| r.error())?;
-        let stored = {
+        let (stored, moved) = {
             let _held = lock_io(&self.inner.membership_file);
             let current = load_membership(&path).map_err(|error| unreadable(&path, &error))?;
             match membership::apply(current.as_ref(), &request, sender) {
@@ -87,8 +87,9 @@ impl NetworkNodes {
                     })?;
                     self.publish(|view| view.membership = Ok(Some(stored.clone())));
                     // 앞 소속을 벗은 기억은 새 소속을 저장한 잠금 안에서 지운다.
-                    self.forget_departure();
-                    stored
+                    self.forget_departure(&stored.master);
+                    let moved = current.is_none_or(|own| own.parent != stored.parent);
+                    (stored, moved)
                 }
             }
         };
@@ -97,6 +98,9 @@ impl NetworkNodes {
         if self.rejects(&request.master) {
             self.leave_rejected_master();
             return Err(Refusal::new("rejected", "this Tasty rejects that master").error());
+        }
+        if moved {
+            self.carry_verdicts_again();
         }
         let below: Vec<String> = stored
             .below

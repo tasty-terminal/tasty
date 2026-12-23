@@ -7,6 +7,9 @@
 //! 2. 이 머신이 마스터면 실행을 만들고 task 마다 머신을 골라 맡긴다.
 //! 3. 그 밖에는 실행을 만들지 않고 제출을 넘긴다.
 //!
+//! 넘긴 제출을 손으로 로컬 실행으로 바꿨으면([`Origin::taken_here`]) 이 머신에서 돌리고, 같은 키로 다시 낸 같은 제출은
+//! 그 실행으로 답한다.
+//!
 //! 아래에서 올라와 마스터가 받은 제출([`Submitter::take`])은 같은 제출의 실행이 이미 있으면 그 실행으로 답하고,
 //! 없으면 이 머신이 아직 마스터일 때만 실행을 만든다. 다시 넘기지 않는다.
 
@@ -18,6 +21,7 @@ use serde_json::{Value, json};
 use tasty_agent::pool::HeldRef;
 use tasty_agent::task_def::version_id;
 use tasty_memory::writer::MemoryAccess;
+use tasty_network_nodes::handed::LocalRun;
 use tasty_network_nodes::submit::{self, HandError, HandedOver, Stand, Submissions};
 use tasty_task_runtime::task_runs::{Admission, HoldRefused};
 use tasty_workflow::{
@@ -66,6 +70,8 @@ pub(crate) struct Origin {
     pub caller: CallerWatch,
     /// 아래에서 올라와 마스터가 받은 제출이다.
     pub from_below: bool,
+    /// 넘긴 제출을 손으로 로컬 실행으로 바꿨다. 그 실행을 만드는 쪽만 적는다.
+    pub taken_here: bool,
 }
 
 /// 바로 받을 수 있을 때만 받는 실행의 판정.
@@ -78,7 +84,7 @@ enum Verdict {
 
 /// 요청의 해시. 정의는 task 를 id 로 가리키지 않는 것([`Submitter::whole`])이다. 머신마다 저장된 task 가 달라도
 /// 같은 요청이면 같다.
-fn digest(workflow: &Value, inputs: &Value) -> String {
+pub(super) fn digest(workflow: &Value, inputs: &Value) -> String {
     version_id(&json!({ "workflow": workflow, "inputs": inputs }))
 }
 
@@ -89,6 +95,15 @@ fn jobs(template: &Template) -> Value {
         json!({"id": job.id, "slots": slots})
     });
     jobs.collect()
+}
+
+/// 요청 키 `key` 를 다른 제출이 이미 썼다.
+pub(super) fn used_by_another(key: &str, run_id: &str) -> Error {
+    let why = format!(
+        "request key '{key}' was already used by a different submission, which became workflow run \
+         {run_id}"
+    );
+    invalid(why, "")
 }
 
 fn invalid(message: impl Into<String>, location: &str) -> Error {
@@ -122,10 +137,22 @@ pub(crate) struct Submitter {
 
 impl Submitter {
     pub(crate) fn new(core: &AppServices) -> Self {
+        Self::with(
+            core.workflows.clone(),
+            core.memory_access().clone(),
+            core.submissions.clone(),
+        )
+    }
+
+    pub(crate) fn with(
+        own: Workflows,
+        memory: MemoryAccess,
+        submissions: Arc<dyn Submissions>,
+    ) -> Self {
         Self {
-            own: core.workflows.clone(),
-            memory: core.memory_access().clone(),
-            submissions: core.submissions.clone(),
+            own,
+            memory,
+            submissions,
         }
     }
 
@@ -142,20 +169,9 @@ impl Submitter {
             let why = format!("a submission with request key '{key}' is still being decided");
             return Err(Error::Tasks(why));
         };
-        let (asked, digest) = (key.clone(), digest(workflow, inputs));
-        let made = self
-            .memory
-            .run_blocking(0, move |mem| read::made_from(&*mem, &asked, &digest))
-            .map_err(|e| Error::Store(e.to_string()))??;
-        match made {
+        match self.made_from(&key, digest(workflow, inputs))? {
             Made::Run(run_id) => return Ok(Outcome::Started(run_id)),
-            Made::Other(run_id) => {
-                let why = format!(
-                    "request key '{key}' was already used by a different submission, which became \
-                     workflow run {run_id}"
-                );
-                return Err(invalid(why, ""));
-            }
+            Made::Other(run_id) => return Err(used_by_another(&key, &run_id)),
             Made::No => {}
         }
         let origin = Origin {
@@ -163,6 +179,7 @@ impl Submitter {
             surface: None,
             caller,
             from_below: true,
+            taken_here: false,
         };
         Ok(match self.decide(workflow, inputs, origin)? {
             Outcome::Started(started) => Outcome::Started(started.run_id),
@@ -192,7 +209,18 @@ impl Submitter {
             return Err(invalid(message, "/inputs"));
         }
         let tries = only_tries(prepared.template(), &|task| self.own.tasks.tries(task))?;
-        let here = prepared.template().local || self.entrusted(&origin)?;
+        let started = |run_id| Started {
+            run_id,
+            name: prepared.template().name.clone(),
+            warnings: prepared.warnings().to_vec(),
+            jobs: jobs(prepared.template()),
+        };
+        if let Some((key, run)) = self.local_run(prepared.template(), &origin)? {
+            let whole = self.whole(workflow, prepared.template())?;
+            let run_id = self.run_of_taken(key, &digest(&whole, inputs), run)?;
+            return Ok(Outcome::Started(started(run_id)));
+        }
+        let here = prepared.template().local || origin.taken_here || self.entrusted(&origin)?;
         if here {
             check_installed(prepared.template(), &|task| self.own.tasks.content(task))?;
         } else {
@@ -213,12 +241,7 @@ impl Submitter {
             Some(_) => Some(digest(&self.whole(workflow, prepared.template())?, inputs)),
             None => None,
         };
-        let started = Started {
-            run_id: WorkflowService::new_run_id(),
-            name: prepared.template().name.clone(),
-            warnings: prepared.warnings().to_vec(),
-            jobs: jobs(prepared.template()),
-        };
+        let started = started(WorkflowService::new_run_id());
         let run_id = started.run_id.clone();
         let held = prepared.held()?.into_iter();
         let held: Vec<HeldRef> = held.map(|(pool, id)| HeldRef { pool, id }).collect();
@@ -291,6 +314,60 @@ impl Submitter {
             }
             _ => Ok(false),
         }
+    }
+
+    fn made_from(&self, key: &str, digest: String) -> Result<Made, Error> {
+        let key = key.to_string();
+        self.memory
+            .run_blocking(0, move |mem| read::made_from(&*mem, &key, &digest))
+            .map_err(|e| Error::Store(e.to_string()))?
+    }
+
+    /// 같은 키로 넘겼다가 로컬 실행으로 바꾼 제출. `local` workflow 와, 그 실행을 만드는 제출과, 아래에서 올라온 제출은
+    /// 그것을 다시 낸 것이 아니다.
+    fn local_run<'a>(
+        &self,
+        template: &Template,
+        origin: &'a Origin,
+    ) -> Result<Option<(&'a str, LocalRun)>, Error> {
+        match &origin.request_key {
+            Some(key) if !template.local && !origin.taken_here && !origin.from_below => {
+                let run = self.submissions.local_run(key).map_err(Error::Tasks)?;
+                Ok(run.map(|run| (key.as_str(), run)))
+            }
+            _ => Ok(None),
+        }
+    }
+
+    /// 로컬 실행으로 바꾼 제출 `run` 을 같은 키로 다시 냈다. 내용이 같으면 그 실행의 id 다. 실행을 만들지 않는다.
+    fn run_of_taken(&self, key: &str, asked: &str, run: LocalRun) -> Result<String, Error> {
+        let same = match &run.submission {
+            Some(one) => digest(&one.workflow, &one.inputs) == asked,
+            // 기록을 넣은 뒤에는 정의가 없다. 실행에 남은 해시로 본다.
+            None => matches!(self.made_from(key, asked.to_string())?, Made::Run(_)),
+        };
+        let run_on = "that was taken off the network list to run on this machine";
+        if !same {
+            let why = format!(
+                "request key '{key}' was already used by a different submission {run_on}; use a new key"
+            );
+            return Err(invalid(why, ""));
+        }
+        if let Some(run_id) = run.run_id {
+            return Ok(run_id);
+        }
+        Err(match run.refused {
+            Some(refused) => invalid(
+                format!(
+                    "request key '{key}' belongs to a submission {run_on}, and its run was refused: \
+                     {refused}; `tasty tool network pending run-local` with its number tries again"
+                ),
+                "",
+            ),
+            None => Error::Tasks(format!(
+                "request key '{key}' belongs to a submission {run_on}, and its run is not made yet"
+            )),
+        })
     }
 
     /// 실행을 만들지 않고 넘긴다. 다른 머신이 읽을 수 있게 저장된 task 는 그 내용을 싣는다.
@@ -464,7 +541,7 @@ impl Submitter {
     }
 
     /// 시작하지 않고 끝난 실행을 닫고 지운다. 요소는 원래 쥐던 쪽으로 돌아간다. 지웠으면 참이다.
-    fn withdraw(&self, run_id: &str) -> bool {
+    pub(super) fn withdraw(&self, run_id: &str) -> bool {
         self.own.tasks.desk().undo_hold(run_id);
         let stopping = self.own.stopping.load(Ordering::Acquire);
         let until = Instant::now()

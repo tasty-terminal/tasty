@@ -1,6 +1,5 @@
 //! 실행을 `ready` 로 되돌려 다음 회차를 열 수 있게 한다.
 
-use super::super::unconfirmed::RUN_UNCONFIRMED;
 use super::super::{Task, TaskId, TaskState, UnconfirmedAttempt, UnconfirmedRun};
 use super::{TaskStore, WorkspaceId};
 use crate::{AgentError, Result};
@@ -28,7 +27,7 @@ impl TaskStore<'_> {
         Ok(task)
     }
 
-    /// 맡은 머신에서 확인하지 못한 회차 `attempt_id` 를 실패로 적고 실행을 `ready` 로 되돌린다. 한 번의 쓰기다.
+    /// 맡은 머신에서 확인하지 못했거나 멈춘 회차 `attempt_id` 를 실패로 적고 실행을 `ready` 로 되돌린다. 한 번의 쓰기다.
     /// 실행이 `running` 이고 지금 회차가 그 회차일 때만 된다. 요청한 요소의 출처는 [`Self::retry`] 와 달리 그대로
     /// 쓸 수 있으므로 다시 연 표시를 남기지 않는다.
     pub fn reopen_unconfirmed(
@@ -49,7 +48,7 @@ impl TaskStore<'_> {
                     number: attempt.number,
                     started_at: attempt.started_at,
                     finished_at: now_ms,
-                    reason: RUN_UNCONFIRMED.to_string(),
+                    reason: run.cause.reason().to_string(),
                     cause: run.cause,
                     device_id: run.device_id.clone(),
                     machine: run.machine.clone(),
@@ -58,14 +57,15 @@ impl TaskStore<'_> {
             _ => {
                 return Err(AgentError::InvalidTransition {
                     from: task.state.name().to_string(),
-                    to: format!("ready ({RUN_UNCONFIRMED})"),
+                    to: format!("ready ({})", run.cause.reason()),
                 });
             }
         };
         // 앞 회차의 report 에는 실패로 남는다.
         task.state = TaskState::Failed {
             error: format!(
-                "{RUN_UNCONFIRMED}: {} on {} ({})",
+                "{}: {} on {} ({})",
+                run.cause.reason(),
                 run.cause.as_str(),
                 run.machine,
                 run.device_id

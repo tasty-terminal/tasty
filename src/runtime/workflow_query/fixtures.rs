@@ -71,6 +71,7 @@ pub(crate) fn slot_in(id: &str, state: SlotState) -> SlotView {
         skip: None,
         error: None,
         finished_at: None,
+        output: None,
         recovered: false,
         blocked: false,
     }
@@ -118,6 +119,7 @@ pub(crate) fn run_of(run_id: &str, jobs: Vec<JobView>) -> WorkflowRun {
         edges: Vec::new(),
         parent: None,
         children: Vec::new(),
+        ran_on: None,
     }
 }
 

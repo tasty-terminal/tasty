@@ -2,7 +2,8 @@
 //!
 //! 하위 하나에 스레드 하나와 주기 통신용 채널 하나를 둔다. 채널은 구성 적용 같은 그 밖의 요청이 쓰는
 //! 채널(`channels`)과 따로라, 오래 걸리는 요청이 당기기를 막지 않는다. 받은 응답은 저장한 뒤에만 그
-//! `next`를 다음 `ack`로 보낸다. 허브는 자기 "위로 올릴 목록"에, 마스터는 받은 항목 목록에 저장한다.
+//! `next`를 다음 `ack`로 보낸다. 허브는 자기 "위로 올릴 목록"에, 마스터는 받은 항목 목록에 저장한다. 그 하위로
+//! 내려보낼 답도 같은 요청에 싣고, 하위가 저장했다고 답한 뒤에 지운다.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -12,6 +13,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use tasty_ipc::remote_link::RequestError;
 use tasty_network_nodes::Gone;
+use tasty_network_nodes::replies::REPLIES_BYTES;
 use tasty_network_nodes::upward::{
     Inbox, Outbox, PULL_METHOD, PullRequest, PullResponse, Seen, Status,
 };
@@ -21,10 +23,11 @@ use crate::NetworkNodes;
 use crate::below::Channel;
 use crate::changes::Fact;
 use crate::service::{Inner, lock};
+use crate::stops::Lingering;
 use crate::store::now_ms;
 
 /// 주기 통신 하나의 답을 기다리는 시간.
-const PULL_TIMEOUT: Duration = Duration::from_secs(10);
+pub(crate) const PULL_TIMEOUT: Duration = Duration::from_secs(10);
 /// 당길 하위 목록을 다시 읽는 간격의 상한.
 const PLAN_INTERVAL: Duration = Duration::from_secs(1);
 
@@ -36,6 +39,8 @@ struct Plan {
     /// 이 노드가 마스터라 받은 항목을 받은 항목 목록에 둔다. 아니면 자기 "위로 올릴 목록"에 더한다.
     as_master: bool,
     below: Vec<String>,
+    /// 흐름상 하위. `below`에는 소속을 벗어 흐름에서 빠졌지만 통지 기간 동안 더 당기는 하위도 있다.
+    flow: Vec<String>,
     /// 당기는 하위마다 이 노드가 아는 그 하위의 소속(`config_id`). 마스터는 마지막으로 적용한 값이고,
     /// 허브는 자기를 거쳐 적용된 값이다. 적용한 적이 없으면 없다.
     known: BTreeMap<String, String>,
@@ -126,13 +131,15 @@ impl NetworkNodes {
         self.refresh_polling();
     }
 
-    /// 주기 통신이 돌아야 하는가. 마스터이거나 소속이 있을 때다.
+    /// 주기 통신이 돌아야 하는가. 마스터이거나 소속이 있을 때, 소속을 벗은 뒤의 일이 남았을 때다.
     fn polling_needed(&self) -> bool {
         let upward = &self.inner.upward;
         upward.enabled.load(Ordering::SeqCst)
             && !upward.stopped.load(Ordering::Relaxed)
             && (self.settings().role == NetworkRole::Master
-                || matches!(self.seen(|view| view.membership.clone()), Ok(Some(_))))
+                || matches!(self.seen(|view| view.membership.clone()), Ok(Some(_)))
+                || self.is_departing()
+                || self.has_lingering())
     }
 
     /// 주기 통신이 돌아야 하는데 관리 스레드가 없으면 띄운다. 소속을 저장하거나 지운 뒤, 역할이 바뀐 뒤,
@@ -168,11 +175,23 @@ impl NetworkNodes {
     /// 시간을 돌려준다.
     fn plan_pulls(&self, inner: &Weak<Inner>) -> Duration {
         let plan = self.pull_plan();
-        let below = plan
+        let mut below = plan
             .as_ref()
             .map(|plan| plan.below.clone())
             .unwrap_or_default();
-        *lock(&self.inner.upward.plan) = plan;
+        let flow = plan
+            .as_ref()
+            .map(|plan| plan.flow.clone())
+            .unwrap_or_default();
+        let before = std::mem::replace(&mut *lock(&self.inner.upward.plan), plan);
+        // 흐름에서 빠진 하위는 해제를 받아 멈추는 중일 수 있다.
+        if let Some(before) = before {
+            let lost = before.flow.into_iter().filter(|id| !flow.contains(id));
+            self.linger(&before.master, &before.config_id, lost);
+        }
+        let behind = self.lingering(&flow).into_iter();
+        let behind: Vec<String> = behind.filter(|id| !below.contains(id)).collect();
+        below.extend(behind);
         lock(&self.inner.upward.polled).retain(|device_id, _| below.contains(device_id));
         for device_id in below {
             if !lock(&self.inner.upward.workers).insert(device_id.clone()) {
@@ -207,6 +226,7 @@ impl NetworkNodes {
                 .filter_map(|id| Some((id.clone(), graph.node(id)?.applied_config_id.clone()?)))
                 .collect();
             Plan {
+                flow: below.clone(),
                 below,
                 known,
                 master: me,
@@ -215,12 +235,14 @@ impl NetworkNodes {
             }
         } else {
             let own = self.read_membership().ok()??;
+            let below: Vec<String> = own
+                .below
+                .iter()
+                .map(|child| child.device_id.clone())
+                .collect();
             Plan {
-                below: own
-                    .below
-                    .iter()
-                    .map(|child| child.device_id.clone())
-                    .collect(),
+                flow: below.clone(),
+                below,
                 known: own
                     .below
                     .iter()
@@ -279,12 +301,10 @@ impl NetworkNodes {
             {
                 return;
             }
-            // 그 하위의 통지 기간이 이 노드의 것과 같아도 기억을 지운 뒤의 답("소속 없음")을 보도록 당기는
-            // 간격 세 번만큼 더 본다.
-            let settings = self.settings();
-            let notice = Duration::from_secs(settings.leave_notice_secs)
-                + Duration::from_millis(settings.poll_interval_ms.saturating_mul(3));
-            let until = told.map_or_else(|| Instant::now() + notice, |left| left.until);
+            let until = told.map_or_else(
+                || Instant::now() + self.watch_after_leave(),
+                |left| left.until,
+            );
             gone.insert(
                 below.to_string(),
                 GoneBelow {
@@ -314,6 +334,24 @@ impl NetworkNodes {
             );
             lock(&self.inner.upward.gone).remove(below);
         }
+    }
+
+    /// 벗었다고 알린 하위를 `until`까지 더 당긴다.
+    pub(crate) fn keep_pulling_gone(&self, below: &str, until: Instant) {
+        if let Some(gone) = lock(&self.inner.upward.gone).get_mut(below) {
+            gone.until = until;
+        }
+    }
+
+    /// 당기는 하위마다 이어서 실패한 횟수와 마지막 답을 `pick`에 넘겨 고른 것.
+    pub(crate) fn pulled<T>(
+        &self,
+        pick: impl Fn(u32, Option<Status>) -> Option<T>,
+    ) -> Vec<(String, T)> {
+        lock(&self.inner.upward.polled)
+            .iter()
+            .filter_map(|(id, one)| Some((id.clone(), pick(one.failures, one.status.clone())?)))
+            .collect()
     }
 
     /// 그 하위가 소속을 벗었다고 알린 기억을 지운다. 다음에 당길 때 같은 답을 보면 다시 알린다.
@@ -375,14 +413,25 @@ impl NetworkNodes {
         }
     }
 
-    /// 하위 하나를 한 번 당긴다. 채널이 없으면 열고, 답을 얻지 못한 채널은 버려 다음에 다시 연다.
-    fn pull_once(&self, plan: &Plan, below: &str, channel: &mut Option<Box<dyn Channel>>) {
-        let failed = |error: String| {
-            let mut polled = lock(&self.inner.upward.polled);
-            let entry = polled.entry(below.to_string()).or_default();
-            entry.failures = entry.failures.saturating_add(1);
-            entry.error = Some(error);
-        };
+    fn pull_failed(&self, below: &str, error: String) {
+        let mut polled = lock(&self.inner.upward.polled);
+        let entry = polled.entry(below.to_string()).or_default();
+        entry.failures = entry.failures.saturating_add(1);
+        entry.error = Some(error);
+    }
+
+    fn pull_answered(&self, below: &str, status: Status) {
+        let mut polled = lock(&self.inner.upward.polled);
+        let entry = polled.entry(below.to_string()).or_default();
+        entry.last_pulled_at_ms = Some(now_ms());
+        entry.failures = 0;
+        entry.error = None;
+        entry.status = Some(status);
+    }
+
+    /// 주기 통신용 채널을 연다. 채널이 없으면 열고, 열지 못하면 실패로 적는다.
+    fn open_channel(&self, below: &str, channel: &mut Option<Box<dyn Channel>>) {
+        let failed = |error: String| self.pull_failed(below, error);
         // 프로필이 바뀐 하위의 채널은 다음 접속을 기다리지 않고 다시 연다.
         if channel.as_ref().is_some_and(|open| open.stale()) {
             *channel = None;
@@ -396,54 +445,115 @@ impl NetworkNodes {
                     let entry = polled.entry(below.to_string()).or_default();
                     entry.opens = entry.opens.saturating_add(1);
                 }
-                Err(error) => return failed(error.to_string()),
+                Err(error) => failed(error.to_string()),
             }
         }
-        let Some(open) = channel.as_ref() else {
+    }
+
+    /// 요청 하나를 보내 답을 받는다. 답을 얻지 못한 채널은 버려 다음에 다시 연다.
+    fn call_pull(
+        &self,
+        below: &str,
+        channel: &mut Option<Box<dyn Channel>>,
+        request: &PullRequest,
+    ) -> Option<PullResponse> {
+        let answer = channel
+            .as_ref()?
+            .call(PULL_METHOD, json!(request), PULL_TIMEOUT);
+        let why = match answer {
+            Ok(answer) => match serde_json::from_value::<PullResponse>(answer) {
+                Ok(response) => return Some(response),
+                Err(error) => format!("the answer is not a pull answer: {error}"),
+            },
+            // 하위가 오류로 답했다. 채널은 살아 있다.
+            Err(RequestError::Remote(error)) => error.to_string(),
+            Err(error) => {
+                *channel = None;
+                format!("{error:?}")
+            }
+        };
+        self.pull_failed(below, why);
+        None
+    }
+
+    /// 흐름에서 빠진 하위를 한 번 당긴다. 상태만 달라고 해 항목과 `ack`와 답을 주고받지 않는다. 해제가 닿지
+    /// 않아 아직 옛 소속인 하위의 항목은 다음 상위가 가져간다.
+    fn pull_behind(&self, behind: &Lingering, below: &str, channel: &mut Option<Box<dyn Channel>>) {
+        self.open_channel(below, channel);
+        let request = PullRequest {
+            master: behind.master.clone(),
+            config_id: behind.config_id.clone(),
+            ack: 0,
+            replies: Vec::new(),
+            status_only: true,
+        };
+        let Some(response) = self.call_pull(below, channel, &request) else {
             return;
         };
-        let cursor = if plan.as_master {
-            self.with_inbox(|inbox| (inbox.cursor(below), false))
+        self.hear_stops(&behind.master, below, &response.status);
+        if response.status.seen_from(&behind.master) == Seen::Member
+            && let Some(config_id) = &response.status.config_id
+        {
+            self.saw_old_membership(below, config_id);
+        }
+        self.pull_answered(below, response.status);
+    }
+
+    /// 하위 하나를 한 번 당긴다.
+    fn pull_once(&self, plan: &Plan, below: &str, channel: &mut Option<Box<dyn Channel>>) {
+        let failed = |error: String| self.pull_failed(below, error);
+        self.open_channel(below, channel);
+        if channel.is_none() {
+            return;
+        }
+        let due = if plan.as_master {
+            self.with_inbox(|inbox| {
+                let replies = inbox.replies.page(below, REPLIES_BYTES);
+                ((inbox.cursor(below), replies), false)
+            })
         } else {
-            self.with_outbox(|outbox| (outbox.cursor(below), false))
+            self.with_outbox(|outbox| {
+                let replies = outbox.replies.page(below, REPLIES_BYTES);
+                ((outbox.cursor(below), replies), false)
+            })
         };
-        let ack = match cursor {
-            Ok(ack) => ack,
+        let (ack, replies) = match due {
+            Ok(due) => due,
             Err(refusal) => return failed(refusal.message),
         };
         let request = PullRequest {
             master: plan.master.clone(),
             config_id: plan.config_id.clone(),
             ack,
+            replies,
+            status_only: false,
         };
-        let response = match open.call(PULL_METHOD, json!(request), PULL_TIMEOUT) {
-            Ok(answer) => match serde_json::from_value::<PullResponse>(answer) {
-                Ok(response) => response,
-                Err(error) => return failed(format!("the answer is not a pull answer: {error}")),
-            },
-            // 하위가 오류로 답했다. 채널은 살아 있다.
-            Err(RequestError::Remote(error)) => return failed(error.to_string()),
-            Err(error) => {
-                *channel = None;
-                return failed(format!("{error:?}"));
-            }
+        let Some(response) = self.call_pull(below, channel, &request) else {
+            return;
         };
         // 저장을 마친 뒤에만 이 응답의 `next`가 다음 `ack`가 된다. 실린 것이 없고 `next`가 그대로면
         // 저장할 것이 없다.
         let moved = !response.items.is_empty() || response.next != ack;
+        let delivered = response.took_replies;
         let kept = if plan.as_master {
             self.with_inbox(|inbox| {
                 if moved {
                     inbox.take(below, &response);
                 }
-                ((), moved)
+                if delivered {
+                    inbox.replies.delivered(below, &request.replies);
+                }
+                ((), moved || delivered)
             })
         } else {
             self.with_outbox(|outbox| {
                 if moved {
                     outbox.take(below, &response);
                 }
-                ((), moved)
+                if delivered {
+                    outbox.replies.delivered(below, &request.replies);
+                }
+                ((), moved || delivered)
             })
         };
         if let Err(refusal) = kept {
@@ -454,12 +564,8 @@ impl NetworkNodes {
             self.handle_submissions();
         }
         self.judge(plan, below, &response.status);
-        let mut polled = lock(&self.inner.upward.polled);
-        let entry = polled.entry(below.to_string()).or_default();
-        entry.last_pulled_at_ms = Some(now_ms());
-        entry.failures = 0;
-        entry.error = None;
-        entry.status = Some(response.status);
+        self.hear_stops(&plan.master, below, &response.status);
+        self.pull_answered(below, response.status);
     }
 
     /// 하위마다의 주기 통신 상태. 그래프 조회에 붙인다.
@@ -481,8 +587,8 @@ impl NetworkNodes {
     }
 }
 
-/// 관리 스레드. 당길 하위 목록을 주기마다 다시 읽는다. 이 노드가 마스터도 아니고 소속도 없어지면 당길
-/// 대상을 비우고 끝난다. 하위마다의 스레드는 대상이 비면 스스로 끝난다.
+/// 관리 스레드. 당길 하위 목록을 주기마다 다시 읽는다. 이 노드가 마스터도 아니고 소속도 없고 소속을 벗은 뒤의
+/// 일도 끝나면 당길 대상을 비우고 끝난다. 하위마다의 스레드는 대상이 비면 스스로 끝난다.
 fn manage(inner: &Weak<Inner>) {
     loop {
         let Some(inner_now) = inner.upgrade() else {
@@ -508,6 +614,7 @@ fn manage(inner: &Weak<Inner>) {
             }
             service.handle_submissions();
         }
+        service.mind_departure();
         let wait = service.plan_pulls(inner);
         drop(service);
         tasty_utils::time::sleep(wait);
@@ -519,11 +626,16 @@ fn pull_loop(inner: &Weak<Inner>, below: &str) {
     let mut channel: Option<Box<dyn Channel>> = None;
     while let Some(service) = alive(inner) {
         let plan = lock(&service.inner.upward.plan).clone();
-        let Some(plan) = plan.filter(|plan| plan.below.iter().any(|id| id == below)) else {
-            lock(&service.inner.upward.workers).remove(below);
-            return;
-        };
-        service.pull_once(&plan, below, &mut channel);
+        match plan.filter(|plan| plan.below.iter().any(|id| id == below)) {
+            Some(plan) => service.pull_once(&plan, below, &mut channel),
+            None => match service.lingering_of(below) {
+                Some(behind) => service.pull_behind(&behind, below, &mut channel),
+                None => {
+                    lock(&service.inner.upward.workers).remove(below);
+                    return;
+                }
+            },
+        }
         let wait = service.interval();
         drop(service);
         tasty_utils::time::sleep(wait);

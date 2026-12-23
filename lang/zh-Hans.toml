@@ -5395,7 +5395,34 @@ about = "从拒绝列表中移除设备 ID。该主节点下次配置时会重�
 help = "要移除的设备 ID"
 
 [cli.help._root.tool.network.pending]
-about = "以 JSON 输出此节点待上送的项目:每个项目随周期通信应答发出的次数和时间,以及上级最近一次拉取的时间。在主节点上还输出已收到的项目。已移交的提交显示 `name` 和 `request_key`,不显示其定义和输入"
+about = "以 JSON 输出此节点待上送的项目:每个项目随周期通信应答发出的次数和时间,以及上级最近一次拉取的时间。在主节点上还输出已收到的项目。已移交的提交显示 `name` 和 `request_key`,不显示其定义和输入。本地运行的记录也以同样方式缩短显示。`run-local` 把提交从列表中取出并在此机器上运行"
+
+[cli.help._root.tool.network.pending.run-local]
+about = "把尚未向上发送的提交从列表中取出并在此机器上运行。之后它不会再发往网络。该 workflow 不是为此机器编写的,因此可能被拒绝或失败。已向上发送的提交以及来自下级节点的提交会被拒绝"
+
+[cli.help._root.tool.network.pending.run-local.arg.item]
+help = "提交的编号(`seq`),由 `tool network pending` 显示"
+
+[cli.help._root.tool.network.pending.run-local.arg.origin]
+help = "创建该项目的节点的设备 ID(`origin`)。省略时为此机器"
+
+[cli.help._root.tool.network.handed-over]
+about = "以 JSON 输出此机器移交给网络的 workflow 以及主节点的最近一次答复。指定项目时,还会向主节点询问其状态和结果。答复随之后的周期通信到达,因此请在 `expected_at_ms` 之后再次运行此命令"
+
+[cli.help._root.tool.network.handed-over.arg.item]
+help = "项目的编号(`seq`),由 `tool network handed-over` 显示"
+
+[cli.help._root.tool.network.record-add]
+about = "把由 `tool network pending run-local` 启动并已结束的运行的记录发送给主节点,主节点将其显示为已结束的运行。`\"local\": true` 的 workflow 会被拒绝"
+
+[cli.help._root.tool.network.record-add.arg.run]
+help = "此机器上已结束的 workflow 运行的 ID"
+
+[cli.help._root.tool.network.shutdown]
+about = "关闭此机器上正在运行的 Tasty,不属于任何网络时也可以。不带 `--resume` 时,先停止此机器承接并正在运行的网络 workflow,主节点会把它们作为新的运行重新开始。Tasty 先发送应答再退出;无法保存关闭记录时不会退出。以 JSON 输出应答"
+
+[cli.help._root.tool.network.shutdown.arg.resume]
+help = "不停止网络 workflow,下次启动后继续运行。关闭时正在运行的 `run` 命令会继续运行,但无法得知其退出码,因此结束后可能会再运行一次"
 
 [cli.help._root.tool.network.exclude]
 about = "仅主节点: 打印所有配置都会排除的设备 ID 列表,用 `add` 和 `remove` 修改"
@@ -5425,7 +5452,7 @@ help = "输出最近一次失败配置的地图"
 waiting = "等待移交：未在这台机器上创建运行。提交到达网络主节点后，由主节点创建运行。请求键：{}。请用 `tasty tool network pending` 查看。"
 on_hold = "警告：这台机器不属于任何网络，提交保留在此处，不会自动运行。"
 taken_on_join = "警告：这台机器加入网络后，上级节点会取走该提交，由主节点运行。"
-run_here = "警告：要现在在这台机器上运行，请在工作流定义中写入 `\"local\": true`，或使用 `task-create --local`，并以新的请求键重新提交。保留的提交仍会留在此处，这台机器加入网络后会运行。"
+run_here = "警告：要现在在这台机器上运行，请使用 `tasty tool network pending run-local {}`。之后它不会再发往网络。其定义中可能写有这台机器上没有的程序、路径或模型。"
 
 [cli.machine]
 profile_or_this = "请指定 --profile <名称> 或 --this 之一。"

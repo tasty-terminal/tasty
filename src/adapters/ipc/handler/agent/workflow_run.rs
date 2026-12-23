@@ -7,6 +7,7 @@ use tasty_network_nodes::submit::FROM_BELOW;
 
 use super::super::memory::mark_durability;
 use super::super::pipeline::deferred::CallerWatch;
+use super::super::pipeline::idempotency;
 use super::engine_call::{refused_at, reply_engine, reply_in_thread};
 use super::reject_workspace;
 use crate::adapters::ipc::handler::caller_surface_id;
@@ -72,6 +73,26 @@ pub fn handle_workflow_submit(
     response
 }
 
+/// 넘긴 제출을 로컬 실행으로 바꾼 뒤에는, 그 전에 같은 키로 보관한 답(넘겼다는 답이나 거절)이 맞지 않는다. 버려서
+/// 제출을 다시 가르게 한다. 실행을 만든 답은 그대로 둔다. 메모리만 읽는다.
+pub(in super::super) fn drop_outdated_answer(
+    core: &AppServices,
+    caller: &CallerContext,
+    request: &JsonRpcRequest,
+) {
+    if request.method != "agent.workflow_submit" {
+        return;
+    }
+    if let Some(key) = &request.idempotency_key
+        && matches!(core.submissions.local_run(key), Ok(Some(_)))
+    {
+        idempotency::drop_answer(caller, key, |answer| {
+            let made = answer.result.as_ref().and_then(|r| r.get("run_id"));
+            made.is_none()
+        });
+    }
+}
+
 fn take_from_below(
     core: &AppServices,
     id: Value,
@@ -124,6 +145,7 @@ pub(super) fn origin(request: &JsonRpcRequest) -> Origin {
         surface: caller_surface_id(&request.params),
         caller: CallerWatch::of(request),
         from_below: false,
+        taken_here: false,
     }
 }
 

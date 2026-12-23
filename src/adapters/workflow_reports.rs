@@ -219,7 +219,7 @@ enum Place {
 /// 올릴 차례를 기다리는 것.
 enum Due {
     Change { key: String, change: RunChange },
-    NotTaken(String),
+    NotTaken { key: String, run_id: String },
 }
 
 struct Worker {
@@ -290,7 +290,7 @@ impl Worker {
             {
                 let (key, sent) = match due {
                     Due::Change { key, change } => (key, self.send(key, change)),
-                    Due::NotTaken(key) => (key, self.reports.not_taken(key)),
+                    Due::NotTaken { key, run_id } => (key, self.reports.not_taken(key, run_id)),
                 };
                 match sent {
                     Ok(()) => {
@@ -332,7 +332,10 @@ impl Worker {
         match verdict {
             Verdict::Taken => held.into_iter().for_each(|change| self.line_up(change)),
             // 제출한 쪽이 이미 떠났으면 키를 지울 곳이 여기뿐이다.
-            _ => self.changes.extend(key.map(Due::NotTaken)),
+            _ => self.changes.extend(key.map(|key| Due::NotTaken {
+                key,
+                run_id: run_id.to_string(),
+            })),
         }
     }
 
@@ -340,7 +343,7 @@ impl Worker {
     fn send(&self, key: &str, change: &RunChange) -> Result<(), String> {
         let failed = change.jobs.values().any(|job| job["state"] != "succeeded");
         if change.state == RunState::Finished && failed && (self.not_admitted)(&change.run_id)? {
-            return self.reports.not_taken(key);
+            return self.reports.not_taken(key, &change.run_id);
         }
         let report = report(key.to_string(), change.clone());
         self.reports.report(report).map(drop)

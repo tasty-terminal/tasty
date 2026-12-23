@@ -8,6 +8,8 @@
 //! - [`plan`]: 참조만 남은 정의를 task 의 지금 판으로 고정하고 검증한다.
 //! - [`Engine`]: 제출, 종결 알림, 다시 맞춰 보기, 취소, 재시도, 삭제.
 //!
+//! - [`keep_finished`]: 다른 머신에서 끝난 실행의 기록을 실행 없이 옮겨 온다.
+//!
 //! 두 저장소를 한 묶음으로 쓴다고 전제하지 않는다. 요청 키를 먼저 저장하고 그 키로 요청하므로, 중간에
 //! 꺼져도 같은 키로 다시 물어 실행 하나를 찾는다.
 
@@ -21,6 +23,7 @@ mod element;
 mod engine;
 mod error;
 mod extract;
+mod finished;
 mod graph;
 mod network;
 mod plan;
@@ -41,6 +44,7 @@ pub use definition::{Definition, JobDef, OnFailure, ResultSource, SlotDef, Start
 pub use engine::{Engine, Report, SlotError, StartOptions, Submitted};
 pub use error::{DefinitionError, Error, Failure, Refusal, Result};
 pub use extract::{extract, single, standalone};
+pub use finished::{FinishedRun, KeepOptions, RanOn, keep_finished, received_since};
 pub use plan::{Call, Job, Plan, Slot, Template, Work, plan};
 pub use ports::{
     ElementFrom, Host, PinnedTask, Refused, RunRequest, RunStore, SaveError, TaskContract,

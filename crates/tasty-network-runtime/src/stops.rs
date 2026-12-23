@@ -1,0 +1,326 @@
+//! 멈춰야 하는 회차. 소속을 벗은 노드가 맡은 workflow를 멈추게 하고, 멈춤 확인을 아래에서 모아 위로 보내고,
+//! 마스터가 확인을 언제까지 기다리는지 정한다. 규칙은 `tasty_network_nodes::stops`에 있다.
+//!
+//! 소속을 벗은 허브와, 흐름에서 하위를 잃은 상위는 그 하위를 이탈 통지 기간 동안 더 당긴다("남은 하위"). 하위가
+//! 멈추는 중이라고 답하는 동안에는 기간을 다시 센다.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Condvar, Mutex};
+use std::time::{Duration, Instant};
+
+use tasty_network_nodes::upward::{PushError, Status};
+use tasty_network_nodes::{StopCause, StoppedRun};
+use tasty_settings::NetworkRole;
+
+use crate::service::lock;
+use crate::view::lock_io;
+use crate::{NetworkNodes, Refusal};
+
+/// 이어서 이만큼 답하지 않은 하위는 주기 통신에 답하지 않는 노드다.
+pub(crate) const SILENT_AFTER: u32 = 3;
+
+/// 흐름에서 빠진 하위. 멈춤 확인을 들으려고 더 당긴다.
+#[derive(Debug, Clone)]
+pub(crate) struct Lingering {
+    /// 그 하위를 당기던 네트워크의 마스터와 그때의 구성.
+    pub(crate) master: String,
+    pub(crate) config_id: String,
+    until: Instant,
+}
+
+#[derive(Default)]
+pub(crate) struct Stops {
+    /// 멈춰야 하는 workflow가 생겼음을 기다리는 스레드에 알린다.
+    wanted: (Mutex<()>, Condvar),
+    lingering: Mutex<BTreeMap<String, Lingering>>,
+    /// 하위마다, 이미 넘긴 멈춤 확인.
+    heard: Mutex<BTreeMap<String, BTreeSet<StoppedRun>>>,
+    /// 벗은 네트워크의 마스터 가운데, 맡긴 workflow를 멈춰야 하는 것으로 아직 옮겨 적지 못한 것. 이 잠금을 쥔 채
+    /// "위로 올릴 목록"의 잠금을 잡는다.
+    unmoved: Mutex<BTreeSet<String>>,
+    /// 마스터가 벗은 것을 안 기기 → 그때나, 그 뒤 멈추는 중이라고 마지막으로 들은 때.
+    left_at: Mutex<BTreeMap<String, Instant>>,
+}
+
+impl NetworkNodes {
+    fn notice(&self) -> Duration {
+        Duration::from_secs(self.settings().leave_notice_secs)
+    }
+
+    /// 벗은 하위를 더 당기는 기간. 하위의 통지 기간이 이 노드의 것과 같아도 하위가 기억을 지운 뒤의 답("소속
+    /// 없음")을 보도록 당기는 간격 세 번만큼 길다.
+    pub(crate) fn watch_after_leave(&self) -> Duration {
+        let interval = self.settings().poll_interval_ms;
+        self.notice() + Duration::from_millis(interval.saturating_mul(3))
+    }
+
+    /// `master`의 네트워크에서 벗었다. 그 마스터가 맡긴 workflow를 멈춰야 하는 것으로 옮긴다. 적지 못하면 켜져
+    /// 있는 동안 다시 하고([`NetworkNodes::mind_departure`]), 꺼졌으면 다시 켜질 때 옮긴다
+    /// ([`NetworkNodes::judge_restart`]).
+    pub(crate) fn stop_runs_of(&self, master: &str) {
+        lock_io(&self.inner.stops.unmoved).insert(master.to_string());
+        if let Err(refusal) = self.move_left_runs() {
+            tracing::error!(
+                reason = refusal.reason,
+                "{}; what the network this Tasty left entrusted goes on until this can be saved",
+                refusal.message
+            );
+        }
+        self.tell_runs_to_stop();
+    }
+
+    /// 벗은 네트워크에서 맡은 것 가운데 아직 옮겨 적지 못한 것을 옮긴다. 오류면 남은 것이 있다. 새로 맡기 전에
+    /// 부르므로, 같은 네트워크에 다시 들어가 맡은 것은 옮기지 않는다.
+    pub(crate) fn move_left_runs(&self) -> Result<(), Refusal> {
+        let mut unmoved = lock_io(&self.inner.stops.unmoved);
+        if unmoved.is_empty() {
+            return Ok(());
+        }
+        let me = self.device_id()?;
+        self.with_outbox(|outbox| {
+            let mut changed = false;
+            for master in unmoved.iter() {
+                changed |= outbox.leave(&me, master);
+            }
+            ((), changed)
+        })?;
+        unmoved.clear();
+        drop(unmoved);
+        self.tell_runs_to_stop();
+        Ok(())
+    }
+
+    /// `master`의 네트워크에서 벗으면서 멈출 것을 아직 옮겨 적지 못했는가.
+    pub(crate) fn has_left_runs(&self, master: &str) -> bool {
+        lock_io(&self.inner.stops.unmoved).contains(master)
+    }
+
+    pub(crate) fn tell_runs_to_stop(&self) {
+        let (held, wanted) = &self.inner.stops.wanted;
+        drop(lock(held));
+        wanted.notify_all();
+    }
+
+    /// 멈춰야 하는데 멈춘 것을 아직 확인하지 않은 workflow의 요청 키. 제출이 아직 처리되는 중인 것은 뺀다.
+    pub fn runs_to_stop(&self) -> Vec<String> {
+        let Ok(outbox) = self.seen(|view| view.outbox.clone()) else {
+            return Vec::new();
+        };
+        let submitting = lock(&self.inner.upward.submitting);
+        let mut stopping = outbox.stopping();
+        stopping.retain(|key| !submitting.contains_key(key));
+        stopping
+    }
+
+    /// 멈춰야 하는 workflow가 생길 때까지, 길어도 `timeout`까지 기다린다.
+    pub fn wait_for_runs_to_stop(&self, timeout: Duration) -> Vec<String> {
+        crate::view::off_main("a wait for runs to stop");
+        let (held, wanted) = &self.inner.stops.wanted;
+        let guard = lock(held);
+        let stopping = self.runs_to_stop();
+        if stopping.is_empty() {
+            drop(wanted.wait_timeout(guard, timeout));
+            return self.runs_to_stop();
+        }
+        stopping
+    }
+
+    /// 흐름에서 빠진 하위를 얼마 동안 더 당긴다.
+    pub(crate) fn linger(
+        &self,
+        master: &str,
+        config_id: &str,
+        below: impl Iterator<Item = String>,
+    ) {
+        let until = Instant::now() + self.watch_after_leave();
+        let mut lingering = lock(&self.inner.stops.lingering);
+        for id in below {
+            lingering.entry(id).or_insert_with(|| Lingering {
+                master: master.to_string(),
+                config_id: config_id.to_string(),
+                until,
+            });
+        }
+    }
+
+    /// 더 당길 하위. 다시 흐름에 든 것(`in_flow`)과 기간이 지난 것은 뺀다.
+    pub(crate) fn lingering(&self, in_flow: &[String]) -> Vec<String> {
+        let now = Instant::now();
+        let mut lingering = lock(&self.inner.stops.lingering);
+        lingering.retain(|id, one| now < one.until && !in_flow.contains(id));
+        lingering.keys().cloned().collect()
+    }
+
+    pub(crate) fn lingering_of(&self, below: &str) -> Option<Lingering> {
+        lock(&self.inner.stops.lingering).get(below).cloned()
+    }
+
+    pub(crate) fn has_lingering(&self) -> bool {
+        !lock(&self.inner.stops.lingering).is_empty()
+    }
+
+    /// `master`의 네트워크에서 벗은 뒤 더 당기는 하위와 그 아래에서, 아직 멈추는 중인 노드.
+    pub(crate) fn settling_behind(&self, master: &str) -> Vec<String> {
+        let behind: Vec<String> = lock(&self.inner.stops.lingering)
+            .iter()
+            .filter(|(_, one)| one.master == master)
+            .map(|(id, _)| id.clone())
+            .collect();
+        let polled = self.told_by_pulled();
+        let mut settling: Vec<String> = polled
+            .into_iter()
+            .filter(|(id, _)| behind.contains(id))
+            .filter_map(|(_, told)| told)
+            .flat_map(|status| status.settling)
+            .collect();
+        settling.sort();
+        settling.dedup();
+        settling
+    }
+
+    /// 이 노드 아래에서 멈추는 중인 노드와 주기 통신에 답하지 않는 노드. 흐름에서 빠져 더 당기는 하위는 다른 길로
+    /// 마스터에 답하고 있을 수 있으므로, 그 하위와 그 아래에서는 멈추는 중인 노드만 본다.
+    pub(crate) fn told_below(&self) -> (Vec<String>, Vec<String>) {
+        let behind: BTreeSet<String> = lock(&self.inner.stops.lingering).keys().cloned().collect();
+        let (mut settling, mut silent) = (BTreeSet::new(), BTreeSet::new());
+        for (id, told) in self.told_by_pulled() {
+            let in_flow = !behind.contains(&id);
+            match told {
+                Some(status) => {
+                    settling.extend(status.settling);
+                    if in_flow {
+                        silent.extend(status.silent);
+                    }
+                }
+                None if !in_flow => {}
+                None => {
+                    silent.insert(id);
+                }
+            }
+        }
+        (settling.into_iter().collect(), silent.into_iter().collect())
+    }
+
+    /// 당기는 하위마다의 마지막 답. 주기 통신에 답하지 않는 하위는 `None`이고, 아직 답을 받은 적이 없는 하위는
+    /// 없다.
+    fn told_by_pulled(&self) -> Vec<(String, Option<Status>)> {
+        self.pulled(|failures, status| {
+            if failures >= SILENT_AFTER {
+                Some(None)
+            } else {
+                status.map(Some)
+            }
+        })
+    }
+
+    /// 하위의 답에서 멈춤 확인과 멈추는 중인 노드를 읽는다. `master`는 그 하위를 당긴 네트워크의 마스터다.
+    /// 마스터는 바로 반영하고, 소속이 남은 허브는 항목으로 올리고, 소속을 벗은 허브는 자기 통지에 합친다. 넘기지
+    /// 못한 것은 다음에 당길 때 다시 넘긴다.
+    pub(crate) fn hear_stops(&self, master: &str, below: &str, status: &Status) {
+        if !status.settling.is_empty() {
+            let until = Instant::now() + self.watch_after_leave();
+            if let Some(one) = lock(&self.inner.stops.lingering).get_mut(below) {
+                one.until = until;
+            }
+            self.keep_pulling_gone(below, until);
+        }
+        let is_master = self.settings().role == NetworkRole::Master;
+        if is_master {
+            let mut left_at = lock(&self.inner.stops.left_at);
+            for id in &status.settling {
+                left_at.insert(id.clone(), Instant::now());
+            }
+        }
+        let told: BTreeSet<StoppedRun> = status.stopped.iter().cloned().collect();
+        let known = lock(&self.inner.stops.heard)
+            .get(below)
+            .cloned()
+            .unwrap_or_default();
+        let mut kept = BTreeSet::new();
+        for run in told {
+            if known.contains(&run) {
+                kept.insert(run);
+                continue;
+            }
+            match self.pass_stop(is_master, master, &run) {
+                Ok(()) => {
+                    tracing::info!(device_id = %run.device_id, key = %run.key, "a node that left stopped a run of the network");
+                    kept.insert(run);
+                }
+                Err(refusal) => tracing::warn!(
+                    reason = refusal.reason,
+                    "{}; the stop of a run is told again on the next pull",
+                    refusal.message
+                ),
+            }
+        }
+        let mut heard = lock(&self.inner.stops.heard);
+        if kept.is_empty() {
+            heard.remove(below);
+        } else {
+            heard.insert(below.to_string(), kept);
+        }
+    }
+
+    fn pass_stop(&self, is_master: bool, master: &str, run: &StoppedRun) -> Result<(), Refusal> {
+        if is_master {
+            return self.with_inbox(|inbox| ((), inbox.confirm_stop(&run.device_id, &run.key)));
+        }
+        if self.add_stopped_below(master, run) {
+            return Ok(());
+        }
+        let me = self.device_id()?;
+        self.with_outbox(|outbox| {
+            let carried = outbox.carry_stopped(&me, master, run);
+            let changed = carried.is_ok();
+            (carried, changed)
+        })?
+        .map_err(|PushError::TooLarge { bytes }| {
+            Refusal::new("item_too_large", format!("the item takes {bytes} bytes"))
+        })
+    }
+
+    /// 마스터: 그 기기들이 네트워크에서 벗었다. 거기 맡긴 회차를 멈춰야 하는 것으로 적는다. 그래프에 적기 전에
+    /// 부른다. 사이에 꺼지면 같은 변화를 다시 처리하면서 다시 적는다.
+    pub(crate) fn mark_left(&self, devices: &BTreeSet<String>) -> Result<(), Refusal> {
+        if devices.is_empty() {
+            return Ok(());
+        }
+        let me = self.device_id()?;
+        self.with_inbox(|inbox| {
+            let gone = |_: &str, on: &str| on != me && devices.contains(on);
+            ((), inbox.must_stop(StopCause::Left, gone))
+        })?;
+        let now = Instant::now();
+        let mut left_at = lock(&self.inner.stops.left_at);
+        left_at.extend(devices.iter().map(|id| (id.clone(), now)));
+        Ok(())
+    }
+
+    /// 마스터: 그 기기의 멈춤 확인을 더 기다리지 않는가. 흐름이 없거나 그 기기나 길 위의 노드가 주기 통신에 답하지
+    /// 않을 때만이다. 네트워크에서 벗은 기기는 그 뒤로도 통지 기간만큼 기다린다.
+    pub(crate) fn stop_is_out_of_reach(&self, device_id: &str, cause: StopCause) -> bool {
+        let Ok(graph) = self.shown_graph() else {
+            return false;
+        };
+        let route = graph.and_then(|graph| graph.route_to(device_id));
+        let reached = route.is_some_and(|route| {
+            let (_, silent) = self.told_below();
+            !route.iter().any(|id| silent.contains(id))
+        });
+        if reached {
+            return false;
+        }
+        match cause {
+            StopCause::Restarted => true,
+            StopCause::Left => {
+                let mut left_at = lock(&self.inner.stops.left_at);
+                // 다시 켜진 마스터는 그때부터 센다.
+                let since = *left_at
+                    .entry(device_id.to_string())
+                    .or_insert_with(Instant::now);
+                since.elapsed() >= self.notice()
+            }
+        }
+    }
+}

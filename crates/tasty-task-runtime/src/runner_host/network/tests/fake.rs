@@ -31,6 +31,12 @@ pub(super) struct FakeNetwork {
     pub(super) starts: Answers<()>,
     pub(super) expected: Mutex<BTreeSet<String>>,
     pub(super) ended: Mutex<Option<Report>>,
+    /// 맡은 머신이 그 실행을 멈췄다고 알렸다.
+    pub(super) stopped: Mutex<bool>,
+    /// 멈춰야 하는 실행이다. 값은 확인을 더 기다리지 않는지다.
+    pub(super) stopping: Mutex<Option<bool>>,
+    /// 멈추라고 계속 알릴 실행.
+    pub(super) stops: Mutex<Vec<(String, String)>>,
     /// 다음 `wait` 동안 도착하는 결과.
     pub(super) coming: Mutex<Option<Report>>,
     /// `done` 이 실패할 횟수.
@@ -148,7 +154,13 @@ impl WorkflowResults for FakeNetwork {
         if !self.expected.lock().unwrap().contains(key) {
             return Ok(Progress::NotExpected);
         }
+        if *self.stopped.lock().unwrap() {
+            return Ok(Progress::Stopped);
+        }
         let ended = self.ended.lock().unwrap().clone();
+        if let (None, Some(give_up)) = (&ended, *self.stopping.lock().unwrap()) {
+            return Ok(Progress::Stopping { give_up });
+        }
         Ok(ended.map_or(Progress::Open(None), Progress::Ended))
     }
 
@@ -163,6 +175,17 @@ impl WorkflowResults for FakeNetwork {
     fn on_the_way(&self, node: &str, key: &str) -> Result<bool, Failure> {
         self.heard(format!("way {node} {key}"));
         next(&self.on_the_way)
+    }
+
+    fn confirm_stop(&self, node: &str, key: &str) -> Result<(), String> {
+        self.heard(format!("stopped {node} {key}"));
+        *self.stopped.lock().unwrap() = true;
+        self.stops.lock().unwrap().retain(|(_, left)| left != key);
+        Ok(())
+    }
+
+    fn stops_left(&self) -> Result<Vec<(String, String)>, String> {
+        Ok(self.stops.lock().unwrap().clone())
     }
 
     fn done(&self, key: &str) -> Result<(), String> {

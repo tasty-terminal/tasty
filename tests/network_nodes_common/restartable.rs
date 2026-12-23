@@ -73,6 +73,24 @@ impl Restartable {
         self.port = port.expect("port");
     }
 
+    /// 스스로 끝날 때까지 기다린다. 같은 홈으로 [`Self::boot`] 할 수 있다.
+    pub fn exited(&mut self) -> std::process::ExitStatus {
+        let (mut child, mut stderr) = self.running.take().expect("a running host");
+        let mut status = None;
+        tasty_utils::test_wait::holds_by_every(
+            Instant::now() + WAIT,
+            Duration::from_millis(50),
+            |_| {
+                status = child.child().try_wait().expect("the host process");
+                status.is_some()
+            },
+        );
+        let status = status.expect("the host did not exit");
+        drop(child);
+        stderr.join();
+        status
+    }
+
     /// 정리할 틈을 주지 않고 끝낸다. 같은 홈으로 [`Self::boot`] 할 수 있다.
     pub fn crash(&mut self) {
         if let Some((child, mut stderr)) = self.running.take() {

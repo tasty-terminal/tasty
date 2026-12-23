@@ -23,7 +23,7 @@ pub fn format_output(command: &Commands, result: &serde_json::Value) -> Result<(
         Commands::Tool {
             command:
                 ToolCommands::Network {
-                    command: NetworkCommands::Pending,
+                    command: NetworkCommands::Pending { command: None },
                 },
         } => {
             let shown = crate::handed_over::pending(result);

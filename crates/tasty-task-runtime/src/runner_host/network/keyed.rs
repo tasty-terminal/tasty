@@ -7,6 +7,12 @@
 //! 실행이 없다는 답만으로는 잃었다고 보지 않는다. 끝난 실행의 기록이 지워지고 결과는 아직 올라오는 중일 수
 //! 있다. 올라오는 것도 온 것도 없을 때만 잃은 것이고, 하나라도 답을 받지 못하면 정하지 않는다([`lost`]).
 //!
+//! 끝난 실행의 결과가 올라오다 사라질 수 있다. 결과를 받아 둔 허브가 네트워크에서 벗은 경우다. 끝난 실행을 봤는데
+//! 올라오는 것도 온 것도 없으면 그 조회의 결과를 쓴다([`Pilot::read_there`]).
+//!
+//! 맡은 머신이 네트워크에서 벗었거나 이 마스터가 이어서 하지 않기로 했으면 앞 실행을 멈추고, 멈춘 것을 확인한 뒤에
+//! 다음 회차를 연다([`Pilot::stop_first`]).
+//!
 //! 결과를 기다리는 키는 언제나 저장된 handle 에 적혀 있다. handle 을 지우거나 다른 키로 바꾸기 전에
 //! [`let_go`] 로 그 키를 놓는다.
 
@@ -18,6 +24,7 @@ use tasty_agent::task::{RUN_START_UNKNOWN, UnconfirmedCause, UnconfirmedRun, pla
 use tasty_network_nodes::{Progress, Report};
 
 use super::machine::{Node, read_run, settled};
+use super::withdraw::{self, Step};
 use super::{
     Pilot, Placed, RETRY_EVERY, Remote, Stand, Status, Target, detail_of, needs_a_runner,
     not_admitted, unknown_reason,
@@ -34,6 +41,8 @@ pub(super) struct Waiting {
     expected: RefCell<Option<String>>,
     /// 상태를 다음에 물을 때.
     pub(super) look_at: Cell<Option<Instant>>,
+    /// 앞의 조회에서, 올라오는 결과 없이 취소로 끝난 실행을 봤다.
+    cancelled: Cell<bool>,
 }
 
 /// 결과를 기다리는 실행 하나.
@@ -79,7 +88,7 @@ impl Stand {
 pub(super) fn let_go(network: &Network, key: &str) -> Result<(), String> {
     match network.results.progress(key)? {
         Progress::NotExpected => Ok(()),
-        Progress::Open(_) | Progress::Ended(_) => network.results.done(key),
+        _ => network.results.done(key),
     }
 }
 
@@ -94,7 +103,7 @@ fn lost(network: &Network, awaited: Awaited<'_>) -> Result<bool, String> {
     }
     Ok(!matches!(
         network.results.progress(awaited.key)?,
-        Progress::Ended(_)
+        Progress::Ended(_) | Progress::Stopped
     ))
 }
 
@@ -140,26 +149,26 @@ fn cause_of(reason: &str) -> UnconfirmedCause {
 }
 
 impl Pilot<'_> {
-    /// 그 키의 결과를 기다린다고 알리고, 이미 왔으면 돌려준다.
-    fn heard(&self, network: &Network, awaited: Awaited<'_>) -> Result<Option<Report>, String> {
+    /// 그 키의 결과를 기다린다고 알리고, 지금까지 온 것을 돌려준다.
+    fn heard(&self, network: &Network, awaited: Awaited<'_>) -> Result<Progress, String> {
         if self.waiting.expected.borrow().as_deref() != Some(awaited.key) {
             network.results.expect(awaited.device_id, awaited.key)?;
             self.waiting.expected.replace(Some(awaited.key.to_string()));
         }
-        Ok(match network.results.progress(awaited.key)? {
-            Progress::Ended(report) => Some(report),
-            Progress::Open(_) => None,
-            Progress::NotExpected => {
-                self.waiting.expected.take();
-                None
-            }
-        })
+        let progress = network.results.progress(awaited.key)?;
+        if progress == Progress::NotExpected {
+            self.waiting.expected.take();
+        }
+        Ok(progress)
     }
 
-    /// 접수했는지 모르는 제출의 결과가 이미 왔는가.
+    /// 접수했는지 모르는 제출의 결과가 이미 왔거나, 맡은 머신이 그 실행을 멈췄다고 알렸는가.
     pub(super) fn has_arrived(&self, awaited: Awaited<'_>) -> Result<bool, String> {
         match self.nodes {
-            Some(network) => Ok(self.heard(network, awaited)?.is_some()),
+            Some(network) => Ok(matches!(
+                self.heard(network, awaited)?,
+                Progress::Ended(_) | Progress::Stopped
+            )),
             None => Ok(false),
         }
     }
@@ -170,8 +179,8 @@ impl Pilot<'_> {
         lost(network, awaited)
     }
 
-    /// 확인할 수 없는 실행으로 끝낸다. 이 머신의 풀 요소를 받은 task 는 앞의 실행이 그 요소를 아직 쓰고 있을 수
-    /// 있어 다음 회차를 열지 않고 결과 불명으로 끝낸다.
+    /// 확인할 수 없거나 맡은 머신이 멈춘 실행으로 끝낸다. 이 머신의 풀 요소를 받은 task 는 앞의 실행이 그 요소를
+    /// 아직 쓰고 있을 수 있어 다음 회차를 열지 않고 결과 불명으로 끝낸다.
     pub(super) fn unconfirmed(
         &self,
         awaited: Awaited<'_>,
@@ -205,8 +214,15 @@ impl Pilot<'_> {
             return Ok(None);
         };
         match self.heard(network, awaited) {
-            Ok(Some(report)) => return Err(self.ended(at, &report)),
-            Ok(None) => {}
+            Ok(Progress::Ended(report)) => return Err(self.ended(at, &report)),
+            Ok(Progress::Stopped) => {
+                return Err(self.unconfirmed(
+                    awaited,
+                    UnconfirmedCause::Stopped,
+                    "it stopped the run, and does not go on with it",
+                ));
+            }
+            Ok(Progress::Open(_) | Progress::NotExpected | Progress::Stopping { .. }) => {}
             Err(why) => {
                 self.unreachable(stand, why);
                 return Ok(None);
@@ -216,13 +232,18 @@ impl Pilot<'_> {
         let mut next = None;
         if due.is_none_or(|due| Instant::now() >= due) {
             self.waiting.look_at.set(Some(Instant::now() + RETRY_EVERY));
-            next = self.look(at, awaited, stand)?;
+            next = self.look(at, awaited, stand, false)?;
             if matches!(next, Some(Stand::Nowhere)) {
                 return Ok(next);
             }
         }
         match network.results.wait(awaited.key, POLL_EVERY) {
-            Ok(Progress::Open(_) | Progress::Ended(_)) => {}
+            Ok(
+                Progress::Open(_)
+                | Progress::Ended(_)
+                | Progress::Stopped
+                | Progress::Stopping { .. },
+            ) => {}
             // 다음 차례에 다시 알린다.
             Ok(Progress::NotExpected) => {
                 self.waiting.expected.take();
@@ -248,12 +269,112 @@ impl Pilot<'_> {
         }
     }
 
-    /// 맡은 머신에 실행의 상태를 한 번 묻는다. 닿지 못하면 상태에만 적고 쉬지 않는다.
+    /// 앞 실행을 멈추고 새로 시작해야 하면 그 일을 한 걸음 한다. 아니면 `None` 이다.
+    ///
+    /// 맡은 머신에 닿는 동안에는 멈춘 것을 확인할 때까지 취소를 되풀이해 보낸다. 닿을 길이 없어 더 기다리지 않기로
+    /// 했을 때만 확인 없이 다음 회차를 연다. 그 실행에는 멈추라고 계속 알린다([`withdraw::resend_stops`]).
+    pub(super) fn stop_first(&self, stand: &Stand) -> Option<Result<Option<Stand>, Status>> {
+        let network = self.nodes?;
+        let awaited = match stand {
+            Stand::Nowhere => return None,
+            Stand::Maybe(sent) => sent.awaited(),
+            Stand::At(at) => at.awaited(),
+        };
+        match network.results.progress(awaited.key) {
+            Ok(Progress::Stopping { give_up: true }) => Some(Err(self.unconfirmed(
+                awaited,
+                UnconfirmedCause::StopUnconfirmed,
+                "its run has to stop, and the machine cannot be reached to confirm that it did",
+            ))),
+            Ok(Progress::Stopping { give_up: false }) => {
+                Some(self.stop_there(network, awaited, stand))
+            }
+            _ => None,
+        }
+    }
+
+    fn stop_there(
+        &self,
+        network: &Network,
+        awaited: Awaited<'_>,
+        stand: &Stand,
+    ) -> Result<Option<Stand>, Status> {
+        // 멈추기 전에 이미 끝났거나 확인할 수 없는 실행이면 여기서 정해진다.
+        if let Stand::At(at) = stand
+            && let Some(next) = self.look(at, awaited, stand, true)?
+        {
+            return Ok(Some(next));
+        }
+        let going_on = || {
+            !self.board.stopped()
+                && matches!(
+                    network.results.progress(awaited.key),
+                    Ok(Progress::Stopping { give_up: false })
+                )
+        };
+        let mut next = stand.clone();
+        let mut keep = |sent: &Target| {
+            if *stand != Stand::Maybe(sent.clone()) {
+                self.announce(sent);
+            }
+        };
+        let stopped = withdraw::step(Some(network), &mut next, self.params, &mut keep, &going_on);
+        match stopped {
+            Step::Over => {
+                if let Err(why) = network.results.confirm_stop(awaited.device_id, awaited.key) {
+                    self.unreachable(stand, why);
+                }
+            }
+            // 취소가 닿기 전에 스스로 끝났다. 다음 차례의 조회가 그 결과를 읽는다.
+            Step::Finished | Step::GivenUp => {}
+            Step::Ending => self.board.pause(POLL_EVERY),
+            Step::Unknown(why) => self.unreachable(&next, why),
+        }
+        Ok(Some(next))
+    }
+
+    /// 끝난 실행의 결과가 올라오는 길에도 여기에도 없으면 조회(`view`)에서 읽는다. 멈추려는 실행(`stopping`)이
+    /// 스스로 끝난 것이면 올라오는 중이어도 바로 읽는다. 기다리는 사이에 멈춘 것으로 정해지면 끝난 일을 다시 한다. 취소로 끝난 것은 맡은 머신이
+    /// 멈춘 것일 수 있다. 멈췄다는 알림이나 취소된 결과가 곧 올라올 수 있으므로 다음 조회에서도 그대로일 때만
+    /// 멈춘 실행으로 다룬다.
+    fn read_there(
+        &self,
+        node: &Node,
+        at: &Placed,
+        view: &Value,
+        stopping: bool,
+    ) -> Result<(), Status> {
+        let awaited = at.awaited();
+        let report = withdraw::finished_report(at, view);
+        if stopping && !report.was_cancelled() {
+            return Err(self.ended(at, &report));
+        }
+        if !matches!(lost(&node.network, awaited), Ok(true)) {
+            self.waiting.cancelled.set(false);
+            return Ok(());
+        }
+        if !report.was_cancelled() {
+            return Err(self.ended(at, &report));
+        }
+        let again = self.waiting.cancelled.replace(true);
+        if !stopping && again && matches!(settled(node, at), Ok(true)) {
+            return Err(self.unconfirmed(
+                awaited,
+                UnconfirmedCause::Stopped,
+                "its run was cancelled there, and no result is on the way",
+            ));
+        }
+        Ok(())
+    }
+
+    /// 맡은 머신에 실행의 상태를 한 번 묻는다. 닿지 못하면 상태에만 적고 쉬지 않는다. `stopping` 이면 멈추려는
+    /// 실행이라 러너를 켜지 않는다.
     fn look(
         &self,
         at: &Placed,
         awaited: Awaited<'_>,
         stand: &Stand,
+        stopping: bool,
     ) -> Result<Option<Stand>, Status> {
         let node = match Node::open(&at.device_id, self.nodes) {
             Ok(node) => node,
@@ -288,12 +409,16 @@ impl Pilot<'_> {
             return Err(self.unconfirmed(awaited, cause_of(reason), &why));
         }
         // 맡은 머신은 받지 않은 실행의 끝을 올리지 않으므로 여기서만 알 수 있다.
-        if view["workflow"]["state"] == "finished"
-            && let Some(why) = not_admitted(&view)
-        {
-            self.key_used.set(true);
-            self.wait(awaited.key, format!("{}: {why}", at.machine));
-            return Ok(Some(Stand::Nowhere));
+        if view["workflow"]["state"] == "finished" {
+            if let Some(why) = not_admitted(&view) {
+                self.key_used.set(true);
+                self.wait(awaited.key, format!("{}: {why}", at.machine));
+                return Ok(Some(Stand::Nowhere));
+            }
+            self.read_there(&node, at, &view, stopping)?;
+        }
+        if stopping {
+            return Ok(None);
         }
         let started = needs_a_runner(&view)
             .then(|| self.runner.keep(&node, at))

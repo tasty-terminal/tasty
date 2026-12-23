@@ -153,7 +153,8 @@ fn withdrawn(network: &Arc<FakeNetwork>) -> withdraw::Step {
 
 #[test]
 fn a_withdrawal_goes_to_the_same_machine_with_the_same_key() {
-    let finished = json!({"workflow": {"state": "finished"}});
+    let finished = json!({"workflow": {"state": "finished", "jobs": [
+        {"id": placed::REMOTE_TASK, "result": {"state": "cancelled"}}]}});
     let network = Arc::new(FakeNetwork {
         reads: answers(vec![Ok(Some(finished))]),
         finds: answers(vec![Ok(Found::Absent), Ok(Found::Absent)]),
@@ -350,6 +351,7 @@ fn a_run_that_was_not_admitted_there_is_placed_again_with_a_new_key() {
                 "workflow": {"state": "finished", "jobs": [{"state": "failed"}]},
                 "task_runs": {"tr-1": {"state": {"kind": "failed", "error": error}}}
             })))]),
+            on_the_way: answers(vec![Ok(true)]),
             ..Default::default()
         })
     };
@@ -380,6 +382,36 @@ fn an_unconfirmed_run_that_holds_elements_of_this_machine_stays_unknown() {
     params["elements"] = json!(["place"]);
     let (next, _) = watched(&network, &params);
     assert!(matches!(next, Err(Status::Lost(_))), "{next:?}");
+}
+
+/// 맡은 머신이 멈췄다고 알린 실행은 묻거나 다시 멈추지 않고 새로 시작한다. 이 머신의 풀 요소를 받은 task 는
+/// 아니다.
+#[test]
+fn a_run_its_machine_stopped_is_placed_again_without_asking() {
+    let network = || {
+        Arc::new(FakeNetwork {
+            stopped: Mutex::new(true),
+            ..Default::default()
+        })
+    };
+    let told = network();
+    assert_eq!(
+        watched(&told, &params()).0,
+        unconfirmed(UnconfirmedCause::Stopped)
+    );
+    assert_eq!(told.calls(), ["expect id-a k"]);
+
+    let mut holding = params();
+    holding["elements"] = json!(["place"]);
+    let (next, _) = watched(&network(), &holding);
+    assert!(matches!(next, Err(Status::Lost(_))), "{next:?}");
+
+    let withdrawing = expecting(FakeNetwork {
+        stopped: Mutex::new(true),
+        ..Default::default()
+    });
+    assert_eq!(withdrawn(&withdrawing), withdraw::Step::Over);
+    assert!(withdrawing.calls().is_empty());
 }
 
 /// 접수했는지 모르는 제출도 같은 조건으로만 잃은 것으로 본다. 그 전에는 다시 보내지 않는다.

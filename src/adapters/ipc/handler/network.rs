@@ -3,12 +3,15 @@
 //!
 //! 역할과 라벨, 제외 목록, 거부 목록은 설정(`[network]`)이라 설정 변경 경계를 지난다. 구성은 다른 머신에
 //! 접속해 기다리므로 여기서는 시작만 하고 진행은 `network.configure_status`로 읽는다. 라벨 재조회도 같다.
-//! 소속 벗기는 소속 파일을 고치고 하위에 해제를 보내므로 따로 띄운 스레드에서 하고, 끝나면 답한다.
+//! 종료(`network.shutdown`)는 기록을 남긴 뒤에 답하고 끈다(`crate::app::services::planned_shutdown`).
+//! 소속 벗기, 손으로 하는 로컬 실행과 그 기록 넣기, 넘긴 workflow의 질의는 파일이나 엔진을 기다리므로 따로 띄운
+//! 스레드에서 하고, 끝나면 답한다.
 
 use serde_json::{Value, json};
 use tasty_settings::{NetworkRole, Settings};
 
 use crate::app::services::AppServices;
+use crate::app::services::planned_shutdown::Recorded;
 use crate::app::settings::settings_change::SettingsChange;
 use crate::ipc::protocol::JsonRpcResponse;
 use tasty_network_runtime::{ERR_NETWORK_REFUSED, Refusal};
@@ -125,7 +128,45 @@ pub(crate) fn handle(
                 |id, _changed, settings| JsonRpcResponse::success(id, reject_view(settings)),
             )
         }
-        "network.membership_leave" => leave_later(core, id),
+        "network.membership_leave" => {
+            let (network, reply_id) = (core.network.clone(), id.clone());
+            answer_later(core, id, "network-leave", move || {
+                answer(reply_id, network.leave())
+            })
+        }
+        "network.pending_run_local" => {
+            let item = node_param(params, "origin").and_then(|origin| {
+                let seq = seq_param(params)?.ok_or("Missing required 'seq'")?;
+                Ok((origin.map(str::to_string), seq))
+            });
+            let (origin, seq) = match item {
+                Ok(item) => item,
+                Err(message) => return JsonRpcResponse::invalid_params(id, message),
+            };
+            let (network, reply_id) = (core.network.clone(), id.clone());
+            answer_later(core, id, "network-run-local", move || {
+                answer(reply_id, network.run_here(origin.as_deref(), seq))
+            })
+        }
+        "network.handed_over" => match seq_param(params) {
+            Ok(None) => answer(id, core.network.handed_over()),
+            Ok(Some(seq)) => {
+                let (network, reply_id) = (core.network.clone(), id.clone());
+                answer_later(core, id, "network-handed-over", move || {
+                    answer(reply_id, network.ask_handed_over(seq))
+                })
+            }
+            Err(message) => JsonRpcResponse::invalid_params(id, message),
+        },
+        "network.record_add" => match params.get("run_id").and_then(Value::as_str) {
+            Some(run_id) => record_add(core, id, run_id.to_string()),
+            None => JsonRpcResponse::invalid_params(id, "Missing required 'run_id'"),
+        },
+        "network.shutdown" => match params.get("resume") {
+            None | Some(Value::Null) => shut_down(core, id, false),
+            Some(Value::Bool(resume)) => shut_down(core, id, *resume),
+            Some(_) => JsonRpcResponse::invalid_params(id, "'resume' must be a boolean"),
+        },
         "network.profile_changed" => match params.get("name").and_then(Value::as_str) {
             Some(name) => {
                 core.network.profile_changed(name);
@@ -168,25 +209,28 @@ fn reject_view(settings: &Settings) -> Value {
     json!({ "reject_masters": settings.network.reject_masters })
 }
 
-/// 소속을 벗는다. 소속 파일을 지우고 하위에 해제를 보내는 일은 주 스레드가 기다리지 않게 따로 띄운
-/// 스레드에서 하고, 끝나면 그 결과로 답한다.
-fn leave_later(core: &AppServices, id: Value) -> JsonRpcResponse {
+/// 파일이나 다른 스레드를 기다리는 일을 따로 띄운 스레드에서 하고, 끝나면 그 결과로 답한다. `what`은 스레드 이름이자
+/// 결과 없이 끝났을 때의 설명이다.
+fn answer_later(
+    core: &AppServices,
+    id: Value,
+    what: &'static str,
+    work: impl FnOnce() -> JsonRpcResponse + Send + 'static,
+) -> JsonRpcResponse {
     let (tx, rx) = std::sync::mpsc::channel::<JsonRpcResponse>();
     let wake = core.reply_wake();
-    let network = core.network.clone();
-    let reply_id = id.clone();
     let spawned = std::thread::Builder::new()
-        .name("network-leave".to_string())
+        .name(what.to_string())
         .spawn(move || {
-            if tx.send(answer(reply_id, network.leave())).is_err() {
-                tracing::debug!("the caller of network.membership_leave left before the reply");
+            if tx.send(work()).is_err() {
+                tracing::debug!(what, "the caller left before the reply");
             }
             wake();
         });
     if let Err(error) = spawned {
         return JsonRpcResponse::internal_error(
             id,
-            format!("could not start the thread that leaves the network: {error}"),
+            format!("could not start the thread {what}: {error}"),
         );
     }
     let lost_id = id.clone();
@@ -198,11 +242,64 @@ fn leave_later(core: &AppServices, id: Value) -> JsonRpcResponse {
             Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                 Some(JsonRpcResponse::internal_error(
                     lost_id.clone(),
-                    "leaving the network ended without a result",
+                    format!("{what} ended without a result"),
                 ))
             }
         },
         |_, response| response,
+    )
+}
+
+/// 끝난 로컬 실행의 기록을 읽어 "위로 올릴 목록"에 담는다.
+fn record_add(core: &AppServices, id: Value, run_id: String) -> JsonRpcResponse {
+    let (own, network) = (core.workflows.clone(), core.network.clone());
+    super::agent::engine_call::reply_in_thread(
+        core,
+        id,
+        "network-record-add",
+        move || {
+            let run = crate::app::services::workflows::records::finished(&own, &run_id)?;
+            Ok(network.record_local_run(&run_id, run))
+        },
+        |_, id, recorded| answer(id, recorded),
+    )
+}
+
+/// 항목의 순번. 1부터다.
+fn seq_param(params: &Value) -> Result<Option<u64>, String> {
+    match super::params::read_int::<u64>(params, "seq")? {
+        Some(0) => Err("'seq' must be a whole number from 1".to_string()),
+        other => Ok(other),
+    }
+}
+
+/// 기록을 남기면 답하고 이 Tasty를 끈다. 남기지 못하면 끄지 않고 까닭을 답한다. 네트워크에 속하지 않아도 된다.
+fn shut_down(core: &AppServices, id: Value, resume: bool) -> JsonRpcResponse {
+    let recorded = match core.plan_shutdown(resume) {
+        Ok(recorded) => recorded,
+        Err(refusal) => return answer(id, Err(refusal)),
+    };
+    let reply_id = id.clone();
+    core.reply_with_file(
+        id,
+        move || match recorded.try_recv() {
+            Ok(outcome) => Some(outcome),
+            Err(std::sync::mpsc::TryRecvError::Empty) => None,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => Some(Err(Refusal {
+                reason: "shutdown_unsaved",
+                message: "recording the shutdown ended without a result".into(),
+            })),
+        },
+        move |_, outcome| {
+            let view = |recorded: Recorded| {
+                json!({
+                    "shutting_down": true,
+                    "resume": recorded.resume,
+                    "stopping": recorded.stopping,
+                })
+            };
+            answer(reply_id, outcome.map(view))
+        },
     )
 }
 

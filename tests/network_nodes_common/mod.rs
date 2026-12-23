@@ -2,6 +2,7 @@
 // 이유: 시험 바이너리마다 이 모듈의 일부만 쓴다.
 #![allow(dead_code)]
 
+pub mod placed;
 pub mod restartable;
 
 use std::time::{Duration, Instant};

@@ -1,5 +1,8 @@
 //! workflow 엔진과 task 러너를 잇고, 켜고 끄는 순서를 지킨다.
 
+pub(crate) mod entrusted;
+pub(crate) mod records;
+pub(crate) mod restart;
 pub(crate) mod submission;
 
 use std::collections::BTreeSet;

@@ -191,7 +191,7 @@ pub(super) fn name_param(params: &Value, id: &Value) -> Result<String, JsonRpcRe
 mod agent_turn;
 mod barrier;
 pub(super) mod budget;
-mod engine_call;
+pub(super) mod engine_call;
 mod input_wait;
 pub(crate) mod pool;
 mod ratelimit;
@@ -208,6 +208,7 @@ pub use ratelimit::*;
 pub use report::*;
 pub use task::*;
 pub use task_reduce::handle_task_reduce;
+pub(super) use workflow_run::drop_outdated_answer;
 pub use workflow_run::{handle_workflow_delete, handle_workflow_slot, handle_workflow_submit};
 pub use workflow_view::*;
 
@@ -266,6 +267,14 @@ mod submission_place_ipc_tests;
 #[path = "agent/tests/workflow_run_ipc_tests.rs"]
 #[cfg(test)]
 mod workflow_run_ipc_tests;
+
+#[path = "agent/tests/local_run_tests.rs"]
+#[cfg(test)]
+mod local_run_tests;
+
+#[path = "agent/tests/planned_shutdown_tests.rs"]
+#[cfg(test)]
+mod planned_shutdown_tests;
 
 #[path = "agent/tests/host_scope_ipc_tests.rs"]
 #[cfg(test)]

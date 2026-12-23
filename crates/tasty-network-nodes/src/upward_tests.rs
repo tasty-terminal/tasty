@@ -38,6 +38,8 @@ fn pull(ack: u64) -> PullRequest {
         master: "m".into(),
         config_id: "c1".into(),
         ack,
+        replies: Vec::new(),
+        status_only: false,
     }
 }
 
@@ -47,7 +49,7 @@ fn pulled(outbox: &mut Outbox, parent: &str, ack: u64, now_ms: u64) -> PullRespo
         outbox,
         Some(&member(parent)),
         "leaf",
-        None,
+        Default::default(),
         parent,
         &pull(ack),
         now_ms,
@@ -126,8 +128,18 @@ fn only_the_parent_of_the_own_network_gets_items_and_is_heard() {
             master: master.into(),
             config_id: "c1".into(),
             ack: 1,
+            replies: Vec::new(),
+            status_only: false,
         };
-        let (response, changed) = answer(&mut leaf, membership, "leaf", None, sender, &request, 20);
+        let (response, changed) = answer(
+            &mut leaf,
+            membership,
+            "leaf",
+            Default::default(),
+            sender,
+            &request,
+            20,
+        );
         assert!(response.items.is_empty(), "{sender} {master}");
         assert_eq!((response.next, changed), (1, false));
         assert_eq!(response.status.role, "leaf");
@@ -310,11 +322,12 @@ fn a_node_that_left_tells_why_and_carries_no_items() {
     let mut leaf = leaf_with("l", 1);
     for departed in [Departure::Rejected, Departure::Left, Departure::Released] {
         let notice = Notice {
-            departed,
+            departed: Some(departed),
             undelivered: vec!["x".into()],
+            ..Notice::default()
         };
         // 소속이 없는 노드다. 벗은 네트워크의 옛 상위가 당긴다.
-        let (response, changed) = answer(&mut leaf, None, "hub", Some(notice), "h", &pull(0), 30);
+        let (response, changed) = answer(&mut leaf, None, "hub", notice, "h", &pull(0), 30);
         assert!(response.items.is_empty() && !changed);
         assert_eq!(response.next, 0);
         assert_eq!(response.status.departed, Some(departed));
@@ -331,7 +344,7 @@ fn the_puller_reads_the_membership_of_the_node_below_from_its_status() {
         master: master.map(str::to_string),
         config_id: master.map(|_| "c1".to_string()),
         departed,
-        undelivered: Vec::new(),
+        ..Status::default()
     };
     assert_eq!(status(Some("m"), None).seen_from("m"), Seen::Member);
     // 소속이 없거나 다른 마스터의 네트워크에 속한 노드는 이 네트워크의 소속을 갖고 있지 않다.
@@ -480,7 +493,7 @@ fn a_waiting_submission_does_not_hold_the_other_items_back() {
     inbox.take("l", &pulled(&mut leaf, "m", 0, 1));
     assert_eq!(handle_next(&mut inbox, 2).map(|item| item.seq), Some(2));
     assert_eq!(handle_next(&mut inbox, 3), None);
-    assert_eq!(inbox.submissions().count(), 1);
+    assert_eq!(inbox.about_runs().count(), 1);
 
     let taken = submission("k").taken(crate::submit::Verdict::RunId("run-1".into()));
     let handled = inbox
@@ -492,4 +505,28 @@ fn a_waiting_submission_does_not_hold_the_other_items_back() {
     );
     assert_eq!(inbox.finish("l", 1, None, 5), None);
     assert!(inbox.waiting.is_empty());
+}
+
+/// 상태만 듣는 쪽은 항목을 받지 않으므로 실어 보낸 것으로 적지 않는다.
+#[test]
+fn a_pull_for_the_status_alone_carries_nothing_and_leaves_the_items_free() {
+    let mut leaf = Outbox::default();
+    let submission = Submission {
+        key: "k".into(),
+        workflow: json!({"jobs": []}),
+        inputs: Value::Null,
+    };
+    leaf.hand_over("l", &submission).expect("kept");
+    let before = leaf.clone();
+    let request = PullRequest {
+        status_only: true,
+        ..pull(9)
+    };
+    let own = member("h");
+    let notice = Default::default();
+    let (told, changed) = answer(&mut leaf, Some(&own), "leaf", notice, "h", &request, 1);
+    assert_eq!(told.status.master.as_deref(), Some("m"));
+    assert_eq!((told.items, told.next, changed), (Vec::new(), 9, false));
+    assert_eq!(leaf, before);
+    assert_eq!(pulled(&mut leaf, "h", 0, 2).items.len(), 1);
 }

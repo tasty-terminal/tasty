@@ -6,8 +6,8 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tasty_workflow::{
-    Child, Failure, JobState, NotStarted, Parent, PinnedTask, RunState, SkipReason, SlotState,
-    StartWhen,
+    Child, Failure, JobState, NotStarted, Parent, PinnedTask, Produced, RanOn, RunState,
+    SkipReason, SlotState, StartWhen,
 };
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -34,6 +34,9 @@ pub struct WorkflowRun {
     pub parent: Option<Parent>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub children: Vec<Child>,
+    /// 다른 머신에서 돌고 기록만 옮겨 온 실행이면 그 흔적.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ran_on: Option<RanOn>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -91,6 +94,9 @@ pub struct SlotView {
     pub error: Option<Failure>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub finished_at: Option<u64>,
+    /// 자리의 출력. 옮겨 온 실행에만 있다. 이 머신에서 돈 자리의 출력은 [`Self::task_run`] 으로 읽는다.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output: Option<Produced>,
     /// 실패했지만 대신할 자리가 성공했다.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub recovered: bool,

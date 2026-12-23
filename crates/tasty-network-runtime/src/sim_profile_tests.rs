@@ -141,5 +141,5 @@ fn an_apply_that_overlaps_a_leave_is_not_answered_as_left() {
     assert_eq!(left["left"], true);
     assert_eq!(membership(&leaf)["config_id"], "c2");
     // 산 소속 위에 벗은 기억이 남지 않는다.
-    assert!(leaf.notice_for("m").is_none());
+    assert_eq!(leaf.notice_for("m").expect("a notice").departed, None);
 }

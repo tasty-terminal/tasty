@@ -253,7 +253,7 @@ fn eventually(what: &str, mut holds: impl FnMut() -> bool) {
 /// 들어오기 전의 호스트에는 주기 통신 스레드가 없다.
 #[test]
 fn a_hub_that_cannot_read_its_machine_list_keeps_the_leaf_below_it() {
-    let leaf = TastyInstance::spawn();
+    let leaf = TastyInstance::spawn_with_config("\n[network]\nleave_notice_secs = 2\n");
     let hub = TastyInstance::spawn();
     let master = TastyInstance::spawn();
     master.call("network.role_set", json!({"role": "master"}));
@@ -285,7 +285,7 @@ fn a_hub_that_cannot_read_its_machine_list_keeps_the_leaf_below_it() {
     let graph = master.call("network.show", json!({}));
     assert_eq!(node(&graph, &leaf_id)["state"], "connected");
 
-    // 목록을 되돌리고 leaf를 제외하면 해제가 가고, 소속이 없어진 leaf는 주기 통신을 멈춘다.
+    // 목록을 되돌리고 leaf를 제외하면 해제가 가고, 소속이 없어진 leaf는 이탈 통지 기간이 끝나면 주기 통신을 멈춘다.
     std::fs::write(&list, kept).expect("restored list");
     master.call("network.exclude_add", json!({"device_id": leaf_id}));
     let done = configure(&master, json!({}));

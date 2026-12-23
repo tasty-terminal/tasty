@@ -482,6 +482,7 @@ impl ApplicationHandler<AppEvent> for App {
             self.close_active_modal();
             self.begin_shutdown(event_loop);
         }
+        self.advance_planned_shutdown(event_loop);
 
         // exit 요청 뒤에도 콜백이 올 수 있어 종료 가드를 유지한다.
         // 종료 단계는 새 IPC를 실행하지 않고 종료 중이라는 응답을 보낸다.

@@ -57,8 +57,27 @@ pub enum NetworkCommands {
         #[command(subcommand)]
         command: Option<NetworkRejectCommands>,
     },
-    /// Print what this node still has to send up as JSON: each item with how often and when it was carried in a pull answer, and when the node above last pulled. On a master, also the items it received. A handed-over submission shows its `name` and `request_key` instead of its definition and inputs
-    Pending,
+    /// Print what this node still has to send up as JSON: each item with how often and when it was carried in a pull answer, and when the node above last pulled. On a master, also the items it received. A handed-over submission shows its `name` and `request_key` instead of its definition and inputs. A record of a local run is shortened in the same way. `run-local` takes a submission off the list and runs it on this machine
+    Pending {
+        #[command(subcommand)]
+        command: Option<NetworkPendingCommands>,
+    },
+    /// Print the workflows this machine handed over to the network as JSON, with the last answer of the master. With an item, also ask the master for its state and result. The answer comes with later pulls, so run the command again after `expected_at_ms`
+    HandedOver {
+        /// Number (`seq`) of the item, as shown by `tool network handed-over`
+        item: Option<u64>,
+    },
+    /// Send the record of a finished run that `tool network pending run-local` started up to the master, which then shows it as a finished run. A workflow with `"local": true` is refused
+    RecordAdd {
+        /// ID of the finished workflow run on this machine
+        run: String,
+    },
+    /// Shut down the running Tasty on this machine, in a network or not. Without `--resume` it first stops the network workflows this machine runs, and the master starts them again as new runs. Tasty replies before it quits, and keeps running when it cannot save the record of the shutdown. Prints the reply as JSON
+    Shutdown {
+        /// Leave the network workflows as they are and go on with them after the next start. A `run` command that is running at the shutdown keeps running, but its exit code cannot be known, so it may run once more after it ends
+        #[arg(long)]
+        resume: bool,
+    },
     /// Master only: print the device IDs left out of every configure, or change them with `add` and `remove`
     Exclude {
         #[command(subcommand)]
@@ -69,6 +88,18 @@ pub enum NetworkCommands {
         /// Print the map of the last configure that failed
         #[arg(long)]
         failed: bool,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum NetworkPendingCommands {
+    /// Take a submission that was never sent up off the list and run it on this machine. It then never goes to a network. The workflow was not written for this machine, so it may be refused or fail. A submission that was already sent up, or that came from a node below, is refused
+    RunLocal {
+        /// Number (`seq`) of the submission, as shown by `tool network pending`
+        item: u64,
+        /// Device ID of the node the item came from (`origin`). This machine when left out
+        #[arg(long)]
+        origin: Option<String>,
     },
 }
 

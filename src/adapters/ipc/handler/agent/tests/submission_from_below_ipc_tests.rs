@@ -9,7 +9,9 @@ use serde_json::{Value, json};
 use tasty_ipc::caller::CallerContext;
 use tasty_ipc::protocol::JsonRpcResponse;
 use tasty_memory::testing::faults::{Faults, FaultyStore};
-use tasty_network_nodes::submit::{Stand, Submission};
+use tasty_memory::{MemoryStorage, MemoryStore};
+use tasty_network_nodes::handed::{LOCAL_RUN_KIND, LocalRunRecord};
+use tasty_network_nodes::submit::{SUBMISSION_KIND, Stand, Submission};
 use tasty_network_runtime::{Below, Channel, HostError, NetworkNodes, Target};
 use tasty_settings::{NetworkRole, NetworkSettings};
 use tasty_utils::local_path::LocalPathExt as _;
@@ -17,6 +19,8 @@ use tasty_workflow::TaskRuns as _;
 
 use super::host::{Host, ok, refused};
 use crate::adapters::test::submissions::FakeSubmissions;
+use crate::app::services::workflows::records::{LocalRuns, finished};
+use crate::app::services::workflows::submission::Submitter;
 
 const SUBMIT: &str = "agent.workflow_submit";
 
@@ -126,12 +130,17 @@ fn inbox(home: &Path) -> Value {
     serde_json::from_str(&text.expect("the inbox")).expect("an inbox")
 }
 
-/// `one` 을 받아 저장해 둔 마스터를 켜고, 처리를 마칠 때까지 그 요청에 답한다. 처리한 내용과 제출에 한 답이다.
 fn taken_by_a_master(host: &mut Host, one: &Submission) -> (Value, Vec<JsonRpcResponse>) {
+    handled_by_a_master(host, SUBMISSION_KIND, &json!(one))
+}
+
+/// 종류가 `kind` 인 항목을 받아 저장해 둔 마스터를 켜고, 처리를 마칠 때까지 그 요청에 답한다. 처리한 내용과 제출에
+/// 한 답이다.
+fn handled_by_a_master(host: &mut Host, kind: &str, body: &Value) -> (Value, Vec<JsonRpcResponse>) {
     let home = tempfile::tempdir().expect("a folder");
     let folder = home.path().join_local("network");
     std::fs::create_dir(&folder).expect("a folder");
-    let item = json!({"origin": "l", "seq": 1, "slot": 1, "kind": "submission", "body": one});
+    let item = json!({"origin": "l", "seq": 1, "slot": 1, "kind": kind, "body": body});
     std::fs::write(
         folder.join_local("inbox.json"),
         json!({ "waiting": [item] }).to_string(),
@@ -144,6 +153,10 @@ fn taken_by_a_master(host: &mut Host, one: &Submission) -> (Value, Vec<JsonRpcRe
         asked: Mutex::new(asked),
     };
     let master = NetworkNodes::new(program, Arc::new(NoMachines));
+    master.set_run_records(Arc::new(LocalRuns {
+        own: host.core.workflows.clone(),
+        submitter: Submitter::new(&host.core),
+    }));
     master.apply(&NetworkSettings {
         role: NetworkRole::Master,
         poll_interval_ms: 100,
@@ -234,6 +247,45 @@ fn the_same_key_finds_the_run_only_of_the_same_submission() {
         );
     }
     assert_eq!(runs(&mut host).len(), 1);
+}
+
+/// 기록을 실행으로 저장한 뒤 항목을 처리한 것으로 적기 전에 꺼지면, 켠 뒤 같은 항목을 다시 처리한다.
+#[test]
+fn the_record_of_a_local_run_handled_again_after_a_restart_is_one_run() {
+    let one = submission("moved-record", echo("a"));
+    let run = {
+        let (mut leaf, submissions) = host();
+        submissions.entrust(&one.key);
+        let params = json!({ "workflow": one.workflow });
+        let made = ok(leaf.send(&CallerContext::local(), SUBMIT, params, Some(&one.key)));
+        let run_id = made["run_id"].as_str().expect("a run").to_string();
+        leaf.requested(&run_id, "a");
+        leaf.ok(
+            "agent.workflow_cancel",
+            json!({"run_id": run_id, "slot": "a"}),
+        );
+        leaf.finished(&run_id);
+        let own = leaf.core.workflows.clone();
+        let read = std::thread::spawn(move || finished(&own, &run_id));
+        read.join().expect("the thread").expect("the record")
+    };
+    let record = json!(LocalRunRecord {
+        submission: one,
+        recorded_at_ms: 7,
+        run,
+    });
+
+    let store = MemoryStore::open_in_memory().expect("store");
+    let memory: Arc<Mutex<dyn MemoryStorage>> = Arc::new(Mutex::new(store));
+    let handled = || {
+        let mut master = Host::with(memory.clone());
+        let (taken, _) = handled_by_a_master(&mut master, LOCAL_RUN_KIND, &record);
+        (taken["run_id"].clone(), runs(&mut master))
+    };
+    let (first, kept) = handled();
+    assert_eq!((&first, kept.len()), (&kept[0]["run_id"], 1));
+    let (again, kept) = handled();
+    assert_eq!((again, kept.len()), (first, 1));
 }
 
 /// 실행이 저장되기 전에는 키로 찾아도 나오지 않는다.

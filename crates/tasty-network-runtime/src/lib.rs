@@ -39,7 +39,11 @@
 //! - `release`: 전하지 못한 해제의 기록과 다시 알리기.
 //! - `placement`: 마스터가 네트워크의 머신에 workflow를 맡기기와 가능 여부에 답하기.
 //! - `results`: 맡은 workflow의 상태와 결과를 위로 올리기와, 마스터가 그것을 기다리기.
+//! - `shutdown`: 계획한 종료의 기록.
+//! - `stops`: 멈춰야 하는 회차를 멈추게 하고 멈춤 확인을 모으기.
 //! - `submit`: 이 머신에서 돌리지 않는 제출을 넘기기와, 마스터가 넘어온 제출을 실행으로 만들기.
+//! - `handed`: 넘긴 제출의 질의, 손으로 하는 로컬 실행과 그 기록.
+//! - `verdicts`: 다시 켜진 뒤 맡아 돌리던 workflow의 판정.
 //! - `changes`: 구성 명령 없이 알게 된 변화를 마스터의 그래프에 적기.
 //! - `view`: 주 스레드가 읽는 네트워크 상태의 사본과, 주 스레드가 파일과 느린 잠금에 닿지 않게 하는 표시.
 
@@ -50,6 +54,7 @@ mod channels;
 mod down;
 mod establish;
 mod fanout;
+mod handed;
 mod host;
 mod hub;
 mod inbox;
@@ -68,12 +73,15 @@ mod results;
 #[cfg(test)]
 mod seam;
 mod service;
+mod shutdown;
 #[cfg(test)]
 mod sim_tests;
+mod stops;
 mod store;
 mod submit;
 #[cfg(test)]
 mod tests;
+mod verdicts;
 mod view;
 
 pub use below::{Below, Channel, Target};
@@ -82,4 +90,6 @@ pub use master::{MAX_RESPONSE_BYTES_RANGE, TIMEOUT_MS_RANGE};
 pub use refusal::{ERR_NETWORK_REFUSED, Refusal};
 pub use relay::{HOST_METHODS, HostCall};
 pub use service::NetworkNodes;
+pub use shutdown::ShutdownRecord;
+pub use verdicts::RunSeen;
 pub use view::mark_main_thread;

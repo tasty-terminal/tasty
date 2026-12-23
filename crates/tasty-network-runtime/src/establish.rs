@@ -102,6 +102,19 @@ impl NetworkNodes {
             }
             let before = graph.clone();
             let mut again = skipped;
+            // 거절한 노드는 이미 이 네트워크에 속해 있지 않고, 그 아래도 해제를 받는다.
+            let mut left = BTreeSet::new();
+            for (device_id, _) in &refused {
+                left.insert(device_id.clone());
+                left.extend(graph.flow_below(device_id));
+            }
+            if let Err(refusal) = self.mark_left(&left) {
+                tracing::warn!(
+                    reason = refusal.reason,
+                    "{}; runs on nodes that refused the apply are not marked as left",
+                    refusal.message
+                );
+            }
             for (device_id, rejected) in &refused {
                 if *rejected {
                     let (next, lost) = update::departed(&graph, device_id, Gone::Rejected, &[]);

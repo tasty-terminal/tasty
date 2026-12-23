@@ -8,6 +8,7 @@ mod crash_tests;
 mod definition_tests;
 mod element_tests;
 mod extract_tests;
+mod finished_tests;
 mod judge_tests;
 mod local_tests;
 mod result_tests;

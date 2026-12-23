@@ -960,7 +960,7 @@ custom 의 최종 응답과 agent 의 실행 보고(`raw.execution`)에도 같�
 
 재시도는 실패·취소·`unknown` 인 실행에 새 회차를 연다. 앞 회차의 결과와 입력 snapshot 을 지우고, 요소는 요청한 출처에서 다시 받는다. 아직 열려 있거나 성공한 실행의 재시도는 아무 일도 하지 않는다. 그 실행의 결과를 기다리던 다른 실행을 어떻게 할지는 요청한 쪽이 정한다([실패와 재시도](../design/systems/workflow.md#실패와-재시도)).
 
-네트워크의 머신에 맡긴 회차를 확인할 수 없으면 러너가 그 회차를 실패로 적고 task 를 `ready` 로 되돌린다(`TaskStore::reopen_unconfirmed`). 끝난 것이 아니므로 완료 알림은 나가지 않고, 다음 회차가 이어진다. 실패로 적은 회차는 task 의 `unconfirmed` 에 오래된 것부터 `{attempt_id, number, started_at, finished_at, reason: "run_unconfirmed", cause, device_id, machine}` 으로 남고 `agent.task_get` 의 `task` 에 실린다. `cause` 는 `no_record`(그 머신에 기록이 없고 올라오는 결과도 없다), `start_unknown`(시작했는지 모른다), `result_lost`(끝났지만 결과를 알 수 없다)다.
+네트워크의 머신에 맡긴 회차를 확인할 수 없거나 맡은 머신이 그 실행을 멈췄으면 러너가 그 회차를 실패로 적고 task 를 `ready` 로 되돌린다(`TaskStore::reopen_unconfirmed`). 끝난 것이 아니므로 완료 알림은 나가지 않고, 다음 회차가 이어진다. 실패로 적은 회차는 task 의 `unconfirmed` 에 오래된 것부터 `{attempt_id, number, started_at, finished_at, reason, cause, device_id, machine}` 으로 남고 `agent.task_get` 의 `task` 에 실린다. `cause` 는 `no_record`(그 머신에 기록이 없고 올라오는 결과도 없다), `start_unknown`(시작했는지 모른다), `result_lost`(끝났지만 결과를 알 수 없다), `stop_unconfirmed`(멈추고 새로 시작해야 하는데 그 머신에 닿지 못해 멈춘 것을 확인하지 못했다)이고 이때 `reason` 은 `run_unconfirmed` 다. 맡은 머신이 이어서 하지 않기로 하고 멈춘 것은 `reason` 이 `run_stopped`, `cause` 가 `stopped` 다. 앞 실행의 프로세스까지 끝난 것을 확인한 회차다.
 
 완료 보고(`Completion`: 회차 id·결과·성공/실패)는 저장소의 `complete` 하나로 기록한다.
 

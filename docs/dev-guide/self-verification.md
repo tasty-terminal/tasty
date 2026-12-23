@@ -190,8 +190,8 @@ tasty 를 개발하는 AI 에이전트용 Linux 환경 가이드. (경로 예시
 PATH 설치 여부를 가정하지 말고 검증할 파일의 경로를 명시한다.
 별도 실행 예제를 반복하지 않고 위의 격리 홈·PID 기록·준비 확인 절차를 따른다.
 
-종료 IPC system.shutdown은 debug 전용이며 CLI 명령은 없다.
-격리 인스턴스의 포트로 raw JSON-RPC를 보내거나 소유가 확인된 PID를 회수한다.
+격리 인스턴스는 `tasty --port-file <그 인스턴스의 포트 파일> tool network shutdown`으로 끈다. 대상을 적지 않으면 지금 쓰는 Tasty가 꺼질 수 있다.
+debug 전용 IPC system.shutdown을 포트로 직접 보내거나 소유가 확인된 PID를 회수해도 된다.
 raw JSON-RPC 연결의 첫 요청에는 그 인스턴스의 `connection_token`이 필요하다(`tasty port --record`, [IPC 사용](../ai-verification/ipc-usage.md)).
 공용 ~/.tasty-debug/tasty.port를 임의로 삭제하지 않는다.
 

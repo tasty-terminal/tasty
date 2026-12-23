@@ -132,6 +132,20 @@ fn next_method(host: &Host) -> String {
     method
 }
 
+/// 러너를 붙잡은 동안의 시작 요청은 받아 두고, 풀면 그대로 이룬다. 붙잡은 동안에는 아무 task 도 나가지 않는다.
+#[test]
+fn a_start_while_the_runners_are_held_takes_effect_when_they_are_let_go() {
+    let host = host();
+    task_in(&host, 1, "one");
+    host.svc.hold_runners();
+    start(&host);
+    host.svc.poll_runner_stops();
+    assert!(!host.svc.runner_start(&host.scope, 1));
+    assert!(host.rx.recv_timeout(Duration::from_millis(500)).is_err());
+    host.svc.let_runners_start();
+    assert_eq!(next_method(&host), "fake.ws1");
+}
+
 #[test]
 fn starting_the_host_runner_runs_the_tasks_of_every_designated_workspace() {
     let host = host();

@@ -16,5 +16,5 @@ pub mod view;
 mod view_of;
 
 pub use service::{
-    Done, KeptKeys, RunChange, RunObserver, SharedTaskRuns, Submission, WorkflowService,
+    Arrived, Done, KeptKeys, RunChange, RunObserver, SharedTaskRuns, Submission, WorkflowService,
 };

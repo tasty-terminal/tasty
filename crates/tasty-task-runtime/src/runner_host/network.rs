@@ -521,6 +521,14 @@ impl Pilot<'_> {
 
     fn fly(&self, mut stand: Stand) {
         while !self.board.stopped() {
+            if let Some(next) = self.stop_first(&stand) {
+                match next {
+                    Ok(Some(next)) => stand = next,
+                    Ok(None) => {}
+                    Err(last) => return self.board.set(last),
+                }
+                continue;
+            }
             let next = match &stand {
                 Stand::Nowhere => self.choose(),
                 Stand::Maybe(sent) => self.claim(sent, &stand),
@@ -1034,3 +1042,7 @@ mod tests;
 #[cfg(test)]
 #[path = "network/tests/node_tests.rs"]
 mod node_tests;
+
+#[cfg(test)]
+#[path = "network/tests/stop_tests.rs"]
+mod stop_tests;

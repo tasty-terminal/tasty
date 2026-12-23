@@ -9,11 +9,13 @@ use tasty_agent::{TaskState, TaskStore};
 use tasty_ipc::caller::CallerContext;
 use tasty_ipc::protocol::{JsonRpcRequest, JsonRpcResponse};
 use tasty_memory::{HOST_OWNER, MemoryStorage, MemoryStore};
+use tasty_network_nodes::submit::Submissions;
 use tasty_utils::test_wait::holds_by_every;
 use tasty_workflow_runtime::read;
 use tasty_workflow_runtime::view::{SlotView, WorkflowRun};
 
 use super::super::cli_entry_tests::test_core_builder;
+use crate::adapters::test::submissions::FakeSubmissions;
 use crate::app::services::AppServices;
 
 /// 시험 호스트의 workflow workspace.
@@ -37,8 +39,17 @@ impl Host {
     }
 
     pub(super) fn with(memory: Arc<Mutex<dyn MemoryStorage>>) -> Self {
+        Self::handing_to(memory, Arc::new(FakeSubmissions::default()))
+    }
+
+    /// 넘기는 제출이 `submissions` 로 가는 머신.
+    pub(super) fn handing_to(
+        memory: Arc<Mutex<dyn MemoryStorage>>,
+        submissions: Arc<dyn Submissions>,
+    ) -> Self {
         let core = test_core_builder()
             .with_memory(memory.clone())
+            .with_submissions(submissions)
             .build()
             .expect("core");
         core.workflows.start(&core.tasks);

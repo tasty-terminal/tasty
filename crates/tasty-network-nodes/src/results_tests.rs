@@ -31,10 +31,7 @@ fn arrived(origin: &str, seq: u64, report: &Report) -> PullResponse {
     PullResponse {
         status: Status {
             role: "leaf".into(),
-            master: None,
-            config_id: None,
-            departed: None,
-            undelivered: Vec::new(),
+            ..Status::default()
         },
         items: vec![Carried {
             origin: origin.into(),
@@ -42,9 +39,11 @@ fn arrived(origin: &str, seq: u64, report: &Report) -> PullResponse {
             slot: seq,
             kind: WORKFLOW_KIND.into(),
             master: Some("m".into()),
+            wants_reply: false,
             body: json!(report),
         }],
         next: seq,
+        took_replies: false,
     }
 }
 

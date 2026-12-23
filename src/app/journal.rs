@@ -721,7 +721,11 @@ impl JournalApplication {
         &self,
         request: &crate::ipc::protocol::JsonRpcRequest,
     ) -> Option<crate::ipc::protocol::JsonRpcResponse> {
-        if request.method == "system.shutdown" {
+        // 중단된 Tasty도 끌 수 있어야 한다. 두 요청은 구조 저널을 쓰지 않는다.
+        if matches!(
+            request.method.as_str(),
+            "system.shutdown" | "network.shutdown"
+        ) {
             return None;
         }
         Some(crate::ipc::protocol::JsonRpcResponse::error(

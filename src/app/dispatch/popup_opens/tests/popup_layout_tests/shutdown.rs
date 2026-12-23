@@ -23,7 +23,7 @@ fn saving_layout_detaches_parked_popup_nodes_and_leaves_their_wire_instances_for
         ("local", local, mgr.popup_node_key(local).unwrap()),
         ("mirror", mirror, mgr.popup_node_key(mirror).unwrap()),
     ];
-    app.state.shutdown = Some(ShutdownState::saving_layout());
+    app.state.shutdown = Some(ShutdownState::saving_layout(|limit| limit));
 
     app.apply_saved_row_action(ROW, crate::intent::SavedRowAction::CloseLocally);
     assert!(

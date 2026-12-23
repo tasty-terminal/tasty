@@ -268,7 +268,11 @@ fn an_item_above_the_frame_is_refused_where_it_is_made() {
 fn the_poll_thread_runs_only_on_a_master_or_a_node_with_a_membership() {
     let net = Net::new();
     let master = net.add_with("m", NetworkRole::Master, &["l"], fast());
-    let leaf = net.add_with("l", NetworkRole::Leaf, &[], fast());
+    let short = NetworkSettings {
+        leave_notice_secs: 1,
+        ..fast()
+    };
+    let leaf = net.add_with("l", NetworkRole::Leaf, &[], short);
     master.start_polling();
     leaf.start_polling();
     // 네트워크를 쓰지 않는 노드에는 스레드가 없다.
@@ -284,6 +288,7 @@ fn the_poll_thread_runs_only_on_a_master_or_a_node_with_a_membership() {
         leaf.membership().expect("membership")["membership"],
         Value::Null
     );
+    // 벗은 노드의 스레드는 이탈 통지 기간이 끝나면 멈춘다.
     eventually("the released leaf stops polling", || !leaf.polling());
 
     // 역할이 바뀌면 끄고 켠다.

@@ -581,3 +581,55 @@ fn a_failed_write_makes_the_next_check_read_the_records_again() {
     assert!(refused.is_err());
     assert_eq!(store.open_runs(), None);
 }
+
+#[test]
+fn a_run_that_finished_on_another_machine_is_shown_with_that_machine_and_its_outputs() {
+    let there = World::new();
+    let (service, _changes) = there.started();
+    let definition = workflow(json!([{"id": "a", "task": {}}]));
+    let run = there.submit(&service, &definition);
+    let id = run.clone();
+    let open = there.read(move |mem| read::finished(mem, &id)).unwrap();
+    assert_eq!(open, Some(None));
+    there.finish(&service, &run, "a", TaskRunState::Succeeded);
+    let id = run.clone();
+    let finished = there.read(move |mem| read::finished(mem, &id)).unwrap();
+    let finished = finished.flatten().expect("a finished run");
+    assert_eq!(there.view(&run).ran_on, None);
+    assert_eq!(there.slot(&run, "a").output, None);
+    stop(&service);
+
+    let here = World::new();
+    let (service, changes) = here.started();
+    let arrived = Arrived {
+        run_id: "moved".into(),
+        request_key: "key".into(),
+        request_digest: "digest of key".into(),
+        prepared: Prepared::read(&definition, &Value::Null, &*here.tasks).unwrap(),
+        finished,
+        ran_on: "laptop".into(),
+        recorded_at: 40,
+    };
+    answer(|done| service.keep_finished(arrived, done)).unwrap();
+    let view = here.view("moved");
+    let ran_on = view.ran_on.clone().expect("where it ran");
+    assert_eq!(
+        (ran_on.device_id.as_str(), ran_on.recorded_at),
+        ("laptop", 40)
+    );
+    assert_eq!(find(&view, "a").output.unwrap().value, json!({}));
+    assert!(here.tasks.runs.lock().unwrap().is_empty());
+
+    // 오래전에 끝났어도 방금 받은 기록은 지우지 않는다.
+    put_old(&here, "old");
+    service.allow_run_cleanup(Box::new(|| Ok(BTreeSet::new())));
+    let kept = |id: &'static str| here.read(move |mem| read::run(mem, id)).unwrap().is_some();
+    let until = Instant::now() + WAIT;
+    while kept("old") {
+        assert!(Instant::now() < until, "the old run was not deleted");
+        tasty_utils::time::sleep(Duration::from_millis(20));
+    }
+    assert!(kept("moved"));
+    assert!(changes.try_recv().is_err(), "no change is announced");
+    stop(&service);
+}

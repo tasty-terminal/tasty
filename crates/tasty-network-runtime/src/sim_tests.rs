@@ -969,3 +969,18 @@ fn a_hub_that_gets_a_request_with_no_time_left_answers_for_itself_only() {
 
 #[path = "sim_submit_tests.rs"]
 mod submit;
+
+#[path = "sim_replies_tests.rs"]
+mod replies;
+
+#[path = "sim_shutdown_tests.rs"]
+mod shutdown;
+
+#[path = "sim_verdicts_tests.rs"]
+mod verdicts;
+
+#[path = "sim_stops_tests.rs"]
+mod stops;
+
+#[path = "sim_handed_tests.rs"]
+mod handed;

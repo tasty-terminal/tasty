@@ -3,8 +3,8 @@
 use serde_json::{Value, json};
 use tasty_i18n::{t, t_fmt};
 
-/// 네트워크로 넘긴 제출 항목의 종류.
-const SUBMISSION_KIND: &str = "submission";
+/// 정의와 입력이 든 항목의 종류: 네트워크로 넘긴 제출과 로컬 실행의 기록.
+const WITH_DEFINITION: [&str; 2] = ["submission", "local_run"];
 
 /// 제출의 답이 넘김 대기면 그 안내. 표준 출력의 JSON은 그대로 두고 표준 오류에 쓴다. 제출한 머신이
 /// 네트워크에 속해 있지 않으면 경고를 더한다.
@@ -13,18 +13,16 @@ pub(crate) fn notice(answer: &Value) -> Option<String> {
     let key = answer["request_key"].as_str().unwrap_or_default();
     let mut lines = vec![t_fmt("cli.handed_over.waiting", key)];
     if answer["in_network"] == json!(false) {
-        for warning in [
-            "cli.handed_over.on_hold",
-            "cli.handed_over.taken_on_join",
-            "cli.handed_over.run_here",
-        ] {
+        for warning in ["cli.handed_over.on_hold", "cli.handed_over.taken_on_join"] {
             lines.push(t(warning).to_string());
         }
+        let item = answer["handed_over"]["seq"].to_string();
+        lines.push(t_fmt("cli.handed_over.run_here", &item));
     }
     Some(lines.join("\n"))
 }
 
-/// `network.pending`의 답에서 제출 항목의 정의와 입력을 빼고 이름과 요청 키를 항목에 바로 적는다. 본문의
+/// `network.pending`의 답에서 제출과 로컬 실행 기록의 정의와 입력, 결과를 빼고 이름과 요청 키를 항목에 바로 적는다. 본문의
 /// 나머지와 다른 종류의 항목은 그대로다.
 pub(crate) fn pending(answer: &Value) -> Value {
     let mut shown = answer.clone();
@@ -38,7 +36,10 @@ pub(crate) fn pending(answer: &Value) -> Value {
 }
 
 fn summarize(item: &mut Value) {
-    if item["kind"] != SUBMISSION_KIND {
+    if !item["kind"]
+        .as_str()
+        .is_some_and(|kind| WITH_DEFINITION.contains(&kind))
+    {
         return;
     }
     let Some(body) = item.get_mut("body").and_then(Value::as_object_mut) else {
@@ -47,6 +48,7 @@ fn summarize(item: &mut Value) {
     let workflow = body.remove("workflow");
     let key = body.remove("key");
     body.remove("inputs");
+    body.remove("run");
     if body.is_empty()
         && let Some(item) = item.as_object_mut()
     {
@@ -84,7 +86,10 @@ mod tests {
         let lines: Vec<&str> = text.lines().collect();
         assert_eq!(lines.len(), 4, "{text}");
         assert!(lines[1..].iter().all(|line| line.starts_with("Warning: ")));
-        assert!(lines[3].contains("--local"), "{text}");
+        assert!(
+            lines[3].contains("`tasty tool network pending run-local 3`"),
+            "{text}"
+        );
     }
 
     #[test]

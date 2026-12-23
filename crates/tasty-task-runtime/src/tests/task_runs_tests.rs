@@ -870,6 +870,14 @@ impl WorkflowNodes for OneMachine {
 }
 
 impl WorkflowResults for OneMachine {
+    fn confirm_stop(&self, _: &str, _: &str) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn stops_left(&self) -> Result<Vec<(String, String)>, String> {
+        Ok(Vec::new())
+    }
+
     fn expect(&self, _: &str, _: &str) -> Result<(), String> {
         Ok(())
     }

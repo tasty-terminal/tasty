@@ -248,6 +248,14 @@ impl AppServicesBuilder {
         let submissions: Arc<dyn tasty_network_nodes::submit::Submissions> = on_network;
         #[cfg(test)]
         let submissions = self.submissions.unwrap_or(submissions);
+        network.set_run_records(Arc::new(super::workflows::records::LocalRuns {
+            own: workflows.clone(),
+            submitter: super::workflows::submission::Submitter::with(
+                workflows.clone(),
+                memory_access.clone(),
+                Arc::clone(&submissions),
+            ),
+        }));
         Ok(AppServices {
             submissions,
             registries,
@@ -311,6 +319,7 @@ impl AppServicesBuilder {
                 .0,
             tasks,
             workflows,
+            planned_shutdown: Default::default(),
             pressure: tasty_telemetry::PressureStats::default(),
             gate: tasty_telemetry::GateStats::default(),
             plugin_wait: std::sync::Arc::new(tasty_telemetry::PluginWaitStats::default()),

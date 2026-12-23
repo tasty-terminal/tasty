@@ -982,7 +982,7 @@ fn network_command_to_method_params(
 ) -> (&'static str, serde_json::Value) {
     use crate::commands::network::{
         NetworkCommands, NetworkExcludeCommands, NetworkLabelsCommands, NetworkMembershipCommands,
-        NetworkRejectCommands,
+        NetworkPendingCommands, NetworkRejectCommands,
     };
     match command {
         NetworkCommands::Role { role: None } => ("network.role_get", serde_json::json!({})),
@@ -1027,7 +1027,22 @@ fn network_command_to_method_params(
             "network.reject_remove",
             serde_json::json!({ "device_id": device_id }),
         ),
-        NetworkCommands::Pending => ("network.pending", serde_json::json!({})),
+        NetworkCommands::Pending { command: None } => ("network.pending", serde_json::json!({})),
+        NetworkCommands::Pending {
+            command: Some(NetworkPendingCommands::RunLocal { item, origin }),
+        } => (
+            "network.pending_run_local",
+            serde_json::json!({ "seq": item, "origin": origin }),
+        ),
+        NetworkCommands::HandedOver { item } => {
+            ("network.handed_over", serde_json::json!({ "seq": item }))
+        }
+        NetworkCommands::RecordAdd { run } => {
+            ("network.record_add", serde_json::json!({ "run_id": run }))
+        }
+        NetworkCommands::Shutdown { resume } => {
+            ("network.shutdown", serde_json::json!({ "resume": resume }))
+        }
         NetworkCommands::Configure {
             timeout,
             max_response,
@@ -1089,6 +1104,18 @@ mod tests {
             list_command_to_method_params(&ListCommands::Pins { window: u64::MAX });
         assert_eq!(method, "pin.list");
         assert_eq!(params, serde_json::json!({"window_id":u64::MAX}));
+    }
+
+    #[test]
+    fn a_shutdown_resumes_only_when_the_flag_is_given() {
+        for (args, resume) in [
+            (&["tasty", "tool", "network", "shutdown"][..], false),
+            (&["tasty", "tool", "network", "shutdown", "--resume"], true),
+        ] {
+            let request = command_to_request(&parsed(args));
+            assert_eq!(request.method, "network.shutdown");
+            assert_eq!(request.params, serde_json::json!({ "resume": resume }));
+        }
     }
 
     #[test]

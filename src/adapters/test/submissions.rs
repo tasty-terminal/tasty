@@ -3,6 +3,7 @@
 use std::collections::BTreeSet;
 use std::sync::Mutex;
 
+use tasty_network_nodes::handed::LocalRun;
 use tasty_network_nodes::submit::{HandError, Handed, Stand, Submission, Submissions};
 
 pub struct FakeSubmissions {
@@ -51,6 +52,10 @@ impl Submissions for FakeSubmissions {
 
     fn entrusted(&self, key: &str) -> Result<bool, String> {
         Ok(self.entrusted.lock().unwrap().contains(key))
+    }
+
+    fn local_run(&self, _: &str) -> Result<Option<LocalRun>, String> {
+        Ok(None)
     }
 
     fn hand_over(&self, one: Submission) -> Result<Handed, HandError> {

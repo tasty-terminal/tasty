@@ -160,6 +160,7 @@ impl<'b> Batch<'b> {
             jobs: template.jobs,
             parent: None,
             children: Vec::new(),
+            ran_on: None,
         })
     }
 

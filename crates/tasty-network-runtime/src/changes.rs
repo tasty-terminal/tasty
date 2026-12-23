@@ -324,6 +324,16 @@ impl NetworkNodes {
         }
         tracing::info!(%device_id, ?gone, "a node left the network after the configure; computing the flow again");
         let (mut graph, lost) = update::departed(prev, device_id, gone, undelivered);
+        // 아래에 있던 노드도 전파된 해제를 받아 맡은 것을 멈춘다. 그래프에 적기 전에 적어야 그 사이에 꺼져도
+        // 같은 변화를 다시 처리하면서 다시 적는다.
+        if known == Some(config_id) {
+            let mut left = lost.clone();
+            left.insert(device_id.to_string());
+            if let Err(refusal) = self.mark_left(&left) {
+                tracing::warn!(reason = refusal.reason, "{}", refusal.message);
+                return false;
+            }
+        }
         // 그래프를 다시 계산해 내려보내는 구성 적용은 새 config_id를 쓴다.
         let new_id = crate::master::new_config_id();
         let steps = plan::applies_after_change(prev, &graph, &new_id, &lost);
@@ -507,6 +517,7 @@ mod tests {
             slot: 1,
             kind: kind.into(),
             master: None,
+            wants_reply: false,
             body,
         }
     }

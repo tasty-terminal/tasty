@@ -88,6 +88,17 @@ fn halted_requests_carry_the_halt_cause() {
     assert!(message.contains(&error), "{message}");
 }
 
+/// 중단된 Tasty를 다시 시작하려면 먼저 끌 수 있어야 한다.
+#[test]
+fn a_halted_journal_still_lets_the_shutdown_through() {
+    let (journal, _) = halt_with_unowned(Work::ReadEngine("structure:slot-1".into()));
+    let request: crate::ipc::protocol::JsonRpcRequest = serde_json::from_value(
+        serde_json::json!({"jsonrpc":"2.0","method":"network.shutdown","params":{},"id":1}),
+    )
+    .unwrap();
+    assert!(journal.reject_halted_request(&request).is_none());
+}
+
 /// 정산된 command 의 ticket 으로 늦은 완료가 오면 halt 사유가 그 command 의 마지막 제출을 가리킨다.
 #[test]
 fn a_late_completion_names_the_settled_commands_last_submission() {

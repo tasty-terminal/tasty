@@ -240,11 +240,27 @@ fn an_unconfirmed_attempt_is_kept_and_the_next_one_follows() {
         store
             .set_state(WS, &run.id, TaskState::Running, 60)
             .unwrap();
+        let third = format!("{}#3", run.id);
+        let stopped = unconfirmed(UnconfirmedCause::Stopped);
+        store
+            .reopen_unconfirmed(WS, &run.id, &third, &stopped, 65)
+            .unwrap();
+        store
+            .set_state(WS, &run.id, TaskState::Running, 67)
+            .unwrap();
+        let fourth = format!("{}#4", run.id);
+        let out_of_reach = unconfirmed(UnconfirmedCause::StopUnconfirmed);
+        store
+            .reopen_unconfirmed(WS, &run.id, &fourth, &out_of_reach, 68)
+            .unwrap();
+        store
+            .set_state(WS, &run.id, TaskState::Running, 69)
+            .unwrap();
         store.complete(WS, &run.id, exit_zero(), 70).unwrap();
 
         let ended = store.get(WS, &run.id).unwrap().unwrap();
         assert_eq!(ended.state, TaskState::Succeeded);
-        assert_eq!(ended.attempt.unwrap().number, 3);
+        assert_eq!(ended.attempt.unwrap().number, 5);
         assert_eq!(
             serde_json::to_value(&ended.unconfirmed).unwrap(),
             json!([
@@ -252,13 +268,17 @@ fn an_unconfirmed_attempt_is_kept_and_the_next_one_follows() {
                  "reason": "run_unconfirmed", "cause": "no_record", "device_id": "d1", "machine": "mini"},
                 {"attempt_id": second, "number": 2, "started_at": 40, "finished_at": 50,
                  "reason": "run_unconfirmed", "cause": "result_lost", "device_id": "d1", "machine": "mini"},
+                {"attempt_id": third, "number": 3, "started_at": 60, "finished_at": 65,
+                 "reason": "run_stopped", "cause": "stopped", "device_id": "d1", "machine": "mini"},
+                {"attempt_id": fourth, "number": 4, "started_at": 67, "finished_at": 68,
+                 "reason": "run_unconfirmed", "cause": "stop_unconfirmed", "device_id": "d1", "machine": "mini"},
             ])
         );
         // 끝난 실행은 되돌리지 않는다.
-        let third = format!("{}#3", run.id);
+        let fifth = format!("{}#5", run.id);
         assert!(
             store
-                .reopen_unconfirmed(WS, &run.id, &third, &lost, 80)
+                .reopen_unconfirmed(WS, &run.id, &fifth, &lost, 80)
                 .is_err()
         );
     });

@@ -1,6 +1,7 @@
 //! 역할과 라벨, 구성의 진행 상태를 든 서비스.
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use serde_json::Value;
@@ -45,14 +46,26 @@ pub(crate) struct Inner {
     pub(crate) changes: crate::changes::Changes,
     /// 넘어온 제출을 실행으로 만드는 스레드.
     pub(crate) arrivals: crate::submit::Arrivals,
+    /// 이 프로그램의 실행 기록에 닿는 자리. 프로그램이 준 뒤에 있다.
+    pub(crate) records: OnceLock<Arc<dyn tasty_network_nodes::handed::RunRecords>>,
+    /// 로컬 실행의 실행을 만드는 동안 쥔다.
+    pub(crate) local_starts: Mutex<()>,
+    /// 로컬 실행을 다시 시작해 보는 스레드가 돌고 있다.
+    pub(crate) local_starter: Mutex<bool>,
     /// 전하지 못한 해제의 기록과 다시 알리는 스레드.
     pub(crate) releases: crate::release::Releases,
     /// 이 머신이 마지막으로 벗은 소속. 이탈 통지 기간 동안만 쓴다.
     pub(crate) departure: Mutex<Option<crate::leave::Departed>>,
+    /// 멈춰야 하는 회차와 멈춤 확인.
+    pub(crate) stops: crate::stops::Stops,
+    /// 앞 종료나 지금 하는 종료의 기록. 파일을 읽고 쓰는 동안 쥔다.
+    pub(crate) shutdown: Mutex<crate::shutdown::Kept>,
     /// 이 머신을 머신 목록에 한 번 올리는 동안 쥔다.
     pub(crate) seeding: Mutex<()>,
     /// 이 프로그램이 workflow를 맡지 않는 까닭. 맡으면 없다.
     takes_no_work: OnceLock<String>,
+    /// 계획한 종료를 적기 시작했다. 적지 못했으면 다시 거짓이다.
+    pub(crate) shutting_down: AtomicBool,
 }
 
 /// 이 프로세스의 네트워크 노드 서비스. 복제본은 같은 상태를 본다.
@@ -83,10 +96,16 @@ impl NetworkNodes {
                 graph_work: Mutex::new(()),
                 changes: crate::changes::Changes::default(),
                 arrivals: crate::submit::Arrivals::default(),
+                records: OnceLock::new(),
+                local_starts: Mutex::new(()),
+                local_starter: Mutex::default(),
                 releases: crate::release::Releases::default(),
                 departure: Mutex::new(None),
+                stops: crate::stops::Stops::default(),
+                shutdown: Mutex::default(),
                 seeding: Mutex::new(()),
                 takes_no_work: OnceLock::new(),
+                shutting_down: AtomicBool::default(),
             }),
         };
         let loader = service.clone();
@@ -107,6 +126,9 @@ impl NetworkNodes {
 
     /// 제출을 받는가. 받지 않으면 그 까닭이다.
     pub(crate) fn takes_work(&self) -> Result<(), Refusal> {
+        if self.inner.shutting_down.load(Ordering::SeqCst) {
+            return Err(Refusal::new("shutting_down", "this Tasty is shutting down"));
+        }
         match self.inner.takes_no_work.get() {
             None => Ok(()),
             Some(why) => Err(Refusal::new("store_not_durable", why)),

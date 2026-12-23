@@ -28,9 +28,13 @@ pub(crate) const UNDELIVERED_FILE: &str = "undelivered-release.json";
 pub(crate) const OUTBOX_FILE: &str = "outbox.json";
 /// 마스터의 받은 항목 목록.
 pub(crate) const INBOX_FILE: &str = "inbox.json";
+/// 넘긴 workflow의 질의에 받은 답을 항목마다 두는 폴더.
+pub(crate) const ANSWERS_DIR: &str = "answers";
+/// 계획한 종료의 기록.
+pub(crate) const SHUTDOWN_FILE: &str = "shutdown.json";
 
 /// JSON 파일을 읽는다. 파일이 없으면 `None`이고, 읽었는데 그 모양이 아니면 오류다.
-fn read_json<T: DeserializeOwned>(path: &Path) -> io::Result<Option<T>> {
+pub(crate) fn read_json<T: DeserializeOwned>(path: &Path) -> io::Result<Option<T>> {
     crate::view::off_main("a read of a network state file");
     match std::fs::read(path) {
         Ok(bytes) => serde_json::from_slice(&bytes)
@@ -100,8 +104,12 @@ pub(crate) fn save_membership(path: &Path, membership: &Membership) -> io::Resul
     write_json(path, membership)
 }
 
-/// 소속을 지운다. 파일이 없으면 할 일이 없다.
 pub(crate) fn remove_membership(path: &Path) -> io::Result<()> {
+    remove_json(path)
+}
+
+/// 상태 파일을 지운다. 파일이 없으면 할 일이 없다.
+pub(crate) fn remove_json(path: &Path) -> io::Result<()> {
     crate::view::off_main("a removal of a network state file");
     match std::fs::remove_file(path) {
         Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),

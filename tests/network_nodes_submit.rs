@@ -10,7 +10,7 @@ use std::io::{BufRead as _, BufReader, Write as _};
 use std::time::{Duration, Instant};
 
 use network_nodes_common::restartable::Restartable;
-use network_nodes_common::{Node, chain, cli, configure, register};
+use network_nodes_common::{Node, chain, cli, cli_with_notes, configure, register};
 use serde_json::{Value, json};
 use tasty_utils::local_path::LocalPathExt as _;
 
@@ -86,10 +86,8 @@ fn counts(dir: &std::path::Path) -> usize {
     std::fs::read_to_string(dir.join_local("runs")).map_or(0, |text| text.lines().count())
 }
 
-/// 요청 키를 정해 제출한다.
-fn submit(host: &Restartable, key: &str, workflow: &Value) -> Value {
-    let mut request = json!({"jsonrpc": "2.0", "id": 1, "method": "agent.workflow_submit",
-        "idempotency_key": key, "params": {"workflow": workflow}});
+/// 요청 하나를 보내고 답 전체를 받는다.
+fn request(host: &Restartable, mut request: Value) -> Value {
     if let Some(token) = common::connection_token(host.ipc_port()) {
         request["connection_token"] = token.expose_hex().into();
     }
@@ -103,9 +101,36 @@ fn submit(host: &Restartable, key: &str, workflow: &Value) -> Value {
         .expect("sent");
     let mut line = String::new();
     BufReader::new(stream).read_line(&mut line).expect("answer");
-    let answer: Value = serde_json::from_str(&line).expect("JSON");
+    serde_json::from_str(&line).expect("JSON")
+}
+
+/// 요청 키를 정해 제출한다.
+fn submit(host: &Restartable, key: &str, workflow: &Value) -> Value {
+    let answer = request(
+        host,
+        json!({"jsonrpc": "2.0", "id": 1, "method": "agent.workflow_submit",
+            "idempotency_key": key, "params": {"workflow": workflow}}),
+    );
     assert!(answer["error"].is_null(), "{answer}");
     answer["result"].clone()
+}
+
+/// 거절된 까닭.
+fn refused(host: &Restartable, method: &str, params: Value) -> String {
+    let answer = request(
+        host,
+        json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}),
+    );
+    let reason = answer["error"]["data"]["reason"].as_str();
+    reason
+        .unwrap_or_else(|| panic!("{method} was not refused: {answer}"))
+        .to_string()
+}
+
+/// `tool network` 명령의 JSON 출력.
+fn network(host: &Restartable, args: &[&str]) -> Value {
+    let out = cli(host, &[&["tool", "network"], args].concat());
+    serde_json::from_str(&out).expect("JSON")
 }
 
 /// 실행을 만들지 않고 넘긴 제출의 답.
@@ -247,4 +272,125 @@ fn a_submission_outside_a_network_goes_up_after_the_configure_unless_it_was_sent
     eventually("the node is told", || waiting(&node) == ["sent"]);
     assert_eq!(runs_of(&master, "sent"), Vec::<Value>::new());
     assert_eq!(counts(sent.path()), 0);
+}
+
+/// 제출한 머신에서 물으면 마스터의 상태와 결과가 주기 통신으로 돌아온다.
+#[test]
+fn a_leaf_asks_what_became_of_its_submission() {
+    let (master, _hub, leaf) = net();
+    let work = tempfile::tempdir().expect("work");
+    let item = handed_over(&leaf, "asked", &counted(work.path(), &[LEAF_ONLY]), true);
+    let seq = item["seq"].to_string();
+    let home = ran_at(&master, "asked");
+    let mut last = Value::Null;
+    eventually("the answer arrives", || {
+        last = network(&leaf, &["handed-over", &seq]);
+        last["answer"]["state"] == "finished"
+    });
+    assert_eq!(last["state"], "taken", "{last}");
+    assert_eq!(
+        last["answer"]["run_id"],
+        runs_of(&master, "asked")[0]["run_id"]
+    );
+    let main = &last["answer"]["jobs"]["main"];
+    assert_eq!(main["outputs"]["out"]["home"], home.as_str(), "{last}");
+    let all = network(&leaf, &["handed-over"]);
+    assert_eq!(all["items"][0]["request_key"], "asked");
+    let local = json!({"seq": item["seq"]});
+    assert_eq!(
+        refused(&leaf, "network.pending_run_local", local),
+        "already_sent"
+    );
+}
+
+/// 이 호스트의 실행 `run`이 끝나기를 기다린다.
+fn finished_here(host: &Restartable, run: &Value) -> Value {
+    let mut last = Value::Null;
+    eventually("the run finishes on this machine", || {
+        last = host.call("agent.workflow_get", json!({ "run_id": run }));
+        last["workflow"]["state"] == "finished"
+    });
+    assert_eq!(last["workflow"]["jobs"][0]["state"], "succeeded", "{last}");
+    last["workflow"].clone()
+}
+
+/// 네트워크 밖에 남은 제출을 손으로 돌리면 뒤에 네트워크에 들어가도 올라가지 않고, 넣은 기록만 마스터의 끝난
+/// 실행이 된다.
+#[test]
+fn a_kept_submission_runs_here_by_command_and_only_its_record_goes_up() {
+    let node = Restartable::start_restoring("");
+    let work = tempfile::tempdir().expect("work");
+    let workflow = counted(work.path(), &[]);
+    let item = handed_over(&node, "mine", &workflow, false);
+    let mut own = workflow.clone();
+    own["local"] = json!(true);
+    let own = submit(&node, "own", &own)["run_id"].clone();
+    start_runner(&node);
+    finished_here(&node, &own);
+    assert_eq!(counts(work.path()), 1);
+
+    let seq = item["seq"].to_string();
+    let taken = network(&node, &["pending", "run-local", &seq]);
+    assert_eq!(taken["state"], "local", "{taken}");
+    let run = taken["local"]["run_id"].clone();
+    // 넘겼다는 처음의 답이 같은 키로 보관돼 있어도 그 실행으로 답한다.
+    assert_eq!(submit(&node, "mine", &workflow)["run_id"], run);
+    finished_here(&node, &run);
+    assert_eq!(submit(&node, "mine", &workflow)["run_id"], run);
+    assert_eq!(counts(work.path()), 2);
+    assert_eq!(waiting(&node), Vec::<String>::new());
+
+    let master = started_master();
+    register(&master, node.ipc_port(), &node.record(), "node-a");
+    assert_eq!(configure(&master, json!({}))["state"], "completed");
+    let record = |run: &Value| json!({ "run_id": run });
+    assert_eq!(
+        refused(&node, "network.record_add", record(&own)),
+        "not_a_local_run"
+    );
+    let run = run.as_str().expect("a run id");
+    let added = network(&node, &["record-add", run]);
+    assert_eq!(network(&node, &["record-add", run]), added);
+    eventually("the master keeps the record", || {
+        !runs_of(&master, "mine").is_empty()
+    });
+    let moved = runs_of(&master, "mine")[0]["run_id"].clone();
+    let shown = finished_here(&master, &moved);
+    let device = network_nodes_common::device_id(&node);
+    assert_eq!(shown["ran_on"]["device_id"], device.as_str(), "{shown}");
+    assert_eq!(shown["ran_on"]["recorded_at"], added["recorded_at_ms"]);
+    let home = node.data_home().display().to_string();
+    let outputs = &shown["jobs"][0]["result"]["outputs"];
+    assert_eq!(outputs["out"]["home"], home.as_str(), "{shown}");
+    let output = &shown["jobs"][0]["slots"][0]["output"]["value"];
+    assert_eq!(output["home"], home.as_str(), "{shown}");
+    let moved = moved.as_str().expect("a run id");
+    let (text, _runner) = cli_with_notes(&master, &["agent", "workflow-get", "--id", moved]);
+    assert!(text.contains(&format!("ran on: device {device}")), "{text}");
+    // 돈 것은 손으로 돌린 그 한 번뿐이고 마스터의 실행도 하나다.
+    assert_eq!((counts(work.path()), all_runs(&master)), (2, 1));
+}
+
+/// 제출을 쥔 채 `master`가 된 머신은 그것을 스스로 돌리지 않고 명령으로만 돌린다.
+#[test]
+fn a_machine_that_became_the_master_runs_a_kept_submission_only_by_command() {
+    let node = Restartable::start_restoring("");
+    let work = tempfile::tempdir().expect("work");
+    let item = handed_over(&node, "kept", &counted(work.path(), &[]), false);
+    network(&node, &["role", "master"]);
+    start_runner(&node);
+    // 새로 낸 workflow는 이 머신에서 도는데 쥐고 있던 제출은 그대로다.
+    eventually("the master lists itself", || {
+        cli(&node, &["tool", "machine", "list"]).contains("this-machine")
+    });
+    let later = tempfile::tempdir().expect("later");
+    submit(&node, "later", &counted(later.path(), &[]));
+    ran_at(&node, "later");
+    assert_eq!((counts(work.path()), waiting(&node).len()), (0, 1));
+
+    let taken = network(&node, &["pending", "run-local", &item["seq"].to_string()]);
+    finished_here(&node, &taken["local"]["run_id"]);
+    assert_eq!((counts(work.path()), waiting(&node).len()), (1, 0));
+    let params = json!({"run_id": taken["local"]["run_id"]});
+    assert_eq!(refused(&node, "network.record_add", params), "is_master");
 }

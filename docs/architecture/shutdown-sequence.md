@@ -7,6 +7,18 @@ GUI 종료는 `App::begin_shutdown`이 부르는 `start_shutdown`에서 `Shutdow
 
 계측은 `event_loop.exit()`까지의 종료 단계와 `run_app` 반환 뒤 `App`을 drop하는 정리 구간(Drop tail)을 나눈다. 후자는 종료 화면을 더 그리지 않는 구간이며, App 해제까지의 소요는 `shutdown_total_with_drop`으로 확인한다.
 
+## 계획한 종료
+
+`tasty tool network shutdown [--resume]`(IPC `network.shutdown`)으로 끄면 아래 시퀀스 앞에 한 단계가 더 있다. GUI와 headless가 같은 코드를 쓴다(`src/app/services/planned_shutdown.rs`).
+
+1. 따로 띄운 스레드가 종료 기록(`network/shutdown.json`)을 저장한다. 이때부터 네트워크의 새 workflow를 맡지 않고, 마스터이면 다른 머신에 새로 맡기지도 않는다. 저장하지 못하면 다시 맡고 맡기며, 까닭을 답하고 끄지 않는다.
+2. 저장했으면 답을 보낸다. 앞 종료의 표지 없는 기록이 아직 판정되지 않았으면 `--resume`을 줘도 표지 없이 저장하고, 답의 `resume`도 `false`다. 표지가 없으면 기록에 적힌 네트워크 workflow의 끝나지 않은 자리를 취소하고, 프로세스와 요소의 정리가 끝나기를 최대 4초 기다린다. 그동안 메인 루프는 평소처럼 돈다. 네트워크로 맡지 않은 workflow는 건드리지 않는다.
+3. 멈춤이 끝나거나 4초가 지나면 GUI는 `begin_shutdown`을, headless는 `finish_headless_shutdown`을 부른다. 멈추는 데 쓴 시간은 러너와 조회 worker를 기다리는 5초에서 뺀다. 다 멈추지 못한 workflow는 기록에 남아 있다.
+
+`--resume`으로 끄면 네트워크 workflow를 취소하지 않고, 다시 켜진 뒤 이어받는다. 이 머신에서 돌던 `run` 명령은 꺼진 동안에도 계속 돌지만, 다시 켜진 Tasty는 그 종료 코드를 받지 못한다. 그래서 그 명령은 끝난 뒤 새 회차로 한 번 더 실행될 수 있다. 새 회차는 앞 명령이 끝난 뒤에 시작하므로 두 실행은 겹치지 않는다. 계획 없이 꺼진 뒤 이어받을 때도 같다. 마스터만 껐다 켜면 다른 머신에서 돌던 명령은 한 번만 실행된다. 자세한 규칙은 [네트워크 노드](../features/network-nodes/index.md)의 "다시 시작한 뒤"에 있다.
+
+창 닫기, 종료 메뉴, debug의 `system.shutdown`은 이 단계를 거치지 않고 기록도 남기지 않는다. SIGTERM을 받는 처리기는 없어, 받으면 정리 없이 바로 끝난다.
+
 ## 시퀀스
 
 ```text

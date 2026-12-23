@@ -1,7 +1,7 @@
 //! 실행 기록 읽기. 모두 memory 요청의 본문 안에서 부른다. 엔진 스레드를 거치지 않는다.
 
 use tasty_memory::MemoryStorage;
-use tasty_workflow::{Error, RunView};
+use tasty_workflow::{Error, FinishedRun, RunView};
 
 use crate::service::RunChange;
 use crate::store::Reading;
@@ -122,6 +122,12 @@ pub fn change_by_request_key(mem: &dyn MemoryStorage, key: &str) -> Result<Optio
         None if unreadable.is_empty() => Ok(None),
         None => Err(may_hold_the_key(&unreadable)),
     }
+}
+
+/// 다른 머신으로 옮길 끝난 실행의 기록. 끝나지 않았으면 안쪽이 없다.
+pub fn finished(mem: &dyn MemoryStorage, run_id: &str) -> Result<Option<Option<FinishedRun>>> {
+    let found = RunView::load(&Reading(mem), run_id)?;
+    Ok(found.as_ref().map(FinishedRun::of))
 }
 
 /// 그 task 실행이 든 자리. task 실행 id 를 받는 명령이 자리를 찾는 데 쓴다.

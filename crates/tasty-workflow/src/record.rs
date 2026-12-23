@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::error::{Error, Failure, Result};
+use crate::finished::RanOn;
 use crate::plan::Job;
 use crate::ports::{RunStore, TaskRunState};
 use crate::resolve::SlotInput;
@@ -80,6 +81,9 @@ pub struct RunRecord {
     pub parent: Option<Parent>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub children: Vec<Child>,
+    /// 다른 머신에서 돌고 기록만 옮겨 온 실행이면 그 흔적.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ran_on: Option<RanOn>,
 }
 
 /// 기록을 끝낼 때 더 붙는 값(끝난 시각, 취소 표지, task 실행 id)의 몫.

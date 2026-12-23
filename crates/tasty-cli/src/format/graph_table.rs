@@ -54,7 +54,8 @@ pub(super) fn body(result: &Value) -> String {
             }
         })
         .collect();
-    let mut body = job_table(workflow);
+    let mut body = ran_on_line(workflow).unwrap_or_default();
+    body.push_str(&job_table(workflow));
     body.push('\n');
     body.push_str(&parent_table::render(
         &["state", "job", "task_run", "note"],
@@ -62,6 +63,14 @@ pub(super) fn body(result: &Value) -> String {
         IdOrder::Text,
     ));
     body
+}
+
+/// 다른 머신에서 돌고 기록만 옮겨 온 실행이면 그 머신과 기록을 넣은 시각.
+fn ran_on_line(workflow: &Value) -> Option<String> {
+    let on = workflow.get("ran_on")?;
+    let device = text(on, "device_id")?;
+    let at = on.get("recorded_at").and_then(Value::as_u64)?;
+    Some(format!("ran on: device {device} (recorded_at {at})\n\n"))
 }
 
 /// 실행의 job 표. id 는 job id, parents 는 `needs` 다. `note` 는 시작하지 않은 job 을 막은 앞 job 이다.

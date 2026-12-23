@@ -342,6 +342,24 @@ impl Store {
         }
     }
 
+    /// `outdated` 가 참인 답을 버린다. 진행 중인 실행과 답 없이 남긴 키는 그대로 둔다.
+    fn drop_answer(
+        &mut self,
+        scope: &str,
+        key: &str,
+        outdated: impl FnOnce(&JsonRpcResponse) -> bool,
+    ) {
+        let found = self
+            .entries
+            .iter()
+            .find(|e| e.scope == scope && e.key == key);
+        if let Some(Stored::Response(answer)) = found.map(|e| &e.outcome)
+            && outdated(answer)
+        {
+            self.remove(scope, key);
+        }
+    }
+
     fn purge_expired(&mut self, now: Instant) {
         // 앞에서부터 삽입 순이므로 만료도 앞에서부터다.
         while let Some(front) = self.entries.front() {
@@ -481,6 +499,16 @@ fn begin_in(
         // memory writer 결과를 기다리는 요청의 재시도가 여기 닿는다. 기다릴 수 없어 결과 불명으로 답한다.
         Decision::InFlight => Err(still_running_error(key, id)),
     }
+}
+
+/// 보관한 답이 그 뒤에 바뀐 상태와 맞지 않으면 버린다. 이어지는 [`begin`] 은 그 키를 처음 보는 것으로 다룬다.
+/// 다시 실행해도 두 번 일어나는 일이 없는 메서드만 쓴다.
+pub(crate) fn drop_answer(
+    caller: &CallerContext,
+    key: &str,
+    outdated: impl FnOnce(&JsonRpcResponse) -> bool,
+) {
+    store().drop_answer(&caller_scope(caller), key, outdated);
 }
 
 fn conflict_error(key: &str, id: &serde_json::Value) -> JsonRpcResponse {

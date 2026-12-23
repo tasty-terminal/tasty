@@ -5345,7 +5345,34 @@ about = "Remove a device ID from the reject list. The machine joins again on the
 help = "Device ID to remove"
 
 [cli.help._root.tool.network.pending]
-about = "Print what this node still has to send up as JSON: each item with how often and when it was carried in a pull answer, and when the node above last pulled. On a master, also the items it received. A handed-over submission shows its `name` and `request_key` instead of its definition and inputs"
+about = "Print what this node still has to send up as JSON: each item with how often and when it was carried in a pull answer, and when the node above last pulled. On a master, also the items it received. A handed-over submission shows its `name` and `request_key` instead of its definition and inputs. A record of a local run is shortened in the same way. `run-local` takes a submission off the list and runs it on this machine"
+
+[cli.help._root.tool.network.pending.run-local]
+about = "Take a submission that was never sent up off the list and run it on this machine. It then never goes to a network. The workflow was not written for this machine, so it may be refused or fail. A submission that was already sent up, or that came from a node below, is refused"
+
+[cli.help._root.tool.network.pending.run-local.arg.item]
+help = "Number (`seq`) of the submission, as shown by `tool network pending`"
+
+[cli.help._root.tool.network.pending.run-local.arg.origin]
+help = "Device ID of the node the item came from (`origin`). This machine when left out"
+
+[cli.help._root.tool.network.handed-over]
+about = "Print the workflows this machine handed over to the network as JSON, with the last answer of the master. With an item, also ask the master for its state and result. The answer comes with later pulls, so run the command again after `expected_at_ms`"
+
+[cli.help._root.tool.network.handed-over.arg.item]
+help = "Number (`seq`) of the item, as shown by `tool network handed-over`"
+
+[cli.help._root.tool.network.record-add]
+about = "Send the record of a finished run that `tool network pending run-local` started up to the master, which then shows it as a finished run. A workflow with `\"local\": true` is refused"
+
+[cli.help._root.tool.network.record-add.arg.run]
+help = "ID of the finished workflow run on this machine"
+
+[cli.help._root.tool.network.shutdown]
+about = "Shut down the running Tasty on this machine, in a network or not. Without `--resume` it first stops the network workflows this machine runs, and the master starts them again as new runs. Tasty replies before it quits, and keeps running when it cannot save the record of the shutdown. Prints the reply as JSON"
+
+[cli.help._root.tool.network.shutdown.arg.resume]
+help = "Leave the network workflows as they are and go on with them after the next start. A `run` command that is running at the shutdown keeps running, but its exit code cannot be known, so it may run once more after it ends"
 
 [cli.help._root.tool.network.exclude]
 about = "Master only: print the device IDs left out of every configure, or change them with `add` and `remove`"
@@ -5375,7 +5402,7 @@ help = "Print the map of the last configure that failed"
 waiting = "Waiting to be handed over: no run was made on this machine. The network master makes the run after the submission reaches it. Request key: {}. See `tasty tool network pending`."
 on_hold = "Warning: this machine belongs to no network, so the submission is kept here and does not run by itself."
 taken_on_join = "Warning: when this machine joins a network, the node above takes the submission and the master runs it."
-run_here = "Warning: to run it on this machine now, submit it again under a new request key with `\"local\": true` in the workflow definition, or with `task-create --local`. The submission kept here stays and still runs once this machine joins a network."
+run_here = "Warning: to run it on this machine now, use `tasty tool network pending run-local {}`. It then never goes to a network. Its definition may name programs, paths or models that this machine does not have."
 
 [cli.machine]
 profile_or_this = "Give either --profile <name> or --this."

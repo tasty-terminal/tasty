@@ -525,6 +525,7 @@ fn bootstrap_engine(
             .collect::<Vec<_>>(),
     );
     app.services.workflows.start(&app.services.tasks);
+    crate::app::services::workflows::restart::start(&app.services);
     // force-detach 통지에 IPC 서버와 같은 스트림 허브를 사용한다.
     engine.remote.set_notifier(app.stream_hub.clone());
     // 부팅 초기에 보관한 memory.db 대체 사실을 알림 저장소가 생긴 지금 남긴다.
@@ -875,8 +876,14 @@ fn run_headless(
         app.finish_preset_files();
         app.finish_plugin_files();
         engine.runtime.terminals.adopt_started();
+        // 참이면 종료 명령의 답이 이미 나와 있으므로 바로 아래에서 보낸다.
+        let leaving = app.services.planned_shutdown.due();
         app.services
             .poll_memory_replies(app.plugin_manager.as_mut());
+        if leaving {
+            app.stop_plugin_file_producers();
+            break;
+        }
         crate::intent::headless::settle_settings_saves(&mut app.services);
         crate::app::settings::settings_change::plugin_changes::announce_written_plugin_settings(
             app.services.settings_saves_mut(),
@@ -1051,7 +1058,8 @@ fn finish_headless_shutdown(
     // Begin stop now; the loop below observes this same retained receipt until its deadline.
     let _ = app.services.poll_task_shutdown();
     app.services.profile_detections.begin_shutdown();
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let limit = std::time::Duration::from_secs(5);
+    let deadline = std::time::Instant::now() + app.services.planned_shutdown.left_of(limit);
     loop {
         let profiles = app.services.profile_detections.poll_shutdown();
         // 접수한 원격 파일 전송은 저장을 마친다.

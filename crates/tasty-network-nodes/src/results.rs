@@ -33,6 +33,10 @@
 //! 6. 맡은 노드가 그 키의 실행이 없다고 답하면 [`WorkflowResults::on_the_way`]를 부르고, 거짓이면 그 뒤에
 //!    [`WorkflowResults::progress`]를 본다. 끝난 실행의 기록이 지워진 뒤 결과가 아직 올라오는 중일 수 있다. 올라오는
 //!    것도 온 것도 없을 때만 실행을 잃은 것이다.
+//! 7. [`Progress::Stopping`]이면 그 실행을 멈춰야 한다. 맡은 머신에 취소를 보내고, 프로세스와 쥔 자원의 정리까지
+//!    확인하면 [`WorkflowResults::confirm_stop`]을 부른 뒤 새 키로 맡긴다. `give_up`이 참이면 확인 없이 새 키로
+//!    맡겨도 된다. 그렇게 `done`을 부른 키는 [`WorkflowResults::stops_left`]에 남으므로, 거기 남은 것마다 되풀이해
+//!    멈추라고 알리고 멈춘 것을 확인하면 `confirm_stop`을 부른다.
 
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -41,6 +45,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::placement::Failure;
+use crate::stops::StopCause;
 
 /// workflow의 상태와 결과를 싣는 항목의 종류.
 pub const WORKFLOW_KIND: &str = "workflow";
@@ -71,6 +76,11 @@ fn bytes_of(value: &impl Serialize) -> u64 {
 }
 
 impl Report {
+    /// 취소로 끝났는가.
+    pub fn was_cancelled(&self) -> bool {
+        self.ended && self.jobs.values().any(|job| job["state"] == "cancelled")
+    }
+
     /// 직렬화한 크기가 `limit` 안에 들도록 큰 출력부터 `null`로 비우고, 그 job의 `output_missing`에
     /// `{name, reason: "too_large", bytes}`를 남긴다. 크기가 같으면 job과 출력의 이름 순서다. 출력을 다
     /// 비워도 넘으면 `jobs`를 통째로 비우고 원래 크기를 [`Report::too_large`]에 적는다.
@@ -128,6 +138,12 @@ pub struct Expected {
     pub seq: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last: Option<Report>,
+    /// 맡은 노드가 이 workflow를 멈췄다고 알렸다. 결과는 오지 않으며 새로 맡긴다.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stopped: bool,
+    /// 이 회차를 멈추고 새로 맡긴다. 멈췄다는 확인을 기다린다.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stop: Option<StopCause>,
 }
 
 impl Expected {
@@ -136,17 +152,37 @@ impl Expected {
             device_id: device_id.to_string(),
             seq: 0,
             last: None,
+            stopped: false,
+            stop: None,
         }
     }
 
-    /// `origin`이 만든 순번 `seq`의 항목을 반영한다. 반영했으면 참이다. 끝난 뒤에는 바뀌지 않는다.
+    /// 끝났다는 것을 들었는가.
+    pub fn ended(&self) -> bool {
+        self.last.as_ref().is_some_and(|last| last.ended)
+    }
+
+    /// `origin`이 만든 순번 `seq`의 항목을 반영한다. 반영했으면 참이다. 끝난 뒤에는 바뀌지 않는다. 멈춰야 하는
+    /// 회차가 취소로 끝난 것은 결과가 아니다. 프로세스까지 정리됐는지는 기다리는 쪽이 따로 확인한다.
     pub fn hear(&mut self, origin: &str, seq: u64, report: Report) -> bool {
-        let ended = self.last.as_ref().is_some_and(|last| last.ended);
-        if origin != self.device_id || seq <= self.seq || ended {
+        if origin != self.device_id || seq <= self.seq || self.ended() {
             return false;
         }
         self.seq = seq;
+        if self.stop.is_some() && report.was_cancelled() {
+            return true;
+        }
         self.last = Some(report);
+        true
+    }
+
+    /// `origin`이 순번 `seq`의 항목으로 이 workflow를 멈췄다고 알렸다. 듣는 조건은 [`Self::hear`]와 같다.
+    pub fn stopped(&mut self, origin: &str, seq: u64) -> bool {
+        if origin != self.device_id || seq <= self.seq || self.ended() {
+            return false;
+        }
+        self.seq = seq;
+        self.stopped = true;
         true
     }
 }
@@ -158,6 +194,13 @@ pub enum Progress {
     Open(Option<Report>),
     /// 끝났다. [`WorkflowResults::done`]을 부를 때까지 남는다.
     Ended(Report),
+    /// 맡은 노드가 멈췄고 그 프로세스와 쥔 자원의 정리까지 확인했다. 결과는 오지 않는다. 새 키로 새로 맡긴다.
+    /// [`WorkflowResults::done`]을 부를 때까지 남는다.
+    Stopped,
+    /// 이 회차는 멈추고 새로 맡긴다. 멈췄다는 확인을 기다린다. 맡은 노드에 닿으면 멈추라고 알리고, 정리까지 끝난
+    /// 것을 확인했으면 [`WorkflowResults::confirm_stop`]을 부른다. `give_up`이면 닿을 길이 없어 확인을 더
+    /// 기다리지 않는다. 확인 없이 새 키로 맡기고 [`WorkflowResults::done`]을 부른다.
+    Stopping { give_up: bool },
     /// 기다리는 키가 아니다. `expect`를 부르지 않았거나 `done`을 불렀다.
     NotExpected,
 }
@@ -166,13 +209,14 @@ pub enum Progress {
 ///
 /// `report`와 `forget`은 디스크에 쓴다. 화면을 그리거나 명령을 처리하는 스레드에서 부르지 않는다.
 pub trait WorkflowReports: Send + Sync {
-    /// 네트워크로 맡았고 아직 끝났다고 알리지 않은 workflow의 키. 제출이 아직 처리되는 중인 것은 뺀다.
+    /// 네트워크로 맡았고 아직 끝났다고 알리지 않은 workflow와, 손으로 로컬 실행으로 바꿔 끝나지 않은 workflow의 키. 제출이 아직 처리되는 중인 것은 뺀다.
     /// 기다리지 않는다.
     fn entrusted(&self) -> Result<Vec<String>, String>;
 
-    /// 상태 하나를 올린다. 디스크에 저장한 뒤에 참으로 돌아온다. 네트워크로 맡은 키가 아니거나 이미 끝났다고
+    /// 상태 하나를 올린다. 디스크에 저장한 뒤에 참으로 돌아온다. 로컬 실행으로 바꾼 것이면 끝난 것만 적고 올리지 않는다. 네트워크로 맡은 키가 아니거나 이미 끝났다고
     /// 알린 키면 거짓이고 아무것도 담지 않는다. 한 번에 보낼 수 없는 크기면 큰 출력부터 비우고, 그래도 넘으면
-    /// `jobs` 없이 상태와 원래 크기([`Report::too_large`])만 올린다. 오류면 담기지 않았으니 다시 부른다.
+    /// `jobs` 없이 상태와 원래 크기([`Report::too_large`])만 올린다. 표지 없는 종료로 멈춘 workflow가 취소로
+    /// 끝난 것이면 올리지 않고 거짓이며, 그 키는 맡은 것으로 남는다. 오류면 담기지 않았으니 다시 부른다.
     fn report(&self, report: Report) -> Result<bool, String>;
 
     /// 시작한 뒤의 확인에서 실행이 없다고 읽은 키를 잊는다. 마스터에 알리지 않는다. 이 프로그램이 시작한 뒤
@@ -181,8 +225,8 @@ pub trait WorkflowReports: Send + Sync {
 
     /// 접수하지 않은 제출의 키를 지운다. 마스터에 알리지 않는다. 그 키의 명령이 실행된 적이 없고 앞으로도 실행되지
     /// 않을 때만 부른다. 제출한 쪽이 답을 기다리지 않고 떠났거나, 접수를 정하는 중에 꺼진 경우다. 언제든 부를 수
-    /// 있다.
-    fn not_taken(&self, key: &str) -> Result<(), String>;
+    /// 있다. `run_id`는 접수되지 않은 실행이다. 로컬 실행으로 바꾼 제출이면 등록은 남기고 그 실행만 없던 것으로 한다.
+    fn not_taken(&self, key: &str, run_id: &str) -> Result<(), String>;
 
     /// 시작한 뒤의 확인을 마쳤다. 이 뒤로 [`Self::forget`]은 아무것도 잊지 않는다. 기다리지 않는다.
     fn checked(&self);
@@ -195,13 +239,14 @@ pub trait WorkflowReports: Send + Sync {
 /// [`crate::WorkflowNodes::find`]와 [`crate::WorkflowNodes::read`]로 본다.
 pub trait WorkflowResults: Send + Sync {
     /// `node`가 돌리는 `key`의 항목을 기다린다. 제출하기 전에 부른다. 같은 머신으로 다시 부르면 이미 온 것을
-    /// 그대로 두고, 다른 머신으로 부르면 앞 머신의 것을 버리고 새로 기다린다.
+    /// 그대로 두고, 다른 머신으로 부르면 앞 머신의 것을 버리고 새로 기다린다. 이 프로그램이 계획한 종료를 시작한
+    /// 뒤에는 새로 기다리는 것이 오류다. 그때는 제출하지 않는다.
     fn expect(&self, node: &str, key: &str) -> Result<(), String>;
 
     /// 지금까지 온 것. 기다리지 않는다.
     fn progress(&self, key: &str) -> Result<Progress, String>;
 
-    /// 끝날 때까지, 길어도 `timeout`까지 기다린다. 시한이 지나면 그때까지 온 것이다. 기다리는 키가 아니면 바로
+    /// 끝나거나 멈춘 것을 확인할 때까지, 길어도 `timeout`까지 기다린다. 시한이 지나면 그때까지 온 것이다. 기다리는 키가 아니면 바로
     /// 돌아온다.
     fn wait(&self, key: &str, timeout: Duration) -> Result<Progress, String>;
 
@@ -211,8 +256,17 @@ pub trait WorkflowResults: Send + Sync {
     /// 않는다. 요청을 보내고 답을 기다린다.
     fn on_the_way(&self, node: &str, key: &str) -> Result<bool, Failure>;
 
-    /// 결과를 다 썼거나 더 기다리지 않는다. 그 키를 지우고, 뒤에 온 그 키의 항목은 버린다.
+    /// 결과를 다 썼거나 더 기다리지 않는다. 그 키를 지우고, 뒤에 온 그 키의 항목은 버린다. 멈춤 확인을 기다리던
+    /// 것이면 [`Self::stops_left`]에 남는다.
     fn done(&self, key: &str) -> Result<(), String>;
+
+    /// `node`에서 `key`의 workflow가 멈췄고 정리까지 끝난 것을 확인했다. 그 노드에 실행이 없어 더 알릴 것이 없을
+    /// 때도 부른다. 디스크에 쓴다.
+    fn confirm_stop(&self, node: &str, key: &str) -> Result<(), String>;
+
+    /// 멈춤 확인을 받지 못한 채 새 회차를 연 workflow의 맡은 기기 ID와 키. 확인할 때까지 멈추라고 되풀이해
+    /// 알린다. 기다리지 않는다.
+    fn stops_left(&self) -> Result<Vec<(String, String)>, String>;
 }
 
 #[cfg(test)]

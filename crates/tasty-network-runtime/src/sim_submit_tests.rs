@@ -191,3 +191,30 @@ fn a_key_the_network_entrusted_to_this_machine_is_known_before_the_program_sees_
         [("l".to_string(), Ok(true)), ("m".to_string(), Ok(true))]
     );
 }
+
+/// 흐름에서 빠진 하위를 상태만 보려고 당긴 것은 제출을 가져간 것이 아니다.
+#[test]
+fn a_submission_that_only_a_watching_hub_saw_goes_to_the_next_network() {
+    let net = Net::new();
+    let (_master, hub, leaf) = chain(&net);
+    Programs::install(&net);
+    net.swap("l", Peer::Down);
+    leaf.hand_over(submission("k")).expect("handed over");
+    hub.leave().expect("left");
+    net.swap("l", Peer::Node(leaf.clone()));
+    eventually("the release arrives", || {
+        super::membership::membership(&leaf) == Value::Null
+    });
+    let item = leaf.pending().expect("pending")["items"][0].clone();
+    assert_eq!(
+        (&item["master"], &item["sent"]),
+        (&Value::Null, &Value::Null)
+    );
+
+    let other = net.add_with("o", NetworkRole::Master, &["l"], fast());
+    other.start_polling();
+    assert_eq!(configure(&other)["state"], "completed");
+    eventually("the other master takes it", || {
+        received(&other, "handled").len() == 1
+    });
+}

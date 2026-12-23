@@ -439,6 +439,8 @@ fn admit<'a>(
     // 멱등성 키는 모든 라우터에 앞서 검사한다. 권한 검사를 먼저 거쳐
     // 권한 없는 호출에는 `-32001`을 반환하고, 허용된 호출은 한 번 집계한다(docs/dev-guide/api-conventions.md).
     super::super::pipeline::idempotency::check_envelope(request, &id)?;
+    // 보관한 답은 라우터마다 돌려주므로, 어느 라우터보다 먼저 버린다.
+    super::super::agent::drop_outdated_answer(core, caller, request);
     Ok(CheckedRequest::admitted(request, caller))
 }
 

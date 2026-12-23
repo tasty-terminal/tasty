@@ -173,7 +173,11 @@ impl NetworkNodes {
                 tracing::warn!(reason = refusal.reason, "{}", refusal.message);
             }
         }
+        // 받은 답을 옮기다 꺼졌으면 마저 옮긴다.
+        self.keep_answers();
+        self.forget_closed();
         self.publish(|view| view.loaded = true);
+        self.start_local_runs_later();
         self.refresh_polling();
         // 꺼져 있는 동안 설정 파일에서 자기 마스터를 거부 목록에 넣었을 수 있다.
         self.leave_rejected_master();

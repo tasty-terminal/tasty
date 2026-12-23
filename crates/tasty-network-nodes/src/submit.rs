@@ -7,6 +7,8 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::handed::LocalRun;
+
 /// 넘긴 제출을 싣는 항목의 종류. 내용은 [`Submission`]이고, 마스터가 처리한 뒤에는 [`Taken`]이다.
 pub const SUBMISSION_KIND: &str = "submission";
 
@@ -25,7 +27,7 @@ pub enum Stand {
 }
 
 /// 넘길 제출.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Submission {
     /// 요청 키. 같은 키의 제출은 실행 하나가 된다.
     pub key: String,
@@ -103,8 +105,11 @@ pub trait Submissions: Send + Sync {
     /// 메모리의 사본만 보므로 기다리지 않는다. 아직 읽지 못했으면 오류다.
     fn stand(&self) -> Result<Stand, String>;
 
-    /// 네트워크가 이 머신에 맡긴 제출의 키인가. 그런 제출은 다시 넘기지 않는다.
+    /// 네트워크가 이 머신에 맡긴 제출의 키인가. 그런 제출은 넘기지 않고 이 머신에서 돌린다.
     fn entrusted(&self, key: &str) -> Result<bool, String>;
+
+    /// 그 키로 넘긴 제출을 손으로 로컬 실행으로 바꿨으면 그 등록이다. 같은 키로 다시 낸 제출은 그 실행의 것이다.
+    fn local_run(&self, key: &str) -> Result<Option<LocalRun>, String>;
 
     /// 제출을 목록에 담는다. 디스크에 저장한 뒤 돌아온다. 이 머신이 담은 같은 제출이 이미 있으면 새로 담지 않고 그
     /// 항목으로 답한다. 화면을 그리거나 명령을 처리하는 스레드에서 부르지 않는다.

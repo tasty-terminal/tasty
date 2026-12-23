@@ -352,6 +352,15 @@ impl NetworkNodes {
         let mut releases = prev
             .map(|prev| plan::releases(prev, &graph))
             .unwrap_or_default();
+        // 해제를 받은 허브의 아래에 있던 노드도 전파된 해제를 받아 맡은 것을 멈춘다.
+        let mut left = std::collections::BTreeSet::new();
+        for step in &releases {
+            left.insert(step.device_id.clone());
+            left.extend(
+                prev.iter()
+                    .flat_map(|prev| prev.flow_below(&step.device_id)),
+            );
+        }
         // 앞에서 전하지도 적어 두지도 못한 해제를 함께 보낸다.
         for left in prev
             .map(|prev| prev.releasing.as_slice())
@@ -375,8 +384,15 @@ impl NetworkNodes {
             .collect();
         let steps = plan::applies(&graph, config_id);
         graph.applying = plan::applying_of(&steps);
+        if let Err(refusal) = self.mark_left(&left) {
+            return (graph, Err(refusal.message), Value::Null);
+        }
         if let Err(error) = self.keep_graph(dir, GRAPH_FILE, &graph) {
             return (graph, Err(error), Value::Null);
+        }
+        // 새 그래프를 저장하기 전에 고른 머신에 그사이 맡긴 것도 멈춰야 한다.
+        if let Err(refusal) = self.mark_left(&left) {
+            return (graph, Err(refusal.message), Value::Null);
         }
         let (graph, membership) = self.establish(dir, &releases, graph, steps);
         let saved = self.keep_graph(dir, GRAPH_FILE, &graph);

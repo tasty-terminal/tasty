@@ -103,7 +103,9 @@ impl NetworkNodes {
         let role = self.settings().role.as_str();
         let now = now_ms();
         // 당긴 쪽의 네트워크에서 소속을 벗었으면 그 까닭을 답하고 항목을 싣지 않는다.
-        let notice = self.notice_for(&request.master);
+        let notice = self
+            .notice_for(&request.master)
+            .map_err(|refusal| refusal.error())?;
         let response = self
             .with_outbox(|outbox| {
                 upward::answer(
@@ -119,6 +121,9 @@ impl NetworkNodes {
             .map_err(|refusal| refusal.error())?;
         if membership.is_some_and(|own| own.from_parent(&request.master, sender)) {
             *lock(&self.inner.upward.pulled_at) = Some(now);
+        }
+        if response.took_replies {
+            self.keep_answers();
         }
         Ok(json!(response))
     }
@@ -157,7 +162,7 @@ impl NetworkNodes {
     }
 }
 
-fn too_large(bytes: u64) -> Refusal {
+pub(crate) fn too_large(bytes: u64) -> Refusal {
     Refusal::new(
         "item_too_large",
         format!(

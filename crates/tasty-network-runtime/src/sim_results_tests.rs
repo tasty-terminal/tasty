@@ -15,7 +15,7 @@ use super::*;
 const SHORT: Duration = Duration::from_millis(50);
 const LONG: Duration = Duration::from_secs(20);
 
-fn report(key: &str, state: &str) -> Report {
+pub(super) fn report(key: &str, state: &str) -> Report {
     let ended = state == "finished";
     let doc = json!({"state": "succeeded", "outputs": {"o": key}, "output_missing": []});
     Report {
@@ -66,7 +66,7 @@ pub(super) fn quiet() -> (Arc<Net>, NetworkNodes, NetworkNodes, NetworkNodes) {
     (net, master, hub, leaf)
 }
 
-fn entrust(master: &NetworkNodes, node: &str, key: &str) {
+pub(super) fn entrust(master: &NetworkNodes, node: &str, key: &str) {
     master.expect(node, key).expect("expected");
     let sent = master.submit(node, key, &json!({}));
     assert_eq!(sent, Ok(Submitted::Accepted));
@@ -103,6 +103,11 @@ impl Hop {
             response: serde_json::from_value(answer).expect("a pull answer"),
             below,
         }
+    }
+
+    /// 이번에 받은 것에 순번이 `seq`인 항목이 있는가.
+    pub(super) fn carries(&self, seq: u64) -> bool {
+        self.response.items.iter().any(|item| item.seq == seq)
     }
 
     pub(super) fn keep_at_the_hub(&self, hub: &NetworkNodes) {
@@ -568,7 +573,7 @@ fn the_key_of_a_submission_refused_too_late_is_removed_by_the_one_that_refused_i
     *lock(&net.program) = Some(Arc::new(|_, _, _, _| Ok(json!({"admission": "busy"}))));
     assert_eq!(master.submit("l", "k", &json!({})), Ok(Submitted::Busy));
     assert_eq!(leaf.entrusted(), Ok(vec!["k".to_string()]));
-    assert_eq!(leaf.not_taken("k"), Ok(()));
+    assert_eq!(leaf.not_taken("k", "r"), Ok(()));
     assert_eq!(leaf.entrusted(), Ok(vec![]));
     assert_eq!(leaf.report(report("k", "finished")), Ok(false));
 }

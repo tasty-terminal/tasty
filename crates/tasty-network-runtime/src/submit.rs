@@ -13,6 +13,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use tasty_ipc::protocol::ERR_IDEMPOTENCY_KEY_CONFLICT;
+use tasty_network_nodes::handed::{LOCAL_RUN_KIND, LocalRun, QUERY_KIND};
 use tasty_network_nodes::submit::{HandError, Handed, Stand, Submission, Submissions, Verdict};
 use tasty_network_nodes::upward::Carried;
 use tasty_settings::NetworkRole;
@@ -77,7 +78,7 @@ impl NetworkNodes {
         }
     }
 
-    /// 마스터가 받아 둔 제출 가운데 `tried`에 없는 것.
+    /// 마스터가 받아 둔 실행의 일(제출, 질의, 로컬 실행의 기록) 가운데 `tried`에 없는 것.
     fn untried(&self, tried: &BTreeSet<ItemId>) -> Vec<Carried> {
         if self.settings().role != NetworkRole::Master {
             return Vec::new();
@@ -85,13 +86,13 @@ impl NetworkNodes {
         // 목록을 읽지 못했으면 관리 스레드가 다음 주기에 다시 부른다.
         let inbox = self.seen(|view| view.inbox.clone()).unwrap_or_default();
         inbox
-            .submissions()
+            .about_runs()
             .filter(|item| !tried.contains(&id_of(item)))
             .cloned()
             .collect()
     }
 
-    /// 제출마다 한 번씩 해 본다. 만들지 못한 것은 남기고 다음 제출로 넘어간다.
+    /// 받은 순서로 한 번씩 해 본다. 하지 못한 것은 남기고 다음 것으로 넘어간다.
     fn work_through_submissions(&self) {
         let mut tried = BTreeSet::new();
         loop {
@@ -107,7 +108,11 @@ impl NetworkNodes {
             }
             for item in left {
                 tried.insert(id_of(&item));
-                self.take_submission(&item);
+                match item.kind.as_str() {
+                    QUERY_KIND => self.take_query(&item),
+                    LOCAL_RUN_KIND => self.take_local_record(&item),
+                    _ => self.take_submission(&item),
+                }
             }
         }
     }
@@ -148,7 +153,7 @@ impl NetworkNodes {
         self.finish_submission(item, json!(submission.taken(verdict)));
     }
 
-    fn finish_submission(&self, item: &Carried, body: Value) {
+    pub(crate) fn finish_submission(&self, item: &Carried, body: Value) {
         let kept = self.with_inbox(|inbox| {
             let handled = inbox.finish(&item.origin, item.seq, Some(body), now_ms());
             ((), handled.is_some())
@@ -213,13 +218,27 @@ impl Submissions for NetworkNodes {
         Ok(outbox.entrusted.contains_key(key))
     }
 
+    fn local_run(&self, key: &str) -> Result<Option<LocalRun>, String> {
+        let outbox = self.seen(|view| view.outbox.clone()).map_err(text)?;
+        Ok(outbox.local_run(key).cloned())
+    }
+
     fn hand_over(&self, one: Submission) -> Result<Handed, HandError> {
         let unavailable = |refusal: Refusal| HandError::Unavailable(text(refusal));
         let me = self.device_id().map_err(unavailable)?;
+        self.forget_closed();
         let kept = self
             .with_outbox(|outbox| {
+                // 제출을 가르는 사이에 로컬 실행으로 바뀌었다. 담으면 마스터에서도 돈다.
+                if outbox.local_run(&one.key).is_some() {
+                    let why = "the submission with that request key was just taken to run on this machine; submit it again";
+                    return (Err(HandError::Unavailable(why.into())), false);
+                }
                 let kept = outbox.hand_over(&me, &one);
                 let added = matches!(kept, Ok((_, true)));
+                if let Ok((item, true)) = &kept {
+                    outbox.list_handed(item, &one, now_ms());
+                }
                 (kept, added)
             })
             .map_err(unavailable)?;

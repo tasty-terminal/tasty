@@ -82,7 +82,7 @@ pub(super) fn reply_engine<T: Send + 'static>(
 }
 
 /// 파일이나 다른 스레드를 기다리는 일을 별도 스레드에서 하고 그 답 뒤에 응답한다.
-pub(super) fn reply_in_thread<T: Send + 'static>(
+pub(in crate::adapters::ipc::handler) fn reply_in_thread<T: Send + 'static>(
     core: &AppServices,
     id: Value,
     name: &str,

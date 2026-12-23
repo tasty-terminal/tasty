@@ -11,8 +11,8 @@ use serde_json::Value;
 use tasty_memory::writer::MemoryAccess;
 use tasty_utils::poison::recover_mutex;
 use tasty_workflow::{
-    Engine, Error, Host, Prepared, Report, RunState, RunView, Runners, StartOptions, Submitted,
-    TaskRuns,
+    Engine, Error, FinishedRun, Host, KeepOptions, Prepared, RanOn, Report, RunState, RunView,
+    Runners, StartOptions, Submitted, TaskRuns,
 };
 
 use crate::store::MemoryRuns;
@@ -50,6 +50,22 @@ pub struct Submission {
     pub created_by_surface: Option<u32>,
     /// 정의가 `local` 이 아니어도 모든 task 를 이 머신에서 돌린다.
     pub local: bool,
+}
+
+/// 다른 머신에서 끝난 실행의 기록.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Arrived {
+    pub run_id: String,
+    pub request_key: String,
+    /// 요청의 해시([`Submission::request_digest`]).
+    pub request_digest: String,
+    /// 이 머신에서 검증한 정의와 입력.
+    pub prepared: Prepared,
+    pub finished: FinishedRun,
+    /// 돈 머신의 기기 ID.
+    pub ran_on: String,
+    /// 돈 머신에서 기록을 넣은 시각.
+    pub recorded_at: u64,
 }
 
 /// 실행의 상태가 바뀌었다.
@@ -213,6 +229,11 @@ impl WorkflowService {
         self.push(move |worker| done(worker.submit(submission)));
     }
 
+    /// 다른 머신에서 끝난 실행을 끝난 채로 저장한다. task 를 돌리지 않고 상태 변화도 알리지 않는다.
+    pub fn keep_finished(&self, arrived: Arrived, done: Done<()>) {
+        self.push(move |worker| done(worker.keep_finished(arrived)));
+    }
+
     pub fn cancel_slot(&self, run_id: String, slot_id: String, done: Done<()>) {
         self.push(move |worker| {
             done(worker.reported(|engine| engine.cancel_slot(&run_id, &slot_id)));
@@ -336,6 +357,20 @@ impl Worker {
         Ok(submitted)
     }
 
+    fn keep_finished(&mut self, arrived: Arrived) -> Result<(), Error> {
+        let options = KeepOptions {
+            run_id: arrived.run_id,
+            request_key: arrived.request_key,
+            request_digest: arrived.request_digest,
+            ran_on: RanOn {
+                device_id: arrived.ran_on,
+                recorded_at: arrived.recorded_at,
+                received_at: Clock.now_ms(),
+            },
+        };
+        tasty_workflow::keep_finished(&mut self.store, arrived.prepared, arrived.finished, options)
+    }
+
     fn reconcile(&mut self) {
         let report = match self.check_open_runs() {
             Ok(report) => report,
@@ -367,7 +402,7 @@ impl Worker {
     }
 
     fn clean_up(&mut self) {
-        let kept = match self.kept_keys.as_ref().map(|kept| kept()) {
+        let mut kept = match self.kept_keys.as_ref().map(|kept| kept()) {
             Some(Ok(kept)) => kept,
             Some(Err(why)) => {
                 tracing::warn!(%why, "old workflow runs stay: which of them are still needed is not known");
@@ -377,6 +412,14 @@ impl Worker {
         };
         let keep = u64::try_from(KEEP_FINISHED.as_millis()).unwrap_or(u64::MAX);
         let cutoff = Clock.now_ms().saturating_sub(keep);
+        // 끝난 지 오래된 뒤에 옮겨 온 실행도 받은 때부터 같은 기간 남긴다.
+        match tasty_workflow::received_since(&self.store, cutoff) {
+            Ok(received) => kept.extend(received),
+            Err(error) => {
+                tracing::warn!(%error, "old workflow runs could not be deleted");
+                return;
+            }
+        }
         match self.with_engine(|e| e.delete_finished_before(cutoff, &kept)) {
             Ok(deleted) if deleted.is_empty() => {}
             Ok(deleted) => tracing::info!(count = deleted.len(), "old workflow runs deleted"),

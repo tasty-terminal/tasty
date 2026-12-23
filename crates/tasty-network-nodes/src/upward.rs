@@ -11,9 +11,13 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::handed::{HandedItem, LOCAL_RUN_KIND, QUERY_KIND};
 use crate::membership::Membership;
+use crate::replies::{Replies, Reply};
 use crate::results::{Expected, Progress, Report, WORKFLOW_KIND};
+use crate::stops::{STOPPED_KIND, StoppedRun};
 use crate::submit::{HandError, SUBMISSION_KIND, Submission};
+use crate::verdicts::{Decision, Judged, VERDICT_KIND, Verdicts};
 
 /// 주기 통신의 메서드 이름.
 pub const PULL_METHOD: &str = "network.pull";
@@ -27,7 +31,7 @@ pub const ITEM_BYTES: u64 = PAGE_BYTES - 64;
 /// workflow 상태 하나의 크기 상한. 항목에서 기기 ID 둘, 번호와 종류의 자리를 뺀 값이다.
 pub const REPORT_BYTES: u64 = ITEM_BYTES - 1024;
 
-/// 주기 통신의 요청. 상위가 내려보내는 답(`replies`)은 아직 없다.
+/// 주기 통신의 요청.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PullRequest {
     pub master: String,
@@ -36,6 +40,12 @@ pub struct PullRequest {
     /// 앞 응답에서 받아 저장을 마친 `next`. 처음에는 0이다.
     #[serde(default)]
     pub ack: u64,
+    /// 이 하위로 내려보내는 답.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub replies: Vec<Reply>,
+    /// 상태만 듣는다. 항목과 `ack`와 답을 주고받지 않는다.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub status_only: bool,
 }
 
 /// 주기 통신의 응답.
@@ -46,6 +56,9 @@ pub struct PullResponse {
     pub items: Vec<Carried>,
     /// 이번 응답에 실은 마지막 항목의 자리 번호. 실은 것이 없으면 받은 `ack` 그대로다.
     pub next: u64,
+    /// 요청에 실린 답을 저장했다. 답을 실은 요청에 이것이 거짓이면 당긴 쪽이 답을 지우지 않는다.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub took_replies: bool,
 }
 
 /// 노드가 당긴 쪽의 네트워크에서 소속을 벗은 까닭.
@@ -61,7 +74,7 @@ pub enum Departure {
 }
 
 /// 답하는 노드의 지금 상태.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Status {
     pub role: String,
     /// 그 노드가 속한 네트워크의 마스터. 속해 있지 않으면 없다.
@@ -77,6 +90,23 @@ pub struct Status {
     /// 소속을 벗은 노드가 해제를 전하지 못한 노드의 기기 ID. 아래 허브가 알린 것도 합친다.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub undelivered: Vec<String>,
+    /// 소속을 벗고 맡은 workflow를 멈추거나 아래에 해제를 전파하는 중인 노드. 이 노드와 그 아래의 것이다. 이것이
+    /// 있는 동안 당긴 쪽은 계속 당기고 마스터는 멈춤 확인을 계속 기다린다.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub settling: Vec<String>,
+    /// 이 노드 아래에서 주기 통신에 답하지 않는 노드.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub silent: Vec<String>,
+    /// 소속을 벗은 노드와 그 아래에서 멈춘 것을 확인한 workflow.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stopped: Vec<StoppedRun>,
+    /// 이 노드에서 끝나지 않은 로컬 실행의 수. 제출을 손으로 로컬 실행으로 바꾼 것이다.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub local_runs: usize,
+}
+
+fn is_zero(count: &usize) -> bool {
+    *count == 0
 }
 
 /// 당긴 쪽이 응답의 `status`에서 읽은 그 하위의 소속.
@@ -107,11 +137,14 @@ impl Status {
     }
 }
 
-/// 소속을 벗은 노드가 그 네트워크의 주기 통신에 답할 때 싣는 것.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// 소속 정보 밖에서 [`Status`]에 싣는 것. 뜻은 그 필드에 있다.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Notice {
-    pub departed: Departure,
+    pub departed: Option<Departure>,
     pub undelivered: Vec<String>,
+    pub settling: Vec<String>,
+    pub silent: Vec<String>,
+    pub stopped: Vec<StoppedRun>,
 }
 
 /// 응답에 실려 한 칸 올라가는 항목.
@@ -128,6 +161,9 @@ pub struct Carried {
     /// 있어, 다른 마스터까지 받으면 두 번 돈다.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub master: Option<String>,
+    /// 처음 만든 노드가 이 항목에 대한 마스터의 답을 기다린다. 거치는 노드는 답이 내려갈 길을 적어 둔다.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub wants_reply: bool,
     #[serde(default)]
     pub body: Value,
 }
@@ -189,11 +225,20 @@ pub struct Outbox {
     /// 항목을 담는 것과 여기서 빼는 것이 함께 저장되게 같은 파일에 둔다.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub entrusted: BTreeMap<String, String>,
+    /// 아래로 내려가는 답과 그 길. 항목을 더하는 것과 그 답의 길을 적는 것이 함께 저장되게 같은 파일에 둔다.
+    #[serde(default, skip_serializing_if = "Replies::is_empty")]
+    pub replies: Replies,
+    /// 다시 켜진 뒤 맡은 workflow마다 내린 판정. 마스터의 확인이 올 때까지 남는다.
+    #[serde(default, skip_serializing_if = "Verdicts::is_empty")]
+    pub verdicts: Verdicts,
+    /// 이 노드가 마스터에 넘긴 제출: 항목의 순번 → 그 뒤의 일.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub handed: BTreeMap<u64, HandedItem>,
 }
 
 impl Outbox {
     /// 항목에 이 목록의 새 자리 번호를 매겨 끝에 둔다.
-    fn add(&mut self, mut carried: Carried) -> Carried {
+    pub(crate) fn add(&mut self, mut carried: Carried) -> Carried {
         self.last_slot += 1;
         carried.slot = self.last_slot;
         self.items.push(Item {
@@ -208,26 +253,64 @@ impl Outbox {
         self.push_for(None, me, kind, body)
     }
 
-    /// 다음 순번과 자리 번호를 매긴 항목. 담지는 않는다.
-    fn next(&self, master: Option<String>, me: &str, kind: &str, body: Value) -> Carried {
-        Carried {
-            origin: me.to_string(),
-            seq: self.last_seq + 1,
-            slot: self.last_slot + 1,
-            kind: kind.to_string(),
-            master,
-            body,
-        }
+    /// [`Self::push`]와 같고, 마스터가 이 항목에 답하기를 기다린다. 답은 `replies.arrived`에 온다.
+    pub fn push_for_reply(
+        &mut self,
+        me: &str,
+        kind: &str,
+        body: Value,
+    ) -> Result<Carried, PushError> {
+        let probe = self.probe(None, me, kind, body, true);
+        let item = self.push_probe(probe)?;
+        self.replies.expect(&item.origin, item.seq, None);
+        Ok(item)
     }
 
-    fn push_for(
+    /// [`Self::push_for_reply`]와 같고, 그 마스터에게만 간다.
+    pub(crate) fn push_query(
+        &mut self,
+        master: String,
+        me: &str,
+        kind: &str,
+        body: Value,
+    ) -> Result<Carried, PushError> {
+        let probe = self.probe(Some(master), me, kind, body, true);
+        let item = self.push_probe(probe)?;
+        self.replies.expect(&item.origin, item.seq, None);
+        Ok(item)
+    }
+
+    pub(crate) fn push_for(
         &mut self,
         master: Option<String>,
         me: &str,
         kind: &str,
         body: Value,
     ) -> Result<Carried, PushError> {
-        let probe = self.next(master, me, kind, body);
+        self.push_probe(self.probe(master, me, kind, body, false))
+    }
+
+    /// 이 노드가 다음에 만들 항목.
+    fn probe(
+        &self,
+        master: Option<String>,
+        me: &str,
+        kind: &str,
+        body: Value,
+        wants_reply: bool,
+    ) -> Carried {
+        Carried {
+            origin: me.to_string(),
+            seq: self.last_seq + 1,
+            slot: self.last_slot + 1,
+            kind: kind.to_string(),
+            master,
+            wants_reply,
+            body,
+        }
+    }
+
+    fn push_probe(&mut self, probe: Carried) -> Result<Carried, PushError> {
         let bytes = probe.bytes();
         if bytes > ITEM_BYTES {
             return Err(PushError::TooLarge { bytes });
@@ -270,7 +353,7 @@ impl Outbox {
             };
         }
         // 실을 때 받을 마스터를 적으므로 그 자리까지 센다. 기기 ID의 길이는 모두 같다.
-        let sent = self.next(Some(me.to_string()), me, SUBMISSION_KIND, body);
+        let sent = self.probe(Some(me.to_string()), me, SUBMISSION_KIND, body, false);
         let bytes = sent.bytes();
         if bytes > ITEM_BYTES {
             let bytes = usize::try_from(bytes).unwrap_or(usize::MAX);
@@ -286,10 +369,12 @@ impl Outbox {
         ))
     }
 
-    /// `master`에게 갈 항목 가운데 요청 키가 `key`인 workflow의 것이 남아 있는가.
+    /// `master`에게 갈 항목 가운데 요청 키가 `key`인 workflow의 상태나 판정이 남아 있는가.
     pub fn holds(&self, master: &str, key: &str) -> bool {
         self.items.iter().map(|item| &item.carried).any(|item| {
-            item.kind == WORKFLOW_KIND && item.goes_to(master) && item.body["key"] == key
+            [WORKFLOW_KIND, VERDICT_KIND].contains(&item.kind.as_str())
+                && item.goes_to(master)
+                && item.body["key"] == key
         })
     }
 
@@ -367,6 +452,9 @@ impl Outbox {
     /// 항목은 새 자리 번호를 받고 처음 만든 노드의 번호와 받을 마스터는 그대로 둔다.
     pub fn take(&mut self, below: &str, response: &PullResponse) {
         for item in &response.items {
+            if item.wants_reply {
+                self.replies.expect(&item.origin, item.seq, Some(below));
+            }
             self.add(item.clone());
         }
         self.cursors.insert(below.to_string(), response.next);
@@ -379,45 +467,58 @@ impl Outbox {
 }
 
 /// `sender`가 보낸 주기 통신에 답한다. 소속 정보에 적힌 상위가 자기 네트워크의 마스터 이름으로 당길
-/// 때만 `ack`를 듣고 항목을 싣는다. 다른 머신에는 `status`만 답한다. `notice`는 당긴 쪽의 네트워크에서
-/// 소속을 벗은 노드가 싣는 까닭이고, 그때는 항목을 싣지 않는다. 둘째 값은 목록이 바뀌었는지다.
+/// 때만 `ack`와 답을 듣고 항목을 싣는다. 다른 머신에는 `status`만 답한다. 당긴 쪽의 네트워크에서 소속을 벗은
+/// 까닭이 `notice`에 있거나 상태만 달라는 요청이면 항목을 싣지 않는다. 실은 항목에는 받을 마스터가 적히므로, 받지
+/// 않을 쪽에 실으면 다음 네트워크로 가지 못한다. 둘째 값은 목록이 바뀌었는지다.
 pub fn answer(
     outbox: &mut Outbox,
     membership: Option<&Membership>,
     role: &str,
-    notice: Option<Notice>,
+    notice: Notice,
     sender: &str,
     request: &PullRequest,
     now_ms: u64,
 ) -> (PullResponse, bool) {
-    let (departed, undelivered) = match notice {
-        Some(notice) => (Some(notice.departed), notice.undelivered),
-        None => (None, Vec::new()),
-    };
+    let departed = notice.departed;
     let status = Status {
         role: role.to_string(),
         master: membership.map(|own| own.master.clone()),
         config_id: membership.map(|own| own.config_id.clone()),
         departed,
-        undelivered,
+        undelivered: notice.undelivered,
+        settling: notice.settling,
+        silent: notice.silent,
+        stopped: notice.stopped,
+        local_runs: outbox.running_here().count(),
     };
-    if departed.is_some() || !membership.is_some_and(|own| own.from_parent(&request.master, sender))
+    if departed.is_some()
+        || request.status_only
+        || !membership.is_some_and(|own| own.from_parent(&request.master, sender))
     {
         let response = PullResponse {
             status,
             items: Vec::new(),
             next: request.ack,
+            took_replies: false,
         };
         return (response, false);
     }
     let removed = outbox.ack(request.ack);
     let (items, next) = outbox.page(&request.master, request.ack, PAGE_BYTES, now_ms);
-    let changed = removed || !items.is_empty();
+    outbox.note_sent(&items, &request.master);
+    let took_replies = !request.replies.is_empty();
+    let mut accepted = false;
+    for reply in &request.replies {
+        accepted |= outbox.replies.accept(reply.clone());
+    }
+    outbox.confirm_verdicts();
+    let changed = removed || accepted || !items.is_empty();
     (
         PullResponse {
             status,
             items,
             next,
+            took_replies,
         },
         changed,
     )
@@ -434,9 +535,13 @@ pub struct Handled {
     pub handled_at_ms: u64,
 }
 
+fn about_runs(item: &Carried) -> bool {
+    [SUBMISSION_KIND, QUERY_KIND, LOCAL_RUN_KIND].contains(&item.kind.as_str())
+}
+
 /// 마스터의 받은 항목 목록. 받아 저장한 항목(`waiting`)을 처리한 뒤에 꺼내고, 처리한 항목의
-/// `(처음 만든 기기 ID, 순번)`을 남겨 같은 항목이 다시 와도 한 번만 처리한다. 넘어온 제출과 그 밖의 항목은
-/// 따로 처리해, 어느 쪽이 막혀도 다른 쪽은 나아간다. workflow의 상태는
+/// `(처음 만든 기기 ID, 순번)`을 남겨 같은 항목이 다시 와도 한 번만 처리한다. 제출처럼 실행의 일인 항목과 그 밖의 항목은
+/// 따로 처리해, 어느 쪽이 막혀도 다른 쪽은 나아간다. workflow의 상태와 다시 켜진 노드의 판정은
 /// 여기 두지 않고 받는 그때 `expected`에 반영한다. 앞 항목의 처리가 막혀도 결과가 기다리지 않게 하려는 것이다.
 /// 다시 온 것은 `expected`가 순번과 종결로 가린다.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -457,6 +562,13 @@ pub struct Inbox {
     /// 다음에 보낼 `ack`가 함께 저장되게 같은 파일에 둔다.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub expected: BTreeMap<String, Expected>,
+    /// 멈춤 확인을 받지 못한 채 새 회차를 연 workflow: 요청 키 → 맡은 기기 ID. 확인을 받을 때까지 멈추라고 계속
+    /// 알린다.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub stops: BTreeMap<String, String>,
+    /// 처리한 항목에 대한 답과 그 길. 처리한 것으로 적는 것과 그 답을 두는 것이 함께 저장되게 같은 파일에 둔다.
+    #[serde(default, skip_serializing_if = "Replies::is_empty")]
+    pub replies: Replies,
 }
 
 impl Inbox {
@@ -470,27 +582,69 @@ impl Inbox {
                 .any(|item| item.origin == origin && item.seq == seq)
     }
 
-    /// 받은 항목 하나를 둔다. workflow의 상태는 기다리는 쪽에 바로 반영하고, 기다리지 않는 키나 맡은 기기가
-    /// 아닌 노드의 것은 버린다.
+    /// 받은 항목 하나를 둔다. workflow의 상태와 판정은 기다리는 쪽에 바로 반영하고, 기다리지 않는 키나 맡은
+    /// 기기가 아닌 노드의 것은 버린다.
     fn put(&mut self, item: Carried) {
-        if item.kind != WORKFLOW_KIND {
-            self.waiting.push(item);
-        } else if let Ok(report) = serde_json::from_value::<Report>(item.body)
-            && let Some(expected) = self.expected.get_mut(&report.key)
-        {
-            expected.hear(&item.origin, item.seq, report);
+        match item.kind.as_str() {
+            WORKFLOW_KIND => {
+                if let Ok(report) = serde_json::from_value::<Report>(item.body)
+                    && let Some(expected) = self.expected.get_mut(&report.key)
+                {
+                    expected.hear(&item.origin, item.seq, report);
+                }
+            }
+            VERDICT_KIND => self.judged(item),
+            STOPPED_KIND => {
+                if let Ok(run) = serde_json::from_value::<StoppedRun>(item.body) {
+                    self.confirm_stop(&run.device_id, &run.key);
+                }
+            }
+            _ => self.waiting.push(item),
         }
+    }
+
+    /// 다시 켜진 노드의 판정. 반영했든 버렸든 처리했다는 확인을 같은 쓰기에서 둔다. 같은 판정이 다시 오면
+    /// 확인도 다시 둔다. 앞의 확인이 내려가던 길에서 사라졌을 수 있다.
+    fn judged(&mut self, item: Carried) {
+        if let Ok(judged) = serde_json::from_value::<Judged>(item.body)
+            && judged.decision == Decision::Restart
+        {
+            if let Some(expected) = self.expected.get_mut(&judged.key) {
+                expected.stopped(&item.origin, item.seq);
+            }
+            if self.stops.get(&judged.key) == Some(&item.origin) {
+                self.stops.remove(&judged.key);
+            }
+        }
+        self.replies.accept(Reply {
+            origin: item.origin,
+            seq: item.seq,
+            body: Value::Null,
+        });
     }
 
     /// 하위 `below`의 응답에 실린 항목을 받은 항목 목록에 두고, 그 하위에 다음에 보낼 `ack`를 적는다.
     /// 이미 받았거나 처리한 항목은 다시 두지 않는다.
     pub fn take(&mut self, below: &str, response: &PullResponse) {
         for item in &response.items {
-            if !self.known(&item.origin, item.seq) {
+            let known = self.known(&item.origin, item.seq);
+            if item.wants_reply {
+                self.route_reply(item, below, known);
+            }
+            if !known {
                 self.put(item.clone());
             }
         }
         self.cursors.insert(below.to_string(), response.next);
+    }
+
+    /// 항목이 올라온 하위를 답의 길로 적는다. 이미 답한 항목이 다시 왔으면 남은 답의 길만 돌린다.
+    fn route_reply(&mut self, item: &Carried, below: &str, known: bool) {
+        if !known || self.replies.expects(&item.origin, item.seq) {
+            self.replies.expect(&item.origin, item.seq, Some(below));
+        } else {
+            self.replies.turn(&item.origin, item.seq, below);
+        }
     }
 
     pub fn cursor(&self, below: &str) -> u64 {
@@ -508,6 +662,7 @@ impl Inbox {
             slot: 0,
             kind: kind.to_string(),
             master: None,
+            wants_reply: false,
             body,
         });
         seq
@@ -525,29 +680,29 @@ impl Inbox {
 
     /// 기다리는 workflow의 지금 상태.
     pub fn progress(&self, key: &str) -> Progress {
-        match self.expected.get(key).map(|expected| &expected.last) {
-            None => Progress::NotExpected,
-            Some(Some(last)) if last.ended => Progress::Ended(last.clone()),
-            Some(last) => Progress::Open(last.clone()),
+        let Some(expected) = self.expected.get(key) else {
+            return Progress::NotExpected;
+        };
+        match &expected.last {
+            Some(last) if last.ended => Progress::Ended(last.clone()),
+            _ if expected.stopped => Progress::Stopped,
+            _ if expected.stop.is_some() => Progress::Stopping { give_up: false },
+            last => Progress::Open(last.clone()),
         }
     }
 
-    /// 받은 순서로 첫째인, 제출이 아닌 항목.
+    /// 받은 순서로 첫째인, 실행의 일이 아닌 항목.
     pub fn next_change(&self) -> Option<&Carried> {
-        self.waiting
-            .iter()
-            .find(|item| item.kind != SUBMISSION_KIND)
+        self.waiting.iter().find(|item| !about_runs(item))
     }
 
-    /// 아직 처리하지 않은 제출.
-    pub fn submissions(&self) -> impl Iterator<Item = &Carried> {
-        self.waiting
-            .iter()
-            .filter(|item| item.kind == SUBMISSION_KIND)
+    /// 아직 처리하지 않은 실행의 일: 제출, 넘긴 workflow의 질의, 로컬 실행의 기록. 받은 순서다.
+    pub fn about_runs(&self) -> impl Iterator<Item = &Carried> {
+        self.waiting.iter().filter(|item| about_runs(item))
     }
 
     /// 처리를 마친 항목을 꺼내 처리한 것으로 적는다. `body`가 있으면 그것을 내용으로 남긴다. 기다리는 항목이
-    /// 아니면 `None`이다.
+    /// 아니면 `None`이다. 답을 기다리는 항목인데 `replies`에 답을 두지 않았으면 처리했다는 확인을 답으로 둔다.
     pub fn finish(
         &mut self,
         origin: &str,
@@ -560,6 +715,11 @@ impl Inbox {
             .iter()
             .position(|item| item.origin == origin && item.seq == seq)?;
         let item = self.waiting.remove(at);
+        self.replies.accept(Reply {
+            origin: item.origin.clone(),
+            seq: item.seq,
+            body: Value::Null,
+        });
         let handled = Handled {
             origin: item.origin,
             seq: item.seq,

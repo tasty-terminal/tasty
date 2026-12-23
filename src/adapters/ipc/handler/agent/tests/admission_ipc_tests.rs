@@ -81,6 +81,7 @@ fn submitting(
         surface: None,
         caller,
         from_below: false,
+        taken_here: false,
     };
     std::thread::spawn(move || submitter.submit(&workflow, &inputs, origin))
 }

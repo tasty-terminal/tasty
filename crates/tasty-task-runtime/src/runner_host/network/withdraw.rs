@@ -20,16 +20,16 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use tasty_agent::TaskId;
 use tasty_agent::task::placed;
-use tasty_network_nodes::Progress;
 use tasty_network_nodes::placement::Failure;
+use tasty_network_nodes::{Progress, Report};
 
 use super::keyed::{POLL_EVERY, let_go};
 use super::machine::{
     Handed, Lookup, Meaning, Node, Occupied, cancel_run, find_run, meaning, occupy_key, read_run,
     settled, submit,
 };
-use super::{Placed, RETRY_EVERY, Resend, Stand, Target, write_place};
-use crate::runner_host::RunnerContext;
+use super::{Placed, RETRY_EVERY, Resend, Stand, Target, unknown_reason, write_place};
+use crate::runner_host::{Network, RunnerContext};
 use crate::runner_thread::settle::{BACKGROUND_CONFIRM_WAIT, Stored, finalize};
 use crate::task_waker::PlacementWork;
 
@@ -38,10 +38,14 @@ use crate::task_waker::PlacementWork;
 pub(super) enum Step {
     /// 맡은 머신에 남은 실행이 없다.
     Over,
+    /// 남은 실행이 없는데, 취소되지 않고 스스로 끝난 것이다. 결과가 있다.
+    Finished,
     /// 취소를 받았고 끝나기를 기다린다.
     Ending,
     /// 확인하지 못했다.
     Unknown(String),
+    /// 닿을 길이 없어 멈춘 것을 더 확인하지 않는다. 멈추라고 알리는 일은 [`resend_stops`] 가 이어서 한다.
+    GivenUp,
 }
 
 /// 러너가 지켜보지 않는 handle 이 맡은 머신을 가리키면 회수를 시작하고 참을 돌려준다. 참이면 호출자는
@@ -143,12 +147,12 @@ pub(super) fn until_over(
     };
     let mut told = None;
     while going_on() {
-        let done = match step(ctx, &mut stand, params, &mut keep, &going_on) {
-            Step::Over => released(ctx, &stand),
+        let done = match step(ctx.network.get(), &mut stand, params, &mut keep, &going_on) {
+            Step::Over | Step::Finished | Step::GivenUp => released(ctx, &stand),
             other => other,
         };
         let wait = match done {
-            Step::Over => return true,
+            Step::Over | Step::Finished | Step::GivenUp => return true,
             Step::Ending => POLL_EVERY,
             Step::Unknown(why) => {
                 if told.as_ref() != Some(&why) {
@@ -168,8 +172,9 @@ pub(super) fn until_over(
     false
 }
 
-fn step(
-    ctx: &RunnerContext,
+/// 맡긴 실행을 멈추고 멈춘 것을 확인하는 일을 한 번 해 본다.
+pub(super) fn step(
+    network: Option<&Network>,
     stand: &mut Stand,
     params: &Value,
     keep: &mut dyn FnMut(&Target),
@@ -184,7 +189,7 @@ fn step(
         Stand::Maybe(sent) => &sent.device_id,
         Stand::At(at) => &at.device_id,
     };
-    let node = match Node::open(device_id, ctx.network.get()) {
+    let node = match Node::open(device_id, network) {
         Ok(node) => node,
         Err(why) => return Step::Unknown(why),
     };
@@ -271,8 +276,12 @@ fn listed_run(node: &Node, sent: &Target) -> Result<Option<Placed>, Failure> {
 /// 키가 아니면(이미 놓은 뒤 꺼진 경우) 상태를 물어 정한다.
 pub(super) fn cancel_and_wait(node: &Node, at: &Placed, going_on: &dyn Fn() -> bool) -> Step {
     let results = &node.network.results;
-    if matches!(results.progress(&at.key), Ok(Progress::Ended(_))) {
-        return tidied(node, at);
+    match results.progress(&at.key) {
+        Ok(Progress::Ended(_)) => return tidied(node, at),
+        // 정리까지 확인하고 알린 것이다.
+        Ok(Progress::Stopped) => return Step::Over,
+        Ok(Progress::Stopping { give_up: true }) => return Step::GivenUp,
+        Ok(Progress::Open(_) | Progress::Stopping { .. } | Progress::NotExpected) | Err(_) => {}
     }
     let cancelled = cancel_run(node, at);
     if let Err(error) = &cancelled {
@@ -287,11 +296,59 @@ pub(super) fn cancel_and_wait(node: &Node, at: &Placed, going_on: &dyn Fn() -> b
     while going_on() && Instant::now() < until {
         match results.wait(&at.key, POLL_EVERY) {
             Ok(Progress::Ended(_)) => return tidied(node, at),
-            Ok(Progress::Open(_)) => {}
+            Ok(Progress::Stopped) => return Step::Over,
+            Ok(Progress::Stopping { give_up: true }) => return Step::GivenUp,
+            Ok(Progress::Open(_) | Progress::Stopping { .. }) => {}
             Ok(Progress::NotExpected) | Err(_) => break,
         }
     }
     judged(node, at, cancelled)
+}
+
+/// 멈춘 것을 확인하지 못한 채 다음 회차를 연 실행마다, 한 번씩 상태를 묻고 멈추라고 알린다. 멈춰서 정리까지
+/// 끝났으면 더 알리지 않는다. 그 머신에 실행이 없거나 결과 불명으로 남았으면 다시 물어도 같은 답이므로 역시 더
+/// 알리지 않는다. 요청을 보내고 답을 기다린다.
+pub(crate) fn resend_stops(network: &Network) {
+    let left = match network.results.stops_left() {
+        Ok(left) => left,
+        Err(why) => return tracing::warn!("the runs that still have to stop are not known: {why}"),
+    };
+    for (device_id, key) in left {
+        let node = Node {
+            network: network.clone(),
+            device_id: device_id.clone(),
+        };
+        let at = Placed {
+            machine: device_id,
+            device_id: node.device_id.clone(),
+            key,
+            runner_on: None,
+        };
+        let over = match read_run(&node, &at) {
+            Ok(None) => true,
+            Ok(Some(view)) if unknown_reason(&view).is_some() => true,
+            Ok(Some(view)) if view["workflow"]["state"] == "finished" => {
+                matches!(tidied(&node, &at), Step::Over)
+            }
+            Ok(Some(_)) => {
+                if let Err(error) = cancel_run(&node, &at) {
+                    tracing::debug!(
+                        "machine {}: its run was not told to stop: {error}",
+                        at.machine
+                    );
+                }
+                false
+            }
+            // 다음에 다시 알린다.
+            Err(_) => false,
+        };
+        if over && let Err(why) = network.results.confirm_stop(&at.device_id, &at.key) {
+            tracing::warn!(
+                "machine {}: the end of its run is not recorded yet: {why}",
+                at.machine
+            );
+        }
+    }
 }
 
 /// 끝난 실행의 프로세스까지 정리됐는가.
@@ -303,12 +360,29 @@ fn tidied(node: &Node, at: &Placed) -> Step {
     }
 }
 
+/// 끝난 실행의 조회(`view`)에서 읽은 결과.
+pub(super) fn finished_report(at: &Placed, view: &Value) -> Report {
+    let jobs = view["workflow"]["jobs"].as_array().into_iter().flatten();
+    Report {
+        key: at.key.clone(),
+        state: "finished".into(),
+        ended: true,
+        jobs: jobs
+            .filter_map(|job| Some((job["id"].as_str()?.to_string(), job["result"].clone())))
+            .collect(),
+        too_large: None,
+    }
+}
+
 /// 취소를 보낸 뒤의 상태를 물어 정한다.
 fn judged(node: &Node, at: &Placed, cancelled: Result<(), Failure>) -> Step {
     match (read_run(node, at), cancelled) {
         // 실행이 없으면 끝난 것이다.
         (Ok(None), _) => Step::Over,
-        (Ok(Some(view)), _) if view["workflow"]["state"] == "finished" => tidied(node, at),
+        (Ok(Some(view)), _) if view["workflow"]["state"] == "finished" => match tidied(node, at) {
+            Step::Over if !finished_report(at, &view).was_cancelled() => Step::Finished,
+            tidied => tidied,
+        },
         (Ok(Some(_)), Ok(())) => Step::Ending,
         (Ok(Some(_)), Err(error)) | (Err(error), _) => Step::Unknown(error.to_string()),
     }

@@ -624,11 +624,17 @@ pub const METHOD_TABLE: &[(&str, MethodMeta)] = {
         ("network.exclude_remove", local_only(Idempotent)),
         ("network.membership", local_only(Read)),
         ("network.pending", local_only(Read)),
+        // 같은 요청을 다시 하면 이미 바꾸거나 묻거나 넣은 것으로 답한다.
+        ("network.pending_run_local", local_only(Idempotent)),
+        ("network.handed_over", local_only(Idempotent)),
+        ("network.record_add", local_only(Idempotent)),
         ("network.labels_refresh", local_only(Mutate)),
         ("network.reject_list", local_only(Read)),
         ("network.reject_add", local_only(Idempotent)),
         ("network.reject_remove", local_only(Idempotent)),
         ("network.membership_leave", local_only(Mutate)),
+        // 답을 잃고 다시 보내면 그 사이 다시 켜진 Tasty를 또 끌 수 있다.
+        ("network.shutdown", local_only(Mutate)),
         ("network.profile_changed", local_only(Idempotent)),
         ("session.list", local_only(Read)),
         // attach 점유 제어

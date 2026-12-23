@@ -90,7 +90,9 @@ impl WorkflowReports for Reports {
         Ok(true)
     }
 
-    fn not_taken(&self, key: &str) -> Result<(), String> {
+    /// 시험의 실행은 id가 요청 키와 같다.
+    fn not_taken(&self, key: &str, run_id: &str) -> Result<(), String> {
+        assert_eq!(key, run_id);
         let failed = fails(&self.failing);
         self.note(format!("{} {key}", if failed { "lost" } else { "dropped" }));
         if failed {
