@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::Sender;
+use std::sync::mpsc::{self, Receiver, Sender};
 
 use tasty_terminal::waker_factory::SharedWakerFactory;
 
@@ -17,6 +17,12 @@ pub(crate) struct HeadlessWaker {
 }
 
 impl HeadlessWaker {
+    /// waker와, 메인 루프가 그 이벤트를 받을 끝.
+    pub(crate) fn channel() -> (Self, Receiver<AppEvent>) {
+        let (tx, rx) = mpsc::channel();
+        (Self::new(tx), rx)
+    }
+
     pub(crate) fn new(tx: Sender<AppEvent>) -> Self {
         Self {
             tx,
@@ -48,6 +54,16 @@ impl HeadlessWaker {
                 tracing::trace!("journal wake after headless shutdown");
             }
         })
+    }
+
+    /// 결과를 담은 이벤트를 보낸다. 루프가 끝난 뒤면 버린다.
+    pub(crate) fn event_sender(&self) -> impl Fn(AppEvent) + Send + Sync + use<> {
+        let tx = self.tx.clone();
+        move |event| {
+            if tx.send(event).is_err() {
+                tracing::trace!("app event after headless shutdown");
+            }
+        }
     }
 
     pub(crate) fn stream_waker(&self) -> IpcWaker {
@@ -84,7 +100,25 @@ fn send_ipc_ready(tx: &Sender<AppEvent>, gate: &AtomicBool) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::mpsc;
+
+    /// 기동 때 처리한 복구 결과는 루프가 받을 이벤트로 나온다.
+    #[test]
+    fn a_recovery_at_startup_reaches_the_loop_as_an_event() {
+        use crate::app::settings::settings_import::Imports;
+        use crate::app::settings::settings_import::recovery::Recovery;
+        let (tx, rx) = mpsc::channel();
+        let send = HeadlessWaker::new(tx).event_sender();
+        let failed = Recovery::Failed {
+            error: "locked".to_owned(),
+        };
+        let announce = Arc::new(move |recovery| send(AppEvent::SettingsImportRecovered(recovery)));
+        drop(Imports::announcing_from(announce, Some(&failed)));
+        let Ok(AppEvent::SettingsImportRecovered(got)) = rx.try_recv() else {
+            panic!("no event");
+        };
+        assert_eq!(got, failed);
+        assert!(rx.try_recv().is_err());
+    }
 
     fn drain_counts(rx: &mpsc::Receiver<AppEvent>) -> (usize, usize) {
         let mut none = 0;

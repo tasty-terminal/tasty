@@ -3,6 +3,8 @@
 //! - [`replace`]: 같은 디렉터리의 고유 임시 파일에 쓰고 대상 이름으로 바꾼다. 다른 프로세스는 옛
 //!   내용이나 새 내용 중 하나만 본다. 실패하면 원본은 그대로이고 임시 파일은 지운다.
 //!   교체 성공은 전원 장애에서의 내구성 보장이 아니다(`sync`를 켠 경우만 내용을 디스크에 내린다).
+//! - [`create_new`]: 새 파일만 만든다. 같은 이름이 있으면 실패하고 있던 파일은 그대로다.
+//!   [`create_new_or_in_place`]는 그런 게시 연산이 없는 파일 시스템에서 대상을 직접 만들어 쓴다.
 //! - 대상이 symlink면 링크를 따라가 실제 파일을 교체한다. 링크는 남는다. 끊긴 링크는 오류다.
 //! - 기존 파일에 쓰기 권한이 있는지 먼저 확인하고, payload를 쓰기 전에 접근 권한을 옮긴다.
 //!   Unix는 owner/group과 mode를 보존하고 Linux는 xattr/ACL, macOS는 ACL/xattr를 옮긴다.
@@ -39,6 +41,17 @@ const MAX_LINKS: usize = 40;
     )
 )]
 mod metadata;
+
+#[cfg_attr(
+    windows,
+    allow(
+        unsafe_code,
+        reason = "std has no rename that fails when the name exists; this module calls MoveFileExW without the replace flag"
+    )
+)]
+mod new_file;
+
+pub use new_file::{Access, create_new, create_new_or_in_place};
 
 static TEMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
@@ -137,13 +150,18 @@ fn replace_using_source(
         drop(file);
         fs::rename(&temp, &target)
     })();
-    if result.is_err()
-        && let Err(e) = fs::remove_file(&temp)
+    if result.is_err() {
+        remove_temp(&temp);
+    }
+    result
+}
+
+fn remove_temp(temp: &Path) {
+    if let Err(e) = fs::remove_file(temp)
         && e.kind() != io::ErrorKind::NotFound
     {
         tracing::warn!(temp = %temp.display(), error = %e, "could not remove a temporary file");
     }
-    result
 }
 
 fn write_temp(file: &mut File, bytes: &[u8], sync: bool) -> io::Result<()> {
@@ -259,18 +277,32 @@ pub fn try_lock(path: &Path) -> io::Result<Option<WriteLock>> {
     }
 }
 
-fn open_lock_file(path: &Path) -> io::Result<File> {
+/// `path`의 잠금이 지키는 실제 파일. 두 경로의 값이 같으면 잠금 파일도 같으므로 한 프로세스가 둘을 함께
+/// 잡으려 하면 끝나지 않는다. 잠금이나 파일을 만들지 않는다.
+pub fn lock_target(path: &Path) -> io::Result<PathBuf> {
+    let target = locked_file(path)?;
+    // 대소문자를 구별하지 않는 파일 시스템에서 다르게 적은 이름도 같은 값이 되게 한다.
+    match crate::path_resolve::canonical(&target) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(target),
+        other => other,
+    }
+}
+
+fn locked_file(path: &Path) -> io::Result<PathBuf> {
     let target = resolve_link(path)?;
     let parent = target
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
-    let target = crate::path_resolve::canonical(parent)?.join_local(
+    Ok(crate::path_resolve::canonical(parent)?.join_local(
         target
             .file_name()
             .ok_or_else(|| io::Error::other("file has no name"))?,
-    );
-    let mut name = target.as_os_str().to_owned();
+    ))
+}
+
+fn open_lock_file(path: &Path) -> io::Result<File> {
+    let mut name = locked_file(path)?.into_os_string();
     name.push(".lock");
     OpenOptions::new()
         .read(true)

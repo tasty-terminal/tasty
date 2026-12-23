@@ -12,6 +12,7 @@ tasty 의 영속 데이터는 텍스트 파일과 SQLite에 나눠 저장된다.
 | `state.db` (+ `-wal`/`-shm`) | SQLite | 종류별 최근 파일·폴더·튜토리얼 진행 | 앱 | `src/db.rs` |
 | `memory.db` (+ `-wal`/`-shm`) | SQLite | 에이전트 메모리 (별도 스키마·연결) | 앱 | `crates/tasty-memory/` |
 | `config.toml` | TOML | 사용자 설정(셸·외관·단축키·언어 등) | 사용자 | `crates/tasty-settings/` |
+| `settings-import.json` | JSON | 진행 중이거나 중단된 설정 문서 가져오기의 [복구 기록](storage-contract.md#설정-문서-가져오기). 끝나면 지운다 | 앱 | `src/app/settings/settings_import/recovery.rs` |
 | `remote-profiles.toml` (+ `passkeys.toml`) | TOML | 원격 접속 프로필(`ssh`/`tasty-attach` kind) + 자격증명 — `config.toml` 과 분리해 손편집 보존 | 사용자 | `crates/tasty-remote-profiles/` |
 | `file-handlers.toml` | TOML | 파일 detector / handler / 확장자 매핑 | 사용자 | `crates/tasty-file-handler/src/` |
 | `themes/<id>.toml` | TOML | 테마 (id = 파일명 stem) | 사용자 / 앱 | `crates/tasty-themes/src/store.rs` |
@@ -407,6 +408,8 @@ memory·state·file writer의 공통 관측은 [저장 실행기 관측](storage
 **보존 시점은 로드가 아니라 저장이다.** 로드는 "해석하지 못했다" 는 사실만 값에 실어 돌려주고 파일은 그대로 둔다. 부팅 중 같은 파일을 읽는 곳이 여럿이고(설정은 런처와 GUI 가 각각) 그 둘은 별개 프로세스라, 읽는 쪽이 파일을 옮기면 나중에 읽는 쪽은 "파일 없음" 만 보게 된다 — 사용자에게 알릴 주체가 사건을 모르게 되고, 나중에 읽은 쪽이 잘못된 이유로 저장을 금지할 수도 있다.
 
 보존이 실패했거나 **읽기가 실패한**(권한 · IO) 경우에는 파일을 건드리지 않고 그 대상에 대한 저장을 막는다. 내용을 확인하지 못한 파일을 옮기면 일시적 오류에도 사용자 데이터가 자리를 뜨기 때문이다. 공용 헬퍼는 `tasty_utils::path::preserve_corrupt_file`.
+
+설정 문서 가져오기는 원본을 옮기지 않고 같은 이름 규칙의 `.bak` 사본을 만든다(`tasty_utils::path::copy_corrupt_file`). 교체에 실패했을 때 원본이 제자리에 있어야 되돌릴 수 있기 때문이다.
 
 같은 `TASTY_HOME`을 공유하는 여러 인스턴스는 지원하지 않는다. 그래도 저장 직전에 파일을 다시 읽어 여전히 파싱할 수 없는지 확인한다. 부팅 이후 다른 인스턴스가 정상 파일을 썼을 수 있기 때문이다.
 

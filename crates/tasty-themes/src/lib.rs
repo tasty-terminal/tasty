@@ -8,6 +8,7 @@ mod apply_context;
 mod fallback;
 mod file;
 mod global;
+pub mod new_id;
 mod plugin_defaults;
 mod port;
 mod scan;

@@ -21,7 +21,7 @@ use crate::types::SettingsItemDecl;
 
 pub use conform::{ConformedSetting, conform_pages};
 pub(crate) use relation::check_relation_rules;
-pub use relation::{RelationMismatch, judge_relations};
+pub use relation::{RelationMismatch, judge_relations, reset_broken_relations};
 pub use value::SettingValue;
 
 /// 매니페스트의 number 항목에 적은 수(`default`·`min`·`max`). TOML 실수 꼴(`3.0`·`1e3`·`nan`)로

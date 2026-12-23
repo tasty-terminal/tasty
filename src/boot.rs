@@ -42,6 +42,7 @@ mod observer_drain;
 pub(crate) mod os;
 #[cfg(not(feature = "gui"))]
 mod plugin_terminal;
+mod settings_import;
 #[cfg(feature = "gui")]
 pub(crate) mod single_instance;
 #[cfg(feature = "gui")]
@@ -153,7 +154,7 @@ pub fn run() -> anyhow::Result<std::process::ExitCode> {
             };
             // CLI도 같은 바이너리라 호스트로 결정한 뒤 열어야 실행 중 호스트의 로그를 자르지 않는다.
             os::enable_host_file_log();
-            tasty_utils::path_resolve::log_launch_dir();
+            settings_import::log_launch_dir_and_recover();
             // Windows 호스트 종료 시 자식 셸도 정리하도록 job을 만든다. CLI에는 만들지 않는다.
             tasty_reaper::init_host_reaper();
             #[cfg(feature = "gui")]
@@ -622,6 +623,7 @@ fn dispatch_headless_event(
             app.state.stopping = true;
             return std::ops::ControlFlow::Break(());
         }
+        AppEvent::SettingsImportRecovered(r) => app.settings_import.note_recovery(r),
         AppEvent::TerminalOutput(id) => handle_terminal_output(app, state, engine, id),
         AppEvent::IpcReady => unreachable!("IPC event handled above"),
         AppEvent::StreamReady => headless_stream::handle_stream_ready(app, state, engine),
@@ -794,15 +796,12 @@ fn run_headless(
     cli: cli::Cli,
     writer_lock: Option<tasty_event_store::WriterLock>,
 ) -> anyhow::Result<std::process::ExitCode> {
-    use std::sync::mpsc;
-
     use crate::adapters::production::headless_waker::HeadlessWaker;
     use crate::app::App;
 
     locale::init();
 
-    let (tx, rx) = mpsc::channel::<crate::AppEvent>();
-    let waker = HeadlessWaker::new(tx);
+    let (waker, rx) = HeadlessWaker::channel();
 
     let boot_settings = load_headless_settings();
     // 명시 지정한 웹훅 포트를 열지 못해도 데몬은 시작한다. 원인은 경고 알림과 webhook.config로 남는다.
@@ -818,6 +817,7 @@ fn run_headless(
         memory_arc,
         writer_lock,
     )?;
+    app.settings_import = settings_import::announcing(&waker);
     app.hub.webhook = Some(webhook);
     // 서버가 받는 첫 연결부터 설정값을 쓰도록 IPC를 열기 전에 반영한다.
     crate::app::attach::attach_heartbeat::apply(&app.services, &boot_settings);
@@ -873,8 +873,7 @@ fn run_headless(
         app.services.poll_file_writer();
         workflow_workspace.poll(&mut app, &engine);
         engine.poll_child_registry_effects();
-        app.finish_preset_files();
-        app.finish_plugin_files();
+        settings_import::finish_file_work(&mut app, &mut engine);
         engine.runtime.terminals.adopt_started();
         // 참이면 종료 명령의 답이 이미 나와 있으므로 바로 아래에서 보낸다.
         let leaving = app.services.planned_shutdown.due();

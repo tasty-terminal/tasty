@@ -254,7 +254,8 @@ use windows_sys::Win32::{
         SetSecurityDescriptorControl, SetSecurityDescriptorDacl, SetSecurityDescriptorOwner,
     },
     Storage::FileSystem::{
-        CREATE_NEW, CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_NONE, READ_CONTROL,
+        CREATE_NEW, CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_NONE, GetFullPathNameW,
+        READ_CONTROL,
     },
     System::SystemServices::SECURITY_DESCRIPTOR_REVISION,
 };
@@ -330,47 +331,51 @@ impl PrivateSecurity {
         })
     }
 }
-const LEGACY_MAX_PATH: usize = 248;
 
-/// The NUL-terminated wide path for CreateFileW. std's `OpenOptions::open` makes long paths
-/// absolute and verbatim; the direct call has to do the same, or a key directory deeper than
-/// MAX_PATH would fail only here.
-fn wide_path(path: &Path) -> io::Result<Vec<u16>> {
-    let absolute = crate::path_resolve::absolute_native(path)?;
-    let wide: Vec<u16> = absolute.as_os_str().encode_wide().collect();
+/// The NUL-terminated wide path for a direct CreateFileW or MoveFileExW call, converted by the
+/// rules std uses for its own calls. Otherwise a path deeper than MAX_PATH, or a verbatim name
+/// ending in a dot, would fail or mean another file only there.
+pub(crate) fn wide_path(path: &Path) -> io::Result<Vec<u16>> {
+    let wide: Vec<u16> = path.as_os_str().encode_wide().collect();
     if wide.contains(&0) {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "path contains a NUL character",
         ));
     }
-    let mut out = with_verbatim_prefix(wide);
+    let mut out = crate::windows_long_path::to_long_path(wide, full_path_name)?;
     out.push(0);
     Ok(out)
 }
 
-/// Add `\\?\` (or `\\?\UNC\` for `\\server\share`) to a long absolute path. A long device
-/// path `\\.\X` becomes `\\?\X` whatever `X` is (`\\.\C:\…`, `\\.\UNC\…`, `\\.\Volume{…}\…`),
-/// as std does. Verbatim paths and short paths stay as they are.
-fn with_verbatim_prefix(path: Vec<u16>) -> Vec<u16> {
-    let wide = |s: &str| s.encode_utf16().collect::<Vec<u16>>();
-    if path.len() < LEGACY_MAX_PATH || path.starts_with(&wide(r"\\?\")) {
-        return path;
+/// GetFullPathNameW: absolute, with `.` and `..` resolved and `/` turned into `\`. Neither the
+/// argument nor the result has a terminating NUL.
+fn full_path_name(path: &[u16]) -> io::Result<Vec<u16>> {
+    let name: Vec<u16> = path.iter().copied().chain([0]).collect();
+    let mut buf = vec![0u16; 512];
+    loop {
+        // SAFETY: name is NUL terminated; buf is writable for the length passed; the file part
+        // pointer is optional.
+        let len = unsafe {
+            GetFullPathNameW(
+                name.as_ptr(),
+                buf.len() as u32,
+                buf.as_mut_ptr(),
+                ptr::null_mut(),
+            )
+        } as usize;
+        if len == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // On success the length excludes the NUL; otherwise it is the size needed with the NUL.
+        if len < buf.len() {
+            buf.truncate(len);
+            return Ok(buf);
+        }
+        buf.resize(len + 1, 0);
     }
-    if let Some(rest) = path.strip_prefix(wide(r"\\.\").as_slice()) {
-        let mut out = wide(r"\\?\");
-        out.extend_from_slice(rest);
-        return out;
-    }
-    if let Some(rest) = path.strip_prefix(wide(r"\\").as_slice()) {
-        let mut out = wide(r"\\?\UNC\");
-        out.extend_from_slice(rest);
-        return out;
-    }
-    let mut out = wide(r"\\?\");
-    out.extend_from_slice(&path);
-    out
 }
+
 /// A DACL with one allow entry (FullControl) for `sid`, in owned 4-byte aligned storage.
 fn private_dacl(sid: &Sid) -> io::Result<Vec<u32>> {
     // SAFETY: sid holds a valid SID.

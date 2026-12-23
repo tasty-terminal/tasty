@@ -16,8 +16,8 @@ pub(super) fn drain(
             tracing::info!(target: "tasty::shutdown", pending = progress.pending, "observer_sink_wait_started");
         }
         app.services.poll_memory_writer();
-        super::file_drain::collect(app, &mut || {
-            session.borrow_mut().poll_child_registry_effects()
+        super::file_drain::collect(app, &mut |app| {
+            super::file_drain::settle_engine(app, session)
         });
         if let Some(ipc) = app.hub.ipc_server.as_ref() {
             while let Ok(command) = ipc.try_recv() {

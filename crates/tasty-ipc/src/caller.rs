@@ -538,6 +538,28 @@ mod tests {
         assert!(matches!(err, CallerError::NotPluginCallable { .. }));
     }
 
+    /// 설정 문서 메서드는 사용자 파일을 읽고 쓰므로 권한이 있어도 플러그인과 Agent(원격 포함)는 부르지 못한다.
+    #[test]
+    fn settings_document_methods_are_local_only() {
+        for method in [
+            "settings.export_document",
+            "settings.import_document",
+            "settings.get_import_recovery",
+        ] {
+            assert!(
+                CallerContext::local().ensure_allowed(method).is_ok(),
+                "{method}"
+            );
+            for caller in [plugin(), agent_with(&[Permission::SurfaceWrite])] {
+                let error = caller.ensure_allowed(method).unwrap_err();
+                assert!(
+                    matches!(error, CallerError::NotPluginCallable { .. }),
+                    "{method}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn session_token_generate_is_64_hex() {
         let t = SessionToken::generate();

@@ -23,7 +23,8 @@ use tasty_utils::local_path::LocalPathExt as _;
 
 use serde::{Deserialize, Serialize};
 
-const FILE_NAME: &str = "plugins.toml";
+/// Tasty 홈 안의 파일 이름.
+pub const FILE_NAME: &str = "plugins.toml";
 
 #[derive(Debug, Default, Clone, Deserialize, Serialize)]
 pub struct PluginsConfig {

@@ -7,23 +7,6 @@ use crate::{plugin, settings_ui};
 pub(crate) type Draft =
     std::collections::BTreeMap<(String, String), Option<plugin::registry_state::ShortcutOverride>>;
 
-fn emit_shortcut_changed_events(
-    mgr: &mut plugin::PluginManager,
-    emit_queue: Vec<(String, String, Option<String>, Option<String>)>,
-) {
-    for (plugin_id, command_id, shortcut, prev_shortcut) in emit_queue {
-        use tasty_plugin_protocol::EventScope;
-        use tasty_plugin_protocol::events::payloads::CommandShortcutChanged;
-        let payload = CommandShortcutChanged {
-            plugin_id,
-            command_id,
-            shortcut,
-            prev_shortcut,
-        };
-        mgr.emit_host_event("command.shortcut_changed", &payload, EventScope::System);
-    }
-}
-
 impl App {
     pub(crate) fn apply_plugin_shortcut_draft(
         &mut self,
@@ -88,7 +71,9 @@ impl App {
                         Ok(_) => {
                             app.plugin_files.settle_shortcuts(draft, true);
                             if let Some(mgr) = app.plugin_manager.as_mut() {
-                                emit_shortcut_changed_events(mgr, events);
+                                crate::app::settings::settings_import::emit_shortcut_changes(
+                                    mgr, events,
+                                );
                             }
                         }
                         Err(error) => {

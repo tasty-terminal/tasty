@@ -33,6 +33,8 @@ impl App {
         self.finish_preset_files();
         self.finish_plugin_files();
         #[cfg(feature = "gui")]
+        self.settle_settings_import();
+        #[cfg(feature = "gui")]
         self.finish_remote_files();
         #[cfg(feature = "gui")]
         self.finish_settings_exports();
@@ -49,6 +51,8 @@ impl App {
             return;
         }
         self.plugin_files.expired = true;
+        #[cfg(feature = "gui")]
+        self.expire_category_reset();
         #[cfg(feature = "gui")]
         {
             self.plugin_files.retry_shortcuts = false;

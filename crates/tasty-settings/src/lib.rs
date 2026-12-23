@@ -3,6 +3,7 @@ mod anomaly_detection;
 mod appearance;
 mod bars;
 /// 단축키 설정 — `KeybindingSettings` 와 그 값의 해석 규칙([`keybindings::parse`]).
+pub mod import_record;
 pub mod keybindings;
 pub mod merge;
 mod network;
@@ -29,7 +30,7 @@ pub use agent::{
 };
 pub use anomaly_detection::*;
 pub use network::*;
-pub use persistence::FileObservation;
+pub use persistence::{CONFIG_FILE, FileObservation, PreparedSettings};
 pub use redraw_cap::*;
 pub use remote_attach::*;
 

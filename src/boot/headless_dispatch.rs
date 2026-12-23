@@ -267,6 +267,16 @@ fn intercept_app_layer(
         send_response(&cmd.response_tx, response);
         return Some(Intercepted::Answered);
     }
+    if let Some(response) = crate::ipc::handler::settings_document::dispatch(
+        app,
+        |_| Some(engine.runtime.settings.clone()),
+        &cmd.request.method,
+        cmd.request.id.clone().unwrap_or(serde_json::Value::Null),
+        &cmd.request.params,
+    ) {
+        app.services.send_handled(&cmd.response_tx, response);
+        return Some(Intercepted::Answered);
+    }
     if cmd.request.method == "timer.list" {
         let resp = crate::ipc::protocol::JsonRpcResponse::success(
             cmd.request.id.clone().unwrap_or(serde_json::Value::Null),

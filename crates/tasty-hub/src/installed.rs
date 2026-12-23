@@ -10,14 +10,13 @@ use tasty_utils::local_path::LocalPathExt as _;
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use tasty_themes::new_id::{self, is_selectable, is_usable_stem};
 use tasty_utils::file_replace;
 
 use crate::client::hex;
 use crate::{HubAddress, HubError, ThemeDownload};
 
 const RECORD_FILE: &str = "hub-installed.json";
-/// 파일 이름의 최대 바이트. 파일 시스템의 상한 255에서 확장자와 겹칠 때 붙이는 번호를 뺀 여유다.
-const MAX_STEM_BYTES: usize = 200;
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct Record {
@@ -48,6 +47,16 @@ pub struct InstalledThemes {
     hub: String,
 }
 
+/// 테마 폴더에 파일을 넣거나 지우는 쪽이 함께 쓰는 쓰기 잠금. 폴더가 있어야 한다.
+pub fn lock_theme_folder(dir: &Path) -> io::Result<file_replace::WriteLock> {
+    file_replace::lock(&theme_folder_record(dir))
+}
+
+/// [`lock_theme_folder`]의 잠금이 지키는 파일.
+pub fn theme_folder_record(dir: &Path) -> PathBuf {
+    dir.join_local(RECORD_FILE)
+}
+
 impl InstalledThemes {
     pub fn new(dir: PathBuf, hub: &HubAddress) -> Self {
         Self {
@@ -76,7 +85,7 @@ impl InstalledThemes {
     /// 받은 파일을 폴더에 두고 테마 id를 돌려준다. 같은 항목이 그대로 있으면 그 파일을 바꾼다.
     pub fn install(&self, download: &ThemeDownload) -> Result<String, HubError> {
         std::fs::create_dir_all(&self.dir)?;
-        let _lock = file_replace::lock(&self.record_path())?;
+        let _lock = lock_theme_folder(&self.dir)?;
         let mut record = self.read()?;
         let previous = record
             .themes
@@ -112,7 +121,7 @@ impl InstalledThemes {
 
     /// 받은 그대로인 파일을 지운다. 사용자가 고친 파일은 남기고 기록만 지운다.
     pub fn remove(&self, item: &str) -> Result<(), HubError> {
-        let _lock = file_replace::lock(&self.record_path())?;
+        let _lock = lock_theme_folder(&self.dir)?;
         let mut record = self.read()?;
         let mut kept = BTreeMap::new();
         for (id, entry) in std::mem::take(&mut record.themes) {
@@ -167,16 +176,8 @@ impl InstalledThemes {
 
     /// 다른 테마가 쓰지 않는 id. 겹치면 뒤에 번호를 붙인다.
     fn free_id(&self, stem: &str) -> io::Result<String> {
-        if !self.is_taken(stem)? {
-            return Ok(stem.to_owned());
-        }
-        for number in 2..1000 {
-            let id = format!("{stem}-{number}");
-            if !self.is_taken(&id)? {
-                return Ok(id);
-            }
-        }
-        Err(io::Error::other("no free name for the theme file"))
+        new_id::free_id(stem, |id| self.is_taken(id))?
+            .ok_or_else(|| io::Error::other("no free name for the theme file"))
     }
 
     fn is_taken(&self, id: &str) -> io::Result<bool> {
@@ -196,54 +197,13 @@ fn read_if_present(path: &Path) -> io::Result<Option<Vec<u8>>> {
     }
 }
 
-/// hub가 준 파일 이름에서 만든 테마 id. 파일 이름으로 쓸 수 없으면 항목 id로 만든다.
+/// hub가 준 파일 이름에서 만든 테마 id. 파일 이름으로 쓸 수 없거나 고른 뒤 다른 테마가 되는 이름이면 항목 id로
+/// 만든다.
 fn stem(file_name: &str, item: &str) -> String {
     file_name
         .strip_suffix(".toml")
-        .filter(|stem| is_usable_stem(stem))
+        .filter(|stem| is_usable_stem(stem) && is_selectable(stem))
         .map_or_else(|| format!("hub-{item}"), str::to_owned)
-}
-
-fn is_usable_stem(stem: &str) -> bool {
-    let builtin = [
-        tasty_themes::BUILTIN_MOCHA_ID,
-        tasty_themes::BUILTIN_LATTE_ID,
-    ];
-    !stem.is_empty()
-        && stem.len() <= MAX_STEM_BYTES
-        && stem.trim() == stem
-        && !stem.starts_with('.')
-        && !stem.ends_with('.')
-        && !stem
-            .chars()
-            .any(|c| c.is_control() || "<>:\"/\\|?*".contains(c))
-        && !builtin.iter().any(|id| stem.eq_ignore_ascii_case(id))
-        && !is_windows_device(stem)
-}
-
-/// Windows가 확장자와 관계없이 장치로 여는 이름. 어느 OS에서 받아도 같은 이름이 되게 모두에서 거른다.
-fn is_windows_device(stem: &str) -> bool {
-    let name = stem
-        .split('.')
-        .next()
-        .unwrap_or_default()
-        .trim_end()
-        .to_ascii_lowercase();
-    if matches!(
-        name.as_str(),
-        "con" | "prn" | "aux" | "nul" | "conin$" | "conout$"
-    ) {
-        return true;
-    }
-    name.strip_prefix("com")
-        .or_else(|| name.strip_prefix("lpt"))
-        .is_some_and(|rest| {
-            let mut chars = rest.chars();
-            matches!(
-                (chars.next(), chars.next()),
-                (Some('0'..='9' | '¹' | '²' | '³'), None)
-            )
-        })
 }
 
 #[cfg(test)]
@@ -411,6 +371,8 @@ mod tests {
         ] {
             assert_eq!(stem(name, "abc"), "hub-abc", "{name}");
         }
+        // 설정을 다시 읽으면 내장 테마로 바뀌는 이름이다.
+        assert_eq!(stem("catppuccin-mocha.toml", "abc"), "hub-abc");
         assert_eq!(stem("바다 테마.toml", "abc"), "바다 테마");
         assert_eq!(stem("company.toml", "abc"), "company");
     }

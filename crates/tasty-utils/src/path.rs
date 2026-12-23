@@ -134,6 +134,19 @@ pub fn preserve_corrupt_file(path: &Path) -> std::io::Result<Option<PathBuf>> {
     }
 }
 
+/// 원본을 그 자리에 둔 채 [`preserve_corrupt_file`]과 같은 이름의 백업을 만든다. 뒤이은 교체를 되돌릴 수
+/// 있어야 하는 호출자가 쓴다.
+pub fn copy_corrupt_file(path: &Path) -> std::io::Result<PathBuf> {
+    let Some(candidate) = next_backup_slot(path) else {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::AlreadyExists,
+            format!("{MAX_BACKUPS} backups already exist for {}", path.display()),
+        ));
+    };
+    std::fs::copy(path, &candidate)?;
+    Ok(candidate)
+}
+
 /// 한 파일이 쌓아둘 수 있는 백업 개수(`.bak` + `.bak.2` … `.bak.9`).
 const MAX_BACKUPS: u32 = 9;
 
@@ -377,6 +390,17 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&first).unwrap(), "first");
         assert_eq!(std::fs::read_to_string(&second).unwrap(), "second");
         assert!(!path.exists(), "원본은 자리를 떠야 다음 저장이 안전하다");
+    }
+
+    #[test]
+    fn a_copied_backup_leaves_the_original_in_place() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join_local("config.toml");
+        std::fs::write(&path, "broken").unwrap();
+        let backup = copy_corrupt_file(&path).unwrap();
+        assert_eq!(backup, tmp.path().join_local("config.toml.bak"));
+        assert_eq!(std::fs::read_to_string(&backup).unwrap(), "broken");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "broken");
     }
 
     /// 원본이 이미 없으면 이동할 파일이 없다는 결과를 반환한다.

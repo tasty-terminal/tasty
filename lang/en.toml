@@ -6439,7 +6439,7 @@ about = "Remove the surface's goal (idempotent)"
 help = "Target surface ID (defaults to caller's TASTY_SURFACE_ID)"
 
 [cli.help._root.settings]
-about = "Global settings — terminal input rules and remote-transfer storage"
+about = "Global settings — terminal input rules, remote-transfer storage and settings document files"
 
 [cli.help._root.settings.get-remote-transfer]
 about = "Show the receive-side storage folder and size cap for remote transfers (bulk file channel)"
@@ -6452,6 +6452,36 @@ help = "Storage folder path (empty string = default `~/.tasty/transfers/`)"
 
 [cli.help._root.settings.set-remote-transfer.arg.max_mb]
 help = "Maximum folder size in MiB"
+
+[cli.help._root.settings.export]
+about = "Export the current settings to a settings document file (TOML)"
+
+[cli.help._root.settings.export.arg.path]
+help = "File to write"
+
+[cli.help._root.settings.export.arg.sections]
+help = "Section to export; repeat for several (default: every section)"
+
+[cli.help._root.settings.export.arg.device_name]
+help = "Device name to record in the document"
+
+[cli.help._root.settings.export.arg.overwrite]
+help = "Replace the file if it already exists"
+
+[cli.help._root.settings.import]
+about = "Import a settings document file. Imported sections replace the current values. Values of plugins not installed here are dropped and reported"
+
+[cli.help._root.settings.import.arg.path]
+help = "Settings document file to read"
+
+[cli.help._root.settings.import.arg.sections]
+help = "Section to import; repeat for several (default: every section this device can use)"
+
+[cli.help._root.settings.import.arg.dry_run]
+help = "Report what would change without changing anything"
+
+[cli.help._root.settings.import-recovery]
+about = "Show whether an interrupted import was undone when this instance started"
 
 [cli.help._root.output]
 about = "Structured output observer (parsers + sink fan-out)"

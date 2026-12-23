@@ -276,7 +276,7 @@ pub enum Commands {
         #[command(subcommand)]
         command: MemoryCommands,
     },
-    /// Global settings — terminal input rules and remote-transfer storage
+    /// Global settings — terminal input rules, remote-transfer storage and settings document files
     Settings {
         #[command(subcommand)]
         command: SettingsCommands,

@@ -182,6 +182,7 @@ tasty-remote = { path = "crates/tasty-remote" }
 tasty-remote-profiles = { path = "crates/tasty-remote-profiles" }
 tasty-presets = { path = "crates/tasty-presets" }
 tasty-settings = { path = "crates/tasty-settings" }
+tasty-settings-share = { path = "crates/tasty-settings-share" }
 # 윈도잉·GTK·AppKit 의존성은 아래 gui feature에서 활성화한다.
 tasty-platform = { path = "crates/tasty-platform" }
 # headless에 winit을 포함하지 않도록 GUI 키 매칭은 선택 의존성으로 둔다.

@@ -1,6 +1,6 @@
 # 아키텍처 개요
 
-Tasty는 본 바이너리(`src/`)와 70 개 크레이트(`crates/*`)로 구성된 Cargo workspace다. 도메인 로직은 GUI 없이 동작하고, GUI·IPC·OS 연동은 port와 adapter로 연결한다.
+Tasty는 본 바이너리(`src/`)와 71 개 크레이트(`crates/*`)로 구성된 Cargo workspace다. 도메인 로직은 GUI 없이 동작하고, GUI·IPC·OS 연동은 port와 adapter로 연결한다.
 
 ## 기술 스택
 
@@ -66,7 +66,7 @@ OS 호출은 `tasty-platform` 크레이트에 둬 본체 타입에 직접 의존
 
 셀 렌더링에서 반복 호출하는 tasty-cell-width, tasty-terminal-link, tasty-selection은 dev에서도 opt-level 3으로 빌드한다. workspace 멤버는 외부 의존용 별표 설정에 포함되지 않아 개별 등록이 필요하다. 선택 기준은 실행 시간 감소와 수정 후 재컴파일 시간 증가를 각각 비교하는 것이다. 폭 계산·링크 검출의 반복 비용 감소가 작은 추가 컴파일 비용보다 커 채택했다. 새 크레이트를 무조건 같은 수준으로 최적화하지는 않는다. 호출이 캐시되거나 해당 크레이트 수정 빈도가 늘면 번갈아 빌드·실행해 다시 비교한다.
 
-## 워크스페이스 크레이트 (70)
+## 워크스페이스 크레이트 (71)
 
 아래 목록은 낮은 계층부터 나열한다. 의존은 상위에서 하위로 향하며 순환을 허용하지 않는다. 크레이트 소속은 각 절 첫 문단에서 백틱 이름으로 시작하는 항목을 읽는다. 순서와 다른 의존을 발견하면 실제 의존과 문서의 계층 순서를 함께 확인한다.
 
@@ -182,6 +182,9 @@ mirror 이름·부제·설명·분류와 혼합 표시 순서는 비영속 App c
 `tasty-task-runtime`(TaskService/TaskScope·runner thread·작업 실행·완료 대기 hub/feed와 hook wait. task 원본은 tasty-agent/MemoryStorage이며 App/Core/View 의존 없음, → agent/memory/ipc/machines/network-nodes/utils, Windows·Linux에서는 reaper도). App은 실제 completion registry resolver와 명시 workflow 대상 값을 주입한다. runner stop, task 취소, OS child 종료는 별개 계약이다.
 
 `tasty-workflow-runtime`(workflow 엔진을 도는 스레드 하나와 그 요청 창구, `tasty-memory` 위의 실행 저장소, 화면과 IPC가 읽는 실행 보기. 켤 때와 5초마다 열린 실행을 다시 판정하고 끝난 지 7일 된 실행을 지운다. task 쪽은 모른다, → workflow/memory/utils). App이 task 실행 창구와 종결 알림을 잇는다.
+
+### 설정 공유
+`tasty-settings-share`(데스크톱 설정과 설정 문서(TOML) 사이의 변환. 문서 형식과 섹션 정의는 tasty-account 의 `tasty-account-doc` 이 정본이다. 파일을 읽거나 쓰지 않으며 App/View 의존 없음, → host-plugin/settings/themes/type-appearance)
 
 ### 번들 plugin
 

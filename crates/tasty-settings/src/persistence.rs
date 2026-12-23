@@ -12,12 +12,25 @@ pub struct FileObservation {
     content: tasty_utils::file_replace::Fingerprint,
 }
 
+/// Tasty 홈 안의 설정 파일 이름.
+pub const CONFIG_FILE: &str = "config.toml";
+
+/// 설정 파일을 다른 파일과 함께 바꾸려는 호출자에게 주는 교체 내용. 아직 아무것도 쓰지 않았다.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PreparedSettings {
+    /// 지금 파일의 내용. 파일이 없으면 `None`이다.
+    pub before: Option<String>,
+    pub contents: String,
+    /// 지금 파일을 해석할 수 없다. 교체하기 전에 백업을 남겨야 한다.
+    pub unparsable: bool,
+}
+
 // ---- Settings file operations ----
 
 impl Settings {
     /// tasty_home 아래 config.toml 경로. TASTY_HOME과 debug/release 구분을 따른다.
     pub fn config_path() -> Option<PathBuf> {
-        tasty_home().map(|dir| dir.join_local("config.toml"))
+        tasty_home().map(|dir| dir.join_local(CONFIG_FILE))
     }
 
     /// Ensure the config directory exists.
@@ -160,6 +173,7 @@ impl Settings {
     /// 지키고, 같은 디렉터리의 임시 파일을 대상 이름으로 바꿔 교체한다. 중간에 실패하면 원본이 남는다.
     pub(super) fn save_to_path(&self, path: &std::path::Path) -> Result<()> {
         let _writer = tasty_utils::file_replace::lock(path)?;
+        crate::import_record::refuse_while_import_is_unfinished(path)?;
         let mut observed = self
             .file_observation
             .as_ref()
@@ -195,6 +209,68 @@ impl Settings {
             previous.content = tasty_utils::file_replace::Fingerprint::of_bytes(bytes);
         }
         tracing::info!("saved settings to {}", path.display());
+        Ok(())
+    }
+
+    /// `path`를 이 설정으로 바꿀 내용을 만든다. [`Self::save`]와 같은 조건에서 거절한다. 호출자가 `path`의 쓰기
+    /// 잠금을 쥐고 있어야 하며, 교체가 끝나면 [`Self::observe_replacement`]를 부른다.
+    pub fn prepare_replacement(&self, path: &std::path::Path) -> Result<PreparedSettings> {
+        if self.origin == SettingsOrigin::ProtectedUnreadable {
+            anyhow::bail!(
+                "refusing to overwrite the settings file {}: it could not be read when it was \
+                 loaded; fix permissions or move it aside first",
+                path.display()
+            );
+        }
+        let before = match fs::read_to_string(path) {
+            Ok(contents) => Some(contents),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => return Err(e.into()),
+        };
+        let content = before.as_ref().map_or(
+            tasty_utils::file_replace::Fingerprint::Missing,
+            |contents| tasty_utils::file_replace::Fingerprint::of_bytes(contents.as_bytes()),
+        );
+        if let Some(observed) = &self.file_observation {
+            let observed = observed
+                .lock()
+                .map_err(|_| anyhow::anyhow!("settings observation lock poisoned"))?;
+            if observed.path == path
+                && (observed.content != content
+                    || observed.target != tasty_utils::file_replace::resolve_link(path)?)
+            {
+                anyhow::bail!(
+                    "settings file changed outside this settings snapshot; reload before saving"
+                );
+            }
+        }
+        let unparsable = before
+            .as_deref()
+            .is_some_and(|contents| Self::parse_with_migration(contents).is_err());
+        Ok(PreparedSettings {
+            before,
+            contents: toml::to_string_pretty(self)?,
+            unparsable,
+        })
+    }
+
+    /// `path`를 `prepared`로 바꾼 사실을 관측값에 옮긴다. 부르지 않으면 다음 저장이 외부 변경으로 보고 거절한다.
+    pub fn observe_replacement(
+        &self,
+        path: &std::path::Path,
+        prepared: &PreparedSettings,
+    ) -> Result<()> {
+        let Some(observed) = &self.file_observation else {
+            return Ok(());
+        };
+        let mut observed = observed
+            .lock()
+            .map_err(|_| anyhow::anyhow!("settings observation lock poisoned"))?;
+        if observed.path == path {
+            observed.content =
+                tasty_utils::file_replace::Fingerprint::of_bytes(prepared.contents.as_bytes());
+            observed.target = tasty_utils::file_replace::resolve_link(path)?;
+        }
         Ok(())
     }
 

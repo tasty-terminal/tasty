@@ -313,17 +313,38 @@ fn apply_settings(
     new_settings: tasty_settings::Settings,
     done: Option<crate::app::settings::settings_change::SettingsDone>,
 ) {
-    crate::app::settings::task_report::apply(core, &new_settings);
-    crate::app::settings::budget_settings::apply(core, &new_settings);
-    crate::app::settings::anomaly_settings::apply(core, &new_settings);
-    crate::app::attach::attach_heartbeat::apply(core, &new_settings);
-    crate::network_nodes::apply(core, &new_settings);
-    core.settings_saves_mut()
-        .seed_plugin_baseline(&engine.runtime.settings.plugin_settings);
-    engine.runtime.settings = new_settings.clone();
+    apply_settings_in_memory(core, engine, &new_settings);
     core.submit_settings_save(new_settings, None, done);
     // 접수 거절이나 writer 없는 구성의 결과는 바로 나와 있다.
     settle_settings_saves(core);
+}
+
+/// 새 설정을 적용한다. 저장은 넣지 않는다.
+fn apply_settings_in_memory(
+    core: &mut AppServices,
+    engine: &mut EngineMut<'_>,
+    new_settings: &tasty_settings::Settings,
+) {
+    crate::app::settings::task_report::apply(core, new_settings);
+    crate::app::settings::budget_settings::apply(core, new_settings);
+    crate::app::settings::anomaly_settings::apply(core, new_settings);
+    crate::app::attach::attach_heartbeat::apply(core, new_settings);
+    crate::network_nodes::apply(core, new_settings);
+    core.settings_saves_mut()
+        .seed_plugin_baseline(&engine.runtime.settings.plugin_settings);
+    engine.runtime.settings = new_settings.clone();
+}
+
+/// 끝난 설정 가져오기를 적용하고 원 요청에 답한다. 플러그인 파일 작업의 결과를 거둔 뒤에 부른다.
+#[cfg(not(feature = "gui"))]
+pub(crate) fn settle_settings_import(app: &mut crate::app::App, engine: &mut EngineMut<'_>) {
+    let current = &engine.runtime.settings;
+    let Some(adopted) = app.take_finished_import(|_| Some(current.clone())) else {
+        return;
+    };
+    apply_settings_in_memory(&mut app.services, engine, &adopted.settings);
+    adopted.finish();
+    settle_settings_saves(&mut app.services);
 }
 
 /// 끝난 설정 저장의 결과를 기다리는 요청에 돌려준다. 헤드리스 루프가 회차마다 부른다.

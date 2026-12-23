@@ -17,7 +17,7 @@ pub use link::{InstallLink, Kind, LinkError};
 pub use address::{AddressError, HubAddress};
 pub use client::{Client, PAGE_SIZE, ThemeDownload, ThemePage, ThemeSummary};
 pub use client::{Finding, Proposal, ReviewedDownload, ScriptReview, Warning};
-pub use installed::{InstalledTheme, InstalledThemes};
+pub use installed::{InstalledTheme, InstalledThemes, lock_theme_folder, theme_folder_record};
 
 /// 사용자에게 사유를 보일 수 있도록 나눈 실패.
 #[derive(Debug, thiserror::Error)]

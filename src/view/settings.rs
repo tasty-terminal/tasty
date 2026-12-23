@@ -145,6 +145,18 @@ impl SettingsView {
         self.mark_dirty();
     }
 
+    /// 창이 열린 동안 설정 전체가 바뀌었을 때 새 값 위에 다시 세운다. 저장하지 않은 편집은 새 값 위에 남는다.
+    pub(crate) fn rebase(&mut self, current: &Settings) {
+        use tasty_settings::merge::merge_settings_edit;
+        let opened = std::mem::replace(&mut self.opened_settings, current.clone());
+        self.settings = merge_settings_edit(&opened, &self.settings, current).settings;
+        if let Some(draft) = self.settings_ui_state.draft_mut() {
+            *draft = merge_settings_edit(&opened, draft, current).settings;
+        }
+        self.original_restore_content = current.general.restore_surface_content;
+        self.mark_dirty();
+    }
+
     /// 창을 열 때의 설정.
     pub(crate) fn opened_settings(&self) -> &Settings {
         &self.opened_settings

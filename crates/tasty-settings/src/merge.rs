@@ -8,6 +8,8 @@
 //! 표·맵은 키마다 내려가 병합한다. 목록은 [`LIST_KEYS`] 에 키가 정해진 것만 항목 단위로 병합하고,
 //! 나머지 목록은 값 하나로 다룬다.
 //!
+//! 각각은 유효한데 섞으면 규칙에 어긋나는 표([`keep_valid_tables`])는 한쪽의 것을 통째로 쓴다.
+//!
 //! 테마 id와 거기에 딸린 값([`THEME_KEYS`])은 양쪽의 id가 다르면 나누지 않고 id를 준 쪽의 것을 모두 쓴다. id가 같아도
 //! 창이 테마를 새로 골랐으면 테마 파일에서 온 값([`THEME_FILE_KEYS`])은 창의 것을 모두 쓴다.
 
@@ -63,6 +65,7 @@ pub fn merge_settings_edit(
     match merged.try_into::<Settings>() {
         Ok(mut settings) => {
             carry_unserialized(opened, edited, current, &mut settings);
+            keep_valid_tables(edited, current, &mut settings, &mut conflicts);
             MergeOutcome {
                 settings,
                 conflicts,
@@ -114,6 +117,26 @@ fn carry_unserialized(
         .appearance
         .theme_file_surfaces
         .clone_from(&source.theme_file_surfaces);
+}
+
+/// 실행 중 검사([`Settings::validate_runtime`])를 받는 표마다, 필드를 섞은 결과가 검사에 걸리면 창의 표를, 창의 표도
+/// 걸리면 현재의 표를 통째로 쓴다. `task_pipeline`의 두 크기처럼 서로 견주는 필드를 양쪽이 하나씩 바꾼 때다.
+fn keep_valid_tables(
+    edited: &Settings,
+    current: &Settings,
+    merged: &mut Settings,
+    conflicts: &mut Vec<String>,
+) {
+    macro_rules! keep_valid {
+        ($($table:ident)*) => {$(
+            if merged.$table.validate().is_err() {
+                let source = if edited.$table.validate().is_ok() { edited } else { current };
+                merged.$table = source.$table.clone();
+                conflicts.push(stringify!($table).to_owned());
+            }
+        )*};
+    }
+    keep_valid!(task_pipeline agent performance anomaly_detection remote_attach);
 }
 
 /// 병합에서 같은 값인가. toml 값 비교와 같되 NaN 실수 둘은 같은 값이다(그렇지 않으면 편집하지 않은 NaN 이
@@ -393,6 +416,41 @@ mod tests {
             .iter()
             .map(|r| (r.app.clone(), r.shift_enter_newline))
             .collect()
+    }
+
+    /// 양쪽이 서로 견주는 필드를 하나씩 바꾸면 각각 유효해도 섞은 값은 무효다. 창의 표를 통째로 쓴다.
+    #[test]
+    fn fields_that_are_only_valid_together_come_from_one_side() {
+        let opened = Settings::default();
+        let (mut edited, mut current) = (opened.clone(), opened.clone());
+        edited.task_pipeline.report_append_bytes = 4096;
+        current.task_pipeline.report_block_bytes = 2048;
+        current.remote_transfer.max_mb += 1;
+        for side in [&opened, &edited, &current] {
+            assert_eq!(side.validate_runtime(), Ok(()));
+        }
+        let out = merge(&opened, &edited, &current);
+        assert_eq!(out.settings.validate_runtime(), Ok(()));
+        let pipeline = &out.settings.task_pipeline;
+        assert_eq!(pipeline.report_append_bytes, 4096);
+        assert_eq!(
+            pipeline.report_block_bytes,
+            opened.task_pipeline.report_block_bytes
+        );
+        assert_eq!(
+            out.settings.remote_transfer.max_mb,
+            current.remote_transfer.max_mb
+        );
+        assert_eq!(out.conflicts, ["task_pipeline"]);
+
+        // 창의 표가 이미 무효였으면 현재의 표를 쓴다.
+        edited.task_pipeline.report_block_bytes = 1024;
+        let out = merge(&edited, &edited, &current);
+        assert_eq!(out.settings.task_pipeline, current.task_pipeline);
+        let mut again = edited.clone();
+        again.task_pipeline.report_append_bytes = 8192;
+        let out = merge(&edited, &again, &current);
+        assert_eq!(out.settings.task_pipeline, current.task_pipeline);
     }
 
     /// 창이 바꾸지 않은 필드는 저장 시점 값, 바꾼 필드는 창의 값이다.

@@ -66,6 +66,16 @@ impl App {
         if cmd.request.method == "system.gpu_stats" {
             return self.ipc_handle_system_gpu_stats(cmd);
         }
+        if let Some(response) = host_ipc::handler::settings_document::dispatch(
+            self,
+            App::current_settings,
+            cmd.request.method.as_str(),
+            cmd.request.id.clone().unwrap_or(serde_json::Value::Null),
+            &cmd.request.params,
+        ) {
+            self.services.send_handled(&cmd.response_tx, response);
+            return IpcStep::Handled;
+        }
         if cmd.request.method == "timer.list" {
             return self.ipc_handle_timer_list(cmd);
         }

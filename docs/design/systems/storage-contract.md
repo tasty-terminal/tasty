@@ -36,6 +36,7 @@
 | 최근 파일(state.db) | 공유 캐시 잠금 안에서 표시 revision을 올리고 종류별 snapshot을 state writer에 접수한다. SQL과 완료 대기는 하지 않는다 | worker가 묶음 하나를 transaction 하나로 commit한다 | 최신 목록은 접수 전에 보이며, receipt 수거 때 성공한 revision만 확정한다. 실패해도 표시 목록과 dirty는 유지한다 | 해당 없음 |
 | 튜토리얼 진행(state.db) | state writer에 넣고 receipt를 받는다 | worker가 저장 묶음 하나를 transaction 하나로 commit한다 | receipt 결과로 반영한다 | 해당 없음 |
 | `config.toml` 실행 중 저장 | file writer 큐에 불변 설정 snapshot을 넣고 바로 진행한다 | writer가 같은 대상의 묶음에서 마지막 snapshot을 파일로 교체한다 | 메모리 설정은 접수 전에 적용한다. 표시 revision과 저장 완료 revision을 따로 유지한다 | receipt 완료 뒤 원 요청에 한 번 응답한다. 저장 실패·접수 거절은 `applied:true, saved:false`다 |
+| [설정 문서 가져오기](#설정-문서-가져오기) | 플러그인 파일 작업 줄에 세운다. 이때부터 새 설정 저장은 큐에 넣지 않고 쥔다 | writer가 테마·`plugins.toml`·`config.toml`을 바꾸고 복구 기록을 지운다 | commit 뒤 메인 스레드가 적용한다. 실패하면 메모리는 그대로다 | 적용 뒤 원 요청에 한 번 응답한다 |
 | 프리셋 저장·삭제·이름 변경 | 소유된 ordered command를 같은 file writer에 접수한다 | worker가 참여자 잠금 안에서 명령을 실행한다 | 접수 순서로 확정 delta를 캐시에 반영한다 | 캐시 반영 뒤 원 호출자에게 한 번 응답한다 |
 | 나머지 파일 | 아래 저장 명부 참조 | 소비자별 현재 경계 | 소비자별 계약 | 소비자별 계약 |
 
@@ -181,6 +182,31 @@ config snapshot은 같은 load에서 나온 원본 관측값을 공유한다. Ta
 
 프리셋 표시 캐시는 worker의 파일 잠금과 별개다. IPC·plugin·GUI 캡처는 journal 캡처 결과를 파일 명령으로 넘긴 뒤 원 호출자·View identity를 유지해 완료한다. 원 observer가 닫혀도 접수된 저장과 캐시 반영은 계속한다. 편집기 배치는 첫 실패에서 멈추며 앞서 확정한 변경을 유지한다. 파일 명령의 완료 건수는 물리 교체 건수가 아니다. `FileWriteStats`의 replaced/failed/unknown은 설정과 snapshot 교체 시도만 세고, `system.pressure.file_commands.presets`는 접수·거절·완료·불명·대기를 보관한다. 완료에는 알려진 저장소 오류도 포함된다.
 
+### 설정 문서 가져오기
+
+설정 문서 하나가 `themes/<새 id>.toml`, `plugins.toml`, `config.toml` 세 파일을 바꿀 수 있다. 코드는 `src/app/settings/settings_import/`에 있고, 문서와 설정 사이의 변환은 `crates/tasty-settings-share`가 맡는다.
+
+**파일 교체.** 여러 파일을 한 번에 바꾸는 파일 시스템 기능은 없으므로 복구 기록을 쓴다.
+
+1. 기록 파일, `config.toml`, `plugins.toml`, 테마 폴더(새 테마가 있을 때)의 순서로 참여 잠금을 얻고 바꿀 내용을 모두 만든다. 링크 때문에 이 가운데 둘이 같은 파일이면 잠그기 전에 거절한다. 여기까지의 실패는 아무 파일도 바꾸지 않는다. 앱이 마지막으로 본 뒤 `config.toml`이 밖에서 바뀌었으면 여기서 거절한다. `plugins.toml`은 가져오기가 단축키를 바꿀 때만 읽고 쓰며, 그때 앱이 아는 단축키와 파일의 단축키를 대조한다. 단축키가 그대로면 이 파일은 대조하지도 바꾸지도 않는다.
+2. 바꿀 파일마다 원래 내용과 새 내용의 SHA-256을 `settings-import.json`에 쓴다. 기록에는 경로 대신 파일의 자리(`config`, `plugins`, 테마 id)를 적는다. `files_sha256`은 이 목록 전체의 SHA-256이다. 설정 값이 들어 있으므로 Unix(권한 `0600`)와 Windows(소유자만 허용하는 보안 설명자) 모두 소유자만 읽을 수 있다.
+3. 새 테마, `plugins.toml`, `config.toml` 순서로 바꾼다. 새 테마는 같은 이름이 있으면 실패하는 연산으로 만들어, 1단계 뒤에 생긴 파일도 덮지 않는다(`tasty_utils::file_replace::create_new`). `overwrite` 없는 내보내기도 같은 연산을 쓴다.
+4. 기록을 지운다. 이 시점이 commit이다.
+
+3·4단계에서 실패하면 바꾼 파일을 원래 내용으로 되돌리고 저장하지 못했다고 답한다. 되돌리기도 실패하면 기록을 남기고 결과 불명(`outcome_unknown`)으로 답한다.
+
+**기동 때 복구.** 기록이 남아 있으면 설정을 읽기 전에 되돌린다. 지금 내용의 SHA-256이 기록의 새 내용과 같은 파일만 원래 내용으로 바꾼다. 다른 파일은 중단 뒤 사람이 고친 것으로 보고 그대로 둔다. 되돌리다 실패하면 기록을 남겨 다음 기동이나 다음 가져오기에서 다시 한다. 빠지거나 달라진 값이 있는 기록, 가져오기가 만들지 않는 파일 조합의 기록은 파일을 바꾸지 않고 `.bak`으로 옮긴다. 다른 프로세스가 기록 잠금을 쥐고 있으면 진행 중인 가져오기이므로 손대지 않는다. 결과는 로그, 앱 이벤트 `AppEvent::SettingsImportRecovered`, `settings.get_import_recovery`로 알린다. 실행 중의 가져오기가 앞선 기록을 처리했거나 자기 변경을 되돌리지 못했을 때도 같은 이벤트를 보낸다.
+
+**되돌리지 못한 동안의 저장.** 기록이 남아 있으면 `config.toml`과 `plugins.toml`의 저장을 거절하고 이유를 돌려준다(`tasty_settings::import_record`). 저장하면 그 파일은 사람이 고친 것으로 보여 되돌리지 않게 되고, 두 파일이 서로 다른 때의 값이 된다. 가져오기는 두 파일의 잠금을 쥔 채 기록을 쓰고 지우므로, 잠금을 얻은 저장이 기록을 보았다면 진행 중이 아니라 되돌리지 못한 가져오기다. 앱은 계속 실행되고 변경은 메모리에 남는다.
+
+**진행 중의 다른 저장.** 접수부터 적용까지 일반 설정 저장은 `SettingsSaves`가 쥐고 있는다. 그동안의 변경은 메모리에 바로 적용된다. 쥐고 있을 저장의 수와 바이트 상한은 파일 실행기 큐와 같고, 넘으면 그 저장을 `busy`로 시작하는 오류로 거절한다. 거절된 변경도 메모리에는 남는다. 가져오기가 성공하면 그 변경만 새 값 위에 합쳐 한 번 저장하고 기다리던 요청 모두에 그 결과로 답한다. 실패하면 쥐고 있던 저장을 그대로 넣는다. 각각 유효한 두 변경을 필드별로 합친 표가 실행 중 검사에 걸리면(`task_pipeline`의 두 크기 등) 진행 중에 바꾼 쪽의 표를 통째로 쓴다. 플러그인 단축키 저장은 같은 작업 줄에서 가져오기 뒤에 서고, 가져온 단축키는 그 저장이 시작하기 전에 메모리에 옮긴다.
+
+**적용.** 성공한 결과를 거둔 메인 스레드가 파일 관측값과 플러그인 설정 cache를 새 내용으로 옮긴 뒤 모든 창에 적용한다. 관측값을 worker가 옮기지 않는 이유는 결과 불명일 때 옛 값의 저장이 파일을 덮지 못하게 하기 위해서다. 작업 공간 분류를 끄는 값은 구조를 초기화해야 하므로 나머지 값을 먼저 적용하고 그 값만 일반 설정 변경과 같은 길로 보낸다. 초기화의 결과가 나온 뒤에 답하고, 거절됐거나 더 새 변경에 대체됐거나 종료 때까지 끝나지 않았으면 응답의 `not_applied`에 적는다. 대체가 아니면 앱에 적용된 값으로 파일을 다시 저장한다. 그때까지 다른 가져오기는 받지 않는다. 바뀐 플러그인 단축키마다 `command.shortcut_changed`를 한 번 보낸다.
+
+**플러그인의 값.** 앱이 쓰는 방식은 `tasty_settings_share::Policy::APP`이다. 문서에 든 미설치 플러그인의 설정과 단축키는 저장하지 않고 플러그인마다 값의 수를 응답에 적는다. 고른 섹션은 통째로 바뀌지만, 이 기기에 저장된 미설치 플러그인의 값은 그대로 둔다. 설치된 플러그인의 값은 선언에 맞추고, 관계 규칙이 모두 맞을 때까지 어긋난 규칙의 항목만 선언의 기본값으로 돌린다(`tasty_plugin_manifest::reset_broken_relations`). 규칙마다 거짓인 `require`의 항목을 먼저 돌리고 다시 판정하며, 여전히 어긋나면 `when`의 항목도 돌린다. 돌린 값 때문에 다른 규칙이 어긋나면 그 규칙도 같은 순서로 맞춘다. 항목은 한 번만 돌아가고 선언의 기본값 조합은 모든 규칙에 맞으므로 반드시 끝난다. 맞춘 플러그인과 값은 `dry_run`의 응답에도 있다.
+
+문서는 4 MiB를 넘으면 상한을 넘는 만큼만 읽고 거절한다. 일반 저장과 달리 기록과 바꾸는 파일을 모두 fsync하고 Unix에서는 폴더도 fsync한다. 파일이 심볼릭 링크면 실제 파일이 있는 폴더를 fsync한다. 그래서 기록이 디스크에 남기 전에 설정 파일이 바뀌지 않는다.
+
 ### file worker의 물리 파일 작업 계측
 
 `system.pressure.file_operations`는 실제 file worker 요청 실행 범위에서 호출한 공용 replace/delete helper만 센다. 부팅 load와 standalone CLI, 다른 스레드의 같은 helper 호출은 포함하지 않는다. 읽기·파싱·참여자 잠금·관측값 검사에서 거절돼 helper를 부르지 않았으면 물리 교체 시도는 0건이다. replace는 고유 임시 파일 준비·권한 보존·내용 쓰기·최종 게시를 포함한 helper 작업 하나이며 개별 OS write/rename/fsync 횟수가 아니다. rename 명령이 새 파일 교체 후 원본을 unlink하면 replace와 delete 두 작업이다. 교체의 내부 임시 파일 정리는 사용자 파일 delete에 넣지 않는다.
@@ -320,6 +346,8 @@ writer를 거치는 IPC 요청은 결과가 나온 뒤 응답한다. 핸들러�
 |---|---|---|---|---|
 | `config.toml` | `SettingsStorage::save` → `Settings::save` | file writer(부팅 정규화·셸 확인·테마 조정 포함) | 예(공용 교체, fsync 없음). 해석하지 못한 원본은 저장 직전 백업 | 같은 대상 잠금과 원본 변경 관측 |
 | 사용자 선택 keybinding bundle(`tasty-keybindings-*.toml`) | Settings Export의 소유된 ordered command | 기존 file writer | 예(공용 교체, 기본 fsync 없음) | 대상 참여 잠금. 설정 snapshot과 병합하지 않음 |
+| 사용자가 고른 설정 문서(`.toml`) | `ExportJob::run`의 ordered command | 기존 file writer | 예(공용 교체, fsync 없음) | 없음. 이미 있는 파일은 `overwrite`가 없으면 거절 |
+| `settings-import.json` | `settings_import::commit`(기록·삭제), `settings_import::recovery`(기동 때 복구·삭제) | file writer, 기동 때는 bootstrap 스레드 | 예(공용 안전 교체·sync, 소유자만 읽기) | 기록 파일의 참여 잠금 |
 | `presets/**.toml` | `PresetStore`의 관측값 검사·공용 교체 | 실행 중 명령은 file worker, 초기 읽기·ID 보정은 load 호출 스레드 | 예(fsync 없음) | 저장 이름 선택의 참여자 잠금 + 대상 잠금·관측 충돌 검사 |
 | `port-favorites.toml`·`explorer-favorites.toml`·`remote-force-detached.toml` | `SharedList::update`가 잠금 안에서 snapshot 접수, file writer가 교체 | file writer | 예(공용 교체, fsync 없음) | 참여자 잠금·원본 fingerprint/링크 대상 비교 |
 | `child-terminals.json` | engine의 변경 필드·예약·등록·슬롯 정리를 공용 ordered command로 접수 | file writer. 최초 읽기·정리는 부팅 worker/headless bootstrap barrier | 예(공용 교체, fsync 없음) | 참여자 잠금 안에서 최신 읽기·engine 소유 변경 필드 병합·교체 |

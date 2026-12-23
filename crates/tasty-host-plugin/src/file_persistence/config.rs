@@ -1,6 +1,10 @@
 use super::{document, intent::Intent};
-use crate::registry_state::PluginsConfig;
-use std::{collections::BTreeSet, io, path::PathBuf};
+use crate::registry_state::{PluginsConfig, ShortcutOverride};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    io,
+    path::{Path, PathBuf},
+};
 
 /// An immutable field-level update; trust and lifecycle barriers must not be coalesced with it.
 #[derive(Clone)]
@@ -114,6 +118,67 @@ impl ConfigUpdate {
         Ok((committed, changed))
     }
 }
+/// 플러그인마다 명령의 단축키 설정.
+pub type ShortcutOverrides = BTreeMap<String, BTreeMap<String, ShortcutOverride>>;
+
+/// 이 파일을 다른 파일과 함께 바꾸려는 호출자에게 주는 교체 내용. 아직 아무것도 쓰지 않았다.
+#[derive(Debug, Clone)]
+pub struct PreparedShortcuts {
+    /// 지금 파일의 내용. 파일이 없으면 `None`이다.
+    pub before: Option<String>,
+    pub contents: String,
+    /// 교체가 끝난 뒤 매니저가 가질 설정.
+    pub config: PluginsConfig,
+}
+
+/// `path`의 단축키 전체를 `next`로 바꿀 내용을 만든다. 파일의 단축키가 `expected`와 다르면 거절한다. 다른 값과
+/// 주석은 지금 파일의 것을 남긴다. 호출자가 `path`의 쓰기 잠금을 쥐고 있어야 한다.
+pub fn prepare_shortcuts(
+    path: &Path,
+    expected: &ShortcutOverrides,
+    next: &ShortcutOverrides,
+) -> io::Result<PreparedShortcuts> {
+    let before = match std::fs::read_to_string(path) {
+        Ok(text) => Some(text),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+        Err(error) => return Err(io::Error::new(error.kind(), "plugin file read failed")),
+    };
+    let text = before.clone().unwrap_or_default();
+    let table: toml::Table =
+        toml::from_str(&text).map_err(|_| io::Error::other("plugin file parse failed"))?;
+    let current: PluginsConfig = document::decode(&table)?;
+    if without_empty(&current.keybindings) != without_empty(expected) {
+        return Err(io::Error::other(
+            "plugin file field changed; reload before saving",
+        ));
+    }
+    let mut after = table.clone();
+    let shortcuts = toml::Value::try_from(without_empty(next))
+        .map_err(|_| io::Error::other("plugin file serialization failed"))?;
+    after.insert("keybindings".to_owned(), shortcuts);
+    let contents = super::formatted::merge(&text, &table, &after)?;
+    let mut config: PluginsConfig = document::decode(&after)?;
+    config.origin = Some(document::Origin::new(
+        path.to_owned(),
+        Ok(document::encode(&config)?),
+    ));
+    config.replace_shortcut_overrides(config.keybindings.clone());
+    Ok(PreparedShortcuts {
+        before,
+        contents,
+        config,
+    })
+}
+
+/// 명령이 하나도 없는 플러그인 항목을 뺀다. 지운 뒤 남은 빈 항목은 없는 것과 같다.
+fn without_empty(shortcuts: &ShortcutOverrides) -> ShortcutOverrides {
+    shortcuts
+        .iter()
+        .filter(|(_, commands)| !commands.is_empty())
+        .map(|(id, commands)| (id.clone(), commands.clone()))
+        .collect()
+}
+
 fn ids(table: &toml::Table, section: &str) -> BTreeSet<String> {
     document::at(table, &[section, "ids"])
         .and_then(toml::Value::as_array)

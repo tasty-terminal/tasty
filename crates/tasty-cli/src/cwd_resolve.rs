@@ -97,18 +97,7 @@ pub fn normalize_file_arg(raw: &str) -> Result<String> {
 /// 없는 경로와 디렉토리는 [`normalize_file_arg`] 와 같은 문구로 여기서 거절한다. 링크는 그대로 넘긴다.
 /// 풀린 경로가 UTF-8이 아니면(실행 폴더나 홈 이름) 같은 문구로 거절한다.
 pub fn absolute_file_arg_no_follow(raw: &str) -> Result<String> {
-    if raw.is_empty() {
-        bail!("{}", tasty_i18n::t("cli.cwd_resolve.path_empty"));
-    }
-    let path: PathBuf = tasty_utils::path_resolve::resolve_path(raw).map_err(|error| {
-        let message = match error {
-            tasty_utils::path_resolve::PathResolveError::LaunchDirUnavailable(_) => {
-                tasty_i18n::t("cli.cwd_resolve.current_dir_failed").to_string()
-            }
-            _ => tasty_i18n::t_fmt("cli.cwd_resolve.file_not_accessible", raw),
-        };
-        anyhow::Error::new(error).context(message)
-    })?;
+    let path = resolve_absolute(raw)?;
     let meta = path
         .symlink_metadata()
         .with_context(|| tasty_i18n::t_fmt("cli.cwd_resolve.file_not_accessible", raw))?;
@@ -121,6 +110,30 @@ pub fn absolute_file_arg_no_follow(raw: &str) -> Result<String> {
             )
         );
     }
+    path_text(&path, raw)
+}
+
+/// [`absolute_file_arg_no_follow`]와 같은 규칙으로 푼 절대 경로. 새로 만들 파일도 받으므로 있는지는 보지 않는다.
+pub fn absolute_path_arg(raw: &str) -> Result<String> {
+    path_text(&resolve_absolute(raw)?, raw)
+}
+
+fn resolve_absolute(raw: &str) -> Result<PathBuf> {
+    if raw.is_empty() {
+        bail!("{}", tasty_i18n::t("cli.cwd_resolve.path_empty"));
+    }
+    tasty_utils::path_resolve::resolve_path(raw).map_err(|error| {
+        let message = match error {
+            tasty_utils::path_resolve::PathResolveError::LaunchDirUnavailable(_) => {
+                tasty_i18n::t("cli.cwd_resolve.current_dir_failed").to_string()
+            }
+            _ => tasty_i18n::t_fmt("cli.cwd_resolve.file_not_accessible", raw),
+        };
+        anyhow::Error::new(error).context(message)
+    })
+}
+
+fn path_text(path: &Path, raw: &str) -> Result<String> {
     // 요청은 문자열로 가므로 UTF-8이 아닌 경로는 바꿔 보내지 않고 거절한다. 바뀐 문자열은 다른 파일을 가리킨다.
     match path.to_str() {
         Some(text) => Ok(text.to_owned()),

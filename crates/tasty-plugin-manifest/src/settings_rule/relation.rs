@@ -2,7 +2,7 @@
 //! 조건 하나를 값 하나와 비교하고 규칙 하나를 판정하는 코어를 선언 검증(`default` 조합)과
 //! 저장값 판정이 함께 부른다.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 use super::value::SettingValue;
 use crate::types::{
@@ -99,6 +99,49 @@ pub fn judge_relations(
         });
     }
     out
+}
+
+/// 모든 관계 규칙이 맞도록 선언의 `default` 로 돌린 값(저장 키 → 값). 그 밖의 항목은 바꾸지 않는다.
+///
+/// 선언 순서로 첫 번째 어긋난 규칙을 골라, 거짓인 `require` 의 항목만 돌리고 다시 판정한다. 그 규칙이 여전히
+/// 어긋나면 `when` 의 항목도 돌린다. 어긋난 규칙이 없을 때까지 되풀이한다. 항목은 한 번만 돌아가고, 규칙에 든 항목이
+/// 모두 `default` 면 그 규칙이 맞는 것을 선언 검증이 보장하므로 언제나 모든 규칙이 맞은 채로 끝난다.
+/// `stored` 는 [`judge_relations`] 와 같다.
+pub fn reset_broken_relations(
+    page: &SettingsPageContribute,
+    stored: impl Fn(&str) -> Option<SettingValue>,
+) -> BTreeMap<String, SettingValue> {
+    let mut reset: BTreeMap<String, SettingValue> = BTreeMap::new();
+    loop {
+        let broken = judge_relations(page, |key| reset.get(key).cloned().or_else(|| stored(key)));
+        let Some(first) = broken.first() else {
+            break;
+        };
+        let before = reset.len();
+        for id in &first.unmet_items {
+            reset_item(page, id, &mut reset);
+        }
+        if reset.len() == before {
+            // 거짓인 `require` 는 이미 모두 `default` 다.
+            if let Some(rule) = page.rules.iter().find(|rule| rule.id == first.rule_id) {
+                reset_item(page, &rule.when.item, &mut reset);
+            }
+            // 검증하지 않은 선언만 여기에 온다.
+            if reset.len() == before {
+                break;
+            }
+        }
+    }
+    reset.retain(|key, value| stored(key).is_some_and(|before| !before.same_value(value)));
+    reset
+}
+
+fn reset_item(page: &SettingsPageContribute, id: &str, reset: &mut BTreeMap<String, SettingValue>) {
+    if let Some(item) = find_item(page, id)
+        && let Some(default) = item.declared_default()
+    {
+        reset.insert(item.common().2.to_owned(), default);
+    }
 }
 
 /// 페이지의 관계 규칙 선언을 검증한다. 형식·참조·값의 형을 본 뒤, 선언의 `default` 조합이

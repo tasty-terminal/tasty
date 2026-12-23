@@ -748,6 +748,18 @@ pub const METHOD_TABLE: &[(&str, MethodMeta)] = {
             plugin(Idempotent, &[UiSettingsPage]),
         ),
         ("settings.set_remote_transfer", local_only(Idempotent)),
+        // ── settings 문서 파일 ─────────────────────────────────────────
+        // 사용자 파일을 읽고 쓰며 설정 전체를 바꾸므로 Local 전용이다.
+        // 내보낸 시각이 문서에 들어가고 가져오기는 테마 파일을 새로 만들 수 있어, 다시 보내면 결과가 달라진다.
+        (
+            "settings.export_document",
+            local_only(Mutate).kept_by_app_layer(),
+        ),
+        (
+            "settings.import_document",
+            local_only(Mutate).kept_by_app_layer(),
+        ),
+        ("settings.get_import_recovery", local_only(Read)),
         // ── file_handler.* (host config 관리 — local-only) ───────────
         ("file_handler.reload", local_only(Idempotent)),
         // 사용자 설정의 출처별 원문까지 반환하므로 Local 전용이다.

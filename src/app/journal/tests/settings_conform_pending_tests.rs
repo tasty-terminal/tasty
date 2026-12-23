@@ -15,7 +15,7 @@ use crate::app::plugins::plugin_settings_conform::test_support::{self as plugin,
 use crate::runtime::engine::engine_session::{EngineSession, EngineSessionSpec};
 
 /// 카테고리가 켜져 있고 `n` 이 범위 밖 `15.5` 인 journal 엔진 하나를 parked 로 둔 App.
-fn parked_app(event_loop: &winit::event_loop::EventLoop<crate::AppEvent>) -> App {
+pub(super) fn parked_app(event_loop: &winit::event_loop::EventLoop<crate::AppEvent>) -> App {
     parked_app_with(event_loop, PluginSettingValue::Number(15.5))
 }
 
@@ -68,7 +68,7 @@ fn parked_app_with(
     app
 }
 
-fn parked_settings(app: &App) -> crate::settings::Settings {
+pub(super) fn parked_settings(app: &App) -> crate::settings::Settings {
     let (_, _, engine) = app.engines.parked_sessions().next().expect("parked engine");
     engine.runtime.settings.clone()
 }
@@ -227,7 +227,7 @@ fn a_pending_category_off_keeps_the_users_value_through_later_starts() {
 }
 
 /// `home` 의 `config.toml` 에 저장된 설정. 시험 빌드의 엔진이 이 스레드에 제 홈을 세우므로 홈을 짚어 읽는다.
-fn saved_settings(home: &std::path::Path) -> crate::settings::Settings {
+pub(super) fn saved_settings(home: &std::path::Path) -> crate::settings::Settings {
     tasty_utils::path::push_home_override(home.to_path_buf());
     let settings = crate::settings::Settings::load();
     tasty_utils::path::pop_home_override();

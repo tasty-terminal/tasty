@@ -227,6 +227,7 @@ pub(crate) struct App {
     pub(crate) modal_shake: Option<ModalShake>,
     pub(crate) plugin_manager: Option<plugin::PluginManager>,
     pub(crate) plugin_files: plugins::plugin_file_lifecycle::PluginFiles,
+    pub(crate) settings_import: settings::settings_import::Imports,
     /// VM은 전용 워커 스레드가 소유한다. 초기화 실패 시 None.
     pub(crate) lua_engine: Option<tasty_lua::LuaEngine>,
     /// 자동실행 스크립트가 일으킨 이벤트로 같은 스크립트를 다시 실행하지 않게 한다.
@@ -466,6 +467,13 @@ impl App {
             modal_shake: None,
             plugin_manager: None,
             plugin_files: Default::default(),
+            settings_import: settings::settings_import::Imports::announcing({
+                let proxy = proxy.clone();
+                std::sync::Arc::new(move |recovery| {
+                    let event = AppEvent::SettingsImportRecovered(recovery);
+                    crate::shortcuts::send_app_event(&proxy, event);
+                })
+            }),
             lua_engine: crate::hooks::lua::init_engine(),
             lua_autofire: crate::hooks::autofire::AutofireGuard::new(),
             lua_runs: crate::hooks::lua_runs::LuaRuns::default(),
@@ -566,6 +574,7 @@ impl App {
             host_jobs: Default::default(),
             plugin_manager: None,
             plugin_files: Default::default(),
+            settings_import: Default::default(),
             lua_engine: crate::hooks::lua::init_engine(),
             lua_autofire: crate::hooks::autofire::AutofireGuard::new(),
             lua_runs: crate::hooks::lua_runs::LuaRuns::default(),

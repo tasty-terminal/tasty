@@ -100,6 +100,7 @@ impl ApplicationHandler<AppEvent> for App {
                     boot.window.request_redraw();
                 }
             }
+            AppEvent::SettingsImportRecovered(r) => self.settings_import.note_recovery(r),
             AppEvent::SubEvent(slot, targets) => self.run_sub_event(slot, targets),
             AppEvent::MinimizeWindow(wid) => self.minimize_group(wid, true),
             AppEvent::Display(request, completion) => {

@@ -8,30 +8,37 @@ pub(super) fn drain(app: &mut App) {
 }
 pub(super) fn begin(app: &mut App, session: &mut EngineSession) -> WriterDrain {
     let mut drain = Default::default();
-    drain_plugin_pipelines(app, &mut drain, &mut || {
-        session.borrow_mut().poll_child_registry_effects()
-    });
+    drain_plugin_pipelines(app, &mut drain, &mut |app| settle_engine(app, session));
     drain
 }
+pub(super) fn settle_engine(app: &mut App, session: &mut EngineSession) {
+    let mut engine = session.borrow_mut();
+    engine.poll_child_registry_effects();
+    crate::intent::headless::settle_settings_import(app, &mut engine);
+}
 pub(super) fn drain_engine(app: &mut App, session: &mut EngineSession, drain: WriterDrain) {
-    drain_with_engine_poll(app, drain, || {
-        session.borrow_mut().poll_child_registry_effects()
-    });
+    drain_with_engine_poll(app, drain, |app| settle_engine(app, session));
 }
 #[cfg(all(test, target_os = "linux"))]
 pub(super) fn drain_with(app: &mut App, drain: WriterDrain) {
-    drain_with_engine_poll(app, drain, || {});
+    drain_with_engine_poll(app, drain, |_| {});
 }
-pub(super) fn collect(app: &mut App, poll_engine: &mut impl FnMut()) {
+pub(super) fn collect(app: &mut App, poll_engine: &mut impl FnMut(&mut App)) {
     app.services.poll_file_writer();
-    poll_engine();
+    poll_engine(app);
     app.finish_preset_files();
     app.finish_plugin_files();
+    // 방금 끝난 설정 가져오기를 엔진에 적용한다. 다음 회차가 없을 수 있어 미루지 않는다.
+    poll_engine(app);
     crate::intent::headless::settle_settings_saves(&mut app.services);
     app.services
         .poll_memory_replies(app.plugin_manager.as_mut());
 }
-fn drain_plugin_pipelines(app: &mut App, drain: &mut WriterDrain, poll_engine: &mut impl FnMut()) {
+fn drain_plugin_pipelines(
+    app: &mut App,
+    drain: &mut WriterDrain,
+    poll_engine: &mut impl FnMut(&mut App),
+) {
     app.stop_plugin_file_producers();
     loop {
         reject_new_calls(app.hub.ipc_server.as_deref());
@@ -51,7 +58,11 @@ fn drain_plugin_pipelines(app: &mut App, drain: &mut WriterDrain, poll_engine: &
         tasty_utils::time::sleep(std::time::Duration::from_millis(10));
     }
 }
-fn drain_with_engine_poll(app: &mut App, mut drain: WriterDrain, mut poll_engine: impl FnMut()) {
+fn drain_with_engine_poll(
+    app: &mut App,
+    mut drain: WriterDrain,
+    mut poll_engine: impl FnMut(&mut App),
+) {
     drain_plugin_pipelines(app, &mut drain, &mut poll_engine);
     loop {
         reject_new_calls(app.hub.ipc_server.as_deref());

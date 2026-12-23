@@ -1,4 +1,4 @@
-//! Global terminal input rules and remote-transfer storage settings.
+//! Global terminal input rules, remote-transfer storage settings and settings document files.
 //! Settings are instance-wide; no focused surface or workspace is required.
 
 use clap::Subcommand;
@@ -44,4 +44,32 @@ pub enum SettingsCommands {
         #[arg(long)]
         max_mb: Option<u64>,
     },
+    /// Export the current settings to a settings document file (TOML).
+    Export {
+        /// File to write.
+        path: String,
+        /// Section to export; repeat for several (default: every section).
+        #[arg(long = "section", value_name = "NAME")]
+        sections: Vec<String>,
+        /// Device name to record in the document.
+        #[arg(long)]
+        device_name: Option<String>,
+        /// Replace the file if it already exists.
+        #[arg(long)]
+        overwrite: bool,
+    },
+    /// Import a settings document file. Imported sections replace the current values.
+    /// Values of plugins not installed here are dropped and reported.
+    Import {
+        /// Settings document file to read.
+        path: String,
+        /// Section to import; repeat for several (default: every section this device can use).
+        #[arg(long = "section", value_name = "NAME")]
+        sections: Vec<String>,
+        /// Report what would change without changing anything.
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Show whether an interrupted import was undone when this instance started.
+    ImportRecovery,
 }

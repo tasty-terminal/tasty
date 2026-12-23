@@ -274,6 +274,9 @@ fn wake_class(event: &AppEvent) -> Option<u8> {
 fn weight(event: &DeferredEvent) -> usize {
     let base = std::mem::size_of::<DeferredEvent>();
     match event {
+        DeferredEvent::App(AppEvent::SettingsImportRecovered(recovery)) => {
+            base + recovery.text_bytes()
+        }
         #[cfg(feature = "gui")]
         DeferredEvent::App(
             AppEvent::CreateWindow(_, completion) | AppEvent::Display(_, completion),

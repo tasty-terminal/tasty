@@ -208,6 +208,8 @@ plugin 호출자의 `initialize_input_rule`은 그 plugin 의 `on_start` 안 호
 
 설정 창의 Save는 같은 GUI 적용 경로를 쓰고 응답을 기다리는 요청이 없다. 사용자 출처 변경의 결과는 기존 토스트로 보인다. 검사·admission 실패는 오류 토스트 "설정을 적용하지 못했습니다", 적용됐지만 저장하지 못한 경우는 경고 토스트 "이번 실행에만 적용됐고 저장하지 못해 다시 시작하면 사라집니다"이다. 포커스된 메인 창(없으면 첫 메인 창)에 띄운다. category reset 실패는 위 공통 보고(`report_apply_error`)가 맡는다. 창은 Save 직후 닫힌다.
 
+설정 문서 가져오기(`settings.import_document`)는 순서가 반대다. 파일을 먼저 바꾸고 성공한 뒤 메모리에 적용하며, 실패하면 메모리는 그대로다([설정 문서 가져오기](../design/systems/storage-contract.md#설정-문서-가져오기)).
+
 config snapshot이 같은 묶음에서 대체되면 대체한 저장의 결과로 원 요청을 완료한다. 접수 거절도 적용 후 저장 실패이며, 적용 전 category reset의 Superseded와 구분한다. 다른 파일 저장의 현재 스레드와 종료 순서는 [저장 계약](../design/systems/storage-contract.md)에 있다.
 
 저장소 전반(state.db / config.toml / presets / themes)은 [storage](../design/systems/storage.md), 설정 창 IA 는 [features/settings](../features/settings/index.md).

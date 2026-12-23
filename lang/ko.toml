@@ -6340,7 +6340,7 @@ about = "그 surface 의 goal 을 지운다 (idempotent)"
 help = "대상 surface ID (기본값: 호출자의 TASTY_SURFACE_ID)"
 
 [cli.help._root.settings]
-about = "전역 설정: 터미널 입력 규칙과 원격 전송 저장소"
+about = "전역 설정: 터미널 입력 규칙, 원격 전송 저장소, 설정 문서 파일"
 
 [cli.help._root.settings.get-remote-transfer]
 about = "원격 전송(대량 파일 채널)의 수신 저장 폴더 및 용량 상한 표시"
@@ -6353,6 +6353,36 @@ help = "저장 폴더 경로(빈 문자열 = 기본값 `~/.tasty/transfers/`)"
 
 [cli.help._root.settings.set-remote-transfer.arg.max_mb]
 help = "최대 폴더 크기(MiB)"
+
+[cli.help._root.settings.export]
+about = "현재 설정을 설정 문서 파일(TOML)로 내보냅니다"
+
+[cli.help._root.settings.export.arg.path]
+help = "쓸 파일"
+
+[cli.help._root.settings.export.arg.sections]
+help = "내보낼 섹션. 여러 개면 반복해서 지정합니다(기본값: 모든 섹션)"
+
+[cli.help._root.settings.export.arg.device_name]
+help = "문서에 적을 기기 이름"
+
+[cli.help._root.settings.export.arg.overwrite]
+help = "파일이 이미 있으면 바꿉니다"
+
+[cli.help._root.settings.import]
+about = "설정 문서 파일을 가져옵니다. 가져온 섹션은 현재 값을 대체합니다. 이 기기에 설치하지 않은 플러그인의 값은 버리고 알립니다"
+
+[cli.help._root.settings.import.arg.path]
+help = "읽을 설정 문서 파일"
+
+[cli.help._root.settings.import.arg.sections]
+help = "가져올 섹션. 여러 개면 반복해서 지정합니다(기본값: 이 기기에서 쓸 수 있는 모든 섹션)"
+
+[cli.help._root.settings.import.arg.dry_run]
+help = "아무것도 바꾸지 않고 바뀔 내용만 알립니다"
+
+[cli.help._root.settings.import-recovery]
+about = "중단된 가져오기를 이 인스턴스가 시작할 때 되돌렸는지 표시합니다"
 
 [cli.help._root.output]
 about = "구조적 출력 관찰자 (파서 + 싱크 팬아웃)"

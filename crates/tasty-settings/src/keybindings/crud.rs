@@ -384,6 +384,11 @@ impl KeybindingSettings {
         .unwrap_or(Self::GENERAL_BINDING_FIELDS)
     }
 
+    /// 두 필드가 같은 키를 써도 충돌이 아닌지. 충돌 검사 범위가 다르거나 공유가 허용된 쌍이면 참이다.
+    pub fn may_use_same_keys(a: &str, b: &str) -> bool {
+        Self::conflict_scope(a) != Self::conflict_scope(b) || Self::may_share_combo(a, b)
+    }
+
     /// 필드 id로 Vec<String> 참조를 얻는다.
     pub fn get_bindings(&self, field_id: &str) -> Option<&[String]> {
         if let Some(i) = super::SUB_EVENT_FIELDS

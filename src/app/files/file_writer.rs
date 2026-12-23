@@ -319,10 +319,23 @@ pub(crate) struct WrittenSettings {
     pub(crate) plugin_settings: PluginSettingsAll,
 }
 
+struct HeldSave {
+    revision: u64,
+    reply: SaveReply,
+}
+
+/// 큐에 넣지 않고 쥔 저장. 설정은 `reply`가 담고, 큐에 넣을 때 복제한다.
+#[derive(Default)]
+struct HeldSaves {
+    saves: Vec<HeldSave>,
+    bytes: usize,
+}
+
 struct PendingSave {
     revision: u64,
     receipt: RequestReceipt<FileExecutor>,
-    reply: SaveReply,
+    /// 이 저장의 결과를 기다리는 요청들. 여러 요청의 변경을 한 저장으로 합쳤으면 둘 이상이다.
+    replies: Vec<SaveReply>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -346,6 +359,10 @@ pub(crate) struct SettingsSaves {
     committed: u64,
     latest: Option<Box<Settings>>,
     pending: Vec<PendingSave>,
+    /// 여러 파일을 바꾸는 작업이 끝날 때까지 큐에 넣지 않은 저장. 그런 작업이 없으면 `None`이다.
+    held: Option<HeldSaves>,
+    /// 쥐고 있을 저장의 수와 바이트 상한. 큐의 상한과 같다.
+    limits: Limits,
     settled: Vec<SettledSave>,
     retried_at_shutdown: bool,
     clock: Arc<dyn Clock>,
@@ -376,6 +393,8 @@ impl SettingsSaves {
             committed: 0,
             latest: None,
             pending: Vec::new(),
+            held: None,
+            limits: Limits::default(),
             settled: Vec::new(),
             retried_at_shutdown: false,
             clock,
@@ -390,7 +409,7 @@ impl SettingsSaves {
         SettingsSaveSnapshot {
             visible: self.visible,
             committed: self.committed,
-            pending: self.pending.len(),
+            pending: self.pending(),
             dirty_age_us: self.dirty_since.map(|since| {
                 self.clock
                     .now()
@@ -420,31 +439,101 @@ impl SettingsSaves {
             done,
             settings: settings.clone(),
         };
-        self.enqueue(revision, settings, reply);
+        self.enqueue(revision, settings, vec![reply]);
     }
 
-    fn enqueue(&mut self, revision: u64, settings: Box<Settings>, reply: SaveReply) {
+    /// 지금부터의 저장을 큐에 넣지 않고 쥔다. 설정 파일을 바꾸는 다른 작업이 앞선 저장 뒤에 서고, 옛 값으로 만든
+    /// 저장이 그 결과를 덮지 않게 한다. [`Self::release`]나 [`Self::adopt_written`]이 끝낸다.
+    pub(crate) fn hold(&mut self) {
+        self.held.get_or_insert_default();
+    }
+
+    /// 쥐고 있는 저장이 있는가.
+    pub(crate) fn is_holding_saves(&self) -> bool {
+        self.held
+            .as_ref()
+            .is_some_and(|held| !held.saves.is_empty())
+    }
+
+    /// 쥐고 있던 저장을 접수 순서대로 넣는다.
+    pub(crate) fn release(&mut self) {
+        for held in self.held.take().unwrap_or_default().saves {
+            let settings = held.reply.settings.clone();
+            self.enqueue(held.revision, settings, vec![held.reply]);
+        }
+    }
+
+    /// 다른 작업이 파일에 이미 쓴 설정을 표시·확정 revision으로 등록한다. 쥐고 있던 저장이 있으면 그 변경을 더한
+    /// `merged`의 저장 하나로 바꿔 넣는다. 원 요청에는 모두 그 저장의 결과로 답한다.
+    pub(crate) fn adopt_written(&mut self, written: Settings, merged: &Settings) {
+        self.visible += 1;
+        self.confirm(self.visible);
+        self.record_written(self.visible, &written);
+        self.latest = Some(Box::new(written));
+        let held = self.held.take().unwrap_or_default().saves;
+        if held.is_empty() {
+            return;
+        }
+        let merged = Box::new(merged.clone());
+        let replies = held
+            .into_iter()
+            .map(|held| SaveReply {
+                settings: merged.clone(),
+                ..held.reply
+            })
+            .collect();
+        self.visible += 1;
+        self.dirty_since.get_or_insert_with(|| self.clock.now());
+        self.latest = Some(merged.clone());
+        self.enqueue(self.visible, merged, replies);
+    }
+
+    fn settle(&mut self, replies: Vec<SaveReply>, saved: &Result<(), String>) {
+        self.settled
+            .extend(replies.into_iter().map(|reply| SettledSave {
+                reply,
+                saved: saved.clone(),
+            }));
+    }
+
+    fn enqueue(&mut self, revision: u64, settings: Box<Settings>, replies: Vec<SaveReply>) {
+        if let Some(held) = &mut self.held {
+            let bytes = held.bytes.saturating_add(settings_bytes(&settings));
+            if held.saves.len() >= self.limits.queue_items || bytes > self.limits.queue_bytes {
+                tracing::warn!(
+                    revision,
+                    "settings save was not kept during a settings import"
+                );
+                let refused = "busy: too many settings changes are waiting for a settings import";
+                self.settle(replies, &Err(refused.to_owned()));
+                return;
+            }
+            held.bytes = bytes;
+            held.saves.extend(
+                replies
+                    .into_iter()
+                    .map(|reply| HeldSave { revision, reply }),
+            );
+            return;
+        }
         let Some(queue) = &self.queue else {
             let saved = self.storage.save(&settings).map_err(|e| format!("{e:#}"));
             if saved.is_ok() {
                 self.confirm(revision);
                 self.record_written(revision, &settings);
             }
-            self.settled.push(SettledSave { reply, saved });
+            self.settle(replies, &saved);
             return;
         };
         match queue.submit(FileRequest::Settings { revision, settings }) {
             Ok(receipt) => self.pending.push(PendingSave {
                 revision,
                 receipt,
-                reply,
+                replies,
             }),
             Err(error) => {
                 tracing::warn!(%error, revision, "settings save was not accepted");
-                self.settled.push(SettledSave {
-                    reply,
-                    saved: Err(error.to_string()),
-                });
+                self.settle(replies, &Err(error.to_string()));
             }
         }
     }
@@ -466,16 +555,18 @@ impl SettingsSaves {
             // 대체된 요청의 성공은 뒤 요청이 쓰였다는 뜻이다. 뒤 요청의 Done 이 따로 기록한다.
             if let Completion::Done(Ok(FileOutput::Settings { revision })) = &completion {
                 self.confirm(*revision);
-                self.record_written(*revision, &pending.reply.settings);
+                let applied = &pending
+                    .replies
+                    .first()
+                    .expect("a save has a reply")
+                    .settings;
+                self.record_written(*revision, applied);
             }
             let saved = saved_of(&completion);
             if let Err(error) = &saved {
                 tracing::warn!(revision = pending.revision, %error, "settings were not saved");
             }
-            self.settled.push(SettledSave {
-                reply: pending.reply,
-                saved,
-            });
+            self.settle(pending.replies, &saved);
         }
     }
 
@@ -538,7 +629,7 @@ impl SettingsSaves {
 
     /// 결과를 기다리는 저장 수.
     pub(crate) fn pending(&self) -> usize {
-        self.pending.len()
+        self.pending.len() + self.held.as_ref().map_or(0, |held| held.saves.len())
     }
 
     /// 종료 전에 한 번 부른다. 최신 표시 설정을 저장하는 요청이 없고 확정되지도 않았으면 다시 넣는다.
@@ -563,7 +654,7 @@ impl SettingsSaves {
             done: None,
             settings: latest.clone(),
         };
-        self.enqueue(self.visible, latest, reply);
+        self.enqueue(self.visible, latest, vec![reply]);
     }
 }
 

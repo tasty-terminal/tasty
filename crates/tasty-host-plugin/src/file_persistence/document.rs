@@ -76,6 +76,7 @@ pub(crate) fn mutate<T>(
     }
     let target = resolved_target(path)?;
     let _guard = file_replace::lock(path)?;
+    tasty_settings::import_record::refuse_while_import_is_unfinished(path)?;
     if target != resolved_target(path)? {
         return Err(io::Error::other(
             "plugin file target changed; reload before saving",

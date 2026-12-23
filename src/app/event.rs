@@ -78,6 +78,8 @@ pub(crate) enum AppEvent {
     SessionOutputReady,
     IpcReady,
     JournalReady,
+    /// 중단된 설정 가져오기의 복구 기록을 처리한 결과. 기동 때와 다음 가져오기 앞에서 나온다.
+    SettingsImportRecovered(super::settings::settings_import::recovery::Recovery),
     /// 들어온 스트림 프레임 큐를 비우도록 깨운다.
     StreamReady,
     /// egui viewport는 모두 ROOT여서 창 ID로 repaint 대상을 구별한다.

@@ -34,6 +34,7 @@ pub(crate) mod preset;
 #[path = "handler/tests/remote_file_tests.rs"]
 mod remote_file_tests;
 mod settings;
+pub(crate) mod settings_document;
 pub(crate) mod theme;
 pub(crate) mod webview;
 #[cfg(all(test, feature = "gui"))]

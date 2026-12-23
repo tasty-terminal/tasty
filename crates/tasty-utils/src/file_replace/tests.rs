@@ -417,3 +417,219 @@ fn dropping_the_writer_releases_the_lock_even_with_a_duplicate_descriptor() {
     drop(next);
     assert!(try_lock(&path).unwrap().is_some());
 }
+
+#[test]
+fn a_new_file_is_published_once_and_never_over_another() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join_local("document.toml");
+    create_new(&path, b"first", Access::Folder).unwrap();
+    assert_eq!(fs::read(&path).unwrap(), b"first");
+    let error = create_new(&path, b"second", Access::Folder).unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+    assert_eq!(fs::read(&path).unwrap(), b"first");
+    assert!(leftovers(dir.path()).is_empty());
+}
+
+/// 임시 파일을 쓰는 동안, 곧 존재 검사로는 잡을 수 없는 때에 같은 이름이 생긴다.
+#[test]
+fn a_file_that_appears_while_writing_is_not_replaced() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join_local("document.toml");
+    let write = |file: &mut File| {
+        fs::write(&path, b"other").unwrap();
+        file.write_all(b"mine")
+    };
+    let error = new_file::create_with(&path, Access::Owner, write, new_file::publish).unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+    assert_eq!(fs::read(&path).unwrap(), b"other");
+    assert!(leftovers(dir.path()).is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_new_private_file_is_readable_by_its_owner_only_and_a_link_holds_its_name() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join_local("record.json");
+    create_new(&path, b"private", Access::Owner).unwrap();
+    let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o600);
+
+    let dangling = dir.path().join_local("dangling");
+    std::os::unix::fs::symlink("absent", &dangling).unwrap();
+    let error = create_new(&dangling, b"x", Access::Folder).unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+    assert!(!dir.path().join_local("absent").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn the_link_fallback_also_refuses_an_existing_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let (temp, path) = (dir.path().join_local("temp"), dir.path().join_local("name"));
+    fs::write(&temp, b"mine").unwrap();
+    fs::write(&path, b"other").unwrap();
+    let error = new_file::link_then_unlink(&temp, &path).unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+    assert_eq!(fs::read(&path).unwrap(), b"other");
+    fs::remove_file(&path).unwrap();
+    new_file::link_then_unlink(&temp, &path).unwrap();
+    assert_eq!(fs::read(&path).unwrap(), b"mine");
+    assert!(!temp.exists());
+}
+
+/// 배타적 rename과 링크가 모두 지원되지 않는 파일 시스템.
+#[cfg(unix)]
+fn publish_unsupported(_temp: &Path, _path: &Path) -> io::Result<new_file::Published> {
+    use rustix::io::Errno;
+    new_file::publish_by(
+        || Err(Errno::NOTSUP.into()),
+        || Err(Errno::OPNOTSUPP.into()),
+    )
+}
+
+#[cfg(unix)]
+#[test]
+fn without_any_exclusive_publish_the_file_is_written_in_place() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join_local("document.toml");
+    let write = |file: &mut File| write_temp(file, b"mine", true);
+    new_file::create_or_in_place_with(&path, write, publish_unsupported).unwrap();
+    assert_eq!(fs::read(&path).unwrap(), b"mine");
+    assert!(leftovers(dir.path()).is_empty());
+
+    let write = |file: &mut File| write_temp(file, b"second", true);
+    let error = new_file::create_or_in_place_with(&path, write, publish_unsupported).unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+    assert_eq!(fs::read(&path).unwrap(), b"mine");
+    assert!(leftovers(dir.path()).is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_failed_write_in_place_leaves_no_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join_local("document.toml");
+    // 임시 파일에는 다 쓰고, 대상에는 일부만 쓴 뒤 실패한다.
+    let write = |file: &mut File| {
+        file.write_all(b"part")?;
+        if path.exists() {
+            return Err(io::ErrorKind::StorageFull.into());
+        }
+        Ok(())
+    };
+    let error = new_file::create_or_in_place_with(&path, write, publish_unsupported).unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::StorageFull);
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
+}
+
+/// 덜 쓴 파일을 허용하지 않는 쪽은 미지원을 그대로 받고 아무 파일도 남기지 않는다.
+#[cfg(unix)]
+#[test]
+fn without_permission_to_write_in_place_nothing_is_created() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join_local("record.json");
+    let write = |file: &mut File| write_temp(file, b"mine", true);
+    let result = new_file::create_with(&path, Access::Owner, write, publish_unsupported).unwrap();
+    assert!(matches!(result, new_file::Published::Unsupported(_)));
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
+}
+
+#[cfg(unix)]
+#[test]
+fn only_errors_that_mean_unsupported_move_on_to_the_next_operation() {
+    use new_file::{Published, publish_by};
+    use rustix::io::Errno;
+    let unsupported = |errno: Errno| {
+        let result = publish_by(|| Err(Errno::INVAL.into()), || Err(errno.into()));
+        matches!(result, Ok(Published::Unsupported(_)))
+    };
+    assert!(unsupported(Errno::NOTSUP));
+    assert!(unsupported(Errno::OPNOTSUPP));
+    let linux = cfg!(any(target_os = "linux", target_os = "android"));
+    assert_eq!(unsupported(Errno::PERM), linux);
+    assert_eq!(unsupported(Errno::NOSYS), linux);
+    for errno in [Errno::EXIST, Errno::ACCESS, Errno::NOSPC, Errno::ROFS] {
+        assert!(!unsupported(errno));
+        let result = publish_by(|| Err(errno.into()), || panic!("the rename was refused"));
+        assert_eq!(
+            result.unwrap_err().raw_os_error(),
+            Some(errno.raw_os_error())
+        );
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn a_new_file_is_published_under_a_path_longer_than_max_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = (0..6).fold(dir.path().to_path_buf(), |folder, _| {
+        folder.join_local("d".repeat(60))
+    });
+    fs::create_dir_all(&folder).unwrap();
+    let path = folder.join_local("document.toml");
+    create_new(&path, b"first", Access::Folder).unwrap();
+    assert_eq!(fs::read(&path).unwrap(), b"first");
+    let error = create_new_or_in_place(&path, b"second").unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+    assert_eq!(fs::read(&path).unwrap(), b"first");
+    assert!(leftovers(&folder).is_empty());
+}
+
+#[cfg(windows)]
+#[test]
+fn a_new_file_is_published_through_the_parent_of_a_long_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let parent = (0..5).fold(dir.path().to_path_buf(), |folder, _| {
+        folder.join_local("d".repeat(60))
+    });
+    let folder = parent.join_local("sub");
+    fs::create_dir_all(&folder).unwrap();
+    for access in [Access::Folder, Access::Owner] {
+        let name = format!("{access:?}.toml");
+        // `..`을 정리하지 않은 채로 넘긴다.
+        let path = PathBuf::from(format!(r"{}\..\{name}", folder.display()));
+        create_new(&path, b"first", access).unwrap();
+        assert_eq!(fs::read(parent.join_local(&name)).unwrap(), b"first");
+    }
+    assert!(leftovers(&parent).is_empty());
+}
+
+#[cfg(windows)]
+#[test]
+fn a_verbatim_name_ending_in_a_dot_is_published_under_that_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = crate::path_resolve::canonical_native(dir.path()).unwrap();
+    let path = PathBuf::from(format!(r"{}\name.", folder.display()));
+    create_new(&path, b"first", Access::Folder).unwrap();
+    let names: Vec<_> = fs::read_dir(&folder)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    assert_eq!(names, ["name."]);
+    fs::remove_file(&path).unwrap();
+}
+
+#[cfg(windows)]
+#[test]
+fn a_new_private_file_has_an_owner_only_dacl_even_in_an_open_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join_local("record.json");
+    create_new(&path, b"private", Access::Owner).unwrap();
+    let file = crate::windows_private_file::open_without_following(&path).unwrap();
+    assert!(crate::windows_private_file::is_owned_and_private(&file).unwrap());
+}
+
+#[cfg(unix)]
+#[test]
+fn linked_names_share_the_lock_target_of_the_real_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let real = dir.path().join_local("real.toml");
+    let link = dir.path().join_local("link.toml");
+    std::os::unix::fs::symlink("real.toml", &link).unwrap();
+    fs::write(&real, b"").unwrap();
+    assert_eq!(lock_target(&link).unwrap(), lock_target(&real).unwrap());
+    let other = dir.path().join_local("other.toml");
+    assert_ne!(lock_target(&other).unwrap(), lock_target(&real).unwrap());
+    assert!(!dir.path().join_local("real.toml.lock").exists());
+}

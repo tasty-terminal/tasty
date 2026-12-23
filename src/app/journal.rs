@@ -1023,6 +1023,9 @@ pub(crate) mod test_shell;
 #[cfg(all(test, target_os = "linux", feature = "gui"))]
 #[path = "journal/tests/settings_conform_pending_tests.rs"]
 mod settings_conform_pending_tests;
+#[cfg(all(test, target_os = "linux", feature = "gui"))]
+#[path = "journal/tests/settings_import_reset_tests.rs"]
+mod settings_import_reset_tests;
 #[cfg(all(test, unix))]
 mod tests;
 #[cfg(all(test, unix))]

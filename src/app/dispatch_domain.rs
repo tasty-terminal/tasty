@@ -796,20 +796,18 @@ impl App {
         self.apply_settings_after_structure(new_settings, origin, done);
     }
 
-    /// 창과 parked 상태에 새 설정을 적용하고 저장을 file writer에 넣는다. 저장을 기다리지 않는다.
-    /// 저장 결과는 메인 루프가 거두어 `done`과 사용자 출처의 토스트로 알린다([`Self::settle_settings_saves`]).
-    pub(crate) fn apply_settings_after_structure(
+    /// 새 설정을 모든 창과 parked 상태에 적용하고 테마·언어·단축키 변경을 알린다. 저장은 넣지 않는다.
+    pub(crate) fn apply_settings_in_memory(
         &mut self,
-        new_settings: Settings,
+        new_settings: &Settings,
         origin: &IntentOrigin,
-        done: Option<crate::app::settings::settings_change::SettingsDone>,
     ) {
         tasty_settings::keybindings::apply_mac_alt_key(&new_settings.general);
-        crate::app::settings::task_report::apply(&self.services, &new_settings);
-        crate::app::settings::budget_settings::apply(&self.services, &new_settings);
-        crate::app::settings::anomaly_settings::apply(&self.services, &new_settings);
-        crate::app::attach::attach_heartbeat::apply(&self.services, &new_settings);
-        crate::network_nodes::apply(&self.services, &new_settings);
+        crate::app::settings::task_report::apply(&self.services, new_settings);
+        crate::app::settings::budget_settings::apply(&self.services, new_settings);
+        crate::app::settings::anomaly_settings::apply(&self.services, new_settings);
+        crate::app::attach::attach_heartbeat::apply(&self.services, new_settings);
+        crate::network_nodes::apply(&self.services, new_settings);
         crate::view::install_redraw_caps(&new_settings.performance);
         // 첫 창을 만드는 중이면 임시 engine뿐이다.
         let prev_settings = self.engines().all().next().map(|e| &e.runtime.settings);
@@ -839,14 +837,12 @@ impl App {
         for main in self.main_windows_iter_mut() {
             main.mark_dirty();
         }
-        self.services
-            .submit_settings_save(new_settings.clone(), Some(origin.clone()), done);
 
         let appearance_changed =
             theme_order::appearance_changed(prev_appearance.as_ref(), &new_settings.appearance);
-        theme_order::install_theme_then(&new_settings, |surfaces_changed| {
+        theme_order::install_theme_then(new_settings, |surfaces_changed| {
             self.announce_settings_change(
-                &new_settings,
+                new_settings,
                 appearance_changed || surfaces_changed,
                 prev_language,
                 prev_keybindings,
@@ -858,8 +854,6 @@ impl App {
         #[cfg(target_os = "macos")]
         crate::macos_delegate::rebuild_main_menu(&new_settings.keybindings);
         self.report_rejected_fonts(origin, prev_appearance.as_ref(), &new_settings.appearance);
-        // 접수 거절이나 writer 없는 구성의 결과는 바로 나와 있다.
-        self.settle_settings_saves();
     }
 
     /// 전역 Theme 설치 뒤에 창·터미널 색을 갱신하고 plugin에 설정 변경 이벤트를 발행한다.

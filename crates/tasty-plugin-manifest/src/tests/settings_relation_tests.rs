@@ -782,3 +782,124 @@ default = false
         );
     }
 }
+
+// ── 어긋난 규칙의 항목을 기본값으로 돌리기(`reset_broken_relations`) ──
+
+/// toggle 항목 `(id, default)` 과 규칙 `(when 이 참, require 항목, 그 값)` 으로 만든 페이지.
+fn toggles(items: &[(&str, bool)], rules: &[(&str, &str, bool)]) -> SettingsPageContribute {
+    let mut text = String::from("id = \"p\"\ntitle_key = \"x.p\"\ncategory = \"plugin\"\n");
+    for (id, default) in items {
+        text += &format!(
+            "[[items]]\nkind = \"toggle\"\nid = \"{id}\"\nlabel_key = \"x\"\nstorage_key = \"k_{id}\"\ndefault = {default}\n"
+        );
+    }
+    for (when, item, value) in rules {
+        text += &format!(
+            "[[rules]]\nid = \"{when}-{item}\"\nmessage_key = \"x\"\nwhen = {{ item = \"{when}\", equals = true }}\nrequire = [{{ item = \"{item}\", equals = {value} }}]\n"
+        );
+    }
+    let page = toml::from_str(&text).expect("page");
+    crate::settings_rule::check_relation_rules(&page).expect("the defaults keep every rule");
+    page
+}
+
+#[test]
+fn only_the_unmet_items_of_a_broken_rule_go_back_to_their_defaults() {
+    let m = parse(&relation_manifest(CODEX_RULE)).expect("valid");
+    let stored = store(&[
+        ("auto_bypass", b(true)),
+        ("default_approval_policy", s("never")),
+        ("warn", SettingValue::Integer(9)),
+    ]);
+    let reset = reset_broken_relations(first_page(&m), stored);
+    let expected = [("default_approval_policy".to_owned(), s("inherit"))];
+    assert_eq!(reset.into_iter().collect::<Vec<_>>(), expected);
+    // 맞는 규칙은 아무것도 돌리지 않는다.
+    let sound = store(&[("default_approval_policy", s("never"))]);
+    assert!(reset_broken_relations(first_page(&m), sound).is_empty());
+}
+
+#[test]
+fn a_rule_broken_by_a_reset_is_followed() {
+    // on → safe, safe → log. safe 를 돌리면 log 가 꺼진 값이라 두 번째 규칙이 새로 어긋난다.
+    let page = toggles(
+        &[("on", false), ("safe", true), ("log", true)],
+        &[("on", "safe", true), ("safe", "log", true)],
+    );
+    let stored = store(&[("k_on", b(true)), ("k_safe", b(false)), ("k_log", b(false))]);
+    let reset = reset_broken_relations(&page, stored);
+    let expected = [
+        ("k_log".to_owned(), b(true)),
+        ("k_safe".to_owned(), b(true)),
+    ];
+    assert_eq!(reset.into_iter().collect::<Vec<_>>(), expected);
+}
+
+/// `require` 의 기본값이 조건과 다르면 `when` 의 항목도 돌린다. 다른 규칙의 `when` 은 그대로다.
+#[test]
+fn when_goes_back_only_if_the_required_defaults_do_not_satisfy_the_rule() {
+    let page = toggles(
+        &[
+            ("fast", false),
+            ("cache", false),
+            ("on", false),
+            ("safe", true),
+        ],
+        &[("fast", "cache", true), ("on", "safe", true)],
+    );
+    let stored = store(&[
+        ("k_fast", b(true)),
+        ("k_cache", b(false)),
+        ("k_on", b(true)),
+        ("k_safe", b(false)),
+    ]);
+    let reset = reset_broken_relations(&page, stored);
+    let expected = [
+        ("k_fast".to_owned(), b(false)),
+        ("k_safe".to_owned(), b(true)),
+    ];
+    assert_eq!(reset.into_iter().collect::<Vec<_>>(), expected);
+}
+
+/// 규칙 하나를 고치면 맞던 규칙이 깨지고, 그 규칙은 `when` 까지 돌려야 풀린다.
+#[test]
+fn a_rule_broken_by_fixing_another_can_need_its_when_reset() {
+    let page = toggles(
+        &[("a", false), ("b", false), ("x", true)],
+        &[("a", "x", true), ("b", "x", false)],
+    );
+    let stored = store(&[("k_a", b(true)), ("k_b", b(true)), ("k_x", b(false))]);
+    assert_eq!(
+        unmet(&judge_relations(&page, &stored)),
+        [("a-x", vec!["x"])]
+    );
+    let reset = reset_broken_relations(&page, stored);
+    let expected = [("k_b".to_owned(), b(false)), ("k_x".to_owned(), b(true))];
+    assert_eq!(reset.into_iter().collect::<Vec<_>>(), expected);
+}
+
+/// 기본값이 모든 규칙에 맞는 선언이면 저장값이 무엇이든 끝난 뒤 어긋난 규칙이 없다. 규칙 셋이 항목을 나눠 쓴다.
+#[test]
+fn every_combination_ends_with_all_rules_kept() {
+    let ids = ["a", "b", "c", "d"];
+    let conditions = [("a", "b", true), ("b", "c", false), ("c", "d", true)];
+    for defaults in 0..16u32 {
+        let bit = |bits: u32, i: usize| bits >> i & 1 == 1;
+        let of = |id: &str| bit(defaults, ids.iter().position(|i| *i == id).expect("id"));
+        if conditions.iter().any(|(w, r, v)| of(w) && of(r) != *v) {
+            continue;
+        }
+        let items: Vec<_> = ids.iter().map(|id| (*id, of(id))).collect();
+        let page = toggles(&items, &conditions);
+        for values in 0..16u32 {
+            let key = |id: &str| format!("k_{id}");
+            let mut stored: std::collections::BTreeMap<String, SettingValue> =
+                (0..4).map(|i| (key(ids[i]), b(bit(values, i)))).collect();
+            let reset = reset_broken_relations(&page, |k| stored.get(k).cloned());
+            assert!(reset.iter().all(|(k, v)| *v == b(of(&k[2..]))));
+            stored.extend(reset);
+            let left = judge_relations(&page, |k| stored.get(k).cloned());
+            assert!(left.is_empty(), "{defaults:04b} {values:04b} {left:?}");
+        }
+    }
+}

@@ -6338,7 +6338,7 @@ about = "その surface の goal を削除する（idempotent）"
 help = "対象の surface ID（デフォルト: 呼び出し元の TASTY_SURFACE_ID）"
 
 [cli.help._root.settings]
-about = "グローバル設定：ターミナル入力規則とリモート転送の保存先"
+about = "グローバル設定：ターミナル入力規則、リモート転送の保存先、設定ドキュメントファイル"
 
 [cli.help._root.settings.get-remote-transfer]
 about = "リモート転送（大容量ファイルチャネル）の受信保存フォルダーと容量上限を表示"
@@ -6351,6 +6351,36 @@ help = "保存フォルダーのパス（空文字列＝既定値 `~/.tasty/tran
 
 [cli.help._root.settings.set-remote-transfer.arg.max_mb]
 help = "フォルダーの最大サイズ（MiB）"
+
+[cli.help._root.settings.export]
+about = "現在の設定を設定ドキュメントファイル（TOML）に書き出します"
+
+[cli.help._root.settings.export.arg.path]
+help = "書き込むファイル"
+
+[cli.help._root.settings.export.arg.sections]
+help = "書き出すセクション。複数ある場合は繰り返し指定します（既定：すべてのセクション）"
+
+[cli.help._root.settings.export.arg.device_name]
+help = "ドキュメントに記録するデバイス名"
+
+[cli.help._root.settings.export.arg.overwrite]
+help = "ファイルが既にある場合は置き換えます"
+
+[cli.help._root.settings.import]
+about = "設定ドキュメントファイルを読み込みます。読み込んだセクションは現在の値を置き換えます。このデバイスにインストールされていないプラグインの値は破棄して知らせます"
+
+[cli.help._root.settings.import.arg.path]
+help = "読み込む設定ドキュメントファイル"
+
+[cli.help._root.settings.import.arg.sections]
+help = "読み込むセクション。複数ある場合は繰り返し指定します（既定：このデバイスで使えるすべてのセクション）"
+
+[cli.help._root.settings.import.arg.dry_run]
+help = "何も変更せず、変更される内容だけを表示します"
+
+[cli.help._root.settings.import-recovery]
+about = "中断された読み込みを、このインスタンスの起動時に元に戻したかどうかを表示します"
 
 [cli.help._root.output]
 about = "構造化出力オブザーバ（パーサ + シンクのファンアウト）"

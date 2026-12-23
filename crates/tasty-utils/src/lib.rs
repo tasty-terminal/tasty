@@ -66,6 +66,9 @@ pub mod time;
     reason = "stable std lacks full Windows file IDs; this module bounds the native query behind a safe borrowed-file API"
 )]
 pub mod windows_file_identity;
+/// Win32 API를 직접 부를 때 넘길 경로 변환. 규칙은 모든 OS에서 시험한다.
+#[cfg(any(windows, test))]
+mod windows_long_path;
 /// Windows private-file checks (owner and DACL) on a handle opened without following links.
 #[cfg(windows)]
 // reason: stable std lacks owner and DACL queries; this module bounds the native security calls behind a safe borrowed-file API

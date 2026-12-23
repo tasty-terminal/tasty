@@ -221,3 +221,27 @@ fn explicit_restore_uses_latest_and_cannot_coalesce() {
     let config = restore.execute().unwrap();
     assert!(config.removed_builtins.ids.is_empty());
 }
+
+#[test]
+fn prepared_shortcuts_replace_only_the_shortcuts() {
+    use crate::registry_state::ShortcutOverride;
+    let home = tempfile::tempdir().unwrap();
+    let path = home.path().join_local("plugins.toml");
+    let one = |command: &str| {
+        super::ShortcutOverrides::from([(
+            "p".to_owned(),
+            [(command.to_owned(), ShortcutOverride::None)].into(),
+        )])
+    };
+    let text = "# note\n[disabled]\nids=['other']\n[keybindings.p.old]\nmode='none'\n";
+    std::fs::write(&path, text).unwrap();
+    let prepared = super::prepare_shortcuts(&path, &one("old"), &one("new")).unwrap();
+    assert_eq!(prepared.before.as_deref(), Some(text));
+    assert!(prepared.contents.contains("# note"));
+    assert!(!prepared.contents.contains("old"));
+    assert_eq!(prepared.config.shortcut_overrides(), &one("new"));
+    assert!(prepared.config.is_disabled("other"));
+    // 만들기만 하고 쓰지는 않는다.
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+    assert!(super::prepare_shortcuts(&path, &one("new"), &one("old")).is_err());
+}

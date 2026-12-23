@@ -19,6 +19,8 @@ const HEADLESS_DISPATCH: &str = "src/boot/headless_dispatch.rs";
 const GUI_APP_STEP: &str = "src/app/requests_in/ipc/app_methods.rs";
 const GUI_APP_FN: &str = "fn ipc_step_app_methods";
 const GUI_GLOBAL_STEP: &str = "src/app/dispatch/list_global.rs";
+/// App 단계가 이름을 직접 견주지 않고 넘기는 설정 문서 메서드.
+const SETTINGS_DOCUMENT_STEP: &str = "src/adapters/ipc/handler/settings_document.rs";
 /// GUI debug 메서드 이름을 수집할 파일들.
 const GUI_DEBUG_STEPS: &[&str] = &["src/app/requests_in/ipc/debug_methods.rs", GUI_WINDOW_STEP];
 const GUI_WINDOW_STEP: &str = "src/app/requests_in/ipc/window_required.rs";
@@ -70,6 +72,10 @@ fn gui_app_step_mutations() -> BTreeSet<&'static str> {
     let global = read(GUI_GLOBAL_STEP);
     let body = fn_body(&global, "fn dispatch_list_global")
         .expect("global engine dispatcher must remain visible to the contract guard");
+    mutations.extend(mutating(&method_literals(&strip_comments(&body))));
+    let document = read(SETTINGS_DOCUMENT_STEP);
+    let body = fn_body(&document, "fn dispatch")
+        .expect("the settings document dispatcher must remain visible to the contract guard");
     mutations.extend(mutating(&method_literals(&strip_comments(&body))));
     mutations
 }

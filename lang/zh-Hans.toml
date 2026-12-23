@@ -6518,7 +6518,7 @@ about = "移除 Surface 的目标（幂等）"
 help = "目标 Surface ID（默认为调用方的 TASTY_SURFACE_ID）"
 
 [cli.help._root.settings]
-about = "全局设置——终端输入规则和远程传输存储"
+about = "全局设置——终端输入规则、远程传输存储和设置文档文件"
 
 [cli.help._root.settings.get-remote-transfer]
 about = "显示远程传输（批量文件通道）的接收端存储文件夹和容量上限"
@@ -6531,6 +6531,36 @@ help = "存储文件夹路径（空字符串 = 默认值 `~/.tasty/transfers/`�
 
 [cli.help._root.settings.set-remote-transfer.arg.max_mb]
 help = "文件夹最大容量，单位为 MiB"
+
+[cli.help._root.settings.export]
+about = "将当前设置导出为设置文档文件（TOML）"
+
+[cli.help._root.settings.export.arg.path]
+help = "要写入的文件"
+
+[cli.help._root.settings.export.arg.sections]
+help = "要导出的部分；可重复指定多个（默认：所有部分）"
+
+[cli.help._root.settings.export.arg.device_name]
+help = "写入文档的设备名称"
+
+[cli.help._root.settings.export.arg.overwrite]
+help = "如果文件已存在则替换"
+
+[cli.help._root.settings.import]
+about = "导入设置文档文件。导入的部分会替换当前值。本设备未安装的插件的值会被丢弃并告知"
+
+[cli.help._root.settings.import.arg.path]
+help = "要读取的设置文档文件"
+
+[cli.help._root.settings.import.arg.sections]
+help = "要导入的部分；可重复指定多个（默认：此设备可用的所有部分）"
+
+[cli.help._root.settings.import.arg.dry_run]
+help = "只报告将发生的更改，不做任何修改"
+
+[cli.help._root.settings.import-recovery]
+about = "显示此实例启动时是否撤销了中断的导入"
 
 [cli.help._root.output]
 about = "结构化输出观察器（解析器 + 输出端扇出）"

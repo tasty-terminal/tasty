@@ -415,9 +415,13 @@ impl App {
         self.plugin_files.closed = true;
     }
     pub(crate) fn plugin_files_pending(&self) -> usize {
-        self.plugin_files
+        let pending = self
+            .plugin_files
             .pending()
-            .saturating_add(self.plugin_files.unresolved)
+            .saturating_add(self.plugin_files.unresolved);
+        #[cfg(feature = "gui")]
+        let pending = pending + usize::from(self.category_reset_pending());
+        pending
     }
 
     pub(crate) fn after_plugin_retired(
