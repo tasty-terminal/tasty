@@ -993,56 +993,36 @@ mod workspace_category_tests {
     }
 
     #[test]
-    fn graph_commands_default_to_the_table_and_ask_the_host_for_json() {
-        let cases: [(&[&str], &str); 2] = [
-            (
-                &["tasty", "agent", "task-graph", "--workspace", "1"],
-                "agent.task_graph",
-            ),
-            (
-                &["tasty", "agent", "workflow-get", "--id", "c:a"],
-                "agent.workflow_get",
-            ),
-        ];
-        for (args, method) in cases {
-            let r = req(args);
-            assert_eq!(r.method, method);
-            assert_eq!(r.params["format"], "json", "table is rendered by the CLI");
-            for format in ["json", "dot"] {
-                let mut explicit = args.to_vec();
-                explicit.extend(["--format", format]);
-                assert_eq!(req(&explicit).params["format"], format);
-            }
+    fn workflow_get_asks_for_the_run_and_draws_the_format_itself() {
+        let args = ["tasty", "agent", "workflow-get", "--id", "r1"];
+        for format in [&[][..], &["--format", "json"], &["--format", "dot"]] {
+            let r = req(&[&args[..], format].concat());
+            assert_eq!(r.method, "agent.workflow_get");
+            assert_eq!(r.params, serde_json::json!({"run_id": "r1"}));
         }
+        let wrong = [&args[..], &["--format", "svg"]].concat();
+        assert!(Cli::try_parse_from(wrong).is_err());
     }
 
     #[test]
-    fn task_graph_submit_names_no_workspace_and_dry_run_only_validates() {
-        let graph = r#"{"contract_version":2,"tasks":[
-            {"id":"a","command":{"kind":"run","command":["true"]}},
-            {"id":"b","command":{"kind":"custom","ipc_method":"system.ping"}}]}"#;
-        let r = req(&["tasty", "agent", "task-graph-submit", "--graph", graph]);
-        assert_eq!(r.method, "agent.task_graph_submit");
-        assert!(r.params.get("workspace_id").is_none());
-        assert_eq!(
-            r.params["graph"]["tasks"][0]["command"],
-            serde_json::json!({"kind": "run", "command": ["true"]})
-        );
-        let r = req(&[
-            "tasty",
-            "agent",
-            "task-graph-submit",
-            "--graph",
-            graph,
-            "--dry-run",
-        ]);
-        assert_eq!(r.method, "agent.task_graph_validate");
+    fn one_task_of_a_run_is_cancelled_or_retried_by_its_place() {
+        for (command, method) in [
+            ("workflow-cancel", "agent.workflow_cancel"),
+            ("workflow-retry", "agent.workflow_retry"),
+        ] {
+            let r = req(&["tasty", "agent", command, "r1", "build"]);
+            assert_eq!(r.method, method);
+            assert_eq!(
+                r.params,
+                serde_json::json!({"run_id": "r1", "slot": "build"})
+            );
+            assert!(Cli::try_parse_from(["tasty", "agent", command, "r1"]).is_err());
+        }
     }
 
     /// 제출 명령은 workspace 를 받지 않는다. 모든 task 는 호스트의 workflow workspace 에서 돈다.
     #[test]
     fn submissions_take_no_workspace_argument() {
-        use clap::Parser;
         let command = r#"{"kind":"run","command":["true"]}"#;
         for args in [
             &[
@@ -1056,18 +1036,9 @@ mod workspace_category_tests {
                 "--command",
                 command,
             ][..],
-            &[
-                "tasty",
-                "agent",
-                "task-graph-submit",
-                "--workspace-id",
-                "1",
-                "--graph",
-                "{}",
-            ],
             &["tasty", "agent", "workflow-run", "--workspace", "1", "w"],
         ] {
-            assert!(crate::Cli::try_parse_from(args).is_err(), "{args:?}");
+            assert!(Cli::try_parse_from(args).is_err(), "{args:?}");
         }
     }
 
@@ -1115,46 +1086,34 @@ mod workspace_category_tests {
     }
 
     #[test]
-    fn task_create_without_metadata_sends_none() {
-        let r = req(&[
-            "tasty",
-            "agent",
-            "task-create",
-            "--name",
-            "t",
-            "--command",
-            r#"{"kind":"run","command":["true"]}"#,
-        ]);
-        assert!(r.params.get("metadata").is_none());
-    }
+    fn task_create_sends_the_content_it_was_given_or_the_id_of_a_saved_task() {
+        let command = r#"{"kind":"run","command":["true"]}"#;
+        let written = ["tasty", "agent", "task-create", "--name", "t", "--command"];
+        let r = req(&[&written[..], &[command]].concat());
+        assert_eq!(r.method, "agent.task_create");
+        let content =
+            serde_json::json!({"name": "t", "command": {"kind": "run", "command": ["true"]}});
+        assert_eq!(r.params["task"], content);
+        assert!(r.params.get("inputs").is_none() && r.params.get("durability").is_none());
+        let r = req(&[&written[..], &[command, "--metadata", r#"{"a":1}"#]].concat());
+        assert_eq!(r.params["task"]["metadata"], serde_json::json!({"a": 1}));
 
-    #[test]
-    fn task_create_reserved_for_fallback_flag_maps_to_ipc_param() {
-        let r = req(&[
-            "tasty",
-            "agent",
-            "task-create",
-            "--name",
-            "t",
-            "--command",
-            r#"{"kind":"run","command":["true"]}"#,
-            "--reserved-for-fallback",
-        ]);
-        assert_eq!(r.params["reserved_for_fallback"], true);
-    }
+        let stored = ["tasty", "agent", "task-create", "--task", "build"];
+        let more = ["--input", "sha=1", "--input-json", "n=2", "--best-effort"];
+        let r = req(&[&stored[..], &more].concat());
+        assert_eq!(r.params["task"], "build");
+        assert_eq!(r.params["inputs"], serde_json::json!({"sha": "1", "n": 2}));
+        assert_eq!(r.params["durability"], "best_effort");
 
-    #[test]
-    fn task_create_without_reserved_for_fallback_omits_param() {
-        let r = req(&[
-            "tasty",
-            "agent",
-            "task-create",
-            "--name",
-            "t",
-            "--command",
-            r#"{"kind":"run","command":["true"]}"#,
-        ]);
-        assert!(r.params.get("reserved_for_fallback").is_none());
+        for wrong in [
+            &["tasty", "agent", "task-create"][..],
+            &["tasty", "agent", "task-create", "--name", "t"],
+            &["tasty", "agent", "task-create", "--command", command],
+            &[&stored[..], &["--name", "t"]].concat(),
+            &[&stored[..], &["--command", command]].concat(),
+        ] {
+            assert!(Cli::try_parse_from(wrong).is_err(), "{wrong:?}");
+        }
     }
 
     #[test]

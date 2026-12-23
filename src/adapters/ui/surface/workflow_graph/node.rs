@@ -17,9 +17,7 @@ pub fn node_colors(theme: &Theme, node: &WorkflowNodeData) -> (HexColor, HexColo
 }
 
 /// 화면 좌표의 카드에 내용을 그린다. Ui는 아이콘 텍스처에, painter는 나머지에 사용한다.
-/// `now_ms`는 duration 계산 기준 시각(epoch ms), `in_cycle`은 사이클을 이루는 노드인지다.
-// 이유: 공통 카드 상태에 workflow만 쓰는 시각·사이클 여부를 더해 받는다.
-#[allow(clippy::too_many_arguments)]
+/// `now_ms`는 duration 계산 기준 시각(epoch ms)다.
 pub fn paint_node(
     ui: &egui::Ui,
     painter: &egui::Painter,
@@ -28,7 +26,6 @@ pub fn paint_node(
     node: &WorkflowNodeData,
     vis: &GraphNodeVisual,
     now_ms: u64,
-    in_cycle: bool,
 ) {
     // 상태 문구와 시간은 가장 자세한 단계에서만 카드에 실린다.
     let full = vis.lod == GraphLod::Full;
@@ -46,11 +43,10 @@ pub fn paint_node(
         name: &node.name,
         status: node.status,
         awaiting: node.needs_input(),
-        command_kind: node.command_kind,
+        command_kind: node.command_kind.as_deref().unwrap_or_default(),
         glyph: node.glyph(),
         status_label: &status_label,
         duration: duration.as_deref(),
-        in_cycle,
     };
     paint_workflow_card(ui, painter, theme, rect, &card, vis);
 }

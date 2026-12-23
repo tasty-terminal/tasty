@@ -24,6 +24,7 @@ pub(crate) mod ipc_facade;
 mod live_intent;
 pub(crate) mod session;
 mod shutdown_observation;
+pub(crate) mod workflows;
 /// 프로세스가 공유하는 port와 저장소 핸들. 창별 데이터는 CoreState에 있다.
 #[allow(dead_code)] // 이유: 일부 port는 아직 읽지 않지만 AppServicesBuilder가 같은 port 묶음을 주입하는 인터페이스를 유지한다.
 pub(crate) struct AppServices {
@@ -83,6 +84,8 @@ pub(crate) struct AppServices {
 
     /// 러너·완료 대기·훅-작업 연결을 가진 작업 실행 서비스.
     pub(crate) tasks: tasty_task_runtime::TaskService,
+    /// workflow 엔진과 그것이 쓰는 task 실행 요청 자리.
+    pub(crate) workflows: workflows::Workflows,
 
     /// GUI·헤드리스 큐와 핸들러가 같은 요청 압력 계측을 사용한다.
     pressure: tasty_telemetry::PressureStats,

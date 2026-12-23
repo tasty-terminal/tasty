@@ -237,35 +237,14 @@ fn late_dispatch_continuation_uses_the_same_task_schedule() {
 
 #[test]
 fn persisted_handle_resumes_in_runner_without_redispatch_and_cancel_skips_poll() {
+    use tasty_agent::TaskState;
     use tasty_agent::runner::RunnerLoop;
-    use tasty_agent::task::TaskCreateOpts;
-    use tasty_agent::{OnFailure, TaskCommand, TaskState, TaskStore};
-    use tasty_memory::{HOST_OWNER, MemoryValue, Scope};
+    use tasty_memory::{MemoryValue, Scope};
+
+    use crate::test_runs::{custom, run_of, started_in};
     let mut f = Fixture::new();
     let ctx = f.exec.ctx.clone();
-    let task = ctx.with_store(|mem| {
-        let mut store = TaskStore::new(mem, HOST_OWNER, ctx.agent_seq.as_ref());
-        let task = store
-            .create(TaskCreateOpts {
-                created_by_surface: None,
-                workspace_id: 1,
-                name: "resume".into(),
-                command: TaskCommand::Custom {
-                    ipc_method: "must.not.redispatch".into(),
-                    params: json!({}),
-                    poll: None,
-                },
-                depends_on: vec![],
-                on_failure: OnFailure::Abort,
-                metadata: json!({}),
-                now_ms: 1000,
-            })
-            .unwrap();
-        store
-            .set_state(1, &task.id, TaskState::Running, 1000)
-            .unwrap();
-        store.get(1, &task.id).unwrap().unwrap()
-    });
+    let task = started_in(&ctx, run_of("tr-resume", custom("must.not.redispatch")));
     f.exec.persist_handle(1, &task.id, &handle(2000), None);
     assert!(matches!(
         f.poll(&task.id, &handle(2000)),

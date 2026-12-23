@@ -61,7 +61,6 @@ pub fn with_card<R>(node: &Node, f: impl FnOnce(&WorkflowCardView<'_>) -> R) -> 
         glyph: node.glyph(),
         status_label: &label,
         duration: node.dur.as_deref(),
-        in_cycle: false,
     };
     f(&card)
 }

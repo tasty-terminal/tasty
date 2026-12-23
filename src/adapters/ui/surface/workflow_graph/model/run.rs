@@ -1,9 +1,10 @@
 //! workflow 실행(run)의 job 층을 화면 데이터로 바꾼다. job 은 자기 색 없이 task 상태 하나의 모양을 빌린다.
 
-use tasty_agent::task::workflow::record::RunState;
-use tasty_agent::task::workflow::run::{JobState, StartWhen};
-use tasty_agent::task::{JobView, RunView};
+use std::collections::HashMap;
+
 use tasty_dag_layout::{RunJob, RunShape};
+use tasty_workflow::{JobState, RunState, StartWhen};
+use tasty_workflow_runtime::view::{EdgeFrom, JobView, WorkflowRun};
 
 use super::WorkflowStatus;
 use crate::i18n::{t, t_fmt, t_fmt2};
@@ -146,44 +147,34 @@ pub fn job_key(id: &str) -> String {
 }
 
 impl RunData {
-    /// `node_ids` 는 그래프의 노드 순서, `node_final` 은 노드마다 종결 여부, `from_job` 은 노드마다
-    /// 입력으로 읽는 job id 다.
-    pub fn build(
-        view: &RunView,
-        node_ids: &[&str],
-        node_final: &[bool],
-        from_job: &[Vec<&str>],
-    ) -> Self {
-        let index_of_job = |id: &str| view.jobs.iter().position(|j| j.id == id);
-        let index_of_node = |id: &str| node_ids.iter().position(|n| *n == id);
+    /// `node_of` 는 자리 id 에서 그래프의 노드 인덱스로 간다.
+    pub fn build(run: &WorkflowRun, node_of: &HashMap<&str, usize>) -> Self {
+        let index_of_job = |id: &str| run.jobs.iter().position(|j| j.id == id);
         let mut shape = RunShape::default();
-        let jobs = view
-            .jobs
-            .iter()
-            .map(|job| {
-                let nodes: Vec<usize> = job
-                    .task_ids
-                    .iter()
-                    .filter_map(|t| index_of_node(t))
-                    .collect();
-                let needs: Vec<usize> = job.needs.iter().filter_map(|n| index_of_job(n)).collect();
-                let data = job_data(job, &needs, &nodes, node_final, &index_of_node);
-                shape.jobs.push(RunJob { needs, nodes });
-                data
-            })
-            .collect();
-        for (node, sources) in from_job.iter().enumerate() {
-            for source in sources {
-                if let Some(job) = index_of_job(source) {
-                    shape.from_job.push((job, node));
-                }
+        let mut jobs = Vec::with_capacity(run.jobs.len());
+        for job in &run.jobs {
+            let nodes: Vec<usize> = job.slots.iter().map(|s| node_of[s.id.as_str()]).collect();
+            let needs: Vec<usize> = job.needs.iter().filter_map(|n| index_of_job(n)).collect();
+            jobs.push(job_data(job, &needs, &nodes));
+            shape.jobs.push(RunJob { needs, nodes });
+        }
+        for edge in &run.edges {
+            let EdgeFrom::Job(from) = &edge.from else {
+                continue;
+            };
+            let (Some(job), Some(&node)) = (index_of_job(from), node_of.get(edge.to.as_str()))
+            else {
+                continue;
+            };
+            if !shape.from_job.contains(&(job, node)) {
+                shape.from_job.push((job, node));
             }
         }
         Self {
             jobs,
-            keys: view.jobs.iter().map(|j| job_key(&j.id)).collect(),
+            keys: run.jobs.iter().map(|j| job_key(&j.id)).collect(),
             shape,
-            open: view.state == RunState::Open,
+            open: run.state == RunState::Open,
         }
     }
 
@@ -277,13 +268,15 @@ pub fn run_count_suffix(not_started: usize, open: bool) -> String {
     text
 }
 
-fn job_data(
-    job: &JobView,
-    needs: &[usize],
-    nodes: &[usize],
-    node_final: &[bool],
-    index_of_node: &dyn Fn(&str) -> Option<usize>,
-) -> JobData {
+fn job_data(job: &JobView, needs: &[usize], nodes: &[usize]) -> JobData {
+    let unfinished: Vec<usize> = job
+        .slots
+        .iter()
+        .zip(nodes)
+        .filter(|(slot, _)| !slot.state.is_terminal())
+        .map(|(_, node)| *node)
+        .collect();
+    let active = job.state == JobState::Active;
     JobData {
         id: job.id.clone(),
         status: JobStatus::from_state(job.state),
@@ -292,20 +285,13 @@ fn job_data(
         blocking: job
             .not_started
             .iter()
-            .flatten()
+            .flat_map(|n| &n.blocking)
             .map(|b| (b.job.clone(), JobStatus::from_state(b.state)))
             .collect(),
-        waiting_on: job
-            .waiting_on
-            .iter()
-            .filter_map(|w| index_of_node(&w.task))
-            .collect(),
-        judgment_pending: job.judgment_pending,
+        judgment_pending: active && unfinished.is_empty(),
         tasks_total: nodes.len(),
-        tasks_final: nodes
-            .iter()
-            .filter(|n| node_final.get(**n).copied().unwrap_or(false))
-            .count(),
+        tasks_final: nodes.len() - unfinished.len(),
+        waiting_on: if active { unfinished } else { Vec::new() },
     }
 }
 

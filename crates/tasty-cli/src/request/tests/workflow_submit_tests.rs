@@ -19,8 +19,8 @@ fn workflow_submit_reads_the_file_names_no_workspace_and_sends_a_request_key() {
     std::fs::write(
         &path,
         r#"{"contract_version":2,"jobs":[{"id":"a","graph":{"tasks":[
-            {"id":"r","command":{"kind":"run","command":["true"]}},
-            {"id":"c","command":{"kind":"custom","ipc_method":"system.info"}}]}}]}"#,
+            {"id":"r","task":{"command":{"kind":"run","command":["true"]}}},
+            {"id":"c","task":"info"}]}}]}"#,
     )
     .unwrap();
     let file = path.to_str().unwrap();
@@ -29,8 +29,10 @@ fn workflow_submit_reads_the_file_names_no_workspace_and_sends_a_request_key() {
     assert!(r.params.get("workspace_id").is_none());
     let tasks = &r.params["workflow"]["jobs"][0]["graph"]["tasks"];
     assert_eq!(
-        tasks[0]["command"],
-        serde_json::json!({"kind": "run", "command": ["true"]})
+        *tasks,
+        serde_json::json!([
+            {"id": "r", "task": {"command": {"kind": "run", "command": ["true"]}}},
+            {"id": "c", "task": "info"}])
     );
     assert!(
         Cli::try_parse_from([
@@ -98,7 +100,7 @@ fn workflow_submit_sends_inputs_as_strings_and_json_values() {
     std::fs::write(
         &path,
         r#"{"contract_version":2,"jobs":[{"id":"a","graph":{"tasks":[
-            {"id":"r","command":{"kind":"run","command":["true"]}}]}}]}"#,
+            {"id":"r","task":{"command":{"kind":"run","command":["true"]}}}]}}]}"#,
     )
     .unwrap();
     let file = path.to_str().unwrap();
@@ -141,7 +143,7 @@ fn workflow_submit_sends_the_text_of_a_file_as_a_string_input() {
     std::fs::write(
         &path,
         r#"{"contract_version":2,"jobs":[{"id":"a","graph":{"tasks":[
-            {"id":"r","command":{"kind":"run","command":["true"]}}]}}]}"#,
+            {"id":"r","task":{"command":{"kind":"run","command":["true"]}}}]}}]}"#,
     )
     .unwrap();
     let brief = dir.path().join_local("brief.md");
@@ -162,25 +164,16 @@ fn workflow_submit_sends_the_text_of_a_file_as_a_string_input() {
     );
 }
 
-/// 선언한 task 의 명령은 적힌 그대로 가고, `--task` 는 요청의 `task` 로 간다.
+/// `--best-effort` 는 정의가 아니라 요청에 실린다.
 #[test]
-fn workflow_submit_keeps_declared_tasks_and_names_the_task_to_run_alone() {
+fn best_effort_goes_beside_the_definition() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join_local("run.json");
-    std::fs::write(
-        &path,
-        r#"{"contract_version":2,
-            "tasks":{"check":{"command":{"kind":"run","command":["true"]}}},
-            "jobs":[{"id":"a","graph":{"tasks":[{"id":"c","use":"check"}]}}]}"#,
-    )
-    .unwrap();
+    std::fs::write(&path, r#"{"contract_version":2,"jobs":[]}"#).unwrap();
     let file = path.to_str().unwrap();
-    let r = req(&["tasty", "agent", "workflow-submit", file, "--task", "check"]);
-    assert_eq!(
-        r.params["workflow"]["tasks"]["check"]["command"],
-        serde_json::json!({"kind": "run", "command": ["true"]})
-    );
-    assert_eq!(r.params["task"], "check");
-    let all = req(&["tasty", "agent", "workflow-submit", file]);
-    assert!(all.params.get("task").is_none());
+    let plain = req(&["tasty", "agent", "workflow-submit", file]);
+    assert!(plain.params.get("durability").is_none());
+    let r = req(&["tasty", "agent", "workflow-submit", file, "--best-effort"]);
+    assert_eq!(r.params["durability"], "best_effort");
+    assert_eq!(r.params["workflow"], plain.params["workflow"]);
 }

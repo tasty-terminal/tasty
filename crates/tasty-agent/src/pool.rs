@@ -281,7 +281,7 @@ pub fn parse_create_output(stdout: &str) -> Result<Option<PoolElement>, String> 
     Ok(made)
 }
 
-/// 풀에서 요소 하나를 받으라는 요청. 입력 binding 의 `take` 와 요소 타입 workflow 입력의 값이 이 모양이다.
+/// 풀에서 요소 하나를 받으라는 요청. 요소 타입 입력 필드에 이 모양을 준다.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TakeRequest {
@@ -300,7 +300,7 @@ pub struct HeldRef {
     pub id: String,
 }
 
-/// 요소 타입 workflow 입력에 주는 값. 풀에서 새로 받으라는 요청이거나, 터미널이 받아 둔 요소다.
+/// 요소 타입 입력에 주는 값. 풀에서 새로 받으라는 요청이거나, 터미널이 받아 둔 요소다.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ElementSource {
     Take(TakeRequest),
@@ -308,7 +308,7 @@ pub enum ElementSource {
 }
 
 impl ElementSource {
-    /// workflow 입력 값을 읽는다. `{"take": "<풀>", "input"?: …}` 이거나 `{"held": {"pool", "id"}}` 다.
+    /// 입력 값을 읽는다. `{"take": "<풀>", "input"?: …}` 이거나 `{"held": {"pool", "id"}}` 다.
     pub fn from_value(value: &Value) -> Result<Self, String> {
         let shape = || {
             "a pool element input takes {\"take\": \"<pool>\", \"input\"?: ...} or \

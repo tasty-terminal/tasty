@@ -1,5 +1,4 @@
 {
   "code": -32603,
-  "message": "memory db error: memory unit aborted by an earlier storage failure: database or disk is full",
-  "data": { "storage_failure": "disk_full", "outcome": "unknown" }
+  "message": "workflow store: memory request outcome unknown: db error: memory unit aborted by an earlier storage failure: database or disk is full"
 }

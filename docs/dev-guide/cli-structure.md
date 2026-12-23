@@ -220,7 +220,7 @@ child 목록과 workflow를 AI에게 주는 기본 텍스트 형식이다. 표�
 | b | - | lint | ready |
 ```
 
-- 저장된 workflow 실행의 `workflow-get`은 같은 형식의 표 둘을 빈 줄로 나눠 쓴다. 앞은 job 표(id는 job id, parents는 `needs`, 열은 `start_when`·`state`·`note`), 뒤는 `job` 열이 붙은 task 표다.
+- `workflow-get`은 같은 형식의 표 둘을 빈 줄로 나눠 쓴다. 앞은 job 표(id는 job id, parents는 `needs`, 열은 `start_when`·`state`·`note`), 뒤는 task 표(id는 자리 id, 열은 `state`·`job`·`task_run`·`note`)다. 앞 job의 결과를 읽는 관계는 job 표의 parents로만 보인다.
 - 값 없음은 `-`다. 값이 정확히 `-`인 경우와 구분하지 않으므로 필요하면 `--format json`을 쓴다.
 - 부모가 여럿이면 공백 없이 쉼표로 잇고, 같은 id는 한 번만 적으며, id 순으로 정렬한다. 표에 없는 부모도 그대로 적는다.
 - 행 순서는 뿌리를 id 순으로 두는 깊이 우선 전위 순회다. 형제도 id 순으로 방문하고, 부모가 여럿인 행은 처음 닿는 자리에 한 번만 둔다. 표 밖의 부모만 가진 행은 뿌리다. 순환이라 뿌리에서 닿지 않는 행은 가장 작은 id부터 이어서 걷는다.
@@ -228,7 +228,7 @@ child 목록과 workflow를 AI에게 주는 기본 텍스트 형식이다. 표�
 - 값 안의 `\`는 `\\`, `|`는 `\|`, 줄바꿈은 `\n`, 캐리지 리턴은 `\r`로 적고, 그 밖의 제어 문자는 지운다. `parents` 셀의 id 안 쉼표는 `\,`로 적는다.
 - 빈 표는 머리 두 줄이고 종료 코드는 0이다.
 
-workflow의 열은 [에이전트 러너](agent-runner.md)의 workflow 조회 절에, child의 열은 [child 터미널](../features/child-terminal/index.md#children-출력)에 있다. `terminal tree`는 같은 child 열로 여러 단계 트리를 낸다([트리 조회](../features/child-terminal/index.md#트리-조회)).
+child의 열은 [child 터미널](../features/child-terminal/index.md#children-출력)에 있다. `terminal tree`는 같은 child 열로 여러 단계 트리를 낸다([트리 조회](../features/child-terminal/index.md#트리-조회)).
 
 ## 호스트 오류 출력 (`rpc_error.rs`)
 
@@ -333,8 +333,8 @@ CLI는 요청 params에 예약 키 `_tasty_context`(객체)를 붙인다.
 
 - 대상 선택(`resolve_surface_id`·`"this"`).
 - close 계열의 호출자 자기 보호(`caller_surface_id`).
-- `agent task-create`·`agent task-graph-submit`(`--dry-run` 포함)의 생성자 기록(`caller_surface_id`).
-  호스트는 이 값을 작업의 `created_by_surface`로 남긴다.
+- `agent task-create`·`agent workflow-submit`·`agent workflow-run`의 생성자 기록(`caller_surface_id`).
+  호스트는 이 값을 workflow 실행의 `created_by_surface`로 남긴다.
 
 세 가지는 목적이 달라 한 규칙으로 묶지 않는다.
 

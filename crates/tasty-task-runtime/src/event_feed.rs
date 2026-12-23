@@ -10,15 +10,14 @@ const MAX_PENDING: usize = 4096;
 #[derive(Debug, Clone, PartialEq)]
 pub enum AgentEvent {
     /// 종료 상태만 알린다. 중간 상태의 모든 변경을 추적하는 피드는 아니다.
-    /// 다시 조회할 때 쓰는 식별자(회차·revision)와 건너뛴 이유만 싣는다.
+    /// 다시 조회할 때 쓰는 식별자만 싣는다. `run_id` 는 task 실행, `task_id` 는 그것이 돈 정의다.
     TaskFinished {
-        workspace_id: u32,
+        run_id: String,
         task_id: String,
         state: &'static str,
         attempt_id: Option<String>,
         revision: Option<u64>,
         terminal_id: Option<String>,
-        skip: Option<tasty_agent::SkipReason>,
     },
     BarrierClosed {
         name: String,
@@ -89,13 +88,12 @@ mod tests {
 
     fn finished(id: &str) -> AgentEvent {
         AgentEvent::TaskFinished {
-            workspace_id: 1,
-            task_id: id.to_string(),
+            run_id: id.to_string(),
+            task_id: "build".to_string(),
             state: "succeeded",
             attempt_id: None,
             revision: None,
             terminal_id: None,
-            skip: None,
         }
     }
 

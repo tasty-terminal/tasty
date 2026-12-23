@@ -1,6 +1,6 @@
 //! 종결 뒤 풀 요소·예산 예약·handle 반환.
 //!
-//! task 가 성공으로 끝나면 그 요소는 정의의 연결대로 받는 task 로 옮기고, 받는 task 가 없으면 풀로 돌려준다.
+//! task 가 성공으로 끝나면 요청이 남기라고 한 요소만 그 실행의 것으로 두고 나머지는 풀로 돌려준다.
 //! 실행 전에 요소를 받는 일은 [`super::elements`] 가 한다.
 
 use std::time::{Duration, Instant};
@@ -16,7 +16,7 @@ const SWEEP_EVERY: Duration = Duration::from_secs(1);
 pub(super) const SWEEP_AFTER_MS: u64 = 5_000;
 
 impl HostExecutor {
-    /// 끝난 task 가 쥔 요소를 뒤 task 로 넘기거나 풀로 돌려준다.
+    /// 끝난 task 가 쥔 요소를 풀로 돌려준다.
     pub(super) fn settle_elements(&mut self, task_id: &TaskId) {
         self.drop_element_job(task_id);
         let pools = self.ctx.pools.clone();
@@ -42,8 +42,8 @@ impl HostExecutor {
         }
     }
 
-    /// 끝났거나 지워진 task 에 남은 요소를 찾아 정리한다. 종결을 처리하는 쪽이 놓친 것과, 넘겨받고 실행되지
-    /// 않은 채 끝난 task 의 것이 대상이다.
+    /// 끝났거나 지워진 task 에 남은 요소를 찾아 정리한다. 종결을 처리하는 쪽이 놓친 것이
+    /// 대상이다.
     pub(super) fn sweep_elements(&mut self) {
         if self.next_sweep.is_some_and(|at| Instant::now() < at) {
             return;
@@ -82,8 +82,8 @@ impl HostExecutor {
         self.confirmed_ends.remove(task_id);
         self.close_finished_session(task_id);
         self.late.forget(task_id);
-        if let Some(ws) = self.held_turns.remove(task_id) {
-            self.ctx.agent_turns.release(ws, task_id);
+        if self.held_turns.remove(task_id) {
+            self.ctx.agent_turns.release(task_id);
         }
         self.gate_waits.remove(task_id);
         self.settle_elements(task_id);

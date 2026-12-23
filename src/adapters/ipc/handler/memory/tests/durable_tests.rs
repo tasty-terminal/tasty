@@ -177,10 +177,8 @@ fn marks_durability(body: &str) -> bool {
 /// `every_marking_helper_marks_its_reply`가 확인한다.
 const MARKING_HELPERS: &[(&str, &str)] = &[
     ("reply_after_record", include_str!("../../approval.rs")),
-    (
-        "submit_response",
-        include_str!("../../agent/workflow_run.rs"),
-    ),
+    ("submitted", include_str!("../../agent/workflow_run.rs")),
+    ("command_slot", include_str!("../../agent/task.rs")),
 ];
 
 #[test]
@@ -296,9 +294,9 @@ fn every_memory_write_reports_a_fallback_store_as_not_durable() {
         include_str!("../../agent/ratelimit.rs"),
         include_str!("../../agent/report.rs"),
         include_str!("../../agent/task.rs"),
-        include_str!("../../agent/task_graph_submit.rs"),
         include_str!("../../agent/task_reduce.rs"),
         include_str!("../../agent/workflow_run.rs"),
+        include_str!("../../agent/workflow_view.rs"),
         include_str!("../../approval/read.rs"),
         include_str!("../../approval/request.rs"),
         include_str!("../../approval/respond.rs"),
@@ -318,9 +316,10 @@ fn every_memory_write_reports_a_fallback_store_as_not_durable() {
         {
             continue;
         }
-        let arm = format!("\"{method}\" =>");
-        let at = router
-            .find(&arm)
+        // 한 핸들러가 메서드 둘을 받는 팔은 이름을 `|` 로 잇는다.
+        let at = ["=>", "|"]
+            .iter()
+            .find_map(|next| router.find(&format!("\"{method}\" {next}")))
             .unwrap_or_else(|| panic!("라우터에 `{method}` arm 이 없다"));
         let after = &router[at..];
         let call_at = after
@@ -360,48 +359,35 @@ fn every_memory_write_reports_a_fallback_store_as_not_durable() {
     );
 }
 
-fn graph(durability: Option<&str>) -> Value {
-    let mut g = json!({"contract_version": 2, "tasks": [
-        {"id": "only", "command": {"kind": "custom", "ipc_method": "system.ping", "params": {}}}]});
-    if let Some(d) = durability {
-        g["durability"] = json!(d);
-    }
-    json!({"graph": g})
-}
-
 #[test]
-fn a_fallback_store_refuses_a_graph_that_needs_a_restart_to_survive() {
+fn a_fallback_store_refuses_a_submission_that_needs_a_restart_to_survive() {
     let mut core = core_with(Some(fallback()));
-    for method in ["agent.task_graph_validate", "agent.task_graph_submit"] {
-        let e = call_raw(&mut core, method, graph(None))
+    core.workflows.start(&core.tasks);
+    let task = json!({"command": {"kind": "custom", "ipc_method": "system.ping"}});
+    let workflow = json!({"contract_version": 2, "jobs": [
+        {"id": "main", "graph": {"tasks": [{"id": "only", "task": task}]}}]});
+    let submissions = [
+        ("agent.workflow_submit", json!({ "workflow": workflow })),
+        ("agent.task_create", json!({ "task": task })),
+    ];
+    for (method, params) in &submissions {
+        let error = call_raw(&mut core, method, params.clone())
             .error
-            .unwrap_or_else(|| panic!("{method} 이 비영속 저장소에서 기본 그래프를 받았다"));
-        assert_eq!(e.code, -32602, "{method}");
-        let data = e.data.expect("data");
-        assert_eq!(data["location"], json!("/durability"), "{method}");
-        assert_eq!(data["store_durable"], json!(false), "{method}");
+            .unwrap_or_else(|| panic!("{method} 이 비영속 저장소에서 기본 제출을 받았다"));
+        assert_eq!(error.code, -32602, "{method}");
+        let data = error.data.expect("data");
+        assert_eq!(data["location"], "/durability", "{method}");
+        assert_eq!(data["store_durable"], false, "{method}");
     }
-    let tasks = call(&mut core, "agent.task_list", json!({"workspace_id": 1}));
-    assert_eq!(
-        tasks["tasks"],
-        json!([]),
-        "거절한 그래프의 task 가 남았다: {tasks}"
-    );
+    let total = |core: &mut _| call(core, "agent.workflow_list", json!({}))["total"].clone();
+    assert_eq!(total(&mut core), 0, "거절한 제출의 실행이 남았다");
 
-    let ok = call(
-        &mut core,
-        "agent.task_graph_submit",
-        graph(Some("best_effort")),
-    );
-    assert_eq!(ok["activated"], json!(true));
-    assert_eq!(ok["durability"], json!("best_effort"));
-    assert_eq!(ok["durable"], json!(false));
-}
-
-#[test]
-fn a_durable_store_runs_graphs_without_an_opt_in() {
-    let mut core = core_with(None);
-    let ok = call(&mut core, "agent.task_graph_submit", graph(None));
-    assert_eq!(ok["durability"], json!("required"));
-    assert!(ok.get("durable").is_none(), "{ok}");
+    for (method, params) in submissions {
+        let mut params = params;
+        params["durability"] = json!("best_effort");
+        let accepted = call(&mut core, method, params);
+        assert_eq!(accepted["durable"], false, "{method}: {accepted}");
+    }
+    assert_eq!(total(&mut core), 2);
+    core.workflows.engine.request_stop();
 }

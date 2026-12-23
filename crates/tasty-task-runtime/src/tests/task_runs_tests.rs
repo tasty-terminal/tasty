@@ -9,6 +9,8 @@ use tasty_agent::pool::{HeldRef, TakeRequest};
 use tasty_memory::MemoryStore;
 use tasty_memory::testing::faults::{Faults, FaultyStore};
 use tasty_memory::writer::MemoryAccess;
+use tasty_network_nodes::placement::{self, Failure, Found, Submitted};
+use tasty_network_nodes::{Needs, WorkflowNodes};
 use tasty_utils::local_path::LocalPathExt as _;
 use tasty_utils::test_wait::holds_by_every;
 
@@ -168,8 +170,7 @@ impl Host {
         let id = run.to_string();
         self.svc
             .with_memory(move |mem| {
-                let seq = std::sync::atomic::AtomicU64::new(0);
-                let mut store = TaskStore::new(mem, HOST_OWNER, &seq);
+                let mut store = TaskStore::new(mem, HOST_OWNER);
                 store.set_state(WS, &id, TaskState::Running, 1)?;
                 store.complete(WS, &id, end.clone(), 1).map(drop)
             })
@@ -522,10 +523,10 @@ fn only_a_succeeded_run_is_released_on_request() {
 fn releasing_an_id_that_is_not_a_run_leaves_assignments_alone() {
     let dirs = Dirs::new();
     let host = dirs.stopped_host();
-    host.holds("t-graph");
-    let refused = host.desk.release("t-graph", "place").unwrap_err();
-    assert_eq!(refused, Unanswered("no task run t-graph".into()));
-    assert_eq!(holders(host.svc.pools(), "dirs"), ["t-graph"]);
+    host.holds("t-other");
+    let refused = host.desk.release("t-other", "place").unwrap_err();
+    assert_eq!(refused, Unanswered("no task run t-other".into()));
+    assert_eq!(holders(host.svc.pools(), "dirs"), ["t-other"]);
 }
 
 #[test]
@@ -574,23 +575,203 @@ fn a_release_during_a_handover_is_asked_again() {
     assert!(dirs.saved_holders().is_empty());
 }
 
+/// 요소를 쥔 실행과 끝나지 않은 실행은 지우지 않는다. 지운 뒤에는 같은 키로 새로 요청할 수 있다.
 #[test]
-fn a_run_is_not_deleted_on_request() {
+fn only_a_settled_run_is_deleted() {
     let dirs = Dirs::new();
     let host = dirs.stopped_host();
     let run = host.ended_holding("k1", success());
-    for (cascade, force) in [(false, false), (true, false), (false, true), (true, true)] {
-        let opts = tasty_agent::task::TaskDeleteOpts { cascade, force };
-        let scope = host.svc.host_scope();
-        let refused = host.svc.task_delete(&scope, WS, &run, opts);
-        assert!(
-            matches!(&refused, Err(AgentError::InvalidArgument(why)) if why.contains(&run)),
-            "{refused:?}"
-        );
-    }
+    assert!(!host.desk.settled(&run).unwrap());
+    assert!(host.desk.delete(&run).is_err());
     assert_eq!(host.desk.find("k1").unwrap(), Some(run.clone()));
     host.desk.release(&run, "place").unwrap();
+    assert!(host.desk.settled(&run).unwrap());
+    host.desk.delete(&run).unwrap();
+    assert_eq!(host.desk.find("k1").unwrap(), None);
+    assert!(host.desk.status(&run).is_err());
+    // 없는 실행은 이미 정리된 것이다.
+    assert!(host.desk.settled(&run).unwrap());
+    host.desk.delete(&run).unwrap();
+
+    let waiting = host.run("k1", sh("true"));
+    assert_ne!(waiting, run);
+    assert!(!host.desk.settled(&waiting).unwrap());
+    assert!(host.desk.delete(&waiting).is_err());
+}
+
+fn held(id: &str) -> HeldRef {
+    HeldRef {
+        pool: "dirs".into(),
+        id: id.into(),
+    }
+}
+
+/// 터미널이 쥔 요소를 요청에 앞서 확보하면 `Held` 로 요청한 실행이 그 요소로 돈다.
+#[test]
+fn a_run_takes_the_element_that_was_set_aside_for_it() {
+    let dirs = Dirs::new();
+    let host = dirs.host();
+    let element = outsider_takes(host.svc.pools(), "dirs", 7).expect("a free element");
+    host.desk.hold("req-1", &[held(&element.id)]).unwrap();
+    assert_eq!(host.desk.holders().unwrap(), ["req-1"]);
+    // 이미 확보된 요소는 다시 확보하지 못한다.
+    assert_eq!(
+        host.desk.hold("req-2", &[held(&element.id)]),
+        Err(HoldRefused::NotHeld {
+            pool: "dirs".into(),
+            id: element.id.clone()
+        })
+    );
+    let run = host.placed("k1", "true", ElementOrigin::Held(held(&element.id)), true);
+    assert_eq!(host.ended(&run).state, TaskState::Succeeded);
+    host.holders_become(&[&run]);
+    assert!(host.desk.holders().unwrap().is_empty());
+    // 받아 간 뒤의 회수는 실행의 요소를 건드리지 않는다.
+    host.desk.end_hold("req-1").unwrap();
+    host.desk.undo_hold("req-1");
+    host.holders_become(&[&run]);
+}
+
+/// 받아 간 실행이 없는 채 호스트가 다시 뜨면, 남은 이름을 보고 풀에 돌려준다.
+#[test]
+fn an_element_set_aside_and_never_taken_is_collected_after_a_restart() {
+    let dirs = Dirs::new();
+    let host = dirs.stopped_host();
+    let element = outsider_takes(host.svc.pools(), "dirs", 7).expect("a free element");
+    host.desk.hold("req-1", &[held(&element.id)]).unwrap();
+    drop(host);
+
+    let host = dirs.stopped_host();
+    assert_eq!(host.desk.holders().unwrap(), ["req-1"]);
+    assert_eq!(holders(host.svc.pools(), "dirs"), ["other"]);
+    dirs.block_assignments();
+    assert!(host.desk.end_hold("req-1").is_err());
+    dirs.allow_assignments();
+    host.desk.end_hold("req-1").unwrap();
+    assert!(host.desk.holders().unwrap().is_empty());
     assert!(holders(host.svc.pools(), "dirs").is_empty());
+    host.desk.end_hold("req-1").unwrap();
+}
+
+#[test]
+fn an_element_set_aside_goes_back_to_its_terminal_when_the_request_is_dropped() {
+    let dirs = Dirs::new();
+    let host = dirs.stopped_host();
+    let element = outsider_takes(host.svc.pools(), "dirs", 7).expect("a free element");
+    host.desk.hold("req-1", &[held(&element.id)]).unwrap();
+    assert_eq!(
+        host.svc.pools().terminal_owner_of("dirs", &element.id),
+        None
+    );
+    host.desk.undo_hold("req-1");
+    assert!(host.desk.holders().unwrap().is_empty());
+    assert_eq!(
+        host.svc.pools().terminal_owner_of("dirs", &element.id),
+        Some(surface(7))
+    );
+}
+
+/// 확보한 요소를 받는 실행이 다른 자원을 받지 못해 끝나면, 요소는 확보한 이름에 남아 원래 터미널로 돌아간다.
+#[test]
+fn a_run_that_only_tries_leaves_the_element_set_aside_when_the_budget_is_short() {
+    let dirs = Dirs::new();
+    let host = dirs.host();
+    host.svc
+        .budget()
+        .set_limits([("seat".to_string(), 1)].into());
+    let element = outsider_takes(host.svc.pools(), "dirs", 7).expect("a free element");
+    let tries = |key: &str, seats: u32, script: &str, from: Option<ElementOrigin>| {
+        let mut content = match from {
+            Some(_) => placed(script),
+            None => sh(script),
+        };
+        content["metadata"] =
+            json!({"workflow_admission": "try", "resources": {"limits": {"seat": seats}}});
+        let mut asked = host.asks(key, content);
+        asked
+            .elements
+            .extend(from.map(|from| ("place".to_string(), from)));
+        host.desk.request(asked).unwrap()
+    };
+    let blocker = tries("k0", 1, &waits_for_gate(&dirs), None);
+    host.until(&blocker, |s| *s == TaskState::Running);
+
+    host.desk.hold("req-1", &[held(&element.id)]).unwrap();
+    let given = || Some(ElementOrigin::Held(held(&element.id)));
+    let busy = tries("k1", 1, "true", given());
+    failure(&host.ended(&busy));
+    assert!(matches!(
+        host.desk.admission(&busy).unwrap(),
+        Admission::Busy { .. }
+    ));
+    assert_eq!(host.desk.holders().unwrap(), ["req-1"]);
+    host.desk.undo_hold("req-1");
+    assert_eq!(
+        host.svc.pools().terminal_owner_of("dirs", &element.id),
+        Some(surface(7))
+    );
+
+    // 대조: 자리가 나면 같은 요소를 받아 돈다.
+    open_gate(&dirs);
+    host.ended(&blocker);
+    host.desk.hold("req-2", &[held(&element.id)]).unwrap();
+    let run = tries("k2", 1, "true", given());
+    assert_eq!(host.ended(&run).state, TaskState::Succeeded);
+    assert!(host.desk.holders().unwrap().is_empty());
+}
+
+/// 바로 받을 수 있을 때만 받기로 한 실행은 자원이 없으면 기다리지 않고 끝난다.
+#[test]
+fn a_run_that_only_tries_does_not_wait_for_an_element() {
+    let dirs = Dirs::new();
+    let host = dirs.host();
+    let tries = |key: &str| {
+        let mut content = placed("true");
+        content["metadata"] = json!({"workflow_admission": "try"});
+        let mut asked = host.asks(key, content);
+        asked.elements.insert("place".into(), take());
+        host.desk.request(asked).unwrap()
+    };
+    let decided = |run: &str| {
+        let mut seen = Admission::Pending;
+        holds_by_every(Instant::now() + WAIT, Duration::from_millis(10), |_| {
+            seen = host.desk.admission(run).unwrap();
+            seen != Admission::Pending
+        });
+        seen
+    };
+    let taken = outsider_takes(host.svc.pools(), "dirs", 7).expect("a free element");
+    let busy = tries("k1");
+    let Admission::Busy { reason } = decided(&busy) else {
+        panic!("{:?}", host.desk.status(&busy));
+    };
+    assert!(reason.contains("'dirs'"), "{reason}");
+    failure(&host.ended(&busy));
+    // 받지 않은 실행의 기록은 정리를 확인하고 지운다.
+    assert!(holds_by_every(
+        Instant::now() + WAIT,
+        Duration::from_millis(10),
+        |_| host.desk.settled(&busy).unwrap()
+    ));
+    host.desk.delete(&busy).unwrap();
+    assert_eq!(host.desk.find("k1").unwrap(), None);
+
+    // 대조: 표지가 없는 실행은 같은 때에 기다린다.
+    let waits = host.placed("k2", "true", take(), false);
+    assert_eq!(host.desk.admission(&waits).unwrap(), Admission::Admitted);
+    tasty_utils::time::sleep(Duration::from_millis(200));
+    assert_eq!(host.desk.status(&waits).unwrap().state, TaskState::Ready);
+    host.svc
+        .pools()
+        .release_terminal("dirs", &taken.id)
+        .unwrap();
+    assert_eq!(host.ended(&waits).state, TaskState::Succeeded);
+    host.holders_become(&[]);
+
+    // 요소가 있으면 받아서 돈다.
+    let run = tries("k3");
+    assert_eq!(decided(&run), Admission::Admitted);
+    assert_eq!(host.ended(&run).state, TaskState::Succeeded);
 }
 
 #[test]
@@ -610,13 +791,9 @@ fn a_run_that_cannot_run_fails_with_the_reason() {
     assert!(ends(missing).message.contains("is not stored"));
 
     let mut content = sh("true");
-    content["placement"] = json!("network");
+    content["placement"] = json!("elsewhere");
     let why = ends(host.asks("k2", content));
     assert_eq!(why.location.as_deref(), Some("/placement"));
-
-    let content = sh("echo ${task.other.output}");
-    let why = ends(host.asks("k3", content));
-    assert_eq!(why.location.as_deref(), Some("/command"));
 
     // 입력이 타입에 맞지 않는다. 요소를 차지하지 않는다.
     let mut content = placed("true");
@@ -632,6 +809,89 @@ fn a_run_that_cannot_run_fails_with_the_reason() {
     let stored = files::find(&dirs.at("defs"), &asked.task_id, None).unwrap();
     std::fs::write(&stored.path, "not json").unwrap();
     ends(asked);
+}
+
+/// 맡은 제출을 적고 바로 성공으로 답하는 머신 하나.
+#[derive(Default)]
+struct OneMachine {
+    submitted: Mutex<Vec<Value>>,
+}
+
+impl WorkflowNodes for OneMachine {
+    fn is_master(&self) -> bool {
+        true
+    }
+
+    fn choose(&self, _: &Needs, _: bool) -> Result<placement::Choice, String> {
+        Ok(placement::Choice {
+            ready: vec![placement::Candidate {
+                device_id: "id-a".into(),
+                name: "a".into(),
+            }],
+            notes: Vec::new(),
+        })
+    }
+
+    fn submit(&self, _: &str, _: &str, workflow: &Value) -> Result<Submitted, Failure> {
+        self.submitted.lock().unwrap().push(workflow.clone());
+        Ok(Submitted::Accepted)
+    }
+
+    fn find(&self, _: &str, _: &str) -> Result<Found, Failure> {
+        Ok(Found::Here)
+    }
+
+    fn read(&self, _: &str, _: &str) -> Result<Option<Value>, Failure> {
+        Ok(Some(json!({"workflow": {"state": "finished", "jobs": [
+            {"state": "succeeded", "result": {"outputs": {"output": 0}}}]}})))
+    }
+
+    fn cancel(&self, _: &str, _: &str) -> Result<(), Failure> {
+        Ok(())
+    }
+
+    fn settled(&self, _: &str, _: &str) -> Result<bool, Failure> {
+        Ok(true)
+    }
+
+    fn hold_key(&self, _: &str, _: &str) -> Result<bool, Failure> {
+        Ok(true)
+    }
+
+    fn instance(&self, _: &str) -> Result<Option<String>, Failure> {
+        Ok(Some("first".into()))
+    }
+
+    fn start_runner(&self, _: &str) -> Result<(), Failure> {
+        Ok(())
+    }
+}
+
+#[test]
+fn a_network_task_whose_only_input_is_taken_there_is_handed_over() {
+    let dirs = Dirs::new();
+    let mut host = dirs.host();
+    let machine = Arc::new(OneMachine::default());
+    host.svc = host.svc.with_network(machine.clone());
+    let mut content = placed("true");
+    content["placement"] = json!("network");
+    let mut asked = host.asks("k1", content);
+    assert_eq!(asked.input, json!({}));
+    asked.elements.insert("place".into(), take());
+    let run = host.desk.request(asked).unwrap();
+    let status = host.ended(&run);
+    assert_eq!(status.state, TaskState::Succeeded, "{status:?}");
+    assert_eq!(status.output, Some(json!(0)));
+    let submitted = machine.submitted.lock().unwrap();
+    let [request] = &submitted[..] else {
+        panic!("{submitted:?}");
+    };
+    // 요소는 맡은 머신에서 받으므로 이 머신의 풀은 그대로다.
+    assert_eq!(
+        request.pointer("/workflow/jobs/0/graph/tasks/0/bindings"),
+        Some(&json!({"place": {"take": "dirs"}}))
+    );
+    host.holders_become(&[]);
 }
 
 #[test]
@@ -695,9 +955,10 @@ fn an_element_is_handed_over_across_a_recreated_workspace() {
     host.holders_become(&[]);
 }
 
-/// 오래전에 끝난 실행은 부팅 정리가 지운다. 요소를 쥔 실행은 남아 그 요소를 돌려줄 수 있다.
+/// 오래전에 끝난 실행도 지워도 된다고 할 때까지 남는다. 결과를 옮겨 적는 쪽이 그때까지 읽는다. 요소를 쥔 실행은
+/// 그 뒤에도 남아 요소를 돌려줄 수 있다.
 #[test]
-fn old_runs_are_deleted_at_boot_unless_they_hold_an_element() {
+fn old_runs_are_deleted_only_once_it_is_allowed_and_not_while_they_hold_an_element() {
     let dirs = Dirs::new();
     let host = dirs.stopped_host();
     let plain = host.run("k1", sh("true"));
@@ -709,10 +970,53 @@ fn old_runs_are_deleted_at_boot_unless_they_hold_an_element() {
     drop(host);
 
     let host = dirs.host();
-    assert_eq!(host.desk.find("k1").unwrap(), None);
+    // 러너가 도는 동안에도 남는다.
+    let later = host.run("k3", sh("true"));
+    host.ended(&later);
+    assert_eq!(host.desk.find("k1").unwrap(), Some(plain.clone()));
+    assert_eq!(
+        host.desk.status(&plain).unwrap().state,
+        TaskState::Succeeded
+    );
+
+    host.svc.allow_run_cleanup();
+    assert!(holds_by_every(
+        Instant::now() + WAIT,
+        Duration::from_millis(10),
+        |_| host.desk.find("k1").unwrap().is_none()
+    ));
     assert!(host.desk.status(&plain).is_err());
+    // 얼마 전에 끝난 실행과 요소를 쥔 실행은 남는다.
+    assert_eq!(host.desk.find("k3").unwrap(), Some(later));
     assert_eq!(host.desk.find("k2").unwrap(), Some(holding.clone()));
     host.holders_become(&[&holding]);
     host.desk.release(&holding, "place").unwrap();
     host.holders_become(&[]);
+}
+
+/// 취소는 러너가 시작하지 않은 실행에만 한다. 도는 실행과 끝난 실행은 그대로다.
+#[test]
+fn only_a_run_that_never_started_is_cancelled_as_unstarted() {
+    let dirs = Dirs::new();
+    let host = dirs.stopped_host();
+    let script = format!("echo x >> '{}'", dirs.at("log").display());
+    let waiting = host.run("k1", sh(&script));
+    assert!(host.desk.cancel_unstarted(&waiting).unwrap());
+    assert_eq!(
+        host.desk.status(&waiting).unwrap().state,
+        TaskState::Cancelled
+    );
+    // 이미 취소한 것은 다시 취소하지 않는다.
+    assert!(!host.desk.cancel_unstarted(&waiting).unwrap());
+    // 러너가 시작한다고 표시한 실행은 건드리지 않는다.
+    let starting = host.run("k2", sh(&script));
+    let mark = host.desk.scope.waker_hub().begin_start(WS, &starting);
+    assert!(!host.desk.cancel_unstarted(&starting).unwrap());
+    assert_eq!(host.desk.status(&starting).unwrap().state, TaskState::Ready);
+    drop(mark);
+    assert!(host.desk.cancel_unstarted(&starting).unwrap());
+    host.svc.host_runner_start(&host.svc.host_scope());
+    let run = host.run("k3", sh(&script));
+    host.ended(&run);
+    assert_eq!(dirs.lines("log"), 1);
 }

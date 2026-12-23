@@ -218,7 +218,7 @@ pub struct RunnerLoop<E: TaskExecutor> {
 #[derive(Debug, Clone)]
 pub struct Spawned {
     pub handle: DispatchHandle,
-    /// 이 회차가 Running 이 되며 가질 회차 id. v1 task 는 없다.
+    /// 이 회차가 Running 이 되며 가질 회차 id.
     pub attempt: Option<String>,
 }
 
@@ -313,7 +313,7 @@ impl<E: TaskExecutor> RunnerLoop<E> {
     /// 기록한 보고 뒤 같은 회차에서 이어 갈 후처리 handle. 저장소의 후처리 단계와 같은
     /// 규칙([`postprocess::next_run`])으로 정한다. 없으면 task 가 종결됐다.
     fn continuation(task: &Task, completion: &Completion, now_ms: u64) -> Option<DispatchHandle> {
-        let spec = task.contract.as_ref()?.postprocess.as_ref()?;
+        let spec = task.contract.postprocess.as_ref()?;
         match &completion.postprocess {
             None => matches!(completion.outcome, CompletionOutcome::Succeeded).then_some(
                 DispatchHandle::PostprocessPending {
@@ -342,8 +342,7 @@ impl<E: TaskExecutor> RunnerLoop<E> {
     /// 러너가 취소를 보기 전에 재시도된 task 의 옛 회차를 아직 지켜보는가. 저장소의 task 는 새 회차를
     /// 기다리므로 옛 회차를 지켜볼 이유가 없고, 남겨 두면 옛 실행이 계속 돌고 새 회차도 시작하지 못한다.
     fn holds_an_earlier_attempt(&self, task: &Task) -> bool {
-        matches!(task.state, TaskState::Waiting | TaskState::Ready)
-            && self.running.contains_key(&task.id)
+        matches!(task.state, TaskState::Ready) && self.running.contains_key(&task.id)
     }
 
     /// 한 tick. 상태 기록은 `set_state`/`complete` 클로저로 호출자가 위임.
@@ -505,7 +504,7 @@ impl<E: TaskExecutor> RunnerLoop<E> {
                 }
                 Err(e) => {
                     tracing::warn!("set_state(Running) for {} failed: {e}", task.id);
-                    let attempt = crate::task::attempt::next_attempt(task, now_ms).map(|a| a.id);
+                    let attempt = Some(crate::task::attempt::next_attempt(task, now_ms).id);
                     self.spawned
                         .insert(task.id.clone(), Spawned { handle, attempt });
                 }
@@ -537,7 +536,7 @@ impl<E: TaskExecutor> RunnerLoop<E> {
                     task.attempt.as_ref().map(|a| &a.id) == entry.attempt.as_ref()
                 }
                 TaskState::Ready => {
-                    crate::task::attempt::next_attempt(task, now_ms).map(|a| a.id) == entry.attempt
+                    Some(crate::task::attempt::next_attempt(task, now_ms).id) == entry.attempt
                 }
                 _ => false,
             };
@@ -605,10 +604,9 @@ mod stop_tests;
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
-
     use super::*;
-    use crate::task::{Task, TaskCommand};
+    use crate::task::Task;
+    use crate::task::runs::{echo, run_of};
 
     /// Mock executor: dispatch 카운터 + poll 결과 시나리오 큐.
     struct MockExec {
@@ -653,35 +651,10 @@ mod tests {
         }
     }
 
-    fn mk_task(id: &str, deps: &[&str]) -> Task {
+    fn mk_task(id: &str) -> Task {
         Task {
-            id: id.to_string(),
-            workspace_id: 1,
-            name: id.to_string(),
-            command: TaskCommand::Run {
-                command: vec!["true".into()],
-                cwd: None as Option<PathBuf>,
-            },
-            depends_on: deps.iter().map(|s| s.to_string()).collect(),
             state: TaskState::Ready,
-            created_at: 0,
-            started_at: None,
-            finished_at: None,
-            result: None,
-            on_failure: Default::default(),
-            metadata: Default::default(),
-            reserved_for_fallback: false,
-            created_by_surface: None,
-            contract: None,
-            typed_result: None,
-            graph_id: None,
-            input_snapshot: None,
-            accepted: None,
-            report_token: None,
-            attempt: None,
-            route: None,
-            skip: None,
-            run: None,
+            ..run_of(id, echo(), serde_json::Value::Null)
         }
     }
 
@@ -724,7 +697,7 @@ mod tests {
     fn ready_task_dispatches_and_running() {
         let mut runner = RunnerLoop::new(MockExec::new());
         let store = std::cell::RefCell::new(MockStore {
-            tasks: vec![mk_task("t-1", &[])],
+            tasks: vec![mk_task("t-1")],
         });
 
         let snapshot = store.borrow().tasks.clone();
@@ -760,7 +733,7 @@ mod tests {
         let store = std::cell::RefCell::new(MockStore {
             tasks: vec![Task {
                 state: TaskState::Running,
-                ..mk_task("t-1", &[])
+                ..mk_task("t-1")
             }],
         });
 
@@ -795,7 +768,7 @@ mod tests {
         }
         let mut runner = RunnerLoop::new(FailExec);
         let store = std::cell::RefCell::new(MockStore {
-            tasks: vec![mk_task("t-1", &[])],
+            tasks: vec![mk_task("t-1")],
         });
 
         // tick 1: dispatch Err → ImmediateFail handle + Ready→Running.
@@ -850,7 +823,7 @@ mod tests {
         }
         let mut runner = RunnerLoop::new(ToggleExec { calls: 0 });
         let store = std::cell::RefCell::new(MockStore {
-            tasks: vec![mk_task("t-1", &[])],
+            tasks: vec![mk_task("t-1")],
         });
 
         // tick 1: Deferred → state 전이 없음, handle 미보관.
@@ -966,7 +939,7 @@ mod tests {
             released: std::cell::RefCell::new(Vec::new()),
         });
         let store = std::cell::RefCell::new(MockStore {
-            tasks: vec![mk_task("t-1", &[])],
+            tasks: vec![mk_task("t-1")],
         });
 
         // tick 1: Ready → Running, AwaitExternal handle 보관.
@@ -1062,7 +1035,7 @@ mod tests {
         let store = std::cell::RefCell::new(MockStore {
             tasks: vec![Task {
                 state: TaskState::Cancelled,
-                ..mk_task("t-1", &[])
+                ..mk_task("t-1")
             }],
         });
         let snap = store.borrow().tasks.clone();
@@ -1105,7 +1078,7 @@ mod tests {
         let store = std::cell::RefCell::new(MockStore {
             tasks: vec![Task {
                 state: TaskState::Succeeded,
-                ..mk_task("t-1", &[])
+                ..mk_task("t-1")
             }],
         });
         let snap = store.borrow().tasks.clone();
@@ -1137,7 +1110,7 @@ mod tests {
                 state: TaskState::Failed {
                     error: "boom".into(),
                 },
-                ..mk_task("t-1", &[])
+                ..mk_task("t-1")
             }],
         });
         let snap = store.borrow().tasks.clone();
@@ -1161,11 +1134,11 @@ mod tests {
             released: std::cell::RefCell::new(Vec::new()),
         };
         let mut runner = RunnerLoop::new(exec);
-        // self.running 에 아무것도 없음 — 예: 재시작 후 Skipped 로 이미 종결된 task.
+        // self.running 에 아무것도 없음 — 예: 재시작 전에 이미 종결된 task.
         let store = std::cell::RefCell::new(MockStore {
             tasks: vec![Task {
-                state: TaskState::Skipped,
-                ..mk_task("t-1", &[])
+                state: TaskState::Cancelled,
+                ..mk_task("t-1")
             }],
         });
         let snap = store.borrow().tasks.clone();

@@ -2,19 +2,19 @@
 //! 전이는 그 handle 로 끝까지 지켜보며, 풀 요소는 종결 뒤 한 번 돌려준다. 저장 실패는 실제 저장소에서 주입한다.
 
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use tasty_utils::local_path::LocalPathExt as _;
 
 use tasty_agent::runner::RunnerLoop;
-use tasty_agent::task::TaskCreateOpts;
-use tasty_agent::{OnFailure, TaskCommand, TaskState, TaskStore};
+use tasty_agent::{TaskState, TaskStore};
 use tasty_memory::testing::faults::{Faults, FaultyStore};
 use tasty_memory::{HOST_OWNER, MemoryStorage};
 
 use crate::pool::fixture::{define_slots, wants};
 use crate::runner_host::{HANDLE_KEY_PREFIX, HostExecutor, RunnerContext};
+use crate::test_runs::{run_of, sh, stored};
 
 const WAIT: Duration = Duration::from_secs(10);
 
@@ -22,7 +22,6 @@ fn ctx_on(memory: Arc<Mutex<dyn MemoryStorage>>) -> RunnerContext {
     RunnerContext {
         scope_stopping: Arc::new(AtomicBool::new(false)),
         memory: tasty_memory::writer::MemoryAccess::inline(memory),
-        agent_seq: Arc::new(AtomicU64::new(0)),
         host_ipc: Arc::new(OnceLock::new()),
         network: Arc::default(),
         task_waker_hub: Arc::new(crate::task_waker::TaskWakerHub::new()),
@@ -57,31 +56,12 @@ fn fixture(faults: Faults) -> Fixture {
     define_slots(&ctx.pools, dir.path(), "gpu", 1);
     {
         let mut guard = memory.lock().unwrap();
-        let opts = TaskCreateOpts {
-            created_by_surface: None,
-            workspace_id: 1,
-            name: "gpu".into(),
-            command: TaskCommand::Run {
-                command: vec![
-                    "sh".into(),
-                    "-c".into(),
-                    format!(
-                        "echo start >> {m}; sleep 0.3; echo end >> {m}",
-                        m = marker.display()
-                    ),
-                ],
-                cwd: None,
-            },
-            depends_on: vec![],
-            on_failure: OnFailure::Abort,
-            metadata: serde_json::Value::Null,
-            now_ms: 1000,
-        };
-        let mut contract = None;
-        wants(&mut contract, "gpu", "gpu");
-        TaskStore::new(&mut *guard, HOST_OWNER, &ctx.agent_seq)
-            .create_typed(opts, contract.expect("a contract"))
-            .unwrap();
+        let script = format!(
+            "echo start >> {m}; sleep 0.3; echo end >> {m}",
+            m = marker.display()
+        );
+        let run = wants(run_of("tr-gpu", sh(&script)), "gpu", "gpu");
+        stored(&mut *guard, run);
     }
     let runner = RunnerLoop::new(HostExecutor::new(ctx.clone()));
     Fixture {
@@ -100,9 +80,8 @@ fn tick(f: &mut Fixture, now: u64, running_fails: &AtomicU32) {
     super::settle::settle_unwatched_handles(ctx, 1, &mut Default::default(), |id| {
         runner.executor.watches(id)
     });
-    let seq = ctx.agent_seq.clone();
     let snapshot = ctx
-        .store(move |mem| TaskStore::new(mem, HOST_OWNER, seq.as_ref()).list(1))
+        .store(move |mem| TaskStore::new(mem, HOST_OWNER).list_in(1))
         .expect("list answered")
         .expect("list");
     let (for_set, for_res) = (ctx.clone(), ctx.clone());
@@ -120,10 +99,10 @@ fn tick(f: &mut Fixture, now: u64, running_fails: &AtomicU32) {
                     "running transition not answered".into(),
                 ));
             }
-            let (seq, id) = (for_set.agent_seq.clone(), id.clone());
+            let id = id.clone();
             for_set
                 .store(move |mem| {
-                    TaskStore::new(mem, HOST_OWNER, seq.as_ref())
+                    TaskStore::new(mem, HOST_OWNER)
                         .set_state(ws, &id, st.clone(), n)
                         .map(|_| ())
                 })
@@ -148,9 +127,7 @@ fn holders(f: &Fixture) -> usize {
 
 fn state(f: &Fixture) -> TaskState {
     let mut guard = f.memory.lock().unwrap();
-    let mut tasks = TaskStore::new(&mut *guard, HOST_OWNER, &f.ctx.agent_seq)
-        .list(1)
-        .unwrap();
+    let mut tasks = TaskStore::new(&mut *guard, HOST_OWNER).list_in(1).unwrap();
     tasks.pop().expect("task").state
 }
 
@@ -213,7 +190,7 @@ fn an_unanswered_handle_save_and_running_transition_start_the_attempt_once() {
 /// 보고하고 요소를 돌려준다.
 #[test]
 fn a_running_transition_that_committed_without_an_answer_is_polled_to_the_end() {
-    let mut f = fixture(Faults::default().writing("tasty.agent.typed_task."));
+    let mut f = fixture(Faults::default().writing("tasty.task_run.tr-"));
     Faults::arm(&f.faults.units_after_writing, 1);
     tick(&mut f, 1100, &AtomicU32::new(0));
     assert_eq!(

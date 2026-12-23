@@ -1,14 +1,14 @@
 //! `agent.task_run` stop 은 메인 스레드에서 러너 join 을 기다리지 않는다. 러너가 메인 스레드의 host
 //! 응답을 기다리는 중이어도 바로 응답하고, 러너가 끝나 회수되면 status 가 stopped 로 바뀐다.
 //! 러너의 응답 대기 상한을 길게 두어, 첫 dispatch 는 시험이 쥔 장벽을 풀 때까지 끝나지 않는다.
-use std::sync::atomic::AtomicU64;
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
-use tasty_agent::task::TaskCreateOpts;
-use tasty_agent::{OnFailure, TaskCommand, TaskStore};
+use tasty_agent::TaskStore;
+use tasty_agent::task::task_run::{RunDefinition, RunOrigin, new_run};
 use tasty_ipc::caller::CallerContext;
 use tasty_ipc::host_call::HostIpcInjector;
 use tasty_ipc::protocol::JsonRpcResponse;
@@ -31,11 +31,31 @@ fn task_run(core: &AppServices, engine: &mut EngineMut<'_>, action: &str) -> Val
         engine,
         &CallerContext::local(),
         json!(1),
-        &json!({ "workspace_id": 1, "action": action }),
+        &json!({ "action": action }),
     );
     response
         .result
         .unwrap_or_else(|| panic!("task_run {action}: {:?}", response.error))
+}
+
+/// 러너를 켜지 않고 `ready` 인 실행 하나를 저장한다. 본체는 host 요청 하나를 보낸다.
+fn stored_run(memory: &Mutex<dyn MemoryStorage>, key: &str) {
+    let content = json!({"command": {"kind": "custom", "ipc_method": "fake.spawn", "params": {}}});
+    let mut guard = memory.lock().unwrap();
+    let mut store = TaskStore::new(&mut *guard, HOST_OWNER);
+    let origin = RunOrigin {
+        key: key.into(),
+        task_id: "spawn".into(),
+        version: "1".into(),
+        input: Value::Null,
+        elements: BTreeMap::new(),
+        keep: Vec::new(),
+        refused: None,
+        retried: false,
+    };
+    let limit = store.record_limit();
+    let run = new_run(1, origin, RunDefinition::read(&content), 1000, limit);
+    store.create_run(&run).unwrap();
 }
 
 fn state(result: &Value) -> &str {
@@ -114,28 +134,8 @@ fn stop_answers_while_the_runner_waits_for_the_main_thread_and_status_reports_th
     core.tasks.set_host_dispatch_timeout(HELD_DISPATCH_TIMEOUT);
     let (_state, mut session) = crate::state::tests::test_state();
     let mut engine = session.borrow_mut();
-    {
-        let mut guard = memory.lock().unwrap();
-        let seq = AtomicU64::new(0);
-        let mut store = TaskStore::new(&mut *guard, HOST_OWNER, &seq);
-        for i in 0..READY_TASKS {
-            store
-                .create(TaskCreateOpts {
-                    created_by_surface: None,
-                    workspace_id: 1,
-                    name: format!("spawn-{i}"),
-                    command: TaskCommand::Custom {
-                        ipc_method: "fake.spawn".into(),
-                        params: json!({}),
-                        poll: None,
-                    },
-                    depends_on: vec![],
-                    on_failure: OnFailure::Abort,
-                    metadata: Value::Null,
-                    now_ms: 1000,
-                })
-                .unwrap();
-        }
+    for i in 0..READY_TASKS {
+        stored_run(&memory, &format!("spawn-{i}"));
     }
 
     let holder = hold_first(rx);
@@ -216,27 +216,7 @@ fn stop_on_a_crashed_runner_answers_stopped() {
     ));
     let (_state, mut session) = crate::state::tests::test_state();
     let mut engine = session.borrow_mut();
-    {
-        let mut guard = memory.lock().unwrap();
-        let seq = AtomicU64::new(0);
-        let mut store = TaskStore::new(&mut *guard, HOST_OWNER, &seq);
-        store
-            .create(TaskCreateOpts {
-                created_by_surface: None,
-                workspace_id: 1,
-                name: "spawn".into(),
-                command: TaskCommand::Custom {
-                    ipc_method: "fake.spawn".into(),
-                    params: json!({}),
-                    poll: None,
-                },
-                depends_on: vec![],
-                on_failure: OnFailure::Abort,
-                metadata: Value::Null,
-                now_ms: 1000,
-            })
-            .unwrap();
-    }
+    stored_run(&memory, "spawn");
 
     task_run(&core, &mut engine, "start");
     // crashed 표시는 스레드가 끝나기 전에 선다. 회수하지 않는 조회로 스레드 종료까지 본다.

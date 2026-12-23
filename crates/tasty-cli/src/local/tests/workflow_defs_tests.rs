@@ -102,7 +102,7 @@ fn written_form() -> Value {
             "input_mapping": {"stdin": true}}},
         "jobs": [{"id": "main", "graph": {"tasks": [
             {"id": "a", "use": "check", "bindings": {"sha": {"from_input": "sha"}}},
-            {"id": "b", "depends_on": ["a"], "command": {"kind": "run", "command": ["false"]}}]}}]})
+            {"id": "b", "depends_on": ["a"], "task": {"command": {"kind": "run", "command": ["false"]}}}]}}]})
 }
 
 fn files_under(dir: &Path) -> Vec<String> {
@@ -141,7 +141,7 @@ fn saving_moves_the_tasks_written_in_a_definition_to_the_task_folder() {
     let slots = saved.pointer("/jobs/0/graph/tasks").unwrap();
     for (slot, task) in slots.as_array().unwrap().iter().zip(&taken) {
         assert_eq!(slot["task"], json!(task.id));
-        assert!(slot.get("command").is_none() && slot.get("use").is_none());
+        assert!(slot.get("use").is_none());
         let kept = tasty_agent::task_def::files::find(&tasks, &task.id, None).unwrap();
         assert_eq!(
             tasty_agent::task_def::files::read(&kept).unwrap(),
@@ -162,8 +162,10 @@ fn a_definition_with_a_broken_task_stores_nothing() {
     let root = &dir.path().join_local("workflows");
     let tasks = dir.path().join_local("tasks");
     let mut broken = written_form();
-    broken["jobs"][0]["graph"]["tasks"][1]["command"] = json!({"kind": "run"});
-    assert!(save(root, &tasks, &broken, None, None).is_err());
+    broken["jobs"][0]["graph"]["tasks"][1]["task"]["command"] = json!({"kind": "run"});
+    let error = save(root, &tasks, &broken, None, None).unwrap_err();
+    let error = error.to_string();
+    assert!(error.contains("/jobs/0/graph/tasks/1/task"), "{error}");
     assert!(
         files_under(dir.path()).is_empty(),
         "{:?}",
@@ -171,17 +173,21 @@ fn a_definition_with_a_broken_task_stores_nothing() {
     );
 }
 
-/// 자리가 task id 를 가리키지 않는 저장 파일은 그 파일과 자리의 위치를 알리고 거절한다. 파일은 그대로다.
+/// 자리가 task id 도 호출도 아닌 저장 파일은 그 파일과 자리의 위치를 알리고 거절한다. 파일은 그대로다.
 #[test]
 fn a_stored_file_whose_tasks_are_not_named_by_id_is_refused_and_left_alone() {
     let dir = tempfile::tempdir().unwrap();
     let root = &dir.path().join_local("workflows");
     let run = json!({"kind": "run", "command": ["true"]});
-    let call = |slot: Value| {
-        json!({"kind": "workflow", "job": "m", "definition":
-            {"jobs": [{"id": "m", "graph": {"tasks": [slot]}}]}})
-    };
+    let call = |slot: Value| json!({"job": "m", "definition": {"jobs": [{"id": "m", "graph": {"tasks": [slot]}}]}});
     let first = "/jobs/0/graph/tasks/0";
+    let path = root.join_local("review").join_local("1.json");
+    let store = |slot: Value| {
+        let definition = json!({"tasks": {"check": {"command": run}},
+            "jobs": [{"id": "main", "graph": {"tasks": [slot]}}]});
+        put(&path, definition.to_string().as_bytes());
+        (load(&resolve(root, "review").unwrap()), definition)
+    };
     for (slot, location) in [
         (json!({"id": "a", "command": run}), first.to_string()),
         (json!({"id": "a", "use": "check"}), first.to_string()),
@@ -191,22 +197,12 @@ fn a_stored_file_whose_tasks_are_not_named_by_id_is_refused_and_left_alone() {
         ),
         (json!({"id": "a", "task": "../x"}), first.to_string()),
         (
-            json!({"id": "a", "task": "check",
-                "on_failure": {"kind": "fallback", "inline": {"command": run}}}),
-            format!("{first}/on_failure/inline"),
-        ),
-        (
-            json!({"id": "a", "command": call(json!({"id": "in", "command": run}))}),
-            format!("{first}/command/definition{first}"),
+            json!({"id": "a", "call": call(json!({"id": "in", "use": "check"}))}),
+            format!("{first}/call/definition{first}"),
         ),
     ] {
-        let definition = json!({"tasks": {"check": {"command": run}},
-            "jobs": [{"id": "main", "graph": {"tasks": [slot]}}]});
-        let path = root.join_local("review").join_local("1.json");
-        put(&path, definition.to_string().as_bytes());
-        let error = load(&resolve(root, "review").unwrap())
-            .unwrap_err()
-            .to_string();
+        let (read, definition) = store(slot);
+        let error = read.unwrap_err().to_string();
         assert!(error.contains(path.to_str().unwrap()), "{error}");
         assert!(
             error.contains(&format!("{location}:")),
@@ -217,6 +213,13 @@ fn a_stored_file_whose_tasks_are_not_named_by_id_is_refused_and_left_alone() {
             std::fs::read_to_string(&path).unwrap(),
             definition.to_string()
         );
+    }
+    for slot in [
+        json!({"id": "a", "task": "check"}),
+        json!({"id": "a", "call": call(json!({"id": "in", "task": "check"}))}),
+        json!({"id": "a", "call": {"job": "m", "definition": "other@1"}}),
+    ] {
+        assert!(store(slot).0.is_ok());
     }
 }
 
@@ -253,9 +256,9 @@ fn a_nullable_name_of_a_pool_element_type_is_still_accepted() {
     let definition = json!({"contract_version": 2, "name": "pooled",
         "types": {"Slot": {"type": "pool_element", "pool": "p"}},
         "jobs": [{"id": "main", "graph": {"tasks": [
-            {"id": "a", "command": {"kind": "run", "command": ["true"]},
+            {"id": "a", "task": {"command": {"kind": "run", "command": ["true"]},
              "input_schema": {"type": "object", "fields": {
-                "slot": {"ref": "Slot", "nullable": true}}}}]}}]});
+                "slot": {"ref": "Slot", "nullable": true}}}}}]}}]});
     let (_, taken) = save(root, &tasks, &definition, None, None).unwrap();
     assert_eq!(
         taken[0].content["input_schema"]["fields"]["slot"],

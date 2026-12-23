@@ -1,11 +1,12 @@
 //! Actual queued reads retain their delivery identity beyond confirmed acknowledgement.
 use super::*;
+use crate::test_runs::{custom, run_of, started, stored};
 use crate::{TaskScope, TaskService};
 use std::sync::OnceLock;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
-use tasty_agent::task::{Completion, TaskCreateOpts, TaskPurgeFilter};
-use tasty_agent::{OnFailure, Task, TaskCommand, TaskResult, TaskState, TaskStore};
+use tasty_agent::task::Completion;
+use tasty_agent::{Task, TaskResult, TaskState, TaskStore};
 use tasty_memory::testing::faults::{Faults, FaultyStore};
 use tasty_memory::writer::{MemoryWriter, WriterStore, settle};
 
@@ -94,14 +95,9 @@ impl Fixture {
     }
     fn seed(&self) {
         let mut mem = self.memory.lock().unwrap();
-        let task: Task = serde_json::from_value(serde_json::json!({
-            "id":"p", "workspace_id":1,"name":"p","created_at":0,
-            "command":{"kind":"custom","ipc_method":"system.ping","params":{}},
-            "state":{"kind":"succeeded"},"on_failure":{"kind":"abort"}
-        }))
-        .unwrap();
-        TaskStore::new(&mut *mem, HOST_OWNER, self.scope.agent_seq())
-            .put(&task)
+        let task = started(&mut *mem, run_of("tr-p", custom("system.ping")));
+        TaskStore::new(&mut *mem, HOST_OWNER)
+            .set_state(1, &task.id, TaskState::Succeeded, 1200)
             .unwrap();
         assert_eq!(terminal::pending(&*mem, 1).unwrap().len(), 1);
     }
@@ -145,66 +141,23 @@ fn two_queued_read_outputs_share_claim_after_confirmed_ack() {
 }
 
 #[test]
-fn confirmed_complete_ack_and_purge_do_not_retain_history() {
+fn a_confirmed_ack_does_not_retain_history() {
     let f = Fixture::new();
     for n in 0..64 {
-        let task = f
-            .service
-            .task_create(
-                &f.scope,
-                TaskCreateOpts {
-                    created_by_surface: None,
-                    workspace_id: 1,
-                    name: format!("cycle-{n}"),
-                    command: TaskCommand::Custom {
-                        ipc_method: "system.ping".into(),
-                        params: serde_json::json!({}),
-                        poll: None,
-                    },
-                    depends_on: vec![],
-                    on_failure: OnFailure::Abort,
-                    metadata: serde_json::json!({}),
-                    now_ms: 1,
-                },
-                false,
-            )
-            .unwrap();
+        let run = run_of(&format!("tr-{n}"), custom("system.ping"));
+        let run = started(&mut *f.memory.lock().unwrap(), run).id;
+        let result = TaskResult {
+            exit_code: Some(0),
+            output: None,
+            error: None,
+        };
+        let completed = Completion::succeeded(None, result);
         f.service
-            .task_set_state(&f.scope, 1, &task.id, TaskState::Running, 2)
-            .unwrap();
-        f.service
-            .task_complete(
-                &f.scope,
-                1,
-                &task.id,
-                Completion::succeeded(
-                    None,
-                    TaskResult {
-                        exit_code: Some(0),
-                        output: None,
-                        error: None,
-                    },
-                ),
-                3,
-            )
+            .task_complete(&f.scope, &run, completed, 1200)
             .unwrap();
         f.drain();
         assert_eq!(f.pending(), 0);
         assert_eq!(f.events(), 1);
-        f.service
-            .task_purge(
-                &f.scope,
-                1,
-                TaskPurgeFilter {
-                    states: Some(vec!["succeeded".into()]),
-                    older_than_ms: None,
-                    now_ms: 4,
-                },
-                false,
-            )
-            .unwrap();
-        f.drain();
-        assert!(f.service.task_list(&f.scope, 1).unwrap().is_empty());
     }
     assert_eq!(
         f.retained(),
@@ -282,56 +235,28 @@ fn failed_and_unknown_ack_keep_claim_until_ordered_confirmation() {
 
 #[test]
 fn cached_settlement_cannot_remove_a_retried_running_attempt() {
-    for typed in [false, true] {
-        cached_settlement_after_retry(typed);
-    }
-}
-
-fn cached_settlement_after_retry(typed: bool) {
     use crate::TaskEffects;
     use crate::runner_host::handle_key;
     use tasty_memory::{MemoryValue, Scope};
+    const RUN: &str = "tr-p";
     let f = Fixture::new();
-    // task `p` 와 task 가 아닌 요청이 요소를 하나씩 쥐는 풀.
+    // 실행과 실행이 아닌 요청이 요소를 하나씩 쥐는 풀.
     let pool_defs = tempfile::tempdir().unwrap();
     let pools = f.service.pools();
     crate::pool::fixture::define_slots(pools, pool_defs.path(), "owned", 2);
-    if typed {
-        let graph = serde_json::from_value(serde_json::json!({
-            "contract_version":2,"tasks":[{"id":"p",
-            "command":{"kind":"run","command":["true"]},
-            "output_schema":{"type":"int64"},
-            "input_schema":{"type":"object","fields":{"owned":{"type":"pool_element"}}},
-            "bindings":{"owned":{"take":"owned"}}}]
-        }))
-        .unwrap();
+    f.service.with_memory(|mem| {
+        let run = run_of(RUN, custom("system.ping"));
+        stored(mem, crate::pool::fixture::wants(run, "owned", "owned"));
+    });
+    let start = |now| {
         f.service
-            .task_graph_submit(&f.scope, 1, graph, false, 1)
-            .unwrap();
-    } else {
-        let task: Task = serde_json::from_value(serde_json::json!({
-            "id":"p","workspace_id":1,"name":"p","created_at":1,
-            "command":{"kind":"custom","ipc_method":"system.ping","params":{}},
-            "state":{"kind":"ready"},"on_failure":{"kind":"abort"},"metadata":{}
-        }))
-        .unwrap();
-        TaskStore::new(
-            &mut *f.memory.lock().unwrap(),
-            HOST_OWNER,
-            f.scope.agent_seq(),
-        )
-        .put(&task)
-        .unwrap();
-    }
-    let old = f
-        .service
-        .task_set_state(&f.scope, 1, &"p".into(), TaskState::Running, 2)
-        .unwrap()
-        .0;
+            .task_set_state(&f.scope, &RUN.into(), TaskState::Running, now)
+            .unwrap()
+    };
+    let old = start(2);
     let old_id = old.attempt.map(|a| a.id);
     let record = |attempt: Option<&str>| {
-        let mut value =
-            serde_json::json!({"kind":"barrier_poll","data":{"workspace_id":1,"name":"owned"}});
+        let mut value = serde_json::json!({"kind":"barrier_poll","data":{"name":"owned"}});
         if let Some(id) = attempt {
             value["attempt_id"] = id.into();
         }
@@ -344,7 +269,7 @@ fn cached_settlement_after_retry(typed: bool) {
             .put(
                 HOST_OWNER,
                 &Scope::Global,
-                &handle_key("p"),
+                &handle_key(RUN),
                 &crate::runner_host::store_keys::with_workspace(
                     &MemoryValue::Json(record(attempt)),
                     1,
@@ -354,7 +279,7 @@ fn cached_settlement_after_retry(typed: bool) {
             .unwrap();
     };
     install(old_id.as_deref());
-    crate::pool::fixture::task_takes(pools, "owned", 1, "p");
+    crate::pool::fixture::task_takes(pools, "owned", 1, RUN);
     crate::pool::fixture::outsider_takes(pools, "owned", 1)
         .expect("an element for the request that is not a task");
     let scope = f.scope.clone();
@@ -363,12 +288,12 @@ fn cached_settlement_after_retry(typed: bool) {
         .memory_access()
         .submit(
             f.service
-                .unit_request(0, move |tx| tx.task_cancel(&scope, 1, &"p".into(), 3)),
+                .unit_request(0, move |tx| tx.task_cancel(&scope, &RUN.into(), 3)),
         )
         .unwrap();
     let (result, _effects) = settle(ticket.wait_timeout(WAIT).unwrap())
         .unwrap()
-        .into_value::<(tasty_agent::Result<(Task, Vec<Task>)>, TaskEffects)>()
+        .into_value::<(tasty_agent::Result<Task>, TaskEffects)>()
         .unwrap();
     result.unwrap();
     let read = || {
@@ -403,32 +328,24 @@ fn cached_settlement_after_retry(typed: bool) {
             f.memory
                 .lock()
                 .unwrap()
-                .get(&Scope::Global, &handle_key("p"))
+                .get(&Scope::Global, &handle_key(RUN))
                 .unwrap()
                 .is_none()
         }
     ));
     f.drain();
     assert_eq!(f.events(), 1);
-    f.service
-        .task_retry(&f.scope, 1, &"p".into(), false, 4)
-        .unwrap();
-    let new = f
-        .service
-        .task_set_state(&f.scope, 1, &"p".into(), TaskState::Running, 5)
-        .unwrap()
-        .0;
+    f.service.task_retry(&f.scope, &RUN.into(), 4).unwrap();
+    let new = start(5);
     let new_id = new.attempt.map(|a| a.id);
-    if typed {
-        assert_ne!(old_id, new_id);
-    }
+    assert_ne!(old_id, new_id);
     install(new_id.as_deref());
     // 취소한 회차의 요소는 handle 을 지운 뒤에 반납된다. 러너처럼 그 정리가 끝난 뒤에 새 회차가 다시 받는다.
     assert_eq!(
-        crate::pool::fixture::holders_after_cleanup(pools, "owned", 1, "p"),
+        crate::pool::fixture::holders_after_cleanup(pools, "owned", 1, RUN),
         ["other"]
     );
-    crate::pool::fixture::task_takes(pools, "owned", 1, "p");
+    crate::pool::fixture::task_takes(pools, "owned", 1, RUN);
     deliver(delayed, f.service.memory_access());
     f.drain();
     // The worker has its own bounded lifetime. Observe the same two-second interval as the
@@ -437,7 +354,7 @@ fn cached_settlement_after_retry(typed: bool) {
     while Instant::now() < until {
         let mem = f.memory.lock().unwrap();
         let entry = mem
-            .get(&Scope::Global, &handle_key("p"))
+            .get(&Scope::Global, &handle_key(RUN))
             .unwrap()
             .expect("cached old settlement deleted the new running handle");
         assert_eq!(
@@ -450,14 +367,10 @@ fn cached_settlement_after_retry(typed: bool) {
         drop(mem);
         let mut holders = crate::pool::fixture::holders(pools, "owned");
         holders.sort();
-        assert_eq!(holders, ["other", "p"]);
+        assert_eq!(holders, ["other", RUN]);
         tasty_utils::time::sleep(Duration::from_millis(2));
     }
-    let current = f
-        .service
-        .task_get(&f.scope, 1, &"p".into())
-        .unwrap()
-        .unwrap();
+    let current = crate::test_runs::read(&mut *f.memory.lock().unwrap(), RUN);
     assert_eq!(current.state, TaskState::Running);
     assert_eq!(current.attempt.map(|a| a.id), new_id);
     assert_eq!(f.events(), 0);

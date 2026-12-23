@@ -12,7 +12,7 @@ use super::{TaskStore, WorkspaceId};
 use crate::{AgentError, ReportRejection, Result};
 
 impl TaskStore<'_> {
-    /// dispatch 가 회차 `attempt` 의 토큰을 task 에 남긴다. v2 task 만 report 를 둔다.
+    /// dispatch 가 회차 `attempt` 의 토큰을 task 에 남긴다.
     pub fn issue_report_token(
         &mut self,
         workspace_id: WorkspaceId,
@@ -22,11 +22,6 @@ impl TaskStore<'_> {
         let mut task = self
             .get(workspace_id, id)?
             .ok_or_else(|| AgentError::TaskNotFound(id.clone()))?;
-        if !task.is_typed() {
-            return Err(AgentError::InvalidArgument(format!(
-                "task {id} is not a typed task; it has no report"
-            )));
-        }
         task.report_token = Some(token);
         self.put(&task)?;
         Ok(task)
@@ -78,8 +73,7 @@ impl TaskStore<'_> {
         addr: &ReportAddress,
         writer_may: impl FnOnce() -> bool,
     ) -> Result<ReportBlock> {
-        let task = self
-            .get(addr.workspace_id, &addr.task_id)?
+        let (task, _) = Self::locate(&*self.mem, &addr.task_id)?
             .ok_or_else(|| AgentError::TaskNotFound(addr.task_id.clone()))?;
         let open = task
             .report_token
@@ -162,14 +156,11 @@ impl TaskStore<'_> {
 
     /// 다음 회차가 시작되기 전(retry) 끝난 회차의 상태를 그 블록에 남기고 auto 투영을 굳혀
     /// 저장한다. retry 는 이 뒤에 레코드의 결과·입력 snapshot 을 지우므로, 굳힌 auto 가 그 회차의
-    /// 유일한 사본이 된다. 실행한 적 없는(skipped) 회차는 남기지 않는다.
+    /// 유일한 사본이 된다.
     pub(super) fn settle_report_block(&mut self, task: &Task, now_ms: u64) -> Result<()> {
         let Some(n) = super::super::report::current_attempt(task) else {
             return Ok(());
         };
-        if matches!(task.state, TaskState::Skipped) {
-            return Ok(());
-        }
         // 이 검사 전에 저장된 긴 id 의 task 는 report 키를 만들 수 없다. retry 는 막지 않는다.
         if let Err(e) = check_report_key_room(&task.id) {
             tracing::warn!(task = %task.id, "report of attempt {n} not settled: {e}");

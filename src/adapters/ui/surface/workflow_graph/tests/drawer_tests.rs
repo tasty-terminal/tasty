@@ -4,70 +4,28 @@
 use egui::{Event, Modifiers, PointerButton, Pos2, RawInput, Rect, vec2};
 use tasty_model::WorkflowDirection;
 
-use super::model::{
-    NodePhase, RunnerBadgeData, WorkflowData, WorkflowEdgeData, WorkflowGraphData,
-    WorkflowNodeData, WorkflowRelation, WorkflowStatus,
-};
+use super::model::{NodePhase, WorkflowStatus, fixtures::chain};
 use super::view::WorkflowGraphView;
 use super::{WorkflowChrome, WorkflowTarget, draw_workflow_graph};
 
 const SESSION_SURFACE: u32 = 42;
 
-fn node(id: &str, status: WorkflowStatus) -> WorkflowNodeData {
-    WorkflowNodeData {
-        id: id.to_string(),
-        name: id.to_string(),
-        status,
-        command_kind: "agent",
-        on_failure_kind: "abort",
-        command_text: String::new(),
-        activity: None,
-        started_at: None,
-        finished_at: None,
-        exit_code: None,
-        error_tail: None,
-        output_tail: None,
-        incoming: Vec::new(),
-        skip: None,
-        phase: None,
-        unknown_reason: None,
-        job: None,
-        wait: None,
-        wait_closed: None,
-        budget: None,
-    }
-}
-
 /// `upstream` → `waiter` 두 노드. `waiter`는 agent 세션의 입력을 기다린다.
 fn view_with_waiter_selected() -> WorkflowGraphView {
-    let mut waiter = node("waiter", WorkflowStatus::Running);
-    waiter.incoming = vec![(0, WorkflowRelation::DependsOn)];
-    waiter.phase = Some(NodePhase::AwaitingInput {
+    let mut data = chain(
+        "drawer",
+        &[
+            ("upstream", WorkflowStatus::Succeeded),
+            ("waiter", WorkflowStatus::Running),
+        ],
+    );
+    data.current.as_mut().unwrap().nodes[1].phase = Some(NodePhase::AwaitingInput {
         provider: "claude".to_string(),
-        surface_id: SESSION_SURFACE,
+        surface_id: Some(SESSION_SURFACE),
         since: 0,
     });
-    let graph = WorkflowGraphData {
-        id: "m:drawer".to_string(),
-        name: "drawer".to_string(),
-        nodes: vec![node("upstream", WorkflowStatus::Succeeded), waiter],
-        edges: vec![WorkflowEdgeData {
-            from: 0,
-            to: 1,
-            relation: WorkflowRelation::DependsOn,
-            selection: None,
-        }],
-        cycle: None,
-        done: 1,
-        run: None,
-    };
     let mut view = WorkflowGraphView::default();
-    view.source.data = Some(WorkflowData {
-        workflows: Vec::new(),
-        current: Some(graph),
-        runner: RunnerBadgeData::default(),
-        target_missing: false,
-    });
+    view.source.data = Some(data);
     view.canvas.selected = Some("waiter".to_string());
     view
 }

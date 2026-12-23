@@ -30,7 +30,7 @@ release에는 에이전트가 이 popup을 강제로 여는 IPC가 없다. 사�
 | 영역 | 요소 |
 |------|------|
 | 타이틀바 | gitTree 아이콘 · "Workflows" · 닫기. 드래그 핸들 |
-| 검색·필터 줄 | 검색 입력(이름 / workspace 이름) · 상태 **다중선택** 드롭다운(rollup 7 종) |
+| 검색·필터 줄 | 검색 입력(실행 이름 / 도는 곳의 이름) · 상태 **다중선택** 드롭다운(rollup 7 종) |
 | 토글 줄 | "조치 필요" 체크박스. 검색·상태 필터와 함께 적용한다. |
 | 목록 | workflow 행(스크롤). 비면 빈 상태 3 종 |
 | 푸터 | `보이는 수 of 전체 수 workflows`(caption) · 닫기 버튼 |
@@ -38,23 +38,18 @@ release에는 에이전트가 이 popup을 강제로 여는 IPC가 없다. 사�
 
 ### 목록 행
 
-`ListCtrl` 행 하나 = gitTree 아이콘 + workflow 이름 + `workspace · 마지막 갱신` 설명 +
-trailing 클러스터. 저장된 실행의 설명에는 하위 실행까지 포함한 대기·실행 시간과, 측정할 수 없는 구간이 있으면 그 시간도 붙인다. 병렬로 겹친 실행 시간은 한 번만 센다.
+행 하나는 workflow 실행 하나다. `task-create` 로 만든 단독 task 와 하위 workflow 호출이 연 실행도 행이 된다.
+`ListCtrl` 행 = gitTree 아이콘 + 실행 이름(정의에 이름이 없으면 실행 id) + `대기 시간 · 실행 시간 · 도는 곳 · 마지막 갱신` 설명 +
+trailing 클러스터. 도는 곳은 이 호스트면 workflow workspace 의 이름, 원격 Tasty 면 그것을 보여 주는 mirror workspace 의 이름이다.
+시간은 실행을 만든 때부터 끝난 때(아직이면 지금)까지를 하위 실행까지 합쳐 센다. 병렬로 겹친 실행 시간은 한 번만 세고, 측정할 수 없는 구간이 있으면 그 시간도 붙인다.
 
-- **출처 태그** — 모든 행에 묶음의 종류를 적는다. `run` 은 저장된 실행, `keyed` 는 사용자가
-  `metadata.workflow` 로 선언한 그룹, `connected` 는 의존 연결성에서 도출한 그룹이다(묶는 규칙은
-  [부모 기획](../index.md)).
+- **종류 태그** — 모든 행이 `run` 이다.
 - **조치 필요 수** — 입력 대기, 결과 불명, 진행이 막힌 대기, 폴백으로 복구되지 않은 실패를 모은다. 모두 입력 대기면 입력 대기 수로 표시한다. 조치 필요 필터는 해당 작업이 속한 행을 남긴다. 하위 실행의 작업은 하위 실행 행에 표시한다. 일반 순서 대기와 하위 실행을 기다리는 부모는 제외한다.
 - **rollup 상태** — 노드와 같은 글리프·상태 이름을 쓴다. workflow의 대표 상태는 아래의
   7종이다. 작은 글자의 대비를 4.5:1로 유지하도록 라벨 색은 상태 accent 대신
   `-label` 색상에서 읽는다.
-- **`완료/전체`** — 정확한 수를 보여준다. 진행 막대는 쓰지 않는다. 저장된 실행은 task 대신 job 을 세어
-  `{done}/{total} jobs` 로 적고 뒤에 시작하지 않은 job 이 있으면 그 수, 이어서 실행의 상태 값(`open`·`closed`)을 붙인다.
-  아래 규칙은 task 를 세는 행에 적용한다.
-  완료 수에는 성공뿐 아니라 실패·취소·건너뜀처럼 더 이상 진행되지 않는 task도 포함한다.
-  건너뛴 task 가 있으면 같은 글자 뒤에 ` · {n} skipped ({k} not selected)` 를 붙인다. 괄호는
-  경로가 선택되지 않아 건너뛴 task(`state_counts.not_selected`)가 있을 때만 붙고, 누를 수 없다.
-  문구는 `workflow.count.skipped` · `workflow.count.not_selected` 다.
+- **`완료/전체`** — job 을 세어 `{done}/{total} jobs` 로 적고 뒤에 시작하지 않은 job 이 있으면 그 수, 이어서 실행의 상태(`open`·`closed`)를 붙인다. 진행 막대는 쓰지 않는다.
+  완료 수에는 성공뿐 아니라 실패·취소·시작하지 않음으로 끝난 job 도 포함한다.
 
 ### 상태 필터
 
@@ -82,31 +77,19 @@ trailing 클러스터. 저장된 실행의 설명에는 하위 실행까지 포�
 (en `PARTIALLY FAILED`, ko `일부 실패`, ja `一部失敗`)를 쓴다. workflow 화면의 workflow 선택 목록도 같은
 글리프를 붙인다.
 
-### 목록의 범위 — 전 workspace
+### 목록의 범위 — 호스트 전체
 
-창이 workspace 스코프인 것과 **목록의 범위**는 별개다. 목록은 기본적으로 전 workspace 의
-workflow 를 나열하고 행마다 소속 workspace 를 보여준다:
-
-- `agent.workflow_list` 가 `workspace_id` 생략 시 살아있는 전 workspace 를 훑도록 설계돼 있고
-  ([포커스 정책](../../../design/policies/focus.md) — 포커스 독립성), 화면이 그 설계를 좁힐 이유가 없다.
-- 사람이 workflow 를 찾을 때의 실제 질문이 "어느 워크스페이스에 뒀더라" 인 경우가 흔하다.
-
-목록은 이 머신의 task 기록 전체에서 읽으므로, 기록이 지정한 workspace가 지금 없어도 그 workflow가 나온다. workspace로 좁히는 토글은 없다.
+창이 workspace 스코프인 것과 **목록의 범위**는 별개다. 실행 기록은 workspace 에 속하지 않으므로 목록은 이 호스트의
+실행을 모두 보이고, 이 창에 mirror workspace 가 있으면 그 원격 호스트의 실행도 함께 보인다. 같은 원격 호스트를 여러
+mirror 가 보여 주면 실행마다 한 행만 남긴다. workspace 로 좁히는 토글은 없다.
 
 ### 표시 순서 — 최근 갱신순
 
-목록은 **가장 최근에 움직인 workflow 가 맨 위**다. 정렬 키는 `updated_at` 내림차순 — 소속 task 의
-(`finished_at` ∪ `started_at` ∪ `created_at`) 최대값이라 "방금 만든 것" 과 "방금 움직인 것" 을
-둘 다 위로 올린다. 최근 작업을 찾기 위한 순서다. 정렬 방향을 바꾸는 UI 는 없다.
+목록은 **가장 최근에 움직인 workflow 가 맨 위**다. 정렬 키는 실행의 생성·종료, job 의 시작·종료, 자리의 종료,
+task 실행의 시작·종료 시각 가운데 가장 늦은 것의 내림차순이라 "방금 만든 것" 과 "방금 움직인 것" 을
+둘 다 위로 올린다. 동률은 실행 id 내림차순이다. 정렬 방향을 바꾸는 UI 는 없다.
 
-동률은 `id` 내림차순, 그래도 같으면 소속 workspace id 오름차순으로 끊는다. explicit id
-(`m:<metadata.workflow>`)는 사용자가 정한 키라 workspace 가 다르면 같은 값이 나올 수 있어 세 키를
-모두 써야 전순서가 된다 — 아무것도 안 움직이는 동안 폴링이 여러 번 돌아도 행이 자리를
-바꾸지 않는다.
-
-**`agent.workflow_list` 응답 순서는 이와 다르고, 바뀌지 않는다.** 응답은 (workspace 순회 순서,
-workflow id 오름차순)이며 이 고정된 순서는 화면이 선택 상태를 id 로 들고 폴링마다 재계산하기 위한
-계약이자 CLI/IPC 소비자가 함께 보는 값이다. 표시 순서는 화면의 관심사이므로 popup 이 받은
+`agent.workflow_list` 의 응답 순서(만든 순서)는 이와 다르다. 표시 순서는 화면의 관심사이므로 popup 이 받은
 목록을 자기 쪽에서 다시 정렬한다.
 
 ## 상호작용
@@ -142,10 +125,10 @@ popup 상태에서 받는다. 기본 폭 560에서는 노드 상세가 오른쪽
 
 | 상태 | 화면 |
 |------|------|
-| workflow 가 하나도 없음 | gitTree 글리프 + "No workflows yet" + 의존 관계로 묶인 task 가 여기 나타난다는 안내. 워크스페이스 id 가 든 명령은 넣지 않는다 |
+| workflow 가 하나도 없음 | gitTree 글리프 + "No workflows yet" + 제출한 workflow 와 단독 task 가 여기 나타난다는 안내 |
 | 검색어에 맞는 workflow 가 없음 | search 글리프 + "No workflows match “{검색어}”" + 필터를 지우라는 안내 |
 | 검색어 없이 상태 필터·"조치 필요"로 전부 걸러냄 | filter(funnel) 글리프 + "No workflows match the current filters"(`workflow.popup.no_match_filtered`) + 검색 무매치와 같은 안내(`workflow.popup.no_match_hint`). 공백뿐인 검색어도 검색어 없음으로 본다 |
-| 목록 폴링 실패 | 마지막으로 성공한 목록을 그대로 둔다. 원격 workspace 조회만 시간을 넘기면 그 workspace의 행은 남기고 나머지 행은 새로 읽은 값으로 바꾼다. workspace가 사라졌거나 소유 세대가 바뀌었으면 목록을 비우고 이유를 적는다. 시간 초과가 아닌 이유로 읽지 못한 원격 workspace의 행은 지운다(그래프 폴링과 같은 계약) |
+| 목록 폴링 실패 | 마지막으로 성공한 목록을 그대로 둔다. 원격 호스트 조회만 시간을 넘기면 그 호스트의 행은 남기고 나머지 행은 새로 읽은 값으로 바꾼다. 소유 세대가 바뀌었으면 목록을 비우고 이유를 적는다. 시간 초과가 아닌 이유로 읽지 못한 원격 호스트의 행은 지운다(그래프 폴링과 같은 계약) |
 | 다른 workspace 활성 | popup 자체가 그려지지 않는다. 복귀 시 상태 그대로 다시 뜬다 |
 | 디테일 안의 상태들 | [그래프 surface 문서](../../../surfaces/workflow-graph/screens/graph.md#상태별-시각) 와 동일 |
 
@@ -159,7 +142,7 @@ popup 상태에서 받는다. 기본 폭 560에서는 노드 상세가 오른쪽
 다른 workspace로 전환해 가려졌거나 접힌 팝업은 조회를 예약하지 않고 진행 중인 수신 핸들을 버린다. 다시 보이면 곧바로 새로 읽는다.
 
 목록도 [그래프의 App 조회 서비스](../../../surfaces/workflow-graph/index.md#조회-소유와-취소)를 사용한다.
-그리는 함수에서 공유 task store를 잠그지 않는다. 현재 engine의 workspace 목록이
+그리는 함수에서 저장소를 잠그지 않는다. 창의 mirror workspace 목록이
 바뀌면 이전 요청과 행을 버리고 다시 읽으며, 닫기·재열기는 이전 수신 핸들을 폐기한다.
 일시적 읽기 실패에는 마지막 정상 목록을 유지하고, 소유 세대가 달라진 응답은 버린다.
 
@@ -181,4 +164,4 @@ popup 상태에서 받는다. 기본 폭 560에서는 노드 상세가 오른쪽
 ## 갤러리 specimen
 
 `cargo run -p tasty-gallery` → **Layouts** 페이지의 `Workflows · list rows & workspace popup`
-섹션. 목록 행 5 종(`workflow-rows`, 부분 실패 `docs-publish` 와 입력 대기 표시 포함), 560 × 460 popup 목록 뷰(`workflow-window`), 목록·디테일 두 뷰를 나란히 놓은 Detail view(`workflow-window-detail`)를 전시한다.
+섹션. 목록 행(`workflow-rows`, 부분 실패 `docs-publish` 와 입력 대기 표시 포함), 560 × 460 popup 목록 뷰(`workflow-window`), 목록·디테일 두 뷰를 나란히 놓은 Detail view(`workflow-window-detail`)를 전시한다.

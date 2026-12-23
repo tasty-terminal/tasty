@@ -10,7 +10,7 @@ use super::{note, vspace};
 use crate::i18n::{t, t_fmt};
 
 /// 예산 게이트가 미룬 Ready task 의 이유 모두. 몫이 잡힌 상대가 이 workflow 의 task 이고 그 행을 누르면
-/// 그 task 의 id 를 돌려준다.
+/// 그 노드의 id 를 돌려준다.
 pub fn budget_why(
     ui: &mut egui::Ui,
     theme: &Theme,
@@ -26,25 +26,31 @@ pub fn budget_why(
     if let Some(held) = &budget.held_for {
         vspace(ui, theme.spacing_xs);
         section(ui, theme, t("workflow.budget.held_for"));
+        let (HeldFor::Task(id) | HeldFor::Request(id)) = held;
         let here = match held {
-            HeldFor::Task(id) => graph.nodes.iter().find(|n| &n.id == id),
+            HeldFor::Task(_) => graph.nodes.iter().find(|n| n.task_run.as_ref() == Some(id)),
             HeldFor::Request(_) => None,
         };
-        match (here, held) {
-            (Some(task), _) => {
-                if held_task_row(ui, theme, task) {
+        match here {
+            Some(task) => {
+                if held_task_row(ui, theme, task, id) {
                     selected = Some(task.id.clone());
                 }
             }
-            (None, HeldFor::Task(id) | HeldFor::Request(id)) => request_id(ui, theme, id),
+            None => request_id(ui, theme, id),
         }
     }
     vspace(ui, theme.spacing_sm);
     selected
 }
 
-/// 이 workflow 의 task 로 가는 행. 이름 아래 id 를 두고 둘 다 줄을 바꿔 끝까지 읽힌다.
-fn held_task_row(ui: &mut egui::Ui, theme: &Theme, task: &WorkflowNodeData) -> bool {
+/// 이 workflow 의 task 로 가는 행. 이름 아래 task 실행 id 를 두고 둘 다 줄을 바꿔 끝까지 읽힌다.
+fn held_task_row(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    task: &WorkflowNodeData,
+    task_run: &str,
+) -> bool {
     let (bar, _, _) = node_colors(theme, task);
     let inner = ui
         .horizontal_top(|ui| {
@@ -68,7 +74,7 @@ fn held_task_row(ui: &mut egui::Ui, theme: &Theme, task: &WorkflowNodeData) -> b
                 );
                 ui.add(
                     egui::Label::new(
-                        egui::RichText::new(&task.id)
+                        egui::RichText::new(task_run)
                             .monospace()
                             .size(theme.font_size_caption.value())
                             .color(theme.text_muted().to_egui()),
@@ -106,31 +112,27 @@ fn request_id(ui: &mut egui::Ui, theme: &Theme, id: &str) {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
-    use tasty_agent::Task;
+    use tasty_agent::TaskState;
     use tasty_agent::budget::{HeldFor, TaskWait, TaskWaitWhy};
 
-    use super::super::super::model::{apply_budget_waits, build_graph};
+    use super::super::super::model::build_graph;
     use crate::i18n::t;
 
     /// 이유 사이는 상세의 항목 간격 하나다. 갤러리 표본도 같은 값을 잰다.
     #[test]
     fn two_reasons_are_one_item_gap_apart() {
-        let task: Task = serde_json::from_value(json!({"id": "held", "name": "held",
-            "workspace_id": 1, "state": {"kind": "ready"}, "created_at": 1,
-            "command": {"kind": "run", "command": ["true"]},
-            "metadata": {"workflow": "w"}}))
-        .unwrap();
-        let tasks = [task];
-        let summary = tasty_agent::group_tasks_into_workflows(&tasks).remove(0);
-        let mut graph = build_graph(&summary, &tasks, None);
-        apply_budget_waits(
-            &mut graph,
-            &[TaskWait {
-                task_id: "held".into(),
-                whys: vec![TaskWaitWhy::MemoryPressure, TaskWaitWhy::ProtectedFor],
-                held_for: Some(HeldFor::Request("r9".into())),
-            }],
+        use crate::runtime::workflow_query::TaskDefs;
+        use crate::runtime::workflow_query::fixtures::{card, cards, run, slot};
+        let mut held = card("tr-1", TaskState::Ready);
+        held.budget_wait = Some(TaskWait {
+            task_id: "tr-1".into(),
+            whys: vec![TaskWaitWhy::MemoryPressure, TaskWaitWhy::ProtectedFor],
+            held_for: Some(HeldFor::Request("r9".into())),
+        });
+        let graph = build_graph(
+            &run("r1", vec![("build", vec![slot("held", Some("tr-1"))])]),
+            &cards(vec![held]),
+            &TaskDefs::new(),
         );
         let theme = crate::theme::theme();
         let ctx = tasty_egui_theme::new_context();

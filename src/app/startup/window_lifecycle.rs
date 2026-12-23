@@ -1022,7 +1022,6 @@ mod tests {
             added.runner_registry(),
             tasks.runner_registry()
         ));
-        assert!(Arc::ptr_eq(added.agent_seq(), first.agent_seq()));
         assert!(Arc::ptr_eq(added.waker_hub(), first.waker_hub()));
         assert!(Arc::ptr_eq(added.event_queue(), first.event_queue()));
     }

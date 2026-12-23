@@ -184,7 +184,7 @@ fn dispatch_command(
             send_response(&cmd.response_tx, response);
         }
         crate::ipc::handler::Handled::Later(deferred) => app.services.defer_reply(
-            deferred,
+            deferred.asked_by(cmd),
             crate::ipc::handler::ReplyTo::Ipc(cmd.response_tx.clone()),
         ),
         // 플러그인 호출자만 접수 결과를 받는다.

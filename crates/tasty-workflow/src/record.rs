@@ -13,11 +13,11 @@ use crate::resolve::SlotInput;
 use crate::result::bytes_of;
 use crate::transition::RouteDecision;
 
-pub(crate) const RUN_PREFIX: &str = "tasty.workflow.run.";
-pub(crate) const SLOT_PREFIX: &str = "tasty.workflow.node.";
-pub(crate) const JOB_PREFIX: &str = "tasty.workflow.job.";
-pub(crate) const INDEX_PREFIX: &str = "tasty.workflow.by_task_run.";
-pub(crate) const RELEASE_PREFIX: &str = "tasty.workflow.release.";
+pub(crate) const RUN_KEY_PREFIX: &str = "tasty.workflow.run.";
+pub(crate) const SLOT_KEY_PREFIX: &str = "tasty.workflow.node.";
+pub(crate) const JOB_KEY_PREFIX: &str = "tasty.workflow.job.";
+pub(crate) const INDEX_KEY_PREFIX: &str = "tasty.workflow.by_task_run.";
+pub(crate) const RELEASE_KEY_PREFIX: &str = "tasty.workflow.release.";
 
 pub(crate) const RUN_FORMAT: &str = "tasty.workflow_run/v2";
 pub(crate) const SLOT_FORMAT: &str = "tasty.workflow_node/v1";
@@ -52,6 +52,9 @@ pub struct RunRecord {
     pub created_at: u64,
     /// 제출 요청의 키. 응답을 잃은 호출자가 실행을 찾는 데 쓴다.
     pub request_key: Option<String>,
+    /// 제출한 surface. 목록을 거르는 데만 쓴다.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_by_surface: Option<u32>,
     /// 검증하고 기본값을 채운 실행 입력. 입력 선언이 없으면 null 이다.
     #[serde(default, skip_serializing_if = "Value::is_null")]
     pub inputs: Value,
@@ -361,6 +364,18 @@ pub struct RunView {
 }
 
 impl RunView {
+    /// 자리가 실패했지만 대신할 자리가 성공했는가.
+    pub fn recovered(&self, slot_id: &str) -> bool {
+        self.locate(slot_id).is_some_and(|(j, s)| {
+            let slots = &self.run.jobs[j].slots;
+            let failed = self
+                .slots
+                .get(slot_id)
+                .is_some_and(|r| r.state == SlotState::Failed);
+            failed && crate::classify::recovered(&slots[s], slots, &self.slots)
+        })
+    }
+
     /// 자리가 든 job 의 순번과 그 안의 순번.
     pub(crate) fn locate(&self, slot_id: &str) -> Option<(usize, usize)> {
         self.run.jobs.iter().enumerate().find_map(|(j, job)| {
@@ -383,18 +398,27 @@ impl RunView {
         Ok(out)
     }
 
-    pub(crate) fn load(store: &dyn RunStore, run_id: &str) -> Result<Option<Self>> {
+    pub fn load(store: &dyn RunStore, run_id: &str) -> Result<Option<Self>> {
         let Some(run) = get::<RunRecord>(store, &run_key(run_id), Some(RUN_FORMAT))? else {
             return Ok(None);
         };
-        let jobs = children_of(store, JOB_PREFIX, run_id, JOB_FORMAT)?;
-        let slots = children_of(store, SLOT_PREFIX, run_id, SLOT_FORMAT)?;
-        let view = Self { run, jobs, slots };
+        // 딸린 기록의 id 는 실행 기록에 다 있다. 접두사로 찾으면 저장소 전체를 훑는다.
+        let job_ids = run.jobs.iter().map(|job| job.id.clone());
+        let job_keys: Vec<_> = job_ids.map(|id| (job_key(run_id, &id), id)).collect();
+        let slot_ids = run.jobs.iter().flat_map(|job| &job.slots);
+        let slot_keys: Vec<_> = slot_ids
+            .map(|slot| (slot_key(run_id, &slot.id), slot.id.clone()))
+            .collect();
+        let view = Self {
+            jobs: get_all(store, job_keys, JOB_FORMAT)?,
+            slots: get_all(store, slot_keys, SLOT_FORMAT)?,
+            run,
+        };
         view.check_complete()?;
         Ok(Some(view))
     }
 
-    fn check_complete(&self) -> Result<()> {
+    pub(crate) fn check_complete(&self) -> Result<()> {
         for job in &self.run.jobs {
             let missing = if !self.jobs.contains_key(&job.id) {
                 format!("job {}", job.id)
@@ -413,23 +437,23 @@ impl RunView {
 }
 
 pub(crate) fn run_key(run_id: &str) -> String {
-    format!("{RUN_PREFIX}{run_id}")
+    format!("{RUN_KEY_PREFIX}{run_id}")
 }
 
 pub(crate) fn job_key(run_id: &str, job_id: &str) -> String {
-    format!("{JOB_PREFIX}{run_id}.{job_id}")
+    format!("{JOB_KEY_PREFIX}{run_id}.{job_id}")
 }
 
 pub(crate) fn slot_key(run_id: &str, slot_id: &str) -> String {
-    format!("{SLOT_PREFIX}{run_id}.{slot_id}")
+    format!("{SLOT_KEY_PREFIX}{run_id}.{slot_id}")
 }
 
 pub(crate) fn index_key(task_run: &str) -> String {
-    format!("{INDEX_PREFIX}{task_run}")
+    format!("{INDEX_KEY_PREFIX}{task_run}")
 }
 
 pub(crate) fn release_key(task_run: &str) -> String {
-    format!("{RELEASE_PREFIX}{task_run}")
+    format!("{RELEASE_KEY_PREFIX}{task_run}")
 }
 
 pub(crate) fn encode(record: &impl Serialize) -> Result<Value> {
@@ -465,21 +489,17 @@ pub(crate) fn get<T: DeserializeOwned>(
         .transpose()
 }
 
-/// 실행에 딸린 기록 전체. 실행 id 에는 `.` 이 없어 접두사가 다른 실행과 겹치지 않는다.
-fn children_of<T: DeserializeOwned>(
+/// (키, id) 의 기록을 한 번에 읽는다. 없는 것은 뺀다.
+fn get_all<T: DeserializeOwned>(
     store: &dyn RunStore,
-    prefix: &str,
-    run_id: &str,
+    wanted: Vec<(String, String)>,
     format: &str,
 ) -> Result<BTreeMap<String, T>> {
-    let prefix = format!("{prefix}{run_id}.");
-    store
-        .list(&prefix)
-        .map_err(Error::Store)?
-        .into_iter()
-        .map(|(key, value)| {
-            let id = key.strip_prefix(&prefix).unwrap_or(&key).to_string();
-            Ok((id, decode(&key, value, Some(format))?))
-        })
+    let (keys, ids): (Vec<_>, Vec<_>) = wanted.into_iter().unzip();
+    let found = store.get_many(&keys).map_err(Error::Store)?;
+    let present = keys.iter().zip(ids).zip(found);
+    present
+        .filter_map(|((key, id), value)| Some((key, id, value?)))
+        .map(|(key, id, value)| Ok((id, decode(key, value, Some(format))?)))
         .collect()
 }

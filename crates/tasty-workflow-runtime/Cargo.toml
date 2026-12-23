@@ -1,0 +1,24 @@
+[package]
+name = "tasty-workflow-runtime"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Runs the workflow engine of Tasty: its thread, its records in the memory store, and the views other parts read"
+repository = "https://github.com/tasty-terminal/tasty"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tasty-memory = { path = "../tasty-memory" }
+tasty-utils = { path = "../tasty-utils" }
+tasty-workflow = { path = "../tasty-workflow" }
+tracing = "0.1"
+uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+tasty-contract = { path = "../tasty-contract" }
+tasty-memory = { path = "../tasty-memory", features = ["test-support"] }
+tempfile = "3"
+
+[lints]
+workspace = true

@@ -252,11 +252,11 @@ pub(crate) fn settle_unwatched_handles(
         if watched(&task_id) {
             continue;
         }
-        let (seq, id) = (ctx.agent_seq.clone(), task_id.clone());
+        let id = task_id.clone();
         // 읽지 못하면 정리하지 않는다. Running 인 task 의 프로세스나 맡긴 실행을 끝낼 수 있다.
         let running = ctx
             .store(move |mem| {
-                TaskStore::new(mem, HOST_OWNER, seq.as_ref())
+                TaskStore::new(mem, HOST_OWNER)
                     .get(workspace_id, &id)
                     .map(|task| task.is_some_and(|t| matches!(t.state, TaskState::Running)))
             })
@@ -315,15 +315,14 @@ pub(crate) fn settle_unwatched_handles(
 /// 본 바로 뒤에 멈추면 이 뒤로는 끝난 것을 확인하고 점유를 돌려줄 곳이 없다. 끝내 저장하지 못한 handle 이 있는
 /// task 는 저장된 것이 앞의 handle 이라 그대로 둔다.
 pub(super) fn settle_at_runner_end(ctx: &RunnerContext, workspace_id: u32, deadline: Instant) {
-    let (seq, hub) = (ctx.agent_seq.clone(), ctx.task_waker_hub.clone());
+    let hub = ctx.task_waker_hub.clone();
     let ended = ctx.with_memory(move |mem| -> tasty_agent::Result<Vec<Task>> {
         let mut ended = Vec::new();
         for id in stored_handle_ids(&*mem, workspace_id)? {
             if hub.is_starting(workspace_id, &id) {
                 continue;
             }
-            let task =
-                TaskStore::new(&mut *mem, HOST_OWNER, seq.as_ref()).get(workspace_id, &id)?;
+            let task = TaskStore::new(&mut *mem, HOST_OWNER).get(workspace_id, &id)?;
             ended.extend(task.filter(|task| task.state.is_terminal()));
         }
         Ok(ended)
@@ -418,7 +417,7 @@ fn try_finalize(
 ) -> tasty_agent::Result<()> {
     let scope = Scope::Global;
     let key = handle_key(task_id);
-    let (seq, id, expected) = (ctx.agent_seq.clone(), task_id.to_string(), expected.clone());
+    let (id, expected) = (task_id.to_string(), expected.clone());
     ctx.settling(
         &[(workspace_id, task_id)],
         move |mem, ops| -> tasty_agent::Result<()> {
@@ -433,8 +432,7 @@ fn try_finalize(
             if current != expected {
                 return Ok(());
             }
-            let task =
-                TaskStore::new(&mut *mem, HOST_OWNER, seq.as_ref()).get(workspace_id, &id)?;
+            let task = TaskStore::new(&mut *mem, HOST_OWNER).get(workspace_id, &id)?;
             match task {
                 Some(task) if matches!(task.state, TaskState::Running) => {}
                 Some(task) => release_own_holdings(mem, ops, workspace_id, &task.id)?,

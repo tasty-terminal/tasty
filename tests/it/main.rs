@@ -14,7 +14,6 @@ mod cli_remote_disconnect_notice;
 mod cli_report_append_output;
 mod cli_stdout_broken_pipe;
 mod cli_streaming_error_data;
-mod cli_task_graph_command_kinds;
 mod file_handler_when_fits_column;
 mod hook_commands_stay_on_the_recording_path;
 mod i18n_key_parity;

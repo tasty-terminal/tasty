@@ -4,7 +4,6 @@ const TOKEN: &str = "tok";
 
 fn binding(task: &str, attempt: &str, armed: bool) -> TurnBinding {
     TurnBinding::new(
-        1,
         task.into(),
         attempt.into(),
         "claude".into(),
@@ -29,7 +28,7 @@ fn a_second_task_cannot_bind_a_bound_surface() {
     assert_eq!(t.bind(7, binding("b", "b#1", false)), Err("a".to_string()));
     // 같은 회차를 다시 묶는 것은 허용한다.
     t.bind(7, binding("a", "a#1", false)).unwrap();
-    t.release(1, &"a".to_string());
+    t.release(&"a".to_string());
     t.bind(7, binding("b", "b#1", false)).unwrap();
     assert_eq!(t.holder(7).as_deref(), Some("b"));
 }
@@ -119,7 +118,7 @@ fn another_provider_and_unbound_surfaces_do_not_apply() {
 fn a_released_binding_takes_no_late_report() {
     let t = AgentTurns::new();
     t.bind(7, binding("a", "a#1", true)).unwrap();
-    t.release(1, &"a".to_string());
+    t.release(&"a".to_string());
     assert_eq!(
         t.report(7, "claude", answer("late")),
         ReportOutcome::Unbound
@@ -130,76 +129,39 @@ fn a_released_binding_takes_no_late_report() {
 fn submissions_are_tied_to_the_current_attempt_and_keep_the_first_value() {
     let t = AgentTurns::new();
     assert_eq!(
-        t.submit(1, &"a".into(), "a#1", TOKEN, json!(1)),
+        t.submit(&"a".into(), "a#1", TOKEN, json!(1)),
         Err((SubmissionRejection::NotRunning, None))
     );
     t.bind(7, binding("a", "a#2", true)).unwrap();
     assert_eq!(
-        t.submit(1, &"a".into(), "a#1", TOKEN, json!(1)),
+        t.submit(&"a".into(), "a#1", TOKEN, json!(1)),
         Err((SubmissionRejection::StaleAttempt, Some("a#2".into())))
     );
     assert_eq!(
-        t.submit(1, &"b".into(), "a#2", TOKEN, json!(1)),
+        t.submit(&"b".into(), "a#2", TOKEN, json!(1)),
         Err((SubmissionRejection::NotRunning, None))
     );
     assert_eq!(
-        t.submit(1, &"a".into(), "a#2", TOKEN, json!({"v": 1})),
+        t.submit(&"a".into(), "a#2", TOKEN, json!({"v": 1})),
         Ok(SubmitOutcome::Accepted)
     );
     assert_eq!(
-        t.submit(1, &"a".into(), "a#2", TOKEN, json!({"v": 1})),
+        t.submit(&"a".into(), "a#2", TOKEN, json!({"v": 1})),
         Ok(SubmitOutcome::Duplicate)
     );
     assert_eq!(
-        t.submit(1, &"a".into(), "a#2", TOKEN, json!({"v": 2})),
+        t.submit(&"a".into(), "a#2", TOKEN, json!({"v": 2})),
         Err((SubmissionRejection::Conflict, Some("a#2".into())))
     );
     // 토큰이 다르면 같은 회차라도 받지 않는다.
     assert_eq!(
-        t.submit(1, &"a".into(), "a#2", "other", json!({"v": 1})),
+        t.submit(&"a".into(), "a#2", "other", json!({"v": 1})),
         Err((SubmissionRejection::WrongToken, Some("a#2".into())))
     );
     t.report(7, "claude", answer("done"));
     assert_eq!(
-        t.submit(1, &"a".into(), "a#2", TOKEN, json!({"v": 1})),
+        t.submit(&"a".into(), "a#2", TOKEN, json!({"v": 1})),
         Err((SubmissionRejection::TurnEnded, Some("a#2".into())))
-    );
-}
-
-/// task id 는 workspace 마다 정해진다. 다른 workspace 의 같은 이름 task 를 풀거나 찾거나
-/// 그 회차에 제출하지 않는다.
-#[test]
-fn the_same_task_name_in_two_workspaces_stays_apart() {
-    let t = AgentTurns::new();
-    let in_ws = |ws: u32| {
-        TurnBinding::new(
-            ws,
-            "review".into(),
-            "review#1".into(),
-            "claude".into(),
-            TOKEN.into(),
-            true,
-        )
-    };
-    t.bind(7, in_ws(1)).unwrap();
-    t.bind(8, in_ws(2)).unwrap();
-    let review: TaskId = "review".into();
-    assert_eq!(t.find(1, &review).map(|(s, _)| s), Some(7));
-    assert_eq!(t.find(2, &review).map(|(s, _)| s), Some(8));
-    assert_eq!(
-        t.submit(2, &review, "review#1", TOKEN, json!("from ws2")),
-        Ok(SubmitOutcome::Accepted)
-    );
-    assert!(t.get(7).unwrap().submitted.is_none());
-    assert_eq!(t.note_awaiting(2, &review, true, 5), Some(Some(5)));
-    assert_eq!(t.get(7).unwrap().awaiting_since, None);
-    // 한쪽이 끝나 풀려도 다른 workspace 의 묶음은 남는다.
-    t.release(1, &review);
-    assert!(t.get(7).is_none());
-    assert_eq!(t.find(2, &review).map(|(s, _)| s), Some(8));
-    assert_eq!(
-        t.submit(1, &review, "review#1", TOKEN, json!("x")),
-        Err((SubmissionRejection::NotRunning, None))
     );
 }
 
@@ -303,15 +265,15 @@ fn awaiting_input_is_recorded_once_per_change() {
     let t = AgentTurns::new();
     let a: TaskId = "a".into();
     t.bind(7, binding("a", "a#1", true)).unwrap();
-    assert_eq!(t.note_awaiting(1, &a, false, 5), Some(None), "첫 기록");
-    assert_eq!(t.note_awaiting(1, &a, false, 6), None);
-    assert_eq!(t.note_awaiting(1, &a, true, 7), Some(Some(7)));
+    assert_eq!(t.note_awaiting(&a, false, 5), Some(None), "첫 기록");
+    assert_eq!(t.note_awaiting(&a, false, 6), None);
+    assert_eq!(t.note_awaiting(&a, true, 7), Some(Some(7)));
     assert_eq!(
-        t.note_awaiting(1, &a, true, 9),
+        t.note_awaiting(&a, true, 9),
         None,
         "대기 시작 시각은 유지한다"
     );
-    assert_eq!(t.note_awaiting(1, &a, false, 10), Some(None));
+    assert_eq!(t.note_awaiting(&a, false, 10), Some(None));
 }
 
 /// 입력을 기다리는 동안 턴 기한은 멈춘다. 다음 턴을 열면 기다린 시간만큼 기한이 늦춰진다.
@@ -320,7 +282,6 @@ fn the_turn_deadline_stops_while_an_input_wait_is_open_and_moves_by_the_time_wai
     let turns = AgentTurns::new();
     let task = "t".to_string();
     let binding = TurnBinding::new(
-        1,
         task.clone(),
         "t#1".into(),
         "claude".into(),
@@ -328,7 +289,7 @@ fn the_turn_deadline_stops_while_an_input_wait_is_open_and_moves_by_the_time_wai
         true,
     );
     turns.bind(7, binding).expect("bind");
-    turns.note_declared(1, &task, "1.1", 100);
+    turns.note_declared(&task, "1.1", 100);
 
     // 기한(1000)이 지나도 기다리는 동안에는 끝내지 않는다.
     let waiting = turns.get(7).unwrap();
@@ -346,7 +307,7 @@ fn the_turn_deadline_stops_while_an_input_wait_is_open_and_moves_by_the_time_wai
     ));
 
     // 4900ms 를 기다린 뒤 다음 턴을 연다. 기한은 1000 → 5900 이다.
-    assert!(turns.open_next_turn(1, &task, "next", 5_000));
+    assert!(turns.open_next_turn(&task, "next", 5_000));
     let resumed = turns.get(7).unwrap();
     assert_eq!(resumed.paused_ms, 4_900);
     assert!(matches!(
@@ -358,7 +319,7 @@ fn the_turn_deadline_stops_while_an_input_wait_is_open_and_moves_by_the_time_wai
         TurnPoll::Failed(_)
     ));
     // 선언한 대기가 없으면 열 턴이 없다.
-    assert!(!turns.open_next_turn(1, &task, "again", 6_000));
+    assert!(!turns.open_next_turn(&task, "again", 6_000));
 }
 
 /// 오류로 끝난 턴은 대기가 열려 있어도 회차를 끝낸다.
@@ -367,7 +328,6 @@ fn a_turn_that_ends_in_an_error_ends_the_attempt_even_with_an_open_wait() {
     let turns = AgentTurns::new();
     let task = "t".to_string();
     let binding = TurnBinding::new(
-        1,
         task.clone(),
         "t#1".into(),
         "claude".into(),
@@ -375,7 +335,7 @@ fn a_turn_that_ends_in_an_error_ends_the_attempt_even_with_an_open_wait() {
         true,
     );
     turns.bind(7, binding).expect("bind");
-    turns.note_declared(1, &task, "1.1", 100);
+    turns.note_declared(&task, "1.1", 100);
     turns.report(
         7,
         "claude",

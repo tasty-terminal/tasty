@@ -4,45 +4,6 @@ use tasty_utils::local_path::LocalPathExt as _;
 
 use super::*;
 
-fn binding(v: Value) -> Result<InputBinding, serde_json::Error> {
-    serde_json::from_value(v)
-}
-
-#[test]
-fn bindings_read_three_forms_and_reject_unknown_or_mixed_fields() {
-    assert_eq!(
-        binding(json!({"literal": null})).unwrap(),
-        InputBinding::Literal(Value::Null)
-    );
-    let from =
-        binding(json!({"from_task": "stage.one", "pointer": "/a~1b", "convert": "to_string"}))
-            .unwrap();
-    assert_eq!(
-        from,
-        InputBinding::FromTask {
-            source: BindingSource {
-                from_task: "stage.one".into(),
-                read: SourceRead::Output,
-                pointer: "/a~1b".into()
-            },
-            convert: Some(Conversion::ToString),
-        }
-    );
-    // 직렬화와 왕복한다.
-    assert_eq!(binding(serde_json::to_value(&from).unwrap()).unwrap(), from);
-    let one_of = binding(json!({"one_of": [{"from_task": "main"}, {"from_task": "fb"}]})).unwrap();
-    assert_eq!(one_of.sources().len(), 2);
-    assert_eq!(
-        binding(serde_json::to_value(&one_of).unwrap()).unwrap(),
-        one_of
-    );
-
-    assert!(binding(json!({"from_task": "a", "extra": 1})).is_err());
-    assert!(binding(json!({"literal": 1, "convert": "assert"})).is_err());
-    assert!(binding(json!({"pointer": "/a"})).is_err());
-    assert!(binding(json!({"from_task": 3})).is_err());
-}
-
 /// 권한이 없어 열 수 없는 파일은 run 입력 파일로 받지 않는다.
 #[cfg(unix)]
 #[test]
@@ -80,21 +41,6 @@ fn a_symlink_is_judged_by_its_target() {
     assert!(d.contains("not a regular file"), "{d}");
     let b = check_readable_file(&link("broken", &dir.path().join_local("gone")), None).unwrap_err();
     assert!(b.starts_with("cannot be read"), "{b}");
-}
-
-/// `read: session` 은 직렬화와 왕복하고, 기본값(출력)은 싣지 않는다.
-#[test]
-fn a_session_read_round_trips_and_the_default_is_not_written() {
-    let v = json!({"from_task": "work", "read": "session", "pointer": "/surface_id"});
-    let b = binding(v.clone()).unwrap();
-    let InputBinding::FromTask { source, .. } = &b else {
-        panic!("from_task");
-    };
-    assert_eq!(source.read, SourceRead::Session);
-    assert_eq!(serde_json::to_value(&b).unwrap(), v);
-    let plain = binding(json!({"from_task": "work"})).unwrap();
-    assert!(serde_json::to_value(&plain).unwrap().get("read").is_none());
-    assert!(binding(json!({"from_task": "work", "read": "files"})).is_err());
 }
 
 /// 입력에서 읽은 세션 값은 provider 가 같아야 하고 surface 가 있어야 한다.

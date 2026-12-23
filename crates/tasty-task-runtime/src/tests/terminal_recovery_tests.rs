@@ -4,15 +4,16 @@ use std::sync::{Arc, Mutex, OnceLock, mpsc};
 use std::time::Duration;
 use tasty_utils::local_path::LocalPathExt as _;
 
-use tasty_agent::task::{Completion, TaskCreateOpts};
-use tasty_agent::{OnFailure, Task, TaskCommand, TaskResult, TaskState, TaskStore};
+use tasty_agent::task::Completion;
+use tasty_agent::{Task, TaskResult, TaskState, TaskStore};
 use tasty_memory::testing::faults::{Faults, FaultyStore};
 use tasty_memory::writer::{MemoryAccess, settle};
 use tasty_memory::{HOST_OWNER, MemoryStorage};
 
 use crate::event_feed::AgentEvent;
 use crate::task_waker::{AwaitOutcome, TerminalSnapshot};
-use crate::{TaskScope, TaskService};
+use crate::test_runs::{custom, run_of, started};
+use crate::{RunWatcher, TaskScope, TaskService};
 
 struct Fixture {
     faults: Arc<Faults>,
@@ -28,7 +29,7 @@ fn now_ms() -> u64 {
 }
 
 fn fixture() -> Fixture {
-    fixture_with_prefix("tasty.agent.task.")
+    fixture_with_prefix("tasty.task_run.tr-")
 }
 
 fn fixture_with_prefix(prefix: &str) -> Fixture {
@@ -46,29 +47,7 @@ fn fixture_with_prefix(prefix: &str) -> Fixture {
     );
     let scope = TaskScope::new(service.runner_registry().clone());
     let ctx = service.runner_context(&scope);
-    let task = ctx.with_store(|mem| {
-        let mut store = TaskStore::new(mem, HOST_OWNER, scope.agent_seq());
-        let task = store
-            .create(TaskCreateOpts {
-                created_by_surface: None,
-                workspace_id: 1,
-                name: "parent".into(),
-                command: TaskCommand::Custom {
-                    ipc_method: "system.ping".into(),
-                    params: serde_json::json!({}),
-                    poll: None,
-                },
-                depends_on: vec![],
-                on_failure: OnFailure::Abort,
-                metadata: serde_json::json!({}),
-                now_ms: now_ms(),
-            })
-            .unwrap();
-        store
-            .set_state(1, &task.id, TaskState::Running, 2)
-            .unwrap()
-            .0
-    });
+    let task = ctx.with_store(|mem| started(mem, run_of("tr-run", custom("system.ping"))));
     Fixture {
         faults,
         service,
@@ -82,7 +61,7 @@ fn completed() -> Completion {
         None,
         TaskResult {
             exit_code: Some(0),
-            output: None,
+            output: Some(serde_json::json!({"ok": true})),
             error: None,
         },
     )
@@ -94,7 +73,7 @@ fn registered_waiter(f: &Fixture) -> mpsc::Receiver<AwaitOutcome> {
     let (registered_tx, registered_rx) = mpsc::channel();
     let (done_tx, done_rx) = mpsc::channel();
     std::thread::spawn(move || {
-        let outcome = hub.await_terminal(1, &task.id, Some(0), || {
+        let outcome = hub.await_terminal(&task.id, Some(0), || {
             registered_tx.send(()).unwrap();
             Some(TerminalSnapshot::of(&task, None))
         });
@@ -112,7 +91,7 @@ fn receive(f: &Fixture, rx: mpsc::Receiver<AwaitOutcome>) -> TerminalSnapshot {
             // Release our own timeout-zero waiter even when a mutation makes this test fail.
             f.scope
                 .waker_hub()
-                .fire(1, &f.task.id, TerminalSnapshot::of(&f.task, None));
+                .fire(&f.task.id, TerminalSnapshot::of(&f.task, None));
             panic!("confirmed terminal did not wake waiter: {other:?}");
         }
     }
@@ -126,10 +105,10 @@ fn events(scope: &TaskScope) -> Vec<(String, String)> {
         .into_iter()
         .filter_map(|e| match e {
             AgentEvent::TaskFinished {
-                task_id,
+                run_id,
                 terminal_id,
                 ..
-            } => Some((task_id, terminal_id.expect("durable identity"))),
+            } => Some((run_id, terminal_id.expect("durable identity"))),
             _ => None,
         })
         .collect()
@@ -143,23 +122,23 @@ fn consumed(f: &Fixture) {
 }
 
 #[test]
-fn v1_unknown_completion_wakes_timeout_zero_without_changing_the_error_or_replaying() {
+fn unknown_completion_wakes_timeout_zero_without_changing_the_error_or_replaying() {
     let f = fixture();
     let waiter = registered_waiter(&f);
     fault(&f);
     assert!(
         f.service
-            .task_complete(&f.scope, 1, &f.task.id, completed(), 3)
+            .task_complete(&f.scope, &f.task.id, completed(), 3)
             .is_err()
     );
     consumed(&f);
     assert_eq!(receive(&f, waiter).state, TaskState::Succeeded);
     assert_eq!(events(&f.scope).len(), 1);
-    assert!(
-        f.service
-            .task_complete(&f.scope, 1, &f.task.id, completed(), 4)
-            .is_err()
-    );
+    let again = f
+        .service
+        .task_complete(&f.scope, &f.task.id, completed(), 4)
+        .unwrap();
+    assert!(again.duplicate);
     assert!(events(&f.scope).is_empty());
 }
 
@@ -170,7 +149,7 @@ fn ipc_transition_request_retains_unknown_response_but_recovers_confirmed_termin
     let scope = f.scope.clone();
     let id = f.task.id.clone();
     let (request, recovery) = f.service.unit_request_with_recovery(0, move |tx| {
-        tx.task_set_state(&scope, 1, &id, TaskState::Succeeded, 3)
+        tx.task_set_state(&scope, &id, TaskState::Cancelled, 3)
     });
     fault(&f);
     let mut ticket = f.service.memory_access().submit(request).unwrap();
@@ -178,7 +157,7 @@ fn ipc_transition_request_retains_unknown_response_but_recovers_confirmed_termin
     assert!(response.is_err(), "IPC must retain an unsettled response");
     consumed(&f);
     recovery.schedule(f.service.memory_access());
-    assert_eq!(receive(&f, waiter).state, TaskState::Succeeded);
+    assert_eq!(receive(&f, waiter).state, TaskState::Cancelled);
     assert_eq!(events(&f.scope).len(), 1);
     recovery.schedule(f.service.memory_access());
     assert!(events(&f.scope).is_empty());
@@ -194,7 +173,6 @@ fn consumed_hook_mapping_still_recovers_after_commit_without_an_answer() {
         f.task.id.clone(),
         u64::MAX,
         crate::hook_wait::HookWaitOwner {
-            agent_seq: f.scope.agent_seq().clone(),
             completion: f.scope.waker_hub().clone(),
         },
         None,
@@ -209,33 +187,14 @@ fn consumed_hook_mapping_still_recovers_after_commit_without_an_answer() {
 }
 
 #[test]
-fn restart_recovers_a_lost_response_and_already_terminal_downstream_once() {
+fn restart_recovers_a_lost_response_once() {
     let f = fixture();
-    let ctx = f.service.runner_context(&f.scope);
-    let child = ctx.with_store(|mem| {
-        TaskStore::new(mem, HOST_OWNER, f.scope.agent_seq())
-            .create(TaskCreateOpts {
-                created_by_surface: None,
-                workspace_id: 1,
-                name: "downstream must not execute".into(),
-                command: TaskCommand::Run {
-                    command: vec!["false".into()],
-                    cwd: None,
-                },
-                depends_on: vec![f.task.id.clone()],
-                on_failure: OnFailure::Abort,
-                metadata: serde_json::json!({}),
-                now_ms: now_ms(),
-            })
-            .unwrap()
-    });
     let waiter = registered_waiter(&f);
     fault(&f);
     // Deliberately drop the response before any runtime continuation can reconcile it.
-    let seq = f.scope.agent_seq().clone();
     let id = f.task.id.clone();
     let unknown = f.service.memory_access().run_blocking(0, move |mem| {
-        TaskStore::new(mem, HOST_OWNER, &seq).set_state(
+        TaskStore::new(mem, HOST_OWNER).set_state(
             1,
             &id,
             TaskState::Failed {
@@ -252,17 +211,7 @@ fn restart_recovers_a_lost_response_and_already_terminal_downstream_once() {
         receive(&f, waiter).state,
         TaskState::Failed { .. }
     ));
-    let first = events(&f.scope);
-    assert_eq!(first.len(), 2);
-    assert!(first.iter().any(|(id, _)| id == &child.id));
-    assert_ne!(first[0].1, first[1].1);
-    let loaded = ctx.with_store(|mem| {
-        TaskStore::new(mem, HOST_OWNER, f.scope.agent_seq())
-            .get(1, &child.id)
-            .unwrap()
-            .unwrap()
-    });
-    assert!(loaded.state.is_terminal());
+    assert_eq!(events(&f.scope).len(), 1);
     f.service.purge_stale_agent_state_on_boot(&f.scope, &[1]);
     assert!(events(&f.scope).is_empty());
 }
@@ -272,7 +221,7 @@ fn an_old_round_obligation_never_finishes_a_new_running_round_waiter() {
     let mut f = fixture();
     let ctx = f.service.runner_context(&f.scope);
     ctx.with_store(|mem| {
-        let mut store = TaskStore::new(mem, HOST_OWNER, f.scope.agent_seq());
+        let mut store = TaskStore::new(mem, HOST_OWNER);
         store
             .set_state(
                 1,
@@ -283,18 +232,17 @@ fn an_old_round_obligation_never_finishes_a_new_running_round_waiter() {
                 3,
             )
             .unwrap();
-        store.retry(1, &f.task.id, false, 4).unwrap();
+        store.retry(1, &f.task.id, 4).unwrap();
         f.task = store
             .set_state(1, &f.task.id, TaskState::Running, 5)
-            .unwrap()
-            .0;
+            .unwrap();
     });
     let waiter = registered_waiter(&f);
     super::terminal_recovery::reconcile(&ctx, 1);
     assert_eq!(events(&f.scope).len(), 1);
     assert!(matches!(waiter.try_recv(), Err(mpsc::TryRecvError::Empty)));
     f.service
-        .task_complete(&f.scope, 1, &f.task.id, completed(), 6)
+        .task_complete(&f.scope, &f.task.id, completed(), 6)
         .unwrap();
     assert_eq!(receive(&f, waiter).state, TaskState::Succeeded);
     assert_eq!(events(&f.scope).len(), 1);
@@ -343,7 +291,7 @@ fn an_unacknowledged_obligation_is_deduplicated_and_survives_until_a_confirmed_a
     let f = fixture();
     let ctx = f.service.runner_context(&f.scope);
     ctx.with_store(|mem| {
-        TaskStore::new(mem, HOST_OWNER, f.scope.agent_seq())
+        TaskStore::new(mem, HOST_OWNER)
             .set_state(1, &f.task.id, TaskState::Succeeded, 3)
             .unwrap()
     });
@@ -394,7 +342,7 @@ fn a_transient_confirmation_read_failure_is_retried_without_repeating_the_mutati
     Faults::arm(&f.faults.prefix_lists, 1);
     assert!(
         f.service
-            .task_complete(&f.scope, 1, &f.task.id, completed(), 3)
+            .task_complete(&f.scope, &f.task.id, completed(), 3)
             .is_err()
     );
     consumed(&f);
@@ -411,9 +359,7 @@ fn file_backed_terminal_obligation_survives_close_and_is_acknowledged_after_reop
     task.state = TaskState::Succeeded;
     let identity = {
         let mut mem = tasty_memory::MemoryStore::open(&path).unwrap();
-        TaskStore::new(&mut mem, HOST_OWNER, &std::sync::atomic::AtomicU64::new(0))
-            .put(&task)
-            .unwrap();
+        TaskStore::new(&mut mem, HOST_OWNER).put(&task).unwrap();
         tasty_agent::task::terminal::pending(&mem, 1)
             .unwrap()
             .pop()
@@ -444,7 +390,7 @@ fn a_committed_ack_with_a_lost_response_does_not_reissue_a_terminal_event() {
     let f = fixture_with_prefix(tasty_agent::task::terminal::PREFIX);
     let ctx = f.service.runner_context(&f.scope);
     ctx.with_store(|mem| {
-        TaskStore::new(mem, HOST_OWNER, f.scope.agent_seq())
+        TaskStore::new(mem, HOST_OWNER)
             .set_state(1, &f.task.id, TaskState::Succeeded, 3)
             .unwrap()
     });
@@ -469,7 +415,7 @@ fn failed_confirmation_reads_leave_the_obligation_pending_without_fabricating_su
     Faults::arm(&f.faults.prefix_lists, 3);
     assert!(
         f.service
-            .task_complete(&f.scope, 1, &f.task.id, completed(), 3)
+            .task_complete(&f.scope, &f.task.id, completed(), 3)
             .is_err()
     );
     consumed(&f);
@@ -485,112 +431,44 @@ fn failed_confirmation_reads_leave_the_obligation_pending_without_fabricating_su
     assert_eq!(events(&f.scope).len(), 1);
 }
 
-/// 판정과 ack 를 확정하지 못해 남은 종결 알림은, 다음 tick 판정이 새 종결 task 를 만들지 않아도
-/// (마지막 job 의 결과와 실행 머리만 굳힘) 소비된다.
+/// 받은 쪽이 처리했다고 답할 때까지 알림이 남아 다시 알린다. 앱의 사건 줄에는 한 번만 싣는다.
 #[test]
-fn a_notice_left_by_a_refused_judgment_is_consumed_by_the_next_tick() {
-    use tasty_agent::task::workflow::record::{RunState, read_head};
-
-    let f = fixture();
-    let ctx = f.service.runner_context(&f.scope);
-    let run = open_single_job_run(&f);
-    ctx.with_store(|mem| {
-        TaskStore::new(mem, HOST_OWNER, f.scope.agent_seq())
-            .set_state(1, &format!("{run}.w_a"), TaskState::Succeeded, 4)
-            .unwrap()
-    });
-    let pending =
-        || ctx.with_store(|mem| tasty_agent::task::terminal::pending(mem, 1).unwrap().len());
-    let finished = || {
-        ctx.with_store(|mem| read_head(mem, 1, &run).unwrap().unwrap().state) == RunState::Finished
-    };
-
-    // 판정과 ack 를 담은 단위가 시작 전에 저장 실패로 끝난다(판정 거절과 같이 아무것도 확정하지
-    // 않고 다시 시도를 예약하지 않는다). 알림이 남고 실행은 열려 있다.
-    Faults::arm(&f.faults.units_before_body, 1);
-    super::terminal_recovery::reconcile(&ctx, 1);
-    assert_eq!(f.faults.units_before_body.load(Ordering::SeqCst), 0);
-    assert_eq!(pending(), 1);
-    assert!(!finished());
-
-    // 다음 tick 은 job 결과와 실행 머리만 굳힌다(새 종결 task 없음). 그래도 남은 알림이 소비된다.
-    crate::workflow_run::judge_open_runs(&ctx, 1);
-    assert!(finished());
-    assert_eq!(pending(), 0);
-}
-
-/// job 하나(task `w_a`)인 실행을 접수·판정하고 `w_a` 를 Running 으로 둔다. 실행 id 를 돌려준다.
-fn open_single_job_run(f: &Fixture) -> String {
-    let ctx = f.service.runner_context(&f.scope);
-    ctx.with_store(|mem| {
-        let mut store = TaskStore::new(mem, HOST_OWNER, f.scope.agent_seq());
-        let spec: tasty_agent::task::workflow::run::WorkflowSpec =
-            serde_json::from_value(serde_json::json!({
-                "contract_version": 2,
-                "jobs": [{"id": "only", "graph": {"tasks": [{"id": "w_a", "command":
-                    {"kind": "custom", "ipc_method": "system.ping", "params": {}}}]}}]}))
-            .unwrap();
-        let plan = store.plan_workflow(1, spec, now_ms()).unwrap();
-        store.submit_workflow(&plan).unwrap();
-        store.judge_workflow_run(1, &plan.run_id, now_ms()).unwrap();
-        store
-            .set_state(1, &format!("{}.w_a", plan.run_id), TaskState::Running, 3)
-            .unwrap();
-        plan.run_id
-    })
-}
-
-/// 취소 뒤 앞 회차의 종료를 기다리는 실행 task 를 지우면 종료 대기 거절이 아니라 실행 소유
-/// 거절(실행·job id 포함)을 받는다.
-#[test]
-fn deleting_a_settling_run_task_is_refused_as_workflow_owned() {
-    let f = fixture();
-    let ctx = f.service.runner_context(&f.scope);
-    let run = open_single_job_run(&f);
-    let id = format!("{run}.w_a");
-    ctx.with_store(|mem| {
-        TaskStore::new(mem, HOST_OWNER, f.scope.agent_seq())
-            .cancel(1, &id, 4)
-            .unwrap();
-        mem.put(
-            HOST_OWNER,
-            &tasty_memory::Scope::Global,
-            &crate::runner_host::handle_key(&id),
-            &crate::runner_host::store_keys::with_workspace(
-                &tasty_memory::MemoryValue::Json(
-                    serde_json::json!({"kind":"shell_process", "data":{"pid":0xFFFF_FFFEu32}}),
-                ),
-                1,
-            ),
-            &Default::default(),
-        )
-        .unwrap();
-    });
-    for cascade in [false, true] {
-        let e = f
-            .service
-            .task_delete(
-                &f.scope,
-                1,
-                &id,
-                tasty_agent::task::TaskDeleteOpts {
-                    cascade,
-                    force: !cascade,
-                },
-            )
-            .unwrap_err();
-        match e {
-            tasty_agent::AgentError::WorkflowRefused {
-                run_id,
-                job_id,
-                reason,
-                ..
-            } => {
-                assert_eq!(run_id, run);
-                assert_eq!(job_id.as_deref(), Some("only"));
-                assert_eq!(reason, tasty_agent::WorkflowRefusal::WorkflowOwned);
-            }
-            other => panic!("expected workflow_owned, got {other:?}"),
+fn a_notice_the_watcher_did_not_take_is_told_again() {
+    #[derive(Default)]
+    struct Watching {
+        told: Mutex<Vec<String>>,
+        takes: std::sync::atomic::AtomicBool,
+    }
+    impl RunWatcher for Watching {
+        fn finished(&self, task_run: &str, done: Box<dyn FnOnce(bool) + Send>) {
+            self.told.lock().unwrap().push(task_run.to_string());
+            done(self.takes.load(Ordering::SeqCst));
         }
     }
+    let f = fixture();
+    let watching = Arc::new(Watching::default());
+    f.service.set_run_watcher(watching.clone());
+    let ctx = f.service.runner_context(&f.scope);
+    let pending =
+        || ctx.with_store(|mem| tasty_agent::task::terminal::pending(mem, 1).unwrap().len());
+    f.service
+        .task_complete(&f.scope, &f.task.id, completed(), 3)
+        .unwrap();
+    super::terminal_recovery::reconcile(&ctx, 1);
+    let told = || watching.told.lock().unwrap().clone();
+    assert_eq!(told(), [&*f.task.id, &*f.task.id]);
+    assert_eq!(pending(), 1);
+    // 다시 뜬 호스트도 알린다.
+    f.service.purge_stale_agent_state_on_boot(&f.scope, &[1]);
+    let before = told().len();
+    assert!(before > 2, "{before}");
+    assert_eq!(pending(), 1);
+
+    watching.takes.store(true, Ordering::SeqCst);
+    super::terminal_recovery::reconcile(&ctx, 1);
+    assert_eq!(told().len(), before + 1);
+    assert_eq!(pending(), 0);
+    super::terminal_recovery::reconcile(&ctx, 1);
+    assert_eq!(told().len(), before + 1);
+    assert_eq!(events(&f.scope).len(), 1);
 }

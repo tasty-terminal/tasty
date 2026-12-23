@@ -116,15 +116,8 @@ impl TaskRuns for Tasks {
                 .get(key)
                 .map_or(default, |v| TypeSchema::from_json(v).expect("schema"))
         };
-        let types: BTreeMap<String, TypeSchema> = content
-            .get("types")
-            .and_then(Value::as_object)
-            .into_iter()
-            .flatten()
-            .map(|(name, v)| (name.clone(), TypeSchema::from_json(v).expect("type")))
-            .collect();
         Ok(TaskContract {
-            types: TypeDefs::new(types),
+            types: TypeDefs::default(),
             input: schema("input_schema", TypeSchema::unit()),
             output: schema("output_schema", TypeSchema::json()),
             session: content.get("session").map(|_| TypeSchema::string()),
@@ -175,6 +168,11 @@ impl TaskRuns for Tasks {
         Ok(self.runs.borrow()[task_run].report.clone())
     }
 
+    fn exists(&self, task_run: &str) -> Result<bool, Unavailable> {
+        self.up()?;
+        Ok(self.runs.borrow().contains_key(task_run))
+    }
+
     fn cancel(&self, task_run: &str) -> Result<(), Unavailable> {
         self.up()?;
         self.cancels.borrow_mut().push(task_run.to_string());
@@ -197,6 +195,9 @@ impl TaskRuns for Tasks {
 
     fn release(&self, task_run: &str, field: &str) -> Result<(), Unavailable> {
         self.up()?;
+        if !self.runs.borrow().contains_key(task_run) {
+            return Err(Unavailable(format!("task run not found: {task_run}")));
+        }
         self.releases
             .borrow_mut()
             .push((task_run.to_string(), field.to_string()));

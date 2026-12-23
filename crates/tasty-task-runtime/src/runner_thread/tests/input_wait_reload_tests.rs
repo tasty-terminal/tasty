@@ -1,20 +1,20 @@
 //! 재시작 뒤의 입력 대기. human_input 의 대기는 task 레코드에 있어 그대로 남고, agent task 가
 //! 선언한 대기는 턴을 더 귀속할 수 없어 `host_restart` 로 닫힌다.
 
-use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex, OnceLock};
 use tasty_utils::local_path::LocalPathExt as _;
 
 use serde_json::json;
 use tasty_agent::runner::DispatchHandle;
 use tasty_agent::task::input_wait::WaitClosed;
-use tasty_agent::task::{DeclareOutcome, DeclareRequest, FailureCode, TaskGraphSpec};
-use tasty_agent::{Task, TaskState, TaskStore};
+use tasty_agent::task::{DeclareOutcome, DeclareRequest, FailureCode};
+use tasty_agent::{TaskState, TaskStore};
 use tasty_memory::{HOST_OWNER, MemoryStore, PutOpts, Scope};
 
 use super::purge_and_reload_on_restart;
 use crate::runner_host::{RunnerContext, handle_key, handle_value};
 use crate::task_waker::TaskWakerHub;
+use crate::test_runs::{read_in, run_of, started_in};
 
 fn ctx() -> (tempfile::TempDir, RunnerContext) {
     let td = tempfile::tempdir().unwrap();
@@ -22,7 +22,6 @@ fn ctx() -> (tempfile::TempDir, RunnerContext) {
     let ctx = RunnerContext {
         scope_stopping: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         memory: tasty_memory::writer::MemoryAccess::inline(Arc::new(Mutex::new(mem))),
-        agent_seq: Arc::new(AtomicU64::new(0)),
         host_ipc: Arc::new(OnceLock::new()),
         network: Arc::default(),
         task_waker_hub: Arc::new(TaskWakerHub::new()),
@@ -38,16 +37,7 @@ fn ctx() -> (tempfile::TempDir, RunnerContext) {
     (td, ctx)
 }
 
-fn task(ctx: &RunnerContext, id: &str) -> Task {
-    ctx.with_store(|mem| {
-        TaskStore::new(mem, HOST_OWNER, ctx.agent_seq.as_ref())
-            .get(1, &id.to_string())
-            .unwrap()
-            .unwrap()
-    })
-}
-
-/// v2 task 하나를 제출해 Running 으로 만들고 재시작 전에 저장된 handle 을 둔다.
+/// 실행 하나를 저장해 Running 으로 만들고 재시작 전에 저장된 handle 을 둔다.
 fn running_with_handle(
     ctx: &RunnerContext,
     id: &str,
@@ -55,18 +45,8 @@ fn running_with_handle(
     handle: &DispatchHandle,
 ) {
     tasty_test_support::namespace_owners::publish_fixture();
-    ctx.with_store(|mem| {
-        let mut store = TaskStore::new(mem, HOST_OWNER, ctx.agent_seq.as_ref());
-        let spec: TaskGraphSpec = serde_json::from_value(
-            json!({"contract_version": 2, "tasks": [{"id": id, "command": command}]}),
-        )
-        .expect("spec");
-        store.submit_graph(1, spec, 0).expect("submit");
-        store
-            .set_state(1, &id.to_string(), TaskState::Running, 10)
-            .expect("running");
-    });
-    let attempt = task(ctx, id).attempt.map(|a| a.id);
+    let run = run_of(id, json!({"command": command}));
+    let attempt = started_in(ctx, run).attempt.map(|a| a.id);
     let value = handle_value(serde_json::to_value(handle).unwrap(), attempt.as_deref());
     ctx.with_store(|mem| {
         mem.put(
@@ -89,7 +69,7 @@ fn a_human_input_wait_is_still_open_after_a_restart_and_its_handle_is_watched_ag
     };
     running_with_handle(
         &ctx,
-        "ask",
+        "tr-ask",
         json!({"kind": "human_input", "prompt": "Go?"}),
         &handle,
     );
@@ -100,7 +80,7 @@ fn a_human_input_wait_is_still_open_after_a_restart_and_its_handle_is_watched_ag
         assert_eq!(reloaded.len(), 1);
         assert!(matches!(reloaded[0].1, DispatchHandle::AwaitAnswer { .. }));
     }
-    let stored = task(&ctx, "ask");
+    let stored = read_in(&ctx, "tr-ask");
     assert_eq!(stored.state, TaskState::Running);
     let wait = stored
         .attempt
@@ -115,8 +95,8 @@ fn a_wait_declared_by_an_agent_task_is_closed_as_host_restart_and_the_attempt_fa
     let (_td, ctx) = ctx();
     let handle = DispatchHandle::AgentTurn {
         workspace_id: 1,
-        task_id: "review".into(),
-        attempt_id: "review#1".into(),
+        task_id: "tr-review".into(),
+        attempt_id: "tr-review#1".into(),
         provider: "claude".into(),
         surface_id: 7,
         needs_submission: false,
@@ -126,16 +106,16 @@ fn a_wait_declared_by_an_agent_task_is_closed_as_host_restart_and_the_attempt_fa
     };
     running_with_handle(
         &ctx,
-        "review",
+        "tr-review",
         json!({"kind": "agent", "provider": "claude",
                "session": {"kind": "existing", "surface_id": 7}, "instruction": "review"}),
         &handle,
     );
     let declared = ctx.with_store(|mem| {
-        TaskStore::new(mem, HOST_OWNER, ctx.agent_seq.as_ref())
+        TaskStore::new(mem, HOST_OWNER)
             .declare_input(
                 1,
-                &"review".to_string(),
+                &"tr-review".to_string(),
                 DeclareRequest {
                     attempt: 1,
                     token: None,
@@ -150,7 +130,7 @@ fn a_wait_declared_by_an_agent_task_is_closed_as_host_restart_and_the_attempt_fa
     assert!(matches!(declared, DeclareOutcome::Open { .. }));
 
     assert!(purge_and_reload_on_restart(&ctx, 1).is_empty());
-    let stored = task(&ctx, "review");
+    let stored = read_in(&ctx, "tr-review");
     assert!(matches!(stored.state, TaskState::Failed { .. }));
     let failure = stored.typed_result.and_then(|t| t.error).expect("failure");
     assert_eq!(failure.code, Some(FailureCode::AgentUnavailable));

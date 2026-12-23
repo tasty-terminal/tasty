@@ -275,17 +275,13 @@ impl HostExecutor {
 
     /// 저장소의 task 가 아직 `task` 의 회차로 도는가. 그 사이 취소되거나 재시도됐을 수 있다.
     fn still_runs(&self, task: &Task) -> tasty_agent::Result<bool> {
-        let (seq, ws, id) = (
-            self.ctx.agent_seq.clone(),
-            task.workspace_id,
-            task.id.clone(),
-        );
+        let (ws, id) = (task.workspace_id, task.id.clone());
         let stored = self
             .ctx
-            .with_memory(move |mem| TaskStore::new(mem, HOST_OWNER, seq.as_ref()).get(ws, &id))?;
+            .with_memory(move |mem| TaskStore::new(mem, HOST_OWNER).get(ws, &id))?;
         Ok(stored.is_some_and(|now| {
             matches!(now.state, TaskState::Running)
-                && now.attempt.map(|a| a.id) == dispatch_attempt(task)
+                && now.attempt.is_some_and(|a| a.id == dispatch_attempt(task))
         }))
     }
 
@@ -341,7 +337,7 @@ impl HostExecutor {
             Ok(handle) => {
                 // 재시작 뒤에는 본 작업의 handle 로 복원하도록 저장된 handle 을 바꾼다.
                 let attempt = dispatch_attempt(&task);
-                self.persist_handle(workspace_id, task_id, &handle, attempt.as_deref());
+                self.persist_handle(workspace_id, task_id, &handle, Some(&attempt));
                 // 응답을 기다리는 handle(agent 새 세션)은 그 대기가 스스로 이어 간다.
                 if !matches!(handle, DispatchHandle::AwaitDispatchAnswer { .. }) {
                     self.late.continued.insert(task_id.clone(), handle.clone());

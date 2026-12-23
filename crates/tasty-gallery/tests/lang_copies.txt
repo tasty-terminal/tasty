@@ -446,12 +446,10 @@ src/catalog/components/remote_views/remote_row_menu.rs	Close remote workspace…
 src/catalog/components/remote_views/remote_row_menu.rs	Disconnect	remote.row.menu.disconnect
 src/catalog/components/remote_views/remote_row_menu.rs	Force detach	attach.force_detach
 src/catalog/components/remote_views/remote_row_menu.rs	Workspaces	settings.bars.widget_workspaces
-src/catalog/components/remote_views/remote_row_menu.rs	connected	workflow_list.kind.connected
 src/catalog/components/remote_views/remote_row_menu.rs	connecting	remote.row.state.connecting
 src/catalog/components/remote_views/remote_row_menu.rs	disconnected	status_bar.remote_disconnected
 src/catalog/components/remote_views/remote_row_menu.rs	reconnecting	status_bar.remote_reconnecting
 src/catalog/components/remote_views/remote_row_menu.rs	{}	remote.size_sync.names
-src/catalog/components/remote_views/status_bar_remote.rs	connected	workflow_list.kind.connected
 src/catalog/components/remote_views/transfer.rs	Cancel	button.cancel,download_run.dialog.cancel,explorer.op.cancel,hub.install.cancel,preset.popup.cancel_button,quit_modal.cancel_button,remote_attach.cancel,remote_tool.cancel,settings.keybindings.key_recorder_cancel,setup.cancel,transfer.progress.cancel
 src/catalog/components/remote_views/transfer.rs	Dismiss	explorer.result.dismiss,remote.size_sync.dismiss,transfer.error.dismiss
 src/catalog/components/remote_views/transfer.rs	Receiving file	transfer.progress.title
@@ -639,7 +637,6 @@ src/catalog/components/viewers/workflow.rs	Waiting	workflow.detail.waiting,workf
 src/catalog/components/viewers/workflow.rs	binds input	workflow.rel.binding
 src/catalog/components/viewers/workflow.rs	depends on	workflow.rel.depends_on
 src/catalog/components/viewers/workflow.rs	fallback	workflow.rel.fallback
-src/catalog/components/viewers/workflow.rs	just now	file_handler.picker.when_just_now
 src/catalog/components/viewers/workflow.rs	run	command_palette.hint_run,workflow_list.kind.run
 src/catalog/components/viewers/workflow.rs	transition	workflow.rel.transition
 src/catalog/components/viewers/workflow.rs	unknown	remote_tool.filter_unknown
@@ -661,7 +658,6 @@ src/catalog/components/viewers/workflow/detail.rs	Exit code	workflow.detail.exit
 src/catalog/components/viewers/workflow/detail.rs	Job	workflow.detail.job,workflow.job_detail.kind_tag
 src/catalog/components/viewers/workflow/detail.rs	Open session	workflow.detail.open_session
 src/catalog/components/viewers/workflow/detail.rs	Started	workflow.detail.started
-src/catalog/components/viewers/workflow/detail.rs	Task id	cli.help._root.agent.task-answer.arg.id.help,cli.help._root.agent.task-get.arg.id.help,workflow.detail.task_id
 src/catalog/components/viewers/workflow/detail.rs	Why the wait closed	workflow.detail.wait_closed
 src/catalog/components/viewers/workflow/detail.rs	Why unknown	workflow.detail.why_unknown
 src/catalog/components/viewers/workflow/detail.rs	job result	workflow.rel.from_job
@@ -692,9 +688,6 @@ src/catalog/components/viewers/workflow/phase.rs	Needs input	child_graph.state.n
 src/catalog/components/viewers/workflow/phase.rs	Not selected	workflow.tooltip.not_selected
 src/catalog/components/viewers/workflow/phase.rs	Waiting for room in the budget	workflow.budget.tooltip
 src/catalog/components/viewers/workflow/phase.rs	Why: {}	workflow.why.lead
-src/catalog/components/viewers/workflow/rows.rs	connected	workflow_list.kind.connected
-src/catalog/components/viewers/workflow/rows.rs	keyed	workflow_list.kind.keyed
-src/catalog/components/viewers/workflow/rows.rs	run	command_palette.hint_run,workflow_list.kind.run
 src/catalog/components/viewers/workflow/rows.rs	{} · {}	workflow_list.row_meta
 src/catalog/components/viewers/workflow/run.rs	, 	explorer.properties.list_separator
 src/catalog/components/viewers/workflow/run.rs	Active	settings.keybindings.preset_active_tag,workflow.job_status.active,workflow.job_tooltip.active
@@ -757,7 +750,6 @@ src/catalog/layouts_bars_commands.rs	copy	explorer.remote.op_copy
 src/catalog/layouts_bars_widgets.rs	open	workflow.run_state.open
 src/catalog/layouts_bars_window.rs	default	file_handler.picker.default_tag
 src/catalog/layouts_remote_row.rs	close	command_palette.hint_close
-src/catalog/layouts_remote_row.rs	connected	workflow_list.kind.connected
 src/catalog/layouts_remote_row.rs	connecting	remote.row.state.connecting
 src/catalog/layouts_remote_row.rs	held	modifier_hint.held
 src/catalog/layouts_remote_row.rs	not connected	remote.row.state.not_connected

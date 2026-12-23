@@ -140,7 +140,7 @@ impl App {
         let checked = with_open_surfaces.as_ref().unwrap_or(checked);
         let target_id = match self.find_request_owner(&cmd.request.method, &cmd.request.params) {
             Ok(id) if named.is_some() => id,
-            // 창에 없는 workspace 를 문자열로 지정했고 보관 engine 이 그것을 가졌으면 그 engine 이 받는다.
+            // 창에 없는 workspace 를 지정했고 보관 engine 이 그것을 가졌으면 그 engine 이 받는다.
             Ok(None)
                 if let Some(parked) = self
                     .engines
@@ -234,7 +234,7 @@ impl App {
             host_ipc::handler::Handled::Now(response) => response,
             host_ipc::handler::Handled::Later(deferred) => {
                 self.services.defer_reply(
-                    deferred,
+                    deferred.asked_by(cmd),
                     host_ipc::handler::ReplyTo::Ipc(cmd.response_tx.clone()),
                 );
                 return;

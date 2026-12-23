@@ -5,11 +5,13 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
-use tasty_agent::pool::{PoolElement, def_path};
-use tasty_agent::task::contract::TaskContract;
+use tasty_agent::Task;
+use tasty_agent::pool::{PoolElement, TakeRequest, def_path};
+use tasty_agent::task::task_run::ElementOrigin;
 
 use super::{ElementState, Owner, PoolManager, TerminalOwner};
 use crate::script_exec::ScriptStop;
+use crate::test_runs::receiving;
 
 /// 끝난 task 의 요소 정리를 기다리는 상한.
 const CLEANUP_WAIT: Duration = Duration::from_secs(10);
@@ -124,26 +126,20 @@ pub(crate) fn task_takes(
         .expect("a free element for the task")
 }
 
-/// 계약이 입력 필드 `field` 로 풀 `pool` 의 요소 하나를 받게 한다. 계약이 없으면 만든다. 저장할 task 는
-/// 처음부터 이 계약으로 만든다(계약이 있는 task 와 없는 task 는 저장 자리가 다르다).
-pub(crate) fn wants(contract: &mut Option<TaskContract>, field: &str, pool: &str) {
-    let mut doc = contract
-        .take()
-        .map(|c| serde_json::to_value(c).expect("a contract"))
-        .unwrap_or_else(|| serde_json::json!({"contract_version": 2}));
-    if doc.get("input_schema").is_none() {
-        doc["input_schema"] = serde_json::json!({"type": "object", "fields": {}});
-    }
-    doc["input_schema"]["fields"][field] = serde_json::json!({"type": "pool_element"});
-    doc["bindings"][field] = serde_json::json!({"take": pool});
-    *contract = Some(serde_json::from_value(doc).expect("a contract with an element"));
+/// 실행이 입력 필드 `field` 로 풀 `pool` 의 요소 하나를 받게 한다.
+pub(crate) fn wants(run: Task, field: &str, pool: &str) -> Task {
+    let take = TakeRequest {
+        take: pool.into(),
+        input: None,
+    };
+    receiving(run, field, ElementOrigin::Take(take))
 }
 
-/// 계약이 앞 task `from` 이 `slot` 에서 넘기는 요소를 입력 필드 `field` 로 받게 한다.
-pub(crate) fn receives(contract: &mut Option<TaskContract>, field: &str, from: &str, slot: &str) {
-    wants(contract, field, "unused");
-    let mut doc = serde_json::to_value(contract.take()).expect("a contract");
-    doc["bindings"][field] =
-        serde_json::json!({"from_task": from, "read": "element", "pointer": format!("/{slot}")});
-    *contract = Some(serde_json::from_value(doc).expect("a receiving contract"));
+/// 실행이 끝난 실행 `from` 이 `slot` 으로 쥔 요소를 입력 필드 `field` 로 넘겨받게 한다.
+pub(crate) fn receives(run: Task, field: &str, from: &str, slot: &str) -> Task {
+    let handover = ElementOrigin::Handover {
+        task_run: from.into(),
+        field: slot.into(),
+    };
+    receiving(run, field, handover)
 }

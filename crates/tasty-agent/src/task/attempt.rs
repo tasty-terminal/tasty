@@ -1,8 +1,7 @@
-//! v2 task 의 실행 회차와 완료 보고.
+//! 실행 회차와 완료 보고.
 //!
 //! 회차는 Ready → Running 전이마다 새로 만든다. 완료 보고는 회차 id 를 지닐 수 있고,
-//! 저장소는 결과 확정·종결 전이를 한 번의 쓰기로 하고 나서야 후속 readiness 를 갱신한다
-//! ([`super::TaskStore::complete`]). 이미 끝난 회차에 같은 보고가 다시 오면 같은 응답을,
+//! 저장소는 결과 확정과 종결 전이를 한 번의 쓰기로 한다([`super::TaskStore::complete`]). 이미 끝난 회차에 같은 보고가 다시 오면 같은 응답을,
 //! 다른 보고가 오면 충돌을 돌려준다. 다른 회차의 보고는 적용하지 않는다.
 
 use serde::{Deserialize, Serialize};
@@ -56,11 +55,8 @@ pub fn attempt_id(task_id: &TaskId, number: u32) -> String {
     format!("{task_id}#{number}")
 }
 
-/// 다음 Running 전이에서 만들 회차. 회차를 쓰지 않는 v1 task 는 없다.
-pub fn next_attempt(task: &Task, now_ms: u64) -> Option<TaskAttempt> {
-    if !task.is_typed() {
-        return None;
-    }
+/// 다음 Running 전이에서 만들 회차.
+pub fn next_attempt(task: &Task, now_ms: u64) -> TaskAttempt {
     let number = task.attempt.as_ref().map_or(1, |a| a.number + 1);
     let mut attempt = TaskAttempt {
         id: attempt_id(&task.id, number),
@@ -95,7 +91,7 @@ pub fn next_attempt(task: &Task, now_ms: u64) -> Option<TaskAttempt> {
             now_ms,
         );
     }
-    Some(attempt)
+    attempt
 }
 
 /// 보고한 종결 종류.
@@ -106,7 +102,7 @@ pub enum CompletionOutcome {
     Failed {
         error: String,
     },
-    /// 실행 결과를 회수할 수 없다. task 는 Unknown 으로 남고 하류·fallback 은 움직이지 않는다.
+    /// 실행 결과를 회수할 수 없다. 실행은 Unknown 으로 남는다.
     Lost {
         reason: String,
     },
@@ -330,8 +326,6 @@ impl Completion {
 pub struct CompletionReceipt {
     /// 완료한 task 의 현재 레코드.
     pub task: Task,
-    /// 이 완료로 상태가 바뀐 다른 task(fallback·하류).
-    pub transitioned: Vec<Task>,
     /// 이미 같은 보고로 끝난 회차였다.
     pub duplicate: bool,
 }

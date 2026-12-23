@@ -117,7 +117,7 @@ digraph G {
 }
 ```
 
-`dot`의 기준은 `task-graph`와 `dag-get`의 `--format dot` 출력이다(`src/adapters/ipc/handler/agent/task_graph_view.rs`의 `render_graph_dot`, `crates/tasty-cli/src/format/graph_dot.rs`). `digraph G {`, `rankdir=LR;`, 큰따옴표로 감싼 노드 ID, `[키=값, ...]` 속성 목록, `"부모" -> "자식";` 간선 줄을 그대로 쓴다. CLI 출력의 `label`은 이름과 상태만 담고 `style`과 `fillcolor`는 상태를 다시 나타낸다. 이 측정은 다른 형식과 정보량을 맞추기 위해 이 셋을 빼고, 다른 형식과 같은 이름의 속성 `nickname`, `state`, `cwd`, `last_report_at`을 노드 줄에 담는다. Graphviz는 모르는 속성을 무시하므로 그대로 그릴 수 있다. 값에 큰따옴표가 없으므로 이스케이프가 필요 없다. 간선은 모두 부모에서 자식으로 가는 의존 관계라 CLI의 간선 속성을 쓰지 않는다. 이 측정은 CLI 출력을 바꾸지 않는다.
+`dot`의 기준은 측정을 정한 2026-11-09의 `task-graph`와 `dag-get`의 `--format dot` 출력이다. 두 명령은 그 뒤 없어졌고, 지금 DOT을 내는 `workflow-get --format dot`(`crates/tasty-cli/src/format/graph_dot.rs`)은 job을 묶음으로 그려 모양이 다르다. 아래에서 CLI 출력은 그때의 출력을 가리킨다. `digraph G {`, `rankdir=LR;`, 큰따옴표로 감싼 노드 ID, `[키=값, ...]` 속성 목록, `"부모" -> "자식";` 간선 줄을 그대로 쓴다. CLI 출력의 `label`은 이름과 상태만 담고 `style`과 `fillcolor`는 상태를 다시 나타낸다. 이 측정은 다른 형식과 정보량을 맞추기 위해 이 셋을 빼고, 다른 형식과 같은 이름의 속성 `nickname`, `state`, `cwd`, `last_report_at`을 노드 줄에 담는다. Graphviz는 모르는 속성을 무시하므로 그대로 그릴 수 있다. 값에 큰따옴표가 없으므로 이스케이프가 필요 없다. 간선은 모두 부모에서 자식으로 가는 의존 관계라 CLI의 간선 속성을 쓰지 않는다. 이 측정은 CLI 출력을 바꾸지 않는다.
 
 생성 스크립트는 네 형식을 다시 읽어 노드 집합, 부모 목록, 모든 필드, 값 없음 표기를 원본과 필드 단위로 대조한다. 형식 사이 정보량이 다르면 비교가 무의미하기 때문이다.
 

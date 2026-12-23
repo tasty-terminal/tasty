@@ -3,21 +3,19 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
-use std::sync::atomic::AtomicU64;
-use tasty_utils::local_path::LocalPathExt as _;
 
 use serde_json::json;
 use tasty_memory::MemoryStore;
 
 use super::*;
+use crate::task::TaskStore;
 use crate::task::postprocess::PostprocessOutcome;
-use crate::task::{TaskGraphSpec, TaskStore};
+use crate::task::runs::{create, echo, fresh_store};
 
 type Shared = Rc<RefCell<MemoryStore>>;
 
 struct Exec {
     mem: Shared,
-    seq: Rc<AtomicU64>,
     dispatched: Vec<TaskId>,
     main_polls: u32,
     /// (task, run, now) 순서의 후처리 시작.
@@ -70,7 +68,7 @@ impl TaskExecutor for Exec {
             ));
         }
         let mut mem = self.mem.borrow_mut();
-        let mut store = TaskStore::new(&mut *mem, "_host", &self.seq);
+        let mut store = TaskStore::new(&mut *mem, "_host");
         store
             .begin_postprocess_run(1, &task.id, attempt_id, run, 0)
             .expect("begin");
@@ -83,28 +81,20 @@ impl TaskExecutor for Exec {
 }
 
 fn setup(postprocess: serde_json::Value, supports: bool) -> (tempfile::TempDir, RunnerLoop<Exec>) {
-    let td = tempfile::tempdir().expect("tempdir");
-    let mem = Rc::new(RefCell::new(
-        MemoryStore::open(&td.path().join_local("mem.db")).expect("mem"),
-    ));
-    let seq = Rc::new(AtomicU64::new(0));
+    let (td, mem) = fresh_store();
+    let mem = Rc::new(RefCell::new(mem));
     {
         let mut m = mem.borrow_mut();
-        let mut store = TaskStore::new(&mut *m, "_host", &seq);
-        let spec: TaskGraphSpec = serde_json::from_value(json!({
-            "contract_version": 2,
-            "tasks": [
-                {"id": "judge", "command": {"kind": "run", "command": ["true"]},
-                 "output_schema": {"type": "boolean"}, "postprocess": postprocess},
-                {"id": "after", "command": {"kind": "custom", "ipc_method": "system.ping", "params": {}},
-                 "depends_on": ["judge"]}
-            ]}))
-        .expect("spec");
-        store.submit_graph(1, spec, 0).expect("submit");
+        let mut store = TaskStore::new(&mut *m, "_host");
+        create(
+            &mut store,
+            "judge",
+            echo(),
+            json!({"output_schema": {"type": "boolean"}, "postprocess": postprocess}),
+        );
     }
     let exec = Exec {
         mem,
-        seq,
         dispatched: Vec::new(),
         main_polls: 0,
         starts: Vec::new(),
@@ -115,39 +105,32 @@ fn setup(postprocess: serde_json::Value, supports: bool) -> (tempfile::TempDir, 
     (td, RunnerLoop::new(exec))
 }
 
-fn tick(runner: &mut RunnerLoop<Exec>, now: u64) -> HashMap<TaskId, Task> {
+/// 한 tick 을 돌고 그 뒤의 기록을 돌려준다.
+fn tick(runner: &mut RunnerLoop<Exec>, now: u64) -> Task {
     let mem = runner.executor.mem.clone();
-    let seq = runner.executor.seq.clone();
-    let snapshot = {
-        let mut m = mem.borrow_mut();
-        TaskStore::new(&mut *m, "_host", &seq)
-            .list(1)
-            .expect("list")
+    let judge = || {
+        TaskStore::new(&mut *mem.borrow_mut(), "_host")
+            .get(1, &"judge".to_string())
+            .expect("get")
+            .expect("task")
     };
+    let snapshot = [judge()];
     runner.tick(
         1,
         now,
         &snapshot,
         |ws, id, st, n| {
-            let mut m = mem.borrow_mut();
-            TaskStore::new(&mut *m, "_host", &seq)
+            TaskStore::new(&mut *mem.borrow_mut(), "_host")
                 .set_state(ws, id, st, n)
                 .map(|_| ())
         },
         |ws, id, c, n| {
-            let mut m = mem.borrow_mut();
-            TaskStore::new(&mut *m, "_host", &seq)
+            TaskStore::new(&mut *mem.borrow_mut(), "_host")
                 .complete(ws, id, c, n)
                 .map(|_| ())
         },
     );
-    let mut m = mem.borrow_mut();
-    TaskStore::new(&mut *m, "_host", &seq)
-        .list(1)
-        .expect("list")
-        .into_iter()
-        .map(|t| (t.id.clone(), t))
-        .collect()
+    judge()
 }
 
 /// 첫 후처리가 실패해 재시도 대기에 들어간 상태까지 진행한다(now=30, 재시도는 130 부터).
@@ -171,11 +154,10 @@ fn into_retry_wait() -> (tempfile::TempDir, RunnerLoop<Exec>) {
 fn the_first_postprocess_starts_in_the_tick_the_main_work_finishes() {
     let (_td, mut runner) = setup(json!({"command": ["judge"], "timeout_ms": 1000}), true);
     tick(&mut runner, 10);
-    let tasks = tick(&mut runner, 20);
+    let judge = tick(&mut runner, 20);
     assert_eq!(runner.executor.main_polls, 1);
     assert_eq!(runner.executor.starts, vec![("judge".to_string(), 1)]);
-    assert!(matches!(tasks["judge"].state, TaskState::Running));
-    assert!(matches!(tasks["after"].state, TaskState::Waiting));
+    assert!(matches!(judge.state, TaskState::Running));
     assert!(runner.executor.released.is_empty());
 }
 
@@ -189,8 +171,8 @@ fn a_failed_postprocess_waits_before_the_retry_and_keeps_the_permit() {
             not_before_ms: 130
         })
     ));
-    let tasks = tick(&mut runner, 120);
-    assert!(matches!(tasks["judge"].state, TaskState::Running));
+    let judge = tick(&mut runner, 120);
+    assert!(matches!(judge.state, TaskState::Running));
     assert_eq!(runner.executor.starts.len(), 1);
     assert!(runner.executor.released.is_empty());
 }
@@ -202,27 +184,13 @@ fn the_retry_reuses_the_main_result_and_releases_the_permit_once() {
     assert_eq!(runner.executor.starts.len(), 2);
     // 본 작업은 다시 실행하지 않는다.
     assert_eq!(runner.executor.main_polls, 1);
-    let tasks = tick(&mut runner, 140);
-    assert!(matches!(tasks["judge"].state, TaskState::Succeeded));
+    let judge = tick(&mut runner, 140);
+    assert!(matches!(judge.state, TaskState::Succeeded));
     assert_eq!(runner.executor.released, vec!["judge".to_string()]);
-    let typed = tasks["judge"].typed_result.clone().expect("typed");
+    let typed = judge.typed_result.clone().expect("typed");
     assert_eq!(serde_json::to_value(&typed.output).unwrap(), json!(true));
     let pp = typed.raw.postprocess.expect("raw");
     assert_eq!((pp.run, pp.failed_runs.len()), (2, 1));
-}
-
-#[test]
-fn the_next_task_is_dispatched_only_after_the_postprocess_finishes() {
-    let (_td, mut runner) = into_retry_wait();
-    tick(&mut runner, 130);
-    assert_eq!(runner.executor.dispatched, vec!["judge".to_string()]);
-    tick(&mut runner, 140);
-    assert_eq!(runner.executor.dispatched, vec!["judge".to_string()]);
-    tick(&mut runner, 150);
-    assert_eq!(
-        runner.executor.dispatched,
-        vec!["judge".to_string(), "after".to_string()]
-    );
 }
 
 #[test]
@@ -230,15 +198,13 @@ fn an_executor_without_postprocess_support_fails_the_task_once() {
     let (_td, mut runner) = setup(json!({"command": ["judge"], "timeout_ms": 1000}), false);
     tick(&mut runner, 10);
     tick(&mut runner, 20);
-    let tasks = tick(&mut runner, 30);
-    let judge = &tasks["judge"];
+    let judge = tick(&mut runner, 30);
     assert!(
         matches!(&judge.state, TaskState::Failed { error } if error.contains("postprocess spawn")),
         "{:?}",
         judge.state
     );
     assert_eq!(runner.executor.released, vec!["judge".to_string()]);
-    assert!(matches!(tasks["after"].state, TaskState::Skipped));
 }
 
 /// 기록하지 못할 만큼 큰 후처리 보고는 `result_too_large` 실패로 회차를 확정하고 permit 을
@@ -257,9 +223,9 @@ fn a_postprocess_report_too_large_to_record_fails_the_task_and_releases_the_perm
     for now in [10, 20, 30] {
         tick(&mut runner, now);
     }
-    let tasks = tick(&mut runner, 40);
-    let TaskState::Failed { error } = &tasks["judge"].state else {
-        panic!("expected failed, got {:?}", tasks["judge"].state);
+    let judge = tick(&mut runner, 40);
+    let TaskState::Failed { error } = &judge.state else {
+        panic!("expected failed, got {:?}", judge.state);
     };
     assert!(
         error.starts_with("postprocess result_too_large: "),

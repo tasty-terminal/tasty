@@ -1,17 +1,17 @@
 //! 같은 tick 에 요소 1개짜리 풀을 요구한 두 task. 요소는 한쪽만 받고 다른 쪽은 받지 못한 채 미뤄진다.
 //! 러너 둘이 동시에 요구해도 같다(배정 표는 호스트에 하나다).
 
-use std::sync::atomic::{AtomicBool, AtomicU64};
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Barrier, Mutex, OnceLock};
 
-use tasty_agent::task::TaskCreateOpts;
-use tasty_agent::{OnFailure, Task, TaskCommand, TaskState, TaskStore};
+use tasty_agent::Task;
 use tasty_memory::writer::MemoryAccess;
-use tasty_memory::{HOST_OWNER, MemoryStorage, MemoryStore};
+use tasty_memory::{MemoryStorage, MemoryStore};
 
 use super::elements::{Claim, Short};
 use super::{HostExecutor, RunnerContext};
 use crate::pool::fixture::{define_slots, holders, wants};
+use crate::test_runs::{run_of, sh};
 
 fn ctx() -> RunnerContext {
     let memory: Arc<Mutex<dyn MemoryStorage>> =
@@ -19,7 +19,6 @@ fn ctx() -> RunnerContext {
     RunnerContext {
         scope_stopping: Arc::new(AtomicBool::new(false)),
         memory: MemoryAccess::inline(memory),
-        agent_seq: Arc::new(AtomicU64::new(0)),
         host_ipc: Arc::new(OnceLock::new()),
         network: Arc::default(),
         task_waker_hub: Arc::new(crate::task_waker::TaskWakerHub::new()),
@@ -35,67 +34,7 @@ fn ctx() -> RunnerContext {
 }
 
 fn task(id: &str) -> Task {
-    let mut task = plain_task(id);
-    wants(&mut task.contract, "slot", "gpu");
-    task
-}
-
-fn plain_task(id: &str) -> Task {
-    Task {
-        id: id.to_string(),
-        workspace_id: 1,
-        name: id.into(),
-        command: TaskCommand::Run {
-            command: vec!["true".into()],
-            cwd: None,
-        },
-        state: TaskState::Ready,
-        depends_on: vec![],
-        on_failure: OnFailure::Abort,
-        metadata: serde_json::Value::Null,
-        reserved_for_fallback: false,
-        created_by_surface: None,
-        contract: None,
-        typed_result: None,
-        graph_id: None,
-        input_snapshot: None,
-        accepted: None,
-        report_token: None,
-        attempt: None,
-        route: None,
-        skip: None,
-        result: None,
-        created_at: 0,
-        started_at: None,
-        finished_at: None,
-        run: None,
-    }
-}
-
-/// `id` 를 이름으로 저장소에 만든 task 와 그 id. 계약이 있는 task 는 실행 전에 입력을 저장하므로 저장소에
-/// 있어야 실행된다.
-#[cfg_attr(
-    not(unix),
-    allow(dead_code, reason = "only the tests that run shell scripts use it")
-)]
-fn stored(ctx: &RunnerContext, id: &str) -> Task {
-    let task = task(id);
-    let seq = ctx.agent_seq.clone();
-    ctx.with_store(|mem| {
-        let opts = TaskCreateOpts {
-            created_by_surface: None,
-            workspace_id: 1,
-            name: task.name,
-            command: task.command,
-            depends_on: vec![],
-            on_failure: task.on_failure,
-            metadata: task.metadata,
-            now_ms: 0,
-        };
-        TaskStore::new(mem, HOST_OWNER, seq.as_ref())
-            .create_typed(opts, task.contract.expect("a contract"))
-            .unwrap()
-    })
+    wants(run_of(id, sh("true")), "slot", "gpu")
 }
 
 /// 한 러너의 같은 tick 에서 앞 task 가 요소를 받으면 뒤 task 는 Deferred 다. 앞 task 가 끝나 요소가 풀로
@@ -103,13 +42,17 @@ fn stored(ctx: &RunnerContext, id: &str) -> Task {
 #[cfg(unix)]
 #[test]
 fn two_tasks_wanting_a_single_element_in_one_tick_start_one_and_defer_the_other() {
+    use tasty_agent::TaskStore;
     use tasty_agent::runner::{DispatchOutcome, TaskExecutor};
+    use tasty_memory::HOST_OWNER;
+
+    use crate::test_runs::stored_in;
 
     let dir = tempfile::tempdir().unwrap();
     let ctx = ctx();
     define_slots(&ctx.pools, dir.path(), "gpu", 1);
     let mut exec = HostExecutor::new(ctx.clone());
-    let (first, second) = (stored(&ctx, "t-a"), stored(&ctx, "t-b"));
+    let (first, second) = (stored_in(&ctx, task("tr-a")), stored_in(&ctx, task("tr-b")));
 
     let outcome = exec.dispatch(&first);
     assert!(
@@ -120,9 +63,8 @@ fn two_tasks_wanting_a_single_element_in_one_tick_start_one_and_defer_the_other(
     assert_eq!(holders(&ctx.pools, "gpu"), std::slice::from_ref(&first.id));
 
     // 끝나지 않은 task 의 요소는 회차를 놓아도 그 task 에 남는다.
-    let seq = ctx.agent_seq.clone();
     ctx.with_store(|mem| {
-        TaskStore::new(mem, HOST_OWNER, seq.as_ref())
+        TaskStore::new(mem, HOST_OWNER)
             .cancel(1, &first.id, 1)
             .unwrap();
     });
@@ -140,7 +82,7 @@ fn two_runners_asking_at_once_grant_a_single_element_once() {
     let ctx = ctx();
     define_slots(&ctx.pools, dir.path(), "gpu", 1);
     let start = Arc::new(Barrier::new(2));
-    let racers: Vec<_> = ["t-a", "t-b"]
+    let racers: Vec<_> = ["tr-a", "tr-b"]
         .into_iter()
         .map(|id| {
             let (ctx, start) = (ctx.clone(), start.clone());

@@ -283,53 +283,16 @@ fn the_list_keeps_the_keys_after_escape_leaves_the_detail() {
 /// (창 Esc 가 아니다), Then 상세에 머물고 그래프 hover 읽기가 선택만 푼다.
 #[test]
 fn shift_escape_over_the_graph_clears_only_the_selection() {
-    use crate::adapters::ui::surface::workflow_graph::model::{
-        RunnerBadgeData, WorkflowData, WorkflowGraphData, WorkflowNodeData, WorkflowStatus,
-    };
+    use crate::adapters::ui::surface::workflow_graph::model::{WorkflowStatus, fixtures::chain};
     let (mut state, mut session, ctx) = detail_scene();
     let engine = session.borrow_mut();
     let read = engine.read();
-    let node = |id: &str| WorkflowNodeData {
-        id: id.to_string(),
-        name: id.to_string(),
-        status: WorkflowStatus::Running,
-        command_kind: "agent",
-        on_failure_kind: "abort",
-        command_text: String::new(),
-        activity: None,
-        started_at: None,
-        finished_at: None,
-        exit_code: None,
-        error_tail: None,
-        output_tail: None,
-        incoming: Vec::new(),
-        skip: None,
-        phase: None,
-        unknown_reason: None,
-        job: None,
-        wait: None,
-        wait_closed: None,
-        budget: None,
-    };
-    let data = WorkflowData {
-        workflows: Vec::new(),
-        current: Some(WorkflowGraphData {
-            id: "m:esc".to_string(),
-            name: "esc".to_string(),
-            nodes: vec![node("only")],
-            edges: Vec::new(),
-            cycle: None,
-            done: 0,
-            run: None,
-        }),
-        runner: RunnerBadgeData::default(),
-        target_missing: false,
-    };
+    let data = chain("esc", &[("only", WorkflowStatus::Running)]);
     let set_graph = |state: &mut crate::state::MainViewState, select: bool| {
         for p in state.popups.entries_of_mut(WORKFLOW_LIST_POPUP_ID) {
             if let PopupPayload::WorkflowList(workflow) = &mut p.payload {
-                workflow.open_workspace = Some(1);
-                workflow.open_workflow = Some("m:esc".to_string());
+                workflow.open_host = Some(crate::runtime::workflow_query::HostRef::Local);
+                workflow.open_workflow = Some("esc".to_string());
                 workflow.graph.source.data = Some(data.clone());
                 if select {
                     workflow.graph.canvas.selected = Some("only".to_string());

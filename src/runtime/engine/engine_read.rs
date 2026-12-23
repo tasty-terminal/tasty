@@ -40,7 +40,6 @@ pub(crate) struct EngineRead<'a> {
     #[cfg(feature = "gui")]
     explorer_hosts: &'a HashMap<u32, crate::remote::state::ExplorerRemoteHost>,
     #[cfg(feature = "gui")]
-    mirror_workspace_ids: &'a HashMap<u32, u32>,
     #[cfg(feature = "gui")]
     mirror_locations: &'a HashMap<u32, crate::remote::state::MirrorLocation>,
     /// 저장된 원격 행의 연결 상태 이름(`workspace.list`의 `remote_state`와 같은 값).
@@ -62,9 +61,6 @@ pub(crate) struct EngineRead<'a> {
     child_registry: &'a super::super::terminals::child_terminal::ChildTerminalRegistry,
     #[cfg(feature = "gui")]
     workflow_source: super::super::workflow_query::WorkflowSource<'a>,
-    /// 이 호스트의 workflow workspace id. 아직 준비되지 않았으면 없다.
-    #[cfg(feature = "gui")]
-    workflow_workspace: Option<u32>,
 }
 #[derive(Clone, Copy)]
 pub(crate) struct TerminalRead<'a>(&'a TerminalStore);
@@ -129,7 +125,6 @@ impl<'a> EngineRef<'a> {
             #[cfg(feature = "gui")]
             remote_favorites: &self.remote.client.remote_favorites,
             #[cfg(feature = "gui")]
-            mirror_workspace_ids: &self.remote.client.mirror_workspace_ids,
             #[cfg(feature = "gui")]
             mirror_locations: &self.remote.client.mirror_locations,
             #[cfg(feature = "gui")]
@@ -150,8 +145,6 @@ impl<'a> EngineRef<'a> {
             child_registry: &self.runtime.child_terminals,
             #[cfg(feature = "gui")]
             workflow_source: self.runtime.workflow_reads.source(self.journal_binding),
-            #[cfg(feature = "gui")]
-            workflow_workspace: self.task_scope.runner_registry().workflow_workspace(),
         }
     }
 }
@@ -224,31 +217,6 @@ impl EngineRead<'_> {
     ) -> Option<&crate::remote::state::MirrorLocation> {
         self.mirror_workspace_of(surface_id)
             .and_then(|ws| self.mirror_location_in(ws))
-    }
-
-    /// 명시된 원격 대상은 같은 프로필의 유일한 mirror로만 옮긴다. 프로필이 없으면 자기 연결만 안다.
-    #[cfg(feature = "gui")]
-    pub(crate) fn graph_mirror_target(&self, origin: u32, remote: u32) -> Option<u32> {
-        if self.mirror_workspace_ids.get(&origin) == Some(&remote) {
-            return Some(origin);
-        }
-        let profile = &self.mirror_locations.get(&origin)?.host;
-        if profile.is_empty() {
-            return None;
-        }
-        let mut matches = self
-            .mirror_workspace_ids
-            .iter()
-            .filter_map(|(&local, &server)| {
-                (server == remote
-                    && self
-                        .mirror_locations
-                        .get(&local)
-                        .is_some_and(|loc| loc.host == *profile))
-                .then_some(local)
-            });
-        let only = matches.next()?;
-        matches.next().is_none().then_some(only)
     }
 
     /// mirror workspace 의 원격 위치. 연결 정보가 없으면 None.
@@ -490,39 +458,17 @@ impl<'a> EngineRead<'a> {
     pub(crate) fn is_surface_mouse_capture_disabled(&self, id: u32) -> bool {
         self.live.mouse_capture_disabled_surfaces.contains(&id)
     }
+    /// 이 창의 mirror workspace.
     #[cfg(feature = "gui")]
-    pub(crate) fn request_workflows(
-        &self,
-        workspaces: Vec<u32>,
-    ) -> super::super::workflow_query::WorkflowQuery {
-        let (remote, local): (Vec<_>, Vec<_>) = workspaces.into_iter().partition(|id| {
-            self.find_workspace_index_for_id(*id)
-                .and_then(|i| self.workspace_at(i))
-                .is_some_and(|ws| ws.mirror)
-        });
-        if remote.is_empty() {
-            self.workflow_source.request(local)
-        } else {
-            self.workflow_source.request_with_mirrors(local, remote)
-        }
-    }
-    /// 이 호스트의 workflow workspace id. 모든 task 가 그 workspace 에서 돈다.
-    #[cfg(feature = "gui")]
-    pub(crate) fn workflow_workspace(&self) -> Option<u32> {
-        self.workflow_workspace
-    }
-    /// 이 호스트의 workflow 전체와, `workspaces` 가운데 mirror 가 보여 주는 원격 workflow 를 읽는다.
-    #[cfg(feature = "gui")]
-    pub(crate) fn request_host_workflows(
-        &self,
-        workspaces: Vec<u32>,
-    ) -> super::super::workflow_query::WorkflowQuery {
-        let (remote, local): (Vec<_>, Vec<_>) = workspaces.into_iter().partition(|id| {
-            self.find_workspace_index_for_id(*id)
-                .and_then(|i| self.workspace_at(i))
-                .is_some_and(|ws| ws.mirror)
-        });
-        self.workflow_source.request_host(local, remote)
+    pub(crate) fn mirror_workspaces(&self) -> Vec<u32> {
+        let mut ids: Vec<u32> = self
+            .workspaces()
+            .into_iter()
+            .filter(|ws| ws.mirror)
+            .map(|ws| ws.id)
+            .collect();
+        ids.sort_unstable();
+        ids
     }
     #[cfg(feature = "gui")]
     pub(crate) fn workflow_source(&self) -> super::super::workflow_query::WorkflowSource<'_> {
@@ -664,30 +610,4 @@ mod tests {
         e.set_mirror_surface_foreground(4242, None);
         assert_eq!(e.read().foreground_process_name_now(4242), None);
     }
-}
-
-#[cfg(all(test, feature = "gui"))]
-#[test]
-fn remote_graph_targets_never_fall_back_to_an_unrelated_workspace() {
-    let (_, mut session) = crate::state::tests::test_state();
-    let e = session.borrow_mut();
-    let location = |name: &str| crate::remote::state::MirrorLocation {
-        guess_paths: false,
-        host: name.to_owned(),
-        stopped: false,
-        reconnecting: false,
-    };
-    for (local, remote, profile) in [(10, 1, "A"), (11, 2, "A"), (12, 2, "B"), (13, 4, "")] {
-        e.remote.client.mirror_workspace_ids.insert(local, remote);
-        e.remote
-            .client
-            .mirror_locations
-            .insert(local, location(profile));
-    }
-    assert_eq!(e.read().graph_mirror_target(10, 2), Some(11));
-    assert_eq!(e.read().graph_mirror_target(10, 1), Some(10));
-    assert_eq!(e.read().graph_mirror_target(10, 3), None);
-    assert_eq!(e.read().graph_mirror_target(13, 2), None);
-    e.remote.client.mirror_locations.remove(&11);
-    assert_eq!(e.read().graph_mirror_target(10, 2), None);
 }

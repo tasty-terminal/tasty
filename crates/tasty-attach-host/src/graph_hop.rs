@@ -7,7 +7,7 @@ pub const VERSION: u32 = 1;
 /// that advertises this. [`VERSION`] stays the same, so an older holder keeps answering ordinary
 /// graph requests while the mirror reports its workflow reads as [`Gap::Unsupported`].
 pub const WORKFLOW_CAPABILITY: &str = "ipc.stream.graph-hop.workflow";
-pub const WORKFLOW_VERSION: u32 = 1;
+pub const WORKFLOW_VERSION: u32 = 2;
 pub const MAX_HOPS: u8 = 8;
 pub const MAX_QUERIES: usize = 64;
 pub const MAX_NODES: usize = 2048;
@@ -93,15 +93,19 @@ pub struct Piece {
     pub aliases: Vec<Alias>,
 }
 
+/// The workflow runs of the holder's host. `workspace` repeats the held workspace the request named.
+/// Runs belong to the host, not to that workspace.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct WorkspaceWorkflow {
+pub struct RemoteWorkflows {
     pub workspace: u32,
-    pub tasks: serde_json::Value,
+    pub runs: serde_json::Value,
+    /// Ids of stored runs the holder could not read.
+    pub unreadable: Vec<String>,
+    /// Task run id to its card.
+    pub task_runs: serde_json::Value,
+    /// `task id@version` to the definition of a task that has no run.
+    pub task_defs: serde_json::Value,
     pub runner: (bool, bool),
-    /// Tasks the holder's budget gate deferred, with their reasons. An older holder leaves it out
-    /// and an older mirror ignores it, so the workflow version stays the same.
-    #[serde(default, skip_serializing_if = "serde_json::Value::is_null")]
-    pub budget_waits: serde_json::Value,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -115,7 +119,7 @@ pub enum GraphHopMsg {
     GraphWorkflowResult {
         request_id: u64,
         instance: String,
-        result: Result<WorkspaceWorkflow, Gap>,
+        result: Result<RemoteWorkflows, Gap>,
     },
     GraphHopHello {
         instance: String,
@@ -193,25 +197,6 @@ mod tests {
         };
         assert_eq!(GraphHopMsg::decode(&msg.encode().unwrap()), Some(msg));
         assert!(GraphHopMsg::decode(&vec![b' '; MAX_BYTES + 1]).is_none());
-    }
-
-    /// A holder without the budget wait field still decodes, and a result without waits has the
-    /// same wire shape as before.
-    #[test]
-    fn a_workflow_result_decodes_without_budget_waits() {
-        let old = br#"{"event":"graph_workflow_result","request_id":4,"instance":"host-b","result":{"Ok":{"workspace":2,"tasks":[],"runner":[true,false]}}}"#;
-        let msg = GraphHopMsg::decode(old).expect("old holder result");
-        let GraphHopMsg::GraphWorkflowResult {
-            result: Ok(data), ..
-        } = &msg
-        else {
-            panic!("workflow result");
-        };
-        assert!(data.budget_waits.is_null());
-        assert_eq!(
-            serde_json::from_slice::<serde_json::Value>(&msg.encode().unwrap()).unwrap(),
-            serde_json::from_slice::<serde_json::Value>(old).unwrap()
-        );
     }
 
     /// Workflow reads use the workflow event names. A frame with the old dag names is not a

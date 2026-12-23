@@ -317,40 +317,6 @@ pub enum Skip {
     JobNotStarted,
 }
 
-/// 완료/전체 뒤의 건너뜀 수 — 본체 `skip_count_suffix` 와 같은 규칙.
-/// 건너뛴 task 가 있을 때만 붙고, 괄호는 미선택이 있을 때만 붙는다.
-pub fn skip_count_suffix(nodes: &[Node]) -> String {
-    let skipped: Vec<&Node> = nodes
-        .iter()
-        .filter(|n| n.status == Status::Skipped)
-        .collect();
-    if skipped.is_empty() {
-        return String::new();
-    }
-    let not_selected = skipped
-        .iter()
-        .filter(|n| matches!(n.skip, Some(Skip::BranchNotSelected)))
-        .count();
-    let mut text = format!(" \u{b7} {} skipped", skipped.len());
-    if not_selected > 0 {
-        text.push_str(&format!(" ({not_selected} not selected)"));
-    }
-    text
-}
-
-/// 성공·실패·취소·건너뜀을 포함한 종료 작업 수. 목록 행과 surface 머리글이 함께 쓴다.
-pub fn done_count(nodes: &[Node]) -> usize {
-    nodes
-        .iter()
-        .filter(|n| {
-            matches!(
-                n.status,
-                Status::Succeeded | Status::Failed | Status::Cancelled | Status::Skipped
-            )
-        })
-        .count()
-}
-
 /// 카드 한 장이 표현하는 task.
 #[derive(Debug, Clone)]
 pub struct Node {
@@ -449,12 +415,10 @@ pub struct Graph {
     pub name: String,
     pub workspace: String,
     pub updated: String,
-    /// 사이클을 이루는 task id 들. 있으면 캔버스 상단에 배너가 고정된다.
-    pub cycle: Option<Vec<String>>,
     pub nodes: Vec<Node>,
     pub runner: Runner,
-    /// 실행(`kind: run`)의 job 층. keyed·connected workflow 는 없다.
-    pub run: Option<run::Run>,
+    /// 실행의 job 층. 모든 task 는 job 하나에 든다.
+    pub run: run::Run,
 }
 
 impl Graph {
@@ -523,8 +487,8 @@ impl<'a> Plot<'a> {
             .into_iter()
             .map(|(from, to, rel)| PlotEdge { from, to, rel })
             .collect();
-        let shape = graph.run.as_ref().map(|run| run.shape(graph));
-        let keys = graph.run.as_ref().map(run::Run::keys).unwrap_or_default();
+        let shape = Some(graph.run.shape(graph));
+        let keys = graph.run.keys();
         Self {
             graph,
             edges,
@@ -596,7 +560,6 @@ pub fn build_workflow() -> Graph {
         name: "build-and-deploy".into(),
         workspace: "tasty".into(),
         updated: "12s ago".into(),
-        cycle: None,
         nodes: vec![
             Node::new(
                 "checkout",
@@ -696,8 +659,9 @@ pub fn build_workflow() -> Graph {
             ready: 1,
             active: 1,
         },
-        run: None,
+        run: run::Run::default(),
     }
+    .in_one_job()
 }
 
 /// 디자인 `WORKFLOW_INDEX` — 5 노드 소형 그래프.
@@ -710,7 +674,6 @@ pub fn index_workflow() -> Graph {
         name: "index-refresh".into(),
         workspace: "tasty-docs".into(),
         updated: "2m ago".into(),
-        cycle: None,
         nodes: vec![
             Node::new("scan", "scan:sources", Run, Succeeded, "rg --files docs/")
                 .ran("3s", "10:22:40", 0),
@@ -738,8 +701,9 @@ pub fn index_workflow() -> Graph {
             ready: 0,
             active: 1,
         },
-        run: None,
+        run: run::Run::default(),
     }
+    .in_one_job()
 }
 
 /// 디자인 `WORKFLOW_PARTIAL` — 문서 갈래는 끝까지 성공하고 사이트 배포만 실패했다.
@@ -753,7 +717,6 @@ pub fn partial_workflow() -> Graph {
         name: "docs-publish".into(),
         workspace: "tasty-docs".into(),
         updated: "8m ago".into(),
-        cycle: None,
         nodes: vec![
             Node::new(
                 "fetch",
@@ -794,64 +757,9 @@ pub fn partial_workflow() -> Graph {
             ready: 0,
             active: 0,
         },
-        run: None,
+        run: run::Run::default(),
     }
-}
-
-/// 디자인 `WORKFLOW_CYCLE` — 러너는 거부하지만 서피스는 그대로 그린다.
-pub fn cycle_workflow() -> Graph {
-    use Kind::*;
-    use Rel::*;
-    use Status::*;
-    Graph {
-        id: "release-notes".into(),
-        name: "release-notes".into(),
-        workspace: "tasty".into(),
-        updated: "just now".into(),
-        cycle: Some(vec!["draft".into(), "review".into(), "revise".into()]),
-        nodes: vec![
-            Node::new(
-                "collect",
-                "collect:commits",
-                Run,
-                Succeeded,
-                "git log --oneline",
-            )
-            .ran("2s", "09:58:10", 0),
-            Node::new(
-                "draft",
-                "draft:notes",
-                Custom,
-                Unknown,
-                "ipc: writer.draft()",
-            )
-            .dep("collect", DependsOn)
-            .dep("revise", DependsOn),
-            Node::new(
-                "review",
-                "review:notes",
-                Custom,
-                Waiting,
-                "ipc: reviewer.review()",
-            )
-            .dep("draft", DependsOn),
-            Node::new(
-                "revise",
-                "revise:notes",
-                Custom,
-                Waiting,
-                "ipc: writer.revise()",
-            )
-            .dep("review", DependsOn),
-        ],
-        runner: Runner {
-            running: false,
-            crashed: false,
-            ready: 2,
-            active: 0,
-        },
-        run: None,
-    }
+    .in_one_job()
 }
 
 /// 디자인 `WORKFLOW_DENSE` — 1 + 6 레이어 × 9 = 55 노드. LOD 하위 티어 검증용.
@@ -897,7 +805,6 @@ pub fn dense_workflow() -> Graph {
         name: "wide-fanout".into(),
         workspace: "tasty".into(),
         updated: "4s ago".into(),
-        cycle: None,
         nodes,
         runner: Runner {
             running: true,
@@ -905,8 +812,9 @@ pub fn dense_workflow() -> Graph {
             ready: 6,
             active: 4,
         },
-        run: None,
+        run: run::Run::default(),
     }
+    .in_one_job()
 }
 
 /// 파선 배열이 vendor 토큰 `workflow-edge-dash-*` 의 strokeStyle 값과 같은지 본다.

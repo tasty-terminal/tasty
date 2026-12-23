@@ -3,14 +3,12 @@
 //! 끝나거나 새 러너가 이어받는다.
 
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, AtomicU64};
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use serde_json::Value;
 use tasty_agent::runner::{DispatchHandle, DispatchOutcome, RunnerLoop, TaskExecutor as _};
-use tasty_agent::task::TaskCreateOpts;
-use tasty_agent::{Task, TaskCommand, TaskState, TaskStore};
+use tasty_agent::{Task, TaskState, TaskStore};
 use tasty_memory::testing::faults::{Faults, FaultyStore};
 use tasty_memory::{HOST_OWNER, MemoryStore, MemoryValue, PutOpts, Scope};
 
@@ -19,6 +17,7 @@ use super::{RunnerRegistry, now_ms, purge_and_reload_on_restart};
 use crate::pool::fixture::{define_slots, holders, outsider_takes, wants};
 use crate::process_gone_tests_support::Leftovers;
 use crate::runner_host::{HANDLE_KEY_PREFIX, HostExecutor, RunnerContext, handle_key, read_handle};
+use crate::test_runs::{read_in, run_of, sh, stored_in};
 
 fn ctx() -> (tempfile::TempDir, RunnerContext) {
     ctx_on(MemoryStore::open_in_memory().unwrap())
@@ -34,7 +33,6 @@ fn ctx_on(store: impl tasty_memory::MemoryStorage + 'static) -> (tempfile::TempD
     let ctx = RunnerContext {
         scope_stopping: Default::default(),
         memory: tasty_memory::writer::MemoryAccess::inline(Arc::new(Mutex::new(store))),
-        agent_seq: Arc::new(AtomicU64::new(0)),
         host_ipc: Arc::new(OnceLock::new()),
         network: Arc::default(),
         task_waker_hub: Arc::new(crate::task_waker::TaskWakerHub::new()),
@@ -84,31 +82,11 @@ impl Host {
     /// 오래 도는 Run 하나를 실제 경로로 시작한다. `pools` 의 풀마다 요소 하나를 그 풀 이름의 입력으로
     /// 받는다.
     fn start(&mut self, ctx: &RunnerContext, pools: &[&str]) -> Run {
-        let seq = ctx.agent_seq.clone();
-        let task = ctx.with_store(|mem| {
-            let mut store = TaskStore::new(mem, HOST_OWNER, seq.as_ref());
-            let command = TaskCommand::Run {
-                command: vec!["sleep".into(), "60".into()],
-                cwd: None,
-            };
-            let opts = TaskCreateOpts {
-                created_by_surface: None,
-                workspace_id: 1,
-                name: "holds".into(),
-                command,
-                depends_on: vec![],
-                on_failure: tasty_agent::OnFailure::Abort,
-                metadata: Value::Null,
-                now_ms: 1,
-            };
-            let mut contract = None;
-            for pool in pools {
-                wants(&mut contract, pool, pool);
-            }
-            store
-                .create_typed(opts, contract.expect("a contract"))
-                .unwrap()
-        });
+        let mut run = run_of("tr-holds", sh("exec sleep 60"));
+        for pool in pools {
+            run = wants(run, pool, pool);
+        }
+        let task = stored_in(ctx, run);
         let pid = match self.exec.dispatch(&task) {
             DispatchOutcome::Started(DispatchHandle::ShellProcess { pid }) => pid,
             DispatchOutcome::PermanentFail(error) => panic!("the run did not start: {error}"),
@@ -133,18 +111,16 @@ impl Run {
 }
 
 fn set_state(ctx: &RunnerContext, id: &str, state: TaskState) {
-    let (seq, id) = (ctx.agent_seq.clone(), id.to_string());
+    let id = id.to_string();
     ctx.with_store(|mem| {
-        TaskStore::new(mem, HOST_OWNER, seq.as_ref())
+        TaskStore::new(mem, HOST_OWNER)
             .set_state(1, &id, state, 2)
             .unwrap();
     });
 }
 
 fn running(ctx: &RunnerContext, id: &str) -> bool {
-    let (seq, id) = (ctx.agent_seq.clone(), id.to_string());
-    let task = ctx.with_store(|mem| TaskStore::new(mem, HOST_OWNER, seq.as_ref()).get(1, &id));
-    task.unwrap().unwrap().state == TaskState::Running
+    read_in(ctx, id).state == TaskState::Running
 }
 
 /// `gpu` 와 `db` 의 요소를 쥔 주인들.
@@ -182,24 +158,21 @@ fn taken_over(ctx: &RunnerContext, run: &Run) -> RunnerLoop<HostExecutor> {
 }
 
 fn tick(ctx: &RunnerContext, runner: &mut RunnerLoop<HostExecutor>) {
-    let seq = ctx.agent_seq.clone();
-    let snapshot = ctx.with_store(|mem| TaskStore::new(mem, HOST_OWNER, &seq).list(1).unwrap());
+    let snapshot = ctx.with_store(|mem| TaskStore::new(mem, HOST_OWNER).list_in(1).unwrap());
     let (states, done) = (ctx.clone(), ctx.clone());
     runner.tick(
         1,
         now_ms(),
         &snapshot,
         move |ws, id, state, now| {
-            let seq = states.agent_seq.clone();
             states.with_store(|mem| {
-                let mut tasks = TaskStore::new(mem, HOST_OWNER, &seq);
+                let mut tasks = TaskStore::new(mem, HOST_OWNER);
                 tasks.set_state(ws, id, state, now).map(drop)
             })
         },
         move |ws, id, completion, now| {
-            let seq = done.agent_seq.clone();
             done.with_store(|mem| {
-                let mut tasks = TaskStore::new(mem, HOST_OWNER, &seq);
+                let mut tasks = TaskStore::new(mem, HOST_OWNER);
                 tasks.complete(ws, id, completion, now).map(drop)
             })
         },

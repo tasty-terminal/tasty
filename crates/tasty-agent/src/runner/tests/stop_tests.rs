@@ -1,9 +1,7 @@
 //! 정지 요청 뒤에는 같은 tick 안에서도 남은 Ready 작업을 보내지 않는다.
 
-use std::path::PathBuf;
-
 use super::*;
-use crate::task::{OnFailure, TaskCommand};
+use crate::task::runs::{echo, run_of};
 
 /// dispatch 하나가 끝날 때 정지가 요청되는 실행기. 호스트 응답을 기다리는 동안 정지가 들어온 경우다.
 #[derive(Default)]
@@ -28,33 +26,8 @@ impl TaskExecutor for StopsAfterFirst {
 
 fn ready(id: &str) -> Task {
     Task {
-        id: id.into(),
-        workspace_id: 1,
-        name: id.into(),
-        command: TaskCommand::Run {
-            command: vec!["true".into()],
-            cwd: None as Option<PathBuf>,
-        },
-        depends_on: vec![],
         state: TaskState::Ready,
-        created_at: 0,
-        started_at: None,
-        finished_at: None,
-        result: None,
-        on_failure: OnFailure::default(),
-        metadata: serde_json::Value::Null,
-        reserved_for_fallback: false,
-        created_by_surface: None,
-        contract: None,
-        typed_result: None,
-        graph_id: None,
-        input_snapshot: None,
-        accepted: None,
-        report_token: None,
-        attempt: None,
-        route: None,
-        skip: None,
-        run: None,
+        ..run_of(id, echo(), serde_json::Value::Null)
     }
 }
 

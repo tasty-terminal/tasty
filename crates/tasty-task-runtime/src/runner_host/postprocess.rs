@@ -206,10 +206,10 @@ impl HostExecutor {
         if let Some((task_id, _)) = known
             && let Some(&ws) = self.held_handles.get(task_id)
         {
-            let (seq, id) = (self.ctx.agent_seq.clone(), task_id.clone());
+            let id = task_id.clone();
             let task = self
                 .ctx
-                .with_memory(move |mem| TaskStore::new(mem, HOST_OWNER, seq.as_ref()).get(ws, &id));
+                .with_memory(move |mem| TaskStore::new(mem, HOST_OWNER).get(ws, &id));
             let (task_id, handle) = (
                 task_id.clone(),
                 DispatchHandle::PostprocessProcess { pid, run },
@@ -257,15 +257,11 @@ impl HostExecutor {
     ) -> DispatchHandle {
         let ws = task.workspace_id;
         let resolved = |report: PostprocessReport| DispatchHandle::PostprocessResolved(report);
-        let (seq, id, attempt) = (
-            self.ctx.agent_seq.clone(),
-            task.id.clone(),
-            attempt_id.to_string(),
-        );
+        let (id, attempt) = (task.id.clone(), attempt_id.to_string());
         let started_at = now_ms();
         // 시작 기록이 확정되지 않으면(결과 불명 포함) 프로세스를 띄우지 않는다.
         let begun = self.ctx.with_memory(move |mem| {
-            tasty_agent::TaskStore::new(mem, HOST_OWNER, seq.as_ref())
+            tasty_agent::TaskStore::new(mem, HOST_OWNER)
                 .begin_postprocess_run(ws, &id, &attempt, run, started_at)
         });
         let (current, spec, execution) = match begun {

@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use tasty_agent::TaskId;
-use tasty_agent::task::workflow::placed;
+use tasty_agent::task::placed;
 use tasty_machines::CallError;
 
 use super::machine::{
@@ -45,8 +45,8 @@ pub(crate) fn takes_over(ctx: &RunnerContext, ws: u32, id: &TaskId, handle: &Val
     if handle.pointer("/data/poll_method") != Some(&json!(placed::RUN_METHOD)) {
         return false;
     }
-    let (seq, task, record) = (ctx.agent_seq.clone(), id.clone(), handle.clone());
-    match ctx.with_memory(move |mem| stand_in(mem, seq.as_ref(), ws, &task, &record)) {
+    let (task, record) = (id.clone(), handle.clone());
+    match ctx.with_memory(move |mem| stand_in(mem, ws, &task, &record)) {
         // 접수 응답에서 읽은 자리는 재시도가 지운다. 이미 도는 회수가 끝날 때까지 남겨 둔다.
         Ok(Stand::Nowhere) => ctx.task_waker_hub.is_withdrawing(ws, id),
         Ok(stand) => {
@@ -195,7 +195,7 @@ fn step(
     }
 }
 
-/// 실행이나 workspace 가 없다는 답만 끝난 것으로 읽는다.
+/// 실행이 없다는 답만 끝난 것으로 읽는다.
 fn unconfirmed(error: &CallError) -> Step {
     match meaning(error) {
         Meaning::Absent => Step::Over,
@@ -259,7 +259,7 @@ pub(super) fn cancel(link: &Reach, at: &Placed) -> Step {
     let cancelled = cancel_run(link, at);
     let view = read_run(link, at);
     match (view, cancelled) {
-        (Ok(view), _) if view["run"]["state"] == "finished" => match settled(link, at) {
+        (Ok(view), _) if view["workflow"]["state"] == "finished" => match settled(link, at) {
             Ok(true) => Step::Over,
             Ok(false) => Step::Ending,
             Err(error) => Step::Unknown(error.to_string()),

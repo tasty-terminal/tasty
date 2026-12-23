@@ -334,11 +334,7 @@ pub fn draw_body(ui: &mut egui::Ui, theme: &Theme, graph: &Graph, id: &str) -> O
                     count = count
                 ),
             );
-            for job in node
-                .from_jobs
-                .iter()
-                .filter_map(|id| graph.run.as_ref().and_then(|run| run.job(id)))
-            {
+            for job in node.from_jobs.iter().filter_map(|id| graph.run.job(id)) {
                 let glyph = (
                     job.state.glyph(),
                     job.state.tone().label_fg(theme).to_egui(),

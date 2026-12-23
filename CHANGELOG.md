@@ -21,8 +21,9 @@
 
 ### Added
 
-- [네트워크 노드](docs/features/network-nodes/index.md)의 첫 부분을 추가했다. 머신마다 역할(`master`·`hub`·`leaf`)과 라벨을 `tasty tool network role`·`labels`로 정하고, 마스터에서 `tasty tool network configure`를 실행하면 머신 목록의 머신에 구성 요청을 보내 그래프를 저장한다. `tasty tool network show`가 그 그래프를 보인다. 허브는 받은 구성 요청을 자기 머신 목록의 머신에 다시 보내므로 허브 아래의 머신도 그래프에 들어온다. `tasty tool network exclude add|remove|list`로 구성에서 뺄 기기를 정하고, `configure --max-response`로 구성 응답의 크기 제한(64 KiB~1 MiB)을 준다. 구성이 성공하면 "연결됨" 노드마다 소속 정보가 저장되고(`tasty tool network membership`), 구성에서 빠지거나 제외된 노드는 해제를 받는다. 한 머신은 한 네트워크에만 속해, 다른 마스터의 구성에는 "다른 네트워크 소속"으로 답한다. `configure --under <기기 ID>`는 그 노드 아래만 다시 구성하고, `labels refresh [<기기 ID>]`는 마스터가 노드에 라벨을 다시 묻는다. 허브 아래의 노드로 가는 요청은 허브가 한 칸씩 넘긴다. 마스터와 허브는 흐름상 하위를 `[network] poll_interval_ms`(기본 1초)마다 당긴다. 노드의 "위로 올릴 목록"은 꺼져도 남고 한 칸씩 올라가 마스터가 한 번만 처리하며, `tasty tool network pending`이 목록과 실어 보낸 기록을 보인다. 주기 통신 스레드는 마스터이거나 네트워크에 속한 동안에만 돈다. 머신 목록을 읽지 못한 허브와 답하지 못한 노드의 아래는 해제하지 않고 앞 구성의 값을 둔다. `tasty tool network reject add|remove|list`로 편입을 거부할 마스터를 정하고, `tasty tool network membership leave`로 스스로 네트워크에서 나간다. 노드가 거부하거나 나가거나 소속을 잃은 것, 하위 연결에 다른 기기가 나타난 것은 구성 명령 없이 주기 통신으로 마스터에 닿아 그래프가 다시 계산된다. 닿지 못한 해제는 적어 두었다가 30초마다 다시 보낸다. 실행 중인 Tasty에서 접속 프로필을 저장하면 마스터와 네트워크에 속한 허브는 그 프로필의 연결을 한 번 열어 다른 기기가 나타났는지 확인한다. 머신 고르기는 아직 없다.
-- [task 정의](docs/dev-guide/agent-runner.md#workflow-실행)를 따로 저장하고 여러 workflow 정의에서 id로 가리킬 수 있다. `tasty agent task-def-save`·`task-def-list`·`task-def-get`·`task-def-delete`로 다루고, 정의의 task 자리에 `"task": "<task id>"`를 적는다. 같은 id로 다시 저장하면 다음 실행부터 새 내용을 쓴다.
+- [task 정의](docs/design/systems/workflow.md#정의-형식)를 따로 저장하고 여러 workflow 정의에서 id로 가리킬 수 있다. `tasty agent task-def-save`·`task-def-list`·`task-def-get`·`task-def-delete`로 다루고, 정의의 자리에 `"task": "<task id>"`를 적는다. 같은 id로 다시 저장하면 다음 실행부터 새 내용을 쓴다. 저장한 정의나 실행 기록이 쓰는 task는 지울 수 없다. `tasty agent task-create --task <id>`는 저장한 task 하나를 실행한다.
+- `tasty agent workflow-cancel`·`workflow-retry <실행 id> <자리 id>`로 workflow 실행의 자리 하나를 취소하거나 [다시 실행한다](docs/design/systems/workflow.md#실패와-재시도).
+- 여러 자리의 결과를 합치는 `reduce` task는 자리의 `"records": {"records_of": ["a", "b"]}` 연결로 합칠 자리를 정한다. 한 task를 여러 workflow에서 다른 자리와 이어 쓸 수 있다.
 - [네트워크 노드](docs/features/network-nodes/index.md)의 첫 부분을 추가했다. 머신마다 역할(`master`·`hub`·`leaf`)과 라벨을 `tasty tool network role`·`labels`로 정하고, 마스터에서 `tasty tool network configure`를 실행하면 머신 목록의 머신에 구성 요청을 보내 그래프를 저장한다. `tasty tool network show`가 그 그래프를 보인다. 허브는 받은 구성 요청을 자기 머신 목록의 머신에 다시 보내므로 허브 아래의 머신도 그래프에 들어온다. `tasty tool network exclude add|remove|list`로 구성에서 뺄 기기를 정하고, `configure --max-response`로 구성 응답의 크기 제한(64 KiB~1 MiB)을 준다. 구성이 성공하면 "연결됨" 노드마다 소속 정보가 저장되고(`tasty tool network membership`), 구성에서 빠지거나 제외된 노드는 해제를 받는다. 한 머신은 한 네트워크에만 속해, 다른 마스터의 구성에는 "다른 네트워크 소속"으로 답한다. `configure --under <기기 ID>`는 그 노드 아래만 다시 구성하고, `labels refresh [<기기 ID>]`는 마스터가 노드에 라벨을 다시 묻는다. 허브 아래의 노드로 가는 요청은 허브가 한 칸씩 넘긴다. 마스터와 허브는 흐름상 하위를 `[network] poll_interval_ms`(기본 1초)마다 당긴다. 노드의 "위로 올릴 목록"은 꺼져도 남고 한 칸씩 올라가 마스터가 한 번만 처리하며, `tasty tool network pending`이 목록과 실어 보낸 기록을 보인다. 주기 통신 스레드는 마스터이거나 네트워크에 속한 동안에만 돈다. 머신 목록을 읽지 못한 허브와 답하지 못한 노드의 아래는 해제하지 않고 앞 구성의 값을 둔다. `tasty tool network reject add|remove|list`로 편입을 거부할 마스터를 정하고, `tasty tool network membership leave`로 스스로 네트워크에서 나간다. 노드가 거부하거나 나가거나 소속을 잃은 것, 하위 연결에 다른 기기가 나타난 것은 구성 명령 없이 주기 통신으로 마스터에 닿아 그래프가 다시 계산된다. 닿지 못한 해제는 적어 두었다가 30초마다 다시 보낸다. 실행 중인 Tasty나 `tasty tool remote-profile`로 접속 프로필을 저장하면 마스터와 네트워크에 속한 허브는 그 프로필의 연결을 한 번 열어 다른 기기가 나타났는지 확인한다. 마스터에서 제출한 workflow의 `placement: network` 작업은 네트워크에 연결된 머신 가운데 하나에서 돌며, 허브를 거쳐야만 닿는 머신도 후보다. 라벨은 각 머신이 자기 설정에 적은 것을 보고, 받을 수 있는 머신이 여럿이면 설정 `[network] placement_weight`의 가중치 식이나 추첨으로 고른다. 마스터는 자기 자신을 머신 목록에 한 번 올린다. 자기 자신에게 작업을 맡기지 않으려면 `tasty tool machine remove this-machine`으로 뺀다.
 - [자원 풀](docs/features/agent-collaboration/index.md#자원-풀)을 추가했다. 풀마다 요소의 고정 목록이나 요소를 만들고·읽고·준비하고·지우는 스크립트를 등록하면, Tasty가 빈 요소를 골라 작업의 입력 필드나 터미널 하나에 잇고 작업이 끝나거나 터미널이 닫히면 돌려받는다. 작업은 `pool_element` 타입 입력으로 요소를 받는다. 뒤 작업이 그 요소를 입력으로 받게 정의하면(`from_task` … `read: "element"`), 앞 작업이 성공으로 끝날 때 요소가 풀로 돌아가지 않고 뒤 작업으로 넘어간다. 터미널은 `tasty agent pool-acquire`·`pool-release`로 받고 돌려주며(`pool-acquire`는 요소를 받지 못하면 0이 아닌 종료 코드로 끝난다), `workflow-run --input-element`로 받아 둔 요소를 작업에 넘긴다. 정의는 `pool-def-save`·`pool-def-list`·`pool-def-delete`로, 상태와 문제 표시는 `pool-list`·`pool-clear-fault`로 다룬다.
 - [이름 붙인 한도](docs/features/agent-collaboration/index.md#장비-예산과-이름-붙인-한도)를 추가했다. `tasty agent budget-set --limit <이름>=<양>`(설정 `[agent.budget_limits]`)으로 머신마다 한도를 정하고, 작업이 `metadata.resources.limits`에 쓰는 양을 적으면 쓰는 양의 합이 한도를 넘지 않게 실행한다. 작업의 `metadata.on_unavailable`은 풀 요소나 예산·한도를 바로 받지 못할 때 기다릴지 실패할지를 정한다. 작업은 풀 요소·한도·예산을 모두 받을 수 있을 때 한꺼번에 차지하고, 기다리는 동안에는 새로 받은 요소나 예약을 쥐지 않는다.
@@ -37,10 +38,15 @@
 
 ### Changed
 
-- (BREAK) workflow 정의를 저장하면 안에 적힌 task를 데이터 폴더의 `tasks`에 따로 저장하고 정의에는 task id를 적는다. 전에 저장한 정의는 실행되지 않으므로 `workflow-def-save`로 다시 저장한다. `use`로 가리키던 task의 이름은 job 안의 id가 아니라 선언한 이름으로 보인다. `workflow-run --task`는 선언 이름 대신 job 안의 id, task id, task의 `name` 가운데 하나로 고른다. 내용에 `name`을 따로 적은 선언은 선언 이름으로 고를 수 없으므로 이 셋 가운데 하나를 쓴다. 어느 job도 쓰지 않는 선언과 하위 workflow를 부르는 선언은 저장한 정의에 남지 않아 고를 수 없다. 이때는 원본 파일에 `workflow-submit <파일> --task <선언 이름>`을 쓴다.
-- (BREAK) task와 workflow의 기록이 workspace 밖에 저장된다. workspace를 지워도 그 workspace를 지정한 task와 workflow는 남아 끝까지 실행되고 `workflow-list`에 나온다. task id와 workflow id는 호스트 전체에서 하나다. 이 버전 전에 만든, 끝나지 않은 task는 이어서 실행하지 않는다. 필요한 workflow는 다시 제출한다. 자세한 동작은 [러너 문서](docs/dev-guide/agent-runner.md)에 있다.
-- (BREAK) task 러너는 호스트에 하나다. `tasty agent task-run`(IPC `agent.task_run`)은 `--workspace`를 받지 않고, workspace를 지우거나 창을 닫아도 러너가 멈추지 않는다. 러너는 지금처럼 시작한 뒤 `task-run --action start`로 켠다. `task-get`·`task-await`·`task-cancel`·`task-retry`·`task-set-result`·`task-answer`·`task-delete`·`workflow-delete`는 id만 받는다. 스크립트에서 이 명령들의 `--workspace`를 지운다. `task-list`와 `workflow-list`는 `--workspace`를 생략하면 호스트 전체를 답한다(`scope: "host"`).
-- (BREAK) 모든 task는 호스트마다 하나 있는 [workflow workspace](docs/dev-guide/agent-runner.md#workflow-workspace)에서 돈다. `tasty agent task-create`·`task-graph-submit`·`workflow-submit`·`workflow-run`은 `--workspace`를 받지 않고, IPC 요청의 `workspace_id`와 정의의 명령 안에 적은 `workspace_id`는 거절한다. 스크립트와 정의에서 그 인자와 필드를 지워야 한다. `task-graph`·`task-purge`·`task-reduce`는 `--workspace`를 생략할 수 있다. 다른 머신이 맡긴 작업도 `remote-tasks` workspace가 아니라 맡은 머신의 workflow workspace에서 돈다.
+- (BREAK) workflow 정의를 저장하거나 실행하면 안에 적힌 task를 데이터 폴더의 `tasks`에 따로 저장하고 정의에는 task id를 적는다. 전에 저장한 정의는 실행되지 않으므로 `workflow-def-save`로 다시 저장한다. `workflow-submit`·`workflow-run`의 `--task`는 없앴다. task 하나만 실행하려면 `task-def-save`로 저장하고 `task-create --task <id>`를 쓴다.
+- (BREAK) workflow 실행과 task 실행의 기록을 나누고 workspace 밖에 [저장한다](docs/design/systems/workflow.md#v2-실행-모델). workspace를 지워도 실행은 남아 끝까지 돌고 `workflow-list`에 나온다. 이 버전 전에 만든 task와 workflow 실행은 읽지 않는다. 필요한 workflow는 다시 제출한다.
+- (BREAK) `tasty agent task-create`는 job 하나와 자리 하나인 workflow 실행을 만든다. 답은 실행 id(`run_id`)이고, `task-get`·`task-await`·`task-cancel`·`task-retry`가 받는 task 실행 id는 자리가 시작한 뒤 `task_run`에 있다. `--depends-on`·`--on-failure`·`--reserved-for-fallback`은 없앴다. 순서와 실패 처리는 workflow 정의에 적는다.
+- (BREAK) `tasty agent task-graph`·`task-graph-submit`·`task-delete`·`task-purge`와 IPC `agent.task_graph`·`task_graph_submit`·`task_graph_validate`·`task_delete`·`task_purge`를 없앴다. 그래프는 `workflow-submit`으로 제출하고 `workflow-get`으로 보며, 끝난 실행은 `workflow-delete`로 지운다. 끝난 지 7일 된 기록은 저절로 지워진다.
+- (BREAK) workflow의 id는 실행 id 그대로다. 앞에 붙던 `w:`를 스크립트에서 지운다. `metadata.workflow`나 의존 관계로 묶던 workflow는 목록에 나오지 않는다. 실행의 task는 `<실행 id>.<id>` 대신 실행 id와 자리 id로 가리킨다. `agent.workflow_list`·`workflow_get`·`workflow_report`의 [응답 모양](docs/reference/api.md#에이전트-협업-agent)이 바뀌고, `task-list`와 `workflow-list`는 `--workspace`를 받지 않는다.
+- (BREAK) task 정의에서 앞 task의 결과를 `${task.<id>.output}`으로 넣던 표기와 `Reduce`의 `inputs`를 없앴다. 값은 자리의 [`bindings`](docs/design/systems/workflow.md#입력과-출력의-연결)로 잇는다.
+- workflow 목록과 그래프는 완료 수를 task 대신 job으로 센다. 종류 태그 `keyed`·`connected`와 그래프의 순환 배너는 없앴다. 원격 workflow도 job 틀과 함께 보인다.
+- (BREAK) task 러너는 호스트에 하나다. `tasty agent task-run`(IPC `agent.task_run`)은 `--workspace`를 받지 않고, workspace를 지우거나 창을 닫아도 러너가 멈추지 않는다. 러너는 지금처럼 시작한 뒤 `task-run --action start`로 켠다. `task-get`·`task-await`·`task-cancel`·`task-retry`·`task-set-result`·`task-answer`·`workflow-delete`는 id만 받는다. 스크립트에서 이 명령들의 `--workspace`를 지운다.
+- (BREAK) 모든 task는 호스트마다 하나 있는 [workflow workspace](docs/dev-guide/agent-runner.md#workflow-workspace)에서 돈다. `tasty agent task-create`·`workflow-submit`·`workflow-run`은 `--workspace`를 받지 않고, IPC 요청의 `workspace_id`와 정의의 명령 안에 적은 `workspace_id`는 거절한다. 스크립트와 정의에서 그 인자와 필드를 지워야 한다. 다른 머신이 맡긴 작업도 `remote-tasks` workspace가 아니라 맡은 머신의 workflow workspace에서 돈다.
 - (BREAK) barrier는 workspace가 아니라 호스트에 속한다. 이름은 호스트 전체에서 하나이고, `tasty agent barrier-create`·`barrier-signal`·`barrier-state`·`barrier-await`·`barrier-list`·`barrier-delete`는 `--workspace`를 받지 않는다. IPC `agent.barrier_*` 요청의 `workspace_id`는 거절하고, 응답과 `agent.barrier_closed` 이벤트에서 `workspace_id`가 빠진다. 스크립트에서 그 인자를 지워야 한다. 이 버전 전에 만든 barrier는 옮기지 않으므로 다시 만들어야 한다. workspace가 닫혀도 barrier를 기다리는 작업은 이어진다.
 - workflow workspace는 닫거나 다른 창으로 옮길 수 없고, `tasty list workspaces`와 `tasty list tree`에 `[workflow]`로 표시된다. 데스크톱 앱에서는 메인 창에 나오지 않으며 도구 메뉴의 "Display windows…" 목록에서 열어 본다. 그 창을 닫아도 안의 터미널과 작업은 계속 돈다. 저절로 만들어지는 그 workspace의 첫 터미널과, 다시 시작해 복원하는 그 workspace의 터미널에는 `general.startup_command`를 보내지 않는다.
 - workflow 목록 팝업은 이 머신의 workflow를 모두 보이고 "이 워크스페이스만" 토글이 없다. 지운 workspace에서 돌던 workflow도 나온다.
@@ -75,6 +81,8 @@
 
 ### Fixed
 
+- 데스크톱 앱에서 workflow의 [agent task](docs/dev-guide/agent-runner.md#agent-task)가 새 세션을 열지 못하고 `target not found`로 실패하던 것을 고쳤다. 플러그인이 workspace를 숫자 id로 지정한 요청도 그 workspace가 있는 창으로 간다.
+- workflow 그래프에서 긴 실행 이름이 러너 상태와 겹치지 않게 줄이고, 상세 패널의 긴 task 실행 id와 job 이름은 패널 안에서 줄을 바꾼다.
 - `tasty agent task-reduce`의 custom 전략이 셸 명령을 실행하는 동안 창과 다른 명령이 멈추던 것을 고쳤다. 끝나지 않는 명령을 적어도 Tasty는 계속 응답한다.
 - `reduce` [task 정의](docs/dev-guide/agent-runner.md#task-실행-요청)를 저장할 수 있다. 합칠 레코드를 입력으로 받으며, `inputs`와 `input_schema`는 적을 수 없다.
 - Tasty를 시작한 직후 화면이 멈추면, 플러그인이 [창을 선언](docs/dev-guide/plugin-development.md)하거나 입력 기본값을 등록하는 요청 뒤에 온 외부 요청이 화면이 풀릴 때까지 답을 받지 못하던 문제를 고쳤다. 복원한 터미널에 보낸 첫 입력도 여기에 걸렸다.
@@ -130,14 +138,14 @@
 - 원격 [파일 선택 창](docs/features/native-file-picker/index.md)의 호스트 배지 아이콘 크기와 간격을 디자인 토큰에 맞췄다.
 - [파일 핸들러 선택기](docs/features/file-handler/index.md)의 그룹 라벨 자간을 디자인에 맞췄다.
 - 저장된 워크플로 실행이나 작업의 기록을 해석하지 못했을 때, 조회가 실행이나 작업이 없거나 인자가 잘못됐다는 오류(`-32602`)로 답하던 문제를 고쳤다. 이제 내부 오류(`-32603`)로 답한다.
-- 다른 머신에 맡긴 [워크플로 작업](docs/dev-guide/agent-runner.md#workflow-실행)이 접수 응답을 잃었을 때 다른 머신에서 한 번 더 실행될 수 있던 문제를 고쳤다. 이제 처음 맡긴 머신에 다시 닿아 그 실행을 이어받는다.
+- 다른 머신에 맡긴 [워크플로 작업](docs/design/systems/workflow.md#v2-실행-모델)이 접수 응답을 잃었을 때 다른 머신에서 한 번 더 실행될 수 있던 문제를 고쳤다. 이제 처음 맡긴 머신에 다시 닿아 그 실행을 이어받는다.
 - 다른 머신에 맡긴 작업이 그 머신의 일시적인 거절(명령 큐 포화 등)이나 저장 실패(디스크 가득 참 등) 때문에 실패하던 문제를 고쳤다. 이제 다시 시도하며, 저장하지 못한 것을 그 머신에서 확인하면 다른 머신에도 맡긴다. 실행했을 수 있는데 확인할 수 없는 작업은 실패가 아니라 결과 불명(`unknown`)으로 끝나며, 대체 작업이나 재시도를 시작하지 않는다.
 - 다른 머신에 맡긴 작업을 러너가 꺼져 있거나 그 머신과 연결이 끊긴 동안 취소하면 그 머신의 실행이 계속되던 문제를 고쳤다. 연결될 때까지 취소를 다시 시도한다. 그 머신이 프로세스까지 끝냈거나 실행이 없다고 답할 때까지 재시도를 시작하지 않는다.
 - 작업을 취소하자마자 재시도하면, 취소한 프로세스나 다른 머신에 맡긴 실행이 계속되고 재시도한 작업도 시작되지 않던 문제를 고쳤다. 명령·전처리·후처리와 맡긴 실행은 앞의 것이 [끝난 것을 확인한 뒤](docs/dev-guide/agent-runner.md#dispatch-게이트-자원-풀--장비-예산)에 시작한다.
 - [전처리](docs/dev-guide/agent-runner.md#전처리-cli-preprocess)가 도는 작업을 취소하거나 그동안 Tasty를 다시 시작하면, 전처리가 끝난 것을 확인하지 않고 그 작업을 정리하던 문제를 고쳤다. 다시 시작한 뒤에는 남은 전처리가 끝난 것을 확인하고, 그 작업은 실패가 아니라 결과 불명(`unknown`)으로 끝난다.
 - 전처리가 끝나는 순간에 작업을 취소하면 본 작업이 시작될 수 있던 문제와, 전처리가 시간을 초과했는데도 본 작업을 시작할 수 있던 문제를 고쳤다.
 - `agent.workflow_list`를 `request_key`로 조회할 때 해석하지 못한 실행 기록을 알리지 않고 빼던 문제를 고쳤다. 이제 [`unreadable`](docs/reference/api.md#에이전트-협업-agent)에 싣는다. 작업을 맡긴 머신에 이런 기록이 있으면 실행이 없다고 보지 않고 다시 맡기지 않는다.
-- 자리가 없다는 답을 받고 기다리던 [맡긴 작업](docs/dev-guide/agent-runner.md#workflow-실행)이 Tasty를 다시 시작한 뒤 자리가 났어도 앞의 거절을 한 번 더 받던 문제를 고쳤다.
+- 자리가 없다는 답을 받고 기다리던 [맡긴 작업](docs/design/systems/workflow.md#v2-실행-모델)이 Tasty를 다시 시작한 뒤 자리가 났어도 앞의 거절을 한 번 더 받던 문제를 고쳤다.
 - 다른 머신에 맡긴 작업이 실행되는 동안 그 머신의 Tasty가 다시 시작하거나 그 머신에서 결과를 알 수 없게 되면, 맡긴 쪽에 계속 실행 중으로 보이던 문제를 고쳤다. 이제 결과 불명(`unknown`)으로 끝나고 점유를 돌려준다.
 - 저장 실패로 실행 중인 작업의 프로세스를 기록하지 못하면 다시 기록하지 않던 문제를 고쳤다. 이제 저장될 때까지 다시 시도해, 그 뒤에 Tasty를 다시 시작해도 그 프로세스를 찾는다.
 - WebView 위에 뜬 [복원 안내](docs/features/layout-persistence/index.md#오른쪽-위-비포커스-안내)의 테두리를 페이지가 덮지 않는다. 창 폭이 바뀌어 안내가 길어지는 순간에 늘어난 아랫부분이 페이지에 가려지던 문제도 고쳤다.
@@ -214,10 +222,10 @@
 
 ### Added
 
-- [하위 Workflow](docs/dev-guide/agent-runner.md#하위-workflow-호출)의 항목별 상태와 실패 위치를 보고서에서 확인한다. `foreach.collect`로 일부 항목 실패 시에도 전체 결과 또는 실행 참조를 다음 작업에 넘길 수 있다.
+- [하위 Workflow](docs/design/systems/workflow.md#하위-workflow-호출)의 항목별 상태와 실패 위치를 보고서에서 확인한다. `foreach.collect`로 일부 항목 실패 시에도 전체 결과 또는 실행 참조를 다음 작업에 넘길 수 있다.
 - [워크플로 목록](docs/features/agent-collaboration/screens/workflow-list-popup.md)에서 조치가 필요한 작업을 걸러 보고, 실행 목록·작업 상세·보고서에서 대기 시간과 실행 시간을 따로 확인할 수 있다.
-- [하위 Workflow](docs/dev-guide/agent-runner.md#하위-workflow-호출)를 호출하고 지정한 잡의 결과를 받는다. 조건에 따라 반복하거나 목록 항목별로 병렬 실행할 수 있다.
-- [Workflow](docs/dev-guide/agent-runner.md#workflow-실행) 정의를 `workflow-submit`과 `workflow-run`의 `--dry-run`으로 실행 없이 검사할 수 있다. `input_mapping.cwd`로 앞 작업이 만든 경로에서 명령이나 새 에이전트 세션을 시작할 수 있다.
+- [하위 Workflow](docs/design/systems/workflow.md#하위-workflow-호출)를 호출하고 지정한 잡의 결과를 받는다. 조건에 따라 반복하거나 목록 항목별로 병렬 실행할 수 있다.
+- [Workflow](docs/design/systems/workflow.md#v2-실행-모델) 정의를 `workflow-submit`과 `workflow-run`의 `--dry-run`으로 실행 없이 검사할 수 있다. `input_mapping.cwd`로 앞 작업이 만든 경로에서 명령이나 새 에이전트 세션을 시작할 수 있다.
 
 ### Fixed
 

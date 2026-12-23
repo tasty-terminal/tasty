@@ -322,27 +322,23 @@ mod through_the_runner {
     use serde_json::{Value, json};
     use tasty_agent::TaskState;
     use tasty_agent::runner::RunnerLoop;
+    use tasty_agent::task::TaskStore;
     use tasty_agent::task::postprocess::{PostprocessCause, PostprocessOutcome};
-    use tasty_agent::task::{TaskGraphSpec, TaskStore};
 
     use super::super::super::tests::fresh_ctx;
     use super::super::super::*;
-    use crate::pool::fixture::define_slots;
+    use crate::pool::fixture::{define_slots, wants};
+    use crate::test_runs::{read_in as get, run_of, sh, stored_in};
 
     fn store_op<R>(ctx: &RunnerContext, f: impl FnOnce(&mut TaskStore) -> R) -> R {
         ctx.with_store(|mem| {
-            let seq = ctx.agent_seq.clone();
-            let mut store = TaskStore::new(mem, HOST_OWNER, seq.as_ref());
+            let mut store = TaskStore::new(mem, HOST_OWNER);
             f(&mut store)
         })
     }
 
-    fn get(ctx: &RunnerContext, id: &str) -> Task {
-        store_op(ctx, |s| s.get(1, &id.to_string()).unwrap().expect("task"))
-    }
-
     fn tick(ctx: &RunnerContext, runner: &mut RunnerLoop<HostExecutor>, now: u64) {
-        let snapshot = store_op(ctx, |s| s.list(1).unwrap());
+        let snapshot = store_op(ctx, |s| s.list_in(1).unwrap());
         let set_ctx = ctx.clone();
         let res_ctx = ctx.clone();
         runner.tick(
@@ -371,9 +367,13 @@ mod through_the_runner {
         assert!(done(ctx, runner), "{what} did not happen");
     }
 
-    fn submit(ctx: &RunnerContext, graph: Value) {
-        let spec: TaskGraphSpec = serde_json::from_value(graph).expect("graph");
-        store_op(ctx, |s| s.submit_graph(1, spec, 0).unwrap());
+    /// 본 작업 `main` 뒤에 `postprocess` 를 도는 정의.
+    fn judged(main: Value, postprocess: Value) -> Value {
+        json!({"command": {"kind": "run", "command": main}, "postprocess": postprocess})
+    }
+
+    fn argv(script: &str) -> Value {
+        json!(["sh", "-c", script])
     }
 
     fn log_lines(path: &Path) -> Vec<String> {
@@ -384,40 +384,28 @@ mod through_the_runner {
             .collect()
     }
 
-    fn sh(script: String) -> Value {
-        json!(["sh", "-c", script])
-    }
-
     #[test]
     fn a_retried_postprocess_runs_again_without_rerunning_the_main_work() {
         let (td, ctx) = fresh_ctx();
         let log = td.path().join_local("order.log");
         let log_s = log.display().to_string();
-        // 후처리는 세 번째 실행에서야 성공한다. 다음 task 는 그 뒤에 실행돼야 한다.
+        // 후처리는 세 번째 실행에서야 성공한다.
         let pp = format!(
             "cat >/dev/null; echo pp >> '{log_s}'; n=$(grep -c '^pp$' '{log_s}'); \
              echo try $n >&2; [ $n -ge 3 ] && printf true || exit 1"
         );
-        submit(
-            &ctx,
-            json!({"contract_version": 2, "tasks": [
-                {"id": "judge",
-                 "command": {"kind": "run",
-                             "command": sh(format!("echo main >> '{log_s}'; printf draft"))},
-                 "output_schema": {"type": "boolean"},
-                 "postprocess": {"command": sh(pp), "timeout_ms": 10000,
-                                 "retry": {"max_retries": 2}}},
-                {"id": "after", "depends_on": ["judge"],
-                 "command": {"kind": "run",
-                             "command": sh(format!("echo after >> '{log_s}'"))}}
-            ]}),
+        let mut content = judged(
+            argv(&format!("echo main >> '{log_s}'; printf draft")),
+            json!({"command": argv(&pp), "timeout_ms": 10000, "retry": {"max_retries": 2}}),
         );
+        content["output_schema"] = json!({"type": "boolean"});
+        stored_in(&ctx, run_of("tr-judge", content));
         let mut runner = RunnerLoop::new(HostExecutor::new(ctx.clone()));
-        tick_until(&ctx, &mut runner, "after finished", |c, _| {
-            get(c, "after").state.is_terminal()
+        tick_until(&ctx, &mut runner, "judge finished", |c, _| {
+            get(c, "tr-judge").state.is_terminal()
         });
-        assert_eq!(log_lines(&log), ["main", "pp", "pp", "pp", "after"]);
-        let judge = get(&ctx, "judge");
+        assert_eq!(log_lines(&log), ["main", "pp", "pp", "pp"]);
+        let judge = get(&ctx, "tr-judge");
         assert_eq!(judge.state, TaskState::Succeeded, "{:?}", judge.result);
         let typed = judge.typed_result.expect("typed");
         assert_eq!(serde_json::to_value(&typed.output).unwrap(), json!(true));
@@ -433,23 +421,20 @@ mod through_the_runner {
     #[test]
     fn the_main_raw_result_reaches_the_postprocess_stdin() {
         let (_td, ctx) = fresh_ctx();
-        submit(
-            &ctx,
-            json!({"contract_version": 2, "tasks": [
-                {"id": "judge",
-                 "command": {"kind": "run", "command": ["printf", "draft"]},
-                 "output_schema": {"type": "string"},
-                 "postprocess": {"command": ["cat"], "timeout_ms": 10000,
-                                 "stdin": {"text": {"from": "raw", "pointer": "/execution/stdout/text"},
-                                           "code": {"from": "raw", "pointer": "/exit_code"}},
-                                 "stdout": {"pointer": "/text"}}}
-            ]}),
+        let mut content = judged(
+            json!(["printf", "draft"]),
+            json!({"command": ["cat"], "timeout_ms": 10000,
+                "stdin": {"text": {"from": "raw", "pointer": "/execution/stdout/text"},
+                          "code": {"from": "raw", "pointer": "/exit_code"}},
+                "stdout": {"pointer": "/text"}}),
         );
+        content["output_schema"] = json!({"type": "string"});
+        stored_in(&ctx, run_of("tr-judge", content));
         let mut runner = RunnerLoop::new(HostExecutor::new(ctx.clone()));
         tick_until(&ctx, &mut runner, "judge finished", |c, _| {
-            get(c, "judge").state.is_terminal()
+            get(c, "tr-judge").state.is_terminal()
         });
-        let typed = get(&ctx, "judge").typed_result.expect("typed");
+        let typed = get(&ctx, "tr-judge").typed_result.expect("typed");
         assert_eq!(serde_json::to_value(&typed.output).unwrap(), json!("draft"));
         assert_eq!(
             typed.raw.postprocess.unwrap().stdout,
@@ -467,24 +452,19 @@ mod through_the_runner {
         let (td, ctx) = fresh_ctx();
         define_slots(&ctx.pools, td.path(), "gpu", 1);
         let log_s = td.path().join_local("order.log").display().to_string();
-        submit(
-            &ctx,
-            json!({"contract_version": 2, "tasks": [
-                {"id": "judge", "input_schema": {"type": "object", "fields": {"gpu": {"type": "pool_element"}}},
-                 "bindings": {"gpu": {"take": "gpu"}},
-                 "command": {"kind": "run", "command": ["true"]},
-                 "postprocess": {"command": sh(format!(
-                     "echo pp-start >> '{log_s}'; sleep 0.3; echo pp-end >> '{log_s}'; printf 1")),
-                     "timeout_ms": 10000}},
-                {"id": "other", "input_schema": {"type": "object", "fields": {"gpu": {"type": "pool_element"}}},
-                 "bindings": {"gpu": {"take": "gpu"}},
-                 "command": {"kind": "run",
-                             "command": sh(format!("echo other >> '{log_s}'"))}}
-            ]}),
+        let slow = argv(&format!(
+            "echo pp-start >> '{log_s}'; sleep 0.3; echo pp-end >> '{log_s}'; printf 1"
+        ));
+        let content = judged(
+            json!(["true"]),
+            json!({"command": slow, "timeout_ms": 10000}),
         );
+        stored_in(&ctx, wants(run_of("tr-judge", content), "gpu", "gpu"));
+        let other = run_of("tr-other", sh(&format!("echo other >> '{log_s}'")));
+        stored_in(&ctx, wants(other, "gpu", "gpu"));
         let mut runner = RunnerLoop::new(HostExecutor::new(ctx.clone()));
         tick_until(&ctx, &mut runner, "both finished", |c, _| {
-            get(c, "judge").state.is_terminal() && get(c, "other").state.is_terminal()
+            get(c, "tr-judge").state.is_terminal() && get(c, "tr-other").state.is_terminal()
         });
         let order = log_lines(&td.path().join_local("order.log"));
         // judge 가 먼저 풀 요소를 받으면 후처리가 끝날 때까지 other 는 시작하지 않는다.
@@ -503,17 +483,14 @@ mod through_the_runner {
         define_slots(&ctx.pools, td.path(), "gpu", 1);
         let pidfile = td.path().join_local("child.pid");
         let pid_s = pidfile.display().to_string();
-        submit(
-            &ctx,
-            json!({"contract_version": 2, "tasks": [
-                {"id": "judge", "input_schema": {"type": "object", "fields": {"gpu": {"type": "pool_element"}}},
-                 "bindings": {"gpu": {"take": "gpu"}},
-                 "command": {"kind": "run", "command": ["true"]},
-                 "postprocess": {"command": sh(format!(
-                     "sleep 30 & echo $! > '{pid_s}'.tmp; mv '{pid_s}'.tmp '{pid_s}'; wait")),
-                     "timeout_ms": 60000}}
-            ]}),
+        let slow = argv(&format!(
+            "sleep 30 & echo $! > '{pid_s}'.tmp; mv '{pid_s}'.tmp '{pid_s}'; wait"
+        ));
+        let content = judged(
+            json!(["true"]),
+            json!({"command": slow, "timeout_ms": 60000}),
         );
+        stored_in(&ctx, wants(run_of("tr-judge", content), "gpu", "gpu"));
         let mut runner = RunnerLoop::new(HostExecutor::new(ctx.clone()));
         tick_until(&ctx, &mut runner, "postprocess child started", |_, _| {
             pidfile.exists()
@@ -524,12 +501,12 @@ mod through_the_runner {
             .parse()
             .unwrap();
         store_op(&ctx, |s| {
-            s.set_state(1, &"judge".to_string(), TaskState::Cancelled, now_ms())
+            s.set_state(1, &"tr-judge".to_string(), TaskState::Cancelled, now_ms())
                 .unwrap()
         });
         // 취소를 반영한 tick 에서는 종료를 확인하기 전이라 풀 요소를 아직 쥐고 있다.
         tick(&ctx, &mut runner, now_ms());
-        assert_eq!(holders(&ctx), ["judge"]);
+        assert_eq!(holders(&ctx), ["tr-judge"]);
         tick_until(&ctx, &mut runner, "pool member released", |c, _| {
             holders(c).is_empty()
         });
@@ -537,7 +514,7 @@ mod through_the_runner {
             super::gone(child),
             "postprocess grandchild {child} survived the cancel"
         );
-        assert_eq!(get(&ctx, "judge").state, TaskState::Cancelled);
+        assert_eq!(get(&ctx, "tr-judge").state, TaskState::Cancelled);
     }
 
     /// 풀 요소를 쥐고 후처리 중인 judge 와, 그 후처리의 프로세스 묶음에 넣은 프로세스. 그 프로세스는 시험의
@@ -551,15 +528,9 @@ mod through_the_runner {
         use std::os::unix::process::CommandExt as _;
 
         define_slots(&ctx.pools, dir, "gpu", 1);
-        submit(
-            ctx,
-            json!({"contract_version": 2, "tasks": [
-                {"id": "judge", "input_schema": {"type": "object", "fields": {"gpu": {"type": "pool_element"}}},
-                 "bindings": {"gpu": {"take": "gpu"}},
-                 "command": {"kind": "run", "command": ["true"]},
-                 "postprocess": {"command": ["sleep", "60"], "timeout_ms": timeout_ms}}
-            ]}),
-        );
+        let slow = json!({"command": ["sleep", "60"], "timeout_ms": timeout_ms});
+        let content = judged(json!(["true"]), slow);
+        stored_in(ctx, wants(run_of("tr-judge", content), "gpu", "gpu"));
         // 후처리 명령을 실행하기 전에 넣는다. 제한 시간은 그 뒤에야 보므로 시험 스레드가 늦어도 먼저 끝나지 않는다.
         let (joined, member) = std::sync::mpsc::channel();
         super::super::host_watch::GATE_HOLD.set(Some(Box::new(move |leader, _gate_w| {
@@ -597,7 +568,7 @@ mod through_the_runner {
         }
         let held = holders(ctx);
         member.wait().unwrap();
-        assert_eq!(held, ["judge"], "묶음이 비기 전에 풀 요소를 돌려줬다");
+        assert_eq!(held, ["tr-judge"], "묶음이 비기 전에 풀 요소를 돌려줬다");
         tick_until(ctx, runner, "pool member released", |c, _| {
             holders(c).is_empty()
         });
@@ -609,7 +580,7 @@ mod through_the_runner {
         let (td, ctx) = fresh_ctx();
         let (mut runner, member) = judge_with_a_member(&ctx, td.path(), 60_000);
         store_op(&ctx, |s| {
-            s.set_state(1, &"judge".to_string(), TaskState::Cancelled, now_ms())
+            s.set_state(1, &"tr-judge".to_string(), TaskState::Cancelled, now_ms())
                 .unwrap()
         });
         tick(&ctx, &mut runner, now_ms());
@@ -623,7 +594,7 @@ mod through_the_runner {
         let (td, ctx) = fresh_ctx();
         let (mut runner, member) = judge_with_a_member(&ctx, td.path(), 1_000);
         assert_pool_member_waits_for_the_group(&ctx, &mut runner, member);
-        let state = get(&ctx, "judge").state;
+        let state = get(&ctx, "tr-judge").state;
         assert!(
             matches!(&state, TaskState::Failed { error } if error.contains("timeout")),
             "{state:?}"
@@ -635,15 +606,14 @@ mod through_the_runner {
         let (td, ctx) = fresh_ctx();
         let pidfile = td.path().join_local("child.pid");
         let pid_s = pidfile.display().to_string();
-        submit(
+        let slow = argv(&format!(
+            "sleep 30 & echo $! > '{pid_s}'.tmp; mv '{pid_s}'.tmp '{pid_s}'; wait"
+        ));
+        let postprocess =
+            json!({"command": slow, "timeout_ms": 60000, "retry": {"max_retries": 3}});
+        stored_in(
             &ctx,
-            json!({"contract_version": 2, "tasks": [
-                {"id": "judge",
-                 "command": {"kind": "run", "command": ["true"]},
-                 "postprocess": {"command": sh(format!(
-                     "sleep 30 & echo $! > '{pid_s}'.tmp; mv '{pid_s}'.tmp '{pid_s}'; wait")),
-                     "timeout_ms": 60000, "retry": {"max_retries": 3}}}
-            ]}),
+            run_of("tr-judge", judged(json!(["true"]), postprocess)),
         );
         let mut runner = RunnerLoop::new(HostExecutor::new(ctx.clone()));
         tick_until(&ctx, &mut runner, "postprocess child started", |_, _| {
@@ -665,7 +635,7 @@ mod through_the_runner {
             ),
             "postprocess grandchild {child} survived the runner stop"
         );
-        let judge = get(&ctx, "judge");
+        let judge = get(&ctx, "tr-judge");
         assert_eq!(judge.state, TaskState::Running);
         // 재시작 복원은 저장된 보고를 쓰고, 재시도가 남아 있어도 다시 실행하지 않는다.
         let stored = DispatchHandle::ShellProcess { pid: 0 };

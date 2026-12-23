@@ -111,7 +111,8 @@ fn params() -> Value {
     json!({
         "labels": ["os.linux"], "resources": {"cpu": "2", "memory": "1Gi"}, "pools": ["gpu"],
         "definition": {"contract_version": 2,
-            "tasks": {placed::REMOTE_TASK: {"command": {"kind": "run", "command": ["true"]}}}}
+            "jobs": [{"id": placed::REMOTE_TASK, "graph": {"tasks": [{"id": placed::REMOTE_TASK,
+                "task": {"command": {"kind": "run", "command": ["true"]}}}]}}]}
     })
 }
 
@@ -232,7 +233,7 @@ fn reach(network: &Arc<Network>) -> Reach {
 fn a_run_is_read_by_its_key_and_only_a_missing_one_is_absent() {
     let network = Arc::new(Network {
         reads: answers(vec![
-            Ok(Some(json!({"run": {"state": "running"}}))),
+            Ok(Some(json!({"workflow": {"state": "running"}}))),
             Ok(None),
             Err(no_answer()),
             Err(Failure::NotSent("the hub is down".into())),
@@ -240,7 +241,10 @@ fn a_run_is_read_by_its_key_and_only_a_missing_one_is_absent() {
         ..Default::default()
     });
     let (reach, at) = (reach(&network), accepted_on("a"));
-    assert_eq!(read_run(&reach, &at).unwrap()["run"]["state"], "running");
+    assert_eq!(
+        read_run(&reach, &at).unwrap()["workflow"]["state"],
+        "running"
+    );
     let mut meanings = Vec::new();
     for _ in 0..3 {
         meanings.push(meaning(&read_run(&reach, &at).unwrap_err()));
@@ -254,7 +258,7 @@ fn a_run_is_read_by_its_key_and_only_a_missing_one_is_absent() {
 
 #[test]
 fn a_withdrawal_goes_to_the_same_machine_with_the_same_key() {
-    let finished = json!({"run": {"state": "finished"}});
+    let finished = json!({"workflow": {"state": "finished"}});
     let network = Arc::new(Network {
         reads: answers(vec![Ok(Some(finished))]),
         finds: answers(vec![Ok(Found::Absent), Ok(Found::Absent)]),
@@ -284,7 +288,7 @@ fn a_run_handed_over_directly_does_not_move_to_the_network() {
         device: None,
         ..sent_to("no-such-machine-in-tests")
     };
-    let at = direct.accepted_as("w:abc");
+    let at = direct.accepted_as("abc");
     assert_eq!(at.site(), ("no-such-machine-in-tests", None));
     assert!(!matches!(
         open(at.site(), None, Some(&nodes)),

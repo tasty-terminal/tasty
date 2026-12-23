@@ -38,28 +38,27 @@ impl Programs {
         lock(&self.asked).push((node.into(), method.into(), key.map(str::to_string)));
         let of = |key: &str| (node.to_string(), key.to_string());
         let run = || {
-            let id = params["id"].as_str().or(params["run_id"].as_str());
             let known = lock(&self.taken)
                 .values()
-                .any(|run| id.is_some_and(|id| id == run || Some(id) == run.strip_prefix("w:")));
+                .any(|run| params["run_id"] == **run);
             known.then_some(())
         };
         Ok(match method {
             "agent.budget_list" => json!({"budget": {"cpu_millis": 1000},
                 "used": {"cpu_millis": if lock(&self.full).contains(&node.to_string()) { 1000 } else { 0 }}}),
             "agent.workflow_submit" => {
-                let id = format!("w:{node}-1");
+                let id = format!("{node}-1");
                 lock(&self.taken).insert(of(key.expect("a key")), id.clone());
-                json!({ "id": id })
+                json!({ "run_id": id })
             }
             "agent.workflow_list" => {
                 let key = params["request_key"].as_str().expect("request_key");
                 let found = lock(&self.taken).get(&of(key)).cloned();
-                json!({"workflows": found.iter().map(|id| json!({ "id": id })).collect::<Vec<_>>()})
+                json!({"workflows": found.iter().map(|id| json!({ "run_id": id })).collect::<Vec<_>>()})
             }
             "agent.workflow_get" if run().is_some() => {
-                let task = format!("{node}-1.t");
-                json!({"run": {"state": "running", "on": node, "jobs": [{"task_ids": [task]}]}})
+                let jobs = json!([{"id": "task", "slots": [{"id": "task"}]}]);
+                json!({"workflow": {"state": "running", "name": node, "jobs": jobs}})
             }
             "agent.workflow_delete" if key.is_some() => {
                 let used = lock(&self.taken).contains_key(&of(key.unwrap_or_default()));
@@ -71,7 +70,7 @@ impl Programs {
             "agent.workflow_delete" if run().is_some() => {
                 return Err(json!({"code": -32602, "message": "its processes are still ending"}));
             }
-            "agent.task_cancel" => json!({}),
+            "agent.workflow_cancel" if run().is_some() && params["slot"] == "task" => json!({}),
             "agent.task_run" => json!({ "running": true }),
             "system.info" => json!({"instance_id": format!("on-{node}"), "network_labels": []}),
             _ => return Err(json!({"code": -32602, "message": format!("no {method} here")})),
@@ -152,10 +151,10 @@ fn a_workflow_reaches_the_leaf_below_a_hub_by_its_key_alone() {
     );
     assert_eq!(master.find(node, "k"), Ok(Found::Here));
     let view = master.read(node, "k").unwrap().expect("a view");
-    assert_eq!(view["run"]["on"], "l");
+    assert_eq!(view["workflow"]["name"], "l");
     assert_eq!(master.settled(node, "k"), Ok(false));
     assert_eq!(master.cancel(node, "k"), Ok(()));
-    assert_eq!(programs.asked("l", "agent.task_cancel").len(), 1);
+    assert_eq!(programs.asked("l", "agent.workflow_cancel").len(), 1);
     // 이미 제출된 키는 차지하지 못한다.
     assert_eq!(master.hold_key(node, "k"), Ok(false));
     assert_eq!(master.hold_key(node, "other"), Ok(true));
@@ -229,7 +228,7 @@ fn a_node_that_cannot_be_reached_took_nothing_and_an_answer_of_the_last_node_is_
     let net = Net::new();
     let (master, _hub, _leaf) = chain(&net);
     let programs = Programs::install(&net);
-    let refused = master.view("l", "w:unknown");
+    let refused = master.view("l", "unknown");
     assert!(
         matches!(refused, Err(Failure::Answered { code: -32602, .. })),
         "{refused:?}"

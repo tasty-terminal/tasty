@@ -6,10 +6,9 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use tasty_agent::runner::{DispatchHandle, DispatchOutcome, PollOutcome, TaskExecutor};
+use tasty_agent::task::FailureCode;
 use tasty_agent::task::agent::{AgentSession, report};
-use tasty_agent::task::contract::TaskContract;
-use tasty_agent::task::{FailureCode, TaskCreateOpts};
-use tasty_agent::{OnFailure, Task, TaskCommand, TaskState, TaskStore};
+use tasty_agent::{Task, TaskCommand, TaskState, TaskStore};
 use tasty_ipc::server::IpcCommand;
 use tasty_memory::HOST_OWNER;
 
@@ -18,6 +17,7 @@ use crate::agent_turns::{StartPrompt, TurnEnd, TurnEvent};
 use crate::runner_host::scripted_ipc::{self, Scripted, Step};
 use crate::runner_host::tests::fresh_ctx;
 use crate::runner_host::{RunnerContext, load_dispatch_handle};
+use crate::test_runs::{run_with, stored_in};
 
 /// 가짜 provider. 상태를 바꾸며 호출을 기록한다. 명령은 보낸 쪽의 waker 안에서 답한다
 /// ([`scripted_ipc`](crate::runner_host::scripted_ipc)).
@@ -108,50 +108,30 @@ fn ours(ctx: &RunnerContext, surface: u32) -> TurnEvent {
     TurnEvent::Started(StartPrompt::Seen(Some(token)))
 }
 
-fn contract(v: Value) -> TaskContract {
-    serde_json::from_value(v).expect("contract")
+/// 저장된 Ready agent task. `rules` 는 정의의 입출력 타입과 매핑이다.
+fn create(ctx: &RunnerContext, session: AgentSession, rules: Value) -> Task {
+    create_in(ctx, 1, session, rules, Value::Null)
 }
 
-/// Ready 인 v2 agent task 를 만든다.
-fn create(ctx: &RunnerContext, session: AgentSession, c: TaskContract) -> Task {
-    create_in(ctx, 1, 1, session, c)
-}
-
-/// workspace `ws` 를 기록에 가진 task 를 만든다. 이 호스트의 workflow workspace 는 `session_ws` 이고
+/// workspace 1 에 기록되는 task 를 만든다. 이 호스트의 workflow workspace 는 `session_ws` 이고
 /// 새 세션은 거기에 뜬다.
 fn create_in(
     ctx: &RunnerContext,
-    ws: u32,
     session_ws: u32,
     session: AgentSession,
-    c: TaskContract,
+    rules: Value,
+    input: Value,
 ) -> Task {
     tasty_test_support::namespace_owners::publish_fixture();
     ctx.workflow_workspace
         .store(session_ws, std::sync::atomic::Ordering::Release);
-    let seq = ctx.agent_seq.clone();
-    ctx.with_store(|mem| {
-        TaskStore::new(mem, HOST_OWNER, seq.as_ref())
-            .create_typed(
-                TaskCreateOpts {
-                    created_by_surface: None,
-                    workspace_id: ws,
-                    name: "review".into(),
-                    command: TaskCommand::Agent {
-                        provider: "claude".into(),
-                        session,
-                        instruction: "review".into(),
-                        timeout_ms: None,
-                    },
-                    depends_on: vec![],
-                    on_failure: OnFailure::Abort,
-                    metadata: Value::Null,
-                    now_ms: 0,
-                },
-                c,
-            )
-            .expect("create")
-    })
+    let mut content = json!({"command": {"kind": "agent", "provider": "claude",
+        "session": session, "instruction": "review"}});
+    if let (Some(all), Value::Object(rules)) = (content.as_object_mut(), rules) {
+        all.extend(rules);
+    }
+    let id = tasty_agent::task::task_run::new_run_id();
+    stored_in(ctx, run_with(&id, content, input))
 }
 
 /// runner 처럼 dispatch 뒤 Running 으로 만든다.
@@ -159,9 +139,8 @@ fn dispatch(exec: &mut HostExecutor, ctx: &RunnerContext, task: &Task) -> Dispat
     let DispatchOutcome::Started(h) = exec.dispatch(task) else {
         panic!("dispatch did not start");
     };
-    let seq = ctx.agent_seq.clone();
     ctx.with_store(|mem| {
-        TaskStore::new(mem, HOST_OWNER, seq.as_ref())
+        TaskStore::new(mem, HOST_OWNER)
             .set_state(task.workspace_id, &task.id, TaskState::Running, 1)
             .expect("running")
     });
@@ -185,7 +164,7 @@ fn wait_spawned(
                 assert!(matches!(exec.poll(h), PollOutcome::Active));
                 tasty_utils::time::sleep(Duration::from_millis(5));
             }
-            turn = load_dispatch_handle(ctx, task.workspace_id, &task.id)
+            turn = load_dispatch_handle(ctx, &task.id)
                 .filter(|d| matches!(d, DispatchHandle::AgentTurn { .. }));
             turn.is_some()
         }),
@@ -194,8 +173,14 @@ fn wait_spawned(
     turn.expect("bound")
 }
 
-fn v2() -> TaskContract {
-    contract(json!({ "contract_version": 2 }))
+/// 입출력 타입을 적지 않은 정의.
+fn untyped() -> Value {
+    json!({})
+}
+
+/// `approve` 와 `revise` 중 하나를 제출해야 하는 정의.
+fn verdict() -> Value {
+    json!({"output_schema": {"type": "enum", "values": ["approve", "revise"]}})
 }
 
 fn existing() -> AgentSession {
@@ -208,7 +193,7 @@ fn the_instruction_ends_with_the_attempt_marker_and_a_user_turn_is_not_taken() {
     let (_td, ctx) = fresh_ctx();
     let fake = FakeProvider::install(&ctx, "idle");
     let mut exec = HostExecutor::new(ctx.clone());
-    let task = create(&ctx, existing(), v2());
+    let task = create(&ctx, existing(), untyped());
     let h = dispatch(&mut exec, &ctx, &task);
     assert!(matches!(exec.poll(&h), PollOutcome::Active));
     let token = ctx.agent_turns.get(7).expect("bound").token;
@@ -244,7 +229,7 @@ fn a_busy_session_gets_no_instruction_until_it_is_idle() {
     let (_td, ctx) = fresh_ctx();
     let fake = FakeProvider::install(&ctx, "active");
     let mut exec = HostExecutor::new(ctx.clone());
-    let task = create(&ctx, existing(), v2());
+    let task = create(&ctx, existing(), untyped());
     let h = dispatch(&mut exec, &ctx, &task);
     assert!(matches!(exec.poll(&h), PollOutcome::Active));
     assert!(
@@ -264,7 +249,7 @@ fn an_idle_session_without_a_turn_end_report_does_not_succeed() {
     let (_td, ctx) = fresh_ctx();
     let _fake = FakeProvider::install(&ctx, "idle");
     let mut exec = HostExecutor::new(ctx.clone());
-    let task = create(&ctx, existing(), v2());
+    let task = create(&ctx, existing(), untyped());
     let h = dispatch(&mut exec, &ctx, &task);
     for _ in 0..3 {
         assert!(matches!(exec.poll(&h), PollOutcome::Active));
@@ -293,15 +278,14 @@ fn needs_input_is_recorded_as_awaiting_input_and_does_not_finish() {
     let (_td, ctx) = fresh_ctx();
     let fake = FakeProvider::install(&ctx, "idle");
     let mut exec = HostExecutor::new(ctx.clone());
-    let task = create(&ctx, existing(), v2());
+    let task = create(&ctx, existing(), untyped());
     let h = dispatch(&mut exec, &ctx, &task);
     assert!(matches!(exec.poll(&h), PollOutcome::Active));
     ctx.agent_turns.report(7, "claude", ours(&ctx, 7));
     fake.set("needs_input");
     assert!(matches!(exec.poll(&h), PollOutcome::Active));
-    let seq = ctx.agent_seq.clone();
     let stored = ctx.with_store(|mem| {
-        TaskStore::new(mem, HOST_OWNER, seq.as_ref())
+        TaskStore::new(mem, HOST_OWNER)
             .get(1, &task.id)
             .unwrap()
             .unwrap()
@@ -324,8 +308,8 @@ fn a_second_task_on_the_same_session_waits_for_the_first() {
     let (_td, ctx) = fresh_ctx();
     let fake = FakeProvider::install(&ctx, "idle");
     let mut exec = HostExecutor::new(ctx.clone());
-    let first = create(&ctx, existing(), v2());
-    let second = create(&ctx, existing(), v2());
+    let first = create(&ctx, existing(), untyped());
+    let second = create(&ctx, existing(), untyped());
     let h1 = dispatch(&mut exec, &ctx, &first);
     let h2 = dispatch(&mut exec, &ctx, &second);
     exec.poll(&h1);
@@ -343,10 +327,7 @@ fn a_structured_output_needs_a_submission_and_the_new_session_is_told_how() {
     let (_td, ctx) = fresh_ctx();
     let fake = FakeProvider::install(&ctx, "active");
     let mut exec = HostExecutor::new(ctx.clone());
-    let c = contract(json!({
-        "contract_version": 2,
-        "output_schema": { "type": "enum", "values": ["approve", "revise"] }
-    }));
+    let c = verdict();
     let task = create(
         &ctx,
         AgentSession::New {
@@ -372,7 +353,7 @@ fn a_structured_output_needs_a_submission_and_the_new_session_is_told_how() {
     assert!(!token.contains(&task.id), "{token}");
     // report 는 사용법을 읽는 명령 한 줄과 이 회차의 주소만 싣는다.
     let stored = ctx.with_store(|mem| {
-        TaskStore::new(mem, HOST_OWNER, ctx.agent_seq.as_ref())
+        TaskStore::new(mem, HOST_OWNER)
             .get(1, &task.id)
             .unwrap()
             .unwrap()
@@ -380,8 +361,13 @@ fn a_structured_output_needs_a_submission_and_the_new_session_is_told_how() {
     let report = stored.report_token.expect("report token");
     assert_eq!(report.attempt, 1);
     assert_ne!(report.token, token);
-    let line =
-        tasty_agent::task::agent::report_line(&format!("1/1/agent/{}/{}", report.token, task.id));
+    let address = tasty_agent::task::report::ReportAddress {
+        task_id: task.id.clone(),
+        attempt: 1,
+        source: tasty_agent::task::report::ReportSource::Agent,
+        token: report.token,
+    };
+    let line = tasty_agent::task::agent::report_line(&address.to_env_value());
     assert!(prompt.contains(&line), "{prompt}");
     assert_eq!(prompt.matches("tasty agent report").count(), 1, "{prompt}");
     // 새 세션의 첫 턴은 spawn 의 지시다. 시작 보고 없이도 종료를 받는다.
@@ -399,8 +385,6 @@ fn a_structured_output_needs_a_submission_and_the_new_session_is_told_how() {
     assert_eq!(out[report::FINAL_ANSWER], "I think revise");
 }
 
-/// 같은 이름의 task 가 두 workspace 에서 돈다. 한쪽이 끝나 풀려도 다른 쪽의 턴은 이어지고,
-/// 각자 자기 세션의 턴으로 끝난다.
 /// 부모 surface 를 적지 않은 새 세션은 surface 대신 이 task 를 외부 부모로 넘겨 연다.
 #[test]
 fn a_new_session_without_a_parent_surface_is_opened_under_the_task() {
@@ -409,13 +393,13 @@ fn a_new_session_without_a_parent_surface_is_opened_under_the_task() {
     let mut exec = HostExecutor::new(ctx.clone());
     let session: AgentSession =
         serde_json::from_value(json!({"kind": "new"})).expect("parent_surface is optional");
-    let task = create(&ctx, session, v2());
+    let task = create(&ctx, session, untyped());
     let h = dispatch(&mut exec, &ctx, &task);
     wait_spawned(&mut exec, &ctx, &task, &h);
     let spawned = fake.sent(".spawn");
     assert_eq!(spawned.len(), 1);
     assert!(spawned[0].get("surface").is_none(), "{}", spawned[0]);
-    assert_eq!(spawned[0]["parent_external"], format!("task:{}", task.id));
+    assert_eq!(spawned[0]["parent_external"], format!("run:{}", task.id));
 }
 
 /// `close_when_done` 을 적은 새 세션은 task 가 끝나 점유를 놓을 때 닫는다. 적지 않은 세션은 그대로 둔다.
@@ -429,7 +413,7 @@ fn a_session_marked_close_when_done_is_closed_when_the_task_ends() {
             json!({"kind": "new", "parent_surface": 3, "close_when_done": close_when_done}),
         )
         .expect("session");
-        let task = create(&ctx, session, v2());
+        let task = create(&ctx, session, untyped());
         let h = dispatch(&mut exec, &ctx, &task);
         wait_spawned(&mut exec, &ctx, &task, &h);
         assert!(fake.sent("surface.close").is_empty());
@@ -445,38 +429,36 @@ fn a_session_marked_close_when_done_is_closed_when_the_task_ends() {
     assert!(closes(false).is_empty());
 }
 
-/// 세션이 다른 workspace 에 떠도 제출 안내와 회차 기록은 task 자신의 workspace 를 쓴다.
+/// 세션이 다른 workspace 에 떠도 제출 안내는 이 실행의 id 를, 회차 기록은 task 자신의 workspace 를 쓴다.
 #[test]
-fn a_session_in_another_workspace_submits_to_the_task_workspace() {
+fn a_session_in_another_workspace_submits_to_its_task() {
     let (_td, ctx) = fresh_ctx();
     let fake = FakeProvider::install(&ctx, "active");
     let mut exec = HostExecutor::new(ctx.clone());
-    let c = contract(json!({
-        "contract_version": 2,
-        "output_schema": { "type": "enum", "values": ["approve", "revise"] }
-    }));
+    let c = verdict();
     let new = AgentSession::New {
         parent_surface: Some(3),
         cwd: None,
         options: None,
         close_when_done: false,
     };
-    let task = create_in(&ctx, 1, 5, new, c);
+    let task = create_in(&ctx, 5, new, c, Value::Null);
     let h = dispatch(&mut exec, &ctx, &task);
     let turn = wait_spawned(&mut exec, &ctx, &task, &h);
     let spawned = fake.sent(".spawn");
     assert_eq!(spawned[0]["workspace"], "5");
     let prompt = spawned[0]["prompt"].as_str().unwrap();
-    assert!(prompt.contains("--workspace 1 "), "{prompt}");
+    let submit = format!("tasty agent task-submit --id '{}' ", task.id);
+    assert!(prompt.contains(&submit), "{prompt}");
+    assert!(!prompt.contains("--workspace"), "{prompt}");
     let DispatchHandle::AgentTurn { workspace_id, .. } = &turn else {
         panic!("agent handle");
     };
     assert_eq!(*workspace_id, 1);
-    assert!(ctx.agent_turns.find(1, &task.id).is_some());
+    assert!(ctx.agent_turns.find(&task.id).is_some());
     assert!(matches!(exec.poll(&h), PollOutcome::Active));
-    let seq = ctx.agent_seq.clone();
     let stored = ctx
-        .with_store(|mem| TaskStore::new(mem, HOST_OWNER, seq.as_ref()).get(1, &task.id))
+        .with_store(|mem| TaskStore::new(mem, HOST_OWNER).get(1, &task.id))
         .expect("get")
         .expect("task");
     let link = stored.attempt.and_then(|a| a.agent).expect("session link");
@@ -497,7 +479,7 @@ fn a_slow_spawn_still_binds_the_new_session() {
             options: None,
             close_when_done: false,
         },
-        v2(),
+        untyped(),
     );
     let h = dispatch(&mut exec, &ctx, &task);
     let spawn = fake.held_spawn();
@@ -517,7 +499,7 @@ fn a_slow_spawn_still_binds_the_new_session() {
         "bound before the spawn answered"
     );
     assert!(
-        load_dispatch_handle(&ctx, task.workspace_id, &task.id)
+        load_dispatch_handle(&ctx, &task.id)
             .is_some_and(|d| !matches!(d, DispatchHandle::AgentTurn { .. })),
         "bound before the spawn answered"
     );
@@ -563,7 +545,7 @@ fn an_unsupported_provider_is_refused_at_dispatch() {
         ("other", "no installed plugin owns the 'other' namespace"),
         (DISABLED, "that owns the 'off' namespace is disabled"),
     ] {
-        let mut task = create(&ctx, existing(), v2());
+        let mut task = create(&ctx, existing(), untyped());
         if let TaskCommand::Agent { provider: p, .. } = &mut task.command {
             *p = provider.into();
         }
@@ -585,7 +567,7 @@ fn a_custom_provider_plugin_runs_and_its_turn_report_finishes_the_task() {
     let (_td, ctx) = fresh_ctx();
     let fake = FakeProvider::install(&ctx, "idle");
     let mut exec = HostExecutor::new(ctx.clone());
-    let mut task = create(&ctx, existing(), v2());
+    let mut task = create(&ctx, existing(), untyped());
     if let TaskCommand::Agent { provider, .. } = &mut task.command {
         *provider = "foo".into();
     }
@@ -634,9 +616,8 @@ fn declare_wait(ctx: &RunnerContext, task: &Task, surface: u32, prompt: &str) ->
     use tasty_agent::task::{DeclareOutcome, DeclareRequest};
     let binding = ctx.agent_turns.get(surface).expect("bound");
     ctx.agent_turns
-        .declare_check(1, &task.id, &binding.attempt, &binding.token, Some(surface))
+        .declare_check(&task.id, &binding.attempt, &binding.token, Some(surface))
         .expect("declare check");
-    let seq = ctx.agent_seq.clone();
     let request = DeclareRequest {
         attempt: 1,
         token: None,
@@ -645,21 +626,20 @@ fn declare_wait(ctx: &RunnerContext, task: &Task, surface: u32, prompt: &str) ->
         timeout_ms: None,
     };
     let outcome = ctx.with_store(|mem| {
-        TaskStore::new(mem, HOST_OWNER, seq.as_ref())
+        TaskStore::new(mem, HOST_OWNER)
             .declare_input(1, &task.id, request, 5)
             .expect("declare")
     });
     let DeclareOutcome::Open { wait_id, .. } = outcome else {
         panic!("the wait was refused: {outcome:?}");
     };
-    ctx.agent_turns.note_declared(1, &task.id, &wait_id, 5);
+    ctx.agent_turns.note_declared(&task.id, &wait_id, 5);
     wait_id
 }
 
 fn answer_wait(ctx: &RunnerContext, task: &Task, wait_id: &str, answer: Value) {
     use tasty_agent::task::input_wait::Responder;
     use tasty_agent::task::{AnswerOutcome, AnswerRequest, InputAnswer};
-    let seq = ctx.agent_seq.clone();
     let request = AnswerRequest {
         wait_id: wait_id.into(),
         answer: InputAnswer {
@@ -670,7 +650,7 @@ fn answer_wait(ctx: &RunnerContext, task: &Task, wait_id: &str, answer: Value) {
         caller_surface: None,
     };
     let outcome = ctx.with_store(|mem| {
-        TaskStore::new(mem, HOST_OWNER, seq.as_ref())
+        TaskStore::new(mem, HOST_OWNER)
             .answer_input(1, &task.id, request, 6)
             .expect("answer")
     });
@@ -689,10 +669,7 @@ fn end(ctx: &RunnerContext, surface: u32, answer: &str) -> crate::agent_turns::R
 }
 
 /// 지시를 보내고 그 턴이 시작된 회차. 기존 세션 7 을 쓴다.
-fn told(
-    ctx: &RunnerContext,
-    c: TaskContract,
-) -> (FakeProvider, HostExecutor, Task, DispatchHandle) {
+fn told(ctx: &RunnerContext, c: Value) -> (FakeProvider, HostExecutor, Task, DispatchHandle) {
     let fake = FakeProvider::install(ctx, "idle");
     let mut exec = HostExecutor::new(ctx.clone());
     let task = create(ctx, existing(), c);
@@ -707,7 +684,7 @@ fn told(
 #[test]
 fn a_declared_wait_resumes_the_same_attempt_with_the_answer_in_a_new_turn() {
     let (_td, ctx) = fresh_ctx();
-    let (fake, mut exec, task, h) = told(&ctx, v2());
+    let (fake, mut exec, task, h) = told(&ctx, untyped());
     let wait_id = declare_wait(&ctx, &task, 7, "Which branch?");
     assert_eq!(wait_id, "1.1");
     fake.set("active");
@@ -740,7 +717,7 @@ fn a_declared_wait_resumes_the_same_attempt_with_the_answer_in_a_new_turn() {
 #[test]
 fn the_next_turn_instruction_carries_the_answer_and_a_fresh_alphanumeric_marker() {
     let (_td, ctx) = fresh_ctx();
-    let (fake, mut exec, task, h) = told(&ctx, v2());
+    let (fake, mut exec, task, h) = told(&ctx, untyped());
     let first_marker = ctx.agent_turns.get(7).unwrap().turn_marker;
     let wait_id = declare_wait(&ctx, &task, 7, "Which branch?");
     end(&ctx, 7, "asking");
@@ -771,7 +748,7 @@ fn the_next_turn_instruction_carries_the_answer_and_a_fresh_alphanumeric_marker(
 #[test]
 fn the_turn_opened_by_an_answer_finishes_the_same_attempt() {
     let (_td, ctx) = fresh_ctx();
-    let (_fake, mut exec, task, h) = told(&ctx, v2());
+    let (_fake, mut exec, task, h) = told(&ctx, untyped());
     let wait_id = declare_wait(&ctx, &task, 7, "Which branch?");
     end(&ctx, 7, "asking");
     answer_wait(&ctx, &task, &wait_id, json!("main"));
@@ -792,7 +769,7 @@ fn the_turn_opened_by_an_answer_finishes_the_same_attempt() {
 fn late_and_repeated_turn_ends_do_not_become_the_next_turn_result_where_order_tells_them_apart() {
     use crate::agent_turns::ReportOutcome;
     let (_td, ctx) = fresh_ctx();
-    let (_fake, mut exec, task, h) = told(&ctx, v2());
+    let (_fake, mut exec, task, h) = told(&ctx, untyped());
     let wait_id = declare_wait(&ctx, &task, 7, "Which branch?");
     end(&ctx, 7, "asking");
     answer_wait(&ctx, &task, &wait_id, json!("main"));
@@ -838,7 +815,7 @@ fn late_and_repeated_turn_ends_do_not_become_the_next_turn_result_where_order_te
 #[test]
 fn a_repeated_end_between_the_next_turn_start_and_end_is_taken_as_that_turn_end() {
     let (_td, ctx) = fresh_ctx();
-    let (_fake, mut exec, task, h) = told(&ctx, v2());
+    let (_fake, mut exec, task, h) = told(&ctx, untyped());
     let wait_id = declare_wait(&ctx, &task, 7, "Which branch?");
     end(&ctx, 7, "asking");
     answer_wait(&ctx, &task, &wait_id, json!("main"));
@@ -861,40 +838,34 @@ fn a_repeated_end_between_the_next_turn_start_and_end_is_taken_as_that_turn_end(
 #[test]
 fn a_submission_and_an_open_wait_do_not_mix_in_one_attempt() {
     use tasty_agent::SubmissionRejection;
-    let structured = || {
-        contract(json!({
-            "contract_version": 2,
-            "output_schema": { "type": "enum", "values": ["approve", "revise"] }
-        }))
-    };
     // 먼저 제출한 회차의 선언.
     {
         let (_td, ctx) = fresh_ctx();
-        let (_fake, _exec, task, _h) = told(&ctx, structured());
+        let (_fake, _exec, task, _h) = told(&ctx, verdict());
         let b = ctx.agent_turns.get(7).unwrap();
         ctx.agent_turns
-            .submit(1, &task.id, &b.attempt, &b.token, json!("approve"))
+            .submit(&task.id, &b.attempt, &b.token, json!("approve"))
             .expect("submit");
         let refused = ctx
             .agent_turns
-            .declare_check(1, &task.id, &b.attempt, &b.token, Some(7))
+            .declare_check(&task.id, &b.attempt, &b.token, Some(7))
             .expect_err("declared after a submission");
         assert_eq!(refused.0, SubmissionRejection::AlreadySubmitted);
         // 다른 세션·다른 토큰의 선언도 제출과 같은 이유로 거절된다.
         let other = ctx
             .agent_turns
-            .declare_check(1, &task.id, &b.attempt, "nope", Some(7));
+            .declare_check(&task.id, &b.attempt, "nope", Some(7));
         assert_eq!(
             other.expect_err("wrong token").0,
             SubmissionRejection::WrongToken
         );
     }
     let (_td, ctx) = fresh_ctx();
-    let (_fake, mut exec, task, h) = told(&ctx, structured());
+    let (_fake, mut exec, task, h) = told(&ctx, verdict());
     let b = ctx.agent_turns.get(7).unwrap();
     assert_eq!(
         ctx.agent_turns
-            .declare_check(1, &task.id, &b.attempt, &b.token, Some(8))
+            .declare_check(&task.id, &b.attempt, &b.token, Some(8))
             .expect_err("another session")
             .0,
         SubmissionRejection::NotTheSession
@@ -902,7 +873,7 @@ fn a_submission_and_an_open_wait_do_not_mix_in_one_attempt() {
     let wait_id = declare_wait(&ctx, &task, 7, "Approve?");
     let refused = ctx
         .agent_turns
-        .submit(1, &task.id, &b.attempt, &b.token, json!("approve"))
+        .submit(&task.id, &b.attempt, &b.token, json!("approve"))
         .expect_err("submitted while the wait is open");
     assert_eq!(refused.0, SubmissionRejection::InputWaitOpen);
 
@@ -917,7 +888,7 @@ fn a_submission_and_an_open_wait_do_not_mix_in_one_attempt() {
     );
     // 마지막 턴의 제출은 회차 토큰으로 받는다.
     ctx.agent_turns
-        .submit(1, &task.id, &next.attempt, &next.token, json!("approve"))
+        .submit(&task.id, &next.attempt, &next.token, json!("approve"))
         .expect("submit in the last turn");
     end(&ctx, 7, "approved");
     let PollOutcome::Done(r) = exec.poll(&h) else {
@@ -930,14 +901,14 @@ fn a_submission_and_an_open_wait_do_not_mix_in_one_attempt() {
 #[test]
 fn the_instruction_tells_how_to_ask_for_input() {
     let (_td, ctx) = fresh_ctx();
-    let (fake, _exec, task, _h) = told(&ctx, v2());
+    let (fake, _exec, task, _h) = told(&ctx, untyped());
     let token = ctx.agent_turns.get(7).unwrap().token;
     let message = fake.sent(".tell")[0]["message"]
         .as_str()
         .unwrap()
         .to_string();
     assert!(
-        message.contains("tasty agent task-await-input --workspace 1"),
+        message.contains(&format!("tasty agent task-await-input --id '{}'", task.id)),
         "{message}"
     );
     assert!(
@@ -956,14 +927,11 @@ fn mapped_cwd_and_structured_submission_work_for_both_providers() {
         let fake = FakeProvider::install(&ctx, "active");
         let mut exec = HostExecutor::new(ctx.clone());
         let session = serde_json::from_value(json!({"kind":"new"})).unwrap();
-        let mut task = create(
-            &ctx,
-            session,
-            contract(json!({"contract_version":2,
-           "input_schema":{"type":"object","fields":{"dir":{"type":"string"}}},
-           "output_schema":{"type":"enum","values":["pass","revise"]},
-           "bindings":{"dir":{"literal":"my work dir"}},"input_mapping":{"cwd":"/dir"}})),
-        );
+        let rules = json!({
+            "input_schema": {"type": "object", "fields": {"dir": {"type": "string"}}},
+            "output_schema": {"type": "enum", "values": ["pass", "revise"]},
+            "input_mapping": {"cwd": "/dir"}});
+        let mut task = create_in(&ctx, 1, session, rules, json!({"dir": "my work dir"}));
         if let TaskCommand::Agent { provider, .. } = &mut task.command {
             *provider = name.into();
         }
@@ -972,7 +940,7 @@ fn mapped_cwd_and_structured_submission_work_for_both_providers() {
         assert_eq!(fake.sent(&format!("{name}.spawn"))[0]["cwd"], "my work dir");
         let turn = ctx.agent_turns.get(42).unwrap();
         ctx.agent_turns
-            .submit(1, &task.id, &turn.attempt, &turn.token, json!("pass"))
+            .submit(&task.id, &turn.attempt, &turn.token, json!("pass"))
             .unwrap();
         ctx.agent_turns
             .report(42, name, TurnEvent::Ended(TurnEnd::Answer(None)));

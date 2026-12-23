@@ -1,8 +1,6 @@
 //! 저장하지 못한 실행 handle. 실행은 이미 시작됐으므로 되돌리지 않고, 저장될 때까지 다시 저장한다. 그동안
 //! 호스트가 꺼지면 남은 프로세스를 찾을 기록이 없다.
 
-use std::sync::atomic::AtomicU64;
-
 use serde_json::Value;
 use tasty_agent::{TaskId, TaskState, TaskStore};
 use tasty_memory::{HOST_OWNER, MemoryStorage, MemoryValue, Scope};
@@ -63,10 +61,10 @@ impl HostExecutor {
     fn retry_unsaved(&mut self, last: bool) {
         let ctx = &self.ctx;
         self.unsaved_handles.retain(|task_id, unsaved| {
-            let (seq, id) = (ctx.agent_seq.clone(), task_id.clone());
+            let id = task_id.clone();
             let (ws, value) = (unsaved.ws, unsaved.value.clone());
             let settled = ctx.settling(&[(ws, task_id.as_str())], move |mem, ops| {
-                save_if_needed(mem, ops, seq.as_ref(), ws, &id, &value, last)
+                save_if_needed(mem, ops, ws, &id, &value, last)
             });
             match settled {
                 Ok(true) => {
@@ -91,7 +89,6 @@ impl HostExecutor {
 fn save_if_needed(
     mem: &mut dyn MemoryStorage,
     ops: &super::PoolOps,
-    seq: &AtomicU64,
     ws: u32,
     id: &TaskId,
     value: &MemoryValue,
@@ -106,7 +103,7 @@ fn save_if_needed(
     let MemoryValue::Json(handle) = value else {
         return Ok(true);
     };
-    let task = TaskStore::new(&mut *mem, HOST_OWNER, seq).get(ws, id)?;
+    let task = TaskStore::new(&mut *mem, HOST_OWNER).get(ws, id)?;
     let running = task
         .as_ref()
         .filter(|task| matches!(task.state, TaskState::Running));

@@ -11,8 +11,6 @@ pub(crate) struct Unread {
     runs: HashSet<TaskId>,
     /// handle 이나 task 의 목록을 읽지 못했다. 어느 회차가 남았는지 모른다.
     unlisted: bool,
-    /// 하류 반영을 마무리하지 못했다.
-    unsettled: bool,
     /// 앞 판정에서 남은 것. 이번 판정의 대상이고, 같은 경고를 다시 남기지 않는다.
     before: Option<Before>,
 }
@@ -21,13 +19,12 @@ pub(crate) struct Unread {
 struct Before {
     runs: HashSet<TaskId>,
     unlisted: bool,
-    unsettled: bool,
 }
 
 impl Unread {
     /// 남은 것이 있는가.
     pub(super) fn is_left(&self) -> bool {
-        self.unlisted || self.unsettled || !self.runs.is_empty()
+        self.unlisted || !self.runs.is_empty()
     }
 
     /// 남은 것을 이번 판정의 대상으로 옮긴다.
@@ -35,7 +32,6 @@ impl Unread {
         self.before = Some(Before {
             runs: std::mem::take(&mut self.runs),
             unlisted: std::mem::take(&mut self.unlisted),
-            unsettled: std::mem::take(&mut self.unsettled),
         });
     }
 
@@ -47,11 +43,6 @@ impl Unread {
             .as_ref()
             .is_none_or(|before| before.unlisted || before.runs.contains(id));
         wanted && !self.runs.contains(id) && !watched(id)
-    }
-
-    /// 하류 반영을 이번에 마무리하는가.
-    pub(super) fn settles(&self) -> bool {
-        self.before.as_ref().is_none_or(|before| before.unsettled)
     }
 
     /// 회차를 읽거나 기록하지 못했다.
@@ -75,16 +66,6 @@ impl Unread {
         // 다시 읽게 되면 어느 회차를 이미 경고했는지 알 수 있게 남긴다.
         if let Some(before) = &self.before {
             self.runs.extend(before.runs.iter().cloned());
-        }
-    }
-
-    /// 하류 반영을 마무리하지 못했다.
-    pub(super) fn settlement(&mut self, ws: u32, error: &dyn std::fmt::Display) {
-        self.unsettled = true;
-        if self.before.as_ref().is_some_and(|b| b.unsettled) {
-            tracing::debug!(%error, "agent runner ws{ws}: readiness still not resettled");
-        } else {
-            tracing::warn!(%error, "agent runner ws{ws}: readiness resettle failed; tried again later");
         }
     }
 }

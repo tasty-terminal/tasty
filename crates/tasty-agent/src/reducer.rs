@@ -173,41 +173,19 @@ where
     }
 }
 
-/// v2 reduce 입력 하나. 성공 출력이 없는 입력은 `has_output: false` 다.
+/// 계약이 있는 reduce 의 입력 하나. 성공 출력이 없는 입력은 `has_output: false` 다.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TypedReducerInput {
     pub task_id: TaskId,
     /// 입력 task 의 상태 이름([`crate::TaskState::name`]).
     pub state: &'static str,
     pub has_output: bool,
-    /// 입력의 선언 타입을 아는 출력. v1 입력은 무타입이라 `json` 이다.
     pub output: TypedValue,
-    /// 출력을 낸 입력 회차. 회차가 없는 v1 입력은 None.
+    /// 출력을 낸 입력 회차. 회차를 적지 않은 입력은 None.
     pub attempt_id: Option<String>,
 }
 
 impl TypedReducerInput {
-    /// 입력 task 에서 만든다. v2 입력은 확정된 출력만, v1 입력은 성공했을 때의
-    /// `result.output` 만 출력으로 본다.
-    pub fn from_task(task: &crate::Task) -> Self {
-        let succeeded = matches!(task.state, crate::TaskState::Succeeded);
-        let (has_output, output) = match (&task.typed_result, &task.result) {
-            (Some(t), _) => (succeeded && t.has_output, t.output.clone()),
-            (None, Some(r)) => match &r.output {
-                Some(v) if succeeded => (true, TypedValue::Json(v.clone())),
-                _ => (false, TypedValue::Null),
-            },
-            (None, None) => (false, TypedValue::Null),
-        };
-        Self {
-            task_id: task.id.clone(),
-            state: task.state.name(),
-            has_output,
-            output: if has_output { output } else { TypedValue::Null },
-            attempt_id: task.attempt.as_ref().map(|a| a.id.clone()),
-        }
-    }
-
     /// 레코드 목록(`{task_id, state, has_output, output?, attempt_id?}`)에서 만든다. 목록은 reduce 정의의
     /// 입력 타입으로 검증한 값이다.
     pub fn from_records(records: &Value) -> std::result::Result<Vec<Self>, String> {
@@ -267,7 +245,7 @@ impl TypedReducerInput {
     }
 }
 
-/// v2 reduce. 출력 타입 검사는 결과 확정 단계가 맡는다.
+/// 계약이 있는 reduce. 출력 타입 검사는 결과 확정 단계가 맡는다.
 ///
 /// - `first_success`: 선언된 입력 순서에서 처음 성공한 입력의 출력. 성공이 없으면 오류.
 /// - `all`: 입력 순서대로 `{task_id, state, has_output, output?}` 레코드 목록.
@@ -916,7 +894,7 @@ mod tests {
         let e = reduce_typed(&strategy, &inputs, MergeConflict::Error, |_, _| {
             Ok("not json".to_string())
         });
-        assert!(e.is_err(), "v2 는 문자열로 조용히 바꾸지 않는다");
+        assert!(e.is_err(), "문자열로 조용히 바꾸지 않는다");
     }
 
     #[test]

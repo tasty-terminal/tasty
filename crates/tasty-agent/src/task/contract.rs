@@ -1,22 +1,19 @@
-//! v2 task 계약 — 종류별 기본 입출력, 생성 시 검증, 결과 확정.
-//!
-//! 계약이 없는 task 는 v1 이다. v1 의 결과 구조·reducer 관례·저장 형식은 바뀌지
-//! 않으며 이 모듈의 규칙을 소급하지 않는다.
+//! task 계약 — 종류별 기본 입출력, 정의의 검사, 결과 확정.
 
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::binding::{InputBinding, InputMapping};
+use super::binding::InputMapping;
 use super::postprocess::{PostprocessRaw, PostprocessSpec, StdoutFormat, check_spec};
 use super::types::{FieldSchema, TypeDefs, TypeError, TypeKind, TypeSchema, TypedValue};
-use super::{OnFailure, ReducerStrategy, Task, TaskCommand, TaskId, TaskResult};
+use super::{ReducerStrategy, Task, TaskCommand, TaskId, TaskResult};
 
 /// 현재 지원하는 계약 버전.
 pub const TASK_CONTRACT_V2: u32 = 2;
 
-/// 한 task 의 v2 계약.
+/// task 하나의 입력·출력 규칙.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TaskContract {
@@ -37,9 +34,6 @@ pub struct TaskContract {
     /// reduce `merge_json` 전용. 같은 키에 다른 값이 오면 어떻게 할지. 생략하면 오류.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub merge_conflict: Option<MergeConflict>,
-    /// 입력 object 필드별 값의 출처. source task 는 데이터 의존성이 된다.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub bindings: BTreeMap<String, InputBinding>,
     /// 검증된 입력을 실행 인자로 넘기는 자리.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input_mapping: Option<InputMapping>,
@@ -49,9 +43,6 @@ pub struct TaskContract {
     /// 본 작업 뒤 실행할 CLI. 있으면 최종 출력은 그 stdout 에서 수집한다.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub postprocess: Option<PostprocessSpec>,
-    /// 성공한 출력으로 후속 경로를 고르는 선언. 그래프 제출로만 정한다.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub transitions: Option<super::route::Transitions>,
 }
 
 /// `merge_json` 의 동일 키 충돌 정책.
@@ -110,7 +101,7 @@ pub fn command_kind(command: &TaskCommand) -> &'static str {
     }
 }
 
-/// v2 종류별 기본 최종 출력.
+/// 종류별 기본 최종 출력.
 ///
 /// - run: 종료 코드 int64. stdout·stderr 는 raw 로만 남는다.
 /// - custom: 최종 IPC 결과 json.
@@ -138,7 +129,7 @@ pub fn default_output_schema(command: &TaskCommand) -> TypeSchema {
     }
 }
 
-/// reduce `all` 레코드의 `state` 값. task 상태 이름과 같다.
+/// reduce 레코드의 `state` 값. 넘기는 쪽이 돌리지 않은 것(`waiting`, `skipped`)도 적을 수 있다.
 pub const REDUCE_ALL_RECORD_STATES: &[&str] = &[
     "waiting",
     "ready",
@@ -150,7 +141,7 @@ pub const REDUCE_ALL_RECORD_STATES: &[&str] = &[
     "unknown",
 ];
 
-/// reduce `all` 의 v2 출력. 입력 순서대로 `{task_id, state, has_output, output?}`
+/// reduce 가 읽는 레코드의 목록이고 `all` 의 출력이다. 입력 순서대로 `{task_id, state, has_output, output?}`
 /// 레코드를 담는다. 성공 출력이 없는 입력은 `has_output: false` 이고 `output` 이 없다.
 pub fn reduce_all_record_list_schema() -> TypeSchema {
     let mut fields = BTreeMap::new();
@@ -207,7 +198,7 @@ pub fn reduce_all_record_list_schema() -> TypeSchema {
 
 // ── 결과 ─────────────────────────────────────────────────────────────────────
 
-/// v2 task 의 결과. `has_output` 이 false 면 `output` 은 의미가 없다. unit 출력은
+/// 실행의 결과. `has_output` 이 false 면 `output` 은 의미가 없다. unit 출력은
 /// `has_output: true, output: null` 이라 "아직 출력이 없음" 과 구별된다.
 ///
 /// 역직렬화에는 출력 스키마가 필요하다([`TypedResult::from_wire`]). `Task` 의 역직렬화가
@@ -342,11 +333,9 @@ pub enum FailureStage {
     Postprocess,
     OutputValidation,
     Persistence,
-    /// 성공한 출력으로 경로를 고르지 못했다(조건 평가 오류, exclusive 다중 참).
-    Route,
 }
 
-/// 같은 단계 안에서 실패를 구별하는 이유. 지금은 agent task 만 쓴다.
+/// 같은 단계 안에서 실패를 구별하는 이유.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FailureCode {
@@ -362,16 +351,19 @@ pub enum FailureCode {
     TimedOut,
     /// provider 가 결과 수집을 지원하지 않거나 세션에 지시를 보내지 못했다.
     AgentUnavailable,
+    /// 바로 받을 수 있을 때만 받기로 한 실행(`metadata.workflow_admission: "try"`)이 자원을 받지 못했다.
+    AdmissionBusy,
 }
 
 impl FailureCode {
-    pub const ALL: [FailureCode; 6] = [
+    pub const ALL: [FailureCode; 7] = [
         FailureCode::ResultMissing,
         FailureCode::InputTimeout,
         FailureCode::AgentExited,
         FailureCode::AgentTurnError,
         FailureCode::TimedOut,
         FailureCode::AgentUnavailable,
+        FailureCode::AdmissionBusy,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -382,6 +374,7 @@ impl FailureCode {
             FailureCode::AgentTurnError => "agent_turn_error",
             FailureCode::TimedOut => "timed_out",
             FailureCode::AgentUnavailable => "agent_unavailable",
+            FailureCode::AdmissionBusy => "admission_busy",
         }
     }
 
@@ -409,7 +402,7 @@ pub struct TaskFailure {
     pub task_id: Option<TaskId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub type_error: Option<TypeError>,
-    /// 제출한 정의 안의 오류 위치(JSON Pointer, 예: `/tasks/1/bindings/count`).
+    /// 정의나 입력 안의 오류 위치(JSON Pointer, 예: `/input_mapping/args/0`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub location: Option<String>,
 }
@@ -463,13 +456,8 @@ fn contract_error(message: impl Into<String>) -> TaskFailure {
     TaskFailure::new(FailureStage::Input, message)
 }
 
-/// 생성 시 계약을 검사한다. `lookup` 은 reduce 입력 task 를 찾는다.
-pub fn check_contract<'a>(
-    contract: &TaskContract,
-    command: &TaskCommand,
-    on_failure: &OnFailure,
-    lookup: impl Fn(&TaskId) -> Option<&'a Task>,
-) -> Result<(), TaskFailure> {
+/// 정의의 계약을 검사한다.
+pub fn check_contract(contract: &TaskContract, command: &TaskCommand) -> Result<(), TaskFailure> {
     if contract.contract_version != TASK_CONTRACT_V2 {
         return Err(contract_error(format!(
             "unsupported contract_version {} (supported: {TASK_CONTRACT_V2})",
@@ -486,14 +474,6 @@ pub fn check_contract<'a>(
     defs.check_schema_at(&output, "/output_schema")
         .map_err(typed)?;
 
-    if let OnFailure::Fallback {
-        inline: Some(_), ..
-    } = on_failure
-    {
-        return Err(contract_error(
-            "inline fallback is not supported for contract_version 2; declare the fallback task up front",
-        ));
-    }
     if contract.allowed_exit_codes.is_some() && !matches!(command, TaskCommand::Run { .. }) {
         return Err(contract_error("allowed_exit_codes applies to run only"));
     }
@@ -591,253 +571,52 @@ pub fn check_contract<'a>(
         TaskCommand::Custom { .. } | TaskCommand::Agent { .. } => {}
         // 답이 그대로 출력이 된다. 타입은 답을 받을 때 검사한다.
         TaskCommand::HumanInput { .. } => {}
-        TaskCommand::Reduce { inputs, strategy } => {
-            check_reduce(&defs, &output, declared, inputs, strategy, &lookup)?;
+        TaskCommand::Reduce { strategy } => {
+            check_reduce(&defs, &output, declared, strategy)?;
         }
     }
     Ok(())
 }
 
-/// 생성할 v2 task 하나를 검사한다. 계약, 입력 binding·mapping, 그리고 다른 task 와의
-/// 관계(데이터 입력과 실패 정책)를 본다. `lookup` 은 같은 그래프에서 함께 만드는 task 와
-/// 기존 task 를 찾는다. `at` 은 오류 위치의 접두사다.
-pub fn check_task<'a>(
-    task: &Task,
-    at: &str,
-    lookup: impl Fn(&TaskId) -> Option<&'a Task>,
-) -> Result<(), TaskFailure> {
-    check_task_in(task, at, lookup, None)
-}
-
-/// [`check_task`] 에 workflow 실행의 타입 문맥을 더한 검사. workflow job 의 task 만 `from_job` 과
-/// `from_input` 을 쓴다.
-pub fn check_task_in<'a>(
-    task: &Task,
-    at: &str,
-    lookup: impl Fn(&TaskId) -> Option<&'a Task>,
-    run: Option<super::binding::RunTypes<'_>>,
-) -> Result<(), TaskFailure> {
-    let Some(contract) = &task.contract else {
-        return Ok(());
-    };
-    let locate = |mut f: TaskFailure, loc: &str| {
-        if f.location.is_none() {
-            f.location = Some(format!("{at}{loc}"));
-        }
-        if f.task_id.is_none() {
-            f.task_id = Some(task.id.clone());
-        }
-        f
-    };
-    // 계약 검사의 위치는 task 기준 상대 위치다(없으면 task 자체).
-    check_contract(contract, &task.command, &task.on_failure, &lookup).map_err(|mut f| {
-        let relative = f.location.take().unwrap_or_default();
-        locate(f, &relative)
-    })?;
-    super::binding::check_inputs(&task.id, contract, &task.command, at, &lookup, run)?;
-
-    let data_sources: Vec<&TaskId> = contract
-        .bindings
-        .values()
-        .filter_map(|b| match b {
-            InputBinding::FromTask { source, .. } => Some(&source.from_task),
-            _ => None,
-        })
-        .collect();
-    if !data_sources.is_empty() && matches!(task.on_failure, OnFailure::ContinueDownstream) {
-        return Err(locate(
-            contract_error(
-                "continue_downstream cannot run a task whose input producer failed; the input would have no value",
-            ),
-            "/on_failure",
-        ));
-    }
-    // 순서 의존성(depends_on)은 main 이 실패해도 fallback 성공으로 진행하지만, main 의
-    // 출력을 읽는 binding 에는 값이 없다. 값 출처를 명시하지 않은 이 조합은 거절한다.
-    for dep in &task.depends_on {
-        let Some(main) = lookup(dep) else { continue };
-        if let OnFailure::Fallback { task: Some(fb), .. } = &main.on_failure
-            && data_sources.contains(&dep)
-        {
-            return Err(locate(
-                contract_error(format!(
-                    "task {}: depends_on {dep} accepts its fallback {fb}, but a binding reads {dep}'s own output, \
-                     which does not exist when the fallback ran; bind with one_of [{dep}, {fb}] instead",
-                    task.id
-                )),
-                "/bindings",
-            ));
-        }
-    }
-    if let OnFailure::Fallback { task: Some(fb), .. } = &task.on_failure {
-        match lookup(fb) {
-            Some(t) if t.is_typed() => {}
-            Some(_) => {
-                return Err(locate(
-                    contract_error(format!(
-                        "fallback {fb} is a v1 task; a v2 fallback must be a typed task declared up front"
-                    )),
-                    "/on_failure/task",
-                ));
-            }
-            None => {}
-        }
-    }
-    Ok(())
-}
-
-/// reduce `all` 결과에서 `input` 의 레코드 출력을 그 입력의 출력 타입으로 읽는다. 레코드의
-/// `output` 은 입력마다 타입이 달라 json(wire 형식)으로 저장되므로, 구체 타입으로 쓰려면 입력
-/// task 를 지목해 그 스키마로 다시 읽는다. 입력이 출력을 내지 않았으면 `None` 이다.
-///
-/// `reducer` 가 확정된 `all` 결과가 아니거나 `input` 의 레코드가 없거나 값이 입력의 출력 타입에
-/// 맞지 않으면 오류다.
-pub fn reduce_all_record_output(
-    reducer: &Task,
-    input: &Task,
-) -> Result<Option<TypedValue>, TaskFailure> {
-    let failure = |m: String| TaskFailure {
-        task_id: Some(reducer.id.clone()),
-        ..TaskFailure::new(FailureStage::Input, m)
-    };
-    let is_all = matches!(
-        &reducer.command,
-        TaskCommand::Reduce {
-            strategy: ReducerStrategy::All,
-            ..
-        }
-    );
-    let records = match (&reducer.typed_result, is_all) {
-        (
-            Some(TypedResult {
-                has_output: true,
-                output: TypedValue::List(records),
-                ..
-            }),
-            true,
-        ) => records,
-        _ => {
-            return Err(failure(format!(
-                "task {} has no settled reduce all output",
-                reducer.id
-            )));
-        }
-    };
-    let record = records
-        .iter()
-        .find_map(|r| match r {
-            TypedValue::Object(m)
-                if matches!(m.get("task_id"), Some(TypedValue::String(id)) if *id == input.id) =>
-            {
-                Some(m)
-            }
-            _ => None,
-        })
-        .ok_or_else(|| {
-            failure(format!(
-                "reduce all output of {} has no record for {}",
-                reducer.id, input.id
-            ))
-        })?;
-    if !matches!(record.get("has_output"), Some(TypedValue::Bool(true))) {
-        return Ok(None);
-    }
-    let raw = match record.get("output") {
-        Some(TypedValue::Json(v)) => v.clone(),
-        _ => serde_json::Value::Null,
-    };
-    let (defs, schema) = input_output_schema(input);
-    defs.typed_value(&schema, &raw)
-        .map(Some)
-        .map_err(|e| TaskFailure::typed(FailureStage::Input, Some(input.id.clone()), e))
-}
-
-fn input_output_schema(task: &Task) -> (TypeDefs, TypeSchema) {
-    match &task.contract {
-        Some(c) => (c.defs(), c.output_schema(&task.command)),
-        // v1 출력은 구조가 정해지지 않은 json 이다.
-        None => (TypeDefs::default(), TypeSchema::json()),
-    }
-}
-
-fn check_reduce<'a>(
+/// 합친 값을 담을 수 있는 출력 타입인지 본다. 레코드의 출력은 json 이라 값은 끝날 때 검사한다.
+fn check_reduce(
     defs: &TypeDefs,
     output: &TypeSchema,
     declared: bool,
-    inputs: &[TaskId],
     strategy: &ReducerStrategy,
-    lookup: &impl Fn(&TaskId) -> Option<&'a Task>,
 ) -> Result<(), TaskFailure> {
-    let typed_for =
-        |id: &TaskId, e: TypeError| TaskFailure::typed(FailureStage::Input, Some(id.clone()), e);
-    let each_input = |f: &dyn Fn(&TaskId, &TypeDefs, &TypeSchema) -> Result<(), TaskFailure>| {
-        for id in inputs {
-            let Some(t) = lookup(id) else {
-                return Err(contract_error(format!("reduce input task not found: {id}")));
-            };
-            let (idefs, ischema) = input_output_schema(t);
-            f(id, &idefs, &ischema)?;
+    if matches!(strategy, ReducerStrategy::All) {
+        if declared && *output != reduce_all_record_list_schema() {
+            return Err(contract_error(
+                "reduce all output is the fixed record list; omit output_schema",
+            ));
         }
-        Ok(())
-    };
+        return Ok(());
+    }
+    let resolved = defs
+        .resolve(output)
+        .map_err(|e| TaskFailure::typed(FailureStage::Input, None, e))?;
     match strategy {
-        ReducerStrategy::All => {
-            if declared && *output != reduce_all_record_list_schema() {
-                return Err(contract_error(
-                    "reduce all output is the fixed record list; omit output_schema",
-                ));
-            }
-            Ok(())
+        ReducerStrategy::ConcatText
+            if !matches!(resolved.kind, TypeKind::String { .. }) || resolved.nullable =>
+        {
+            Err(contract_error("reduce concat_text output is string"))
         }
-        ReducerStrategy::ConcatText => {
-            let resolved = defs
-                .resolve(output)
-                .map_err(|e| TaskFailure::typed(FailureStage::Input, None, e))?;
-            if !matches!(resolved.kind, TypeKind::String { .. }) || resolved.nullable {
-                return Err(contract_error("reduce concat_text output is string"));
-            }
-            each_input(&|id, idefs, ischema| {
-                super::types::check_assignable(
-                    idefs,
-                    ischema,
-                    &TypeDefs::default(),
-                    &TypeSchema::string(),
-                )
-                .map_err(|e| typed_for(id, e))
-            })
+        ReducerStrategy::MergeJson
+            if !matches!(resolved.kind, TypeKind::Object { .. } | TypeKind::Json) =>
+        {
+            Err(contract_error("reduce merge_json output is an object"))
         }
-        ReducerStrategy::FirstSuccess => each_input(&|id, idefs, ischema| {
-            super::types::check_assignable(idefs, ischema, defs, output)
-                .map_err(|e| typed_for(id, e))
-        }),
-        ReducerStrategy::MergeJson => {
-            let resolved = defs
-                .resolve(output)
-                .map_err(|e| TaskFailure::typed(FailureStage::Input, None, e))?;
-            if !matches!(resolved.kind, TypeKind::Object { .. } | TypeKind::Json) {
-                return Err(contract_error("reduce merge_json output is an object"));
-            }
-            each_input(&|id, idefs, ischema| {
-                let r = idefs.resolve(ischema).map_err(|e| typed_for(id, e))?;
-                if matches!(r.kind, TypeKind::Object { .. } | TypeKind::Json) {
-                    Ok(())
-                } else {
-                    Err(contract_error(format!(
-                        "reduce merge_json input {id} outputs {}, not an object",
-                        ischema.describe()
-                    )))
-                }
-            })
-        }
-        ReducerStrategy::Custom { .. } => Ok(()),
+        _ => Ok(()),
     }
 }
 
 // ── 결과 확정 ────────────────────────────────────────────────────────────────
 
-/// 실행이 보고한 v1 형식 결과를 v2 결과로 확정한다. 출력 검증에 실패하면
+/// 실행이 보고한 결과를 계약으로 확정한다. 출력 검증에 실패하면
 /// `has_output: false` 와 `output_validation` 실패를 담는다.
-pub fn finalize_result(task: &Task, contract: &TaskContract, reported: &TaskResult) -> TypedResult {
+pub fn finalize_result(task: &Task, reported: &TaskResult) -> TypedResult {
+    let contract = &task.contract;
     let kind = command_kind(&task.command);
     let provenance = |source: &str| Provenance {
         contract_version: contract.contract_version,
@@ -973,11 +752,11 @@ pub fn finalize_result(task: &Task, contract: &TaskContract, reported: &TaskResu
     }
 }
 
-/// v1 형식 결과 필드로 투영한다. 기존 조회·표시 경로가 v2 task 도 같은 필드로 읽는다.
-pub fn project_v1(typed: &TypedResult) -> TaskResult {
+/// 타입 없이 읽는 쪽이 쓰는 결과 필드로 옮긴다.
+pub fn project_untyped(typed: &TypedResult) -> TaskResult {
     TaskResult {
         exit_code: typed.raw.exit_code,
-        // v1 의 output 은 무타입 JSON 이라 wire 형식(int64 는 10진 문자열)으로 둔다.
+        // 무타입 JSON 이라 wire 형식(int64 는 10진 문자열)으로 둔다.
         output: typed.has_output.then(|| typed.output.to_wire()),
         error: typed.error.as_ref().map(|e| e.message.clone()),
     }

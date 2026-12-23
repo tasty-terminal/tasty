@@ -5,65 +5,19 @@ use egui::{Event, Modifiers, MouseWheelUnit, Pos2, RawInput, Rect, vec2};
 use tasty_model::WorkflowDirection;
 use tasty_ui_widgets::{GRAPH_ZOOM_MAX, GRAPH_ZOOM_STEP};
 
-use super::model::{
-    RunnerBadgeData, WorkflowData, WorkflowEdgeData, WorkflowGraphData, WorkflowNodeData,
-    WorkflowRelation, WorkflowStatus,
-};
+use super::model::{WorkflowStatus, fixtures::chain};
 use super::view::WorkflowGraphView;
 use super::{WorkflowChrome, WorkflowTarget, draw_workflow_graph};
 
 const NAMES: [&str; 2] = ["upstream", "downstream"];
 
-fn node(id: &str) -> WorkflowNodeData {
-    WorkflowNodeData {
-        id: id.to_string(),
-        name: id.to_string(),
-        status: WorkflowStatus::Succeeded,
-        command_kind: "agent",
-        on_failure_kind: "abort",
-        command_text: String::new(),
-        activity: None,
-        started_at: None,
-        finished_at: None,
-        exit_code: None,
-        error_tail: None,
-        output_tail: None,
-        incoming: Vec::new(),
-        skip: None,
-        phase: None,
-        unknown_reason: None,
-        job: None,
-        wait: None,
-        wait_closed: None,
-        budget: None,
-    }
-}
-
 /// `upstream` → `downstream` 두 노드.
 fn two_node_view() -> WorkflowGraphView {
-    let mut down = node(NAMES[1]);
-    down.incoming = vec![(0, WorkflowRelation::DependsOn)];
-    let graph = WorkflowGraphData {
-        id: "m:wheel".to_string(),
-        name: "wheel".to_string(),
-        nodes: vec![node(NAMES[0]), down],
-        edges: vec![WorkflowEdgeData {
-            from: 0,
-            to: 1,
-            relation: WorkflowRelation::DependsOn,
-            selection: None,
-        }],
-        cycle: None,
-        done: 2,
-        run: None,
-    };
     let mut view = WorkflowGraphView::default();
-    view.source.data = Some(WorkflowData {
-        workflows: Vec::new(),
-        current: Some(graph),
-        runner: RunnerBadgeData::default(),
-        target_missing: false,
-    });
+    view.source.data = Some(chain(
+        "wheel",
+        &NAMES.map(|name| (name, WorkflowStatus::Succeeded)),
+    ));
     view
 }
 

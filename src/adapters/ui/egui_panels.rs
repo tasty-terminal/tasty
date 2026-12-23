@@ -68,7 +68,6 @@ pub fn draw_egui_panels(
         .collect();
     {
         let ws = state.active_workspace(engine);
-        let ws_id = ws.id;
         let tab_bar_h = state.tab_bar_height;
         for &(pane_id, pane_rect) in pane_rects {
             let pane = match ws.pane_layout().find_pane(pane_id) {
@@ -101,11 +100,7 @@ pub fn draw_egui_panels(
                 let workflow_poll = engine
                     .find_surface_by_id(r.id)
                     .and_then(|surface| surface.workflow())
-                    .map(|p| {
-                        crate::adapters::ui::surface::workflow_graph::WorkflowPollRequest::from_surface(
-                            p, ws_id,
-                        )
-                    });
+                    .map(crate::adapters::ui::surface::workflow_graph::WorkflowPollRequest::from_surface);
                 let logical = r.rect.to_logical(scale_factor);
                 let webview_inset = crate::state::pointer::webview_edges::webview_edge_inset(
                     r.rect,

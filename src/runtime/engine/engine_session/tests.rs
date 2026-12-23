@@ -5,7 +5,6 @@ use tasty_terminal::Terminal;
 use super::EngineSession;
 use crate::runtime::terminals::output_observer::{ObserverSpec, SinkSpec};
 use tasty_task_runtime::event_feed::AgentEvent;
-use tasty_task_runtime::task_waker::TerminalSnapshot;
 
 fn session() -> EngineSession {
     crate::state::tests::test_state().1
@@ -66,7 +65,6 @@ fn session_drop_joins_observer_and_preserves_external_task_handles() {
         .expect("workspace index is valid")
         .all_surface_ids()[0];
     let memory = owner.runtime.memory_access.clone();
-    let hub = Arc::clone(owner.task_scope.waker_hub());
     let feed = Arc::clone(owner.task_scope.event_queue());
     let observer = owner
         .observer_router
@@ -101,32 +99,17 @@ fn session_drop_joins_observer_and_preserves_external_task_handles() {
         feed.take_pending().0.is_empty(),
         "dropping a scope must not invent task cancellation"
     );
-    hub.fire(
-        1,
-        &"held-task".to_string(),
-        TerminalSnapshot {
-            state: tasty_agent::TaskState::Succeeded,
-            result: None,
-            attempt_id: None,
-            skip: None,
-            revision: None,
-        },
-    );
-    assert_eq!(
-        feed.take_pending(),
-        (
-            vec![AgentEvent::TaskFinished {
-                workspace_id: 1,
-                task_id: "held-task".into(),
-                state: "succeeded",
-                attempt_id: None,
-                revision: None,
-                terminal_id: None,
-                skip: None,
-            }],
-            0
-        )
-    );
+    // 호스트에 하나인 종결 통지 큐는 창의 세션이 사라진 뒤에도 쓴다.
+    let finished = AgentEvent::TaskFinished {
+        run_id: "held-task".into(),
+        task_id: "build".into(),
+        state: "succeeded",
+        attempt_id: None,
+        revision: None,
+        terminal_id: None,
+    };
+    feed.push(finished.clone());
+    assert_eq!(feed.take_pending(), (vec![finished], 0));
 }
 
 #[test]

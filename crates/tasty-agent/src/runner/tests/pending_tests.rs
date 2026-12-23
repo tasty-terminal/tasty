@@ -1,10 +1,9 @@
 //! 기록하지 못한 완료 보고 — 다시 poll 하지 않고 같은 보고를 다음 tick 에 낸다.
 
 use std::cell::{Cell, RefCell};
-use std::path::PathBuf;
 
 use super::*;
-use crate::task::{OnFailure, TaskCommand};
+use crate::task::runs::{echo, run_of};
 
 struct OnceDone {
     polls: Cell<u32>,
@@ -30,33 +29,9 @@ impl TaskExecutor for OnceDone {
 
 fn running_task() -> Task {
     Task {
-        id: "t-1".into(),
-        workspace_id: 1,
-        name: "t-1".into(),
-        command: TaskCommand::Run {
-            command: vec!["true".into()],
-            cwd: None as Option<PathBuf>,
-        },
-        depends_on: vec![],
         state: TaskState::Running,
-        created_at: 0,
         started_at: Some(0),
-        finished_at: None,
-        result: None,
-        on_failure: OnFailure::default(),
-        metadata: serde_json::Value::Null,
-        reserved_for_fallback: false,
-        created_by_surface: None,
-        contract: None,
-        typed_result: None,
-        graph_id: None,
-        input_snapshot: None,
-        accepted: None,
-        report_token: None,
-        attempt: None,
-        route: None,
-        skip: None,
-        run: None,
+        ..run_of("t-1", echo(), serde_json::Value::Null)
     }
 }
 

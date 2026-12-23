@@ -4,12 +4,11 @@
 //! 시험 본체가 첫 호출이 반환한 뒤 답하거나 닫아 재현한다. 큐 대기 중 만료는 아무도 꺼내지 않아
 //! 재현한다.
 
-use std::collections::HashMap;
 use std::sync::mpsc;
 
 use serde_json::{Value, json};
+use tasty_agent::Task;
 use tasty_agent::runner::{DispatchHandle, DispatchOutcome, PollOutcome, TaskExecutor};
-use tasty_agent::{OnFailure, PollSpec, PollSpecRef, Task, TaskCommand, TaskState};
 use tasty_ipc::dispatch::DispatchStats;
 use tasty_ipc::host_call::HostIpcInjector;
 use tasty_ipc::protocol::JsonRpcResponse;
@@ -19,6 +18,7 @@ use super::super::scripted_ipc::{self, Step};
 use super::super::tests::fresh_ctx;
 use super::super::{HostExecutor, RunnerContext};
 use super::DISPATCH_OUTCOME_UNKNOWN;
+use crate::test_runs::{run_of, stored_in};
 
 fn install(ctx: &RunnerContext) -> mpsc::Receiver<IpcCommand> {
     let (tx, rx) = mpsc::channel::<IpcCommand>();
@@ -56,48 +56,13 @@ fn polled(deadline_ms: Option<u64>) -> DispatchHandle {
 }
 
 /// `fake.spawn` 을 보내고 응답의 `surface_id` 로 `fake.state` 를 poll 하는 Custom task.
-fn spawn_task() -> Task {
-    let mut map_from_response = HashMap::new();
-    map_from_response.insert("surface_id".to_string(), "surface_id".to_string());
-    Task {
-        id: "t-spawn".to_string(),
-        workspace_id: 1,
-        name: "spawn".into(),
-        command: TaskCommand::Custom {
-            ipc_method: "fake.spawn".into(),
-            params: json!({ "cwd": "/w" }),
-            poll: Some(Box::new(PollSpecRef::Inline(PollSpec {
-                poll_method: "fake.state".into(),
-                map_from_response,
-                map_from_request: HashMap::new(),
-                state_field: "state".into(),
-                terminal_states: vec!["idle".into()],
-                failure_states: vec!["exited".into()],
-                interval_ms: 1,
-                timeout_ms: None,
-            }))),
-        },
-        state: TaskState::Ready,
-        depends_on: vec![],
-        on_failure: OnFailure::Abort,
-        metadata: Value::Null,
-        reserved_for_fallback: false,
-        created_by_surface: None,
-        contract: None,
-        typed_result: None,
-        graph_id: None,
-        input_snapshot: None,
-        accepted: None,
-        report_token: None,
-        attempt: None,
-        route: None,
-        skip: None,
-        result: None,
-        created_at: 0,
-        started_at: None,
-        finished_at: None,
-        run: None,
-    }
+fn spawn_task(ctx: &RunnerContext) -> Task {
+    let content = json!({"command": {
+        "kind": "custom", "ipc_method": "fake.spawn", "params": {"cwd": "/w"},
+        "poll": {"poll_method": "fake.state", "map_from_response": {"surface_id": "surface_id"},
+            "state_field": "state", "terminal_states": ["idle"], "failure_states": ["exited"],
+            "interval_ms": 1}}});
+    stored_in(ctx, run_of("tr-spawn", content))
 }
 
 #[test]
@@ -170,8 +135,8 @@ fn a_spawn_that_answers_past_the_bound_is_followed_without_sending_it_again() {
         ],
         false,
     );
+    let task = spawn_task(&ctx);
     let mut exec = HostExecutor::new(ctx);
-    let task = spawn_task();
     let handle = match exec.dispatch(&task) {
         DispatchOutcome::Started(h) => h,
         other => panic!("a started spawn past the bound must not fail the task, got {other:?}"),
@@ -200,8 +165,8 @@ fn a_spawn_that_answers_past_the_bound_is_followed_without_sending_it_again() {
 fn a_spawn_that_expired_in_the_queue_is_retried_on_a_later_tick() {
     let (_td, ctx) = fresh_ctx();
     let rx = install(&ctx);
+    let task = spawn_task(&ctx);
     let mut exec = HostExecutor::new(ctx);
-    let task = spawn_task();
     match exec.dispatch(&task) {
         DispatchOutcome::Deferred => {}
         other => panic!("a spawn that never ran must stay Ready for a retry, got {other:?}"),
@@ -218,8 +183,9 @@ fn a_spawn_that_expired_in_the_queue_is_retried_on_a_later_tick() {
 fn a_spawn_whose_channel_closes_after_it_started_is_an_unknown_outcome() {
     let (_td, ctx) = fresh_ctx();
     let ipc = scripted_ipc::install(&ctx, vec![Step::Hold], false);
+    let task = spawn_task(&ctx);
     let mut exec = HostExecutor::new(ctx);
-    let handle = match exec.dispatch(&spawn_task()) {
+    let handle = match exec.dispatch(&task) {
         DispatchOutcome::Started(h) => h,
         other => panic!("expected Started, got {other:?}"),
     };

@@ -95,17 +95,8 @@ fn header(
             ),
         );
     let name_font = egui::FontId::proportional(theme.font_size_body.value());
-    // 앱 문자열 `{done} / {total} done`(빗금 양옆 공백) + 목록 행과 같은 건너뜀 접미사.
-    // 실행은 task 가 아니라 job 을 세고 실행의 상태 값을 뒤에 적는다.
-    let count = match &graph.run {
-        Some(run) => run.header_count(),
-        None => format!(
-            "{} / {} done{}",
-            super::done_count(&graph.nodes),
-            graph.nodes.len(),
-            super::skip_count_suffix(&graph.nodes)
-        ),
-    };
+    // job 을 세고 실행의 상태 값을 뒤에 적는다.
+    let count = graph.run.header_count();
     let count_font = tasty_ui_widgets::label_font(theme.font_size_caption.value());
     let count_w = super::node::text_width(ui, &count, &count_font);
     let name_x = ident.min.x + icon + gap;
@@ -291,7 +282,6 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
         super::build_workflow(),
         super::index_workflow(),
         super::dense_workflow(),
-        super::cycle_workflow(),
     ];
     let narrow_graphs = vec![super::build_workflow(), super::index_workflow()];
     let h = STAGE_HEIGHT.value();
@@ -362,7 +352,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
             ("header", "8/12 padding · wraps < 640"),
             (
                 "header count",
-                "{done} / {total} done (spaces kept) + the list row skip suffix · font-label caption",
+                "{done} / {total} jobs done · {n} not started · open | closed · font-label caption",
             ),
             ("canvas", "all remaining space"),
             ("detail", "288 wide · full canvas below 480"),

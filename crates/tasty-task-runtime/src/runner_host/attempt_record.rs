@@ -34,14 +34,9 @@ impl RunnerContext {
         now_ms: u64,
         after_unanswered: bool,
     ) -> Result<CompletionReceipt, AgentError> {
-        let (seq, id) = (self.agent_seq.clone(), task_id.clone());
+        let id = task_id.clone();
         let receipt = self.with_memory(move |mem| {
-            TaskStore::new(mem, HOST_OWNER, seq.as_ref()).complete(
-                workspace_id,
-                &id,
-                completion.clone(),
-                now_ms,
-            )
+            TaskStore::new(mem, HOST_OWNER).complete(workspace_id, &id, completion.clone(), now_ms)
         });
         if receipt.is_err() {
             crate::terminal_recovery::reconcile(self, workspace_id);
@@ -49,20 +44,16 @@ impl RunnerContext {
         let receipt = receipt?;
         // Keep the runner's narrow unanswered-duplicate recovery trigger. Durable identities
         // suppress another event if the earlier confirmation has already delivered it.
-        let own = (!receipt.duplicate || after_unanswered).then(|| receipt.task.clone());
-        if own.is_some() || !receipt.transitioned.is_empty() {
-            self.fire_terminal_tasks(
-                workspace_id,
-                own.into_iter().chain(receipt.transitioned.iter().cloned()),
-            );
+        if !receipt.duplicate || after_unanswered {
+            self.fire_terminal_tasks(workspace_id, [receipt.task.clone()]);
         }
         Ok(receipt)
     }
 }
 
-/// dispatch 직후 Running 전이가 만들 v2 회차 id. v1 task 는 없다.
-pub(crate) fn dispatch_attempt(task: &Task) -> Option<String> {
-    tasty_agent::task::attempt::next_attempt(task, 0).map(|a| a.id)
+/// dispatch 직후 Running 전이가 만들 회차 id.
+pub(crate) fn dispatch_attempt(task: &Task) -> String {
+    tasty_agent::task::attempt::next_attempt(task, 0).id
 }
 
 /// 저장할 handle 값에 dispatch 회차를 붙인다. handle 을 읽는 쪽은 이 키를 무시한다.

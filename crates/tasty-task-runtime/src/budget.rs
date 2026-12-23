@@ -222,7 +222,6 @@ pub(crate) fn prune_waiting(
     workspace_id: u32,
     owned: HashSet<String>,
 ) {
-    let seq = ctx.agent_seq.clone();
     let runtime = ctx.budget.clone();
     let res = ctx.with_memory(move |mem| {
         let ledger = LedgerStore::new(&mut *mem, HOST_OWNER)
@@ -242,7 +241,7 @@ pub(crate) fn prune_waiting(
             if *w != workspace_id {
                 continue;
             }
-            let store = tasty_agent::TaskStore::new(&mut *mem, HOST_OWNER, seq.as_ref());
+            let store = tasty_agent::TaskStore::new(&mut *mem, HOST_OWNER);
             let task = store.get(workspace_id, task_id);
             match e.state {
                 budget::EntryState::Waiting => match task {
@@ -281,61 +280,4 @@ pub(crate) fn prune_waiting(
     if let Err(e) = res {
         tracing::warn!("budget waiting entries of ws{workspace_id} not pruned: {e}");
     }
-}
-
-/// Single-task node admission shares the runner's reservation key. When the runner
-/// sees the task it adopts this grant instead of accounting for the demand twice.
-pub(crate) fn admit_remote(
-    mem: &mut dyn MemoryStorage,
-    plan: &tasty_agent::task::WorkflowPlan,
-    runtime: &BudgetRuntime,
-    now: u64,
-) -> Result<bool, tasty_agent::AgentError> {
-    let Some(task) = plan.tasks().find(|t| {
-        matches!(
-            t.metadata["workflow_admission"].as_str(),
-            Some("try" | "queue")
-        )
-    }) else {
-        return Ok(true);
-    };
-    if plan.tasks().count() != 1 {
-        return Err(tasty_agent::AgentError::InvalidArgument(
-            "placement requires a single independent task".into(),
-        ));
-    }
-    let amount = task_demand(task).map_err(tasty_agent::AgentError::InvalidArgument)?;
-    let session = match &task.command {
-        tasty_agent::TaskCommand::Agent {
-            provider,
-            session: tasty_agent::task::AgentSession::New { .. },
-            ..
-        } => runtime.session_amount(provider),
-        _ => budget::Amount::default(),
-    };
-    let limits = task_limits(task).map_err(tasty_agent::AgentError::InvalidArgument)?;
-    let defined = runtime.limits();
-    // 이 머신이 정의하지 않은 한도를 쓰는 task 는 받지 않는다. 맡기는 쪽은 한도 정의를 보고 이 머신을
-    // 후보에서 뺀다.
-    if let Some(reason) = budget::limits_never_fit(&defined, &limits) {
-        tracing::info!("workflow admission declined: {reason}");
-        return Ok(false);
-    }
-    let demand = budget::RunnerDemand {
-        amount,
-        session,
-        limits,
-    };
-    if demand.is_zero() {
-        return Ok(true);
-    }
-    let ctx = runtime.snapshot(now).context();
-    LedgerStore::new(mem, HOST_OWNER).transact(|ledger| {
-        runtime.apply_sessions(ledger, &ctx);
-        budget::set_limits(ledger, &defined);
-        matches!(
-            budget::runner_request_for(ledger, plan.workspace_id, &task.id, demand, &ctx),
-            budget::GateDecision::Granted
-        ) || task.metadata["workflow_admission"] == "queue"
-    })
 }

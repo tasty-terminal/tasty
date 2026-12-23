@@ -12,7 +12,10 @@ use crate::adapters::ui::surface::{
 };
 use crate::i18n::{t, t_fmt};
 use crate::runtime::engine::engine_read::EngineRead;
+use crate::runtime::workflow_query::HostRef;
+use crate::runtime::workflow_query::summary::run_name;
 use tasty_model::WorkflowDirection;
+use tasty_workflow_runtime::view::WorkflowRun;
 
 use std::time::{Duration, Instant};
 use tasty_ui_widgets::{GraphChromeAction, GraphData, GraphView};
@@ -24,7 +27,7 @@ enum Page {
     Workflows(u32),
     Workflow {
         creator: u32,
-        workspace: u32,
+        host: HostRef,
         id: Option<String>,
         direction: WorkflowDirection,
         view: Box<WorkflowGraphView>,
@@ -39,7 +42,7 @@ pub struct ChildView {
     graph: GraphView,
     plot: Option<(u32, bool, Instant, tasty_ui_widgets::ChildGraphPlot)>,
     page: Page,
-    workflow_rows: Vec<tasty_agent::WorkflowSummary>,
+    workflow_rows: Vec<(HostRef, WorkflowRun)>,
     query: Option<crate::runtime::workflow_query::WorkflowQuery>,
     pub(crate) visible_until: Option<Instant>,
     next_read: Option<Instant>,
@@ -88,7 +91,7 @@ impl ChildView {
             Page::Children => self.graph.selected = None,
         }
     }
-    fn poll_workflows(&mut self, engine: &EngineRead<'_>, workspaces: &[u32]) {
+    fn poll_workflows(&mut self, engine: &EngineRead<'_>) {
         let source = engine.workflow_source();
         if self.query.as_ref().is_some_and(|q| !source.matches(q)) {
             self.query = None;
@@ -98,8 +101,11 @@ impl ChildView {
         if let Some(result) = self.query.as_mut().and_then(|q| q.poll(source)) {
             self.query = None;
             match result {
-                Ok(snap) => {
-                    self.workflow_rows = snap.into_iter().flat_map(|ws| ws.workflows).collect()
+                Ok(hosts) => {
+                    self.workflow_rows = hosts
+                        .into_iter()
+                        .flat_map(|(host, read)| read.runs.into_iter().map(move |run| (host, run)))
+                        .collect()
                 }
                 Err(err) => {
                     self.workflow_rows.clear();
@@ -109,9 +115,7 @@ impl ChildView {
         }
         let now = Instant::now();
         if self.query.is_none() && self.next_read.is_none_or(|until| now >= until) {
-            let ids =
-                crate::app::task_completion::workflow_workspaces(workspaces.iter().copied(), None);
-            self.query = Some(engine.request_workflows(ids));
+            self.query = Some(source.request(true, engine.mirror_workspaces()));
             self.next_read = Some(now + Duration::from_millis(500));
         }
     }
@@ -166,7 +170,7 @@ impl ChildView {
         let th = crate::theme::theme();
         match &mut self.page {
             Page::Workflow {
-                workspace,
+                host,
                 id,
                 direction,
                 view,
@@ -193,7 +197,7 @@ impl ChildView {
                 view.source.poll_if_stale(
                     engine,
                     WorkflowSourceTarget {
-                        workspace_id: *workspace,
+                        host: *host,
                         workflow_id: id.as_deref(),
                     },
                 );
@@ -213,21 +217,21 @@ impl ChildView {
                     self.page = Page::Children;
                     return None;
                 }
-                self.poll_workflows(engine, &catalog.workspace_ids);
+                self.poll_workflows(engine);
                 ui.heading(t_fmt(
                     "child_graph.workflow_list_title",
                     &creator.to_string(),
                 ));
-                for row in self
+                for (host, run) in self
                     .workflow_rows
                     .iter()
-                    .filter(|row| row.created_by_surfaces.contains(&creator))
+                    .filter(|(_, run)| run.created_by_surface == Some(creator))
                 {
-                    if ui.button(&row.name).clicked() {
+                    if ui.button(run_name(run)).clicked() {
                         self.page = Page::Workflow {
                             creator,
-                            workspace: row.workspace_id,
-                            id: Some(row.id.clone()),
+                            host: *host,
+                            id: Some(run.run_id.clone()),
                             direction: WorkflowDirection::TopDown,
                             view: Box::default(),
                         };
@@ -289,7 +293,7 @@ impl ChildView {
         }
         let selected = self.graph.selected.clone();
         if selected.is_some() {
-            self.poll_workflows(engine, &catalog.workspace_ids);
+            self.poll_workflows(engine);
         } else {
             self.query = None;
         }
@@ -384,7 +388,7 @@ impl ChildView {
                     let count = self
                         .workflow_rows
                         .iter()
-                        .filter(|row| row.created_by_surfaces.contains(&sid))
+                        .filter(|(_, run)| run.created_by_surface == Some(sid))
                         .count();
                     let label = if count > 1 {
                         t_fmt("child_graph.drawer.view_workflows", &count.to_string())
@@ -445,10 +449,9 @@ mod visibility_tests {
     #[test]
     fn hiding_cancels_the_read_and_reopening_can_refresh_immediately() {
         let (_, engine) = crate::state::tests::test_state();
-        let id = engine.core_state.workspace_at(0).unwrap().id;
         let mut graph = ChildView::new(Some(77), true);
         graph.visible_until = Some(Instant::now());
-        graph.poll_workflows(&engine.read(), &[id]);
+        graph.poll_workflows(&engine.read());
         let take = || {
             engine
                 .runtime
@@ -456,14 +459,14 @@ mod visibility_tests {
                 .take(engine.journal_binding.as_ref())
         };
         let first = take().unwrap();
-        graph.poll_workflows(&engine.read(), &[id]);
+        graph.poll_workflows(&engine.read());
         assert!(take().is_none());
         assert!(first.is_live());
         graph.hide();
         assert!(!first.is_live());
         assert!(graph.visible_until.is_none() && graph.next_read.is_none());
         assert_eq!(graph.base, Some(77));
-        graph.poll_workflows(&engine.read(), &[id]);
+        graph.poll_workflows(&engine.read());
         let second = take().unwrap();
         assert!(second.is_live());
         drop(graph);

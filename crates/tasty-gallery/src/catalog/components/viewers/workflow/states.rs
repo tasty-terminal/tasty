@@ -1,8 +1,8 @@
-//! 포커스·비포커스 바탕의 빈 workflow, 사라진 workflow, popup 의 workflow 없음·검색 결과 없음, 순환 경고 예제. 순환이 있어도 그래프는 계속 그린다.
+//! 포커스·비포커스 바탕의 빈 workflow, 사라진 workflow, popup 의 workflow 없음·검색 결과 없음 예제.
 
 use tasty_type_appearance::theme::Theme;
 
-use super::{canvas, chrome};
+use super::chrome;
 use crate::catalog::spec::{self, StageVariant, TokenChip};
 
 /// 빈 상태 무대 한 칸의 최소 높이 — 시안 160.
@@ -26,9 +26,8 @@ fn empty_box(ui: &mut egui::Ui, theme: &Theme, ground: egui::Color32, case: chro
     chrome::paint_empty(ui, theme, rect, case);
 }
 
-/// `states` 섹션 Spec — 빈 상태 5 종 + 사이클 경고.
+/// `states` 섹션 Spec — 빈 상태.
 pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
-    let cycle = super::cycle_workflow();
     spec::stage(ui, theme, StageVariant::Column, |ui| {
         let bed = |focused| tasty_ui_widgets::surface_bed(theme, focused);
         let popup = theme.bg_panel().to_egui();
@@ -43,20 +42,11 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
         empty_box(ui, theme, popup, chrome::Empty::Popup);
         empty_box(ui, theme, popup, chrome::Empty::Search("deploy"));
         empty_box(ui, theme, popup, chrome::Empty::Filtered);
-        let ids = cycle.cycle.clone().unwrap_or_default();
-        let (rect, _) = ui.allocate_exact_size(
-            egui::vec2(ui.available_width(), theme.workflow_cycle_height().value()),
-            egui::Sense::hover(),
-        );
-        chrome::paint_cycle_banner(ui, theme, rect, &ids);
     });
-    canvas::cycle_stage(ui, theme);
     spec::meta(
         ui,
         theme,
         &[
-            ("banner", "28px · pinned to canvas top"),
-            ("banner copy", "names the cycle path"),
             (
                 "empty A",
                 "surface — how a workflow appears, on surface-bed-focused or surface-bed-unfocused",
@@ -74,24 +64,10 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
             ),
             ("popup position", "centre of the list area"),
         ],
-        &[
-            TokenChip::new(
-                "workflow-cycle-bg",
-                "banner wash",
-                theme.workflow_cycle_bg().to_egui(),
-            ),
-            TokenChip::new(
-                "workflow-cycle-fg",
-                "banner text",
-                theme.workflow_cycle_fg().to_egui(),
-            ),
-            TokenChip::new("glyph-dim", "empty glyph", theme.glyph_dim().to_egui()),
-        ],
-    );
-    spec::note(
-        ui,
-        theme,
-        "The cycle warning stays above the graph. The gallery uses tasty-dag-layout to place \
-         the nodes and keeps the cyclic graph visible.",
+        &[TokenChip::new(
+            "glyph-dim",
+            "empty glyph",
+            theme.glyph_dim().to_egui(),
+        )],
     );
 }

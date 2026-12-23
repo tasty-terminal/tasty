@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 #[cfg(target_os = "linux")]
 use tasty_utils::local_path::LocalPathExt as _;
 
-use tasty_agent::{AgentError, Task, TaskStore};
+use tasty_agent::{AgentError, Task, TaskState, TaskStore};
 use tasty_memory::testing::faults::{Faults, FaultyStore};
 use tasty_memory::writer::{MemoryAccess, MemoryRequest, MemoryWriter, WriterStore, settle};
 use tasty_memory::{HOST_OWNER, MemoryStorage, MemoryValue, Scope};
@@ -12,9 +12,13 @@ use tasty_memory::{HOST_OWNER, MemoryStorage, MemoryValue, Scope};
 use crate::event_feed::AgentEvent;
 use crate::pool::fixture as pool_fixture;
 use crate::runner_host::handle_key;
+use crate::test_runs::{custom, read, run_of, started, stored};
 use crate::{TaskEffects, TaskScope, TaskService};
 
 const WAIT: Duration = Duration::from_secs(3);
+const RUN: &str = "tr-run";
+const OTHER: &str = "tr-other";
+const UNRELATED: &str = "tr-unrelated";
 struct Fixture {
     writer: Option<MemoryWriter<WriterStore>>,
     memory: Arc<Mutex<dyn MemoryStorage>>,
@@ -27,7 +31,7 @@ struct Fixture {
 
 impl Fixture {
     fn new(queued: bool) -> Self {
-        let faults = Arc::new(Faults::default().writing("tasty.agent.task."));
+        let faults = Arc::new(Faults::default().writing("tasty.task_run.tr-"));
         let memory: Arc<Mutex<dyn MemoryStorage>> =
             Arc::new(Mutex::new(FaultyStore::new(faults.clone())));
         let changes = Arc::new(tasty_memory::writer::ChangeFeed::default());
@@ -51,66 +55,32 @@ impl Fixture {
             Arc::new(crate::completion::fixture::Resolver::default()),
         );
         let scope = TaskScope::new(service.runner_registry().clone());
-        // task 둘과 task 가 아닌 요청 하나가 두 풀에서 요소를 하나씩 쥔다.
+        // 도는 실행 하나와 실행이 아닌 요청 하나가 두 풀에서 요소를 하나씩 쥔다.
         let pool_defs = tempfile::tempdir().unwrap();
         for pool in ["owned", "dirs"] {
             pool_fixture::define_slots(service.pools(), pool_defs.path(), pool, 3);
         }
         {
             let mut mem = memory.lock().unwrap();
-            for (id, state, dependencies) in [
-                ("parent", "running", vec![]),
-                ("child", "waiting", vec!["parent"]),
-            ] {
-                let task: Task = serde_json::from_value(serde_json::json!({
-                    "id":id,"workspace_id":1,"name":id,"created_at":1,
-                    "command":{"kind":"custom","ipc_method":"system.ping","params":{}},
-                    "state":{"kind":state},"depends_on":dependencies,
-                    "on_failure":{"kind":"abort"},"metadata":{}
-                }))
-                .unwrap();
-                TaskStore::new(&mut *mem, HOST_OWNER, scope.agent_seq())
-                    .put(&task)
-                    .unwrap();
+            for (id, barrier) in [(RUN, "owned"), (OTHER, "other")] {
+                started(&mut *mem, run_of(id, custom("system.ping")));
                 mem.put(
                     HOST_OWNER,
                     &Scope::Global,
                     &handle_key(id),
                     &crate::runner_host::store_keys::with_workspace(
                         &MemoryValue::Json(serde_json::json!({
-                            "kind":"barrier_poll","data":{"workspace_id":1,"name":"owned"}
+                            "kind":"barrier_poll","data":{"name":barrier}
                         })),
                         1,
                     ),
                     &Default::default(),
                 )
                 .unwrap();
-                for pool in ["owned", "dirs"] {
-                    pool_fixture::task_takes(service.pools(), pool, 1, id);
-                }
             }
-            let mut other = TaskStore::read_record(&*mem, 1, &"parent".into())
-                .unwrap()
-                .unwrap()
-                .0;
-            other.id = "other-running".into();
-            other.metadata = serde_json::json!({});
-            TaskStore::new(&mut *mem, HOST_OWNER, scope.agent_seq())
-                .put(&other)
-                .unwrap();
-            mem.put(
-                HOST_OWNER,
-                &Scope::Global,
-                &handle_key(&other.id),
-                &crate::runner_host::store_keys::with_workspace(
-                    &MemoryValue::Json(serde_json::json!({
-                        "kind":"barrier_poll","data":{"workspace_id":1,"name":"other"}
-                    })),
-                    1,
-                ),
-                &Default::default(),
-            )
-            .unwrap();
+            for pool in ["owned", "dirs"] {
+                pool_fixture::task_takes(service.pools(), pool, 1, RUN);
+            }
             for (connection, pool) in [(1, "owned"), (2, "dirs")] {
                 pool_fixture::outsider_takes(service.pools(), pool, connection)
                     .expect("an element for the request that is not a task");
@@ -131,7 +101,7 @@ impl Fixture {
         let completion = settle(ticket.wait_timeout(WAIT).expect("owned writer receipt"));
         completion.ok().map(|out| {
             let (result, effects) = out
-                .into_value::<(Result<(Task, Vec<Task>), AgentError>, TaskEffects)>()
+                .into_value::<(Result<Task, AgentError>, TaskEffects)>()
                 .unwrap();
             result.unwrap();
             effects
@@ -172,35 +142,20 @@ impl Drop for Fixture {
 
 fn apply_delayed_continuations(f: &Fixture, stolen: bool, unknown: bool) {
     assert!(!f.service.runner_registry().has_live_runner(1));
+    f.service.with_memory(|mem| {
+        stored(mem, run_of(UNRELATED, custom("system.ping")));
+    });
     // Commit A and B before applying either continuation, as the actual queued IPC path can do.
     let scope = f.scope.clone();
     let earlier = f
         .effects(f.service.unit_request(0, move |tx| {
-            tx.task_create(
-                &scope,
-                tasty_agent::task::TaskCreateOpts {
-                    created_by_surface: None,
-                    workspace_id: 1,
-                    name: "unrelated".into(),
-                    command: tasty_agent::TaskCommand::Custom {
-                        ipc_method: "system.ping".into(),
-                        params: serde_json::json!({}),
-                        poll: None,
-                    },
-                    depends_on: vec![],
-                    on_failure: tasty_agent::OnFailure::Abort,
-                    metadata: serde_json::json!({}),
-                    now_ms: 2,
-                },
-                false,
-            )
-            .map(|task| (task, Vec::<Task>::new()))
+            tx.task_set_state(&scope, &UNRELATED.into(), TaskState::Running, 2)
         }))
         .unwrap();
     let scope = f.scope.clone();
     let (request, recovery) = f
         .service
-        .unit_request_with_recovery(0, move |tx| tx.task_cancel(&scope, 1, &"parent".into(), 3));
+        .unit_request_with_recovery(0, move |tx| tx.task_cancel(&scope, &RUN.into(), 3));
     if unknown {
         Faults::arm(&f.faults.units_after_writing, 1);
     }
@@ -210,11 +165,7 @@ fn apply_delayed_continuations(f: &Fixture, stolen: bool, unknown: bool) {
         unknown,
         "Unknown response must stay unknown"
     );
-    assert_eq!(
-        f.pending(),
-        2,
-        "parent and downstream committed before continuations"
-    );
+    assert_eq!(f.pending(), 1, "committed before continuations");
     if stolen {
         earlier.apply();
         assert!(
@@ -235,9 +186,7 @@ fn cleanup_after_delayed_continuations(queued: bool, stolen: bool, unknown: bool
     apply_delayed_continuations(&f, stolen, unknown);
     let cleared = f.wait_for(|| {
         let mem = f.memory.lock().unwrap();
-        ["parent", "child"]
-            .iter()
-            .all(|id| mem.get(&Scope::Global, &handle_key(id)).unwrap().is_none())
+        mem.get(&Scope::Global, &handle_key(RUN)).unwrap().is_none()
     });
     assert!(
         cleared,
@@ -252,7 +201,7 @@ fn cleanup_after_delayed_continuations(queued: bool, stolen: bool, unknown: bool
     }));
     let mem = f.memory.lock().unwrap();
     assert!(
-        mem.get(&Scope::Global, &handle_key("other-running"))
+        mem.get(&Scope::Global, &handle_key(OTHER))
             .unwrap()
             .is_some()
     );
@@ -263,34 +212,22 @@ fn cleanup_after_delayed_continuations(queued: bool, stolen: bool, unknown: bool
             "only task-owned holdings of pool {pool} may be returned"
         );
     }
-    for id in ["parent", "child"] {
-        assert!(
-            TaskStore::read_record(&*mem, 1, &id.into())
-                .unwrap()
-                .unwrap()
-                .0
-                .state
-                .is_terminal()
-        );
-    }
+    let ended = TaskStore::read_record(&*mem, 1, &RUN.into());
+    assert!(ended.unwrap().unwrap().0.state.is_terminal());
     drop(mem);
     let events = f.scope.event_queue().take_pending().0;
-    let mut finished: Vec<_> = events
+    let finished: Vec<_> = events
         .into_iter()
         .filter_map(|event| match event {
             AgentEvent::TaskFinished {
-                task_id,
+                run_id,
                 terminal_id,
                 ..
-            } => Some((task_id, terminal_id.unwrap())),
+            } => Some((run_id, terminal_id.is_some())),
             _ => None,
         })
         .collect();
-    finished.sort();
-    assert_eq!(finished.len(), 2);
-    assert_eq!(finished[0].0, "child");
-    assert_eq!(finished[1].0, "parent");
-    assert_ne!(finished[0].1, finished[1].1);
+    assert_eq!(finished, [(RUN.to_string(), true)]);
 }
 
 #[test]
@@ -338,24 +275,22 @@ fn queued_cancel_after_an_earlier_ack_reaps_its_owned_shell_once() {
     let mut child = Owned(command.spawn().unwrap());
     let pid = child.0.id();
     let started_at = tasty_agent::platform::process_start::start_time(pid).unwrap();
-    // The shell writes the marker before exec. Its environment can disappear
-    // during exec; sample the final process only after its executable changes.
+    // The shell writes the marker before exec, and the environment of the new program is filled in
+    // after its executable changes. Wait until the final process shows the value.
+    let expected = format!("TASTY_HOME={}", home.display());
     assert!(f.wait_for(|| {
         marker.exists()
             && std::fs::read_link(format!("/proc/{pid}/exe"))
                 .is_ok_and(|exe| exe.file_name() == Some(std::ffi::OsStr::new("sleep")))
+            && std::fs::read(format!("/proc/{pid}/environ")).is_ok_and(|environment| {
+                environment
+                    .split(|b| *b == 0)
+                    .any(|entry| entry == expected.as_bytes())
+            })
     }));
-    let environment = std::fs::read(format!("/proc/{pid}/environ")).unwrap();
-    let expected = format!("TASTY_HOME={}", home.display());
-    assert!(
-        environment
-            .split(|b| *b == 0)
-            .any(|entry| entry == expected.as_bytes())
-    );
     {
         let mut mem = f.memory.lock().unwrap();
-        let mut store = TaskStore::new(&mut *mem, HOST_OWNER, f.scope.agent_seq());
-        let mut task = store.get(1, &"parent".into()).unwrap().unwrap();
+        let mut task = read(&mut *mem, RUN);
         task.command = tasty_agent::TaskCommand::Run {
             command: std::iter::once("sh".into())
                 .chain(argv.map(String::from))
@@ -363,11 +298,11 @@ fn queued_cancel_after_an_earlier_ack_reaps_its_owned_shell_once() {
                 .collect(),
             cwd: None,
         };
-        store.put(&task).unwrap();
+        TaskStore::new(&mut *mem, HOST_OWNER).put(&task).unwrap();
         mem.put(
             HOST_OWNER,
             &Scope::Global,
-            &handle_key("parent"),
+            &handle_key(RUN),
             &crate::runner_host::store_keys::with_workspace(
                 &MemoryValue::Json(serde_json::json!({
                     "kind":"shell_process","data":{"pid":pid},"started_at":started_at
@@ -382,9 +317,7 @@ fn queued_cancel_after_an_earlier_ack_reaps_its_owned_shell_once() {
     assert!(f.wait_for(|| child.0.try_wait().unwrap().is_some()));
     assert!(f.wait_for(|| {
         let mem = f.memory.lock().unwrap();
-        ["parent", "child"]
-            .iter()
-            .all(|id| mem.get(&Scope::Global, &handle_key(id)).unwrap().is_none())
+        mem.get(&Scope::Global, &handle_key(RUN)).unwrap().is_none()
     }));
     assert!(!std::path::Path::new(&format!("/proc/{pid}")).exists());
     assert_eq!(std::fs::read_to_string(&marker).unwrap(), "once\n");

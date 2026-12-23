@@ -17,14 +17,14 @@ fn sent() -> Target {
 
 #[test]
 fn a_recorded_status_names_where_the_run_is_and_waiting_names_nowhere() {
-    let placed = sent().accepted_as("w:abc");
+    let placed = sent().accepted_as("abc");
     assert_eq!(Placed::from_status(&placed.status("running")), Some(placed));
     let on = Target {
         runner_on: Some("first".into()),
         ..sent()
     };
     assert_eq!(Target::from_status(&on.status("placing")), Some(on.clone()));
-    let placed = on.accepted_as("w:abc");
+    let placed = on.accepted_as("abc");
     assert_eq!(placed.runner_on.as_deref(), Some("first"));
     assert_eq!(Placed::from_status(&placed.status("running")), Some(placed));
     assert_eq!(
@@ -36,15 +36,23 @@ fn a_recorded_status_names_where_the_run_is_and_waiting_names_nowhere() {
 #[test]
 fn outcome_reads_a_finished_run_and_nothing_before_that() {
     assert_eq!(
-        outcome(&json!({"run": {"state": "running", "jobs": []}})),
+        outcome(&json!({"workflow": {"state": "running", "jobs": []}})),
         None
     );
-    let done = json!({"run": {"state": "finished", "jobs": [
+    let done = json!({"workflow": {"state": "finished", "jobs": [
         {"state": "succeeded", "result": {"outputs": {"output": {"ok": true}}}}]}});
     assert_eq!(outcome(&done), Some(Ok(json!({"ok": true}))));
-    let failed = json!({"run": {"state": "finished", "jobs": [
+    let failed = json!({"workflow": {"state": "finished", "jobs": [
         {"state": "failed", "result": {"outputs": {}}}]}});
     assert!(outcome(&failed).is_some_and(|r| r.is_err_and(|e| e.starts_with("failed"))));
+
+    // 자원을 받지 못해 시작하지 않은 것은 실패와 가른다.
+    let ended =
+        |error: &str| json!({"task_runs": {"tr-1": {"state": {"kind": "failed", "error": error}}}});
+    let busy = "admission_busy: the machine budget is not available";
+    assert_eq!(not_admitted(&ended(busy)).as_deref(), Some(busy));
+    assert_eq!(not_admitted(&ended("exit code 1")), None);
+    assert_eq!(not_admitted(&done), None);
 }
 
 fn refusal(list: &Machines, params: Value) -> String {
@@ -91,7 +99,7 @@ fn a_handle_names_the_machine_from_before_the_submission_until_it_waits_again() 
         let sent = Target { resend, ..sent() };
         assert_eq!(read(sent.status("unreachable")), Stand::Maybe(sent));
     }
-    let at = sent().accepted_as("w:abc");
+    let at = sent().accepted_as("abc");
     assert_eq!(read(at.status("unreachable")), Stand::At(at));
     let waiting = json!({"state": "waiting", "reason": "box: busy"});
     assert_eq!(read(waiting), Stand::Nowhere);
@@ -100,7 +108,7 @@ fn a_handle_names_the_machine_from_before_the_submission_until_it_waits_again() 
 /// 0.17.3 까지는 맡긴 곳을 접수 응답에만 적었다. handle 에 적힌 것이 있으면 그것이 먼저다.
 #[test]
 fn a_handle_without_a_place_is_read_from_the_accepted_response() {
-    let at = sent().accepted_as("w:abc");
+    let at = sent().accepted_as("abc");
     let accepted = || Some(at.status("running"));
     assert_eq!(
         Stand::recorded(&handle_with(None), accepted),
@@ -116,7 +124,7 @@ fn a_handle_without_a_place_is_read_from_the_accepted_response() {
 fn a_known_place_is_not_replaced_by_a_record_that_names_none() {
     let placing = Stand::Nowhere.working();
     let waiting = json!({"state": "waiting", "reason": "box: busy"});
-    for stand in [Stand::Maybe(sent()), Stand::At(sent().accepted_as("w:abc"))] {
+    for stand in [Stand::Maybe(sent()), Stand::At(sent().accepted_as("abc"))] {
         assert!(forgets_the_machine(&stand, &placing));
         assert!(!forgets_the_machine(&stand, &waiting));
         assert!(!forgets_the_machine(&stand, &stand.working()));
@@ -140,7 +148,6 @@ mod answered {
         RunnerContext {
             scope_stopping: Arc::new(AtomicBool::new(false)),
             memory: tasty_memory::writer::MemoryAccess::inline(memory),
-            agent_seq: Arc::new(AtomicU64::new(0)),
             host_ipc: Arc::default(),
             network: Arc::default(),
             task_waker_hub: Arc::new(crate::task_waker::TaskWakerHub::new()),
@@ -178,12 +185,13 @@ mod answered {
 
     fn params() -> Value {
         json!({"definition": {"contract_version": 2,
-            "tasks": {placed::REMOTE_TASK: {"command": {"kind": "run", "command": ["true"]}}}}})
+            "jobs": [{"id": placed::REMOTE_TASK, "graph": {"tasks": [{"id": placed::REMOTE_TASK,
+                "task": {"command": {"kind": "run", "command": ["true"]}}}]}}]}})
     }
 
     /// 멈춘 board 라 다시 해 보기 전의 대기가 없다.
     fn watched(step: Vec<Step>) -> (Result<Option<Stand>, Status>, Value) {
-        let at = sent().accepted_as("w:abc");
+        let at = sent().accepted_as("abc");
         let stand = Stand::At(at.clone());
         let (reach, scripted) = machine(step);
         let board = Board::new(&stand);
@@ -208,8 +216,16 @@ mod answered {
     }
 
     fn finished() -> Step {
-        Step::answer(json!({"run": {"state": "finished", "jobs": [
+        Step::answer(json!({"workflow": {"state": "finished", "jobs": [
             {"state": "succeeded", "result": {"outputs": {"output": 0}}}]}}))
+    }
+
+    /// 끝나지 않은 실행의 조회 응답. task 실행은 `state` 에 있다.
+    fn unfinished(state: &str) -> Step {
+        Step::answer(json!({
+            "workflow": {"state": "running", "jobs": [{"state": "running"}]},
+            "task_runs": {"tr-1": {"state": {"kind": state}}}
+        }))
     }
 
     #[test]
@@ -228,25 +244,21 @@ mod answered {
             let (next, shown) = watched(vec![step]);
             assert_eq!(next, Ok(None));
             assert_eq!(shown["state"], "unreachable");
-            assert_eq!(Stand::of(&shown), Stand::At(sent().accepted_as("w:abc")));
+            assert_eq!(Stand::of(&shown), Stand::At(sent().accepted_as("abc")));
         }
     }
 
     #[test]
-    fn a_run_that_can_no_longer_be_read_is_lost_and_not_failed() {
-        let (next, _) = watched(vec![Step::Error(
-            -32602,
-            tasty_utils::target::unowned_target_message("workspace", 4, "agent.workflow_get"),
-        )]);
+    fn a_run_that_is_no_longer_there_is_lost_and_not_failed() {
+        let absent = Step::ErrorWith(-32023, json!({"reason": "run_not_found"}));
+        let (next, _) = watched(vec![absent]);
         assert!(matches!(next, Err(Status::Lost(_))), "{next:?}");
     }
 
     /// 맡은 머신의 task 가 결과 불명이면 그 실행은 저절로 끝나지 않는다.
     #[test]
     fn a_run_whose_task_ended_unknown_on_its_machine_is_lost() {
-        let view = json!({"run": {"state": "open", "jobs": [{"state": "active", "waiting_on":
-            [{"task": "r.task", "state": "unknown"}], "judgment_pending": false}]}});
-        let (next, _) = watched(vec![Step::answer(view)]);
+        let (next, _) = watched(vec![unfinished("unknown")]);
         let Err(Status::Lost(why)) = next else {
             panic!("{next:?}");
         };
@@ -302,7 +314,7 @@ mod answered {
             Handed::Refused(_)
         ));
         assert!(matches!(
-            of(Step::answer(json!({"id": "w:abc"}))),
+            of(Step::answer(json!({"run_id": "abc"}))),
             Handed::Accepted(_)
         ));
     }
@@ -320,7 +332,7 @@ mod answered {
     }
 
     fn the_run() -> Step {
-        Step::answer(json!({"workflows": [{"id": "w:abc"}]}))
+        Step::answer(json!({"workflows": [{"run_id": "abc"}]}))
     }
 
     /// 저장했는지 모른다는 저장 실패. 본문이나 commit 에서 실패한 제출이 받는 답이다.
@@ -343,7 +355,7 @@ mod answered {
         let Handed::Accepted(at) = of(the_run()) else {
             panic!("the stored run was not taken over");
         };
-        assert_eq!(at, sent().accepted_as("w:abc"));
+        assert_eq!(at, sent().accepted_as("abc"));
         assert!(matches!(
             of(Step::Error(-32065, "queue full".into())),
             Handed::Unknown(_)
@@ -362,7 +374,7 @@ mod answered {
             found
         };
         assert_eq!(find(no_run()), Ok(None));
-        assert_eq!(find(the_run()), Ok(Some(sent().accepted_as("w:abc"))));
+        assert_eq!(find(the_run()), Ok(Some(sent().accepted_as("abc"))));
         assert!(find(Step::Error(-32065, "queue full".into())).is_err());
     }
 
@@ -377,11 +389,11 @@ mod answered {
         };
         let taken = || Step::ErrorWith(-32023, json!({"reason": "run_not_found"}));
         let known = || Step::Error(-32063, "key already used".into());
-        let run = Some(sent().accepted_as("w:abc"));
+        let run = Some(sent().accepted_as("abc"));
         assert_eq!(find(vec![the_run()]), Ok(run.clone()));
         assert_eq!(find(vec![no_run(), taken(), no_run()]), Ok(None));
         assert_eq!(find(vec![no_run(), taken(), the_run()]), Ok(run.clone()));
-        let replayed = Step::answer(json!({"id": "w:abc"}));
+        let replayed = Step::answer(json!({"run_id": "abc"}));
         assert_eq!(find(vec![no_run(), known(), replayed]), Ok(run));
         let refused = Step::answer(json!({"admission": "busy"}));
         assert_eq!(find(vec![no_run(), known(), refused]), Ok(None));
@@ -404,7 +416,7 @@ mod answered {
         let known = || Step::Error(-32063, "key already used".into());
         let ran = || Step::Error(-32064, "did run, answer not kept".into());
         let full = || Step::Error(-32065, "queue full".into());
-        let run = Some(sent().accepted_as("w:abc"));
+        let run = Some(sent().accepted_as("abc"));
 
         for (answer, expected) in [(the_run(), run), (no_run(), None)] {
             let mut sent = sent();
@@ -428,7 +440,7 @@ mod answered {
     /// 실행 기록을 해석하지 못했다는 답은 실행이 없다는 답이 아니다.
     #[test]
     fn a_cancelled_run_is_over_only_when_the_machine_says_it_is_absent() {
-        let at = sent().accepted_as("w:abc");
+        let at = sent().accepted_as("abc");
         let cancelled = |view| {
             let (reach, scripted) =
                 machine(vec![Step::Error(-32603, "unreadable record".into()), view]);
@@ -443,21 +455,21 @@ mod answered {
             let unread = cancelled(Step::Error(code, message.into()));
             assert!(matches!(unread, withdraw::Step::Unknown(_)), "{unread:?}");
         }
-        let absent = cancelled(Step::Error(-32602, "unknown workflow id: w:abc".into()));
+        let absent = cancelled(Step::ErrorWith(-32023, json!({"reason": "run_not_found"})));
         assert_eq!(absent, withdraw::Step::Over);
     }
 
     mod held {
         use std::time::Instant;
 
+        use tasty_agent::TaskState;
         use tasty_agent::runner::{DispatchOutcome, RunnerLoop, TaskExecutor};
-        use tasty_agent::task::{TaskCreateOpts, contract::TaskContract};
-        use tasty_agent::{OnFailure, TaskCommand, TaskState};
         use tasty_memory::testing::faults::{Faults, FaultyStore};
 
         use super::*;
         use crate::pool::fixture as pool_fixture;
         use crate::runner_host::HANDLE_KEY_PREFIX;
+        use crate::test_runs::{run_of, started};
 
         /// 맡긴 task 하나가 도는 중인 저장소. 이 머신에서 풀 `gpu` 의 하나뿐인 요소가 그 task 에 이어져 있다.
         struct Placing {
@@ -475,47 +487,25 @@ mod answered {
                 let ctx = context(Arc::new(Mutex::new(FaultyStore::new(faults.clone()))));
                 let pool_defs = tempfile::tempdir().unwrap();
                 pool_fixture::define_slots(&ctx.pools, pool_defs.path(), "gpu", 1);
-                let contract: TaskContract = serde_json::from_value(json!({
-                    "contract_version": 2,
-                    "input_schema": {"type": "object",
-                                     "fields": {"gpu": {"type": "pool_element"}}},
-                    "bindings": {"gpu": {"take": "gpu"}}}))
-                .unwrap();
-                let command: TaskCommand = serde_json::from_value(json!({
-                    "kind": "custom", "ipc_method": placed::RUN_METHOD,
-                    "params": {"labels": [MACHINE]}}))
-                .unwrap();
-                let seq = ctx.agent_seq.clone();
                 let ticket = json!({"key": "k", "params": params()});
                 let record = {
                     let handle = serde_json::to_value(polled(1, ticket.clone())).unwrap();
                     handle_status.map_or(handle.clone(), |status| with_placed(handle, &status))
                 };
                 let task = ctx.with_store(|mem| {
-                    let mut store = TaskStore::new(&mut *mem, HOST_OWNER, seq.as_ref());
-                    let id = store
-                        .create_typed(
-                            TaskCreateOpts {
-                                created_by_surface: None,
-                                workspace_id: 1,
-                                name: "placed".into(),
-                                command,
-                                depends_on: vec![],
-                                on_failure: OnFailure::Abort,
-                                metadata: Value::Null,
-                                now_ms: 1000,
-                            },
-                            contract,
-                        )
-                        .unwrap()
-                        .id;
-                    store.set_state(1, &id, TaskState::Running, 1100).unwrap();
-                    if let Some(accepted) = accepted {
-                        store
+                    let run = run_of(
+                        "tr-placed",
+                        json!({"command": {"kind": "custom", "ipc_method": placed::RUN_METHOD,
+                               "params": {"labels": [MACHINE]}}}),
+                    );
+                    let task = started(&mut *mem, pool_fixture::wants(run, "gpu", "gpu"));
+                    let id = task.id.clone();
+                    let task = match accepted {
+                        Some(accepted) => TaskStore::new(&mut *mem, HOST_OWNER)
                             .set_accepted(1, &id, AcceptedResponse::capture(&accepted))
-                            .unwrap();
-                    }
-                    let task = store.get(1, &id).unwrap().unwrap();
+                            .unwrap(),
+                        None => task,
+                    };
                     pool_fixture::task_takes(&ctx.pools, "gpu", 1, &id);
                     let attempt = task.attempt.as_ref().map(|a| a.id.clone());
                     let value = handle_value(record, attempt.as_deref());
@@ -539,7 +529,7 @@ mod answered {
             }
 
             fn at() -> Placed {
-                sent().accepted_as("w:abc")
+                sent().accepted_as("abc")
             }
 
             fn restored(&self) -> HostExecutor {
@@ -551,9 +541,8 @@ mod answered {
             /// 저장소의 task 를 `state` 로 끝낸다. 러너는 끝난 task 의 회차를 놓는다. 끝나지 않은 task 의
             /// 요소는 회차를 놓아도 그 task 에 남으므로, 요소가 남는 이유를 가리려면 먼저 끝낸다.
             fn ends(&self, state: TaskState) {
-                let seq = self.ctx.agent_seq.clone();
                 self.ctx.with_store(|mem| {
-                    TaskStore::new(mem, HOST_OWNER, seq.as_ref())
+                    TaskStore::new(mem, HOST_OWNER)
                         .set_state(1, &self.task.id, state, 1200)
                         .unwrap();
                 });
@@ -577,7 +566,7 @@ mod answered {
         #[test]
         fn a_new_placement_does_not_take_a_run_someone_else_left_under_the_old_key() {
             let f = Placing::new(None, None);
-            let attempt = dispatch_attempt(&f.task).unwrap();
+            let attempt = dispatch_attempt(&f.task);
             let old = format!("placed:{}:{}:{attempt}", f.task.workspace_id, f.task.id);
             let mut exec = HostExecutor::new(f.ctx.clone());
             let mut key = || {
@@ -599,13 +588,13 @@ mod answered {
                     "system.info" => host("first"),
                     "agent.task_run" => Step::answer(runner(true, "running")),
                     "agent.workflow_list" if of_old => {
-                        Step::answer(json!({"workflows": [{"id": "w:theirs"}]}))
+                        Step::answer(json!({"workflows": [{"run_id": "theirs"}]}))
                     }
                     "agent.workflow_list" => no_run(),
                     "agent.workflow_submit" | "agent.workflow_delete" if of_old => {
                         Step::Error(-32063, "key already used".into())
                     }
-                    "agent.workflow_submit" => Step::answer(json!({"id": "w:ours"})),
+                    "agent.workflow_submit" => Step::answer(json!({"run_id": "ours"})),
                     "agent.workflow_delete" => {
                         Step::ErrorWith(-32023, json!({"reason": "run_not_found"}))
                     }
@@ -622,7 +611,7 @@ mod answered {
                 runner_on: Some("first".into()),
                 ..sent()
             };
-            assert_eq!(stand, Stand::At(mine.accepted_as("w:ours")));
+            assert_eq!(stand, Stand::At(mine.accepted_as("ours")));
             let reach = Reach::Here(here.clone());
             assert_eq!(accepted_run(&reach, &mut mine, &params()), Ok(None));
             assert_ne!(mine.key, again);
@@ -645,10 +634,9 @@ mod answered {
                 Faults::arm(&f.faults.key_reads, unread);
                 crate::runner_thread::purge_stale_agent_state_on_boot(&f.ctx, &[1]);
                 assert_eq!(f.faults.key_reads.load(Ordering::SeqCst), 0);
-                let seq = f.ctx.agent_seq.clone();
-                let task = f.ctx.with_store(|mem| {
-                    TaskStore::new(mem, HOST_OWNER, seq.as_ref()).get(1, &f.task.id)
-                });
+                let task = f
+                    .ctx
+                    .with_store(|mem| TaskStore::new(mem, HOST_OWNER).get(1, &f.task.id));
                 assert_eq!(task.unwrap().unwrap().state, TaskState::Running);
                 assert_eq!(f.holders(), 1);
             }
@@ -750,11 +738,11 @@ mod answered {
                 .insert(id.clone(), polled(1, f.ticket.clone()));
             let in_store = |work: &dyn Fn(&mut TaskStore<'_>)| {
                 f.ctx
-                    .with_store(|mem| work(&mut TaskStore::new(mem, HOST_OWNER, &f.ctx.agent_seq)));
+                    .with_store(|mem| work(&mut TaskStore::new(mem, HOST_OWNER)));
             };
             in_store(&|store| {
                 store.cancel(1, &id, 1200).unwrap();
-                store.retry(1, &id, false, 1300).unwrap();
+                store.retry(1, &id, 1300).unwrap();
             });
             let current = || {
                 let found = Cell::new(None);
@@ -801,9 +789,9 @@ mod answered {
             let f = Placing::new(None, Some(Placing::at().status("running")));
             crate::runner_thread::purge_stale_agent_state_on_boot(&f.ctx, &[1]);
             let task = f.ctx.with_store(|mem| {
-                let mut store = TaskStore::new(mem, HOST_OWNER, &f.ctx.agent_seq);
+                let mut store = TaskStore::new(mem, HOST_OWNER);
                 store.cancel(1, &f.task.id, 1200).unwrap();
-                store.retry(1, &f.task.id, false, 1300).unwrap()
+                store.retry(1, &f.task.id, 1300).unwrap()
             });
             assert!(task.accepted.is_none());
             crate::runner_thread::settle::settle_unwatched_handles(
@@ -912,7 +900,7 @@ mod answered {
         #[test]
         fn a_submission_is_not_sent_again_while_a_run_record_is_unreadable() {
             let unreadable = Step::answer(json!({"total": 0, "workflows": [],
-                "unreadable": [{"workspace_id": 4, "run_id": "w-4-1", "error": "not json"}]}));
+                "unreadable": ["not-read"]}));
             let stand = Stand::Maybe(sent());
             let next = reopened(vec![unreadable], |pilot, link| {
                 let next = pilot.claim(&sent(), &stand, link);
@@ -947,12 +935,7 @@ mod answered {
         }
 
         fn still_running() -> Step {
-            unfinished(json!([{"task": "r.task", "state": "running"}]), false)
-        }
-
-        fn unfinished(waiting_on: Value, judgment_pending: bool) -> Step {
-            Step::answer(json!({"run": {"state": "open", "jobs": [{"state": "active",
-                "waiting_on": waiting_on, "judgment_pending": judgment_pending}]}}))
+            unfinished("running")
         }
 
         /// 러너를 켠 호스트를 모르면(옛 기록, 이 머신의 재시작 전 기록) 새로 접속했을 때 한 번 켜고 적는다.
@@ -1000,16 +983,6 @@ mod answered {
                 assert_eq!(shown["runner_instance"], "first");
                 assert_eq!(look(&on, true), Ok(None));
             });
-            // 끝난 task 의 판정만 남은 실행도 runner 가 있어야 끝난다.
-            let steps = vec![
-                unfinished(json!([]), true),
-                host("first"),
-                start(true, "running"),
-            ];
-            reopened(steps, |pilot, link| {
-                let next = pilot.watch(&at, &Stand::At(at.clone()), link);
-                assert!(matches!(next, Ok(Some(Stand::At(_)))), "{next:?}");
-            });
         }
 
         /// id 를 주지 않는 호스트는 새로 접속했을 때만 한 번 켠다.
@@ -1040,7 +1013,8 @@ mod answered {
                 runner_on: Some("first".into()),
                 ..sent()
             };
-            let found = || Step::answer(json!({"workflows": [{"id": "w:abc"}], "unreadable": []}));
+            let found =
+                || Step::answer(json!({"workflows": [{"run_id": "abc"}], "unreadable": []}));
             let taken_up = |steps: Vec<Step>| {
                 reopened(steps, |pilot, link| {
                     let next = pilot.claim(&sent, &Stand::Maybe(sent.clone()), link);
@@ -1053,10 +1027,10 @@ mod answered {
                     pilot.watch(at, &stand, link)
                 })
             };
-            let ready = unfinished(json!([{"task": "r.task", "state": "ready"}]), false);
+            let ready = unfinished("ready");
             assert_eq!(taken_up(vec![found(), ready]), Ok(None));
 
-            let finished = Step::answer(json!({"run": {"state": "finished", "jobs": [
+            let finished = Step::answer(json!({"workflow": {"state": "finished", "jobs": [
                 {"state": "succeeded", "result": {"outputs": {"output": 7}}}]}}));
             let settled = Step::answer(json!({"deleted": []}));
             let done = taken_up(vec![found(), finished, settled]);
@@ -1086,7 +1060,7 @@ mod answered {
         fn a_run_found_on_a_host_without_an_id_gets_its_runner_started_once() {
             let nameless = || Step::answer(json!({"version": "0"}));
             let steps = vec![
-                Step::answer(json!({"workflows": [{"id": "w:abc"}], "unreadable": []})),
+                Step::answer(json!({"workflows": [{"run_id": "abc"}], "unreadable": []})),
                 still_running(),
                 nameless(),
                 start(true, "running"),
@@ -1150,10 +1124,9 @@ mod answered {
         /// 아직 시작하지 않은 것으로 적힌 task 는, 시작한 뒤 기록하기 전에 꺼졌을 수 있어 켜지 않는다.
         #[test]
         fn a_run_whose_task_is_not_recorded_as_started_does_not_get_a_runner() {
-            let at = sent().accepted_as("w:abc");
+            let at = sent().accepted_as("abc");
             let stand = Stand::At(at.clone());
-            let ready = json!([{"task": "r.task", "state": "ready"}]);
-            reopened(vec![unfinished(ready, false)], |pilot, link| {
+            reopened(vec![unfinished("ready")], |pilot, link| {
                 assert_eq!(pilot.watch(&at, &stand, link), Ok(None));
             });
         }
@@ -1230,7 +1203,7 @@ mod answered {
             f.ctx.with_store(|mem| {
                 mem.delete(HOST_OWNER, &Scope::Global, &handle_key(&f.task.id), None)
                     .unwrap();
-                TaskStore::new(mem, HOST_OWNER, f.ctx.agent_seq.as_ref())
+                TaskStore::new(mem, HOST_OWNER)
                     .cancel(1, &f.task.id, 1200)
                     .unwrap();
             });
@@ -1250,9 +1223,8 @@ mod answered {
                 |_| {
                     exec.poll_network(&f.task.id, 1, &f.ticket);
                     assert_eq!(f.stand(&exec), Stand::Maybe(sent()));
-                    let seq = f.ctx.agent_seq.clone();
                     f.ctx.with_store(|mem| {
-                        let task = TaskStore::new(mem, HOST_OWNER, seq.as_ref())
+                        let task = TaskStore::new(mem, HOST_OWNER)
                             .get(1, &f.task.id)
                             .unwrap()
                             .unwrap();

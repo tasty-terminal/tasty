@@ -50,7 +50,6 @@ pub(super) struct PendingSpawn {
     pub(super) give_up_at: Instant,
     /// surface 만 비운 `AgentTurn`.
     turn: DispatchHandle,
-    workspace: u32,
     task: TaskId,
     attempt: String,
     inj: HostIpcInjector,
@@ -80,7 +79,6 @@ impl PendingSpawn {
             rx,
             give_up_at: Instant::now() + SPAWN_TIMEOUT,
             turn,
-            workspace: binding.workspace,
             task: binding.task.clone(),
             attempt: binding.attempt.clone(),
             inj: inj.clone(),
@@ -99,11 +97,11 @@ impl PendingSpawn {
             let g = lock_slot(&slot);
             match *g {
                 SpawnSlot::Waiting => {
-                    let (workspace, task) = (binding.workspace, binding.task.clone());
+                    let task = binding.task.clone();
                     let bound = res.and_then(|v| bind_new_session(&turns, &v, binding));
                     if let Err(mpsc::SendError(Ok(surface))) = tx.send(bound) {
                         drop(g);
-                        turns.release(workspace, &task);
+                        turns.release(&task);
                         close_session(&inj, &method, surface, tag.as_deref());
                     }
                 }
@@ -135,6 +133,13 @@ impl PendingSpawn {
             .clone()
     }
 
+    fn workspace(&self) -> u32 {
+        match &self.turn {
+            DispatchHandle::AgentTurn { workspace_id, .. } => *workspace_id,
+            _ => 0,
+        }
+    }
+
     fn turn_handle(&self, surface: u32) -> DispatchHandle {
         let mut handle = self.turn.clone();
         if let DispatchHandle::AgentTurn { surface_id, .. } = &mut handle {
@@ -153,7 +158,7 @@ impl Drop for PendingSpawn {
         };
         drop(g);
         // 넘겨받지 않은 세션은 이 task 의 것이지만 이제 아무 회차도 기다리지 않는다.
-        self.turns.release(self.workspace, &self.task);
+        self.turns.release(&self.task);
         let (inj, method, tag) = (self.inj.clone(), self.method.clone(), self.generation());
         std::thread::spawn(move || close_session(&inj, &method, surface, tag.as_deref()));
     }
@@ -325,16 +330,21 @@ impl HostExecutor {
                 ))));
             }
         };
-        self.held_turns.insert(task_id.clone(), pending.workspace);
+        self.held_turns.insert(task_id.clone());
         if self.closing.wanted.contains(task_id) {
             self.closing
                 .opened
                 .insert(task_id.clone(), (surface, pending.generation()));
         }
-        self.attribute_session(pending.workspace, task_id, surface, pending.generation());
+        self.attribute_session(pending.workspace(), task_id, surface, pending.generation());
         let handle = pending.turn_handle(surface);
         // 재시작 뒤에는 이어 간 handle 로 복원한다.
-        self.persist_handle(pending.workspace, task_id, &handle, Some(&pending.attempt));
+        self.persist_handle(
+            pending.workspace(),
+            task_id,
+            &handle,
+            Some(&pending.attempt),
+        );
         self.late.continued.insert(task_id.clone(), handle.clone());
         Some(self.poll_handle(&handle))
     }

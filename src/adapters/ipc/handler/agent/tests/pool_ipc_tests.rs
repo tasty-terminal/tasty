@@ -26,7 +26,14 @@ fn fixture() -> Fixture {
     let core = writer_core_with(memory, usize::MAX);
     let dir = tempfile::tempdir().expect("a pool folder");
     core.tasks.pools().set_dir(dir.path().to_path_buf());
+    core.workflows.start(&core.tasks);
     Fixture { core, dir }
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        self.core.workflows.engine.request_stop();
+    }
 }
 
 /// 이 시험 프로세스를 요소의 주인으로 적는다.
@@ -201,216 +208,87 @@ fn an_element_connected_to_a_task_is_not_released_through_the_terminal_command()
     );
 }
 
-/// `tree` 입력으로 `slots` 의 요소를 받는 task 하나짜리 workflow. `admission` 은 task 의 접수 방식이다.
-fn taking_workflow(admission: Option<&str>) -> Value {
-    let mut task = json!({"id": "build",
-        "command": {"kind": "custom", "ipc_method": "system.ping"},
-        "input_schema": {"type": "object", "fields": {"tree": {"type": "pool_element"}}},
-        "bindings": {"tree": {"take": "slots"}}});
-    if let Some(admission) = admission {
-        task["metadata"] = json!({"workflow_admission": admission});
-    }
-    json!({"contract_version": 2, "name": "one", "jobs": [
-        {"id": "work", "graph": {"tasks": [task]}}
-    ]})
-}
-
-fn submit(f: &mut Fixture, workflow: Value, inputs: Option<Value>) -> JsonRpcResponse {
-    let mut params = json!({"workflow": workflow});
-    if let Some(inputs) = inputs {
-        params["inputs"] = inputs;
-    }
-    f.call("agent.workflow_submit", params)
-}
-
-fn runs(f: &mut Fixture) -> usize {
-    f.ok("agent.workflow_list", json!({"workspace_id": 1}))["workflows"]
-        .as_array()
-        .map_or(0, Vec::len)
-}
-
-fn owner_of(f: &mut Fixture, element: usize) -> Value {
-    f.ok("agent.pool_list", json!({"pool": "slots"}))["pools"][0]["elements"][element]["owner"]
-        .clone()
-}
-
-#[test]
-fn a_try_submit_is_busy_when_the_machine_has_no_such_pool_or_no_free_element() {
-    let mut f = fixture();
-    // 풀을 정의하지 않은 머신: 접수하지 않고, 이유를 함께 답한다.
-    let answer = submit(&mut f, taking_workflow(Some("try")), None)
-        .result
-        .expect("an answer");
-    assert_eq!(answer["admission"], "busy");
-    let reason = answer["reason"].as_str().expect("a reason");
-    assert!(
-        reason.contains("is not defined on this machine"),
-        "{reason}"
-    );
-    assert_eq!(runs(&mut f), 0);
-
-    // 풀은 있지만 빈 요소가 없다.
-    f.define("slots", 1);
-    assert_eq!(f.acquire(json!({}))["acquired"], true);
-    let terminal = owner_of(&mut f, 0);
-    let answer = submit(&mut f, taking_workflow(Some("try")), None)
-        .result
-        .expect("an answer");
-    assert_eq!(answer["admission"], "busy");
-    assert_eq!(runs(&mut f), 0);
-    assert_eq!(
-        owner_of(&mut f, 0),
-        terminal,
-        "the element stays where it was"
-    );
-
-    // 대조: 요소가 비면 같은 제출이 접수된다.
-    f.ok(
-        "agent.pool_release",
-        json!({"pool": "slots", "element": "e1"}),
-    );
-    let answer = submit(&mut f, taking_workflow(Some("try")), None)
-        .result
-        .expect("an answer");
-    assert!(answer["run_id"].is_string(), "{answer}");
-    assert_eq!(runs(&mut f), 1);
-}
-
-#[test]
-fn a_try_submit_connects_the_element_to_its_task_when_it_is_admitted() {
-    let mut f = fixture();
-    f.define("slots", 2);
-    let answer = submit(&mut f, taking_workflow(Some("try")), None)
-        .result
-        .expect("an answer");
-    let run_id = answer["run_id"].as_str().expect("a run id").to_string();
-    let owner = owner_of(&mut f, 0);
-    assert_eq!(owner["kind"], "task", "{owner}");
-    assert_eq!(owner["task_id"], json!(format!("{run_id}.build")));
-    assert_eq!(owner["slot"], "tree");
-    assert!(owner_of(&mut f, 1).is_null(), "one element is enough");
-}
-
-#[test]
-fn a_task_that_waits_for_its_turn_takes_its_element_when_it_runs() {
-    let mut f = fixture();
-    // 풀이 없어도 접수는 된다. 요소는 실행 차례에 받는다.
-    let answer = submit(&mut f, taking_workflow(None), None)
-        .result
-        .expect("an answer");
-    assert!(answer["run_id"].is_string(), "{answer}");
-    assert_eq!(runs(&mut f), 1);
-}
-
-/// 터미널이 받아 둔 요소를 `tree` 입력으로 받는 workflow.
-fn held_workflow() -> Value {
-    json!({"contract_version": 2, "name": "held",
-        "inputs": {"tree": {"type": "pool_element"}},
+/// `slots` 의 요소를 `tree` 입력으로 받는 task 하나짜리 workflow. `from` 은 요소의 출처다.
+fn workflow_with(inputs: Value, from: Value, metadata: Value) -> Value {
+    let schema = json!({"type": "object", "fields": {"tree": {"type": "pool_element"}}});
+    json!({"contract_version": 2, "name": "one",
+        "inputs": inputs,
         "jobs": [{"id": "work", "graph": {"tasks": [{"id": "build",
-            "command": {"kind": "custom", "ipc_method": "system.ping"},
-            "input_schema": {"type": "object", "fields": {"tree": {"type": "pool_element"}}},
-            "bindings": {"tree": {"from_input": "tree"}}}]}}]})
+            "task": {"command": {"kind": "run", "command": ["true"]},
+                "input_schema": schema, "metadata": metadata},
+            "bindings": {"tree": from}}]}}]})
+}
+
+/// 터미널이 받아 둔 요소를 넘기는 제출.
+fn handing(metadata: Value) -> Value {
+    let inputs = json!({"tree": {"type": "pool_element"}});
+    json!({"workflow": workflow_with(inputs, json!({"from_input": "tree"}), metadata),
+        "inputs": {"tree": {"held": {"pool": "slots", "id": "e1"}}}})
+}
+
+fn runs(f: &mut Fixture) -> Value {
+    f.ok("agent.workflow_list", json!({}))["total"].clone()
+}
+
+fn owner(f: &mut Fixture) -> Value {
+    f.ok("agent.pool_list", json!({"pool": "slots"}))["pools"][0]["elements"][0]["owner"].clone()
 }
 
 #[test]
-fn an_element_a_terminal_holds_moves_to_the_task_that_receives_it() {
+fn an_element_a_terminal_holds_leaves_it_when_a_run_is_given_it() {
     let mut f = fixture();
     f.define("slots", 1);
     assert_eq!(f.acquire(json!({}))["acquired"], true);
-    let held = json!({"tree": {"held": {"pool": "slots", "id": "e1"}}});
-    let answer = submit(&mut f, held_workflow(), Some(held.clone()))
-        .result
-        .expect("an answer");
+    let answer = f.ok("agent.workflow_submit", handing(json!({})));
     let run_id = answer["run_id"].as_str().expect("a run id").to_string();
-    let owner = owner_of(&mut f, 0);
-    assert_eq!(owner["kind"], "task", "{owner}");
-    assert_eq!(owner["task_id"], json!(format!("{run_id}.build")));
-    // 터미널은 더는 그 요소의 주인이 아니다.
+    // 러너가 꺼져 있어 task 는 아직 받아 가지 않았다. 터미널은 더는 그 요소의 주인이 아니다.
+    assert_eq!(owner(&mut f), json!({"kind": "held", "holder": run_id}));
     let release = json!({"pool": "slots", "element": "e1"});
     assert_eq!(f.error("agent.pool_release", release).0, NOT_HELD);
 
-    // 같은 요소를 다시 넘기지는 못한다. 접수하지 않고 요소는 task 에 남는다.
-    let refused = submit(&mut f, held_workflow(), Some(held));
-    assert!(refused.error.is_some(), "{:?}", refused.result);
+    // 같은 요소를 다시 넘기지는 못한다. 접수하지 않고 요소는 앞 실행의 것으로 남는다.
+    let (code, reason) = f.error("agent.workflow_submit", handing(json!({})));
+    assert_eq!(code, INVALID_PARAMS, "{reason}");
+    assert!(reason.contains("is not held by a terminal"), "{reason}");
     assert_eq!(runs(&mut f), 1);
-    assert_eq!(owner_of(&mut f, 0)["kind"], "task");
+    assert_eq!(owner(&mut f)["holder"], json!(run_id));
 }
 
-/// 계획은 저장됐는데 요소를 그 task 로 옮기는 것을 배정 표에 쓰지 못했다. 저장한 실행을 없던 것으로 하고
-/// 접수하지 못했다고 답한다. 요소는 터미널이 받았던 배정 그대로 돌아간다. 받을 수 있을 때만 받는 실행이면 지금은
-/// 받지 못한다는 답이다.
+/// 요소를 확보한 것을 배정 표에 쓰지 못하면 실행을 만들지 않고, 요소는 터미널의 것으로 남는다. 받을 수 있을
+/// 때만 받는 실행이면 지금은 받지 못한다는 답이다.
 #[test]
-fn a_submit_whose_elements_cannot_be_connected_is_withdrawn_and_refused() {
+fn a_submission_whose_elements_cannot_be_held_is_refused_and_leaves_no_run() {
     use tasty_utils::local_path::LocalPathExt as _;
 
     let mut f = fixture();
     f.define("slots", 1);
-    let grant = f.acquire(json!({}));
-    assert_eq!(grant["acquired"], true);
-    let held = json!({"tree": {"held": {"pool": "slots", "id": "e1"}}});
-    // 터미널의 요소를 접수가 가져가는 것은 파일을 바꾸지 않는다. task 로 옮기는 것만 쓰지 못한다.
+    assert_eq!(f.acquire(json!({}))["acquired"], true);
     let record = f.dir.path().join_local(".assignments.json");
     let kept = std::fs::read(&record).expect("the record");
     std::fs::remove_file(&record).expect("the file removed");
     std::fs::create_dir(&record).expect("a folder in its place");
 
-    let (_, reason) = f.error(
-        "agent.workflow_submit",
-        json!({"workflow": held_workflow(), "inputs": held.clone()}),
-    );
-    assert!(reason.contains("was not connected to its task"), "{reason}");
-    assert_eq!(runs(&mut f), 0, "the stored run was withdrawn");
-    let tasks = f.ok("agent.task_list", json!({"workspace_id": 1}));
-    assert_eq!(tasks["tasks"].as_array().map(Vec::len), Some(0), "{tasks}");
-    let owner = owner_of(&mut f, 0);
-    assert_eq!(owner["kind"], "terminal", "{owner}");
-
-    let mut trying = held_workflow();
-    trying["jobs"][0]["graph"]["tasks"][0]["metadata"] = json!({"workflow_admission": "try"});
-    let answer = submit(&mut f, trying, Some(held.clone()))
-        .result
-        .expect("an answer");
+    let (_, reason) = f.error("agent.workflow_submit", handing(json!({})));
+    assert!(reason.contains("was not written"), "{reason}");
+    let trying = handing(json!({"workflow_admission": "try"}));
+    let answer = f.ok("agent.workflow_submit", trying);
     assert_eq!(answer["admission"], "busy", "{answer}");
-    assert!(
-        answer["reason"]
-            .as_str()
-            .is_some_and(|r| r.contains("was not connected to its task")),
-        "{answer}"
-    );
+    let reason = answer["reason"].as_str().expect("a reason");
+    assert!(reason.contains("was not written"), "{reason}");
     assert_eq!(runs(&mut f), 0);
-    assert_eq!(owner_of(&mut f, 0)["kind"], "terminal");
+    assert_eq!(owner(&mut f)["kind"], "terminal");
 
-    // 대조: 쓸 수 있게 되면 같은 제출이 접수되고 요소는 그 task 의 것이 된다.
+    // 요소를 실행할 차례에 받는 제출은 접수할 때 확보할 것이 없어 그동안에도 접수된다.
+    let taking = workflow_with(json!({}), json!({"take": "slots"}), json!({}));
+    f.ok("agent.workflow_submit", json!({"workflow": taking}));
+    assert_eq!(runs(&mut f), 1);
+
+    // 대조: 쓸 수 있게 되면 같은 제출이 접수된다.
     std::fs::remove_dir(&record).expect("the folder removed");
     std::fs::write(&record, kept).expect("the record put back");
-    let answer = submit(&mut f, held_workflow(), Some(held))
-        .result
-        .expect("an answer");
-    assert!(answer["run_id"].is_string(), "{answer}");
-    assert_eq!(runs(&mut f), 1);
-    assert_eq!(owner_of(&mut f, 0)["kind"], "task");
-}
-
-/// 요소를 실행할 차례에 받는 제출은 접수할 때 옮길 요소가 없다. 배정 표를 쓸 수 없는 동안에도 접수된다. 그
-/// 작업은 실행할 차례에 대기 정책대로 받는다.
-#[test]
-fn a_submit_with_nothing_to_connect_is_admitted_while_the_record_cannot_be_written() {
-    use tasty_utils::local_path::LocalPathExt as _;
-
-    let mut f = fixture();
-    f.define("slots", 2);
-    // 표에 다른 터미널의 배정이 있어, 표를 쓰려 들면 실패한다.
-    assert_eq!(f.acquire(json!({}))["acquired"], true);
-    let record = f.dir.path().join_local(".assignments.json");
-    std::fs::remove_file(&record).expect("the file removed");
-    std::fs::create_dir(&record).expect("a folder in its place");
-
-    let answer = submit(&mut f, taking_workflow(None), None)
-        .result
-        .expect("an answer");
-    assert!(answer["run_id"].is_string(), "{answer}");
-    assert_eq!(runs(&mut f), 1);
-    std::fs::remove_dir(&record).expect("the folder removed");
+    f.ok("agent.workflow_submit", handing(json!({})));
+    assert_eq!(runs(&mut f), 2);
+    assert_eq!(owner(&mut f)["kind"], "held");
 }
 
 /// 배정 표에서 지우지 못한 반납은 되었다고 답하지 않는다. 그 터미널이 그대로 쥐고, 다시 반납하면 된다.

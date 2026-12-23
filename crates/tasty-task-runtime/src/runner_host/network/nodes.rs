@@ -17,8 +17,8 @@ pub(super) type Nodes = Arc<dyn tasty_network_nodes::WorkflowNodes>;
 /// 맡은 머신에서 그 실행을 가리키는 값.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Run {
-    /// 직접 맡긴 실행. 그 머신의 workflow id(`w:<실행 id>`)와 실행 id 다.
-    Listed { workflow: String, run_id: String },
+    /// 직접 맡긴 실행. 그 머신의 workflow 실행 id 다.
+    Listed { run_id: String },
     /// 네트워크의 머신에 맡긴 실행. 그 머신의 기기 ID 와 제출의 멱등 키다.
     Keyed { device_id: String, key: String },
 }

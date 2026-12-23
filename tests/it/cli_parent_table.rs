@@ -63,68 +63,67 @@ fn stdout(out: &Output) -> String {
     String::from_utf8(out.stdout.clone()).expect("utf-8 stdout")
 }
 
-fn graph_response() -> Value {
+fn workflow_response() -> Value {
+    let slot = |id: &str, state: &str, task_run: Value| {
+        json!({"id": id, "work": {"kind": "task", "task_id": "t", "version": "v"},
+            "on_failure": "abort", "state": state, "task_run": task_run})
+    };
     json!({
-        "format": "json",
-        "nodes": [
-            {"id": "b", "name": "lint", "state": "ready", "skip": null},
-            {"id": "c", "name": "merge", "state": "waiting", "skip": null},
-            {"id": "a", "name": "build", "state": "succeeded", "skip": null},
-        ],
-        "edges": [
-            {"from": "b", "to": "c", "kind": "depends_on"},
-            {"from": "a", "to": "c", "kind": "depends_on"},
-            {"from": "a", "to": "c", "kind": "binding"},
-        ],
-        "cycle": "a -> b -> a",
+        "workflow": {"run_id": "r1", "state": "open", "created_at": 1,
+            "jobs": [{"id": "work", "needs": [], "start_when": "all_succeeded", "state": "active",
+                "slots": [slot("lint", "requested", json!("tr-2")),
+                    slot("merge", "pending", Value::Null),
+                    slot("build", "succeeded", json!("tr-1"))]}],
+            "edges": [
+                {"from": {"slot": "lint"}, "to": "merge", "kind": "depends_on"},
+                {"from": {"slot": "build"}, "to": "merge", "kind": "depends_on"},
+                {"from": {"slot": "build"}, "to": "merge", "kind": "binding"}],
+            "children": []},
+        "task_runs": {"tr-1": {"state": {"kind": "succeeded"}},
+            "tr-2": {"state": {"kind": "ready"}}},
         "runner": {"running": false, "crashed": false, "ready_count": 1, "running_count": 0},
     })
 }
 
-const GRAPH_TABLE: &str = "| id | parents | name | state |\n\
-                           |---|---|---|---|\n\
-                           | a | - | build | succeeded |\n\
-                           | c | a,b | merge | waiting |\n\
-                           | b | - | lint | ready |\n";
+const WORKFLOW_TABLE: &str = "| id | parents | start_when | state | note |\n\
+     |---|---|---|---|---|\n\
+     | work | - | all_succeeded | active | - |\n\
+     \n\
+     | id | parents | state | job | task_run | note |\n\
+     |---|---|---|---|---|---|\n\
+     | build | - | succeeded | work | tr-1 | - |\n\
+     | merge | build,lint | pending | work | - | - |\n\
+     | lint | - | ready | work | tr-2 | - |\n";
 
-const GRAPH_COMMANDS: [&[&str]; 2] = [
-    &["agent", "task-graph", "--workspace", "1"],
-    &["agent", "workflow-get", "--id", "c:a"],
-];
+const WORKFLOW_GET: [&str; 4] = ["agent", "workflow-get", "--id", "r1"];
 
+/// 표·json·dot 은 모두 같은 응답으로 CLI 가 만든다.
 #[test]
-fn graph_commands_print_the_table_by_default_and_keep_notes_on_stderr() {
-    for command in GRAPH_COMMANDS {
-        let home = tempfile::tempdir().expect("tempdir");
-        let requests = fake_host(home.path(), graph_response());
-        let out = tasty(home.path(), command);
-        assert_eq!(stdout(&out), GRAPH_TABLE, "{command:?}");
-        let stderr = String::from_utf8_lossy(&out.stderr);
-        assert!(stderr.contains("cycle: a -> b -> a"), "{stderr}");
-        assert!(stderr.contains("runner: stopped"), "{stderr}");
-        let request = requests.recv().expect("request");
-        assert_eq!(request["params"]["format"], "json", "{command:?}");
-    }
+fn workflow_get_prints_the_table_by_default_and_keeps_notes_on_stderr() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let requests = fake_host(home.path(), workflow_response());
+    let out = tasty(home.path(), &WORKFLOW_GET);
+    assert_eq!(stdout(&out), WORKFLOW_TABLE);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("runner: stopped"), "{stderr}");
+    let request = requests.recv().expect("request");
+    assert_eq!(request["method"], "agent.workflow_get");
+    assert_eq!(request["params"]["run_id"], "r1");
 }
 
 #[test]
-fn graph_commands_keep_json_and_dot_when_asked() {
-    for command in GRAPH_COMMANDS {
-        let home = tempfile::tempdir().expect("tempdir");
-        fake_host(home.path(), graph_response());
-        let json_args = [command, &["--format", "json"][..]].concat();
-        let printed: Value =
-            serde_json::from_str(&stdout(&tasty(home.path(), &json_args))).expect("json stdout");
-        assert_eq!(printed, graph_response(), "{command:?}");
-
-        let home = tempfile::tempdir().expect("tempdir");
-        let dot = json!({"format": "dot", "dot": "digraph G {\n}\n", "cycle": null});
-        let requests = fake_host(home.path(), dot);
-        let dot_args = [command, &["--format", "dot"][..]].concat();
-        assert_eq!(stdout(&tasty(home.path(), &dot_args)), "digraph G {\n}\n");
-        let request = requests.recv().expect("request");
-        assert_eq!(request["params"]["format"], "dot", "{command:?}");
-    }
+fn workflow_get_keeps_json_and_dot_when_asked() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let _requests = fake_host(home.path(), workflow_response());
+    let asked = |format: &str| {
+        let args = [&WORKFLOW_GET[..], &["--format", format]].concat();
+        stdout(&tasty(home.path(), &args))
+    };
+    let printed: Value = serde_json::from_str(&asked("json")).expect("json stdout");
+    assert_eq!(printed, workflow_response());
+    let dot = asked("dot");
+    assert!(dot.starts_with("digraph G {\n"), "{dot}");
+    assert!(dot.contains("build") && dot.contains("->"), "{dot}");
 }
 
 fn child(id_key: &str) -> Value {

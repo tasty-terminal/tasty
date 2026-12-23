@@ -16,32 +16,35 @@ fn define_trees(node: &TastyInstance, dir: &std::path::Path) {
 }
 
 /// 풀 `trees` 의 요소를 받아 그 값을 `got` 에 적는 task 를 다른 머신에 맡기는 정의.
-fn taking(_ws: u64, work: &Work) -> Value {
+fn taking(work: &Work) -> Value {
     let dir = work.0.path().to_str().expect("utf-8");
     json!({"contract_version": 2, "jobs": [{"id": "main",
-        "graph": {"tasks": [{"id": "build", "placement": "network",
-            "command": {"kind": "run",
-                "command": ["sh", "-c", "echo run >> \"$0/runs\"; printf %s \"$1\" > \"$0/got\"", dir]},
-            "input_schema": {"type": "object", "fields": {"tree":
-                {"type": "pool_element", "pool": "trees", "value": {"type": "string"}}}},
+        "graph": {"tasks": [{"id": "build",
             "bindings": {"tree": {"take": "trees"}},
-            "input_mapping": {"args": ["/tree/value"]}}]},
+            "task": {
+                "placement": "network",
+                "command": {"kind": "run",
+                    "command": ["sh", "-c", "echo run >> \"$0/runs\"; printf %s \"$1\" > \"$0/got\"", dir]},
+                "input_schema": {"type": "object", "fields": {"tree":
+                    {"type": "pool_element", "pool": "trees", "value": {"type": "string"}}}},
+                "input_mapping": {"args": ["/tree/value"]}}}]},
         "result": {"out": {"from_task": "build"}}}]})
 }
 
 /// 이름 붙인 한도 `xxx_run` 을 1 쓰는 task 를 다른 머신에 맡기는 정의.
-fn limited(_ws: u64, work: &Work) -> Value {
+fn limited(work: &Work) -> Value {
     let dir = work.0.path().to_str().expect("utf-8");
     json!({"contract_version": 2, "jobs": [{"id": "main",
-        "graph": {"tasks": [{"id": "build", "placement": "network",
+        "graph": {"tasks": [{"id": "build", "task": {
+            "placement": "network",
             "metadata": {"resources": {"limits": {"xxx_run": 1}}},
             "command": {"kind": "run",
-                "command": ["sh", "-c", "echo run >> \"$0/runs\"", dir]}}]},
+                "command": ["sh", "-c", "echo run >> \"$0/runs\"", dir]}}}]},
         "result": {"out": {"from_task": "build"}}}]})
 }
 
 /// 머신 둘을 등록한 맡기는 머신.
-fn central_with(first: &TastyInstance, second: &TastyInstance) -> (TastyInstance, u64) {
+fn central_with(first: &TastyInstance, second: &TastyInstance) -> TastyInstance {
     let central = TastyInstance::spawn();
     publish(
         central.user_home(),
@@ -59,13 +62,12 @@ fn central_with(first: &TastyInstance, second: &TastyInstance) -> (TastyInstance
         &central.tasty_home(),
         &[("node-a", first.port()), ("node-b", second.port())],
     );
-    let ws = central.create_workspace("workflow").id;
-    (central, ws)
+    central
 }
 
-fn finished_job(central: &TastyInstance, ws: u64, definition: &Value) -> Value {
-    let (workflow, _) = submit_definition(&|m, p| central.call(m, p), ws, definition);
-    job_when_finished(&|m, p| central.call(m, p), ws, &workflow)
+fn finished_job(central: &TastyInstance, definition: &Value) -> Value {
+    let (workflow, _) = submit_definition(&|m, p| central.call(m, p), definition);
+    job_when_finished(&|m, p| central.call(m, p), &workflow)
 }
 
 /// 요소를 받는 task 는 그 풀을 정의한 머신으로 간다. 정의하지 않은 머신은 후보가 아니다.
@@ -74,10 +76,10 @@ fn a_task_that_takes_an_element_runs_on_the_machine_that_defines_the_pool() {
     let (first, second) = (TastyInstance::spawn(), TastyInstance::spawn());
     let tree = tempfile::tempdir().expect("tree");
     define_trees(&second, tree.path());
-    let (central, ws) = central_with(&first, &second);
+    let central = central_with(&first, &second);
     let work = Work::new();
 
-    let job = finished_job(&central, ws, &taking(ws, &work));
+    let job = finished_job(&central, &taking(&work));
     assert_eq!(job["state"], "succeeded", "{job}");
     assert_eq!(work.runs(), 1);
     let got = std::fs::read_to_string(work.0.path().join_local("got")).expect("got");
@@ -95,10 +97,10 @@ fn a_task_that_takes_an_element_runs_on_the_machine_that_defines_the_pool() {
 #[test]
 fn a_task_fails_when_no_machine_defines_its_pool() {
     let (first, second) = (TastyInstance::spawn(), TastyInstance::spawn());
-    let (central, ws) = central_with(&first, &second);
+    let central = central_with(&first, &second);
     let work = Work::new();
 
-    let job = finished_job(&central, ws, &taking(ws, &work));
+    let job = finished_job(&central, &taking(&work));
     assert_eq!(job["state"], "failed", "{job}");
     assert_eq!(work.runs(), 0);
     assert_eq!(accepted_runs(&|m, p| first.call(m, p)), 0);
@@ -110,10 +112,10 @@ fn a_task_fails_when_no_machine_defines_its_pool() {
 fn a_task_that_uses_a_named_limit_runs_on_the_machine_that_defines_it() {
     let (first, second) = (TastyInstance::spawn(), TastyInstance::spawn());
     second.call("agent.budget_set", json!({"limits": {"xxx_run": 1}}));
-    let (central, ws) = central_with(&first, &second);
+    let central = central_with(&first, &second);
     let work = Work::new();
 
-    let job = finished_job(&central, ws, &limited(ws, &work));
+    let job = finished_job(&central, &limited(&work));
     assert_eq!(job["state"], "succeeded", "{job}");
     assert_eq!(work.runs(), 1);
     assert_eq!(accepted_runs(&|m, p| first.call(m, p)), 0);

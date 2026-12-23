@@ -1,127 +1,71 @@
-use std::sync::atomic::AtomicU64;
-use tasty_utils::local_path::LocalPathExt as _;
-
 use serde_json::{Value, json};
 use tasty_memory::MemoryStore;
-use tempfile::TempDir;
 
 use super::*;
-use crate::AgentError;
 use crate::task::attempt::Completion;
 use crate::task::binding::InputSnapshot;
-use crate::task::contract::{CappedJson, EXECUTION_RESPONSE_CAP, FailureStage, TaskContract};
+use crate::task::contract::{CappedJson, EXECUTION_RESPONSE_CAP, FailureStage};
+use crate::task::runs::{create, fresh_store, run_of};
 use crate::task::types::TypedValue;
-use crate::task::{OnFailure, TaskCommand, TaskCreateOpts, TaskGraphSpec, TaskState, TaskStore};
+use crate::task::{TaskState, TaskStore};
 
-fn fresh_store() -> (TempDir, MemoryStore, AtomicU64) {
-    let td = tempfile::tempdir().expect("tempdir");
-    let mem = MemoryStore::open(&td.path().join_local("mem.db")).expect("mem");
-    (td, mem, AtomicU64::new(0))
+fn custom(params: Value) -> Value {
+    json!({"kind": "custom", "ipc_method": "system.ping", "params": params})
 }
 
-fn custom(params: Value) -> TaskCreateOpts {
-    TaskCreateOpts {
-        created_by_surface: None,
-        workspace_id: 1,
-        name: "c".into(),
-        command: TaskCommand::Custom {
-            ipc_method: "system.ping".into(),
-            params,
-            poll: None,
-        },
-        depends_on: vec![],
-        on_failure: OnFailure::Abort,
-        metadata: Value::Null,
-        now_ms: 0,
-    }
-}
-
-fn string_out() -> TaskContract {
-    serde_json::from_value(json!({"contract_version": 2, "output_schema": {"type": "string"}}))
-        .expect("contract")
+fn string_out() -> Value {
+    json!({"output_schema": {"type": "string"}})
 }
 
 fn size(t: &Task) -> usize {
     serde_json::to_vec(t).unwrap().len()
 }
 
-/// 레코드가 정확히 `target` 바이트가 되는 params 문자열 길이. 같은 모양의 task 를 한 번 만들어
-/// 재고 지운다.
-fn pad_for(store: &mut TaskStore, contract: Option<TaskContract>, target: usize) -> usize {
-    let probe = 1024;
-    let opts = custom(json!("p".repeat(probe)));
-    let t = match contract {
-        Some(c) => store.create_typed(opts, c),
-        None => store.create(opts),
-    }
-    .unwrap();
-    store.delete(1, &t.id).unwrap();
-    probe + target - size(&t)
+/// 새 실행의 id 와 길이가 같은 id. 만들 때 잰 크기와 시험이 재는 크기가 같아진다.
+fn id(last: char) -> String {
+    format!("tr-{}{last}", "0".repeat(31))
 }
 
-/// 정의가 상한을 넘으면 만들지 않고 이유를 알린다. 상한 안이면 만든다.
+/// 레코드가 정확히 `target` 바이트가 되는 params 문자열 길이.
+fn pad_for(rules: Value, target: usize) -> usize {
+    let probe = 1024;
+    let run = run_of(&id('c'), custom(json!("p".repeat(probe))), rules);
+    probe + target - size(&run)
+}
+
+/// 정의가 상한을 넘는 실행은 까닭을 남기고 정의를 싣지 않는다. 상한 안이면 그대로다.
 #[test]
-fn a_definition_over_the_limit_is_refused_at_creation() {
-    let (_td, mut mem, seq) = fresh_store();
-    let mut store = TaskStore::new(&mut mem, "_host", &seq);
-    let pad = pad_for(&mut store, None, MAX_RECORD_BEFORE_RESULT_BYTES);
-    let fill = |extra: usize| json!("p".repeat(pad + extra));
-    let e = store.create(custom(fill(1))).expect_err("over the limit");
-    let AgentError::InvalidArgument(message) = &e else {
-        panic!("{e:?}");
-    };
+fn a_definition_over_the_limit_is_refused() {
+    let pad = pad_for(Value::Null, MAX_RECORD_BEFORE_RESULT_BYTES);
+    let fill = |extra: usize| custom(json!("p".repeat(pad + extra)));
+    let at_limit = run_of(&id('c'), fill(0), Value::Null);
+    assert_eq!(at_limit.run.refused, None);
+    assert_eq!(size(&at_limit), MAX_RECORD_BEFORE_RESULT_BYTES);
+
+    let over = run_of(&id('c'), fill(1), Value::Null);
+    let why = over.run.refused.as_ref().expect("a refusal");
+    assert_eq!(why.stage, FailureStage::Input);
     assert!(
-        message.contains(&format!(
-            "the definition makes the task record {} bytes, over the {MAX_RECORD_BEFORE_RESULT_BYTES} byte limit",
+        why.message.contains(&format!(
+            "the request makes the task record {} bytes, over the {MAX_RECORD_BEFORE_RESULT_BYTES} byte limit",
             MAX_RECORD_BEFORE_RESULT_BYTES + 1
         )),
-        "{message}"
-    );
-    assert!(store.list(1).unwrap().is_empty());
-
-    let t = store.create(custom(fill(0))).expect("at the limit");
-    assert_eq!(size(&t), MAX_RECORD_BEFORE_RESULT_BYTES);
-}
-
-/// 그래프 제출은 상한을 넘는 task 를 그 위치와 함께 거절하고 아무것도 저장하지 않는다.
-#[test]
-fn a_graph_task_over_the_limit_is_refused_with_its_location() {
-    let (_td, mut mem, seq) = fresh_store();
-    let mut store = TaskStore::new(&mut mem, "_host", &seq);
-    let spec: TaskGraphSpec = serde_json::from_value(json!({"contract_version": 2, "tasks": [
-        {"id": "a", "command": {"kind": "custom", "ipc_method": "system.ping"}},
-        {"id": "b", "command": {"kind": "custom", "ipc_method": "system.ping"},
-         "metadata": {"pad": "m".repeat(MAX_RECORD_BEFORE_RESULT_BYTES)}}
-    ]}))
-    .unwrap();
-    let e = store.submit_graph(1, spec, 0).expect_err("over the limit");
-    let AgentError::TypeContract(f) = &e else {
-        panic!("{e:?}");
-    };
-    assert_eq!(f.stage, FailureStage::Input);
-    assert_eq!(f.location.as_deref(), Some("/tasks/1"));
-    assert!(
-        f.message
-            .starts_with("task record too large: task b: the definition makes the task record"),
         "{}",
-        f.message
+        why.message
     );
-    assert!(store.list(1).unwrap().is_empty());
+    assert!(size(&over) < 2048, "the definition is dropped");
 }
 
 /// 해석한 입력이 레코드를 상한 너머로 키우면 값 대신 입력 실패를 snapshot 에 남긴다.
 #[test]
 fn a_resolved_input_over_the_limit_is_kept_as_an_input_failure() {
-    let (_td, mut mem, seq) = fresh_store();
-    let mut store = TaskStore::new(&mut mem, "_host", &seq);
-    let c: TaskContract = serde_json::from_value(json!({"contract_version": 2,
-        "input_schema": {"type": "json"}, "bindings": {}}))
-    .unwrap();
-    let t = store.create_typed(custom(Value::Null), c).unwrap();
+    let (_td, mut mem) = fresh_store();
+    let mut store = TaskStore::new(&mut mem, "_host");
+    let rules = json!({"input_schema": {"type": "json"}});
+    let t = create(&mut store, "c", custom(Value::Null), rules);
     let snapshot = |n: usize| InputSnapshot {
         resolved_at: 5,
         value: TypedValue::Json(json!("v".repeat(n))),
-        sources: vec![],
         execution: Default::default(),
         failure: None,
     };
@@ -135,7 +79,7 @@ fn a_resolved_input_over_the_limit_is_kept_as_an_input_failure() {
     assert_eq!(s.value, TypedValue::Null);
     let f = s.failure.as_ref().expect("input failure");
     assert_eq!(f.stage, FailureStage::Input);
-    assert_eq!(f.location.as_deref(), Some("/bindings"));
+    assert_eq!(f.location.as_deref(), Some("/input"));
     assert!(
         f.message.starts_with("task record too large: task ")
             && f.message
@@ -150,16 +94,11 @@ fn a_resolved_input_over_the_limit_is_kept_as_an_input_failure() {
 /// 머리를 함께 실은 레코드가 memory 값 상한 안에 든다. 그래서 줄인 보고는 늘 기록된다.
 #[test]
 fn a_shrunk_failure_always_fits_beside_a_definition_at_the_limit() {
-    let (_td, mut mem, seq) = fresh_store();
-    let mut store = TaskStore::new(&mut mem, "_host", &seq);
-    let pad = pad_for(
-        &mut store,
-        Some(string_out()),
-        MAX_RECORD_BEFORE_RESULT_BYTES,
-    );
-    let t = store
-        .create_typed(custom(json!("p".repeat(pad))), string_out())
-        .unwrap();
+    let (_td, mut mem) = fresh_store();
+    let mut store = TaskStore::new(&mut mem, "_host");
+    let pad = pad_for(string_out(), MAX_RECORD_BEFORE_RESULT_BYTES);
+    let t = run_of(&id('c'), custom(json!("p".repeat(pad))), string_out());
+    store.create_run(&t).unwrap();
     assert_eq!(size(&t), MAX_RECORD_BEFORE_RESULT_BYTES);
 
     store.set_state(1, &t.id, TaskState::Running, 1).unwrap();
@@ -200,29 +139,27 @@ fn the_limit_follows_the_memory_entry_limit() {
     }
 }
 
-/// 저장소의 memory 값 상한이 작으면 생성도 그 상한에 맞춘 값으로 거절한다.
+/// 저장소의 memory 값 상한이 작으면 결과 전 상한도 그만큼 작다. 넘는 기록은 시작하지 않는다.
 #[test]
-fn a_smaller_memory_entry_limit_lowers_the_creation_limit() {
+fn a_smaller_memory_entry_limit_refuses_to_start_a_larger_record() {
     let mut mem = MemoryStore::open_in_memory_with_config(tasty_memory::MemoryConfig {
         entry_max_bytes: 512 * 1024,
         ..Default::default()
     })
     .unwrap();
-    let seq = AtomicU64::new(0);
-    let mut store = TaskStore::new(&mut mem, "_host", &seq);
+    let mut store = TaskStore::new(&mut mem, "_host");
     let limit = 256 * 1024;
     assert_eq!(store.record_limit(), limit);
-    let pad = pad_for(&mut store, None, limit);
-    let e = store
-        .create(custom(json!("p".repeat(pad + 1))))
-        .expect_err("over the lowered limit");
-    assert!(
-        e.to_string().contains(&format!(
-            "over the {limit} byte limit for a task before its result"
-        )),
-        "{e}"
-    );
-    store
-        .create(custom(json!("p".repeat(pad))))
-        .expect("at the limit");
+    let pad = pad_for(Value::Null, limit);
+    for (id, extra, starts) in [('a', 0, true), ('b', 1, false)] {
+        let run = run_of(
+            &self::id(id),
+            custom(json!("p".repeat(pad + extra))),
+            Value::Null,
+        );
+        store.create_run(&run).unwrap();
+        let t = store.set_state(1, &run.id, TaskState::Running, 1).unwrap();
+        assert_eq!(t.state == TaskState::Running, starts, "{id}");
+        assert_eq!(t.attempt.is_some(), starts, "{id}");
+    }
 }

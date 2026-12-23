@@ -2,7 +2,6 @@
 //! 러너가 공유 Arc에 등록하고 호스트의 HookFired 소비자가 찾아 작업을 마친다.
 
 use std::collections::HashMap;
-use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex};
 
 use tasty_agent::runner::completion_retryable;
@@ -61,9 +60,8 @@ pub(crate) fn timeout_may_be_recorded_later(e: &tasty_agent::AgentError) -> bool
     completion_retryable(e) && !unchanged
 }
 
-/// A global sweep can run in another engine; fallback IDs and notifications retain their owner.
+/// A global sweep can run in another engine; notifications retain their owner.
 pub(crate) struct HookWaitOwner {
-    pub(crate) agent_seq: Arc<AtomicU64>,
     pub(crate) completion: Arc<TaskWakerHub>,
 }
 
@@ -310,9 +308,7 @@ mod tests {
     fn owned_wait_retains_origin_until_consumed_or_replaced() {
         let waits = HookTaskWaits::new();
         let completion = Arc::new(TaskWakerHub::new());
-        let agent_seq = Arc::new(AtomicU64::new(42));
         let owner = || HookWaitOwner {
-            agent_seq: agent_seq.clone(),
             completion: completion.clone(),
         };
         waits.register_owned(1, 7, "original".into(), 100, owner(), None);
@@ -320,19 +316,16 @@ mod tests {
         assert_eq!((expired.workspace, expired.task.as_str()), (7, "original"));
         let original = expired.owner.unwrap();
         assert!(Arc::ptr_eq(&original.completion, &completion));
-        assert!(Arc::ptr_eq(&original.agent_seq, &agent_seq));
         assert!(waits.take_expired(100).is_empty());
         drop(original);
 
         waits.register_owned(1, 7, "resolved".into(), 100, owner(), None);
         assert_eq!(waits.resolve(1), Some((7, "resolved".into())));
         assert_eq!(Arc::strong_count(&completion), 1);
-        assert_eq!(Arc::strong_count(&agent_seq), 1);
 
         waits.register_owned(1, 7, "replaced".into(), 100, owner(), None);
         waits.register(1, 8, "legacy".into(), 100);
         assert_eq!(Arc::strong_count(&completion), 1);
-        assert_eq!(Arc::strong_count(&agent_seq), 1);
         let legacy = waits.take_expired(100).pop().unwrap();
         assert_eq!((legacy.workspace, legacy.task.as_str()), (8, "legacy"));
         assert!(legacy.owner.is_none());
@@ -402,7 +395,6 @@ mod tests {
 
     fn owner() -> HookWaitOwner {
         HookWaitOwner {
-            agent_seq: Arc::new(AtomicU64::new(1)),
             completion: Arc::new(TaskWakerHub::new()),
         }
     }

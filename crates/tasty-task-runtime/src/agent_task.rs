@@ -4,10 +4,9 @@
 use serde_json::Value;
 use tasty_agent::task::contract::{FailureStage, TaskFailure};
 use tasty_agent::{AgentError, SubmissionRejection, TaskCommand, TaskId, TaskState, TaskStore};
-use tasty_memory::HOST_OWNER;
 
+use crate::TaskService;
 use crate::agent_turns::{ReportOutcome, SubmitOutcome, TurnEvent};
-use crate::{TaskScope, TaskService};
 
 /// 제출한 쪽. 세션 토큰을 가진 agent 는 자기 세션의 회차에만 낼 수 있다.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,19 +30,16 @@ impl TaskService {
     /// 러너가 결과로 확정한다. 제출 성공은 task 의 성공이 아니다.
     pub fn agent_submit_result(
         &self,
-        scope: &TaskScope,
-        workspace_id: u32,
         task_id: &TaskId,
         attempt: AttemptRef<'_>,
         output: &Value,
         submitter: Submitter,
     ) -> Result<SubmitOutcome, AgentError> {
-        let seq = scope.agent_seq().clone();
         let id = task_id.clone();
-        let task = self.with_memory(move |mem| {
-            TaskStore::new(mem, HOST_OWNER, seq.as_ref()).get(workspace_id, &id)
-        })?;
-        self.agent_submit_checked(task, workspace_id, task_id, attempt, output, submitter)
+        let task = self
+            .with_memory(move |mem| TaskStore::locate(&*mem, &id))?
+            .map(|(task, _)| task);
+        self.agent_submit_checked(task, task_id, attempt, output, submitter)
     }
 
     /// 저장소에서 읽은 task 로 제출을 판정하고 턴에 넣는다. 저장소는 읽지 않는다. IPC 는 task 를
@@ -51,7 +47,6 @@ impl TaskService {
     pub fn agent_submit_checked(
         &self,
         task: Option<tasty_agent::Task>,
-        workspace_id: u32,
         task_id: &TaskId,
         attempt: AttemptRef<'_>,
         output: &Value,
@@ -66,14 +61,17 @@ impl TaskService {
             current_attempt_id,
             reason,
         };
-        let contract = match (&task.command, &task.contract, &task.state) {
-            (TaskCommand::Agent { .. }, Some(c), TaskState::Running) => c,
-            _ => return Err(reject(SubmissionRejection::NotRunning, current)),
-        };
+        if !matches!(
+            (&task.command, &task.state),
+            (TaskCommand::Agent { .. }, TaskState::Running)
+        ) {
+            return Err(reject(SubmissionRejection::NotRunning, current));
+        }
+        let contract = &task.contract;
         if current.as_deref() != Some(attempt_id) {
             return Err(reject(SubmissionRejection::StaleAttempt, current));
         }
-        let Some((surface, _)) = self.agent_turns().find(workspace_id, task_id) else {
+        let Some((surface, _)) = self.agent_turns().find(task_id) else {
             return Err(reject(SubmissionRejection::NotRunning, current));
         };
         if matches!(submitter, Submitter::Session(s) if s != surface) {
@@ -91,13 +89,7 @@ impl TaskService {
                 )))
             })?;
         self.agent_turns()
-            .submit(
-                workspace_id,
-                task_id,
-                attempt_id,
-                attempt.token,
-                typed.to_wire(),
-            )
+            .submit(task_id, attempt_id, attempt.token, typed.to_wire())
             .map_err(|(reason, current)| reject(reason, current))
     }
 
@@ -105,7 +97,6 @@ impl TaskService {
     /// 같다. 통과하면 호출자가 저장소에 대기를 열고 [`Self::agent_note_declared`] 로 턴에 적는다.
     pub fn agent_declare_check(
         &self,
-        workspace_id: u32,
         task_id: &TaskId,
         attempt: AttemptRef<'_>,
         submitter: Submitter,
@@ -115,7 +106,7 @@ impl TaskService {
             Submitter::Trusted => None,
         };
         self.agent_turns()
-            .declare_check(workspace_id, task_id, attempt.id, attempt.token, session)
+            .declare_check(task_id, attempt.id, attempt.token, session)
             .map_err(
                 |(reason, current_attempt_id)| AgentError::SubmissionRejected {
                     task_id: task_id.clone(),
@@ -127,15 +118,8 @@ impl TaskService {
     }
 
     /// 저장소가 연 대기를 그 회차의 턴에 적는다. 이후 그 턴의 종료는 완료로 보지 않는다.
-    pub fn agent_note_declared(
-        &self,
-        workspace_id: u32,
-        task_id: &TaskId,
-        wait_id: &str,
-        now_ms: u64,
-    ) {
-        self.agent_turns()
-            .note_declared(workspace_id, task_id, wait_id, now_ms);
+    pub fn agent_note_declared(&self, task_id: &TaskId, wait_id: &str, now_ms: u64) {
+        self.agent_turns().note_declared(task_id, wait_id, now_ms);
     }
 
     /// `provider` 플러그인이 보고한 턴의 시작·종료를 그 surface 에 묶인 회차에 적용한다.

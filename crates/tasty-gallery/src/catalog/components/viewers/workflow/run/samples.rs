@@ -1,7 +1,36 @@
-//! 실행 표본 — job 층을 가진 workflow 세 개(`WORKFLOW_RUN` 과 그 변형).
+//! 실행 표본 — job 이 여럿인 workflow 세 개(`WORKFLOW_RUN` 과 그 변형)와, job 하나에 모든 task 를 담는 일.
 
 use super::super::{Graph, Kind, Node, Rel, Runner, Skip, Status};
 use super::{Job, JobState, Run};
+
+impl Graph {
+    /// task 전부를 `main` job 하나에 담는다. job 의 상태는 task 에서 정한다.
+    pub fn in_one_job(mut self) -> Self {
+        let unfinished: Vec<String> = self
+            .nodes
+            .iter()
+            .filter(|n| !n.status.is_final())
+            .map(|n| n.id.clone())
+            .collect();
+        let state = if !unfinished.is_empty() {
+            JobState::Active
+        } else if self.nodes.iter().any(|n| n.status == Status::Failed) {
+            JobState::Failed
+        } else {
+            JobState::Succeeded
+        };
+        let mut job = Job::new("main", state, &[]);
+        job.waiting_on = unfinished;
+        for node in &mut self.nodes {
+            node.job = Some(job.id.clone());
+        }
+        self.run = Run {
+            open: !state.is_final(),
+            jobs: vec![job],
+        };
+        self
+    }
+}
 
 fn task(id: &str, job: &str, name: &str, kind: Kind, status: Status, cmd: &str) -> Node {
     let mut n = Node::new(id, name, kind, status, cmd);
@@ -90,7 +119,6 @@ pub fn run_workflow() -> Graph {
         name: "release #42".into(),
         workspace: "tasty".into(),
         updated: "6s ago".into(),
-        cycle: None,
         nodes: vec![
             task(
                 "b_compile",
@@ -142,7 +170,7 @@ pub fn run_workflow() -> Graph {
             ready: 1,
             active: 1,
         },
-        run: Some(Run { jobs, open: true }),
+        run: Run { jobs, open: true },
     }
 }
 
@@ -169,13 +197,11 @@ pub fn closed_run_workflow() -> Graph {
             n.started.get_or_insert_with(|| "10:44:10".into());
         }
     }
-    if let Some(run) = &mut g.run {
-        run.open = false;
-        for job in &mut run.jobs {
-            job.waiting_on.clear();
-            if !job.state.is_final() {
-                job.state = JobState::Succeeded;
-            }
+    g.run.open = false;
+    for job in &mut g.run.jobs {
+        job.waiting_on.clear();
+        if !job.state.is_final() {
+            job.state = JobState::Succeeded;
         }
     }
     g
@@ -191,11 +217,7 @@ pub fn deferred_run_workflow() -> Graph {
         e2e.dur = Some("1m 40s".into());
         e2e.exit = Some(0);
     }
-    if let Some(test) = g
-        .run
-        .as_mut()
-        .and_then(|r| r.jobs.iter_mut().find(|j| j.id == "test"))
-    {
+    if let Some(test) = g.run.jobs.iter_mut().find(|j| j.id == "test") {
         test.waiting_on.clear();
         test.judgment_pending = true;
     }

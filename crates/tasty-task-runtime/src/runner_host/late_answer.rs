@@ -139,7 +139,7 @@ impl HostExecutor {
             handle => {
                 // 재시작 뒤에도 이어 간 handle 로 복원하도록 저장된 handle 을 바꾼다.
                 let attempt = dispatch_attempt(&pending.task);
-                self.persist_handle(workspace_id, task_id, &handle, attempt.as_deref());
+                self.persist_handle(workspace_id, task_id, &handle, Some(&attempt));
                 self.late.continued.insert(task_id.clone(), handle.clone());
                 self.poll_task_handle(task_id, &handle)
             }

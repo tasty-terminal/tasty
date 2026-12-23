@@ -21,16 +21,22 @@ impl RunnerRegistry {
     /// 호스트 러너의 상태. 켜져 있는가는 호스트의 값이고, crash·정지 중·목록 실패는 러너 스레드
     /// 가운데 하나라도 그러면 그렇다.
     pub(crate) fn host_status(&self, ctx: &RunnerContext) -> RunnerStatus {
-        let seq = ctx.agent_seq.clone();
-        self.host_status_with(ctx.with_memory(move |mem| count_host_ready_running_in(mem, &seq)))
+        self.host_status_with(ctx.with_memory(move |mem| count_host_ready_running_in(mem)))
+    }
+
+    /// 호스트 러너가 도는가, 비정상 종료한 러너 스레드가 있는가. 저장소를 읽지 않는다.
+    pub(crate) fn host_liveness(&self) -> (bool, bool) {
+        let crashed = self
+            .lock_recovering()
+            .values()
+            .any(|control| control.crashed.load(Ordering::Acquire));
+        (self.host.on.load(Ordering::Acquire) && !crashed, crashed)
     }
 
     /// 저장소에서 센 호스트 전체의 Ready·Running 수에 러너 상태를 더한다.
     pub(crate) fn host_status_with(&self, counts: Result<(u32, u32), String>) -> RunnerStatus {
         let controls: Vec<Arc<RunnerControl>> = self.lock_recovering().values().cloned().collect();
-        let crashed = controls
-            .iter()
-            .any(|control| control.crashed.load(Ordering::Acquire));
+        let (running, crashed) = self.host_liveness();
         let stopping = controls.iter().any(|control| {
             control.stopping.load(Ordering::Acquire)
                 && control.observe_join() == RunnerStopObservation::Waiting
@@ -45,7 +51,7 @@ impl RunnerRegistry {
             Err(error) => (None, None, Some(error)),
         };
         RunnerStatus {
-            running: self.host.on.load(Ordering::Acquire) && !crashed,
+            running,
             crashed,
             stopping,
             ready_count,
@@ -59,10 +65,9 @@ impl RunnerRegistry {
 /// 부팅 정리가 볼 workspace: 받은 것(살아 있는 workspace)과 task·handle 이 지정한 workspace 전체.
 /// 읽지 못하면 받은 것만 돌려준다.
 pub(crate) fn designated_workspaces(ctx: &RunnerContext, live: &[u32]) -> Vec<u32> {
-    let seq = ctx.agent_seq.clone();
     let stored = ctx.with_memory(move |mem| -> tasty_agent::Result<Vec<u32>> {
-        let mut found: Vec<u32> = TaskStore::new(&mut *mem, HOST_OWNER, seq.as_ref())
-            .list_runnable()?
+        let mut found: Vec<u32> = TaskStore::new(&mut *mem, HOST_OWNER)
+            .list_runs()?
             .iter()
             .map(|task| task.workspace_id)
             .collect();
@@ -82,11 +87,21 @@ pub(crate) fn designated_workspaces(ctx: &RunnerContext, live: &[u32]) -> Vec<u3
 /// 호스트 전체의 Ready·Running task 수.
 pub(crate) fn count_host_ready_running_in(
     mem: &mut dyn tasty_memory::MemoryStorage,
-    seq: &std::sync::atomic::AtomicU64,
 ) -> Result<(u32, u32), String> {
-    let tasks = TaskStore::new(mem, HOST_OWNER, seq)
-        .list_runnable()
+    let tasks = TaskStore::new(mem, HOST_OWNER)
+        .list_runs()
         .map_err(|e| e.to_string())?;
     let count = |state: TaskState| tasks.iter().filter(|t| t.state == state).count() as u32;
     Ok((count(TaskState::Ready), count(TaskState::Running)))
+}
+
+/// 저장된 실행이 지정한 workspace 전체(오름차순).
+pub(crate) fn run_workspaces(
+    mem: &dyn tasty_memory::MemoryStorage,
+) -> tasty_agent::Result<Vec<u32>> {
+    let found: std::collections::BTreeSet<u32> = TaskStore::read_runs(mem)?
+        .iter()
+        .map(|task| task.workspace_id)
+        .collect();
+    Ok(found.into_iter().collect())
 }

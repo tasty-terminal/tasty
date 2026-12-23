@@ -1547,7 +1547,7 @@ Mocha·Latte는 고정 테마(`mocha_fallback`·`latte_theme`)로 위아래에 �
 | 재개 힌트 캡션 | `chrome::resume_hint` — lead 비례폭 + 명령 mono 2 조각 | `workflow/runner.rs::row` (동일 2 조각) |
 | `ZoomCluster` | 공통 `tasty_ui_widgets::draw_zoom_cluster` (캔버스 우하단) | 같은 `draw_zoom_cluster` (`workflow-chrome` spec) |
 | `Minimap` | 공통 `paint_graph_minimap` (줌 클러스터 바로 위, 흐린 노드는 `workflow-minimap-node-dim`) | 같은 `paint_graph_minimap` (`workflow-chrome` spec) |
-| `CycleBanner` | `chrome::draw_cycle_banner` | `workflow/chrome.rs::paint_cycle_banner` (`workflow-states` spec) |
+| `CycleBanner` | 없음. 순환이 있는 정의는 제출할 때 거절한다 | 없음 |
 | LOD 힌트 칩 | 공통 `graph_paint_lod_chip` (캔버스 안) | 같은 함수 (공통 캔버스 안) |
 | `WorkflowEmpty` | surface `chrome::draw_empty`, 목록 popup `popup/workflow_list.rs::draw_empty` → 공용 `tasty_ui_widgets::paint_workflow_empty` | `workflow/chrome.rs::paint_empty` → 같은 `paint_workflow_empty` (`workflow-states` spec — surface는 포커스·비포커스 바탕 두 장, 사라진 workflow 한 장, popup·search·filter 변형은 `bg-panel` 위 세 장. 글리프는 모두 `glyph-dim`. 모두 본체 문구 키) |
 | `WorkflowDetail` / `DetailRow` / `LogBlock` | 틀은 공통 `graph_with_drawer` + `drawer_body`, 내용은 `detail::draw_detail` (`drawer_row` / `drawer_text_block`) | 틀은 같은 `drawer_body` + `paint_drawer_divider`, 내용은 `workflow/detail.rs::draw_body` (`workflow-detail` spec) |
@@ -1566,7 +1566,7 @@ Mocha·Latte는 고정 테마(`mocha_fallback`·`latte_theme`)로 위아래에 �
 **공통 뷰와 남은 미러**: 캔버스·카드·미니맵·줌 클러스터·LOD 칩·Drawer 틀은
 [공통 그래프 뷰](graph-view.md)로 옮겨 본체와 갤러리가 같은 함수를 부른다. `render::draw_workflow_graph`
 는 `(ui, WorkflowTarget<'_>, &mut WorkflowGraphView, WorkflowChrome)` 로 호스트 상태(폴링 스냅샷)와 본체 문구에
-의존하고 갤러리는 main 바이너리를 의존할 수 없으므로, workflow 헤더 · 러너 배지 · 사이클 배너 · 상세
+의존하고 갤러리는 main 바이너리를 의존할 수 없으므로, workflow 헤더 · 러너 배지 · 상세
 내용 · 간선 잉크 규칙은 갤러리가 같은 모양으로 다시 그린다. 다만 workflow 는 **좌표 계산만은 미러가 아니라
 같은 코드**다: `tasty-dag-layout` 이 egui/Theme 를 모르는 순수 계산 crate 라 갤러리가 그대로
 의존한다(`crates/tasty-gallery/Cargo.toml`). 디자인 jsx 의 `workflowLayout()` 은 시안용 최단 구현
@@ -1592,12 +1592,12 @@ Mocha·Latte는 고정 테마(`mocha_fallback`·`latte_theme`)로 위아래에 �
 - **상세 패널 캡션 대소문자**: 시안은 상세 캡션 전부를 CSS 대문자로 그린다(`WHY UNKNOWN`). 본체 상세는
   다른 캡션(`Command`·`Dependencies`)과 같이 번역 문구 그대로(`Why unknown`) 그리고, 갤러리 상세는
   시안대로 대문자로 그린다.
-- **탭 머리글 숫자 문구**: 시안은 `{done}/{total} done`, 본체는 기존 번역 문구 `{} / {} done`
-  (`workflow.header.progress`)을 유지하고 글꼴·색만 시안에 맞췄다.
+- **탭 머리글 숫자 문구**: 시안은 `{done}/{total} done`, 본체는 job을 세는 번역 문구 `{} / {} jobs done`
+  (`workflow.header.job_progress`)을 유지하고 글꼴·색만 시안에 맞췄다.
 - **러너 재개 힌트 문구**: 시안은 `tasty dag runner start` 를 적지만 그런 CLI 는 없다. 본체와
   갤러리 모두 실제 명령(`tasty agent task-run --action start`)을 쓴다.
 - **기본 방향**: 시안 기본은 top-down, 본체 기본은 left-right(`WorkflowDirection::LeftRight` —
-  `agent.task_graph --format dot` 의 `rankdir=LR` 과 멘탈 모델 일치, 168×48 카드가 가로로
+  `tasty agent workflow-get --format dot` 의 `rankdir=LR` 과 멘탈 모델 일치, 168×48 카드가 가로로
   길어 화면 폭을 아낌). 갤러리 specimen 은 시안대로 top-down 으로 전시한다.
 - **줌 클러스터의 방향 아이콘**: fit 셀은 시안·specimen 과 같은 `move` 를 쓴다. 디자인의
   `fit` 글리프는 popup 전체화면 무대용이라 이 셀에 쓰지 않는다. 방향 셀은 시안의 `swap` 대신

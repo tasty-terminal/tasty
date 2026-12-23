@@ -12,7 +12,7 @@ use tasty_task_runtime::agent_turns::{
 use crate::app::services::AppServices;
 use crate::runtime::engine::engine_access::EngineMut;
 
-use super::{reply_task, task_id_param, workspace_id_param};
+use super::{reply_task, task_id_param};
 
 pub(super) fn required_str<'a>(
     params: &'a Value,
@@ -64,10 +64,6 @@ pub fn task_submit(
     id: Value,
     params: &Value,
 ) -> JsonRpcResponse {
-    let workspace_id = match workspace_id_param(params, &id) {
-        Ok(w) => w,
-        Err(e) => return e,
-    };
     let task_id = match task_id_param(params, &id) {
         Ok(t) => t,
         Err(e) => return e,
@@ -100,11 +96,14 @@ pub fn task_submit(
         core,
         id,
         params,
-        move |tx| tx.task_get(&scope, workspace_id, &task_id),
+        move |tx| {
+            Ok(tx
+                .task_get_with_revision(&scope, &task_id)?
+                .map(|(task, _)| task))
+        },
         // 턴 상태는 메모리에 있어 메인 루프에서 판정한다. 읽은 task 는 writer 순서 안의 값이다.
         move |core, id, task| match core.tasks.agent_submit_checked(
             task,
-            workspace_id,
             &task_id_for_check,
             AttemptRef {
                 id: &attempt_id,

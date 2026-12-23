@@ -1,38 +1,46 @@
-//! 접수가 확보한 요소와 파일의 일치: 거절·되돌림·임시 주인은 파일에 남지 않고, 파일에 task 의 것으로 적힌 요소는
-//! 계획이 저장된 뒤에 옮긴 것뿐이다. 접수가 끝나기 전에 호스트가 멈추면 파일에는 터미널의 배정만 남는다. 호스트가
-//! 멈춘 것은 같은 폴더를 읽는 새 관리자로 만든다.
+//! 터미널이 쥔 요소를 이름 하나로 확보하고, 실행이 받아 가거나 되돌리는 동안의 배정과 파일의 일치. 호스트가 멈춘
+//! 것은 같은 폴더를 읽는 새 관리자로 만든다.
 
 use super::*;
 
-const TASK: &str = "run-a.build";
+const TASK: &str = "tr-build";
+const HOLDER: &str = "asked-1";
 
 fn plan_task() -> Owner {
     Owner::task(1, TASK, "tree")
 }
 
-/// 살아 있는 터미널이 요소를 받고, 접수가 그것을 가져갔다. (요소, 터미널이 받았던 배정, 접수 중의 임시 주인)을
-/// 돌려준다.
-fn taken_by_a_submit(f: &Fixture) -> (PoolElement, (Owner, u64), Owner) {
+fn at_slots(element: &PoolElement) -> HeldRef {
+    HeldRef {
+        pool: "slots".into(),
+        id: element.id.clone(),
+    }
+}
+
+/// 살아 있는 터미널이 요소를 받고, [`HOLDER`] 가 그것을 확보했다. (요소, 터미널이 받았던 배정)을 돌려준다.
+fn held_from_a_terminal(f: &Fixture) -> (PoolElement, (Owner, u64)) {
     let terminal = Owner::Terminal(process_owner(true));
     let held = f.take("slots", &terminal).expect("an element");
     let before = f
         .pools
         .terminal_grant("slots", &held.id)
         .expect("the terminal's assignment");
-    let admission = Owner::Admission { id: 6 };
-    f.pools
-        .take_from_terminal("slots", &held.id, admission.clone())
-        .expect("the element the terminal held");
-    (held, before, admission)
+    assert_eq!(f.pools.hold(HOLDER, &[at_slots(&held)]), MovedAll::Done);
+    (held, before)
 }
 
 #[test]
-fn a_refused_submit_gives_the_terminal_back_the_very_assignment_it_had() {
+fn undoing_a_hold_gives_the_terminal_back_the_very_assignment_it_had() {
     let f = fixture();
     f.slots("slots", 1);
-    let (held, before, admission) = taken_by_a_submit(&f);
+    let (held, before) = held_from_a_terminal(&f);
     assert_eq!(f.pools.terminal_grant("slots", &held.id), None);
-    assert!(f.pools.return_to_terminal("slots", &held.id, &admission));
+    assert_eq!(f.pools.holders(), [HOLDER]);
+    // 다른 이름으로는 되돌리지 못한다.
+    f.pools.undo_hold("asked-2");
+    assert_eq!(f.pools.holders(), [HOLDER]);
+    f.pools.undo_hold(HOLDER);
+    assert!(f.pools.holders().is_empty());
     // 주인뿐 아니라 배정의 시각도 같다. 처음 받을 때의 멱등 키로 물으면 같은 배정으로 답한다.
     assert_eq!(
         f.pools.terminal_grant("slots", &held.id),
@@ -44,41 +52,63 @@ fn a_refused_submit_gives_the_terminal_back_the_very_assignment_it_had() {
     );
 }
 
-/// 접수가 요소를 쥔 채(계획을 저장하는 중이거나 저장한 직후, 요소를 task 로 옮기기 전) 호스트가 멈췄다. 파일은
-/// 접수가 시작되기 전과 같다: 터미널이 쥐고 있던 요소는 그 터미널의 같은 배정이고, 접수가 새로 받은 요소는
-/// 적혀 있지 않다. 저장소를 보고 가릴 것이 없고 러너가 돌지 않아도 된다.
+/// 확보는 호스트가 다시 떠도 남는다. 확보한 쪽은 남은 이름을 찾아 되돌리거나 풀에 돌려준다.
 #[test]
-fn a_host_stop_during_a_submit_leaves_the_record_as_it_was_before_the_submit() {
+fn a_hold_survives_a_host_stop_and_can_then_be_undone_or_ended() {
     let f = fixture();
-    f.slots("slots", 2);
-    let (held, before, admission) = taken_by_a_submit(&f);
-    let fresh = f.take("slots", &admission).expect("a new element");
+    f.slots("slots", 1);
+    let (held, before) = held_from_a_terminal(&f);
     let again = restarted(&f);
-    assert_eq!(again.terminal_grant("slots", &held.id), Some(before));
+    assert_eq!(again.holders(), [HOLDER]);
+    assert_eq!(again.terminal_grant("slots", &held.id), None);
     assert!(again.held_by_tasks(None).is_empty());
     assert_eq!(
-        again
-            .acquire("slots", &surface(9), None, None, None, &stop())
-            .map(|e| e.id),
-        Ok(fresh.id),
-        "the element the submit took is free"
+        again.acquire("slots", &surface(9), None, None, None, &stop()),
+        Err(AcquireError::Unavailable)
     );
+    again.undo_hold(HOLDER);
+    assert_eq!(again.terminal_grant("slots", &held.id), Some(before));
+
+    assert_eq!(again.hold(HOLDER, &[at_slots(&held)]), MovedAll::Done);
+    let ending = restarted(&f);
+    assert_eq!(ending.end_hold(HOLDER), Ok(()));
+    assert!(ending.wait_settled(SETTLE));
+    assert!(ending.holders().is_empty());
+    assert_eq!(taken(&ending, "slots"), 0);
+    // 남은 것이 없는 이름은 아무 일도 하지 않는다.
+    assert_eq!(ending.end_hold(HOLDER), Ok(()));
 }
 
 #[test]
-fn an_element_moved_after_the_plan_was_stored_is_an_ordinary_task_element_after_a_restart() {
+fn a_held_element_given_to_a_task_is_an_ordinary_task_element_after_a_restart() {
     let f = fixture();
     f.slots("slots", 1);
-    let (held, _, admission) = taken_by_a_submit(&f);
-    assert!(
-        f.pools
-            .try_transfer("slots", &held.id, &admission, plan_task())
-            .is_done()
-    );
+    let (held, _) = held_from_a_terminal(&f);
+    assert!(done(&f.pools.take_given("slots", &held.id, plan_task())));
+    // 받아 간 뒤에는 확보한 이름의 것이 아니다. 되돌리거나 끝내도 실행의 것 그대로다.
+    f.pools.undo_hold(HOLDER);
+    assert_eq!(f.pools.end_hold(HOLDER), Ok(()));
     let again = restarted(&f);
     assert_eq!(fixture::holders(&again, "slots"), [TASK]);
+    assert!(again.holders().is_empty());
     assert_eq!(again.terminal_grant("slots", &held.id), None);
     assert_eq!(again.release_task(1, TASK).len(), 1);
+}
+
+/// 풀에 돌려준 것을 파일에 적지 못하면 확보한 채로 남고, 다시 부르면 끝난다.
+#[test]
+fn ending_a_hold_that_cannot_be_written_leaves_it_held() {
+    let f = fixture();
+    f.slots("slots", 1);
+    held_from_a_terminal(&f);
+    block_writes(&f);
+    assert_eq!(f.pools.end_hold(HOLDER), Err(NotReleased::NotSaved));
+    assert_eq!(f.pools.holders(), [HOLDER]);
+    allow_writes(&f);
+    assert_eq!(f.pools.end_hold(HOLDER), Ok(()));
+    assert!(f.pools.wait_settled(SETTLE));
+    assert!(f.pools.holders().is_empty());
+    assert_eq!(taken(&restarted(&f), "slots"), 0);
 }
 
 /// 다시 뜬 호스트는 배정 표를 읽는 그 자리에서 되살린 터미널 배정을 살피기 시작한다. 그 뒤 풀 요청이나 러너가
@@ -185,89 +215,72 @@ fn the_list_shows_no_owner_before_the_assignment_is_written_and_none_that_is_not
     let (owner, since) = f.pools.terminal_grant("slots", &held.id).expect("a grant");
     let filed = (ElementState::Assigned, Some(owner.view()), Some(since));
     assert_eq!(shown(&f.pools, &held.id), filed);
-    // 접수 중의 임시 주인은 보이지 않는다. 터미널에게서 가져온 요소는 파일에 적힌 대로 그 터미널의 것이고,
-    // 새로 받은 요소는 파일에 없으므로 준비 중이다.
-    let admission = Owner::Admission { id: 6 };
-    f.pools
-        .take_from_terminal("slots", &held.id, admission.clone())
-        .expect("the element");
-    assert_eq!(shown(&f.pools, &held.id), filed);
-    let fresh = f.take("slots", &admission).expect("the other element");
-    assert_eq!(
-        shown(&f.pools, &fresh.id),
-        (ElementState::Preparing, None, None)
-    );
+    // 확보한 이름은 파일에 적힌 그대로 보인다.
+    assert_eq!(f.pools.hold(HOLDER, &[at_slots(&held)]), MovedAll::Done);
+    let (state, owner, _) = shown(&f.pools, &held.id);
+    assert_eq!(state, ElementState::Assigned);
+    assert_eq!(owner, Some(json!({"kind": "held", "holder": HOLDER})));
 }
 
+/// 사용 시간이 다한 배정은 아무도 가져가지 못한다. 그 전에 확보한 것은 터미널의 시간이 다해도 실행이 받아 가고,
+/// 되돌리면 끝난 터미널이 아니라 풀로 간다.
 #[test]
-fn an_assignment_whose_use_time_ran_out_is_handed_to_nobody() {
+fn an_assignment_whose_use_time_ran_out_is_handed_to_nobody_unless_it_was_held_before() {
     let f = fixture();
-    f.slots("slots", 2);
+    f.slots("slots", 3);
     let brief = || {
         Owner::Terminal(TerminalOwner {
             for_ms: Some(120),
             ..process_owner(true)
         })
     };
-    // 만료됐지만 주기 점검이 아직 반납하지 않은 배정: task 도 접수도 가져가지 못한다.
-    let lapsed = f.take("slots", &brief()).expect("an element");
-    // 접수가 가져간 뒤에 만료된 배정: 계획의 task 로 옮기지 못한다.
-    let lent = f.take("slots", &brief()).expect("the other element");
-    let admission = Owner::Admission { id: 6 };
-    f.pools
-        .take_from_terminal("slots", &lent.id, admission.clone())
-        .expect("the element while its time is left");
+    let given = f.take("slots", &brief()).expect("an element");
+    let undone = f.take("slots", &brief()).expect("a second element");
+    assert_eq!(f.pools.hold(HOLDER, &[at_slots(&given)]), MovedAll::Done);
+    assert_eq!(
+        f.pools.hold("asked-2", &[at_slots(&undone)]),
+        MovedAll::Done
+    );
+    // 만료됐지만 주기 점검이 아직 반납하지 않은 배정.
+    let lapsed = f.take("slots", &brief()).expect("the last element");
     pause(160);
     assert_eq!(
-        f.pools
-            .try_take_from_terminal("slots", &lapsed.id, plan_task()),
+        f.pools.take_given("slots", &lapsed.id, plan_task()),
         Moved::NotHeld
     );
     assert_eq!(
-        f.pools
-            .try_take_from_terminal("slots", &lapsed.id, Owner::Admission { id: 7 }),
-        Moved::NotHeld
-    );
-    assert_eq!(
-        f.pools
-            .try_transfer("slots", &lent.id, &admission, plan_task()),
-        Moved::NotHeld
+        f.pools.hold("asked-3", &[at_slots(&lapsed)]),
+        MovedAll::NotHeld(0)
     );
     assert!(f.pools.held_by_tasks(None).is_empty());
-    // 접수하지 못한 제출이 돌려줄 때 만료된 터미널로는 가지 않고 풀로 간다.
-    assert!(f.pools.return_to_terminal("slots", &lent.id, &admission));
-    assert_eq!(f.pools.terminal_grant("slots", &lent.id), None);
+    assert!(done(&f.pools.take_given("slots", &given.id, plan_task())));
+    f.pools.undo_hold("asked-2");
+    assert!(f.pools.wait_settled(SETTLE));
+    assert_eq!(f.pools.terminal_grant("slots", &undone.id), None);
+    assert_eq!(f.pools.holders(), Vec::<String>::new());
 }
 
-/// 접수가 요소를 가져간 뒤에 그 surface 가 닫혔다. 그 터미널의 배정은 거기서 끝났다. 접수가 새로 받은 요소처럼
-/// task 로 넘어가지 않는다. 닫히기 전에 사용 시간이 다했던 배정도 마찬가지다.
+/// 확보한 뒤에 그 surface 가 닫혔다. 확보는 그대로이고, 물리면 닫힌 터미널이 아니라 풀로 간다. 호스트가 다시
+/// 떠도 같다.
 #[test]
-fn an_element_whose_surface_closed_while_a_submit_held_it_is_not_moved_to_a_task() {
-    let f = fixture();
-    f.slots("slots", 1);
-    let terminal = Owner::Terminal(TerminalOwner {
-        surface_id: Some(3),
-        for_ms: Some(60),
-        ..Default::default()
-    });
-    let held = f.take("slots", &terminal).expect("an element");
-    let admission = Owner::Admission { id: 6 };
-    f.pools
-        .take_from_terminal("slots", &held.id, admission.clone())
-        .expect("the element while its time is left");
-    pause(90);
-    f.pools.surface_closed(3);
-    assert_eq!(
-        f.pools
-            .try_transfer("slots", &held.id, &admission, plan_task()),
-        Moved::NotHeld
-    );
-    assert!(f.pools.held_by_tasks(None).is_empty());
-    // 파일에도 그 터미널의 것으로 남지 않고, 되돌릴 때 풀로 간다.
-    assert_eq!(restarted(&f).terminal_grant("slots", &held.id), None);
-    assert!(f.pools.return_to_terminal("slots", &held.id, &admission));
-    assert!(f.pools.wait_settled(SETTLE));
-    assert_eq!(taken(&f.pools, "slots"), 0);
+fn a_hold_outlives_its_terminal_and_is_then_undone_into_the_pool() {
+    for restart in [false, true] {
+        let f = fixture();
+        f.slots("slots", 1);
+        let held = f.take("slots", &surface(3)).expect("an element");
+        assert_eq!(f.pools.hold(HOLDER, &[at_slots(&held)]), MovedAll::Done);
+        f.pools.surface_closed(3);
+        let pools = if restart {
+            restarted(&f)
+        } else {
+            f.pools.clone()
+        };
+        assert_eq!(pools.holders(), [HOLDER], "restart {restart}");
+        pools.undo_hold(HOLDER);
+        assert!(pools.wait_settled(SETTLE));
+        assert_eq!(pools.terminal_grant("slots", &held.id), None);
+        assert_eq!(taken(&pools, "slots"), 0, "restart {restart}");
+    }
 }
 
 /// 파일의 이름을 바꾼 뒤에 사용 시간이 다했다. 파일에 적힌 것이 사실이다. 넘긴 것으로 남고, 그 자리에서
@@ -291,11 +304,7 @@ fn a_move_that_was_written_stands_when_the_use_time_runs_out_during_the_write() 
         again.set_dir(dir.clone());
         *seen.lock().expect("the view") = Some(again.held_by_tasks(None).len());
     });
-    assert!(
-        f.pools
-            .try_take_from_terminal("slots", &held.id, plan_task())
-            .is_done()
-    );
+    assert!(done(&f.pools.take_given("slots", &held.id, plan_task())));
     assert_eq!(f.pools.held_by_tasks(None).len(), 1);
     assert_eq!(*at_stop.lock().expect("the view"), Some(1));
     assert_eq!(
@@ -319,8 +328,7 @@ fn a_use_time_that_runs_out_before_the_record_is_replaced_stops_the_move() {
     let record = std::fs::read(assignments_file(&f)).expect("the record");
     f.pools.before_rename(|| pause(300));
     assert_eq!(
-        f.pools
-            .try_take_from_terminal("slots", &held.id, plan_task()),
+        f.pools.take_given("slots", &held.id, plan_task()),
         Moved::NotHeld
     );
     f.pools.before_rename(|| {});
@@ -338,37 +346,26 @@ fn a_use_time_that_runs_out_before_the_record_is_replaced_stops_the_move() {
     );
 }
 
-/// 접수가 확보한 요소 여럿을 옮기는 쓰기도 같다. 쓰는 동안 하나의 원래 배정이 끝나면 하나도 옮기지 않는다.
+/// 여럿을 확보하는 쓰기도 같다. 쓰는 동안 하나의 배정이 끝나면 하나도 확보하지 않는다.
 #[test]
-fn a_use_time_that_runs_out_before_the_record_is_replaced_stops_the_move_of_all() {
+fn a_use_time_that_runs_out_before_the_record_is_replaced_stops_the_whole_hold() {
     let f = fixture();
     f.slots("slots", 2);
-    let admission = Owner::Admission { id: 11 };
-    let fresh = f.take("slots", &admission).expect("an element");
+    let lasting = f
+        .take("slots", &Owner::Terminal(process_owner(true)))
+        .expect("an element");
     let brief = Owner::Terminal(TerminalOwner {
         for_ms: Some(150),
         ..process_owner(true)
     });
     let held = f.take("slots", &brief).expect("the other element");
-    f.pools
-        .take_from_terminal("slots", &held.id, admission.clone())
-        .expect("the element the terminal held");
-    let moves = [
-        (
-            "slots".to_string(),
-            fresh.id.clone(),
-            Owner::task(1, TASK, "spare"),
-        ),
-        ("slots".to_string(), held.id.clone(), plan_task()),
-    ];
     f.pools.before_rename(|| pause(300));
-    assert_eq!(
-        f.pools.transfer_all(&admission, &moves),
-        MovedAll::NotHeld(1)
-    );
+    let refs = [at_slots(&lasting), at_slots(&held)];
+    assert_eq!(f.pools.hold(HOLDER, &refs), MovedAll::NotHeld(1));
     f.pools.before_rename(|| {});
-    assert!(f.pools.held_by_tasks(None).is_empty());
-    assert!(restarted(&f).held_by_tasks(None).is_empty());
+    assert!(f.pools.holders().is_empty());
+    assert!(restarted(&f).holders().is_empty());
+    assert!(f.pools.terminal_grant("slots", &lasting.id).is_some());
 }
 
 /// 이미 사용 시간이 다한 배정은 쓰기 전에 걸러져 파일을 건드리지 않는다.
@@ -387,93 +384,83 @@ fn a_lapsed_assignment_is_refused_before_anything_is_written() {
     f.pools.after_write(move || {
         count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     });
-    let moved = f
-        .pools
-        .try_take_from_terminal("slots", &held.id, plan_task());
+    let moved = f.pools.take_given("slots", &held.id, plan_task());
     let written = writes.load(std::sync::atomic::Ordering::SeqCst);
     assert_eq!(moved, Moved::NotHeld);
     assert_eq!(written, 0, "the refusal wrote nothing");
 }
 
-/// 접수가 확보한 요소 여럿은 한 번의 쓰기로 task 로 간다. 일부만 옮겨진 파일이 생기지 않는다.
+/// 여럿은 한 번의 쓰기로 확보한다. 일부만 확보한 파일이 생기지 않는다.
 #[test]
-fn the_elements_of_a_submit_move_to_their_tasks_in_one_write() {
+fn several_elements_are_held_in_one_write() {
     let f = fixture();
     f.slots("slots", 2);
-    let (held, _, admission) = taken_by_a_submit(&f);
-    let fresh = f.take("slots", &admission).expect("a second element");
+    let terminal = Owner::Terminal(process_owner(true));
+    let refs = [(); 2].map(|()| at_slots(&f.take("slots", &terminal).expect("an element")));
     let writes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let count = writes.clone();
     f.pools.after_write(move || {
         count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     });
-    let moves = [
-        ("slots".to_string(), held.id.clone(), plan_task()),
-        (
-            "slots".to_string(),
-            fresh.id.clone(),
-            Owner::task(1, TASK, "spare"),
-        ),
-    ];
-    assert_eq!(f.pools.transfer_all(&admission, &moves), MovedAll::Done);
+    assert_eq!(f.pools.hold(HOLDER, &refs), MovedAll::Done);
     assert_eq!(writes.load(std::sync::atomic::Ordering::SeqCst), 1);
-    assert_eq!(f.pools.held_by_tasks(None).len(), 2);
-    assert_eq!(restarted(&f).held_by_tasks(None).len(), 2);
+    assert_eq!(f.pools.holders(), [HOLDER]);
+    let again = restarted(&f);
+    assert_eq!(again.holders(), [HOLDER]);
+    assert_eq!(taken(&again, "slots"), 2);
 }
 
-/// 쓰지 못하면 하나도 옮기지 않는다. 요소는 접수 주인이 쥔 그대로이고, 되돌리면 터미널이 받았던 배정 그대로다.
+/// 쓰지 못하면 하나도 확보하지 않는다. 요소는 터미널이 받았던 배정 그대로다.
 #[test]
-fn elements_that_cannot_be_written_to_their_tasks_all_stay_with_the_submit() {
+fn elements_whose_hold_cannot_be_written_all_stay_with_their_terminal() {
     let f = fixture();
     f.slots("slots", 2);
-    let (held, before, admission) = taken_by_a_submit(&f);
-    let fresh = f.take("slots", &admission).expect("a second element");
-    let moves = [
-        ("slots".to_string(), held.id.clone(), plan_task()),
-        (
-            "slots".to_string(),
-            fresh.id.clone(),
-            Owner::task(1, TASK, "spare"),
-        ),
-    ];
+    let terminal = Owner::Terminal(process_owner(true));
+    let elements = [(); 2].map(|()| f.take("slots", &terminal).expect("an element"));
+    let grants = || {
+        elements
+            .iter()
+            .map(|e| f.pools.terminal_grant("slots", &e.id))
+            .collect::<Vec<_>>()
+    };
+    let before = grants();
+    assert!(before.iter().all(Option::is_some));
     block_writes(&f);
-    assert_eq!(f.pools.transfer_all(&admission, &moves), MovedAll::NotSaved);
-    assert!(f.pools.held_by_tasks(None).is_empty());
-    assert!(f.pools.return_to_terminal("slots", &held.id, &admission));
-    assert_eq!(f.pools.terminal_grant("slots", &held.id), Some(before));
+    let refs = elements.each_ref().map(at_slots);
+    assert_eq!(f.pools.hold(HOLDER, &refs), MovedAll::NotSaved);
+    assert!(f.pools.holders().is_empty());
+    assert_eq!(grants(), before);
     allow_writes(&f);
 }
 
-/// 하나라도 원래 터미널의 배정이 끝났으면 하나도 옮기지 않고, 어느 것인지 알린다.
+/// 하나라도 터미널의 배정이 끝났거나 터미널의 것이 아니면 하나도 확보하지 않고, 어느 것인지 알린다.
 #[test]
-fn one_lapsed_element_stops_the_move_of_all_the_elements_of_a_submit() {
+fn one_element_no_terminal_holds_stops_the_whole_hold() {
     let f = fixture();
-    f.slots("slots", 2);
-    let admission = Owner::Admission { id: 9 };
-    let fresh = f.take("slots", &admission).expect("an element");
+    f.slots("slots", 3);
+    let lasting = f
+        .take("slots", &Owner::Terminal(process_owner(true)))
+        .expect("an element");
     let brief = Owner::Terminal(TerminalOwner {
         for_ms: Some(60),
         ..process_owner(true)
     });
-    let held = f.take("slots", &brief).expect("the other element");
-    f.pools
-        .take_from_terminal("slots", &held.id, admission.clone())
-        .expect("the element the terminal held");
+    let lapsed = f.take("slots", &brief).expect("a second element");
+    let running = f.take("slots", &plan_task()).expect("the last element");
     pause(120);
-    let moves = [
-        (
-            "slots".to_string(),
-            fresh.id.clone(),
-            Owner::task(1, TASK, "spare"),
-        ),
-        ("slots".to_string(), held.id.clone(), plan_task()),
-    ];
+    for other in [&lapsed, &running] {
+        let refs = [at_slots(&lasting), at_slots(other)];
+        assert_eq!(f.pools.hold(HOLDER, &refs), MovedAll::NotHeld(1));
+    }
+    assert!(f.pools.holders().is_empty());
+    assert!(restarted(&f).holders().is_empty());
+    assert!(f.pools.terminal_grant("slots", &lasting.id).is_some());
     assert_eq!(
-        f.pools.transfer_all(&admission, &moves),
-        MovedAll::NotHeld(1)
+        fixture::holders(&f.pools, "slots")
+            .last()
+            .map(String::as_str),
+        Some(TASK)
     );
-    assert!(f.pools.held_by_tasks(None).is_empty());
-    assert!(restarted(&f).held_by_tasks(None).is_empty());
 }
 
 /// 받은 요소의 사용 시간은 드러낸 때부터 다시 세어 파일에 고쳐 쓴다. 고쳐 쓰는 동안에도 메모리가 보이는 시각은

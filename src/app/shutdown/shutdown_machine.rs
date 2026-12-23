@@ -118,7 +118,7 @@ impl App {
         self.gate_queue.reject_all(self.plugin_manager.as_mut());
         self.row_waits.reject_all(self.plugin_manager.as_mut());
         // Begin stop now; the shutdown phase observes the same retained request.
-        let _ = self.services.tasks.poll_host_shutdown();
+        let _ = self.services.poll_task_shutdown();
         self.services.webhooks.begin_shutdown();
         self.services.queue_notices.begin_shutdown();
         self.port_scans.begin_shutdown();
@@ -397,7 +397,7 @@ impl App {
             return StepOutcome::Waiting;
         }
         let remaining = usize::from(matches!(
-            self.services.tasks.poll_host_shutdown(),
+            self.services.poll_task_shutdown(),
             tasty_task_runtime::RunnerStopObservation::Waiting
         ));
         if remaining != 0 {
@@ -411,7 +411,7 @@ impl App {
             }
             tracing::warn!(
                 remaining,
-                "runner shutdown timed out; scopes retain unjoined workers"
+                "runner and workflow engine shutdown timed out; scopes retain unjoined workers"
             );
         }
         self.emit_shutdown_initiated();

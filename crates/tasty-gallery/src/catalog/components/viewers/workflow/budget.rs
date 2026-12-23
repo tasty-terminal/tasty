@@ -239,7 +239,6 @@ pub fn budget_workflow() -> Graph {
         name: "nightly".into(),
         workspace: "tasty".into(),
         updated: "now".into(),
-        cycle: None,
         nodes,
         runner: Runner {
             running: true,
@@ -247,8 +246,9 @@ pub fn budget_workflow() -> Graph {
             ready: 11,
             active: 0,
         },
-        run: None,
+        run: super::run::Run::default(),
     }
+    .in_one_job()
 }
 
 /// `budget` 섹션 Spec 1 — 이유마다 카드와 툴팁.

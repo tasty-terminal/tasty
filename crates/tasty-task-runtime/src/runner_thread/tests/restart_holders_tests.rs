@@ -2,15 +2,13 @@
 //! 감시할 Run 이 없는 회차의 요소는 부팅 정리가 반환하고 실패로 끝낸다. 배정은 풀 관리자가 task id 로
 //! 기억하므로 시험은 task 에 요소를 직접 이어 둔다.
 
-use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex, OnceLock};
 use tasty_utils::local_path::LocalPathExt as _;
 
 use serde_json::{Value, json};
 use tasty_agent::budget::{self, Amount, Budget, EntryState, LedgerStore, PressureReading};
 use tasty_agent::runner::{DispatchHandle, TaskExecutor};
-use tasty_agent::task::TaskCreateOpts;
-use tasty_agent::{OnFailure, TaskCommand, TaskState, TaskStore};
+use tasty_agent::{TaskState, TaskStore};
 use tasty_memory::testing::faults::{Faults, FaultyStore};
 use tasty_memory::{HOST_OWNER, MemoryStore, MemoryValue, PutOpts, Scope};
 
@@ -18,6 +16,7 @@ use super::super::purge_and_reload_on_restart;
 use crate::pool::Owner;
 use crate::pool::fixture::{define_slots, holders, outsider_takes, task_takes, wants};
 use crate::runner_host::{HostExecutor, RunnerContext, handle_key, run_result_key};
+use crate::test_runs::{custom, read_in, run_of, sh, started_in};
 
 const DEAD_PID: u32 = 0xFFFF_FFFE;
 
@@ -27,7 +26,6 @@ fn ctx() -> (tempfile::TempDir, RunnerContext) {
     let ctx = RunnerContext {
         scope_stopping: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         memory: tasty_memory::writer::MemoryAccess::inline(Arc::new(Mutex::new(mem))),
-        agent_seq: Arc::new(AtomicU64::new(0)),
         host_ipc: Arc::new(OnceLock::new()),
         network: Arc::default(),
         task_waker_hub: Arc::new(crate::task_waker::TaskWakerHub::new()),
@@ -57,49 +55,28 @@ fn running_holder(ctx: &RunnerContext, pools: &[&str]) -> String {
     running_holder_of(ctx, pools, Value::Null, sleeps())
 }
 
-fn sleeps() -> TaskCommand {
-    TaskCommand::Run {
-        command: vec!["sleep".into(), "40".into()],
-        cwd: None,
-    }
+fn sleeps() -> Value {
+    sh("exec sleep 40")
 }
 
-/// `pools` 가 비면 계약이 없는 task 다.
+/// `pools` 가 비면 요소를 받지 않는 실행이다.
 fn running_holder_of(
     ctx: &RunnerContext,
     pools: &[&str],
     metadata: Value,
-    command: TaskCommand,
+    mut content: Value,
 ) -> String {
-    let mut contract = None;
+    content["metadata"] = metadata;
+    let mut run = run_of("tr-semhold", content);
     for pool in pools {
-        wants(&mut contract, pool, pool);
+        run = wants(run, pool, pool);
     }
-    ctx.with_store(|mem| {
-        let mut store = TaskStore::new(mem, HOST_OWNER, ctx.agent_seq.as_ref());
-        let opts = TaskCreateOpts {
-            created_by_surface: None,
-            workspace_id: 1,
-            name: "semhold".into(),
-            command,
-            depends_on: vec![],
-            on_failure: OnFailure::Abort,
-            metadata,
-            now_ms: 1000,
-        };
-        let t = match contract {
-            Some(contract) => store.create_typed(opts, contract),
-            None => store.create(opts),
-        }
-        .unwrap();
-        store.set_state(1, &t.id, TaskState::Running, 1100).unwrap();
-        t.id
-    })
+    started_in(ctx, run).id
 }
 
 /// handle 에 그 task 의 지금 회차를 적는다. 회차가 다른 handle 은 이어 가지 않는다.
 fn of_current_attempt(ctx: &RunnerContext, task_id: &str, mut handle: Value) -> Value {
-    if let Some(attempt) = task_of(ctx, task_id).attempt {
+    if let Some(attempt) = read_in(ctx, task_id).attempt {
         handle[crate::runner_host::HANDLE_ATTEMPT_FIELD] = attempt.id.into();
     }
     handle
@@ -139,13 +116,7 @@ fn put_run_handle(ctx: &RunnerContext, task_id: &str, pid: u32) {
 }
 
 fn state_of(ctx: &RunnerContext, id: &str) -> TaskState {
-    ctx.with_store(|mem| {
-        TaskStore::new(mem, HOST_OWNER, ctx.agent_seq.as_ref())
-            .get(1, &id.to_string())
-            .unwrap()
-            .unwrap()
-            .state
-    })
+    read_in(ctx, id).state
 }
 
 /// task 에 `gpu` 의 요소가 이어진다. 러너가 실행 전에 받은 상태다.
@@ -247,15 +218,6 @@ fn a_restored_run_returns_only_a_member_it_still_holds() {
     assert_eq!(gpu_holders(&ctx), vec!["other".to_string()]);
 }
 
-fn task_of(ctx: &RunnerContext, id: &str) -> tasty_agent::Task {
-    ctx.with_store(|mem| {
-        TaskStore::new(mem, HOST_OWNER, ctx.agent_seq.as_ref())
-            .get(1, &id.to_string())
-            .unwrap()
-            .unwrap()
-    })
-}
-
 /// 외부 완료를 기다리는 회차의 handle. 끝낼 프로세스가 없다.
 fn put_gpu_wait_handle(ctx: &RunnerContext, id: &str) {
     let wait = DispatchHandle::AwaitExternal {
@@ -274,7 +236,7 @@ fn the_runner_returns_the_pool_element_of_a_run_it_adopted_once_the_run_ends() {
     put_gpu_wait_handle(&ctx, &id);
 
     let mut exec = HostExecutor::new(ctx.clone());
-    exec.adopt_restored_run(1, &task_of(&ctx, &id));
+    exec.adopt_restored_run(1, &read_in(&ctx, &id));
     assert_eq!(gpu_holders(&ctx), vec![id.clone()]);
     assert!(
         !another_request_gets_gpu(&ctx),
@@ -291,10 +253,8 @@ fn the_runner_returns_the_pool_element_of_a_run_it_adopted_once_the_run_ends() {
 #[test]
 fn a_placed_run_cancelled_before_its_first_poll_keeps_the_pool_member() {
     let (_td, ctx) = ctx();
-    let method = tasty_agent::task::workflow::placed::RUN_METHOD;
-    let command = serde_json::from_value(json!({
-        "kind": "custom", "ipc_method": method, "params": {}}))
-    .unwrap();
+    let method = tasty_agent::task::placed::RUN_METHOD;
+    let command = custom(method);
     let id = running_holder_of(&ctx, GPU, Value::Null, command);
     // 어느 머신 목록에도 없는 이름이라 회수가 닿을 곳이 없다.
     let mut handle = serde_json::to_value(DispatchHandle::PolledDispatch {
@@ -308,8 +268,8 @@ fn a_placed_run_cancelled_before_its_first_poll_keeps_the_pool_member() {
         deadline_ms: None,
     })
     .unwrap();
-    handle["placed"] = json!({"state": "running", "workspace_id": 4,
-        "machine": "no-such-machine-in-tests", "workflow": "w:abc", "run_id": "abc"});
+    handle["placed"] = json!({"state": "running",
+        "machine": "no-such-machine-in-tests", "run_id": "abc"});
     put_handle(&ctx, &id, handle);
     holds_gpu(&ctx, &id);
 
@@ -329,10 +289,8 @@ fn a_placed_run_cancelled_before_its_first_poll_keeps_the_pool_member() {
 #[test]
 fn a_restart_keeps_the_member_of_a_cancelled_attempt_that_is_not_confirmed_ended() {
     let (_td, ctx) = ctx();
-    let method = tasty_agent::task::workflow::placed::RUN_METHOD;
-    let command = serde_json::from_value(json!({
-        "kind": "custom", "ipc_method": method, "params": {}}))
-    .unwrap();
+    let method = tasty_agent::task::placed::RUN_METHOD;
+    let command = custom(method);
     let id = running_holder_of(&ctx, GPU, Value::Null, command);
     let mut handle = serde_json::to_value(DispatchHandle::PolledDispatch {
         workspace_id: 1,
@@ -346,8 +304,8 @@ fn a_restart_keeps_the_member_of_a_cancelled_attempt_that_is_not_confirmed_ended
     })
     .unwrap();
     // 어느 머신 목록에도 없는 이름이라 회수가 닿을 곳이 없다.
-    handle["placed"] = json!({"state": "running", "workspace_id": 4,
-        "machine": "no-such-machine-in-tests", "workflow": "w:abc", "run_id": "abc"});
+    handle["placed"] = json!({"state": "running",
+        "machine": "no-such-machine-in-tests", "run_id": "abc"});
     put_handle(&ctx, &id, handle);
     holds_gpu(&ctx, &id);
     cancel(&ctx, &id);
@@ -360,7 +318,7 @@ fn a_restart_keeps_the_member_of_a_cancelled_attempt_that_is_not_confirmed_ended
 
 fn cancel(ctx: &RunnerContext, id: &str) {
     ctx.with_store(|mem| {
-        TaskStore::new(mem, HOST_OWNER, ctx.agent_seq.as_ref())
+        TaskStore::new(mem, HOST_OWNER)
             .set_state(1, &id.to_string(), TaskState::Cancelled, 3000)
             .unwrap();
     });

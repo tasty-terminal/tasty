@@ -36,7 +36,6 @@ pub(crate) struct Catalog {
     order: Vec<u32>,
     relations: Relations,
     live: HashSet<u32>,
-    pub workspace_ids: Vec<u32>,
 }
 impl Catalog {
     pub(super) fn ready(&self) -> bool {
@@ -66,7 +65,6 @@ impl Catalog {
         self.relations.extend_owned(read.graph_relations(), &owned);
         self.live.extend(owned);
         for ws in read.workspaces() {
-            self.workspace_ids.push(ws.id);
             for pane_id in ws.pane_layout().all_pane_ids() {
                 let Some(pane) = ws.pane_layout().find_pane(pane_id) else {
                     continue;

@@ -148,6 +148,7 @@ impl<'b> Batch<'b> {
             version: template.version,
             created_at: self.now,
             request_key: None,
+            created_by_surface: None,
             inputs: inputs.values,
             unfilled: inputs.unfilled,
             local: false,

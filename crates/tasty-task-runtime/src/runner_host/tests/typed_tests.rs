@@ -1,29 +1,12 @@
-//! v2 계약 task 의 실행 경계 — Run 허용 종료 코드, v2 reduce, custom 접수 응답.
+//! 타입을 가진 결과의 실행 경계: Run 의 허용 종료 코드, reduce, custom 접수 응답.
 
-use serde_json::{Value, json};
-use tasty_agent::task::contract::TaskContract;
-use tasty_agent::task::{TaskCreateOpts, TaskStore};
-use tasty_agent::{OnFailure, ReducerStrategy, TaskState};
+use serde_json::json;
+use tasty_agent::TaskState;
+use tasty_agent::task::TaskStore;
 
 use super::tests::fresh_ctx;
 use super::*;
-
-fn contract(v: Value) -> TaskContract {
-    serde_json::from_value(v).expect("contract")
-}
-
-fn opts(name: &str, command: TaskCommand) -> TaskCreateOpts {
-    TaskCreateOpts {
-        created_by_surface: None,
-        workspace_id: 1,
-        name: name.into(),
-        command,
-        depends_on: vec![],
-        on_failure: OnFailure::Abort,
-        metadata: Value::Null,
-        now_ms: 0,
-    }
-}
+use crate::test_runs::{read_in, run_of, run_with, sh, stored_in};
 
 #[cfg(unix)]
 fn wait_outcome(exec: &mut HostExecutor, handle: &DispatchHandle) -> PollOutcome {
@@ -40,31 +23,16 @@ fn wait_outcome(exec: &mut HostExecutor, handle: &DispatchHandle) -> PollOutcome
     }
 }
 
-fn exit_seven() -> TaskCommand {
-    TaskCommand::Run {
-        command: vec!["sh".into(), "-c".into(), "echo out; exit 7".into()],
-        cwd: None,
-    }
-}
-
 #[cfg(unix)]
 #[test]
-fn v2_run_accepts_declared_exit_codes_and_reports_the_code_as_output() {
+fn a_run_accepts_declared_exit_codes_and_reports_the_code_as_output() {
     let (_td, ctx) = fresh_ctx();
     let mut exec = HostExecutor::new(ctx.clone());
-    let allowed = contract(json!({"contract_version": 2, "allowed_exit_codes": [0, 7]}));
-    let strict = contract(json!({"contract_version": 2}));
-    let (seven_ok, seven_strict) = ctx.with_store(|mem| {
-        let seq = ctx.agent_seq.clone();
-        let mut store = TaskStore::new(mem, HOST_OWNER, seq.as_ref());
-        let a = store
-            .create_typed(opts("allowed", exit_seven()), allowed)
-            .unwrap();
-        let b = store
-            .create_typed(opts("strict", exit_seven()), strict)
-            .unwrap();
-        (a, b)
-    });
+    let strict = sh("echo out; exit 7");
+    let mut allowed = strict.clone();
+    allowed["allowed_exit_codes"] = json!([0, 7]);
+    let seven_ok = stored_in(&ctx, run_of("allowed", allowed));
+    let seven_strict = stored_in(&ctx, run_of("strict", strict));
 
     let outcome_of = |exec: &mut HostExecutor, task: &Task| match exec.dispatch(task) {
         DispatchOutcome::Started(h) => wait_outcome(exec, &h),
@@ -81,8 +49,7 @@ fn v2_run_accepts_declared_exit_codes_and_reports_the_code_as_output() {
     };
     // 실패한 회차도 종료 코드와 출력 꼬리를 결과와 report 의 auto 에 남긴다.
     let report = ctx.with_store(|mem| {
-        let seq = ctx.agent_seq.clone();
-        let mut store = TaskStore::new(mem, HOST_OWNER, seq.as_ref());
+        let mut store = TaskStore::new(mem, HOST_OWNER);
         store
             .set_state(1, &seven_strict.id, TaskState::Running, 1)
             .unwrap();
@@ -114,16 +81,12 @@ fn v2_run_accepts_declared_exit_codes_and_reports_the_code_as_output() {
     );
 
     let finished = ctx.with_store(|mem| {
-        let seq = ctx.agent_seq.clone();
-        let mut store = TaskStore::new(mem, HOST_OWNER, seq.as_ref());
+        let mut store = TaskStore::new(mem, HOST_OWNER);
         store
             .set_state(1, &seven_ok.id, TaskState::Running, 1)
             .unwrap();
-        store.set_result(1, &seven_ok.id, result).unwrap();
-        store
-            .set_state(1, &seven_ok.id, TaskState::Succeeded, 2)
-            .unwrap()
-            .0
+        let done = tasty_agent::task::Completion::succeeded(None, result);
+        store.complete(1, &seven_ok.id, done, 2).unwrap().task
     });
     assert_eq!(finished.state, TaskState::Succeeded);
     let typed = finished.typed_result.unwrap();
@@ -151,17 +114,7 @@ fn a_failed_run_with_full_escape_heavy_tails_still_settles() {
     for (name, generator) in cases {
         let gen_cmd = format!("{generator} | head -c 200000");
         let script = format!("{gen_cmd}; {gen_cmd} >&2; exit 3");
-        let task = ctx.with_store(|mem| {
-            let seq = ctx.agent_seq.clone();
-            let mut store = TaskStore::new(mem, HOST_OWNER, seq.as_ref());
-            let cmd = TaskCommand::Run {
-                command: vec!["sh".into(), "-c".into(), script.clone()],
-                cwd: None,
-            };
-            store
-                .create_typed(opts(name, cmd), contract(json!({"contract_version": 2})))
-                .unwrap()
-        });
+        let task = stored_in(&ctx, run_of(name, sh(&script)));
         let outcome = match exec.dispatch(&task) {
             DispatchOutcome::Started(h) => wait_outcome(&mut exec, &h),
             other => panic!("{name}: expected Started, got {other:?}"),
@@ -193,8 +146,7 @@ fn a_failed_run_with_full_escape_heavy_tails_still_settles() {
         });
         assert!(stored.is_some(), "{name}: run_result cell stored");
         let settled = ctx.with_store(|mem| {
-            let seq = ctx.agent_seq.clone();
-            let mut store = TaskStore::new(mem, HOST_OWNER, seq.as_ref());
+            let mut store = TaskStore::new(mem, HOST_OWNER);
             store.set_state(1, &task.id, TaskState::Running, 1).unwrap();
             store.complete(
                 1,
@@ -211,209 +163,36 @@ fn a_failed_run_with_full_escape_heavy_tails_still_settles() {
     }
 }
 
-#[cfg(unix)]
 #[test]
-fn v1_run_keeps_treating_nonzero_exit_as_failure() {
+fn a_reduce_merges_the_records_of_its_input() {
     let (_td, ctx) = fresh_ctx();
     let mut exec = HostExecutor::new(ctx.clone());
-    let task = ctx.with_store(|mem| {
-        let seq = ctx.agent_seq.clone();
-        let mut store = TaskStore::new(mem, HOST_OWNER, seq.as_ref());
-        store.create(opts("v1", exit_seven())).unwrap()
-    });
-    let outcome = match exec.dispatch(&task) {
-        DispatchOutcome::Started(h) => wait_outcome(&mut exec, &h),
-        other => panic!("expected Started, got {other:?}"),
+    let input = json!({"records": [
+        {"task_id": "a", "state": "succeeded", "has_output": true, "output": "x"},
+        {"task_id": "b", "state": "succeeded", "has_output": true, "output": "y"}]});
+    let mut merged = |strategy: &str| {
+        let content = json!({"command": {"kind": "reduce", "strategy": {"kind": strategy}}});
+        let task = stored_in(&ctx, run_with(strategy, content, input.clone()));
+        match exec.dispatch(&task) {
+            DispatchOutcome::Started(DispatchHandle::ReduceImmediate(r)) => r,
+            other => panic!("expected ReduceImmediate, got {other:?}"),
+        }
     };
-    assert!(matches!(outcome, PollOutcome::Exited(_)), "{outcome:?}");
-}
-
-fn finished_custom(store: &mut TaskStore, name: &str, c: Option<TaskContract>, out: Value) -> Task {
-    let cmd = TaskCommand::Custom {
-        ipc_method: "system.ping".into(),
-        params: Value::Null,
-        poll: None,
-    };
-    let t = match c {
-        Some(c) => store.create_typed(opts(name, cmd), c).unwrap(),
-        None => store.create(opts(name, cmd)).unwrap(),
-    };
-    store.set_state(1, &t.id, TaskState::Running, 1).unwrap();
-    store
-        .set_result(
-            1,
-            &t.id,
-            TaskResult {
-                exit_code: None,
-                output: Some(out),
-                error: None,
-            },
-        )
-        .unwrap();
-    store
-        .set_state(1, &t.id, TaskState::Succeeded, 2)
-        .unwrap()
-        .0
-}
-
-#[test]
-fn v2_reduce_dispatch_uses_typed_inputs_and_v1_reduce_is_unchanged() {
-    let (_td, ctx) = fresh_ctx();
-    let mut exec = HostExecutor::new(ctx.clone());
-    let text = contract(json!({"contract_version": 2, "output_schema": {"type": "string"}}));
-    let (typed_all, typed_concat, legacy_all) = ctx.with_store(|mem| {
-        let seq = ctx.agent_seq.clone();
-        let mut store = TaskStore::new(mem, HOST_OWNER, seq.as_ref());
-        let a = finished_custom(&mut store, "a", Some(text.clone()), json!("x"));
-        let b = finished_custom(&mut store, "b", Some(text.clone()), json!("y"));
-        let ids = vec![a.id.clone(), b.id.clone()];
-        let reduce = |strategy| TaskCommand::Reduce {
-            inputs: ids.clone(),
-            strategy,
-        };
-        let v2 = contract(json!({"contract_version": 2}));
-        (
-            store
-                .create_typed(opts("all", reduce(ReducerStrategy::All)), v2.clone())
-                .unwrap(),
-            store
-                .create_typed(opts("concat", reduce(ReducerStrategy::ConcatText)), v2)
-                .unwrap(),
-            {
-                // v1 reduce 는 v1 입력만 받는다.
-                let c = finished_custom(&mut store, "c", None, json!("x"));
-                let d = finished_custom(&mut store, "d", None, json!("y"));
-                let legacy = TaskCommand::Reduce {
-                    inputs: vec![c.id, d.id],
-                    strategy: ReducerStrategy::All,
-                };
-                store.create(opts("legacy", legacy)).unwrap()
-            },
-        )
-    });
-    let immediate = |exec: &mut HostExecutor, t: &Task| match exec.dispatch(t) {
-        DispatchOutcome::Started(DispatchHandle::ReduceImmediate(r)) => r,
-        other => panic!("expected ReduceImmediate, got {other:?}"),
-    };
-    let all = immediate(&mut exec, &typed_all);
+    let all = merged("all");
     assert_eq!(all.exit_code, None);
     let records = all.output.unwrap();
     assert_eq!(records[0]["has_output"], json!(true));
     assert_eq!(records[0]["output"], json!("x"));
     assert_eq!(records[1]["state"], json!("succeeded"));
-    assert_eq!(
-        immediate(&mut exec, &typed_concat).output,
-        Some(json!("xy"))
-    );
-    // v1 reduce all 은 출력 값만 담은 배열이다.
-    assert_eq!(
-        immediate(&mut exec, &legacy_all).output,
-        Some(json!(["x", "y"]))
-    );
+    assert_eq!(merged("concat_text").output, Some(json!("xy")));
 }
 
-fn ref_to(id: &str) -> TaskCommand {
-    TaskCommand::Custom {
-        ipc_method: "system.ping".into(),
-        params: json!({ "x": format!("${{task.{id}.output}}") }),
-        poll: None,
-    }
-}
-
-#[test]
-fn output_placeholders_cannot_read_typed_results() {
-    let (_td, ctx) = fresh_ctx();
-    let mut exec = HostExecutor::new(ctx.clone());
-    let (typed, legacy, stored_ref) = ctx.with_store(|mem| {
-        let seq = ctx.agent_seq.clone();
-        let mut store = TaskStore::new(mem, HOST_OWNER, seq.as_ref());
-        let v2 = contract(json!({"contract_version": 2}));
-        let typed = store.create_typed(opts("v2run", exit_seven()), v2).unwrap();
-        let legacy = finished_custom(&mut store, "v1", None, json!({"id": 1}));
-        // 생성 검사를 거치지 않고 저장된 참조도 실행 직전에 막히는지 본다.
-        let mut o = opts("stored", ref_to(&typed.id));
-        o.depends_on = vec![typed.id.clone()];
-        let stored_ref = store.create(o).unwrap();
-        (typed, legacy, stored_ref)
-    });
-
-    let err = ctx
-        .with_store(|mem| {
-            let seq = ctx.agent_seq.clone();
-            let store = TaskStore::new(mem, HOST_OWNER, seq.as_ref());
-            crate::task::reject_v1_reads_of_typed(&store, 1, &ref_to(&typed.id), &OnFailure::Abort)
-        })
-        .unwrap_err();
-    let tasty_agent::AgentError::TypeContract(f) = err else {
-        panic!("expected a type contract error");
-    };
-    assert_eq!(f.task_id.as_deref(), Some(typed.id.as_str()));
-    let ok = ctx.with_store(|mem| {
-        let seq = ctx.agent_seq.clone();
-        let store = TaskStore::new(mem, HOST_OWNER, seq.as_ref());
-        crate::task::reject_v1_reads_of_typed(&store, 1, &ref_to(&legacy.id), &OnFailure::Abort)
-    });
-    assert!(ok.is_ok(), "v1 producers stay readable: {ok:?}");
-
-    match exec.dispatch(&stored_ref) {
-        DispatchOutcome::PermanentFail(e) => assert!(e.contains("typed v2"), "{e}"),
-        other => panic!("expected PermanentFail, got {other:?}"),
-    }
-}
-
-#[test]
-fn v1_reduce_cannot_take_typed_inputs() {
-    let (_td, ctx) = fresh_ctx();
-    let mut exec = HostExecutor::new(ctx.clone());
-    let (typed, legacy, stored_reduce) = ctx.with_store(|mem| {
-        let seq = ctx.agent_seq.clone();
-        let mut store = TaskStore::new(mem, HOST_OWNER, seq.as_ref());
-        let v2 = contract(json!({"contract_version": 2}));
-        let typed = finished_custom(&mut store, "v2", Some(v2), json!(1));
-        let legacy = finished_custom(&mut store, "v1", None, json!(2));
-        // 생성 검사를 거치지 않고 저장된 v1 reduce 도 실행 직전에 막히는지 본다.
-        let reduce = TaskCommand::Reduce {
-            inputs: vec![legacy.id.clone(), typed.id.clone()],
-            strategy: ReducerStrategy::All,
-        };
-        let stored_reduce = store.create(opts("stored", reduce)).unwrap();
-        (typed, legacy, stored_reduce)
-    });
-    let check = |inputs: Vec<String>| {
-        ctx.with_store(|mem| {
-            let seq = ctx.agent_seq.clone();
-            let store = TaskStore::new(mem, HOST_OWNER, seq.as_ref());
-            crate::task::reject_v1_reads_of_typed(
-                &store,
-                1,
-                &TaskCommand::Reduce {
-                    inputs,
-                    strategy: ReducerStrategy::All,
-                },
-                &OnFailure::Abort,
-            )
-        })
-    };
-    let err = check(vec![legacy.id.clone(), typed.id.clone()]).unwrap_err();
-    let tasty_agent::AgentError::TypeContract(f) = err else {
-        panic!("expected a type contract error");
-    };
-    assert_eq!(f.task_id.as_deref(), Some(typed.id.as_str()));
-    assert!(check(vec![legacy.id.clone()]).is_ok());
-
-    match exec.dispatch(&stored_reduce) {
-        DispatchOutcome::PermanentFail(e) => assert!(e.contains("v1 reduce"), "{e}"),
-        other => panic!("expected PermanentFail, got {other:?}"),
-    }
-}
-
-/// 완료를 따로 기다리는 v2 custom 은 dispatch 응답을 `raw.accepted` 에, 완료를 알린 poll 응답을
+/// 완료를 따로 기다리는 custom 은 dispatch 응답을 `raw.accepted` 에, 완료를 알린 poll 응답을
 /// `raw.execution` 에 둔다. 너무 큰 접수 응답은 앞부분만 남기고 잘렸다고 표시한다.
 #[test]
 fn an_async_custom_keeps_its_accepted_response_apart_from_the_final_one() {
     use super::scripted_ipc::{self, Step};
     use tasty_agent::runner::RunnerLoop;
-    use tasty_agent::task::TaskGraphSpec;
     use tasty_agent::task::contract::ACCEPTED_RESPONSE_CAP;
 
     let (_td, ctx) = fresh_ctx();
@@ -434,36 +213,27 @@ fn an_async_custom_keeps_its_accepted_response_apart_from_the_final_one() {
     });
     let poll = json!({"poll_method": "fake.poll", "map_from_response": {"job": "job"},
         "state_field": "state", "terminal_states": ["done"], "interval_ms": 1});
-    let graph = json!({"contract_version": 2, "tasks": [
-        {"id": "small", "command": {"kind": "custom", "ipc_method": "fake.start", "poll": poll}},
-        {"id": "large", "command": {"kind": "custom", "ipc_method": "fake.start",
-            "params": {"big": true}, "poll": poll}},
-        {"id": "now", "command": {"kind": "custom", "ipc_method": "system.ping"}}
-    ]});
-    let spec: TaskGraphSpec = serde_json::from_value(graph).expect("graph spec");
-    ctx.with_store(|mem| {
-        let seq = ctx.agent_seq.clone();
-        TaskStore::new(mem, HOST_OWNER, seq.as_ref())
-            .submit_graph(1, spec, 0)
-            .unwrap();
-    });
-    let get = |id: &str| {
-        ctx.with_store(|mem| {
-            let seq = ctx.agent_seq.clone();
-            TaskStore::new(mem, HOST_OWNER, seq.as_ref())
-                .get(1, &id.to_string())
-                .unwrap()
-                .expect("task")
-        })
-    };
+    for (id, command) in [
+        (
+            "tr-small",
+            json!({"kind": "custom", "ipc_method": "fake.start", "poll": poll}),
+        ),
+        (
+            "tr-large",
+            json!({"kind": "custom", "ipc_method": "fake.start",
+            "params": {"big": true}, "poll": poll}),
+        ),
+        (
+            "tr-now",
+            json!({"kind": "custom", "ipc_method": "system.ping"}),
+        ),
+    ] {
+        stored_in(&ctx, run_of(id, json!({"command": command})));
+    }
+    let get = |id: &str| read_in(&ctx, id);
     let mut runner = RunnerLoop::new(HostExecutor::new(ctx.clone()));
     for n in 0..200 {
-        let snapshot = ctx.with_store(|mem| {
-            let seq = ctx.agent_seq.clone();
-            TaskStore::new(mem, HOST_OWNER, seq.as_ref())
-                .list(1)
-                .unwrap()
-        });
+        let snapshot = ctx.with_store(|mem| TaskStore::new(mem, HOST_OWNER).list_in(1).unwrap());
         let (set_ctx, res_ctx) = (ctx.clone(), ctx.clone());
         runner.tick(
             1,
@@ -471,22 +241,20 @@ fn an_async_custom_keeps_its_accepted_response_apart_from_the_final_one() {
             &snapshot,
             move |ws, id, st, now| {
                 set_ctx.with_store(|mem| {
-                    let seq = set_ctx.agent_seq.clone();
-                    TaskStore::new(mem, HOST_OWNER, seq.as_ref())
+                    TaskStore::new(mem, HOST_OWNER)
                         .set_state(ws, id, st, now)
                         .map(|_| ())
                 })
             },
             move |ws, id, c, now| {
                 res_ctx.with_store(|mem| {
-                    let seq = res_ctx.agent_seq.clone();
-                    TaskStore::new(mem, HOST_OWNER, seq.as_ref())
+                    TaskStore::new(mem, HOST_OWNER)
                         .complete(ws, id, c, now)
                         .map(|_| ())
                 })
             },
         );
-        if ["small", "large", "now"]
+        if ["tr-small", "tr-large", "tr-now"]
             .iter()
             .all(|id| get(id).state.is_terminal())
         {
@@ -495,7 +263,7 @@ fn an_async_custom_keeps_its_accepted_response_apart_from_the_final_one() {
         tasty_utils::time::sleep(Duration::from_millis(10));
     }
 
-    let small = get("small");
+    let small = get("tr-small");
     assert_eq!(small.state, TaskState::Succeeded, "{:?}", small.result);
     // 확정하면 접수 응답은 결과로 옮겨 task 쪽에는 남지 않는다.
     assert!(small.accepted.is_none());
@@ -505,7 +273,7 @@ fn an_async_custom_keeps_its_accepted_response_apart_from_the_final_one() {
     assert!(!accepted.truncated);
     assert_eq!(raw.execution, Some(json!({"state": "done", "job": "J1"})));
 
-    let large = get("large");
+    let large = get("tr-large");
     assert_eq!(large.state, TaskState::Succeeded, "{:?}", large.result);
     let accepted = large.typed_result.unwrap().raw.accepted.expect("accepted");
     let full = json!({"job": "J2", "blob": big}).to_string();
@@ -516,7 +284,7 @@ fn an_async_custom_keeps_its_accepted_response_apart_from_the_final_one() {
     assert_eq!(accepted.dropped_bytes as usize, full.len() - text.len());
 
     // 응답으로 바로 끝나는 custom 은 그 응답이 결과라 접수 응답을 따로 두지 않는다.
-    let now = get("now");
+    let now = get("tr-now");
     assert_eq!(now.state, TaskState::Succeeded, "{:?}", now.result);
     assert!(now.accepted.is_none());
     let raw = now.typed_result.unwrap().raw;
@@ -535,30 +303,16 @@ fn a_restarted_runner_collects_the_original_watchers_exit_code() {
         sleep 1
     done
     exit 2"#;
-    let task = ctx.with_store(|mem| {
-        let mut store = TaskStore::new(mem, HOST_OWNER, &ctx.agent_seq);
-        let cmd = TaskCommand::Run {
-            cwd: None,
-            command: vec![
-                "sh".into(),
-                "-c".into(),
-                script.into(),
-                "test".into(),
-                release.to_str().unwrap().into(),
-            ],
-        };
-        let contract = contract(json!({"contract_version": 2}));
-        store.create_typed(opts("restart", cmd), contract).unwrap()
-    });
+    let command = json!({"kind": "run", "command": ["sh", "-c", script, "test", release]});
+    let task = stored_in(&ctx, run_of("restart", json!({"command": command})));
     let mut first = HostExecutor::new(ctx.clone());
     let DispatchOutcome::Started(handle) = first.dispatch(&task) else {
         panic!("dispatch")
     };
     let running = ctx.with_store(|mem| {
-        TaskStore::new(mem, HOST_OWNER, &ctx.agent_seq)
+        TaskStore::new(mem, HOST_OWNER)
             .set_state(1, &task.id, TaskState::Running, 1)
             .unwrap()
-            .0
     });
     drop(first);
     let mut resumed = HostExecutor::new(ctx);

@@ -1,4 +1,4 @@
-//! workflow와 barrier·자원 풀 정의·reducer·rate limit, 장비 예산 장부를 제공한다.
+//! task 실행 기록과 barrier·자원 풀 정의·reducer·rate limit, 장비 예산 장부를 제공한다.
 //!
 //! 상태와 영속 처리는 tasty-memory를 사용하며 GUI·IPC 실행은 호스트가 담당한다.
 //! custom reducer에는 셸 실행 함수를 주입할 수 있고, run_custom_shell을 기본값으로 제공한다.
@@ -25,10 +25,8 @@ pub use reducer::{
 };
 pub use runner::{DispatchHandle, DispatchOutcome, PollOutcome, RunnerLoop, TaskExecutor};
 pub use task::{
-    InlineFallbackSpec, OnFailure, PollSpec, PollSpecRef, ReducerStrategy, RouteDecision,
-    SkipReason, Task, TaskCommand, TaskGraph, TaskId, TaskResult, TaskState, TaskStore,
-    WorkflowStateCounts, WorkflowSummary, group_tasks_into_workflows,
-    group_tasks_into_workflows_named, workflows_created_by,
+    PollSpec, PollSpecRef, ReducerStrategy, Task, TaskCommand, TaskId, TaskResult, TaskState,
+    TaskStore,
 };
 
 /// 본 크레이트의 공용 에러.
@@ -36,46 +34,15 @@ pub use task::{
 pub enum AgentError {
     #[error("task not found: {0}")]
     TaskNotFound(TaskId),
-    #[error("dependency cycle through tasks: {0:?}")]
-    DependencyCycle(Vec<TaskId>),
-    #[error("unknown dependency task: {0}")]
-    UnknownDependency(TaskId),
     #[error("invalid state transition: {from} -> {to}")]
     InvalidTransition { from: String, to: String },
     #[error("task already in terminal state: {0}")]
     AlreadyTerminal(String),
     #[error("invalid argument: {0}")]
     InvalidArgument(String),
-    /// task 삭제 시 다른 task 가 여전히 참조 중(`depends_on`/`Fallback.task`/
-    /// `Reduce.inputs`) — `--cascade`/`--force` 없이는 거부. `referenced_by` 를
-    /// 응답 `error.data` 에 실어 호출자가 다음 행동을 정할 수 있게 한다.
-    #[error("task {task} is referenced by: {referenced_by:?}")]
-    TaskReferenced {
-        task: TaskId,
-        referenced_by: Vec<TaskId>,
-    },
-    /// task 삭제 금지 상태는 `Running` 하나뿐 — `cancel` 로 먼저 정리해야 한다.
-    /// `--force` 도 이 제약은 뚫지 못한다.
-    #[error("cannot delete task {0} while it is Running — cancel it first")]
-    TaskRunning(TaskId),
-    /// workflow 실행에 속한 task 나 실행 자체에 대한 요청을 거절했다. 사유는 `reason` 이다.
-    #[error("workflow run {run_id} refused the request ({reason}): {detail}")]
-    WorkflowRefused {
-        run_id: String,
-        job_id: Option<String>,
-        task_id: Option<TaskId>,
-        reason: WorkflowRefusal,
-        detail: String,
-    },
-    /// v2 task 계약 위반. 실패 단계와 타입 오류(task·경로·기대·실제)를 싣는다.
+    /// task 계약 위반. 실패 단계와 타입 오류(task·경로·기대·실제)를 싣는다.
     #[error("task contract: {0}")]
     TypeContract(Box<task::contract::TaskFailure>),
-    /// 저장소가 영속이 아니라(memory 대체 모드) 재시작 복구를 요구한 그래프를 받지 않았다.
-    #[error(
-        "the task store is not durable ({cause}), so this graph would not survive a restart; \
-         set \"durability\": \"best_effort\" to run it anyway"
-    )]
-    StoreNotDurable { cause: String },
     /// 완료 보고를 적용하지 않았다. 다른 회차의 보고이거나, 이미 끝난 회차에 다른 보고가
     /// 왔거나, 회차 지문 없이 이미 끝난 task 다.
     #[error(
@@ -86,13 +53,6 @@ pub enum AgentError {
         attempt_id: Option<String>,
         current_attempt_id: Option<String>,
         reason: CompletionRejection,
-    },
-    /// 그래프 레코드를 쓴 뒤 readiness 반영 중 실패했다. 그래프는 활성이고 일부 task 는
-    /// 이미 Ready 이거나 실행됐을 수 있다. 같은 id 로 다시 제출하면 거절된다.
-    #[error("task graph {graph_id} is active but readiness was not fully applied: {source}")]
-    GraphPartiallyActivated {
-        graph_id: String,
-        source: Box<AgentError>,
     },
     /// agent task 회차에 낸 결과를 받지 않았다. 사유와 지금 회차로 호출자가 다시 낼지 정한다.
     #[error(
@@ -134,40 +94,6 @@ pub enum CompletionRejection {
     DifferentReport,
     /// 회차 지문 없이 이미 종결된 task 다.
     AlreadyTerminal,
-}
-
-/// [`AgentError::WorkflowRefused`] 의 사유.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum WorkflowRefusal {
-    /// task 의 job 이 아직 열리지 않았다.
-    JobNotOpen,
-    /// task 의 job 이 종결되어 결과를 굳혔다.
-    JobResultFrozen,
-    /// 실행에 속한 task 는 하나씩 지우지 않는다. 실행 단위 삭제로만 지운다.
-    WorkflowOwned,
-    /// 실행이 아직 종결되지 않았다.
-    WorkflowNotFinished,
-    /// 그런 실행이 없다.
-    RunNotFound,
-}
-
-impl WorkflowRefusal {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::JobNotOpen => "job_not_open",
-            Self::JobResultFrozen => "job_result_frozen",
-            Self::WorkflowOwned => "workflow_owned",
-            Self::WorkflowNotFinished => "workflow_not_finished",
-            Self::RunNotFound => "run_not_found",
-        }
-    }
-}
-
-impl std::fmt::Display for WorkflowRefusal {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(self.as_str())
-    }
 }
 
 /// [`AgentError::ReportRejected`] 의 사유.
@@ -233,7 +159,6 @@ pub(crate) fn component_key(prefix: &str, label: &str, value: &str) -> Result<St
 #[cfg(test)]
 mod component_key_tests {
     use super::*;
-    use std::sync::atomic::AtomicU64;
     use tasty_memory::MemoryStore;
 
     fn mem() -> MemoryStore {
@@ -264,12 +189,11 @@ mod component_key_tests {
                 .unwrap_err(),
             "rate_limit id",
         );
-        let seq = AtomicU64::new(0);
         assert_caller_error(
-            TaskStore::new(&mut m, "_host", &seq)
+            TaskStore::new(&mut m, "_host")
                 .get(1, &"v6S".to_string())
                 .unwrap_err(),
-            "task id",
+            "task run id",
         );
     }
 

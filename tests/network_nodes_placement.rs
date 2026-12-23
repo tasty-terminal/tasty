@@ -29,18 +29,19 @@ fn submit(master: &TastyInstance, labels: &[&str], cpu: &str) -> String {
         "contract_version": 2,
         "jobs": [{"id": "main",
             "graph": {"tasks": [{
-                "id": "where", "placement": "network", "labels": labels,
-                "metadata": {"resources": {"cpu": cpu}},
-                "postprocess": {"command": ["sh", "-c", "printf '{\"home\":\"%s\"}' \"$TASTY_HOME\""],
-                                "timeout_ms": 10000},
-                "command": {"kind": "run", "command": ["true"]}}]},
+                "id": "where", "task": {
+                    "placement": "network", "labels": labels,
+                    "metadata": {"resources": {"cpu": cpu}},
+                    "postprocess": {"timeout_ms": 10000,
+                        "command": ["sh", "-c", "printf '{\"home\":\"%s\"}' \"$TASTY_HOME\""]},
+                    "command": {"kind": "run", "command": ["true"]}}}]},
             "result": {"out": {"from_task": "where"}}}]});
     let submitted = master.call("agent.workflow_submit", json!({"workflow": workflow}));
-    submitted["id"].as_str().expect("workflow id").to_string()
+    submitted["run_id"].as_str().expect("run id").to_string()
 }
 
 fn view(master: &TastyInstance, id: &str) -> Value {
-    master.call("agent.workflow_get", json!({"id": id, "format": "json"}))["run"].clone()
+    master.call("agent.workflow_get", json!({"run_id": id}))["workflow"].clone()
 }
 
 fn finished(master: &TastyInstance, id: &str) -> Value {
@@ -99,8 +100,8 @@ fn a_task_runs_on_a_leaf_that_only_the_hub_can_reach() {
     let job = finished(&master, &id);
     assert_eq!(output_home(&job), leaf.data_home().display().to_string());
     assert_eq!((runs(&leaf), runs(&hub), runs(&master)), (1, 0, 1));
-    let task = job["task_ids"][0].as_str().expect("task").to_string();
-    let record = master.call("agent.task_get", json!({"id": task}));
+    let task = job["slots"][0]["task_run"].as_str().expect("task run");
+    let record = common::stored_task_run(|m, p| master.call(m, p), task);
     assert!(record.to_string().contains(&leaf_id), "{record}");
 
     // 그 라벨을 가진 유일한 머신의 한도를 넘는 요청은 기다려도 풀리지 않는다.

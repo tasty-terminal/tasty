@@ -1,25 +1,25 @@
 //! 실행 전에 task 의 조건(풀 요소·이름 붙인 한도·예산)을 한꺼번에 차지한다.
 //!
-//! 요소는 task 의 요소 입력 필드에 이어진다([`crate::pool::Owner::Task`]). 앞 task 의 요소와 터미널이 받아 둔
-//! 요소는 이미 배정된 것의 주인을 바꾸는 연결이라 먼저 잇는다. 풀에서 새로 받는 요소(`take`)는 예산과 이름
+//! 요소는 task 의 요소 입력 필드에 이어진다([`crate::pool::Owner::Task`]). 앞 실행의 요소와 실행에 주려고 확보해 둔
+//! 요소는 이미 배정된 것의 주인을 바꾸는 연결이다. 앞 실행의 것은 먼저 잇고, 확보해 둔 것은 다른 조건을 모두
+//! 차지한 뒤 마지막에 옮긴다. 그래서 다른 조건을 받지 못해 끝나는 task 는 확보한 요소를 건드리지 않는다. 풀에서 새로 받는 요소(`take`)는 예산과 이름
 //! 붙인 한도를 승인받은 그 dispatch 시도에서만 받고, 받지 못하면 승인받은 예약을 대기로 되돌린다. 그래서
 //! 기다리는 task 는 한쪽만 차지한 채로 있지 않다. 다른 요청이 그 풀을 읽는 중이면 예약을 승인받지 않고 다음
 //! tick 에 다시 본다. 예약을 쥔 채로는 어느 풀에서도 다른 요청의 차례를 기다리지 않는다. 차례를 얻지 못한 것은
 //! 빈 요소가 없는 것이 아니므로 바로 실패하는 정책(`"fail"`)의 task 도 실패시키지 않고 미룬다. 기다리는 시간을
 //! 정한 정책(`wait_ms`)은 그 시간을 센다. 이 task 의 풀 스크립트가 실제로 도는 동안에는 차지하는 중이라 예약을
 //! 유지한다.
-//! 끝난 task 의 요소를 넘기고 돌려주는 일은 [`super::acquire`] 가 한다.
+//! 끝난 task 의 요소를 돌려주는 일은 [`super::acquire`] 가 한다.
 
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use tasty_agent::pool::{ElementSource, HeldRef, TakeRequest, UnavailablePolicy};
+use tasty_agent::pool::{HeldRef, TakeRequest, UnavailablePolicy};
 use tasty_agent::runner::DispatchOutcome;
-use tasty_agent::task::binding::{InputBinding, element_inputs};
 use tasty_agent::task::task_run::ElementOrigin;
+use tasty_agent::task::{FailureCode, placed};
 use tasty_agent::{Task, TaskId, TaskState, TaskStore};
-use tasty_memory::HOST_OWNER;
 
 use super::HostExecutor;
 use super::budget_gate::BudgetGate;
@@ -125,6 +125,8 @@ pub(super) enum Short {
     Turn(String),
     /// 배정 표 파일을 읽거나 쓰지 못해 요소를 잇지 못한다.
     Store,
+    /// 다른 조건은 모두 차지했지만, 확보해 둔 요소를 옮긴 것을 배정 표 파일에 쓰지 못했다.
+    Given,
     /// 예산이나 이름 붙인 한도가 모자란다.
     Budget,
 }
@@ -134,7 +136,7 @@ impl std::fmt::Display for Short {
         match self {
             Short::Pool(pool) => write!(f, "a free element of pool '{pool}'"),
             Short::Turn(pool) => write!(f, "pool '{pool}', which another request is reading,"),
-            Short::Store => f.write_str("the pool assignment record"),
+            Short::Store | Short::Given => f.write_str("the pool assignment record"),
             Short::Budget => f.write_str("the machine budget"),
         }
     }
@@ -155,18 +157,6 @@ enum Source {
     Take(TakeRequest),
     Held(HeldRef),
     Passed { from: TaskId, slot: String },
-}
-
-/// 풀 요소를 받는 입력 필드.
-fn element_fields(task: &Task) -> Vec<String> {
-    match (&task.run, &task.contract) {
-        (Some(run), _) => run.elements.keys().cloned().collect(),
-        (None, Some(contract)) => element_inputs(contract)
-            .into_iter()
-            .map(|(field, _)| field.clone())
-            .collect(),
-        (None, None) => Vec::new(),
-    }
 }
 
 /// 받은 것을 풀로 돌려준다.
@@ -215,15 +205,6 @@ fn take_all(
     Err(refused)
 }
 
-/// 그 필드를 채우는 앞 task 의 요소 자리. `pointer` 는 `/<자리>` 다.
-fn passed_slot(pointer: &str) -> String {
-    pointer
-        .strip_prefix('/')
-        .unwrap_or(pointer)
-        .replace("~1", "/")
-        .replace("~0", "~")
-}
-
 impl HostExecutor {
     /// task 의 조건을 모두 차지한다. 차지하지 못했으면 이 dispatch 시도의 결과를 돌려준다. 실행하지 못하고
     /// 끝나는 task 는 쥔 것을 모두 돌려준다.
@@ -232,13 +213,13 @@ impl HostExecutor {
             Ok(Claim::Ready) => return Ok(()),
             Ok(Claim::Pending) => DispatchOutcome::Deferred,
             Ok(Claim::Unavailable(short)) => {
-                let listed = !matches!(short, Short::Turn(_));
+                let listed = !matches!(short, Short::Turn(_) | Short::Given);
                 self.on_unavailable(task, &short.to_string(), listed)
             }
             Err(e) => DispatchOutcome::PermanentFail(e),
         };
         if !matches!(outcome, DispatchOutcome::Deferred) {
-            self.release_budget(&task.id, false);
+            self.leave_budget(task);
             self.release_elements(task);
         }
         Err(outcome)
@@ -252,7 +233,7 @@ impl HostExecutor {
             return Err(format!("task {}: {reason}", task.id));
         }
         self.fresh_takes.remove(&task.id);
-        let fields = element_fields(task);
+        let fields: Vec<String> = task.run.elements.keys().cloned().collect();
         let ws = task.workspace_id;
         if let Some(mut job) = self.element_jobs.remove(&task.id) {
             match job.ask() {
@@ -279,15 +260,6 @@ impl HostExecutor {
             self.note_front_gate_deferred(task);
             return Ok(Claim::Unavailable(Short::Store));
         }
-        // 접수가 확보한 요소를 들고 이 workspace 의 계획을 저장하는 중이다. 저장된 task 는 이미 보이지만
-        // 요소는 저장된 뒤에 이어진다. 그 전에 스스로 받으려 들면 접수가 쥔 요소를 터미널의 것이 아니라고
-        // 실패시키거나 따로 하나를 더 받는다. 접수가 끝난 다음 tick 에 다시 본다. 표지를 이어진 요소보다 먼저
-        // 읽는다: 표지가 없다고 본 뒤에 읽은 요소는 접수가 다 이은 뒤의 것이다(task 가 보인다면 표지는 그 전에
-        // 섰다). 거꾸로 읽으면 그 사이에 이어진 요소를 놓친다.
-        if !fields.is_empty() && pools.admitting(ws) {
-            self.note_front_gate_deferred(task);
-            return Ok(Claim::Pending);
-        }
         let held = if fields.is_empty() {
             Vec::new()
         } else {
@@ -299,31 +271,14 @@ impl HostExecutor {
             .collect();
         let pool_error = |e: String| format!("pool: {e}");
         let mut wanted: Vec<Wanted> = Vec::new();
-        for (field, source) in self.sources(task, &missing).map_err(pool_error)? {
+        let mut given: Vec<(HeldRef, Owner)> = Vec::new();
+        for (field, source) in Self::sources(task, &missing).map_err(pool_error)? {
             let owner = Owner::task(ws, &task.id, &field);
             match source {
                 Source::Take(request) => wanted.push((field, request)),
-                Source::Held(held) => {
-                    match pools.try_take_from_terminal(&held.pool, &held.id, owner) {
-                        Moved::Done(_) => {}
-                        Moved::NotHeld => {
-                            return Err(format!(
-                                "pool: input '{field}': element '{}' of pool '{}' is not held by a terminal",
-                                held.id, held.pool
-                            ));
-                        }
-                        // 요소는 그 터미널에 그대로 있다. 쓸 수 있게 되면 옮긴다.
-                        Moved::NotSaved => {
-                            self.note_front_gate_deferred(task);
-                            return Ok(Claim::Unavailable(Short::Store));
-                        }
-                    }
-                }
+                Source::Held(held) => given.push((held, owner)),
                 Source::Passed { from, slot } => {
-                    match self
-                        .pull_passed(ws, &from, &slot, owner)
-                        .map_err(pool_error)?
-                    {
+                    match self.pull_passed(&from, &slot, owner).map_err(pool_error)? {
                         Pulled::Done => {}
                         Pulled::NotEnded => {
                             self.note_front_gate_deferred(task);
@@ -371,14 +326,14 @@ impl HostExecutor {
         }
         self.unavailable.remove(&task.id);
         if wanted.is_empty() {
-            return Ok(Claim::Ready);
+            return self.take_given(task, given);
         }
         let stop = Arc::new(ScriptStop::new());
         if !scripted {
             return match take_all(&pools, (ws, &task.id), &wanted, false, &stop) {
                 Ok(taken) => {
                     self.fresh_takes.insert(task.id.clone(), taken);
-                    Ok(Claim::Ready)
+                    self.take_given(task, given)
                 }
                 Err(refused) => self.refused(task, refused),
             };
@@ -423,6 +378,29 @@ impl HostExecutor {
         Ok(Claim::Pending)
     }
 
+    /// 나머지 조건을 모두 차지했으므로 실행에 주려고 확보해 둔 요소를 이 task 로 옮긴다. 옮기지 못하면 이번에
+    /// 차지한 것을 되돌린다.
+    fn take_given(&mut self, task: &Task, given: Vec<(HeldRef, Owner)>) -> Result<Claim, String> {
+        for (held, owner) in given {
+            match self.ctx.pools.take_given(&held.pool, &held.id, owner) {
+                Moved::Done(_) => {}
+                Moved::NotHeld => {
+                    return Err(format!(
+                        "pool: element '{}' of pool '{}' is not held by a terminal or set aside for a run",
+                        held.id, held.pool
+                    ));
+                }
+                // 요소는 확보한 이름에 그대로 있다. 쓸 수 있게 되면 옮긴다.
+                Moved::NotSaved => {
+                    self.return_fresh_takes(&task.id);
+                    self.yield_budget(&task.id);
+                    return Ok(Claim::Unavailable(Short::Given));
+                }
+            }
+        }
+        Ok(Claim::Ready)
+    }
+
     /// 요소를 받지 못했다. 승인받은 예약을 대기로 되돌린다.
     fn refused(&mut self, task: &Task, (pool, error): Refused) -> Result<Claim, String> {
         match error {
@@ -462,82 +440,29 @@ impl HostExecutor {
         }
     }
 
-    /// 요소가 이어지지 않은 필드의 출처. workflow 입력이 출처인 필드는 그 실행의 입력 값을 읽는다.
-    /// 실행 기록은 요청이 출처를 적는다.
-    fn sources(&self, task: &Task, missing: &[String]) -> Result<Vec<(String, Source)>, String> {
-        if let Some(run) = &task.run {
-            let mut sources = Vec::new();
-            for field in missing {
-                let source = match run.elements.get(field) {
-                    None => continue,
-                    Some(ElementOrigin::Take(request)) => Source::Take(request.clone()),
-                    // 앞 회차가 끝나며 풀로 돌아간 요소다. 지금 터미널이 쥐고 있어도 요청이 준 배정이 아니다.
-                    Some(ElementOrigin::Held(held)) if run.retried => {
-                        return Err(format!(
-                            "input '{field}': element '{}' of pool '{}' was given to the run before \
-                             this retry and is not taken again",
-                            held.id, held.pool
-                        ));
-                    }
-                    Some(ElementOrigin::Held(held)) => Source::Held(held.clone()),
-                    Some(ElementOrigin::Handover { task_run, field }) => Source::Passed {
-                        from: task_run.clone(),
-                        slot: field.clone(),
-                    },
-                };
-                sources.push((field.clone(), source));
-            }
-            return Ok(sources);
-        }
-        let missing: Vec<(&String, &InputBinding)> = task
-            .contract
-            .as_ref()
-            .map(element_inputs)
-            .unwrap_or_default()
-            .into_iter()
-            .filter(|(field, _)| missing.contains(field))
-            .collect();
-        let reads_inputs = missing
-            .iter()
-            .any(|(_, b)| matches!(b, InputBinding::FromInput { .. }));
-        let inputs = if reads_inputs {
-            let (seq, subject) = (self.ctx.agent_seq.clone(), task.clone());
-            self.ctx.with_memory(move |mem| {
-                let store = TaskStore::new(mem, HOST_OWNER, seq.as_ref());
-                tasty_agent::task::workflow::run::run_of(&subject)
-                    .and_then(|run| store.workflow_run_inputs(subject.workspace_id, run))
-            })
-        } else {
-            None
-        };
+    /// 요소가 이어지지 않은 필드의 출처. 실행을 요청한 쪽이 적었다.
+    fn sources(task: &Task, missing: &[String]) -> Result<Vec<(String, Source)>, String> {
+        let run = &task.run;
         let mut sources = Vec::new();
-        for (field, binding) in &missing {
-            let source = match binding {
-                InputBinding::Take { request } => Source::Take(request.clone()),
-                InputBinding::FromTask { source, .. } => Source::Passed {
-                    from: source.from_task.clone(),
-                    slot: passed_slot(&source.pointer),
-                },
-                InputBinding::FromInput { source, .. } => {
-                    let value = inputs
-                        .as_ref()
-                        .and_then(|inputs| inputs.get(&source.from_input))
-                        .ok_or_else(|| {
-                            format!(
-                                "input '{field}': workflow input '{}' has no value",
-                                source.from_input
-                            )
-                        })?;
-                    match ElementSource::from_value(value)
-                        .map_err(|e| format!("input '{field}': {e}"))?
-                    {
-                        ElementSource::Take(request) => Source::Take(request),
-                        ElementSource::Held(held) => Source::Held(held),
-                    }
+        for field in missing {
+            let source = match run.elements.get(field) {
+                None => continue,
+                Some(ElementOrigin::Take(request)) => Source::Take(request.clone()),
+                // 앞 회차가 끝나며 풀로 돌아간 요소다. 지금 다시 확보돼 있어도 요청이 준 배정이 아니다.
+                Some(ElementOrigin::Held(held)) if run.retried => {
+                    return Err(format!(
+                        "input '{field}': element '{}' of pool '{}' was given to the run before \
+                         this retry and is not taken again",
+                        held.id, held.pool
+                    ));
                 }
-                _ => return Err(format!("input '{field}': no pool element source")),
+                Some(ElementOrigin::Held(held)) => Source::Held(held.clone()),
+                Some(ElementOrigin::Handover { task_run, field }) => Source::Passed {
+                    from: task_run.clone(),
+                    slot: field.clone(),
+                },
             };
-            sources.push(((*field).clone(), source));
+            sources.push((field.clone(), source));
         }
         Ok(sources)
     }
@@ -545,20 +470,15 @@ impl HostExecutor {
     /// 앞 task 가 넘기는 요소를 넘겨받는다.
     pub(super) fn pull_passed(
         &self,
-        ws: u32,
         from: &TaskId,
         slot: &str,
         owner: Owner,
     ) -> Result<Pulled, String> {
-        let (seq, id) = (self.ctx.agent_seq.clone(), from.clone());
+        let id = from.clone();
         let source = self
             .ctx
             .with_memory(move |mem| {
-                let store = TaskStore::new(mem, HOST_OWNER, seq.as_ref());
-                match store.task_run(&id)? {
-                    Some(run) => Ok(Some(run)),
-                    None => store.get(ws, &id),
-                }
+                TaskStore::locate(mem, &id).map(|found| found.map(|(run, _)| run))
             })
             .map_err(|e| format!("task {from} not read: {e}"))?;
         let none = || format!("task {from} passed no pool element at '{slot}'");
@@ -571,27 +491,18 @@ impl HostExecutor {
         if source.state != TaskState::Succeeded {
             return Err(none());
         }
-        // 실행 기록은 다른 workspace 에서 돈 실행의 요소도 넘겨받는다.
+        // 다른 workspace 에서 돈 실행의 요소도 넘겨받는다.
         let ws = source.workspace_id;
         let pools = &self.ctx.pools;
-        // 앞 task 의 자리가 비었으면, 그 사이 끝난 task 의 정리(종결 처리나 주기 점검)가 이 필드로 이미 옮긴
-        // 것일 수 있다. 미리 읽은 내 자리로 결론을 내리지 않고 지금 이어져 있는지 다시 본다.
-        let arrived = |owner: &Owner| {
-            if pools.connected(owner) {
-                Ok(Pulled::Done)
-            } else {
-                Err(none())
-            }
-        };
         let held = pools.held_by_tasks(Some((ws, from)));
         let Some(held) = held.into_iter().find(|h| h.slot == slot) else {
-            return arrived(&owner);
+            return Err(none());
         };
         let from_owner = Owner::task(ws, from, slot);
-        match pools.try_transfer(&held.pool, &held.element.id, &from_owner, owner.clone()) {
+        match pools.try_transfer(&held.pool, &held.element.id, &from_owner, owner) {
             Moved::Done(_) => Ok(Pulled::Done),
             Moved::NotSaved => Ok(Pulled::NotSaved),
-            Moved::NotHeld => arrived(&owner),
+            Moved::NotHeld => Err(none()),
         }
     }
 
@@ -604,7 +515,10 @@ impl HostExecutor {
         what: &str,
         listed: bool,
     ) -> DispatchOutcome {
+        // 바로 받을 수 있을 때만 받기로 한 실행은 정의의 대기 정책과 관계없이 기다리지 않는다.
+        let at_once = placed::wants_immediate_admission(&task.metadata);
         let policy = match UnavailablePolicy::from_metadata(&task.metadata) {
+            Ok(_) if at_once => UnavailablePolicy::Fail,
             Ok(policy) => policy,
             Err(e) => return DispatchOutcome::PermanentFail(e),
         };
@@ -624,7 +538,12 @@ impl HostExecutor {
             UnavailablePolicy::WaitFor(ms) => format!("after waiting {ms} ms"),
             _ => "and the task does not wait".to_string(),
         };
-        DispatchOutcome::PermanentFail(format!("{what} is not available {limit}"))
+        let why = format!("{what} is not available {limit}");
+        DispatchOutcome::PermanentFail(if at_once {
+            FailureCode::AdmissionBusy.message(why)
+        } else {
+            why
+        })
     }
 
     /// 이 task 가 쥔 요소를 모두 돌려주고 받는 중이던 요청을 그만둔다. 실행하지 못하고 끝나는 task 에 쓴다.

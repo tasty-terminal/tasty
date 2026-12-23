@@ -531,16 +531,17 @@ pub enum MemoryChangeKind {
 // ── Agent ────────────────────────────────────────────────────────────────────
 
 /// agent.task_finished 페이로드. 종료 상태로 바뀔 때만 보내며 scope는 System이다.
-/// 종결 사실과 레코드를 다시 읽을 좌표(task_id·attempt_id·revision)만 싣는다. 실패 사유와
+/// 종결 사실과 실행을 다시 읽을 좌표(run_id·attempt_id·revision)만 싣는다. 실패 사유와
 /// 결과는 레코드가 정본이므로 이 이벤트에 넣지 않고, 필요한 호출자는 agent.task_get으로 읽는다.
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct AgentTaskFinished {
-    /// 작업이 속한 workspace. 이벤트 scope는 system이다.
-    pub workspace_id: u32,
+    /// 끝난 task 실행. `agent.task_get` 의 `id` 다.
+    pub run_id: String,
+    /// 그 실행이 돌린 task 정의.
     pub task_id: String,
-    /// `succeeded` · `failed` · `cancelled` · `skipped` 넷 중 하나.
+    /// `succeeded` · `failed` · `cancelled` 셋 중 하나.
     pub state: String,
-    /// v2 task 의 실행 회차 id(`agent.task_get` 의 `attempt.id`). 회차가 없는 task 는 생략한다.
+    /// 실행 회차 id(`agent.task_get` 의 `task.attempt_id`). 시작하지 않고 끝났으면 생략한다.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attempt_id: Option<String>,
     /// 종결을 기록한 뒤 읽은 레코드 revision(`agent.task_get` 의 `revision`). 다시 읽은 레코드의
@@ -550,22 +551,6 @@ pub struct AgentTaskFinished {
     /// Durable terminal notification identity. A replay after restart retains this id.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub terminal_id: Option<String>,
-    /// 건너뛴 이유. 이유가 기록된 v2 task 만 싣는다.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub skip: Option<AgentTaskSkip>,
-}
-
-/// `agent.task_finished` 의 건너뛴 이유. `agent.task_get` 의 `skip` 과 같은 모양이다.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
-pub struct AgentTaskSkip {
-    /// `branch_not_selected`(경로가 선택되지 않음) 또는 `upstream_unavailable`(선행 결과를 쓸 수 없음).
-    pub reason: String,
-    /// `upstream_unavailable` 의 원본 task id.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub source: Option<String>,
-    /// `upstream_unavailable` 의 원본 상태.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub source_state: Option<String>,
 }
 
 /// 요구한 신호 수를 채워 barrier가 닫혔을 때 보내는 이벤트.
@@ -727,40 +712,31 @@ mod tests {
     #[test]
     fn a_finished_task_carries_its_verdict_but_not_what_it_printed() {
         let p = AgentTaskFinished {
-            workspace_id: 3,
-            task_id: "t-1716800000123-7".into(),
+            run_id: "tr-7".into(),
+            task_id: "build".into(),
             state: "failed".into(),
-            attempt_id: Some("t-1716800000123-7#2".into()),
+            attempt_id: Some("tr-7#2".into()),
             revision: Some(9),
             terminal_id: Some("terminal-identity".into()),
-            skip: None,
         };
         let s = serde_json::to_string(&p).unwrap();
         assert!(s.contains("\"state\":\"failed\""), "{s}");
-        assert!(s.contains("\"attempt_id\":\"t-1716800000123-7#2\""), "{s}");
+        assert!(s.contains("\"attempt_id\":\"tr-7#2\""), "{s}");
         assert!(s.contains("\"revision\":9"), "{s}");
-        assert!(!s.contains("skip"), "{s}");
         assert!(!s.contains("error"), "실패 사유가 실렸다: {s}");
         assert!(!s.contains("result"), "결과가 실렸다: {s}");
         assert!(!s.contains("output"), "출력이 실렸다: {s}");
     }
 
-    /// 이전 버전 호스트가 보낸 세 필드 페이로드도 읽힌다.
     #[test]
-    fn a_finished_task_without_attempt_revision_or_skip_still_parses() {
+    fn a_finished_task_without_attempt_or_revision_parses() {
         let p: AgentTaskFinished = serde_json::from_value(serde_json::json!({
-            "workspace_id": 1, "task_id": "t", "state": "skipped"
+            "run_id": "tr-1", "task_id": "t", "state": "cancelled"
         }))
         .unwrap();
         assert_eq!(p.attempt_id, None);
         assert_eq!(p.revision, None);
-        assert_eq!(p.skip, None);
-        let p: AgentTaskFinished = serde_json::from_value(serde_json::json!({
-            "workspace_id": 1, "task_id": "t", "state": "skipped",
-            "skip": {"reason": "upstream_unavailable", "source": "a", "source_state": "failed"}
-        }))
-        .unwrap();
-        assert_eq!(p.skip.and_then(|s| s.source).as_deref(), Some("a"));
+        assert_eq!(p.terminal_id, None);
     }
 
     #[test]

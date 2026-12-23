@@ -1,5 +1,5 @@
-//! workflow 헤더·실행 상태·사이클 배너·빈 상태 안내. 캔버스 위 버튼·미니맵은 공통 그래프 뷰가 그린다.
-//! 폭이 좁으면 헤더를 두 줄로 나누고 러너 상태와 순환 관계 경고는 남긴다.
+//! workflow 헤더·실행 상태·빈 상태 안내. 캔버스 위 버튼·미니맵은 공통 그래프 뷰가 그린다.
+//! 폭이 좁으면 헤더를 두 줄로 나누고 러너 상태는 남긴다.
 
 use tasty_model::WorkflowDirection;
 use tasty_type_appearance::theme::Theme;
@@ -98,23 +98,35 @@ pub fn draw_header(
                     );
                 });
             } else {
-                ui.horizontal_centered(|ui| {
-                    identity_group(ui, theme, data, &mut action);
-                    // 오른쪽부터 배치하므로 읽는 순서의 역순으로 넣는다.
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        for item in header_right_paint_order() {
-                            match item {
-                                HeaderRightItem::Refresh => {
-                                    if refresh_button(ui, theme) {
-                                        action = Some(ChromeAction::Refresh);
-                                    }
-                                }
-                                HeaderRightItem::ResumeHint => resume_hint(ui, theme, &data.runner),
-                                HeaderRightItem::Pill => runner_badge(ui, theme, &data.runner),
+                // 오른쪽 묶음을 먼저 놓고 이름은 남은 폭에 넣는다. 긴 이름이 러너 상태를 덮지 않는다.
+                let row = ui.available_rect_before_wrap();
+                let mut right = ui.new_child(
+                    egui::UiBuilder::new()
+                        .max_rect(row)
+                        .layout(egui::Layout::right_to_left(egui::Align::Center)),
+                );
+                // 오른쪽부터 배치하므로 읽는 순서의 역순으로 넣는다.
+                for item in header_right_paint_order() {
+                    match item {
+                        HeaderRightItem::Refresh => {
+                            if refresh_button(&mut right, theme) {
+                                action = Some(ChromeAction::Refresh);
                             }
                         }
-                    });
-                });
+                        HeaderRightItem::ResumeHint => resume_hint(&mut right, theme, &data.runner),
+                        HeaderRightItem::Pill => runner_badge(&mut right, theme, &data.runner),
+                    }
+                }
+                let name_right =
+                    (right.min_rect().left() - theme.spacing_sm.value()).max(row.left());
+                let mut left = ui.new_child(
+                    egui::UiBuilder::new()
+                        .max_rect(row.with_max_x(name_right))
+                        .layout(egui::Layout::left_to_right(egui::Align::Center)),
+                );
+                identity_group(&mut left, theme, data, &mut action);
+                // 러너 상태가 줄보다 높으면 헤더도 그만큼 높다.
+                ui.advance_cursor_after_rect(row.union(right.min_rect()).union(left.min_rect()));
             }
         });
 
@@ -146,33 +158,30 @@ fn identity_group(
         theme.workflow_chrome_fg().to_egui(),
     ));
     hspace(ui, theme.spacing_xs);
-    if let Some(picked) = workflow_picker(ui, theme, data) {
+    let count = data.current.as_ref().map(|graph| {
+        ui.painter().layout_no_wrap(
+            graph.run.header_count(),
+            tasty_ui_widgets::label_font(theme.font_size_caption.value()),
+            theme.workflow_header_count_fg().to_egui(),
+        )
+    });
+    // 이름은 진행률이 쓸 폭을 남기고 줄인다. 전체 이름은 펼친 목록에 있다.
+    let reserved = count.as_ref().map_or(0.0, |galley| {
+        galley.size().x + theme.spacing_sm.value() + ui.spacing().item_spacing.x * 2.0
+    });
+    let name_width = (ui.available_width() - reserved).max(0.0);
+    let picked = ui
+        .scope(|ui| {
+            ui.set_max_width(name_width);
+            workflow_picker(ui, theme, data)
+        })
+        .inner;
+    if let Some(picked) = picked {
         *action = Some(ChromeAction::SelectWorkflow(picked));
     }
-    if let Some(graph) = &data.current {
+    if let Some(count) = count {
         hspace(ui, theme.spacing_sm);
-        // 실행은 task 가 아니라 job 을 세고 실행의 상태 값을 뒤에 적는다.
-        let count = match &graph.run {
-            Some(run) => run.header_count(),
-            None => {
-                let (skipped, not_selected) = graph.skip_counts();
-                format!(
-                    "{}{}",
-                    t_fmt2(
-                        "workflow.header.progress",
-                        &graph.done.to_string(),
-                        &graph.total().to_string(),
-                    ),
-                    super::model::skip_count_suffix(skipped, not_selected)
-                )
-            }
-        };
-        ui.label(
-            egui::RichText::new(count)
-                .family(tasty_ui_widgets::label_font_family())
-                .size(theme.font_size_caption.value())
-                .color(theme.workflow_header_count_fg().to_egui()),
-        );
+        ui.label(count);
     }
 }
 
@@ -197,10 +206,13 @@ fn workflow_picker(ui: &mut egui::Ui, theme: &Theme, data: &WorkflowData) -> Opt
         .unwrap_or_else(|| t("workflow.header.no_workflow").to_string());
 
     if data.workflows.len() <= 1 {
-        ui.label(
-            egui::RichText::new(current_name)
-                .size(theme.font_size_body.value())
-                .color(theme.workflow_chrome_fg().to_egui()),
+        ui.add(
+            egui::Label::new(
+                egui::RichText::new(current_name)
+                    .size(theme.font_size_body.value())
+                    .color(theme.workflow_chrome_fg().to_egui()),
+            )
+            .truncate(),
         );
         return None;
     }
@@ -209,6 +221,7 @@ fn workflow_picker(ui: &mut egui::Ui, theme: &Theme, data: &WorkflowData) -> Opt
     tasty_egui_theme::with_popover_frame(ui, theme, |ui| {
         egui::ComboBox::from_id_salt("workflow_picker")
             .selected_text(current_name)
+            .truncate()
             .show_ui(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 for entry in &data.workflows {
@@ -406,53 +419,6 @@ pub fn draw_detail_backbar_actions(
         .map(ChromeAction::from)
 }
 
-/// 사이클 배너. 사이클이면 그래프는 그리되 "이 그래프는 완주할 수 없다" 를 알린다.
-pub fn draw_cycle_banner(ui: &mut egui::Ui, theme: &Theme, cycle: &[String]) {
-    let fg = theme.workflow_cycle_fg().to_egui();
-    let dock = egui::Frame::NONE
-        .fill(theme.workflow_cycle_bg().to_egui())
-        .inner_margin(margin_sym(theme.spacing_md, theme.spacing_xs))
-        .show(ui, |ui| {
-            ui.set_height(theme.workflow_cycle_height().value());
-            ui.horizontal_centered(|ui| {
-                ui.add(icons::ALERT_TRIANGLE.image(theme.icon_glyph_size_sm.value(), fg));
-                hspace(ui, theme.spacing_sm);
-                ui.label(
-                    egui::RichText::new(t_count(
-                        "workflow.cycle.lead",
-                        cycle.len() as u64,
-                        &[&cycle.len().to_string()],
-                    ))
-                    .size(theme.font_size_caption.value())
-                    .color(fg),
-                );
-                // 첫 ID를 끝에 다시 붙여 순환 관계를 표시한다.
-                let path = match cycle.first() {
-                    Some(head) => format!("{} \u{2192} {head}", cycle.join(" \u{2192} ")),
-                    None => String::new(),
-                };
-                hspace(ui, theme.spacing_xs);
-                ui.label(
-                    egui::RichText::new(path)
-                        .monospace()
-                        .size(theme.font_size_caption.value())
-                        .color(theme.text_secondary().to_egui()),
-                );
-            });
-        })
-        .response
-        .rect;
-
-    ui.painter().hline(
-        dock.x_range(),
-        dock.max.y,
-        egui::Stroke::new(
-            theme.border_width.value(),
-            theme.workflow_cycle_border().to_egui(),
-        ),
-    );
-}
-
 /// workflow가 없거나 지정한 workflow가 사라진 경우를 구분해 가운데 안내한다.
 pub fn draw_empty(
     ui: &mut egui::Ui,
@@ -492,6 +458,7 @@ pub fn is_empty(graph: Option<&WorkflowGraphData>) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use super::super::model::{WorkflowListEntry, WorkflowStatus, fixtures};
     use super::*;
 
     #[test]
@@ -506,6 +473,74 @@ mod tests {
             ],
             "오른쪽부터 배치하므로 새로고침을 먼저 추가해야 상태 표시 오른쪽에 놓인다"
         );
+    }
+
+    /// 긴 이름은 줄이고, 이름·진행률·러너 상태가 이 순서로 겹치지 않는다. 짧은 이름은 줄이지 않는다.
+    #[test]
+    fn a_long_name_leaves_room_for_the_count_and_the_runner() {
+        crate::i18n::init("en");
+        let theme = tasty_themes::mocha_fallback();
+        let long = "a-very-long-workflow-name-".repeat(8);
+        for (name, entries, elided) in [
+            (long.as_str(), 1, true),
+            (long.as_str(), 2, true),
+            ("short", 1, false),
+            ("short", 2, false),
+        ] {
+            let mut data = fixtures::chain("wf", &[("a", WorkflowStatus::Succeeded)]);
+            data.current.as_mut().expect("graph").name = name.to_owned();
+            let entry = WorkflowListEntry {
+                id: "wf".to_owned(),
+                name: name.to_owned(),
+                rollup: WorkflowStatus::Succeeded,
+                task_count: 1,
+            };
+            data.workflows = vec![entry; entries];
+            data.runner.running = true;
+            let count = data.current.as_ref().expect("graph").run.header_count();
+
+            let ctx = tasty_egui_theme::new_context();
+            let size = egui::vec2(1068.0, 200.0);
+            let raw = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                ..Default::default()
+            };
+            let mut output = ctx.run_pass(raw, |ctx| {
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default()
+                        .frame(egui::Frame::NONE)
+                        .show(root_ui, |ui| {
+                            draw_header(ui, &theme, &data, size.x);
+                        });
+                });
+            });
+            output.textures_delta.clear();
+            let text = |wanted: &dyn Fn(&str) -> bool| {
+                output
+                    .shapes
+                    .iter()
+                    .find_map(|clipped| match &clipped.shape {
+                        egui::Shape::Text(t) if wanted(t.galley.text()) => {
+                            Some((t.visual_bounding_rect(), t.galley.elided))
+                        }
+                        _ => None,
+                    })
+                    .expect("header text")
+            };
+            let (name_rect, name_elided) = text(&|s| s == name);
+            let (count_rect, _) = text(&|s| s == count);
+            let (runner_rect, _) = text(&|s| s.starts_with("Runner"));
+            assert_eq!(name_elided, elided, "{name} with {entries} entries");
+            assert!(
+                name_rect.right() < count_rect.left(),
+                "{name_rect} {count_rect}"
+            );
+            assert!(
+                count_rect.right() < runner_rect.left(),
+                "{count_rect} {runner_rect}"
+            );
+            assert!(runner_rect.right() < size.x);
+        }
     }
 
     /// 재개 힌트 캡션도 같은 줄에 놓이므로 같은 뒤집기를 받는다.

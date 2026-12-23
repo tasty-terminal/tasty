@@ -16,6 +16,9 @@ struct SavedAssignment {
     #[serde(default)]
     same_machine: bool,
     since_ms: u64,
+    /// 확보하기 전에 쥐고 있던 터미널. 확보된 요소에만 있다.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    origin: Option<Origin>,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -43,7 +46,8 @@ pub(super) enum Wrote {
 }
 
 impl PoolManager {
-    /// 저장된 배정을 되살린다. task 의 배정은 그대로 두고 러너가 task 의 상태를 보고 정리한다. 터미널의
+    /// 저장된 배정을 되살린다. task 의 배정은 그대로 두고 러너가 task 의 상태를 보고 정리한다. 확보된 요소도
+    /// 그대로 두고 확보한 쪽이 정리한다. 다만 프로세스를 적지 않은 터미널로는 돌아갈 수 없다. 터미널의
     /// 배정은 프로세스를 적은 것만, 그 프로세스가 살아 있고(생사를 판정하지 못하면 살아 있는 것으로 본다) 사용
     /// 시간이 남았을 때 남긴다. surface 만 적힌 배정은 그 surface 가 이 프로세스의
     /// 것이 아니므로 남기지 않는다.
@@ -72,19 +76,21 @@ impl PoolManager {
         for (name, pool) in saved.pools {
             let at = state.pools.entry(name.clone()).or_default();
             at.created = pool.created;
-            for (id, a) in pool.assigned {
+            for (id, mut a) in pool.assigned {
                 let keep = match &a.owner {
-                    Owner::Task { .. } => true,
+                    Owner::Task { .. } | Owner::Held { .. } => true,
                     Owner::Terminal(t) => {
                         t.pid.is_some() && super::terminal::terminal_alive(t, now)
                     }
-                    Owner::Admission { .. } => false,
                 };
                 if !keep {
                     tracing::info!(
                         "pool '{name}': element '{id}' returned at start, its holder is gone"
                     );
                     continue;
+                }
+                if let Some(origin) = &mut a.origin {
+                    origin.closed |= origin.terminal.pid.is_none();
                 }
                 terminals |= matches!(a.owner, Owner::Terminal(_));
                 last_since = last_since.max(a.since_ms);
@@ -94,9 +100,8 @@ impl PoolManager {
                     same_machine: a.same_machine,
                     phase: Phase::Held,
                     since_ms: a.since_ms,
-                    origin: None,
+                    origin: a.origin,
                     orphaned: false,
-                    owed: false,
                     recounting: false,
                 });
             }
@@ -189,25 +194,19 @@ impl PoolManager {
                     value: a.value.clone(),
                     same_machine: a.same_machine,
                     since_ms: *since_ms,
+                    origin: a.origin_for(owner),
                 });
             let Some(entry) = entry else {
                 return Wrote::Failed;
             };
             let at = saved.pools.entry((*pool).to_string()).or_default();
-            if matches!(owner, Owner::Admission { .. }) {
-                at.assigned.remove(*element_id);
-            } else {
-                at.assigned.insert((*element_id).to_string(), entry);
-            }
+            at.assigned.insert((*element_id).to_string(), entry);
         }
         drop(state);
         self.write_unless(&saved, stop)
     }
 
-    /// 파일에 쓸 표. 받는 중이거나 반납 뒤 정리 중인 배정은 넣지 않는다. 접수 중인 임시 주인의 배정은, 터미널이
-    /// 쥐고 있던 것이면 그 터미널의 것으로 그 터미널이 받은 시각과 함께 적고(접수가 끝나기 전에 호스트가
-    /// 멈추면 [`Self::restore`] 의 조건에 맞을 때 그 터미널의 같은 배정으로 되살아난다) 새로 받은 것이면 넣지 않는다. 그 터미널의 surface 가 그 사이
-    /// 닫혔으면 그 배정은 끝난 것이라 넣지 않는다.
+    /// 파일에 쓸 표. 받는 중이거나 반납 뒤 정리 중인 배정은 넣지 않는다.
     fn snapshot(state: &State) -> Saved {
         let mut saved = Saved::default();
         for (name, pool) in &state.pools {
@@ -215,21 +214,15 @@ impl PoolManager {
                 .assigned
                 .iter()
                 .filter(|(_, a)| a.phase.is_held())
-                .filter_map(|(id, a)| {
-                    let (owner, since_ms) = match (&a.owner, &a.origin) {
-                        (Owner::Admission { .. }, Some(origin)) if !origin.closed => {
-                            (Owner::Terminal(origin.terminal.clone()), origin.since_ms)
-                        }
-                        (Owner::Admission { .. }, _) => return None,
-                        (owner, _) => (owner.clone(), a.since_ms),
-                    };
+                .map(|(id, a)| {
                     let saved = SavedAssignment {
-                        owner,
+                        owner: a.owner.clone(),
                         value: a.value.clone(),
                         same_machine: a.same_machine,
-                        since_ms,
+                        since_ms: a.since_ms,
+                        origin: a.origin.clone(),
                     };
-                    Some((id.clone(), saved))
+                    (id.clone(), saved)
                 })
                 .collect();
             if !assigned.is_empty() || !pool.created.is_empty() {

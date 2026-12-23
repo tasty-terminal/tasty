@@ -5,31 +5,14 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use tasty_ipc::caller::CallerContext;
-use tasty_ipc::protocol::{JsonRpcRequest, JsonRpcResponse};
+use tasty_ipc::protocol::JsonRpcResponse;
 use tasty_utils::local_path::LocalPathExt as _;
 use tasty_utils::test_wait::holds_by_every;
 
 use super::super::ReplyTo;
-use super::super::cli_entry_tests::test_core_builder;
 use super::super::pipeline::deferred::MemoryReplies;
+use super::host::{Host, plain};
 use crate::app::services::AppServices;
-
-fn call(core: &mut AppServices, method: &str, params: Value) -> JsonRpcResponse {
-    let (mut state, mut engine_session) = crate::state::tests::test_state();
-    let mut engine = engine_session.borrow_mut();
-    let request = JsonRpcRequest {
-        caller_agent_id: None,
-        response_timeout_ms: None,
-        idempotency_key: None,
-        session_token: None,
-        jsonrpc: "2.0".into(),
-        id: Some(json!(1)),
-        method: method.into(),
-        params,
-    };
-    let caller = CallerContext::local();
-    super::super::handle_with_caller(core, &mut state, &mut engine, &request, &caller)
-}
 
 /// reduce 를 요청하고, 미룬 답을 원 호출자의 통로에 붙인다.
 fn start_reduce(core: &AppServices, params: &Value) -> mpsc::Receiver<JsonRpcResponse> {
@@ -54,22 +37,10 @@ fn answered(core: &AppServices, rx: &mpsc::Receiver<JsonRpcResponse>) -> JsonRpc
     answer.expect("an answer to the reduce")
 }
 
-fn ended_task(core: &mut AppServices) -> String {
-    let created = call(
-        core,
-        "agent.task_create",
-        json!({"name": "t", "command": {"kind": "run", "command": ["true"]}}),
-    );
-    let id = created.result.expect("create")["id"]
-        .as_str()
-        .unwrap()
-        .to_string();
-    assert!(
-        call(core, "agent.task_cancel", json!({"id": id}))
-            .result
-            .is_some()
-    );
-    id
+fn ended_task(host: &mut Host) -> String {
+    let task_run = host.task_run(plain());
+    host.ok("agent.task_cancel", json!({ "id": task_run }));
+    task_run
 }
 
 #[cfg(unix)]
@@ -77,35 +48,36 @@ fn ended_task(core: &mut AppServices) -> String {
 fn other_requests_are_answered_while_a_custom_reduce_runs() {
     let dir = tempfile::tempdir().unwrap();
     let gate = dir.path().join_local("gate");
-    let mut core = test_core_builder().build().expect("core");
-    let task = ended_task(&mut core);
+    let mut host = Host::new();
+    let task = ended_task(&mut host);
     // 문이 열릴 때까지 끝나지 않는다. 상한은 시험이 실패했을 때 셸을 남기지 않기 위한 것이다.
     let command = format!(
         "i=0; until [ -e '{}' ] || [ $i -ge 1200 ]; do sleep 0.05; i=$((i+1)); done; echo 7",
         gate.display()
     );
     let params = json!({"inputs": [task], "strategy": {"kind": "custom", "command": command}});
-    let reduce = start_reduce(&core, &params);
+    let reduce = start_reduce(&host.core, &params);
 
-    let listed = call(&mut core, "agent.task_list", json!({}));
-    let tasks = listed.result.expect("an answer during the reduce");
-    assert_eq!(tasks["tasks"].as_array().map(Vec::len), Some(1));
-    assert!(MemoryReplies::poll(&core).is_empty());
+    // reduce 가 도는 동안의 답이다.
+    assert_eq!(host.ok("agent.task_list", json!({}))["total"], 1);
+    assert!(MemoryReplies::poll(&host.core).is_empty());
     assert!(reduce.try_recv().is_err(), "the reduce has not ended");
 
     std::fs::write(&gate, "").unwrap();
-    let value = answered(&core, &reduce).result.expect("the reduced value");
+    let value = answered(&host.core, &reduce)
+        .result
+        .expect("the reduced value");
     assert_eq!(value["value"], 7);
 }
 
 #[test]
 fn a_custom_reduce_reports_what_went_wrong() {
-    let mut core = test_core_builder().build().expect("core");
-    let task = ended_task(&mut core);
+    let mut host = Host::new();
+    let task = ended_task(&mut host);
     let fails = |inputs: Value, command: &str| {
         let params = json!({"inputs": inputs, "strategy": {"kind": "custom", "command": command}});
-        let reduce = start_reduce(&core, &params);
-        answered(&core, &reduce).error.expect("an error")
+        let reduce = start_reduce(&host.core, &params);
+        answered(&host.core, &reduce).error.expect("an error")
     };
     let failed = fails(json!([task]), "exit 3");
     assert!(failed.message.contains("exit_code=3"), "{failed:?}");

@@ -7,7 +7,6 @@ use tasty_ui_widgets::{
     GraphNodeVisual, GraphPainter, GraphView, draw_graph_canvas, paint_workflow_card,
 };
 
-use super::chrome;
 use super::node;
 use super::{Graph, Node, Plot, PlotEdge};
 use crate::catalog::spec::{self, StageVariant, TokenChip};
@@ -16,7 +15,7 @@ use crate::i18n::t;
 /// 표본 그래프의 카드·간선 잉크. 본체 workflow painter의 규칙을 표본 상태로 다시 쓴 것이다.
 pub struct SamplePainter<'a> {
     /// 실행의 job 층. 틀과 job 선이 읽는다.
-    pub run: Option<&'a super::run::Run>,
+    pub run: &'a super::run::Run,
 }
 
 impl GraphPainter<Plot<'_>> for SamplePainter<'_> {
@@ -86,7 +85,7 @@ impl GraphPainter<Plot<'_>> for SamplePainter<'_> {
             FrameEdgeTarget::Frame(job) => (
                 theme.workflow_edge_depends(),
                 None,
-                self.run.is_some_and(|run| run.needs_blocked(from, job)),
+                self.run.needs_blocked(from, job),
             ),
             FrameEdgeTarget::Node(node) => (
                 theme.workflow_edge_from_job(),
@@ -119,15 +118,13 @@ impl GraphPainter<Plot<'_>> for SamplePainter<'_> {
         frame: usize,
         vis: &GraphFrameVisual,
     ) {
-        if let Some(job) = self.run.and_then(|run| run.jobs.get(frame)) {
+        if let Some(job) = self.run.jobs.get(frame) {
             super::run::paint_frame(painter, theme, rect, job, vis);
         }
     }
 
     fn frame_hover_text(&self, frame: usize) -> String {
-        self.run
-            .map(|run| run.hover_text(frame))
-            .unwrap_or_default()
+        self.run.hover_text(frame)
     }
 }
 
@@ -244,9 +241,7 @@ fn paint_view(
     let plot = Plot::new(graph);
     let layout = view.layout(Some(&plot), &super::layout_config(theme, dir));
     let labels = chrome_labels();
-    let painter = SamplePainter {
-        run: graph.run.as_ref(),
-    };
+    let painter = SamplePainter { run: &graph.run };
     let props = GraphCanvasProps {
         full_width,
         canvas_bg: bed.unwrap_or_else(|| theme.workflow_canvas_bg().to_egui()),
@@ -266,9 +261,6 @@ fn paint_view(
             theme,
         );
         ui.data_mut(|d| d.insert_temp(dir_key, dir));
-    }
-    if let Some(cycle) = &graph.cycle {
-        chrome::paint_cycle_banner(ui, theme, rect, cycle);
     }
 }
 
@@ -363,9 +355,11 @@ pub fn draw_states(ui: &mut egui::Ui, theme: &Theme) {
     let mut small = super::build_workflow();
     small.id = "small".into();
     small.nodes.truncate(3);
+    let small = small.in_one_job();
     let mut empty = super::build_workflow();
     empty.id = "empty".into();
     empty.nodes.clear();
+    empty.run.jobs.clear();
     let wide = theme.workflow_popup_width().value();
     let h = theme.measure_sm.value();
     let narrow = super::surface::NARROW_STAGE_WIDTH.value();
@@ -509,18 +503,6 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
 /// LOD Spec 안에 들어가는 55 노드 무대.
 pub fn dense_stage(ui: &mut egui::Ui, theme: &Theme) {
     let graph = super::dense_workflow();
-    stage(
-        ui,
-        theme,
-        &graph,
-        Orientation::TopDown,
-        theme.measure_sm.value(),
-    );
-}
-
-/// 사이클 Spec 안에 들어가는 무대 — 배너가 떠도 그래프는 계속 그린다.
-pub fn cycle_stage(ui: &mut egui::Ui, theme: &Theme) {
-    let graph = super::cycle_workflow();
     stage(
         ui,
         theme,

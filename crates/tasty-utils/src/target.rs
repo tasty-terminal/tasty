@@ -49,7 +49,7 @@ mod tests {
 
     #[test]
     fn an_absence_is_recognised_for_any_id_of_its_kind_only() {
-        let msg = unowned_target_message("workspace", 4, "agent.workflow_get");
+        let msg = unowned_target_message("workspace", 4, "workspace.close");
         assert!(says_no_live(&msg, "workspace"));
         assert!(!says_no_live(&msg, "surface"));
         assert!(!says_no_live("no live workspace is selected", "workspace"));

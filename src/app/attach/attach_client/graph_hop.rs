@@ -22,10 +22,10 @@ impl App {
             }
         }
         let memory = self.services.memory_access().clone();
-        let budget = self.services.tasks.budget().clone();
+        let cards = self.services.tasks.cards();
         for (peer, id, workspace) in hops::workflows::requests() {
             if !self.any_engine(|engine| {
-                hops::workflows::poll(engine, &memory, &budget, &hub, peer, id, workspace)
+                hops::workflows::poll(engine, &memory, &cards, &hub, peer, id, workspace)
             }) {
                 hops::workflows::fail(peer, id, tasty_ipc::graph_hop::Gap::Gone);
             }

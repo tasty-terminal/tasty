@@ -1,152 +1,74 @@
 //! 실행의 job 층과 입력 대기가 화면 데이터로 옮겨지는지.
 
 use serde_json::json;
-use tasty_agent::task::workflow::record::{Blocking, RunState};
-use tasty_agent::task::workflow::run::{JobState, StartWhen};
-use tasty_agent::task::{JobView, RunView, WaitingOn};
-use tasty_agent::{OnFailure, SkipReason, Task, TaskCommand, TaskState, WorkflowSummary};
 use tasty_ui_widgets::GraphData as _;
+use tasty_workflow::{Blocking, JobState, NotStarted, SlotState, StartWhen};
+use tasty_workflow_runtime::view::{EdgeView, JobView};
 
 use super::super::*;
-
-fn task(id: &str, state: TaskState) -> Task {
-    Task {
-        id: id.to_string(),
-        workspace_id: 1,
-        name: id.to_string(),
-        command: TaskCommand::Run {
-            command: vec!["true".to_string()],
-            cwd: None,
-        },
-        depends_on: Vec::new(),
-        state,
-        created_at: 0,
-        started_at: None,
-        finished_at: None,
-        result: None,
-        on_failure: OnFailure::Abort,
-        metadata: serde_json::Value::Null,
-        reserved_for_fallback: false,
-        created_by_surface: None,
-        contract: None,
-        typed_result: None,
-        graph_id: None,
-        input_snapshot: None,
-        accepted: None,
-        report_token: None,
-        attempt: None,
-        route: None,
-        skip: None,
-        run: None,
-    }
-}
-
-fn summary() -> WorkflowSummary {
-    WorkflowSummary {
-        created_by_surfaces: Vec::new(),
-        id: "w:r1".to_string(),
-        workspace_id: 1,
-        name: "release".to_string(),
-        kind: "run",
-        task_count: 0,
-        state_counts: Default::default(),
-        attention: vec![],
-        activity_counts: Default::default(),
-        rollup_state: "running",
-        created_at: 0,
-        updated_at: 0,
-        root_task_ids: Vec::new(),
-        has_cycle: false,
-        task_ids: Vec::new(),
-    }
-}
-
-fn job(id: &str, state: JobState, needs: &[&str], tasks: &[&str]) -> JobView {
-    JobView {
-        id: id.to_string(),
-        needs: needs.iter().map(|s| s.to_string()).collect(),
-        start_when: StartWhen::AllSucceeded,
-        graph_id: format!("g-{id}"),
-        state,
-        opened_at: None,
-        finished_at: None,
-        not_started: None,
-        result: None,
-        task_ids: tasks.iter().map(|s| s.to_string()).collect(),
-        waiting_on: Vec::new(),
-        judgment_pending: false,
-    }
-}
-
-fn run_view(jobs: Vec<JobView>) -> RunView {
-    RunView {
-        timing: Default::default(),
-        attention: vec![],
-        parent: None,
-        children: Default::default(),
-        run_id: "r1".to_string(),
-        name: Some("release".to_string()),
-        state: RunState::Open,
-        created_at: 0,
-        finished_at: None,
-        durability: Default::default(),
-        request_key: None,
-        inputs: Default::default(),
-        job_state_counts: Default::default(),
-        jobs,
-    }
-}
+use crate::runtime::workflow_query::fixtures::{card, cards, job, run, run_of, slot, slot_in};
 
 /// build(성공) → docs(실패) → site(모두 성공 조건이라 미시작), notify(모두 종결 조건이라 활성).
 /// notify 의 task 는 docs 의 결과를 읽는다.
 fn sample() -> WorkflowGraphData {
     crate::i18n::init("en");
-    let mut report = task("n_report", TaskState::Ready);
-    report.contract = Some(
-        serde_json::from_value(json!({"contract_version": 2,
-            "input_schema": {"type": "object", "fields": {"v": {"type": "json"}}},
-            "bindings": {"v": {"from_job": "docs"}}}))
-        .expect("contract"),
+    let deploy = SlotView {
+        skip: Some(SkipReason::JobNotStarted),
+        ..slot_in("s_deploy", SlotState::Skipped)
+    };
+    let site = JobView {
+        not_started: Some(NotStarted {
+            blocking: vec![Blocking {
+                job: "docs".into(),
+                state: JobState::Failed,
+            }],
+        }),
+        ..job("site", JobState::NotStarted, &["docs"], vec![deploy])
+    };
+    let notify = JobView {
+        start_when: StartWhen::AllFinished,
+        ..job(
+            "notify",
+            JobState::Active,
+            &["docs"],
+            vec![slot("n_report", Some("tr-report"))],
+        )
+    };
+    let compile = slot_in("b_compile", SlotState::Succeeded);
+    let docs = slot_in("d_build", SlotState::Failed);
+    let mut run = run_of(
+        "r1",
+        vec![
+            job("build", JobState::Succeeded, &[], vec![compile]),
+            job("docs", JobState::Failed, &["build"], vec![docs]),
+            site,
+            notify,
+            job(
+                "publish",
+                JobState::Pending,
+                &["notify"],
+                vec![slot("p_upload", None)],
+            ),
+        ],
     );
-    let mut deploy = task("s_deploy", TaskState::Skipped);
-    deploy.skip = Some(SkipReason::JobNotStarted);
-    let tasks = [
-        task("b_compile", TaskState::Succeeded),
-        task(
-            "d_build",
-            TaskState::Failed {
-                error: "exit 1".into(),
-            },
-        ),
-        deploy,
-        report,
-        task("p_upload", TaskState::Waiting),
-    ];
-    let mut site = job("site", JobState::NotStarted, &["docs"], &["s_deploy"]);
-    site.not_started = Some(vec![Blocking {
-        job: "docs".into(),
-        state: JobState::Failed,
-    }]);
-    let mut notify = job("notify", JobState::Active, &["docs"], &["n_report"]);
-    notify.start_when = StartWhen::AllFinished;
-    notify.waiting_on = vec![WaitingOn {
-        task: "n_report".into(),
-        state: "ready".into(),
-    }];
-    let view = run_view(vec![
-        job("build", JobState::Succeeded, &[], &["b_compile"]),
-        job("docs", JobState::Failed, &["build"], &["d_build"]),
-        site,
-        notify,
-        job("publish", JobState::Pending, &["notify"], &["p_upload"]),
-    ]);
-    build_graph(&summary(), &tasks, Some(&view))
+    let from_job = EdgeView {
+        from: EdgeFrom::Job("docs".into()),
+        to: "n_report".into(),
+        kind: EdgeKind::FromJob,
+        selection: None,
+    };
+    run.edges = vec![from_job.clone(), from_job];
+    build_graph(
+        &run,
+        &cards(vec![card("tr-report", TaskState::Ready)]),
+        &TaskDefs::new(),
+    )
 }
 
 #[test]
 fn a_run_carries_its_jobs_frames_and_job_result_edges() {
     let g = sample();
-    let run = g.run.as_ref().expect("job layer");
+    let run = &g.run;
     assert_eq!(
         g.frame_keys(),
         [
@@ -173,11 +95,11 @@ fn a_run_carries_its_jobs_frames_and_job_result_edges() {
     );
     assert_eq!(
         g.nodes[2].job,
-        Some(NodeJob {
+        NodeJob {
             index: 2,
             name: "site".into(),
             status: JobStatus::NotStarted
-        })
+        }
     );
     assert_eq!(
         run.counts(),
@@ -195,7 +117,7 @@ fn a_run_carries_its_jobs_frames_and_job_result_edges() {
 #[test]
 fn a_needs_edge_recedes_only_when_it_blocks_the_start_condition() {
     let g = sample();
-    let run = g.run.as_ref().unwrap();
+    let run = &g.run;
     assert!(run.needs_blocked(1, 2), "docs 실패 → site(모두 성공)");
     assert!(!run.needs_blocked(1, 3), "docs 실패 → notify(모두 종결)");
     assert!(!run.needs_blocked(0, 1), "build 성공 → docs");
@@ -204,7 +126,7 @@ fn a_needs_edge_recedes_only_when_it_blocks_the_start_condition() {
 #[test]
 fn job_and_task_hover_lines_name_the_job_reason() {
     let g = sample();
-    let run = g.run.as_ref().unwrap();
+    let run = &g.run;
     assert_eq!(
         run.hover_text(2),
         "site \u{2014} Not started\nWhy: A prerequisite job finished without meeting the start condition"
@@ -232,14 +154,13 @@ fn job_and_task_hover_lines_name_the_job_reason() {
 #[test]
 fn a_deferred_result_rides_after_the_job_label() {
     crate::i18n::init("en");
-    let mut done = job("test", JobState::Active, &[], &["t"]);
-    done.judgment_pending = true;
+    let done = slot_in("t", SlotState::Succeeded);
     let g = build_graph(
-        &summary(),
-        &[task("t", TaskState::Succeeded)],
-        Some(&run_view(vec![done])),
+        &run("r1", vec![("test", vec![done])]),
+        &Cards::new(),
+        &TaskDefs::new(),
     );
-    let run = g.run.as_ref().unwrap();
+    let run = &g.run;
     assert_eq!(run.jobs[0].status_label(), "Active \u{b7} Result pending");
     assert_eq!(
         run.hover_text(0),
@@ -248,17 +169,29 @@ fn a_deferred_result_rides_after_the_job_label() {
     assert_eq!((run.jobs[0].tasks_final, run.jobs[0].tasks_total), (1, 1));
 }
 
-fn waiting(id: &str, command: TaskCommand, wait: serde_json::Value) -> Task {
-    let mut t = task(id, TaskState::Running);
-    t.command = command;
-    t.contract = Some(serde_json::from_value(json!({ "contract_version": 2 })).unwrap());
-    t.attempt = Some(
-        serde_json::from_value(json!({
-            "id": format!("{id}#1"), "number": 1, "started_at": 1_000, "input_wait": wait,
-        }))
-        .expect("attempt"),
-    );
-    t
+fn waiting(id: &str, kind: &str, wait: serde_json::Value) -> TaskRunCard {
+    TaskRunCard {
+        command_kind: kind.into(),
+        input_wait: Some(serde_json::from_value(wait).expect("wait")),
+        answer_command: Some(format!("answer {id}")),
+        ..card(id, TaskState::Running)
+    }
+}
+
+/// 자리와 task 실행의 id 가 같은 한 job 짜리 그래프.
+fn graph_of(state: SlotState, task_runs: Vec<TaskRunCard>) -> WorkflowGraphData {
+    let slots = task_runs
+        .iter()
+        .map(|c| SlotView {
+            state,
+            ..slot(&c.run_id, Some(&c.run_id))
+        })
+        .collect();
+    build_graph(
+        &run("r1", vec![("build", slots)]),
+        &cards(task_runs),
+        &TaskDefs::new(),
+    )
 }
 
 /// human_input task 와 선언한 대기는 입력 대기 카드로 보이고, 호버가 출처를 적는다.
@@ -267,28 +200,21 @@ fn input_waits_of_every_source_take_the_needs_input_look() {
     crate::i18n::init("en");
     let node = waiting(
         "approve",
-        TaskCommand::HumanInput {
-            prompt: "Ship it?".into(),
-            choices: None,
-            timeout_ms: None,
-        },
+        "human_input",
         json!({"wait_id": "1.1", "source": "node", "prompt": "Ship it?", "opened_at": 5_000,
             "choices": [{"key": "ship", "label": "Ship to stable"}, {"key": "hold"}]}),
     );
     let declared = waiting(
         "deploy",
-        TaskCommand::Run {
-            command: vec!["./deploy.sh".into()],
-            cwd: None,
-        },
+        "run",
         json!({"wait_id": "1.1", "source": "declared", "prompt": "Deploy?", "opened_at": 5_000,
             "deadline_ms": 60_000}),
     );
-    let g = build_graph(&summary(), &[node, declared], None);
+    let g = graph_of(SlotState::Requested, vec![node, declared]);
     let waited = format_duration_ms(5_000);
 
     let n = &g.nodes[0];
-    assert_eq!(n.command_kind, "human_input");
+    assert_eq!(n.command_kind.as_deref(), Some("human_input"));
     assert!(n.needs_input() && n.awaiting().is_none());
     assert_eq!(
         (n.glyph(), n.status_label(10_000).as_str()),
@@ -308,10 +234,7 @@ fn input_waits_of_every_source_take_the_needs_input_look() {
             ("hold".to_string(), None)
         ]
     );
-    assert_eq!(
-        wait.answer_command,
-        "tasty agent task-answer --id approve --wait-id 1.1 --choice <ship|hold>"
-    );
+    assert_eq!(wait.answer_command, "answer approve");
 
     let d = &g.nodes[1];
     assert_eq!(d.wait.as_ref().unwrap().from, WaitFrom::DeclaredRun);
@@ -337,29 +260,22 @@ fn input_waits_of_every_source_take_the_needs_input_look() {
 #[test]
 fn a_wait_that_closed_without_an_answer_leaves_its_reason() {
     crate::i18n::init("en");
-    let closed = |id: &str, state: TaskState, why: &str| {
-        let mut t = task(id, state);
-        t.attempt = Some(
-            serde_json::from_value(json!({
-                "id": format!("{id}#1"), "number": 1, "started_at": 1_000,
-                "input_waits_closed": [{"wait_id": "1.1", "closed": why, "closed_at": 2_000}],
-            }))
-            .expect("attempt"),
-        );
-        t
+    use tasty_agent::task::input_wait::WaitClosed;
+    let closed = |id: &str, state: TaskState, why| TaskRunCard {
+        wait_closed: Some(why),
+        ..card(id, state)
     };
     let failed = TaskState::Failed {
         error: "input_timeout".into(),
     };
-    let g = build_graph(
-        &summary(),
-        &[
-            closed("timeout", failed.clone(), "input_timeout"),
-            closed("cancel", TaskState::Cancelled, "cancelled"),
-            closed("answered", failed, "answered"),
-            closed("ok", TaskState::Succeeded, "input_timeout"),
+    let g = graph_of(
+        SlotState::Failed,
+        vec![
+            closed("timeout", failed.clone(), WaitClosed::InputTimeout),
+            closed("cancel", TaskState::Cancelled, WaitClosed::Cancelled),
+            closed("answered", failed, WaitClosed::Answered),
+            closed("ok", TaskState::Succeeded, WaitClosed::InputTimeout),
         ],
-        None,
     );
     assert_eq!(g.nodes[0].wait_closed, Some(WaitClosedWhy::InputTimeout));
     assert_eq!(
@@ -376,29 +292,30 @@ fn a_wait_that_closed_without_an_answer_leaves_its_reason() {
 #[test]
 fn a_budget_wait_relabels_a_ready_task_and_explains_itself() {
     use tasty_agent::budget::{HeldFor, TaskWait, TaskWaitWhy};
-    let mut g = build_graph(
-        &summary(),
-        &[
-            task("held", TaskState::Ready),
-            task("started", TaskState::Running),
-            task("plain", TaskState::Ready),
-        ],
-        None,
-    );
-    let wait = |id: &str, whys: &[TaskWaitWhy], held_for| TaskWait {
-        task_id: id.to_string(),
-        whys: whys.to_vec(),
-        held_for,
+    let budgeted = |id: &str, state: TaskState, whys: &[TaskWaitWhy], held_for| TaskRunCard {
+        budget_wait: Some(TaskWait {
+            task_id: id.to_string(),
+            whys: whys.to_vec(),
+            held_for,
+        }),
+        ..card(id, state)
     };
-    apply_budget_waits(
-        &mut g,
-        &[
-            wait(
+    let g = graph_of(
+        SlotState::Requested,
+        vec![
+            budgeted(
                 "held",
+                TaskState::Ready,
                 &[TaskWaitWhy::MemoryPressure, TaskWaitWhy::ProtectedFor],
                 Some(HeldFor::Task("plain".into())),
             ),
-            wait("started", &[TaskWaitWhy::InsufficientCpu], None),
+            budgeted(
+                "started",
+                TaskState::Running,
+                &[TaskWaitWhy::InsufficientCpu],
+                None,
+            ),
+            card("plain", TaskState::Ready),
         ],
     );
     let held = &g.nodes[0];

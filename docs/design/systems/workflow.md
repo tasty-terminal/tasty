@@ -2,7 +2,7 @@
 
 workflow 정의는 어떤 task가 어떤 값을 주고받는지 정한다. Tasty는 정의를 실행할 때마다 입력과 진행 상태, 결과를 따로 기록한다. 실행에 쓰는 workspace와 자원을 관리하는 머신은 서로 다른 역할을 맡는다.
 
-[다중 에이전트 협업](../../features/agent-collaboration/index.md)은 현재 제공하는 기능을, [Agent task runner](../../dev-guide/agent-runner.md)는 저장 형식과 실행 절차를 설명한다. 아래 v2 모델은 현재 구현을 기준으로 한다. workspace 독립성과 마스터를 통한 네트워크 배치는 2026-12-22 설계다. 재시작 판정, 초기화와 풀 요소 회수는 2026-12-23 설계다.
+[다중 에이전트 협업](../../features/agent-collaboration/index.md)은 현재 제공하는 기능을, [Agent task runner](../../dev-guide/agent-runner.md)는 task 하나의 실행 절차와 저장 형식을 설명한다. workflow의 정의 형식과 엔진의 판정은 이 문서에 있다. 아래 v2 모델은 현재 구현을 기준으로 한다. workspace 독립성과 마스터를 통한 네트워크 배치는 2026-12-22 설계다. 재시작 판정, 초기화와 풀 요소 회수는 2026-12-23 설계다.
 
 ## 엔진의 책임
 
@@ -14,28 +14,130 @@ workflow 정의는 어떤 task가 어떤 값을 주고받는지 정한다. Tasty
 
 | 단위 | 의미 |
 |---|---|
-| 정의 | 실행 입력과 공통 타입, job과 그 안의 task 그래프를 선언한다. 여러 곳에서 쓸 task는 이름을 붙여 선언하고 그래프에서 참조할 수 있다. |
-| 실행 | 제출한 입력을 검증하고 기본값을 채워 고정한다. 실행 ID로 task ID와 참조를 구분하므로 같은 정의를 여러 번 실행할 수 있다. |
-| job | 선행 job(`needs`)이 모두 끝나면 시작 조건을 평가한다. 기본은 모두 성공해야 열리고, `all_finished`는 성공 여부를 묻지 않는다. 조건이 맞지 않으면 job은 시작하지 않고 그 안의 task는 건너뛴다. 모든 job이 끝나면 실행이 끝난다. |
-| task와 회차 | task는 명령과 입출력 계약을 가진 실행 단위다. 실행 상태(`running`)에 들어갈 때마다 새 회차가 시작된다. |
+| task 정의 | 하는 일과 입력·출력 규칙이다. `tasks/<task id>/<판 id>.json` 파일이며 어느 workflow에서 쓰이는지 모른다. |
+| workflow 정의 | 실행 입력과 공통 타입, job과 그 안의 자리 그래프를 선언한다. |
+| 자리(slot) | job 그래프의 한 칸이다. task 정의 하나를 id로 가리키거나 다른 workflow를 부른다. 값의 출처, 순서, 실패했을 때의 처리, 전이는 자리가 갖는다. 정의의 JSON에서는 `graph.tasks`의 항목이다. |
+| workflow 실행 | 제출한 정의와 입력을 검증하고 기본값을 채워 고정한 것이다. 자리마다 쓸 task의 판도 제출할 때 고정한다. 실행 id와 자리 id로 자리 하나를 가리키므로 같은 정의를 여러 번 실행할 수 있다. |
+| job | 선행 job(`needs`)이 모두 끝나면 시작 조건을 평가한다. 기본은 모두 성공해야 열리고, `all_finished`는 성공 여부를 묻지 않는다. 조건이 맞지 않으면 job은 시작하지 않고 그 안의 자리는 건너뛴다. 모든 job이 끝나면 실행이 끝난다. |
+| task 실행과 회차 | 자리가 열리면 엔진이 요청해 만드는 실행 기록이다. 자기를 요청한 workflow를 모른다. 실행 상태(`running`)에 들어갈 때마다 새 회차가 시작된다. |
+
+두 엔진은 서로의 기록을 읽거나 쓰지 않는다. workflow 엔진은 요청 키를 주고 task 실행을 요청하고, 그 실행의 종결 보고를 받아 결과를 자리 기록에 베껴 둔다. 그래서 뒤 자리의 입력을 만들 때 task 실행 기록이 필요 없고, 각 기록을 따로 정리할 수 있다.
+
+### 정의 형식
+
+```jsonc
+{
+  "contract_version": 2,
+  "name": "review",            // 선택
+  "version": "1",              // 선택. 저장한 정의를 구분하는 이름표이고 실행에는 쓰지 않는다
+  "types": { "Verdict": { "type": "enum", "values": ["pass", "revise"] } },
+  "inputs": { "target": { "type": "string" } },
+  "jobs": [
+    { "id": "check",
+      "graph": { "tasks": [
+        { "id": "lint", "task": "lint-rust", "bindings": { "path": { "from_input": "target" } } },
+        { "id": "report", "task": "write-report", "bindings": { "code": { "from_task": "lint" } } }
+      ] },
+      "result": { "code": { "from_task": "lint" } } },
+    { "id": "notify", "needs": ["check"], "start_when": "all_finished",
+      "graph": { "tasks": [
+        { "id": "send", "task": "send-message", "bindings": { "check": { "from_job": "check" } } }
+      ] } }
+  ]
+}
+```
+
+| 자리 | 키 |
+|---|---|
+| 최상위 | `contract_version`(2), `name`, `version`, `types`, `inputs`, `tasks`(아래), `jobs` |
+| job | `id`(`[a-z0-9_-]` 1~64자), `needs`, `start_when`(`all_succeeded` 기본, `all_finished`), `graph`(`tasks` 하나), `result`(이름 → `{from_task, read?, pointer?}`) |
+| 자리 | `id`(128자 이하), `task` 또는 `call` 가운데 하나, `depends_on`, `on_failure`, `bindings`, `transitions` |
+
+모르는 키는 그 위치와 함께 거절한다. 자리 id는 실행 안에서 겹치지 않아야 한다. 자리의 참조(`depends_on`, `from_task`, 전이, fallback)는 같은 job의 자리만 가리키고, 다른 job의 값은 `needs`에 적은 job의 `from_job`으로만 받는다. 한 실행의 자리는 1000개까지다. 순환이 있는 정의는 거절한다.
+
+**task를 정의에 직접 적기.** 자리의 `task`에 id 대신 task의 내용을 적거나, 최상위 `tasks: {"<이름>": {…}}`에 내용을 두고 자리에서 `"use": "<이름>"`으로 가리킬 수 있다. 제출하거나 저장할 때 Tasty가 그 내용을 먼저 [task 정의](../../dev-guide/agent-runner.md)로 저장하고 자리에는 id만 남긴다. id는 내용에서 만들므로 같은 내용은 한 번만 저장된다. 내용에는 자리의 키(`id`, `depends_on`, `bindings`, `on_failure`, `transitions`)를 적을 수 없다.
+
+**정의 저장.** `tasty agent workflow-def-save`는 `workflows/<이름>/<버전>.json`에 정의를 저장한다. 저장된 정의의 자리는 모두 task id나 호출이다. 자리가 가리키는 판은 적지 않으며, 실행할 때 그 task의 지금 판을 쓴다.
+
+### 제출
+
+1. 정의에 직접 적은 task를 저장하고 id 참조로 바꾼다.
+2. 자리마다 가리키는 task의 지금 판을 읽어 고정한다. 제출한 뒤 task를 다시 저장해도 실행은 고정한 판을 쓴다.
+3. 고정한 판으로 참조, 타입, 순환, 기록 크기를 검사하고 실행 입력을 선언한 타입으로 검증한다. 빠진 필수 입력이 있으면 거절한다. 실패하면 실행을 만들지 않고 오류의 위치를 알린다. 이때 1에서 저장한 task 정의는 남는다.
+4. 실행 기록과 자리·job 기록을 한 번에 쓰고, 선행 job이 없는 job부터 연다.
+
+저장소가 재시작 뒤에 남지 않는 상태면 제출을 거절한다. 그래도 실행하려면 요청에 `durability: "best_effort"`를 준다.
+
+task 하나만 돌리는 `tasty agent task-create`도 job 하나와 자리 하나(둘 다 id가 `task`)인 실행을 만든다. 목록과 화면, 취소·재시도·삭제가 다른 실행과 같다.
+
+### 자리의 상태
+
+| 상태 | 의미 |
+|---|---|
+| `pending` | 실행 조건이 아직 되지 않았다. |
+| `requesting` | 요청 키를 저장했다. task 실행 요청이 닿았는지는 아직 모른다. |
+| `requested` | task 실행 id를 받았다. 호출 자리면 하위 실행을 열었다. |
+| `unknown` | task 실행의 결과를 알 수 없다. 끝난 상태가 아니다. |
+| `succeeded`, `failed`, `cancelled` | task 실행이나 하위 실행이 끝난 대로다. |
+| `skipped` | 돌지 않고 끝났다. 이유는 `branch_not_selected`(경로가 선택되지 않음), `upstream_unavailable`(필요한 앞 자리의 결과가 없음), `job_not_started`(job이 시작하지 않음)다. |
+
+엔진은 `requesting`과 요청 키를 먼저 저장한 뒤 그 키로 요청한다. 중간에 Tasty가 꺼지면 다시 켜졌을 때 같은 키로 실행을 찾고, 없을 때만 같은 키로 다시 요청한다. 그래서 자리 하나가 task 실행을 둘 만들지 않는다. 앞 자리의 종결과 그 때문에 열리는 뒤 자리의 요청 키는 한 번에 저장한다. 엔진은 종결 보고를 받을 때, Tasty를 켤 때, 그리고 5초마다 열린 실행을 다시 판정한다.
+
+### job의 끝과 결과
+
+job은 자리가 모두 끝났을 때 끝난다. 대신할 자리가 성공하지 못한 실패가 있으면 `failed`, 취소했거나 앞 자리 때문에 건너뛴 자리가 있으면 `cancelled`, 그 밖에는 `succeeded`다. 선택되지 않은 경로의 자리는 성공을 막지 않는다.
+
+끝난 job은 결과 문서 `{state, outputs, output_missing}`을 굳힌다. `outputs`에는 `result`에 적은 이름마다 값을 담고, 값이 없으면 null과 함께 `output_missing`에 이유(`not_succeeded`, `no_session`, `absent`, `job_not_started`, `too_large`)를 적는다. 문서가 상한을 넘으면 큰 출력부터 비운다. 뒤 job은 앞 job이 실패했어도 이 문서를 `from_job`으로 읽을 수 있다.
+
+### 하위 workflow 호출
+
+자리에 `task` 대신 `call: {"definition", "job", "repeat"?, "foreach"?}`를 적으면 다른 workflow를 부른다. `definition`은 정의의 내용이다. `tasty` CLI는 이 자리에 저장한 정의의 이름(`이름` 또는 `이름@버전`)을 적은 파일도 받아 내용으로 바꿔 보낸다. 자리의 입력은 하위 정의의 `inputs`이고 출력은 `job`의 결과 문서다. 하위 실행은 부모와 연결된 별도 실행이며 부모를 지울 때 함께 지운다. 하위 정의의 입력에는 풀 요소를 쓸 수 없다.
+
+- `repeat: {"until", "max_iterations", "previous"?}`는 조건이 참이 될 때까지 되풀이한다. `previous`에 적은 하위 입력으로 직전 결과를 준다. 횟수를 다 쓰고 끝났는지는 출력의 `exhausted`로 안다.
+- `foreach: {"field", "item", "concurrency"?, "collect"?}`는 목록 입력 `field`의 원소마다 실행 하나를 열어 원소를 하위 입력 `item`으로 준다. `collect`가 `strict`(기본)면 하나라도 실패할 때 자리가 실패하고, `settled`면 실패도 항목으로 담으며, `references`는 `settled`에서 출력 본문을 뺀 것이다.
+- 둘을 함께 쓰려면 workflow를 한 겹 더 둔다.
+
+자리를 취소하면 열려 있는 하위 실행도 취소한다. 재시도하면 하위 실행을 새로 연다.
+
+### 전이
+
+성공한 자리는 `transitions: {"mode"?, "cases": [{"when", "to"}], "otherwise"? , "no_match"?}`로 자기 출력을 보고 뒤 자리를 고른다. 조건은 `compare`(`eq`·`ne`·`lt`·`le`·`gt`·`ge`), `in`, `all`·`any`·`not`이다. `mode`가 `exclusive`(기본)면 참인 case가 하나여야 하고 `all_matches`면 모두 고른다. 맞는 case가 없을 때의 처리(`otherwise` 또는 `no_match: "finish"`)는 반드시 적는다. 고르지 않은 자리와 그 아래로만 이어진 자리는 `branch_not_selected`로 건너뛰고, 합류하는 자리는 선택된 경로만 기다린다. 선택되지 않을 수 있는 자리의 출력을 필수 입력으로 읽는 정의는 거절한다.
+
+### 저장과 정리
+
+실행 기록은 workspace 밖의 호스트 전체 범위에 있다. 끝난 실행은 7일 뒤 하위 실행과 함께 저절로 정리한다. task 실행 기록은 그와 별도로 끝난 지 7일 뒤에 정리한다. `tasty agent workflow-delete`는 끝난 실행을 하위 실행, 그 자리들의 task 실행 기록과 함께 바로 지운다. 프로세스나 풀 요소의 정리가 끝나지 않은 task 실행이 있으면 거절한다. 하위 실행만 따로 지울 수는 없다. 정의 파일은 지우지 않는다. task 정의는 저장된 workflow 정의나 실행 기록이 가리키는 동안 지울 수 없다.
 
 ### 입력과 출력의 연결
 
 `TaskContract`의 입력·출력 스키마에는 논리값, 정수, 실수, 문자열, 열거형, 객체, 목록, `unit`, `json`과 이름 붙인 타입 참조를 쓴다. 풀 요소는 [입력 전용 타입](#풀-요소-타입과-연결-다시-잇기)으로 다룬다. 객체 필드를 생략해도 되는지, 생략하면 어떤 값을 채울지, 값으로 null을 허용할지는 각각 정한다.
 
-- `depends_on`은 실행 순서를 정한다. 입력 연결(binding)은 값을 어디서 읽을지 정하며, 다른 task의 출력을 읽으면 그 task에 대한 의존성도 생긴다.
-- 입력 필드에는 고정값, 실행 입력(`from_input`), 같은 job의 task에서 읽은 값(`from_task`), 선행 job의 결과 문서(`from_job`)를 연결한다. 출력 전체나 JSON Pointer로 고른 부분의 타입이 입력에 맞아야 한다. 변환은 명시한다.
+- `depends_on`은 실행 순서를 정한다. 입력 연결(`bindings`의 필드마다 하나)은 값을 어디서 읽을지 정하며, 다른 task의 출력을 읽으면 그 task에 대한 의존성도 생긴다.
+- 입력 필드에는 고정값, 실행 입력(`from_input`), 같은 job의 task에서 읽은 값(`from_task`), 선행 job의 결과 문서(`from_job`)를 연결한다. 여러 자리 가운데 성공한 하나의 값은 `one_of`로, 여러 자리가 어떻게 끝났는지의 목록은 `records_of`로 받는다. `reduce` task는 결과를 합칠 목록을 `records` 입력으로 받으므로 자리에서 `"records": {"records_of": ["a", "b"]}`로 잇는다. 풀 요소는 `take`로 새로 받는다. 출력 전체나 JSON Pointer로 고른 부분의 타입이 입력에 맞아야 한다. 변환은 명시한다.
 - 같은 job에서 `from_task`는 기본적으로 원본 task의 출력을 읽는다. `read: session`을 지정하면 agent task가 사용한 세션 값(`provider`, `surface_id`)을 읽는다. 풀 요소를 이어받을 때는 `read: element`를 지정한다. 세 경우 모두 원본 task가 성공해야 한다. 원본이 실패하면 값을 받을 task는 건너뛴다. 종료 시 세션을 닫도록 설정한 task에서는 세션 값을 읽을 수 없다.
 - job의 `result`에 `read: session`을 지정하면 agent task가 실패했더라도 사용한 세션 값을 job 결과 문서에 담을 수 있다. 선행 job이 실패해도 열리는 `all_finished` 조건의 후속 job은 이 값을 `from_job`으로 읽을 수 있다.
 - 성공한 task는 출력에 대한 전이 조건으로 후속 경로를 고를 수 있다. 예를 들어 검사 결과가 불합격이면 수정 경로를 고를 수 있다. 검사 프로그램을 실행하지 못했다면 task 실패로 처리한다.
 
 ### 실패와 재시도
 
-정의 오류에는 필드와 이유를, 실행 오류에는 task와 실패 단계, 원인을 남긴다. 의존한 task가 실패하면 기본적으로 후속 task를 건너뛴다. 순서만 의존할 때는 실패해도 진행하도록 정할 수 있다. 실패에 대비해 대체 task를 선언했다면 `one_of`로 원래 task와 대체 task 중 성공한 하나의 출력을 받는다. 결과를 알 수 없는 `unknown`은 종결 상태가 아니므로 후속 task와 대체 task가 기다린다.
+정의 오류에는 필드와 이유를, 실행 오류에는 task와 실패 단계, 원인을 남긴다. 자리의 `on_failure`는 다음 셋이다.
 
-현재 회차의 출력 검증 결과와 종결 상태, 성공 시 선택한 경로를 함께 저장한 뒤 후속 task를 판정한다. 보고에 적힌 회차 ID가 현재 회차와 다르면 거절한다. 현재 v2 구현에서 재시도는 해당 task에 새 회차를 열며 후속 task의 판정을 되감지 않는다. 아직 열리지 않았거나 결과가 확정된 job의 task는 재시도할 수 없다. 대체 task가 이미 준비됐거나 실행 중이거나 성공했다면 원래 task의 재시도도 거절한다.
+| 값 | 동작 |
+|---|---|
+| `{"kind": "abort"}`(기본) | 앞 자리가 실패하면 이 자리를 건너뛴다. |
+| `{"kind": "continue_downstream"}` | 앞 자리가 실패해도 이 자리를 연다. 실패한 자리의 출력을 입력으로 읽는 자리에는 쓸 수 없다. |
+| `{"kind": "fallback", "task": "<자리 id>"}` | 이 자리가 실패하면 적은 자리가 대신한다. 적은 자리는 그때만 열린다. |
 
-계약과 예외는 [입력 binding](../../dev-guide/agent-runner.md#입력-binding), [workflow 실행](../../dev-guide/agent-runner.md#workflow-실행), [실행 회차와 완료](../../dev-guide/agent-runner.md#실행-회차와-완료)에 있다.
+실패에 대비해 대신할 자리를 두었다면 `one_of`로 원래 자리와 대신한 자리 중 성공한 하나의 출력을 받는다. 결과를 알 수 없는 `unknown`은 종결 상태가 아니므로 뒤 자리와 대신할 자리가 기다린다.
+
+`tasty agent workflow-retry`는 실패·취소·건너뜀·`unknown`인 자리를 다시 돌린다. task 실행이 있던 자리는 그 실행에 새 회차를 연다. 이미 끝난 뒤 자리는 되돌리지 않으므로 필요하면 하나씩 다시 돌린다. 다음이면 거절한다.
+
+- job이 아직 열리지 않았거나 이미 끝나 결과가 굳었다.
+- 대신할 자리가 이미 열렸거나 성공했다.
+- 자리의 경로가 여전히 선택되지 않았다. 또는 task는 성공했지만 출력으로 경로를 고르지 못했다.
+- 앞 회차의 하위 실행이 끝나지 않았다.
+- 그 자리의 task 실행 기록이 이미 정리됐다. workflow를 다시 제출해야 한다.
+
+task의 회차와 완료 보고는 [실행 회차와 완료](../../dev-guide/agent-runner.md#실행-회차와-완료)에 있다.
 
 ## Workflow와 workspace
 
@@ -45,9 +147,9 @@ Tasty가 workflow의 상태와 실행 기록을 workspace와 별도로 보관한
 
 ### 현재 구현과의 차이
 
-현재 task와 workflow의 기록은 workspace 밖의 호스트 전체 범위에 저장되고 runner 제어는 호스트에 하나다(2026-12-23). workspace를 삭제해도 runner는 멈추지 않고, 그 workspace를 지정한 task는 남아 `workflow-list`에 나온다. [부팅 시 자동 GC](../../dev-guide/agent-runner.md#자동-gc)는 task가 지정한 workspace 전부에서 오래된 task를 정리한다.
+현재 task와 workflow의 기록은 workspace 밖의 호스트 전체 범위에 저장되고 runner 제어는 호스트에 하나다(2026-12-23). 기록은 workspace를 가리키지 않으므로 workspace를 삭제해도 실행은 멈추거나 사라지지 않는다.
 
-모든 task는 호스트마다 하나 있는 [workflow workspace](../../dev-guide/agent-runner.md#workflow-workspace)에서 돈다. 제출은 workspace를 지정하지 않고, 닫힌 workspace를 다시 여는 일도 없다. workflow workspace 안의 마지막 surface가 닫히면 새 workspace로 채워지고(id가 바뀐다) 그 뒤의 제출과 새 agent 세션은 새 id를 쓴다. 채워지는 사이의 제출은 닫힌 id를 쓰지 않고 `not ready`로 거절된다. barrier도 호스트 전체 범위에 저장되므로 workspace가 바뀌어도 `wait_barrier` task는 이어진다. 이전 버전이 workspace 저장 범위에 남긴 task 기록은 옮기지 않으며, [저장 범위 정리](../../../src/runtime/journaling/resource_retirement.rs)의 `finish_metadata`가 workspace를 지울 때 함께 지운다.
+모든 task는 호스트마다 하나 있는 [workflow workspace](../../dev-guide/agent-runner.md#workflow-workspace)에서 돈다. 제출은 workspace를 지정하지 않고, 닫힌 workspace를 다시 여는 일도 없다. workflow workspace 안의 마지막 surface가 닫히면 새 workspace로 채워지고(id가 바뀐다) 그 뒤의 제출과 새 agent 세션은 새 id를 쓴다. 채워지는 사이의 제출은 닫힌 id를 쓰지 않고 `not ready`로 거절된다. barrier도 호스트 전체 범위에 저장되므로 workspace가 바뀌어도 `wait_barrier` task는 이어진다. 이전 버전이 남긴 task와 workflow 실행 기록은 읽거나 옮기지 않는다. 그 가운데 workspace 저장 범위에 있는 것은 [저장 범위 정리](../../../src/runtime/journaling/resource_retirement.rs)의 `finish_metadata`가 workspace를 지울 때 함께 지운다.
 
 ## 자원 풀과 이름 붙인 한도
 
@@ -89,7 +191,7 @@ Tasty가 workflow의 상태와 실행 기록을 workspace와 별도로 보관한
 
 ### 풀 요소 타입과 연결 다시 잇기
 
-현재 v2 계약에서 `pool_element`는 객체 입력 스키마의 최상위 필드에만 쓴다. task는 `take`로 풀에서 요소를 직접 받거나 `from_input`으로 workflow의 요소 입력을 받는다. 앞 task의 요소를 이어받을 때는 받는 쪽의 `from_task`에 `read: element`를 지정하고 `pointer`로 앞 task의 요소 입력 필드를 가리킨다. 요소는 배정 기록에서 읽는다. `pool_element`는 task의 출력 타입으로 쓸 수 없고 요소를 job의 `result`로 읽을 수도 없다. 자세한 형식은 [입력 binding](../../dev-guide/agent-runner.md#입력-binding)에 있다.
+현재 `pool_element`는 객체 입력 스키마의 최상위 필드에만 쓴다. task는 `take`로 풀에서 요소를 직접 받거나 `from_input`으로 workflow의 요소 입력을 받는다. 앞 task의 요소를 이어받을 때는 받는 쪽의 `from_task`에 `read: element`를 지정하고 `pointer`로 앞 task의 요소 입력 필드를 가리킨다. 요소는 배정 기록에서 읽는다. `pool_element`는 task의 출력 타입으로 쓸 수 없고 요소를 job의 `result`로 읽을 수도 없다. 자세한 형식은 [자원 풀](../../features/agent-collaboration/index.md#자원-풀)에 있다.
 
 - **A1** 앞 task가 성공해 요소를 넘기는 순간 다음 task가 소유한다. 다음 task가 다른 입력을 기다리는 동안에도 그 요소는 풀에 비어 있지 않다.
 - **A2** 한 요소나 하나의 요소 타입 workflow 입력을 여러 task가 받도록 연결한 정의는 제출 시 거절한다.
@@ -99,7 +201,7 @@ Tasty가 workflow의 상태와 실행 기록을 workspace와 별도로 보관한
 
 예를 들어 빌드 task가 풀에서 worktree 경로를 직접 받고 정리 task가 그 입력 필드를 가리키면, 빌드가 성공하는 순간 정리 task가 요소를 소유한다. 정리 뒤 이어받는 task가 없으면 요소가 풀로 돌아간다.
 
-**수동 재시도 설계(2026-12-22).** 사용자가 다시 시작할 task를 지정한다. 지정한 task와 그 뒤의 모든 task에 [초기화와 종료 확인](#초기화와-종료-확인) 규칙을 적용한다. 앞 task가 출력으로 제공하던 값은 사용자가 직접 다시 입력한다. 재시도하는 task가 풀 요청을 선언했다면 풀에서 요소를 새로 받는다. 현재 v2의 [재시도](#실패와-재시도)는 후속 task를 초기화하지 않는다.
+**수동 재시도 설계(2026-12-22).** 사용자가 다시 시작할 task를 지정한다. 지정한 task와 그 뒤의 모든 task에 [초기화와 종료 확인](#초기화와-종료-확인) 규칙을 적용한다. 앞 task가 출력으로 제공하던 값은 사용자가 직접 다시 입력한다. 재시도하는 task가 풀 요청을 선언했다면 풀에서 요소를 새로 받는다. 현재의 [재시도](#실패와-재시도)는 후속 task를 초기화하지 않는다.
 
 ### 터미널에서 받기·확인·반환
 
@@ -121,7 +223,7 @@ Tasty가 workflow의 상태와 실행 기록을 workspace와 별도로 보관한
 
 ### 현재 구현과의 차이
 
-- 현재 [workflow 실행](../../dev-guide/agent-runner.md#workflow-실행)에서 task의 `placement`를 생략하거나 `local`로 지정하면 제출받은 머신의 runner가 실행한다. `network`로 지정한 task에 한해 제출받은 머신이 자기 [머신 목록](../../features/machines/index.md)에서 라벨, CPU·메모리 예산, 이름 붙인 한도와 풀 조건에 맞는 머신을 고른다. 맡은 머신은 자기 [workflow workspace](../../dev-guide/agent-runner.md#workflow-workspace)에서 그 task를 실행한다.
+- 현재 task의 `placement`를 생략하거나 `local`로 지정하면 제출받은 머신의 runner가 실행한다. `network`로 지정한 task에 한해 제출받은 머신이 자기 [머신 목록](../../features/machines/index.md)에서 라벨, CPU·메모리 예산, 이름 붙인 한도와 풀 조건에 맞는 머신을 고른다. 맡은 머신은 자기 [workflow workspace](../../dev-guide/agent-runner.md#workflow-workspace)에서 그 task를 실행한다.
 - 현재 다른 머신에 맡긴 task의 `take`는 맡은 머신의 풀에서 요소를 받는다. 그 요소는 task가 끝나면 해당 풀로 돌아가며 후속 task가 이어받을 수 없다. 앞 task나 workflow 입력에서 받은 요소는 맡기는 쪽이 쥐고 요소 문서만 전달한다. 전달할 요소 문서에 `same_machine: true`가 있으면 현재도 맡기는 머신 자신(`this_machine`)만 후보가 된다([러너의 자원 풀](../../dev-guide/agent-runner.md#자원-풀)).
 - 새 설계에서는 각 Tasty가 자기 `machines.json`에 등록한 머신에 `placement: network`로 직접 task를 맡기던 방식을 폐지한다. 기존 원격 배치 설정만으로는 다른 머신에 맡길 수 없어 호환성이 깨진다.
 - 현재는 등록하는 쪽의 `machines.json`에 라벨을 저장한다. 새 설계에서는 각 머신이 자기 라벨을 관리하므로 기존 라벨 설정과 호환되지 않는다.

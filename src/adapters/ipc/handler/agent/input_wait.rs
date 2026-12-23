@@ -11,7 +11,7 @@ use crate::runtime::engine::engine_access::EngineMut;
 
 use super::super::memory::mark_durability;
 use super::agent_turn::{required_str, session_surface};
-use super::{AGENT_ANSWER_REFUSED, now_ms, reply_task, task_id_param, workspace_id_param};
+use super::{AGENT_ANSWER_REFUSED, now_ms, reply_task, task_id_param};
 
 /// 답하는 쪽과, 세션 토큰의 agent 면 그 세션 surface.
 fn responder(caller: &CallerContext) -> (Responder, Option<u32>) {
@@ -118,22 +118,14 @@ pub fn handle_task_answer(
         core,
         id,
         params,
-        move |tx| {
-            let workspace_id = tx.task_workspace(&task_id)?;
-            tx.task_answer(&scope, workspace_id, &task_id, request.clone(), now_ms())
-        },
+        move |tx| tx.task_answer(&scope, &task_id, request.clone(), now_ms()),
         move |core, id, outcome| match outcome {
-            AnswerOutcome::Accepted {
-                task,
-                transitioned,
-                answer,
-            } => mark_durability(
+            AnswerOutcome::Accepted { task, answer } => mark_durability(
                 core,
                 JsonRpcResponse::success(
                     id,
                     json!({
                         "task": task,
-                        "transitioned": transitioned,
                         "wait_id": wait_id,
                         "answer": answer,
                     }),
@@ -146,7 +138,7 @@ pub fn handle_task_answer(
 
 /// `agent.task_await_input` — 실행 중인 task 가 지금 회차에 입력 대기를 연다.
 /// run task 는 `{address, prompt, choices?, timeout_ms?}`(`address` 는 러너가 자식에게 준
-/// `TASTY_TASK_INPUT` 값), agent task 는 `{workspace_id, id, attempt_id, token, prompt, …}`(지시에
+/// `TASTY_TASK_INPUT` 값), agent task 는 `{id, attempt_id, token, prompt, …}`(지시에
 /// 실린 회차 id·토큰)로 부른다. 응답은 `wait_id` 와 `opened`(같은 내용의 대기가 이미 열려 있었으면 false)다.
 pub fn handle_task_await_input(
     core: &AppServices,
@@ -159,20 +151,13 @@ pub fn handle_task_await_input(
     use tasty_agent::task::{DeclareOutcome, DeclareRefusal, DeclareRequest};
 
     // 회차를 가리키는 두 방식. run task 는 주소 하나로, agent task 는 지시에 실린 회차 id·토큰으로.
-    let (workspace_id, task_id, attempt, record_token, agent_turn) = if params
-        .get("address")
-        .is_some()
-    {
+    let (task_id, attempt, record_token, agent_turn) = if params.get("address").is_some() {
         match required_str(params, "address", &id).map(InputAddress::parse) {
-            Ok(Ok(a)) => (a.workspace_id, a.task_id, a.attempt, Some(a.token), false),
+            Ok(Ok(a)) => (a.task_id, a.attempt, Some(a.token), false),
             Ok(Err(why)) => return JsonRpcResponse::invalid_params(id, why),
             Err(e) => return e,
         }
     } else {
-        let workspace_id = match workspace_id_param(params, &id) {
-            Ok(w) => w,
-            Err(e) => return e,
-        };
         let task_id = match task_id_param(params, &id) {
             Ok(t) => t,
             Err(e) => return e,
@@ -202,7 +187,6 @@ pub fn handle_task_await_input(
         };
         // 회차 토큰은 메모리의 턴 표에 있다. 저장소에 쓰기 전에 여기서 대조한다.
         if let Err(e) = core.tasks.agent_declare_check(
-            workspace_id,
             &task_id,
             tasty_task_runtime::agent_task::AttemptRef {
                 id: attempt_id,
@@ -212,7 +196,7 @@ pub fn handle_task_await_input(
         ) {
             return super::agent_err_to_response(id, e);
         }
-        (workspace_id, task_id, number, None, true)
+        (task_id, number, None, true)
     };
     let prompt = match required_str(params, "prompt", &id) {
         Ok(p) => p.to_string(),
@@ -248,24 +232,19 @@ pub fn handle_task_await_input(
         core,
         id,
         params,
-        move |tx| tx.task_declare_input(&scope, workspace_id, &task_id, request.clone(), now_ms()),
+        move |tx| tx.task_declare_input(&scope, &task_id, request.clone(), now_ms()),
         move |core, id, outcome| match outcome {
             DeclareOutcome::Open { wait_id, opened } => {
                 // 이 턴의 종료를 완료로 보지 않도록 턴 표에 적는다. 러너가 답을 본 뒤 다음 턴을 연다.
                 if agent_turn {
-                    core.tasks.agent_note_declared(
-                        workspace_id,
-                        &task_for_reply,
-                        &wait_id,
-                        now_ms(),
-                    );
+                    core.tasks
+                        .agent_note_declared(&task_for_reply, &wait_id, now_ms());
                 }
                 mark_durability(
                     core,
                     JsonRpcResponse::success(
                         id,
                         json!({
-                            "workspace_id": workspace_id,
                             "id": task_for_reply,
                             "wait_id": wait_id,
                             "opened": opened,
@@ -303,7 +282,7 @@ pub fn handle_task_await_input(
     )
 }
 
-/// `agent.task_input_state` — `{workspace_id, id, wait_id}` 대기의 지금 상태.
+/// `agent.task_input_state` — `{id, wait_id}` 대기의 지금 상태.
 /// `status` 는 `open`·`closed`·`superseded` 다. 닫혔으면 `closed`(이유)와, 답으로 닫혔으면
 /// `answer`·`by` 를 싣는다. 열려 있으면 기한이 있을 때 `deadline_ms`·`deadline_passed` 를 싣는다.
 pub fn handle_task_input_state(
@@ -329,17 +308,16 @@ pub fn handle_task_input_state(
         core,
         id,
         params,
-        move |tx| match tx.task_workspace(&lookup) {
-            Ok(workspace_id) => tx.task_get(&scope, workspace_id, &lookup),
-            Err(tasty_agent::AgentError::TaskNotFound(_)) => Ok(None),
-            Err(error) => Err(error),
+        move |tx| {
+            Ok(tx
+                .task_get_with_revision(&scope, &lookup)?
+                .map(|(task, _)| task))
         },
         move |_, id, task| {
             let Some(task) = task else {
                 return JsonRpcResponse::invalid_params(id, format!("task not found: {task_id}"));
             };
-            let mut view =
-                json!({"workspace_id": task.workspace_id, "id": task_id, "wait_id": wait_id});
+            let mut view = json!({"id": task_id, "wait_id": wait_id});
             match wait_status(&task, &wait_id) {
                 WaitStatus::Open => {
                     view["status"] = json!("open");

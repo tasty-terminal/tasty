@@ -3,8 +3,7 @@
 mod workflow;
 
 use crate::commands::{AgentCommands, ReportCommands};
-use crate::format::graph_table::ipc_format;
-use workflow::{Source, text_inputs, workflow_submit};
+use workflow::{Source, put_run_inputs, workflow_submit};
 pub(crate) use workflow::{read_json_file, workflow_submit_key};
 
 pub(super) fn agent_command_to_method_params(
@@ -13,46 +12,23 @@ pub(super) fn agent_command_to_method_params(
     use AgentCommands::*;
     match command {
         TaskCreate {
+            task,
             name,
             command: cmd_spec,
-            depends_on,
-            on_failure,
             metadata,
-            reserved_for_fallback,
-        } => build_task_create_params(
-            name,
-            cmd_spec,
-            depends_on,
-            on_failure,
-            metadata.as_deref(),
-            *reserved_for_fallback,
-        ),
-        TaskGraphSubmit { graph, dry_run } => build_task_graph_params(graph, *dry_run),
-        TaskList {
-            workspace_id,
-            state,
-            ..
+            run,
         } => {
-            let mut p = serde_json::json!({});
-            if let Some(w) = workspace_id {
-                p["workspace_id"] = serde_json::Value::from(*w);
-            }
-            // 구 호스트와의 단일값 호환을 위해 하나면 문자열, 여러 개면 배열로 보낸다.
-            // 배열을 모르는 구 호스트는 다중값 필터를 적용하지 않고 전체를 반환한다.
-            match state.len() {
-                0 => {}
-                1 => p["state"] = serde_json::Value::String(state[0].clone()),
-                _ => {
-                    p["state"] = serde_json::Value::Array(
-                        state
-                            .iter()
-                            .map(|s| serde_json::Value::String(s.clone()))
-                            .collect(),
-                    );
-                }
-            }
-            ("agent.task_list", p)
+            let task = match task {
+                Some(id) => serde_json::Value::from(id.as_str()),
+                None => task_content(name.as_deref(), cmd_spec.as_deref(), metadata.as_deref()),
+            };
+            let mut p = serde_json::json!({ "task": task });
+            put_run_inputs(&mut p, run);
+            put_caller_surface(&mut p);
+            ("agent.task_create", p)
         }
+        // 상태는 출력할 때 고른다. 호스트는 task 실행을 모두 준다.
+        TaskList { .. } => ("agent.task_list", serde_json::json!({})),
         TaskGet { id, .. } => ("agent.task_get", serde_json::json!({ "id": id })),
         TaskAwait { id, timeout_ms } => {
             let mut p = serde_json::json!({ "id": id });
@@ -62,74 +38,26 @@ pub(super) fn agent_command_to_method_params(
             ("agent.task_await", p)
         }
         TaskCancel { id } => ("agent.task_cancel", serde_json::json!({ "id": id })),
-        TaskRetry {
-            id,
-            reset_downstream,
-        } => (
-            "agent.task_retry",
-            serde_json::json!({
-                "id": id,
-                "reset_downstream": *reset_downstream,
-            }),
-        ),
-        TaskGraph {
-            workspace_id,
-            format,
-        } => {
-            let mut p = serde_json::json!({ "format": ipc_format(format) });
-            if let Some(w) = workspace_id {
-                p["workspace_id"] = serde_json::Value::from(*w);
-            }
-            ("agent.task_graph", p)
-        }
+        TaskRetry { id } => ("agent.task_retry", serde_json::json!({ "id": id })),
         WorkflowList {
-            workspace_id,
             include_tasks,
             request_key,
         } => {
             let mut p = serde_json::json!({ "include_tasks": *include_tasks });
-            if let Some(w) = workspace_id {
-                p["workspace_id"] = serde_json::Value::from(*w);
-            }
             if let Some(k) = request_key {
                 p["request_key"] = serde_json::Value::from(k.as_str());
             }
             ("agent.workflow_list", p)
         }
         WorkflowSubmit {
-            dry_run,
-            file,
-            inputs,
-            json_inputs,
-            file_inputs,
-            pool_inputs,
-            element_inputs,
-            task,
-            ..
-        } => workflow_submit(
-            *dry_run,
-            Source::File(file),
-            &text_inputs(inputs, file_inputs),
-            &with_element_inputs(json_inputs, pool_inputs, element_inputs),
-            task.as_deref(),
-        ),
+            dry_run, file, run, ..
+        } => workflow_submit(*dry_run, Source::File(file), run),
         WorkflowRun {
             dry_run,
             definition,
-            inputs,
-            json_inputs,
-            file_inputs,
-            pool_inputs,
-            element_inputs,
-            task,
+            run,
             ..
-        } => workflow_submit(
-            *dry_run,
-            Source::Stored(definition),
-            &text_inputs(inputs, file_inputs),
-            &with_element_inputs(json_inputs, pool_inputs, element_inputs),
-            task.as_deref(),
-        ),
+        } => workflow_submit(*dry_run, Source::Stored(definition), run),
         WorkflowDefSave { .. } | WorkflowDefList | WorkflowDefDelete { .. } => {
             unreachable!("workflow-def commands run locally")
         }
@@ -143,30 +71,22 @@ pub(super) fn agent_command_to_method_params(
                 "dry_run": *dry_run,
             }),
         ),
-        WorkflowGet {
-            id,
-            workspace_id,
-            format,
-        } => {
-            let mut p = serde_json::json!({ "id": id, "format": ipc_format(format) });
-            if let Some(w) = workspace_id {
-                p["workspace_id"] = serde_json::Value::from(*w);
-            }
-            ("agent.workflow_get", p)
-        }
+        WorkflowCancel { run_id, slot } => (
+            "agent.workflow_cancel",
+            serde_json::json!({ "run_id": run_id, "slot": slot }),
+        ),
+        WorkflowRetry { run_id, slot } => (
+            "agent.workflow_retry",
+            serde_json::json!({ "run_id": run_id, "slot": slot }),
+        ),
+        // 표와 dot 은 이 응답으로 CLI 가 만든다.
+        WorkflowGet { id, .. } => ("agent.workflow_get", serde_json::json!({ "run_id": id })),
         WorkflowReport {
-            workflow,
-            workspace_id,
+            run_id,
             task,
             attempt,
             include_raw,
-        } => workflow_report_params(
-            workflow,
-            *workspace_id,
-            task.as_deref(),
-            *attempt,
-            *include_raw,
-        ),
+        } => workflow_report_params(run_id, task.as_deref(), *attempt, *include_raw),
         Report { command } => report_params(command),
         TaskRun { action } => (
             "agent.task_run",
@@ -191,7 +111,6 @@ pub(super) fn agent_command_to_method_params(
             ),
         ),
         TaskSubmit {
-            workspace_id,
             id,
             attempt_id,
             token,
@@ -199,7 +118,6 @@ pub(super) fn agent_command_to_method_params(
         } => (
             "agent.task_submit_result",
             serde_json::json!({
-                "workspace_id": *workspace_id,
                 "id": id,
                 "attempt_id": attempt_id,
                 "token": token,
@@ -225,7 +143,6 @@ pub(super) fn agent_command_to_method_params(
         ),
         TaskAwaitInput {
             address,
-            workspace_id,
             id,
             attempt_id,
             token,
@@ -234,10 +151,9 @@ pub(super) fn agent_command_to_method_params(
             timeout_ms,
             ..
         } => {
-            let mut p = match (workspace_id, id, attempt_id, token) {
-                (Some(workspace_id), Some(id), Some(attempt_id), Some(token)) => {
+            let mut p = match (id, attempt_id, token) {
+                (Some(id), Some(attempt_id), Some(token)) => {
                     serde_json::json!({
-                        "workspace_id": *workspace_id,
                         "id": id,
                         "attempt_id": attempt_id,
                         "token": token,
@@ -247,41 +163,6 @@ pub(super) fn agent_command_to_method_params(
             };
             task_input_question(&mut p, prompt, choices, *timeout_ms);
             ("agent.task_await_input", p)
-        }
-        TaskDelete { id, cascade, force } => (
-            "agent.task_delete",
-            serde_json::json!({
-                "id": id,
-                "cascade": *cascade,
-                "force": *force,
-            }),
-        ),
-        TaskPurge {
-            workspace_id,
-            states,
-            older_than_ms,
-            dry_run,
-        } => {
-            if states.is_empty() && older_than_ms.is_none() {
-                crate::out::errln!("{}", tasty_i18n::t("cli.agent.purge_filter_required"));
-                std::process::exit(1);
-            }
-            let mut p = serde_json::json!({
-                "workspace_id": *workspace_id,
-                "dry_run": *dry_run,
-            });
-            if !states.is_empty() {
-                p["states"] = serde_json::Value::Array(
-                    states
-                        .iter()
-                        .map(|s| serde_json::Value::String(s.clone()))
-                        .collect(),
-                );
-            }
-            if let Some(t) = older_than_ms {
-                p["older_than_ms"] = serde_json::Value::from(*t);
-            }
-            ("agent.task_purge", p)
         }
         BarrierCreate {
             name,
@@ -314,7 +195,6 @@ pub(super) fn agent_command_to_method_params(
             pool_command_params(command)
         }
         TaskReduce {
-            workspace_id,
             inputs,
             strategy,
             extract_path,
@@ -325,7 +205,6 @@ pub(super) fn agent_command_to_method_params(
             }
             let strategy_val = parse_reducer_strategy(strategy);
             let mut params = serde_json::json!({
-                "workspace_id": *workspace_id,
                 "inputs": inputs,
                 "strategy": strategy_val,
             });
@@ -367,42 +246,20 @@ pub(super) fn agent_command_to_method_params(
     }
 }
 
-#[allow(clippy::too_many_arguments)] // reason: CLI 인자 하나당 파라미터 하나 — 묶으면 오히려 추적이 어려워짐
-fn build_task_create_params(
-    name: &str,
-    cmd_spec: &str,
-    depends_on: &[String],
-    on_failure: &str,
+/// 명령줄로 준 task 내용. 저장할 내용의 모양 그대로다.
+fn task_content(
+    name: Option<&str>,
+    cmd_spec: Option<&str>,
     metadata: Option<&str>,
-    reserved_for_fallback: bool,
-) -> (&'static str, serde_json::Value) {
-    let command_val = parse_inline_or_file_json(cmd_spec, "--command");
-    let metadata_val = metadata
-        .map(|s| parse_inline_or_file_json(s, "--metadata"))
-        .unwrap_or(serde_json::Value::Null);
-    let on_failure_val = parse_on_failure(on_failure);
-
-    let mut p = serde_json::json!({
+) -> serde_json::Value {
+    let mut content = serde_json::json!({
         "name": name,
-        "command": command_val,
+        "command": cmd_spec.map(|spec| parse_inline_or_file_json(spec, "--command")),
     });
-    if !depends_on.is_empty() {
-        p["depends_on"] = serde_json::Value::Array(
-            depends_on
-                .iter()
-                .map(|s| serde_json::Value::String(s.clone()))
-                .collect(),
-        );
+    if let Some(metadata) = metadata {
+        content["metadata"] = parse_inline_or_file_json(metadata, "--metadata");
     }
-    p["on_failure"] = on_failure_val;
-    if !metadata_val.is_null() {
-        p["metadata"] = metadata_val;
-    }
-    if reserved_for_fallback {
-        p["reserved_for_fallback"] = serde_json::Value::Bool(true);
-    }
-    put_caller_surface(&mut p);
-    ("agent.task_create", p)
+    content
 }
 
 /// 작업을 만든 surface 로 기록되도록 호출한 surface(`TASTY_SURFACE_ID`)를 싣는다. 없으면 싣지 않는다.
@@ -410,19 +267,6 @@ fn put_caller_surface(p: &mut serde_json::Value) {
     if let Some(sid) = super::resolve_surface_id(None) {
         p["caller_surface_id"] = serde_json::Value::from(sid);
     }
-}
-
-/// 그래프를 읽어 제출이나 검증 요청으로 만든다.
-fn build_task_graph_params(graph: &str, dry_run: bool) -> (&'static str, serde_json::Value) {
-    let graph_val = parse_inline_or_file_json(graph, "--graph");
-    let mut p = serde_json::json!({ "graph": graph_val });
-    put_caller_surface(&mut p);
-    let method = if dry_run {
-        "agent.task_graph_validate"
-    } else {
-        "agent.task_graph_submit"
-    };
-    (method, p)
 }
 
 /// `--strategy` 파싱:
@@ -533,31 +377,15 @@ fn task_set_result_params(
     p
 }
 
-/// `--on-failure` 인자 파싱:
-/// - `abort` → `{ "kind": "abort" }`
-/// - `continue_downstream` → `{ "kind": "continue_downstream" }`
-/// - `fallback:<task_id>` → `{ "kind": "fallback", "task": "<task_id>" }`
-fn parse_on_failure(s: &str) -> serde_json::Value {
-    if let Some(task) = s.strip_prefix("fallback:") {
-        serde_json::json!({ "kind": "fallback", "task": task })
-    } else {
-        serde_json::json!({ "kind": s })
-    }
-}
-
 fn workflow_report_params(
-    workflow: &str,
-    workspace_id: Option<u32>,
-    task: Option<&str>,
+    run_id: &str,
+    slot: Option<&str>,
     attempt: Option<u32>,
     include_raw: bool,
 ) -> (&'static str, serde_json::Value) {
-    let mut p = serde_json::json!({ "id": workflow, "include_raw": include_raw });
-    if let Some(w) = workspace_id {
-        p["workspace_id"] = serde_json::Value::from(w);
-    }
-    if let Some(t) = task {
-        p["task"] = serde_json::Value::from(t);
+    let mut p = serde_json::json!({ "run_id": run_id, "include_raw": include_raw });
+    if let Some(slot) = slot {
+        p["slot"] = serde_json::Value::from(slot);
     }
     if let Some(a) = attempt {
         p["attempt"] = serde_json::Value::from(a);
@@ -774,8 +602,7 @@ fn task_answer_params(
     p
 }
 
-/// `agent.task_await_input` 의 run task 주소 params. 주소가 없거나 틀리면 통신 전에 끝낸다. 주소의
-/// workspace 를 `workspace_id` 로도 실어 요청이 그 workspace 를 가진 창으로 가게 한다.
+/// `agent.task_await_input` 의 run task 주소 params. 주소가 없거나 틀리면 통신 전에 끝낸다.
 fn task_input_address_params(address: Option<&str>) -> serde_json::Value {
     use tasty_agent::task::input_wait::{INPUT_ENV, InputAddress};
     let address = match address {
@@ -785,14 +612,14 @@ fn task_input_address_params(address: Option<&str>) -> serde_json::Value {
             std::process::exit(1);
         }),
     };
-    let parsed = InputAddress::parse(&address).unwrap_or_else(|e| {
+    if let Err(e) = InputAddress::parse(&address) {
         crate::out::errln!(
             "{}",
             tasty_i18n::t_fmt("cli.agent.report_address_invalid", &e)
         );
         std::process::exit(1);
-    });
-    serde_json::json!({"workspace_id": parsed.workspace_id, "address": address})
+    }
+    serde_json::json!({ "address": address })
 }
 
 /// 선언의 내용(prompt·선택지·기한)을 params 에 싣는다. 선택지는 `KEY` 나 `KEY=LABEL` 이다.

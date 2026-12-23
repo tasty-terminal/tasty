@@ -6,7 +6,7 @@ use super::*;
 use common::TastyInstance;
 use tasty_utils::local_path::LocalPathExt as _;
 
-fn cancel(call: Call<'_>, _ws: u64, task: &str) {
+fn cancel(call: Call<'_>, task: &str) {
     call("agent.task_cancel", json!({"id":task}));
 }
 
@@ -14,11 +14,11 @@ fn cancel(call: Call<'_>, _ws: u64, task: &str) {
 #[test]
 fn cancelling_a_placed_task_stops_it_on_the_machine() {
     let node = TastyInstance::spawn();
-    let (central, ws) = restartable_central(&node, &Relay::to(node.port()));
+    let central = restartable_central(&node, &Relay::to(node.port()));
     let work = Work::new();
-    let (_, task) = submit(&|m, p| central.call(m, p), ws, &work);
+    let (_, task) = submit(&|m, p| central.call(m, p), &work);
     work.started();
-    cancel(&|m, p| central.call(m, p), ws, &task);
+    cancel(&|m, p| central.call(m, p), &task);
     work.stopped();
     assert_eq!(work.runs(), 1);
 }
@@ -27,13 +27,13 @@ fn cancelling_a_placed_task_stops_it_on_the_machine() {
 #[test]
 fn cancelling_after_a_restart_without_a_runner_stops_the_machine() {
     let node = TastyInstance::spawn();
-    let (mut central, ws) = restartable_central(&node, &Relay::to(node.port()));
+    let mut central = restartable_central(&node, &Relay::to(node.port()));
     let work = Work::new();
-    let (_, task) = submit(&|m, p| central.call(m, p), ws, &work);
+    let (_, task) = submit(&|m, p| central.call(m, p), &work);
     work.started();
-    recorded_as_running(&|m, p| central.call(m, p), ws, &task);
-    restart(&mut central, ws);
-    cancel(&|m, p| central.call(m, p), ws, &task);
+    recorded_as_running(&|m, p| central.call(m, p), &task);
+    restart(&mut central);
+    cancel(&|m, p| central.call(m, p), &task);
     work.stopped();
 }
 
@@ -55,22 +55,22 @@ fn cancel_while_cut(lost_answer: bool) {
     if lost_answer {
         relay.plan(SUBMIT, Meddle::LoseAndCut);
     }
-    let (central, ws) = central_behind(&relay, node_record(&node));
+    let central = central_behind(&relay, node_record(&node));
     let work = Work::new();
-    let (_, task) = submit(&|m, p| central.call(m, p), ws, &work);
+    let (_, task) = submit(&|m, p| central.call(m, p), &work);
     work.started();
     if !lost_answer {
-        recorded_as_running(&|m, p| central.call(m, p), ws, &task);
+        recorded_as_running(&|m, p| central.call(m, p), &task);
         relay.set_cut(true);
     }
-    cancel(&|m, p| central.call(m, p), ws, &task);
+    cancel(&|m, p| central.call(m, p), &task);
     let refused = relay.refused();
     eventually("the cancel meets the cut", || relay.refused() > refused);
     let before = work.beat();
     eventually("the script still runs while unreachable", || {
         work.beat() > before
     });
-    assert!(unsettled(&|m, p| central.call(m, p), ws, &task));
+    assert!(unsettled(&|m, p| central.call(m, p), &task));
     relay.set_cut(false);
     work.stopped();
     assert_eq!(work.runs(), 1);
@@ -81,18 +81,18 @@ fn cancel_while_cut(lost_answer: bool) {
 fn cancelling_after_the_first_poll_of_a_restarted_runner_stops_the_machine() {
     let node = TastyInstance::spawn();
     let relay = Relay::to(node.port());
-    let (mut central, ws) = restartable_central(&node, &relay);
+    let mut central = restartable_central(&node, &relay);
     let work = Work::new();
-    let (_, task) = submit(&|m, p| central.call(m, p), ws, &work);
+    let (_, task) = submit(&|m, p| central.call(m, p), &work);
     work.started();
-    recorded_as_running(&|m, p| central.call(m, p), ws, &task);
-    restart(&mut central, ws);
+    recorded_as_running(&|m, p| central.call(m, p), &task);
+    restart(&mut central);
     let looked = relay.seen(VIEW);
-    start_runner(&|m, p| central.call(m, p), ws);
+    start_runner(&|m, p| central.call(m, p));
     eventually("the restored run is watched again", || {
         relay.seen(VIEW) > looked
     });
-    cancel(&|m, p| central.call(m, p), ws, &task);
+    cancel(&|m, p| central.call(m, p), &task);
     work.stopped();
     assert_eq!(work.runs(), 1);
 }
@@ -105,17 +105,17 @@ fn a_submission_that_arrives_after_the_cancel_does_not_run() {
     relay.plan(SUBMIT, Meddle::Hold);
     // 취소 전에 다시 맡기지 않게 한다.
     relay.plan("agent.workflow_list", Meddle::LoseAndCut);
-    let (central, ws) = central_behind(&relay, node_record(&node));
+    let central = central_behind(&relay, node_record(&node));
     let work = Work::new();
-    let (_, task) = submit(&|m, p| central.call(m, p), ws, &work);
+    let (_, task) = submit(&|m, p| central.call(m, p), &work);
     eventually("the submission is held and the link is cut", || {
         relay.spent()
     });
-    cancel(&|m, p| central.call(m, p), ws, &task);
-    assert!(unsettled(&|m, p| central.call(m, p), ws, &task));
+    cancel(&|m, p| central.call(m, p), &task);
+    assert!(unsettled(&|m, p| central.call(m, p), &task));
     relay.set_cut(false);
     eventually("the attempt is settled", || {
-        !unsettled(&|m, p| central.call(m, p), ws, &task)
+        !unsettled(&|m, p| central.call(m, p), &task)
     });
     let late = relay.deliver();
     assert!(late["result"].is_null(), "{late}");
@@ -124,14 +124,14 @@ fn a_submission_that_arrives_after_the_cancel_does_not_run() {
 }
 
 /// 맡은 머신에 닿지 않은 제출을 취소한다. 다시 닿은 머신은 그 키를 이미 안다고 답한다.
-fn cancel_an_unanswered_submission(call: Call<'_>, ws: u64, relay: &Relay, work: &Work) -> String {
+fn cancel_an_unanswered_submission(call: Call<'_>, relay: &Relay, work: &Work) -> String {
     relay.plan(SUBMIT, Meddle::Hold);
     relay.plan("agent.workflow_list", Meddle::LoseAndCut);
-    let (_, task) = submit(call, ws, work);
+    let (_, task) = submit(call, work);
     eventually("the submission is held and the link is cut", || {
         relay.spent()
     });
-    cancel(call, ws, &task);
+    cancel(call, &task);
     relay.plan("agent.workflow_delete", Meddle::Refuse(key_taken()));
     task
 }
@@ -141,18 +141,18 @@ fn cancel_an_unanswered_submission(call: Call<'_>, ws: u64, relay: &Relay, work:
 fn cancelling_a_submission_the_machine_could_not_store_still_settles() {
     let node = TastyInstance::spawn();
     let relay = Relay::to(node.port());
-    let (central, ws) = central_behind(&relay, node_record(&node));
+    let central = central_behind(&relay, node_record(&node));
     let call: Call<'_> = &|m, p| central.call(m, p);
     let work = Work::new();
-    let task = cancel_an_unanswered_submission(call, ws, &relay, &work);
-    assert!(unsettled(call, ws, &task));
+    let task = cancel_an_unanswered_submission(call, &relay, &work);
+    assert!(unsettled(call, &task));
     // 맡은 머신은 오류 답도 키와 함께 보관하므로 되풀이해 물어도 같은 답을 낸다.
     for _ in 0..40 {
         relay.plan("agent.workflow_delete", Meddle::Refuse(key_taken()));
         relay.plan(SUBMIT, Meddle::Refuse(unstored()));
     }
     relay.set_cut(false);
-    eventually("the attempt is settled", || !unsettled(call, ws, &task));
+    eventually("the attempt is settled", || !unsettled(call, &task));
     assert_eq!(relay.seen(SUBMIT), 2);
     assert_eq!(accepted_runs(&|m, p| node.call(m, p)), 0);
     assert_eq!(work.runs(), 0);
@@ -163,21 +163,21 @@ fn cancelling_a_submission_the_machine_could_not_store_still_settles() {
 fn a_refusal_met_while_cancelling_is_remembered_after_a_restart() {
     let node = TastyInstance::spawn();
     let relay = Relay::to(node.port());
-    let (mut central, ws) = restartable_central(&node, &relay);
+    let mut central = restartable_central(&node, &relay);
     let work = Work::new();
-    let task = cancel_an_unanswered_submission(&|m, p| central.call(m, p), ws, &relay, &work);
+    let task = cancel_an_unanswered_submission(&|m, p| central.call(m, p), &relay, &work);
     relay.plan(SUBMIT, Meddle::Refuse(already_ran()));
     relay.plan("agent.workflow_list", Meddle::Pass);
     relay.plan("agent.workflow_list", Meddle::LoseAndCut);
     relay.set_cut(false);
     eventually("the refusal arrives and the link is cut", || relay.spent());
     let sent = relay.seen(SUBMIT);
-    restart(&mut central, ws);
-    assert!(unsettled(&|m, p| central.call(m, p), ws, &task));
+    restart(&mut central);
+    assert!(unsettled(&|m, p| central.call(m, p), &task));
     relay.plan("agent.workflow_delete", Meddle::Refuse(key_taken()));
     relay.set_cut(false);
     eventually("the attempt is settled", || {
-        !unsettled(&|m, p| central.call(m, p), ws, &task)
+        !unsettled(&|m, p| central.call(m, p), &task)
     });
     assert_eq!(relay.seen(SUBMIT), sent);
     assert_eq!(work.runs(), 0);
@@ -216,33 +216,30 @@ for _ in range(2400):
 "#;
     let node = TastyInstance::spawn();
     let relay = Relay::to(node.port());
-    let (central, ws) = central_behind(&relay, node_record(&node));
+    let central = central_behind(&relay, node_record(&node));
     let work = Work::new();
-    let mut definition = work.definition(ws);
+    let mut definition = work.definition();
     let dir = work.0.path().to_str().expect("utf-8");
-    definition["jobs"][0]["graph"]["tasks"][0]["command"]["command"] =
+    definition["jobs"][0]["graph"]["tasks"][0]["task"]["command"]["command"] =
         json!(["python3", "-c", LINGER, dir]);
-    let (_, task) = submit_definition(&|m, p| central.call(m, p), ws, &definition);
+    let (_, task) = submit_definition(&|m, p| central.call(m, p), &definition);
     work.started();
-    recorded_as_running(&|m, p| central.call(m, p), ws, &task);
-    let placed = central.call("agent.task_get", json!({"id":task}))["accepted"]["response"].clone();
-    cancel(&|m, p| central.call(m, p), ws, &task);
+    recorded_as_running(&|m, p| central.call(m, p), &task);
+    let placed = placed_status(&|m, p| central.call(m, p), &task);
+    cancel(&|m, p| central.call(m, p), &task);
     work.stopped();
     eventually("the machine reports the run finished", || {
-        let view = node.call(
-            VIEW,
-            json!({"workspace_id":placed["workspace_id"],"id":placed["workflow"],"format":"json"}),
-        );
-        view["run"]["state"] == "finished"
+        let view = node.call(VIEW, json!({"run_id":placed["run_id"]}));
+        view["workflow"]["state"] == "finished"
     });
     // 맡긴 머신은 실행이 끝났다는 답을 받고도 확인을 되풀이한다.
     let looked = relay.seen(VIEW);
     eventually("the machine is asked again", || {
-        assert!(unsettled(&|m, p| central.call(m, p), ws, &task));
+        assert!(unsettled(&|m, p| central.call(m, p), &task));
         relay.seen(VIEW) > looked + 2
     });
     std::fs::write(work.0.path().join_local("reap"), "").expect("reap");
     eventually("the attempt is settled", || {
-        !unsettled(&|m, p| central.call(m, p), ws, &task)
+        !unsettled(&|m, p| central.call(m, p), &task)
     });
 }

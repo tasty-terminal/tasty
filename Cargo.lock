@@ -5864,6 +5864,7 @@ dependencies = [
  "tasty-utils",
  "tasty-view",
  "tasty-workflow",
+ "tasty-workflow-runtime",
  "tempfile",
  "termwiz",
  "tiny_http",
@@ -6021,6 +6022,7 @@ dependencies = [
  "tasty-test-support",
  "tasty-tui-simulator",
  "tasty-utils",
+ "tasty-workflow",
  "tempfile",
  "thiserror 1.0.69",
  "tokio",
@@ -6918,6 +6920,21 @@ dependencies = [
  "serde",
  "serde_json",
  "tasty-contract",
+]
+
+[[package]]
+name = "tasty-workflow-runtime"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tasty-contract",
+ "tasty-memory",
+ "tasty-utils",
+ "tasty-workflow",
+ "tempfile",
+ "tracing",
+ "uuid",
 ]
 
 [[package]]

@@ -412,7 +412,7 @@ impl App {
         let mut workspace_owner = None;
         let target_id = match self.find_request_owner(&request.method, &request.params) {
             Ok(id) if named.is_some() => id,
-            // 창에 없는 workspace 를 문자열로 지정했고 보관 engine 이 그것을 가졌으면 그 engine 이 받는다.
+            // 창에 없는 workspace 를 지정했고 보관 engine 이 그것을 가졌으면 그 engine 이 받는다.
             Ok(None)
                 if let Some(parked) = self
                     .engines

@@ -69,23 +69,11 @@ impl PoolManager {
                 };
                 // 주인과 시각은 주인에게 이어진 배정에만 싣는다. 새 주인과 시각은 파일에 쓰는 데 성공한 뒤에
                 // 메모리에 드러난다(확정, 주인 바꾸기). 파일을 바꾼 직후 메모리를 바꾸기 전에는 잠깐 앞 주인이
-                // 보인다. 받는 중인 배정은 아직 확정되지 않았고, 접수 중의 임시 주인은 파일에 적히지 않는다. 임시 주인이 터미널에게서 가져온
-                // 요소는 그 터미널의 것으로 보이고, 그 터미널의 surface 가 닫혔으면 주인을 싣지 않는다. 그 밖의
-                // 상태(받는 중, 정리 중, 정리를 마친 뒤)는 메모리의 것을 그대로 보이므로 파일보다 앞설 수 있다.
-                let filed = assigned.filter(|a| a.phase.is_held()).and_then(|a| {
-                    match (&a.owner, &a.origin) {
-                        (Owner::Admission { .. }, Some(origin)) if !origin.closed => Some((
-                            Owner::Terminal(origin.terminal.clone()).view(),
-                            origin.since_ms,
-                        )),
-                        (Owner::Admission { .. }, _) => None,
-                        (owner, _) => Some((owner.view(), a.since_ms)),
-                    }
-                });
-                let state = match (state, &filed) {
-                    (ElementState::Assigned, None) => ElementState::Preparing,
-                    (state, _) => state,
-                };
+                // 보인다. 받는 중인 배정은 아직 확정되지 않았다. 그 밖의 상태(받는 중, 정리 중, 정리를 마친 뒤)는
+                // 메모리의 것을 그대로 보이므로 파일보다 앞설 수 있다.
+                let filed = assigned
+                    .filter(|a| a.phase.is_held())
+                    .map(|a| (a.owner.view(), a.since_ms));
                 ElementView {
                     id: element.id,
                     value: element.value,

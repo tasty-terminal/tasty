@@ -2,17 +2,14 @@
 //! 회차의 확정이 같은 판정을 쓴다.
 //!
 //! 요소의 배정은 풀 관리자가 task id 로 기억하고 파일에도 쓴다([`crate::pool`]). 호스트가 다시 떠도 task 의
-//! 배정은 그대로 남으므로 handle 에는 적지 않는다. task 가 끝난 것을 확인하면, 성공한 task 의 요소는 정의의
-//! 연결대로 받는 task 로 옮기고 나머지는 풀로 돌려준다([`settle_task_elements`]).
-
-use std::sync::atomic::AtomicU64;
+//! 배정은 그대로 남으므로 handle 에는 적지 않는다. task 가 끝난 것을 확인하면, 성공한 실행이 남기기로 한 요소만
+//! 그 실행의 것으로 두고 나머지는 풀로 돌려준다([`settle_task_elements`]).
 
 use serde::Deserialize as _;
 use serde_json::Value;
 use tasty_agent::runner::DispatchHandle;
-use tasty_agent::task::binding::{InputBinding, SourceRead, element_inputs};
+use tasty_agent::task::placed::RUN_METHOD;
 use tasty_agent::task::postprocess::PostprocessPhase;
-use tasty_agent::task::workflow::placed::RUN_METHOD;
 use tasty_agent::{Task, TaskCommand, TaskState, TaskStore};
 use tasty_memory::{HOST_OWNER, MemoryStorage, MemoryValue, PutOpts, Scope};
 
@@ -23,51 +20,16 @@ use crate::pool::Owner;
 
 /// task 가 풀 요소를 입력으로 받는가.
 pub(crate) fn wants_elements(task: &Task) -> bool {
-    if let Some(run) = &task.run {
-        return !run.elements.is_empty();
-    }
-    task.contract
-        .as_ref()
-        .is_some_and(|c| !element_inputs(c).is_empty())
+    !task.run.elements.is_empty()
 }
 
-/// `task` 가 `from` 이 `slot` 에서 넘기는 요소를 받는 입력 필드.
-fn receiving_field<'a>(task: &'a Task, from: &str, slot: &str) -> Option<&'a String> {
-    let pointer = format!("/{}", slot.replace('~', "~0").replace('/', "~1"));
-    element_inputs(task.contract.as_ref()?)
-        .into_iter()
-        .find(|(_, binding)| {
-            matches!(binding, InputBinding::FromTask { source, .. }
-                if source.from_task == from
-                    && source.read == SourceRead::Element
-                    && source.pointer == pointer)
-        })
-        .map(|(field, _)| field)
-}
-
-/// 제출·생성 때 task 의 자원 표기를 검사한다. 없어진 표기(`metadata.lease`·`metadata.semaphore`·
-/// `metadata.holder`)와 잘못 적은 대기 정책을 이유와 함께 거절한다. 인라인 fallback 도 본다.
-pub(crate) fn check_pool_requests(
-    task: &str,
-    metadata: &Value,
-    on_failure: &tasty_agent::OnFailure,
-) -> Result<(), String> {
+/// 실행을 받을 때 정의의 자원 표기를 검사한다. 없어진 표기(`metadata.lease`·`metadata.semaphore`·
+/// `metadata.holder`)와 잘못 적은 대기 정책을 이유와 함께 거절한다.
+pub(crate) fn check_pool_requests(metadata: &Value) -> Result<(), String> {
     if let Some(reason) = tasty_agent::pool::removed_gate_reason(metadata) {
-        return Err(format!("task {task}: {reason}"));
+        return Err(reason);
     }
-    tasty_agent::pool::UnavailablePolicy::from_metadata(metadata)
-        .map_err(|reason| format!("task {task}: {reason}"))?;
-    if let tasty_agent::OnFailure::Fallback {
-        inline: Some(spec), ..
-    } = on_failure
-    {
-        check_pool_requests(
-            &format!("{task} (inline fallback {})", spec.name),
-            &spec.metadata,
-            &spec.on_failure,
-        )?;
-    }
-    Ok(())
+    tasty_agent::pool::UnavailablePolicy::from_metadata(metadata).map(drop)
 }
 
 /// handle 을 저장한다. handle 은 호스트 전체가 한 곳에 있으므로 값에 그 task 가 지정한 workspace 를
@@ -175,9 +137,8 @@ pub(crate) fn budget_judgement(handle: Option<&Value>, task: &Task) -> BudgetRes
 }
 
 /// 끝난 task 가 쥔 요소를 어떻게 정리할지 정해 `ops` 에 적는다. 저장소 본문 안에서 부르고, 풀은 읽기만 한다.
-/// 적은 것은 본문이 끝난 뒤에 실행된다([`PoolOps`]). 누가 받는지는 정의의 연결(받는 task 의 `from_task` …
-/// `read: "element"` binding)만으로 정한다. 성공한 task 의 요소는, 그것을 받는 끝나지 않은 task 가 정확히 하나일
-/// 때 그 task 로 옮긴다. 그 밖의 요소(받는 task 가 없는 것, 실패·취소·건너뛴 task 의 것)는 풀로 돌려준다. 끝나지
+/// 적은 것은 본문이 끝난 뒤에 실행된다([`PoolOps`]). 성공한 실행의 요소 가운데 요청이 남기라고 한 것(`keep`)은
+/// 그 실행의 것으로 둔다. 다른 실행이 넘겨받거나 요청한 쪽이 돌려준다. 그 밖의 요소는 풀로 돌려준다. 끝나지
 /// 않은 task 의 요소는 그대로 둔다. 저장소에 없는 task 의 요소는 돌려준다. 결과 불명(`Unknown`)인 task 는 종결이
 /// 아니지만, 이 함수는 그 회차의 프로세스가 끝난 것을 확인한 뒤에만 불리므로 요소를 돌려준다. 재시도하면 다시
 /// 받는다.
@@ -200,11 +161,9 @@ pub(crate) fn settle_task_elements(
     let id = task_id.to_string();
     // 주기 점검만 handle 을 본다. 종결을 처리하는 쪽은 프로세스가 끝난 것을 이미 확인했다.
     let handle_left = swept && read_handle(&*mem, workspace_id, task_id)?.is_some();
-    let seq = AtomicU64::new(0);
-    let store = TaskStore::new(mem, HOST_OWNER, &seq);
+    let store = TaskStore::new(mem, HOST_OWNER);
     let task = store.get(workspace_id, &id)?;
     let Some(task) = task else {
-        // 요소마다 짚어 돌려준다. 넘기지 못해 이어 둔 요소도 여기서는 돌려준다: 넘길 task 가 없다.
         for h in held {
             let from = Owner::task(workspace_id, task_id, &h.slot);
             let why = format!("was connected to deleted task {task_id}");
@@ -225,36 +184,9 @@ pub(crate) fn settle_task_elements(
         }
     }
     let succeeded = task.state == TaskState::Succeeded;
-    // 실행 기록에는 받는 task 가 없다. 요청이 남기라고 한 요소만 그 실행의 것으로 둔다.
-    let keeps =
-        |slot: &String| succeeded && task.run.as_ref().is_some_and(|run| run.keep.contains(slot));
-    let others = if succeeded && task.run.is_none() {
-        store.list(workspace_id)?
-    } else {
-        Vec::new()
-    };
+    let keeps = |slot: &String| succeeded && task.run.keep.contains(slot);
     for h in held.into_iter().filter(|h| !keeps(&h.slot)) {
         let from = Owner::task(workspace_id, task_id, &h.slot);
-        let receivers: Vec<(&Task, &String)> = others
-            .iter()
-            .filter(|t| !t.state.is_terminal())
-            .filter_map(|t| receiving_field(t, task_id, &h.slot).map(|field| (t, field)))
-            .collect();
-        if let [(receiver, field)] = receivers.as_slice()
-            && succeeded
-        {
-            let to = Owner::task(workspace_id, &receiver.id, field);
-            ops.hand_on(&h.pool, &h.element.id, from, to);
-            continue;
-        }
-        if receivers.len() > 1 {
-            tracing::error!(
-                "pool '{}': element '{}' of task {task_id} has {} receivers; returned to the pool",
-                h.pool,
-                h.element.id,
-                receivers.len()
-            );
-        }
         let why = (swept && task.attempt.is_some())
             .then(|| format!("was still connected to ended task {task_id}"));
         ops.give_back(&h.pool, &h.element.id, from, why);
@@ -262,34 +194,8 @@ pub(crate) fn settle_task_elements(
     Ok(())
 }
 
-/// 방금 요소를 넘겨받은 task 가 그 사이 끝났거나 지워졌으면 그 요소를 정리한다. 끝나지 않았으면 아무것도 하지
-/// 않는다. handle 이 남은 task 는 그 회차의 끝을 처리하는 쪽이 정리하므로 건드리지 않는다. 러너가 그 task 의
-/// 회차를 시작하고 있는 중이어도 건드리지 않는다: 러너는 시작 표시를 한 뒤에 task 를 읽으므로, 취소가 저장되기
-/// 전에 읽고 프로세스를 띄웠으나 handle 을 아직 저장하지 못한 회차가 그 요소를 쓰고 있을 수 있다. 그 회차의
-/// 끝을 처리하는 쪽이 정리한다.
-pub(crate) fn settle_ended_receiver(
-    mem: &mut dyn MemoryStorage,
-    ops: &PoolOps,
-    hub: &crate::task_waker::TaskWakerHub,
-    workspace_id: u32,
-    task_id: &str,
-) -> tasty_agent::Result<()> {
-    if hub.is_starting(workspace_id, &task_id.to_string()) {
-        return Ok(());
-    }
-    let seq = AtomicU64::new(0);
-    let task =
-        TaskStore::new(&mut *mem, HOST_OWNER, &seq).get(workspace_id, &task_id.to_string())?;
-    match task {
-        Some(task) if !task.state.is_terminal() => return Ok(()),
-        Some(_) if read_handle(&*mem, workspace_id, task_id)?.is_some() => return Ok(()),
-        _ => {}
-    }
-    settle_task_elements(mem, ops, workspace_id, task_id, false)
-}
-
-/// 끝난 것을 확인한 회차가 쥔 풀 요소와 예산 예약을 돌려준다. 성공한 task 의 요소 가운데 받는 task 가 있는 것은 그 task 로
-/// 옮긴다([`settle_task_elements`]). 그 밖의 task 는(끝나기 직전의 것 포함) 쥔 요소를 모두 돌려준다. 요소의
+/// 끝난 것을 확인한 회차가 쥔 풀 요소와 예산 예약을 돌려준다. 성공한 실행이 남기기로 한 요소는 그 실행에 둔다
+/// ([`settle_task_elements`]). 그 밖의 task 는(끝나기 직전의 것 포함) 쥔 요소를 모두 돌려준다. 요소의
 /// 정리는 `ops` 에 적고 본문이 끝난 뒤에 실행된다. 이미 돌려준 것을 다시 돌려줘도 효과가 없다. 예약을 돌려주지
 /// 못하면 그 오류를 돌려준다. 호출자는 그때 다시 반환할 근거(handle·예약)를 남긴다.
 pub(crate) fn release_own_holdings(
@@ -300,13 +206,11 @@ pub(crate) fn release_own_holdings(
 ) -> tasty_agent::Result<()> {
     settle_task_elements(&mut *mem, ops, workspace_id, task_id, false)?;
     let id = task_id.to_string();
-    let seq = AtomicU64::new(0);
-    // 성공한 실행 기록의 요소는 위에서 다 정했다. 남은 것은 요청이 남기라고 한 것이다.
-    let settled = TaskStore::new(&mut *mem, HOST_OWNER, &seq)
+    // 성공한 실행의 요소는 위에서 다 정했다. 남은 것은 요청이 남기라고 한 것이다.
+    let settled = TaskStore::new(&mut *mem, HOST_OWNER)
         .get(workspace_id, &id)?
-        .is_some_and(|t| t.run.is_some() && t.state == TaskState::Succeeded);
+        .is_some_and(|t| t.state == TaskState::Succeeded);
     // 끝나지 않은 채 정리되는 회차(재시작 뒤 이어 가지 못하는 것)의 요소는 위에서 남는다. 여기서 돌려준다.
-    // 받는 task 로 넘기는 것을 쓰지 못해 이어 둔 요소는 건드리지 않는다.
     if !settled {
         ops.give_back_all(workspace_id, task_id);
     }

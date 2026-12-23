@@ -64,11 +64,11 @@ pub(crate) fn list_handles(
 
 /// task 한 건의 handle 이 남았는가. 키 하나만 읽는다(목록 읽기는 워크스페이스의 레코드 수에
 /// 비례한다). 읽기에 실패하면 경고를 남기고 남지 않은 것으로 본다.
-pub(crate) fn has_stored_handle(mem: &dyn MemoryStorage, workspace_id: u32, task_id: &str) -> bool {
+pub(crate) fn has_stored_handle(mem: &dyn MemoryStorage, task_id: &str) -> bool {
     match mem.get(&Scope::Global, &handle_key(task_id)) {
         Ok(entry) => entry.is_some(),
         Err(error) => {
-            tracing::warn!(%error, "agent task {task_id} (ws {workspace_id}): handle read failed");
+            tracing::warn!(%error, "agent task {task_id}: handle read failed");
             false
         }
     }
@@ -89,20 +89,15 @@ pub(crate) fn read_handle(
 }
 
 /// IPC 조회가 외부 완료 신호의 wait_key·deadline도 보여줄 수 있도록 저장된 handle을 읽는다.
-pub(crate) fn load_dispatch_handle(
-    ctx: &RunnerContext,
-    workspace_id: u32,
-    task_id: &str,
-) -> Option<DispatchHandle> {
+pub(crate) fn load_dispatch_handle(ctx: &RunnerContext, task_id: &str) -> Option<DispatchHandle> {
     let id = task_id.to_string();
-    ctx.store(move |mem| load_dispatch_handle_in(mem, workspace_id, &id))
+    ctx.store(move |mem| load_dispatch_handle_in(mem, &id))
         .ok()
         .flatten()
 }
 
 pub(crate) fn load_dispatch_handle_in(
     mem: &dyn MemoryStorage,
-    _workspace_id: u32,
     task_id: &str,
 ) -> Option<DispatchHandle> {
     let entry = mem

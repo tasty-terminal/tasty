@@ -1019,6 +1019,7 @@ impl TcpIpcServer {
                 return Served::Close;
             }
             response_wait::Waited::PeerClosed => {
+                lifecycle.mark_caller_left();
                 tracing::debug!(
                     "IPC client {peer:?} closed the connection while its request waited for the host"
                 );
@@ -1660,6 +1661,7 @@ mod admission_tests {
             "the connection thread kept waiting for the host after its client left — the seat is never returned",
         );
         assert_eq!(stats.snapshot().live, 0, "the seat was not returned");
+        assert!(cmd.lifecycle().caller_left());
         // 늦게 처리돼도 응답은 받을 곳이 없을 뿐이다.
         tasty_ipc::server::send_response(
             &cmd.response_tx,

@@ -12,10 +12,10 @@ use tasty_agent::{TaskId, TaskResult, TaskState};
 pub struct TerminalSnapshot {
     pub state: TaskState,
     pub result: Option<TaskResult>,
-    /// v2 task 의 실행 회차 id. 회차가 없는 task 는 `None`.
+    /// 실행 회차 id. 시작한 적이 없으면 없다.
     pub attempt_id: Option<String>,
-    /// 건너뛴 이유. 이유가 기록된 v2 task 만 있다.
-    pub skip: Option<tasty_agent::SkipReason>,
+    /// 돈 task 정의의 id.
+    pub definition: String,
     /// 종결을 기록한 뒤 읽은 레코드 revision([`tasty_agent::TaskStore::revision`]).
     pub revision: Option<u64>,
 }
@@ -26,7 +26,7 @@ impl TerminalSnapshot {
             state: task.state.clone(),
             result: task.result.clone(),
             attempt_id: task.attempt.as_ref().map(|a| a.id.clone()),
-            skip: task.skip.clone(),
+            definition: task.run.task_id.clone(),
             revision,
         }
     }
@@ -39,7 +39,7 @@ pub enum AwaitOutcome {
     NotFound,
 }
 
-type WaiterKey = (u32, TaskId);
+type WaiterKey = TaskId;
 type Waiters = HashMap<WaiterKey, Vec<(u64, Sender<TerminalSnapshot>)>>;
 
 static TASK_WAKER_POISONED: std::sync::atomic::AtomicBool =
@@ -70,6 +70,8 @@ pub struct TaskWakerHub {
     #[cfg(test)]
     pub(crate) start_checks: std::sync::atomic::AtomicUsize,
     waiters: Mutex<Waiters>,
+    /// 끝난 실행을 알릴 곳. 정하지 않은 구성은 알림을 바로 지운다.
+    pub(crate) run_watcher: std::sync::OnceLock<Arc<dyn crate::RunWatcher>>,
     delivered: Mutex<DeliveryRegistry>,
     /// 조회 후 즉시 반환하거나 시간 초과한 대기자만 골라 지우는 데 쓴다.
     next_waiter: std::sync::atomic::AtomicU64,
@@ -240,10 +242,8 @@ impl TaskWakerHub {
     }
 
     #[cfg(test)]
-    pub(crate) fn waiter_count(&self, workspace_id: u32, task_id: &TaskId) -> usize {
-        self.lock_recovering()
-            .get(&(workspace_id, task_id.clone()))
-            .map_or(0, Vec::len)
+    pub(crate) fn waiter_count(&self, task_id: &TaskId) -> usize {
+        self.lock_recovering().get(task_id).map_or(0, Vec::len)
     }
 
     /// 독립 큐를 만들며 외부 소비자는 연결하지 않는다. 실제 engine은 with_feed를 사용한다.
@@ -265,6 +265,7 @@ impl TaskWakerHub {
             delivered: Mutex::new(HashMap::new()),
             next_waiter: std::sync::atomic::AtomicU64::new(0),
             feed,
+            run_watcher: Default::default(),
         }
     }
 
@@ -291,12 +292,11 @@ impl TaskWakerHub {
     /// load_current가 None이면 NotFound, 종결 상태면 즉시 반환한다. None·Some(0)은 무기한 대기다.
     pub fn await_terminal(
         &self,
-        workspace_id: u32,
         task_id: &TaskId,
         timeout_ms: Option<u64>,
         load_current: impl FnOnce() -> Option<TerminalSnapshot>,
     ) -> AwaitOutcome {
-        let key = (workspace_id, task_id.clone());
+        let key = task_id.clone();
         let waiter = self
             .next_waiter
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -346,9 +346,10 @@ impl TaskWakerHub {
     }
 
     /// 대기자에게 snapshot을 보낸다. 대기자가 수신하거나 시간 초과하면 등록을 지운다.
-    pub fn fire(&self, workspace_id: u32, task_id: &TaskId, snapshot: TerminalSnapshot) {
+    #[cfg(test)]
+    pub fn fire(&self, task_id: &TaskId, snapshot: TerminalSnapshot) {
         let current = Some(snapshot.clone());
-        self.fire_identified(workspace_id, task_id, snapshot, None, current);
+        self.fire_identified(task_id, snapshot, None, current);
     }
 
     /// Only call within the same ordered read that obtained the complete, validated pending list.
@@ -396,7 +397,6 @@ impl TaskWakerHub {
     pub(crate) fn fire_once(
         &self,
         token: &DeliveryToken,
-        workspace_id: u32,
         task_id: &TaskId,
         snapshot: TerminalSnapshot,
         wake: Option<TerminalSnapshot>,
@@ -412,19 +412,12 @@ impl TaskWakerHub {
         *delivered = true;
         // Keep the claim locked through publication: a duplicate must not submit its ack
         // before the first publisher has finished notifying the feed and waiters.
-        self.fire_identified(
-            workspace_id,
-            task_id,
-            snapshot,
-            Some(token.id.clone()),
-            wake,
-        );
+        self.fire_identified(task_id, snapshot, Some(token.id.clone()), wake);
         true
     }
 
     fn fire_identified(
         &self,
-        workspace_id: u32,
         task_id: &TaskId,
         snapshot: TerminalSnapshot,
         terminal_id: Option<String>,
@@ -432,20 +425,19 @@ impl TaskWakerHub {
     ) {
         if snapshot.state.is_terminal() {
             self.feed.push(crate::event_feed::AgentEvent::TaskFinished {
-                workspace_id,
-                task_id: task_id.clone(),
+                run_id: task_id.clone(),
+                task_id: snapshot.definition.clone(),
                 state: snapshot.state.name(),
                 attempt_id: snapshot.attempt_id.clone(),
                 revision: snapshot.revision,
                 terminal_id,
-                skip: snapshot.skip.clone(),
             });
         }
         let Some(snapshot) = wake else {
             return;
         };
         let mut g = self.lock_recovering();
-        let Some(senders) = g.get_mut(&(workspace_id, task_id.clone())) else {
+        let Some(senders) = g.get_mut(task_id) else {
             return;
         };
         // Keep the registration through delivery: an obsolete snapshot may be rejected by a
@@ -467,7 +459,7 @@ mod tests {
             state,
             result: None,
             attempt_id: None,
-            skip: None,
+            definition: "build".into(),
             revision: None,
         }
     }
@@ -479,14 +471,13 @@ mod tests {
         let (read_tx, read_rx) = std::sync::mpsc::channel();
         let (done_tx, done_rx) = std::sync::mpsc::channel();
         let thread = thread::spawn(move || {
-            let outcome = worker.await_terminal(1, &"p".into(), Some(0), || {
+            let outcome = worker.await_terminal(&"p".into(), Some(0), || {
                 let mut old = snap(TaskState::Failed {
                     error: "old".into(),
                 });
                 old.revision = Some(2);
                 worker.fire_once(
                     &worker.capture_deliveries(1, ["old"]).remove(0),
-                    1,
                     &"p".into(),
                     old.clone(),
                     Some(old),
@@ -507,14 +498,13 @@ mod tests {
         ended.revision = Some(5);
         hub.fire_once(
             &hub.capture_deliveries(1, ["new"]).remove(0),
-            1,
             &"p".into(),
             ended.clone(),
             Some(ended),
         );
         let outcome = done_rx.recv_timeout(Duration::from_secs(5));
         if outcome.is_err() {
-            hub.fire(1, &"p".into(), snap(TaskState::Cancelled));
+            hub.fire(&"p".into(), snap(TaskState::Cancelled));
         }
         assert!(
             matches!(outcome, Ok(AwaitOutcome::Terminal(s)) if s.state == TaskState::Succeeded)
@@ -529,7 +519,7 @@ mod tests {
         let hub = TaskWakerHub::new();
         let mut control = ControlProbe::start("종료 상태의 await_terminal 즉시 반환");
         let start = Instant::now();
-        let out = hub.await_terminal(1, &"t-1".to_string(), Some(5000), || {
+        let out = hub.await_terminal(&"t-1".to_string(), Some(5000), || {
             Some(snap(TaskState::Succeeded))
         });
         let elapsed = start.elapsed();
@@ -546,7 +536,7 @@ mod tests {
         let hub_w = hub.clone();
         let (release, held) = std::sync::mpsc::channel::<()>();
         let handle = thread::spawn(move || {
-            hub_w.await_terminal(1, &"t-1".to_string(), Some(5000), || {
+            hub_w.await_terminal(&"t-1".to_string(), Some(5000), || {
                 // 대기자의 수신 제한은 이 조회가 돌아온 뒤에 시작하므로, 조회를 fire 뒤까지 붙들면
                 // 등록이 fire까지 남는다. 송신 끝이 버려져도 같은 값을 돌려줘 스레드가 남지 않는다.
                 let _released = held.recv();
@@ -555,11 +545,11 @@ mod tests {
         });
         assert!(
             tasty_utils::test_wait::holds_by(Instant::now() + Duration::from_secs(5), || {
-                hub.waiter_count(1, &"t-1".to_string()) == 1
+                hub.waiter_count(&"t-1".to_string()) == 1
             }),
             "대기자가 등록되지 않았다"
         );
-        hub.fire(1, &"t-1".to_string(), snap(TaskState::Succeeded));
+        hub.fire(&"t-1".to_string(), snap(TaskState::Succeeded));
         release.send(()).expect("조회 콜백이 기다리고 있어야 한다");
         let out = handle.join().unwrap();
         match out {
@@ -574,7 +564,7 @@ mod tests {
         let hub = TaskWakerHub::new();
         let mut control = ControlProbe::start("50 ms 요청의 실제 대기 시간");
         let start = Instant::now();
-        let out = hub.await_terminal(1, &"t-1".to_string(), Some(50), || {
+        let out = hub.await_terminal(&"t-1".to_string(), Some(50), || {
             Some(snap(TaskState::Running))
         });
         let elapsed = start.elapsed();
@@ -588,9 +578,9 @@ mod tests {
     #[test]
     fn a_fire_right_after_the_state_read_still_wakes_the_waiter() {
         let hub = TaskWakerHub::new();
-        let out = hub.await_terminal(1, &"t-1".to_string(), Some(2_000), || {
+        let out = hub.await_terminal(&"t-1".to_string(), Some(2_000), || {
             let current = snap(TaskState::Running);
-            hub.fire(1, &"t-1".to_string(), snap(TaskState::Succeeded));
+            hub.fire(&"t-1".to_string(), snap(TaskState::Succeeded));
             Some(current)
         });
         match out {
@@ -602,7 +592,7 @@ mod tests {
     #[test]
     fn a_missing_task_is_not_found_and_leaves_no_waiter() {
         let hub = TaskWakerHub::new();
-        let out = hub.await_terminal(1, &"t-1".to_string(), Some(2_000), || None);
+        let out = hub.await_terminal(&"t-1".to_string(), Some(2_000), || None);
         assert!(matches!(out, AwaitOutcome::NotFound), "{out:?}");
         assert!(hub.lock_recovering().is_empty());
     }
@@ -636,9 +626,9 @@ mod tests {
     fn immediate_and_timed_out_returns_leave_no_waiter() {
         let hub = TaskWakerHub::new();
         let id = "t-1".to_string();
-        let out = hub.await_terminal(1, &id, Some(5_000), || Some(snap(TaskState::Cancelled)));
+        let out = hub.await_terminal(&id, Some(5_000), || Some(snap(TaskState::Cancelled)));
         assert!(matches!(out, AwaitOutcome::Terminal(_)), "{out:?}");
-        let out = hub.await_terminal(1, &id, Some(20), || Some(snap(TaskState::Running)));
+        let out = hub.await_terminal(&id, Some(20), || Some(snap(TaskState::Running)));
         assert!(matches!(out, AwaitOutcome::TimedOut), "{out:?}");
         assert!(hub.lock_recovering().is_empty());
     }
@@ -646,7 +636,7 @@ mod tests {
     #[test]
     fn fire_without_waiters_is_noop() {
         let hub = TaskWakerHub::new();
-        hub.fire(1, &"t-none".to_string(), snap(TaskState::Succeeded));
+        hub.fire(&"t-none".to_string(), snap(TaskState::Succeeded));
     }
 
     #[test]
@@ -654,53 +644,45 @@ mod tests {
         use crate::event_feed::{AgentEvent, AgentEventQueue};
         let feed = Arc::new(AgentEventQueue::new());
         let hub = TaskWakerHub::with_feed(Arc::clone(&feed));
-        hub.fire(7, &"t-9".to_string(), snap(TaskState::Cancelled));
+        hub.fire(&"t-9".to_string(), snap(TaskState::Cancelled));
         let (events, dropped) = feed.take_pending();
         assert_eq!(dropped, 0);
         assert_eq!(
             events,
             vec![AgentEvent::TaskFinished {
-                workspace_id: 7,
-                task_id: "t-9".to_string(),
+                run_id: "t-9".to_string(),
+                task_id: "build".to_string(),
                 state: "cancelled",
                 attempt_id: None,
                 revision: None,
                 terminal_id: None,
-                skip: None,
             }]
         );
     }
 
-    /// 사건은 회차·revision·skip 이유를 싣고 결과는 싣지 않는다.
+    /// 사건은 회차·revision 을 싣고 결과는 싣지 않는다.
     #[test]
-    fn a_finished_event_carries_the_attempt_revision_and_skip_reason() {
+    fn a_finished_event_carries_the_attempt_and_revision() {
         use crate::event_feed::{AgentEvent, AgentEventQueue};
         let feed = Arc::new(AgentEventQueue::new());
         let hub = TaskWakerHub::with_feed(Arc::clone(&feed));
-        let skip = tasty_agent::SkipReason::UpstreamUnavailable {
-            source: "a".to_string(),
-            source_state: "failed".to_string(),
-        };
         hub.fire(
-            7,
             &"t-9".to_string(),
             TerminalSnapshot {
                 attempt_id: Some("t-9#2".to_string()),
-                skip: Some(skip.clone()),
                 revision: Some(5),
-                ..snap(TaskState::Skipped)
+                ..snap(TaskState::Cancelled)
             },
         );
         assert_eq!(
             feed.take_pending().0,
             vec![AgentEvent::TaskFinished {
-                workspace_id: 7,
-                task_id: "t-9".to_string(),
-                state: "skipped",
+                run_id: "t-9".to_string(),
+                task_id: "build".to_string(),
+                state: "cancelled",
                 attempt_id: Some("t-9#2".to_string()),
                 revision: Some(5),
                 terminal_id: None,
-                skip: Some(skip),
             }]
         );
     }
@@ -710,7 +692,7 @@ mod tests {
         use crate::event_feed::AgentEventQueue;
         let feed = Arc::new(AgentEventQueue::new());
         let hub = TaskWakerHub::with_feed(Arc::clone(&feed));
-        hub.fire(7, &"t-9".to_string(), snap(TaskState::Running));
+        hub.fire(&"t-9".to_string(), snap(TaskState::Running));
         let (events, _) = feed.take_pending();
         assert!(events.is_empty(), "비종결이 실렸다: {events:?}");
     }
@@ -737,7 +719,7 @@ mod poison_tests {
         let waiting = Arc::clone(&hub);
         let (release, held) = std::sync::mpsc::channel::<()>();
         let awaiting = std::thread::spawn(move || {
-            waiting.await_terminal(1, &"t1".to_string(), Some(5_000), || {
+            waiting.await_terminal(&"t1".to_string(), Some(5_000), || {
                 // 대기자의 수신 제한은 이 조회가 돌아온 뒤에 시작하므로, 조회를 fire 뒤까지 붙들면
                 // 등록이 fire까지 남는다. 송신 끝이 버려져도 같은 값을 돌려줘 스레드가 남지 않는다.
                 let _released = held.recv();
@@ -745,7 +727,7 @@ mod poison_tests {
                     state: TaskState::Running,
                     result: None,
                     attempt_id: None,
-                    skip: None,
+                    definition: "build".into(),
                     revision: None,
                 })
             })
@@ -755,17 +737,17 @@ mod poison_tests {
             state: TaskState::Succeeded,
             result: None,
             attempt_id: None,
-            skip: None,
+            definition: "build".into(),
             revision: None,
         };
         assert!(
             tasty_utils::test_wait::holds_by(
                 std::time::Instant::now() + std::time::Duration::from_secs(5),
-                || hub.waiter_count(1, &"t1".to_string()) == 1
+                || hub.waiter_count(&"t1".to_string()) == 1
             ),
             "poison 뒤에 대기자가 등록되지 않았다"
         );
-        hub.fire(1, &"t1".to_string(), snapshot);
+        hub.fire(&"t1".to_string(), snapshot);
         release.send(()).expect("조회 콜백이 기다리고 있어야 한다");
 
         let outcome = awaiting.join().expect("await thread must not panic");

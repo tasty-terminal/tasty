@@ -965,34 +965,25 @@ fn route_engine_handler(
         "telemetry.session_summary" => {
             telemetry::handle_session_summary(core, engine, caller, id, &request.params)
         }
-        "agent.task_create" => agent::handle_task_create(core, engine, caller, id, &request.params),
-        "agent.task_list" => agent::handle_task_list(core, engine, caller, id, &request.params),
+        "agent.task_create" => agent::handle_task_create(core, caller, id, request),
+        "agent.task_list" => agent::handle_task_list(core, caller, id, &request.params),
         "agent.task_get" => agent::handle_task_get(core, engine, caller, id, &request.params),
         // agent.task_await는 GUI·헤드리스 모두 상위 라우터가 별도 워커로 처리한다.
-        "agent.task_cancel" => agent::handle_task_cancel(core, engine, caller, id, &request.params),
-        "agent.task_retry" => agent::handle_task_retry(core, engine, caller, id, &request.params),
-        "agent.task_graph" => agent::handle_task_graph(core, engine, caller, id, &request.params),
-        "agent.task_graph_validate" => {
-            agent::handle_task_graph_validate(core, engine, caller, id, &request.params)
-        }
-        "agent.task_graph_submit" => {
-            agent::handle_task_graph_submit(core, engine, caller, id, &request.params)
-        }
+        "agent.task_cancel" => agent::handle_task_cancel(core, caller, id, &request.params),
+        "agent.task_retry" => agent::handle_task_retry(core, caller, id, &request.params),
         "agent.workflow_validate" | "agent.workflow_submit" => {
-            agent::handle_workflow_submit(core, engine, caller, id, request)
+            agent::handle_workflow_submit(core, caller, id, request)
         }
-        "agent.workflow_delete" => {
-            agent::handle_workflow_delete(core, engine, caller, id, &request.params)
+        "agent.workflow_cancel" | "agent.workflow_retry" => {
+            agent::handle_workflow_slot(core, caller, id, request)
         }
-        "agent.workflow_list" => {
-            agent::handle_workflow_list(core, engine, caller, id, &request.params)
-        }
+        "agent.workflow_delete" => agent::handle_workflow_delete(core, caller, id, &request.params),
+        "agent.workflow_list" => agent::handle_workflow_list(core, caller, id, &request.params),
         "agent.workflow_get" => {
             agent::handle_workflow_get(core, engine, caller, id, &request.params)
         }
-        "agent.workflow_report" => {
-            agent::handle_workflow_report(core, engine, caller, id, &request.params)
-        }
+        "agent.workflow_report" => agent::handle_workflow_report(core, caller, id, &request.params),
+        "agent.task_references" => agent::handle_task_references(core, caller, id, &request.params),
         "agent.report_append" => {
             agent::handle_report_append(core, engine, caller, id, &request.params)
         }
@@ -1009,8 +1000,6 @@ fn route_engine_handler(
         "agent.task_submit_result" => agent::task_submit(core, engine, caller, id, &request.params),
         "agent.task_turn_report" => agent::task_turn_report(core, caller, id, &request.params),
         "agent.task_run" => agent::handle_task_run(core, engine, caller, id, &request.params),
-        "agent.task_delete" => agent::handle_task_delete(core, engine, caller, id, &request.params),
-        "agent.task_purge" => agent::handle_task_purge(core, engine, caller, id, &request.params),
         "agent.barrier_create" => {
             agent::handle_barrier_create(core, engine, caller, id, &request.params)
         }
@@ -1288,9 +1277,6 @@ fn route_debug_handler(
         "network.debug_outbox_push" => {
             debugging::debug_network::handle_outbox_push(core, id, &request.params)
         }
-        "debug.task_runs" => {
-            debugging::debug_task_runs::handle_task_runs(core, id, &request.params)
-        }
         // plugin 때문에 빈 자리가 된 사유를 응답·모델에 재현한다(docs/surfaces/empty/index.md).
         #[cfg(feature = "gui")]
         "debug.surface.set_empty_reason" => {
@@ -1359,7 +1345,7 @@ fn require_pane_id(
 }
 
 /// caller_surface_id는 부가 정보다. close 계열의 자기 보호와
-/// task_create·task_graph_submit의 생성자 기록(created_by_surface)에 쓴다.
+/// task_create·workflow_submit의 생성자 기록(created_by_surface)에 쓴다.
 /// 범위는 검사하되 잘못된 값 때문에 본 요청을 거절하지는 않는다. 그 경우 None이다.
 pub(crate) fn caller_surface_id(params: &serde_json::Value) -> Option<u32> {
     params::read_int::<u32>(params, "caller_surface_id")

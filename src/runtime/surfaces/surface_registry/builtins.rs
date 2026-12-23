@@ -392,7 +392,6 @@ fn register_workflow_graph(registry: &SurfaceKindRegistry) {
                     WorkflowGraphSurface::with_target(
                         sid,
                         workflow_id_param(params),
-                        params.get("workspace_id").and_then(parse_workspace_id),
                         params
                             .get("direction")
                             .and_then(|v| v.as_str())
@@ -409,7 +408,6 @@ fn register_workflow_graph(registry: &SurfaceKindRegistry) {
                     WorkflowGraphSurface::with_target(
                         sid,
                         workflow_id_param(data),
-                        data.get("workspace_id").and_then(parse_workspace_id),
                         data.get("direction")
                             .and_then(|v| v.as_str())
                             .map(WorkflowDirection::from_str)
@@ -424,9 +422,6 @@ fn register_workflow_graph(registry: &SurfaceKindRegistry) {
             let mut obj = json!({ "direction": workflow.direction.as_str() });
             if let Some(id) = &workflow.workflow_id {
                 obj["workflow_id"] = json!(id);
-            }
-            if let Some(ws) = workflow.workspace_id {
-                obj["workspace_id"] = json!(ws);
             }
             Some(obj)
         }),
@@ -559,19 +554,20 @@ mod tests {
         let ids: Vec<&str> = def.preset_fields.iter().map(|f| f.id.as_str()).collect();
         assert_eq!(ids, ["workflow_id"]);
 
-        let s = (def.create)(3, None, &json!({"workflow_id": "c:a", "workspace_id": 2}))
+        let s = (def.create)(3, None, &json!({"workflow_id": "r1", "workspace_id": 2}))
             .and_then(|prepared| prepared.publish())
             .unwrap();
         assert_eq!(s.kind(), "workflow_graph");
         assert_eq!(s.type_name(), "Workflow");
         let tree = s.to_tree_json();
-        assert_eq!(tree["workflow_id"], json!("c:a"), "{tree}");
+        assert_eq!(tree["workflow_id"], json!("r1"), "{tree}");
         assert!(tree.get("dag_id").is_none(), "{tree}");
         let snap = (def.snapshot)(s.as_ref()).unwrap();
-        assert_eq!(snap["workflow_id"], json!("c:a"), "{snap}");
+        assert_eq!(snap["workflow_id"], json!("r1"), "{snap}");
         assert!(snap.get("dag_id").is_none(), "{snap}");
+        assert!(snap.get("workspace_id").is_none(), "{snap}");
 
-        for old in [json!({"dag_id": "c:a"}), json!({"dag": "c:a"})] {
+        for old in [json!({"dag_id": "r1"}), json!({"dag": "r1"})] {
             let mut params = old.clone();
             def.normalize_param_aliases(&mut params);
             let s = (def.create)(4, None, &params)

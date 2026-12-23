@@ -1,202 +1,76 @@
-//! report append·조회가 IPC 로 오가고, report 가 binding 입력이 되지 못하는지 확인한다.
+//! report append·조회가 IPC 로 오간다.
 
-use serde_json::{Value, json};
+use serde_json::json;
+use tasty_agent::task::report::ReportToken;
 use tasty_ipc::caller::CallerContext;
 
-use super::super::cli_entry_tests::test_core_builder;
+use super::host::{Host, WS, ok, plain, refused};
 
-type Memory = std::sync::Arc<std::sync::Mutex<tasty_memory::MemoryStore>>;
-
-fn core() -> (crate::app::services::AppServices, Memory) {
-    let store = tasty_memory::MemoryStore::open_in_memory().expect("store");
-    let memory: Memory = std::sync::Arc::new(std::sync::Mutex::new(store));
-    let core = test_core_builder()
-        .with_memory(memory.clone())
-        .build()
-        .expect("core");
-    (core, memory)
-}
-
-fn call_raw(
-    core: &mut crate::app::services::AppServices,
-    method: &str,
-    params: Value,
-) -> tasty_ipc::protocol::JsonRpcResponse {
-    let (mut state, mut engine_session) = crate::state::tests::test_state();
-    let mut engine = engine_session.borrow_mut();
-    let req = tasty_ipc::protocol::JsonRpcRequest {
-        caller_agent_id: None,
-        response_timeout_ms: None,
-        idempotency_key: None,
-        session_token: None,
-        jsonrpc: "2.0".into(),
-        id: Some(json!(1)),
-        method: method.into(),
-        params,
+/// 러너가 회차 토큰을 내고 시작한 task 실행. `(workflow 실행, task 실행)`.
+fn started(host: &mut Host) -> (String, String) {
+    let created = host.ok("agent.task_create", json!({ "task": plain() }));
+    let run = created["run_id"].as_str().expect("run id").to_string();
+    let task_run = host.requested(&run, "task");
+    let token = ReportToken {
+        attempt: 1,
+        token: "t0k".into(),
     };
-    super::super::handle_with_caller(core, &mut state, &mut engine, &req, &CallerContext::local())
+    host.store(|s| s.issue_report_token(WS, &task_run, token))
+        .expect("token");
+    host.start(&task_run);
+    (run, task_run)
 }
 
-fn call_as(
-    core: &mut crate::app::services::AppServices,
-    caller: &CallerContext,
-    method: &str,
-    params: Value,
-) -> tasty_ipc::protocol::JsonRpcResponse {
-    let (mut state, mut engine_session) = crate::state::tests::test_state();
-    let mut engine = engine_session.borrow_mut();
-    let req = tasty_ipc::protocol::JsonRpcRequest {
-        caller_agent_id: None,
-        response_timeout_ms: None,
-        idempotency_key: None,
-        session_token: None,
-        jsonrpc: "2.0".into(),
-        id: Some(json!(1)),
-        method: method.into(),
-        params,
-    };
-    super::super::handle_with_caller(core, &mut state, &mut engine, &req, caller)
-}
-
-fn call(core: &mut crate::app::services::AppServices, method: &str, params: Value) -> Value {
-    let resp = call_raw(core, method, params);
-    resp.result
-        .unwrap_or_else(|| panic!("{method} failed: {:?}", resp.error))
-}
-
-fn with_store<R>(memory: &Memory, f: impl FnOnce(&mut tasty_agent::TaskStore) -> R) -> R {
-    let mut mem = memory.lock().expect("memory");
-    let seq = std::sync::atomic::AtomicU64::new(5000);
-    let mut store = tasty_agent::TaskStore::new(&mut *mem, tasty_memory::HOST_OWNER, &seq);
-    f(&mut store)
+fn fail(host: &Host, task_run: &str) {
+    let failed = tasty_agent::task::Completion::failed(None, "boom".into());
+    let id = task_run.to_string();
+    host.store(|s| s.complete(WS, &id, failed, 2))
+        .expect("failed");
 }
 
 #[test]
 fn a_running_attempt_takes_notes_by_its_address_and_the_workflow_report_shows_them() {
-    let (mut core, memory) = core();
-    call(
-        &mut core,
-        "agent.task_graph_submit",
-        json!({"graph": {"contract_version": 2, "tasks": [
-            {"id": "a", "metadata": {"workflow": "rep"}, "output_schema": {"type": "int64"},
-             "command": {"kind": "run", "command": ["true"]}}]}}),
-    );
-    // runner 의 dispatch 와 Running 전이를 저장소로 만든다.
-    let id = "a".to_string();
-    with_store(&memory, |s| {
-        s.issue_report_token(
-            1,
-            &id,
-            tasty_agent::task::report::ReportToken {
-                attempt: 1,
-                token: "t0k".into(),
-            },
-        )
-        .expect("token");
-        s.set_state(1, &id, tasty_agent::TaskState::Running, 1)
-            .expect("running");
-    });
+    let mut host = Host::new();
+    let (run, task_run) = started(&mut host);
+    let note = |address: &str| json!({"address": address, "text": "checked 3 files"});
+    let address = format!("{task_run}.1.t0k.run");
 
-    let ok = call(
-        &mut core,
-        "agent.report_append",
-        json!({"address": "1/1/run/t0k/a", "text": "checked 3 files"}),
-    );
-    assert_eq!(ok["result"], json!("stored"), "{ok}");
-
+    let stored = host.ok("agent.report_append", note(&address));
+    assert_eq!(stored["result"], "stored", "{stored}");
     // 다른 토큰은 같은 회차라도 받지 않는다.
-    let e = call_raw(
-        &mut core,
-        "agent.report_append",
-        json!({"address": "1/1/run/other/a", "text": "x"}),
-    )
-    .error
-    .expect("rejected");
-    assert_eq!(e.code, -32018);
-    assert_eq!(e.data.expect("data")["reason"], json!("token_mismatch"));
-    let e = call_raw(
-        &mut core,
-        "agent.report_append",
-        json!({"address": "not an address", "text": "x"}),
-    )
-    .error
-    .expect("rejected");
-    assert_eq!(e.code, -32602);
+    let other = format!("{task_run}.1.other.run");
+    let (code, data) = host.refused("agent.report_append", note(&other));
+    assert_eq!((code, &data["reason"]), (-32018, &json!("token_mismatch")));
+    let (code, _) = host.refused("agent.report_append", note("not an address"));
+    assert_eq!(code, -32602);
 
-    // 시험 상태에는 살아 있는 workspace 가 없어 workspace 를 직접 준다.
-    let report = call(
-        &mut core,
-        "agent.workflow_report",
-        json!({"id": "m:rep", "workspace_id": 1}),
-    );
-    assert_eq!(report["workflow"], json!("m:rep"), "{report}");
+    let report = host.ok("agent.workflow_report", json!({ "run_id": run }));
+    assert_eq!(report["workflow"]["run_id"], json!(run), "{report}");
     let task = &report["tasks"][0];
-    assert_eq!(task["task_id"], json!("a"));
-    assert_eq!(task["auto"]["kind"], json!("run"));
+    assert_eq!(
+        (&task["job"], &task["slot"]),
+        (&json!("task"), &json!("task"))
+    );
+    assert_eq!(task["auto"]["kind"], "run");
     let entry = &task["attempts"][0]["custom"]["entries"][0];
-    assert_eq!(entry["text"], json!("checked 3 files"));
-    assert_eq!(entry["source"], json!("run"));
+    assert_eq!(entry["text"], "checked 3 files");
+    assert_eq!(entry["source"], "run");
 
-    // 회차 하나만 고르려면 task 가 필요하다.
-    let e = call_raw(
-        &mut core,
+    // 회차 하나만 고르려면 자리가 필요하다. 없는 자리는 거절한다.
+    let (code, _) = host.refused(
         "agent.workflow_report",
-        json!({"id": "m:rep", "workspace_id": 1, "attempt": 1}),
-    )
-    .error
-    .expect("rejected");
-    assert_eq!(e.code, -32602);
-    let e = call_raw(
-        &mut core,
-        "agent.workflow_report",
-        json!({"id": "m:rep", "workspace_id": 1, "task": "nope"}),
-    )
-    .error
-    .expect("rejected");
-    assert_eq!(e.code, -32602);
+        json!({"run_id": run, "attempt": 1}),
+    );
+    assert_eq!(code, -32602);
+    let missing = json!({"run_id": run, "slot": "nope"});
+    let (code, data) = host.refused("agent.workflow_report", missing);
+    assert_eq!((code, &data["reason"]), (-32023, &json!("slot_not_found")));
 
     // 회차가 끝나면 주소가 닫힌다.
-    with_store(&memory, |s| {
-        s.complete(
-            1,
-            &id,
-            tasty_agent::task::Completion::failed(None, "boom".into()),
-            2,
-        )
-        .expect("failed");
-    });
-    let e = call_raw(
-        &mut core,
-        "agent.report_append",
-        json!({"address": "1/1/run/t0k/a", "text": "late"}),
-    )
-    .error
-    .expect("rejected");
-    let data = e.data.expect("data");
-    assert_eq!(data["reason"], json!("closed"));
-    assert_eq!(data["state"], json!("failed"));
-}
-
-/// report 는 출력 문서에 속하지 않는다. binding 은 출력의 위치만 가리키며 report 를 고를 칸이 없다.
-#[test]
-fn a_binding_cannot_read_a_report() {
-    let (mut core, _memory) = core();
-    let graph = |source: Value| {
-        json!({"workspace_id": 1, "graph": {"contract_version": 2, "tasks": [
-            {"id": "p", "output_schema": {"type": "int64"},
-             "command": {"kind": "run", "command": ["true"]}},
-            {"id": "c", "input_schema": {"type": "object", "fields": {"n": {"type": "string"}}},
-             "bindings": {"n": source},
-             "command": {"kind": "run", "command": ["true"]}}]}})
-    };
-    for source in [
-        json!({"from_task": "p", "pointer": "", "report": true}),
-        json!({"from_task": "p", "pointer": "/report"}),
-    ] {
-        let resp = call_raw(&mut core, "agent.task_graph_submit", graph(source.clone()));
-        let e = resp.error.unwrap_or_else(|| panic!("accepted: {source}"));
-        assert_eq!(e.code, -32602, "{source}: {}", e.message);
-    }
+    fail(&host, &task_run);
+    let (_, data) = host.refused("agent.report_append", note(&address));
+    assert_eq!(data["reason"], "closed");
+    assert_eq!(data["state"], "failed");
 }
 
 fn session(agent_id: &str) -> CallerContext {
@@ -213,85 +87,40 @@ fn session(agent_id: &str) -> CallerContext {
 /// 세션 토큰의 agent 는 자기 세션에 지시를 보낸 회차에만 쓴다. 토큰이 맞아도 다른 세션은 거절한다.
 #[test]
 fn an_agent_session_writes_only_to_the_attempt_bound_to_its_session() {
-    let (mut core, memory) = core();
-    call(
-        &mut core,
-        "agent.task_graph_submit",
-        json!({"graph": {"contract_version": 2, "tasks": [
-            {"id": "s", "command": {"kind": "run", "command": ["true"]}}]}}),
-    );
-    let id = "s".to_string();
-    with_store(&memory, |s| {
-        s.issue_report_token(
-            1,
-            &id,
-            tasty_agent::task::report::ReportToken {
-                attempt: 1,
-                token: "tk".into(),
-            },
-        )
-        .expect("token");
-        s.set_state(1, &id, tasty_agent::TaskState::Running, 1)
-            .expect("running");
-    });
-    let append = |core: &mut _, caller: &CallerContext| {
-        call_as(
-            core,
-            caller,
-            "agent.report_append",
-            json!({"address": "1/1/agent/tk/s", "text": "note"}),
-        )
+    let mut host = Host::new();
+    let (_, task_run) = started(&mut host);
+    let note = json!({"address": format!("{task_run}.1.t0k.agent"), "text": "note"});
+    let append = |host: &mut Host, caller: &CallerContext| {
+        host.send(caller, "agent.report_append", note.clone(), None)
     };
     // 지시를 보낸 세션이 없으면 세션 호출은 받지 않는다.
-    let e = append(&mut core, &session("claude_s7"))
-        .error
-        .expect("rejected");
-    assert_eq!(e.code, -32018);
-    assert_eq!(e.data.expect("data")["reason"], json!("not_the_session"));
+    let (code, data) = refused(append(&mut host, &session("claude_s7")));
+    assert_eq!((code, &data["reason"]), (-32018, &json!("not_the_session")));
 
-    core.tasks
+    let binding = tasty_task_runtime::agent_turns::TurnBinding::new(
+        task_run.clone(),
+        tasty_agent::task::attempt::attempt_id(&task_run, 1),
+        "claude".into(),
+        "turn".into(),
+        true,
+    );
+    host.core
+        .tasks
         .agent_turns()
-        .bind(
-            7,
-            tasty_task_runtime::agent_turns::TurnBinding::new(
-                1,
-                id.clone(),
-                tasty_agent::task::attempt::attempt_id(&id, 1),
-                "claude".into(),
-                "turn".into(),
-                true,
-            ),
-        )
+        .bind(7, binding)
         .expect("bind");
-    let ok = append(&mut core, &session("claude_s7"));
-    assert!(ok.error.is_none(), "{:?}", ok.error);
-    assert_eq!(ok.result.expect("result")["result"], json!("stored"));
+    let stored = ok(append(&mut host, &session("claude_s7")));
+    assert_eq!(stored["result"], "stored");
     // 다른 세션은 주소의 토큰을 알아도 쓰지 못한다.
-    let e = append(&mut core, &session("claude_s8"))
-        .error
-        .expect("rejected");
-    assert_eq!(e.data.expect("data")["reason"], json!("not_the_session"));
+    let (_, data) = refused(append(&mut host, &session("claude_s8")));
+    assert_eq!(data["reason"], "not_the_session");
     // 세션이 아닌 agent id 는 회차에 묶을 수 없다.
-    let e = append(&mut core, &session("child-1"))
-        .error
-        .expect("rejected");
-    assert_eq!(e.code, -32001);
+    assert_eq!(refused(append(&mut host, &session("child-1"))).0, -32001);
     // 사용자 CLI 는 토큰만 본다.
-    let local = append(&mut core, &CallerContext::local());
-    assert!(local.error.is_none(), "{:?}", local.error);
+    ok(append(&mut host, &CallerContext::local()));
 
     // 끝난 회차에는 묶인 세션이라도 closed 로 거절된다.
-    with_store(&memory, |s| {
-        s.complete(
-            1,
-            &id,
-            tasty_agent::task::Completion::failed(None, "boom".into()),
-            2,
-        )
-        .expect("failed");
-    });
-    let e = append(&mut core, &session("claude_s7"))
-        .error
-        .expect("rejected");
-    assert_eq!(e.data.expect("data")["reason"], json!("closed"));
+    fail(&host, &task_run);
+    let (_, data) = refused(append(&mut host, &session("claude_s7")));
+    assert_eq!(data["reason"], "closed");
 }

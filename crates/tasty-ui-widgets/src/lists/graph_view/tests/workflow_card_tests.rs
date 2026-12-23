@@ -122,7 +122,6 @@ fn painted_block_fill(theme: &Theme, status: WorkflowStatus, awaiting: bool) -> 
                     glyph: "",
                     status_label: "",
                     duration: None,
-                    in_cycle: false,
                 };
                 let vis = NodeVisual {
                     lod: Lod::Block,

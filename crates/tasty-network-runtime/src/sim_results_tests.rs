@@ -294,7 +294,7 @@ fn a_submission_in_progress_is_not_listed_but_its_end_is_already_kept() {
         // 제출의 답이 나가기 전에 workflow가 끝난다.
         let listed = node.entrusted();
         *lock(&told) = Some((listed, node.report(report("k", "finished"))));
-        Ok(json!({"id": "w:1"}))
+        Ok(json!({"run_id": "1"}))
     }));
     entrust(&master, "l", "k");
     assert_eq!(*lock(&seen), Some((Ok(vec![]), Ok(true))));

@@ -1,5 +1,5 @@
 //! 러너 스레드에서 작업을 실행한다. Run은 자식 프로세스, Custom은 IPC와 완료 전략을 사용한다.
-//! 작업 출력 치환, 실행 handle 보존, 폴링 결과 수집도 담당한다.
+//! 실행 handle 보존과 폴링 결과 수집도 담당한다.
 
 mod acquire;
 mod agent;
@@ -8,7 +8,6 @@ mod attempt_record;
 pub(crate) mod budget_gate;
 mod child_env;
 mod clock;
-mod command_inputs;
 mod dispatch;
 mod elements;
 mod holdings;
@@ -39,7 +38,6 @@ use run_result::{drain_capped, drain_capped_observed, summarize_poll_response};
 pub(crate) use attempt_record::{HANDLE_ATTEMPT_FIELD, dispatch_attempt, handle_value};
 pub(crate) use clock::HoldingClock;
 pub(crate) use clock::now_ms;
-use command_inputs::substitute_task_outputs;
 use dispatch::DispatchFailure;
 #[cfg(test)]
 pub(crate) use holdings::budget_resumes_after_restart;
@@ -62,7 +60,6 @@ pub(crate) use run_group::lookup_faults;
 pub(crate) use run_stop::stored_process;
 pub(crate) use run_stop::{RunProc, is_preparing, proc_of, process_of_record};
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::Duration;
@@ -95,7 +92,6 @@ pub(crate) type NetworkCell = Arc<OnceLock<Arc<dyn tasty_network_nodes::Workflow
 pub(crate) struct RunnerContext {
     pub(crate) scope_stopping: Arc<std::sync::atomic::AtomicBool>,
     pub(crate) memory: tasty_memory::writer::MemoryAccess,
-    pub(crate) agent_seq: Arc<AtomicU64>,
     pub(crate) host_ipc: Arc<OnceLock<HostIpcInjector>>,
     /// 네트워크의 머신에 workflow를 맡기는 길. 네트워크 노드가 없는 구성이면 비어 있다.
     pub(crate) network: crate::runner_host::NetworkCell,
@@ -121,7 +117,6 @@ static RUN_RESULT_POISON_REPORTED: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
 impl RunnerContext {
-    /// The store transition may cancel downstream tasks as well as the requested task.
     /// Notify after releasing the memory lock, through this engine's hub only.
     pub(crate) fn fire_terminal_tasks(
         &self,
@@ -152,7 +147,6 @@ impl RunnerContext {
     ///   그 요소는 다음 정리나 주기 점검이 다시 본다.
     /// - 본문이 판정한 때와 적힌 것을 실행하는 때 사이에 그 task 가 다시 시작되지 않게, 그동안 그 task 에 표지를
     ///   세운다([`crate::pool::PoolManager::clearing_task`]). 러너는 표지가 선 task 를 다음 tick 으로 미룬다.
-    /// - 요소를 받은 task 가 그 사이 끝났거나 지워졌으면 그 요소를 이어서 정리한다(`settle_receivers`).
     pub(crate) fn settling<R: crate::store_call::FromBlocked + Send + 'static>(
         &self,
         tasks: &[(u32, &str)],
@@ -170,43 +164,10 @@ impl RunnerContext {
         });
         match done {
             Ok(result) => {
-                self.settle_receivers(ops.apply());
+                ops.apply();
                 result
             }
             Err(blocked) => R::from_blocked(blocked),
-        }
-    }
-
-    /// 방금 요소를 넘겨받은 task 를 다시 본다. 넘길 곳을 정한 본문이 끝난 뒤에 그 task 가 취소되거나 지워졌으면
-    /// 그 task 의 정리는 요소가 오기 전에 이미 지나갔다. 여기서 그 요소를 정리한다. 넘긴 뒤에 끝나는 task 는 그
-    /// task 의 정리가 요소를 본다.
-    fn settle_receivers(&self, mut handed: Vec<(u32, String)>) {
-        // 넘겨받은 task 가 다시 넘길 수 있어 이어서 본다. 정의의 연결은 유한하지만 상한을 둔다.
-        for _ in 0..8 {
-            let mut next = Vec::new();
-            for (ws, id) in std::mem::take(&mut handed) {
-                let _mark = self.pools.clearing_task(ws, &id);
-                let ops = PoolOps::new(self.pools.clone());
-                let (inside, task_id) = (ops.clone(), id.clone());
-                let hub = self.task_waker_hub.clone();
-                let done = self.memory.run_blocking(0, move |mem| {
-                    inside.begin();
-                    holdings::settle_ended_receiver(mem, &inside, &hub, ws, &task_id)
-                });
-                match done {
-                    Ok(Ok(())) => next.extend(ops.apply()),
-                    Ok(Err(error)) => {
-                        tracing::debug!("agent task {id}: handed element not rechecked: {error}");
-                    }
-                    Err(blocked) => {
-                        tracing::debug!("agent task {id}: handed element not rechecked: {blocked}");
-                    }
-                }
-            }
-            if next.is_empty() {
-                return;
-            }
-            handed = next;
         }
     }
 
@@ -328,7 +289,7 @@ pub(crate) struct HostExecutor {
     /// 저장하지 못해 다음 tick 에 다시 저장할 handle.
     unsaved_handles: HashMap<TaskId, unsaved_handles::Unsaved>,
     /// 이 executor가 턴 표에 묶은 agent 회차의 workspace. 턴 표는 workspace 사이에 공유된다.
-    held_turns: HashMap<TaskId, u32>,
+    held_turns: HashSet<TaskId>,
     /// 이 executor가 장비 예산에서 승인받은 회차의 workspace. 장부는 인스턴스 하나다.
     held_budget: HashMap<TaskId, u32>,
     /// 예산 예약의 반환을 저장하지 못해 다음 tick 에 다시 반환할 task. 반환할 때까지 새 회차를 시작하지
@@ -350,7 +311,6 @@ pub(crate) struct HostExecutor {
     late: late_answer::LateAnswers,
     /// task별 마지막 조회가 끝난 뒤의 다음 조회 시각. 결과나 응답은 공유하지 않는다.
     next_poll_ms: HashMap<TaskId, u64>,
-    calls: HashMap<TaskId, tasty_agent::task::workflow::call::Progress>,
     /// 저장된 결과나 기록을 읽지 못해 다음 조회를 기다리는 task.
     unread: HashSet<TaskId>,
     /// 이 executor를 돌리는 러너의 정지 요청. tick이 dispatch 사이마다 읽는다.
@@ -376,7 +336,7 @@ impl HostExecutor {
             tick: 0,
             held_handles: HashMap::new(),
             unsaved_handles: HashMap::new(),
-            held_turns: HashMap::new(),
+            held_turns: HashSet::new(),
             held_budget: HashMap::new(),
             release_due: HashSet::new(),
             injector_grace_deadline_ms: None,
@@ -387,7 +347,6 @@ impl HostExecutor {
             holding_clock: HoldingClock::system(),
             late: Default::default(),
             next_poll_ms: HashMap::new(),
-            calls: HashMap::new(),
             unread: HashSet::new(),
             stop_signal: None,
             stop_deadline: None,
@@ -413,7 +372,7 @@ impl HostExecutor {
     /// 결과를 모르는 저장이 실제로 확정됐다면 남은 handle 정리가 실행 중인 회차를 끝내지 않아야 하고,
     /// 확정되지 않았다면 정리 때의 delete 는 없는 키라 효과가 없다. 저장하지 못한 값은 이 task 를 놓을
     /// 때까지 tick 마다 다시 저장한다([`Self::save_unsaved_handles`]).
-    /// `attempt` 는 이 dispatch 가 만들 v2 회차다. 재시작 복구가 이 회차로 보고해 다른 회차를 끝내지 않는다.
+    /// `attempt` 는 이 dispatch 가 만들 회차다. 재시작 복구가 이 회차로 보고해 다른 회차를 끝내지 않는다.
     fn persist_handle(
         &mut self,
         ws: u32,
@@ -476,7 +435,7 @@ impl HostExecutor {
         let result = match dispatch_result {
             Ok(h) => {
                 let attempt = dispatch_attempt(task);
-                self.persist_handle(task.workspace_id, &task.id, &h, attempt.as_deref());
+                self.persist_handle(task.workspace_id, &task.id, &h, Some(&attempt));
                 self.fresh_takes.remove(&task.id);
                 DispatchOutcome::Started(h)
             }
@@ -512,26 +471,20 @@ impl TaskExecutor for HostExecutor {
         // 표시한 뒤에 task 를 읽는다. 그 사이 종결된 task 는 시작하지 않으므로, 종결된 뒤에 표시도
         // handle 도 없으면 프로세스가 없다.
         let _starting = self.ctx.task_waker_hub.begin_start(ws, &id);
-        // 요소를 입력으로 받는 제출이 이 workspace 의 계획을 저장하고 요소를 잇는 중이면 이 workspace 의 task 를
-        // 시작하지 않는다. 저장된 task 는 요소가 이어지기 전에 보이고, 잇지 못하면 그 실행은 통째로 지워진다.
-        // 표지를 먼저 보고 저장소를 읽는다: 표지가 없으면 접수는 끝났고, 지워진 task 는 아래 읽기에 없다.
-        // 끝난 이 task 의 요소를 정리하는 중일 때도 같다. 정리가 끝난 뒤에 시작해야 뒤늦은 반납이 새 회차의
-        // 요소를 놓지 않는다.
-        if self.ctx.pools.admitting(ws) || self.ctx.pools.is_clearing(ws, &id) {
+        // 끝난 이 task 의 요소를 정리하는 중이면 시작하지 않는다. 정리가 끝난 뒤에 시작해야 뒤늦은 반납이 새
+        // 회차의 요소를 놓지 않는다.
+        if self.ctx.pools.is_clearing(ws, &id) {
             // 풀 스크립트를 기다리는 요청은 이번 tick 에도 물은 것으로 친다. 묻지 않은 요청은 다음 tick 에
             // 버려져 스크립트가 중단된다.
             self.keep_element_job(&id);
             return DispatchOutcome::Deferred;
         }
-        let seq = self.ctx.agent_seq.clone();
-        // workflow 실행의 task 는 저장소에 없으면 시작하지 않는다. 접수가 요소를 잇지 못해 없던 것으로 한 실행의
-        // task 이거나 그 사이 지워진 것이다.
-        let of_run = task.run.is_some() || tasty_agent::task::workflow::run::run_of(task).is_some();
         let read = self.ctx.with_memory(move |mem| -> tasty_agent::Result<_> {
             let settling = mem.get(&Scope::Global, &handle_key(&id))?.is_some();
-            let ended = match TaskStore::new(mem, HOST_OWNER, seq.as_ref()).get(ws, &id)? {
+            let ended = match TaskStore::new(mem, HOST_OWNER).get(ws, &id)? {
                 Some(task) => task.state.is_terminal(),
-                None => of_run,
+                // 그 사이 지워졌다.
+                None => true,
             };
             Ok((settling, ended))
         });
@@ -556,7 +509,7 @@ impl TaskExecutor for HostExecutor {
             return DispatchOutcome::PermanentFail(e);
         }
         // 실행할 수 없는 정의의 실행은 아무것도 차지하지 않고 그 까닭으로 끝낸다.
-        if task.run.as_ref().is_some_and(|run| run.refused.is_some())
+        if task.run.refused.is_some()
             && let Err(e) = self.resolve_typed_inputs(&mut task.clone())
         {
             return DispatchOutcome::PermanentFail(e);
@@ -565,41 +518,20 @@ impl TaskExecutor for HostExecutor {
             return outcome;
         }
         self.gate_waits.remove(&task.id);
-        let mut substituted = task.clone();
-        if substituted.is_typed() {
-            self.issue_report_token(&mut substituted);
-        }
-        let outputs_substituted = match self.collect_task_outputs(task) {
-            Ok(outputs) if outputs.is_empty() => Ok(false),
-            Ok(outputs) => substitute_task_outputs(&mut substituted.command, &outputs),
-            Err(e) => Err(e),
-        }
-        .and_then(|changed| self.substituted_fits(&substituted, changed));
-        let dispatch_result = match outputs_substituted {
-            Ok(changed) => {
-                // 바뀐 command만 저장해 조회와 실제 실행 인자를 맞춘다.
-                if changed {
-                    self.persist_substituted_command(task.workspace_id, &substituted);
+        let mut resolved = task.clone();
+        self.issue_report_token(&mut resolved);
+        let dispatch_result = self
+            .resolve_typed_inputs(&mut resolved)
+            .map_err(DispatchFailure::from)
+            .and_then(|()| {
+                // 전처리가 있으면 그것부터 실행하고, 끝난 뒤 본 작업을 시작한다.
+                match resolved.contract.preprocess.clone() {
+                    Some(spec) => self
+                        .start_preprocess(&resolved, &spec)
+                        .map_err(DispatchFailure::from),
+                    None => self.dispatch_command(&resolved),
                 }
-                // v2 입력은 치환을 마친 뒤 해석해 값이 다시 해석되지 않게 한다.
-                self.resolve_typed_inputs(&mut substituted)
-                    .map_err(DispatchFailure::from)
-                    .and_then(|()| {
-                        // 전처리가 있으면 그것부터 실행하고, 끝난 뒤 본 작업을 시작한다.
-                        let pre = substituted
-                            .contract
-                            .as_ref()
-                            .and_then(|c| c.preprocess.clone());
-                        match pre {
-                            Some(spec) => self
-                                .start_preprocess(&substituted, &spec)
-                                .map_err(DispatchFailure::from),
-                            None => self.dispatch_command(&substituted),
-                        }
-                    })
-            }
-            Err(e) => Err(format!("task output substitution: {e}").into()),
-        };
+            });
         self.settle_dispatch(task, dispatch_result)
     }
 
@@ -619,7 +551,6 @@ impl TaskExecutor for HostExecutor {
 
     fn release_permit(&mut self, task_id: &TaskId) {
         self.next_poll_ms.remove(task_id);
-        self.calls.remove(task_id);
         self.unread.remove(task_id);
         if self.withdraw_placement(task_id) {
             return;
@@ -720,6 +651,7 @@ mod scripted_ipc;
 #[allow(clippy::let_underscore_must_use)]
 mod tests {
     use super::*;
+    use crate::test_runs::{command_run, started_in};
     use tasty_memory::MemoryStore;
     use tasty_utils::local_path::LocalPathExt as _;
 
@@ -729,7 +661,6 @@ mod tests {
         let ctx = RunnerContext {
             scope_stopping: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             memory: tasty_memory::writer::MemoryAccess::inline(Arc::new(Mutex::new(mem))),
-            agent_seq: Arc::new(AtomicU64::new(0)),
             host_ipc: Arc::new(OnceLock::new()),
             network: Arc::default(),
             task_waker_hub: Arc::new(crate::task_waker::TaskWakerHub::new()),
@@ -785,7 +716,7 @@ mod tests {
         };
         assert_eq!(raw[HANDLE_ATTEMPT_FIELD], "t-test#3");
         assert!(matches!(
-            load_dispatch_handle(&ctx, 1, "t-test"),
+            load_dispatch_handle(&ctx, "t-test"),
             Some(DispatchHandle::ShellProcess { pid: 4242 })
         ));
     }
@@ -888,38 +819,18 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn shell_dispatch_watcher_persists_exit_code_on_success() {
-        use tasty_agent::OnFailure;
         let (_td, ctx) = fresh_ctx();
         let mut exec = HostExecutor::new(ctx.clone());
-        let task = Task {
-            id: "t-sh-ok".to_string(),
-            workspace_id: 1,
-            name: "shell-ok".into(),
-            command: TaskCommand::Run {
-                command: vec!["true".into()],
-                cwd: None,
-            },
-            state: tasty_agent::TaskState::Running,
-            depends_on: vec![],
-            on_failure: OnFailure::Abort,
-            metadata: serde_json::Value::Null,
-            reserved_for_fallback: false,
-            created_by_surface: None,
-            contract: None,
-            typed_result: None,
-            graph_id: None,
-            input_snapshot: None,
-            accepted: None,
-            report_token: None,
-            attempt: None,
-            route: None,
-            skip: None,
-            result: None,
-            created_at: 0,
-            started_at: None,
-            finished_at: None,
-            run: None,
-        };
+        let task = started_in(
+            &ctx,
+            command_run(
+                "t-sh-ok",
+                TaskCommand::Run {
+                    command: vec!["true".into()],
+                    cwd: None,
+                },
+            ),
+        );
         let outcome = exec.dispatch(&task);
         let handle = match outcome {
             DispatchOutcome::Started(h) => h,
@@ -1014,36 +925,13 @@ mod tests {
 
     /// 값만 만드는 공용 task 빌더. 실제 프로세스 실행 시험에는 별도 Unix 조건을 둔다.
     fn mk_run_task(id: &str, command: Vec<&str>) -> Task {
-        use tasty_agent::OnFailure;
-        Task {
-            id: id.to_string(),
-            workspace_id: 1,
-            name: id.to_string(),
-            command: TaskCommand::Run {
+        command_run(
+            id,
+            TaskCommand::Run {
                 command: command.into_iter().map(str::to_string).collect(),
                 cwd: None,
             },
-            state: tasty_agent::TaskState::Running,
-            depends_on: vec![],
-            on_failure: OnFailure::Abort,
-            metadata: serde_json::Value::Null,
-            reserved_for_fallback: false,
-            created_by_surface: None,
-            contract: None,
-            typed_result: None,
-            graph_id: None,
-            input_snapshot: None,
-            accepted: None,
-            report_token: None,
-            attempt: None,
-            route: None,
-            skip: None,
-            result: None,
-            created_at: 0,
-            started_at: None,
-            finished_at: None,
-            run: None,
-        }
+        )
     }
 
     /// 지정한 횟수만 폴링한다. sleep 합 외에 poll 자체도 기다릴 수 있어 실제 시간 상한은 아니다.
@@ -1074,8 +962,11 @@ mod tests {
     #[test]
     fn shell_dispatch_captures_stdout_in_output() {
         let (_td, ctx) = fresh_ctx();
-        let mut exec = HostExecutor::new(ctx);
-        let task = mk_run_task("t-sh-capture", vec!["sh", "-c", "echo hello; exit 0"]);
+        let mut exec = HostExecutor::new(ctx.clone());
+        let task = started_in(
+            &ctx,
+            mk_run_task("t-sh-capture", vec!["sh", "-c", "echo hello; exit 0"]),
+        );
         let handle = match exec.dispatch(&task) {
             DispatchOutcome::Started(h) => h,
             other => panic!("expected Started, got {other:?}"),
@@ -1103,8 +994,11 @@ mod tests {
     #[test]
     fn shell_dispatch_nonzero_exit_fails_with_exit_code_in_error() {
         let (_td, ctx) = fresh_ctx();
-        let mut exec = HostExecutor::new(ctx);
-        let task = mk_run_task("t-sh-fail", vec!["sh", "-c", "echo out; exit 3"]);
+        let mut exec = HostExecutor::new(ctx.clone());
+        let task = started_in(
+            &ctx,
+            mk_run_task("t-sh-fail", vec!["sh", "-c", "echo out; exit 3"]),
+        );
         let handle = match exec.dispatch(&task) {
             DispatchOutcome::Started(h) => h,
             other => panic!("expected Started, got {other:?}"),
@@ -1129,8 +1023,11 @@ mod tests {
     #[test]
     fn shell_dispatch_large_stdout_does_not_deadlock() {
         let (_td, ctx) = fresh_ctx();
-        let mut exec = HostExecutor::new(ctx);
-        let task = mk_run_task("t-sh-bigout", vec!["sh", "-c", "yes | head -c 2000000"]);
+        let mut exec = HostExecutor::new(ctx.clone());
+        let task = started_in(
+            &ctx,
+            mk_run_task("t-sh-bigout", vec!["sh", "-c", "yes | head -c 2000000"]),
+        );
         let handle = match exec.dispatch(&task) {
             DispatchOutcome::Started(h) => h,
             other => panic!("expected Started, got {other:?}"),
@@ -1155,10 +1052,13 @@ mod tests {
     #[test]
     fn shell_dispatch_large_stderr_does_not_deadlock() {
         let (_td, ctx) = fresh_ctx();
-        let mut exec = HostExecutor::new(ctx);
-        let task = mk_run_task(
-            "t-sh-bigerr",
-            vec!["sh", "-c", "yes | head -c 2000000 1>&2"],
+        let mut exec = HostExecutor::new(ctx.clone());
+        let task = started_in(
+            &ctx,
+            mk_run_task(
+                "t-sh-bigerr",
+                vec!["sh", "-c", "yes | head -c 2000000 1>&2"],
+            ),
         );
         let handle = match exec.dispatch(&task) {
             DispatchOutcome::Started(h) => h,
@@ -1388,7 +1288,7 @@ mod tests {
     #[test]
     fn custom_with_poll_maps_params_and_polls_to_done() {
         use std::collections::HashMap;
-        use tasty_agent::{OnFailure, PollSpec, PollSpecRef};
+        use tasty_agent::{PollSpec, PollSpecRef};
 
         let (_td, ctx) = fresh_ctx();
         let mut exec = HostExecutor::new(ctx.clone());
@@ -1415,45 +1315,26 @@ mod tests {
         map_from_request.insert("surface_id".to_string(), "surface_id".to_string());
         let mut map_from_response = HashMap::new();
         map_from_response.insert("job".to_string(), "job".to_string());
-        let task = Task {
-            id: "t-poll".to_string(),
-            workspace_id: 1,
-            name: "poll".into(),
-            command: TaskCommand::Custom {
-                ipc_method: "fake.start".into(),
-                params: json!({ "surface_id": 7 }),
-                poll: Some(Box::new(PollSpecRef::Inline(PollSpec {
-                    poll_method: "fake.poll".into(),
-                    map_from_response,
-                    map_from_request,
-                    state_field: "state".into(),
-                    terminal_states: vec!["done".into()],
-                    failure_states: vec![],
-                    interval_ms: 1,
-                    timeout_ms: None,
-                }))),
-            },
-            state: tasty_agent::TaskState::Ready,
-            depends_on: vec![],
-            on_failure: OnFailure::Abort,
-            metadata: serde_json::Value::Null,
-            reserved_for_fallback: false,
-            created_by_surface: None,
-            contract: None,
-            typed_result: None,
-            graph_id: None,
-            input_snapshot: None,
-            accepted: None,
-            report_token: None,
-            attempt: None,
-            route: None,
-            skip: None,
-            result: None,
-            created_at: 0,
-            started_at: None,
-            finished_at: None,
-            run: None,
-        };
+        let task = started_in(
+            &ctx,
+            command_run(
+                "t-poll",
+                TaskCommand::Custom {
+                    ipc_method: "fake.start".into(),
+                    params: json!({ "surface_id": 7 }),
+                    poll: Some(Box::new(PollSpecRef::Inline(PollSpec {
+                        poll_method: "fake.poll".into(),
+                        map_from_response,
+                        map_from_request,
+                        state_field: "state".into(),
+                        terminal_states: vec!["done".into()],
+                        failure_states: vec![],
+                        interval_ms: 1,
+                        timeout_ms: None,
+                    }))),
+                },
+            ),
+        );
 
         let handle = match exec.dispatch(&task) {
             DispatchOutcome::Started(h) => h,
@@ -1483,8 +1364,6 @@ mod tests {
 
     #[test]
     fn custom_without_poll_is_immediate() {
-        use tasty_agent::OnFailure;
-
         let (_td, ctx) = fresh_ctx();
         let mut exec = HostExecutor::new(ctx.clone());
         let ipc = scripted_ipc::install(
@@ -1492,36 +1371,17 @@ mod tests {
             vec![scripted_ipc::Step::answer(json!({ "ok": true }))],
             false,
         );
-        let task = Task {
-            id: "t-imm".to_string(),
-            workspace_id: 1,
-            name: "imm".into(),
-            command: TaskCommand::Custom {
-                ipc_method: "fake.do".into(),
-                params: json!({}),
-                poll: None,
-            },
-            state: tasty_agent::TaskState::Ready,
-            depends_on: vec![],
-            on_failure: OnFailure::Abort,
-            metadata: serde_json::Value::Null,
-            reserved_for_fallback: false,
-            created_by_surface: None,
-            contract: None,
-            typed_result: None,
-            graph_id: None,
-            input_snapshot: None,
-            accepted: None,
-            report_token: None,
-            attempt: None,
-            route: None,
-            skip: None,
-            result: None,
-            created_at: 0,
-            started_at: None,
-            finished_at: None,
-            run: None,
-        };
+        let task = started_in(
+            &ctx,
+            command_run(
+                "t-imm",
+                TaskCommand::Custom {
+                    ipc_method: "fake.do".into(),
+                    params: json!({}),
+                    poll: None,
+                },
+            ),
+        );
         let handle = match exec.dispatch(&task) {
             DispatchOutcome::Started(h) => h,
             other => panic!("expected Started, got {other:?}"),
@@ -1537,7 +1397,7 @@ mod tests {
 
     #[test]
     fn custom_with_named_poll_strategy_resolves_and_polls() {
-        use tasty_agent::{OnFailure, PollSpecRef};
+        use tasty_agent::PollSpecRef;
 
         let (_td, mut ctx) = fresh_ctx();
         ctx.completion = Arc::new(crate::completion::fixture::Resolver {
@@ -1564,38 +1424,19 @@ mod tests {
             ],
             false,
         );
-        let task = Task {
-            id: "t-named".to_string(),
-            workspace_id: 1,
-            name: "named".into(),
-            command: TaskCommand::Custom {
-                ipc_method: "rhtest1.start".into(),
-                params: json!({}),
-                poll: Some(Box::new(PollSpecRef::Named {
-                    strategy: "rhtest1/wait-done".into(),
-                })),
-            },
-            state: tasty_agent::TaskState::Ready,
-            depends_on: vec![],
-            on_failure: OnFailure::Abort,
-            metadata: serde_json::Value::Null,
-            reserved_for_fallback: false,
-            created_by_surface: None,
-            contract: None,
-            typed_result: None,
-            graph_id: None,
-            input_snapshot: None,
-            accepted: None,
-            report_token: None,
-            attempt: None,
-            route: None,
-            skip: None,
-            result: None,
-            created_at: 0,
-            started_at: None,
-            finished_at: None,
-            run: None,
-        };
+        let task = started_in(
+            &ctx,
+            command_run(
+                "t-named",
+                TaskCommand::Custom {
+                    ipc_method: "rhtest1.start".into(),
+                    params: json!({}),
+                    poll: Some(Box::new(PollSpecRef::Named {
+                        strategy: "rhtest1/wait-done".into(),
+                    })),
+                },
+            ),
+        );
         let handle = match exec.dispatch(&task) {
             DispatchOutcome::Started(h) => h,
             other => panic!("expected Started, got {other:?}"),
@@ -1609,7 +1450,7 @@ mod tests {
 
     #[test]
     fn custom_with_named_push_strategy_registers_hook_and_awaits_external() {
-        use tasty_agent::{OnFailure, PollSpecRef};
+        use tasty_agent::PollSpecRef;
 
         let (_td, mut ctx) = fresh_ctx();
         ctx.completion = Arc::new(crate::completion::fixture::Resolver {
@@ -1644,38 +1485,19 @@ mod tests {
             ],
             false,
         );
-        let task = Task {
-            id: "t-push".to_string(),
-            workspace_id: 1,
-            name: "push".into(),
-            command: TaskCommand::Custom {
-                ipc_method: "rhtest-push.start".into(),
-                params: json!({ "surface_id": 7 }),
-                poll: Some(Box::new(PollSpecRef::Named {
-                    strategy: "rhtest-push/wait-done".into(),
-                })),
-            },
-            state: tasty_agent::TaskState::Ready,
-            depends_on: vec![],
-            on_failure: OnFailure::Abort,
-            metadata: serde_json::Value::Null,
-            reserved_for_fallback: false,
-            created_by_surface: None,
-            contract: None,
-            typed_result: None,
-            graph_id: None,
-            input_snapshot: None,
-            accepted: None,
-            report_token: None,
-            attempt: None,
-            route: None,
-            skip: None,
-            result: None,
-            created_at: 0,
-            started_at: None,
-            finished_at: None,
-            run: None,
-        };
+        let task = started_in(
+            &ctx,
+            command_run(
+                "t-push",
+                TaskCommand::Custom {
+                    ipc_method: "rhtest-push.start".into(),
+                    params: json!({ "surface_id": 7 }),
+                    poll: Some(Box::new(PollSpecRef::Named {
+                        strategy: "rhtest-push/wait-done".into(),
+                    })),
+                },
+            ),
+        );
         let handle = match exec.dispatch(&task) {
             DispatchOutcome::Started(h) => h,
             other => panic!("expected Started, got {other:?}"),
@@ -1703,7 +1525,7 @@ mod tests {
 
     #[test]
     fn custom_with_push_strategy_missing_surface_id_fails_dispatch() {
-        use tasty_agent::{OnFailure, PollSpecRef};
+        use tasty_agent::PollSpecRef;
 
         let (_td, mut ctx) = fresh_ctx();
         ctx.completion = Arc::new(crate::completion::fixture::Resolver {
@@ -1718,38 +1540,19 @@ mod tests {
         });
         let mut exec = HostExecutor::new(ctx.clone());
         let ipc = scripted_ipc::install(&ctx, vec![scripted_ipc::Step::answer(json!({}))], false);
-        let task = Task {
-            id: "t-push-no-surface".to_string(),
-            workspace_id: 1,
-            name: "push-no-surface".into(),
-            command: TaskCommand::Custom {
-                ipc_method: "rhtest-push2.start".into(),
-                params: json!({}),
-                poll: Some(Box::new(PollSpecRef::Named {
-                    strategy: "rhtest-push2/wait-done".into(),
-                })),
-            },
-            state: tasty_agent::TaskState::Ready,
-            depends_on: vec![],
-            on_failure: OnFailure::Abort,
-            metadata: serde_json::Value::Null,
-            reserved_for_fallback: false,
-            created_by_surface: None,
-            contract: None,
-            typed_result: None,
-            graph_id: None,
-            input_snapshot: None,
-            accepted: None,
-            report_token: None,
-            attempt: None,
-            route: None,
-            skip: None,
-            result: None,
-            created_at: 0,
-            started_at: None,
-            finished_at: None,
-            run: None,
-        };
+        let task = started_in(
+            &ctx,
+            command_run(
+                "t-push-no-surface",
+                TaskCommand::Custom {
+                    ipc_method: "rhtest-push2.start".into(),
+                    params: json!({}),
+                    poll: Some(Box::new(PollSpecRef::Named {
+                        strategy: "rhtest-push2/wait-done".into(),
+                    })),
+                },
+            ),
+        );
         match exec.dispatch(&task) {
             DispatchOutcome::PermanentFail(e) => assert!(e.contains("surface_id")),
             other => panic!("expected PermanentFail, got {other:?}"),
@@ -1760,43 +1563,24 @@ mod tests {
     /// 미등록 전략 오류 전에 원래 IPC는 이미 실행된다. 응답 뒤 전략 해석에서 실패하는 순서를 확인한다.
     #[test]
     fn custom_with_unknown_named_poll_strategy_fails_dispatch() {
-        use tasty_agent::{OnFailure, PollSpecRef};
+        use tasty_agent::PollSpecRef;
 
         let (_td, ctx) = fresh_ctx();
         let mut exec = HostExecutor::new(ctx.clone());
         let ipc = scripted_ipc::install(&ctx, vec![scripted_ipc::Step::answer(json!({}))], false);
-        let task = Task {
-            id: "t-named-missing".to_string(),
-            workspace_id: 1,
-            name: "named-missing".into(),
-            command: TaskCommand::Custom {
-                ipc_method: "rhtest2.start".into(),
-                params: json!({}),
-                poll: Some(Box::new(PollSpecRef::Named {
-                    strategy: "rhtest2/does-not-exist".into(),
-                })),
-            },
-            state: tasty_agent::TaskState::Ready,
-            depends_on: vec![],
-            on_failure: OnFailure::Abort,
-            metadata: serde_json::Value::Null,
-            reserved_for_fallback: false,
-            created_by_surface: None,
-            contract: None,
-            typed_result: None,
-            graph_id: None,
-            input_snapshot: None,
-            accepted: None,
-            report_token: None,
-            attempt: None,
-            route: None,
-            skip: None,
-            result: None,
-            created_at: 0,
-            started_at: None,
-            finished_at: None,
-            run: None,
-        };
+        let task = started_in(
+            &ctx,
+            command_run(
+                "t-named-missing",
+                TaskCommand::Custom {
+                    ipc_method: "rhtest2.start".into(),
+                    params: json!({}),
+                    poll: Some(Box::new(PollSpecRef::Named {
+                        strategy: "rhtest2/does-not-exist".into(),
+                    })),
+                },
+            ),
+        );
         match exec.dispatch(&task) {
             DispatchOutcome::PermanentFail(e) => assert!(e.contains("rhtest2/does-not-exist")),
             other => panic!("expected PermanentFail, got {other:?}"),
@@ -1806,8 +1590,6 @@ mod tests {
 
     #[test]
     fn custom_without_poll_uses_default_for_method_strategy() {
-        use tasty_agent::OnFailure;
-
         let (_td, mut ctx) = fresh_ctx();
         ctx.completion = Arc::new(crate::completion::fixture::Resolver {
             strategy: Some(crate::completion::CompletionStrategy {
@@ -1833,36 +1615,17 @@ mod tests {
             ],
             false,
         );
-        let task = Task {
-            id: "t-default".to_string(),
-            workspace_id: 1,
-            name: "default".into(),
-            command: TaskCommand::Custom {
-                ipc_method: "rhtest3.start".into(),
-                params: json!({}),
-                poll: None,
-            },
-            state: tasty_agent::TaskState::Ready,
-            depends_on: vec![],
-            on_failure: OnFailure::Abort,
-            metadata: serde_json::Value::Null,
-            reserved_for_fallback: false,
-            created_by_surface: None,
-            contract: None,
-            typed_result: None,
-            graph_id: None,
-            input_snapshot: None,
-            accepted: None,
-            report_token: None,
-            attempt: None,
-            route: None,
-            skip: None,
-            result: None,
-            created_at: 0,
-            started_at: None,
-            finished_at: None,
-            run: None,
-        };
+        let task = started_in(
+            &ctx,
+            command_run(
+                "t-default",
+                TaskCommand::Custom {
+                    ipc_method: "rhtest3.start".into(),
+                    params: json!({}),
+                    poll: None,
+                },
+            ),
+        );
         let handle = match exec.dispatch(&task) {
             DispatchOutcome::Started(h) => h,
             other => panic!("expected Started, got {other:?}"),
@@ -1901,9 +1664,7 @@ mod tests {
 
     /// 풀 `pool` 의 요소 하나를 입력 `wt` 로 받는 task.
     fn mk_pool_task(id: &str, pool: &str) -> Task {
-        let mut task = mk_run_task(id, vec!["true"]);
-        crate::pool::fixture::wants(&mut task.contract, "wt", pool);
-        task
+        crate::pool::fixture::wants(mk_run_task(id, vec!["true"]), "wt", pool)
     }
 
     /// task 에 이어진 요소의 id.
@@ -1959,213 +1720,6 @@ mod tests {
         let task = mk_pool_task("t-nopool", "absent");
         let reason = exec.claim(&task).expect_err("no such pool");
         assert!(reason.contains("absent"), "{reason}");
-    }
-
-    fn outputs_of(pairs: &[(&str, serde_json::Value)]) -> HashMap<TaskId, serde_json::Value> {
-        pairs
-            .iter()
-            .map(|(k, v)| ((*k).to_string(), v.clone()))
-            .collect()
-    }
-
-    fn custom_params(params: serde_json::Value) -> TaskCommand {
-        TaskCommand::Custom {
-            ipc_method: "claude.tell".to_string(),
-            params,
-            poll: None,
-        }
-    }
-
-    #[test]
-    fn task_output_substitution_preserves_number_type() {
-        let outputs = outputs_of(&[("t-a", json!({ "child_surface_id": 731 }))]);
-        let mut cmd = custom_params(json!({
-            "surface_id": "${task.t-a.output/child_surface_id}",
-            "message": "hi",
-        }));
-        assert!(substitute_task_outputs(&mut cmd, &outputs).unwrap());
-
-        let TaskCommand::Custom { params, .. } = &cmd else {
-            panic!("expected Custom");
-        };
-        assert_eq!(params["surface_id"], json!(731));
-        assert_ne!(
-            params["surface_id"],
-            json!("731"),
-            "숫자 결과가 문자열로 바뀌었다"
-        );
-        assert!(
-            params["surface_id"].as_u64().is_some(),
-            "치환한 surface_id는 u64로 읽을 수 있어야 한다"
-        );
-        assert_eq!(
-            params["message"],
-            json!("hi"),
-            "참조가 없는 값은 바뀌면 안 된다"
-        );
-    }
-
-    #[test]
-    fn task_output_substitution_preserves_composite_types() {
-        let outputs = outputs_of(&[(
-            "t-a",
-            json!({ "obj": {"k": 1}, "arr": [1, 2], "flag": true }),
-        )]);
-        let mut cmd = custom_params(json!({
-            "o": "${task.t-a.output/obj}",
-            "a": "${task.t-a.output/arr}",
-            "b": "${task.t-a.output/flag}",
-            "whole": "${task.t-a.output}",
-        }));
-        substitute_task_outputs(&mut cmd, &outputs).unwrap();
-
-        let TaskCommand::Custom { params, .. } = &cmd else {
-            panic!("expected Custom");
-        };
-        assert_eq!(params["o"], json!({"k": 1}));
-        assert_eq!(params["a"], json!([1, 2]));
-        assert_eq!(params["b"], json!(true));
-        assert_eq!(
-            params["whole"],
-            json!({ "obj": {"k": 1}, "arr": [1, 2], "flag": true })
-        );
-    }
-
-    #[test]
-    fn task_output_substitution_interpolates_within_string() {
-        let outputs = outputs_of(&[("t-a", json!({ "pr_number": 42, "who": "user" }))]);
-        let mut cmd = custom_params(json!({
-            "prompt": "review PR ${task.t-a.output/pr_number}",
-            "two": "${task.t-a.output/who} opened #${task.t-a.output/pr_number}",
-        }));
-        substitute_task_outputs(&mut cmd, &outputs).unwrap();
-
-        let TaskCommand::Custom { params, .. } = &cmd else {
-            panic!("expected Custom");
-        };
-        assert_eq!(params["prompt"], json!("review PR 42"));
-        assert_eq!(params["two"], json!("user opened #42"));
-    }
-
-    #[test]
-    fn task_output_substitution_reaches_nested_json_and_run_args() {
-        let outputs = outputs_of(&[("t-a", json!({ "id": 7, "dir": "build" }))]);
-        let mut custom = custom_params(json!({ "nested": [{ "deep": "${task.t-a.output/id}" }] }));
-        substitute_task_outputs(&mut custom, &outputs).unwrap();
-        let TaskCommand::Custom { params, .. } = &custom else {
-            panic!("expected Custom");
-        };
-        assert_eq!(params["nested"][0]["deep"], json!(7));
-
-        let mut run = TaskCommand::Run {
-            command: vec!["echo".into(), "id=${task.t-a.output/id}".into()],
-            cwd: Some("/tmp/${task.t-a.output/dir}".into()),
-        };
-        substitute_task_outputs(&mut run, &outputs).unwrap();
-        let TaskCommand::Run { command, cwd, .. } = &run else {
-            panic!("expected Run");
-        };
-        assert_eq!(command[1], "id=7");
-        assert_eq!(cwd.as_deref(), Some(std::path::Path::new("/tmp/build")));
-    }
-
-    #[test]
-    fn task_output_substitution_rejects_pointer_miss() {
-        let outputs = outputs_of(&[("t-a", json!({ "child_surface_id": 731 }))]);
-        let mut cmd = custom_params(json!({ "x": "${task.t-a.output/nope}" }));
-        let err = substitute_task_outputs(&mut cmd, &outputs).unwrap_err();
-        assert!(err.contains("not found"), "{err}");
-    }
-
-    /// 결과에 포함된 다른 표식을 재치환하지 않는다.
-    #[test]
-    fn task_output_substitution_does_not_rescan_injected_values() {
-        let outputs = outputs_of(&[("t-a", json!({ "text": "${task.t-b.output/x}" }))]);
-        let mut cmd = custom_params(json!({ "p": "${task.t-a.output/text}" }));
-        substitute_task_outputs(&mut cmd, &outputs).unwrap();
-        let TaskCommand::Custom { params, .. } = &cmd else {
-            panic!("expected Custom");
-        };
-        assert_eq!(params["p"], json!("${task.t-b.output/x}"));
-    }
-
-    #[test]
-    fn task_output_substitution_missing_result_is_permanent_fail() {
-        use tasty_agent::TaskStore;
-        let (_td, ctx) = fresh_ctx();
-        let seq = ctx.agent_seq.clone();
-        let mut upstream = mk_run_task("t-up", vec!["true"]);
-        upstream.result = None;
-        ctx.with_store(|mem| {
-            let mut store = TaskStore::new(mem, HOST_OWNER, seq.as_ref());
-            store.put(&upstream).unwrap();
-        });
-
-        let mut exec = HostExecutor::new(ctx);
-        let mut task = mk_run_task("t-down", vec!["true"]);
-        task.command =
-            custom_params(json!({ "surface_id": "${task.t-up.output/child_surface_id}" }));
-        task.depends_on = vec!["t-up".to_string()];
-
-        match exec.dispatch(&task) {
-            DispatchOutcome::PermanentFail(e) => {
-                assert!(e.contains("task output substitution"), "{e}");
-                assert!(e.contains("no result output"), "{e}");
-            }
-            other => panic!("expected PermanentFail, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn task_output_substitution_unknown_task_is_permanent_fail() {
-        let (_td, ctx) = fresh_ctx();
-        let mut exec = HostExecutor::new(ctx);
-        let mut task = mk_run_task("t-down", vec!["true"]);
-        task.command = custom_params(json!({ "x": "${task.t-ghost.output/y}" }));
-
-        match exec.dispatch(&task) {
-            DispatchOutcome::PermanentFail(e) => assert!(e.contains("task not found"), "{e}"),
-            other => panic!("expected PermanentFail, got {other:?}"),
-        }
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn dispatch_persists_task_output_substituted_command() {
-        use tasty_agent::TaskStore;
-        let (_td, ctx) = fresh_ctx();
-        let seq = ctx.agent_seq.clone();
-        let mut upstream = mk_run_task("t-up", vec!["true"]);
-        upstream.result = Some(TaskResult {
-            exit_code: Some(0),
-            output: Some(json!({ "child_surface_id": 731 })),
-            error: None,
-        });
-        let mut downstream = mk_run_task(
-            "t-down",
-            vec!["echo", "${task.t-up.output/child_surface_id}"],
-        );
-        downstream.depends_on = vec!["t-up".to_string()];
-        ctx.with_store(|mem| {
-            let mut store = TaskStore::new(mem, HOST_OWNER, seq.as_ref());
-            store.put(&upstream).unwrap();
-            store.put(&downstream).unwrap();
-        });
-
-        let mut exec = HostExecutor::new(ctx.clone());
-        match exec.dispatch(&downstream) {
-            DispatchOutcome::Started(_) => {}
-            other => panic!("expected Started, got {other:?}"),
-        }
-
-        let stored = ctx.with_store(|mem| {
-            let store = TaskStore::new(mem, HOST_OWNER, seq.as_ref());
-            store.get(1, &"t-down".to_string()).unwrap().unwrap()
-        });
-        match stored.command {
-            TaskCommand::Run { command, .. } => assert_eq!(command[1], "731"),
-            other => panic!("expected Run, got {other:?}"),
-        }
     }
 
     #[test]

@@ -84,8 +84,8 @@ workflow 실행은 task 를 job 틀로 묶어 놓는다. `layout_run` 은 `RunSh
 - `rust-sugiyama` / `petgraph` 의존이 이 crate 하나에 갇힌다.
 - UI 없이 유닛테스트가 되고, surface·popup·갤러리 specimen 이 같은 함수를 공유한다.
 
-`crates/tasty-agent/src/task/graph.rs` 의 `TaskGraph`(사이클 검출·downstream·readiness)
-는 건드리지 않는다. 이 crate 는 그 위에 좌표만 얹는 어댑터다.
+자리의 순서와 순환은 `crates/tasty-workflow/src/graph.rs` 가 판정한다. 이 crate 는 받은 노드와 엣지에 좌표만 얹는
+어댑터다.
 
 ## 어댑터 경계
 
@@ -124,7 +124,7 @@ workflow 실행은 task 를 job 틀로 묶어 놓는다. `layout_run` 은 `RunSh
 하고, 화면 좌표로 옮기는 마지막 단계에서만 두 축을 x/y 에 붙인다. 그래서 방향 토글은
 알고리즘을 두 벌 만들지 않고 축 교환 한 번으로 끝난다.
 
-기본값은 `LeftRight` — `agent.task_graph --format dot` 이 `rankdir=LR` 을 내보내 CLI
+기본값은 `LeftRight` — `tasty agent workflow-get --format dot` 이 `rankdir=LR` 을 내보내 CLI
 출력 방향과 일치하고, 카드가 가로로 긴 형태(168×48)라 화면 폭을 아낀다.
 카드는 회전하지 않으므로 방향이 바뀌면 **어느 변이 형제 축을 향하는지**만 바뀐다
 (`LeftRight` → cross_extent = 카드 높이, `TopDown` → cross_extent = 카드 너비).

@@ -1,11 +1,10 @@
-//! v2 입력을 실행 직전에 해석해 snapshot 으로 고정하고 실행 인자에 넣는다.
+//! 입력을 실행 직전에 해석해 snapshot 으로 고정하고 실행 인자에 넣는다.
 //!
-//! 해석은 v1 placeholder 치환 뒤에 한다. 입력 값은 snapshot 의 `execution` 이 정한
-//! 자리(run argv 요소·stdin, custom params)에 값 그대로 들어가며 다시 치환하지 않는다.
-//! 원본 command 는 저장소에서 바꾸지 않는다.
+//! 입력 값은 snapshot 의 `execution` 이 정한 자리(run argv 요소·stdin, custom params)에 값 그대로 들어가며
+//! 치환하지 않는다. 원본 command 는 저장소에서 바꾸지 않는다.
 
 use serde_json::Value;
-use tasty_agent::task::binding::{RunValues, needs_input, resolve_inputs_from, resolve_run_input};
+use tasty_agent::task::binding::resolve_run_input;
 use tasty_agent::task::contract::AcceptedResponse;
 use tasty_agent::{Task, TaskCommand, TaskStore};
 use tasty_memory::HOST_OWNER;
@@ -13,20 +12,9 @@ use tasty_memory::HOST_OWNER;
 use super::{HostExecutor, now_ms};
 
 impl HostExecutor {
-    /// v2 task 의 입력을 해석해 저장하고 `task` 에 붙인다. 해석 또는 저장에 실패하면 실행하지
+    /// 입력을 해석해 저장하고 `task` 에 붙인다. 해석 또는 저장에 실패하면 실행하지
     /// 않는다. 실패 사유는 snapshot 에 남아 결과의 실패 단계가 input 이 된다.
     pub(super) fn resolve_typed_inputs(&mut self, task: &mut Task) -> Result<(), String> {
-        let Some(contract) = task.contract.clone() else {
-            return Ok(());
-        };
-        if task.run.is_none() && !needs_input(&contract) {
-            return Ok(());
-        }
-        let base_params = match &task.command {
-            TaskCommand::Custom { params, .. } => Some(params.clone()),
-            _ => None,
-        };
-        let seq = self.ctx.agent_seq.clone();
         let ws = task.workspace_id;
         let (subject, now) = (task.clone(), now_ms());
         // 이 task 에 이어진 풀 요소. 요소 타입 입력 필드가 읽는다.
@@ -41,33 +29,14 @@ impl HostExecutor {
             })
             .collect();
         let snapshot = self.ctx.with_memory(move |mem| {
-            let mut store = TaskStore::new(mem, HOST_OWNER, seq.as_ref());
+            let mut store = TaskStore::new(mem, HOST_OWNER);
             let elements = |field: &str| {
                 connected
                     .iter()
                     .find(|(slot, _)| slot == field)
                     .map(|(_, document)| document.clone())
             };
-            let snapshot = if let Some(origin) = &subject.run {
-                resolve_run_input(&subject, &contract, origin, now, &elements)
-            } else {
-                let lookup = |id: &String| store.get(ws, id).ok().flatten();
-                // workflow job 의 task 는 같은 실행의 job 결과 문서를 `from_job` 으로 읽는다.
-                let run = tasty_agent::task::workflow::run::run_of(&subject);
-                let jobs = |job: &str| run.and_then(|r| store.workflow_job_result(r, job));
-                resolve_inputs_from(
-                    &subject,
-                    &contract,
-                    base_params.as_ref(),
-                    now,
-                    &lookup,
-                    RunValues {
-                        jobs: &jobs,
-                        inputs: &|| run.and_then(|r| store.workflow_run_inputs(ws, r)),
-                        elements: &elements,
-                    },
-                )
-            };
+            let snapshot = resolve_run_input(&subject, now, &elements);
             // 저장소가 크기 상한으로 snapshot 을 입력 실패로 바꿀 수 있어 저장한 것을 쓴다.
             store
                 .set_input_snapshot(ws, &subject.id, snapshot.clone())
@@ -92,17 +61,13 @@ impl HostExecutor {
         Ok(())
     }
 
-    /// v2 custom 의 접수 응답을 크기 상한을 적용해 task 에 저장한다. 요청은 이미 실행됐으므로
+    /// custom 의 접수 응답을 크기 상한을 적용해 task 에 저장한다. 요청은 이미 실행됐으므로
     /// 저장에 실패해도 실행을 막지 않고 경고만 남긴다.
     pub(super) fn record_accepted(&mut self, task: &Task, value: &Value) {
-        if !task.is_typed() {
-            return;
-        }
         let accepted = AcceptedResponse::capture(value);
-        let seq = self.ctx.agent_seq.clone();
         let (ws, id) = (task.workspace_id, task.id.clone());
         let res = self.ctx.with_memory(move |mem| {
-            TaskStore::new(mem, HOST_OWNER, seq.as_ref()).set_accepted(ws, &id, accepted.clone())
+            TaskStore::new(mem, HOST_OWNER).set_accepted(ws, &id, accepted.clone())
         });
         if let Err(e) = res {
             tracing::warn!("agent task {}: accepted response not stored: {e}", task.id);

@@ -32,18 +32,3 @@ fn convert(strategy: crate::completion_strategy::types::CompletionStrategy) -> C
         },
     }
 }
-
-/// The window's workflow views fix their visible/local workspace IDs before entering task
-/// execution. The runtime does not own a Core tree or derive targets from a focused View.
-#[cfg(feature = "gui")]
-pub(crate) fn workflow_workspaces(
-    ids: impl IntoIterator<Item = u32>,
-    requested: Option<u32>,
-) -> Vec<u32> {
-    if let Some(id) = requested {
-        return vec![id];
-    }
-    let mut ids: Vec<_> = ids.into_iter().collect();
-    ids.sort_unstable();
-    ids
-}

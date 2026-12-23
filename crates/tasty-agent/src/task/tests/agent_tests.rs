@@ -1,66 +1,36 @@
 //! agent task 계약: 생성 검사, 기본 출력, 결과 확정, 세션 연결 기록.
 
-use std::sync::atomic::AtomicU64;
-use tasty_utils::local_path::LocalPathExt as _;
-
 use serde_json::{Value, json};
 use tasty_memory::MemoryStore;
 use tempfile::TempDir;
 
 use super::agent::{self, AgentLink, AgentSession, report};
-use super::contract::{FailureCode, FailureStage, TaskContract};
+use super::contract::{FailureCode, FailureStage};
+use super::runs::{create, echo, run_of};
 use super::*;
-use crate::AgentError;
 
-fn fresh_store() -> (TempDir, MemoryStore, AtomicU64) {
+fn fresh_store() -> (TempDir, MemoryStore) {
     tasty_test_support::namespace_owners::publish_fixture();
-    let td = tempfile::tempdir().expect("tempdir");
-    let mem = MemoryStore::open(&td.path().join_local("mem.db")).expect("mem");
-    (td, mem, AtomicU64::new(0))
+    super::runs::fresh_store()
 }
 
-fn agent_cmd(provider: &str) -> TaskCommand {
-    TaskCommand::Agent {
-        provider: provider.into(),
-        session: AgentSession::Existing { surface_id: 7 },
-        instruction: "review the diff".into(),
-        timeout_ms: None,
-    }
+fn agent_cmd(provider: &str) -> Value {
+    json!({"kind": "agent", "provider": provider, "instruction": "review the diff",
+           "session": {"kind": "existing", "surface_id": 7}})
 }
 
-fn opts(command: TaskCommand) -> TaskCreateOpts {
-    TaskCreateOpts {
-        created_by_surface: None,
-        workspace_id: 1,
-        name: "review".into(),
-        command,
-        depends_on: vec![],
-        on_failure: OnFailure::Abort,
-        metadata: Value::Null,
-        now_ms: 0,
-    }
+fn agent(store: &mut TaskStore, id: &str, rules: Value) -> Task {
+    create(store, id, agent_cmd("claude"), rules)
 }
 
-fn contract(v: Value) -> TaskContract {
-    serde_json::from_value(v).expect("contract")
+fn review_rules() -> Value {
+    json!({"output_schema": {"type": "enum", "values": ["approve", "revise"]}})
 }
 
-fn v2() -> TaskContract {
-    contract(json!({ "contract_version": 2 }))
-}
-
-fn review_contract() -> TaskContract {
-    contract(json!({
-        "contract_version": 2,
-        "output_schema": { "type": "enum", "values": ["approve", "revise"] }
-    }))
-}
-
-fn input_failure(e: AgentError) -> contract::TaskFailure {
-    match e {
-        AgentError::TypeContract(f) => *f,
-        other => panic!("expected a contract failure, got {other:?}"),
-    }
+/// 실행할 수 없는 정의가 남기는 까닭.
+fn refused(command: Value, rules: Value) -> contract::TaskFailure {
+    let run = run_of("refused", command, rules);
+    run.run.refused.expect("a refusal")
 }
 
 /// Running 으로 만들고 회차 id 를 돌려준다.
@@ -106,30 +76,17 @@ fn failed(error: String) -> Completion {
 }
 
 #[test]
-fn agent_tasks_need_a_v2_contract_and_a_supported_provider() {
-    let (_td, mut mem, seq) = fresh_store();
-    let mut store = TaskStore::new(&mut mem, "host", &seq);
-    let e = store
-        .create(opts(agent_cmd("claude")))
-        .expect_err("v1 agent");
-    assert!(
-        matches!(&e, AgentError::InvalidArgument(m) if m == agent::AGENT_NEEDS_CONTRACT),
-        "{e}"
-    );
-    let f = input_failure(
-        store
-            .create_typed(opts(agent_cmd("gemini")), v2())
-            .expect_err("unknown provider"),
-    );
+fn agent_tasks_need_a_supported_provider() {
+    let (_td, mut mem) = fresh_store();
+    let mut store = TaskStore::new(&mut mem, "host");
+    let f = refused(agent_cmd("gemini"), Value::Null);
     assert!(
         f.message.contains("does not support result collection"),
         "{f:?}"
     );
-    let t = store
-        .create_typed(opts(agent_cmd("codex")), v2())
-        .expect("codex agent");
+    let t = create(&mut store, "review", agent_cmd("codex"), Value::Null);
     assert_eq!(
-        t.contract.as_ref().unwrap().output_schema(&t.command),
+        t.contract.output_schema(&t.command),
         super::types::TypeSchema::string(),
         "기본 출력은 최종 답변 string"
     );
@@ -139,11 +96,10 @@ fn agent_tasks_need_a_v2_contract_and_a_supported_provider() {
 #[test]
 fn agent_provider_qualification_follows_plugin_information() {
     use tasty_test_support::namespace_owners::DISABLED;
-    let (_td, mut mem, seq) = fresh_store();
-    let mut store = TaskStore::new(&mut mem, "host", &seq);
-    store
-        .create_typed(opts(agent_cmd("foo")), v2())
-        .expect("a custom provider plugin qualifies");
+    let (_td, mut mem) = fresh_store();
+    let mut store = TaskStore::new(&mut mem, "host");
+    // 플러그인이 있으면 어느 provider 든 된다.
+    create(&mut store, "custom", agent_cmd("foo"), Value::Null);
     for (provider, reason) in [
         ("bar", "no installed plugin owns the 'bar' namespace"),
         (
@@ -151,11 +107,7 @@ fn agent_provider_qualification_follows_plugin_information() {
             "plugin 'com.example.off' that owns the 'off' namespace is disabled",
         ),
     ] {
-        let f = input_failure(
-            store
-                .create_typed(opts(agent_cmd(provider)), v2())
-                .expect_err(provider),
-        );
+        let f = refused(agent_cmd(provider), Value::Null);
         assert!(
             f.message.contains("does not support result collection"),
             "{f:?}"
@@ -166,39 +118,17 @@ fn agent_provider_qualification_follows_plugin_information() {
 
 #[test]
 fn an_agent_task_rejects_unmapped_input_and_a_run_task_rejects_input_block() {
-    let (_td, mut mem, seq) = fresh_store();
-    let mut store = TaskStore::new(&mut mem, "host", &seq);
+    let (_td, mut mem) = fresh_store();
+    let mut store = TaskStore::new(&mut mem, "host");
     let typed_input = json!({
-        "contract_version": 2,
-        "input_schema": { "type": "object", "fields": { "diff": { "type": "string" } } },
-        "bindings": { "diff": { "literal": "x" } }
+        "input_schema": { "type": "object", "fields": { "diff": { "type": "string" } } }
     });
-    let f = input_failure(
-        store
-            .create_typed(opts(agent_cmd("claude")), contract(typed_input.clone()))
-            .expect_err("unmapped input"),
-    );
+    let f = refused(agent_cmd("claude"), typed_input.clone());
     assert!(f.message.contains("input_block"), "{f:?}");
     let mut with_block = typed_input;
     with_block["input_mapping"] = json!({ "input_block": true });
-    store
-        .create_typed(opts(agent_cmd("claude")), contract(with_block))
-        .expect("input block");
-    let run = TaskCommand::Run {
-        command: vec!["true".into()],
-        cwd: None,
-    };
-    let f = input_failure(
-        store
-            .create_typed(
-                opts(run),
-                contract(json!({
-                    "contract_version": 2,
-                    "input_mapping": { "input_block": true }
-                })),
-            )
-            .expect_err("input_block on run"),
-    );
+    agent(&mut store, "with_block", with_block);
+    let f = refused(echo(), json!({"input_mapping": {"input_block": true}}));
     assert!(f.message.contains("applies to agent"), "{f:?}");
 }
 
@@ -239,48 +169,28 @@ fn only_new_sessions_accept_an_options_object() {
 
 #[test]
 fn a_session_options_mapping_requires_a_new_session_and_an_object_input() {
-    let (_td, mut mem, seq) = fresh_store();
-    let mut store = TaskStore::new(&mut mem, "host", &seq);
-    let new_agent = |session| {
+    let (_td, mut mem) = fresh_store();
+    let mut store = TaskStore::new(&mut mem, "host");
+    let new_agent = |session: Value| {
         let mut command = agent_cmd("claude");
-        if let TaskCommand::Agent {
-            session: target, ..
-        } = &mut command
-        {
-            *target = serde_json::from_value(session).unwrap();
-        }
+        command["session"] = session;
         command
     };
     let new = new_agent(json!({"kind": "new"}));
     let valid = json!({
-        "contract_version": 2,
         "input_schema": {"type": "object", "fields": {"opts": {"type": "json"}}},
-        "bindings": {"opts": {"literal": {"model": "custom"}}},
         "input_mapping": {"session_options": "/opts"}
     });
-    store
-        .create_typed(opts(new.clone()), contract(valid.clone()))
-        .unwrap();
+    create(&mut store, "new", new.clone(), valid.clone());
 
-    for command in [
-        agent_cmd("claude"),
-        new_agent(json!({"kind": "new", "options": {}})),
-        TaskCommand::Run {
-            command: vec!["true".into()],
-            cwd: None,
-        },
-    ] {
-        let f = input_failure(
-            store
-                .create_typed(opts(command), contract(valid.clone()))
-                .unwrap_err(),
-        );
-        assert!(
-            f.location
-                .unwrap()
-                .ends_with("/input_mapping/session_options")
-        );
-    }
+    let mut cases = vec![
+        (agent_cmd("claude"), valid.clone()),
+        (
+            new_agent(json!({"kind": "new", "options": {}})),
+            valid.clone(),
+        ),
+        (echo(), valid.clone()),
+    ];
     for (schema, pointer) in [
         (json!({"type": "string"}), "/opts"),
         (json!({"type": "json", "optional": true}), "/opts"),
@@ -288,26 +198,24 @@ fn a_session_options_mapping_requires_a_new_session_and_an_object_input() {
     ] {
         let mut invalid = valid.clone();
         invalid["input_schema"]["fields"]["opts"] = schema;
-        invalid["bindings"] = json!({"opts": {"literal": "custom"}});
         invalid["input_mapping"]["session_options"] = json!(pointer);
-        let f = input_failure(
-            store
-                .create_typed(opts(new.clone()), contract(invalid))
-                .unwrap_err(),
-        );
-        assert!(
-            f.location
-                .unwrap()
-                .ends_with("/input_mapping/session_options")
+        cases.push((new.clone(), invalid));
+    }
+    for (command, rules) in cases {
+        let f = refused(command, rules);
+        assert_eq!(
+            f.location.as_deref(),
+            Some("/input_mapping/session_options"),
+            "{f:?}"
         );
     }
 }
 
 #[test]
 fn the_final_answer_is_the_default_output() {
-    let (_td, mut mem, seq) = fresh_store();
-    let mut store = TaskStore::new(&mut mem, "host", &seq);
-    let t = store.create_typed(opts(agent_cmd("claude")), v2()).unwrap();
+    let (_td, mut mem) = fresh_store();
+    let mut store = TaskStore::new(&mut mem, "host");
+    let t = agent(&mut store, "review", Value::Null);
     start(&mut store, &t.id);
     let receipt = store
         .complete(
@@ -330,15 +238,10 @@ fn the_final_answer_is_the_default_output() {
 
 #[test]
 fn a_submitted_revise_is_a_successful_business_result() {
-    let (_td, mut mem, seq) = fresh_store();
-    let mut store = TaskStore::new(&mut mem, "host", &seq);
-    let t = store
-        .create_typed(opts(agent_cmd("claude")), review_contract())
-        .unwrap();
-    assert!(agent::needs_submission(
-        t.contract.as_ref().unwrap(),
-        &t.command
-    ));
+    let (_td, mut mem) = fresh_store();
+    let mut store = TaskStore::new(&mut mem, "host");
+    let t = agent(&mut store, "review", review_rules());
+    assert!(agent::needs_submission(&t.contract, &t.command));
     start(&mut store, &t.id);
     let receipt = store
         .complete(
@@ -363,11 +266,9 @@ fn missing_result_exit_and_turn_error_stay_distinguishable() {
         (FailureCode::TimedOut, FailureStage::Execution),
     ];
     for (code, stage) in cases {
-        let (_td, mut mem, seq) = fresh_store();
-        let mut store = TaskStore::new(&mut mem, "host", &seq);
-        let t = store
-            .create_typed(opts(agent_cmd("claude")), review_contract())
-            .unwrap();
+        let (_td, mut mem) = fresh_store();
+        let mut store = TaskStore::new(&mut mem, "host");
+        let t = agent(&mut store, "review", review_rules());
         start(&mut store, &t.id);
         let receipt = store
             .complete(1, &t.id, failed(code.message("detail")), 2)
@@ -381,11 +282,9 @@ fn missing_result_exit_and_turn_error_stay_distinguishable() {
 /// 제출이 필요한 출력에서 답만 있으면 result_missing 이고, 그 답은 raw 에 남는다.
 #[test]
 fn a_missing_submission_keeps_the_last_answer_in_the_record() {
-    let (_td, mut mem, seq) = fresh_store();
-    let mut store = TaskStore::new(&mut mem, "host", &seq);
-    let t = store
-        .create_typed(opts(agent_cmd("claude")), review_contract())
-        .unwrap();
+    let (_td, mut mem) = fresh_store();
+    let mut store = TaskStore::new(&mut mem, "host");
+    let t = agent(&mut store, "review", review_rules());
     start(&mut store, &t.id);
     // "revise" 는 출력 타입에 맞지만 제출되지 않았으므로 결과가 아니다.
     let receipt = store
@@ -410,9 +309,9 @@ fn a_missing_submission_keeps_the_last_answer_in_the_record() {
 
 #[test]
 fn a_report_without_any_answer_is_result_missing() {
-    let (_td, mut mem, seq) = fresh_store();
-    let mut store = TaskStore::new(&mut mem, "host", &seq);
-    let t = store.create_typed(opts(agent_cmd("claude")), v2()).unwrap();
+    let (_td, mut mem) = fresh_store();
+    let mut store = TaskStore::new(&mut mem, "host");
+    let t = agent(&mut store, "review", Value::Null);
     start(&mut store, &t.id);
     let receipt = store
         .complete(1, &t.id, done(json!({ report::FINAL_ANSWER: null })), 2)
@@ -423,9 +322,9 @@ fn a_report_without_any_answer_is_result_missing() {
 
 #[test]
 fn the_session_link_belongs_to_the_running_attempt_only() {
-    let (_td, mut mem, seq) = fresh_store();
-    let mut store = TaskStore::new(&mut mem, "host", &seq);
-    let t = store.create_typed(opts(agent_cmd("claude")), v2()).unwrap();
+    let (_td, mut mem) = fresh_store();
+    let mut store = TaskStore::new(&mut mem, "host");
+    let t = agent(&mut store, "review", Value::Null);
     let link = AgentLink {
         provider: "claude".into(),
         surface_id: 7,
@@ -446,15 +345,6 @@ fn the_session_link_belongs_to_the_running_attempt_only() {
     let got = store.get(1, &t.id).unwrap().unwrap();
     assert_eq!(got.attempt.as_ref().unwrap().agent, Some(link));
     assert_eq!(agent::phase(&got), Some("awaiting_input"));
-    let workflows = group_tasks_into_workflows(&store.list(1).unwrap());
-    assert_eq!(
-        workflows[0].state_counts.awaiting_input, 1,
-        "workflow 요약이 입력 대기를 센다"
-    );
-    assert_eq!(
-        workflows[0].rollup_state, "running",
-        "입력 대기도 rollup 은 실행 중이다"
-    );
     store
         .set_state(1, &t.id, TaskState::Cancelled, 3)
         .expect("cancel");
@@ -490,11 +380,11 @@ fn failure_codes_round_trip_through_the_message() {
 #[test]
 fn an_agent_report_over_the_raw_cap_keeps_its_output_and_only_a_head_in_raw() {
     use super::contract::EXECUTION_RESPONSE_CAP;
-    let (_td, mut mem, seq) = fresh_store();
-    let mut store = TaskStore::new(&mut mem, "host", &seq);
-    let string_out = contract(json!({"contract_version": 2, "output_schema": {"type": "string"}}));
-    let mut complete = |c: TaskContract, report: Value| {
-        let t = store.create_typed(opts(agent_cmd("codex")), c).unwrap();
+    let (_td, mut mem) = fresh_store();
+    let mut store = TaskStore::new(&mut mem, "host");
+    let string_out = json!({"output_schema": {"type": "string"}});
+    let mut complete = |id: &str, rules: Value, report: Value| {
+        let t = create(&mut store, id, agent_cmd("codex"), rules);
         let attempt = start(&mut store, &t.id);
         let mut d = done(report);
         d.attempt_id = Some(attempt);
@@ -504,7 +394,7 @@ fn an_agent_report_over_the_raw_cap_keeps_its_output_and_only_a_head_in_raw() {
     };
 
     let small = json!({"provider": "codex", "surface_id": 7, "final_answer": "approve"});
-    let t = complete(v2(), small.clone());
+    let t = complete("small", Value::Null, small.clone());
     let raw = &t.typed_result.as_ref().unwrap().raw;
     assert_eq!(raw.execution, Some(small));
     assert!(raw.execution_truncated.is_none());
@@ -516,7 +406,7 @@ fn an_agent_report_over_the_raw_cap_keeps_its_output_and_only_a_head_in_raw() {
         "provider": "codex", "surface_id": 7,
         "final_answer": "x".repeat(1100 * 1024), "submitted": submitted,
     });
-    let t = complete(string_out, report.clone());
+    let t = complete("submitted", string_out, report.clone());
     assert_eq!(t.state, TaskState::Succeeded);
     let typed = t.typed_result.as_ref().unwrap();
     assert_eq!(typed.output.to_wire(), json!(submitted));
@@ -530,7 +420,8 @@ fn an_agent_report_over_the_raw_cap_keeps_its_output_and_only_a_head_in_raw() {
 
     // 출력이 되는 최종 답변이 출력 값 상한을 넘으면 출력 검증 실패로 끝나되 저장은 된다.
     let t = complete(
-        v2(),
+        "answer",
+        Value::Null,
         json!({"provider": "codex", "surface_id": 7, "final_answer": "x".repeat(1100 * 1024)}),
     );
     assert!(matches!(t.state, TaskState::Failed { .. }), "{:?}", t.state);
@@ -546,14 +437,13 @@ fn an_agent_report_over_the_raw_cap_keeps_its_output_and_only_a_head_in_raw() {
 /// 끝낸다. 회차에 보고를 저장하지 않으므로 memory 값 상한을 넘는 보고도 저장 실패가 없다.
 #[test]
 fn an_agent_report_too_large_for_the_postprocess_input_fails_without_running_it() {
-    let (_td, mut mem, seq) = fresh_store();
-    let mut store = TaskStore::new(&mut mem, "host", &seq);
-    let c = contract(json!({
-        "contract_version": 2,
+    let (_td, mut mem) = fresh_store();
+    let mut store = TaskStore::new(&mut mem, "host");
+    let rules = json!({
         "output_schema": {"type": "boolean"},
         "postprocess": {"command": ["judge"], "timeout_ms": 1000},
-    }));
-    let t = store.create_typed(opts(agent_cmd("codex")), c).unwrap();
+    });
+    let t = create(&mut store, "judged", agent_cmd("codex"), rules);
     let attempt = start(&mut store, &t.id);
     let mut d = done(json!({
         "provider": "codex", "surface_id": 7, "final_answer": "x".repeat(1100 * 1024),
@@ -571,70 +461,12 @@ fn an_agent_report_too_large_for_the_postprocess_input_fails_without_running_it(
     assert_eq!(store.get(1, &t.id).unwrap().as_ref(), Some(&t));
 }
 
-fn session_graph(fix_session: Value, source_command: Value) -> TaskGraphSpec {
-    serde_json::from_value(json!({"contract_version": 2, "tasks": [
-        {"id": "work", "command": source_command},
-        {"id": "fix", "depends_on": ["work"], "command": {
-            "kind": "agent", "provider": "claude",
-            "session": fix_session, "instruction": "fix it"}}
-    ]}))
-    .expect("graph spec")
-}
-
-fn agent_json(provider: &str) -> Value {
-    json!({"kind": "agent", "provider": provider,
-           "session": {"kind": "new", "parent_surface": 3}, "instruction": "work"})
-}
-
-/// `from_task` 세션의 source 는 같은 provider 의 다른 agent task 여야 한다.
-#[test]
-fn a_from_task_session_names_another_agent_task_of_the_same_provider() {
-    let (_td, mut mem, seq) = fresh_store();
-    let mut store = TaskStore::new(&mut mem, "host", &seq);
-    let from = |task: &str| json!({"kind": "from_task", "task": task});
-    for (session, source, expected) in [
-        (
-            from("gone"),
-            agent_json("claude"),
-            "session source task not found: gone",
-        ),
-        (from("fix"), agent_json("claude"), "must name another task"),
-        (
-            from("work"),
-            json!({"kind": "run", "command": ["true"]}),
-            "is not an agent task",
-        ),
-        (
-            from("work"),
-            agent_json("codex"),
-            "runs provider 'codex', not 'claude'",
-        ),
-        (
-            from("work"),
-            json!({"kind": "agent", "provider": "claude",
-                   "session": {"kind": "new", "close_when_done": true}, "instruction": "work"}),
-            "closes its session when it ends",
-        ),
-    ] {
-        let f = input_failure(
-            store
-                .submit_graph(1, session_graph(session, source), 0)
-                .unwrap_err(),
-        );
-        assert!(f.message.contains(expected), "{expected}: {}", f.message);
-        assert_eq!(f.location.as_deref(), Some("/tasks/1/command/session/task"));
-    }
-    store
-        .submit_graph(1, session_graph(from("work"), agent_json("claude")), 0)
-        .expect("a session bound to an agent task of the same provider");
-}
-
 /// 세션은 회차의 연결 기록에서 읽고, 없으면 결과 원본의 실행 보고에서 읽는다.
 #[test]
 fn the_session_of_a_task_comes_from_its_link_or_its_execution_report() {
-    let (_td, mut mem, seq) = fresh_store();
-    let mut store = TaskStore::new(&mut mem, "host", &seq);
-    let t = store.create_typed(opts(agent_cmd("claude")), v2()).unwrap();
+    let (_td, mut mem) = fresh_store();
+    let mut store = TaskStore::new(&mut mem, "host");
+    let t = agent(&mut store, "review", Value::Null);
     assert_eq!(agent::session_of(&t), None, "실행 전에는 세션이 없다");
     let attempt = start(&mut store, &t.id);
     let link = AgentLink {
@@ -646,7 +478,7 @@ fn the_session_of_a_task_comes_from_its_link_or_its_execution_report() {
     let linked = store.get(1, &t.id).unwrap().unwrap();
     assert_eq!(agent::session_of(&linked), Some(12));
 
-    let reported = store.create_typed(opts(agent_cmd("claude")), v2()).unwrap();
+    let reported = agent(&mut store, "reported", Value::Null);
     start(&mut store, &reported.id);
     store
         .complete(
@@ -660,13 +492,9 @@ fn the_session_of_a_task_comes_from_its_link_or_its_execution_report() {
     assert_eq!(agent::session_of(&got), Some(9));
 }
 
-/// 부모 키는 workflow 실행의 task 면 그 실행이고, 실행 밖의 task 면 task 자신이다.
+/// 부모 surface 없이 연 세션은 그 실행의 것으로 묶인다.
 #[test]
-fn the_parent_of_a_session_without_a_surface_is_the_run_or_the_task() {
-    use crate::task::agent::parent_key;
-    assert_eq!(parent_key(None, "build"), "task:build");
-    assert_eq!(
-        parent_key(Some("w-1-000007"), "w-1-000007.build"),
-        "run:w-1-000007"
-    );
+fn the_parent_of_a_session_without_a_surface_is_the_run() {
+    let run = run_of("build", agent_cmd("claude"), Value::Null);
+    assert_eq!(agent::task_parent(&run), "run:build");
 }

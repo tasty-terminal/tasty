@@ -1,6 +1,7 @@
 //! 취소, 재시도, 삭제.
 
 use serde_json::{Value, json};
+use tasty_contract::types::TypeSchema;
 
 use super::support::*;
 use crate::*;
@@ -220,8 +221,8 @@ fn only_a_finished_run_is_deleted_and_nothing_of_it_stays() {
     assert_eq!(w.state(&kept, "x"), SlotState::Requested);
 }
 
-#[test]
-fn a_child_run_is_kept_while_its_parent_waits_for_the_others() {
+/// 원소 둘을 저마다 하위 실행으로 여는 workflow. 반환: 실행 id 와 하위 실행 id.
+fn with_children(w: &mut World) -> (String, Vec<String>) {
     let mut child = one_job(vec![takes(
         "item",
         "n",
@@ -229,22 +230,169 @@ fn a_child_run_is_kept_while_its_parent_waits_for_the_others() {
         json!({"from_input": "n"}),
     )]);
     child["inputs"] = json!({"n": {"type": "int64"}});
-    let mut w = World::new();
     let run = w.graph(vec![json!({"id": "call",
         "call": {"definition": child, "job": "main", "foreach": {"field": "all", "item": "n"}},
         "bindings": {"all": {"literal": [1, 2]}}})]);
-    let kids: Vec<String> = w
-        .view(&run)
-        .run
-        .children
-        .into_iter()
-        .map(|c| c.run_id)
-        .collect();
+    let kids = w.view(&run).run.children;
+    (run, kids.into_iter().map(|c| c.run_id).collect())
+}
+
+#[test]
+fn child_runs_are_deleted_only_with_the_run_that_called_them() {
+    let mut w = World::new();
+    let (run, kids) = with_children(&mut w);
     w.done(&kids[0], "item", json!({}));
-    assert_eq!(
-        refusal(w.engine().delete_run(&kids[0])),
-        Refusal::ParentWaiting
-    );
+    assert_eq!(refusal(w.engine().delete_run(&kids[0])), Refusal::ChildRun);
+    assert_eq!(refusal(w.engine().delete_run(&run)), Refusal::RunOpen);
     w.done(&kids[1], "item", json!({}));
-    w.engine().delete_run(&kids[0]).expect("delete");
+    assert_eq!(refusal(w.engine().delete_run(&kids[0])), Refusal::ChildRun);
+    let mut deleted = w.engine().delete_run(&run).expect("delete");
+    deleted.sort();
+    let mut all = [vec![run], kids].concat();
+    all.sort();
+    assert_eq!(deleted, all);
+    assert!(w.disk.entries.is_empty(), "{:?}", w.disk.entries.keys());
+}
+
+#[test]
+fn old_finished_runs_are_deleted_and_open_or_newer_ones_stay() {
+    let mut w = World::new();
+    let (old, kids) = with_children(&mut w);
+    for kid in &kids {
+        w.done(kid, "item", json!({}));
+    }
+    let open = w.graph(vec![plain("a")]);
+    let newer = w.graph(vec![plain("a")]);
+    w.done(&newer, "a", json!({}));
+    let cutoff = w.view(&old).run.finished_at.expect("finished");
+    let none = w.engine().delete_finished_before(cutoff - 1);
+    assert_eq!(none, Ok(vec![]));
+    let deleted = w.engine().delete_finished_before(cutoff).expect("delete");
+    assert_eq!(deleted.len(), 3);
+    assert!(deleted.contains(&old));
+    let left = load_all(&w.disk).expect("read");
+    let mut ids: Vec<String> = left.runs.into_iter().map(|v| v.run.run_id).collect();
+    ids.sort();
+    let mut expected = vec![open, newer];
+    expected.sort();
+    assert_eq!(ids, expected);
+}
+
+#[test]
+fn a_slot_whose_task_run_record_is_gone_is_not_reopened() {
+    let mut w = World::new();
+    let run = w.graph(vec![plain("a"), plain("b")]);
+    w.fail(&run, "a");
+    let task_run = w.task_run(&run, "a");
+    w.tasks.runs.borrow_mut().remove(&task_run);
+    let before = w.disk.entries.clone();
+    assert_eq!(
+        refusal(w.engine().retry_slot(&run, "a")),
+        Refusal::TaskRunGone
+    );
+    assert_eq!(w.disk.entries, before);
+}
+
+#[test]
+fn the_caller_chooses_the_run_id_and_who_submitted() {
+    let mut w = World::new();
+    let start = |w: &mut World| {
+        let prepared = Prepared::read(&one_job(vec![plain("a")]), &Value::Null, &w.tasks);
+        let options = StartOptions {
+            run_id: Some("chosen".into()),
+            request_key: Some("k".into()),
+            created_by_surface: Some(7),
+        };
+        w.engine().start(prepared.expect("prepare"), options)
+    };
+    assert_eq!(start(&mut w).expect("start").run_id, "chosen");
+    let record = w.view("chosen").run;
+    assert_eq!(record.created_by_surface, Some(7));
+    assert_eq!(record.request_key.as_deref(), Some("k"));
+    let before = w.disk.entries.clone();
+    assert!(matches!(start(&mut w), Err(Error::Definition(_))));
+    assert_eq!(w.disk.entries, before);
+}
+
+#[test]
+fn preparing_reports_unfilled_inputs_and_records_no_run() {
+    let mut definition = one_job(vec![takes(
+        "a",
+        "n",
+        json!({"type": "int64"}),
+        json!({"from_input": "n"}),
+    )]);
+    definition["inputs"] = json!({"n": {"type": "int64"}});
+    let w = World::new();
+    let read = |inputs: Value| Prepared::read(&definition, &inputs, &w.tasks).expect("prepare");
+    assert_eq!(read(json!({})).unfilled().collect::<Vec<_>>(), ["n"]);
+    assert_eq!(read(json!({"n": 1})).unfilled().count(), 0);
+    assert!(w.disk.entries.is_empty());
+}
+
+#[test]
+fn records_are_read_without_the_engine() {
+    let mut w = World::new();
+    let (run, kids) = with_children(&mut w);
+    let task_run = w.task_run(&kids[0], "item");
+    assert_eq!(
+        slot_of(&w.disk, &task_run),
+        Ok(Some((kids[0].clone(), "item".into())))
+    );
+    assert_eq!(slot_of(&w.disk, "r-none"), Ok(None));
+    let task = w.tasks.contents.borrow().keys().next().cloned();
+    let users = runs_using_task(&w.disk, &task.expect("task")).expect("read");
+    assert_eq!(users.len(), 3, "the caller holds the task inside its call");
+    assert_eq!(runs_using_task(&w.disk, "task-none"), Ok(vec![]));
+
+    let all = load_all(&w.disk).expect("read");
+    assert_eq!(all.runs.len(), 3);
+    for view in &all.runs {
+        assert_eq!(*view, w.view(&view.run.run_id));
+    }
+    w.disk
+        .entries
+        .insert(format!("tasty.workflow.run.{run}"), json!({"format": 0}));
+    let all = load_all(&w.disk).expect("read");
+    assert_eq!((all.runs.len(), all.unreadable), (2, vec![run]));
+    assert!(runs_using_task(&w.disk, "task-none").is_err());
+}
+
+#[test]
+fn a_stored_task_runs_alone_with_its_input_fields_as_run_inputs() {
+    let mut w = World::new();
+    let content = json!({"input_schema": object(json!({"n": {"type": "int64"}})),
+        "output_schema": {"type": "int64"}});
+    let id = w.tasks.save(&content).expect("save");
+    let input = TypeSchema::from_json(&content["input_schema"]).expect("schema");
+    let definition = single(&id, &input, Some("alone")).expect("definition");
+    let run = w.submit_with(definition, json!({"n": 3}));
+    assert_eq!(w.input(&run, "task"), json!({"n": 3}));
+    w.done(&run, "task", json!(4));
+    assert_eq!(w.doc(&run, "task")["outputs"]["output"], json!(4));
+    assert_eq!(w.view(&run).run.name.as_deref(), Some("alone"));
+
+    let id = w.tasks.save(&json!({})).expect("save");
+    let run = w.submit(single(&id, &TypeSchema::unit(), None).expect("definition"));
+    assert_eq!(w.state(&run, "task"), SlotState::Requested);
+    assert!(single(&id, &TypeSchema::json(), None).is_err());
+}
+
+#[test]
+fn preparing_names_the_elements_someone_already_holds() {
+    let mut definition = one_job(vec![takes(
+        "a",
+        "dev",
+        json!({"type": "pool_element"}),
+        json!({"from_input": "dev"}),
+    )]);
+    definition["inputs"] = json!({"dev": {"type": "pool_element"}});
+    let w = World::new();
+    let held = |value: Value| {
+        let prepared = Prepared::read(&definition, &json!({ "dev": value }), &w.tasks);
+        prepared.expect("prepare").held().expect("held")
+    };
+    let own = held(json!({"held": {"pool": "phones", "id": "p1"}}));
+    assert_eq!(own, [("phones".to_string(), "p1".to_string())]);
+    assert_eq!(held(json!({"take": "phones"})), []);
 }

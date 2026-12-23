@@ -46,7 +46,7 @@ pub enum AnswerRefusal {
     /// 답이 아닌 이유로 닫혔다. 이 요청이 기한 초과를 확정했으면 바뀐 task 를 함께 싣는다.
     WaitClosed {
         reason: WaitClosed,
-        settled: Option<(Box<Task>, Vec<Task>)>,
+        settled: Option<Box<Task>>,
     },
     /// 대기를 연 회차의 세션이 스스로 답했다.
     SelfAnswer,
@@ -71,8 +71,6 @@ impl AnswerRefusal {
 pub enum AnswerOutcome {
     Accepted {
         task: Box<Task>,
-        /// 이 답으로 상태가 바뀐 다른 task.
-        transitioned: Vec<Task>,
         /// 기록한 답.
         answer: Value,
     },
@@ -116,10 +114,10 @@ impl TaskStore<'_> {
             }
             let completion = Completion::failed(attempt_id, timeout_message(&wait));
             let digest = completion.digest();
-            let receipt = self.finish_running(workspace_id, task, completion, digest, now_ms)?;
+            let receipt = self.finish_running(task, completion, digest, now_ms)?;
             return refused(AnswerRefusal::WaitClosed {
                 reason: WaitClosed::InputTimeout,
-                settled: Some((Box::new(receipt.task), receipt.transitioned)),
+                settled: Some(Box::new(receipt.task)),
             });
         }
         let own_session = task
@@ -153,11 +151,9 @@ impl TaskStore<'_> {
                     },
                 );
                 let digest = completion.digest();
-                let receipt =
-                    self.finish_running(workspace_id, task, completion, digest, now_ms)?;
+                let receipt = self.finish_running(task, completion, digest, now_ms)?;
                 Ok(AnswerOutcome::Accepted {
                     task: Box::new(receipt.task),
-                    transitioned: receipt.transitioned,
                     answer: value,
                 })
             }
@@ -166,7 +162,6 @@ impl TaskStore<'_> {
                 self.put(&task)?;
                 Ok(AnswerOutcome::Accepted {
                     task: Box::new(task),
-                    transitioned: Vec::new(),
                     answer: value,
                 })
             }
@@ -240,9 +235,8 @@ fn answer_value(
         ) => value,
         (None, _) => return Err("this wait takes an answer, not a choice or a comment".into()),
     };
-    if matches!(task.command, TaskCommand::HumanInput { .. })
-        && let Some(contract) = &task.contract
-    {
+    if matches!(task.command, TaskCommand::HumanInput { .. }) {
+        let contract = &task.contract;
         let schema = contract.output_schema(&task.command);
         return contract
             .defs()
@@ -352,8 +346,7 @@ impl TaskStore<'_> {
         if !matches!(
             task.command,
             TaskCommand::Agent { .. } | TaskCommand::Run { .. }
-        ) || !task.is_typed()
-        {
+        ) {
             return refused(DeclareRefusal::UnsupportedKind);
         }
         if !matches!(task.state, TaskState::Running) {

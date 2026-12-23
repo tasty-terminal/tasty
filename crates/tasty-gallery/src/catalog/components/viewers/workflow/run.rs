@@ -120,7 +120,7 @@ impl Job {
 }
 
 /// 한 실행의 job 층.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct Run {
     pub jobs: Vec<Job>,
     /// 실행의 상태 값이 `open` 인가. job 수에서 계산하지 않는다.
@@ -135,7 +135,7 @@ pub fn job_key(id: &str) -> String {
 /// 선택 식별자가 가리키는 job.
 pub fn job_of_key<'a>(graph: &'a Graph, key: &str) -> Option<&'a Job> {
     let id = key.strip_prefix("job:")?;
-    graph.run.as_ref()?.job(id)
+    graph.run.job(id)
 }
 
 impl Run {
@@ -272,7 +272,7 @@ pub fn paint_frame(
 
 /// 시안 `JobDetailBody`. 반환값은 행을 눌러 고른 선택 식별자다.
 pub fn draw_job_body(ui: &mut egui::Ui, theme: &Theme, graph: &Graph, job: &Job) -> Option<String> {
-    let run = graph.run.as_ref()?;
+    let run = &graph.run;
     let mut jump = None;
     ui.spacing_mut().item_spacing = egui::vec2(theme.spacing_sm.value(), theme.spacing_md.value());
     ui.horizontal_wrapped(|ui| {
@@ -463,7 +463,7 @@ pub fn draw_run(ui: &mut egui::Ui, theme: &Theme) {
                 "select",
                 "header click → the job drawer · 2px selection ring on the frame",
             ),
-            ("kinds", "keyed and connected draw no frames"),
+            ("single job", "a run with one job draws its frame too"),
         ],
         &[
             TokenChip::without_color("workflow-job-head-height", "24 header band"),
@@ -858,7 +858,7 @@ pub fn draw_rows_and_header(ui: &mut egui::Ui, theme: &Theme) {
         ui,
         theme,
         &[
-            ("kind tag", "Tag · run · keyed · connected · every row"),
+            ("kind tag", "Tag · run · every row"),
             (
                 "run counter",
                 "row: {done}/{total} jobs · header: {done} / {total} jobs done · + “ · {n} not started” when n > 0",
@@ -872,7 +872,6 @@ pub fn draw_rows_and_header(ui: &mut egui::Ui, theme: &Theme) {
                 "after the counter · “ · open” or “ · closed” · the run's own value, separate from the job counts",
             ),
             ("needs input", "counts node, declared and provider waits"),
-            ("keyed · connected", "task counter as before"),
         ],
         &[],
     );
@@ -934,7 +933,7 @@ mod tests {
     #[test]
     fn job_hover_and_counts_match_the_design() {
         let g = run_workflow();
-        let run = g.run.as_ref().unwrap();
+        let run = &g.run;
         let at = |id: &str| run.jobs.iter().position(|j| j.id == id).unwrap();
         assert_eq!(
             run.hover_text(at("publish")),
@@ -951,7 +950,7 @@ mod tests {
         assert_eq!(run.row_count(), "3/7 jobs \u{b7} 1 not started \u{b7} open");
         let closed = closed_run_workflow();
         assert_eq!(
-            closed.run.as_ref().unwrap().header_count(),
+            closed.run.header_count(),
             "7 / 7 jobs done \u{b7} 1 not started \u{b7} closed"
         );
         assert!(closed.nodes.iter().all(|n| n.status.is_final()));
@@ -961,7 +960,7 @@ mod tests {
     #[test]
     fn only_a_blocking_needs_edge_recedes() {
         let g = run_workflow();
-        let run = g.run.as_ref().unwrap();
+        let run = &g.run;
         let at = |id: &str| run.jobs.iter().position(|j| j.id == id).unwrap();
         assert!(run.needs_blocked(at("docs"), at("site")));
         assert!(!run.needs_blocked(at("docs"), at("notify")));

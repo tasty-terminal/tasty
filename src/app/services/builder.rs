@@ -195,6 +195,14 @@ impl AppServicesBuilder {
         let home = self
             .home
             .ok_or_else(|| anyhow::anyhow!("HomeDirectory missing"))?;
+        let definitions = home
+            .tasty_config()
+            .map(|path| path.join_local(tasty_agent::task_def::files::TASKS_DIR))
+            .ok_or_else(|| {
+                anyhow::anyhow!("the data home that keeps task definitions is unknown")
+            })?;
+        let workflows =
+            super::workflows::Workflows::new(memory_access.clone(), &tasks, definitions);
         let registry_config = home
             .tasty_config()
             .map(|path| path.join_local("file-handlers.toml"));
@@ -274,6 +282,7 @@ impl AppServicesBuilder {
             queue_notices: crate::app::notices::queue_notice_writer::QueueNoticeWriter::recording()
                 .0,
             tasks,
+            workflows,
             pressure: tasty_telemetry::PressureStats::default(),
             gate: tasty_telemetry::GateStats::default(),
             plugin_wait: std::sync::Arc::new(tasty_telemetry::PluginWaitStats::default()),

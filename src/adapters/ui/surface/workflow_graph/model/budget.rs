@@ -2,9 +2,9 @@
 //!
 //! task 는 Ready 그대로다. 카드는 ready 모양을 유지하고 라벨만 바뀌며, 호버와 상세가 이유를 적는다.
 
-use tasty_agent::budget::{HeldFor, TaskWait, TaskWaitWhy};
+use tasty_agent::budget::{HeldFor, TaskWaitWhy};
+use tasty_task_runtime::run_card::TaskRunCard;
 
-use super::{WorkflowGraphData, WorkflowStatus};
 use crate::i18n::t;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -16,6 +16,13 @@ pub struct BudgetWaitData {
 }
 
 impl BudgetWaitData {
+    pub fn from_card(card: &TaskRunCard) -> Option<Self> {
+        card.budget_wait.as_ref().map(|w| Self {
+            whys: w.whys.clone(),
+            held_for: w.held_for.clone(),
+        })
+    }
+
     /// 기다리는 이유마다 한 문장.
     pub fn why_texts(&self) -> impl Iterator<Item = &'static str> + '_ {
         self.whys.iter().map(|why| match why {
@@ -27,18 +34,5 @@ impl BudgetWaitData {
             TaskWaitWhy::MemoryPressure => t("workflow.budget.why.memory_pressure"),
             TaskWaitWhy::BlockedByDirect => t("workflow.budget.why.blocked_by_direct"),
         })
-    }
-}
-
-/// 스냅샷의 예산 대기를 그래프의 Ready 노드에 붙인다. 그 사이 상태가 바뀐 task 에는 붙이지 않는다.
-pub fn apply_budget_waits(graph: &mut WorkflowGraphData, waits: &[TaskWait]) {
-    for node in &mut graph.nodes {
-        node.budget = waits
-            .iter()
-            .find(|w| node.status == WorkflowStatus::Ready && w.task_id == node.id)
-            .map(|w| BudgetWaitData {
-                whys: w.whys.clone(),
-                held_for: w.held_for.clone(),
-            });
     }
 }

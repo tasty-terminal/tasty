@@ -1,14 +1,14 @@
 //! 재시작 때 저장소를 읽지 못한 회차. 없는 것으로 보지 않고 다음 tick 이나 다음 시작에 다시 본다.
 //! 읽기 실패는 실제 저장소에서 주입한다.
 
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use tasty_agent::runner::DispatchHandle;
+use tasty_agent::task::Completion;
 use tasty_agent::task::postprocess::{PostprocessOutcome, PostprocessPhase, PostprocessReport};
-use tasty_agent::task::{Completion, TaskGraphSpec};
 use tasty_agent::{Task, TaskResult, TaskState, TaskStore};
 use tasty_memory::testing::faults::{Faults, FaultyStore};
 use tasty_memory::{HOST_OWNER, MemoryValue, PutOpts, Scope};
@@ -16,14 +16,15 @@ use tasty_memory::{HOST_OWNER, MemoryValue, PutOpts, Scope};
 use super::{
     PostprocessCause, RunnerRegistry, purge_and_reload_on_restart, purge_stale_agent_state_on_boot,
 };
-use crate::pool::fixture::{define_slots, holders, task_takes};
+use crate::pool::fixture::{define_slots, holders, task_takes, wants};
 use crate::process_gone_tests_support::OwnedChild;
 use crate::runner_host::{
     HANDLE_KEY_PREFIX, RunnerContext, handle_key, handle_value, postprocess_result_key,
     run_result_key,
 };
+use crate::test_runs::{run_of, sh, started_in};
 
-const JOB: &str = "job";
+const JOB: &str = "tr-job";
 const DEAD_PID: u32 = 0xFFFF_FFFE;
 const WAIT: Duration = Duration::from_secs(20);
 
@@ -34,7 +35,6 @@ fn ctx(faults: &Arc<Faults>) -> (tempfile::TempDir, RunnerContext) {
     let ctx = RunnerContext {
         scope_stopping: Default::default(),
         memory: tasty_memory::writer::MemoryAccess::inline(Arc::new(Mutex::new(store))),
-        agent_seq: Arc::new(AtomicU64::new(0)),
         host_ipc: Arc::new(OnceLock::new()),
         network: Arc::default(),
         task_waker_hub: Arc::new(crate::task_waker::TaskWakerHub::new()),
@@ -52,13 +52,12 @@ fn ctx(faults: &Arc<Faults>) -> (tempfile::TempDir, RunnerContext) {
 }
 
 fn tasks<R>(ctx: &RunnerContext, f: impl FnOnce(&mut TaskStore) -> R) -> R {
-    let seq = ctx.agent_seq.clone();
-    ctx.with_store(|mem| f(&mut TaskStore::new(mem, HOST_OWNER, seq.as_ref())))
+    ctx.with_store(|mem| f(&mut TaskStore::new(mem, HOST_OWNER)))
 }
 
 /// 목록으로 읽는다. 주입한 키 읽기 실패를 시험의 조회가 쓰지 않게 한다.
 fn job(ctx: &RunnerContext) -> Task {
-    let all = tasks(ctx, |store| store.list(1)).expect("the task list");
+    let all = tasks(ctx, |store| store.list_in(1)).expect("the task list");
     all.into_iter().find(|t| t.id == JOB).expect("the job")
 }
 
@@ -80,20 +79,13 @@ fn put(ctx: &RunnerContext, key: &str, mut value: Value) {
 
 /// 요소 하나인 풀 gpu 의 요소를 쥔 Running 회차. `extra` 를 task 정의에 더한다. 회차 id 를 돌려준다.
 fn holding_job(ctx: &RunnerContext, extra: Value) -> String {
-    let mut task = json!({"id": JOB,
-        "input_schema": {"type": "object", "fields": {"gpu": {"type": "pool_element"}}},
-        "bindings": {"gpu": {"take": "gpu"}},
-        "command": {"kind": "run", "command": ["true"]}});
+    let mut content = sh("true");
     let fields = extra.as_object().expect("fields").clone();
-    task.as_object_mut().unwrap().extend(fields);
-    let spec: TaskGraphSpec =
-        serde_json::from_value(json!({"contract_version": 2, "tasks": [task]})).expect("graph");
-    let id = JOB.to_string();
-    let attempt = tasks(ctx, |store| {
-        store.submit_graph(1, spec, super::now_ms()).unwrap();
-        store.set_state(1, &id, TaskState::Running, 1).unwrap();
-        store.get(1, &id).unwrap().unwrap().attempt.unwrap().id
-    });
+    content.as_object_mut().unwrap().extend(fields);
+    let attempt = started_in(ctx, wants(run_of(JOB, content), "gpu", "gpu"))
+        .attempt
+        .unwrap()
+        .id;
     task_takes(&ctx.pools, "gpu", 1, JOB);
     attempt
 }
@@ -185,7 +177,7 @@ fn a_run_is_found_again_after_the_handles_were_not_listed() {
 fn a_holder_is_found_again_after_the_tasks_were_not_listed() {
     // 시작은 목록을 여러 번 읽는다. 어느 것이 실패해도 같다.
     for failures in 1..=4 {
-        let faults = Arc::new(Faults::default().listing("tasty.agent.typed_task."));
+        let faults = Arc::new(Faults::default().listing("tasty.task_run.tr-"));
         let (_dir, ctx) = ctx(&faults);
         holding_job(&ctx, json!({}));
         let registry = RunnerRegistry::new();

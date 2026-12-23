@@ -1,30 +1,38 @@
-//! 저장한 task 정의를 다루는 명령. 데이터 홈의 `tasks/<task id>/<판 id>.json` 만 다루고 호스트와
-//! 통신하지 않는다. 형식과 저장 규칙은 [`tasty_agent::task_def`] 에 있다.
+//! 저장한 task 정의를 다루는 명령. 데이터 홈의 `tasks/<task id>/<판 id>.json` 을 다룬다. 삭제만 켜져 있는
+//! 호스트에 그 task 를 쓰는 실행이 있는지 묻는다. 형식과 저장 규칙은 [`tasty_agent::task_def`] 에 있다.
 
+use std::net::TcpStream;
 use std::path::Path;
 
 use anyhow::{Result, bail};
 use serde_json::{Value, json};
 use tasty_agent::task_def::Refusal;
 use tasty_agent::task_def::files::{self, Stored};
+use tasty_ipc::client::IpcConnection;
 
 use crate::dispatch::{ClientCommand, ClientCtx};
-use crate::local::workflow_defs::{self, extract};
+use crate::local::workflow_defs;
 
 /// 저장된 workflow 정의 가운데 이 task 를 가리키는 것(`이름@버전`). 읽지 못한 폴더나 정의가 있으면
 /// 가리키는지 알 수 없으므로 그 위치를 담은 오류다.
 pub fn used_by(workflows: &Path, id: &str) -> Result<Vec<String>> {
     let mut out = Vec::new();
     for stored in workflow_defs::list(workflows)? {
-        if extract::references(&workflow_defs::load(&stored)?).contains(id) {
+        if workflow_defs::names_task(&workflow_defs::load(&stored)?, id) {
             out.push(format!("{}@{}", stored.name, stored.version));
         }
     }
     Ok(out)
 }
 
-/// task 를 모든 판과 함께 지운다. 저장된 workflow 정의가 가리키면 지우지 않고 가리키는 쪽을 알린다.
-pub fn delete(tasks: &Path, workflows: &Path, id: &str) -> Result<Vec<Stored>> {
+/// task 를 모든 판과 함께 지운다. 저장된 workflow 정의나 호스트의 실행이 쓰면 지우지 않고 쓰는 쪽을 알린다.
+/// `runs` 는 그 task 를 쓰는 실행의 id 를 준다.
+pub fn delete(
+    tasks: &Path,
+    workflows: &Path,
+    id: &str,
+    runs: impl FnOnce(&str) -> Result<Vec<String>>,
+) -> Result<Vec<Stored>> {
     // 없는 task 는 쓰는 곳을 찾기 전에 알린다.
     files::find(tasks, id, None).map_err(|e| anyhow::anyhow!(task_error(&e)))?;
     let users = used_by(workflows, id).map_err(|e| {
@@ -40,7 +48,48 @@ pub fn delete(tasks: &Path, workflows: &Path, id: &str) -> Result<Vec<Stored>> {
             tasty_i18n::t_fmt2("cli.agent.task_def_in_use", id, &users.join(", "))
         );
     }
+    let runs = runs(id)?;
+    if !runs.is_empty() {
+        bail!(
+            "{}",
+            tasty_i18n::t_fmt2("cli.agent.task_def_in_run", id, &runs.join(", "))
+        );
+    }
     files::delete(tasks, id).map_err(|e| anyhow::anyhow!(task_error(&e)))
+}
+
+/// 켜져 있는 호스트에서 이 task 를 쓰는 실행. 호스트가 꺼져 있으면 비어 있다.
+fn runs_using(port_file: Option<&str>, id: &str) -> Result<Vec<String>> {
+    use tasty_ipc::port_file::PortFileError;
+    let port = match crate::port_file::read_port_diagnosed(port_file) {
+        Ok(port) => port,
+        Err(PortFileError::NotFound { .. }) => return Ok(Vec::new()),
+        Err(e) => bail!("{}", crate::port_file::localize(&e)),
+    };
+    let stream = match TcpStream::connect(("127.0.0.1", port)) {
+        Ok(stream) => stream,
+        // 포트 파일이 남아 있어도 연결이 거절되면 그 포트에 호스트가 없다.
+        Err(e) if e.kind() == std::io::ErrorKind::ConnectionRefused => return Ok(Vec::new()),
+        Err(e) => bail!(
+            "{}",
+            tasty_i18n::t_fmt2(
+                "cli.request.connect_failed",
+                &port.to_string(),
+                &e.to_string()
+            )
+        ),
+    };
+    let record = crate::port_file::read_matching_record(port_file)?;
+    let answer = IpcConnection::local(stream, record)?.send(&crate::request::rpc_request(
+        "agent.task_references",
+        json!({ "task_id": id }),
+    ))?;
+    let runs = answer.get("runs").and_then(Value::as_array);
+    let runs = runs.ok_or_else(|| anyhow::anyhow!("agent.task_references: no `runs`"))?;
+    Ok(runs
+        .iter()
+        .filter_map(|run| run.as_str().map(String::from))
+        .collect())
 }
 
 /// `task id[@판 id]` 를 나눈다.
@@ -56,17 +105,10 @@ pub fn refusal(reason: &Refusal) -> String {
     use tasty_i18n::{t, t_fmt};
     match reason {
         Refusal::NotObject => t("cli.agent.task_def_not_object").into(),
-        Refusal::NamesWorkflow => t("cli.agent.task_def_names_workflow").into(),
-        Refusal::NamesTasks => t("cli.agent.task_def_names_tasks").into(),
         Refusal::ReduceInputType => t("cli.agent.task_def_reduce_input").into(),
-        Refusal::NamesTaskSession => t("cli.agent.task_def_names_session").into(),
         Refusal::UnknownKey(key) => t_fmt("cli.agent.task_def_unknown_key", key),
         Refusal::MetadataNotObject => t("cli.agent.task_def_metadata_not_object").into(),
-        Refusal::EngineMetadata(key) => t_fmt("cli.agent.task_def_engine_metadata", key),
         Refusal::TypeNameOnly(name) => t_fmt("cli.agent.task_def_type_name_only", name),
-        Refusal::BesideRef(key) => t_fmt("cli.agent.task_def_beside_ref", key),
-        Refusal::UndeclaredType(name) => t_fmt("cli.agent.task_def_undeclared_type", name),
-        Refusal::RecursiveType(name) => t_fmt("cli.agent.task_def_recursive_type", name),
         Refusal::Detail(detail) => detail.clone(),
     }
 }
@@ -176,14 +218,17 @@ pub struct Delete<'a> {
     pub task: &'a str,
 }
 impl ClientCommand for Delete<'_> {
-    fn run(self: Box<Self>, _ctx: &ClientCtx<'_>) -> Result<()> {
+    fn run(self: Box<Self>, ctx: &ClientCtx<'_>) -> Result<()> {
         let Some(workflows) = workflow_defs::library_dir() else {
             bail!("{}", tasty_i18n::t("cli.agent.workflow_def_no_home"));
         };
-        let deleted: Vec<Value> = delete(&workflow_defs::task_library()?, &workflows, self.task)?
-            .iter()
-            .map(row)
-            .collect();
+        let deleted = delete(
+            &workflow_defs::task_library()?,
+            &workflows,
+            self.task,
+            |id| runs_using(ctx.port_file, id),
+        )?;
+        let deleted: Vec<Value> = deleted.iter().map(row).collect();
         print(&json!({ "deleted": deleted }))
     }
 }

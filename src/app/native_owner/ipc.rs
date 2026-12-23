@@ -415,7 +415,7 @@ impl Domain {
         match reply {
             Handled::Now(response) => send_response(&command.response_tx, response),
             Handled::Later(deferred) => self.services.defer_reply(
-                deferred,
+                deferred.asked_by(command),
                 crate::ipc::handler::ReplyTo::Ipc(command.response_tx.clone()),
             ),
             // 플러그인 호출자만 접수 결과를 받는다.

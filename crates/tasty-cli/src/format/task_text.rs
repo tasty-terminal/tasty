@@ -1,0 +1,312 @@
+//! `task-list`·`task-get` 의 텍스트 출력. 응답의 task 실행 보기를 사람이 읽는 줄로 바꾼다.
+
+use serde_json::Value;
+use tasty_agent::task::input_wait::InputWait;
+use tasty_agent::task::postprocess::PostprocessPhase;
+use tasty_agent::task::timing::Activity;
+
+fn text<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
+    value.get(key).and_then(Value::as_str)
+}
+
+/// `state` 는 `{"kind": "...", ...}` 다.
+fn state(card: &Value) -> &str {
+    card.pointer("/state/kind")
+        .and_then(Value::as_str)
+        .unwrap_or("?")
+}
+
+/// 상태와 다른 세부 단계. 끝난 실행의 단계는 상태와 같다.
+fn phase(card: &Value) -> Option<&str> {
+    card.pointer("/activity/phase")
+        .and_then(Value::as_str)
+        .filter(|phase| *phase != state(card))
+}
+
+/// 고른 상태의 실행만 남긴 목록 응답. 고르지 않았으면 그대로다.
+pub(super) fn with_states(result: &Value, states: &[String]) -> Value {
+    let mut out = result.clone();
+    if !states.is_empty()
+        && let Some(tasks) = out.get_mut("tasks").and_then(Value::as_array_mut)
+    {
+        tasks.retain(|card| states.iter().any(|wanted| wanted == state(card)));
+        out["total"] = Value::from(out["tasks"].as_array().map_or(0, Vec::len));
+    }
+    out
+}
+
+pub(super) fn list(result: &Value) -> Vec<String> {
+    let tasks = result.get("tasks").and_then(Value::as_array);
+    let rows: Vec<String> = tasks.into_iter().flatten().map(row).collect();
+    if rows.is_empty() {
+        return vec!["No tasks".into()];
+    }
+    rows
+}
+
+fn row(card: &Value) -> String {
+    let id = text(card, "run_id").unwrap_or("?");
+    let name = text(card, "name").unwrap_or("?");
+    let state = state(card);
+    match phase(card) {
+        Some(phase) => format!("{state:<10} {id}  {name}  ({phase})"),
+        None => format!("{state:<10} {id}  {name}"),
+    }
+}
+
+/// `task-get` 응답 하나를 여러 줄로 쓴다.
+pub fn detail(result: &Value) -> Vec<String> {
+    let now = tasty_utils::time::since_epoch(tasty_utils::time::now_system());
+    let now_ms = now.map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
+    detail_at(result, now_ms)
+}
+
+fn detail_at(result: &Value, now_ms: u64) -> Vec<String> {
+    let card = &result["task"];
+    let mut lines = vec![
+        format!("id: {}", text(card, "run_id").unwrap_or("?")),
+        format!("name: {}", text(card, "name").unwrap_or("?")),
+        format!(
+            "task: {}@{}",
+            text(card, "task_id").unwrap_or("?"),
+            text(card, "task_version").unwrap_or("?")
+        ),
+    ];
+    if let Some(slot) = result.get("workflow").filter(|v| !v.is_null()) {
+        lines.push(format!(
+            "workflow: {} task {}",
+            text(slot, "run_id").unwrap_or("?"),
+            text(slot, "slot").unwrap_or("?")
+        ));
+    }
+    // 실패는 error, 결과 불명은 reason 에 사유가 있다.
+    let why = ["error", "reason"]
+        .iter()
+        .find_map(|key| text(&card["state"], key));
+    lines.push(match why {
+        Some(why) => format!("state: {} ({why})", state(card)),
+        None => format!("state: {}", state(card)),
+    });
+    lines.extend(phase(card).map(|phase| phase_line(card, phase)));
+    if let Some(activity) = read::<Activity>(card, "activity") {
+        let timing = activity.timing(now_ms);
+        lines.push(format!("waiting_ms: {}", timing.waiting_ms));
+        lines.push(format!("executing_ms: {}", timing.executing_ms));
+        lines.push(format!("unmeasured_ms: {}", timing.unmeasured_ms));
+    }
+    lines.extend(text(card, "attempt_id").map(|id| format!("attempt: {id}")));
+    let revision = result.get("revision").and_then(Value::as_u64);
+    lines.extend(revision.map(|revision| format!("revision: {revision}")));
+    lines.push(format!(
+        "command: {}: {}",
+        text(card, "command_kind").unwrap_or("?"),
+        text(card, "command_text").unwrap_or("")
+    ));
+    lines.extend(budget_line(card));
+    lines.extend(session_line(card));
+    lines.extend(input_lines(card, now_ms));
+    lines.extend(text(card, "wait_closed").map(|why| format!("input wait closed: {why}")));
+    let exit_code = card.get("exit_code").and_then(Value::as_i64);
+    lines.extend(exit_code.map(|code| format!("exit_code: {code}")));
+    for key in ["output", "session"] {
+        let value = result.get(key).filter(|v| !v.is_null());
+        lines.extend(value.map(|value| format!("{key}: {value}")));
+    }
+    for (key, label) in [
+        ("output_tail", "standard output"),
+        ("error_tail", "standard error"),
+    ] {
+        if let Some(tail) = text(card, key) {
+            lines.push(format!("{label}:"));
+            lines.extend(tail.lines().map(|line| format!("  {line}")));
+        }
+    }
+    lines
+}
+
+fn read<T: serde::de::DeserializeOwned>(card: &Value, key: &str) -> Option<T> {
+    let value = card.get(key).filter(|v| !v.is_null())?;
+    serde_json::from_value(value.clone()).ok()
+}
+
+fn phase_line(card: &Value, phase: &str) -> String {
+    // 재시도한 task 가 이전 회차의 프로세스 종료를 확인할 때까지 시작하지 않고 기다린다.
+    if phase == "waiting_previous_attempt" {
+        return format!(
+            "phase: {phase} (starts after the previous attempt's processes are confirmed ended)"
+        );
+    }
+    match read::<PostprocessPhase>(card, "postprocess") {
+        Some(PostprocessPhase::Pending { run, .. } | PostprocessPhase::Started { run, .. }) => {
+            format!("phase: {phase} (run {run})")
+        }
+        _ => format!("phase: {phase}"),
+    }
+}
+
+/// 예산 게이트가 미룬 까닭.
+fn budget_line(card: &Value) -> Option<String> {
+    let whys = card.pointer("/budget_wait/whys")?.as_array()?;
+    let whys: Vec<&str> = whys.iter().filter_map(Value::as_str).collect();
+    Some(format!("waiting for the budget: {}", whys.join(", ")))
+}
+
+/// agent task 의 지금 회차가 쓰는 세션.
+fn session_line(card: &Value) -> Option<String> {
+    let provider = text(card, "provider")?;
+    let mut line = format!("agent session: {provider}");
+    if let Some(surface) = card.get("surface_id").and_then(Value::as_u64) {
+        line.push_str(&format!(" surface {surface}"));
+    }
+    if let Some(since) = card.get("awaiting_input_since").and_then(Value::as_u64) {
+        line.push_str(&format!(", awaiting input since {since}"));
+    }
+    Some(line)
+}
+
+/// 열려 있는 입력 대기의 내용과 답할 명령.
+fn input_lines(card: &Value, now_ms: u64) -> Vec<String> {
+    let Some(wait) = read::<InputWait>(card, "input_wait") else {
+        return Vec::new();
+    };
+    let mut lines = vec![format!(
+        "awaiting input ({}): {}",
+        wait.source.as_str(),
+        wait.prompt
+    )];
+    if let Some(choices) = wait.choices {
+        let shown: Vec<String> = choices
+            .iter()
+            .map(|choice| match &choice.label {
+                Some(label) => format!("{} ({label})", choice.key),
+                None => choice.key.clone(),
+            })
+            .collect();
+        lines.push(format!("choices: {}", shown.join(", ")));
+    }
+    lines.extend(wait.deadline_ms.map(|deadline| {
+        if deadline <= now_ms {
+            format!("deadline: {deadline} (passed; the next write or runner tick fails the task)")
+        } else {
+            format!("deadline: {deadline}")
+        }
+    }));
+    lines.extend(text(card, "answer_command").map(|command| format!("answer with: {command}")));
+    lines
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    fn card(state: Value, phase: &str) -> Value {
+        json!({"run_id": "tr-1", "task_id": "judge", "task_version": "v1", "name": "Judge",
+            "state": state, "command_kind": "run", "command_text": "true",
+            "activity": {"phase": phase, "start": 10, "end": null, "running": 30,
+                         "executed": 5, "unknown_from": null}})
+    }
+
+    #[test]
+    fn a_row_shows_the_phase_only_when_it_says_more_than_the_state() {
+        let running = card(json!({"kind": "running"}), "awaiting_input");
+        assert_eq!(row(&running), "running    tr-1  Judge  (awaiting_input)");
+        let done = card(json!({"kind": "succeeded"}), "succeeded");
+        assert_eq!(row(&done), "succeeded  tr-1  Judge");
+        assert_eq!(list(&json!({"total": 0, "tasks": []})), ["No tasks"]);
+    }
+
+    #[test]
+    fn the_list_keeps_only_the_chosen_states() {
+        let ready = card(json!({"kind": "ready"}), "ready");
+        let failed = card(json!({"kind": "failed", "error": "e"}), "failed");
+        let all = json!({"total": 2, "tasks": [ready, failed]});
+        assert_eq!(with_states(&all, &[]), all);
+        let kept = with_states(&all, &["failed".into(), "unknown".into()]);
+        assert_eq!(kept, json!({"total": 1, "tasks": [failed]}));
+    }
+
+    #[test]
+    fn detail_names_the_run_its_place_and_its_result() {
+        let mut done = card(
+            json!({"kind": "failed", "error": "exited with 3"}),
+            "failed",
+        );
+        done["attempt_id"] = json!("tr-1.2");
+        done["exit_code"] = json!(3);
+        done["error_tail"] = json!("one\ntwo");
+        done["activity"]["end"] = json!(50);
+        let shown = detail_at(
+            &json!({"task": done, "workflow": {"run_id": "r1", "slot": "judge"},
+                "revision": 4, "output": {"ok": true}, "session": null}),
+            1000,
+        );
+        assert_eq!(
+            shown,
+            [
+                "id: tr-1",
+                "name: Judge",
+                "task: judge@v1",
+                "workflow: r1 task judge",
+                "state: failed (exited with 3)",
+                "waiting_ms: 15",
+                "executing_ms: 25",
+                "unmeasured_ms: 0",
+                "attempt: tr-1.2",
+                "revision: 4",
+                "command: run: true",
+                "exit_code: 3",
+                "output: {\"ok\":true}",
+                "standard error:",
+                "  one",
+                "  two",
+            ]
+        );
+    }
+
+    #[test]
+    fn detail_shows_what_an_input_wait_asks_and_the_command_that_answers_it() {
+        let mut waiting = card(json!({"kind": "running"}), "awaiting_input");
+        waiting["input_wait"] = json!({"wait_id": "1.1", "source": "node", "prompt": "Ship it?",
+            "choices": [{"key": "pass", "label": "Ship"}, {"key": "revise"}],
+            "opened_at": 5, "deadline_ms": 90});
+        waiting["answer_command"] = json!("tasty agent task-answer --id tr-1 --wait-id 1.1");
+        assert_eq!(
+            input_lines(&waiting, 90),
+            [
+                "awaiting input (node): Ship it?",
+                "choices: pass (Ship), revise",
+                "deadline: 90 (passed; the next write or runner tick fails the task)",
+                "answer with: tasty agent task-answer --id tr-1 --wait-id 1.1",
+            ]
+        );
+        assert_eq!(input_lines(&waiting, 89)[2], "deadline: 90");
+        assert!(input_lines(&card(json!({"kind": "running"}), "executing"), 0).is_empty());
+    }
+
+    #[test]
+    fn detail_shows_the_session_the_budget_and_the_postprocess_run() {
+        let mut shown = card(json!({"kind": "running"}), "retry_wait");
+        assert_eq!(phase_line(&shown, "retry_wait"), "phase: retry_wait");
+        shown["postprocess"] = json!({"state": "pending", "run": 2, "not_before_ms": 9});
+        assert_eq!(
+            phase_line(&shown, "retry_wait"),
+            "phase: retry_wait (run 2)"
+        );
+        assert_eq!(session_line(&shown), None);
+        shown["provider"] = json!("claude");
+        shown["surface_id"] = json!(12);
+        shown["awaiting_input_since"] = json!(5);
+        assert_eq!(
+            session_line(&shown).as_deref(),
+            Some("agent session: claude surface 12, awaiting input since 5")
+        );
+        shown["budget_wait"] =
+            json!({"task_id": "tr-1", "whys": ["insufficient_cpu", "protected_for"]});
+        assert_eq!(
+            budget_line(&shown).as_deref(),
+            Some("waiting for the budget: insufficient_cpu, protected_for")
+        );
+    }
+}

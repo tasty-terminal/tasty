@@ -111,8 +111,6 @@ struct Delivery {
     notice: TerminalNotice,
     token: DeliveryToken,
     current: Option<TerminalSnapshot>,
-    /// task 가 workflow 실행에 속하면 그 실행 id. ack 전에 그 실행을 판정한다.
-    run: Option<String>,
 }
 
 #[derive(Default)]
@@ -133,10 +131,6 @@ fn load(mem: &dyn MemoryStorage, targets: Vec<Target>) -> tasty_agent::Result<Co
         );
         for (notice, token) in notices.into_iter().zip(tokens) {
             let row = tasty_agent::TaskStore::read_record(mem, target.workspace, &notice.task.id)?;
-            let run = row
-                .as_ref()
-                .and_then(|(task, _)| tasty_agent::task::workflow::run::run_of(task))
-                .map(str::to_string);
             let current = row
                 .filter(|(task, _)| task.state.is_terminal())
                 .map(|(task, revision)| TerminalSnapshot::of(&task, Some(revision)));
@@ -145,7 +139,6 @@ fn load(mem: &dyn MemoryStorage, targets: Vec<Target>) -> tasty_agent::Result<Co
                 notice,
                 token,
                 current,
-                run,
             });
         }
         if let Some(ctx) = target.settle {
@@ -181,66 +174,65 @@ fn ended_handles(
     Ok(tasks)
 }
 
+/// 알림 하나를 지우는 일. 저장소를 기다리지 않는다.
+fn acknowledgement(
+    target: Target,
+    id: String,
+    token: DeliveryToken,
+    access: MemoryAccess,
+) -> impl FnOnce() + Send + 'static {
+    move || {
+        access.submit_detached(
+            MemoryRequest::unit(0, move |mem| terminal::acknowledge(mem, HOST_OWNER, &id)),
+            "terminal obligation acknowledgement",
+            Some(Box::new(move |out| match out.into_value::<()>() {
+                Some(()) => {
+                    target.hub.confirm_ack(target.workspace, &token);
+                    target.hub.wake_runner(target.workspace);
+                }
+                None => tracing::error!("unexpected terminal acknowledgement output"),
+            })),
+        );
+    }
+}
+
 fn deliver(confirmed: Confirmed, access: &MemoryAccess) {
     for Delivery {
         target,
         notice,
         token,
         current,
-        run,
     } in confirmed.deliveries
     {
         target.hub.fire_once(
             &token,
-            target.workspace,
             &notice.task.id,
             TerminalSnapshot {
                 state: notice.task.state.clone(),
                 result: notice.task.result.clone(),
                 attempt_id: notice.task.attempt.as_ref().map(|a| a.id.clone()),
-                skip: notice.task.skip.clone(),
+                definition: notice.task.definition.clone(),
                 revision: Some(notice.revision),
             },
             current,
         );
         // This id names an immutable obligation. A lost ack may replay the read, but fire_once
         // suppresses another event within this hub; it does not discharge handle cleanup.
-        let id = notice.id;
-        let workspace = target.workspace;
-        let hub = target.hub;
-        // workflow 실행에 속한 task 면 같은 단위에서 실행을 판정하고, 판정 묶음이 확정됐을 때만
-        // ack 한다. 판정이 거절·실패하면 알림이 남아 다음 소비나 runner tick 이 다시 판정한다.
-        // 판정이 task 를 종결로 바꿨으면(시작하지 않은 job 의 skip 등) 그 알림을 이어서 전달한다.
-        let follow = access.clone();
-        access.submit_detached(
-            MemoryRequest::unit(0, move |mem| {
-                let mut judged_terminal = false;
-                if let Some(run) = &run {
-                    match crate::workflow_run::judge_before_ack(mem, workspace, run) {
-                        Some(changed) => judged_terminal = changed,
-                        None => return Ok((false, false)),
+        let task_run = notice.task.id;
+        let watcher = target.hub.run_watcher.get().cloned();
+        let acknowledge = acknowledgement(target, notice.id, token, access.clone());
+        match watcher {
+            // 받은 쪽이 처리했다고 답한 뒤에만 지운다. 남은 알림은 러너가 다시 알린다.
+            Some(watcher) => watcher.finished(
+                &task_run,
+                Box::new(move |done| {
+                    if done {
+                        acknowledge();
                     }
-                }
-                terminal::acknowledge(mem, HOST_OWNER, &id).map(|()| (true, judged_terminal))
-            }),
-            "terminal obligation acknowledgement",
-            Some(Box::new(move |out| {
-                match out.into_value::<(bool, bool)>() {
-                    Some((acked, judged_terminal)) => {
-                        if acked {
-                            hub.confirm_ack(workspace, &token);
-                            hub.wake_runner(workspace);
-                        }
-                        if judged_terminal {
-                            let next = TerminalRecovery::default();
-                            next.track(&hub, workspace, None);
-                            next.schedule(&follow);
-                        }
-                    }
-                    None => tracing::error!("unexpected terminal acknowledgement output"),
-                }
-            })),
-        );
+                }),
+            ),
+            None => acknowledge(),
+        }
     }
     for (ctx, workspace, tasks) in confirmed.settlements {
         crate::runner_thread::settle_ended_tasks_in_background(ctx, workspace, tasks);

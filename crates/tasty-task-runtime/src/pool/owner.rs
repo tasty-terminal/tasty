@@ -4,18 +4,14 @@
 //! - 확정([`PoolManager::confirm`]): 줄 순서 확인 → 기한·취소 확인 → 파일에 쓰기 → 다시 기한·취소 확인 →
 //!   메모리에 공개 → 그 같은 상태로 답 만들기. 쓰지 못했거나 그 사이 기한이 지났으면 그 주인과 시각을
 //!   공개하지 않고 요소를 반납된 것처럼 정리한다(정리하는 동안 목록에는 주인 없는 정리 중으로 보인다).
-//! - 주인 바꾸기([`PoolManager::transfer_if`]): 파일에 먼저 쓰고, 쓴 뒤에 새 주인을 드러낸다. 쓰지 못하면 새
-//!   주인을 드러내지 않는다. 터미널의 요소를 접수 중의 임시 주인에게 옮기는 것은 파일을 쓰지 않는다.
-//! - 되돌리기([`PoolManager::revert`]): 접수하지 못한 제출이 가져갔던 요소를 호출자가 고른 주인에게
-//!   돌려놓는다(고르지 않으면 되돌리지 않는다). 파일 쓰기에 기대지 않는다. 메모리를 먼저 되돌리고 파일은 뒤따라
-//!   맞춘다. 터미널로 돌아간 배정은 그 터미널이 받았던 시각까지 되살아나므로 같은 배정이다.
+//! - 주인 바꾸기([`PoolManager::transfer_if`]·[`PoolManager::hold`]): 파일에 먼저 쓰고, 쓴 뒤에 새 주인을
+//!   드러낸다. 쓰지 못하면 새 주인을 드러내지 않는다.
+//! - 되돌리기([`PoolManager::undo_hold`]): 확보를 물려 요소를 원래 터미널에게 돌려놓는다. 파일 쓰기에 기대지
+//!   않는다. 메모리를 먼저 되돌리고 파일은 뒤따라 맞춘다. 터미널로 돌아간 배정은 그 터미널이 받았던 시각까지
+//!   되살아나므로 같은 배정이다.
 //!
-//! 접수가 확보한 요소는 계획이 저장된 뒤에 그 task 로 옮긴다. 그래서 파일에 task 의 것으로 적힌 요소는 언제나
-//! 저장된 task 의 것이다. 옮기는 쓰기 전에 호스트가 멈추면 파일에 그 task 의 배정은 없고, 터미널이 쥐고 있던
-//! 요소는 그 터미널의 배정이 파일에 남아 있고 되살리는 조건(프로세스를 적었고, 그 프로세스가 끝났다고 판정되지
-//! 않았고, 사용 시간이 남았다)에 맞을 때 그 터미널의 것으로 되살아난다(그 사이 surface 가 닫혔고 그것을 반영한
-//! 표가 쓰였으면 파일에 없다). 옮기는 쓰기를 마친 뒤에 멈추면 task 의 것으로 되살아난다. 계획을 저장하는 동안에는 그 workspace 에 표지를 세워([`PoolManager::admission_gate`]) 러너가 요소가
-//! 이어지기 전에 그 task 를 실행하려 들지 않게 한다.
+//! 확보한 요소는 확보한 이름의 것으로 원래 터미널과 함께 파일에 적힌다. 그래서 호스트가 다시 떠도 남고, 확보한
+//! 쪽이 [`PoolManager::holders`] 로 남은 이름을 찾아 정리한다. 확보된 뒤에는 원래 터미널이 끝나도 그대로다.
 //!
 //! 만료된 터미널 배정(surface 가 닫혔거나 사용 시간이 다했거나 프로세스가 끝났다)은 넘기지 않는다. 주인을
 //! 바꾸는 그 차례에 두 번 본다: 쓰기 전에, 그리고 임시 파일을 다 쓴 뒤 이름을 바꾸기 직전에. 쓰는 동안
@@ -37,17 +33,11 @@ pub enum Moved {
     NotSaved,
 }
 
-impl Moved {
-    pub fn is_done(&self) -> bool {
-        matches!(self, Moved::Done(_))
-    }
-}
-
-/// 요소 여럿의 주인을 한꺼번에 바꾼 결과. 모두 바꾸거나 하나도 바꾸지 않는다.
+/// 요소 여럿을 한꺼번에 확보한 결과. 모두 바꾸거나 하나도 바꾸지 않는다.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MovedAll {
     Done,
-    /// 그 순번의 요소를 그 주인이 쥐고 있지 않다(원래 터미널의 배정이 끝난 경우 포함). 하나도 바꾸지 않았다.
+    /// 그 순번의 요소를 터미널이 쥐고 있지 않다(그 터미널의 배정이 끝난 경우 포함). 하나도 바꾸지 않았다.
     NotHeld(usize),
     /// 배정 표 파일에 쓰지 못했다. 하나도 바꾸지 않았다.
     NotSaved,
@@ -71,7 +61,7 @@ impl Drop for ClearingTask {
     }
 }
 
-/// 터미널의 배정이 끝났는가. 터미널이 쥔 요소와 임시 주인이 터미널에게서 가져온 요소에만 뜻이 있다.
+/// 터미널의 배정이 끝났는가. 터미널이 쥔 요소에만 뜻이 있다.
 fn lapsed(a: &Assignment) -> bool {
     first_lapsed(&[Some(a)]).is_some()
 }
@@ -81,16 +71,13 @@ fn lapsed(a: &Assignment) -> bool {
 /// 답은 조회가 다 끝난 시점의 것이고, 앞 자리를 본 뒤 뒤 자리를 보는 동안 앞 자리의 사용 시간이 다한 것을
 /// 놓치지 않는다.
 fn first_lapsed(list: &[Option<&Assignment>]) -> Option<usize> {
-    let terminal = |a: &Assignment| match (&a.owner, &a.origin) {
-        (Owner::Terminal(t), _) => Some((t.clone(), false)),
-        (Owner::Admission { .. }, Some(origin)) => Some((origin.terminal.clone(), origin.closed)),
+    let terminal = |a: &Assignment| match &a.owner {
+        Owner::Terminal(t) => Some(t.clone()),
         _ => None,
     };
     let gone = list.iter().position(|a| {
         a.is_none_or(|a| {
-            a.orphaned
-                || terminal(a)
-                    .is_some_and(|(t, closed)| closed || !super::terminal::process_alive(&t))
+            a.orphaned || terminal(a).is_some_and(|t| !super::terminal::process_alive(&t))
         })
     });
     if gone.is_some() {
@@ -105,7 +92,7 @@ fn first_lapsed(list: &[Option<&Assignment>]) -> Option<usize> {
     let now = crate::runner_host::now_ms();
     list.iter().position(|a| {
         a.and_then(terminal)
-            .is_some_and(|(t, _)| t.expires_at_ms.is_some_and(|at| at <= now))
+            .is_some_and(|t| t.expires_at_ms.is_some_and(|at| at <= now))
     })
 }
 
@@ -114,26 +101,6 @@ thread_local! {
     /// 프로세스 조회와 사용 시간 읽기 사이에 부르는 시험용 자리(부른 스레드에만 선다).
     pub(crate) static BETWEEN_CHECKS: std::cell::RefCell<Option<Box<dyn Fn()>>> =
         const { std::cell::RefCell::new(None) };
-}
-
-/// 계획을 저장하는 중인 접수의 표지. 버려지면 내려간다.
-pub struct AdmissionGate {
-    pools: PoolManager,
-    workspace_id: u32,
-}
-
-impl Drop for AdmissionGate {
-    fn drop(&mut self) {
-        let mut state = self.pools.state();
-        if let Some(count) = state.admitting.get_mut(&self.workspace_id) {
-            *count = count.saturating_sub(1);
-            if *count == 0 {
-                state.admitting.remove(&self.workspace_id);
-            }
-        }
-        drop(state);
-        self.pools.inner.changed.notify_all();
-    }
 }
 
 /// 사용 시간을 `now_ms` 부터 센 주인. 요청한 사용 시간(`for_ms`)이 없으면 그대로다.
@@ -270,74 +237,77 @@ impl PoolManager {
         Err(refused.unwrap_or(AcquireError::Cancelled))
     }
 
-    /// 배정의 주인을 바꾼다. 지금 주인이 `from` 일 때만 바꾼다. 바꿨으면 `true` 다.
-    pub fn transfer(&self, pool: &str, element_id: &str, from: &Owner, to: Owner) -> bool {
-        self.try_transfer(pool, element_id, from, to).is_done()
-    }
-
-    /// [`Self::transfer`] 와 같되, 바꾸지 못한 까닭을 가른다.
+    /// 배정의 주인을 바꾼다. 지금 주인이 `from` 일 때만 바꾼다.
     pub fn try_transfer(&self, pool: &str, element_id: &str, from: &Owner, to: Owner) -> Moved {
         self.transfer_if(pool, element_id, |held| held == from, to)
     }
 
-    /// 터미널이 쥔 요소를 task 나 접수 중인 임시 주인으로 옮긴다. 옮긴 요소를 돌려준다.
-    pub fn take_from_terminal(
-        &self,
-        pool: &str,
-        element_id: &str,
-        to: Owner,
-    ) -> Option<PoolElement> {
-        match self.try_take_from_terminal(pool, element_id, to) {
-            Moved::Done(element) => Some(element),
-            _ => None,
-        }
+    /// 실행에 주기로 한 요소를 그 실행으로 옮긴다. 확보된 요소이거나 터미널이 쥔 요소다.
+    pub fn take_given(&self, pool: &str, element_id: &str, to: Owner) -> Moved {
+        let given = |held: &Owner| matches!(held, Owner::Terminal(_) | Owner::Held { .. });
+        self.transfer_if(pool, element_id, given, to)
     }
 
-    /// [`Self::take_from_terminal`] 과 같되, 옮기지 못한 까닭을 가른다.
-    pub fn try_take_from_terminal(&self, pool: &str, element_id: &str, to: Owner) -> Moved {
-        self.transfer_if(pool, element_id, Owner::is_terminal, to)
-    }
-
-    /// 접수하지 못한 제출이 가져갔던 요소를 `from`(접수 중의 임시 주인이거나 접수하지 않은 계획의 task)에게서
-    /// 원래 터미널로 되돌린다. 그 터미널이 그 사이 사라졌으면(surface 가 닫혔거나 프로세스가 끝났거나 사용
-    /// 시간이 다했다) 풀로 돌려준다. 새로 받았던 요소(원래 터미널이 없다)도 풀로 돌려준다. 배정 표 파일을 쓰지
-    /// 못해도 되돌린다. `from` 이 쥔 요소가 아니면 `false` 다.
-    pub fn return_to_terminal(&self, pool: &str, element_id: &str, from: &Owner) -> bool {
-        let back = |a: &Assignment| {
-            let now = crate::runner_host::now_ms();
-            a.origin
-                .as_ref()
-                .filter(|origin| origin.alive(now))
-                .map(|origin| Owner::Terminal(origin.terminal.clone()))
+    /// `holder` 의 이름으로 확보한 요소 (풀, 요소 id).
+    fn held_as(state: &State, holder: &str) -> Vec<(String, String)> {
+        let ours = |a: &Assignment| {
+            a.phase.is_held() && matches!(&a.owner, Owner::Held { holder: h } if h == holder)
         };
-        self.revert(pool, element_id, from, back) || self.release(pool, element_id, from).is_ok()
+        let pools = state.pools.iter();
+        pools
+            .flat_map(|(name, pool)| {
+                let held = pool.assigned.iter().filter(|(_, a)| ours(a));
+                held.map(move |(id, _)| (name.clone(), id.clone()))
+            })
+            .collect()
     }
 
-    /// 확보한 요소를 들고 계획을 저장하는 동안 세우는 표지. 계획이 저장되면 그 task 가 러너에게 보이는데,
-    /// 요소는 저장된 뒤에 그 task 로 옮기므로 그 사이가 있다. 표지가 서 있는 동안 러너는 그 workspace 에서
-    /// 요소가 이어지지 않은 task 의 요소를 스스로 받으려 하지 않고 다음 tick 으로 미룬다. 돌려받은 값을 버리면
-    /// 내려간다.
-    pub fn admission_gate(&self, workspace_id: u32) -> AdmissionGate {
-        *self.state().admitting.entry(workspace_id).or_default() += 1;
-        AdmissionGate {
-            pools: self.clone(),
-            workspace_id,
+    /// 확보한 채 남은 이름. 겹치지 않는다.
+    pub fn holders(&self) -> Vec<String> {
+        let state = self.state();
+        let held = state.pools.values().flat_map(|p| p.assigned.values());
+        let names: std::collections::BTreeSet<String> = held
+            .filter(|a| a.phase.is_held())
+            .filter_map(|a| match &a.owner {
+                Owner::Held { holder } => Some(holder.clone()),
+                _ => None,
+            })
+            .collect();
+        names.into_iter().collect()
+    }
+
+    /// 확보를 물린다. `holder` 의 이름으로 남은 요소를 원래 터미널에 돌려준다. 그 터미널이 그 사이 사라졌으면
+    /// (surface 가 닫혔거나 프로세스가 끝났거나 사용 시간이 다했다) 풀로 돌려준다. 배정 표 파일을 쓰지 못해도
+    /// 되돌린다.
+    pub fn undo_hold(&self, holder: &str) {
+        let held = Self::held_as(&self.state(), holder);
+        let from = Owner::Held {
+            holder: holder.to_string(),
+        };
+        for (pool, id) in held {
+            if !self.give_back_to_terminal(&pool, &id, &from)
+                && self.release(&pool, &id, &from).is_err()
+            {
+                tracing::debug!("pool '{pool}': element '{id}' left '{holder}' meanwhile");
+            }
         }
     }
 
-    /// 그 workspace 에서 접수가 계획을 저장하는 중인가.
-    pub fn admitting(&self, workspace_id: u32) -> bool {
-        self.state().admitting.contains_key(&workspace_id)
-    }
-
-    /// 그 주인에게 이어진 요소가 있는가.
-    pub fn connected(&self, owner: &Owner) -> bool {
-        let state = self.state();
-        state
-            .pools
-            .values()
-            .flat_map(|p| p.assigned.values())
-            .any(|a| a.phase.is_held() && &a.owner == owner)
+    /// `holder` 의 이름으로 남은 요소를 풀에 돌려준다. 배정 표 파일에 적힌 뒤에만 성공이다. 적지 못한 것이
+    /// 있으면 그것은 확보한 채로 남는다.
+    pub fn end_hold(&self, holder: &str) -> Result<(), NotReleased> {
+        let held = Self::held_as(&self.state(), holder);
+        let from = Owner::Held {
+            holder: holder.to_string(),
+        };
+        for (pool, id) in held {
+            match self.release_saved(&pool, &id, &from) {
+                // 그 사이 실행이 받아 갔다.
+                Ok(()) | Err(NotReleased::NotHeld) => {}
+                Err(NotReleased::NotSaved) => return Err(NotReleased::NotSaved),
+            }
+        }
+        Ok(())
     }
 
     /// 그 요소를 쥔 터미널. 터미널이 쥔 것이 아니면 없다.
@@ -359,16 +329,12 @@ impl PoolManager {
     }
 
     /// 주인을 바꾸는 한 군데. 파일에 먼저 쓰고, 쓴 뒤에 새 주인을 드러낸다. 쓰는 동안 요소는 앞 주인의 것으로
-    /// 보이고 반납과 다른 주인 바꾸기를 받지 않는다. 쓰지 못하면 새 주인을 드러내지 않는다. task 에서 task 로
-    /// 넘기는 것을 쓰지 못했으면 그 요소에 표시를 해서, 앞 task 의 요소를 한꺼번에 돌려주는 정리가 건드리지
-    /// 않게 한다.
+    /// 보이고 반납과 다른 주인 바꾸기를 받지 않는다. 쓰지 못하면 새 주인을 드러내지 않는다.
     ///
-    /// 터미널의 요소를 접수 중의 임시 주인에게 옮기는 것은 파일을 쓰지 않고 메모리의 주인만 바꾼다.
-    ///
-    /// 터미널이 쥔 요소(임시 주인이 터미널에게서 가져온 것 포함)는 그 터미널의 배정이 살아 있을 때만 옮긴다
-    /// (surface 가 열려 있고, 프로세스가 살아 있고, 사용 시간이 남았다). 만료된 배정은 주기 점검이 아직 반납하지
-    /// 않았어도 쥔 것으로 보지 않는다. 쓰기 전에 보고, 임시 파일을 다 쓴 뒤 이름을 바꾸기 직전에 다시 본다.
-    /// 그때 끝나 있으면 파일을 바꾸지 않고 넘기지 않는다. 이름을 바꿨으면 넘긴 것이다.
+    /// 터미널이 쥔 요소는 그 터미널의 배정이 살아 있을 때만 옮긴다(surface 가 열려 있고, 프로세스가 살아 있고,
+    /// 사용 시간이 남았다). 만료된 배정은 주기 점검이 아직 반납하지 않았어도 쥔 것으로 보지 않는다. 쓰기 전에
+    /// 보고, 임시 파일을 다 쓴 뒤 이름을 바꾸기 직전에 다시 본다. 그때 끝나 있으면 파일을 바꾸지 않고 넘기지
+    /// 않는다. 이름을 바꿨으면 넘긴 것이다.
     fn transfer_if(
         &self,
         pool: &str,
@@ -391,16 +357,6 @@ impl PoolManager {
             return Moved::NotHeld;
         }
         let element = a.element(element_id);
-        if let (Owner::Terminal(t), Owner::Admission { .. }) = (&a.owner, &to) {
-            a.origin = Some(Origin {
-                terminal: t.clone(),
-                since_ms: a.since_ms,
-                closed: false,
-            });
-            a.owner = to;
-            return Moved::Done(element);
-        }
-        let hands_on = matches!((&a.owner, &to), (Owner::Task { .. }, Owner::Task { .. }));
         a.phase = Phase::Moving;
         // 쓰는 동안 그 터미널의 surface 가 닫혔거나 사용 시간이 다했거나 프로세스가 끝났으면 파일을 바꾸지 않는다.
         let ended = || {
@@ -427,10 +383,7 @@ impl PoolManager {
         if written {
             a.owner = to;
             a.since_ms = since;
-            a.owed = false;
             a.origin = None;
-        } else if hands_on && wrote == Wrote::Failed {
-            a.owed = true;
         }
         // 쓰지 못했고 surface 가 닫힌 터미널이 여전히 주인이면 풀로 돌려준다.
         let gone = !written && orphaned && a.owner.is_terminal();
@@ -451,26 +404,28 @@ impl PoolManager {
         }
     }
 
-    /// `from`(접수 중의 임시 주인)이 쥔 요소 여럿을 각각의 새 주인에게 한꺼번에 옮긴다. 배정 표 파일을 한 번
-    /// 쓰고, 썼을 때만 모두 드러낸다. 하나라도 `from` 이 쥔 것이 아니거나 원래 터미널의 배정이 끝났으면(쓰기
-    /// 전의 확인과 파일 이름을 바꾸기 직전의 확인에서 본다), 또는
-    /// 쓰지 못했으면 하나도 옮기지 않는다. 그래서 일부만 옮겨진 상태가 메모리에도 파일에도 생기지 않는다.
-    pub fn transfer_all(&self, from: &Owner, moves: &[(String, String, Owner)]) -> MovedAll {
+    /// 터미널이 쥔 요소들을 `holder` 의 이름으로 한꺼번에 옮긴다. 배정 표 파일을 한 번 쓰고, 썼을 때만 모두
+    /// 드러낸다. 하나라도 터미널이 쥔 것이 아니거나 그 터미널의 배정이 끝났으면(쓰기 전의 확인과 파일 이름을
+    /// 바꾸기 직전의 확인에서 본다), 또는 쓰지 못했으면 하나도 옮기지 않는다. 그래서 일부만 옮겨진 상태가
+    /// 메모리에도 파일에도 생기지 않는다.
+    pub fn hold(&self, holder: &str, elements: &[HeldRef]) -> MovedAll {
+        let to = Owner::Held {
+            holder: holder.to_string(),
+        };
         let turn = recover_mutex(self.inner.persist.lock());
         let mut state = self.state();
-        // 하나라도 `from` 이 쥔 것이 아니거나 원래 터미널의 배정이 끝났으면 하나도 옮기지 않는다.
-        let list: Vec<Option<&Assignment>> = moves
+        let list: Vec<Option<&Assignment>> = elements
             .iter()
-            .map(|(pool, id, _)| {
-                let at = state.pools.get(pool).and_then(|p| p.assigned.get(id));
-                at.filter(|a| a.phase == Phase::Held && &a.owner == from)
+            .map(|e| {
+                let at = state.pools.get(&e.pool).and_then(|p| p.assigned.get(&e.id));
+                at.filter(|a| a.phase == Phase::Held && a.owner.is_terminal())
             })
             .collect();
         if let Some(at) = first_lapsed(&list) {
             return MovedAll::NotHeld(at);
         }
         let mut entries: Vec<(&str, &str, &Owner, u64)> = Vec::new();
-        for (pool, id, to) in moves {
+        for HeldRef { pool, id } in elements {
             let since = Self::next_since(&mut state);
             if let Some(a) = state
                 .pools
@@ -479,21 +434,21 @@ impl PoolManager {
             {
                 a.phase = Phase::Moving;
             }
-            entries.push((pool, id, to, since));
+            entries.push((pool, id, &to, since));
         }
-        // 쓰는 동안 하나라도 원래 터미널의 배정이 끝났으면 파일을 바꾸지 않는다.
+        // 쓰는 동안 하나라도 그 터미널의 배정이 끝났으면 파일을 바꾸지 않는다.
         let ended_at = || {
             let state = self.state();
-            let list: Vec<Option<&Assignment>> = moves
+            let list: Vec<Option<&Assignment>> = elements
                 .iter()
-                .map(|(pool, id, _)| state.pools.get(pool).and_then(|p| p.assigned.get(id)))
+                .map(|e| state.pools.get(&e.pool).and_then(|p| p.assigned.get(&e.id)))
                 .collect();
             first_lapsed(&list)
         };
         let wrote = self.write_with(state, &entries, || ended_at().is_some());
-        let written = wrote == Wrote::Done;
         let ended = ended_at().filter(|_| wrote == Wrote::Stopped);
         let mut state = self.state();
+        let mut gone = Vec::new();
         for (pool, id, to, since) in entries {
             let Some(a) = state
                 .pools
@@ -503,20 +458,32 @@ impl PoolManager {
                 continue;
             };
             a.phase = Phase::Held;
-            a.orphaned = false;
-            if written {
+            // 쓰는 동안 그 터미널의 surface 가 닫혔다는 표시.
+            let orphaned = std::mem::take(&mut a.orphaned);
+            if wrote == Wrote::Done {
+                if let Some(mut origin) = a.origin_for(to) {
+                    origin.closed = orphaned;
+                    a.origin = Some(origin);
+                }
                 a.owner = to.clone();
                 a.since_ms = since;
-                a.owed = false;
-                a.origin = None;
+            } else if orphaned && Self::mark_settling(&mut state, pool, id) {
+                gone.push((pool.to_string(), id.to_string()));
             }
         }
-        drop(state);
+        if gone.is_empty() {
+            drop(state);
+        } else {
+            self.sync(state);
+        }
         drop(turn);
-        match (wrote, ended) {
-            (Wrote::Done, _) => MovedAll::Done,
-            (Wrote::Stopped, at) => MovedAll::NotHeld(at.unwrap_or(0)),
-            (Wrote::Failed, _) => MovedAll::NotSaved,
+        for (pool, id) in gone {
+            self.settle(pool, id);
+        }
+        match wrote {
+            Wrote::Done => MovedAll::Done,
+            Wrote::Stopped => MovedAll::NotHeld(ended.unwrap_or(0)),
+            Wrote::Failed => MovedAll::NotSaved,
         }
     }
 
@@ -540,17 +507,12 @@ impl PoolManager {
             .contains_key(&(workspace_id, task_id.to_string()))
     }
 
-    /// 요소를 앞 주인에게 되돌리는 한 군데. `from` 이 쥔 요소를 `to` 가 고른 주인에게 돌려놓는다. 메모리를 먼저
+    /// `from` 이 확보한 요소를 원래 터미널에게 되돌린다. 그 터미널의 배정이 끝났으면 `false` 다. 메모리를 먼저
     /// 바꾸고 파일을 맞춘다. 파일을 쓰지 못하면 뒤에 다시 쓴다([`Self::sync`]).
-    fn revert(
-        &self,
-        pool: &str,
-        element_id: &str,
-        from: &Owner,
-        to: impl FnOnce(&Assignment) -> Option<Owner>,
-    ) -> bool {
+    fn give_back_to_terminal(&self, pool: &str, element_id: &str, from: &Owner) -> bool {
         let _turn = recover_mutex(self.inner.persist.lock());
         let mut state = self.state();
+        let now = crate::runner_host::now_ms();
         let Some(a) = state
             .pools
             .get_mut(pool)
@@ -559,19 +521,13 @@ impl PoolManager {
         else {
             return false;
         };
-        let Some(to) = to(a) else {
+        let Some(origin) = a.origin.take_if(|origin| origin.alive(now)) else {
             return false;
         };
-        // 터미널로 돌아가는 배정은 그 터미널이 받았던 시각으로 돌아간다. 같은 배정이다.
-        if let Some(origin) = a.origin.take() {
-            a.since_ms = origin.since_ms;
-        }
-        let watched = to.is_terminal();
-        a.owner = to;
-        a.owed = false;
-        if watched {
-            Self::spawn_reaper(&self.inner, &mut state);
-        }
+        // 그 터미널이 받았던 시각으로 돌아간다. 같은 배정이다.
+        a.since_ms = origin.since_ms;
+        a.owner = Owner::Terminal(origin.terminal);
+        Self::spawn_reaper(&self.inner, &mut state);
         self.sync(state);
         true
     }

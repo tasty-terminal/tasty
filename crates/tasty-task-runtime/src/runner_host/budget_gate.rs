@@ -205,6 +205,16 @@ impl HostExecutor {
         }
     }
 
+    /// 실행하지 못하고 끝나는 task 의 예약과 대기 항목을 지운다. 대기 항목은 [`Self::held_budget`] 에 없으므로
+    /// 쥔 것으로 적고 반환한다. 남으면 주기 정리까지 뒤에 온 요청의 앞에 서서 빈 몫을 막는다.
+    pub(super) fn leave_budget(&mut self, task: &Task) {
+        let agent = matches!(task.command, tasty_agent::TaskCommand::Agent { .. });
+        if agent || task.metadata.get("resources").is_some() {
+            self.held_budget.insert(task.id.clone(), task.workspace_id);
+        }
+        self.release_budget(&task.id, false);
+    }
+
     /// 재시작 뒤 복원한 회차가 승인 예약을 쥐고 있으면 이 executor 의 기록으로 넘겨받는다. 그래야
     /// 회차가 끝날 때 `release_resources` 가 반환한다.
     pub(crate) fn adopt_budget(&mut self, workspace_id: u32, task_id: &TaskId) {
@@ -240,7 +250,6 @@ pub(crate) fn reconcile_on_boot(ctx: &RunnerContext) {
 fn reconcile(ctx: &RunnerContext, only: Option<u32>) {
     let runtime = ctx.budget.clone();
     let boot = crate::budget::boot_id();
-    let seq = ctx.agent_seq.clone();
     let res = ctx.with_memory(move |mem| {
         let ledger = LedgerStore::new(&mut *mem, HOST_OWNER)
             .load()
@@ -258,7 +267,7 @@ fn reconcile(ctx: &RunnerContext, only: Option<u32>) {
             if only.is_some_and(|w| w != *workspace_id) || e.state != EntryState::Granted {
                 continue;
             }
-            let store = TaskStore::new(&mut *mem, HOST_OWNER, seq.as_ref());
+            let store = TaskStore::new(&mut *mem, HOST_OWNER);
             let resume = match store.get(*workspace_id, task_id) {
                 Ok(Some(task)) => budget_resumes_after_restart(&*mem, *workspace_id, &task),
                 Ok(None) => BudgetResume::Return,

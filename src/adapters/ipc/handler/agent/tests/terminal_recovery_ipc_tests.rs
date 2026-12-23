@@ -1,29 +1,29 @@
 //! Real task IPC adapters keep the unknown response while notifying confirmed terminal state.
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
 use serde_json::json;
-use tasty_agent::{Task, TaskState, TaskStore};
+use tasty_agent::TaskState;
 use tasty_ipc::caller::CallerContext;
+use tasty_memory::MemoryStorage;
 use tasty_memory::testing::faults::{Faults, FaultyStore};
-use tasty_memory::{HOST_OWNER, MemoryStorage};
 use tasty_task_runtime::event_feed::AgentEvent;
 use tasty_task_runtime::task_waker::{AwaitOutcome, TerminalSnapshot};
 
 #[test]
-fn ipc_cancel_commit_without_response_wakes_timeout_zero_and_does_not_claim_success() {
+fn a_result_committed_without_a_response_wakes_timeout_zero_and_does_not_claim_success() {
     exercise(false);
 }
 
 #[test]
-fn queued_ipc_cancel_recovers_after_deferred_unknown_response() {
+fn a_queued_result_recovers_after_a_deferred_unknown_response() {
     exercise(true);
 }
 
 fn exercise(queued: bool) {
     let _home = crate::test_support::TastyHomeGuard::new();
-    let faults = Arc::new(Faults::default().writing("tasty.agent.task."));
+    let faults = Arc::new(Faults::default().writing("tasty.task_run.tr-"));
     let memory: Arc<Mutex<dyn MemoryStorage>> =
         Arc::new(Mutex::new(FaultyStore::new(faults.clone())));
     let mut core = if queued {
@@ -36,25 +36,21 @@ fn exercise(queued: bool) {
     };
     let (_state, mut session) = crate::state::tests::test_state();
     let mut engine = session.borrow_mut();
-    let task: Task = serde_json::from_value(json!({
-        "id":"terminal-ipc", "workspace_id":1, "name":"isolated IPC", "created_at":0,
-        "command":{"kind":"custom", "ipc_method":"system.ping", "params":{}},
-        "state":{"kind":"running"}, "on_failure":{"kind":"abort"}
-    }))
-    .unwrap();
-    {
-        let mut guard = memory.lock().unwrap();
-        TaskStore::new(&mut *guard, HOST_OWNER, &AtomicU64::new(0))
-            .put(&task)
-            .unwrap();
-    }
+    let id = core
+        .workflows
+        .tasks
+        .requested_for_test(&super::host::plain());
+    let scope = core.tasks.host_scope();
+    let running = core
+        .tasks
+        .task_set_state(&scope, &id, TaskState::Running, 1)
+        .unwrap();
     let hub = engine.task_scope.waker_hub().clone();
-    let cleanup = hub.clone();
-    let running = task.clone();
+    let task = running.clone();
     let (ready_tx, ready_rx) = mpsc::channel();
     let (done_tx, done_rx) = mpsc::channel();
     std::thread::spawn(move || {
-        let outcome = hub.await_terminal(1, &running.id, Some(0), || {
+        let outcome = hub.await_terminal(&running.id, Some(0), || {
             ready_tx.send(()).unwrap();
             Some(TerminalSnapshot::of(&running, Some(1)))
         });
@@ -62,8 +58,8 @@ fn exercise(queued: bool) {
     });
     ready_rx.recv_timeout(Duration::from_secs(5)).unwrap();
     Faults::arm(&faults.units_after_writing, 1);
-    let params = json!({"workspace_id":1,"id":task.id});
-    let response = cancel(&core, &mut engine, &params, queued);
+    let params = json!({"id": task.id, "state": "succeeded", "exit_code": 0});
+    let response = report(&core, &mut engine, &params, queued);
     assert_eq!(faults.units_after_writing.load(Ordering::SeqCst), 0);
     assert!(
         response.result.is_none(),
@@ -79,11 +75,8 @@ fn exercise(queued: bool) {
         Some("unknown")
     );
     match done_rx.recv_timeout(Duration::from_secs(5)) {
-        Ok(AwaitOutcome::Terminal(s)) => assert_eq!(s.state, TaskState::Cancelled),
-        other => {
-            cleanup.fire(1, &task.id, TerminalSnapshot::of(&task, None));
-            panic!("IPC recovery did not wake timeout-zero waiter: {other:?}");
-        }
+        Ok(AwaitOutcome::Terminal(s)) => assert_eq!(s.state, TaskState::Succeeded),
+        other => panic!("IPC recovery did not wake timeout-zero waiter: {other:?}"),
     }
     let first = engine.task_scope.event_queue().take_pending().0;
     assert_eq!(
@@ -99,7 +92,7 @@ fn exercise(queued: bool) {
             .count(),
         1
     );
-    let _response = cancel(&core, &mut engine, &params, queued);
+    let _response = report(&core, &mut engine, &params, queued);
     assert!(engine.task_scope.event_queue().take_pending().0.is_empty());
     if queued {
         // 종료 poll 은 끝난 writer worker 를 join 만 하므로 기한 뒤 관측 읽기에서도 부른다.
@@ -112,7 +105,7 @@ fn exercise(queued: bool) {
     }
 }
 
-fn cancel(
+fn report(
     core: &crate::app::services::AppServices,
     engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>,
     params: &serde_json::Value,
@@ -128,7 +121,7 @@ fn cancel(
             .unwrap()
     });
     let response =
-        super::handle_task_cancel(core, engine, &CallerContext::local(), json!(1), params);
+        super::handle_task_set_result(core, engine, &CallerContext::local(), json!(1), params);
     if !queued {
         return response;
     }

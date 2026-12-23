@@ -1,6 +1,5 @@
 //! agent.*의 인자를 읽고 협업 기능의 결과를 IPC 응답으로 변환한다.
-//! 저장소 조립과 workspace별 영속 처리는 src/core/agent/의 AppServices 메서드가 맡는다.
-//! task 실행은 별도의 작업 러너가 담당한다.
+//! 자리의 순서와 판정은 workflow 엔진이, task 실행은 별도의 작업 러너가 담당한다.
 
 use serde_json::Value;
 use tasty_agent::{AgentError, TaskId};
@@ -12,7 +11,7 @@ use tasty_ipc::protocol::JsonRpcResponse;
 const AGENT_ATTEMPT_REJECTED: i32 = -32018;
 /// 입력 대기의 답을 받지 않았다.
 const AGENT_ANSWER_REFUSED: i32 = -32025;
-/// workflow 실행이 실행 task 에 대한 명령이나 실행 단위 삭제를 받지 않았다.
+/// workflow 엔진이 자리에 대한 명령이나 실행의 삭제를 받지 않았다.
 const AGENT_WORKFLOW_REFUSED: i32 = -32023;
 
 pub(super) fn now_ms() -> u64 {
@@ -21,64 +20,16 @@ pub(super) fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
-pub(super) fn workspace_id_param(params: &Value, id: &Value) -> Result<u32, JsonRpcResponse> {
-    super::pipeline::params::require_u32(params, "workspace_id", id)
-}
-
-/// 제출한 task 가 기록에 갖는 workspace 인 이 호스트의 workflow workspace. 제출은 workspace 를 지정하지
-/// 않는다. `workspace_id` 가 적혀 있으면 무시하지 않고 거절한다.
-pub(super) fn submit_workspace(
-    core: &crate::app::services::AppServices,
-    params: &Value,
-    id: &Value,
-) -> Result<u32, JsonRpcResponse> {
-    if params.get("workspace_id").is_some() {
-        return Err(JsonRpcResponse::invalid_params(
-            id.clone(),
-            "'workspace_id' is not accepted: every task runs in the workflow workspace of this \
-             host, so a submission names no workspace",
-        ));
+/// 제출은 workspace 를 지정하지 않는다. `workspace_id` 가 적혀 있으면 무시하지 않고 거절한다.
+pub(super) fn reject_workspace(params: &Value, id: &Value) -> Result<(), JsonRpcResponse> {
+    if params.get("workspace_id").is_none() {
+        return Ok(());
     }
-    core.tasks
-        .workflow_workspace_for_submission()
-        .ok_or_else(|| JsonRpcResponse::invalid_params(id.clone(), WORKFLOW_WORKSPACE_NOT_READY))
-}
-
-const WORKFLOW_WORKSPACE_NOT_READY: &str = "the workflow workspace of this host is not ready";
-
-/// 이 호스트의 workflow workspace. 아직 준비되지 않았으면 그 사실로 거절한다.
-pub(super) fn workflow_workspace(
-    core: &crate::app::services::AppServices,
-    id: &Value,
-) -> Result<u32, JsonRpcResponse> {
-    core.tasks
-        .workflow_workspace()
-        .ok_or_else(|| JsonRpcResponse::invalid_params(id.clone(), WORKFLOW_WORKSPACE_NOT_READY))
-}
-
-/// 조회·정리할 workspace. 적지 않으면 이 호스트의 workflow workspace 다.
-pub(super) fn workspace_or_workflow(
-    core: &crate::app::services::AppServices,
-    params: &Value,
-    id: &Value,
-) -> Result<u32, JsonRpcResponse> {
-    match params.get("workspace_id") {
-        None | Some(Value::Null) => workflow_workspace(core, id),
-        Some(_) => workspace_id_param(params, id),
-    }
-}
-
-/// 조회할 workspace. 요청이 하나를 지정했으면 그것이고, 아니면 task 를 지정받은 workspace 전체다
-/// (지금 없는 workspace 포함).
-pub(super) fn designated_workspaces(
-    tx: &mut tasty_task_runtime::TaskTx<'_>,
-    scope: &tasty_task_runtime::TaskScope,
-    requested: Option<u32>,
-) -> Result<Vec<u32>, AgentError> {
-    match requested {
-        Some(workspace) => Ok(vec![workspace]),
-        None => tx.task_workspaces(scope),
-    }
+    Err(JsonRpcResponse::invalid_params(
+        id.clone(),
+        "'workspace_id' is not accepted: every task runs in the workflow workspace of this host, \
+         so a submission names no workspace",
+    ))
 }
 
 pub(super) fn task_id_param(params: &Value, id: &Value) -> Result<TaskId, JsonRpcResponse> {
@@ -97,43 +48,8 @@ pub(super) fn agent_err_to_response(id: Value, err: AgentError) -> JsonRpcRespon
     let msg = err.to_string();
     match err {
         TaskNotFound(_) => JsonRpcResponse::error(id, -32004, msg),
-        DependencyCycle(_)
-        | UnknownDependency(_)
-        | InvalidArgument(_)
-        | InvalidTransition { .. } => JsonRpcResponse::invalid_params(id, msg),
+        InvalidArgument(_) | InvalidTransition { .. } => JsonRpcResponse::invalid_params(id, msg),
         AlreadyTerminal(_) => JsonRpcResponse::error(id, -32008, msg),
-        TaskReferenced { referenced_by, .. } => JsonRpcResponse::error_with_data(
-            id,
-            -32010,
-            msg,
-            serde_json::json!({ "referenced_by": referenced_by }),
-        ),
-        TaskRunning(_) => JsonRpcResponse::error(id, -32011, msg),
-        // workflow 실행이 요청을 받지 않았다. 사유와 실행·job·task 로 호출자가 다음 행동을 정한다.
-        WorkflowRefused {
-            run_id,
-            job_id,
-            task_id,
-            reason,
-            ..
-        } => JsonRpcResponse::error_with_data(
-            id,
-            AGENT_WORKFLOW_REFUSED,
-            msg,
-            serde_json::json!({
-                "reason": reason,
-                "run_id": run_id,
-                "job_id": job_id,
-                "task_id": task_id,
-            }),
-        ),
-        // 요청의 durability 를 고치면 받는다. 대체 모드의 원인을 함께 싣는다.
-        StoreNotDurable { cause } => JsonRpcResponse::error_with_data(
-            id,
-            -32602,
-            msg,
-            serde_json::json!({"location": "/durability", "store_durable": false, "cause": cause}),
-        ),
         // 보고를 적용하지 않았다. 사유와 두 회차 id 로 호출자가 다시 낼지 정한다.
         CompletionRejected {
             attempt_id,
@@ -189,17 +105,6 @@ pub(super) fn agent_err_to_response(id: Value, err: AgentError) -> JsonRpcRespon
             -32602,
             msg,
             serde_json::to_value(&*failure).unwrap_or(Value::Null),
-        ),
-        // 레코드는 이미 써서 그래프가 활성일 수 있다. 호출자가 남은 task 를 찾을 수 있게 graph_id 를 싣는다.
-        GraphPartiallyActivated { graph_id, source } => JsonRpcResponse::error_with_data(
-            id,
-            -32603,
-            msg,
-            serde_json::json!({
-                "graph_id": graph_id,
-                "possibly_active": true,
-                "cause": source.to_string(),
-            }),
         ),
         // 레코드가 있지만 해석하지 못한 것은 없다는 답(-32602·-32004)과 구분한다.
         UnreadableRecord(_) | Memory(_) | Serde(_) => JsonRpcResponse::error(id, -32603, msg),
@@ -275,10 +180,6 @@ pub(super) fn reply_task<T: Send + 'static>(
     )
 }
 
-pub(super) fn escape_dot(s: &str) -> String {
-    s.replace('"', "\\\"").replace('\n', " ")
-}
-
 pub(super) fn name_param(params: &Value, id: &Value) -> Result<String, JsonRpcResponse> {
     params
         .get("name")
@@ -290,15 +191,15 @@ pub(super) fn name_param(params: &Value, id: &Value) -> Result<String, JsonRpcRe
 mod agent_turn;
 mod barrier;
 pub(super) mod budget;
+mod engine_call;
 mod input_wait;
 pub(crate) mod pool;
 mod ratelimit;
 mod report;
 pub(crate) mod task;
-mod task_graph_submit;
-mod task_graph_view;
 mod task_reduce;
 mod workflow_run;
+mod workflow_view;
 
 pub use agent_turn::*;
 pub use barrier::*;
@@ -306,9 +207,13 @@ pub use input_wait::{handle_task_answer, handle_task_await_input, handle_task_in
 pub use ratelimit::*;
 pub use report::*;
 pub use task::*;
-pub use task_graph_submit::*;
 pub use task_reduce::handle_task_reduce;
-pub use workflow_run::{handle_workflow_delete, handle_workflow_submit};
+pub use workflow_run::{handle_workflow_delete, handle_workflow_slot, handle_workflow_submit};
+pub use workflow_view::*;
+
+#[path = "agent/tests/host.rs"]
+#[cfg(test)]
+mod host;
 
 #[path = "agent/tests/postprocess_ipc_tests.rs"]
 #[cfg(test)]
@@ -345,6 +250,10 @@ mod creator_ipc_tests;
 #[path = "agent/tests/input_wait_ipc_tests.rs"]
 #[cfg(test)]
 mod input_wait_ipc_tests;
+
+#[path = "agent/tests/admission_ipc_tests.rs"]
+#[cfg(test)]
+mod admission_ipc_tests;
 
 #[path = "agent/tests/workflow_run_ipc_tests.rs"]
 #[cfg(test)]

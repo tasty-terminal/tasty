@@ -11,7 +11,6 @@ use crate::runtime::engine::engine_access::EngineMut;
 
 use super::super::memory::mark_durability;
 use super::reply_task;
-use crate::adapters::ipc::handler::pipeline::params::optional_u32;
 
 /// `address`(자식이 받은 `TASTY_TASK_REPORT` 값)가 가리키는 블록에 `text` 를 더한다. 상한에 걸려
 /// 잘리거나 저장하지 않아도 성공이며, 결과의 `result` 가 `stored`·`omitted` 를 알린다.
@@ -50,67 +49,5 @@ pub fn handle_report_append(
         params,
         move |tx| tx.report_append(&scope, &addr, &text, writer),
         |core, id, outcome| mark_durability(core, JsonRpcResponse::success(id, json!(outcome))),
-    )
-}
-
-/// workflow 하나의 report. `task` 로 task 하나, `attempt` 로 그 task 의 회차 하나를 고른다.
-pub fn handle_workflow_report(
-    core: &AppServices,
-    engine: &mut EngineMut<'_>,
-    _caller: &CallerContext,
-    id: Value,
-    params: &Value,
-) -> JsonRpcResponse {
-    let workspace_id = match optional_u32(params, "workspace_id", &id) {
-        Ok(w) => w,
-        Err(e) => return e,
-    };
-    let attempt = match optional_u32(params, "attempt", &id) {
-        Ok(a) => a,
-        Err(e) => return e,
-    };
-    let Some(workflow_id) = params.get("id").and_then(|v| v.as_str()) else {
-        return JsonRpcResponse::invalid_params(id, "Missing required 'id' (workflow id)");
-    };
-    let task = params.get("task").and_then(Value::as_str);
-    if attempt.is_some() && task.is_none() {
-        return JsonRpcResponse::invalid_params(id, "'attempt' needs 'task'");
-    }
-    let include_raw = params
-        .get("include_raw")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
-    let scope = engine.task_scope.clone();
-    let workflow_id = workflow_id.to_string();
-    let selection = tasty_task_runtime::ReportSelection {
-        task: task.map(str::to_string),
-        attempt,
-        include_raw,
-    };
-    reply_task(
-        core,
-        id,
-        params,
-        move |tx| {
-            let workspaces = super::designated_workspaces(tx, &scope, workspace_id)?;
-            Ok(
-                match tx.workflow_report(
-                    &scope,
-                    &workspaces,
-                    &workflow_id,
-                    &selection,
-                    super::now_ms(),
-                )? {
-                    Some(report) => Ok(report),
-                    None => Err(workflow_id.clone()),
-                },
-            )
-        },
-        |_, id, found| match found {
-            Ok(report) => JsonRpcResponse::success(id, report),
-            Err(workflow_id) => {
-                JsonRpcResponse::invalid_params(id, format!("unknown workflow id: {workflow_id}"))
-            }
-        },
     )
 }

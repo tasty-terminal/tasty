@@ -1,4 +1,5 @@
 //! Read-only graph queries over negotiated, live attach streams.
+pub(crate) mod host_workflows;
 #[cfg(feature = "gui")]
 pub(crate) mod lost;
 #[cfg(feature = "gui")]
@@ -7,7 +8,6 @@ pub(crate) mod mirrors;
 pub(crate) mod projection;
 mod routing;
 mod snapshot;
-mod workflow_projection;
 pub(crate) mod workflows;
 pub(crate) mod world;
 pub(crate) use routing::Peer;

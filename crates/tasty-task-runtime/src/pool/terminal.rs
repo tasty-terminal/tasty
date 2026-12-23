@@ -54,22 +54,19 @@ impl PoolManager {
                     }
                     true
                 });
-                // 접수하느라 임시 주인에게 가 있는 요소는 이 surface 로 되돌리지 않고 task 로 옮기지도 않게
-                // 표시한다(그 터미널의 배정은 여기서 끝났다). 주인을 바꾸는 중인 것은 바꾸기가 끝난 자리에서
-                // 처리하도록 표시한다.
+                // 이 surface 가 확보에 내준 요소는 돌아올 곳이 없다고 표시한다. 주인을 바꾸는 중인 것은 바꾸기가
+                // 끝난 자리에서 처리하도록 표시한다.
                 let of_surface = |t: &TerminalOwner| t.surface_id == Some(surface_id);
-                let from_here = |o: &Origin| of_surface(&o.terminal);
                 for a in state
                     .pools
                     .values_mut()
                     .flat_map(|p| p.assigned.values_mut())
                 {
-                    let was_here = a.origin.as_ref().is_some_and(from_here);
-                    let is_here = matches!(&a.owner, Owner::Terminal(t) if of_surface(t));
-                    if was_here && let Some(origin) = a.origin.as_mut() {
+                    if let Some(origin) = a.origin.as_mut().filter(|o| of_surface(&o.terminal)) {
                         origin.closed = true;
                     }
-                    if a.phase == Phase::Moving && (was_here || is_here) {
+                    let is_here = matches!(&a.owner, Owner::Terminal(t) if of_surface(t));
+                    if a.phase == Phase::Moving && is_here {
                         a.orphaned = true;
                     }
                 }

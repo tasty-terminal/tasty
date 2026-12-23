@@ -201,7 +201,6 @@ pub(super) fn single(node: Node) -> Graph {
         name: node.name.clone(),
         workspace: "tasty".into(),
         updated: "now".into(),
-        cycle: None,
         nodes: vec![node],
         runner: Runner {
             running: true,
@@ -209,8 +208,9 @@ pub(super) fn single(node: Node) -> Graph {
             ready: 0,
             active: 1,
         },
-        run: None,
+        run: super::run::Run::default(),
     }
+    .in_one_job()
 }
 
 /// `phase` 섹션 Spec 1 — 실행 중 세부 단계.

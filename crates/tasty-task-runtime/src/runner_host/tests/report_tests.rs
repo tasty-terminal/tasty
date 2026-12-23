@@ -82,30 +82,26 @@ mod run {
     use serde_json::{Value, json};
     use tasty_agent::TaskState;
     use tasty_agent::runner::RunnerLoop;
+    use tasty_agent::task::TaskStore;
     use tasty_agent::task::report::{ReportAddress, ReportSource};
-    use tasty_agent::task::{TaskGraphSpec, TaskStore};
 
     use super::super::super::tests::fresh_ctx;
     use super::super::super::*;
+    use crate::test_runs::{read_in as get, run_of, run_with, sh, stored_in};
 
     fn store_op<R>(ctx: &RunnerContext, f: impl FnOnce(&mut TaskStore) -> R) -> R {
         ctx.with_store(|mem| {
-            let seq = ctx.agent_seq.clone();
-            let mut store = TaskStore::new(mem, HOST_OWNER, seq.as_ref());
+            let mut store = TaskStore::new(mem, HOST_OWNER);
             f(&mut store)
         })
     }
 
-    fn get(ctx: &RunnerContext, id: &str) -> Task {
-        store_op(ctx, |s| s.get(1, &id.to_string()).unwrap().expect("task"))
-    }
-
-    fn run_to_end(ctx: &RunnerContext, graph: Value, id: &str) -> Task {
-        let spec: TaskGraphSpec = serde_json::from_value(graph).unwrap();
-        store_op(ctx, |s| s.submit_graph(1, spec, 0).unwrap());
+    fn run_to_end(ctx: &RunnerContext, content: Value, input: Value) -> Task {
+        let id = "tr-r";
+        stored_in(ctx, run_with(id, content, input));
         let mut runner = RunnerLoop::new(HostExecutor::new(ctx.clone()));
         for n in 0..200 {
-            let snapshot = store_op(ctx, |s| s.list(1).unwrap());
+            let snapshot = store_op(ctx, |s| s.list_in(1).unwrap());
             let (a, b) = (ctx.clone(), ctx.clone());
             runner.tick(
                 1,
@@ -145,16 +141,10 @@ mod run {
         let script = "printf '%s' \"$TASTY_TASK_REPORT\"; \
                       echo 'plain' >&2; echo '::tasty-report::checked 3 files' >&2; \
                       printf '::tasty-report::no newline' >&2";
-        let t = run_to_end(
-            &ctx,
-            json!({"contract_version": 2, "tasks": [
-                {"id": "r", "command": {"kind": "run",
-                    "command": ["sh", "-c", script]}}]}),
-            "r",
-        );
+        let t = run_to_end(&ctx, sh(script), Value::Null);
         assert_eq!(t.state, TaskState::Succeeded);
         let addr = ReportAddress::parse(&stream(&t, "stdout")).expect("address");
-        assert_eq!(addr.task_id, "r");
+        assert_eq!(addr.task_id, t.id);
         assert_eq!(addr.attempt, 1);
         assert_eq!(addr.source, ReportSource::Run);
         assert_eq!(addr.token, t.report_token.as_ref().unwrap().token);
@@ -178,11 +168,7 @@ mod run {
     #[test]
     fn markers_past_a_full_block_are_counted_once_at_the_end() {
         let (_td, ctx) = fresh_ctx();
-        let spec: TaskGraphSpec = serde_json::from_value(json!({"contract_version": 2, "tasks": [
-            {"id": "f", "command": {"kind": "run", "command": ["true"]}}]}))
-        .unwrap();
-        store_op(&ctx, |s| s.submit_graph(1, spec, 0).unwrap());
-        let id = "f".to_string();
+        let id = stored_in(&ctx, run_of("tr-f", sh("true"))).id;
         store_op(&ctx, |s| {
             s.issue_report_token(
                 1,
@@ -195,13 +181,9 @@ mod run {
             .unwrap();
             s.set_state(1, &id, TaskState::Running, 1).unwrap();
         });
-        let addr = ReportAddress::parse("1/1/stderr_marker/tk/f").unwrap();
-        let mut sink = super::super::MarkerSink::new(
-            ctx.memory.clone(),
-            ctx.agent_seq.clone(),
-            ctx.report_limits.clone(),
-            addr,
-        );
+        let addr = ReportAddress::parse("tr-f.1.tk.stderr_marker").unwrap();
+        let mut sink =
+            super::super::MarkerSink::new(ctx.memory.clone(), ctx.report_limits.clone(), addr);
         let limits = ctx.report_limits.get();
         let line = format!(
             "::tasty-report::{}\n",
@@ -212,7 +194,7 @@ mod run {
             sink.observe(line.as_bytes());
         }
         let block = |ctx: &RunnerContext| {
-            let task = get(ctx, "f");
+            let task = get(ctx, "tr-f");
             store_op(ctx, |s| s.report_blocks(&task).unwrap()).remove(0)
         };
         // 가득 찬 뒤의 다섯 줄은 아직 저장소에 닿지 않았다.
@@ -231,18 +213,15 @@ mod run {
         let (_td, ctx) = fresh_ctx();
         let t = run_to_end(
             &ctx,
-            json!({"contract_version": 2, "tasks": [
-                {"id": "a", "command": {"kind": "run", "command": ["true"]}},
-                {"id": "m", "command": {"kind": "reduce", "inputs": ["a"], "strategy": {
-                    "kind": "custom",
-                    "command": "printf '\"%s\"' \"$TASTY_TASK_REPORT\""}},
-                 "output_schema": {"type": "string"}}]}),
-            "m",
+            json!({"command": {"kind": "reduce", "strategy": {"kind": "custom",
+                "command": "printf '\"%s\"' \"$TASTY_TASK_REPORT\""}},
+                "output_schema": {"type": "string"}}),
+            json!({"records": [{"task_id": "a", "state": "succeeded", "has_output": false}]}),
         );
         assert_eq!(t.state, TaskState::Succeeded, "{:?}", t.typed_result);
         let out = t.typed_result.as_ref().unwrap().output.to_wire();
         let addr = ReportAddress::parse(out.as_str().unwrap()).expect("address");
-        assert_eq!(addr.task_id, "m");
+        assert_eq!(addr.task_id, t.id);
         assert_eq!(addr.source, ReportSource::ReduceCustom);
     }
 }

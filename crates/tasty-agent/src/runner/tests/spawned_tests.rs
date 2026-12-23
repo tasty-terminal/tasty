@@ -1,10 +1,9 @@
 //! 시작했지만 Running 전이를 확정하지 못한 회차 — 같은 회차를 다시 시작하지 않고 다음 tick 에 이어 간다.
 
 use std::cell::{Cell, RefCell};
-use std::path::PathBuf;
 
 use super::*;
-use crate::task::{OnFailure, TaskCommand};
+use crate::task::runs::{echo, run_of};
 
 #[derive(Default)]
 struct Counting {
@@ -43,33 +42,8 @@ impl TaskExecutor for Counting {
 
 fn task(state: TaskState) -> Task {
     Task {
-        id: "t-1".into(),
-        workspace_id: 1,
-        name: "t-1".into(),
-        command: TaskCommand::Run {
-            command: vec!["true".into()],
-            cwd: None as Option<PathBuf>,
-        },
-        depends_on: vec![],
         state,
-        created_at: 0,
-        started_at: None,
-        finished_at: None,
-        result: None,
-        on_failure: OnFailure::default(),
-        metadata: serde_json::Value::Null,
-        reserved_for_fallback: false,
-        created_by_surface: None,
-        contract: None,
-        typed_result: None,
-        graph_id: None,
-        input_snapshot: None,
-        accepted: None,
-        report_token: None,
-        attempt: None,
-        route: None,
-        skip: None,
-        run: None,
+        ..run_of("t-1", echo(), serde_json::Value::Null)
     }
 }
 
@@ -79,10 +53,11 @@ fn unanswered() -> AgentError {
 
 /// `states` 의 snapshot 으로 한 tick 을 돈다. Running 전이는 `running_ok` 일 때만 성공한다.
 fn tick(runner: &mut RunnerLoop<Counting>, now: u64, state: TaskState, running_ok: bool) {
+    let attempt = (state == TaskState::Running).then_some(1);
     runner.tick(
         1,
         now,
-        &[task(state)],
+        &[at_attempt(state, attempt)],
         |_, _, st, _| {
             if matches!(st, TaskState::Running) && !running_ok {
                 Err(unanswered())
@@ -156,7 +131,7 @@ fn cancelling_a_started_attempt_before_running_is_confirmed_returns_its_permit_o
 fn an_attempt_whose_task_is_no_longer_runnable_is_stopped_and_may_start_afresh() {
     let mut runner = RunnerLoop::new(Counting::default());
     tick(&mut runner, 10, TaskState::Ready, false);
-    tick(&mut runner, 20, TaskState::Waiting, true);
+    tick(&mut runner, 20, TaskState::Unknown { reason: None }, true);
     assert_eq!(*runner.executor.released.borrow(), vec!["t-1".to_string()]);
     // 점유를 돌려준 뒤 다시 Ready 가 되면 새로 시작한다.
     tick(&mut runner, 30, TaskState::Ready, true);
@@ -176,10 +151,8 @@ fn a_started_attempt_missing_from_the_snapshot_is_kept() {
     assert_eq!(*runner.executor.polled.borrow(), vec![SPAWNED]);
 }
 
-fn typed(state: TaskState, attempt: Option<u32>) -> Task {
+fn at_attempt(state: TaskState, attempt: Option<u32>) -> Task {
     let mut t = task(state);
-    t.contract =
-        Some(serde_json::from_value(serde_json::json!({"contract_version": 2})).expect("contract"));
     t.attempt = attempt.map(|number| crate::task::attempt::TaskAttempt {
         id: crate::task::attempt::attempt_id(&t.id, number),
         number,
@@ -195,21 +168,21 @@ fn typed(state: TaskState, attempt: Option<u32>) -> Task {
     t
 }
 
-/// v2 task 는 회차로 같은 실행인지 가린다. 다른 회차의 Running 에는 옛 실행을 붙이지 않는다.
+/// 회차로 같은 실행인지 가린다. 다른 회차의 Running 에는 옛 실행을 붙이지 않는다.
 #[test]
-fn a_typed_attempt_is_resumed_only_for_the_attempt_it_started() {
+fn an_attempt_is_resumed_only_for_the_attempt_it_started() {
     let mut runner = RunnerLoop::new(Counting::default());
     let fail = |_: u32, _: &TaskId, _: TaskState, _: u64| Err(unanswered());
     let ok = |_: u32, _: &TaskId, _: TaskState, _: u64| Ok(());
     let done = |_: u32, _: &TaskId, _: Completion, _: u64| Ok(());
     // 회차 1 을 시작했다. Running 이 확정됐다면 attempt 는 t-1#1 이다.
-    runner.tick(1, 10, &[typed(TaskState::Ready, None)], fail, done);
-    runner.tick(1, 20, &[typed(TaskState::Running, Some(1))], ok, done);
+    runner.tick(1, 10, &[at_attempt(TaskState::Ready, None)], fail, done);
+    runner.tick(1, 20, &[at_attempt(TaskState::Running, Some(1))], ok, done);
     assert_eq!(*runner.executor.polled.borrow(), vec![SPAWNED]);
 
     let mut other = RunnerLoop::new(Counting::default());
-    other.tick(1, 10, &[typed(TaskState::Ready, None)], fail, done);
-    other.tick(1, 20, &[typed(TaskState::Running, Some(2))], ok, done);
+    other.tick(1, 10, &[at_attempt(TaskState::Ready, None)], fail, done);
+    other.tick(1, 20, &[at_attempt(TaskState::Running, Some(2))], ok, done);
     assert!(other.executor.polled.borrow().is_empty());
     assert_eq!(*other.executor.released.borrow(), vec!["t-1".to_string()]);
 }

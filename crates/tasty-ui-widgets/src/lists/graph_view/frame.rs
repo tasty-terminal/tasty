@@ -214,7 +214,7 @@ pub fn drawer_section(ui: &mut egui::Ui, theme: &Theme, title: &str) {
     );
 }
 
-/// 라벨과 값 한 줄.
+/// 라벨과 값. 값이 패널의 남은 폭보다 길면 그 폭 안에서 줄을 바꾼다.
 pub fn drawer_row(ui: &mut egui::Ui, theme: &Theme, label: &str, value: &str) {
     ui.horizontal(|ui| {
         ui.label(
@@ -222,15 +222,18 @@ pub fn drawer_row(ui: &mut egui::Ui, theme: &Theme, label: &str, value: &str) {
                 .size(theme.font_size_caption.value())
                 .color(theme.text_muted().to_egui()),
         );
-        ui.label(
-            egui::RichText::new(value)
-                .size(theme.font_size_caption.value())
-                .color(theme.text_primary().to_egui()),
+        ui.add(
+            egui::Label::new(
+                egui::RichText::new(value)
+                    .size(theme.font_size_caption.value())
+                    .color(theme.text_primary().to_egui()),
+            )
+            .wrap(),
         );
     });
 }
 
-/// CLI에 그대로 쓰는 식별자는 mono 값으로 두고 선택·복사할 수 있게 한다.
+/// CLI에 그대로 쓰는 식별자는 mono 값으로 두고 선택·복사할 수 있게 한다. 긴 값은 줄을 바꾼다.
 pub fn drawer_mono_row(ui: &mut egui::Ui, theme: &Theme, label: &str, value: &str) {
     ui.horizontal(|ui| {
         ui.label(
@@ -245,7 +248,8 @@ pub fn drawer_mono_row(ui: &mut egui::Ui, theme: &Theme, label: &str, value: &st
                     .size(theme.font_size_caption.value())
                     .color(theme.text_primary().to_egui()),
             )
-            .selectable(true),
+            .selectable(true)
+            .wrap(),
         );
     });
 }
@@ -395,6 +399,43 @@ mod tests {
                     .clear();
                 }
             }
+        }
+    }
+
+    /// 공백 없는 긴 값은 줄을 바꾸고, 본문 폭을 넓혀 다음 칸을 패널 밖으로 밀지 않는다.
+    #[test]
+    fn long_row_values_stay_inside_the_drawer() {
+        let theme = tasty_themes::mocha_fallback();
+        let long = "tr-ba5481277d5c474fa67285a810910107".repeat(3);
+        let rows: [fn(&mut egui::Ui, &Theme, &str, &str); 2] = [drawer_row, drawer_mono_row];
+        for row in rows {
+            let ctx = tasty_egui_theme::new_context();
+            let size = egui::vec2(theme.graph_drawer_width().value(), 280.0);
+            let raw = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                ..Default::default()
+            };
+            let mut measured = None;
+            ctx.run_pass(raw, |ctx| {
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default()
+                        .frame(egui::Frame::NONE)
+                        .show(root_ui, |ui| {
+                            measured = drawer_body(ui, &theme, |ui| {
+                                let right = ui.max_rect().right();
+                                row(ui, &theme, "Id", "short");
+                                let short = ui.min_rect().height();
+                                row(ui, &theme, "Id", &long);
+                                (right, short, ui.min_rect())
+                            });
+                        });
+                });
+            })
+            .textures_delta
+            .clear();
+            let (right, short, used) = measured.expect("drawer body");
+            assert!(used.right() <= right + 0.5, "{} > {right}", used.right());
+            assert!(used.height() > short * 3.0, "the long value did not wrap");
         }
     }
 

@@ -1,36 +1,18 @@
 //! 후처리 단계의 저장소 경계 — 본 작업 성공 뒤 Running 유지, 재시도 예약, 마지막 보고에서만 종결.
 
-use std::sync::atomic::AtomicU64;
-use tasty_utils::local_path::LocalPathExt as _;
-
 use serde_json::{Value, json};
-use tasty_memory::MemoryStore;
-use tempfile::TempDir;
 
 use super::postprocess::{
     PostprocessCause, PostprocessOutcome, PostprocessPhase, PostprocessReport,
 };
+use super::runs::{create, fresh_store, ping};
 use super::*;
 use crate::{AgentError, CompletionRejection};
 
-fn fresh() -> (TempDir, MemoryStore, AtomicU64) {
-    let td = tempfile::tempdir().expect("tempdir");
-    let mem = MemoryStore::open(&td.path().join_local("mem.db")).expect("mem");
-    (td, mem, AtomicU64::new(0))
-}
-
-/// judge(후처리 boolean 출력) → after(judge 에 depends_on).
+/// 후처리로 출력을 만드는 custom 실행 judge.
 fn submit(store: &mut TaskStore, postprocess: Value, output_schema: Value) {
-    let spec: TaskGraphSpec = serde_json::from_value(json!({
-    "contract_version": 2,
-    "tasks": [
-        {"id": "judge", "command": {"kind": "custom", "ipc_method": "system.ping", "params": {}},
-         "output_schema": output_schema, "postprocess": postprocess},
-        {"id": "after", "command": {"kind": "custom", "ipc_method": "system.ping", "params": {}},
-         "depends_on": ["judge"]}
-    ]}))
-    .expect("spec");
-    store.submit_graph(1, spec, 0).expect("submit");
+    let rules = json!({"output_schema": output_schema, "postprocess": postprocess});
+    create(store, "judge", ping(), rules);
 }
 
 fn get(store: &TaskStore, id: &str) -> Task {
@@ -96,7 +78,6 @@ fn main_done(store: &mut TaskStore, now: u64) -> String {
         )
         .expect("main completion");
     assert!(matches!(receipt.task.state, TaskState::Running));
-    assert!(receipt.transitioned.is_empty());
     attempt
 }
 
@@ -124,8 +105,8 @@ fn submit_plain(store: &mut TaskStore) {
 
 #[test]
 fn main_success_keeps_the_task_running_until_the_postprocess_reports() {
-    let (_td, mut mem, seq) = fresh();
-    let mut store = TaskStore::new(&mut mem, "_host", &seq);
+    let (_td, mut mem) = fresh_store();
+    let mut store = TaskStore::new(&mut mem, "_host");
     submit_plain(&mut store);
     main_done(&mut store, 10);
     let t = get(&store, "judge");
@@ -141,14 +122,12 @@ fn main_success_keeps_the_task_running_until_the_postprocess_reports() {
     let progress = t.attempt.as_ref().unwrap().postprocess.clone().unwrap();
     assert_eq!(progress.phase_name(), "postprocessing");
     assert_eq!(progress.execution, main_ok());
-    // 다음 task 는 후처리가 끝나기 전에 실행 가능 상태가 되지 않는다.
-    assert!(matches!(get(&store, "after").state, TaskState::Waiting));
 }
 
 #[test]
 fn main_and_postprocess_reports_are_checked_against_the_progress() {
-    let (_td, mut mem, seq) = fresh();
-    let mut store = TaskStore::new(&mut mem, "_host", &seq);
+    let (_td, mut mem) = fresh_store();
+    let mut store = TaskStore::new(&mut mem, "_host");
     submit_plain(&mut store);
     let attempt = main_done(&mut store, 10);
     // 같은 본 작업 보고의 재전송은 중복, 다른 보고는 충돌이다.
@@ -197,8 +176,8 @@ fn main_and_postprocess_reports_are_checked_against_the_progress() {
 
 #[test]
 fn the_postprocess_report_finalizes_the_attempt_with_both_raw_results() {
-    let (_td, mut mem, seq) = fresh();
-    let mut store = TaskStore::new(&mut mem, "_host", &seq);
+    let (_td, mut mem) = fresh_store();
+    let mut store = TaskStore::new(&mut mem, "_host");
     submit_plain(&mut store);
     let attempt = main_done(&mut store, 10);
     store
@@ -221,13 +200,12 @@ fn the_postprocess_report_finalizes_the_attempt_with_both_raw_results() {
     assert_eq!((pp.run, pp.exit_code), (1, Some(0)));
     assert_eq!(pp.stderr.as_deref(), Some("thinking...\n"));
     assert!(pp.stdout.is_none());
-    assert!(matches!(get(&store, "after").state, TaskState::Ready));
 }
 
 #[test]
 fn a_finished_attempt_answers_repeats_and_rejects_different_reports() {
-    let (_td, mut mem, seq) = fresh();
-    let mut store = TaskStore::new(&mut mem, "_host", &seq);
+    let (_td, mut mem) = fresh_store();
+    let mut store = TaskStore::new(&mut mem, "_host");
     submit_plain(&mut store);
     let attempt = main_done(&mut store, 10);
     store
@@ -242,8 +220,8 @@ fn a_finished_attempt_answers_repeats_and_rejects_different_reports() {
 
 #[test]
 fn retries_stay_running_and_fail_once_when_the_budget_runs_out() {
-    let (_td, mut mem, seq) = fresh();
-    let mut store = TaskStore::new(&mut mem, "_host", &seq);
+    let (_td, mut mem) = fresh_store();
+    let mut store = TaskStore::new(&mut mem, "_host");
     submit(
         &mut store,
         json!({"command": ["judge"], "timeout_ms": 1000, "retry": {"max_retries": 2, "delay_ms": 50}}),
@@ -263,7 +241,6 @@ fn retries_stay_running_and_fail_once_when_the_budget_runs_out() {
         )
         .expect("report");
         assert!(matches!(r.task.state, TaskState::Running), "run {run}");
-        assert!(r.transitioned.is_empty());
         let t = get(&store, "judge");
         assert_eq!(
             phase(&t),
@@ -293,7 +270,6 @@ fn retries_stay_running_and_fail_once_when_the_budget_runs_out() {
             .unwrap()
             .duplicate
         );
-        assert!(matches!(get(&store, "after").state, TaskState::Waiting));
         now += 100;
     }
     store
@@ -328,8 +304,6 @@ fn retries_stay_running_and_fail_once_when_the_budget_runs_out() {
     );
     // 본 작업 결과는 재시도 내내 그대로다.
     assert_eq!(typed.raw.execution, main_ok().output);
-    // on_failure(abort)는 마지막 실패에서 한 번 하류를 건너뛴다.
-    assert!(matches!(get(&store, "after").state, TaskState::Skipped));
 }
 
 #[test]
@@ -348,8 +322,8 @@ fn unknown_outcomes_and_validation_failures_are_not_retried() {
             contract::FailureStage::OutputValidation,
         ),
     ] {
-        let (_td, mut mem, seq) = fresh();
-        let mut store = TaskStore::new(&mut mem, "_host", &seq);
+        let (_td, mut mem) = fresh_store();
+        let mut store = TaskStore::new(&mut mem, "_host");
         submit(
             &mut store,
             json!({"command": ["judge"], "timeout_ms": 1000, "retry": {"max_retries": 3}}),
@@ -368,8 +342,8 @@ fn unknown_outcomes_and_validation_failures_are_not_retried() {
 
 #[test]
 fn a_failed_main_execution_skips_the_postprocess() {
-    let (_td, mut mem, seq) = fresh();
-    let mut store = TaskStore::new(&mut mem, "_host", &seq);
+    let (_td, mut mem) = fresh_store();
+    let mut store = TaskStore::new(&mut mem, "_host");
     submit(
         &mut store,
         json!({"command": ["judge"], "timeout_ms": 1000}),
@@ -398,8 +372,8 @@ fn a_failed_main_execution_skips_the_postprocess() {
 
 #[test]
 fn the_stdout_pointer_selects_the_output_and_raw_keeps_the_document() {
-    let (_td, mut mem, seq) = fresh();
-    let mut store = TaskStore::new(&mut mem, "_host", &seq);
+    let (_td, mut mem) = fresh_store();
+    let mut store = TaskStore::new(&mut mem, "_host");
     submit(
         &mut store,
         json!({"command": ["judge"], "timeout_ms": 1000, "stdout": {"pointer": "/verdict"}}),
@@ -421,8 +395,8 @@ fn the_stdout_pointer_selects_the_output_and_raw_keeps_the_document() {
 
 #[test]
 fn text_output_defaults_to_a_string_and_keeps_the_empty_string() {
-    let (_td, mut mem, seq) = fresh();
-    let mut store = TaskStore::new(&mut mem, "_host", &seq);
+    let (_td, mut mem) = fresh_store();
+    let mut store = TaskStore::new(&mut mem, "_host");
     submit(
         &mut store,
         json!({"command": ["judge"], "timeout_ms": 1000, "stdout": {"format": "text"}}),
@@ -444,14 +418,14 @@ fn text_output_defaults_to_a_string_and_keeps_the_empty_string() {
 #[test]
 fn cancelling_closes_the_postprocess_phase() {
     // 시작한 실행 중 취소: 그 실행 번호로 닫는다.
-    let (_td, mut mem, seq) = fresh();
-    let mut store = TaskStore::new(&mut mem, "_host", &seq);
+    let (_td, mut mem) = fresh_store();
+    let mut store = TaskStore::new(&mut mem, "_host");
     submit_plain(&mut store);
     let attempt = main_done(&mut store, 10);
     store
         .begin_postprocess_run(1, &judge(), &attempt, 1, 20)
         .expect("begin");
-    let (task, _) = store.cancel(1, &judge(), 30).expect("cancel");
+    let task = store.cancel(1, &judge(), 30).expect("cancel");
     assert!(matches!(task.state, TaskState::Cancelled));
     assert_eq!(phase(&task), PostprocessPhase::Finished { run: 1 });
     assert_eq!(
@@ -460,8 +434,8 @@ fn cancelling_closes_the_postprocess_phase() {
     );
 
     // 재시도 대기 중 취소: 아직 시작하지 않은 2번째가 아니라 마지막으로 시작한 1번째로 닫는다.
-    let (_td, mut mem, seq) = fresh();
-    let mut store = TaskStore::new(&mut mem, "_host", &seq);
+    let (_td, mut mem) = fresh_store();
+    let mut store = TaskStore::new(&mut mem, "_host");
     submit(
         &mut store,
         json!({"command": ["judge"], "timeout_ms": 1000, "retry": {"max_retries": 2, "delay_ms": 500}}),
@@ -482,102 +456,16 @@ fn cancelling_closes_the_postprocess_phase() {
         phase(&get(&store, "judge")),
         PostprocessPhase::Pending { run: 2, .. }
     ));
-    let (task, _) = store.cancel(1, &judge(), 40).expect("cancel");
+    let task = store.cancel(1, &judge(), 40).expect("cancel");
     assert_eq!(phase(&task), PostprocessPhase::Finished { run: 1 });
 }
 
-/// 두 갈래 그래프에서 한 갈래의 후처리가 재시도 예산을 다 써 실패해도, 다른 갈래가 진행할
-/// 수 있는 동안 workflow 는 진행 상태다. 다른 갈래가 끝까지 성공하면 부분 오류로 끝난다.
+// 조회의 phase 는 Running 인 실행마다 있다. 본 작업 중 executing, 후처리 중 postprocessing,
+// 끝나면 없다.
 #[test]
-fn a_branch_whose_postprocess_runs_out_leaves_the_workflow_partially_failed() {
-    let (_td, mut mem, seq) = fresh();
-    let mut store = TaskStore::new(&mut mem, "_host", &seq);
-    let spec: TaskGraphSpec = serde_json::from_value(json!({
-    "contract_version": 2,
-    "tasks": [
-        {"id": "judge", "command": {"kind": "custom", "ipc_method": "system.ping", "params": {}},
-         "output_schema": {"type": "boolean"},
-         "postprocess": {"command": ["judge"], "timeout_ms": 1000, "retry": {"max_retries": 1, "delay_ms": 50}}},
-        {"id": "after", "command": {"kind": "custom", "ipc_method": "system.ping", "params": {}},
-         "depends_on": ["judge"]},
-        {"id": "other", "command": {"kind": "custom", "ipc_method": "system.ping", "params": {}}},
-        {"id": "other_after", "command": {"kind": "custom", "ipc_method": "system.ping", "params": {}},
-         "depends_on": ["other"]}
-    ]}))
-    .expect("spec");
-    store.submit_graph(1, spec, 0).expect("submit");
-    let rollup =
-        |store: &TaskStore| group_tasks_into_workflows(&store.list(1).unwrap())[0].rollup_state;
-    let finish_ok = |store: &mut TaskStore, id: &str, now: u64| {
-        let id = id.to_string();
-        store
-            .set_state(1, &id, TaskState::Running, now)
-            .expect("running");
-        let attempt = get(store, &id).attempt.expect("attempt").id;
-        store
-            .complete(
-                1,
-                &id,
-                Completion::succeeded(Some(attempt), main_ok()),
-                now + 1,
-            )
-            .expect("completion");
-    };
-
-    let attempt = main_done(&mut store, 10);
-    let mut now = 100;
-    for run in 1..=2 {
-        store
-            .begin_postprocess_run(1, &judge(), &attempt, run, now)
-            .expect("begin");
-        report(
-            &mut store,
-            &attempt,
-            failed(run, PostprocessCause::NonzeroExit),
-            now + 1,
-        )
-        .expect("report");
-        now += 100;
-    }
-    assert!(matches!(
-        get(&store, "judge").state,
-        TaskState::Failed { .. }
-    ));
-    assert_eq!(get(&store, "after").state, TaskState::Skipped);
-    assert_eq!(get(&store, "other").state, TaskState::Ready);
-    assert_eq!(rollup(&store), "ready");
-
-    store
-        .set_state(1, &"other".to_string(), TaskState::Running, now)
-        .expect("running");
-    assert_eq!(rollup(&store), "running");
-    let other_attempt = get(&store, "other").attempt.expect("attempt").id;
-    store
-        .complete(
-            1,
-            &"other".to_string(),
-            Completion::succeeded(Some(other_attempt), main_ok()),
-            now + 1,
-        )
-        .expect("completion");
-    assert_eq!(get(&store, "other_after").state, TaskState::Ready);
-    assert_eq!(rollup(&store), "ready");
-
-    finish_ok(&mut store, "other_after", now + 10);
-    assert_eq!(get(&store, "other_after").state, TaskState::Succeeded);
-    let d = &group_tasks_into_workflows(&store.list(1).unwrap())[0];
-    assert_eq!((d.state_counts.failed, d.state_counts.succeeded), (1, 2));
-    // 끝 task 는 after(건너뜀)와 other_after(성공)다.
-    assert_eq!(d.state_counts.succeeded_ends, 1);
-    assert_eq!(d.rollup_state, "partially_failed");
-}
-
-// 조회의 phase 는 Running 인 v2 task 마다 있다. 본 작업 중 executing, 후처리 중 postprocessing,
-// 끝나면 없다. v1 task 는 Running 이어도 없다.
-#[test]
-fn every_running_typed_task_reports_a_phase() {
-    let (_td, mut mem, seq) = fresh();
-    let mut store = TaskStore::new(&mut mem, "_host", &seq);
+fn every_running_task_reports_a_phase() {
+    let (_td, mut mem) = fresh_store();
+    let mut store = TaskStore::new(&mut mem, "_host");
     submit_plain(&mut store);
     assert_eq!(get(&store, "judge").phase(), None, "ready is not running");
     store
@@ -596,25 +484,6 @@ fn every_running_typed_task_reports_a_phase() {
     assert_eq!(get(&store, "judge").phase(), Some("postprocessing"));
     report(&mut store, &attempt, collected(1, json!(true)), 12).expect("report");
     assert_eq!(get(&store, "judge").phase(), None);
-
-    let v1 = store
-        .create(TaskCreateOpts {
-            created_by_surface: None,
-            workspace_id: 1,
-            name: "v1".into(),
-            command: TaskCommand::WaitBarrier {
-                name: Some("b".into()),
-            },
-            depends_on: vec![],
-            on_failure: OnFailure::default(),
-            metadata: Value::Null,
-            now_ms: 20,
-        })
-        .expect("v1 task");
-    store
-        .set_state(1, &v1.id, TaskState::Running, 21)
-        .expect("running");
-    assert_eq!(get(&store, &v1.id).phase(), None);
 }
 
 /// 후처리로 확정할 때도 접수 응답은 task 에서 `raw.accepted` 로 옮겨 한 벌만 남는다. 후처리가 도는
@@ -622,8 +491,8 @@ fn every_running_typed_task_reports_a_phase() {
 #[test]
 fn the_accepted_response_moves_into_raw_when_the_postprocess_settles() {
     use super::contract::AcceptedResponse;
-    let (_td, mut mem, seq) = fresh();
-    let mut store = TaskStore::new(&mut mem, "_host", &seq);
+    let (_td, mut mem) = fresh_store();
+    let mut store = TaskStore::new(&mut mem, "_host");
     submit_plain(&mut store);
     let accepted = AcceptedResponse::capture(&json!({"job": "J"}));
     store.set_accepted(1, &judge(), accepted.clone()).unwrap();
@@ -650,8 +519,8 @@ fn the_accepted_response_moves_into_raw_when_the_postprocess_settles() {
 /// 끝낸다. 회차에 응답을 저장하지 않으므로 memory 값 상한을 넘는 응답도 저장 실패가 없다.
 #[test]
 fn a_custom_response_too_large_for_the_postprocess_input_fails_without_running_it() {
-    let (_td, mut mem, seq) = fresh();
-    let mut store = TaskStore::new(&mut mem, "_host", &seq);
+    let (_td, mut mem) = fresh_store();
+    let mut store = TaskStore::new(&mut mem, "_host");
     submit_plain(&mut store);
     store
         .set_state(1, &judge(), TaskState::Running, 10)

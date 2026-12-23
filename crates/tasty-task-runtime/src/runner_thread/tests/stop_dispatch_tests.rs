@@ -2,46 +2,31 @@
 //! Custom 작업을 보내지 않고 멈춘다. 응답 대기 상한을 길게 두어, 시험이 첫 요청을 쥐고 있는 동안
 //! 러너는 그 dispatch 를 벗어나지 못한다. 시험이 답하면 바로 풀리므로 그 상한을 기다리지 않는다.
 
-use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex, OnceLock, mpsc};
 use std::time::{Duration, Instant};
 use tasty_utils::local_path::LocalPathExt as _;
 
 use tasty_ipc::protocol::JsonRpcResponse;
 
-use tasty_agent::task::TaskCreateOpts;
-use tasty_agent::{OnFailure, TaskCommand, TaskStore};
 use tasty_ipc::host_call::HostIpcInjector;
 use tasty_ipc::server::IpcCommand;
-use tasty_memory::{HOST_OWNER, MemoryStorage, MemoryStore};
+use tasty_memory::{MemoryStorage, MemoryStore};
 
 use super::RunnerStopObservation;
+use crate::test_runs::{custom, run_of, stored};
 use crate::{TaskScope, TaskService};
 
 const READY_TASKS: usize = 4;
 /// 시험이 쥔 요청이 상한으로 풀리지 않게 하는 러너의 응답 대기 상한. 시험은 이보다 훨씬 먼저 답한다.
 const HELD_DISPATCH_TIMEOUT: Duration = Duration::from_secs(60);
 
-fn custom_tasks(mem: &Arc<Mutex<dyn MemoryStorage>>, seq: &AtomicU64) {
+fn custom_runs(mem: &Arc<Mutex<dyn MemoryStorage>>) {
     let mut guard = mem.lock().unwrap();
-    let mut store = TaskStore::new(&mut *guard, HOST_OWNER, seq);
     for i in 0..READY_TASKS {
-        store
-            .create(TaskCreateOpts {
-                created_by_surface: None,
-                workspace_id: 1,
-                name: format!("spawn-{i}"),
-                command: TaskCommand::Custom {
-                    ipc_method: "fake.spawn".into(),
-                    params: serde_json::json!({}),
-                    poll: None,
-                },
-                depends_on: vec![],
-                on_failure: OnFailure::Abort,
-                metadata: serde_json::Value::Null,
-                now_ms: 1000,
-            })
-            .unwrap();
+        stored(
+            &mut *guard,
+            run_of(&format!("tr-spawn-{i}"), custom("fake.spawn")),
+        );
     }
 }
 
@@ -72,7 +57,7 @@ fn a_stop_during_a_held_dispatch_sends_none_of_the_remaining_ready_tasks() {
         Arc::new(crate::completion::fixture::Resolver::default()),
     );
     let scope = TaskScope::new(svc.runner_registry().clone());
-    custom_tasks(&mem, scope.agent_seq());
+    custom_runs(&mem);
     svc.set_host_dispatch_timeout(HELD_DISPATCH_TIMEOUT);
 
     assert!(svc.runner_start(&scope, 1));

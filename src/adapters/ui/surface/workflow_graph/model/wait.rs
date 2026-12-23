@@ -1,7 +1,8 @@
 //! task 의 입력 대기를 화면 데이터로 바꾼다. 화면에는 답 입력란이 없고 기다리는 내용과 답할 명령만 보인다.
 
+use tasty_agent::TaskState;
 use tasty_agent::task::input_wait::{WaitClosed, WaitSource};
-use tasty_agent::{Task, TaskCommand, TaskState};
+use tasty_task_runtime::run_card::TaskRunCard;
 
 use crate::i18n::t;
 
@@ -34,21 +35,15 @@ pub struct InputWaitData {
 }
 
 impl InputWaitData {
-    pub fn from_task(task: &Task) -> Option<Self> {
-        if !matches!(task.state, TaskState::Running) {
-            return None;
-        }
-        let attempt = task.attempt.as_ref()?;
-        let wait = attempt.input_wait.as_ref()?;
-        let from = match (&wait.source, &task.command) {
+    pub fn from_card(card: &TaskRunCard) -> Option<Self> {
+        let wait = card.input_wait.as_ref()?;
+        let from = match (wait.source, &card.provider) {
             (WaitSource::Node, _) => WaitFrom::Node,
-            (WaitSource::Declared, TaskCommand::Agent { provider, .. }) => {
-                WaitFrom::DeclaredAgent {
-                    provider: provider.clone(),
-                    surface_id: attempt.agent.as_ref().map(|link| link.surface_id),
-                }
-            }
-            (WaitSource::Declared, _) => WaitFrom::DeclaredRun,
+            (WaitSource::Declared, Some(provider)) => WaitFrom::DeclaredAgent {
+                provider: provider.clone(),
+                surface_id: card.surface_id,
+            },
+            (WaitSource::Declared, None) => WaitFrom::DeclaredRun,
         };
         Some(Self {
             from,
@@ -61,7 +56,7 @@ impl InputWaitData {
                 .map(|c| (c.key.clone(), c.label.clone()))
                 .collect(),
             deadline_ms: wait.deadline_ms,
-            answer_command: tasty_agent::task::input_wait::answer_command(task, wait),
+            answer_command: card.answer_command.clone().unwrap_or_default(),
         })
     }
 
@@ -81,11 +76,11 @@ pub enum WaitClosedWhy {
 
 impl WaitClosedWhy {
     /// 실패·취소로 끝난 task 의 마지막 대기가 답 없이 닫혔으면 그 이유.
-    pub fn from_task(task: &Task) -> Option<Self> {
-        if !matches!(task.state, TaskState::Failed { .. } | TaskState::Cancelled) {
+    pub fn from_card(card: &TaskRunCard) -> Option<Self> {
+        if !matches!(card.state, TaskState::Failed { .. } | TaskState::Cancelled) {
             return None;
         }
-        match task.attempt.as_ref()?.input_waits_closed.last()?.closed {
+        match card.wait_closed? {
             WaitClosed::InputTimeout => Some(WaitClosedWhy::InputTimeout),
             WaitClosed::Cancelled => Some(WaitClosedWhy::Cancelled),
             WaitClosed::HostRestart => Some(WaitClosedWhy::HostRestart),

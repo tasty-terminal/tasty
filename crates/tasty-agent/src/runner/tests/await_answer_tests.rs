@@ -2,16 +2,15 @@
 //! 동안에는 대기가 없다.
 
 use std::cell::{Cell, RefCell};
-use std::sync::atomic::AtomicU64;
-use tasty_utils::local_path::LocalPathExt as _;
 
 use serde_json::json;
 use tasty_memory::MemoryStore;
 
 use super::*;
 use crate::task::input_wait::Responder;
+use crate::task::runs::{create, fresh_store};
 use crate::task::{
-    AnswerOutcome, AnswerRefusal, AnswerRequest, FailureCode, InputAnswer, TaskGraphSpec, TaskStore,
+    AnswerOutcome, AnswerRefusal, AnswerRequest, FailureCode, InputAnswer, TaskStore,
 };
 
 #[derive(Default)]
@@ -39,36 +38,27 @@ impl TaskExecutor for Waiting {
 struct Bench {
     _td: tempfile::TempDir,
     mem: MemoryStore,
-    seq: AtomicU64,
     runner: RunnerLoop<Waiting>,
 }
 
 fn bench(timeout_ms: Option<u64>) -> Bench {
-    let td = tempfile::tempdir().expect("tempdir");
-    let mut mem = MemoryStore::open(&td.path().join_local("mem.db")).expect("mem");
-    let seq = AtomicU64::new(0);
+    let (td, mut mem) = fresh_store();
     let mut command = json!({"kind": "human_input", "prompt": "Go?"});
     if let Some(t) = timeout_ms {
         command["timeout_ms"] = json!(t);
     }
-    let spec: TaskGraphSpec = serde_json::from_value(
-        json!({"contract_version": 2, "tasks": [{"id": "ask", "command": command}]}),
-    )
-    .expect("spec");
-    TaskStore::new(&mut mem, "_host", &seq)
-        .submit_graph(1, spec, 0)
-        .expect("submit");
+    let mut store = TaskStore::new(&mut mem, "_host");
+    create(&mut store, "ask", command, serde_json::Value::Null);
     Bench {
         _td: td,
         mem,
-        seq,
         runner: RunnerLoop::new(Waiting::default()),
     }
 }
 
 impl Bench {
     fn task(&mut self) -> Task {
-        TaskStore::new(&mut self.mem, "_host", &self.seq)
+        TaskStore::new(&mut self.mem, "_host")
             .get(1, &"ask".to_string())
             .unwrap()
             .expect("task")
@@ -77,7 +67,7 @@ impl Bench {
     /// 저장소의 지금 상태로 한 tick 을 돈다. `running_ok` 가 거짓이면 Running 저장이 실패한다.
     fn tick(&mut self, now: u64, running_ok: bool) {
         let tasks = vec![self.task()];
-        let store = RefCell::new(TaskStore::new(&mut self.mem, "_host", &self.seq));
+        let store = RefCell::new(TaskStore::new(&mut self.mem, "_host"));
         self.runner.tick(
             1,
             now,
@@ -107,7 +97,7 @@ impl Bench {
             by: Responder::User,
             caller_surface: None,
         };
-        TaskStore::new(&mut self.mem, "_host", &self.seq)
+        TaskStore::new(&mut self.mem, "_host")
             .answer_input(1, &"ask".to_string(), request, now)
             .expect("answer_input")
     }

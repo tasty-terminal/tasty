@@ -87,19 +87,11 @@ pub fn owner_rank(owner: &CompletionStrategyOwner) -> u8 {
     }
 }
 
-/// task 생성 검증과 Custom 실행이 공유하는 이름 해석 오류.
+/// Custom 실행이 참조한 이름을 풀지 못한 까닭.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StrategyResolveError {
-    NotFound {
-        name: String,
-    },
-    Disabled {
-        name: String,
-    },
-    /// poll 인자로는 push 전략을 사용할 수 없다.
-    NotPollKind {
-        name: String,
-    },
+    NotFound { name: String },
+    Disabled { name: String },
 }
 
 impl std::fmt::Display for StrategyResolveError {
@@ -107,10 +99,6 @@ impl std::fmt::Display for StrategyResolveError {
         match self {
             Self::NotFound { name } => write!(f, "completion strategy '{name}' is not registered"),
             Self::Disabled { name } => write!(f, "completion strategy '{name}' is disabled"),
-            Self::NotPollKind { name } => write!(
-                f,
-                "completion strategy '{name}' is a push strategy and cannot be referenced by 'poll' (poll only accepts poll-kind strategies)"
-            ),
         }
     }
 }

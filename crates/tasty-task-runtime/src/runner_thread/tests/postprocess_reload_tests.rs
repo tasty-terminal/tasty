@@ -2,16 +2,17 @@
 
 use serde_json::{Value, json};
 use tasty_agent::runner::RunnerLoop;
+use tasty_agent::task::Completion;
 use tasty_agent::task::postprocess::{PostprocessOutcome, PostprocessReport};
-use tasty_agent::task::{Completion, TaskGraphSpec};
 use tasty_memory::{MemoryValue, PutOpts};
 use tasty_utils::local_path::LocalPathExt as _;
 
 use super::super::runner_host::{handle_value, postprocess_result_key};
 use super::*;
+use crate::pool::fixture::wants;
 use crate::runner_host::HostExecutor;
+use crate::test_runs::{read_in, run_of, started_in, stored_in};
 use std::sync::OnceLock;
-use std::sync::atomic::AtomicU64;
 use tasty_agent::task::postprocess::PostprocessPhase;
 use tasty_agent::{Task, TaskResult};
 use tasty_memory::MemoryStore;
@@ -23,7 +24,6 @@ fn fresh_ctx() -> (tempfile::TempDir, RunnerContext) {
     let ctx = RunnerContext {
         scope_stopping: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         memory: tasty_memory::writer::MemoryAccess::inline(Arc::new(Mutex::new(mem))),
-        agent_seq: Arc::new(AtomicU64::new(0)),
         host_ipc: Arc::new(OnceLock::new()),
         network: Arc::default(),
         task_waker_hub: Arc::new(crate::task_waker::TaskWakerHub::new()),
@@ -41,20 +41,17 @@ fn fresh_ctx() -> (tempfile::TempDir, RunnerContext) {
     (td, ctx)
 }
 
-const JUDGE: &str = "judge";
+const JUDGE: &str = "tr-judge";
 
 fn store_op<R>(ctx: &RunnerContext, f: impl FnOnce(&mut TaskStore) -> R) -> R {
     ctx.with_store(|mem| {
-        let seq = ctx.agent_seq.clone();
-        let mut store = TaskStore::new(mem, HOST_OWNER, seq.as_ref());
+        let mut store = TaskStore::new(mem, HOST_OWNER);
         f(&mut store)
     })
 }
 
 fn judge(ctx: &RunnerContext) -> Task {
-    store_op(ctx, |s| {
-        s.get(1, &JUDGE.to_string()).unwrap().expect("task")
-    })
+    read_in(ctx, JUDGE)
 }
 
 /// 본 작업까지 끝낸 judge 를 만든다. 후처리는 실행되면 `log` 에 한 줄을 남긴다.
@@ -64,18 +61,11 @@ fn after_main(ctx: &RunnerContext, log: &std::path::Path, retry: Value) -> Strin
     if !retry.is_null() {
         postprocess["retry"] = retry;
     }
-    let spec: TaskGraphSpec = serde_json::from_value(json!({
-        "contract_version": 2,
-        "tasks": [{"id": JUDGE, "output_schema": {"type": "boolean"}, "postprocess": postprocess,
-                   "command": {"kind": "run", "command": ["true"]}}]
-    }))
-    .expect("graph");
+    let content = json!({"output_schema": {"type": "boolean"}, "postprocess": postprocess,
+                   "command": {"kind": "run", "command": ["true"]}});
+    let run = run_of(JUDGE, content);
     let id = JUDGE.to_string();
-    let attempt = store_op(ctx, |s| {
-        s.submit_graph(1, spec, 0).unwrap();
-        s.set_state(1, &id, TaskState::Running, 1).unwrap();
-        s.get(1, &id).unwrap().unwrap().attempt.unwrap().id
-    });
+    let attempt = started_in(ctx, run).attempt.unwrap().id;
     let main = TaskResult {
         exit_code: Some(0),
         output: None,
@@ -135,7 +125,7 @@ fn restart_and_finish(ctx: &RunnerContext) -> Task {
         runner.running.insert(task_id, handle);
     }
     for _ in 0..500 {
-        let snapshot = store_op(ctx, |s| s.list(1).unwrap());
+        let snapshot = store_op(ctx, |s| s.list_in(1).unwrap());
         let (a, b) = (ctx.clone(), ctx.clone());
         runner.tick(
             1,
@@ -253,15 +243,11 @@ fn dropping_the_registry_waits_until_the_postprocess_is_stopped_and_recorded() {
     let pidfile = td.path().join_local("child.pid");
     let pid_s = pidfile.display().to_string();
     let script = format!("sleep 30 & echo $! > '{pid_s}'.tmp; mv '{pid_s}'.tmp '{pid_s}'; wait");
-    let spec: TaskGraphSpec = serde_json::from_value(json!({
-        "contract_version": 2,
-        "tasks": [{"id": JUDGE,
-                   "postprocess": {"command": ["sh", "-c", script], "timeout_ms": 60000,
+    let content = json!({"postprocess": {"command": ["sh", "-c", script], "timeout_ms": 60000,
                                    "retry": {"max_retries": 3}},
-                   "command": {"kind": "run", "command": ["true"]}}]
-    }))
-    .expect("graph");
-    store_op(&ctx, |s| s.submit_graph(1, spec, 0).unwrap());
+                   "command": {"kind": "run", "command": ["true"]}});
+    let run = run_of(JUDGE, content);
+    stored_in(&ctx, run);
     let registry = RunnerRegistry::new();
     assert!(registry.start(ctx.clone(), 1));
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
@@ -320,23 +306,13 @@ fn holds_gpu(ctx: &RunnerContext) {
 /// handle 은 `pid`·`started_at` 를 가리킨다.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 fn holding_judge_in_postprocess(ctx: &RunnerContext, pid: u32, started_at: u64) {
-    let spec: TaskGraphSpec = serde_json::from_value(json!({
-        "contract_version": 2,
-        "tasks": [{"id": JUDGE, "output_schema": {"type": "boolean"},
-                   "input_schema": {"type": "object",
-                                    "fields": {"gpu": {"type": "pool_element"}}},
-                   "bindings": {"gpu": {"take": "gpu"}},
+    let content = json!({"output_schema": {"type": "boolean"},
                    "postprocess": {"command": ["true"], "timeout_ms": 10000,
                                    "retry": {"max_retries": 3}},
-                   "command": {"kind": "run", "command": ["true"]}}]
-    }))
-    .expect("graph");
+                   "command": {"kind": "run", "command": ["true"]}});
+    let run = wants(run_of(JUDGE, content), "gpu", "gpu");
     let id = JUDGE.to_string();
-    let attempt = store_op(ctx, |s| {
-        s.submit_graph(1, spec, 0).unwrap();
-        s.set_state(1, &id, TaskState::Running, 1).unwrap();
-        s.get(1, &id).unwrap().unwrap().attempt.unwrap().id
-    });
+    let attempt = started_in(ctx, run).attempt.unwrap().id;
     let main = TaskResult {
         exit_code: Some(0),
         output: None,
@@ -410,7 +386,7 @@ fn use_faulty_store(ctx: &mut RunnerContext, faults: &Arc<Faults>) {
 }
 
 fn tick(ctx: &RunnerContext, runner: &mut RunnerLoop<HostExecutor>) {
-    let snapshot = store_op(ctx, |s| s.list(1).unwrap());
+    let snapshot = store_op(ctx, |s| s.list_in(1).unwrap());
     let (a, b) = (ctx.clone(), ctx.clone());
     runner.tick(
         1,
@@ -588,23 +564,13 @@ fn cancelling_a_restored_postprocess_kills_it_before_its_pool_member_returns() {
 /// 본 작업의 Run handle). 후처리는 실행되면 `log` 에 한 줄을 남기고 true 를 낸다.
 fn holding_judge_pending(ctx: &RunnerContext, log: &std::path::Path, retry_wait: bool) {
     let script = format!("echo pp >> '{}'; printf true", log.display());
-    let spec: TaskGraphSpec = serde_json::from_value(json!({
-        "contract_version": 2,
-        "tasks": [{"id": JUDGE, "output_schema": {"type": "boolean"},
-                   "input_schema": {"type": "object",
-                                    "fields": {"gpu": {"type": "pool_element"}}},
-                   "bindings": {"gpu": {"take": "gpu"}},
+    let content = json!({"output_schema": {"type": "boolean"},
                    "postprocess": {"command": ["sh", "-c", script], "timeout_ms": 10000,
                                    "retry": {"max_retries": 3, "delay_ms": 200}},
-                   "command": {"kind": "run", "command": ["true"]}}]
-    }))
-    .expect("graph");
+                   "command": {"kind": "run", "command": ["true"]}});
+    let run = wants(run_of(JUDGE, content), "gpu", "gpu");
     let id = JUDGE.to_string();
-    let attempt = store_op(ctx, |s| {
-        s.submit_graph(1, spec, 0).unwrap();
-        s.set_state(1, &id, TaskState::Running, 1).unwrap();
-        s.get(1, &id).unwrap().unwrap().attempt.unwrap().id
-    });
+    let attempt = started_in(ctx, run).attempt.unwrap().id;
     let main = TaskResult {
         exit_code: Some(0),
         output: None,
@@ -727,22 +693,12 @@ fn a_recovered_main_result_goes_on_to_the_postprocess_and_returns_its_pool_membe
 /// 풀 gpu(요소 1개)의 요소를 받은 judge. 본 작업이 성공한 결과는 저장됐지만 task 에는 아직 반영하지 않았다.
 fn holding_judge_with_a_saved_main_result(ctx: &RunnerContext, log: &std::path::Path) {
     let script = format!("echo pp >> '{}'; printf true", log.display());
-    let spec: TaskGraphSpec = serde_json::from_value(json!({
-        "contract_version": 2,
-        "tasks": [{"id": JUDGE, "output_schema": {"type": "boolean"},
-                   "input_schema": {"type": "object",
-                                    "fields": {"gpu": {"type": "pool_element"}}},
-                   "bindings": {"gpu": {"take": "gpu"}},
+    let content = json!({"output_schema": {"type": "boolean"},
                    "postprocess": {"command": ["sh", "-c", script], "timeout_ms": 10000},
-                   "command": {"kind": "run", "command": ["true"]}}]
-    }))
-    .expect("graph");
+                   "command": {"kind": "run", "command": ["true"]}});
+    let run = wants(run_of(JUDGE, content), "gpu", "gpu");
     let id = JUDGE.to_string();
-    let attempt = store_op(ctx, |s| {
-        s.submit_graph(1, spec, 0).unwrap();
-        s.set_state(1, &id, TaskState::Running, 1).unwrap();
-        s.get(1, &id).unwrap().unwrap().attempt.unwrap().id
-    });
+    let attempt = started_in(ctx, run).attempt.unwrap().id;
     let pid = 0xFFFF_FFFE_u32;
     let MemoryValue::Json(handle) = handle_value(
         serde_json::to_value(DispatchHandle::ShellProcess { pid }).unwrap(),
@@ -764,7 +720,7 @@ fn holding_judge_with_a_saved_main_result(ctx: &RunnerContext, log: &std::path::
 #[test]
 fn one_failed_read_during_the_start_does_not_leave_the_pool_member_behind() {
     for key in [
-        "tasty.agent.typed_task.",
+        "tasty.task_run.tr-",
         "tasty.agent.run_result.",
         HANDLE_KEY_PREFIX,
     ] {

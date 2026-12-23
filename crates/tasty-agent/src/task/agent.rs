@@ -27,10 +27,6 @@ pub fn check_provider(provider: &str) -> Result<(), String> {
     ))
 }
 
-/// v1 생성 경로가 agent task 를 거절하는 문구.
-pub const AGENT_NEEDS_CONTRACT: &str =
-    "agent tasks need contract_version 2; submit them with agent.task_graph_submit";
-
 /// agent 가 일할 세션.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
@@ -56,12 +52,8 @@ pub enum AgentSession {
     },
     /// 이미 떠 있는 세션(surface)에 지시를 보낸다.
     Existing { surface_id: u32 },
-    /// 다른 agent task 가 쓴 세션에 지시를 보낸다. surface 는 dispatch 때 그 task 의 마지막 회차
-    /// 기록에서 읽는다([`session_of`]).
-    FromTask { task: String },
     /// 입력 값에 든 세션에 지시를 보낸다. `pointer` 는 입력 안에서 세션 값
-    /// (`{provider, surface_id}`, [`session_schema`])이 있는 위치다. 세션 값은 binding 이 다른 task 의
-    /// 세션(`read: session`)이나 앞 job 의 결과 문서에서 가져온다.
+    /// (`{provider, surface_id}`, [`session_schema`])이 있는 위치다.
     FromInput { pointer: String },
 }
 
@@ -72,22 +64,10 @@ fn deserialize_options<'de, D: serde::Deserializer<'de>>(
     Map::deserialize(deserializer).map(Some)
 }
 
-/// 부모 surface 없이 여는 세션의 부모 키. task 실행 기록은 그 실행(`run:<task 실행 id>`), workflow
-/// 실행의 task 는 그 실행(`run:<실행 id>`)이고, 실행 밖의 task 는 task 자신(`task:<task id>`)이다.
-/// 호스트는 이 키를 surface 가 없는 외부 부모로 다뤄, 같은 실행이 연 세션들이 한 부모 아래 모인다.
+/// 부모 surface 없이 여는 세션의 부모 키(`run:<task 실행 id>`). 호스트는 이 키를 surface 가 없는 외부
+/// 부모로 다룬다.
 pub fn task_parent(task: &super::Task) -> String {
-    let run = match &task.run {
-        Some(_) => Some(task.id.as_str()),
-        None => super::workflow::run::run_of(task),
-    };
-    parent_key(run, &task.id)
-}
-
-pub(crate) fn parent_key(run: Option<&str>, task_id: &str) -> String {
-    match run {
-        Some(run) => format!("run:{run}"),
-        None => format!("task:{task_id}"),
-    }
+    format!("run:{}", task.id)
 }
 
 /// 세션 값의 타입. agent task 가 쓴 세션을 다른 task 가 값으로 받을 때의 모양이다.
@@ -211,42 +191,7 @@ pub(crate) fn command_closes_session(command: &super::TaskCommand) -> bool {
     )
 }
 
-/// `from_task` 세션의 source 를 제출 때 검사한다. source 는 같은 provider 의 다른 agent task 여야 한다.
-pub(crate) fn check_session_source(
-    task: &super::Task,
-    source: Option<&super::Task>,
-) -> Result<(), String> {
-    let super::TaskCommand::Agent {
-        provider,
-        session: AgentSession::FromTask { task: source_id },
-        ..
-    } = &task.command
-    else {
-        return Ok(());
-    };
-    if *source_id == task.id {
-        return Err("session from_task must name another task".into());
-    }
-    let Some(source) = source else {
-        return Ok(());
-    };
-    if closes_session(source) {
-        return Err(format!(
-            "session from_task {source_id} closes its session when it ends (close_when_done)"
-        ));
-    }
-    match &source.command {
-        super::TaskCommand::Agent { provider: p, .. } if p == provider => Ok(()),
-        super::TaskCommand::Agent { provider: p, .. } => Err(format!(
-            "session from_task {source_id} runs provider '{p}', not '{provider}'"
-        )),
-        _ => Err(format!(
-            "session from_task {source_id} is not an agent task"
-        )),
-    }
-}
-
-/// v2 회차가 연결된 agent 세션과 입력 대기 상태.
+/// 회차가 연결된 agent 세션과 입력 대기 상태.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentLink {
     pub provider: String,
@@ -339,15 +284,10 @@ pub fn attempt_marker_line(attempt_token: &str) -> String {
 }
 
 /// 지시에 붙이는 입력 대기 안내. 사람의 답이 필요하면 이 명령으로 묻고 턴을 끝낸다.
-pub fn input_instructions(
-    workspace_id: u32,
-    task_id: &str,
-    attempt_id: &str,
-    token: &str,
-) -> String {
+pub fn input_instructions(task_id: &str, attempt_id: &str, token: &str) -> String {
     format!(
         "If you need a person's answer before you can finish, ask with:\n  \
-         tasty agent task-await-input --workspace {workspace_id} --id '{task_id}' \
+         tasty agent task-await-input --id '{task_id}' \
          --attempt-id '{attempt_id}' --token {token} --prompt '<question>' [--choice KEY[=LABEL]]...\n\
          Then end your turn without a result. The answer arrives as your next prompt."
     )
@@ -406,7 +346,6 @@ pub fn report_line(address: &str) -> String {
 
 /// string 이 아닌 출력을 요구하는 회차에 붙이는 제출 안내. 세션은 이 명령으로 결과를 낸다.
 pub fn submission_instructions(
-    workspace_id: u32,
     task_id: &str,
     attempt_id: &str,
     attempt_token: &str,
@@ -415,7 +354,7 @@ pub fn submission_instructions(
     let schema = serde_json::to_string(output_schema).unwrap_or_default();
     format!(
         "When you have finished, submit your result before ending your turn:\n\
-         tasty agent task-submit --workspace {workspace_id} --id '{task_id}' --attempt-id '{attempt_id}' --token '{attempt_token}' --output '<JSON>'\n\
+         tasty agent task-submit --id '{task_id}' --attempt-id '{attempt_id}' --token '{attempt_token}' --output '<JSON>'\n\
          The result must be JSON of this Tasty type: {schema}\n\
          If the command reports a type error, fix the JSON and submit again."
     )

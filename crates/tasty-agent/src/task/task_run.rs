@@ -1,8 +1,7 @@
 //! task 실행 기록. 저장된 task 정의의 판 하나를 입력 값과 함께 요청받아 돈 것이다.
 //!
-//! 기록은 [`Task`] 에 [`RunOrigin`] 이 붙은 모양이라 러너·회차·결과·종결 알림은 다른 task 와 같은 길을
-//! 쓴다. 다른 점은 관계가 없다는 것이다. 다른 task 를 기다리거나 가리키지 않고, 받은 입력이 그대로 값이며,
-//! 상태는 `ready` 에서 시작해 `waiting`·`skipped` 를 거치지 않는다. 누가 요청했는지는 적지 않는다.
+//! 다른 실행을 기다리거나 가리키지 않고, 받은 입력이 그대로 값이며, 상태는 `ready` 에서 시작한다. 누가
+//! 요청했는지는 적지 않는다.
 //!
 //! 저장 키는 `tasty.task_run.<실행 id>` 이고, 요청 키 색인 `tasty.task_run.key.<요청 키>` 가 실행 id 를
 //! 가리킨다. 둘은 한 묶음으로 쓰고 한 묶음으로 지운다. 실행 id 는 `tr-` 로 시작하므로 두 이름은 겹치지
@@ -16,7 +15,7 @@ use tasty_memory::{MemoryStorage, MemoryValue, Scope};
 
 use super::contract::{FailureStage, TASK_CONTRACT_V2, TaskContract, TaskFailure};
 use super::types::{FieldSchema, TypeKind, TypeSchema};
-use super::{GraphTaskSpec, OnFailure, Task, TaskCommand, TaskId, TaskState};
+use super::{Task, TaskCommand, TaskId, TaskState};
 use crate::pool::{HeldRef, TakeRequest};
 use crate::{AgentError, Result};
 
@@ -69,10 +68,6 @@ pub fn new_run_id() -> TaskId {
     format!("{RUN_ID_PREFIX}{}", uuid::Uuid::new_v4().simple())
 }
 
-pub(super) fn is_run_id(id: &str) -> bool {
-    id.starts_with(RUN_ID_PREFIX)
-}
-
 pub(super) fn run_key(id: &TaskId) -> Result<String> {
     crate::component_key(RUN_KEY_PREFIX, "task run id", id)
 }
@@ -120,7 +115,7 @@ impl RunDefinition {
             }
             other => refusal(other.to_string(), ""),
         };
-        let spec: GraphTaskSpec = crate::task_def::read_content(content).map_err(failed)?;
+        let spec = crate::task_def::read_content(content).map_err(failed)?;
         let input_schema = match &spec.command {
             TaskCommand::Reduce { .. } => Some(reduce_input_schema()),
             _ => spec.input_schema,
@@ -136,23 +131,16 @@ impl RunDefinition {
                 output_schema: spec.output_schema,
                 allowed_exit_codes: spec.allowed_exit_codes,
                 merge_conflict: spec.merge_conflict,
-                bindings: BTreeMap::new(),
                 input_mapping: spec.input_mapping,
                 preprocess: spec.preprocess,
                 postprocess: spec.postprocess,
-                transitions: None,
             },
         })
     }
 
     /// 이 정의로 실행할 수 있는지 본다.
     fn check(&self, task_id: &str) -> std::result::Result<(), TaskFailure> {
-        super::contract::check_contract(
-            &self.contract,
-            &self.command,
-            &OnFailure::default(),
-            |_| None,
-        )?;
+        super::contract::check_contract(&self.contract, &self.command)?;
         super::binding::check_run_inputs(task_id, &self.contract, &self.command)
     }
 
@@ -209,11 +197,9 @@ fn no_definition() -> RunDefinition {
             output_schema: None,
             allowed_exit_codes: None,
             merge_conflict: None,
-            bindings: BTreeMap::new(),
             input_mapping: None,
             preprocess: None,
             postprocess: None,
-            transitions: None,
         },
     }
 }
@@ -224,26 +210,19 @@ fn run_task(workspace_id: u32, origin: RunOrigin, found: RunDefinition, now_ms: 
         workspace_id,
         name: found.name.unwrap_or_else(|| origin.task_id.clone()),
         command: found.command,
-        depends_on: Vec::new(),
         state: TaskState::Ready,
         created_at: now_ms,
         started_at: None,
         finished_at: None,
         result: None,
-        on_failure: OnFailure::default(),
         metadata: found.metadata,
-        reserved_for_fallback: false,
-        created_by_surface: None,
-        contract: Some(found.contract),
+        contract: found.contract,
         typed_result: None,
-        graph_id: None,
         input_snapshot: None,
         accepted: None,
         report_token: None,
         attempt: None,
-        route: None,
-        skip: None,
-        run: Some(Box::new(origin)),
+        run: Box::new(origin),
     }
 }
 
@@ -267,11 +246,7 @@ pub(super) fn decode(value: MemoryValue, label: &str) -> Result<Task> {
             "has unsupported record_format {format:?} (supported: {RUN_RECORD_FORMAT})"
         )));
     }
-    let task: Task = serde_json::from_value(value["task"].take())?;
-    if task.run.is_none() || !task.is_typed() {
-        return Err(unreadable("names no task definition".into()));
-    }
-    Ok(task)
+    Ok(serde_json::from_value(value["task"].take())?)
 }
 
 /// 저장소에서 실행 기록 하나를 읽는다.

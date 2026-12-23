@@ -1,4 +1,4 @@
-//! workflow 목록 행의 출처 태그, 요약 상태, 완료 작업 수 예제.
+//! workflow 목록 행의 출처 태그, 요약 상태, 완료 job 수 예제.
 
 use tasty_icons as icons;
 use tasty_type_appearance::theme::Theme;
@@ -6,12 +6,11 @@ use tasty_ui_widgets::{ListCtrl, ListCtrlItem, TagVariant, tag};
 
 use super::{Graph, Node, Rel, Skip, Status};
 use crate::catalog::spec::{self, StageVariant, TokenChip};
+use crate::i18n::t;
 
 /// 목록 한 줄이 표현하는 workflow — 그래프 + 집계.
 pub struct Entry {
     pub graph: Graph,
-    /// 묶음의 출처(`run`·`keyed`·`connected`). 모든 행이 태그로 적는다.
-    pub kind: &'static str,
     /// 사람의 입력을 기다리는 task 수(시안 `WORKFLOW_LIST.awaiting`). rollup 은 running 그대로다.
     pub awaiting: usize,
 }
@@ -85,54 +84,34 @@ impl Entry {
             Status::Skipped
         }
     }
-
-    /// 성공·실패·취소·건너뜀을 포함한 종료 작업 수.
-    pub fn done(&self) -> usize {
-        super::done_count(&self.graph.nodes)
-    }
-
-    pub fn total(&self) -> usize {
-        self.graph.nodes.len()
-    }
 }
 
-/// 디자인 `WORKFLOW_LIST` — 이 갤러리가 가진 그래프 4 개를 목록 항목으로 접은 것.
+/// 디자인 `WORKFLOW_LIST` — 이 갤러리가 가진 그래프를 목록 항목으로 접은 것.
 pub fn entries() -> Vec<Entry> {
     vec![
         Entry {
             graph: super::build_workflow(),
-            kind: "keyed",
             awaiting: 0,
         },
         Entry {
             graph: super::index_workflow(),
-            kind: "connected",
             awaiting: 1,
         },
         Entry {
             graph: super::dense_workflow(),
-            kind: "connected",
-            awaiting: 0,
-        },
-        Entry {
-            graph: super::cycle_workflow(),
-            kind: "keyed",
             awaiting: 0,
         },
         Entry {
             graph: super::partial_workflow(),
-            kind: "keyed",
             awaiting: 0,
         },
-        // 실행은 task 가 아니라 job 을 센다. 닫힌 실행은 상태 값이 closed 다.
+        // 집계는 job 을 센다. 닫힌 실행은 상태 값이 closed 다.
         Entry {
             graph: super::run::run_workflow(),
-            kind: "run",
             awaiting: 1,
         },
         Entry {
             graph: super::run::closed_run_workflow(),
-            kind: "run",
             awaiting: 0,
         },
     ]
@@ -144,16 +123,8 @@ pub fn trailing(ui: &mut egui::Ui, theme: &Theme, entry: &Entry) {
     // 왼→오른 순서(태그 · 상태 · 카운터)를 얻으려면 거꾸로 낸다.
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = theme.workflow_row_summary_gap().value();
-        // 실행은 job 을 세고 실행의 상태 값을 뒤에 적는다.
-        let count = match &entry.graph.run {
-            Some(run) => run.row_count(),
-            None => format!(
-                "{}/{}{}",
-                entry.done(),
-                entry.total(),
-                super::skip_count_suffix(&entry.graph.nodes)
-            ),
-        };
+        // job 을 세고 실행의 상태 값을 뒤에 적는다.
+        let count = entry.graph.run.row_count();
         ui.label(
             egui::RichText::new(count)
                 .family(tasty_ui_widgets::label_font_family())
@@ -184,7 +155,13 @@ pub fn trailing(ui: &mut egui::Ui, theme: &Theme, entry: &Entry) {
                 .color(theme.workflow_phase_awaiting_label().to_egui()),
             );
         }
-        tag(ui, theme, entry.kind, TagVariant::Default, false);
+        tag(
+            ui,
+            theme,
+            t("workflow_list.kind.run"),
+            TagVariant::Default,
+            false,
+        );
     });
 }
 
@@ -232,7 +209,7 @@ pub fn list(
     hit
 }
 
-/// `rows` 섹션 Spec — 목록 행 4 종.
+/// `rows` 섹션 Spec — 목록 행.
 pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
     let entries = entries();
     spec::stage(ui, theme, StageVariant::Column, |ui| {
@@ -249,11 +226,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
             ("description", "11 — workspace · last update"),
             (
                 "trailing",
-                "origin tag · ! n needs input · rollup · done/total",
-            ),
-            (
-                "skip count",
-                "after done/total: · {n} skipped ({k} not selected) — only when n > 0, parenthesis only when k > 0 · same mono caption · workflow-row-count-fg · not clickable · also on the workflow tab header",
+                "run tag · ! n needs input · rollup · {done}/{total} jobs",
             ),
             ("counter", "mono, never a progress bar"),
             ("scope", "all workspaces, filterable"),
@@ -261,7 +234,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
         &[
             TokenChip::new(
                 "workflow-row-count-fg",
-                "done/total",
+                "jobs done/total",
                 theme.workflow_row_count_fg().to_egui(),
             ),
             TokenChip::without_color("listctrl-row-bg-hover", "hover"),
@@ -295,7 +268,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
          one branch succeeded to its end. Precedence is progress first: running → ready → \
          waiting-that-can-run → partially_failed | failed → succeeded | skipped. A failure is \
          recovered when its fallback succeeded; an end task has no downstream task, and a \
-         not-selected skip does not count as downstream. done/total counts failed tasks as done. \
+         not-selected skip does not count as downstream. \
          The gallery folds each sample graph with the same rule; docs-publish is partially_failed.",
     );
 }
@@ -305,12 +278,7 @@ mod tests {
     use super::*;
 
     fn rollup_of(graph: Graph) -> Status {
-        Entry {
-            graph,
-            kind: "keyed",
-            awaiting: 0,
-        }
-        .rollup()
+        Entry { graph, awaiting: 0 }.rollup()
     }
 
     /// 한 갈래가 끝까지 성공하고 다른 갈래가 실패하면 부분 실패다.

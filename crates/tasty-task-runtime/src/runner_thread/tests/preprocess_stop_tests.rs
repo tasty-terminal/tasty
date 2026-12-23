@@ -2,7 +2,6 @@
 //! 확인한 뒤에 점유를 놓고 다음 회차를 시작한다.
 
 use tasty_agent::runner::RunnerLoop;
-use tasty_agent::task::contract::TaskContract;
 
 use super::*;
 
@@ -52,37 +51,18 @@ impl Waiting {
         define_slots(&ctx.pools, dir.path(), "gpu", 1);
         let pid_file = dir.path().join_local("preprocess.pid");
         let script = format!("echo $$ > preprocess.pid; {script}");
-        let contract: TaskContract = serde_json::from_value(serde_json::json!({
-            "contract_version": 2,
-            "preprocess": {"command": ["sh", "-c", script], "timeout_ms": timeout_ms,
-                           "cwd": dir.path()}}))
-        .unwrap();
-        let mut contract = Some(contract);
+        let mut run = run_of(
+            "tr-prepared",
+            serde_json::json!({
+                "command": {"kind": "run", "command": ["sh", "-c", main], "cwd": dir.path()},
+                "metadata": metadata,
+                "preprocess": {"command": ["sh", "-c", script], "timeout_ms": timeout_ms,
+                               "cwd": dir.path()}}),
+        );
         if takes_gpu {
-            wants(&mut contract, "slot", "gpu");
+            run = wants(run, "slot", "gpu");
         }
-        let contract = contract.expect("a contract");
-        let task = {
-            let mut guard = mem.lock().unwrap();
-            TaskStore::new(&mut *guard, HOST_OWNER, &ctx.agent_seq)
-                .create_typed(
-                    TaskCreateOpts {
-                        created_by_surface: None,
-                        workspace_id: 1,
-                        name: "prepared".into(),
-                        command: TaskCommand::Run {
-                            command: vec!["sh".into(), "-c".into(), main.into()],
-                            cwd: Some(dir.path().to_path_buf()),
-                        },
-                        depends_on: vec![],
-                        on_failure: OnFailure::Abort,
-                        metadata,
-                        now_ms: 1000,
-                    },
-                    contract,
-                )
-                .unwrap()
-        };
+        let task = stored(&mut *mem.lock().unwrap(), run);
         Self {
             _dir: dir,
             mem,
@@ -94,11 +74,7 @@ impl Waiting {
 
     fn store<T>(&self, work: impl FnOnce(&mut TaskStore<'_>) -> T) -> T {
         let mut guard = self.mem.lock().unwrap();
-        work(&mut TaskStore::new(
-            &mut *guard,
-            HOST_OWNER,
-            &self.ctx.agent_seq,
-        ))
+        work(&mut TaskStore::new(&mut *guard, HOST_OWNER))
     }
 
     fn current(&self) -> Task {
@@ -250,7 +226,7 @@ fn a_task_retried_while_preparing_starts_again_only_after_its_preparation_ended(
     let (mut runner, first) = f.started();
     std::fs::remove_file(&f.pid_file).unwrap();
     f.cancel();
-    f.store(|store| drop(store.retry(1, &f.task.id, false, 1300).unwrap()));
+    f.store(|store| drop(store.retry(1, &f.task.id, 1300).unwrap()));
     assert_eq!(f.current().state, TaskState::Ready);
 
     f.tick(&mut runner);
@@ -421,7 +397,7 @@ fn a_retry_waits_for_a_preparation_left_by_the_last_host() {
     let mut runner = f.restored();
     std::fs::remove_file(&f.pid_file).unwrap();
     f.cancel();
-    f.store(|store| drop(store.retry(1, &f.task.id, false, 1300).unwrap()));
+    f.store(|store| drop(store.retry(1, &f.task.id, 1300).unwrap()));
     for _ in 0..3 {
         f.tick(&mut runner);
         assert_eq!(f.current().state, TaskState::Ready);
@@ -469,7 +445,7 @@ fn a_task_retried_after_it_was_listed_does_not_start_the_command_of_the_earlier_
     let (mut runner, _) = f.started();
     let listed = f.current();
     f.cancel();
-    f.store(|store| drop(store.retry(1, &f.task.id, false, 1300).unwrap()));
+    f.store(|store| drop(store.retry(1, &f.task.id, 1300).unwrap()));
     f.go();
     f.reported(&runner);
     f.tick_seeing(&mut runner, &listed);
@@ -494,7 +470,7 @@ fn a_task_retried_after_it_was_listed_does_not_start_the_command_of_the_earlier_
 #[test]
 fn a_command_waits_while_its_task_cannot_be_read() {
     use tasty_memory::testing::faults::{Faults, FaultyStore};
-    let faults = Arc::new(Faults::default().reading("tasty.agent.task."));
+    let faults = Arc::new(Faults::default().reading("tasty.task_run.tr-"));
     let mem: Arc<Mutex<dyn MemoryStorage>> = Arc::new(Mutex::new(FaultyStore::new(faults.clone())));
     let f = Waiting::stored_in(tempfile::tempdir().unwrap(), mem, UNTIL_GO, 60_000);
     let (mut runner, _) = f.started();
@@ -787,7 +763,7 @@ fn a_run_whose_handle_was_never_saved_keeps_its_pool_member_after_the_runner_is_
 fn a_handle_stays_until_the_holdings_of_its_task_are_returned() {
     use tasty_agent::budget::{self, EntryOrigin, EntryState, LedgerStore};
     use tasty_memory::testing::faults::{Faults, FaultyStore};
-    for unread in [budget::STATE_KEY, "tasty.agent.task."] {
+    for unread in [budget::STATE_KEY, "tasty.task_run.tr-"] {
         let faults = Arc::new(Faults::default().reading(unread));
         let mem: Arc<Mutex<dyn MemoryStorage>> =
             Arc::new(Mutex::new(FaultyStore::new(faults.clone())));

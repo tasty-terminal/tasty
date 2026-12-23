@@ -5,20 +5,19 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 use tasty_utils::local_path::LocalPathExt as _;
 
-use serde_json::json;
 use tasty_agent::TaskState;
 use tasty_agent::runner::RunnerLoop;
-use tasty_agent::task::{TaskGraphSpec, TaskStore};
+use tasty_agent::task::TaskStore;
 
 use super::super::tests::fresh_ctx;
 use super::super::*;
+use crate::test_runs::{read_in, run_of, sh, stored_in};
 
 const DIR_ENV: &str = "TASTY_RUN_ENV_TEST_DIR";
 
 fn store_op<R>(ctx: &RunnerContext, f: impl FnOnce(&mut TaskStore) -> R) -> R {
     ctx.with_store(|mem| {
-        let seq = ctx.agent_seq.clone();
-        let mut store = TaskStore::new(mem, HOST_OWNER, seq.as_ref());
+        let mut store = TaskStore::new(mem, HOST_OWNER);
         f(&mut store)
     })
 }
@@ -34,13 +33,8 @@ fn run_task_env_helper() {
     // 번들 Claude·Codex 플러그인이 설치·활성인 상태처럼 선언을 공용 표에 올린다.
     tasty_test_support::strip_env_keys::install_bundled_plugin_rules();
     let (_td, ctx) = fresh_ctx();
-    let spec: TaskGraphSpec = serde_json::from_value(json!({
-        "contract_version": 2,
-        "tasks": [{"id": "dump", "command": {"kind": "run",
-                   "command": ["sh", "-c", format!("env > '{}'", out.display())]}}]
-    }))
-    .expect("graph");
-    store_op(&ctx, |s| s.submit_graph(1, spec, 0).unwrap());
+    let dump = sh(&format!("env > '{}'", out.display()));
+    stored_in(&ctx, run_of("tr-dump", dump));
     let mut runner = RunnerLoop::new(HostExecutor::new(ctx.clone()));
     let deadline = Instant::now() + Duration::from_secs(20);
     let mut task = None;
@@ -48,7 +42,7 @@ fn run_task_env_helper() {
     assert!(
         tasty_utils::test_wait::holds_by_every(deadline, Duration::from_millis(10), |last| {
             if !last {
-                let snapshot = store_op(&ctx, |s| s.list(1).unwrap());
+                let snapshot = store_op(&ctx, |s| s.list_in(1).unwrap());
                 let (a, b) = (ctx.clone(), ctx.clone());
                 runner.tick(
                     1,
@@ -58,7 +52,7 @@ fn run_task_env_helper() {
                     move |ws, id, c, n| store_op(&b, |s| s.complete(ws, id, c, n).map(|_| ())),
                 );
             }
-            let t = store_op(&ctx, |s| s.get(1, &"dump".to_string()).unwrap().unwrap());
+            let t = read_in(&ctx, "tr-dump");
             let done = t.state.is_terminal();
             task = Some(t);
             done

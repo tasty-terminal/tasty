@@ -7,9 +7,7 @@ use std::sync::atomic::AtomicBool;
 use tasty_agent::TaskId;
 use tasty_agent::runner::{DispatchHandle, RunnerLoop};
 
-use super::{
-    Unread, judge_at_start, judge_left_runs, resettle_waiting_tasks, restart_holders, settle,
-};
+use super::{Unread, judge_at_start, judge_left_runs, restart_holders, settle};
 use crate::runner_host::{HostExecutor, RunnerContext};
 
 /// 남은 회차를 정리하고 복원한 러너와, 읽지 못해 아직 판정하지 못한 회차.
@@ -44,9 +42,6 @@ pub(super) fn retry_unread(
             || runner.spawned.contains_key(id)
             || runner.executor.watches(id)
     });
-    if unread.settles() {
-        resettle_waiting_tasks(ctx, workspace_id, unread);
-    }
     take_over(ctx, workspace_id, runner, reloaded, unread);
 }
 

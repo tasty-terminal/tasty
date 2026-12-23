@@ -246,6 +246,8 @@ pub struct CommandLifecycle {
     /// 호출자에게 나간 답이 끝난 방식. 기다리는 쪽이 답을 받거나 스스로 만든 순간 채우고, 느린
     /// 요청 링의 호스트 줄이 같은 칸을 들어 읽는다(docs/architecture/ipc-server.md#느린-요청-추적).
     outcome: HostOutcomeCell,
+    /// 답을 기다리던 연결을 상대가 닫았다.
+    caller_left: std::sync::atomic::AtomicBool,
 }
 
 impl CommandLifecycle {
@@ -302,6 +304,15 @@ impl LifecycleHandle {
             Some(err) => HostOutcome::Error { code: err.code },
             None => HostOutcome::Ok,
         });
+    }
+
+    /// 답을 기다리던 연결을 상대가 닫았다. 대기 기한이 지난 것은 여기에 들지 않는다.
+    pub fn mark_caller_left(&self) {
+        self.0.caller_left.store(true, Ordering::Release);
+    }
+
+    pub fn caller_left(&self) -> bool {
+        self.0.caller_left.load(Ordering::Acquire)
     }
 
     /// 응답 봉투 없이 끝난 갈래(주입 경로의 상한 만료)를 코드로 적는다.

@@ -19,7 +19,6 @@ pub(super) fn debug_command_to_method_params(
             "network.debug_outbox_push",
             serde_json::json!({ "body": { "text": text } }),
         ),
-        DebugCommands::TaskRuns { call } => ("debug.task_runs", call.clone()),
         DebugCommands::ImeEnable => ("surface.ime_enable", serde_json::json!({})),
         DebugCommands::ImeDisable => ("surface.ime_disable", serde_json::json!({})),
         DebugCommands::ImePreedit { text, cursor } => (

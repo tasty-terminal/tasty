@@ -1,18 +1,18 @@
 //! 실행 handle 을 저장하지 못한 회차. 저장소가 다시 쓰기를 받으면 다음 tick 에 저장해, 그 뒤에 호스트가
 //! 꺼져도 남은 프로세스를 찾을 수 있게 한다. 저장 실패는 실제 저장소에서 주입한다.
 
-use std::sync::atomic::{AtomicBool, AtomicU64};
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use serde_json::json;
 use tasty_agent::runner::{DispatchHandle, TaskExecutor};
-use tasty_agent::task::TaskCreateOpts;
-use tasty_agent::{OnFailure, Task, TaskCommand, TaskId, TaskState, TaskStore};
+use tasty_agent::{Task, TaskId, TaskStore};
 use tasty_memory::testing::faults::{Faults, FaultyStore};
 use tasty_memory::{HOST_OWNER, MemoryStorage, MemoryValue, PutOpts, Scope};
 
 use super::{HostExecutor, RunnerContext, handle_key};
 use crate::pool::fixture::{define_slots, task_takes, wants};
+use crate::test_runs::{run_of, sh, started_in};
 
 /// 고장을 넣을 수 있는 저장소 위의 문맥. 요소 1개짜리 풀 `gpu` 를 둔다. 돌려준 폴더는 풀 정의가 있는
 /// 곳이라 시험이 끝날 때까지 쥔다.
@@ -22,7 +22,6 @@ fn ctx(faults: &Arc<Faults>) -> (tempfile::TempDir, RunnerContext) {
     let ctx = RunnerContext {
         scope_stopping: Arc::new(AtomicBool::new(false)),
         memory: tasty_memory::writer::MemoryAccess::inline(memory),
-        agent_seq: Arc::new(AtomicU64::new(0)),
         host_ipc: Arc::new(OnceLock::new()),
         network: Arc::default(),
         task_waker_hub: Arc::new(crate::task_waker::TaskWakerHub::new()),
@@ -49,45 +48,14 @@ fn saved(ctx: &RunnerContext, id: &str) -> Option<serde_json::Value> {
     }
 }
 
-/// 풀 `gpu` 의 요소를 하나 쥐고 도는 task.
 fn running(ctx: &RunnerContext) -> Task {
-    let seq = ctx.agent_seq.clone();
-    let task = ctx.with_store(|mem| {
-        let mut store = TaskStore::new(&mut *mem, HOST_OWNER, seq.as_ref());
-        let opts = TaskCreateOpts {
-            created_by_surface: None,
-            workspace_id: 1,
-            name: "unsaved".into(),
-            command: TaskCommand::Run {
-                command: vec!["true".into()],
-                cwd: None,
-            },
-            depends_on: vec![],
-            on_failure: OnFailure::Abort,
-            metadata: serde_json::Value::Null,
-            now_ms: 1000,
-        };
-        let mut contract = None;
-        wants(&mut contract, "gpu", "gpu");
-        let id = store
-            .create_typed(opts, contract.expect("a contract"))
-            .unwrap()
-            .id;
-        store.set_state(1, &id, TaskState::Running, 1100).unwrap();
-        store.get(1, &id).unwrap().unwrap()
-    });
+    let task = started_in(ctx, wants(run_of("tr-unsaved", sh("true")), "gpu", "gpu"));
     task_takes(&ctx.pools, "gpu", 1, &task.id);
     task
 }
 
 fn cancel(ctx: &RunnerContext, id: &TaskId) -> Task {
-    let seq = ctx.agent_seq.clone();
-    ctx.with_store(|mem| {
-        TaskStore::new(mem, HOST_OWNER, seq.as_ref())
-            .cancel(1, id, 1200)
-            .unwrap()
-            .0
-    })
+    ctx.with_store(|mem| TaskStore::new(mem, HOST_OWNER).cancel(1, id, 1200).unwrap())
 }
 
 /// 풀 `gpu` 의 요소를 쥔 주인 수.

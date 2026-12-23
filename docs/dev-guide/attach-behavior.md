@@ -1057,9 +1057,9 @@ capture·Git·markdown의 custom control event 태그 검사는 client wire 파�
 
 중계는 요청자에게 짧은 수명의 경로 식별자를 발급한다. 다음 요청 때 같은 연결 세대와 시작 기준의 점유를 다시 확인한다. 연결이 달라졌거나 예상한 프로세스가 응답하지 않으면 결과를 합치지 않는다. 그래프를 연 쪽이 조각과 mirror 별칭을 합친다. 한 조회의 상한은 8홉과 64개 요청이며 한 프레임은 512KiB 이하이다. 연결되지 않은 노드, 구버전, 거절과 시간 초과는 끊긴 구간으로 반환한다.
 
-원격 workflow 조회(`graph_workflow_request`·`graph_workflow_result`)는 `ipc.stream.graph-hop`과 같은 hello·peer를 쓰지만, descriptor에 `ipc.stream.graph-hop.workflow`를 함께 실은 서버에만 보낸다. 공용 graph-hop 버전은 그대로라 이 capability가 없는 이전 서버와도 자식 그래프 조회는 되고, workflow 조회만 `unsupported`로 보인다. 이전 client가 보내는 옛 이름의 조회는 새 서버가 알아보지 못해 버리므로 그 client에서는 응답 없이 `timeout`으로 보인다. 연결은 끊지 않는다. 원격 workflow 조회는 요청한 workspace의 holder만 사용할 수 있다. 결과를 보낼 때 점유를 다시 확인한다. UI는 원격 작업을 원래 workspace의 workflow로 묶고, 생성 터미널과 입력 대기 세션을 현재 mirror 번호에 대응시킨다.
+원격 workflow 조회(`graph_workflow_request`·`graph_workflow_result`)는 `ipc.stream.graph-hop`과 같은 hello·peer를 쓰지만, descriptor에 `ipc.stream.graph-hop.workflow`를 함께 실은 서버에만 보낸다. 공용 graph-hop 버전은 그대로라 이 capability가 없는 이전 서버와도 자식 그래프 조회는 되고, workflow 조회만 `unsupported`로 보인다. 이전 client가 보내는 옛 이름의 조회는 새 서버가 알아보지 못해 버리므로 그 client에서는 응답 없이 `timeout`으로 보인다. 연결은 끊지 않는다. 원격 workflow 조회는 그 호스트의 workspace를 점유한 holder만 사용할 수 있다. 요청에 적은 workspace의 점유를 접수할 때와 결과를 보낼 때 확인한다. 답은 workspace가 아니라 호스트의 workflow 실행 전부와 그 task 실행이고, 실행의 입력 값·job의 결과·명령의 인자는 뺀다. UI는 입력 대기 세션을 현재 mirror 번호에 대응시킨다.
 
-결과의 `budget_waits`에는 서버의 예산 게이트가 미룬 task와 그 이유, 몫이 잡힌 상대 요청을 싣는다. 대기가 없거나 프레임 상한에 자리가 없으면 필드를 뺀다. 이 필드가 없는 이전 서버의 결과도 그대로 읽고, 이전 client는 모르는 필드를 무시하므로 capability와 버전은 올리지 않는다. client가 모르는 이유가 든 대기는 건너뛰고 그 task를 일반 Ready로 그린다.
+예산 게이트가 미룬 task의 이유와 몫이 잡힌 상대 요청은 그 task 실행의 `budget_wait`에 실린다.
 
 ### 한 인스턴스의 두 역할
 

@@ -13,7 +13,7 @@ use tasty_ipc::dispatch::DispatchStats;
 use tasty_ipc::protocol::JsonRpcResponse;
 use tasty_ipc::server::{Claim, IpcCommand};
 
-use super::{create, dispatch, existing, ours, v2};
+use super::{create, dispatch, existing, ours, untyped};
 use crate::agent_turns::{TurnEnd, TurnEvent};
 use crate::runner_host::late_answer::DISPATCH_OUTCOME_UNKNOWN;
 use crate::runner_host::scripted_ipc::{self, Step};
@@ -34,7 +34,7 @@ fn reply(cmd: IpcCommand, result: Value) {
 }
 
 fn stored(ctx: &RunnerContext, task_id: &str) -> Option<DispatchHandle> {
-    load_dispatch_handle(ctx, 1, task_id)
+    load_dispatch_handle(ctx, task_id)
 }
 
 /// 지연된 handler 가 결국 지시를 전달했다. 다시 보내지 않고 늦은 응답을 받아 그 턴을 이어 간다.
@@ -43,7 +43,7 @@ fn a_tell_that_answers_past_the_bound_is_not_sent_again() {
     let (_td, ctx) = fresh_ctx();
     let ipc = scripted_ipc::install(&ctx, vec![Step::Hold], true);
     let mut exec = HostExecutor::new(ctx.clone());
-    let task = create(&ctx, existing(), v2());
+    let task = create(&ctx, existing(), untyped());
     let h = dispatch(&mut exec, &ctx, &task);
     match exec.poll(&h) {
         PollOutcome::Active => {}
@@ -100,7 +100,7 @@ fn a_tell_that_expired_in_the_queue_is_sent_again() {
         true,
     );
     let mut exec = HostExecutor::new(ctx.clone());
-    let task = create(&ctx, existing(), v2());
+    let task = create(&ctx, existing(), untyped());
     let h = dispatch(&mut exec, &ctx, &task);
     match exec.poll(&h) {
         PollOutcome::Active => {}
@@ -135,7 +135,7 @@ fn a_tell_whose_channel_closes_after_it_started_is_an_unknown_outcome() {
     let (_td, ctx) = fresh_ctx();
     let ipc = scripted_ipc::install(&ctx, vec![Step::Hold], true);
     let mut exec = HostExecutor::new(ctx.clone());
-    let task = create(&ctx, existing(), v2());
+    let task = create(&ctx, existing(), untyped());
     let h = dispatch(&mut exec, &ctx, &task);
     assert!(matches!(exec.poll(&h), PollOutcome::Active));
     drop(ipc.rx.try_recv().expect("the tell was held"));
@@ -155,7 +155,7 @@ fn a_tell_that_fails_late_fails_the_attempt() {
     let (_td, ctx) = fresh_ctx();
     let ipc = scripted_ipc::install(&ctx, vec![Step::Hold], true);
     let mut exec = HostExecutor::new(ctx.clone());
-    let task = create(&ctx, existing(), v2());
+    let task = create(&ctx, existing(), untyped());
     let h = dispatch(&mut exec, &ctx, &task);
     assert!(matches!(exec.poll(&h), PollOutcome::Active));
     let tell = ipc.rx.try_recv().expect("the tell was held");

@@ -1,4 +1,4 @@
-//! 최상위 조립 — 헤더 + (사이클 배너) + 공통 그래프 캔버스 + 상세.
+//! 최상위 조립 — 헤더 + 공통 그래프 캔버스 + 상세.
 //!
 //! 상세는 넓은 화면에서 우측 고정폭 패널, 좁은 화면에서 하단 시트다. 자리는 공통
 //! 그래프 뷰가 나누고 **콘텐츠는 어느 쪽이든 [`super::detail::draw_detail`] 하나**다.
@@ -71,10 +71,6 @@ pub fn draw_workflow_graph(
         .as_ref()
         .expect("non-empty graph checked above");
 
-    if let Some(cycle) = &graph.cycle {
-        chrome::draw_cycle_banner(ui, theme, cycle);
-    }
-
     let cfg = layout_config(theme, *target.direction);
     let layout = view.canvas.layout(Some(graph), &cfg);
     let bounds = tasty_ui_widgets::GraphView::node_bounds(
@@ -105,12 +101,13 @@ pub fn draw_workflow_graph(
         ui,
         theme,
         selected.as_deref(),
-        |ui, key| match (graph.index_of(key), graph.frame_index_of(key), &graph.run) {
-            (Some(i), _, _) => draw_detail(ui, theme, graph, &graph.nodes[i], now),
-            (None, Some(j), Some(run)) => run
+        |ui, key| match (graph.index_of(key), graph.frame_index_of(key)) {
+            (Some(i), _) => draw_detail(ui, theme, graph, &graph.nodes[i], now),
+            (None, Some(j)) => graph
+                .run
                 .jobs
                 .get(j)
-                .and_then(|job| draw_job_detail(ui, theme, graph, run, job)),
+                .and_then(|job| draw_job_detail(ui, theme, graph, &graph.run, job)),
             _ => None,
         },
         |ui, full_width| {

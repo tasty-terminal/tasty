@@ -5,6 +5,7 @@ use tasty_ui_widgets::{
     Button, ButtonVariant, ControlSize, TagVariant, drawer_body, drawer_mono_row,
     drawer_row as row, drawer_section as section, drawer_text_block, margin_all, tag, vspace,
 };
+use tasty_workflow_runtime::view::FailurePolicy;
 
 use super::model::{
     NodeSkip, WorkflowGraphData, WorkflowNodeData, WorkflowRelation, WorkflowStatus, format_clock,
@@ -61,14 +62,12 @@ pub fn draw_detail(
         }
         unknown_reason(ui, theme, node);
 
-        if let Some(job) = &node.job {
-            row(ui, theme, t("workflow.detail.job"), &job.name);
-        }
+        row(ui, theme, t("workflow.detail.job"), &node.job.name);
         row(
             ui,
             theme,
             t("workflow.detail.on_failure"),
-            &on_failure_label(node.on_failure_kind),
+            on_failure_label(node.on_failure),
         );
         if let Some(started) = node.started_at {
             row(
@@ -112,16 +111,20 @@ pub fn draw_detail(
         if let Some(code) = node.exit_code {
             row(ui, theme, t("workflow.detail.exit_code"), &code.to_string());
         }
-        drawer_mono_row(ui, theme, t("workflow.detail.task_id"), &node.id);
+        if let Some(task_run) = &node.task_run {
+            drawer_mono_row(ui, theme, t("workflow.detail.task_run"), task_run);
+        }
 
         // human_input task 는 프로세스도 세션도 없어 명령과 출력 블록이 없다.
-        if node.command_kind != "human_input" {
+        if node.command_kind.as_deref() != Some("human_input")
+            && let Some(command) = &node.command_text
+        {
             vspace(ui, theme.spacing_sm);
             drawer_text_block(
                 ui,
                 theme,
                 t("workflow.detail.command"),
-                &node.command_text,
+                command,
                 theme.workflow_detail_out_max_height(),
                 None,
             );
@@ -193,9 +196,7 @@ fn from_job_sources<'a>(
     graph: &'a WorkflowGraphData,
     node: &WorkflowNodeData,
 ) -> Vec<&'a super::model::JobData> {
-    let Some(run) = &graph.run else {
-        return Vec::new();
-    };
+    let run = &graph.run;
     let Some(index) = graph.nodes.iter().position(|n| n.id == node.id) else {
         return Vec::new();
     };
@@ -209,9 +210,7 @@ fn from_job_sources<'a>(
 
 /// 아직 열리지 않은 job 의 task, job 이 시작하지 않아 건너뛴 task 의 한 줄 안내.
 fn job_note(ui: &mut egui::Ui, theme: &Theme, node: &WorkflowNodeData) {
-    let Some(job) = &node.job else {
-        return;
-    };
+    let job = &node.job;
     let text = if node.waits_for_its_job() {
         t_fmt("workflow.detail.job_pending_note", &job.name)
     } else if node.status == WorkflowStatus::Skipped && node.skip == Some(NodeSkip::JobNotStarted) {
@@ -283,13 +282,9 @@ fn status_header(ui: &mut egui::Ui, theme: &Theme, node: &WorkflowNodeData, now_
                 .size(theme.font_size_caption.value())
                 .color(label_fg.to_egui()),
         );
-        tag(
-            ui,
-            theme,
-            kind_label(node.command_kind),
-            TagVariant::Default,
-            false,
-        );
+        if let Some(kind) = &node.command_kind {
+            tag(ui, theme, kind_label(kind), TagVariant::Default, false);
+        }
     });
 }
 
@@ -325,14 +320,16 @@ fn awaiting_notice(
                 )
                 .wrap(),
             );
-            open = Button::new(t("workflow.detail.open_session"))
-                .variant(ButtonVariant::Secondary)
-                .size(ControlSize::Sm)
-                .show(ui, theme)
-                .clicked();
+            if surface.is_some() {
+                open = Button::new(t("workflow.detail.open_session"))
+                    .variant(ButtonVariant::Secondary)
+                    .size(ControlSize::Sm)
+                    .show(ui, theme)
+                    .clicked();
+            }
         });
     vspace(ui, theme.spacing_sm);
-    open.then_some(surface)
+    surface.filter(|_| open)
 }
 
 /// 알 수 없음의 이유와 그래프를 잇는 방법.
@@ -369,10 +366,10 @@ fn dependency_row(ui: &mut egui::Ui, theme: &Theme, dep: &WorkflowNodeData, rel:
     jump_row(ui, theme, (dep.status.glyph(), bar), &dep.name, rel)
 }
 
-fn on_failure_label(kind: &str) -> String {
-    match kind {
-        "continue_downstream" => t("workflow.on_failure.continue_downstream").to_string(),
-        "fallback" => t("workflow.on_failure.fallback").to_string(),
-        _ => t("workflow.on_failure.abort").to_string(),
+fn on_failure_label(policy: FailurePolicy) -> &'static str {
+    match policy {
+        FailurePolicy::Abort => t("workflow.on_failure.abort"),
+        FailurePolicy::ContinueDownstream => t("workflow.on_failure.continue_downstream"),
+        FailurePolicy::Fallback => t("workflow.on_failure.fallback"),
     }
 }

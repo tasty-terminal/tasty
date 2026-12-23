@@ -7,19 +7,19 @@ pub mod agent_turns;
 pub mod budget;
 pub mod completion;
 pub mod event_feed;
-pub mod graph_view;
 pub mod hook_wait;
 pub mod pool;
 #[cfg(all(test, unix))]
 mod process_gone_tests_support;
 mod report;
+pub mod run_card;
+mod run_watch;
 pub(crate) mod runner_host;
 pub(crate) mod runner_thread;
 pub mod script_exec;
 mod service;
 mod store_call;
 pub mod task;
-pub mod task_output_ref;
 pub mod task_runs;
 mod task_tx;
 pub mod task_waker;
@@ -30,9 +30,11 @@ mod terminal_recovery;
 #[cfg(test)]
 #[path = "tests/terminal_recovery_tests.rs"]
 mod terminal_recovery_tests;
-mod workflow_run;
+#[cfg(test)]
+#[path = "tests/runs.rs"]
+pub(crate) mod test_runs;
 pub mod workflow_workspace;
-pub use report::ReportSelection;
+pub use run_watch::RunWatcher;
 pub use runner_thread::{RunnerRegistry, RunnerStatus, RunnerStopObservation, RunnerStopReceipt};
 pub use service::{TaskAwaiter, TaskScope, TaskService};
 pub use store_call::FromBlocked;

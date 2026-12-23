@@ -1,4 +1,4 @@
-//! v2 task 의 후처리 슬롯 — 본 작업 뒤 CLI 하나를 실행해 stdout 을 최종 출력으로 수집한다.
+//! task 의 후처리 슬롯 — 본 작업 뒤 CLI 하나를 실행해 stdout 을 최종 출력으로 수집한다.
 //!
 //! 이 모듈은 계약(선언·검증), stdin 에 쓸 JSON 문서 조립, stdout 해석, 실행 보고 형식만 다룬다.
 //! 프로세스 실행·시간 제한·취소는 호스트 실행기가 맡는다. 모델 접속·인증·질문 작성은 호출하는
@@ -496,7 +496,7 @@ impl PostprocessProgress {
 }
 
 impl Task {
-    /// Running 인 v2 task 가 후처리 단계에 있으면 그 이름(`postprocessing`·`retry_wait`).
+    /// Running 인 실행이 후처리 단계에 있으면 그 이름(`postprocessing`·`retry_wait`).
     pub fn postprocess_phase(&self) -> Option<&'static str> {
         if !matches!(self.state, super::TaskState::Running) {
             return None;
@@ -537,7 +537,7 @@ pub struct PostprocessRaw {
     pub failed_runs: Vec<PostprocessRunSummary>,
 }
 
-/// 마지막 후처리 보고로 v2 결과를 확정한다. 출력 후보가 출력 타입에 맞지 않으면
+/// 마지막 후처리 보고로 결과를 확정한다. 출력 후보가 출력 타입에 맞지 않으면
 /// `output_validation` 실패, 후처리가 실패했으면 `postprocess` 실패다.
 pub fn finalize_postprocessed(
     task: &Task,

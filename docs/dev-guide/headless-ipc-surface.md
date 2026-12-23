@@ -16,7 +16,7 @@ plugin 전용 `webview.set_zoom`도 두 빌드에서 같은 확인과 응답으�
 
 ## memory writer 응답
 
-헤드리스의 `memory.*` · `memory.secret.*` · `surface.meta.*` · `approval.*` · `agent.barrier_*` · `agent.rate_limit_*` · `agent.task_*` · `agent.task_graph_*` · `agent.workflow_*` · `agent.report_append` · `agent.task_submit` · telemetry 조회와 `telemetry.cap.*` · `plugin.audit_query` · `plugin.audit_summary` · `session.*` · `plugin.list_agent_permissions` · `surface.commands` · `surface.last_command` · `surface.command_at` 응답도 GUI와 같다. 핸들러가 memory writer에 요청을 넣고, headless 루프가 회차마다 결과를 거두어 IPC 연결이나 plugin 호출에 응답한다. writer가 끝나면 journal 깨우기 이벤트로 루프를 깨운다. 종료 때는 writer를 join하며 남은 응답을 보낸다. writer를 거치며 생기는 경우의 응답은 다음과 같다([저장 계약](../design/systems/storage-contract.md#ipc-응답)).
+헤드리스의 `memory.*` · `memory.secret.*` · `surface.meta.*` · `approval.*` · `agent.barrier_*` · `agent.rate_limit_*` · `agent.task_*` · `agent.workflow_*` · `agent.report_append` · telemetry 조회와 `telemetry.cap.*` · `plugin.audit_query` · `plugin.audit_summary` · `session.*` · `plugin.list_agent_permissions` · `surface.commands` · `surface.last_command` · `surface.command_at` 응답도 GUI와 같다. 제출과 자리에 대한 명령(`agent.task_{create,cancel,retry}` · `agent.workflow_{submit,validate,cancel,retry,delete}`)은 workflow 엔진 스레드의 답을 기다리는 별도 스레드가, 나머지는 memory writer 가 결과를 낸다. 핸들러가 memory writer에 요청을 넣고, headless 루프가 회차마다 결과를 거두어 IPC 연결이나 plugin 호출에 응답한다. writer가 끝나면 journal 깨우기 이벤트로 루프를 깨운다. 종료 때는 writer를 join하며 남은 응답을 보낸다. writer를 거치며 생기는 경우의 응답은 다음과 같다([저장 계약](../design/systems/storage-contract.md#ipc-응답)).
 
 | 경우 | 코드 | 메시지 | `error.data` |
 |---|---|---|---|
@@ -226,7 +226,7 @@ GUI 조건에 따른다. 헤드리스는 창이 없다는 이유로 권한 요�
 | `timer.list` | `App` 의 TimerHub — 무엇이 인스턴스를 깨우는가 |
 | `clipboard.set_text` | `Core` 의 클립보드 포트. 없는 환경이면 포트가 실패를 돌려주고 그것이 사실이다 |
 | `remote.workspaces` | 인자만 읽는다. App 상태를 하나도 안 본다 |
-| `agent.task_await` | 이 engine 의 `TaskScope` 가 가진 완료 대기 허브 + task 순번 |
+| `agent.task_await` | 이 engine 의 `TaskScope` 가 가진 완료 대기 허브 |
 | `approval.await` | 이 engine 의 `approval_store` |
 | `events.fetch` | `App.plugin_manager` 의 이벤트 버스 링. `wait_ms` 대기는 워커로 나가 dispatch 루프를 안 막는다. **이벤트를 넣는 경로도 필요하다** — `agent` 사건 큐를 버스로 옮기는 드레인이 데몬 루프(`run_headless`)의 맨 위에도 있어야 하고, 두 조합이 같은 함수를 쓴다(`app::agent_events`) |
 | `system.shutdown` | 데몬을 멈춘다(debug 전용). 응답을 먼저 보내고 run loop 를 끊는다 |

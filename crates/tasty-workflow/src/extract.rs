@@ -7,6 +7,7 @@
 use std::collections::BTreeMap;
 
 use serde_json::{Map, Value, json};
+use tasty_contract::types::TypeSchema;
 
 use crate::binding::escape;
 use crate::error::{DefinitionError, Error, Result};
@@ -15,6 +16,8 @@ use crate::ports::{SaveError, TaskRuns};
 /// 자리가 적는 키. task 내용에는 쓸 수 없다.
 const SLOT_ONLY_KEYS: [&str; 5] = ["id", "depends_on", "bindings", "on_failure", "transitions"];
 const MAX_TASK_NAME_LEN: usize = 64;
+/// task 하나의 타입 선언에서 이름을 풀어 적는 횟수의 상한.
+const MAX_INLINED_TYPES: usize = 1000;
 /// 단독 실행의 job id 와 결과 이름.
 const STANDALONE_JOB: &str = "task";
 const STANDALONE_OUTPUT: &str = "output";
@@ -148,78 +151,99 @@ impl Saver<'_> {
         Ok(id)
     }
 
-    /// 내용 하나를 저장한다. 이름이 없으면 정의에서의 이름을 붙이고, 정의의 `types` 가운데 내용이
-    /// 참조하는 것을 함께 넣는다. 그래서 저장한 task 는 이 정의 없이도 읽힌다.
+    /// 내용 하나를 저장한다. 이름이 없으면 정의에서의 이름을 붙이고, 내용이 이름으로 가리키는 타입은
+    /// 정의의 `types` 에서 찾아 풀어 적는다. 그래서 저장한 task 는 이 정의 없이도 읽힌다.
     fn save(&self, content: &Value, name: &str, at: &str) -> Result<String> {
         let mut fields = check_content(content, at)?.clone();
         fields
             .entry("name")
             .or_insert_with(|| Value::String(name.to_string()));
-        let copied = self.copy_types(&mut fields);
+        if let Some(types) = self.types {
+            let mut inliner = Inliner::new(types);
+            for key in ["input_schema", "output_schema"] {
+                if let Some(schema) = fields.get_mut(key) {
+                    inliner
+                        .inline(schema)
+                        .map_err(|why| DefinitionError::new(why, format!("{at}/{key}")))?;
+                }
+            }
+        }
         self.tasks
             .save(&Value::Object(fields))
             .map_err(|e| match e {
                 SaveError::Unavailable(e) => e.into(),
                 SaveError::Invalid { message, location } => {
-                    let from_types = copied
-                        .iter()
-                        .any(|t| location.starts_with(&format!("/types/{}", escape(t))));
-                    let location = if from_types {
-                        location
-                    } else {
-                        format!("{at}{location}")
-                    };
-                    DefinitionError::new(message, location).into()
+                    DefinitionError::new(message, format!("{at}{location}")).into()
                 }
             })
     }
-
-    /// 반환: 정의의 `types` 에서 가져온 이름.
-    fn copy_types(&self, content: &mut Map<String, Value>) -> Vec<String> {
-        let Some(types) = self.types else {
-            return Vec::new();
-        };
-        let mut wanted = Vec::new();
-        for key in ["input_schema", "output_schema", "types"] {
-            content.get(key).inspect(|v| refs(v, &mut wanted));
-        }
-        let mut copied: Vec<String> = Vec::new();
-        let own = content.get("types").and_then(Value::as_object);
-        let mut found = Map::new();
-        while let Some(name) = wanted.pop() {
-            if found.contains_key(&name) || own.is_some_and(|o| o.contains_key(&name)) {
-                continue;
-            }
-            // 없는 이름은 task 쪽의 타입 검사가 그 자리와 함께 거절한다.
-            if let Some(schema) = types.get(&name) {
-                refs(schema, &mut wanted);
-                found.insert(name.clone(), schema.clone());
-                copied.push(name);
-            }
-        }
-        if !found.is_empty()
-            && let Some(all) = content
-                .entry("types")
-                .or_insert_with(|| json!({}))
-                .as_object_mut()
-        {
-            all.extend(found);
-        }
-        copied
-    }
 }
 
-/// 타입 선언이 `{"ref": 이름}` 으로 가리키는 이름을 모은다.
-fn refs(schema: &Value, out: &mut Vec<String>) {
-    match schema {
-        Value::Object(m) => {
-            if let Some(name) = m.get("ref").and_then(Value::as_str) {
-                out.push(name.to_string());
-            }
-            m.values().for_each(|v| refs(v, out));
+/// 타입 선언의 `{"ref": 이름}` 을 그 이름의 선언으로 바꾼다. 없는 이름과 자기를 다시 가리키는 이름은 그대로
+/// 두며, task 의 타입 검사가 그 자리와 함께 거절한다.
+struct Inliner<'t> {
+    types: &'t Map<String, Value>,
+    /// 풀고 있는 이름.
+    open: Vec<String>,
+    replaced: usize,
+}
+
+impl<'t> Inliner<'t> {
+    fn new(types: &'t Map<String, Value>) -> Self {
+        Self {
+            types,
+            open: Vec::new(),
+            replaced: 0,
         }
-        Value::Array(items) => items.iter().for_each(|v| refs(v, out)),
-        _ => {}
+    }
+
+    fn inline(&mut self, schema: &mut Value) -> std::result::Result<(), String> {
+        let named = schema.get("ref").and_then(Value::as_str);
+        let Some(name) = named.map(str::to_string) else {
+            return self.inline_parts(schema);
+        };
+        let Some(declared) = self.types.get(&name).filter(|_| !self.open.contains(&name)) else {
+            return Ok(());
+        };
+        // 이름이 이름을 여러 번 가리키면 푼 선언이 걷잡을 수 없이 커진다.
+        self.replaced += 1;
+        if self.replaced > MAX_INLINED_TYPES {
+            return Err(format!(
+                "a task schema must not refer to named types more than {MAX_INLINED_TYPES} times"
+            ));
+        }
+        let mut declared = declared.clone();
+        self.open.push(name);
+        let inlined = self.inline(&mut declared);
+        self.open.pop();
+        inlined?;
+        let Some(fields) = declared.as_object_mut() else {
+            return Ok(());
+        };
+        // 참조 쪽의 표기는 그대로 옮긴다. null 을 이미 받거나 받을 수 없는 타입에는 `nullable` 을 쓰지 못한다.
+        let plain = matches!(
+            fields.get("type").and_then(Value::as_str),
+            Some("json" | "unit" | "pool_element")
+        );
+        for (key, value) in schema.as_object().into_iter().flatten() {
+            let unused = key == "nullable" && (plain || value == &Value::Bool(false));
+            if key != "ref" && !unused {
+                fields.insert(key.clone(), value.clone());
+            }
+        }
+        *schema = declared;
+        Ok(())
+    }
+
+    /// 필드와 항목의 선언. `default` 는 값이므로 보지 않는다.
+    fn inline_parts(&mut self, schema: &mut Value) -> std::result::Result<(), String> {
+        let fields = schema.get_mut("fields").and_then(Value::as_object_mut);
+        for field in fields.into_iter().flat_map(Map::values_mut) {
+            self.inline(field)?;
+        }
+        schema
+            .get_mut("items")
+            .map_or(Ok(()), |items| self.inline(items))
     }
 }
 
@@ -269,4 +293,38 @@ pub fn standalone(definition: &Value, name: &str) -> Checked<Value> {
         }]),
     );
     Ok(Value::Object(out))
+}
+
+/// 저장된 task 하나만 실행하는 정의를 만든다. 자리 id 는 [`STANDALONE_JOB`] 이고, `input` 은 그 task 의
+/// 입력 타입이다. 입력 필드가 그대로 실행 입력이 되고 출력은 job `task` 의 결과 `output` 이다.
+pub fn single(task_id: &str, input: &TypeSchema, name: Option<&str>) -> Checked<Value> {
+    let refuse = |why: String| DefinitionError::new(why, "/input_schema");
+    let schema = serde_json::to_value(input).map_err(|e| refuse(e.to_string()))?;
+    let fields = match schema.get("fields").and_then(Value::as_object) {
+        Some(fields) => fields.clone(),
+        None if *input == TypeSchema::unit() => Map::new(),
+        None => {
+            return Err(refuse(
+                "a task can run alone only with an object input_schema or none".into(),
+            ));
+        }
+    };
+    let bindings: Map<String, Value> = fields
+        .keys()
+        .map(|field| (field.clone(), json!({ "from_input": field })))
+        .collect();
+    let slot = json!({"id": STANDALONE_JOB, "task": task_id, "bindings": bindings});
+    let mut out = json!({
+        "contract_version": 2,
+        "inputs": fields,
+        "jobs": [{
+            "id": STANDALONE_JOB,
+            "graph": {"tasks": [slot]},
+            "result": {STANDALONE_OUTPUT: {"from_task": STANDALONE_JOB}},
+        }],
+    });
+    if let Some(name) = name {
+        out["name"] = json!(name);
+    }
+    Ok(out)
 }

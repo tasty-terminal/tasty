@@ -1,4 +1,4 @@
-//! workflow 캔버스의 줌 버튼, 미니맵, 순환 경고, 표시 상세도 안내.
+//! workflow 캔버스의 줌 버튼, 미니맵, 표시 상세도 안내.
 
 use tasty_dag_layout::Orientation;
 use tasty_icons as icons;
@@ -10,57 +10,6 @@ use tasty_ui_widgets::{
 use super::Plot;
 use super::canvas::{SamplePainter, chrome_labels, node_size};
 use crate::catalog::spec::{self, StageVariant, TokenChip};
-
-/// 사이클 경고 — 캔버스 상단 전폭에 고정. 그래프는 뒤에서 계속 그려진다.
-pub fn paint_cycle_banner(ui: &mut egui::Ui, theme: &Theme, canvas: egui::Rect, ids: &[String]) {
-    let h = theme.workflow_cycle_height().value();
-    let rect = egui::Rect::from_min_size(canvas.min, egui::vec2(canvas.width(), h));
-    ui.painter()
-        .rect_filled(rect, 0.0, theme.workflow_cycle_bg().to_egui());
-    ui.painter().hline(
-        rect.x_range(),
-        rect.max.y,
-        egui::Stroke::new(
-            theme.border_width.value(),
-            theme.workflow_cycle_border().to_egui(),
-        ),
-    );
-
-    let pad = theme.spacing_md.value();
-    let gap = theme.spacing_sm.value();
-    let icon_side = theme.workflow_chrome_height().value() / 2.0;
-    let fg = theme.workflow_cycle_fg().to_egui();
-    icons::ALERT_TRIANGLE.image(icon_side, fg).paint_at(
-        ui,
-        egui::Rect::from_center_size(
-            egui::pos2(rect.min.x + pad + icon_side / 2.0, rect.center().y),
-            egui::vec2(icon_side, icon_side),
-        ),
-    );
-    let font = egui::FontId::proportional(theme.font_size_caption.value());
-    let lead = format!(
-        "Cycle detected — the runner will not advance {} tasks: ",
-        ids.len()
-    );
-    let x = rect.min.x + pad + icon_side + gap;
-    let lead_w = super::node::text_width(ui, &lead, &font);
-    ui.painter().text(
-        egui::pos2(x, rect.center().y),
-        egui::Align2::LEFT_CENTER,
-        &lead,
-        font,
-        fg,
-    );
-    // 첫 ID를 마지막에 반복해 순환 경로를 표시한다.
-    let path = format!("{} \u{2192} {}", ids.join(" \u{2192} "), ids[0]);
-    ui.painter().text(
-        egui::pos2(x + lead_w, rect.center().y),
-        egui::Align2::LEFT_CENTER,
-        path,
-        egui::FontId::monospace(theme.font_size_caption.value()),
-        theme.text_secondary().to_egui(),
-    );
-}
 
 /// 빈 상태 예제의 경우.
 #[derive(Clone, Copy)]
@@ -136,7 +85,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
             let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
             let map = GraphMinimap {
                 graph: &plot,
-                painter_impl: &SamplePainter { run: None },
+                painter_impl: &SamplePainter { run: &graph.run },
                 layout: &layout,
                 node_size: node_size(theme),
             };

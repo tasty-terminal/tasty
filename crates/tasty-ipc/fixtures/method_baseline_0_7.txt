@@ -26,6 +26,7 @@
 #   agent.semaphore_create, agent.semaphore_acquire, agent.semaphore_release,
 #   agent.semaphore_list, agent.semaphore_delete — lease 와 semaphore 를 자원 풀
 #   (agent.pool_*) 로 대체했다(docs/features/agent-collaboration/index.md).
+#   agent.task_graph — task 사이의 관계는 workflow 실행에만 있고 agent.workflow_get 의 `edges` 가 싣는다.
 agent.barrier_await
 agent.barrier_create
 agent.barrier_delete
@@ -40,7 +41,6 @@ agent.task_await
 agent.task_cancel
 agent.task_create
 agent.task_get
-agent.task_graph
 agent.task_list
 agent.task_reduce
 agent.task_retry

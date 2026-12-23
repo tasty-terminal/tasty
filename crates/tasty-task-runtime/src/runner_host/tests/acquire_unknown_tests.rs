@@ -1,25 +1,24 @@
 //! dispatch 의 풀 게이트 판정. 정의가 없는 풀은 실행하지 않고 실패로 끝낸다. 빈 요소가 없으면 task 의 대기
 //! 정책대로 실패하거나, 실행하지 않고 미뤘다가 요소가 돌아온 뒤의 dispatch 가 받아 한 번만 실행한다.
 
-use std::sync::atomic::{AtomicBool, AtomicU64};
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use tasty_utils::local_path::LocalPathExt as _;
 
+use tasty_agent::Task;
 use tasty_agent::runner::{DispatchOutcome, TaskExecutor};
-use tasty_agent::task::TaskCreateOpts;
-use tasty_agent::{OnFailure, Task, TaskCommand, TaskState, TaskStore};
-use tasty_memory::{HOST_OWNER, MemoryStorage, MemoryStore};
+use tasty_memory::{MemoryStorage, MemoryStore};
 
 use super::{HostExecutor, RunnerContext};
 use crate::pool::PoolManager;
 use crate::pool::fixture::{define_slots, holders, outsider_takes, wants};
+use crate::test_runs::{run_of, sh, stored_in};
 
 fn ctx_on(memory: Arc<Mutex<dyn MemoryStorage>>) -> RunnerContext {
     RunnerContext {
         scope_stopping: Arc::new(AtomicBool::new(false)),
         memory: tasty_memory::writer::MemoryAccess::inline(memory),
-        agent_seq: Arc::new(AtomicU64::new(0)),
         host_ipc: Arc::new(OnceLock::new()),
         network: Arc::default(),
         task_waker_hub: Arc::new(crate::task_waker::TaskWakerHub::new()),
@@ -34,67 +33,10 @@ fn ctx_on(memory: Arc<Mutex<dyn MemoryStorage>>) -> RunnerContext {
     }
 }
 
-/// 풀 `gpu` 의 요소 하나를 입력 `slot` 으로 받는 task.
 fn task(marker: &std::path::Path, metadata: serde_json::Value) -> Task {
-    let mut task = plain_task(marker, metadata);
-    wants(&mut task.contract, "slot", "gpu");
-    task
-}
-
-fn plain_task(marker: &std::path::Path, metadata: serde_json::Value) -> Task {
-    Task {
-        id: "t-gpu".to_string(),
-        workspace_id: 1,
-        name: "gpu".into(),
-        command: TaskCommand::Run {
-            command: vec![
-                "sh".into(),
-                "-c".into(),
-                format!("echo run >> {}", marker.display()),
-            ],
-            cwd: None,
-        },
-        state: TaskState::Running,
-        depends_on: vec![],
-        on_failure: OnFailure::Abort,
-        metadata,
-        reserved_for_fallback: false,
-        created_by_surface: None,
-        contract: None,
-        typed_result: None,
-        graph_id: None,
-        input_snapshot: None,
-        accepted: None,
-        report_token: None,
-        attempt: None,
-        route: None,
-        skip: None,
-        result: None,
-        created_at: 0,
-        started_at: None,
-        finished_at: None,
-        run: None,
-    }
-}
-
-/// `task` 를 저장소에 만든다. 계약이 있는 task 는 실행 전에 입력을 저장하므로 저장소에 있어야 실행된다.
-fn stored(ctx: &RunnerContext, task: Task) -> Task {
-    let seq = ctx.agent_seq.clone();
-    ctx.with_store(|mem| {
-        let opts = TaskCreateOpts {
-            created_by_surface: None,
-            workspace_id: task.workspace_id,
-            name: task.name,
-            command: task.command,
-            depends_on: vec![],
-            on_failure: task.on_failure,
-            metadata: task.metadata,
-            now_ms: 0,
-        };
-        TaskStore::new(mem, HOST_OWNER, seq.as_ref())
-            .create_typed(opts, task.contract.expect("a contract"))
-            .unwrap()
-    })
+    let mut content = sh(&format!("echo run >> {}", marker.display()));
+    content["metadata"] = metadata;
+    wants(run_of("tr-gpu", content), "slot", "gpu")
 }
 
 fn runs(marker: &std::path::Path) -> usize {
@@ -130,7 +72,7 @@ fn a_pool_without_a_definition_fails_the_task_without_running_it() {
     let dir = tempfile::tempdir().unwrap();
     let marker = dir.path().join_local("runs");
     let (mut exec, pools) = executor(dir.path(), None);
-    let task = task(&marker, serde_json::Value::Null);
+    let task = stored_in(&exec.ctx, task(&marker, serde_json::json!({})));
 
     let reason = permanent_failure(exec.dispatch(&task));
     assert_eq!(reason, "pool: pool 'gpu' is not defined on this machine");
@@ -145,7 +87,10 @@ fn a_task_that_does_not_wait_fails_at_once_when_no_element_is_free() {
     let marker = dir.path().join_local("runs");
     let (mut exec, pools) = executor(dir.path(), Some(1));
     outsider_takes(&pools, "gpu", 7).expect("the only element");
-    let task = task(&marker, serde_json::json!({"on_unavailable": "fail"}));
+    let task = stored_in(
+        &exec.ctx,
+        task(&marker, serde_json::json!({"on_unavailable": "fail"})),
+    );
 
     let reason = permanent_failure(exec.dispatch(&task));
     assert_eq!(
@@ -162,9 +107,12 @@ fn a_task_with_a_wait_limit_waits_until_the_limit_and_then_fails() {
     let marker = dir.path().join_local("runs");
     let (mut exec, pools) = executor(dir.path(), Some(1));
     outsider_takes(&pools, "gpu", 7).expect("the only element");
-    let task = task(
-        &marker,
-        serde_json::json!({"on_unavailable": {"wait_ms": 150}}),
+    let task = stored_in(
+        &exec.ctx,
+        task(
+            &marker,
+            serde_json::json!({"on_unavailable": {"wait_ms": 150}}),
+        ),
     );
 
     assert!(matches!(exec.dispatch(&task), DispatchOutcome::Deferred));
@@ -183,7 +131,10 @@ fn a_malformed_wait_policy_fails_the_task_without_running_it() {
     let marker = dir.path().join_local("runs");
     let (mut exec, pools) = executor(dir.path(), Some(1));
     outsider_takes(&pools, "gpu", 7).expect("the only element");
-    let task = task(&marker, serde_json::json!({"on_unavailable": "later"}));
+    let task = stored_in(
+        &exec.ctx,
+        task(&marker, serde_json::json!({"on_unavailable": "later"})),
+    );
 
     let reason = permanent_failure(exec.dispatch(&task));
     assert!(reason.contains("on_unavailable"), "{reason}");
@@ -196,7 +147,7 @@ fn a_task_waits_while_no_element_is_free_and_the_next_dispatch_runs_it_once() {
     let dir = tempfile::tempdir().unwrap();
     let marker = dir.path().join_local("runs");
     let (mut exec, pools) = executor(dir.path(), Some(1));
-    let task = stored(&exec.ctx, task(&marker, serde_json::Value::Null));
+    let task = stored_in(&exec.ctx, task(&marker, serde_json::json!({})));
     // 터미널이 하나뿐인 요소를 쥐고 있다.
     let held = outsider_takes(&pools, "gpu", 7).expect("the only element");
 

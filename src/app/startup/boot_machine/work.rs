@@ -206,6 +206,7 @@ impl BootWork {
                         .map(|w| w.id)
                         .collect::<Vec<_>>(),
                 );
+                services.workflows.start(&services.tasks);
                 crate::app::attach::attach_heartbeat::apply(services, &self.progress.settings);
                 crate::network_nodes::apply(services, &self.progress.settings);
                 if let Some((launch, mut hub)) = self.transport.take() {

@@ -29,14 +29,6 @@ fn recommended_and_compatible_names_build_the_same_request() {
             &["tasty", "close", "window", "--window", "7"],
         ),
         (
-            &["tasty", "agent", "task-list", "--workspace-id", "7"],
-            &["tasty", "agent", "task-list", "--workspace", "7"],
-        ),
-        (
-            &["tasty", "agent", "workflow-list", "--workspace-id", "7"],
-            &["tasty", "agent", "workflow-list", "--workspace", "7"],
-        ),
-        (
             &[
                 "tasty",
                 "split",
@@ -158,15 +150,6 @@ fn giving_both_names_is_refused_before_any_request() {
         &["tasty", "close", "window", "--id", "7", "--window", "7"],
         &[
             "tasty",
-            "agent",
-            "task-list",
-            "--workspace-id",
-            "7",
-            "--workspace",
-            "8",
-        ],
-        &[
-            "tasty",
             "approval",
             "request",
             "--title",
@@ -227,7 +210,6 @@ fn types_and_required_flags_stay_as_declared() {
             "--window",
             "18446744073709551616",
         ],
-        &["tasty", "agent", "task-list", "--workspace", "4294967296"],
         &["tasty", "split", "--level", "pane", "--pane", "abc"],
         &["tasty", "approval", "list", "--workspace", "4294967296"],
     ] {

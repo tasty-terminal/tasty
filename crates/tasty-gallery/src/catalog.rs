@@ -1799,8 +1799,8 @@ pub fn pages() -> Vec<Page> {
                         ),
                         spec(
                             "workflow-states",
-                            "Empty states and the cycle warning",
-                            Some("워크스페이스 빈 상태 · 검색 무매치 · 사이클 배너"),
+                            "Empty states",
+                            Some("워크스페이스 빈 상태 · 검색 무매치"),
                             components::viewers::workflow::states::draw,
                         ),
                         spec(

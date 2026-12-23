@@ -189,14 +189,18 @@ fn an_element_moves_to_another_owner_only_from_the_owner_that_holds_it() {
     let element = f.take("slots", &build).expect("the element");
 
     assert!(
-        !f.pools
-            .transfer("slots", &element.id, &clean, build.clone()),
+        !done(
+            &f.pools
+                .try_transfer("slots", &element.id, &clean, build.clone())
+        ),
         "쥐지 않은 주인에게서는 옮기지 않는다"
     );
-    assert!(
-        f.pools
-            .transfer("slots", &element.id, &build, clean.clone())
-    );
+    assert!(done(&f.pools.try_transfer(
+        "slots",
+        &element.id,
+        &build,
+        clean.clone()
+    )));
     // 옮긴 뒤에는 새 주인 하나에만 이어진다.
     assert!(f.pools.held_by_tasks(Some((1, "build"))).is_empty());
     let held = f.pools.held_by_tasks(Some((1, "clean")));
@@ -219,17 +223,16 @@ fn a_task_takes_over_an_element_a_terminal_holds_and_the_terminal_no_longer_retu
     f.slots("slots", 2);
     let held = f.take("slots", &surface(3)).expect("an element");
     assert!(f.pools.terminal_owner_of("slots", &held.id).is_some());
-    let moved = f
-        .pools
-        .take_from_terminal("slots", &held.id, Owner::task(1, "t-1", "wt"))
-        .expect("the element the terminal held");
-    assert_eq!(moved, held);
+    let to = |task: &str| Owner::task(1, task, "wt");
+    assert_eq!(
+        f.pools.take_given("slots", &held.id, to("t-1")),
+        Moved::Done(held.clone())
+    );
     assert!(f.pools.terminal_owner_of("slots", &held.id).is_none());
     // 이미 task 의 것이면 다시 옮기지 않는다.
     assert_eq!(
-        f.pools
-            .take_from_terminal("slots", &held.id, Owner::task(1, "t-2", "wt")),
-        None
+        f.pools.take_given("slots", &held.id, to("t-2")),
+        Moved::NotHeld
     );
     // surface 가 닫혀도 task 로 넘어간 요소는 그대로다.
     f.pools.surface_closed(3);
@@ -375,8 +378,6 @@ fn assignments_survive_a_restart_for_tasks_and_live_processes_only() {
     f.take("slots", &Owner::Terminal(process_owner(false)))
         .expect("an element");
     f.take("slots", &surface(9)).expect("an element");
-    f.take("slots", &Owner::Admission { id: 1 })
-        .expect("an element");
 
     // 다시 뜬 호스트: 같은 폴더를 읽는 새 관리자다.
     let restarted = PoolManager::new();
@@ -986,7 +987,7 @@ fn an_assignment_that_cannot_be_saved_is_not_made() {
     );
     // 적지 못한 이전도 하지 않는다. 주인은 그대로다.
     let to = Owner::task(1, "t-3", "wt");
-    assert!(!f.pools.transfer("slots", &first.id, &owner, to));
+    assert!(!done(&f.pools.try_transfer("slots", &first.id, &owner, to)));
     assert_eq!(fixture::holders(&f.pools, "slots"), ["t-1"]);
     // 다시 쓸 수 있게 되면 배정하고, 그때 표 전체가 적힌다.
     std::fs::remove_dir(assignments_file(&f)).expect("the folder removed");
@@ -1019,6 +1020,11 @@ fn a_restored_terminal_assignment_is_returned_when_its_use_time_ends() {
         );
         tasty_utils::time::sleep(Duration::from_millis(20));
     }
+}
+
+/// 요소의 주인을 바꿨는가.
+fn done(moved: &Moved) -> bool {
+    matches!(moved, Moved::Done(_))
 }
 
 #[path = "pool_owner_tests.rs"]

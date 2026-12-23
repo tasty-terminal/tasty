@@ -24,13 +24,12 @@ struct Watched {
 }
 
 impl Watched {
-    fn started(command: impl FnOnce(&Path) -> Vec<String>) -> Self {
+    fn started(command: impl FnOnce(&Path) -> String) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let mem = memory(dir.path());
         let ctx = pooled_ctx(mem.clone(), dir.path());
         let pid_file = dir.path().join_local("member.pid");
-        let mut task = run_task(&mem, &ctx.agent_seq, &pid_file);
-        set_command(&mut task, command(&pid_file));
+        let task = run_command(&mem, command(&pid_file));
         let mut exec = HostExecutor::new(ctx.clone());
         let DispatchOutcome::Started(handle) = exec.dispatch(&task) else {
             panic!("dispatch");
@@ -38,7 +37,7 @@ impl Watched {
         let tasty_agent::runner::DispatchHandle::ShellProcess { pid } = handle else {
             panic!("{handle:?}");
         };
-        running_attempt(&mem, &ctx.agent_seq, &task.id);
+        running_attempt(&mem, &task.id);
         Self {
             dir,
             mem,
@@ -62,7 +61,7 @@ impl Watched {
 
     /// 저장소에서 task 를 취소하고 러너가 그 회차를 놓는다. 요소는 끝난 task 의 것만 풀로 돌아간다.
     fn cancel(&mut self) {
-        cancel_stored(&self.mem, &self.ctx.agent_seq, &self.task.id);
+        cancel_stored(&self.mem, &self.task.id);
         self.exec.release_permit(&self.task.id);
     }
 
@@ -107,7 +106,7 @@ fn a_cancelled_run_keeps_its_holdings_until_its_leader_can_be_read() {
             if leader_ended {
                 leader_exits_member_holds_output(pid_file)
             } else {
-                family_command(pid_file)
+                family_script(pid_file)
             }
         });
         let member = run.member();
@@ -134,7 +133,7 @@ fn a_cancelled_run_keeps_its_holdings_until_its_leader_can_be_read() {
 /// 첫 조회만 실패해도 같다. 뒤의 조회와 섞어 끝낼 것이 없다고 판정하지 않는다.
 #[test]
 fn one_failed_lookup_does_not_release_a_cancelled_run() {
-    let mut run = Watched::started(family_command);
+    let mut run = Watched::started(family_script);
     let member = run.member();
     lookup_faults::fail(run.pid, 1);
     run.cancel();
@@ -149,11 +148,10 @@ fn one_failed_lookup_does_not_release_a_cancelled_run() {
 fn a_finished_run_releases_without_ending_the_daemon_it_left() {
     for unread in [0, u32::MAX] {
         let mut run = Watched::started(|pid_file| {
-            let script = format!(
+            format!(
                 "sleep 60 >/dev/null 2>&1 & echo $! > {}; exit 0",
                 pid_file.display()
-            );
-            vec!["sh".into(), "-c".into(), script]
+            )
         });
         run.finished();
         let daemon = run.member();
@@ -161,7 +159,7 @@ fn a_finished_run_releases_without_ending_the_daemon_it_left() {
         // 러너는 끝난 Run 의 결과를 기록한 뒤에 그 회차를 놓는다.
         {
             let mut guard = run.mem.lock().unwrap();
-            TaskStore::new(&mut *guard, HOST_OWNER, run.ctx.agent_seq.as_ref())
+            TaskStore::new(&mut *guard, HOST_OWNER)
                 .set_state(1, &run.task.id, TaskState::Succeeded, 2000)
                 .unwrap();
         }
@@ -183,11 +181,10 @@ fn a_finished_run_releases_without_ending_the_daemon_it_left() {
 #[test]
 fn a_run_that_ends_while_it_cannot_be_judged_is_released_by_its_watcher() {
     let mut run = Watched::started(|pid_file| {
-        let script = format!(
+        format!(
             "sleep 60 >/dev/null 2>&1 & echo $! > {0}; until [ -e {0}.go ]; do sleep 0.01; done",
             pid_file.display()
-        );
-        vec!["sh".into(), "-c".into(), script]
+        )
     });
     let daemon = run.member();
     lookup_faults::fail(run.pid, u32::MAX);
@@ -218,7 +215,7 @@ fn a_run_whose_pid_was_reused_releases_without_ending_the_other_process() {
             .process_group(0)
             .spawn()
             .unwrap();
-        let mut run = Watched::started(|_| vec!["true".into()]);
+        let mut run = Watched::started(|_| "true".into());
         // 앞 프로세스의 끝을 확인한 것은 뒤에 넘겨받은 프로세스의 끝이 아니다.
         run.finished();
         let reused = process_start::start_time(other.id()).unwrap() + 1;
@@ -249,10 +246,10 @@ fn cancelled_family(
     dir: &Path,
 ) -> (Task, u32, u64, u32) {
     let pid_file = dir.join_local("member.pid");
-    let task = run_task(mem, &ctx.agent_seq, &pid_file);
+    let task = run_task(mem, &pid_file);
     let (pid, started_at, member) = spawn_family(&pid_file);
-    hold(mem, &ctx.pools, &ctx.agent_seq, &task.id, pid, started_at);
-    cancel_stored(mem, &ctx.agent_seq, &task.id);
+    hold(mem, &ctx.pools, &task.id, pid, started_at);
+    cancel_stored(mem, &task.id);
     (task, pid, started_at, member)
 }
 
@@ -341,7 +338,7 @@ fn a_pid_taken_by_a_process_that_refuses_the_lookup_does_not_keep_the_holdings()
     lookup_faults::deny(other.id(), u32::MAX);
 
     // 러너가 취소하는 tick.
-    let mut run = Watched::started(|_| vec!["true".into()]);
+    let mut run = Watched::started(|_| "true".into());
     run.finished();
     let proc = RunProc {
         pid: other.id(),
@@ -355,18 +352,11 @@ fn a_pid_taken_by_a_process_that_refuses_the_lookup_does_not_keep_the_holdings()
     let dir = tempfile::tempdir().unwrap();
     let mem = memory(dir.path());
     let ctx = pooled_ctx(mem.clone(), dir.path());
-    let task = run_task(&mem, &ctx.agent_seq, &dir.path().join_local("unused.pid"));
-    hold(
-        &mem,
-        &ctx.pools,
-        &ctx.agent_seq,
-        &task.id,
-        other.id(),
-        reused,
-    );
+    let task = run_task(&mem, &dir.path().join_local("unused.pid"));
+    hold(&mem, &ctx.pools, &task.id, other.id(), reused);
     let ended = {
         let mut guard = mem.lock().unwrap();
-        let mut store = TaskStore::new(&mut *guard, HOST_OWNER, ctx.agent_seq.as_ref());
+        let mut store = TaskStore::new(&mut *guard, HOST_OWNER);
         store.cancel(1, &task.id, 2000).unwrap();
         store.get(1, &task.id).unwrap().unwrap()
     };

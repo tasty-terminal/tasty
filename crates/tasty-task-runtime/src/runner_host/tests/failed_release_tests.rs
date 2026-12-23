@@ -2,20 +2,20 @@
 //! 반환한다. 풀 요소는 task 가 끝난 것을 저장소에서 확인한 뒤에 돌려주므로, 장부만 읽지 못할 때는 곧바로
 //! 돌아가고 저장소 전체가 멈춘 동안에는 task 에 이어진 채 남는다. 저장 실패는 실제 저장소에서 주입한다.
 
-use std::sync::atomic::{AtomicBool, AtomicU64};
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use serde_json::json;
 use tasty_agent::budget::{self, Budget, EntryOrigin, EntryState, LedgerStore};
 use tasty_agent::runner::{DispatchHandle, DispatchOutcome, TaskExecutor};
-use tasty_agent::task::TaskCreateOpts;
-use tasty_agent::{OnFailure, Task, TaskCommand, TaskId, TaskState, TaskStore};
+use tasty_agent::{Task, TaskId, TaskState, TaskStore};
 use tasty_memory::testing::faults::{Faults, FaultyStore};
 use tasty_memory::{HOST_OWNER, MemoryStorage, Scope};
 
 use super::elements::{Claim, Short};
 use super::{HostExecutor, RunnerContext, handle_key};
 use crate::pool::fixture::{define_slots, holders, outsider_takes, wants};
+use crate::test_runs::{run_of, sh, stored_in};
 
 /// 어느 호스트도 쓰지 않는 PID. 끝난 실행의 handle 에 쓴다.
 const DEAD_PID: u32 = 0xFFFF_FFFE;
@@ -28,7 +28,6 @@ fn ctx(faults: &Arc<Faults>) -> (tempfile::TempDir, RunnerContext) {
     let ctx = RunnerContext {
         scope_stopping: Arc::new(AtomicBool::new(false)),
         memory: tasty_memory::writer::MemoryAccess::inline(memory),
-        agent_seq: Arc::new(AtomicU64::new(0)),
         host_ipc: Arc::new(OnceLock::new()),
         network: Arc::default(),
         task_waker_hub: Arc::new(crate::task_waker::TaskWakerHub::new()),
@@ -60,30 +59,13 @@ fn budget_only() -> serde_json::Value {
     json!({"resources": {"memory": "1Gi"}})
 }
 
-/// `metadata` 로 만든 Ready task. 풀 `gpu` 의 요소 하나를 입력 `slot` 으로 받는다. 요소와 예약은 아직
-/// 받지 않았다.
 fn ready(ctx: &RunnerContext, name: &str, metadata: serde_json::Value) -> Task {
-    let seq = ctx.agent_seq.clone();
-    ctx.with_store(|mem| {
-        let mut contract = None;
-        wants(&mut contract, "slot", "gpu");
-        let opts = TaskCreateOpts {
-            created_by_surface: None,
-            workspace_id: 1,
-            name: name.into(),
-            command: TaskCommand::Run {
-                command: vec!["true".into()],
-                cwd: None,
-            },
-            depends_on: vec![],
-            on_failure: OnFailure::Abort,
-            metadata,
-            now_ms: 1000,
-        };
-        TaskStore::new(mem, HOST_OWNER, seq.as_ref())
-            .create_typed(opts, contract.expect("a contract"))
-            .unwrap()
-    })
+    let mut content = sh("true");
+    content["metadata"] = metadata;
+    stored_in(
+        ctx,
+        wants(run_of(&format!("tr-{name}"), content), "slot", "gpu"),
+    )
 }
 
 /// 풀 요소와 예산 예약을 요구하며 도는 task. 요소와 예약은 executor 가 받는다([`acquire_both`]).
@@ -112,12 +94,10 @@ fn watching(ctx: &RunnerContext, task: &Task) -> HostExecutor {
 }
 
 fn set_state(ctx: &RunnerContext, id: &TaskId, state: TaskState) -> Task {
-    let seq = ctx.agent_seq.clone();
     ctx.with_store(|mem| {
-        TaskStore::new(mem, HOST_OWNER, seq.as_ref())
+        TaskStore::new(mem, HOST_OWNER)
             .set_state(1, id, state, 1200)
             .unwrap()
-            .0
     })
 }
 
@@ -386,7 +366,7 @@ fn an_unwatched_handle_that_cannot_be_settled_is_warned_about_once() {
 /// 못했으므로 요소와 예약을 그대로 둔다.
 #[test]
 fn a_state_that_keeps_failing_to_read_is_warned_about_once() {
-    let faults = Arc::new(Faults::default().reading("tasty.agent.task."));
+    let faults = Arc::new(Faults::default().reading("tasty.task_run.tr-"));
     let (_dir, ctx) = ctx(&faults);
     let task = running(&ctx);
     drop(watching(&ctx, &task));

@@ -2,469 +2,81 @@
 // `let_underscore_must_use` 경고는 정책상 조치 대상이 될 수 없다. 끄지 않으면
 // 프로덕션의 진짜 신호가 그 안에 묻힌다 — `docs/dev-guide/error-handling.md`.
 #![allow(clippy::let_underscore_must_use)]
-// 테스트 fixture 의 mock 채널/큐 타입이 깊게 중첩되지만 테스트 한정
-// 가독성 문제라 alias 도입 가치가 낮다 — 파일 단위 허용
-// (`docs/dev-guide/clippy-policy.md` 참고).
-#![allow(clippy::type_complexity)]
 
-use std::collections::HashMap;
-use std::sync::atomic::AtomicU64;
-use tasty_utils::local_path::LocalPathExt as _;
+//! 실제 저장소 위에서 도는 러너. 실제 executor 와 풀 관리자는 이 crate 밖에 있으므로, 여기의 executor 가
+//! 같은 규약(자리를 받지 못하면 Deferred, 끝나면 release_permit 으로 반납, BarrierPoll handle)을 쓴다.
 
+use std::cell::RefCell;
+use std::collections::{BTreeMap, HashMap};
+use std::rc::Rc;
+
+use serde_json::{Value, json};
 use tasty_agent::runner::{DispatchHandle, DispatchOutcome, PollOutcome, RunnerLoop, TaskExecutor};
-use tasty_agent::task::TaskCreateOpts;
+use tasty_agent::task::task_run::{RunDefinition, RunOrigin, new_run};
 use tasty_agent::{
-    BarrierState, BarrierStore, OnFailure, Task, TaskCommand, TaskId, TaskResult, TaskState,
-    TaskStore,
+    BarrierState, BarrierStore, Task, TaskCommand, TaskId, TaskResult, TaskState, TaskStore,
 };
 use tasty_memory::MemoryStore;
-use tempfile::TempDir;
 
-fn fresh_store() -> (TempDir, MemoryStore, AtomicU64) {
-    let td = tempfile::tempdir().expect("tempdir");
-    let mem = MemoryStore::open(&td.path().join_local("mem.db")).expect("mem");
-    (td, mem, AtomicU64::new(0))
+type Shared = Rc<RefCell<MemoryStore>>;
+
+fn shared() -> Shared {
+    Rc::new(RefCell::new(MemoryStore::open_in_memory().expect("mem")))
 }
 
-fn run_cmd() -> TaskCommand {
-    TaskCommand::Run {
-        command: vec!["true".into()],
-        cwd: None,
-    }
-}
-
-struct ScriptedExec {
-    polls: HashMap<String, std::collections::VecDeque<PollOutcome>>,
-    handle_to_task: HashMap<u32, String>,
-    next_pid: u32,
-    dispatched: Vec<String>,
-}
-
-impl ScriptedExec {
-    fn new() -> Self {
-        Self {
-            polls: HashMap::new(),
-            handle_to_task: HashMap::new(),
-            next_pid: 1,
-            dispatched: Vec::new(),
-        }
-    }
-    fn script(&mut self, task_id: &str, outcomes: Vec<PollOutcome>) {
-        self.polls
-            .insert(task_id.to_string(), outcomes.into_iter().collect());
-    }
-}
-
-impl TaskExecutor for ScriptedExec {
-    fn dispatch(&mut self, task: &Task) -> DispatchOutcome {
-        let pid = self.next_pid;
-        self.next_pid += 1;
-        self.handle_to_task.insert(pid, task.id.clone());
-        self.dispatched.push(task.id.clone());
-        DispatchOutcome::Started(DispatchHandle::ShellProcess { pid })
-    }
-    fn poll(&mut self, handle: &DispatchHandle) -> PollOutcome {
-        let pid = match handle {
-            DispatchHandle::ShellProcess { pid } => *pid,
-            DispatchHandle::ImmediateFail(e) => return PollOutcome::Failed(e.clone()),
-            _ => return PollOutcome::Active,
-        };
-        let task_id = match self.handle_to_task.get(&pid) {
-            Some(t) => t.clone(),
-            None => return PollOutcome::Active,
-        };
-        self.polls
-            .get_mut(&task_id)
-            .and_then(|q| q.pop_front())
-            .unwrap_or(PollOutcome::Active)
-    }
-}
-
-#[test]
-fn two_task_chain_propagates_to_downstream() {
-    let (_td, mut mem, seq) = fresh_store();
-
-    let (a_id, b_id) = {
-        let mut store = TaskStore::new(&mut mem, "_host", &seq);
-        let a = store
-            .create(TaskCreateOpts {
-                created_by_surface: None,
-                workspace_id: 1,
-                name: "a".into(),
-                command: run_cmd(),
-                depends_on: vec![],
-                on_failure: OnFailure::Abort,
-                metadata: serde_json::Value::Null,
-                now_ms: 1000,
-            })
-            .unwrap();
-        let b = store
-            .create(TaskCreateOpts {
-                created_by_surface: None,
-                workspace_id: 1,
-                name: "b".into(),
-                command: run_cmd(),
-                depends_on: vec![a.id.clone()],
-                on_failure: OnFailure::Abort,
-                metadata: serde_json::Value::Null,
-                now_ms: 1001,
-            })
-            .unwrap();
-        assert_eq!(a.state, TaskState::Ready);
-        assert_eq!(b.state, TaskState::Waiting);
-        (a.id, b.id)
+/// 정의 `content` 의 실행을 저장하고 id 를 돌려준다.
+fn create(mem: &Shared, key: &str, content: Value) -> TaskId {
+    let origin = RunOrigin {
+        key: key.into(),
+        task_id: key.into(),
+        version: "0".repeat(32),
+        input: Value::Null,
+        elements: BTreeMap::new(),
+        keep: Vec::new(),
+        refused: None,
+        retried: false,
     };
-
-    let mut exec = ScriptedExec::new();
-    exec.script(
-        &a_id,
-        vec![
-            PollOutcome::Active,
-            PollOutcome::Done(TaskResult {
-                exit_code: Some(0),
-                output: None,
-                error: None,
-            }),
-        ],
-    );
-    exec.script(
-        &b_id,
-        vec![PollOutcome::Done(TaskResult {
-            exit_code: Some(0),
-            output: None,
-            error: None,
-        })],
-    );
-
-    let mut runner = RunnerLoop::new(exec);
-
-    tick_with_store(&mut runner, &mut mem, &seq, 2000);
-    {
-        let store = TaskStore::new(&mut mem, "_host", &seq);
-        let tasks = store.list(1).unwrap();
-        let a = tasks.iter().find(|t| t.id == a_id).unwrap();
-        let b = tasks.iter().find(|t| t.id == b_id).unwrap();
-        assert_eq!(a.state, TaskState::Running);
-        assert_eq!(b.state, TaskState::Waiting);
-    }
-
-    tick_with_store(&mut runner, &mut mem, &seq, 2500);
-    {
-        let store = TaskStore::new(&mut mem, "_host", &seq);
-        let tasks = store.list(1).unwrap();
-        assert_eq!(
-            tasks.iter().find(|t| t.id == a_id).unwrap().state,
-            TaskState::Running
-        );
-    }
-
-    tick_with_store(&mut runner, &mut mem, &seq, 3000);
-    {
-        let store = TaskStore::new(&mut mem, "_host", &seq);
-        let tasks = store.list(1).unwrap();
-        let a = tasks.iter().find(|t| t.id == a_id).unwrap();
-        let b = tasks.iter().find(|t| t.id == b_id).unwrap();
-        assert_eq!(a.state, TaskState::Succeeded);
-        assert_eq!(b.state, TaskState::Ready);
-    }
-
-    tick_with_store(&mut runner, &mut mem, &seq, 3500);
-    {
-        let store = TaskStore::new(&mut mem, "_host", &seq);
-        let tasks = store.list(1).unwrap();
-        assert_eq!(
-            tasks.iter().find(|t| t.id == b_id).unwrap().state,
-            TaskState::Running
-        );
-    }
-
-    tick_with_store(&mut runner, &mut mem, &seq, 4000);
-    {
-        let store = TaskStore::new(&mut mem, "_host", &seq);
-        let tasks = store.list(1).unwrap();
-        assert_eq!(
-            tasks.iter().find(|t| t.id == b_id).unwrap().state,
-            TaskState::Succeeded
-        );
-    }
+    let run = new_run(1, origin, RunDefinition::read(&content), 1000, 700_000);
+    let mut mem = mem.borrow_mut();
+    let mut store = TaskStore::new(&mut *mem, "_host");
+    store.create_run(&run).expect("create").0
 }
 
-#[test]
-fn fallback_dispatched_between_the_two_creates_still_runs_eagerly() {
-    let (_td, mut mem, seq) = fresh_store();
-
-    let fb_id = {
-        let mut store = TaskStore::new(&mut mem, "_host", &seq);
-        let fb = store
-            .create_reserved_for_fallback(TaskCreateOpts {
-                created_by_surface: None,
-                workspace_id: 1,
-                name: "fallback".into(),
-                command: run_cmd(),
-                depends_on: vec![],
-                on_failure: OnFailure::Abort,
-                metadata: serde_json::Value::Null,
-                now_ms: 1000,
-            })
-            .unwrap();
-        assert_eq!(
-            fb.state,
-            TaskState::Waiting,
-            "예약된 fallback 은 참조하는 main 이 생기기 전엔 Ready 를 거치지 않는다"
-        );
-        fb.id
-    };
-
-    let mut exec = ScriptedExec::new();
-    exec.script(
-        &fb_id,
-        vec![PollOutcome::Done(TaskResult {
-            exit_code: Some(0),
-            output: None,
-            error: None,
-        })],
-    );
-    let mut runner = RunnerLoop::new(exec);
-
-    for now in [1500, 2000, 2500] {
-        tick_with_store(&mut runner, &mut mem, &seq, now);
-    }
-    assert!(
-        runner.executor.dispatched.is_empty(),
-        "main 이 생기기도 전에 fallback 이 dispatch 됐다 — TOCTOU 레이스 재발"
-    );
-    {
-        let store = TaskStore::new(&mut mem, "_host", &seq);
-        let fb = store.get(1, &fb_id).unwrap().unwrap();
-        assert_eq!(fb.state, TaskState::Waiting);
-    }
-
-    let main_id = {
-        let mut store = TaskStore::new(&mut mem, "_host", &seq);
-        let main = store
-            .create(TaskCreateOpts {
-                created_by_surface: None,
-                workspace_id: 1,
-                name: "main".into(),
-                command: run_cmd(),
-                depends_on: vec![],
-                on_failure: OnFailure::Fallback {
-                    task: Some(fb_id.clone()),
-                    inline: None,
-                },
-                metadata: serde_json::Value::Null,
-                now_ms: 3000,
-            })
-            .unwrap();
-        main.id
-    };
-    runner
-        .executor
-        .script(&main_id, vec![PollOutcome::Failed("boom".into())]);
-
-    tick_with_store(&mut runner, &mut mem, &seq, 3500);
-    tick_with_store(&mut runner, &mut mem, &seq, 4000);
-    {
-        let store = TaskStore::new(&mut mem, "_host", &seq);
-        let fb = store.get(1, &fb_id).unwrap().unwrap();
-        assert_eq!(
-            fb.state,
-            TaskState::Ready,
-            "main 이 Failed 로 전이한 뒤에야 fallback 이 승격돼야 한다"
-        );
-    }
-    assert!(
-        !runner.executor.dispatched.contains(&fb_id),
-        "fallback 은 main 이 실패하기 전까지 dispatch 되면 안 된다"
-    );
-
-    tick_with_store(&mut runner, &mut mem, &seq, 4500);
-    tick_with_store(&mut runner, &mut mem, &seq, 5000);
-    {
-        let store = TaskStore::new(&mut mem, "_host", &seq);
-        let fb = store.get(1, &fb_id).unwrap().unwrap();
-        assert_eq!(fb.state, TaskState::Succeeded);
-    }
-    assert_eq!(
-        runner
-            .executor
-            .dispatched
-            .iter()
-            .filter(|id| *id == &fb_id)
-            .count(),
-        1,
-        "fallback 은 main 실패 이후 정확히 한 번만 dispatch 돼야 한다"
-    );
+fn state_of(mem: &Shared, id: &TaskId) -> TaskState {
+    let mut mem = mem.borrow_mut();
+    let store = TaskStore::new(&mut *mem, "_host");
+    store.get(1, id).unwrap().expect("run").state
 }
 
-#[test]
-fn fallback_reservation_survives_own_dependency_completing_before_main_exists() {
-    let (_td, mut mem, seq) = fresh_store();
-
-    let (x_id, fb_id) = {
-        let mut store = TaskStore::new(&mut mem, "_host", &seq);
-        let x = store
-            .create(TaskCreateOpts {
-                created_by_surface: None,
-                workspace_id: 1,
-                name: "x".into(),
-                command: run_cmd(),
-                depends_on: vec![],
-                on_failure: OnFailure::Abort,
-                metadata: serde_json::Value::Null,
-                now_ms: 1000,
-            })
-            .unwrap();
-        let fb = store
-            .create_reserved_for_fallback(TaskCreateOpts {
-                created_by_surface: None,
-                workspace_id: 1,
-                name: "fallback".into(),
-                command: run_cmd(),
-                depends_on: vec![x.id.clone()],
-                on_failure: OnFailure::Abort,
-                metadata: serde_json::Value::Null,
-                now_ms: 1001,
-            })
-            .unwrap();
-        assert_eq!(fb.state, TaskState::Waiting);
-        (x.id, fb.id)
-    };
-
-    let mut exec = ScriptedExec::new();
-    exec.script(
-        &x_id,
-        vec![PollOutcome::Done(TaskResult {
-            exit_code: Some(0),
-            output: None,
-            error: None,
-        })],
-    );
-    exec.script(
-        &fb_id,
-        vec![PollOutcome::Done(TaskResult {
-            exit_code: Some(0),
-            output: None,
-            error: None,
-        })],
-    );
-    let mut runner = RunnerLoop::new(exec);
-
-    tick_with_store(&mut runner, &mut mem, &seq, 1500);
-    tick_with_store(&mut runner, &mut mem, &seq, 2000);
-    {
-        let store = TaskStore::new(&mut mem, "_host", &seq);
-        let x = store.get(1, &x_id).unwrap().unwrap();
-        assert_eq!(x.state, TaskState::Succeeded);
-        let fb = store.get(1, &fb_id).unwrap().unwrap();
-        assert_eq!(
-            fb.state,
-            TaskState::Waiting,
-            "x 가 끝나도 예약된 fallback 은 main 없이는 Ready 로 새지 않는다"
-        );
-    }
-    tick_with_store(&mut runner, &mut mem, &seq, 2500);
-    assert!(
-        !runner.executor.dispatched.contains(&fb_id),
-        "x 완료로 fallback 이 조기 dispatch 됐다 — 예약이 1회성으로 새고 있다"
-    );
-
-    let main_id = {
-        let mut store = TaskStore::new(&mut mem, "_host", &seq);
-        store
-            .create(TaskCreateOpts {
-                created_by_surface: None,
-                workspace_id: 1,
-                name: "main".into(),
-                command: run_cmd(),
-                depends_on: vec![],
-                on_failure: OnFailure::Fallback {
-                    task: Some(fb_id.clone()),
-                    inline: None,
-                },
-                metadata: serde_json::Value::Null,
-                now_ms: 3000,
-            })
-            .unwrap()
-            .id
-    };
-    runner
-        .executor
-        .script(&main_id, vec![PollOutcome::Failed("boom".into())]);
-    tick_with_store(&mut runner, &mut mem, &seq, 3500);
-    tick_with_store(&mut runner, &mut mem, &seq, 4000);
-    {
-        let store = TaskStore::new(&mut mem, "_host", &seq);
-        let fb = store.get(1, &fb_id).unwrap().unwrap();
-        assert_eq!(fb.state, TaskState::Ready);
-    }
-    tick_with_store(&mut runner, &mut mem, &seq, 4500);
-    tick_with_store(&mut runner, &mut mem, &seq, 5000);
-    {
-        let store = TaskStore::new(&mut mem, "_host", &seq);
-        let fb = store.get(1, &fb_id).unwrap().unwrap();
-        assert_eq!(fb.state, TaskState::Succeeded);
-    }
-}
-
-/// 한 tick — 실제 runner_thread 의 로직을 단순화한 helper. tick 클로저 두 개가
-/// 동시 mutate 못 하므로 `RefCell<Vec<...>>` 로 staging 후 일괄 반영.
-fn tick_with_store<E: TaskExecutor>(
-    runner: &mut RunnerLoop<E>,
-    mem: &mut MemoryStore,
-    seq: &AtomicU64,
-    now_ms: u64,
-) {
-    use std::cell::RefCell;
-    let snapshot = {
-        let store = TaskStore::new(mem, "_host", seq);
-        store.list(1).unwrap_or_default()
-    };
-    let staged: RefCell<Vec<(String, Option<TaskResult>, Option<TaskState>)>> =
-        RefCell::new(Vec::new());
+fn tick<E: TaskExecutor>(runner: &mut RunnerLoop<E>, mem: &Shared, now_ms: u64) {
+    let mut snapshot = TaskStore::new(&mut *mem.borrow_mut(), "_host")
+        .list_in(1)
+        .expect("list");
+    snapshot.sort_by(|a, b| a.name.cmp(&b.name));
     runner.tick(
         1,
         now_ms,
         &snapshot,
-        |_ws, id, st, _now| {
-            let mut s = staged.borrow_mut();
-            match s.iter_mut().find(|(i, _, _)| i == id) {
-                Some((_, _, slot)) => *slot = Some(st),
-                None => s.push((id.clone(), None, Some(st))),
-            }
-            Ok(())
+        |ws, id, state, now| {
+            TaskStore::new(&mut *mem.borrow_mut(), "_host")
+                .set_state(ws, id, state, now)
+                .map(|_| ())
         },
-        |_ws, id, c, _now| {
-            let mut s = staged.borrow_mut();
-            let st = c.outcome.state();
-            match s.iter_mut().find(|(i, _, _)| i == id) {
-                Some((_, slot, st_slot)) => {
-                    *slot = Some(c.result);
-                    *st_slot = Some(st);
-                }
-                None => s.push((id.clone(), Some(c.result), Some(st))),
-            }
-            Ok(())
+        |ws, id, completion, now| {
+            TaskStore::new(&mut *mem.borrow_mut(), "_host")
+                .complete(ws, id, completion, now)
+                .map(|_| ())
         },
     );
-    let mut store = TaskStore::new(mem, "_host", seq);
-    for (id, r_opt, st_opt) in staged.into_inner() {
-        if let Some(r) = r_opt {
-            let _ = store.set_result(1, &id, r); // test helper — 시나리오 외 에러는 무시
-        }
-        if let Some(st) = st_opt {
-            let _ = store.set_state(1, &id, st, now_ms); // test helper — 시나리오 외 에러는 무시
-        }
-    }
 }
 
-// 자리로 막는 dispatch + WaitBarrier 통합 시나리오.
-// 실제 executor 와 풀 관리자는 이 crate 밖에 있으므로, 이 파일의 PoolAwareExec / BarrierAwareExec 가 같은
-// 규약(자리를 받지 못하면 Deferred, 끝나면 release_permit 으로 반납, BarrierPoll handle)을
-// 써서 runner 와 store 의 상호작용을 검증한다.
-
-use std::cell::RefCell;
-use std::rc::Rc;
+fn done() -> PollOutcome {
+    PollOutcome::Done(TaskResult {
+        exit_code: Some(0),
+        output: None,
+        error: None,
+    })
+}
 
 /// 시험용 키 `metadata.test_gates` 에 적힌 풀마다 자리 하나를 받아야 실행하는 executor. 풀의 남은
 /// 자리는 직접 센다.
@@ -564,146 +176,33 @@ impl TaskExecutor for PoolAwareExec {
     }
 }
 
-fn tick_pool_exec(
-    runner: &mut RunnerLoop<PoolAwareExec>,
-    mem: &Rc<RefCell<MemoryStore>>,
-    seq: &AtomicU64,
-    now_ms: u64,
-) {
-    let snapshot = {
-        let mut m = mem.borrow_mut();
-        TaskStore::new(&mut *m, "_host", seq)
-            .list(1)
-            .unwrap_or_default()
-    };
-    let staged: RefCell<Vec<(String, Option<TaskResult>, Option<TaskState>)>> =
-        RefCell::new(Vec::new());
-    runner.tick(
-        1,
-        now_ms,
-        &snapshot,
-        |_ws, id, st, _now| {
-            let mut s = staged.borrow_mut();
-            match s.iter_mut().find(|(i, _, _)| i == id) {
-                Some((_, _, slot)) => *slot = Some(st),
-                None => s.push((id.clone(), None, Some(st))),
-            }
-            Ok(())
-        },
-        |_ws, id, c, _now| {
-            let mut s = staged.borrow_mut();
-            let st = c.outcome.state();
-            match s.iter_mut().find(|(i, _, _)| i == id) {
-                Some((_, slot, st_slot)) => {
-                    *slot = Some(c.result);
-                    *st_slot = Some(st);
-                }
-                None => s.push((id.clone(), Some(c.result), Some(st))),
-            }
-            Ok(())
-        },
-    );
-    let mut m = mem.borrow_mut();
-    let mut store = TaskStore::new(&mut *m, "_host", seq);
-    for (id, r_opt, st_opt) in staged.into_inner() {
-        if let Some(r) = r_opt {
-            let _ = store.set_result(1, &id, r); // test helper — set 외 에러는 무시
-        }
-        if let Some(st) = st_opt {
-            let _ = store.set_state(1, &id, st, now_ms); // test helper — set 외 에러는 무시
-        }
-    }
-}
-
+/// 자리가 하나뿐인 풀을 두 실행이 차례로 쓴다.
 #[test]
 fn pool_gated_dispatch_serializes_two_tasks() {
-    let td = tempfile::tempdir().expect("tempdir");
-    let mem = MemoryStore::open(&td.path().join_local("mem.db")).expect("mem");
-    let mem = Rc::new(RefCell::new(mem));
-    let seq = AtomicU64::new(0);
-
-    let (id1, id2) = {
-        let mut m = mem.borrow_mut();
-        let mut store = TaskStore::new(&mut *m, "_host", &seq);
-        let meta1 = serde_json::json!({ "test_gates": ["g"] });
-        let meta2 = serde_json::json!({ "test_gates": ["g"] });
-        let t1 = store
-            .create(TaskCreateOpts {
-                created_by_surface: None,
-                workspace_id: 1,
-                name: "t1".into(),
-                command: run_cmd(),
-                depends_on: vec![],
-                on_failure: OnFailure::Abort,
-                metadata: meta1,
-                now_ms: 1100,
-            })
-            .unwrap();
-        let t2 = store
-            .create(TaskCreateOpts {
-                created_by_surface: None,
-                workspace_id: 1,
-                name: "t2".into(),
-                command: run_cmd(),
-                depends_on: vec![],
-                on_failure: OnFailure::Abort,
-                metadata: meta2,
-                now_ms: 1101,
-            })
-            .unwrap();
-        (t1.id, t2.id)
+    let mem = shared();
+    let gated = |key: &str| {
+        let content = json!({"command": {"kind": "run", "command": ["true"]},
+            "metadata": {"test_gates": ["g"]}});
+        create(&mem, key, content)
     };
-
-    // 자리가 하나뿐인 풀.
+    let (id1, id2) = (gated("t1"), gated("t2"));
     let mut exec = PoolAwareExec::new(&[("g", 1)]);
-    exec.script(
-        &id1,
-        vec![PollOutcome::Done(TaskResult {
-            exit_code: Some(0),
-            output: None,
-            error: None,
-        })],
-    );
-    exec.script(
-        &id2,
-        vec![PollOutcome::Done(TaskResult {
-            exit_code: Some(0),
-            output: None,
-            error: None,
-        })],
-    );
-
+    exec.script(&id1, vec![done()]);
+    exec.script(&id2, vec![done()]);
     let mut runner = RunnerLoop::new(exec);
 
-    tick_pool_exec(&mut runner, &mem, &seq, 2000);
-    {
-        let mut m = mem.borrow_mut();
-        let store = TaskStore::new(&mut *m, "_host", &seq);
-        let t1 = store.get(1, &id1).unwrap().unwrap();
-        let t2 = store.get(1, &id2).unwrap().unwrap();
-        assert_eq!(t1.state, TaskState::Running, "t1 took the only member");
-        assert_eq!(t2.state, TaskState::Ready, "t2 deferred");
-    }
+    tick(&mut runner, &mem, 2000);
+    assert_eq!(state_of(&mem, &id1), TaskState::Running, "t1 took it");
+    assert_eq!(state_of(&mem, &id2), TaskState::Ready, "t2 deferred");
     assert_eq!(runner.executor.holders(), [id1.as_str()]);
 
-    tick_pool_exec(&mut runner, &mem, &seq, 2500);
-    {
-        let mut m = mem.borrow_mut();
-        let store = TaskStore::new(&mut *m, "_host", &seq);
-        let t1 = store.get(1, &id1).unwrap().unwrap();
-        let t2 = store.get(1, &id2).unwrap().unwrap();
-        assert_eq!(t1.state, TaskState::Succeeded);
-        assert_eq!(t2.state, TaskState::Running, "t2 acquired after release");
-    }
+    tick(&mut runner, &mem, 2500);
+    assert_eq!(state_of(&mem, &id1), TaskState::Succeeded);
+    assert_eq!(state_of(&mem, &id2), TaskState::Running, "t2 after release");
     assert_eq!(runner.executor.holders(), [id2.as_str()]);
 
-    tick_pool_exec(&mut runner, &mem, &seq, 3000);
-    {
-        let mut m = mem.borrow_mut();
-        let store = TaskStore::new(&mut *m, "_host", &seq);
-        let t2 = store.get(1, &id2).unwrap().unwrap();
-        assert_eq!(t2.state, TaskState::Succeeded);
-    }
+    tick(&mut runner, &mem, 3000);
+    assert_eq!(state_of(&mem, &id2), TaskState::Succeeded);
     assert!(runner.executor.holders().is_empty());
     assert_eq!(runner.executor.free["g"], 1);
 }
@@ -748,135 +247,32 @@ impl TaskExecutor for BarrierAwareExec {
     }
 }
 
-fn tick_barrier_exec(
-    runner: &mut RunnerLoop<BarrierAwareExec>,
-    mem: &Rc<RefCell<MemoryStore>>,
-    seq: &AtomicU64,
-    now_ms: u64,
-) {
-    let snapshot = {
-        let mut m = mem.borrow_mut();
-        TaskStore::new(&mut *m, "_host", seq)
-            .list(1)
-            .unwrap_or_default()
-    };
-    let staged: RefCell<Vec<(String, Option<TaskResult>, Option<TaskState>)>> =
-        RefCell::new(Vec::new());
-    runner.tick(
-        1,
-        now_ms,
-        &snapshot,
-        |_ws, id, st, _now| {
-            let mut s = staged.borrow_mut();
-            match s.iter_mut().find(|(i, _, _)| i == id) {
-                Some((_, _, slot)) => *slot = Some(st),
-                None => s.push((id.clone(), None, Some(st))),
-            }
-            Ok(())
-        },
-        |_ws, id, c, _now| {
-            let mut s = staged.borrow_mut();
-            let st = c.outcome.state();
-            match s.iter_mut().find(|(i, _, _)| i == id) {
-                Some((_, slot, st_slot)) => {
-                    *slot = Some(c.result);
-                    *st_slot = Some(st);
-                }
-                None => s.push((id.clone(), Some(c.result), Some(st))),
-            }
-            Ok(())
-        },
-    );
-    let mut m = mem.borrow_mut();
-    let mut store = TaskStore::new(&mut *m, "_host", seq);
-    for (id, r_opt, st_opt) in staged.into_inner() {
-        if let Some(r) = r_opt {
-            let _ = store.set_result(1, &id, r); // test helper — set 외 에러는 무시
-        }
-        if let Some(st) = st_opt {
-            let _ = store.set_state(1, &id, st, now_ms); // test helper — set 외 에러는 무시
-        }
-    }
-}
-
 #[test]
 fn wait_barrier_task_succeeds_after_signals() {
-    let td = tempfile::tempdir().expect("tempdir");
-    let mem = MemoryStore::open(&td.path().join_local("mem.db")).expect("mem");
-    let mem = Rc::new(RefCell::new(mem));
-    let seq = AtomicU64::new(0);
-
-    {
-        let mut m = mem.borrow_mut();
-        let mut s = BarrierStore::new(&mut *m, "_host");
-        s.create("b", 2, None, 1000).unwrap();
+    let mem = shared();
+    BarrierStore::new(&mut *mem.borrow_mut(), "_host")
+        .create("b", 2, None, 1000)
+        .unwrap();
+    let id = create(
+        &mem,
+        "wb",
+        json!({"command": {"kind": "wait_barrier", "name": "b"}}),
+    );
+    let mut runner = RunnerLoop::new(BarrierAwareExec { mem: mem.clone() });
+    for now in [2000, 2500] {
+        tick(&mut runner, &mem, now);
+        assert_eq!(state_of(&mem, &id), TaskState::Running);
     }
-
-    let wb_id = {
-        let mut m = mem.borrow_mut();
-        let mut store = TaskStore::new(&mut *m, "_host", &seq);
-        store
-            .create(TaskCreateOpts {
-                created_by_surface: None,
-                workspace_id: 1,
-                name: "wb".into(),
-                command: TaskCommand::WaitBarrier {
-                    name: Some("b".into()),
-                },
-                depends_on: vec![],
-                on_failure: OnFailure::Abort,
-                metadata: serde_json::Value::Null,
-                now_ms: 1100,
-            })
-            .unwrap()
-            .id
-    };
-
-    let exec = BarrierAwareExec { mem: mem.clone() };
-    let mut runner = RunnerLoop::new(exec);
-
-    tick_barrier_exec(&mut runner, &mem, &seq, 2000);
-    {
-        let mut m = mem.borrow_mut();
-        let store = TaskStore::new(&mut *m, "_host", &seq);
-        assert_eq!(
-            store.get(1, &wb_id).unwrap().unwrap().state,
-            TaskState::Running
-        );
+    for now in [2600, 2601] {
+        BarrierStore::new(&mut *mem.borrow_mut(), "_host")
+            .signal("b", now)
+            .unwrap();
     }
-
-    tick_barrier_exec(&mut runner, &mem, &seq, 2500);
-    {
-        let mut m = mem.borrow_mut();
-        let store = TaskStore::new(&mut *m, "_host", &seq);
-        assert_eq!(
-            store.get(1, &wb_id).unwrap().unwrap().state,
-            TaskState::Running
-        );
-    }
-
-    {
-        let mut m = mem.borrow_mut();
-        let mut s = BarrierStore::new(&mut *m, "_host");
-        s.signal("b", 2600).unwrap();
-        s.signal("b", 2601).unwrap();
-    }
-
-    tick_barrier_exec(&mut runner, &mem, &seq, 3000);
-    {
-        let mut m = mem.borrow_mut();
-        let store = TaskStore::new(&mut *m, "_host", &seq);
-        assert_eq!(
-            store.get(1, &wb_id).unwrap().unwrap().state,
-            TaskState::Succeeded
-        );
-    }
+    tick(&mut runner, &mem, 3000);
+    assert_eq!(state_of(&mem, &id), TaskState::Succeeded);
 }
 
-// DispatchHandle 영속 round-trip 통합 시나리오.
-// runner_host / runner_thread 는 src/ (host adapter) 에 있으므로 여기서는
-// pure tasty-agent 측에서 DispatchHandle::serde 의 forward/backward-compat 와
-// 모든 variant 의 영속/복원 의미를 검증한다.
+// runner_host / runner_thread 는 이 crate 밖에 있으므로 여기서는 저장 형식의 왕복만 본다.
 
 #[test]
 fn dispatch_handle_persistence_round_trip_all_variants() {

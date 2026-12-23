@@ -9,8 +9,8 @@ use crate::error::{Error, Result};
 use crate::plan::{Slot, Work};
 use crate::ports::{RunRequest, TaskRunReport, TaskRuns, Write};
 use crate::record::{
-    PendingRelease, RELEASE_PREFIX, RunState, RunView, SlotRecord, SlotState, TaskRunOwner, get,
-    index_key, release_key,
+    PendingRelease, RELEASE_KEY_PREFIX, RunState, RunView, SlotRecord, SlotState, TaskRunOwner,
+    get, index_key, release_key,
 };
 
 /// 자리 하나에 대해 task 쪽에 할 일. 멈추는 일을 먼저 한다.
@@ -246,8 +246,8 @@ impl Engine<'_> {
     /// 아직 전하지 못한 회수.
     pub(super) fn pending_releases(&self) -> Result<Todo> {
         let mut todo = Todo::default();
-        for (key, _) in self.store.list(RELEASE_PREFIX).map_err(Error::Store)? {
-            if let Some(task_run) = key.strip_prefix(RELEASE_PREFIX) {
+        for (key, _) in self.store.list(RELEASE_KEY_PREFIX).map_err(Error::Store)? {
+            if let Some(task_run) = key.strip_prefix(RELEASE_KEY_PREFIX) {
                 todo.releases.insert(task_run.to_string());
             }
         }
@@ -261,7 +261,13 @@ impl Engine<'_> {
         };
         let tasks = self.runners.for_slots(&[]);
         for field in &pending.fields {
-            tasks.release(task_run, field)?;
+            if let Err(error) = tasks.release(task_run, field) {
+                // 기록이 지워진 실행은 쥔 것이 없고 다시 불러도 오류다.
+                if tasks.exists(task_run)? {
+                    return Err(error.into());
+                }
+                break;
+            }
         }
         self.store
             .commit(vec![Write::Delete { key }])

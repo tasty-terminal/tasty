@@ -36,8 +36,8 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use tasty_agent::runner::{DispatchHandle, PollOutcome};
-use tasty_agent::task::contract::AcceptedResponse;
-use tasty_agent::task::workflow::placed;
+use tasty_agent::task::contract::{AcceptedResponse, FailureCode};
+use tasty_agent::task::placed;
 use tasty_agent::{Task, TaskId, TaskResult, TaskStore};
 use tasty_ipc::host_call::HostIpcInjector;
 use tasty_machines::Machines;
@@ -88,8 +88,9 @@ fn runner_on(status: &Value) -> Option<String> {
 impl Placed {
     fn status(&self, state: &str) -> Value {
         let status = match &self.run {
-            Run::Listed { workflow, run_id } => json!({"state": state, "machine": self.machine,
-                "workflow": workflow, "run_id": run_id}),
+            Run::Listed { run_id } => {
+                json!({"state": state, "machine": self.machine, "run_id": run_id})
+            }
             Run::Keyed { device_id, key } => json!({"state": state, "machine": self.machine,
                 "device_id": device_id, "request_key": key, "accepted": true}),
         };
@@ -106,7 +107,6 @@ impl Placed {
             }
         } else {
             Run::Listed {
-                workflow: text("workflow")?,
                 run_id: text("run_id")?,
             }
         };
@@ -177,12 +177,11 @@ impl Target {
         })
     }
 
-    fn accepted_as(&self, workflow: &str) -> Placed {
+    fn accepted_as(&self, run_id: &str) -> Placed {
         Placed {
             machine: self.machine.clone(),
             run: Run::Listed {
-                workflow: workflow.to_string(),
-                run_id: workflow.strip_prefix("w:").unwrap_or(workflow).to_string(),
+                run_id: run_id.to_string(),
             },
             runner_on: self.runner_on.clone(),
         }
@@ -248,14 +247,13 @@ impl Stand {
 /// 저장된 handle 이 말하는 자리. 필요하면 task 의 접수 응답도 읽는다.
 fn stand_in(
     mem: &mut dyn MemoryStorage,
-    seq: &std::sync::atomic::AtomicU64,
     ws: u32,
     id: &TaskId,
     handle: &Value,
 ) -> tasty_agent::Result<Stand> {
     let mut read = Ok(());
     let stand = Stand::recorded(handle, || {
-        match TaskStore::new(mem, HOST_OWNER, seq).get(ws, id) {
+        match TaskStore::new(mem, HOST_OWNER).get(ws, id) {
             Ok(task) => task?.accepted.and_then(|accepted| accepted.response),
             Err(error) => {
                 read = Err(error);
@@ -560,7 +558,7 @@ fn hand_over<'a>(
 
 /// 맡긴 실행의 조회 응답에서 끝났는지 읽는다. 끝나지 않았으면 `None` 이다.
 fn outcome(view: &Value) -> Option<Result<Value, String>> {
-    let run = view.get("run")?;
+    let run = view.get("workflow")?;
     if run.get("state")? != "finished" {
         return None;
     }
@@ -585,6 +583,17 @@ fn outcome(view: &Value) -> Option<Result<Value, String>> {
     )
 }
 
+/// 맡은 머신이 자원을 받지 못해 시작하지 않고 끝낸 실행이면 그 까닭. 접수를 정하는 중에 그 머신이 꺼졌다
+/// 켜지면, 접수한 것으로 조회된 실행이 이렇게 끝날 수 있다. 명령은 실행되지 않았다.
+fn not_admitted(view: &Value) -> Option<String> {
+    let runs = view["task_runs"].as_object()?;
+    runs.values().find_map(|run| {
+        let error = run["state"]["error"].as_str()?;
+        (FailureCode::parse_message(error) == Some(FailureCode::AdmissionBusy))
+            .then(|| error.to_string())
+    })
+}
+
 /// 맡긴 실행이 저절로 끝나지 않게 된 사유. 맡은 머신의 task 가 결과 불명이면 사람이 그 머신에서 손대기
 /// 전에는 끝나지 않는다.
 fn stuck(view: &Value) -> Option<&'static str> {
@@ -594,13 +603,14 @@ fn stuck(view: &Value) -> Option<&'static str> {
 /// 맡은 머신의 runner 가 있어야 나아가는 실행인가. 시작한 것으로 적힌 task 만 본다. 시작하지 않은 것으로 적힌
 /// task 는 그 머신이 프로세스를 띄운 뒤 적기 전에 꺼진 것일 수 있어, runner 를 켜면 두 번 실행될 수 있다.
 fn needs_a_runner(view: &Value) -> bool {
-    waits_on(view, "running") || view["run"]["jobs"][0]["judgment_pending"] == true
+    waits_on(view, "running")
 }
 
+/// 맡은 머신의 task 실행이 그 상태에 있는가.
 fn waits_on(view: &Value, state: &str) -> bool {
-    view["run"]["jobs"][0]["waiting_on"]
-        .as_array()
-        .is_some_and(|tasks| tasks.iter().any(|task| task["state"] == state))
+    view["task_runs"]
+        .as_object()
+        .is_some_and(|runs| runs.values().any(|run| run["state"]["kind"] == state))
 }
 
 /// 맡기는 스레드가 하는 일.
@@ -849,6 +859,11 @@ impl Pilot<'_> {
             self.board.pause(POLL_EVERY);
             return Ok(started);
         };
+        if let (Err(_), Some(why)) = (&outcome, not_admitted(&view)) {
+            self.key_used.set(true);
+            self.wait(format!("{}: {why}", at.machine));
+            return Ok(Some(Stand::Nowhere));
+        }
         // 실행이 끝났다고 답해도 그 프로세스는 아직 살아 있을 수 있다(시한이 지난 task 등).
         let remote = match settled(&opened, at) {
             Ok(true) => Remote::Gone,
@@ -896,8 +911,7 @@ impl HostExecutor {
         task: &Task,
         params: Value,
     ) -> Result<DispatchHandle, String> {
-        let attempt = dispatch_attempt(task)
-            .ok_or("a task placed on the network needs contract_version 2")?;
+        let attempt = dispatch_attempt(task);
         let ticket = json!({
             "key": ticket_key(&attempt),
             "params": params,
@@ -930,13 +944,13 @@ impl HostExecutor {
         ws: u32,
         id: &TaskId,
     ) -> tasty_agent::Result<Option<(Value, Stand)>> {
-        let (seq, id) = (self.ctx.agent_seq.clone(), id.clone());
+        let id = id.clone();
         self.ctx.with_memory(move |mem| {
             let entry = mem.get(&Scope::Global, &handle_key(&id))?;
             let Some(MemoryValue::Json(handle)) = entry.map(|entry| entry.value) else {
                 return Ok(None);
             };
-            let stand = stand_in(mem, seq.as_ref(), ws, &id, &handle)?;
+            let stand = stand_in(mem, ws, &id, &handle)?;
             Ok(Some((handle, stand)))
         })
     }
@@ -951,7 +965,7 @@ impl HostExecutor {
     ) -> Result<(), tasty_agent::AgentError> {
         let fresh = serde_json::to_value(polled(ws, ticket.clone())).unwrap_or(Value::Null);
         let fresh = handle_value(fresh, ticket["attempt"].as_str());
-        let (seq, id, status) = (self.ctx.agent_seq.clone(), id.clone(), status.clone());
+        let (id, status) = (id.clone(), status.clone());
         self.ctx.with_memory(move |mem| {
             let (scope, key) = (Scope::Global, handle_key(&id));
             let current = match mem.get(&scope, &key)?.map(|entry| entry.value) {
@@ -963,7 +977,7 @@ impl HostExecutor {
                     "the handle of a placed task is not JSON".into(),
                 ));
             };
-            let stored = stand_in(mem, seq.as_ref(), ws, &id, &handle)?;
+            let stored = stand_in(mem, ws, &id, &handle)?;
             if forgets_the_machine(&stored, &status) {
                 return Err(tasty_agent::AgentError::InvalidArgument(format!(
                     "the record names {}, and {status} does not",
@@ -972,7 +986,7 @@ impl HostExecutor {
             }
             let handle = MemoryValue::Json(with_placed(handle, &status));
             put_handle(mem, ws, &id, &handle)?;
-            TaskStore::new(mem, HOST_OWNER, seq.as_ref()).set_accepted(
+            TaskStore::new(mem, HOST_OWNER).set_accepted(
                 ws,
                 &id,
                 AcceptedResponse::capture(&status),

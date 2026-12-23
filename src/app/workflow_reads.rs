@@ -1,42 +1,25 @@
-//! App owns bounded workflow workers and validates live workspace ownership before publishing results.
+//! App owns bounded workflow workers and publishes what they read of this host.
 use crate::runtime::engine::engine_session::EngineId;
-use crate::runtime::workflow_query::{
-    BindingKey, PendingRead, ReadError, ReadResult, ReadTicket, WorkspaceSnapshot,
-};
+use crate::runtime::workflow_query::{HostWorkflows, LocalResult, PendingRead, ReadTicket};
 use std::sync::{
     Arc,
-    atomic::{AtomicBool, AtomicU64, Ordering},
+    atomic::{AtomicBool, Ordering},
     mpsc,
 };
 use std::thread::JoinHandle;
 use std::time::Duration;
+use tasty_memory::MemoryStorage;
 
 const MAX_RUNNING: usize = 4;
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct Target {
-    workspace: u32,
-    engine: EngineId,
-    binding: BindingKey,
-}
-fn target(registry: &super::engine_registry::EngineRegistry, workspace: u32) -> Option<Target> {
-    let owner = registry
-        .all_sessions()
-        .find(|session| session.core_state.has_workspace(workspace))?;
-    Some(Target {
-        workspace,
-        engine: owner.id,
-        binding: BindingKey::capture(owner.journal_binding.as_ref()),
-    })
-}
 struct Job {
     engine: EngineId,
-    targets: Vec<Target>,
     request: Option<PendingRead>,
-    receiver: mpsc::Receiver<Option<ReadResult>>,
+    receiver: mpsc::Receiver<Option<LocalResult>>,
     handle: JoinHandle<()>,
 }
 impl Job {
-    fn publish(&mut self, current: &impl Fn(&Target) -> Option<(bool, bool)>) -> bool {
+    /// 결과가 나왔으면 전하고 참을 돌려준다. `runner` 는 전하는 때의 러너 상태다.
+    fn publish(&mut self, runner: (bool, bool)) -> bool {
         if self.request.is_none() {
             return false;
         }
@@ -49,17 +32,7 @@ impl Job {
         };
         let request = self.request.take().expect("unconsumed workflow result");
         if let Some(result) = result {
-            let result = result.and_then(|mut snapshots| {
-                for target in &self.targets {
-                    let runner = current(target).ok_or(ReadError::Retired)?;
-                    if let Some(snapshot) = snapshots.iter_mut().find(|s| s.id == target.workspace)
-                    {
-                        snapshot.runner = runner;
-                    }
-                }
-                Ok(snapshots)
-            });
-            request.complete(result);
+            request.complete(result.map(|host| HostWorkflows { runner, ..host }));
         }
         true
     }
@@ -69,8 +42,6 @@ pub(crate) struct WorkflowReads {
     stopping: Arc<AtomicBool>,
     wake: tasty_terminal::Waker,
     cursor: usize,
-    /// 예산 대기 사유를 읽을 때 쓰는 예산과 메모리 측정기. App 이 읽기를 시작할 때 넣는다.
-    budget: Arc<tasty_task_runtime::budget::BudgetRuntime>,
 }
 impl WorkflowReads {
     pub(crate) fn new(wake: tasty_terminal::Waker) -> Self {
@@ -79,7 +50,6 @@ impl WorkflowReads {
             stopping: Arc::new(AtomicBool::new(false)),
             wake,
             cursor: 0,
-            budget: Arc::default(),
         }
     }
     fn available(&self, engine: EngineId) -> bool {
@@ -92,8 +62,7 @@ impl WorkflowReads {
         engine: EngineId,
         request: PendingRead,
         memory: tasty_memory::writer::MemoryAccess,
-        sequence: Arc<AtomicU64>,
-        targets: Vec<Target>,
+        read_host: impl FnMut(&mut dyn MemoryStorage) -> Result<HostWorkflows, String> + Send + 'static,
     ) {
         if !self.available(engine) {
             request.complete(Err("Workflow read capacity exhausted".into()));
@@ -102,20 +71,11 @@ impl WorkflowReads {
         let stopping = self.stopping.clone();
         let wake = self.wake.clone();
         let ticket = request.ticket();
-        let workspaces = request.workspaces.clone();
-        let host = request.host;
-        let budget = self.budget.clone();
         let (sender, receiver) = mpsc::sync_channel(1);
         match std::thread::Builder::new()
             .name("workflow-read".into())
             .spawn(move || {
-                let result = read(
-                    &ticket,
-                    (&workspaces, host),
-                    &memory,
-                    (&sequence, &budget),
-                    stopping.as_ref(),
-                );
+                let result = read(&ticket, &memory, read_host, stopping.as_ref());
                 if sender.send(result).is_err() {
                     tracing::debug!("Workflow read owner closed before completion");
                 }
@@ -123,7 +83,6 @@ impl WorkflowReads {
             }) {
             Ok(handle) => self.jobs.push(Job {
                 engine,
-                targets,
                 request: Some(request),
                 receiver,
                 handle,
@@ -131,11 +90,11 @@ impl WorkflowReads {
             Err(error) => request.complete(Err(error.to_string().into())),
         }
     }
-    fn reap(&mut self, current: impl Fn(&Target) -> Option<(bool, bool)>) -> Vec<EngineId> {
+    fn reap(&mut self, runner: (bool, bool)) -> Vec<EngineId> {
         let mut completed = Vec::new();
         let mut i = 0;
         while i < self.jobs.len() {
-            if self.jobs[i].publish(&current) {
+            if self.jobs[i].publish(runner) {
                 completed.push(self.jobs[i].engine);
             }
             // A result can race this first poll. Keep the join receipt until its result is consumed.
@@ -155,7 +114,7 @@ impl WorkflowReads {
     }
     pub(crate) fn poll_shutdown(&mut self) -> usize {
         self.begin_shutdown();
-        self.reap(|_| None);
+        self.reap((false, false));
         self.jobs.len()
     }
 }
@@ -167,64 +126,21 @@ impl Drop for WorkflowReads {
         }
     }
 }
-/// workspace 하나의 task 전체와 그것을 묶은 workflow 목록.
-type WorkspaceGroups = (
-    u32,
-    Vec<tasty_agent::Task>,
-    Vec<tasty_agent::WorkflowSummary>,
-    Vec<tasty_agent::task::RunView>,
-    Vec<tasty_agent::budget::TaskWait>,
-);
 
-/// 화면 workflow 목록을 writer 요청 하나로 읽는다. 결과는 짧게 나눠 기다리며, 종료하거나 요청이 버려지면
+/// 이 호스트의 실행을 writer 요청 하나로 읽는다. 결과는 짧게 나눠 기다리며, 종료하거나 요청이 버려지면
 /// 기다림을 그만둔다. 요청은 읽기만 하므로 결과를 버려도 남는 것이 없다. writer 가 멈춰 있어도
 /// worker 는 종료 요청을 보고 끝난다.
 fn read(
     ticket: &ReadTicket,
-    (workspaces, host): (&[u32], bool),
     memory: &tasty_memory::writer::MemoryAccess,
-    (sequence, budget): (
-        &Arc<AtomicU64>,
-        &Arc<tasty_task_runtime::budget::BudgetRuntime>,
-    ),
+    mut read_host: impl FnMut(&mut dyn MemoryStorage) -> Result<HostWorkflows, String> + Send + 'static,
     stopping: &AtomicBool,
-) -> Option<ReadResult> {
+) -> Option<LocalResult> {
     let live = || !stopping.load(Ordering::Acquire) && ticket.is_live();
     if !live() {
         return None;
     }
-    let (ids, seq, rt) = (workspaces.to_vec(), sequence.clone(), budget.clone());
-    let now_ms = tasty_utils::time::since_epoch(tasty_utils::time::now_system())
-        .map_or(0, |d| d.as_millis() as u64);
-    let request = tasty_memory::writer::MemoryRequest::unit(0, move |mem| {
-        let ledger = rt.ledger_view(&mut *mem, now_ms);
-        // 호스트 전체를 읽을 때는 기록이 지정한 workspace 를 모두 더한다. 지금 없는 workspace 도 든다.
-        let mut ids = ids.clone();
-        if host {
-            let recorded =
-                tasty_agent::TaskStore::new(&mut *mem, tasty_memory::HOST_OWNER, seq.as_ref())
-                    .list_all()
-                    .map_err(|error| error.to_string());
-            match recorded {
-                Ok(tasks) => ids.extend(tasks.iter().map(|task| task.workspace_id)),
-                Err(error) => return Ok(Err(error)),
-            }
-            ids.sort_unstable();
-            ids.dedup();
-        }
-        Ok(ids
-            .iter()
-            .map(|workspace| {
-                let waits = ledger.as_ref().map_or_else(Vec::new, |view| {
-                    tasty_agent::budget::task_waits(view, *workspace)
-                });
-                tasty_agent::TaskStore::new(&mut *mem, tasty_memory::HOST_OWNER, seq.as_ref())
-                    .workflow_groups_with_runs(*workspace, now_ms)
-                    .map(|(tasks, workflows, runs)| (*workspace, tasks, workflows, runs, waits))
-                    .map_err(|error| error.to_string())
-            })
-            .collect::<Result<Vec<_>, String>>())
-    });
+    let request = tasty_memory::writer::MemoryRequest::unit(0, move |mem| Ok(read_host(mem)));
     let mut pending = match memory.submit(request) {
         Ok(pending) => pending,
         Err(error) => return Some(Err(error.to_string().into())),
@@ -239,45 +155,27 @@ fn read(
             return None;
         }
     };
-    let listed = match tasty_memory::writer::settle(completion) {
+    let host = match tasty_memory::writer::settle(completion) {
         Ok(output) => output
-            .into_value::<Result<Vec<WorkspaceGroups>, String>>()
+            .into_value::<Result<HostWorkflows, String>>()
             .unwrap_or_else(|| Err("unexpected memory output".into())),
         Err(failure) => Err(format!("{failure:?}")),
     };
-    let snapshots = match listed {
-        Ok(listed) => listed
-            .into_iter()
-            .map(
-                |(id, tasks, workflows, runs, budget_waits)| WorkspaceSnapshot {
-                    id,
-                    tasks,
-                    workflows,
-                    runs,
-                    budget_waits,
-                    runner: (false, false),
-                },
-            )
-            .collect(),
-        Err(error) => return Some(Err(error.into())),
-    };
-    live().then_some(Ok(snapshots))
+    // 정의는 파일이라 writer 요청이 끝난 뒤 이 worker 가 읽는다.
+    let definitions = tasty_agent::task_def::files::tasks_dir();
+    let host = host.map(|host| host.with_task_defs(definitions.as_deref()));
+    live().then_some(host.map_err(Into::into))
 }
 impl super::App {
     pub(crate) fn poll_workflow_reads(&mut self) {
-        self.workflow_reads.budget = self.services.tasks.budget().clone();
-        let registry = &self.engines;
-        let completed = self.workflow_reads.reap(|old| {
-            (target(registry, old.workspace).as_ref() == Some(old)).then(|| {
-                registry
-                    .all_sessions()
-                    .find(|session| session.id == old.engine)
-                    .expect("validated workflow owner")
-                    .task_scope
-                    .runner_liveness(old.workspace)
-            })
-        });
-        for engine in completed {
+        let runner = self
+            .engines
+            .all_sessions()
+            .next()
+            .map_or((false, false), |session| {
+                session.task_scope.host_runner_liveness()
+            });
+        for engine in self.workflow_reads.reap(runner) {
             if let Some(window) = self.engines.window_of(engine)
                 && let Some(view) = self.view.views.get_mut(&window)
             {
@@ -297,19 +195,13 @@ impl super::App {
                     .workflow_reads
                     .take(session.journal_binding.as_ref())
             {
-                // task 기록은 workspace 밖에 있어 지금 없는 workspace 의 것도 읽는다. 러너 상태는 주인을
-                // 찾은 workspace 에만 싣는다.
-                let targets: Vec<_> = request
-                    .workspaces
-                    .iter()
-                    .filter_map(|id| target(&self.engines, *id))
-                    .collect();
+                let cards = self.services.tasks.cards();
+                let now_ms = crate::remote::graph_hop::host_workflows::now_ms();
                 self.workflow_reads.start(
                     session.id,
                     request,
                     self.services.memory_access().clone(),
-                    session.task_scope.agent_seq().clone(),
-                    targets,
+                    move |mem| HostWorkflows::read(mem, &cards, now_ms),
                 );
             }
         }
@@ -318,7 +210,7 @@ impl super::App {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::runtime::workflow_query::WorkflowReadQueue;
+    use crate::runtime::workflow_query::{HostRef, WorkflowReadQueue};
     use std::sync::Mutex;
     use tasty_utils::test_wait::{holds_by, holds_by_every};
     type Store = Arc<Mutex<dyn tasty_memory::MemoryStorage>>;
@@ -369,17 +261,13 @@ mod tests {
         let held = store.lock().unwrap();
         let queue = WorkflowReadQueue::default();
         let source = queue.source(None);
-        let mut query = source.request(vec![1]);
+        let mut query = source.request(true, Vec::new());
         let mut owner = WorkflowReads::new(Arc::new(|| {}));
         let request = queue.take(None).unwrap();
         let waiting = request.waiting.clone();
-        owner.start(
-            engine.id,
-            request,
-            memory.clone(),
-            Arc::new(AtomicU64::new(0)),
-            Vec::new(),
-        );
+        owner.start(engine.id, request, memory.clone(), |_| {
+            Ok(HostWorkflows::default())
+        });
         await_busy(&waiting);
         assert!(query.poll(source).is_none());
         assert_eq!(owner.jobs.len(), 1);
@@ -395,51 +283,42 @@ mod tests {
         let (writer, memory) = queued(&store);
         let held = store.lock().unwrap();
         let queue = WorkflowReadQueue::default();
-        let query = queue.source(None).request(vec![1]);
+        let query = queue.source(None).request(true, Vec::new());
         let mut owner = WorkflowReads::new(Arc::new(|| {}));
         let request = queue.take(None).unwrap();
         let waiting = request.waiting.clone();
-        owner.start(
-            engine.id,
-            request,
-            memory.clone(),
-            Arc::new(AtomicU64::new(0)),
-            Vec::new(),
-        );
+        owner.start(engine.id, request, memory.clone(), |_| {
+            Ok(HostWorkflows::default())
+        });
         await_busy(&waiting);
         drop(query);
         let deadline = std::time::Instant::now() + Duration::from_secs(3);
         // reap 은 끝난 결과 게시와 join 만 하므로 기한 뒤 관측에서도 거둔 뒤 읽는다.
         assert!(holds_by_every(deadline, Duration::ZERO, |last| {
             if last {
-                owner.reap(|_| Some((false, false)));
+                owner.reap((false, false));
             }
             owner.jobs.is_empty() || {
                 if !last {
-                    owner.reap(|_| Some((false, false)));
+                    owner.reap((false, false));
                 }
                 false
             }
         }));
         assert!(!owner.stopping.load(Ordering::Acquire));
         drop(held);
-        let mut next = queue.source(None).request(vec![2]);
-        owner.start(
-            engine.id,
-            queue.take(None).unwrap(),
-            memory,
-            Arc::new(AtomicU64::new(0)),
-            Vec::new(),
-        );
+        let mut next = queue.source(None).request(true, Vec::new());
+        owner.start(engine.id, queue.take(None).unwrap(), memory, |_| {
+            Ok(HostWorkflows::default())
+        });
         // reap 은 게시·join, next.poll 은 수신 채널 읽기다(대기 요청이 없어 다시 넣지 않는다).
         let mut result = None;
         assert!(holds_by_every(deadline, Duration::ZERO, |_| {
-            owner.reap(|_| Some((false, false)));
+            owner.reap((false, false));
             result = next.poll(queue.source(None));
             result.is_some()
         }));
-        let result = result.unwrap().unwrap();
-        assert_eq!(result[0].id, 2);
+        assert!(result.unwrap().is_ok());
         join(&mut owner);
         drop(writer);
     }
@@ -453,14 +332,10 @@ mod tests {
         let mut queries = Vec::new();
         for _ in 0..MAX_RUNNING + 1 {
             let (_, engine) = crate::state::tests::test_state();
-            queries.push(queue.source(None).request(vec![1]));
-            owner.start(
-                engine.id,
-                queue.take(None).unwrap(),
-                memory.clone(),
-                Arc::new(AtomicU64::new(0)),
-                Vec::new(),
-            );
+            queries.push(queue.source(None).request(true, Vec::new()));
+            owner.start(engine.id, queue.take(None).unwrap(), memory.clone(), |_| {
+                Ok(HostWorkflows::default())
+            });
         }
         assert_eq!(owner.jobs.len(), MAX_RUNNING);
         assert!(
@@ -475,48 +350,26 @@ mod tests {
         drop(held);
         drop(writer);
     }
+    /// 러너 상태는 읽은 때가 아니라 답을 전하는 때의 것이다.
     #[test]
-    fn workflow_results_use_the_actual_owner_and_reject_retired_target_generations() {
-        let (_, origin) = crate::state::tests::test_state();
-        let (_, destination) = crate::state::tests::test_state();
-        assert_ne!(origin.id, destination.id);
-        let destination_id = destination.id;
-        let workspace = destination.core_state.workspace_at(0).unwrap().id;
-        let mut registry = super::super::engine_registry::EngineRegistry::default();
-        assert!(registry.insert_pending(destination).is_ok());
-        let destination_target = target(&registry, workspace).unwrap();
-        assert_eq!(destination_target.engine, destination_id);
+    fn the_answer_carries_the_runner_state_at_delivery() {
+        let (_, engine) = crate::state::tests::test_state();
         let queue = WorkflowReadQueue::default();
         let mut owner = WorkflowReads::new(Arc::new(|| {}));
-        for retired in [false, true] {
-            let mut query = queue.source(None).request(vec![workspace]);
-            owner.start(
-                origin.id,
-                queue.take(None).unwrap(),
-                tasty_memory::writer::MemoryAccess::inline(memory()),
-                Arc::new(AtomicU64::new(0)),
-                vec![destination_target.clone()],
-            );
-            // Wait for the worker, then change the ownership observation before App publishes.
-            let deadline = std::time::Instant::now() + Duration::from_secs(3);
-            assert!(holds_by(deadline, || owner.jobs[0].handle.is_finished()));
-            if retired {
-                assert!(registry.begin_retiring_pending(destination_id));
-                assert!(registry.finish_retiring(destination_id).is_some());
-            }
-            owner.reap(|old| {
-                (target(&registry, workspace).as_ref() == Some(old)).then_some((true, false))
-            });
-            let result = query.poll(queue.source(None)).unwrap();
-            if retired {
-                assert!(matches!(result, Err(ReadError::Retired)));
-            } else {
-                let snapshot = result.unwrap().remove(0);
-                assert_eq!(snapshot.id, workspace);
-                assert_eq!(snapshot.runner, (true, false));
-            }
-            assert!(owner.jobs.is_empty());
-        }
+        let mut query = queue.source(None).request(true, Vec::new());
+        owner.start(
+            engine.id,
+            queue.take(None).unwrap(),
+            tasty_memory::writer::MemoryAccess::inline(memory()),
+            |_| Ok(HostWorkflows::default()),
+        );
+        let deadline = std::time::Instant::now() + Duration::from_secs(3);
+        assert!(holds_by(deadline, || owner.jobs[0].handle.is_finished()));
+        assert_eq!(owner.reap((true, false)), [engine.id]);
+        let hosts = query.poll(queue.source(None)).unwrap().unwrap();
+        assert_eq!(hosts[0].0, HostRef::Local);
+        assert_eq!(hosts[0].1.runner, (true, false));
+        assert!(owner.jobs.is_empty());
         join(&mut owner);
     }
 }

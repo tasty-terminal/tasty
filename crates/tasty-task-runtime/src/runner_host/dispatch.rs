@@ -1,6 +1,5 @@
 //! 회차 시작: 실행 인자 준비와 command 종류별 dispatch.
 
-use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -9,18 +8,15 @@ use serde_json::json;
 use tasty_agent::runner::{DispatchHandle, PollOutcome};
 use tasty_agent::task::report::ReportSource;
 use tasty_agent::{
-    ReducerInput, Task, TaskCommand, TaskId, TaskResult, TypedReducerInput, reduce_typed,
-    reduce_with_custom, run_custom_shell, run_custom_shell_with_env,
+    Task, TaskCommand, TaskResult, TypedReducerInput, reduce_typed, run_custom_shell_with_env,
 };
 use tasty_ipc::host_call::InjectError;
-use tasty_memory::HOST_OWNER;
 
 use super::{
     HostExecutor, LateCall, PluginCallError, RUN_RESULT_POISON_REPORTED, RunProc, ShellChildEntry,
     child_env, dispatch_attempt, drain_capped, drain_capped_observed, now_ms, persist_run_result,
     report, run_group, shell_outcome_from_status, typed_inputs,
 };
-use crate::task_output_ref;
 
 /// 회차 시작의 실패. 실행되지 않았음이 확실한 실패만 다음 tick 에 다시 시작한다.
 #[derive(Debug)]
@@ -54,144 +50,21 @@ fn run_records(task: &Task) -> Result<Vec<TypedReducerInput>, String> {
 }
 
 impl HostExecutor {
-    /// 저장소 락 안에서는 선행 작업 결과만 읽고 문자열 치환은 락 밖에서 수행한다.
-    pub(super) fn collect_task_outputs(
-        &mut self,
-        task: &Task,
-    ) -> Result<HashMap<TaskId, serde_json::Value>, String> {
-        let ids = task_output_ref::referenced_tasks(&task.command).map_err(|e| e.0)?;
-        if ids.is_empty() {
-            return Ok(HashMap::new());
-        }
-        let ws = task.workspace_id;
-        let seq = self.ctx.agent_seq.clone();
-        self.ctx.with_memory(move |mem| {
-            use tasty_agent::TaskStore;
-            let store = TaskStore::new(mem, HOST_OWNER, seq.as_ref());
-            let mut out = HashMap::with_capacity(ids.len());
-            for tid in ids.iter().cloned() {
-                let t = store
-                    .get(ws, &tid)
-                    .map_err(|e| e.to_string())?
-                    .ok_or_else(|| format!("task output reference '{tid}': task not found"))?;
-                // 생성 단계에서 막지만, 저장된 레코드가 v2 를 가리키면 실행하지 않는다.
-                if t.is_typed() {
-                    return Err(format!(
-                        "task output reference '{tid}': typed v2 results cannot be read by output placeholders"
-                    ));
-                }
-                // 결과가 아직 없으면 null을 넣지 않고 참조 해석 실패로 알린다.
-                let output = t.result.and_then(|r| r.output).ok_or_else(|| {
-                    format!("task output reference '{tid}': upstream task has no result output yet")
-                })?;
-                out.insert(tid, output);
-            }
-            Ok(out)
-        })
-    }
-
-    /// 조회에도 실제 실행할 치환값이 보이도록 command를 저장한다. 저장 실패는 경고하고 실행은 계속한다.
-    pub(super) fn persist_substituted_command(&mut self, ws: u32, task: &Task) {
-        let seq = self.ctx.agent_seq.clone();
-        let (id, command) = (task.id.clone(), task.command.clone());
-        let res: Result<(), String> = self.ctx.with_memory(move |mem| {
-            use tasty_agent::TaskStore;
-            let mut store = TaskStore::new(mem, HOST_OWNER, seq.as_ref());
-            let Some(mut stored) = store.get(ws, &id).map_err(|e| e.to_string())? else {
-                return Ok(());
-            };
-            stored.command = command.clone();
-            store.put(&stored).map_err(|e| e.to_string())
-        });
-        if let Err(e) = res {
-            tracing::warn!("persist lease-substituted command for {}: {e}", task.id);
-        }
-    }
-
     pub(super) fn dispatch_command(
         &mut self,
         task: &Task,
     ) -> Result<DispatchHandle, DispatchFailure> {
         match &task.command {
-            TaskCommand::Reduce { inputs, strategy } if task.is_typed() => {
-                let (seq, ws, ids) = (
-                    self.ctx.agent_seq.clone(),
-                    task.workspace_id,
-                    inputs.clone(),
-                );
-                let collected: Result<Vec<TypedReducerInput>, String> =
-                    self.ctx.with_memory(move |mem| {
-                        let store = tasty_agent::TaskStore::new(mem, HOST_OWNER, seq.as_ref());
-                        ids.iter()
-                            .map(|tid| {
-                                store
-                                    .get(ws, tid)
-                                    .map_err(|e| e.to_string())?
-                                    .map(|t| TypedReducerInput::from_task(&t))
-                                    .ok_or_else(|| format!("input task not found: {tid}"))
-                            })
-                            .collect()
-                    });
-                let collected = match &task.run {
-                    None => collected?,
-                    Some(_) => run_records(task)?,
-                };
-                let conflict = task
-                    .contract
-                    .as_ref()
-                    .map(|c| c.merge_conflict())
-                    .unwrap_or(tasty_agent::task::contract::MergeConflict::Error);
-                // 사용자 reduce 작업은 저장소 락 밖에서 실행한다.
+            TaskCommand::Reduce { strategy, .. } => {
                 let env = report::report_env(task, ReportSource::ReduceCustom);
-                let value = reduce_typed(strategy, &collected, conflict, |command, stdin| {
-                    run_custom_shell_with_env(command, stdin, &env)
-                })?;
+                let value = reduce_typed(
+                    strategy,
+                    &run_records(task)?,
+                    task.contract.merge_conflict(),
+                    |command, stdin| run_custom_shell_with_env(command, stdin, &env),
+                )?;
                 Ok(DispatchHandle::ReduceImmediate(TaskResult {
                     exit_code: None,
-                    output: Some(value),
-                    error: None,
-                }))
-            }
-            TaskCommand::Reduce { inputs, strategy } => {
-                let (seq, ws, ids) = (
-                    self.ctx.agent_seq.clone(),
-                    task.workspace_id,
-                    inputs.clone(),
-                );
-                let collected: Result<Vec<ReducerInput>, String> = self.ctx.with_memory(move |mem| {
-                    use tasty_agent::{TaskState, TaskStore};
-                    let store = TaskStore::new(mem, HOST_OWNER, seq.as_ref());
-                    let mut out: Vec<ReducerInput> = Vec::with_capacity(ids.len());
-                    for tid in &ids {
-                        let t = store
-                            .get(ws, tid)
-                            .map_err(|e| e.to_string())?
-                            .ok_or_else(|| format!("input task not found: {tid}"))?;
-                        // 생성 단계에서 막지만, 저장된 v1 reduce 가 v2 를 가리키면 실행하지 않는다.
-                        if t.is_typed() {
-                            return Err(format!(
-                                "reduce input '{tid}': typed v2 results cannot be read by a v1 reduce"
-                            ));
-                        }
-                        let succeeded = matches!(t.state, TaskState::Succeeded);
-                        let output = t
-                            .result
-                            .and_then(|r| r.output)
-                            .unwrap_or(serde_json::Value::Null);
-                        out.push(ReducerInput {
-                            succeeded,
-                            task_id: tid.clone(),
-                            output,
-                        });
-                    }
-                    Ok(out)
-                });
-                let collected = collected?;
-                // 사용자 reduce 작업은 저장소 락 밖에서 실행한다.
-                let value = reduce_with_custom(strategy, &collected, run_custom_shell)
-                    .map_err(|e| e.to_string())?;
-                Ok(DispatchHandle::ReduceImmediate(TaskResult {
-                    exit_code: Some(0),
                     output: Some(value),
                     error: None,
                 }))
@@ -222,7 +95,7 @@ impl HostExecutor {
                 if stdin_payload.is_some() {
                     cmd.stdin(std::process::Stdio::piped());
                 }
-                let run_start = task.is_typed().then(now_ms);
+                let run_start = now_ms();
                 let mut child = cmd
                     .spawn()
                     .map_err(|e| format!("Run spawn '{program}': {e}"))?;
@@ -261,7 +134,6 @@ impl HostExecutor {
                     report::report_address(task, ReportSource::StderrMarker).map(|addr| {
                         report::MarkerSink::new(
                             self.ctx.memory.clone(),
-                            self.ctx.agent_seq.clone(),
                             self.ctx.report_limits.clone(),
                             addr,
                         )
@@ -286,8 +158,8 @@ impl HostExecutor {
                 let mem_clone = self.ctx.memory.clone();
                 let task_id_clone = task.id.clone();
                 let ws = task.workspace_id;
-                // v2 는 계약의 허용 종료 코드로 성공을 판정한다. 숫자 코드가 없으면 실패다.
-                let allowed_exit = task.contract.as_ref().map(|c| c.allowed_exit_codes());
+                // 계약의 허용 종료 코드로 성공을 판정한다. 숫자 코드가 없으면 실패다.
+                let allowed_exit = task.contract.allowed_exit_codes();
                 let run_ended = Arc::new(AtomicBool::new(false));
                 self.confirmed_ends.insert(
                     task.id.clone(),
@@ -311,12 +183,8 @@ impl HostExecutor {
                         let run_end = now_ms();
                         let mut outcome = match status {
                             Ok(status) => {
-                                let success = match &allowed_exit {
-                                    None => status.success(),
-                                    Some(codes) => {
-                                        status.code().is_some_and(|c| codes.contains(&c))
-                                    }
-                                };
+                                let success =
+                                    status.code().is_some_and(|c| allowed_exit.contains(&c));
                                 shell_outcome_from_status(
                                     pid,
                                     status.code(),
@@ -328,12 +196,12 @@ impl HostExecutor {
                             Err(e) => PollOutcome::Failed(format!("Run wait: {e}")),
                         };
                         // 프로세스와 출력 수집이 끝난 시각을 보존한다. 다음 poll까지는 대기다.
-                        if let Some(start) = run_start
-                            && let PollOutcome::Done(result) | PollOutcome::Exited(result) =
-                                &mut outcome
+                        if let PollOutcome::Done(result) | PollOutcome::Exited(result) =
+                            &mut outcome
                             && let Some(output) = &mut result.output
                         {
-                            output[tasty_agent::task::timing::RUN_SPAN] = json!([start, run_end]);
+                            output[tasty_agent::task::timing::RUN_SPAN] =
+                                json!([run_start, run_end]);
                         }
                         persist_run_result(&mem_clone, ws, &task_id_clone, proc, &outcome);
                         // 결과를 기록하지 못하면 poll은 계속 Active라 poison을 알리고 cell을 사용한다.
@@ -361,22 +229,7 @@ impl HostExecutor {
                 poll,
             } => {
                 let params = typed_inputs::custom_params(task, params);
-                if ipc_method == tasty_agent::task::workflow::call::METHOD {
-                    let attempt = dispatch_attempt(task).ok_or_else(|| {
-                        DispatchFailure::Permanent("workflow call needs a typed task".into())
-                    })?;
-                    return Ok(DispatchHandle::PolledDispatch {
-                        workspace_id: task.workspace_id,
-                        poll_method: ipc_method.clone(),
-                        poll_params: json!(attempt),
-                        state_field: "state".into(),
-                        terminal_states: vec!["succeeded".into()],
-                        failure_states: vec!["failed".into()],
-                        interval_ms: 250,
-                        deadline_ms: None,
-                    });
-                }
-                if ipc_method == tasty_agent::task::workflow::placed::RUN_METHOD {
+                if ipc_method == tasty_agent::task::placed::RUN_METHOD {
                     return self
                         .place_on_network(task, params)
                         .map_err(DispatchFailure::Permanent);
@@ -568,10 +421,9 @@ impl HostExecutor {
             task.id.clone(),
             deadline_ms,
             crate::hook_wait::HookWaitOwner {
-                agent_seq: self.ctx.agent_seq.clone(),
                 completion: self.ctx.task_waker_hub.clone(),
             },
-            dispatch_attempt(task),
+            Some(dispatch_attempt(task)),
         );
         // 훅 매핑은 재시작 때 사라져도 handle의 기한으로 reload에서 만료를 판단할 수 있게 한다.
         Ok(DispatchHandle::AwaitExternal {

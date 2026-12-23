@@ -284,13 +284,13 @@ impl SessionRoots {
             })
     }
 
-    /// 문자열 `workspace` 가 숫자 id 이고 보관 중인 engine 이 그 workspace 를 가졌으면 그 engine.
+    /// `workspace` 가 숫자나 숫자 문자열로 준 id 이고 보관 중인 engine 이 그 workspace 를 가졌으면 그 engine.
     /// 창이 가진 workspace 는 창 쪽 판정이 먼저 찾는다.
     pub(super) fn parked_with_workspace_target(
         &self,
         params: &serde_json::Value,
     ) -> Option<EngineId> {
-        let id = params.get("workspace")?.as_str()?.parse::<u32>().ok()?;
+        let id = super::requests_in::request_owner::named_workspace(params)?.id?;
         self.parked
             .iter()
             .find(|session| session.core_state.has_workspace(id))
@@ -1315,6 +1315,47 @@ mod tests {
         assert!(reg.finish_retiring(pending).is_some());
         assert_eq!(open_window(&mut reg, wid(3), test_engine(None).1), a);
         assert_eq!(pick(&mut reg), Some(a), "다시 연 창 a");
+    }
+
+    #[test]
+    fn a_parked_engine_is_found_by_its_workspace_as_a_number_or_as_text() {
+        let mut reg = EngineRegistry::default();
+        let id = open_window(&mut reg, wid(1), test_engine(Some(1)).1);
+        let workspace = reg
+            .get(id)
+            .and_then(|e| e.core.workspace_at(0))
+            .expect("workspace")
+            .id;
+        let params = [
+            serde_json::json!({ "workspace": workspace }),
+            serde_json::json!({ "workspace": workspace.to_string() }),
+        ];
+        for params in &params {
+            assert_eq!(
+                reg.sessions.parked_with_workspace_target(params),
+                None,
+                "창에 있는 동안은 창 쪽이 찾는다: {params}"
+            );
+        }
+        reg.park(wid(1), test_engine(None).0);
+        for params in &params {
+            assert_eq!(
+                reg.sessions.parked_with_workspace_target(params),
+                Some(id),
+                "{params}"
+            );
+        }
+        for other in [
+            serde_json::json!({ "workspace": workspace + 1 }),
+            serde_json::json!({ "workspace": "no-such" }),
+            serde_json::json!({}),
+        ] {
+            assert_eq!(
+                reg.sessions.parked_with_workspace_target(&other),
+                None,
+                "{other}"
+            );
+        }
     }
 
     #[test]

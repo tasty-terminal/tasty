@@ -1999,7 +1999,7 @@ saved = "自动保存"
 
 [preset.edit]
 workflow_id = "工作流 ID"
-workflow_id_hint = "留空以跟随工作区的活动工作流"
+workflow_id_hint = "留空以跟随本机的活动工作流"
 kind = "种类"
 cwd = "工作目录"
 startup = "启动命令"
@@ -2341,32 +2341,18 @@ task_def_bad_id = "'{}' 不能用作任务 ID。请使用 1-64 个小写字母�
 task_def_id_not_of_content = "'{}' 是由内容生成的 ID 的格式，但此内容的 ID 是 '{}'。请省略 --id 或指定其他 ID。"
 task_def_not_found = "没有与 '{}' 匹配的已保存任务定义。请用 `tasty agent task-def-list` 查看。"
 task_def_in_use = "未删除任务 '{}'，因为以下已保存的工作流定义引用了它：{}。"
-workflow_task_ambiguous = "定义中有多个任务与 '{}' 匹配：{}。请将其中一个任务 ID 传给 --task。"
+task_def_in_run = "未删除任务 '{}'，因为此宿主上的以下工作流运行使用了它：{}。"
 task_def_use_unknown = "未删除任务 '{}'，因为无法读取已保存的工作流定义：{}"
 task_def_altered = "{}：内容已被修改，与文件名中的版本 ID 不符。已保存的版本不会被改写。请用 `tasty agent task-def-save` 保存新内容。"
 task_def_not_object = "任务必须是 JSON 对象"
-task_def_names_workflow = "调用其他工作流的任务不能作为任务定义"
-task_def_names_tasks = "reduce 任务定义不能指定它读取的任务(inputs)"
 task_def_reduce_input = "reduce 任务定义的输入固定为要合并的记录列表，因此不能设置 input_schema"
-task_def_names_session = "使用其他任务会话的 agent 任务不能作为任务定义"
 task_def_unknown_key = "任务定义没有 `{}` 字段"
 task_def_metadata_not_object = "`metadata` 必须是 JSON 对象"
-task_def_engine_metadata = "`metadata.{}` 由工作流引擎设置，不能写在定义中"
 task_def_type_name_only = "类型 '{}' 只写了名称。读取任务定义时没有工作流定义的 `types`，请直接写出该类型"
-task_def_beside_ref = "`ref` 旁边不能写 `{}`"
-task_def_undeclared_type = "`types` 中没有类型 '{}'"
-task_def_recursive_type = "类型 '{}' 包含自身"
-workflow_def_tasks_not_object = "`tasks` 必须是按名称列出任务声明的 JSON 对象"
-workflow_def_declaration_key = "任务声明中不能写 `{}`。请写在使用该声明的 job 任务上"
-workflow_def_beside_task = "引用任务的 job 任务上不能写 `{}`"
-workflow_def_use_not_name = "`use` 必须是已声明任务的名称"
-workflow_def_use_unknown = "`use` 引用了未声明的任务：{}"
-workflow_def_task_kind = "`task` 必须是任务 ID 或任务内容"
-workflow_def_needs_task_id = "已保存定义中的任务必须在 `task` 中写任务 ID"
+workflow_def_needs_task_id = "已保存定义中的任务必须在 `task` 中写任务 ID，或写成工作流调用 `call`"
 inputs_empty = "错误：--inputs 必须包含至少一个任务 ID"
 flag_file_read_failed = "错误：读取 {} 用于 {} 时失败：{}"
 flag_not_json = "错误：将 {} 解析为 JSON 时失败：{}"
-purge_filter_required = "错误：指定 --states 或 --older-than-ms。不允许无条件删除工作区中的所有任务。"
 pool_def_bad_name = "'{}' 不能用作资源池名称。请使用 1-64 个小写字母、数字、'_' 和 '-'。"
 pool_def_not_object = "资源池定义必须是 JSON 对象。"
 pool_def_no_name = "资源池没有名称。传入 --name，或在定义中加入 `name`。"
@@ -2388,7 +2374,7 @@ report_usage = """
 - 超过追加上限（除非在设置中更改，否则为 1 KiB）的记录会被截断，并标记为 omit_by_limit。尝试的记录块填满后，后续记录仅计入 omitted_appends。无论哪种情况，命令都会成功且不输出任何内容，因此不会干扰以标准输出作为任务结果的命令。
 - 仅在尝试运行期间接受记录。尝试结束后，地址关闭，命令失败。
 - run 任务也可以输出以 ::tasty-report:: 开头的标准错误行，代替调用此命令。
-- 读取报告：tasty agent workflow-report <workflow id> [--task <task id> [--attempt <n>]]"""
+- 读取报告：tasty agent workflow-report <运行 ID> [--task <运行中的任务 ID> [--attempt <n>]]"""
 
 [cli.telemetry]
 tags_not_object = "错误：--tags 必须为有效的 JSON 对象：{}"
@@ -2713,7 +2699,7 @@ step_paste_capture_body = "查看截图通知，将图像粘贴到支持图片�
 step_define_tasks_title = "连接任务"
 step_define_tasks_body = "将每一步定义为一个任务。例如用 depends_on 让测试依赖构建，需要构建结果时使用 bindings 绑定输入。"
 step_inspect_workflow_title = "查看工作流"
-step_inspect_workflow_body = "用 tasty agent task-graph-submit 提交 v2 图，并用 task-run 启动运行器。在工具的工作流中选择任务查看状态和结果。"
+step_inspect_workflow_body = "用 tasty agent workflow-submit 提交 v2 工作流，并用 task-run 启动运行器。在工具的工作流中选择任务查看状态和结果。"
 step_ssh_profile_title = "SSH 连接配置"
 step_ssh_profile_body = "在工具 → 远程连接的配置页填入主机、用户和 SSH 端口。无需实际连接即可继续阅读。"
 step_attach_profile_title = "Attach 配置"
@@ -2731,15 +2717,12 @@ step_bind_script_body = "为脚本分配快捷键以便工作时调用。若要�
 
 [workflow.header]
 refresh = "立即刷新"
-progress = "{} / {} 已完成"
 no_workflow = "无工作流"
 entry = "{}（{} 个任务）"
 # 자리표시자는 종결한 job 수와 전체 job 수다.
 job_progress = "{} / {} 个作业已完成"
 
 [workflow.count]
-skipped = "{} 个已跳过"
-not_selected = "（{} 个未选中）"
 not_started = "{} 个未开始"
 
 [workflow.runner]
@@ -2762,12 +2745,9 @@ direction = "切换方向"
 compact = "仅显示名称——放大可查看状态"
 block = "状态块——放大可查看名称"
 
-[workflow.cycle]
-lead = "检测到循环依赖——运行器无法推进 {} 个任务："
-
 [workflow.empty]
-none = "此工作区中没有任务"
-none_hint = "使用以下命令创建：`tasty agent task-create ...`"
+none = "此机器上没有工作流"
+none_hint = "使用以下命令创建：`tasty agent workflow-submit ...`"
 missing = "未找到工作流：{}"
 missing_hint = "可能已被删除。从顶部选择其他工作流。"
 
@@ -2874,7 +2854,7 @@ on_failure = "失败时"
 started = "开始时间"
 duration = "耗时"
 exit_code = "退出码"
-task_id = "任务 ID"
+task_run = "任务运行 ID"
 command = "命令"
 dependencies = "依赖"
 error = "错误"
@@ -2988,7 +2968,7 @@ row_meta = "{} · {}"
 count = "{} / {} 个工作流"
 close = "关闭"
 empty_none = "暂无工作流"
-empty_none_hint = "按依赖关系分组的任务显示在此处。"
+empty_none_hint = "已提交的工作流和单个任务会显示在此处。"
 # 자리표시자는 입력을 기다리는 task 수다.
 awaiting = "{} 个待输入"
 # 자리표시자는 종결한 job 수와 전체 job 수다.
@@ -2996,8 +2976,6 @@ job_count = "{}/{} 个作业"
 
 [workflow_list.kind]
 run = "运行实例"
-keyed = "同键分组"
-connected = "依赖分组"
 
 [fullscreen.blank]
 title = "全屏"
@@ -4389,12 +4367,6 @@ about = "向此节点的待上送列表放入一个测试项目(仅 debug 构建
 
 [cli.help._root.debug.network-push.arg.text]
 help = "项目携带的文本"
-
-[cli.help._root.debug.task-runs]
-about = "调用 workflow 引擎使用的任务运行接口(仅 debug 构建)"
-
-[cli.help._root.debug.task-runs.arg.call]
-help = "包含调用名和参数的 JSON，例如 {\"call\": \"find\", \"key\": \"k1\"}"
 
 [cli.help._root.debug.ime-enable]
 about = "启用 IME 组合输入模式"
@@ -6940,11 +6912,8 @@ help = "ipc_calls 的排名靠前条目数（默认值：10）"
 about = "智能体任务、屏障、资源池、归约器和速率限制"
 
 [cli.help._root.agent.task-create]
-about = "创建任务但不启动"
-long = """
-创建任务但不启动。
-
-使用 `task-run --action start` 显式启动任务运行器；宿主启动时不会自动启动运行器。没有运行器时，就绪任务会留在队列中，task-await 可能超时。"""
+about = "运行一个任务：已保存的任务定义，或在此给出的命令"
+long = "运行一个任务：已保存的任务定义，或在此给出的命令。\n\n该任务会成为一个由一个 job 和一个任务组成的工作流运行，两者的名称都是 `task`，因此可以像其他运行一样列出、重试和删除。应答给出运行 ID；如果任务已开始，还会给出 `task-get` 和 `task-await` 接受的任务运行 ID。\n\n使用 `task-run --action start` 显式启动任务运行器；宿主启动时不会自动启动运行器。没有运行器时，就绪任务会留在队列中，task-await 可能超时。"
 
 [cli.help._root.agent.task-create.arg.name]
 help = "显示名称"
@@ -6952,115 +6921,90 @@ help = "显示名称"
 [cli.help._root.agent.task-create.arg.command]
 help = "JSON 形式的 TaskCommand（例如 `{\"kind\":\"run\",\"command\":[\"cargo\",\"build\"]}`）。接受内联 JSON 或 `@path/to/file.json`"
 
-[cli.help._root.agent.task-create.arg.depends_on]
-help = "逗号分隔的依赖任务 ID"
-
-[cli.help._root.agent.task-create.arg.on_failure]
-help = "失败处理策略：abort | continue_downstream | fallback:<task_id>（默认值：abort）。设置此策略的任务位置很重要：abort/continue_downstream 必须设置在依赖其他任务的下游任务上；fallback 必须设置在自身可能失败的上游任务上，在下游任务上设置 fallback 不会影响依赖失败引发的级联跳过"
-
 [cli.help._root.agent.task-create.arg.metadata]
 help = "元数据 JSON（自由格式，附加到任务）"
 
-[cli.help._root.agent.task-create.arg.reserved_for_fallback]
-help = "让此回退候选任务保持等待，直到后续 task-create 通过 --on-failure fallback:<this-id> 将其关联。这样可防止运行器在两次调用之间执行它。如果始终没有主任务引用它，则一直等待"
+[cli.help._root.agent.task-create.arg.best_effort]
+help = "即使 Tasty 只在内存中保存数据，也接受此运行。Tasty 退出后该运行会丢失"
 
-[cli.help._root.agent.task-graph-submit]
-about = "一次调用提交带类型的任务图（contract_version 2）"
-long = """
-一次调用提交带类型的任务图（contract_version 2）。
+[cli.help._root.agent.task-create.arg.inputs]
+help = "以 `NAME=VALUE` 形式给出一个输入，值按字符串发送。有多个输入时重复该选项"
 
-首先验证整个图：ID、引用、输入绑定、类型、映射、回退和循环。验证失败的图不会存储任何内容；错误会指出任务以及提交图中的 JSON 指针。有效的图会整体存储并激活，确保所有任务都已存在后才开始运行其中的任务。"""
+[cli.help._root.agent.task-create.arg.json_inputs]
+help = "以 `NAME=JSON` 形式给出一个输入，用于非字符串的值（数字、布尔值、列表、对象）。有多个输入时重复该选项"
 
-[cli.help._root.agent.task-graph-submit.arg.graph]
-help = "图 JSON（`{\"contract_version\":2,\"types\":{..},\"tasks\":[..]}`）。接受内联 JSON 或 `@path/to/file.json`"
+[cli.help._root.agent.task-create.arg.file_inputs]
+help = "以 `NAME=PATH` 形式给出一个输入，文件的内容按字符串发送。文件在命令运行时读取，必须是 UTF-8。有多个输入时重复该选项"
 
-[cli.help._root.agent.task-graph-submit.arg.dry_run]
-help = "仅验证。不存储或运行任何内容"
+[cli.help._root.agent.task-create.arg.pool_inputs]
+help = "以 `NAME=POOL` 给出一个 pool_element 类型的输入。读取该输入的任务运行时从该资源池取一个空闲元素。多个输入时重复此选项"
+
+[cli.help._root.agent.task-create.arg.element_inputs]
+help = "以 `NAME=POOL/ELEMENT` 给出一个 pool_element 类型的输入，即终端用 `pool-acquire` 取得的元素。读取该输入的任务成为元素的所有者。多个输入时重复此选项"
+
+[cli.help._root.agent.task-create.arg.task]
+help = "已保存的任务定义的 ID。运行其当前版本"
 
 [cli.help._root.agent.task-list]
-about = "列出此宿主上的任务，包括工作区已关闭的任务"
-
-[cli.help._root.agent.task-list.arg.workspace_id]
-help = "限制为在单个工作区中运行的任务。省略 = 此宿主上的所有任务"
+about = "列出此宿主上的任务运行"
 
 [cli.help._root.agent.task-list.arg.state]
-help = "按状态筛选（逗号分隔：waiting,ready,running,succeeded,failed,cancelled,skipped,unknown）。指定多个状态时，返回匹配任意一个状态的所有任务（`--state waiting,ready,running` = 尚未结束的任务）"
+help = "只显示这些状态（逗号分隔）。指定多个状态时，显示处于其中任意一个状态的所有任务运行（`--state ready,running,unknown` = 尚未结束的任务运行）"
 
 [cli.help._root.agent.task-list.arg.json]
 help = "以 JSON 而非文本输出 IPC 响应"
 
 [cli.help._root.agent.task-get]
-about = "获取单个任务"
+about = "获取单个任务运行"
 [cli.help._root.agent.task-get.arg.id]
-help = "任务 ID"
+help = "任务运行 ID"
 
 [cli.help._root.agent.task-get.arg.json]
-help = "以 JSON 而非文本输出 IPC 响应，包括 `typed_result.raw` 和 `input_snapshot`"
+help = "以 JSON 而非文本输出 IPC 响应"
 
 [cli.help._root.agent.task-await]
-about = "等待任务进入终态（阻塞）。检查响应的 `outcome`：退出状态 0 不代表任务成功"
-long = """
-等待任务进入终态（阻塞）。检查响应的 `outcome`：退出状态 0 不代表任务成功。
-
-未指定 `--timeout-ms` 时最多等待 10 分钟（暂定默认值）；`--timeout-ms 0` 表示无限等待。响应的 `outcome` 为 `terminal`（附带 `state`，例如 succeeded 或 failed）、`timed_out` 或 `not_found`。三者均以退出状态 0 退出，因此先读取 `outcome`，再读取 `state`。根级 `--response-timeout-ms` 仅限制 CLI 等待服务器响应的时长，并非任务的超时时间。"""
+about = "等待任务运行进入终态（阻塞）。检查响应的 `outcome`：退出状态 0 不代表任务成功"
+long = "等待任务运行进入终态（阻塞）。检查响应的 `outcome`：退出状态 0 不代表任务成功。\n\n未指定 `--timeout-ms` 时最多等待 10 分钟（暂定默认值）；`--timeout-ms 0` 表示无限等待。响应的 `outcome` 为 `terminal`（附带 `state`，例如 succeeded 或 failed）、`timed_out` 或 `not_found`。三者均以退出状态 0 退出，因此先读取 `outcome`，再读取 `state`。根级 `--response-timeout-ms` 仅限制 CLI 等待服务器响应的时长，并非任务的超时时间。"
 [cli.help._root.agent.task-await.arg.id]
-help = "要等待的任务 ID"
+help = "要等待的任务运行 ID"
 
 [cli.help._root.agent.task-await.arg.timeout_ms]
 help = "等待指定毫秒数后停止等待。`0` = 无限等待"
 
 [cli.help._root.agent.task-cancel]
-about = "取消任务。按 on_failure 级联处理下游任务"
+about = "取消一个任务运行。等待它的工作流运行按其定义继续"
 [cli.help._root.agent.task-cancel.arg.id]
-help = "要取消的任务 ID"
+help = "要取消的任务运行 ID"
 
 [cli.help._root.agent.task-retry]
-about = "重试 Failed/Cancelled/Skipped/Unknown 状态的任务"
+about = "重试失败、已取消或结果未知的任务运行"
 [cli.help._root.agent.task-retry.arg.id]
-help = "要重试的任务 ID"
-
-[cli.help._root.agent.task-retry.arg.reset_downstream]
-help = "同时将下游 Skipped/Failed 任务重置为 Waiting。类型化（contract_version 2）任务拒绝此操作"
-
-[cli.help._root.agent.task-graph]
-about = "以父 ID 表、JSON 或 Graphviz dot 格式输出任务 DAG"
-
-[cli.help._root.agent.task-graph.arg.workspace_id]
-help = "工作区 ID。省略时为此宿主的工作流工作区"
-
-[cli.help._root.agent.task-graph.arg.format]
-help = "格式：table | json | dot。默认值：table（父 ID 表）。表中将每条边的源节点列为父节点；使用 json 或 dot 查看边的种类"
+help = "要重试的任务运行 ID"
 
 [cli.help._root.agent.workflow-list]
-about = "按三种类型列出已注册任务的工作流。属于已存储工作流运行（`workflow-submit`）的任务形成一个 `run` 条目。其余任务中，标有相同 `metadata.workflow` 字符串的任务形成一个 `keyed` 分组，剩下的任务按弱连通性（`depends_on` / `Fallback.task` / `Reduce.inputs` / `metadata.fallback_of` / v2 `bindings` / v2 `transitions`）形成 `connected` 分组。只有运行会被存储，另外两种由推导得出。列表覆盖此宿主，包括工作区已关闭的工作流"
-
-[cli.help._root.agent.workflow-list.arg.workspace_id]
-help = "限制为在单个工作区中运行的工作流。省略 = 此宿主上的所有工作流"
+about = "列出此宿主上的工作流运行，包括由工作流调用或 `task-create` 创建的运行"
 
 [cli.help._root.agent.workflow-list.arg.include_tasks]
-help = "同时包含每个工作流的任务 ID 列表（`task_ids`）"
+help = "同时包含每个运行的输入、其 job 的结果以及其任务启动的任务运行（`task_runs`）"
 
 [cli.help._root.agent.workflow-list.arg.request_key]
 help = "只列出用此请求键提交的工作流运行（`workflow-submit --request-key`）"
 
 [cli.help._root.agent.workflow-get]
-about = "以父 ID 表、JSON 或 Graphviz dot 格式输出单个工作流（由 `workflow-list` 列出）——节点和边的结构与 `task-graph` 相同，仅限该工作流。对于已存储的运行（`w:<运行 id>`），表格输出以其 job 表开头"
+about = "以 job 和任务的父 ID 表、JSON 或 Graphviz dot 格式输出单个工作流运行"
 
 [cli.help._root.agent.workflow-get.arg.id]
-help = "来自 `workflow-list` 的工作流 ID（`m:<metadata.workflow>` 或 `c:<root task id>`），或已存储的运行 `w:<运行 id>`，此时应答会附加 job 层（`run`）"
-
-[cli.help._root.agent.workflow-get.arg.workspace_id]
-help = "将查找限制为单个工作区。显式 ID 由用户指定，两个工作区可能具有相同 ID；传入此参数以消除歧义"
+help = "来自 `workflow-list` 的运行 ID"
 
 [cli.help._root.agent.workflow-get.arg.format]
 help = "格式：table | json | dot。默认值：table（父 ID 表）。表中将每条边的源节点列为父节点；使用 json 或 dot 查看边的种类"
 
 [cli.help._root.agent.workflow-submit]
 about = "提交一个会被存储的工作流运行：由多个 job 组成，每个 job 是一个任务图，在其所需的 job 全部结束且开始条件成立时打开"
-long = "提交一个会被存储的工作流运行：由多个 job 组成，每个 job 是一个任务图，在其所需的 job 全部结束且开始条件成立时打开。\n\n先校验整个运行，再以一次原子写入保存；校验失败时不保存任何内容。没有前置 job 的 job 在保存后立即打开。"
+long = "提交一个会被存储的工作流运行：由多个 job 组成，每个 job 是一个任务图，在其所需的 job 全部结束且开始条件成立时打开。\n\n直接写在定义中的任务会先保存为任务定义，运行使用各任务当时的版本。随后校验整个运行，并以一次原子写入保存；校验失败的定义不会启动任何内容。没有前置 job 的 job 在保存后立即打开。"
 
 [cli.help._root.agent.workflow-submit.arg.dry_run]
-help = "仅验证工作流，不存储也不运行"
+help = "仅验证工作流，不运行"
 
 [cli.help._root.agent.workflow-submit.arg.file]
 help = "工作流 JSON 文件，或用 `-` 从标准输入读取"
@@ -7069,28 +7013,28 @@ help = "工作流 JSON 文件，或用 `-` 从标准输入读取"
 help = "随提交发送的请求键。用同一个键再次发送会返回第一次的应答而不是创建第二个运行；运行会保留该键，之后可用 `workflow-list --request-key` 找到。省略 = 为本次调用生成新键"
 
 [cli.help._root.agent.workflow-submit.arg.inputs]
-help = "以 `NAME=VALUE` 形式给出一个工作流输入，值按字符串发送。有多个输入时重复该选项。工作流在 `inputs` 中声明输入，任务用 `from_input` binding 读取"
+help = "以 `NAME=VALUE` 形式给出一个输入，值按字符串发送。有多个输入时重复该选项"
 
 [cli.help._root.agent.workflow-submit.arg.json_inputs]
-help = "以 `NAME=JSON` 形式给出一个工作流输入，用于非字符串的值（数字、布尔值、列表、对象）。有多个输入时重复该选项"
+help = "以 `NAME=JSON` 形式给出一个输入，用于非字符串的值（数字、布尔值、列表、对象）。有多个输入时重复该选项"
 
 [cli.help._root.agent.workflow-submit.arg.file_inputs]
-help = "以 `NAME=PATH` 形式给出一个工作流输入，文件的内容按字符串发送。文件在命令运行时读取，必须是 UTF-8。有多个输入时重复该选项"
+help = "以 `NAME=PATH` 形式给出一个输入，文件的内容按字符串发送。文件在命令运行时读取，必须是 UTF-8。有多个输入时重复该选项"
 
 [cli.help._root.agent.workflow-submit.arg.pool_inputs]
-help = "以 `NAME=POOL` 给出一个 pool_element 类型的工作流输入。读取该输入的任务运行时从该资源池取一个空闲元素。多个输入时重复此选项"
+help = "以 `NAME=POOL` 给出一个 pool_element 类型的输入。读取该输入的任务运行时从该资源池取一个空闲元素。多个输入时重复此选项"
 
 [cli.help._root.agent.workflow-submit.arg.element_inputs]
-help = "以 `NAME=POOL/ELEMENT` 给出一个 pool_element 类型的工作流输入，即终端用 `pool-acquire` 取得的元素。读取该输入的任务成为元素的所有者。多个输入时重复此选项"
+help = "以 `NAME=POOL/ELEMENT` 给出一个 pool_element 类型的输入，即终端用 `pool-acquire` 取得的元素。读取该输入的任务成为元素的所有者。多个输入时重复此选项"
 
-[cli.help._root.agent.workflow-submit.arg.task]
-help = "只运行工作流在 `tasks` 中声明的这一个任务。它的输入字段由 `--input`、`--input-file` 和 `--input-json` 填写，工作流的 job 不会运行"
+[cli.help._root.agent.workflow-submit.arg.best_effort]
+help = "即使 Tasty 只在内存中保存数据，也接受此运行。Tasty 退出后该运行会丢失"
 
 [cli.help._root.agent.workflow-run]
 about = "运行已保存的工作流定义。相当于用 `workflow-def-save` 保存的文件执行 `workflow-submit`"
 
 [cli.help._root.agent.workflow-run.arg.dry_run]
-help = "仅验证工作流，不存储也不运行"
+help = "仅验证工作流，不运行"
 
 [cli.help._root.agent.workflow-run.arg.definition]
 help = "以 `NAME` 或 `NAME@VERSION` 指定已保存的定义。省略版本时运行最近保存的那个"
@@ -7099,22 +7043,22 @@ help = "以 `NAME` 或 `NAME@VERSION` 指定已保存的定义。省略版本时
 help = "随提交发送的请求键，与 `workflow-submit` 相同"
 
 [cli.help._root.agent.workflow-run.arg.inputs]
-help = "以 `NAME=VALUE` 形式给出一个工作流输入，值按字符串发送。有多个输入时重复该选项"
+help = "以 `NAME=VALUE` 形式给出一个输入，值按字符串发送。有多个输入时重复该选项"
 
 [cli.help._root.agent.workflow-run.arg.json_inputs]
-help = "以 `NAME=JSON` 形式给出一个工作流输入，用于非字符串的值。有多个输入时重复该选项"
+help = "以 `NAME=JSON` 形式给出一个输入，用于非字符串的值（数字、布尔值、列表、对象）。有多个输入时重复该选项"
 
 [cli.help._root.agent.workflow-run.arg.file_inputs]
-help = "以 `NAME=PATH` 形式给出一个工作流输入，文件的内容按字符串发送。文件在命令运行时读取，必须是 UTF-8。有多个输入时重复该选项"
+help = "以 `NAME=PATH` 形式给出一个输入，文件的内容按字符串发送。文件在命令运行时读取，必须是 UTF-8。有多个输入时重复该选项"
 
 [cli.help._root.agent.workflow-run.arg.pool_inputs]
-help = "以 `NAME=POOL` 给出一个 pool_element 类型的工作流输入。读取该输入的任务运行时从该资源池取一个空闲元素。多个输入时重复此选项"
+help = "以 `NAME=POOL` 给出一个 pool_element 类型的输入。读取该输入的任务运行时从该资源池取一个空闲元素。多个输入时重复此选项"
 
 [cli.help._root.agent.workflow-run.arg.element_inputs]
-help = "以 `NAME=POOL/ELEMENT` 给出一个 pool_element 类型的工作流输入，即终端用 `pool-acquire` 取得的元素。读取该输入的任务成为元素的所有者。多个输入时重复此选项"
+help = "以 `NAME=POOL/ELEMENT` 给出一个 pool_element 类型的输入，即终端用 `pool-acquire` 取得的元素。读取该输入的任务成为元素的所有者。多个输入时重复此选项"
 
-[cli.help._root.agent.workflow-run.arg.task]
-help = "只运行此任务：在定义的 `tasks` 中声明的名称，或 job 任务引用的任务（用 job 任务的 ID、任务 ID 或任务的 `name` 指定）"
+[cli.help._root.agent.workflow-run.arg.best_effort]
+help = "即使 Tasty 只在内存中保存数据，也接受此运行。Tasty 退出后该运行会丢失"
 
 [cli.help._root.agent.workflow-def-save]
 about = "按名称和版本保存工作流定义文件，之后可用 `workflow-run` 运行。定义以文件形式保存在 Tasty 数据目录的 `workflows` 文件夹中；用相同的名称和版本再次保存会替换原有文件。直接写在定义中的任务会另存为任务定义，保存的定义通过 ID 引用这些任务"
@@ -7159,36 +7103,51 @@ about = "输出已保存的任务定义"
 help = "以 `ID` 指定已保存的任务；若不是当前版本，则用 `ID@VERSION`"
 
 [cli.help._root.agent.task-def-delete]
-about = "删除已保存的任务定义及其所有版本。若已保存的工作流定义引用了该任务，则拒绝删除"
+about = "删除已保存的任务定义及其所有版本。若已保存的工作流定义或此宿主上的工作流运行使用了该任务，则拒绝删除。没有正在运行的宿主时，只检查已保存的工作流定义"
 
 [cli.help._root.agent.task-def-delete.arg.task]
 help = "已保存任务的 ID"
 
 [cli.help._root.agent.workflow-delete]
-about = "整体删除一个已结束的工作流运行：其任务、job 记录和运行记录。属于该工作流运行的任务不能逐个删除"
+about = "整体删除一个已结束的工作流运行，连同它调用的运行以及其任务的任务运行"
 [cli.help._root.agent.workflow-delete.arg.run_id]
-help = "运行 ID（`w-<ms>-<seq>`，或工作流 ID `w:<run id>`）"
+help = "来自 `workflow-list` 的运行 ID"
 
 [cli.help._root.agent.workflow-delete.arg.dry_run]
 help = "只报告将删除的内容，不删除任何东西"
 
+[cli.help._root.agent.workflow-cancel]
+about = "取消工作流运行中的一个任务。运行按其定义继续"
+
+[cli.help._root.agent.workflow-cancel.arg.run_id]
+help = "来自 `workflow-list` 的运行 ID"
+
+[cli.help._root.agent.workflow-cancel.arg.slot]
+help = "该任务在运行中的 ID，由 `workflow-get` 列出"
+
+[cli.help._root.agent.workflow-retry]
+about = "重试工作流运行中的一个任务。已经结束的后续任务（包括被跳过的）保持不变，需要逐个重试"
+
+[cli.help._root.agent.workflow-retry.arg.run_id]
+help = "来自 `workflow-list` 的运行 ID"
+
+[cli.help._root.agent.workflow-retry.arg.slot]
+help = "该任务在运行中的 ID，由 `workflow-get` 列出"
+
 [cli.help._root.agent.workflow-report]
-about = "输出工作流报告：包含每个任务根据已存储状态生成的自动部分，以及每次尝试的自定义备注。除非指定 `--include-raw`，否则不包含标准输出和标准错误"
-
-[cli.help._root.agent.workflow-report.arg.workflow]
-help = "来自 `workflow-list` 的工作流 ID（`m:<metadata.workflow>` 或 `c:<root task id>`）"
-
-[cli.help._root.agent.workflow-report.arg.workspace_id]
-help = "将查找限制为在单个工作区中运行的工作流。省略 = 此宿主上的所有工作流"
+about = "输出工作流运行的报告：包含每个任务根据已存储状态生成的自动部分，以及每次尝试的自定义备注。除非指定 `--include-raw`，否则不包含标准输出和标准错误"
 
 [cli.help._root.agent.workflow-report.arg.task]
-help = "仅此任务"
+help = "仅此任务：该任务在运行中的 ID，由 `workflow-get` 列出"
 
 [cli.help._root.agent.workflow-report.arg.attempt]
-help = "仅限 `--task` 的此次尝试。因重试而结束的尝试显示在该次重试时一次性保存的自动部分（在此保存功能启用前结束的尝试为 null）"
+help = "仅限 `--task` 的此次尝试。因重试而结束的尝试显示在该次重试时一次性保存的自动部分"
 
 [cli.help._root.agent.workflow-report.arg.include_raw]
 help = "包含已存储的标准输出和标准错误"
+
+[cli.help._root.agent.workflow-report.arg.run_id]
+help = "来自 `workflow-list` 的运行 ID"
 
 [cli.help._root.agent.report]
 about = "向当前正在运行的任务尝试的报告写入自定义备注"
@@ -7217,7 +7176,7 @@ help = "start | stop | status。默认值：status"
 [cli.help._root.agent.task-set-result]
 about = "手动报告任务的终态结果（succeeded | failed）。用于通知运行器线程未调度的外部或手动任务已完成"
 [cli.help._root.agent.task-set-result.arg.id]
-help = "要报告结果的任务 ID"
+help = "要报告结果的任务运行 ID"
 
 [cli.help._root.agent.task-set-result.arg.state]
 help = "终态：`succeeded` | `failed`"
@@ -7237,11 +7196,8 @@ help = "可选的类型化任务运行尝试 ID；其他尝试的报告会被拒
 [cli.help._root.agent.task-submit]
 about = "提交智能体任务当前尝试的结构化结果。立即按任务的输出类型校验该值，并在智能体回合结束时将其作为结果；提交成功不会结束任务。可以再次提交相同的值；同一次尝试中提交不同的值会被拒绝"
 
-[cli.help._root.agent.task-submit.arg.workspace_id]
-help = "工作区 ID（不依赖焦点，必填）"
-
 [cli.help._root.agent.task-submit.arg.id]
-help = "智能体任务 ID"
+help = "指令中给出的任务运行 ID"
 
 [cli.help._root.agent.task-submit.arg.attempt_id]
 help = "指令中指定的尝试 ID；其他尝试的提交会被拒绝"
@@ -7255,7 +7211,7 @@ help = "结果 JSON。接受内联 JSON 或 `@path/to/file.json`"
 [cli.help._root.agent.task-answer]
 about = "回答任务当前打开的输入等待。`human_input` 任务以该回答作为输出并结束。`task-get` 会显示打开的等待、其 ID 和选项。一个等待只接受一个回答；第二个回答会被拒绝，并附上已记录的回答"
 [cli.help._root.agent.task-answer.arg.id]
-help = "任务 ID"
+help = "任务运行 ID"
 
 [cli.help._root.agent.task-answer.arg.wait_id]
 help = "`task-get` 显示的等待 ID（`<尝试>.<序号>`）；对其他等待的回答会被拒绝"
@@ -7273,16 +7229,13 @@ help = "回答 JSON，用于没有选项的等待。接受内联 JSON 或 `@path
 help = "纯文本回答（JSON 字符串），用于没有选项的等待"
 
 [cli.help._root.agent.task-await-input]
-about = "在运行中的任务内打开一个输入等待；使用 `--wait` 时会阻塞到有人回答为止。任务运行器通过 `TASTY_TASK_INPUT` 把地址交给 `run` 任务。使用 `--wait` 时，回答以 JSON 写到标准输出，退出码为 0；如果等待在没有回答的情况下关闭，原因写到标准错误，退出码为 3。智能体任务不用地址，而是用指令中的 `--workspace`、`--id`、`--attempt-id` 和 `--token` 指明尝试，结束回合后把回答作为下一条提示收到"
+about = "在运行中的任务内打开一个输入等待；使用 `--wait` 时会阻塞到有人回答为止。任务运行器通过 `TASTY_TASK_INPUT` 把地址交给 `run` 任务。使用 `--wait` 时，回答以 JSON 写到标准输出，退出码为 0；如果等待在没有回答的情况下关闭，原因写到标准错误，退出码为 3。智能体任务不用地址，而是用指令中的 `--id`、`--attempt-id` 和 `--token` 指明尝试，结束回合后把回答作为下一条提示收到"
 
 [cli.help._root.agent.task-await-input.arg.address]
 help = "输入等待地址（`TASTY_TASK_INPUT` 的值）。省略时从环境读取"
 
-[cli.help._root.agent.task-await-input.arg.workspace_id]
-help = "智能体任务的工作区 ID（仅智能体任务）"
-
 [cli.help._root.agent.task-await-input.arg.id]
-help = "智能体任务 ID（仅智能体任务）"
+help = "指令中给出的任务运行 ID（仅智能体任务）"
 
 [cli.help._root.agent.task-await-input.arg.attempt_id]
 help = "指令中指定的尝试 ID（仅智能体任务）"
@@ -7301,32 +7254,6 @@ help = "在这么多毫秒内没有回答时，让任务以 `input_timeout` 失�
 
 [cli.help._root.agent.task-await-input.arg.wait]
 help = "阻塞到等待关闭（用于 `run` 任务；智能体任务把回答作为提示收到）"
-
-[cli.help._root.agent.task-delete]
-about = "删除任务。若其他任务仍引用此任务（depends_on / on_failure.fallback.task / reduce.inputs），默认拒绝删除，并返回引用它的任务 ID。无论是否指定 `--cascade`/`--force`，均拒绝删除 `Running` 任务（先取消）"
-[cli.help._root.agent.task-delete.arg.id]
-help = "要删除的任务 ID"
-
-[cli.help._root.agent.task-delete.arg.cascade]
-help = "同时删除所有直接或间接引用此任务的任务"
-
-[cli.help._root.agent.task-delete.arg.force]
-help = "仅跳过引用检查——状态约束（Running）仍然适用"
-
-[cli.help._root.agent.task-purge]
-about = "批量删除符合状态或经过时长筛选条件的任务。必须至少指定 `--states`/`--older-than-ms` 之一。仅实际删除可安全删除的任务（非 Running，且未被匹配集合之外的任务引用）；其余任务报告为已保留"
-
-[cli.help._root.agent.task-purge.arg.workspace_id]
-help = "工作区 ID。省略时为此宿主的工作流工作区"
-
-[cli.help._root.agent.task-purge.arg.states]
-help = "以逗号分隔的状态名称（waiting|ready|running|succeeded|failed|cancelled|skipped|unknown）"
-
-[cli.help._root.agent.task-purge.arg.older_than_ms]
-help = "仅将经过时长（从 created_at 起算，终态任务从 finished_at 起算）超过指定毫秒数的任务列为候选"
-
-[cli.help._root.agent.task-purge.arg.dry_run]
-help = "计算并打印计划，不执行删除"
 
 [cli.help._root.agent.barrier-create]
 about = "创建收到 N 个信号后关闭的屏障"
@@ -7506,11 +7433,8 @@ help = "元素 id，即 `pool-list` 显示的值。省略则清除资源池的�
 [cli.help._root.agent.task-reduce]
 about = "将 N 个任务的结果合并为一个值（策略：first_success | all | merge_json | concat_text | custom:<cmd>）"
 
-[cli.help._root.agent.task-reduce.arg.workspace_id]
-help = "工作区 ID。省略时为此宿主的工作流工作区"
-
 [cli.help._root.agent.task-reduce.arg.inputs]
-help = "以逗号分隔的输入任务 ID（按归约顺序排列）"
+help = "要合并的任务运行 ID，以逗号分隔，按此顺序合并"
 
 [cli.help._root.agent.task-reduce.arg.strategy]
 help = "策略：`first_success` | `all` | `merge_json` | `concat_text` | `custom:<command>`"

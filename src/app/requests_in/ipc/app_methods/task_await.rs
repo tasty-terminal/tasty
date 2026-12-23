@@ -31,31 +31,14 @@ mod tests {
     use std::time::Duration;
 
     use serde_json::json;
-    use tasty_agent::task::{OnFailure, TaskCommand, TaskCreateOpts};
 
-    /// workspace 를 주지 않아도 id 로 찾아 기다리고, 그 workspace 를 가진 engine 이 없어도 완료가 닿는다.
+    /// id 만으로 찾아 기다리고, 그 실행이 도는 workspace 를 가진 engine 이 없어도 완료가 닿는다.
     #[test]
     fn a_task_is_awaited_by_its_id_alone() {
         let core = crate::adapters::ipc::handler::cli_entry_tests::test_core();
         let scope = core.tasks.host_scope();
-        let opts = TaskCreateOpts {
-            created_by_surface: None,
-            workspace_id: 2,
-            name: "t".to_string(),
-            command: TaskCommand::Run {
-                command: vec!["true".into()],
-                cwd: None,
-            },
-            depends_on: Vec::new(),
-            on_failure: OnFailure::default(),
-            metadata: serde_json::Value::Null,
-            now_ms: 1,
-        };
-        let task_id = core
-            .tasks
-            .task_create(&scope, opts, false)
-            .expect("task_create")
-            .id;
+        let plain = json!({"command": {"kind": "run", "command": ["true"]}});
+        let task_id = core.workflows.tasks.requested_for_test(&plain);
 
         let awaiter = core.tasks.awaiter(&scope);
         let params = json!({ "id": task_id, "timeout_ms": 3_000 });
@@ -64,9 +47,7 @@ mod tests {
         });
         // 대기자가 등록된 뒤 완료되도록 기다린다. 등록 전에 완료돼도 조회가 종결 상태를 본다.
         tasty_utils::time::sleep(Duration::from_millis(200));
-        core.tasks
-            .task_cancel(&scope, 2, &task_id, 2)
-            .expect("cancel");
+        core.tasks.task_cancel(&scope, &task_id, 2).expect("cancel");
 
         let resp = waiting.join().expect("await thread");
         let result = resp.result.expect("success response");

@@ -4,8 +4,7 @@
 //! 정본은 읽기 스크립트의 출력(없으면 정의의 고정 목록)이고, 여기에는 배정만 둔다.
 //!
 //! 배정의 주인은 셋 가운데 하나다([`Owner`]). task 의 입력 필드, 터미널(Tasty 의 surface 나 바깥 셸
-//! 프로세스), 그리고 다른 머신이 맡긴 실행을 접수하는 동안의 임시 주인이다. 요소는 언제나 주인 하나에만
-//! 이어지고, 주인을 바꾸는 것은 [`PoolManager::transfer`] 뿐이다.
+//! 프로세스), 그리고 실행에 주려고 터미널에게서 확보해 둔 이름이다. 요소는 언제나 주인 하나에만 이어진다.
 //!
 //! 배정 표는 `pools/.assignments.json` 에도 쓴다. 호스트가 다시 뜨면 task 의 배정은 그대로 이어지고(러너가
 //! task id 로 찾는다), 터미널의 배정은 프로세스를 적은 것만 그 프로세스가 살아 있고(생사를 판정하지 못할 때
@@ -23,8 +22,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tasty_agent::platform::process_start::same_process_checked;
 use tasty_agent::pool::{
-    PoolDef, PoolDefError, PoolElement, PoolScript, parse_create_output, parse_read_output,
-    script_input,
+    HeldRef, PoolDef, PoolDefError, PoolElement, PoolScript, parse_create_output,
+    parse_read_output, script_input,
 };
 
 use crate::script_exec::{self, ScriptFailureKind, ScriptRequest, ScriptStop};
@@ -75,9 +74,10 @@ pub enum Owner {
         slot: String,
     },
     Terminal(TerminalOwner),
-    /// 다른 머신이 맡긴 실행을 접수하는 동안의 임시 주인. 접수되면 task 로 옮기고, 저장하지 않는다.
-    Admission {
-        id: u64,
+    /// 실행에 주려고 터미널에게서 확보해 둔 요소([`PoolManager::hold`]). 이름은 확보한 쪽이 정하고, 여기서는
+    /// 그 뜻을 모른다.
+    Held {
+        holder: String,
     },
 }
 
@@ -227,27 +227,23 @@ struct Assignment {
     same_machine: bool,
     phase: Phase,
     since_ms: u64,
-    /// workflow 제출을 접수하느라 임시 주인에게 옮기기 전에 쥐고 있던 터미널과 그 배정의 시각. 접수하지
-    /// 못하면 그 배정이 아직 살아 있을 때 여기로 되돌린다. 임시 주인이 쥔 동안에만 있다.
+    /// 확보하기 전에 쥐고 있던 터미널과 그 배정의 시각. 확보를 물리면 그 배정이 아직 살아 있을 때 여기로
+    /// 되돌린다. 확보한 이름이 쥔 동안에만 있다.
     origin: Option<Origin>,
     /// 주인을 바꾸는 동안 관련된 surface 가 닫혔다. 바꾸기가 끝난 자리에서 처리한다.
     orphaned: bool,
-    /// 받는 task 로 넘기는 것을 배정 표 파일에 쓰지 못해 앞 task 에 이어 둔 요소다. task 의 요소를 한꺼번에
-    /// 돌려주는 정리([`PoolManager::release_task`])는 이 요소를 건드리지 않는다. 넘겼거나 이 요소를 짚어
-    /// 반납하면 풀린다.
-    owed: bool,
     /// 확정이 다시 센 사용 시간을 배정 표 파일에 쓰는 중이다. 그동안 메모리의 시각은 첫 쓰기의 것이라 다시 센
     /// 시각보다 이르다. 터미널을 살피는 스레드는 이 표시가 있는 배정을 그 이른 시각으로 반납하지 않는다.
     recounting: bool,
 }
 
-/// 접수하느라 요소를 내준 터미널과, 그 터미널이 받았던 배정의 시각.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// 확보된 요소를 내준 터미널과, 그 터미널이 받았던 배정의 시각.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct Origin {
     terminal: TerminalOwner,
     since_ms: u64,
-    /// 임시 주인이 쥔 동안 그 터미널의 surface 가 닫혔다. 그 터미널의 배정은 끝난 것이라, 이 요소는 task 로
-    /// 옮기지 않고 그 터미널로 되돌리지도 않는다. 원래 주인이 없던 요소(새로 받은 것)와 구분하려고 남긴다.
+    /// 확보된 동안 그 터미널의 surface 가 닫혔다. 돌아갈 터미널이 없다. 확보한 것은 그대로다.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     closed: bool,
 }
 
@@ -259,6 +255,18 @@ impl Origin {
 }
 
 impl Assignment {
+    /// `to` 가 이 배정을 확보하면 함께 적을 원래 터미널.
+    fn origin_for(&self, to: &Owner) -> Option<Origin> {
+        match (&self.owner, to) {
+            (Owner::Terminal(terminal), Owner::Held { .. }) => Some(Origin {
+                terminal: terminal.clone(),
+                since_ms: self.since_ms,
+                closed: false,
+            }),
+            _ => None,
+        }
+    }
+
     fn element(&self, id: &str) -> PoolElement {
         PoolElement {
             id: id.to_string(),
@@ -307,8 +315,6 @@ struct State {
     unsaved: bool,
     /// 반납 뒤 정리(삭제 판정)가 끝나지 않은 수.
     settling: usize,
-    /// workspace 마다, 확보한 요소를 들고 계획을 저장하는 중인 접수의 수.
-    admitting: HashMap<u32, usize>,
     /// (workspace, task id)마다, 끝난 그 task 의 요소를 정리하는 중인 호출의 수. 정리는 task 저장소에서 판정하고
     /// 그 뒤에 배정을 바꾸므로, 그 사이에 그 task 가 다시 시작되지 않게 러너가 본다.
     clearing: HashMap<(u32, String), usize>,
@@ -816,7 +822,6 @@ impl PoolManager {
                 since_ms: crate::runner_host::now_ms(),
                 origin: None,
                 orphaned: false,
-                owed: false,
                 recounting: false,
             },
         );
@@ -1003,16 +1008,13 @@ impl PoolManager {
         held
     }
 
-    /// task 가 쥔 요소를 모두 반납한다. 반납한 (풀, 요소 id)를 돌려준다. 받는 task 로 넘기는 것을 쓰지 못해
-    /// 이어 둔 요소([`Moved::NotSaved`])는 반납하지 않는다. 그 요소는 넘기거나 [`Self::release`] 로 짚어
-    /// 반납한다.
+    /// task 가 쥔 요소를 모두 반납한다. 반납한 (풀, 요소 id)를 돌려준다.
     pub fn release_task(&self, workspace_id: u32, task_id: &str) -> Vec<(String, String)> {
         self.release_after(
             |_| {},
             |a| {
-                !a.owed
-                    && matches!(&a.owner, Owner::Task { workspace_id: w, task_id: t, .. }
-                        if *w == workspace_id && t == task_id)
+                matches!(&a.owner, Owner::Task { workspace_id: w, task_id: t, .. }
+                    if *w == workspace_id && t == task_id)
             },
         )
     }
@@ -1079,7 +1081,7 @@ pub enum NotReleased {
     NotSaved,
 }
 
-pub use owner::{AdmissionGate, ClearingTask, Moved, MovedAll};
+pub use owner::{ClearingTask, Moved, MovedAll};
 
 #[cfg(test)]
 impl PoolManager {

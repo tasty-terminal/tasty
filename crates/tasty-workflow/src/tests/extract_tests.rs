@@ -23,7 +23,7 @@ fn extracted(tasks: &Tasks, definition: &Value) -> Value {
     extract(definition, tasks).expect("extract")
 }
 
-/// 선언과 자리에 적은 내용이 저장되고 자리에는 id 만 남는다. 내용이 쓰는 타입만 함께 간다.
+/// 선언과 자리에 적은 내용이 저장되고 자리에는 id 만 남는다. 내용이 쓰는 타입은 풀어 적는다.
 #[test]
 fn written_tasks_are_stored_once_and_slots_keep_only_their_ids() {
     let tasks = Tasks::default();
@@ -41,12 +41,63 @@ fn written_tasks_are_stored_once_and_slots_keep_only_their_ids() {
     assert_eq!(contents.len(), 2);
     let check = &contents["task-0"];
     assert_eq!(check["name"], "check");
-    let types: Vec<&String> = check["types"].as_object().expect("types").keys().collect();
-    assert_eq!(types, ["Pair", "Sha"]);
+    let text = || json!({"type": "string"});
+    assert_eq!(check["input_schema"], object(json!({"sha": text()})));
+    assert_eq!(check["output_schema"], object(json!({"a": text()})));
+    assert!(check.get("types").is_none());
     assert_eq!(contents["task-1"], json!({"name": "own"}));
     // 꺼낸 정의를 다시 꺼내도 그대로다.
     drop(contents);
     assert_eq!(extracted(&tasks, &out), out);
+}
+
+/// 참조 쪽의 표기는 남기고, 그 타입에 쓸 수 없는 `nullable` 은 뺀다. 없는 이름과 자기를 가리키는 이름은 그대로
+/// 두고, 값인 `default` 는 보지 않는다.
+#[test]
+fn named_types_are_written_out_where_they_are_used() {
+    let written = |types: Value, schema: Value| {
+        let tasks = Tasks::default();
+        let mut definition = one_job(vec![slot("a", json!({"input_schema": schema}), json!({}))]);
+        definition["types"] = types;
+        let out = extract(&definition, &tasks)?;
+        assert_eq!(
+            out.pointer("/jobs/0/graph/tasks/0/task"),
+            Some(&json!("task-0"))
+        );
+        let content = tasks.contents.borrow()["task-0"].clone();
+        Ok::<_, Error>(content["input_schema"].clone())
+    };
+    let types = json!({"Text": {"type": "string"}, "Slot": {"type": "pool_element", "pool": "p"},
+        "Many": {"type": "list", "items": {"ref": "Text"}},
+        "Loop": object(json!({"next": {"ref": "Loop"}}))});
+    let fields = |fields: Value| written(types.clone(), object(fields)).expect("written");
+    let default = json!({"ref": "Text"});
+    assert_eq!(
+        fields(
+            json!({"t": {"ref": "Text", "nullable": true, "optional": true},
+            "s": {"ref": "Slot", "nullable": true}, "m": {"ref": "Many"},
+            "j": {"type": "json", "default": default}, "x": {"ref": "None"},
+            "l": {"ref": "Loop"}})
+        ),
+        object(
+            json!({"t": {"type": "string", "nullable": true, "optional": true},
+            "s": {"type": "pool_element", "pool": "p"},
+            "m": {"type": "list", "items": {"type": "string"}},
+            "j": {"type": "json", "default": default}, "x": {"ref": "None"},
+            "l": object(json!({"next": {"ref": "Loop"}}))})
+        )
+    );
+
+    // 이름마다 다음 이름을 두 번 가리키면 푼 선언은 단계마다 두 배가 된다.
+    let doubling: serde_json::Map<String, Value> = (0..24)
+        .map(|n| {
+            let next = json!({"ref": format!("T{}", n + 1)});
+            (format!("T{n}"), object(json!({"a": next, "b": next})))
+        })
+        .collect();
+    let refused = written(Value::Object(doubling), json!({"ref": "T0"}));
+    assert!(matches!(refused, Err(Error::Definition(e))
+        if e.location == "/jobs/0/graph/tasks/0/task/input_schema"));
 }
 
 #[test]

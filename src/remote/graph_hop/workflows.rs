@@ -1,19 +1,23 @@
-//! Workspace workflow reads are scoped to the holder at admission and again at delivery.
+//! Workflow reads of the holder's host. The holder must hold the workspace it names, at admission and
+//! again at delivery.
+use super::host_workflows::HostWorkflows;
 use super::*;
 use crate::runtime::engine::engine_access::EngineMut;
-use std::sync::Arc;
+use std::sync::mpsc;
 use std::time::Duration;
-use tasty_ipc::graph_hop::WorkspaceWorkflow;
+use tasty_ipc::graph_hop::RemoteWorkflows;
+use tasty_memory::MemoryStorage;
 use tasty_memory::writer::{MemoryAccess, MemoryRequest, MemoryTicket};
-use tasty_task_runtime::budget::BudgetRuntime;
+use tasty_task_runtime::run_card::CardReader;
 
-/// The tasks and budget waits read together on the memory writer.
-type Cards = (serde_json::Value, serde_json::Value);
+/// How long a read of the host may take before its request is answered with [`Gap::Timeout`].
+const READ_LIMIT: Duration = Duration::from_secs(5);
+type Answer = Result<HostWorkflows, Gap>;
 
 #[derive(Default)]
 pub(super) struct Workflows {
     incoming: VecDeque<(Peer, u64, u32)>,
-    jobs: HashMap<(Peer, u64), (Instant, u32, MemoryTicket)>,
+    jobs: HashMap<(Peer, u64), (Instant, u32, mpsc::Receiver<Answer>)>,
     #[cfg(feature = "gui")]
     client: HashMap<(Peer, u32), Read>,
 }
@@ -22,7 +26,7 @@ struct Read {
     id: u64,
     at: Instant,
     delivered: bool,
-    result: Option<Result<WorkspaceWorkflow, Gap>>,
+    result: Option<Result<RemoteWorkflows, Gap>>,
 }
 pub(super) fn receive(st: &mut State, peer: Peer, msg: GraphHopMsg) {
     match msg {
@@ -72,7 +76,7 @@ pub(crate) fn fail(peer: Peer, id: u64, reason: Gap) {
     st.workflows.jobs.remove(&(peer, id));
     reply(&mut st, peer, id, Err(reason));
 }
-fn reply(st: &mut State, peer: Peer, id: u64, result: Result<WorkspaceWorkflow, Gap>) {
+fn reply(st: &mut State, peer: Peer, id: u64, result: Result<RemoteWorkflows, Gap>) {
     if st.router.outgoing.len() < 256 {
         st.router.outgoing.push_back((
             peer,
@@ -87,7 +91,7 @@ fn reply(st: &mut State, peer: Peer, id: u64, result: Result<WorkspaceWorkflow, 
 pub(crate) fn poll(
     engine: &EngineMut<'_>,
     memory: &MemoryAccess,
-    budget: &Arc<BudgetRuntime>,
+    cards: &CardReader,
     hub: &StreamHub,
     peer: Peer,
     id: u64,
@@ -99,11 +103,13 @@ pub(crate) fn poll(
     if engine.find_workspace_index_for_id(workspace).is_none() {
         return false;
     }
+    let cards = cards.clone();
+    let now_ms = super::host_workflows::now_ms();
     poll_in(
         &mut state(),
         engine,
         memory,
-        budget,
+        move |mem| HostWorkflows::read(mem, &cards, now_ms),
         hub,
         client,
         (peer, id, workspace),
@@ -114,7 +120,7 @@ fn poll_in(
     st: &mut State,
     engine: &EngineMut<'_>,
     memory: &MemoryAccess,
-    budget: &Arc<BudgetRuntime>,
+    mut read: impl FnMut(&mut dyn MemoryStorage) -> Result<HostWorkflows, String> + Send + 'static,
     hub: &StreamHub,
     client: u32,
     (peer, id, workspace): (Peer, u64, u32),
@@ -141,79 +147,103 @@ fn poll_in(
             reply(st, peer, id, Err(Gap::Limit));
             return true;
         }
-        let sequence = engine.task_scope.agent_seq().clone();
-        let budget = budget.clone();
-        let now_ms = tasty_utils::time::since_epoch(tasty_utils::time::now_system())
-            .map_or(0, |d| d.as_millis() as u64);
         let request = MemoryRequest::unit(0, move |mem| {
-            let tasks =
-                match tasty_agent::TaskStore::new(&mut *mem, tasty_memory::HOST_OWNER, &sequence)
-                    .list(workspace)
-                {
-                    Ok(tasks) => tasks,
-                    Err(e) => {
-                        tracing::warn!(workspace, "graph workflow read failed: {e}");
-                        return Ok(Err(Gap::Gone));
-                    }
-                };
-            let waits = budget
-                .ledger_view(&mut *mem, now_ms)
-                .map_or_else(Vec::new, |view| {
-                    tasty_agent::budget::task_waits(&view, workspace)
-                });
-            let cards = super::workflow_projection::tasks(&tasks).map(|tasks| {
-                let waits = super::workflow_projection::budget_waits(&tasks, &waits);
-                (tasks, waits)
-            });
-            Ok(cards)
+            Ok(read(mem).map_err(|error| {
+                tracing::warn!("graph workflow read failed: {error}");
+                Gap::Gone
+            }))
         });
-        match memory.submit(request) {
-            Ok(ticket) => {
-                st.workflows
-                    .jobs
-                    .insert(key, (Instant::now(), workspace, ticket));
-            }
-            Err(_) => {
-                reply(st, peer, id, Err(Gap::Limit));
+        let Some(answer) = memory.submit(request).ok().and_then(finish_read) else {
+            reply(st, peer, id, Err(Gap::Limit));
+            return true;
+        };
+        st.workflows
+            .jobs
+            .insert(key, (Instant::now(), workspace, answer));
+    }
+    let (start, _, answer) = &st.workflows.jobs[&key];
+    let result = if start.elapsed() > READ_LIMIT {
+        Err(Gap::Timeout)
+    } else {
+        match answer.try_recv() {
+            Ok(host) => host
+                .and_then(|host| wire(host, workspace, engine.task_scope.host_runner_liveness())),
+            Err(mpsc::TryRecvError::Empty) => {
+                st.workflows.incoming.push_back((peer, id, workspace));
                 return true;
             }
+            Err(mpsc::TryRecvError::Disconnected) => Err(Gap::Gone),
         }
-    }
-    let (start, _, ticket) = st.workflows.jobs.get_mut(&key).expect("admitted read");
-    let result = if start.elapsed() > Duration::from_secs(5) {
-        Err(Gap::Timeout)
-    } else if let Some(done) = ticket.try_take() {
-        tasty_memory::writer::settle(done)
-            .map_err(|_| Gap::Gone)
-            .and_then(|out| {
-                out.into_value::<Result<Cards, Gap>>()
-                    .ok_or(Gap::Malformed)?
-            })
-            .map(|(tasks, budget_waits)| WorkspaceWorkflow {
-                workspace,
-                tasks,
-                budget_waits,
-                runner: engine.task_scope.runner_liveness(workspace),
-            })
-    } else {
-        st.workflows.incoming.push_back((peer, id, workspace));
-        return true;
     };
     st.workflows.jobs.remove(&key);
     reply(st, peer, id, result);
     true
 }
+/// Waits for the read of the records and adds the task definitions, which are files, on a thread of its
+/// own. `None` when the thread did not start.
+fn finish_read(mut records: MemoryTicket) -> Option<mpsc::Receiver<Answer>> {
+    let (sender, answer) = mpsc::sync_channel(1);
+    let mut read = move || {
+        let done = records.wait_timeout(READ_LIMIT).ok_or(Gap::Timeout)?;
+        let output = tasty_memory::writer::settle(done).map_err(|_| Gap::Gone)?;
+        let host = output.into_value::<Answer>().ok_or(Gap::Malformed)??;
+        host.with_task_defs(tasty_agent::task_def::files::tasks_dir().as_deref())
+            .for_remote()
+    };
+    let started = std::thread::Builder::new()
+        .name("graph-workflow-read".into())
+        .spawn(move || {
+            if sender.send(read()).is_err() {
+                tracing::debug!("graph workflow read ended after its request");
+            }
+        });
+    match started {
+        Ok(_) => Some(answer),
+        Err(error) => {
+            tracing::warn!("graph workflow read did not start: {error}");
+            None
+        }
+    }
+}
+fn wire(host: HostWorkflows, workspace: u32, runner: (bool, bool)) -> Result<RemoteWorkflows, Gap> {
+    let value = |v: serde_json::Result<serde_json::Value>| v.map_err(|_| Gap::Malformed);
+    Ok(RemoteWorkflows {
+        workspace,
+        runs: value(serde_json::to_value(&host.runs))?,
+        unreadable: host.unreadable,
+        task_runs: value(serde_json::to_value(&host.task_runs))?,
+        task_defs: value(serde_json::to_value(&host.task_defs))?,
+        runner,
+    })
+}
+/// The host shown by a mirror workspace. Its surfaces get the ids they have here, and a surface no
+/// mirror shows loses its id.
 #[cfg(feature = "gui")]
-pub(crate) fn workspace(
-    local_ws: u32,
-) -> Option<Result<crate::runtime::workflow_query::WorkspaceSnapshot, Gap>> {
-    workspace_in(&mut state(), local_ws)
+fn localize(
+    data: &RemoteWorkflows,
+    local_id: impl Fn(u32) -> Option<u32>,
+) -> Result<HostWorkflows, Gap> {
+    let mut host = HostWorkflows {
+        runs: serde_json::from_value(data.runs.clone()).map_err(|_| Gap::Malformed)?,
+        unreadable: data.unreadable.clone(),
+        task_runs: serde_json::from_value(data.task_runs.clone()).map_err(|_| Gap::Malformed)?,
+        task_defs: serde_json::from_value(data.task_defs.clone()).map_err(|_| Gap::Malformed)?,
+        runner: data.runner,
+    };
+    for run in &mut host.runs {
+        run.created_by_surface = run.created_by_surface.and_then(&local_id);
+    }
+    for card in host.task_runs.values_mut() {
+        card.surface_id = card.surface_id.and_then(&local_id);
+    }
+    Ok(host)
 }
 #[cfg(feature = "gui")]
-fn workspace_in(
-    st: &mut State,
-    local_ws: u32,
-) -> Option<Result<crate::runtime::workflow_query::WorkspaceSnapshot, Gap>> {
+pub(crate) fn host(local_ws: u32) -> Option<Result<HostWorkflows, Gap>> {
+    host_in(&mut state(), local_ws)
+}
+#[cfg(feature = "gui")]
+fn host_in(st: &mut State, local_ws: u32) -> Option<Result<HostWorkflows, Gap>> {
     let (peer, ws, capable, connected) = st.mirrors.workspace(local_ws)?;
     if !connected {
         return Some(Err(Gap::Disconnected));
@@ -245,30 +275,7 @@ fn workspace_in(
                 if data.workspace != ws {
                     return Err(Gap::Refused);
                 }
-                let mut tasks: Vec<tasty_agent::Task> =
-                    serde_json::from_value(data.tasks.clone()).map_err(|_| Gap::Malformed)?;
-                for task in &mut tasks {
-                    task.workspace_id = local_ws;
-                    task.created_by_surface = task
-                        .created_by_surface
-                        .and_then(|sid| mirrors.local_id(local_ws, sid));
-                    if let Some(attempt) = &mut task.attempt
-                        && let Some(mut agent) = attempt.agent.take()
-                        && let Some(local) = mirrors.local_id(local_ws, agent.surface_id)
-                    {
-                        agent.surface_id = local;
-                        attempt.agent = Some(agent);
-                    }
-                }
-                let workflows = tasty_agent::group_tasks_into_workflows(&tasks);
-                Ok(crate::runtime::workflow_query::WorkspaceSnapshot {
-                    id: local_ws,
-                    tasks,
-                    workflows,
-                    runs: Vec::new(),
-                    budget_waits: super::workflow_projection::read_budget_waits(&data.budget_waits),
-                    runner: data.runner,
-                })
+                localize(data, |remote| mirrors.local_id(local_ws, remote))
             }));
         }
     }
@@ -320,51 +327,67 @@ mod mixed_version_tests {
         peer
     }
 
-    /// holder 가 실은 예산 대기가 mirror 의 스냅샷에 그대로 온다. 필드가 없는 옛 holder 의 답도 읽힌다.
-    #[test]
-    fn a_remote_snapshot_carries_the_budget_waits_of_the_holder() {
-        use tasty_agent::budget::{HeldFor, TaskWait, TaskWaitWhy};
-        let wait = TaskWait {
-            task_id: "held".into(),
-            whys: vec![TaskWaitWhy::MemoryPressure, TaskWaitWhy::ProtectedFor],
-            held_for: Some(HeldFor::Request("r9".into())),
+    fn answered(st: &mut State, peer: Peer, ws: u32, data: RemoteWorkflows) {
+        assert!(matches!(host_in(st, ws), Some(Err(Gap::Pending))));
+        let Some((_, GraphHopMsg::GraphWorkflowRequest { request_id, .. })) =
+            st.router.outgoing.pop_back()
+        else {
+            panic!("workflow request");
         };
-        for (ws, sent, expected) in [
-            (
-                43,
-                serde_json::to_value([&wait]).unwrap(),
-                vec![wait.clone()],
-            ),
-            (44, serde_json::Value::Null, Vec::new()),
-        ] {
-            let mut st = State::default();
-            let peer = mirror(&mut st, ws, true);
-            assert!(matches!(workspace_in(&mut st, ws), Some(Err(Gap::Pending))));
-            let Some((_, GraphHopMsg::GraphWorkflowRequest { request_id, .. })) =
-                st.router.outgoing.pop_back()
-            else {
-                panic!("workflow request");
-            };
-            let remote = st.mirrors.workspace(ws).unwrap().1;
-            receive(
-                &mut st,
-                peer,
-                GraphHopMsg::GraphWorkflowResult {
-                    request_id,
-                    instance: INSTANCE.into(),
-                    result: Ok(WorkspaceWorkflow {
-                        workspace: remote,
-                        tasks: serde_json::json!([]),
-                        runner: (true, false),
-                        budget_waits: sent,
-                    }),
-                },
-            );
-            let Some(Ok(snapshot)) = workspace_in(&mut st, ws) else {
-                panic!("remote snapshot");
-            };
-            assert_eq!(snapshot.budget_waits, expected);
-        }
+        let msg = GraphHopMsg::GraphWorkflowResult {
+            request_id,
+            instance: INSTANCE.into(),
+            result: Ok(data),
+        };
+        receive(
+            st,
+            peer,
+            GraphHopMsg::decode(&msg.encode().unwrap()).unwrap(),
+        );
+    }
+
+    /// holder 가 보낸 실행과 task 실행이 그대로 온다. 여기서 보이지 않는 surface 의 번호는 뺀다.
+    #[test]
+    fn a_mirror_reads_the_runs_and_cards_of_the_host() {
+        use crate::runtime::workflow_query::fixtures::{card, host, run, slot};
+        let mut started = card("tr-1", tasty_agent::TaskState::Running);
+        started.surface_id = Some(7);
+        let mut remote_run = run("r1", vec![("build", vec![slot("compile", Some("tr-1"))])]);
+        remote_run.created_by_surface = Some(9);
+        let mut st = State::default();
+        let peer = mirror(&mut st, 43, true);
+        let workspace = st.mirrors.workspace(43).unwrap().1;
+        let sent = wire(
+            host(vec![remote_run], vec![started]),
+            workspace,
+            (true, false),
+        )
+        .unwrap();
+        answered(&mut st, peer, 43, sent);
+        let Some(Ok(read)) = host_in(&mut st, 43) else {
+            panic!("remote host");
+        };
+        assert_eq!(read.runner, (true, false));
+        assert_eq!(read.runs[0].run_id, "r1");
+        assert_eq!(read.runs[0].created_by_surface, None);
+        assert_eq!(
+            read.task_runs["tr-1"].state,
+            tasty_agent::TaskState::Running
+        );
+        assert_eq!(read.task_runs["tr-1"].surface_id, None);
+    }
+
+    #[test]
+    fn surfaces_shown_by_a_mirror_get_their_local_ids() {
+        use crate::runtime::workflow_query::fixtures::{card, host, run, slot};
+        let mut started = card("tr-1", tasty_agent::TaskState::Running);
+        started.surface_id = Some(7);
+        let mut remote_run = run("r1", vec![("build", vec![slot("compile", Some("tr-1"))])]);
+        remote_run.created_by_surface = Some(9);
+        let sent = wire(host(vec![remote_run], vec![started]), 1, (false, false)).unwrap();
+        let read = localize(&sent, |remote| (remote == 7).then_some(70)).unwrap();
+        assert_eq!(read.task_runs["tr-1"].surface_id, Some(70));
+        assert_eq!(read.runs[0].created_by_surface, None);
     }
 
     fn sent_workflow_requests(st: &State) -> usize {
@@ -383,10 +406,7 @@ mod mixed_version_tests {
         let mut st = State::default();
         let peer = mirror(&mut st, 41, false);
         for _ in 0..2 {
-            assert!(matches!(
-                workspace_in(&mut st, 41),
-                Some(Err(Gap::Unsupported))
-            ));
+            assert!(matches!(host_in(&mut st, 41), Some(Err(Gap::Unsupported))));
         }
         assert_eq!(sent_workflow_requests(&st), 0);
         assert!(
@@ -401,9 +421,9 @@ mod mixed_version_tests {
     fn a_workflow_read_waits_for_its_answer_and_times_out_without_one() {
         let mut st = State::default();
         let peer = mirror(&mut st, 42, true);
-        assert!(matches!(workspace_in(&mut st, 42), Some(Err(Gap::Pending))));
+        assert!(matches!(host_in(&mut st, 42), Some(Err(Gap::Pending))));
         assert_eq!(sent_workflow_requests(&st), 1);
-        assert!(matches!(workspace_in(&mut st, 42), Some(Err(Gap::Pending))));
+        assert!(matches!(host_in(&mut st, 42), Some(Err(Gap::Pending))));
         assert_eq!(sent_workflow_requests(&st), 1, "one request per read");
         let past = Instant::now()
             .checked_sub(Duration::from_secs(6))
@@ -411,7 +431,7 @@ mod mixed_version_tests {
         for read in st.workflows.client.values_mut() {
             read.at = past;
         }
-        assert!(matches!(workspace_in(&mut st, 42), Some(Err(Gap::Timeout))));
+        assert!(matches!(host_in(&mut st, 42), Some(Err(Gap::Timeout))));
         assert!(
             st.router.peers.contains_key(&peer),
             "the graph-hop peer stays"
@@ -419,140 +439,71 @@ mod mixed_version_tests {
     }
 }
 
-/// holder 가 장부를 읽어 답에 싣는 경로. 화면이 없는 실행도 holder 가 된다.
+/// holder 가 이 호스트의 실행을 읽어 답하는 경로. 화면이 없는 실행도 holder 가 된다.
 #[cfg(test)]
 mod holder_tests {
     use super::*;
-    use std::sync::Mutex;
-    use tasty_agent::budget::{
-        Amount, Budget, Context, GateDecision, LedgerStore, PressureReading, SystemProbe, TaskWait,
-        TaskWaitWhy, runner_request,
-    };
-    use tasty_agent::task::TaskCreateOpts;
-    use tasty_agent::{OnFailure, TaskCommand, TaskStore};
-    use tasty_memory::{HOST_OWNER, MemoryStorage};
-    use tasty_task_runtime::budget::MemoryProbe;
+    use std::sync::{Arc, Mutex};
 
-    const LOW: PressureReading = PressureReading::Measured {
-        available_mib: 1024,
-        total_mib: 64 * 1024,
-    };
-    struct LowMemory;
-    impl MemoryProbe for LowMemory {
-        fn read(&self) -> PressureReading {
-            LOW
-        }
-    }
-
-    /// 앞 task 가 CPU 를 다 쓰고 시스템 메모리도 모자란다. holder 의 답에 뒤 task 와 두 이유가 실린다.
+    /// workspace 를 잡은 연결에만 답한다. 답은 그 workspace 가 아니라 호스트의 실행이다.
     #[test]
-    fn the_holder_answers_with_the_waits_of_its_ledger() {
-        let budget = Budget {
-            cpu_millis: Some(2000),
-            memory_mib: None,
-        };
+    fn the_holder_answers_with_the_runs_of_its_host_only_while_it_holds_the_workspace() {
         let storage: Arc<Mutex<dyn MemoryStorage>> =
             Arc::new(Mutex::new(tasty_memory::testing::InMemoryStorage::new()));
         let (_, mut session) = crate::state::tests::test_state_with_memory(storage.clone());
         let engine = session.borrow_mut();
         let ws = engine.workspace_at(0).expect("workspace").id;
-        let now_ms = tasty_utils::time::since_epoch(tasty_utils::time::now_system())
-            .map_or(0, |d| d.as_millis() as u64);
-        let held = {
-            let mut mem = storage.lock().unwrap();
-            let seq = std::sync::atomic::AtomicU64::new(0);
-            let mut create = |name: &str| {
-                TaskStore::new(&mut *mem, HOST_OWNER, &seq)
-                    .create(TaskCreateOpts {
-                        workspace_id: ws,
-                        name: name.into(),
-                        command: TaskCommand::Run {
-                            command: vec!["true".into()],
-                            cwd: None,
-                        },
-                        depends_on: Vec::new(),
-                        on_failure: OnFailure::Abort,
-                        metadata: serde_json::Value::Null,
-                        now_ms,
-                        created_by_surface: None,
-                    })
-                    .unwrap()
-                    .id
-            };
-            let (first, held) = (create("first"), create("held"));
-            let mut request = |id: &str, pressure| {
-                let ctx = Context {
-                    budget,
-                    now_ms,
-                    pressure,
-                    probe: &SystemProbe,
-                };
-                let amount = Amount {
-                    cpu_millis: 2000,
-                    memory_mib: 0,
-                };
-                LedgerStore::new(&mut *mem, HOST_OWNER)
-                    .transact(|ledger| runner_request(ledger, ws, id, amount, &ctx))
-                    .unwrap()
-            };
-            assert_eq!(
-                request(&first, PressureReading::Unmeasured),
-                GateDecision::Granted
-            );
-            assert!(matches!(request(&held, LOW), GateDecision::Waiting(_)));
-            held
-        };
-        let runtime = Arc::new(BudgetRuntime::default());
-        runtime.set_budget(budget);
-        runtime.set_probe(Arc::new(LowMemory));
         let hub = StreamHub::new();
         let client = hub.alloc_id();
         let _sink = hub.register(client);
+        let peer = holder(&hub, client).expect("holder");
+        let memory = MemoryAccess::inline(storage);
+        let mut st = State::default();
+        st.router.peers.insert(peer, "mirror".into());
+        let mut ask = |engine: &_, request_id| {
+            receive(
+                &mut st,
+                peer,
+                GraphHopMsg::GraphWorkflowRequest {
+                    request_id,
+                    instance: tasty_ipc::instance::instance_id().into(),
+                    workspace: ws,
+                },
+            );
+            let request = st.workflows.incoming.pop_front().expect("admitted request");
+            let read = |_: &mut dyn MemoryStorage| {
+                Ok(HostWorkflows {
+                    unreadable: vec!["r-old".into()],
+                    ..Default::default()
+                })
+            };
+            assert!(poll_in(
+                &mut st, engine, &memory, read, &hub, client, request
+            ));
+            // 읽기는 따로 도는 스레드가 끝내므로 답이 나올 때까지 다시 묻는다.
+            let deadline = Instant::now() + READ_LIMIT;
+            let answered =
+                tasty_utils::test_wait::holds_by_every(deadline, Duration::from_millis(1), |_| {
+                    let Some(request) = st.workflows.incoming.pop_front() else {
+                        return true;
+                    };
+                    poll_in(&mut st, engine, &memory, read, &hub, client, request);
+                    false
+                });
+            assert!(answered, "the read never finished");
+            match st.router.outgoing.pop_back() {
+                Some((to, GraphHopMsg::GraphWorkflowResult { result, .. })) if to == peer => result,
+                other => panic!("workflow answer: {other:?}"),
+            }
+        };
+        assert_eq!(ask(&engine, 5), Err(Gap::Refused));
         engine
             .live
             .occupancy
             .acquire_workspace(ws, &[], &[], client)
             .expect("workspace lock");
-        let peer = holder(&hub, client).expect("holder");
-
-        let mut st = State::default();
-        st.router.peers.insert(peer, "mirror".into());
-        receive(
-            &mut st,
-            peer,
-            GraphHopMsg::GraphWorkflowRequest {
-                request_id: 5,
-                instance: tasty_ipc::instance::instance_id().into(),
-                workspace: ws,
-            },
-        );
-        let request = st.workflows.incoming.pop_front().expect("admitted request");
-        let memory = MemoryAccess::inline(storage);
-        assert!(poll_in(
-            &mut st, &engine, &memory, &runtime, &hub, client, request
-        ));
-        let Some((
-            to,
-            GraphHopMsg::GraphWorkflowResult {
-                request_id: 5,
-                result: Ok(answer),
-                ..
-            },
-        )) = st.router.outgoing.pop_back()
-        else {
-            panic!("workflow answer");
-        };
-        assert_eq!(to, peer);
-        assert_eq!(answer.tasks.as_array().map(Vec::len), Some(2));
-        let waits: Vec<TaskWait> =
-            serde_json::from_value(answer.budget_waits).expect("budget waits in the answer");
-        assert_eq!(
-            waits,
-            [TaskWait {
-                task_id: held,
-                whys: vec![TaskWaitWhy::MemoryPressure, TaskWaitWhy::InsufficientCpu],
-                held_for: None,
-            }]
-        );
+        let answer = ask(&engine, 6).expect("host runs");
+        assert_eq!(answer.workspace, ws);
+        assert_eq!(answer.unreadable, ["r-old"]);
     }
 }

@@ -14,6 +14,8 @@ use crate::ssh::{self as ssh, PortMode, SshTunnel};
 
 /// 개별 소켓 읽기·쓰기 timeout. 연결 수립과 부분 입력을 합친 전체 호출 시간의 상한은 아니다.
 pub const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
+/// 멱등 키가 있는 요청의 답을 받은 쪽이 기다리는 시간. 그 만료의 답이 [`PROBE_TIMEOUT`] 전에 닿게 더 짧다.
+const KEYED_ANSWER_MS: u64 = 4_000;
 
 /// 인증된 workspace.overview에서 받은 원격 워크스페이스.
 #[derive(Debug, Clone, serde::Serialize)]
@@ -199,7 +201,9 @@ fn exchange<'a>(
 
     let request = JsonRpcRequest {
         caller_agent_id: None,
-        response_timeout_ms: None,
+        // 키가 있는 요청은 기다리기를 그만두는 때를 함께 알린다. 답하기 전에 연결만 닫으면 받은 쪽은 요청한 쪽이
+        // 떠난 것으로 본다.
+        response_timeout_ms: key.map(|_| KEYED_ANSWER_MS),
         idempotency_key: key.map(str::to_string),
         jsonrpc: "2.0".to_string(),
         method: method.to_string(),

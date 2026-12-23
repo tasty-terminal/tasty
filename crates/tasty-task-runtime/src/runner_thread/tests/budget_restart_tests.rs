@@ -1,15 +1,12 @@
 //! 재시작 정리와 장비 예산 장부: 부팅 정리는 장부 전체를 맞추고, 예산 요구량이 있는 대기 회차는
 //! 예산용 판정이 유지하면 풀 요소를 돌려주지 않는다.
 
-use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex, OnceLock};
 use tasty_utils::local_path::LocalPathExt as _;
 
 use tasty_agent::budget::{self, Amount, Budget, EntryState, LedgerStore, PressureReading};
 use tasty_agent::runner::DispatchHandle;
-use tasty_agent::task::TaskCreateOpts;
-use tasty_agent::task::contract::TaskContract;
-use tasty_agent::{OnFailure, Task, TaskCommand, TaskState, TaskStore};
+use tasty_agent::{Task, TaskState, TaskStore};
 use tasty_memory::{HOST_OWNER, MemoryStore, PutOpts, Scope};
 
 use tasty_agent::runner::TaskExecutor;
@@ -22,6 +19,7 @@ use crate::runner_host::{
     BudgetResume, HANDLE_KEY_PREFIX, HostExecutor, RunnerContext, budget_gate,
     budget_resumes_after_restart, handle_key, handle_value,
 };
+use crate::test_runs::{read_in, run_of, sh, started_in, stored_in};
 
 const GI: u32 = 1024;
 
@@ -31,7 +29,6 @@ fn ctx() -> (tempfile::TempDir, RunnerContext) {
     let ctx = RunnerContext {
         scope_stopping: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         memory: tasty_memory::writer::MemoryAccess::inline(Arc::new(Mutex::new(mem))),
-        agent_seq: Arc::new(AtomicU64::new(0)),
         host_ipc: Arc::new(OnceLock::new()),
         network: Arc::default(),
         task_waker_hub: Arc::new(crate::task_waker::TaskWakerHub::new()),
@@ -85,62 +82,28 @@ fn ledger<R>(ctx: &RunnerContext, f: impl FnOnce(&mut budget::Ledger) -> R) -> R
 }
 
 fn create(ctx: &RunnerContext, metadata: serde_json::Value, running: bool) -> Task {
-    create_with(ctx, None, metadata, running)
+    let run = budgeted(metadata);
+    if running {
+        started_in(ctx, run)
+    } else {
+        stored_in(ctx, run)
+    }
 }
 
-/// 풀 `gpu` 의 요소 하나를 입력 `gpu` 로 받고 메모리 1Gi 를 요구하는 Running task.
+/// 풀 `gpu` 의 요소 하나를 입력 `gpu` 로 받고 메모리 1Gi 를 요구하는 Running 실행.
 fn create_gpu_holder(ctx: &RunnerContext) -> Task {
-    let mut contract = None;
-    wants(&mut contract, "gpu", "gpu");
     let metadata = serde_json::json!({"resources": {"memory": "1Gi"}});
-    create_with(ctx, contract, metadata, true)
+    started_in(ctx, wants(budgeted(metadata), "gpu", "gpu"))
 }
 
-fn create_with(
-    ctx: &RunnerContext,
-    contract: Option<TaskContract>,
-    metadata: serde_json::Value,
-    running: bool,
-) -> Task {
-    ctx.with_store(|mem| {
-        let mut store = TaskStore::new(mem, HOST_OWNER, ctx.agent_seq.as_ref());
-        let opts = TaskCreateOpts {
-            created_by_surface: None,
-            workspace_id: 1,
-            name: "budgeted".into(),
-            command: TaskCommand::Run {
-                command: vec!["true".into()],
-                cwd: None,
-            },
-            depends_on: vec![],
-            on_failure: OnFailure::Abort,
-            metadata,
-            now_ms: 1000,
-        };
-        let t = match contract {
-            Some(contract) => store.create_typed(opts, contract),
-            None => store.create(opts),
-        }
-        .unwrap();
-        if running {
-            store
-                .set_state(1, &t.id, TaskState::Running, 1100)
-                .unwrap()
-                .0
-        } else {
-            t
-        }
-    })
+fn budgeted(metadata: serde_json::Value) -> Task {
+    let mut content = sh("true");
+    content["metadata"] = metadata;
+    run_of("tr-budgeted", content)
 }
 
 fn state_of(ctx: &RunnerContext, id: &str) -> TaskState {
-    ctx.with_store(|mem| {
-        TaskStore::new(mem, HOST_OWNER, ctx.agent_seq.as_ref())
-            .get(1, &id.to_string())
-            .unwrap()
-            .unwrap()
-            .state
-    })
+    read_in(ctx, id).state
 }
 
 /// 그 task 의 지금 회차의 handle 을 저장한다.
@@ -324,7 +287,7 @@ fn a_restored_wait_returns_its_pool_member_in_the_tick_it_ends() {
     adopt_reloaded(&ctx, 1, &mut exec, &task.id).unwrap();
     // 외부 완료로 회차가 끝나면 러너가 같은 tick 에 요소와 예약을 놓는다.
     ctx.with_store(|mem| {
-        TaskStore::new(mem, HOST_OWNER, ctx.agent_seq.as_ref())
+        TaskStore::new(mem, HOST_OWNER)
             .set_state(1, &task.id, TaskState::Succeeded, 1200)
             .unwrap();
     });
@@ -342,7 +305,7 @@ fn the_boot_reconcile_keeps_the_reservation_of_an_ended_task_whose_handle_remain
     let (_td, ctx) = ctx();
     let task = running_shell(&ctx);
     ctx.with_store(|mem| {
-        TaskStore::new(mem, HOST_OWNER, ctx.agent_seq.as_ref())
+        TaskStore::new(mem, HOST_OWNER)
             .cancel(1, &task.id, 1200)
             .unwrap();
     });
@@ -353,7 +316,7 @@ fn the_boot_reconcile_keeps_the_reservation_of_an_ended_task_whose_handle_remain
 
 #[test]
 fn a_task_read_failure_during_the_restore_keeps_the_handle_and_the_reservation() {
-    let faults = Arc::new(Faults::default().reading("tasty.agent.typed_task."));
+    let faults = Arc::new(Faults::default().reading("tasty.task_run.tr-"));
     let (_td, ctx) = faulty(&faults);
     let task = running_shell(&ctx);
     Faults::arm(&faults.key_reads, 1);

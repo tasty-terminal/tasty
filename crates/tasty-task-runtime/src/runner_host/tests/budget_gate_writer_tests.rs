@@ -1,17 +1,16 @@
 //! 예산 게이트가 writer 본문 안에서 예산·측정값을 읽는지, 저장하지 못한 반환을 다시 하는지 본다.
 
-use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex, mpsc};
 
 use tasty_agent::budget::{self, Budget, EntryState, LedgerStore};
 use tasty_agent::runner::TaskExecutor;
-use tasty_agent::task::TaskCreateOpts;
-use tasty_agent::{OnFailure, Task, TaskCommand, TaskStore};
+use tasty_agent::{Task, TaskStore};
 use tasty_memory::testing::faults::{Faults, FaultyStore};
 use tasty_memory::{HOST_OWNER, MemoryStorage};
 
 use super::tests::fresh_ctx;
 use super::{HostExecutor, RunnerContext};
+use crate::test_runs::{run_of, sh, stored};
 
 const GI: u32 = 1024;
 
@@ -23,22 +22,9 @@ fn mem_budget(gib: u32) -> Budget {
 }
 
 fn create(mem: &mut dyn MemoryStorage, memory: &str) -> Task {
-    let seq = AtomicU64::new(0);
-    TaskStore::new(mem, HOST_OWNER, &seq)
-        .create(TaskCreateOpts {
-            workspace_id: 1,
-            name: "build".into(),
-            command: TaskCommand::Run {
-                command: vec!["true".into()],
-                cwd: None,
-            },
-            depends_on: vec![],
-            on_failure: OnFailure::Abort,
-            metadata: serde_json::json!({"resources": {"memory": memory}}),
-            now_ms: 1,
-            created_by_surface: None,
-        })
-        .unwrap()
+    let mut content = sh("true");
+    content["metadata"] = serde_json::json!({"resources": {"memory": memory}});
+    stored(mem, run_of("tr-build", content))
 }
 
 fn states(mem: &mut dyn MemoryStorage) -> Vec<EntryState> {
@@ -138,8 +124,7 @@ fn the_runner_tick_returns_the_granted_share_of_a_task_that_ended() {
     crate::budget::prune_waiting(&ctx, 1, Default::default());
     ctx.with_store(|mem| assert_eq!(states(mem), vec![EntryState::Granted]));
     ctx.with_store(|mem| {
-        let seq = AtomicU64::new(0);
-        TaskStore::new(mem, HOST_OWNER, &seq)
+        TaskStore::new(mem, HOST_OWNER)
             .cancel(1, &task.id, 2)
             .unwrap();
     });
@@ -167,8 +152,7 @@ fn a_cancelled_run_keeps_its_share_until_its_end_is_confirmed() {
             &Default::default(),
         )
         .unwrap();
-        let seq = AtomicU64::new(0);
-        TaskStore::new(mem, HOST_OWNER, &seq)
+        TaskStore::new(mem, HOST_OWNER)
             .cancel(1, &task.id, 2)
             .unwrap();
     });

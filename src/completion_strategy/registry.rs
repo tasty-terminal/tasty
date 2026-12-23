@@ -19,7 +19,6 @@ use super::types::{
     CompletionStrategy, CompletionStrategyId, CompletionStrategyKind, CompletionStrategyOwner,
     StrategyResolveError, is_valid_completion_strategy_short_name, strategy_sort_key,
 };
-use tasty_agent::task::PollSpec;
 
 #[derive(Debug, Clone)]
 struct Contribution {
@@ -81,25 +80,7 @@ impl CompletionStrategyRegistry {
         inner.finalized.get(id).cloned()
     }
 
-    /// poll 전용 참조는 존재·활성 여부와 종류를 확인한다.
-    pub fn resolve_poll_spec(
-        &self,
-        id: &CompletionStrategyId,
-    ) -> Result<PollSpec, StrategyResolveError> {
-        let name = id.as_str().to_string();
-        let Some(s) = self.get(id) else {
-            return Err(StrategyResolveError::NotFound { name });
-        };
-        if s.disabled {
-            return Err(StrategyResolveError::Disabled { name });
-        }
-        match s.kind {
-            CompletionStrategyKind::Poll(spec) => Ok(spec),
-            CompletionStrategyKind::Push { .. } => Err(StrategyResolveError::NotPollKind { name }),
-        }
-    }
-
-    /// poll과 push를 모두 허용하되 존재·활성 여부는 확인한다.
+    /// 존재·활성 여부를 확인한다.
     pub fn resolve_strategy(
         &self,
         id: &CompletionStrategyId,

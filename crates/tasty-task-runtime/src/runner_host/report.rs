@@ -46,21 +46,14 @@ impl HostExecutor {
     /// 이 dispatch 가 만들 회차의 토큰을 저장하고 `task` 에 붙인다. 저장하지 못하면 이 회차는
     /// custom 기록을 받지 않을 뿐 실행은 계속한다.
     pub(super) fn issue_report_token(&mut self, task: &mut Task) {
-        let Some(next) = tasty_agent::task::attempt::next_attempt(task, 0) else {
-            return;
-        };
+        let next = tasty_agent::task::attempt::next_attempt(task, 0);
         let token = ReportToken {
             attempt: next.number,
             token: new_report_token(),
         };
-        let seq = self.ctx.agent_seq.clone();
         let (ws, id, issued) = (task.workspace_id, task.id.clone(), token.clone());
         let res = self.ctx.with_memory(move |mem| {
-            TaskStore::new(mem, HOST_OWNER, seq.as_ref()).issue_report_token(
-                ws,
-                &id,
-                issued.clone(),
-            )
+            TaskStore::new(mem, HOST_OWNER).issue_report_token(ws, &id, issued.clone())
         });
         match res {
             Ok(_) => task.report_token = Some(token),
@@ -73,7 +66,6 @@ impl HostExecutor {
 pub(crate) fn report_address(task: &Task, source: ReportSource) -> Option<ReportAddress> {
     let t = task.report_token.as_ref()?;
     Some(ReportAddress {
-        workspace_id: task.workspace_id,
         task_id: task.id.clone(),
         attempt: t.attempt,
         source,
@@ -95,7 +87,6 @@ pub(crate) fn input_env(task: &Task) -> Vec<(OsString, OsString)> {
         .as_ref()
         .map(|t| {
             let address = tasty_agent::task::input_wait::InputAddress {
-                workspace_id: task.workspace_id,
                 task_id: task.id.clone(),
                 attempt: t.attempt,
                 token: t.token.clone(),
@@ -112,14 +103,13 @@ pub(crate) fn input_env(task: &Task) -> Vec<(OsString, OsString)> {
 /// 같은 writer 요청 안에서 토큰·닫힘 검사 뒤에 부른다.
 pub(crate) fn append(
     mem: &mut dyn MemoryStorage,
-    seq: &std::sync::atomic::AtomicU64,
     limits: ReportLimits,
     addr: &ReportAddress,
     text: &str,
     cut_before: u64,
     writer_may: impl FnOnce() -> bool,
 ) -> Result<(AppendOutcome, u64), AgentError> {
-    TaskStore::new(mem, HOST_OWNER, seq).append_report_by(
+    TaskStore::new(mem, HOST_OWNER).append_report_by(
         addr,
         text,
         cut_before,
@@ -186,13 +176,12 @@ impl MarkerScanner {
 /// 저장소를 거치지 않고 건너뛴 append 수를 블록에 한 번에 더한다.
 pub(crate) fn count_omitted(
     memory: &MemoryAccess,
-    seq: &Arc<std::sync::atomic::AtomicU64>,
     addr: &ReportAddress,
     count: u64,
 ) -> Result<(), AgentError> {
-    let (seq, addr) = (seq.clone(), addr.clone());
+    let addr = addr.clone();
     crate::store_call::blocking(memory, move |mem| {
-        TaskStore::new(mem, HOST_OWNER, seq.as_ref()).count_report_omissions(&addr, count)
+        TaskStore::new(mem, HOST_OWNER).count_report_omissions(&addr, count)
     })
 }
 
@@ -202,7 +191,6 @@ pub(crate) fn count_omitted(
 /// 올려도 이 회차의 나머지 줄은 세기만 한다.
 pub(crate) struct MarkerSink {
     memory: MemoryAccess,
-    seq: Arc<std::sync::atomic::AtomicU64>,
     limits: Arc<SharedReportLimits>,
     addr: ReportAddress,
     scanner: MarkerScanner,
@@ -213,13 +201,11 @@ pub(crate) struct MarkerSink {
 impl MarkerSink {
     pub(crate) fn new(
         memory: MemoryAccess,
-        seq: Arc<std::sync::atomic::AtomicU64>,
         limits: Arc<SharedReportLimits>,
         addr: ReportAddress,
     ) -> Self {
         Self {
             memory,
-            seq,
             limits,
             addr,
             scanner: MarkerScanner::default(),
@@ -239,7 +225,7 @@ impl MarkerSink {
         let mut scanner = std::mem::take(&mut self.scanner);
         scanner.finish(|text, cut| self.store(text, cut));
         if self.skipped > 0
-            && let Err(e) = count_omitted(&self.memory, &self.seq, &self.addr, self.skipped)
+            && let Err(e) = count_omitted(&self.memory, &self.addr, self.skipped)
         {
             tracing::warn!(
                 "agent task {}: {} skipped stderr report lines not counted: {e}",
@@ -255,9 +241,9 @@ impl MarkerSink {
             return;
         }
         let limits = self.limits.get();
-        let (seq, addr, text) = (self.seq.clone(), self.addr.clone(), text.to_string());
+        let (addr, text) = (self.addr.clone(), text.to_string());
         let stored = crate::store_call::blocking(&self.memory, move |mem| {
-            append(mem, seq.as_ref(), limits, &addr, &text, cut_before, || true)
+            append(mem, limits, &addr, &text, cut_before, || true)
         });
         match stored {
             Ok((_, room)) => self.full = room == 0,

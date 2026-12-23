@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use tasty_agent::task::workflow::placed;
+use tasty_agent::task::placed;
 use tasty_ipc::host_call::{HostIpcInjector, InjectError};
 use tasty_ipc::protocol::{
     ERR_COMMAND_QUEUE_FULL, ERR_CONNECTION_LIMIT_REACHED, ERR_EXPIRED_BEFORE_RUN,
@@ -22,7 +22,7 @@ use super::{Placed, Resend, Run, Target};
 
 /// 이 머신 자신에게 보내는 요청 하나를 기다리는 상한.
 const HERE_TIMEOUT: Duration = Duration::from_secs(30);
-/// 요청의 인자를 받지 않았다. 실행이나 workspace 가 없다는 답도 같은 코드라 메시지로 가른다.
+/// 요청의 인자를 받지 않았다.
 const INVALID_PARAMS: i64 = -32602;
 const INTERNAL: i64 = -32603;
 /// workflow 실행이 요청을 받지 않았다. 사유는 `data.reason` 에 있다.
@@ -240,7 +240,7 @@ pub(super) enum Meaning {
     MaybeStored,
     /// 실행됐는지 알 수 없다. 아직 처리 중일 수 있다.
     Unknown,
-    /// 인자가 가리키는 실행이나 workspace 가 없다.
+    /// 인자가 가리키는 실행이 없다.
     Absent,
     /// 그 밖의 거절.
     Refused,
@@ -275,9 +275,6 @@ pub(super) fn meaning(error: &CallError) -> Meaning {
             Meaning::Unknown
         };
     }
-    let possibly_active = data
-        .as_ref()
-        .is_some_and(|data| data["possibly_active"] == json!(true));
     let one_of = |codes: &[i32]| codes.iter().any(|known| i64::from(*known) == *code);
     match *code {
         _ if one_of(&[
@@ -290,15 +287,13 @@ pub(super) fn meaning(error: &CallError) -> Meaning {
             Meaning::NotTaken
         }
         // 결과를 모르는 저장 실패는 위에서 걸렀다. 남은 것은 확정하지 않았다고 정해진 실패다(큐 포화,
-        // 종료 중인 writer, 시작하지 못한 트랜잭션, 저장소의 거절, 본문 panic). 일부만 반영했다고 밝힌
-        // 답은 제외한다.
-        INTERNAL if !possibly_active => Meaning::NotStored,
+        // 종료 중인 writer, 시작하지 못한 트랜잭션, 저장소의 거절, 본문 panic).
+        INTERNAL => Meaning::NotStored,
         STORE_LIMIT if STORE_LIMIT_MESSAGES.iter().any(|m| message.starts_with(m)) => {
             Meaning::NotStored
         }
         _ if one_of(&[ERR_IDEMPOTENT_RESULT_DISCARDED]) => Meaning::Ran,
         _ if one_of(&[ERR_IDEMPOTENCY_KEY_CONFLICT]) => Meaning::KeyTaken,
-        INVALID_PARAMS if placed::says_absent(message) => Meaning::Absent,
         INVALID_PARAMS => Meaning::Refused,
         WORKFLOW_REFUSED if says("reason", "run_not_found") => Meaning::Absent,
         WORKFLOW_REFUSED => Meaning::Refused,
@@ -373,11 +368,12 @@ pub(super) fn submit(link: &Reach, sent: &Target, params: &Value) -> Handed {
             .request("agent.workflow_submit", request, Some(&sent.key))
             .map(|answer| {
                 if answer.get("admission") == Some(&json!("busy")) {
-                    return Handed::Busy("busy".into());
+                    let why = answer.get("reason").and_then(Value::as_str);
+                    return Handed::Busy(why.unwrap_or("busy").into());
                 }
-                match answer.get("id").and_then(Value::as_str) {
+                match answer.get("run_id").and_then(Value::as_str) {
                     Some(id) => Handed::Accepted(sent.accepted_as(id)),
-                    None => Handed::Unknown("workflow_submit answered no id".into()),
+                    None => Handed::Unknown("workflow_submit answered no run_id".into()),
                 }
             }),
     };
@@ -414,8 +410,7 @@ pub(super) enum Lookup {
     Unreadable(String),
 }
 
-/// 이 키로 접수한 실행을 제출한 곳에서 찾는다. 읽지 못한 기록을 알리지 않는 머신(0.17.3 까지)에서는 그런
-/// 기록이 있어도 [`Lookup::Absent`] 다.
+/// 이 키로 접수한 실행을 제출한 곳에서 찾는다.
 pub(super) fn find_run(link: &Reach, sent: &Target) -> Result<Lookup, CallError> {
     if let Reach::Node(node) = link {
         let found = node.nodes.find(&node.device_id, &sent.key);
@@ -442,7 +437,7 @@ pub(super) fn find_run(link: &Reach, sent: &Target) -> Result<Lookup, CallError>
             ))
         }));
     };
-    match run.get("id").and_then(Value::as_str) {
+    match run.get("run_id").and_then(Value::as_str) {
         Some(id) => Ok(Lookup::Found(sent.accepted_as(id))),
         None => Err(CallError::Unreachable(
             "workflow_list answered a run without its id".into(),
@@ -467,11 +462,9 @@ pub(super) fn read_run(link: &Reach, at: &Placed) -> Result<Value, CallError> {
                 message: "the machine has no workflow with this request key".into(),
                 data: Some(json!({ "reason": "run_not_found" })),
             }),
-        (Reach::Link(_) | Reach::Here(_), Run::Listed { workflow, .. }) => link.request(
-            "agent.workflow_get",
-            json!({"id": workflow, "format": "json"}),
-            None,
-        ),
+        (Reach::Link(_) | Reach::Here(_), Run::Listed { run_id }) => {
+            link.request("agent.workflow_get", json!({ "run_id": run_id }), None)
+        }
         _ => Err(mismatched()),
     }
 }
@@ -482,10 +475,9 @@ pub(super) fn cancel_run(link: &Reach, at: &Placed) -> Result<(), CallError> {
         (Reach::Node(node), Run::Keyed { key, .. }) => {
             node.nodes.cancel(&node.device_id, key).map_err(node_error)
         }
-        (Reach::Link(_) | Reach::Here(_), Run::Listed { run_id, .. }) => {
-            let task = format!("{run_id}.{}", placed::REMOTE_TASK);
-            link.request("agent.task_cancel", json!({"id": task}), None)
-                .map(drop)
+        (Reach::Link(_) | Reach::Here(_), Run::Listed { run_id }) => {
+            let slot = json!({"run_id": run_id, "slot": placed::REMOTE_TASK});
+            link.request("agent.workflow_cancel", slot, None).map(drop)
         }
         _ => Err(mismatched()),
     }
@@ -499,7 +491,7 @@ pub(super) fn settled(link: &Reach, at: &Placed) -> Result<bool, CallError> {
         (Reach::Node(node), Run::Keyed { key, .. }) => {
             return node.nodes.settled(&node.device_id, key).map_err(node_error);
         }
-        (Reach::Link(_) | Reach::Here(_), Run::Listed { run_id, .. }) => run_id,
+        (Reach::Link(_) | Reach::Here(_), Run::Listed { run_id }) => run_id,
         _ => return Err(mismatched()),
     };
     match preview_delete(link, run_id, None) {
@@ -591,11 +583,6 @@ mod tests {
             (-32603, Some(before("io")), NotStored),
             (-32603, Some(before("busy")), NotStored),
             (-32603, Some(before("other")), NotStored),
-            (
-                -32603,
-                Some(json!({"graph_id": "g", "possibly_active": true})),
-                Unknown,
-            ),
             (-32603, Some(busy), NotStored),
             (-32603, Some(closed), NotStored),
             (-32603, Some(lost("disk_full")), MaybeStored),
@@ -618,8 +605,6 @@ mod tests {
             assert_eq!(meaning(&error), expected, "{error:?}");
         }
         assert_eq!(meaning(&CallError::Unreachable("eof".into())), Unknown);
-        let no_workspace =
-            tasty_utils::target::unowned_target_message("workspace", 4, "agent.workflow_get");
         for (code, message, expected) in [
             (
                 -32007,
@@ -628,15 +613,6 @@ mod tests {
             ),
             (-32007, "value_too_large: 9 bytes > 8", NotStored),
             (-32007, "policy 'ops' blocks cap 'workspace.write'", Unknown),
-            (-32602, "unknown workflow id: w:w-1-000999", Absent),
-            (-32602, no_workspace.as_str(), Absent),
-            // 0.17.3 까지의 머신이 해석하지 못한 기록에 내는 답.
-            (-32602, "workflow_run is not json", Refused),
-            (
-                -32602,
-                "workflow_job has unsupported record_format \"x\"",
-                Refused,
-            ),
         ] {
             let error = says(code, message, None);
             assert_eq!(meaning(&error), expected, "{error:?}");

@@ -1,11 +1,12 @@
 //! workflow 목록과 선택한 그래프를 같은 팝업에서 보여 준다.
 //! 팝업은 열 당시 워크스페이스에 속해 전환 시 숨고, 돌아오면 보던 상태로 표시된다.
-//! 목록은 기본적으로 모든 워크스페이스를 포함하며 현재 워크스페이스만 고를 수도 있다.
+//! 목록은 이 호스트의 실행과, 이 창의 mirror 워크스페이스가 보여 주는 원격 호스트의 실행을 모두 담는다.
 //! release IPC로 팝업을 강제로 열지는 않는다. 에이전트는 agent.workflow_list/get으로 데이터를 읽는다.
 
 use crate::runtime::engine::engine_read::EngineRead;
 use std::time::Instant;
 
+use tasty_agent::task::timing::Timing;
 use tasty_icons as icons;
 use tasty_model::WorkflowDirection;
 use tasty_type_appearance::theme::Theme;
@@ -22,14 +23,15 @@ use crate::adapters::ui::surface::workflow_graph::{
     chrome::{ChromeAction, draw_detail_backbar_actions},
     draw_workflow_graph,
     model::{
-        WorkflowStatus, WorkflowStatusText as _, format_clock, format_duration_ms,
-        run_count_suffix, skip_count_suffix,
+        WorkflowStatus, WorkflowStatusText as _, format_clock, format_duration_ms, run_count_suffix,
     },
     node::status_colors,
     view::{POLL_INTERVAL, WorkflowGraphView, WorkflowSourceTarget},
 };
 use crate::i18n::{t, t_count, t_count_template, t_fmt, t_fmt2};
-use crate::runtime::workflow_query::is_transient;
+use crate::remote::graph_hop::host_workflows::now_ms;
+use crate::runtime::workflow_query::summary::{RunSummary, run_name, run_timing, summarize};
+use crate::runtime::workflow_query::{HostRef, is_transient};
 use crate::state::MainViewState;
 
 pub const WORKFLOW_LIST_POPUP_ID: &str = "workflow_list";
@@ -52,67 +54,26 @@ pub fn workflow_list_sizer(
     )
 }
 
-/// 조회한 workflow 정보와 워크스페이스 이름을 함께 보관한 화면용 행.
+/// 조회한 실행과 그것이 도는 곳의 이름을 함께 보관한 화면용 행.
 pub struct WorkflowRow {
-    workspace_id: u32,
+    host: HostRef,
     workspace_name: String,
+    /// 실행 id. 머신이 달라도 겹치지 않는다.
     id: String,
     name: String,
-    /// 묶음의 출처(`run`·`keyed`·`connected`). 행 끝에 태그로 표시한다.
-    kind: &'static str,
-    /// 실행의 job 집계. 실행은 task 가 아니라 job 을 센다. job 층을 받지 못한 실행은 없다.
-    jobs: Option<RunCounts>,
-    rollup: WorkflowStatus,
-    done: usize,
-    total: usize,
-    /// 건너뛴 task 수와 그중 경로가 선택되지 않은 수. 완료/전체 뒤에 붙인다.
-    skipped: usize,
-    not_selected: usize,
-    /// agent 세션이 사람의 입력을 기다리는 task 수. rollup 은 running 그대로이므로 따로 알린다.
-    awaiting: usize,
-    attention: usize,
-    updated_at: u64,
-}
-
-/// 실행 하나의 job 집계와 실행의 상태 값.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct RunCounts {
-    done: usize,
-    total: usize,
-    not_started: usize,
-    /// 실행의 상태 값이 `open` 인가. job 수에서 계산하지 않는다.
-    open: bool,
-    timing: tasty_agent::task::timing::Timing,
-}
-
-impl RunCounts {
-    fn of(run: &tasty_agent::task::RunView) -> Self {
-        use tasty_agent::task::workflow::record::RunState;
-        use tasty_agent::task::workflow::run::JobState;
-        let count = |state: JobState| run.jobs.iter().filter(|j| j.state == state).count();
-        let not_started = count(JobState::NotStarted);
-        Self {
-            done: count(JobState::Succeeded)
-                + count(JobState::Failed)
-                + count(JobState::Cancelled)
-                + not_started,
-            total: run.jobs.len(),
-            not_started,
-            timing: run.timing,
-            open: run.state == RunState::Open,
-        }
-    }
+    summary: RunSummary,
+    /// 하위 실행까지 합친 시간.
+    timing: Timing,
 }
 
 /// updated_at 내림차순으로 표시해 최근 생성·진행한 workflow를 위에 둔다.
-/// 동률은 ID 내림차순, 워크스페이스 ID 오름차순으로 정한다. explicit ID는
-/// 워크스페이스마다 같을 수 있으므로 둘 다 비교한다. IPC 응답 순서는 바꾸지 않는다.
+/// 동률은 ID 내림차순으로 정한다. IPC 응답 순서는 바꾸지 않는다.
 fn sort_recent_first(rows: &mut [WorkflowRow]) {
     rows.sort_by(|a, b| {
-        b.updated_at
-            .cmp(&a.updated_at)
+        b.summary
+            .updated_at
+            .cmp(&a.summary.updated_at)
             .then_with(|| b.id.cmp(&a.id))
-            .then_with(|| a.workspace_id.cmp(&b.workspace_id))
     });
 }
 
@@ -120,8 +81,8 @@ fn sort_recent_first(rows: &mut [WorkflowRow]) {
 #[derive(Default)]
 pub struct WorkflowListState {
     view: DrillDownView,
-    /// 선택한 workflow는 워크스페이스와 ID의 쌍으로 식별한다. 그래프 선택기는 같은 워크스페이스 안에서만 바꾼다.
-    open_workspace: Option<u32>,
+    /// 선택한 workflow가 있는 호스트. 그래프 선택기는 같은 호스트 안에서만 바꾼다.
+    open_host: Option<HostRef>,
     open_workflow: Option<String>,
     query: String,
     attention_only: bool,
@@ -133,7 +94,7 @@ pub struct WorkflowListState {
     rows: Vec<WorkflowRow>,
     last_list_poll: Option<Instant>,
     list_query: Option<crate::runtime::workflow_query::WorkflowQuery>,
-    list_workspaces: Vec<u32>,
+    list_mirrors: Vec<u32>,
     list_error: Option<String>,
 }
 
@@ -150,7 +111,7 @@ impl WorkflowListState {
         } else {
             self.last_list_poll.map_or(now, |t| t + POLL_INTERVAL)
         };
-        if self.open_workspace.is_some() && self.open_workflow.is_some() {
+        if self.open_host.is_some() && self.open_workflow.is_some() {
             list.min(self.graph.source.next_poll_at().unwrap_or(now))
         } else {
             list
@@ -173,16 +134,8 @@ impl WorkflowListState {
     fn poll_list(&mut self, engine: &EngineRead<'_>) {
         let now = Instant::now();
         let source = engine.workflow_source();
-        // 이 머신의 workflow 는 전부 읽는다. 이 창의 workspace 는 mirror 가 보여 주는 원격 workflow 를
-        // 위해 함께 넘긴다.
-        let workspaces = crate::app::task_completion::workflow_workspaces(
-            engine
-                .workspaces()
-                .into_iter()
-                .map(|workspace| workspace.id),
-            None,
-        );
-        if self.list_workspaces != workspaces
+        let mirrors = engine.mirror_workspaces();
+        if self.list_mirrors != mirrors
             || self
                 .list_query
                 .as_ref()
@@ -191,7 +144,7 @@ impl WorkflowListState {
             self.list_query = None;
             self.last_list_poll = None;
             self.rows.clear();
-            self.list_workspaces = workspaces;
+            self.list_mirrors = mirrors;
             self.list_error = None;
         }
         let result = self
@@ -204,72 +157,40 @@ impl WorkflowListState {
                 .list_query
                 .as_ref()
                 .map_or(&[][..], |query| query.remote_failures());
-            let keeps = |workspace: u32| {
+            let keeps = |host: HostRef| {
                 unread
                     .iter()
-                    .any(|(id, reason)| *id == workspace && is_transient(*reason))
+                    .any(|(id, reason)| host == HostRef::Mirror(*id) && is_transient(*reason))
             };
-            match result.map(|snapshots| {
-                snapshots
-                    .into_iter()
-                    .flat_map(|snapshot| {
-                        let runs: std::collections::HashMap<_, _> = snapshot
-                            .runs
-                            .into_iter()
-                            .map(|r| {
-                                let counts = RunCounts::of(&r);
-                                (r.run_id, counts)
-                            })
-                            .collect();
-                        snapshot.workflows.into_iter().map(move |s| {
-                            let jobs = s.id.strip_prefix("w:").and_then(|id| runs.get(id).copied());
-                            (s, jobs)
-                        })
-                    })
-                    .collect::<Vec<_>>()
-            }) {
-                Ok(summaries) => {
+            match result {
+                Ok(hosts) => {
                     self.list_error = None;
-                    // 일시적으로 읽지 못한 mirror 의 행은 남기고 나머지를 새로 읽은 행으로 바꾼다.
-                    self.rows.retain(|row| keeps(row.workspace_id));
-                    self.rows.extend(summaries.into_iter().map(|(s, jobs)| {
-                        let c = &s.state_counts;
-                        WorkflowRow {
-                            workspace_name: engine
-                                .workspaces()
-                                .into_iter()
-                                .find(|w| w.id == s.workspace_id)
-                                .map(|w| w.name.clone())
-                                // workflow workspace 는 이 창에 없다. 그 밖에 조회 중 워크스페이스가
-                                // 사라졌으면 이름 대신 ID를 표시한다.
-                                .unwrap_or_else(|| {
-                                    if engine.workflow_workspace() == Some(s.workspace_id) {
-                                        crate::app::display::guards::WORKFLOW_WORKSPACE_NAME.into()
-                                    } else {
-                                        s.workspace_id.to_string()
-                                    }
-                                }),
-                            workspace_id: s.workspace_id,
-                            id: s.id,
-                            name: s.name,
-                            kind: s.kind,
-                            jobs,
-                            rollup: WorkflowStatus::from_name(s.rollup_state),
-                            done: c.succeeded + c.failed + c.cancelled + c.skipped,
-                            total: s.task_count,
-                            skipped: c.skipped,
-                            not_selected: c.not_selected,
-                            attention: s.attention.len(),
-                            awaiting: c.awaiting_input,
-                            updated_at: s.updated_at,
-                        }
-                    }));
+                    let now_ms = now_ms();
+                    let fresh: Vec<WorkflowRow> = hosts
+                        .iter()
+                        .flat_map(|(host, workflows)| {
+                            let workspace_name = host_name(engine, *host);
+                            workflows.runs.iter().map(move |run| WorkflowRow {
+                                host: *host,
+                                workspace_name: workspace_name.clone(),
+                                id: run.run_id.clone(),
+                                name: run_name(run).to_string(),
+                                summary: summarize(run, &workflows.task_runs),
+                                timing: run_timing(run, workflows, now_ms),
+                            })
+                        })
+                        .collect();
+                    // 일시적으로 읽지 못한 mirror 의 행은 남기고 나머지를 새로 읽은 행으로 바꾼다. 같은 호스트를
+                    // 다른 mirror 로 읽었으면 새 행만 남긴다.
+                    self.rows
+                        .retain(|row| keeps(row.host) && !fresh.iter().any(|new| new.id == row.id));
+                    self.rows.extend(fresh);
                     sort_recent_first(&mut self.rows);
                 }
                 Err(e) => {
                     use crate::runtime::workflow_query::ReadError;
                     if matches!(e, ReadError::Retired | ReadError::Remote(_)) {
-                        self.rows.retain(|row| keeps(row.workspace_id));
+                        self.rows.retain(|row| keeps(row.host));
                         self.list_error = self.rows.is_empty().then(|| {
                             crate::adapters::ui::surface::workflow_graph::view::read_error_text(&e)
                         });
@@ -285,7 +206,7 @@ impl WorkflowListState {
             .is_none_or(|query| !query.is_pending())
             && self.list_is_stale(now)
         {
-            self.list_query = Some(engine.request_host_workflows(self.list_workspaces.clone()));
+            self.list_query = Some(source.request(true, self.list_mirrors.clone()));
             self.last_list_poll = Some(now);
         }
     }
@@ -297,10 +218,10 @@ impl WorkflowListState {
             .iter()
             .enumerate()
             .filter(|(_, r)| {
-                if self.attention_only && r.attention == 0 {
+                if self.attention_only && r.summary.attention == 0 {
                     return false;
                 }
-                if !status_matches(&self.status_filter, r.rollup) {
+                if !status_matches(&self.status_filter, r.summary.rollup) {
                     return false;
                 }
                 needle.is_empty()
@@ -309,6 +230,18 @@ impl WorkflowListState {
             })
             .map(|(i, _)| i)
             .collect()
+    }
+}
+
+/// 호스트의 실행이 도는 곳의 이름. mirror 워크스페이스가 조회 중 사라졌으면 이름 대신 ID 를 표시한다.
+fn host_name(engine: &EngineRead<'_>, host: HostRef) -> String {
+    match host {
+        HostRef::Local => crate::app::display::guards::WORKFLOW_WORKSPACE_NAME.into(),
+        HostRef::Mirror(id) => engine
+            .workspaces()
+            .into_iter()
+            .find(|w| w.id == id)
+            .map_or_else(|| id.to_string(), |w| w.name.clone()),
     }
 }
 
@@ -378,11 +311,11 @@ pub fn draw_workflow_list_popup(
     }
 
     workflow.poll_list(&engine.as_ref());
-    if let (Some(ws), Some(id)) = (workflow.open_workspace, workflow.open_workflow.clone()) {
+    if let (Some(host), Some(id)) = (workflow.open_host, workflow.open_workflow.clone()) {
         workflow.graph.source.poll_if_stale(
             &engine.as_ref(),
             WorkflowSourceTarget {
-                workspace_id: ws,
+                host,
                 workflow_id: Some(id.as_str()),
             },
         );
@@ -466,7 +399,7 @@ pub fn draw_workflow_list_popup(
 /// 디테일 → 목록. 그래프 쪽 상태도 함께 놓아준다.
 fn back_to_list(workflow: &mut WorkflowListState) {
     workflow.view = DrillDownView::List;
-    workflow.open_workspace = None;
+    workflow.open_host = None;
     workflow.open_workflow = None;
     workflow.graph = WorkflowGraphView::default();
 }
@@ -585,27 +518,9 @@ fn draw_list(
                         let meta = t_fmt2(
                             "workflow_list.row_meta",
                             &r.workspace_name,
-                            &format_clock(r.updated_at),
+                            &format_clock(r.summary.updated_at),
                         );
-                        let meta = if let Some(j) = r.jobs {
-                            let time = j.timing;
-                            let mut text = t_fmt2(
-                                "workflow_list.times",
-                                &format_duration_ms(time.waiting_ms),
-                                &format_duration_ms(time.executing_ms),
-                            );
-                            if time.unmeasured_ms > 0 {
-                                text.push_str(&format!(
-                                    " · {} {}",
-                                    t("workflow.detail.unmeasured"),
-                                    format_duration_ms(time.unmeasured_ms)
-                                ));
-                            }
-                            format!("{text} · {meta}")
-                        } else {
-                            meta
-                        };
-                        (meta, r)
+                        (format!("{} · {meta}", times_text(&r.timing)), r)
                     })
                     .collect();
                 let icon = |ui: &mut egui::Ui, rect: egui::Rect, color: egui::Color32| {
@@ -638,7 +553,7 @@ fn draw_list(
 
     if let Some(i) = picked {
         let r = &workflow.rows[i];
-        workflow.open_workspace = Some(r.workspace_id);
+        workflow.open_host = Some(r.host);
         workflow.open_workflow = Some(r.id.clone());
         // 이전 workflow의 선택·배율·레이아웃·조회 시각을 새 그래프에 넘기지 않는다.
         workflow.graph = WorkflowGraphView::default();
@@ -674,38 +589,44 @@ fn draw_list(
     close
 }
 
-/// 묶음 출처의 태그 문구.
-fn kind_label(kind: &str) -> &'static str {
-    use tasty_agent::task::workflow::{KIND_CONNECTED, KIND_RUN};
-    match kind {
-        KIND_RUN => t("workflow_list.kind.run"),
-        KIND_CONNECTED => t("workflow_list.kind.connected"),
-        _ => t("workflow_list.kind.keyed"),
+/// 대기·실행 시간. 측정하지 못한 구간이 있으면 그 시간도 붙인다.
+fn times_text(time: &Timing) -> String {
+    let mut text = t_fmt2(
+        "workflow_list.times",
+        &format_duration_ms(time.waiting_ms),
+        &format_duration_ms(time.executing_ms),
+    );
+    if time.unmeasured_ms > 0 {
+        text.push_str(&format!(
+            " · {} {}",
+            t("workflow.detail.unmeasured"),
+            format_duration_ms(time.unmeasured_ms)
+        ));
     }
+    text
 }
 
-/// 출처·상태와 정확한 완료/전체 개수, 건너뛴 수를 표시한다. 실행은 job 수와 실행의 상태 값을 적는다.
+/// 종류·상태와 정확한 완료/전체 job 수, 실행의 상태 값을 표시한다.
 fn draw_row_trailing(ui: &mut egui::Ui, theme: &Theme, row: &WorkflowRow) {
     // trailing 영역은 오른쪽부터 채우므로 화면 순서의 역순으로 그린다.
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = theme.workflow_row_summary_gap().value();
-        let count = match row.jobs {
-            Some(jobs) => format!(
-                "{}{}",
-                t_fmt2(
-                    "workflow_list.job_count",
-                    &jobs.done.to_string(),
-                    &jobs.total.to_string()
-                ),
-                run_count_suffix(jobs.not_started, jobs.open)
+        let RunSummary {
+            rollup,
+            jobs,
+            attention,
+            awaiting,
+            ..
+        } = &row.summary;
+        let count = format!(
+            "{}{}",
+            t_fmt2(
+                "workflow_list.job_count",
+                &jobs.done.to_string(),
+                &jobs.total.to_string()
             ),
-            None => format!(
-                "{}/{}{}",
-                row.done,
-                row.total,
-                skip_count_suffix(row.skipped, row.not_selected)
-            ),
-        };
+            run_count_suffix(jobs.not_started, jobs.open)
+        );
         ui.label(
             egui::RichText::new(count)
                 .family(tasty_ui_widgets::label_font_family())
@@ -713,24 +634,24 @@ fn draw_row_trailing(ui: &mut egui::Ui, theme: &Theme, row: &WorkflowRow) {
                 .color(theme.workflow_row_count_fg().to_egui()),
         );
         // 작은 글자의 대비를 확보하는 상태별 label 색을 사용한다.
-        let (_, _, label_fg) = status_colors(theme, row.rollup);
+        let (_, _, label_fg) = status_colors(theme, *rollup);
         ui.label(
-            egui::RichText::new(format!("{} {}", row.rollup.glyph(), row.rollup.label()))
+            egui::RichText::new(format!("{} {}", rollup.glyph(), rollup.label()))
                 .family(tasty_ui_widgets::label_font_family())
                 .size(theme.font_size_caption.value())
                 .color(label_fg.to_egui()),
         );
-        if row.attention > 0 {
+        if *attention > 0 {
             ui.label(
                 egui::RichText::new(format!(
                     "! {}",
-                    if row.attention != row.awaiting {
-                        format!("{} {}", t("workflow_list.attention"), row.attention)
+                    if attention != awaiting {
+                        format!("{} {}", t("workflow_list.attention"), attention)
                     } else {
                         t_count(
                             "workflow_list.awaiting",
-                            row.awaiting as u64,
-                            &[&row.awaiting.to_string()],
+                            *awaiting as u64,
+                            &[&awaiting.to_string()],
                         )
                     }
                 ))
@@ -739,7 +660,13 @@ fn draw_row_trailing(ui: &mut egui::Ui, theme: &Theme, row: &WorkflowRow) {
                 .color(theme.workflow_phase_awaiting_label().to_egui()),
             );
         }
-        tag(ui, theme, kind_label(row.kind), TagVariant::Default, false);
+        tag(
+            ui,
+            theme,
+            t("workflow_list.kind.run"),
+            TagVariant::Default,
+            false,
+        );
     });
 }
 
@@ -837,37 +764,31 @@ mod tests {
         assert_eq!(hint, t("workflow.popup.no_match_hint"));
     }
 
-    fn row(id: &str, updated_at: u64, workspace_id: u32) -> WorkflowRow {
+    fn row(id: &str, updated_at: u64) -> WorkflowRow {
+        use crate::runtime::workflow_query::fixtures::{cards, run, slot};
+        let run = run(id, vec![("job", vec![slot("a", None)])]);
         WorkflowRow {
-            workspace_id,
+            host: HostRef::Local,
             workspace_name: String::new(),
             id: id.to_string(),
             name: String::new(),
-            kind: if id.starts_with("c:") {
-                "connected"
-            } else {
-                "keyed"
+            summary: RunSummary {
+                updated_at,
+                ..summarize(&run, &cards(Vec::new()))
             },
-            jobs: None,
-            rollup: WorkflowStatus::Waiting,
-            done: 0,
-            total: 0,
-            skipped: 0,
-            not_selected: 0,
-            attention: 0,
-            awaiting: 0,
-            updated_at,
+            timing: Timing::default(),
         }
     }
 
     #[test]
-    fn the_attention_filter_keeps_rows_of_every_workspace() {
-        let mut input = row("input", 1, 1);
-        input.attention = 1;
-        let mut other = row("failed", 1, 2);
-        other.attention = 1;
+    fn the_attention_filter_keeps_rows_of_every_host() {
+        let mut input = row("input", 1);
+        input.summary.attention = 1;
+        let mut other = row("failed", 1);
+        other.summary.attention = 1;
+        other.host = HostRef::Mirror(2);
         let mut state = WorkflowListState {
-            rows: vec![input, row("queued", 1, 1), other],
+            rows: vec![input, row("queued", 1), other],
             attention_only: true,
             ..Default::default()
         };
@@ -899,120 +820,18 @@ mod tests {
             .workflow_reads
             .take(engine.journal_binding.as_ref())
             .unwrap()
-            .complete(Ok(Vec::new()));
+            .complete(Ok(Default::default()));
         popup.poll_list(&engine.read());
         assert!(!popup.list_query.as_ref().unwrap().is_pending());
         assert!(popup.rows.is_empty());
     }
 
     #[test]
-    fn 최근_갱신이_맨_위로_온다() {
-        let mut rows = vec![
-            row("c:t-100", 100, 1),
-            row("c:t-300", 300, 1),
-            row("c:t-200", 200, 1),
-        ];
+    fn 최근_갱신이_맨_위로_오고_동률은_id_내림차순이다() {
+        let mut rows = vec![row("a", 100), row("b", 300), row("c", 200), row("d", 300)];
+        rows[1].host = HostRef::Mirror(7);
         sort_recent_first(&mut rows);
-        assert_eq!(
-            rows.iter().map(|r| r.updated_at).collect::<Vec<_>>(),
-            [300, 200, 100]
-        );
-    }
-
-    #[test]
-    fn 갱신시각_동률은_id_내림차순으로_끊는다() {
-        let mut rows = vec![
-            row("c:t-1", 500, 1),
-            row("m:beta", 500, 1),
-            row("c:t-2", 500, 1),
-        ];
-        sort_recent_first(&mut rows);
-        assert_eq!(ids(&rows), ["m:beta", "c:t-2", "c:t-1"]);
-    }
-
-    #[test]
-    fn 갱신시각과_id_가_모두_같으면_workspace_로_끊는다() {
-        let mut rows = vec![row("m:same", 500, 7), row("m:same", 500, 2)];
-        sort_recent_first(&mut rows);
-        assert_eq!(
-            rows.iter().map(|r| r.workspace_id).collect::<Vec<_>>(),
-            [2, 7]
-        );
-    }
-
-    #[test]
-    fn 반복_정렬은_같은_결과를_낸다() {
-        let build = || {
-            vec![
-                row("m:alpha", 500, 3),
-                row("c:t-9", 500, 1),
-                row("c:t-1", 900, 2),
-                row("m:zeta", 100, 1),
-            ]
-        };
-        let mut once = build();
-        sort_recent_first(&mut once);
-        let mut twice = once;
-        sort_recent_first(&mut twice);
-        let mut from_scratch = build();
-        sort_recent_first(&mut from_scratch);
-        assert_eq!(ids(&twice), ids(&from_scratch));
-    }
-
-    /// 생성 순서와 무관하게 최근 갱신한 workflow가 먼저 나온다.
-    #[test]
-    fn 오래_전에_만들어졌어도_방금_움직였으면_맨_위() {
-        let mut rows = vec![
-            row("c:t-1000000000001", 999, 1), // 가장 오래 전 생성, 방금 갱신
-            row("c:t-1000000000002", 200, 1),
-            row("c:t-1000000000003", 300, 1), // 가장 최근 생성
-        ];
-        sort_recent_first(&mut rows);
-        assert_eq!(
-            ids(&rows),
-            [
-                "c:t-1000000000001",
-                "c:t-1000000000003",
-                "c:t-1000000000002"
-            ]
-        );
-    }
-
-    #[test]
-    fn derived_와_explicit_이_출처와_무관하게_섞인다() {
-        let mut rows = vec![
-            row("m:old-explicit", 100, 1),
-            row("c:t-new-derived", 900, 1),
-            row("m:new-explicit", 800, 1),
-            row("c:t-old-derived", 200, 1),
-        ];
-        sort_recent_first(&mut rows);
-        assert_eq!(
-            ids(&rows),
-            [
-                "c:t-new-derived",
-                "m:new-explicit",
-                "c:t-old-derived",
-                "m:old-explicit"
-            ]
-        );
-    }
-
-    #[test]
-    fn workspace_경계를_넘어_전역으로_정렬된다() {
-        let mut rows = vec![
-            row("c:t-a", 100, 1),
-            row("c:t-b", 400, 1),
-            row("c:t-c", 200, 2),
-            row("c:t-d", 300, 2),
-        ];
-        sort_recent_first(&mut rows);
-        assert_eq!(
-            rows.iter()
-                .map(|r| (r.workspace_id, r.updated_at))
-                .collect::<Vec<_>>(),
-            [(1, 400), (2, 300), (2, 200), (1, 100)]
-        );
+        assert_eq!(ids(&rows), ["d", "b", "c", "a"]);
     }
 
     /// `ROLLUP_ALL` 순서에 맞춘 on/off 배열을 만든다.
@@ -1070,10 +889,10 @@ mod tests {
     /// waiting·blocked 의 대소로만 보므로, 8 개 카운터와 not_selected(skipped 의 부분)·
     /// recovered(failed 의 부분)·blocked(waiting 의 부분)·succeeded_ends 를 각각 0/1 로 둔 4096
     /// 조합이 도달 가능한 분기를 **전부** 훑는다.
-    fn all_rollup_outputs() -> std::collections::BTreeSet<&'static str> {
-        let mut out = std::collections::BTreeSet::new();
+    fn all_rollup_outputs() -> Vec<WorkflowStatus> {
+        let mut out = Vec::new();
         for bits in 0u32..4096 {
-            let c = tasty_agent::WorkflowStateCounts {
+            let c = crate::runtime::workflow_query::summary::SlotCounts {
                 waiting: usize::from(bits & 1 != 0) + usize::from(bits & 1024 != 0),
                 ready: usize::from(bits & 2 != 0),
                 running: usize::from(bits & 4 != 0),
@@ -1086,9 +905,10 @@ mod tests {
                 recovered: usize::from(bits & 512 != 0),
                 blocked: usize::from(bits & 1024 != 0),
                 succeeded_ends: usize::from(bits & 2048 != 0),
-                awaiting_input: 0,
             };
-            out.insert(c.rollup());
+            if !out.contains(&c.rollup()) {
+                out.push(c.rollup());
+            }
         }
         out
     }
@@ -1096,9 +916,8 @@ mod tests {
     /// 부분 실패는 요약 전용 상태다. task 상태로 읽히지 않고 자기 글리프·라벨을 가진다.
     #[test]
     fn partially_failed_has_its_own_display_and_is_not_a_task_state() {
-        assert!(all_rollup_outputs().contains("partially_failed"));
-        let s = WorkflowStatus::from_name("partially_failed");
-        assert_eq!(s, WorkflowStatus::PartiallyFailed);
+        let s = WorkflowStatus::PartiallyFailed;
+        assert!(all_rollup_outputs().contains(&s));
         assert!(!WorkflowStatus::ALL.contains(&s));
         assert_eq!(s.glyph(), "\u{25D2}");
         assert_ne!(s.label(), WorkflowStatus::Unknown.label());
@@ -1107,11 +926,10 @@ mod tests {
     /// rollup이 반환하는 상태는 모두 필터에 있어야 한다.
     #[test]
     fn rollup_이_내는_값은_전부_필터_목록에_있다() {
-        for name in all_rollup_outputs() {
-            let s = WorkflowStatus::from_name(name);
+        for s in all_rollup_outputs() {
             assert!(
                 WorkflowStatus::ROLLUP_ALL.contains(&s),
-                "rollup 이 내는 '{name}' 이 ROLLUP_ALL 에 없다"
+                "rollup 이 내는 {s:?} 이 ROLLUP_ALL 에 없다"
             );
         }
     }
@@ -1119,10 +937,7 @@ mod tests {
     /// 필터의 모든 상태는 실제 rollup 결과로 나올 수 있어야 한다.
     #[test]
     fn 필터_목록의_각_항목은_rollup_이_실제로_낸다() {
-        let produced: Vec<WorkflowStatus> = all_rollup_outputs()
-            .into_iter()
-            .map(WorkflowStatus::from_name)
-            .collect();
+        let produced: Vec<WorkflowStatus> = all_rollup_outputs();
         for s in WorkflowStatus::ROLLUP_ALL {
             assert!(
                 produced.contains(&s),

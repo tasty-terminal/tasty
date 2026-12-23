@@ -12,21 +12,19 @@ use super::model::{
 };
 use super::node::paint_node;
 
-/// 한 프레임의 workflow painter. 사이클 노드와 시각은 프레임마다 정한다.
+/// 한 프레임의 workflow painter. 시각은 프레임마다 정한다.
 pub struct WorkflowPainter<'a> {
     /// duration 계산 기준 시각(epoch ms).
     now_ms: u64,
-    cycle: std::collections::HashSet<String>,
     /// 실행의 job 층. 틀과 job 선이 읽는다.
-    run: Option<&'a RunData>,
+    run: &'a RunData,
 }
 
 impl<'a> WorkflowPainter<'a> {
     pub fn new(graph: &'a WorkflowGraphData, now_ms: u64) -> Self {
         Self {
             now_ms,
-            cycle: cycle_set(graph),
-            run: graph.run.as_ref(),
+            run: &graph.run,
         }
     }
 }
@@ -69,8 +67,7 @@ impl GraphPainter<WorkflowGraphData> for WorkflowPainter<'_> {
         node: &WorkflowNodeData,
         vis: &GraphNodeVisual,
     ) {
-        let in_cycle = self.cycle.contains(&node.id);
-        paint_node(ui, painter, theme, rect, node, vis, self.now_ms, in_cycle);
+        paint_node(ui, painter, theme, rect, node, vis, self.now_ms);
     }
 
     fn hover_text(&self, node: &WorkflowNodeData) -> String {
@@ -98,7 +95,7 @@ impl GraphPainter<WorkflowGraphData> for WorkflowPainter<'_> {
         let (relation, dim) = match to {
             FrameEdgeTarget::Frame(job) => (
                 WorkflowRelation::DependsOn,
-                self.run.is_some_and(|run| run.needs_blocked(from, job)),
+                self.run.needs_blocked(from, job),
             ),
             // 실패한 job 의 결과도 읽으므로, 읽는 task 가 돌지 않을 때만 흐리다.
             FrameEdgeTarget::Node(node) => (
@@ -121,7 +118,7 @@ impl GraphPainter<WorkflowGraphData> for WorkflowPainter<'_> {
         frame: usize,
         vis: &GraphFrameVisual,
     ) {
-        let Some(job) = self.run.and_then(|run| run.jobs.get(frame)) else {
+        let Some(job) = self.run.jobs.get(frame) else {
             return;
         };
         let label = job.status_label();
@@ -135,9 +132,7 @@ impl GraphPainter<WorkflowGraphData> for WorkflowPainter<'_> {
     }
 
     fn frame_hover_text(&self, frame: usize) -> String {
-        self.run
-            .map(|run| run.hover_text(frame))
-            .unwrap_or_default()
+        self.run.hover_text(frame)
     }
 }
 
@@ -174,7 +169,6 @@ fn dead_path(graph: &WorkflowGraphData) -> Vec<bool> {
             dead[i] = true;
         }
     }
-    // 반복 횟수를 노드 수로 제한해 순환 관계에서도 종료한다.
     for _ in 0..graph.nodes.len() {
         let mut changed = false;
         for e in &graph.edges {
@@ -196,14 +190,6 @@ fn dead_path(graph: &WorkflowGraphData) -> Vec<bool> {
         }
     }
     dead
-}
-
-fn cycle_set(graph: &WorkflowGraphData) -> std::collections::HashSet<String> {
-    graph
-        .cycle
-        .as_ref()
-        .map(|ids| ids.iter().cloned().collect())
-        .unwrap_or_default()
 }
 
 #[cfg(test)]

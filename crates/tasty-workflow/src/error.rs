@@ -45,8 +45,10 @@ pub enum Refusal {
     ChildRunOpen,
     /// 실행이 아직 끝나지 않았다.
     RunOpen,
-    /// 실행을 부른 자리가 결과를 기다린다.
-    ParentWaiting,
+    /// 다른 실행이 부른 하위 실행이다. 부른 실행과 함께만 지운다.
+    ChildRun,
+    /// 자리의 task 실행 기록이 지워져 새 회차를 열 수 없다.
+    TaskRunGone,
 }
 
 #[derive(Debug, Clone, PartialEq)]

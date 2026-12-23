@@ -870,35 +870,15 @@ mod tests {
     #[test]
     fn a_fired_hook_completes_the_task_that_waited_on_it() {
         use tasty_agent::TaskState;
-        use tasty_agent::task::{OnFailure, TaskCommand};
 
         let (mut core, mut state, mut engine_session, sid) = fixture();
         let mut engine = engine_session.borrow_mut();
-        let ws = state.active_workspace(&engine).id;
 
-        let task_id = core
+        let plain = serde_json::json!({"command": {"kind": "run", "command": ["true"]}});
+        let task_id = core.workflows.tasks.requested_for_test(&plain);
+        let task = core
             .tasks
-            .task_create(
-                engine.task_scope,
-                tasty_agent::task::TaskCreateOpts {
-                    created_by_surface: None,
-                    workspace_id: ws,
-                    name: "push-wait".to_string(),
-                    command: TaskCommand::Run {
-                        command: vec!["true".into()],
-                        cwd: None,
-                    },
-                    depends_on: Vec::new(),
-                    on_failure: OnFailure::default(),
-                    metadata: serde_json::Value::Null,
-                    now_ms: 1,
-                },
-                false,
-            )
-            .expect("task_create")
-            .id;
-        core.tasks
-            .task_set_state(engine.task_scope, ws, &task_id, TaskState::Running, 2)
+            .task_set_state(engine.task_scope, &task_id, TaskState::Running, 2)
             .expect("Ready -> Running");
 
         let resp = crate::ipc::handler::handle_with_caller(
@@ -923,9 +903,12 @@ mod tests {
             .and_then(|v| v.as_u64())
             .expect("hook.set returns hook_id");
 
-        core.tasks
-            .hook_task_waits()
-            .register(hook_id, ws, task_id.clone(), u64::MAX);
+        core.tasks.hook_task_waits().register(
+            hook_id,
+            task.workspace_id,
+            task_id.clone(),
+            u64::MAX,
+        );
 
         send(
             &mut core,
@@ -937,9 +920,10 @@ mod tests {
         drain_pending_intents(&mut core, &mut state, &mut engine);
         drain_pending_host_events(&core, &mut engine);
 
-        let task = core
+        let (scope, asked) = (engine.task_scope.clone(), task_id.clone());
+        let (task, _) = core
             .tasks
-            .task_get(engine.task_scope, ws, &task_id)
+            .transact(move |tx| tx.task_get_with_revision(&scope, &asked))
             .expect("task_get")
             .expect("task exists");
         assert!(

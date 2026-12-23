@@ -3,6 +3,10 @@ use tasty_utils::local_path::LocalPathExt as _;
 
 use super::*;
 
+fn no_runs(_: &str) -> Result<Vec<String>> {
+    Ok(Vec::new())
+}
+
 /// 저장된 workflow 정의가 가리키는 task 는 지우지 않고 가리키는 정의를 알린다. 그 정의를 지우면 지워진다.
 #[test]
 fn a_task_a_saved_workflow_definition_names_is_not_deleted() {
@@ -21,21 +25,26 @@ fn a_task_a_saved_workflow_definition_names_is_not_deleted() {
 
     assert_eq!(used_by(&workflows, "check").unwrap(), ["review@3"]);
     assert!(used_by(&workflows, "free").unwrap().is_empty());
-    let refused = delete(&tasks, &workflows, "check").unwrap_err().to_string();
+    let refused = delete(&tasks, &workflows, "check", no_runs)
+        .unwrap_err()
+        .to_string();
     assert!(refused.contains("review@3"), "{refused}");
     assert!(first.path.exists());
     assert_eq!(files::versions(&tasks, "check").len(), 2);
 
-    let gone = delete(&tasks, &workflows, "free").unwrap();
+    let gone = delete(&tasks, &workflows, "free", no_runs).unwrap();
     assert_eq!(gone.len(), 1);
     assert!(files::find(&tasks, "free", None).is_err());
     assert!(
-        delete(&tasks, &workflows, "free").is_err(),
+        delete(&tasks, &workflows, "free", no_runs).is_err(),
         "이미 없는 task"
     );
 
     workflow_defs::delete(&workflows, "review@3", false).unwrap();
-    assert_eq!(delete(&tasks, &workflows, "check").unwrap().len(), 2);
+    assert_eq!(
+        delete(&tasks, &workflows, "check", no_runs).unwrap().len(),
+        2
+    );
     assert!(!tasks.join_local("check").exists());
 }
 
@@ -64,44 +73,69 @@ fn a_task_is_not_deleted_while_a_definition_cannot_be_read() {
         r#"{"jobs": [{"graph": {"tasks": [{"id": "a", "use": "check"}]}}]}"#,
     ] {
         put(&path, text);
-        let refused = delete(&tasks, &workflows, "check").unwrap_err().to_string();
+        let refused = delete(&tasks, &workflows, "check", no_runs)
+            .unwrap_err()
+            .to_string();
         assert!(refused.contains(path.to_str().unwrap()), "{refused}");
         assert!(files::find(&tasks, "check", None).is_ok());
     }
     std::fs::remove_file(&path).unwrap();
-    assert!(delete(&tasks, &workflows, "check").is_ok());
+    assert!(delete(&tasks, &workflows, "check", no_runs).is_ok());
 
     // 폴더 자리를 읽지 못하는 경우. 없는 폴더는 정의가 없는 것이다.
     let dir = tempfile::tempdir().unwrap();
     let (workflows, tasks) = library(dir.path());
     put(&workflows, "not a folder");
-    let refused = delete(&tasks, &workflows, "check").unwrap_err().to_string();
+    let refused = delete(&tasks, &workflows, "check", no_runs)
+        .unwrap_err()
+        .to_string();
     assert!(refused.contains(workflows.to_str().unwrap()), "{refused}");
     assert!(files::find(&tasks, "check", None).is_ok());
 }
 
-/// 실행이 받는 모양의 참조는 모두 본다: 하위 호출이 품은 정의, inline fallback 과 그 안의 하위 호출.
+/// 하위 호출이 품은 정의가 가리키는 task 도 쓰는 것으로 본다.
 #[test]
-fn a_reference_in_any_shape_a_run_accepts_keeps_the_task() {
-    let call = json!({"kind": "workflow", "job": "main", "definition":
-        {"contract_version": 2, "jobs": [{"id": "main", "graph": {"tasks": [
-            {"id": "in", "task": "check"}]}}]}});
-    let fallback = |inline: Value| json!({"id": "a", "task": "other", "on_failure": {"kind": "fallback", "inline": inline}});
-    for slot in [
-        json!({"id": "child", "command": call}),
-        fallback(json!({"task": "check"})),
-        fallback(json!({"command": call})),
-    ] {
-        let dir = tempfile::tempdir().unwrap();
-        let (workflows, tasks) = library(dir.path());
-        let path = workflows.join_local("review").join_local("1.json");
-        let definition = json!({"jobs": [{"id": "main", "graph": {"tasks": [slot]}}]});
-        put(&path, &definition.to_string());
-        assert_eq!(
-            used_by(&workflows, "check").unwrap(),
-            ["review@1"],
-            "{definition}"
-        );
-        assert!(delete(&tasks, &workflows, "check").is_err());
-    }
+fn a_task_named_inside_a_called_definition_is_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let (workflows, tasks) = library(dir.path());
+    let called = json!({"contract_version": 2, "jobs": [{"id": "main", "graph": {"tasks": [
+        {"id": "in", "task": "check"}]}}]});
+    let definition = json!({"jobs": [{"id": "main", "graph": {"tasks": [
+        {"id": "child", "call": {"definition": called, "job": "main"}}]}}]});
+    let path = workflows.join_local("review").join_local("1.json");
+    put(&path, &definition.to_string());
+    assert_eq!(used_by(&workflows, "check").unwrap(), ["review@1"]);
+    assert!(delete(&tasks, &workflows, "check", no_runs).is_err());
+}
+
+/// 호스트의 실행이 쓰는 task 는 지우지 않고 그 실행을 알린다. 호스트가 답하지 못하면 쓰는지 알 수 없으므로
+/// 역시 지우지 않는다.
+#[test]
+fn a_task_a_workflow_run_uses_is_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let (workflows, tasks) = library(dir.path());
+    let refused = delete(&tasks, &workflows, "check", |id| {
+        assert_eq!(id, "check");
+        Ok(vec!["r1".into(), "r2".into()])
+    })
+    .unwrap_err()
+    .to_string();
+    assert!(refused.contains("r1, r2"), "{refused}");
+    let unanswered = delete(&tasks, &workflows, "check", |_| bail!("no answer"));
+    assert_eq!(unanswered.unwrap_err().to_string(), "no answer");
+    assert!(files::find(&tasks, "check", None).is_ok());
+}
+
+/// 포트 파일이 없거나 그 포트에 아무도 없으면 호스트가 꺼진 것이고, 쓰는 실행이 없는 것으로 본다.
+#[test]
+fn a_host_that_is_off_uses_no_task() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join_local("tasty.port");
+    let file = file.to_str().unwrap();
+    assert!(runs_using(Some(file), "check").unwrap().is_empty());
+    let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = free.local_addr().unwrap().port();
+    drop(free);
+    std::fs::write(file, port.to_string()).unwrap();
+    assert!(runs_using(Some(file), "check").unwrap().is_empty());
 }

@@ -1,274 +1,221 @@
-//! `task-graph`·`workflow-get` 의 기본 출력. 호스트의 JSON `nodes`·`edges` 로 부모 ID 표를 만들고,
-//! 순환과 runner 상태는 `--format dot` 처럼 stderr 에 쓴다. 저장된 workflow 실행(응답에 `run` 이
-//! 있다)이면 job 표를 먼저 쓰고, task 표에 그 task 의 job 을 싣는다.
+//! `workflow-get` 의 기본 출력. 응답의 실행 보기로 job 표와 task 표를 만든다. task 는 실행 안의 자리이고
+//! id 는 자리 id 다.
 
 use std::collections::HashMap;
 
-use anyhow::Result;
 use serde_json::Value;
 
 use super::parent_table::{self, IdOrder, TableRow};
-use crate::out::{errln, out};
 
-pub(crate) use super::parent_table::TABLE_FORMAT;
-
-/// 호스트에 보낼 형식. 호스트에는 `json` 으로 요청해 호스트 버전과 무관하게 같은 표를 낸다.
-pub(crate) fn ipc_format(format: &str) -> &str {
-    if format == TABLE_FORMAT {
-        "json"
-    } else {
-        format
-    }
+fn text(value: &Value, key: &str) -> Option<String> {
+    value.get(key).and_then(Value::as_str).map(str::to_string)
 }
 
-/// JSON 그래프 응답이면 표를 만든다. `nodes` 가 없는 응답이면 None.
-fn table_body(result: &Value) -> Option<String> {
-    let nodes = result.get("nodes")?.as_array()?;
+fn items<'a>(value: &'a Value, key: &str) -> impl Iterator<Item = &'a Value> {
+    value
+        .get(key)
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+}
+
+/// 실행의 (job id, 자리). 정의에 적힌 순서다.
+pub(super) fn slots(workflow: &Value) -> impl Iterator<Item = (&str, &Value)> {
+    items(workflow, "jobs").flat_map(|job| {
+        let id = job.get("id").and_then(Value::as_str).unwrap_or_default();
+        items(job, "slots").map(move |slot| (id, slot))
+    })
+}
+
+pub(super) fn body(result: &Value) -> String {
+    let workflow = &result["workflow"];
     let mut parents: HashMap<&str, Vec<String>> = HashMap::new();
-    let edges = result.get("edges").and_then(Value::as_array);
-    for edge in edges.into_iter().flatten() {
-        let from = edge.get("from").and_then(Value::as_str);
+    // 앞 job 의 결과를 읽는 간선은 job 표의 parents 가 보인다.
+    for edge in items(workflow, "edges") {
+        let from = edge.pointer("/from/slot").and_then(Value::as_str);
         let to = edge.get("to").and_then(Value::as_str);
         if let (Some(from), Some(to)) = (from, to) {
             parents.entry(to).or_default().push(from.to_string());
         }
     }
-    let text = |node: &Value, key: &str| node.get(key).and_then(Value::as_str).map(str::to_string);
-    let jobs = result.pointer("/run/jobs").and_then(Value::as_array);
-    // task id → 그 task 의 job id. 실행 응답에만 있다.
-    let job_of: HashMap<&str, &str> = jobs
-        .into_iter()
-        .flatten()
-        .filter_map(|job| Some((job.get("id")?.as_str()?, job.get("task_ids")?.as_array()?)))
-        .flat_map(|(job, tasks)| tasks.iter().filter_map(move |t| Some((t.as_str()?, job))))
-        .collect();
-    let rows = nodes
-        .iter()
-        .map(|node| {
-            let id = text(node, "id").unwrap_or_default();
-            let mut cells = vec![text(node, "name"), Some(state_label(node))];
-            if jobs.is_some() {
-                cells.push(job_of.get(id.as_str()).map(|job| job.to_string()));
-            }
+    let rows = slots(workflow)
+        .map(|(job, slot)| {
+            let id = text(slot, "id").unwrap_or_default();
             TableRow {
                 parents: parents.remove(id.as_str()).unwrap_or_default(),
-                cells,
+                cells: vec![
+                    Some(state_label(result, slot)),
+                    Some(job.to_string()),
+                    text(slot, "task_run"),
+                    Some(slot_note(workflow, slot)),
+                ],
                 id,
             }
         })
         .collect();
-    let Some(jobs) = jobs else {
-        return Some(parent_table::render(
-            &["name", "state"],
-            rows,
-            IdOrder::Text,
-        ));
-    };
-    let mut body = job_table(jobs);
+    let mut body = job_table(workflow);
     body.push('\n');
     body.push_str(&parent_table::render(
-        &["name", "state", "job"],
+        &["state", "job", "task_run", "note"],
         rows,
         IdOrder::Text,
     ));
-    Some(body)
+    body
 }
 
-/// 실행의 job 표. id 는 job id, parents 는 `needs` 다. `note` 는 시작하지 않은 job 을 막은 선행 job,
-/// 열린 job 이 기다리는 task, 다음 판정을 기다리는지를 적는다.
-fn job_table(jobs: &[Value]) -> String {
-    let text = |job: &Value, key: &str| job.get(key).and_then(Value::as_str).map(str::to_string);
-    let names = |job: &Value, key: &str| -> Vec<String> {
-        job.get(key)
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter_map(|v| v.as_str().map(str::to_string))
-            .collect()
-    };
-    let rows = jobs
-        .iter()
-        .map(|job| TableRow {
-            id: text(job, "id").unwrap_or_default(),
-            parents: names(job, "needs"),
-            cells: vec![
-                text(job, "start_when"),
-                text(job, "state"),
-                Some(job_note(job)).filter(|note| !note.is_empty()),
-            ],
+/// 실행의 job 표. id 는 job id, parents 는 `needs` 다. `note` 는 시작하지 않은 job 을 막은 앞 job 이다.
+fn job_table(workflow: &Value) -> String {
+    let rows = items(workflow, "jobs")
+        .map(|job| {
+            let blocking = job.pointer("/not_started/blocking");
+            let blocking: Vec<String> = blocking
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(|b| Some(format!("{}({})", text(b, "job")?, text(b, "state")?)))
+                .collect();
+            TableRow {
+                id: text(job, "id").unwrap_or_default(),
+                parents: items(job, "needs")
+                    .filter_map(|need| need.as_str().map(str::to_string))
+                    .collect(),
+                cells: vec![
+                    text(job, "start_when"),
+                    text(job, "state"),
+                    (!blocking.is_empty()).then(|| format!("blocked by {}", blocking.join(","))),
+                ],
+            }
         })
         .collect();
     parent_table::render(&["start_when", "state", "note"], rows, IdOrder::Text)
 }
 
-fn job_note(job: &Value) -> String {
-    let pairs = |key: &str, name: &str| -> Vec<String> {
-        job.get(key)
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter_map(|entry| {
-                let who = entry.get(name)?.as_str()?;
-                let state = entry.get("state")?.as_str()?;
-                Some(format!("{who}({state})"))
-            })
-            .collect()
-    };
+/// 자리의 상태. 요청한 task 실행이 있으면 그 실행의 지금 상태를, 갈래에서 고르지 않아 건너뛴 자리는
+/// `not selected` 를 보인다.
+pub(super) fn state_label(result: &Value, slot: &Value) -> String {
+    let state = text(slot, "state").unwrap_or_default();
+    match state.as_str() {
+        "skipped"
+            if slot.pointer("/skip/reason").and_then(Value::as_str)
+                == Some("branch_not_selected") =>
+        {
+            "not selected".into()
+        }
+        "requested" => slot
+            .get("task_run")
+            .and_then(Value::as_str)
+            .and_then(|run| result.get("task_runs")?.get(run)?.pointer("/state/kind"))
+            .and_then(Value::as_str)
+            .map_or(state, str::to_string),
+        _ => state,
+    }
+}
+
+/// 상태만으로 알 수 없는 것: 저절로는 열리지 않는 자리, 건너뛰게 한 앞 자리, 대신한 자리가 성공한 실패,
+/// 실패한 까닭, 부른 job 과 그 실행.
+fn slot_note(workflow: &Value, slot: &Value) -> String {
+    let is = |key: &str| slot.get(key).and_then(Value::as_bool) == Some(true);
     let mut notes = Vec::new();
-    let blocking = pairs("not_started", "job");
-    if !blocking.is_empty() {
-        notes.push(format!("blocked by {}", blocking.join(",")));
+    if let Some(job) = slot.pointer("/work/job").and_then(Value::as_str) {
+        let id = slot.get("id");
+        let runs: Vec<&str> = items(workflow, "children")
+            .filter(|child| child.get("slot_id") == id)
+            .filter_map(|child| child.get("run_id")?.as_str())
+            .collect();
+        notes.push(if runs.is_empty() {
+            format!("calls {job}")
+        } else {
+            format!("calls {job}: {}", runs.join(","))
+        });
     }
-    let waiting = pairs("waiting_on", "task");
-    if !waiting.is_empty() {
-        notes.push(format!("waiting on {}", waiting.join(",")));
+    if is("blocked") {
+        notes.push("blocked".to_string());
     }
-    if job.get("judgment_pending").and_then(Value::as_bool) == Some(true) {
-        notes.push("judgment pending".to_string());
+    if is("recovered") {
+        notes.push("recovered".to_string());
+    }
+    if let Some(source) = slot.get("skip").and_then(|skip| text(skip, "source")) {
+        let state = text(&slot["skip"], "source_state").unwrap_or_default();
+        notes.push(format!("needs {source}({state})"));
+    }
+    if let Some(error) = slot.get("error").and_then(|error| text(error, "message")) {
+        notes.push(error);
     }
     notes.join("; ")
 }
 
-/// 갈래에서 고르지 않아 건너뛴 task 는 실패 전파로 건너뛴 task 와 구분한다. DOT 라벨과 같은 문구다.
-fn state_label(node: &Value) -> String {
-    let skip_reason = node.pointer("/skip/reason").and_then(Value::as_str);
-    let not_selected = skip_reason == Some("branch_not_selected");
-    if not_selected {
-        return "not selected".to_string();
-    }
-    node.get("state")
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-        .to_string()
-}
-
-/// JSON 그래프 응답이면 나눠 쓰고 true, 아니면 아무것도 쓰지 않고 false.
-pub(super) fn write_table_response(result: &Value) -> Result<bool> {
-    let Some(body) = table_body(result) else {
-        return Ok(false);
-    };
-    out!("{body}")?;
-    for note in super::graph_dot::graph_notes(result) {
-        errln!("{note}");
-    }
-    Ok(true)
-}
-
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use serde_json::json;
 
     use super::*;
 
-    #[test]
-    fn edges_become_parents_and_each_source_is_written_once() {
-        let body = table_body(&json!({
-            "format": "json",
-            "nodes": [
-                {"id": "t-c", "name": "merge", "state": "waiting", "skip": null},
-                {"id": "t-a", "name": "one", "state": "succeeded", "skip": null},
-                {"id": "t-b", "name": "two", "state": "ready", "skip": null}
-            ],
-            "edges": [
-                {"from": "t-b", "to": "t-c", "kind": "depends_on"},
-                {"from": "t-a", "to": "t-c", "kind": "depends_on"},
-                {"from": "t-a", "to": "t-c", "kind": "binding"}
-            ],
-            "cycle": null
-        }))
-        .expect("graph response");
-        assert_eq!(
-            body,
-            "| id | parents | name | state |\n\
-             |---|---|---|---|\n\
-             | t-a | - | one | succeeded |\n\
-             | t-c | t-a,t-b | merge | waiting |\n\
-             | t-b | - | two | ready |\n"
-        );
+    /// 두 job 의 실행. `check` 는 도는 중이고 `decide` 의 job 은 열리지 않았다.
+    pub(in crate::format) fn response() -> Value {
+        json!({
+            "workflow": {"run_id": "r1", "state": "open", "created_at": 1,
+                "jobs": [
+                    {"id": "issue", "needs": [], "start_when": "all_succeeded", "state": "active",
+                     "slots": [
+                        {"id": "review", "work": {"kind": "task", "task_id": "t", "version": "v"},
+                         "on_failure": "fallback", "state": "failed", "task_run": "tr-1",
+                         "error": {"stage": "execution", "message": "exited with 3"},
+                         "recovered": true},
+                        {"id": "check", "work": {"kind": "task", "task_id": "t", "version": "v"},
+                         "on_failure": "abort", "state": "requested", "task_run": "tr-2"},
+                        {"id": "late", "work": {"kind": "call", "job": "main"},
+                         "on_failure": "abort", "state": "requested"},
+                        {"id": "other", "work": {"kind": "task", "task_id": "t", "version": "v"},
+                         "on_failure": "abort", "state": "skipped",
+                         "skip": {"reason": "branch_not_selected"}}]},
+                    {"id": "merge", "needs": ["issue"], "start_when": "all_succeeded",
+                     "state": "not_started",
+                     "not_started": {"blocking": [{"job": "issue", "state": "failed"}]},
+                     "slots": [
+                        {"id": "decide", "work": {"kind": "task", "task_id": "t", "version": "v"},
+                         "on_failure": "abort", "state": "skipped",
+                         "skip": {"reason": "job_not_started"}}]}],
+                "edges": [
+                    {"from": {"slot": "review"}, "to": "check", "kind": "depends_on"},
+                    {"from": {"slot": "review"}, "to": "check", "kind": "binding"},
+                    {"from": {"slot": "check"}, "to": "late", "kind": "fallback"},
+                    {"from": {"slot": "check"}, "to": "other", "kind": "transition",
+                     "selection": "not_selected"},
+                    {"from": {"job": "issue"}, "to": "decide", "kind": "from_job"}],
+                "children": [{"slot_id": "late", "round": 1, "run_id": "r2"}]},
+            "task_runs": {"tr-1": {"state": {"kind": "failed", "error": "e"}},
+                          "tr-2": {"state": {"kind": "running"}}},
+            "runner": {"running": true}
+        })
     }
 
     #[test]
-    fn a_run_response_writes_the_job_table_first_and_the_job_of_each_task() {
-        let body = table_body(&json!({
-            "format": "json",
-            "nodes": [
-                {"id": "review", "name": "review", "state": "failed", "skip": null},
-                {"id": "check", "name": "check", "state": "running", "skip": null},
-                {"id": "decide", "name": "decide", "state": "skipped", "skip": null}
-            ],
-            "edges": [],
-            "run": {"jobs": [
-                {"id": "issue_a", "needs": [], "start_when": "all_succeeded", "state": "failed",
-                 "not_started": null, "task_ids": ["review"], "waiting_on": [],
-                 "judgment_pending": true},
-                {"id": "issue_b", "needs": [], "start_when": "all_succeeded", "state": "active",
-                 "not_started": null, "task_ids": ["check"],
-                 "waiting_on": [{"task": "check", "state": "running"}],
-                 "judgment_pending": false},
-                {"id": "merge", "needs": ["issue_b", "issue_a"], "start_when": "all_succeeded",
-                 "state": "not_started",
-                 "not_started": [{"job": "issue_a", "state": "failed"}],
-                 "task_ids": ["decide"], "waiting_on": [], "judgment_pending": false}
-            ]}
-        }))
-        .expect("graph response");
+    fn the_jobs_come_first_and_each_task_names_its_job_and_task_run() {
         assert_eq!(
-            body,
+            body(&response()),
             "| id | parents | start_when | state | note |\n\
              |---|---|---|---|---|\n\
-             | issue_a | - | all_succeeded | failed | judgment pending |\n\
-             | merge | issue_a,issue_b | all_succeeded | not_started | blocked by issue_a(failed) |\n\
-             | issue_b | - | all_succeeded | active | waiting on check(running) |\n\
+             | issue | - | all_succeeded | active | - |\n\
+             | merge | issue | all_succeeded | not_started | blocked by issue(failed) |\n\
              \n\
-             | id | parents | name | state | job |\n\
-             |---|---|---|---|---|\n\
-             | check | - | check | running | issue_b |\n\
-             | decide | - | decide | skipped | merge |\n\
-             | review | - | review | failed | issue_a |\n"
+             | id | parents | state | job | task_run | note |\n\
+             |---|---|---|---|---|---|\n\
+             | decide | - | skipped | merge | - | - |\n\
+             | review | - | failed | issue | tr-1 | recovered; exited with 3 |\n\
+             | check | review | running | issue | tr-2 | - |\n\
+             | late | check | requested | issue | - | calls main: r2 |\n\
+             | other | check | not selected | issue | - | - |\n"
         );
     }
 
     #[test]
-    fn a_task_on_an_unselected_branch_reads_not_selected() {
-        let body = table_body(&json!({
-            "nodes": [
-                {"id": "a", "name": "n", "state": "skipped", "skip": {"reason": "branch_not_selected"}},
-                {"id": "b", "name": "n", "state": "skipped", "skip": {"reason": "upstream_unavailable", "source": "x", "source_state": "failed"}}
-            ],
-            "edges": []
-        }))
-        .expect("graph response");
-        assert!(body.contains("| a | - | n | not selected |\n"), "{body}");
-        assert!(body.contains("| b | - | n | skipped |\n"), "{body}");
-    }
-
-    #[test]
-    fn a_parent_outside_the_workflow_stays_in_the_cell() {
-        let body = table_body(&json!({
-            "nodes": [{"id": "a", "name": "n", "state": "ready"}],
-            "edges": [{"from": "other-group", "to": "a", "kind": "depends_on"}]
-        }))
-        .expect("graph response");
-        assert!(body.contains("| a | other-group | n | ready |\n"), "{body}");
-    }
-
-    #[test]
-    fn an_empty_graph_is_the_two_header_lines() {
-        assert_eq!(
-            table_body(&json!({"nodes": [], "edges": []})).as_deref(),
-            Some("| id | parents | name | state |\n|---|---|---|---|\n")
-        );
-    }
-
-    #[test]
-    fn a_response_without_nodes_is_left_to_the_json_printer() {
-        assert!(table_body(&json!({"format": "dot", "dot": "digraph G {}"})).is_none());
-    }
-
-    #[test]
-    fn only_the_table_format_is_rewritten_for_the_host() {
-        assert_eq!(ipc_format("table"), "json");
-        assert_eq!(ipc_format("json"), "json");
-        assert_eq!(ipc_format("dot"), "dot");
+    fn a_task_that_cannot_open_says_what_holds_it() {
+        let workflow = json!({});
+        let slot = json!({"id": "a", "state": "pending", "blocked": true});
+        assert_eq!(slot_note(&workflow, &slot), "blocked");
+        let slot = json!({"id": "a", "state": "skipped", "skip":
+            {"reason": "upstream_unavailable", "source": "x", "source_state": "failed"}});
+        assert_eq!(slot_note(&workflow, &slot), "needs x(failed)");
+        assert_eq!(state_label(&json!({}), &slot), "skipped");
     }
 }

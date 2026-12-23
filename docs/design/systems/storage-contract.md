@@ -21,7 +21,8 @@
 | `memory.*`·`memory.secret.*` IPC | 핸들러가 memory writer에 요청을 넣고 응답 continuation을 등록한 뒤 메인 루프가 다음 요청으로 넘어간다 | writer가 묶음으로 commit한다 | DB가 원본이므로 commit과 같다. `memory.changed`는 commit 뒤 변경 버퍼에 쌓였다가 GUI 이벤트 루프·headless 루프가 다음 회차에 발행한다 | 메인 루프가 회차마다 writer 결과를 거두어 원 호출자(IPC 연결·plugin 호출)에게 응답한다. 응답 시점에는 commit이 끝나 있다 |
 | `approval.*`·`surface.meta.*` IPC | `memory.*`와 같다 | `memory.*`와 같다 | `memory.*`와 같다 | `memory.*`와 같다. `approval.request`·`respond`·`cancel`은 기록 결과를 기다려 응답하되 기록 실패는 경고만 남기고 성공으로 답한다. 승인 응답의 권한 부여(`apply_elevation_grant_if_any`)는 `approval.respond`와 GUI 승인 팝업 응답 모두 전이 직후 기다리지 않는 writer 요청으로 넣고, 그 뒤에 기록 요청을 넣는다. 둘 뒤에 접수된 요청(그 agent의 다음 요청 게이트 포함)은 부여가 확정됐다면 그 권한을 본다. 두 요청은 같은 commit으로 합쳐질 수 있어 같은 묶음의 저장 실패에 함께 되돌려질 수 있으며, 서로 다른 commit에 들어간다는 보장은 없다. 부여가 실패해도(세션 없음·저장 실패) 승인 응답은 바뀌지 않고 경고만 남는다. GUI 승인 팝업 응답과 cap 승인 요청의 기록은 결과를 기다리지 않고 실패만 로그로 남긴다 |
 | `agent.barrier_*`·`agent.rate_limit_*` IPC | `memory.*`와 같다. 연산 하나가 writer 요청 하나다 | `memory.*`와 같다. 연산이 거절돼도 그 전에 쓴 내용은 남는다 | `memory.*`와 같다 | `memory.*`와 같다. barrier가 닫히면 `BarrierClosed` 이벤트는 commit 뒤 응답을 만들 때 넣는다 |
-| `agent.task_*`·`agent.task_graph_*`·`agent.workflow_*`·`agent.report_append`·`agent.task_submit` IPC | `memory.*`와 같다. 연산의 판단과 쓰기가 writer 복합 연산 하나다(`TaskTx`) | `memory.*`와 같다. 연산이 거절돼도 그 전에 쓴 내용은 남는다 | `memory.*`와 같다 | `memory.*`와 같다. 그래프 활성화·취소·완료 보고의 대기자 깨우기, 지켜보는 runner가 없는 취소의 정리 시작, 삭제한 task의 부속 키 정리 제출은 메인 루프가 commit된 결과를 거둔 뒤 응답 전에 한다. `agent.task_submit`의 턴 판정은 writer가 읽은 task로 그때 한다. `agent.task_reduce`의 reducer 실행은 writer 밖(응답을 만들 때, custom 전략은 별도 스레드)이다 |
+| `agent.task_*`·`agent.report_append`·`agent.task_submit` IPC | `memory.*`와 같다. 연산의 판단과 쓰기가 writer 복합 연산 하나다(`TaskTx`) | `memory.*`와 같다. 연산이 거절돼도 그 전에 쓴 내용은 남는다 | `memory.*`와 같다 | `memory.*`와 같다. 취소·완료 보고의 대기자 깨우기와 지켜보는 runner가 없는 취소의 정리 시작은 메인 루프가 commit된 결과를 거둔 뒤 응답 전에 한다. `agent.task_submit`의 턴 판정은 writer가 읽은 task로 그때 한다. `agent.task_reduce`의 reducer 실행은 writer 밖(응답을 만들 때, custom 전략은 별도 스레드)이다 |
+| `agent.workflow_*`·`agent.task_create` IPC | 핸들러가 workflow 엔진 스레드에 요청을 넣고 응답 continuation을 등록한다. 조회(`workflow_list`·`get`·`report`)는 `memory.*`와 같은 writer 요청이다 | 엔진 스레드가 판단하고 쓰기 묶음을 writer에 넣어 확정을 기다린다 | `memory.*`와 같다 | 응답은 확정 뒤에 한다. task 실행의 종결은 러너 쪽이 저장된 알림으로 엔진에 알리고, 엔진이 결과를 확정한 뒤에 그 알림을 지운다 |
 | telemetry 조회·cap 관리(`telemetry.summary`·`timeseries`·`top`·`session_summary`·`anomaly.list`·`cap.*`)와 감사 조회(`plugin.audit_query`·`audit_summary`, GUI 감사 화면의 follow·clear) IPC | `memory.*`와 같다. 조회와 cap 판정 읽기는 writer 요청 하나 안에서 한다 | `memory.*`와 같다 | `memory.*`와 같다 | `memory.*`와 같다 |
 | 세션 IPC(`session.issue`·`revoke`·`list`, `plugin.grant_agent_permission`·`revoke_agent_permission`·`list_agent_permissions`)와 명령 기록 조회(`surface.commands`·`last_command`·`command_at`) | `memory.*`와 같다. 세션의 찾기·변경은 writer 요청 하나 안에서 한다 | `memory.*`와 같다 | `memory.*`와 같다 | `memory.*`와 같다 |
 | 요청 게이트(세션 판정, plugin cap·`split` nickname 대상 조회, rate limit 소비·ipc_calls 기록·cap 재평가) | 진입 경로가 단계마다 writer 요청을 넣고 요청을 게이트 대기열에 보관한 뒤 다음 회차로 넘어간다([요청 게이트](#요청-게이트)) | writer가 commit한다 | `memory.*`와 같다 | 단계 결과가 모두 나온 뒤 같은 진입 함수로 다시 들어와 라우팅한다. 기록 단계의 cap 액션·이상 탐지는 결과를 거둔 회차에 실행한다 |
@@ -280,10 +281,10 @@ writer를 거치는 IPC 요청은 결과가 나온 뒤 응답한다. 핸들러�
 
 ### 보존할 실행 계약
 
-- `agent.task_graph_submit`은 저장소가 in-memory 대체 상태이고 요청 durability가 required이면 잠금을 잡기 전에 `StoreNotDurable`(-32602, `/durability`)로 거절한다. dry-run도 같다.
+- `agent.workflow_submit`·`agent.task_create`는 저장소가 in-memory 대체 상태이고 요청 durability가 required(기본)이면 실행을 만들기 전에 `-32602`(`/durability`)로 거절한다.
 - runner는 예산 예약 결과로 dispatch 여부를 정한다. 예약은 읽기-판단-쓰기를 writer 요청 하나 안에서 하므로 두 runner가 같은 이전 상태를 보고 같은 몫을 얻지 않는다. 이 판단을 읽기와 쓰기로 나누면 이 보장이 사라진다. 자원 풀 배정은 저장소가 아니라 풀 관리자의 배정 표 하나가 같은 보장을 한다.
 - runner는 획득이 확정된 결과로만 프로세스를 시작한다. 접수 거절(종료 중)은 바뀐 것이 없어 다음 tick으로 미루고, 확정되지 않은 저장 실패는 기존 저장 오류와 같이 다룬다. 결과 불명이면 같은 holder의 점유를 돌려준 뒤 다음 tick에 처음부터 얻는다(같은 holder의 재획득은 갱신이라 얻지 못했던 경우에도 무해하다). 후처리 실행은 시작 기록이 확정된 뒤에만 띄운다. permit 획득 단위가 결과 불명으로 끝나도록 저장 실패를 주입한 시험이 그 회차에 프로세스가 없고 점유가 돌아가며 다음 회차에 한 번만 실행됨을 확인한다(`tasty_memory::testing::faults`, `test-support` 기능).
-- graph submit의 stage 실패는 롤백하고, activate 뒤 단계 실패는 `GraphPartiallyActivated`로 알린다.
+- workflow 실행의 제출은 실행·job·자리 기록을 한 묶음으로 쓴다. 자리의 종결도 결과 사본과 새로 열리는 자리의 요청 키를 한 묶음으로 쓰고, task 실행의 요청은 그 묶음이 확정된 뒤에 보낸다.
 - in-memory 대체 상태의 쓰기 성공 응답은 `durable:false`를 더한다([IPC 응답](#ipc-응답)).
 
 ## 저장 시각

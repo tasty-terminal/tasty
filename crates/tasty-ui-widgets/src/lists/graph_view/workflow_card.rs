@@ -20,7 +20,7 @@ pub enum WorkflowStatus {
     Cancelled,
     Skipped,
     Unknown,
-    /// workflow 요약 전용(`rollup_state: partially_failed`). task 하나의 상태로는 나오지 않는다.
+    /// workflow 요약 전용. task 하나의 상태로는 나오지 않는다.
     PartiallyFailed,
 }
 
@@ -48,21 +48,6 @@ impl WorkflowStatus {
         WorkflowStatus::Failed,
         WorkflowStatus::Skipped,
     ];
-
-    /// `rollup_state` 문자열(`WorkflowSummary`)에서. 알 수 없으면 `Unknown`.
-    pub fn from_name(name: &str) -> Self {
-        match name {
-            "waiting" => WorkflowStatus::Waiting,
-            "ready" => WorkflowStatus::Ready,
-            "running" => WorkflowStatus::Running,
-            "succeeded" => WorkflowStatus::Succeeded,
-            "failed" => WorkflowStatus::Failed,
-            "cancelled" => WorkflowStatus::Cancelled,
-            "skipped" => WorkflowStatus::Skipped,
-            "partially_failed" => WorkflowStatus::PartiallyFailed,
-            _ => WorkflowStatus::Unknown,
-        }
-    }
 
     /// 글꼴 누락과 컬러 이모지 대체를 피하려 기하·수학 기호로 상태를 구분한다.
     pub fn glyph(self) -> &'static str {
@@ -267,8 +252,6 @@ pub struct WorkflowCardView<'a> {
     pub glyph: &'a str,
     pub status_label: &'a str,
     pub duration: Option<&'a str>,
-    /// 사이클을 이루는 노드.
-    pub in_cycle: bool,
 }
 
 /// 화면 좌표의 카드에 내용을 그린다. Ui는 아이콘 텍스처에, painter는 나머지에 사용한다.
@@ -288,9 +271,7 @@ pub fn paint_workflow_card(
     let corner = radius.value().round();
     let stroke_w = theme.border_width.value();
 
-    let border = if card.in_cycle {
-        theme.workflow_cycle_border()
-    } else if lod == Lod::Block || card.awaiting {
+    let border = if lod == Lod::Block || card.awaiting {
         accent
     } else {
         workflow_status_border(theme, card.status)

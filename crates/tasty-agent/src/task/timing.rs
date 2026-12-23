@@ -1,4 +1,6 @@
 //! 실행 회차 안에서 실제로 실행 상태였던 구간. 대기 이유가 바뀌어도 중복해서 세지 않는다.
+use std::borrow::Cow;
+
 use super::{Task, TaskCommand, TaskState};
 use serde::{Deserialize, Serialize};
 
@@ -19,19 +21,25 @@ pub struct Timing {
     pub unmeasured_ms: u64,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Activity {
-    pub phase: &'static str,
+    pub phase: Cow<'static, str>,
     start: u64,
     end: Option<u64>,
     running: Option<u64>,
     executed: u64,
     unknown_from: Option<u64>,
+    /// 지금 회차에서 끝난 실행 구간. 오래된 구간은 빠지고 `executed` 에 합만 남는다.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    spans: Vec<(u64, u64)>,
+    /// 앞 회차가 있었으면 실행을 만든 시각. 그때부터 `start` 까지의 구간은 남아 있지 않다.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    created: Option<u64>,
 }
 
 impl Activity {
     pub fn is_executing(&self) -> bool {
-        matches!(self.phase, "executing" | "postprocessing")
+        matches!(&*self.phase, "executing" | "postprocessing")
     }
 
     pub fn timing(&self, now: u64) -> Timing {
@@ -52,6 +60,52 @@ impl Activity {
             waiting_ms: elapsed_ms - executing_ms - unmeasured_ms,
         }
     }
+
+    /// 여러 실행의 시간을 `start` 부터 `end` 까지의 한 시간축에서 합친다. 겹친 구간은 한 번만 센다: 하나라도
+    /// 실행 중이면 실행, 실행 중인 것이 없고 기록이 없는 실행이 있으면 미측정, 나머지는 대기다. 아직 끝나지
+    /// 않은 묶음이면 `end` 에 지금 시각을 준다.
+    pub fn combined<'a>(
+        activities: impl IntoIterator<Item = &'a Activity>,
+        start: u64,
+        end: u64,
+    ) -> Timing {
+        let (mut active, mut unknown) = (Vec::new(), Vec::new());
+        for a in activities {
+            let until = a.end.unwrap_or(end);
+            active.extend_from_slice(&a.spans);
+            active.extend(a.running.map(|at| (at, until)));
+            unknown.extend(a.unknown_from.map(|at| (at, until)));
+            unknown.extend(a.created.map(|at| (at, a.start)));
+            let kept = a.spans.iter().map(|(l, r)| r.saturating_sub(*l)).sum();
+            if a.executed > kept {
+                // 합만 남은 구간은 남은 첫 구간보다 앞에 있었다.
+                let first = a.spans.first().map(|span| span.0);
+                unknown.push((a.start, first.or(a.running).unwrap_or(until)));
+            }
+        }
+        let elapsed_ms = end.saturating_sub(start);
+        let executing_ms = covered(&mut active, start, end);
+        active.extend(unknown);
+        let known_or_not = covered(&mut active, start, end);
+        Timing {
+            elapsed_ms,
+            executing_ms,
+            unmeasured_ms: known_or_not - executing_ms,
+            waiting_ms: elapsed_ms - known_or_not,
+        }
+    }
+}
+
+/// `start` 부터 `end` 까지에서 구간들이 덮는 길이.
+fn covered(spans: &mut [(u64, u64)], start: u64, end: u64) -> u64 {
+    spans.sort_unstable();
+    let mut cursor = start;
+    let mut total = 0;
+    for &(left, right) in spans.iter() {
+        total += right.min(end).saturating_sub(cursor.max(left));
+        cursor = cursor.max(right);
+    }
+    total
 }
 
 impl Clock {
@@ -146,11 +200,6 @@ impl Task {
         match &self.command {
             TaskCommand::WaitBarrier { .. } => "barrier_wait",
             TaskCommand::HumanInput { .. } => "awaiting_input",
-            TaskCommand::Custom { ipc_method, .. }
-                if ipc_method == super::workflow::call::METHOD =>
-            {
-                "child_wait"
-            }
             _ => "executing",
         }
     }
@@ -165,84 +214,30 @@ impl Task {
     pub fn activity(&self) -> Activity {
         let phase = self.activity_phase();
         let mut a = Activity {
-            phase,
+            phase: Cow::Borrowed(phase),
             start: self.created_at,
             end: self.finished_at,
             running: None,
             executed: 0,
             unknown_from: None,
+            spans: Vec::new(),
+            created: None,
         };
         if let Some(c) = self.attempt.as_ref().and_then(|a| a.clock.as_ref()) {
             a.start = c.queued_at;
             a.running = c.active_since;
+            a.spans.clone_from(&c.intervals);
+            a.created = (c.queued_at > self.created_at).then_some(self.created_at);
             a.executed = c.intervals.iter().fold(c.folded_ms, |sum, (l, r)| {
                 sum.saturating_add(r.saturating_sub(*l))
             });
-        } else if self.is_typed() {
+        } else {
             a.unknown_from = self.started_at;
-        } else if !matches!(self.command, TaskCommand::WaitBarrier { .. }) {
-            if matches!(self.state, TaskState::Unknown { .. }) {
-                a.unknown_from = self.started_at;
-            } else {
-                a.running = self.started_at;
-            }
         }
         a
     }
 }
 
-/// 겹친 실행은 한 번만 센다. 실행 중인 task 가 하나라도 있으면 그 구간은 실행이다.
-pub(crate) fn wall<'a>(tasks: impl Iterator<Item = &'a Task>, start: u64, end: u64) -> Timing {
-    let mut active = Vec::new();
-    let mut unknown = Vec::new();
-    for task in tasks {
-        let a = task.activity();
-        let until = a.end.unwrap_or(end).min(end);
-        if let Some(at) = a.running {
-            active.push((at, until))
-        }
-        if let Some(at) = a.unknown_from {
-            unknown.push((at, until))
-        }
-        if let Some(clock) = task.attempt.as_ref().and_then(|a| a.clock.as_ref()) {
-            active.extend_from_slice(&clock.intervals);
-            if clock.folded_ms > 0 {
-                unknown.push((a.start, clock.intervals.first().map_or(until, |x| x.0)));
-            }
-            if clock.queued_at > task.created_at {
-                unknown.push((task.created_at, clock.queued_at));
-            }
-        }
-    }
-    let elapsed_ms = end.saturating_sub(start);
-    let executing_ms = union(&mut active, start, end);
-    active.extend(unknown);
-    let measured_or_unknown = union(&mut active, start, end);
-    Timing {
-        elapsed_ms,
-        executing_ms,
-        waiting_ms: elapsed_ms - measured_or_unknown,
-        unmeasured_ms: measured_or_unknown - executing_ms,
-    }
-}
-
-fn union(spans: &mut [(u64, u64)], start: u64, end: u64) -> u64 {
-    spans.sort_unstable();
-    let mut cursor = start;
-    let mut total = 0;
-    for &(left, right) in spans.iter() {
-        total += right.min(end).saturating_sub(cursor.max(left));
-        cursor = cursor.max(right);
-    }
-    total
-}
 #[cfg(test)]
-mod tests {
-    #[test]
-    fn parallel_activity_counts_once() {
-        assert_eq!(
-            super::union(&mut [(20, 40), (5, 25), (30, 33), (45, 80)], 10, 50),
-            35
-        );
-    }
-}
+#[path = "tests/timing_tests.rs"]
+mod tests;

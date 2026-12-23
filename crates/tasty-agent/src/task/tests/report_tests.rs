@@ -1,14 +1,10 @@
-use std::sync::atomic::AtomicU64;
-use tasty_utils::local_path::LocalPathExt as _;
-
 use serde_json::{Value, json};
-use tasty_memory::{ListOpts, MemoryStore, Scope};
-use tempfile::TempDir;
+use tasty_memory::{ListOpts, Scope};
 
 use super::*;
 use crate::task::attempt::Completion;
-use crate::task::contract::TaskContract;
-use crate::task::{OnFailure, TaskCreateOpts, TaskResult, TaskStore};
+use crate::task::runs::{create, echo, fresh_store};
+use crate::task::{TaskResult, TaskStore};
 
 fn limits(append: u64, block: u64) -> ReportLimits {
     ReportLimits {
@@ -83,23 +79,23 @@ fn appends_past_the_block_limit_are_counted_but_not_stored() {
 }
 
 #[test]
-fn the_env_address_round_trips_and_keeps_the_task_id_whole() {
+fn the_env_address_round_trips() {
     let a = ReportAddress {
-        workspace_id: 7,
-        task_id: "build.lint-2".into(),
+        task_id: "tr-ab12".into(),
         attempt: 3,
         source: ReportSource::ReduceCustom,
         token: "ab12".into(),
     };
     let v = a.to_env_value();
-    assert_eq!(v, "7/3/reduce_custom/ab12/build.lint-2");
+    assert_eq!(v, "tr-ab12.3.ab12.reduce_custom");
     assert_eq!(ReportAddress::parse(&v).unwrap(), a);
     for bad in [
         "",
-        "7/3/run/ab12",
-        "x/3/run/t/a",
-        "7/3/nope/t/a",
-        "7//run/t/a",
+        "tr-a.3.ab12",
+        "tr-a.x.t.run",
+        "tr-a.3.t.nope",
+        "tr-a..t.run",
+        ".3.t.run",
     ] {
         assert!(ReportAddress::parse(bad).is_err(), "{bad}");
     }
@@ -119,28 +115,8 @@ fn report_keys_of_different_tasks_never_collide() {
 
 // ── 저장소 ──────────────────────────────────────────────────────────────
 
-fn fresh() -> (TempDir, MemoryStore, AtomicU64) {
-    let td = tempfile::tempdir().expect("tempdir");
-    let mem = MemoryStore::open(&td.path().join_local("mem.db")).expect("mem");
-    (td, mem, AtomicU64::new(0))
-}
-
 fn typed_run(store: &mut TaskStore, name: &str) -> TaskId {
-    let c: TaskContract = serde_json::from_value(json!({"contract_version": 2})).unwrap();
-    let opts = TaskCreateOpts {
-        created_by_surface: None,
-        workspace_id: 1,
-        name: name.to_string(),
-        command: TaskCommand::Run {
-            command: vec!["true".into()],
-            cwd: None,
-        },
-        depends_on: vec![],
-        on_failure: OnFailure::Abort,
-        metadata: Value::Null,
-        now_ms: 0,
-    };
-    store.create_typed(opts, c).unwrap().id
+    create(store, name, echo(), Value::Null).id
 }
 
 /// dispatch 처럼 토큰을 발급하고 Running 으로 넘긴다.
@@ -157,7 +133,6 @@ fn open_attempt(store: &mut TaskStore, id: &TaskId, n: u32, token: &str) -> Repo
         .unwrap();
     store.set_state(1, id, TaskState::Running, 10).unwrap();
     ReportAddress {
-        workspace_id: 1,
         task_id: id.clone(),
         attempt: n,
         source: ReportSource::Run,
@@ -179,8 +154,8 @@ fn texts(b: &ReportBlock) -> Vec<&str> {
 
 #[test]
 fn appends_are_refused_once_the_attempt_settles_and_for_another_tasks_token() {
-    let (_td, mut mem, seq) = fresh();
-    let mut store = TaskStore::new(&mut mem, "_host", &seq);
+    let (_td, mut mem) = fresh_store();
+    let mut store = TaskStore::new(&mut mem, "_host");
     let a = typed_run(&mut store, "a");
     let b = typed_run(&mut store, "b");
     let addr_a = open_attempt(&mut store, &a, 1, "tok-a");
@@ -233,10 +208,10 @@ fn appends_are_refused_once_the_attempt_settles_and_for_another_tasks_token() {
 
 #[test]
 fn each_attempt_keeps_its_own_block_across_retry_and_a_reopened_store() {
-    let (_td, mut mem, seq) = fresh();
+    let (_td, mut mem) = fresh_store();
     let id;
     {
-        let mut store = TaskStore::new(&mut mem, "_host", &seq);
+        let mut store = TaskStore::new(&mut mem, "_host");
         id = typed_run(&mut store, "r");
         let l = ReportLimits::default();
         let first = open_attempt(&mut store, &id, 1, "t1");
@@ -244,19 +219,18 @@ fn each_attempt_keeps_its_own_block_across_retry_and_a_reopened_store() {
         store
             .complete(1, &id, Completion::failed(None, "boom".into()), 12)
             .unwrap();
-        store.retry(1, &id, false, 13).unwrap();
+        store.retry(1, &id, 13).unwrap();
         // 같은 회차를 두 번 남기지 않는다(retry 뒤 실행 전에 다시 끝난 경우).
         store.set_state(1, &id, TaskState::Cancelled, 14).unwrap();
-        store.retry(1, &id, false, 15).unwrap();
+        store.retry(1, &id, 15).unwrap();
         let second = open_attempt(&mut store, &id, 2, "t2");
         // 이전 회차의 토큰은 더 쓰지 못한다.
         assert!(store.append_report(&first, "stale", l, 16).is_err());
         store.append_report(&second, "try 2", l, 16).unwrap();
     }
     // 재시작 뒤에도 열린 회차의 토큰과 기록이 남는다.
-    let mut store = TaskStore::new(&mut mem, "_host", &seq);
+    let mut store = TaskStore::new(&mut mem, "_host");
     let again = ReportAddress {
-        workspace_id: 1,
         task_id: id.clone(),
         attempt: 2,
         source: ReportSource::StderrMarker,
@@ -301,15 +275,15 @@ fn each_attempt_keeps_its_own_block_across_retry_and_a_reopened_store() {
 /// 굳힌 auto 는 raw 를 담아 저장하고, 조회가 raw 를 원할 때만 보인다.
 #[test]
 fn a_retried_attempt_keeps_its_auto_and_raw_only_shows_when_asked() {
-    let (_td, mut mem, seq) = fresh();
-    let mut store = TaskStore::new(&mut mem, "_host", &seq);
+    let (_td, mut mem) = fresh_store();
+    let mut store = TaskStore::new(&mut mem, "_host");
     let id = typed_run(&mut store, "s");
     let first = open_attempt(&mut store, &id, 1, "t1");
     let mut failed = Completion::failed(None, "exit 2".into());
     failed.result.exit_code = Some(2);
     failed.result.output = Some(json!({"stdout": {"text": "o1"}, "stderr": {"text": "e1"}}));
     store.complete(1, &id, failed, 5).unwrap();
-    store.retry(1, &id, false, 6).unwrap();
+    store.retry(1, &id, 6).unwrap();
     // 다음 회차가 열리기 전에도(레코드는 Ready, 토큰은 이전 회차 것) 닫힌 회차에는 쓰지 못한다.
     assert!(matches!(
         store.append_report(&first, "late", ReportLimits::default(), 7),
@@ -340,7 +314,7 @@ fn a_retried_attempt_keeps_its_auto_and_raw_only_shows_when_asked() {
     );
 }
 
-/// report 키가 memory 키 길이를 넘는 task id 는 제출 때 거절한다.
+/// report 키가 memory 키 길이를 넘는 task id 는 쓸 수 없다.
 #[test]
 fn a_task_id_too_long_for_its_report_keys_is_refused() {
     let longest = "a".repeat(
@@ -350,14 +324,12 @@ fn a_task_id_too_long_for_its_report_keys_is_refused() {
     let over = format!("{longest}a");
     let err = check_report_key_room(&over).unwrap_err().to_string();
     assert!(err.contains("too long for its report keys"), "{err}");
-    // 레코드 키에는 들어가는 길이라 레코드 키 검사만으로는 받았을 id 다.
-    assert!(crate::task::typed_task_key(&over).is_ok());
 }
 
 #[test]
 fn deleting_a_task_removes_its_blocks() {
-    let (_td, mut mem, seq) = fresh();
-    let mut store = TaskStore::new(&mut mem, "_host", &seq);
+    let (_td, mut mem) = fresh_store();
+    let mut store = TaskStore::new(&mut mem, "_host");
     let id = typed_run(&mut store, "d");
     let keep = typed_run(&mut store, "keep");
     let addr = open_attempt(&mut store, &id, 1, "t");
@@ -372,7 +344,7 @@ fn deleting_a_task_removes_its_blocks() {
         .complete(1, &id, Completion::failed(None, "x".into()), 2)
         .unwrap();
     // retry 가 굳힌 auto 키도 함께 지운다.
-    store.retry(1, &id, false, 3).unwrap();
+    store.retry(1, &id, 3).unwrap();
     assert_eq!(
         store
             .sealed_autos(&store.get(1, &id).unwrap().unwrap())
@@ -409,8 +381,8 @@ fn deleting_a_task_removes_its_blocks() {
 
 #[test]
 fn the_auto_part_projects_stored_values_and_hides_streams_unless_asked() {
-    let (_td, mut mem, seq) = fresh();
-    let mut store = TaskStore::new(&mut mem, "_host", &seq);
+    let (_td, mut mem) = fresh_store();
+    let mut store = TaskStore::new(&mut mem, "_host");
     let ok = typed_run(&mut store, "ok");
     open_attempt(&mut store, &ok, 1, "t");
     let result = TaskResult {
@@ -450,8 +422,8 @@ fn the_auto_part_projects_stored_values_and_hides_streams_unless_asked() {
 
 #[test]
 fn process_time_excludes_poll_delay_and_is_sealed_across_retry() {
-    let (_td, mut mem, seq) = fresh();
-    let mut store = TaskStore::new(&mut mem, "_host", &seq);
+    let (_td, mut mem) = fresh_store();
+    let mut store = TaskStore::new(&mut mem, "_host");
     let id = typed_run(&mut store, "run");
     open_attempt(&mut store, &id, 1, "t");
     let mut result = exit(7);
@@ -469,8 +441,8 @@ fn process_time_excludes_poll_delay_and_is_sealed_across_retry() {
             .unwrap()
             .contains(crate::task::timing::RUN_SPAN)
     );
-    store.retry(1, &id, false, 140).unwrap();
-    let next = store.set_state(1, &id, TaskState::Running, 160).unwrap().0;
+    store.retry(1, &id, 140).unwrap();
+    let next = store.set_state(1, &id, TaskState::Running, 160).unwrap();
     let t = next.activity().timing(165);
     assert_eq!((t.executing_ms, t.waiting_ms), (5, 20));
     assert_eq!(

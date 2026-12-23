@@ -1,6 +1,6 @@
 //! `tasty agent ...` subcommand 정의.
 
-use clap::{Subcommand, ValueEnum};
+use clap::{Args, Subcommand, ValueEnum};
 
 /// `agent task-run` action.
 #[derive(Clone, Copy, Debug, ValueEnum)]
@@ -20,82 +20,97 @@ impl TaskRunAction {
     }
 }
 
+// 실행에 줄 입력 값. 실행을 만드는 명령이 함께 쓴다.
+#[derive(Args, Debug, Default)]
+pub struct RunInputs {
+    /// An input as `NAME=VALUE`; the value is sent as a string. Repeat for more
+    /// inputs.
+    #[arg(long = "input", value_name = "NAME=VALUE", value_parser = parse_text_input)]
+    pub inputs: Vec<(String, String)>,
+    /// An input as `NAME=JSON`, for values that are not strings (numbers,
+    /// booleans, lists, objects). Repeat for more inputs.
+    #[arg(long = "input-json", value_name = "NAME=JSON", value_parser = parse_json_input)]
+    pub json_inputs: Vec<(String, serde_json::Value)>,
+    /// An input as `NAME=PATH`; the text of the file is sent as a string. The
+    /// file is read when the command runs and must be UTF-8. Repeat for more
+    /// inputs.
+    #[arg(long = "input-file", value_name = "NAME=PATH", value_parser = parse_text_input)]
+    pub file_inputs: Vec<(String, String)>,
+    /// An input of type pool_element as `NAME=POOL`: the task that reads it
+    /// takes a free element of that pool when it runs. Repeat for more inputs.
+    #[arg(long = "input-pool", value_name = "NAME=POOL", value_parser = parse_text_input)]
+    pub pool_inputs: Vec<(String, String)>,
+    /// An input of type pool_element as `NAME=POOL/ELEMENT`: an element a
+    /// terminal took with `pool-acquire`. The task that reads it becomes its
+    /// owner. Repeat for more inputs.
+    #[arg(long = "input-element", value_name = "NAME=POOL/ELEMENT", value_parser = parse_element_input)]
+    pub element_inputs: Vec<(String, serde_json::Value)>,
+    /// Accept the run even while Tasty keeps its data only in memory. The run
+    /// is then lost when Tasty exits.
+    #[arg(long, default_value_t = false)]
+    pub best_effort: bool,
+}
+
+// task 실행이 가질 수 있는 상태.
+const TASK_RUN_STATES: [&str; 6] = [
+    "ready",
+    "running",
+    "succeeded",
+    "failed",
+    "cancelled",
+    "unknown",
+];
+
 #[derive(Subcommand)]
 pub enum AgentCommands {
-    /// Create a task without starting it.
+    /// Run one task: a saved task definition, or a command given here.
+    ///
+    /// The task becomes a workflow run with one job and one task, both named
+    /// `task`, so it is listed, retried and deleted like any other run. The
+    /// answer names the run and, once the task has started, the id of the task
+    /// run that `task-get` and `task-await` take.
     ///
     /// Start the task runner explicitly with `task-run --action start`;
     /// host startup does not start it for you.
     /// Without a runner, ready tasks remain queued and task-await can time out.
     TaskCreate {
+        /// Id of a saved task definition. Its current version runs.
+        #[arg(long, conflicts_with_all = ["name", "command", "metadata"], required_unless_present = "command")]
+        task: Option<String>,
         /// Display name.
-        #[arg(long)]
-        name: String,
+        #[arg(long, required_unless_present = "task")]
+        name: Option<String>,
         /// TaskCommand as JSON (e.g. `{"kind":"run","command":["cargo","build"]}`).
         /// Accepts inline JSON or `@path/to/file.json`.
         #[arg(long)]
-        command: String,
-        /// Comma-separated dependency task IDs.
-        #[arg(long, value_delimiter = ',')]
-        depends_on: Vec<String>,
-        /// On-failure policy: abort | continue_downstream | fallback:<task_id> (default: abort).
-        /// Which task you set this on matters: abort/continue_downstream must be
-        /// set on the dependent (downstream) task; fallback must be set on the
-        /// task that may itself fail (upstream) — setting fallback on a
-        /// downstream task has no effect on skip cascades from a failed dependency.
-        #[arg(long, default_value = "abort")]
-        on_failure: String,
+        command: Option<String>,
         /// Metadata JSON (free-form, attached to the task).
         #[arg(long)]
         metadata: Option<String>,
-        /// Keep this fallback candidate waiting until a later task-create links
-        /// it with --on-failure fallback:<this-id>. This prevents the runner from
-        /// executing it between the two calls. It remains waiting if no main task
-        /// ever references it.
-        #[arg(long, default_value_t = false)]
-        reserved_for_fallback: bool,
+        #[command(flatten)]
+        run: RunInputs,
     },
-    /// Submit a typed (contract_version 2) task graph in one call.
-    ///
-    /// The whole graph is validated first: ids, references, input bindings,
-    /// types, mappings, fallbacks and cycles. A graph that fails validation
-    /// stores nothing; the error names the task and a JSON pointer into the
-    /// submitted graph. A valid graph is stored and activated together, so no
-    /// task of it runs before every task exists.
-    TaskGraphSubmit {
-        /// Graph JSON (`{"contract_version":2,"types":{..},"tasks":[..]}`).
-        /// Accepts inline JSON or `@path/to/file.json`.
-        #[arg(long)]
-        graph: String,
-        /// Validate only. Nothing is stored or run.
-        #[arg(long, default_value_t = false)]
-        dry_run: bool,
-    },
-    /// List the tasks on this host, including those whose workspace is closed.
+    /// List the task runs on this host.
     TaskList {
-        /// Restrict to the tasks that run in one workspace. Omitted = every task on this host.
-        #[arg(long = "workspace", visible_alias = "workspace-id")]
-        workspace_id: Option<u32>,
-        /// Filter by state (comma-separated: waiting,ready,running,succeeded,failed,cancelled,skipped,unknown).
-        /// With several states, every task matching any of them is returned
-        /// (`--state waiting,ready,running` = tasks that have not finished yet).
-        #[arg(long = "state", value_delimiter = ',')]
+        /// Show only these states (comma-separated). With several states, every
+        /// task run in any of them is shown (`--state ready,running,unknown` =
+        /// task runs that have not finished yet).
+        #[arg(long = "state", value_delimiter = ',', value_parser = TASK_RUN_STATES)]
         state: Vec<String>,
         /// Print the IPC response as JSON instead of text.
         #[arg(long)]
         json: bool,
     },
-    /// Fetch a single task.
+    /// Fetch a single task run.
     TaskGet {
-        /// Task id.
+        /// Task run id.
         #[arg(long)]
         id: String,
-        /// Print the IPC response as JSON instead of text, including
-        /// `typed_result.raw` and `input_snapshot`.
+        /// Print the IPC response as JSON instead of text.
         #[arg(long)]
         json: bool,
     },
-    /// Wait for a task to reach a terminal state (blocking). Check the reply's `outcome`: exit status 0 does not mean the task succeeded.
+    /// Wait for a task run to reach a terminal state (blocking). Check the reply's `outcome`: exit status 0 does not mean the task succeeded.
     ///
     /// Without `--timeout-ms` it waits up to 10 minutes (provisional default);
     /// `--timeout-ms 0` waits indefinitely. The reply's `outcome` is `terminal`
@@ -104,50 +119,31 @@ pub enum AgentCommands {
     /// The root `--response-timeout-ms` only bounds how long the CLI waits for the
     /// server's reply; it is not the task's timeout.
     TaskAwait {
-        /// Task id to wait on.
+        /// Task run id to wait on.
         #[arg(long)]
         id: String,
         /// Give up waiting after this many milliseconds. `0` = wait indefinitely.
         #[arg(long)]
         timeout_ms: Option<u64>,
     },
-    /// Cancel a task. Downstream is cascaded according to on_failure.
+    /// Cancel a task run. A workflow run that waits for it goes on as its
+    /// definition says.
     TaskCancel {
-        /// Task id to cancel.
+        /// Task run id to cancel.
         #[arg(long)]
         id: String,
     },
-    /// Retry a Failed/Cancelled/Skipped/Unknown task.
+    /// Retry a task run that failed, was cancelled, or whose result is unknown.
     TaskRetry {
-        /// Task id to retry.
+        /// Task run id to retry.
         #[arg(long)]
         id: String,
-        /// Also reset downstream Skipped/Failed tasks back to Waiting. Refused for typed
-        /// (contract_version 2) tasks.
-        #[arg(long, default_value_t = false)]
-        reset_downstream: bool,
     },
-    /// Output the task DAG as a parent ID table, JSON or Graphviz dot.
-    TaskGraph {
-        /// Workspace id. Omitted = the workflow workspace of this host.
-        #[arg(long = "workspace", visible_alias = "workspace-id")]
-        workspace_id: Option<u32>,
-        /// Format: table | json | dot. Default: table (parent ID table). The table lists every edge source as a parent; use json or dot to see edge kinds.
-        #[arg(long, default_value = "table")]
-        format: String,
-    },
-    /// List the workflows of the registered tasks, in three kinds. The tasks of a stored
-    /// workflow run (`workflow-submit`) form one `run` entry. Of the rest, tasks tagged
-    /// with the same `metadata.workflow` string form one `keyed` group, and the
-    /// remaining tasks form `connected` groups by weak connectivity (`depends_on` /
-    /// `Fallback.task` / `Reduce.inputs` / `metadata.fallback_of` / v2 `bindings` / v2
-    /// `transitions`). Only runs are stored; the other two are derived. The list
-    /// covers this host, including workflows whose workspace is closed.
+    /// List the workflow runs on this host, including the runs that a workflow
+    /// call or `task-create` made.
     WorkflowList {
-        /// Restrict to the workflows that run in one workspace. Omitted = every workflow on this host.
-        #[arg(long = "workspace", visible_alias = "workspace-id")]
-        workspace_id: Option<u32>,
-        /// Also include each workflow's task id list (`task_ids`).
+        /// Also include the inputs of each run, the results of its jobs and the
+        /// task runs its tasks started (`task_runs`).
         #[arg(long, default_value_t = false)]
         include_tasks: bool,
         /// List only the workflow runs submitted with this request key
@@ -158,11 +154,12 @@ pub enum AgentCommands {
     /// Submit a stored workflow run: jobs, each one task graph, that open when
     /// the jobs they need have finished and their start condition holds.
     ///
-    /// The whole run is validated first and stored in one atomic write; a run
-    /// that fails validation stores nothing. Root jobs open right after the
-    /// run is stored.
+    /// Tasks written in the definition are saved as task definitions first, and
+    /// the run uses the version each task has at that moment. The whole run is
+    /// then validated and stored in one atomic write; a definition that fails
+    /// validation starts nothing. Root jobs open right after the run is stored.
     WorkflowSubmit {
-        /// Validate without storing or executing the workflow.
+        /// Validate the workflow without running it.
         #[arg(long)]
         dry_run: bool,
         /// Workflow JSON file, or `-` to read standard input.
@@ -173,40 +170,13 @@ pub enum AgentCommands {
         /// a new key for this call.
         #[arg(long)]
         request_key: Option<String>,
-        /// A workflow input as `NAME=VALUE`; the value is sent as a string.
-        /// Repeat for more inputs. The workflow declares its inputs under
-        /// `inputs` and tasks read them with a `from_input` binding.
-        #[arg(long = "input", value_name = "NAME=VALUE", value_parser = parse_text_input)]
-        inputs: Vec<(String, String)>,
-        /// A workflow input as `NAME=JSON`, for values that are not strings
-        /// (numbers, booleans, lists, objects). Repeat for more inputs.
-        #[arg(long = "input-json", value_name = "NAME=JSON", value_parser = parse_json_input)]
-        json_inputs: Vec<(String, serde_json::Value)>,
-        /// A workflow input as `NAME=PATH`; the text of the file is sent as a
-        /// string. The file is read when the command runs and must be UTF-8.
-        /// Repeat for more inputs.
-        #[arg(long = "input-file", value_name = "NAME=PATH", value_parser = parse_text_input)]
-        file_inputs: Vec<(String, String)>,
-        /// A workflow input of type pool_element as `NAME=POOL`: the task that
-        /// reads it takes a free element of that pool when it runs. Repeat for
-        /// more inputs.
-        #[arg(long = "input-pool", value_name = "NAME=POOL", value_parser = parse_text_input)]
-        pool_inputs: Vec<(String, String)>,
-        /// A workflow input of type pool_element as `NAME=POOL/ELEMENT`: an
-        /// element a terminal took with `pool-acquire`. The task that reads it
-        /// becomes its owner. Repeat for more inputs.
-        #[arg(long = "input-element", value_name = "NAME=POOL/ELEMENT", value_parser = parse_element_input)]
-        element_inputs: Vec<(String, serde_json::Value)>,
-        /// Run only this task, one the workflow declares under `tasks`. Its
-        /// input fields are filled from `--input`, `--input-file` and
-        /// `--input-json`; the jobs of the workflow do not run.
-        #[arg(long, value_name = "NAME")]
-        task: Option<String>,
+        #[command(flatten)]
+        run: RunInputs,
     },
     /// Run a saved workflow definition. Works like `workflow-submit` with the
     /// file that `workflow-def-save` stored.
     WorkflowRun {
-        /// Validate without storing or executing the workflow.
+        /// Validate the workflow without running it.
         #[arg(long)]
         dry_run: bool,
         /// Saved definition as `NAME` or `NAME@VERSION`. Without a version the
@@ -215,34 +185,8 @@ pub enum AgentCommands {
         /// Request key sent with the submission, as in `workflow-submit`.
         #[arg(long)]
         request_key: Option<String>,
-        /// A workflow input as `NAME=VALUE`; the value is sent as a string.
-        /// Repeat for more inputs.
-        #[arg(long = "input", value_name = "NAME=VALUE", value_parser = parse_text_input)]
-        inputs: Vec<(String, String)>,
-        /// A workflow input as `NAME=JSON`, for values that are not strings.
-        /// Repeat for more inputs.
-        #[arg(long = "input-json", value_name = "NAME=JSON", value_parser = parse_json_input)]
-        json_inputs: Vec<(String, serde_json::Value)>,
-        /// A workflow input as `NAME=PATH`; the text of the file is sent as a
-        /// string. The file is read when the command runs and must be UTF-8.
-        /// Repeat for more inputs.
-        #[arg(long = "input-file", value_name = "NAME=PATH", value_parser = parse_text_input)]
-        file_inputs: Vec<(String, String)>,
-        /// A workflow input of type pool_element as `NAME=POOL`: the task that
-        /// reads it takes a free element of that pool when it runs. Repeat for
-        /// more inputs.
-        #[arg(long = "input-pool", value_name = "NAME=POOL", value_parser = parse_text_input)]
-        pool_inputs: Vec<(String, String)>,
-        /// A workflow input of type pool_element as `NAME=POOL/ELEMENT`: an
-        /// element a terminal took with `pool-acquire`. The task that reads it
-        /// becomes its owner. Repeat for more inputs.
-        #[arg(long = "input-element", value_name = "NAME=POOL/ELEMENT", value_parser = parse_element_input)]
-        element_inputs: Vec<(String, serde_json::Value)>,
-        /// Run only this task: one the definition declares under `tasks`, or
-        /// one a job task names, given by the id of the job task, the task id
-        /// or the `name` of the task.
-        #[arg(long, value_name = "NAME")]
-        task: Option<String>,
+        #[command(flatten)]
+        run: RunInputs,
     },
     /// Save a workflow definition file under a name and version so it can be
     /// run later with `workflow-run`. Definitions are kept as files in the
@@ -292,51 +236,58 @@ pub enum AgentCommands {
         task: String,
     },
     /// Delete a saved task definition with all its versions. Refused while a
-    /// saved workflow definition names the task.
+    /// saved workflow definition or a workflow run on this host uses the task.
+    /// With no host running, only the saved workflow definitions are checked.
     TaskDefDelete {
         /// Id of the saved task.
         task: String,
     },
-    /// Delete a finished workflow run as a whole: its tasks, job records and
-    /// run record. Tasks of a run cannot be deleted one by one.
+    /// Delete a finished workflow run as a whole, together with the runs it
+    /// called and the task runs of its tasks.
     WorkflowDelete {
-        /// Run id (`w-<ms>-<seq>`, or the workflow id `w:<run id>`).
+        /// Run id from `workflow-list`.
         run_id: String,
         /// Report what would be deleted. Nothing is deleted.
         #[arg(long, default_value_t = false)]
         dry_run: bool,
     },
-    /// Output one workflow (as listed by `workflow-list`) as a parent ID table, JSON or Graphviz dot —
-    /// the same node/edge shape as `task-graph`, restricted to that workflow. For a stored run
-    /// (`w:<run id>`) the table output starts with a table of its jobs.
+    /// Cancel one task of a workflow run. The run goes on as its definition
+    /// says.
+    WorkflowCancel {
+        /// Run id from `workflow-list`.
+        run_id: String,
+        /// Id of the task in the run, as `workflow-get` lists it.
+        slot: String,
+    },
+    /// Retry one task of a workflow run. Later tasks that have already ended,
+    /// skipped ones included, stay as they are and are retried one by one.
+    WorkflowRetry {
+        /// Run id from `workflow-list`.
+        run_id: String,
+        /// Id of the task in the run, as `workflow-get` lists it.
+        slot: String,
+    },
+    /// Output one workflow run as parent ID tables of its jobs and tasks, as
+    /// JSON or as Graphviz dot.
     WorkflowGet {
-        /// Workflow id from `workflow-list` (`m:<metadata.workflow>` or `c:<root task id>`),
-        /// or a stored run `w:<run id>`, whose answer adds the job layer (`run`).
+        /// Run id from `workflow-list`.
         #[arg(long)]
         id: String,
-        /// Restrict the lookup to one workspace. Explicit ids are user-chosen,
-        /// so two workspaces can carry the same one; pass this to disambiguate.
-        #[arg(long = "workspace", visible_alias = "workspace-id")]
-        workspace_id: Option<u32>,
         /// Format: table | json | dot. Default: table (parent ID table). The table lists every edge source as a parent; use json or dot to see edge kinds.
-        #[arg(long, default_value = "table")]
+        #[arg(long, default_value = "table", value_parser = ["table", "json", "dot"])]
         format: String,
     },
-    /// Output a workflow's report: for each task, the automatic part projected from its
-    /// stored state and the custom notes of every attempt. Standard output and
-    /// error are left out unless `--include-raw` is given.
+    /// Output a workflow run's report: for each task, the automatic part projected
+    /// from its stored state and the custom notes of every attempt. Standard output
+    /// and error are left out unless `--include-raw` is given.
     WorkflowReport {
-        /// Workflow id from `workflow-list` (`m:<metadata.workflow>` or `c:<root task id>`).
-        workflow: String,
-        /// Restrict the lookup to the workflows that run in one workspace. Omitted = every workflow on this host.
-        #[arg(long = "workspace", visible_alias = "workspace-id")]
-        workspace_id: Option<u32>,
-        /// Only this task.
+        /// Run id from `workflow-list`.
+        run_id: String,
+        /// Only this task: its id in the run, as `workflow-get` lists it.
         #[arg(long)]
         task: Option<String>,
         /// Only this attempt of `--task`. An attempt closed by a retry shows the
-        /// automatic part saved once at that retry (null for an attempt closed before
-        /// this was saved).
+        /// automatic part saved once at that retry.
         #[arg(long, requires = "task")]
         attempt: Option<u32>,
         /// Include the stored standard output and error.
@@ -372,7 +323,7 @@ pub enum AgentCommands {
     /// For signalling completion of external/manual tasks that the runner
     /// thread did not dispatch.
     TaskSetResult {
-        /// Task id whose result is being reported.
+        /// Task run id whose result is being reported.
         #[arg(long)]
         id: String,
         /// Terminal state: `succeeded` | `failed`.
@@ -396,10 +347,7 @@ pub enum AgentCommands {
     /// agent's turn ends; a successful submission does not finish the task. The same
     /// value may be submitted again; a different value for the same attempt is rejected.
     TaskSubmit {
-        /// Workspace id (focus-independent — required).
-        #[arg(long = "workspace", visible_alias = "workspace-id")]
-        workspace_id: u32,
-        /// Agent task id.
+        /// Task run id the instruction named.
         #[arg(long)]
         id: String,
         /// Attempt id the instruction named; a submission for another attempt is rejected.
@@ -416,7 +364,7 @@ pub enum AgentCommands {
     /// answer as its output. `task-get` shows the open wait, its id and the choices.
     /// A wait takes one answer; a second one is rejected with the recorded answer.
     TaskAnswer {
-        /// Task id.
+        /// Task run id.
         #[arg(long)]
         id: String,
         /// Wait id shown by `task-get` (`<attempt>.<n>`); an answer to another wait is rejected.
@@ -440,23 +388,20 @@ pub enum AgentCommands {
     /// `TASTY_TASK_INPUT`. With `--wait` the answer is written to standard output as
     /// JSON and the exit code is 0; if the wait closes without an answer the reason is
     /// written to standard error and the exit code is 3. An agent task names its
-    /// attempt with `--workspace`, `--id`, `--attempt-id` and `--token` from its
-    /// instruction instead, ends its turn, and gets the answer as its next prompt.
+    /// attempt with `--id`, `--attempt-id` and `--token` from its instruction
+    /// instead, ends its turn, and gets the answer as its next prompt.
     TaskAwaitInput {
         /// Input address (`TASTY_TASK_INPUT` value). Omitted = read it from the environment.
-        #[arg(long, conflicts_with_all = ["workspace_id", "id", "attempt_id", "token"])]
+        #[arg(long, conflicts_with_all = ["id", "attempt_id", "token"])]
         address: Option<String>,
-        /// Workspace id of the agent task (agent tasks only).
-        #[arg(long = "workspace", visible_alias = "workspace-id", requires_all = ["id", "attempt_id", "token"])]
-        workspace_id: Option<u32>,
-        /// Agent task id (agent tasks only).
-        #[arg(long, requires_all = ["workspace_id", "attempt_id", "token"])]
+        /// Task run id the instruction named (agent tasks only).
+        #[arg(long, requires_all = ["attempt_id", "token"])]
         id: Option<String>,
         /// Attempt id the instruction named (agent tasks only).
-        #[arg(long, requires_all = ["workspace_id", "id", "token"])]
+        #[arg(long, requires_all = ["id", "token"])]
         attempt_id: Option<String>,
         /// Attempt token the instruction named (agent tasks only).
-        #[arg(long, requires_all = ["workspace_id", "id", "attempt_id"])]
+        #[arg(long, requires_all = ["id", "attempt_id"])]
         token: Option<String>,
         /// What the answerer is asked.
         #[arg(long)]
@@ -471,40 +416,6 @@ pub enum AgentCommands {
         /// Block until the wait closes (`run` tasks; an agent task gets the answer as a prompt).
         #[arg(long, default_value_t = false, conflicts_with = "id")]
         wait: bool,
-    },
-    /// Delete a task. Rejected by default if other tasks still reference it
-    /// (depends_on / on_failure.fallback.task / reduce.inputs) — the
-    /// referencing task IDs are returned. `Running` tasks are always
-    /// rejected regardless of `--cascade`/`--force` (cancel first).
-    TaskDelete {
-        /// Task id to delete.
-        #[arg(long)]
-        id: String,
-        /// Also delete every task that transitively references this one.
-        #[arg(long, default_value_t = false)]
-        cascade: bool,
-        /// Skip the reference check only — state constraints (Running) still apply.
-        #[arg(long, default_value_t = false)]
-        force: bool,
-    },
-    /// Bulk-delete tasks matching state/age filters. At least one of
-    /// `--states`/`--older-than-ms` is required. Only tasks that are safe
-    /// to delete (not Running, not referenced from outside the matched set)
-    /// are actually removed; the rest are reported as retained.
-    TaskPurge {
-        /// Workspace id. Omitted = the workflow workspace of this host.
-        #[arg(long = "workspace", visible_alias = "workspace-id")]
-        workspace_id: Option<u32>,
-        /// Comma-separated state names (waiting|ready|running|succeeded|failed|cancelled|skipped|unknown).
-        #[arg(long, value_delimiter = ',')]
-        states: Vec<String>,
-        /// Only tasks whose age (created_at, or finished_at for terminal
-        /// tasks) exceeds this many milliseconds are candidates.
-        #[arg(long)]
-        older_than_ms: Option<u64>,
-        /// Compute and print the plan without deleting anything.
-        #[arg(long, default_value_t = false)]
-        dry_run: bool,
     },
     /// Create a barrier that closes after N signals.
     ///
@@ -724,10 +635,7 @@ pub enum AgentCommands {
     },
     /// Combine results from N tasks into one value (strategies: first_success | all | merge_json | concat_text | custom:<cmd>).
     TaskReduce {
-        /// Workspace id. Omitted = the workflow workspace of this host.
-        #[arg(long = "workspace", visible_alias = "workspace-id")]
-        workspace_id: Option<u32>,
-        /// Comma-separated input task IDs (in reduce order).
+        /// Comma-separated task run ids to combine, in this order.
         #[arg(long, value_delimiter = ',')]
         inputs: Vec<String>,
         /// Strategy: `first_success` | `all` | `merge_json` | `concat_text` | `custom:<command>`.

@@ -16,11 +16,9 @@ use tasty_agent::{SubmissionRejection, TaskId, TaskResult};
 const WHAT: &str = "agent turn registry";
 static POISONED: AtomicBool = AtomicBool::new(false);
 
-/// surface 하나에 묶인 회차 하나. task id 는 workspace 마다 따로 정해지므로 회차는
-/// (workspace, task) 로 찾는다.
+/// surface 하나에 묶인 회차 하나.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TurnBinding {
-    pub workspace: u32,
     pub task: TaskId,
     pub attempt: String,
     pub provider: String,
@@ -55,7 +53,6 @@ pub struct DeclaredInput {
 
 impl TurnBinding {
     pub fn new(
-        workspace: u32,
         task: TaskId,
         attempt: String,
         provider: String,
@@ -63,7 +60,6 @@ impl TurnBinding {
         armed: bool,
     ) -> Self {
         Self {
-            workspace,
             task,
             attempt,
             provider,
@@ -79,8 +75,8 @@ impl TurnBinding {
         }
     }
 
-    fn is(&self, workspace: u32, task: &TaskId) -> bool {
-        self.workspace == workspace && self.task == *task
+    fn is(&self, task: &TaskId) -> bool {
+        self.task == *task
     }
 }
 
@@ -149,9 +145,7 @@ impl AgentTurns {
     pub fn bind(&self, surface: u32, binding: TurnBinding) -> Result<(), TaskId> {
         let mut g = self.lock();
         match g.get(&surface) {
-            Some(b) if b.is(binding.workspace, &binding.task) && b.attempt == binding.attempt => {
-                Ok(())
-            }
+            Some(b) if b.is(&binding.task) && b.attempt == binding.attempt => Ok(()),
             Some(b) => Err(b.task.clone()),
             None => {
                 g.insert(surface, binding);
@@ -166,8 +160,8 @@ impl AgentTurns {
     }
 
     /// task 의 회차가 묶은 surface 를 푼다. 늦게 온 보고는 이후 적용되지 않는다.
-    pub fn release(&self, workspace: u32, task: &TaskId) {
-        self.lock().retain(|_, b| !b.is(workspace, task));
+    pub fn release(&self, task: &TaskId) {
+        self.lock().retain(|_, b| !b.is(task));
     }
 
     pub fn get(&self, surface: u32) -> Option<TurnBinding> {
@@ -175,24 +169,18 @@ impl AgentTurns {
     }
 
     /// task 가 묶은 surface 와 그 상태.
-    pub fn find(&self, workspace: u32, task: &TaskId) -> Option<(u32, TurnBinding)> {
+    pub fn find(&self, task: &TaskId) -> Option<(u32, TurnBinding)> {
         self.lock()
             .iter()
-            .find(|(_, b)| b.is(workspace, task))
+            .find(|(_, b)| b.is(task))
             .map(|(s, b)| (*s, b.clone()))
     }
 
     /// 입력 대기 여부를 반영한다. 회차 기록을 다시 써야 하면(처음이거나 대기가 바뀜)
     /// 기록할 대기 시작 시각을 돌려준다.
-    pub fn note_awaiting(
-        &self,
-        workspace: u32,
-        task: &TaskId,
-        awaiting: bool,
-        now_ms: u64,
-    ) -> Option<Option<u64>> {
+    pub fn note_awaiting(&self, task: &TaskId, awaiting: bool, now_ms: u64) -> Option<Option<u64>> {
         let mut g = self.lock();
-        let b = g.values_mut().find(|b| b.is(workspace, task))?;
+        let b = g.values_mut().find(|b| b.is(task))?;
         let next = match (awaiting, b.awaiting_since) {
             (true, Some(t)) => Some(t),
             (true, None) => Some(now_ms),
@@ -252,14 +240,13 @@ impl AgentTurns {
     /// 거절한다. 턴이 끝난 뒤의 제출은 받지 않는다(확정할 결과가 바뀌지 않게).
     pub fn submit(
         &self,
-        workspace: u32,
         task: &TaskId,
         attempt: &str,
         token: &str,
         value: Value,
     ) -> Result<SubmitOutcome, (SubmissionRejection, Option<String>)> {
         let mut g = self.lock();
-        let Some(b) = g.values_mut().find(|b| b.is(workspace, task)) else {
+        let Some(b) = g.values_mut().find(|b| b.is(task)) else {
             return Err((SubmissionRejection::NotRunning, None));
         };
         if b.attempt != attempt {
@@ -289,14 +276,13 @@ impl AgentTurns {
     /// 제출한 회차는 선언하지 못한다(제출은 마지막 턴에서 한 번만 생긴다).
     pub fn declare_check(
         &self,
-        workspace: u32,
         task: &TaskId,
         attempt: &str,
         token: &str,
         session: Option<u32>,
     ) -> Result<(), (SubmissionRejection, Option<String>)> {
         let g = self.lock();
-        let Some((surface, b)) = g.iter().find(|(_, b)| b.is(workspace, task)) else {
+        let Some((surface, b)) = g.iter().find(|(_, b)| b.is(task)) else {
             return Err((SubmissionRejection::NotRunning, None));
         };
         let current = || Some(b.attempt.clone());
@@ -319,9 +305,9 @@ impl AgentTurns {
     }
 
     /// 저장소가 연 대기를 회차에 적는다. 같은 대기를 다시 적어도 그대로다.
-    pub fn note_declared(&self, workspace: u32, task: &TaskId, wait_id: &str, now_ms: u64) {
+    pub fn note_declared(&self, task: &TaskId, wait_id: &str, now_ms: u64) {
         let mut g = self.lock();
-        let Some(b) = g.values_mut().find(|b| b.is(workspace, task)) else {
+        let Some(b) = g.values_mut().find(|b| b.is(task)) else {
             return;
         };
         if b.input.as_ref().is_some_and(|i| i.wait_id == wait_id) {
@@ -336,9 +322,9 @@ impl AgentTurns {
 
     /// 답을 받은 회차의 다음 턴을 연다. 새 표지를 받고, 시작·종료 표시를 비우고, 기다린 시간을
     /// 기한에서 뺀다. 제출은 그대로 둔다. 선언한 대기가 없으면 아무것도 하지 않고 `false` 다.
-    pub fn open_next_turn(&self, workspace: u32, task: &TaskId, marker: &str, now_ms: u64) -> bool {
+    pub fn open_next_turn(&self, task: &TaskId, marker: &str, now_ms: u64) -> bool {
         let mut g = self.lock();
-        let Some(b) = g.values_mut().find(|b| b.is(workspace, task)) else {
+        let Some(b) = g.values_mut().find(|b| b.is(task)) else {
             return false;
         };
         let Some(input) = b.input.take() else {

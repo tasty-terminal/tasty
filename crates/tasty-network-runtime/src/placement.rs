@@ -248,7 +248,7 @@ impl NetworkNodes {
             .as_array()
             .ok_or_else(|| unexpected(method))?;
         match runs.first() {
-            Some(run) => run["id"]
+            Some(run) => run["run_id"]
                 .as_str()
                 .map(|id| Ok(id.to_string()))
                 .ok_or_else(|| unexpected(method)),
@@ -271,7 +271,7 @@ impl NetworkNodes {
     }
 
     pub(crate) fn view(&self, node: &str, id: &str) -> Result<Value, Failure> {
-        let params = json!({"id": id, "format": "json"});
+        let params = json!({ "run_id": id });
         self.ask(node, "agent.workflow_get", params, None, REQUEST_WAIT)
     }
 
@@ -456,7 +456,7 @@ impl WorkflowNodes for NetworkNodes {
         if answer["admission"] == "busy" {
             return Ok(Submitted::Busy);
         }
-        if answer["id"].is_string() {
+        if answer["run_id"].is_string() {
             Ok(Submitted::Accepted)
         } else {
             Err(unexpected(method))
@@ -478,24 +478,25 @@ impl WorkflowNodes for NetworkNodes {
     }
 
     fn cancel(&self, node: &str, key: &str) -> Result<(), Failure> {
-        let Some(view) = self.read(node, key)? else {
+        let Some(id) = self.known(node, key)? else {
             return Ok(());
         };
-        let tasks = view["run"]["jobs"]
+        let view = self.view(node, &id)?;
+        let slots = view["workflow"]["jobs"]
             .as_array()
             .into_iter()
             .flatten()
-            .filter_map(|job| job["task_ids"].as_array())
+            .filter_map(|job| job["slots"].as_array())
             .flatten();
         let (mut taken, mut refused) = (false, None);
-        for task in tasks {
-            let params = json!({ "id": task });
-            match self.ask(node, "agent.task_cancel", params, None, REQUEST_WAIT) {
+        for slot in slots {
+            let params = json!({ "run_id": id, "slot": slot["id"] });
+            match self.ask(node, "agent.workflow_cancel", params, None, REQUEST_WAIT) {
                 Ok(_) => taken = true,
                 Err(failure) => refused = Some(failure),
             }
         }
-        // 이미 끝난 task의 취소는 거절된다. 하나라도 받았으면 나머지는 끝난 것이거나 다음에 다시 보낸다.
+        // 이미 끝난 자리의 취소는 거절된다. 하나라도 받았으면 나머지는 끝난 것이거나 다음에 다시 보낸다.
         match refused {
             Some(failure) if !taken => Err(failure),
             _ => Ok(()),
@@ -506,7 +507,7 @@ impl WorkflowNodes for NetworkNodes {
         let Some(id) = self.known(node, key)? else {
             return Ok(true);
         };
-        match self.preview_delete(node, id.strip_prefix("w:").unwrap_or(&id), None) {
+        match self.preview_delete(node, &id, None) {
             Ok(()) => Ok(true),
             // 방금 찾은 실행이므로 인자 오류는 정리 중이라는 거절이다.
             Err(Failure::Answered {

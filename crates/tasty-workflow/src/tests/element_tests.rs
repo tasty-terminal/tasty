@@ -262,3 +262,26 @@ fn a_run_input_supplies_the_source_of_an_element() {
         assert_eq!(e.location, "/inputs/where");
     }
 }
+
+/// 회수할 실행의 기록이 지워졌으면 돌려줄 것이 없으므로 다시 전하지 않는다. 답을 못 받은 동안은 남는다.
+#[test]
+fn a_release_for_a_deleted_task_run_is_given_up() {
+    let mut w = World::new();
+    let run = w.graph(vec![taker("assign"), receiver("build", "assign")]);
+    w.engine().cancel_slot(&run, "build").expect("cancel");
+    w.tasks.end("r-0", TaskRunState::Succeeded, Some(json!({})));
+    w.disk.left = Some(1);
+    w.engine().run_finished("r-0").expect("stored");
+    w.disk.left = None;
+    let waiting = |w: &World| {
+        let mut keys = w.disk.entries.keys();
+        keys.any(|k| k.starts_with("tasty.workflow.release."))
+    };
+    w.tasks.down.set(true);
+    assert_eq!(w.reconcile().errors.len(), 1);
+    assert!(waiting(&w));
+    w.tasks.down.set(false);
+    w.tasks.runs.borrow_mut().remove("r-0");
+    assert_eq!(w.reconcile().errors, []);
+    assert!(!waiting(&w));
+}

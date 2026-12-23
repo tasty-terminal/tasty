@@ -50,11 +50,15 @@ impl Mirrors {
         let s = self.links.get(&ws)?;
         Some((s.peer, s.remote_ws, s.capable && s.workflow, s.connected))
     }
+    /// 원격 호스트의 surface 를 보여 주는 로컬 surface. 같은 호스트의 mirror 가 여럿이면 모두 본다.
     pub(super) fn local_id(&self, ws: u32, remote: u32) -> Option<u32> {
+        let host = self.links.get(&ws)?;
         self.links
-            .get(&ws)?
-            .mapping
-            .iter()
+            .values()
+            .filter(|s| {
+                s.peer == host.peer || (s.instance.is_some() && s.instance == host.instance)
+            })
+            .flat_map(|s| &s.mapping)
             .find_map(|(l, r)| (*r == remote).then_some(*l))
     }
 

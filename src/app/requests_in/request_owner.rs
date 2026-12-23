@@ -110,7 +110,7 @@ impl crate::app::engine_registry::SessionRoots {
         } else {
             owner.or(focus)
         };
-        // 창에 없는 workspace 를 문자열로 지정했으면 그 workspace 를 가진 보관 engine 이 먼저다.
+        // 창에 없는 workspace 를 지정했으면 그 workspace 를 가진 보관 engine 이 먼저다.
         let parked = (owner.is_none() && named.is_none())
             .then(|| self.parked_with_workspace_target(&request.params))
             .flatten();
@@ -133,21 +133,46 @@ impl crate::app::engine_registry::SessionRoots {
             main_window_count,
             |rid| self.window_with_resource(order.clone(), rid),
             |target| {
-                if let Ok(id) = target.parse::<u32>()
+                if let Some(id) = target.id
                     && let Some((window, _)) = self
                         .windows_in(order.clone())
                         .find(|(_, e)| e.has_workspace(id))
                 {
                     return Ok(Some(window));
                 }
-                super::super::window_access::find_workspace_by_name(
-                    self.windows_in(order.clone())
-                        .map(|(window, engine)| (window, engine.core)),
-                    target,
-                )
+                target.name.map_or(Ok(None), |name| {
+                    super::super::window_access::find_workspace_by_name(
+                        self.windows_in(order.clone())
+                            .map(|(window, engine)| (window, engine.core)),
+                        name,
+                    )
+                })
             },
         )
     }
+}
+
+/// 요청의 `workspace` 인자가 가리키는 것. 숫자는 id 이고, 문자열은 이름이면서 숫자로 읽히면 id 이기도 하다.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in super::super) struct NamedWorkspace<'a> {
+    pub(in super::super) id: Option<u32>,
+    pub(in super::super) name: Option<&'a str>,
+}
+
+/// 플러그인은 workspace id 를 숫자로, CLI 는 문자열로 보낸다. 어느 쪽도 아니면 지정하지 않은 것이다.
+pub(in super::super) fn named_workspace(params: &serde_json::Value) -> Option<NamedWorkspace<'_>> {
+    let value = params.get("workspace")?;
+    if let Some(name) = value.as_str() {
+        return Some(NamedWorkspace {
+            id: name.parse().ok(),
+            name: Some(name),
+        });
+    }
+    let id = u32::try_from(value.as_u64()?).ok()?;
+    Some(NamedWorkspace {
+        id: Some(id),
+        name: None,
+    })
 }
 
 pub(in super::super) fn unavailable_engine_message(
@@ -175,7 +200,7 @@ fn resolve_request_owner<W>(
     params: &serde_json::Value,
     main_window_count: usize,
     find_main_with_resource: impl FnOnce(crate::core::request_target::ResourceId) -> Option<W>,
-    find_main_with_workspace_target: impl FnOnce(&str) -> Result<Option<W>, String>,
+    find_main_with_workspace_target: impl FnOnce(NamedWorkspace<'_>) -> Result<Option<W>, String>,
 ) -> Result<Option<W>, String> {
     let named = request_resource_id(method, params);
     if let Some(rid) = named {
@@ -187,7 +212,7 @@ fn resolve_request_owner<W>(
     if names_a_usable_meta_surface(method, params) {
         return Ok(None);
     }
-    if let Some(target) = params.get("workspace").and_then(|v| v.as_str()) {
+    if let Some(target) = named_workspace(params) {
         return find_main_with_workspace_target(target);
     }
     if external_parent_requires_workspace(method, main_window_count, params) {
@@ -391,6 +416,45 @@ mod tests {
                 "{method}"
             );
         }
+    }
+
+    #[test]
+    fn a_workspace_is_named_by_a_number_or_by_text() {
+        let named = |value: serde_json::Value| {
+            let params = serde_json::json!({ "workspace": value });
+            named_workspace(&params).map(|w| (w.id, w.name.map(str::to_owned)))
+        };
+        assert_eq!(named(serde_json::json!(7)), Some((Some(7), None)));
+        assert_eq!(
+            named(serde_json::json!("7")),
+            Some((Some(7), Some("7".to_owned())))
+        );
+        assert_eq!(
+            named(serde_json::json!("main")),
+            Some((None, Some("main".to_owned())))
+        );
+        for unusable in [
+            serde_json::json!(null),
+            serde_json::json!(-1),
+            serde_json::json!(u64::from(u32::MAX) + 1),
+        ] {
+            assert_eq!(named(unusable.clone()), None, "{unusable}");
+        }
+        assert_eq!(named_workspace(&serde_json::json!({})), None);
+    }
+
+    /// 플러그인이 숫자로 준 workspace 도 그것을 가진 창을 찾는 데 쓴다.
+    #[test]
+    fn a_numeric_workspace_is_looked_up_like_a_named_one() {
+        let params = serde_json::json!({ "workspace": 7 });
+        let owner = resolve_request_owner(
+            "attach.agent_target",
+            &params,
+            2,
+            |_| None::<u8>,
+            |target| Ok((target.id == Some(7)).then_some(NAMED_WINDOW)),
+        );
+        assert_eq!(owner, Ok(Some(NAMED_WINDOW)));
     }
 
     #[test]

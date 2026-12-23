@@ -1,22 +1,27 @@
 //! Bounded read requests and receipts. No store, worker or mutable engine escapes to a View.
+#[cfg(test)]
+pub(crate) mod fixtures;
+pub(crate) mod summary;
+
 use super::journaling::journal_product::EngineBinding;
+pub(crate) use crate::remote::graph_hop::host_workflows::{HostWorkflows, TaskDefs, def_key};
 use std::cell::RefCell;
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::sync::{Arc, Weak, mpsc};
 
 const MAX_QUEUED: usize = 16;
 
-pub(crate) struct WorkspaceSnapshot {
-    pub(crate) id: u32,
-    pub(crate) tasks: Vec<tasty_agent::Task>,
-    pub(crate) workflows: Vec<tasty_agent::WorkflowSummary>,
-    /// 실행(`kind: run`)마다의 job 층. 원격에서 받은 스냅샷에는 없다.
-    pub(crate) runs: Vec<tasty_agent::task::RunView>,
-    /// 예산 게이트가 사유를 붙여 미룬 task. 예산이 없으면 비어 있고, 대기를 싣지 않는 옛 원격에서 받은 스냅샷도 비어 있다.
-    pub(crate) budget_waits: Vec<tasty_agent::budget::TaskWait>,
-    pub(crate) runner: (bool, bool),
+/// 읽을 호스트.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum HostRef {
+    /// 이 호스트.
+    Local,
+    /// 이 mirror workspace 가 보여 주는 원격 호스트.
+    Mirror(u32),
 }
-pub(crate) type Snapshot = Vec<WorkspaceSnapshot>;
+
+/// 읽은 호스트마다 하나. 같은 원격 호스트를 여러 mirror 가 보여 주면 실행은 먼저 읽은 쪽에만 남는다.
+pub(crate) type Snapshot = Vec<(HostRef, HostWorkflows)>;
 
 #[derive(Debug)]
 pub(crate) enum ReadError {
@@ -60,6 +65,8 @@ impl std::fmt::Display for ReadError {
     }
 }
 pub(crate) type ReadResult = Result<Snapshot, ReadError>;
+/// 이 호스트를 읽은 답.
+pub(crate) type LocalResult = Result<HostWorkflows, ReadError>;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct BindingKey(Option<(String, String, u64, u64)>);
@@ -122,53 +129,31 @@ impl WorkflowSource<'_> {
         query.source.ptr_eq(&Arc::downgrade(&self.queue.identity))
             && query.binding == BindingKey::capture(self.binding)
     }
-    pub(crate) fn request(&self, workspaces: Vec<u32>) -> WorkflowQuery {
-        self.request_with_mirrors(workspaces, Vec::new())
-    }
-    pub(crate) fn request_with_mirrors(
-        &self,
-        workspaces: Vec<u32>,
-        mirrors: Vec<u32>,
-    ) -> WorkflowQuery {
-        self.enqueue(workspaces, mirrors, false)
-    }
-    /// 이 호스트의 task 기록 전체를 읽는다. `workspaces` 에 더해, 기록이 지정한 workspace 를 모두 읽는다
-    /// (지금 없는 workspace 포함).
-    pub(crate) fn request_host(&self, workspaces: Vec<u32>, mirrors: Vec<u32>) -> WorkflowQuery {
-        self.enqueue(workspaces, mirrors, true)
-    }
-    fn enqueue(&self, workspaces: Vec<u32>, mirrors: Vec<u32>, host: bool) -> WorkflowQuery {
+    /// 이 호스트(`local`)와 `mirrors` 가 보여 주는 원격 호스트의 실행을 읽는다.
+    pub(crate) fn request(&self, local: bool, mirrors: Vec<u32>) -> WorkflowQuery {
         let (reply, receiver) = mpsc::sync_channel(1);
         let lifetime = Arc::new(());
         let source = Arc::downgrade(&self.queue.identity);
         let binding = BindingKey::capture(self.binding);
-        let remote_only = !host && workspaces.is_empty() && !mirrors.is_empty();
-        let pending = if remote_only {
-            assert!(reply.send(Ok(Vec::new())).is_ok(), "live query receiver");
-            None
-        } else {
-            self.queue.enqueue(PendingRead {
-                workspaces,
-                host,
-                reply,
-                lifetime: Arc::downgrade(&lifetime),
-                source: source.clone(),
-                binding: binding.clone(),
-                #[cfg(test)]
-                waiting: Arc::new(std::sync::atomic::AtomicBool::new(false)),
-            })
-        };
+        let pending = local.then(|| PendingRead {
+            reply,
+            lifetime: Arc::downgrade(&lifetime),
+            source: source.clone(),
+            binding: binding.clone(),
+            #[cfg(test)]
+            waiting: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        });
         WorkflowQuery {
             source,
             binding,
             lifetime: Some(lifetime),
-            receiver,
+            receiver: local.then_some(receiver),
             mirrors,
-            collected: None,
+            collected: Vec::new(),
             remote_failures: Vec::new(),
-            local_requested: !remote_only,
+            local_requested: local,
             deadline: std::time::Instant::now() + std::time::Duration::from_secs(6),
-            pending,
+            pending: pending.and_then(|request| self.queue.enqueue(request)),
             finished: false,
         }
     }
@@ -178,9 +163,10 @@ pub(crate) struct WorkflowQuery {
     source: Weak<()>,
     binding: BindingKey,
     lifetime: Option<Arc<()>>,
-    receiver: mpsc::Receiver<ReadResult>,
+    /// 이 호스트의 답을 기다리는 동안만 있다.
+    receiver: Option<mpsc::Receiver<LocalResult>>,
     mirrors: Vec<u32>,
-    collected: Option<Snapshot>,
+    collected: Snapshot,
     remote_failures: Vec<(u32, tasty_ipc::graph_hop::Gap)>,
     local_requested: bool,
     deadline: std::time::Instant,
@@ -200,6 +186,11 @@ impl WorkflowQuery {
     pub(crate) fn fail_mirror(&mut self, workspace: u32, reason: tasty_ipc::graph_hop::Gap) {
         self.remote_failures.push((workspace, reason));
     }
+    /// 시험: mirror 하나를 이 답으로 읽은 조회로 만든다.
+    #[cfg(test)]
+    pub(crate) fn answer_mirror(&mut self, workspace: u32, host: HostWorkflows) {
+        self.collected.push((HostRef::Mirror(workspace), host));
+    }
     pub(crate) fn poll(&mut self, source: WorkflowSource<'_>) -> Option<ReadResult> {
         if self.finished {
             return None;
@@ -213,28 +204,31 @@ impl WorkflowQuery {
         if let Some(request) = self.pending.take() {
             self.pending = source.queue.enqueue(request);
         }
-        if self.collected.is_none() {
-            match self.receiver.try_recv() {
-                Ok(Ok(snap)) => self.collected = Some(snap),
-                Ok(Err(e)) => {
-                    self.finished = true;
-                    self.lifetime = None;
-                    return Some(Err(e));
+        if let Some(receiver) = &self.receiver {
+            let failed = match receiver.try_recv() {
+                Ok(Ok(host)) => {
+                    self.collected.push((HostRef::Local, host));
+                    None
                 }
+                Ok(Err(e)) => Some(e),
                 Err(mpsc::TryRecvError::Empty) => return None,
                 Err(mpsc::TryRecvError::Disconnected) => {
-                    self.finished = true;
-                    self.lifetime = None;
-                    return Some(Err("Workflow query worker disconnected".into()));
+                    Some("Workflow query worker disconnected".into())
                 }
+            };
+            self.receiver = None;
+            if let Some(error) = failed {
+                self.finished = true;
+                self.lifetime = None;
+                return Some(Err(error));
             }
         }
-        let snapshots = self.collected.as_mut().expect("received local snapshots");
+        let hosts = &mut self.collected;
         use tasty_ipc::graph_hop::Gap;
-        self.mirrors.retain(
-            |ws| match crate::remote::graph_hop::workflows::workspace(*ws) {
-                Some(Ok(snap)) => {
-                    snapshots.push(snap);
+        self.mirrors
+            .retain(|ws| match crate::remote::graph_hop::workflows::host(*ws) {
+                Some(Ok(host)) => {
+                    hosts.push((HostRef::Mirror(*ws), host));
                     false
                 }
                 Some(Err(Gap::Pending)) if std::time::Instant::now() < self.deadline => true,
@@ -247,30 +241,30 @@ impl WorkflowQuery {
                     self.remote_failures.push((*ws, reason));
                     false
                 }
-            },
-        );
+            });
         if !self.mirrors.is_empty() {
             return None;
         }
         self.finished = true;
         self.lifetime = None;
         if !self.local_requested
-            && snapshots.is_empty()
+            && hosts.is_empty()
             && let Some(&(_, error)) = self.remote_failures.first()
         {
             return Some(Err(ReadError::Remote(error)));
         }
-        Some(Ok(self.collected.take().expect("completed snapshots")))
+        let mut seen = HashSet::new();
+        for (_, host) in hosts.iter_mut() {
+            host.runs.retain(|run| seen.insert(run.run_id.clone()));
+        }
+        Some(Ok(std::mem::take(hosts)))
     }
 }
 
 pub(crate) struct PendingRead {
     #[cfg(test)]
     pub(crate) waiting: Arc<std::sync::atomic::AtomicBool>,
-    pub(crate) workspaces: Vec<u32>,
-    /// 기록이 지정한 workspace 를 모두 더해 읽는다.
-    pub(crate) host: bool,
-    reply: mpsc::SyncSender<ReadResult>,
+    reply: mpsc::SyncSender<LocalResult>,
     lifetime: Weak<()>,
     source: Weak<()>,
     binding: BindingKey,
@@ -301,7 +295,7 @@ impl PendingRead {
     pub(crate) fn is_live(&self) -> bool {
         self.lifetime.strong_count() != 0 && self.source.strong_count() != 0
     }
-    pub(crate) fn complete(self, result: ReadResult) {
+    pub(crate) fn complete(self, result: LocalResult) {
         if self.is_live() && self.reply.send(result).is_err() {
             tracing::debug!("Workflow result discarded after its receipt closed");
         }
@@ -326,12 +320,12 @@ mod tests {
         let queue = WorkflowReadQueue::default();
         let old = binding(1);
         let current = binding(2);
-        let mut query = queue.source(Some(&old)).request(vec![1]);
+        let mut query = queue.source(Some(&old)).request(true, Vec::new());
         let work = queue.take(Some(&old)).unwrap();
         assert!(work.is_live());
         assert!(query.poll(queue.source(Some(&current))).unwrap().is_err());
         assert!(!work.is_live());
-        work.complete(Ok(Vec::new()));
+        work.complete(Ok(HostWorkflows::default()));
         assert!(query.poll(queue.source(Some(&current))).is_none());
     }
     #[test]
@@ -339,7 +333,7 @@ mod tests {
         let old = WorkflowReadQueue::default();
         let new = WorkflowReadQueue::default();
         let binding = binding(1);
-        let mut query = old.source(Some(&binding)).request(vec![1]);
+        let mut query = old.source(Some(&binding)).request(true, Vec::new());
         let work = old.take(Some(&binding)).unwrap();
         assert!(!new.source(Some(&binding)).matches(&query));
         drop(old);
@@ -353,11 +347,14 @@ mod tests {
         let queue = WorkflowReadQueue::default();
         let source = queue.source(None);
         let unlinked = u32::MAX;
-        let mut query = source.request_with_mirrors(vec![1], vec![unlinked]);
-        queue.take(None).unwrap().complete(Ok(Vec::new()));
+        let mut query = source.request(true, vec![unlinked]);
+        queue
+            .take(None)
+            .unwrap()
+            .complete(Ok(HostWorkflows::default()));
         assert!(query.poll(source).unwrap().is_ok());
         assert_eq!(query.remote_failures(), [(unlinked, Gap::Disconnected)]);
-        let mut remote_only = source.request_with_mirrors(Vec::new(), vec![unlinked]);
+        let mut remote_only = source.request(false, vec![unlinked]);
         assert!(matches!(
             remote_only.poll(source),
             Some(Err(ReadError::Remote(Gap::Disconnected)))
@@ -367,17 +364,21 @@ mod tests {
     fn full_queue_retries_without_losing_the_receipt_and_dropped_queries_free_capacity() {
         let queue = WorkflowReadQueue::default();
         let source = queue.source(None);
-        let mut queries: Vec<_> = (0..MAX_QUEUED).map(|_| source.request(vec![1])).collect();
-        let mut extra = source.request(vec![2]);
+        let mut queries: Vec<_> = (0..MAX_QUEUED)
+            .map(|_| source.request(true, Vec::new()))
+            .collect();
+        let mut extra = source.request(true, Vec::new());
         assert!(extra.pending.is_some());
         assert_eq!(queue.pending.borrow().len(), MAX_QUEUED);
         queries.clear();
         assert!(extra.poll(source).is_none());
         assert!(extra.pending.is_none());
         let work = queue.take(None).unwrap();
-        assert_eq!(work.workspaces, vec![2]);
-        work.complete(Ok(Vec::new()));
-        assert!(extra.poll(source).unwrap().unwrap().is_empty());
+        work.complete(Ok(HostWorkflows::default()));
+        assert_eq!(
+            extra.poll(source).unwrap().unwrap(),
+            [(HostRef::Local, HostWorkflows::default())]
+        );
         assert!(extra.poll(source).is_none());
     }
 }

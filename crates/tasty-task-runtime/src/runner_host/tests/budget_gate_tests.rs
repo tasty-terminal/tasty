@@ -1,17 +1,15 @@
 //! dispatch 게이트가 task 의 조건(풀 요소·이름 붙인 한도·예산)을 한꺼번에 차지하는지. 하나라도 모자라면
 //! Deferred 이고, 기다리는 task 는 요소도 예약도 쥐지 않는다. 기다리지 않는 task 는 실패한다.
 
-use std::sync::atomic::AtomicU64;
-
 use tasty_agent::budget::{self, Amount, Budget, EntryOrigin, EntryState, LedgerStore};
 use tasty_agent::runner::{DispatchOutcome, TaskExecutor};
-use tasty_agent::task::TaskCreateOpts;
-use tasty_agent::{OnFailure, Task, TaskCommand, TaskStore};
+use tasty_agent::{Task, TaskStore};
 use tasty_memory::{HOST_OWNER, MemoryStorage};
 
 use super::HostExecutor;
 use super::tests::fresh_ctx;
 use crate::pool::fixture::{define_slots, holders, outsider_takes, task_takes, wants};
+use crate::test_runs::{run_of, stored};
 
 const GI: u32 = 1024;
 
@@ -23,49 +21,32 @@ fn mem_budget(gib: u32) -> Budget {
 }
 
 /// 바로 성공으로 끝나는 명령. Windows 에는 `true` 실행 파일이 없다.
-fn succeeding_command() -> Vec<String> {
-    let argv: &[&str] = if cfg!(windows) {
+fn succeeding_command() -> &'static [&'static str] {
+    if cfg!(windows) {
         &["cmd", "/C", "exit", "0"]
     } else {
         &["true"]
-    };
-    argv.iter().map(|arg| arg.to_string()).collect()
+    }
 }
 
 fn create(mem: &mut dyn MemoryStorage, metadata: serde_json::Value) -> Task {
     create_wanting(mem, metadata, &[])
 }
 
-/// 풀마다 요소 하나를 그 풀 이름의 입력으로 받는 task.
+/// 풀마다 요소 하나를 그 풀 이름의 입력으로 받는 task. 부를 때마다 새 실행이다.
 fn create_wanting(
     mem: &mut dyn MemoryStorage,
     metadata: serde_json::Value,
     pools: &[&str],
 ) -> Task {
-    let seq = AtomicU64::new(0);
-    let mut contract = None;
-    for pool in pools {
-        wants(&mut contract, pool, pool);
-    }
-    let opts = TaskCreateOpts {
-        workspace_id: 1,
-        name: "build".into(),
-        command: TaskCommand::Run {
-            command: succeeding_command(),
-            cwd: None,
-        },
-        depends_on: vec![],
-        on_failure: OnFailure::Abort,
-        metadata,
-        now_ms: 1,
-        created_by_surface: None,
-    };
-    let mut store = TaskStore::new(mem, HOST_OWNER, &seq);
-    match contract {
-        Some(contract) => store.create_typed(opts, contract),
-        None => store.create(opts),
-    }
-    .unwrap()
+    let earlier = TaskStore::read_runs(&*mem).expect("the stored runs").len();
+    let content = serde_json::json!({
+        "command": {"kind": "run", "command": succeeding_command()},
+        "metadata": metadata,
+    });
+    let run = run_of(&format!("tr-build-{earlier}"), content);
+    let run = pools.iter().fold(run, |run, pool| wants(run, pool, pool));
+    stored(mem, run)
 }
 
 /// 외부 예약으로 예산을 채운다.
@@ -291,6 +272,43 @@ fn a_task_that_does_not_wait_fails_on_a_budget_shortage_and_returns_its_elements
     assert!(outsider_takes(&ctx.pools, "build", 7).is_some());
 }
 
+/// 기다리지 않고 실패한 task 의 대기 항목은 그 자리에서 없어진다. 남으면 뒤에 온 task 가 빈 몫을 두고도 그
+/// 항목의 뒤에 줄을 선다.
+#[test]
+fn a_task_that_failed_without_waiting_does_not_stand_before_later_ones() {
+    use tasty_agent::task::placed;
+    let on_unavailable = serde_json::json!({"on_unavailable": "fail"});
+    let at_once = serde_json::json!({placed::ADMISSION_KEY: placed::ADMISSION_TRY});
+    for (policy, pools) in [
+        (&on_unavailable, &[][..]),
+        (&at_once, &[][..]),
+        // 예산은 승인받았지만 빈 요소가 없어 예약을 대기로 되돌린 경우다.
+        (&at_once, &["build"][..]),
+    ] {
+        let (td, ctx) = fresh_ctx();
+        ctx.budget.set_budget(mem_budget(4));
+        define_slots(&ctx.pools, td.path(), "build", 1);
+        outsider_takes(&ctx.pools, "build", 7).expect("the only element");
+        let mut metadata = policy.clone();
+        metadata["resources"] = serde_json::json!({"memory": "3Gi"});
+        let refused = ctx.with_store(|mem| {
+            if pools.is_empty() {
+                fill(mem, mem_budget(4), 2);
+            }
+            create_wanting(mem, metadata, pools)
+        });
+        let mut exec = HostExecutor::new(ctx.clone());
+        assert!(matches!(
+            exec.dispatch(&refused),
+            DispatchOutcome::PermanentFail(_)
+        ));
+        ctx.with_store(|mem| assert_eq!(runner_entries(mem), vec![], "{policy} {pools:?}"));
+        let later = serde_json::json!({"resources": {"memory": "1Gi"}, "on_unavailable": "fail"});
+        let later = ctx.with_store(|mem| create(mem, later));
+        assert_eq!(exec.try_acquire_budget(&later), Ok(true));
+    }
+}
+
 #[test]
 fn a_task_without_resources_does_not_touch_the_ledger() {
     let (_td, ctx) = fresh_ctx();
@@ -387,8 +405,7 @@ fn the_runner_tick_drops_waiting_entries_of_tasks_that_left_ready() {
     crate::budget::prune_waiting(&ctx, 1, Default::default());
     ctx.with_store(|mem| assert_eq!(runner_entries(mem).len(), 1, "still Ready"));
     ctx.with_store(|mem| {
-        let seq = AtomicU64::new(0);
-        TaskStore::new(mem, HOST_OWNER, &seq)
+        TaskStore::new(mem, HOST_OWNER)
             .cancel(1, &task.id, 2)
             .unwrap();
     });
@@ -517,11 +534,9 @@ fn granted_running(ctx: &super::RunnerContext, exec: &mut HostExecutor) -> Task 
         ctx.with_store(|mem| create(mem, serde_json::json!({"resources": {"memory": "1Gi"}})));
     assert_eq!(exec.try_acquire_budget(&task), Ok(true));
     ctx.with_store(|mem| {
-        let seq = AtomicU64::new(100);
-        TaskStore::new(mem, HOST_OWNER, &seq)
+        TaskStore::new(mem, HOST_OWNER)
             .set_state(1, &task.id, tasty_agent::TaskState::Running, 2)
             .unwrap()
-            .0
     })
 }
 
@@ -565,7 +580,10 @@ fn a_restart_keeps_a_reservation_whose_task_cannot_be_read() {
             .list(&scope, &tasty_memory::ListOpts::default())
             .unwrap()
             .into_iter()
-            .find(|e| e.key.contains("task") && e.key.contains(task.id.as_str()))
+            .find(|e| {
+                // 요청 키의 색인은 실행 id 만 담는다.
+                e.key.ends_with(task.id.as_str()) && !e.key.contains(".key.")
+            })
             .expect("task key");
         mem.put(
             HOST_OWNER,

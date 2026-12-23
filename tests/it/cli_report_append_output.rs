@@ -57,7 +57,7 @@ fn append(answer: serde_json::Value) -> Output {
             "report",
             "append",
             "--address",
-            "1/1/run/0123/a",
+            "tr-1.1.0123.run",
             "note",
         ])
         .stdin(Stdio::null())

@@ -4,73 +4,33 @@ use serde_json::{Value, json};
 use tasty_ipc::caller::CallerContext;
 use tasty_ipc::protocol::JsonRpcResponse;
 
-use super::super::cli_entry_tests::test_core_builder;
+use super::host::{Host, WS, ok, refused};
 
-type Memory = std::sync::Arc<std::sync::Mutex<tasty_memory::MemoryStore>>;
-
-fn core() -> (crate::app::services::AppServices, Memory) {
-    let store = tasty_memory::MemoryStore::open_in_memory().expect("store");
-    let memory: Memory = std::sync::Arc::new(std::sync::Mutex::new(store));
-    let core = test_core_builder()
-        .with_memory(memory.clone())
-        .build()
-        .expect("core");
-    (core, memory)
+/// human_input task 를 `running` 으로 만든 호스트와 그 task 실행.
+fn waiting(command: Value) -> (Host, String) {
+    let mut host = Host::new();
+    let task_run = host.task_run(json!({ "command": command }));
+    host.start(&task_run);
+    (host, task_run)
 }
 
-fn call_as(
-    core: &mut crate::app::services::AppServices,
-    caller: &CallerContext,
-    method: &str,
-    params: Value,
-) -> JsonRpcResponse {
-    let (mut state, mut engine_session) = crate::state::tests::test_state();
-    let mut engine = engine_session.borrow_mut();
-    let req = tasty_ipc::protocol::JsonRpcRequest {
-        caller_agent_id: None,
-        response_timeout_ms: None,
-        idempotency_key: None,
-        session_token: None,
-        jsonrpc: "2.0".into(),
-        id: Some(json!(1)),
-        method: method.into(),
-        params,
-    };
-    super::super::handle_with_caller(core, &mut state, &mut engine, &req, caller)
+fn answer(host: &mut Host, task_run: &str, wait: &str, extra: Value) -> JsonRpcResponse {
+    let mut params = json!({"id": task_run, "wait_id": wait});
+    if let (Some(params), Value::Object(extra)) = (params.as_object_mut(), extra) {
+        params.extend(extra);
+    }
+    host.call("agent.task_answer", params)
 }
 
-fn call(
-    core: &mut crate::app::services::AppServices,
-    method: &str,
-    params: Value,
-) -> JsonRpcResponse {
-    call_as(core, &CallerContext::local(), method, params)
+fn card(host: &mut Host, task_run: &str) -> Value {
+    host.ok("agent.task_get", json!({ "id": task_run }))["task"].clone()
 }
 
-fn ok(resp: JsonRpcResponse) -> Value {
-    resp.result
-        .unwrap_or_else(|| panic!("expected success: {:?}", resp.error))
-}
-
-/// 오류 코드와 `data`.
-fn refused(resp: JsonRpcResponse) -> (i64, Value) {
-    let e = resp.error.expect("expected an error");
-    (e.code.into(), e.data.unwrap_or(Value::Null))
-}
-
-/// human_input task `ask` 를 제출하고 runner 의 Running 전이를 저장소로 만든다.
-fn waiting(core: &mut crate::app::services::AppServices, memory: &Memory, command: Value) {
-    ok(call(
-        core,
-        "agent.task_graph_submit",
-        json!({"graph": {"contract_version": 2, "durability": "best_effort",
-            "tasks": [{"id": "ask", "command": command}]}}),
-    ));
-    let mut mem = memory.lock().expect("memory");
-    let seq = std::sync::atomic::AtomicU64::new(5000);
-    tasty_agent::TaskStore::new(&mut *mem, tasty_memory::HOST_OWNER, &seq)
-        .set_state(1, &"ask".to_string(), tasty_agent::TaskState::Running, 1)
-        .expect("running");
+/// 닫힌 대기의 기록.
+fn closed(host: &Host, task_run: &str) -> Value {
+    let id = task_run.to_string();
+    let task = host.store(|s| s.get(WS, &id)).expect("read").expect("task");
+    json!(task.attempt.expect("attempt").input_waits_closed[0])
 }
 
 fn choices() -> Value {
@@ -80,187 +40,116 @@ fn choices() -> Value {
 
 #[test]
 fn an_answer_ends_the_task_and_a_second_answer_is_refused_with_the_recorded_one() {
-    let (mut core, memory) = core();
-    waiting(&mut core, &memory, choices());
+    let (mut host, task_run) = waiting(choices());
 
-    let answered = ok(call(
-        &mut core,
-        "agent.task_answer",
-        json!({"workspace_id": 1, "id": "ask", "wait_id": "1.1", "choice": "pass", "comment": "ok"}),
-    ));
-    assert_eq!(
-        answered["answer"],
-        json!({"choice": "pass", "comment": "ok"})
-    );
-    assert_eq!(answered["wait_id"], json!("1.1"));
-    assert_eq!(answered["task"]["state"]["kind"], json!("succeeded"));
+    let given = json!({"choice": "pass", "comment": "ok"});
+    let answered = ok(answer(&mut host, &task_run, "1.1", given.clone()));
+    assert_eq!(answered["answer"], given);
+    assert_eq!(answered["wait_id"], "1.1");
+    assert_eq!(answered["task"]["state"]["kind"], "succeeded");
+    assert_eq!(card(&mut host, &task_run)["state"]["kind"], "succeeded");
 
-    let got = ok(call(
-        &mut core,
-        "agent.task_get",
-        json!({"workspace_id": 1, "id": "ask"}),
-    ));
-    assert_eq!(got["state"]["kind"], json!("succeeded"), "{got}");
-
-    let (code, data) = refused(call(
-        &mut core,
-        "agent.task_answer",
-        json!({"workspace_id": 1, "id": "ask", "wait_id": "1.1", "choice": "revise"}),
-    ));
+    let again = answer(&mut host, &task_run, "1.1", json!({"choice": "revise"}));
+    let (code, data) = refused(again);
     assert_eq!(code, -32025);
-    assert_eq!(data["reason"], json!("already_answered"));
-    assert_eq!(data["answer"], json!({"choice": "pass", "comment": "ok"}));
+    assert_eq!(data["reason"], "already_answered");
+    assert_eq!(data["answer"], given);
     assert_eq!(data["by"], json!({"kind": "user"}));
 }
 
 #[test]
 fn every_read_shows_what_the_wait_asks_and_the_command_that_answers_it() {
-    let (mut core, memory) = core();
-    waiting(&mut core, &memory, choices());
-    let expected = json!({
-        "source": "node", "prompt": "Ship it?", "since": 1, "wait_id": "1.1",
-        "choices": [{"key": "pass"}, {"key": "revise"}],
-        "answer_command":
-            "tasty agent task-answer --id ask --wait-id 1.1 --choice <pass|revise>",
-    });
+    let (mut host, task_run) = waiting(choices());
+    let command =
+        format!("tasty agent task-answer --id {task_run} --wait-id 1.1 --choice <pass|revise>");
 
-    let got = ok(call(
-        &mut core,
-        "agent.task_get",
-        json!({"workspace_id": 1, "id": "ask"}),
-    ));
-    assert_eq!(got["phase"], json!("awaiting_input"));
-    assert_eq!(got["awaiting_input"], expected);
-
-    let listed = ok(call(
-        &mut core,
-        "agent.task_list",
-        json!({"workspace_id": 1}),
-    ));
-    assert_eq!(listed["tasks"][0]["awaiting_input"], expected);
-
-    let workflows = ok(call(
-        &mut core,
-        "agent.workflow_list",
-        json!({"workspace_id": 1}),
-    ));
-    let summary = &workflows["workflows"][0];
-    assert_eq!(
-        summary["state_counts"]["awaiting_input"],
-        json!(1),
-        "{summary}"
-    );
-    let graph = ok(call(
-        &mut core,
-        "agent.workflow_get",
-        json!({"workspace_id": 1, "id": summary["id"], "format": "json"}),
-    ));
-    assert_eq!(graph["nodes"][0]["awaiting_input"], expected, "{graph}");
+    let got = card(&mut host, &task_run);
+    let listed = host.ok("agent.task_list", json!({}))["tasks"][0].clone();
+    let workflows = host.ok("agent.workflow_list", json!({"include_tasks": true}));
+    let run = workflows["workflows"][0]["run_id"].clone();
+    let workflow = host.ok("agent.workflow_get", json!({ "run_id": run }));
+    for card in [
+        &got,
+        &listed,
+        &workflows["task_runs"][&task_run],
+        &workflow["task_runs"][&task_run],
+    ] {
+        let wait = &card["input_wait"];
+        assert_eq!(wait["prompt"], "Ship it?", "{card}");
+        assert_eq!(wait["wait_id"], "1.1");
+        assert_eq!(wait["choices"], choices()["choices"]);
+        assert_eq!(card["answer_command"], json!(command));
+    }
 
     // 답한 뒤에는 표시가 사라진다.
-    ok(call(
-        &mut core,
-        "agent.task_answer",
-        json!({"workspace_id": 1, "id": "ask", "wait_id": "1.1", "choice": "pass"}),
+    ok(answer(
+        &mut host,
+        &task_run,
+        "1.1",
+        json!({"choice": "pass"}),
     ));
-    let got = ok(call(
-        &mut core,
-        "agent.task_get",
-        json!({"workspace_id": 1, "id": "ask"}),
-    ));
-    assert_eq!(got.get("awaiting_input"), None);
-    assert_eq!(got.get("phase"), None);
+    let got = card(&mut host, &task_run);
+    assert_eq!(got.get("input_wait"), None);
+    assert_eq!(got.get("answer_command"), None);
 }
 
 #[test]
 fn refused_answers_carry_the_reason_and_write_nothing() {
-    let (mut core, memory) = core();
-    waiting(&mut core, &memory, choices());
-    let answer = |core: &mut crate::app::services::AppServices, extra: Value| {
-        let mut params = json!({"workspace_id": 1, "id": "ask", "wait_id": "1.1"});
-        if let (Some(p), Value::Object(e)) = (params.as_object_mut(), extra) {
-            p.extend(e);
-        }
-        call(core, "agent.task_answer", params)
-    };
+    let (mut host, task_run) = waiting(choices());
 
     // 인자 모양: 둘 중 정확히 하나.
     for extra in [json!({}), json!({"answer": "x", "choice": "pass"})] {
-        let e = answer(&mut core, extra).error.expect("invalid params");
-        assert_eq!(e.code, -32602);
+        assert_eq!(
+            refused(answer(&mut host, &task_run, "1.1", extra)).0,
+            -32602
+        );
     }
-    let (code, data) = refused(answer(&mut core, json!({"choice": "maybe"})));
-    assert_eq!((code, &data["reason"]), (-32025, &json!("invalid_answer")));
-    let (_, data) = refused(answer(&mut core, json!({"answer": "pass"})));
-    assert_eq!(data["reason"], json!("invalid_answer"));
-    let (_, data) = refused(call(
-        &mut core,
-        "agent.task_answer",
-        json!({"workspace_id": 1, "id": "ask", "wait_id": "9.9", "choice": "pass"}),
-    ));
-    assert_eq!(data["reason"], json!("not_waiting"));
+    for (wait, extra, reason) in [
+        ("1.1", json!({"choice": "maybe"}), "invalid_answer"),
+        ("1.1", json!({"answer": "pass"}), "invalid_answer"),
+        ("9.9", json!({"choice": "pass"}), "not_waiting"),
+    ] {
+        let (code, data) = refused(answer(&mut host, &task_run, wait, extra));
+        assert_eq!((code, &data["reason"]), (-32025, &json!(reason)));
+    }
 
-    ok(call(
-        &mut core,
-        "agent.task_cancel",
-        json!({"workspace_id": 1, "id": "ask"}),
-    ));
-    let (code, data) = refused(answer(&mut core, json!({"choice": "pass"})));
+    host.ok("agent.task_cancel", json!({ "id": task_run }));
+    let late = answer(&mut host, &task_run, "1.1", json!({"choice": "pass"}));
+    let (code, data) = refused(late);
     assert_eq!(code, -32025);
-    assert_eq!(data["reason"], json!("wait_closed"));
-    assert_eq!(data["closed"], json!("cancelled"));
+    assert_eq!(data["reason"], "wait_closed");
+    assert_eq!(data["closed"], "cancelled");
 }
 
 #[test]
 fn an_answer_past_the_deadline_fails_the_task_and_says_so() {
-    let (mut core, memory) = core();
     let mut command = choices();
     // Running 전이를 시각 1 로 썼으므로 기한은 2 다. 지금 시각은 그보다 늦다.
     command["timeout_ms"] = json!(1);
-    waiting(&mut core, &memory, command);
+    let (mut host, task_run) = waiting(command);
 
-    let (code, data) = refused(call(
-        &mut core,
-        "agent.task_answer",
-        json!({"workspace_id": 1, "id": "ask", "wait_id": "1.1", "choice": "pass"}),
-    ));
+    let late = answer(&mut host, &task_run, "1.1", json!({"choice": "pass"}));
+    let (code, data) = refused(late);
     assert_eq!(code, -32025);
-    assert_eq!(data["reason"], json!("wait_closed"));
-    assert_eq!(data["closed"], json!("input_timeout"));
+    assert_eq!(data["reason"], "wait_closed");
+    assert_eq!(data["closed"], "input_timeout");
 
-    let got = ok(call(
-        &mut core,
-        "agent.task_get",
-        json!({"workspace_id": 1, "id": "ask"}),
-    ));
-    assert_eq!(got["state"]["kind"], json!("failed"), "{got}");
-    assert_eq!(got["typed_result"]["error"]["code"], json!("input_timeout"));
+    let got = card(&mut host, &task_run);
+    assert_eq!(got["state"]["kind"], "failed", "{got}");
+    assert_eq!(got["wait_closed"], "input_timeout");
 }
 
 #[test]
 fn the_answerer_is_recorded_from_the_caller() {
-    let (mut core, memory) = core();
-    waiting(
-        &mut core,
-        &memory,
-        json!({"kind": "human_input", "prompt": "Anything to add?"}),
-    );
+    let (mut host, task_run) =
+        waiting(json!({"kind": "human_input", "prompt": "Anything to add?"}));
     let plugin = CallerContext::Plugin {
         plugin_id: "reviewer".into(),
     };
-    ok(call_as(
-        &mut core,
-        &plugin,
-        "agent.task_answer",
-        json!({"workspace_id": 1, "id": "ask", "wait_id": "1.1", "answer": {"note": "none"}}),
-    ));
-    let got = ok(call(
-        &mut core,
-        "agent.task_get",
-        json!({"workspace_id": 1, "id": "ask"}),
-    ));
-    let closed = &got["attempt"]["input_waits_closed"][0];
-    assert_eq!(closed["closed"], json!("answered"));
+    let params = json!({"id": task_run, "wait_id": "1.1", "answer": {"note": "none"}});
+    ok(host.send(&plugin, "agent.task_answer", params, None));
+    let closed = closed(&host, &task_run);
+    assert_eq!(closed["closed"], "answered");
     assert_eq!(
         closed["by"],
         json!({"kind": "agent", "id": "plugin:reviewer"})
@@ -268,294 +157,182 @@ fn the_answerer_is_recorded_from_the_caller() {
     assert_eq!(closed["answer"], json!({"note": "none"}));
 }
 
-/// run task `job` 을 제출하고 러너의 dispatch(회차 토큰)와 Running 전이를 저장소로 만든다.
-fn running_run(core: &mut crate::app::services::AppServices, memory: &Memory) {
-    ok(call(
-        core,
-        "agent.task_graph_submit",
-        json!({"graph": {"contract_version": 2, "durability": "best_effort",
-            "tasks": [{"id": "job", "command": {"kind": "run", "command": ["true"]}}]}}),
-    ));
-    let mut mem = memory.lock().expect("memory");
-    let seq = std::sync::atomic::AtomicU64::new(5000);
-    let mut store = tasty_agent::TaskStore::new(&mut *mem, tasty_memory::HOST_OWNER, &seq);
-    let id = "job".to_string();
-    store
-        .issue_report_token(
-            1,
-            &id,
-            tasty_agent::task::report::ReportToken {
-                attempt: 1,
-                token: "t0k".into(),
-            },
-        )
+/// 러너가 회차 토큰 `t0k` 를 내고 시작한 run task.
+fn running_run() -> (Host, String) {
+    let mut host = Host::new();
+    let task_run = host.task_run(super::host::plain());
+    let token = tasty_agent::task::report::ReportToken {
+        attempt: 1,
+        token: "t0k".into(),
+    };
+    host.store(|s| s.issue_report_token(WS, &task_run, token))
         .expect("token");
-    store
-        .set_state(1, &id, tasty_agent::TaskState::Running, 1)
-        .expect("running");
+    host.start(&task_run);
+    (host, task_run)
 }
 
 #[test]
 fn a_run_task_opens_a_wait_with_its_address_and_reads_the_answer_from_the_wait_state() {
-    let (mut core, memory) = core();
-    running_run(&mut core, &memory);
-    let state = |core: &mut crate::app::services::AppServices| {
-        ok(call(
-            core,
-            "agent.task_input_state",
-            json!({"workspace_id": 1, "id": "job", "wait_id": "1.1"}),
-        ))
+    let (mut host, task_run) = running_run();
+    let address = format!("{task_run}.1.t0k");
+    let state = |host: &mut Host, wait: &str| {
+        let params = json!({"id": task_run, "wait_id": wait});
+        host.ok("agent.task_input_state", params)
     };
 
-    let opened = ok(call(
-        &mut core,
-        "agent.task_await_input",
-        json!({"address": "1/1/t0k/job", "prompt": "Deploy?",
-               "choices": [{"key": "yes"}, {"key": "no", "label": "Not now"}]}),
-    ));
+    let asked = json!({"address": address, "prompt": "Deploy?",
+        "choices": [{"key": "yes"}, {"key": "no", "label": "Not now"}]});
     assert_eq!(
-        opened,
-        json!({"workspace_id": 1, "id": "job", "wait_id": "1.1", "opened": true})
+        host.ok("agent.task_await_input", asked),
+        json!({"id": task_run, "wait_id": "1.1", "opened": true})
     );
-    assert_eq!(state(&mut core)["status"], json!("open"));
+    assert_eq!(state(&mut host, "1.1")["status"], "open");
+    let got = card(&mut host, &task_run);
+    assert_eq!(got["input_wait"]["source"], "declared");
+    let command =
+        format!("tasty agent task-answer --id {task_run} --wait-id 1.1 --choice <yes|no>");
+    assert_eq!(got["answer_command"], json!(command));
 
-    let got = ok(call(
-        &mut core,
-        "agent.task_get",
-        json!({"workspace_id": 1, "id": "job"}),
-    ));
-    assert_eq!(got["awaiting_input"]["source"], json!("declared"));
-    assert_eq!(
-        got["awaiting_input"]["answer_command"],
-        json!("tasty agent task-answer --id job --wait-id 1.1 --choice <yes|no>")
-    );
-
-    let answered = ok(call(
-        &mut core,
-        "agent.task_answer",
-        json!({"workspace_id": 1, "id": "job", "wait_id": "1.1", "choice": "no"}),
-    ));
-    assert_eq!(answered["task"]["state"]["kind"], json!("running"));
-    let closed = state(&mut core);
-    assert_eq!(closed["status"], json!("closed"));
-    assert_eq!(closed["closed"], json!("answered"));
+    let answered = ok(answer(&mut host, &task_run, "1.1", json!({"choice": "no"})));
+    assert_eq!(answered["task"]["state"]["kind"], "running");
+    let closed = state(&mut host, "1.1");
+    assert_eq!(closed["status"], "closed");
+    assert_eq!(closed["closed"], "answered");
     assert_eq!(closed["answer"], json!({"choice": "no"}));
     assert_eq!(closed["by"], json!({"kind": "user"}));
 
     // 취소로 닫힌 다음 대기와, 없는 대기.
-    ok(call(
-        &mut core,
-        "agent.task_await_input",
-        json!({"address": "1/1/t0k/job", "prompt": "Again?"}),
-    ));
-    ok(call(
-        &mut core,
-        "agent.task_cancel",
-        json!({"workspace_id": 1, "id": "job"}),
-    ));
-    let cancelled = ok(call(
-        &mut core,
-        "agent.task_input_state",
-        json!({"workspace_id": 1, "id": "job", "wait_id": "1.2"}),
-    ));
-    assert_eq!(
-        (&cancelled["status"], &cancelled["closed"]),
-        (&json!("closed"), &json!("cancelled"))
-    );
-    let missing = ok(call(
-        &mut core,
-        "agent.task_input_state",
-        json!({"workspace_id": 1, "id": "job", "wait_id": "9.9"}),
-    ));
-    assert_eq!(missing["status"], json!("superseded"));
+    let again = json!({"address": address, "prompt": "Again?"});
+    host.ok("agent.task_await_input", again);
+    host.ok("agent.task_cancel", json!({ "id": task_run }));
+    let cancelled = state(&mut host, "1.2");
+    assert_eq!(cancelled["status"], "closed");
+    assert_eq!(cancelled["closed"], "cancelled");
+    assert_eq!(state(&mut host, "9.9")["status"], "superseded");
 }
 
 #[test]
 fn a_declaration_with_a_wrong_address_or_content_is_refused_with_the_reason() {
-    let (mut core, memory) = core();
-    running_run(&mut core, &memory);
-    let declare = |core: &mut crate::app::services::AppServices, params: Value| {
-        call(core, "agent.task_await_input", params)
-    };
-
+    let (mut host, task_run) = running_run();
+    let address = format!("{task_run}.1.t0k");
     for params in [
         json!({"prompt": "?"}),
         json!({"address": "not-an-address", "prompt": "?"}),
-        json!({"address": "1/1/t0k/job"}),
-        json!({"address": "1/1/t0k/job", "prompt": "?", "choices": "yes"}),
+        // report 주소는 부분이 하나 더 있다.
+        json!({"address": format!("{address}.run"), "prompt": "?"}),
+        json!({ "address": address }),
+        json!({"address": address, "prompt": "?", "choices": "yes"}),
     ] {
-        let e = declare(&mut core, params).error.expect("invalid params");
-        assert_eq!(e.code, -32602);
+        let (code, _) = host.refused("agent.task_await_input", params);
+        assert_eq!(code, -32602);
     }
-    let (code, data) = refused(declare(
-        &mut core,
-        json!({"address": "1/1/other/job", "prompt": "?"}),
-    ));
-    assert_eq!((code, &data["reason"]), (-32025, &json!("stale_attempt")));
-    // report 주소를 넣으면 토큰 자리가 달라 같은 이유로 거절된다.
-    let (_, data) = refused(declare(
-        &mut core,
-        json!({"address": "1/1/run/t0k/job", "prompt": "?"}),
-    ));
-    assert!(
-        data["reason"] == json!("stale_attempt") || data["reason"].is_null(),
-        "{data}"
-    );
-    let (_, data) = refused(declare(
-        &mut core,
-        json!({"address": "1/1/t0k/job", "prompt": "?", "choices": []}),
-    ));
-    assert_eq!(data["reason"], json!("invalid_wait"));
+    for (params, reason) in [
+        (
+            json!({"address": format!("{task_run}.1.other"), "prompt": "?"}),
+            "stale_attempt",
+        ),
+        (
+            json!({"address": address, "prompt": "?", "choices": []}),
+            "invalid_wait",
+        ),
+    ] {
+        let (code, data) = host.refused("agent.task_await_input", params);
+        assert_eq!((code, &data["reason"]), (-32025, &json!(reason)));
+    }
 
-    ok(declare(
-        &mut core,
-        json!({"address": "1/1/t0k/job", "prompt": "First?"}),
-    ));
-    let again = ok(declare(
-        &mut core,
-        json!({"address": "1/1/t0k/job", "prompt": "First?"}),
-    ));
-    assert_eq!(again["opened"], json!(false));
-    let (code, data) = refused(declare(
-        &mut core,
-        json!({"address": "1/1/t0k/job", "prompt": "Second?"}),
-    ));
+    let first = json!({"address": address, "prompt": "First?"});
+    host.ok("agent.task_await_input", first.clone());
+    assert_eq!(host.ok("agent.task_await_input", first)["opened"], false);
+    let second = json!({"address": address, "prompt": "Second?"});
+    let (code, data) = host.refused("agent.task_await_input", second);
     assert_eq!(code, -32025);
-    assert_eq!(data["reason"], json!("input_wait_open"));
-    assert_eq!(data["wait_id"], json!("1.1"));
+    assert_eq!(data["reason"], "input_wait_open");
+    assert_eq!(data["wait_id"], "1.1");
 }
 
-/// agent task `review` 를 Running 으로 만들고, 러너가 지시를 보낸 뒤처럼 세션 7 을 회차에 묶는다.
-fn running_agent(core: &mut crate::app::services::AppServices, memory: &Memory) {
+/// `running` 인 agent task. 러너가 지시를 보낸 뒤처럼 세션 7 을 회차에 묶는다.
+fn running_agent() -> (Host, String) {
     tasty_test_support::namespace_owners::publish_fixture();
-    ok(call(
-        core,
-        "agent.task_graph_submit",
-        json!({"graph": {"contract_version": 2, "durability": "best_effort",
-            "tasks": [{"id": "review", "command": {"kind": "agent", "provider": "claude",
-                "session": {"kind": "existing", "surface_id": 7},
-                "instruction": "review"},
-                "output_schema": {"type": "enum", "values": ["approve", "revise"]}}]}}),
-    ));
-    {
-        let mut mem = memory.lock().expect("memory");
-        let seq = std::sync::atomic::AtomicU64::new(5000);
-        tasty_agent::TaskStore::new(&mut *mem, tasty_memory::HOST_OWNER, &seq)
-            .set_state(1, &"review".to_string(), tasty_agent::TaskState::Running, 1)
-            .expect("running");
-    }
+    let mut host = Host::new();
+    let task_run = host.task_run(json!({"command": {"kind": "agent", "provider": "claude",
+        "session": {"kind": "existing", "surface_id": 7}, "instruction": "review"},
+        "output_schema": {"type": "enum", "values": ["approve", "revise"]}}));
+    host.start(&task_run);
     let binding = tasty_task_runtime::agent_turns::TurnBinding::new(
-        1,
-        "review".into(),
-        "review#1".into(),
+        task_run.clone(),
+        format!("{task_run}#1"),
         "claude".into(),
         "tok".into(),
         true,
     );
-    core.tasks.agent_turns().bind(7, binding).expect("bind");
+    host.core
+        .tasks
+        .agent_turns()
+        .bind(7, binding)
+        .expect("bind");
+    (host, task_run)
+}
+
+fn session(agent_id: &str) -> CallerContext {
+    CallerContext::Agent {
+        agent_id: agent_id.into(),
+        permissions: std::sync::Arc::new(
+            [tasty_plugin_manifest::Permission::AgentManage]
+                .into_iter()
+                .collect(),
+        ),
+    }
 }
 
 #[test]
 fn an_agent_task_opens_a_wait_with_its_attempt_token_and_cannot_submit_while_it_is_open() {
-    let (mut core, memory) = core();
-    running_agent(&mut core, &memory);
-    let declare = |core: &mut crate::app::services::AppServices, token: &str| {
-        call(
-            core,
-            "agent.task_await_input",
-            json!({"workspace_id": 1, "id": "review", "attempt_id": "review#1", "token": token,
-                   "prompt": "Approve the rename?"}),
-        )
+    let (mut host, task_run) = running_agent();
+    let attempt = format!("{task_run}#1");
+    let declared = |attempt: &str, token: &str| {
+        json!({"id": task_run, "attempt_id": attempt, "token": token,
+            "prompt": "Approve the rename?"})
     };
 
     // 회차·토큰 검사는 제출과 같고 같은 코드로 거절한다.
-    let (code, data) = refused(declare(&mut core, "nope"));
-    assert_eq!((code, &data["reason"]), (-32018, &json!("wrong_token")));
-    let stale = call(
-        &mut core,
-        "agent.task_await_input",
-        json!({"workspace_id": 1, "id": "review", "attempt_id": "review#2", "token": "tok", "prompt": "?"}),
-    );
-    assert_eq!(refused(stale).1["reason"], json!("stale_attempt"));
+    for (params, reason) in [
+        (declared(&attempt, "nope"), "wrong_token"),
+        (declared(&format!("{task_run}#2"), "tok"), "stale_attempt"),
+    ] {
+        let (code, data) = host.refused("agent.task_await_input", params);
+        assert_eq!((code, &data["reason"]), (-32018, &json!(reason)));
+    }
     // 그 세션이 아닌 agent 의 선언.
-    let other = CallerContext::Agent {
-        agent_id: "claude_s8".into(),
-        permissions: std::sync::Arc::new(
-            [tasty_plugin_manifest::Permission::AgentManage]
-                .into_iter()
-                .collect(),
-        ),
-    };
-    let resp = call_as(
-        &mut core,
-        &other,
-        "agent.task_await_input",
-        json!({"workspace_id": 1, "id": "review", "attempt_id": "review#1", "token": "tok", "prompt": "?"}),
-    );
-    assert_eq!(refused(resp).1["reason"], json!("not_the_session"));
-    assert!(core.tasks.agent_turns().get(7).unwrap().input.is_none());
+    let good = declared(&attempt, "tok");
+    let other = session("claude_s8");
+    let refusal = refused(host.send(&other, "agent.task_await_input", good.clone(), None));
+    assert_eq!(refusal.1["reason"], "not_the_session");
+    let noted = |host: &Host| host.core.tasks.agent_turns().get(7).expect("bound").input;
+    assert!(noted(&host).is_none());
 
-    let opened = ok(declare(&mut core, "tok"));
-    assert_eq!(opened["wait_id"], json!("1.1"));
-    let input = core
-        .tasks
-        .agent_turns()
-        .get(7)
-        .unwrap()
-        .input
-        .expect("noted on the turn");
-    assert_eq!(input.wait_id, "1.1");
-    let got = ok(call(
-        &mut core,
-        "agent.task_get",
-        json!({"workspace_id": 1, "id": "review"}),
-    ));
-    assert_eq!(got["awaiting_input"]["source"], json!("declared"));
+    assert_eq!(host.ok("agent.task_await_input", good)["wait_id"], "1.1");
+    assert_eq!(noted(&host).expect("noted on the turn").wait_id, "1.1");
+    let got = card(&mut host, &task_run);
+    assert_eq!(got["input_wait"]["source"], "declared");
 
     // 대기가 열려 있는 동안의 제출은 거절된다.
-    let submit = call(
-        &mut core,
-        "agent.task_submit_result",
-        json!({"workspace_id": 1, "id": "review", "attempt_id": "review#1", "token": "tok",
-               "output": "approve"}),
-    );
-    let (code, data) = refused(submit);
+    let result = json!({"id": task_run, "attempt_id": attempt, "token": "tok",
+        "output": "approve"});
+    let (code, data) = host.refused("agent.task_submit_result", result);
     assert_eq!((code, &data["reason"]), (-32018, &json!("input_wait_open")));
 
-    // 선언한 세션은 자기 대기에 답하지 못한다. 다른 호출자는 답한다.
-    let own = CallerContext::Agent {
-        agent_id: "claude_s7".into(),
-        permissions: std::sync::Arc::new(
-            [tasty_plugin_manifest::Permission::AgentManage]
-                .into_iter()
-                .collect(),
-        ),
+    // 선언한 세션은 자기 대기에 답하지 못한다. 다른 호출자는 답한다. 세션 연결은 러너가 poll 에서
+    // 기록하므로 여기서는 저장소에 직접 둔다.
+    let link = tasty_agent::task::AgentLink {
+        provider: "claude".into(),
+        surface_id: 7,
+        awaiting_input_since: None,
     };
-    let answer = json!({"workspace_id": 1, "id": "review", "wait_id": "1.1", "answer": "yes"});
-    // 세션 연결은 러너가 poll 에서 기록한다. 여기서는 저장소에 직접 둔다.
-    {
-        let mut mem = memory.lock().expect("memory");
-        let seq = std::sync::atomic::AtomicU64::new(5000);
-        tasty_agent::TaskStore::new(&mut *mem, tasty_memory::HOST_OWNER, &seq)
-            .set_agent_link(
-                1,
-                &"review".to_string(),
-                "review#1",
-                tasty_agent::task::AgentLink {
-                    provider: "claude".into(),
-                    surface_id: 7,
-                    awaiting_input_since: None,
-                },
-            )
-            .expect("link");
-    }
-    let (code, data) = refused(call_as(
-        &mut core,
-        &own,
-        "agent.task_answer",
-        answer.clone(),
-    ));
+    host.store(|s| s.set_agent_link(WS, &task_run, &attempt, link))
+        .expect("link");
+    let params = json!({"id": task_run, "wait_id": "1.1", "answer": "yes"});
+    let own = session("claude_s7");
+    let (code, data) = refused(host.send(&own, "agent.task_answer", params.clone(), None));
     assert_eq!((code, &data["reason"]), (-32025, &json!("self_answer")));
-    let answered = ok(call(&mut core, "agent.task_answer", answer));
-    assert_eq!(answered["task"]["state"]["kind"], json!("running"));
+    let answered = host.ok("agent.task_answer", params);
+    assert_eq!(answered["task"]["state"]["kind"], "running");
 }

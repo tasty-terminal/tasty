@@ -1,0 +1,385 @@
+//! 엔진 스레드와 그 스레드에 넣는 명령.
+
+use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+use serde_json::Value;
+use tasty_memory::writer::MemoryAccess;
+use tasty_utils::poison::recover_mutex;
+use tasty_workflow::{
+    Engine, Error, Host, Prepared, Report, RunState, RunView, Runners, StartOptions, Submitted,
+    TaskRuns,
+};
+
+use crate::store::MemoryRuns;
+
+/// 저장된 기록을 task 쪽과 다시 맞춰 보는 간격.
+const RECONCILE_EVERY: Duration = Duration::from_secs(5);
+/// 오래된 실행을 찾아 지우는 간격.
+const CLEANUP_EVERY: Duration = Duration::from_secs(60 * 60);
+/// 끝난 최상위 실행을 남겨 두는 시간.
+const KEEP_FINISHED: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+
+/// task 쪽. 엔진 스레드에서만 부른다.
+pub type SharedTaskRuns = Arc<dyn TaskRuns + Send + Sync>;
+
+/// 명령의 답을 받는 함수. 엔진 스레드에서 한 번 부르므로 오래 걸리는 일을 하지 않는다. 엔진 스레드가
+/// 멈춰 명령을 처리하지 못하면 부르지 않고 버린다.
+pub type Done<T> = Box<dyn FnOnce(Result<T, Error>) + Send>;
+
+/// 제출 하나.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Submission {
+    /// 만들 실행의 id. 제출하기 전에 그 id 의 이름으로 풀 요소를 확보해 둘 수 있게 부르는 쪽이 정한다
+    /// ([`WorkflowService::new_run_id`]).
+    pub run_id: String,
+    /// 부르는 쪽이 자기 스레드에서 검증해 둔다. 거절할 정의가 엔진 스레드까지 오지 않는다.
+    pub prepared: Prepared,
+    pub request_key: Option<String>,
+    /// 제출한 surface. 목록을 거르는 데만 쓴다.
+    pub created_by_surface: Option<u32>,
+}
+
+/// 실행의 상태가 바뀌었다.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RunChange {
+    pub run_id: String,
+    /// 제출의 요청 키.
+    pub request_key: Option<String>,
+    pub state: RunState,
+    /// 끝났으면 job id 마다 굳힌 결과 문서 `{state, outputs, output_missing}`. 끝나지 않았으면 비어 있다.
+    pub jobs: BTreeMap<String, Value>,
+}
+
+impl RunChange {
+    pub(crate) fn of(view: &RunView) -> Self {
+        let results = view.jobs.iter();
+        Self {
+            run_id: view.run.run_id.clone(),
+            request_key: view.run.request_key.clone(),
+            state: view.run.state,
+            jobs: match view.run.state {
+                RunState::Finished => results
+                    .filter_map(|(id, job)| Some((id.clone(), job.result.clone()?)))
+                    .collect(),
+                RunState::Open => BTreeMap::new(),
+            },
+        }
+    }
+}
+
+/// 실행의 상태 변화를 듣는 자리. 최상위 실행만 알리고 하위 실행은 알리지 않는다.
+///
+/// 실행마다 바뀐 순서대로 부른다. 끝남은 기록에 적은 뒤에 알리므로, 적고 나서 알리기 전에 꺼지면 그 알림은
+/// 다시 오지 않는다. 켠 뒤 [`crate::read::change_by_request_key`] 로 확인한다.
+pub trait RunObserver: Send + Sync {
+    fn changed(&self, change: RunChange);
+}
+
+type Command = Box<dyn FnOnce(&mut Worker) + Send>;
+type CaughtUp = Box<dyn FnOnce() + Send>;
+
+enum Message {
+    Run(Command),
+    /// 기다리던 스레드를 깨운다.
+    Wake,
+}
+
+/// 스레드의 자리. 잠금은 상태를 바꾸거나 읽는 동안만 잡는다.
+enum Thread {
+    /// 띄우기 전. 명령은 이 줄에서 기다린다.
+    Waiting(Receiver<Message>, Box<Worker>),
+    Running(JoinHandle<()>),
+    /// 띄우지 않고 멈췄다.
+    Never,
+}
+
+static THREAD_POISONED: AtomicBool = AtomicBool::new(false);
+
+/// 엔진 스레드의 손잡이. 복제본은 같은 스레드를 가리킨다.
+#[derive(Clone)]
+pub struct WorkflowService {
+    commands: Sender<Message>,
+    stopping: Arc<AtomicBool>,
+    thread: Arc<Mutex<Thread>>,
+}
+
+impl WorkflowService {
+    /// 스레드는 [`Self::start`] 가 띄운다. 그 전에 넣은 명령은 차례를 기다린다.
+    pub fn new(
+        memory: MemoryAccess,
+        tasks: SharedTaskRuns,
+        observers: Vec<Arc<dyn RunObserver>>,
+    ) -> Self {
+        let (commands, queue) = channel();
+        let stopping = Arc::new(AtomicBool::new(false));
+        let worker = Worker {
+            store: MemoryRuns::new(memory),
+            tasks,
+            observers,
+            stopping: stopping.clone(),
+            caught_up: None,
+            behind: true,
+        };
+        Self {
+            commands,
+            stopping,
+            thread: Arc::new(Mutex::new(Thread::Waiting(queue, Box::new(worker)))),
+        }
+    }
+
+    fn with_thread<T>(&self, body: impl FnOnce(&mut Thread) -> T) -> T {
+        let guard = self.thread.lock();
+        body(&mut recover_mutex(
+            guard,
+            "workflow engine thread",
+            &THREAD_POISONED,
+        ))
+    }
+
+    /// 엔진 스레드를 띄운다. 꺼진 동안 끝난 task 실행을 먼저 읽는다. 저장소와 task 쪽이 모두 답해 다 읽은
+    /// 뒤에 `caught_up` 을 한 번 부른다. 답하지 않은 쪽이 있으면 다시 맞춰 볼 때 다시 읽고, 그동안에도 명령은
+    /// 처리한다. 두 번째 호출은 아무 일도 하지 않는다.
+    pub fn start(&self, caught_up: CaughtUp) -> std::io::Result<()> {
+        self.with_thread(|thread| {
+            let (queue, mut worker) = match std::mem::replace(thread, Thread::Never) {
+                Thread::Waiting(queue, worker) => (queue, worker),
+                other => {
+                    *thread = other;
+                    return Ok(());
+                }
+            };
+            if self.stopping.load(Ordering::Acquire) {
+                return Ok(());
+            }
+            worker.caught_up = Some(caught_up);
+            let handle = std::thread::Builder::new()
+                .name("workflow-engine".into())
+                .spawn(move || worker.run(&queue))?;
+            *thread = Thread::Running(handle);
+            Ok(())
+        })
+    }
+
+    /// 새 명령을 받지 않고, 하던 명령을 마치면 스레드를 끝낸다. 기다리지 않는다.
+    pub fn request_stop(&self) {
+        self.stopping.store(true, Ordering::Release);
+        // 이미 끝난 스레드는 깨울 것이 없다.
+        let _gone = self.commands.send(Message::Wake).is_err();
+    }
+
+    /// 스레드가 끝났거나 띄운 적이 없다.
+    pub fn stopped(&self) -> bool {
+        self.with_thread(|thread| match thread {
+            Thread::Running(handle) => handle.is_finished(),
+            Thread::Waiting(..) | Thread::Never => true,
+        })
+    }
+
+    /// 겹치지 않는 실행 id.
+    pub fn new_run_id() -> String {
+        format!("w-{}", uuid::Uuid::new_v4().simple())
+    }
+
+    fn push(&self, command: impl FnOnce(&mut Worker) + Send + 'static) {
+        if self.stopping.load(Ordering::Acquire) {
+            return;
+        }
+        // 스레드가 끝났으면 명령을 버린다. 답을 기다리는 쪽은 `Done` 이 버려진 것으로 안다.
+        let _gone = self.commands.send(Message::Run(Box::new(command))).is_err();
+    }
+
+    pub fn submit(&self, submission: Submission, done: Done<Submitted>) {
+        self.push(move |worker| done(worker.submit(submission)));
+    }
+
+    pub fn cancel_slot(&self, run_id: String, slot_id: String, done: Done<()>) {
+        self.push(move |worker| {
+            done(worker.reported(|engine| engine.cancel_slot(&run_id, &slot_id)));
+        });
+    }
+
+    pub fn retry_slot(&self, run_id: String, slot_id: String, done: Done<()>) {
+        self.push(move |worker| {
+            done(worker.reported(|engine| engine.retry_slot(&run_id, &slot_id)));
+        });
+    }
+
+    /// 끝난 실행과 그 하위 실행의 기록을 지운다. 반환: 지운 실행 id. `dry_run` 이면 지울 것만 센다.
+    pub fn delete_run(&self, run_id: String, dry_run: bool, done: Done<Vec<String>>) {
+        self.push(move |worker| {
+            done(worker.with_engine(|engine| {
+                if dry_run {
+                    let views = engine.deletable(&run_id)?;
+                    Ok(views.into_iter().map(|v| v.run.run_id).collect())
+                } else {
+                    engine.delete_run(&run_id)
+                }
+            }));
+        });
+    }
+
+    /// task 실행이 끝났다. `done(true)` 는 엔진이 결과를 기록에 옮겼거나 그 실행이 어느 자리의 것도 아니라는
+    /// 뜻이다. 거짓이거나 부르지 않았으면 다시 알려야 한다.
+    pub fn task_run_finished(&self, task_run: String, done: Box<dyn FnOnce(bool) + Send>) {
+        self.push(move |worker| {
+            let taken = worker.reported(|engine| engine.run_finished(&task_run));
+            if let Err(error) = &taken {
+                tracing::warn!(%task_run, %error, "the end of a task run is not recorded yet");
+            }
+            done(taken.is_ok());
+        });
+    }
+}
+
+struct Clock;
+
+impl Host for Clock {
+    fn now_ms(&self) -> u64 {
+        let now = tasty_utils::time::unix_millis(tasty_utils::time::now_system());
+        now.map_or(0, |ms| u64::try_from(ms).unwrap_or(u64::MAX))
+    }
+
+    fn new_key(&self) -> String {
+        uuid::Uuid::new_v4().simple().to_string()
+    }
+}
+
+/// 엔진 스레드가 가진 것.
+struct Worker {
+    store: MemoryRuns,
+    tasks: SharedTaskRuns,
+    observers: Vec<Arc<dyn RunObserver>>,
+    stopping: Arc<AtomicBool>,
+    caught_up: Option<CaughtUp>,
+    /// 꺼진 동안 끝난 실행을 아직 다 읽지 못했다.
+    behind: bool,
+}
+
+impl Worker {
+    fn run(mut self: Box<Self>, queue: &Receiver<Message>) {
+        let (mut reconcile_at, mut cleanup_at) = (Instant::now(), Instant::now());
+        while !self.stopping.load(Ordering::Acquire) {
+            if Instant::now() >= reconcile_at {
+                self.reconcile();
+                reconcile_at = Instant::now() + RECONCILE_EVERY;
+                // 다 읽기 전에는 지우지 않는다.
+                if !self.behind && Instant::now() >= cleanup_at {
+                    self.clean_up();
+                    cleanup_at = Instant::now() + CLEANUP_EVERY;
+                }
+                continue;
+            }
+            match queue.recv_timeout(reconcile_at.saturating_duration_since(Instant::now())) {
+                Ok(Message::Run(command)) => command(&mut self),
+                Ok(Message::Wake) | Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => return,
+            }
+        }
+    }
+
+    fn with_engine<T>(&mut self, body: impl FnOnce(&mut Engine<'_>) -> T) -> T {
+        let runners = Runners::this_machine(&*self.tasks);
+        body(&mut Engine::new(&mut self.store, runners, &Clock))
+    }
+
+    /// 명령을 돌리고 끝난 실행을 알린다.
+    fn reported(
+        &mut self,
+        command: impl FnOnce(&mut Engine<'_>) -> Result<Report, Error>,
+    ) -> Result<(), Error> {
+        let report = self.with_engine(command)?;
+        self.tell(&report);
+        Ok(())
+    }
+
+    fn submit(&mut self, submission: Submission) -> Result<Submitted, Error> {
+        let request_key = submission.request_key.clone();
+        let options = StartOptions {
+            run_id: Some(submission.run_id),
+            request_key: submission.request_key,
+            created_by_surface: submission.created_by_surface,
+        };
+        let submitted = self.with_engine(|e| e.start(submission.prepared, options))?;
+        self.changed(&RunChange {
+            run_id: submitted.run_id.clone(),
+            request_key,
+            state: RunState::Open,
+            jobs: BTreeMap::new(),
+        });
+        self.tell(&submitted.report);
+        Ok(submitted)
+    }
+
+    fn reconcile(&mut self) {
+        let report = match self.check_open_runs() {
+            Ok(report) => report,
+            Err(error) => {
+                tracing::warn!(%error, "workflow runs could not be checked");
+                return;
+            }
+        };
+        self.tell(&report);
+        // 해석하지 못하는 기록은 다시 읽어도 같으므로 기다리지 않는다.
+        let unanswered = |e: &Error| matches!(e, Error::Store(_) | Error::Tasks(_));
+        if self.behind && !report.errors.iter().any(|e| unanswered(&e.error)) {
+            self.behind = false;
+            if let Some(caught_up) = self.caught_up.take() {
+                caught_up();
+            }
+        }
+    }
+
+    /// 열린 실행을 task 쪽과 맞춘다. 저장소는 처음과 쓰기가 실패한 뒤에만 훑는다. 훑는 동안 다른 memory
+    /// 요청이 기다리기 때문이다.
+    fn check_open_runs(&mut self) -> Result<Report, Error> {
+        if let Some(open) = self.store.open_runs().cloned() {
+            return self.with_engine(|e| e.reconcile_runs(&open));
+        }
+        let found = tasty_workflow::open_runs(&self.store)?;
+        self.store.follow_open_runs(found.ids.clone());
+        self.with_engine(|e| e.reconcile_found(found))
+    }
+
+    fn clean_up(&mut self) {
+        let keep = u64::try_from(KEEP_FINISHED.as_millis()).unwrap_or(u64::MAX);
+        let cutoff = Clock.now_ms().saturating_sub(keep);
+        match self.with_engine(|e| e.delete_finished_before(cutoff)) {
+            Ok(deleted) if deleted.is_empty() => {}
+            Ok(deleted) => tracing::info!(count = deleted.len(), "old workflow runs deleted"),
+            Err(error) => tracing::warn!(%error, "old workflow runs could not be deleted"),
+        }
+    }
+
+    fn tell(&mut self, report: &Report) {
+        for failed in &report.errors {
+            tracing::debug!(
+                run = %failed.run_id,
+                slot = failed.slot_id.as_deref(),
+                error = %failed.error,
+                "a step of a workflow run is left for the next check"
+            );
+        }
+        for run_id in &report.finished_runs {
+            match self.with_engine(|e| e.load(run_id)) {
+                Ok(Some(view)) if view.run.parent.is_none() => {
+                    self.changed(&RunChange::of(&view));
+                }
+                Ok(_) => {}
+                Err(error) => {
+                    tracing::warn!(%run_id, %error, "a finished workflow run could not be read");
+                }
+            }
+        }
+    }
+
+    fn changed(&self, change: &RunChange) {
+        for observer in &self.observers {
+            observer.changed(change.clone());
+        }
+    }
+}

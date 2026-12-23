@@ -189,6 +189,46 @@ link_click_modifier = "ctrl"
 /// 채우면 응답이 수십 초 늦어질 수 있다. 근거와 측정은 docs/dev-guide/e2e-tests.md의 공유 하네스 절에 있다.
 pub const RESPONSE_WAIT: Duration = Duration::from_secs(60);
 
+/// `agent.workflow_get` 의 `workflow` 에서 자리 하나.
+pub fn slot<'a>(run: &'a Value, id: &str) -> &'a Value {
+    run["jobs"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|job| job["slots"].as_array())
+        .flatten()
+        .find(|slot| slot["id"] == id)
+        .unwrap_or_else(|| panic!("no slot {id}: {run}"))
+}
+
+/// 저장된 task 실행 기록. 맡긴 머신처럼 조회 명령이 싣지 않는 것을 볼 때 쓴다.
+pub fn stored_task_run(call: impl Fn(&str, Value) -> Value, task_run: &str) -> Value {
+    let key = format!("tasty.task_run.{task_run}");
+    call(
+        "memory.get",
+        serde_json::json!({"scope": "global", "key": key}),
+    )["value"]["task"]
+        .clone()
+}
+
+/// 그 자리의 task 실행 id. 엔진이 실행을 요청하기 전이면 요청할 때까지 기다린다.
+pub fn task_run_of(call: impl Fn(&str, Value) -> Value, run_id: &str, slot_id: &str) -> String {
+    let mut found = None;
+    let requested = tasty_utils::test_wait::holds_by_every(
+        std::time::Instant::now() + RESPONSE_WAIT,
+        Duration::from_millis(50),
+        |_| {
+            let view = call("agent.workflow_get", serde_json::json!({"run_id": run_id}));
+            found = slot(&view["workflow"], slot_id)["task_run"]
+                .as_str()
+                .map(str::to_string);
+            found.is_some()
+        },
+    );
+    assert!(requested, "slot {slot_id} of {run_id} was never requested");
+    found.expect("task run id")
+}
+
 /// 요청 한 줄을 보내고 응답 한 줄을 읽어 전체 JSON-RPC 응답을 돌려준다.
 /// 아무것도 보내지 못한 연결 실패만 다시 시도한다. 보낸 뒤에 응답을 못 받으면 요청이 실행됐을 수 있으므로
 /// 다시 보내지 않는다. 다시 보내면 workspace.create 같은 요청이 두 번 실행된다.

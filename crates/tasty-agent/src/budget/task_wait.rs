@@ -1,13 +1,13 @@
 //! runner task 의 예산 대기를 화면이 읽는 모양으로 줄인다.
 //!
-//! 장부 조회([`super::view`])는 대기 항목마다 사유 여럿을 싣는다. workflow 화면은 task 하나에 그 이유 모두와,
+//! 장부 조회([`super::view`])는 대기 항목마다 사유 여럿을 싣는다. 화면은 task 하나에 그 이유 모두와,
 //! 몫이 잡혀 있는 상대 요청을 보인다.
 
 use serde::{Deserialize, Serialize};
 
 use super::{EntryOrigin, EntryState, LedgerView, WaitReason};
 
-/// task 하나가 예산 게이트에서 기다리는 이유. 화면 문구 키(`workflow.budget.why.<key>`)와 1:1 이다.
+/// task 하나가 예산 게이트에서 기다리는 이유. 화면 문구 키와 1:1 이다.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TaskWaitWhy {
@@ -44,7 +44,7 @@ pub enum HeldFor {
     Request(String),
 }
 
-/// 원격 workflow 조회도 이 모양을 싣는다.
+/// 실행의 보기가 이 모양을 싣는다.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TaskWait {
     pub task_id: String,

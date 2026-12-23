@@ -63,9 +63,6 @@ fn plugin_poll_strategy_installs_and_resolves() {
         CompletionStrategyKind::Push { .. } => panic!("expected poll"),
     }
 
-    let spec = reg.resolve_poll_spec(&id).expect("resolve");
-    assert_eq!(spec.poll_method, "acme.wait");
-
     let winner = reg
         .resolve_default_for_method("acme.spawn")
         .expect("default");
@@ -91,9 +88,12 @@ fn poll_decl_survives_registry_install_and_resolve() {
     let decls = parse_strategy_section(toml).expect("parse");
     let reg = CompletionStrategyRegistry::new();
     reg.install_plugin_strategies("acme", &decls);
-    let spec = reg
-        .resolve_poll_spec(&CompletionStrategyId::new("acme/full-map"))
+    let found = reg
+        .resolve_strategy(&CompletionStrategyId::new("acme/full-map"))
         .expect("resolve");
+    let CompletionStrategyKind::Poll(spec) = found.kind else {
+        panic!("expected poll");
+    };
     assert_eq!(spec.poll_method, "acme.wait");
     assert_eq!(
         spec.map_from_response.get("child_index").unwrap(),
@@ -232,52 +232,6 @@ fn uninstall_plugin_removes_its_strategies() {
     assert!(reg.get(&CompletionStrategyId::new("acme/temp")).is_none());
 }
 
-#[test]
-fn resolve_poll_spec_not_found() {
-    let reg = CompletionStrategyRegistry::new();
-    let err = reg
-        .resolve_poll_spec(&CompletionStrategyId::new("acme/nope"))
-        .unwrap_err();
-    assert!(matches!(err, StrategyResolveError::NotFound { .. }));
-}
-
-#[test]
-fn resolve_poll_spec_rejects_push_kind() {
-    ensure_hook_handler(
-        "cstest-plugin4/n",
-        HookHandlerOwner::Plugin("cstest-plugin4".into()),
-    );
-    let reg = CompletionStrategyRegistry::new();
-    let decls = parse_strategy_section(&push_toml("push-one", "cstest-plugin4/n")).expect("parse");
-    reg.install_plugin_strategies("cstest-plugin4", &decls);
-    let err = reg
-        .resolve_poll_spec(&CompletionStrategyId::new("cstest-plugin4/push-one"))
-        .unwrap_err();
-    assert!(matches!(err, StrategyResolveError::NotPollKind { .. }));
-}
-
-#[test]
-fn resolve_poll_spec_rejects_disabled() {
-    let reg = CompletionStrategyRegistry::new();
-    let toml = r#"
-        [[strategy]]
-        id = "disabled-one"
-        priority = 100
-        disabled = true
-        [strategy.spec]
-        kind = "poll"
-        poll_method = "acme.wait"
-        state_field = "state"
-        terminal_states = ["done"]
-    "#;
-    let decls = parse_strategy_section(toml).expect("parse");
-    reg.install_plugin_strategies("acme", &decls);
-    let err = reg
-        .resolve_poll_spec(&CompletionStrategyId::new("acme/disabled-one"))
-        .unwrap_err();
-    assert!(matches!(err, StrategyResolveError::Disabled { .. }));
-}
-
 /// 실제 두 기본 TOML에서 완료 전략이 참조하는 훅 핸들러를 찾을 수 있어야 한다.
 #[test]
 fn host_command_completed_default_strategy_resolves_after_hook_handler_registered() {
@@ -319,7 +273,7 @@ fn resolve_strategy_returns_poll_kind() {
 }
 
 #[test]
-fn resolve_strategy_returns_push_kind_unlike_resolve_poll_spec() {
+fn resolve_strategy_returns_push_kind() {
     ensure_hook_handler(
         "cstest-resolve-strategy/h",
         HookHandlerOwner::Plugin("cstest-resolve-strategy".into()),

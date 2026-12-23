@@ -24,6 +24,8 @@ mod extract;
 mod graph;
 mod plan;
 mod ports;
+mod prepare;
+mod read;
 mod record;
 mod resolve;
 mod result;
@@ -35,13 +37,18 @@ pub use binding::{BindingSource, InputBinding, InputSource, JobSource, SourceRea
 pub use call::{CallDef, Collect, Each, Repeat};
 pub use condition::{CompareOp, Comparison, Condition, Membership};
 pub use definition::{Definition, JobDef, OnFailure, ResultSource, SlotDef, StartWhen, WorkDef};
-pub use engine::{Engine, KeyMatches, Report, SlotError, Submitted};
+pub use engine::{Engine, Report, SlotError, StartOptions, Submitted};
 pub use error::{DefinitionError, Error, Failure, Refusal, Result};
-pub use extract::{extract, standalone};
+pub use extract::{extract, single, standalone};
 pub use plan::{Call, Job, Plan, Slot, Template, Work, plan};
 pub use ports::{
     ElementFrom, Host, PinnedTask, RunRequest, RunStore, SaveError, TaskContract, TaskRunReport,
     TaskRunState, TaskRuns, Unavailable, Write,
+};
+pub use prepare::Prepared;
+pub use read::{
+    KeyMatches, OpenRuns, Records, find_by_request_key, load_all, open_runs, runs_using_task,
+    slot_of,
 };
 pub use record::{
     Blocking, Child, HeldBy, JobRecord, JobState, NotStarted, Parent, Produced, RunRecord,

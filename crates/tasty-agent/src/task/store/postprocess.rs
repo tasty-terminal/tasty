@@ -1,8 +1,8 @@
-//! 후처리가 있는 v2 task 의 완료 보고.
+//! 후처리가 있는 실행의 완료 보고.
 //!
 //! 본 작업의 성공 보고는 task 를 끝내지 않고 회차에 본 작업 결과와 후처리 진행을 기록한다.
 //! 후처리 실행 보고는 재시도가 남았으면 다음 실행을 예약하고, 아니면 그 보고로 회차를 확정한다.
-//! 재시도·대기 동안 task 는 Running 이며 종결과 `on_failure` 는 마지막 보고에서 한 번만 일어난다.
+//! 재시도·대기 동안 task 는 Running 이며 종결은 마지막 보고에서 한 번만 일어난다.
 
 use super::super::attempt::{Completion, CompletionOutcome, CompletionReceipt};
 use super::super::postprocess::{
@@ -26,16 +26,14 @@ pub(super) enum PostprocessStep {
 }
 
 impl TaskStore<'_> {
-    /// Running 인 v2 task 의 보고가 후처리 단계에 속하면 처리한다.
+    /// Running 인 실행의 보고가 후처리 단계에 속하면 처리한다.
     pub(super) fn postprocess_step(
         &mut self,
         task: &mut Task,
         completion: &Completion,
         now_ms: u64,
     ) -> Result<PostprocessStep> {
-        let Some(contract) = task.contract.clone() else {
-            return Ok(PostprocessStep::NotApplicable);
-        };
+        let contract = task.contract.clone();
         let Some(spec) = contract.postprocess.clone() else {
             return Ok(PostprocessStep::NotApplicable);
         };
@@ -133,7 +131,7 @@ impl TaskStore<'_> {
                 if let Some(a) = task.attempt.as_mut() {
                     a.postprocess = Some(p);
                 }
-                task.result = Some(contract::project_v1(&typed));
+                task.result = Some(contract::project_untyped(&typed));
                 task.typed_result = Some(typed);
                 // 접수 응답은 결과의 raw 로 옮겼다.
                 task.accepted = None;
@@ -158,7 +156,6 @@ impl TaskStore<'_> {
         }
         Ok(PostprocessStep::Continue(Box::new(CompletionReceipt {
             task: task.clone(),
-            transitioned: Vec::new(),
             duplicate,
         })))
     }
@@ -184,7 +181,7 @@ impl TaskStore<'_> {
                 to: "postprocessing".to_string(),
             });
         }
-        let Some(spec) = task.contract.as_ref().and_then(|c| c.postprocess.clone()) else {
+        let Some(spec) = task.contract.postprocess.clone() else {
             return Err(AgentError::InvalidArgument(format!(
                 "task {id} has no postprocess"
             )));

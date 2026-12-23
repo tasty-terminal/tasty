@@ -7,6 +7,7 @@ use serde_json::Value;
 use tasty_contract::types::{TypeDefs, TypeSchema};
 
 use crate::error::Failure;
+use crate::record::{RUN_KEY_PREFIX, RunState};
 
 /// 판까지 고정한 task. 판은 고쳐 쓰이지 않으므로 이 값이 가리키는 내용은 바뀌지 않는다.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -121,6 +122,8 @@ pub trait TaskRuns {
     /// 그 키로 만든 실행. 만든 적이 없으면 `Ok(None)` 이고, 확인하지 못했으면 오류다.
     fn find(&self, key: &str) -> Result<Option<String>, Unavailable>;
     fn status(&self, task_run: &str) -> Result<TaskRunReport, Unavailable>;
+    /// 그 실행의 기록이 남아 있는가. 끝난 지 오래된 기록은 task 쪽이 지운다.
+    fn exists(&self, task_run: &str) -> Result<bool, Unavailable>;
     /// 이미 끝난 실행이면 아무 일도 하지 않는다.
     fn cancel(&self, task_run: &str) -> Result<(), Unavailable>;
     /// 끝났거나 결과를 알 수 없는 실행에 새 회차를 연다. 입력과 요소의 출처는 처음 요청한 그대로다.
@@ -131,7 +134,8 @@ pub trait TaskRuns {
     fn retry(&self, task_run: &str) -> Result<(), Unavailable>;
     /// 성공한 실행이 쥐고 있는 요소를 풀에 돌려준다. 이미 돌려줬거나 다른 실행이 넘겨받은 요소면 아무 일도
     /// 하지 않는다. 성공하지 못하고 끝난 실행의 요소는 task 쪽이 스스로 돌려주므로 역시 아무 일도 하지 않는다.
-    /// 성공은 돌려준 것이 저장된 뒤의 답이다. 오류면 다시 부른다. 없는 실행이면 오류다.
+    /// 성공은 돌려준 것이 저장된 뒤의 답이다. 오류면 다시 부른다. 없는 실행이면 오류다. 요소를 쥔 실행의 기록은
+    /// 지워지지 않으므로, 그 실행이 없으면([`Self::exists`]) 돌려줄 것도 없다.
     ///
     /// 넘겨받기로 요청한 실행은 요소를 받기 전에 끝날 수도 있으므로, 엔진은 그 실행이 끝나면 결과와 상관없이
     /// 앞 실행에 이것을 부른다.
@@ -151,12 +155,26 @@ impl Write {
             Write::Put { key, .. } | Write::Delete { key } => key,
         }
     }
+
+    /// 실행 기록을 쓰거나 지우는 것이면 그 실행의 id 와, 쓴 뒤에 열려 있는지.
+    pub fn leaves_run_open(&self) -> Option<(&str, bool)> {
+        let run_id = self.key().strip_prefix(RUN_KEY_PREFIX)?;
+        let open = match self {
+            Write::Put { value, .. } => value["state"] == serde_json::json!(RunState::Open),
+            Write::Delete { .. } => false,
+        };
+        Some((run_id, open))
+    }
 }
 
 /// workflow 실행 기록의 저장소. 키는 `[a-z0-9._-]` 로 된 256바이트 이하 문자열이다.
 pub trait RunStore {
     fn get(&self, key: &str) -> Result<Option<Value>, String>;
-    /// 접두사로 시작하는 기록 전체. 키 순서로 준다.
+    /// 여러 키를 한 번에 읽는다. 답은 준 순서대로다.
+    fn get_many(&self, keys: &[String]) -> Result<Vec<Option<Value>>, String> {
+        keys.iter().map(|key| self.get(key)).collect()
+    }
+    /// 접두사로 시작하는 기록 전체. 키 순서로 준다. 저장소의 기록이 많으면 오래 걸린다.
     fn list(&self, prefix: &str) -> Result<Vec<(String, Value)>, String>;
     /// 쓰기 전부를 한 묶음으로 확정한다. 오류면 하나도 남지 않는다.
     fn commit(&mut self, writes: Vec<Write>) -> Result<(), String>;

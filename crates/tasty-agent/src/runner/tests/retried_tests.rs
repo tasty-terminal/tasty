@@ -1,12 +1,10 @@
 //! 취소된 task 가, 러너가 그 취소를 보기 전에 재시도된 경우.
 
-use std::path::PathBuf;
-
 use serde_json::json;
 
 use super::*;
-use crate::task::workflow::placed;
-use crate::task::{OnFailure, TaskCommand};
+use crate::task::placed;
+use crate::task::runs::{echo, run_of};
 
 /// 자원을 놓으라는 요청을 적고 시작은 미룬다.
 #[derive(Default)]
@@ -30,33 +28,8 @@ impl TaskExecutor for Recording {
 
 fn task(state: TaskState) -> Task {
     Task {
-        id: "t".into(),
-        workspace_id: 1,
-        name: "t".into(),
-        command: TaskCommand::Run {
-            command: vec!["true".into()],
-            cwd: None as Option<PathBuf>,
-        },
-        depends_on: vec![],
         state,
-        created_at: 0,
-        started_at: None,
-        finished_at: None,
-        result: None,
-        on_failure: OnFailure::default(),
-        metadata: serde_json::Value::Null,
-        reserved_for_fallback: false,
-        created_by_surface: None,
-        contract: None,
-        typed_result: None,
-        graph_id: None,
-        input_snapshot: None,
-        accepted: None,
-        report_token: None,
-        attempt: None,
-        route: None,
-        skip: None,
-        run: None,
+        ..run_of("t", echo(), serde_json::Value::Null)
     }
 }
 
@@ -85,20 +58,14 @@ fn a_task_retried_before_its_cancel_was_seen_lets_the_earlier_attempt_go() {
         },
     ];
     for handle in handles {
-        for (state, dispatched) in [(TaskState::Ready, 1), (TaskState::Waiting, 0)] {
-            let mut runner = RunnerLoop::new(Recording::default());
-            runner.running.insert("t".into(), handle.clone());
-            for _ in 0..2 {
-                let tasks = [task(state.clone())];
-                runner.tick(1, 10, &tasks, |_, _, _, _| Ok(()), |_, _, _, _| Ok(()));
-            }
-            assert_eq!(runner.executor.released, ["t"], "{state:?} {handle:?}");
-            assert!(runner.running.is_empty(), "{state:?} {handle:?}");
-            assert_eq!(
-                runner.executor.dispatched.len(),
-                dispatched * 2,
-                "{state:?} {handle:?}"
-            );
+        let mut runner = RunnerLoop::new(Recording::default());
+        runner.running.insert("t".into(), handle.clone());
+        for _ in 0..2 {
+            let tasks = [task(TaskState::Ready)];
+            runner.tick(1, 10, &tasks, |_, _, _, _| Ok(()), |_, _, _, _| Ok(()));
         }
+        assert_eq!(runner.executor.released, ["t"], "{handle:?}");
+        assert!(runner.running.is_empty(), "{handle:?}");
+        assert_eq!(runner.executor.dispatched.len(), 2, "{handle:?}");
     }
 }

@@ -14,11 +14,12 @@ pub(crate) mod settle;
 mod task_gc;
 mod unread;
 use completion_reports::CompletionReports;
-pub(crate) use host::{count_host_ready_running_in, designated_workspaces};
+pub(crate) use host::{count_host_ready_running_in, designated_workspaces, run_workspaces};
 pub(crate) use lifetime::end_runner;
 use lifetime::{restored_runner, retry_unread};
 use reload_report::finalize_precise_tasks;
 pub(crate) use settle::{settle_ended_task, settle_ended_tasks_in_background, stored_handle_ids};
+pub(crate) use task_gc::delete_old_runs;
 use unread::Unread;
 
 use std::collections::HashMap;
@@ -44,6 +45,8 @@ use tasty_agent::task::postprocess::PostprocessCause;
 static JOIN_POISON_REPORTED: AtomicBool = AtomicBool::new(false);
 
 pub(crate) const TICK_INTERVAL: Duration = Duration::from_millis(500);
+/// 지우지 못하고 남은 종결 알림을 다시 보는 간격. 할 일이 없는 러너는 이만큼 쉰다.
+const NOTICE_INTERVAL: Duration = Duration::from_secs(5);
 
 /// 조회가 반복 실패할 때 error로 올릴 횟수. tick 소요가 달라질 수 있어 시간 상한은 아니다.
 const STORE_LIST_ERROR_AFTER: u32 = 6;
@@ -520,20 +523,16 @@ impl Drop for RunnerRegistry {
 
 /// 조회 실패를 task가 없는 것으로 표시하지 않도록 오류를 그대로 반환한다.
 fn count_ready_running(ctx: &RunnerContext, workspace_id: u32) -> Result<(u32, u32), String> {
-    let seq = ctx.agent_seq.clone();
-    ctx.with_memory(move |mem| count_ready_running_in(mem, &seq, workspace_id))
+    ctx.with_memory(move |mem| count_ready_running_in(mem, workspace_id))
 }
 
 pub(crate) fn count_ready_running_in(
     mem: &mut dyn tasty_memory::MemoryStorage,
-    seq: &std::sync::atomic::AtomicU64,
     workspace_id: u32,
 ) -> Result<(u32, u32), String> {
     {
-        let store = TaskStore::new(mem, HOST_OWNER, seq);
-        let tasks = store
-            .list_runnable_in(workspace_id)
-            .map_err(|e| e.to_string())?;
+        let store = TaskStore::new(mem, HOST_OWNER);
+        let tasks = store.list_in(workspace_id).map_err(|e| e.to_string())?;
         let r = tasks
             .iter()
             .filter(|t| matches!(t.state, TaskState::Ready))
@@ -631,7 +630,7 @@ fn reload_handles(
     alive
 }
 
-/// `Dead`·`Precise` 의 회차는 handle 을 저장한 dispatch 의 회차다(v1·옛 레코드는 없음).
+/// `Dead`·`Precise` 의 회차는 handle 을 저장한 dispatch 의 회차다(없을 수도 있다).
 enum HandleClassification {
     Alive(TaskId, DispatchHandle),
     /// 미만료 AwaitExternal. 복원하면서 저장된 기한을 다시 검사 대상으로 등록한다.
@@ -789,16 +788,14 @@ fn classify_persisted_handle(
         // 세션은 그대로 두고 회차만 실패로 정리한다.
         DispatchHandle::AgentTurn { surface_id, .. } => {
             // 선언해 둔 입력 대기는 재시작으로 닫혔다고 남긴다. 회차는 아래에서 실패로 정리한다.
-            let seq = ctx.agent_seq.clone();
             let id = task_id.clone();
             let closed = ctx.with_memory(move |mem| {
-                tasty_agent::TaskStore::new(mem, tasty_memory::HOST_OWNER, seq.as_ref())
-                    .close_input_wait(
-                        workspace_id,
-                        &id,
-                        tasty_agent::task::input_wait::WaitClosed::HostRestart,
-                        now,
-                    )
+                tasty_agent::TaskStore::new(mem, tasty_memory::HOST_OWNER).close_input_wait(
+                    workspace_id,
+                    &id,
+                    tasty_agent::task::input_wait::WaitClosed::HostRestart,
+                    now,
+                )
             });
             if let Err(e) = closed {
                 tracing::warn!("agent task {task_id}: close the input wait on restart: {e}");
@@ -835,8 +832,8 @@ fn read_task(
     workspace_id: u32,
     task_id: &str,
 ) -> tasty_agent::Result<Option<tasty_agent::Task>> {
-    let (seq, id) = (ctx.agent_seq.clone(), task_id.to_string());
-    ctx.with_memory(move |mem| TaskStore::new(mem, HOST_OWNER, seq.as_ref()).get(workspace_id, &id))
+    let id = task_id.to_string();
+    ctx.with_memory(move |mem| TaskStore::new(mem, HOST_OWNER).get(workspace_id, &id))
 }
 
 #[cfg(all(test, unix))]
@@ -861,7 +858,6 @@ fn restore_external_deadline(
         task_id.clone(),
         *deadline_ms,
         crate::hook_wait::HookWaitOwner {
-            agent_seq: ctx.agent_seq.clone(),
             completion: ctx.task_waker_hub.clone(),
         },
         attempt,
@@ -912,10 +908,9 @@ fn expire_hook_wait(ctx: &RunnerContext, wait: crate::hook_wait::ExpiredWait, no
         }
     }
     let (workspace_id, task_id) = (wait.workspace, wait.task.clone());
-    // 다른 engine 이 건 대기는 그 engine 의 id 발급기와 대기자 hub 로 끝낸다.
+    // 다른 engine 이 건 대기는 그 engine 의 대기자 hub 로 끝낸다.
     let mut owner_ctx = ctx.clone();
     if let Some(owner) = &wait.owner {
-        owner_ctx.agent_seq = owner.agent_seq.clone();
         owner_ctx.task_waker_hub = owner.completion.clone();
     }
     let error = "push completion strategy timed out waiting for external report".to_string();
@@ -934,7 +929,7 @@ fn expire_hook_wait(ctx: &RunnerContext, wait: crate::hook_wait::ExpiredWait, no
     );
 }
 
-/// 부팅 또는 러너 시작 때 점유 정리, handle 복원, Waiting task 의 readiness 재평가를 수행한다.
+/// 부팅 또는 러너 시작 때 점유 정리와 handle 복원을 한다.
 /// 부팅에서는 반환 handle을 버리고 수동 러너 시작 때 다시 읽는다. 저장 실패 항목은 남을 수 있다.
 fn judge_at_start(
     ctx: &RunnerContext,
@@ -944,10 +939,6 @@ fn judge_at_start(
     crate::terminal_recovery::reconcile(ctx, workspace_id);
     let reloaded = judge_left_runs(ctx, workspace_id, unread, &|_| false);
     crate::runner_host::budget_gate::reconcile_after_restart(ctx, workspace_id);
-    resettle_waiting_tasks(ctx, workspace_id, unread);
-    // 종결되지 않은 workflow 실행 전체를 다시 판정한다. 결과를 굳힌 직후 멈췄어도 뒤 job 은
-    // 활성화 레코드 기준으로 한 번만 열린다.
-    crate::workflow_run::judge_open_runs(ctx, workspace_id);
     crate::terminal_recovery::reconcile(ctx, workspace_id);
     reloaded
 }
@@ -982,26 +973,11 @@ fn judge_left_runs(
     reload_handles(ctx, workspace_id, unread, watched)
 }
 
-/// 완료 쓰기 뒤 하류 반영 전에 멈춘 task 를 마무리한다. 복원한 handle 의 보고를 먼저 기록한 뒤
-/// 평가해야 그 보고로 풀리는 하류도 같은 번에 맞춰진다.
-fn resettle_waiting_tasks(ctx: &RunnerContext, workspace_id: u32, unread: &mut Unread) {
-    let seq = ctx.agent_seq.clone();
-    let now = now_ms();
-    let changed = ctx.with_memory(move |mem| {
-        TaskStore::new(mem, HOST_OWNER, seq.as_ref()).resettle_waiting(workspace_id, now)
-    });
-    match changed {
-        Ok(tasks) => ctx.fire_terminal_tasks(workspace_id, tasks),
-        Err(e) => unread.settlement(workspace_id, &e),
-    }
-}
-
 /// 전달받은 live workspace를 정리하되 러너 스레드를 자동으로 시작하지 않는다.
 pub(crate) fn purge_stale_agent_state_on_boot(ctx: &RunnerContext, workspace_ids: &[u32]) {
     for &workspace_id in workspace_ids {
         // 아직 러너가 없어 복원 결과는 사용하지 않는다. 수동 시작 때 다시 읽는다.
         let _ = judge_at_start(ctx, workspace_id, &mut Unread::default());
-        task_gc::gc_stale_tasks(ctx, workspace_id);
     }
     // 장부는 인스턴스 하나다. 복원하지 않은 workspace 의 항목까지 맞추고, runner 가 없는 동안
     // 모든 runner 대기 항목을 순서·보호에서 뺀다.
@@ -1015,10 +991,9 @@ fn tick_snapshot(
     workspace_id: u32,
     store_list_failures: &AtomicU32,
 ) -> Vec<tasty_agent::Task> {
-    let seq = ctx.agent_seq.clone();
     let listed = ctx.with_memory(move |mem| {
-        let store = TaskStore::new(mem, HOST_OWNER, seq.as_ref());
-        store.list_runnable_in(workspace_id)
+        let store = TaskStore::new(mem, HOST_OWNER);
+        store.list_in(workspace_id)
     });
     let e = match listed {
         Ok(tasks) => {
@@ -1067,7 +1042,7 @@ fn run_loop(
     }
     let (mut runner, mut unread) = restored_runner(&ctx, workspace_id, stopping.clone());
     let mut reports = CompletionReports::default();
-    let mut last_judge = std::time::Instant::now();
+    let mut last_notice = std::time::Instant::now();
     let mut budget_prune_at = 0;
     // 남은 handle 을 정리하지 못한 task. 같은 경고를 tick 마다 남기지 않는 데 쓴다.
     let mut unsettled = settle::Unsettled::default();
@@ -1082,10 +1057,10 @@ fn run_loop(
         // 대기열 밖에서 뜨거나 닫힌 세션을 장부에 쓴다. 쌓인 것이 없으면 저장소에 가지 않는다.
         crate::budget::sessions::flush(&ctx);
 
-        // 판정 묶음이 거절됐거나 첫 job 열기가 실패한 실행을 후속 요청 없이 다시 판정한다.
-        if last_judge.elapsed() >= crate::workflow_run::JUDGE_INTERVAL {
-            last_judge = std::time::Instant::now();
-            crate::workflow_run::judge_open_runs(&ctx, workspace_id);
+        // 알림을 받은 쪽이 아직 처리하지 못한 종결을 다시 알린다.
+        if last_notice.elapsed() >= NOTICE_INTERVAL {
+            last_notice = std::time::Instant::now();
+            crate::terminal_recovery::reconcile(&ctx, workspace_id);
         }
 
         // 러너가 지켜보지 않는 남은 handle(취소된 회차 등)의 종료를 다시 확인한다.
@@ -1105,26 +1080,11 @@ fn run_loop(
             now,
             &snapshot,
             move |ws, id, st, n| {
-                let (seq, task_id) = (ctx_for_set.agent_seq.clone(), id.clone());
-                let (res, fire_target) = ctx_for_set
-                    .store(move |mem| {
-                        let mut store = TaskStore::new(mem, HOST_OWNER, seq.as_ref());
-                        match store.set_state(ws, &task_id, st.clone(), n) {
-                            Ok((task, downstream)) => (
-                                Ok(()),
-                                std::iter::once(task).chain(downstream).collect::<Vec<_>>(),
-                            ),
-                            Err(e) => (Err(e), Vec::new()),
-                        }
-                    })
-                    .unwrap_or_else(|blocked| {
-                        (
-                            Err(tasty_agent::AgentError::Memory(blocked.to_memory_error())),
-                            Vec::new(),
-                        )
-                    });
-                ctx_for_set.fire_terminal_tasks(ws, fire_target);
-                res
+                let task_id = id.clone();
+                let set = ctx_for_set.with_memory(move |mem| {
+                    TaskStore::new(mem, HOST_OWNER).set_state(ws, &task_id, st.clone(), n)
+                });
+                set.map(|task| ctx_for_set.fire_terminal_tasks(ws, [task]))
             },
             move |ws, id, c, n| reports.report(&ctx_for_res, ws, id, c, n),
         );
@@ -1136,7 +1096,7 @@ fn run_loop(
             && snapshot.iter().all(|t| t.state.is_terminal())
             && list_failures.load(Ordering::Relaxed) == 0;
         let mut timeout = if idle {
-            crate::workflow_run::JUDGE_INTERVAL.saturating_sub(last_judge.elapsed())
+            NOTICE_INTERVAL.saturating_sub(last_notice.elapsed())
         } else {
             TICK_INTERVAL
         };
@@ -1164,10 +1124,8 @@ mod terminal_execution_tests;
 mod tests {
     use super::super::runner_host::{DISPATCH_OUTCOME_UNKNOWN, run_result_key};
     use super::*;
+    use crate::test_runs::{custom, read_in, run_in, run_of, sh, started_in, stored_in};
     use std::sync::OnceLock;
-    use std::sync::atomic::AtomicU64;
-    use tasty_agent::task::TaskCreateOpts;
-    use tasty_agent::{OnFailure, TaskCommand};
     use tasty_memory::ListOpts;
     use tasty_memory::{MemoryStore, PutOpts};
     use tasty_utils::local_path::LocalPathExt as _;
@@ -1209,7 +1167,6 @@ mod tests {
         let ctx = RunnerContext {
             scope_stopping: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             memory: tasty_memory::writer::MemoryAccess::inline(Arc::new(Mutex::new(mem))),
-            agent_seq: Arc::new(AtomicU64::new(0)),
             host_ipc: Arc::new(OnceLock::new()),
             network: Arc::default(),
             task_waker_hub: Arc::new(crate::task_waker::TaskWakerHub::new()),
@@ -1244,25 +1201,7 @@ mod tests {
     #[test]
     fn tick_snapshot_counts_consecutive_failures_and_resets_on_recovery() {
         let (_td, ctx) = fresh_ctx();
-        ctx.with_store(|mem| {
-            let seq = ctx.agent_seq.clone();
-            let mut store = TaskStore::new(mem, HOST_OWNER, seq.as_ref());
-            store
-                .create(TaskCreateOpts {
-                    created_by_surface: None,
-                    workspace_id: 1,
-                    name: "t".into(),
-                    command: TaskCommand::Run {
-                        command: vec!["true".into()],
-                        cwd: None,
-                    },
-                    depends_on: vec![],
-                    on_failure: OnFailure::Abort,
-                    metadata: serde_json::Value::Null,
-                    now_ms: 1000,
-                })
-                .unwrap();
-        });
+        stored_in(&ctx, run_of("tr-t", sh("true")));
         let failures = AtomicU32::new(0);
 
         assert_eq!(tick_snapshot(&ctx, 1, &failures).len(), 1);
@@ -1276,7 +1215,7 @@ mod tests {
             let key = entries
                 .iter()
                 .map(|e| e.key.clone())
-                .find(|k| k.contains("task"))
+                .find(|k| k.contains("task_run.tr-"))
                 .expect("task key");
             mem.put(
                 HOST_OWNER,
@@ -1316,25 +1255,7 @@ mod tests {
     #[test]
     fn status_reports_unknown_counts_when_the_task_store_is_unreadable() {
         let (_td, ctx) = fresh_ctx();
-        ctx.with_store(|mem| {
-            let seq = ctx.agent_seq.clone();
-            let mut store = TaskStore::new(mem, HOST_OWNER, seq.as_ref());
-            store
-                .create(TaskCreateOpts {
-                    created_by_surface: None,
-                    workspace_id: 1,
-                    name: "t".into(),
-                    command: TaskCommand::Run {
-                        command: vec!["true".into()],
-                        cwd: None,
-                    },
-                    depends_on: vec![],
-                    on_failure: OnFailure::Abort,
-                    metadata: serde_json::Value::Null,
-                    now_ms: 1000,
-                })
-                .unwrap();
-        });
+        stored_in(&ctx, run_of("tr-t", sh("true")));
         let registry = RunnerRegistry::new();
         let healthy = registry.status(&ctx, 1);
         assert_eq!(healthy.ready_count, Some(1));
@@ -1347,7 +1268,7 @@ mod tests {
             let key = entries
                 .iter()
                 .map(|e| e.key.clone())
-                .find(|k| k.contains("task"))
+                .find(|k| k.contains("task_run.tr-"))
                 .expect("task key");
             mem.put(
                 HOST_OWNER,
@@ -1372,25 +1293,7 @@ mod tests {
     #[test]
     fn status_reports_the_running_runner_consecutive_list_failures() {
         let (_td, ctx) = fresh_ctx();
-        ctx.with_store(|mem| {
-            let seq = ctx.agent_seq.clone();
-            let mut store = TaskStore::new(mem, HOST_OWNER, seq.as_ref());
-            store
-                .create(TaskCreateOpts {
-                    created_by_surface: None,
-                    workspace_id: 1,
-                    name: "t".into(),
-                    command: TaskCommand::Run {
-                        command: vec!["true".into()],
-                        cwd: None,
-                    },
-                    depends_on: vec![],
-                    on_failure: OnFailure::Abort,
-                    metadata: serde_json::Value::Null,
-                    now_ms: 1000,
-                })
-                .unwrap();
-        });
+        stored_in(&ctx, run_of("tr-t", sh("true")));
         // 실제 task 키의 값을 역직렬화할 수 없는 데이터로 바꾼다.
         ctx.with_store(|mem| {
             let entries = mem
@@ -1399,7 +1302,7 @@ mod tests {
             let key = entries
                 .iter()
                 .map(|e| e.key.clone())
-                .find(|k| k.contains("task"))
+                .find(|k| k.contains("task_run.tr-"))
                 .expect("task key");
             mem.put(
                 HOST_OWNER,
@@ -1443,27 +1346,7 @@ mod tests {
     #[test]
     fn reload_persistent_handles_restores_alive_shell_process() {
         let (_td, ctx) = fresh_ctx();
-        let task_id = ctx.with_store(|mem| {
-            let seq = ctx.agent_seq.clone();
-            let mut store = TaskStore::new(mem, HOST_OWNER, seq.as_ref());
-            let t = store
-                .create(TaskCreateOpts {
-                    created_by_surface: None,
-                    workspace_id: 1,
-                    name: "t".into(),
-                    command: TaskCommand::Run {
-                        command: vec!["true".into()],
-                        cwd: None,
-                    },
-                    depends_on: vec![],
-                    on_failure: OnFailure::Abort,
-                    metadata: serde_json::Value::Null,
-                    now_ms: 1000,
-                })
-                .unwrap();
-            store.set_state(1, &t.id, TaskState::Running, 1100).unwrap();
-            t.id
-        });
+        let task_id = started_in(&ctx, run_of("tr-t", sh("true"))).id;
         let my_pid = std::process::id();
         let handle = DispatchHandle::ShellProcess { pid: my_pid };
         put_handle(&ctx, 1, &task_id, &handle);
@@ -1476,27 +1359,7 @@ mod tests {
     #[test]
     fn reload_persistent_handles_marks_dead_pid_as_unknown() {
         let (_td, ctx) = fresh_ctx();
-        let task_id = ctx.with_store(|mem| {
-            let seq = ctx.agent_seq.clone();
-            let mut store = TaskStore::new(mem, HOST_OWNER, seq.as_ref());
-            let t = store
-                .create(TaskCreateOpts {
-                    created_by_surface: None,
-                    workspace_id: 1,
-                    name: "t".into(),
-                    command: TaskCommand::Run {
-                        command: vec!["true".into()],
-                        cwd: None,
-                    },
-                    depends_on: vec![],
-                    on_failure: OnFailure::Abort,
-                    metadata: serde_json::Value::Null,
-                    now_ms: 1000,
-                })
-                .unwrap();
-            store.set_state(1, &t.id, TaskState::Running, 1100).unwrap();
-            t.id
-        });
+        let task_id = started_in(&ctx, run_of("tr-t", sh("true"))).id;
         // 보통 존재하지 않는 큰 PID를 쓴다. 환경에 따라 사용 중일 가능성은 있다.
         let dead_pid: u32 = 0xFFFF_FFFE;
         put_handle(
@@ -1509,11 +1372,7 @@ mod tests {
         let alive = reload_persistent_handles(&ctx, 1);
         assert!(alive.is_empty(), "dead pid should not restore");
 
-        let final_state: TaskState = ctx.with_store(|mem| {
-            let seq = ctx.agent_seq.clone();
-            let store = TaskStore::new(mem, HOST_OWNER, seq.as_ref());
-            store.get(1, &task_id).unwrap().unwrap().state
-        });
+        let final_state: TaskState = read_in(&ctx, &task_id).state;
         match final_state {
             TaskState::Unknown {
                 reason: Some(reason),
@@ -1547,29 +1406,7 @@ mod tests {
     }
 
     fn make_running_run_task(ctx: &RunnerContext, ws: u32) -> TaskId {
-        ctx.with_store(|mem| {
-            let seq = ctx.agent_seq.clone();
-            let mut store = TaskStore::new(mem, HOST_OWNER, seq.as_ref());
-            let t = store
-                .create(TaskCreateOpts {
-                    created_by_surface: None,
-                    workspace_id: ws,
-                    name: "t".into(),
-                    command: TaskCommand::Run {
-                        command: vec!["true".into()],
-                        cwd: None,
-                    },
-                    depends_on: vec![],
-                    on_failure: OnFailure::Abort,
-                    metadata: serde_json::Value::Null,
-                    now_ms: 1000,
-                })
-                .unwrap();
-            store
-                .set_state(ws, &t.id, TaskState::Running, 1100)
-                .unwrap();
-            t.id
-        })
+        started_in(ctx, run_in(ws, "tr-t", sh("true"), serde_json::Value::Null)).id
     }
 
     #[test]
@@ -1599,11 +1436,7 @@ mod tests {
         let alive = reload_persistent_handles(&ctx, 1);
         assert!(alive.is_empty(), "precise should not restore to alive");
 
-        let task = ctx.with_store(|mem| {
-            let seq = ctx.agent_seq.clone();
-            let store = TaskStore::new(mem, HOST_OWNER, seq.as_ref());
-            store.get(1, &task_id).unwrap().unwrap()
-        });
+        let task = read_in(&ctx, &task_id);
         assert!(
             matches!(task.state, TaskState::Succeeded),
             "got {:?}",
@@ -1651,11 +1484,7 @@ mod tests {
         let alive = reload_persistent_handles(&ctx, 1);
         assert!(alive.is_empty());
 
-        let task = ctx.with_store(|mem| {
-            let seq = ctx.agent_seq.clone();
-            let store = TaskStore::new(mem, HOST_OWNER, seq.as_ref());
-            store.get(1, &task_id).unwrap().unwrap()
-        });
+        let task = read_in(&ctx, &task_id);
         match &task.state {
             TaskState::Failed { error } => {
                 assert!(error.contains("exited with code 2"), "got {error}")
@@ -1694,16 +1523,15 @@ mod tests {
         );
 
         assert!(reload_persistent_handles(&ctx, 1).is_empty());
-        let task = ctx.with_store(|mem| {
-            let seq = ctx.agent_seq.clone();
-            let store = TaskStore::new(mem, HOST_OWNER, seq.as_ref());
-            store.get(1, &task_id).unwrap().unwrap()
-        });
+        let task = read_in(&ctx, &task_id);
         assert!(matches!(&task.state, TaskState::Failed { error } if error.contains("code 5")));
         let result = task.result.as_ref().expect("result");
         assert_eq!(result.exit_code, Some(5));
+        // 실패한 실행의 출력은 비어 있고, 화면 출력은 실행 기록에 있다.
+        assert_eq!(result.output, None);
+        let raw = &task.typed_result.as_ref().expect("typed result").raw;
         assert_eq!(
-            result.output.as_ref().unwrap()["stdout"]["text"],
+            raw.execution.as_ref().expect("the execution")["stdout"]["text"],
             serde_json::json!("tail")
         );
     }
@@ -1723,11 +1551,7 @@ mod tests {
         let alive = reload_persistent_handles(&ctx, 1);
         assert!(alive.is_empty());
 
-        let task = ctx.with_store(|mem| {
-            let seq = ctx.agent_seq.clone();
-            let store = TaskStore::new(mem, HOST_OWNER, seq.as_ref());
-            store.get(1, &task_id).unwrap().unwrap()
-        });
+        let task = read_in(&ctx, &task_id);
         // 종료 결과를 받을 수 없으므로 실패로 꾸미지 않고 결과 불명으로 둔다.
         match &task.state {
             TaskState::Unknown {
@@ -1749,26 +1573,7 @@ mod tests {
     #[test]
     fn reload_persistent_handles_evicts_stale_when_task_not_running() {
         let (_td, ctx) = fresh_ctx();
-        let task_id = ctx.with_store(|mem| {
-            let seq = ctx.agent_seq.clone();
-            let mut store = TaskStore::new(mem, HOST_OWNER, seq.as_ref());
-            store
-                .create(TaskCreateOpts {
-                    created_by_surface: None,
-                    workspace_id: 1,
-                    name: "t".into(),
-                    command: TaskCommand::Run {
-                        command: vec!["true".into()],
-                        cwd: None,
-                    },
-                    depends_on: vec![],
-                    on_failure: OnFailure::Abort,
-                    metadata: serde_json::Value::Null,
-                    now_ms: 1000,
-                })
-                .unwrap()
-                .id
-        });
+        let task_id = stored_in(&ctx, run_of("tr-t", sh("true"))).id;
         let handle = DispatchHandle::ShellProcess {
             pid: std::process::id(),
         };
@@ -1784,11 +1589,7 @@ mod tests {
         });
         assert!(!still_there, "stale handle should be evicted");
 
-        let state: TaskState = ctx.with_store(|mem| {
-            let seq = ctx.agent_seq.clone();
-            let store = TaskStore::new(mem, HOST_OWNER, seq.as_ref());
-            store.get(1, &task_id).unwrap().unwrap().state
-        });
+        let state: TaskState = read_in(&ctx, &task_id).state;
         assert!(matches!(state, TaskState::Ready), "got {state:?}");
     }
 
@@ -1796,28 +1597,7 @@ mod tests {
     #[test]
     fn reload_persistent_handles_fails_await_external_past_deadline() {
         let (_td, ctx) = fresh_ctx();
-        let task_id = ctx.with_store(|mem| {
-            let seq = ctx.agent_seq.clone();
-            let mut store = TaskStore::new(mem, HOST_OWNER, seq.as_ref());
-            let t = store
-                .create(TaskCreateOpts {
-                    created_by_surface: None,
-                    workspace_id: 1,
-                    name: "t".into(),
-                    command: TaskCommand::Custom {
-                        ipc_method: "acme.start".into(),
-                        params: serde_json::json!({}),
-                        poll: None,
-                    },
-                    depends_on: vec![],
-                    on_failure: OnFailure::Abort,
-                    metadata: serde_json::Value::Null,
-                    now_ms: 1000,
-                })
-                .unwrap();
-            store.set_state(1, &t.id, TaskState::Running, 1100).unwrap();
-            t.id
-        });
+        let task_id = started_in(&ctx, run_of("tr-t", custom("acme.start"))).id;
         put_handle(
             &ctx,
             1,
@@ -1834,11 +1614,7 @@ mod tests {
             "past-deadline AwaitExternal must not restore alive"
         );
 
-        let task = ctx.with_store(|mem| {
-            let seq = ctx.agent_seq.clone();
-            let store = TaskStore::new(mem, HOST_OWNER, seq.as_ref());
-            store.get(1, &task_id).unwrap().unwrap()
-        });
+        let task = read_in(&ctx, &task_id);
         match task.state {
             TaskState::Failed { error } => assert!(
                 error.contains("deadline already expired"),
@@ -1859,28 +1635,7 @@ mod tests {
     #[test]
     fn reload_persistent_handles_restores_await_external_before_deadline() {
         let (_td, ctx) = fresh_ctx();
-        let task_id = ctx.with_store(|mem| {
-            let seq = ctx.agent_seq.clone();
-            let mut store = TaskStore::new(mem, HOST_OWNER, seq.as_ref());
-            let t = store
-                .create(TaskCreateOpts {
-                    created_by_surface: None,
-                    workspace_id: 1,
-                    name: "t".into(),
-                    command: TaskCommand::Custom {
-                        ipc_method: "acme.start".into(),
-                        params: serde_json::json!({}),
-                        poll: None,
-                    },
-                    depends_on: vec![],
-                    on_failure: OnFailure::Abort,
-                    metadata: serde_json::Value::Null,
-                    now_ms: 1000,
-                })
-                .unwrap();
-            store.set_state(1, &t.id, TaskState::Running, 1100).unwrap();
-            t.id
-        });
+        let task_id = started_in(&ctx, run_of("tr-t", custom("acme.start"))).id;
         put_handle(
             &ctx,
             1,
@@ -1899,11 +1654,7 @@ mod tests {
         );
         assert_eq!(alive[0].0, task_id);
 
-        let state: TaskState = ctx.with_store(|mem| {
-            let seq = ctx.agent_seq.clone();
-            let store = TaskStore::new(mem, HOST_OWNER, seq.as_ref());
-            store.get(1, &task_id).unwrap().unwrap().state
-        });
+        let state: TaskState = read_in(&ctx, &task_id).state;
         assert!(matches!(state, TaskState::Running), "got {state:?}");
     }
 
@@ -1911,28 +1662,7 @@ mod tests {
     #[test]
     fn reload_persistent_handles_marks_an_awaited_dispatch_answer_unknown() {
         let (_td, ctx) = fresh_ctx();
-        let task_id = ctx.with_store(|mem| {
-            let seq = ctx.agent_seq.clone();
-            let mut store = TaskStore::new(mem, HOST_OWNER, seq.as_ref());
-            let t = store
-                .create(TaskCreateOpts {
-                    created_by_surface: None,
-                    workspace_id: 1,
-                    name: "t".into(),
-                    command: TaskCommand::Custom {
-                        ipc_method: "acme.spawn".into(),
-                        params: serde_json::json!({}),
-                        poll: None,
-                    },
-                    depends_on: vec![],
-                    on_failure: OnFailure::Abort,
-                    metadata: serde_json::Value::Null,
-                    now_ms: 1000,
-                })
-                .unwrap();
-            store.set_state(1, &t.id, TaskState::Running, 1100).unwrap();
-            t.id
-        });
+        let task_id = started_in(&ctx, run_of("tr-t", custom("acme.spawn"))).id;
         put_handle(
             &ctx,
             1,
@@ -1950,11 +1680,7 @@ mod tests {
             "the answer channel does not survive a restart"
         );
 
-        let state: TaskState = ctx.with_store(|mem| {
-            let seq = ctx.agent_seq.clone();
-            let store = TaskStore::new(mem, HOST_OWNER, seq.as_ref());
-            store.get(1, &task_id).unwrap().unwrap().state
-        });
+        let state: TaskState = read_in(&ctx, &task_id).state;
         match state {
             TaskState::Unknown {
                 reason: Some(reason),
@@ -1969,39 +1695,14 @@ mod tests {
     #[test]
     fn expire_overdue_hook_waits_fails_the_task_and_removes_the_entry() {
         let (_td, ctx) = fresh_ctx();
-        let task_id = ctx.with_store(|mem| {
-            let seq = ctx.agent_seq.clone();
-            let mut store = TaskStore::new(mem, HOST_OWNER, seq.as_ref());
-            let t = store
-                .create(TaskCreateOpts {
-                    created_by_surface: None,
-                    workspace_id: 1,
-                    name: "t".into(),
-                    command: TaskCommand::Custom {
-                        ipc_method: "acme.start".into(),
-                        params: serde_json::json!({}),
-                        poll: None,
-                    },
-                    depends_on: vec![],
-                    on_failure: OnFailure::Abort,
-                    metadata: serde_json::Value::Null,
-                    now_ms: 1000,
-                })
-                .unwrap();
-            store.set_state(1, &t.id, TaskState::Running, 1100).unwrap();
-            t.id
-        });
+        let task_id = started_in(&ctx, run_of("tr-t", custom("acme.start"))).id;
 
         ctx.hook_task_waits.register(1, 1, task_id.clone(), 2000);
         expire_overdue_hook_waits(&ctx, 5000);
 
         assert_eq!(ctx.hook_task_waits.resolve(1), None);
 
-        let task = ctx.with_store(|mem| {
-            let seq = ctx.agent_seq.clone();
-            let store = TaskStore::new(mem, HOST_OWNER, seq.as_ref());
-            store.get(1, &task_id).unwrap().unwrap()
-        });
+        let task = read_in(&ctx, &task_id);
         assert!(
             matches!(task.state, TaskState::Failed { .. }),
             "got {:?}",
@@ -2010,8 +1711,9 @@ mod tests {
         assert!(task.result.is_some());
     }
 
+    /// 기한은 그 대기를 등록한 쪽의 feed 로 알린다. 기한을 훑은 쪽의 feed 에는 아무것도 가지 않는다.
     #[test]
-    fn global_hook_expiry_notifies_the_origin_engine_and_its_downstream() {
+    fn global_hook_expiry_notifies_the_origin_engine() {
         use crate::event_feed::{AgentEvent, AgentEventQueue};
         use crate::hook_wait::HookWaitOwner;
         use crate::task_waker::TaskWakerHub;
@@ -2022,39 +1724,14 @@ mod tests {
         let mut sweeping = origin.clone();
         let sweeping_feed = Arc::new(AgentEventQueue::new());
         sweeping.task_waker_hub = Arc::new(TaskWakerHub::with_feed(sweeping_feed.clone()));
-        sweeping.agent_seq = Arc::new(AtomicU64::new(500));
-        let (parent, child) = origin.with_store(|mem| {
-            let mut store = TaskStore::new(mem, HOST_OWNER, origin.agent_seq.as_ref());
-            let opts = |name: &str, depends_on| TaskCreateOpts {
-                created_by_surface: None,
-                workspace_id: 7,
-                name: name.into(),
-                command: TaskCommand::Custom {
-                    ipc_method: "acme.start".into(),
-                    params: serde_json::json!({}),
-                    poll: None,
-                },
-                depends_on,
-                on_failure: OnFailure::Abort,
-                metadata: serde_json::Value::Null,
-                now_ms: 1000,
-            };
-            let parent = store.create(opts("parent", vec![])).unwrap();
-            let child = store
-                .create(opts("child", vec![parent.id.clone()]))
-                .unwrap();
-            store
-                .set_state(7, &parent.id, TaskState::Running, 1100)
-                .unwrap();
-            (parent.id, child.id)
-        });
+        let run = run_in(7, "tr-t", custom("acme.start"), serde_json::Value::Null);
+        let task_id = started_in(&origin, run).id;
         origin.hook_task_waits.register_owned(
             1,
             7,
-            parent.clone(),
+            task_id.clone(),
             2000,
             HookWaitOwner {
-                agent_seq: origin.agent_seq.clone(),
                 completion: origin.task_waker_hub.clone(),
             },
             None,
@@ -2063,15 +1740,11 @@ mod tests {
         expire_overdue_hook_waits(&sweeping, 5000);
         let (events, dropped) = origin_feed.take_pending();
         assert_eq!(dropped, 0);
-        assert_eq!(events.len(), 2);
-        let finished = |id: &str, want: &str| {
-            events.iter().any(|e| {
-                matches!(e, AgentEvent::TaskFinished { workspace_id: 7, task_id, state, revision: Some(_), .. }
-                    if task_id == id && *state == want)
-            })
-        };
-        assert!(finished(&parent, "failed"), "{events:?}");
-        assert!(finished(&child, "skipped"), "{events:?}");
+        assert!(
+            matches!(&events[..], [AgentEvent::TaskFinished { run_id: id, state, revision: Some(_), .. }]
+                if *id == task_id && *state == "failed"),
+            "{events:?}"
+        );
         assert!(sweeping_feed.take_pending().0.is_empty());
         expire_overdue_hook_waits(&sweeping, 5000);
         assert!(origin_feed.take_pending().0.is_empty());
@@ -2080,39 +1753,14 @@ mod tests {
     #[test]
     fn expire_overdue_hook_waits_leaves_fresh_entries_alone() {
         let (_td, ctx) = fresh_ctx();
-        let task_id = ctx.with_store(|mem| {
-            let seq = ctx.agent_seq.clone();
-            let mut store = TaskStore::new(mem, HOST_OWNER, seq.as_ref());
-            let t = store
-                .create(TaskCreateOpts {
-                    created_by_surface: None,
-                    workspace_id: 1,
-                    name: "t".into(),
-                    command: TaskCommand::Custom {
-                        ipc_method: "acme.start".into(),
-                        params: serde_json::json!({}),
-                        poll: None,
-                    },
-                    depends_on: vec![],
-                    on_failure: OnFailure::Abort,
-                    metadata: serde_json::Value::Null,
-                    now_ms: 1000,
-                })
-                .unwrap();
-            store.set_state(1, &t.id, TaskState::Running, 1100).unwrap();
-            t.id
-        });
+        let task_id = started_in(&ctx, run_of("tr-t", custom("acme.start"))).id;
 
         ctx.hook_task_waits.register(2, 1, task_id.clone(), 9999);
         expire_overdue_hook_waits(&ctx, 5000);
 
         assert_eq!(ctx.hook_task_waits.resolve(2), Some((1, task_id.clone())));
 
-        let task = ctx.with_store(|mem| {
-            let seq = ctx.agent_seq.clone();
-            let store = TaskStore::new(mem, HOST_OWNER, seq.as_ref());
-            store.get(1, &task_id).unwrap().unwrap()
-        });
+        let task = read_in(&ctx, &task_id);
         assert!(matches!(task.state, TaskState::Running));
     }
 }

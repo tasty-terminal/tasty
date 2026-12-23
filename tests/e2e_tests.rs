@@ -3579,219 +3579,123 @@ fn through_javascript(v: &serde_json::Value) -> serde_json::Value {
     }
 }
 
-/// CLI 출력에서 `<label>: ` 로 시작하는 블록(다음 최상위 항목 전까지)을 JSON 으로 읽는다.
-fn cli_json_block(stdout: &str, label: &str) -> serde_json::Value {
-    let marker = format!("\n{label}: ");
-    let start = stdout
-        .find(&marker)
-        .unwrap_or_else(|| panic!("no {label} block:\n{stdout}"));
-    let rest = &stdout[start + marker.len()..];
-    let end = rest
-        .lines()
-        .scan(0usize, |offset, line| {
-            let at = *offset;
-            *offset += line.len() + 1;
-            Some((at, line))
-        })
-        .skip(1)
-        .find(|(_, line)| !line.starts_with(' ') && !line.starts_with('}'))
-        .map(|(at, _)| at)
-        .unwrap_or(rest.len());
-    serde_json::from_str(rest[..end].trim()).unwrap_or_else(|e| panic!("{e}:\n{stdout}"))
-}
-
-/// v2 task 의 int64 출력(최소·최대·2^53+1)이 IPC 응답과 CLI 출력에서 JavaScript 의
-/// `JSON.parse` 를 지나도 같은 정수로 복원되는지 본다. v2 를 IPC 로 만드는 경로가 아직
-/// 없어 레코드는 memory 로 심고, 결과 확정은 실제 `agent.task_set_result` 경로를 쓴다.
-/// 같은 v2 task 를 v1 출력 placeholder 나 v1 reduce 입력으로 쓰는 요청은 거절돼야 한다.
-#[test]
-fn typed_int64_outputs_survive_javascript_through_ipc_and_cli() {
-    let _lane = lane();
-    let tasty = common::shared();
-    let workflow = workflow_workspace(tasty);
-    let id = "t-int64-wire";
-    tasty.call(
-        "memory.put",
-        json!({
-            "scope": "global",
-            "key": format!("tasty.agent.typed_task.{id}"),
-            "value": {"record_format": "tasty.task/v2", "task": {
-                "id": id, "workspace_id": workflow, "name": "int64-wire",
-                "command": {"kind": "custom", "ipc_method": "system.ping"},
-                "depends_on": [], "state": {"kind": "running"},
-                "created_at": 0, "started_at": 0,
-                "on_failure": {"kind": "abort"}, "metadata": null,
-                "reserved_for_fallback": false,
-                "contract": {"contract_version": 2,
-                    "output_schema": {"type": "list", "items": {"type": "int64"}}}
-            }}
-        }),
-    );
-    // 제출은 JSON 정수 토큰으로 한다. 확정된 wire 값은 문자열이어야 한다.
-    let settled = tasty.call(
-        "agent.task_set_result",
-        json!({"id": id, "state": "succeeded",
-               "output": ROUNDTRIP_INTS}),
-    );
-    assert_eq!(
-        settled["task"]["state"]["kind"],
-        json!("succeeded"),
-        "{settled}"
-    );
-    let expected: Vec<Option<i64>> = ROUNDTRIP_INTS.iter().copied().map(Some).collect();
-
-    let fetched = tasty.call("agent.task_get", json!({"id": id}));
-    let output = &fetched["typed_result"]["output"];
-    assert_eq!(wire_int64s(output), expected, "{fetched}");
-    let via_js = through_javascript(&fetched);
-    assert_eq!(wire_int64s(&via_js["typed_result"]["output"]), expected);
-    assert_eq!(wire_int64s(&via_js["result"]["output"]), expected);
-
+/// 격리한 홈에서 CLI 를 부른다. 성공했는지와, stdout 과 stderr 를 돌려준다.
+#[cfg(unix)]
+fn cli_output(tasty: &TastyInstance, args: &[&str]) -> (bool, String, String) {
     let cli_home = tempfile::tempdir().expect("cli home");
     let _publication = publish_cli_connection(tasty, cli_home.path());
     let out = std::process::Command::new(common::spawn_diag::instance_bin())
         .env("TASTY_HOME", cli_home.path())
         .env_remove("TASTY_SURFACE_ID")
         .env_remove("TASTY_SESSION_TOKEN")
-        .args(["agent", "task-get", "--id", id])
+        .args(args)
         .stdin(std::process::Stdio::null())
         .output()
         .expect("run tasty cli");
-    let stdout = String::from_utf8_lossy(&out.stdout);
-    assert!(
+    (
         out.status.success(),
-        "cli failed: {}\n{}",
-        out.status,
-        String::from_utf8_lossy(&out.stderr)
+        String::from_utf8_lossy(&out.stdout).into_owned(),
+        String::from_utf8_lossy(&out.stderr).into_owned(),
+    )
+}
+
+/// 실행이 끝날 때까지 기다려 `agent.workflow_get` 의 `workflow` 를 돌려준다.
+#[cfg(unix)]
+fn finished_run(tasty: &TastyInstance, run_id: &str) -> serde_json::Value {
+    let deadline = std::time::Instant::now() + Duration::from_secs(30);
+    let mut run = serde_json::Value::Null;
+    assert!(
+        tasty_utils::test_wait::holds_by_every(deadline, Duration::from_millis(50), |_| {
+            run = tasty.call("agent.workflow_get", json!({"run_id": run_id}))["workflow"].clone();
+            run["state"] == "finished"
+        }),
+        "run {run_id} did not finish: {run}"
     );
-    let cli_result = cli_json_block(&stdout, "result");
-    assert_eq!(wire_int64s(&cli_result["output"]), expected);
+    run
+}
+
+/// int64 출력(최소·최대·2^53+1)이 IPC 응답과 CLI 출력에서 JavaScript 의 `JSON.parse` 를 지나도 같은
+/// 정수로 복원되는지 본다.
+#[cfg(unix)]
+#[test]
+fn typed_int64_outputs_survive_javascript_through_ipc_and_cli() {
+    let _lane = lane();
+    let tasty = common::shared();
+    tasty.call("agent.task_run", json!({"action": "start"}));
+    let printed = format!("printf '{}'", json!(ROUNDTRIP_INTS));
+    let created = tasty.call(
+        "agent.task_create",
+        json!({"task": {
+            "command": {"kind": "run", "command": ["true"]},
+            "output_schema": {"type": "list", "items": {"type": "int64"}},
+            "postprocess": {"command": ["sh", "-c", printed], "timeout_ms": 10000}}}),
+    );
+    let run = finished_run(tasty, created["run_id"].as_str().expect("run id"));
+    let slot = common::slot(&run, "task");
+    assert_eq!(slot["state"], json!("succeeded"), "{run}");
+    let id = slot["task_run"].as_str().expect("task run");
+    let expected: Vec<Option<i64>> = ROUNDTRIP_INTS.iter().copied().map(Some).collect();
+
+    let fetched = tasty.call("agent.task_get", json!({"id": id}));
+    assert_eq!(wire_int64s(&fetched["output"]), expected, "{fetched}");
     assert_eq!(
-        wire_int64s(&through_javascript(&cli_result)["output"]),
+        wire_int64s(&through_javascript(&fetched)["output"]),
         expected
     );
 
-    // v1 출력 placeholder 는 v2 결과를 읽지 못한다.
-    let rejected = tasty.call_raw(
-        "agent.task_create",
-        json!({
-            "name": "v1-reads-v2",
-            "command": {"kind": "custom", "ipc_method": "system.ping",
-                        "params": {"x": format!("${{task.{id}.output}}")}},
-            "depends_on": [id],
-        }),
-    );
-    assert_eq!(rejected["error"]["code"], json!(-32602), "{rejected}");
+    let (ok, stdout, stderr) = cli_output(tasty, &["agent", "task-get", "--id", id, "--json"]);
+    assert!(ok, "{stderr}");
+    let printed: serde_json::Value = serde_json::from_str(&stdout).expect("the CLI prints json");
+    assert_eq!(wire_int64s(&printed["output"]), expected);
     assert_eq!(
-        rejected["error"]["data"]["task_id"],
-        json!(id),
-        "{rejected}"
+        wire_int64s(&through_javascript(&printed)["output"]),
+        expected
     );
-
-    // v1 reduce 도 v2 결과를 입력으로 받지 않는다. 생성과 단발 reduce 모두 거절한다.
-    let reduce_rejected = tasty.call_raw(
-        "agent.task_create",
-        json!({
-            "name": "v1-reduce-of-v2",
-            "command": {"kind": "reduce", "inputs": [id], "strategy": {"kind": "all"}},
-        }),
-    );
-    assert_eq!(
-        reduce_rejected["error"]["code"],
-        json!(-32602),
-        "{reduce_rejected}"
-    );
-    assert_eq!(
-        reduce_rejected["error"]["data"]["task_id"],
-        json!(id),
-        "{reduce_rejected}"
-    );
-    let one_shot = tasty.call_raw(
-        "agent.task_reduce",
-        json!({"inputs": [id], "strategy": {"kind": "all"}}),
-    );
-    assert_eq!(one_shot["error"]["code"], json!(-32602), "{one_shot}");
-    assert_eq!(
-        one_shot["error"]["data"]["task_id"],
-        json!(id),
-        "{one_shot}"
-    );
-
-    tasty.call_raw("agent.task_delete", json!({"id": id, "force": true}));
 }
 
-/// 작업 상태가 종결될 때까지 기다린다.
+/// 이 이름으로 저장된 실행의 수. 다른 시험과 호스트를 함께 쓰므로 이름으로 가른다.
 #[cfg(unix)]
-fn await_task_state(tasty: &TastyInstance, id: &str) -> serde_json::Value {
-    let deadline = std::time::Instant::now() + Duration::from_secs(30);
-    let mut t = serde_json::Value::Null;
-    assert!(
-        tasty_utils::test_wait::holds_by_every(deadline, Duration::from_millis(50), |_| {
-            t = tasty.call("agent.task_get", json!({"id": id}));
-            let kind = t["state"]["kind"].as_str().unwrap_or_default();
-            ["succeeded", "failed", "cancelled", "skipped"].contains(&kind)
-        }),
-        "task {id} did not finish: {t}"
-    );
-    t
-}
-
-#[cfg(unix)]
-/// [`typed_graph`] 의 task 가운데 저장된 것의 수. task id 는 호스트 전체에서 하나다.
-fn typed_graph_task_count(tasty: &TastyInstance) -> usize {
-    tasty.call("agent.task_list", json!({}))["tasks"]
+fn runs_named(tasty: &TastyInstance, name: &str) -> usize {
+    let list = tasty.call("agent.workflow_list", json!({}));
+    list["workflows"]
         .as_array()
-        .map(|tasks| {
-            tasks
-                .iter()
-                .filter(|task| {
-                    ["use.args", "use.stdin", "count.src"]
-                        .iter()
-                        .any(|id| task["id"] == *id)
-                })
-                .count()
-        })
-        .unwrap_or_default()
-}
-
-/// 이 호스트의 workflow workspace id. 제출한 task 는 그 workspace 를 기록에 갖는다.
-fn workflow_workspace(tasty: &TastyInstance) -> u64 {
-    let list = tasty.call("workspace.list", json!({}));
-    list.as_array()
-        .and_then(|rows| rows.iter().find(|row| row["workflow"] == true))
-        .and_then(|row| row["id"].as_u64())
-        .unwrap_or_else(|| panic!("the host has no workflow workspace: {list}"))
+        .expect("workflows")
+        .iter()
+        .filter(|run| run["name"] == name)
+        .count()
 }
 
 #[cfg(unix)]
-fn graph_run(argv: serde_json::Value) -> serde_json::Value {
-    json!({"kind": "run", "command": argv})
-}
+const TYPED: &str = "typed-inputs";
 
-/// 정수를 내는 producer, argv 로 받는 소비자, stdin 으로 받는 소비자로 된 그래프.
+/// 정수를 내는 자리와, 그 값을 argv 로 받는 자리와 stdin 으로 받는 자리로 된 workflow.
 #[cfg(unix)]
-fn typed_graph(
+fn typed_workflow(
     args_log: &std::path::Path,
     stdin_log: &std::path::Path,
     label_binding: serde_json::Value,
 ) -> serde_json::Value {
     let args_script = format!("printf '%s\\n' \"$1\" >> '{}'", args_log.display());
     let stdin_script = format!("cat >> '{}'", stdin_log.display());
-    json!({"contract_version": 2, "tasks": [
+    json!({"contract_version": 2, "name": TYPED, "jobs": [{"id": "main", "graph": {"tasks": [
         {"id": "use.args",
-         "command": graph_run(json!(["sh", "-c", args_script, "sh"])),
-         "input_schema": {"type": "object", "fields": {"n": {"type": "int64"}}},
          "bindings": {"n": {"from_task": "count.src"}},
-         "input_mapping": {"args": ["/n"]}},
+         "task": {
+             "command": {"kind": "run", "command": ["sh", "-c", args_script, "sh"]},
+             "input_schema": {"type": "object", "fields": {"n": {"type": "int64"}}},
+             "input_mapping": {"args": ["/n"]}}},
         {"id": "use.stdin",
-         "command": graph_run(json!(["sh", "-c", stdin_script])),
-         "input_schema": {"type": "object", "fields": {
-             "label": {"type": "string"}, "n": {"type": "int64"}}},
          "bindings": {"label": label_binding, "n": {"literal": "9007199254740993"}},
-         "input_mapping": {"stdin": true}},
-        {"id": "count.src", "command": graph_run(json!(["sh", "-c", "exit 3"])),
-         "allowed_exit_codes": [0, 3]}
-    ]})
+         "task": {
+             "command": {"kind": "run", "command": ["sh", "-c", stdin_script]},
+             "input_schema": {"type": "object", "fields": {
+                 "label": {"type": "string"}, "n": {"type": "int64"}}},
+             "input_mapping": {"stdin": true}}},
+        {"id": "count.src",
+         "task": {
+             "command": {"kind": "run", "command": ["sh", "-c", "exit 3"]},
+             "allowed_exit_codes": [0, 3]}}
+    ]}}]})
 }
 
 fn publish_cli_connection(
@@ -3807,97 +3711,75 @@ fn publish_cli_connection(
         .expect("publish isolated CLI connection")
 }
 
-/// 격리 홈에서 CLI 로 그래프를 제출한다. stdout 과 stderr 를 합쳐 돌려준다.
+/// 격리 홈에서 CLI 로 정의를 검사만 한다. stdout 과 stderr 를 합쳐 돌려준다.
 #[cfg(unix)]
-fn cli_graph_submit(
-    tasty: &TastyInstance,
-    graph: &serde_json::Value,
-    dry_run: bool,
-) -> (bool, String) {
-    let cli_home = tempfile::tempdir().expect("cli home");
-    let _publication = publish_cli_connection(tasty, cli_home.path());
-    let mut cmd = std::process::Command::new(common::spawn_diag::instance_bin());
-    cmd.env("TASTY_HOME", cli_home.path())
-        .env_remove("TASTY_SURFACE_ID")
-        .env_remove("TASTY_SESSION_TOKEN")
-        .args(["agent", "task-graph-submit", "--graph"])
-        .arg(graph.to_string())
-        .stdin(std::process::Stdio::null());
-    if dry_run {
-        cmd.arg("--dry-run");
-    }
-    let out = cmd.output().expect("run tasty cli");
-    let text = format!(
-        "{}{}",
-        String::from_utf8_lossy(&out.stdout),
-        String::from_utf8_lossy(&out.stderr)
-    );
-    (out.status.success(), text)
+fn cli_dry_run(tasty: &TastyInstance, workflow: &serde_json::Value) -> (bool, String) {
+    let dir = tempfile::tempdir().expect("definition dir");
+    let file = dir.path().join_local("workflow.json");
+    std::fs::write(&file, workflow.to_string()).expect("definition");
+    let file = file.to_str().expect("utf-8");
+    let (ok, stdout, stderr) = cli_output(tasty, &["agent", "workflow-submit", "--dry-run", file]);
+    (ok, format!("{stdout}{stderr}"))
 }
 
-/// 잘못된 그래프는 실행 중인 러너가 있어도 아무것도 남기지 않고, 오류에 위치가 실린다.
+/// 틀린 정의는 러너가 돌고 있어도 아무것도 남기지 않고, 오류에 위치가 실린다.
 #[cfg(unix)]
-fn refused_graphs_leave_nothing(tasty: &TastyInstance, bad: &serde_json::Value) {
-    let refused = tasty.call_raw("agent.task_graph_submit", json!({"graph": bad}));
+fn refused_workflows_leave_nothing(tasty: &TastyInstance, bad: &serde_json::Value) {
+    let at = "/jobs/0/graph/tasks/1/bindings/label";
+    let refused = tasty.call_raw("agent.workflow_submit", json!({"workflow": bad}));
     assert_eq!(refused["error"]["code"], json!(-32602), "{refused}");
-    let data = &refused["error"]["data"];
-    assert_eq!(
-        data["location"],
-        json!("/tasks/1/bindings/label"),
-        "{refused}"
-    );
-    assert_eq!(data["task_id"], json!("use.stdin"));
-    assert_eq!(data["type_error"]["expected"], json!("string"));
-    assert_eq!(data["type_error"]["actual"], json!("int64"));
+    assert_eq!(refused["error"]["data"]["location"], json!(at), "{refused}");
+    let plain = json!({"command": {"kind": "run", "command": ["true"]}});
     let cycle = tasty.call_raw(
-        "agent.task_graph_submit",
-        json!({"graph": {"contract_version": 2, "tasks": [
-            {"id": "a", "command": graph_run(json!(["true"])), "depends_on": ["b"]},
-            {"id": "b", "command": graph_run(json!(["true"])), "depends_on": ["a"]}]}}),
+        "agent.workflow_submit",
+        json!({"workflow": {"contract_version": 2, "name": TYPED, "jobs": [
+            {"id": "main", "graph": {"tasks": [
+                {"id": "a", "task": plain, "depends_on": ["b"]},
+                {"id": "b", "task": plain, "depends_on": ["a"]}]}}]}}),
     );
     assert_eq!(
         cycle["error"]["data"]["location"],
-        json!("/tasks"),
+        json!("/jobs/0/graph/tasks"),
         "{cycle}"
     );
-    let (ok, text) = cli_graph_submit(tasty, bad, true);
+    let (ok, text) = cli_dry_run(tasty, bad);
     assert!(!ok, "{text}");
-    assert!(text.contains("/tasks/1/bindings/label"), "{text}");
+    assert!(text.contains(at), "{text}");
     assert_eq!(
-        typed_graph_task_count(tasty),
+        runs_named(tasty, TYPED),
         0,
-        "a refused graph leaves no task behind"
+        "a refused workflow leaves no run"
     );
 }
 
-/// 정지한 러너: 그래프는 저장·활성화되지만 러너를 시작하기 전에는 실행되지 않는다.
+/// 꺼진 러너: 제출은 저장되지만 러너를 켜기 전에는 실행되지 않는다.
 #[cfg(unix)]
-fn stopped_runner_holds_an_active_graph(tasty: &TastyInstance, dir: &std::path::Path) {
+fn stopped_runner_holds_a_submitted_task(tasty: &TastyInstance, dir: &std::path::Path) {
     tasty.call("agent.task_run", json!({"action": "stop"}));
     let later_log = dir.join_local("later.log");
     let script = format!("echo once >> '{}'", later_log.display());
-    tasty.call(
-        "agent.task_graph_submit",
-        json!({"graph": {"contract_version": 2, "tasks": [
-            {"id": "later", "command": graph_run(json!(["sh", "-c", script]))}]}}),
+    let created = tasty.call(
+        "agent.task_create",
+        json!({"task": {"command": {"kind": "run", "command": ["sh", "-c", script]}}}),
     );
+    let run_id = created["run_id"].as_str().expect("run id");
+    let id = common::task_run_of(|m, p| tasty.call(m, p), run_id, "task");
     tasty_utils::time::sleep(Duration::from_millis(500));
-    let later = tasty.call("agent.task_get", json!({"id": "later"}));
-    assert_eq!(later["state"]["kind"], json!("ready"), "{later}");
+    let later = tasty.call("agent.task_get", json!({"id": id}));
+    assert_eq!(later["task"]["state"]["kind"], json!("ready"), "{later}");
     assert!(!later_log.exists());
     tasty.call("agent.task_run", json!({"action": "start"}));
-    let later = await_task_state(tasty, "later");
-    assert_eq!(later["state"]["kind"], json!("succeeded"), "{later}");
+    let run = finished_run(tasty, run_id);
+    assert_eq!(common::slot(&run, "task")["state"], json!("succeeded"));
     assert_eq!(std::fs::read_to_string(&later_log).unwrap(), "once\n");
 }
 
-/// v2 그래프 제출의 IPC·CLI 경계. 실행 중인 러너에 잘못된 그래프를 내도 task 가 하나도 남지
-/// 않고, 오류에는 task 와 제출 정의 안의 위치가 실린다. 올바른 그래프는 활성화 뒤에만 실행되며
-/// 입력은 값으로 한 번만 전달된다. 정지한 러너에서는 저장만 되고 러너를 시작해야 실행된다.
+/// 제출의 IPC·CLI 경계. 틀린 정의를 내면 실행이 하나도 남지 않고 오류에 정의 안의 위치가 실린다. 올바른
+/// 정의의 입력은 값으로 한 번만 전달된다. 꺼진 러너에서는 저장만 되고 러너를 켜야 실행된다.
 #[cfg(unix)]
 #[test]
-fn typed_task_graphs_submit_atomically_and_pass_inputs_by_value() {
-    let _lane = lane();
+fn typed_workflows_submit_atomically_and_pass_inputs_by_value() {
+    let _lane = exclusive_lane();
     let tasty = common::shared();
     let out = tempfile::tempdir().expect("out dir");
     let args_log = out.path().join_local("args.log");
@@ -3905,41 +3787,40 @@ fn typed_task_graphs_submit_atomically_and_pass_inputs_by_value() {
     let started = tasty.call("agent.task_run", json!({"action": "start"}));
     assert!(started.is_object(), "{started}");
 
-    let bad = typed_graph(&args_log, &stdin_log, json!({"from_task": "count.src"}));
-    refused_graphs_leave_nothing(tasty, &bad);
-    let good = typed_graph(
+    let bad = typed_workflow(&args_log, &stdin_log, json!({"from_task": "count.src"}));
+    refused_workflows_leave_nothing(tasty, &bad);
+    let good = typed_workflow(
         &args_log,
         &stdin_log,
         json!({"from_task": "count.src", "convert": "to_string"}),
     );
-    let (ok, text) = cli_graph_submit(tasty, &good, true);
+    let (ok, text) = cli_dry_run(tasty, &good);
     assert!(ok, "{text}");
-    assert_eq!(typed_graph_task_count(tasty), 0, "a dry run stores nothing");
+    assert_eq!(runs_named(tasty, TYPED), 0, "a dry run stores nothing");
 
-    let submitted = tasty.call("agent.task_graph_submit", json!({"graph": good}));
-    assert_eq!(submitted["activated"], json!(true), "{submitted}");
-    assert_eq!(submitted["tasks"].as_array().map(|a| a.len()), Some(3));
-    for id in ["use.args", "use.stdin"] {
-        let t = await_task_state(tasty, id);
-        assert_eq!(t["state"]["kind"], json!("succeeded"), "{t}");
-    }
+    let submitted = tasty.call("agent.workflow_submit", json!({"workflow": good}));
+    assert_eq!(
+        submitted["jobs"][0]["slots"].as_array().map(Vec::len),
+        Some(3),
+        "{submitted}"
+    );
+    let run = finished_run(tasty, submitted["run_id"].as_str().expect("run id"));
+    assert_eq!(run["jobs"][0]["state"], json!("succeeded"), "{run}");
     // 입력은 값으로 한 번만 전달된다. int64 는 정확하고 stdin 은 wire 형식이다.
     assert_eq!(std::fs::read_to_string(&args_log).unwrap(), "3\n");
     assert_eq!(
         std::fs::read_to_string(&stdin_log).unwrap(),
         r#"{"label":"3","n":"9007199254740993"}"#
     );
-    let consumer = tasty.call("agent.task_get", json!({"id": "use.args"}));
-    assert_eq!(consumer["input_snapshot"]["value"], json!({"n": "3"}));
-    assert_eq!(
-        consumer["input_snapshot"]["sources"][0]["from_task"],
-        json!("count.src")
+    let edges = run["edges"].as_array().expect("edges");
+    assert!(
+        edges.iter().any(|edge| edge["kind"] == "binding"
+            && edge["from"] == json!({"slot": "count.src"})
+            && edge["to"] == "use.args"),
+        "{run}"
     );
-    let edges = tasty.call("agent.task_graph", json!({}));
-    assert!(edges.to_string().contains("\"binding\""), "{edges}");
 
-    stopped_runner_holds_an_active_graph(tasty, out.path());
-    tasty.call("agent.task_run", json!({"action": "stop"}));
+    stopped_runner_holds_a_submitted_task(tasty, out.path());
 }
 
 /// 같은 홈의 파일 상태. 파일은 상대 경로마다 (바이트, 수정 시각), 디렉터리는 `경로/` 키에 (항목 이름 목록, 없음).

@@ -12,9 +12,11 @@
 //!   결과가 나와 있을 수 있다.
 
 mod accepted;
+mod caller;
 mod file;
 
 pub(crate) use accepted::Accepted;
+pub(crate) use caller::CallerWatch;
 
 use std::collections::VecDeque;
 use std::sync::Mutex;
@@ -62,6 +64,8 @@ pub(crate) struct Deferred {
     id: Value,
     wait: Wait,
     idempotency: Option<super::super::pipeline::idempotency::Pending>,
+    /// 요청한 쪽이 떠났는지 보는 일을 맡은 스레드에 알릴 칸.
+    watch: Option<CallerWatch>,
 }
 
 /// 검사한 요청을 실행한 결과. `Later`는 원 호출자를 붙여 [`MemoryReplies::push`]에 넘긴다.
@@ -86,7 +90,19 @@ impl Handled {
                             .wait_timeout(std::time::Duration::from_secs(30))
                             .expect("memory writer result"),
                     ),
-                    Wait::File(_) | Wait::Settings { .. } => deferred
+                    Wait::File(wait) => {
+                        let deadline =
+                            std::time::Instant::now() + std::time::Duration::from_secs(60);
+                        let step = std::time::Duration::from_millis(1);
+                        assert!(
+                            tasty_utils::test_wait::holds_by_every(deadline, step, |_| {
+                                wait.try_ready()
+                            }),
+                            "the reply was not ready in time"
+                        );
+                        Ready::File
+                    }
+                    Wait::Settings { .. } => deferred
                         .try_ready()
                         .expect("settings result must be ready; drain intents before waiting"),
                 };
@@ -225,7 +241,23 @@ impl MemoryReplies {
         self.accepted_slot().take()
     }
 
+    /// 이번 요청의 응답이 미뤄졌으면, 원 호출자가 붙을 때 `watch` 가 그 호출자를 보게 한다.
+    pub(in super::super) fn watch_parked(&self, watch: CallerWatch) {
+        if let Some(deferred) = self.slot().as_mut() {
+            deferred.watch = Some(watch);
+        }
+    }
+
     pub(crate) fn push(&self, deferred: Deferred, to: ReplyTo) {
+        if let (
+            Some(watch),
+            ReplyTo::Plugin {
+                binding, plugin_id, ..
+            },
+        ) = (&deferred.watch, &to)
+        {
+            watch.plugin(plugin_id, binding.clone());
+        }
         self.pending().push_back(PendingReply { deferred, to });
     }
 
@@ -497,6 +529,7 @@ impl AppServices {
                 finish: Box::new(finish),
             },
             idempotency: None,
+            watch: None,
         });
         placeholder(id)
     }
@@ -545,6 +578,7 @@ impl AppServices {
                 finish: Box::new(finish),
             },
             idempotency: None,
+            watch: None,
         });
         placeholder(id)
     }
@@ -877,61 +911,39 @@ pub(crate) mod tests {
         );
     }
 
-    // task 연산은 writer의 호환 구간에서 실행하고 그 결과 뒤에 응답한다. 앞서 접수한 생성을 뒤의
-    // 조회·취소가 본다.
+    // task 연산은 writer의 호환 구간에서 실행하고 그 결과 뒤에 응답한다. 앞서 접수한 결과 보고를 뒤의
+    // 조회가 본다.
     #[test]
     fn task_requests_run_in_writer_order() {
         let _home = crate::test_support::TastyHomeGuard::new();
         let mut core = writer_core();
-        let (created, later) = run_request(
-            &mut core,
-            &make_request(
-                1,
-                "agent.task_create",
-                json!({"name": "t",
-                       "command": {"kind": "run", "command": ["true"]}}),
-                None,
-            ),
-        );
-        assert!(later);
-        let task_id = created.result.expect("created")["id"]
-            .as_str()
-            .expect("task id")
-            .to_string();
-        let (got, later) = run_request(
-            &mut core,
-            &make_request(
-                2,
-                "agent.task_get",
-                json!({"workspace_id": 1, "id": task_id}),
-                None,
-            ),
-        );
-        assert!(later);
-        assert_eq!(got.result.expect("task_get")["id"], json!(task_id));
-        let (cancelled, _) = run_request(
-            &mut core,
-            &make_request(
-                3,
-                "agent.task_cancel",
-                json!({"workspace_id": 1, "id": task_id}),
-                None,
-            ),
-        );
-        assert_eq!(
-            cancelled.result.expect("task_cancel")["task"]["state"]["kind"],
-            json!("cancelled")
-        );
-        let (missing, _) = run_request(
-            &mut core,
-            &make_request(
-                4,
-                "agent.task_get",
-                json!({"workspace_id": 1, "id": "absent"}),
-                None,
-            ),
-        );
-        assert_eq!(missing.error.expect("missing").code, -32004);
+        let content = json!({"command": {"kind": "run", "command": ["true"]}});
+        let task_run = core.workflows.tasks.requested_for_test(&content);
+        let running = tasty_agent::TaskState::Running;
+        let scope = core.tasks.host_scope();
+        core.tasks
+            .task_set_state(&scope, &task_run, running, 1)
+            .expect("running");
+        let mut ask = |id, method: &str, params: Value| {
+            let (answer, later) = run_request(&mut core, &make_request(id, method, params, None));
+            assert!(later, "{method}");
+            answer
+        };
+        let get = |id: &str| json!({ "id": id });
+        let done = json!({"id": task_run, "state": "succeeded", "exit_code": 0});
+        for (id, method, params, state) in [
+            (1, "agent.task_get", get(&task_run), "running"),
+            (2, "agent.task_set_result", done, ""),
+            (3, "agent.task_get", get(&task_run), "succeeded"),
+        ] {
+            let answer = ask(id, method, params).result.expect(method);
+            if !state.is_empty() {
+                assert_eq!(answer["task"]["run_id"], json!(task_run));
+                assert_eq!(answer["task"]["state"]["kind"], json!(state));
+            }
+        }
+        let missing = ask(4, "agent.task_get", get("absent")).error;
+        assert_eq!(missing.expect("missing").code, -32004);
     }
 
     // 세션 IPC와 명령 기록 조회도 writer 요청의 결과 뒤에 응답한다.

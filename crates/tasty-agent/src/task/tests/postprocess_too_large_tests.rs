@@ -1,13 +1,10 @@
 //! 기록하지 못할 만큼 큰 후처리 실행 보고 — 같은 실행의 `result_too_large` 실패로 줄여 회차를
 //! 확정한다. 줄이지 않으면 같은 보고를 계속 다시 내며 task 가 Running 에 머문다.
 
-use std::sync::atomic::AtomicU64;
-use tasty_utils::local_path::LocalPathExt as _;
-
 use serde_json::{Value, json};
-use tasty_memory::MemoryStore;
 
 use super::postprocess::{PostprocessCause, PostprocessOutcome, PostprocessReport};
+use super::runs::{create, fresh_store};
 use super::*;
 use crate::runner::{completion_retryable, shrink_too_large_completion};
 
@@ -15,17 +12,14 @@ const KIB: usize = 1024;
 
 /// 정의를 `pad` 바이트만큼 키운 judge(후처리 string 출력, pointer `/v`).
 fn submit(store: &mut TaskStore, pad: usize) {
-    let spec: TaskGraphSpec = serde_json::from_value(json!({
-    "contract_version": 2,
-    "tasks": [
-        {"id": "judge",
-         "command": {"kind": "custom", "ipc_method": "system.ping", "params": {"pad": "d".repeat(pad)}},
-         "output_schema": {"type": "string"},
-         "postprocess": {"command": ["judge"], "timeout_ms": 1000,
-                         "stdout": {"format": "json", "pointer": "/v"}}}
-    ]}))
-    .expect("spec");
-    store.submit_graph(1, spec, 0).expect("submit");
+    create(
+        store,
+        "judge",
+        json!({"kind": "custom", "ipc_method": "system.ping", "params": {"pad": "d".repeat(pad)}}),
+        json!({"output_schema": {"type": "string"},
+               "postprocess": {"command": ["judge"], "timeout_ms": 1000,
+                               "stdout": {"format": "json", "pointer": "/v"}}}),
+    );
 }
 
 fn judge(store: &TaskStore) -> Task {
@@ -132,10 +126,8 @@ fn assert_failed_as_too_large(task: &Task) {
 /// 거쳐 `result_too_large` 실패가 된다.
 #[test]
 fn a_collected_report_too_large_even_without_the_main_copy_settles_as_result_too_large() {
-    let td = tempfile::tempdir().expect("tempdir");
-    let mut mem = MemoryStore::open(&td.path().join_local("mem.db")).expect("mem");
-    let seq = AtomicU64::new(0);
-    let mut store = TaskStore::new(&mut mem, "_host", &seq);
+    let (_td, mut mem) = fresh_store();
+    let mut store = TaskStore::new(&mut mem, "_host");
     submit(&mut store, 300 * KIB);
     let attempt = into_postprocess(&mut store, 10 * KIB);
     let report = collected(json!({"v": "o".repeat(250 * KIB)}));
@@ -156,10 +148,8 @@ fn a_collected_report_too_large_even_without_the_main_copy_settles_as_result_too
 /// 넘친다. 성공 보고는 그 사본만 비운 성공으로 기록된다.
 #[test]
 fn a_collected_report_drops_the_main_result_copy_and_still_succeeds() {
-    let td = tempfile::tempdir().expect("tempdir");
-    let mut mem = MemoryStore::open(&td.path().join_local("mem.db")).expect("mem");
-    let seq = AtomicU64::new(0);
-    let mut store = TaskStore::new(&mut mem, "_host", &seq);
+    let (_td, mut mem) = fresh_store();
+    let mut store = TaskStore::new(&mut mem, "_host");
     submit(&mut store, 760 * KIB);
     let attempt = into_postprocess(&mut store, 240 * KIB);
     let report = collected(json!({"v": "ok"}));

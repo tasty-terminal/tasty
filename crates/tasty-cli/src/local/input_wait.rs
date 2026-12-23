@@ -76,7 +76,6 @@ fn follow(
     state.method = "agent.task_input_state".into();
     state.idempotency_key = None;
     state.params = json!({
-        "workspace_id": opened.get("workspace_id"),
         "id": opened.get("id"),
         "wait_id": opened.get("wait_id"),
     });
@@ -105,7 +104,7 @@ mod tests {
         JsonRpcRequest {
             jsonrpc: "2.0".into(),
             method: "agent.task_await_input".into(),
-            params: json!({"address": "1/1/tok/a", "prompt": "?"}),
+            params: json!({"address": "a.1.tok", "prompt": "?"}),
             id: Some(json!(1)),
             session_token: Some("s".into()),
             caller_agent_id: None,
@@ -124,9 +123,7 @@ mod tests {
                 seen.push(request.clone());
                 // 선언은 wait id 를 싣지 않고, 상태 읽기는 싣는다.
                 if request.params.get("wait_id").is_none() {
-                    return Ok(
-                        json!({"workspace_id": 1, "id": "a", "wait_id": "1.1", "opened": true}),
-                    );
+                    return Ok(json!({"id": "a", "wait_id": "1.1", "opened": true}));
                 }
                 Ok(states.next().expect("another state read"))
             },
@@ -147,10 +144,7 @@ mod tests {
         assert_eq!(seen.len(), 4);
         let poll = &seen[1];
         assert_eq!(poll.method, "agent.task_input_state");
-        assert_eq!(
-            poll.params,
-            json!({"workspace_id": 1, "id": "a", "wait_id": "1.1"})
-        );
+        assert_eq!(poll.params, json!({"id": "a", "wait_id": "1.1"}));
         // 읽기는 선언의 신원을 그대로 싣고 멱등 키는 싣지 않는다.
         assert_eq!(poll.session_token.as_deref(), Some("s"));
         assert_eq!(poll.idempotency_key, None);

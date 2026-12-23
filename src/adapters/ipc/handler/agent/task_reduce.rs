@@ -18,10 +18,6 @@ pub fn handle_task_reduce(
     id: Value,
     params: &Value,
 ) -> JsonRpcResponse {
-    let workspace_id = match super::workspace_or_workflow(core, params, &id) {
-        Ok(w) => w,
-        Err(e) => return e,
-    };
     let inputs: Vec<TaskId> = match params.get("inputs").and_then(|v| v.as_array()) {
         Some(arr) if !arr.is_empty() => arr
             .iter()
@@ -60,14 +56,14 @@ pub fn handle_task_reduce(
     if runs_a_shell {
         let tasks = core.tasks.clone();
         return reduce_in_thread(core, id, move || {
-            combine(tasks.task_reduce_collect(&scope, workspace_id, &inputs)?)
+            combine(tasks.task_reduce_collect(&scope, &inputs)?)
         });
     }
     reply_task(
         core,
         id,
         params,
-        move |tx| tx.task_reduce_collect(&scope, workspace_id, &inputs),
+        move |tx| tx.task_reduce_collect(&scope, &inputs),
         move |_, id, collected| match combine(collected) {
             Ok(value) => JsonRpcResponse::success(id, value),
             Err(e) => agent_err_to_response(id, e),

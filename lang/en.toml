@@ -2043,7 +2043,7 @@ saved = "automatic saving"
 
 [preset.edit]
 workflow_id = "Workflow ID"
-workflow_id_hint = "Leave empty to follow the workspace's active workflow"
+workflow_id_hint = "Leave empty to follow the active workflow of the machine"
 kind = "Kind"
 cwd = "Working dir"
 startup = "Startup command"
@@ -2394,32 +2394,18 @@ task_def_bad_id = "'{}' is not a valid task id. Use 1-64 characters of lowercase
 task_def_id_not_of_content = "'{}' has the form of an id made from content, but the id of this content is '{}'. Omit --id or give another id."
 task_def_not_found = "no saved task definition matches '{}'. See `tasty agent task-def-list`."
 task_def_in_use = "task '{}' was not deleted because saved workflow definitions name it: {}."
-workflow_task_ambiguous = "'{}' matches more than one task of the definition: {}. Give one of these task ids to --task."
+task_def_in_run = "task '{}' was not deleted because workflow runs on this host use it: {}."
 task_def_use_unknown = "task '{}' was not deleted because a saved workflow definition could not be read: {}"
 task_def_altered = "{}: the content was changed and no longer matches the version id in the file name. Versions are not edited. Save the new content with `tasty agent task-def-save`."
 task_def_not_object = "a task must be a JSON object"
-task_def_names_workflow = "a task that calls another workflow cannot be a task definition"
-task_def_names_tasks = "a reduce task definition cannot name the tasks it reads"
 task_def_reduce_input = "a reduce task definition always takes the records to combine, so it cannot set input_schema"
-task_def_names_session = "an agent task that takes the session of another task cannot be a task definition"
 task_def_unknown_key = "a task definition has no field `{}`"
 task_def_metadata_not_object = "`metadata` must be a JSON object"
-task_def_engine_metadata = "`metadata.{}` is set by the workflow engine and cannot be written in a definition"
 task_def_type_name_only = "type '{}' is given only by name. A task definition is read without the `types` of a workflow definition, so write the type itself"
-task_def_beside_ref = "`{}` cannot be written beside `ref`"
-task_def_undeclared_type = "type '{}' is not declared in `types`"
-task_def_recursive_type = "type '{}' contains itself"
-workflow_def_tasks_not_object = "`tasks` must be a JSON object of task declarations by name"
-workflow_def_declaration_key = "`{}` cannot be written in a task declaration. Write it on the job task that uses the declaration"
-workflow_def_beside_task = "`{}` cannot be written on a job task that names a task"
-workflow_def_use_not_name = "`use` must be the name of a declared task"
-workflow_def_use_unknown = "`use` names a task that is not declared: {}"
-workflow_def_task_kind = "`task` must be a task id or the content of a task"
-workflow_def_needs_task_id = "a task of a saved definition must be given as `task` with a task id"
+workflow_def_needs_task_id = "a task of a saved definition must be given as `task` with a task id, or as a workflow `call`"
 inputs_empty = "Error: --inputs must contain at least one task id"
 flag_file_read_failed = "Error: reading {} for {}: {}"
 flag_not_json = "Error: parsing {} as JSON: {}"
-purge_filter_required = "Error: specify --states or --older-than-ms. Deleting every task in the workspace without a condition is not allowed."
 pool_def_bad_name = "'{}' is not a valid pool name. Use 1-64 characters of lowercase letters, digits, '_' and '-'."
 pool_def_not_object = "a pool definition must be a JSON object."
 pool_def_no_name = "the pool has no name. Pass --name or add `name` to the definition."
@@ -2441,7 +2427,7 @@ The address is the one given to you (an agent instruction shows it as "Report ad
 - An entry over the append limit (1 KiB unless changed in settings) is cut and marked with omit_by_limit. Once the attempt's block is full, further notes are only counted as omitted_appends. Either way the command succeeds and prints nothing, so it does not disturb a command whose standard output is the task's result.
 - Notes are accepted only while the attempt runs. After it ends the address is closed and the command fails.
 - A run task can also print a standard error line that starts with ::tasty-report:: instead of calling this command.
-- Read a report: tasty agent workflow-report <workflow id> [--task <task id> [--attempt <n>]]"""
+- Read a report: tasty agent workflow-report <run id> [--task <task id in the run> [--attempt <n>]]"""
 
 [cli.telemetry]
 tags_not_object = "Error: --tags must be valid JSON object: {}"
@@ -2768,7 +2754,7 @@ step_paste_capture_body = "Read the capture notification, then paste into an app
 step_define_tasks_title = "Connect tasks"
 step_define_tasks_body = "Define one task per step. For example, make Test depend on Build with depends_on. Use bindings when Test needs Build’s output."
 step_inspect_workflow_title = "Inspect the workflow"
-step_inspect_workflow_body = "Submit the v2 graph with tasty agent task-graph-submit and start the runner with task-run. Open Tools → Workflows and select a task to inspect its status and result."
+step_inspect_workflow_body = "Submit the v2 workflow with tasty agent workflow-submit and start the runner with task-run. Open Tools → Workflows and select a task to inspect its status and result."
 step_ssh_profile_title = "SSH connection profile"
 step_ssh_profile_body = "Open Tools → Remote connections → Profiles to register the host, user and SSH port. You can follow this guide without connecting."
 step_attach_profile_title = "Attach profile"
@@ -2785,7 +2771,6 @@ step_bind_script_title = "Bind a recurring action"
 step_bind_script_body = "Assign a shortcut to call the script while working. To run on an event instead, associate the script with that event in hooks."
 
 [workflow.header]
-progress = "{} / {} done"
 refresh = "Refresh now"
 no_workflow = "No workflow"
 entry = "{} ({} tasks)"
@@ -2794,8 +2779,6 @@ entry_one = "{} ({} task)"
 job_progress = "{} / {} jobs done"
 
 [workflow.count]
-skipped = "{} skipped"
-not_selected = "({} not selected)"
 not_started = "{} not started"
 
 [workflow.runner]
@@ -2818,13 +2801,9 @@ direction = "Toggle direction"
 compact = "names only — zoom in for status"
 block = "status blocks — zoom in for names"
 
-[workflow.cycle]
-lead = "Cycle detected — the runner will not advance {} tasks:"
-lead_one = "Cycle detected — the runner will not advance {} task:"
-
 [workflow.empty]
-none = "No tasks in this workspace"
-none_hint = "Create one with: `tasty agent task-create ...`"
+none = "No workflows on this machine"
+none_hint = "Create one with: `tasty agent workflow-submit ...`"
 missing = "Workflow not found: {}"
 missing_hint = "It may have been deleted. Pick another from the header."
 
@@ -2932,7 +2911,7 @@ on_failure = "On failure"
 started = "Started"
 duration = "Duration"
 exit_code = "Exit code"
-task_id = "Task id"
+task_run = "Task run id"
 command = "Command"
 dependencies = "Depends on"
 error = "Error"
@@ -3048,7 +3027,7 @@ count = "{} of {} workflows"
 count_one = "{} of {} workflow"
 close = "Close"
 empty_none = "No workflows yet"
-empty_none_hint = "Tasks grouped by dependency appear here."
+empty_none_hint = "Submitted workflows and single tasks appear here."
 # 자리표시자는 입력을 기다리는 task 수다.
 awaiting = "{} need input"
 awaiting_one = "{} needs input"
@@ -3057,8 +3036,6 @@ job_count = "{}/{} jobs"
 
 [workflow_list.kind]
 run = "run"
-keyed = "keyed"
-connected = "connected"
 
 [fullscreen.blank]
 title = "Fullscreen"
@@ -4349,12 +4326,6 @@ about = "Put a test item into this node's list of items to send up the network (
 
 [cli.help._root.debug.network-push.arg.text]
 help = "Text carried in the item"
-
-[cli.help._root.debug.task-runs]
-about = "Call the task run interface that the workflow engine uses (debug builds only)"
-
-[cli.help._root.debug.task-runs.arg.call]
-help = "Call and its arguments as JSON, e.g. {\"call\": \"find\", \"key\": \"k1\"}"
 
 [cli.help._root.debug.ime-enable]
 about = "Enable IME composition mode"
@@ -6838,8 +6809,8 @@ help = "Number of top entries for ipc_calls (default: 10)"
 about = "Agent tasks, barriers, resource pools, reducers, and rate limits"
 
 [cli.help._root.agent.task-create]
-about = "Create a task without starting it"
-long = "Create a task without starting it.\n\nStart the task runner explicitly with `task-run --action start`; host startup does not start it for you. Without a runner, ready tasks remain queued and task-await can time out."
+about = "Run one task: a saved task definition, or a command given here"
+long = "Run one task: a saved task definition, or a command given here.\n\nThe task becomes a workflow run with one job and one task, both named `task`, so it is listed, retried and deleted like any other run. The answer names the run and, once the task has started, the id of the task run that `task-get` and `task-await` take.\n\nStart the task runner explicitly with `task-run --action start`; host startup does not start it for you. Without a runner, ready tasks remain queued and task-await can time out."
 
 [cli.help._root.agent.task-create.arg.name]
 help = "Display name"
@@ -6847,109 +6818,90 @@ help = "Display name"
 [cli.help._root.agent.task-create.arg.command]
 help = "TaskCommand as JSON (e.g. `{\"kind\":\"run\",\"command\":[\"cargo\",\"build\"]}`). Accepts inline JSON or `@path/to/file.json`"
 
-[cli.help._root.agent.task-create.arg.depends_on]
-help = "Comma-separated dependency task IDs"
-
-[cli.help._root.agent.task-create.arg.on_failure]
-help = "On-failure policy: abort | continue_downstream | fallback:<task_id> (default: abort). Which task you set this on matters: abort/continue_downstream must be set on the dependent (downstream) task; fallback must be set on the task that may itself fail (upstream) — setting fallback on a downstream task has no effect on skip cascades from a failed dependency"
-
 [cli.help._root.agent.task-create.arg.metadata]
 help = "Metadata JSON (free-form, attached to the task)"
 
-[cli.help._root.agent.task-create.arg.reserved_for_fallback]
-help = "Keep this fallback candidate waiting until a later task-create links it with --on-failure fallback:<this-id>. This prevents the runner from executing it between the two calls. It remains waiting if no main task ever references it"
+[cli.help._root.agent.task-create.arg.best_effort]
+help = "Accept the run even while Tasty keeps its data only in memory. The run is then lost when Tasty exits"
 
-[cli.help._root.agent.task-graph-submit]
-about = "Submit a typed (contract_version 2) task graph in one call"
-long = "Submit a typed (contract_version 2) task graph in one call.\n\nThe whole graph is validated first: ids, references, input bindings, types, mappings, fallbacks and cycles. A graph that fails validation stores nothing; the error names the task and a JSON pointer into the submitted graph. A valid graph is stored and activated together, so no task of it runs before every task exists."
+[cli.help._root.agent.task-create.arg.element_inputs]
+help = "An input of type pool_element as `NAME=POOL/ELEMENT`: an element a terminal took with `pool-acquire`. The task that reads it becomes its owner. Repeat for more inputs"
 
-[cli.help._root.agent.task-graph-submit.arg.graph]
-help = "Graph JSON (`{\"contract_version\":2,\"types\":{..},\"tasks\":[..]}`). Accepts inline JSON or `@path/to/file.json`"
+[cli.help._root.agent.task-create.arg.file_inputs]
+help = "An input as `NAME=PATH`; the text of the file is sent as a string. The file is read when the command runs and must be UTF-8. Repeat for more inputs"
 
-[cli.help._root.agent.task-graph-submit.arg.dry_run]
-help = "Validate only. Nothing is stored or run"
+[cli.help._root.agent.task-create.arg.inputs]
+help = "An input as `NAME=VALUE`; the value is sent as a string. Repeat for more inputs"
+
+[cli.help._root.agent.task-create.arg.json_inputs]
+help = "An input as `NAME=JSON`, for values that are not strings (numbers, booleans, lists, objects). Repeat for more inputs"
+
+[cli.help._root.agent.task-create.arg.pool_inputs]
+help = "An input of type pool_element as `NAME=POOL`: the task that reads it takes a free element of that pool when it runs. Repeat for more inputs"
+
+[cli.help._root.agent.task-create.arg.task]
+help = "Id of a saved task definition. Its current version runs"
 
 [cli.help._root.agent.task-list]
-about = "List the tasks on this host, including those whose workspace is closed"
-
-[cli.help._root.agent.task-list.arg.workspace_id]
-help = "Restrict to the tasks that run in one workspace. Omitted = every task on this host"
+about = "List the task runs on this host"
 
 [cli.help._root.agent.task-list.arg.state]
-help = "Filter by state (comma-separated: waiting,ready,running,succeeded,failed,cancelled,skipped,unknown). With several states, every task matching any of them is returned (`--state waiting,ready,running` = tasks that have not finished yet)"
+help = "Show only these states (comma-separated). With several states, every task run in any of them is shown (`--state ready,running,unknown` = task runs that have not finished yet)"
 
 [cli.help._root.agent.task-list.arg.json]
 help = "Print the IPC response as JSON instead of text"
 
 [cli.help._root.agent.task-get]
-about = "Fetch a single task"
+about = "Fetch a single task run"
 [cli.help._root.agent.task-get.arg.id]
-help = "Task id"
+help = "Task run id"
 
 [cli.help._root.agent.task-get.arg.json]
-help = "Print the IPC response as JSON instead of text, including `typed_result.raw` and `input_snapshot`"
+help = "Print the IPC response as JSON instead of text"
 
 [cli.help._root.agent.task-await]
-about = "Wait for a task to reach a terminal state (blocking). Check the reply's `outcome`: exit status 0 does not mean the task succeeded"
-long = "Wait for a task to reach a terminal state (blocking). Check the reply's `outcome`: exit status 0 does not mean the task succeeded.\n\nWithout `--timeout-ms` it waits up to 10 minutes (provisional default); `--timeout-ms 0` waits indefinitely. The reply's `outcome` is `terminal` (with `state`, for example succeeded or failed), `timed_out`, or `not_found`. All three exit with status 0, so read `outcome` first and then `state`. The root `--response-timeout-ms` only bounds how long the CLI waits for the server's reply; it is not the task's timeout."
+about = "Wait for a task run to reach a terminal state (blocking). Check the reply's `outcome`: exit status 0 does not mean the task succeeded"
+long = "Wait for a task run to reach a terminal state (blocking). Check the reply's `outcome`: exit status 0 does not mean the task succeeded.\n\nWithout `--timeout-ms` it waits up to 10 minutes (provisional default); `--timeout-ms 0` waits indefinitely. The reply's `outcome` is `terminal` (with `state`, for example succeeded or failed), `timed_out`, or `not_found`. All three exit with status 0, so read `outcome` first and then `state`. The root `--response-timeout-ms` only bounds how long the CLI waits for the server's reply; it is not the task's timeout."
 [cli.help._root.agent.task-await.arg.id]
-help = "Task id to wait on"
+help = "Task run id to wait on"
 
 [cli.help._root.agent.task-await.arg.timeout_ms]
 help = "Give up waiting after this many milliseconds. `0` = wait indefinitely"
 
 [cli.help._root.agent.task-cancel]
-about = "Cancel a task. Downstream is cascaded according to on_failure"
+about = "Cancel a task run. A workflow run that waits for it goes on as its definition says"
 [cli.help._root.agent.task-cancel.arg.id]
-help = "Task id to cancel"
+help = "Task run id to cancel"
 
 [cli.help._root.agent.task-retry]
-about = "Retry a Failed/Cancelled/Skipped/Unknown task"
+about = "Retry a task run that failed, was cancelled, or whose result is unknown"
 [cli.help._root.agent.task-retry.arg.id]
-help = "Task id to retry"
-
-[cli.help._root.agent.task-retry.arg.reset_downstream]
-help = "Also reset downstream Skipped/Failed tasks back to Waiting. Refused for typed (contract_version 2) tasks"
-
-[cli.help._root.agent.task-graph]
-about = "Output the task DAG as a parent ID table, JSON or Graphviz dot"
-
-[cli.help._root.agent.task-graph.arg.workspace_id]
-help = "Workspace id. Omitted = the workflow workspace of this host"
-
-[cli.help._root.agent.task-graph.arg.format]
-help = "Format: table | json | dot. Default: table (parent ID table). The table lists every edge source as a parent; use json or dot to see edge kinds"
+help = "Task run id to retry"
 
 [cli.help._root.agent.workflow-list]
-about = "List the workflows of the registered tasks, in three kinds. The tasks of a stored workflow run (`workflow-submit`) form one `run` entry. Of the rest, tasks tagged with the same `metadata.workflow` string form one `keyed` group, and the remaining tasks form `connected` groups by weak connectivity (`depends_on` / `Fallback.task` / `Reduce.inputs` / `metadata.fallback_of` / v2 `bindings` / v2 `transitions`). Only runs are stored; the other two are derived. The list covers this host, including workflows whose workspace is closed"
-
-[cli.help._root.agent.workflow-list.arg.workspace_id]
-help = "Restrict to the workflows that run in one workspace. Omitted = every workflow on this host"
+about = "List the workflow runs on this host, including the runs that a workflow call or `task-create` made"
 
 [cli.help._root.agent.workflow-list.arg.include_tasks]
-help = "Also include each workflow's task id list (`task_ids`)"
+help = "Also include the inputs of each run, the results of its jobs and the task runs its tasks started (`task_runs`)"
 
 [cli.help._root.agent.workflow-list.arg.request_key]
 help = "List only the workflow runs submitted with this request key (`workflow-submit --request-key`)"
 
 [cli.help._root.agent.workflow-get]
-about = "Output one workflow (as listed by `workflow-list`) as a parent ID table, JSON or Graphviz dot — the same node/edge shape as `task-graph`, restricted to that workflow. For a stored run (`w:<run id>`) the table output starts with a table of its jobs"
+about = "Output one workflow run as parent ID tables of its jobs and tasks, as JSON or as Graphviz dot"
 
 [cli.help._root.agent.workflow-get.arg.id]
-help = "Workflow id from `workflow-list` (`m:<metadata.workflow>` or `c:<root task id>`), or a stored run `w:<run id>`, whose answer adds the job layer (`run`)"
-
-[cli.help._root.agent.workflow-get.arg.workspace_id]
-help = "Restrict the lookup to one workspace. Explicit ids are user-chosen, so two workspaces can carry the same one; pass this to disambiguate"
+help = "Run id from `workflow-list`"
 
 [cli.help._root.agent.workflow-get.arg.format]
 help = "Format: table | json | dot. Default: table (parent ID table). The table lists every edge source as a parent; use json or dot to see edge kinds"
 
 [cli.help._root.agent.workflow-submit]
 about = "Submit a stored workflow run: jobs, each one task graph, that open when the jobs they need have finished and their start condition holds"
-long = "Submit a stored workflow run: jobs, each one task graph, that open when the jobs they need have finished and their start condition holds.\n\nThe whole run is validated first and stored in one atomic write; a run that fails validation stores nothing. Root jobs open right after the run is stored."
+long = "Submit a stored workflow run: jobs, each one task graph, that open when the jobs they need have finished and their start condition holds.\n\nTasks written in the definition are saved as task definitions first, and the run uses the version each task has at that moment. The whole run is then validated and stored in one atomic write; a definition that fails validation starts nothing. Root jobs open right after the run is stored."
 
 [cli.help._root.agent.workflow-submit.arg.dry_run]
-help = "Validate without storing or executing the workflow"
+help = "Validate the workflow without running it"
 
 [cli.help._root.agent.workflow-submit.arg.file]
 help = "Workflow JSON file, or `-` to read standard input"
@@ -6958,28 +6910,28 @@ help = "Workflow JSON file, or `-` to read standard input"
 help = "Request key sent with the submission. Sending the same key again returns the first answer instead of a second run, and the run keeps the key so `workflow-list --request-key` finds it later. Omitted = a new key for this call"
 
 [cli.help._root.agent.workflow-submit.arg.inputs]
-help = "A workflow input as `NAME=VALUE`; the value is sent as a string. Repeat for more inputs. The workflow declares its inputs under `inputs` and tasks read them with a `from_input` binding"
+help = "An input as `NAME=VALUE`; the value is sent as a string. Repeat for more inputs"
 
 [cli.help._root.agent.workflow-submit.arg.json_inputs]
-help = "A workflow input as `NAME=JSON`, for values that are not strings (numbers, booleans, lists, objects). Repeat for more inputs"
+help = "An input as `NAME=JSON`, for values that are not strings (numbers, booleans, lists, objects). Repeat for more inputs"
 
 [cli.help._root.agent.workflow-submit.arg.file_inputs]
-help = "A workflow input as `NAME=PATH`; the text of the file is sent as a string. The file is read when the command runs and must be UTF-8. Repeat for more inputs"
+help = "An input as `NAME=PATH`; the text of the file is sent as a string. The file is read when the command runs and must be UTF-8. Repeat for more inputs"
 
 [cli.help._root.agent.workflow-submit.arg.pool_inputs]
-help = "A workflow input of type pool_element as `NAME=POOL`: the task that reads it takes a free element of that pool when it runs. Repeat for more inputs"
+help = "An input of type pool_element as `NAME=POOL`: the task that reads it takes a free element of that pool when it runs. Repeat for more inputs"
 
 [cli.help._root.agent.workflow-submit.arg.element_inputs]
-help = "A workflow input of type pool_element as `NAME=POOL/ELEMENT`: an element a terminal took with `pool-acquire`. The task that reads it becomes its owner. Repeat for more inputs"
+help = "An input of type pool_element as `NAME=POOL/ELEMENT`: an element a terminal took with `pool-acquire`. The task that reads it becomes its owner. Repeat for more inputs"
 
-[cli.help._root.agent.workflow-submit.arg.task]
-help = "Run only this task, one the workflow declares under `tasks`. Its input fields are filled from `--input`, `--input-file` and `--input-json`; the jobs of the workflow do not run"
+[cli.help._root.agent.workflow-submit.arg.best_effort]
+help = "Accept the run even while Tasty keeps its data only in memory. The run is then lost when Tasty exits"
 
 [cli.help._root.agent.workflow-run]
 about = "Run a saved workflow definition. Works like `workflow-submit` with the file that `workflow-def-save` stored"
 
 [cli.help._root.agent.workflow-run.arg.dry_run]
-help = "Validate without storing or executing the workflow"
+help = "Validate the workflow without running it"
 
 [cli.help._root.agent.workflow-run.arg.definition]
 help = "Saved definition as `NAME` or `NAME@VERSION`. Without a version the most recently saved one runs"
@@ -6988,22 +6940,22 @@ help = "Saved definition as `NAME` or `NAME@VERSION`. Without a version the most
 help = "Request key sent with the submission, as in `workflow-submit`"
 
 [cli.help._root.agent.workflow-run.arg.inputs]
-help = "A workflow input as `NAME=VALUE`; the value is sent as a string. Repeat for more inputs"
+help = "An input as `NAME=VALUE`; the value is sent as a string. Repeat for more inputs"
 
 [cli.help._root.agent.workflow-run.arg.json_inputs]
-help = "A workflow input as `NAME=JSON`, for values that are not strings. Repeat for more inputs"
+help = "An input as `NAME=JSON`, for values that are not strings (numbers, booleans, lists, objects). Repeat for more inputs"
 
 [cli.help._root.agent.workflow-run.arg.file_inputs]
-help = "A workflow input as `NAME=PATH`; the text of the file is sent as a string. The file is read when the command runs and must be UTF-8. Repeat for more inputs"
+help = "An input as `NAME=PATH`; the text of the file is sent as a string. The file is read when the command runs and must be UTF-8. Repeat for more inputs"
 
 [cli.help._root.agent.workflow-run.arg.pool_inputs]
-help = "A workflow input of type pool_element as `NAME=POOL`: the task that reads it takes a free element of that pool when it runs. Repeat for more inputs"
+help = "An input of type pool_element as `NAME=POOL`: the task that reads it takes a free element of that pool when it runs. Repeat for more inputs"
 
 [cli.help._root.agent.workflow-run.arg.element_inputs]
-help = "A workflow input of type pool_element as `NAME=POOL/ELEMENT`: an element a terminal took with `pool-acquire`. The task that reads it becomes its owner. Repeat for more inputs"
+help = "An input of type pool_element as `NAME=POOL/ELEMENT`: an element a terminal took with `pool-acquire`. The task that reads it becomes its owner. Repeat for more inputs"
 
-[cli.help._root.agent.workflow-run.arg.task]
-help = "Run only this task: one the definition declares under `tasks`, or one a job task names, given by the id of the job task, the task id or the `name` of the task"
+[cli.help._root.agent.workflow-run.arg.best_effort]
+help = "Accept the run even while Tasty keeps its data only in memory. The run is then lost when Tasty exits"
 
 [cli.help._root.agent.workflow-def-save]
 about = "Save a workflow definition file under a name and version so it can be run later with `workflow-run`. Definitions are kept as files in the `workflows` folder of the Tasty data directory; saving the same name and version again replaces it. Tasks written in the definition are saved as task definitions, and the saved definition names them by id"
@@ -7048,36 +7000,51 @@ about = "Print a saved task definition"
 help = "Saved task as `ID`, or `ID@VERSION` for a version other than the current one"
 
 [cli.help._root.agent.task-def-delete]
-about = "Delete a saved task definition with all its versions. Refused while a saved workflow definition names the task"
+about = "Delete a saved task definition with all its versions. Refused while a saved workflow definition or a workflow run on this host uses the task. With no host running, only the saved workflow definitions are checked"
 
 [cli.help._root.agent.task-def-delete.arg.task]
 help = "Id of the saved task"
 
 [cli.help._root.agent.workflow-delete]
-about = "Delete a finished workflow run as a whole: its tasks, job records and run record. Tasks of a run cannot be deleted one by one"
+about = "Delete a finished workflow run as a whole, together with the runs it called and the task runs of its tasks"
 [cli.help._root.agent.workflow-delete.arg.run_id]
-help = "Run id (`w-<ms>-<seq>`, or the workflow id `w:<run id>`)"
+help = "Run id from `workflow-list`"
 
 [cli.help._root.agent.workflow-delete.arg.dry_run]
 help = "Report what would be deleted. Nothing is deleted"
 
+[cli.help._root.agent.workflow-cancel]
+about = "Cancel one task of a workflow run. The run goes on as its definition says"
+
+[cli.help._root.agent.workflow-cancel.arg.run_id]
+help = "Run id from `workflow-list`"
+
+[cli.help._root.agent.workflow-cancel.arg.slot]
+help = "Id of the task in the run, as `workflow-get` lists it"
+
+[cli.help._root.agent.workflow-retry]
+about = "Retry one task of a workflow run. Later tasks that have already ended, skipped ones included, stay as they are and are retried one by one"
+
+[cli.help._root.agent.workflow-retry.arg.run_id]
+help = "Run id from `workflow-list`"
+
+[cli.help._root.agent.workflow-retry.arg.slot]
+help = "Id of the task in the run, as `workflow-get` lists it"
+
 [cli.help._root.agent.workflow-report]
-about = "Output a workflow's report: for each task, the automatic part projected from its stored state and the custom notes of every attempt. Standard output and error are left out unless `--include-raw` is given"
-
-[cli.help._root.agent.workflow-report.arg.workflow]
-help = "Workflow id from `workflow-list` (`m:<metadata.workflow>` or `c:<root task id>`)"
-
-[cli.help._root.agent.workflow-report.arg.workspace_id]
-help = "Restrict the lookup to the workflows that run in one workspace. Omitted = every workflow on this host"
+about = "Output a workflow run's report: for each task, the automatic part projected from its stored state and the custom notes of every attempt. Standard output and error are left out unless `--include-raw` is given"
 
 [cli.help._root.agent.workflow-report.arg.task]
-help = "Only this task"
+help = "Only this task: its id in the run, as `workflow-get` lists it"
 
 [cli.help._root.agent.workflow-report.arg.attempt]
-help = "Only this attempt of `--task`. An attempt closed by a retry shows the automatic part saved once at that retry (null for an attempt closed before this was saved)"
+help = "Only this attempt of `--task`. An attempt closed by a retry shows the automatic part saved once at that retry"
 
 [cli.help._root.agent.workflow-report.arg.include_raw]
 help = "Include the stored standard output and error"
+
+[cli.help._root.agent.workflow-report.arg.run_id]
+help = "Run id from `workflow-list`"
 
 [cli.help._root.agent.report]
 about = "Write custom notes to the report of the task attempt you are running"
@@ -7103,7 +7070,7 @@ help = "start | stop | status. Default: status"
 [cli.help._root.agent.task-set-result]
 about = "Manually report a task's terminal result (succeeded | failed). For signalling completion of external/manual tasks that the runner thread did not dispatch"
 [cli.help._root.agent.task-set-result.arg.id]
-help = "Task id whose result is being reported"
+help = "Task run id whose result is being reported"
 
 [cli.help._root.agent.task-set-result.arg.state]
 help = "Terminal state: `succeeded` | `failed`"
@@ -7123,11 +7090,8 @@ help = "Optional attempt id of a typed task run; a report for another attempt is
 [cli.help._root.agent.task-submit]
 about = "Submit the structured result of an agent task's current attempt. The value is checked against the task's output type now and becomes the result when the agent's turn ends; a successful submission does not finish the task. The same value may be submitted again; a different value for the same attempt is rejected"
 
-[cli.help._root.agent.task-submit.arg.workspace_id]
-help = "Workspace id (focus-independent — required)"
-
 [cli.help._root.agent.task-submit.arg.id]
-help = "Agent task id"
+help = "Task run id the instruction named"
 
 [cli.help._root.agent.task-submit.arg.attempt_id]
 help = "Attempt id the instruction named; a submission for another attempt is rejected"
@@ -7141,7 +7105,7 @@ help = "Result JSON. Accepts inline JSON or `@path/to/file.json`"
 [cli.help._root.agent.task-answer]
 about = "Answer a task's open input wait. A `human_input` task finishes with the answer as its output. `task-get` shows the open wait, its id and the choices. A wait takes one answer; a second one is rejected with the recorded answer"
 [cli.help._root.agent.task-answer.arg.id]
-help = "Task id"
+help = "Task run id"
 
 [cli.help._root.agent.task-answer.arg.wait_id]
 help = "Wait id shown by `task-get` (`<attempt>.<n>`); an answer to another wait is rejected"
@@ -7159,16 +7123,13 @@ help = "Answer JSON, for a wait without choices. Accepts inline JSON or `@path/t
 help = "Answer as plain text (a JSON string), for a wait without choices"
 
 [cli.help._root.agent.task-await-input]
-about = "Open an input wait from inside a running task and, with `--wait`, block until someone answers it. The task runner gives a `run` task the address in `TASTY_TASK_INPUT`. With `--wait` the answer is written to standard output as JSON and the exit code is 0; if the wait closes without an answer the reason is written to standard error and the exit code is 3. An agent task names its attempt with `--workspace`, `--id`, `--attempt-id` and `--token` from its instruction instead, ends its turn, and gets the answer as its next prompt"
+about = "Open an input wait from inside a running task and, with `--wait`, block until someone answers it. The task runner gives a `run` task the address in `TASTY_TASK_INPUT`. With `--wait` the answer is written to standard output as JSON and the exit code is 0; if the wait closes without an answer the reason is written to standard error and the exit code is 3. An agent task names its attempt with `--id`, `--attempt-id` and `--token` from its instruction instead, ends its turn, and gets the answer as its next prompt"
 
 [cli.help._root.agent.task-await-input.arg.address]
 help = "Input address (`TASTY_TASK_INPUT` value). Omitted = read it from the environment"
 
-[cli.help._root.agent.task-await-input.arg.workspace_id]
-help = "Workspace id of the agent task (agent tasks only)"
-
 [cli.help._root.agent.task-await-input.arg.id]
-help = "Agent task id (agent tasks only)"
+help = "Task run id the instruction named (agent tasks only)"
 
 [cli.help._root.agent.task-await-input.arg.attempt_id]
 help = "Attempt id the instruction named (agent tasks only)"
@@ -7187,32 +7148,6 @@ help = "Fail the task with `input_timeout` when no answer arrives within this ma
 
 [cli.help._root.agent.task-await-input.arg.wait]
 help = "Block until the wait closes (`run` tasks; an agent task gets the answer as a prompt)"
-
-[cli.help._root.agent.task-delete]
-about = "Delete a task. Rejected by default if other tasks still reference it (depends_on / on_failure.fallback.task / reduce.inputs) — the referencing task IDs are returned. `Running` tasks are always rejected regardless of `--cascade`/`--force` (cancel first)"
-[cli.help._root.agent.task-delete.arg.id]
-help = "Task id to delete"
-
-[cli.help._root.agent.task-delete.arg.cascade]
-help = "Also delete every task that transitively references this one"
-
-[cli.help._root.agent.task-delete.arg.force]
-help = "Skip the reference check only — state constraints (Running) still apply"
-
-[cli.help._root.agent.task-purge]
-about = "Bulk-delete tasks matching state/age filters. At least one of `--states`/`--older-than-ms` is required. Only tasks that are safe to delete (not Running, not referenced from outside the matched set) are actually removed; the rest are reported as retained"
-
-[cli.help._root.agent.task-purge.arg.workspace_id]
-help = "Workspace id. Omitted = the workflow workspace of this host"
-
-[cli.help._root.agent.task-purge.arg.states]
-help = "Comma-separated state names (waiting|ready|running|succeeded|failed|cancelled|skipped|unknown)"
-
-[cli.help._root.agent.task-purge.arg.older_than_ms]
-help = "Only tasks whose age (created_at, or finished_at for terminal tasks) exceeds this many milliseconds are candidates"
-
-[cli.help._root.agent.task-purge.arg.dry_run]
-help = "Compute and print the plan without deleting anything"
 
 [cli.help._root.agent.barrier-create]
 about = "Create a barrier that closes after N signals"
@@ -7389,11 +7324,8 @@ help = "Element id, as printed by `pool-list`. Omit to clear every mark in the p
 [cli.help._root.agent.task-reduce]
 about = "Combine results from N tasks into one value (strategies: first_success | all | merge_json | concat_text | custom:<cmd>)"
 
-[cli.help._root.agent.task-reduce.arg.workspace_id]
-help = "Workspace id. Omitted = the workflow workspace of this host"
-
 [cli.help._root.agent.task-reduce.arg.inputs]
-help = "Comma-separated input task IDs (in reduce order)"
+help = "Comma-separated task run ids to combine, in this order"
 
 [cli.help._root.agent.task-reduce.arg.strategy]
 help = "Strategy: `first_success` | `all` | `merge_json` | `concat_text` | `custom:<command>`"

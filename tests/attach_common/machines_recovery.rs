@@ -368,7 +368,7 @@ impl Work {
         Self(tempfile::tempdir().expect("work"))
     }
 
-    pub(crate) fn definition(&self, _ws: u64) -> Value {
+    pub(crate) fn definition(&self) -> Value {
         let dir = self.0.path().to_str().expect("utf-8");
         // 시험이 중간에 끝나도 스크립트가 남지 않도록 반복에 상한(약 4분)을 둔다.
         let script = "echo run >> \"$0/runs\"; for i in $(seq 1 2400); do \
@@ -377,14 +377,15 @@ impl Work {
             "contract_version":2,
             "jobs":[{"id":"main",
                 "graph":{"tasks":[{
-                    "id":"build","placement":"network",
-                    "metadata":{"resources":{"cpu":"1"}},
+                    "id":"build",
                     "on_failure":{"kind":"fallback","task":"instead"},
-                    "command":{"kind":"run",
-                        "command":["sh","-c",script,dir]}},
-                    {"id":"instead",
-                    "command":{"kind":"run",
-                        "command":["sh","-c","echo fallback >> \"$0/fallback\"",dir]}}]},
+                    "task":{
+                        "placement":"network",
+                        "metadata":{"resources":{"cpu":"1"}},
+                        "command":{"kind":"run","command":["sh","-c",script,dir]}}},
+                    {"id":"instead","task":{
+                        "command":{"kind":"run",
+                            "command":["sh","-c","echo fallback >> \"$0/fallback\"",dir]}}}]},
                 "result":{"out":{"from_task":"build"}}}]})
     }
 
@@ -429,59 +430,59 @@ impl Work {
 
 pub(crate) type Call<'a> = &'a dyn Fn(&str, Value) -> Value;
 
-pub(crate) fn start_runner(call: Call<'_>, _ws: u64) {
+pub(crate) fn start_runner(call: Call<'_>) {
     call("agent.task_run", json!({"action":"start"}));
 }
 
-/// 실행을 제출하고 workflow id 와 저장된 task id 를 돌려준다.
-pub(crate) fn submit(call: Call<'_>, ws: u64, work: &Work) -> (String, String) {
-    submit_definition(call, ws, &work.definition(ws))
+/// 실행을 제출하고 그 id 와, 자리 `build` 의 task 실행 id 를 돌려준다.
+pub(crate) fn submit(call: Call<'_>, work: &Work) -> (String, String) {
+    submit_definition(call, &work.definition())
 }
 
-pub(crate) fn submit_definition(call: Call<'_>, ws: u64, definition: &Value) -> (String, String) {
-    start_runner(call, ws);
+pub(crate) fn submit_definition(call: Call<'_>, definition: &Value) -> (String, String) {
+    start_runner(call);
     let submitted = call(SUBMIT, json!({"workflow":definition}));
-    let run = submitted["run_id"].as_str().expect("run id");
-    (format!("w:{run}"), format!("{run}.build"))
+    let run = submitted["run_id"].as_str().expect("run id").to_string();
+    let task = common::task_run_of(call, &run, "build");
+    (run, task)
 }
 
-pub(crate) fn job_when_finished(call: Call<'_>, _ws: u64, workflow: &str) -> Value {
+pub(crate) fn job_when_finished(call: Call<'_>, workflow: &str) -> Value {
     let mut last = Value::Null;
     let finished = tasty_utils::test_wait::holds_by_every(
         Instant::now() + WAIT,
         Duration::from_millis(100),
         |_| {
-            last = call("agent.workflow_get", json!({"id":workflow,"format":"json"}));
-            last["run"]["state"] == "finished"
+            last = call("agent.workflow_get", json!({"run_id":workflow}));
+            last["workflow"]["state"] == "finished"
         },
     );
     assert!(finished, "the run did not finish within {WAIT:?}: {last}");
-    last["run"]["jobs"][0].clone()
+    last["workflow"]["jobs"][0].clone()
+}
+
+/// task 실행이 맡은 머신에서 마지막으로 받은 상태.
+pub(crate) fn placed_status(call: Call<'_>, task: &str) -> Value {
+    common::stored_task_run(call, task)["accepted"]["response"].clone()
 }
 
 /// 맡긴 실행의 자리가 기록될 때까지 기다린다.
-pub(crate) fn recorded_as_running(call: Call<'_>, _ws: u64, task: &str) {
+pub(crate) fn recorded_as_running(call: Call<'_>, task: &str) {
     eventually("the placement is recorded", || {
-        let task = call("agent.task_get", json!({"id":task}));
-        task["accepted"]["response"]["state"] == "running"
+        placed_status(call, task)["state"] == "running"
     });
 }
 
-/// 맡기는 머신이 이 task 의 끝난 회차를 아직 정리하지 못했는가. 맡은 머신의 실행이 끝난 것을 확인해야
-/// 정리가 끝나고, 그때까지 그 회차의 기록이 남아 task 를 지울 수 없다.
-pub(crate) fn unsettled(call: Call<'_>, _ws: u64, task: &str) -> bool {
-    let plan = call(
-        "agent.task_purge",
-        json!({"dry_run":true,
-               "states":["cancelled","unknown","failed","succeeded"]}),
-    );
-    let skipped = plan["skipped"].as_array().expect("skipped");
-    skipped.iter().any(|id| id == task)
+/// 맡기는 머신이 이 task 실행의 끝난 회차를 아직 정리하지 못했는가. 맡은 머신의 실행이 끝난 것을 확인해야
+/// 정리가 끝나고, 그때까지 맡긴 곳의 기록이 남는다.
+pub(crate) fn unsettled(call: Call<'_>, task: &str) -> bool {
+    let key = format!("tasty.agent.handle.{task}");
+    !call("memory.get", json!({"scope":"global","key":key})).is_null()
 }
 
-pub(crate) fn task_state(call: Call<'_>, _ws: u64, task: &str) -> Value {
-    let task = call("agent.task_get", json!({"id":task}));
-    task["state"]["kind"].clone()
+pub(crate) fn task_state(call: Call<'_>, task: &str) -> Value {
+    let found = call("agent.task_get", json!({"id":task}));
+    found["task"]["state"]["kind"].clone()
 }
 
 /// 맡은 머신이 접수한 실행의 수.
@@ -490,53 +491,43 @@ pub(crate) fn accepted_runs(call: Call<'_>) -> Value {
 }
 
 /// 재시작하는 맡기는 머신. 중계를 거쳐 닿는 머신 하나를 등록한다.
-pub(crate) fn restartable_central(node: &TastyInstance, relay: &Relay) -> (Host, u64) {
+pub(crate) fn restartable_central(node: &TastyInstance, relay: &Relay) -> Host {
     let central = Host::start();
     let record = node_record(node);
     publish(&central.user_home(), ".tasty-debug", record, relay.port);
     enroll(&central.home.tasty_home(), &[("node-a", relay.port)]);
-    let ws = central.call("workspace.create", json!({"name":"workflow"}))["id"]
-        .as_u64()
-        .expect("workspace id");
-    (central, ws)
+    central
 }
 
 /// 맡기는 머신. 중계를 거쳐 닿는 머신 하나를 등록한다.
-pub(crate) fn central_behind(relay: &Relay, record: ConnectionRecord) -> (TastyInstance, u64) {
+pub(crate) fn central_behind(relay: &Relay, record: ConnectionRecord) -> TastyInstance {
     let central = TastyInstance::spawn();
     publish(central.user_home(), ".tasty-debug", record, relay.port);
     enroll(&central.tasty_home(), &[("node-a", relay.port)]);
-    let ws = central.create_workspace("workflow").id;
-    (central, ws)
+    central
 }
 
-pub(crate) fn restart(central: &mut Host, ws: u64) {
-    central.crash();
-    central.boot();
-    eventually("the workspace is restored", || {
-        central
-            .call("workspace.list", json!({}))
-            .as_array()
-            .is_some_and(|rows| rows.iter().any(|row| row["id"] == ws))
-    });
+pub(crate) fn restart(host: &mut Host) {
+    host.crash();
+    host.boot();
 }
 
 /// 맡긴 쪽이 꺼졌다 다시 떠도 맡긴 실행을 이어 기다리고, 그 결과를 받는다.
 #[test]
 fn a_restarted_host_resumes_the_run_it_placed() {
     let node = TastyInstance::spawn();
-    let (mut central, ws) = restartable_central(&node, &Relay::to(node.port()));
+    let mut central = restartable_central(&node, &Relay::to(node.port()));
     let work = Work::new();
-    let (workflow, task) = submit(&|m, p| central.call(m, p), ws, &work);
+    let (workflow, task) = submit(&|m, p| central.call(m, p), &work);
     work.started();
-    recorded_as_running(&|m, p| central.call(m, p), ws, &task);
+    recorded_as_running(&|m, p| central.call(m, p), &task);
 
-    restart(&mut central, ws);
-    assert_eq!(task_state(&|m, p| central.call(m, p), ws, &task), "running");
-    start_runner(&|m, p| central.call(m, p), ws);
+    restart(&mut central);
+    assert_eq!(task_state(&|m, p| central.call(m, p), &task), "running");
+    start_runner(&|m, p| central.call(m, p));
     work.release();
 
-    let job = job_when_finished(&|m, p| central.call(m, p), ws, &workflow);
+    let job = job_when_finished(&|m, p| central.call(m, p), &workflow);
     assert_eq!(job["state"], "succeeded", "{job}");
     assert!(!work.fell_back());
     assert_eq!(work.runs(), 1);
@@ -552,7 +543,7 @@ fn a_lost_answer_does_not_run_the_task_on_a_second_machine() {
     second.call("agent.budget_set", json!({"cpu":"2"}));
     let relay = Relay::to(first.port());
     relay.plan(SUBMIT, Meddle::Lose);
-    let (central, ws) = central_behind(&relay, node_record(&first));
+    let central = central_behind(&relay, node_record(&first));
     let record = node_record(&second);
     publish(central.user_home(), ".tasty", record, second.port());
     enroll(
@@ -560,12 +551,12 @@ fn a_lost_answer_does_not_run_the_task_on_a_second_machine() {
         &[("node-a", relay.port), ("node-b", second.port())],
     );
     let work = Work::new();
-    let (workflow, task) = submit(&|m, p| central.call(m, p), ws, &work);
+    let (workflow, task) = submit(&|m, p| central.call(m, p), &work);
     work.started();
-    recorded_as_running(&|m, p| central.call(m, p), ws, &task);
+    recorded_as_running(&|m, p| central.call(m, p), &task);
     work.release();
 
-    let job = job_when_finished(&|m, p| central.call(m, p), ws, &workflow);
+    let job = job_when_finished(&|m, p| central.call(m, p), &workflow);
     assert_eq!(job["state"], "succeeded", "{job}");
     assert!(!work.fell_back());
     assert!(relay.spent(), "no answer was lost");
@@ -580,9 +571,9 @@ fn a_lost_answer_does_not_run_the_task_again_after_the_machine_restarts() {
     let mut node = Host::start();
     let relay = Relay::to(node.port);
     relay.plan(SUBMIT, Meddle::LoseAndCut);
-    let (central, ws) = central_behind(&relay, node.record());
+    let central = central_behind(&relay, node.record());
     let work = Work::new();
-    let (_, task) = submit(&|m, p| central.call(m, p), ws, &work);
+    let (_, task) = submit(&|m, p| central.call(m, p), &work);
     work.started();
     eventually("the answer is lost and the link is cut", || relay.spent());
 
@@ -600,7 +591,7 @@ fn a_lost_answer_does_not_run_the_task_again_after_the_machine_restarts() {
     relay.set_cut(false);
 
     // 다시 시작한 머신이 workspace 를 복원하므로, 접수한 실행을 찾아 이어 기다린다.
-    recorded_as_running(&|m, p| central.call(m, p), ws, &task);
+    recorded_as_running(&|m, p| central.call(m, p), &task);
     assert_eq!(accepted_runs(&|m, p| node.call(m, p)), 1);
     assert_eq!(work.runs(), 1);
     assert!(!work.fell_back());
@@ -608,15 +599,15 @@ fn a_lost_answer_does_not_run_the_task_again_after_the_machine_restarts() {
 }
 
 /// 지금부터 만든 task 가 끝날 때까지 기다린다. 그 앞의 조회에서 러너가 저장한 것은 그때 남아 있다.
-fn runner_completes_a_round(call: Call<'_>, ws: u64) {
-    let task = call(
+fn runner_completes_a_round(call: Call<'_>) {
+    let created = call(
         "agent.task_create",
-        json!({"name":"round",
-            "command":{"kind":"run","command":["true"]}}),
+        json!({"task":{"command":{"kind":"run","command":["true"]}}}),
     );
-    let id = task["id"].as_str().expect("task id").to_string();
+    let run = created["run_id"].as_str().expect("run id");
+    let id = common::task_run_of(call, run, "task");
     eventually("a later task succeeds", || {
-        task_state(call, ws, &id) == "succeeded"
+        task_state(call, &id) == "succeeded"
     });
 }
 
@@ -627,11 +618,11 @@ fn a_second_restart_after_the_first_poll_resumes_the_same_run() {
     let node = TastyInstance::spawn();
     node.call("agent.budget_set", json!({"cpu":"2"}));
     let relay = Relay::to(node.port());
-    let (mut central, ws) = restartable_central(&node, &relay);
+    let mut central = restartable_central(&node, &relay);
     let work = Work::new();
-    let (workflow, task) = submit(&|m, p| central.call(m, p), ws, &work);
+    let (workflow, task) = submit(&|m, p| central.call(m, p), &work);
     work.started();
-    recorded_as_running(&|m, p| central.call(m, p), ws, &task);
+    recorded_as_running(&|m, p| central.call(m, p), &task);
 
     // 한도가 없는 이 머신이 이제 먼저 고를 후보다. 맡긴 곳을 잊으면 여기서 또 실행한다.
     let machines = central.home.tasty_home().join_local("machines.json");
@@ -644,22 +635,22 @@ fn a_second_restart_after_the_first_poll_resumes_the_same_run() {
     list.add("here", here).expect("machine");
     list.save_to(&machines).expect("machines");
     for last in [false, true] {
-        restart(&mut central, ws);
+        restart(&mut central);
         if !last {
             // 첫 조회의 답이 오기 전에 또 꺼진다. 그때까지 저장된 것은 복원한 자리의 첫 상태다.
             relay.plan(VIEW, Meddle::Stall);
         }
         let looked = relay.seen(VIEW);
-        start_runner(&|m, p| central.call(m, p), ws);
+        start_runner(&|m, p| central.call(m, p));
         eventually("the restored run is watched again", || {
             relay.seen(VIEW) > looked
         });
-        runner_completes_a_round(&|m, p| central.call(m, p), ws);
+        runner_completes_a_round(&|m, p| central.call(m, p));
     }
     assert!(relay.spent(), "the first look was answered");
     work.release();
 
-    let job = job_when_finished(&|m, p| central.call(m, p), ws, &workflow);
+    let job = job_when_finished(&|m, p| central.call(m, p), &workflow);
     assert_eq!(job["state"], "succeeded", "{job}");
     assert!(!work.fell_back());
     assert_eq!(work.runs(), 1);
@@ -682,22 +673,22 @@ fn a_restart_after_a_busy_answer_submits_under_a_new_key() {
         "agent.budget_list",
         Meddle::Answer(json!({"limits":{},"used":{}})),
     );
-    let (mut central, ws) = restartable_central(&node, &relay);
+    let mut central = restartable_central(&node, &relay);
     let work = Work::new();
-    let (workflow, task) = submit(&|m, p| central.call(m, p), ws, &work);
+    let (workflow, task) = submit(&|m, p| central.call(m, p), &work);
     eventually("the machine answers busy", || {
-        let task = central.call("agent.task_get", json!({"id":task}));
-        relay.seen(SUBMIT) == 1 && task["accepted"]["response"]["state"] == "waiting"
+        let placed = placed_status(&|m, p| central.call(m, p), &task);
+        relay.seen(SUBMIT) == 1 && placed["state"] == "waiting"
     });
 
-    restart(&mut central, ws);
+    restart(&mut central);
     node.call("agent.budget_release", json!({"id":taken["id"]}));
-    start_runner(&|m, p| central.call(m, p), ws);
+    start_runner(&|m, p| central.call(m, p));
     work.started();
     assert_eq!(relay.seen(SUBMIT), 2, "the kept refusal was answered again");
     work.release();
 
-    let job = job_when_finished(&|m, p| central.call(m, p), ws, &workflow);
+    let job = job_when_finished(&|m, p| central.call(m, p), &workflow);
     assert_eq!(job["state"], "succeeded", "{job}");
     assert_eq!(work.runs(), 1);
 }
@@ -709,11 +700,11 @@ fn a_restart_after_a_busy_answer_submits_under_a_new_key() {
 fn a_machine_restarted_while_it_runs_the_task_ends_it_unknown() {
     let mut node = Host::start();
     let relay = Relay::to(node.port);
-    let (central, ws) = central_behind(&relay, node.record());
+    let central = central_behind(&relay, node.record());
     let work = Work::new();
-    let (_, task) = submit(&|m, p| central.call(m, p), ws, &work);
+    let (_, task) = submit(&|m, p| central.call(m, p), &work);
     work.started();
-    recorded_as_running(&|m, p| central.call(m, p), ws, &task);
+    recorded_as_running(&|m, p| central.call(m, p), &task);
 
     node.crash();
     node.boot();
@@ -725,14 +716,14 @@ fn a_machine_restarted_while_it_runs_the_task_ends_it_unknown() {
         relay.port,
     );
     work.stays_running();
-    assert_eq!(task_state(&|m, p| central.call(m, p), ws, &task), "running");
+    assert_eq!(task_state(&|m, p| central.call(m, p), &task), "running");
     work.release();
 
     eventually("the outcome is unknown", || {
-        task_state(&|m, p| central.call(m, p), ws, &task) == "unknown"
+        task_state(&|m, p| central.call(m, p), &task) == "unknown"
     });
     eventually("the attempt is settled", || {
-        !unsettled(&|m, p| central.call(m, p), ws, &task)
+        !unsettled(&|m, p| central.call(m, p), &task)
     });
     assert!(!work.fell_back());
     assert_eq!(work.runs(), 1);
@@ -767,21 +758,21 @@ fn a_passing_error_from_the_machine_does_not_fail_the_task() {
     // 접수한 제출의 답을 잃은 뒤, 실행을 찾는 조회와 runner 시작이 한 번씩 거절된다.
     relay.plan(SUBMIT, Meddle::Lose);
     relay.plan("agent.workflow_list", Meddle::Refuse(queue_full()));
-    let (central, ws) = central_behind(&relay, node_record(&node));
+    let central = central_behind(&relay, node_record(&node));
     let work = Work::new();
-    let (workflow, task) = submit(&|m, p| central.call(m, p), ws, &work);
+    let (workflow, task) = submit(&|m, p| central.call(m, p), &work);
     work.started();
-    recorded_as_running(&|m, p| central.call(m, p), ws, &task);
+    recorded_as_running(&|m, p| central.call(m, p), &task);
     for error in [queue_full(), unstored_or_not()] {
         relay.plan(VIEW, Meddle::Refuse(error));
     }
     eventually("the machine refused every planned request", || {
         relay.spent()
     });
-    recorded_as_running(&|m, p| central.call(m, p), ws, &task);
+    recorded_as_running(&|m, p| central.call(m, p), &task);
     work.release();
 
-    let job = job_when_finished(&|m, p| central.call(m, p), ws, &workflow);
+    let job = job_when_finished(&|m, p| central.call(m, p), &workflow);
     assert_eq!(job["state"], "succeeded", "{job}");
     assert!(!work.fell_back());
     assert_eq!(work.runs(), 1);
@@ -804,7 +795,7 @@ fn the_run_behind_an_error_is_taken_over(error: Value) {
     second.call("agent.budget_set", json!({"cpu":"2"}));
     let relay = Relay::to(first.port());
     relay.plan(SUBMIT, Meddle::Replace(error));
-    let (central, ws) = central_behind(&relay, node_record(&first));
+    let central = central_behind(&relay, node_record(&first));
     let record = node_record(&second);
     publish(central.user_home(), ".tasty", record, second.port());
     enroll(
@@ -812,12 +803,12 @@ fn the_run_behind_an_error_is_taken_over(error: Value) {
         &[("node-a", relay.port), ("node-b", second.port())],
     );
     let work = Work::new();
-    let (workflow, task) = submit(&|m, p| central.call(m, p), ws, &work);
+    let (workflow, task) = submit(&|m, p| central.call(m, p), &work);
     work.started();
-    recorded_as_running(&|m, p| central.call(m, p), ws, &task);
+    recorded_as_running(&|m, p| central.call(m, p), &task);
     work.release();
 
-    let job = job_when_finished(&|m, p| central.call(m, p), ws, &workflow);
+    let job = job_when_finished(&|m, p| central.call(m, p), &workflow);
     assert_eq!(job["state"], "succeeded", "{job}");
     assert!(!work.fell_back());
     assert_eq!(work.runs(), 1);
@@ -832,7 +823,7 @@ fn a_submission_the_machine_could_not_store_goes_to_another_machine() {
     second.call("agent.budget_set", json!({"cpu":"2"}));
     let relay = Relay::to(first.port());
     relay.plan(SUBMIT, Meddle::Refuse(unstored()));
-    let (central, ws) = central_behind(&relay, node_record(&first));
+    let central = central_behind(&relay, node_record(&first));
     let record = node_record(&second);
     publish(central.user_home(), ".tasty", record, second.port());
     enroll(
@@ -840,11 +831,11 @@ fn a_submission_the_machine_could_not_store_goes_to_another_machine() {
         &[("node-a", relay.port), ("node-b", second.port())],
     );
     let work = Work::new();
-    let (workflow, _) = submit(&|m, p| central.call(m, p), ws, &work);
+    let (workflow, _) = submit(&|m, p| central.call(m, p), &work);
     work.started();
     work.release();
 
-    let job = job_when_finished(&|m, p| central.call(m, p), ws, &workflow);
+    let job = job_when_finished(&|m, p| central.call(m, p), &workflow);
     assert_eq!(job["state"], "succeeded", "{job}");
     assert!(!work.fell_back());
     assert_eq!(work.runs(), 1);
@@ -867,14 +858,14 @@ fn a_submission_that_already_ran_is_found_by_its_key() {
     let node = TastyInstance::spawn();
     let relay = Relay::to(node.port());
     relay.plan(SUBMIT, Meddle::Replace(already_ran()));
-    let (central, ws) = central_behind(&relay, node_record(&node));
+    let central = central_behind(&relay, node_record(&node));
     let work = Work::new();
-    let (workflow, task) = submit(&|m, p| central.call(m, p), ws, &work);
+    let (workflow, task) = submit(&|m, p| central.call(m, p), &work);
     work.started();
-    recorded_as_running(&|m, p| central.call(m, p), ws, &task);
+    recorded_as_running(&|m, p| central.call(m, p), &task);
     work.release();
 
-    let job = job_when_finished(&|m, p| central.call(m, p), ws, &workflow);
+    let job = job_when_finished(&|m, p| central.call(m, p), &workflow);
     assert_eq!(job["state"], "succeeded", "{job}");
     assert_eq!(work.runs(), 1);
     assert_eq!(relay.seen(SUBMIT), 1);
@@ -887,14 +878,14 @@ fn a_submission_that_already_ran_is_not_sent_again_when_its_run_is_not_listed() 
     let relay = Relay::to(node.port());
     relay.plan(SUBMIT, Meddle::Refuse(still_running()));
     relay.plan(SUBMIT, Meddle::Refuse(already_ran()));
-    let (central, ws) = central_behind(&relay, node_record(&node));
+    let central = central_behind(&relay, node_record(&node));
     let work = Work::new();
-    let (_, task) = submit(&|m, p| central.call(m, p), ws, &work);
+    let (_, task) = submit(&|m, p| central.call(m, p), &work);
     eventually("the outcome is unknown", || {
-        task_state(&|m, p| central.call(m, p), ws, &task) == "unknown"
+        task_state(&|m, p| central.call(m, p), &task) == "unknown"
     });
     eventually("the attempt is settled", || {
-        !unsettled(&|m, p| central.call(m, p), ws, &task)
+        !unsettled(&|m, p| central.call(m, p), &task)
     });
     assert_eq!(relay.seen(SUBMIT), 2);
     assert_eq!(accepted_runs(&|m, p| node.call(m, p)), 0);
@@ -908,32 +899,30 @@ fn a_taken_key_is_replaced_when_no_run_has_it() {
     let node = TastyInstance::spawn();
     let relay = Relay::to(node.port());
     relay.plan(SUBMIT, Meddle::Refuse(key_taken()));
-    let (central, ws) = central_behind(&relay, node_record(&node));
+    let central = central_behind(&relay, node_record(&node));
     let work = Work::new();
-    let (workflow, _) = submit(&|m, p| central.call(m, p), ws, &work);
+    let (workflow, _) = submit(&|m, p| central.call(m, p), &work);
     work.started();
     work.release();
 
-    let job = job_when_finished(&|m, p| central.call(m, p), ws, &workflow);
+    let job = job_when_finished(&|m, p| central.call(m, p), &workflow);
     assert_eq!(job["state"], "succeeded", "{job}");
     assert_eq!(work.runs(), 1);
     assert_eq!(relay.seen("agent.workflow_list"), 1);
     assert_eq!(relay.seen(SUBMIT), 2);
 }
 
-/// 실행이나 workspace 가 없다는 답은, 맡기는 쪽이 부재로 읽는 문구로 온다.
+/// 실행이 없다는 답은 맡기는 쪽이 부재로 읽는 사유를 싣는다.
 #[test]
-fn a_machine_names_an_absent_run_and_an_absent_workspace() {
-    use tasty_agent::task::workflow::placed::says_absent;
+fn a_machine_names_an_absent_run() {
     let node = TastyInstance::spawn();
-    let ws = node.create_workspace("remote").id;
-    for (_ws, id) in [(ws, "w:w-1-000999"), (999_999, "w:w-1-000999")] {
-        let params = json!({"id":id,"format":"json"});
-        let answer = common::exchange(node.port(), VIEW, &params, WAIT).expect(VIEW);
-        assert_eq!(answer["error"]["code"], -32602, "{answer}");
-        let message = answer["error"]["message"].as_str().expect("message");
-        assert!(says_absent(message), "{message}");
-    }
+    let params = json!({"run_id":"w-1-000999"});
+    let answer = common::exchange(node.port(), VIEW, &params, WAIT).expect(VIEW);
+    assert_eq!(answer["error"]["code"], -32023, "{answer}");
+    assert_eq!(
+        answer["error"]["data"]["reason"], "run_not_found",
+        "{answer}"
+    );
 }
 
 /// 다시 맡긴 뒤에 처음 제출이 뒤늦게 닿아도 한 번만 실행된다.
@@ -942,17 +931,17 @@ fn a_submission_that_arrives_after_its_repeat_does_not_run_again() {
     let node = TastyInstance::spawn();
     let relay = Relay::to(node.port());
     relay.plan(SUBMIT, Meddle::Hold);
-    let (central, ws) = central_behind(&relay, node_record(&node));
+    let central = central_behind(&relay, node_record(&node));
     let work = Work::new();
-    let (workflow, task) = submit(&|m, p| central.call(m, p), ws, &work);
+    let (workflow, task) = submit(&|m, p| central.call(m, p), &work);
     work.started();
-    recorded_as_running(&|m, p| central.call(m, p), ws, &task);
+    recorded_as_running(&|m, p| central.call(m, p), &task);
     let late = relay.deliver();
     assert!(late["error"].is_null(), "{late}");
     assert_eq!(accepted_runs(&|m, p| node.call(m, p)), 1, "{late}");
     work.release();
 
-    let job = job_when_finished(&|m, p| central.call(m, p), ws, &workflow);
+    let job = job_when_finished(&|m, p| central.call(m, p), &workflow);
     assert_eq!(job["state"], "succeeded", "{job}");
     assert!(!work.fell_back());
     assert_eq!(work.runs(), 1);

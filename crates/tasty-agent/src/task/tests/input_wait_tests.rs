@@ -1,53 +1,19 @@
 //! 입력 대기 — human_input task 의 대기 열기, 답 받기와 거절, 기한, 닫는 쓰기.
 
-use std::sync::atomic::AtomicU64;
-use tasty_utils::local_path::LocalPathExt as _;
-
 use serde_json::{Value, json};
-use tasty_memory::MemoryStore;
-use tempfile::TempDir;
 
 use super::input_wait::{Responder, WaitClosed, WaitSource};
+use super::runs::{create, echo, fresh_store, ping, run_of};
 use super::*;
 
-fn fresh() -> (TempDir, MemoryStore, AtomicU64) {
-    let td = tempfile::tempdir().expect("tempdir");
-    let mem = MemoryStore::open(&td.path().join_local("mem.db")).expect("mem");
-    (td, mem, AtomicU64::new(0))
-}
-
-fn custom() -> Value {
-    json!({"kind": "custom", "ipc_method": "system.ping", "params": {}})
-}
-
-/// 선택지 대기 `ask` 와 그 답으로 고르는 `ship`·`fix`.
-fn review_graph(timeout_ms: Option<u64>) -> Value {
+/// 선택지 대기 `ask`.
+fn ask(store: &mut TaskStore, timeout_ms: Option<u64>) {
     let mut ask = json!({"kind": "human_input", "prompt": "Ship it?",
         "choices": [{"key": "pass", "label": "Ship"}, {"key": "revise"}]});
     if let Some(t) = timeout_ms {
         ask["timeout_ms"] = json!(t);
     }
-    json!({"contract_version": 2, "tasks": [
-        {"id": "ask", "command": ask, "transitions": {"cases": [
-            {"when": {"compare": {"path": "/choice", "op": "eq", "value": "pass"}}, "to": ["ship"]},
-            {"when": {"compare": {"path": "/choice", "op": "eq", "value": "revise"}}, "to": ["fix"]}],
-          "no_match": "finish"}},
-        {"id": "ship", "command": custom()},
-        {"id": "fix", "command": custom()}
-    ]})
-}
-
-fn submit(store: &mut TaskStore, graph: Value) {
-    let spec: TaskGraphSpec = serde_json::from_value(graph).expect("spec");
-    store.submit_graph(1, spec, 0).expect("submit");
-}
-
-fn refused_submit(store: &mut TaskStore, graph: Value) -> String {
-    let spec: TaskGraphSpec = serde_json::from_value(graph).expect("spec");
-    store
-        .submit_graph(1, spec, 0)
-        .expect_err("refused")
-        .to_string()
+    create(store, "ask", ask, Value::Null);
 }
 
 fn get(store: &TaskStore, id: &str) -> Task {
@@ -98,10 +64,10 @@ fn refusal(outcome: AnswerOutcome) -> AnswerRefusal {
 }
 
 #[test]
-fn the_running_write_opens_the_wait_and_the_answer_becomes_the_output_and_picks_the_route() {
-    let (_td, mut mem, seq) = fresh();
-    let mut store = TaskStore::new(&mut mem, "_host", &seq);
-    submit(&mut store, review_graph(Some(1_000)));
+fn the_running_write_opens_the_wait_and_the_answer_becomes_the_output() {
+    let (_td, mut mem) = fresh_store();
+    let mut store = TaskStore::new(&mut mem, "_host");
+    ask(&mut store, Some(1_000));
     assert!(get(&store, "ask").attempt.is_none());
 
     start(&mut store, "ask", 10);
@@ -119,7 +85,6 @@ fn the_running_write_opens_the_wait_and_the_answer_becomes_the_output_and_picks_
     request.by = Responder::Agent { id: "7".into() };
     let AnswerOutcome::Accepted {
         task,
-        transitioned,
         answer: recorded,
     } = answer(&mut store, "ask", request, 500)
     else {
@@ -143,23 +108,13 @@ fn the_running_write_opens_the_wait_and_the_answer_becomes_the_output_and_picks_
         Some(Responder::Agent { id: "7".into() })
     );
     assert!(attempt.completion.is_some());
-
-    let states: Vec<(String, String)> = transitioned
-        .iter()
-        .map(|t| (t.id.clone(), t.state.name().to_string()))
-        .collect();
-    assert!(
-        states.contains(&("fix".into(), "ready".into())),
-        "{states:?}"
-    );
-    assert_eq!(get(&store, "ship").state, TaskState::Skipped);
 }
 
 #[test]
 fn an_answer_is_refused_by_the_state_of_the_wait_it_names() {
-    let (_td, mut mem, seq) = fresh();
-    let mut store = TaskStore::new(&mut mem, "_host", &seq);
-    submit(&mut store, review_graph(None));
+    let (_td, mut mem) = fresh_store();
+    let mut store = TaskStore::new(&mut mem, "_host");
+    ask(&mut store, None);
 
     // Running 전에는 대기가 없다.
     assert_eq!(
@@ -213,13 +168,13 @@ fn an_answer_is_refused_by_the_state_of_the_wait_it_names() {
 
 #[test]
 fn a_free_form_answer_is_checked_against_the_declared_output_type() {
-    let (_td, mut mem, seq) = fresh();
-    let mut store = TaskStore::new(&mut mem, "_host", &seq);
-    submit(
+    let (_td, mut mem) = fresh_store();
+    let mut store = TaskStore::new(&mut mem, "_host");
+    create(
         &mut store,
-        json!({"contract_version": 2, "tasks": [
-            {"id": "ask", "command": {"kind": "human_input", "prompt": "How many?"},
-             "output_schema": {"type": "object", "fields": {"n": {"type": "int64"}}}}]}),
+        "ask",
+        json!({"kind": "human_input", "prompt": "How many?"}),
+        json!({"output_schema": {"type": "object", "fields": {"n": {"type": "int64"}}}}),
     );
     start(&mut store, "ask", 1);
     assert!(matches!(
@@ -240,9 +195,9 @@ fn a_free_form_answer_is_checked_against_the_declared_output_type() {
 
 #[test]
 fn an_answer_after_the_deadline_closes_the_wait_as_timed_out_and_fails_the_task() {
-    let (_td, mut mem, seq) = fresh();
-    let mut store = TaskStore::new(&mut mem, "_host", &seq);
-    submit(&mut store, review_graph(Some(100)));
+    let (_td, mut mem) = fresh_store();
+    let mut store = TaskStore::new(&mut mem, "_host");
+    ask(&mut store, Some(100));
     start(&mut store, "ask", 10);
 
     // 기한(110) 직전의 답은 받는다는 것은 다른 시험이 본다. 여기서는 기한에 닿은 답이다.
@@ -252,7 +207,7 @@ fn an_answer_after_the_deadline_closes_the_wait_as_timed_out_and_fails_the_task(
         panic!("expected wait_closed");
     };
     assert_eq!(reason, WaitClosed::InputTimeout);
-    let (task, _) = settled.expect("the refusal settled the task");
+    let task = settled.expect("the refusal settled the task");
     assert!(matches!(task.state, TaskState::Failed { .. }));
 
     let stored = get(&store, "ask");
@@ -273,15 +228,13 @@ fn an_answer_after_the_deadline_closes_the_wait_as_timed_out_and_fails_the_task(
             settled: None
         }
     );
-    // 실패한 대기는 뒤 task 를 고르지 않는다.
-    assert_eq!(get(&store, "ship").state, TaskState::Skipped);
 }
 
 #[test]
 fn an_answer_just_before_the_deadline_is_taken() {
-    let (_td, mut mem, seq) = fresh();
-    let mut store = TaskStore::new(&mut mem, "_host", &seq);
-    submit(&mut store, review_graph(Some(100)));
+    let (_td, mut mem) = fresh_store();
+    let mut store = TaskStore::new(&mut mem, "_host");
+    ask(&mut store, Some(100));
     start(&mut store, "ask", 10);
     assert!(matches!(
         answer(&mut store, "ask", choice("1.1", "pass"), 109),
@@ -291,15 +244,12 @@ fn an_answer_just_before_the_deadline_is_taken() {
 
 #[test]
 fn leaving_running_closes_the_wait_with_the_reason_it_ended() {
-    let (_td, mut mem, seq) = fresh();
-    let mut store = TaskStore::new(&mut mem, "_host", &seq);
-    let ask = "ask".to_string();
-
-    // 취소.
-    submit(&mut store, review_graph(Some(100)));
+    let (_td, mut mem) = fresh_store();
+    let mut store = TaskStore::new(&mut mem, "_host");
+    ask(&mut store, Some(100));
     start(&mut store, "ask", 10);
     store
-        .set_state(1, &ask, TaskState::Cancelled, 20)
+        .set_state(1, &"ask".to_string(), TaskState::Cancelled, 20)
         .expect("cancel");
     let closed = get(&store, "ask").attempt.unwrap();
     assert!(closed.input_wait.is_none());
@@ -319,9 +269,9 @@ fn a_completion_report_closes_the_wait_and_judges_the_deadline_at_that_write() {
         (50, WaitClosed::AttemptEnded),
         (110, WaitClosed::InputTimeout),
     ] {
-        let (_td, mut mem, seq) = fresh();
-        let mut store = TaskStore::new(&mut mem, "_host", &seq);
-        submit(&mut store, review_graph(Some(100)));
+        let (_td, mut mem) = fresh_store();
+        let mut store = TaskStore::new(&mut mem, "_host");
+        ask(&mut store, Some(100));
         start(&mut store, "ask", 10);
         store
             .complete(
@@ -368,9 +318,10 @@ fn the_closed_list_keeps_the_most_recent_waits() {
         input_wait::CLOSED_WAITS_KEPT
     );
     assert_eq!(attempt.input_waits_closed[0].wait_id, "1.4");
-    // 옛 레코드에는 대기 필드가 없다.
+    // 대기를 연 적 없는 회차는 대기 필드를 싣지 않는다.
     let old: attempt::TaskAttempt =
-        serde_json::from_value(json!({"id": "t#1", "number": 1, "started_at": 0})).expect("old");
+        serde_json::from_value(json!({"id": "t#1", "number": 1, "started_at": 0}))
+            .expect("attempt");
     assert!(old.input_wait.is_none() && old.input_waits_closed.is_empty());
     assert_eq!(
         serde_json::to_value(&old).unwrap(),
@@ -380,9 +331,9 @@ fn the_closed_list_keeps_the_most_recent_waits() {
 
 #[test]
 fn the_view_names_the_source_the_question_and_a_pasteable_answer_command() {
-    let (_td, mut mem, seq) = fresh();
-    let mut store = TaskStore::new(&mut mem, "_host", &seq);
-    submit(&mut store, review_graph(Some(100)));
+    let (_td, mut mem) = fresh_store();
+    let mut store = TaskStore::new(&mut mem, "_host");
+    ask(&mut store, Some(100));
     assert_eq!(input_wait::awaiting_view(&get(&store, "ask"), 5), None);
     start(&mut store, "ask", 10);
     let task = get(&store, "ask");
@@ -422,32 +373,7 @@ fn the_view_names_the_source_the_question_and_a_pasteable_answer_command() {
 }
 
 #[test]
-fn human_input_is_a_v2_kind_with_a_checked_definition() {
-    let (_td, mut mem, seq) = fresh();
-    let mut store = TaskStore::new(&mut mem, "_host", &seq);
-    let v1 = store.create(TaskCreateOpts {
-        workspace_id: 1,
-        name: "ask".into(),
-        command: serde_json::from_value(json!({"kind": "human_input", "prompt": "?"})).unwrap(),
-        depends_on: Vec::new(),
-        on_failure: OnFailure::Abort,
-        metadata: json!({}),
-        now_ms: 0,
-        created_by_surface: None,
-    });
-    assert!(
-        v1.expect_err("v1")
-            .to_string()
-            .contains("contract_version 2")
-    );
-
-    let one = |command: Value, extra: Value| {
-        let mut task = json!({"id": "ask", "command": command});
-        if let (Some(t), Value::Object(e)) = (task.as_object_mut(), extra) {
-            t.extend(e);
-        }
-        json!({"contract_version": 2, "tasks": [task]})
-    };
+fn a_human_input_definition_is_checked() {
     let cases = [
         (
             json!({"kind": "human_input", "prompt": "  "}),
@@ -476,7 +402,8 @@ fn human_input_is_a_v2_kind_with_a_checked_definition() {
         ),
     ];
     for (command, extra, expected) in cases {
-        let message = refused_submit(&mut store, one(command, extra));
+        let refused = run_of("ask", command, extra).run.refused;
+        let message = refused.expect("a refusal").message;
         assert!(message.contains(expected), "{message}");
     }
     assert_eq!(contract::command_kind(&get_command()), "human_input");
@@ -486,25 +413,21 @@ fn get_command() -> TaskCommand {
     serde_json::from_value(json!({"kind": "human_input", "prompt": "?"})).expect("command")
 }
 
-/// run task `job` 을 제출하고 러너의 dispatch(회차 토큰 발급)와 Running 전이를 만든다.
+/// run 실행 `deploy` 를 만들고 러너의 dispatch(회차 토큰 발급)와 Running 전이를 만든다.
 fn running_run(store: &mut TaskStore) {
-    submit(
-        store,
-        json!({"contract_version": 2, "tasks": [
-            {"id": "job", "command": {"kind": "run", "command": ["true"]}},
-            {"id": "ping", "command": custom()}]}),
-    );
+    create(store, "deploy", echo(), Value::Null);
+    create(store, "ping", ping(), Value::Null);
     store
         .issue_report_token(
             1,
-            &"job".to_string(),
+            &"deploy".to_string(),
             report::ReportToken {
                 attempt: 1,
                 token: "tok".into(),
             },
         )
         .expect("token");
-    start(store, "job", 10);
+    start(store, "deploy", 10);
 }
 
 fn declare(prompt: &str, timeout_ms: Option<u64>) -> DeclareRequest {
@@ -525,11 +448,11 @@ fn declared(store: &mut TaskStore, id: &str, request: DeclareRequest, now: u64) 
 
 #[test]
 fn a_running_task_declares_a_wait_and_an_answer_closes_it_without_ending_the_attempt() {
-    let (_td, mut mem, seq) = fresh();
-    let mut store = TaskStore::new(&mut mem, "_host", &seq);
+    let (_td, mut mem) = fresh_store();
+    let mut store = TaskStore::new(&mut mem, "_host");
     running_run(&mut store);
 
-    let opened = declared(&mut store, "job", declare("Deploy to prod?", None), 20);
+    let opened = declared(&mut store, "deploy", declare("Deploy to prod?", None), 20);
     assert_eq!(
         opened,
         DeclareOutcome::Open {
@@ -537,7 +460,7 @@ fn a_running_task_declares_a_wait_and_an_answer_closes_it_without_ending_the_att
             opened: true
         }
     );
-    let task = get(&store, "job");
+    let task = get(&store, "deploy");
     assert_eq!(task.phase(), Some("awaiting_input"));
     assert_eq!(task.activity().timing(25).executing_ms, 10);
     let view = input_wait::awaiting_view(&task, 21).expect("view");
@@ -546,27 +469,25 @@ fn a_running_task_declares_a_wait_and_an_answer_closes_it_without_ending_the_att
 
     // 응답을 받지 못한 선언의 재전송은 같은 대기를 돌려준다. 다른 내용은 거절한다.
     assert_eq!(
-        declared(&mut store, "job", declare("Deploy to prod?", None), 22),
+        declared(&mut store, "deploy", declare("Deploy to prod?", None), 22),
         DeclareOutcome::Open {
             wait_id: "1.1".into(),
             opened: false
         }
     );
     assert_eq!(
-        declared(&mut store, "job", declare("Something else?", None), 22),
+        declared(&mut store, "deploy", declare("Something else?", None), 22),
         DeclareOutcome::Refused(DeclareRefusal::InputWaitOpen {
             wait_id: "1.1".into()
         })
     );
 
-    let AnswerOutcome::Accepted {
-        task, transitioned, ..
-    } = answer(&mut store, "job", free("1.1", json!("yes")), 30)
+    let AnswerOutcome::Accepted { task, .. } =
+        answer(&mut store, "deploy", free("1.1", json!("yes")), 30)
     else {
         panic!("the answer was refused");
     };
     assert_eq!(task.state, TaskState::Running, "the attempt goes on");
-    assert!(transitioned.is_empty());
     assert_eq!(task.phase(), Some("executing"));
     assert_eq!(task.activity().timing(35).executing_ms, 15);
     let WaitStatus::Closed(closed) = wait_status(&task, "1.1") else {
@@ -577,13 +498,13 @@ fn a_running_task_declares_a_wait_and_an_answer_closes_it_without_ending_the_att
 
     // 같은 회차의 다음 선언은 새 wait id 를 받고, 옛 wait id 는 닫힌 기록에서 읽힌다.
     assert_eq!(
-        declared(&mut store, "job", declare("And staging?", None), 40),
+        declared(&mut store, "deploy", declare("And staging?", None), 40),
         DeclareOutcome::Open {
             wait_id: "1.2".into(),
             opened: true
         }
     );
-    let task = get(&store, "job");
+    let task = get(&store, "deploy");
     assert!(matches!(wait_status(&task, "1.1"), WaitStatus::Closed(_)));
     assert_eq!(wait_status(&task, "1.2"), WaitStatus::Open);
     assert_eq!(wait_status(&task, "7.1"), WaitStatus::Superseded);
@@ -591,8 +512,8 @@ fn a_running_task_declares_a_wait_and_an_answer_closes_it_without_ending_the_att
 
 #[test]
 fn a_declaration_is_refused_for_the_wrong_attempt_kind_state_or_content() {
-    let (_td, mut mem, seq) = fresh();
-    let mut store = TaskStore::new(&mut mem, "_host", &seq);
+    let (_td, mut mem) = fresh_store();
+    let mut store = TaskStore::new(&mut mem, "_host");
     running_run(&mut store);
     let refused = |store: &mut TaskStore, id: &str, request: DeclareRequest| match declared(
         store, id, request, 20,
@@ -604,21 +525,21 @@ fn a_declaration_is_refused_for_the_wrong_attempt_kind_state_or_content() {
     let mut wrong_token = declare("?", None);
     wrong_token.token = Some("other".into());
     assert_eq!(
-        refused(&mut store, "job", wrong_token),
+        refused(&mut store, "deploy", wrong_token),
         DeclareRefusal::StaleAttempt
     );
     let mut wrong_attempt = declare("?", None);
     wrong_attempt.attempt = 2;
     assert_eq!(
-        refused(&mut store, "job", wrong_attempt),
+        refused(&mut store, "deploy", wrong_attempt),
         DeclareRefusal::StaleAttempt
     );
     assert!(matches!(
-        refused(&mut store, "job", declare("  ", None)),
+        refused(&mut store, "deploy", declare("  ", None)),
         DeclareRefusal::Invalid(_)
     ));
     assert!(matches!(
-        refused(&mut store, "job", declare("?", Some(0))),
+        refused(&mut store, "deploy", declare("?", Some(0))),
         DeclareRefusal::Invalid(_)
     ));
     let mut dup = declare("?", None);
@@ -633,7 +554,7 @@ fn a_declaration_is_refused_for_the_wrong_attempt_kind_state_or_content() {
         },
     ]);
     assert!(matches!(
-        refused(&mut store, "job", dup),
+        refused(&mut store, "deploy", dup),
         DeclareRefusal::Invalid(_)
     ));
     // custom task 는 선언하지 못한다.
@@ -645,31 +566,31 @@ fn a_declaration_is_refused_for_the_wrong_attempt_kind_state_or_content() {
         DeclareRefusal::UnsupportedKind
     );
     // 거절은 아무 대기도 열지 않는다.
-    assert!(get(&store, "job").attempt.unwrap().input_wait.is_none());
+    assert!(get(&store, "deploy").attempt.unwrap().input_wait.is_none());
 
     store
-        .set_state(1, &"job".to_string(), TaskState::Cancelled, 30)
+        .set_state(1, &"deploy".to_string(), TaskState::Cancelled, 30)
         .expect("cancel");
     assert_eq!(
-        refused(&mut store, "job", declare("?", None)),
+        refused(&mut store, "deploy", declare("?", None)),
         DeclareRefusal::NotRunning
     );
 }
 
 #[test]
 fn a_declared_wait_past_its_deadline_fails_the_task_on_the_late_answer() {
-    let (_td, mut mem, seq) = fresh();
-    let mut store = TaskStore::new(&mut mem, "_host", &seq);
+    let (_td, mut mem) = fresh_store();
+    let mut store = TaskStore::new(&mut mem, "_host");
     running_run(&mut store);
-    declared(&mut store, "job", declare("Deploy?", Some(100)), 20);
+    declared(&mut store, "deploy", declare("Deploy?", Some(100)), 20);
     assert!(matches!(
-        refusal(answer(&mut store, "job", free("1.1", json!("yes")), 120)),
+        refusal(answer(&mut store, "deploy", free("1.1", json!("yes")), 120)),
         AnswerRefusal::WaitClosed {
             reason: WaitClosed::InputTimeout,
             settled: Some(_)
         }
     ));
-    let task = get(&store, "job");
+    let task = get(&store, "deploy");
     assert!(matches!(task.state, TaskState::Failed { .. }));
     assert_eq!(
         task.typed_result.and_then(|t| t.error).and_then(|e| e.code),
@@ -679,12 +600,12 @@ fn a_declared_wait_past_its_deadline_fails_the_task_on_the_late_answer() {
 
 #[test]
 fn the_session_that_opened_a_wait_cannot_answer_it() {
-    let (_td, mut mem, seq) = fresh();
-    let mut store = TaskStore::new(&mut mem, "_host", &seq);
+    let (_td, mut mem) = fresh_store();
+    let mut store = TaskStore::new(&mut mem, "_host");
     running_run(&mut store);
-    declared(&mut store, "job", declare("Deploy?", None), 20);
+    declared(&mut store, "deploy", declare("Deploy?", None), 20);
     // 회차가 세션에 묶인 모양을 레코드에 만든다(agent task 는 러너가 이 연결을 쓴다).
-    let mut task = get(&store, "job");
+    let mut task = get(&store, "deploy");
     task.attempt.as_mut().unwrap().agent = Some(AgentLink {
         provider: "claude".into(),
         surface_id: 7,
@@ -698,13 +619,13 @@ fn the_session_that_opened_a_wait_cannot_answer_it() {
     };
     own.caller_surface = Some(7);
     assert_eq!(
-        refusal(answer(&mut store, "job", own, 21)),
+        refusal(answer(&mut store, "deploy", own, 21)),
         AnswerRefusal::SelfAnswer
     );
     let mut other = free("1.1", json!("yes"));
     other.caller_surface = Some(8);
     assert!(matches!(
-        answer(&mut store, "job", other, 22),
+        answer(&mut store, "deploy", other, 22),
         AnswerOutcome::Accepted { .. }
     ));
 }
@@ -712,22 +633,18 @@ fn the_session_that_opened_a_wait_cannot_answer_it() {
 #[test]
 fn an_input_address_round_trips_and_is_not_a_report_address() {
     let address = input_wait::InputAddress {
-        workspace_id: 3,
-        task_id: "a/b".into(),
+        task_id: "tr-a".into(),
         attempt: 2,
         token: "tok".into(),
     };
     let value = address.to_env_value();
-    assert_eq!(value, "3/2/tok/a/b");
+    assert_eq!(value, "tr-a.2.tok");
     assert_eq!(input_wait::InputAddress::parse(&value), Ok(address));
-    assert!(input_wait::InputAddress::parse("3/x/tok/a").is_err());
-    assert!(input_wait::InputAddress::parse("3/2/tok").is_err());
-    // report 주소(`<ws>/<회차>/<source>/<토큰>/<task>`)를 넣으면 토큰 자리에 source 가 와서 회차 검사에 걸린다.
-    let report = report::ReportAddress::parse("3/2/run/tok/a").expect("report address");
-    assert_eq!(
-        input_wait::InputAddress::parse(&report.to_env_value())
-            .unwrap()
-            .token,
-        "run"
-    );
+    assert!(input_wait::InputAddress::parse("tr-a.x.tok").is_err());
+    assert!(input_wait::InputAddress::parse("tr-a.2").is_err());
+    // report 주소는 칸이 하나 더 있어 서로의 자리에 넣으면 해석되지 않는다.
+    let report = "tr-a.2.tok.run";
+    assert!(report::ReportAddress::parse(report).is_ok());
+    assert!(input_wait::InputAddress::parse(report).is_err());
+    assert!(report::ReportAddress::parse(&value).is_err());
 }

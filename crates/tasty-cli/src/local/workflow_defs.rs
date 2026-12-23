@@ -1,27 +1,27 @@
 //! 저장한 workflow 정의. 데이터 홈의 `workflows/<이름>/<버전>.json` 에 파일로 둔다.
 //!
-//! 저장된 정의는 job 의 task 자리에 task id 를 적어 task 정의(`tasks/<task id>/<판 id>.json`,
-//! [`tasty_agent::task_def`])를 가리킨다. 저장할 때 정의 안에 직접 적힌 task 를 꺼내 따로 저장하고 자리를
-//! 참조로 바꾼다([`extract`]). 사람이 열어 고치거나 다른 곳에서 받은 파일을 같은 자리에 두면 그대로
-//! 목록에 나오고 실행할 수 있다. 자리가 task id 를 가리키지 않는 파일은 틀린 정의라 읽을 때 거절한다
-//! ([`load`]). 읽기는 파일을 쓰지 않는다.
+//! 저장된 정의는 job 의 자리마다 task id 를 적어 task 정의(`tasks/<task id>/<판 id>.json`,
+//! [`tasty_agent::task_def`])를 가리키거나 다른 정의를 부른다. 저장할 때 정의 안에 직접 적힌 task 를 꺼내
+//! 따로 저장하고 자리를 참조로 바꾼다([`tasty_workflow::extract`]). 사람이 열어 고치거나 다른 곳에서 받은
+//! 파일을 같은 자리에 두면 그대로 목록에 나오고 실행할 수 있다. 자리가 task id 도 호출도 아닌 파일은 틀린
+//! 정의라 읽을 때 거절한다([`load`]). 읽기는 파일을 쓰지 않는다.
 //!
-//! 저장·목록·삭제는 정의 폴더만 다루고 호스트와 통신하지 않는다. 실행은 파일을 읽어 참조를 내용으로 푼
-//! 뒤 `agent.workflow_submit` 으로 보낸다.
+//! 저장·목록·삭제는 정의 폴더만 다루고 호스트와 통신하지 않는다. 실행은 읽은 정의를
+//! `agent.workflow_submit` 으로 보낸다.
 
-pub mod extract;
-
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 use tasty_utils::local_path::LocalPathExt as _;
 
 use anyhow::{Result, bail};
 use serde_json::{Value, json};
-use tasty_agent::task_def::files;
+use tasty_agent::task_def::{self, TaskDefError, files};
+use tasty_workflow::{
+    Error, PinnedTask, RunRequest, SaveError, TaskContract, TaskRunReport, TaskRuns, Unavailable,
+};
 
 use crate::dispatch::{ClientCommand, ClientCtx};
-
-use extract::Extracted;
 
 /// 이름과 버전의 길이 상한.
 const MAX_PART_LEN: usize = 64;
@@ -48,23 +48,126 @@ pub fn task_library() -> Result<PathBuf> {
     }
 }
 
-/// 꺼낸 task 를 task 정의 폴더에 저장한다.
-fn store_tasks(tasks: &Path, extracted: &[Extracted]) -> Result<()> {
-    for task in extracted {
-        files::save(tasks, Some(&task.id), &task.content)
-            .map_err(|e| anyhow::anyhow!(super::task_defs::task_error(&e)))?;
-    }
-    Ok(())
+/// 정의에서 꺼낸 task 하나.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Extracted {
+    pub id: String,
+    pub content: Value,
 }
 
-/// 정의에 직접 적힌 task 를 꺼낸다. 오류에는 정의 안의 위치를 붙인다.
-fn extracted(definition: &Value) -> Result<extract::Extraction> {
-    extract::extract(definition).map_err(|error| anyhow::anyhow!(invalid_at(error)))
+/// 꺼낸 task 를 파일에 쓰지 않고 모은다. 정의의 어느 자리든 틀리면 아무것도 저장하지 않기 위해서다.
+#[derive(Default)]
+struct Collected(RefCell<Vec<Extracted>>);
+
+/// 정의를 저장할 때는 task 실행을 묻지 않는다.
+fn no_runs<T>() -> Result<T, Unavailable> {
+    Err(Unavailable("task runs are not read here".into()))
+}
+
+impl TaskRuns for Collected {
+    fn save(&self, content: &Value) -> Result<String, SaveError> {
+        task_def::check(content).map_err(|error| match error {
+            TaskDefError::Invalid { reason, location } => SaveError::Invalid {
+                message: super::task_defs::refusal(&reason),
+                location,
+            },
+            other => SaveError::Unavailable(Unavailable(super::task_defs::task_error(&other))),
+        })?;
+        let id = task_def::content_id(content);
+        let mut tasks = self.0.borrow_mut();
+        if !tasks.iter().any(|task| task.id == id) {
+            tasks.push(Extracted {
+                id: id.clone(),
+                content: content.clone(),
+            });
+        }
+        Ok(id)
+    }
+
+    fn pin(&self, _: &str) -> Result<Option<PinnedTask>, Unavailable> {
+        no_runs()
+    }
+    fn contract(&self, _: &PinnedTask) -> Result<TaskContract, Unavailable> {
+        no_runs()
+    }
+    fn request(&self, _: &RunRequest) -> Result<String, Unavailable> {
+        no_runs()
+    }
+    fn find(&self, _: &str) -> Result<Option<String>, Unavailable> {
+        no_runs()
+    }
+    fn status(&self, _: &str) -> Result<TaskRunReport, Unavailable> {
+        no_runs()
+    }
+    fn exists(&self, _: &str) -> Result<bool, Unavailable> {
+        no_runs()
+    }
+    fn cancel(&self, _: &str) -> Result<(), Unavailable> {
+        no_runs()
+    }
+    fn retry(&self, _: &str) -> Result<(), Unavailable> {
+        no_runs()
+    }
+    fn release(&self, _: &str, _: &str) -> Result<(), Unavailable> {
+        no_runs()
+    }
+}
+
+/// 정의에 직접 적힌 task 를 꺼내고 자리를 참조로 바꾼다. 아무것도 쓰지 않는다. 오류에는 정의 안의 위치를
+/// 붙인다.
+fn extracted(definition: &Value) -> Result<(Value, Vec<Extracted>)> {
+    let tasks = Collected::default();
+    let stored = tasty_workflow::extract(definition, &tasks).map_err(|error| match error {
+        Error::Definition(e) => anyhow::anyhow!(invalid_at(&e.message, &e.location)),
+        other => anyhow::anyhow!(other.to_string()),
+    })?;
+    Ok((stored, tasks.0.into_inner()))
 }
 
 /// 정의 안의 위치를 붙인 오류 문구.
-pub fn invalid_at((message, location): extract::Located) -> String {
-    tasty_i18n::t_fmt2("cli.agent.workflow_def_invalid_at", &location, &message)
+fn invalid_at(message: &str, location: &str) -> String {
+    tasty_i18n::t_fmt2("cli.agent.workflow_def_invalid_at", location, message)
+}
+
+/// 정의의 자리와 그 위치(JSON Pointer). 호출이 품은 정의의 자리도 든다.
+fn slots<'d>(definition: &'d Value, at: &str, out: &mut Vec<(&'d Value, String)>) {
+    let jobs = definition.get("jobs").and_then(Value::as_array);
+    for (i, job) in jobs.into_iter().flatten().enumerate() {
+        let tasks = job.pointer("/graph/tasks").and_then(Value::as_array);
+        for (j, slot) in tasks.into_iter().flatten().enumerate() {
+            let here = format!("{at}/jobs/{i}/graph/tasks/{j}");
+            if let Some(called) = slot.pointer("/call/definition") {
+                slots(called, &format!("{here}/call/definition"), out);
+            }
+            out.push((slot, here));
+        }
+    }
+}
+
+/// 저장된 정의인지 본다. 자리는 모두 task id 를 가리키거나 다른 정의를 부른다.
+fn check_stored(definition: &Value) -> Result<(), String> {
+    let mut found = Vec::new();
+    slots(definition, "", &mut found);
+    let wrong = found.into_iter().find(|(slot, _)| match slot.get("task") {
+        Some(task) => !task.as_str().is_some_and(task_def::valid_task_id),
+        None => slot.get("call").is_none(),
+    });
+    match wrong {
+        None => Ok(()),
+        Some((_, at)) => Err(invalid_at(
+            tasty_i18n::t("cli.agent.workflow_def_needs_task_id"),
+            &at,
+        )),
+    }
+}
+
+/// 저장된 정의가 이 task 를 가리키는가.
+pub fn names_task(definition: &Value, id: &str) -> bool {
+    let mut found = Vec::new();
+    slots(definition, "", &mut found);
+    found
+        .iter()
+        .any(|(slot, _)| slot.get("task").and_then(Value::as_str) == Some(id))
 }
 
 fn valid_name(name: &str) -> bool {
@@ -135,8 +238,8 @@ pub fn save(
     if !definition.is_object() {
         bail!("{}", tasty_i18n::t("cli.agent.workflow_def_not_object"));
     }
-    let extraction = extracted(definition)?;
-    let Some(fields) = extraction.definition.as_object() else {
+    let (written, taken) = extracted(definition)?;
+    let Some(fields) = written.as_object() else {
         bail!("{}", tasty_i18n::t("cli.agent.workflow_def_not_object"));
     };
     let from = |key: &str| fields.get(key).and_then(Value::as_str);
@@ -151,7 +254,10 @@ pub fn save(
     stored.insert("name".into(), json!(name));
     stored.insert("version".into(), json!(version));
     // task 를 먼저 둔다. 정의가 가리키는 task 가 없는 순간이 생기지 않는다.
-    store_tasks(tasks, &extraction.tasks)?;
+    for task in &taken {
+        files::save(tasks, Some(&task.id), &task.content)
+            .map_err(|e| anyhow::anyhow!(super::task_defs::task_error(&e)))?;
+    }
     let path = root.join_local(name).join_local(format!("{version}.json"));
     let text = serde_json::to_string_pretty(&Value::Object(stored))? + "\n";
     files::write_beside(&path, text.as_bytes())?;
@@ -162,17 +268,17 @@ pub fn save(
             saved: tasty_utils::time::now_system(),
             path,
         },
-        extraction.tasks,
+        taken,
     ))
 }
 
-/// 저장본을 읽는다. 자리가 task id 를 가리키는 모양이 아니면 틀린 정의로 거절한다. 오류에는 파일 위치를
+/// 저장본을 읽는다. 자리가 task id 도 호출도 아니면 틀린 정의로 거절한다. 오류에는 파일 위치를
 /// 붙인다.
 pub fn load(stored: &Stored) -> Result<Value> {
     let at = |e: &dyn std::fmt::Display| anyhow::anyhow!("{}: {e}", stored.path.display());
     let bytes = std::fs::read(&stored.path).map_err(|e| at(&e))?;
     let definition: Value = serde_json::from_slice(&bytes).map_err(|e| at(&e))?;
-    extract::check_stored(&definition).map_err(|error| at(&invalid_at(error)))?;
+    check_stored(&definition).map_err(|error| at(&error))?;
     Ok(definition)
 }
 

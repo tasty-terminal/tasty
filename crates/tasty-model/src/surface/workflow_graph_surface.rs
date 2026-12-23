@@ -1,4 +1,4 @@
-//! workflow 식별자·workspace·표시 방향을 보관하는 surface. 레이아웃 캐시·줌·선택은 호스트 뷰가 맡는다.
+//! workflow 식별자·표시 방향을 보관하는 surface. 레이아웃 캐시·줌·선택은 호스트 뷰가 맡는다.
 //! snapshot 변환도 호스트가 처리한다. 그래프가 달라질 수 있어 줌·팬·선택은 복원하지 않고 auto-fit한다.
 
 use std::path::PathBuf;
@@ -47,15 +47,12 @@ impl WorkflowDirection {
 /// workflow 관찰 surface.
 pub struct WorkflowGraphSurface {
     pub id: SurfaceId,
-    /// 관찰 대상 workflow 의 식별자(`agent.workflow_list` 의 `WorkflowSummary::id` — `m:<키>` 또는
-    /// `c:<root task id>`).
+    /// 관찰 대상 workflow 실행의 id(`agent.workflow_list` 의 `run_id`).
     ///
-    /// `None` 이면 host view 가 workspace 안에서 자동 선택한다(진행 중인 workflow 우선,
+    /// `None` 이면 host view 가 그 호스트의 실행 중에서 자동 선택한다(진행 중인 workflow 우선,
     /// 없으면 가장 최근 갱신). 사용자가 헤더 드롭다운으로 고르면 `Some` 이 되어
     /// 그때부터 고정된다 — 폴링이 대상을 바꿔치기하지 않는다.
     pub workflow_id: Option<String>,
-    /// 조회할 workspace. None이면 현재 활성 workspace가 아니라 이 surface의 소속 workspace다.
-    pub workspace_id: Option<u32>,
     /// 레이어 진행 방향. 토글 결과가 레이아웃 영속에 실린다.
     pub direction: WorkflowDirection,
 }
@@ -65,7 +62,6 @@ impl WorkflowGraphSurface {
         Self {
             id,
             workflow_id: None,
-            workspace_id: None,
             direction: WorkflowDirection::default(),
         }
     }
@@ -74,13 +70,11 @@ impl WorkflowGraphSurface {
     pub fn with_target(
         id: SurfaceId,
         workflow_id: Option<String>,
-        workspace_id: Option<u32>,
         direction: WorkflowDirection,
     ) -> Self {
         Self {
             id,
             workflow_id,
-            workspace_id,
             direction,
         }
     }
@@ -100,15 +94,7 @@ impl Surface for WorkflowGraphSurface {
     }
 
     fn display_name(&self) -> String {
-        // 사용자 workflow 키는 제목으로 쓰고 자동 생성 ID는 기본 표시명으로 대신한다.
-        match self
-            .workflow_id
-            .as_deref()
-            .and_then(|id| id.strip_prefix("m:"))
-        {
-            Some(key) if !key.is_empty() => key.to_string(),
-            _ => self.type_name().to_string(),
-        }
+        self.type_name().to_string()
     }
 
     fn source_cwd(&self) -> Option<PathBuf> {
@@ -125,9 +111,6 @@ impl Surface for WorkflowGraphSurface {
         });
         if let Some(workflow) = &self.workflow_id {
             obj["workflow_id"] = serde_json::json!(workflow);
-        }
-        if let Some(ws) = self.workspace_id {
-            obj["workspace_id"] = serde_json::json!(ws);
         }
         obj
     }
@@ -153,16 +136,6 @@ mod tests {
         for d in [WorkflowDirection::LeftRight, WorkflowDirection::TopDown] {
             assert_eq!(d.toggled().toggled(), d);
         }
-    }
-
-    #[test]
-    fn display_name_uses_explicit_workflow_key_only() {
-        let mut s = WorkflowGraphSurface::new(7);
-        assert_eq!(s.display_name(), "Workflow");
-        s.workflow_id = Some("m:build-and-deploy".to_string());
-        assert_eq!(s.display_name(), "build-and-deploy");
-        s.workflow_id = Some("c:t-1700000000-000001".to_string());
-        assert_eq!(s.display_name(), "Workflow");
     }
 
     #[test]

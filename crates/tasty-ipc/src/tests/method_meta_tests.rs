@@ -310,17 +310,17 @@ fn agent_task_methods_require_agent_manage() {
         "agent.task_get",
         "agent.task_cancel",
         "agent.task_retry",
-        "agent.task_graph",
+        "agent.task_references",
         "agent.workflow_list",
         "agent.workflow_get",
         "agent.workflow_report",
         "agent.workflow_validate",
         "agent.workflow_submit",
+        "agent.workflow_cancel",
+        "agent.workflow_retry",
         "agent.workflow_delete",
         "agent.report_append",
         "agent.task_run",
-        "agent.task_delete",
-        "agent.task_purge",
     ] {
         let m = method_meta(name).unwrap_or_else(|| panic!("registered: {name}"));
         assert!(m.plugin_callable, "{name} should be plugin-callable");

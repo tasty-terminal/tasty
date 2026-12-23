@@ -1,8 +1,9 @@
 use serde_json::{Value, json};
 
 use super::*;
-use crate::task::contract::{TaskContract, check_task};
-use crate::task::{OnFailure, TaskCommand, TaskState};
+use crate::task::TaskCommand;
+use crate::task::contract::check_contract;
+use crate::task::runs::{ping, run_of};
 
 fn spec(v: Value) -> PostprocessSpec {
     serde_json::from_value(v).expect("postprocess spec")
@@ -25,30 +26,9 @@ fn cause_of(r: Result<Value, (PostprocessCause, String)>) -> PostprocessCause {
 
 fn task(command: TaskCommand, contract: Value) -> Task {
     Task {
-        id: "t".into(),
-        workspace_id: 1,
-        name: "t".into(),
         command,
-        depends_on: Vec::new(),
-        state: TaskState::Waiting,
-        created_at: 0,
-        started_at: None,
-        finished_at: None,
-        result: None,
-        on_failure: OnFailure::Abort,
-        metadata: Value::Null,
-        reserved_for_fallback: false,
-        created_by_surface: None,
-        contract: Some(serde_json::from_value::<TaskContract>(contract).expect("contract")),
-        typed_result: None,
-        graph_id: None,
-        input_snapshot: None,
-        accepted: None,
-        report_token: None,
-        attempt: None,
-        route: None,
-        skip: None,
-        run: None,
+        contract: serde_json::from_value(contract).expect("contract"),
+        ..run_of("t", ping(), Value::Null)
     }
 }
 
@@ -60,7 +40,7 @@ fn run() -> TaskCommand {
 }
 
 fn checked(t: &Task) -> Result<(), crate::task::contract::TaskFailure> {
-    check_task(t, "", |_| None)
+    check_contract(&t.contract, &t.command)
 }
 
 #[test]

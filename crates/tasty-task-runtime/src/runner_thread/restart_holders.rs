@@ -8,7 +8,7 @@ use crate::runner_host::{
 use serde_json::Value;
 use tasty_agent::runner::RunnerLoop;
 use tasty_agent::task::Completion;
-use tasty_agent::{Task, TaskId, TaskResult, TaskState, TaskStore};
+use tasty_agent::{Task, TaskId, TaskState, TaskStore};
 use tasty_memory::{HOST_OWNER, MemoryStorage};
 
 /// 저장된 handle 을 읽은 뒤의 판정: 예산 요구량이 있는 회차를 예산용 재시작 판정이 유지하는가. 그런 회차는
@@ -29,10 +29,8 @@ fn restart_candidates(
     unread: &mut Unread,
     watched: &dyn Fn(&TaskId) -> bool,
 ) -> Vec<(Task, Option<Value>)> {
-    let seq = ctx.agent_seq.clone();
     let listed = ctx.with_memory(move |mem| -> tasty_agent::Result<_> {
-        let tasks =
-            TaskStore::new(&mut *mem, HOST_OWNER, seq.as_ref()).list_runnable_in(workspace_id)?;
+        let tasks = TaskStore::new(&mut *mem, HOST_OWNER).list_in(workspace_id)?;
         let mem: &dyn MemoryStorage = mem;
         Ok(tasks
             .into_iter()
@@ -109,7 +107,6 @@ fn settle_and_fail(
     + 'static,
 ) {
     let now = now_ms();
-    let seq = ctx.agent_seq.clone();
     let ids: Vec<String> = candidates.iter().map(|(task, _)| task.id.clone()).collect();
     let marked: Vec<(u32, &str)> = ids.iter().map(|id| (workspace_id, id.as_str())).collect();
     let transitioned = ctx.settling(&marked, move |mem, ops| {
@@ -118,7 +115,7 @@ fn settle_and_fail(
             if !settles(&mut *mem, ops, task, handle.as_ref()) {
                 continue;
             }
-            let mut store = TaskStore::new(&mut *mem, HOST_OWNER, seq.as_ref());
+            let mut store = TaskStore::new(&mut *mem, HOST_OWNER);
             fail_restarted_task(
                 &mut store,
                 workspace_id,
@@ -143,10 +140,10 @@ pub(super) fn adopt_reloaded(
     exec: &mut HostExecutor,
     task_id: &TaskId,
 ) -> tasty_agent::Result<()> {
-    let (seq, id) = (ctx.agent_seq.clone(), task_id.clone());
+    let id = task_id.clone();
     let (handle, adopted) = ctx.with_memory(move |mem| -> tasty_agent::Result<_> {
         let handle = read_handle(&*mem, workspace_id, &id)?;
-        let task = TaskStore::new(&mut *mem, HOST_OWNER, seq.as_ref()).get(workspace_id, &id)?;
+        let task = TaskStore::new(&mut *mem, HOST_OWNER).get(workspace_id, &id)?;
         let adopted = match (&handle, task) {
             (Some(handle), Some(task))
                 if handle_resumes(handle, &task)
@@ -253,12 +250,11 @@ pub(super) fn rejudge_unwatched_budget_runs(
     workspace_id: u32,
     watched: &dyn Fn(&TaskId) -> bool,
 ) {
-    let seq = ctx.agent_seq.clone();
     let held: Vec<Task> = ctx.with_memory(move |mem| {
         let Ok(ledger) = tasty_agent::budget::LedgerStore::new(&mut *mem, HOST_OWNER).load() else {
             return Vec::new();
         };
-        let store = TaskStore::new(&mut *mem, HOST_OWNER, seq.as_ref());
+        let store = TaskStore::new(&mut *mem, HOST_OWNER);
         ledger
             .entries
             .iter()
@@ -304,38 +300,19 @@ pub(super) fn rejudge_unwatched_budget_runs(
     );
 }
 
-// Failed result persistence must not prevent the state transition or downstream notifications.
 fn fail_restarted_task(
     store: &mut TaskStore<'_>,
     workspace_id: u32,
-    task_id: &tasty_agent::TaskId,
+    task_id: &TaskId,
     now: u64,
     context: &str,
     transitioned: &mut Vec<Task>,
 ) {
-    if let Err(e) = store.set_result(
-        workspace_id,
-        task_id,
-        TaskResult {
-            exit_code: None,
-            output: None,
-            error: Some("host restart".to_string()),
-        },
-    ) {
-        tracing::warn!("{context} set_result for {task_id} failed: {e}");
-    }
-    match store.set_state(
-        workspace_id,
-        task_id,
-        TaskState::Failed {
-            error: "host restart".to_string(),
-        },
-        now,
-    ) {
-        Ok((task, downstream)) => {
-            transitioned.push(task);
-            transitioned.extend(downstream);
-        }
+    let failed = TaskState::Failed {
+        error: "host restart".to_string(),
+    };
+    match store.set_state(workspace_id, task_id, failed, now) {
+        Ok(task) => transitioned.push(task),
         Err(e) => tracing::warn!("{context} set_state for {task_id} failed: {e}"),
     }
 }

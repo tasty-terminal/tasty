@@ -38,13 +38,9 @@ impl HostExecutor {
         let unavailable = |detail: String| FailureCode::AgentUnavailable.message(detail);
         // 생성 뒤 플러그인이 비활성화·제거됐을 수 있어 실행 직전에 다시 판정한다.
         agent::check_provider(provider).map_err(unavailable)?;
-        let contract = task
-            .contract
-            .as_ref()
-            .ok_or_else(|| unavailable(agent::AGENT_NEEDS_CONTRACT.into()))?;
+        let contract = &task.contract;
         // dispatch 는 Running 전이 직전이다. 이 실행이 만들 회차가 턴의 회차다.
-        let attempt_id = super::dispatch_attempt(task)
-            .ok_or_else(|| unavailable(agent::AGENT_NEEDS_CONTRACT.into()))?;
+        let attempt_id = super::dispatch_attempt(task);
         let needs_submission = agent::needs_submission(contract, &task.command);
         let attempt_token = new_attempt_token();
         let mut text = task
@@ -57,7 +53,6 @@ impl HostExecutor {
                 .map_err(|e| unavailable(e.to_string()))?;
             text.push_str("\n\n");
             text.push_str(&agent::submission_instructions(
-                task.workspace_id,
                 &task.id,
                 &attempt_id,
                 &attempt_token,
@@ -72,7 +67,6 @@ impl HostExecutor {
         }
         text.push_str("\n\n");
         text.push_str(&agent::input_instructions(
-            task.workspace_id,
             &task.id,
             &attempt_id,
             &attempt_token,
@@ -95,10 +89,6 @@ impl HostExecutor {
         };
         match session {
             AgentSession::Existing { surface_id } => Ok(handle(*surface_id, Some(text))),
-            AgentSession::FromTask { task: source } => {
-                let surface = self.session_from_task(task.workspace_id, source, provider)?;
-                Ok(handle(surface, Some(text)))
-            }
             AgentSession::FromInput { pointer } => {
                 let input = task
                     .input_snapshot
@@ -163,7 +153,6 @@ impl HostExecutor {
                     .ok_or_else(|| unavailable(format!("{method}: {INJECTOR_UNINIT_MSG}")))?
                     .clone();
                 let binding = TurnBinding::new(
-                    task.workspace_id,
                     task.id.clone(),
                     attempt_id.clone(),
                     provider.clone(),
@@ -173,37 +162,6 @@ impl HostExecutor {
                 Ok(self.start_agent_spawn(task, &inj, method, params, binding, handle(0, None)))
             }
         }
-    }
-
-    /// `from_task` 세션의 surface. source task 의 마지막 회차가 쓴 세션을 읽고, 그 세션이 아직
-    /// 살아 있는지 provider 에 묻는다. 세션이 없거나 닫혔으면 `agent_unavailable` 이다.
-    fn session_from_task(
-        &self,
-        workspace_id: u32,
-        source: &tasty_agent::TaskId,
-        provider: &str,
-    ) -> Result<u32, String> {
-        let unavailable = |detail: String| FailureCode::AgentUnavailable.message(detail);
-        let seq = self.ctx.agent_seq.clone();
-        let id = source.clone();
-        let found = self
-            .ctx
-            .with_memory(move |mem| {
-                TaskStore::new(mem, HOST_OWNER, seq.as_ref()).get(workspace_id, &id)
-            })
-            .map_err(|e| unavailable(format!("session from_task {source}: {e}")))?
-            .ok_or_else(|| unavailable(format!("session from_task {source}: task not found")))?;
-        let surface = agent::session_of(&found).ok_or_else(|| {
-            unavailable(format!(
-                "session from_task {source}: that task has not used a session"
-            ))
-        })?;
-        if self.provider_state(provider, surface).as_deref() == Some("exited") {
-            return Err(unavailable(format!(
-                "session from_task {source}: surface {surface} is closed"
-            )));
-        }
-        Ok(surface)
     }
 
     pub(super) fn poll_agent(&mut self, handle: &DispatchHandle) -> PollOutcome {
@@ -226,7 +184,7 @@ impl HostExecutor {
             return outcome;
         }
         let state = self.provider_state(provider, *surface_id);
-        let binding = match self.ctx.agent_turns.find(*workspace_id, task_id) {
+        let binding = match self.ctx.agent_turns.find(task_id) {
             Some((_, b)) if b.attempt == *attempt_id => b,
             Some(_) => return PollOutcome::Failed("agent turn bound to another attempt".into()),
             None => {
@@ -251,7 +209,7 @@ impl HostExecutor {
                 if let Some(since) =
                     self.ctx
                         .agent_turns
-                        .note_awaiting(*workspace_id, task_id, awaiting_input, now)
+                        .note_awaiting(task_id, awaiting_input, now)
                 {
                     self.record_link(
                         *workspace_id,
@@ -299,11 +257,10 @@ impl HostExecutor {
                 "surface {surface_id} exited while the task waited for input"
             )));
         }
-        let seq = self.ctx.agent_seq.clone();
         let (ws, id) = (*workspace_id, task_id.clone());
         let task = self
             .ctx
-            .with_memory(move |mem| TaskStore::new(mem, HOST_OWNER, seq.as_ref()).get(ws, &id));
+            .with_memory(move |mem| TaskStore::new(mem, HOST_OWNER).get(ws, &id));
         let answer = match task {
             Ok(Some(task)) => match tasty_agent::task::wait_status(&task, wait_id) {
                 tasty_agent::task::WaitStatus::Closed(closed)
@@ -324,11 +281,7 @@ impl HostExecutor {
             return PollOutcome::Active;
         }
         let marker = new_attempt_token();
-        if !self
-            .ctx
-            .agent_turns
-            .open_next_turn(*workspace_id, task_id, &marker, now)
-        {
+        if !self.ctx.agent_turns.open_next_turn(task_id, &marker, now) {
             return PollOutcome::Active;
         }
         let text = format!(
@@ -347,7 +300,7 @@ impl HostExecutor {
                 PollOutcome::Active
             }
             Err(LateCall::Failed(e)) => {
-                self.ctx.agent_turns.release(*workspace_id, task_id);
+                self.ctx.agent_turns.release(task_id);
                 PollOutcome::Failed(FailureCode::AgentUnavailable.message(format!("{method}: {e}")))
             }
         }
@@ -363,7 +316,6 @@ impl HostExecutor {
         now: u64,
     ) -> PollOutcome {
         let DispatchHandle::AgentTurn {
-            workspace_id,
             task_id,
             attempt_id,
             provider,
@@ -393,7 +345,6 @@ impl HostExecutor {
             }
         }
         let binding = TurnBinding::new(
-            *workspace_id,
             task_id.clone(),
             attempt_id.clone(),
             provider.clone(),
@@ -418,7 +369,7 @@ impl HostExecutor {
             }
             // 큐에서 기다리다 만료된 지시는 전달되지 않았다. 묶음을 풀고 다음 poll 에서 다시 본다.
             Err(LateCall::Failed(PluginCallError::Inject(e @ InjectError::Expired(_)))) => {
-                self.ctx.agent_turns.release(*workspace_id, task_id);
+                self.ctx.agent_turns.release(task_id);
                 if deadline_ms.is_some_and(|d| now >= d) {
                     return PollOutcome::Failed(
                         FailureCode::TimedOut.message(format!("{method}: {e}")),
@@ -428,13 +379,13 @@ impl HostExecutor {
                 return PollOutcome::Active;
             }
             Err(LateCall::Failed(e)) => {
-                self.ctx.agent_turns.release(*workspace_id, task_id);
+                self.ctx.agent_turns.release(task_id);
                 return PollOutcome::Failed(
                     FailureCode::AgentUnavailable.message(format!("{method}: {e}")),
                 );
             }
         }
-        self.held_turns.insert(task_id.clone(), *workspace_id);
+        self.held_turns.insert(task_id.clone());
         self.note_told(handle, now);
         PollOutcome::Active
     }
@@ -452,11 +403,7 @@ impl HostExecutor {
         else {
             return;
         };
-        if let Some(since) = self
-            .ctx
-            .agent_turns
-            .note_awaiting(*workspace_id, task_id, false, now)
-        {
+        if let Some(since) = self.ctx.agent_turns.note_awaiting(task_id, false, now) {
             self.record_link(
                 *workspace_id,
                 task_id,
@@ -485,7 +432,7 @@ impl HostExecutor {
              waiting for its late answer instead of sending it again",
             late.timeout()
         );
-        self.held_turns.insert(task_id.clone(), *workspace_id);
+        self.held_turns.insert(task_id.clone());
         self.late.tells.insert(task_id.clone(), late);
         let waiting = DispatchHandle::AwaitDispatchAnswer {
             workspace_id: *workspace_id,
@@ -533,7 +480,7 @@ impl HostExecutor {
                  retrying"
             ))),
             Err(e) => {
-                self.ctx.agent_turns.release(*workspace_id, task_id);
+                self.ctx.agent_turns.release(task_id);
                 Some(PollOutcome::Failed(
                     FailureCode::AgentUnavailable.message(format!("{method}: {e}")),
                 ))
@@ -570,10 +517,9 @@ impl HostExecutor {
             surface_id,
             awaiting_input_since,
         };
-        let seq = self.ctx.agent_seq.clone();
         let (id, attempt) = (task_id.clone(), attempt_id.to_string());
         let res = self.ctx.with_memory(move |mem| {
-            TaskStore::new(mem, HOST_OWNER, seq.as_ref()).set_agent_link(
+            TaskStore::new(mem, HOST_OWNER).set_agent_link(
                 workspace_id,
                 &id,
                 &attempt,

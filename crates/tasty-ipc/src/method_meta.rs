@@ -544,11 +544,11 @@ pub const METHOD_TABLE: &[(&str, MethodMeta)] = {
         ("agent.task_await", local_only(Read)),
         ("agent.task_cancel", plugin(Idempotent, &[AgentManage])),
         ("agent.task_retry", plugin(Mutate, &[AgentManage])),
-        ("agent.task_graph", plugin(Read, &[AgentManage])),
-        ("agent.task_graph_validate", plugin(Read, &[AgentManage])),
-        ("agent.task_graph_submit", plugin(Mutate, &[AgentManage])),
+        ("agent.task_references", plugin(Read, &[AgentManage])),
         ("agent.workflow_validate", plugin(Read, &[AgentManage])),
         ("agent.workflow_submit", plugin(Mutate, &[AgentManage])),
+        ("agent.workflow_cancel", plugin(Mutate, &[AgentManage])),
+        ("agent.workflow_retry", plugin(Mutate, &[AgentManage])),
         ("agent.workflow_delete", plugin(Mutate, &[AgentManage])),
         ("agent.workflow_list", plugin(Read, &[AgentManage])),
         ("agent.workflow_get", plugin(Read, &[AgentManage])),
@@ -579,8 +579,6 @@ pub const METHOD_TABLE: &[(&str, MethodMeta)] = {
         ),
         // 러너는 자동 재시작하지 않으므로 플러그인도 명시적으로 시작·중지할 수 있다.
         ("agent.task_run", plugin(Mutate, &[AgentManage])),
-        ("agent.task_delete", plugin(Idempotent, &[AgentManage])),
-        ("agent.task_purge", plugin(Idempotent, &[AgentManage])),
         ("agent.barrier_create", plugin(Idempotent, &[AgentManage])),
         ("agent.barrier_signal", plugin(Mutate, &[AgentManage])),
         ("agent.barrier_await", plugin(Read, &[AgentManage])),
@@ -876,8 +874,6 @@ pub const DEBUG_METHODS: &[(&str, MethodMeta)] = &[
         "network.debug_outbox_push",
         local_only(MethodEffect::Mutate),
     ),
-    // task 실행 창구를 손으로 부른다.
-    ("debug.task_runs", local_only(MethodEffect::Mutate)),
     ("debug.inject_mouse", local_only(MethodEffect::Mutate)),
     ("debug.inject_key", local_only(MethodEffect::Mutate)),
     // 텍스트는 키와 별도 이벤트이므로 egui-key만으로 TextEdit에 입력할 수 없다.

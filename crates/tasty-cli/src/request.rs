@@ -1221,15 +1221,8 @@ mod tests {
                 &["tasty", "agent", "task-get", "--id", "a", "--json"][..],
             ),
             (
-                &["tasty", "agent", "task-list", "--workspace-id", "1"][..],
-                &[
-                    "tasty",
-                    "agent",
-                    "task-list",
-                    "--workspace-id",
-                    "1",
-                    "--json",
-                ][..],
+                &["tasty", "agent", "task-list"][..],
+                &["tasty", "agent", "task-list", "--state", "failed", "--json"][..],
             ),
         ] {
             let plain = command_to_request(&parsed(plain));
@@ -1245,7 +1238,7 @@ mod tests {
             "tasty",
             "agent",
             "workflow-report",
-            "m:rep",
+            "r1",
             "--task",
             "a",
             "--attempt",
@@ -1254,7 +1247,7 @@ mod tests {
         assert_eq!(req.method, "agent.workflow_report");
         assert_eq!(
             req.params,
-            serde_json::json!({"id": "m:rep", "task": "a", "attempt": 2, "include_raw": false})
+            serde_json::json!({"run_id": "r1", "slot": "a", "attempt": 2, "include_raw": false})
         );
         let req = command_to_request(&parsed(&[
             "tasty",
@@ -1262,13 +1255,13 @@ mod tests {
             "report",
             "append",
             "--address",
-            "1/1/run/t0k/a",
+            "tr-a.1.t0k.run",
             "checked",
         ]));
         assert_eq!(req.method, "agent.report_append");
         assert_eq!(
             req.params,
-            serde_json::json!({"address": "1/1/run/t0k/a", "text": "checked"})
+            serde_json::json!({"address": "tr-a.1.t0k.run", "text": "checked"})
         );
         // 회차만 고를 수는 없다.
         use clap::Parser;
@@ -1277,7 +1270,7 @@ mod tests {
                 "tasty",
                 "agent",
                 "workflow-report",
-                "m:rep",
+                "r1",
                 "--attempt",
                 "1"
             ])
@@ -1371,7 +1364,7 @@ mod tests {
             Some(7)
         );
 
-        // 작업을 만드는 두 명령은 호출한 surface 를 만든 surface 로 싣는다. 읽기 명령은 싣지 않는다.
+        // 작업을 만드는 명령은 호출한 surface 를 만든 surface 로 싣는다. 읽기 명령은 싣지 않는다.
         let creating = [
             cmd_from(&[
                 "tasty",
@@ -1382,13 +1375,7 @@ mod tests {
                 "--command",
                 r#"{"kind":"run","command":["true"]}"#,
             ]),
-            cmd_from(&[
-                "tasty",
-                "agent",
-                "task-graph-submit",
-                "--graph",
-                r#"{"contract_version":2,"tasks":[]}"#,
-            ]),
+            cmd_from(&["tasty", "agent", "task-create", "--task", "build"]),
         ];
         for c in &creating {
             let req = command_to_request(c);
@@ -1437,64 +1424,28 @@ mod tests {
         assert!(req.params.get("surface_id").is_some_and(|v| v.is_null()));
     }
 
-    /// `agent task-list --state` 는 콤마 다중값을 받는다(`task-purge --states` 와
-    /// 동일한 파싱). 단일값은 예전처럼 문자열로, 2개 이상이면 배열로 보낸다 —
-    /// 구버전 호스트에 새 CLI 가 붙어도 단일값 필터는 그대로 동작한다.
+    /// 호스트는 task 실행을 모두 주고, 상태는 CLI 가 출력할 때 고른다. 없는 상태는 받지 않는다.
     #[test]
     fn agent_task_list_state_accepts_comma_separated_values() {
-        let single = command_to_request(&cmd_from(&[
-            "tasty",
-            "agent",
-            "task-list",
-            "--workspace-id",
-            "4",
-            "--state",
-            "running",
-        ]));
-        assert_eq!(single.method, "agent.task_list");
+        use clap::Parser;
+        let list = ["tasty", "agent", "task-list"];
+        let states = |args: &[&str]| match cmd_from(&[&list[..], args].concat()) {
+            Commands::Agent {
+                command: crate::commands::AgentCommands::TaskList { state, .. },
+            } => state,
+            _ => panic!("not task-list"),
+        };
+        assert_eq!(states(&["--state", "ready,running"]), ["ready", "running"]);
         assert_eq!(
-            single.params.get("state").and_then(|v| v.as_str()),
-            Some("running")
+            states(&["--state", "ready", "--state", "failed"]),
+            ["ready", "failed"]
         );
-
-        let multi = command_to_request(&cmd_from(&[
-            "tasty",
-            "agent",
-            "task-list",
-            "--workspace-id",
-            "4",
-            "--state",
-            "waiting,ready,running",
-        ]));
-        assert_eq!(
-            multi.params.get("state"),
-            Some(&serde_json::json!(["waiting", "ready", "running"]))
-        );
-
-        let repeated = command_to_request(&cmd_from(&[
-            "tasty",
-            "agent",
-            "task-list",
-            "--workspace-id",
-            "4",
-            "--state",
-            "waiting",
-            "--state",
-            "ready",
-        ]));
-        assert_eq!(
-            repeated.params.get("state"),
-            Some(&serde_json::json!(["waiting", "ready"]))
-        );
-
-        let none = command_to_request(&cmd_from(&[
-            "tasty",
-            "agent",
-            "task-list",
-            "--workspace-id",
-            "4",
-        ]));
-        assert!(none.params.get("state").is_none());
+        assert!(states(&[]).is_empty());
+        let request = command_to_request(&cmd_from(&[&list[..], &["--state", "failed"]].concat()));
+        assert_eq!(request.method, "agent.task_list");
+        assert_eq!(request.params, serde_json::json!({}));
+        let wrong = [&list[..], &["--state", "waiting"]].concat();
+        assert!(crate::Cli::try_parse_from(wrong).is_err());
     }
 
     fn cmd_from(args: &[&str]) -> Commands {

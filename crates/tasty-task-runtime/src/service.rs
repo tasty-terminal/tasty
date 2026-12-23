@@ -1,7 +1,6 @@
 //! 작업 실행 자원을 소유하고 IPC·App이 부르는 작업 API를 제공한다.
 //! 작업 정의·상태·결과의 원본은 memory의 TaskStore이며 이 서비스는 두 번째 사본을 만들지 않는다.
 
-use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, OnceLock};
 
 use tasty_ipc::host_call::HostIpcInjector;
@@ -14,12 +13,10 @@ use crate::runner_thread::{RunnerRegistry, RunnerStatus, RunnerStopReceipt};
 use crate::task_waker::{AwaitOutcome, TaskWakerHub, TerminalSnapshot};
 
 /// engine 하나의 작업 실행 범위. 완료 대기 허브와 사건 큐는 engine마다 따로 두며,
-/// 호스트에 하나이고 engine 은 그 복제본을 든다. 복제본은 같은 순번·허브·큐를 가리킨다.
+/// 호스트에 하나이고 engine 은 그 복제본을 든다. 복제본은 같은 허브·큐를 가리킨다.
 #[derive(Clone)]
 pub struct TaskScope {
     stopping: Arc<std::sync::atomic::AtomicBool>,
-    /// 같은 밀리초에 만든 task ID를 구별하는 순번. 창을 새로 열면 기존 engine과 공유한다.
-    agent_seq: Arc<AtomicU64>,
     /// task 종결을 대기자에게 알리고 같은 사건 큐에도 기록한다.
     waker_hub: Arc<TaskWakerHub>,
     /// runner 스레드에서 생성한 사건을 메인 루프로 넘기는 큐.
@@ -32,7 +29,6 @@ pub struct TaskScope {
 /// 이것을 가리킨다.
 pub(crate) struct HostScope {
     stopping: Arc<std::sync::atomic::AtomicBool>,
-    agent_seq: Arc<AtomicU64>,
     waker_hub: Arc<TaskWakerHub>,
     event_queue: Arc<AgentEventQueue>,
     /// 호스트 러너가 켜져 있는가. 켜져 있는 동안 task 를 지정받은 workspace 마다 러너 스레드가 돈다.
@@ -49,7 +45,6 @@ impl HostScope {
         let event_queue = Arc::new(AgentEventQueue::new());
         Self {
             stopping: Arc::new(std::sync::atomic::AtomicBool::new(false)),
-            agent_seq: Arc::new(AtomicU64::new(0)),
             waker_hub: Arc::new(TaskWakerHub::with_feed(Arc::clone(&event_queue))),
             event_queue,
             on: std::sync::atomic::AtomicBool::new(false),
@@ -61,20 +56,15 @@ impl HostScope {
 
 impl TaskScope {
     /// 그 등록부의 호스트 범위. runner 등록부는 TaskService의 것을 넘긴다. 같은 등록부로 만든 범위는
-    /// 순번·허브·큐가 같다. 창이 여럿이어도 workflow 는 호스트에 속하고 어느 창의 것도 아니다.
+    /// 허브·큐가 같다. 창이 여럿이어도 task 실행은 호스트에 속하고 어느 창의 것도 아니다.
     pub fn new(runner_registry: Arc<RunnerRegistry>) -> Self {
         let host = runner_registry.host();
         Self {
             stopping: Arc::clone(&host.stopping),
-            agent_seq: Arc::clone(&host.agent_seq),
             waker_hub: Arc::clone(&host.waker_hub),
             event_queue: Arc::clone(&host.event_queue),
             runner_registry,
         }
-    }
-
-    pub fn agent_seq(&self) -> &Arc<AtomicU64> {
-        &self.agent_seq
     }
 
     pub fn waker_hub(&self) -> &Arc<TaskWakerHub> {
@@ -89,10 +79,17 @@ impl TaskScope {
         &self.runner_registry
     }
 
-    /// 화면은 표시 중인 workflow의 task만 세므로 러너 실행·crash 여부만 반환한다.
+    /// 화면은 표시 중인 task만 세므로 러너 실행·crash 여부만 반환한다.
     pub fn runner_liveness(&self, workspace_id: u32) -> (bool, bool) {
         self.runner_registry
             .scoped_liveness(&self.waker_hub, workspace_id)
+    }
+
+    /// 호스트의 러너가 도는가, 비정상 종료한 러너 스레드가 있는가. [`TaskService::host_runner_status`] 의
+    /// `running`·`crashed` 와 같은 값이고, 저장소를 읽지 않아 화면 스레드에서 부를 수 있다. workflow
+    /// workspace 가 아직 없어도 답한다.
+    pub fn host_runner_liveness(&self) -> (bool, bool) {
+        self.runner_registry.host_liveness()
     }
 }
 
@@ -114,7 +111,7 @@ pub struct TaskService {
     pub(crate) budget_runtime: Arc<crate::budget::BudgetRuntime>,
     /// 자원 풀의 배정 표. 러너 스레드와 IPC 처리가 공유한다.
     pools: crate::pool::PoolManager,
-    /// 저장소가 memory 대체 모드면 그 원인. 재시작 복구를 요구한 그래프를 거절하는 데 쓴다.
+    /// 저장소가 memory 대체 모드면 그 원인. 재시작 뒤에도 남아야 하는 요청을 거절하는 데 쓴다.
     store_fallback: Option<String>,
     /// 러너의 host IPC 응답 대기 상한(밀리초). 다음에 시작하는 러너부터 쓴다. 시험만 바꾼다.
     host_dispatch_timeout_ms: Arc<std::sync::atomic::AtomicU64>,
@@ -176,7 +173,8 @@ impl TaskService {
         &self.report_limits
     }
 
-    pub(crate) fn store_fallback(&self) -> Option<&str> {
+    /// 저장소가 memory 대체 모드면 그 원인.
+    pub fn store_fallback(&self) -> Option<&str> {
         self.store_fallback.as_deref()
     }
 
@@ -198,7 +196,6 @@ impl TaskService {
         RunnerContext {
             scope_stopping: scope.stopping.clone(),
             memory: self.memory.clone(),
-            agent_seq: scope.agent_seq().clone(),
             host_ipc: self.host_ipc.clone(),
             network: self.network.clone(),
             task_waker_hub: scope.waker_hub().clone(),
@@ -286,6 +283,44 @@ impl TaskService {
         });
     }
 
+    /// 화면과 조회가 쓰는 실행의 보기를 읽는 도구.
+    pub fn cards(&self) -> crate::run_card::CardReader {
+        crate::run_card::CardReader {
+            tasks: self.clone(),
+        }
+    }
+
+    /// 끝난 실행을 알릴 곳. 부팅 정리([`Self::purge_stale_agent_state_on_boot`])와 러너보다 먼저 한 번
+    /// 정한다. 정하지 않은 구성은 알림을 바로 지운다.
+    pub fn set_run_watcher(&self, watcher: Arc<dyn crate::RunWatcher>) {
+        let hub = &self.runner_registry.host().waker_hub;
+        if hub.run_watcher.set(watcher).is_err() {
+            tracing::error!("the task run watcher is already set; the new one is ignored");
+        }
+    }
+
+    /// 오래된 실행 기록을 지워도 된다. 부르기 전에는 부팅 정리도 러너도 실행 기록을 지우지 않는다. 결과를
+    /// 옮겨 적는 쪽이 꺼진 동안 끝난 실행을 다 읽은 뒤에 부른다. 기다리지 않는다.
+    pub fn allow_run_cleanup(&self) {
+        let ctx = self.runner_context(&self.host_scope());
+        let spawned = std::thread::Builder::new()
+            .name("agent-run-cleanup".into())
+            .spawn(move || {
+                let workspaces = ctx.with_memory(|mem| crate::runner_thread::run_workspaces(&*mem));
+                match workspaces {
+                    Ok(workspaces) => {
+                        for workspace in workspaces {
+                            crate::runner_thread::delete_old_runs(&ctx, workspace);
+                        }
+                    }
+                    Err(error) => tracing::warn!(%error, "old task runs not deleted"),
+                }
+            });
+        if let Err(error) = spawned {
+            tracing::warn!(%error, "old task runs not deleted; the thread was not started");
+        }
+    }
+
     pub fn agent_turns(&self) -> &crate::agent_turns::AgentTurns {
         &self.agent_turns
     }
@@ -339,24 +374,36 @@ impl TaskService {
     }
 
     /// 호스트 러너를 켠다. 지금의 workflow workspace 는 저장소에 task 기록이 있든 없든 늘 러너 스레드를
-    /// 갖는다. 켜는 요청과 겹친 첫 제출이 러너 없이 남지 않게 하기 위해서다. 이미 켜져 있었으면 false 다.
-    /// 저장소를 읽지 않으므로 메인 스레드에서 부를 수 있다. task 를 지정받은 다른 workspace 는 저장소를
-    /// 읽은 뒤 [`Self::host_runner_cover`] 로 더한다.
+    /// 갖는다. 켜는 요청과 겹친 첫 제출이 러너 없이 남지 않게 하기 위해서다. 실행이 지정한 다른 workspace 는
+    /// 저장소를 읽은 뒤 더한다. 그 읽기를 기다리지 않으므로 메인 스레드에서 부를 수 있다. 이미 켜져 있었으면
+    /// false 다.
     pub fn host_runner_start(&self, scope: &TaskScope) -> bool {
         let host = self.runner_registry.host();
         let was_on = host.on.swap(true, std::sync::atomic::Ordering::AcqRel);
         if let Some(workspace) = self.workflow_workspace() {
             self.ensure_runner(scope, workspace);
         }
+        let (tasks, scope) = (self.clone(), scope.clone());
+        self.memory.submit_detached(
+            tasty_memory::writer::MemoryRequest::read(0, |mem| {
+                Ok(crate::runner_thread::run_workspaces(mem).map_err(|e| e.to_string()))
+            }),
+            "workspaces of stored task runs",
+            Some(Box::new(move |out| {
+                match out.into_value::<Result<Vec<u32>, String>>() {
+                    Some(Ok(workspaces)) => {
+                        for workspace in workspaces {
+                            tasks.ensure_runner(&scope, workspace);
+                        }
+                    }
+                    Some(Err(error)) => {
+                        tracing::warn!(%error, "workspaces of stored task runs not read")
+                    }
+                    None => tracing::error!("unexpected output for the task run workspaces"),
+                }
+            })),
+        );
         !was_on
-    }
-
-    /// 켜져 있는 호스트 러너가 `workspaces`(task 를 지정받은 workspace, [`crate::TaskTx::task_workspaces`])의
-    /// task 도 돌리게 한다. 그 사이에 러너가 꺼졌으면 아무것도 하지 않는다.
-    pub fn host_runner_cover(&self, scope: &TaskScope, workspaces: &[u32]) {
-        for workspace in workspaces {
-            self.ensure_runner(scope, *workspace);
-        }
     }
 
     /// 저장소에서 센 호스트 전체의 Ready·Running 수([`crate::TaskTx::host_task_counts`])로 만든 호스트
@@ -388,6 +435,12 @@ impl TaskService {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clear();
         self.runner_registry.request_stop(scope.waker_hub(), None)
+    }
+
+    /// 호스트 러너가 켜져 있는가.
+    pub fn host_runner_on(&self) -> bool {
+        let host = self.runner_registry.host();
+        host.on.load(std::sync::atomic::Ordering::Acquire)
     }
 
     /// 호스트 러너의 상태. 작업 수는 호스트 전체에서 센다.
@@ -435,17 +488,15 @@ impl TaskService {
     pub fn dispatch_handle(
         &self,
         scope: &TaskScope,
-        workspace_id: u32,
         task_id: &str,
     ) -> Option<tasty_agent::DispatchHandle> {
-        crate::runner_host::load_dispatch_handle(&self.runner_context(scope), workspace_id, task_id)
+        crate::runner_host::load_dispatch_handle(&self.runner_context(scope), task_id)
     }
 
     /// 메인 루프 밖의 워커로 옮겨 기다릴 수 있도록 이 engine 범위의 대기 계약을 떼어 준다.
     pub fn awaiter(&self, scope: &TaskScope) -> TaskAwaiter {
         TaskAwaiter {
             memory: self.memory.clone(),
-            agent_seq: scope.agent_seq().clone(),
             waker_hub: scope.waker_hub().clone(),
         }
     }
@@ -455,50 +506,31 @@ impl TaskService {
 /// 조회와 등록 사이에 지나간 완료를 놓치지 않는다.
 pub struct TaskAwaiter {
     memory: tasty_memory::writer::MemoryAccess,
-    agent_seq: Arc<AtomicU64>,
     waker_hub: Arc<TaskWakerHub>,
 }
 
 impl TaskAwaiter {
-    /// 그 task 가 지정한 workspace. 없거나 읽지 못하면 `None` 이다.
-    pub fn task_workspace(&self, task_id: &tasty_agent::TaskId) -> Option<u32> {
-        let id = task_id.clone();
-        crate::store_call::blocking(&self.memory, move |mem| {
-            tasty_agent::TaskStore::locate(&*mem, &id)
-        })
-        .ok()
-        .flatten()
-        .map(|(task, _)| task.workspace_id)
-    }
-
     /// None·Some(0)은 무기한 대기다. 저장소 조회가 실패하면 작업이 없는 것으로 본다.
     pub fn await_terminal(
         &self,
-        workspace_id: u32,
         task_id: &tasty_agent::TaskId,
         timeout_ms: Option<u64>,
     ) -> AwaitOutcome {
         // 대기 worker 스레드에서 부른다. 조회는 writer 순서 안에서 앞서 접수된 쓰기를 본다.
         let load_current = || -> Option<TerminalSnapshot> {
-            let seq = self.agent_seq.clone();
             let id = task_id.clone();
             let found = crate::store_call::blocking(&self.memory, move |mem| {
-                let store = tasty_agent::TaskStore::new(mem, tasty_memory::HOST_OWNER, &seq);
-                store.get(workspace_id, &id).and_then(|t| match t {
-                    Some(t) => Ok(Some((t, store.revision(workspace_id, &id)?))),
-                    None => Ok(None),
-                })
+                tasty_agent::TaskStore::locate(&*mem, &id)
             });
             match found {
-                Ok(Some((t, revision))) => Some(TerminalSnapshot::of(&t, revision)),
-                Ok(None) => None,
+                Ok(found) => found.map(|(t, revision)| TerminalSnapshot::of(&t, Some(revision))),
                 Err(error) => {
-                    tracing::warn!(%error, workspace_id, %task_id, "task await lookup failed");
+                    tracing::warn!(%error, %task_id, "task await lookup failed");
                     None
                 }
             }
         };
         self.waker_hub
-            .await_terminal(workspace_id, task_id, timeout_ms, load_current)
+            .await_terminal(task_id, timeout_ms, load_current)
     }
 }

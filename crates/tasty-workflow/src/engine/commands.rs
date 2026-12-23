@@ -99,6 +99,17 @@ impl Engine<'_> {
             );
         }
         let again = rec.task_run.clone();
+        if let Some(task_run) = &again
+            && !self.runners.for_slots(&[slot]).exists(task_run)?
+        {
+            return refuse(
+                Refusal::TaskRunGone,
+                format!(
+                    "task {slot_id} cannot be retried: the record of its task run {task_run} is \
+                     deleted; submit the workflow again"
+                ),
+            );
+        }
         let state = if again.is_some() {
             SlotState::Requested
         } else {

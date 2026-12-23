@@ -8,22 +8,20 @@ mod ask;
 mod batch;
 mod calls;
 mod commands;
+mod delete;
 mod judge;
+
+use std::collections::BTreeSet;
 
 use serde_json::Value;
 
 use self::ask::Todo;
 use self::batch::Batch;
-use crate::definition::Definition;
-use crate::error::{DefinitionError, Error, Refusal, Result};
-use crate::extract::extract;
-use crate::plan::plan;
-use crate::ports::{Host, RunStore, Write};
-use crate::record::{
-    JobState, RUN_FORMAT, RUN_PREFIX, RunRecord, RunState, RunView, SlotState, decode, index_key,
-    oversize,
-};
-use crate::resolve;
+use crate::error::{DefinitionError, Error, Result};
+use crate::ports::{Host, RunStore};
+use crate::prepare::Prepared;
+use crate::read::{KeyMatches, OpenRuns, find_by_request_key, open_runs};
+use crate::record::{JobState, RunView, oversize};
 use crate::runners::Runners;
 
 pub struct Engine<'a> {
@@ -55,19 +53,20 @@ pub struct SlotError {
     pub error: Error,
 }
 
+/// 실행을 만들 때 부르는 쪽이 정하는 것. 엔진은 어느 것도 판정에 쓰지 않는다.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct StartOptions {
+    /// 실행 id. 없으면 엔진이 정한다. 저장 키에 쓰므로 `[a-z0-9_-]` 여야 한다.
+    pub run_id: Option<String>,
+    pub request_key: Option<String>,
+    pub created_by_surface: Option<u32>,
+}
+
 #[derive(Debug, PartialEq)]
 pub struct Submitted {
     pub run_id: String,
     pub warnings: Vec<String>,
     pub report: Report,
-}
-
-/// 제출 요청의 키로 찾은 실행.
-#[derive(Debug, Default, PartialEq, Eq)]
-pub struct KeyMatches {
-    pub runs: Vec<String>,
-    /// 해석하지 못한 실행 기록. 찾는 실행이 이 가운데 있을 수 있다.
-    pub unreadable: Vec<String>,
 }
 
 impl<'a> Engine<'a> {
@@ -87,16 +86,35 @@ impl<'a> Engine<'a> {
         inputs: &Value,
         request_key: Option<&str>,
     ) -> Result<Submitted> {
-        let tasks = self.runners.definitions();
-        let definition = Definition::from_json(&extract(definition, tasks)?)?;
-        let plan = plan(&definition, tasks)?;
-        let inputs = resolve::run_inputs(&plan.template, inputs)?;
+        let prepared = Prepared::read(definition, inputs, self.runners.definitions())?;
+        let options = StartOptions {
+            request_key: request_key.map(str::to_string),
+            ..Default::default()
+        };
+        self.start(prepared, options)
+    }
+
+    /// 검증해 둔 제출로 실행 하나를 만들고 뿌리 job 을 연다.
+    pub fn start(&mut self, prepared: Prepared, options: StartOptions) -> Result<Submitted> {
+        let Prepared {
+            template,
+            inputs,
+            warnings,
+        } = prepared;
         let mut report = Report::default();
         let mut todo = Todo::default();
         let limit = self.store.entry_max_bytes();
         let run_id = self.write(&mut report, &mut todo, |batch| {
-            let mut run = batch.new_run(plan.template, inputs)?;
-            run.request_key = request_key.map(str::to_string);
+            let mut run = batch.new_run(template, inputs)?;
+            if let Some(id) = options.run_id {
+                if batch.has_run(&id)? {
+                    let message = format!("workflow run {id} already exists");
+                    return Err(DefinitionError::new(message, "").into());
+                }
+                run.run_id = id;
+            }
+            run.request_key = options.request_key;
+            run.created_by_surface = options.created_by_surface;
             if let Some(size) = oversize(&run, limit) {
                 let message = format!(
                     "the workflow takes {size} bytes to record; one record holds at most {limit}"
@@ -108,7 +126,7 @@ impl<'a> Engine<'a> {
         self.follow(todo, &mut report);
         Ok(Submitted {
             run_id,
-            warnings: plan.warnings,
+            warnings,
             report,
         })
     }
@@ -126,22 +144,34 @@ impl<'a> Engine<'a> {
         Ok(report)
     }
 
-    /// 저장된 기록을 task 쪽과 다시 맞춘다. 켜질 때와 주기마다 부른다. 실행 하나의 오류는 다른 실행을
-    /// 막지 않는다.
+    /// 저장된 기록을 task 쪽과 다시 맞춘다. 열린 실행을 저장소에서 찾는다.
     pub fn reconcile(&mut self) -> Result<Report> {
+        let found = open_runs(&*self.store)?;
+        self.reconcile_found(found)
+    }
+
+    /// 찾아 둔 열린 실행을 맞추고, 읽지 못한 실행은 오류로 알린다.
+    pub fn reconcile_found(&mut self, found: OpenRuns) -> Result<Report> {
+        let mut report = self.reconcile_runs(&found.ids)?;
+        let unreadable = found.unreadable.into_iter();
+        report
+            .errors
+            .extend(unreadable.map(|(run_id, error)| SlotError {
+                run_id,
+                slot_id: None,
+                error,
+            }));
+        Ok(report)
+    }
+
+    /// 적은 실행만 다시 맞춘다. 실행 하나의 오류는 다른 실행을 막지 않는다. 그 사이 끝났거나 지워진 실행이
+    /// 있어도 된다.
+    pub fn reconcile_runs(&mut self, runs: &BTreeSet<String>) -> Result<Report> {
         let mut report = Report::default();
-        for (key, value) in self.store.list(RUN_PREFIX).map_err(Error::Store)? {
-            let run_id = key.strip_prefix(RUN_PREFIX).unwrap_or(&key).to_string();
-            let open = decode::<RunRecord>(&key, value, Some(RUN_FORMAT))
-                .map(|run| run.state == RunState::Open);
-            let result = match open {
-                Ok(false) => continue,
-                Ok(true) => self.reconcile_run(&run_id, &mut report),
-                Err(e) => Err(e),
-            };
-            if let Err(error) = result {
+        for run_id in runs {
+            if let Err(error) = self.reconcile_run(run_id, &mut report) {
                 report.errors.push(SlotError {
-                    run_id,
+                    run_id: run_id.clone(),
                     slot_id: None,
                     error,
                 });
@@ -163,45 +193,6 @@ impl<'a> Engine<'a> {
         Ok(())
     }
 
-    /// 끝난 실행의 기록을 지운다. task 와 task 실행 기록은 그대로다.
-    pub fn delete_run(&mut self, run_id: &str) -> Result<()> {
-        let view = self.existing(run_id)?;
-        let refuse = |reason, detail: String| Err(Error::Refused { reason, detail });
-        if view.run.state != RunState::Finished {
-            return refuse(
-                Refusal::RunOpen,
-                format!("workflow run {run_id} has not finished; cancel its tasks and wait"),
-            );
-        }
-        if self.parent_waits(&view)? {
-            return refuse(
-                Refusal::ParentWaiting,
-                format!("workflow run {run_id} still supplies a parent call"),
-            );
-        }
-        let indexes = view
-            .slots
-            .values()
-            .filter_map(|r| r.task_run.as_deref().map(index_key));
-        let writes = view
-            .entries()?
-            .into_keys()
-            .chain(indexes)
-            .map(|key| Write::Delete { key })
-            .collect();
-        self.store.commit(writes).map_err(Error::Store)
-    }
-
-    fn parent_waits(&self, view: &RunView) -> Result<bool> {
-        let Some(parent) = &view.run.parent else {
-            return Ok(false);
-        };
-        let above = self.load(&parent.run_id)?;
-        Ok(above
-            .and_then(|v| v.slots.get(&parent.slot_id).cloned())
-            .is_some_and(|r| r.state == SlotState::Requested && r.round == parent.round))
-    }
-
     /// 실행 하나의 기록 전체. 그런 실행이 없으면 없다.
     pub fn load(&self, run_id: &str) -> Result<Option<RunView>> {
         RunView::load(&*self.store, run_id)
@@ -214,16 +205,7 @@ impl<'a> Engine<'a> {
 
     /// 제출 요청의 키로 실행을 찾는다.
     pub fn find_by_request_key(&self, request_key: &str) -> Result<KeyMatches> {
-        let mut out = KeyMatches::default();
-        for (key, value) in self.store.list(RUN_PREFIX).map_err(Error::Store)? {
-            let run_id = key.strip_prefix(RUN_PREFIX).unwrap_or(&key).to_string();
-            match decode::<RunRecord>(&key, value, Some(RUN_FORMAT)) {
-                Ok(run) if run.request_key.as_deref() == Some(request_key) => out.runs.push(run_id),
-                Ok(_) => {}
-                Err(_) => out.unreadable.push(run_id),
-            }
-        }
-        Ok(out)
+        find_by_request_key(&*self.store, request_key)
     }
 
     /// 변경을 메모리에서 계산하고 한 묶음으로 쓴다. 바뀐 것이 없으면 쓰지 않는다. 이어서 할 일은

@@ -10,15 +10,17 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
+use tasty_agent::pool::HeldRef;
 use tasty_agent::task::agent::{closes_session, session_value};
-use tasty_agent::task::contract::{FailureStage, TaskContract, TaskFailure};
+use tasty_agent::task::contract::{FailureCode, FailureStage, TaskContract, TaskFailure};
+use tasty_agent::task::placed;
 use tasty_agent::task::task_run::{ElementOrigin, RunDefinition, RunOrigin, new_run};
 use tasty_agent::task::types::TypeSchema;
 use tasty_agent::task_def::{TaskDefError, files};
 use tasty_agent::{AgentError, Task, TaskCommand, TaskState, TaskStore};
 use tasty_memory::{HOST_OWNER, MemoryStorage};
 
-use crate::pool::{NotReleased, Owner};
+use crate::pool::{MovedAll, NotReleased, Owner, PoolManager};
 use crate::{TaskScope, TaskService};
 
 /// 지금 답하지 못한다. 같은 물음을 다시 해도 된다.
@@ -70,6 +72,26 @@ pub struct RunStatus {
     pub exit_code: Option<i32>,
 }
 
+/// 풀 요소를 실행에 앞서 확보하지 못한 까닭.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HoldRefused {
+    /// 터미널이 쥔 요소가 아니다(없거나, 비었거나, 다른 쪽이 쥐었다).
+    NotHeld { pool: String, id: String },
+    /// 지금 답하지 못한다.
+    Unanswered(String),
+}
+
+/// 바로 받을 수 있을 때만 받기로 한 실행(`metadata.workflow_admission: "try"`)의 접수 결과.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Admission {
+    /// 러너가 아직 판정하지 않았다.
+    Pending,
+    /// 자원을 받았거나 이미 끝났다. 그런 표지가 없는 실행도 이것이다.
+    Admitted,
+    /// 자원이 없어 시작하지 않고 실패로 끝냈다.
+    Busy { reason: String },
+}
+
 /// 요청 창구.
 #[derive(Clone)]
 pub struct TaskRunDesk {
@@ -98,20 +120,14 @@ fn refused(message: impl Into<String>, location: &str) -> TaskFailure {
     }
 }
 
-/// 이 창구로 돌릴 수 없는 정의인 까닭.
-fn unrunnable(content: &Value, definition: &RunDefinition) -> Option<TaskFailure> {
-    let placement = content.get("placement").and_then(Value::as_str);
-    if placement.is_some_and(|at| at != "local") {
-        let message = "a task run always runs on this machine; its placement is not \"local\"";
-        return Some(refused(message, "/placement"));
-    }
-    match crate::task_output_ref::referenced_tasks(&definition.command) {
-        Ok(ids) if ids.is_empty() => None,
-        Ok(_) => Some(refused(
-            "output placeholders (${task.<id>.output}) name other tasks",
-            "/command",
-        )),
-        Err(e) => Some(refused(e.0, "/command")),
+/// 이 머신에서 돌릴 내용. 머신 네트워크에 맡기는 정의는 배치를 맡기는 실행으로 바꾼다.
+fn runnable(content: &Value, origin: &mut RunOrigin) -> Result<RunDefinition, TaskFailure> {
+    let definition = RunDefinition::read(content)?;
+    crate::runner_host::check_pool_requests(&definition.metadata)
+        .map_err(|why| refused(why, "/metadata"))?;
+    match placed::rewrite(content, origin)? {
+        Some(placed) => RunDefinition::read(&placed),
+        None => Ok(definition),
     }
 }
 
@@ -186,11 +202,8 @@ impl TaskRunDesk {
         &self,
         body: impl Fn(&TaskStore<'_>) -> tasty_agent::Result<R> + Send + Sync + 'static,
     ) -> Result<R, Unanswered> {
-        let seq = self.scope.agent_seq().clone();
         self.tasks
-            .with_memory(move |mem: &mut dyn MemoryStorage| {
-                body(&TaskStore::new(mem, HOST_OWNER, seq.as_ref()))
-            })
+            .with_memory(move |mem: &mut dyn MemoryStorage| body(&TaskStore::new(mem, HOST_OWNER)))
             .map_err(Unanswered::from)
     }
 
@@ -211,16 +224,8 @@ impl TaskRunDesk {
             .tasks
             .workflow_workspace_for_submission()
             .ok_or_else(|| Unanswered("the workflow workspace is not ready".into()))?;
-        let definition = self
-            .content(&request.task_id, &request.version)?
-            .and_then(|content| {
-                let read = RunDefinition::read(&content)?;
-                match unrunnable(&content, &read) {
-                    Some(why) => Err(why),
-                    None => Ok(read),
-                }
-            });
-        let origin = RunOrigin {
+        let content = self.content(&request.task_id, &request.version)?;
+        let mut origin = RunOrigin {
             key: request.key,
             task_id: request.task_id,
             version: request.version,
@@ -230,6 +235,7 @@ impl TaskRunDesk {
             refused: None,
             retried: false,
         };
+        let definition = content.and_then(|content| runnable(&content, &mut origin));
         // 앞의 조회와 이 쓰기 사이에 같은 키가 들어왔어도 저장소가 한 묶음 안에서 다시 본다.
         let id = self.tasks.transact({
             let scope = self.scope.clone();
@@ -256,9 +262,10 @@ impl TaskRunDesk {
 
     fn run(&self, task_run: &str) -> Result<Task, Unanswered> {
         let id = task_run.to_string();
-        let missing = || Unanswered(format!("no task run {task_run}"));
-        self.read(move |store| store.task_run(&id))?
-            .ok_or_else(missing)
+        self.tasks
+            .with_memory(move |mem| TaskStore::locate(&*mem, &id))?
+            .map(|(task, _)| task)
+            .ok_or_else(|| Unanswered(format!("no task run {task_run}")))
     }
 
     pub fn status(&self, task_run: &str) -> Result<RunStatus, Unanswered> {
@@ -299,8 +306,7 @@ impl TaskRunDesk {
         if task.state.is_terminal() {
             return Ok(());
         }
-        let ws = task.workspace_id;
-        match self.tasks.task_cancel(&self.scope, ws, &task.id, now_ms()) {
+        match self.tasks.task_cancel(&self.scope, &task.id, now_ms()) {
             Ok(_) | Err(AgentError::AlreadyTerminal(_)) => Ok(()),
             Err(e) => Err(e.into()),
         }
@@ -311,10 +317,7 @@ impl TaskRunDesk {
     pub fn retry(&self, task_run: &str) -> Result<(), Unanswered> {
         let task = self.run(task_run)?;
         let ws = task.workspace_id;
-        match self
-            .tasks
-            .task_retry(&self.scope, ws, &task.id, false, now_ms())
-        {
+        match self.tasks.task_retry(&self.scope, &task.id, now_ms()) {
             Ok(_) => {
                 self.start(ws);
                 Ok(())
@@ -336,10 +339,7 @@ impl TaskRunDesk {
         if task.state != TaskState::Succeeded {
             return Ok(());
         }
-        let pools = self.tasks.pools();
-        if let Some(fault) = pools.store_fault() {
-            return Err(Unanswered(fault));
-        }
+        let pools = self.readable_pools()?;
         let ws = task.workspace_id;
         let owner = Owner::task(ws, task_run, field);
         for held in pools.held_by_tasks(Some((ws, task_run))) {
@@ -360,6 +360,165 @@ impl TaskRunDesk {
             }
         }
         Ok(())
+    }
+
+    /// 터미널이 쥔 요소들을 `holder` 의 이름으로 옮긴다. 하나라도 옮기지 못하면 모두 되돌린다. 옮긴
+    /// 요소는 [`ElementOrigin::Held`] 로 요청한 실행이 받아 간다. `holder` 는 뜻 없는 이름이고 배정 표에
+    /// 저장된다.
+    pub fn hold(&self, holder: &str, elements: &[HeldRef]) -> Result<(), HoldRefused> {
+        if let Some(fault) = self.tasks.pools().store_fault() {
+            return Err(HoldRefused::Unanswered(fault));
+        }
+        match self.tasks.pools().hold(holder, elements) {
+            MovedAll::Done => Ok(()),
+            MovedAll::NotHeld(at) => Err(HoldRefused::NotHeld {
+                pool: elements[at].pool.clone(),
+                id: elements[at].id.clone(),
+            }),
+            MovedAll::NotSaved => Err(HoldRefused::Unanswered(
+                "the pool assignment record was not written".into(),
+            )),
+        }
+    }
+
+    /// 확보한 것을 쓰지 않게 됐다. 아직 받아 가지 않은 요소를 원래 쥐던 터미널에 돌려준다.
+    pub fn undo_hold(&self, holder: &str) {
+        self.tasks.pools().undo_hold(holder);
+    }
+
+    /// `holder` 의 이름으로 남은 요소를 풀에 돌려준다. 없으면 아무 일도 하지 않는다.
+    pub fn end_hold(&self, holder: &str) -> Result<(), Unanswered> {
+        self.readable_pools()?.end_hold(holder).map_err(|_| {
+            Unanswered(format!(
+                "the return of the elements held by '{holder}' is not recorded yet"
+            ))
+        })
+    }
+
+    /// 확보한 채 남은 이름 전부.
+    pub fn holders(&self) -> Result<Vec<String>, Unanswered> {
+        self.readable_pools().map(PoolManager::holders)
+    }
+
+    /// 배정 표를 읽은 풀 관리자. 읽지 못했으면 누가 무엇을 쥐었는지 답하지 못한다.
+    fn readable_pools(&self) -> Result<&PoolManager, Unanswered> {
+        let pools = self.tasks.pools();
+        match pools.store_fault() {
+            Some(fault) => Err(Unanswered(fault)),
+            None => Ok(pools),
+        }
+    }
+
+    pub fn admission(&self, task_run: &str) -> Result<Admission, Unanswered> {
+        let id = task_run.to_string();
+        let read = self
+            .tasks
+            .with_memory(move |mem| -> tasty_agent::Result<_> {
+                let started = crate::runner_host::has_stored_handle(&*mem, &id);
+                Ok(TaskStore::locate(&*mem, &id)?.map(|(task, _)| (task, started)))
+            })?;
+        let (task, started) = read.ok_or_else(|| Unanswered(format!("no task run {task_run}")))?;
+        if !placed::wants_immediate_admission(&task.metadata) {
+            return Ok(Admission::Admitted);
+        }
+        Ok(match &task.state {
+            TaskState::Ready => Admission::Pending,
+            // 자원을 받지 못한 회차도 실패로 끝나기 전에 잠깐 이 상태를 지난다. handle 은 시작한 회차에만 있다.
+            TaskState::Running if !started => Admission::Pending,
+            TaskState::Failed { error }
+                if FailureCode::parse_message(error) == Some(FailureCode::AdmissionBusy) =>
+            {
+                Admission::Busy {
+                    reason: error.clone(),
+                }
+            }
+            _ => Admission::Admitted,
+        })
+    }
+
+    /// 러너가 아직 시작하지 않은 실행을 취소한다. 참이면 이 실행은 명령을 띄운 적이 없고 앞으로도 띄우지 않는다.
+    /// 시작하는 중이거나 시작했거나 끝난 실행이면 그대로 두고 거짓이다. 러너는 시작한다고 표시한 뒤에 상태를
+    /// 읽으므로, 표시가 없는 것을 본 그 단위에서 취소하면 러너가 취소를 놓치지 않는다.
+    pub fn cancel_unstarted(&self, task_run: &str) -> Result<bool, Unanswered> {
+        let (id, scope) = (task_run.to_string(), self.scope.clone());
+        let hub = self.scope.waker_hub().clone();
+        let cancelled = self.tasks.transact(move |tx| {
+            let Some((task, _)) = tx.task_get_with_revision(&scope, &id)? else {
+                return Err(AgentError::TaskNotFound(id.clone()));
+            };
+            let waiting = task.state == TaskState::Ready
+                && !hub.is_starting(task.workspace_id, &id)
+                && !tx.has_stored_handle(&id);
+            if waiting {
+                tx.task_cancel(&scope, &id, now_ms())?;
+            }
+            Ok(waiting)
+        })?;
+        Ok(cancelled)
+    }
+
+    /// 러너가 켜져 있는가. 꺼져 있으면 아직 시작하지 않은 실행은 정해지지 않는다.
+    pub fn runner_on(&self) -> bool {
+        self.tasks.host_runner_on()
+    }
+
+    /// 실행이 끝났고 띄운 프로세스와 쥔 요소의 정리도 끝났는가. 없는 실행이면 참이다.
+    pub fn settled(&self, task_run: &str) -> Result<bool, Unanswered> {
+        let held = self.readable_pools()?.held_by_tasks(None);
+        if held.iter().any(|held| held.task_id == task_run) {
+            return Ok(false);
+        }
+        let id = task_run.to_string();
+        let hub = self.scope.waker_hub().clone();
+        let settled = self
+            .tasks
+            .with_memory(move |mem| -> tasty_agent::Result<bool> {
+                if crate::runner_host::has_stored_handle(&*mem, &id) {
+                    return Ok(false);
+                }
+                Ok(match TaskStore::locate(&*mem, &id)? {
+                    None => true,
+                    Some((task, _)) => {
+                        task.state.is_terminal() && !hub.is_starting(task.workspace_id, &id)
+                    }
+                })
+            })?;
+        Ok(settled)
+    }
+
+    /// 끝난 실행의 기록을 지운다. 요소나 handle 을 쥔 실행이면 답하지 못한다. 없는 실행이면 아무 일도
+    /// 하지 않는다.
+    pub fn delete(&self, task_run: &str) -> Result<(), Unanswered> {
+        let pools = self.readable_pools()?;
+        if pools
+            .held_by_tasks(None)
+            .iter()
+            .any(|held| held.task_id == task_run)
+        {
+            return Err(Unanswered(format!(
+                "task run {task_run} still holds a pool element"
+            )));
+        }
+        let id = task_run.to_string();
+        let hub = self.scope.waker_hub().clone();
+        self.tasks
+            .with_memory(move |mem| -> tasty_agent::Result<Result<(), Unanswered>> {
+                let Some((task, _)) = TaskStore::locate(&*mem, &id)? else {
+                    return Ok(Ok(()));
+                };
+                if !task.state.is_terminal() {
+                    return Ok(Err(Unanswered(format!("task run {id} has not ended"))));
+                }
+                let ws = task.workspace_id;
+                if hub.is_starting(ws, &id) || crate::runner_host::has_stored_handle(&*mem, &id) {
+                    return Ok(Err(Unanswered(format!(
+                        "the processes of task run {id} have not been confirmed ended"
+                    ))));
+                }
+                TaskStore::new(&mut *mem, HOST_OWNER).delete(ws, &id)?;
+                crate::runner_host::evict_task_side_keys_in(mem, ws, &id);
+                Ok(Ok(()))
+            })?
     }
 }
 

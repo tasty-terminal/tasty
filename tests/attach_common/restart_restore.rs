@@ -6,7 +6,7 @@
 use super::*;
 #[cfg(not(feature = "gui"))]
 use common::spawn_diag::{self, ChildReaper, StderrCapture};
-use machines_recovery::{Host, eventually, start_runner, task_state};
+use machines_recovery::{Host, eventually, restart, start_runner, task_state};
 use tasty_utils::local_path::LocalPathExt as _;
 
 /// 목록의 각 줄에서 고른 칸만 남긴다. id 순으로 정렬해 순서가 달라도 같은 구성으로 본다.
@@ -57,11 +57,6 @@ fn create_workspace(host: &Host, name: &str) -> u64 {
     host.call("workspace.create", json!({"name":name}))["id"]
         .as_u64()
         .expect("workspace id")
-}
-
-fn restart(host: &mut Host) {
-    host.crash();
-    host.boot();
 }
 
 fn set_restore_layout(host: &Host, on: bool) {
@@ -120,21 +115,20 @@ fn a_restarted_host_keeps_the_runner_off_and_does_not_run_the_task_again() {
     // 시험이 중간에 끝나도 스크립트가 남지 않도록 반복에 상한(약 4분)을 둔다.
     let script = "echo run >> \"$0/runs\"; for i in $(seq 1 2400); do \
                   [ -e \"$0/go\" ] && exit 0; sleep 0.1; done; exit 1";
-    let task = host.call(
+    let created = host.call(
         "agent.task_create",
-        json!({"name":"long",
-            "command":{"kind":"run","command":["sh","-c",script,dir]}}),
-    )["id"]
-        .as_str()
-        .expect("task id")
-        .to_string();
+        json!({"task":{"name":"long",
+            "command":{"kind":"run","command":["sh","-c",script,dir]}}}),
+    );
+    let run = created["run_id"].as_str().expect("run id");
+    let task = common::task_run_of(|m, p| host.call(m, p), run, "task");
     let runs = || {
         std::fs::read_to_string(marks.path().join_local("runs"))
             .map_or(0, |text| text.lines().count())
     };
-    start_runner(&|m, p| host.call(m, p), ws);
+    start_runner(&|m, p| host.call(m, p));
     eventually("the task runs", || {
-        runs() == 1 && task_state(&|m, p| host.call(m, p), ws, &task) == "running"
+        runs() == 1 && task_state(&|m, p| host.call(m, p), &task) == "running"
     });
 
     restart(&mut host);
@@ -142,15 +136,15 @@ fn a_restarted_host_keeps_the_runner_off_and_does_not_run_the_task_again() {
     eventually("the workspace is restored", || {
         workspaces(&host).iter().any(|row| row["id"] == ws)
     });
-    let list = host.call("agent.task_list", json!({}));
-    assert_eq!(list["runner"]["running"], false, "{list}");
-    assert_eq!(task_state(&|m, p| host.call(m, p), ws, &task), "running");
+    let runner = host.call("agent.task_run", json!({"action":"status"}));
+    assert_eq!(runner["running"], false, "{runner}");
+    assert_eq!(task_state(&|m, p| host.call(m, p), &task), "running");
 
     // 명령의 프로세스는 호스트와 따로 살아 있을 수 있다. 끝나게 한 뒤에 결과를 본다.
     std::fs::write(marks.path().join_local("go"), "").expect("go");
-    start_runner(&|m, p| host.call(m, p), ws);
+    start_runner(&|m, p| host.call(m, p));
     eventually("the outcome is unknown", || {
-        task_state(&|m, p| host.call(m, p), ws, &task) == "unknown"
+        task_state(&|m, p| host.call(m, p), &task) == "unknown"
     });
     assert_eq!(runs(), 1);
 }
@@ -170,16 +164,19 @@ fn the_workflow_workspace_refuses_to_close_and_is_the_same_after_a_restart() {
     assert!(refusal.contains("is the workflow workspace"), "{refusal}");
     assert_eq!(workflow_workspace(&host), Some(workflow));
 
-    // 제출한 task 는 그 workspace 를 기록에 갖는다.
-    let task = host.call(
+    // task 실행은 그 workspace 에서 돈다.
+    let created = host.call(
         "agent.task_create",
-        json!({"name":"noop","command":{"kind":"run","command":["true"]}}),
-    )["id"]
-        .as_str()
-        .expect("task id")
-        .to_string();
-    let stored = host.call("agent.task_get", json!({"id":task}));
-    assert_eq!(stored["workspace_id"].as_u64(), Some(workflow), "{stored}");
+        json!({"task":{"command":{"kind":"run","command":["true"]}}}),
+    );
+    let run = created["run_id"].as_str().expect("run id");
+    let task = common::task_run_of(|m, p| host.call(m, p), run, "task");
+    let found = host.call("agent.task_get", json!({"id":task}));
+    assert_eq!(
+        found["task"]["workspace_id"].as_u64(),
+        Some(workflow),
+        "{found}"
+    );
 
     restart(&mut host);
 

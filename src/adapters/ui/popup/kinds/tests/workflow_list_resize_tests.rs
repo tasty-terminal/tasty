@@ -4,10 +4,7 @@
 
 use super::{DrillDownView, WORKFLOW_LIST_POPUP_ID, WorkflowListState, back_to_list};
 use crate::adapters::ui::popup::{PopupPayload, defs};
-use crate::adapters::ui::surface::workflow_graph::model::{
-    RunnerBadgeData, WorkflowData, WorkflowEdgeData, WorkflowGraphData, WorkflowNodeData,
-    WorkflowRelation, WorkflowStatus,
-};
+use crate::adapters::ui::surface::workflow_graph::model::{WorkflowStatus, fixtures::chain};
 use tasty_model::popup_kind::PopupScope;
 
 const SCREEN: egui::Vec2 = egui::vec2(1600.0, 900.0);
@@ -47,59 +44,20 @@ fn frame(
     draw_ctx.expect("drawn")
 }
 
-fn node(id: &str) -> WorkflowNodeData {
-    WorkflowNodeData {
-        id: id.to_string(),
-        name: id.to_string(),
-        status: WorkflowStatus::Succeeded,
-        command_kind: "agent",
-        on_failure_kind: "abort",
-        command_text: String::new(),
-        activity: None,
-        started_at: None,
-        finished_at: None,
-        exit_code: None,
-        error_tail: None,
-        output_tail: None,
-        incoming: Vec::new(),
-        skip: None,
-        phase: None,
-        unknown_reason: None,
-        job: None,
-        wait: None,
-        wait_closed: None,
-        budget: None,
-    }
-}
-
-/// 그래프를 그리는 상세 화면. 워크스페이스를 정하지 않아 조회가 넣은 그래프를 지우지 않는다.
+/// 그래프를 그리는 상세 화면. 호스트를 정하지 않아 조회가 넣은 그래프를 지우지 않는다.
 fn detail_payload() -> PopupPayload {
-    let mut down = node("downstream");
-    down.incoming = vec![(0, WorkflowRelation::DependsOn)];
     let mut workflow = WorkflowListState {
         view: DrillDownView::Detail,
-        open_workflow: Some("m:resize".to_string()),
+        open_workflow: Some("resize".to_string()),
         ..Default::default()
     };
-    workflow.graph.source.data = Some(WorkflowData {
-        workflows: Vec::new(),
-        current: Some(WorkflowGraphData {
-            id: "m:resize".to_string(),
-            name: "resize".to_string(),
-            nodes: vec![node("upstream"), down],
-            edges: vec![WorkflowEdgeData {
-                from: 0,
-                to: 1,
-                relation: WorkflowRelation::DependsOn,
-                selection: None,
-            }],
-            cycle: None,
-            done: 2,
-            run: None,
-        }),
-        runner: RunnerBadgeData::default(),
-        target_missing: false,
-    });
+    workflow.graph.source.data = Some(chain(
+        "resize",
+        &[
+            ("upstream", WorkflowStatus::Succeeded),
+            ("downstream", WorkflowStatus::Succeeded),
+        ],
+    ));
     PopupPayload::WorkflowList(Box::new(workflow))
 }
 

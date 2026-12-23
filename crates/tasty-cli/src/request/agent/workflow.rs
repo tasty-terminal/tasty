@@ -1,6 +1,10 @@
 //! `workflow-submit`·`workflow-run` 의 요청 만들기: 정의 파일 읽기, 입력 값 모으기, 멱등 키.
+//!
+//! 정의는 적힌 그대로 보낸다. 직접 적은 task 를 저장하고 id 로 가리킨 task 의 판을 정하는 것은 호스트가
+//! 한다. 이름으로 가리킨 하위 정의만 보관함에서 읽어 그 자리에 넣는다.
 
-use super::put_caller_surface;
+use super::{put_caller_surface, with_element_inputs};
+use crate::commands::agent::RunInputs;
 
 /// 제출할 정의가 어디에 있는가.
 #[derive(Clone, Copy)]
@@ -11,30 +15,52 @@ pub(super) enum Source<'a> {
     Stored(&'a str),
 }
 
+/// 실행 정의를 읽어 제출이나 검증 요청으로 만든다. 저장한 파일은 고쳐 쓰지 않는다.
 pub(super) fn workflow_submit(
     dry_run: bool,
     source: Source<'_>,
-    inputs: &[(String, String)],
-    json_inputs: &[(String, serde_json::Value)],
-    task: Option<&str>,
+    run: &RunInputs,
 ) -> (&'static str, serde_json::Value) {
-    let (method, p) = build_workflow_submit_params(source, inputs, json_inputs, task);
-    (
-        if dry_run {
-            "agent.workflow_validate"
-        } else {
-            method
-        },
-        p,
-    )
+    let mut workflow = match source {
+        Source::File(file) => read_json_file(file),
+        Source::Stored(reference) => load_stored(reference),
+    };
+    if let Err(e) = place_called_definitions(&mut workflow, &mut Vec::new(), &load_stored) {
+        fail(&e);
+    }
+    let mut p = serde_json::json!({ "workflow": workflow });
+    put_run_inputs(&mut p, run);
+    put_caller_surface(&mut p);
+    let method = if dry_run {
+        "agent.workflow_validate"
+    } else {
+        "agent.workflow_submit"
+    };
+    (method, p)
+}
+
+/// 입력 값과 `--best-effort` 를 요청에 싣는다. 같은 이름을 여러 옵션으로 주면 JSON 값이 남는다.
+pub(super) fn put_run_inputs(p: &mut serde_json::Value, run: &RunInputs) {
+    let mut values = serde_json::Map::new();
+    for (name, value) in text_inputs(&run.inputs, &run.file_inputs) {
+        values.insert(name, serde_json::Value::from(value));
+    }
+    values.extend(with_element_inputs(
+        &run.json_inputs,
+        &run.pool_inputs,
+        &run.element_inputs,
+    ));
+    if !values.is_empty() {
+        p["inputs"] = serde_json::Value::Object(values);
+    }
+    if run.best_effort {
+        p["durability"] = serde_json::Value::from("best_effort");
+    }
 }
 
 /// `--input` 값 뒤에 `--input-file` 이 가리킨 파일의 글을 문자열 입력으로 잇는다. 파일은 지금 읽고,
 /// 읽지 못하거나 UTF-8 이 아니면 알리고 끝낸다. 같은 이름을 둘 다 주면 파일의 글이 남는다.
-pub(super) fn text_inputs(
-    inputs: &[(String, String)],
-    files: &[(String, String)],
-) -> Vec<(String, String)> {
+fn text_inputs(inputs: &[(String, String)], files: &[(String, String)]) -> Vec<(String, String)> {
     let mut all = inputs.to_vec();
     for (name, path) in files {
         let text = std::fs::read_to_string(path).unwrap_or_else(|e| {
@@ -97,109 +123,6 @@ fn load_stored(reference: &str) -> serde_json::Value {
     loaded.unwrap_or_else(|e| fail(&e.to_string()))
 }
 
-/// 정의의 task 참조를 내용으로 푼다. 엔진은 task 내용이 자리에 적힌 정의를 받는다.
-fn with_task_content(mut definition: serde_json::Value) -> serde_json::Value {
-    use crate::local::workflow_defs as defs;
-    match defs::extract::resolve(&mut definition, &task_content) {
-        Ok(()) => definition,
-        Err(error) => fail(&defs::invalid_at(error)),
-    }
-}
-
-/// task id 의 지금 판 내용.
-fn task_content(id: &str) -> Result<serde_json::Value, String> {
-    let root = crate::local::workflow_defs::task_library().map_err(|e| e.to_string())?;
-    tasty_agent::task_def::files::find(&root, id, None)
-        .and_then(|stored| tasty_agent::task_def::files::read(&stored))
-        .map_err(|e| crate::local::task_defs::task_error(&e))
-}
-
-/// `--task` 로 하나만 실행할 task 를 정의의 `tasks` 에 남기고 job 을 뺀다. 돌려주는 값은 엔진에 보낼
-/// 선언 이름이다.
-///
-/// 정의에 그 이름의 선언이 있으면 그것이다. 없으면 바깥 정의의 job 자리가 가리키는 task 가운데 자리 id,
-/// task id, `name` 가운데 하나가 `wanted` 인 것을 쓴다(저장한 정의에는 `tasks` 가 없다). `wanted` 가
-/// 선언 이름으로 쓸 수 없는 글이면 task id 를 선언 이름으로 쓴다.
-fn keep_only_task(workflow: &mut serde_json::Value, wanted: &str) -> String {
-    let mut key = wanted.to_string();
-    let declared = workflow
-        .get("tasks")
-        .and_then(|v| v.as_object())
-        .is_some_and(|decls| decls.contains_key(wanted));
-    if declared {
-        // A standalone task must not try to resolve libraries used only by unrelated jobs.
-        if let Some(decls) = workflow.get_mut("tasks").and_then(|v| v.as_object_mut()) {
-            decls.retain(|key, _| key == wanted);
-        }
-    } else {
-        let mut matched = std::collections::BTreeMap::new();
-        for (slot, id) in crate::local::workflow_defs::extract::job_tasks(workflow) {
-            let content = task_content(&id).unwrap_or_else(|e| fail(&e));
-            let name = content.get("name").and_then(|n| n.as_str());
-            if slot == wanted || id == wanted || name == Some(wanted) {
-                matched.insert(id, content);
-            }
-        }
-        if matched.len() > 1 {
-            let ids: Vec<&str> = matched.keys().map(String::as_str).collect();
-            fail(&tasty_i18n::t_fmt2(
-                "cli.agent.workflow_task_ambiguous",
-                wanted,
-                &ids.join(", "),
-            ));
-        }
-        if let Some((id, content)) = matched.pop_first() {
-            if !tasty_agent::task_def::valid_task_id(&key) {
-                key = id;
-            }
-            workflow["tasks"] = serde_json::json!({ key.as_str(): content });
-        }
-    }
-    if let Some(root) = workflow.as_object_mut() {
-        root.remove("jobs");
-    }
-    key
-}
-
-/// 실행 정의를 읽어 엔진이 받는 모양으로 만든다: task 참조를 내용으로 풀고, 이름으로 가리킨 정의를 그
-/// 내용으로 바꾼다. 저장한 파일은 고쳐 쓰지 않는다.
-fn build_workflow_submit_params(
-    source: Source<'_>,
-    inputs: &[(String, String)],
-    json_inputs: &[(String, serde_json::Value)],
-    only_task: Option<&str>,
-) -> (&'static str, serde_json::Value) {
-    let mut workflow = match source {
-        Source::File(file) => read_json_file(file),
-        Source::Stored(reference) => load_stored(reference),
-    };
-    let only_task = only_task.map(|wanted| keep_only_task(&mut workflow, wanted));
-    let mut workflow = with_task_content(workflow);
-    let mut stack = Vec::new();
-    if let Err(e) = prepare_definition(&mut workflow, &mut stack, &|name| {
-        with_task_content(load_stored(name))
-    }) {
-        fail(&e);
-    }
-    let mut p = serde_json::json!({ "workflow": workflow });
-    if let Some(task) = only_task {
-        p["task"] = serde_json::Value::from(task);
-    }
-    // 같은 이름을 둘 다 주면 뒤에 넣는 JSON 값이 남는다.
-    let mut values = serde_json::Map::new();
-    for (name, value) in inputs {
-        values.insert(name.clone(), serde_json::Value::from(value.as_str()));
-    }
-    for (name, value) in json_inputs {
-        values.insert(name.clone(), value.clone());
-    }
-    if !values.is_empty() {
-        p["inputs"] = serde_json::Value::Object(values);
-    }
-    put_caller_surface(&mut p);
-    ("agent.workflow_submit", p)
-}
-
 /// `workflow-submit` 의 멱등 키. 주지 않으면 이 호출의 새 키를 만든다.
 pub(crate) fn workflow_submit_key(given: Option<&str>) -> String {
     if let Some(k) = given {
@@ -211,76 +134,63 @@ pub(crate) fn workflow_submit_key(given: Option<&str>) -> String {
     format!("workflow-submit-{}-{nanos}", std::process::id())
 }
 
-// Resolve references in the submitting CLI's library. The runner receives a self-contained
-// definition.
-fn prepare_definition(
+/// 자리의 `call.definition` 이 저장한 정의의 이름이면 그 정의를 읽어 넣는다. 넣은 정의 안의 호출도 같다.
+/// 자기 자신으로 돌아오는 이름은 거절한다.
+fn place_called_definitions(
     workflow: &mut serde_json::Value,
     stack: &mut Vec<String>,
-    read: &impl Fn(&str) -> serde_json::Value,
+    read: &dyn Fn(&str) -> serde_json::Value,
 ) -> Result<(), String> {
-    let mut prepare = |task: &mut serde_json::Value| -> Result<(), String> {
-        if task.pointer("/command/kind").and_then(|v| v.as_str()) != Some("workflow") {
-            return Ok(());
-        }
-        let Some(def) = task.pointer_mut("/command/definition") else {
-            return Ok(());
-        };
-        if let Some(name) = def.as_str() {
-            if stack.iter().any(|n| n == name) {
+    let jobs = workflow
+        .get_mut("jobs")
+        .and_then(|jobs| jobs.as_array_mut());
+    for job in jobs.into_iter().flatten() {
+        let slots = job
+            .pointer_mut("/graph/tasks")
+            .and_then(|slots| slots.as_array_mut());
+        for slot in slots.into_iter().flatten() {
+            let Some(called) = slot.pointer_mut("/call/definition") else {
+                continue;
+            };
+            let Some(name) = called.as_str().map(str::to_owned) else {
+                place_called_definitions(called, stack, read)?;
+                continue;
+            };
+            if stack.contains(&name) {
                 return Err(format!(
                     "workflow reference cycle: {} -> {name}",
                     stack.join(" -> ")
                 ));
             }
-            stack.push(name.to_owned());
-            *def = read(name);
-            prepare_definition(def, stack, read)?;
+            *called = read(&name);
+            stack.push(name);
+            place_called_definitions(called, stack, read)?;
             stack.pop();
-        } else if def.is_object() {
-            prepare_definition(def, stack, read)?;
-        }
-        Ok(())
-    };
-    if let Some(decls) = workflow.get_mut("tasks").and_then(|d| d.as_object_mut()) {
-        for task in decls.values_mut() {
-            prepare(task)?;
-        }
-    }
-    for job in workflow
-        .get_mut("jobs")
-        .and_then(|d| d.as_array_mut())
-        .into_iter()
-        .flatten()
-    {
-        for task in job
-            .pointer_mut("/graph/tasks")
-            .and_then(|d| d.as_array_mut())
-            .into_iter()
-            .flatten()
-        {
-            prepare(task)?;
         }
     }
     Ok(())
 }
 
 #[test]
-fn nested_workflow_references_are_resolved_and_cycles_reported() {
+fn a_called_definition_named_by_reference_is_placed_and_a_cycle_is_refused() {
     use serde_json::json;
-    let root = json!({"jobs":[{"graph":{"tasks":[{"command":{"kind":"workflow","definition":"nested@1"}}]}}]});
-    let mut body = root.clone();
-    prepare_definition(&mut body, &mut vec![], &|name| {
+    let calls = |definition: serde_json::Value| {
+        json!({"jobs": [{"id": "main", "graph": {"tasks": [
+            {"id": "c", "call": {"definition": definition, "job": "main"}}]}}]})
+    };
+    let leaf = json!({"jobs": [{"id": "main", "graph": {"tasks": [{"id": "a", "task": "t"}]}}]});
+    // 직접 적은 하위 정의 안의 이름도 찾아 넣는다.
+    let mut body = calls(calls(json!("nested@1")));
+    place_called_definitions(&mut body, &mut Vec::new(), &|name| {
         assert_eq!(name, "nested@1");
-        json!({"tasks":{"work":{"command":{"kind":"run","command":["true"]}}}})
+        leaf.clone()
     })
     .unwrap();
-    assert_eq!(
-        body.pointer("/jobs/0/graph/tasks/0/command/definition/tasks/work/command"),
-        Some(&json!({"kind":"run","command":["true"]}))
-    );
-    assert!(
-        prepare_definition(&mut root.clone(), &mut vec![], &|_| root.clone())
-            .unwrap_err()
-            .contains("cycle")
-    );
+    assert_eq!(body, calls(calls(leaf.clone())));
+    let mut looping = calls(json!("a"));
+    let refused = place_called_definitions(&mut looping, &mut Vec::new(), &|name| {
+        calls(json!(if name == "a" { "b" } else { "a" }))
+    })
+    .unwrap_err();
+    assert!(refused.contains("a -> b -> a"), "{refused}");
 }

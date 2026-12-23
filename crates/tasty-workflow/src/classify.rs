@@ -26,7 +26,11 @@ pub(crate) fn job_state(slots: &[Slot], records: &BTreeMap<String, SlotRecord>) 
 }
 
 /// 대신할 자리가 성공했는가. 그 자리도 실패했으면 그 자리의 대신할 자리를 따라간다.
-fn recovered(slot: &Slot, slots: &[Slot], records: &BTreeMap<String, SlotRecord>) -> bool {
+pub(crate) fn recovered(
+    slot: &Slot,
+    slots: &[Slot],
+    records: &BTreeMap<String, SlotRecord>,
+) -> bool {
     let mut at = slot;
     // 고리가 없는 정의만 받으므로 자리 수보다 길게 이어지지 않는다.
     for _ in 0..slots.len() {

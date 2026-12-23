@@ -67,17 +67,13 @@ fn a_terminal_keeps_its_element_when_the_move_to_a_task_cannot_be_saved() {
     block_writes(&f);
     let to = Owner::task(1, "t-1", "wt");
     assert_eq!(
-        f.pools
-            .try_take_from_terminal("slots", &held.id, to.clone()),
+        f.pools.take_given("slots", &held.id, to.clone()),
         Moved::NotSaved
     );
     assert!(f.pools.terminal_owner_of("slots", &held.id).is_some());
     assert!(f.pools.held_by_tasks(None).is_empty());
     allow_writes(&f);
-    assert_eq!(
-        f.pools.try_take_from_terminal("slots", &held.id, to),
-        Moved::Done(held)
-    );
+    assert_eq!(f.pools.take_given("slots", &held.id, to), Moved::Done(held));
     assert_eq!(fixture::holders(&f.pools, "slots"), ["t-1"]);
 }
 
@@ -101,12 +97,12 @@ fn a_failed_save_takes_no_other_assignment_out_of_the_record() {
     assert_eq!(holders, ["t-1", "t-2"]);
     // 다시 쓸 수 있게 된 뒤의 첫 쓰기가 표 전체를 적는다.
     allow_writes(&f);
-    assert!(f.pools.transfer(
+    assert!(done(&f.pools.try_transfer(
         "slots",
         &first.id,
         &Owner::task(1, "t-1", "wt"),
         Owner::task(1, "t-9", "wt")
-    ));
+    )));
     let mut after = fixture::holders(&restarted(&f), "slots");
     after.sort();
     assert_eq!(after, ["t-2", "t-9"]);
@@ -138,24 +134,20 @@ fn every_assignment_gets_its_own_time_even_for_the_same_element_and_terminal() {
 }
 
 #[test]
-fn an_element_taken_for_admission_goes_back_to_its_terminal_only_while_that_terminal_is_there() {
+fn a_held_element_goes_back_to_its_terminal_only_while_that_terminal_is_there() {
     let f = fixture();
     f.slots("slots", 2);
-    let admission = |id: u64| Owner::Admission { id };
-    let one = f.take("slots", &surface(7)).expect("an element");
-    let two = f.take("slots", &surface(8)).expect("another element");
-    for (element, id) in [(&one, 1), (&two, 2)] {
-        f.pools
-            .take_from_terminal("slots", &element.id, admission(id))
-            .expect("the element the terminal held");
-    }
-    // 접수하는 동안 한 surface 가 닫혔다.
+    let refs = [7, 8].map(|id| HeldRef {
+        pool: "slots".into(),
+        id: f.take("slots", &surface(id)).expect("an element").id,
+    });
+    assert_eq!(f.pools.hold("asked", &refs), MovedAll::Done);
+    // 확보한 동안 한 surface 가 닫혔다.
     f.pools.surface_closed(8);
-    assert!(f.pools.return_to_terminal("slots", &one.id, &admission(1)));
-    assert!(f.pools.return_to_terminal("slots", &two.id, &admission(2)));
+    f.pools.undo_hold("asked");
     assert!(f.pools.wait_settled(SETTLE));
     assert_eq!(
-        f.pools.terminal_owner_of("slots", &one.id),
+        f.pools.terminal_owner_of("slots", &refs[0].id),
         Some(surface(7))
     );
     // 닫힌 surface 의 요소는 그 터미널로 되돌아가지 않고 풀로 돌아온다.
@@ -166,10 +158,8 @@ fn an_element_taken_for_admission_goes_back_to_its_terminal_only_while_that_term
             .find(|(element, _)| element == id)
             .map(|(_, state)| *state)
     };
-    assert_eq!(state_of(&one.id), Some(ElementState::Assigned));
-    assert_eq!(state_of(&two.id), Some(ElementState::Free));
-    // 쥐지 않은 임시 주인은 아무것도 되돌리지 못한다.
-    assert!(!f.pools.return_to_terminal("slots", &one.id, &admission(1)));
+    assert_eq!(state_of(&refs[0].id), Some(ElementState::Assigned));
+    assert_eq!(state_of(&refs[1].id), Some(ElementState::Free));
 }
 
 #[cfg(unix)]
@@ -412,78 +402,60 @@ mod changing_owner {
     use super::*;
 
     #[test]
-    fn an_element_left_with_its_task_because_handing_it_on_was_not_saved_survives_the_cleanup() {
+    fn a_transfer_that_was_not_saved_leaves_the_element_and_can_be_repeated() {
         let f = fixture();
-        f.slots("slots", 2);
+        f.slots("slots", 1);
         let build = Owner::task(1, "build", "tree");
-        let spare = Owner::task(1, "build", "spare");
         let clean = Owner::task(1, "clean", "dir");
         let element = f.take("slots", &build).expect("the element");
-        let other = f.take("slots", &spare).expect("another element");
         block_writes(&f);
         assert_eq!(
             f.pools
                 .try_transfer("slots", &element.id, &build, clean.clone()),
             Moved::NotSaved
         );
-        // task 의 요소를 한꺼번에 돌려주는 정리는 넘기려던 요소를 건드리지 않는다.
-        assert_eq!(
-            f.pools.release_task(1, "build"),
-            [("slots".to_string(), other.id.clone())]
-        );
         let held = f.pools.held_by_tasks(Some((1, "build")));
         assert_eq!(held.len(), 1);
         assert_eq!(held[0].element, element);
         allow_writes(&f);
-        assert!(
-            f.pools
-                .try_transfer("slots", &element.id, &build, clean)
-                .is_done()
-        );
-        // 넘긴 뒤에는 받은 task 의 것으로 여느 요소처럼 정리된다.
+        assert!(done(&f.pools.try_transfer(
+            "slots",
+            &element.id,
+            &build,
+            clean
+        )));
+        assert!(f.pools.release_task(1, "build").is_empty());
         assert_eq!(f.pools.release_task(1, "clean").len(), 1);
     }
 
+    /// 확보한 뒤에 파일을 쓸 수 없게 됐다. 물리면 그래도 그 터미널의 것으로 돌아가고, 쓸 수 있게 되면 파일도
+    /// 따라온다.
     #[test]
-    fn an_element_that_was_to_be_handed_on_is_still_returned_when_it_is_named() {
-        let f = fixture();
-        f.slots("slots", 1);
-        let build = Owner::task(1, "build", "tree");
-        let element = f.take("slots", &build).expect("the element");
-        block_writes(&f);
-        let clean = Owner::task(1, "clean", "dir");
-        assert_eq!(
-            f.pools.try_transfer("slots", &element.id, &build, clean),
-            Moved::NotSaved
-        );
-        assert!(f.pools.release_task(1, "build").is_empty());
-        f.pools
-            .release("slots", &element.id, &build)
-            .expect("its own element");
-        assert!(f.pools.wait_settled(SETTLE));
-        assert!(f.pools.held_by_tasks(None).is_empty());
-    }
-
-    #[test]
-    fn a_terminal_keeps_its_element_through_a_submit_that_fails_while_nothing_can_be_written() {
+    fn a_hold_is_undone_even_while_nothing_can_be_written() {
         let f = fixture();
         f.slots("slots", 1);
         let terminal = Owner::Terminal(process_owner(true));
         let held = f.take("slots", &terminal).expect("an element");
         let before = f.pools.terminal_grant("slots", &held.id).expect("a grant");
+        let refs = [HeldRef {
+            pool: "slots".into(),
+            id: held.id.clone(),
+        }];
+        assert_eq!(f.pools.hold("asked", &refs), MovedAll::Done);
         block_writes(&f);
-        // 접수하는 동안의 임시 주인에게 가는 것은 파일을 바꾸지 않는다.
-        let admission = Owner::Admission { id: 5 };
+        f.pools.undo_hold("asked");
         assert_eq!(
-            f.pools
-                .try_take_from_terminal("slots", &held.id, admission.clone()),
-            Moved::Done(held.clone())
+            f.pools.terminal_grant("slots", &held.id),
+            Some(before.clone())
         );
-        assert_eq!(f.pools.terminal_grant("slots", &held.id), None);
-        // 접수하지 못했다. 여전히 쓸 수 없어도 그 터미널의 것으로 돌아가고 다른 요청은 받지 못한다.
-        assert!(f.pools.return_to_terminal("slots", &held.id, &admission));
-        assert_eq!(f.pools.terminal_grant("slots", &held.id), Some(before));
         assert_eq!(f.take("slots", &surface(9)), Err(AcquireError::Unavailable));
+        allow_writes(&f);
+        let written = tasty_utils::test_wait::holds_by_every(
+            std::time::Instant::now() + SETTLE,
+            Duration::from_millis(20),
+            |_| restarted(&f).terminal_grant("slots", &held.id) == Some(before.clone()),
+        );
+        assert!(written, "the record follows once it can be written");
     }
 
     #[test]
@@ -502,11 +474,12 @@ mod changing_owner {
             let released = pools.release("slots", &id, &from).is_ok();
             *at.lock().expect("the note") = Some((holders, released));
         });
-        assert!(
-            f.pools
-                .try_transfer("slots", &element.id, &build, clean)
-                .is_done()
-        );
+        assert!(done(&f.pools.try_transfer(
+            "slots",
+            &element.id,
+            &build,
+            clean
+        )));
         let seen = seen.lock().expect("the note").clone();
         assert_eq!(seen, Some((vec!["build".to_string()], false)));
         assert_eq!(fixture::holders(&f.pools, "slots"), ["clean"]);
@@ -587,37 +560,19 @@ mod boundaries {
     }
 
     /// 파일을 바꾸기 직전의 확인이 뒤쪽 배정의 프로세스를 조회하는 동안 앞쪽 배정의 사용 시간이 다했다. 사용
-    /// 시간은 조회가 다 끝난 뒤의 한 시각으로 보므로 하나도 옮기지 않는다.
+    /// 시간은 조회가 다 끝난 뒤의 한 시각으로 보므로 하나도 확보하지 않는다.
     #[test]
-    fn a_use_time_that_runs_out_while_the_other_holders_are_checked_stops_the_move_of_all() {
+    fn a_use_time_that_runs_out_while_the_other_holders_are_checked_stops_the_whole_hold() {
         let f = fixture();
         f.slots("slots", 2);
-        let admission = Owner::Admission { id: 21 };
         let brief = Owner::Terminal(TerminalOwner {
             for_ms: Some(400),
             ..process_owner(true)
         });
-        let first = f.take("slots", &brief).expect("an element");
-        let second = f
-            .take("slots", &Owner::Terminal(process_owner(true)))
-            .expect("the other element");
-        for id in [&first.id, &second.id] {
-            f.pools
-                .take_from_terminal("slots", id, admission.clone())
-                .expect("the element the terminal held");
-        }
-        let moves = [
-            (
-                "slots".to_string(),
-                first.id.clone(),
-                Owner::task(1, "build", "wt"),
-            ),
-            (
-                "slots".to_string(),
-                second.id.clone(),
-                Owner::task(1, "build", "spare"),
-            ),
-        ];
+        let refs = [brief, Owner::Terminal(process_owner(true))].map(|owner| HeldRef {
+            pool: "slots".into(),
+            id: f.take("slots", &owner).expect("an element").id,
+        });
         // 첫 확인(쓰기 전)은 그대로 두고, 파일을 바꾸기 직전의 확인에서 조회가 오래 걸리게 한다.
         let calls = AtomicUsize::new(0);
         BETWEEN_CHECKS.with(|hook| {
@@ -627,11 +582,11 @@ mod boundaries {
                 }
             }));
         });
-        let moved = f.pools.transfer_all(&admission, &moves);
+        let held = f.pools.hold("asked", &refs);
         BETWEEN_CHECKS.with(|hook| *hook.borrow_mut() = None);
-        assert_eq!(moved, MovedAll::NotHeld(0));
-        assert!(f.pools.held_by_tasks(None).is_empty());
-        assert!(restarted(&f).held_by_tasks(None).is_empty());
+        assert_eq!(held, MovedAll::NotHeld(0));
+        assert!(f.pools.holders().is_empty());
+        assert!(restarted(&f).holders().is_empty());
     }
 
     /// 첫 쓰기가 사용 시간보다 오래 걸렸다. 확정은 다시 센 시각을 파일에 쓰는데, 그 쓰기가 끝나기 전에 터미널을

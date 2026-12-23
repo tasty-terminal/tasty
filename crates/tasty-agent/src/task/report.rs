@@ -1,7 +1,7 @@
-//! Workflow report. task 회차마다 블록 하나를 둔다.
+//! task 실행의 report. 회차마다 블록 하나를 둔다.
 //!
 //! 블록은 auto 와 custom 으로 이뤄진다. auto 는 원본인 task 레코드(회차·입력 snapshot·결과·
-//! 실패·skip)가 살아 있는 동안 복사하지 않고 조회 때 투영한다([`project_task`]). retry 는 다음
+//! 실패)가 살아 있는 동안 복사하지 않고 조회 때 투영한다([`project_task`]). retry 는 다음
 //! 회차를 열면서 그 원본을 지우므로, 그때 닫히는 회차의 투영을 한 번 굳혀 저장한다
 //! ([`report_auto_key`]). 원본이 사라진 뒤의 유일한 사본이라 두 번째 원본이 생기지 않는다. custom 은 회차가 실행되는 동안
 //! 실행 중인 프로그램이 텍스트로 더하는 기록이며, 회차마다 memory 키 하나([`report_key`])에
@@ -263,11 +263,9 @@ pub fn check_report_key_room(task_id: &TaskId) -> crate::Result<()> {
     )))
 }
 
-/// append 가 찾아갈 블록. [`REPORT_ENV`] 값의 형식은 `<workspace>/<회차>/<source>/<토큰>/<task id>` 다.
-/// task id 를 맨 뒤에 두어 그 안의 문자와 구분자가 섞이지 않게 한다.
+/// append 가 찾아갈 블록. [`REPORT_ENV`] 값의 형식은 `<task 실행 id>.<회차>.<토큰>.<source>` 다.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReportAddress {
-    pub workspace_id: u32,
     pub task_id: TaskId,
     pub attempt: u32,
     pub source: ReportSource,
@@ -277,32 +275,28 @@ pub struct ReportAddress {
 impl ReportAddress {
     pub fn to_env_value(&self) -> String {
         format!(
-            "{}/{}/{}/{}/{}",
-            self.workspace_id,
+            "{}.{}.{}.{}",
+            self.task_id,
             self.attempt,
-            self.source.name(),
             self.token,
-            self.task_id
+            self.source.name()
         )
     }
 
     pub fn parse(value: &str) -> Result<Self, String> {
-        let bad = || {
-            format!("{REPORT_ENV} value is not <workspace>/<attempt>/<source>/<token>/<task id>")
+        let bad = || format!("{REPORT_ENV} value is not <task run id>.<attempt>.<token>.<source>");
+        let parts: Vec<&str> = value.trim().split('.').collect();
+        let [task_id, attempt, token, source] = parts[..] else {
+            return Err(bad());
         };
-        let mut parts = value.trim().splitn(5, '/');
-        let mut next = || parts.next().filter(|s| !s.is_empty()).ok_or_else(bad);
-        let workspace_id = next()?.parse().map_err(|_| bad())?;
-        let attempt = next()?.parse().map_err(|_| bad())?;
-        let source = ReportSource::parse(next()?).ok_or_else(bad)?;
-        let token = next()?.to_string();
-        let task_id = next()?.to_string();
+        if task_id.is_empty() || token.is_empty() {
+            return Err(bad());
+        }
         Ok(Self {
-            workspace_id,
-            task_id,
-            attempt,
-            source,
-            token,
+            task_id: task_id.to_string(),
+            attempt: attempt.parse().map_err(|_| bad())?,
+            source: ReportSource::parse(source).ok_or_else(bad)?,
+            token: token.to_string(),
         })
     }
 
@@ -345,11 +339,7 @@ pub fn project_task(
         .map(|b| b.attempt)
         .chain(sealed.iter().map(|(a, _)| *a))
         .collect();
-    if let Some(n) = current
-        && !matches!(task.state, TaskState::Skipped)
-    {
-        numbers.push(n);
-    }
+    numbers.extend(current);
     numbers.sort_unstable();
     numbers.dedup();
     let attempts: Vec<Value> = numbers
@@ -426,7 +416,6 @@ pub(super) fn project_auto(task: &Task, include_raw: bool, now_ms: u64) -> Value
             "location": e.location,
             "message": e.message,
         })),
-        "skip": task.skip,
     });
     let exit_code = typed
         .and_then(|t| t.raw.exit_code)
@@ -441,9 +430,10 @@ pub(super) fn project_auto(task: &Task, include_raw: bool, now_ms: u64) -> Value
             })
         }
         TaskCommand::Custom { ipc_method, .. } => json!({ "ipc_method": ipc_method }),
-        TaskCommand::Reduce { inputs, strategy } => json!({
+        TaskCommand::Reduce { strategy } => json!({
             "strategy": serde_json::to_value(strategy).ok().and_then(|v| v.get("kind").cloned()),
-            "input_count": inputs.len(),
+            "input_count": task.run.input.get(super::task_run::REDUCE_RECORDS)
+                .and_then(Value::as_array).map(Vec::len),
         }),
         TaskCommand::WaitBarrier { .. } => json!({ "barrier": task.barrier_name() }),
         TaskCommand::HumanInput { prompt, .. } => json!({ "prompt": prompt }),

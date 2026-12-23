@@ -25,8 +25,8 @@ pub const HOST_METHODS: &[&str] = &[
     SUBMIT_METHOD,
     "agent.workflow_list",
     "agent.workflow_get",
+    "agent.workflow_cancel",
     "agent.workflow_delete",
-    "agent.task_cancel",
     "agent.task_run",
 ];
 
