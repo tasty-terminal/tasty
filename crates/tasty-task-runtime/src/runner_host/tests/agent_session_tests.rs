@@ -25,14 +25,83 @@ fn dispatch_error(exec: &mut HostExecutor, task: &Task) -> String {
 
 /// 세션 값을 입력의 `session` 필드로 받는 task. 앞 실행이 쓴 surface 7 의 세션을 준다.
 fn takes_session(ctx: &RunnerContext) -> Task {
+    continues_on(ctx, 7, false)
+}
+
+fn continues_on(ctx: &RunnerContext, surface: u32, closes: bool) -> Task {
     let rules = json!({"input_schema": {"type": "object", "fields": {
         "session": {"type": "object", "fields": {
             "provider": {"type": "string"}, "surface_id": {"type": "int64"}}}}}});
     let session = AgentSession::FromInput {
         pointer: "/session".into(),
+        close_when_done: closes,
     };
-    let input = json!({"session": {"provider": "claude", "surface_id": 7}});
+    let input = json!({"session": {"provider": "claude", "surface_id": surface}});
     create_in(ctx, 1, session, rules, input)
+}
+
+/// 이어받은 세션은 `close_when_done` 을 적은 task 가 끝날 때 닫는다. task 가 열지 않은 세션은 닫지 않는다.
+#[test]
+fn a_session_taken_over_is_closed_only_when_a_task_opened_it() {
+    let closed = |surface: u32, closes: bool| {
+        let (_td, ctx) = fresh_ctx();
+        let fake = FakeProvider::install(&ctx, "idle");
+        let mut exec = HostExecutor::new(ctx.clone());
+        // 새 세션은 surface 42 에 열린다.
+        let new = serde_json::from_value(json!({"kind": "new"})).expect("session");
+        let opener = create(&ctx, new, untyped());
+        let h = dispatch(&mut exec, &ctx, &opener);
+        wait_spawned(&mut exec, &ctx, &opener, &h);
+        exec.release_permit(&opener.id);
+        let next = continues_on(&ctx, surface, closes);
+        let h = dispatch(&mut exec, &ctx, &next);
+        assert!(matches!(exec.poll(&h), PollOutcome::Active));
+        assert!(fake.sent("surface.close").is_empty());
+        exec.release_permit(&next.id);
+        let closing = closes && surface == 42;
+        let until = Instant::now() + Duration::from_secs(if closing { 10 } else { 1 });
+        tasty_utils::test_wait::holds_by(until, || !fake.sent("surface.close").is_empty());
+        let sent = fake.sent("surface.close");
+        sent.iter()
+            .map(|p| p["surface_id"].clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(closed(42, true), [json!(42)]);
+    assert!(closed(42, false).is_empty());
+    assert!(closed(7, true).is_empty());
+}
+
+/// 지시를 보내지 못한 task 는 세션을 쓰지 않았으므로 닫지 않는다. 그 세션에서는 다른 턴이 돌고 있다.
+#[test]
+fn a_session_busy_with_another_turn_is_not_closed_by_a_task_that_never_got_it() {
+    let (_td, ctx) = fresh_ctx();
+    let fake = FakeProvider::install(&ctx, "idle");
+    let mut exec = HostExecutor::new(ctx.clone());
+    let new = serde_json::from_value(json!({"kind": "new"})).expect("session");
+    let opener = create(&ctx, new, untyped());
+    let h = dispatch(&mut exec, &ctx, &opener);
+    wait_spawned(&mut exec, &ctx, &opener, &h);
+    exec.release_permit(&opener.id);
+    fake.set("active");
+    let next = continues_on(&ctx, 42, true);
+    let h = dispatch(&mut exec, &ctx, &next);
+    assert!(matches!(exec.poll(&h), PollOutcome::Active));
+    assert!(fake.sent(".tell").is_empty());
+    exec.release_permit(&next.id);
+    let until = Instant::now() + Duration::from_secs(1);
+    tasty_utils::test_wait::holds_by(until, || !fake.sent("surface.close").is_empty());
+    assert!(fake.sent("surface.close").is_empty());
+
+    // 대조: 턴이 끝난 뒤에 차지한 task 는 닫는다.
+    fake.set("idle");
+    let last = continues_on(&ctx, 42, true);
+    let h = dispatch(&mut exec, &ctx, &last);
+    assert!(matches!(exec.poll(&h), PollOutcome::Active));
+    exec.release_permit(&last.id);
+    let until = Instant::now() + Duration::from_secs(10);
+    assert!(tasty_utils::test_wait::holds_by(until, || {
+        !fake.sent("surface.close").is_empty()
+    }));
 }
 
 /// 세션은 값으로 넘어간다. `from_input` 세션은 입력에 든 값의 surface 에 지시를 보낸다. 값 대신 고정 surface 를 쓰면 surface 가 달라져 잡힌다.

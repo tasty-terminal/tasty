@@ -7,7 +7,7 @@
 //! 가리킨다. 둘은 한 묶음으로 쓰고 한 묶음으로 지운다. 실행 id 는 `tr-` 로 시작하므로 두 이름은 겹치지
 //! 않는다.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -198,6 +198,18 @@ pub fn check_placed(
         }
         None => Ok(()),
     }
+}
+
+/// 여러 task 를 한 머신에 맡기는 실행 하나의 기록이 상한을 넘으면 거절한다. `definition` 과 `tasks` 는
+/// [`super::placed::bundle`] 과 같다. 입력의 값은 세지 않는다.
+pub fn check_bundle(
+    definition: &Value,
+    tasks: &BTreeMap<String, super::placed::BundleTask>,
+    record_limit: usize,
+) -> std::result::Result<(), TaskFailure> {
+    let (inputs, elements) = (serde_json::json!({}), BTreeSet::new());
+    let content = super::placed::bundle(definition.clone(), tasks, inputs, &elements)?;
+    check_definition("", &RunDefinition::read_runnable(&content)?, record_limit)
 }
 
 fn empty_origin(task_id: &str) -> RunOrigin {

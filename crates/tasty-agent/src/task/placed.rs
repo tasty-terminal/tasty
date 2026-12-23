@@ -9,6 +9,11 @@
 //! 이 머신의 실행에 남으므로 검증은 다른 실행과 같다. 자원 요청(`metadata.resources`)은 맡은 머신이
 //! 판정하도록 내용과 함께 넘어간다. 풀에서 새로 받는 요소는 맡은 머신의 풀에서 받고, 앞 실행이나
 //! 터미널이 넘긴 요소는 이 머신의 실행이 쥔 채 그 문서만 값으로 넘긴다.
+//!
+//! 같은 머신에서 돌아야 하는 task 여럿은 정의 하나로 묶어 맡긴다([`bundle`]). 그 정의와 입력은 부르는 쪽이
+//! 만들고, 여기서는 task 의 내용을 채운다.
+
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Map, Value, json};
 
@@ -69,14 +74,31 @@ fn output_schema(content: &Value) -> Value {
     }
 }
 
-/// 배치를 맡기는 agent 의 세션을 검사한다. 맡은 머신에는 이 머신의 surface 가 없으므로, 부모 surface 를
-/// 적지 않은 새 세션만 받는다.
-fn check_agent_session(content: &Value) -> Result<(), TaskFailure> {
+/// 실행을 만든 머신에 매이지 않은 workflow 에서 task 가 도는 곳.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Placement {
+    /// 실행을 만든 머신이 직접 돌린다.
+    Here,
+    /// 머신을 골라 맡긴다. `session` 은 이어받을 세션이 있는 입력의 위치다. 그 세션을 연 task 와 함께 맡겨야
+    /// 한다([`bundle`]).
+    Away { session: Option<String> },
+}
+
+/// 배치를 맡기는 agent 의 세션을 검사하고, 이어받을 세션이 있는 입력의 위치를 돌려준다. 맡은 머신에는 이 머신의
+/// surface 가 없으므로, 부모 surface 를 적지 않은 새 세션과 입력으로 받은 세션만 받는다.
+fn check_agent_session(content: &Value) -> Result<Option<String>, TaskFailure> {
     let session = content.pointer("/command/session");
-    let new = session.and_then(|s| s.get("kind")) == Some(&json!("new"));
-    if !new {
+    let kind = session.and_then(|s| s.get("kind")).and_then(Value::as_str);
+    if kind == Some("from_input") {
+        let pointer = session
+            .and_then(|s| s.get("pointer"))
+            .and_then(Value::as_str);
+        return Ok(Some(pointer.unwrap_or_default().to_string()));
+    }
+    if kind != Some("new") {
         return Err(refused(
-            "an agent task placed on the network opens a new session (session kind \"new\")",
+            "an agent task placed on the network opens a new session (session kind \"new\") or \
+             continues the session of an earlier task (session kind \"from_input\")",
             "/command/session",
         ));
     }
@@ -86,7 +108,7 @@ fn check_agent_session(content: &Value) -> Result<(), TaskFailure> {
             "/command/session/parent_surface",
         ));
     }
-    Ok(())
+    Ok(None)
 }
 
 /// 입력 필드의 타입. 입력이 없으면 비어 있다.
@@ -103,9 +125,9 @@ fn input_fields(content: &Value) -> Result<Map<String, Value>, TaskFailure> {
     }
 }
 
-/// 이 머신에 매이지 않은 workflow 에 둘 수 있는 내용인가. `run` 과 `agent` 는 고른 머신에 맡기고 `reduce` 는
-/// 실행을 만든 머신이 직접 돌린다.
-pub fn placeable(content: &Value) -> Result<(), TaskFailure> {
+/// 이 머신에 매이지 않은 workflow 에서 그 내용이 도는 곳. `run` 과 `agent` 는 고른 머신에 맡기고 `reduce` 는
+/// 실행을 만든 머신이 직접 돌린다. 둘 수 없는 내용이면 까닭이다.
+pub fn placeable(content: &Value) -> Result<Placement, TaskFailure> {
     if content.get("local") == Some(&json!(true)) {
         return Err(refused(
             "a local task needs a workflow with \"local\": true",
@@ -113,9 +135,9 @@ pub fn placeable(content: &Value) -> Result<(), TaskFailure> {
         ));
     }
     labels_of(content)?;
-    match command_kind(content) {
-        Some("reduce") => return Ok(()),
-        Some("run") => {}
+    let session = match command_kind(content) {
+        Some("reduce") => return Ok(Placement::Here),
+        Some("run") => None,
         Some("agent") => check_agent_session(content)?,
         _ => {
             return Err(refused(
@@ -124,8 +146,68 @@ pub fn placeable(content: &Value) -> Result<(), TaskFailure> {
                 "/command/kind",
             ));
         }
+    };
+    input_fields(content)?;
+    Ok(Placement::Away { session })
+}
+
+/// 맡은 머신이 갖춰야 하는 것. `pools` 는 요소를 새로 받을 풀이고, `now` 는 맡기자마자 도는가다.
+pub fn needs(content: &Value, pools: &BTreeSet<String>, now: bool) -> Result<Value, TaskFailure> {
+    let mut needs = json!({ "labels": labels_of(content)?, "now": now });
+    if let Some(resources) = content.pointer("/metadata/resources") {
+        needs["resources"] = resources.clone();
     }
-    input_fields(content).map(drop)
+    // 고르는 쪽이 후보를 거르는 데 쓴다: 그 머신에 있어야 하는 풀.
+    if !pools.is_empty() {
+        needs["pools"] = json!(pools);
+    }
+    Ok(needs)
+}
+
+/// 맡은 머신이 돌릴 내용. `values` 는 요소 대신 그 내용을 값으로 받는 입력 필드다. `at_once` 면 맡은 머신은 받을
+/// 수 있을 때만 받는다. 못 받으면 고르는 쪽이 다른 머신을 보거나 기다린다.
+fn carried(
+    content: &Value,
+    values: &BTreeSet<String>,
+    at_once: bool,
+) -> Result<Value, TaskFailure> {
+    let mut remote = content.clone();
+    let Some(map) = remote.as_object_mut() else {
+        return Err(refused("a task must be an object", ""));
+    };
+    map.remove("local");
+    map.remove("labels");
+    let mut metadata = match map.remove("metadata") {
+        None | Some(Value::Null) => Map::new(),
+        Some(Value::Object(metadata)) => metadata,
+        Some(_) => return Err(refused("'metadata' must be an object", "/metadata")),
+    };
+    metadata.remove(ADMISSION_KEY);
+    if at_once {
+        metadata.insert(ADMISSION_KEY.into(), json!(ADMISSION_TRY));
+    }
+    if !metadata.is_empty() {
+        map.insert("metadata".into(), Value::Object(metadata));
+    }
+    for name in values {
+        if let Some(field) = remote
+            .pointer_mut("/input_schema/fields")
+            .and_then(|fields| fields.get_mut(name))
+        {
+            *field = json!({"type": "json"});
+        }
+    }
+    Ok(remote)
+}
+
+/// 끝나면 세션을 닫게 한다. 맡은 머신에 연 세션은 이 머신에서 이어 쓸 수 없다.
+fn close_session(remote: &mut Value) {
+    if let Some(session) = remote
+        .pointer_mut("/command/session")
+        .and_then(Value::as_object_mut)
+    {
+        session.insert("close_when_done".into(), json!(true));
+    }
 }
 
 /// 배치를 맡기는 실행이면 이 머신에서 돌릴 내용으로 바꾼다. 새로 받을 요소는 `origin` 에서 빠져 맡은 머신에
@@ -139,33 +221,22 @@ pub fn rewrite(
     if here {
         return Ok(None);
     }
-    placeable(content)?;
-    if command_kind(content) == Some("reduce") {
-        return Ok(None);
+    match placeable(content)? {
+        Placement::Here => Ok(None),
+        Placement::Away { session: None } => place(content, origin).map(Some),
+        // 세션은 그것을 연 머신에만 있다.
+        Placement::Away { session: Some(_) } => Err(refused(
+            "an agent task that continues a session is placed together with the task that opened it",
+            "/command/session",
+        )),
     }
-    place(content, origin).map(Some)
 }
 
 /// [`placeable`] 을 지난 `run`·`agent` 의 내용을 바꾼다.
 fn place(content: &Value, origin: &mut RunOrigin) -> Result<Value, TaskFailure> {
-    let labels = labels_of(content)?;
     let mut fields = input_fields(content)?;
-    let mut remote = content.clone();
-    if let Some(map) = remote.as_object_mut() {
-        map.remove("local");
-        map.remove("labels");
-    }
-    // 맡은 머신에 연 세션은 이 머신에서 이어 쓸 수 없다. 끝나면 그 머신이 닫게 한다.
-    if command_kind(content) == Some("agent")
-        && let Some(session) = remote
-            .pointer_mut("/command/session")
-            .and_then(Value::as_object_mut)
-    {
-        session.insert("close_when_done".into(), json!(true));
-    }
-
     let elements = std::mem::take(&mut origin.elements);
-    let (mut taken, mut bindings) = (Vec::new(), Map::new());
+    let (mut taken, mut bindings) = (BTreeSet::new(), Map::new());
     for (name, source) in elements {
         match source {
             ElementOrigin::Take(request) => {
@@ -179,7 +250,7 @@ fn place(content: &Value, origin: &mut RunOrigin) -> Result<Value, TaskFailure> 
                     ));
                 }
                 fields.remove(&name);
-                taken.push(json!(request.take));
+                taken.insert(request.take.clone());
                 bindings.insert(name, json!(request));
             }
             held => {
@@ -188,14 +259,10 @@ fn place(content: &Value, origin: &mut RunOrigin) -> Result<Value, TaskFailure> 
         }
     }
     // 이 머신이 쥔 요소는 맡은 머신에서 일반 값이다.
-    let carried: Vec<Value> = origin.elements.keys().map(|name| json!(name)).collect();
-    for name in origin.elements.keys() {
-        if let Some(field) = remote
-            .pointer_mut("/input_schema/fields")
-            .and_then(|fields| fields.get_mut(name))
-        {
-            *field = json!({"type": "json"});
-        }
+    let held: BTreeSet<String> = origin.elements.keys().cloned().collect();
+    let mut remote = carried(content, &held, true)?;
+    if command_kind(content) == Some("agent") {
+        close_session(&mut remote);
     }
     let mut inputs = Map::new();
     for name in fields.keys() {
@@ -208,31 +275,9 @@ fn place(content: &Value, origin: &mut RunOrigin) -> Result<Value, TaskFailure> 
         }
     }
 
-    let mut metadata = match content.get("metadata") {
-        None | Some(Value::Null) => Map::new(),
-        Some(Value::Object(metadata)) => metadata.clone(),
-        Some(_) => return Err(refused("'metadata' must be an object", "/metadata")),
-    };
-    let resources = metadata.get("resources").cloned();
-    // 맡은 머신은 받을 수 있을 때만 받는다. 못 받으면 고르는 쪽이 다른 머신을 보거나 기다린다.
-    metadata.insert(ADMISSION_KEY.into(), json!(ADMISSION_TRY));
-    remote["metadata"] = Value::Object(metadata);
-
-    let mut params = Map::new();
-    params.insert("labels".into(), Value::Array(labels));
-    if let Some(resources) = resources {
-        params.insert("resources".into(), resources);
-    }
-    // 고르는 쪽이 후보를 거르는 데 쓴다: 그 머신에 있어야 하는 풀과, 같은 머신에 묶일 수 있는 요소 입력.
-    if !taken.is_empty() {
-        params.insert("pools".into(), Value::Array(taken));
-    }
-    if !carried.is_empty() {
-        params.insert("elements".into(), Value::Array(carried));
-    }
-    params.insert(
-        "definition".into(),
-        json!({
+    let mut params = json!({
+        "tasks": [needs(content, &taken, true)?],
+        "definition": {
             "contract_version": 2,
             "inputs": inputs,
             "jobs": [{
@@ -242,8 +287,12 @@ fn place(content: &Value, origin: &mut RunOrigin) -> Result<Value, TaskFailure> 
                 ]},
                 "result": {REMOTE_TASK_OUTPUT: {"from_task": REMOTE_TASK}},
             }],
-        }),
-    );
+        },
+    });
+    // 고르는 쪽이 본다: 같은 머신에 묶일 수 있는 요소 입력.
+    if !held.is_empty() {
+        params["elements"] = json!(held);
+    }
 
     let mut local = Map::new();
     if let Some(name) = content.get("name") {
@@ -270,23 +319,143 @@ fn place(content: &Value, origin: &mut RunOrigin) -> Result<Value, TaskFailure> 
     Ok(Value::Object(local))
 }
 
+/// 함께 맡길 task 하나.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BundleTask {
+    pub content: Value,
+    /// 요소가 아니라 그 내용을 값으로 받는 입력 필드.
+    pub values: BTreeSet<String>,
+    /// 새로 요소를 받을 풀.
+    pub pools: BTreeSet<String>,
+    /// 세션을 이어받을 수 있는 앞 task.
+    pub sessions: BTreeSet<String>,
+    /// 맡기자마자 돈다.
+    pub opens: bool,
+    /// 이미 끝나 돌지 않는다.
+    pub ended: bool,
+}
+
+/// `id` 가 쓴 세션을 더 이어받는 task 가 없고, 그 세션을 이어받은 길에 갈래도 없는가. 갈래가 있으면 다른
+/// task 가 아직 그 세션을 쓰고 있을 수 있다.
+fn last_in_session(tasks: &BTreeMap<String, BundleTask>, id: &str) -> bool {
+    let readers = |of: &str| tasks.values().filter(|t| t.sessions.contains(of)).count();
+    let mut left = vec![id];
+    let mut allowed = 0;
+    // 이어받는 연결에는 순환이 없다.
+    while let Some(at) = left.pop() {
+        if readers(at) > allowed {
+            return false;
+        }
+        allowed = 1;
+        left.extend(
+            tasks
+                .get(at)
+                .into_iter()
+                .flat_map(|t| &t.sessions)
+                .map(String::as_str),
+        );
+    }
+    true
+}
+
+/// 한 머신에 함께 맡길 task 들을, 배치를 맡기는 실행 하나의 내용으로 바꾼다. `definition` 은 맡은 머신에 낼 정의로,
+/// 자리의 task 는 여기서 내용으로 채운다. `inputs` 는 그 제출의 입력이고, `elements` 는 이 머신의 실행이 쥐고 그
+/// 문서만 입력에 더할 요소의 이름이다.
+///
+/// 맡긴 실행이 끝나면 이 실행은 성공이고 출력은 없다. task 마다의 결과는 맡은 머신의 보고에 있다.
+pub fn bundle(
+    mut definition: Value,
+    tasks: &BTreeMap<String, BundleTask>,
+    inputs: Value,
+    elements: &BTreeSet<String>,
+) -> Result<Value, TaskFailure> {
+    let within = |id: &str, why: TaskFailure| TaskFailure {
+        message: format!("task {id}: {}", why.message),
+        ..why
+    };
+    let mut opening = tasks.values().filter(|task| task.opens);
+    let one_opens = opening.next().is_some() && opening.next().is_none();
+    let mut wanted = Vec::new();
+    let slots = definition
+        .pointer_mut("/jobs/0/graph/tasks")
+        .and_then(Value::as_array_mut)
+        .ok_or_else(|| refused("the placed definition has no tasks", ""))?;
+    for slot in slots {
+        let Some(id) = slot["id"].as_str().map(str::to_string) else {
+            continue;
+        };
+        let Some(task) = tasks.get(&id) else {
+            continue;
+        };
+        placeable(&task.content).map_err(|why| within(&id, why))?;
+        // 다른 task 의 명령이 돈 뒤에는 거절할 수 없으므로, 혼자 시작하는 task 만 받을 수 있을 때 받는다.
+        let mut remote = carried(&task.content, &task.values, one_opens && task.opens)
+            .map_err(|why| within(&id, why))?;
+        if command_kind(&task.content) == Some("agent") && last_in_session(tasks, &id) {
+            close_session(&mut remote);
+        }
+        slot["task"] = remote;
+        if !task.ended {
+            let needs = needs(&task.content, &task.pools, task.opens);
+            wanted.push(needs.map_err(|why| within(&id, why))?);
+        }
+    }
+    let ids: Vec<&str> = tasks.keys().map(String::as_str).collect();
+    let mut params = json!({"tasks": wanted, "definition": definition, "inputs": inputs});
+    let mut local = json!({"name": ids.join(", "), "output_schema": {"type": "unit"}});
+    if !elements.is_empty() {
+        params["elements"] = json!(elements);
+        let fields = elements
+            .iter()
+            .map(|name| (name.clone(), json!({"type": "pool_element"})));
+        let fields: Map<String, Value> = fields.collect();
+        local["input_schema"] = json!({"type": "object", "fields": fields});
+        local["input_mapping"] = json!({"params": {"/input": ""}});
+    }
+    local["command"] = json!({"kind": "custom", "ipc_method": RUN_METHOD, "params": params});
+    Ok(local)
+}
+
+/// 여러 task 를 함께 맡긴 실행인가. `params` 는 [`RUN_METHOD`] 실행의 params 다. [`bundle`] 만 `inputs` 를 적는다.
+pub fn is_bundle(params: &Value) -> bool {
+    params.get("inputs").is_some()
+}
+
+/// 함께 맡긴 task 가운데 이 머신이 출력을 읽는 것.
+pub fn read_outside(params: &Value) -> BTreeSet<String> {
+    let slots = params.pointer("/definition/jobs/0/graph/tasks");
+    let slots = slots.and_then(Value::as_array).into_iter().flatten();
+    slots
+        .filter(|slot| slot["read_outside"] == true)
+        .filter_map(|slot| slot["id"].as_str().map(str::to_string))
+        .collect()
+}
+
 /// 맡은 머신에 낼 제출 요청(`agent.workflow_submit` 의 params). `params` 는 [`RUN_METHOD`] 실행의
-/// 해석된 params 다. 맡은 머신은 자기 workflow workspace 에서 돌린다.
+/// 해석된 params 다. 입력은 적어 둔 `inputs` 에 해석한 `input` 을 더한 것이다. 맡은 머신은 자기 workflow
+/// workspace 에서 돌린다.
 pub fn submission(params: &Value) -> Result<Value, String> {
     let definition = params
         .get("definition")
         .filter(|d| d.is_object())
         .cloned()
         .ok_or("the placed task has no definition")?;
-    if !definition
-        .pointer("/jobs/0/graph/tasks/0/task/command")
-        .is_some_and(Value::is_object)
-    {
+    let slots = definition.pointer("/jobs/0/graph/tasks");
+    let mut slots = slots.and_then(Value::as_array).into_iter().flatten();
+    if !slots.any(|slot| slot.pointer("/task/command").is_some_and(Value::is_object)) {
         return Err("the placed task definition has no command".into());
     }
     let mut request = json!({ "workflow": definition });
-    if let Some(input) = params.get("input") {
-        request["inputs"] = input.clone();
+    match (params.get("inputs"), params.get("input")) {
+        (Some(written), input) => {
+            let mut inputs = written.clone();
+            if let (Some(inputs), Some(Value::Object(input))) = (inputs.as_object_mut(), input) {
+                inputs.extend(input.clone());
+            }
+            request["inputs"] = inputs;
+        }
+        (None, Some(input)) => request["inputs"] = input.clone(),
+        (None, None) => {}
     }
     Ok(request)
 }

@@ -4,6 +4,7 @@
 //! 맡은 쪽은 상위가 넘긴 제출을 이 프로그램에 넣기 전에 요청 키를 적는다([`NetworkNodes::take_on`]).
 //! 마스터가 자기 자신에게 맡긴 것은 당겨 갈 상위가 없으므로 받은 항목 목록에 바로 둔다.
 
+use std::collections::BTreeSet;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
@@ -11,7 +12,7 @@ use serde_json::{Value, json};
 use tasty_network_nodes::placement::Failure;
 use tasty_network_nodes::results::WORKFLOW_KIND;
 use tasty_network_nodes::upward::{PushError, REPORT_BYTES};
-use tasty_network_nodes::{Progress, Report, WorkflowReports, WorkflowResults};
+use tasty_network_nodes::{Progress, Report, StopCause, WorkflowReports, WorkflowResults};
 
 use crate::service::lock;
 use crate::store::now_ms;
@@ -138,8 +139,13 @@ impl NetworkNodes {
 
     /// 마스터가 자기 자신에게 맡긴 workflow의 상태를 받은 항목 목록에 둔다. 두 파일 사이에 꺼지면 맡은 키가
     /// 남아 같은 상태를 다시 알리게 되는데, 끝난 결과는 한 번만 반영된다.
-    fn report_here(&self, me: &str, mut report: Report) -> Result<(), Refusal> {
-        report.shrink(REPORT_BYTES);
+    fn report_here(
+        &self,
+        me: &str,
+        mut report: Report,
+        needed: &BTreeSet<String>,
+    ) -> Result<(), Refusal> {
+        report.shrink(REPORT_BYTES, needed);
         let (key, ended) = (report.key.clone(), report.ended);
         self.with_inbox(|inbox| {
             inbox.add_own(me, WORKFLOW_KIND, json!(report));
@@ -166,7 +172,7 @@ impl WorkflowReports for NetworkNodes {
             .collect())
     }
 
-    fn report(&self, report: Report) -> Result<bool, String> {
+    fn report(&self, report: Report, needed: &BTreeSet<String>) -> Result<bool, String> {
         if self.stopped_by_shutdown(&report).map_err(text)? {
             return Ok(false);
         }
@@ -191,12 +197,12 @@ impl WorkflowReports for NetworkNodes {
         match master {
             None => Ok(false),
             Some(master) if master == me => {
-                self.report_here(&me, report).map_err(text)?;
+                self.report_here(&me, report, needed).map_err(text)?;
                 Ok(true)
             }
             Some(_) => self
                 .with_outbox(|outbox| {
-                    let kept = outbox.report(&me, report);
+                    let kept = outbox.report(&me, report, needed);
                     let changed = matches!(kept, Ok(true));
                     (kept, changed)
                 })
@@ -314,6 +320,16 @@ impl WorkflowResults for NetworkNodes {
     fn confirm_stop(&self, node: &str, key: &str) -> Result<(), String> {
         self.with_inbox(|inbox| ((), inbox.confirm_stop(node, key)))
             .map_err(text)
+    }
+
+    fn must_stop(&self, key: &str, cause: StopCause) -> Result<(), String> {
+        self.with_inbox(|inbox| ((), inbox.must_stop(cause, |known, _| known == key)))
+            .map_err(text)
+    }
+
+    fn stop_cause(&self, key: &str) -> Result<Option<StopCause>, String> {
+        let inbox = self.seen(|view| view.inbox.clone()).map_err(text)?;
+        Ok(inbox.expected.get(key).and_then(|one| one.stop))
     }
 
     fn stops_left(&self) -> Result<Vec<(String, String)>, String> {

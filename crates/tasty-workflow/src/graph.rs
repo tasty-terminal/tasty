@@ -25,7 +25,7 @@ impl<'a> JobGraph<'a> {
         };
         for slot in slots {
             graph.slots.insert(&slot.id, slot);
-            for target in slot.transitions.iter().flat_map(|t| t.targets()) {
+            for target in slot.selects() {
                 graph.controls.entry(target).or_default().push(&slot.id);
             }
             if let OnFailure::Fallback { task } = &slot.on_failure {
@@ -68,6 +68,38 @@ impl<'a> JobGraph<'a> {
         let mut out = self.sources(id);
         out.extend(self.controls_of(id));
         out
+    }
+
+    /// 간선으로 닿는 자리 전부. 순서로 기다리는 자리의 대신할 자리도 든다. 그 결과가 이 자리의 판정에 쓰인다.
+    pub fn touching(&self, id: &str) -> BTreeSet<String> {
+        let Some(slot) = self.slots.get(id) else {
+            return BTreeSet::new();
+        };
+        let mut out: BTreeSet<String> = self.incoming(id).into_iter().map(String::from).collect();
+        out.extend(self.mains_of(id).iter().map(|main| main.to_string()));
+        out.extend(self.fallback_of(id).map(String::from));
+        out.extend(slot.selects());
+        let covers = slot.depends_on.iter().filter_map(|d| self.fallback_of(d));
+        out.extend(covers.map(String::from));
+        out
+    }
+
+    /// `from` 이 `id` 의 앞 자리인가. 순서·값·전이·fallback 간선을 거슬러 간다.
+    pub fn precedes(&self, from: &str, id: &str) -> bool {
+        let mut seen: BTreeSet<&str> = BTreeSet::new();
+        let mut left: Vec<&str> = vec![id];
+        while let Some(at) = left.pop() {
+            let before = self.incoming(at).into_iter();
+            for source in before.chain(self.mains_of(at).iter().copied()) {
+                if source == from {
+                    return true;
+                }
+                if seen.insert(source) {
+                    left.push(source);
+                }
+            }
+        }
+        false
     }
 
     /// 서로를 기다려 영영 돌지 못하는 자리의 고리. 대신할 자리는 원래 자리가 끝나기를 기다리고, 원래

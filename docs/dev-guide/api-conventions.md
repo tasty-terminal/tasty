@@ -160,7 +160,7 @@ CLI 진입점이 없다고 판단하지 않는다. 인자를 맞추지 못해 �
 
 그래서 "release 표에 있는데 CLI 가 없다" 는 그 자체로 결함이 아니다. 아래가 현재 그런 메서드 전부이고, 각 행이 왜 그 기준 밖인지 또는 어떻게 이미 충족되는지를 적는다. **새로 그런 메서드를 만들면 여기에 행을 추가한다** — `tests/it/cli_method_table_parity.rs` 가 이 표와 실제 집합을 양방향으로 대조하므로, 빠뜨리면 테스트가 떨어진다. 아래 개수와, 사유 열이 "대신 이걸 쓰라" 고 든 명령이 실재하는지도 같은 가드가 본다. 개수는 표에서 파생되지 않는 값이라(마크다운 표는 스스로 세지 않는다) 행을 고칠 때 함께 고쳐야 하고, 안 고치면 그 가드가 실제 값을 알려준다.
 
-총 51개.
+총 52개.
 
 | 이유 | 메서드 | 왜 CLI 가 없나 |
 |---|---|---|
@@ -180,6 +180,7 @@ CLI 진입점이 없다고 판단하지 않는다. 인자를 맞추지 못해 �
 | plugin → host 서비스 †plugin-only | `webview.post_message` | 소유 플러그인이 직접 실은 현재 문서에만 JSON 이벤트를 요청한다. SurfaceWrite·Mutate이며 CLI와 외부 IPC로는 호출할 수 없다. [문서 수명과 상한](../design/systems/webview.md#페이지-메시지) |
 | plugin → host 서비스 †plugin-only | `webview.set_zoom` | plugin 이 **자기** WebView surface 의 실행 중 배율을 정한다. 대상이 caller plugin 소유의 WebView surface 여야 하고, 값은 설정에 쓰지 않는 그 plugin 의 임시값이라 CLI 호출자가 정할 값이 아니다([API 레퍼런스](../reference/api.md)) |
 | plugin → host 서비스 †plugin-only | `host.shared_buffer.create` | 응답이 main 채널 하나로 끝나지 않는다 — 공유 메모리 핸들(Unix fd / Windows HANDLE)이 그 plugin 프로세스의 **보조 채널**로 함께 전달되고, 받는 쪽은 그것을 자기 주소공간에 매핑한다. CLI 프로세스에는 그 채널도 매핑 대상도 없어 결과를 받을 수 없다 |
+| 마스터가 네트워크로 부른다 | `agent.workflow_fill` | 네트워크의 마스터가 요청 채널로, 이 머신에 맡긴 실행에 다른 머신에서 돈 task 가 끝난 모양을 채운다. 값은 마스터의 실행 기록에서 나오므로 셸에서 정할 것이 없다. 맡은 실행은 `tasty agent workflow-get` 으로 본다 |
 | CLI 가 다른 명령 안에서 부른다 | `agent.task_input_state` | `tasty agent task-await-input --wait` 가 대기를 연 뒤 이 메서드를 0.5초마다 읽어 답을 기다린다. 사람이나 에이전트가 대기를 볼 때는 `tasty agent task-get` 의 `input_wait`(열린 대기)와 `wait_closed`(실패·취소로 끝난 실행의 마지막 대기가 닫힌 이유)를 읽는다([agent runner — 입력 대기](agent-runner.md#입력-대기)) |
 | CLI 가 다른 명령 안에서 부른다 | `agent.task_references` | `tasty agent task-def-delete` 가 task 를 지우기 전에, 켜져 있는 호스트에서 그 task 를 쓰는 workflow 실행을 이 메서드로 묻는다 |
 | CLI 가 다른 명령 안에서 부른다 | `network.configure_status` | `tasty tool network configure` 와 `tasty tool network labels refresh` 가 일을 시작한 뒤 이 메서드를 0.2초마다 읽어 끝난 상태를 출력한다. 구성의 결과로 저장된 그래프는 `tasty tool network show` 로 본다 |
@@ -268,7 +269,7 @@ arm(gui 창 라우터)이 있어 `plugin_only` 표식을 달지 않는다. 그�
 | `-32020` | attach.*, terminal 점유 | 다른 소유자가 이미 점유했다 |
 | `-32021` | attach.release | 해제하지 못했다(점유자가 아니다 등) |
 | `-32025` | agent.task_answer · agent.task_await_input | 입력 대기의 답이나 선언을 받지 않았다. `data` 에 `reason`·`task_id`. 답은 `not_waiting`·`already_answered`·`wait_closed`·`self_answer`·`invalid_answer` 와 `wait_id`, 사유에 따라 `closed`·`answer`·`by`. 선언은 `not_running`·`stale_attempt`·`unsupported_kind`·`input_wait_open`(`wait_id`)·`invalid_wait` |
-| `-32023` | agent.* | workflow 실행이나 자리가 요청을 받지 않았다. `data` 에 `reason`(`run_not_found`·`slot_not_found`·`job_not_open`·`job_result_frozen`·`slot_state`·`fallback_ran`·`not_selected`·`child_run_open`·`run_open`·`child_run`·`task_run_gone`)·`run_id`·`slot` |
+| `-32023` | agent.* | workflow 실행이나 자리가 요청을 받지 않았다. `data` 에 `reason`(`run_not_found`·`slot_not_found`·`job_not_open`·`job_result_frozen`·`slot_state`·`fallback_ran`·`not_selected`·`child_run_open`·`run_open`·`child_run`·`task_run_gone`·`bundle_open`·`element_returned`)·`run_id`·`slot` |
 | `-32026` | network.* | 네트워크 노드 요청을 받지 않았다. `data` 에 `reason`(`not_master`·`configure_running`·`unknown_config`·`no_device_key`·`no_data_home`·`machines_unreadable`·`graph_unreadable`·`state_loading`·`configure_not_started`·`bad_max_response`·`bad_under`·`bad_node`·`membership_unreadable`). 노드 사이의 요청 채널에서는 `membership_unsaved`·`other_network`·`not_parent`·`not_member`·`not_below`·`relay_not_sent`·`relay_no_answer`·`outbox_unusable`·`inbox_unusable`·`item_too_large`·`store_not_durable` 도 쓴다 |
 | `-32040` | passkey.*, remote.profile.* | 이름으로 찾지 못했다 |
 | `-32041` | remote.profile.* | 이름이 이미 쓰인다 |

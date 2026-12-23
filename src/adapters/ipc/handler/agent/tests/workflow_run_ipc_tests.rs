@@ -79,6 +79,35 @@ fn a_submitted_run_answers_with_its_slots_and_is_found_by_its_request_key() {
     assert_eq!(found("other")["total"], 0);
 }
 
+/// 맡긴 쪽이 묻는 모양. 위로 올리는 것처럼 자리마다의 상태를 싣고 큰 출력은 뺀다.
+#[test]
+fn a_run_can_be_read_in_the_shape_it_is_reported_in() {
+    let mut host = Host::new();
+    let submitted = submit_keyed(&mut host, "read-as-a-report");
+    let run_id = submitted["run_id"].as_str().expect("run id");
+    let asked = json!({ "run_id": run_id, "report": true });
+    let answer = host.ok("agent.workflow_get", asked.clone());
+    let report = &answer["report"];
+    assert_eq!(
+        (&report["key"], &report["ended"]),
+        (&json!("read-as-a-report"), &json!(false))
+    );
+    assert_eq!(report["slots"]["review"]["state"], "requested");
+    assert_eq!(report["slots"]["decide"]["state"], "pending");
+    assert!(answer.get("workflow").is_none());
+
+    let review = host.requested(run_id, "review");
+    succeed(&mut host, &review);
+    host.until(|h| (h.slot(run_id, "review").state == SlotState::Succeeded).then_some(()));
+    let report = host.ok("agent.workflow_get", asked)["report"].clone();
+    assert_eq!(report["slots"]["review"]["state"], "succeeded");
+
+    let none = json!({ "run_id": "w-none", "report": true });
+    assert_eq!(host.refused("agent.workflow_get", none).0, -32023);
+    let wrong = json!({ "run_id": run_id, "report": "yes" });
+    assert_eq!(host.refused("agent.workflow_get", wrong).0, -32602);
+}
+
 /// 같은 키로 다시 보낸 제출은 처음의 답을 받고 실행을 더 만들지 않는다.
 #[test]
 fn a_submission_sent_again_with_its_key_makes_one_run() {

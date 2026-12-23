@@ -67,6 +67,8 @@ pub enum SlotWork {
     Call {
         job: String,
     },
+    /// 다른 곳에서 돌고 끝난 모양만 받는다.
+    Given,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

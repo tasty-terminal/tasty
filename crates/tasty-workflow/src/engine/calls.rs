@@ -197,8 +197,8 @@ impl Batch<'_> {
         let local = self.view(run_id)?.run.local;
         let mut opened = Vec::with_capacity(checked.len());
         for (i, inputs) in checked.into_iter().enumerate() {
-            let mut child = self.new_run(call.template.clone(), inputs)?;
-            child.local |= local;
+            let local = local || call.template.local;
+            let mut child = self.new_run(call.template.clone(), inputs, local)?;
             child.parent = Some(Parent {
                 run_id: run_id.to_string(),
                 slot_id: slot_id.to_string(),
@@ -261,14 +261,20 @@ impl Batch<'_> {
             })
             .map(|s| (s.id.clone(), matches!(s.work, Work::Call(_))))
             .collect();
+        // 안의 자리가 모두 기다리는 중이어도 맡긴 실행은 열려 있다.
+        let out = view.bundles.values().filter(|rec| rec.is_out());
+        let out: Vec<String> = out.map(|rec| rec.bundle_id.clone()).collect();
         for (slot, calls) in open {
             if calls {
                 self.slot_mut(run_id, &slot)?
                     .finish(SlotState::Cancelled, now);
                 self.cancel_children(run_id, &slot)?;
-            } else {
+            } else if self.view(run_id)?.bundle(&slot).is_none() {
                 self.ask(Ask::Stop, run_id, &slot);
             }
+        }
+        for bundle in out {
+            self.ask(Ask::Stop, run_id, &bundle);
         }
         Ok(())
     }

@@ -641,8 +641,15 @@ pub fn finalize_result(task: &Task, reported: &TaskResult) -> TypedResult {
     if let Some(error) = &reported.error {
         let code = match task.command {
             TaskCommand::Agent { .. } => FailureCode::parse_message(error),
-            // 입력 대기의 기한 초과는 어느 종류든 같은 코드로 남는다.
-            _ => FailureCode::parse_message(error).filter(|c| *c == FailureCode::InputTimeout),
+            // 입력 대기의 기한 초과와, 받을 수 있을 때만 받기로 한 실행을 받지 못한 것은 어느 종류든 같은 코드로
+            // 남는다.
+            _ => FailureCode::parse_message(error).filter(|code| match code {
+                FailureCode::InputTimeout => true,
+                FailureCode::AdmissionBusy => {
+                    super::placed::wants_immediate_admission(&task.metadata)
+                }
+                _ => false,
+            }),
         };
         let stage = match code {
             Some(FailureCode::ResultMissing) => FailureStage::OutputValidation,

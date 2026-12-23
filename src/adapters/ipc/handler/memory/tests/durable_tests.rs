@@ -404,6 +404,10 @@ fn a_fallback_store_does_not_say_that_a_run_is_absent() {
             json!({ "run_id": "w-1", "slot": "a" }),
         ),
         (
+            "agent.workflow_fill",
+            json!({ "run_id": "w-1", "inputs": {} }),
+        ),
+        (
             "agent.workflow_delete",
             json!({ "run_id": "w-1", "dry_run": true }),
         ),

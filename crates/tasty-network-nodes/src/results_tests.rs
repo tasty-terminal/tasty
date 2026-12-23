@@ -56,11 +56,11 @@ fn hear(inbox: &mut Inbox, origin: &str, seq: u64, report: &Report) {
 fn the_largest_outputs_are_emptied_first_and_their_size_is_kept() {
     let mut fits = with_outputs(&[("a", 100), ("b", 300)]);
     let whole = fits.clone();
-    fits.shrink(bytes_of(&whole));
+    fits.shrink(bytes_of(&whole), &BTreeSet::new());
     assert_eq!(fits, whole);
 
     let mut cut = with_outputs(&[("a", 300), ("b", 500), ("c", 300), ("d", 20)]);
-    cut.shrink(500);
+    cut.shrink(500, &BTreeSet::new());
     assert!(bytes_of(&cut) <= 500);
     let doc = &cut.jobs["main"];
     assert_eq!(doc["outputs"]["a"], Value::Null);
@@ -83,7 +83,11 @@ fn a_result_above_the_item_limit_is_carried_without_its_large_output() {
     let mut outbox = Outbox::default();
     outbox.entrusted.insert("k".into(), "m".into());
     let large = usize::try_from(ITEM_BYTES).unwrap();
-    let kept = outbox.report("l", with_outputs(&[("big", large), ("small", 10)]));
+    let kept = outbox.report(
+        "l",
+        with_outputs(&[("big", large), ("small", 10)]),
+        &BTreeSet::new(),
+    );
     assert_eq!(kept, Ok(true));
     let carried: Report = serde_json::from_value(outbox.items[0].carried.body.clone()).unwrap();
     assert!(bytes_of(&carried) <= REPORT_BYTES);
@@ -98,11 +102,23 @@ fn a_result_above_the_item_limit_is_carried_without_its_large_output() {
 #[test]
 fn only_an_entrusted_workflow_is_carried_and_nothing_after_its_end() {
     let mut outbox = Outbox::default();
-    assert_eq!(outbox.report("l", report("k", true)), Ok(false));
+    assert_eq!(
+        outbox.report("l", report("k", true), &BTreeSet::new()),
+        Ok(false)
+    );
     outbox.entrusted.insert("k".into(), "m".into());
-    assert_eq!(outbox.report("l", report("k", false)), Ok(true));
-    assert_eq!(outbox.report("l", report("k", true)), Ok(true));
-    assert_eq!(outbox.report("l", report("k", true)), Ok(false));
+    assert_eq!(
+        outbox.report("l", report("k", false), &BTreeSet::new()),
+        Ok(true)
+    );
+    assert_eq!(
+        outbox.report("l", report("k", true), &BTreeSet::new()),
+        Ok(true)
+    );
+    assert_eq!(
+        outbox.report("l", report("k", true), &BTreeSet::new()),
+        Ok(false)
+    );
     assert_eq!(outbox.items.len(), 2);
     assert!(outbox.entrusted.is_empty());
 }
@@ -162,10 +178,16 @@ fn an_item_of_another_master_is_passed_over_and_no_ack_removes_it() {
     let debug = |seq| ("debug".to_string(), seq);
     let mut outbox = Outbox::default();
     outbox.entrusted.insert("k".into(), "m".into());
-    assert_eq!(outbox.report("l", report("k", false)), Ok(true));
+    assert_eq!(
+        outbox.report("l", report("k", false), &BTreeSet::new()),
+        Ok(true)
+    );
     // 앞 네트워크에서 실어 보냈지만 확인받지 못했다.
     assert_eq!(page(&mut outbox, "m", 0), (vec![state(1)], 1));
-    assert_eq!(outbox.report("l", report("k", true)), Ok(true));
+    assert_eq!(
+        outbox.report("l", report("k", true), &BTreeSet::new()),
+        Ok(true)
+    );
 
     // 새 네트워크에서는 싣지 않는다. 실을 것이 없으면 목록도 바뀌지 않는다.
     let before = outbox.clone();
@@ -225,7 +247,10 @@ fn an_end_too_large_without_its_outputs_keeps_its_state_and_the_original_size() 
     };
     let mut outbox = Outbox::default();
     outbox.entrusted.insert("k".into(), "m".into());
-    assert_eq!(outbox.report("l", whole.clone()), Ok(true));
+    assert_eq!(
+        outbox.report("l", whole.clone(), &BTreeSet::new()),
+        Ok(true)
+    );
     assert!(outbox.entrusted.is_empty());
     let carried: Report = serde_json::from_value(outbox.items[0].carried.body.clone()).unwrap();
     let marked = Report {
@@ -243,7 +268,7 @@ fn a_cut_report_never_passes_the_limit_and_keeps_its_jobs_while_they_fit() {
     let mut emptied = whole.clone();
     for limit in (100..bytes_of(&whole)).rev() {
         let mut cut = whole.clone();
-        cut.shrink(limit);
+        cut.shrink(limit, &BTreeSet::new());
         assert!(bytes_of(&cut) <= limit, "{limit}");
         if cut.too_large.is_none() {
             emptied = cut;
@@ -271,4 +296,123 @@ fn an_end_behind_an_item_that_waits_is_heard_when_it_is_stored() {
     inbox.take("h", &response);
     assert_eq!(inbox.progress("k"), Progress::Ended(report("k", true)));
     assert_eq!(inbox.waiting, [blocked]);
+}
+
+fn ended_slot(state: &str, bytes: usize) -> Value {
+    json!({"state": state, "attempt_id": "t#1", "output": {"value": "x".repeat(bytes)},
+        "error": {"kind": "k", "message": "m"}})
+}
+
+/// 자리마다의 상태도 싣는다. 줄일 때는 아무도 읽지 않는 자리의 출력, job의 출력, 읽는 자리의 출력 순서다.
+#[test]
+fn the_outputs_of_tasks_nobody_reads_go_first_and_those_that_are_read_go_last() {
+    let mut whole = with_outputs(&[("a", 900)]);
+    let slots = [("read", 1000), ("small", 100), ("unread", 300)];
+    whole.slots = slots
+        .map(|(id, bytes)| (id.to_string(), ended_slot("succeeded", bytes)))
+        .into();
+    let needed = BTreeSet::from(["read".to_string()]);
+    let left = |limit: u64| {
+        let mut cut = whole.clone();
+        cut.shrink(limit, &needed);
+        assert!(bytes_of(&cut) <= limit, "{limit}");
+        for slot in cut.slots.values() {
+            assert_eq!(
+                (&slot["state"], &slot["attempt_id"]),
+                (&json!("succeeded"), &json!("t#1"))
+            );
+            assert_eq!(slot["error"]["message"], "m");
+        }
+        let mut left: Vec<&str> = cut
+            .slots
+            .iter()
+            .filter(|(_, slot)| !slot["output"].is_null())
+            .map(|(id, _)| id.as_str())
+            .collect();
+        if !cut.jobs.is_empty() && !cut.jobs["main"]["outputs"]["a"].is_null() {
+            left.push("job");
+        }
+        (left.join(" "), cut.too_large)
+    };
+    let all = bytes_of(&whole);
+    let kept = |ids: &str| (ids.to_string(), None);
+    assert_eq!(left(all), kept("read small unread job"));
+    assert_eq!(left(all - 1), kept("read small job"));
+    assert_eq!(left(all - 400), kept("read job"));
+    assert_eq!(left(all - 600), kept("read"));
+    assert_eq!(left(all - 1600), kept(""));
+    assert_eq!(left(200), (String::new(), Some(all)));
+}
+
+#[test]
+fn an_older_state_of_the_tasks_that_was_not_sent_yet_is_replaced() {
+    let mut outbox = Outbox::default();
+    for key in ["k", "other"] {
+        outbox.entrusted.insert(key.into(), "m".into());
+    }
+    let with = |key: &str, state: &str, ended: bool| Report {
+        slots: [("a".to_string(), ended_slot(state, 1))].into(),
+        ..report(key, ended)
+    };
+    let mut put = |report: Report| {
+        assert_eq!(outbox.report("l", report, &BTreeSet::new()), Ok(true));
+        let items = outbox.items.iter().map(|item| {
+            let body = &item.carried.body;
+            let state = body["slots"]["a"]["state"].as_str().unwrap_or("-");
+            format!("{}={state}", body["key"].as_str().unwrap())
+        });
+        let items = items.collect::<Vec<_>>().join(" ");
+        // 보낸 것은 `ack`가 올 때까지 남는다.
+        if items == "k=- k=second other=first" {
+            outbox.page("m", 0, PAGE_BYTES, 1);
+        }
+        items
+    };
+    assert_eq!(put(report("k", false)), "k=-");
+    assert_eq!(put(with("k", "first", false)), "k=- k=first");
+    assert_eq!(put(with("k", "second", false)), "k=- k=second");
+    assert_eq!(
+        put(with("other", "first", false)),
+        "k=- k=second other=first"
+    );
+    assert_eq!(
+        put(with("k", "third", false)),
+        "k=- k=second other=first k=third"
+    );
+    assert_eq!(
+        put(with("k", "ended", true)),
+        "k=- k=second other=first k=ended"
+    );
+}
+
+#[test]
+fn values_are_split_into_parts_that_fit_without_losing_an_output() {
+    let slot = |bytes: usize| json!({"state": "succeeded", "output": "x".repeat(bytes)});
+    let all: BTreeMap<String, Value> = (0..7)
+        .map(|at| (format!("t{at}"), slot(10 * at + 1)))
+        .collect();
+    let size = |part: &BTreeMap<String, Value>| serde_json::to_vec(part).unwrap().len() as u64;
+    let largest = size(&[("t6".to_string(), all["t6"].clone())].into());
+    for limit in largest..=size(&all) {
+        let parts = split_slots(all.clone(), limit);
+        assert!(parts.iter().all(|part| size(part) <= limit));
+        // 앞 부분에 들 수 있던 것을 새 부분으로 넘기지 않는다.
+        for pair in parts.windows(2) {
+            let mut joined = pair[0].clone();
+            joined.extend(pair[1].clone().into_iter().take(1));
+            assert!(size(&joined) > limit);
+        }
+        let joined: BTreeMap<String, Value> = parts.into_iter().flatten().collect();
+        assert_eq!(joined, all);
+    }
+    assert_eq!(split_slots(all.clone(), size(&all)).len(), 1);
+    assert!(split_slots(BTreeMap::new(), 10).is_empty());
+
+    // 하나만으로 넘는 값은 상태만 남는다.
+    let small = slot(1);
+    let mixed = [("a", slot(500)), ("b", small.clone())];
+    let mixed = mixed.map(|(id, slot)| (id.to_string(), slot)).into();
+    let parts: BTreeMap<String, Value> = split_slots(mixed, 100).into_iter().flatten().collect();
+    assert_eq!(parts["a"], json!({"state": "succeeded"}));
+    assert_eq!(parts["b"], small);
 }

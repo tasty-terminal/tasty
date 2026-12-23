@@ -2,6 +2,7 @@
 
 use serde_json::{Value, json};
 
+use super::given_tests::step;
 use super::support::*;
 use crate::*;
 
@@ -63,7 +64,11 @@ fn a_record_from_another_machine_becomes_a_finished_run_without_running() {
     // 다시 확인해도 도는 것이 없고 색인도 맞다.
     w.reconcile();
     assert_eq!(w.view("moved").run.state, RunState::Finished);
-    assert!(w.engine().retry_slot("moved", "then").is_err());
+    assert!(
+        w.engine()
+            .retry_slot("moved", "then", &mut Report::default())
+            .is_err()
+    );
     w.check_indexes();
 }
 
@@ -90,4 +95,34 @@ fn a_record_is_kept_from_the_time_it_was_received() {
     let since = |w: &World, cutoff| received_since(&w.disk, cutoff).expect("read");
     assert_eq!(since(&w, 49), ["key".to_string()].into());
     assert!(since(&w, 50).is_empty());
+}
+
+/// 이 머신에서 돌았으면 함께 맡겼을 정의도, 옮겨 온 실행에는 맡긴 기록이 없다. 그대로 읽히고 재시도는 거절된다.
+#[test]
+fn a_record_of_steps_that_share_a_machine_keeps_no_entrusted_run() {
+    let shared = one_job(vec![
+        step("make", json!({})),
+        step(
+            "then",
+            json!({"depends_on": ["make"], "same_machine_as": "make"}),
+        ),
+    ]);
+    let mut elsewhere = World::new();
+    let run = elsewhere.submit(local(shared.clone()));
+    elsewhere.done(&run, "make", json!(true));
+    elsewhere.fail(&run, "then");
+    let finished = FinishedRun::of(&elsewhere.view(&run)).expect("a finished run");
+
+    let mut w = World::with_a_machine();
+    let placed = w.submit(shared.clone());
+    assert_eq!(w.view(&placed).bundles.len(), 1);
+    keep(&mut w, "moved", &shared, finished).expect("kept");
+    let view = w.view("moved");
+    assert!(view.run.bundles.is_empty() && view.bundles.is_empty());
+    w.reconcile();
+    assert_eq!(w.state("moved", "make"), SlotState::Succeeded);
+    assert_eq!(w.state("moved", "then"), SlotState::Failed);
+    let mut report = Report::default();
+    assert!(w.engine().retry_slot("moved", "then", &mut report).is_err());
+    w.check_indexes();
 }

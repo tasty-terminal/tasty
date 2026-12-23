@@ -3,7 +3,8 @@
 //!
 //! 엔진의 알림은 저장소가 잠깐 답하지 못하면 사라질 수 있다. 그래서 켠 뒤의 확인을 마친 다음에도
 //! [`CHECK_EVERY`]마다 아직 끝났다고 올리지 않은 키의 실행을 읽는다. 키의 실행 id를 기억해 그 실행의 기록만
-//! 읽으므로 드는 일은 그런 키의 수에만 비례한다.
+//! 읽으므로 드는 일은 그런 키의 수에만 비례한다. 자리가 둘 이상인 실행은 자리의 상태도 견줘 올리지 못한 것이 있으면
+//! 올린다. 맡긴 쪽이 그 자리의 결과로 다른 자리를 돌리고, 이 실행이 다시 그것을 기다릴 수 있다.
 //!
 //! 바로 받을 수 있을 때만 받는 제출은 실행을 만든 뒤에 접수를 정한다. 정할 때까지 그 실행의 변화는 올리지 않고
 //! 들고 있으며, 받지 않기로 하면 버리고 맡은 키를 지운다([`ReportUp::undecided`]). 정하는 중에 꺼졌다 켜지면 그
@@ -12,14 +13,16 @@
 //!
 //! 올리는 일은 디스크에 쓰므로 엔진 스레드가 아니라 전용 스레드 하나가 받은 순서대로 한다.
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use tasty_memory::writer::MemoryAccess;
+use tasty_network_nodes::upward::REPORT_BYTES;
 use tasty_network_nodes::{Report, WorkflowReports};
-use tasty_workflow::RunState;
+use tasty_workflow::{RunState, SlotReport};
 use tasty_workflow_runtime::{RunChange, RunObserver, read};
 
 /// 간격.
@@ -108,7 +111,9 @@ impl Drop for Deciding {
     }
 }
 
+/// 위로 올리는 모양. 자리의 상태를 글로 바꾸지 못하는 일은 없지만, 그러면 그 자리는 없는 것으로 올린다.
 fn report(key: String, change: RunChange) -> Report {
+    let slots = change.slots.into_iter();
     let ended = change.state == RunState::Finished;
     Report {
         key,
@@ -116,7 +121,18 @@ fn report(key: String, change: RunChange) -> Report {
         ended,
         jobs: change.jobs,
         too_large: None,
+        slots: slots
+            .filter_map(|(id, slot)| Some((id, serde_json::to_value(slot).ok()?)))
+            .collect(),
     }
+}
+
+/// 맡긴 쪽이 직접 물었을 때의 답. 위로 올리는 것과 같은 모양이고 같은 크기 안에 든다.
+pub fn asked(change: RunChange) -> Report {
+    let read = change.read_outside.clone();
+    let mut report = report(change.request_key.clone().unwrap_or_default(), change);
+    report.shrink(REPORT_BYTES, &read);
+    report
 }
 
 impl ReportUp {
@@ -151,6 +167,7 @@ impl ReportUp {
             held: BTreeMap::new(),
             places: BTreeMap::new(),
             changes: VecDeque::new(),
+            told: RefCell::default(),
         };
         Self {
             messages,
@@ -235,6 +252,8 @@ struct Worker {
     places: BTreeMap<String, Place>,
     /// 올릴 차례를 기다리는 것. 뒤의 것은 앞의 것을 올린 뒤에 올린다. 앞의 것이 막히면 함께 기다린다.
     changes: VecDeque<Due>,
+    /// 요청 키마다 마지막으로 올린, 끝나지 않은 실행의 자리의 상태.
+    told: RefCell<BTreeMap<String, BTreeMap<String, SlotReport>>>,
 }
 
 impl Worker {
@@ -346,7 +365,12 @@ impl Worker {
             return self.reports.not_taken(key, &change.run_id);
         }
         let report = report(key.to_string(), change.clone());
-        self.reports.report(report).map(drop)
+        self.reports.report(report, &change.read_outside)?;
+        if change.state == RunState::Open && !change.slots.is_empty() {
+            let mut told = self.told.borrow_mut();
+            told.insert(key.to_string(), change.slots.clone());
+        }
+        Ok(())
     }
 
     fn line_up(&mut self, change: RunChange) {
@@ -392,6 +416,7 @@ impl Worker {
             }
         };
         self.places.retain(|key, _| keys.contains(key));
+        self.told.borrow_mut().retain(|key, _| keys.contains(key));
         for key in &keys {
             if let Err(why) = self.settle(key, false) {
                 tracing::warn!(%key, %why, "an entrusted workflow could not be checked");
@@ -399,7 +424,8 @@ impl Worker {
         }
     }
 
-    /// 맡은 키 하나의 실행을 읽는다. 끝났으면 올리고 열려 있으면 그대로 둔다. 없으면 켠 뒤의 확인(`starting`)에서만
+    /// 맡은 키 하나의 실행을 읽는다. 끝났거나 자리의 상태가 마지막으로 올린 것과 다르면 올리고, 아니면
+    /// 그대로 둔다. 없으면 켠 뒤의 확인(`starting`)에서만
     /// 잊는다. 그 뒤에는 제출이 아직 실행을 만들지 않은 것일 수 있다.
     fn settle(&mut self, key: &str, starting: bool) -> Result<(), String> {
         let place = self.places.get(key).cloned();
@@ -427,7 +453,8 @@ impl Worker {
         }
         let place = Place::Run(change.run_id.clone());
         self.places.insert(key.to_string(), place);
-        if change.state == RunState::Finished {
+        let untold = !change.slots.is_empty() && self.told.borrow().get(key) != Some(&change.slots);
+        if change.state == RunState::Finished || untold {
             self.send(key, &change)?;
         }
         Ok(())

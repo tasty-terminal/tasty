@@ -113,7 +113,7 @@ fn run_id_param(params: &Value, id: &Value) -> Result<String, JsonRpcResponse> {
         .ok_or_else(|| JsonRpcResponse::invalid_params(id.clone(), "Missing required 'run_id'"))
 }
 
-/// `{run_id}`.
+/// `{run_id, report?}`. `report` 가 참이면 위로 올리는 것과 같은 모양의 상태만 낸다.
 pub fn handle_workflow_get(
     core: &AppServices,
     engine: &mut EngineMut<'_>,
@@ -125,6 +125,26 @@ pub fn handle_workflow_get(
         Ok(run_id) => run_id,
         Err(e) => return e,
     };
+    let as_report = match params.get("report") {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(asked)) => *asked,
+        Some(_) => return JsonRpcResponse::invalid_params(id, "'report' must be a boolean"),
+    };
+    if as_report {
+        return reply_read(
+            core,
+            id,
+            params,
+            move |mem| {
+                let change = read::change(&*mem, &run_id)?;
+                Ok(change.ok_or_else(|| Error::RunNotFound(run_id.clone()))?)
+            },
+            |_, id, change| {
+                let report = crate::adapters::workflow_reports::asked(change);
+                JsonRpcResponse::success(id, json!({ "report": report }))
+            },
+        );
+    }
     let (tasks, scope) = (core.tasks.clone(), engine.task_scope.clone());
     reply_read(
         core,

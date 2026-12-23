@@ -89,7 +89,10 @@ impl HostExecutor {
         };
         match session {
             AgentSession::Existing { surface_id } => Ok(handle(*surface_id, Some(text))),
-            AgentSession::FromInput { pointer } => {
+            AgentSession::FromInput {
+                pointer,
+                close_when_done,
+            } => {
                 let input = task
                     .input_snapshot
                     .as_ref()
@@ -97,6 +100,9 @@ impl HostExecutor {
                     .unwrap_or_default();
                 let surface =
                     agent::session_from_input(&input, pointer, provider).map_err(unavailable)?;
+                if *close_when_done {
+                    self.closing.wanted.insert(task.id.clone());
+                }
                 if self.provider_state(provider, surface).as_deref() == Some("exited") {
                     return Err(unavailable(format!(
                         "session from_input: surface {surface} is closed"
@@ -354,6 +360,7 @@ impl HostExecutor {
         if self.ctx.agent_turns.bind(*surface_id, binding).is_err() {
             return PollOutcome::Active;
         }
+        self.closing.take_over(task_id, *surface_id);
         let method = format!("{provider}.tell");
         let sent = self.ctx.dispatch_plugin_keeping_late_answer(
             &method,
@@ -370,6 +377,7 @@ impl HostExecutor {
             // 큐에서 기다리다 만료된 지시는 전달되지 않았다. 묶음을 풀고 다음 poll 에서 다시 본다.
             Err(LateCall::Failed(PluginCallError::Inject(e @ InjectError::Expired(_)))) => {
                 self.ctx.agent_turns.release(task_id);
+                self.closing.give_back(task_id);
                 if deadline_ms.is_some_and(|d| now >= d) {
                     return PollOutcome::Failed(
                         FailureCode::TimedOut.message(format!("{method}: {e}")),

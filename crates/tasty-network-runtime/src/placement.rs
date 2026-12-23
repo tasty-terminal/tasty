@@ -14,7 +14,7 @@ use tasty_network_nodes::offer::{Can, PoolView, judge};
 use tasty_network_nodes::placement::{Candidate, Choice, Failure, Found, Submitted};
 use tasty_network_nodes::weight::order;
 use tasty_network_nodes::{
-    HOLDS_METHOD, Needs, NodeState, OFFER_METHOD, Offer, Weight, WorkflowNodes,
+    HOLDS_METHOD, Needs, NodeState, OFFER_METHOD, Offer, Report, Weight, WorkflowNodes,
 };
 use tasty_settings::NetworkRole;
 use tasty_utils::local_path::LocalPathExt as _;
@@ -36,6 +36,8 @@ const INVALID_PARAMS: i64 = -32602;
 const NOT_CONNECTED: &str = "that node is not a connected node of the stored graph";
 /// workflow 요청을 받지 않았다. 까닭은 `data.reason`에 있다.
 const WORKFLOW_REFUSED: i64 = -32023;
+
+const NO_RUN: &str = "the machine has no workflow for that request yet";
 
 /// 후보 하나와 그 노드가 적은 라벨.
 struct Listed {
@@ -342,6 +344,10 @@ impl NetworkNodes {
     }
 }
 
+fn no_labels(needs: &Needs) -> String {
+    format!("no connected machine has the labels {:?}", needs.labels())
+}
+
 /// 후보마다의 답을 맡겨 볼 순서로 바꾼다.
 fn rank(
     offers: Vec<(Candidate, Result<Offer, Failure>)>,
@@ -377,6 +383,40 @@ fn rank(
 }
 
 impl WorkflowNodes for NetworkNodes {
+    fn fill(&self, node: &str, key: &str, inputs: &Value) -> Result<(), Failure> {
+        let id = self
+            .known(node, key)?
+            .ok_or_else(|| Failure::NotSent(NO_RUN.into()))?;
+        let params = json!({ "run_id": id, "inputs": inputs });
+        self.ask(node, "agent.workflow_fill", params, None, REQUEST_WAIT)
+            .map(drop)
+    }
+
+    fn cancel_slot(&self, node: &str, key: &str, slot: &str) -> Result<(), Failure> {
+        let id = self
+            .known(node, key)?
+            .ok_or_else(|| Failure::NotSent(NO_RUN.into()))?;
+        let params = json!({ "run_id": id, "slot": slot });
+        match self.ask(node, "agent.workflow_cancel", params, None, REQUEST_WAIT) {
+            // 이미 끝난 자리다.
+            Err(Failure::Answered {
+                code: WORKFLOW_REFUSED,
+                data: Some(data),
+                ..
+            }) if data["reason"] == "slot_state" => Ok(()),
+            answer => answer.map(drop),
+        }
+    }
+
+    fn possible(&self, needs: &Needs) -> Result<(), String> {
+        // 읽지 못했거나 아직 아무 머신도 모르면 없다고 하지 않는다.
+        let known = self.candidates().unwrap_or_default();
+        if known.is_empty() || known.iter().any(|one| needs.labels_fit(&one.labels)) {
+            return Ok(());
+        }
+        Err(no_labels(needs))
+    }
+
     fn is_master(&self) -> bool {
         self.settings().role == NetworkRole::Master
     }
@@ -436,7 +476,7 @@ impl WorkflowNodes for NetworkNodes {
                      lacks one of the labels {labels:?}"
                 )
             } else {
-                format!("no connected machine has the labels {labels:?}")
+                no_labels(needs)
             });
         }
         // 한 노드가 답하지 않는 동안 다른 노드의 답을 미루지 않는다.
@@ -496,6 +536,18 @@ impl WorkflowNodes for NetworkNodes {
         self.known(node, key)?
             .map(|id| self.view(node, &id))
             .transpose()
+    }
+
+    fn read_report(&self, node: &str, key: &str) -> Result<Option<Report>, Failure> {
+        let method = "agent.workflow_get";
+        let Some(id) = self.known(node, key)? else {
+            return Ok(None);
+        };
+        let params = json!({ "run_id": id, "report": true });
+        let mut answer = self.ask(node, method, params, None, REQUEST_WAIT)?;
+        serde_json::from_value(answer["report"].take())
+            .map(Some)
+            .map_err(|_| unexpected(method))
     }
 
     fn cancel(&self, node: &str, key: &str) -> Result<(), Failure> {

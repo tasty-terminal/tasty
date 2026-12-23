@@ -1,6 +1,7 @@
 //! 작업 출력 캡처와 실행 결과의 직렬화·저장·조회.
 
 use super::run_stop::HANDLE_STARTED_AT_FIELD;
+use super::store_keys::delete_slots;
 use super::*;
 
 /// 출력 뒤쪽의 실패 요약을 보존한다. 앞부분의 오류는 빠질 수 있으며 ANSI escape는 유지한다.
@@ -221,6 +222,10 @@ pub(crate) fn evict_handle_key(ctx: &RunnerContext, _workspace_id: u32, task_id:
 pub(crate) fn evict_task_side_keys(ctx: &RunnerContext, workspace_id: u32, task_id: &str) {
     evict_handle_key(ctx, workspace_id, task_id);
     evict_run_result(ctx, workspace_id, task_id);
+    let id = task_id.to_string();
+    if let Err(e) = ctx.with_memory(move |mem| delete_slots(mem, &id)) {
+        tracing::warn!("evict slots {task_id}: {e}");
+    }
 }
 
 /// [`evict_task_side_keys`]를 받은 저장소에서 한다. 키마다 실패를 로그로 남기고 다음 키로 간다.
@@ -238,6 +243,9 @@ pub(crate) fn evict_task_side_keys_in(
         if let Err(e) = mem.delete(HOST_OWNER, &scope, &key, None) {
             tracing::warn!("evict {key}: {e}");
         }
+    }
+    if let Err(e) = delete_slots(mem, task_id) {
+        tracing::warn!("evict slots {task_id}: {e}");
     }
 }
 

@@ -95,30 +95,21 @@ fn a_local_workflow_is_called_only_from_a_local_workflow() {
     );
 }
 
+/// 세션을 읽는 자리는 앞 자리와 한 묶음이므로 받는다. job 을 넘는 세션은 묶이지 않는다.
 #[test]
-fn a_session_is_read_only_inside_a_local_workflow() {
-    let from = |id: &str| json!({"from_task": id, "read": "session"});
-    let reads = vec![agent("ask"), reads_session("next", from("ask"))];
-    let at = "/jobs/0/graph/tasks";
-    let first = format!("{at}/1/bindings/talk/read");
-    only_local(one_job(reads.clone()), Value::Null, &first);
-    // 하위 정의 안의 연결도 그 위치로 거절한다.
-    only_local(
-        calling(one_job(reads)),
-        Value::Null,
-        &format!("{at}/0/call/definition{first}"),
-    );
-
-    let either = json!({"one_of": [{"from_task": "ask"}, from("again")]});
-    let slots = vec![agent("ask"), agent("again"), reads_session("next", either)];
-    let mut definition = one_job(slots);
-    definition["jobs"][0]["graph"]["tasks"][0]["task"]["output_schema"] = json!({"type": "string"});
-    let second = format!("{at}/2/bindings/talk/one_of/1/read");
-    only_local(definition, Value::Null, &second);
+fn a_session_leaves_its_job_only_inside_a_local_workflow() {
+    let from = json!({"from_task": "ask", "read": "session"});
+    let mut w = World::with_a_machine();
+    let run = w.graph(vec![agent("ask"), reads_session("next", from.clone())]);
+    assert!(!w.view(&run).run.local);
 
     let mut kept = one_job(vec![agent("ask")]);
-    kept["jobs"][0]["result"] = json!({"talk": from("ask")});
-    only_local(kept, Value::Null, "/jobs/0/result/talk/read");
+    kept["jobs"][0]["result"] = json!({"talk": from});
+    let at = "/jobs/0/result/talk/read";
+    only_local(kept.clone(), Value::Null, at);
+    // 하위 정의 안의 결과도 그 위치로 거절한다.
+    let child = "/jobs/0/graph/tasks/0/call/definition";
+    only_local(calling(kept), Value::Null, &format!("{child}{at}"));
 }
 
 #[test]

@@ -13,15 +13,23 @@
 //! 맡은 머신이 네트워크에서 벗었거나 이 마스터가 이어서 하지 않기로 했으면 앞 실행을 멈추고, 멈춘 것을 확인한 뒤에
 //! 다음 회차를 연다([`Pilot::stop_first`]).
 //!
+//! 함께 맡긴 task 가운데 하나의 결과를 알 수 없으면 나머지는 아직 돌 수 있다. 이때도 앞 실행을 같은 길로 멈춘 뒤에
+//! 다음 회차를 연다. 까닭은 결과를 모르는 것으로 적는다([`Pilot::unconfirmed`]).
+//!
+//! 도는 중의 상태도 올라오다 사라질 수 있다. 조회한 상태가 마지막으로 들은 것과 다르고 올라오는 것이 없으면 맡은
+//! 머신에서 읽는다([`Pilot::catch_up`]).
+//!
 //! 결과를 기다리는 키는 언제나 저장된 handle 에 적혀 있다. handle 을 지우거나 다른 키로 바꾸기 전에
 //! [`let_go`] 로 그 키를 놓는다.
 
 use std::cell::{Cell, RefCell};
+use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
 use tasty_agent::task::{RUN_START_UNKNOWN, UnconfirmedCause, UnconfirmedRun, placed};
-use tasty_network_nodes::{Progress, Report};
+use tasty_network_nodes::placement::Failure;
+use tasty_network_nodes::{Progress, Report, StopCause};
 
 use super::machine::{Node, read_run, settled};
 use super::withdraw::{self, Step};
@@ -43,6 +51,8 @@ pub(super) struct Waiting {
     pub(super) look_at: Cell<Option<Instant>>,
     /// 앞의 조회에서, 올라오는 결과 없이 취소로 끝난 실행을 봤다.
     cancelled: Cell<bool>,
+    /// 올라온 것 가운데 마지막으로 반영한 자리마다의 상태. 직접 읽은 더 새것을 이것으로 되돌리지 않는다.
+    told: RefCell<BTreeMap<String, Value>>,
 }
 
 /// 결과를 기다리는 실행 하나.
@@ -107,12 +117,16 @@ fn lost(network: &Network, awaited: Awaited<'_>) -> Result<bool, String> {
     ))
 }
 
-/// 올라온 결과에서 맡긴 task 의 출력을 읽는다.
-pub(super) fn reported(report: &Report) -> Result<Value, String> {
+/// 올라온 결과에서 맡긴 task 의 출력을 읽는다. 여러 task 를 함께 맡겼으면(`bundle`) 끝난 것이 곧 성공이고 출력은
+/// 없다. task 마다의 성공과 실패는 [`Report::slots`] 에 있다.
+pub(super) fn reported(report: &Report, bundle: bool) -> Result<Value, String> {
     if let Some(bytes) = report.too_large {
         return Err(format!(
             "its result of {bytes} bytes is too large to be sent"
         ));
+    }
+    if bundle {
+        return Ok(Value::Null);
     }
     let Some(job) = report.jobs.get(placed::REMOTE_TASK) else {
         return Err("the run finished without a result".into());
@@ -181,6 +195,8 @@ impl Pilot<'_> {
 
     /// 확인할 수 없거나 맡은 머신이 멈춘 실행으로 끝낸다. 이 머신의 풀 요소를 받은 task 는 앞의 실행이 그 요소를
     /// 아직 쓰고 있을 수 있어 다음 회차를 열지 않고 결과 불명으로 끝낸다.
+    ///
+    /// 한 task 의 결과를 몰라 멈춘 실행이면 까닭은 `cause` 가 아니라 결과를 모르는 것이다.
     pub(super) fn unconfirmed(
         &self,
         awaited: Awaited<'_>,
@@ -188,18 +204,29 @@ impl Pilot<'_> {
         why: &str,
     ) -> Status {
         let machine = awaited.machine;
-        let holds_elements = self.params["elements"]
-            .as_array()
-            .is_some_and(|held| !held.is_empty());
-        if holds_elements {
+        if self.holds_elements() {
             return Status::Lost(format!("machine {machine}: {why}"));
         }
+        let stopped_for = self
+            .nodes
+            .and_then(|network| network.results.stop_cause(awaited.key).ok().flatten());
+        let cause = match stopped_for {
+            Some(StopCause::StartUnknown) => UnconfirmedCause::StartUnknown,
+            Some(StopCause::ResultLost) => UnconfirmedCause::ResultLost,
+            Some(StopCause::Left | StopCause::Restarted) | None => cause,
+        };
         tracing::warn!("machine {machine}: {why}; the task is placed again");
         Status::Unconfirmed(UnconfirmedRun {
             device_id: awaited.device_id.to_string(),
             machine: machine.to_string(),
             cause,
         })
+    }
+
+    /// 이 머신의 풀 요소를 받은 task 인가.
+    fn holds_elements(&self) -> bool {
+        let held = self.params["elements"].as_array();
+        held.is_some_and(|held| !held.is_empty())
     }
 
     /// 결과가 올 때까지 한 걸음 기다린다. 한 번에 [`POLL_EVERY`] 넘게 멈추지 않아 그 사이의 취소를 본다.
@@ -222,7 +249,13 @@ impl Pilot<'_> {
                     "it stopped the run, and does not go on with it",
                 ));
             }
-            Ok(Progress::Open(_) | Progress::NotExpected | Progress::Stopping { .. }) => {}
+            Ok(Progress::Open(Some(report))) => {
+                if *self.waiting.told.borrow() != report.slots {
+                    self.hear(&report);
+                    self.waiting.told.replace(report.slots);
+                }
+            }
+            Ok(Progress::Open(None) | Progress::NotExpected | Progress::Stopping { .. }) => {}
             Err(why) => {
                 self.unreachable(stand, why);
                 return Ok(None);
@@ -254,6 +287,33 @@ impl Pilot<'_> {
         Ok(next)
     }
 
+    /// 맡은 머신이 올린 자리마다의 상태를 러너가 저장하게 한다.
+    fn hear(&self, report: &Report) {
+        if self.board.hear(&report.slots) {
+            (self.wake)();
+        }
+    }
+
+    /// 함께 맡긴 task 의 지금 상태(`view`)가 마지막으로 들은 것과 다른데 올라오는 것이 없으면 맡은 머신에서 읽는다.
+    /// 상태를 받아 둔 허브가 위로 넘기지 못하고 사라지면 그 상태는 다시 올라오지 않는다.
+    fn catch_up(&self, node: &Node, at: &Placed, view: &Value) {
+        let states = withdraw::states_together(view);
+        if states.is_empty() || !self.board.differs(&states) {
+            return;
+        }
+        let results = &node.network.results;
+        if !matches!(results.on_the_way(&at.device_id, &at.key), Ok(false)) {
+            return;
+        }
+        match node.network.nodes.read_report(&node.device_id, &at.key) {
+            Ok(Some(report)) => self.hear(&report),
+            Ok(None) => {}
+            Err(error) => {
+                tracing::debug!("machine {}: its tasks were not read: {error}", at.machine);
+            }
+        }
+    }
+
     fn ended(&self, at: &Placed, report: &Report) -> Status {
         // 실행이 끝났어도 그 프로세스는 아직 살아 있을 수 있다.
         let gone = Node::open(&at.device_id, self.nodes)
@@ -263,7 +323,8 @@ impl Pilot<'_> {
         } else {
             Remote::MayRemain
         };
-        match reported(report) {
+        self.hear(report);
+        match reported(report, placed::is_bundle(self.params)) {
             Ok(output) => Status::Done(output, remote),
             Err(why) => Status::Failed(format!("task on {}: {why}", at.machine), remote),
         }
@@ -345,16 +406,20 @@ impl Pilot<'_> {
         stopping: bool,
     ) -> Result<(), Status> {
         let awaited = at.awaited();
-        let report = withdraw::finished_report(at, view);
-        if stopping && !report.was_cancelled() {
-            return Err(self.ended(at, &report));
-        }
-        if !matches!(lost(&node.network, awaited), Ok(true)) {
+        let cancelled = withdraw::was_cancelled(view);
+        if (cancelled || !stopping) && !matches!(lost(&node.network, awaited), Ok(true)) {
             self.waiting.cancelled.set(false);
             return Ok(());
         }
-        if !report.was_cancelled() {
-            return Err(self.ended(at, &report));
+        if !cancelled {
+            return match self.report_there(node, at, view) {
+                Ok(Some(report)) => Err(self.ended(at, &report)),
+                Ok(None) => Ok(()),
+                Err(error) => {
+                    self.show_unreachable(&Stand::At(at.clone()), error.to_string());
+                    Ok(())
+                }
+            };
         }
         let again = self.waiting.cancelled.replace(true);
         if !stopping && again && matches!(settled(node, at), Ok(true)) {
@@ -365,6 +430,20 @@ impl Pilot<'_> {
             ));
         }
         Ok(())
+    }
+
+    /// 끝난 실행의 결과를 맡은 머신에서 읽는다. 여러 task 를 함께 맡겼으면 task 마다의 상태가 있어야 하므로, 올릴 때와
+    /// 같은 모양으로 다시 묻는다. 그 사이 기록이 지워졌으면 `None` 이다.
+    fn report_there(
+        &self,
+        node: &Node,
+        at: &Placed,
+        view: &Value,
+    ) -> Result<Option<Report>, Failure> {
+        if !placed::is_bundle(self.params) {
+            return Ok(Some(withdraw::finished_report(at, view)));
+        }
+        node.network.nodes.read_report(&node.device_id, &at.key)
     }
 
     /// 맡은 머신에 실행의 상태를 한 번 묻는다. 닿지 못하면 상태에만 적고 쉬지 않는다. `stopping` 이면 멈추려는
@@ -405,8 +484,20 @@ impl Pilot<'_> {
             }
         };
         if let Some(reason) = unknown_reason(&view) {
-            let why = format!("its task ended with an unknown outcome: {reason}");
-            return Err(self.unconfirmed(awaited, cause_of(reason), &why));
+            let cause = cause_of(reason);
+            if self.holds_elements() || !withdraw::others_may_run(&view) {
+                let why = format!("its task ended with an unknown outcome: {reason}");
+                return Err(self.unconfirmed(awaited, cause, &why));
+            }
+            // 함께 맡긴 다른 task 가 돌고 있을 수 있다. 다음 차례부터 멈춘다([`Self::stop_first`]).
+            let cause = match cause {
+                UnconfirmedCause::StartUnknown => StopCause::StartUnknown,
+                _ => StopCause::ResultLost,
+            };
+            if let Err(why) = node.network.results.must_stop(awaited.key, cause) {
+                self.show_unreachable(stand, why);
+            }
+            return Ok(None);
         }
         // 맡은 머신은 받지 않은 실행의 끝을 올리지 않으므로 여기서만 알 수 있다.
         if view["workflow"]["state"] == "finished" {
@@ -416,6 +507,8 @@ impl Pilot<'_> {
                 return Ok(Some(Stand::Nowhere));
             }
             self.read_there(&node, at, &view, stopping)?;
+        } else if !stopping {
+            self.catch_up(&node, at, &view);
         }
         if stopping {
             return Ok(None);

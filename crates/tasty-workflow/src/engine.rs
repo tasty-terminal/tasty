@@ -6,9 +6,11 @@
 
 mod ask;
 mod batch;
+mod bundle;
 mod calls;
 mod commands;
 mod delete;
+mod fill;
 mod judge;
 
 use std::collections::BTreeSet;
@@ -17,6 +19,7 @@ use serde_json::Value;
 
 use self::ask::Todo;
 use self::batch::Batch;
+pub use self::commands::Cancel;
 use crate::error::{DefinitionError, Error, Result};
 use crate::ports::{Host, RunStore};
 use crate::prepare::Prepared;
@@ -39,6 +42,8 @@ pub struct Report {
     pub finished: Vec<(String, String, JobState)>,
     /// 모든 job 이 끝난 실행.
     pub finished_runs: Vec<String>,
+    /// 자리의 기록이 바뀐, 요청 키가 있는 최상위 실행.
+    pub moved_runs: BTreeSet<String>,
     /// 확정한 쓰기 수. 0 이면 바꿀 것이 없었다.
     pub written: usize,
     /// 하지 못한 일. 저장된 기록에 할 일이 남아 있어 다시 맞춰 볼 때 다시 한다.
@@ -103,13 +108,15 @@ impl<'a> Engine<'a> {
         let Prepared {
             template,
             inputs,
+            given,
             warnings,
         } = prepared;
         let mut report = Report::default();
         let mut todo = Todo::default();
         let limit = self.store.entry_max_bytes();
         let run_id = self.write(&mut report, &mut todo, |batch| {
-            let mut run = batch.new_run(template, inputs)?;
+            let local = template.local || options.local;
+            let mut run = batch.new_run(template, inputs, local)?;
             if let Some(id) = options.run_id {
                 if batch.has_run(&id)? {
                     let message = format!("workflow run {id} already exists");
@@ -120,14 +127,17 @@ impl<'a> Engine<'a> {
             run.request_key = options.request_key;
             run.request_digest = options.request_digest;
             run.created_by_surface = options.created_by_surface;
-            run.local |= options.local;
             if let Some(size) = oversize(&run, limit) {
                 let message = format!(
                     "the workflow takes {size} bytes to record; one record holds at most {limit}"
                 );
                 return Err(DefinitionError::new(message, "").into());
             }
-            Ok(batch.add_run(run))
+            let run_id = batch.add_run(run);
+            for (slot, outcome) in given {
+                batch.give(&run_id, &slot, outcome)?;
+            }
+            Ok(run_id)
         })?;
         self.follow(todo, &mut report);
         Ok(Submitted {
@@ -234,6 +244,7 @@ impl<'a> Engine<'a> {
         report.opened.extend(done.report.opened);
         report.finished.extend(done.report.finished);
         report.finished_runs.extend(done.report.finished_runs);
+        report.moved_runs.extend(done.report.moved_runs);
         todo.extend(done.todo);
         Ok(value)
     }

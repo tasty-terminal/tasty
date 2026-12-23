@@ -42,6 +42,9 @@
 - 확장 플러그인의 상태가 바뀌면 `extension.activated`·`extension.pending`·`extension.conflict`를, 도구 메뉴의 항목을 실행하면 `tool.invoked`를 발행한다. 조건과 값은 [이벤트 카탈로그](docs/reference/event-catalog.md#plugin--extension--tool-scopesystem)에 있다.
 - 터미널이나 플러그인 surface에서 IME 조합을 시작하고 끝내면 `ime.composition_start`·`ime.composition_end`를 발행한다. 확정한 문자는 비밀번호일 수 있어 [싣지 않으므로](docs/reference/event-catalog.md#ime--theme--language--notification--hook--system) 확정과 취소를 구별할 수 없다.
 - 로컬 workspace에서 분할 비율이 바뀌면 `split.ratio_changed` 이벤트를 발행한다. divider 끌기를 놓을 때 한 번 나가며, 원격 workspace를 연 mirror에서는 나가지 않는다. payload는 분할 트리를 가진 workspace 또는 탭의 ID와 트리 안의 경로다. 자세한 조건은 [이벤트 카탈로그](docs/reference/event-catalog.md#tab--pane--split-scopesystem)에 있다.
+- agent 작업이 앞 작업의 세션을 이어받을 때(`"kind": "from_input"`)도 [`close_when_done`](docs/dev-guide/agent-runner.md#agent-task)을 적어, 작업이 끝나면 그 세션을 닫을 수 있다. 사용자가 연 세션은 닫지 않는다.
+- 자리가 여럿인 workflow에도 [바로 받을 수 있을 때만 도는 작업](docs/design/systems/workflow.md#실패와-재시도)(`workflow_admission: "try"`)을 둘 수 있다. 제출하자마자 열리는 자리가 그것 하나여야 한다.
+- 자리에 `same_machine_as`를 적으면 앞 자리와 [같은 머신에서](docs/design/systems/workflow.md#같은-머신-연결) 돈다. 묶인 자리들은 머신 하나에 함께 맡겨지고, 풀 요소와 agent 세션을 이어 쓸 수 있으며, `workflow-cancel`은 그 가운데 하나만 멈춘다. 다시 실행하면 함께 맡긴 자리가 모두 다시 돈다.
 
 ### Changed
 

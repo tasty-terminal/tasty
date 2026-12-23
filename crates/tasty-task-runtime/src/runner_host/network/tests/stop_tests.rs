@@ -1,6 +1,7 @@
 //! 멈춰야 하는 실행을 멈추고 확인하는 길과, 끝난 실행의 결과를 맡은 머신에서 직접 읽는 길.
 
 use tasty_network_nodes::placement::{Failure, Found};
+use tasty_network_nodes::{Report, StopCause};
 
 use super::fake::*;
 use super::*;
@@ -191,6 +192,42 @@ fn a_result_that_is_nowhere_on_the_way_is_read_on_its_machine() {
     );
 }
 
+/// 함께 맡긴 task 가운데 하나가 먼저 실패했으면 job 은 실패로 끝나지만, 취소된 것이 있으면 멈춘 실행일 수 있다.
+/// 이 실행 밖에서 취소된 task 의 결과만 받은 자리는 세지 않는다.
+#[test]
+fn a_run_with_a_cancelled_task_may_have_been_stopped_even_when_another_failed() {
+    let looked = |job: &str, work: Value, state: &str| {
+        let job = json!({"state": job, "outputs": {}, "output_missing": []});
+        let seen = || {
+            let mut view = finished(job.clone()).unwrap().unwrap();
+            view["workflow"]["jobs"][0]["slots"] = json!([
+                {"id": "a", "work": {"kind": "task"}, "state": "failed"},
+                {"id": "b", "work": work, "state": state}]);
+            Ok(Some(view))
+        };
+        let network = Arc::new(FakeNetwork {
+            reads: answers(vec![seen(), seen()]),
+            on_the_way: answers(vec![Ok(false), Ok(false)]),
+            ..Default::default()
+        });
+        watched(&network, 2)
+    };
+    let stopped = [Ok(None), unconfirmed(UnconfirmedCause::Stopped)];
+    let own = json!({"kind": "task"});
+    assert_eq!(looked("failed", own.clone(), "cancelled"), stopped);
+    // 밖의 실패로 건너뛴 자리만 있어도 job 은 cancelled 다. 멈춘 실행이면 취소된 자리가 있다.
+    for (job, work, state) in [
+        ("failed", json!({"kind": "given"}), "cancelled"),
+        ("cancelled", own, "skipped"),
+    ] {
+        let seen = looked(job, work, state);
+        assert!(
+            matches!(&seen[0], Err(Status::Failed(..))),
+            "{job}: {seen:?}"
+        );
+    }
+}
+
 #[test]
 fn a_run_cancelled_there_is_placed_again_only_when_a_second_look_sees_the_same() {
     let network = Arc::new(FakeNetwork {
@@ -240,4 +277,161 @@ fn a_stop_that_was_not_confirmed_is_told_again_until_the_run_is_gone() {
         let expected = (calls(&[read, "stopped id-a k"]), 0);
         assert_eq!(told(nothing_more, false), expected);
     }
+}
+
+/// 두 task 를 함께 맡긴 실행의 params.
+fn together() -> Value {
+    let mut params = params();
+    params["inputs"] = json!({});
+    params
+}
+
+/// `a` 는 돌고 `b` 는 결과를 모르는 조회 응답.
+fn one_unknown() -> Result<Option<Value>, Failure> {
+    let mut view = view(json!({"kind": "running"})).unwrap().unwrap();
+    let start = format!("{}: it exited", tasty_agent::task::RUN_START_UNKNOWN);
+    view["task_runs"]["tr-2"] = json!({"state": {"kind": "unknown", "reason": start}});
+    view["workflow"]["jobs"][0]["slots"] = json!([
+        {"id": "a", "work": {"kind": "task"}, "state": "requested"},
+        {"id": "b", "work": {"kind": "task"}, "state": "unknown"}]);
+    Ok(Some(view))
+}
+
+/// 함께 맡긴 task 하나의 결과를 몰라도 나머지는 돌고 있다. 앞 실행을 멈추고 확인한 뒤에만 새 회차를 연다. 까닭은
+/// 멈춘 것이 아니라 결과를 모르는 것이다.
+#[test]
+fn a_run_with_one_unknown_task_is_stopped_before_the_next_attempt() {
+    let at = Stand::At(accepted_on("a"));
+    let network = Arc::new(FakeNetwork {
+        reads: answers(vec![
+            one_unknown(),
+            one_unknown(),
+            one_unknown(),
+            one_unknown(),
+            finished(cancelled()),
+        ]),
+        ..Default::default()
+    });
+    let step = |pilot: &Pilot<'_>| {
+        pilot
+            .stop_first(&at)
+            .unwrap_or_else(|| pilot.wait_for_result(&accepted_on("a"), &at))
+    };
+    let (seen, _) = piloted(&network, &together(), |pilot| {
+        let first = step(pilot);
+        assert!(!network.calls().contains(&"cancel id-a k".to_string()));
+        // 취소를 보냈지만 아직 끝나지 않았다.
+        let second = step(pilot);
+        assert!(network.calls().contains(&"cancel id-a k".to_string()));
+        assert!(!*network.stopped.lock().unwrap());
+        let third = step(pilot);
+        assert!(*network.stopped.lock().unwrap());
+        [first, second, third, step(pilot)]
+    });
+    let [first, second, third, last] = seen;
+    assert_eq!(first, Ok(None));
+    assert_eq!(second, Ok(Some(at.clone())));
+    assert_eq!(third, Ok(Some(at)));
+    assert_eq!(last, unconfirmed(UnconfirmedCause::StartUnknown));
+}
+
+/// 다른 task 가 없으면 멈출 것이 없어 바로 새 회차를 연다. 밖에서 끝난 모양만 받은 자리는 세지 않는다. 이 머신의 풀
+/// 요소를 쥔 실행은 새 회차를 열지 않으므로 멈추지도 않는다.
+#[test]
+fn an_unknown_task_stops_nothing_when_it_is_alone_or_holds_an_element_from_here() {
+    let looked = |params: &Value, view: Value| {
+        let network = Arc::new(FakeNetwork {
+            reads: answers(vec![Ok(Some(view))]),
+            ..Default::default()
+        });
+        let at = Stand::At(accepted_on("a"));
+        let wait = |pilot: &Pilot<'_>| pilot.wait_for_result(&accepted_on("a"), &at);
+        let (next, _) = piloted(&network, params, wait);
+        assert!(!network.calls().contains(&"must stop k".to_string()));
+        next
+    };
+    let mut alone = one_unknown().unwrap().unwrap();
+    alone["workflow"]["jobs"][0]["slots"][0]["work"] = json!({"kind": "given"});
+    let ended = looked(&together(), alone);
+    assert_eq!(ended, unconfirmed(UnconfirmedCause::StartUnknown));
+    let mut holding = together();
+    holding["elements"] = json!([{"pool": "p"}]);
+    let ended = looked(&holding, one_unknown().unwrap().unwrap());
+    assert!(matches!(ended, Err(Status::Lost(_))), "{ended:?}");
+}
+
+/// 닿을 길이 없으면 확인 없이 새 회차를 열고, 다시 닿으면 남은 task 를 멈춘다.
+#[test]
+fn a_run_with_one_unknown_task_that_got_out_of_reach_is_still_told_to_stop() {
+    let network = must_stop(
+        true,
+        FakeNetwork {
+            cause: Mutex::new(Some(StopCause::ResultLost)),
+            reads: answers(vec![one_unknown(), finished(cancelled())]),
+            ..Default::default()
+        },
+    );
+    let at = Stand::At(accepted_on("a"));
+    let (next, _) = piloted(&network, &together(), |pilot| pilot.stop_first(&at));
+    assert_eq!(next, Some(unconfirmed(UnconfirmedCause::ResultLost)));
+
+    *network.stops.lock().unwrap() = vec![("id-a".into(), "k".into())];
+    withdraw::resend_stops(&ways(&network));
+    assert_eq!(network.calls(), ["read id-a k", "cancel id-a k"]);
+    withdraw::resend_stops(&ways(&network));
+    let calls = network.calls();
+    assert_eq!(calls, ["read id-a k", "settled id-a k", "stopped id-a k"]);
+}
+
+/// 도는 중의 상태를 받아 둔 허브가 사라지면 그 상태는 다시 올라오지 않는다. 조회가 마지막으로 들은 것과 다르고
+/// 올라오는 것도 없으면 맡은 머신에서 읽는다.
+#[test]
+fn a_state_that_got_lost_while_the_run_goes_on_is_read_on_its_machine() {
+    let of = |a: &str, b: &str| -> Report {
+        let slots = [("a", a), ("b", b)]
+            .into_iter()
+            .map(|(id, state)| (id.to_string(), json!({"state": state})));
+        Report {
+            key: "k".into(),
+            state: "open".into(),
+            slots: slots.collect(),
+            ..Report::default()
+        }
+    };
+    let seen = |a: &str, b: &str| {
+        let mut view = running().unwrap().unwrap();
+        view["workflow"]["jobs"][0]["slots"] = json!([
+            {"id": "a", "work": {"kind": "task"}, "state": a},
+            {"id": "x", "work": {"kind": "given"}, "state": "pending"},
+            {"id": "b", "work": {"kind": "task"}, "state": b}]);
+        Ok(Some(view))
+    };
+    let network = Arc::new(FakeNetwork {
+        told: Mutex::new(Some(of("requested", "pending"))),
+        reads: answers(vec![
+            seen("requested", "pending"),
+            seen("succeeded", "pending"),
+            seen("succeeded", "pending"),
+            seen("succeeded", "pending"),
+        ]),
+        on_the_way: answers(vec![Ok(true), Ok(false)]),
+        reports: answers(vec![Ok(Some(of("succeeded", "pending")))]),
+        ..Default::default()
+    });
+    let at = accepted_on("a");
+    let (states, _) = piloted(&network, &together(), |pilot| {
+        (0..4)
+            .map(|_| {
+                pilot.waiting.look_at.set(None);
+                let next = pilot.wait_for_result(&at, &Stand::At(at.clone()));
+                assert_eq!(next, Ok(None));
+                recover(&pilot.board.slots).latest["a"]["state"].clone()
+            })
+            .collect::<Vec<_>>()
+    });
+    // 같은 상태가 마지막으로 올라온 것으로 남아 있어도 읽은 것을 되돌리지 않는다.
+    assert_eq!(states, ["requested", "requested", "succeeded", "succeeded"]);
+    let calls = network.calls();
+    let count = |what: &str| calls.iter().filter(|call| call.starts_with(what)).count();
+    assert_eq!((count("way"), count("report")), (2, 1));
 }

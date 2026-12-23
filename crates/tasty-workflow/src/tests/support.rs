@@ -18,6 +18,18 @@ pub struct Run {
     pub keep: Vec<String>,
     pub report: TaskRunReport,
     pub attempts: u32,
+    /// 맡은 머신의 실행. 맡긴 요청이 아니면 없다.
+    pub entrusted: Option<Entrusted>,
+}
+
+/// 다른 머신에 맡긴 묶음.
+#[derive(Debug, Clone)]
+pub struct Entrusted {
+    pub asked: BundleRequest,
+    /// 그 머신의 엔진이 돌리는 실행.
+    pub run_id: String,
+    /// 새 회차를 열기 전의 실행들.
+    pub before: Vec<String>,
 }
 
 /// 정의를 저장하고 실행 요청을 받는 가짜. 실행은 시험이 끝낸다.
@@ -39,6 +51,14 @@ pub struct Tasks {
     pub find_down: Cell<bool>,
     /// 취소를 받아도 바로 끝나지 않는다.
     pub slow_cancel: Cell<bool>,
+    /// 묶음을 맡는 머신. 자기 엔진과 저장소가 있다.
+    pub far: Option<Box<RefCell<World>>>,
+    /// 맡긴 묶음을 아직 어느 머신도 맡지 않았다.
+    pub unplaced: Cell<bool>,
+    /// 맡은 머신에 닿지 않는다.
+    pub far_down: Cell<bool>,
+    /// 받은 채우기 수. 같은 값을 다시 채운 것도 센다.
+    pub fills: Cell<usize>,
 }
 
 fn fresh_report() -> TaskRunReport {
@@ -48,6 +68,7 @@ fn fresh_report() -> TaskRunReport {
         output: None,
         session: None,
         error: None,
+        slots: BTreeMap::new(),
     }
 }
 
@@ -72,6 +93,86 @@ impl Tasks {
             run.report.error =
                 (state == TaskRunState::Failed).then(|| Failure::new("execution", "boom"));
         });
+    }
+}
+
+/// 묶음을 맡는 쪽.
+impl Tasks {
+    pub fn far(&self) -> &RefCell<World> {
+        self.far.as_deref().expect("a machine that takes bundles")
+    }
+
+    fn reached(&self, task_run: &str) -> Result<String, Unavailable> {
+        self.up()?;
+        if self.far_down.get() {
+            return Err(Unavailable("the machine is not reached".into()));
+        }
+        let runs = self.runs.borrow();
+        let entrusted = runs[task_run].entrusted.as_ref().expect("entrusted");
+        Ok(entrusted.run_id.clone())
+    }
+
+    /// 요청을 맡은 머신의 실행으로 만든다. 자리의 task 는 내용으로 바꿔 보낸다.
+    fn hand_over(&self, asked: &BundleRequest) -> String {
+        let mut definition = asked.definition.clone();
+        let slots = definition["jobs"][0]["graph"]["tasks"].as_array_mut();
+        for slot in slots.expect("tasks") {
+            let id = slot["id"].as_str().expect("id").to_string();
+            let Some(task) = asked.tasks.get(&id) else {
+                continue;
+            };
+            assert_eq!(slot["task"], json!(task.task.task_id));
+            let mut content = self.contents.borrow()[&task.task.task_id].clone();
+            for field in &task.values {
+                content["input_schema"]["fields"][field] = json!({"type": "json"});
+            }
+            slot["task"] = content;
+        }
+        let mut inputs = asked.inputs.clone();
+        for (name, from) in &asked.elements {
+            inputs[name] = json!({"element": from});
+        }
+        let mut far = self.far().borrow_mut();
+        let prepared = Prepared::entrusted(&definition, &inputs, &far.tasks);
+        let prepared = prepared.unwrap_or_else(|e| panic!("{e}: {definition}"));
+        let started = far.engine().start(prepared, StartOptions::default());
+        let started = started.expect("start");
+        assert_eq!(started.report.errors, []);
+        started.run_id
+    }
+
+    /// 맡은 실행을 확인할 수 없어 새 회차를 연다. 요청은 처음 그대로다.
+    pub fn place_again(&self, task_run: &str) {
+        let asked = self.runs.borrow()[task_run].entrusted.clone();
+        let next = self.hand_over(&asked.expect("entrusted").asked);
+        self.change(task_run, |run| {
+            run.attempts += 1;
+            run.report.attempt_id = Some(run.attempts.to_string());
+            let far = run.entrusted.as_mut().expect("entrusted");
+            far.before.push(std::mem::replace(&mut far.run_id, next));
+        });
+    }
+
+    /// 맡은 쪽의 보고를 싣는다. 시험이 정해 둔 보고가 있으면 그것이다.
+    fn with_slots(&self, run: Run) -> TaskRunReport {
+        let mut report = run.report;
+        let Some(entrusted) = run.entrusted.filter(|_| report.slots.is_empty()) else {
+            return report;
+        };
+        if self.far_down.get() {
+            return report;
+        }
+        let view = self.far().borrow_mut().view(&entrusted.run_id);
+        report.slots = entrusted
+            .asked
+            .tasks
+            .keys()
+            .map(|id| (id.clone(), SlotReport::of(&view.slots[id])))
+            .collect();
+        if report.state == TaskRunState::Running && view.run.state == RunState::Finished {
+            report.state = TaskRunState::Succeeded;
+        }
+        report
     }
 }
 
@@ -124,17 +225,60 @@ impl TaskRuns for Tasks {
         })
     }
 
-    fn placeable(&self, task: &PinnedTask) -> Result<Result<(), Refused>, Unavailable> {
+    fn placeable(&self, task: &PinnedTask) -> Result<Result<Place, Refused>, Unavailable> {
         self.up()?;
         let contents = self.contents.borrow();
         // 내용이 스스로 밝힌 자리로 거절한다. 실제 판정은 task 쪽이 시험한다.
-        Ok(match contents[&task.task_id].get("stays") {
+        let content = &contents[&task.task_id];
+        let text = |key: &str| content.get(key).and_then(Value::as_str).map(str::to_string);
+        Ok(match content.get("stays") {
             Some(at) => Err(Refused {
                 message: "it stays here".into(),
                 location: at.as_str().expect("a location").into(),
             }),
-            None => Ok(()),
+            None if content.get("here").is_some() => Ok(Place::Here),
+            None => Ok(Place::Away {
+                session: text("continues"),
+            }),
         })
+    }
+
+    fn entrust(&self, asked: &BundleRequest) -> Result<String, Unavailable> {
+        self.up()?;
+        if self.refuse_requests.get() {
+            return Err(Unavailable("request did not arrive".into()));
+        }
+        self.requests.set(self.requests.get() + 1);
+        let known = self.find(&asked.key).ok().flatten();
+        let id = match known {
+            Some(id) => id,
+            None => {
+                let mut report = fresh_report();
+                report.attempt_id = Some("1".into());
+                let run_id = self.hand_over(asked);
+                let mut runs = self.runs.borrow_mut();
+                let id = format!("r-{}", runs.len());
+                let run = Run {
+                    request: serde_json::to_value(asked).expect("request"),
+                    key: asked.key.clone(),
+                    elements: asked.elements.clone(),
+                    keep: Vec::new(),
+                    report,
+                    attempts: 1,
+                    entrusted: Some(Entrusted {
+                        asked: asked.clone(),
+                        run_id,
+                        before: Vec::new(),
+                    }),
+                };
+                runs.insert(id.clone(), run);
+                id
+            }
+        };
+        if self.lose_reply.get() {
+            return Err(Unavailable("reply lost".into()));
+        }
+        Ok(id)
     }
 
     fn request(&self, request: &RunRequest) -> Result<String, Unavailable> {
@@ -154,6 +298,7 @@ impl TaskRuns for Tasks {
                 keep: request.keep.clone(),
                 report: fresh_report(),
                 attempts: 1,
+                entrusted: None,
             };
             runs.insert(id.clone(), run);
             id
@@ -178,7 +323,8 @@ impl TaskRuns for Tasks {
 
     fn status(&self, task_run: &str) -> Result<TaskRunReport, Unavailable> {
         self.up()?;
-        Ok(self.runs.borrow()[task_run].report.clone())
+        let run = self.runs.borrow()[task_run].clone();
+        Ok(self.with_slots(run))
     }
 
     fn exists(&self, task_run: &str) -> Result<bool, Unavailable> {
@@ -189,12 +335,41 @@ impl TaskRuns for Tasks {
     fn cancel(&self, task_run: &str) -> Result<(), Unavailable> {
         self.up()?;
         self.cancels.borrow_mut().push(task_run.to_string());
+        if let Some(far) = self.runs.borrow()[task_run].entrusted.clone() {
+            self.far().borrow_mut().cancel_all(&far.run_id);
+        }
         self.change(task_run, |run| {
             if !run.report.state.is_terminal() && !self.slow_cancel.get() {
                 run.report.state = TaskRunState::Cancelled;
             }
         });
         Ok(())
+    }
+
+    fn fill(&self, task_run: &str, inputs: &Value) -> Result<(), Unavailable> {
+        let far = self.reached(task_run)?;
+        self.fills.set(self.fills.get() + 1);
+        let mut world = self.far().borrow_mut();
+        let filled = world.engine().fill(&far, inputs);
+        filled.map(drop).map_err(|e| Unavailable(e.to_string()))
+    }
+
+    fn withdraw(&self, task_run: &str) -> Result<bool, Unavailable> {
+        self.up()?;
+        if self.unplaced.get() {
+            self.change(task_run, |run| run.report.state = TaskRunState::Cancelled);
+        }
+        Ok(self.unplaced.get())
+    }
+
+    fn cancel_slot(&self, task_run: &str, slot: &str) -> Result<(), Unavailable> {
+        let far = self.reached(task_run)?;
+        let mut world = self.far().borrow_mut();
+        if world.state(&far, slot).is_terminal() {
+            return Ok(());
+        }
+        let cancelled = world.cancel(&far, slot);
+        cancelled.map(drop).map_err(|e| Unavailable(e.to_string()))
     }
 
     fn retry(&self, task_run: &str) -> Result<(), Unavailable> {
@@ -316,6 +491,42 @@ impl World {
         }
     }
 
+    /// 묶음을 맡을 머신이 있는 마스터.
+    pub fn with_a_machine() -> Self {
+        let mut world = Self::new();
+        world.tasks.far = Some(Box::new(RefCell::new(Self::new())));
+        world
+    }
+
+    /// 묶음을 맡은 실행의 id.
+    pub fn far_run(&mut self, run: &str, slot: &str) -> String {
+        let task_run = self.view(run).bundles[slot].task_run.clone();
+        let runs = self.tasks.runs.borrow();
+        let entrusted = runs[&task_run.expect("entrusted")].entrusted.clone();
+        entrusted.expect("entrusted").run_id
+    }
+
+    /// 끝나지 않은 자리를 모두 취소한다.
+    fn cancel_all(&mut self, run: &str) {
+        for (id, rec) in self.view(run).slots {
+            let given = self.view(run).slot(&id).is_some_and(Slot::is_given);
+            if !given && !rec.state.is_terminal() && !self.state(run, &id).is_terminal() {
+                self.cancel(run, &id).expect("cancel");
+            }
+        }
+    }
+
+    /// 자리를 취소한다. 다른 머신에 맡긴 자리면 그 머신에서 취소하고 보고를 옮긴다.
+    pub fn cancel(&mut self, run: &str, slot: &str) -> Result<Report, Error> {
+        match self.engine().cancel_slot(run, slot)? {
+            Cancel::Done(report) => Ok(report),
+            Cancel::There(task_run) => {
+                self.tasks.cancel_slot(&task_run, slot)?;
+                self.engine().run_finished(&task_run)
+            }
+        }
+    }
+
     pub fn engine(&mut self) -> Engine<'_> {
         Engine::new(
             &mut self.disk,
@@ -417,8 +628,19 @@ impl World {
         self.end(run, slot, TaskRunState::Succeeded, Some(output))
     }
 
+    /// 자리의 task 실행이 취소로 끝난다.
+    pub fn stopped(&mut self, run: &str, slot: &str) -> Report {
+        self.end(run, slot, TaskRunState::Cancelled, None)
+    }
+
     pub fn fail(&mut self, run: &str, slot: &str) -> Report {
         self.end(run, slot, TaskRunState::Failed, None)
+    }
+
+    pub fn retry(&mut self, run: &str, slot: &str) -> Result<Report, Error> {
+        let mut report = Report::default();
+        let retried = self.engine().retry_slot(run, slot, &mut report);
+        retried.map(|()| report)
     }
 
     pub fn reconcile(&mut self) -> Report {

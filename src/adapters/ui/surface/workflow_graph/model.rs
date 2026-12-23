@@ -682,6 +682,7 @@ fn node_data(
     let running = status == WorkflowStatus::Running;
     let (command_kind, command_text) = match &slot.work {
         SlotWork::Call { job } => (Some("custom".to_string()), Some(format!("call: {job}"))),
+        SlotWork::Given => (None, None),
         // task 실행이 없으면 고정한 판의 정의를 보인다.
         SlotWork::Task(task) => card
             .map(|c| (&c.command_kind, &c.command_text))

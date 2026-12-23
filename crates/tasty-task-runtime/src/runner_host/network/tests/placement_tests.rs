@@ -49,7 +49,7 @@ fn a_run_that_was_never_admitted_is_told_apart_from_a_failed_one() {
 fn placing_fails_at_once_when_the_request_cannot_be_read() {
     let network = Arc::new(FakeNetwork::default());
     let mut params = params();
-    params["resources"] = json!({"disk": "1"});
+    params["tasks"][0]["resources"] = json!({"disk": "1"});
     let choice = nodes::place("k", &params, Some(&ways(&network)), &|_| true);
     assert!(choice.is_err_and(|why| why.contains("disk")));
     let asked: Vec<(Needs, bool)> = std::mem::take(&mut network.asked.lock().unwrap());

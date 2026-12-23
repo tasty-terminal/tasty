@@ -172,7 +172,10 @@ fn a_submission_kept_outside_a_network_runs_here_and_never_goes_up() {
         leaf.pending().expect("pending")["items"].clone()
     };
     assert_eq!(running(&leaf), json!([]));
-    assert_eq!(leaf.report(report("k", "finished")), Ok(true));
+    assert_eq!(
+        leaf.report(report("k", "finished"), &BTreeSet::new()),
+        Ok(true)
+    );
     assert!(shown(&leaf, seq)["local"]["ended_at_ms"].is_u64());
     assert_eq!(WorkflowReports::entrusted(&leaf), Ok(vec![]));
     // 끝난 것도 스스로 올라가지 않는다.

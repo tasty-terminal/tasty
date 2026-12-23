@@ -2,7 +2,7 @@
 //! 서로 모르고, 여기서 타입만 옮긴다.
 
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -10,19 +10,19 @@ use serde_json::Value;
 use tasty_agent::TaskState;
 use tasty_agent::pool::{HeldRef, TakeRequest, UnavailablePolicy, removed_gate_reason};
 use tasty_agent::task::contract::TaskFailure;
-use tasty_agent::task::placed;
+use tasty_agent::task::placed::{self, Placement};
 use tasty_agent::task::record_limit::MAX_RECORD_BEFORE_RESULT_BYTES;
 use tasty_agent::task::task_run::{self, ElementOrigin, RunDefinition, check_definition};
 use tasty_agent::task_def::{self, TaskDefError, files};
 use tasty_contract::types::TypeDefs;
 use tasty_task_runtime::task_runs::{self, TaskRunDesk, Unanswered};
 use tasty_task_runtime::{RunWatcher, TaskService};
+use tasty_workflow::{BundleRequest, Place, Prepared, RunState, Template, Work};
 use tasty_workflow::{DefinitionError, Error, Failure};
 use tasty_workflow::{
-    ElementFrom, PinnedTask, Refused, RunRequest, SaveError, TaskContract, TaskRunReport,
-    TaskRunState, TaskRuns, Unavailable,
+    ElementFrom, PinnedTask, Refused, RunRequest, SaveError, SlotReport, TaskContract,
+    TaskRunReport, TaskRunState, TaskRuns, Unavailable,
 };
-use tasty_workflow::{RunState, Template, Work};
 use tasty_workflow_runtime::{RunChange, RunObserver, WorkflowService};
 
 use crate::app::services::workflows::Undecided;
@@ -65,12 +65,13 @@ impl EngineTasks {
     }
 }
 
-/// 바로 받을 수 있을 때만 받는 실행인가. 그런 task 는 자리가 하나인 workflow 에서만 받는다. 자리가 더 있으면 한
-/// 자리의 자원을 받지 못했다고 답할 때 다른 자리의 명령이 이미 돌았을 수 있다. 하위 workflow 의 자리도 센다.
+/// 바로 받을 수 있을 때만 받는 task 의 자리. 그런 자리는 실행을 만들자마자 열리는 자리가 그것 하나일 때만 받는다.
+/// 함께 열리는 자리가 있거나 나중에 열리면, 자원을 받지 못했다고 답할 때 다른 자리의 명령이 이미 돌았을 수 있다.
+/// 하위 workflow 의 자리도 그렇다.
 pub fn only_tries(
-    template: &Template,
+    prepared: &Prepared,
     tries: &dyn Fn(&PinnedTask) -> bool,
-) -> Result<bool, DefinitionError> {
+) -> Result<Option<String>, DefinitionError> {
     fn any(template: &Template, tries: &dyn Fn(&PinnedTask) -> bool) -> bool {
         let mut slots = template.jobs.iter().flat_map(|j| &j.slots);
         slots.any(|slot| wants(&slot.work, tries))
@@ -79,28 +80,28 @@ pub fn only_tries(
         match work {
             Work::Task(task) => tries(task),
             Work::Call(call) => any(&call.template, tries),
+            Work::Given(_) => false,
         }
     }
-    let alone = match template.jobs.as_slice() {
-        [job] => matches!(job.slots.as_slice(), [slot] if matches!(slot.work, Work::Task(_))),
-        _ => false,
-    };
-    for (i, job) in template.jobs.iter().enumerate() {
+    let opening = prepared.opening();
+    let mut found = None;
+    for (i, job) in prepared.template().jobs.iter().enumerate() {
         for (j, slot) in job.slots.iter().enumerate() {
             if !wants(&slot.work, tries) {
                 continue;
             }
-            if alone {
-                return Ok(true);
+            if matches!(slot.work, Work::Task(_)) && opening == [slot.id.as_str()] {
+                found = Some(slot.id.clone());
+                continue;
             }
             return Err(DefinitionError::new(
-                "a task with metadata.workflow_admission \"try\" must be the only slot of the \
-                 submitted workflow",
+                "a task with metadata.workflow_admission \"try\" must be the only slot that opens \
+                 when the workflow is submitted",
                 format!("/jobs/{i}/graph/tasks/{j}"),
             ));
         }
     }
-    Ok(false)
+    Ok(found)
 }
 
 #[cfg(test)]
@@ -140,12 +141,16 @@ impl RunObserver for EndHolds {
     }
 }
 
-/// 끝난 task 실행을 엔진에 알린다.
+/// 끝났거나 나아간 task 실행을 엔진에 알린다.
 pub struct ToEngine(pub WorkflowService);
 
 impl RunWatcher for ToEngine {
     fn finished(&self, task_run: &str, done: Box<dyn FnOnce(bool) + Send>) {
         self.0.task_run_finished(task_run.to_string(), done);
+    }
+
+    fn progressed(&self, task_run: &str) {
+        self.0.task_run_progressed(task_run.to_string());
     }
 }
 
@@ -231,7 +236,7 @@ impl TaskRuns for CheckOnly<'_> {
         })
     }
 
-    fn placeable(&self, task: &PinnedTask) -> Result<Result<(), Refused>, Unavailable> {
+    fn placeable(&self, task: &PinnedTask) -> Result<Result<Place, Refused>, Unavailable> {
         match self.written(&task.task_id) {
             Some(written) => Ok(placeable(&written.content)),
             None => self.stored.placeable(task),
@@ -239,6 +244,9 @@ impl TaskRuns for CheckOnly<'_> {
     }
 
     fn request(&self, _: &RunRequest) -> Result<String, Unavailable> {
+        checking()
+    }
+    fn entrust(&self, _: &BundleRequest) -> Result<String, Unavailable> {
         checking()
     }
     fn find(&self, _: &str) -> Result<Option<String>, Unavailable> {
@@ -251,6 +259,15 @@ impl TaskRuns for CheckOnly<'_> {
         checking()
     }
     fn cancel(&self, _: &str) -> Result<(), Unavailable> {
+        checking()
+    }
+    fn fill(&self, _: &str, _: &Value) -> Result<(), Unavailable> {
+        checking()
+    }
+    fn withdraw(&self, _: &str) -> Result<bool, Unavailable> {
+        checking()
+    }
+    fn cancel_slot(&self, _: &str, _: &str) -> Result<(), Unavailable> {
         checking()
     }
     fn retry(&self, _: &str) -> Result<(), Unavailable> {
@@ -284,63 +301,101 @@ pub fn check_installed(
     template: &Template,
     content: &dyn Fn(&PinnedTask) -> Result<Value, Unavailable>,
 ) -> Result<(), Error> {
-    check_tasks(template, &|task| {
+    check_tasks(template, "", &|_, task| {
         let read = RunDefinition::read(&content(task)?);
         Ok(read.and_then(|read| read.check_installed()))
     })
 }
 
-/// 머신을 골라 맡길 정의의 task 가 맡기는 모양으로도 실행 기록 하나에 드는지 본다.
+/// 머신을 골라 맡길 정의의 task 가 맡기는 모양으로도 실행 기록 하나에 드는지 본다. 한 머신에 함께 맡길 task 들은
+/// 모두를 실은 모양으로만 본다. 앞 task 의 세션을 이어받는 task 처럼 혼자서는 맡길 수 없는 것이 있다.
 pub fn check_placed(
-    template: &Template,
+    prepared: &Prepared,
+    tasks: &dyn TaskRuns,
     content: &dyn Fn(&PinnedTask) -> Result<Value, Unavailable>,
 ) -> Result<(), Error> {
-    check_tasks(template, &|task| {
+    let limit = MAX_RECORD_BEFORE_RESULT_BYTES;
+    let together = prepared.planned(tasks)?;
+    let inside: BTreeSet<&str> = together
+        .iter()
+        .flat_map(|planned| &planned.locations)
+        .map(String::as_str)
+        .collect();
+    check_tasks(prepared.template(), "", &|at, task| {
+        if inside.contains(at) {
+            return Ok(Ok(()));
+        }
         let content = content(task)?;
-        let limit = MAX_RECORD_BEFORE_RESULT_BYTES;
         Ok(task_run::check_placed(&task.task_id, &content, limit))
-    })
+    })?;
+    for planned in &together {
+        let request = &planned.request;
+        let mut together = BTreeMap::new();
+        for (slot, asked) in &request.tasks {
+            let task = placed::BundleTask {
+                content: content(&asked.task)?,
+                values: asked.values.clone(),
+                pools: asked.pools.clone(),
+                sessions: asked.sessions.clone(),
+                opens: asked.opens,
+                ended: asked.ended,
+            };
+            together.insert(slot.clone(), task);
+        }
+        task_run::check_bundle(&request.definition, &together, limit).map_err(|why| {
+            let slots: Vec<&str> = together.keys().map(String::as_str).collect();
+            let message = format!(
+                "tasks {} run on one machine and are placed together: {}",
+                slots.join(", "),
+                why.message
+            );
+            let first = planned.locations.first().cloned();
+            DefinitionError::new(message, first.unwrap_or_default())
+        })?;
+    }
+    Ok(())
 }
 
 /// task 하나의 판정. 거절이면 그 까닭과 task 안의 위치다.
 type Judged = Result<(), TaskFailure>;
 
-/// task 마다 `check` 를 보고 처음 거절된 것을 정의 안의 위치와 함께 준다. 하위 workflow 의 task 도 본다.
+/// task 마다 `check` 를 보고 처음 거절된 것을 정의 안의 위치와 함께 준다. 하위 workflow 의 task 도 본다. `check` 는
+/// 자리의 위치도 받는다. `base` 는 `template` 의 위치다.
 fn check_tasks(
     template: &Template,
-    check: &dyn Fn(&PinnedTask) -> Result<Judged, Unavailable>,
+    base: &str,
+    check: &dyn Fn(&str, &PinnedTask) -> Result<Judged, Unavailable>,
 ) -> Result<(), Error> {
     for (i, job) in template.jobs.iter().enumerate() {
         for (j, slot) in job.slots.iter().enumerate() {
-            let at = format!("/jobs/{i}/graph/tasks/{j}");
+            let at = format!("{base}/jobs/{i}/graph/tasks/{j}");
             match &slot.work {
                 Work::Task(task) => {
-                    check(task)?.map_err(|why| {
+                    check(&at, task)?.map_err(|why| {
                         let message = format!("task {}: {}", slot.id, why.message);
                         let location = why.location.unwrap_or_default();
                         DefinitionError::new(message, format!("{at}/task{location}"))
                     })?;
                 }
                 Work::Call(call) => {
-                    check_tasks(&call.template, check).map_err(|e| match e {
-                        Error::Definition(e) => {
-                            let at = format!("{at}/call/definition{}", e.location);
-                            DefinitionError::new(e.message, at).into()
-                        }
-                        other => other,
-                    })?;
+                    check_tasks(&call.template, &format!("{at}/call/definition"), check)?;
                 }
+                Work::Given(_) => {}
             }
         }
     }
     Ok(())
 }
 
-fn placeable(content: &Value) -> Result<(), Refused> {
-    placed::placeable(content).map_err(|why| Refused {
-        message: why.message,
-        location: why.location.unwrap_or_default(),
-    })
+fn placeable(content: &Value) -> Result<Place, Refused> {
+    match placed::placeable(content) {
+        Ok(Placement::Here) => Ok(Place::Here),
+        Ok(Placement::Away { session }) => Ok(Place::Away { session }),
+        Err(why) => Err(Refused {
+            message: why.message,
+            location: why.location.unwrap_or_default(),
+        }),
+    }
 }
 
 fn invalid(why: TaskFailure) -> SaveError {
@@ -390,6 +445,16 @@ fn failure(why: TaskFailure, exit_code: Option<i32>) -> Failure {
     }
 }
 
+/// 맡은 머신이 올린 자리마다의 상태.
+fn slots(found: BTreeMap<String, Value>) -> Result<BTreeMap<String, SlotReport>, Unavailable> {
+    let read = found.into_iter().map(|(slot, value)| {
+        let report = serde_json::from_value(value)
+            .map_err(|e| Unavailable(format!("the reported state of task {slot}: {e}")))?;
+        Ok((slot, report))
+    });
+    read.collect()
+}
+
 /// 실행 기록은 `ready` 에서 시작하고 다른 task 를 기다리지 않는다.
 fn state(state: &TaskState) -> TaskRunState {
     match state {
@@ -430,7 +495,7 @@ impl TaskRuns for EngineTasks {
         })
     }
 
-    fn placeable(&self, task: &PinnedTask) -> Result<Result<(), Refused>, Unavailable> {
+    fn placeable(&self, task: &PinnedTask) -> Result<Result<Place, Refused>, Unavailable> {
         self.content(task).map(|content| placeable(&content))
     }
 
@@ -452,6 +517,34 @@ impl TaskRuns for EngineTasks {
             .map_err(unavailable)
     }
 
+    fn entrust(&self, request: &BundleRequest) -> Result<String, Unavailable> {
+        let tasks = request.tasks.iter().map(|(slot, asked)| {
+            let task = task_runs::BundleTask {
+                task_id: asked.task.task_id.clone(),
+                version: asked.task.version.clone(),
+                values: asked.values.clone(),
+                pools: asked.pools.clone(),
+                sessions: asked.sessions.clone(),
+                opens: asked.opens,
+                ended: asked.ended,
+            };
+            (slot.clone(), task)
+        });
+        let elements = request.elements.iter();
+        self.desk
+            .entrust(task_runs::BundleRequest {
+                key: request.key.clone(),
+                definition: request.definition.clone(),
+                tasks: tasks.collect(),
+                inputs: request.inputs.clone(),
+                elements: elements
+                    .map(|(name, from)| (name.clone(), origin(from)))
+                    .collect(),
+                again: request.again,
+            })
+            .map_err(unavailable)
+    }
+
     fn find(&self, key: &str) -> Result<Option<String>, Unavailable> {
         self.desk.find(key).map_err(unavailable)
     }
@@ -465,6 +558,7 @@ impl TaskRuns for EngineTasks {
             output: found.output,
             session: found.session,
             error: found.error.map(|why| failure(why, exit_code)),
+            slots: slots(found.slots)?,
         })
     }
 
@@ -480,6 +574,18 @@ impl TaskRuns for EngineTasks {
 
     fn cancel(&self, task_run: &str) -> Result<(), Unavailable> {
         self.desk.cancel(task_run).map_err(unavailable)
+    }
+
+    fn fill(&self, task_run: &str, inputs: &Value) -> Result<(), Unavailable> {
+        self.desk.fill(task_run, inputs).map_err(unavailable)
+    }
+
+    fn withdraw(&self, task_run: &str) -> Result<bool, Unavailable> {
+        self.desk.cancel_unplaced(task_run).map_err(unavailable)
+    }
+
+    fn cancel_slot(&self, task_run: &str, slot: &str) -> Result<(), Unavailable> {
+        self.desk.cancel_slot(task_run, slot).map_err(unavailable)
     }
 
     fn retry(&self, task_run: &str) -> Result<(), Unavailable> {

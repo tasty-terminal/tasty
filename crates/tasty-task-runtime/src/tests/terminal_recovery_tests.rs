@@ -444,6 +444,7 @@ fn a_notice_the_watcher_did_not_take_is_told_again() {
             self.told.lock().unwrap().push(task_run.to_string());
             done(self.takes.load(Ordering::SeqCst));
         }
+        fn progressed(&self, _: &str) {}
     }
     let f = fixture();
     let watching = Arc::new(Watching::default());

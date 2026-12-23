@@ -125,7 +125,7 @@ fn a_cancelled_slot_ends_its_job_and_lets_an_all_finished_successor_open() {
     let run = w.submit(batch("all_finished"));
     w.done(&run, "a_review", json!({}));
     w.done(&run, "b_check", json!({}));
-    let report = w.engine().cancel_slot(&run, "b_review").expect("cancel");
+    let report = w.cancel(&run, "b_review").expect("cancel");
     assert_eq!(report.opened, [(run.clone(), "merge".to_string())]);
     assert_eq!(w.job(&run, "issue_b").state, JobState::Cancelled);
 }

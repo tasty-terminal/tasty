@@ -9,8 +9,9 @@ use crate::error::{Error, Result};
 use crate::plan::{Template, Work};
 use crate::ports::RunStore;
 use crate::record::{
-    JOB_FORMAT, JOB_KEY_PREFIX, RUN_FORMAT, RUN_KEY_PREFIX, RunRecord, RunState, RunView,
-    SLOT_FORMAT, SLOT_KEY_PREFIX, TaskRunOwner, decode, get, index_key,
+    BUNDLE_FORMAT, BUNDLE_KEY_PREFIX, JOB_FORMAT, JOB_KEY_PREFIX, RUN_FORMAT, RUN_KEY_PREFIX,
+    RunRecord, RunState, RunView, SLOT_FORMAT, SLOT_KEY_PREFIX, TaskRunOwner, decode, get,
+    index_key,
 };
 
 /// 저장된 실행 전부.
@@ -52,6 +53,7 @@ fn decoded<T: DeserializeOwned>(
 pub fn load_all(store: &dyn RunStore) -> Result<Records> {
     let mut jobs = grouped(store, JOB_KEY_PREFIX)?;
     let mut slots = grouped(store, SLOT_KEY_PREFIX)?;
+    let mut bundles = grouped(store, BUNDLE_KEY_PREFIX)?;
     let mut out = Records::default();
     for (key, value) in store.list(RUN_KEY_PREFIX).map_err(Error::Store)? {
         let run_id = key.strip_prefix(RUN_KEY_PREFIX).unwrap_or(&key).to_string();
@@ -60,6 +62,7 @@ pub fn load_all(store: &dyn RunStore) -> Result<Records> {
                 run,
                 jobs: decoded(jobs.remove(&run_id), JOB_FORMAT)?,
                 slots: decoded(slots.remove(&run_id), SLOT_FORMAT)?,
+                bundles: decoded(bundles.remove(&run_id), BUNDLE_FORMAT)?,
             };
             view.check_complete().map(|()| view)
         });
@@ -148,6 +151,7 @@ fn uses(work: &Work, task_id: &str) -> bool {
     match work {
         Work::Task(pinned) => pinned.task_id == task_id,
         Work::Call(call) => template_uses(&call.template, task_id),
+        Work::Given(_) => false,
     }
 }
 

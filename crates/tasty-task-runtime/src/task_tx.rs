@@ -18,6 +18,7 @@ use tasty_memory::{HOST_OWNER, MemoryStorage};
 
 use crate::TerminalRecovery;
 use crate::agent_task::Submitter;
+use crate::runner_host::network::Whereabouts;
 use crate::runner_thread::RunnerStatus;
 use crate::task_waker::TaskWakerHub;
 use crate::{TaskScope, TaskService};
@@ -250,6 +251,17 @@ impl<'a> TaskTx<'a> {
     /// task 한 건의 handle 이 남았는가. 키 하나만 읽는다.
     pub fn has_stored_handle(&mut self, task_id: &TaskId) -> bool {
         crate::runner_host::has_stored_handle(&*self.mem, task_id)
+    }
+
+    /// 네트워크의 머신에 맡기는 task 를 아직 어느 머신에도 보내지 않았는가. 러너가 시작하지 않은 task 도 그렇다.
+    pub(crate) fn sent_nowhere(&mut self, task_id: &TaskId) -> Result<bool, AgentError> {
+        let handle = crate::runner_host::store_keys::read_handle(&*self.mem, 0, task_id)?;
+        Ok(handle.is_none_or(|handle| {
+            matches!(
+                crate::runner_host::network::whereabouts(&handle),
+                Whereabouts::Nowhere
+            )
+        }))
     }
 
     /// 호스트 러너의 상태와 호스트 전체의 실제 작업 수.

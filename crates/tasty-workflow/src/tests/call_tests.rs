@@ -215,7 +215,7 @@ fn cancelling_a_call_closes_every_child_and_opens_nothing_more() {
     let grandkid = children(&mut w, &kid).remove(0);
 
     w.tasks.slow_cancel.set(true);
-    w.engine().cancel_slot(&run, "call").expect("cancel");
+    w.cancel(&run, "call").expect("cancel");
     assert_eq!(w.state(&run, "call"), SlotState::Cancelled);
     assert_eq!(w.state(&run, "next"), SlotState::Skipped);
     assert_eq!(w.state(&kid, "call"), SlotState::Cancelled);
@@ -241,7 +241,7 @@ fn retrying_a_failed_call_opens_new_children() {
     ]);
     let first = children(&mut w, &run).remove(0);
     w.fail(&first, "item");
-    w.engine().retry_slot(&run, "call").expect("retry");
+    w.retry(&run, "call").expect("retry");
     let kids = children(&mut w, &run);
     assert_eq!(kids.len(), 2);
     w.done(&kids[1], "item", json!(4));
@@ -304,7 +304,7 @@ fn a_retried_producer_does_not_change_the_input_of_a_running_call() {
     w.done(&run, "y", json!([1, 2]));
     w.done(&run, "q", json!(7));
     for (retried, output) in [("x", json!([8, 9])), ("p", json!(8))] {
-        w.engine().retry_slot(&run, retried).expect("retry");
+        w.retry(&run, retried).expect("retry");
         w.done(&run, retried, output);
     }
     w.reconcile();
@@ -338,12 +338,12 @@ fn a_call_is_not_retried_while_a_child_of_its_last_round_is_open() {
     let mut w = World::new();
     let run = w.graph(vec![outer, plain("other")]);
     w.tasks.slow_cancel.set(true);
-    w.engine().cancel_slot(&run, "call").expect("cancel");
+    w.cancel(&run, "call").expect("cancel");
     let kid = children(&mut w, &run).remove(0);
     let grandkid = children(&mut w, &kid).remove(0);
     assert_eq!(w.view(&kid).run.state, RunState::Finished);
 
-    let refused = w.engine().retry_slot(&run, "call").expect_err("refused");
+    let refused = w.retry(&run, "call").expect_err("refused");
     let Error::Refused { detail, .. } = refused else {
         panic!("{refused:?}");
     };
@@ -353,7 +353,7 @@ fn a_call_is_not_retried_while_a_child_of_its_last_round_is_open() {
     let item = w.task_run(&grandkid, "item");
     w.tasks.end(&item, TaskRunState::Cancelled, None);
     w.notify(&item);
-    w.engine().retry_slot(&run, "call").expect("retry");
+    w.retry(&run, "call").expect("retry");
     assert_eq!(children(&mut w, &run).len(), 2);
 }
 

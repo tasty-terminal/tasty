@@ -399,7 +399,7 @@ impl NetworkNodes {
                 ended: state == "finished",
                 state,
                 jobs: jobs.collect(),
-                too_large: None,
+                ..Report::default()
             },
             run_id: Some(run_id),
             refused: None,

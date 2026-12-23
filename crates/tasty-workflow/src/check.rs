@@ -14,7 +14,7 @@ use crate::definition::{OnFailure, SlotDef};
 use crate::element;
 use crate::error::DefinitionError;
 use crate::graph::JobGraph;
-use crate::plan::Slot;
+use crate::plan::{Slot, Work};
 use crate::slot_types::{SlotTypes, TypedSlot, fields_of, list, may_be_absent, record_schema};
 use crate::transition;
 
@@ -46,6 +46,9 @@ pub(crate) fn references(
     for (i, dep) in slot.depends_on.iter().enumerate() {
         look("depends_on", dep, format!("depends_on/{i}"))?;
     }
+    if let Some(from) = &slot.same_machine_as {
+        look("same_machine_as", from, "same_machine_as".into())?;
+    }
     if let OnFailure::Fallback { task } = &slot.on_failure {
         look("fallback", task, "on_failure/task".into())?;
     }
@@ -73,7 +76,35 @@ pub(crate) fn job(types: &SlotTypes<'_>, at: &str, outer: &JobTypes<'_>) -> Chec
             at,
         ));
     }
+    same_machine(&slots, at, &graph)?;
     route_inputs(types, at, &graph)
+}
+
+/// 같은 머신에서 돌 자리는 앞 자리여야 하고, 머신을 고르는 자리끼리만 묶는다.
+fn same_machine(slots: &[&Slot], at: &str, graph: &JobGraph<'_>) -> Checked<()> {
+    let calls = |id: &str| {
+        slots
+            .iter()
+            .any(|s| s.id == id && matches!(s.work, Work::Call(_)))
+    };
+    for (i, slot) in slots.iter().enumerate() {
+        let Some(from) = slot.same_machine_as.as_deref() else {
+            continue;
+        };
+        let id = slot.id.as_str();
+        let why = if calls(id) || calls(from) {
+            "a task that calls another workflow has no machine of its own".to_string()
+        } else if !graph.precedes(from, id) {
+            format!("task {from} does not come before it")
+        } else {
+            continue;
+        };
+        return Err(DefinitionError::new(
+            format!("task {id}: same_machine_as {from}: {why}"),
+            format!("{at}/{i}/same_machine_as"),
+        ));
+    }
+    Ok(())
 }
 
 /// 자리에서 읽는 값의 타입.

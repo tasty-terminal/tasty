@@ -167,6 +167,10 @@ impl TaskService {
         self
     }
 
+    pub(crate) fn network(&self) -> Option<&crate::runner_host::Network> {
+        self.network.get()
+    }
+
     /// 저장소가 재시작 뒤에도 남는가.
     pub fn store_durable(&self) -> bool {
         self.store_fallback.is_none()

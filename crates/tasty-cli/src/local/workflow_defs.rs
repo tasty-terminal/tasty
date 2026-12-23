@@ -18,8 +18,8 @@ use anyhow::{Result, bail};
 use serde_json::{Value, json};
 use tasty_agent::task_def::{self, TaskDefError, files};
 use tasty_workflow::{
-    Error, PinnedTask, Refused, RunRequest, SaveError, TaskContract, TaskRunReport, TaskRuns,
-    Unavailable,
+    BundleRequest, Error, PinnedTask, Place, Refused, RunRequest, SaveError, TaskContract,
+    TaskRunReport, TaskRuns, Unavailable,
 };
 
 use crate::dispatch::{ClientCommand, ClientCtx};
@@ -91,10 +91,13 @@ impl TaskRuns for Collected {
     fn contract(&self, _: &PinnedTask) -> Result<TaskContract, Unavailable> {
         no_runs()
     }
-    fn placeable(&self, _: &PinnedTask) -> Result<Result<(), Refused>, Unavailable> {
+    fn placeable(&self, _: &PinnedTask) -> Result<Result<Place, Refused>, Unavailable> {
         no_runs()
     }
     fn request(&self, _: &RunRequest) -> Result<String, Unavailable> {
+        no_runs()
+    }
+    fn entrust(&self, _: &BundleRequest) -> Result<String, Unavailable> {
         no_runs()
     }
     fn find(&self, _: &str) -> Result<Option<String>, Unavailable> {
@@ -107,6 +110,15 @@ impl TaskRuns for Collected {
         no_runs()
     }
     fn cancel(&self, _: &str) -> Result<(), Unavailable> {
+        no_runs()
+    }
+    fn fill(&self, _: &str, _: &Value) -> Result<(), Unavailable> {
+        no_runs()
+    }
+    fn withdraw(&self, _: &str) -> Result<bool, Unavailable> {
+        no_runs()
+    }
+    fn cancel_slot(&self, _: &str, _: &str) -> Result<(), Unavailable> {
         no_runs()
     }
     fn retry(&self, _: &str) -> Result<(), Unavailable> {

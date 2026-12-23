@@ -1,13 +1,13 @@
 //! 이 crate 가 밖에 바라는 것: task 쪽, 저장소, 시계와 난수.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tasty_contract::types::{TypeDefs, TypeSchema};
 
 use crate::error::Failure;
-use crate::record::{RUN_KEY_PREFIX, RunState};
+use crate::record::{RUN_KEY_PREFIX, RunState, SlotReport};
 
 /// 판까지 고정한 task. 판은 고쳐 쓰이지 않으므로 이 값이 가리키는 내용은 바뀌지 않는다.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -62,6 +62,39 @@ pub struct RunRequest {
     pub here: bool,
 }
 
+/// 한 머신에서 함께 돌릴 자리들의 요청. 맡은 쪽은 이 정의를 실행 하나로 돌린다([`crate::Prepared::entrusted`]).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct BundleRequest {
+    /// 뜻 없는 난수. 같은 키의 요청은 실행 하나다.
+    pub key: String,
+    /// 맡길 정의. 도는 자리의 `task` 는 task id 이고, 판은 [`Self::tasks`] 에 있다.
+    pub definition: Value,
+    /// 도는 자리마다의 task 와 그 연결.
+    pub tasks: BTreeMap<String, BundleTask>,
+    /// 정의의 실행 입력과, 이미 끝난 자리의 끝난 모양.
+    pub inputs: Value,
+    /// 이 머신이 쥔 풀 요소와, 그 내용을 값으로 받을 실행 입력의 이름. 실행이 끝날 때까지 쥔다.
+    pub elements: BTreeMap<String, ElementFrom>,
+    /// 앞 회차의 요소는 풀로 돌아갔으므로 [`Self::elements`] 를 다시 받지 못한다.
+    pub again: bool,
+}
+
+/// 맡길 묶음에서 도는 자리 하나.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct BundleTask {
+    pub task: PinnedTask,
+    /// 요소가 아니라 그 내용을 값으로 받는 입력 필드. 정의의 그 입력은 `json` 이다.
+    pub values: BTreeSet<String>,
+    /// 새로 요소를 받을 풀.
+    pub pools: BTreeSet<String>,
+    /// 세션을 이어받을 수 있는 앞 자리.
+    pub sessions: BTreeSet<String>,
+    /// 맡기자마자 열린다.
+    pub opens: bool,
+    /// 맡기기 전에 끝났다. 정의에는 있지만 돌지 않는다.
+    pub ended: bool,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TaskRunState {
     Ready,
@@ -93,6 +126,8 @@ pub struct TaskRunReport {
     /// 실행이 쓴 세션 값. 실패한 실행도 세션에 닿았으면 싣는다.
     pub session: Option<Value>,
     pub error: Option<Failure>,
+    /// 묶음을 맡긴 실행이면 그 안의 자리마다의 지금 상태. [`Self::attempt_id`] 회차의 것이다.
+    pub slots: BTreeMap<String, SlotReport>,
 }
 
 /// task 쪽이 지금 답하지 못한다. 같은 물음을 다시 해도 된다.
@@ -108,6 +143,18 @@ pub enum SaveError {
         location: String,
     },
     Unavailable(Unavailable),
+}
+
+/// 이 머신에 매이지 않은 workflow 의 task 가 도는 곳.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Place {
+    /// 실행을 만든 머신이 직접 돌린다.
+    Here,
+    /// 머신을 골라 맡긴다.
+    Away {
+        /// 이어받을 세션이 있는 입력의 위치. 새 세션을 열거나 세션을 쓰지 않으면 없다.
+        session: Option<String>,
+    },
 }
 
 /// 네트워크의 머신에 맡길 수 없는 task 와 그 까닭.
@@ -126,11 +173,18 @@ pub trait TaskRuns {
     /// task 의 지금 판. 그런 task 가 없으면 없다.
     fn pin(&self, task_id: &str) -> Result<Option<PinnedTask>, Unavailable>;
     fn contract(&self, task: &PinnedTask) -> Result<TaskContract, Unavailable>;
-    /// 그 task 를 네트워크의 머신에 맡길 수 있는가. 자리의 연결이 아니라 task 의 내용만 본다.
-    fn placeable(&self, task: &PinnedTask) -> Result<Result<(), Refused>, Unavailable>;
+    /// 이 머신에 매이지 않은 workflow 에서 그 task 가 도는 곳. 둘 수 없는 task 면 까닭이다. 자리의 연결이 아니라
+    /// task 의 내용만 본다.
+    fn placeable(&self, task: &PinnedTask) -> Result<Result<Place, Refused>, Unavailable>;
     /// 실행을 요청하고 실행 id 를 받는다. 같은 키로 이미 만든 실행이 있으면 그것을 돌려준다. 실행하지
     /// 못할 까닭이 있으면 실행이 실패로 끝나고, 이 호출의 오류는 답하지 못했다는 뜻뿐이다.
     fn request(&self, request: &RunRequest) -> Result<String, Unavailable>;
+    /// 자리의 묶음을 한 머신에 맡기는 실행을 요청하고 실행 id 를 받는다. [`Self::request`] 와 같은 규칙이다.
+    ///
+    /// 맡긴 실행이 끝나고 그 결과가 왔으면 이 실행은 성공이다. 자리의 성공과 실패는 [`TaskRunReport::slots`] 에
+    /// 있다. 맡긴 실행을 확인할 수 없어 스스로 새 회차를 열면 [`TaskRunReport::attempt_id`] 가 바뀌고 모든 자리가
+    /// 다시 돈다.
+    fn entrust(&self, request: &BundleRequest) -> Result<String, Unavailable>;
     /// 그 키로 만든 실행. 만든 적이 없으면 `Ok(None)` 이고, 확인하지 못했으면 오류다.
     fn find(&self, key: &str) -> Result<Option<String>, Unavailable>;
     fn status(&self, task_run: &str) -> Result<TaskRunReport, Unavailable>;
@@ -138,6 +192,17 @@ pub trait TaskRuns {
     fn exists(&self, task_run: &str) -> Result<bool, Unavailable>;
     /// 이미 끝난 실행이면 아무 일도 하지 않는다.
     fn cancel(&self, task_run: &str) -> Result<(), Unavailable>;
+    /// 묶음을 맡긴 실행의 밖의 자리에 끝난 모양을 채운다. `inputs` 는 자리 id 마다의 [`crate::Outcome`] 이다. 이미
+    /// 채운 자리에 같은 값을 다시 채워도 된다. 맡은 머신을 기다리지 않는다. 아직 전하지 못했으면 오류이고, 전한 뒤에
+    /// 다시 부르면 성공이다.
+    fn fill(&self, task_run: &str, inputs: &Value) -> Result<(), Unavailable>;
+    /// 묶음을 맡긴 실행을 아직 어느 머신도 맡지 않았으면 거둔다. 참이면 그 실행은 취소로 끝났고 앞으로도 맡기지
+    /// 않는다. 머신에 보냈거나 끝난 실행이면 그대로 두고 거짓이다.
+    fn withdraw(&self, task_run: &str) -> Result<bool, Unavailable>;
+    /// 묶음을 맡긴 실행의 자리 하나를 맡은 머신에서 취소한다. 이미 끝난 자리면 아무 일도 하지 않는다. 끝났는지는
+    /// [`TaskRunReport::slots`] 로 본다. 맡은 머신의 답을 기다리므로 엔진은 부르지 않고, [`crate::Cancel::There`] 를
+    /// 받은 쪽이 따로 띄운 스레드에서 부른다.
+    fn cancel_slot(&self, task_run: &str, slot: &str) -> Result<(), Unavailable>;
     /// 끝났거나 결과를 알 수 없는 실행에 새 회차를 연다. 입력과 요소의 출처는 처음 요청한 그대로다.
     ///
     /// 성공하지 못하고 끝난 실행의 요소는 받은 길과 상관없이 이미 풀로 돌아갔다. 그래서 새 회차는 요소를

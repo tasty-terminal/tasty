@@ -209,7 +209,9 @@ pub use report::*;
 pub use task::*;
 pub use task_reduce::handle_task_reduce;
 pub(super) use workflow_run::drop_outdated_answer;
-pub use workflow_run::{handle_workflow_delete, handle_workflow_slot, handle_workflow_submit};
+pub use workflow_run::{
+    handle_workflow_delete, handle_workflow_fill, handle_workflow_slot, handle_workflow_submit,
+};
 pub use workflow_view::*;
 
 #[path = "agent/tests/host.rs"]

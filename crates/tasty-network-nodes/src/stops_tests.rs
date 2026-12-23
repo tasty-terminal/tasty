@@ -28,7 +28,7 @@ fn cancelled(key: &str) -> Report {
         state: "finished".into(),
         ended: true,
         jobs: [("main".to_string(), doc)].into(),
-        too_large: None,
+        ..Report::default()
     }
 }
 

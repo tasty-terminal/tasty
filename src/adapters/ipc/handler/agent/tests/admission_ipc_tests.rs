@@ -68,6 +68,46 @@ fn terminal_takes_e1(host: &Host) -> Owner {
         .expect("the terminal holds it")
 }
 
+/// 앞 자리가 실패하거나 취소돼도 열리는 자리를 뒤에 붙인다. 돌면 `ran` 을 만든다.
+#[cfg(unix)]
+fn followed(mut workflow: Value, ran: &Path) -> Value {
+    let script = format!("touch '{}'", ran.display());
+    let next = json!({"id": "next", "depends_on": ["build"],
+        "on_failure": {"kind": "continue_downstream"},
+        "task": {"command": {"kind": "run", "command": ["sh", "-c", script]}}});
+    let list = workflow.pointer_mut("/jobs/0/graph/tasks").expect("tasks");
+    list.as_array_mut().expect("a list").push(next);
+    workflow
+}
+
+/// 받지 못한 자리의 뒤에 자리가 더 있어도 아무것도 돌지 않고 실행이 남지 않는다.
+#[cfg(unix)]
+#[test]
+fn nothing_after_a_task_that_was_not_admitted_runs() {
+    let mut host = Host::new();
+    let dir = tempfile::tempdir().expect("a pool folder");
+    define(&host, dir.path(), slots());
+    terminal_takes_e1(&host);
+    start_runner(&host);
+    let ran = dir.path().join_local("ran");
+    let workflow = followed(taking(), &ran);
+    let done = submitting(&host, workflow, Value::Null, CallerWatch::default());
+    let why = busy(done);
+    assert!(why.contains("'slots'"), "{why}");
+    assert_eq!(total(&mut host), 0);
+    // 대조: 요소가 돌아오면 같은 정의가 접수되고 뒤 자리까지 돈다.
+    let pools = host.core.tasks.pools();
+    pools.release_terminal("slots", "e1").expect("a return");
+    assert!(!ran.exists());
+    let workflow = followed(taking(), &ran);
+    let done = submitting(&host, workflow, Value::Null, CallerWatch::default());
+    let Ok(Ok(Outcome::Started(run))) = done.join() else {
+        panic!("the submission was not accepted");
+    };
+    host.finished(&run.run_id);
+    assert!(ran.exists());
+}
+
 /// 별도 스레드에서 내는 제출.
 fn submitting(
     host: &Host,
@@ -199,7 +239,8 @@ fn an_undecided_run_is_taken_back_when_nobody_waits_for_it() {
         );
         let caller = CallerWatch::of(&command.request);
         caller.command(&command);
-        let done = submitting(&host, taking(), Value::Null, caller);
+        let ran = dir.path().join_local("ran");
+        let done = submitting(&host, followed(taking(), &ran), Value::Null, caller);
         host.until(|host| {
             let runs = host.core.workflows.undecided.ids();
             let run = host.stored(runs.first()?)?;
@@ -215,6 +256,7 @@ fn an_undecided_run_is_taken_back_when_nobody_waits_for_it() {
         };
         let why = busy(done);
         assert!(why.contains(expected), "{why}");
+        assert!(!ran.exists());
         assert_eq!(total(&mut host), 0);
         assert_eq!(found(&mut host), (json!(0), 0));
     }
@@ -252,6 +294,23 @@ fn a_task_that_only_tries_is_refused_beside_another_slot() {
     list.as_array_mut().expect("a list").push(more);
     refused(&mut host, &beside, "/jobs/0/graph/tasks/1");
     assert_eq!(total(&mut host), 0);
+    // 뒤에 열리는 자리가 있어도 혼자 시작하면 받고, 뒤에 열리는 자리에 적으면 받지 않는다.
+    let then = |first: Value, next: Value| {
+        let mut workflow = one(first, json!({}), json!({}));
+        let next = json!({"id": "next", "task": next, "depends_on": ["build"],
+            "on_failure": {"kind": "continue_downstream"}});
+        let list = workflow.pointer_mut("/jobs/0/graph/tasks").expect("tasks");
+        list.as_array_mut().expect("a list").push(next);
+        workflow
+    };
+    refused(
+        &mut host,
+        &then(plain(), trying(plain())),
+        "/jobs/0/graph/tasks/1",
+    );
+    let leading = json!({ "workflow": then(trying(plain()), plain()) });
+    let checked = host.ok("agent.workflow_validate", leading);
+    assert_eq!(checked["valid"], true);
     // 대조: 자리가 하나면 검증을 통과한다.
     let alone = one(trying(plain()), json!({}), json!({}));
     let checked = host.ok("agent.workflow_validate", json!({ "workflow": alone }));

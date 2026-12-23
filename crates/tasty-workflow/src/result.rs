@@ -70,11 +70,12 @@ fn read(
     let value = match source.read {
         // 세션은 자리가 실패했어도 싣는다. 받은 쪽이 이어 쓰거나 닫는다.
         SourceRead::Session => slot.and_then(|s| s.session.as_ref()).ok_or("no_session")?,
-        SourceRead::Output | SourceRead::Element => slot
-            .filter(|s| s.state == SlotState::Succeeded)
-            .and_then(|s| s.output.as_ref())
-            .map(|o| &o.value)
-            .ok_or("not_succeeded")?,
+        SourceRead::Output | SourceRead::Element => {
+            let succeeded = slot.filter(|s| s.state == SlotState::Succeeded);
+            let succeeded = succeeded.ok_or("not_succeeded")?;
+            // 다른 머신에서 돈 자리의 출력이 너무 커서 싣지 못했다.
+            &succeeded.output.as_ref().ok_or("too_large")?.value
+        }
     };
     value_at(value, &source.pointer).cloned().ok_or("absent")
 }

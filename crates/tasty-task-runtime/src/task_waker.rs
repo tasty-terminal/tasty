@@ -120,6 +120,13 @@ impl Drop for PlacementHold {
 }
 
 impl TaskWakerHub {
+    /// 네트워크의 머신에 맡긴 실행이 나아갔다고 알린다. 기다리지 않는다.
+    pub(crate) fn progressed(&self, task_run: &str) {
+        if let Some(watcher) = self.run_watcher.get() {
+            watcher.progressed(task_run);
+        }
+    }
+
     fn placements(&self) -> std::sync::MutexGuard<'_, HashSet<PlacementKey>> {
         tasty_utils::poison::recover_mutex(
             self.placements.lock(),

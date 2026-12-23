@@ -225,8 +225,37 @@ fn close_session(inj: &HostIpcInjector, method: &str, surface: u32, generation: 
 pub(super) struct ClosingSessions {
     /// 세션을 닫기로 한 task. 회차를 시작할 때 적는다.
     pub(super) wanted: std::collections::HashSet<TaskId>,
-    /// 그 task 가 연 세션의 surface 와 세대 표지.
+    /// 그 task 가 닫을 세션의 surface 와 세대 표지.
     opened: std::collections::HashMap<TaskId, (u32, Option<String>)>,
+    /// 닫지 않고 둔 세션의 surface 와 세대 표지. 이어받은 task 가 닫을 수 있다.
+    left: std::collections::HashMap<u32, Option<String>>,
+}
+
+impl ClosingSessions {
+    fn opened(&mut self, task: &TaskId, surface: u32, generation: Option<String>) {
+        if self.wanted.contains(task) {
+            self.opened.insert(task.clone(), (surface, generation));
+        } else {
+            self.left.insert(surface, generation);
+        }
+    }
+
+    /// 앞 task 가 연 세션의 턴을 차지했다. 닫기로 한 task 면 끝날 때 닫는다. 턴을 차지하기 전에는 다른 task 나
+    /// 사용자가 쓰고 있을 수 있으므로 부르지 않는다. 이 호스트의 task 가 열지 않은 세션이면 닫지 않는다.
+    pub(super) fn take_over(&mut self, task: &TaskId, surface: u32) {
+        if !self.wanted.contains(task) {
+            return;
+        }
+        if let Some(generation) = self.left.get(&surface) {
+            let session = (surface, generation.clone());
+            self.opened.insert(task.clone(), session);
+        }
+    }
+
+    /// 지시를 전하지 못한 채 턴을 놓았다. 다시 차지할 때까지는 닫을 세션이 없다.
+    pub(super) fn give_back(&mut self, task: &TaskId) {
+        self.opened.remove(task);
+    }
 }
 
 impl HostExecutor {
@@ -237,6 +266,7 @@ impl HostExecutor {
         let Some((surface, generation)) = self.closing.opened.remove(task_id) else {
             return;
         };
+        self.closing.left.remove(&surface);
         let Some(inj) = self.ctx.host_ipc.get().cloned() else {
             tracing::warn!("agent task {task_id}: surface {surface} was not closed: no host IPC");
             return;
@@ -331,11 +361,7 @@ impl HostExecutor {
             }
         };
         self.held_turns.insert(task_id.clone());
-        if self.closing.wanted.contains(task_id) {
-            self.closing
-                .opened
-                .insert(task_id.clone(), (surface, pending.generation()));
-        }
+        self.closing.opened(task_id, surface, pending.generation());
         self.attribute_session(pending.workspace(), task_id, surface, pending.generation());
         let handle = pending.turn_handle(surface);
         // 재시작 뒤에는 이어 간 handle 로 복원한다.

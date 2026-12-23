@@ -21,11 +21,12 @@
 
 mod keyed;
 mod machine;
-mod nodes;
+pub(crate) mod nodes;
 mod runner_watch;
 pub(crate) mod withdraw;
 
 use std::cell::Cell;
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -37,6 +38,8 @@ use tasty_agent::task::contract::{AcceptedResponse, FailureCode};
 use tasty_agent::task::{UnconfirmedCause, UnconfirmedRun, placed};
 use tasty_agent::{Task, TaskId, TaskResult, TaskStore};
 use tasty_memory::{HOST_OWNER, MemoryValue, PutOpts, Scope};
+use tasty_network_nodes::results::shrink_slots;
+use tasty_network_nodes::upward::REPORT_BYTES;
 
 use super::attempt_record::{HANDLE_ATTEMPT_FIELD, handle_value};
 use super::holdings::put_handle;
@@ -53,6 +56,8 @@ use runner_watch::RunnerWatch;
 const RETRY_EVERY: Duration = Duration::from_secs(3);
 /// 저장한 handle 레코드에서 맡긴 곳을 담는 키. handle 의 `kind`·`data` 옆에 둔다.
 const PLACED_FIELD: &str = "placed";
+/// 저장소의 기록 하나에서 자리마다의 상태 말고 쓰는 크기.
+const SLOTS_ENTRY_ROOM: u64 = 4096;
 /// 진행 상태에서 러너를 켠 호스트의 instance id 를 담는 키.
 const RUNNER_INSTANCE_FIELD: &str = "runner_instance";
 static STATUS_POISON_REPORTED: AtomicBool = AtomicBool::new(false);
@@ -246,7 +251,16 @@ struct Board {
     status: Arc<Mutex<Status>>,
     /// 저장소에 마지막으로 적은 상태.
     recorded: Arc<Mutex<Option<Value>>>,
+    /// 맡은 머신이 마지막으로 올린 자리마다의 상태.
+    slots: Arc<Mutex<Slots>>,
     stop: Arc<AtomicBool>,
+}
+
+#[derive(Default)]
+struct Slots {
+    latest: BTreeMap<String, Value>,
+    /// 저장소에 적었는가.
+    kept: bool,
 }
 
 impl Board {
@@ -259,6 +273,7 @@ impl Board {
         Self {
             status: Arc::new(Mutex::new(Status::Working(status))),
             recorded: Arc::default(),
+            slots: Arc::default(),
             stop: Arc::default(),
         }
     }
@@ -273,6 +288,38 @@ impl Board {
 
     fn is_recorded(&self, status: &Value) -> bool {
         recover(&self.recorded).as_ref() == Some(status)
+    }
+
+    /// 맡은 머신이 올린 자리마다의 상태를 적어 둔다. 새것이면 참이다.
+    fn hear(&self, slots: &BTreeMap<String, Value>) -> bool {
+        let mut heard = recover(&self.slots);
+        let new = !slots.is_empty() && heard.latest != *slots;
+        if new {
+            *heard = Slots {
+                latest: slots.clone(),
+                kept: false,
+            };
+        }
+        new
+    }
+
+    /// 맡은 머신에서 조회한 자리마다의 상태가 마지막으로 들은 것과 다른가.
+    fn differs(&self, states: &BTreeMap<&str, &Value>) -> bool {
+        let heard = recover(&self.slots);
+        let told = |id: &str| heard.latest.get(id).map(|slot| &slot["state"]);
+        states.iter().any(|(id, state)| told(id) != Some(*state))
+    }
+
+    /// 아직 저장하지 않은 자리마다의 상태.
+    fn unkept_slots(&self) -> Option<BTreeMap<String, Value>> {
+        let heard = recover(&self.slots);
+        (!heard.kept && !heard.latest.is_empty()).then(|| heard.latest.clone())
+    }
+
+    /// `slots` 를 저장했다. 그 사이 새것이 왔으면 그것은 아직 저장하지 않은 것이다.
+    fn keep(&self, slots: &BTreeMap<String, Value>) {
+        let mut heard = recover(&self.slots);
+        heard.kept = heard.latest == *slots;
     }
 
     fn stopped(&self) -> bool {
@@ -769,6 +816,10 @@ impl HostExecutor {
                     "the handle of a placed task is not JSON".into(),
                 ));
             };
+            // 취소한 실행은 머신에 보내지 않는다. 제출은 이 저장이 확정된 뒤에만 나간다.
+            if TaskStore::locate(&*mem, &id)?.is_some_and(|(task, _)| task.state.is_terminal()) {
+                return Err(tasty_agent::AgentError::AlreadyTerminal(id.clone()));
+            }
             let stored = Stand::recorded(&handle);
             if forgets_the_machine(&stored, &status) {
                 return Err(tasty_agent::AgentError::InvalidArgument(format!(
@@ -785,6 +836,45 @@ impl HostExecutor {
             )?;
             Ok(())
         })
+    }
+
+    /// 맡은 머신이 올린 자리마다의 상태를 저장한다. 크면 출력을 빼는데, 이 머신이 읽는 것은 나중에 뺀다. handle 이
+    /// 이 회차의 것이 아니면 적지 않는다. 참이면 새로 저장했다.
+    fn record_slots(
+        &self,
+        id: &TaskId,
+        ticket: &Value,
+        board: &Board,
+    ) -> Result<bool, SlotsNotKept> {
+        let Some(slots) = board.unkept_slots() else {
+            return Ok(false);
+        };
+        let (id, heard) = (id.clone(), slots.clone());
+        let attempt = ticket["attempt"].as_str().map(str::to_string);
+        let read = placed::read_outside(&ticket["params"]);
+        let kept = self
+            .ctx
+            .with_memory(move |mem| -> tasty_agent::Result<bool> {
+                let of = attempt.as_deref();
+                let handle = super::store_keys::read_handle(&*mem, 0, &id)?;
+                if handle.is_none_or(|handle| handle[HANDLE_ATTEMPT_FIELD].as_str() != of) {
+                    return Ok(true);
+                }
+                let entry = mem.config().entry_max_bytes;
+                let limit = REPORT_BYTES.min(entry.saturating_sub(SLOTS_ENTRY_ROOM));
+                let mut slots = heard.clone();
+                if !shrink_slots(&mut slots, &read, limit) {
+                    return Ok(false);
+                }
+                super::store_keys::write_slots(mem, &id, of, &slots)?;
+                Ok(true)
+            })
+            .map_err(SlotsNotKept::Unanswered)?;
+        if !kept {
+            return Err(SlotsNotKept::TooLarge);
+        }
+        board.keep(&slots);
+        Ok(true)
     }
 
     pub(super) fn poll_network(&mut self, id: &TaskId, ws: u32, ticket: &Value) -> PollOutcome {
@@ -817,15 +907,35 @@ impl HostExecutor {
         let Some(Placement::Flying(Flight(board))) = self.placements.get(id) else {
             return PollOutcome::Active;
         };
-        let (outcome, remote) = match board.read() {
-            Status::Working(status) => {
-                if !board.is_recorded(&status) {
-                    match self.record_placement(ws, id, ticket, &status) {
-                        Ok(()) => *recover(&board.recorded) = Some(status),
-                        Err(e) => tracing::warn!("placement of task {id} not recorded: {e}"),
-                    }
+        let status = board.read();
+        if let Status::Working(status) = &status
+            && !board.is_recorded(status)
+        {
+            match self.record_placement(ws, id, ticket, status) {
+                Ok(()) => *recover(&board.recorded) = Some(status.clone()),
+                Err(e) => tracing::warn!("placement of task {id} not recorded: {e}"),
+            }
+        }
+        let kept = self.record_slots(id, ticket, board);
+        let (outcome, remote) = match status {
+            Status::Working(_) => {
+                match kept {
+                    Ok(true) => self.ctx.task_waker_hub.progressed(id),
+                    Ok(false) => {}
+                    Err(e) => tracing::debug!("the states of the tasks of {id} not recorded: {e}"),
                 }
                 return PollOutcome::Active;
+            }
+            // 끝을 적으면 결과를 기다리던 것을 놓으므로, 자리마다의 상태를 먼저 저장한다.
+            Status::Done(..) if matches!(kept, Err(SlotsNotKept::Unanswered(_))) => {
+                tracing::warn!(
+                    "the end of task {id} waits until the states of its tasks are recorded"
+                );
+                return PollOutcome::Active;
+            }
+            Status::Done(_, remote) if kept.is_err() => {
+                let why = format!("{}", SlotsNotKept::TooLarge);
+                (PollOutcome::Failed(why), remote)
             }
             Status::Done(output, remote) => {
                 let result = TaskResult {
@@ -871,7 +981,8 @@ impl HostExecutor {
     }
 
     /// 확인하지 못한 회차를 실패로 적고 다음 회차를 열 수 있게 한다. 앞 실행의 결과를 기다리던 것을 먼저 놓고,
-    /// 회차를 적는 것과 handle 을 지우는 것은 한 번에 쓴다. 앞 실행에는 멈춤을 보내지 않는다.
+    /// 회차를 적는 것과 handle 을 지우는 것은 한 번에 쓴다. 앞 실행을 멈추는 일은 여기서 하지 않는다. 멈춰야 하는
+    /// 실행은 멈춘 것을 확인했거나 더 기다리지 않기로 한 뒤에 여기에 온다([`keyed`]).
     pub(super) fn reopen_placement(
         &mut self,
         task: &Task,
@@ -977,6 +1088,47 @@ impl HostExecutor {
                 over || !self.press_withdrawal(id)
             })
             .collect()
+    }
+}
+
+/// 자리마다의 상태를 저장하지 못한 까닭.
+#[derive(Debug)]
+enum SlotsNotKept {
+    /// 다시 하면 된다.
+    Unanswered(tasty_agent::AgentError),
+    /// 출력을 다 빼도 기록 하나에 들지 않는다.
+    TooLarge,
+}
+
+impl std::fmt::Display for SlotsNotKept {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Unanswered(error) => error.fmt(f),
+            Self::TooLarge => f.write_str("the states of its tasks are too large to be stored"),
+        }
+    }
+}
+
+/// 저장된 handle 이 말하는, 맡긴 실행이 있는 곳.
+pub(crate) enum Whereabouts {
+    /// 어느 머신에도 보내지 않았다.
+    Nowhere,
+    /// 이 머신에 보냈고, 접수했는지는 모른다.
+    Unsure { machine: String },
+    /// 접수한 머신의 기기 ID 와 요청 키.
+    At { node: String, key: String },
+}
+
+pub(crate) fn whereabouts(handle: &Value) -> Whereabouts {
+    match Stand::recorded(handle) {
+        Stand::Nowhere => Whereabouts::Nowhere,
+        Stand::Maybe(sent) => Whereabouts::Unsure {
+            machine: sent.machine,
+        },
+        Stand::At(at) => Whereabouts::At {
+            node: at.device_id,
+            key: at.key,
+        },
     }
 }
 

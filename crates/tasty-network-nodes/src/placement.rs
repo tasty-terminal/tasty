@@ -9,6 +9,7 @@
 use serde_json::Value;
 
 use crate::offer::Needs;
+use crate::results::Report;
 
 /// 맡겨 볼 머신 하나.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -79,6 +80,10 @@ pub trait WorkflowNodes: Send + Sync {
     /// 생기지 않으면 `Err`다.
     fn choose(&self, needs: &Needs, only_here: bool) -> Result<Choice, String>;
 
+    /// `needs`를 갖출 수 있는 머신이 있는가. 이미 아는 라벨로만 보고 기다리지 않는다. 머신을 아직 모르면 있을 수
+    /// 있는 것으로 본다. `Err`는 없는 까닭이다.
+    fn possible(&self, needs: &Needs) -> Result<(), String>;
+
     /// workflow 하나를 제출한다. 같은 키로 같은 내용을 다시 보내면 그 머신은 한 번만 실행한다.
     fn submit(&self, node: &str, key: &str, workflow: &Value) -> Result<Submitted, Failure>;
 
@@ -88,8 +93,17 @@ pub trait WorkflowNodes: Send + Sync {
     /// 상태와, 끝났으면 결과. 그 키의 workflow가 없으면 `None`이다.
     fn read(&self, node: &str, key: &str) -> Result<Option<Value>, Failure>;
 
+    /// 그 키의 workflow를, 그 머신이 위로 올릴 때와 같은 모양으로 읽는다. 없으면 `None`이다.
+    fn read_report(&self, node: &str, key: &str) -> Result<Option<Report>, Failure>;
+
     /// 취소를 시작한다. 이미 끝났으면 오류일 수 있다. 끝났는지는 [`Self::read`]로 본다.
     fn cancel(&self, node: &str, key: &str) -> Result<(), Failure>;
+
+    /// 그 workflow의 실행 입력에 아직 없던 값을 더 채운다. 같은 값을 다시 채워도 된다.
+    fn fill(&self, node: &str, key: &str, inputs: &Value) -> Result<(), Failure>;
+
+    /// 자리 하나의 취소를 시작한다. 끝났는지는 [`Self::read`]로 본다.
+    fn cancel_slot(&self, node: &str, key: &str, slot: &str) -> Result<(), Failure>;
 
     /// 끝난 workflow의 프로세스까지 정리했는가. 그 키의 workflow가 없으면 참이다.
     fn settled(&self, node: &str, key: &str) -> Result<bool, Failure>;

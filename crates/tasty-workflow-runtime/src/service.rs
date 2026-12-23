@@ -11,8 +11,8 @@ use serde_json::Value;
 use tasty_memory::writer::MemoryAccess;
 use tasty_utils::poison::recover_mutex;
 use tasty_workflow::{
-    Engine, Error, FinishedRun, Host, KeepOptions, Prepared, RanOn, Report, RunState, RunView,
-    Runners, StartOptions, Submitted, TaskRuns,
+    Cancel, Engine, Error, FinishedRun, Host, KeepOptions, Prepared, RanOn, Report, RunState,
+    RunView, Runners, SlotReport, StartOptions, Submitted, TaskRuns,
 };
 
 use crate::store::MemoryRuns;
@@ -24,7 +24,7 @@ const CLEANUP_EVERY: Duration = Duration::from_secs(60 * 60);
 /// 끝난 최상위 실행을 남겨 두는 시간.
 const KEEP_FINISHED: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 
-/// task 쪽. 엔진 스레드에서만 부른다.
+/// task 쪽. 엔진 스레드에서 부른다. [`TaskRuns::cancel_slot`] 만은 다른 스레드에서 부른다.
 pub type SharedTaskRuns = Arc<dyn TaskRuns + Send + Sync>;
 
 /// 명령의 답을 받는 함수. 엔진 스레드에서 한 번 부르므로 오래 걸리는 일을 하지 않는다. 엔진 스레드가
@@ -77,12 +77,30 @@ pub struct RunChange {
     pub state: RunState,
     /// 끝났으면 job id 마다 굳힌 결과 문서 `{state, outputs, output_missing}`. 끝나지 않았으면 비어 있다.
     pub jobs: BTreeMap<String, Value>,
+    /// 이 실행이 돌리는 자리마다의 지금 상태. 그런 자리가 하나뿐이면 비어 있다. 끝난 모양만 받는 자리는 없다.
+    pub slots: BTreeMap<String, SlotReport>,
+    /// [`Self::slots`] 가운데 맡긴 쪽이 출력을 읽는 자리.
+    pub read_outside: BTreeSet<String>,
 }
 
 impl RunChange {
     pub(crate) fn of(view: &RunView) -> Self {
         let results = view.jobs.iter();
+        let own = view.run.jobs.iter().flat_map(|job| &job.slots);
+        let mut own: Vec<_> = own.filter(|slot| !slot.is_given()).collect();
+        if own.len() < 2 {
+            own.clear();
+        }
+        let read = own.iter().filter(|slot| slot.read_outside);
         Self {
+            read_outside: read.map(|slot| slot.id.clone()).collect(),
+            slots: own
+                .iter()
+                .filter_map(|slot| {
+                    let record = view.slots.get(&slot.id)?;
+                    Some((slot.id.clone(), SlotReport::of(record)))
+                })
+                .collect(),
             run_id: view.run.run_id.clone(),
             request_key: view.run.request_key.clone(),
             state: view.run.state,
@@ -98,7 +116,8 @@ impl RunChange {
 
 /// 실행의 상태 변화를 듣는 자리. 최상위 실행만 알리고 하위 실행은 알리지 않는다.
 ///
-/// 실행마다 바뀐 순서대로 부른다. 끝남은 기록에 적은 뒤에 알린다. 적고 나서 꺼지거나 적은 기록을 다시 읽지
+/// 자리가 둘 이상인 실행은 자리의 상태가 바뀔 때마다, 자리가 하나인 실행은 만들었을 때와 끝났을 때 알린다. 자리의
+/// 변화는 요청 키가 있는 실행만 알린다. 실행마다 바뀐 순서대로 부른다. 끝남은 기록에 적은 뒤에 알린다. 적고 나서 꺼지거나 적은 기록을 다시 읽지
 /// 못하면, 또는 적는 쓰기가 결과를 모르는 채 실패하면 그 알림은 다시 오지 않는다. 끝을 놓치면 안 되는 쪽은 켠
 /// 뒤와 그 뒤에도 주기마다 [`crate::read::change`] 나 [`crate::read::change_by_request_key`] 로 확인한다.
 pub trait RunObserver: Send + Sync {
@@ -234,15 +253,51 @@ impl WorkflowService {
         self.push(move |worker| done(worker.keep_finished(arrived)));
     }
 
+    /// 자리를 취소한다. 다른 머신에 함께 맡긴 자리면 따로 띄운 스레드에서 그 머신에 묻고, 취소를 시작한 뒤에 답한다.
+    /// 그 자리는 맡은 머신의 보고가 오면 바뀐다. 닿지 않으면 오류로 답한다.
     pub fn cancel_slot(&self, run_id: String, slot_id: String, done: Done<()>) {
+        let own = self.clone();
         self.push(move |worker| {
-            done(worker.reported(|engine| engine.cancel_slot(&run_id, &slot_id)));
+            let asked = worker.with_engine(|engine| engine.cancel_slot(&run_id, &slot_id));
+            let task_run = match asked {
+                Ok(Cancel::Done(report)) => {
+                    worker.tell(&report);
+                    return done(Ok(()));
+                }
+                Ok(Cancel::There(task_run)) => task_run,
+                Err(error) => return done(Err(error)),
+            };
+            let tasks = worker.tasks.clone();
+            let spawned = std::thread::Builder::new()
+                .name("workflow-cancel".into())
+                .spawn(move || match tasks.cancel_slot(&task_run, &slot_id) {
+                    Ok(()) => own.push(move |worker| {
+                        done(worker.reported(|engine| engine.run_finished(&task_run)));
+                    }),
+                    Err(why) => done(Err(Error::Tasks(why.0))),
+                });
+            // `done` 이 버려져 기다리던 쪽은 답이 없는 것으로 안다.
+            if let Err(error) = spawned {
+                tracing::error!(%error, "the thread that cancels a task elsewhere did not start");
+            }
         });
     }
 
     pub fn retry_slot(&self, run_id: String, slot_id: String, done: Done<()>) {
         self.push(move |worker| {
-            done(worker.reported(|engine| engine.retry_slot(&run_id, &slot_id)));
+            let mut report = Report::default();
+            let retried =
+                worker.with_engine(|engine| engine.retry_slot(&run_id, &slot_id, &mut report));
+            // 거절해도 그 앞에 끝난 실행이 있으면 알린다.
+            worker.tell(&report);
+            done(retried);
+        });
+    }
+
+    /// 여기서 돌지 않는 자리에 끝난 모양을 채운다([`Engine::fill`]).
+    pub fn fill(&self, run_id: String, inputs: Value, done: Done<()>) {
+        self.push(move |worker| {
+            done(worker.reported(|engine| engine.fill(&run_id, &inputs)));
         });
     }
 
@@ -257,6 +312,15 @@ impl WorkflowService {
                     engine.delete_run(&run_id)
                 }
             }));
+        });
+    }
+
+    /// 다른 머신에 맡긴 task 실행의 자리가 바뀌었거나 채운 값이 그 머신에 닿았다. 알림을 놓쳐도 다시 맞춰 볼 때 읽는다.
+    pub fn task_run_progressed(&self, task_run: String) {
+        self.push(move |worker| {
+            if let Err(error) = worker.reported(|engine| engine.run_finished(&task_run)) {
+                tracing::debug!(%task_run, %error, "the progress of a task run is read later");
+            }
         });
     }
 
@@ -327,7 +391,7 @@ impl Worker {
         body(&mut Engine::new(&mut self.store, runners, &Clock))
     }
 
-    /// 명령을 돌리고 끝난 실행을 알린다.
+    /// 명령을 돌리고 바뀐 실행을 알린다.
     fn reported(
         &mut self,
         command: impl FnOnce(&mut Engine<'_>) -> Result<Report, Error>,
@@ -352,6 +416,8 @@ impl Worker {
             request_key,
             state: RunState::Open,
             jobs: BTreeMap::new(),
+            slots: BTreeMap::new(),
+            read_outside: BTreeSet::new(),
         });
         self.tell(&submitted.report);
         Ok(submitted)
@@ -436,14 +502,20 @@ impl Worker {
                 "a step of a workflow run is left for the next check"
             );
         }
-        for run_id in &report.finished_runs {
+        let ended = BTreeSet::from_iter(&report.finished_runs);
+        let moved = BTreeSet::from_iter(&report.moved_runs);
+        for run_id in moved.union(&ended) {
+            let over = ended.contains(run_id);
             match self.with_engine(|e| e.load(run_id)) {
                 Ok(Some(view)) if view.run.parent.is_none() => {
-                    self.changed(&RunChange::of(&view));
+                    let change = RunChange::of(&view);
+                    if over || !change.slots.is_empty() {
+                        self.changed(&change);
+                    }
                 }
                 Ok(_) => {}
                 Err(error) => {
-                    tracing::warn!(%run_id, %error, "a finished workflow run could not be read");
+                    tracing::warn!(%run_id, %error, "a changed workflow run could not be read");
                 }
             }
         }

@@ -82,6 +82,26 @@ pub fn register(central: &impl Node, node_port: u16, record: &std::path::Path, n
     .expect("list");
 }
 
+/// [`register`]와 같은데, 이미 있는 프로필과 머신을 남기고 더한다.
+pub fn register_beside(central: &impl Node, node_port: u16, record: &std::path::Path, name: &str) {
+    let home = central.data_home();
+    let profiles = home.join_local("remote-profiles.toml");
+    let list = home.join_local("machines.json");
+    let kept = std::fs::read_to_string(&profiles).expect("profiles");
+    let before = tasty_machines::Machines::load_from(&list).expect("list");
+    register(central, node_port, record, name);
+    let added = std::fs::read_to_string(&profiles).expect("profiles");
+    let added = added.split_once("[[profile]]").expect("a profile").1;
+    std::fs::write(&profiles, format!("{kept}\n[[profile]]{added}")).expect("profiles");
+    tasty_machines::Machines::edit(&list, |list| {
+        for (other, machine) in before.iter().filter(|(_, listed)| !listed.this_machine) {
+            list.add(other, machine.clone())?;
+        }
+        Ok::<_, tasty_machines::RegistryError>(())
+    })
+    .expect("list");
+}
+
 /// `central` 이 loopback 프로필로 접속할 때 읽는 연결 레코드를 그 노드의 것으로 바꾼다.
 pub fn publish(central: &impl Node, record: &std::path::Path) {
     let _published = tasty_ipc::connection_record::read_record(record)

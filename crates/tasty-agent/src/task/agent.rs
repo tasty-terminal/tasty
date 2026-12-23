@@ -54,7 +54,13 @@ pub enum AgentSession {
     Existing { surface_id: u32 },
     /// 입력 값에 든 세션에 지시를 보낸다. `pointer` 는 입력 안에서 세션 값
     /// (`{provider, surface_id}`, [`session_schema`])이 있는 위치다.
-    FromInput { pointer: String },
+    FromInput {
+        pointer: String,
+        /// task 가 끝나면(성공·실패·취소) 이어받은 세션을 닫는다. 이 호스트가 켜져 있는 동안 task 가 연 세션만
+        /// 닫는다. 닫히는 세션은 다른 task 가 이어 쓰거나 값으로 읽을 수 없다.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        close_when_done: bool,
+    },
 }
 
 fn deserialize_options<'de, D: serde::Deserializer<'de>>(
@@ -130,7 +136,7 @@ pub(crate) fn check_session_input(
     contract: &super::TaskContract,
     session: &AgentSession,
 ) -> Result<(), String> {
-    let AgentSession::FromInput { pointer } = session else {
+    let AgentSession::FromInput { pointer, .. } = session else {
         return Ok(());
     };
     let defs = contract.defs();
@@ -173,7 +179,7 @@ pub fn session_of(task: &super::Task) -> Option<u32> {
     linked.or_else(reported).filter(|s| *s != 0)
 }
 
-/// task 가 끝날 때 자기가 연 세션을 닫는가(`close_when_done`).
+/// task 가 끝날 때 쓰던 세션을 닫는가(`close_when_done`).
 pub fn closes_session(task: &super::Task) -> bool {
     command_closes_session(&task.command)
 }
@@ -183,6 +189,9 @@ pub(crate) fn command_closes_session(command: &super::TaskCommand) -> bool {
         command,
         super::TaskCommand::Agent {
             session: AgentSession::New {
+                close_when_done: true,
+                ..
+            } | AgentSession::FromInput {
                 close_when_done: true,
                 ..
             },

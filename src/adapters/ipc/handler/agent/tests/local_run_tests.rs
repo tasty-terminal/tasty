@@ -71,6 +71,7 @@ impl Leaf {
     fn handed_over(&self, key: &str, workflow: &Value) -> u64 {
         match self.submit(key, workflow) {
             Ok(Outcome::HandedOver(handed)) => handed.handed_over.seq,
+            Err(error) => panic!("{error}"),
             _ => panic!("not handed over"),
         }
     }
@@ -166,16 +167,26 @@ fn an_answer_kept_for_the_key_does_not_hide_the_run_made_here() {
     assert_eq!(leaf.runs(), 1);
 }
 
-/// 접수를 정하다 꺼지면 자원을 받지 못하고 끝난 실행이 남는다.
+/// 접수를 정하다 꺼지면 자원을 받지 못하고 끝난 실행이 남는다. 뒤에 다른 자리가 있어도 같다.
 #[test]
 fn a_run_left_by_an_interrupted_admission_does_not_block_the_next_try() {
-    let mut leaf = leaf();
     let trying = json!({"metadata": {"workflow_admission": "try"}});
     let one = workflow(trying, "a");
-    let seq = leaf.handed_over("k", &one);
+    let mut two = one.clone();
+    let tasks = two.pointer_mut("/jobs/0/graph/tasks").expect("tasks");
+    let next = json!({"id": "next", "depends_on": ["a"], "task": {"command": {"kind": "run", "command": ["true"]}}});
+    tasks.as_array_mut().expect("a list").push(next);
+    for one in [one, two] {
+        the_next_try_is_decided_anew(&one);
+    }
+}
+
+fn the_next_try_is_decided_anew(one: &Value) {
+    let mut leaf = leaf();
+    let seq = leaf.handed_over("k", one);
 
     let own = leaf.host.core.workflows.clone();
-    let prepared = Prepared::read(&one, &Value::Null, &own.tasks).expect("a definition");
+    let prepared = Prepared::read(one, &Value::Null, &own.tasks).expect("a definition");
     let left = WorkflowService::new_run_id();
     let interrupted = Submission {
         run_id: left.clone(),
@@ -202,7 +213,7 @@ fn a_run_left_by_an_interrupted_admission_does_not_block_the_next_try() {
     leaf.network.not_taken("k", &left).expect("written");
     assert!(running(&leaf).is_empty());
     // 다시 낸 제출은 명령을 대신하지 않는다.
-    let why = leaf.refused("k", &one);
+    let why = leaf.refused("k", one);
     assert!(why.contains("run-local"), "{why}");
     assert_eq!(leaf.runs(), 1);
 

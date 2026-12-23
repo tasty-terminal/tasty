@@ -25,6 +25,10 @@ struct Tasks {
     /// 실행 id → (요청 키, 지금 모습).
     runs: Mutex<BTreeMap<String, (String, TaskRunReport)>>,
     down: AtomicBool,
+    /// 있으면 다른 머신의 자리를 취소하는 스레드가 여기서 답을 기다린다.
+    cancel: Mutex<Option<Receiver<Answer<()>>>>,
+    /// 취소하는 스레드가 물었다.
+    cancelling: Mutex<Option<Sender<(String, String)>>>,
 }
 
 fn report(state: TaskRunState, output: Option<Value>) -> TaskRunReport {
@@ -34,6 +38,7 @@ fn report(state: TaskRunState, output: Option<Value>) -> TaskRunReport {
         output,
         session: None,
         error: None,
+        slots: BTreeMap::new(),
     }
 }
 
@@ -47,6 +52,24 @@ impl Tasks {
 
     fn end(&self, id: &str, state: TaskRunState, output: Option<Value>) {
         self.runs.lock().unwrap().get_mut(id).unwrap().1 = report(state, output);
+    }
+}
+
+impl Tasks {
+    /// 다른 머신에 맡긴 실행의 자리가 `slots` 까지 왔다.
+    fn moves(&self, task_run: &str, slots: [(&str, SlotState); 2]) {
+        let of = |state| SlotReport {
+            state,
+            attempt_id: None,
+            output: None,
+            session: None,
+            route: None,
+            skip: None,
+            error: None,
+        };
+        let slots = slots.map(|(id, state)| (id.to_string(), of(state)));
+        let mut runs = self.runs.lock().unwrap();
+        runs.get_mut(task_run).unwrap().1.slots = slots.into();
     }
 }
 
@@ -85,8 +108,8 @@ impl TaskRuns for Tasks {
         })
     }
 
-    fn placeable(&self, _: &PinnedTask) -> Answer<std::result::Result<(), Refused>> {
-        Ok(Ok(()))
+    fn placeable(&self, _: &PinnedTask) -> Answer<std::result::Result<Place, Refused>> {
+        Ok(Ok(Place::Away { session: None }))
     }
 
     fn request(&self, request: &RunRequest) -> Answer<String> {
@@ -94,6 +117,14 @@ impl TaskRuns for Tasks {
         if let Some(id) = self.find(&request.key)? {
             return Ok(id);
         }
+        let mut runs = self.runs.lock().unwrap();
+        let id = format!("r-{}", runs.len());
+        let fresh = report(TaskRunState::Running, None);
+        runs.insert(id.clone(), (request.key.clone(), fresh));
+        Ok(id)
+    }
+
+    fn entrust(&self, request: &BundleRequest) -> Answer<String> {
         let mut runs = self.runs.lock().unwrap();
         let id = format!("r-{}", runs.len());
         let fresh = report(TaskRunState::Running, None);
@@ -122,6 +153,23 @@ impl TaskRuns for Tasks {
         self.up()?;
         self.end(task_run, TaskRunState::Cancelled, None);
         Ok(())
+    }
+
+    fn fill(&self, _: &str, _: &Value) -> Answer<()> {
+        unreachable!("no bundle is entrusted here")
+    }
+
+    /// 맡긴 것은 언제나 어느 머신이 맡았다.
+    fn withdraw(&self, _: &str) -> Answer<bool> {
+        Ok(false)
+    }
+
+    fn cancel_slot(&self, task_run: &str, slot: &str) -> Answer<()> {
+        let asked = (task_run.to_string(), slot.to_string());
+        let told = self.cancelling.lock().unwrap().take().unwrap();
+        told.send(asked).unwrap();
+        let reply = self.cancel.lock().unwrap().take().unwrap();
+        reply.recv_timeout(WAIT).unwrap()
     }
 
     fn retry(&self, task_run: &str) -> Answer<()> {
@@ -273,6 +321,132 @@ fn a_run_is_submitted_finished_and_announced_in_order() {
     let view = w.view(&run);
     assert_eq!(view.created_by_surface, Some(3));
     assert_eq!(w.read(read::list).unwrap().runs, [view]);
+    stop(&service);
+}
+
+/// 다른 머신에 맡긴 자리의 취소는 그 머신이 답할 때까지 다른 명령을 막지 않는다.
+#[test]
+fn a_task_on_another_machine_is_cancelled_without_holding_the_other_commands() {
+    let w = World::new();
+    let (service, _changes) = w.started();
+    let run = w.submit(
+        &service,
+        &workflow(json!([{"id": "a", "task": {}},
+            {"id": "b", "task": {}, "depends_on": ["a"], "same_machine_as": "a"}])),
+    );
+    let task_run = w.slot(&run, "a").task_run.unwrap();
+    let there = |a, b| w.tasks.moves(&task_run, [("a", a), ("b", b)]);
+    there(SlotState::Requested, SlotState::Pending);
+    service.task_run_progressed(task_run.clone());
+    let cancel = |slot: &str| {
+        let (reply, waits) = channel();
+        let (told, asked) = channel();
+        *w.tasks.cancel.lock().unwrap() = Some(waits);
+        *w.tasks.cancelling.lock().unwrap() = Some(told);
+        let (tx, answered) = channel();
+        let done = Box::new(move |result: Reply<()>| tx.send(result).unwrap());
+        service.cancel_slot(run.clone(), slot.into(), done);
+        assert_eq!(
+            asked.recv_timeout(WAIT).unwrap(),
+            (task_run.clone(), slot.to_string())
+        );
+        (reply, answered)
+    };
+
+    let (reply, answered) = cancel("b");
+    let other = w.submission(&workflow(json!([{"id": "a", "task": {}}])), None);
+    answer(|done| service.submit(other, done)).unwrap();
+    assert!(answered.try_recv().is_err());
+    // 답하기 전에 새 상태를 한 번 읽는다. 알림이 따로 오지 않아도 보인다.
+    there(SlotState::Requested, SlotState::Cancelled);
+    reply.send(Ok(())).unwrap();
+    assert_eq!(answered.recv_timeout(WAIT).unwrap(), Ok(()));
+    assert_eq!(w.slot(&run, "b").state, SlotState::Cancelled);
+
+    let (reply, answered) = cancel("a");
+    reply.send(Err(Unavailable("not reached".into()))).unwrap();
+    let refused = answered.recv_timeout(WAIT).unwrap();
+    assert_eq!(refused, Err(Error::Tasks("not reached".into())));
+    assert_eq!(w.slot(&run, "a").state, SlotState::Requested);
+
+    stop(&service);
+}
+
+/// 다른 머신의 자리가 바뀌었다는 알림을 받으면 다시 맞춰 볼 때(5초마다)까지 기다리지 않고 읽는다.
+#[test]
+fn a_move_on_another_machine_is_read_when_it_is_told() {
+    let w = World::new();
+    let (service, _changes) = w.started();
+    let tasks = json!([{"id": "a", "task": {}},
+        {"id": "b", "task": {}, "depends_on": ["a"], "same_machine_as": "a"}]);
+    let run = w.submit(&service, &workflow(tasks));
+    let task_run = w.slot(&run, "a").task_run.unwrap();
+    let since = Instant::now();
+    for (a, b) in [
+        (SlotState::Requested, SlotState::Pending),
+        (SlotState::Succeeded, SlotState::Requested),
+        (SlotState::Succeeded, SlotState::Cancelled),
+    ] {
+        w.tasks.moves(&task_run, [("a", a), ("b", b)]);
+        service.task_run_progressed(task_run.clone());
+        while (w.slot(&run, "a").state, w.slot(&run, "b").state) != (a, b) {
+            assert!(since.elapsed() < WAIT, "{:?}", w.view(&run));
+            tasty_utils::time::sleep(Duration::from_millis(5));
+        }
+    }
+    // 맞춰 보기로만 읽으면 변화 사이가 적어도 그 간격만큼 벌어진다.
+    assert!(since.elapsed() < Duration::from_secs(5));
+    stop(&service);
+}
+
+/// 자리가 둘 이상인 실행은 자리가 바뀔 때마다 모든 자리의 상태를 알린다. 결과만 받는 자리는 세지도 싣지도 않는다.
+#[test]
+fn a_run_of_several_tasks_announces_every_task_as_it_moves() {
+    let w = World::new();
+    let (service, changes) = w.started();
+    let given = json!({"id": "x", "given": {"output": {"type": "boolean"}}});
+    let submit = |tasks: Value| {
+        let submission = Submission {
+            prepared: Prepared::entrusted(&workflow(tasks), &Value::Null, &*w.tasks).unwrap(),
+            ..w.submission(&workflow(json!([{"id": "a", "task": {}}])), Some("key"))
+        };
+        let run = answer(|done| service.submit(submission, done));
+        run.unwrap().run_id
+    };
+    let states = |change: &RunChange| {
+        let slots = change.slots.iter();
+        let named = slots.map(|(id, slot)| format!("{id}={}", slot.state.name()));
+        named.collect::<Vec<_>>().join(" ")
+    };
+    let next = || changes.recv_timeout(WAIT).unwrap();
+
+    let run = submit(json!([given, {"id": "a", "task": {}, "read_outside": true},
+        {"id": "b", "task": {}, "depends_on": ["a"]}]));
+    assert_eq!(states(&next()), "");
+    let opened = next();
+    assert_eq!(states(&opened), "a=requested b=pending");
+    assert_eq!(opened.state, RunState::Open);
+    assert_eq!(opened.read_outside, ["a".to_string()].into());
+    w.finish(&service, &run, "a", TaskRunState::Succeeded);
+    let moved = next();
+    assert_eq!(states(&moved), "a=succeeded b=requested");
+    assert_eq!(moved.slots["a"].output.as_ref().unwrap().value, json!({}));
+    let read = w.read(|mem| read::change_by_request_key(mem, "key"));
+    assert_eq!(read, Ok(Some(moved)));
+    w.finish(&service, &run, "b", TaskRunState::Failed);
+    let ended = next();
+    assert_eq!(states(&ended), "a=succeeded b=failed");
+    assert_eq!(ended.state, RunState::Finished);
+
+    let alone = submit(json!([given, {"id": "a", "task": {}}]));
+    assert_eq!(next().run_id, alone);
+    w.finish(&service, &alone, "a", TaskRunState::Succeeded);
+    let ended = next();
+    assert_eq!(
+        (ended.state, states(&ended)),
+        (RunState::Finished, String::new())
+    );
+    assert!(changes.try_recv().is_err());
     stop(&service);
 }
 

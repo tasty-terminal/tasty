@@ -72,24 +72,24 @@ impl Undecided {
     }
 }
 
-/// 끝난 실행이 자원을 받지 못해 시작하지 않은 것인가. 그런 실행은 자리가 하나다. 기록이 지워졌으면 아니다.
+/// 끝난 실행이 자원을 받지 못해 시작하지 않은 것인가. 바로 받을 수 있을 때만 받는 자리는 혼자 먼저 열리므로, 그
+/// 자리가 받지 못했으면 다른 자리도 돈 적이 없다. 기록이 지워졌으면 아니다.
 fn not_admitted(memory: &MemoryAccess, desk: &TaskRunDesk, run_id: &str) -> Result<bool, String> {
     let id = run_id.to_string();
     let view = memory
         .run_blocking(0, move |mem| read::run(&*mem, &id))
         .map_err(|error| error.to_string())?
         .map_err(|error| error.to_string())?;
-    let mut slots = view.into_iter().flat_map(|v| v.jobs).flat_map(|j| j.slots);
-    let (Some(slot), None) = (slots.next(), slots.next()) else {
-        return Ok(false);
-    };
-    let Some(task_run) = slot.task_run else {
-        return Ok(false);
-    };
-    let admission = desk
-        .recorded_admission(&task_run)
-        .map_err(|error| error.0)?;
-    Ok(matches!(admission, Some(Admission::Busy { .. })))
+    let slots = view.into_iter().flat_map(|v| v.jobs).flat_map(|j| j.slots);
+    for task_run in slots.filter_map(|slot| slot.task_run) {
+        let admission = desk
+            .recorded_admission(&task_run)
+            .map_err(|error| error.0)?;
+        if matches!(admission, Some(Admission::Busy { .. })) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// workflow 엔진과 그것이 쓰는 task 쪽.

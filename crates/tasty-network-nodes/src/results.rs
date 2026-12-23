@@ -38,7 +38,7 @@
 //!    맡겨도 된다. 그렇게 `done`을 부른 키는 [`WorkflowResults::stops_left`]에 남으므로, 거기 남은 것마다 되풀이해
 //!    멈추라고 알리고 멈춘 것을 확인하면 `confirm_stop`을 부른다.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -69,27 +69,105 @@ pub struct Report {
     /// 출력을 다 비워도 한 번에 보낼 수 없어 `jobs`를 통째로 비웠으면 원래의 직렬화한 크기(바이트).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub too_large: Option<u64>,
+    /// 자리 id마다의 지금 상태 `{state, attempt_id?, output?, session?, route?, skip?, error?}`. 자리가 둘 이상인
+    /// workflow만 싣는다. 이 crate는 크기를 줄일 때 `output`을 뺄 뿐 해석하지 않는다.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub slots: BTreeMap<String, Value>,
 }
 
 fn bytes_of(value: &impl Serialize) -> u64 {
     serde_json::to_vec(value).map_or(u64::MAX, |bytes| bytes.len() as u64)
 }
 
+/// 자리의 상태(`slots`)에서 `needed`에 든 자리의 것이거나(`read`) 아닌 출력을, 큰 것부터 `over`바이트를 넘게 비울
+/// 때까지 뺀다. 상태와 오류와 회차는 그대로 둔다. 뺀 크기를 돌려준다.
+fn drop_outputs(
+    slots: &mut BTreeMap<String, Value>,
+    needed: &BTreeSet<String>,
+    read: bool,
+    over: u64,
+) -> u64 {
+    let sized = slots.iter().filter(|(id, _)| needed.contains(*id) == read);
+    let sized = sized.filter_map(|(id, slot)| Some((bytes_of(slot.get("output")?), id.clone())));
+    let mut outputs: Vec<(u64, String)> = sized.collect();
+    outputs.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+    let mut dropped = 0;
+    for (bytes, id) in outputs {
+        if dropped >= over {
+            break;
+        }
+        if let Some(slot) = slots.get_mut(&id).and_then(Value::as_object_mut) {
+            slot.remove("output");
+            dropped += bytes;
+        }
+    }
+    dropped
+}
+
+/// 자리 id마다의 상태를 직렬화한 크기가 `limit` 안에 들도록 출력을 뺀다. `needed`에 없는 자리의 큰 것부터, 그다음
+/// `needed`에 든 자리의 큰 것부터다. 다 빼도 넘으면 거짓이다.
+pub fn shrink_slots(
+    slots: &mut BTreeMap<String, Value>,
+    needed: &BTreeSet<String>,
+    limit: u64,
+) -> bool {
+    for read in [false, true] {
+        let over = bytes_of(slots).saturating_sub(limit);
+        drop_outputs(slots, needed, read, over);
+    }
+    bytes_of(slots) <= limit
+}
+
+/// 자리 id마다의 값을, 직렬화한 크기가 `limit` 안에 드는 부분들로 이름 순서대로 나눈다. 출력은 빼지 않는다. 값
+/// 하나만으로 `limit`를 넘으면 보낼 방법이 없으므로 그 값의 출력만 뺀다([`shrink_slots`]).
+pub fn split_slots(slots: BTreeMap<String, Value>, limit: u64) -> Vec<BTreeMap<String, Value>> {
+    let mut parts: Vec<BTreeMap<String, Value>> = Vec::new();
+    let mut size = 0;
+    for (id, slot) in slots {
+        let mut one = BTreeMap::from([(id, slot)]);
+        shrink_slots(&mut one, &BTreeSet::new(), limit);
+        let bytes = bytes_of(&one);
+        match parts.last_mut() {
+            // 합치면 중괄호 한 쌍이 쉼표 하나로 바뀐다.
+            Some(part) if size + bytes - 1 <= limit => {
+                part.extend(one);
+                size += bytes - 1;
+            }
+            _ => {
+                parts.push(one);
+                size = bytes;
+            }
+        }
+    }
+    parts
+}
+
 impl Report {
-    /// 취소로 끝났는가.
+    /// 취소로 끝났는가. 자리의 상태가 실려 있으면 취소된 자리가 있는지로 안다. job은 실패한 자리가 함께 있으면
+    /// `failed`이고, 밖의 실패로 건너뛴 자리만 있어도 `cancelled`라 그것으로는 알 수 없다. 자리 하나만 따로
+    /// 취소하고 나머지가 스스로 끝난 것도 참이다. 멈춘 것과 여기서 구별되지 않는다.
     pub fn was_cancelled(&self) -> bool {
-        self.ended && self.jobs.values().any(|job| job["state"] == "cancelled")
+        let seen = if self.slots.is_empty() {
+            &self.jobs
+        } else {
+            &self.slots
+        };
+        self.ended && seen.values().any(|one| one["state"] == "cancelled")
     }
 
     /// 직렬화한 크기가 `limit` 안에 들도록 큰 출력부터 `null`로 비우고, 그 job의 `output_missing`에
     /// `{name, reason: "too_large", bytes}`를 남긴다. 크기가 같으면 job과 출력의 이름 순서다. 출력을 다
-    /// 비워도 넘으면 `jobs`를 통째로 비우고 원래 크기를 [`Report::too_large`]에 적는다.
-    pub fn shrink(&mut self, limit: u64) {
+    /// 비워도 넘으면 `jobs`와 `slots`를 통째로 비우고 원래 크기를 [`Report::too_large`]에 적는다.
+    ///
+    /// `needed`는 맡긴 쪽이 출력을 읽는 자리다. [`Report::slots`]의 출력은 여기에 없는 자리의 것을 job의 출력보다
+    /// 먼저, 여기에 든 자리의 것을 맨 나중에 뺀다. 뺀 출력은 성공한 자리에 `output`이 없는 것으로 안다.
+    pub fn shrink(&mut self, limit: u64, needed: &BTreeSet<String>) {
         let whole = bytes_of(self);
         if whole <= limit {
             return;
         }
-        let mut size = whole;
+        drop_outputs(&mut self.slots, needed, false, whole - limit);
+        let mut size = bytes_of(self);
         let mut outputs: Vec<(u64, String, String)> = Vec::new();
         for (job, doc) in &self.jobs {
             for (name, value) in doc["outputs"].as_object().into_iter().flatten() {
@@ -101,7 +179,7 @@ impl Report {
         outputs.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| (&a.1, &a.2).cmp(&(&b.1, &b.2))));
         for (bytes, job, name) in outputs {
             if size <= limit {
-                return;
+                break;
             }
             let Some(doc) = self.jobs.get_mut(&job) else {
                 continue;
@@ -121,8 +199,10 @@ impl Report {
             }
             size = size.saturating_sub(bytes).saturating_add(added);
         }
-        if size > limit {
+        drop_outputs(&mut self.slots, needed, true, size.saturating_sub(limit));
+        if bytes_of(self) > limit {
             self.jobs.clear();
+            self.slots.clear();
             self.too_large = Some(whole);
         }
     }
@@ -217,7 +297,9 @@ pub trait WorkflowReports: Send + Sync {
     /// 알린 키면 거짓이고 아무것도 담지 않는다. 한 번에 보낼 수 없는 크기면 큰 출력부터 비우고, 그래도 넘으면
     /// `jobs` 없이 상태와 원래 크기([`Report::too_large`])만 올린다. 표지 없는 종료로 멈춘 workflow가 취소로
     /// 끝난 것이면 올리지 않고 거짓이며, 그 키는 맡은 것으로 남는다. 오류면 담기지 않았으니 다시 부른다.
-    fn report(&self, report: Report) -> Result<bool, String>;
+    ///
+    /// `needed`는 맡긴 쪽이 출력을 읽는 자리다([`Report::shrink`]).
+    fn report(&self, report: Report, needed: &BTreeSet<String>) -> Result<bool, String>;
 
     /// 시작한 뒤의 확인에서 실행이 없다고 읽은 키를 잊는다. 마스터에 알리지 않는다. 이 프로그램이 시작한 뒤
     /// 같은 키의 제출을 받았으면 읽은 뒤에 실행이 생겼을 수 있으므로 잊지 않고 거짓이다.
@@ -263,6 +345,12 @@ pub trait WorkflowResults: Send + Sync {
     /// `node`에서 `key`의 workflow가 멈췄고 정리까지 끝난 것을 확인했다. 그 노드에 실행이 없어 더 알릴 것이 없을
     /// 때도 부른다. 디스크에 쓴다.
     fn confirm_stop(&self, node: &str, key: &str) -> Result<(), String>;
+
+    /// 기다리는 `key`의 회차를 멈추고 새로 시작해야 한다. 끝났거나 이미 멈추는 중이면 그대로 둔다. 디스크에 쓴다.
+    fn must_stop(&self, key: &str, cause: StopCause) -> Result<(), String>;
+
+    /// 기다리는 `key`의 회차를 멈추는 까닭. 멈춘 뒤에도 [`Self::done`]을 부를 때까지 남는다. 기다리지 않는다.
+    fn stop_cause(&self, key: &str) -> Result<Option<StopCause>, String>;
 
     /// 멈춤 확인을 받지 못한 채 새 회차를 연 workflow의 맡은 기기 ID와 키. 확인할 때까지 멈추라고 되풀이해
     /// 알린다. 기다리지 않는다.

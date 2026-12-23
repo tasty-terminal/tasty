@@ -10,7 +10,7 @@ use tasty_memory::MemoryStore;
 use tasty_memory::testing::faults::{Faults, FaultyStore};
 use tasty_memory::writer::MemoryAccess;
 use tasty_network_nodes::placement::{self, Failure, Found, Submitted};
-use tasty_network_nodes::{Needs, Progress, Report, WorkflowNodes, WorkflowResults};
+use tasty_network_nodes::{Needs, Progress, Report, StopCause, WorkflowNodes, WorkflowResults};
 use tasty_utils::local_path::LocalPathExt as _;
 use tasty_utils::test_wait::holds_by_every;
 
@@ -848,7 +848,23 @@ impl WorkflowNodes for OneMachine {
             {"state": "succeeded", "result": {"outputs": {"output": 0}}}]}})))
     }
 
+    fn read_report(&self, _: &str, _: &str) -> Result<Option<Report>, Failure> {
+        Ok(None)
+    }
+
     fn cancel(&self, _: &str, _: &str) -> Result<(), Failure> {
+        Ok(())
+    }
+
+    fn fill(&self, _: &str, _: &str, _: &Value) -> Result<(), Failure> {
+        Ok(())
+    }
+
+    fn cancel_slot(&self, _: &str, _: &str, _: &str) -> Result<(), Failure> {
+        Ok(())
+    }
+
+    fn possible(&self, _: &Needs) -> Result<(), String> {
         Ok(())
     }
 
@@ -874,6 +890,14 @@ impl WorkflowResults for OneMachine {
         Ok(())
     }
 
+    fn must_stop(&self, _: &str, _: StopCause) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn stop_cause(&self, _: &str) -> Result<Option<StopCause>, String> {
+        Ok(None)
+    }
+
     fn stops_left(&self) -> Result<Vec<(String, String)>, String> {
         Ok(Vec::new())
     }
@@ -892,6 +916,7 @@ impl WorkflowResults for OneMachine {
                 json!({"state": "succeeded", "outputs": {"output": 0}, "output_missing": []}),
             )]),
             too_large: None,
+            slots: BTreeMap::new(),
         }))
     }
 
@@ -932,6 +957,103 @@ fn a_task_placed_elsewhere_whose_only_input_is_taken_there_is_handed_over() {
         Some(&json!({"place": {"take": "dirs"}}))
     );
     host.holders_become(&[]);
+}
+
+/// 함께 맡길 task 들은 실행 하나가 되고, 저장한 판의 내용이 정의 하나에 담겨 간다. 터미널이 준 요소는 이 머신의
+/// 실행이 쥔 채 그 문서만 입력으로 간다.
+#[test]
+fn tasks_placed_together_are_one_run_that_sends_one_workflow() {
+    let dirs = Dirs::new();
+    let mut host = dirs.host();
+    let machine = Arc::new(OneMachine::default());
+    host.svc = host.svc.with_network(machine.clone(), machine.clone());
+    let element = outsider_takes(host.svc.pools(), "dirs", 7).expect("a free element");
+    host.desk.hold("req-1", &[held(&element.id)]).unwrap();
+    let task = |content: Value, opens: bool| {
+        let (task_id, version) = host.definition(content);
+        BundleTask {
+            task_id,
+            version,
+            values: BTreeSet::new(),
+            pools: BTreeSet::new(),
+            sessions: BTreeSet::new(),
+            opens,
+            ended: false,
+        }
+    };
+    let mut first = task(placed("true"), true);
+    first.values.insert("place".into());
+    let slots = json!([
+        {"id": "a", "task": first.task_id, "bindings": {"place": {"from_input": "element:a.place"}}},
+        {"id": "b", "task": "?", "depends_on": ["a"]}]);
+    let from = ElementOrigin::Held(held(&element.id));
+    let asked = BundleRequest {
+        key: "k1".into(),
+        definition: json!({"contract_version": 2,
+            "inputs": {"element:a.place": {"type": "json"}},
+            "jobs": [{"id": "main", "graph": {"tasks": slots}}]}),
+        tasks: [
+            ("a".to_string(), first),
+            ("b".to_string(), task(sh("echo b"), false)),
+        ]
+        .into(),
+        inputs: json!({"input:n": 1}),
+        elements: [("element:a.place".to_string(), from)].into(),
+        again: false,
+    };
+    let run = host.desk.entrust(asked.clone()).unwrap();
+    assert_eq!(host.desk.entrust(asked.clone()).unwrap(), run);
+    host.ended(&run);
+    let submitted = machine.submitted.lock().unwrap().clone();
+    let [request] = &submitted[..] else {
+        panic!("{submitted:?}");
+    };
+    let slots = &request["workflow"]["jobs"][0]["graph"]["tasks"];
+    assert_eq!(slots[1]["task"], sh("echo b"));
+    assert_eq!(
+        slots[0]["task"]["input_schema"]["fields"]["place"],
+        json!({"type": "json"})
+    );
+    assert_eq!(request["inputs"]["input:n"], 1);
+    assert_eq!(request["inputs"]["element:a.place"]["id"], element.id);
+
+    // 다시 맡길 때 터미널이 준 요소는 이미 풀로 돌아갔으므로 다시 받지 않는다.
+    let again = BundleRequest {
+        key: "k2".into(),
+        again: true,
+        ..asked
+    };
+    let run = host.desk.entrust(again).unwrap();
+    let why = failure(&host.ended(&run)).message.clone();
+    assert!(why.contains("before this retry"), "{why}");
+    assert_eq!(machine.submitted.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn a_task_that_cannot_run_fails_the_run_that_places_it_with_others() {
+    let dirs = Dirs::new();
+    let host = dirs.stopped_host();
+    let bad = BundleTask {
+        task_id: "t-missing".into(),
+        version: "0".repeat(32),
+        values: BTreeSet::new(),
+        pools: BTreeSet::new(),
+        sessions: BTreeSet::new(),
+        opens: true,
+        ended: false,
+    };
+    let run = host.desk.entrust(BundleRequest {
+        key: "k1".into(),
+        definition: json!({"jobs": [{"id": "main", "graph": {"tasks": [{"id": "a", "task": "?"}]}}]}),
+        tasks: [("a".to_string(), bad)].into(),
+        inputs: json!({}),
+        elements: BTreeMap::new(),
+        again: false,
+    });
+    let run = run.unwrap();
+    host.svc.host_runner_start(&host.svc.host_scope());
+    let why = failure(&host.ended(&run)).message.clone();
+    assert!(why.starts_with("task a: "), "{why}");
 }
 
 #[test]
@@ -1048,6 +1170,17 @@ fn only_a_run_that_never_started_is_cancelled_as_unstarted() {
     );
     // 이미 취소한 것은 다시 취소하지 않는다.
     assert!(!host.desk.cancel_unstarted(&waiting).unwrap());
+    // 바로 받을 수 있을 때만 받는 실행은 받지 못한 것으로 끝난다.
+    let mut content = sh(&script);
+    content["metadata"] = json!({"workflow_admission": "try"});
+    let trying = host.run("k0", content);
+    assert!(host.desk.cancel_unstarted(&trying).unwrap());
+    assert!(matches!(
+        host.desk.admission(&trying).unwrap(),
+        Admission::Busy { .. }
+    ));
+    let status = host.desk.status(&trying).unwrap();
+    assert_eq!(failure(&status).code, Some(FailureCode::AdmissionBusy));
     // 러너가 시작한다고 표시한 실행은 건드리지 않는다.
     let starting = host.run("k2", sh(&script));
     let mark = host.desk.scope.waker_hub().begin_start(WS, &starting);
@@ -1060,3 +1193,6 @@ fn only_a_run_that_never_started_is_cancelled_as_unstarted() {
     host.ended(&run);
     assert_eq!(dirs.lines("log"), 1);
 }
+
+#[path = "placed_together_tests.rs"]
+mod placed_together;

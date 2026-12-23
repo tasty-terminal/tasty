@@ -12,6 +12,7 @@
 //! 그것이 끝난 뒤에 시작한다. 그래야 이 호스트의 제출이 회수 뒤에 나가지 않는다. 이미 보낸 제출이
 //! 뒤늦게 닿는 것은 그 멱등 키를 먼저 차지해 막는다([`occupy_key`]).
 
+use std::collections::BTreeMap;
 use std::sync::Weak;
 use std::sync::atomic::Ordering;
 use std::thread;
@@ -307,7 +308,7 @@ pub(super) fn cancel_and_wait(node: &Node, at: &Placed, going_on: &dyn Fn() -> b
 
 /// 멈춘 것을 확인하지 못한 채 다음 회차를 연 실행마다, 한 번씩 상태를 묻고 멈추라고 알린다. 멈춰서 정리까지
 /// 끝났으면 더 알리지 않는다. 그 머신에 실행이 없거나 결과 불명으로 남았으면 다시 물어도 같은 답이므로 역시 더
-/// 알리지 않는다. 요청을 보내고 답을 기다린다.
+/// 알리지 않는다. 함께 맡긴 다른 task 가 돌 수 있으면 결과 불명이 있어도 멈추라고 알린다. 요청을 보내고 답을 기다린다.
 pub(crate) fn resend_stops(network: &Network) {
     let left = match network.results.stops_left() {
         Ok(left) => left,
@@ -326,7 +327,7 @@ pub(crate) fn resend_stops(network: &Network) {
         };
         let over = match read_run(&node, &at) {
             Ok(None) => true,
-            Ok(Some(view)) if unknown_reason(&view).is_some() => true,
+            Ok(Some(view)) if unknown_reason(&view).is_some() && !others_may_run(&view) => true,
             Ok(Some(view)) if view["workflow"]["state"] == "finished" => {
                 matches!(tidied(&node, &at), Step::Over)
             }
@@ -370,8 +371,44 @@ pub(super) fn finished_report(at: &Placed, view: &Value) -> Report {
         jobs: jobs
             .filter_map(|job| Some((job["id"].as_str()?.to_string(), job["result"].clone())))
             .collect(),
-        too_large: None,
+        ..Report::default()
     }
+}
+
+/// job 의 조회에서 그 실행이 돌리는 자리. 끝난 모양만 받는 자리는 뺀다.
+fn own_slots(job: &Value) -> impl Iterator<Item = &Value> {
+    let slots = job["slots"].as_array().into_iter().flatten();
+    slots.filter(|slot| slot["work"]["kind"] != "given")
+}
+
+/// 실행의 조회(`view`)에서 그 실행이 돌리는 자리마다의 상태. 자리가 하나뿐이면 비어 있다.
+pub(super) fn states_together(view: &Value) -> BTreeMap<&str, &Value> {
+    let jobs = view["workflow"]["jobs"].as_array().into_iter().flatten();
+    let own = jobs.flat_map(own_slots);
+    let states: BTreeMap<_, _> = own
+        .filter_map(|slot| Some((slot["id"].as_str()?, &slot["state"])))
+        .collect();
+    if states.len() < 2 {
+        return BTreeMap::new();
+    }
+    states
+}
+
+/// 결과를 모르는 자리가 있는 실행(`view`)에서 다른 자리가 아직 돌 수 있는가.
+pub(super) fn others_may_run(view: &Value) -> bool {
+    view["workflow"]["state"] != "finished" && !states_together(view).is_empty()
+}
+
+/// 끝난 실행의 조회(`view`)가 취소로 끝난 것인가. [`Report::was_cancelled`]와 같은 판정이다.
+pub(super) fn was_cancelled(view: &Value) -> bool {
+    let jobs = view["workflow"]["jobs"].as_array().into_iter().flatten();
+    jobs.into_iter().any(|job| {
+        let mut own = own_slots(job).peekable();
+        match own.peek() {
+            Some(_) => own.any(|slot| slot["state"] == "cancelled"),
+            None => job["result"]["state"] == "cancelled",
+        }
+    })
 }
 
 /// 취소를 보낸 뒤의 상태를 물어 정한다.
@@ -380,7 +417,7 @@ fn judged(node: &Node, at: &Placed, cancelled: Result<(), Failure>) -> Step {
         // 실행이 없으면 끝난 것이다.
         (Ok(None), _) => Step::Over,
         (Ok(Some(view)), _) if view["workflow"]["state"] == "finished" => match tidied(node, at) {
-            Step::Over if !finished_report(at, &view).was_cancelled() => Step::Finished,
+            Step::Over if !was_cancelled(&view) => Step::Finished,
             tidied => tidied,
         },
         (Ok(Some(_)), Ok(())) => Step::Ending,

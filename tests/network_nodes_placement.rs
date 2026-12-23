@@ -126,14 +126,19 @@ fn a_task_runs_on_a_leaf_that_only_the_hub_can_reach() {
     assert_eq!(finished(&master, &id)["state"], "failed");
     assert_eq!(runs(&leaf), 1);
 
-    // 그 라벨을 가진 머신이 없는 요청도 같다. 까닭은 그 task의 기록에 남는다.
-    let job = finished(&master, &submit(&master, &["no.machine"], "1"));
-    assert_eq!(job["state"], "failed");
-    let record = record_of(&master, &job).to_string();
-    assert!(
-        record.contains("no connected machine has the labels"),
-        "{record}"
-    );
+    // 그 라벨을 가진 머신이 없는 요청은 제출할 때 거절하고 실행을 만들지 않는다.
+    let before = runs(&master);
+    let nowhere = json!({"id": "where", "task": {"labels": ["no.machine"],
+        "command": {"kind": "run", "command": ["true"]}}});
+    let workflow = json!({"contract_version": 2,
+        "jobs": [{"id": "main", "graph": {"tasks": [nowhere]}}]});
+    let answer = master.call_raw("agent.workflow_submit", json!({"workflow": workflow}));
+    let error = &answer["error"];
+    assert_eq!(error["code"], -32602, "{answer}");
+    assert_eq!(error["data"]["location"], "/jobs/0/graph/tasks/0");
+    let why = error["message"].as_str().expect("a message");
+    assert!(why.contains("no connected machine has the labels"), "{why}");
+    assert_eq!(runs(&master), before);
 }
 
 /// 라벨 `only.node`를 가진 머신 하나를 구성한 마스터.

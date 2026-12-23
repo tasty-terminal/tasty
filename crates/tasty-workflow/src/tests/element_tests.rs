@@ -97,7 +97,7 @@ fn a_receiver_retried_from_unknown_still_releases_what_it_left() {
     w.tasks.end(&build, TaskRunState::Unknown, None);
     w.notify(&build);
     assert_eq!(w.state(&run, "build"), SlotState::Unknown);
-    w.engine().retry_slot(&run, "build").expect("retry");
+    w.retry(&run, "build").expect("retry");
     w.fail(&run, "build");
     assert_eq!(*w.tasks.releases.borrow(), [tree_of("r-0")]);
 }
@@ -128,7 +128,7 @@ fn an_element_is_released_when_its_receiver_will_not_run() {
 fn an_element_whose_receiver_was_cancelled_first_is_released_on_success() {
     let mut w = World::new();
     let run = w.local_graph(vec![taker("assign"), receiver("build", "assign")]);
-    w.engine().cancel_slot(&run, "build").expect("cancel");
+    w.cancel(&run, "build").expect("cancel");
     w.done(&run, "assign", json!({}));
     assert_eq!(w.tasks.releases.borrow().len(), 1);
 }
@@ -138,7 +138,7 @@ fn an_element_whose_receiver_was_cancelled_first_is_released_on_success() {
 fn a_release_that_did_not_arrive_is_sent_again_after_the_run_has_finished() {
     let mut w = World::new();
     let run = w.local_graph(vec![taker("assign"), receiver("build", "assign")]);
-    w.engine().cancel_slot(&run, "build").expect("cancel");
+    w.cancel(&run, "build").expect("cancel");
     w.tasks.end("r-0", TaskRunState::Succeeded, Some(json!({})));
     // 결과와 회수 기록을 쓴 묶음 뒤에 멈춘다. 전하고도 기록을 지우지 못한다.
     w.disk.left = Some(1);
@@ -268,7 +268,7 @@ fn a_run_input_supplies_the_source_of_an_element() {
 fn a_release_for_a_deleted_task_run_is_given_up() {
     let mut w = World::new();
     let run = w.local_graph(vec![taker("assign"), receiver("build", "assign")]);
-    w.engine().cancel_slot(&run, "build").expect("cancel");
+    w.cancel(&run, "build").expect("cancel");
     w.tasks.end("r-0", TaskRunState::Succeeded, Some(json!({})));
     w.disk.left = Some(1);
     w.engine().run_finished("r-0").expect("stored");

@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 use tasty_agent::TaskCommand;
-use tasty_agent::task::placed::RUN_METHOD;
+use tasty_agent::task::placed::{self, RUN_METHOD};
 use tasty_ipc::caller::CallerContext;
 use tasty_network_nodes::submit::{HandError, Stand};
 
@@ -39,7 +39,7 @@ fn runs(host: &mut Host) -> Value {
 }
 
 /// 실행 `run` 의 자리 `slot` 이 머신을 골라 맡기는 실행인가.
-fn placed(host: &Host, run: &Value, slot: &str) -> bool {
+fn is_placed(host: &Host, run: &Value, slot: &str) -> bool {
     let task_run = host.requested(run["run_id"].as_str().expect("a run"), slot);
     let task = host.store(|s| s.get(super::host::WS, &task_run));
     let task = task.expect("memory").expect("the task run");
@@ -61,15 +61,15 @@ fn where_a_submission_runs_follows_the_machine_and_the_declaration() {
         submissions.entrust(&given);
         // 네트워크가 맡긴 것과 `local` 은 어느 머신에서나 그 자리에서 돈다.
         let entrusted = submit(&mut host, &plain, Some(&given));
-        assert!(!placed(&host, &entrusted, "a"), "{stand:?}");
+        assert!(!is_placed(&host, &entrusted, "a"), "{stand:?}");
         let stays = submit(&mut host, &local, None);
-        assert!(!placed(&host, &stays, "a"), "{stand:?}");
+        assert!(!is_placed(&host, &stays, "a"), "{stand:?}");
         assert_eq!(runs(&mut host), 2);
         assert!(submissions.items().is_empty());
 
         let answer = submit(&mut host, &plain, Some(&other));
         if stand == Stand::Master {
-            assert!(placed(&host, &answer, "a"));
+            assert!(is_placed(&host, &answer, "a"));
             assert_eq!(runs(&mut host), 3);
             assert!(submissions.items().is_empty());
         } else {
@@ -96,8 +96,8 @@ fn a_master_runs_a_reduce_task_itself() {
     let slots = workflow.pointer_mut("/jobs/0/graph/tasks").expect("slots");
     slots.as_array_mut().expect("a list").push(pick);
     let run = submit(&mut host, &workflow, None);
-    assert!(placed(&host, &run, "a"));
-    assert!(!placed(&host, &run, "pick"));
+    assert!(is_placed(&host, &run, "a"));
+    assert!(!is_placed(&host, &run, "pick"));
 }
 
 /// 다른 머신에는 이 머신의 task 저장소가 없다.
@@ -138,7 +138,7 @@ fn a_submission_handed_over_carries_the_content_of_every_stored_task() {
     let (mut master, there) = self::host();
     there.stands(Ok(Stand::Master));
     let run = submit(&mut master, sent, None);
-    assert!(placed(&master, &run, "a"));
+    assert!(is_placed(&master, &run, "a"));
 }
 
 #[test]
@@ -274,6 +274,42 @@ fn a_task_too_large_to_be_placed_is_refused_when_it_is_submitted() {
     assert_eq!(runs(&mut host), 1);
 }
 
+/// 함께 맡길 task 는 실행 하나에 모두 실린다. 저마다 상한 안이어도 모으면 넘을 수 있다.
+#[test]
+fn tasks_too_large_to_be_placed_together_are_refused_when_they_are_submitted() {
+    let of = |size: usize, together: bool| {
+        let mut workflow = one(echo("first"));
+        let slots = workflow.pointer_mut("/jobs/0/graph/tasks").expect("slots");
+        let slots = slots.as_array_mut().expect("a list");
+        slots.push(json!({"id": "b", "task": echo(&"b".repeat(size))}));
+        let mut last = json!({"id": "c", "task": echo(&"c".repeat(size)), "depends_on": ["b"]});
+        if together {
+            last["same_machine_as"] = json!("b");
+        }
+        slots.push(last);
+        workflow
+    };
+    let (mut host, submissions) = host();
+    for stand in [Stand::Master, Stand::Member] {
+        submissions.stands(Ok(stand));
+        for method in ["agent.workflow_validate", "agent.workflow_submit"] {
+            let asked = json!({ "workflow": of(400_000, true) });
+            let (code, data) = host.refused(method, asked);
+            assert_eq!(code, -32602);
+            assert_eq!(data["location"], "/jobs/0/graph/tasks/1", "{method}");
+        }
+    }
+    assert_eq!(runs(&mut host), 0);
+    // 대조: 따로 맡기거나, 이 머신에서만 돌거나, 모아도 상한 안이면 받는다.
+    submissions.stands(Ok(Stand::Master));
+    let mut local = of(400_000, true);
+    local["local"] = json!(true);
+    for workflow in [of(400_000, false), local, of(300_000, true)] {
+        submit(&mut host, &workflow, None);
+    }
+    assert_eq!(runs(&mut host), 3);
+}
+
 /// 설치 상태는 그 task 를 돌릴 머신만 본다.
 #[test]
 fn only_the_machine_that_runs_an_agent_asks_whether_its_provider_is_installed() {
@@ -321,6 +357,55 @@ fn only_the_machine_that_runs_an_agent_asks_whether_its_provider_is_installed() 
     assert_eq!(runs(&mut host), before);
 }
 
+/// 다른 곳에서 돈 `x` 뒤의 `b` 만 도는 정의.
+fn after_given() -> Value {
+    let given = json!({"output": {"type": "int64"}, "selects": ["b"]});
+    json!({"contract_version": 2, "jobs": [{"id": "main", "graph": {"tasks": [
+        {"id": "x", "given": given}, {"id": "b", "task": echo("b")}]}}]})
+}
+
+#[test]
+fn only_a_run_given_by_the_network_is_filled_with_how_the_rest_ended() {
+    let (mut host, submissions) = host();
+    submissions.stands(Ok(Stand::Master));
+    submissions.entrust("part-of-a-job");
+    for method in ["agent.workflow_validate", "agent.workflow_submit"] {
+        let (code, data) = host.refused(method, json!({ "workflow": after_given() }));
+        assert_eq!(code, -32602, "{method}: {data}");
+    }
+
+    let started = submit(&mut host, &after_given(), Some("part-of-a-job"));
+    let run = started["run_id"].as_str().expect("a run").to_string();
+    let view = host.run(&run);
+    assert_eq!(json!(view.jobs[0].slots[0].work), json!({"kind": "given"}));
+    assert_eq!(json!(view.edges)[0]["selection"], "pending");
+    assert_eq!(json!(host.slot(&run, "b").state), "pending");
+
+    let ended = |value: i64| {
+        json!({"run_id": run, "inputs": {"x": {
+        "state": "succeeded", "output": {"value": value}, "route": {"matched": [0], "otherwise": false, "selected": ["b"]}}}})
+    };
+    for _ in 0..2 {
+        let filled = host.ok("agent.workflow_fill", ended(1));
+        assert_eq!(filled["run_id"], json!(run));
+    }
+    assert!(!is_placed(&host, &started, "b"));
+    // 다른 값이 와도 처음 값이 남는다.
+    host.ok("agent.workflow_fill", ended(2));
+
+    let mut local = one(echo("a"));
+    local["local"] = json!(true);
+    let own = submit(&mut host, &local, None);
+    let asked = json!({"run_id": own["run_id"], "inputs": {"a": {"state": "failed"}}});
+    let (code, data) = host.refused("agent.workflow_fill", asked);
+    assert_eq!((code, &data["location"]), (-32602, &json!("/inputs/a")));
+    let (_, data) = host.refused(
+        "agent.workflow_fill",
+        json!({"run_id": "none", "inputs": {}}),
+    );
+    assert_eq!(data["reason"], "run_not_found");
+}
+
 /// 이 머신의 터미널이 쥔 요소는 다른 머신이 받을 수 없다.
 #[test]
 fn an_element_held_here_is_not_handed_over() {
@@ -362,4 +447,105 @@ fn a_submission_that_is_neither_run_nor_kept_is_an_error() {
         assert_eq!(code, expected);
     }
     assert_eq!(runs(&mut host), 0);
+}
+
+/// 맡을 머신이 있을 수 없는 제출은 마스터가 바로 거절한다. 다른 머신에서 올라온 제출은 실행으로 만든다.
+#[test]
+fn a_submission_no_machine_can_take_is_refused_unless_it_came_from_below() {
+    let (mut host, submissions) = host();
+    submissions.stands(Ok(Stand::Master));
+    let mut task = echo("a");
+    task["metadata"] = json!({"resources": {"disk": "1"}});
+    let mut workflow = one(echo("first"));
+    let slots = workflow.pointer_mut("/jobs/0/graph/tasks").expect("slots");
+    let slots = slots.as_array_mut().expect("a list");
+    slots.push(json!({"id": "b", "task": task}));
+    let (code, data) = host.refused("agent.workflow_submit", json!({ "workflow": workflow }));
+    assert_eq!(
+        (code, &data["location"]),
+        (-32602, &json!("/jobs/0/graph/tasks/1"))
+    );
+    assert_eq!(runs(&mut host), 0);
+    let below = json!({"workflow": workflow, "from_below": "from-below"});
+    host.ok("agent.workflow_submit", below);
+    assert_eq!(runs(&mut host), 1);
+}
+
+/// 세션을 이어받는 task 는 혼자서는 맡길 수 없지만 세션을 연 task 와 함께면 맡긴다. 하위 정의의 것도 같다.
+#[test]
+fn a_task_that_continues_a_session_is_placed_with_the_one_that_opened_it() {
+    tasty_test_support::namespace_owners::publish_fixture();
+    let ask = json!({"command": {"kind": "agent", "provider": "claude",
+        "session": {"kind": "new"}, "instruction": "open"}});
+    let session = json!({"type": "object", "fields": {
+        "provider": {"type": "string"}, "surface_id": {"type": "int64"}}});
+    let go_on = json!({"command": {"kind": "agent", "provider": "claude",
+            "session": {"kind": "from_input", "pointer": "/talk"}, "instruction": "go on"},
+        "input_schema": {"type": "object", "fields": {"talk": session}}});
+    let mut workflow = one(ask);
+    let slots = workflow.pointer_mut("/jobs/0/graph/tasks").expect("slots");
+    slots
+        .as_array_mut()
+        .expect("a list")
+        .push(json!({"id": "b", "task": go_on,
+        "bindings": {"talk": {"from_task": "a", "read": "session"}}}));
+    let mut calls = one(json!({}));
+    calls["jobs"][0]["graph"]["tasks"][0] =
+        json!({"id": "sub", "call": {"definition": workflow, "job": "main"}});
+
+    let (mut host, submissions) = host();
+    submissions.stands(Ok(Stand::Master));
+    for workflow in [&workflow, &calls] {
+        let checked = host.ok("agent.workflow_validate", json!({ "workflow": workflow }));
+        assert_eq!(checked["valid"], true);
+        submit(&mut host, workflow, None);
+    }
+    let run = submit(&mut host, &workflow, None);
+    assert!(is_placed(&host, &run, "a"));
+    let task_run = host.requested(run["run_id"].as_str().expect("a run"), "a");
+    let task = host.store(|s| s.get(super::host::WS, &task_run));
+    let task = task.expect("memory").expect("the task run");
+    let TaskCommand::Custom { params, .. } = &task.command else {
+        panic!("{task:?}");
+    };
+    let slots = &params["definition"]["jobs"][0]["graph"]["tasks"];
+    assert_eq!(slots[1]["task"]["command"]["session"]["pointer"], "/talk");
+    assert_eq!(slots[1]["bindings"]["talk"]["read"], "session");
+}
+
+/// 같은 머신에서 돌아야 하는 자리는 실행 하나로 맡긴다.
+#[test]
+fn tasks_that_share_a_machine_are_placed_as_one_run() {
+    let (mut host, submissions) = host();
+    submissions.stands(Ok(Stand::Master));
+    let mut workflow = one(echo("a"));
+    let slots = workflow.pointer_mut("/jobs/0/graph/tasks").expect("slots");
+    let slots = slots.as_array_mut().expect("a list");
+    slots.push(json!({"id": "b", "task": echo("b"), "depends_on": ["a"], "same_machine_as": "a"}));
+    let run = submit(&mut host, &workflow, None);
+    let task_run = host.requested(run["run_id"].as_str().expect("a run"), "a");
+    let task = host.store(|s| s.get(super::host::WS, &task_run));
+    let task = task.expect("memory").expect("the task run");
+    let TaskCommand::Custom {
+        ipc_method, params, ..
+    } = &task.command
+    else {
+        panic!("{task:?}");
+    };
+    assert_eq!(ipc_method, RUN_METHOD);
+    let slots = &params["definition"]["jobs"][0]["graph"]["tasks"];
+    assert_eq!(slots[1]["task"]["command"], echo("b")["command"]);
+    assert_eq!(slots[0]["task"]["metadata"]["workflow_admission"], "try");
+    // 맡은 머신은 이 정의를 받아 혼자 시작하는 자리의 접수를 정한다. 러너가 꺼져 있어 받지 않는다.
+    let (mut there, given) = self::host();
+    given.entrust("given-together");
+    let request = placed::submission(&json!(params)).expect("a submission");
+    let caller = CallerContext::local();
+    let answer = ok(there.send(
+        &caller,
+        "agent.workflow_submit",
+        request,
+        Some("given-together"),
+    ));
+    assert_eq!(answer["admission"], "busy", "{answer}");
 }

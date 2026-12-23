@@ -16,7 +16,8 @@ use crate::graph::{JobGraph, Judge, Readiness};
 use crate::plan::{Job, Slot, Work};
 use crate::ports::{ElementFrom, TaskContract, TaskRunReport};
 use crate::record::{
-    Blocking, JobState, NotStarted, Produced, RunState, RunView, SkipReason, SlotState, oversize,
+    Blocking, BundleRecord, BundleState, JobState, NotStarted, Produced, RunState, RunView,
+    SkipReason, SlotState, oversize,
 };
 use crate::resolve::{SlotInput, slot_input};
 use crate::result;
@@ -56,6 +57,8 @@ enum Next {
     Open,
     Skip(SkipReason),
     Cancel,
+    /// 함께 맡긴 실행이 이 자리를 끝내지 못했다.
+    Fail(Failure),
 }
 
 /// 아직 값을 받지 못한 실행 입력을 읽는가.
@@ -77,22 +80,36 @@ fn next_of(view: &RunView, job: &Job) -> Vec<(String, Next)> {
             .get(id)
             .is_some_and(|r| r.state == SlotState::Pending)
     };
-    job.slots
+    let mut next: Vec<(String, Next)> = job
+        .slots
         .iter()
-        .filter(|s| pending(&s.id))
+        // 결과만 받는 자리는 채울 때 끝난다.
+        .filter(|s| !s.is_given() && pending(&s.id))
         .filter_map(|s| {
+            let bundle = view.bundle(&s.id).map(|(_, rec)| rec);
+            // 맡긴 자리는 맡은 쪽이 판정한다.
+            if bundle.is_some_and(BundleRecord::is_out) {
+                return None;
+            }
+            let over = bundle.filter(|b| b.state == BundleState::Over);
             let next = if view.run.cancelled {
                 Next::Cancel
             } else {
                 match judge.readiness(&s.id)? {
-                    Readiness::Open if waits_for_input(view, s) => return None,
-                    Readiness::Open => Next::Open,
                     Readiness::Skip(reason) => Next::Skip(reason),
+                    Readiness::Open => match over {
+                        Some(over) => over.error.clone().map_or(Next::Cancel, Next::Fail),
+                        None if waits_for_input(view, s) => return None,
+                        None => Next::Open,
+                    },
                 }
             };
             Some((s.id.clone(), next))
         })
-        .collect()
+        .collect();
+    // 묶음을 맡길 때 이미 끝난 자리를 함께 적으므로 여는 일을 뒤에 한다.
+    next.sort_by_key(|(_, next)| matches!(next, Next::Open));
+    next
 }
 
 /// 뒤 자리가 넘겨받지 않게 된 요소(쥔 자리, 필드).
@@ -144,6 +161,7 @@ impl Batch<'_> {
                 self.release(&task_run, BTreeSet::from([field]))?;
             }
         }
+        self.fill_bundles(run_id)?;
         self.finish_run(run_id)
     }
 
@@ -202,7 +220,11 @@ impl Batch<'_> {
                 let changed = !next.is_empty();
                 for (slot, next) in next {
                     match next {
+                        Next::Open if self.view(run_id)?.bundle(&slot).is_some() => {
+                            self.open_bundle(run_id, &slot)?;
+                        }
                         Next::Open => self.open_slot(run_id, &slot)?,
+                        Next::Fail(failure) => self.fail(run_id, &slot, failure)?,
                         Next::Skip(reason) => self.skip(run_id, &slot, reason)?,
                         Next::Cancel => self
                             .slot_mut(run_id, &slot)?
@@ -211,9 +233,11 @@ impl Batch<'_> {
                 }
                 let view = self.view(run_id)?;
                 let job = &view.run.jobs[index];
+                // 결과만 받는 자리가 필요하면 그 뒤의 자리가 아직 기다리고 있다.
                 let done = job
                     .slots
                     .iter()
+                    .filter(|s| !s.is_given())
                     .all(|s| view.slots.get(&s.id).is_some_and(|r| r.state.is_terminal()));
                 if done {
                     let state = job_state(&job.slots, &view.slots);
@@ -236,7 +260,9 @@ impl Batch<'_> {
     /// job 을 끝내고 결과 문서를 굳힌다.
     fn finish_job(&mut self, run_id: &str, index: usize, state: JobState) -> Result<()> {
         let (now, entry_max) = (self.now, self.store.entry_max_bytes());
-        let RunView { run, jobs, slots } = self.view_mut(run_id)?;
+        let RunView {
+            run, jobs, slots, ..
+        } = self.view_mut(run_id)?;
         let job = &run.jobs[index];
         if let Some(rec) = jobs.get_mut(&job.id) {
             rec.state = state;
@@ -348,8 +374,15 @@ impl Batch<'_> {
         if state == SlotState::Succeeded {
             self.succeed(run_id, slot_id, seen.output)?;
         } else {
+            let first = rec.round == 0;
+            let busy = seen.error.as_ref().is_some_and(Failure::is_admission_busy);
             rec.error = seen.error;
             rec.finish(state, now);
+            // 지금 받을 수 없어 시작하지 않은 실행이다. 다른 자리도 열지 않고 닫아야 남는 것이 없다. 다시 돌린
+            // 자리면 다른 자리가 이미 돌았거나 돌고 있으므로 그 자리만 실패한다.
+            if busy && first {
+                self.view_mut(run_id)?.run.cancelled = true;
+            }
         }
         for from in received.into_values() {
             if let ElementFrom::Handover { task_run, field } = from {

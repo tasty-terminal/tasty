@@ -18,8 +18,9 @@ impl Engine<'_> {
                 .slots
                 .values()
                 .filter_map(|r| r.task_run.as_deref().map(index_key));
-            let keys = view.entries()?.into_keys().chain(indexes);
-            writes.extend(keys.map(|key| Write::Delete { key }));
+            // 함께 맡긴 자리들은 task 실행이 하나다.
+            let keys: BTreeSet<String> = view.entries()?.into_keys().chain(indexes).collect();
+            writes.extend(keys.into_iter().map(|key| Write::Delete { key }));
         }
         self.store.commit(writes).map_err(Error::Store)?;
         Ok(views.into_iter().map(|v| v.run.run_id).collect())

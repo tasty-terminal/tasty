@@ -10,6 +10,7 @@ use tasty_contract::types::TypeSchema;
 use crate::binding::{InputBinding, SourceRead, escape};
 use crate::call::CallDef;
 use crate::error::DefinitionError;
+use crate::given::Given;
 use crate::transition::Transitions;
 
 pub(crate) const CONTRACT_VERSION: u64 = 2;
@@ -43,9 +44,13 @@ pub struct SlotDef {
     pub id: String,
     pub work: WorkDef,
     pub depends_on: Vec<String>,
+    /// 이 자리와 같은 머신에서 돌아야 하는 앞 자리. 순서는 만들지 않는다.
+    pub same_machine_as: Option<String>,
     pub on_failure: OnFailure,
     pub bindings: BTreeMap<String, InputBinding>,
     pub transitions: Option<Transitions>,
+    /// 맡긴 쪽이 이 자리의 출력을 읽는다. 맡은 실행의 정의에만 있다.
+    pub read_outside: bool,
 }
 
 /// 자리가 하는 일.
@@ -55,6 +60,8 @@ pub enum WorkDef {
     Task(String),
     /// 다른 workflow 를 부른다.
     Call(Box<CallDef>),
+    /// 여기서 돌지 않고 결과만 받는다. 맡은 실행의 정의에만 있다.
+    Given(Given),
 }
 
 /// 뒤 job 의 시작 조건. `needs` 가 모두 끝난 뒤에 판정한다.
@@ -108,10 +115,17 @@ const SLOT_KEYS: &[&str] = &[
     "task",
     "call",
     "depends_on",
+    "same_machine_as",
     "on_failure",
     "bindings",
     "transitions",
 ];
+
+/// 맡은 실행의 정의에서만 받는 자리의 키.
+const READ_OUTSIDE_KEY: &str = "read_outside";
+
+/// 결과만 받는 자리의 키.
+const GIVEN_KEYS: &[&str] = &["id", "given", "on_failure"];
 
 type Parsed<T> = Result<T, DefinitionError>;
 
@@ -179,6 +193,19 @@ pub(crate) fn read<T: DeserializeOwned>(value: &Value, at: &str) -> Parsed<T> {
 impl Definition {
     /// 직접 적은 task 를 꺼낸 정의를 읽는다. 모르는 키는 그 위치와 함께 거절한다.
     pub fn from_json(value: &Value) -> Parsed<Self> {
+        Self::read(value, read_slot)
+    }
+
+    /// 다른 곳의 실행이 맡긴 정의를 읽는다. 결과만 받는 자리([`Given`])와, 출력을 맡긴 쪽이 읽는다는 표지도
+    /// 받는다. 하위 호출의 정의에는 둘 수 없다.
+    pub(crate) fn entrusted(value: &Value) -> Parsed<Self> {
+        Self::read(value, |slot, at| match slot.get("given") {
+            Some(_) => read_given(slot, at),
+            None => read_entrusted_slot(slot, at),
+        })
+    }
+
+    fn read(value: &Value, slot: fn(&Value, &str) -> Parsed<SlotDef>) -> Parsed<Self> {
         let top = Fields::new(value, "", "a workflow", TOP_KEYS)?;
         let version: u64 = top.required("contract_version")?;
         if version != CONTRACT_VERSION {
@@ -197,13 +224,13 @@ impl Definition {
             jobs: jobs
                 .iter()
                 .enumerate()
-                .map(|(i, j)| read_job(j, &format!("/jobs/{i}")))
+                .map(|(i, j)| read_job(j, &format!("/jobs/{i}"), slot))
                 .collect::<Parsed<_>>()?,
         })
     }
 }
 
-fn read_job(value: &Value, at: &str) -> Parsed<JobDef> {
+fn read_job(value: &Value, at: &str, slot: fn(&Value, &str) -> Parsed<SlotDef>) -> Parsed<JobDef> {
     let job = Fields::new(value, at, "a job", JOB_KEYS)?;
     let graph: Value = job.required("graph")?;
     let graph = Fields::new(&graph, &format!("{at}/graph"), "a job graph", &["tasks"])?;
@@ -215,14 +242,27 @@ fn read_job(value: &Value, at: &str) -> Parsed<JobDef> {
         slots: slots
             .iter()
             .enumerate()
-            .map(|(i, s)| read_slot(s, &format!("{at}/graph/tasks/{i}")))
+            .map(|(i, s)| slot(s, &format!("{at}/graph/tasks/{i}")))
             .collect::<Parsed<_>>()?,
         result: job.table("result")?,
     })
 }
 
 fn read_slot(value: &Value, at: &str) -> Parsed<SlotDef> {
-    let slot = Fields::new(value, at, "a job task", SLOT_KEYS)?;
+    slot_def(&Fields::new(value, at, "a job task", SLOT_KEYS)?)
+}
+
+fn read_entrusted_slot(value: &Value, at: &str) -> Parsed<SlotDef> {
+    let keys = [SLOT_KEYS, &[READ_OUTSIDE_KEY]].concat();
+    let slot = Fields::new(value, at, "a job task", &keys)?;
+    Ok(SlotDef {
+        read_outside: slot.optional(READ_OUTSIDE_KEY)?.unwrap_or_default(),
+        ..slot_def(&slot)?
+    })
+}
+
+fn slot_def(slot: &Fields<'_>) -> Parsed<SlotDef> {
+    let at = &slot.at;
     let task: Option<String> = slot.optional("task")?;
     let call = match slot.map.get("call") {
         None => None,
@@ -242,8 +282,24 @@ fn read_slot(value: &Value, at: &str) -> Parsed<SlotDef> {
         id: slot.required("id")?,
         work,
         depends_on: slot.optional("depends_on")?.unwrap_or_default(),
+        same_machine_as: slot.optional("same_machine_as")?,
         on_failure: slot.optional("on_failure")?.unwrap_or_default(),
         bindings: slot.table("bindings")?,
         transitions: slot.optional("transitions")?.flatten(),
+        read_outside: false,
+    })
+}
+
+fn read_given(value: &Value, at: &str) -> Parsed<SlotDef> {
+    let slot = Fields::new(value, at, "a given task", GIVEN_KEYS)?;
+    Ok(SlotDef {
+        id: slot.required("id")?,
+        work: WorkDef::Given(slot.required("given")?),
+        depends_on: Vec::new(),
+        same_machine_as: None,
+        on_failure: slot.optional("on_failure")?.unwrap_or_default(),
+        bindings: BTreeMap::new(),
+        transitions: None,
+        read_outside: false,
     })
 }

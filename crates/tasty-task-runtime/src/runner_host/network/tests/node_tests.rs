@@ -244,18 +244,18 @@ fn a_result_that_was_too_large_to_send_is_a_failure_with_its_size() {
         ..succeeded()
     };
     for sent in [cut, whole] {
-        let why = keyed::reported(&sent).unwrap_err();
+        let why = keyed::reported(&sent, false).unwrap_err();
         assert!(why.contains("4321"), "{why}");
     }
     let null = json!({"state": "succeeded", "outputs": {"output": null}, "output_missing": []});
-    assert_eq!(keyed::reported(&report(null)), Ok(Value::Null));
-    let failed = keyed::reported(&report(json!({"state": "failed", "outputs": {}})));
+    assert_eq!(keyed::reported(&report(null), false), Ok(Value::Null));
+    let failed = keyed::reported(&report(json!({"state": "failed", "outputs": {}})), false);
     assert!(failed.is_err_and(|why| why.starts_with("failed: ")));
     let nothing = Report {
         jobs: Default::default(),
         ..succeeded()
     };
-    assert!(keyed::reported(&nothing).is_err());
+    assert!(keyed::reported(&nothing, false).is_err());
 }
 
 /// 상태는 정해진 간격으로만 묻고, 그 사이에는 이 머신에서 결과를 기다린다. 닿지 못해도 기다린다.
@@ -339,6 +339,17 @@ fn a_run_whose_task_is_unknown_there_is_unconfirmed_with_its_cause() {
         });
         assert_eq!(watched(&network, &params()).0, unconfirmed(cause));
     }
+
+    // 함께 맡긴 task 가운데 하나만 모르는 때도 같다.
+    let mut both = view(json!({"kind": "unknown"})).unwrap().unwrap();
+    both["task_runs"]["tr-0"] = json!({"state": {"kind": "succeeded"}});
+    both["task_runs"]["tr-2"] = json!({"state": {"kind": "running"}});
+    let network = Arc::new(FakeNetwork {
+        reads: answers(vec![Ok(Some(both))]),
+        ..Default::default()
+    });
+    let lost = unconfirmed(UnconfirmedCause::ResultLost);
+    assert_eq!(watched(&network, &params()).0, lost);
 }
 
 /// 맡은 머신이 접수를 정하는 중에 꺼졌다 켜지면 실행이 자원을 받지 못해 끝날 수 있다. 명령은 돈 적이 없으므로
@@ -623,5 +634,62 @@ mod runner {
         let (handle, stand) = exec.stored_placement(1, &task.id).unwrap().unwrap();
         assert!(withdraw::until_over(&exec.ctx, 1, &task.id, &handle, stand));
         assert_eq!(network.calls(), ["settled id-a k", "done k"]);
+    }
+
+    /// 다시 시도해 새 회차가 열린 뒤에 도착한 앞 회차의 상태는 새 회차의 것을 덮지 않는다.
+    #[test]
+    fn states_of_an_attempt_that_is_over_are_not_kept() {
+        use crate::runner_host::store_keys::{read_slots, write_slots};
+        let network = expecting(FakeNetwork::default());
+        let stand = Stand::At(accepted_on("a"));
+        let (_dir, mut exec, task, ticket) = adopted(&network, &stand);
+        let board = Board::new(&stand);
+        let flight = Placement::Flying(Flight(board.clone()));
+        exec.placements.insert(task.id.clone(), flight);
+        let of = |state: &str| [("a".to_string(), json!({ "state": state }))].into();
+        let kept = |exec: &HostExecutor, attempt: &str| {
+            let read = |mem: &mut dyn tasty_memory::MemoryStorage| {
+                read_slots(&*mem, &task.id, Some(attempt))
+            };
+            exec.ctx.with_store(read).unwrap()
+        };
+        assert!(board.hear(&of("requested")));
+        // 저장된 것만 본다. 이 조회의 답은 보지 않는다.
+        let _ = exec.poll_network(&task.id, 1, &ticket);
+        assert_eq!(kept(&exec, "tr-placed#1"), of("requested"));
+
+        let next = with_placed(
+            serde_json::to_value(polled(1, ticket.clone())).unwrap(),
+            &stand.working(),
+        );
+        exec.ctx.with_store(|mem| {
+            let handle = handle_value(next, Some("tr-placed#2"));
+            put_handle(mem, 1, &task.id, &handle).unwrap();
+            write_slots(mem, &task.id, Some("tr-placed#2"), &of("pending")).unwrap();
+        });
+        assert!(board.hear(&of("succeeded")));
+        // 저장된 것만 본다. 이 조회의 답은 보지 않는다.
+        let _ = exec.poll_network(&task.id, 1, &ticket);
+        assert_eq!(kept(&exec, "tr-placed#2"), of("pending"));
+    }
+
+    /// 제출은 보낼 곳을 적은 뒤에만 나간다. 끝난 실행에는 적지 않으므로 취소한 뒤에 나가지 않는다.
+    #[test]
+    fn no_machine_is_recorded_for_a_run_that_has_ended() {
+        let network = expecting(FakeNetwork::default());
+        let (_dir, exec, task, ticket) = adopted(&network, &Stand::Nowhere);
+        let going = Stand::Maybe(sent_to("a")).working();
+        exec.ctx.with_store(|mem| {
+            let mut runs = TaskStore::new(mem, HOST_OWNER);
+            runs.set_state(1, &task.id, TaskState::Cancelled, 5)
+                .unwrap();
+        });
+        let refused = exec.record_placement(1, &task.id, &ticket, &going);
+        assert!(matches!(
+            refused,
+            Err(tasty_agent::AgentError::AlreadyTerminal(_))
+        ));
+        let (_, stand) = exec.stored_placement(1, &task.id).unwrap().unwrap();
+        assert!(matches!(stand, Stand::Nowhere));
     }
 }

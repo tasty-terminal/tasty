@@ -122,6 +122,8 @@ pub fn keep_finished(
         parent: None,
         children: Vec::new(),
         ran_on: Some(options.ran_on),
+        // 이 머신이 맡긴 것이 없으므로 함께 맡긴 기록도 없다.
+        bundles: Vec::new(),
     };
     let expected_jobs: BTreeSet<&String> = run.jobs.iter().map(|job| &job.id).collect();
     let slots = run.jobs.iter().flat_map(|job| &job.slots);
@@ -163,6 +165,7 @@ pub fn keep_finished(
     let view = RunView {
         jobs: jobs.collect(),
         slots: slots.collect(),
+        bundles: BTreeMap::new(),
         run,
     };
     let limit = store.entry_max_bytes();

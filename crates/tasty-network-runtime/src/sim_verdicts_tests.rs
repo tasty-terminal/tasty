@@ -1,5 +1,6 @@
 //! 다시 켜진 노드의 판정이 마스터까지 가고 확인이 내려오는 길을 여러 노드로 돌려 본다.
 
+use tasty_network_nodes::StopCause;
 use tasty_network_nodes::results::{Progress, WorkflowReports, WorkflowResults};
 use tasty_network_nodes::verdicts::{Decision, Verdicts};
 
@@ -33,7 +34,10 @@ fn a_node_without_a_record_goes_on_with_everything_and_forgets_after_the_confirm
     hub.start_polling();
     eventually("the verdict is confirmed", || verdicts(&leaf).is_empty());
     assert_eq!(master.progress("k"), Ok(Progress::Open(None)));
-    assert_eq!(leaf.report(report("k", "finished")), Ok(true));
+    assert_eq!(
+        leaf.report(report("k", "finished"), &BTreeSet::new()),
+        Ok(true)
+    );
     eventually("the result arrives", || {
         matches!(master.progress("k"), Ok(Progress::Ended(_)))
     });
@@ -48,7 +52,7 @@ fn an_unmarked_shutdown_stops_the_run_and_tells_the_master_once_it_is_settled() 
     assert_eq!(judge(&leaf), ["k"]);
     assert_eq!(leaf.shutdown_record(), Ok(None));
     // 멈추면서 생긴 끝은 판정 뒤에도 올라가지 않는다.
-    assert_eq!(leaf.report(cancelled("k")), Ok(false));
+    assert_eq!(leaf.report(cancelled("k"), &BTreeSet::new()), Ok(false));
     // 정리를 확인하기 전에 한 번 더 꺼졌다. 갑자기 꺼진 것이 앞의 판정을 바꾸지 않는다.
     let leaf = net.restart("l");
     assert_eq!(judge(&leaf), ["k"]);
@@ -183,7 +187,10 @@ fn a_master_that_does_not_go_on_stops_what_it_waited_for_on_other_nodes() {
     let master = net.restart("m");
     // 종료 기록에 없는 회차는 그대로 기다린다.
     master.expect("l", "new").expect("expected");
-    assert_eq!(leaf.report(report("over", "finished")), Ok(true));
+    assert_eq!(
+        leaf.report(report("over", "finished"), &BTreeSet::new()),
+        Ok(true)
+    );
     carry(&master);
     assert_eq!(judge(&master), Vec::<String>::new());
     assert_eq!(master.shutdown_record(), Ok(None));
@@ -195,7 +202,7 @@ fn a_master_that_does_not_go_on_stops_what_it_waited_for_on_other_nodes() {
     let master = net.restart("m");
     judge(&master);
     assert_eq!(master.progress("open"), Ok(STOPPING));
-    assert_eq!(leaf.report(cancelled("open")), Ok(true));
+    assert_eq!(leaf.report(cancelled("open"), &BTreeSet::new()), Ok(true));
     carry(&master);
     assert_eq!(master.progress("open"), Ok(STOPPING));
     master.confirm_stop("l", "open").expect("confirmed");
@@ -234,6 +241,35 @@ fn a_restarted_master_does_not_wait_for_a_node_that_does_not_answer() {
     master.done("k").expect("done");
     let left = ("l".to_string(), "k".to_string());
     assert_eq!(master.stops_left(), Ok(vec![left]));
+}
+
+/// 함께 맡긴 task 하나의 결과를 모르면 그 회차만 멈춘다. 까닭은 다시 켜져도 남고, 멈춘 뒤에도 읽는다. 이 머신이
+/// 맡은 것은 언제나 닿으므로 확인을 포기하지 않는다.
+#[test]
+fn a_run_whose_outcome_is_not_known_is_stopped_and_keeps_the_reason() {
+    let (net, master, _hub, _leaf) = quiet();
+    entrust(&master, "l", "k");
+    entrust(&master, "l", "other");
+    master.expect("m", "own").expect("expected");
+    assert_eq!(master.stop_cause("k"), Ok(None));
+    let lost = StopCause::ResultLost;
+    master.must_stop("k", lost).expect("written");
+    // 먼저 적은 까닭이 남는다.
+    let unknown = StopCause::StartUnknown;
+    master.must_stop("k", unknown).expect("written");
+    master.must_stop("own", unknown).expect("written");
+    let master = net.restart("m");
+    judge(&master);
+    assert_eq!(master.progress("k"), Ok(STOPPING));
+    assert_eq!(master.progress("own"), Ok(STOPPING));
+    assert_eq!(master.progress("other"), Ok(Progress::Open(None)));
+    assert_eq!(master.stop_cause("own"), Ok(Some(unknown)));
+    assert_eq!(master.stop_cause("other"), Ok(None));
+    master.confirm_stop("l", "k").expect("confirmed");
+    assert_eq!(master.progress("k"), Ok(Progress::Stopped));
+    assert_eq!(master.stop_cause("k"), Ok(Some(lost)));
+    master.done("k").expect("done");
+    assert_eq!(master.stop_cause("k"), Ok(None));
 }
 
 /// 앞 종료를 판정하는 사이에 다시 끄면, 새로 남긴 기록은 다음에 켜질 때 판정한다.

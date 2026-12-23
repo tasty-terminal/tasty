@@ -49,6 +49,10 @@ pub enum Refusal {
     ChildRun,
     /// 자리의 task 실행 기록이 지워져 새 회차를 열 수 없다.
     TaskRunGone,
+    /// 같은 머신에 함께 맡긴 자리들이 아직 돌고 있거나, 아직 도는 다른 묶음이 이 자리의 결과를 받았다.
+    BundleOpen,
+    /// 제출한 쪽이 쥐고 준 요소는 앞 실행이 끝나며 풀로 돌아가 다시 쓸 수 없다.
+    ElementReturned,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -119,6 +123,9 @@ pub(crate) const STAGE_INPUT: &str = "input";
 pub(crate) const STAGE_ROUTE: &str = "route";
 pub(crate) const STAGE_CALL: &str = "call";
 
+/// 바로 받을 수 있을 때만 받는 실행을 지금 받지 못했다는 실패 코드.
+const ADMISSION_BUSY: &str = "admission_busy";
+
 /// 자리가 실패한 까닭. task 실행이 실패했으면 그 보고를 그대로 베낀다.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -142,6 +149,11 @@ impl Failure {
             code: None,
             exit_code: None,
         }
+    }
+
+    /// 바로 받을 수 있을 때만 받는 실행을 받지 못해 시작하지 않았는가.
+    pub(crate) fn is_admission_busy(&self) -> bool {
+        self.code.as_ref().and_then(Value::as_str) == Some(ADMISSION_BUSY)
     }
 
     pub(crate) fn input(message: impl Into<String>, location: impl Into<String>) -> Self {

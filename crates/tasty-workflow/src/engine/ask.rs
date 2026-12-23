@@ -4,13 +4,14 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::batch::Batch;
+use super::bundle::{self, BundleAnswer};
 use super::{Engine, Report, SlotError};
 use crate::error::{Error, Result};
 use crate::plan::{Slot, Work};
 use crate::ports::{RunRequest, TaskRunReport, TaskRuns, Write};
 use crate::record::{
-    PendingRelease, RELEASE_KEY_PREFIX, RunState, RunView, SlotRecord, SlotState, TaskRunOwner,
-    get, index_key, release_key,
+    BundleState, PendingRelease, RELEASE_KEY_PREFIX, RunState, RunView, SlotRecord, SlotState,
+    TaskRunOwner, get, index_key, release_key,
 };
 
 /// 자리 하나에 대해 task 쪽에 할 일. 멈추는 일을 먼저 한다.
@@ -24,12 +25,14 @@ pub(super) enum Ask {
     Find,
     /// 방금 저장한 키로 요청한다.
     Request,
+    /// 함께 맡긴 자리들에 밖의 자리의 끝난 모양을 알린다.
+    Fill,
 }
 
 /// 묶음을 쓴 뒤에 할 일.
 #[derive(Default)]
 pub(super) struct Todo {
-    /// (할 일, 실행 id) → 자리 id.
+    /// (할 일, 실행 id) → 자리 id. 함께 맡긴 자리들은 그 첫 자리 하나로 적는다.
     slots: BTreeMap<(Ask, String), Vec<String>>,
     /// 요소를 회수할 task 실행.
     pub releases: BTreeSet<String>,
@@ -37,15 +40,17 @@ pub(super) struct Todo {
 
 impl Todo {
     pub fn add(&mut self, ask: Ask, run_id: &str, slot_id: &str) {
-        self.slots
-            .entry((ask, run_id.to_string()))
-            .or_default()
-            .push(slot_id.to_string());
+        let slots = self.slots.entry((ask, run_id.to_string())).or_default();
+        if !slots.iter().any(|s| s == slot_id) {
+            slots.push(slot_id.to_string());
+        }
     }
 
     pub fn extend(&mut self, other: Self) {
-        for (key, slots) in other.slots {
-            self.slots.entry(key).or_default().extend(slots);
+        for ((ask, run_id), slots) in other.slots {
+            for slot in slots {
+                self.add(ask, &run_id, &slot);
+            }
         }
         self.releases.extend(other.releases);
     }
@@ -62,6 +67,7 @@ impl Todo {
             };
             let ask = match rec.state {
                 _ if matches!(slot.work, Work::Call(_)) => continue,
+                _ if view.bundle(&slot.id).is_some() => continue,
                 SlotState::Requesting | SlotState::Requested | SlotState::Unknown
                     if view.run.cancelled =>
                 {
@@ -72,6 +78,18 @@ impl Todo {
                 _ => continue,
             };
             todo.add(ask, &view.run.run_id, &slot.id);
+        }
+        for plan in &view.run.bundles {
+            let state = view.bundles.get(plan.id()).map(|rec| rec.state);
+            let ask = match state {
+                Some(BundleState::Requesting | BundleState::Requested) if view.run.cancelled => {
+                    Ask::Stop
+                }
+                Some(BundleState::Requesting) => Ask::Find,
+                Some(BundleState::Requested) => Ask::Sync,
+                _ => continue,
+            };
+            todo.add(ask, &view.run.run_id, plan.id());
         }
         todo
     }
@@ -85,12 +103,14 @@ enum Answer {
     Found(String, TaskRunReport),
     /// 요청이 닿은 적이 없다.
     NeverStarted,
+    /// 함께 맡긴 자리들에 대한 답.
+    Bundle(BundleAnswer),
 }
 
 /// 저장된 자리로 요청을 만든다. 입력도 자리를 열 때 적은 것이라 언제 만들어도 같다.
 fn request_of(rec: &SlotRecord, slot: &Slot, key: &str, here: bool) -> Result<RunRequest> {
     let Work::Task(task) = &slot.work else {
-        return Err(Error::Unreadable(format!("task {} is a call", slot.id)));
+        return Err(Error::Unreadable(format!("task {} names no task", slot.id)));
     };
     let input = rec
         .input
@@ -173,7 +193,11 @@ impl Engine<'_> {
         };
         let slot = &view.run.jobs[j].slots[s];
         let tasks = self.runners.for_slots(&[slot]);
+        if let Some(found) = view.bundle(slot_id) {
+            return Ok(bundle::ask(ask, view, found, tasks)?.map(Answer::Bundle));
+        }
         match ask {
+            Ask::Fill => Ok(None),
             Ask::Stop => stop(rec, tasks),
             Ask::Sync => match (&rec.task_run, rec.state) {
                 (Some(id), SlotState::Requested | SlotState::Unknown) => {
@@ -215,8 +239,14 @@ impl Engine<'_> {
         let Some(view) = self.load(&owner.run_id)? else {
             return Ok(());
         };
-        let current = view.slots.get(&owner.slot_id);
-        if current.is_none_or(|r| r.task_run.as_deref() != Some(task_run)) {
+        let current = match view.bundle(&owner.slot_id) {
+            Some((_, rec)) => rec.task_run.as_deref(),
+            None => {
+                let rec = view.slots.get(&owner.slot_id);
+                rec.and_then(|r| r.task_run.as_deref())
+            }
+        };
+        if current != Some(task_run) {
             return Ok(());
         }
         let Some(answer) = self.ask(Ask::Sync, &view, &owner.slot_id)? else {
@@ -305,6 +335,7 @@ impl Batch<'_> {
                 self.observe(run_id, slot_id, seen)
             }
             Answer::NeverStarted => self.cancelled(run_id, slot_id),
+            Answer::Bundle(answer) => self.bundle_answered(run_id, slot_id, answer),
         }
     }
 }

@@ -49,8 +49,10 @@ fn a_network_task_becomes_a_custom_task_that_carries_its_content() {
     assert!(local.get("metadata").is_none() && local.get("postprocess").is_none());
     assert_eq!(local["command"]["ipc_method"], RUN_METHOD);
     let params = &local["command"]["params"];
-    assert_eq!(params["labels"], json!(["linux"]));
-    assert_eq!(params["resources"], json!({"cpu": "4"}));
+    assert_eq!(
+        params["tasks"],
+        json!([{"labels": ["linux"], "resources": {"cpu": "4"}, "now": true}])
+    );
     assert_eq!(
         params["definition"]["inputs"],
         json!({"sha": {"type": "string"}})
@@ -101,7 +103,7 @@ fn a_run_kept_on_this_machine_is_left_as_it_is() {
 #[test]
 fn a_reduce_task_is_never_placed() {
     let content = json!({"command": {"kind": "reduce", "strategy": {"kind": "first_success"}}});
-    assert_eq!(placeable(&content), Ok(()));
+    assert_eq!(placeable(&content), Ok(Placement::Here));
     let mut origin = origin(Value::Null, &[]);
     assert_eq!(rewrite(&content, &mut origin, false), Ok(None));
 }
@@ -147,8 +149,21 @@ fn what_cannot_be_placed_is_refused_where_it_is_written() {
         let asked = rewrite(&content, &mut origin(Value::Null, &[]), false);
         assert_eq!(asked, Err(judged));
     }
-    assert_eq!(placeable(&json!({"local": false, "command": run})), Ok(()));
-    assert_eq!(placeable(&session(json!({"kind": "new"}))), Ok(()));
+    let alone = Ok(Placement::Away { session: None });
+    assert_eq!(placeable(&json!({"local": false, "command": run})), alone);
+    assert_eq!(placeable(&session(json!({"kind": "new"}))), alone);
+    // 이어받는 세션은 그것을 연 task 와 함께만 맡긴다.
+    let continuing = session(json!({"kind": "from_input", "pointer": "/before"}));
+    let before = Some("/before".to_string());
+    assert_eq!(
+        placeable(&continuing),
+        Ok(Placement::Away { session: before })
+    );
+    let asked = rewrite(&continuing, &mut origin(Value::Null, &[]), false);
+    assert_eq!(
+        asked.unwrap_err().location.as_deref(),
+        Some("/command/session")
+    );
 }
 
 fn with_elements() -> (Value, RunOrigin) {
@@ -182,7 +197,7 @@ fn pool_element_inputs_are_split_between_the_two_machines() {
         json!({"tree": {"type": "pool_element"}})
     );
     let params = &local["command"]["params"];
-    assert_eq!(params["pools"], json!(["gpu"]));
+    assert_eq!(params["tasks"][0]["pools"], json!(["gpu"]));
     assert_eq!(params["elements"], json!(["tree"]));
     assert_eq!(
         params["definition"]["inputs"],
@@ -283,4 +298,179 @@ fn the_submission_carries_the_input_and_names_no_workspace() {
     assert_eq!(request["inputs"], json!({"sha": "abc"}));
     assert_eq!(request["workflow"], params["definition"]);
     assert!(submission(&json!({})).is_err());
+}
+
+fn shared(content: Value, sessions: &[&str], opens: bool) -> BundleTask {
+    BundleTask {
+        content,
+        values: BTreeSet::new(),
+        pools: BTreeSet::new(),
+        sessions: sessions.iter().map(|s| s.to_string()).collect(),
+        opens,
+        ended: false,
+    }
+}
+
+/// 자리의 task 를 id 로만 적은 정의.
+fn listing(ids: &[&str]) -> Value {
+    let slots: Vec<Value> = ids
+        .iter()
+        .map(|id| json!({"id": id, "task": "t"}))
+        .collect();
+    json!({"contract_version": 2, "jobs": [{"id": "main", "graph": {"tasks": slots}}]})
+}
+
+fn bundled(ids: &[&str], tasks: &BTreeMap<String, BundleTask>) -> Value {
+    bundle(listing(ids), tasks, json!({}), &BTreeSet::new()).unwrap()
+}
+
+fn sent_task<'a>(local: &'a Value, id: &str) -> &'a Value {
+    let slots = &local["command"]["params"]["definition"]["jobs"][0]["graph"]["tasks"];
+    let mut slots = slots.as_array().unwrap().iter();
+    &slots.find(|slot| slot["id"] == id).unwrap()["task"]
+}
+
+#[test]
+fn tasks_that_share_a_machine_become_one_run_that_carries_them_all() {
+    let run = |label: &str, cpu: &str| {
+        json!({"labels": [label], "metadata": {"resources": {"cpu": cpu}},
+            "input_schema": {"type": "object", "fields": {
+                "tree": {"type": "pool_element"}, "slot": {"type": "pool_element", "pool": "gpu"}}},
+            "command": {"kind": "run", "command": ["make"]}})
+    };
+    let mut build = shared(run("linux", "4"), &[], true);
+    build.values.insert("tree".into());
+    build.pools.insert("gpu".into());
+    let mut skipped = shared(run("mac", "1"), &[], false);
+    skipped.ended = true;
+    let tasks = BTreeMap::from([
+        ("build".to_string(), build),
+        ("skipped".to_string(), skipped),
+        ("test".to_string(), shared(run("arm", "2"), &[], false)),
+    ]);
+    let mut definition = listing(&["build", "check", "skipped", "test"]);
+    definition["jobs"][0]["graph"]["tasks"][3]["read_outside"] = json!(true);
+    let given = json!({"id": "check", "given": {"output": {"type": "json"}}});
+    definition["jobs"][0]["graph"]["tasks"][1] = given.clone();
+    let elements = BTreeSet::from(["element:build.tree".to_string()]);
+    let inputs = json!({"input:sha": "abc"});
+    let local = bundle(definition, &tasks, inputs, &elements).unwrap();
+
+    let params = &local["command"]["params"];
+    assert!(is_bundle(params));
+    assert_eq!(read_outside(params), ["test".to_string()].into());
+    // 돌지 않을 task 는 머신에 아무것도 요구하지 않는다.
+    assert_eq!(
+        params["tasks"],
+        json!([{"labels": ["linux"], "resources": {"cpu": "4"}, "pools": ["gpu"], "now": true},
+            {"labels": ["arm"], "resources": {"cpu": "2"}, "now": false}])
+    );
+    let slots = &params["definition"]["jobs"][0]["graph"]["tasks"];
+    assert_eq!(slots[1], given);
+    let sent = sent_task(&local, "build");
+    assert_eq!(
+        sent["input_schema"]["fields"],
+        json!({"tree": {"type": "json"}, "slot": {"type": "pool_element", "pool": "gpu"}})
+    );
+    assert!(sent.get("labels").is_none());
+    // 혼자 시작하는 task 만 받을 수 있을 때 받는다.
+    assert_eq!(sent["metadata"][ADMISSION_KEY], ADMISSION_TRY);
+    let later = &sent_task(&local, "test")["metadata"];
+    assert_eq!(*later, json!({"resources": {"cpu": "2"}}));
+
+    // 이 머신의 실행은 요소를 쥐고, 그 문서를 적어 둔 입력에 더해 낸다.
+    let held = ElementOrigin::Held(HeldRef {
+        pool: "trees".into(),
+        id: "t1".into(),
+    });
+    let origin = origin(json!({}), &[("element:build.tree", held)]);
+    let run = new_run(
+        1,
+        origin,
+        RunDefinition::read_runnable(&local),
+        0,
+        usize::MAX,
+    );
+    assert_eq!(run.run.refused, None);
+    let mut resolved = params.clone();
+    resolved["input"] = json!({"element:build.tree": {"path": "/t1"}});
+    assert_eq!(
+        submission(&resolved).unwrap()["inputs"],
+        json!({"input:sha": "abc", "element:build.tree": {"path": "/t1"}})
+    );
+}
+
+/// 시작하는 task 가 둘이면 하나를 거절할 때 다른 하나의 명령이 이미 돌았을 수 있다.
+#[test]
+fn tasks_that_start_together_wait_on_the_machine_they_are_given_to() {
+    let trying = json!({"metadata": {ADMISSION_KEY: ADMISSION_TRY},
+        "command": {"kind": "run", "command": ["make"]}});
+    let of = |both: bool| {
+        BTreeMap::from([
+            ("a".to_string(), shared(trying.clone(), &[], true)),
+            ("b".to_string(), shared(trying.clone(), &[], both)),
+        ])
+    };
+    let tried = |tasks: BTreeMap<String, BundleTask>| {
+        let local = bundled(&["a", "b"], &tasks);
+        ["a", "b"].map(|id| wants_immediate_admission(&sent_task(&local, id)["metadata"]))
+    };
+    assert_eq!(tried(of(true)), [false, false]);
+    assert_eq!(tried(of(false)), [true, false]);
+}
+
+/// 세션은 마지막으로 이어받는 task 가 닫는다. 이어받는 길이 갈라지면 누가 마지막인지 몰라 닫지 않는다.
+#[test]
+fn the_last_task_of_a_session_closes_it() {
+    let agent = |session: Value| {
+        json!({"command": {"kind": "agent", "provider": "claude", "instruction": "go",
+            "session": session},
+            "input_schema": {"type": "object", "fields": {"s": {"type": "json"}}}})
+    };
+    let opens = || agent(json!({"kind": "new"}));
+    let goes_on = || agent(json!({"kind": "from_input", "pointer": "/s"}));
+    let closing = |tasks: Vec<(&str, Value, &[&str])>| {
+        let ids: Vec<&str> = tasks.iter().map(|t| t.0).collect();
+        let tasks: BTreeMap<String, BundleTask> = tasks
+            .into_iter()
+            .map(|(id, content, from)| (id.to_string(), shared(content, from, from.is_empty())))
+            .collect();
+        let local = bundled(&ids, &tasks);
+        let closes =
+            |id: &&&str| sent_task(&local, id)["command"]["session"]["close_when_done"] == true;
+        ids.iter()
+            .filter(closes)
+            .copied()
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    assert_eq!(
+        closing(vec![("a", opens(), &[]), ("b", opens(), &[])]),
+        "a b"
+    );
+    assert_eq!(
+        closing(vec![
+            ("a", opens(), &[]),
+            ("b", goes_on(), &["a"]),
+            ("c", goes_on(), &["b"]),
+        ]),
+        "c"
+    );
+    assert_eq!(
+        closing(vec![
+            ("a", opens(), &[]),
+            ("b", opens(), &[]),
+            ("c", goes_on(), &["a", "b"]),
+        ]),
+        "c"
+    );
+    assert_eq!(
+        closing(vec![
+            ("a", opens(), &[]),
+            ("b", goes_on(), &["a"]),
+            ("c", goes_on(), &["b"]),
+            ("d", goes_on(), &["a"]),
+        ]),
+        ""
+    );
 }

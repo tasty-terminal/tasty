@@ -25,6 +25,8 @@ pub struct TaskNeeds {
     pub limits: BTreeMap<String, u32>,
     /// 요소를 받을 자원 풀.
     pub pools: Vec<String>,
+    /// 맡기자마자 도는 task인가. 아니면 지금 자리가 없어도 맡을 수 있으므로 기다려도 받을 수 없는지만 본다.
+    pub now: bool,
 }
 
 /// workflow 하나가 머신에 요구하는 것. 그 workflow의 모든 task를 만족하는 머신이 받는다.
@@ -116,7 +118,7 @@ pub fn judge(needs: &Needs, budget: &Value, pools: &BTreeMap<String, PoolView>) 
                 "cpu" => task.cpu_millis,
                 _ => task.memory_mib,
             });
-            verdict.weigh(name, want, taken, limit);
+            verdict.weigh(name, want, taken, limit, task.now);
         }
     }
     for task in &needs.tasks {
@@ -132,7 +134,7 @@ pub fn judge(needs: &Needs, budget: &Value, pools: &BTreeMap<String, PoolView>) 
                 values.insert(format!("{name}.value"), used as f64);
                 values.insert(format!("{name}.limit"), total as f64);
             }
-            verdict.weigh(name, u64::from(*want), used, total);
+            verdict.weigh(name, u64::from(*want), used, total, task.now);
         }
     }
     for name in needs.pools() {
@@ -162,7 +164,11 @@ pub fn judge(needs: &Needs, budget: &Value, pools: &BTreeMap<String, PoolView>) 
         let creates = view["scripts"]
             .as_array()
             .is_some_and(|scripts| scripts.iter().any(|script| script == "create"));
-        if free == 0 && !creates {
+        let now = needs
+            .tasks
+            .iter()
+            .any(|task| task.now && task.pools.iter().any(|pool| pool == name));
+        if now && free == 0 && !creates {
             verdict.busy(format!("pool '{name}' has no free element"));
         }
     }
@@ -190,12 +196,13 @@ impl Verdict {
         self.busy.get_or_insert(why);
     }
 
-    fn weigh(&mut self, name: &str, want: u64, used: u64, limit: u64) {
+    /// `now`가 아니면 지금 쓰는 양은 보지 않는다.
+    fn weigh(&mut self, name: &str, want: u64, used: u64, limit: u64, now: bool) {
         if want > limit {
             self.never(format!(
                 "limit '{name}' is smaller than what a task asks for"
             ));
-        } else if used + want > limit {
+        } else if now && used + want > limit {
             self.busy(format!("limit '{name}' is in use"));
         }
     }
@@ -225,6 +232,7 @@ mod tests {
     fn cpu(cpu_millis: u32) -> TaskNeeds {
         TaskNeeds {
             cpu_millis,
+            now: true,
             ..Default::default()
         }
     }
@@ -232,6 +240,7 @@ mod tests {
     fn gpu(want: u32) -> TaskNeeds {
         TaskNeeds {
             limits: [("gpu".to_string(), want)].into(),
+            now: true,
             ..Default::default()
         }
     }
@@ -244,6 +253,7 @@ mod tests {
     fn labels_of_every_task_must_be_on_the_machine() {
         let labelled = |label: &str| TaskNeeds {
             labels: vec![label.into()],
+            now: true,
             ..Default::default()
         };
         let both = needs(&[labelled("linux"), labelled("gpu"), labelled("linux")]);
@@ -262,6 +272,7 @@ mod tests {
         let ask = |name: &str, want: u32| {
             let task = TaskNeeds {
                 limits: [(name.to_string(), want)].into(),
+                now: true,
                 ..Default::default()
             };
             judge(&needs(&[task]), &budget, &BTreeMap::new())
@@ -302,6 +313,7 @@ mod tests {
     fn a_limit_the_machine_does_not_define_is_never_available() {
         let wants = TaskNeeds {
             limits: [("tokens".to_string(), 1)].into(),
+            now: true,
             ..Default::default()
         };
         let offer = judge(&needs(&[wants]), &budget(), &BTreeMap::new());
@@ -328,6 +340,7 @@ mod tests {
     fn a_pool_needs_a_free_element_or_a_script_that_creates_one() {
         let wants = needs(&[TaskNeeds {
             pools: vec!["slots".into()],
+            now: true,
             ..Default::default()
         }]);
         let judged = |view: PoolView| judge(&wants, &budget(), &[("slots".into(), view)].into());
@@ -346,5 +359,36 @@ mod tests {
         assert_eq!(judged(PoolView::Unread("busy".into())).can, Can::Busy);
         let broken = PoolView::Shown(json!({"error": "bad definition"}));
         assert_eq!(judged(broken).can, Can::Never);
+    }
+
+    /// 바로 열리지 않는 task는 언젠가 돌 수 있는지만 본다.
+    #[test]
+    fn a_task_that_opens_later_does_not_need_what_is_in_use_now() {
+        let later = |task: TaskNeeds| TaskNeeds { now: false, ..task };
+        assert_eq!(asks(&[cpu(4001)]), Can::Busy);
+        assert_eq!(asks(&[cpu(1), later(cpu(4001))]), Can::Now);
+        assert_eq!(asks(&[cpu(1), later(cpu(8001))]), Can::Never);
+        assert_eq!(asks(&[gpu(2)]), Can::Busy);
+        assert_eq!(asks(&[cpu(1), later(gpu(2))]), Can::Now);
+        assert_eq!(asks(&[cpu(1), later(gpu(3))]), Can::Never);
+
+        let pooled = TaskNeeds {
+            pools: vec!["slots".into()],
+            now: true,
+            ..Default::default()
+        };
+        let with = |task: TaskNeeds, view: PoolView| {
+            let tasks = needs(&[cpu(1), task]);
+            judge(&tasks, &budget(), &[("slots".into(), view)].into()).can
+        };
+        let held = || PoolView::Shown(json!({"elements": [{"state": "held"}], "scripts": []}));
+        assert_eq!(with(pooled.clone(), held()), Can::Busy);
+        assert_eq!(with(later(pooled.clone()), held()), Can::Now);
+        let missing = PoolView::Missing("gone".into());
+        assert_eq!(with(later(pooled.clone()), missing), Can::Never);
+        assert_eq!(
+            with(later(pooled), PoolView::Unread("busy".into())),
+            Can::Busy
+        );
     }
 }

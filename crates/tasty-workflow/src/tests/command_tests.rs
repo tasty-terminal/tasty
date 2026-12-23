@@ -33,7 +33,7 @@ fn a_running_slot_is_cancelled_through_its_task_run() {
     let mut w = World::new();
     let run = w.graph(vec![plain("a"), after("b", &["a"])]);
     w.tasks.slow_cancel.set(true);
-    w.engine().cancel_slot(&run, "a").expect("cancel");
+    w.cancel(&run, "a").expect("cancel");
     // 실행이 끝났다고 알려 올 때까지 자리는 끝나지 않는다.
     assert_eq!(w.state(&run, "a"), SlotState::Requested);
     w.tasks.end("r-0", TaskRunState::Cancelled, None);
@@ -47,7 +47,7 @@ fn a_running_slot_is_cancelled_through_its_task_run() {
 fn a_waiting_slot_is_cancelled_without_the_task_side() {
     let mut w = World::new();
     let run = w.graph(vec![plain("a"), after("b", &["a"])]);
-    w.engine().cancel_slot(&run, "b").expect("cancel");
+    w.cancel(&run, "b").expect("cancel");
     assert_eq!(w.state(&run, "b"), SlotState::Cancelled);
     assert!(w.tasks.cancels.borrow().is_empty());
     w.done(&run, "a", json!({}));
@@ -60,7 +60,7 @@ fn a_retry_opens_a_new_attempt_of_the_same_run_and_rewinds_nothing_after_it() {
     let run = w.graph(vec![plain("a"), after("b", &["a"]), plain("other")]);
     w.fail(&run, "a");
     assert_eq!(w.state(&run, "b"), SlotState::Skipped);
-    w.engine().retry_slot(&run, "a").expect("retry");
+    w.retry(&run, "a").expect("retry");
     let a = w.slot(&run, "a");
     assert_eq!(a.state, SlotState::Requested);
     assert_eq!((a.error, a.finished_at, a.attempt_id), (None, None, None));
@@ -81,13 +81,11 @@ fn a_retry_that_did_not_arrive_falls_back_to_the_last_result() {
     let run = w.graph(vec![plain("a"), plain("other")]);
     w.fail(&run, "a");
     w.tasks.down.set(true);
-    w.engine()
-        .retry_slot(&run, "a")
-        .expect_err("task side down");
+    w.retry(&run, "a").expect_err("task side down");
     w.tasks.down.set(false);
     w.reconcile();
     assert_eq!(w.state(&run, "a"), SlotState::Failed);
-    w.engine().retry_slot(&run, "a").expect("retry");
+    w.retry(&run, "a").expect("retry");
     assert_eq!(w.state(&run, "a"), SlotState::Requested);
 }
 
@@ -96,9 +94,9 @@ fn a_skipped_slot_is_retried_with_a_request_of_its_own() {
     let mut w = World::new();
     let run = w.graph(vec![plain("a"), after("b", &["a"]), plain("other")]);
     w.fail(&run, "a");
-    w.engine().retry_slot(&run, "a").expect("retry");
+    w.retry(&run, "a").expect("retry");
     w.done(&run, "a", json!({}));
-    w.engine().retry_slot(&run, "b").expect("retry");
+    w.retry(&run, "b").expect("retry");
     let b = w.slot(&run, "b");
     assert_eq!((b.state, b.skip), (SlotState::Requested, None));
 }
@@ -109,15 +107,9 @@ fn a_slot_whose_fallback_ran_cannot_be_retried() {
     let run = w.graph(recovering());
     w.fail(&run, "first");
     // 대신할 자리가 도는 동안에도 거절한다.
-    assert_eq!(
-        refusal(w.engine().retry_slot(&run, "first")),
-        Refusal::FallbackRan
-    );
+    assert_eq!(refusal(w.retry(&run, "first")), Refusal::FallbackRan);
     w.done(&run, "recover", json!({}));
-    assert_eq!(
-        refusal(w.engine().retry_slot(&run, "first")),
-        Refusal::FallbackRan
-    );
+    assert_eq!(refusal(w.retry(&run, "first")), Refusal::FallbackRan);
     assert_eq!(w.state(&run, "first"), SlotState::Failed);
     assert_eq!(w.state(&run, "use"), SlotState::Requested);
 }
@@ -129,7 +121,7 @@ fn a_slot_whose_fallback_failed_is_retried_without_rewinding_its_consumer() {
     w.fail(&run, "first");
     w.fail(&run, "recover");
     assert_eq!(w.state(&run, "use"), SlotState::Skipped);
-    w.engine().retry_slot(&run, "first").expect("retry");
+    w.retry(&run, "first").expect("retry");
     w.done(&run, "first", json!({}));
     assert_eq!(w.state(&run, "first"), SlotState::Succeeded);
     assert_eq!(w.state(&run, "use"), SlotState::Skipped);
@@ -155,10 +147,7 @@ fn retrying_a_slot_whose_branch_was_not_selected_is_refused() {
     let run = w.graph(choosing());
     w.done(&run, "pick", json!({"n": 2}));
     let before = w.disk.entries.clone();
-    assert_eq!(
-        refusal(w.engine().retry_slot(&run, "one")),
-        Refusal::NotSelected
-    );
+    assert_eq!(refusal(w.retry(&run, "one")), Refusal::NotSelected);
     assert_eq!(w.disk.entries, before);
 }
 
@@ -169,10 +158,7 @@ fn retrying_a_slot_that_failed_to_choose_a_route_is_refused() {
     let run = w.graph(choosing());
     w.done(&run, "pick", json!({}));
     assert_eq!(w.slot(&run, "pick").error.expect("error").stage, "route");
-    assert_eq!(
-        refusal(w.engine().retry_slot(&run, "pick")),
-        Refusal::SlotState
-    );
+    assert_eq!(refusal(w.retry(&run, "pick")), Refusal::SlotState);
 }
 
 #[test]
@@ -182,30 +168,15 @@ fn commands_follow_the_state_of_the_job_and_the_slot() {
         {"id": "one", "graph": {"tasks": [plain("a")]}},
         {"id": "two", "needs": ["one"], "start_when": "all_finished",
          "graph": {"tasks": [plain("b")]}}]}));
-    assert_eq!(
-        refusal(w.engine().cancel_slot(&run, "b")),
-        Refusal::JobNotOpen
-    );
-    assert_eq!(
-        refusal(w.engine().retry_slot(&run, "b")),
-        Refusal::JobNotOpen
-    );
-    assert_eq!(
-        refusal(w.engine().retry_slot(&run, "a")),
-        Refusal::SlotState
-    );
+    assert_eq!(refusal(w.cancel(&run, "b")), Refusal::JobNotOpen);
+    assert_eq!(refusal(w.retry(&run, "b")), Refusal::JobNotOpen);
+    assert_eq!(refusal(w.retry(&run, "a")), Refusal::SlotState);
     w.fail(&run, "a");
-    assert_eq!(
-        refusal(w.engine().cancel_slot(&run, "a")),
-        Refusal::SlotState
-    );
-    assert_eq!(
-        refusal(w.engine().retry_slot(&run, "a")),
-        Refusal::JobResultFrozen
-    );
-    let missing = w.engine().cancel_slot(&run, "nope").expect_err("no slot");
+    assert_eq!(refusal(w.cancel(&run, "a")), Refusal::SlotState);
+    assert_eq!(refusal(w.retry(&run, "a")), Refusal::JobResultFrozen);
+    let missing = w.cancel(&run, "nope").expect_err("no slot");
     assert!(matches!(missing, Error::SlotNotFound { .. }));
-    let missing = w.engine().cancel_slot("w-0", "a").expect_err("no run");
+    let missing = w.cancel("w-0", "a").expect_err("no run");
     assert_eq!(missing, Error::RunNotFound("w-0".into()));
 }
 
@@ -308,10 +279,7 @@ fn a_slot_whose_task_run_record_is_gone_is_not_reopened() {
     let task_run = w.task_run(&run, "a");
     w.tasks.runs.borrow_mut().remove(&task_run);
     let before = w.disk.entries.clone();
-    assert_eq!(
-        refusal(w.engine().retry_slot(&run, "a")),
-        Refusal::TaskRunGone
-    );
+    assert_eq!(refusal(w.retry(&run, "a")), Refusal::TaskRunGone);
     assert_eq!(w.disk.entries, before);
 }
 

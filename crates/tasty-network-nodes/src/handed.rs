@@ -4,6 +4,8 @@
 //! 지워진 뒤에도 남는다. 항목을 빼는 것과 로컬 실행으로 등록하는 것, 질의를 담는 것과 물은 것을 적는 것이 한 번의
 //! 쓰기로 함께 저장되므로, 그 사이에 꺼져도 제출이 사라지거나 두 곳에 남지 않는다.
 
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -55,7 +57,8 @@ impl Answer {
 
     /// 답 하나의 크기에 들게 큰 출력부터 비운다.
     fn body(mut self) -> Value {
-        self.report.shrink(REPLY_BYTES - ANSWER_ROOM);
+        self.report
+            .shrink(REPLY_BYTES - ANSWER_ROOM, &BTreeSet::new());
         json!(self)
     }
 }

@@ -15,7 +15,8 @@ use std::time::{Duration, Instant};
 
 use tasty_network_runtime::{NetworkNodes, RunSeen};
 use tasty_task_runtime::TaskService;
-use tasty_workflow::{Error, RunState};
+use tasty_workflow::{Error, RunState, SlotState};
+use tasty_workflow_runtime::RunChange;
 
 use super::Workflows;
 use super::entrusted::{End, Entrusted};
@@ -57,6 +58,15 @@ pub(crate) fn start(services: &AppServices) {
         tracing::error!(%error, "runs of the network that have to stop go on; the thread did not start");
         services.tasks.let_runners_start();
     }
+}
+
+/// 끝난 실행이 취소로 끝난 것인가. 네트워크에 올리는 보고의 `was_cancelled`와 같은 판정이다.
+fn was_cancelled(run: &RunChange) -> bool {
+    if run.slots.is_empty() {
+        return run.jobs.values().any(|job| job["state"] == "cancelled");
+    }
+    let mut slots = run.slots.values();
+    slots.any(|slot| slot.state == SlotState::Cancelled)
 }
 
 fn text(error: Error) -> String {
@@ -178,9 +188,7 @@ impl Judge {
         Ok(match found {
             None => RunSeen::Absent,
             Some(run) if run.state == RunState::Open => RunSeen::Open,
-            Some(run) if run.jobs.values().any(|job| job["state"] == "cancelled") => {
-                RunSeen::Cancelled
-            }
+            Some(run) if was_cancelled(&run) => RunSeen::Cancelled,
             Some(_) => RunSeen::Ended,
         })
     }
@@ -250,5 +258,50 @@ impl Judge {
             End::Unknown => self.network.run_unknown(key),
         };
         told.map(|()| true).map_err(|refusal| refusal.message)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+    use tasty_workflow::SlotReport;
+
+    use super::*;
+
+    fn ended(job: &str, slots: [&str; 2]) -> RunChange {
+        let of = |state: &str| -> SlotReport {
+            serde_json::from_value(json!({ "state": state })).expect("a state")
+        };
+        RunChange {
+            run_id: "w-1".into(),
+            request_key: Some("k".into()),
+            state: RunState::Finished,
+            jobs: [("main".to_string(), json!({ "state": job }))].into(),
+            slots: [
+                ("a".to_string(), of(slots[0])),
+                ("b".to_string(), of(slots[1])),
+            ]
+            .into(),
+            read_outside: Default::default(),
+        }
+    }
+
+    #[test]
+    fn a_cancelled_task_beside_a_failed_one_makes_the_run_a_cancelled_one() {
+        assert!(was_cancelled(&ended(
+            "cancelled",
+            ["succeeded", "cancelled"]
+        )));
+        assert!(was_cancelled(&ended("failed", ["failed", "cancelled"])));
+        assert!(!was_cancelled(&ended("failed", ["failed", "skipped"])));
+        // 밖의 실패로 건너뛴 자리만 있어도 job 은 cancelled 다. 멈춘 실행이면 취소된 자리가 있다.
+        assert!(!was_cancelled(&ended(
+            "cancelled",
+            ["succeeded", "skipped"]
+        )));
+        // 자리의 상태를 싣지 않는 실행은 job 으로 안다.
+        let mut alone = ended("cancelled", ["succeeded", "skipped"]);
+        alone.slots.clear();
+        assert!(was_cancelled(&alone));
     }
 }

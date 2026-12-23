@@ -7,12 +7,13 @@ use serde_json::Value;
 
 use super::Report;
 use super::ask::{Ask, Todo};
+use crate::entrust;
 use crate::error::{Error, Result};
 use crate::plan::{Slot, Template, Work, contract_of};
 use crate::ports::{Host, PinnedTask, RunStore, TaskContract, Write};
 use crate::record::{
-    HeldBy, JobRecord, PendingRelease, RUN_FORMAT, RunRecord, RunState, RunView, SlotRecord,
-    TaskRunOwner, encode, get, index_key, release_key, run_key,
+    BundleRecord, HeldBy, JobRecord, PendingRelease, RUN_FORMAT, RunRecord, RunState, RunView,
+    SLOT_KEY_PREFIX, SlotRecord, TaskRunOwner, encode, get, index_key, release_key, run_key,
 };
 use crate::resolve::RunInputs;
 use crate::runners::Runners;
@@ -46,8 +47,8 @@ pub(super) struct Batch<'b> {
     runs: BTreeMap<String, Loaded>,
     contracts: BTreeMap<PinnedTask, Rc<TaskContract>>,
     pub steps: Vec<Step>,
-    /// 자리 색인과 회수 기록.
-    others: BTreeMap<String, Value>,
+    /// 자리 색인과 회수 기록. 값이 없으면 지운다.
+    others: BTreeMap<String, Option<Value>>,
     pub todo: Todo,
     pub report: Report,
     next_run: usize,
@@ -132,7 +133,18 @@ impl<'b> Batch<'b> {
     }
 
     /// 새 실행의 기록. [`Self::add_run`] 으로 넣기 전에는 아무것도 바뀌지 않는다.
-    pub fn new_run(&mut self, template: Template, inputs: RunInputs) -> Result<RunRecord> {
+    /// `local` 이면 모든 자리를 이 머신에서 돌린다.
+    pub fn new_run(
+        &mut self,
+        template: Template,
+        inputs: RunInputs,
+        local: bool,
+    ) -> Result<RunRecord> {
+        let bundles = if local {
+            Vec::new()
+        } else {
+            entrust::plans(&template, self.runners.definitions())?
+        };
         let run_id = loop {
             let id = format!("w-{}-{:06}", self.now, self.next_run);
             self.next_run += 1;
@@ -152,7 +164,7 @@ impl<'b> Batch<'b> {
             created_by_surface: None,
             inputs: inputs.values,
             unfilled: inputs.unfilled,
-            local: template.local,
+            local,
             held_by: HeldBy::ThisMachine,
             state: RunState::Open,
             finished_at: None,
@@ -161,6 +173,7 @@ impl<'b> Batch<'b> {
             parent: None,
             children: Vec::new(),
             ran_on: None,
+            bundles,
         })
     }
 
@@ -178,8 +191,23 @@ impl<'b> Batch<'b> {
             .flat_map(|j| &j.slots)
             .map(|s| (s.id.clone(), SlotRecord::pending(&run_id, &s.id)))
             .collect();
+        let bundles = run
+            .bundles
+            .iter()
+            .map(|b| {
+                (
+                    b.id().to_string(),
+                    BundleRecord::waiting(&run_id, b.id(), 0),
+                )
+            })
+            .collect();
         let loaded = Loaded {
-            view: RunView { run, jobs, slots },
+            view: RunView {
+                run,
+                jobs,
+                slots,
+                bundles,
+            },
             before: BTreeMap::new(),
         };
         self.runs.insert(run_id.clone(), loaded);
@@ -192,19 +220,24 @@ impl<'b> Batch<'b> {
             run_id: run_id.to_string(),
             slot_id: slot_id.to_string(),
         };
-        self.others.insert(index_key(task_run), encode(&owner)?);
+        self.others
+            .insert(index_key(task_run), Some(encode(&owner)?));
         Ok(())
+    }
+
+    pub fn forget_index(&mut self, task_run: &str) {
+        self.others.insert(index_key(task_run), None);
     }
 
     /// 요소 회수를 적는다. 쓰기와 같은 묶음에 두므로 요청 전에 꺼져도 잃지 않는다.
     pub fn release(&mut self, task_run: &str, fields: BTreeSet<String>) -> Result<()> {
         let key = release_key(task_run);
         let mut pending = match self.others.get(&key) {
-            Some(value) => crate::record::decode(&key, value.clone(), None)?,
-            None => get::<PendingRelease>(self.store, &key, None)?.unwrap_or_default(),
+            Some(Some(value)) => crate::record::decode(&key, value.clone(), None)?,
+            _ => get::<PendingRelease>(self.store, &key, None)?.unwrap_or_default(),
         };
         pending.fields.extend(fields);
-        self.others.insert(key, encode(&pending)?);
+        self.others.insert(key, Some(encode(&pending)?));
         self.todo.releases.insert(task_run.to_string());
         Ok(())
     }
@@ -224,20 +257,24 @@ impl<'b> Batch<'b> {
         Ok(())
     }
 
-    pub fn finish(self) -> Result<Done> {
+    pub fn finish(mut self) -> Result<Done> {
         let mut writes = Vec::new();
         for loaded in self.runs.into_values() {
+            let run = &loaded.view.run;
+            let told = run.parent.is_none() && run.request_key.is_some();
             for (key, value) in loaded.view.entries()? {
                 if loaded.before.get(&key) != Some(&value) {
+                    if told && key.starts_with(SLOT_KEY_PREFIX) {
+                        self.report.moved_runs.insert(run.run_id.clone());
+                    }
                     writes.push(Write::Put { key, value });
                 }
             }
         }
-        writes.extend(
-            self.others
-                .into_iter()
-                .map(|(key, value)| Write::Put { key, value }),
-        );
+        writes.extend(self.others.into_iter().map(|(key, value)| match value {
+            Some(value) => Write::Put { key, value },
+            None => Write::Delete { key },
+        }));
         Ok(Done {
             writes,
             todo: self.todo,

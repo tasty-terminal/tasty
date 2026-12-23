@@ -300,6 +300,10 @@ impl NetworkNodes {
     /// 마스터: 그 기기의 멈춤 확인을 더 기다리지 않는가. 흐름이 없거나 그 기기나 길 위의 노드가 주기 통신에 답하지
     /// 않을 때만이다. 네트워크에서 벗은 기기는 그 뒤로도 통지 기간만큼 기다린다.
     pub(crate) fn stop_is_out_of_reach(&self, device_id: &str, cause: StopCause) -> bool {
+        // 이 머신에는 언제나 닿는다. 흐름에는 자기에게 가는 길이 없다.
+        if self.device_id().is_ok_and(|me| me == device_id) {
+            return false;
+        }
         let Ok(graph) = self.shown_graph() else {
             return false;
         };
@@ -312,7 +316,7 @@ impl NetworkNodes {
             return false;
         }
         match cause {
-            StopCause::Restarted => true,
+            StopCause::Restarted | StopCause::StartUnknown | StopCause::ResultLost => true,
             StopCause::Left => {
                 let mut left_at = lock(&self.inner.stops.left_at);
                 // 다시 켜진 마스터는 그때부터 센다.

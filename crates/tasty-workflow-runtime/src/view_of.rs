@@ -59,6 +59,7 @@ fn slot(view: &RunView, slot: &Slot, stuck: &Stuck<'_>) -> SlotView {
             Work::Call(call) => SlotWork::Call {
                 job: call.job.clone(),
             },
+            Work::Given(_) => SlotWork::Given,
         },
         on_failure: match slot.on_failure {
             OnFailure::Abort => FailurePolicy::Abort,
@@ -127,10 +128,10 @@ impl<'a> Stuck<'a> {
             stuck(dep) || fallback.is_some_and(stuck)
         });
         let read = slot.bindings.values().flat_map(InputBinding::slots);
-        let mut chosen_by = job.slots.iter().filter(|s| {
-            let targets = s.transitions.as_ref().map(|t| t.targets());
-            targets.is_some_and(|t| t.contains(&slot.id)) || fallback_of(s) == Some(&slot.id)
-        });
+        let mut chosen_by = job
+            .slots
+            .iter()
+            .filter(|s| s.selects().contains(&slot.id) || fallback_of(s) == Some(&slot.id));
         ordered || read.into_iter().any(stuck) || chosen_by.any(|s| stuck(&s.id))
     }
 }
@@ -176,7 +177,7 @@ fn edges(view: &RunView) -> Vec<EdgeView> {
         if let Some(fallback) = fallback_of(slot) {
             add(from_slot(&slot.id), fallback, EdgeKind::Fallback, None);
         }
-        for target in slot.transitions.iter().flat_map(|t| t.targets()) {
+        for target in slot.selects() {
             let chosen = Some(selection(&view.slots[&slot.id], &target));
             add(from_slot(&slot.id), &target, EdgeKind::Transition, chosen);
         }

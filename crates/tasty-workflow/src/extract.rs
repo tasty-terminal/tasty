@@ -14,7 +14,14 @@ use crate::error::{DefinitionError, Error, Result};
 use crate::ports::{SaveError, TaskRuns};
 
 /// 자리가 적는 키. task 내용에는 쓸 수 없다.
-const SLOT_ONLY_KEYS: [&str; 5] = ["id", "depends_on", "bindings", "on_failure", "transitions"];
+const SLOT_ONLY_KEYS: [&str; 6] = [
+    "id",
+    "depends_on",
+    "same_machine_as",
+    "bindings",
+    "on_failure",
+    "transitions",
+];
 const MAX_TASK_NAME_LEN: usize = 64;
 /// task 하나의 타입 선언에서 이름을 풀어 적는 횟수의 상한.
 const MAX_INLINED_TYPES: usize = 1000;

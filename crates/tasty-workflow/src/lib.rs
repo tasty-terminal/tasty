@@ -14,6 +14,7 @@
 //! 꺼져도 같은 키로 다시 물어 실행 하나를 찾는다.
 
 mod binding;
+mod bundle;
 mod call;
 mod check;
 mod classify;
@@ -21,9 +22,11 @@ mod condition;
 mod definition;
 mod element;
 mod engine;
+mod entrust;
 mod error;
 mod extract;
 mod finished;
+mod given;
 mod graph;
 mod network;
 mod plan;
@@ -38,17 +41,21 @@ mod slot_types;
 mod transition;
 
 pub use binding::{BindingSource, InputBinding, InputSource, JobSource, SourceRead};
+pub use bundle::{Bundle, bundles};
 pub use call::{CallDef, Collect, Each, Repeat};
 pub use condition::{CompareOp, Comparison, Condition, Membership};
 pub use definition::{Definition, JobDef, OnFailure, ResultSource, SlotDef, StartWhen, WorkDef};
-pub use engine::{Engine, Report, SlotError, StartOptions, Submitted};
+pub use engine::{Cancel, Engine, Report, SlotError, StartOptions, Submitted};
+pub use entrust::{BundlePlan, Planned};
 pub use error::{DefinitionError, Error, Failure, Refusal, Result};
 pub use extract::{extract, single, standalone};
 pub use finished::{FinishedRun, KeepOptions, RanOn, keep_finished, received_since};
+pub use given::{Given, Outcome};
+pub use network::Shared;
 pub use plan::{Call, Job, Plan, Slot, Template, Work, plan};
 pub use ports::{
-    ElementFrom, Host, PinnedTask, Refused, RunRequest, RunStore, SaveError, TaskContract,
-    TaskRunReport, TaskRunState, TaskRuns, Unavailable, Write,
+    BundleRequest, BundleTask, ElementFrom, Host, PinnedTask, Place, Refused, RunRequest, RunStore,
+    SaveError, TaskContract, TaskRunReport, TaskRunState, TaskRuns, Unavailable, Write,
 };
 pub use prepare::Prepared;
 pub use read::{
@@ -56,8 +63,8 @@ pub use read::{
     slot_of,
 };
 pub use record::{
-    Blocking, Child, HeldBy, JobRecord, JobState, NotStarted, Parent, Produced, RunRecord,
-    RunState, RunView, SkipReason, SlotRecord, SlotState,
+    Blocking, BundleRecord, BundleState, Child, HeldBy, JobRecord, JobState, NotStarted, Parent,
+    Produced, RunRecord, RunState, RunView, SkipReason, SlotRecord, SlotReport, SlotState,
 };
 pub use resolve::SlotInput;
 pub use runners::Runners;

@@ -6,7 +6,7 @@
 //!
 //! 여기에는 번호와 `ack`의 규칙만 있다. 저장은 [`Kept`] 뒤에 두어, 저장하기 전에 꺼진 경우를 시험에서 만든다.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -321,13 +321,28 @@ impl Outbox {
 
     /// 맡은 workflow의 상태를 항목으로 담는다. 항목 하나의 크기를 넘으면 큰 출력부터 비운다. 끝난 것이면
     /// 맡은 목록에서 뺀다. 맡은 키가 아니면 담지 않고 거짓이다. 항목은 맡긴 마스터에게만 간다.
-    pub fn report(&mut self, me: &str, mut report: Report) -> Result<bool, PushError> {
+    /// `needed`는 [`Report::shrink`]의 것이다. 아직 올리지 않은 같은 키의 자리별 상태는 새것이 모두 담으므로 뺀다.
+    pub fn report(
+        &mut self,
+        me: &str,
+        mut report: Report,
+        needed: &BTreeSet<String>,
+    ) -> Result<bool, PushError> {
         let Some(master) = self.entrusted.get(&report.key).cloned() else {
             return Ok(false);
         };
-        report.shrink(REPORT_BYTES);
+        report.shrink(REPORT_BYTES, needed);
         let (key, ended) = (report.key.clone(), report.ended);
-        self.push_for(Some(master), me, WORKFLOW_KIND, json!(report))?;
+        let latest = self.push_for(Some(master), me, WORKFLOW_KIND, json!(report))?;
+        self.items.retain(|item| {
+            let (sent, item) = (item.sent.is_some(), &item.carried);
+            let older = item.origin == me
+                && item.kind == WORKFLOW_KIND
+                && item.seq < latest.seq
+                && item.body["key"] == key.as_str()
+                && item.body["slots"].is_object();
+            sent || !older
+        });
         if ended {
             self.entrusted.remove(&key);
         }

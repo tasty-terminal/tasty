@@ -1,8 +1,10 @@
-//! runner 가 workspace 메모리에 남기는 실행 handle·실행 결과의 키와 handle 읽기.
+//! runner 가 workspace 메모리에 남기는 실행 handle·실행 결과·맡긴 자리의 상태의 키와 그 읽기.
 
-use serde_json::Value;
+use std::collections::BTreeMap;
+
+use serde_json::{Value, json};
 use tasty_agent::runner::DispatchHandle;
-use tasty_memory::{MemoryStorage, MemoryValue, Scope};
+use tasty_memory::{HOST_OWNER, MemoryError, MemoryStorage, MemoryValue, PutOpts, Scope};
 
 use super::RunnerContext;
 
@@ -115,4 +117,48 @@ const RUN_RESULT_KEY_PREFIX: &str = "tasty.agent.run_result.";
 
 pub(crate) fn run_result_key(task_id: &str) -> String {
     format!("{RUN_RESULT_KEY_PREFIX}{task_id}")
+}
+
+/// 네트워크의 머신에 함께 맡긴 자리마다의 상태. handle 과 달리 실행이 끝난 뒤에도 남고, 새 회차를 열거나 실행의
+/// 기록을 지울 때 지운다.
+const SLOTS_KEY_PREFIX: &str = "tasty.agent.slots.";
+
+fn slots_key(task_id: &str) -> String {
+    format!("{SLOTS_KEY_PREFIX}{task_id}")
+}
+
+/// `attempt` 회차의 자리마다의 상태를 적는다.
+pub(crate) fn write_slots(
+    mem: &mut dyn MemoryStorage,
+    task_id: &str,
+    attempt: Option<&str>,
+    slots: &BTreeMap<String, Value>,
+) -> tasty_memory::Result<()> {
+    let value = MemoryValue::Json(json!({"attempt": attempt, "slots": slots}));
+    let (key, opts) = (slots_key(task_id), PutOpts::default());
+    mem.put(HOST_OWNER, &Scope::Global, &key, &value, &opts)
+        .map(drop)
+}
+
+/// `attempt` 회차의 자리마다의 상태. 적은 것이 없거나 다른 회차의 것이면 비어 있다.
+pub(crate) fn read_slots(
+    mem: &dyn MemoryStorage,
+    task_id: &str,
+    attempt: Option<&str>,
+) -> tasty_memory::Result<BTreeMap<String, Value>> {
+    let entry = mem.get(&Scope::Global, &slots_key(task_id))?;
+    let Some(MemoryValue::Json(mut kept)) = entry.map(|entry| entry.value) else {
+        return Ok(BTreeMap::new());
+    };
+    if kept["attempt"].as_str() != attempt {
+        return Ok(BTreeMap::new());
+    }
+    Ok(serde_json::from_value(kept["slots"].take()).unwrap_or_default())
+}
+
+pub(crate) fn delete_slots(mem: &mut dyn MemoryStorage, task_id: &str) -> tasty_memory::Result<()> {
+    match mem.delete(HOST_OWNER, &Scope::Global, &slots_key(task_id), None) {
+        Ok(_) | Err(MemoryError::NotFound { .. }) => Ok(()),
+        Err(error) => Err(error),
+    }
 }

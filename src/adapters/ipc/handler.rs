@@ -977,6 +977,7 @@ fn route_engine_handler(
         "agent.workflow_cancel" | "agent.workflow_retry" => {
             agent::handle_workflow_slot(core, caller, id, request)
         }
+        "agent.workflow_fill" => agent::handle_workflow_fill(core, caller, id, &request.params),
         "agent.workflow_delete" => agent::handle_workflow_delete(core, caller, id, &request.params),
         "agent.workflow_list" => agent::handle_workflow_list(core, caller, id, &request.params),
         "agent.workflow_get" => {

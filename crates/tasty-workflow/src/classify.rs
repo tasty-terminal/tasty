@@ -7,10 +7,10 @@ use crate::plan::Slot;
 use crate::record::{JobState, SkipReason, SlotRecord, SlotState};
 
 /// 대신하지 못한 실패가 남으면 failed, 취소되거나 건너뛴 자리가 있으면 cancelled 다. 경로가 선택되지
-/// 않아 건너뛴 자리는 성공을 막지 않는다.
+/// 않아 건너뛴 자리는 성공을 막지 않는다. 여기서 돌지 않는 자리는 세지 않는다.
 pub(crate) fn job_state(slots: &[Slot], records: &BTreeMap<String, SlotRecord>) -> JobState {
     let mut state = JobState::Succeeded;
-    for slot in slots {
+    for slot in slots.iter().filter(|s| !s.is_given()) {
         let Some(rec) = records.get(&slot.id) else {
             continue;
         };

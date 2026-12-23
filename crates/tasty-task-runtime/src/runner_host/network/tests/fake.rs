@@ -3,7 +3,7 @@
 use std::collections::{BTreeSet, VecDeque};
 
 use tasty_network_nodes::placement::{Candidate, Choice as Chosen, Failure, Found, Submitted};
-use tasty_network_nodes::{Needs, Progress, Report, WorkflowNodes, WorkflowResults};
+use tasty_network_nodes::{Needs, Progress, Report, StopCause, WorkflowNodes, WorkflowResults};
 
 use super::*;
 
@@ -20,6 +20,8 @@ pub(super) struct FakeNetwork {
     pub(super) submits: Answers<Submitted>,
     pub(super) finds: Answers<Found>,
     pub(super) reads: Answers<Option<Value>>,
+    /// 끝난 실행을 올릴 때의 모양으로 읽은 답.
+    pub(super) reports: Answers<Option<Report>>,
     pub(super) unreachable: Vec<&'static str>,
     /// 키를 차지했는가. 비면 언제나 차지한다.
     pub(super) holds: Answers<bool>,
@@ -35,6 +37,9 @@ pub(super) struct FakeNetwork {
     pub(super) stopped: Mutex<bool>,
     /// 멈춰야 하는 실행이다. 값은 확인을 더 기다리지 않는지다.
     pub(super) stopping: Mutex<Option<bool>>,
+    pub(super) cause: Mutex<Option<StopCause>>,
+    /// 맡은 머신이 마지막으로 올린 도는 중의 상태.
+    pub(super) told: Mutex<Option<Report>>,
     /// 멈추라고 계속 알릴 실행.
     pub(super) stops: Mutex<Vec<(String, String)>>,
     /// 다음 `wait` 동안 도착하는 결과.
@@ -114,9 +119,28 @@ impl WorkflowNodes for FakeNetwork {
         next(&self.reads)
     }
 
+    fn read_report(&self, node: &str, key: &str) -> Result<Option<Report>, Failure> {
+        self.heard(format!("report {node} {key}"));
+        next(&self.reports)
+    }
+
     fn cancel(&self, node: &str, key: &str) -> Result<(), Failure> {
         self.heard(format!("cancel {node} {key}"));
         next_or(&self.cancels, ())
+    }
+
+    fn fill(&self, node: &str, key: &str, _: &Value) -> Result<(), Failure> {
+        self.heard(format!("fill {node} {key}"));
+        Ok(())
+    }
+
+    fn cancel_slot(&self, node: &str, key: &str, slot: &str) -> Result<(), Failure> {
+        self.heard(format!("cancel {node} {key} {slot}"));
+        Ok(())
+    }
+
+    fn possible(&self, _: &Needs) -> Result<(), String> {
+        Ok(())
     }
 
     fn settled(&self, node: &str, key: &str) -> Result<bool, Failure> {
@@ -161,7 +185,10 @@ impl WorkflowResults for FakeNetwork {
         if let (None, Some(give_up)) = (&ended, *self.stopping.lock().unwrap()) {
             return Ok(Progress::Stopping { give_up });
         }
-        Ok(ended.map_or(Progress::Open(None), Progress::Ended))
+        Ok(ended.map_or_else(
+            || Progress::Open(self.told.lock().unwrap().clone()),
+            Progress::Ended,
+        ))
     }
 
     fn wait(&self, key: &str, _: Duration) -> Result<Progress, String> {
@@ -182,6 +209,17 @@ impl WorkflowResults for FakeNetwork {
         *self.stopped.lock().unwrap() = true;
         self.stops.lock().unwrap().retain(|(_, left)| left != key);
         Ok(())
+    }
+
+    fn must_stop(&self, key: &str, cause: StopCause) -> Result<(), String> {
+        self.heard(format!("must stop {key}"));
+        *self.stopping.lock().unwrap() = Some(false);
+        *self.cause.lock().unwrap() = Some(cause);
+        Ok(())
+    }
+
+    fn stop_cause(&self, _: &str) -> Result<Option<StopCause>, String> {
+        Ok(*self.cause.lock().unwrap())
     }
 
     fn stops_left(&self) -> Result<Vec<(String, String)>, String> {
@@ -209,7 +247,8 @@ pub(super) fn ways(network: &Arc<FakeNetwork>) -> Network {
 
 pub(super) fn params() -> Value {
     json!({
-        "labels": ["os.linux"], "resources": {"cpu": "2", "memory": "1Gi"}, "pools": ["gpu"],
+        "tasks": [{"labels": ["os.linux"], "resources": {"cpu": "2", "memory": "1Gi"},
+            "pools": ["gpu"], "now": true}],
         "definition": {"contract_version": 2,
             "jobs": [{"id": placed::REMOTE_TASK, "graph": {"tasks": [{"id": placed::REMOTE_TASK,
                 "task": {"command": {"kind": "run", "command": ["true"]}}}]}}]}
@@ -285,6 +324,7 @@ pub(super) fn report(job: Value) -> Report {
         ended: true,
         jobs: [(placed::REMOTE_TASK.to_string(), job)].into(),
         too_large: None,
+        slots: Default::default(),
     }
 }
 

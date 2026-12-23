@@ -203,7 +203,7 @@ fn an_unreadable_end_is_an_error_and_changes_nothing() {
 #[test]
 fn cancelling_a_requesting_slot_cancels_the_run_that_was_made() {
     let (mut w, run) = after_request(chain());
-    w.engine().cancel_slot(&run, "a").expect("cancel");
+    w.cancel(&run, "a").expect("cancel");
     assert_eq!(*w.tasks.cancels.borrow(), ["r-0"]);
     let a = w.slot(&run, "a");
     assert_eq!(a.state, SlotState::Cancelled);
@@ -215,7 +215,7 @@ fn cancelling_a_requesting_slot_cancels_the_run_that_was_made() {
 #[test]
 fn cancelling_a_requesting_slot_without_a_run_ends_only_the_slot() {
     let (mut w, run) = before_request(chain());
-    w.engine().cancel_slot(&run, "a").expect("cancel");
+    w.cancel(&run, "a").expect("cancel");
     assert_eq!(w.state(&run, "a"), SlotState::Cancelled);
     assert_eq!(w.state(&run, "b"), SlotState::Skipped);
     w.reconcile();
@@ -226,9 +226,7 @@ fn cancelling_a_requesting_slot_without_a_run_ends_only_the_slot() {
 fn a_cancel_whose_lookup_fails_changes_nothing() {
     let (mut w, run) = after_request(chain());
     w.tasks.find_down.set(true);
-    w.engine()
-        .cancel_slot(&run, "a")
-        .expect_err("cannot look up");
+    w.cancel(&run, "a").expect_err("cannot look up");
     assert_eq!(w.state(&run, "a"), SlotState::Requesting);
     assert!(w.tasks.cancels.borrow().is_empty());
 }
@@ -363,7 +361,7 @@ fn a_retried_producer_does_not_change_the_input_of_an_open_slot() {
     assert_eq!(w.state(&run, "use"), SlotState::Requesting);
     w.tasks.refuse_requests.set(false);
     w.tasks.find_down.set(true);
-    w.engine().retry_slot(&run, "x").expect("retry");
+    w.retry(&run, "x").expect("retry");
     w.done(&run, "x", json!("from x"));
     w.tasks.find_down.set(false);
     assert_eq!(w.reconcile().errors, []);

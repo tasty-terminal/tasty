@@ -34,6 +34,10 @@ pub enum StopCause {
     Left,
     /// 마스터가 이어서 한다는 표지 없이 꺼졌다 켜졌다.
     Restarted,
+    /// 함께 맡긴 task 가운데 시작했는지 모르는 것이 있다. 나머지는 아직 돌 수 있다.
+    StartUnknown,
+    /// 함께 맡긴 task 가운데 결과를 잃은 것이 있다. 나머지는 아직 돌 수 있다.
+    ResultLost,
 }
 
 impl Outbox {

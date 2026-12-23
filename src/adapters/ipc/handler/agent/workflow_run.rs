@@ -1,4 +1,4 @@
-//! workflow 실행을 만들고 바꾸는 명령 — `agent.workflow_submit`·`validate`·`cancel`·`retry`·`delete`.
+//! workflow 실행을 만들고 바꾸는 명령 — `agent.workflow_submit`·`validate`·`cancel`·`retry`·`fill`·`delete`.
 
 use serde_json::{Value, json};
 use tasty_ipc::caller::CallerContext;
@@ -218,6 +218,37 @@ pub fn handle_workflow_slot(
                 mark_durability(core, JsonRpcResponse::success(id, reply))
             }
             Err(error) => refused_at(core, id, error, &run_id, Some(&slot)),
+        },
+    )
+}
+
+/// 다른 곳에서 돈 자리가 끝난 모양을 채운다. `{run_id, inputs}` 를 받고 `run_id` 를 돌려준다. 그런 자리는
+/// 네트워크가 이 머신에 맡긴 실행에만 있다.
+pub fn handle_workflow_fill(
+    core: &AppServices,
+    _caller: &CallerContext,
+    id: Value,
+    params: &Value,
+) -> JsonRpcResponse {
+    let run_id = match text(params, "run_id", &id) {
+        Ok(run_id) => run_id,
+        Err(e) => return e,
+    };
+    let Some(inputs) = params.get("inputs").cloned() else {
+        return JsonRpcResponse::invalid_params(id, "Missing required 'inputs'");
+    };
+    let engine = core.workflows.engine.clone();
+    let run = run_id.clone();
+    reply_engine(
+        core,
+        id,
+        move |done| engine.fill(run, inputs, done),
+        move |core, id, result| match result {
+            Ok(()) => {
+                let reply = json!({ "run_id": run_id });
+                mark_durability(core, JsonRpcResponse::success(id, reply))
+            }
+            Err(error) => refused_at(core, id, error, &run_id, None),
         },
     )
 }

@@ -15,6 +15,7 @@ use crate::condition;
 use crate::definition::{Definition, JobDef, OnFailure, ResultSource, SlotDef, StartWhen, WorkDef};
 use crate::element::{self, Receivers};
 use crate::error::{DefinitionError, Error, Result};
+use crate::given::Given;
 use crate::ports::{PinnedTask, TaskContract, TaskRuns};
 use crate::result;
 use crate::slot_types::{SlotTypes, TypedSlot, inlined};
@@ -64,6 +65,9 @@ pub struct Slot {
     pub work: Work,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub depends_on: Vec<String>,
+    /// 이 자리와 같은 머신에서 돌아야 하는 앞 자리. 실행이 이 머신에만 있으면 늘 그렇다.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub same_machine_as: Option<String>,
     #[serde(default)]
     pub on_failure: OnFailure,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -76,9 +80,29 @@ pub struct Slot {
     /// 뒤 자리가 넘겨받을 요소 필드. 실행이 성공해도 풀에 돌려주지 않게 한다.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub keep: BTreeSet<String>,
+    /// 맡긴 쪽이 이 자리의 출력을 읽는다. 결과를 줄여야 하면 이 출력을 나중에 비운다.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub read_outside: bool,
 }
 
 impl Slot {
+    /// 여기서 돌지 않고 결과만 받는가.
+    pub fn is_given(&self) -> bool {
+        matches!(self.work, Work::Given(_))
+    }
+
+    /// 전이로 고를 수 있는 자리.
+    pub fn selects(&self) -> Vec<String> {
+        match &self.work {
+            Work::Given(given) => given.selects.clone(),
+            _ => self
+                .transitions
+                .as_ref()
+                .map(Transitions::targets)
+                .unwrap_or_default(),
+        }
+    }
+
     /// 레코드 목록으로 읽는 자리.
     pub(crate) fn record_slots(&self) -> impl Iterator<Item = &String> {
         self.bindings.values().flat_map(|b| match b {
@@ -93,6 +117,8 @@ impl Slot {
 pub enum Work {
     Task(PinnedTask),
     Call(Box<Call>),
+    /// 여기서 돌지 않고 결과만 받는다.
+    Given(Given),
 }
 
 /// 고정한 호출. 하위 정의도 판까지 고정했으므로 실행 중에 다시 읽지 않는다.
@@ -125,6 +151,12 @@ pub(crate) fn contract_of(work: &Work, tasks: &dyn TaskRuns) -> Result<Rc<TaskCo
             types: TypeDefs::default(),
             input: call.input.clone(),
             output: call.output.clone(),
+            session: None,
+        },
+        Work::Given(given) => TaskContract {
+            types: TypeDefs::default(),
+            input: TypeSchema::unit(),
+            output: given.output.clone(),
             session: None,
         },
     }))
@@ -288,16 +320,27 @@ impl<'d> Planner<'d> {
                 &format!("{at}/call"),
                 warnings,
             )?)),
+            WorkDef::Given(given) => {
+                TypeDefs::default()
+                    .check_schema_at(&given.output, "")
+                    .map_err(|e| {
+                        let message = format!("task {}: output: {e}", slot.id);
+                        DefinitionError::new(message, format!("{at}/given/output{}", e.path))
+                    })?;
+                Work::Given(given.clone())
+            }
         };
         Ok(Slot {
             id: slot.id.clone(),
             work,
             depends_on: slot.depends_on.clone(),
+            same_machine_as: slot.same_machine_as.clone(),
             on_failure: slot.on_failure.clone(),
             bindings: slot.bindings.clone(),
             transitions: slot.transitions.clone(),
             may_be_absent: BTreeSet::new(),
             keep: BTreeSet::new(),
+            read_outside: slot.read_outside,
         })
     }
 
@@ -331,19 +374,24 @@ impl<'d> Planner<'d> {
             )
             .into());
         };
-        let slots = job
-            .slots
-            .iter()
-            .map(|def| {
-                Ok(TypedSlot {
-                    def,
-                    contract: contract_of(&def.work, self.tasks)?,
-                })
-            })
-            .collect::<Result<_>>()?;
-        let outputs = result_fields(&SlotTypes::new(slots), &job.result, at)?;
-        Ok(result::doc_type(outputs))
+        job_document(job, self.tasks, at)
     }
+}
+
+/// 고정한 job 의 결과 문서 타입.
+pub(crate) fn job_document(job: &Job, tasks: &dyn TaskRuns, at: &str) -> Result<TypeSchema> {
+    let slots = job
+        .slots
+        .iter()
+        .map(|def| {
+            Ok(TypedSlot {
+                def,
+                contract: contract_of(&def.work, tasks)?,
+            })
+        })
+        .collect::<Result<_>>()?;
+    let outputs = result_fields(&SlotTypes::new(slots), &job.result, at)?;
+    Ok(result::doc_type(outputs))
 }
 
 /// `repeat.until` 은 호출 자신의 출력을 읽는다.
@@ -403,6 +451,10 @@ fn result_fields(
             let message = format!("task {} is not in this job", source.from_task);
             return Err(fail(message, "from_task"));
         };
+        if slot.def.is_given() {
+            let message = format!("task {} does not run here", source.from_task);
+            return Err(fail(message, "from_task"));
+        }
         if source.read == SourceRead::Element {
             let message = "a pool element is not a job result; it goes back to the pool when the \
                            last task holding it ends";

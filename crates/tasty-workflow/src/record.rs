@@ -6,9 +6,11 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::entrust::BundlePlan;
 use crate::error::{Error, Failure, Result};
 use crate::finished::RanOn;
-use crate::plan::Job;
+use crate::given::Outcome;
+use crate::plan::{Job, Slot};
 use crate::ports::{RunStore, TaskRunState};
 use crate::resolve::SlotInput;
 use crate::result::bytes_of;
@@ -19,10 +21,12 @@ pub(crate) const SLOT_KEY_PREFIX: &str = "tasty.workflow.node.";
 pub(crate) const JOB_KEY_PREFIX: &str = "tasty.workflow.job.";
 pub(crate) const INDEX_KEY_PREFIX: &str = "tasty.workflow.by_task_run.";
 pub(crate) const RELEASE_KEY_PREFIX: &str = "tasty.workflow.release.";
+pub(crate) const BUNDLE_KEY_PREFIX: &str = "tasty.workflow.bundle.";
 
 pub(crate) const RUN_FORMAT: &str = "tasty.workflow_run/v2";
 pub(crate) const SLOT_FORMAT: &str = "tasty.workflow_node/v1";
 pub(crate) const JOB_FORMAT: &str = "tasty.workflow_job/v2";
+pub(crate) const BUNDLE_FORMAT: &str = "tasty.workflow_bundle/v1";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -84,6 +88,9 @@ pub struct RunRecord {
     /// 다른 머신에서 돌고 기록만 옮겨 온 실행이면 그 흔적.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ran_on: Option<RanOn>,
+    /// 한 머신에 함께 맡길 자리들. 자리가 하나뿐인 묶음은 적지 않는다.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bundles: Vec<BundlePlan>,
 }
 
 /// 기록을 끝낼 때 더 붙는 값(끝난 시각, 취소 표지, task 실행 id)의 몫.
@@ -195,7 +202,7 @@ pub struct SlotRecord {
     pub run_id: String,
     pub slot_id: String,
     pub state: SlotState,
-    /// 호출 자리를 몇 번째 여는 중인지(1부터). 재시도마다 하나 는다.
+    /// 호출 자리는 몇 번째 여는 중인지(1부터)이고, 그 밖의 자리는 사용자가 다시 돌린 횟수다.
     #[serde(default)]
     pub round: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -263,6 +270,130 @@ impl SlotRecord {
         self.state = state;
         self.input = None;
         self.finished_at = Some(now);
+    }
+}
+
+/// 다른 실행이 돌리는 자리 하나의 지금 상태.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SlotReport {
+    pub state: SlotState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attempt_id: Option<String>,
+    /// 성공했어도 너무 커서 싣지 못했으면 없다.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output: Option<Produced>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub route: Option<RouteDecision>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skip: Option<SkipReason>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<Failure>,
+}
+
+impl SlotReport {
+    pub fn of(rec: &SlotRecord) -> Self {
+        Self {
+            state: rec.state,
+            attempt_id: rec.attempt_id.clone(),
+            output: rec.output.clone(),
+            session: rec.session.clone(),
+            route: rec.route.clone(),
+            skip: rec.skip.clone(),
+            error: rec.error.clone(),
+        }
+    }
+}
+
+/// 묶음의 진행.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BundleState {
+    /// 맡기지 않았다.
+    Waiting,
+    /// 요청 키를 적었다. 요청이 닿았는지는 모른다.
+    Requesting,
+    /// task 실행 id 를 받았다. 자리는 그 실행의 보고로만 바뀐다.
+    Requested,
+    /// 맡긴 실행에서 더 올 것이 없다.
+    Over,
+}
+
+/// 묶음 하나의 진행. 안의 자리의 상태는 자리 기록에 있다.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BundleRecord {
+    pub record_format: String,
+    pub run_id: String,
+    /// 묶음의 첫 자리.
+    pub bundle_id: String,
+    pub state: BundleState,
+    /// 다시 돌린 횟수. 맡은 쪽이 스스로 연 회차도 센다.
+    pub round: u32,
+    /// 먼저 열려 묶음을 맡기게 한 자리.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opener: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request_key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task_run: Option<String>,
+    /// 자리에 옮긴 보고의 회차.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attempt_id: Option<String>,
+    /// 맡기기 전에 여기서 끝난 안의 자리. 끝난 모양을 함께 보냈으므로 새 회차에서도 그대로다.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub ended: BTreeSet<String>,
+    /// 끝난 모양을 받았다고 확인된 밖의 자리.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub filled: BTreeSet<String>,
+    /// 전했거나 전하던 밖의 자리가 다시 돌게 됐을 때, 전하던 끝난 모양. 이 묶음에는 끝까지 이것을 전한다.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub kept: BTreeMap<String, Outcome>,
+    /// 맡긴 실행이 자리를 모두 끝내지 못한 까닭. 남은 자리는 열릴 때 이것으로 실패한다. 취소됐으면 없다.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<Failure>,
+}
+
+impl BundleRecord {
+    pub(crate) fn waiting(run_id: &str, bundle_id: &str, round: u32) -> Self {
+        Self {
+            record_format: BUNDLE_FORMAT.to_string(),
+            run_id: run_id.to_string(),
+            bundle_id: bundle_id.to_string(),
+            state: BundleState::Waiting,
+            round,
+            opener: None,
+            request_key: None,
+            task_run: None,
+            attempt_id: None,
+            ended: BTreeSet::new(),
+            filled: BTreeSet::new(),
+            kept: BTreeMap::new(),
+            error: None,
+        }
+    }
+
+    /// 맡겼고 아직 끝나지 않았다. 요청이 닿았는지 모르는 것도 든다.
+    pub(crate) fn is_out(&self) -> bool {
+        matches!(self.state, BundleState::Requesting | BundleState::Requested)
+    }
+
+    /// 밖의 자리의 끝난 모양을 남긴다. 기록 하나에 다 들지 않으면 큰 출력부터 비운다. 비운 출력은 너무 커서 싣지
+    /// 못한 출력과 같다.
+    pub(crate) fn keep(&mut self, slot_id: &str, outcome: Outcome, limit: usize) {
+        self.kept.entry(slot_id.to_string()).or_insert(outcome);
+        while oversize(self, limit).is_some() {
+            let outputs = self.kept.values_mut().filter_map(|o| {
+                let size = bytes_of(o.output.as_ref()?);
+                Some((size, &mut o.output))
+            });
+            let Some((_, largest)) = outputs.max_by_key(|(size, _)| *size) else {
+                return;
+            };
+            *largest = None;
+        }
     }
 }
 
@@ -368,9 +499,23 @@ pub struct RunView {
     pub jobs: BTreeMap<String, JobRecord>,
     /// 자리 id → 기록.
     pub slots: BTreeMap<String, SlotRecord>,
+    /// 묶음의 첫 자리 id → 기록.
+    pub bundles: BTreeMap<String, BundleRecord>,
 }
 
 impl RunView {
+    /// 자리의 정의.
+    pub(crate) fn slot(&self, slot_id: &str) -> Option<&Slot> {
+        let (j, s) = self.locate(slot_id)?;
+        Some(&self.run.jobs[j].slots[s])
+    }
+
+    /// 자리가 든 묶음. 혼자 맡기거나 맡기지 않는 자리면 없다.
+    pub(crate) fn bundle(&self, slot_id: &str) -> Option<(&BundlePlan, &BundleRecord)> {
+        let plan = self.run.bundles.iter().find(|b| b.has(slot_id))?;
+        Some((plan, self.bundles.get(plan.id())?))
+    }
+
     /// 자리가 실패했지만 대신할 자리가 성공했는가.
     pub fn recovered(&self, slot_id: &str) -> bool {
         self.locate(slot_id).is_some_and(|(j, s)| {
@@ -402,6 +547,9 @@ impl RunView {
         for (slot, rec) in &self.slots {
             out.insert(slot_key(id, slot), encode(rec)?);
         }
+        for (bundle, rec) in &self.bundles {
+            out.insert(bundle_key(id, bundle), encode(rec)?);
+        }
         Ok(out)
     }
 
@@ -416,9 +564,17 @@ impl RunView {
         let slot_keys: Vec<_> = slot_ids
             .map(|slot| (slot_key(run_id, &slot.id), slot.id.clone()))
             .collect();
+        let bundle_ids = run.bundles.iter().map(|b| b.id().to_string());
+        let bundle_keys: Vec<_> = bundle_ids.map(|id| (bundle_key(run_id, &id), id)).collect();
+        let bundles = if bundle_keys.is_empty() {
+            BTreeMap::new()
+        } else {
+            get_all(store, bundle_keys, BUNDLE_FORMAT)?
+        };
         let view = Self {
             jobs: get_all(store, job_keys, JOB_FORMAT)?,
             slots: get_all(store, slot_keys, SLOT_FORMAT)?,
+            bundles,
             run,
         };
         view.check_complete()?;
@@ -439,8 +595,19 @@ impl RunView {
                 self.run.run_id
             )));
         }
+        let mut bundles = self.run.bundles.iter().map(BundlePlan::id);
+        if let Some(missing) = bundles.find(|id| !self.bundles.contains_key(*id)) {
+            return Err(Error::Unreadable(format!(
+                "workflow run {} has no record of the tasks placed with {missing}",
+                self.run.run_id
+            )));
+        }
         Ok(())
     }
+}
+
+pub(crate) fn bundle_key(run_id: &str, bundle_id: &str) -> String {
+    format!("{BUNDLE_KEY_PREFIX}{run_id}.{bundle_id}")
 }
 
 pub(crate) fn run_key(run_id: &str) -> String {

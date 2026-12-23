@@ -70,10 +70,15 @@ impl WorkflowReports for Reports {
         Ok(self.entrusted.lock().unwrap().clone())
     }
 
-    fn report(&self, report: Report) -> Result<bool, String> {
+    fn report(&self, report: Report, needed: &BTreeSet<String>) -> Result<bool, String> {
         let failed = fails(&self.failing);
         let outcome = if failed { "lost" } else { "kept" };
-        self.note(format!("{outcome} {} {}", report.key, report.state));
+        let mut call = format!("{outcome} {} {}", report.key, report.state);
+        for (id, slot) in &report.slots {
+            let read = if needed.contains(id) { "!" } else { "" };
+            call.push_str(&format!(" {id}{read}={}", slot["state"].as_str().unwrap()));
+        }
+        self.note(call);
         assert_eq!(report.ended, report.state == "finished");
         if failed {
             return Err("the disk is full".into());
@@ -123,7 +128,11 @@ struct World {
 impl World {
     /// 다시 해 보는 간격은 짧고, 놓친 끝을 보는 간격은 시험 동안 오지 않는다.
     fn new() -> Self {
-        let faults = Faults::default().reading(RUNS).listing(RUNS).writing(RUNS);
+        // 도는 실행의 자리만 바뀌면 실행의 기록은 쓰지 않는다.
+        let faults = Faults::default()
+            .reading(RUNS)
+            .listing(RUNS)
+            .writing("tasty.workflow.");
         let faults = Arc::new(faults);
         let store = FaultyStore::new(faults.clone());
         Self {
@@ -199,6 +208,8 @@ fn change(key: Option<&str>, state: RunState) -> RunChange {
         request_key: key.map(str::to_string),
         state,
         jobs: Default::default(),
+        slots: Default::default(),
+        read_outside: Default::default(),
     }
 }
 
@@ -406,23 +417,20 @@ fn a_run_that_ended_without_being_admitted_is_not_reported() {
 mod lost_ends {
     use tasty_contract::types::{TypeDefs, TypeSchema};
     use tasty_workflow::{
-        PinnedTask, Prepared, Refused, RunRequest, SaveError, TaskContract, TaskRunReport,
-        TaskRunState, TaskRuns, Unavailable,
+        BundleRequest, PinnedTask, Place, Prepared, Refused, RunRequest, SaveError, TaskContract,
+        TaskRunReport, TaskRunState, TaskRuns, Unavailable,
     };
     use tasty_workflow_runtime::{Submission, WorkflowService};
 
     use super::*;
 
-    /// task 실행 하나. 취소하면 끝난다.
+    /// 실행마다의 (요청 키, 취소했는가). 취소하면 끝난다.
     #[derive(Default)]
-    struct OneTask {
-        key: Mutex<Option<String>>,
-        cancelled: std::sync::atomic::AtomicBool,
-    }
+    struct Tasks(Mutex<BTreeMap<String, (String, bool)>>);
 
     type Answer<T> = Result<T, Unavailable>;
 
-    impl TaskRuns for OneTask {
+    impl TaskRuns for Tasks {
         fn save(&self, _: &Value) -> Result<String, SaveError> {
             Ok("task".into())
         }
@@ -440,19 +448,25 @@ mod lost_ends {
                 session: None,
             })
         }
-        fn placeable(&self, _: &PinnedTask) -> Answer<Result<(), Refused>> {
-            Ok(Ok(()))
+        fn placeable(&self, _: &PinnedTask) -> Answer<Result<Place, Refused>> {
+            Ok(Ok(Place::Away { session: None }))
         }
         fn request(&self, request: &RunRequest) -> Answer<String> {
-            *self.key.lock().unwrap() = Some(request.key.clone());
-            Ok("r".into())
+            let mut runs = self.0.lock().unwrap();
+            let id = format!("r-{}", runs.len());
+            runs.insert(id.clone(), (request.key.clone(), false));
+            Ok(id)
+        }
+        fn entrust(&self, _: &BundleRequest) -> Answer<String> {
+            unreachable!("no bundle is entrusted here")
         }
         fn find(&self, key: &str) -> Answer<Option<String>> {
-            let known = self.key.lock().unwrap().as_deref() == Some(key);
-            Ok(known.then(|| "r".into()))
+            let runs = self.0.lock().unwrap();
+            let found = runs.iter().find(|(_, (known, _))| known == key);
+            Ok(found.map(|(id, _)| id.clone()))
         }
-        fn status(&self, _: &str) -> Answer<TaskRunReport> {
-            let cancelled = self.cancelled.load(Ordering::SeqCst);
+        fn status(&self, id: &str) -> Answer<TaskRunReport> {
+            let cancelled = self.0.lock().unwrap()[id].1;
             Ok(TaskRunReport {
                 state: if cancelled {
                     TaskRunState::Cancelled
@@ -463,14 +477,24 @@ mod lost_ends {
                 output: None,
                 session: None,
                 error: None,
+                slots: BTreeMap::new(),
             })
         }
         fn exists(&self, _: &str) -> Answer<bool> {
             Ok(true)
         }
-        fn cancel(&self, _: &str) -> Answer<()> {
-            self.cancelled.store(true, Ordering::SeqCst);
+        fn cancel(&self, id: &str) -> Answer<()> {
+            self.0.lock().unwrap().get_mut(id).unwrap().1 = true;
             Ok(())
+        }
+        fn fill(&self, _: &str, _: &Value) -> Answer<()> {
+            unreachable!("nothing is filled here")
+        }
+        fn withdraw(&self, _: &str) -> Answer<bool> {
+            unreachable!("no bundle is entrusted here")
+        }
+        fn cancel_slot(&self, _: &str, _: &str) -> Answer<()> {
+            unreachable!("no bundle is entrusted here")
         }
         fn retry(&self, _: &str) -> Answer<()> {
             unreachable!("nothing is retried here")
@@ -482,11 +506,11 @@ mod lost_ends {
 
     /// 엔진의 알림을 그대로 적는다.
     #[derive(Default)]
-    struct Told(Mutex<Vec<RunState>>);
+    struct Told(Mutex<Vec<RunChange>>);
 
     impl RunObserver for Told {
         fn changed(&self, change: RunChange) {
-            self.0.lock().unwrap().push(change.state);
+            self.0.lock().unwrap().push(change);
         }
     }
 
@@ -498,13 +522,22 @@ mod lost_ends {
         rx.recv_timeout(WAIT).unwrap()
     }
 
-    /// 실행의 끝을 적는 쓰기에서 `fail`을 부른다. 엔진은 끝을 알리지 못하고, 뒤의 확인이 올린다.
-    fn the_end_is_reported_though(fail: impl Fn(&Faults) + Send + 'static) {
+    /// `tasks`를 자리로 둔 실행을 맡아 자리 `a`를 취소하고, 그것을 적는 쓰기에서 `fail`을 부른다. 엔진은 바뀐 것을
+    /// 알리지 못하고, 뒤의 확인이 올린다. `before`는 그 전에 올라간 것, `after`는 확인이 올리는 것이다.
+    fn the_change_is_reported_though(
+        fail: impl Fn(&Faults) + Send + 'static,
+        tasks: Value,
+        before: &[&str],
+        after: &str,
+    ) {
+        let before = [&["checked"], before].concat();
+        let after = [before.as_slice(), &[after]].concat();
         let world = World::looking();
         let reports = Reports::of(&[]);
         let up = world.started(&reports);
         check(&up);
-        let (tasks, told) = (Arc::new(OneTask::default()), Arc::new(Told::default()));
+        let slots = tasks;
+        let (tasks, told) = (Arc::new(Tasks::default()), Arc::new(Told::default()));
         let service = WorkflowService::new(
             world.memory.clone(),
             tasks.clone(),
@@ -518,7 +551,7 @@ mod lost_ends {
 
         reports.entrust("k");
         let definition = json!({"contract_version": 2, "jobs": [
-            {"id": "main", "graph": {"tasks": [{"id": "a", "task": {}}]}}]});
+            {"id": "main", "graph": {"tasks": slots}}]});
         let submission = Submission {
             run_id: "w-lost".into(),
             prepared: Prepared::read(&definition, &Value::Null, &*tasks).unwrap(),
@@ -528,7 +561,7 @@ mod lost_ends {
             local: false,
         };
         wait(|done| service.submit(submission, done)).unwrap();
-        reports.until(&["checked", "kept k open"]);
+        reports.until(&before);
 
         let faults = Arc::downgrade(&world.faults);
         *world.faults.on_write.lock().unwrap() = Some(Box::new(move || {
@@ -537,11 +570,27 @@ mod lost_ends {
             }
         }));
         let cancelled = wait(|done| service.cancel_slot("w-lost".into(), "a".into(), done));
-        reports.until(&["checked", "kept k open", "kept k finished"]);
+        reports.until(&after);
         // 올라간 것은 엔진의 알림이 아니라 뒤의 확인이 읽은 것이다.
-        assert_eq!(*told.0.lock().unwrap(), [RunState::Open], "{cancelled:?}");
+        let told = told.0.lock().unwrap().len();
+        assert_eq!(told, before.len() - 1, "{cancelled:?}");
         *world.faults.on_write.lock().unwrap() = None;
         service.request_stop();
+    }
+
+    fn the_end_is_reported_though(fail: impl Fn(&Faults) + Send + 'static) {
+        let alone = json!([{"id": "a", "task": {}}]);
+        the_change_is_reported_though(fail, alone, &["kept k open"], "kept k finished");
+    }
+
+    #[test]
+    fn the_states_of_an_open_run_could_not_be_read_back() {
+        the_change_is_reported_though(
+            |faults| Faults::arm(&faults.key_reads, 1),
+            json!([{"id": "a", "task": {}}, {"id": "b", "task": {}}]),
+            &["kept k open", "kept k open a=requested b=requested"],
+            "kept k open a=cancelled b=requested",
+        );
     }
 
     #[test]
@@ -553,4 +602,48 @@ mod lost_ends {
     fn the_write_of_the_end_was_stored_but_answered_with_a_failure() {
         the_end_is_reported_though(|faults| Faults::arm(&faults.batches_stored_unknown, 1));
     }
+}
+
+/// 자리가 둘인 실행은 자리의 상태를 맡긴 쪽이 읽는 자리의 표시와 함께 올린다.
+#[test]
+fn the_states_of_several_tasks_are_reported_with_the_ones_read_outside() {
+    let world = World::new();
+    let reports = Reports::of(&[]);
+    let up = world.started(&reports);
+    check(&up);
+    reports.entrust("w");
+    let slot = |state: &str| {
+        let slot: SlotReport = serde_json::from_value(json!({ "state": state })).unwrap();
+        slot
+    };
+    let moved = |a: &str, b: &str| RunChange {
+        slots: [("a".to_string(), slot(a)), ("b".to_string(), slot(b))].into(),
+        read_outside: ["a".to_string()].into(),
+        ..change(Some("w"), RunState::Open)
+    };
+    up.changed(moved("requested", "pending"));
+    up.changed(moved("succeeded", "requested"));
+    let told = [
+        "checked",
+        "kept w open a!=requested b=pending",
+        "kept w open a!=succeeded b=requested",
+    ];
+    reports.until(&told);
+}
+
+/// 직접 물은 답도 올리는 것과 같은 크기 안에 들고, 맡긴 쪽이 읽는 출력이 남는다.
+#[test]
+fn an_asked_report_fits_in_one_result() {
+    let bytes = usize::try_from(REPORT_BYTES).unwrap() * 3 / 5;
+    let big: SlotReport = serde_json::from_value(
+        json!({"state": "succeeded", "output": {"value": "x".repeat(bytes)}}),
+    )
+    .unwrap();
+    let report = asked(RunChange {
+        slots: [("a".to_string(), big.clone()), ("b".to_string(), big)].into(),
+        read_outside: ["b".to_string()].into(),
+        ..change(Some("w"), RunState::Finished)
+    });
+    assert!(report.slots["a"]["output"].is_null());
+    assert!(report.slots["b"]["output"].is_object());
 }

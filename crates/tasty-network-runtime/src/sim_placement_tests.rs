@@ -2,6 +2,7 @@
 //! [`Programs`]가 흉내 낸다.
 
 use tasty_network_nodes::placement::{Failure, Found, Submitted};
+use tasty_network_nodes::upward::REPORT_BYTES;
 use tasty_network_nodes::{Needs, TaskNeeds, WorkflowNodes};
 
 use super::leave::{chain, eventually, fast, network, rejecting, state};
@@ -20,6 +21,8 @@ pub(super) struct Programs {
     stopping: Mutex<Vec<String>>,
     /// 제출에 하는 오류 답. 없으면 접수한다.
     pub(super) submit_error: Mutex<Option<Value>>,
+    /// 받은 채우기의 인자.
+    fills: Mutex<Vec<Value>>,
 }
 
 impl Programs {
@@ -67,6 +70,10 @@ impl Programs {
                 let found = lock(&self.taken).get(&of(key)).cloned();
                 json!({"workflows": found.iter().map(|id| json!({ "run_id": id })).collect::<Vec<_>>()})
             }
+            "agent.workflow_get" if run().is_some() && params["report"] == true => {
+                json!({"report": {"key": "k", "state": "finished", "ended": true,
+                    "slots": {"a": {"state": "failed"}}}})
+            }
             "agent.workflow_get" if run().is_some() => {
                 let jobs = json!([{"id": "task", "slots": [{"id": "task"}]}]);
                 json!({"workflow": {"state": "running", "name": node, "jobs": jobs}})
@@ -82,6 +89,14 @@ impl Programs {
                 return Err(json!({"code": -32602, "message": "its processes are still ending"}));
             }
             "agent.workflow_cancel" if run().is_some() && params["slot"] == "task" => json!({}),
+            "agent.workflow_cancel" if run().is_some() && params["slot"] == "ended" => {
+                return Err(json!({"code": -32023, "message": "it ended",
+                    "data": {"reason": "slot_state"}}));
+            }
+            "agent.workflow_fill" if run().is_some() => {
+                lock(&self.fills).push(params.clone());
+                json!({})
+            }
             "agent.task_run" if lock(&self.stopping).contains(&node.to_string()) => {
                 json!({"running": false, "state": "stopping"})
             }
@@ -105,6 +120,7 @@ pub(super) fn needs(labels: &[&str], cpu_millis: u32) -> Needs {
         tasks: vec![TaskNeeds {
             labels: labels.iter().map(|label| (*label).to_string()).collect(),
             cpu_millis,
+            now: true,
             ..Default::default()
         }],
     }
@@ -322,4 +338,60 @@ fn only_the_node_above_in_the_own_network_may_ask_and_only_the_listed_requests()
     // 넘겨받은 요청으로만 답한다.
     let direct = leaf.answer("m", "network.offer", json!({}), &|_, _, _| Ok(json!({})));
     assert_eq!(direct.unwrap_err()["code"], -32601);
+}
+
+/// 함께 맡긴 task에 밖의 끝난 모양을 채우고 그 가운데 하나를 취소한다. 허브를 거쳐 맡은 머신에만 닿는다.
+#[test]
+fn the_tasks_placed_together_are_filled_and_cancelled_on_their_machine() {
+    let net = Net::new();
+    let master = labelled_chain(&net);
+    let programs = Programs::install(&net);
+    let outcome =
+        |bytes: usize| json!({"state": "succeeded", "output": {"value": "x".repeat(bytes)}});
+    let absent = master.fill("l", "k", &json!({"x": outcome(1)}));
+    assert!(matches!(absent, Err(Failure::NotSent(_))), "{absent:?}");
+    let absent = master.cancel_slot("l", "k", "task");
+    assert!(matches!(absent, Err(Failure::NotSent(_))), "{absent:?}");
+    assert_eq!(master.read_report("l", "k"), Ok(None));
+    assert_eq!(master.submit("l", "k", &json!({})), Ok(Submitted::Accepted));
+    let report = master.read_report("l", "k").unwrap().expect("a report");
+    assert!(report.ended);
+    assert_eq!(
+        report.slots,
+        [("a".to_string(), json!({"state": "failed"}))].into()
+    );
+
+    let small = json!({"x": outcome(1)});
+    assert_eq!(master.fill("l", "k", &small), Ok(()));
+    assert_eq!(master.fill("l", "k", &small), Ok(()));
+    let sent = json!({"run_id": "l-1", "inputs": small});
+    assert_eq!(*lock(&programs.fills), [sent.clone(), sent]);
+    // 요청 하나의 상한까지 찬 값도 출력을 빼지 않고 전한다.
+    let limit = usize::try_from(REPORT_BYTES).unwrap();
+    let empty = json!({"big": outcome(0)}).to_string().len();
+    let full = json!({"big": outcome(limit - empty)});
+    assert_eq!(master.fill("l", "k", &full), Ok(()));
+    assert_eq!(lock(&programs.fills)[2]["inputs"], full);
+
+    assert_eq!(master.cancel_slot("l", "k", "task"), Ok(()));
+    assert_eq!(master.cancel_slot("l", "k", "ended"), Ok(()));
+    let unknown = master.cancel_slot("l", "k", "none");
+    assert!(
+        matches!(unknown, Err(Failure::Answered { .. })),
+        "{unknown:?}"
+    );
+    assert_eq!(programs.asked("h", "agent.workflow_fill"), []);
+}
+
+/// 어느 머신에도 없는 라벨만 미리 안다. 아는 머신이 없으면 없다고 하지 않는다.
+#[test]
+fn only_labels_no_known_machine_has_are_impossible() {
+    let net = Net::new();
+    let master = labelled_chain(&net);
+    let _programs = Programs::install(&net);
+    assert_eq!(master.possible(&needs(&["os.far"], 99_999)), Ok(()));
+    let refused = master.possible(&needs(&["os.none"], 0));
+    assert!(refused.is_err_and(|why| why.contains("os.none")));
+    let lonely = Net::new().add("m", NetworkRole::Master, &[]);
+    assert_eq!(lonely.possible(&needs(&["os.none"], 0)), Ok(()));
 }

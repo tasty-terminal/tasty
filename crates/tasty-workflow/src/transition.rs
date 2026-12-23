@@ -6,6 +6,7 @@ use serde_json::Value;
 use crate::condition::{self, Condition};
 use crate::definition::OnFailure;
 use crate::error::{DefinitionError, Failure, STAGE_ROUTE};
+use crate::plan::Work;
 use crate::slot_types::{SlotTypes, TypedSlot};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -85,6 +86,11 @@ pub(crate) fn check(
     at: &str,
     types: &SlotTypes<'_>,
 ) -> Result<(), DefinitionError> {
+    if let Work::Given(given) = &slot.def.work {
+        for (j, id) in given.selects.iter().enumerate() {
+            check_target(slot, id, types, format!("{at}/given/selects/{j}"))?;
+        }
+    }
     let Some(t) = &slot.def.transitions else {
         return Ok(());
     };

@@ -114,11 +114,11 @@ fn invalid(message: impl Into<String>, location: &str) -> Error {
 pub(crate) fn check(own: &Workflows, workflow: &Value, inputs: &Value) -> Result<Value, Error> {
     let tasks = CheckOnly::new(&own.tasks);
     let prepared = Prepared::read(workflow, inputs, &tasks)?;
-    only_tries(prepared.template(), &|task| tasks.tries(task))?;
+    only_tries(&prepared, &|task| tasks.tries(task))?;
     if prepared.template().local {
         check_installed(prepared.template(), &|task| tasks.content(task))?;
     } else {
-        check_placed(prepared.template(), &|task| tasks.content(task))?;
+        check_placed(&prepared, &tasks, &|task| tasks.content(task))?;
     }
     let missing = prepared
         .unfilled()
@@ -202,13 +202,17 @@ impl Submitter {
     }
 
     fn decide(&self, workflow: &Value, inputs: &Value, origin: Origin) -> Result<Outcome, Error> {
-        let prepared = Prepared::read(workflow, inputs, &self.own.tasks)?;
+        let prepared = if self.entrusted(&origin)? {
+            Prepared::entrusted(workflow, inputs, &self.own.tasks)?
+        } else {
+            Prepared::read(workflow, inputs, &self.own.tasks)?
+        };
         let missing: Vec<&str> = prepared.unfilled().collect();
         if !missing.is_empty() {
             let message = format!("workflow inputs have no value: {}", missing.join(", "));
             return Err(invalid(message, "/inputs"));
         }
-        let tries = only_tries(prepared.template(), &|task| self.own.tasks.tries(task))?;
+        let tries = only_tries(&prepared, &|task| self.own.tasks.tries(task))?;
         let started = |run_id| Started {
             run_id,
             name: prepared.template().name.clone(),
@@ -220,13 +224,15 @@ impl Submitter {
             let run_id = self.run_of_taken(key, &digest(&whole, inputs), run)?;
             return Ok(Outcome::Started(started(run_id)));
         }
-        let here = prepared.template().local || origin.taken_here || self.entrusted(&origin)?;
+        let here = prepared.template().local || origin.taken_here;
         if here {
             check_installed(prepared.template(), &|task| self.own.tasks.content(task))?;
         } else {
-            check_placed(prepared.template(), &|task| self.own.tasks.content(task))?;
+            let tasks = &self.own.tasks;
+            check_placed(&prepared, tasks, &|task| tasks.content(task))?;
             match self.submissions.stand().map_err(Error::Tasks)? {
-                Stand::Master => {}
+                Stand::Master if origin.from_below => {}
+                Stand::Master => self.check_possible(&prepared)?,
                 Stand::Member | Stand::Alone if origin.from_below => {
                     let why = "this machine is no longer the master; the submission stays here";
                     return Err(Error::Tasks(why.into()));
@@ -246,9 +252,9 @@ impl Submitter {
         let held = prepared.held()?.into_iter();
         let held: Vec<HeldRef> = held.map(|(pool, id)| HeldRef { pool, id }).collect();
         // 정할 때까지 이 실행은 요청 키로 찾는 쪽에 아직 모르는 실행이다. 버려지면 정한 것이다.
-        let undecided = (tries || !held.is_empty()).then(|| self.undecided(&run_id));
+        let undecided = (tries.is_some() || !held.is_empty()).then(|| self.undecided(&run_id));
         // 그동안 이 실행의 변화는 네트워크로도 올라가지 않는다.
-        let reporting = tries.then(|| {
+        let reporting = tries.is_some().then(|| {
             let key = origin.request_key.as_deref();
             self.own.reports.undecided(&run_id, key)
         });
@@ -261,7 +267,7 @@ impl Submitter {
             && let Err(refused) = self.own.tasks.desk().hold(&run_id, &held)
         {
             not_taken(true);
-            return refused_hold(refused, tries);
+            return refused_hold(refused, tries.is_some());
         }
         let submission = Submission {
             run_id: run_id.clone(),
@@ -291,7 +297,9 @@ impl Submitter {
                 "workflow run {run_id} may have been stored; look it up by its request key"
             )));
         }
-        if tries && let Some(reason) = self.not_admitted(&run_id, &origin.caller) {
+        if let Some(slot) = &tries
+            && let Some(reason) = self.not_admitted(&run_id, slot, &origin.caller)
+        {
             not_taken(self.withdraw(&run_id));
             return Ok(Outcome::Busy(reason));
         }
@@ -304,6 +312,21 @@ impl Submitter {
             tracing::warn!(%run_id, %error, "held pool elements were not returned");
         }
         Ok(Outcome::Started(started))
+    }
+
+    /// 맡을 수 있는 머신이 없는 task 가 있으면 거절한다. 다른 머신에서 올라온 제출은 이미 접수한 것이라 실행으로
+    /// 만들고, 그 task 가 머신을 고르다가 같은 까닭으로 실패한다.
+    fn check_possible(&self, prepared: &Prepared) -> Result<(), Error> {
+        let tasks = &self.own.tasks;
+        for shared in prepared.shared(tasks)? {
+            let contents = shared.tasks.iter().map(|task| tasks.content(task));
+            let contents = contents.collect::<Result<Vec<_>, _>>()?;
+            let Err(why) = tasks.desk().possible(&contents) else {
+                continue;
+            };
+            return Err(invalid(why, &shared.location));
+        }
+        Ok(())
     }
 
     /// 네트워크가 이 머신에 맡긴 제출인가. 맡길 때 요청 키를 먼저 저장하므로 키로 안다.
@@ -445,6 +468,7 @@ impl Submitter {
                         })?;
                         self.carry_contents(child, &call.template)?;
                     }
+                    Work::Given(_) => {}
                 }
             }
         }
@@ -473,10 +497,10 @@ impl Submitter {
 
     /// 자원을 받을 수 있는지 정해질 때까지 기다린다. 받지 못했으면 그 까닭이고, 받았으면 없다. 기다릴 수 없게
     /// 되면 아직 시작하지 않은 실행만 취소하고 그 까닭을 돌려준다. 시작하는 중이면 정해질 때까지 더 본다.
-    fn not_admitted(&self, run_id: &str, caller: &CallerWatch) -> Option<String> {
+    fn not_admitted(&self, run_id: &str, slot: &str, caller: &CallerWatch) -> Option<String> {
         let mut stopping_until = None;
         loop {
-            let task_run = match self.verdict(run_id) {
+            let task_run = match self.verdict(run_id, slot) {
                 Verdict::Admitted => return None,
                 Verdict::Busy(reason) => return Some(reason),
                 Verdict::Pending(task_run) => task_run,
@@ -514,10 +538,13 @@ impl Submitter {
         }
     }
 
-    /// 자리가 하나인 실행의 지금 판정.
-    fn verdict(&self, run_id: &str) -> Verdict {
+    /// 바로 받을 수 있을 때만 받는 자리의 지금 판정.
+    fn verdict(&self, run_id: &str, slot_id: &str) -> Verdict {
         let slot = match self.view(run_id) {
-            Ok(Some(view)) => view.jobs.into_iter().flat_map(|j| j.slots).next(),
+            Ok(Some(view)) => {
+                let mut slots = view.jobs.into_iter().flat_map(|j| j.slots);
+                slots.find(|slot| slot.id == slot_id)
+            }
             Ok(None) => return Verdict::Admitted,
             Err(_) => return Verdict::Pending(None),
         };
