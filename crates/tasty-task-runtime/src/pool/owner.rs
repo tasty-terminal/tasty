@@ -328,6 +328,19 @@ impl PoolManager {
             .map(|a| (a.owner.clone(), a.since_ms))
     }
 
+    /// [`Self::terminal_grant`] 와 같되, 반납하는 중이거나 surface 가 닫힌 배정은 없는 것으로 본다. 그런 배정은
+    /// 곧 풀로 돌아가므로 받은 것으로 답하면 안 된다.
+    pub fn lasting_grant(&self, pool: &str, element_id: &str) -> Option<(Owner, u64)> {
+        let state = self.state();
+        state
+            .pools
+            .get(pool)
+            .and_then(|p| p.assigned.get(element_id))
+            .filter(|a| a.phase.is_held() && a.owner.is_terminal())
+            .filter(|a| a.returning.is_none() && !a.orphaned)
+            .map(|a| (a.owner.clone(), a.since_ms))
+    }
+
     /// 주인을 바꾸는 한 군데. 파일에 먼저 쓰고, 쓴 뒤에 새 주인을 드러낸다. 쓰는 동안 요소는 앞 주인의 것으로
     /// 보이고 반납과 다른 주인 바꾸기를 받지 않는다. 쓰지 못하면 새 주인을 드러내지 않는다.
     ///

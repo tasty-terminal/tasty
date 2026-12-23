@@ -12,7 +12,9 @@ use tasty_memory::{HOST_OWNER, MemoryStorage, MemoryValue, Scope};
 use crate::event_feed::AgentEvent;
 use crate::pool::fixture as pool_fixture;
 use crate::runner_host::handle_key;
-use crate::test_runs::{custom, read, run_of, started, stored};
+#[cfg(target_os = "linux")]
+use crate::test_runs::read;
+use crate::test_runs::{custom, run_of, started, stored};
 use crate::{TaskEffects, TaskScope, TaskService};
 
 const WAIT: Duration = Duration::from_secs(3);

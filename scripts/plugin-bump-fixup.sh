@@ -56,7 +56,8 @@ version_in() {
 set_version_in() {  # <file> <new>
     local n
     n=$(first_version_line "$1")
-    sed -i "${n}s/\(${VERSION_LINE_RE}\)[^\"]*\"/\1$2\"/" "$1"
+    # -i 는 GNU sed와 macOS의 BSD sed가 다르게 읽는다. 고친 내용을 작업 폴더에 만든 뒤 원래 파일에 덮어쓴다.
+    sed "${n}s/\(${VERSION_LINE_RE}\)[^\"]*\"/\1$2\"/" "$1" >"$WORK/edited" && cat "$WORK/edited" >"$1"
 }
 package_name() {
     awk '/^\[/ { in_pkg = ($0 == "[package]") } in_pkg && /^name[[:space:]]*=/ {

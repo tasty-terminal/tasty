@@ -102,6 +102,7 @@ impl PoolManager {
                     since_ms: a.since_ms,
                     origin: a.origin,
                     orphaned: false,
+                    returning: None,
                     recounting: false,
                 });
             }

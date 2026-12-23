@@ -155,6 +155,7 @@ fn a_terminal_element_comes_back_when_its_surface_closes_its_process_ends_or_its
 
     f.pools.surface_closed(7);
     f.pools.reap();
+    assert!(f.pools.wait_settled(SETTLE));
     let states = f.states("slots");
     let state_of = |id: &str| states.iter().find(|(e, _)| e == id).expect("listed").1;
     assert_eq!(state_of(&on_surface.id), ElementState::Free);
@@ -1026,6 +1027,9 @@ fn a_restored_terminal_assignment_is_returned_when_its_use_time_ends() {
 fn done(moved: &Moved) -> bool {
     matches!(moved, Moved::Done(_))
 }
+
+#[path = "pool_return_tests.rs"]
+mod return_tests;
 
 #[path = "pool_owner_tests.rs"]
 mod owner;

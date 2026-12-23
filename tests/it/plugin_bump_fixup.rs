@@ -233,6 +233,35 @@ fn content_change_gets_its_bump_amended_into_the_same_commit() {
     assert_eq!(r.code, 0, "{r:?}");
 }
 
+/// 옆에 있던 추적하지 않는 파일은 이름이 무엇이든 그대로 둔다. 고친 파일의 권한도 그대로다.
+#[test]
+fn untracked_files_beside_the_versions_are_left_alone() {
+    let tmp = seed();
+    let d = tmp.path();
+    let kept = [cargo_toml_of("alpha"), manifest_of("alpha")].map(|rel| format!("{rel}.bak"));
+    for rel in &kept {
+        write(d, rel, "mine\n");
+    }
+    let before = git_out(d, &["status", "--porcelain"]);
+    edit_line(
+        d,
+        &main_rs_of("alpha"),
+        "fn a() {}",
+        "fn a() { let _a = 1; }",
+    );
+    commit_all(d, "alpha");
+
+    let r = fixup(d);
+    assert_eq!(r.code, 0, "{r:?}");
+    assert_versions(d, "alpha", "0.1.1");
+    for rel in &kept {
+        assert_eq!(read(d, rel), "mine\n", "{rel}");
+    }
+    assert_eq!(git_out(d, &["status", "--porcelain"]), before);
+    let modes = git_out(d, &["diff", "--summary", "HEAD^", "HEAD"]);
+    assert_eq!(modes, "", "the file modes stay");
+}
+
 #[test]
 fn commit_without_plugin_content_change_is_left_alone() {
     let tmp = seed();

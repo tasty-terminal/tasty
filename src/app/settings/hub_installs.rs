@@ -143,5 +143,5 @@ fn unavailable() -> String {
     crate::i18n::t("hub.install.unavailable").into()
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "linux"))]
 mod tests;

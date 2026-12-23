@@ -316,6 +316,44 @@ fn a_release_that_cannot_be_written_is_answered_as_a_failure() {
     assert_eq!(f.ok("agent.pool_release", release)["released"], true);
 }
 
+/// 반납은 배정 표 파일을 쓰므로 메인 루프에서 끝내지 않고 응답을 뒤에 보낸다. 메인 루프로 표시한 스레드에서
+/// 파일을 쓰면 단언이 실패한다.
+#[test]
+fn a_release_is_written_away_from_the_main_loop_and_answered_after_it() {
+    let mut f = fixture();
+    f.define("slots", 1);
+    assert_eq!(f.acquire(json!({}))["acquired"], true);
+    let release = json!({"pool": "slots", "element": "e1"});
+    let core = &mut f.core;
+    let (answer, later) = std::thread::scope(|scope| {
+        let asked = scope.spawn(move || {
+            tasty_utils::loop_thread::mark();
+            run_request(core, &make_request(1, "agent.pool_release", release, None))
+        });
+        asked.join().expect("no wait on the main loop")
+    });
+    assert!(later, "the answer waits for the write");
+    assert_eq!(answer.result.expect("a result")["released"], true);
+    assert_eq!(f.acquire(json!({}))["acquired"], true);
+}
+
+/// 먼저 온 반납이 아직 파일을 쓰고 있어도, 뒤에 온 받기는 그 반납이 끝난 뒤에 고른다.
+#[test]
+fn a_request_that_arrives_after_a_release_gets_the_element_it_gives_back() {
+    let mut f = fixture();
+    f.define("slots", 1);
+    assert_eq!(f.acquire(json!({}))["acquired"], true);
+    let begun = f.core.tasks.pools().begin_release("slots", "e1");
+    let begun = begun.unwrap_or_else(|_| panic!("the terminal holds the element"));
+    let writing = std::thread::spawn(move || {
+        tasty_utils::time::sleep(Duration::from_millis(200));
+        begun.finish()
+    });
+    // 기다리지 않는 요청이다. 순서를 지키지 않으면 빈 요소가 없다고 바로 답한다.
+    assert_eq!(f.acquire(json!({}))["acquired"], true);
+    assert_eq!(writing.join().expect("the release ended"), Ok(()));
+}
+
 #[test]
 fn a_queued_request_that_never_starts_leaves_the_line() {
     let mut f = fixture();
@@ -385,6 +423,29 @@ fn a_replayed_acquire_answer_is_given_only_while_the_terminal_still_holds_the_el
         stale.error.expect("held by another terminal").code,
         NOT_HELD
     );
+}
+
+/// 반납이 도착했지만 파일을 아직 쓰지 않았다. 그 요소는 곧 풀로 돌아가므로 받은 것으로 답하지 않는다.
+#[test]
+fn a_replayed_answer_is_not_given_while_the_element_is_being_returned() {
+    let mut f = fixture();
+    f.define("slots", 1);
+    let first = f.call(
+        "agent.pool_acquire",
+        json!({"pool": "slots", "owner": me()}),
+    );
+    let replay = first.replayed_for(json!(2));
+    let listed = f.ok("agent.pool_list", json!({}));
+    let begun = f.core.tasks.pools().begin_release("slots", "e1");
+    let begun = begun.unwrap_or_else(|reason| panic!("not begun: {reason:?}"));
+    let stale = checked_replay(&f.core, "agent.pool_acquire", replay.clone());
+    assert_eq!(stale.error.expect("being returned").code, NOT_HELD);
+    // 목록에는 끝날 때까지 그 터미널의 것으로 보인다.
+    assert_eq!(f.ok("agent.pool_list", json!({})), listed);
+    // 반납을 끝내지 못했으면 그 배정은 그대로 살아 있다.
+    drop(begun);
+    let kept = checked_replay(&f.core, "agent.pool_acquire", replay.clone());
+    assert_eq!(kept.result, replay.result);
 }
 
 #[test]

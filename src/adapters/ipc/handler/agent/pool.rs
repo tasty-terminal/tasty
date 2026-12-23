@@ -5,7 +5,9 @@
 //! 묶지 않으므로, 받은 명령이 끝난 뒤에도 요소는 그 터미널의 것이다. 받는 중에 surface 가 닫히면 그 요청을
 //! 그만둔다. 사용 시간은 배정이 끝난 때부터 센다.
 //!
-//! 풀 스크립트는 오래 걸릴 수 있어 받기와 목록은 작업 스레드에서 실행하고 응답은 그 뒤에 보낸다.
+//! 풀 스크립트는 오래 걸릴 수 있고 반납은 배정 표 파일을 쓰므로, 받기·반납·목록은 작업 스레드에서 실행하고
+//! 응답은 그 뒤에 보낸다. 받기와 반납의 순서는 요청이 도착한 차례에 정한다: 반납은 그 자리에서 배정을 반납하는
+//! 중으로 표시하고, 받기는 먼저 도착한 반납이 끝난 뒤에 고른다.
 
 use std::sync::Arc;
 use std::sync::mpsc;
@@ -119,7 +121,8 @@ impl Drop for Spot {
 }
 
 /// 멱등 키로 다시 온 `agent.pool_acquire` 에 저장된 답을 그대로 돌려줘도 되는가를 본다. 그 답이 요소를
-/// 받았다는 것이면, 그때의 배정이 지금도 살아 있을 때만 돌려준다. 그 사이 반납됐거나 사용 시간이 다했거나
+/// 받았다는 것이면, 그때의 배정이 지금도 살아 있을 때만 돌려준다. 그 사이 반납됐거나(반납을 파일에
+/// 쓰는 중이어도) surface 가 닫혔거나 사용 시간이 다했거나
 /// task 로 넘어갔으면 받았다고 답하지 않는다. 같은 터미널이 같은 요소를 다시 받았어도 그것은 다른 배정이다:
 /// 배정마다 다른 시각(`since_ms`)으로 가른다.
 pub(crate) fn checked_replay(
@@ -135,7 +138,7 @@ pub(crate) fn checked_replay(
     };
     let (pool, element) = (result["pool"].as_str(), result["element"]["id"].as_str());
     let held = match (pool, element) {
-        (Some(pool), Some(element)) => core.tasks.pools().terminal_grant(pool, element),
+        (Some(pool), Some(element)) => core.tasks.pools().lasting_grant(pool, element),
         _ => None,
     };
     if held.is_some_and(|grant| same_grant(&grant, result, now_ms())) {
@@ -249,12 +252,20 @@ pub(crate) fn handle_acquire(
         pool: pool.clone(),
         ticket: pools.enqueue(&pool),
     });
+    let arrived = pools.arrived();
     let deadline = timeout.map(|limit| Instant::now() + limit);
     reply_later(core, id, "agent-pool-acquire", move |id| {
         let owner = Owner::Terminal(owner);
         let ticket = spot.as_ref().map(|spot| spot.ticket);
+        // 시한은 기다리는 요청에만 있다.
+        let limit = deadline.filter(|_| wait);
         // 답은 확정한 그 배정의 값·주인·시각만 싣는다. 확정 뒤에 표를 다시 읽지 않는다.
-        match pools.acquire_grant(&pool, &owner, input.as_ref(), ticket, deadline, &stop) {
+        let granted = pools
+            .wait_returns(&pool, arrived, limit, &stop)
+            .and_then(|()| {
+                pools.acquire_grant(&pool, &owner, input.as_ref(), ticket, deadline, &stop)
+            });
+        match granted {
             Ok(grant) => JsonRpcResponse::success(
                 id,
                 json!({
@@ -285,11 +296,24 @@ pub(crate) fn handle_release(core: &AppServices, id: Value, params: &Value) -> J
         Ok(parsed) => parsed,
         Err(message) => return JsonRpcResponse::invalid_params(id, message),
     };
-    match core.tasks.pools().release_terminal(&pool, &element) {
-        Ok(()) => JsonRpcResponse::success(id, json!({"released": true})),
+    // 반납할 배정은 요청이 도착한 여기서 정한다. 파일은 작업 스레드에서 쓴다.
+    let begun = match core.tasks.pools().begin_release(&pool, &element) {
+        Ok(begun) => begun,
+        Err(reason) => return not_released(id, &pool, &element, reason),
+    };
+    reply_later(core, id, "agent-pool-release", move |id| {
+        match begun.finish() {
+            Ok(()) => JsonRpcResponse::success(id, json!({"released": true})),
+            Err(reason) => not_released(id, &pool, &element, reason),
+        }
+    })
+}
+
+fn not_released(id: Value, pool: &str, element: &str, reason: NotReleased) -> JsonRpcResponse {
+    match reason {
         // 배정 표에서 지우지 못한 반납은 성공으로 답하지 않는다. 답한 뒤 호스트가 다시 뜨면 그 배정이 되살아날 수
         // 있다. 쓰는 동안 그 터미널의 surface 가 닫힌 반납은 지우지 못했어도 풀로 돌아가 `Ok` 로 온다.
-        Err(NotReleased::NotSaved) => JsonRpcResponse::error(
+        NotReleased::NotSaved => JsonRpcResponse::error(
             id,
             POOL_FAILED,
             format!(
@@ -297,7 +321,7 @@ pub(crate) fn handle_release(core: &AppServices, id: Value, params: &Value) -> J
                  could not be written; the terminal still holds it, release it again"
             ),
         ),
-        Err(NotReleased::NotHeld) => JsonRpcResponse::error(
+        NotReleased::NotHeld => JsonRpcResponse::error(
             id,
             NOT_HELD,
             format!("element '{element}' of pool '{pool}' is not held by a terminal"),

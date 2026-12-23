@@ -230,8 +230,11 @@ struct Assignment {
     /// 확보하기 전에 쥐고 있던 터미널과 그 배정의 시각. 확보를 물리면 그 배정이 아직 살아 있을 때 여기로
     /// 되돌린다. 확보한 이름이 쥔 동안에만 있다.
     origin: Option<Origin>,
-    /// 주인을 바꾸는 동안 관련된 surface 가 닫혔다. 바꾸기가 끝난 자리에서 처리한다.
+    /// 주인을 바꾸거나 반납하는 동안 관련된 surface 가 닫혔다. 그 일이 끝난 자리에서 처리한다.
     orphaned: bool,
+    /// 이 배정을 반납하는 중인 요청의 번호([`TerminalReturn`]). 그 뒤에 온 배정 요청은 이것이 지워지기를
+    /// 기다린다.
+    returning: Option<u64>,
     /// 확정이 다시 센 사용 시간을 배정 표 파일에 쓰는 중이다. 그동안 메모리의 시각은 첫 쓰기의 것이라 다시 센
     /// 시각보다 이르다. 터미널을 살피는 스레드는 이 표시가 있는 배정을 그 이른 시각으로 반납하지 않는다.
     recounting: bool,
@@ -320,6 +323,14 @@ struct State {
     clearing: HashMap<(u32, String), usize>,
     watched: Vec<Watched>,
     reaper: bool,
+}
+
+impl State {
+    /// 시작했지만 끝나지 않은 터미널의 반납이 있는가.
+    fn returning(&self) -> bool {
+        let mut held = self.pools.values().flat_map(|p| p.assigned.values());
+        held.any(|a| a.returning.is_some())
+    }
 }
 
 struct Inner {
@@ -822,6 +833,7 @@ impl PoolManager {
                 since_ms: crate::runner_host::now_ms(),
                 origin: None,
                 orphaned: false,
+                returning: None,
                 recounting: false,
             },
         );
@@ -878,81 +890,6 @@ impl PoolManager {
         self.release_if(pool, element_id, |held| held == owner)
     }
 
-    /// 터미널이 쥔 배정을 반납한다. task 가 쥔 배정은 task 가 끝나야 풀린다.
-    /// 배정 표 파일에서 그 배정을 지운 뒤에 반납한 것으로 한다. 지우지 못했으면 배정은 그 터미널의 것으로
-    /// 남고 [`NotReleased::NotSaved`] 다. 쓰는 동안 배정은 주인을 바꾸는
-    /// 중([`Phase::Moving`])이다. 목록에는 그 터미널의 것으로 보이고, 다른 반납과 주인 바꾸기를 받지 않는다.
-    /// 쓰는 동안 그 surface 가 닫혔으면 그 배정은 끝난 것이라, 지우지 못했어도 풀로 돌려주고 반납한 것으로
-    /// 답한다.
-    pub fn release_terminal(&self, pool: &str, element_id: &str) -> Result<(), NotReleased> {
-        self.release_written(pool, element_id, Owner::is_terminal)
-    }
-
-    /// [`Self::release`] 와 같되, 배정 표 파일에서 그 배정을 지운 뒤에만 반납한 것으로 답한다. 지우지 못했으면
-    /// 배정은 `owner` 의 것으로 남는다. 그 배정을 다른 주인에게 옮기거나 반납하는 중이면 기다리지 않고
-    /// [`NotReleased::NotSaved`] 로 답한다. 어느 쪽이든 다시 부르면 된다.
-    pub fn release_saved(
-        &self,
-        pool: &str,
-        element_id: &str,
-        owner: &Owner,
-    ) -> Result<(), NotReleased> {
-        let moving = self
-            .state()
-            .pools
-            .get(pool)
-            .and_then(|p| p.assigned.get(element_id))
-            .is_some_and(|a| a.phase == Phase::Moving && &a.owner == owner);
-        if moving {
-            return Err(NotReleased::NotSaved);
-        }
-        self.release_written(pool, element_id, |held| held == owner)
-    }
-
-    /// 배정 표 파일에서 지운 뒤에 반납하는 본체.
-    fn release_written(
-        &self,
-        pool: &str,
-        element_id: &str,
-        allowed: impl Fn(&Owner) -> bool,
-    ) -> Result<(), NotReleased> {
-        let turn = recover_mutex(self.inner.persist.lock());
-        let mut state = self.state();
-        let Some(a) = state
-            .pools
-            .get_mut(pool)
-            .and_then(|p| p.assigned.get_mut(element_id))
-            .filter(|a| a.phase == Phase::Held && allowed(&a.owner))
-        else {
-            return Err(NotReleased::NotHeld);
-        };
-        a.phase = Phase::Moving;
-        let written = self.write_without(state, pool, element_id);
-        let mut state = self.state();
-        let Some(a) = state
-            .pools
-            .get_mut(pool)
-            .and_then(|p| p.assigned.get_mut(element_id))
-        else {
-            return Err(NotReleased::NotHeld);
-        };
-        a.phase = Phase::Held;
-        // 쓰는 동안 그 surface 가 닫혔으면 그 배정은 끝났다. 지우지 못했어도 풀로 돌려준다.
-        let orphaned = std::mem::take(&mut a.orphaned);
-        if !written && !orphaned {
-            return Err(NotReleased::NotSaved);
-        }
-        let _marked = Self::mark_settling(&mut state, pool, element_id);
-        if written {
-            drop(state);
-        } else {
-            self.sync(state);
-        }
-        drop(turn);
-        self.settle(pool.to_string(), element_id.to_string());
-        Ok(())
-    }
-
     fn release_if(
         &self,
         pool: &str,
@@ -975,16 +912,10 @@ impl PoolManager {
         Ok(())
     }
 
-    /// 조건에 맞는 배정을 모두 반납하고 반납한 (풀, 요소 id)를 돌려준다. 반납할 것을 고르는 그 차례에
-    /// `first` 를 먼저 한다. 메모리에서 먼저 정리 중으로 바꾸고 파일을 쓰며, 쓰지 못한 것은 터미널을 살피는
-    /// 스레드가 다시 쓴다.
-    fn release_after(
-        &self,
-        first: impl FnOnce(&mut State),
-        matches: impl Fn(&Assignment) -> bool,
-    ) -> Vec<(String, String)> {
+    /// 조건에 맞는 배정을 모두 반납하고 반납한 (풀, 요소 id)를 돌려준다. 메모리에서 먼저 정리 중으로 바꾸고
+    /// 파일을 쓰며, 쓰지 못한 것은 터미널을 살피는 스레드가 다시 쓴다.
+    fn release_after(&self, matches: impl Fn(&Assignment) -> bool) -> Vec<(String, String)> {
         let mut state = self.state();
-        first(&mut state);
         let held: Vec<(String, String)> = state
             .pools
             .iter()
@@ -1010,13 +941,10 @@ impl PoolManager {
 
     /// task 가 쥔 요소를 모두 반납한다. 반납한 (풀, 요소 id)를 돌려준다.
     pub fn release_task(&self, workspace_id: u32, task_id: &str) -> Vec<(String, String)> {
-        self.release_after(
-            |_| {},
-            |a| {
-                matches!(&a.owner, Owner::Task { workspace_id: w, task_id: t, .. }
+        self.release_after(|a| {
+            matches!(&a.owner, Owner::Task { workspace_id: w, task_id: t, .. }
                     if *w == workspace_id && t == task_id)
-            },
-        )
+        })
     }
 
     /// 문제 표시를 지운다. `element_id` 가 없으면 그 풀의 표시를 모두 지운다. 지운 수를 돌려준다.
@@ -1054,11 +982,11 @@ impl PoolManager {
         self.state().unreadable.clone()
     }
 
-    /// 반납 뒤 정리가 모두 끝날 때까지 기다린다. `timeout` 안에 끝나지 않으면 `false` 다.
+    /// 시작한 터미널의 반납과 반납 뒤 정리가 모두 끝날 때까지 기다린다. `timeout` 안에 끝나지 않으면 `false` 다.
     pub fn wait_settled(&self, timeout: Duration) -> bool {
         let deadline = Instant::now() + timeout;
         let mut state = self.state();
-        while state.settling > 0 {
+        while state.settling > 0 || state.returning() {
             if Instant::now() >= deadline {
                 return false;
             }
@@ -1081,6 +1009,7 @@ pub enum NotReleased {
     NotSaved,
 }
 
+pub use give_back::TerminalReturn;
 pub use owner::{ClearingTask, Moved, MovedAll};
 
 #[cfg(test)]
@@ -1122,6 +1051,7 @@ fn run_script(
     )
 }
 
+mod give_back;
 mod owner;
 mod persist;
 mod settle;

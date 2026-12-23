@@ -41,42 +41,64 @@ impl PoolManager {
     /// 그 surface 에 묶인 터미널 배정을 반납하고, 그 surface 가 받는 중인 요청을 그만두게 한다. surface 가
     /// 닫힐 때 부른다. 둘을 한 차례에 하므로, 받는 중이던 요청은 이미 받아 여기서 반납되거나 중단을 보고 받은
     /// 것을 돌려준다.
+    ///
+    /// 메인 루프에서 부르므로 여기서는 배정을 반납하는 중으로 표시만 하고, 파일은 다른 스레드가 쓴다
+    /// ([`TerminalReturn`]). 닫힌 뒤에 온 배정 요청은 그 반납이 끝난 뒤에 고른다. 쓰기 전에 호스트가 끝나도 잃는
+    /// 것은 없다. 다시 뜰 때 surface 만 적힌 배정은 되살리지 않고, 프로세스를 함께 적은 배정은 그 프로세스가
+    /// 살아 있는 동안만 남는다([`Self::restore`]).
     pub fn surface_closed(&self, surface_id: u32) {
-        let released = self.release_after(
-            |state| {
-                state.closing.retain(|(surface, stop)| {
-                    let Some(stop) = stop.upgrade() else {
-                        return false;
-                    };
-                    if *surface == surface_id {
-                        stop.cancel();
-                        return false;
-                    }
-                    true
-                });
-                // 이 surface 가 확보에 내준 요소는 돌아올 곳이 없다고 표시한다. 주인을 바꾸는 중인 것은 바꾸기가
-                // 끝난 자리에서 처리하도록 표시한다.
-                let of_surface = |t: &TerminalOwner| t.surface_id == Some(surface_id);
-                for a in state
-                    .pools
-                    .values_mut()
-                    .flat_map(|p| p.assigned.values_mut())
-                {
-                    if let Some(origin) = a.origin.as_mut().filter(|o| of_surface(&o.terminal)) {
-                        origin.closed = true;
-                    }
-                    let is_here = matches!(&a.owner, Owner::Terminal(t) if of_surface(t));
-                    if a.phase == Phase::Moving && is_here {
-                        a.orphaned = true;
-                    }
-                }
-            },
-            |a| matches!(&a.owner, Owner::Terminal(t) if t.surface_id == Some(surface_id)),
-        );
+        let begun = self.begin_surface_returns(surface_id);
         self.inner.changed.notify_all();
-        for (pool, id) in released {
-            tracing::info!("pool '{pool}': element '{id}' returned, surface {surface_id} closed");
+        if begun.is_empty() {
+            return;
         }
+        // 스레드를 띄우지 못하면 반납이 버려진다. 그 surface 는 닫혔으므로 요소는 그 자리에서 풀로 돌아간다.
+        let spawned = std::thread::Builder::new()
+            .name("agent-pool-close".into())
+            .spawn(move || {
+                for returning in begun {
+                    returning.finish_closed(surface_id);
+                }
+            });
+        if let Err(e) = spawned {
+            tracing::warn!("pool return thread not started for surface {surface_id}: {e}");
+        }
+    }
+
+    /// [`Self::surface_closed`] 의 앞부분. 파일을 쓰지 않는다.
+    pub(super) fn begin_surface_returns(&self, surface_id: u32) -> Vec<TerminalReturn> {
+        let mut state = self.state();
+        state.closing.retain(|(surface, stop)| {
+            let Some(stop) = stop.upgrade() else {
+                return false;
+            };
+            if *surface == surface_id {
+                stop.cancel();
+                return false;
+            }
+            true
+        });
+        // 이 surface 가 확보에 내준 요소는 돌아올 곳이 없다고 표시한다. 이 surface 가 쥔 요소는 끝난 배정으로
+        // 표시한다. 다른 일이 주인을 바꾸는 중인 것은 바꾸기가 끝난 자리에서 처리한다.
+        let of_surface = |t: &TerminalOwner| t.surface_id == Some(surface_id);
+        let mut held = Vec::new();
+        for (pool, at) in &mut state.pools {
+            for (id, a) in &mut at.assigned {
+                if let Some(origin) = a.origin.as_mut().filter(|o| of_surface(&o.terminal)) {
+                    origin.closed = true;
+                }
+                let is_here = matches!(&a.owner, Owner::Terminal(t) if of_surface(t));
+                if is_here && a.phase.is_held() {
+                    a.orphaned = true;
+                }
+                if is_here && a.phase == Phase::Held {
+                    held.push((pool.clone(), id.clone()));
+                }
+            }
+        }
+        held.into_iter()
+            .filter_map(|(pool, id)| self.begin_in(&mut state, &pool, &id))
+            .collect()
     }
 
     /// 주인이 끝났거나 사용 시간이 다한 터미널 배정을 반납하고, 요청한 프로세스가 끝난 요청을 그만두게
@@ -103,10 +125,9 @@ impl PoolManager {
         self.inner.changed.notify_all();
         // 다시 센 사용 시간을 쓰는 중인 배정은 건너뛴다. 메모리의 시각이 아직 첫 쓰기의 것이라, 여기서 반납하면
         // 다시 센 시각이 파일에 적히고도 요소가 그보다 일찍 돌아간다. 쓰기가 끝나면 다음 차례에 본다.
-        let released = self.release_after(
-            |_| {},
-            |a| !a.recounting && matches!(&a.owner, Owner::Terminal(t) if !terminal_alive(t, now)),
-        );
+        let released = self.release_after(|a| {
+            !a.recounting && matches!(&a.owner, Owner::Terminal(t) if !terminal_alive(t, now))
+        });
         for (pool, id) in released {
             tracing::info!(
                 "pool '{pool}': element '{id}' returned, its holder ended or its time ran out"
