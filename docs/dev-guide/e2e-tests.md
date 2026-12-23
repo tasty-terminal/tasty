@@ -310,6 +310,10 @@ GUI 하네스도 `StderrCapture` 를 `GuiTestInstance` 필드로 보관한다. �
 연결·송신·응답 해석 실패와 UI 조건 대기 만료는 원래 오류/상태와 함께 **지금까지 수집한**
 stderr 꼬리를 낸다. 살아 있는 자식의 실패 진단에서 drain을 join하지 않는다.
 전용 인스턴스의 `Drop` 은 자식 kill → wait → stderr join → 임시파일 정리 순서다.
+stderr join은 `STDERR_JOIN_LIMIT`(10초)까지만 기다린다. macOS에서는 같은 때 띄운 다른 자식이
+파이프를 물려받을 수 있고, 그 자식이 살아 있는 동안에는 EOF가 오지 않는다. 기한이 지나면 한 줄을
+stderr에 남기고 그때까지 읽은 내용으로 시험을 이어 간다. 끝날 명령의 출력을 받을 때는 같은 까닭으로
+파이프를 기다리는 `Command::output` 대신 `spawn_diag::output_via_files`를 쓴다.
 공유 `static` 인스턴스는 Rust가 Drop하지 않으므로 기존 atexit 정리 경로를 사용하며,
 그 경로의 drain 합류를 이 Drop 계약이 보장하지는 않는다.
 

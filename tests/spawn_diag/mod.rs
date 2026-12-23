@@ -260,6 +260,10 @@ pub const STDERR_TAIL_LINES: usize = 30;
 /// 종료한 자식의 stderr 배출을 기다리는 상한이다. 스레드 지연이나 파이프를 물려받은 프로세스 때문에 무한 대기하지 않게 한다.
 pub const STDERR_SETTLE_BUDGET: std::time::Duration = std::time::Duration::from_secs(2);
 
+/// [`StderrCapture::join`]이 기다리는 상한이다. 자식이 끝난 뒤 남은 줄을 읽는 데는 충분히 길다. 다른 프로세스가 쥔
+/// 파이프는 그 프로세스가 끝날 때까지 닫히지 않으므로 상한이 없으면 시험이 멈춘다.
+pub const STDERR_JOIN_LIMIT: std::time::Duration = std::time::Duration::from_secs(10);
+
 impl StderrCapture {
     /// stderr가 없으면 수집 없이 빈 꼬리를 반환한다.
     pub fn start(stderr: Option<std::process::ChildStderr>, tail_lines: usize) -> Self {
@@ -339,14 +343,53 @@ impl StderrCapture {
         ring.iter().find(|line| pred(line)).cloned()
     }
 
-    /// 배출 스레드를 join한다. EOF가 오기 전에는 기다리므로 자식을 종료한 뒤 호출한다.
-    /// 손자가 파이프를 상속하면 자식 종료만으로 EOF가 보장되지 않는다. Drop에서 자동 join하지 않으며 호출 순서는 하네스가 책임진다.
+    /// 배출 스레드를 join한다. EOF가 오기 전에는 기다리므로 자식을 종료한 뒤 호출한다. Drop에서 자동 join하지 않으며
+    /// 호출 순서는 하네스가 책임진다.
+    ///
+    /// 자식이 끝나도 파이프의 쓰기 쪽을 물려받은 프로세스가 있으면 EOF가 오지 않는다. 손자 프로세스뿐 아니라, macOS처럼
+    /// 파이프를 만들면서 close-on-exec를 함께 걸 수 없는 OS에서는 같은 때 띄운 다른 자식도 물려받는다. 그래서
+    /// [`STDERR_JOIN_LIMIT`]까지만 기다린다. 그때까지 읽은 줄은 [`Self::tail`]과 [`Self::find`]에 그대로 있다.
     pub fn join(&mut self) {
-        if let Some(handle) = self.drain.take() {
-            // 이유: 정리 중 스레드 panic을 다시 전파해 나머지 정리와 원래 실패 진단을 가리지 않는다.
-            let _ = handle.join();
+        use tasty_utils::thread_join::{JoinEnd, join_until};
+        let Some(handle) = self.drain.take() else {
+            return;
+        };
+        let deadline = std::time::Instant::now() + STDERR_JOIN_LIMIT;
+        // 스레드 panic은 다시 전파하지 않는다. 나머지 정리와 원래 실패 진단을 가리기 때문이다.
+        if join_until(handle, deadline) == JoinEnd::TimedOut {
+            use std::io::Write as _;
+            // 이유: libtest가 가로채지 않게 stderr에 바로 쓴다. 정리 중이므로 쓰기 실패로 panic하지 않는다.
+            let _ = writeln!(
+                std::io::stderr(),
+                "stderr capture: the pipe was still open {STDERR_JOIN_LIMIT:?} after the child ended; another process holds it. Going on with the lines read so far."
+            );
         }
     }
+}
+
+/// `Command::output`과 같은 결과를 파이프 없이 돌려준다. `output`은 파이프가 닫힐 때까지 기다리므로, 같은 때 띄운 다른
+/// 자식이 그 파이프를 물려받으면 명령이 끝나도 돌아오지 않는다([`StderrCapture::join`]). 임시 파일로 받으면 명령의
+/// 종료만 기다린다.
+pub fn output_via_files(
+    command: &mut std::process::Command,
+) -> std::io::Result<std::process::Output> {
+    use std::io::{Read as _, Seek as _};
+    let mut files = [tempfile::tempfile()?, tempfile::tempfile()?];
+    let status = command
+        .stdout(files[0].try_clone()?)
+        .stderr(files[1].try_clone()?)
+        .status()?;
+    let mut read = [Vec::new(), Vec::new()];
+    for (file, bytes) in files.iter_mut().zip(&mut read) {
+        file.rewind()?;
+        file.read_to_end(bytes)?;
+    }
+    let [stdout, stderr] = read;
+    Ok(std::process::Output {
+        status,
+        stdout,
+        stderr,
+    })
 }
 
 /// 진단 수집이 중단되지 않도록 poison 상태에서도 링과 시각 데이터를 사용한다.

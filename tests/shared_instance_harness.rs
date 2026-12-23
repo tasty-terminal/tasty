@@ -177,6 +177,70 @@ fn per_test_workspace_surface_runs_a_shell() {
     );
 }
 
+/// 자식이 끝난 뒤에도 다른 프로세스가 stderr 파이프를 쥐고 있으면 EOF가 오지 않는다. `join`은 그래도 돌아오고, 그때까지
+/// 읽은 줄은 앞부분까지 남는다. 제한 시간을 다 쓰는 시험이라 하네스를 쓰는 바이너리 가운데 여기에만 둔다.
+#[cfg(unix)]
+#[test]
+fn a_pipe_held_by_another_process_does_not_keep_join_waiting() {
+    use std::os::fd::OwnedFd;
+    use std::process::{ChildStderr, Command, Stdio};
+
+    // 이 바이너리를 다시 실행한 부팅 차단 시험에서는 볼 것이 없다.
+    if std::env::var_os(BLOCKED_BOOT_CHILD).is_some() {
+        return;
+    }
+    let (reader, writer) = std::io::pipe().expect("pipe");
+    let holder = Command::new("cat")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(writer.try_clone().expect("the write end"))
+        .spawn()
+        .expect("a process that keeps the pipe");
+    // 시험이 실패해도 끝낸다.
+    let mut holder = spawn_diag::ChildReaper::new(holder);
+    let mut child = Command::new("sh")
+        .args(["-c", "for i in 1 2 3 4 5; do echo \"line $i\" >&2; done"])
+        .stderr(writer)
+        .spawn()
+        .expect("a child that writes and ends");
+    let mut capture =
+        spawn_diag::StderrCapture::start(Some(ChildStderr::from(OwnedFd::from(reader))), 30);
+    assert!(child.wait().expect("the child ends").success());
+
+    let (done, joined) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        capture.join();
+        // 받는 쪽이 먼저 포기했으면 시험은 이미 실패했다.
+        done.send(capture).ok();
+    });
+    let capture = joined
+        .recv_timeout(spawn_diag::STDERR_JOIN_LIMIT * 3)
+        .expect("join waits for the process that holds the pipe");
+    assert!(
+        holder.child().try_wait().expect("the holder").is_none(),
+        "the pipe was closed before join returned"
+    );
+    assert_eq!(capture.tail(), "line 1\nline 2\nline 3\nline 4\nline 5");
+}
+
+/// 파이프를 쓰지 않는 출력 수집이 두 출력과 종료 코드를 모두 돌려준다.
+#[cfg(unix)]
+#[test]
+fn output_collected_through_files_is_whole() {
+    let mut command = std::process::Command::new("sh");
+    command.args([
+        "-c",
+        "i=0; while [ $i -lt 20000 ]; do echo out$i; i=$((i+1)); done; echo err >&2; exit 3",
+    ]);
+    let output = spawn_diag::output_via_files(&mut command).expect("output");
+    assert_eq!(output.status.code(), Some(3));
+    let stdout = String::from_utf8(output.stdout).expect("UTF-8");
+    assert_eq!(stdout.lines().count(), 20000);
+    assert_eq!(stdout.lines().next(), Some("out0"));
+    assert_eq!(stdout.lines().last(), Some("out19999"));
+    assert_eq!(output.stderr, b"err\n");
+}
+
 #[path = "common/startup_tests.rs"]
 mod startup_tests;
 

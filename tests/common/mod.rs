@@ -843,15 +843,14 @@ impl SharedHome {
     /// 실제 `tasty list info`를 이 홈으로 실행해 기본 포트 파일이 가리키는 인스턴스의 `instance_id`를 읽는다.
     /// CLI가 실패하거나 JSON이 아니면 `None`.
     pub fn cli_instance_id(&self) -> Option<String> {
-        let output = Command::new(spawn_diag::instance_bin())
+        let mut command = Command::new(spawn_diag::instance_bin());
+        command
             .args(["list", "info"])
             .env("HOME", &self.root)
             .env("TASTY_HOME", self.tasty_home())
             .env_remove("TASTY_SURFACE_ID")
-            .stdin(Stdio::null())
-            .stderr(Stdio::null())
-            .output()
-            .ok()?;
+            .stdin(Stdio::null());
+        let output = spawn_diag::output_via_files(&mut command).ok()?;
         if !output.status.success() {
             return None;
         }

@@ -181,13 +181,14 @@ fn startup_stages_survive_noise_and_distinguish_failures() {
         "response_failure",
         "shell_failure",
     ] {
-        let output = Command::new(std::env::current_exe().unwrap())
+        let mut command = Command::new(std::env::current_exe().unwrap());
+        command
             .args(["--exact", "startup_tests::scenario_driver", "--nocapture"])
             .env(MODE, mode)
             // 가짜 자식만 실행한다. 실제 바이너리 override가 실패 진단의 경로 검사에 섞이지 않도록 제거한다.
             .env_remove(common::spawn_diag::INSTANCE_BIN_ENV)
-            .output()
-            .unwrap();
+            .stdin(Stdio::null());
+        let output = common::spawn_diag::output_via_files(&mut command).unwrap();
         let text = format!(
             "{}\n{}",
             String::from_utf8_lossy(&output.stdout),
