@@ -141,11 +141,17 @@ pub fn find(root: &Path, id: &str, version: Option<&str>) -> Result<Stored, Task
 /// 저장된 판의 내용을 읽는다. 판은 고쳐 쓰지 않으므로, 내용이 파일 이름의 판 id 와 맞지 않으면
 /// 거절한다.
 pub fn read(stored: &Stored) -> Result<Value, TaskDefError> {
-    let text = std::fs::read_to_string(&stored.path).map_err(io)?;
-    let content: Value = serde_json::from_str(&text)
-        .map_err(|e| TaskDefError::Io(format!("{}: {e}", stored.path.display())))?;
+    let altered = || TaskDefError::Altered(stored.path.display().to_string());
+    let bytes = std::fs::read(&stored.path).map_err(|e| match e.kind() {
+        std::io::ErrorKind::NotFound => {
+            TaskDefError::NotFound(format!("{}@{}", stored.id, stored.version))
+        }
+        _ => io(e),
+    })?;
+    // JSON 이 아닌 글도 저장한 내용이 아니다.
+    let content: Value = serde_json::from_slice(&bytes).map_err(|_| altered())?;
     if version_id(&content) != stored.version {
-        return Err(TaskDefError::Altered(stored.path.display().to_string()));
+        return Err(altered());
     }
     Ok(content)
 }

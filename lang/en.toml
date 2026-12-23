@@ -2399,7 +2399,8 @@ task_def_use_unknown = "task '{}' was not deleted because a saved workflow defin
 task_def_altered = "{}: the content was changed and no longer matches the version id in the file name. Versions are not edited. Save the new content with `tasty agent task-def-save`."
 task_def_not_object = "a task must be a JSON object"
 task_def_names_workflow = "a task that calls another workflow cannot be a task definition"
-task_def_names_tasks = "a reduce task names the tasks it reads, so it cannot be a task definition"
+task_def_names_tasks = "a reduce task definition cannot name the tasks it reads"
+task_def_reduce_input = "a reduce task definition always takes the records to combine, so it cannot set input_schema"
 task_def_names_session = "an agent task that takes the session of another task cannot be a task definition"
 task_def_unknown_key = "a task definition has no field `{}`"
 task_def_metadata_not_object = "`metadata` must be a JSON object"
@@ -4348,6 +4349,12 @@ about = "Put a test item into this node's list of items to send up the network (
 
 [cli.help._root.debug.network-push.arg.text]
 help = "Text carried in the item"
+
+[cli.help._root.debug.task-runs]
+about = "Call the task run interface that the workflow engine uses (debug builds only)"
+
+[cli.help._root.debug.task-runs.arg.call]
+help = "Call and its arguments as JSON, e.g. {\"call\": \"find\", \"key\": \"k1\"}"
 
 [cli.help._root.debug.ime-enable]
 about = "Enable IME composition mode"

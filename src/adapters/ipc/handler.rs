@@ -1288,6 +1288,9 @@ fn route_debug_handler(
         "network.debug_outbox_push" => {
             debugging::debug_network::handle_outbox_push(core, id, &request.params)
         }
+        "debug.task_runs" => {
+            debugging::debug_task_runs::handle_task_runs(core, id, &request.params)
+        }
         // plugin 때문에 빈 자리가 된 사유를 응답·모델에 재현한다(docs/surfaces/empty/index.md).
         #[cfg(feature = "gui")]
         "debug.surface.set_empty_reason" => {

@@ -17,6 +17,7 @@ use std::time::{Duration, Instant};
 use tasty_agent::pool::{ElementSource, HeldRef, TakeRequest, UnavailablePolicy};
 use tasty_agent::runner::DispatchOutcome;
 use tasty_agent::task::binding::{InputBinding, element_inputs};
+use tasty_agent::task::task_run::ElementOrigin;
 use tasty_agent::{Task, TaskId, TaskState, TaskStore};
 use tasty_memory::HOST_OWNER;
 
@@ -156,6 +157,18 @@ enum Source {
     Passed { from: TaskId, slot: String },
 }
 
+/// 풀 요소를 받는 입력 필드.
+fn element_fields(task: &Task) -> Vec<String> {
+    match (&task.run, &task.contract) {
+        (Some(run), _) => run.elements.keys().cloned().collect(),
+        (None, Some(contract)) => element_inputs(contract)
+            .into_iter()
+            .map(|(field, _)| field.clone())
+            .collect(),
+        (None, None) => Vec::new(),
+    }
+}
+
 /// 받은 것을 풀로 돌려준다.
 fn give_back(pools: &PoolManager, taken: Vec<Taken>) {
     for (pool, id, owner) in taken {
@@ -239,11 +252,7 @@ impl HostExecutor {
             return Err(format!("task {}: {reason}", task.id));
         }
         self.fresh_takes.remove(&task.id);
-        let fields = task
-            .contract
-            .as_ref()
-            .map(element_inputs)
-            .unwrap_or_default();
+        let fields = element_fields(task);
         let ws = task.workspace_id;
         if let Some(mut job) = self.element_jobs.remove(&task.id) {
             match job.ask() {
@@ -284,9 +293,9 @@ impl HostExecutor {
         } else {
             pools.held_by_tasks(Some((ws, &task.id)))
         };
-        let missing: Vec<(&String, &InputBinding)> = fields
+        let missing: Vec<String> = fields
             .into_iter()
-            .filter(|(field, _)| !held.iter().any(|h| &h.slot == *field))
+            .filter(|field| !held.iter().any(|h| &h.slot == field))
             .collect();
         let pool_error = |e: String| format!("pool: {e}");
         let mut wanted: Vec<Wanted> = Vec::new();
@@ -454,11 +463,40 @@ impl HostExecutor {
     }
 
     /// 요소가 이어지지 않은 필드의 출처. workflow 입력이 출처인 필드는 그 실행의 입력 값을 읽는다.
-    fn sources(
-        &self,
-        task: &Task,
-        missing: &[(&String, &InputBinding)],
-    ) -> Result<Vec<(String, Source)>, String> {
+    /// 실행 기록은 요청이 출처를 적는다.
+    fn sources(&self, task: &Task, missing: &[String]) -> Result<Vec<(String, Source)>, String> {
+        if let Some(run) = &task.run {
+            let mut sources = Vec::new();
+            for field in missing {
+                let source = match run.elements.get(field) {
+                    None => continue,
+                    Some(ElementOrigin::Take(request)) => Source::Take(request.clone()),
+                    // 앞 회차가 끝나며 풀로 돌아간 요소다. 지금 터미널이 쥐고 있어도 요청이 준 배정이 아니다.
+                    Some(ElementOrigin::Held(held)) if run.retried => {
+                        return Err(format!(
+                            "input '{field}': element '{}' of pool '{}' was given to the run before \
+                             this retry and is not taken again",
+                            held.id, held.pool
+                        ));
+                    }
+                    Some(ElementOrigin::Held(held)) => Source::Held(held.clone()),
+                    Some(ElementOrigin::Handover { task_run, field }) => Source::Passed {
+                        from: task_run.clone(),
+                        slot: field.clone(),
+                    },
+                };
+                sources.push((field.clone(), source));
+            }
+            return Ok(sources);
+        }
+        let missing: Vec<(&String, &InputBinding)> = task
+            .contract
+            .as_ref()
+            .map(element_inputs)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|(field, _)| missing.contains(field))
+            .collect();
         let reads_inputs = missing
             .iter()
             .any(|(_, b)| matches!(b, InputBinding::FromInput { .. }));
@@ -473,7 +511,7 @@ impl HostExecutor {
             None
         };
         let mut sources = Vec::new();
-        for (field, binding) in missing {
+        for (field, binding) in &missing {
             let source = match binding {
                 InputBinding::Take { request } => Source::Take(request.clone()),
                 InputBinding::FromTask { source, .. } => Source::Passed {
@@ -515,7 +553,13 @@ impl HostExecutor {
         let (seq, id) = (self.ctx.agent_seq.clone(), from.clone());
         let source = self
             .ctx
-            .with_memory(move |mem| TaskStore::new(mem, HOST_OWNER, seq.as_ref()).get(ws, &id))
+            .with_memory(move |mem| {
+                let store = TaskStore::new(mem, HOST_OWNER, seq.as_ref());
+                match store.task_run(&id)? {
+                    Some(run) => Ok(Some(run)),
+                    None => store.get(ws, &id),
+                }
+            })
             .map_err(|e| format!("task {from} not read: {e}"))?;
         let none = || format!("task {from} passed no pool element at '{slot}'");
         let Some(source) = source else {
@@ -527,6 +571,8 @@ impl HostExecutor {
         if source.state != TaskState::Succeeded {
             return Err(none());
         }
+        // 실행 기록은 다른 workspace 에서 돈 실행의 요소도 넘겨받는다.
+        let ws = source.workspace_id;
         let pools = &self.ctx.pools;
         // 앞 task 의 자리가 비었으면, 그 사이 끝난 task 의 정리(종결 처리나 주기 점검)가 이 필드로 이미 옮긴
         // 것일 수 있다. 미리 읽은 내 자리로 결론을 내리지 않고 지금 이어져 있는지 다시 본다.

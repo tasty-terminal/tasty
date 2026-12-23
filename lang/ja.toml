@@ -2333,7 +2333,8 @@ task_def_use_unknown = "タスク '{}' を削除しませんでした。保存�
 task_def_altered = "{}: 内容が変更され、ファイル名のバージョン id と一致しません。保存済みのバージョンは書き換えません。新しい内容は `tasty agent task-def-save` で保存してください。"
 task_def_not_object = "タスクは JSON オブジェクトでなければなりません"
 task_def_names_workflow = "別のワークフローを呼び出すタスクはタスク定義にできません"
-task_def_names_tasks = "reduce タスクは読み取るタスクを参照するため、タスク定義にできません"
+task_def_names_tasks = "reduce タスク定義には読み取るタスク(inputs)を指定できません"
+task_def_reduce_input = "reduce タスク定義の入力は結合するレコードの一覧に決まっているため、input_schema は指定できません"
 task_def_names_session = "別のタスクのセッションを使う agent タスクはタスク定義にできません"
 task_def_unknown_key = "タスク定義に `{}` という項目はありません"
 task_def_metadata_not_object = "`metadata` は JSON オブジェクトでなければなりません"
@@ -4246,6 +4247,12 @@ about = "このノードの上位へ送る項目の一覧に試験用の項目�
 
 [cli.help._root.debug.network-push.arg.text]
 help = "項目に載せる文字列"
+
+[cli.help._root.debug.task-runs]
+about = "workflow エンジンが使うタスク実行の窓口を呼び出す(debug ビルド専用)"
+
+[cli.help._root.debug.task-runs.arg.call]
+help = "呼び出す関数と引数の JSON。例: {\"call\": \"find\", \"key\": \"k1\"}"
 
 [cli.help._root.debug.ime-enable]
 about = "IME変換モードを有効化"

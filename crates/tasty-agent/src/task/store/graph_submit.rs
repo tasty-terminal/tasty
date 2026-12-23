@@ -357,6 +357,7 @@ impl TaskStore<'_> {
                 attempt: None,
                 route: None,
                 skip: None,
+                run: None,
             });
         }
 

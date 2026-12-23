@@ -2346,7 +2346,8 @@ task_def_use_unknown = "未删除任务 '{}'，因为无法读取已保存的工
 task_def_altered = "{}：内容已被修改，与文件名中的版本 ID 不符。已保存的版本不会被改写。请用 `tasty agent task-def-save` 保存新内容。"
 task_def_not_object = "任务必须是 JSON 对象"
 task_def_names_workflow = "调用其他工作流的任务不能作为任务定义"
-task_def_names_tasks = "reduce 任务会引用它读取的任务，因此不能作为任务定义"
+task_def_names_tasks = "reduce 任务定义不能指定它读取的任务(inputs)"
+task_def_reduce_input = "reduce 任务定义的输入固定为要合并的记录列表，因此不能设置 input_schema"
 task_def_names_session = "使用其他任务会话的 agent 任务不能作为任务定义"
 task_def_unknown_key = "任务定义没有 `{}` 字段"
 task_def_metadata_not_object = "`metadata` 必须是 JSON 对象"
@@ -4388,6 +4389,12 @@ about = "向此节点的待上送列表放入一个测试项目(仅 debug 构建
 
 [cli.help._root.debug.network-push.arg.text]
 help = "项目携带的文本"
+
+[cli.help._root.debug.task-runs]
+about = "调用 workflow 引擎使用的任务运行接口(仅 debug 构建)"
+
+[cli.help._root.debug.task-runs.arg.call]
+help = "包含调用名和参数的 JSON，例如 {\"call\": \"find\", \"key\": \"k1\"}"
 
 [cli.help._root.debug.ime-enable]
 about = "启用 IME 组合输入模式"

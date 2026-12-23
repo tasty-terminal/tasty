@@ -54,6 +54,7 @@ fn ready(id: &str) -> Task {
         attempt: None,
         route: None,
         skip: None,
+        run: None,
     }
 }
 

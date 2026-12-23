@@ -1,0 +1,347 @@
+use std::collections::HashSet;
+use std::sync::atomic::AtomicU64;
+
+use serde_json::json;
+use tasty_memory::{HOST_OWNER, MemoryConfig, MemoryStore};
+
+use super::*;
+use crate::task::binding::resolve_run_input;
+use crate::task::types::TypedValue;
+use crate::task::{Completion, terminal};
+use crate::{TaskResult, TaskStore};
+
+const WS: u32 = 4;
+const LIMIT: usize = 700_000;
+
+fn origin(key: &str) -> RunOrigin {
+    RunOrigin {
+        key: key.into(),
+        task_id: "build".into(),
+        version: "0".repeat(32),
+        input: Value::Null,
+        elements: BTreeMap::new(),
+        keep: Vec::new(),
+        refused: None,
+        retried: false,
+    }
+}
+
+fn run_of(content: Value, origin: RunOrigin) -> Task {
+    new_run(WS, origin, RunDefinition::read(&content), 10, LIMIT)
+}
+
+fn echo() -> Value {
+    json!({"name": "Build", "command": {"kind": "run", "command": ["echo", "hi"]}})
+}
+
+fn with_store<T>(mem: &mut MemoryStore, f: impl FnOnce(&mut TaskStore<'_>) -> T) -> T {
+    let seq = AtomicU64::new(0);
+    f(&mut TaskStore::new(mem, HOST_OWNER, &seq))
+}
+
+#[test]
+fn the_same_request_key_makes_one_run() {
+    let mut mem = MemoryStore::open_in_memory().unwrap();
+    with_store(&mut mem, |store| {
+        assert_eq!(store.run_by_key("k1").unwrap(), None);
+        let first = run_of(echo(), origin("k1"));
+        assert_eq!(first.state, TaskState::Ready);
+        assert_eq!(first.name, "Build");
+        assert_eq!(store.create_run(&first).unwrap(), (first.id.clone(), true));
+        let again = run_of(echo(), origin("k1"));
+        assert_ne!(again.id, first.id);
+        assert_eq!(store.create_run(&again).unwrap(), (first.id.clone(), false));
+        assert_eq!(store.run_by_key("k1").unwrap(), Some(first.id.clone()));
+        assert_eq!(store.list_runs().unwrap(), vec![first.clone()]);
+        let other = run_of(echo(), origin("k2"));
+        assert!(store.create_run(&other).unwrap().1);
+        assert_eq!(store.list_runs().unwrap().len(), 2);
+    });
+}
+
+/// 저장소가 첫 쓰기만 받을 수 있는 크기를 모두 지나며, 어느 크기에서도 한쪽만 남지 않는다.
+#[test]
+fn a_request_that_cannot_write_everything_writes_nothing() {
+    let run = run_of(echo(), origin("k1"));
+    let size = serde_json::to_vec(&encode(&run).unwrap()).unwrap().len() as u64;
+    let (mut refused, mut stored) = (0, 0);
+    for quota in size.saturating_sub(20)..size + 200 {
+        let config = MemoryConfig {
+            regular_quota_total_bytes: quota,
+            ..MemoryConfig::default()
+        };
+        let mut mem = MemoryStore::open_in_memory_with_config(config).unwrap();
+        let mut created = false;
+        MemoryStorage::run_unit(&mut mem, &mut |m| {
+            let seq = AtomicU64::new(0);
+            created = TaskStore::new(m, HOST_OWNER, &seq).create_run(&run).is_ok();
+            Ok(())
+        })
+        .unwrap();
+        with_store(&mut mem, |store| {
+            let has_record = store.get(WS, &run.id).unwrap().is_some();
+            let has_index = store.run_by_key("k1").unwrap().is_some();
+            assert_eq!((has_record, has_index), (created, created), "quota {quota}");
+        });
+        if created {
+            stored += 1;
+        } else {
+            refused += 1;
+        }
+    }
+    assert!(
+        refused > 20 && stored > 0,
+        "{refused} refused, {stored} stored"
+    );
+}
+
+/// 결과와 종결 알림도 한 묶음이다.
+#[test]
+fn a_run_that_cannot_store_its_notice_is_not_finished() {
+    let mut run = run_of(echo(), origin("k1"));
+    run.state = TaskState::Running;
+    let size = serde_json::to_vec(&encode(&run).unwrap()).unwrap().len() as u64;
+    let (mut refused, mut stored) = (0, 0);
+    for quota in (size + 100..size + 2_000).step_by(20) {
+        let config = MemoryConfig {
+            regular_quota_total_bytes: quota,
+            ..MemoryConfig::default()
+        };
+        let mut mem = MemoryStore::open_in_memory_with_config(config).unwrap();
+        with_store(&mut mem, |store| store.create_run(&run).unwrap());
+        let mut done = false;
+        MemoryStorage::run_unit(&mut mem, &mut |m| {
+            let seq = AtomicU64::new(0);
+            done = TaskStore::new(m, HOST_OWNER, &seq)
+                .complete(WS, &run.id, exit_zero(), 20)
+                .is_ok();
+            Ok(())
+        })
+        .unwrap();
+        let notices = terminal::pending(&mem, WS).unwrap().len();
+        let state = with_store(&mut mem, |s| s.get(WS, &run.id).unwrap().unwrap().state);
+        assert_eq!(
+            (state == TaskState::Succeeded, notices == 1),
+            (done, done),
+            "quota {quota}"
+        );
+        if done {
+            stored += 1;
+        } else {
+            refused += 1;
+        }
+    }
+    assert!(
+        refused > 0 && stored > 0,
+        "{refused} refused, {stored} stored"
+    );
+}
+
+fn exit_zero() -> Completion {
+    Completion::succeeded(
+        None,
+        TaskResult {
+            exit_code: Some(0),
+            output: None,
+            error: None,
+        },
+    )
+}
+
+/// 실행 기록은 task 목록에 들지 않고 러너의 목록에만 든다. id 로는 찾는다.
+#[test]
+fn runs_are_kept_apart_from_the_tasks_of_graphs() {
+    let mut mem = MemoryStore::open_in_memory().unwrap();
+    with_store(&mut mem, |store| {
+        let run = run_of(echo(), origin("k1"));
+        store.create_run(&run).unwrap();
+        assert!(store.list_all().unwrap().is_empty());
+        assert!(store.list(WS).unwrap().is_empty());
+        assert_eq!(store.list_runnable_in(WS).unwrap(), vec![run.clone()]);
+        assert!(store.list_runnable_in(WS + 1).unwrap().is_empty());
+        assert_eq!(store.get(WS, &run.id).unwrap(), Some(run.clone()));
+
+        store.delete(WS, &run.id).unwrap();
+        assert_eq!(store.get(WS, &run.id).unwrap(), None);
+        assert_eq!(store.run_by_key("k1").unwrap(), None);
+    });
+}
+
+#[test]
+fn an_ended_run_is_retried_from_ready_with_its_first_input() {
+    let mut mem = MemoryStore::open_in_memory().unwrap();
+    with_store(&mut mem, |store| {
+        let content = json!({"command": {"kind": "run", "command": ["echo"]},
+            "input_schema": {"type": "object", "fields": {"n": {"type": "int64"}}}});
+        let mut asked = origin("k1");
+        asked.input = json!({"n": 3});
+        let run = run_of(content, asked.clone());
+        store.create_run(&run).unwrap();
+        let (cancelled, more) = store.cancel(WS, &run.id, 20).unwrap();
+        assert_eq!(cancelled.state, TaskState::Cancelled);
+        assert!(more.is_empty());
+        let again = store.retry(WS, &run.id, false, 30).unwrap();
+        assert_eq!(again.state, TaskState::Ready);
+        assert_eq!(again.finished_at, None);
+        asked.retried = true;
+        assert_eq!(again.run.as_deref(), Some(&asked));
+        // 돌고 있거나 성공한 실행은 다시 열지 않는다.
+        assert!(store.retry(WS, &run.id, false, 40).is_err());
+        store
+            .set_state(WS, &run.id, TaskState::Running, 50)
+            .unwrap();
+        store.complete(WS, &run.id, exit_zero(), 60).unwrap();
+        assert!(store.retry(WS, &run.id, false, 70).is_err());
+    });
+}
+
+#[test]
+fn old_runs_are_deleted_with_their_key_unless_kept() {
+    let mut mem = MemoryStore::open_in_memory().unwrap();
+    with_store(&mut mem, |store| {
+        let runs: Vec<Task> = ["old", "kept", "new", "open"]
+            .iter()
+            .map(|key| run_of(echo(), origin(key)))
+            .collect();
+        for (run, ended) in runs.iter().zip([Some(20), Some(20), Some(900), None]) {
+            store.create_run(run).unwrap();
+            if let Some(at) = ended {
+                store.cancel(WS, &run.id, at).unwrap();
+            }
+        }
+        let keep = HashSet::from([runs[1].id.clone()]);
+        let gone = store.delete_old_runs(WS, 500, 1_000, &keep).unwrap();
+        assert_eq!(gone, vec![runs[0].id.clone()]);
+        assert_eq!(store.run_by_key("old").unwrap(), None);
+        for key in ["kept", "new", "open"] {
+            assert!(store.run_by_key(key).unwrap().is_some(), "{key}");
+        }
+        assert!(
+            store
+                .delete_old_runs(WS + 1, 0, 1_000, &keep)
+                .unwrap()
+                .is_empty()
+        );
+    });
+}
+
+#[test]
+fn a_checked_delete_refuses_a_run() {
+    let mut mem = MemoryStore::open_in_memory().unwrap();
+    with_store(&mut mem, |store| {
+        let run = run_of(echo(), origin("k1"));
+        store.create_run(&run).unwrap();
+        store.cancel(WS, &run.id, 20).unwrap();
+        for (cascade, force) in [(false, false), (true, true)] {
+            let opts = crate::task::TaskDeleteOpts { cascade, force };
+            let refused = store.delete_checked(WS, &run.id, opts);
+            assert!(matches!(refused, Err(AgentError::InvalidArgument(_))));
+        }
+        assert_eq!(store.run_by_key("k1").unwrap(), Some(run.id));
+    });
+}
+
+#[test]
+fn a_definition_that_cannot_run_leaves_the_reason_in_the_run() {
+    let refused = |content: Value| {
+        let run = run_of(content, origin("k"));
+        assert_eq!(run.state, TaskState::Ready);
+        let contract = run.contract.clone().unwrap();
+        let origin = run.run.clone().unwrap();
+        let snapshot = resolve_run_input(&run, &contract, &origin, 1, &|_| None);
+        assert_eq!(snapshot.failure, origin.refused);
+        origin.refused.expect("a refusal")
+    };
+    // 정의가 아니다.
+    let why = refused(json!({"command": {"kind": "run", "command": ["a"]}, "depends_on": []}));
+    assert_eq!(why.location.as_deref(), Some("/depends_on"));
+    // 입력에 없는 자리를 가리키는 mapping.
+    let why = refused(json!({"command": {"kind": "run", "command": ["a"]},
+        "input_schema": {"type": "object", "fields": {"n": {"type": "int64"}}},
+        "input_mapping": {"args": ["/missing"]}}));
+    assert_eq!(why.stage, FailureStage::Input);
+    assert!(why.location.unwrap().starts_with("/input_mapping"));
+    // 레코드에 담기지 않는 입력. 요청한 값은 버리고 까닭만 남는다.
+    let mut big = origin("k");
+    big.input = json!("x".repeat(LIMIT));
+    let run = run_of(echo(), big);
+    let origin = run.run.unwrap();
+    assert_eq!(origin.input, Value::Null);
+    assert!(origin.refused.unwrap().message.contains("too large"));
+}
+
+#[test]
+fn a_run_reads_the_requested_input_and_its_pool_elements() {
+    let content = json!({"command": {"kind": "run", "command": ["echo"]},
+        "input_schema": {"type": "object", "fields": {
+            "n": {"type": "int64"},
+            "place": {"type": "pool_element"}}},
+        "input_mapping": {"args": ["/n", "/place/id"]}});
+    let mut asked = origin("k");
+    asked.input = json!({"n": 9_007_199_254_740_993_i64});
+    asked.elements.insert(
+        "place".into(),
+        ElementOrigin::Take(TakeRequest {
+            take: "dirs".into(),
+            input: None,
+        }),
+    );
+    let run = run_of(content, asked);
+    let origin = run.run.clone().unwrap();
+    assert_eq!(origin.refused, None);
+    let contract = run.contract.clone().unwrap();
+    let document = json!({"pool": "dirs", "id": "a", "value": 1});
+    let snapshot = resolve_run_input(&run, &contract, &origin, 1, &|field| {
+        (field == "place").then(|| document.clone())
+    });
+    assert_eq!(snapshot.failure, None);
+    assert_eq!(snapshot.execution.args, vec!["9007199254740993", "a"]);
+    // 이어진 요소가 없으면 실행하지 않는다.
+    let snapshot = resolve_run_input(&run, &contract, &origin, 1, &|_| None);
+    let failure = snapshot.failure.expect("a failure");
+    assert_eq!(failure.location.as_deref(), Some("/input/place"));
+    assert_eq!(snapshot.value, TypedValue::Null);
+}
+
+#[test]
+fn a_reduce_definition_takes_the_records_as_input() {
+    let content = json!({"command": {"kind": "reduce", "strategy": {"kind": "first_success"}}});
+    let mut asked = origin("k");
+    asked.input = json!({"records": [
+        {"task_id": "a", "state": "failed", "has_output": false},
+        {"task_id": "b", "state": "succeeded", "has_output": true, "output": {"x": 1}}]});
+    let run = run_of(content, asked);
+    let origin = run.run.clone().unwrap();
+    assert_eq!(origin.refused, None);
+    let contract = run.contract.clone().unwrap();
+    let snapshot = resolve_run_input(&run, &contract, &origin, 1, &|_| None);
+    assert_eq!(snapshot.failure, None);
+    let internal = snapshot.value.to_internal();
+    let records = crate::TypedReducerInput::from_records(&internal[REDUCE_RECORDS]).unwrap();
+    let TaskCommand::Reduce { strategy, .. } = &run.command else {
+        panic!("a reduce command");
+    };
+    let conflict = contract.merge_conflict();
+    let value = crate::reduce_typed(strategy, &records, conflict, |_, _| unreachable!()).unwrap();
+    assert_eq!(value, json!({"x": 1}));
+}
+
+#[test]
+fn the_sessions_of_a_run_are_grouped_by_the_run() {
+    let agent = |close: bool| {
+        json!({"command": {"kind": "agent", "provider": "claude", "instruction": "go",
+            "session": {"kind": "new", "close_when_done": close}}})
+    };
+    let run = run_of(agent(false), origin("k"));
+    assert_eq!(
+        crate::task::agent::task_parent(&run),
+        format!("run:{}", run.id)
+    );
+    let session = |content| RunDefinition::read(&content).unwrap().session();
+    assert_eq!(
+        session(agent(false)),
+        Some(crate::task::agent::session_schema())
+    );
+    assert_eq!(session(agent(true)), None);
+    assert_eq!(session(echo()), None);
+}

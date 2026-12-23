@@ -72,11 +72,15 @@ fn deserialize_options<'de, D: serde::Deserializer<'de>>(
     Map::deserialize(deserializer).map(Some)
 }
 
-/// 부모 surface 없이 여는 세션의 부모 키. workflow 실행의 task 는 그 실행(`run:<실행 id>`)이고,
-/// 실행 밖의 task 는 task 자신(`task:<task id>`)이다. 호스트는 이 키를 surface 가 없는 외부 부모로
-/// 다뤄, 같은 실행이 연 세션들이 한 부모 아래 모인다.
+/// 부모 surface 없이 여는 세션의 부모 키. task 실행 기록은 그 실행(`run:<task 실행 id>`), workflow
+/// 실행의 task 는 그 실행(`run:<실행 id>`)이고, 실행 밖의 task 는 task 자신(`task:<task id>`)이다.
+/// 호스트는 이 키를 surface 가 없는 외부 부모로 다뤄, 같은 실행이 연 세션들이 한 부모 아래 모인다.
 pub fn task_parent(task: &super::Task) -> String {
-    parent_key(super::workflow::run::run_of(task), &task.id)
+    let run = match &task.run {
+        Some(_) => Some(task.id.as_str()),
+        None => super::workflow::run::run_of(task),
+    };
+    parent_key(run, &task.id)
 }
 
 pub(crate) fn parent_key(run: Option<&str>, task_id: &str) -> String {
@@ -191,8 +195,12 @@ pub fn session_of(task: &super::Task) -> Option<u32> {
 
 /// task 가 끝날 때 자기가 연 세션을 닫는가(`close_when_done`).
 pub fn closes_session(task: &super::Task) -> bool {
+    command_closes_session(&task.command)
+}
+
+pub(crate) fn command_closes_session(command: &super::TaskCommand) -> bool {
     matches!(
-        &task.command,
+        command,
         super::TaskCommand::Agent {
             session: AgentSession::New {
                 close_when_done: true,

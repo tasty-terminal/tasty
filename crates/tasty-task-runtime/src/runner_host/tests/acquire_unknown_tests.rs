@@ -73,6 +73,7 @@ fn plain_task(marker: &std::path::Path, metadata: serde_json::Value) -> Task {
         created_at: 0,
         started_at: None,
         finished_at: None,
+        run: None,
     }
 }
 

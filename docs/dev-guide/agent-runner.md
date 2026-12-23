@@ -370,6 +370,7 @@ tick 머리의 `TaskStore::list` 가 실패하면 **빈 목록으로 흡수하�
 - **임계값**: `AGENT_TASK_GC_MIN_AGE_MS`(`runner_thread/task_gc.rs`, 잠정 7일) — 상태와 무관하게 `now - 기준시각 >= 임계값` 인 task 가 후보. 기준시각은 terminal task 는 `finished_at`, 그 외(`waiting`/`ready`)는 `created_at`. 값 자체는 provisional — 실사용 데이터가 쌓이면 재검토 대상.
 - **상태를 terminal 로 제한하지 않는 이유**: 방치된 `waiting` task(예: 입력이 끝나지 않는 `Reduce`)를 terminal-only 로 제약하면 영원히 못 지우고, 그게 참조로 자기 입력들을 붙잡아 그 입력들도 영영 GC 대상에서 빠진다. `running` 은 `plan_sweep` 이 항상 후보에서 제외하므로 별도 처리가 필요 없다. handle 이 남은 task(종료 확인 중)도 `keep` 으로 넘겨 제외한다.
 - **`PutOpts.expires_at` 류의 memory 자체 TTL 은 쓰지 않는다** — TTL 만료는 참조 무결성·상태 검사를 완전히 우회한 채 그냥 지워버려, dangling 참조·자원 누수를 다시 끌어들이기 때문이다. 항상 `plan_sweep`(순수 함수, 후보 선정) → `apply_sweep_plan`(실제 삭제) 을 거치고, 실제로 지워진 task 마다 `tasty.agent.handle.<id>`/`tasty.agent.run_result.<id>` side-key 도 `evict_task_side_keys` 로 정리한다.
+- [task 실행 요청](#task-실행-요청)의 실행 기록은 종결된 지 임계값을 넘은 것만, 요청 키 색인과 한 묶음으로 지운다(`TaskStore::delete_old_runs`). 풀 요소나 handle 을 쥔 실행은 남기고, 배정 표를 읽지 못하는 동안에는 지우지 않는다.
 - workflow 실행의 task 는 실행 단위로만 지운다. 실행이 끝났고 그 task 가 모두 임계값을 넘었고 정리 중이 아니며 실행 밖에서 참조하지 않을 때 task·job 기록·실행 기록을 함께 지우고, 아니면 실행 전체를 남긴다([workflow 실행](#workflow-실행)).
 - `plan_sweep` 은 fixed-point 로 "후보 집합 밖에서 참조되는 task"만 반복 제외한다 — 즉 서로를 참조하는 방치 task 끼리는(예: `waiting` `Reduce`(X)가 그 input(Y)을 참조) 후보 집합 안에서 함께 드레인되고, 후보 밖의 살아있는 task 가 참조하는 대상만 보존(`retained`)된다.
 
@@ -1499,6 +1500,21 @@ task 레코드는 memory 값 하나라 직렬화가 memory 값 상한(기본 1 M
 - 기존 명령: 아직 열리지 않은 job 의 task 는 취소·재시도·상태 변경을 `job_not_open`, 끝난 job 의 task 는 재시도·상태 변경을 `job_result_frozen` 으로 거절한다. 실행의 task 는 하나씩 지우지 않는다(`workflow_owned`, cascade·`--force` 포함, Running·종료 대기 거절보다 먼저 판정한다). `task_get`·`task_list` 는 실행 task 에 `workflow_run`(`run_id`·`job_id`·`job_state`)을 싣는다(job 기록을 읽지 못하면 그 task 만 `job_state` 가 `null`). purge 와 자동 GC 는 실행이 끝났고 그 task 가 모두 조건을 채우고 정리 중이 아니며 실행 밖에서 참조하지 않을 때만 실행 전체를 지운다. 남기는 실행은 task 전체를 보고하고, 실행 기록을 읽지 못한 실행은 남긴 채 나머지를 정리한다. `agent.workflow_delete`(CLI `tasty agent workflow-delete --workspace N <실행 id> [--dry-run]`)는 끝난 실행의 task·job 기록·실행 기록을 원자 묶음 하나로 지우고 task 가 사라진 job 그래프 레코드도 정리한다. 거절 코드는 `-32023` 이고 `error.data.reason` 에 사유가 실린다(`crates/tasty-agent/src/task/store/workflow_own.rs`).
 - 조회: `agent.workflow_get` 에 `w:<실행 id>` 를 주면 응답에 job 층 `run` 이 붙는다(job 상태·시작 조건·시작하지 않은 이유·결과 문서·`waiting_on`·`judgment_pending`)과 실행 집계 `job_state_counts`(job 상태별 job 수). 요약의 `state_counts` 는 지금처럼 task 수다. `judgment_pending` 은 판정을 메모리에서만 돌려 계산하고 쓰지 않는다. 형식은 [API 레퍼런스](../reference/api.md#에이전트-협업-agent)에 있다.
 
+### task 실행 요청
+
+저장된 [task 정의](#workflow-실행) 하나를 입력 값과 함께 실행해 달라고 요청하는 창구다(`crates/tasty-task-runtime/src/task_runs.rs` 의 `TaskRunDesk`). workflow 엔진(`tasty-workflow`)이 바라는 `TaskRuns` 를 루트의 `src/adapters/workflow_task_runs.rs` 가 이 창구로 잇는다. 엔진은 아직 제품에 이어지지 않아, 지금 이 창구를 부르는 것은 debug IPC `debug.task_runs`([debug IPC](debug-ipc.md)) 뿐이다. 위의 그래프·workflow 실행은 이 창구를 쓰지 않는다.
+
+- 요청: 키, task id 와 판, 입력 값, 요소 입력 필드마다의 출처(풀에서 받기 · 터미널이 받아 둔 요소 · 끝난 실행의 요소 넘겨받기), 성공해도 돌려주지 않을 요소 필드. 누가 왜 요청했는지는 받지 않고 적지 않는다.
+- 같은 키의 요청은 실행 하나다. 실행 기록(`tasty.task_run.<실행 id>`, `tasty.task_run/v1`)과 요청 키 색인(`tasty.task_run.key.<키>`)을 한 묶음으로 쓴다. 답을 받지 못한 쪽은 같은 키로 다시 요청한다.
+- 실행 기록은 관계가 없는 task 레코드다. 정의의 command 와 규칙을 요청 때 베끼고, `ready` 에서 시작하며 `waiting`·`skipped` 가 없다. 러너·회차·결과·종결 알림·재시작 복구는 다른 task 와 같은 길을 쓴다. `task-list` 와 그래프에는 나오지 않는다.
+- 오류는 지금 답하지 못한다는 뜻뿐이다(저장소나 정의 폴더를 읽지 못함, workflow workspace 가 아직 없음). 정의가 없거나 바뀌었거나, 형식이 틀렸거나, `placement` 가 `local` 이 아니거나, 다른 task 의 출력(`${task.…}`)을 가리키면 실행을 만들고 회차를 시작하기 전에 `input` 단계의 실패로 끝낸다. 이때 자원은 차지하지 않는다.
+- reduce 정의의 입력은 `{"records": [...]}` 이다. 레코드는 [v2 reduce](#v2-reduce) 의 `all` 과 같은 모양이고 int64 는 JSON 숫자다. 그래서 정의에 `inputs` 와 `input_schema` 를 적으면 저장할 때 거절한다.
+- 요소: 풀 배정은 memory.db 와 한 묶음으로 쓸 수 없으므로 실행을 먼저 저장하고, 요소는 회차를 시작하기 직전에 잇는다. 넘겨받을 요소는 그때까지 앞 실행의 것이다. 끝난 실행의 요소는 풀로 돌아가고, 성공한 실행의 "돌려주지 않을 필드"만 그 실행의 것으로 남는다. 그것은 다른 실행이 넘겨받거나 `release` 로 돌려준다.
+- `release` 는 성공한 실행의 요소만 풀로 돌려준다. 끝나지 않은 실행과 없는 실행 id 에는 오류로 답하고 배정을 건드리지 않는다. 실패하거나 취소된 실행의 요소는 러너가 프로세스의 종료를 확인하고 돌려주므로 아무 일도 하지 않고 성공으로 답한다. 이미 돌려줬거나 다른 실행이 넘겨받은 요소도 같다. 돌려준 것은 배정 표 파일에 적힌 뒤에만 성공으로 답한다. 적지 못했거나 다른 실행으로 옮기는 중이면 오류로 답하고, 다시 부르면 이어서 처리한다.
+- 취소는 끝난 실행이면 아무 일도 하지 않는다. 재시도는 실패·취소·`unknown` 인 실행에 새 회차를 열고, 요소를 요청한 출처에서 다시 받는다. 풀에서 받는 요소만 다시 받을 수 있다. 터미널이 받아 둔 요소는 앞 회차가 끝날 때 풀로 돌아갔으므로, 그 뒤에 다른 터미널이 같은 요소를 받아 쥐고 있어도 가져오지 않고 실패한다. 성공한 실행의 재시도는 아무 일도 하지 않는다.
+- agent task 가 새로 연 세션의 부모 키는 `run:<실행 id>` 다.
+- 종결된 지 7일이 지난 실행은 [자동 GC](#자동-gc) 가 색인과 함께 지운다. 풀 요소나 handle 을 쥔 실행은 남긴다. `agent.task_delete` 는 `cascade`·`force` 와 상관없이 실행 기록을 `-32602` 로 거절한다.
+
 ### 하위 workflow 호출
 
 `kind: workflow`인 task는 같은 workspace에 하위 실행을 만들고, 모든 job이 끝나면 지정한 job의 결과 문서를 출력한다. 다음은 CLI가 읽는 상위 정의의 예다. `check@1`은 `path` 문자열 입력과 `verify` job을 선언한 저장 정의다.
@@ -1680,7 +1696,7 @@ Tasty 는 옵션을 `<provider>.spawn` 의 `params.options` 안에 그대로 넣
 
 v1 reduce 는 기존 동작(`reduce_with_custom`) 그대로다.
 
-custom 셸(v1·v2·`agent.task_reduce` 공통, `run_custom_shell`)의 입력은 별도 스레드에서 stdin 에 쓰고 stdout·stderr 는 종료를 기다리며 모은다. 그래서 입력을 다 읽기 전에 파이프 버퍼보다 많이 출력하는 셸도 막히지 않는다. 셸이 stdin 을 읽지 않고 끝나 쓰기가 파이프 끊김(`EPIPE`)으로 끝나도 실패가 아니며, 성패는 셸의 종료 상태로 정한다(0 이 아니면 `exit_code=<n>, stderr=<…>` 실패). 그 밖의 쓰기 오류는 실패다.
+custom 셸(v1·v2·`agent.task_reduce` 공통, `run_custom_shell`)의 입력은 별도 스레드에서 stdin 에 쓰고 stdout·stderr 는 종료를 기다리며 모은다. 그래서 입력을 다 읽기 전에 파이프 버퍼보다 많이 출력하는 셸도 막히지 않는다. 셸이 stdin 을 읽지 않고 끝나 쓰기가 파이프 끊김(`EPIPE`)으로 끝나도 실패가 아니며, 성패는 셸의 종료 상태로 정한다(0 이 아니면 `exit_code=<n>, stderr=<…>` 실패). 그 밖의 쓰기 오류는 실패다. 셸은 언제 끝날지 모르므로 메인 루프에서 기다리지 않는다. 러너의 reduce 는 러너 스레드에서, `agent.task_reduce` 의 custom 전략은 요청마다 만드는 스레드에서 결과 모으기부터 셸까지 실행하고 메인 루프는 답만 전한다. 실행 시간의 상한은 없다. 끝나지 않는 명령을 적으면 요청한 쪽이 연결을 끊어도 그 스레드와 셸이 명령이 끝날 때까지 남는다.
 
 ### workflow report
 

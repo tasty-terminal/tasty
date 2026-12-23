@@ -16,7 +16,7 @@ use super::record_limit;
 use super::{
     OnFailure, Readiness, SkipReason, TASK_KEY_PREFIX, TYPED_TASK_KEY_PREFIX,
     TYPED_TASK_RECORD_FORMAT, Task, TaskCommand, TaskGraph, TaskId, TaskResult, TaskState,
-    apply_on_failure, contract, route, task_key, typed_task_key,
+    apply_on_failure, contract, route, task_key, task_run, typed_task_key,
 };
 use crate::{AgentError, Result};
 
@@ -85,7 +85,9 @@ impl<'a> TaskStore<'a> {
     /// envelope 로 감싸 저장한다.
     pub fn put(&mut self, task: &Task) -> Result<()> {
         let scope = Scope::Global;
-        let (key, value) = if task.is_typed() {
+        let (key, value) = if task.run.is_some() {
+            (task_run::run_key(&task.id)?, task_run::encode(task)?)
+        } else if task.is_typed() {
             (
                 typed_task_key(&task.id)?,
                 serde_json::json!({
@@ -122,7 +124,7 @@ impl<'a> TaskStore<'a> {
         Ok(())
     }
 
-    /// 단건 조회. v1·v2 namespace 를 모두 본다.
+    /// 단건 조회. v1·v2 namespace 와 실행 기록을 모두 본다.
     pub fn get(&self, workspace_id: WorkspaceId, id: &TaskId) -> Result<Option<Task>> {
         Self::read_record(self.mem, workspace_id, id).map(|row| row.map(|(task, _)| task))
     }
@@ -146,6 +148,7 @@ impl<'a> TaskStore<'a> {
         }
         match mem.get(&scope, &typed_task_key(id)?)? {
             Some(e) => decode_typed_record(e.value, id).map(|task| Some((task, e.version))),
+            None if task_run::is_run_id(id) => task_run::read(mem, id),
             None => Ok(None),
         }
     }
@@ -230,8 +233,18 @@ impl<'a> TaskStore<'a> {
     pub fn delete(&mut self, workspace_id: WorkspaceId, id: &TaskId) -> Result<()> {
         let scope = Scope::Global;
         // 같은 id 가 다른 workspace 지정의 task 면 이 호출의 대상이 아니다.
-        if Self::locate(self.mem, id)?.is_some_and(|(task, _)| task.workspace_id != workspace_id) {
+        let found = Self::locate(self.mem, id)?.map(|(task, _)| task);
+        if found
+            .as_ref()
+            .is_some_and(|task| task.workspace_id != workspace_id)
+        {
             return Ok(());
+        }
+        if let Some(task) = &found
+            && let Some(origin) = &task.run
+        {
+            self.delete_report_blocks(task)?;
+            return self.delete_run_record(task, &origin.key);
         }
         let key = if self.mem.get(&scope, &typed_task_key(id)?)?.is_some() {
             if let Some(task) = self.get(workspace_id, id)? {
@@ -375,6 +388,7 @@ impl<'a> TaskStore<'a> {
             attempt: None,
             route: None,
             skip: None,
+            run: None,
         };
         // inline fallback 이 실패 때 task 가 되는 경우(Inherited)도 지금 저장된 행과 대조한다.
         super::workflow::run::reject_run_references(&new_task, &existing)
@@ -611,6 +625,7 @@ pub use graph_submit::*;
 mod postprocess;
 mod report;
 mod retry;
+mod runs;
 mod sweep;
 pub use sweep::{TaskDeleteOpts, TaskDeleteReport, TaskPurgeFilter, TaskSweepPlan};
 mod transition;

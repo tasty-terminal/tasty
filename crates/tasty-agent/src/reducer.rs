@@ -208,6 +208,36 @@ impl TypedReducerInput {
         }
     }
 
+    /// 레코드 목록(`{task_id, state, has_output, output?, attempt_id?}`)에서 만든다. 목록은 reduce 정의의
+    /// 입력 타입으로 검증한 값이다.
+    pub fn from_records(records: &Value) -> std::result::Result<Vec<Self>, String> {
+        let text = |record: &Value, name: &str| {
+            record.get(name).and_then(Value::as_str).map(str::to_string)
+        };
+        records
+            .as_array()
+            .ok_or("the records are not a list")?
+            .iter()
+            .enumerate()
+            .map(|(i, record)| {
+                let missing = |name: &str| format!("record #{i} has no {name}");
+                let state = text(record, "state").ok_or_else(|| missing("state"))?;
+                let state = crate::task::contract::REDUCE_ALL_RECORD_STATES
+                    .iter()
+                    .find(|known| **known == state)
+                    .ok_or_else(|| format!("record #{i} has an unknown state '{state}'"))?;
+                let output = record.get("output").cloned();
+                Ok(Self {
+                    task_id: text(record, "task_id").ok_or_else(|| missing("task_id"))?,
+                    state,
+                    has_output: record.get("has_output") == Some(&Value::Bool(true)),
+                    output: output.map_or(TypedValue::Null, TypedValue::Json),
+                    attempt_id: text(record, "attempt_id"),
+                })
+            })
+            .collect()
+    }
+
     fn record(&self) -> Value {
         let mut m = Map::new();
         m.insert("task_id".into(), Value::String(self.task_id.clone()));
@@ -383,6 +413,7 @@ pub fn run_custom_shell_with_env(
     use std::io::Write;
     use std::process::{Command, Stdio};
 
+    tasty_utils::loop_thread::assert_may_wait("custom reducer shell");
     #[cfg(windows)]
     let mut cmd = {
         let mut c = Command::new("cmd");

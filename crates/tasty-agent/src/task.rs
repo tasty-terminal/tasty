@@ -341,6 +341,10 @@ pub struct Task {
     /// 값이 없던 요청과 필드가 생기기 전의 레코드는 `None` 이다.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub created_by_surface: Option<u32>,
+    /// 저장된 정의의 판 하나를 요청받아 도는 실행이면 그 요청. 이 값이 있는 task 는 다른 저장
+    /// namespace 에 있고 task 목록과 그래프에 들지 않는다([`task_run`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run: Option<Box<task_run::RunOrigin>>,
 }
 
 impl Task {
@@ -461,6 +465,7 @@ pub mod record_limit;
 pub mod report;
 pub mod route;
 mod store;
+pub mod task_run;
 pub mod terminal;
 pub mod timing;
 pub mod workflow;

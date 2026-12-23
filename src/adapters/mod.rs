@@ -10,3 +10,5 @@ pub mod production;
 pub mod test;
 #[cfg(feature = "gui")]
 pub mod ui;
+#[cfg(debug_assertions)]
+pub mod workflow_task_runs;

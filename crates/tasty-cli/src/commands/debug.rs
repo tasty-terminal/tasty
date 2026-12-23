@@ -48,6 +48,12 @@ pub enum DebugCommands {
         /// Text carried in the item
         text: String,
     },
+    /// Call the task run interface that the workflow engine uses (debug builds only)
+    TaskRuns {
+        /// Call and its arguments as JSON, e.g. {"call": "find", "key": "k1"}
+        #[arg(value_parser = json_value)]
+        call: serde_json::Value,
+    },
     /// Enable IME composition mode
     ImeEnable,
     /// Disable IME composition mode and clear preedit
@@ -808,4 +814,8 @@ pub enum InjectDebugCommands {
         #[arg(long)]
         window_id: Option<u64>,
     },
+}
+
+fn json_value(text: &str) -> Result<serde_json::Value, String> {
+    serde_json::from_str(text).map_err(|e| e.to_string())
 }

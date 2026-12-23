@@ -37,6 +37,7 @@ fn task(id: &str, state: TaskState) -> Task {
         attempt: None,
         route: None,
         skip: None,
+        run: None,
     }
 }
 

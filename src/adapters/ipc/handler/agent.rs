@@ -297,6 +297,7 @@ mod report;
 pub(crate) mod task;
 mod task_graph_submit;
 mod task_graph_view;
+mod task_reduce;
 mod workflow_run;
 
 pub use agent_turn::*;
@@ -306,6 +307,7 @@ pub use ratelimit::*;
 pub use report::*;
 pub use task::*;
 pub use task_graph_submit::*;
+pub use task_reduce::handle_task_reduce;
 pub use workflow_run::{handle_workflow_delete, handle_workflow_submit};
 
 #[path = "agent/tests/postprocess_ipc_tests.rs"]
@@ -319,6 +321,10 @@ mod report_ipc_tests;
 #[path = "agent/tests/pool_request_ipc_tests.rs"]
 #[cfg(test)]
 mod pool_request_ipc_tests;
+
+#[path = "agent/tests/custom_reduce_ipc_tests.rs"]
+#[cfg(test)]
+mod custom_reduce_ipc_tests;
 
 #[path = "agent/tests/record_limit_ipc_tests.rs"]
 #[cfg(test)]

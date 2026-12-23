@@ -20,6 +20,7 @@ mod service;
 mod store_call;
 pub mod task;
 pub mod task_output_ref;
+pub mod task_runs;
 mod task_tx;
 pub mod task_waker;
 #[cfg(test)]

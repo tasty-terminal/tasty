@@ -73,6 +73,7 @@ impl TaskStore<'_> {
     /// - workflow 실행에 속한 task 가 대상(cascade 포함)에 하나라도 있으면 `force` 와 무관하게
     ///   통째로 거부한다(`workflow_owned`). 이 판정은 Running 검사보다 먼저다. 실행은
     ///   [`Self::delete_workflow_run`] 으로만 지운다.
+    /// - task 실행 기록은 옵션과 무관하게 거부한다. [`Self::delete_old_runs`] 만 지운다.
     pub fn delete_checked(
         &mut self,
         workspace_id: WorkspaceId,
@@ -82,6 +83,7 @@ impl TaskStore<'_> {
         let task = self
             .get(workspace_id, id)?
             .ok_or_else(|| AgentError::TaskNotFound(id.clone()))?;
+        self.refuse_run_delete(id)?;
         let all = self.list(workspace_id)?;
         let seen = delete_targets(&all, id, opts.cascade);
         refuse_owned_targets(&seen, &all)?;
@@ -119,13 +121,14 @@ impl TaskStore<'_> {
     }
 
     /// 삭제 대상(cascade 면 전이적 참조자 포함)에 workflow 실행 task 가 있으면 `workflow_owned` 로
-    /// 거절한다. 호스트가 Running·종료 대기 같은 다른 거절보다 먼저 부른다.
+    /// 거절한다. task 실행 기록도 거절한다. 호스트가 Running·종료 대기 같은 다른 거절보다 먼저 부른다.
     pub fn refuse_owned_delete(
         &self,
         workspace_id: WorkspaceId,
         id: &TaskId,
         cascade: bool,
     ) -> Result<()> {
+        self.refuse_run_delete(id)?;
         let all = self.list(workspace_id)?;
         refuse_owned_targets(&delete_targets(&all, id, cascade), &all)
     }

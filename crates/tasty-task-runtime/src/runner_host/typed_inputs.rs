@@ -5,7 +5,7 @@
 //! 원본 command 는 저장소에서 바꾸지 않는다.
 
 use serde_json::Value;
-use tasty_agent::task::binding::{RunValues, needs_input, resolve_inputs_from};
+use tasty_agent::task::binding::{RunValues, needs_input, resolve_inputs_from, resolve_run_input};
 use tasty_agent::task::contract::AcceptedResponse;
 use tasty_agent::{Task, TaskCommand, TaskStore};
 use tasty_memory::HOST_OWNER;
@@ -19,7 +19,7 @@ impl HostExecutor {
         let Some(contract) = task.contract.clone() else {
             return Ok(());
         };
-        if !needs_input(&contract) {
+        if task.run.is_none() && !needs_input(&contract) {
             return Ok(());
         }
         let base_params = match &task.command {
@@ -42,17 +42,19 @@ impl HostExecutor {
             .collect();
         let snapshot = self.ctx.with_memory(move |mem| {
             let mut store = TaskStore::new(mem, HOST_OWNER, seq.as_ref());
-            let snapshot = {
+            let elements = |field: &str| {
+                connected
+                    .iter()
+                    .find(|(slot, _)| slot == field)
+                    .map(|(_, document)| document.clone())
+            };
+            let snapshot = if let Some(origin) = &subject.run {
+                resolve_run_input(&subject, &contract, origin, now, &elements)
+            } else {
                 let lookup = |id: &String| store.get(ws, id).ok().flatten();
                 // workflow job 의 task 는 같은 실행의 job 결과 문서를 `from_job` 으로 읽는다.
                 let run = tasty_agent::task::workflow::run::run_of(&subject);
                 let jobs = |job: &str| run.and_then(|r| store.workflow_job_result(r, job));
-                let elements = |field: &str| {
-                    connected
-                        .iter()
-                        .find(|(slot, _)| slot == field)
-                        .map(|(_, document)| document.clone())
-                };
                 resolve_inputs_from(
                     &subject,
                     &contract,

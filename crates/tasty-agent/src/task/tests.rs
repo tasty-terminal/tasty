@@ -2107,6 +2107,7 @@ fn workflow_task(id: &str, depends_on: &[&str], created_at: u64) -> Task {
         attempt: None,
         route: None,
         skip: None,
+        run: None,
     }
 }
 

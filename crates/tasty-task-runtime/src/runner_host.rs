@@ -526,7 +526,7 @@ impl TaskExecutor for HostExecutor {
         let seq = self.ctx.agent_seq.clone();
         // workflow 실행의 task 는 저장소에 없으면 시작하지 않는다. 접수가 요소를 잇지 못해 없던 것으로 한 실행의
         // task 이거나 그 사이 지워진 것이다.
-        let of_run = tasty_agent::task::workflow::run::run_of(task).is_some();
+        let of_run = task.run.is_some() || tasty_agent::task::workflow::run::run_of(task).is_some();
         let read = self.ctx.with_memory(move |mem| -> tasty_agent::Result<_> {
             let settling = mem.get(&Scope::Global, &handle_key(&id))?.is_some();
             let ended = match TaskStore::new(mem, HOST_OWNER, seq.as_ref()).get(ws, &id)? {
@@ -553,6 +553,12 @@ impl TaskExecutor for HostExecutor {
         }
         // 상한이 생기기 전에 저장된 큰 정의는 실행하지 않는다(완료를 기록할 몫이 없다).
         if let Err(e) = self.record_fits(task, "the definition") {
+            return DispatchOutcome::PermanentFail(e);
+        }
+        // 실행할 수 없는 정의의 실행은 아무것도 차지하지 않고 그 까닭으로 끝낸다.
+        if task.run.as_ref().is_some_and(|run| run.refused.is_some())
+            && let Err(e) = self.resolve_typed_inputs(&mut task.clone())
+        {
             return DispatchOutcome::PermanentFail(e);
         }
         if let Err(outcome) = self.claim_resources(task) {
@@ -912,6 +918,7 @@ mod tests {
             created_at: 0,
             started_at: None,
             finished_at: None,
+            run: None,
         };
         let outcome = exec.dispatch(&task);
         let handle = match outcome {
@@ -1035,6 +1042,7 @@ mod tests {
             created_at: 0,
             started_at: None,
             finished_at: None,
+            run: None,
         }
     }
 
@@ -1444,6 +1452,7 @@ mod tests {
             created_at: 0,
             started_at: None,
             finished_at: None,
+            run: None,
         };
 
         let handle = match exec.dispatch(&task) {
@@ -1511,6 +1520,7 @@ mod tests {
             created_at: 0,
             started_at: None,
             finished_at: None,
+            run: None,
         };
         let handle = match exec.dispatch(&task) {
             DispatchOutcome::Started(h) => h,
@@ -1584,6 +1594,7 @@ mod tests {
             created_at: 0,
             started_at: None,
             finished_at: None,
+            run: None,
         };
         let handle = match exec.dispatch(&task) {
             DispatchOutcome::Started(h) => h,
@@ -1663,6 +1674,7 @@ mod tests {
             created_at: 0,
             started_at: None,
             finished_at: None,
+            run: None,
         };
         let handle = match exec.dispatch(&task) {
             DispatchOutcome::Started(h) => h,
@@ -1736,6 +1748,7 @@ mod tests {
             created_at: 0,
             started_at: None,
             finished_at: None,
+            run: None,
         };
         match exec.dispatch(&task) {
             DispatchOutcome::PermanentFail(e) => assert!(e.contains("surface_id")),
@@ -1782,6 +1795,7 @@ mod tests {
             created_at: 0,
             started_at: None,
             finished_at: None,
+            run: None,
         };
         match exec.dispatch(&task) {
             DispatchOutcome::PermanentFail(e) => assert!(e.contains("rhtest2/does-not-exist")),
@@ -1847,6 +1861,7 @@ mod tests {
             created_at: 0,
             started_at: None,
             finished_at: None,
+            run: None,
         };
         let handle = match exec.dispatch(&task) {
             DispatchOutcome::Started(h) => h,

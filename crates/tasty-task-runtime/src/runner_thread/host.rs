@@ -62,7 +62,7 @@ pub(crate) fn designated_workspaces(ctx: &RunnerContext, live: &[u32]) -> Vec<u3
     let seq = ctx.agent_seq.clone();
     let stored = ctx.with_memory(move |mem| -> tasty_agent::Result<Vec<u32>> {
         let mut found: Vec<u32> = TaskStore::new(&mut *mem, HOST_OWNER, seq.as_ref())
-            .list_all()?
+            .list_runnable()?
             .iter()
             .map(|task| task.workspace_id)
             .collect();
@@ -85,7 +85,7 @@ pub(crate) fn count_host_ready_running_in(
     seq: &std::sync::atomic::AtomicU64,
 ) -> Result<(u32, u32), String> {
     let tasks = TaskStore::new(mem, HOST_OWNER, seq)
-        .list_all()
+        .list_runnable()
         .map_err(|e| e.to_string())?;
     let count = |state: TaskState| tasks.iter().filter(|t| t.state == state).count() as u32;
     Ok((count(TaskState::Ready), count(TaskState::Running)))

@@ -157,6 +157,8 @@ tasty-machines = { path = "crates/tasty-machines" }
 tasty-network-nodes = { path = "crates/tasty-network-nodes" }
 tasty-network-runtime = { path = "crates/tasty-network-runtime" }
 tasty-task-runtime = { path = "crates/tasty-task-runtime" }
+tasty-workflow = { path = "crates/tasty-workflow" }
+tasty-contract = { path = "crates/tasty-contract" }
 tasty-dag-layout = { path = "crates/tasty-dag-layout" }
 tasty-bay-layout = { path = "crates/tasty-bay-layout" }
 tasty-design-tokens = { path = "crates/tasty-design-tokens" }

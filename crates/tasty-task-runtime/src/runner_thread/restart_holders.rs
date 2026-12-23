@@ -31,7 +31,8 @@ fn restart_candidates(
 ) -> Vec<(Task, Option<Value>)> {
     let seq = ctx.agent_seq.clone();
     let listed = ctx.with_memory(move |mem| -> tasty_agent::Result<_> {
-        let tasks = TaskStore::new(&mut *mem, HOST_OWNER, seq.as_ref()).list(workspace_id)?;
+        let tasks =
+            TaskStore::new(&mut *mem, HOST_OWNER, seq.as_ref()).list_runnable_in(workspace_id)?;
         let mem: &dyn MemoryStorage = mem;
         Ok(tasks
             .into_iter()

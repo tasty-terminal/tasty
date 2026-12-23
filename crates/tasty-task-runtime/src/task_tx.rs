@@ -584,6 +584,19 @@ impl<'a> TaskTx<'a> {
             .declare_input(workspace_id, task_id, request, now_ms)
     }
 
+    /// 실행 기록을 만들고 그 id 를 돌려준다. 같은 요청 키로 만든 실행이 있으면 그것이다. `build` 는 결과
+    /// 전 레코드의 크기 상한을 받는다.
+    pub(crate) fn task_run_create(
+        &mut self,
+        scope: &TaskScope,
+        build: impl FnOnce(usize) -> Task,
+    ) -> Result<TaskId, AgentError> {
+        let seq = scope.agent_seq().clone();
+        let mut store = self.store(&seq);
+        let run = build(store.record_limit());
+        store.create_run(&run).map(|(id, _)| id)
+    }
+
     pub fn task_retry(
         &mut self,
         scope: &TaskScope,
@@ -797,7 +810,7 @@ impl<'a> TaskTx<'a> {
         let seq = scope.agent_seq().clone();
         let workspaces: std::collections::BTreeSet<u32> = self
             .store(&seq)
-            .list_all()?
+            .list_runnable()?
             .iter()
             .map(|task| task.workspace_id)
             .collect();

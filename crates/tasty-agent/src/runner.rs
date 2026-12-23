@@ -681,6 +681,7 @@ mod tests {
             attempt: None,
             route: None,
             skip: None,
+            run: None,
         }
     }
 

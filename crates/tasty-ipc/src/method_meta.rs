@@ -876,6 +876,8 @@ pub const DEBUG_METHODS: &[(&str, MethodMeta)] = &[
         "network.debug_outbox_push",
         local_only(MethodEffect::Mutate),
     ),
+    // task 실행 창구를 손으로 부른다.
+    ("debug.task_runs", local_only(MethodEffect::Mutate)),
     ("debug.inject_mouse", local_only(MethodEffect::Mutate)),
     ("debug.inject_key", local_only(MethodEffect::Mutate)),
     // 텍스트는 키와 별도 이벤트이므로 egui-key만으로 TextEdit에 입력할 수 없다.

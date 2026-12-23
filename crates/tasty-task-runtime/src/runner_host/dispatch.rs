@@ -43,6 +43,16 @@ impl From<&str> for DispatchFailure {
     }
 }
 
+/// reduce 실행이 입력으로 받은 레코드.
+fn run_records(task: &Task) -> Result<Vec<TypedReducerInput>, String> {
+    let input = task
+        .input_snapshot
+        .as_ref()
+        .map(|s| s.value.to_internal())
+        .unwrap_or_default();
+    TypedReducerInput::from_records(&input[tasty_agent::task::task_run::REDUCE_RECORDS])
+}
+
 impl HostExecutor {
     /// 저장소 락 안에서는 선행 작업 결과만 읽고 문자열 치환은 락 밖에서 수행한다.
     pub(super) fn collect_task_outputs(
@@ -122,7 +132,10 @@ impl HostExecutor {
                             })
                             .collect()
                     });
-                let collected = collected?;
+                let collected = match &task.run {
+                    None => collected?,
+                    Some(_) => run_records(task)?,
+                };
                 let conflict = task
                     .contract
                     .as_ref()

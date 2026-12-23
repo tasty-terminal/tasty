@@ -96,6 +96,7 @@ fn spawn_task() -> Task {
         created_at: 0,
         started_at: None,
         finished_at: None,
+        run: None,
     }
 }
 

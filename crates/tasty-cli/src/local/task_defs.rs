@@ -58,6 +58,7 @@ pub fn refusal(reason: &Refusal) -> String {
         Refusal::NotObject => t("cli.agent.task_def_not_object").into(),
         Refusal::NamesWorkflow => t("cli.agent.task_def_names_workflow").into(),
         Refusal::NamesTasks => t("cli.agent.task_def_names_tasks").into(),
+        Refusal::ReduceInputType => t("cli.agent.task_def_reduce_input").into(),
         Refusal::NamesTaskSession => t("cli.agent.task_def_names_session").into(),
         Refusal::UnknownKey(key) => t_fmt("cli.agent.task_def_unknown_key", key),
         Refusal::MetadataNotObject => t("cli.agent.task_def_metadata_not_object").into(),

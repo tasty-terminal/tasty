@@ -117,6 +117,26 @@ fn a_definition_names_no_other_task_or_workflow() {
     assert_eq!(refers_elsewhere(&new_session), None);
 }
 
+/// 읽을 task 를 적지 않은 reduce 는 정의다. 합칠 레코드는 입력으로 받고 그 타입은 정해져 있다.
+#[test]
+fn a_reduce_definition_has_only_its_strategy() {
+    let reduce = json!({"command": {"kind": "reduce", "strategy": {"kind": "merge_json"}}});
+    assert_eq!(refers_elsewhere(&reduce), None);
+    check(&reduce).unwrap();
+    let mut typed = reduce.clone();
+    typed["input_schema"] = json!({"type": "json"});
+    assert!(matches!(
+        check(&typed).unwrap_err(),
+        TaskDefError::Invalid { reason: Refusal::ReduceInputType, location } if location == "/input_schema"
+    ));
+    let mut unknown = reduce;
+    unknown["command"]["limit"] = json!(3);
+    assert!(matches!(
+        check(&unknown).unwrap_err(),
+        TaskDefError::Invalid { location, .. } if location == "/command/limit"
+    ));
+}
+
 /// id 를 주지 않으면 내용에서 만든다. 내용에서 만든 id 의 모양은 그 내용에만 쓸 수 있다.
 #[test]
 fn an_id_of_the_content_form_belongs_to_that_content() {

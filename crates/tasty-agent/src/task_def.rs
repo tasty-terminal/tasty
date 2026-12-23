@@ -54,8 +54,10 @@ pub enum Refusal {
     NotObject,
     /// 하위 workflow 호출은 다른 workflow 를 가리킨다.
     NamesWorkflow,
-    /// `reduce` 는 읽을 task 를 가리킨다.
+    /// `reduce` 가 읽을 task 를 적었다(`inputs`).
     NamesTasks,
+    /// `reduce` 의 입력 타입은 정해져 있다.
+    ReduceInputType,
     /// 다른 task 의 세션을 쓰는 agent task 다.
     NamesTaskSession,
     /// 정의에 없는 키다.
@@ -82,6 +84,9 @@ impl fmt::Display for Refusal {
             Self::NotObject => write!(f, "must be a JSON object"),
             Self::NamesWorkflow => write!(f, "a workflow call names another workflow"),
             Self::NamesTasks => write!(f, "a reduce task names the tasks it reads"),
+            Self::ReduceInputType => {
+                write!(f, "a reduce task takes {{records}}; drop input_schema")
+            }
             Self::NamesTaskSession => {
                 write!(f, "a session taken from another task names that task")
             }
@@ -152,13 +157,15 @@ fn invalid(reason: Refusal, location: impl Into<String>) -> TaskDefError {
 
 /// 내용이 다른 task 나 workflow 를 가리켜 task 정의가 될 수 없으면 그 까닭과 위치.
 ///
-/// 하위 workflow 호출(`kind: workflow`), 다른 task 의 결과를 모으는 `reduce`, 다른 task 의 세션을 쓰는
+/// 하위 workflow 호출(`kind: workflow`), 읽을 task 를 적은 `reduce`(`inputs`), 다른 task 의 세션을 쓰는
 /// agent task 가 그렇다. 이런 것은 workflow 정의의 자리에 남는다.
 pub fn refers_elsewhere(content: &Value) -> Option<(Refusal, &'static str)> {
     let command = content.get("command")?;
     match command.get("kind").and_then(Value::as_str)? {
         "workflow" => Some((Refusal::NamesWorkflow, "/command")),
-        "reduce" => Some((Refusal::NamesTasks, "/command")),
+        "reduce" => command
+            .get("inputs")
+            .map(|_| (Refusal::NamesTasks, "/command")),
         "agent" => {
             let from_task =
                 command.pointer("/session/kind").and_then(Value::as_str) == Some("from_task");
@@ -170,6 +177,11 @@ pub fn refers_elsewhere(content: &Value) -> Option<(Refusal, &'static str)> {
 
 /// 내용이 task 정의인지 본다.
 pub fn check(content: &Value) -> Result<(), TaskDefError> {
+    read_content(content).map(drop)
+}
+
+/// 내용을 검사하고 읽는다. `reduce` 는 합칠 레코드를 입력으로 받으므로 `inputs` 가 빈 채로 읽힌다.
+pub(crate) fn read_content(content: &Value) -> Result<GraphTaskSpec, TaskDefError> {
     if !content.is_object() {
         return Err(invalid(Refusal::NotObject, ""));
     }
@@ -188,6 +200,14 @@ pub fn check(content: &Value) -> Result<(), TaskDefError> {
     // 자리의 형식으로 읽어 본다. 자리에만 있는 키는 위에서 걸렀으므로 여기서 걸리는 것은 내용이다.
     let mut slot = content.clone();
     slot["id"] = Value::String("task".into());
+    let reduces = content.pointer("/command/kind").and_then(Value::as_str) == Some("reduce");
+    if reduces {
+        if content.get("input_schema").is_some() {
+            return Err(invalid(Refusal::ReduceInputType, "/input_schema"));
+        }
+        slot["command"]["inputs"] = Value::Array(Vec::new());
+    }
+    let command = slot.get("command").cloned();
     if let Some(fields) = slot.as_object_mut() {
         fields.retain(|key, _| !PLACEMENT_KEYS.contains(&key.as_str()));
     }
@@ -210,7 +230,7 @@ pub fn check(content: &Value) -> Result<(), TaskDefError> {
             return Err(invalid(reason, e.path));
         }
     }
-    if let Some((location, message)) = content.get("command").and_then(command_unread_key) {
+    if let Some((location, message)) = command.as_ref().and_then(command_unread_key) {
         return Err(invalid(
             Refusal::Detail(message),
             format!("/command{location}"),
@@ -229,7 +249,7 @@ pub fn check(content: &Value) -> Result<(), TaskDefError> {
             format!("/metadata/{key}"),
         ));
     }
-    Ok(())
+    Ok(spec)
 }
 
 /// 키를 정렬한 JSON 글. 같은 내용은 키를 적은 순서와 관계없이 같은 글이 된다.

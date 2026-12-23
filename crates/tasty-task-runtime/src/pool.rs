@@ -880,13 +880,44 @@ impl PoolManager {
     /// 쓰는 동안 그 surface 가 닫혔으면 그 배정은 끝난 것이라, 지우지 못했어도 풀로 돌려주고 반납한 것으로
     /// 답한다.
     pub fn release_terminal(&self, pool: &str, element_id: &str) -> Result<(), NotReleased> {
+        self.release_written(pool, element_id, Owner::is_terminal)
+    }
+
+    /// [`Self::release`] 와 같되, 배정 표 파일에서 그 배정을 지운 뒤에만 반납한 것으로 답한다. 지우지 못했으면
+    /// 배정은 `owner` 의 것으로 남는다. 그 배정을 다른 주인에게 옮기거나 반납하는 중이면 기다리지 않고
+    /// [`NotReleased::NotSaved`] 로 답한다. 어느 쪽이든 다시 부르면 된다.
+    pub fn release_saved(
+        &self,
+        pool: &str,
+        element_id: &str,
+        owner: &Owner,
+    ) -> Result<(), NotReleased> {
+        let moving = self
+            .state()
+            .pools
+            .get(pool)
+            .and_then(|p| p.assigned.get(element_id))
+            .is_some_and(|a| a.phase == Phase::Moving && &a.owner == owner);
+        if moving {
+            return Err(NotReleased::NotSaved);
+        }
+        self.release_written(pool, element_id, |held| held == owner)
+    }
+
+    /// 배정 표 파일에서 지운 뒤에 반납하는 본체.
+    fn release_written(
+        &self,
+        pool: &str,
+        element_id: &str,
+        allowed: impl Fn(&Owner) -> bool,
+    ) -> Result<(), NotReleased> {
         let turn = recover_mutex(self.inner.persist.lock());
         let mut state = self.state();
         let Some(a) = state
             .pools
             .get_mut(pool)
             .and_then(|p| p.assigned.get_mut(element_id))
-            .filter(|a| a.phase == Phase::Held && a.owner.is_terminal())
+            .filter(|a| a.phase == Phase::Held && allowed(&a.owner))
         else {
             return Err(NotReleased::NotHeld);
         };
@@ -1039,12 +1070,12 @@ impl PoolManager {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NotHeld;
 
-/// 터미널의 반납이 되지 않은 이유.
+/// 파일에서 지운 뒤에 답하는 반납이 되지 않은 이유.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NotReleased {
-    /// 터미널이 쥔 배정이 아니다.
+    /// 그 주인이 쥔 배정이 아니다.
     NotHeld,
-    /// 배정 표 파일에서 지우지 못했다. 배정은 그 터미널의 것으로 남아 있다.
+    /// 배정 표 파일에서 지우지 못했다. 배정은 그 주인의 것으로 남아 있다.
     NotSaved,
 }
 

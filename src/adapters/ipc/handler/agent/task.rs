@@ -9,8 +9,7 @@ use tasty_agent::task::{
     Completion, CompletionOutcome, TaskCreateOpts, TaskDeleteOpts, TaskPurgeFilter,
 };
 use tasty_agent::{
-    DispatchHandle, OnFailure, PollSpecRef, ReducerStrategy, Task, TaskCommand, TaskId, TaskResult,
-    TaskState, extract_paths, reduce_with_custom, run_custom_shell,
+    DispatchHandle, OnFailure, PollSpecRef, Task, TaskCommand, TaskId, TaskResult, TaskState,
 };
 use tasty_ipc::caller::CallerContext;
 use tasty_ipc::protocol::JsonRpcResponse;
@@ -18,7 +17,7 @@ use tasty_task_runtime::task::{task_phase, task_phase_with_handle};
 
 use super::super::memory::mark_durability;
 use super::task_graph_view::{graph_response, workflow_response, workflow_summary_json};
-use super::{agent_err_to_response, now_ms, reply_task, task_id_param};
+use super::{now_ms, reply_task, task_id_param};
 
 /// 요청의 명령(`command` 와 inline fallback 의 명령)에 적힌 `workspace_id` 의 자리. 없으면 없다.
 fn command_workspace_key(params: &Value) -> Option<&'static str> {
@@ -783,66 +782,6 @@ pub fn handle_workflow_get(
     )
 }
 
-pub fn handle_task_reduce(
-    core: &AppServices,
-    engine: &mut EngineMut<'_>,
-    _caller: &CallerContext,
-    id: Value,
-    params: &Value,
-) -> JsonRpcResponse {
-    let workspace_id = match super::workspace_or_workflow(core, params, &id) {
-        Ok(w) => w,
-        Err(e) => return e,
-    };
-    let inputs: Vec<TaskId> = match params.get("inputs").and_then(|v| v.as_array()) {
-        Some(arr) if !arr.is_empty() => arr
-            .iter()
-            .filter_map(|v| v.as_str().map(|s| s.to_string()))
-            .collect(),
-        _ => {
-            return JsonRpcResponse::invalid_params(
-                id,
-                "Missing or empty 'inputs' (array of task ids)",
-            );
-        }
-    };
-    let strategy_val = match params.get("strategy") {
-        Some(v) => v.clone(),
-        None => return JsonRpcResponse::invalid_params(id, "Missing 'strategy'"),
-    };
-    let strategy: ReducerStrategy = match serde_json::from_value(strategy_val) {
-        Ok(s) => s,
-        Err(e) => {
-            return JsonRpcResponse::invalid_params(id, format!("invalid 'strategy': {e}"));
-        }
-    };
-    let extract_path = params
-        .get("extract_path")
-        .and_then(|v| v.as_str())
-        .map(str::to_string);
-
-    let scope = engine.task_scope.clone();
-    reply_task(
-        core,
-        id,
-        params,
-        move |tx| tx.task_reduce_collect(&scope, workspace_id, &inputs),
-        move |_, id, collected| {
-            // 경로가 없는 입력도 버리지 않고 null과 경고로 남긴 뒤 나머지를 합친다.
-            let (collected, warnings) = extract_paths(&collected, extract_path.as_deref());
-
-            // custom shell의 입출력 동안 저장소 잠금을 잡지 않는다.
-            let result = reduce_with_custom(&strategy, &collected, run_custom_shell);
-            match result {
-                Ok(value) => {
-                    JsonRpcResponse::success(id, json!({ "value": value, "warnings": warnings }))
-                }
-                Err(e) => agent_err_to_response(id, e),
-            }
-        },
-    )
-}
-
 /// 호스트 러너를 시작·중지하거나 상태를 조회한다. 러너는 호스트에 하나이고 workspace 를 받지 않는다.
 /// 이미 시작/중지된 경우는 그대로 둔다.
 /// stop 은 정지를 요청하고 바로 응답한다. 러너가 아직 끝나지 않았으면 `state` 가 `stopping` 이다.
@@ -1338,6 +1277,7 @@ mod graph_edge_tests {
             attempt: None,
             route: None,
             skip: None,
+            run: None,
         }
     }
 
@@ -1437,7 +1377,7 @@ mod graph_edge_tests {
         let mut reducer = task("reduce", "reduce-ab", TaskState::Succeeded);
         reducer.command = TaskCommand::Reduce {
             inputs: vec!["a".to_string(), "b".to_string()],
-            strategy: ReducerStrategy::All,
+            strategy: tasty_agent::ReducerStrategy::All,
         };
 
         let tasks = vec![a, b, fb_target, main, reducer];
@@ -1640,6 +1580,7 @@ mod state_filter_tests {
             attempt: None,
             route: None,
             skip: None,
+            run: None,
         }
     }
 

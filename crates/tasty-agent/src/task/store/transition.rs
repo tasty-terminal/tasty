@@ -105,6 +105,10 @@ impl TaskStore<'_> {
         task: &Task,
         now_ms: u64,
     ) -> Result<Vec<Task>> {
+        // 실행 기록은 다른 task 와 관계가 없다.
+        if task.run.is_some() {
+            return Ok(Vec::new());
+        }
         let id = &task.id;
         let new_state = task.state.clone();
         let mut transitioned = Vec::new();

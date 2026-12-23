@@ -48,6 +48,7 @@ fn task(command: TaskCommand, contract: Value) -> Task {
         attempt: None,
         route: None,
         skip: None,
+        run: None,
     }
 }
 

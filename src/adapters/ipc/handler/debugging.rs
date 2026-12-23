@@ -17,6 +17,8 @@ pub(crate) mod debug_plugin;
 #[cfg(debug_assertions)]
 pub(super) mod debug_state;
 #[cfg(debug_assertions)]
+pub(super) mod debug_task_runs;
+#[cfg(debug_assertions)]
 pub(super) mod debug_terminal;
 #[cfg(all(debug_assertions, feature = "gui"))]
 pub(super) mod debug_webview_overlay;

@@ -68,6 +68,7 @@ fn plain_task(id: &str) -> Task {
         created_at: 0,
         started_at: None,
         finished_at: None,
+        run: None,
     }
 }
 

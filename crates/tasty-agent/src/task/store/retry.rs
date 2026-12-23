@@ -55,6 +55,9 @@ impl TaskStore<'_> {
         task.accepted = None;
         task.route = None;
         task.skip = None;
+        if task.run.is_some() {
+            return self.retry_run(task);
+        }
         self.put(&task)?;
 
         // readiness 즉시 평가 — deps 가 이미 종결(예: 여전히 실패/skip 상태)이면 이 자리에서

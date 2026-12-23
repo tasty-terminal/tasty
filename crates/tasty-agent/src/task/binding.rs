@@ -283,6 +283,104 @@ pub fn field_may_be_absent(contract: &TaskContract, field: &str) -> bool {
     }
 }
 
+/// 실행 기록의 정의에서 입력·출력 타입과 mapping 을 검사한다. 값은 요청이 주므로 필드를 채우는 자리는
+/// 보지 않는다.
+pub(crate) fn check_run_inputs(
+    task_id: &str,
+    contract: &TaskContract,
+    command: &TaskCommand,
+) -> Result<(), TaskFailure> {
+    let (defs, input) = (contract.defs(), contract.input_schema());
+    check_element_inputs(&defs, &input)
+        .map_err(|why| input_failure(why, "/input_schema".into()))?;
+    if let Some(why) = contract
+        .output_schema
+        .as_ref()
+        .and_then(|output| pool::misplaced_element(&defs, output, false))
+    {
+        return Err(input_failure(why, "/output_schema".into()));
+    }
+    // reduce 의 입력은 합칠 레코드이고 러너가 바로 읽는다.
+    if matches!(command, TaskCommand::Reduce { .. }) {
+        return match &contract.input_mapping {
+            Some(mapping) if !mapping.is_empty() => Err(input_failure(
+                "a reduce task has no input mapping",
+                "/input_mapping".into(),
+            )),
+            _ => Ok(()),
+        };
+    }
+    check_mapping(&task_id.to_string(), &defs, &input, contract, command, "")
+}
+
+/// 실행 기록의 입력을 해석한다. 요청이 준 값에 이 실행에 이어진 풀 요소의 문서를 더해 검증한다.
+/// 실행할 수 없는 정의면 그 까닭으로 실패한다.
+pub fn resolve_run_input(
+    task: &Task,
+    contract: &TaskContract,
+    origin: &super::task_run::RunOrigin,
+    now_ms: u64,
+    elements: &impl Fn(&str) -> Option<Value>,
+) -> InputSnapshot {
+    let base_params = match &task.command {
+        TaskCommand::Custom { params, .. } => Some(params),
+        _ => None,
+    };
+    let resolved = run_value(task, contract, origin, elements).and_then(|value| {
+        let execution = resolve_execution(task, contract, &value, base_params)?;
+        Ok((value, execution))
+    });
+    let (value, execution, failure) = match resolved {
+        Ok((value, execution)) => (value, execution, None),
+        Err(failure) => (
+            TypedValue::Null,
+            ResolvedExecution::default(),
+            Some(failure),
+        ),
+    };
+    InputSnapshot {
+        resolved_at: now_ms,
+        value,
+        sources: Vec::new(),
+        execution,
+        failure,
+    }
+}
+
+fn run_value(
+    task: &Task,
+    contract: &TaskContract,
+    origin: &super::task_run::RunOrigin,
+    elements: &impl Fn(&str) -> Option<Value>,
+) -> Result<TypedValue, TaskFailure> {
+    if let Some(why) = &origin.refused {
+        return Err(why.clone());
+    }
+    let mut value = origin.input.clone();
+    for field in origin.elements.keys() {
+        let at = format!("/input/{}", escape(field));
+        let document = pool::read(&task.id, elements, field, &at)?;
+        if value.is_null() {
+            value = Value::Object(Map::new());
+        }
+        let Value::Object(fields) = &mut value else {
+            return Err(input_failure(
+                format!("task {}: the input is not an object", task.id),
+                "/input".into(),
+            ));
+        };
+        fields.insert(field.clone(), document);
+    }
+    contract
+        .defs()
+        .validate_typed(&contract.input_schema(), &value)
+        .map_err(|mut e| {
+            e.path = format!("/input{}", e.path);
+            let at = e.path.clone();
+            typed_failure(Some(&task.id), e, at, None)
+        })
+}
+
 /// 이 task 가 실행 전에 입력을 해석해야 하는가. unit 입력에 binding·mapping 이 없으면
 /// 해석할 것이 없다.
 pub fn needs_input(contract: &TaskContract) -> bool {

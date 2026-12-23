@@ -23,6 +23,9 @@ use crate::pool::Owner;
 
 /// task 가 풀 요소를 입력으로 받는가.
 pub(crate) fn wants_elements(task: &Task) -> bool {
+    if let Some(run) = &task.run {
+        return !run.elements.is_empty();
+    }
     task.contract
         .as_ref()
         .is_some_and(|c| !element_inputs(c).is_empty())
@@ -222,12 +225,15 @@ pub(crate) fn settle_task_elements(
         }
     }
     let succeeded = task.state == TaskState::Succeeded;
-    let others = if succeeded {
+    // 실행 기록에는 받는 task 가 없다. 요청이 남기라고 한 요소만 그 실행의 것으로 둔다.
+    let keeps =
+        |slot: &String| succeeded && task.run.as_ref().is_some_and(|run| run.keep.contains(slot));
+    let others = if succeeded && task.run.is_none() {
         store.list(workspace_id)?
     } else {
         Vec::new()
     };
-    for h in held {
+    for h in held.into_iter().filter(|h| !keeps(&h.slot)) {
         let from = Owner::task(workspace_id, task_id, &h.slot);
         let receivers: Vec<(&Task, &String)> = others
             .iter()
@@ -293,10 +299,17 @@ pub(crate) fn release_own_holdings(
     task_id: &str,
 ) -> tasty_agent::Result<()> {
     settle_task_elements(&mut *mem, ops, workspace_id, task_id, false)?;
+    let id = task_id.to_string();
+    let seq = AtomicU64::new(0);
+    // 성공한 실행 기록의 요소는 위에서 다 정했다. 남은 것은 요청이 남기라고 한 것이다.
+    let settled = TaskStore::new(&mut *mem, HOST_OWNER, &seq)
+        .get(workspace_id, &id)?
+        .is_some_and(|t| t.run.is_some() && t.state == TaskState::Succeeded);
     // 끝나지 않은 채 정리되는 회차(재시작 뒤 이어 가지 못하는 것)의 요소는 위에서 남는다. 여기서 돌려준다.
     // 받는 task 로 넘기는 것을 쓰지 못해 이어 둔 요소는 건드리지 않는다.
-    ops.give_back_all(workspace_id, task_id);
-    let id = task_id.to_string();
+    if !settled {
+        ops.give_back_all(workspace_id, task_id);
+    }
     tasty_agent::budget::LedgerStore::new(&mut *mem, HOST_OWNER)
         .transact(|l| tasty_agent::budget::runner_forget(l, workspace_id, &id))
         .map(drop)

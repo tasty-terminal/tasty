@@ -33,6 +33,7 @@ fn task(id: &str, command: TaskCommand, contract: Option<TaskContract>) -> Task 
         attempt: None,
         route: None,
         skip: None,
+        run: None,
     }
 }
 

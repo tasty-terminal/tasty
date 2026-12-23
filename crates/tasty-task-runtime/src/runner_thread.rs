@@ -531,7 +531,9 @@ pub(crate) fn count_ready_running_in(
 ) -> Result<(u32, u32), String> {
     {
         let store = TaskStore::new(mem, HOST_OWNER, seq);
-        let tasks = store.list(workspace_id).map_err(|e| e.to_string())?;
+        let tasks = store
+            .list_runnable_in(workspace_id)
+            .map_err(|e| e.to_string())?;
         let r = tasks
             .iter()
             .filter(|t| matches!(t.state, TaskState::Ready))
@@ -1016,7 +1018,7 @@ fn tick_snapshot(
     let seq = ctx.agent_seq.clone();
     let listed = ctx.with_memory(move |mem| {
         let store = TaskStore::new(mem, HOST_OWNER, seq.as_ref());
-        store.list(workspace_id)
+        store.list_runnable_in(workspace_id)
     });
     let e = match listed {
         Ok(tasks) => {

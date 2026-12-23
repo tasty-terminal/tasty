@@ -56,6 +56,7 @@ fn running_task() -> Task {
         attempt: None,
         route: None,
         skip: None,
+        run: None,
     }
 }
 

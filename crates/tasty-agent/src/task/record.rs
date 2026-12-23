@@ -57,6 +57,8 @@ pub(crate) struct TaskWire {
     skip: Option<SkipReason>,
     #[serde(default)]
     created_by_surface: Option<u32>,
+    #[serde(default)]
+    run: Option<Box<super::task_run::RunOrigin>>,
 }
 
 impl TryFrom<TaskWire> for Task {
@@ -87,6 +89,7 @@ impl TryFrom<TaskWire> for Task {
             route,
             skip,
             created_by_surface,
+            run,
         } = wire;
         let input_snapshot = match (input_snapshot, &contract) {
             (None, _) => None,
@@ -132,6 +135,7 @@ impl TryFrom<TaskWire> for Task {
             route,
             skip,
             created_by_surface,
+            run,
         })
     }
 }
