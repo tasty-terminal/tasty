@@ -92,13 +92,28 @@ impl App {
         }
         for (client, msg) in outcome.list_dir_requests {
             let ListDirRequestMsg::ListDirRequest { request_id, .. } = msg;
-            server::push_list_dir_result(&hub, client, request_id, Err(refusal.clone()));
+            // 중단 전에 접수한 조회의 답을 앞지르지 않도록 같은 줄로 답한다.
+            let reason = refusal.clone();
+            self.host_jobs.query(
+                &hub,
+                client,
+                move || Err(reason),
+                move |hub, result| server::push_list_dir_result(hub, client, request_id, result),
+            );
         }
         for (client, msg) in outcome.git_query_requests {
             let GitQueryRequestMsg::GitQueryRequest {
                 request_id, kind, ..
             } = msg;
-            server::push_git_query_result(&hub, client, request_id, kind, Err(refusal.clone()));
+            let reason = refusal.clone();
+            self.host_jobs.query(
+                &hub,
+                client,
+                move || Err(reason),
+                move |hub, result| {
+                    server::push_git_query_result(hub, client, request_id, kind, result);
+                },
+            );
         }
         for (client, msg) in outcome.capture_uploads {
             if let CaptureUploadMsg::CaptureCommit { upload_id, .. } = msg {
@@ -156,6 +171,7 @@ impl App {
         }
         for &client in &outcome.disconnected {
             self.remote_file_jobs.forget_client(client);
+            self.host_jobs.forget_client(client);
             crate::remote::agent_children::disconnect(client);
         }
         release.disconnected = outcome.disconnected;

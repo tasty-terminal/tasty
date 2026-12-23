@@ -122,6 +122,13 @@ pub(crate) fn apply_file_picker_result(
         origin_surface_id,
         policy,
     ) {
+        // OS 열기는 결과가 나중에 온다. 열지 못한 핸들러를 최근 선택에 남기지 않도록 요청에 실어 보낸다.
+        if matches!(handler.action, crate::file::handler::HandlerAction::System)
+            && let Some(open) = state.pending_os_opens.last_mut()
+        {
+            open.picked = Some(handler_id);
+            return;
+        }
         state.record_file_handler_pick(&handler_id);
     }
 }

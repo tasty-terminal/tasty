@@ -317,7 +317,7 @@ pub fn all_defs() -> &'static [PopupDef] {
                 sizer: Some(crate::adapters::ui::notices::info_modal::info_modal_sizer),
                 drag_region: None,
                 on_open: None,
-                draw_fn: |ui, state, _, cx| crate::adapters::ui::notices::info_modal::draw_info_modal(ui, &mut state.dialogs.permission_settings_requested, cx),
+                draw_fn: |ui, state, _, cx| crate::adapters::ui::notices::info_modal::draw_info_modal(ui, &mut state.dialogs.permission_settings_requested, &mut state.pending_os_opens, cx),
                 #[cfg(debug_assertions)]
                 debug_payload: None,
                 on_close: Some(crate::adapters::ui::notices::info_modal::on_close_info_modal),

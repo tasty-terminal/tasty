@@ -272,3 +272,39 @@ fn a_picker_from_another_surface_keeps_the_first_picker_and_its_run() {
     shown.sort();
     assert_eq!(shown, vec!["/a.zzz".to_string(), "/b.zzz".to_string()]);
 }
+
+/// OS 열기는 메인 루프에서 하지 않고 요청으로 남긴다. 결과가 오기 전에는 실행이 끝나지 않고 고른 핸들러도
+/// 최근 선택에 들어가지 않는다.
+#[test]
+fn a_system_open_is_left_to_the_worker() {
+    let (mut core, _) = build_test_core();
+    let (mut state, mut session) = crate::state::tests::test_state();
+    let mut engine = session.borrow_mut();
+    tasty_utils::loop_thread::mark();
+    let chosen = engine
+        .runtime
+        .file_handler
+        .all_handlers()
+        .into_iter()
+        .find(|handler| matches!(handler.action, HandlerAction::System))
+        .expect("a host System handler");
+    let run = begin("file_handler.dispatch", None, serde_json::Value::Null);
+    let before = state.file_handler_recent.list().len();
+    super::apply_file_picker_result(
+        &mut core,
+        &mut state,
+        &mut engine,
+        DispatchTarget::File(FileTarget::new("/a.txt")),
+        crate::state::FileHandlerPickerResult::Selected(chosen.id.clone()),
+        None,
+        policy(FileDispatchOrigin::User, run),
+    );
+    let [open] = state.pending_os_opens.as_slice() else {
+        panic!("one open is asked for: {:?}", state.pending_os_opens);
+    };
+    assert!(open.uri.starts_with("file://"), "{}", open.uri);
+    assert!(open.failure.is_some(), "the user is told of a failure");
+    assert_eq!((open.run, &open.picked), (Some(run), &Some(chosen.id)));
+    assert_eq!(state_of(run).0, "running");
+    assert_eq!(state.file_handler_recent.list().len(), before);
+}

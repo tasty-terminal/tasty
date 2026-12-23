@@ -490,6 +490,10 @@ pub struct MainViewState {
     #[cfg(feature = "gui")]
     pub(crate) pending_handler_ipc: Vec<(String, crate::file::format::FileTarget, Option<u64>)>,
 
+    /// OS 기본 프로그램으로 열 요청. App이 worker에 넘기고 결과를 이 창에 알린다.
+    #[cfg(feature = "gui")]
+    pub(crate) pending_os_opens: Vec<crate::app::files::os_open::WindowOpen>,
+
     /// 사용자가 선택한 파일 처리기 이력. 창을 만들 때 공용 파일에서 읽고 선택할 때마다 저장한다.
     #[cfg(feature = "gui")]
     pub(crate) file_handler_recent: crate::file::handler::recent::RecentPicks,

@@ -35,6 +35,7 @@ impl App {
         self.process_plugin_ipc_calls();
         // 전달한 호출의 답은 위에서 확정된다.
         self.finish_handler_ipc_while_halted();
+        self.finish_os_opens_while_halted();
         let deadline = self.halted_wake_deadline();
         // 기한을 구하면서 GTK를 처리하므로 그때 들어온 메뉴 이벤트까지 본다.
         self.poll_halted_tray_menu();

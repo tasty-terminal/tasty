@@ -617,7 +617,7 @@ view 는 `FilePickerProps` 만 받고 `FilePickerAction` 만 돌려주므로 상
   `src/app/engine_action.rs`의 원 projection에 묶인 `ListDirectory` → `src/remote/state.rs`의 pending list 큐.
 - 원격 전송(client): `src/app/attach/attach_client/forward.rs`(조회 전달), `src/app/attach/attach_client/wire/list_dir.rs`(`parse_list_dir_result`), `src/app/attach/attach_client/output/apply_event.rs`(`MirrorEvent::ListDirResult` 적용, 항목 변환은 `output/remote_entry.rs`).
 - 원격 수신(server): `crates/tasty-attach-host/src/stream_hub.rs`(`ListDirRequestMsg`, `pump_inbound`
-  분류), `src/remote/server/content_queries.rs`(`handle_list_dir_request`, `list_dir_for_request`,
+  분류), `src/remote/server/content_queries.rs`(`handle_list_dir_request`, `list_dir`,
   `list_dir_entries_wire_capped`, 항목 하나는 `content_queries/list_dir_wire.rs` 의 `list_dir_entry_wire`/`LIST_DIR_ENTRIES_BYTE_BUDGET`). GUI
   (`src/app/event_handler.rs::apply_list_dir_request_msg`)와 headless(`src/boot/headless_stream.rs`) 양쪽
   진입점에서 동일 서버 로직을 호출.

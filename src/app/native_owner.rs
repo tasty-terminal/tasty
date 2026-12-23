@@ -254,6 +254,7 @@ impl NativeOwner {
         let thread = std::thread::Builder::new()
             .name("tasty-session-owner".into())
             .spawn(move || {
+                tasty_utils::loop_thread::mark();
                 let mut deadline: Option<std::time::Instant> = None;
                 loop {
                     if let Some(at) = deadline {

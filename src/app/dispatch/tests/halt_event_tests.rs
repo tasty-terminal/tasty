@@ -2,7 +2,7 @@
 //! 메뉴를 잰다. App 시험의 조건은 `plugin_popup_ipc_tests.rs` 머리말과 같다.
 
 use super::app_level::{PLUGIN, app, drain_results};
-use super::halt_round_tests::{round, settle, turn};
+use super::halt_round_tests::{reached, round, settle, turn};
 use super::halt_waiter_tests::{admit_a_remote_tab, engine_of, structural_results};
 use crate::app::App;
 use crate::app::attach::attach_client::pending::PendingMirrorInstall;
@@ -11,6 +11,8 @@ use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 use tasty_ipc::stream::{StreamControl, StreamFrame, StreamTag, StructuralOp};
 use tasty_ipc::stream_hub::{PushResult, StreamInbound};
+
+const LIMIT: Duration = Duration::from_secs(30);
 
 macro_rules! alone {
     ($name:literal) => {
@@ -517,6 +519,8 @@ fn remote_queries_sent_after_the_halt_are_refused() {
     let hub = app.stream_hub.clone();
     let client = hub.alloc_id();
     let frames = hub.register(client);
+    // 중단 전에 접수한 조회가 아직 끝나지 않았다.
+    let earlier = app.host_jobs.hold_queries(client);
     let refusal = halt(&mut app);
     let requests = [
         json!({"event": "list_dir_request", "request_id": 1, "dir": ""}),
@@ -537,9 +541,22 @@ fn remote_queries_sent_after_the_halt_are_refused() {
         );
     }
     round(&mut events, &mut app);
-    let answers: Vec<Value> = std::iter::from_fn(|| frames.try_recv().ok())
-        .map(|frame| serde_json::from_slice(&frame.payload).expect("json"))
+    let parse =
+        |frame: StreamFrame| -> Value { serde_json::from_slice(&frame.payload).expect("json") };
+    let mut answers: Vec<Value> = std::iter::from_fn(|| frames.try_recv().ok())
+        .map(parse)
         .collect();
+    assert_eq!(
+        answers.len(),
+        3,
+        "a query passed the earlier one: {answers:?}"
+    );
+    drop(earlier);
+    for id in [1, 2] {
+        let answer = parse(frames.recv_timeout(LIMIT).expect("a refusal"));
+        assert_eq!(answer["request_id"], id, "{answer}");
+        answers.push(answer);
+    }
     let answer = |event: &str| {
         answers
             .iter()
@@ -680,4 +697,74 @@ fn a_capture_accepted_before_the_halt_is_still_answered() {
         assert!(path.ends_with(&format!("{upload_id}.png")), "{path}");
     }
     assert_eq!(answers[1]["reason"], refusal);
+}
+
+/// 중단 전에 시작한 OS 열기는 끝나면 플러그인에 답하고 run을 끝낸다. 시작하지 않은 열기는 중단 사유로 끝낸다.
+#[test]
+fn os_opens_end_after_the_halt() {
+    use crate::app::files::os_open::WindowOpen;
+    alone!("os_opens_end_after_the_halt");
+    let mut events = crate::x11_test_loop::x11_event_loop();
+    let mut app = app(&events);
+    let (release, wait) = std::sync::mpsc::channel::<()>();
+    let wait = std::sync::Arc::new(std::sync::Mutex::new(wait));
+    app.os_opens.set_opener(move |_| {
+        // 놓으면 송신 쪽이 사라져 끝난다.
+        assert!(wait.lock().expect("the gate").recv().is_err());
+        true
+    });
+    let ask = |app: &mut App, run: u64| {
+        let (state, _) = app.engines_mut().sessions().next().expect("session");
+        state.pending_os_opens.push(WindowOpen {
+            uri: "https://example.com".into(),
+            failure: None,
+            run: Some(run),
+            picked: None,
+        });
+    };
+    let [started, unsent] =
+        [(); 2].map(|()| crate::request_runs::begin("file_handler.dispatch", None, Value::Null));
+    ask(&mut app, started);
+    app.poll_os_opens();
+    let manager = app.plugin_manager.as_mut().expect("manager");
+    let stub = manager.attach_caller_stub_for_test(PLUGIN);
+    manager.queue_plugin_call_for_test(PLUGIN, 7, "webview.open_external", json!({}));
+    let call = manager.take_pending_plugin_calls().remove(0);
+    app.open_for_plugin("https://example.com".into(), call);
+    ask(&mut app, unsent);
+    let refusal = halt(&mut app);
+    round(&mut events, &mut app);
+    assert_eq!(state_of(unsent), failed(&refusal));
+    assert_eq!(state_of(started).0, "running", "the open has not ended");
+
+    drop(release);
+    let mut answers = Vec::new();
+    assert!(
+        reached(&mut events, &mut app, LIMIT, || {
+            answers.extend(stub.drain_requests().into_iter().map(|(_, reply)| reply));
+            !answers.is_empty() && state_of(started).0 != "running"
+        }),
+        "an ended open was not collected"
+    );
+    assert_eq!(state_of(started).0, "succeeded");
+    assert_eq!(answers.len(), 1, "{answers:?}");
+    assert_eq!(answers[0]["call_id"], 7);
+    assert_eq!(answers[0]["result"]["opened"], true);
+}
+
+/// 끊긴 원격 client의 시작하지 않은 조회는 앞 조회가 끝나기 전에 버린다. 중단 중에도 같다.
+#[test]
+fn a_gone_client_leaves_no_waiting_query() {
+    alone!("a_gone_client_leaves_no_waiting_query");
+    let mut events = crate::x11_test_loop::x11_event_loop();
+    let mut app = app(&events);
+    for halted in [false, true] {
+        if halted {
+            halt(&mut app);
+        }
+        let waiting = crate::app::requests_in::halted_requests::samples::WaitingQuery::new(&app);
+        waiting.disconnect(&app);
+        round(&mut events, &mut app);
+        waiting.assert_dropped();
+    }
 }

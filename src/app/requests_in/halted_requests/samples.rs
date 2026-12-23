@@ -146,7 +146,15 @@ impl Uploader {
         let now = std::time::Instant::now();
         for id in [COMMITTED, LEFT] {
             server::append_capture_upload(engine, hub, client, id, b"x", now);
-            server::begin_bulk_transfer(engine, hub, bulk, id, "a.png".into(), 1);
+            server::begin_bulk_transfer(
+                engine,
+                &Default::default(),
+                hub,
+                bulk,
+                id,
+                "a.png".into(),
+                1,
+            );
             let added = server::append_bulk_transfer(engine, hub, bulk, id, 0, b"x");
             assert!(added, "the transfer is registered");
         }
@@ -351,5 +359,47 @@ impl Viewer {
             [json!({"event": "html_failure", "id": self.read, "reason": refusal})],
             "the opened pages"
         );
+    }
+}
+
+/// 앞 조회가 끝나지 않아 시작하지 못한 조회 하나와 그 연결.
+pub(crate) struct WaitingQuery {
+    client: u32,
+    _frames: SinkReceiver,
+    _earlier: crate::remote::host_jobs::Hold,
+    /// 기다리는 조회가 송신 쪽을 쥔다. 버려지면 끊긴다.
+    held: std::sync::mpsc::Receiver<()>,
+}
+
+impl WaitingQuery {
+    pub(crate) fn new(app: &App) -> Self {
+        let hub = &app.stream_hub;
+        let client = hub.alloc_id();
+        let frames = hub.register(client);
+        let earlier = app.host_jobs.hold_queries(client);
+        let (kept, held) = std::sync::mpsc::channel::<()>();
+        let work = move || {
+            drop(kept);
+            Ok(())
+        };
+        app.host_jobs.query(hub, client, work, |_, _| {});
+        assert_eq!(held.try_recv(), Err(std::sync::mpsc::TryRecvError::Empty));
+        Self {
+            client,
+            _frames: frames,
+            _earlier: earlier,
+            held,
+        }
+    }
+
+    pub(crate) fn disconnect(&self, app: &App) {
+        app.stream_hub.unregister(self.client);
+        let client_id = self.client;
+        send(app, StreamInbound::Disconnected { client_id });
+    }
+
+    pub(crate) fn assert_dropped(&self) {
+        let gone = Err(std::sync::mpsc::TryRecvError::Disconnected);
+        assert_eq!(self.held.try_recv(), gone, "the query still waits");
     }
 }

@@ -48,18 +48,15 @@ impl App {
         }
     }
 
-    /// 사용자가 누른 열기가 실패하면 이 창에 띄울 실패 토스트를 돌려준다. 성공은 알리지 않는다.
+    /// 사용자가 누른 열기. 실패하면 이 창에 실패 토스트를 띄운다. 성공은 알리지 않는다.
     fn handle_open_uri(
-        &self,
-        uri: &str,
+        &mut self,
+        modal_id: winit::window::WindowId,
+        uri: String,
         failure_key: &str,
-    ) -> Option<(String, crate::adapters::ui::ToastKind)> {
-        let opened = crate::terminal_link::open_uri(uri);
-        if !opened {
-            tracing::warn!("plugins modal: open failed: {uri}");
-        }
-        crate::terminal_link::open_failure_message(opened, failure_key, uri)
-            .map(|message| (message, crate::adapters::ui::ToastKind::Error))
+    ) {
+        let failure = crate::terminal_link::open_failure_message(failure_key, &uri);
+        self.open_from_plugins_window(modal_id, uri, failure);
     }
 
     fn handle_install(
@@ -209,7 +206,6 @@ impl App {
             return;
         }
 
-        let mut pending_toasts: Vec<(String, crate::adapters::ui::ToastKind)> = Vec::new();
         let mut close_modal = false;
         let mut open_settings_plugin_tab = false;
         // Add 탭의 추가가 끝났는지. 성공하면 입력 화면으로, 실패하면 판정을 남긴 채 돌아간다.
@@ -233,10 +229,10 @@ impl App {
                     close_modal = true;
                 }
                 plugins_ui::PluginsAction::OpenInstallDir { path } => {
-                    pending_toasts.extend(self.handle_open_uri(&path, "toast.open_folder_failed"));
+                    self.handle_open_uri(modal_id, path, "toast.open_folder_failed");
                 }
                 plugins_ui::PluginsAction::OpenHomepage { url } => {
-                    pending_toasts.extend(self.handle_open_uri(&url, "toast.open_link_failed"));
+                    self.handle_open_uri(modal_id, url, "toast.open_link_failed");
                 }
                 plugins_ui::PluginsAction::Install {
                     src_path,
@@ -314,10 +310,6 @@ impl App {
             && let Some(plugins_window) = modal.as_any_mut().downcast_mut::<window::PluginsView>()
         {
             plugins_window.refresh_snapshot(snapshot);
-
-            for (msg, kind) in pending_toasts {
-                plugins_window.push_toast(msg, kind);
-            }
         }
     }
 }

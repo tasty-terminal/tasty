@@ -95,6 +95,7 @@ impl tasty_attach_host::router::HostRouter for HeadlessRouter<'_, '_> {
     fn release(&mut self, ids: &[u32]) {
         let engine = &mut self.engine;
         for &client_id in ids {
+            self.app.host_jobs.forget_client(client_id);
             engine.release_stream_client(client_id);
         }
     }
@@ -325,6 +326,7 @@ fn apply_file_requests(app: &mut App, engine: &mut EngineMut<'_>, outcome: &mut 
         let ListDirRequestMsg::ListDirRequest { request_id, dir } = msg;
         crate::remote::server::handle_list_dir_request(
             engine,
+            &app.host_jobs,
             &app.stream_hub,
             client_id,
             request_id,
@@ -385,6 +387,7 @@ fn apply_file_requests(app: &mut App, engine: &mut EngineMut<'_>, outcome: &mut 
         } = msg;
         crate::remote::server::handle_git_query_request(
             engine,
+            &app.host_jobs,
             &app.stream_hub,
             client_id,
             request_id,
@@ -402,6 +405,7 @@ fn apply_file_requests(app: &mut App, engine: &mut EngineMut<'_>, outcome: &mut 
         } = msg;
         crate::remote::server::handle_markdown_content_request(
             engine,
+            &app.host_jobs,
             &app.stream_hub,
             client_id,
             request_id,
@@ -426,6 +430,7 @@ fn apply_bulk_events(app: &mut App, engine: &mut EngineMut<'_>, outcome: &mut Pu
             } => {
                 crate::remote::server::begin_bulk_transfer(
                     engine,
+                    &app.host_jobs,
                     &app.stream_hub,
                     client_id,
                     transfer_id,
@@ -457,6 +462,7 @@ fn apply_bulk_events(app: &mut App, engine: &mut EngineMut<'_>, outcome: &mut Pu
                     crate::remote::server::resolve_bulk_transfer_dir(&engine.runtime.settings);
                 crate::remote::server::finalize_bulk_transfer(
                     engine,
+                    &app.host_jobs,
                     &app.stream_hub,
                     client_id,
                     transfer_id,

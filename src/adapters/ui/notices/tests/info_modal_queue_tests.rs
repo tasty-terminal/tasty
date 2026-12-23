@@ -587,7 +587,12 @@ fn a_passive_queue_popup_ignores_enter_and_escape() {
         (
             INFO_MODAL_ID,
             |ui, state, _, cx| {
-                super::draw_info_modal(ui, &mut state.dialogs.permission_settings_requested, cx)
+                super::draw_info_modal(
+                    ui,
+                    &mut state.dialogs.permission_settings_requested,
+                    &mut state.pending_os_opens,
+                    cx,
+                )
             },
             info_payload(
                 [Queued {
@@ -712,7 +717,12 @@ fn info_closes_on_enter(
         OwnerBody {
             id: INFO_MODAL_ID,
             draw: |ui, state, _, cx| {
-                super::draw_info_modal(ui, &mut state.dialogs.permission_settings_requested, cx)
+                super::draw_info_modal(
+                    ui,
+                    &mut state.dialogs.permission_settings_requested,
+                    &mut state.pending_os_opens,
+                    cx,
+                )
             },
             payload: &mut payload,
             keyboard: crate::adapters::ui::popup::PopupKeyboard::Keys,

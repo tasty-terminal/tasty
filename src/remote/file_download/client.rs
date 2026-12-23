@@ -3,7 +3,8 @@ use std::path::PathBuf;
 use std::sync::{LazyLock, Mutex, MutexGuard};
 pub(crate) use tasty_remote::file_download::*;
 use tasty_utils::local_path::LocalPathExt as _;
-static CLIENT: LazyLock<Mutex<Client>> = LazyLock::new(|| Mutex::new(Client::new(run_root())));
+static CLIENT: LazyLock<Mutex<Client>> =
+    LazyLock::new(|| Mutex::new(Client::new(run_root(), std::sync::Arc::new(|| {}))));
 
 /// 받은 파일을 두는 폴더. 데이터 홈을 못 찾는 환경에서는 OS 임시 폴더 아래에 둔다.
 pub(crate) fn run_root() -> PathBuf {

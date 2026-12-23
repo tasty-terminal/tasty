@@ -36,7 +36,7 @@ anyhow = "1"
 
 [features]
 # 다른 크레이트의 시험이 시도 토큰의 취소 닫기 계수를 읽고 연결 단계 사이에 끼어들게 한다.
-test-support = ["tasty-ipc/test-support"]
+test-support = ["tasty-ipc/test-support", "tasty-attach-client/test-support"]
 
 [lints]
 workspace = true

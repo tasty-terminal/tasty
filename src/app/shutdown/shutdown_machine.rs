@@ -497,7 +497,9 @@ impl App {
         let remaining = self.explorer_files.poll_shutdown()
             + self.image_jobs.poll_shutdown()
             + self.local_reads.poll_shutdown()
-            + self.workflow_reads.poll_shutdown();
+            + self.workflow_reads.poll_shutdown()
+            + self.host_jobs.poll_shutdown()
+            + self.os_opens.poll_shutdown();
         if let Some(state) = self.state.shutdown.as_mut() {
             return explorer_shutdown_wait::keep_waiting(
                 remaining,

@@ -2,6 +2,7 @@
 pub(crate) mod state;
 
 pub(crate) mod explorer_navigation;
+pub(crate) mod host_jobs;
 pub(crate) mod server;
 
 pub(crate) mod agent_children;

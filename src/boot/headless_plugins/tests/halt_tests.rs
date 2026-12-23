@@ -648,3 +648,23 @@ fn a_plugin_disabled_during_the_halt_is_not_announced() {
         assert!(!hooks.contains("halt-disabled.done"));
     }
 }
+
+/// 끊긴 원격 client의 시작하지 않은 조회는 앞 조회가 끝나기 전에 버린다. 중단 중에도 같다.
+#[test]
+fn a_gone_client_leaves_no_waiting_query() {
+    let _home = crate::test_support::IsolatedHome::new();
+    let mut rig = Rig::new();
+    rig.app.stream_wake.connect(rig.waker.stream_waker());
+    for halted in [false, true] {
+        if halted {
+            rig.app
+                .journal
+                .halt_for_test("injected publication failure");
+        }
+        let waiting =
+            crate::app::requests_in::halted_requests::samples::WaitingQuery::new(&rig.app);
+        waiting.disconnect(&rig.app);
+        rig.drain_events();
+        waiting.assert_dropped();
+    }
+}

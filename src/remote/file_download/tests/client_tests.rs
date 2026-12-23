@@ -24,9 +24,27 @@ fn view(epoch: &ConnectionEpoch, capable: bool, connected: bool) -> SessionView 
     }
 }
 
+fn client_at(root: &Path) -> Client {
+    Client::new(root.to_path_buf(), std::sync::Arc::new(|| {}))
+}
+
+/// 접수한 디스크 일이 끝나 루프가 깨어난 회전. 보낼 요청을 돌려준다.
+fn synced(client: &mut Client, sessions: &[SessionView]) -> Vec<(u32, FileDownloadMsg)> {
+    synced_at(client, sessions, Instant::now())
+}
+
+fn synced_at(
+    client: &mut Client,
+    sessions: &[SessionView],
+    now: Instant,
+) -> Vec<(u32, FileDownloadMsg)> {
+    client.settle_disk();
+    client.sync_at(sessions, now)
+}
+
 /// 보낼 요청을 서버 처리부로 답해 결과를 돌려준다. 한 번의 메인 루프 회전과 같다.
 fn turn(client: &mut Client, epoch: &ConnectionEpoch) -> usize {
-    let sends = client.sync(&[view(epoch, true, true)]);
+    let sends = synced(client, &[view(epoch, true, true)]);
     let n = sends.len();
     for (_, msg) in sends {
         let FileDownloadMsg::FileDownloadRequest {
@@ -63,7 +81,9 @@ fn fixture(size: u64) -> (tempfile::TempDir, PathBuf, Vec<u8>) {
     (dir, path, content)
 }
 
-fn runs(root: &Path) -> usize {
+/// 접수한 디스크 일이 끝난 뒤의 실행별 폴더 수.
+fn runs(client: &mut Client, root: &Path) -> usize {
+    client.settle_disk();
     std::fs::read_dir(root).map_or(0, |entries| entries.count())
 }
 
@@ -71,9 +91,9 @@ fn runs(root: &Path) -> usize {
 fn exactly_one_mib_downloads_without_asking_into_a_run_folder() {
     let (_remote, path, content) = fixture(CONFIRM_ABOVE_BYTES);
     let root = tempfile::tempdir().unwrap();
-    let mut client = Client::new(root.path().to_path_buf());
+    let mut client = client_at(root.path());
     let epoch = epoch();
-    client.sync(&[view(&epoch, true, true)]);
+    synced(&mut client, &[view(&epoch, true, true)]);
     let id = client
         .start(WS, path.to_string_lossy().into_owned())
         .unwrap();
@@ -100,9 +120,9 @@ fn exactly_one_mib_downloads_without_asking_into_a_run_folder() {
 fn one_byte_over_asks_once_and_sends_no_chunk_before_the_answer() {
     let (_remote, path, content) = fixture(CONFIRM_ABOVE_BYTES + 1);
     let root = tempfile::tempdir().unwrap();
-    let mut client = Client::new(root.path().to_path_buf());
+    let mut client = client_at(root.path());
     let epoch = epoch();
-    client.sync(&[view(&epoch, true, true)]);
+    synced(&mut client, &[view(&epoch, true, true)]);
     let id = client
         .start(WS, path.to_string_lossy().into_owned())
         .unwrap();
@@ -115,8 +135,12 @@ fn one_byte_over_asks_once_and_sends_no_chunk_before_the_answer() {
             size: CONFIRM_ABOVE_BYTES + 1
         }]
     );
-    assert!(client.sync(&[view(&epoch, true, true)]).is_empty());
-    assert_eq!(runs(root.path()), 0, "nothing is written before the answer");
+    assert!(synced(&mut client, &[view(&epoch, true, true)]).is_empty());
+    assert_eq!(
+        runs(&mut client, root.path()),
+        0,
+        "nothing is written before the answer"
+    );
     client.confirm(id);
     let events = run_until_idle(&mut client, &epoch);
     let [Event::Done { path: local, .. }] = events.as_slice() else {
@@ -129,9 +153,9 @@ fn one_byte_over_asks_once_and_sends_no_chunk_before_the_answer() {
 fn cancelling_at_the_question_sends_nothing_and_leaves_no_file() {
     let (_remote, path, _) = fixture(CONFIRM_ABOVE_BYTES + 1);
     let root = tempfile::tempdir().unwrap();
-    let mut client = Client::new(root.path().to_path_buf());
+    let mut client = client_at(root.path());
     let epoch = epoch();
-    client.sync(&[view(&epoch, true, true)]);
+    synced(&mut client, &[view(&epoch, true, true)]);
     let id = client
         .start(WS, path.to_string_lossy().into_owned())
         .unwrap();
@@ -144,35 +168,35 @@ fn cancelling_at_the_question_sends_nothing_and_leaves_no_file() {
             failure: Failure::Cancelled
         }]
     );
-    assert!(client.sync(&[view(&epoch, true, true)]).is_empty());
-    assert_eq!(runs(root.path()), 0);
+    assert!(synced(&mut client, &[view(&epoch, true, true)]).is_empty());
+    assert_eq!(runs(&mut client, root.path()), 0);
 }
 
 #[test]
 fn cancelling_mid_transfer_stops_requests_and_removes_the_partial_file() {
     let (_remote, path, _) = fixture(CHUNK_BYTES * 3);
     let root = tempfile::tempdir().unwrap();
-    let mut client = Client::new(root.path().to_path_buf());
+    let mut client = client_at(root.path());
     let epoch = epoch();
-    client.sync(&[view(&epoch, true, true)]);
+    synced(&mut client, &[view(&epoch, true, true)]);
     let id = client
         .start(WS, path.to_string_lossy().into_owned())
         .unwrap();
     turn(&mut client, &epoch); // stat
     turn(&mut client, &epoch); // first chunk
-    assert_eq!(runs(root.path()), 1);
+    assert_eq!(runs(&mut client, root.path()), 1);
     client.cancel(id);
-    assert!(client.sync(&[view(&epoch, true, true)]).is_empty());
-    assert_eq!(runs(root.path()), 0);
+    assert!(synced(&mut client, &[view(&epoch, true, true)]).is_empty());
+    assert_eq!(runs(&mut client, root.path()), 0);
 }
 
 #[test]
 fn folders_are_refused_without_creating_anything() {
     let remote = tempfile::tempdir().unwrap();
     let root = tempfile::tempdir().unwrap();
-    let mut client = Client::new(root.path().to_path_buf());
+    let mut client = client_at(root.path());
     let epoch = epoch();
-    client.sync(&[view(&epoch, true, true)]);
+    synced(&mut client, &[view(&epoch, true, true)]);
     let id = client
         .start(WS, remote.path().to_string_lossy().into_owned())
         .unwrap();
@@ -183,7 +207,7 @@ fn folders_are_refused_without_creating_anything() {
             failure: Failure::Refused(DownloadRefusal::Directory)
         }]
     );
-    assert_eq!(runs(root.path()), 0);
+    assert_eq!(runs(&mut client, root.path()), 0);
 }
 
 #[test]
@@ -195,12 +219,12 @@ fn a_server_name_with_path_parts_stays_inside_the_run_folder() {
         assert_eq!(safe_file_name(name), "download", "{name:?}");
     }
     let root = tempfile::tempdir().unwrap();
-    let mut client = Client::new(root.path().to_path_buf());
+    let mut client = client_at(root.path());
     let epoch = epoch();
     let sends = {
-        client.sync(&[view(&epoch, true, true)]);
+        synced(&mut client, &[view(&epoch, true, true)]);
         client.start(WS, "/remote/x".into()).unwrap();
-        client.sync(&[view(&epoch, true, true)])
+        synced(&mut client, &[view(&epoch, true, true)])
     };
     let FileDownloadMsg::FileDownloadRequest { request_id, .. } = &sends[0].1 else {
         panic!();
@@ -218,7 +242,7 @@ fn a_server_name_with_path_parts_stays_inside_the_run_folder() {
             },
         },
     );
-    let sends = client.sync(&[view(&epoch, true, true)]);
+    let sends = synced(&mut client, &[view(&epoch, true, true)]);
     let FileDownloadMsg::FileDownloadRequest { request_id, .. } = &sends[0].1 else {
         panic!();
     };
@@ -231,6 +255,7 @@ fn a_server_name_with_path_parts_stays_inside_the_run_folder() {
             eof: true,
         },
     );
+    synced(&mut client, &[view(&epoch, true, true)]);
     let events = client.take_events();
     let [Event::Done { path, .. }] = events.as_slice() else {
         panic!("{events:?}");
@@ -245,23 +270,23 @@ fn a_lost_or_replaced_connection_fails_and_removes_the_partial_file() {
     let (_remote, path, _) = fixture(CHUNK_BYTES * 3);
     for replace in [false, true] {
         let root = tempfile::tempdir().unwrap();
-        let mut client = Client::new(root.path().to_path_buf());
+        let mut client = client_at(root.path());
         let first = epoch();
-        client.sync(&[view(&first, true, true)]);
+        synced(&mut client, &[view(&first, true, true)]);
         let id = client
             .start(WS, path.to_string_lossy().into_owned())
             .unwrap();
         turn(&mut client, &first); // stat
         turn(&mut client, &first); // first chunk
         // 다음 조각을 보낸 뒤 연결이 바뀌거나 끊긴다.
-        let sends = client.sync(&[view(&first, true, true)]);
+        let sends = synced(&mut client, &[view(&first, true, true)]);
         assert_eq!(sends.len(), 1);
         let after = if replace {
             vec![view(&epoch(), true, true)]
         } else {
             Vec::new()
         };
-        client.sync(&after);
+        synced(&mut client, &after);
         assert_eq!(
             client.take_events(),
             vec![Event::Failed {
@@ -270,7 +295,7 @@ fn a_lost_or_replaced_connection_fails_and_removes_the_partial_file() {
             }],
             "replace={replace}"
         );
-        assert_eq!(runs(root.path()), 0);
+        assert_eq!(runs(&mut client, root.path()), 0);
         // 옛 연결의 늦은 결과는 버린다.
         let FileDownloadMsg::FileDownloadRequest { request_id, .. } = &sends[0].1 else {
             panic!();
@@ -292,9 +317,9 @@ fn a_lost_or_replaced_connection_fails_and_removes_the_partial_file() {
 fn a_file_changed_during_the_transfer_fails_and_removes_the_partial_file() {
     let (_remote, path, _) = fixture(CHUNK_BYTES * 3);
     let root = tempfile::tempdir().unwrap();
-    let mut client = Client::new(root.path().to_path_buf());
+    let mut client = client_at(root.path());
     let epoch = epoch();
-    client.sync(&[view(&epoch, true, true)]);
+    synced(&mut client, &[view(&epoch, true, true)]);
     let id = client
         .start(WS, path.to_string_lossy().into_owned())
         .unwrap();
@@ -309,18 +334,18 @@ fn a_file_changed_during_the_transfer_fails_and_removes_the_partial_file() {
             failure: Failure::Refused(DownloadRefusal::Changed)
         }]
     );
-    assert_eq!(runs(root.path()), 0);
+    assert_eq!(runs(&mut client, root.path()), 0);
 }
 
 #[test]
 fn an_old_server_or_a_missing_connection_refuses_at_start() {
     let root = tempfile::tempdir().unwrap();
-    let mut client = Client::new(root.path().to_path_buf());
+    let mut client = client_at(root.path());
     let epoch = epoch();
     assert_eq!(client.start(WS, "/a".into()), Err(Failure::Disconnected));
-    client.sync(&[view(&epoch, false, true)]);
+    synced(&mut client, &[view(&epoch, false, true)]);
     assert_eq!(client.start(WS, "/a".into()), Err(Failure::Unsupported));
-    client.sync(&[view(&epoch, true, false)]);
+    synced(&mut client, &[view(&epoch, true, false)]);
     assert_eq!(client.start(WS, "/a".into()), Err(Failure::Disconnected));
 }
 
@@ -341,9 +366,9 @@ fn a_new_connection_while_waiting_for_confirmation_fails_without_sending() {
     let (_remote, path, _) = fixture(CONFIRM_ABOVE_BYTES + 1);
     for capable in [true, false] {
         let root = tempfile::tempdir().unwrap();
-        let mut client = Client::new(root.path().to_path_buf());
+        let mut client = client_at(root.path());
         let first = epoch();
-        client.sync(&[view(&first, true, true)]);
+        synced(&mut client, &[view(&first, true, true)]);
         let id = client
             .start(WS, path.to_string_lossy().into_owned())
             .unwrap();
@@ -351,7 +376,7 @@ fn a_new_connection_while_waiting_for_confirmation_fails_without_sending() {
         assert!(matches!(events.as_slice(), [Event::Confirm { .. }]));
         // 확인을 기다리는 사이 새 세대가 Connected 로 들어온다(옛 서버일 수도 있다).
         let second = epoch();
-        assert!(client.sync(&[view(&second, capable, true)]).is_empty());
+        assert!(synced(&mut client, &[view(&second, capable, true)]).is_empty());
         let events = client.take_events();
         assert_eq!(
             events,
@@ -362,9 +387,9 @@ fn a_new_connection_while_waiting_for_confirmation_fails_without_sending() {
             "capable={capable}"
         );
         client.confirm(id);
-        assert!(client.sync(&[view(&second, capable, true)]).is_empty());
+        assert!(synced(&mut client, &[view(&second, capable, true)]).is_empty());
         assert!(client.take_events().is_empty());
-        assert_eq!(runs(root.path()), 0);
+        assert_eq!(runs(&mut client, root.path()), 0);
     }
 }
 
@@ -372,17 +397,17 @@ fn a_new_connection_while_waiting_for_confirmation_fails_without_sending() {
 fn a_new_connection_between_chunks_fails_and_removes_the_partial_file() {
     let (_remote, path, _) = fixture(CHUNK_BYTES * 3);
     let root = tempfile::tempdir().unwrap();
-    let mut client = Client::new(root.path().to_path_buf());
+    let mut client = client_at(root.path());
     let first = epoch();
-    client.sync(&[view(&first, true, true)]);
+    synced(&mut client, &[view(&first, true, true)]);
     let id = client
         .start(WS, path.to_string_lossy().into_owned())
         .unwrap();
     turn(&mut client, &first); // stat
     turn(&mut client, &first); // 첫 조각을 받았고 다음 요청은 아직 보내지 않았다.
-    assert_eq!(runs(root.path()), 1);
+    assert_eq!(runs(&mut client, root.path()), 1);
     let second = epoch();
-    assert!(client.sync(&[view(&second, true, true)]).is_empty());
+    assert!(synced(&mut client, &[view(&second, true, true)]).is_empty());
     let events = client.take_events();
     assert_eq!(
         events,
@@ -391,22 +416,22 @@ fn a_new_connection_between_chunks_fails_and_removes_the_partial_file() {
             failure: Failure::Disconnected
         }]
     );
-    assert_eq!(runs(root.path()), 0);
+    assert_eq!(runs(&mut client, root.path()), 0);
 }
 
 #[test]
 fn a_lost_result_frame_ends_the_downloads_of_that_connection() {
     let (_remote, path, _) = fixture(CHUNK_BYTES * 3);
     let root = tempfile::tempdir().unwrap();
-    let mut client = Client::new(root.path().to_path_buf());
+    let mut client = client_at(root.path());
     let first = epoch();
-    client.sync(&[view(&first, true, true)]);
+    synced(&mut client, &[view(&first, true, true)]);
     let id = client
         .start(WS, path.to_string_lossy().into_owned())
         .unwrap();
     turn(&mut client, &first); // stat
     turn(&mut client, &first); // 첫 조각
-    let request_id = one_request(&client.sync(&[view(&first, true, true)]));
+    let request_id = one_request(&synced(&mut client, &[view(&first, true, true)]));
     // 다른 연결의 손실 알림은 상관없다.
     client.lost_frames(&epoch());
     assert!(client.take_events().is_empty());
@@ -418,7 +443,7 @@ fn a_lost_result_frame_ends_the_downloads_of_that_connection() {
             failure: Failure::Disconnected
         }]
     );
-    assert_eq!(runs(root.path()), 0);
+    assert_eq!(runs(&mut client, root.path()), 0);
     // 늦게 온 결과는 버린다.
     client.receive(
         &first,
@@ -437,9 +462,9 @@ fn a_lost_result_frame_spares_downloads_that_await_no_answer() {
     let (_remote, big, content) = fixture(CONFIRM_ABOVE_BYTES + 1);
     let (_remote2, small, small_content) = fixture(CHUNK_BYTES * 2);
     let root = tempfile::tempdir().unwrap();
-    let mut client = Client::new(root.path().to_path_buf());
+    let mut client = client_at(root.path());
     let first = epoch();
-    client.sync(&[view(&first, true, true)]);
+    synced(&mut client, &[view(&first, true, true)]);
     // 확인을 기다리는 다운로드.
     let asking = client
         .start(WS, big.to_string_lossy().into_owned())
@@ -474,25 +499,29 @@ fn a_lost_result_frame_spares_downloads_that_await_no_answer() {
 fn a_request_without_an_answer_times_out_after_the_reply_limit() {
     let (_remote, path, _) = fixture(CHUNK_BYTES * 3);
     let root = tempfile::tempdir().unwrap();
-    let mut client = Client::new(root.path().to_path_buf());
+    let mut client = client_at(root.path());
     let first = epoch();
     let start = Instant::now();
-    client.sync_at(&[view(&first, true, true)], start);
+    synced_at(&mut client, &[view(&first, true, true)], start);
     let id = client
         .start(WS, path.to_string_lossy().into_owned())
         .unwrap();
     turn(&mut client, &first); // stat
     turn(&mut client, &first); // 첫 조각
-    one_request(&client.sync_at(&[view(&first, true, true)], start));
+    one_request(&synced_at(&mut client, &[view(&first, true, true)], start));
     // 상한까지는 기다린다.
     assert!(
-        client
-            .sync_at(&[view(&first, true, true)], start + REPLY_LIMIT)
-            .is_empty()
+        synced_at(
+            &mut client,
+            &[view(&first, true, true)],
+            start + REPLY_LIMIT
+        )
+        .is_empty()
     );
     assert!(client.take_events().is_empty());
-    assert_eq!(runs(root.path()), 1);
-    client.sync_at(
+    assert_eq!(runs(&mut client, root.path()), 1);
+    synced_at(
+        &mut client,
         &[view(&first, true, true)],
         start + REPLY_LIMIT + Duration::from_millis(1),
     );
@@ -505,17 +534,17 @@ fn a_request_without_an_answer_times_out_after_the_reply_limit() {
         }]
     );
     assert!(no_done(&events));
-    assert_eq!(runs(root.path()), 0);
+    assert_eq!(runs(&mut client, root.path()), 0);
 }
 
 /// 크기 `size` 인 파일의 stat 을 받은 뒤 첫 조각 요청까지 진행한다. (client, 요청 id, 폴더)
 fn after_stat(size: u64) -> (Client, ConnectionEpoch, u64, tempfile::TempDir) {
     let root = tempfile::tempdir().unwrap();
-    let mut client = Client::new(root.path().to_path_buf());
+    let mut client = client_at(root.path());
     let epoch = epoch();
-    client.sync(&[view(&epoch, true, true)]);
+    synced(&mut client, &[view(&epoch, true, true)]);
     client.start(WS, "/remote/f".into()).unwrap();
-    let stat = one_request(&client.sync(&[view(&epoch, true, true)]));
+    let stat = one_request(&synced(&mut client, &[view(&epoch, true, true)]));
     client.receive(
         &epoch,
         stat,
@@ -529,7 +558,7 @@ fn after_stat(size: u64) -> (Client, ConnectionEpoch, u64, tempfile::TempDir) {
             },
         },
     );
-    let read = one_request(&client.sync(&[view(&epoch, true, true)]));
+    let read = one_request(&synced(&mut client, &[view(&epoch, true, true)]));
     (client, epoch, read, root)
 }
 
@@ -557,7 +586,7 @@ fn chunks_that_disagree_with_the_size_fail_as_a_protocol_error() {
         ),
         "short eof: {events:?}"
     );
-    assert_eq!(runs(root.path()), 0);
+    assert_eq!(runs(&mut client, root.path()), 0);
 
     // 크기에 닿았는데 끝이라고 하지 않는다.
     let (mut client, epoch, read, root) = after_stat(4);
@@ -573,7 +602,7 @@ fn chunks_that_disagree_with_the_size_fail_as_a_protocol_error() {
         ),
         "size without eof: {events:?}"
     );
-    assert_eq!(runs(root.path()), 0);
+    assert_eq!(runs(&mut client, root.path()), 0);
 
     // 크기를 넘는다.
     let (mut client, epoch, read, root) = after_stat(4);
@@ -589,13 +618,131 @@ fn chunks_that_disagree_with_the_size_fail_as_a_protocol_error() {
         ),
         "oversized: {events:?}"
     );
-    assert_eq!(runs(root.path()), 0);
+    assert_eq!(runs(&mut client, root.path()), 0);
 
     // 맞는 조각은 끝난다(대조군).
     let (mut client, epoch, read, _root) = after_stat(4);
     client.receive(&epoch, read, chunk(0, b"abcd", true));
+    synced(&mut client, &[view(&epoch, true, true)]);
     assert!(matches!(
         client.take_events().as_slice(),
         [Event::Done { .. }]
     ));
+}
+
+/// Given 디스크 스레드가 멈춘 동안, When 크기 응답·조각·취소를 처리하면, Then 처리는 바로 돌아오고 다 쓰기 전에는
+/// 다음 조각을 요청하지 않는다. 풀리면 이어 받고, 취소한 다운로드의 폴더는 앞선 쓰기 뒤에 지워진다.
+#[test]
+fn a_stuck_disk_holds_back_only_the_download() {
+    let (_remote, path, content) = fixture(CHUNK_BYTES * 2);
+    let root = tempfile::tempdir().unwrap();
+    let mut client = client_at(root.path());
+    let epoch = epoch();
+    let up = [view(&epoch, true, true)];
+    client.sync(&up);
+    let path = path.to_string_lossy().into_owned();
+    let kept = client.start(WS, path.clone()).unwrap();
+    let answer = |client: &mut Client, sends: Vec<(u32, FileDownloadMsg)>| {
+        for (_, msg) in sends {
+            let FileDownloadMsg::FileDownloadRequest {
+                request_id,
+                path,
+                op,
+            } = msg
+            else {
+                panic!("client sent a result");
+            };
+            let outcome = crate::remote::file_download::answer(Path::new(&path), &op);
+            client.receive(&epoch, request_id, outcome);
+        }
+    };
+
+    let hold = client.hold_disk();
+    let sends = client.sync(&up);
+    answer(&mut client, sends); // stat. 폴더 만들기가 줄에 선다.
+    assert!(client.sync(&up).is_empty(), "the file is not created yet");
+    assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 0);
+    drop(hold);
+    let sends = synced(&mut client, &up);
+    assert_eq!(sends.len(), 1, "the first chunk is requested once");
+
+    let hold = client.hold_disk();
+    answer(&mut client, sends);
+    assert!(client.sync(&up).is_empty(), "the chunk is not written yet");
+    let dropped = client.start(WS, path).unwrap();
+    let sends = client.sync(&up);
+    answer(&mut client, sends); // 둘째 다운로드의 stat.
+    client.cancel(dropped);
+    assert_eq!(
+        client.take_events(),
+        vec![Event::Failed {
+            id: dropped,
+            failure: Failure::Cancelled
+        }]
+    );
+    drop(hold);
+    let events = run_until_idle(&mut client, &epoch);
+    let [Event::Done { id, path, .. }] = events.as_slice() else {
+        panic!("the kept download finishes: {events:?}");
+    };
+    assert_eq!(*id, kept);
+    assert_eq!(std::fs::read(path).unwrap(), content);
+    assert_eq!(
+        runs(&mut client, root.path()),
+        1,
+        "only the finished run stays"
+    );
+}
+
+/// 마지막 조각을 쓰는 동안 취소하거나 연결이 끊기면 다 쓴 파일과 폴더도 지운다.
+#[test]
+fn ending_during_the_last_write_removes_the_finished_file() {
+    for cancelled in [true, false] {
+        let (mut client, epoch, read, root) = after_stat(4);
+        let hold = client.hold_disk();
+        client.receive(&epoch, read, chunk(0, b"abcd", true));
+        let failure = if cancelled {
+            let id = client.receiving()[0].id;
+            client.cancel(id);
+            Failure::Cancelled
+        } else {
+            client.sync(&[view(&epoch, true, false)]);
+            Failure::Disconnected
+        };
+        drop(hold);
+        assert_eq!(runs(&mut client, root.path()), 0, "cancelled={cancelled}");
+        client.sync(&[view(&epoch, true, true)]);
+        let events = client.take_events();
+        assert!(
+            matches!(events.as_slice(), [Event::Failed { failure: f, .. }] if *f == failure),
+            "cancelled={cancelled}: {events:?}"
+        );
+    }
+}
+
+/// 디스크 일이 끝났어도 그 결과를 거둘 때 연결이 끊겼거나 다른 세대면 성공으로 끝내지 않는다.
+#[test]
+fn a_finished_write_does_not_complete_a_download_of_a_gone_connection() {
+    for after in [
+        Vec::new(),
+        vec![view(&epoch(), true, true)],
+        vec![view(&epoch(), true, false)],
+    ] {
+        let (mut client, epoch, read, root) = after_stat(4);
+        client.receive(&epoch, read, chunk(0, b"abcd", true));
+        assert_eq!(runs(&mut client, root.path()), 1, "the file is written");
+        client.sync(&after);
+        let events = client.take_events();
+        assert!(
+            matches!(
+                events.as_slice(),
+                [Event::Failed {
+                    failure: Failure::Disconnected,
+                    ..
+                }]
+            ),
+            "{events:?}"
+        );
+        assert_eq!(runs(&mut client, root.path()), 0);
+    }
 }

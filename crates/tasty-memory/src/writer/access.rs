@@ -384,19 +384,16 @@ impl Blocked {
     }
 }
 
-thread_local! {
-    static REAPS_RESULTS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
-
 /// 이 스레드가 writer 결과를 거두는 스레드(메인 루프)임을 표시한다. 표시한 스레드에서 결과를
 /// 기다리면 debug 빌드는 panic한다. 메인 루프는 결과를 continuation으로 받는다.
+/// 표시는 [`tasty_utils::loop_thread`]와 같은 것이다.
 pub fn mark_result_reaping_thread() {
-    REAPS_RESULTS.with(|flag| flag.set(true));
+    tasty_utils::loop_thread::mark();
 }
 
 /// 이 스레드가 writer 결과를 거두는 스레드로 표시됐는가.
 pub fn is_result_reaping_thread() -> bool {
-    REAPS_RESULTS.with(|flag| flag.get())
+    tasty_utils::loop_thread::is_marked()
 }
 
 impl MemoryAccess {
@@ -404,18 +401,8 @@ impl MemoryAccess {
     /// 구성(시험)은 다른 스레드를 기다리지 않으므로 검사하지 않는다.
     fn assert_may_wait(&self, what: &'static str) {
         if self.is_queued() {
-            assert_may_wait(what);
+            tasty_utils::loop_thread::assert_may_wait(what);
         }
-    }
-}
-
-fn assert_may_wait(what: &'static str) {
-    if is_result_reaping_thread() {
-        tracing::error!(
-            what,
-            "a result-reaping thread waited for a memory writer result"
-        );
-        debug_assert!(false, "{what} on a result-reaping thread");
     }
 }
 

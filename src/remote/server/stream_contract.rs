@@ -1,9 +1,13 @@
 //! Compare bytes leaving the server, independently of client decode defaults.
 use super::*;
+use crate::remote::host_jobs::HostJobs;
 use tasty_ipc::stream_hub::{GitQueryKind, SinkReceiver};
 
 fn control(sink: &SinkReceiver, expected: &str) {
-    let frame = sink.try_recv().expect("server must send a reply");
+    // 조회의 거절은 worker가 보내므로 도착을 기다린다.
+    let frame = sink
+        .recv_timeout(std::time::Duration::from_secs(30))
+        .expect("server must send a reply");
     assert_eq!(frame.tag, StreamTag::Control);
     assert_eq!(std::str::from_utf8(&frame.payload).unwrap(), expected);
 }
@@ -67,18 +71,20 @@ fn control_rejections_preserve_their_wire_bytes() {
     let hub = StreamHub::new();
     let id = hub.alloc_id();
     let sink = hub.register(id);
+    let jobs = HostJobs::default();
     attach_resize::finish_resize_request(&hub, id, 3, 91, 43, None);
     control(
         &sink,
         r#"{"event":"resize_rejected","surface_id":3,"cols":91,"rows":43}"#,
     );
-    content_queries::handle_list_dir_request(&mut engine, &hub, id, 5, ".");
+    content_queries::handle_list_dir_request(&mut engine, &jobs, &hub, id, 5, ".");
     control(
         &sink,
         r#"{"event":"list_dir_result","ok":false,"reason":"client does not hold a workspace attach","request_id":5}"#,
     );
     content_queries::handle_git_query_request(
         &mut engine,
+        &jobs,
         &hub,
         id,
         6,
@@ -91,7 +97,7 @@ fn control_rejections_preserve_their_wire_bytes() {
         &sink,
         r#"{"event":"git_query_result","kind":"snapshot","ok":false,"reason":"client does not hold a workspace attach","request_id":6}"#,
     );
-    content_queries::handle_markdown_content_request(&mut engine, &hub, id, 7, 3);
+    content_queries::handle_markdown_content_request(&mut engine, &jobs, &hub, id, 7, 3);
     control(
         &sink,
         r#"{"event":"markdown_content_result","ok":false,"reason":"client does not hold a workspace attach","request_id":7,"surface_id":3}"#,

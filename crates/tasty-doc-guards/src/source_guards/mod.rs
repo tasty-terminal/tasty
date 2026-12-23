@@ -341,6 +341,9 @@ mod handler_context_reach;
 /// 저장 모양과 화면 트리를 함께 바꾸는 함수는 변환 모듈 안에만 있다.
 #[cfg(test)]
 mod journal_and_tree_edits_meet_in_transform;
+/// 메인 루프 스레드에서 도는 폴더에 끝나는 시간을 정할 수 없는 호출이 늘지 않는다.
+#[cfg(test)]
+mod loop_thread_waits;
 /// 노드 키를 바꾸는 공개 입구는 mirror 교체 한 곳이고, tasty-model 밖은 분할 키 칸을 이름으로 묶지 않는다.
 #[cfg(test)]
 mod node_key_handover_has_one_door;

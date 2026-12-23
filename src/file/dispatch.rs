@@ -432,10 +432,10 @@ pub(crate) fn fail_run(run: Option<u64>, reason: impl Into<String>) {
     );
 }
 
-/// 핸들러 실행을 요청한다. true는 IPC 큐 등록·OS 위임·탭 생성 요청을 포함하며 최종 열기 성공은 아니다.
-/// 명시 origin이 사라졌거나 대상 종류를 받지 못하거나 OS에 넘기지 못하거나 새 workspace에 넘길 경로를
-/// 절대화하지 못하면 false다.
-/// 요청의 run은 OS 위임과 실패는 여기서, 탭 생성은 journal 완료가, IPC는 플러그인 응답이 끝낸다.
+/// 핸들러 실행을 요청한다. true는 IPC 큐 등록·OS 열기 요청·탭 생성 요청을 포함하며 최종 열기 성공은 아니다.
+/// 명시 origin이 사라졌거나 대상 종류를 받지 못하거나 새 workspace에 넘길 경로를 절대화하지 못하면 false다.
+/// 요청의 run은 여기서 거절한 실패는 여기서, OS 위임은 열기 worker의 결과가, 탭 생성은 journal 완료가, IPC는
+/// 플러그인 응답이 끝낸다.
 #[cfg(feature = "gui")]
 pub fn execute_handler_action(
     core: &mut crate::app::services::AppServices,
@@ -535,18 +535,8 @@ pub fn execute_handler_action(
         }
         HandlerAction::Ipc { method, .. } => enqueue_handler_ipc(state, method, target, run),
         HandlerAction::System => {
-            let opened = open_system_target(state, target, dispatch_origin);
-            if opened {
-                finish_run(
-                    run,
-                    crate::request_runs::RunState::Succeeded,
-                    "handed to the OS opener",
-                    serde_json::Value::Null,
-                );
-            } else {
-                fail_run(run, "the OS opener could not be started");
-            }
-            opened
+            request_system_open(state, target, dispatch_origin, run);
+            true
         }
     }
 }
@@ -586,36 +576,47 @@ fn handler_may_run(
     Ok(())
 }
 
-/// OS 기본 프로그램에 넘긴다. 사용자가 직접 연 요청의 실패만 토스트로 알리고
-/// 에이전트·미증명 플러그인 요청에는 사용자 화면에 띄우지 않는다(docs/design/systems/toast.md).
+/// OS 기본 프로그램에 넘기도록 요청한다. 열기는 App이 worker에서 하고 끝나면 [`finish_system_open`]이 run을
+/// 끝낸다. 사용자가 직접 연 요청의 실패만 토스트로 알리고 에이전트·미증명 플러그인 요청에는 사용자 화면에
+/// 띄우지 않는다(docs/design/systems/toast.md).
 #[cfg(feature = "gui")]
-fn open_system_target(
+fn request_system_open(
     state: &mut RequestContext,
     target: &DispatchTarget,
     dispatch_origin: FileDispatchOrigin,
-) -> bool {
-    let uri = target.system_open_uri();
-    let opened = crate::terminal_link::open_uri(&uri);
-    if let Some(message) = system_open_feedback(opened, dispatch_origin, &target.display()) {
-        state.toasts.push(
-            message,
-            crate::adapters::ui::ToastKind::Error,
-            crate::adapters::ui::ToastScope::Window,
-        );
-    }
-    opened
+    run: Option<u64>,
+) {
+    state
+        .pending_os_opens
+        .push(crate::app::files::os_open::WindowOpen {
+            uri: target.system_open_uri(),
+            failure: system_open_feedback(dispatch_origin, &target.display())
+                .map(|message| (message, crate::adapters::ui::ToastScope::Window)),
+            run,
+            picked: None,
+        });
 }
 
+/// 열기가 실패했을 때 띄울 문구. 사용자 요청이 아니면 None이다.
 #[cfg(feature = "gui")]
-fn system_open_feedback(
-    opened: bool,
-    dispatch_origin: FileDispatchOrigin,
-    target: &str,
-) -> Option<String> {
-    if dispatch_origin != FileDispatchOrigin::User {
-        return None;
+fn system_open_feedback(dispatch_origin: FileDispatchOrigin, target: &str) -> Option<String> {
+    (dispatch_origin == FileDispatchOrigin::User)
+        .then(|| crate::terminal_link::open_failure_message("toast.open_system_failed", target))
+}
+
+/// OS 열기가 끝난 요청의 run을 끝낸다.
+#[cfg(feature = "gui")]
+pub(crate) fn finish_system_open(run: Option<u64>, opened: bool) {
+    if opened {
+        finish_run(
+            run,
+            crate::request_runs::RunState::Succeeded,
+            "handed to the OS opener",
+            serde_json::Value::Null,
+        );
+    } else {
+        fail_run(run, "the OS opener could not be started");
     }
-    crate::terminal_link::open_failure_message(opened, "toast.open_system_failed", target)
 }
 
 #[cfg(feature = "gui")]
@@ -880,8 +881,7 @@ mod tests {
     #[test]
     fn only_a_users_failed_system_open_gets_a_toast_message() {
         for origin in [FileDispatchOrigin::User, FileDispatchOrigin::Agent] {
-            assert_eq!(system_open_feedback(true, origin, "/tmp/a.pdf"), None);
-            let failed = system_open_feedback(false, origin, "/tmp/a.pdf");
+            let failed = system_open_feedback(origin, "/tmp/a.pdf");
             assert_eq!(
                 failed.is_some(),
                 origin == FileDispatchOrigin::User,

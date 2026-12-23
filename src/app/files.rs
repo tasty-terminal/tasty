@@ -15,3 +15,5 @@ pub(crate) mod file_writer;
 pub(crate) mod image_jobs;
 #[cfg(feature = "gui")]
 pub(crate) mod local_reads;
+#[cfg(feature = "gui")]
+pub(crate) mod os_open;

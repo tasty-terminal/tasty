@@ -864,6 +864,7 @@ fn run_headless(
     app.state.started = true;
     tracing::info!("headless daemon ready; PTY pump + IPC dispatch active");
 
+    tasty_utils::loop_thread::mark();
     loop {
         app.services.poll_memory_writer();
         app.services.poll_file_writer();
@@ -1050,6 +1051,8 @@ fn finish_headless_shutdown(
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     loop {
         let profiles = app.services.profile_detections.poll_shutdown();
+        // 접수한 원격 파일 전송은 저장을 마친다.
+        let transfers = app.host_jobs.poll_shutdown();
         let runners = app.services.tasks.poll_host_shutdown();
         // The control pump processes disposal acknowledgements only. It must never start a new
         // plugin creation or replay input while the publication owner is shutting down.
@@ -1062,12 +1065,13 @@ fn finish_headless_shutdown(
                 app.plugin_manager.as_mut(),
             );
         let runners_joined = !matches!(runners, tasty_task_runtime::RunnerStopObservation::Waiting);
-        if profiles == 0 && runners_joined && resources {
+        if profiles == 0 && transfers == 0 && runners_joined && resources {
             break;
         }
         if std::time::Instant::now() >= deadline {
             tracing::warn!(
                 profiles,
+                transfers,
                 runners_joined,
                 resources_reaped = resources,
                 "headless shutdown timed out; unfinished owners have no completion receipt"

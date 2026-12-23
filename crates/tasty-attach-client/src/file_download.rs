@@ -10,21 +10,25 @@
 //! Detach 뒤 재attach 하므로 연결 세대가 바뀌고, 그 다운로드들도 세대 검사로 실패한다. 창이 없는(parked)
 //! mirror 는 Detach 를 창이 돌아올 때까지 미루므로 그동안은 이어 간다.
 //! 끝까지 받으면 [`Event::Done`] 으로 로컬 경로를 넘긴다.
+//! 디스크 일(폴더 만들기·쓰기·지우기)은 [`disk`]의 전담 스레드가 한다. 조각 하나를 다 쓴 뒤에 다음 조각을
+//! 요청하므로 기다리는 쓰기는 다운로드마다 하나다.
 //! 받은 파일은 재사용하지 않는다. 같은 파일도 다운로드마다 새로 받는다.
 
 use std::collections::HashMap;
-use std::io::Write;
 use std::path::{Path, PathBuf};
-use tasty_utils::local_path::LocalPathExt as _;
 
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 
 use crate::ConnectionEpoch;
 use base64::Engine;
+use disk::{Disk, Work};
 use tasty_attach_protocol::file_download::{
     CONFIRM_ABOVE_BYTES, DownloadOp, DownloadOutcome, DownloadRefusal, FileDownloadMsg,
     FileIdentity,
 };
+
+mod disk;
+pub use disk::Wake;
 
 /// 보낸 요청 하나의 응답 상한. 원본 터미널 읽기와 같은 값을 쓴다. 결과 프레임을 잃으면 이 시간 뒤 끝난다.
 use crate::terminal_read::REPLY_LIMIT;
@@ -75,7 +79,13 @@ pub enum Event {
 enum Phase {
     Stat,
     Confirm,
-    Read { offset: u64 },
+    Read {
+        offset: u64,
+    },
+    /// 디스크 일을 기다린다. 끝나면 `offset`부터 이어 받는다.
+    Store {
+        offset: u64,
+    },
 }
 
 struct Download {
@@ -87,8 +97,6 @@ struct Download {
     /// 서버가 준 이름에서 경로 구성 요소를 지운 값. `stat` 결과 전에는 비어 있다.
     file_name: String,
     identity: Option<FileIdentity>,
-    run_dir: Option<PathBuf>,
-    file: Option<(std::fs::File, PathBuf)>,
     /// 답을 기다리는 요청과 보낸 시각.
     sent: Option<(u64, Instant)>,
 }
@@ -112,6 +120,7 @@ pub struct SessionView {
 
 pub struct Client {
     root: PathBuf,
+    disk: Disk,
     next_id: u64,
     next_request: u64,
     sessions: HashMap<u32, (bool, bool, ConnectionEpoch)>,
@@ -135,8 +144,10 @@ pub fn safe_file_name(name: &str) -> String {
 }
 
 impl Client {
-    pub fn new(root: PathBuf) -> Self {
+    /// `wake`는 디스크 일이 끝날 때마다 메인 루프를 깨운다. 그 뒤의 [`Self::sync`]가 결과를 거둔다.
+    pub fn new(root: PathBuf, wake: Wake) -> Self {
         Self {
+            disk: Disk::new(root.clone(), wake),
             root,
             next_id: 0,
             next_request: 0,
@@ -144,6 +155,11 @@ impl Client {
             downloads: HashMap::new(),
             events: Vec::new(),
         }
+    }
+
+    /// 루프가 생긴 뒤 깨울 함수를 바꾼다.
+    pub fn set_wake(&mut self, wake: Wake) {
+        self.disk.set_wake(wake);
     }
 
     /// `..` 로 폴더 밖을 가리키는 경로는 안으로 보지 않는다.
@@ -161,7 +177,11 @@ impl Client {
             Some((false, _, _)) => return Err(Failure::Unsupported),
             Some((true, true, epoch)) => epoch.clone(),
         };
-        self.sweep_old_runs(tasty_utils::time::now_system());
+        // 지우지 못해도 다운로드는 시작한다. 실패는 스레드가 기록한다.
+        let now = tasty_utils::time::now_system();
+        if !self.disk.submit(Work::Sweep { now }) {
+            tracing::warn!("old download folders were not swept");
+        }
         self.next_id += 1;
         let id = self.next_id;
         self.downloads.insert(
@@ -173,8 +193,6 @@ impl Client {
                 phase: Phase::Stat,
                 file_name: String::new(),
                 identity: None,
-                run_dir: None,
-                file: None,
                 sent: None,
             },
         );
@@ -187,8 +205,8 @@ impl Client {
             return;
         };
         if d.phase == Phase::Confirm {
-            d.phase = Phase::Read { offset: 0 };
-            if let Err(failure) = Self::open_target(&self.root, id, d) {
+            let created = Self::open_target(&mut self.disk, id, d);
+            if let Err(failure) = created {
                 self.fail(id, failure);
             }
         }
@@ -214,7 +232,7 @@ impl Client {
             .downloads
             .iter()
             .filter_map(|(id, d)| match d.phase {
-                Phase::Read { offset } => Some(Progress {
+                Phase::Read { offset } | Phase::Store { offset } => Some(Progress {
                     id: *id,
                     name: d.file_name.clone(),
                     received: offset,
@@ -245,21 +263,12 @@ impl Client {
             .iter()
             .map(|s| (s.workspace, (s.capable, s.connected, s.epoch.clone())))
             .collect();
+        // 디스크 결과보다 먼저 본다. 끊긴 세대의 다운로드는 파일을 다 썼어도 성공으로 끝내지 않는다.
+        self.fail_disconnected(sessions);
+        self.collect_disk();
         let mut out = Vec::new();
         let mut failed = Vec::new();
-        let ids: Vec<u64> = self.downloads.keys().copied().collect();
-        for id in ids {
-            let d = self.downloads.get_mut(&id).expect("id from keys");
-            let Some(view) = sessions.iter().find(|s| s.workspace == d.workspace) else {
-                failed.push((id, Failure::Disconnected));
-                continue;
-            };
-            // 확인 대기·조각 사이에도 시작한 세대가 아니면 끝낸다. 새 세대의 capability 를 다시 보고
-            // 이어 보내지 않는다.
-            if !view.connected || !d.epoch.same(&view.epoch) {
-                failed.push((id, Failure::Disconnected));
-                continue;
-            }
+        for (&id, d) in &mut self.downloads {
             if let Some((_, at)) = d.sent {
                 if now.saturating_duration_since(at) > REPLY_LIMIT {
                     failed.push((id, Failure::TimedOut));
@@ -272,7 +281,7 @@ impl Client {
                     offset,
                     identity: identity.clone(),
                 },
-                (Phase::Confirm, _) | (Phase::Read { .. }, None) => continue,
+                (Phase::Confirm | Phase::Store { .. }, _) | (Phase::Read { .. }, None) => continue,
             };
             self.next_request += 1;
             let request_id = self.next_request;
@@ -290,6 +299,26 @@ impl Client {
             self.fail(id, failure);
         }
         out
+    }
+
+    /// 확인 대기·조각 사이·디스크 쓰기 중에도 시작한 세대가 아니면 끝낸다. 새 세대의 capability 를 다시
+    /// 보고 이어 보내지 않는다.
+    fn fail_disconnected(&mut self, sessions: &[SessionView]) {
+        let alive = |d: &Download| {
+            sessions
+                .iter()
+                .find(|s| s.workspace == d.workspace)
+                .is_some_and(|view| view.connected && d.epoch.same(&view.epoch))
+        };
+        let gone: Vec<u64> = self
+            .downloads
+            .iter()
+            .filter(|(_, d)| !alive(d))
+            .map(|(id, _)| *id)
+            .collect();
+        for id in gone {
+            self.fail(id, Failure::Disconnected);
+        }
     }
 
     /// 보낸 요청이 실패하면 그 다운로드를 끝낸다.
@@ -338,10 +367,9 @@ impl Client {
                         name: d.file_name.clone(),
                         size,
                     });
-                    Ok(None)
+                    Ok(())
                 } else {
-                    d.phase = Phase::Read { offset: 0 };
-                    Self::open_target(&self.root, id, d).map(|()| None)
+                    Self::open_target(&mut self.disk, id, d)
                 }
             }
             (
@@ -351,29 +379,55 @@ impl Client {
                     data_b64,
                     eof,
                 },
-            ) if at == offset => Self::write_chunk(d, offset, &data_b64, eof),
+            ) if at == offset => Self::write_chunk(&mut self.disk, id, d, offset, &data_b64, eof),
             _ => Err(Failure::Protocol),
         };
-        match result {
-            Ok(Some(path)) => {
-                let workspace = self.downloads.remove(&id).map_or(0, |d| d.workspace);
-                self.events.push(Event::Done {
-                    id,
-                    workspace,
-                    path,
-                });
+        if let Err(failure) = result {
+            self.fail(id, failure);
+        }
+    }
+
+    /// 끝난 디스크 일을 반영한다. 그 사이 끝난 다운로드의 결과는 버린다. 파일은 [`Self::fail`]이 지우게 했다.
+    fn collect_disk(&mut self) {
+        for done in self.disk.take_results() {
+            let id = done.id;
+            let Some(d) = self.downloads.get_mut(&id) else {
+                continue;
+            };
+            match done.result {
+                Ok(None) => {
+                    if let Phase::Store { offset } = d.phase {
+                        d.phase = Phase::Read { offset };
+                    }
+                }
+                Ok(Some(path)) => {
+                    let workspace = d.workspace;
+                    self.downloads.remove(&id);
+                    if !self.disk.submit(Work::Keep { id }) {
+                        tracing::warn!(id, "the download writer stopped before the handover");
+                    }
+                    self.events.push(Event::Done {
+                        id,
+                        workspace,
+                        path,
+                    });
+                }
+                Err(error) => {
+                    tracing::warn!(id, "download not written: {error}");
+                    self.fail(id, Failure::LocalWrite);
+                }
             }
-            Ok(None) => {}
-            Err(failure) => self.fail(id, failure),
         }
     }
 
     fn write_chunk(
+        disk: &mut Disk,
+        id: u64,
         d: &mut Download,
         offset: u64,
         data_b64: &str,
         eof: bool,
-    ) -> Result<Option<PathBuf>, Failure> {
+    ) -> Result<(), Failure> {
         let bytes = base64::engine::general_purpose::STANDARD
             .decode(data_b64)
             .map_err(|_| Failure::Protocol)?;
@@ -384,34 +438,24 @@ impl Client {
         if next > size || (eof != (next == size)) || (bytes.is_empty() && !eof) {
             return Err(Failure::Protocol);
         }
-        let (file, path) = d.file.as_mut().ok_or(Failure::LocalWrite)?;
-        file.write_all(&bytes).map_err(|_| Failure::LocalWrite)?;
-        if !eof {
-            d.phase = Phase::Read { offset: next };
-            return Ok(None);
+        d.phase = Phase::Store { offset: next };
+        let last = eof;
+        if disk.submit(Work::Write { id, bytes, last }) {
+            Ok(())
+        } else {
+            Err(Failure::LocalWrite)
         }
-        file.sync_all().map_err(|_| Failure::LocalWrite)?;
-        Ok(Some(path.clone()))
     }
 
-    /// 실행별 폴더를 만들고 원래 이름의 파일을 새로 만든다.
-    fn open_target(root: &Path, id: u64, d: &mut Download) -> Result<(), Failure> {
-        let stamp = tasty_utils::time::duration_since(
-            tasty_utils::time::now_system(),
-            std::time::UNIX_EPOCH,
-        )
-        .map_or(0, |t| t.as_millis());
-        let run_dir = root.join_local(format!("{stamp}-{}-{id}", std::process::id()));
-        std::fs::create_dir_all(&run_dir).map_err(|_| Failure::LocalWrite)?;
-        d.run_dir = Some(run_dir.clone());
-        let path = run_dir.join_local(&d.file_name);
-        let file = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&path)
-            .map_err(|_| Failure::LocalWrite)?;
-        d.file = Some((file, path));
-        Ok(())
+    /// 실행별 폴더와 파일을 만들게 한다. 끝나면 첫 조각을 요청한다.
+    fn open_target(disk: &mut Disk, id: u64, d: &mut Download) -> Result<(), Failure> {
+        d.phase = Phase::Store { offset: 0 };
+        let file_name = d.file_name.clone();
+        if disk.submit(Work::Create { id, file_name }) {
+            Ok(())
+        } else {
+            Err(Failure::LocalWrite)
+        }
     }
 
     fn by_request(&self, request_id: u64) -> Option<u64> {
@@ -421,57 +465,33 @@ impl Client {
             .map(|(id, _)| *id)
     }
 
+    /// 다운로드를 끝낸다. 만든 폴더가 있으면 앞서 접수한 쓰기 뒤에 지운다.
     fn fail(&mut self, id: u64, failure: Failure) {
         if let Some(d) = self.downloads.remove(&id) {
-            drop(d.file);
-            if let Some(dir) = d.run_dir
-                && let Err(error) = std::fs::remove_dir_all(&dir)
-                && error.kind() != std::io::ErrorKind::NotFound
+            if matches!(d.phase, Phase::Read { .. } | Phase::Store { .. })
+                && !self.disk.submit(Work::Discard { id })
             {
-                tracing::warn!(dir = %dir.display(), "could not remove a failed download: {error}");
+                tracing::warn!(id, "a failed download folder was not removed");
             }
             self.events.push(Event::Failed { id, failure });
         }
     }
 
-    /// 다른 다운로드가 쓰는 폴더는 남기고 [`RUN_KEEP`] 보다 오래된 실행별 폴더를 지운다.
-    fn sweep_old_runs(&self, now: SystemTime) {
-        let Ok(entries) = std::fs::read_dir(&self.root) else {
-            return;
-        };
-        let active: Vec<&PathBuf> = self
-            .downloads
-            .values()
-            .filter_map(|d| d.run_dir.as_ref())
-            .collect();
-        for entry in entries.flatten() {
-            let path = entry.path();
-            let old = entry.metadata().and_then(|m| m.modified()).is_ok_and(|at| {
-                tasty_utils::time::duration_since(now, at).is_ok_and(|age| age > RUN_KEEP)
-            });
-            if old
-                && !active.contains(&&path)
-                && let Err(error) = std::fs::remove_dir_all(&path)
-            {
-                tracing::warn!(dir = %path.display(), "could not remove an old download: {error}");
-            }
-        }
+    /// 시험에서 접수한 디스크 일이 모두 끝날 때까지 기다린다. 결과는 다음 [`Self::sync`]가 거둔다.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn settle_disk(&mut self) {
+        let (done, wait) = std::sync::mpsc::channel();
+        assert!(self.disk.submit(Work::Settle(done)));
+        wait.recv().expect("the writer runs");
     }
-}
 
-#[test]
-fn starting_a_download_removes_run_folders_older_than_a_day() {
-    let root = tempfile::tempdir().unwrap();
-    let old = root.path().join_local("old-run");
-    let fresh = root.path().join_local("fresh-run");
-    std::fs::create_dir_all(&old).unwrap();
-    std::fs::create_dir_all(&fresh).unwrap();
-    let client = Client::new(root.path().to_path_buf());
-    let later = tasty_utils::time::now_system() + RUN_KEEP + Duration::from_secs(60);
-    client.sweep_old_runs(later);
-    assert!(!old.exists());
-    assert!(!fresh.exists(), "both are older than a day at `later`");
-    std::fs::create_dir_all(&fresh).unwrap();
-    client.sweep_old_runs(tasty_utils::time::now_system());
-    assert!(fresh.exists());
+    /// 시험에서 디스크 스레드를 막는다. 돌려준 값을 놓으면 이어 간다.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn hold_disk(&mut self) -> std::sync::mpsc::Sender<()> {
+        let (started, running) = std::sync::mpsc::channel();
+        let (hold, release) = std::sync::mpsc::channel();
+        assert!(self.disk.submit(Work::Hold { started, release }));
+        running.recv().expect("the writer runs");
+        hold
+    }
 }

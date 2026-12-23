@@ -16,6 +16,10 @@ serde = { version = "1", features = ["derive"] }
 anyhow = "1"
 serde_json = "1"
 
+# 의존하는 크레이트의 시험이 디스크 스레드를 멈추고 기다리는 도우미.
+[features]
+test-support = []
+
 [lints]
 workspace = true
 

@@ -1,5 +1,8 @@
 //! 점유된 원격 workspace의 파일·Git·문서 조회와 응답 바이트 예산.
+//! 권한과 대상 경로는 메인 루프에서 정하고, 파일시스템·Git 조회와 회신은 [`HostJobs`]의 worker가 한다.
+//! 메인 루프에서 거절한 조회도 같은 줄로 답해 한 연결의 회신 순서를 지킨다.
 
+use crate::remote::host_jobs::HostJobs;
 use crate::runtime::engine::engine_access::{EngineMut, EngineRef};
 use tasty_ipc::stream::outbound::{Listing, Markdown, ServerReply};
 use tasty_ipc::stream::{StreamFrame, StreamTag};
@@ -8,32 +11,39 @@ use tasty_ipc::stream_hub::PushResult;
 use tasty_ipc::stream_hub::StreamHub;
 #[cfg(feature = "gui")]
 use tasty_model::SurfaceId;
+use tasty_utils::loop_thread::assert_may_wait;
 
 /// 이 engine의 workspace를 하나라도 점유한 client의 디렉터리 조회를 처리한다.
 /// Agent IPC의 FsRead 토큰 검사는 적용하지 않으며 경로를 점유 workspace 내부로 제한하지 않는다.
 pub(crate) fn handle_list_dir_request(
     engine: &mut EngineMut<'_>,
+    jobs: &HostJobs,
     hub: &StreamHub,
     client_id: u32,
     request_id: u64,
     dir: &str,
 ) {
     let is_holder = engine.live.occupancy.client_holds_workspace(client_id);
-    let result = if !is_holder {
+    let target = if !is_holder {
         Err("client does not hold a workspace attach".to_string())
     } else {
-        list_dir_for_request(dir)
+        list_dir_target(dir)
     };
-    let result = result.map(|(dir, entries)| {
-        let (entries, truncated) = list_dir_entries_wire_capped(&entries);
-        Listing {
-            volume: listing_volume(&dir),
-            dir,
-            entries,
-            truncated,
-        }
-    });
-    push_list_dir_result(hub, client_id, request_id, result);
+    jobs.query(
+        hub,
+        client_id,
+        move || {
+            let (dir, entries) = list_dir(&target?)?;
+            let (entries, truncated) = list_dir_entries_wire_capped(&entries);
+            Ok(Listing {
+                volume: listing_volume(&dir),
+                dir,
+                entries,
+                truncated,
+            })
+        },
+        move |hub, result| push_list_dir_result(hub, client_id, request_id, result),
+    );
 }
 
 /// 디렉터리 조회의 결과나 거절 사유를 보낸다.
@@ -55,16 +65,20 @@ pub(crate) fn push_list_dir_result(
     let _ = hub.push(client_id, frame); // 손실·끊김 처리는 허브에 맡기고 여기서는 재전송하지 않는다.
 }
 
-/// 빈 경로면 서버 홈을, 아니면 요청한 경로를 읽는다. 디렉터리 우선·이름순으로 반환한다.
-fn list_dir_for_request(
-    dir: &str,
-) -> Result<(String, Vec<crate::core::fs_list::DirEntryInfo>), String> {
-    let path = if dir.trim().is_empty() {
-        tasty_utils::path::os_home_dir().ok_or_else(|| "no home directory".to_string())?
+/// 빈 경로면 서버 홈, 아니면 요청한 경로다.
+fn list_dir_target(dir: &str) -> Result<std::path::PathBuf, String> {
+    if dir.trim().is_empty() {
+        tasty_utils::path::os_home_dir().ok_or_else(|| "no home directory".to_string())
     } else {
-        std::path::PathBuf::from(dir)
-    };
-    let mut entries = crate::core::fs_list::read_dir_entries(&path).map_err(|e| {
+        Ok(std::path::PathBuf::from(dir))
+    }
+}
+
+/// 폴더를 읽어 디렉터리 우선·이름순으로 반환한다. 항목 수에 상한이 없다.
+fn list_dir(
+    path: &std::path::Path,
+) -> Result<(String, Vec<crate::core::fs_list::DirEntryInfo>), String> {
+    let mut entries = crate::core::fs_list::read_dir_entries(path).map_err(|e| {
         if e.kind() == std::io::ErrorKind::PermissionDenied {
             "permission denied".to_string()
         } else {
@@ -86,7 +100,8 @@ use list_dir_wire::{list_dir_entries_wire_capped, listing_volume};
 /// worktree_path가 있으면 그 경로를 쓰고, 없으면 서버 터미널에서 cwd를 조회한다.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn handle_git_query_request(
-    engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>,
+    engine: &mut EngineMut<'_>,
+    jobs: &HostJobs,
     hub: &StreamHub,
     client_id: u32,
     request_id: u64,
@@ -98,22 +113,23 @@ pub(crate) fn handle_git_query_request(
     use tasty_ipc::stream_hub::GitQueryKind;
 
     let is_holder = engine.live.occupancy.client_holds_workspace(client_id);
-    let result: Result<serde_json::Value, String> = if !is_holder {
+    let diff_path = diff_path.filter(|path| !path.trim().is_empty());
+    let target = if !is_holder {
         Err("client does not hold a workspace attach".to_string())
+    } else if kind == GitQueryKind::Diff && diff_path.is_none() {
+        Err("missing diff_path for kind=diff".to_string())
     } else {
-        match kind {
-            GitQueryKind::Snapshot => {
-                git_query_snapshot(&engine.as_ref(), surface_id, worktree_path.as_deref())
-            }
-            GitQueryKind::Diff => match diff_path.as_deref() {
-                Some(p) if !p.trim().is_empty() => {
-                    git_query_diff(&engine.as_ref(), surface_id, worktree_path.as_deref(), p)
-                }
-                _ => Err("missing diff_path for kind=diff".to_string()),
-            },
-        }
+        resolve_git_query_target(&engine.as_ref(), surface_id, worktree_path.as_deref())
     };
-    push_git_query_result(hub, client_id, request_id, kind, result);
+    jobs.query(
+        hub,
+        client_id,
+        move || match (kind, diff_path) {
+            (GitQueryKind::Diff, Some(path)) => git_query_diff(&target?, &path),
+            _ => git_query_snapshot(&target?),
+        },
+        move |hub, result| push_git_query_result(hub, client_id, request_id, kind, result),
+    );
 }
 
 /// Git 조회의 결과나 거절 사유를 보낸다.
@@ -157,13 +173,9 @@ fn resolve_git_query_target(
 
 /// Git 상태·로그·worktree를 수집한다. worktree는 모두 싣고 남은 예산으로 상태·로그를 자른다.
 /// worktree 목록 자체가 예산을 넘을 수 있으며 전체 프레임 크기를 다시 검사하지 않는다.
-fn git_query_snapshot(
-    engine: &EngineRef<'_>,
-    surface_id: u32,
-    worktree_path: Option<&str>,
-) -> Result<serde_json::Value, String> {
-    let target = resolve_git_query_target(engine, surface_id, worktree_path)?;
-    let repo = tasty_git_core::discover_repo(&target)
+fn git_query_snapshot(target: &std::path::Path) -> Result<serde_json::Value, String> {
+    assert_may_wait("git snapshot");
+    let repo = tasty_git_core::discover_repo(target)
         .ok_or_else(|| "no git repository found".to_string())?;
     let current_wd = repo
         .workdir()
@@ -200,14 +212,9 @@ fn git_query_snapshot(
 }
 
 /// 파일 diff를 hunk 단위로 예산에 맞춰 반환한다. 응답의 나머지 필드는 이 예산에 포함하지 않는다.
-fn git_query_diff(
-    engine: &EngineRef<'_>,
-    surface_id: u32,
-    worktree_path: Option<&str>,
-    diff_path: &str,
-) -> Result<serde_json::Value, String> {
-    let target = resolve_git_query_target(engine, surface_id, worktree_path)?;
-    let repo = tasty_git_core::discover_repo(&target)
+fn git_query_diff(target: &std::path::Path, diff_path: &str) -> Result<serde_json::Value, String> {
+    assert_may_wait("git diff");
+    let repo = tasty_git_core::discover_repo(target)
         .ok_or_else(|| "no git repository found".to_string())?;
     let diff = tasty_git_core::collect_diff(&repo, diff_path).map_err(|e| e.to_string())?;
     let (hunks_wire, truncated) = cap_diff_hunks(GIT_QUERY_BYTE_BUDGET, &diff.hunks);
@@ -334,26 +341,39 @@ fn cap_diff_hunks(
 }
 
 /// workspace를 하나라도 점유한 client에게 markdown 원문을 보낸다.
-/// 동기 요청이라 plugin에 되묻지 않고 host가 파일을 직접 읽는다. plugin의 대용량 표시 확인과는 별개다.
+/// plugin에 되묻지 않고 host가 파일을 직접 읽는다. plugin의 대용량 표시 확인과는 별개다.
 /// 파일을 모두 읽은 뒤 응답을 자르므로 이 예산이 읽기 메모리 사용량을 제한하지는 않는다.
 pub(crate) fn handle_markdown_content_request(
     engine: &mut EngineMut<'_>,
+    jobs: &HostJobs,
     hub: &StreamHub,
     client_id: u32,
     request_id: u64,
     surface_id: u32,
 ) {
     let is_holder = engine.live.occupancy.client_holds_workspace(client_id);
-    let result = if !is_holder {
+    let target = if !is_holder {
         Err("client does not hold a workspace attach".to_string())
     } else {
-        markdown_content_for_request(&engine.as_ref(), surface_id)
+        markdown_content_target(&engine.as_ref(), surface_id)
     };
-    let result = result.map(|(file, source, truncated)| Markdown {
-        file,
-        source,
-        truncated,
-    });
+    jobs.query(
+        hub,
+        client_id,
+        move || read_markdown_content(target?.as_deref()),
+        move |hub, result| {
+            push_markdown_content_result(hub, client_id, request_id, surface_id, result);
+        },
+    );
+}
+
+fn push_markdown_content_result(
+    hub: &StreamHub,
+    client_id: u32,
+    request_id: u64,
+    surface_id: u32,
+    result: Result<Markdown, String>,
+) {
     let payload = ServerReply::MarkdownContentResult {
         request_id,
         surface_id,
@@ -406,12 +426,11 @@ pub(crate) fn notify_markdown_changed(
     sent
 }
 
-/// 허용된 content surface의 파일을 읽어 (file, source, truncated)를 반환한다.
-/// 파일 없이 열린 markdown은 빈 문서로 답한다. 파일 전체를 읽은 뒤 응답 크기를 제한한다.
-fn markdown_content_for_request(
+/// 허용된 content surface가 보이는 파일. 파일 없이 열린 문서는 None이다.
+fn markdown_content_target(
     engine: &EngineRef<'_>,
     surface_id: u32,
-) -> Result<(String, String, bool), String> {
+) -> Result<Option<std::path::PathBuf>, String> {
     let surface = engine
         .find_surface_by_id(surface_id)
         .ok_or_else(|| "unknown surface".to_string())?;
@@ -426,10 +445,20 @@ fn markdown_content_for_request(
     {
         return Err(format!("surface kind '{kind}' is not content-mirrored"));
     }
+    Ok(file)
+}
+
+/// 파일 없이 열린 markdown은 빈 문서로 답한다. 파일 전체를 읽은 뒤 응답 크기를 제한한다.
+fn read_markdown_content(file: Option<&std::path::Path>) -> Result<Markdown, String> {
     let Some(path) = file else {
-        return Ok((String::new(), String::new(), false));
+        return Ok(Markdown {
+            file: String::new(),
+            source: String::new(),
+            truncated: false,
+        });
     };
-    let bytes = std::fs::read(&path).map_err(|e| {
+    assert_may_wait("markdown source read");
+    let bytes = std::fs::read(path).map_err(|e| {
         if e.kind() == std::io::ErrorKind::PermissionDenied {
             "permission denied".to_string()
         } else {
@@ -437,7 +466,11 @@ fn markdown_content_for_request(
         }
     })?;
     let (source, truncated) = markdown_source_wire_capped(&bytes);
-    Ok((path.to_string_lossy().to_string(), source, truncated))
+    Ok(Markdown {
+        file: path.to_string_lossy().to_string(),
+        source,
+        truncated,
+    })
 }
 
 /// source를 JSON 문자열로 직렬화한 크기 제한. 이스케이프와 따옴표를 포함한다.
@@ -651,7 +684,7 @@ mod markdown_changed_tests {
 
 #[cfg(test)]
 mod content_request_tests {
-    use super::markdown_content_for_request;
+    use super::{markdown_content_target, read_markdown_content};
     use tasty_utils::local_path::LocalPathExt as _;
 
     /// 원문 제공은 소유 plugin이 `mirror_content`를 선언한 kind에만 한다. id 접두사는 보지 않는다.
@@ -685,13 +718,17 @@ mod content_request_tests {
                 .unwrap();
             engine.install_surface_object_in_new_leaf(sid, surface);
         }
-        let (served, source, truncated) =
-            markdown_content_for_request(&engine.as_ref(), 11).expect("declared kind");
+        let target = markdown_content_target(&engine.as_ref(), 11).expect("declared kind");
+        let served = read_markdown_content(target.as_deref()).expect("readable file");
         assert_eq!(
-            (served.as_str(), source.as_str(), truncated),
+            (
+                served.file.as_str(),
+                served.source.as_str(),
+                served.truncated
+            ),
             (file.to_str().unwrap(), "body", false)
         );
-        assert!(markdown_content_for_request(&engine.as_ref(), 12).is_err());
+        assert!(markdown_content_target(&engine.as_ref(), 12).is_err());
     }
 }
 

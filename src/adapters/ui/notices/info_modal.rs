@@ -212,6 +212,7 @@ fn remaining_after_front(
 pub fn draw_info_modal(
     ui: &mut egui::Ui,
     permission_settings_requested: &mut bool,
+    os_opens: &mut Vec<crate::app::files::os_open::WindowOpen>,
     cx: &mut crate::adapters::ui::popup::PopupCx<'_>,
 ) -> PopupAction {
     let th = theme::theme();
@@ -294,7 +295,12 @@ pub fn draw_info_modal(
         match button.action {
             InfoModalButtonAction::OpenPermissionSettings => *permission_settings_requested = true,
             InfoModalButtonAction::OpenLink(url) => {
-                crate::terminal_link::open_uri(url);
+                os_opens.push(crate::app::files::os_open::WindowOpen {
+                    uri: url.to_string(),
+                    failure: None,
+                    run: None,
+                    picked: None,
+                });
             }
         }
     }

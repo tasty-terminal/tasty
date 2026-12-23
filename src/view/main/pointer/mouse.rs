@@ -801,16 +801,19 @@ impl MainView {
                 }
                 crate::file_dispatch::LinkKind::External(uri) => {
                     // 외부 URL(http:// 등)은 mirror 여부와 무관하게 기존대로 처리.
-                    let opened = terminal_link::open_uri(&uri);
-                    if let Some(message) =
-                        terminal_link::open_failure_message(opened, "toast.open_link_failed", &uri)
-                    {
-                        self.state.toasts.push(
-                            message,
-                            crate::adapters::ui::ToastKind::Error,
-                            crate::adapters::ui::ToastScope::Surface(hovered.surface_id),
-                        );
-                    }
+                    let failure =
+                        terminal_link::open_failure_message("toast.open_link_failed", &uri);
+                    self.state
+                        .pending_os_opens
+                        .push(crate::app::files::os_open::WindowOpen {
+                            uri,
+                            failure: Some((
+                                failure,
+                                crate::adapters::ui::ToastScope::Surface(hovered.surface_id),
+                            )),
+                            run: None,
+                            picked: None,
+                        });
                 }
             }
         }

@@ -116,6 +116,8 @@ pub(crate) struct App {
     #[cfg(feature = "gui")]
     pub(crate) local_reads: files::local_reads::LocalReads,
     #[cfg(feature = "gui")]
+    pub(crate) os_opens: files::os_open::OsOpens,
+    #[cfg(feature = "gui")]
     pub(crate) workflow_reads: workflow_reads::WorkflowReads,
     #[cfg(feature = "gui")]
     pub(crate) tutorial_progress: tutorial_progress::TutorialProgress,
@@ -159,6 +161,8 @@ pub(crate) struct App {
     pub(crate) stream_wake: tasty_ipc::stream_hub::StreamWakeGate,
     /// attach holder 가 요청한 원격 explorer 파일 작업. 연결마다 하나씩 실행한다.
     pub(crate) remote_file_jobs: files::file_jobs::remote::RemoteJobs,
+    /// attach client의 조회와 파일 전송을 메인 루프 밖에서 실행하는 줄.
+    pub(crate) host_jobs: crate::remote::host_jobs::HostJobs,
     #[cfg(feature = "gui")]
     pub(crate) view: ViewRegistry,
     /// 모든 engine과 창·parked·임시 관계. 창을 모두 닫아도 engine과 PTY는 여기 남는다.
@@ -388,6 +392,14 @@ impl App {
                     }
                 })
             }),
+            os_opens: files::os_open::OsOpens::new({
+                let proxy = proxy.clone();
+                Arc::new(move || {
+                    if proxy.send_event(AppEvent::TimerTick).is_err() {
+                        tracing::debug!("OS open wake after shutdown");
+                    }
+                })
+            }),
             local_reads: files::local_reads::LocalReads::new({
                 let proxy = proxy.clone();
                 Arc::new(move || {
@@ -424,6 +436,7 @@ impl App {
             stream_inbound_rx,
             stream_wake: Default::default(),
             remote_file_jobs: Default::default(),
+            host_jobs: Default::default(),
             view: ViewRegistry::new(proxy.clone()),
             engines: engine_registry::EngineRegistry::default(),
             boot: None,
@@ -500,6 +513,14 @@ impl App {
             shared_lists_announced: [0, 0],
         };
         app.hold_marked_targets();
+        crate::remote::file_download::client::client().set_wake({
+            let proxy = app.view.proxy.clone();
+            Arc::new(move || {
+                if proxy.send_event(AppEvent::TimerTick).is_err() {
+                    tracing::debug!("download write wake after shutdown");
+                }
+            })
+        });
         Ok(app)
     }
 
@@ -536,6 +557,7 @@ impl App {
             stream_inbound_rx,
             stream_wake: Default::default(),
             remote_file_jobs: Default::default(),
+            host_jobs: Default::default(),
             plugin_manager: None,
             plugin_files: Default::default(),
             lua_engine: crate::hooks::lua::init_engine(),

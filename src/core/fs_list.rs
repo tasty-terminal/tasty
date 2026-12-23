@@ -117,6 +117,7 @@ pub(crate) fn read_dir_entries_while(
     dir: &Path,
     mut keep_reading: impl FnMut() -> bool,
 ) -> std::io::Result<Vec<DirEntryInfo>> {
+    tasty_utils::loop_thread::assert_may_wait("folder listing");
     let started = tracing::enabled!(target: "tasty::explorer::perf", tracing::Level::TRACE)
         .then(std::time::Instant::now);
     let mut out = Vec::new();

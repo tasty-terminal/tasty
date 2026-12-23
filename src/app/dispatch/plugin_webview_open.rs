@@ -1,24 +1,21 @@
 //! 플러그인의 외부 URL 열기를 호스트로 모아 소유자와 URL을 검사한다.
-//! terminal_link::open_uri를 사용해 debug OS 열기 기록 설정도 적용한다.
+//! 열기는 `OsOpens`가 worker에서 terminal_link::open_uri로 하므로 debug OS 열기 기록 설정도 적용한다.
 
-use serde_json::json;
 use tasty_host_plugin::manager::PendingPluginCall;
 
 use crate::app::App;
 
 impl App {
-    /// 권한은 진입부 게이트에서 검사한다. OS 열기 실패는 opened=false로 반환한다.
+    /// 권한은 진입부 게이트에서 검사한다. 거절은 바로 답하고, 열기의 결과는 끝난 뒤에 답한다.
+    /// OS 열기 실패는 opened=false로 반환한다.
     pub(super) fn handle_ipc_webview_open_external(&mut self, call: &PendingPluginCall) {
-        let (result, error, code) = match self.webview_open_request(call) {
-            Ok(url) => (
-                Some(json!({ "opened": crate::terminal_link::open_uri(&url) })),
-                None,
-                None,
-            ),
-            Err(message) => (None, Some(message), Some(-32602)),
-        };
-        if let Some(mgr) = self.plugin_manager.as_mut() {
-            mgr.send_plugin_call_result(call, result, error, code);
+        match self.webview_open_request(call) {
+            Ok(url) => self.open_for_plugin(url, call.clone()),
+            Err(message) => {
+                if let Some(mgr) = self.plugin_manager.as_mut() {
+                    mgr.send_plugin_call_result(call, None, Some(message), Some(-32602));
+                }
+            }
         }
     }
 

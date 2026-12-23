@@ -67,7 +67,7 @@ attach mirror surface(자식 PTY 없음 — `process_id().is_none()` 으로 판�
 
 ### 열기 실패
 
-수식키 클릭으로 연 외부 URL 을 OS 가 넘겨받지 못하면(`open_uri` 가 false) 링크가 있던 surface 범위에 실패 토스트(`toast.open_link_failed`, Error)를 하나 띄운다. 성공에는 토스트를 더하지 않는다. `open_uri` 는 열기 프로그램을 실행했는지만 확인하므로 브라우저가 실제로 페이지를 보였는지는 판정하지 않는다. debug 빌드에서 `TASTY_DEBUG_OS_OPEN_LOG` 로 OS 열기를 가로채면 항상 성공으로 처리하므로, 실패 재현은 PATH 에서 열기 프로그램을 뺀 격리 실행으로 한다. 문구 선택은 `terminal_link::open_failure_message` 하나가 맡고 Plugins 창과 System 핸들러도 같은 함수를 쓴다.
+수식키 클릭으로 연 외부 URL 을 OS 가 넘겨받지 못하면(`open_uri` 가 false) 링크가 있던 surface 범위에 실패 토스트(`toast.open_link_failed`, Error)를 하나 띄운다. 성공에는 토스트를 더하지 않는다. `open_uri` 는 열기 프로그램을 실행했는지만 확인하므로 브라우저가 실제로 페이지를 보였는지는 판정하지 않는다. 열기는 메인 루프 밖에서 하므로(`src/app/files/os_open.rs`) 브라우저가 늦게 끝나도 창은 멈추지 않고, 실패 토스트는 열기가 끝난 뒤에 뜬다. 끝나지 않은 열기가 16개면 다음 열기는 실패로 처리한다. 창을 최소화하거나 닫아 창 없이 보관된 세션의 열기도 바로 실행하며, 이때는 토스트를 띄우지 않는다. debug 빌드에서 `TASTY_DEBUG_OS_OPEN_LOG` 로 OS 열기를 가로채면 항상 성공으로 처리하므로, 실패 재현은 PATH 에서 열기 프로그램을 뺀 격리 실행으로 한다. 문구 선택은 `terminal_link::open_failure_message` 하나가 맡고 Plugins 창과 System 핸들러도 같은 함수를 쓴다.
 
 > 비-목표: 원격 호스트의 프로그램으로 여는 것(`ssh host vim {path}` 등)과 그 host 컨텍스트 주입.
 

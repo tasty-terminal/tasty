@@ -224,12 +224,16 @@ fn a_document_change_before_the_descriptor_is_carried_by_it() {
 
     crate::remote::server::handle_markdown_content_request(
         &mut session.borrow_mut(),
+        &Default::default(),
         &hub,
         client,
         7,
         MARKDOWN,
     );
-    let reply = controls(&rx).pop().expect("markdown content reply");
+    let reply = rx
+        .recv_timeout(std::time::Duration::from_secs(30))
+        .expect("markdown content reply");
+    let reply: serde_json::Value = serde_json::from_slice(&reply.payload).unwrap();
     assert_eq!(reply["event"], "markdown_content_result");
     assert_eq!(reply["source"], "after", "{reply}");
 

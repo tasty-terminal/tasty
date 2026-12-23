@@ -462,6 +462,8 @@ impl ApplicationHandler<AppEvent> for App {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        // 첫 `resumed`의 부팅 작업은 기다려도 되므로 그 뒤에 오는 첫 콜백에서 표시한다.
+        tasty_utils::loop_thread::mark();
         let _stall_guard = stall_watchdog::Guard::enter(Site::AboutToWait);
         #[cfg(debug_assertions)]
         let _measurement = super::loop_measurement::Guard::enter(
@@ -681,6 +683,8 @@ impl ApplicationHandler<AppEvent> for App {
         self.dispatch_pending_script_confirm();
         self.dispatch_plugin_popup_events();
         self.process_plugins_window_actions();
+        // 위 단계들이 낸 열기 요청을 같은 회차에 시작한다.
+        self.poll_os_opens();
         let setup = self
             .main_windows_iter_mut()
             .any(|main| std::mem::take(&mut main.state.dialogs.pending_open_setup));
@@ -1695,6 +1699,9 @@ impl App {
     }
 
     pub(crate) fn release_attach_for_disconnected(&mut self, clients: &[u32]) {
+        for &client in clients {
+            self.host_jobs.forget_client(client);
+        }
         for mut engine in self.engines_mut().windowed_and_parked() {
             for &cid in clients {
                 engine.release_stream_client(cid);
@@ -2041,9 +2048,11 @@ impl App {
     ) {
         use tasty_ipc::stream_hub::ListDirRequestMsg;
         let ListDirRequestMsg::ListDirRequest { request_id, dir } = msg;
+        let jobs = self.host_jobs.clone();
         if let Some(mut engine) = find_workspace_holder_engine_mut(self.engines_mut(), client_id) {
             crate::remote::server::handle_list_dir_request(
                 &mut engine,
+                &jobs,
                 hub,
                 client_id,
                 request_id,
@@ -2069,9 +2078,11 @@ impl App {
             request_id,
             surface_id,
         } = msg;
+        let jobs = self.host_jobs.clone();
         if let Some(mut engine) = find_workspace_holder_engine_mut(self.engines_mut(), client_id) {
             crate::remote::server::handle_markdown_content_request(
                 &mut engine,
+                &jobs,
                 hub,
                 client_id,
                 request_id,
@@ -2104,9 +2115,11 @@ impl App {
             worktree_path,
             diff_path,
         } = msg;
+        let jobs = self.host_jobs.clone();
         if let Some(mut engine) = find_workspace_holder_engine_mut(self.engines_mut(), client_id) {
             crate::remote::server::handle_git_query_request(
                 &mut engine,
+                &jobs,
                 hub,
                 client_id,
                 request_id,
@@ -2138,6 +2151,7 @@ impl App {
         hub: &tasty_ipc::stream_hub::StreamHub,
     ) {
         use tasty_ipc::stream_hub::BulkEvent;
+        let jobs = self.host_jobs.clone();
         match event {
             BulkEvent::Begin {
                 transfer_id,
@@ -2148,6 +2162,7 @@ impl App {
                     .with_bulk_ws_engine(bulk_ws, |engine| {
                         crate::remote::server::begin_bulk_transfer(
                             engine,
+                            &jobs,
                             hub,
                             client_id,
                             transfer_id,
@@ -2186,6 +2201,7 @@ impl App {
                         crate::remote::server::resolve_bulk_transfer_dir(&engine.runtime.settings);
                     crate::remote::server::finalize_bulk_transfer(
                         engine,
+                        &jobs,
                         hub,
                         client_id,
                         transfer_id,
