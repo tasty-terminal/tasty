@@ -95,7 +95,15 @@ fn creation_rejects_unknown_options_and_is_visible_in_the_overview() {
         }
     }
     let name = "request-channel-create";
-    let created = tasty_remote::create::create_on(&client, Some(name), None).unwrap();
+    // 생성은 구조 요청이라 journal의 동기 commit을 여러 번 거친다. 다른 프로세스가 같은 디스크에 쓰는
+    // 동안에는 응답이 5초를 넘은 적이 있어(docs/dev-guide/e2e-tests.md "응답 대기 상한"), 응답 상한이
+    // 5초인 `tasty_remote::create::create_on` 대신 같은 요청을 이 파일의 대기 상한으로 직접 보낸다.
+    let created: tasty_ipc::stream::rpc::WorkspaceCreated = serde_json::from_value(
+        client
+            .call("workspace.create", json!({ "name": name }), CALL_WAIT)
+            .expect("workspace.create over the request channel"),
+    )
+    .expect("workspace.create result");
     let rows = tasty_remote::browse::list_on(&client).unwrap();
     let row = rows.iter().find(|row| row.id == created.id).unwrap();
     assert_eq!(row.name, name);

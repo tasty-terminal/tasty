@@ -20,7 +20,9 @@ spawn_diag::staged_bundle_note는 번들 사용 스위트의 실패 메시지에
 ## 0-1. 어느 바이너리를 띄우는가
 
 기본은 CARGO_BIN_EXE_tasty이며 테스트와 같은 feature로 빌드된다.
-GUI 바이너리는 창·GPU 초기화 뒤 IPC를 시작하고, headless 데몬은 창·GPU를 만들지 않는다.
+GUI 바이너리는 첫 세션이 준비되면 IPC를 시작하고, 첫 창은 그래픽 장치 준비가 끝난 뒤에 등록한다([부팅 시퀀스](../architecture/boot-sequence.md)).
+그 사이에 `window.list`는 빈 목록이고, 창 스레드가 답하는 요청(`workspace.overview`, `window.create` 등)과 그 뒤에 온 요청은 장치 준비가 끝날 때까지 기다린다.
+headless 데몬은 창·GPU를 만들지 않는다.
 바이너리 선택은 spawn_diag::instance_bin을 공유한다.
 
 `scripts/build-e2e-headless.sh` 또는 `just e2e-headless-bin`으로 `target-e2e-headless`에
@@ -123,7 +125,7 @@ GUI 테스트 바이너리와 headless 데몬의 혼합을 동종 조합의 검�
 | 정리 | `Drop` 이 아니라 `atexit` | 정적 저장이라 `Drop` 이 영원히 돌지 않는다. atexit 가 graceful `system.shutdown` → force kill → port file·격리 HOME 삭제를 수행한다. `Drop` 은 전용 인스턴스 경로로 그대로 남는다. 다만 Drop/atexit 둘 다 프로세스가 강제로 죽으면 실행되지 않는다 — 그 구멍은 §2-1 참조 |
 | spawn 실패 | 첫 실패 후 **재시도하지 않는다** | `OnceLock::get_or_init` 은 초기화 클로저가 panic 하면 미초기화로 남아 다음 테스트가 그대로 재시도한다 — 부팅 timeout 상황에서 테스트 수만큼 GUI 프로세스가 더 뜨는 증폭을 막는다. 핸들이 서기 **전**의 패닉(S1 timeout · 조기 종료 · 입력 장치 생성 실패 등)은 `Drop` 을 못 부르므로, 그 구간의 자식은 `spawn_diag::ChildReaper` 가 소유해 되감기에서 kill 하고 거둔다(`Child` 의 Drop 은 kill 하지 않아 그냥 두면 orphan 이 된다). 세 하네스(`common`·`webhook_common`·`gui_common`) 모두 같은 타입을 거친다. 회수기 자체의 계약은 `spawn_diag` 의 단위 시험 둘이 잰다(패닉하면 죽이고 거둔다 · 넘기면 산 채로 넘긴다). 하네스가 그것을 실제 갈래에서 쓰는지는 시험이 없다 — 재는 법은 §2-1 끝 |
 | 요청 재전송 | `call()`·`call_raw()` 는 아무것도 보내지 못한 **연결 실패만** 다시 시도한다(최대 3 회). 요청을 보낸 뒤 응답을 못 받으면 다시 보내지 않고 실패한다 | 응답이 늦었을 뿐 요청은 실행됐을 수 있다. 다시 보내면 `workspace.create` 가 두 번 실행되고, `pty.attach_surface` 재전송은 이미 입양된 PTY 를 찾지 못해 `headless pty … not found` 로 실패한다. 중복 요청은 직렬 journal worker 의 대기열도 늘려 뒤 요청을 더 늦춘다 |
-| 응답 대기 상한 | 요청 한 건당 `RESPONSE_WAIT`(60 초) | 응답 속도를 단언하는 값이 아니라 멈춘 인스턴스에서 시험을 끝내는 값이다. 구조를 바꾸는 요청은 journal worker 가 한 스레드에서 단계마다 동기 commit(WAL · `synchronous=FULL`)을 하므로 저장 장치의 fsync 지연이 그대로 쌓인다. 다른 프로세스가 동기 쓰기로 디스크를 채운 상태에서 단계 하나가 수 초, 공유 인스턴스의 `workspace.create` 응답이 33 초까지 걸린 것을 측정했다(2026-10-16, Linux 개발 머신 한 대에서 측정). attach holder 가 보낸 구조 요청도 같은 commit 을 거치므로 `attach_structure_sync_loopback` 의 구조 프레임 대기(`STRUCTURAL_WAIT`)도 이 값을 쓴다 |
+| 응답 대기 상한 | 요청 한 건당 `RESPONSE_WAIT`(60 초) | 응답 속도를 단언하는 값이 아니라 멈춘 인스턴스에서 시험을 끝내는 값이다. 구조를 바꾸는 요청은 journal worker 가 한 스레드에서 단계마다 동기 commit(WAL · `synchronous=FULL`)을 하므로 저장 장치의 fsync 지연이 그대로 쌓인다. 다른 프로세스가 동기 쓰기로 디스크를 채운 상태에서 단계 하나가 수 초, 공유 인스턴스의 `workspace.create` 응답이 33 초까지 걸린 것을 측정했다(2026-10-16, Linux 개발 머신 한 대에서 측정). attach holder 가 보낸 구조 요청도 같은 commit 을 거치므로 `attach_structure_sync_loopback` 의 구조 프레임 대기(`STRUCTURAL_WAIT`)도 이 값을 쓴다. 요청 채널로 보내는 구조 요청도 같은 commit 을 거친다. 응답 상한이 5 초인 제품 호출(`tasty_remote::create::create_on`, `browse::PROBE_TIMEOUT`)로 구조 요청을 보내면 그 5 초가 시험의 단언이 되므로, 시험은 같은 요청을 자기 대기 상한으로 직접 보낸다. 요청 채널의 `workspace.create` 응답은 0.09~0.7 초였고, 다른 빌드가 같은 디스크에 쓰는 동안에는 commit 39 회의 합이 0.17~0.41 초에서 2.87 초로 늘며 2.8~5.6 초가 걸렸다(2026-12-23, Linux 개발 머신 한 대에서 측정) |
 
 격리 헬퍼가 돌려주는 `TestWorkspace` 는 `workspace.create` 응답의 `id` / `index` / `surface_id` 를 그대로 담는다. 공유 경로에서는 `first_surface_id()` / `first_pane_id()`(목록의 `[0]` 번째를 집는다 — 전용 인스턴스 전용) 대신 `first_surface_id_in_workspace()` / `first_pane_id_in_workspace()` 를 쓴다. 갓 만든 workspace 의 PTY 가 필요하면 `wait_for_shell()` 로 첫 프롬프트를 기다린다.
 
@@ -276,15 +278,25 @@ surface kind는 등록되고 내용은 오지 않아, 준비 안내 없이 읽�
 config는 유효한 테스트 셸과 `restore_layout=false`를 지정해 초기 셸 설정 화면을 피한다.
 초기 설정에 멈추면 discovery 파일이 만들어지지 않아 harness가 부팅 timeout으로 실패할 수 있다.
 
-## 4. Timeout (2단계)
+## 4. Timeout (3단계)
 
 | 단계 | 상수 | 값 | 조건 |
 |------|------|-----|------|
 | S1 | `SPAWN_PORT_TIMEOUT` | 40 s | `--port-file` 에 port 가 쓰여짐 |
 | S2 | `SPAWN_SHELL_TIMEOUT` | 20 s | first surface `screen_text` 가 non-empty (첫 PTY prompt) |
+| S3 | `SPAWN_WINDOW_TIMEOUT` | 40 s | `window.list` 에 첫 창이 있음. `common::shared()` 만 기다린다 |
 
-두 상수는 tests/spawn_diag에서 공통으로 관리하며 tests/common과 tests/webhook_common이
-사용한다. 설정 준비와 부팅 상태를 확인하지 않고 시간 제한만 늘리지 않는다.
+S3는 gui 데몬이 IPC를 연 뒤 첫 창을 등록할 때까지의 구간이다(§0-1). `common::shared()`는
+`TastyInstance::wait_for_first_window`로 이 구간을 지난 인스턴스를 넘긴다. 기다리지 않으면 첫 시험이
+빈 `window.list`를 읽거나, 창 스레드가 답하는 요청 뒤에 줄 선 요청이 장치 준비 시간만큼 늦는다.
+장치 준비는 하드웨어 GPU 한 대를 쓰는 Linux 개발 머신에서 인스턴스 하나일 때 0.5 초, 열두 개가 함께
+뜰 때 5~12 초였고, llvmpipe를 쓰는 머신에서는 0.2 초였다(2026-12-23 측정). 창이 없는 headless 데몬은
+`window.list`를 `-32017`로 답하므로 기다리지 않는다. 전용 인스턴스(`TastyInstance::spawn`)는 S3를
+기다리지 않는다. 장치 준비 중의 동작을 재는 시험이 그 구간을 쓴다. 창이 필요한 전용 인스턴스 시험은
+`wait_for_first_window`를 직접 부른다.
+
+S1·S2 상수는 tests/spawn_diag에서 공통으로 관리하며 tests/common과 tests/webhook_common이
+사용한다. S3 상수도 같은 곳에 있고 tests/common이 사용한다. 설정 준비와 부팅 상태를 확인하지 않고 시간 제한만 늘리지 않는다.
 S2의 non-empty 화면은 첫 출력 관측이며 셸 명령 실행 가능성을 모두 증명하지는 않는다.
 
 **상한을 다 기다리지 않는 경우**: port file 대기 루프가 매 바퀴 자식의 종료를 확인한다. 자식이 이미 죽었으면(디스플레이 부재·설정 오류 등 즉사 계열) 그 자리에서 실패시킨다 — 죽은 프로세스를 40 초 더 기다릴 이유가 없다.

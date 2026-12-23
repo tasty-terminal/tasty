@@ -117,6 +117,17 @@ fn first_committed_gui_session_runs_before_the_first_device_returns() {
     );
 }
 
+/// 첫 세션은 그래픽 장치가 준비되기 전에 요청에 답하고, 그동안 `window.list`는 비어 있다. 공유
+/// 하네스가 인스턴스를 넘기기 전에 쓰는 대기는 첫 창이 목록에 오른 뒤에만 돌아온다. 장치 준비를
+/// debug 지연으로 늘려, 대기가 없으면 빈 목록을 읽게 한다.
+#[test]
+fn the_first_window_wait_returns_only_after_the_window_is_listed() {
+    let app = TastyInstance::spawn_with_env(&[("TASTY_DEBUG_INITIAL_DEVICE_STALL_MS", "3000")]);
+    app.wait_for_first_window();
+    let windows = app.call("window.list", json!({}));
+    assert_eq!(windows.as_array().map(Vec::len), Some(1), "{windows}");
+}
+
 #[test]
 fn a_slow_initial_engine_still_shows_native_loading_progress() {
     // With concurrent software GPU starts, device setup alone can outlast

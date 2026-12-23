@@ -190,6 +190,12 @@ pub const SPAWN_PORT_TIMEOUT: Duration = Duration::from_secs(40);
 /// 포트 확인 뒤 첫 서피스의 셸 출력을 기다리는 상한이다.
 pub const SPAWN_SHELL_TIMEOUT: Duration = Duration::from_secs(20);
 
+/// 공유 인스턴스의 첫 창이 등록되기를 기다리는 상한이다. gui 데몬은 첫 세션이 준비되면 IPC를
+/// 열고, 창은 그래픽 장치 준비가 끝난 뒤에 등록한다. 장치 준비는 하드웨어 GPU 한 대를 쓰는 개발
+/// 머신에서 인스턴스 하나일 때 0.5초, 열두 개가 함께 뜰 때 5~12초였고 llvmpipe에서는 0.2초였다
+/// (2026-12-23 측정). 포트 파일 상한과 같은 값을 준다.
+pub const SPAWN_WINDOW_TIMEOUT: Duration = Duration::from_secs(40);
+
 /// OnceLock 초기화가 panic해도 다음 호출이 다시 spawn하지 않도록 막는다.
 /// 상태는 하네스별로 보관해 한 하네스의 실패가 다른 하네스의 초기화를 막지 않게 한다.
 ///

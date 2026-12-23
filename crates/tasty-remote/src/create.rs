@@ -71,3 +71,54 @@ pub fn create(
     .deferred();
     create_on(&endpoint.request_client(PROBE_TIMEOUT)?, name, cwd)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn answer() -> serde_json::Value {
+        json!({
+            "id": 7,
+            "name": "build",
+            "subtitle": "",
+            "description": "",
+            "index": 2,
+            "surface_id": 31,
+            "category": 0,
+        })
+    }
+
+    /// 이름과 cwd는 같은 이름의 키로 가고, 응답의 네 값이 그대로 돌아온다.
+    #[test]
+    fn a_name_and_cwd_are_sent_and_the_answer_becomes_the_four_values() {
+        let mut sent = None;
+        let created = create_with(Some("build"), Some("/srv/work"), |params| {
+            sent = Some(params);
+            Ok(answer())
+        })
+        .unwrap();
+        assert_eq!(sent, Some(json!({ "name": "build", "cwd": "/srv/work" })));
+        assert_eq!(
+            (
+                created.id,
+                created.name.as_str(),
+                created.index,
+                created.surface_id
+            ),
+            (7, "build", 2, Some(31))
+        );
+    }
+
+    /// 이름과 cwd가 없으면 두 키를 보내지 않는다.
+    #[test]
+    fn a_missing_name_and_cwd_send_neither_key() {
+        let mut sent = None;
+        create_with(None, None, |params| {
+            sent = Some(params);
+            Ok(answer())
+        })
+        .unwrap();
+        assert_eq!(sent, Some(json!({})));
+    }
+}

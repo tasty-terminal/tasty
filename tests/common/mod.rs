@@ -36,7 +36,9 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
-use spawn_diag::{SPAWN_PORT_TIMEOUT, SPAWN_SHELL_TIMEOUT, STDERR_TAIL_LINES, StderrCapture};
+use spawn_diag::{
+    SPAWN_PORT_TIMEOUT, SPAWN_SHELL_TIMEOUT, SPAWN_WINDOW_TIMEOUT, STDERR_TAIL_LINES, StderrCapture,
+};
 
 static SHARED_INSTANCE: OnceLock<TastyInstance> = OnceLock::new();
 static SHARED_SPAWN_COUNT: AtomicUsize = AtomicUsize::new(0);
@@ -54,6 +56,7 @@ pub fn shared() -> &'static TastyInstance {
             "공유 인스턴스 spawn 이 이미 실패했다 — 재시도하지 않는다 (첫 실패의 panic 메시지에 stderr tail 이 붙어 있다)"
         );
         let instance = TastyInstance::spawn();
+        instance.wait_for_first_window();
         SHARED_SPAWN_FAILED.store(false, Ordering::SeqCst);
         SHARED_SPAWN_COUNT.fetch_add(1, Ordering::Relaxed);
         // 정적 인스턴스는 Drop되지 않으므로 정상 프로세스 종료 때 atexit으로 정리한다.
@@ -399,6 +402,36 @@ impl TastyInstance {
                 spawn_diag::spawn_timeout_message(
                     "shell did not produce output",
                     SPAWN_SHELL_TIMEOUT,
+                    self.stderr.tail_lines(),
+                    &self.stderr.tail(),
+                    self.stderr.last_line_age(),
+                )
+            );
+        }
+    }
+
+    /// gui 데몬의 첫 창이 등록되기를 기다린다. gui 데몬은 첫 세션이 준비되면 IPC를 열고 셸도 띄우지만,
+    /// 창은 그래픽 장치 준비가 끝난 뒤에 등록한다. 그 사이 `window.list`는 빈 목록이고, 창 스레드가
+    /// 답하는 요청과 그 뒤에 온 요청은 장치 준비가 끝날 때까지 기다린다. 공유 인스턴스의 시험은 그
+    /// 구간을 보지 않으므로 넘겨주기 전에 지나 보낸다. 창이 없는 headless 데몬은 `window.list`를
+    /// 이 조합에 없는 메서드(`-32017`)로 답하므로 기다리지 않는다.
+    pub fn wait_for_first_window(&self) {
+        let deadline = Instant::now() + SPAWN_WINDOW_TIMEOUT;
+        let mut last = Value::Null;
+        let registered =
+            tasty_utils::test_wait::holds_by_every(deadline, Duration::from_millis(25), |_| {
+                last = self.call_raw("window.list", serde_json::json!({}));
+                last["error"]["code"].as_i64() == Some(-32017)
+                    || last["result"]
+                        .as_array()
+                        .is_some_and(|rows| !rows.is_empty())
+            });
+        if !registered {
+            panic!(
+                "{}\nlast window.list answer: {last}",
+                spawn_diag::spawn_timeout_message(
+                    "the first window was not registered",
+                    SPAWN_WINDOW_TIMEOUT,
                     self.stderr.tail_lines(),
                     &self.stderr.tail(),
                     self.stderr.last_line_age(),
