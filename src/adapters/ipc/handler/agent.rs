@@ -262,6 +262,10 @@ mod admission_ipc_tests;
 #[cfg(test)]
 mod submission_from_below_ipc_tests;
 
+#[path = "agent/tests/decline_new_ipc_tests.rs"]
+#[cfg(test)]
+mod decline_new_ipc_tests;
+
 #[path = "agent/tests/submission_place_ipc_tests.rs"]
 #[cfg(test)]
 mod submission_place_ipc_tests;

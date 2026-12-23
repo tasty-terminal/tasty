@@ -26,6 +26,7 @@
 - `tasty agent task-create`에 `--local`(이 머신에서 실행)과 `--label <라벨>`(돌릴 머신이 가져야 하는 라벨)을 추가했다.
 - 여러 자리의 결과를 합치는 `reduce` task는 자리의 `"records": {"records_of": ["a", "b"]}` 연결로 합칠 자리를 정한다. 한 task를 여러 workflow에서 다른 자리와 이어 쓸 수 있다.
 - `tasty tool network shutdown`으로 실행 중인 Tasty를 [끌 수 있다](docs/architecture/shutdown-sequence.md#계획한-종료). 네트워크에서 맡아 돌리던 작업은 멈춘 뒤 끄고, `--resume`을 주면 멈추지 않는다. 종료 기록을 저장하지 못하면 끄지 않고 까닭을 알린다.
+- `tasty tool network decline-new on`으로 그 머신이 네트워크의 [새 작업을 한동안 받지 않게](docs/features/network-nodes/index.md#임시-거부) 할 수 있다. 이미 맡은 작업은 끝까지 돌고 네트워크에도 그대로 속한다. `off`로 끄며, Tasty를 다시 시작하면 꺼져 있다.
 - 네트워크로 넘긴 workflow의 [상태와 결과](docs/reference/api.md#넘긴-제출의-조회와-로컬-실행)를 제출한 머신에서 `tasty tool network handed-over [<순번>]`으로 볼 수 있다. 마스터의 답은 주기 통신에 실려 오므로 조금 뒤에 다시 실행한다.
 - 아직 위로 보내지 않은 제출을 `tasty tool network pending run-local <순번>`으로 [그 머신에서 실행](docs/features/network-nodes/index.md#로컬-실행과-기록-넣기)할 수 있다. 끝난 실행은 `tasty tool network record-add <실행 id>`로 마스터의 실행 기록에 넣으며, `workflow-get`이 돌았던 머신을 보인다. 네트워크 밖에서 제출할 때의 경고도 이 명령을 안내한다.
 - `--resume` 없이 `tasty tool network shutdown`으로 끈 머신이나 네트워크에서 나간 머신에 맡겼던 작업은 [멈춘 것을 확인한 뒤](docs/features/network-nodes/index.md#멈춤의-전달) 새 회차로 다시 시작한다. 앞 회차는 `run_stopped`로 남고, 그 머신에 닿지 못해 확인하지 못했으면 `run_unconfirmed`(까닭 `stop_unconfirmed`)로 남는다.

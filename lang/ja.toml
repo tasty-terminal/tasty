@@ -5243,6 +5243,12 @@ about = "拒否リストからデバイス ID を削除する。そのマスタ�
 [cli.help._root.tool.network.reject.remove.arg.device_id]
 help = "削除するデバイス ID"
 
+[cli.help._root.tool.network.decline-new]
+about = "このマシンがネットワークの新しい作業を断っているかを表示する。`on` と `off` で切り替える。オンの間は、どのマスターからの作業でも新しいものは受け取らない。すでに引き受けた作業は最後まで実行し、ネットワークへの所属もそのまま。Tasty の起動時は常にオフ。特定のマスターを拒否し続けるには `reject` を使う"
+
+[cli.help._root.tool.network.decline-new.arg.state]
+help = "`on` は新しい作業を断り、`off` は再び受け取る。省略すると現在の状態を表示する"
+
 [cli.help._root.tool.network.pending]
 about = "このノードが上位へ送る項目の一覧を JSON で出力する: 項目ごとの定期通信の応答に載せた回数と時刻、上位が最後に取りに来た時刻。マスターでは受け取った項目も出力する。引き渡した提出は定義と入力の代わりに `name` と `request_key` を表示する。ローカル実行の記録も同じように短く表示する。`run-local` は提出を一覧から外し、このマシンで実行する"
 

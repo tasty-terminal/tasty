@@ -1,5 +1,5 @@
 //! `network.*`: 이 머신의 네트워크 역할과 라벨과 소속, 마스터의 제외 목록과 구성과 그래프, 라벨 재조회,
-//! 거부 목록과 소속 벗기, 이 프로그램 밖에서 고친 접속 프로필의 알림.
+//! 거부 목록과 소속 벗기, 새 작업의 임시 거부, 이 프로그램 밖에서 고친 접속 프로필의 알림.
 //!
 //! 역할과 라벨, 제외 목록, 거부 목록은 설정(`[network]`)이라 설정 변경 경계를 지난다. 구성은 다른 머신에
 //! 접속해 기다리므로 여기서는 시작만 하고 진행은 `network.configure_status`로 읽는다. 라벨 재조회도 같다.
@@ -134,6 +134,21 @@ pub(crate) fn handle(
                 answer(reply_id, network.leave())
             })
         }
+        "network.decline_new_get" => {
+            JsonRpcResponse::success(id, decline_new_view(core.network.declines_new()))
+        }
+        "network.decline_new_set" => {
+            let Some(on) = params.get("decline_new").and_then(Value::as_bool) else {
+                return JsonRpcResponse::invalid_params(id, "'decline_new' must be a boolean");
+            };
+            // 켜고 끄는 것은 요청이 온 순서대로 여기서 한다. 답만 접수하던 제출이 정해질 때까지 미룬다.
+            core.network.decline_new(on);
+            let (network, reply_id) = (core.network.clone(), id.clone());
+            answer_later(core, id, "network-decline-new", move || {
+                // 기다리는 사이에 다른 요청이 바꿨을 수 있으므로 기다림이 끝난 순간의 상태로 답한다.
+                JsonRpcResponse::success(reply_id, decline_new_view(network.settle_decline_new()))
+            })
+        }
         "network.pending_run_local" => {
             let item = node_param(params, "origin").and_then(|origin| {
                 let seq = seq_param(params)?.ok_or("Missing required 'seq'")?;
@@ -207,6 +222,10 @@ fn exclude_view(settings: &Settings) -> Value {
 
 fn reject_view(settings: &Settings) -> Value {
     json!({ "reject_masters": settings.network.reject_masters })
+}
+
+fn decline_new_view(on: bool) -> Value {
+    json!({ "decline_new": on })
 }
 
 /// 파일이나 다른 스레드를 기다리는 일을 따로 띄운 스레드에서 하고, 끝나면 그 결과로 답한다. `what`은 스레드 이름이자

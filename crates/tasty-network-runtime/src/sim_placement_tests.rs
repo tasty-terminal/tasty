@@ -179,6 +179,45 @@ fn a_node_that_takes_no_work_is_neither_chosen_nor_given_a_workflow() {
     assert_eq!(master.submit("h", "k", &json!({})), Ok(Submitted::Accepted));
 }
 
+/// 임시 거부는 가능 여부의 답만 바꾼다. 허브는 켜져 있어도 아래로 넘기고, 끄면 구성을 다시 하지 않아도 후보다.
+#[test]
+fn a_node_that_declines_new_work_is_not_chosen_until_it_is_turned_off() {
+    let net = Net::new();
+    let master = labelled_chain(&net);
+    let _programs = Programs::install(&net);
+    let (hub, leaf) = (net.node("h"), net.node("l"));
+    let all = needs(&[], 500);
+    assert_eq!(ready(&master, &all), ["h", "l", "m"]);
+
+    for node in [&hub, &master] {
+        node.decline_new(true);
+        node.settle_decline_new();
+    }
+    assert_eq!(ready(&master, &all), ["l"]);
+    leaf.decline_new(true);
+    // 그 머신뿐이어도 실패가 아니라 까닭이 있는 기다림이다.
+    let choice = master.choose(&needs(&["os.far"], 500), false).unwrap();
+    assert!(choice.ready.is_empty(), "{choice:?}");
+    assert!(
+        choice.notes[0].contains("takes no new network work"),
+        "{choice:?}"
+    );
+    leaf.decline_new(false);
+    assert_eq!(ready(&master, &all), ["l"]);
+
+    // 이탈한 뒤 다시 구성돼도 켜진 채이고, 다시 시작하면 꺼져 있다.
+    leaf.decline_new(true);
+    leaf.leave().expect("left");
+    eventually("the leaf is a member again", || {
+        configure(&master)["state"] == "completed"
+            && leaf.membership().expect("read")["membership"].is_object()
+    });
+    assert!(leaf.declines_new());
+    assert_eq!(ready(&master, &all), Vec::<String>::new());
+    drop(leaf);
+    assert!(!net.restart("l").declines_new());
+}
+
 /// 앞의 러너가 아직 멈추는 중이라는 답은 켜진 것이 아니다.
 #[test]
 fn a_runner_that_is_still_stopping_was_not_started() {

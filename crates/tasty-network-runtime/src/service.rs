@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use serde_json::Value;
 use tasty_network_nodes::NodeInfo;
+use tasty_network_nodes::intake::Intake;
 use tasty_settings::NetworkSettings;
 use tasty_utils::local_path::LocalPathExt as _;
 
@@ -64,6 +65,8 @@ pub(crate) struct Inner {
     pub(crate) seeding: Mutex<()>,
     /// 이 프로그램이 workflow를 맡지 않는 까닭. 맡으면 없다.
     takes_no_work: OnceLock<String>,
+    /// 네트워크의 새 작업을 접수하는 문. 임시 거부가 닫는다.
+    pub(crate) intake: Arc<Intake>,
     /// 계획한 종료를 적기 시작했다. 적지 못했으면 다시 거짓이다.
     pub(crate) shutting_down: AtomicBool,
 }
@@ -105,6 +108,7 @@ impl NetworkNodes {
                 shutdown: Mutex::default(),
                 seeding: Mutex::new(()),
                 takes_no_work: OnceLock::new(),
+                intake: Arc::default(),
                 shutting_down: AtomicBool::default(),
             }),
         };
@@ -122,6 +126,24 @@ impl NetworkNodes {
     /// 제출은 받지 않는다. 실행 기록이 다시 시작한 뒤에 남지 않는 프로그램이 시작할 때 부른다.
     pub fn take_no_work(&self, why: String) {
         self.inner.takes_no_work.get_or_init(|| why);
+    }
+
+    /// 임시 거부를 켜거나 끈다. 켜져 있는 동안 네트워크의 새 작업을 받지 않는다. 이미 맡은 것과 소속은 그대로다.
+    /// 저장하지 않으므로 시작할 때는 꺼져 있다. 바로 돌아온다. 켠 뒤에 접수되는 것이 없으려면
+    /// [`Self::settle_decline_new`]까지 기다린다.
+    pub fn decline_new(&self, on: bool) {
+        self.inner.intake.decline(on);
+    }
+
+    pub fn declines_new(&self) -> bool {
+        self.inner.intake.declines()
+    }
+
+    /// 임시 거부를 켜기 전에 접수하기 시작한 제출이 모두 정해질 때까지 기다린다. 아직 시작하지 않은 것은
+    /// 접수하지 않고 거둔다. 주 스레드에서 부르지 않는다. 반환: 기다림이 끝난 그 순간에 켜져 있는가.
+    pub fn settle_decline_new(&self) -> bool {
+        crate::view::off_main("a wait for the submissions being taken");
+        self.inner.intake.settle()
     }
 
     /// 제출을 받는가. 받지 않으면 그 까닭이다.

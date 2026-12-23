@@ -14,6 +14,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use tasty_ipc::protocol::ERR_IDEMPOTENCY_KEY_CONFLICT;
 use tasty_network_nodes::handed::{LOCAL_RUN_KIND, LocalRun, QUERY_KIND};
+use tasty_network_nodes::intake::Accepting;
 use tasty_network_nodes::submit::{HandError, Handed, Stand, Submission, Submissions, Verdict};
 use tasty_network_nodes::upward::Carried;
 use tasty_settings::NetworkRole;
@@ -216,6 +217,10 @@ impl Submissions for NetworkNodes {
     fn entrusted(&self, key: &str) -> Result<bool, String> {
         let outbox = self.seen(|view| view.outbox.clone()).map_err(text)?;
         Ok(outbox.entrusted.contains_key(key))
+    }
+
+    fn accept(&self) -> Option<Accepting> {
+        self.inner.intake.accept()
     }
 
     fn local_run(&self, key: &str) -> Result<Option<LocalRun>, String> {

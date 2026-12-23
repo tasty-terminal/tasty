@@ -5394,6 +5394,12 @@ about = "从拒绝列表中移除设备 ID。该主节点下次配置时会重�
 [cli.help._root.tool.network.reject.remove.arg.device_id]
 help = "要移除的设备 ID"
 
+[cli.help._root.tool.network.decline-new]
+about = "打印此机器是否暂时不接收网络的新任务,或用 `on` 和 `off` 切换。开启期间,无论来自哪个主节点,都不接收新任务。已接收的任务会运行到结束,机器也仍属于该网络。Tasty 启动时始终为关闭。要持续拒绝某个主节点,请使用 `reject`"
+
+[cli.help._root.tool.network.decline-new.arg.state]
+help = "`on` 不接收新任务,`off` 恢复接收。省略时打印当前状态"
+
 [cli.help._root.tool.network.pending]
 about = "以 JSON 输出此节点待上送的项目:每个项目随周期通信应答发出的次数和时间,以及上级最近一次拉取的时间。在主节点上还输出已收到的项目。已移交的提交显示 `name` 和 `request_key`,不显示其定义和输入。本地运行的记录也以同样方式缩短显示。`run-local` 把提交从列表中取出并在此机器上运行"
 

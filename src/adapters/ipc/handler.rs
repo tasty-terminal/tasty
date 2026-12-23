@@ -1104,6 +1104,8 @@ fn route_engine_handler(
         | "network.reject_add"
         | "network.reject_remove"
         | "network.membership_leave"
+        | "network.decline_new_get"
+        | "network.decline_new_set"
         | "network.shutdown"
         | "network.profile_changed" => network::handle(
             core,

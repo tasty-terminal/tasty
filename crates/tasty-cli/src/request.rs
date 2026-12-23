@@ -982,7 +982,7 @@ fn network_command_to_method_params(
 ) -> (&'static str, serde_json::Value) {
     use crate::commands::network::{
         NetworkCommands, NetworkExcludeCommands, NetworkLabelsCommands, NetworkMembershipCommands,
-        NetworkPendingCommands, NetworkRejectCommands,
+        NetworkPendingCommands, NetworkRejectCommands, NetworkSwitchArg,
     };
     match command {
         NetworkCommands::Role { role: None } => ("network.role_get", serde_json::json!({})),
@@ -1026,6 +1026,13 @@ fn network_command_to_method_params(
         } => (
             "network.reject_remove",
             serde_json::json!({ "device_id": device_id }),
+        ),
+        NetworkCommands::DeclineNew { state: None } => {
+            ("network.decline_new_get", serde_json::json!({}))
+        }
+        NetworkCommands::DeclineNew { state: Some(state) } => (
+            "network.decline_new_set",
+            serde_json::json!({ "decline_new": *state == NetworkSwitchArg::On }),
         ),
         NetworkCommands::Pending { command: None } => ("network.pending", serde_json::json!({})),
         NetworkCommands::Pending {
@@ -1115,6 +1122,31 @@ mod tests {
             let request = command_to_request(&parsed(args));
             assert_eq!(request.method, "network.shutdown");
             assert_eq!(request.params, serde_json::json!({ "resume": resume }));
+        }
+    }
+
+    #[test]
+    fn declining_new_work_is_shown_without_a_state_and_set_with_one() {
+        for (state, method, params) in [
+            (None, "network.decline_new_get", serde_json::json!({})),
+            (
+                Some("on"),
+                "network.decline_new_set",
+                serde_json::json!({ "decline_new": true }),
+            ),
+            (
+                Some("off"),
+                "network.decline_new_set",
+                serde_json::json!({ "decline_new": false }),
+            ),
+        ] {
+            let args = ["tasty", "tool", "network", "decline-new"];
+            let args: Vec<&str> = args.into_iter().chain(state).collect();
+            let request = command_to_request(&parsed(&args));
+            assert_eq!(
+                (request.method.as_str(), &request.params),
+                (method, &params)
+            );
         }
     }
 

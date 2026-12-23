@@ -1,9 +1,10 @@
 //! 네트워크 없이 제출을 가르는 자리. 넘긴 제출을 들고 있는다.
 
 use std::collections::BTreeSet;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use tasty_network_nodes::handed::LocalRun;
+use tasty_network_nodes::intake::{Accepting, Intake};
 use tasty_network_nodes::submit::{HandError, Handed, Stand, Submission, Submissions};
 
 pub struct FakeSubmissions {
@@ -11,6 +12,7 @@ pub struct FakeSubmissions {
     entrusted: Mutex<BTreeSet<String>>,
     items: Mutex<Vec<Submission>>,
     refusal: Mutex<Option<HandError>>,
+    pub intake: Arc<Intake>,
 }
 
 impl Default for FakeSubmissions {
@@ -21,6 +23,7 @@ impl Default for FakeSubmissions {
             entrusted: Mutex::default(),
             items: Mutex::default(),
             refusal: Mutex::default(),
+            intake: Arc::default(),
         }
     }
 }
@@ -52,6 +55,10 @@ impl Submissions for FakeSubmissions {
 
     fn entrusted(&self, key: &str) -> Result<bool, String> {
         Ok(self.entrusted.lock().unwrap().contains(key))
+    }
+
+    fn accept(&self) -> Option<Accepting> {
+        self.intake.accept()
     }
 
     fn local_run(&self, _: &str) -> Result<Option<LocalRun>, String> {

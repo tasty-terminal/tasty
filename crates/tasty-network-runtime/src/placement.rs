@@ -12,6 +12,7 @@ use serde::Deserialize as _;
 use serde_json::{Value, json};
 use tasty_agent::budget::{Amount, RunnerDemand};
 use tasty_ipc::protocol::ERR_IDEMPOTENCY_KEY_CONFLICT;
+use tasty_network_nodes::intake::DECLINES_NEW;
 use tasty_network_nodes::offer::{Can, PoolView, judge};
 use tasty_network_nodes::placement::{Candidate, Choice, Failure, Found, Submitted};
 use tasty_network_nodes::weight::order;
@@ -121,10 +122,14 @@ impl NetworkNodes {
         let mut needs: Needs = serde_json::from_value(params["needs"].clone()).map_err(
             |error| json!({ "code": INVALID_PARAMS, "message": format!("Invalid needs: {error}") }),
         )?;
-        if let Err(refusal) = self.takes_work() {
+        let declined = match self.takes_work() {
+            Err(refusal) => Some(refusal.message),
+            Ok(()) => self.declines_new().then(|| DECLINES_NEW.to_string()),
+        };
+        if let Some(why) = declined {
             return Ok(json!(Offer {
                 can: Can::Busy,
-                why: Some(refusal.message),
+                why: Some(why),
                 values: BTreeMap::new(),
             }));
         }

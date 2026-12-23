@@ -22,6 +22,12 @@ impl NetworkRoleArg {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum NetworkSwitchArg {
+    On,
+    Off,
+}
+
 #[derive(Subcommand)]
 pub enum NetworkCommands {
     /// Print this machine's network role, or set it when a role is given
@@ -56,6 +62,12 @@ pub enum NetworkCommands {
     Reject {
         #[command(subcommand)]
         command: Option<NetworkRejectCommands>,
+    },
+    /// Print whether this machine declines new work from its network, or turn that `on` or `off`. While it is on, the master gives this machine nothing new, whichever master it is. Work it already took runs to its end, and the machine stays in the network. Always off when Tasty starts. To refuse one master for good, use `reject`
+    DeclineNew {
+        /// `on` declines new work, `off` takes it again. The state is printed when left out
+        #[arg(value_enum)]
+        state: Option<NetworkSwitchArg>,
     },
     /// Print what this node still has to send up as JSON: each item with how often and when it was carried in a pull answer, and when the node above last pulled. On a master, also the items it received. A handed-over submission shows its `name` and `request_key` instead of its definition and inputs. A record of a local run is shortened in the same way. `run-local` takes a submission off the list and runs it on this machine
     Pending {

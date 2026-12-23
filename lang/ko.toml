@@ -5245,6 +5245,12 @@ about = "거부 목록에서 기기 ID를 뺀다. 그 마스터가 다음에 구
 [cli.help._root.tool.network.reject.remove.arg.device_id]
 help = "뺄 기기 ID"
 
+[cli.help._root.tool.network.decline-new]
+about = "이 머신이 네트워크의 새 작업을 거부하는 중인지 출력하거나, `on`과 `off`로 켜고 끈다. 켜져 있는 동안에는 어느 마스터가 맡기는 것이든 새 작업을 받지 않는다. 이미 맡은 작업은 끝까지 돌고 소속도 그대로다. Tasty가 시작할 때는 언제나 꺼져 있다. 특정 마스터를 계속 거부하려면 `reject`를 쓴다"
+
+[cli.help._root.tool.network.decline-new.arg.state]
+help = "`on`은 새 작업을 거부하고 `off`는 다시 받는다. 생략하면 지금 상태를 출력한다"
+
 [cli.help._root.tool.network.pending]
 about = "이 노드가 위로 올릴 목록을 JSON으로 출력한다: 항목마다 주기 통신 응답에 실어 보낸 횟수와 시각, 상위가 마지막으로 당겨 간 시각. 마스터에서는 받은 항목도 출력한다. 넘긴 제출은 정의와 입력 대신 `name`과 `request_key`를 보인다. 로컬 실행의 기록도 같은 방식으로 줄여 보인다. `run-local`은 제출을 목록에서 빼 이 머신에서 실행한다"
 

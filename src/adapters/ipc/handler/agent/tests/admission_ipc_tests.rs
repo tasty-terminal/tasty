@@ -18,7 +18,7 @@ use crate::adapters::ipc::handler::pipeline::deferred::CallerWatch;
 use crate::adapters::ipc::handler::pipeline::deferred::tests::make_request;
 use crate::app::services::workflows::submission::{Origin, Outcome, Submitter};
 
-const KEY: &str = "asked-once";
+pub(super) const KEY: &str = "asked-once";
 
 fn trying(mut task: Value) -> Value {
     task["metadata"] = json!({"workflow_admission": "try"});
@@ -37,11 +37,11 @@ fn with_tree() -> Value {
     trying(task)
 }
 
-fn taking() -> Value {
+pub(super) fn taking() -> Value {
     one(with_tree(), json!({"tree": {"take": "slots"}}), json!({}))
 }
 
-fn define(host: &Host, dir: &Path, pool: Value) {
+pub(super) fn define(host: &Host, dir: &Path, pool: Value) {
     host.core.tasks.pools().set_dir(dir.to_path_buf());
     let at = tasty_agent::pool::def_path(dir, "slots");
     std::fs::write(at, pool.to_string()).expect("a pool definition");
@@ -70,7 +70,7 @@ fn terminal_takes_e1(host: &Host) -> Owner {
 
 /// 앞 자리가 실패하거나 취소돼도 열리는 자리를 뒤에 붙인다. 돌면 `ran` 을 만든다.
 #[cfg(unix)]
-fn followed(mut workflow: Value, ran: &Path) -> Value {
+pub(super) fn followed(mut workflow: Value, ran: &Path) -> Value {
     let script = format!("touch '{}'", ran.display());
     let next = json!({"id": "next", "depends_on": ["build"],
         "on_failure": {"kind": "continue_downstream"},
@@ -109,7 +109,7 @@ fn nothing_after_a_task_that_was_not_admitted_runs() {
 }
 
 /// 별도 스레드에서 내는 제출.
-fn submitting(
+pub(super) fn submitting(
     host: &Host,
     workflow: Value,
     inputs: Value,
@@ -126,7 +126,7 @@ fn submitting(
     std::thread::spawn(move || submitter.submit(&workflow, &inputs, origin))
 }
 
-fn busy(done: JoinHandle<Result<Outcome, Error>>) -> String {
+pub(super) fn busy(done: JoinHandle<Result<Outcome, Error>>) -> String {
     match done.join().expect("the submission") {
         Ok(Outcome::Busy(why)) => why,
         Ok(Outcome::Started(run)) => panic!("run {} was accepted", run.run_id),
@@ -136,7 +136,7 @@ fn busy(done: JoinHandle<Result<Outcome, Error>>) -> String {
     }
 }
 
-fn total(host: &mut Host) -> Value {
+pub(super) fn total(host: &mut Host) -> Value {
     host.ok("agent.workflow_list", json!({}))["total"].clone()
 }
 
@@ -160,7 +160,7 @@ fn define_slow(host: &Host, dir: &Path) -> std::path::PathBuf {
     gate
 }
 
-fn start_runner(host: &Host) {
+pub(super) fn start_runner(host: &Host) {
     let tasks = &host.core.tasks;
     tasks.set_workflow_workspace(WS);
     tasks.host_runner_start(&tasks.host_scope());

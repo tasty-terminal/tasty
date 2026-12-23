@@ -22,6 +22,7 @@ use tasty_agent::pool::HeldRef;
 use tasty_agent::task_def::version_id;
 use tasty_memory::writer::MemoryAccess;
 use tasty_network_nodes::handed::LocalRun;
+use tasty_network_nodes::intake::{Accepting, DECLINES_NEW};
 use tasty_network_nodes::submit::{self, HandError, HandedOver, Stand, Submissions};
 use tasty_task_runtime::task_runs::{Admission, HoldRefused};
 use tasty_workflow::{
@@ -202,7 +203,8 @@ impl Submitter {
     }
 
     fn decide(&self, workflow: &Value, inputs: &Value, origin: Origin) -> Result<Outcome, Error> {
-        let prepared = if self.entrusted(&origin)? {
+        let entrusted = self.entrusted(&origin)?;
+        let prepared = if entrusted {
             Prepared::entrusted(workflow, inputs, &self.own.tasks)?
         } else {
             Prepared::read(workflow, inputs, &self.own.tasks)?
@@ -247,6 +249,24 @@ impl Submitter {
             Some(_) => Some(digest(&self.whole(workflow, prepared.template())?, inputs)),
             None => None,
         };
+        // 실행을 만들기 직전에 문을 지나고 접수가 정해질 때까지 쥔다. 임시 거부를 켠 답은 이것을 기다리고,
+        // 그때까지 시작하지 않은 실행은 거둔다.
+        let accepting = entrusted.then(|| self.submissions.accept()).flatten();
+        if entrusted && accepting.is_none() {
+            // 같은 키로 이미 접수한 실행이 있으면 새 작업이 아니다.
+            let known = match (&origin.request_key, request_digest) {
+                (Some(key), Some(digest)) => self.made_from(key, digest)?,
+                _ => Made::No,
+            };
+            return match known {
+                Made::Run(run_id) => Ok(Outcome::Started(started(run_id))),
+                Made::Other(run_id) => {
+                    let key = origin.request_key.unwrap_or_default();
+                    Err(used_by_another(&key, &run_id))
+                }
+                Made::No => Ok(Outcome::Busy(DECLINES_NEW.into())),
+            };
+        }
         let started = started(WorkflowService::new_run_id());
         let run_id = started.run_id.clone();
         let held = prepared.held()?.into_iter();
@@ -298,7 +318,8 @@ impl Submitter {
             )));
         }
         if let Some(slot) = &tries
-            && let Some(reason) = self.not_admitted(&run_id, slot, &origin.caller)
+            && let Some(reason) =
+                self.not_admitted(&run_id, slot, &origin.caller, accepting.as_ref())
         {
             not_taken(self.withdraw(&run_id));
             return Ok(Outcome::Busy(reason));
@@ -496,9 +517,17 @@ impl Submitter {
     }
 
     /// 자원을 받을 수 있는지 정해질 때까지 기다린다. 받지 못했으면 그 까닭이고, 받았으면 없다. 기다릴 수 없게
-    /// 되면 아직 시작하지 않은 실행만 취소하고 그 까닭을 돌려준다. 시작하는 중이면 정해질 때까지 더 본다.
-    fn not_admitted(&self, run_id: &str, slot: &str, caller: &CallerWatch) -> Option<String> {
+    /// 되거나, 네트워크가 맡긴 제출(`accepting`)인데 임시 거부가 켜지면 아직 시작하지 않은 실행만 취소하고 그 까닭을
+    /// 돌려준다. 시작하는 중이면 정해질 때까지 더 본다.
+    fn not_admitted(
+        &self,
+        run_id: &str,
+        slot: &str,
+        caller: &CallerWatch,
+        accepting: Option<&Accepting>,
+    ) -> Option<String> {
         let mut stopping_until = None;
+        let mut declined = false;
         loop {
             let task_run = match self.verdict(run_id, slot) {
                 Verdict::Admitted => return None,
@@ -519,6 +548,7 @@ impl Submitter {
                 (why, Some(task_run)) => {
                     let off = || "the runner of this host is off, so nothing can be admitted";
                     let why = why.or_else(|| (!desk.runner_on()).then(off));
+                    let why = why.or_else(|| declined.then_some(DECLINES_NEW));
                     if let Some(why) = why
                         && matches!(desk.cancel_unstarted(&task_run), Ok(true))
                     {
@@ -534,7 +564,14 @@ impl Submitter {
                     return None;
                 }
             }
-            tasty_utils::time::sleep(POLL);
+            // 켜지면 바로 깨어난다. 이미 켜진 것을 알고도 거두지 못했으면 다음 차례까지 쉰다.
+            match accepting {
+                Some(accepting) if !declined => declined = accepting.declined_within(POLL),
+                _ => {
+                    tasty_utils::time::sleep(POLL);
+                    declined = accepting.is_some_and(|one| one.declined_within(Duration::ZERO));
+                }
+            }
         }
     }
 

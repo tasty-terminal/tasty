@@ -635,6 +635,8 @@ pub const METHOD_TABLE: &[(&str, MethodMeta)] = {
         ("network.reject_add", local_only(Idempotent)),
         ("network.reject_remove", local_only(Idempotent)),
         ("network.membership_leave", local_only(Mutate)),
+        ("network.decline_new_get", local_only(Read)),
+        ("network.decline_new_set", local_only(Idempotent)),
         // 답을 잃고 다시 보내면 그 사이 다시 켜진 Tasty를 또 끌 수 있다.
         ("network.shutdown", local_only(Mutate)),
         ("network.profile_changed", local_only(Idempotent)),

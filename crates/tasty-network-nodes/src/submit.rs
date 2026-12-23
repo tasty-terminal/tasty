@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::handed::LocalRun;
+use crate::intake::Accepting;
 
 /// 넘긴 제출을 싣는 항목의 종류. 내용은 [`Submission`]이고, 마스터가 처리한 뒤에는 [`Taken`]이다.
 pub const SUBMISSION_KIND: &str = "submission";
@@ -107,6 +108,10 @@ pub trait Submissions: Send + Sync {
 
     /// 네트워크가 이 머신에 맡긴 제출의 키인가. 그런 제출은 넘기지 않고 이 머신에서 돌린다.
     fn entrusted(&self, key: &str) -> Result<bool, String>;
+
+    /// 네트워크가 맡긴 새 작업 하나를 접수하기 시작한다. 임시 거부가 켜져 있으면 없고, 그때는 접수하지 않는다.
+    /// 돌려받은 것은 접수가 정해질 때까지 쥔다.
+    fn accept(&self) -> Option<Accepting>;
 
     /// 그 키로 넘긴 제출을 손으로 로컬 실행으로 바꿨으면 그 등록이다. 같은 키로 다시 낸 제출은 그 실행의 것이다.
     fn local_run(&self, key: &str) -> Result<Option<LocalRun>, String>;
