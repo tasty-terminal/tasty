@@ -186,12 +186,12 @@ impl HostExecutor {
                 task_id,
                 ipc_method,
             } => self.poll_late_answer(*workspace_id, task_id, ipc_method),
-            DispatchHandle::BarrierPoll { workspace_id, name } => {
+            DispatchHandle::BarrierPoll { name } => {
                 let now = now_ms();
-                let (ws, barrier) = (*workspace_id, name.clone());
+                let barrier = name.clone();
                 let res = self.ctx.with_memory(move |mem| {
                     let mut store = BarrierStore::new(mem, HOST_OWNER);
-                    store.state(ws, &barrier, now)
+                    store.state(&barrier, now)
                 });
                 match res {
                     Ok(b) => match b.state {

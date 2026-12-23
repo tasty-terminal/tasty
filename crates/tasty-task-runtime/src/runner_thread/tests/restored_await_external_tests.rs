@@ -34,6 +34,7 @@ fn ctx_with(
         budget: Default::default(),
         pools: Default::default(),
         host_dispatch_timeout: crate::runner_host::HOST_DISPATCH_TIMEOUT,
+        workflow_workspace: Default::default(),
     };
     (td, ctx)
 }
@@ -84,9 +85,9 @@ fn running_push_wait(ctx: &RunnerContext) -> (String, u64) {
     ctx.with_store(|mem| {
         mem.put(
             HOST_OWNER,
-            &Scope::Workspace(1),
+            &Scope::Global,
             &handle_key(&id),
-            &value,
+            &crate::runner_host::store_keys::with_workspace(&value, 1),
             &PutOpts::default(),
         )
         .unwrap();
@@ -255,7 +256,7 @@ fn a_restored_push_wait_whose_timeout_can_never_be_recorded_is_not_put_back() {
     assert_eq!(purge_and_reload_on_restart(&ctx, 1).len(), 1);
     // 지금 레코드는 담지만 실패를 더한 레코드는 담지 못하는 한도로 같은 저장소를 다시 연다.
     let key = format!("tasty.agent.task.{id}");
-    let stored = ctx.with_store(|mem| mem.get(&Scope::Workspace(1), &key).unwrap().unwrap());
+    let stored = ctx.with_store(|mem| mem.get(&Scope::Global, &key).unwrap().unwrap());
     let size = serde_json::to_vec(&stored.value).unwrap().len() as u64;
     let config = tasty_memory::MemoryConfig {
         entry_max_bytes: size + 8,

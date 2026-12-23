@@ -22,7 +22,6 @@ fn fresh_store() -> (TempDir, MemoryStore, AtomicU64) {
 fn agent_cmd(provider: &str) -> TaskCommand {
     TaskCommand::Agent {
         provider: provider.into(),
-        workspace_id: 1,
         session: AgentSession::Existing { surface_id: 7 },
         instruction: "review the diff".into(),
         timeout_ms: None,
@@ -187,7 +186,6 @@ fn an_agent_task_rejects_unmapped_input_and_a_run_task_rejects_input_block() {
         .expect("input block");
     let run = TaskCommand::Run {
         command: vec!["true".into()],
-        workspace_id: 1,
         cwd: None,
     };
     let f = input_failure(
@@ -269,7 +267,6 @@ fn a_session_options_mapping_requires_a_new_session_and_an_object_input() {
         new_agent(json!({"kind": "new", "options": {}})),
         TaskCommand::Run {
             command: vec!["true".into()],
-            workspace_id: 1,
             cwd: None,
         },
     ] {
@@ -578,14 +575,14 @@ fn session_graph(fix_session: Value, source_command: Value) -> TaskGraphSpec {
     serde_json::from_value(json!({"contract_version": 2, "tasks": [
         {"id": "work", "command": source_command},
         {"id": "fix", "depends_on": ["work"], "command": {
-            "kind": "agent", "provider": "claude", "workspace_id": 1,
+            "kind": "agent", "provider": "claude",
             "session": fix_session, "instruction": "fix it"}}
     ]}))
     .expect("graph spec")
 }
 
 fn agent_json(provider: &str) -> Value {
-    json!({"kind": "agent", "provider": provider, "workspace_id": 1,
+    json!({"kind": "agent", "provider": provider,
            "session": {"kind": "new", "parent_surface": 3}, "instruction": "work"})
 }
 
@@ -604,7 +601,7 @@ fn a_from_task_session_names_another_agent_task_of_the_same_provider() {
         (from("fix"), agent_json("claude"), "must name another task"),
         (
             from("work"),
-            json!({"kind": "run", "workspace_id": 1, "command": ["true"]}),
+            json!({"kind": "run", "command": ["true"]}),
             "is not an agent task",
         ),
         (
@@ -614,7 +611,7 @@ fn a_from_task_session_names_another_agent_task_of_the_same_provider() {
         ),
         (
             from("work"),
-            json!({"kind": "agent", "provider": "claude", "workspace_id": 1,
+            json!({"kind": "agent", "provider": "claude",
                    "session": {"kind": "new", "close_when_done": true}, "instruction": "work"}),
             "closes its session when it ends",
         ),

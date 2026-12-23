@@ -124,7 +124,6 @@ pub struct WorkflowListState {
     open_workspace: Option<u32>,
     open_workflow: Option<String>,
     query: String,
-    this_workspace_only: bool,
     attention_only: bool,
     /// 상태 필터 — `WorkflowStatus::ROLLUP_ALL` 과 같은 길이·순서의 on/off 배열.
     /// 기본값(전부 off)은 "모든 상태" 와 같은 의미로, 필터가 아무것도 거르지 않는다.
@@ -174,6 +173,8 @@ impl WorkflowListState {
     fn poll_list(&mut self, engine: &EngineRead<'_>) {
         let now = Instant::now();
         let source = engine.workflow_source();
+        // 이 머신의 workflow 는 전부 읽는다. 이 창의 workspace 는 mirror 가 보여 주는 원격 workflow 를
+        // 위해 함께 넘긴다.
         let workspaces = crate::app::task_completion::workflow_workspaces(
             engine
                 .workspaces()
@@ -239,8 +240,15 @@ impl WorkflowListState {
                                 .into_iter()
                                 .find(|w| w.id == s.workspace_id)
                                 .map(|w| w.name.clone())
-                                // 조회 중 워크스페이스가 사라졌으면 이름 대신 ID를 표시한다.
-                                .unwrap_or_else(|| s.workspace_id.to_string()),
+                                // workflow workspace 는 이 창에 없다. 그 밖에 조회 중 워크스페이스가
+                                // 사라졌으면 이름 대신 ID를 표시한다.
+                                .unwrap_or_else(|| {
+                                    if engine.workflow_workspace() == Some(s.workspace_id) {
+                                        crate::app::display::guards::WORKFLOW_WORKSPACE_NAME.into()
+                                    } else {
+                                        s.workspace_id.to_string()
+                                    }
+                                }),
                             workspace_id: s.workspace_id,
                             id: s.id,
                             name: s.name,
@@ -277,22 +285,19 @@ impl WorkflowListState {
             .is_none_or(|query| !query.is_pending())
             && self.list_is_stale(now)
         {
-            self.list_query = Some(engine.request_workflows(self.list_workspaces.clone()));
+            self.list_query = Some(engine.request_host_workflows(self.list_workspaces.clone()));
             self.last_list_poll = Some(now);
         }
     }
 
     /// 필터를 통과한 행의 인덱스.
-    fn visible(&self, active_workspace_id: Option<u32>) -> Vec<usize> {
+    fn visible(&self) -> Vec<usize> {
         let needle = self.query.trim().to_lowercase();
         self.rows
             .iter()
             .enumerate()
             .filter(|(_, r)| {
                 if self.attention_only && r.attention == 0 {
-                    return false;
-                }
-                if self.this_workspace_only && active_workspace_id != Some(r.workspace_id) {
                     return false;
                 }
                 if !status_matches(&self.status_filter, r.rollup) {
@@ -344,13 +349,11 @@ fn status_matches(selected: &[bool], rollup: WorkflowStatus) -> bool {
 /// popup 본문.
 pub fn draw_workflow_list_popup(
     ui: &mut egui::Ui,
-    active_workspace_index: usize,
     reveal_surface: impl FnOnce(u32) -> bool,
     engine: &EngineRead<'_>,
     cx: &mut crate::adapters::ui::popup::PopupCx<'_>,
 ) -> PopupAction {
     use crate::adapters::ui::popup::PopupPayload;
-    let active_workspace_id = engine.workspace_at(active_workspace_index).map(|w| w.id);
     if !matches!(cx.payload, PopupPayload::WorkflowList(_)) {
         *cx.payload = PopupPayload::WorkflowList(Box::default());
     }
@@ -391,7 +394,7 @@ pub fn draw_workflow_list_popup(
     let theme = &th;
     ui.spacing_mut().item_spacing = egui::vec2(0.0, 0.0);
 
-    let visible = workflow.visible(active_workspace_id);
+    let visible = workflow.visible();
     let total = workflow.rows.len();
     let title = workflow
         .open_workflow
@@ -541,15 +544,6 @@ fn draw_list(
         .inner_margin(margin_sym(theme.spacing_md, theme.spacing_xs))
         .show(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
-                checkbox(
-                    ui,
-                    theme,
-                    &mut workflow.this_workspace_only,
-                    t("workflow_list.this_workspace_only"),
-                    true,
-                    tasty_ui_widgets::Ground::Panel,
-                );
-                hspace(ui, theme.spacing_md);
                 checkbox(
                     ui,
                     theme,
@@ -867,7 +861,7 @@ mod tests {
     }
 
     #[test]
-    fn attention_combines_with_workspace_filter() {
+    fn the_attention_filter_keeps_rows_of_every_workspace() {
         let mut input = row("input", 1, 1);
         input.attention = 1;
         let mut other = row("failed", 1, 2);
@@ -877,9 +871,9 @@ mod tests {
             attention_only: true,
             ..Default::default()
         };
-        assert_eq!(state.visible(Some(1)), vec![0, 2]);
-        state.this_workspace_only = true;
-        assert_eq!(state.visible(Some(1)), vec![0]);
+        assert_eq!(state.visible(), vec![0, 2]);
+        state.attention_only = false;
+        assert_eq!(state.visible(), vec![0, 1, 2]);
     }
 
     fn ids(rows: &[WorkflowRow]) -> Vec<&str> {

@@ -72,7 +72,6 @@ impl Waiting {
                         name: "prepared".into(),
                         command: TaskCommand::Run {
                             command: vec!["sh".into(), "-c".into(), main.into()],
-                            workspace_id: 1,
                             cwd: Some(dir.path().to_path_buf()),
                         },
                         depends_on: vec![],
@@ -160,7 +159,7 @@ impl Waiting {
         let (task, revision) = TaskStore::read_record(&*guard, 1, &self.task.id)
             .unwrap()
             .unwrap();
-        let entry = guard.get(&Scope::Workspace(1), &handle_key(&self.task.id));
+        let entry = guard.get(&Scope::Global, &handle_key(&self.task.id));
         super::super::settle::CapturedSettlement::new(task, revision, entry.unwrap().unwrap())
     }
 
@@ -215,7 +214,7 @@ impl Waiting {
 
     fn stored_handle(&self) -> serde_json::Value {
         let guard = self.mem.lock().unwrap();
-        let entry = guard.get(&Scope::Workspace(1), &handle_key(&self.task.id));
+        let entry = guard.get(&Scope::Global, &handle_key(&self.task.id));
         match entry.unwrap().expect("the handle").value {
             MemoryValue::Json(value) => value,
             other => panic!("{other:?}"),

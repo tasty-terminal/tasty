@@ -64,7 +64,7 @@ tasty split --level surface --surface <SID> --type workflow_graph
 - **러너 배지**는 `idle` / `active` / `stopped` / `crashed`를 구분한다.
   실행 중인 러너 배지는 실제 실행, 대기, 준비 수를 구분한다. 입력·배리어·하위 실행·후처리 시작·재시도 대기는 대기로 센다.
   `stopped`는 할 일이 남았는데 러너가 없는 상태다. `stopped`·`crashed`는 경고색을 쓰고,
-  배지 옆에 재개 명령 `tasty agent task-run --workspace <N> --action start`를 표시한다.
+  배지 옆에 재개 명령 `tasty agent task-run --action start`를 표시한다.
   안내는 비례폭 글꼴, 복사할 명령은 고정폭 글꼴을 쓴다. 폭이 640px 미만이면 이 설명을
   숨긴다. 이 화면은 관찰 전용이므로 러너를 실행하는 버튼은 없다.
 - **노드 상세**에서는 현재 회차의 경과·대기·실행 시간을 구분한다. 실행 구간을 알 수 없으면 미측정 시간을 함께 표시한다.

@@ -30,6 +30,7 @@ mod terminal_recovery;
 #[path = "tests/terminal_recovery_tests.rs"]
 mod terminal_recovery_tests;
 mod workflow_run;
+pub mod workflow_workspace;
 pub use report::ReportSelection;
 pub use runner_thread::{RunnerRegistry, RunnerStatus, RunnerStopObservation, RunnerStopReceipt};
 pub use service::{TaskAwaiter, TaskScope, TaskService};

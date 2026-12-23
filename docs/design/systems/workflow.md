@@ -45,9 +45,9 @@ Tasty가 workflow의 상태와 실행 기록을 workspace와 별도로 보관한
 
 ### 현재 구현과의 차이
 
-현재 task 저장소와 runner의 범위는 workspace다. workspace를 삭제하면 해당 runner에 중지를 요청한다. workspace를 지정하지 않은 `workflow-list`는 살아 있는 workspace만 조회하므로 삭제된 workspace에 남은 task는 목록에서 빠진다.
+현재 task와 workflow의 기록은 workspace 밖의 호스트 전체 범위에 저장되고 runner 제어는 호스트에 하나다(2026-12-23). workspace를 삭제해도 runner는 멈추지 않고, 그 workspace를 지정한 task는 남아 `workflow-list`에 나온다. [부팅 시 자동 GC](../../dev-guide/agent-runner.md#자동-gc)는 task가 지정한 workspace 전부에서 오래된 task를 정리한다.
 
-삭제된 workspace의 task는 해당 workspace의 저장 범위를 정리할 때 함께 지워진다. [부팅 시 자동 GC](../../dev-guide/agent-runner.md#자동-gc)는 부팅 때 전달받은 workspace에서 오래된 task를 정리한다. 삭제된 workspace를 따로 찾아 순회하지 않는다. 관련 구현은 [runner 호출 경계](../../dev-guide/agent-runner.md#호출-경계)와 [저장 범위 정리](../../../src/runtime/journaling/resource_retirement.rs)의 `finish_metadata`에 있다.
+모든 task는 호스트마다 하나 있는 [workflow workspace](../../dev-guide/agent-runner.md#workflow-workspace)에서 돈다. 제출은 workspace를 지정하지 않고, 닫힌 workspace를 다시 여는 일도 없다. workflow workspace 안의 마지막 surface가 닫히면 새 workspace로 채워지고(id가 바뀐다) 그 뒤의 제출과 새 agent 세션은 새 id를 쓴다. 채워지는 사이의 제출은 닫힌 id를 쓰지 않고 `not ready`로 거절된다. barrier도 호스트 전체 범위에 저장되므로 workspace가 바뀌어도 `wait_barrier` task는 이어진다. 이전 버전이 workspace 저장 범위에 남긴 task 기록은 옮기지 않으며, [저장 범위 정리](../../../src/runtime/journaling/resource_retirement.rs)의 `finish_metadata`가 workspace를 지울 때 함께 지운다.
 
 ## 자원 풀과 이름 붙인 한도
 
@@ -121,7 +121,7 @@ Tasty가 workflow의 상태와 실행 기록을 workspace와 별도로 보관한
 
 ### 현재 구현과의 차이
 
-- 현재 [workflow 실행](../../dev-guide/agent-runner.md#workflow-실행)에서 task의 `placement`를 생략하거나 `local`로 지정하면 제출받은 머신의 runner가 실행한다. `network`로 지정한 task에 한해 제출받은 머신이 자기 [머신 목록](../../features/machines/index.md)에서 라벨, CPU·메모리 예산, 이름 붙인 한도와 풀 조건에 맞는 머신을 고른다. 맡은 머신은 `remote-tasks`라는 workspace를 찾아 쓰고 없으면 만든다.
+- 현재 [workflow 실행](../../dev-guide/agent-runner.md#workflow-실행)에서 task의 `placement`를 생략하거나 `local`로 지정하면 제출받은 머신의 runner가 실행한다. `network`로 지정한 task에 한해 제출받은 머신이 자기 [머신 목록](../../features/machines/index.md)에서 라벨, CPU·메모리 예산, 이름 붙인 한도와 풀 조건에 맞는 머신을 고른다. 맡은 머신은 자기 [workflow workspace](../../dev-guide/agent-runner.md#workflow-workspace)에서 그 task를 실행한다.
 - 현재 다른 머신에 맡긴 task의 `take`는 맡은 머신의 풀에서 요소를 받는다. 그 요소는 task가 끝나면 해당 풀로 돌아가며 후속 task가 이어받을 수 없다. 앞 task나 workflow 입력에서 받은 요소는 맡기는 쪽이 쥐고 요소 문서만 전달한다. 전달할 요소 문서에 `same_machine: true`가 있으면 현재도 맡기는 머신 자신(`this_machine`)만 후보가 된다([러너의 자원 풀](../../dev-guide/agent-runner.md#자원-풀)).
 - 새 설계에서는 각 Tasty가 자기 `machines.json`에 등록한 머신에 `placement: network`로 직접 task를 맡기던 방식을 폐지한다. 기존 원격 배치 설정만으로는 다른 머신에 맡길 수 없어 호환성이 깨진다.
 - 현재는 등록하는 쪽의 `machines.json`에 라벨을 저장한다. 새 설계에서는 각 머신이 자기 라벨을 관리하므로 기존 라벨 설정과 호환되지 않는다.

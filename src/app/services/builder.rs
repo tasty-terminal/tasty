@@ -30,6 +30,9 @@ pub(crate) struct AppServicesBuilder {
     db_latency: Option<Arc<tasty_memory::DbLatencyStats>>,
     memory_pragmas: Option<tasty_memory::pragma::AppliedPragmas>,
     memory_init_fallback: Option<tasty_memory::InitFallback>,
+    /// 시험이 미리 정해 두는 workflow workspace. 제품은 부팅 뒤 실제 workspace 로 채운다.
+    #[cfg(test)]
+    workflow_workspace: Option<u32>,
     memory_writer: Option<super::MemoryWriterParts>,
     file_writer: Option<crate::app::files::file_writer::FileWriterParts>,
 }
@@ -49,6 +52,8 @@ impl AppServicesBuilder {
             db_latency: None,
             memory_pragmas: None,
             memory_init_fallback: None,
+            #[cfg(test)]
+            workflow_workspace: None,
             memory_writer: None,
             file_writer: None,
         }
@@ -106,6 +111,12 @@ impl AppServicesBuilder {
         fallback: Option<tasty_memory::InitFallback>,
     ) -> Self {
         self.memory_init_fallback = fallback;
+        self
+    }
+    /// task 가 도는 workflow workspace 를 미리 정한다.
+    #[cfg(test)]
+    pub(crate) fn with_workflow_workspace(mut self, workspace_id: u32) -> Self {
+        self.workflow_workspace = Some(workspace_id);
         self
     }
     /// memory.db 전담 writer. 생략하면 writer 없는 구성이다.
@@ -172,6 +183,10 @@ impl AppServicesBuilder {
                 .as_ref()
                 .map(|f| f.cause.to_string()),
         );
+        #[cfg(test)]
+        if let Some(workspace_id) = self.workflow_workspace {
+            tasks.set_workflow_workspace(workspace_id);
+        }
         let settings_storage = self
             .settings_storage
             .ok_or_else(|| anyhow::anyhow!("SettingsStorage missing"))?;

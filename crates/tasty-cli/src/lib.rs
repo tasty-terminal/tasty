@@ -1017,28 +1017,21 @@ mod workspace_category_tests {
     }
 
     #[test]
-    fn task_graph_submit_fills_run_workspace_and_dry_run_only_validates() {
+    fn task_graph_submit_names_no_workspace_and_dry_run_only_validates() {
         let graph = r#"{"contract_version":2,"tasks":[
             {"id":"a","command":{"kind":"run","command":["true"]}},
             {"id":"b","command":{"kind":"custom","ipc_method":"system.ping"}}]}"#;
-        let r = req(&[
-            "tasty",
-            "agent",
-            "task-graph-submit",
-            "--workspace-id",
-            "3",
-            "--graph",
-            graph,
-        ]);
+        let r = req(&["tasty", "agent", "task-graph-submit", "--graph", graph]);
         assert_eq!(r.method, "agent.task_graph_submit");
-        assert_eq!(r.params["workspace_id"], 3);
-        assert_eq!(r.params["graph"]["tasks"][0]["command"]["workspace_id"], 3);
+        assert!(r.params.get("workspace_id").is_none());
+        assert_eq!(
+            r.params["graph"]["tasks"][0]["command"],
+            serde_json::json!({"kind": "run", "command": ["true"]})
+        );
         let r = req(&[
             "tasty",
             "agent",
             "task-graph-submit",
-            "--workspace-id",
-            "3",
             "--graph",
             graph,
             "--dry-run",
@@ -1046,39 +1039,36 @@ mod workspace_category_tests {
         assert_eq!(r.method, "agent.task_graph_validate");
     }
 
-    /// workspace_id 는 그 필드가 있는 run·agent command(inline fallback 포함)에만 넣는다.
+    /// 제출 명령은 workspace 를 받지 않는다. 모든 task 는 호스트의 workflow workspace 에서 돈다.
     #[test]
-    fn task_graph_submit_fills_workspace_only_where_the_command_has_it() {
-        let graph = r#"{"contract_version":2,"tasks":[
-            {"id":"r","command":{"kind":"run","command":["true"]}},
-            {"id":"a","command":{"kind":"agent","provider":"claude","instruction":"i","session":{"kind":"existing","surface_id":1}}},
-            {"id":"w","command":{"kind":"wait_barrier","name":"b"}},
-            {"id":"d","command":{"kind":"reduce","inputs":["r"],"strategy":{"kind":"all"}}},
-            {"id":"c","command":{"kind":"custom","ipc_method":"system.ping"},
-             "on_failure":{"kind":"fallback","inline":{"name":"f","command":{"kind":"run","command":["true"]}}}}]}"#;
-        let r = req(&[
-            "tasty",
-            "agent",
-            "task-graph-submit",
-            "--workspace-id",
-            "3",
-            "--graph",
-            graph,
-        ]);
-        let tasks = &r.params["graph"]["tasks"];
-        assert_eq!(tasks[0]["command"]["workspace_id"], 3);
-        assert_eq!(tasks[1]["command"]["workspace_id"], 3);
-        for i in 2..5 {
-            assert!(
-                tasks[i]["command"].get("workspace_id").is_none(),
+    fn submissions_take_no_workspace_argument() {
+        use clap::Parser;
+        let command = r#"{"kind":"run","command":["true"]}"#;
+        for args in [
+            &[
+                "tasty",
+                "agent",
+                "task-create",
+                "--workspace",
+                "1",
+                "--name",
+                "t",
+                "--command",
+                command,
+            ][..],
+            &[
+                "tasty",
+                "agent",
+                "task-graph-submit",
+                "--workspace-id",
+                "1",
+                "--graph",
                 "{}",
-                tasks[i]["command"]
-            );
+            ],
+            &["tasty", "agent", "workflow-run", "--workspace", "1", "w"],
+        ] {
+            assert!(crate::Cli::try_parse_from(args).is_err(), "{args:?}");
         }
-        assert_eq!(
-            tasks[4]["on_failure"]["inline"]["command"]["workspace_id"],
-            3
-        );
     }
 
     #[test]
@@ -1130,8 +1120,6 @@ mod workspace_category_tests {
             "tasty",
             "agent",
             "task-create",
-            "--workspace-id",
-            "1",
             "--name",
             "t",
             "--command",
@@ -1146,8 +1134,6 @@ mod workspace_category_tests {
             "tasty",
             "agent",
             "task-create",
-            "--workspace-id",
-            "1",
             "--name",
             "t",
             "--command",
@@ -1163,8 +1149,6 @@ mod workspace_category_tests {
             "tasty",
             "agent",
             "task-create",
-            "--workspace-id",
-            "1",
             "--name",
             "t",
             "--command",

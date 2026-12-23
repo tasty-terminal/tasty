@@ -59,7 +59,6 @@ fn two_node_view() -> WorkflowGraphView {
     };
     let mut view = WorkflowGraphView::default();
     view.source.data = Some(WorkflowData {
-        workspace_id: 1,
         workflows: Vec::new(),
         current: Some(graph),
         runner: RunnerBadgeData::default(),

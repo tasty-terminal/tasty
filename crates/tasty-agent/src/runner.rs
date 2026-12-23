@@ -72,7 +72,6 @@ pub enum DispatchHandle {
     },
     /// `WaitBarrier` task 의 polling handle — poll 마다 barrier_state 재조회.
     BarrierPoll {
-        workspace_id: u32,
         name: String,
     },
     /// 외부 완료 신호를 기다린다. executor의 poll은 Active를 반환하고 호스트가
@@ -661,7 +660,6 @@ mod tests {
             name: id.to_string(),
             command: TaskCommand::Run {
                 command: vec!["true".into()],
-                workspace_id: 1,
                 cwd: None as Option<PathBuf>,
             },
             depends_on: deps.iter().map(|s| s.to_string()).collect(),
@@ -904,10 +902,7 @@ mod tests {
                 error: None,
             }),
             DispatchHandle::ImmediateFail("boom".into()),
-            DispatchHandle::BarrierPoll {
-                workspace_id: 1,
-                name: "b".into(),
-            },
+            DispatchHandle::BarrierPoll { name: "b".into() },
             DispatchHandle::AwaitExternal {
                 wait_key: "42".into(),
                 deadline_ms: 999_999,

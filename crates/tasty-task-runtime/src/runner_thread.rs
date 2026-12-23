@@ -6,6 +6,7 @@
 #[path = "runner_thread/tests/attempt_tests.rs"]
 mod attempt_tests;
 mod completion_reports;
+mod host;
 mod lifetime;
 mod reload_report;
 mod restart_holders;
@@ -13,6 +14,7 @@ pub(crate) mod settle;
 mod task_gc;
 mod unread;
 use completion_reports::CompletionReports;
+pub(crate) use host::{count_host_ready_running_in, designated_workspaces};
 pub(crate) use lifetime::end_runner;
 use lifetime::{restored_runner, retry_unread};
 use reload_report::finalize_precise_tasks;
@@ -29,7 +31,7 @@ use std::time::Duration;
 use tasty_agent::runner::DispatchHandle;
 use tasty_agent::task::Completion;
 use tasty_agent::{TaskId, TaskState, TaskStore};
-use tasty_memory::{HOST_OWNER, ListOpts, MemoryValue, Scope};
+use tasty_memory::{HOST_OWNER, MemoryValue, Scope};
 
 use super::runner_host::{
     HANDLE_ATTEMPT_FIELD, HANDLE_KEY_PREFIX, RUN_RESULT_LOST, RunnerContext, handle_key,
@@ -199,8 +201,36 @@ impl RunnerStatus {
 pub struct RunnerRegistry {
     threads: Mutex<HashMap<u32, Arc<RunnerControl>>>,
     poison_reported: AtomicBool,
+    /// 이 등록부를 쓰는 호스트의 작업 범위.
+    host: crate::service::HostScope,
+    /// 이 호스트의 workflow workspace id. 0 은 아직 없다는 뜻이다.
+    workflow_workspace: Arc<std::sync::atomic::AtomicU32>,
+    /// workflow workspace 가 없어서 제출을 거절했다. 호스트가 다음 회차에 한 번 더 만든다.
+    workflow_workspace_wanted: AtomicBool,
 }
 impl RunnerRegistry {
+    /// 이 호스트의 workflow workspace id. 아직 준비되지 않았으면 없다.
+    pub fn workflow_workspace(&self) -> Option<u32> {
+        match self.workflow_workspace.load(Ordering::Acquire) {
+            0 => None,
+            id => Some(id),
+        }
+    }
+    /// 이 호스트의 workflow workspace 를 알린다. 0 은 아직 없다는 뜻이다.
+    pub fn set_workflow_workspace(&self, workspace_id: u32) {
+        self.workflow_workspace
+            .store(workspace_id, Ordering::Release);
+    }
+    pub(crate) fn want_workflow_workspace(&self) {
+        self.workflow_workspace_wanted
+            .store(true, Ordering::Release);
+    }
+    pub(crate) fn take_workflow_workspace_wanted(&self) -> bool {
+        self.workflow_workspace_wanted.swap(false, Ordering::AcqRel)
+    }
+    pub(crate) fn workflow_workspace_cell(&self) -> Arc<std::sync::atomic::AtomicU32> {
+        self.workflow_workspace.clone()
+    }
     fn lock_recovering(&self) -> std::sync::MutexGuard<'_, HashMap<u32, Arc<RunnerControl>>> {
         tasty_utils::poison::recover_mutex(
             self.threads.lock(),
@@ -212,6 +242,9 @@ impl RunnerRegistry {
         Self {
             threads: Mutex::new(HashMap::new()),
             poison_reported: AtomicBool::new(false),
+            host: crate::service::HostScope::new(),
+            workflow_workspace: Default::default(),
+            workflow_workspace_wanted: AtomicBool::new(false),
         }
     }
     fn unregister(&self, workspace: u32, control: &Arc<RunnerControl>) {
@@ -529,15 +562,8 @@ fn reload_handles(
     watched: &dyn Fn(&TaskId) -> bool,
 ) -> Vec<(TaskId, DispatchHandle)> {
     let now = now_ms();
-    let scope = Scope::Workspace(workspace_id);
-    let listed = scope.clone();
-    let entries = ctx.with_memory(move |mem| {
-        let opts = ListOpts {
-            prefix: Some(HANDLE_KEY_PREFIX.to_string()),
-            ..Default::default()
-        };
-        mem.list(&listed, &opts)
-    });
+    let scope = Scope::Global;
+    let entries = ctx.with_memory(move |mem| crate::runner_host::list_handles(mem, workspace_id));
     let entries = entries.unwrap_or_else(|error| {
         unread.list(workspace_id, "handles", &error);
         Vec::new()
@@ -1140,6 +1166,7 @@ mod tests {
     use std::sync::atomic::AtomicU64;
     use tasty_agent::task::TaskCreateOpts;
     use tasty_agent::{OnFailure, TaskCommand};
+    use tasty_memory::ListOpts;
     use tasty_memory::{MemoryStore, PutOpts};
     use tasty_utils::local_path::LocalPathExt as _;
 
@@ -1190,6 +1217,7 @@ mod tests {
             budget: Default::default(),
             pools: Default::default(),
             host_dispatch_timeout: crate::runner_host::HOST_DISPATCH_TIMEOUT,
+            workflow_workspace: Default::default(),
         };
         (td, ctx)
     }
@@ -1197,9 +1225,10 @@ mod tests {
     fn put_handle(ctx: &RunnerContext, ws: u32, task_id: &str, handle: &DispatchHandle) {
         ctx.with_store(|mem| {
             let value = MemoryValue::Json(serde_json::to_value(handle).unwrap());
+            let value = crate::runner_host::store_keys::with_workspace(&value, ws);
             mem.put(
                 HOST_OWNER,
-                &Scope::Workspace(ws),
+                &Scope::Global,
                 &handle_key(task_id),
                 &value,
                 &PutOpts::default(),
@@ -1222,7 +1251,6 @@ mod tests {
                     name: "t".into(),
                     command: TaskCommand::Run {
                         command: vec!["true".into()],
-                        workspace_id: 1,
                         cwd: None,
                     },
                     depends_on: vec![],
@@ -1240,7 +1268,7 @@ mod tests {
         // 키 형식을 복제하지 않고 실제 저장된 task 키의 값만 손상시킨다.
         let corrupt_key = ctx.with_store(|mem| {
             let entries = mem
-                .list(&Scope::Workspace(1), &ListOpts::default())
+                .list(&Scope::Global, &ListOpts::default())
                 .expect("list");
             let key = entries
                 .iter()
@@ -1249,7 +1277,7 @@ mod tests {
                 .expect("task key");
             mem.put(
                 HOST_OWNER,
-                &Scope::Workspace(1),
+                &Scope::Global,
                 &key,
                 &MemoryValue::Json(serde_json::json!({ "not": "a task" })),
                 &PutOpts::default(),
@@ -1271,7 +1299,7 @@ mod tests {
         }
 
         ctx.with_store(|mem| {
-            mem.delete(HOST_OWNER, &Scope::Workspace(1), &corrupt_key, None)
+            mem.delete(HOST_OWNER, &Scope::Global, &corrupt_key, None)
                 .expect("delete");
         });
         assert!(tick_snapshot(&ctx, 1, &failures).is_empty());
@@ -1295,7 +1323,6 @@ mod tests {
                     name: "t".into(),
                     command: TaskCommand::Run {
                         command: vec!["true".into()],
-                        workspace_id: 1,
                         cwd: None,
                     },
                     depends_on: vec![],
@@ -1312,7 +1339,7 @@ mod tests {
 
         ctx.with_store(|mem| {
             let entries = mem
-                .list(&Scope::Workspace(1), &ListOpts::default())
+                .list(&Scope::Global, &ListOpts::default())
                 .expect("list");
             let key = entries
                 .iter()
@@ -1321,7 +1348,7 @@ mod tests {
                 .expect("task key");
             mem.put(
                 HOST_OWNER,
-                &Scope::Workspace(1),
+                &Scope::Global,
                 &key,
                 &MemoryValue::Json(serde_json::json!({ "not": "a task" })),
                 &PutOpts::default(),
@@ -1352,7 +1379,6 @@ mod tests {
                     name: "t".into(),
                     command: TaskCommand::Run {
                         command: vec!["true".into()],
-                        workspace_id: 1,
                         cwd: None,
                     },
                     depends_on: vec![],
@@ -1365,7 +1391,7 @@ mod tests {
         // 실제 task 키의 값을 역직렬화할 수 없는 데이터로 바꾼다.
         ctx.with_store(|mem| {
             let entries = mem
-                .list(&Scope::Workspace(1), &ListOpts::default())
+                .list(&Scope::Global, &ListOpts::default())
                 .expect("list");
             let key = entries
                 .iter()
@@ -1374,7 +1400,7 @@ mod tests {
                 .expect("task key");
             mem.put(
                 HOST_OWNER,
-                &Scope::Workspace(1),
+                &Scope::Global,
                 &key,
                 &MemoryValue::Json(serde_json::json!({ "not": "a task" })),
                 &PutOpts::default(),
@@ -1424,7 +1450,6 @@ mod tests {
                     name: "t".into(),
                     command: TaskCommand::Run {
                         command: vec!["true".into()],
-                        workspace_id: 1,
                         cwd: None,
                     },
                     depends_on: vec![],
@@ -1458,7 +1483,6 @@ mod tests {
                     name: "t".into(),
                     command: TaskCommand::Run {
                         command: vec!["true".into()],
-                        workspace_id: 1,
                         cwd: None,
                     },
                     depends_on: vec![],
@@ -1499,18 +1523,18 @@ mod tests {
         }
 
         let still_there: bool = ctx.with_store(|mem| {
-            mem.get(&Scope::Workspace(1), &handle_key(&task_id))
+            mem.get(&Scope::Global, &handle_key(&task_id))
                 .map(|v| v.is_some())
                 .unwrap_or(false)
         });
         assert!(!still_there, "dead pid handle should be evicted");
     }
 
-    fn put_run_result(ctx: &RunnerContext, ws: u32, task_id: &str, value: serde_json::Value) {
+    fn put_run_result(ctx: &RunnerContext, _ws: u32, task_id: &str, value: serde_json::Value) {
         ctx.with_store(|mem| {
             mem.put(
                 HOST_OWNER,
-                &Scope::Workspace(ws),
+                &Scope::Global,
                 &run_result_key(task_id),
                 &MemoryValue::Json(value),
                 &PutOpts::default(),
@@ -1530,7 +1554,6 @@ mod tests {
                     name: "t".into(),
                     command: TaskCommand::Run {
                         command: vec!["true".into()],
-                        workspace_id: ws,
                         cwd: None,
                     },
                     depends_on: vec![],
@@ -1587,13 +1610,13 @@ mod tests {
         assert_eq!(result.exit_code, Some(0));
 
         let handle_present: bool = ctx.with_store(|mem| {
-            mem.get(&Scope::Workspace(1), &handle_key(&task_id))
+            mem.get(&Scope::Global, &handle_key(&task_id))
                 .map(|v| v.is_some())
                 .unwrap_or(false)
         });
         assert!(!handle_present, "handle evicted after precise");
         let result_present: bool = ctx.with_store(|mem| {
-            mem.get(&Scope::Workspace(1), &run_result_key(&task_id))
+            mem.get(&Scope::Global, &run_result_key(&task_id))
                 .map(|v| v.is_some())
                 .unwrap_or(false)
         });
@@ -1710,7 +1733,7 @@ mod tests {
             other => panic!("expected Unknown, got {other:?}"),
         }
         let handle_left = ctx.with_store(|mem| {
-            mem.get(&Scope::Workspace(1), &handle_key(&task_id))
+            mem.get(&Scope::Global, &handle_key(&task_id))
                 .unwrap()
                 .is_some()
         });
@@ -1733,7 +1756,6 @@ mod tests {
                     name: "t".into(),
                     command: TaskCommand::Run {
                         command: vec!["true".into()],
-                        workspace_id: 1,
                         cwd: None,
                     },
                     depends_on: vec![],
@@ -1753,7 +1775,7 @@ mod tests {
         assert!(alive.is_empty(), "non-Running task handle is stale");
 
         let still_there: bool = ctx.with_store(|mem| {
-            mem.get(&Scope::Workspace(1), &handle_key(&task_id))
+            mem.get(&Scope::Global, &handle_key(&task_id))
                 .map(|v| v.is_some())
                 .unwrap_or(false)
         });
@@ -1823,7 +1845,7 @@ mod tests {
         }
 
         let still_there: bool = ctx.with_store(|mem| {
-            mem.get(&Scope::Workspace(1), &handle_key(&task_id))
+            mem.get(&Scope::Global, &handle_key(&task_id))
                 .map(|v| v.is_some())
                 .unwrap_or(false)
         });
@@ -2232,3 +2254,7 @@ mod unanswered_completion_tests;
 #[cfg(test)]
 #[path = "runner_thread/tests/stop_dispatch_tests.rs"]
 mod stop_dispatch_tests;
+
+#[cfg(test)]
+#[path = "runner_thread/tests/host_runner_tests.rs"]
+mod host_runner_tests;

@@ -256,14 +256,10 @@ fn listed_run(link: &Reach, sent: &Target) -> Result<Option<Placed>, CallError> 
 pub(super) fn cancel(link: &Reach, at: &Placed) -> Step {
     let task = format!("{}.{}", at.run_id, placed::REMOTE_TASK);
     // 이미 끝난 실행이면 거절한다. 남았는지는 아래 조회로 정한다.
-    let cancelled = link.request(
-        "agent.task_cancel",
-        json!({"workspace_id": at.workspace_id, "id": task}),
-        None,
-    );
+    let cancelled = link.request("agent.task_cancel", json!({"id": task}), None);
     let view = link.request(
         "agent.workflow_get",
-        json!({"workspace_id": at.workspace_id, "id": at.workflow, "format": "json"}),
+        json!({"id": at.workflow, "format": "json"}),
         None,
     );
     match (view, cancelled) {

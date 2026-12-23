@@ -133,7 +133,6 @@ fn typed_run(store: &mut TaskStore, name: &str) -> TaskId {
         name: name.to_string(),
         command: TaskCommand::Run {
             command: vec!["true".into()],
-            workspace_id: 1,
             cwd: None,
         },
         depends_on: vec![],
@@ -385,7 +384,7 @@ fn deleting_a_task_removes_its_blocks() {
     drop(store);
     let autos = mem
         .list(
-            &Scope::Workspace(1),
+            &Scope::Global,
             &ListOpts {
                 prefix: Some(REPORT_AUTO_KEY_PREFIX.to_string()),
                 ..Default::default()
@@ -395,7 +394,7 @@ fn deleting_a_task_removes_its_blocks() {
     assert!(autos.is_empty());
     let keys: Vec<String> = mem
         .list(
-            &Scope::Workspace(1),
+            &Scope::Global,
             &ListOpts {
                 prefix: Some(REPORT_KEY_PREFIX.to_string()),
                 ..Default::default()

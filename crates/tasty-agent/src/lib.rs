@@ -253,7 +253,7 @@ mod component_key_tests {
         let mut m = mem();
         assert_caller_error(
             BarrierStore::new(&mut m, "_host")
-                .create(1, "v6S", 1, None, 0)
+                .create("v6S", 1, None, 0)
                 .unwrap_err(),
             "barrier name",
         );
@@ -280,7 +280,7 @@ mod component_key_tests {
             ("aé", "invalid char at 1: 'é'"),
             ("ab한글", "invalid char at 2: '한'"),
         ] {
-            let err = store.create(1, name, 1, None, 0).unwrap_err();
+            let err = store.create(name, 1, None, 0).unwrap_err();
             let AgentError::InvalidArgument(msg) = &err else {
                 panic!("expected InvalidArgument, got {err:?}");
             };
@@ -293,9 +293,9 @@ mod component_key_tests {
         let mut m = mem();
         let mut store = BarrierStore::new(&mut m, "_host");
         let budget = tasty_memory::MAX_KEY_LEN - barrier::BARRIER_KEY_PREFIX.len();
-        store.create(1, "a".repeat(budget), 1, None, 0).unwrap();
+        store.create("a".repeat(budget), 1, None, 0).unwrap();
         let err = store
-            .create(1, "a".repeat(budget + 1), 1, None, 0)
+            .create("a".repeat(budget + 1), 1, None, 0)
             .unwrap_err();
         let AgentError::InvalidArgument(msg) = &err else {
             panic!("expected InvalidArgument, got {err:?}");

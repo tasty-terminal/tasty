@@ -1,0 +1,92 @@
+//! 호스트 범위의 러너 상태와 조회. 러너 제어는 호스트에 하나이고, 스레드는 task 가 지정한 workspace
+//! 마다 돈다.
+
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+
+use tasty_agent::{TaskState, TaskStore};
+use tasty_memory::HOST_OWNER;
+
+use super::{RunnerControl, RunnerRegistry, RunnerStatus, RunnerStopObservation};
+use crate::runner_host::RunnerContext;
+
+impl RunnerRegistry {
+    pub(crate) fn host(&self) -> &crate::service::HostScope {
+        &self.host
+    }
+    /// 그 workspace 에 등록된 러너 스레드가 없는가. 멈춘 채 남은 것(crash)은 있는 것으로 본다.
+    pub(crate) fn is_vacant(&self, workspace: u32) -> bool {
+        !self.lock_recovering().contains_key(&workspace)
+    }
+    /// 호스트 러너의 상태. 켜져 있는가는 호스트의 값이고, crash·정지 중·목록 실패는 러너 스레드
+    /// 가운데 하나라도 그러면 그렇다.
+    pub(crate) fn host_status(&self, ctx: &RunnerContext) -> RunnerStatus {
+        let seq = ctx.agent_seq.clone();
+        self.host_status_with(ctx.with_memory(move |mem| count_host_ready_running_in(mem, &seq)))
+    }
+
+    /// 저장소에서 센 호스트 전체의 Ready·Running 수에 러너 상태를 더한다.
+    pub(crate) fn host_status_with(&self, counts: Result<(u32, u32), String>) -> RunnerStatus {
+        let controls: Vec<Arc<RunnerControl>> = self.lock_recovering().values().cloned().collect();
+        let crashed = controls
+            .iter()
+            .any(|control| control.crashed.load(Ordering::Acquire));
+        let stopping = controls.iter().any(|control| {
+            control.stopping.load(Ordering::Acquire)
+                && control.observe_join() == RunnerStopObservation::Waiting
+        });
+        let list_failures = controls
+            .iter()
+            .map(|control| control.list_failures.load(Ordering::Relaxed))
+            .max()
+            .unwrap_or(0);
+        let (ready_count, running_count, store_error) = match counts {
+            Ok((ready, running)) => (Some(ready), Some(running), None),
+            Err(error) => (None, None, Some(error)),
+        };
+        RunnerStatus {
+            running: self.host.on.load(Ordering::Acquire) && !crashed,
+            crashed,
+            stopping,
+            ready_count,
+            running_count,
+            store_error,
+            list_failures,
+        }
+    }
+}
+
+/// 부팅 정리가 볼 workspace: 받은 것(살아 있는 workspace)과 task·handle 이 지정한 workspace 전체.
+/// 읽지 못하면 받은 것만 돌려준다.
+pub(crate) fn designated_workspaces(ctx: &RunnerContext, live: &[u32]) -> Vec<u32> {
+    let seq = ctx.agent_seq.clone();
+    let stored = ctx.with_memory(move |mem| -> tasty_agent::Result<Vec<u32>> {
+        let mut found: Vec<u32> = TaskStore::new(&mut *mem, HOST_OWNER, seq.as_ref())
+            .list_all()?
+            .iter()
+            .map(|task| task.workspace_id)
+            .collect();
+        found.extend(crate::runner_host::store_keys::handle_workspaces(&*mem)?);
+        Ok(found)
+    });
+    let mut all: std::collections::BTreeSet<u32> = live.iter().copied().collect();
+    match stored {
+        Ok(found) => all.extend(found),
+        Err(error) => {
+            tracing::warn!(%error, "boot purge: designated workspaces not read; only live workspaces are cleaned")
+        }
+    }
+    all.into_iter().collect()
+}
+
+/// 호스트 전체의 Ready·Running task 수.
+pub(crate) fn count_host_ready_running_in(
+    mem: &mut dyn tasty_memory::MemoryStorage,
+    seq: &std::sync::atomic::AtomicU64,
+) -> Result<(u32, u32), String> {
+    let tasks = TaskStore::new(mem, HOST_OWNER, seq)
+        .list_all()
+        .map_err(|e| e.to_string())?;
+    let count = |state: TaskState| tasks.iter().filter(|t| t.state == state).count() as u32;
+    Ok((count(TaskState::Ready), count(TaskState::Running)))
+}

@@ -316,7 +316,6 @@ fn reserved_metadata_keys_are_refused_on_every_creation_path() {
             name: "x".into(),
             command: TaskCommand::Run {
                 command: vec!["true".into()],
-                workspace_id: 1,
                 cwd: None,
             },
             depends_on: vec![],
@@ -379,7 +378,6 @@ fn opts_with(key: &str) -> TaskCreateOpts {
         name: "x".into(),
         command: TaskCommand::Run {
             command: vec!["true".into()],
-            workspace_id: 1,
             cwd: None,
         },
         depends_on: vec![],
@@ -514,7 +512,6 @@ fn tasks_outside_a_run_cannot_reference_its_tasks() {
         name: "outside".into(),
         command: TaskCommand::Run {
             command: vec!["true".into()],
-            workspace_id: 1,
             cwd: None,
         },
         depends_on: vec!["member".into()],

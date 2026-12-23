@@ -33,6 +33,7 @@ fn fresh_ctx() -> (tempfile::TempDir, RunnerContext) {
         budget: Default::default(),
         pools: Default::default(),
         host_dispatch_timeout: crate::runner_host::HOST_DISPATCH_TIMEOUT,
+        workflow_workspace: Default::default(),
     };
     // 풀을 요구하는 시험이 쓰는 요소 1개짜리 풀.
     crate::pool::fixture::define_slots(&ctx.pools, td.path(), "gpu", 1);
@@ -65,7 +66,7 @@ fn after_main(ctx: &RunnerContext, log: &std::path::Path, retry: Value) -> Strin
     let spec: TaskGraphSpec = serde_json::from_value(json!({
         "contract_version": 2,
         "tasks": [{"id": JUDGE, "output_schema": {"type": "boolean"}, "postprocess": postprocess,
-                   "command": {"kind": "run", "workspace_id": 1, "command": ["true"]}}]
+                   "command": {"kind": "run", "command": ["true"]}}]
     }))
     .expect("graph");
     let id = JUDGE.to_string();
@@ -100,11 +101,17 @@ fn after_main(ctx: &RunnerContext, log: &std::path::Path, retry: Value) -> Strin
     attempt
 }
 
-fn put(ctx: &RunnerContext, key: &str, value: Value) {
+fn put(ctx: &RunnerContext, key: &str, mut value: Value) {
+    // handle 은 그 task 가 지정한 workspace 를 값에 싣는다.
+    if key.starts_with(crate::runner_host::HANDLE_KEY_PREFIX)
+        && let Some(handle) = value.as_object_mut()
+    {
+        handle.insert("workspace_id".into(), 1.into());
+    }
     ctx.with_store(|mem| {
         mem.put(
             HOST_OWNER,
-            &Scope::Workspace(1),
+            &Scope::Global,
             key,
             &MemoryValue::Json(value),
             &PutOpts::default(),
@@ -250,7 +257,7 @@ fn dropping_the_registry_waits_until_the_postprocess_is_stopped_and_recorded() {
         "tasks": [{"id": JUDGE,
                    "postprocess": {"command": ["sh", "-c", script], "timeout_ms": 60000,
                                    "retry": {"max_retries": 3}},
-                   "command": {"kind": "run", "workspace_id": 1, "command": ["true"]}}]
+                   "command": {"kind": "run", "command": ["true"]}}]
     }))
     .expect("graph");
     store_op(&ctx, |s| s.submit_graph(1, spec, 0).unwrap());
@@ -288,7 +295,7 @@ fn dropping_the_registry_waits_until_the_postprocess_is_stopped_and_recorded() {
         "postprocess grandchild {child} survived the shutdown"
     );
     let stored = ctx.with_store(|mem| {
-        mem.get(&Scope::Workspace(1), &postprocess_result_key(JUDGE))
+        mem.get(&Scope::Global, &postprocess_result_key(JUDGE))
             .unwrap()
             .map(|e| e.value)
     });
@@ -320,7 +327,7 @@ fn holding_judge_in_postprocess(ctx: &RunnerContext, pid: u32, started_at: u64) 
                    "bindings": {"gpu": {"take": "gpu"}},
                    "postprocess": {"command": ["true"], "timeout_ms": 10000,
                                    "retry": {"max_retries": 3}},
-                   "command": {"kind": "run", "workspace_id": 1, "command": ["true"]}}]
+                   "command": {"kind": "run", "command": ["true"]}}]
     }))
     .expect("graph");
     let id = JUDGE.to_string();
@@ -588,7 +595,7 @@ fn holding_judge_pending(ctx: &RunnerContext, log: &std::path::Path, retry_wait:
                    "bindings": {"gpu": {"take": "gpu"}},
                    "postprocess": {"command": ["sh", "-c", script], "timeout_ms": 10000,
                                    "retry": {"max_retries": 3, "delay_ms": 200}},
-                   "command": {"kind": "run", "workspace_id": 1, "command": ["true"]}}]
+                   "command": {"kind": "run", "command": ["true"]}}]
     }))
     .expect("graph");
     let id = JUDGE.to_string();
@@ -726,7 +733,7 @@ fn holding_judge_with_a_saved_main_result(ctx: &RunnerContext, log: &std::path::
                                     "fields": {"gpu": {"type": "pool_element"}}},
                    "bindings": {"gpu": {"take": "gpu"}},
                    "postprocess": {"command": ["sh", "-c", script], "timeout_ms": 10000},
-                   "command": {"kind": "run", "workspace_id": 1, "command": ["true"]}}]
+                   "command": {"kind": "run", "command": ["true"]}}]
     }))
     .expect("graph");
     let id = JUDGE.to_string();
@@ -822,7 +829,7 @@ fn unresumable_postprocess(ctx: &RunnerContext, log: &std::path::Path, started: 
 }
 
 fn handle_is_left(ctx: &RunnerContext) -> bool {
-    ctx.with_store(|mem| mem.get(&Scope::Workspace(1), &handle_key(JUDGE)).unwrap())
+    ctx.with_store(|mem| mem.get(&Scope::Global, &handle_key(JUDGE)).unwrap())
         .is_some()
 }
 

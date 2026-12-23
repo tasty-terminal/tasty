@@ -23,7 +23,7 @@ mod report;
 mod run_group;
 mod run_result;
 mod run_stop;
-mod store_keys;
+pub(crate) mod store_keys;
 mod typed_inputs;
 mod unsaved_handles;
 #[cfg(test)]
@@ -73,7 +73,7 @@ use tasty_agent::{Task, TaskCommand, TaskId, TaskResult, TaskStore};
 use tasty_memory::{HOST_OWNER, MemoryStorage, MemoryValue, PutOpts, Scope};
 
 pub(crate) use store_keys::{
-    HANDLE_KEY_PREFIX, handle_key, has_stored_handle, load_dispatch_handle,
+    HANDLE_KEY_PREFIX, handle_key, has_stored_handle, list_handles, load_dispatch_handle,
     load_dispatch_handle_in, read_handle, run_result_key,
 };
 
@@ -108,6 +108,8 @@ pub(crate) struct RunnerContext {
     pub(crate) pools: crate::pool::PoolManager,
     /// host IPC 요청 하나의 응답 대기 상한. 제품 경로는 [`HOST_DISPATCH_TIMEOUT`]이고 시험만 바꾼다.
     pub(crate) host_dispatch_timeout: Duration,
+    /// 이 호스트의 workflow workspace id. 아직 없으면 0 이다. 쓰는 자리가 그때마다 읽는다.
+    pub(crate) workflow_workspace: Arc<std::sync::atomic::AtomicU32>,
 }
 
 static RUN_RESULT_POISON_REPORTED: std::sync::atomic::AtomicBool =
@@ -451,7 +453,7 @@ impl HostExecutor {
         let key = handle_key(task_id);
         let res = self
             .ctx
-            .with_memory(move |mem| mem.delete(HOST_OWNER, &Scope::Workspace(ws), &key, None));
+            .with_memory(move |mem| mem.delete(HOST_OWNER, &Scope::Global, &key, None));
         if let Err(e) = res {
             tracing::warn!("evict handle {task_id}: {e}");
         }
@@ -521,7 +523,7 @@ impl TaskExecutor for HostExecutor {
         // task 이거나 그 사이 지워진 것이다.
         let of_run = tasty_agent::task::workflow::run::run_of(task).is_some();
         let read = self.ctx.with_memory(move |mem| -> tasty_agent::Result<_> {
-            let settling = mem.get(&Scope::Workspace(ws), &handle_key(&id))?.is_some();
+            let settling = mem.get(&Scope::Global, &handle_key(&id))?.is_some();
             let ended = match TaskStore::new(mem, HOST_OWNER, seq.as_ref()).get(ws, &id)? {
                 Some(task) => task.state.is_terminal(),
                 None => of_run,
@@ -726,6 +728,7 @@ mod tests {
             budget: Default::default(),
             pools: Default::default(),
             host_dispatch_timeout: crate::runner_host::HOST_DISPATCH_TIMEOUT,
+            workflow_workspace: Default::default(),
         };
         (td, ctx)
     }
@@ -738,9 +741,7 @@ mod tests {
         exec.persist_handle(1, &"t-test".to_string(), &handle, None);
 
         let loaded: Option<DispatchHandle> = ctx.with_store(|mem| {
-            let entry = mem
-                .get(&Scope::Workspace(1), &handle_key("t-test"))
-                .ok()??;
+            let entry = mem.get(&Scope::Global, &handle_key("t-test")).ok()??;
             match entry.value {
                 MemoryValue::Json(v) => serde_json::from_value(v).ok(),
                 _ => None,
@@ -762,7 +763,7 @@ mod tests {
         exec.persist_handle(1, &"t-test".to_string(), &handle, Some("t-test#3"));
 
         let raw = ctx.with_store(|mem| {
-            mem.get(&Scope::Workspace(1), &handle_key("t-test"))
+            mem.get(&Scope::Global, &handle_key("t-test"))
                 .unwrap()
                 .unwrap()
                 .value
@@ -798,7 +799,7 @@ mod tests {
             let id = format!("t-im-{i}");
             exec.persist_handle(1, &id, &h, None);
             let present: bool = ctx.with_store(|mem| {
-                mem.get(&Scope::Workspace(1), &handle_key(&id))
+                mem.get(&Scope::Global, &handle_key(&id))
                     .map(|v| v.is_some())
                     .unwrap_or(false)
             });
@@ -884,7 +885,6 @@ mod tests {
             name: "shell-ok".into(),
             command: TaskCommand::Run {
                 command: vec!["true".into()],
-                workspace_id: 1,
                 cwd: None,
             },
             state: tasty_agent::TaskState::Running,
@@ -1008,7 +1008,6 @@ mod tests {
             name: id.to_string(),
             command: TaskCommand::Run {
                 command: command.into_iter().map(str::to_string).collect(),
-                workspace_id: 1,
                 cwd: None,
             },
             state: tasty_agent::TaskState::Running,
@@ -1863,7 +1862,7 @@ mod tests {
         let handle = mk_polled("fake.poll");
         exec.persist_handle(1, &task_id, &handle, None);
         let present_before: bool = ctx.with_store(|mem| {
-            mem.get(&Scope::Workspace(1), &handle_key(&task_id))
+            mem.get(&Scope::Global, &handle_key(&task_id))
                 .map(|v| v.is_some())
                 .unwrap_or(false)
         });
@@ -1871,7 +1870,7 @@ mod tests {
 
         exec.evict_handle(&task_id);
         let present_after: bool = ctx.with_store(|mem| {
-            mem.get(&Scope::Workspace(1), &handle_key(&task_id))
+            mem.get(&Scope::Global, &handle_key(&task_id))
                 .map(|v| v.is_some())
                 .unwrap_or(false)
         });
@@ -2039,7 +2038,6 @@ mod tests {
 
         let mut run = TaskCommand::Run {
             command: vec!["echo".into(), "id=${task.t-a.output/id}".into()],
-            workspace_id: 1,
             cwd: Some("/tmp/${task.t-a.output/dir}".into()),
         };
         substitute_task_outputs(&mut run, &outputs).unwrap();

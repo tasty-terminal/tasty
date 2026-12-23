@@ -245,7 +245,7 @@ fn types_and_required_flags_stay_as_declared() {
     assert_eq!(params["id"], serde_json::json!(4294967296u64));
     // 필수 인자는 여전히 필수다.
     assert_eq!(
-        rejected(&["tasty", "agent", "task-list"]),
+        rejected(&["tasty", "agent", "barrier-await"]),
         ErrorKind::MissingRequiredArgument
     );
     assert_eq!(

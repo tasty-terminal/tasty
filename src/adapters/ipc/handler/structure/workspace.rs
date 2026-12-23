@@ -80,6 +80,23 @@ pub fn handle_workspace_list(
     JsonRpcResponse::success(id, json!(workspaces))
 }
 
+/// workspace 줄의 배열을 담은 응답에서 이 호스트의 workflow workspace 줄에 `workflow: true` 를 싣는다.
+/// 다른 줄에는 그 칸이 없다.
+pub(crate) fn mark_workflow_workspace(
+    mut response: JsonRpcResponse,
+    workflow: Option<u32>,
+) -> JsonRpcResponse {
+    let rows = response.result.as_mut().and_then(|r| r.as_array_mut());
+    if let (Some(rows), Some(workflow)) = (rows, workflow) {
+        for row in rows {
+            if row.get("id").and_then(serde_json::Value::as_u64) == Some(u64::from(workflow)) {
+                row["workflow"] = json!(true);
+            }
+        }
+    }
+    response
+}
+
 /// `workspace.overview`의 워크스페이스 행을 engine 하나에서 한 번 읽어 만든다. 서피스의 kind·title은 attach
 /// 트리(`build_workspace_tree_surfaces`)와 같은 surface 객체의 `kind`·`display_name`이고, 객체가 없으면
 /// 그 함수처럼 `unknown`과 kind로 채운다. 점유는 `attach.list`와 같은 hard 점유 장부에서 읽는다.
@@ -261,3 +278,22 @@ pub(crate) fn last_workspace_refusal() -> &'static str {
 #[cfg(test)]
 #[path = "tests/workspace_overview_tests.rs"]
 mod overview_tests;
+
+#[cfg(test)]
+mod workflow_mark_tests {
+    use super::*;
+
+    #[test]
+    fn only_the_workflow_workspace_row_is_marked() {
+        let rows = json!([{"id": 3, "name": "a"}, {"id": 7, "name": "Workflow"}]);
+        let marked =
+            mark_workflow_workspace(JsonRpcResponse::success(json!(1), rows.clone()), Some(7));
+        assert_eq!(
+            marked.result,
+            Some(json!([{"id": 3, "name": "a"}, {"id": 7, "name": "Workflow", "workflow": true}]))
+        );
+        let unmarked =
+            mark_workflow_workspace(JsonRpcResponse::success(json!(1), rows.clone()), None);
+        assert_eq!(unmarked.result, Some(rows));
+    }
+}

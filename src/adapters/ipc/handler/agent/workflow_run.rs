@@ -14,7 +14,7 @@ use tasty_task_runtime::script_exec::ScriptStop;
 
 use super::super::memory::mark_durability;
 use super::task_graph_view::{workflow_response, workflow_summary_json};
-use super::{agent_err_to_response, now_ms, reply_task, workspace_id_param};
+use super::{agent_err_to_response, now_ms, reply_task};
 use crate::app::services::AppServices;
 use crate::runtime::engine::engine_access::EngineMut;
 
@@ -28,7 +28,7 @@ pub fn handle_workflow_submit(
     request: &JsonRpcRequest,
 ) -> JsonRpcResponse {
     let params = &request.params;
-    let workspace_id = match workspace_id_param(params, &id) {
+    let workspace_id = match super::submit_workspace(core, params, &id) {
         Ok(w) => w,
         Err(e) => return e,
     };
@@ -52,6 +52,10 @@ pub fn handle_workflow_submit(
     // 풀 요소를 입력으로 받는 실행은 접수 전에 요소를 확인하거나 받아야 할 수 있다. 무엇을 받을지는 검증한
     // 계획에서 읽는다. 여기서는 그 길로 보낼지만 거칠게 가린다.
     let touches_elements = raw.to_string().contains("\"pool_element\"");
+    if !dry_run {
+        // 호스트 러너가 켜져 있으면 workflow workspace 의 러너 스레드가 돌게 한다.
+        core.tasks.ensure_runner(&scope, workspace_id);
+    }
     if !dry_run && touches_elements {
         return admit_with_elements(core, id, scope, workspace_id, spec);
     }
@@ -60,7 +64,9 @@ pub fn handle_workflow_submit(
         id,
         params,
         move |tx| tx.workflow_admit(&scope, workspace_id, spec.clone(), dry_run, now_ms()),
-        move |core, id, plan| submit_response(core, id, Admitted::of(plan), dry_run),
+        move |core, id, plan| {
+            super::with_legacy_notice(core, submit_response(core, id, Admitted::of(plan), dry_run))
+        },
     )
 }
 
@@ -478,10 +484,6 @@ pub fn handle_workflow_delete(
     id: Value,
     params: &Value,
 ) -> JsonRpcResponse {
-    let workspace_id = match workspace_id_param(params, &id) {
-        Ok(w) => w,
-        Err(e) => return e,
-    };
     let Some(run_id) = params.get("run_id").and_then(Value::as_str).map(run_id_of) else {
         return JsonRpcResponse::invalid_params(id, "Missing required 'run_id'");
     };
@@ -496,7 +498,12 @@ pub fn handle_workflow_delete(
         core,
         id,
         params,
-        move |tx| tx.workflow_delete(&scope, workspace_id, &run_id, dry_run),
+        move |tx| {
+            // 실행은 id 만으로 찾는다. 지정한 workspace 가 지금 없어도 지울 수 있다.
+            // 없는 실행은 저장 단위가 `run_not_found` 로 거절한다. 그때 workspace 는 쓰이지 않는다.
+            let workspace_id = tx.run_workspace(&run_id)?.unwrap_or_default();
+            tx.workflow_delete(&scope, workspace_id, &run_id, dry_run)
+        },
         move |core, id, report| {
             mark_durability(
                 core,
@@ -525,7 +532,7 @@ pub(super) fn reply_run_get(
     engine: &mut EngineMut<'_>,
     id: Value,
     params: &Value,
-    workspaces: Vec<u32>,
+    requested: Option<u32>,
     run_id: String,
     format: String,
 ) -> JsonRpcResponse {
@@ -535,6 +542,7 @@ pub(super) fn reply_run_get(
         id,
         params,
         move |tx| {
+            let workspaces = super::designated_workspaces(tx, &scope, requested)?;
             Ok(
                 match tx.workflow_run_get(&scope, &workspaces, &run_id, now_ms())? {
                     Some((summary, tasks, run)) => {
@@ -575,7 +583,8 @@ fn with_run(mut resp: JsonRpcResponse, run: &RunView) -> JsonRpcResponse {
 
 /// `agent.workflow_list` 의 `request_key` 조회 조건.
 pub(super) struct RunKeyQuery {
-    pub workspaces: Vec<u32>,
+    /// 요청이 지정한 workspace. 없으면 호스트 전체에서 찾는다.
+    pub requested: Option<u32>,
     pub key: String,
     pub include_tasks: bool,
     /// 주면 그 surface 가 만든 task 가 있는 실행만 낸다(일반 목록과 같은 필터).
@@ -592,7 +601,7 @@ pub(super) fn reply_runs_by_key(
     query: RunKeyQuery,
 ) -> JsonRpcResponse {
     let RunKeyQuery {
-        workspaces,
+        requested,
         key,
         include_tasks,
         created_by,
@@ -602,7 +611,10 @@ pub(super) fn reply_runs_by_key(
         core,
         id,
         params,
-        move |tx| tx.workflow_run_summaries_by_request_key(&scope, &workspaces, &key),
+        move |tx| {
+            let workspaces = super::designated_workspaces(tx, &scope, requested)?;
+            tx.workflow_run_summaries_by_request_key(&scope, &workspaces, &key)
+        },
         move |_, id, found: tasty_agent::task::RunsByKey| {
             let runs = match created_by {
                 Some(surface) => tasty_agent::workflows_created_by(found.runs, surface),
@@ -619,7 +631,7 @@ pub(super) fn reply_runs_by_key(
                     "attention": runs.iter().flat_map(|w| &w.attention).collect::<Vec<_>>(),
                     "workflows": rendered,
                     "unreadable": found.unreadable,
-                    "scope": "live_workspaces",
+                    "scope": "host",
                 }),
             )
         },

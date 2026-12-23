@@ -25,3 +25,6 @@ mod pins;
 
 #[cfg(feature = "gui")]
 mod menu;
+
+#[cfg(feature = "gui")]
+pub(crate) mod workflow_engine;

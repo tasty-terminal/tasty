@@ -46,7 +46,7 @@ impl HostExecutor {
                 let lookup = |id: &String| store.get(ws, id).ok().flatten();
                 // workflow job 의 task 는 같은 실행의 job 결과 문서를 `from_job` 으로 읽는다.
                 let run = tasty_agent::task::workflow::run::run_of(&subject);
-                let jobs = |job: &str| run.and_then(|r| store.workflow_job_result(ws, r, job));
+                let jobs = |job: &str| run.and_then(|r| store.workflow_job_result(r, job));
                 let elements = |field: &str| {
                     connected
                         .iter()

@@ -611,7 +611,12 @@ fn format_tree(result: &serde_json::Value) -> Result<()> {
             let name = ws.get("name").and_then(|v| v.as_str()).unwrap_or("?");
             let active = ws.get("active").and_then(|v| v.as_bool()).unwrap_or(false);
             let marker = if active { " *" } else { "" };
-            outln!("Workspace: {} (id:{}){}", name, ws_id, marker)?;
+            let workflow = if ws.get("workflow").and_then(|v| v.as_bool()) == Some(true) {
+                " [workflow]"
+            } else {
+                ""
+            };
+            outln!("Workspace: {} (id:{}){}{}", name, ws_id, marker, workflow)?;
 
             if let Some(panes) = ws.get("panes").and_then(|v| v.as_array()) {
                 for pane in panes {
@@ -783,8 +788,8 @@ fn render_layout(
     }
 }
 
-/// workspace ID와 mirror 여부를 표시한다.
-/// (id:N), [mirror] 같은 구조 토큰은 출력 파서가 사용하므로 번역하지 않는다.
+/// workspace ID와 mirror·workflow 여부를 표시한다.
+/// (id:N), [mirror], [workflow] 같은 구조 토큰은 출력 파서가 사용하므로 번역하지 않는다.
 fn format_workspace_row(ws: &serde_json::Value) -> String {
     let id = ws.get("id").and_then(|v| v.as_u64()).unwrap_or(0);
     let name = ws.get("name").and_then(|v| v.as_str()).unwrap_or("?");
@@ -792,8 +797,13 @@ fn format_workspace_row(ws: &serde_json::Value) -> String {
     let pane_count = ws.get("pane_count").and_then(|v| v.as_u64()).unwrap_or(0);
     let mirror = ws.get("mirror").and_then(|v| v.as_bool()).unwrap_or(false);
     let active_marker = if active { " *" } else { "" };
+    let workflow = ws
+        .get("workflow")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
     let mirror_marker = if mirror { " [mirror]" } else { "" };
-    format!("{name} (id:{id}){active_marker}{mirror_marker} ({pane_count} panes)")
+    let workflow_marker = if workflow { " [workflow]" } else { "" };
+    format!("{name} (id:{id}){active_marker}{mirror_marker}{workflow_marker} ({pane_count} panes)")
 }
 
 fn format_workspace_list(result: &serde_json::Value) -> Result<()> {
@@ -1028,15 +1038,7 @@ mod tests {
             };
             task_text(&command)
         };
-        let get = [
-            "tasty",
-            "agent",
-            "task-get",
-            "--workspace-id",
-            "1",
-            "--id",
-            "a",
-        ];
+        let get = ["tasty", "agent", "task-get", "--id", "a"];
         let list = ["tasty", "agent", "task-list", "--workspace-id", "1"];
         assert_eq!(text(&get), Some(TaskText::Get));
         assert_eq!(text(&list), Some(TaskText::List));
@@ -1059,14 +1061,14 @@ mod tests {
             "awaiting_input": {"source": "node", "prompt": "Ship it?", "since": 5, "wait_id": "1.1",
                 "choices": [{"key": "pass", "label": "Ship"}, {"key": "revise"}],
                 "deadline_ms": 90, "deadline_passed": true,
-                "answer_command": "tasty agent task-answer --workspace 1 --id ask --wait-id 1.1 --choice <pass|revise>"}});
+                "answer_command": "tasty agent task-answer --id ask --wait-id 1.1 --choice <pass|revise>"}});
         assert_eq!(
             task_awaiting_input_lines(&task),
             [
                 "awaiting input (node): Ship it?",
                 "choices: pass (Ship), revise",
                 "deadline: 90 (passed; the next write or runner tick fails the task)",
-                "answer with: tasty agent task-answer --workspace 1 --id ask --wait-id 1.1 --choice <pass|revise>",
+                "answer with: tasty agent task-answer --id ask --wait-id 1.1 --choice <pass|revise>",
             ]
         );
         // provider 출처는 사람이 세션에 직접 답한다. 명령이 없다.
@@ -1396,6 +1398,15 @@ mod tests {
             "id": 7, "name": "remote-ws", "active": false, "pane_count": 1, "mirror": true,
         }));
         assert_eq!(row, "remote-ws (id:7) [mirror] (1 panes)");
+    }
+
+    /// 이 호스트의 workflow workspace 는 `[workflow]` 로 표시한다. 그 칸이 없는 줄에는 표시가 없다.
+    #[test]
+    fn workspace_row_marks_the_workflow_workspace() {
+        let row = format_workspace_row(&serde_json::json!({
+            "id": 9, "name": "workflow", "active": false, "pane_count": 1, "workflow": true,
+        }));
+        assert_eq!(row, "workflow (id:9) [workflow] (1 panes)");
     }
 
     /// active 표시는 id 뒤, mirror 앞. 둘은 서로 다른 축이라 함께 붙을 수 있다.

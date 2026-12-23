@@ -294,10 +294,15 @@ fn surface_rect(inst: &GuiTestInstance, screen: &Screen, surface: u64) -> [f32; 
         .map(|key| rect[key].as_f64().expect("surface rect") as f32 / screen.scale)
 }
 
-/// `first`가 아닌 워크스페이스를 지운다.
+/// `first`가 아닌 워크스페이스를 지운다. workflow workspace는 닫을 수 없으므로 건너뛴다.
 fn close_other_workspaces(inst: &GuiTestInstance, first: u64) {
     let all = inst.call("workspace.list", json!({}));
-    for id in all.as_array().into_iter().flatten().map(|ws| &ws["id"]) {
+    let closable = all
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|ws| ws["workflow"] != true);
+    for id in closable.map(|ws| &ws["id"]) {
         if id.as_u64() != Some(first) {
             inst.call("workspace.close", json!({ "id": id }));
         }

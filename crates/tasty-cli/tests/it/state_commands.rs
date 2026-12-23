@@ -24,7 +24,8 @@ fn barrier_state_and_await_stay_separate_queries() {
         ("barrier-state", "agent.barrier_state"),
         ("barrier-await", "agent.barrier_await"),
     ] {
-        let (m, params) = request(&["tasty", "agent", sub, "--workspace", "1", "--name", "b"]);
+        let (m, params) = request(&["tasty", "agent", sub, "--name", "b"]);
+        assert!(params.get("workspace_id").is_none(), "{params}");
         assert_eq!(m, method);
         assert_eq!(params["name"], "b");
     }

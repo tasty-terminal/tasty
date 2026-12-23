@@ -150,7 +150,7 @@ fn exit_summary(code: Option<i32>) -> String {
 /// 자식 종료와 출력 수집 뒤 결과를 그 프로세스(PID 와 시작 시각)와 함께 저장한다. 실패하면 경고하지만 cell에는 결과를 계속 전달한다.
 pub(crate) fn persist_run_result(
     memory: &tasty_memory::writer::MemoryAccess,
-    workspace_id: u32,
+    _workspace_id: u32,
     task_id: &str,
     proc: RunProc,
     outcome: &PollOutcome,
@@ -163,7 +163,7 @@ pub(crate) fn persist_run_result(
     let res = crate::store_call::blocking(memory, move |mem| {
         mem.put(
             HOST_OWNER,
-            &Scope::Workspace(workspace_id),
+            &Scope::Global,
             &key,
             &value,
             &PutOpts::default(),
@@ -184,13 +184,13 @@ fn is_result_of(record: &serde_json::Value, proc: RunProc) -> bool {
 /// 시각을 모르는 실행은 PID 만 본다. 읽지 못하면 오류다.
 pub(crate) fn load_run_result(
     ctx: &RunnerContext,
-    workspace_id: u32,
+    _workspace_id: u32,
     task_id: &str,
     proc: RunProc,
 ) -> tasty_agent::Result<Option<PollOutcome>> {
     let key = run_result_key(task_id);
     ctx.with_memory(move |mem| {
-        let entry = mem.get(&Scope::Workspace(workspace_id), &key)?;
+        let entry = mem.get(&Scope::Global, &key)?;
         Ok(match entry.map(|entry| entry.value) {
             Some(MemoryValue::Json(v)) if is_result_of(&v, proc) => run_outcome_from_value(&v),
             _ => None,
@@ -202,20 +202,16 @@ pub(crate) fn load_run_result(
 pub(crate) fn evict_run_result(ctx: &RunnerContext, workspace_id: u32, task_id: &str) {
     super::postprocess::evict_postprocess_result(ctx, workspace_id, task_id);
     let key = run_result_key(task_id);
-    let res = ctx.with_memory(move |mem| {
-        mem.delete(HOST_OWNER, &Scope::Workspace(workspace_id), &key, None)
-    });
+    let res = ctx.with_memory(move |mem| mem.delete(HOST_OWNER, &Scope::Global, &key, None));
     if let Err(e) = res {
         tracing::warn!("evict run_result {task_id}: {e}");
     }
 }
 
 /// executor 밖의 삭제·GC도 정리할 수 있도록 task와 workspace ID로 handle을 지운다.
-pub(crate) fn evict_handle_key(ctx: &RunnerContext, workspace_id: u32, task_id: &str) {
+pub(crate) fn evict_handle_key(ctx: &RunnerContext, _workspace_id: u32, task_id: &str) {
     let key = handle_key(task_id);
-    let res = ctx.with_memory(move |mem| {
-        mem.delete(HOST_OWNER, &Scope::Workspace(workspace_id), &key, None)
-    });
+    let res = ctx.with_memory(move |mem| mem.delete(HOST_OWNER, &Scope::Global, &key, None));
     if let Err(e) = res {
         tracing::warn!("evict handle {task_id}: {e}");
     }
@@ -230,10 +226,10 @@ pub(crate) fn evict_task_side_keys(ctx: &RunnerContext, workspace_id: u32, task_
 /// [`evict_task_side_keys`]를 받은 저장소에서 한다. 키마다 실패를 로그로 남기고 다음 키로 간다.
 pub(crate) fn evict_task_side_keys_in(
     mem: &mut dyn MemoryStorage,
-    workspace_id: u32,
+    _workspace_id: u32,
     task_id: &str,
 ) {
-    let scope = Scope::Workspace(workspace_id);
+    let scope = Scope::Global;
     for key in [
         handle_key(task_id),
         run_result_key(task_id),

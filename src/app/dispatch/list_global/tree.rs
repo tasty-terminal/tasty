@@ -39,6 +39,9 @@ pub(super) fn all<'a>(
             row["layout_slot"] = json!(slot);
             row["display_id"] = json!(display);
             row["state"] = json!(if window.is_some() { "open" } else { "parked" });
+            if engine.persistence.is_workflow() {
+                row["workflow"] = json!(true);
+            }
             rows.push(row);
         }
     }

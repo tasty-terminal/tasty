@@ -216,7 +216,7 @@ fn taking_workflow(admission: Option<&str>) -> Value {
 }
 
 fn submit(f: &mut Fixture, workflow: Value, inputs: Option<Value>) -> JsonRpcResponse {
-    let mut params = json!({"workspace_id": 1, "workflow": workflow});
+    let mut params = json!({"workflow": workflow});
     if let Some(inputs) = inputs {
         params["inputs"] = inputs;
     }
@@ -356,7 +356,7 @@ fn a_submit_whose_elements_cannot_be_connected_is_withdrawn_and_refused() {
 
     let (_, reason) = f.error(
         "agent.workflow_submit",
-        json!({"workspace_id": 1, "workflow": held_workflow(), "inputs": held.clone()}),
+        json!({"workflow": held_workflow(), "inputs": held.clone()}),
     );
     assert!(reason.contains("was not connected to its task"), "{reason}");
     assert_eq!(runs(&mut f), 0, "the stored run was withdrawn");

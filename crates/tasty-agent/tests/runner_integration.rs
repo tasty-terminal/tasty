@@ -29,7 +29,6 @@ fn fresh_store() -> (TempDir, MemoryStore, AtomicU64) {
 fn run_cmd() -> TaskCommand {
     TaskCommand::Run {
         command: vec!["true".into()],
-        workspace_id: 1,
         cwd: None,
     }
 }
@@ -718,7 +717,6 @@ impl TaskExecutor for BarrierAwareExec {
         match &task.command {
             TaskCommand::WaitBarrier { .. } => {
                 DispatchOutcome::Started(DispatchHandle::BarrierPoll {
-                    workspace_id: task.workspace_id,
                     name: task.barrier_name().expect("barrier name").to_string(),
                 })
             }
@@ -727,10 +725,10 @@ impl TaskExecutor for BarrierAwareExec {
     }
     fn poll(&mut self, handle: &DispatchHandle) -> PollOutcome {
         match handle {
-            DispatchHandle::BarrierPoll { workspace_id, name } => {
+            DispatchHandle::BarrierPoll { name } => {
                 let mut m = self.mem.borrow_mut();
                 let mut store = BarrierStore::new(&mut *m, "_host");
-                match store.state(*workspace_id, name, 9_999_000) {
+                match store.state(name, 9_999_000) {
                     Ok(b) => match b.state {
                         BarrierState::Open => PollOutcome::Active,
                         BarrierState::Closed => PollOutcome::Done(TaskResult {
@@ -811,7 +809,7 @@ fn wait_barrier_task_succeeds_after_signals() {
     {
         let mut m = mem.borrow_mut();
         let mut s = BarrierStore::new(&mut *m, "_host");
-        s.create(1, "b", 2, None, 1000).unwrap();
+        s.create("b", 2, None, 1000).unwrap();
     }
 
     let wb_id = {
@@ -860,8 +858,8 @@ fn wait_barrier_task_succeeds_after_signals() {
     {
         let mut m = mem.borrow_mut();
         let mut s = BarrierStore::new(&mut *m, "_host");
-        s.signal(1, "b", 2600).unwrap();
-        s.signal(1, "b", 2601).unwrap();
+        s.signal("b", 2600).unwrap();
+        s.signal("b", 2601).unwrap();
     }
 
     tick_barrier_exec(&mut runner, &mem, &seq, 3000);
@@ -906,10 +904,7 @@ fn dispatch_handle_persistence_round_trip_all_variants() {
             error: None,
         }),
         DispatchHandle::ImmediateFail("dispatch error".into()),
-        DispatchHandle::BarrierPoll {
-            workspace_id: 1,
-            name: "b".into(),
-        },
+        DispatchHandle::BarrierPoll { name: "b".into() },
     ];
     for h in variants {
         let json = serde_json::to_string(&h).expect("serialize");

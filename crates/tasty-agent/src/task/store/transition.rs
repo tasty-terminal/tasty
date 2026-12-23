@@ -27,7 +27,7 @@ impl TaskStore<'_> {
         let mut task = self
             .get(workspace_id, id)?
             .ok_or_else(|| AgentError::TaskNotFound(id.clone()))?;
-        self.guard_run_task(workspace_id, &task, RunTaskOp::SetState)?;
+        self.guard_run_task(&task, RunTaskOp::SetState)?;
         if !is_valid_transition(&task.state, &new_state) {
             return Err(AgentError::InvalidTransition {
                 from: task.state.name().to_string(),
@@ -156,12 +156,7 @@ impl TaskStore<'_> {
             None => self.list(workspace_id)?,
         };
         let downstream = TaskGraph::build(&all_now).transitive_downstream(id);
-        transitioned.extend(self.settle_waiting(
-            workspace_id,
-            &mut all_now,
-            &downstream,
-            now_ms,
-        )?);
+        transitioned.extend(self.settle_waiting(&mut all_now, &downstream, now_ms)?);
 
         // terminal 전이 시: 자기를 fallback 으로 지정한 main task 가 있으면 그 main
         // 의 downstream 도 재평가 (main 입장에선 fallback 결과로 effective state 가 정해짐).
@@ -225,10 +220,7 @@ impl TaskStore<'_> {
             return Ok(None);
         };
         let all_now = self.list(workspace_id)?;
-        let Some(target) = self
-            .readiness_graph(workspace_id, &all_now)?
-            .evaluate_readiness(fb_id)
-        else {
+        let Some(target) = self.readiness_graph(&all_now)?.evaluate_readiness(fb_id) else {
             return Ok(None);
         };
         if target == TaskState::Waiting || !is_valid_transition(&fb.state, &target) {
@@ -331,7 +323,7 @@ impl TaskStore<'_> {
     ) -> Result<Vec<Task>> {
         let mut all = self.list(workspace_id)?;
         let downstream_ids = TaskGraph::build(&all).transitive_downstream(task_id);
-        self.settle_waiting(workspace_id, &mut all, &downstream_ids, now_ms)
+        self.settle_waiting(&mut all, &downstream_ids, now_ms)
     }
 
     /// `ids` 순서대로 Waiting task 의 readiness 를 평가하고 바뀐 task 를 저장한다.
@@ -343,12 +335,11 @@ impl TaskStore<'_> {
     /// 아직 Waiting 인 선행보다 먼저 나와도 그 선행이 끝난 뒤 다시 평가된다.
     pub(super) fn settle_waiting(
         &mut self,
-        workspace_id: WorkspaceId,
         all: &mut [Task],
         ids: &[TaskId],
         now_ms: u64,
     ) -> Result<Vec<Task>> {
-        let inactive = self.inactive_task_ids(workspace_id, all)?;
+        let inactive = self.inactive_task_ids(all)?;
         let index: std::collections::HashMap<TaskId, usize> = all
             .iter()
             .enumerate()

@@ -141,7 +141,6 @@ pub enum TaskCommand {
     /// (실패 시)에 싣는다 — tty 가 필요한 명령은 지원하지 않는다(그건 `pty.*`의 몫).
     Run {
         command: Vec<String>,
-        workspace_id: WorkspaceId,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         cwd: Option<PathBuf>,
     },
@@ -178,7 +177,6 @@ pub enum TaskCommand {
     Agent {
         /// 결과 수집을 지원하는 provider. IPC namespace 이름이며 자격은 [`agent::check_provider`] 가 판정한다.
         provider: String,
-        workspace_id: WorkspaceId,
         session: agent::AgentSession,
         /// 세션에 보낼 지시. 입력은 계약의 `input_mapping.input_block` 으로 뒤에 붙인다.
         instruction: String,
@@ -456,6 +454,7 @@ pub mod binding;
 pub mod contract;
 mod graph;
 pub mod input_wait;
+pub mod legacy;
 pub mod postprocess;
 pub mod preprocess;
 mod record;
@@ -543,3 +542,7 @@ mod workflow_own_tests;
 #[cfg(test)]
 #[path = "task/tests/workflow_result_tests.rs"]
 mod workflow_result_tests;
+
+#[cfg(test)]
+#[path = "task/tests/host_scope_tests.rs"]
+mod host_scope_tests;

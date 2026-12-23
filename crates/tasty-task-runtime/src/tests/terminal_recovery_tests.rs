@@ -220,7 +220,6 @@ fn restart_recovers_a_lost_response_and_already_terminal_downstream_once() {
                 name: "downstream must not execute".into(),
                 command: TaskCommand::Run {
                     command: vec!["false".into()],
-                    workspace_id: 1,
                     cwd: None,
                 },
                 depends_on: vec![f.task.id.clone()],
@@ -306,13 +305,13 @@ fn a_restart_completion_commit_can_lose_its_response_without_losing_notification
     let f = fixture();
     let ctx = f.service.runner_context(&f.scope);
     ctx.with_store(|mem| {
-        let scope = tasty_memory::Scope::Workspace(1);
+        let scope = tasty_memory::Scope::Global;
         let handle = serde_json::json!({"kind":"shell_process", "data":{"pid":0xFFFF_FFFEu32}});
         mem.put(
             HOST_OWNER,
             &scope,
             &crate::runner_host::handle_key(&f.task.id),
-            &tasty_memory::MemoryValue::Json(handle),
+            &crate::runner_host::store_keys::with_workspace(&tasty_memory::MemoryValue::Json(handle), 1),
             &Default::default(),
         )
         .unwrap();
@@ -372,7 +371,7 @@ fn unknown_schema_is_preserved_and_no_notification_is_invented() {
     ctx.with_store(|mem| {
         mem.put(
             HOST_OWNER,
-            &tasty_memory::Scope::Workspace(1),
+            &tasty_memory::Scope::Global,
             &key,
             &tasty_memory::MemoryValue::Json(serde_json::json!({"schema":99})),
             &Default::default(),
@@ -382,7 +381,7 @@ fn unknown_schema_is_preserved_and_no_notification_is_invented() {
     super::terminal_recovery::reconcile(&ctx, 1);
     assert!(events(&f.scope).is_empty());
     assert!(
-        ctx.with_store(|mem| mem.get(&tasty_memory::Scope::Workspace(1), &key).unwrap())
+        ctx.with_store(|mem| mem.get(&tasty_memory::Scope::Global, &key).unwrap())
             .is_some()
     );
 }
@@ -555,10 +554,13 @@ fn deleting_a_settling_run_task_is_refused_as_workflow_owned() {
             .unwrap();
         mem.put(
             HOST_OWNER,
-            &tasty_memory::Scope::Workspace(1),
+            &tasty_memory::Scope::Global,
             &crate::runner_host::handle_key(&id),
-            &tasty_memory::MemoryValue::Json(
-                serde_json::json!({"kind":"shell_process", "data":{"pid":0xFFFF_FFFEu32}}),
+            &crate::runner_host::store_keys::with_workspace(
+                &tasty_memory::MemoryValue::Json(
+                    serde_json::json!({"kind":"shell_process", "data":{"pid":0xFFFF_FFFEu32}}),
+                ),
+                1,
             ),
             &Default::default(),
         )

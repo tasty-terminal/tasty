@@ -248,7 +248,7 @@ impl TaskStore<'_> {
         let pending = self.pending_judgment(ws, &head.run_id, now_ms)?;
         let mut jobs = Vec::with_capacity(head.jobs.len());
         for job in &head.jobs {
-            let rec = record::read_job(&*self.mem, ws, &head.run_id, &job.id)?;
+            let rec = record::read_job(&*self.mem, &head.run_id, &job.id)?;
             let state = rec.as_ref().map_or(JobState::Pending, |r| r.state);
             let mut task_ids: Vec<TaskId> = tasks
                 .iter()
@@ -338,11 +338,7 @@ impl TaskStore<'_> {
     /// 실행에 속한 task 마다 소속과 job 상태. 실행 밖 task 는 싣지 않는다. job 레코드가 없으면
     /// `pending` 이다(접수와 같은 묶음에서 쓰므로 정상 경로에서는 늘 있다). job 레코드를 읽지 못하면
     /// 그 job 의 task 만 상태 없이 싣고 warn 로그를 남긴다. 기록 하나가 목록 전체를 막지 않는다.
-    pub fn run_memberships(
-        &self,
-        ws: WorkspaceId,
-        tasks: &[Task],
-    ) -> Result<HashMap<TaskId, RunMembership>> {
+    pub fn run_memberships(&self, tasks: &[Task]) -> Result<HashMap<TaskId, RunMembership>> {
         let mut states: HashMap<(String, String), Option<JobState>> = HashMap::new();
         let mut out = HashMap::new();
         for t in tasks {
@@ -353,7 +349,7 @@ impl TaskStore<'_> {
             let job_state = match states.get(&key) {
                 Some(s) => *s,
                 None => {
-                    let s = match record::read_job(&*self.mem, ws, run, job) {
+                    let s = match record::read_job(&*self.mem, run, job) {
                         Ok(rec) => Some(rec.map_or(JobState::Pending, |r| r.state)),
                         Err(error) => {
                             tracing::warn!(

@@ -165,13 +165,7 @@ fn ended_handles(
     mem: &dyn MemoryStorage,
     workspace: u32,
 ) -> tasty_agent::Result<Vec<CapturedSettlement>> {
-    let entries = mem.list(
-        &tasty_memory::Scope::Workspace(workspace),
-        &tasty_memory::ListOpts {
-            prefix: Some(crate::runner_host::HANDLE_KEY_PREFIX.into()),
-            ..Default::default()
-        },
-    )?;
+    let entries = crate::runner_host::list_handles(mem, workspace)?;
     let mut tasks = Vec::new();
     for entry in entries {
         if let Some(id) = entry
@@ -227,8 +221,7 @@ fn deliver(confirmed: Confirmed, access: &MemoryAccess) {
                         None => return Ok((false, false)),
                     }
                 }
-                terminal::acknowledge(mem, HOST_OWNER, workspace, &id)
-                    .map(|()| (true, judged_terminal))
+                terminal::acknowledge(mem, HOST_OWNER, &id).map(|()| (true, judged_terminal))
             }),
             "terminal obligation acknowledgement",
             Some(Box::new(move |out| {

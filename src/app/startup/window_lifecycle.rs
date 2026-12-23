@@ -147,17 +147,6 @@ pub(in super::super) fn build_engine_and_plugins(
     Ok((engine, mgr))
 }
 
-/// 새 창의 engine은 task ID 순번을 기존 engine과 공유하고 runner 등록부는 TaskService의 것을 쓴다.
-fn additional_window_task_scope(
-    src: &tasty_task_runtime::TaskScope,
-    tasks: &tasty_task_runtime::TaskService,
-) -> tasty_task_runtime::TaskScope {
-    tasty_task_runtime::TaskScope::with_seq(
-        Arc::clone(src.agent_seq()),
-        Arc::clone(tasks.runner_registry()),
-    )
-}
-
 fn build_core_state_first_boot(
     boot: FirstBootEngine,
 ) -> anyhow::Result<crate::runtime::engine::engine_session::EngineSession> {
@@ -313,7 +302,7 @@ impl App {
             let shared = self.any_main_engine().map(|src| {
                 (
                     src.runtime.identify_worker.clone(),
-                    additional_window_task_scope(src.task_scope, &self.services.tasks),
+                    self.services.tasks.host_scope(),
                     src.runtime.counters.clone(),
                 )
             });
@@ -484,6 +473,17 @@ impl App {
         // 마지막 창은 park_main_window가 state를 보관하므로 여기로 오지 않고 결속도 남는다.
         self.close_retired_window_popups(&mut main.state);
         main.end_composition_event();
+        // workflow workspace 의 engine 은 창을 닫아도 은퇴하지 않고 보관으로 돌아간다. 터미널과 task 가
+        // 계속 돈다.
+        if self
+            .engines
+            .of_window(wid)
+            .and_then(|id| self.engines.get(id))
+            .is_some_and(|engine| engine.persistence.is_workflow())
+        {
+            self.park_main_window(wid, main);
+            return;
+        }
         if let Some(id) = self.engines.of_window(wid)
             && let Some(session) = self.engines.session_mut(id)
         {
@@ -661,6 +661,9 @@ impl App {
         }
         if self.pending_window.is_some() {
             return Err("another window is waiting for its committed engine".into());
+        }
+        if self.workflow_engine.is_opening() {
+            return Err("the workflow workspace is still being prepared".into());
         }
 
         let plugin = self.plugin_windows.creating.clone();
@@ -993,7 +996,7 @@ mod tests {
     use tasty_task_runtime::{TaskScope, TaskService};
 
     #[test]
-    fn an_additional_window_scope_shares_the_service_registry_and_the_id_sequence() {
+    fn every_window_scope_is_the_one_host_scope() {
         let memory: Arc<std::sync::Mutex<dyn tasty_memory::MemoryStorage>> = Arc::new(
             std::sync::Mutex::new(tasty_memory::MemoryStore::open_in_memory().expect("memory")),
         );
@@ -1004,12 +1007,14 @@ mod tests {
         );
         let first = TaskScope::new(Arc::clone(tasks.runner_registry()));
 
-        let added = additional_window_task_scope(&first, &tasks);
+        let added = tasks.host_scope();
 
         assert!(Arc::ptr_eq(
             added.runner_registry(),
             tasks.runner_registry()
         ));
         assert!(Arc::ptr_eq(added.agent_seq(), first.agent_seq()));
+        assert!(Arc::ptr_eq(added.waker_hub(), first.waker_hub()));
+        assert!(Arc::ptr_eq(added.event_queue(), first.event_queue()));
     }
 }

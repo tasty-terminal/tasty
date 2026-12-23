@@ -471,7 +471,7 @@ impl GuiTestInstance {
     pub fn active_workspace_id(&self) -> u64 {
         let list = self.call("workspace.list", serde_json::json!({}));
         for ws in list.as_array().map(|v| v.as_slice()).unwrap_or(&[]) {
-            if ws["active"].as_bool().unwrap_or(false) {
+            if ws["active"].as_bool().unwrap_or(false) && ws["workflow"] != true {
                 return ws["id"].as_u64().unwrap();
             }
         }

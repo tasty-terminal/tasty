@@ -8,6 +8,8 @@ pub struct DisplayRow<I> {
     pub subtitle: String,
     pub open: bool,
     pub busy: bool,
+    /// 지울 수 있는 줄인가. 아니면 지우기 버튼을 그리지 않는다.
+    pub deletable: bool,
 }
 
 pub enum Choice<I> {
@@ -30,7 +32,7 @@ pub fn picker<I: Copy + Eq + std::hash::Hash + std::fmt::Debug>(
         .show(ui, |ui| {
             if let Some(row) = rows
                 .iter()
-                .find(|row| *delete == Some(row.id) && !row.open && !row.busy)
+                .find(|row| *delete == Some(row.id) && row.deletable && !row.open && !row.busy)
             {
                 ui.strong(t("display_window.delete_title"));
                 ui.label(t_fmt("display_window.delete_body", &row.name));
@@ -73,19 +75,21 @@ pub fn picker<I: Copy + Eq + std::hash::Hash + std::fmt::Debug>(
                                 egui::vec2(ui.available_width(), 42.),
                                 egui::Layout::right_to_left(egui::Align::Center),
                                 |ui| {
-                                    let trash = IconButton::new()
-                                        .variant(IconButtonVariant::Ghost)
-                                        .size(ControlSize::Sm)
-                                        .enabled(!row.open && !row.busy)
-                                        .show(ui, th, &trash);
-                                    if trash
-                                        .on_disabled_hover_text(t(
-                                            "display_window.list_delete_disabled",
-                                        ))
-                                        .on_hover_text(t("display_window.list_delete"))
-                                        .clicked()
-                                    {
-                                        *delete = Some(row.id);
+                                    if row.deletable {
+                                        let trash = IconButton::new()
+                                            .variant(IconButtonVariant::Ghost)
+                                            .size(ControlSize::Sm)
+                                            .enabled(!row.open && !row.busy)
+                                            .show(ui, th, &trash);
+                                        if trash
+                                            .on_disabled_hover_text(t(
+                                                "display_window.list_delete_disabled",
+                                            ))
+                                            .on_hover_text(t("display_window.list_delete"))
+                                            .clicked()
+                                        {
+                                            *delete = Some(row.id);
+                                        }
                                     }
                                     let action = if row.open {
                                         t("display_window.list_show")

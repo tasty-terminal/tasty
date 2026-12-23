@@ -40,7 +40,7 @@ App 소유 워커가 task 조회와 workflow 집계를 메모리 저장 실행�
 ## 생성·갱신·종료
 
 - `tasty new tab --pane <PANE> --type workflow_graph`, `tasty split --level surface --surface <SID> --type workflow_graph` 로 만든다. [surface 변환](../../features/convert-surface/index.md) popup 에도 다른 kind 와 같이 나온다.
-- params: `workflow_id` · `workspace_id` · `direction`(`td` 이면 위→아래, 그 밖의 값과 생략은 좌→우). 모두 선택이다. `workflow_id`·`workspace_id` 를 모두 생략하면 이 surface 가 속한 workspace 에서 진행 중인 workflow 를 고른다(없으면 가장 최근 갱신). 활성 workspace 가 아니라 소속 workspace 다([포커스 정책](../../design/policies/focus.md)). 생성 인자의 정본은 이 절이다.
+- params: `workflow_id` · `workspace_id` · `direction`(`td` 이면 위→아래, 그 밖의 값과 생략은 좌→우). 모두 선택이다. `workspace_id` 를 생략한 로컬 surface 는 이 호스트의 [workflow workspace](../../dev-guide/agent-runner.md#workflow-workspace)를 본다. 모든 task 가 그 workspace 에서 돌기 때문이다. `workflow_id` 도 생략하면 거기서 진행 중인 workflow 를 고른다(없으면 가장 최근 갱신). mirror workspace 의 surface 는 `workspace_id` 를 생략하면 자기가 속한 workspace 를 본다([포커스 정책](../../design/policies/focus.md)). 생성 인자의 정본은 이 절이다.
 - 생성은 모델만 만들고 조회를 시작하지 않는다. 조회는 surface 가 화면에 보일 때 View 가 시작한다.
 - 화면 갱신 주기와 캐시는 [화면 문서의 갱신과 비용](screens/graph.md#갱신과-비용)에 있다.
 - 숨김·닫힘은 진행 중인 조회 수신 핸들을 버린다(위 조회 소유와 취소). 숨긴 surface 는 다시 보일 때 새로 조회한다. 닫으면 engine 이 모델을 지우고 창은 `release_surface_views` 로 그 surface 의 View 와 조회 예약을 지운다.
@@ -69,7 +69,7 @@ App 소유 워커가 task 조회와 workflow 집계를 메모리 저장 실행�
 
 ## 검증 기준
 
-- Given 진행 중인 workflow 가 있는 workspace When `tasty new tab --pane <PANE> --type workflow_graph` 로 params 없이 만든다 Then 이 surface 가 속한 workspace 의 진행 중인 workflow 를 관찰한다.
+- Given 진행 중인 workflow 가 있는 호스트 When 어느 로컬 workspace 에든 `tasty new tab --pane <PANE> --type workflow_graph` 로 params 없이 만든다 Then 호스트의 workflow workspace 에서 진행 중인 workflow 를 관찰한다.
 - Given `direction` 을 바꾼 workflow surface When 앱을 다시 시작한다 Then 방향과 지정한 대상은 복원되고 줌·팬·선택은 복원되지 않는다.
 - Given 특정 `workflow_id` 를 관찰하는 surface When 그 workflow 가 지워진다 Then "workflow not found" 상태가 되고 다른 workflow 로 자동 전환하지 않는다.
 - Given 그래프를 보여 주는 surface When 조회가 일시적으로 실패한다 Then 마지막으로 성공한 그래프가 그대로 남는다(`src/adapters/ui/surface/workflow_graph/view.rs` 의 `changing_workflow_target_discards_the_old_read_and_same_target_failure_keeps_its_snapshot`).

@@ -199,7 +199,6 @@ mod tests {
     fn referenced_tasks_covers_run_and_custom_shapes() {
         let run = TaskCommand::Run {
             command: vec!["echo".into(), "${task.t-a.output/msg}".into()],
-            workspace_id: 1,
             cwd: Some("/tmp/${task.t-b.output/dir}".into()),
         };
         assert_eq!(

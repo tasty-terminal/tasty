@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 use tasty_agent::{Task, TaskId, TaskState, TaskStore};
-use tasty_memory::{HOST_OWNER, ListOpts, MemoryValue, Scope};
+use tasty_memory::{HOST_OWNER, MemoryValue, Scope};
 
 use super::RunnerContext;
 use crate::runner_host::network::withdraw;
@@ -88,10 +88,7 @@ impl CapturedSettlement {
                 .attempt
                 .as_ref()
                 .is_none_or(|id| task.attempt.as_ref().map(|a| &a.id) == Some(id))
-            && mem
-                .get(&Scope::Workspace(workspace), &self.handle.key)?
-                .as_ref()
-                == Some(&self.handle))
+            && mem.get(&Scope::Global, &self.handle.key)?.as_ref() == Some(&self.handle))
     }
 }
 
@@ -159,7 +156,7 @@ fn release_captured(
             release_own_holdings(mem, ops, workspace, &captured.task.id)?;
             mem.delete(
                 HOST_OWNER,
-                &Scope::Workspace(workspace),
+                &Scope::Global,
                 &captured.handle.key,
                 Some(captured.handle.version),
             )?;
@@ -246,12 +243,7 @@ pub(crate) fn settle_unwatched_handles(
     watched: impl Fn(&TaskId) -> bool,
 ) {
     let entries = ctx.with_memory(move |mem| {
-        let opts = ListOpts {
-            prefix: Some(HANDLE_KEY_PREFIX.to_string()),
-            ..Default::default()
-        };
-        mem.list(&Scope::Workspace(workspace_id), &opts)
-            .unwrap_or_default()
+        crate::runner_host::list_handles(mem, workspace_id).unwrap_or_default()
     });
     for e in entries {
         let Some(task_id) = e.key.strip_prefix(HANDLE_KEY_PREFIX).map(str::to_string) else {
@@ -363,12 +355,7 @@ pub(crate) fn stored_handle_ids(
     mem: &dyn tasty_memory::MemoryStorage,
     workspace_id: u32,
 ) -> tasty_memory::Result<std::collections::HashSet<TaskId>> {
-    let opts = ListOpts {
-        prefix: Some(HANDLE_KEY_PREFIX.to_string()),
-        ..Default::default()
-    };
-    Ok(mem
-        .list(&Scope::Workspace(workspace_id), &opts)?
+    Ok(crate::runner_host::list_handles(mem, workspace_id)?
         .into_iter()
         .filter_map(|e| e.key.strip_prefix(HANDLE_KEY_PREFIX).map(str::to_string))
         .collect())
@@ -429,7 +416,7 @@ fn try_finalize(
     task_id: &str,
     expected: &Stored,
 ) -> tasty_agent::Result<()> {
-    let scope = Scope::Workspace(workspace_id);
+    let scope = Scope::Global;
     let key = handle_key(task_id);
     let (seq, id, expected) = (ctx.agent_seq.clone(), task_id.to_string(), expected.clone());
     ctx.settling(

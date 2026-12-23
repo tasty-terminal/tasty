@@ -148,7 +148,7 @@ mod run {
         let t = run_to_end(
             &ctx,
             json!({"contract_version": 2, "tasks": [
-                {"id": "r", "command": {"kind": "run", "workspace_id": 1,
+                {"id": "r", "command": {"kind": "run",
                     "command": ["sh", "-c", script]}}]}),
             "r",
         );
@@ -179,7 +179,7 @@ mod run {
     fn markers_past_a_full_block_are_counted_once_at_the_end() {
         let (_td, ctx) = fresh_ctx();
         let spec: TaskGraphSpec = serde_json::from_value(json!({"contract_version": 2, "tasks": [
-            {"id": "f", "command": {"kind": "run", "workspace_id": 1, "command": ["true"]}}]}))
+            {"id": "f", "command": {"kind": "run", "command": ["true"]}}]}))
         .unwrap();
         store_op(&ctx, |s| s.submit_graph(1, spec, 0).unwrap());
         let id = "f".to_string();
@@ -232,7 +232,7 @@ mod run {
         let t = run_to_end(
             &ctx,
             json!({"contract_version": 2, "tasks": [
-                {"id": "a", "command": {"kind": "run", "workspace_id": 1, "command": ["true"]}},
+                {"id": "a", "command": {"kind": "run", "command": ["true"]}},
                 {"id": "m", "command": {"kind": "reduce", "inputs": ["a"], "strategy": {
                     "kind": "custom",
                     "command": "printf '\"%s\"' \"$TASTY_TASK_REPORT\""}},

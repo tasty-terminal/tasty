@@ -54,7 +54,7 @@ fn state(store: &TaskStore, id: &str) -> TaskState {
 }
 
 fn job(store: &TaskStore, run: &str, job: &str) -> record::JobRecord {
-    record::read_job(store.memory(), WS, run, job)
+    record::read_job(store.memory(), run, job)
         .unwrap()
         .expect("job record")
 }
@@ -253,7 +253,7 @@ fn a_rejected_submission_leaves_no_row() {
     assert!(heads.heads.is_empty() && heads.broken.is_empty());
     let rows = store
         .memory()
-        .list(&Scope::Workspace(WS), &Default::default())
+        .list(&Scope::Global, &Default::default())
         .unwrap();
     assert!(
         rows.is_empty(),
@@ -278,7 +278,7 @@ fn a_failed_judgment_writes_nothing_and_the_next_judgment_opens_the_jobs() {
     let graphs = store
         .memory()
         .list(
-            &Scope::Workspace(WS),
+            &Scope::Global,
             &tasty_memory::ListOpts {
                 prefix: Some(TASK_GRAPH_KEY_PREFIX.into()),
                 ..Default::default()
@@ -379,7 +379,7 @@ fn the_run_view_marks_jobs_awaiting_judgment_and_writes_nothing() {
     assert_eq!(view.job_state_counts["pending"], 1);
     // task 조회가 싣는 소속과 job 상태.
     let all = store.list(WS).unwrap();
-    let runs = store.run_memberships(WS, &all).unwrap();
+    let runs = store.run_memberships(&all).unwrap();
     assert_eq!(runs.len(), 4);
     assert_eq!(runs[&sid(&store, "merge_decide")].job_id, "merge");
     assert_eq!(
@@ -407,7 +407,7 @@ fn a_broken_run_head_does_not_block_the_other_runs() {
     let broken = "w-1-000999";
     mem.put(
         "_host",
-        &Scope::Workspace(WS),
+        &Scope::Global,
         &record::run_key(broken).unwrap(),
         &tasty_memory::MemoryValue::Json(json!({"record_format": "something/else"})),
         &Default::default(),

@@ -62,11 +62,7 @@ fn v1_run(
         created_by_surface: None,
         workspace_id: 1,
         name: name.into(),
-        command: TaskCommand::Run {
-            command,
-            workspace_id: 1,
-            cwd: None,
-        },
+        command: TaskCommand::Run { command, cwd: None },
         depends_on,
         on_failure: OnFailure::Abort,
         metadata,
@@ -118,7 +114,7 @@ fn old_record_of(ctx: &RunnerContext, size: usize) -> String {
 fn old_v2_record_of(ctx: &RunnerContext, size: usize) -> String {
     store_op(ctx, |s| {
         let spec: TaskGraphSpec = serde_json::from_value(json!({"contract_version": 2, "tasks": [
-            {"id": "big", "command": {"kind": "run", "command": ["true"], "workspace_id": 1}}
+            {"id": "big", "command": {"kind": "run", "command": ["true"]}}
         ]}))
         .unwrap();
         s.submit_graph(1, spec, 0).unwrap();
@@ -242,7 +238,7 @@ fn a_resolved_input_over_the_limit_fails_at_the_input_stage() {
         {"id": "p", "command": {"kind": "custom", "ipc_method": "system.ping"},
          "output_schema": {"type": "object", "fields": {"msg": {"type": "string"}}}},
         {"id": "c", "metadata": {"pad": "m".repeat(300 * 1024)},
-         "command": {"kind": "run", "workspace_id": 1, "command": ["true"]},
+         "command": {"kind": "run", "command": ["true"]},
          "input_schema": {"type": "object", "fields": {"text": {"type": "string"}}},
          "bindings": {"text": {"from_task": "p", "pointer": "/msg"}},
          "input_mapping": {"args": ["/text"]}}

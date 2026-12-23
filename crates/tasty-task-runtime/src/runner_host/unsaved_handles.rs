@@ -97,7 +97,7 @@ fn save_if_needed(
     value: &MemoryValue,
     last: bool,
 ) -> tasty_agent::Result<bool> {
-    let (scope, key) = (Scope::Workspace(ws), handle_key(id));
+    let (scope, key) = (Scope::Global, handle_key(id));
     // 맡긴 곳이 적힌 handle 은 더 새로운 기록이라 덮지 않는다.
     let stored = mem.get(&scope, &key)?.map(|entry| entry.value);
     if stored.as_ref().is_some_and(network::names_a_place) {

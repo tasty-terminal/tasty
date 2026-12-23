@@ -19,7 +19,6 @@ fn fresh() -> (TempDir, MemoryStore, AtomicU64) {
 fn run_cmd() -> TaskCommand {
     TaskCommand::Run {
         command: vec!["true".into()],
-        workspace_id: 1,
         cwd: None,
     }
 }
@@ -49,7 +48,7 @@ fn raw_task(mem: &MemoryStore, task: &Task) -> Value {
         (task_key(&task.id).unwrap(), false)
     };
     let entry = mem
-        .get(&Scope::Workspace(1), &key)
+        .get(&Scope::Global, &key)
         .expect("get")
         .expect("stored record");
     let tasty_memory::MemoryValue::Json(v) = entry.value else {
@@ -144,8 +143,8 @@ fn an_inline_fallback_keeps_the_creator_of_the_failed_task() {
 
 fn graph() -> Value {
     json!({"contract_version": 2, "tasks": [
-        {"id": "g.a", "command": {"kind": "run", "workspace_id": 1, "command": ["true"]}},
-        {"id": "g.b", "command": {"kind": "run", "workspace_id": 1, "command": ["true"]},
+        {"id": "g.a", "command": {"kind": "run", "command": ["true"]}},
+        {"id": "g.b", "command": {"kind": "run", "command": ["true"]},
          "depends_on": ["g.a"]}]})
 }
 

@@ -28,7 +28,6 @@ impl HostExecutor {
     pub(super) fn dispatch_agent(&mut self, task: &Task) -> Result<DispatchHandle, String> {
         let TaskCommand::Agent {
             provider,
-            workspace_id,
             session,
             instruction,
             timeout_ms,
@@ -81,8 +80,8 @@ impl HostExecutor {
         text.push_str("\n\n");
         text.push_str(&agent::attempt_marker_line(&attempt_token));
         let deadline_ms = timeout_ms.map(|t| now_ms().saturating_add(t));
-        // 회차 기록·제출·턴 표는 task 자신의 workspace 를 쓴다. 명령의 workspace_id 는 새 세션이
-        // 뜨는 곳일 뿐이다.
+        // 회차 기록·제출·턴 표는 task 기록의 workspace 를 쓴다. 새 세션은 지금의 workflow workspace 에
+        // 뜬다.
         let handle = |surface_id: u32, pending: Option<String>| DispatchHandle::AgentTurn {
             workspace_id: task.workspace_id,
             task_id: task.id.clone(),
@@ -124,6 +123,18 @@ impl HostExecutor {
                 if *close_when_done {
                     self.closing.wanted.insert(task.id.clone());
                 }
+                let workspace_id = match self
+                    .ctx
+                    .workflow_workspace
+                    .load(std::sync::atomic::Ordering::Acquire)
+                {
+                    0 => {
+                        return Err(unavailable(
+                            "the workflow workspace of this host is not ready".into(),
+                        ));
+                    }
+                    id => id,
+                };
                 let mut params = json!({
                     "workspace": workspace_id.to_string(),
                     "prompt": text,

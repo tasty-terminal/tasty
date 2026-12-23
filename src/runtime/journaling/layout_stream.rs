@@ -15,6 +15,15 @@ const VIEW_KEY_PREFIX: &str = "view:";
 #[serde(transparent)]
 pub(crate) struct DisplayId(pub(crate) u32);
 
+impl DisplayId {
+    /// workflow workspace 를 담는 디스플레이 레이아웃. 새 번호는 1부터 발급하므로 0은 이 레이아웃만 쓴다.
+    pub(crate) const WORKFLOW: Self = Self(0);
+
+    pub(crate) fn is_workflow(self) -> bool {
+        self == Self::WORKFLOW
+    }
+}
+
 impl std::fmt::Display for DisplayId {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         self.0.fmt(f)

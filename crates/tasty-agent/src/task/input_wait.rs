@@ -250,8 +250,7 @@ pub fn answer_command(task: &super::Task, wait: &InputWait) -> String {
         None => "--text <answer>".to_string(),
     };
     format!(
-        "tasty agent task-answer --workspace {} --id {} --wait-id {} {answer}",
-        task.workspace_id,
+        "tasty agent task-answer --id {} --wait-id {} {answer}",
         shell_word(&task.id),
         wait.wait_id
     )

@@ -29,7 +29,6 @@ pub(super) fn stored(
             name: name.into(),
             command: TaskCommand::Run {
                 command: vec!["true".into()],
-                workspace_id: 1,
                 cwd: None,
             },
             depends_on: vec![],
@@ -219,7 +218,7 @@ fn the_sweep_returns_an_element_still_connected_to_a_task_that_ended_a_while_ago
         let handle = MemoryValue::Json(json!({"kind": "shell_process", "data": {"pid": 1}}));
         mem.put(
             HOST_OWNER,
-            &Scope::Workspace(1),
+            &Scope::Global,
             &key,
             &handle,
             &PutOpts::default(),

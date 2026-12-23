@@ -63,7 +63,7 @@ fn waiting(core: &mut crate::app::services::AppServices, memory: &Memory, comman
     ok(call(
         core,
         "agent.task_graph_submit",
-        json!({"workspace_id": 1, "graph": {"contract_version": 2, "durability": "best_effort",
+        json!({"graph": {"contract_version": 2, "durability": "best_effort",
             "tasks": [{"id": "ask", "command": command}]}}),
     ));
     let mut mem = memory.lock().expect("memory");
@@ -121,7 +121,7 @@ fn every_read_shows_what_the_wait_asks_and_the_command_that_answers_it() {
         "source": "node", "prompt": "Ship it?", "since": 1, "wait_id": "1.1",
         "choices": [{"key": "pass"}, {"key": "revise"}],
         "answer_command":
-            "tasty agent task-answer --workspace 1 --id ask --wait-id 1.1 --choice <pass|revise>",
+            "tasty agent task-answer --id ask --wait-id 1.1 --choice <pass|revise>",
     });
 
     let got = ok(call(
@@ -273,8 +273,8 @@ fn running_run(core: &mut crate::app::services::AppServices, memory: &Memory) {
     ok(call(
         core,
         "agent.task_graph_submit",
-        json!({"workspace_id": 1, "graph": {"contract_version": 2, "durability": "best_effort",
-            "tasks": [{"id": "job", "command": {"kind": "run", "workspace_id": 1, "command": ["true"]}}]}}),
+        json!({"graph": {"contract_version": 2, "durability": "best_effort",
+            "tasks": [{"id": "job", "command": {"kind": "run", "command": ["true"]}}]}}),
     ));
     let mut mem = memory.lock().expect("memory");
     let seq = std::sync::atomic::AtomicU64::new(5000);
@@ -327,7 +327,7 @@ fn a_run_task_opens_a_wait_with_its_address_and_reads_the_answer_from_the_wait_s
     assert_eq!(got["awaiting_input"]["source"], json!("declared"));
     assert_eq!(
         got["awaiting_input"]["answer_command"],
-        json!("tasty agent task-answer --workspace 1 --id job --wait-id 1.1 --choice <yes|no>")
+        json!("tasty agent task-answer --id job --wait-id 1.1 --choice <yes|no>")
     );
 
     let answered = ok(call(
@@ -431,9 +431,9 @@ fn running_agent(core: &mut crate::app::services::AppServices, memory: &Memory) 
     ok(call(
         core,
         "agent.task_graph_submit",
-        json!({"workspace_id": 1, "graph": {"contract_version": 2, "durability": "best_effort",
+        json!({"graph": {"contract_version": 2, "durability": "best_effort",
             "tasks": [{"id": "review", "command": {"kind": "agent", "provider": "claude",
-                "workspace_id": 1, "session": {"kind": "existing", "surface_id": 7},
+                "session": {"kind": "existing", "surface_id": 7},
                 "instruction": "review"},
                 "output_schema": {"type": "enum", "values": ["approve", "revise"]}}]}}),
     ));

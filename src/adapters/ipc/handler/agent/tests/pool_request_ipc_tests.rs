@@ -46,8 +46,8 @@ fn create(
     call(
         core,
         "agent.task_create",
-        json!({"workspace_id": 1, "name": "t",
-               "command": {"kind": "run", "workspace_id": 1, "command": ["true"]},
+        json!({"name": "t",
+               "command": {"kind": "run", "command": ["true"]},
                "metadata": metadata}),
     )
 }
@@ -107,9 +107,11 @@ fn a_task_with_a_leftover_handle_shows_its_wait_and_is_kept_from_delete_and_purg
         .unwrap()
         .put(
             HOST_OWNER,
-            &Scope::Workspace(1),
+            &Scope::Global,
             &format!("tasty.agent.handle.{id}"),
-            &MemoryValue::Json(json!({"kind": "shell_process", "data": {"pid": 1}})),
+            &MemoryValue::Json(
+                json!({"kind": "shell_process", "data": {"pid": 1}, "workspace_id": 1}),
+            ),
             &PutOpts::default(),
         )
         .unwrap();

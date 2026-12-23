@@ -29,6 +29,7 @@ fn ctx() -> RunnerContext {
         budget: Default::default(),
         pools: Default::default(),
         host_dispatch_timeout: crate::runner_host::HOST_DISPATCH_TIMEOUT,
+        workflow_workspace: Default::default(),
     }
 }
 
@@ -45,7 +46,6 @@ fn plain_task(id: &str) -> Task {
         name: id.into(),
         command: TaskCommand::Run {
             command: vec!["true".into()],
-            workspace_id: 1,
             cwd: None,
         },
         state: TaskState::Ready,

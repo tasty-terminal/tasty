@@ -82,7 +82,6 @@ fn detail_payload() -> PopupPayload {
         ..Default::default()
     };
     workflow.graph.source.data = Some(WorkflowData {
-        workspace_id: 1,
         workflows: Vec::new(),
         current: Some(WorkflowGraphData {
             id: "m:resize".to_string(),

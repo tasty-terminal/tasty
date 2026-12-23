@@ -16,11 +16,11 @@ fn define_trees(node: &TastyInstance, dir: &std::path::Path) {
 }
 
 /// 풀 `trees` 의 요소를 받아 그 값을 `got` 에 적는 task 를 다른 머신에 맡기는 정의.
-fn taking(ws: u64, work: &Work) -> Value {
+fn taking(_ws: u64, work: &Work) -> Value {
     let dir = work.0.path().to_str().expect("utf-8");
     json!({"contract_version": 2, "jobs": [{"id": "main",
         "graph": {"tasks": [{"id": "build", "placement": "network",
-            "command": {"workspace_id": ws, "kind": "run",
+            "command": {"kind": "run",
                 "command": ["sh", "-c", "echo run >> \"$0/runs\"; printf %s \"$1\" > \"$0/got\"", dir]},
             "input_schema": {"type": "object", "fields": {"tree":
                 {"type": "pool_element", "pool": "trees", "value": {"type": "string"}}}},
@@ -30,12 +30,12 @@ fn taking(ws: u64, work: &Work) -> Value {
 }
 
 /// 이름 붙인 한도 `xxx_run` 을 1 쓰는 task 를 다른 머신에 맡기는 정의.
-fn limited(ws: u64, work: &Work) -> Value {
+fn limited(_ws: u64, work: &Work) -> Value {
     let dir = work.0.path().to_str().expect("utf-8");
     json!({"contract_version": 2, "jobs": [{"id": "main",
         "graph": {"tasks": [{"id": "build", "placement": "network",
             "metadata": {"resources": {"limits": {"xxx_run": 1}}},
-            "command": {"workspace_id": ws, "kind": "run",
+            "command": {"kind": "run",
                 "command": ["sh", "-c", "echo run >> \"$0/runs\"", dir]}}]},
         "result": {"out": {"from_task": "build"}}}]})
 }

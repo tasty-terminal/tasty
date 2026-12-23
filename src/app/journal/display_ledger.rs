@@ -122,6 +122,9 @@ impl DisplayLedger {
         }
         match summary {
             Some(summary) => entry.summary = Some(summary),
+            // workflow workspace 의 레이아웃은 workspace 가 없어도 손상이 아니다. 여는 쪽이 비우고 새로
+            // 만든다.
+            None if id.is_workflow() => {}
             None => {
                 tracing::warn!(
                     display = id.0,
@@ -217,6 +220,17 @@ mod tests {
             .collect();
         assert_eq!(kept, vec![(DisplayId(2), summary("logs"))]);
         assert!(ledger.entry(DisplayId(1)).unwrap().damaged);
+    }
+
+    /// workflow workspace 의 레이아웃은 workspace 가 없어도 손상으로 두지 않는다. 손상이면 다시 열 길이
+    /// 없어 재시작마다 열리지 않는다.
+    #[test]
+    fn the_workflow_layout_without_a_workspace_is_not_marked_damaged() {
+        let mut ledger = DisplayLedger::default();
+        ledger.note_stream(DisplayId::WORKFLOW, false, 1);
+        ledger.accept_boot_summary(DisplayId::WORKFLOW, None);
+        let entry = ledger.entry(DisplayId::WORKFLOW).unwrap();
+        assert!(!entry.damaged && entry.summary.is_none());
     }
 
     #[test]

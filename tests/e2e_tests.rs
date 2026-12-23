@@ -3608,15 +3608,15 @@ fn cli_json_block(stdout: &str, label: &str) -> serde_json::Value {
 fn typed_int64_outputs_survive_javascript_through_ipc_and_cli() {
     let _lane = lane();
     let tasty = common::shared();
-    let ws = tasty.create_workspace("int64-wire");
+    let workflow = workflow_workspace(tasty);
     let id = "t-int64-wire";
     tasty.call(
         "memory.put",
         json!({
-            "scope": format!("workspace:{}", ws.id),
+            "scope": "global",
             "key": format!("tasty.agent.typed_task.{id}"),
             "value": {"record_format": "tasty.task/v2", "task": {
-                "id": id, "workspace_id": ws.id, "name": "int64-wire",
+                "id": id, "workspace_id": workflow, "name": "int64-wire",
                 "command": {"kind": "custom", "ipc_method": "system.ping"},
                 "depends_on": [], "state": {"kind": "running"},
                 "created_at": 0, "started_at": 0,
@@ -3630,7 +3630,7 @@ fn typed_int64_outputs_survive_javascript_through_ipc_and_cli() {
     // 제출은 JSON 정수 토큰으로 한다. 확정된 wire 값은 문자열이어야 한다.
     let settled = tasty.call(
         "agent.task_set_result",
-        json!({"workspace_id": ws.id, "id": id, "state": "succeeded",
+        json!({"id": id, "state": "succeeded",
                "output": ROUNDTRIP_INTS}),
     );
     assert_eq!(
@@ -3640,7 +3640,7 @@ fn typed_int64_outputs_survive_javascript_through_ipc_and_cli() {
     );
     let expected: Vec<Option<i64>> = ROUNDTRIP_INTS.iter().copied().map(Some).collect();
 
-    let fetched = tasty.call("agent.task_get", json!({"workspace_id": ws.id, "id": id}));
+    let fetched = tasty.call("agent.task_get", json!({"id": id}));
     let output = &fetched["typed_result"]["output"];
     assert_eq!(wire_int64s(output), expected, "{fetched}");
     let via_js = through_javascript(&fetched);
@@ -3653,14 +3653,7 @@ fn typed_int64_outputs_survive_javascript_through_ipc_and_cli() {
         .env("TASTY_HOME", cli_home.path())
         .env_remove("TASTY_SURFACE_ID")
         .env_remove("TASTY_SESSION_TOKEN")
-        .args([
-            "agent",
-            "task-get",
-            "--workspace-id",
-            &ws.id.to_string(),
-            "--id",
-            id,
-        ])
+        .args(["agent", "task-get", "--id", id])
         .stdin(std::process::Stdio::null())
         .output()
         .expect("run tasty cli");
@@ -3682,7 +3675,6 @@ fn typed_int64_outputs_survive_javascript_through_ipc_and_cli() {
     let rejected = tasty.call_raw(
         "agent.task_create",
         json!({
-            "workspace_id": ws.id,
             "name": "v1-reads-v2",
             "command": {"kind": "custom", "ipc_method": "system.ping",
                         "params": {"x": format!("${{task.{id}.output}}")}},
@@ -3700,7 +3692,6 @@ fn typed_int64_outputs_survive_javascript_through_ipc_and_cli() {
     let reduce_rejected = tasty.call_raw(
         "agent.task_create",
         json!({
-            "workspace_id": ws.id,
             "name": "v1-reduce-of-v2",
             "command": {"kind": "reduce", "inputs": [id], "strategy": {"kind": "all"}},
         }),
@@ -3717,7 +3708,7 @@ fn typed_int64_outputs_survive_javascript_through_ipc_and_cli() {
     );
     let one_shot = tasty.call_raw(
         "agent.task_reduce",
-        json!({"workspace_id": ws.id, "inputs": [id], "strategy": {"kind": "all"}}),
+        json!({"inputs": [id], "strategy": {"kind": "all"}}),
     );
     assert_eq!(one_shot["error"]["code"], json!(-32602), "{one_shot}");
     assert_eq!(
@@ -3726,21 +3717,17 @@ fn typed_int64_outputs_survive_javascript_through_ipc_and_cli() {
         "{one_shot}"
     );
 
-    tasty.call_raw(
-        "agent.task_delete",
-        json!({"workspace_id": ws.id, "id": id, "force": true}),
-    );
-    tasty.call("workspace.close", json!({"id": ws.id}));
+    tasty.call_raw("agent.task_delete", json!({"id": id, "force": true}));
 }
 
 /// 작업 상태가 종결될 때까지 기다린다.
 #[cfg(unix)]
-fn await_task_state(tasty: &TastyInstance, ws: u64, id: &str) -> serde_json::Value {
+fn await_task_state(tasty: &TastyInstance, id: &str) -> serde_json::Value {
     let deadline = std::time::Instant::now() + Duration::from_secs(30);
     let mut t = serde_json::Value::Null;
     assert!(
         tasty_utils::test_wait::holds_by_every(deadline, Duration::from_millis(50), |_| {
-            t = tasty.call("agent.task_get", json!({"workspace_id": ws, "id": id}));
+            t = tasty.call("agent.task_get", json!({"id": id}));
             let kind = t["state"]["kind"].as_str().unwrap_or_default();
             ["succeeded", "failed", "cancelled", "skipped"].contains(&kind)
         }),
@@ -3750,22 +3737,40 @@ fn await_task_state(tasty: &TastyInstance, ws: u64, id: &str) -> serde_json::Val
 }
 
 #[cfg(unix)]
-fn task_count(tasty: &TastyInstance, ws: u64) -> usize {
-    tasty.call("agent.task_list", json!({"workspace_id": ws}))["tasks"]
+/// [`typed_graph`] 의 task 가운데 저장된 것의 수. task id 는 호스트 전체에서 하나다.
+fn typed_graph_task_count(tasty: &TastyInstance) -> usize {
+    tasty.call("agent.task_list", json!({}))["tasks"]
         .as_array()
-        .map(|a| a.len())
+        .map(|tasks| {
+            tasks
+                .iter()
+                .filter(|task| {
+                    ["use.args", "use.stdin", "count.src"]
+                        .iter()
+                        .any(|id| task["id"] == *id)
+                })
+                .count()
+        })
         .unwrap_or_default()
 }
 
+/// 이 호스트의 workflow workspace id. 제출한 task 는 그 workspace 를 기록에 갖는다.
+fn workflow_workspace(tasty: &TastyInstance) -> u64 {
+    let list = tasty.call("workspace.list", json!({}));
+    list.as_array()
+        .and_then(|rows| rows.iter().find(|row| row["workflow"] == true))
+        .and_then(|row| row["id"].as_u64())
+        .unwrap_or_else(|| panic!("the host has no workflow workspace: {list}"))
+}
+
 #[cfg(unix)]
-fn graph_run(ws: u64, argv: serde_json::Value) -> serde_json::Value {
-    json!({"kind": "run", "workspace_id": ws, "command": argv})
+fn graph_run(argv: serde_json::Value) -> serde_json::Value {
+    json!({"kind": "run", "command": argv})
 }
 
 /// 정수를 내는 producer, argv 로 받는 소비자, stdin 으로 받는 소비자로 된 그래프.
 #[cfg(unix)]
 fn typed_graph(
-    ws: u64,
     args_log: &std::path::Path,
     stdin_log: &std::path::Path,
     label_binding: serde_json::Value,
@@ -3774,17 +3779,17 @@ fn typed_graph(
     let stdin_script = format!("cat >> '{}'", stdin_log.display());
     json!({"contract_version": 2, "tasks": [
         {"id": "use.args",
-         "command": graph_run(ws, json!(["sh", "-c", args_script, "sh"])),
+         "command": graph_run(json!(["sh", "-c", args_script, "sh"])),
          "input_schema": {"type": "object", "fields": {"n": {"type": "int64"}}},
          "bindings": {"n": {"from_task": "count.src"}},
          "input_mapping": {"args": ["/n"]}},
         {"id": "use.stdin",
-         "command": graph_run(ws, json!(["sh", "-c", stdin_script])),
+         "command": graph_run(json!(["sh", "-c", stdin_script])),
          "input_schema": {"type": "object", "fields": {
              "label": {"type": "string"}, "n": {"type": "int64"}}},
          "bindings": {"label": label_binding, "n": {"literal": "9007199254740993"}},
          "input_mapping": {"stdin": true}},
-        {"id": "count.src", "command": graph_run(ws, json!(["sh", "-c", "exit 3"])),
+        {"id": "count.src", "command": graph_run(json!(["sh", "-c", "exit 3"])),
          "allowed_exit_codes": [0, 3]}
     ]})
 }
@@ -3806,7 +3811,6 @@ fn publish_cli_connection(
 #[cfg(unix)]
 fn cli_graph_submit(
     tasty: &TastyInstance,
-    ws: u64,
     graph: &serde_json::Value,
     dry_run: bool,
 ) -> (bool, String) {
@@ -3816,9 +3820,7 @@ fn cli_graph_submit(
     cmd.env("TASTY_HOME", cli_home.path())
         .env_remove("TASTY_SURFACE_ID")
         .env_remove("TASTY_SESSION_TOKEN")
-        .args(["agent", "task-graph-submit", "--workspace-id"])
-        .arg(ws.to_string())
-        .arg("--graph")
+        .args(["agent", "task-graph-submit", "--graph"])
         .arg(graph.to_string())
         .stdin(std::process::Stdio::null());
     if dry_run {
@@ -3835,11 +3837,8 @@ fn cli_graph_submit(
 
 /// 잘못된 그래프는 실행 중인 러너가 있어도 아무것도 남기지 않고, 오류에 위치가 실린다.
 #[cfg(unix)]
-fn refused_graphs_leave_nothing(tasty: &TastyInstance, ws: u64, bad: &serde_json::Value) {
-    let refused = tasty.call_raw(
-        "agent.task_graph_submit",
-        json!({"workspace_id": ws, "graph": bad}),
-    );
+fn refused_graphs_leave_nothing(tasty: &TastyInstance, bad: &serde_json::Value) {
+    let refused = tasty.call_raw("agent.task_graph_submit", json!({"graph": bad}));
     assert_eq!(refused["error"]["code"], json!(-32602), "{refused}");
     let data = &refused["error"]["data"];
     assert_eq!(
@@ -3852,20 +3851,20 @@ fn refused_graphs_leave_nothing(tasty: &TastyInstance, ws: u64, bad: &serde_json
     assert_eq!(data["type_error"]["actual"], json!("int64"));
     let cycle = tasty.call_raw(
         "agent.task_graph_submit",
-        json!({"workspace_id": ws, "graph": {"contract_version": 2, "tasks": [
-            {"id": "a", "command": graph_run(ws, json!(["true"])), "depends_on": ["b"]},
-            {"id": "b", "command": graph_run(ws, json!(["true"])), "depends_on": ["a"]}]}}),
+        json!({"graph": {"contract_version": 2, "tasks": [
+            {"id": "a", "command": graph_run(json!(["true"])), "depends_on": ["b"]},
+            {"id": "b", "command": graph_run(json!(["true"])), "depends_on": ["a"]}]}}),
     );
     assert_eq!(
         cycle["error"]["data"]["location"],
         json!("/tasks"),
         "{cycle}"
     );
-    let (ok, text) = cli_graph_submit(tasty, ws, bad, true);
+    let (ok, text) = cli_graph_submit(tasty, bad, true);
     assert!(!ok, "{text}");
     assert!(text.contains("/tasks/1/bindings/label"), "{text}");
     assert_eq!(
-        task_count(tasty, ws),
+        typed_graph_task_count(tasty),
         0,
         "a refused graph leaves no task behind"
     );
@@ -3873,27 +3872,21 @@ fn refused_graphs_leave_nothing(tasty: &TastyInstance, ws: u64, bad: &serde_json
 
 /// 정지한 러너: 그래프는 저장·활성화되지만 러너를 시작하기 전에는 실행되지 않는다.
 #[cfg(unix)]
-fn stopped_runner_holds_an_active_graph(tasty: &TastyInstance, ws: u64, dir: &std::path::Path) {
-    tasty.call(
-        "agent.task_run",
-        json!({"workspace_id": ws, "action": "stop"}),
-    );
+fn stopped_runner_holds_an_active_graph(tasty: &TastyInstance, dir: &std::path::Path) {
+    tasty.call("agent.task_run", json!({"action": "stop"}));
     let later_log = dir.join_local("later.log");
     let script = format!("echo once >> '{}'", later_log.display());
     tasty.call(
         "agent.task_graph_submit",
-        json!({"workspace_id": ws, "graph": {"contract_version": 2, "tasks": [
-            {"id": "later", "command": graph_run(ws, json!(["sh", "-c", script]))}]}}),
+        json!({"graph": {"contract_version": 2, "tasks": [
+            {"id": "later", "command": graph_run(json!(["sh", "-c", script]))}]}}),
     );
     tasty_utils::time::sleep(Duration::from_millis(500));
-    let later = tasty.call("agent.task_get", json!({"workspace_id": ws, "id": "later"}));
+    let later = tasty.call("agent.task_get", json!({"id": "later"}));
     assert_eq!(later["state"]["kind"], json!("ready"), "{later}");
     assert!(!later_log.exists());
-    tasty.call(
-        "agent.task_run",
-        json!({"workspace_id": ws, "action": "start"}),
-    );
-    let later = await_task_state(tasty, ws, "later");
+    tasty.call("agent.task_run", json!({"action": "start"}));
+    let later = await_task_state(tasty, "later");
     assert_eq!(later["state"]["kind"], json!("succeeded"), "{later}");
     assert_eq!(std::fs::read_to_string(&later_log).unwrap(), "once\n");
 }
@@ -3906,36 +3899,28 @@ fn stopped_runner_holds_an_active_graph(tasty: &TastyInstance, ws: u64, dir: &st
 fn typed_task_graphs_submit_atomically_and_pass_inputs_by_value() {
     let _lane = lane();
     let tasty = common::shared();
-    let ws = tasty.create_workspace("typed-graph").id;
     let out = tempfile::tempdir().expect("out dir");
     let args_log = out.path().join_local("args.log");
     let stdin_log = out.path().join_local("stdin.log");
-    let started = tasty.call(
-        "agent.task_run",
-        json!({"workspace_id": ws, "action": "start"}),
-    );
+    let started = tasty.call("agent.task_run", json!({"action": "start"}));
     assert!(started.is_object(), "{started}");
 
-    let bad = typed_graph(ws, &args_log, &stdin_log, json!({"from_task": "count.src"}));
-    refused_graphs_leave_nothing(tasty, ws, &bad);
+    let bad = typed_graph(&args_log, &stdin_log, json!({"from_task": "count.src"}));
+    refused_graphs_leave_nothing(tasty, &bad);
     let good = typed_graph(
-        ws,
         &args_log,
         &stdin_log,
         json!({"from_task": "count.src", "convert": "to_string"}),
     );
-    let (ok, text) = cli_graph_submit(tasty, ws, &good, true);
+    let (ok, text) = cli_graph_submit(tasty, &good, true);
     assert!(ok, "{text}");
-    assert_eq!(task_count(tasty, ws), 0, "a dry run stores nothing");
+    assert_eq!(typed_graph_task_count(tasty), 0, "a dry run stores nothing");
 
-    let submitted = tasty.call(
-        "agent.task_graph_submit",
-        json!({"workspace_id": ws, "graph": good}),
-    );
+    let submitted = tasty.call("agent.task_graph_submit", json!({"graph": good}));
     assert_eq!(submitted["activated"], json!(true), "{submitted}");
     assert_eq!(submitted["tasks"].as_array().map(|a| a.len()), Some(3));
     for id in ["use.args", "use.stdin"] {
-        let t = await_task_state(tasty, ws, id);
+        let t = await_task_state(tasty, id);
         assert_eq!(t["state"]["kind"], json!("succeeded"), "{t}");
     }
     // 입력은 값으로 한 번만 전달된다. int64 는 정확하고 stdin 은 wire 형식이다.
@@ -3944,24 +3929,17 @@ fn typed_task_graphs_submit_atomically_and_pass_inputs_by_value() {
         std::fs::read_to_string(&stdin_log).unwrap(),
         r#"{"label":"3","n":"9007199254740993"}"#
     );
-    let consumer = tasty.call(
-        "agent.task_get",
-        json!({"workspace_id": ws, "id": "use.args"}),
-    );
+    let consumer = tasty.call("agent.task_get", json!({"id": "use.args"}));
     assert_eq!(consumer["input_snapshot"]["value"], json!({"n": "3"}));
     assert_eq!(
         consumer["input_snapshot"]["sources"][0]["from_task"],
         json!("count.src")
     );
-    let edges = tasty.call("agent.task_graph", json!({"workspace_id": ws}));
+    let edges = tasty.call("agent.task_graph", json!({}));
     assert!(edges.to_string().contains("\"binding\""), "{edges}");
 
-    stopped_runner_holds_an_active_graph(tasty, ws, out.path());
-    tasty.call(
-        "agent.task_run",
-        json!({"workspace_id": ws, "action": "stop"}),
-    );
-    tasty.call("workspace.close", json!({"id": ws}));
+    stopped_runner_holds_an_active_graph(tasty, out.path());
+    tasty.call("agent.task_run", json!({"action": "stop"}));
 }
 
 /// 같은 홈의 파일 상태. 파일은 상대 경로마다 (바이트, 수정 시각), 디렉터리는 `경로/` 키에 (항목 이름 목록, 없음).

@@ -6,11 +6,7 @@ use tasty_ipc::graph_hop::{Gap, MAX_BYTES, MAX_NODES};
 
 fn card(task: &Task) -> Value {
     let cmd = match &task.command {
-        TaskCommand::Run {
-            command,
-            workspace_id,
-            ..
-        } => json!({"kind":"run","command":command,"workspace_id":workspace_id}),
+        TaskCommand::Run { command, .. } => json!({"kind":"run","command":command}),
         TaskCommand::Custom { ipc_method, .. } => json!({"kind":"custom","ipc_method":ipc_method}),
         TaskCommand::Reduce { inputs, .. } => {
             json!({"kind":"reduce","inputs":inputs,"strategy":{"kind":"all"}})
@@ -18,12 +14,8 @@ fn card(task: &Task) -> Value {
         TaskCommand::WaitBarrier { .. } => {
             json!({"kind":"wait_barrier","name":task.barrier_name()})
         }
-        TaskCommand::Agent {
-            provider,
-            workspace_id,
-            ..
-        } => {
-            json!({"kind":"agent","provider":provider,"workspace_id":workspace_id,"session":{"kind":"existing","surface_id":0},"instruction":""})
+        TaskCommand::Agent { provider, .. } => {
+            json!({"kind":"agent","provider":provider,"session":{"kind":"existing","surface_id":0},"instruction":""})
         }
         TaskCommand::HumanInput { prompt, .. } => json!({"kind":"human_input","prompt":prompt}),
     };

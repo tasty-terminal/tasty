@@ -30,7 +30,7 @@ impl TaskGraphSpec {
                 return match first_ignored_key(value) {
                     None => Ok(spec),
                     Some((location, key, task_id)) => {
-                        Err(located(location, format!("unknown field `{key}`"), task_id))
+                        Err(located(location, unknown_field(&key), task_id))
                     }
                 };
             }
@@ -84,13 +84,23 @@ impl WorkflowSpec {
             if let Some((location, key, task_id)) = first_ignored_key(graph) {
                 return Err(located(
                     format!("/jobs/{i}/graph{location}"),
-                    format!("unknown field `{key}`"),
+                    unknown_field(&key),
                     task_id,
                 ));
             }
         }
         Ok(spec)
     }
+}
+
+/// 모르는 키의 거절 문구. 명령의 `workspace_id` 는 없어진 키라 그 까닭을 함께 알린다.
+fn unknown_field(key: &str) -> String {
+    if key == "workspace_id" {
+        return "unknown field `workspace_id`: a command names no workspace, every task runs in \
+                the workflow workspace of the host"
+            .into();
+    }
+    format!("unknown field `{key}`")
 }
 
 fn located(location: String, message: String, task_id: Option<TaskId>) -> AgentError {
@@ -435,8 +445,7 @@ mod tests {
     }
 
     fn run_task(extra: Value) -> Value {
-        let mut task =
-            json!({"id": "x", "command": {"kind": "run", "workspace_id": 1, "command": ["true"]}});
+        let mut task = json!({"id": "x", "command": {"kind": "run", "command": ["true"]}});
         task.as_object_mut()
             .unwrap()
             .extend(extra.as_object().unwrap().clone());
@@ -516,7 +525,7 @@ mod tests {
     #[test]
     fn every_shape_error_is_located_where_it_is() {
         let run = |extra: Value| {
-            let mut cmd = json!({"kind": "run", "workspace_id": 1, "command": ["true"]});
+            let mut cmd = json!({"kind": "run", "command": ["true"]});
             cmd.as_object_mut()
                 .unwrap()
                 .extend(extra.as_object().unwrap().clone());
@@ -569,12 +578,12 @@ mod tests {
             ),
             // 태그 enum 안의 타입 오류. task id 가 틀린 값과 같아도 그 값을 가리킨다.
             (
-                graph(json!([{"id": "x", "command": run(json!({"workspace_id": "x"}))}])),
-                "/tasks/0/command/workspace_id",
+                graph(json!([{"id": "x", "command": run(json!({"cwd": 7}))}])),
+                "/tasks/0/command/cwd",
             ),
             (
                 graph(
-                    json!([{"id": "x", "command": {"kind": "agent", "provider": "claude", "workspace_id": 1, "instruction": "i", "session": {"kind": "new", "bogus": 1}}}]),
+                    json!([{"id": "x", "command": {"kind": "agent", "provider": "claude", "instruction": "i", "session": {"kind": "new", "bogus": 1}}}]),
                 ),
                 "/tasks/0/command/session/bogus",
             ),
@@ -586,7 +595,7 @@ mod tests {
             ),
             // 필수 object 안의 누락은 그 object 다.
             (
-                graph(json!([{"id": "x", "command": {"kind": "run", "command": ["true"]}}])),
+                graph(json!([{"id": "x", "command": {"kind": "run"}}])),
                 "/tasks/0/command",
             ),
             (
@@ -620,7 +629,7 @@ mod tests {
     #[test]
     fn an_unknown_command_key_is_rejected_with_its_name() {
         let f = located(graph(
-            json!([run_task(json!({})), {"id": "y", "command": {"kind": "run", "workspace_id": 1, "command": ["true"], "a/b": 1}}]),
+            json!([run_task(json!({})), {"id": "y", "command": {"kind": "run", "command": ["true"], "a/b": 1}}]),
         ));
         assert_eq!(f.location.as_deref(), Some("/tasks/1/command/a~1b"));
         assert_eq!(f.task_id.as_deref(), Some("y"));
@@ -632,7 +641,7 @@ mod tests {
     fn keys_inside_json_value_fields_are_not_unknown() {
         let g = graph(json!([
             {"id": "x", "command": {"kind": "custom", "ipc_method": "m", "params": {"any": {"thing": 1}}, "poll": null}},
-            run_task(json!({"id": "y", "on_failure": {"kind": "fallback", "inline": {"name": "f", "command": {"kind": "run", "workspace_id": 1, "command": ["true"], "cwd": null}, "metadata": {"k": 1}}}})),
+            run_task(json!({"id": "y", "on_failure": {"kind": "fallback", "inline": {"name": "f", "command": {"kind": "run", "command": ["true"], "cwd": null}, "metadata": {"k": 1}}}})),
         ]));
         assert_eq!(TaskGraphSpec::from_json(&g).unwrap().tasks.len(), 2);
     }

@@ -74,11 +74,14 @@ impl Fixture {
                     .unwrap();
                 mem.put(
                     HOST_OWNER,
-                    &Scope::Workspace(1),
+                    &Scope::Global,
                     &handle_key(id),
-                    &MemoryValue::Json(serde_json::json!({
-                        "kind":"barrier_poll","data":{"workspace_id":1,"name":"owned"}
-                    })),
+                    &crate::runner_host::store_keys::with_workspace(
+                        &MemoryValue::Json(serde_json::json!({
+                            "kind":"barrier_poll","data":{"workspace_id":1,"name":"owned"}
+                        })),
+                        1,
+                    ),
                     &Default::default(),
                 )
                 .unwrap();
@@ -97,11 +100,14 @@ impl Fixture {
                 .unwrap();
             mem.put(
                 HOST_OWNER,
-                &Scope::Workspace(1),
+                &Scope::Global,
                 &handle_key(&other.id),
-                &MemoryValue::Json(serde_json::json!({
-                    "kind":"barrier_poll","data":{"workspace_id":1,"name":"other"}
-                })),
+                &crate::runner_host::store_keys::with_workspace(
+                    &MemoryValue::Json(serde_json::json!({
+                        "kind":"barrier_poll","data":{"workspace_id":1,"name":"other"}
+                    })),
+                    1,
+                ),
                 &Default::default(),
             )
             .unwrap();
@@ -229,11 +235,9 @@ fn cleanup_after_delayed_continuations(queued: bool, stolen: bool, unknown: bool
     apply_delayed_continuations(&f, stolen, unknown);
     let cleared = f.wait_for(|| {
         let mem = f.memory.lock().unwrap();
-        ["parent", "child"].iter().all(|id| {
-            mem.get(&Scope::Workspace(1), &handle_key(id))
-                .unwrap()
-                .is_none()
-        })
+        ["parent", "child"]
+            .iter()
+            .all(|id| mem.get(&Scope::Global, &handle_key(id)).unwrap().is_none())
     });
     assert!(
         cleared,
@@ -248,7 +252,7 @@ fn cleanup_after_delayed_continuations(queued: bool, stolen: bool, unknown: bool
     }));
     let mem = f.memory.lock().unwrap();
     assert!(
-        mem.get(&Scope::Workspace(1), &handle_key("other-running"))
+        mem.get(&Scope::Global, &handle_key("other-running"))
             .unwrap()
             .is_some()
     );
@@ -357,17 +361,19 @@ fn queued_cancel_after_an_earlier_ack_reaps_its_owned_shell_once() {
                 .chain(argv.map(String::from))
                 .chain([marker.to_string_lossy().into_owned()])
                 .collect(),
-            workspace_id: 1,
             cwd: None,
         };
         store.put(&task).unwrap();
         mem.put(
             HOST_OWNER,
-            &Scope::Workspace(1),
+            &Scope::Global,
             &handle_key("parent"),
-            &MemoryValue::Json(serde_json::json!({
-                "kind":"shell_process","data":{"pid":pid},"started_at":started_at
-            })),
+            &crate::runner_host::store_keys::with_workspace(
+                &MemoryValue::Json(serde_json::json!({
+                    "kind":"shell_process","data":{"pid":pid},"started_at":started_at
+                })),
+                1,
+            ),
             &Default::default(),
         )
         .unwrap();
@@ -376,11 +382,9 @@ fn queued_cancel_after_an_earlier_ack_reaps_its_owned_shell_once() {
     assert!(f.wait_for(|| child.0.try_wait().unwrap().is_some()));
     assert!(f.wait_for(|| {
         let mem = f.memory.lock().unwrap();
-        ["parent", "child"].iter().all(|id| {
-            mem.get(&Scope::Workspace(1), &handle_key(id))
-                .unwrap()
-                .is_none()
-        })
+        ["parent", "child"]
+            .iter()
+            .all(|id| mem.get(&Scope::Global, &handle_key(id)).unwrap().is_none())
     }));
     assert!(!std::path::Path::new(&format!("/proc/{pid}")).exists());
     assert_eq!(std::fs::read_to_string(&marker).unwrap(), "once\n");

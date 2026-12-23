@@ -402,13 +402,13 @@ mod through_the_runner {
             &ctx,
             json!({"contract_version": 2, "tasks": [
                 {"id": "judge",
-                 "command": {"kind": "run", "workspace_id": 1,
+                 "command": {"kind": "run",
                              "command": sh(format!("echo main >> '{log_s}'; printf draft"))},
                  "output_schema": {"type": "boolean"},
                  "postprocess": {"command": sh(pp), "timeout_ms": 10000,
                                  "retry": {"max_retries": 2}}},
                 {"id": "after", "depends_on": ["judge"],
-                 "command": {"kind": "run", "workspace_id": 1,
+                 "command": {"kind": "run",
                              "command": sh(format!("echo after >> '{log_s}'"))}}
             ]}),
         );
@@ -437,7 +437,7 @@ mod through_the_runner {
             &ctx,
             json!({"contract_version": 2, "tasks": [
                 {"id": "judge",
-                 "command": {"kind": "run", "workspace_id": 1, "command": ["printf", "draft"]},
+                 "command": {"kind": "run", "command": ["printf", "draft"]},
                  "output_schema": {"type": "string"},
                  "postprocess": {"command": ["cat"], "timeout_ms": 10000,
                                  "stdin": {"text": {"from": "raw", "pointer": "/execution/stdout/text"},
@@ -472,13 +472,13 @@ mod through_the_runner {
             json!({"contract_version": 2, "tasks": [
                 {"id": "judge", "input_schema": {"type": "object", "fields": {"gpu": {"type": "pool_element"}}},
                  "bindings": {"gpu": {"take": "gpu"}},
-                 "command": {"kind": "run", "workspace_id": 1, "command": ["true"]},
+                 "command": {"kind": "run", "command": ["true"]},
                  "postprocess": {"command": sh(format!(
                      "echo pp-start >> '{log_s}'; sleep 0.3; echo pp-end >> '{log_s}'; printf 1")),
                      "timeout_ms": 10000}},
                 {"id": "other", "input_schema": {"type": "object", "fields": {"gpu": {"type": "pool_element"}}},
                  "bindings": {"gpu": {"take": "gpu"}},
-                 "command": {"kind": "run", "workspace_id": 1,
+                 "command": {"kind": "run",
                              "command": sh(format!("echo other >> '{log_s}'"))}}
             ]}),
         );
@@ -508,7 +508,7 @@ mod through_the_runner {
             json!({"contract_version": 2, "tasks": [
                 {"id": "judge", "input_schema": {"type": "object", "fields": {"gpu": {"type": "pool_element"}}},
                  "bindings": {"gpu": {"take": "gpu"}},
-                 "command": {"kind": "run", "workspace_id": 1, "command": ["true"]},
+                 "command": {"kind": "run", "command": ["true"]},
                  "postprocess": {"command": sh(format!(
                      "sleep 30 & echo $! > '{pid_s}'.tmp; mv '{pid_s}'.tmp '{pid_s}'; wait")),
                      "timeout_ms": 60000}}
@@ -556,7 +556,7 @@ mod through_the_runner {
             json!({"contract_version": 2, "tasks": [
                 {"id": "judge", "input_schema": {"type": "object", "fields": {"gpu": {"type": "pool_element"}}},
                  "bindings": {"gpu": {"take": "gpu"}},
-                 "command": {"kind": "run", "workspace_id": 1, "command": ["true"]},
+                 "command": {"kind": "run", "command": ["true"]},
                  "postprocess": {"command": ["sleep", "60"], "timeout_ms": timeout_ms}}
             ]}),
         );
@@ -639,7 +639,7 @@ mod through_the_runner {
             &ctx,
             json!({"contract_version": 2, "tasks": [
                 {"id": "judge",
-                 "command": {"kind": "run", "workspace_id": 1, "command": ["true"]},
+                 "command": {"kind": "run", "command": ["true"]},
                  "postprocess": {"command": sh(format!(
                      "sleep 30 & echo $! > '{pid_s}'.tmp; mv '{pid_s}'.tmp '{pid_s}'; wait")),
                      "timeout_ms": 60000, "retry": {"max_retries": 3}}}

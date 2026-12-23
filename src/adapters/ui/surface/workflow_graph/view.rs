@@ -30,7 +30,8 @@ pub struct WorkflowTarget<'a> {
 #[derive(Debug, Clone)]
 pub struct WorkflowPollRequest {
     pub surface_id: SurfaceId,
-    /// 관찰 대상 workspace — 모델이 명시하지 않으면 소속 workspace.
+    /// 관찰 대상 workspace — 모델이 명시하지 않으면 소속 workspace. 로컬 surface 는 조회할 때 이
+    /// 호스트의 workflow workspace 로 바꾼다.
     pub workspace_id: u32,
     explicit_workspace: bool,
     pub workflow_id: Option<String>,
@@ -236,8 +237,17 @@ impl WorkflowGraphViewStore {
                     .and_then(|surface| surface.activation_generation),
             );
             let mut workspace_id = req.workspace_id;
+            let mirror = engine.mirror_workspace_of(req.surface_id);
+            // 이 호스트의 task 는 모두 workflow workspace 에 있다. workspace 를 적지 않은 로컬 surface 는
+            // 자기가 놓인 workspace 가 아니라 그 workspace 를 본다.
+            if !req.explicit_workspace
+                && mirror.is_none()
+                && let Some(workflow) = engine.workflow_workspace()
+            {
+                workspace_id = workflow;
+            }
             if req.explicit_workspace
-                && let Some(origin) = engine.mirror_workspace_of(req.surface_id)
+                && let Some(origin) = mirror
             {
                 let Some(mapped) = engine.graph_mirror_target(origin, req.workspace_id) else {
                     view.source = WorkflowGraphSource {
@@ -279,7 +289,7 @@ fn present(
 ) -> WorkflowData {
     use tasty_agent::TaskGraph;
     let crate::runtime::workflow_query::WorkspaceSnapshot {
-        id: workspace_id,
+        id: _,
         tasks,
         workflows: summaries,
         runs,
@@ -360,7 +370,6 @@ fn present(
         });
 
     WorkflowData {
-        workspace_id,
         workflows,
         current,
         runner,
@@ -452,7 +461,7 @@ mod tests {
         ]));
         view.poll_if_stale(&engine.read(), target(workspace, Some("second")));
         assert!(view.error.is_none());
-        assert_eq!(view.data.as_ref().unwrap().workspace_id, workspace);
+        assert!(view.data.is_some());
         view.invalidate_poll();
         view.poll_if_stale(&engine.read(), target(workspace, Some("second")));
         engine
@@ -463,7 +472,7 @@ mod tests {
             .complete(Err("current store error".into()));
         view.poll_if_stale(&engine.read(), target(workspace, Some("second")));
         assert_eq!(view.error.as_deref(), Some("current store error"));
-        assert_eq!(view.data.as_ref().unwrap().workspace_id, workspace);
+        assert!(view.data.is_some());
     }
 
     /// 시간을 넘긴 원격 조회는 마지막 그래프를 남기고, 끊김·거절처럼 대상을 읽을 수 없는 실패는 지운다.
@@ -740,7 +749,6 @@ mod tests {
             run: None,
         };
         WorkflowData {
-            workspace_id: 1,
             workflows: Vec::new(),
             current: Some(graph),
             runner: RunnerBadgeData::default(),

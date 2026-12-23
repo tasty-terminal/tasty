@@ -83,7 +83,7 @@ pub fn paint_empty(ui: &mut egui::Ui, theme: &Theme, rect: egui::Rect, case: Emp
         Empty::Surface => (
             icons::GIT_TREE,
             crate::i18n::t("workflow.empty.none").to_owned(),
-            crate::i18n::t_fmt("workflow.empty.none_hint", "3"),
+            crate::i18n::t("workflow.empty.none_hint").to_owned(),
         ),
         Empty::Missing(id) => (
             icons::SEARCH,

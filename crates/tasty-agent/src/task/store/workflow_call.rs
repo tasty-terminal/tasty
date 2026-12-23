@@ -328,7 +328,7 @@ impl TaskStore<'_> {
                         results.push(self.child_item(ws, &h, &call, i, each.collect)?);
                         continue;
                     }
-                    match self.child_result(ws, &h, &call.job)? {
+                    match self.child_result(&h, &call.job)? {
                         Ok(value) => results.push(value),
                         Err(reason) => failed.push(format!("{i} ({child}): {reason}")),
                     }
@@ -346,7 +346,7 @@ impl TaskStore<'_> {
             let h = record::read_head(self.mem, ws, child)?
                 .ok_or_else(|| invalid(format!("missing child {child}")))?;
             let mut output = self
-                .child_result(ws, &h, &call.job)?
+                .child_result(&h, &call.job)?
                 .map_err(|reason| invalid(format!("child {first} ({child}): {reason}")))?;
             let Some(repeat) = call.repeat else {
                 return Ok(Some(output));
@@ -405,7 +405,7 @@ impl TaskStore<'_> {
         let mut failed = false;
         let mut cancelled = false;
         for j in &head.jobs {
-            let rec = record::read_job(self.mem, ws, &head.run_id, &j.id)?
+            let rec = record::read_job(self.mem, &head.run_id, &j.id)?
                 .ok_or_else(|| invalid(format!("missing child job {}.{}", head.run_id, j.id)))?;
             failed |= rec.state == JobState::Failed;
             cancelled |= rec.state == JobState::Cancelled;
@@ -474,13 +474,12 @@ impl TaskStore<'_> {
 
     fn child_result(
         &self,
-        ws: u32,
         head: &RunHead,
         job: &str,
     ) -> Result<std::result::Result<Value, String>> {
         let mut output = None;
         for j in &head.jobs {
-            let rec = record::read_job(self.mem, ws, &head.run_id, &j.id)?
+            let rec = record::read_job(self.mem, &head.run_id, &j.id)?
                 .ok_or_else(|| invalid("missing child job record"))?;
             if matches!(rec.state, JobState::Failed | JobState::Cancelled) {
                 return Ok(Err(format!("job {} {}", j.id, rec.state.name())));
@@ -507,7 +506,7 @@ impl TaskStore<'_> {
         let children = head.children.entry(attempt.to_owned()).or_default();
         let template = WorkflowSpec::from_json(definition)?;
         // 같은 묶음의 형제는 각자 고유한 실행 id를 받고 서로의 작업을 참조할 수 없다.
-        let existing = store.list(ws)?;
+        let existing = store.list_all()?;
         for inputs in values {
             let mut spec = template.clone();
             spec.input_values = Some(inputs);
@@ -525,7 +524,6 @@ impl TaskStore<'_> {
             record::put_record(
                 store.mem,
                 &store.owner,
-                ws,
                 &record::run_key(&child.run_id)?,
                 &child,
             )?;
@@ -535,7 +533,6 @@ impl TaskStore<'_> {
         record::put_record(
             store.mem,
             &store.owner,
-            ws,
             &record::run_key(&head.run_id)?,
             head,
         )?;
@@ -593,7 +590,7 @@ impl TaskStore<'_> {
                         continue;
                     }
                     let Some(job) = run::job_of(&t) else { continue };
-                    if !record::read_job(self.mem, ws, child, job)?
+                    if !record::read_job(self.mem, child, job)?
                         .is_some_and(|r| r.state == JobState::Active)
                     {
                         continue;

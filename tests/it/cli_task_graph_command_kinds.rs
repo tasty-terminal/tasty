@@ -1,6 +1,6 @@
 //! CLI `agent task-graph-submit` 가 만든 요청이 command 종류마다 그래프 해석을 통과하는지 확인한다.
-//! CLI 는 `--workspace-id` 를 그 필드가 있는 run·agent command 에만 채운다. 그래프 해석은 다른
-//! 종류의 command 에 있는 `workspace_id` 를 모르는 키로 거절하므로, 둘이 어긋나면 이 시험이 잡는다.
+//! CLI 는 command 에 workspace 를 채우지 않는다. 그래프 해석은 command 안의 `workspace_id` 를 모르는
+//! 키로 거절하므로, CLI 가 그 필드를 더하면 이 시험이 잡는다.
 
 use clap::Parser;
 use tasty_agent::task::TaskGraphSpec;
@@ -17,16 +17,9 @@ const INLINE_FALLBACK: &str =
     r#"{"kind":"fallback","inline":{"name":"f","command":{"kind":"run","command":["true"]}}}"#;
 
 fn cli_graph(graph: &str) -> serde_json::Value {
-    let cli = tasty_cli::Cli::try_parse_from([
-        "tasty",
-        "agent",
-        "task-graph-submit",
-        "--workspace-id",
-        "3",
-        "--graph",
-        graph,
-    ])
-    .expect("cli args");
+    let cli =
+        tasty_cli::Cli::try_parse_from(["tasty", "agent", "task-graph-submit", "--graph", graph])
+            .expect("cli args");
     let request = tasty_cli::request::command_to_request(&cli.command.expect("command"));
     request.params["graph"].clone()
 }

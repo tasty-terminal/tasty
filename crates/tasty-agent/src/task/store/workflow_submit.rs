@@ -83,7 +83,7 @@ impl TaskStore<'_> {
         spec: WorkflowSpec,
         now_ms: u64,
     ) -> Result<WorkflowPlan> {
-        self.plan_definition(workspace_id, spec, now_ms, false, &self.list(workspace_id)?)
+        self.plan_definition(workspace_id, spec, now_ms, false, &self.list_all()?)
     }
 
     pub(super) fn plan_definition(
@@ -123,7 +123,7 @@ impl TaskStore<'_> {
                 "/jobs",
             )
         })?;
-        let run_id = self.unused_run_id(workspace_id, now_ms)?;
+        let run_id = self.unused_run_id(now_ms)?;
         let mut spec = spec;
         run::scope_task_ids(&run_id, &mut spec.jobs);
         for j in &spec.jobs {
@@ -204,6 +204,7 @@ impl TaskStore<'_> {
         let head = json!({
             "record_format": RUN_RECORD_FORMAT,
             "run_id": plan.run_id,
+            "workspace_id": plan.workspace_id,
             "name": plan.name,
             "created_at": plan.created_at,
             "durability": plan.durability,
@@ -232,9 +233,9 @@ impl TaskStore<'_> {
         Ok(plan)
     }
 
-    /// 이 workspace 에 아직 없는 실행 id. `w-<ms>-<순번>`.
-    fn unused_run_id(&self, workspace_id: WorkspaceId, now_ms: u64) -> Result<String> {
-        let scope = Scope::Workspace(workspace_id);
+    /// 이 호스트에 아직 없는 실행 id. `w-<ms>-<순번>`.
+    fn unused_run_id(&self, now_ms: u64) -> Result<String> {
+        let scope = Scope::Global;
         loop {
             let id = format!(
                 "w-{now_ms}-{:06}",

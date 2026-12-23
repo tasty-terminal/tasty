@@ -48,7 +48,6 @@ pub(crate) struct EngineSession {
     >,
     pub(crate) hooks: crate::hook_runtime::HookRuntimeState,
     pub(crate) task_scope: tasty_task_runtime::TaskScope,
-    pub(crate) runner_stop: Option<tasty_task_runtime::RunnerStopReceipt>,
     pub(crate) observer_router: crate::output_observer::ObserverRouter,
     pub(crate) runtime: crate::runtime::engine::engine_runtime::EngineRuntime,
     /// 실행 자원의 Drop까지 격리 홈이 살아 있어야 한다.
@@ -77,7 +76,23 @@ pub(crate) struct EnginePersistence {
     pub(crate) display: Option<crate::runtime::journaling::layout_stream::DisplayId>,
     pub(crate) dirty: crate::core::layout_persistence::LayoutDirtyTracker,
 }
+/// 호스트의 workflow workspace 를 뺀 workspace 의 수. "하나뿐인 workspace" 를 따지는 자리는 이 수를 쓴다:
+/// workflow workspace 는 호스트가 두는 것이라 사용자의 workspace 로 세지 않는다.
+pub(crate) fn regular_workspace_count(
+    core: &crate::core::CoreState,
+    scope: &tasty_task_runtime::TaskScope,
+) -> usize {
+    let workflow = scope.runner_registry().workflow_workspace();
+    core.workspaces()
+        .iter()
+        .filter(|workspace| Some(workspace.id) != workflow)
+        .count()
+}
 impl EnginePersistence {
+    /// workflow workspace 를 담은 engine 인가.
+    pub(crate) fn is_workflow(&self) -> bool {
+        self.display.is_some_and(|display| display.is_workflow())
+    }
     pub(crate) fn new(slot: Option<crate::core::layout_persistence::LayoutSlotId>) -> Self {
         Self {
             slot,
@@ -103,17 +118,6 @@ impl EnginePersistence {
 }
 
 impl EngineSession {
-    /// Stop only this scope's runners; retain their receipts until the actual worker join.
-    pub(crate) fn poll_runner_stop(
-        &mut self,
-        tasks: &tasty_task_runtime::TaskService,
-    ) -> tasty_task_runtime::RunnerStopObservation {
-        let scope = &self.task_scope;
-        self.runner_stop
-            .get_or_insert_with(|| tasks.request_stop_scope(scope))
-            .poll()
-    }
-
     #[cfg(feature = "gui")]
     pub(crate) fn read(&self) -> super::super::engine::engine_read::EngineRead<'_> {
         self.as_ref().read()

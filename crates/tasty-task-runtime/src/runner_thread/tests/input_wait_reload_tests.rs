@@ -32,6 +32,7 @@ fn ctx() -> (tempfile::TempDir, RunnerContext) {
         budget: Default::default(),
         pools: Default::default(),
         host_dispatch_timeout: crate::runner_host::HOST_DISPATCH_TIMEOUT,
+        workflow_workspace: Default::default(),
     };
     (td, ctx)
 }
@@ -69,9 +70,9 @@ fn running_with_handle(
     ctx.with_store(|mem| {
         mem.put(
             HOST_OWNER,
-            &Scope::Workspace(1),
+            &Scope::Global,
             &handle_key(id),
-            &value,
+            &crate::runner_host::store_keys::with_workspace(&value, 1),
             &PutOpts::default(),
         )
         .unwrap();
@@ -125,7 +126,7 @@ fn a_wait_declared_by_an_agent_task_is_closed_as_host_restart_and_the_attempt_fa
     running_with_handle(
         &ctx,
         "review",
-        json!({"kind": "agent", "provider": "claude", "workspace_id": 1,
+        json!({"kind": "agent", "provider": "claude",
                "session": {"kind": "existing", "surface_id": 7}, "instruction": "review"}),
         &handle,
     );

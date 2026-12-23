@@ -72,8 +72,13 @@ impl Host {
         let mut port = None;
         eventually("the host answers", || {
             port = self.home.published_port();
+            // task 제출은 호스트가 workflow workspace 를 준비한 뒤에 받는다.
             port.is_some_and(|port| {
-                common::exchange(port, "workspace.list", &json!({}), WAIT).is_ok()
+                common::exchange(port, "workspace.list", &json!({}), WAIT).is_ok_and(|answer| {
+                    answer["result"]
+                        .as_array()
+                        .is_some_and(|rows| rows.iter().any(|row| row["workflow"] == true))
+                })
             })
         });
         self.port = port.expect("port");
@@ -91,6 +96,15 @@ impl Host {
         let answer = common::exchange(self.port, method, &params, WAIT).expect(method);
         assert!(answer["error"].is_null(), "{method}: {answer}");
         answer["result"].clone()
+    }
+
+    /// 거절될 요청을 보내고 그 거절 문구를 돌려준다.
+    pub(crate) fn refusal(&self, method: &str, params: Value) -> String {
+        let answer = common::exchange(self.port, method, &params, WAIT).expect(method);
+        answer["error"]["message"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{method} was not refused: {answer}"))
+            .to_string()
     }
 
     fn record(&self) -> ConnectionRecord {
@@ -343,7 +357,7 @@ impl Work {
         Self(tempfile::tempdir().expect("work"))
     }
 
-    pub(crate) fn definition(&self, ws: u64) -> Value {
+    pub(crate) fn definition(&self, _ws: u64) -> Value {
         let dir = self.0.path().to_str().expect("utf-8");
         // 시험이 중간에 끝나도 스크립트가 남지 않도록 반복에 상한(약 4분)을 둔다.
         let script = "echo run >> \"$0/runs\"; for i in $(seq 1 2400); do \
@@ -355,10 +369,10 @@ impl Work {
                     "id":"build","placement":"network",
                     "metadata":{"resources":{"cpu":"1"}},
                     "on_failure":{"kind":"fallback","task":"instead"},
-                    "command":{"workspace_id":ws,"kind":"run",
+                    "command":{"kind":"run",
                         "command":["sh","-c",script,dir]}},
                     {"id":"instead",
-                    "command":{"workspace_id":ws,"kind":"run",
+                    "command":{"kind":"run",
                         "command":["sh","-c","echo fallback >> \"$0/fallback\"",dir]}}]},
                 "result":{"out":{"from_task":"build"}}}]})
     }
@@ -404,11 +418,8 @@ impl Work {
 
 pub(crate) type Call<'a> = &'a dyn Fn(&str, Value) -> Value;
 
-pub(crate) fn start_runner(call: Call<'_>, ws: u64) {
-    call(
-        "agent.task_run",
-        json!({"workspace_id":ws,"action":"start"}),
-    );
+pub(crate) fn start_runner(call: Call<'_>, _ws: u64) {
+    call("agent.task_run", json!({"action":"start"}));
 }
 
 /// 실행을 제출하고 workflow id 와 저장된 task id 를 돌려준다.
@@ -418,21 +429,18 @@ pub(crate) fn submit(call: Call<'_>, ws: u64, work: &Work) -> (String, String) {
 
 pub(crate) fn submit_definition(call: Call<'_>, ws: u64, definition: &Value) -> (String, String) {
     start_runner(call, ws);
-    let submitted = call(SUBMIT, json!({"workspace_id":ws,"workflow":definition}));
+    let submitted = call(SUBMIT, json!({"workflow":definition}));
     let run = submitted["run_id"].as_str().expect("run id");
     (format!("w:{run}"), format!("{run}.build"))
 }
 
-pub(crate) fn job_when_finished(call: Call<'_>, ws: u64, workflow: &str) -> Value {
+pub(crate) fn job_when_finished(call: Call<'_>, _ws: u64, workflow: &str) -> Value {
     let mut last = Value::Null;
     let finished = tasty_utils::test_wait::holds_by_every(
         Instant::now() + WAIT,
         Duration::from_millis(100),
         |_| {
-            last = call(
-                "agent.workflow_get",
-                json!({"workspace_id":ws,"id":workflow,"format":"json"}),
-            );
+            last = call("agent.workflow_get", json!({"id":workflow,"format":"json"}));
             last["run"]["state"] == "finished"
         },
     );
@@ -441,27 +449,27 @@ pub(crate) fn job_when_finished(call: Call<'_>, ws: u64, workflow: &str) -> Valu
 }
 
 /// 맡긴 실행의 자리가 기록될 때까지 기다린다.
-pub(crate) fn recorded_as_running(call: Call<'_>, ws: u64, task: &str) {
+pub(crate) fn recorded_as_running(call: Call<'_>, _ws: u64, task: &str) {
     eventually("the placement is recorded", || {
-        let task = call("agent.task_get", json!({"workspace_id":ws,"id":task}));
+        let task = call("agent.task_get", json!({"id":task}));
         task["accepted"]["response"]["state"] == "running"
     });
 }
 
 /// 맡기는 머신이 이 task 의 끝난 회차를 아직 정리하지 못했는가. 맡은 머신의 실행이 끝난 것을 확인해야
 /// 정리가 끝나고, 그때까지 그 회차의 기록이 남아 task 를 지울 수 없다.
-pub(crate) fn unsettled(call: Call<'_>, ws: u64, task: &str) -> bool {
+pub(crate) fn unsettled(call: Call<'_>, _ws: u64, task: &str) -> bool {
     let plan = call(
         "agent.task_purge",
-        json!({"workspace_id":ws,"dry_run":true,
+        json!({"dry_run":true,
                "states":["cancelled","unknown","failed","succeeded"]}),
     );
     let skipped = plan["skipped"].as_array().expect("skipped");
     skipped.iter().any(|id| id == task)
 }
 
-pub(crate) fn task_state(call: Call<'_>, ws: u64, task: &str) -> Value {
-    let task = call("agent.task_get", json!({"workspace_id":ws,"id":task}));
+pub(crate) fn task_state(call: Call<'_>, _ws: u64, task: &str) -> Value {
+    let task = call("agent.task_get", json!({"id":task}));
     task["state"]["kind"].clone()
 }
 
@@ -592,8 +600,8 @@ fn a_lost_answer_does_not_run_the_task_again_after_the_machine_restarts() {
 fn runner_completes_a_round(call: Call<'_>, ws: u64) {
     let task = call(
         "agent.task_create",
-        json!({"workspace_id":ws,"name":"round",
-            "command":{"kind":"run","workspace_id":ws,"command":["true"]}}),
+        json!({"name":"round",
+            "command":{"kind":"run","command":["true"]}}),
     );
     let id = task["id"].as_str().expect("task id").to_string();
     eventually("a later task succeeds", || {
@@ -667,7 +675,7 @@ fn a_restart_after_a_busy_answer_submits_under_a_new_key() {
     let work = Work::new();
     let (workflow, task) = submit(&|m, p| central.call(m, p), ws, &work);
     eventually("the machine answers busy", || {
-        let task = central.call("agent.task_get", json!({"workspace_id":ws,"id":task}));
+        let task = central.call("agent.task_get", json!({"id":task}));
         relay.seen(SUBMIT) == 1 && task["accepted"]["response"]["state"] == "waiting"
     });
 
@@ -908,8 +916,8 @@ fn a_machine_names_an_absent_run_and_an_absent_workspace() {
     use tasty_agent::task::workflow::placed::says_absent;
     let node = TastyInstance::spawn();
     let ws = node.create_workspace("remote").id;
-    for (ws, id) in [(ws, "w:w-1-000999"), (999_999, "w:w-1-000999")] {
-        let params = json!({"workspace_id":ws,"id":id,"format":"json"});
+    for (_ws, id) in [(ws, "w:w-1-000999"), (999_999, "w:w-1-000999")] {
+        let params = json!({"id":id,"format":"json"});
         let answer = common::exchange(node.port(), VIEW, &params, WAIT).expect(VIEW);
         assert_eq!(answer["error"]["code"], -32602, "{answer}");
         let message = answer["error"]["message"].as_str().expect("message");

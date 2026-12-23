@@ -38,6 +38,7 @@ fn ctx(faults: &Arc<Faults>) -> (tempfile::TempDir, RunnerContext) {
         budget: Default::default(),
         pools: Default::default(),
         host_dispatch_timeout: crate::runner_host::HOST_DISPATCH_TIMEOUT,
+        workflow_workspace: Default::default(),
     };
     let dir = tempfile::tempdir().unwrap();
     define_slots(&ctx.pools, dir.path(), "gpu", 1);
@@ -71,7 +72,6 @@ fn ready(ctx: &RunnerContext, name: &str, metadata: serde_json::Value) -> Task {
             name: name.into(),
             command: TaskCommand::Run {
                 command: vec!["true".into()],
-                workspace_id: 1,
                 cwd: None,
             },
             depends_on: vec![],
@@ -129,7 +129,7 @@ fn left(ctx: &RunnerContext, id: &TaskId) -> (usize, bool, bool) {
             e.state == EntryState::Granted
                 && matches!(&e.origin, EntryOrigin::Runner { task_id, .. } if task_id == id)
         });
-        let handle = mem.get(&Scope::Workspace(1), &handle_key(id)).unwrap();
+        let handle = mem.get(&Scope::Global, &handle_key(id)).unwrap();
         (held, reserved, handle.is_some())
     })
 }

@@ -36,7 +36,7 @@ fn run_task_env_helper() {
     let (_td, ctx) = fresh_ctx();
     let spec: TaskGraphSpec = serde_json::from_value(json!({
         "contract_version": 2,
-        "tasks": [{"id": "dump", "command": {"kind": "run", "workspace_id": 1,
+        "tasks": [{"id": "dump", "command": {"kind": "run",
                    "command": ["sh", "-c", format!("env > '{}'", out.display())]}}]
     }))
     .expect("graph");

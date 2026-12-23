@@ -258,6 +258,11 @@ impl Request {
                 "Surface {surface} is occupied by a remote attach session (hard-occupied) — someone is working in that terminal right now. Release it from the attaching instance first."
             )));
         }
+        let workflow = session.task_scope.runner_registry().workflow_workspace();
+        let regular = crate::runtime::engine::engine_session::regular_workspace_count(
+            core,
+            &session.task_scope,
+        );
         let mut success = serde_json::json!({"closed":true});
         success[field] = serde_json::json!(value);
         let mut no_op = success.clone();
@@ -279,7 +284,10 @@ impl Request {
             is_user_close: false,
             remote_user_close: false,
             input_ref: None,
-            replacement: closes_workspace && core.workspaces().len() == 1,
+            // 남는 것이 호스트의 workflow workspace 뿐이어도 마지막 workspace 를 닫는 것으로 본다.
+            replacement: closes_workspace
+                && (core.workspaces().len() == 1
+                    || (regular == 1 && workspace.is_some_and(|ws| Some(ws.id) != workflow))),
             undo: None,
             expected: targets
                 .into_iter()
@@ -325,6 +333,12 @@ impl Request {
         if workspace.mirror {
             return Err(bad("Workspace is a mirror of a remote attach session — detach it from that session instead of closing it here".into()));
         }
+        if session.task_scope.runner_registry().workflow_workspace() == Some(workspace.id) {
+            return Err(bad(format!(
+                "Workspace {} is the workflow workspace of this host: every task runs in it, so it cannot be closed. Its tabs and surfaces can be closed.",
+                workspace.id
+            )));
+        }
         let remote_holder = match cause {
             Cause::RemoteHolder {
                 client,
@@ -354,7 +368,11 @@ impl Request {
                 "Workspace holds surface {surface}, which is occupied by a remote attach session (hard-occupied) — someone is working in that terminal right now. Release it from the attaching instance first."
             )));
         }
-        if !allow_last && engine.workspaces().len() == 1 {
+        let regular = crate::runtime::engine::engine_session::regular_workspace_count(
+            &session.core_state,
+            &session.task_scope,
+        );
+        if !allow_last && regular == 1 {
             return Err(bad(
                 crate::ipc::handler::structure::workspace::last_workspace_refusal().into(),
             ));
@@ -377,7 +395,7 @@ impl Request {
             is_user_close: false,
             remote_user_close: false,
             input_ref: None,
-            replacement: remote_holder.is_some() && engine.workspaces().len() == 1,
+            replacement: remote_holder.is_some() && regular == 1,
             undo: None,
             expected: workspace
                 .all_surface_ids()
@@ -527,7 +545,11 @@ impl JournalApplication {
                     .pending
                     .get_mut(&ticket)
                     .expect("resolved request remains pending");
-                if request.replacement && session.persistence.display.is_none() {
+                // 디스플레이 윈도우는 비면 닫힌다. workflow workspace 의 engine 은 비지 않게 새 workspace 로
+                // 채운다.
+                if request.replacement
+                    && (session.persistence.display.is_none() || session.persistence.is_workflow())
+                {
                     match default_replacement(session) {
                         Ok(mut replacement) => {
                             replacement.activate = false;
@@ -819,7 +841,9 @@ pub(super) fn default_replacement(
 ) -> Result<create::Request, JsonRpcResponse> {
     let spec = super::create_spec::Spec {
         destination: super::create_spec::Destination::Workspace {
-            name: Some("Workspace 1".into()),
+            name: Some(
+                crate::app::display::guards::first_workspace_name(&session.persistence).into(),
+            ),
             subtitle: None,
             description: None,
             category: Some(0),
@@ -828,5 +852,9 @@ pub(super) fn default_replacement(
         cwd: None,
         params: serde_json::json!({}),
     };
-    create::Request::from_spec(spec, session)
+    let mut request = create::Request::from_spec(spec, session)?;
+    if session.persistence.is_workflow() {
+        request.without_startup_command();
+    }
+    Ok(request)
 }

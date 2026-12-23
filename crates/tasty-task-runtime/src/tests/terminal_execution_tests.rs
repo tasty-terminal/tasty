@@ -39,12 +39,13 @@ fn unknown_completion_does_not_execute_either_shell_or_downstream_twice() {
     let scope = TaskScope::new(service.runner_registry().clone());
     let ctx = service.runner_context(&scope);
     let graph: TaskGraphSpec = serde_json::from_value(serde_json::json!({
-        "contract_version":2,"tasks":[
-          {"id":"parent", "command":{"kind":"run","workspace_id":1,"cwd":dir.path(),
-            "command":append_line("parent")}, "output_schema":{"type":"int64"}},
-          {"id":"child", "depends_on":["parent"], "command":{"kind":"run","workspace_id":1,"cwd":dir.path(),
-            "command":append_line("child")}, "output_schema":{"type":"int64"}}
-        ]})).unwrap();
+    "contract_version":2,"tasks":[
+      {"id":"parent", "command":{"kind":"run","cwd":dir.path(),
+        "command":append_line("parent")}, "output_schema":{"type":"int64"}},
+      {"id":"child", "depends_on":["parent"], "command":{"kind":"run","cwd":dir.path(),
+        "command":append_line("child")}, "output_schema":{"type":"int64"}}
+    ]}))
+    .unwrap();
     ctx.with_store(|mem| {
         TaskStore::new(mem, HOST_OWNER, &AtomicU64::new(0))
             .submit_graph(1, graph, 1)

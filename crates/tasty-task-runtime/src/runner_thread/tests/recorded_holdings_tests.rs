@@ -44,6 +44,7 @@ fn ctx_on(store: impl tasty_memory::MemoryStorage + 'static) -> (tempfile::TempD
         budget: Default::default(),
         pools: Default::default(),
         host_dispatch_timeout: crate::runner_host::HOST_DISPATCH_TIMEOUT,
+        workflow_workspace: Default::default(),
     };
     define_pools(&ctx, dir.path());
     (dir, ctx)
@@ -87,7 +88,6 @@ impl Host {
             let mut store = TaskStore::new(mem, HOST_OWNER, seq.as_ref());
             let command = TaskCommand::Run {
                 command: vec!["sleep".into(), "60".into()],
-                workspace_id: 1,
                 cwd: None,
             };
             let opts = TaskCreateOpts {
@@ -218,12 +218,12 @@ fn turn_handle_into(ctx: &RunnerContext, id: &str, kind: &DispatchHandle) {
         let mut stored = read_handle(&*mem, 1, &id).unwrap().unwrap();
         let fields = stored.as_object_mut().unwrap();
         fields.extend(kind.as_object().unwrap().clone());
-        let (scope, stored) = (Scope::Workspace(1), MemoryValue::Json(stored));
+        let (scope, stored) = (Scope::Global, MemoryValue::Json(stored));
         mem.put(
             HOST_OWNER,
             &scope,
             &handle_key(&id),
-            &stored,
+            &crate::runner_host::store_keys::with_workspace(&stored, 1),
             &PutOpts::default(),
         )
         .unwrap();

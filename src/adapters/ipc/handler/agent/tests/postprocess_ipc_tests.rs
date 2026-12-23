@@ -44,9 +44,9 @@ fn call(core: &mut crate::app::services::AppServices, method: &str, params: Valu
 }
 
 fn graph(postprocess: Value) -> Value {
-    json!({"workspace_id": 1, "graph": {"contract_version": 2, "tasks": [
+    json!({"graph": {"contract_version": 2, "tasks": [
         {"id": "judge", "output_schema": {"type": "enum", "values": ["pass", "revise"]},
-         "command": {"kind": "run", "workspace_id": 1, "command": ["true"]},
+         "command": {"kind": "run", "command": ["true"]},
          "postprocess": postprocess}
     ]}})
 }

@@ -411,7 +411,6 @@ impl HostExecutor {
                 })
             }
             TaskCommand::WaitBarrier { .. } => Ok(DispatchHandle::BarrierPoll {
-                workspace_id: task.workspace_id,
                 name: task
                     .barrier_name()
                     .ok_or("WaitBarrier: no barrier name")?

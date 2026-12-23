@@ -80,6 +80,8 @@ fn prior_task_output_supplies_spawn_options_or_fails_before_spawn() {
         (json!({}), false),
     ] {
         let (_td, ctx) = fresh_ctx();
+        ctx.workflow_workspace
+            .store(1, std::sync::atomic::Ordering::Release);
         tasty_test_support::namespace_owners::publish_fixture();
         let fake = FakeProvider::install_with(&ctx, "idle", true);
         let mut exec = HostExecutor::new(ctx.clone());
@@ -89,7 +91,7 @@ fn prior_task_output_supplies_spawn_options_or_fails_before_spawn() {
                 {"id": "choose", "command": {"kind": "custom", "ipc_method": "system.ping"},
                  "output_schema": {"type": "json"}},
                 {"id": "work", "command": {"kind": "agent", "provider": "claude",
-                     "workspace_id": 1, "session": {"kind": "new"}, "instruction": "review"},
+                     "session": {"kind": "new"}, "instruction": "review"},
                  "input_schema": {"type": "object", "fields": {"selection": {"type": "json"}}},
                  "bindings": {"selection": {"from_task": "choose"}},
                  "input_mapping": {"session_options": "/selection/pick~1one"}}

@@ -86,16 +86,11 @@ pub(super) enum RunSweep {
 
 impl TaskStore<'_> {
     /// 실행에 속한 task 에 대한 공개 명령을 job 상태로 검사한다. 실행 밖 task 는 그대로 통과한다.
-    pub(super) fn guard_run_task(
-        &self,
-        workspace_id: WorkspaceId,
-        task: &Task,
-        op: RunTaskOp,
-    ) -> Result<()> {
+    pub(super) fn guard_run_task(&self, task: &Task, op: RunTaskOp) -> Result<()> {
         let (Some(run), Some(job)) = (run_of(task), job_of(task)) else {
             return Ok(());
         };
-        let Some(rec) = record::read_job(&*self.mem, workspace_id, run, job)? else {
+        let Some(rec) = record::read_job(&*self.mem, run, job)? else {
             return Ok(());
         };
         if rec.state.is_terminal() {
@@ -115,7 +110,7 @@ impl TaskStore<'_> {
         }
         let opened = self
             .mem
-            .get(&Scope::Workspace(workspace_id), &graph_key(&rec.graph_id)?)?
+            .get(&Scope::Global, &graph_key(&rec.graph_id)?)?
             .is_some();
         if !opened {
             return Err(refused(
@@ -330,7 +325,7 @@ impl TaskStore<'_> {
         also: impl FnOnce(&mut StagedMemory) -> Result<()>,
     ) -> Result<()> {
         let (owner, seq) = (self.owner.clone(), self.seq);
-        let scope = Scope::Workspace(workspace_id);
+        let scope = Scope::Global;
         let mut staged = StagedMemory::new(&mut *self.mem);
         {
             let mut store = TaskStore::new(&mut staged, owner.clone(), seq);
@@ -345,7 +340,7 @@ impl TaskStore<'_> {
             store
                 .mem
                 .delete(&owner, &scope, &record::run_key(run_id)?, None)?;
-            store.prune_graph_records(workspace_id)?;
+            store.prune_graph_records()?;
         }
         also(&mut staged)?;
         staged

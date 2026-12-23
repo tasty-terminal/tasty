@@ -80,10 +80,6 @@ pub fn handle_workflow_report(
         .get("include_raw")
         .and_then(Value::as_bool)
         .unwrap_or(false);
-    let workspaces = crate::app::task_completion::workflow_workspaces(
-        engine.workspaces().into_iter().map(|w| w.id),
-        workspace_id,
-    );
     let scope = engine.task_scope.clone();
     let workflow_id = workflow_id.to_string();
     let selection = tasty_task_runtime::ReportSelection {
@@ -96,6 +92,7 @@ pub fn handle_workflow_report(
         id,
         params,
         move |tx| {
+            let workspaces = super::designated_workspaces(tx, &scope, workspace_id)?;
             Ok(
                 match tx.workflow_report(
                     &scope,

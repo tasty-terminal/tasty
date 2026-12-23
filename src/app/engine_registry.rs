@@ -270,18 +270,31 @@ impl SessionRoots {
         window
             .and_then(|id| self.windows.get(&id).map(|session| session.id))
             .or_else(|| {
+                // 대상을 정하지 않은 요청은 workflow workspace 의 engine 으로 가지 않는다.
                 self.parked
                     .iter()
-                    .find(|session| {
-                        resource.is_none_or(|target| {
-                            crate::core::request_target::engine_has_resource(
-                                &EngineSession::as_ref(session),
-                                target,
-                            )
-                        })
+                    .find(|session| match resource {
+                        None => !session.persistence.is_workflow(),
+                        Some(target) => crate::core::request_target::engine_has_resource(
+                            &EngineSession::as_ref(session),
+                            target,
+                        ),
                     })
                     .map(|session| session.id)
             })
+    }
+
+    /// 문자열 `workspace` 가 숫자 id 이고 보관 중인 engine 이 그 workspace 를 가졌으면 그 engine.
+    /// 창이 가진 workspace 는 창 쪽 판정이 먼저 찾는다.
+    pub(super) fn parked_with_workspace_target(
+        &self,
+        params: &serde_json::Value,
+    ) -> Option<EngineId> {
+        let id = params.get("workspace")?.as_str()?.parse::<u32>().ok()?;
+        self.parked
+            .iter()
+            .find(|session| session.core_state.has_workspace(id))
+            .map(|session| session.id)
     }
 
     pub(super) fn root_of(&self, id: EngineId) -> Option<RootId> {
@@ -431,6 +444,16 @@ impl EngineRegistry {
         end_view_bound_runs(&mut state);
         // 보관한 창에는 입력기 사건이 오지 않는다. 쌓은 끝은 보관된 동안 나간다.
         state.ime_composition.finish(&mut state.pending_host_events);
+        let id = session.id;
+        self.sessions.root_of.insert(id, RootId::Parked(id));
+        self.views.parked.push_back((id, state));
+        self.sessions.parked.push_back(session);
+        Some(id)
+    }
+
+    /// 임시 루트의 세션을 창 없이 parked 루트로 옮긴다. 창을 만들지 않고 연 engine 이 쓴다.
+    pub(crate) fn park_pending(&mut self, state: MainViewState) -> Option<EngineId> {
+        let session = self.sessions.pending.take()?;
         let id = session.id;
         self.sessions.root_of.insert(id, RootId::Parked(id));
         self.views.parked.push_back((id, state));

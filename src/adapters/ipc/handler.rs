@@ -571,7 +571,10 @@ fn route_engine_handler(
         "system.pressure" => {
             observe::pressure::handle_system_pressure(&*core, &engine.as_ref(), id)
         }
-        "workspace.list" => workspace::handle_workspace_list(window, &engine.as_ref(), id),
+        "workspace.list" => workspace::mark_workflow_workspace(
+            workspace::handle_workspace_list(window, &engine.as_ref(), id),
+            core.tasks.workflow_workspace(),
+        ),
         "workspace.overview" => {
             workspace::overview_response(id, workspace::overview_workspaces(&engine.as_ref()))
         }
@@ -733,7 +736,10 @@ fn route_engine_handler(
         "theme.query" => theme::handle_query(&engine.read(), id),
         // WebView 페이지가 직접 처리하는 동작(find 등)의 조합을 문서에 넣을 때 읽는다.
         "settings.get_keybinding" => keybinding::handle_query(&engine.read(), id, &request.params),
-        "tree" => handle_tree(window, &engine.read(), id, &request.params),
+        "tree" => workspace::mark_workflow_workspace(
+            handle_tree(window, &engine.read(), id, &request.params),
+            core.tasks.workflow_workspace(),
+        ),
         "message.send" => message::handle_message_send(core, engine, id, &request.params),
         "message.read" => message::handle_message_read(core, engine, id, &request.params),
         "message.count" => message::handle_message_count(engine, id, &request.params),

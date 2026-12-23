@@ -90,7 +90,7 @@ fn finish_run(store: &mut TaskStore, run: &str) {
 fn workflow_keys(store: &TaskStore) -> Vec<String> {
     let mut keys: Vec<String> = store
         .memory()
-        .list(&Scope::Workspace(WS), &ListOpts::default())
+        .list(&Scope::Global, &ListOpts::default())
         .unwrap()
         .into_iter()
         .map(|e| e.key)
@@ -112,7 +112,6 @@ fn plain_task(store: &mut TaskStore, name: &str, depends_on: Vec<TaskId>) -> Tas
             name: name.to_string(),
             command: TaskCommand::Run {
                 command: vec!["true".to_string()],
-                workspace_id: WS,
                 cwd: None,
             },
             depends_on,
@@ -197,7 +196,7 @@ fn a_task_of_a_finished_job_refuses_retry_and_state_change_and_the_result_stays(
         },
     );
     store.judge_workflow_run(WS, &run, 5).unwrap();
-    let before = record::read_job(store.memory(), WS, &run, "issue")
+    let before = record::read_job(store.memory(), &run, "issue")
         .unwrap()
         .unwrap();
     assert_eq!(before.state, JobState::Failed);
@@ -212,7 +211,7 @@ fn a_task_of_a_finished_job_refuses_retry_and_state_change_and_the_result_stays(
         store.cancel(WS, &id("check"), 6).unwrap_err(),
         AgentError::AlreadyTerminal(_)
     ));
-    let after = record::read_job(store.memory(), WS, &run, "issue")
+    let after = record::read_job(store.memory(), &run, "issue")
         .unwrap()
         .unwrap();
     assert_eq!(after.result, before.result);
@@ -464,14 +463,8 @@ fn an_unreadable_run_record_keeps_its_run_and_the_rest_is_swept() {
         record::run_key(&broken).unwrap(),
         record::job_key(&broken, "issue").unwrap(),
     ] {
-        mem.put(
-            "_host",
-            &Scope::Workspace(WS),
-            &key,
-            &bad,
-            &Default::default(),
-        )
-        .unwrap();
+        mem.put("_host", &Scope::Global, &key, &bad, &Default::default())
+            .unwrap();
     }
     let mut store = TaskStore::new(&mut mem, "_host", &seq);
 

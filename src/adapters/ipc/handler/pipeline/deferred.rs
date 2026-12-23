@@ -839,7 +839,7 @@ pub(crate) mod tests {
         let _home = crate::test_support::TastyHomeGuard::new();
         let mut core = writer_core();
         let call = |id, method: &str, extra: Value| {
-            let mut params = json!({"workspace_id": 1, "name": "gate"});
+            let mut params = json!({"name": "gate"});
             if let (Some(p), Some(e)) = (params.as_object_mut(), extra.as_object()) {
                 p.extend(e.clone());
             }
@@ -864,6 +864,17 @@ pub(crate) mod tests {
         );
         assert!(later);
         assert!(missing.error.is_some(), "{missing:?}");
+        // barrier 는 호스트에 속한다. workspace 를 적은 요청은 저장소에 닿기 전에 거절한다.
+        let (scoped, later) = run_request(
+            &mut core,
+            &call(5, "agent.barrier_state", json!({"workspace_id": 1})),
+        );
+        assert!(!later);
+        let message = scoped.error.expect("a workspace is refused").message;
+        assert!(
+            message.contains("'workspace_id' is not accepted"),
+            "{message}"
+        );
     }
 
     // task 연산은 writer의 호환 구간에서 실행하고 그 결과 뒤에 응답한다. 앞서 접수한 생성을 뒤의
@@ -877,8 +888,8 @@ pub(crate) mod tests {
             &make_request(
                 1,
                 "agent.task_create",
-                json!({"workspace_id": 1, "name": "t",
-                       "command": {"kind": "run", "workspace_id": 1, "command": ["true"]}}),
+                json!({"name": "t",
+                       "command": {"kind": "run", "command": ["true"]}}),
                 None,
             ),
         );

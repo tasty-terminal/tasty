@@ -93,13 +93,14 @@ pub(super) fn put_terminal(
 
 pub fn pending(mem: &dyn MemoryStorage, workspace: u32) -> Result<Vec<TerminalNotice>> {
     let rows = mem.list(
-        &Scope::Workspace(workspace),
+        &Scope::Global,
         &ListOpts {
             prefix: Some(PREFIX.into()),
             ..Default::default()
         },
     )?;
-    rows.into_iter()
+    let notices = rows
+        .into_iter()
         .map(|row| {
             let MemoryValue::Json(value) = row.value else {
                 return Err(AgentError::InvalidArgument(
@@ -109,7 +110,6 @@ pub fn pending(mem: &dyn MemoryStorage, workspace: u32) -> Result<Vec<TerminalNo
             let notice: TerminalNotice = serde_json::from_value(value)?;
             if notice.schema != 1
                 || !notice.task.state.is_terminal()
-                || notice.task.workspace_id != workspace
                 || notice.revision == 0
                 || uuid::Uuid::parse_str(&notice.id).is_err()
                 || row.key != format!("{PREFIX}{}", notice.id)
@@ -120,19 +120,19 @@ pub fn pending(mem: &dyn MemoryStorage, workspace: u32) -> Result<Vec<TerminalNo
             }
             Ok(notice)
         })
-        .collect()
+        .collect::<Result<Vec<_>>>()?;
+    // 알림은 호스트 전체가 한 곳에 있다. 이 workspace 를 지정한 task 의 것만 돌려준다.
+    Ok(notices
+        .into_iter()
+        .filter(|notice| notice.task.workspace_id == workspace)
+        .collect())
 }
 
 /// Acknowledge only this immutable notification, never a newer terminal round for the same task.
-pub fn acknowledge(
-    mem: &mut dyn MemoryStorage,
-    owner: &str,
-    workspace: u32,
-    id: &str,
-) -> tasty_memory::Result<()> {
+pub fn acknowledge(mem: &mut dyn MemoryStorage, owner: &str, id: &str) -> tasty_memory::Result<()> {
     let key = format!("{PREFIX}{id}");
-    if mem.get(&Scope::Workspace(workspace), &key)?.is_some() {
-        mem.delete(owner, &Scope::Workspace(workspace), &key, None)?;
+    if mem.get(&Scope::Global, &key)?.is_some() {
+        mem.delete(owner, &Scope::Global, &key, None)?;
     }
     Ok(())
 }
@@ -186,7 +186,7 @@ mod tests {
         let all = pending(&mem, 1).unwrap();
         assert_eq!(all.len(), 2);
         assert_ne!(all[0].id, all[1].id);
-        acknowledge(&mut mem, HOST_OWNER, 1, &first[0].id).unwrap();
+        acknowledge(&mut mem, HOST_OWNER, &first[0].id).unwrap();
         assert_eq!(pending(&mem, 1).unwrap().len(), 1);
     }
 
@@ -233,7 +233,7 @@ mod tests {
         }));
         mem.put(
             HOST_OWNER,
-            &Scope::Workspace(1),
+            &Scope::Global,
             &key,
             &original,
             &PutOpts::default(),
@@ -242,7 +242,7 @@ mod tests {
         let notices = pending(&mem, 1).unwrap();
         assert_eq!(notices[0].task, TerminalTask::of(&task));
         assert_eq!(
-            mem.get(&Scope::Workspace(1), &key).unwrap().unwrap().value,
+            mem.get(&Scope::Global, &key).unwrap().unwrap().value,
             original
         );
         let compact = serde_json::to_value(&notices[0]).unwrap();
@@ -257,16 +257,13 @@ mod tests {
         let value = MemoryValue::Json(serde_json::json!({"schema":99}));
         mem.put(
             HOST_OWNER,
-            &Scope::Workspace(1),
+            &Scope::Global,
             &key,
             &value,
             &PutOpts::default(),
         )
         .unwrap();
         assert!(pending(&mem, 1).is_err());
-        assert_eq!(
-            mem.get(&Scope::Workspace(1), &key).unwrap().unwrap().value,
-            value
-        );
+        assert_eq!(mem.get(&Scope::Global, &key).unwrap().unwrap().value, value);
     }
 }

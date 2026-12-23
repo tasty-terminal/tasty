@@ -843,6 +843,9 @@ mod split_ratio_event;
 #[path = "tests/process_start_tests.rs"]
 mod process_start;
 
+#[path = "tests/workflow_workspace_close_tests.rs"]
+mod workflow_workspace_close_tests;
+
 #[cfg(all(feature = "gui", unix))]
 #[path = "tests/composition_close_tests.rs"]
 mod composition_close;

@@ -7,7 +7,7 @@ use tasty_ipc::caller::CallerContext;
 use tasty_ipc::protocol::JsonRpcResponse;
 
 use super::super::memory::mark_durability;
-use super::{agent_err_to_response, now_ms, reply_task, workspace_id_param};
+use super::{agent_err_to_response, now_ms, reply_task};
 use crate::app::services::AppServices;
 use crate::runtime::engine::engine_access::EngineMut;
 
@@ -64,7 +64,7 @@ fn submit(
     dry_run: bool,
     respond: impl FnOnce(&AppServices, Value, Submitted) -> JsonRpcResponse + Send + 'static,
 ) -> JsonRpcResponse {
-    let workspace_id = match workspace_id_param(params, &id) {
+    let workspace_id = match super::submit_workspace(core, params, &id) {
         Ok(w) => w,
         Err(e) => return e,
     };
@@ -79,6 +79,10 @@ fn submit(
     spec.created_by_surface = crate::adapters::ipc::handler::caller_surface_id(params);
     let durability = spec.durability;
     let scope = engine.task_scope.clone();
+    if !dry_run {
+        // 호스트 러너가 켜져 있으면 workflow workspace 의 러너 스레드가 돌게 한다.
+        core.tasks.ensure_runner(&scope, workspace_id);
+    }
     reply_task(
         core,
         id,
@@ -109,7 +113,7 @@ mod tests {
     #[test]
     fn a_malformed_graph_answers_with_the_location() {
         let graph = json!({"contract_version": 2, "tasks": [{"id": "x",
-            "command": {"kind": "run", "workspace_id": 1, "command": ["true"]}, "bogus": 1}]});
+            "command": {"kind": "run", "command": ["true"]}, "bogus": 1}]});
         let err = TaskGraphSpec::from_json(&graph).expect_err("unknown key");
         let e = agent_err_to_response(json!(7), err).error.expect("error");
         assert_eq!(e.code, -32602);
@@ -123,7 +127,7 @@ mod tests {
     #[test]
     fn an_unknown_command_key_answers_with_the_location() {
         let graph = json!({"contract_version": 2, "tasks": [{"id": "x",
-            "command": {"kind": "run", "workspace_id": 1, "command": ["true"], "bogus": 1}}]});
+            "command": {"kind": "run", "command": ["true"], "bogus": 1}}]});
         let err = TaskGraphSpec::from_json(&graph).expect_err("unknown command key");
         let e = agent_err_to_response(json!(7), err).error.expect("error");
         assert_eq!(e.code, -32602);

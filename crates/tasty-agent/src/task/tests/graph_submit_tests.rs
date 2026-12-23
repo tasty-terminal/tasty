@@ -262,7 +262,7 @@ fn mem_keys(store: &TaskStore, prefix: &str) -> Vec<String> {
     store
         .memory()
         .list(
-            &Scope::Workspace(1),
+            &Scope::Global,
             &ListOpts {
                 prefix: Some(prefix.to_string()),
                 ..Default::default()
@@ -316,7 +316,7 @@ fn a_staged_graph_never_becomes_ready_until_its_activation_record_exists() {
     // 활성화 전에 다른 task 의 종결로 cascade 가 일어나도(실행 tick 대신) Ready 가 되지 않는다.
     let all = store.list(1).unwrap();
     assert!(all.iter().all(|t| t.state == TaskState::Waiting));
-    let graph = store.readiness_graph(1, &all).unwrap();
+    let graph = store.readiness_graph(&all).unwrap();
     assert_eq!(graph.evaluate_readiness(&"root".to_string()), None);
     let other = store
         .create(TaskCreateOpts {
@@ -325,7 +325,6 @@ fn a_staged_graph_never_becomes_ready_until_its_activation_record_exists() {
             name: "unrelated".into(),
             command: TaskCommand::Run {
                 command: vec!["true".into()],
-                workspace_id: 1,
                 cwd: None,
             },
             depends_on: vec![],
@@ -433,7 +432,6 @@ fn v2_fallbacks_must_be_declared_typed_tasks() {
             name: "v1".into(),
             command: TaskCommand::Run {
                 command: vec!["true".into()],
-                workspace_id: 1,
                 cwd: None,
             },
             depends_on: vec![],
@@ -451,7 +449,7 @@ fn v2_fallbacks_must_be_declared_typed_tasks() {
     let inline = json!({"contract_version": 2, "tasks": [
         {"id": "m", "command": custom(json!({})),
          "on_failure": {"kind": "fallback", "inline": {"name": "x",
-             "command": {"kind": "run", "command": ["true"], "workspace_id": 1}}}}]});
+             "command": {"kind": "run", "command": ["true"]}}}}]});
     let f = failure(store.submit_graph(1, spec(inline), 0).unwrap_err());
     assert!(f.message.contains("inline fallback"), "{}", f.message);
 
@@ -749,7 +747,7 @@ fn a_wait_barrier_takes_its_name_from_exactly_one_place() {
 
     let f = refused(
         &mut store,
-        json!({"id": "r", "command": {"kind": "run", "workspace_id": 1, "command": ["true"]},
+        json!({"id": "r", "command": {"kind": "run", "command": ["true"]},
                "input_schema": named_in, "bindings": {"gate": {"literal": "g"}},
                "input_mapping": {"barrier": "/gate"}}),
     );
@@ -829,7 +827,7 @@ fn a_barrier_name_from_input_is_resolved_and_checked_before_running() {
 fn a_file_argument_takes_a_string_input_and_keeps_plain_arguments_as_strings() {
     let (_td, mut mem, seq) = fresh();
     let mut store = TaskStore::new(&mut mem, "_host", &seq);
-    let run = json!({"kind": "run", "workspace_id": 1, "command": ["cat"]});
+    let run = json!({"kind": "run", "command": ["cat"]});
     let graph = |schema: Value, args: Value| {
         json!({"contract_version": 2, "tasks": [
             {"id": "r", "command": run, "input_schema": {"type": "object", "fields": {"p": schema}},

@@ -44,6 +44,7 @@ fn ctx(faults: &Arc<Faults>) -> (tempfile::TempDir, RunnerContext) {
         budget: Default::default(),
         pools: Default::default(),
         host_dispatch_timeout: crate::runner_host::HOST_DISPATCH_TIMEOUT,
+        workflow_workspace: Default::default(),
     };
     define_slots(&ctx.pools, dir.path(), "gpu", 1);
     (dir, ctx)
@@ -64,8 +65,14 @@ fn running(ctx: &RunnerContext) -> bool {
     job(ctx).state == TaskState::Running
 }
 
-fn put(ctx: &RunnerContext, key: &str, value: Value) {
-    let (scope, value) = (Scope::Workspace(1), MemoryValue::Json(value));
+fn put(ctx: &RunnerContext, key: &str, mut value: Value) {
+    // handle 은 그 task 가 지정한 workspace 를 값에 싣는다.
+    if key.starts_with(crate::runner_host::HANDLE_KEY_PREFIX)
+        && let Some(handle) = value.as_object_mut()
+    {
+        handle.insert("workspace_id".into(), 1.into());
+    }
+    let (scope, value) = (Scope::Global, MemoryValue::Json(value));
     ctx.with_store(|mem| mem.put(HOST_OWNER, &scope, key, &value, &PutOpts::default()))
         .unwrap();
 }
@@ -75,7 +82,7 @@ fn holding_job(ctx: &RunnerContext, extra: Value) -> String {
     let mut task = json!({"id": JOB,
         "input_schema": {"type": "object", "fields": {"gpu": {"type": "pool_element"}}},
         "bindings": {"gpu": {"take": "gpu"}},
-        "command": {"kind": "run", "workspace_id": 1, "command": ["true"]}});
+        "command": {"kind": "run", "command": ["true"]}});
     let fields = extra.as_object().expect("fields").clone();
     task.as_object_mut().unwrap().extend(fields);
     let spec: TaskGraphSpec =

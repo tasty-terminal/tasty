@@ -15,7 +15,7 @@ use tasty_ipc::protocol::{
 };
 use tasty_machines::{CallError, Capacity, Link, Machine, Machines};
 
-use super::{Placed, REMOTE_WORKSPACE, Resend, Target};
+use super::{Placed, Resend, Target};
 
 /// 이 머신 자신에게 보내는 요청 하나를 기다리는 상한.
 const HERE_TIMEOUT: Duration = Duration::from_secs(30);
@@ -264,33 +264,10 @@ pub(super) fn meaning(error: &CallError) -> Meaning {
     }
 }
 
-/// task 를 돌릴 workspace 의 id. 그 이름의 workspace 가 없으면 만든다.
-pub(super) fn workspace(link: &Reach) -> Result<u32, CallError> {
-    let list = link.request("workspace.list", json!({}), None)?;
-    let found = list.as_array().into_iter().flatten().find_map(|row| {
-        (row.get("name")?.as_str()? == REMOTE_WORKSPACE)
-            .then(|| row.get("id")?.as_u64())
-            .flatten()
-    });
-    let id = match found {
-        Some(id) => id,
-        None => link
-            .request("workspace.create", json!({"name": REMOTE_WORKSPACE}), None)?
-            .get("id")
-            .and_then(Value::as_u64)
-            .ok_or_else(|| CallError::Unreachable("workspace.create answered no id".into()))?,
-    };
-    u32::try_from(id).map_err(|_| CallError::Unreachable("workspace id out of range".into()))
-}
-
 /// 러너를 켠다. 이미 켜져 있으면 바뀌는 것이 없다. 앞의 러너가 아직 멈추는 중이거나 스레드를 만들지
 /// 못하면 그 머신은 오류 없이 `running: false` 로 답한다. 그것은 켜지 못한 것으로 본다.
-pub(super) fn start_runner(link: &Reach, workspace_id: u32) -> Result<(), CallError> {
-    let status = link.request(
-        "agent.task_run",
-        json!({"workspace_id": workspace_id, "action": "start"}),
-        None,
-    )?;
+pub(super) fn start_runner(link: &Reach) -> Result<(), CallError> {
+    let status = link.request("agent.task_run", json!({"action": "start"}), None)?;
     match status.get("running") {
         None | Some(Value::Bool(true)) => Ok(()),
         Some(_) => Err(CallError::Unreachable(format!(
@@ -327,10 +304,10 @@ pub(super) enum Handed {
     Unreadable(String),
 }
 
-/// `sent` 에 적은 workspace 와 키로 제출한다. 같은 `sent` 로 다시 부르면 같은 요청이라, 앞의 제출이
+/// `sent` 에 적은 키로 제출한다. 같은 `sent` 로 다시 부르면 같은 요청이라, 앞의 제출이
 /// 닿았어도 그 머신은 한 번만 실행한다.
 pub(super) fn submit(link: &Reach, sent: &Target, params: &Value) -> Handed {
-    let request = match placed::submission(params, sent.workspace_id) {
+    let request = match placed::submission(params) {
         Ok(request) => request,
         Err(message) => return Handed::Refused(message),
     };
@@ -373,13 +350,12 @@ pub(super) enum Lookup {
     Unreadable(String),
 }
 
-/// 이 키로 접수한 실행을 제출한 곳에서 찾는다. workspace 를 지정해야 그 머신이 다시 시작해 workspace 가
-/// 목록에서 사라졌어도 남은 실행 기록을 찾는다. 읽지 못한 기록을 알리지 않는 머신(0.17.3 까지)에서는 그런
+/// 이 키로 접수한 실행을 제출한 곳에서 찾는다. 읽지 못한 기록을 알리지 않는 머신(0.17.3 까지)에서는 그런
 /// 기록이 있어도 [`Lookup::Absent`] 다.
 pub(super) fn find_run(link: &Reach, sent: &Target) -> Result<Lookup, CallError> {
     let list = link.request(
         "agent.workflow_list",
-        json!({"workspace_id": sent.workspace_id, "request_key": sent.key}),
+        json!({"request_key": sent.key}),
         None,
     )?;
     let runs = list
@@ -406,7 +382,7 @@ pub(super) fn find_run(link: &Reach, sent: &Target) -> Result<Lookup, CallError>
 /// 끝난 것을 확인하지 못한 task 가 있으면 삭제를 거절한다. 미리보기는 아무것도 지우지 않는다.
 /// 실행이 끝난 것을 조회로 확인한 뒤에만 부른다.
 pub(super) fn settled(link: &Reach, at: &Placed) -> Result<bool, CallError> {
-    match preview_delete(link, at.workspace_id, &at.run_id, None) {
+    match preview_delete(link, &at.run_id, None) {
         Ok(()) => Ok(true),
         // 방금 조회한 실행이므로 인자 오류는 정리 중이라는 거절이다.
         Err(CallError::Refused {
@@ -429,7 +405,7 @@ pub(super) enum Occupied {
 /// 아직 닿지 않은 제출이 뒤늦게 실행되지 않도록 그 키를 다른 요청으로 차지한다. 요청은 있을 수 없는
 /// 실행의 삭제 미리보기라 그 머신에서 아무것도 바꾸지 않는다.
 pub(super) fn occupy_key(link: &Reach, sent: &Target) -> Result<Occupied, CallError> {
-    match preview_delete(link, sent.workspace_id, "withdrawn", Some(&sent.key)) {
+    match preview_delete(link, "withdrawn", Some(&sent.key)) {
         Err(error) if meaning(&error) == Meaning::KeyTaken => Ok(Occupied::ByTheSubmission),
         Err(CallError::Refused {
             code: WORKFLOW_REFUSED,
@@ -442,15 +418,10 @@ pub(super) fn occupy_key(link: &Reach, sent: &Target) -> Result<Occupied, CallEr
     }
 }
 
-fn preview_delete(
-    link: &Reach,
-    workspace_id: u32,
-    run_id: &str,
-    key: Option<&str>,
-) -> Result<(), CallError> {
+fn preview_delete(link: &Reach, run_id: &str, key: Option<&str>) -> Result<(), CallError> {
     link.request(
         "agent.workflow_delete",
-        json!({"workspace_id": workspace_id, "run_id": run_id, "dry_run": true}),
+        json!({"run_id": run_id, "dry_run": true}),
         key,
     )
     .map(drop)

@@ -43,7 +43,6 @@ fn wait_outcome(exec: &mut HostExecutor, handle: &DispatchHandle) -> PollOutcome
 fn exit_seven() -> TaskCommand {
     TaskCommand::Run {
         command: vec!["sh".into(), "-c".into(), "echo out; exit 7".into()],
-        workspace_id: 1,
         cwd: None,
     }
 }
@@ -157,7 +156,6 @@ fn a_failed_run_with_full_escape_heavy_tails_still_settles() {
             let mut store = TaskStore::new(mem, HOST_OWNER, seq.as_ref());
             let cmd = TaskCommand::Run {
                 command: vec!["sh".into(), "-c".into(), script.clone()],
-                workspace_id: 1,
                 cwd: None,
             };
             store
@@ -190,11 +188,8 @@ fn a_failed_run_with_full_escape_heavy_tails_still_settles() {
         };
         persist_run_result(&ctx.memory, 1, &task.id, proc, &outcome);
         let stored = ctx.with_store(|mem| {
-            mem.get(
-                &tasty_memory::Scope::Workspace(1),
-                &run_result_key(&task.id),
-            )
-            .unwrap()
+            mem.get(&tasty_memory::Scope::Global, &run_result_key(&task.id))
+                .unwrap()
         });
         assert!(stored.is_some(), "{name}: run_result cell stored");
         let settled = ctx.with_store(|mem| {
@@ -543,7 +538,6 @@ fn a_restarted_runner_collects_the_original_watchers_exit_code() {
     let task = ctx.with_store(|mem| {
         let mut store = TaskStore::new(mem, HOST_OWNER, &ctx.agent_seq);
         let cmd = TaskCommand::Run {
-            workspace_id: 1,
             cwd: None,
             command: vec![
                 "sh".into(),

@@ -74,7 +74,7 @@ fn a_submitted_run_answers_with_its_job_layer_and_is_found_by_its_request_key() 
     let submitted = ok(call_keyed(
         &mut core,
         "agent.workflow_submit",
-        json!({"workspace_id": 1, "workflow": workflow()}),
+        json!({"workflow": workflow()}),
         Some("batch-key"),
     ));
     let run_id = submitted["run_id"].as_str().expect("run id").to_string();
@@ -120,7 +120,7 @@ fn run_tasks_and_unfinished_runs_are_refused_with_the_workflow_code() {
     let submitted = ok(call(
         &mut core,
         "agent.workflow_submit",
-        json!({"workspace_id": 1, "workflow": workflow()}),
+        json!({"workflow": workflow()}),
     ));
     let run_id = submitted["run_id"].as_str().expect("run id").to_string();
 
@@ -155,11 +155,7 @@ fn an_invalid_run_stores_nothing() {
     let mut core = core();
     let mut bad = workflow();
     bad["jobs"][1]["needs"] = json!(["nope"]);
-    let resp = call(
-        &mut core,
-        "agent.workflow_submit",
-        json!({"workspace_id": 1, "workflow": bad}),
-    );
+    let resp = call(&mut core, "agent.workflow_submit", json!({"workflow": bad}));
     assert!(resp.error.is_some());
     let tasks = ok(call(
         &mut core,
@@ -175,7 +171,7 @@ fn a_non_boolean_dry_run_is_refused_before_anything_is_deleted() {
     let submitted = ok(call(
         &mut core,
         "agent.workflow_submit",
-        json!({"workspace_id": 1, "workflow": workflow()}),
+        json!({"workflow": workflow()}),
     ));
     let run_id = submitted["run_id"].as_str().expect("run id").to_string();
     let resp = call(
@@ -200,7 +196,7 @@ fn a_request_key_lookup_keeps_the_surface_filter() {
     ok(call_keyed(
         &mut core,
         "agent.workflow_submit",
-        json!({"workspace_id": 1, "workflow": workflow()}),
+        json!({"workflow": workflow()}),
         Some("k-1"),
     ));
     let other_surface = ok(call(
@@ -222,11 +218,7 @@ fn an_unknown_key_inside_a_job_task_command_is_refused_with_its_location() {
     let mut core = core();
     let mut bad = workflow();
     bad["jobs"][0]["graph"]["tasks"][0]["command"]["bogus"] = json!(1);
-    let resp = call(
-        &mut core,
-        "agent.workflow_submit",
-        json!({"workspace_id": 1, "workflow": bad}),
-    );
+    let resp = call(&mut core, "agent.workflow_submit", json!({"workflow": bad}));
     let e = resp.error.expect("refused");
     assert!(
         e.message.contains("/jobs/0/graph/tasks/0/command/bogus"),
@@ -247,7 +239,7 @@ fn task_reads_carry_the_run_and_job_state_and_the_run_counts_jobs() {
     let submitted = ok(call(
         &mut core,
         "agent.workflow_submit",
-        json!({"workspace_id": 1, "workflow": workflow()}),
+        json!({"workflow": workflow()}),
     ));
     let run_id = submitted["run_id"].as_str().expect("run id").to_string();
 
@@ -275,7 +267,7 @@ fn task_reads_carry_the_run_and_job_state_and_the_run_counts_jobs() {
     ok(call(
         &mut core,
         "agent.task_create",
-        json!({"workspace_id": 1, "name": "plain",
+        json!({"name": "plain",
                "command": {"kind": "custom", "ipc_method": "system.ping"}}),
     ));
     let listed = ok(call(
@@ -322,13 +314,13 @@ fn an_unreadable_job_record_or_run_head_leaves_task_list_and_purge_working() {
     let submitted = ok(call(
         &mut core,
         "agent.workflow_submit",
-        json!({"workspace_id": 1, "workflow": workflow()}),
+        json!({"workflow": workflow()}),
     ));
     let run_id = submitted["run_id"].as_str().expect("run id").to_string();
     let plain = ok(call(
         &mut core,
         "agent.task_create",
-        json!({"workspace_id": 1, "name": "plain",
+        json!({"name": "plain",
                "command": {"kind": "custom", "ipc_method": "system.ping"}}),
     ));
     let plain = plain["id"].as_str().expect("plain id").to_string();
@@ -347,7 +339,7 @@ fn an_unreadable_job_record_or_run_head_leaves_task_list_and_purge_working() {
             .unwrap()
             .put(
                 HOST_OWNER,
-                &Scope::Workspace(1),
+                &Scope::Global,
                 &key,
                 &broken,
                 &PutOpts::default(),
@@ -406,12 +398,12 @@ fn an_unreadable_run_is_answered_differently_from_an_absent_one() {
     let submitted = ok(call(
         &mut core,
         "agent.workflow_submit",
-        json!({"workspace_id": 1, "workflow": workflow()}),
+        json!({"workflow": workflow()}),
     ));
     let run_id = submitted["run_id"].as_str().expect("run id").to_string();
     let head = format!("tasty.agent.workflow_run.{run_id}");
     let job = format!("tasty.agent.workflow_job.{run_id}.issue");
-    let scope = Scope::Workspace(1);
+    let scope = Scope::Global;
     let broken = [
         MemoryValue::Json(json!({"record_format": "something/else"})),
         MemoryValue::Text("not json".into()),
@@ -461,7 +453,7 @@ fn a_submission_that_meets_a_full_disk_answers_that_its_outcome_is_unknown() {
     let mut large = workflow();
     large["jobs"][0]["graph"]["tasks"][0]["command"]["params"] =
         json!({"text": "x".repeat(64 * 1024)});
-    let params = json!({"workspace_id": 1, "workflow": large});
+    let params = json!({"workflow": large});
     let key = Some("meets-a-full-disk");
     // 둘째 답은 키와 함께 보관한 것이다.
     for id in [1, 2] {
@@ -470,7 +462,7 @@ fn a_submission_that_meets_a_full_disk_answers_that_its_outcome_is_unknown() {
         let error = serde_json::to_value(response.error.expect("an error")).expect("json");
         assert_eq!(error, answered);
     }
-    let lookup = json!({"workspace_id": 1, "request_key": "meets-a-full-disk"});
+    let lookup = json!({"request_key": "meets-a-full-disk"});
     let (response, _) = run_request(
         &mut core,
         &make_request(3, "agent.workflow_list", lookup, None),
@@ -492,7 +484,7 @@ fn a_request_key_lookup_lists_a_run_whose_job_record_is_unreadable() {
     let first = ok(call_keyed(
         &mut core,
         "agent.workflow_submit",
-        json!({"workspace_id": 1, "workflow": workflow()}),
+        json!({"workflow": workflow()}),
         Some("unreadable-job-1"),
     ));
     let mut other = workflow();
@@ -501,14 +493,14 @@ fn a_request_key_lookup_lists_a_run_whose_job_record_is_unreadable() {
     let second = ok(call_keyed(
         &mut core,
         "agent.workflow_submit",
-        json!({"workspace_id": 1, "workflow": other}),
+        json!({"workflow": other}),
         Some("unreadable-job-2"),
     ));
     let first_id = first["run_id"].as_str().expect("run id").to_string();
     let second_id = second["run_id"].as_str().expect("run id").to_string();
     {
         let mut mem = memory.lock().unwrap();
-        let scope = Scope::Workspace(1);
+        let scope = Scope::Global;
         // 둘째 실행을 같은 키로 둔다(재전송이 아닌 두 접수가 같은 키를 쓴 꼴).
         let head_key = format!("tasty.agent.workflow_run.{second_id}");
         let MemoryValue::Json(mut head) = mem.get(&scope, &head_key).unwrap().expect("head").value
@@ -559,7 +551,7 @@ fn a_non_string_request_key_is_refused() {
     ok(call(
         &mut core,
         "agent.workflow_submit",
-        json!({"workspace_id": 1, "workflow": workflow()}),
+        json!({"workflow": workflow()}),
     ));
     let resp = call(
         &mut core,
@@ -592,7 +584,7 @@ fn the_list_and_the_report_cover_a_run_a_keyed_group_and_a_connected_group() {
     let submitted = ok(call(
         &mut core,
         "agent.workflow_submit",
-        json!({"workspace_id": 1, "workflow": workflow()}),
+        json!({"workflow": workflow()}),
     ));
     let run_id = submitted["run_id"].as_str().expect("run id");
     let run = format!("w:{run_id}");
@@ -601,14 +593,14 @@ fn the_list_and_the_report_cover_a_run_a_keyed_group_and_a_connected_group() {
     ok(call(
         &mut core,
         "agent.task_graph_submit",
-        json!({"workspace_id": 1, "graph": {"contract_version": 2, "tasks": [
+        json!({"graph": {"contract_version": 2, "tasks": [
             {"id": "keyed_t", "metadata": {"workflow": "nightly"}, "command": ping}]}}),
     ));
     // 그래프 제출은 묶음 키를 넣으므로, 연결성 그룹은 따로 만든 task 로 만든다.
     let solo = ok(call(
         &mut core,
         "agent.task_create",
-        json!({"workspace_id": 1, "name": "solo", "command": ping}),
+        json!({"name": "solo", "command": ping}),
     ));
     let solo_id = solo["id"].as_str().expect("task id").to_string();
     let connected = format!("c:{solo_id}");
@@ -699,7 +691,7 @@ fn the_list_and_the_report_cover_a_run_a_keyed_group_and_a_connected_group() {
 #[test]
 fn workflow_validation_does_not_create_runs_and_rejects_invalid_graphs() {
     let mut core = core();
-    let mut body = json!({"workspace_id": 1, "workflow": workflow()});
+    let mut body = json!({"workflow": workflow()});
     let plan = ok(call(&mut core, "agent.workflow_validate", body.clone()));
     assert_eq!(plan["activated"], false);
     assert_eq!(plan["tasks"], 2);
@@ -732,7 +724,7 @@ fn a_request_key_lookup_names_the_runs_it_could_not_read() {
     let submitted = ok(call_keyed(
         &mut core,
         "agent.workflow_submit",
-        json!({"workspace_id": 1, "workflow": workflow()}),
+        json!({"workflow": workflow()}),
         Some("mine"),
     ));
     let run_id = submitted["run_id"].as_str().expect("run id").to_string();
@@ -767,7 +759,7 @@ fn a_request_key_lookup_names_the_runs_it_could_not_read() {
             .unwrap()
             .put(
                 HOST_OWNER,
-                &Scope::Workspace(1),
+                &Scope::Global,
                 &format!("tasty.agent.workflow_run.{run_id}"),
                 &broken,
                 &PutOpts::default(),

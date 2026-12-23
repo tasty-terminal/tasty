@@ -67,15 +67,17 @@ pub(crate) fn check_pool_requests(
     Ok(())
 }
 
-/// handle 을 저장한다.
+/// handle 을 저장한다. handle 은 호스트 전체가 한 곳에 있으므로 값에 그 task 가 지정한 workspace 를
+/// 함께 적는다. task 가 지워진 뒤에도 어느 러너가 그 handle 을 정리할지 이 값으로 가린다.
 pub(super) fn put_handle(
     mem: &mut dyn MemoryStorage,
     ws: u32,
     task_id: &str,
     value: &MemoryValue,
 ) -> tasty_agent::Result<()> {
-    let (scope, opts) = (Scope::Workspace(ws), PutOpts::default());
-    mem.put(HOST_OWNER, &scope, &handle_key(task_id), value, &opts)?;
+    let (scope, opts) = (Scope::Global, PutOpts::default());
+    let value = super::store_keys::with_workspace(value, ws);
+    mem.put(HOST_OWNER, &scope, &handle_key(task_id), &value, &opts)?;
     Ok(())
 }
 

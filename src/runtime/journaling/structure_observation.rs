@@ -62,17 +62,6 @@ impl EngineMut<'_> {
                 .collect();
             self.live.occupancy.update_soft_members(&members);
         }
-        for workspace in &before.workspace_order {
-            if !self
-                .core
-                .local_workspaces()
-                .iter()
-                .any(|current| current.id == *workspace)
-            {
-                // The registry retains stop ownership even after this workspace leaves the tree.
-                let _ = self.task_scope.request_stop_workspace(*workspace);
-            }
-        }
         for (tab, old) in &before.tabs {
             if let Some(pane) = self.core.find_pane_for_tab(*tab)
                 && pane != old.pane

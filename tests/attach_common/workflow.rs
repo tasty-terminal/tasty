@@ -5,25 +5,22 @@ use tasty_utils::local_path::LocalPathExt as _;
 
 fn runner(host: &TastyInstance) -> u64 {
     let ws = host.create_workspace("workflow").id;
-    host.call(
-        "agent.task_run",
-        json!({"workspace_id":ws,"action":"start"}),
-    );
+    host.call("agent.task_run", json!({"action":"start"}));
     ws
 }
 
 #[test]
 fn competing_runs_cannot_both_take_the_last_cpu() {
     let server = TastyInstance::spawn();
-    let ws = runner(&server);
+    let _ws = runner(&server);
     server.call("agent.budget_set", json!({"cpu":"1"}));
     let submit = |id: &str, mode: &str| {
         server.call(
             "agent.workflow_submit",
-            json!({"workspace_id":ws,"workflow":{
+            json!({"workflow":{
             "contract_version":2,"jobs":[{"id":"execute","graph":{"tasks":[
               {"id":id,"metadata":{"workflow_admission":mode,"resources":{"cpu":"1"}},
-              "command":{"workspace_id":ws,"kind":"run","command":["sleep","10"]}}
+              "command":{"kind":"run","command":["sleep","10"]}}
             ]}}]}}),
         )
     };
@@ -31,7 +28,7 @@ fn competing_runs_cannot_both_take_the_last_cpu() {
     assert!(first["id"].is_string(), "{first}");
     let second = submit("second", "try");
     assert_eq!(second, json!({"admission":"busy"}));
-    let list = server.call("agent.workflow_list", json!({"workspace_id":ws}));
+    let list = server.call("agent.workflow_list", json!({}));
     assert_eq!(list["total"], 1, "{list}");
     let budget = server.call("agent.budget_list", json!({}));
     assert_eq!(budget["used"]["cpu_millis"], 1000, "{budget}");
@@ -51,11 +48,8 @@ fn competing_runs_cannot_both_take_the_last_cpu() {
             .any(|row| row["task_id"] == waiting.as_str() && row["state"] == "waiting"),
         "{queued}"
     );
-    server.call("agent.task_cancel", json!({"workspace_id":ws,"id":waiting}));
-    server.call(
-        "agent.task_cancel",
-        json!({"workspace_id":ws,"id":stored(&first, "first")}),
-    );
+    server.call("agent.task_cancel", json!({"id":waiting}));
+    server.call("agent.task_cancel", json!({"id":stored(&first, "first")}));
     assert!(tasty_utils::test_wait::holds_by_every(
         Instant::now() + Duration::from_secs(15),
         Duration::from_millis(100),
@@ -63,24 +57,18 @@ fn competing_runs_cannot_both_take_the_last_cpu() {
     ));
     let second = submit("second", "try");
     assert!(second["id"].is_string());
-    server.call(
-        "agent.task_cancel",
-        json!({"workspace_id":ws,"id":stored(&second, "second")}),
-    );
+    server.call("agent.task_cancel", json!({"id":stored(&second, "second")}));
 }
 
 /// 실행이 끝날 때까지 기다려 `workflow_get` 의 `run` 을 돌려준다.
-fn finished_run(server: &TastyInstance, ws: u64, submitted: &Value) -> Value {
+fn finished_run(server: &TastyInstance, _ws: u64, submitted: &Value) -> Value {
     let id = submitted["id"].as_str().expect("workflow id").to_string();
     let mut last = Value::Null;
     let done = tasty_utils::test_wait::holds_by_every(
         Instant::now() + Duration::from_secs(30),
         Duration::from_millis(100),
         |_| {
-            last = server.call(
-                "agent.workflow_get",
-                json!({"workspace_id":ws,"id":id,"format":"json"}),
-            );
+            last = server.call("agent.workflow_get", json!({"id":id,"format":"json"}));
             last["run"]["state"] == "finished"
         },
     );
@@ -101,7 +89,7 @@ fn a_declared_task_gets_the_workflow_input_in_a_job_and_alone() {
         "inputs":{"commit":{"type":"string"}},
         "tasks":{"check":{
             "input_schema":{"type":"object","fields":{"sha":{"type":"string"}}},
-            "command":{"workspace_id":ws,"kind":"run",
+            "command":{"kind":"run",
                 "command":["sh","-c","grep -q -e abc123 -e def456"]},
             "input_mapping":{"stdin":true}}},
         "jobs":[{"id":"main",
@@ -112,7 +100,7 @@ fn a_declared_task_gets_the_workflow_input_in_a_job_and_alone() {
 
     let in_job = server.call(
         "agent.workflow_submit",
-        json!({"workspace_id":ws,"workflow":definition,"inputs":{"commit":"abc123"}}),
+        json!({"workflow":definition,"inputs":{"commit":"abc123"}}),
     );
     let run = finished_run(&server, ws, &in_job);
     assert_eq!(run["inputs"], json!({"commit":"abc123"}));
@@ -121,7 +109,7 @@ fn a_declared_task_gets_the_workflow_input_in_a_job_and_alone() {
 
     let alone = server.call(
         "agent.workflow_submit",
-        json!({"workspace_id":ws,"workflow":definition,"task":"check",
+        json!({"workflow":definition,"task":"check",
                "inputs":{"sha":"def456"}}),
     );
     let run = finished_run(&server, ws, &alone);
@@ -130,7 +118,7 @@ fn a_declared_task_gets_the_workflow_input_in_a_job_and_alone() {
     // 같은 정의를 다른 값으로 다시 제출해도 받고, 그 값은 스크립트가 찾는 값이 아니라서 실패한다.
     let again = server.call(
         "agent.workflow_submit",
-        json!({"workspace_id":ws,"workflow":definition,"inputs":{"commit":"other"}}),
+        json!({"workflow":definition,"inputs":{"commit":"other"}}),
     );
     assert_ne!(again["run_id"], in_job["run_id"]);
     let run = finished_run(&server, ws, &again);
@@ -154,14 +142,14 @@ fn a_preprocess_runs_before_the_command_and_stops_it_when_it_fails() {
                 "input_schema":{"type":"object","fields":{"brief":{"type":"string"}}},
                 "preprocess":{"command":["sh","-c",pre,"pre",note.to_str().expect("path")],
                     "timeout_ms":10000},
-                "command":{"workspace_id":ws,"kind":"run","command":["sh","-c",
+                "command":{"kind":"run","command":["sh","-c",
                     "touch \"$2\"; grep -q 'ship it' \"$1\"","main",
                     note.to_str().expect("path"),started.to_str().expect("path")]}}}})
     };
     let submit = |pre: &str| {
         server.call(
             "agent.workflow_submit",
-            json!({"workspace_id":ws,"workflow":definition(pre),"task":"build",
+            json!({"workflow":definition(pre),"task":"build",
                    "inputs":{"brief":"ship it"}}),
         )
     };
@@ -182,7 +170,7 @@ fn a_preprocess_runs_before_the_command_and_stops_it_when_it_fails() {
         "the command ran after a failed preprocess"
     );
     let stored = format!("{}.build", bad["run_id"].as_str().expect("run id"));
-    let task = server.call("agent.task_get", json!({"workspace_id":ws,"id":stored}));
+    let task = server.call("agent.task_get", json!({"id":stored}));
     let text = task.to_string();
     assert!(
         text.contains("preprocess: exited with code 3") && text.contains("no room"),
@@ -198,12 +186,12 @@ fn a_workflow_call_passes_a_directory_and_returns_the_child_job_document() {
     let dir = temp.path().join_local("working folder");
     let child = json!({"contract_version":2,"inputs":{"dir":{"type":"string"}},"jobs":[
         {"id":"read","graph":{"tasks":[{"id":"check",
-            "command":{"kind":"run","workspace_id":ws,"command":["sh","-c","test -f marker"]},
+            "command":{"kind":"run","command":["sh","-c","test -f marker"]},
             "input_schema":{"type":"object","fields":{"dir":{"type":"string"}}},
             "bindings":{"dir":{"from_input":"dir"}},"input_mapping":{"cwd":"/dir"}}]},
          "result":{"code":{"from_task":"check"}}}
     ]});
-    let body = json!({"workspace_id":ws,"workflow":{"contract_version":2,"jobs":[
+    let body = json!({"workflow":{"contract_version":2,"jobs":[
         {"id":"parent","graph":{"tasks":[{"id":"call",
             "command":{"kind":"workflow","definition":child,"job":"read"},
             "input_schema":{"type":"object","fields":{"dir":{"type":"string"}}},
@@ -212,10 +200,7 @@ fn a_workflow_call_passes_a_directory_and_returns_the_child_job_document() {
     ]}});
     let plan = server.call("agent.workflow_validate", body.clone());
     assert_eq!(plan["activated"], false);
-    assert_eq!(
-        server.call("agent.workflow_list", json!({"workspace_id":ws}))["total"],
-        0
-    );
+    assert_eq!(server.call("agent.workflow_list", json!({}))["total"], 0);
     std::fs::create_dir(&dir).unwrap();
     std::fs::write(dir.join_local("marker"), "").unwrap();
     let submitted = server.call("agent.workflow_submit", body);

@@ -79,17 +79,14 @@ fn register(central: &TastyInstance, node: &TastyInstance, name: &str, labels: &
         .expect("list");
 }
 
-fn finished(server: &TastyInstance, ws: u64, submitted: &Value) -> Value {
+fn finished(server: &TastyInstance, _ws: u64, submitted: &Value) -> Value {
     let id = submitted["id"].as_str().expect("workflow id").to_string();
     let mut last = Value::Null;
     let done = tasty_utils::test_wait::holds_by_every(
         std::time::Instant::now() + Duration::from_secs(60),
         Duration::from_millis(100),
         |_| {
-            last = server.call(
-                "agent.workflow_get",
-                json!({"workspace_id":ws,"id":id,"format":"json"}),
-            );
+            last = server.call("agent.workflow_get", json!({"id":id,"format":"json"}));
             last["run"]["state"] == "finished"
         },
     );
@@ -100,14 +97,14 @@ fn finished(server: &TastyInstance, ws: u64, submitted: &Value) -> Value {
             .into_iter()
             .flatten()
             .flat_map(|job| job["task_ids"].as_array().cloned().unwrap_or_default())
-            .map(|id| server.call("agent.task_get", json!({"workspace_id":ws,"id":id})))
+            .map(|id| server.call("agent.task_get", json!({"id":id})))
             .collect();
         panic!("the run did not finish: {} / tasks: {tasks:?}", last["run"]);
     }
     last["run"].clone()
 }
 
-fn placed_definition(ws: u64, labels: &[&str]) -> Value {
+fn placed_definition(_ws: u64, labels: &[&str]) -> Value {
     json!({
         "contract_version":2,
         "inputs":{"commit":{"type":"string"}},
@@ -120,7 +117,7 @@ fn placed_definition(ws: u64, labels: &[&str]) -> Value {
                 "metadata":{"resources":{"cpu":"1"}},
                 "postprocess":{"command":["sh","-c","printf '{\"built\":\"on-the-node\"}'"],
                                "timeout_ms":10000},
-                "command":{"workspace_id":ws,"kind":"run",
+                "command":{"kind":"run",
                            "command":["sh","-c","grep -q abc123"]}}]},
             "result":{"out":{"from_task":"build"}}}]})
 }
@@ -134,14 +131,11 @@ fn a_task_placed_on_the_network_runs_on_the_registered_machine() {
     let central = TastyInstance::spawn();
     register(&central, &node, "node-a", &["linux"]);
     let ws = central.create_workspace("workflow").id;
-    central.call(
-        "agent.task_run",
-        json!({"workspace_id":ws,"action":"start"}),
-    );
+    central.call("agent.task_run", json!({"action":"start"}));
 
     let submitted = central.call(
         "agent.workflow_submit",
-        json!({"workspace_id":ws,"workflow":placed_definition(ws, &["linux"]),
+        json!({"workflow":placed_definition(ws, &["linux"]),
                "inputs":{"commit":"abc123"}}),
     );
     let run = finished(&central, ws, &submitted);
@@ -155,17 +149,18 @@ fn a_task_placed_on_the_network_runs_on_the_registered_machine() {
 
     // 이 머신의 task 는 맡긴 곳을 기록하고, 그 머신에는 실행이 하나 남는다.
     let stored = format!("{}.build", submitted["run_id"].as_str().expect("run id"));
-    let task = central.call("agent.task_get", json!({"workspace_id":ws,"id":stored}));
+    let task = central.call("agent.task_get", json!({"id":stored}));
     assert!(task.to_string().contains("node-a"), "{task}");
-    let remote_ws = node
+    // 맡은 머신은 그 실행을 자기 workflow workspace 에 둔다.
+    let node_workflow = node
         .call("workspace.list", json!({}))
         .as_array()
         .expect("list")
         .iter()
-        .find(|row| row["name"] == "remote-tasks")
+        .find(|row| row["workflow"] == true)
         .map(|row| row["id"].as_u64().expect("id"))
-        .expect("the node has the remote-tasks workspace");
-    let runs = node.call("agent.workflow_list", json!({"workspace_id":remote_ws}));
+        .expect("the node has a workflow workspace");
+    let runs = node.call("agent.workflow_list", json!({"workspace_id":node_workflow}));
     assert_eq!(runs["total"], 1, "{runs}");
     // 이 머신의 예산에는 그 요청이 잡히지 않았다.
     let budget = central.call("agent.budget_list", json!({}));
@@ -179,20 +174,17 @@ fn a_placed_task_fails_when_no_registered_machine_has_its_labels() {
     let central = TastyInstance::spawn();
     register(&central, &node, "node-a", &["linux"]);
     let ws = central.create_workspace("workflow").id;
-    central.call(
-        "agent.task_run",
-        json!({"workspace_id":ws,"action":"start"}),
-    );
+    central.call("agent.task_run", json!({"action":"start"}));
     let submitted = central.call(
         "agent.workflow_submit",
-        json!({"workspace_id":ws,"workflow":placed_definition(ws, &["mac"]),
+        json!({"workflow":placed_definition(ws, &["mac"]),
                "inputs":{"commit":"abc123"}}),
     );
     let run = finished(&central, ws, &submitted);
     assert_eq!(run["jobs"][0]["state"], "failed", "{run}");
     // 실패 사유는 그 task 의 기록에 남는다.
     let stored = format!("{}.build", submitted["run_id"].as_str().expect("run id"));
-    let task = central.call("agent.task_get", json!({"workspace_id":ws,"id":stored}));
+    let task = central.call("agent.task_get", json!({"id":stored}));
     assert!(
         task.to_string()
             .contains("no registered machine has the labels"),
@@ -219,13 +211,10 @@ fn this_machine_takes_a_placed_task_only_when_it_is_on_the_list() {
     list.save_to(&central.tasty_home().join_local("machines.json"))
         .expect("list");
     let ws = central.create_workspace("workflow").id;
-    central.call(
-        "agent.task_run",
-        json!({"workspace_id":ws,"action":"start"}),
-    );
+    central.call("agent.task_run", json!({"action":"start"}));
     let submitted = central.call(
         "agent.workflow_submit",
-        json!({"workspace_id":ws,"workflow":placed_definition(ws, &["linux"]),
+        json!({"workflow":placed_definition(ws, &["linux"]),
                "inputs":{"commit":"abc123"}}),
     );
     let run = finished(&central, ws, &submitted);
@@ -237,7 +226,7 @@ fn this_machine_takes_a_placed_task_only_when_it_is_on_the_list() {
         "{run}"
     );
     let stored = format!("{}.build", submitted["run_id"].as_str().expect("run id"));
-    let task = central.call("agent.task_get", json!({"workspace_id":ws,"id":stored}));
+    let task = central.call("agent.task_get", json!({"id":stored}));
     assert!(task.to_string().contains("\"machine\":\"me\""), "{task}");
 }
 
@@ -249,10 +238,7 @@ fn an_agent_task_placed_on_the_network_reaches_the_registered_machine() {
     let central = TastyInstance::spawn();
     register(&central, &node, "node-a", &[]);
     let ws = central.create_workspace("workflow").id;
-    central.call(
-        "agent.task_run",
-        json!({"workspace_id":ws,"action":"start"}),
-    );
+    central.call("agent.task_run", json!({"action":"start"}));
     let definition = json!({
         "contract_version":2,
         "inputs":{"brief":{"type":"string"}},
@@ -262,17 +248,17 @@ fn an_agent_task_placed_on_the_network_reaches_the_registered_machine() {
                 "bindings":{"brief":{"from_input":"brief"}},
                 "input_schema":{"type":"object","fields":{"brief":{"type":"string"}}},
                 "input_mapping":{"input_block":true},
-                "command":{"workspace_id":ws,"kind":"agent","provider":"no-such-provider",
+                "command":{"kind":"agent","provider":"no-such-provider",
                            "session":{"kind":"new"},"instruction":"do it"}}]},
             "result":{"out":{"from_task":"build"}}}]});
     let submitted = central.call(
         "agent.workflow_submit",
-        json!({"workspace_id":ws,"workflow":definition,"inputs":{"brief":"ship it"}}),
+        json!({"workflow":definition,"inputs":{"brief":"ship it"}}),
     );
     let run = finished(&central, ws, &submitted);
     assert_eq!(run["jobs"][0]["state"], "failed", "{run}");
     let stored = format!("{}.build", submitted["run_id"].as_str().expect("run id"));
-    let task = central.call("agent.task_get", json!({"workspace_id":ws,"id":stored}));
+    let task = central.call("agent.task_get", json!({"id":stored}));
     let text = task.to_string();
     assert!(
         text.contains("machine node-a refused the task") && text.contains("no-such-provider"),

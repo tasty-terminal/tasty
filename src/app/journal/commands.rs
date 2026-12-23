@@ -28,6 +28,7 @@ mod tab;
 #[cfg(feature = "gui")]
 mod view_completion;
 mod wake;
+pub(super) mod workflow;
 mod workspace;
 
 use super::*;
@@ -195,6 +196,8 @@ struct Pending {
     retry_counted: bool,
     fixed: Option<Vec<StreamCommand>>,
     display: Option<display::DisplayContinuation>,
+    /// 호스트가 저절로 만드는 workflow workspace 다. 첫 터미널에 사용자의 시작 명령을 보내지 않는다.
+    workflow_workspace: bool,
 }
 
 impl Pending {
@@ -522,6 +525,7 @@ impl JournalApplication {
                 retry_counted: false,
                 fixed: None,
                 display: None,
+                workflow_workspace: false,
             },
         );
         (self.wake)();

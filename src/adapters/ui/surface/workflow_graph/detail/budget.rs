@@ -118,7 +118,7 @@ mod tests {
     fn two_reasons_are_one_item_gap_apart() {
         let task: Task = serde_json::from_value(json!({"id": "held", "name": "held",
             "workspace_id": 1, "state": {"kind": "ready"}, "created_at": 1,
-            "command": {"kind": "run", "workspace_id": 1, "command": ["true"]},
+            "command": {"kind": "run", "command": ["true"]},
             "metadata": {"workflow": "w"}}))
         .unwrap();
         let tasks = [task];

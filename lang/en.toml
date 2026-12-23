@@ -2387,7 +2387,6 @@ workflow_def_no_name = "the definition has no `name`. Give one with --name."
 workflow_def_not_found = "no saved workflow definition matches '{}'. See `tasty agent workflow-def-list`."
 workflow_def_delete_needs_version = "give a version as '{}@VERSION', or add --all to delete every version."
 inputs_empty = "Error: --inputs must contain at least one task id"
-command_workspace_id_overridden = "--command JSON's workspace_id({}) differs from the --workspace flag ({}); overridden with {}"
 flag_file_read_failed = "Error: reading {} for {}: {}"
 flag_not_json = "Error: parsing {} as JSON: {}"
 purge_filter_required = "Error: specify --states or --older-than-ms. Deleting every task in the workspace without a condition is not allowed."
@@ -2777,7 +2776,7 @@ stalled = "Runner stopped · {} ready"
 crashed = "Runner crashed · {} ready"
 resume_hint_lead = "Resume with:"
 # 사용자가 셸에 붙여 넣는 명령이므로 번역하지 않는다.
-resume_hint_command = "tasty agent task-run --workspace <N> --action start"
+resume_hint_command = "tasty agent task-run --action start"
 
 [workflow.zoom]
 in = "Zoom in"
@@ -2795,15 +2794,15 @@ lead_one = "Cycle detected — the runner will not advance {} task:"
 
 [workflow.empty]
 none = "No tasks in this workspace"
-none_hint = "Create one with: `tasty agent task-create --workspace {} ...`"
+none_hint = "Create one with: `tasty agent task-create ...`"
 missing = "Workflow not found: {}"
 missing_hint = "It may have been deleted. Pick another from the header."
 
 [workflow.popup]
 # workflow 목록 popup 의 검색 무매치. 자리표시자는 검색어다.
 no_match = "No workflows match “{}”"
-no_match_hint = "Clear the filter or widen the scope to all workspaces."
-# 검색어 없이 상태 필터·이 워크스페이스만 범위가 목록을 비웠을 때.
+no_match_hint = "Clear the filter."
+# 검색어 없이 상태 필터·조치 필요 토글이 목록을 비웠을 때.
 no_match_filtered = "No workflows match the current filters"
 
 [workflow.status]
@@ -3014,7 +3013,6 @@ status_any = "Any status"
 status_some = "{} statuses"
 status_some_one = "{} status"
 status_all = "All statuses"
-this_workspace_only = "This workspace only"
 row_meta = "{} · {}"
 count = "{} of {} workflows"
 count_one = "{} of {} workflow"
@@ -6783,17 +6781,14 @@ help = "Number of top entries for ipc_calls (default: 10)"
 about = "Agent tasks, barriers, resource pools, reducers, and rate limits"
 
 [cli.help._root.agent.task-create]
-about = "Create a task in a workspace without starting it"
-long = "Create a task in a workspace without starting it.\n\nStart the workspace runner explicitly with `task-run --action start`; host startup does not start it for you. Without a runner, ready tasks remain queued and task-await can time out."
-
-[cli.help._root.agent.task-create.arg.workspace_id]
-help = "Workspace id (focus-independent — required)"
+about = "Create a task without starting it"
+long = "Create a task without starting it.\n\nStart the task runner explicitly with `task-run --action start`; host startup does not start it for you. Without a runner, ready tasks remain queued and task-await can time out."
 
 [cli.help._root.agent.task-create.arg.name]
 help = "Display name"
 
 [cli.help._root.agent.task-create.arg.command]
-help = "TaskCommand as JSON (e.g. `{\"kind\":\"run\",\"command\":[\"cargo\",\"build\"]}`). `workspace_id` is auto-filled from `--workspace` if omitted; if present and different, `--workspace` wins and a warning is returned. Accepts inline JSON or `@path/to/file.json`"
+help = "TaskCommand as JSON (e.g. `{\"kind\":\"run\",\"command\":[\"cargo\",\"build\"]}`). Accepts inline JSON or `@path/to/file.json`"
 
 [cli.help._root.agent.task-create.arg.depends_on]
 help = "Comma-separated dependency task IDs"
@@ -6809,10 +6804,7 @@ help = "Keep this fallback candidate waiting until a later task-create links it 
 
 [cli.help._root.agent.task-graph-submit]
 about = "Submit a typed (contract_version 2) task graph in one call"
-long = "Submit a typed (contract_version 2) task graph in one call.\n\nThe whole graph is validated first: ids, references, input bindings, types, mappings, fallbacks and cycles. A graph that fails validation stores nothing; the error names the task and a JSON pointer into the submitted graph. A valid graph is stored and activated together, so no task of it runs before every task exists. Run and agent commands without a `workspace_id`, including inline fallback commands, get `--workspace`. Other command kinds have no such field and are sent unchanged."
-
-[cli.help._root.agent.task-graph-submit.arg.workspace_id]
-help = "Workspace id (focus-independent — required)"
+long = "Submit a typed (contract_version 2) task graph in one call.\n\nThe whole graph is validated first: ids, references, input bindings, types, mappings, fallbacks and cycles. A graph that fails validation stores nothing; the error names the task and a JSON pointer into the submitted graph. A valid graph is stored and activated together, so no task of it runs before every task exists."
 
 [cli.help._root.agent.task-graph-submit.arg.graph]
 help = "Graph JSON (`{\"contract_version\":2,\"types\":{..},\"tasks\":[..]}`). Accepts inline JSON or `@path/to/file.json`"
@@ -6821,10 +6813,10 @@ help = "Graph JSON (`{\"contract_version\":2,\"types\":{..},\"tasks\":[..]}`). A
 help = "Validate only. Nothing is stored or run"
 
 [cli.help._root.agent.task-list]
-about = "List tasks in a workspace"
+about = "List the tasks on this host, including those whose workspace is closed"
 
 [cli.help._root.agent.task-list.arg.workspace_id]
-help = "Workspace id (focus-independent — required)"
+help = "Restrict to the tasks that run in one workspace. Omitted = every task on this host"
 
 [cli.help._root.agent.task-list.arg.state]
 help = "Filter by state (comma-separated: waiting,ready,running,succeeded,failed,cancelled,skipped,unknown). With several states, every task matching any of them is returned (`--state waiting,ready,running` = tasks that have not finished yet)"
@@ -6834,10 +6826,6 @@ help = "Print the IPC response as JSON instead of text"
 
 [cli.help._root.agent.task-get]
 about = "Fetch a single task"
-
-[cli.help._root.agent.task-get.arg.workspace_id]
-help = "Workspace id (focus-independent — required)"
-
 [cli.help._root.agent.task-get.arg.id]
 help = "Task id"
 
@@ -6847,10 +6835,6 @@ help = "Print the IPC response as JSON instead of text, including `typed_result.
 [cli.help._root.agent.task-await]
 about = "Wait for a task to reach a terminal state (blocking). Check the reply's `outcome`: exit status 0 does not mean the task succeeded"
 long = "Wait for a task to reach a terminal state (blocking). Check the reply's `outcome`: exit status 0 does not mean the task succeeded.\n\nWithout `--timeout-ms` it waits up to 10 minutes (provisional default); `--timeout-ms 0` waits indefinitely. The reply's `outcome` is `terminal` (with `state`, for example succeeded or failed), `timed_out`, or `not_found`. All three exit with status 0, so read `outcome` first and then `state`. The root `--response-timeout-ms` only bounds how long the CLI waits for the server's reply; it is not the task's timeout."
-
-[cli.help._root.agent.task-await.arg.workspace_id]
-help = "Workspace id (focus-independent — required)"
-
 [cli.help._root.agent.task-await.arg.id]
 help = "Task id to wait on"
 
@@ -6859,19 +6843,11 @@ help = "Give up waiting after this many milliseconds. `0` = wait indefinitely"
 
 [cli.help._root.agent.task-cancel]
 about = "Cancel a task. Downstream is cascaded according to on_failure"
-
-[cli.help._root.agent.task-cancel.arg.workspace_id]
-help = "Workspace id (focus-independent — required)"
-
 [cli.help._root.agent.task-cancel.arg.id]
 help = "Task id to cancel"
 
 [cli.help._root.agent.task-retry]
 about = "Retry a Failed/Cancelled/Skipped/Unknown task"
-
-[cli.help._root.agent.task-retry.arg.workspace_id]
-help = "Workspace id (focus-independent — required)"
-
 [cli.help._root.agent.task-retry.arg.id]
 help = "Task id to retry"
 
@@ -6882,16 +6858,16 @@ help = "Also reset downstream Skipped/Failed tasks back to Waiting. Refused for 
 about = "Output the task DAG as a parent ID table, JSON or Graphviz dot"
 
 [cli.help._root.agent.task-graph.arg.workspace_id]
-help = "Workspace id (focus-independent — required)"
+help = "Workspace id. Omitted = the workflow workspace of this host"
 
 [cli.help._root.agent.task-graph.arg.format]
 help = "Format: table | json | dot. Default: table (parent ID table). The table lists every edge source as a parent; use json or dot to see edge kinds"
 
 [cli.help._root.agent.workflow-list]
-about = "List the workflows of the registered tasks, in three kinds. The tasks of a stored workflow run (`workflow-submit`) form one `run` entry. Of the rest, tasks tagged with the same `metadata.workflow` string form one `keyed` group, and the remaining tasks form `connected` groups by weak connectivity (`depends_on` / `Fallback.task` / `Reduce.inputs` / `metadata.fallback_of` / v2 `bindings` / v2 `transitions`). Only runs are stored; the other two are derived. Omit `--workspace` to scan every live workspace"
+about = "List the workflows of the registered tasks, in three kinds. The tasks of a stored workflow run (`workflow-submit`) form one `run` entry. Of the rest, tasks tagged with the same `metadata.workflow` string form one `keyed` group, and the remaining tasks form `connected` groups by weak connectivity (`depends_on` / `Fallback.task` / `Reduce.inputs` / `metadata.fallback_of` / v2 `bindings` / v2 `transitions`). Only runs are stored; the other two are derived. The list covers this host, including workflows whose workspace is closed"
 
 [cli.help._root.agent.workflow-list.arg.workspace_id]
-help = "Restrict to one workspace. Omitted = every live workspace"
+help = "Restrict to the workflows that run in one workspace. Omitted = every workflow on this host"
 
 [cli.help._root.agent.workflow-list.arg.include_tasks]
 help = "Also include each workflow's task id list (`task_ids`)"
@@ -6913,13 +6889,10 @@ help = "Format: table | json | dot. Default: table (parent ID table). The table 
 
 [cli.help._root.agent.workflow-submit]
 about = "Submit a stored workflow run: jobs, each one task graph, that open when the jobs they need have finished and their start condition holds"
-long = "Submit a stored workflow run: jobs, each one task graph, that open when the jobs they need have finished and their start condition holds.\n\nThe whole run is validated first and stored in one atomic write; a run that fails validation stores nothing. Root jobs open right after the run is stored. Run and agent commands without a `workspace_id` get `--workspace`, as in `task-graph-submit`."
+long = "Submit a stored workflow run: jobs, each one task graph, that open when the jobs they need have finished and their start condition holds.\n\nThe whole run is validated first and stored in one atomic write; a run that fails validation stores nothing. Root jobs open right after the run is stored."
 
 [cli.help._root.agent.workflow-submit.arg.dry_run]
 help = "Validate without storing or executing the workflow"
-
-[cli.help._root.agent.workflow-submit.arg.workspace_id]
-help = "Workspace id (focus-independent — required)"
 
 [cli.help._root.agent.workflow-submit.arg.file]
 help = "Workflow JSON file, or `-` to read standard input"
@@ -6950,9 +6923,6 @@ about = "Run a saved workflow definition. Works like `workflow-submit` with the 
 
 [cli.help._root.agent.workflow-run.arg.dry_run]
 help = "Validate without storing or executing the workflow"
-
-[cli.help._root.agent.workflow-run.arg.workspace_id]
-help = "Workspace id (focus-independent — required)"
 
 [cli.help._root.agent.workflow-run.arg.definition]
 help = "Saved definition as `NAME` or `NAME@VERSION`. Without a version the most recently saved one runs"
@@ -7004,10 +6974,6 @@ help = "Delete every saved version of the name"
 
 [cli.help._root.agent.workflow-delete]
 about = "Delete a finished workflow run as a whole: its tasks, job records and run record. Tasks of a run cannot be deleted one by one"
-
-[cli.help._root.agent.workflow-delete.arg.workspace_id]
-help = "Workspace id (focus-independent — required)"
-
 [cli.help._root.agent.workflow-delete.arg.run_id]
 help = "Run id (`w-<ms>-<seq>`, or the workflow id `w:<run id>`)"
 
@@ -7021,7 +6987,7 @@ about = "Output a workflow's report: for each task, the automatic part projected
 help = "Workflow id from `workflow-list` (`m:<metadata.workflow>` or `c:<root task id>`)"
 
 [cli.help._root.agent.workflow-report.arg.workspace_id]
-help = "Restrict the lookup to one workspace. Omitted = every live workspace"
+help = "Restrict the lookup to the workflows that run in one workspace. Omitted = every workflow on this host"
 
 [cli.help._root.agent.workflow-report.arg.task]
 help = "Only this task"
@@ -7048,21 +7014,13 @@ help = "The note. Plain text; one call is one entry"
 about = "Print how to write report notes"
 
 [cli.help._root.agent.task-run]
-about = "Start, stop, or inspect a workspace runner. Starting it twice is idempotent. The host restores saved state at startup but leaves runners stopped"
-long = "Start, stop, or inspect a workspace runner. Starting it twice is idempotent. The host restores saved state at startup but leaves runners stopped.\n\nStopping a runner stops completion checks, not its dispatched processes. Their tasks remain Running. The exception is a running postprocess: it is ended and recorded as cancelled, and its task fails when the runner starts again. Starting again restores handles and checks whether processes are alive or have a saved exit result.\n\nStop returns at once. After it, the runner sends no Ready task it has not sent yet. A dispatch, poll, or postprocess cleanup already in progress can keep the runner alive, so there is no upper bound on how long it takes to end. Until it ends, the runner state reads stopping and start does not begin a new runner. Check with the status action until it reads stopped."
-
-[cli.help._root.agent.task-run.arg.workspace_id]
-help = "Workspace id whose runner is being controlled (focus-independent — required)"
-
+about = "Start, stop, or inspect the task runner of this host. There is one runner for every workspace. Starting it twice is idempotent. The host restores saved state at startup but leaves runners stopped"
+long = "Start, stop, or inspect the task runner of this host. There is one runner for every workspace. Starting it twice is idempotent. The host restores saved state at startup but leaves runners stopped.\n\nStopping a runner stops completion checks, not its dispatched processes. Their tasks remain Running. The exception is a running postprocess: it is ended and recorded as cancelled, and its task fails when the runner starts again. Starting again restores handles and checks whether processes are alive or have a saved exit result.\n\nStop returns at once. After it, the runner sends no Ready task it has not sent yet. A dispatch, poll, or postprocess cleanup already in progress can keep the runner alive, so there is no upper bound on how long it takes to end. Until it ends, the runner state reads stopping and start does not begin a new runner. Check with the status action until it reads stopped."
 [cli.help._root.agent.task-run.arg.action]
 help = "start | stop | status. Default: status"
 
 [cli.help._root.agent.task-set-result]
 about = "Manually report a task's terminal result (succeeded | failed). For signalling completion of external/manual tasks that the runner thread did not dispatch"
-
-[cli.help._root.agent.task-set-result.arg.workspace_id]
-help = "Workspace id (focus-independent — required)"
-
 [cli.help._root.agent.task-set-result.arg.id]
 help = "Task id whose result is being reported"
 
@@ -7101,10 +7059,6 @@ help = "Result JSON. Accepts inline JSON or `@path/to/file.json`"
 
 [cli.help._root.agent.task-answer]
 about = "Answer a task's open input wait. A `human_input` task finishes with the answer as its output. `task-get` shows the open wait, its id and the choices. A wait takes one answer; a second one is rejected with the recorded answer"
-
-[cli.help._root.agent.task-answer.arg.workspace_id]
-help = "Workspace id (focus-independent — required)"
-
 [cli.help._root.agent.task-answer.arg.id]
 help = "Task id"
 
@@ -7155,10 +7109,6 @@ help = "Block until the wait closes (`run` tasks; an agent task gets the answer 
 
 [cli.help._root.agent.task-delete]
 about = "Delete a task. Rejected by default if other tasks still reference it (depends_on / on_failure.fallback.task / reduce.inputs) — the referencing task IDs are returned. `Running` tasks are always rejected regardless of `--cascade`/`--force` (cancel first)"
-
-[cli.help._root.agent.task-delete.arg.workspace_id]
-help = "Workspace id (focus-independent — required)"
-
 [cli.help._root.agent.task-delete.arg.id]
 help = "Task id to delete"
 
@@ -7172,7 +7122,7 @@ help = "Skip the reference check only — state constraints (Running) still appl
 about = "Bulk-delete tasks matching state/age filters. At least one of `--states`/`--older-than-ms` is required. Only tasks that are safe to delete (not Running, not referenced from outside the matched set) are actually removed; the rest are reported as retained"
 
 [cli.help._root.agent.task-purge.arg.workspace_id]
-help = "Workspace id (focus-independent — required)"
+help = "Workspace id. Omitted = the workflow workspace of this host"
 
 [cli.help._root.agent.task-purge.arg.states]
 help = "Comma-separated state names (waiting|ready|running|succeeded|failed|cancelled|skipped|unknown)"
@@ -7187,11 +7137,8 @@ help = "Compute and print the plan without deleting anything"
 about = "Create a barrier that closes after N signals"
 long = "Create a barrier that closes after N signals.\n\nExpiry is checked on the next barrier-signal, barrier-state, or barrier-list call, not by a timer. A timed-out barrier rejects signals and remains until barrier-delete."
 
-[cli.help._root.agent.barrier-create.arg.workspace_id]
-help = "Workspace id (focus-independent — required)"
-
 [cli.help._root.agent.barrier-create.arg.name]
-help = "Barrier name (unique within the workspace)"
+help = "Barrier name (unique on this host)"
 
 [cli.help._root.agent.barrier-create.arg.count_required]
 help = "Required signal count (must be >= 1)"
@@ -7202,17 +7149,11 @@ help = "Optional timeout in milliseconds, measured from creation time. Omit for 
 [cli.help._root.agent.barrier-signal]
 about = "Signal a barrier (count_signaled++)"
 
-[cli.help._root.agent.barrier-signal.arg.workspace_id]
-help = "Workspace id (focus-independent — required)"
-
 [cli.help._root.agent.barrier-signal.arg.name]
 help = "Barrier name to signal"
 
 [cli.help._root.agent.barrier-await]
 about = "Read a barrier's current state (older name of barrier-state). Returns immediately; it does not wait"
-
-[cli.help._root.agent.barrier-await.arg.workspace_id]
-help = "Workspace id (focus-independent — required)"
 
 [cli.help._root.agent.barrier-await.arg.name]
 help = "Barrier name to poll"
@@ -7220,23 +7161,14 @@ help = "Barrier name to poll"
 [cli.help._root.agent.barrier-state]
 about = "Read a barrier's current state. Returns immediately; it does not wait for the barrier to close"
 
-[cli.help._root.agent.barrier-state.arg.workspace_id]
-help = "Workspace id (focus-independent — required)"
-
 [cli.help._root.agent.barrier-state.arg.name]
 help = "Barrier name to read"
 
 [cli.help._root.agent.barrier-list]
-about = "List all barriers in a workspace"
-
-[cli.help._root.agent.barrier-list.arg.workspace_id]
-help = "Workspace id (focus-independent — required)"
+about = "List all barriers of this host"
 
 [cli.help._root.agent.barrier-delete]
 about = "Delete a barrier (no-op if missing)"
-
-[cli.help._root.agent.barrier-delete.arg.workspace_id]
-help = "Workspace id (focus-independent — required)"
 
 [cli.help._root.agent.barrier-delete.arg.name]
 help = "Barrier name to delete"
@@ -7377,7 +7309,7 @@ help = "Element id, as printed by `pool-list`. Omit to clear every mark in the p
 about = "Combine results from N tasks into one value (strategies: first_success | all | merge_json | concat_text | custom:<cmd>)"
 
 [cli.help._root.agent.task-reduce.arg.workspace_id]
-help = "Workspace id (focus-independent — required)"
+help = "Workspace id. Omitted = the workflow workspace of this host"
 
 [cli.help._root.agent.task-reduce.arg.inputs]
 help = "Comma-separated input task IDs (in reduce order)"

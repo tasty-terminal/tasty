@@ -41,6 +41,7 @@ fn ctx() -> (tempfile::TempDir, RunnerContext) {
         budget: Default::default(),
         pools: Default::default(),
         host_dispatch_timeout: crate::runner_host::HOST_DISPATCH_TIMEOUT,
+        workflow_workspace: Default::default(),
     };
     define_slots(&ctx.pools, td.path(), "gpu", 1);
     ctx.budget.set_budget(mem_budget(8));
@@ -108,7 +109,6 @@ fn create_with(
             name: "budgeted".into(),
             command: TaskCommand::Run {
                 command: vec!["true".into()],
-                workspace_id: 1,
                 cwd: None,
             },
             depends_on: vec![],
@@ -149,9 +149,9 @@ fn put_handle(ctx: &RunnerContext, task: &Task, handle: &DispatchHandle) {
     ctx.with_store(|mem| {
         mem.put(
             HOST_OWNER,
-            &Scope::Workspace(1),
+            &Scope::Global,
             &handle_key(&task.id),
-            &value,
+            &crate::runner_host::store_keys::with_workspace(&value, 1),
             &PutOpts::default(),
         )
         .unwrap();
@@ -169,7 +169,7 @@ fn gpu_holders(ctx: &RunnerContext) -> Vec<String> {
 
 fn has_handle(ctx: &RunnerContext, task: &Task) -> bool {
     ctx.with_store(|mem| {
-        mem.get(&Scope::Workspace(1), &handle_key(&task.id))
+        mem.get(&Scope::Global, &handle_key(&task.id))
             .unwrap()
             .is_some()
     })

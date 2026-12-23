@@ -6,8 +6,8 @@ use super::*;
 use common::TastyInstance;
 use tasty_utils::local_path::LocalPathExt as _;
 
-fn cancel(call: Call<'_>, ws: u64, task: &str) {
-    call("agent.task_cancel", json!({"workspace_id":ws,"id":task}));
+fn cancel(call: Call<'_>, _ws: u64, task: &str) {
+    call("agent.task_cancel", json!({"id":task}));
 }
 
 /// 맡긴 task 를 취소하면 맡은 머신의 프로세스가 멈춘다.
@@ -225,9 +225,7 @@ for _ in range(2400):
     let (_, task) = submit_definition(&|m, p| central.call(m, p), ws, &definition);
     work.started();
     recorded_as_running(&|m, p| central.call(m, p), ws, &task);
-    let placed = central.call("agent.task_get", json!({"workspace_id":ws,"id":task}))["accepted"]
-        ["response"]
-        .clone();
+    let placed = central.call("agent.task_get", json!({"id":task}))["accepted"]["response"].clone();
     cancel(&|m, p| central.call(m, p), ws, &task);
     work.stopped();
     eventually("the machine reports the run finished", || {

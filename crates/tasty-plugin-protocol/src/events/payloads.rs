@@ -572,7 +572,6 @@ pub struct AgentTaskSkip {
 /// 시간 초과는 조회 시점에 판단하므로 이 이벤트에 포함하지 않는다.
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct AgentBarrierClosed {
-    pub workspace_id: u32,
     /// barrier 이름. 만든 쪽이 정하는 식별자다.
     pub name: String,
     /// 닫힐 때 요구된 신호 수.
@@ -767,7 +766,6 @@ mod tests {
     #[test]
     fn a_closed_barrier_names_itself_and_the_count_it_needed() {
         let p = AgentBarrierClosed {
-            workspace_id: 1,
             name: "wave-1".into(),
             count_required: 4,
         };
@@ -775,7 +773,7 @@ mod tests {
         let back: serde_json::Value = serde_json::from_str(&s).unwrap();
         assert_eq!(back["name"], "wave-1");
         assert_eq!(back["count_required"], 4);
-        assert_eq!(back["workspace_id"], 1);
+        assert!(back.get("workspace_id").is_none());
     }
 }
 

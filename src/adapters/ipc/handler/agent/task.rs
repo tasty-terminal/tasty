@@ -18,7 +18,17 @@ use tasty_task_runtime::task::{task_phase, task_phase_with_handle};
 
 use super::super::memory::mark_durability;
 use super::task_graph_view::{graph_response, workflow_response, workflow_summary_json};
-use super::{agent_err_to_response, now_ms, reply_task, task_id_param, workspace_id_param};
+use super::{agent_err_to_response, now_ms, reply_task, task_id_param};
+
+/// 요청의 명령(`command` 와 inline fallback 의 명령)에 적힌 `workspace_id` 의 자리. 없으면 없다.
+fn command_workspace_key(params: &Value) -> Option<&'static str> {
+    if params.pointer("/command/workspace_id").is_some() {
+        return Some("command.workspace_id");
+    }
+    params
+        .pointer("/on_failure/inline/command/workspace_id")
+        .map(|_| "on_failure.inline.command.workspace_id")
+}
 
 pub fn handle_task_create(
     core: &AppServices,
@@ -27,7 +37,7 @@ pub fn handle_task_create(
     id: Value,
     params: &Value,
 ) -> JsonRpcResponse {
-    let workspace_id = match workspace_id_param(params, &id) {
+    let workspace_id = match super::submit_workspace(core, params, &id) {
         Ok(w) => w,
         Err(e) => return e,
     };
@@ -35,6 +45,15 @@ pub fn handle_task_create(
         Some(s) => s.to_string(),
         None => return JsonRpcResponse::invalid_params(id, "Missing required 'name'"),
     };
+    if let Some(at) = command_workspace_key(params) {
+        return JsonRpcResponse::invalid_params(
+            id,
+            format!(
+                "'{at}' is not accepted: every task runs in the workflow workspace of this host, \
+                 so a command names no workspace"
+            ),
+        );
+    }
     let command: TaskCommand = match params.get("command") {
         Some(v) => match serde_json::from_value(v.clone()) {
             Ok(c) => c,
@@ -83,6 +102,8 @@ pub fn handle_task_create(
         now_ms: now_ms(),
     };
     let scope = engine.task_scope.clone();
+    // 호스트 러너가 켜져 있으면 이 workspace 를 지정한 task 도 러너가 돌린다.
+    core.tasks.ensure_runner(&scope, workspace_id);
     reply_task(
         core,
         id,
@@ -236,7 +257,8 @@ pub fn handle_task_list(
     id: Value,
     params: &Value,
 ) -> JsonRpcResponse {
-    let workspace_id = match workspace_id_param(params, &id) {
+    // 주지 않으면 호스트 전체의 task 를 낸다(지정한 workspace 가 지금 없는 것 포함).
+    let workspace_id = match optional_workspace_id_param(params, &id) {
         Ok(w) => w,
         Err(e) => return e,
     };
@@ -248,10 +270,17 @@ pub fn handle_task_list(
         id,
         params,
         move |tx| {
-            let list = tx.task_list(&scope, workspace_id)?;
-            let handles = tx.stored_handle_ids(workspace_id);
-            let runner = tx.runner_status(&scope, workspace_id);
-            let runs = tx.task_run_memberships(&scope, workspace_id, &list)?;
+            let mut list = Vec::new();
+            let mut handles = std::collections::HashSet::new();
+            for workspace in super::designated_workspaces(tx, &scope, workspace_id)? {
+                list.extend(tx.task_list(&scope, workspace)?);
+                handles.extend(tx.stored_handle_ids(workspace));
+            }
+            let runner = match workspace_id {
+                Some(workspace) => tx.runner_status(&scope, workspace),
+                None => tx.host_runner_status(&scope),
+            };
+            let runs = tx.task_run_memberships(&scope, &list)?;
             Ok((list, handles, runner, runs))
         },
         move |_, id, (mut tasks, handles, runner, runs)| {
@@ -352,10 +381,6 @@ pub fn handle_task_get(
     id: Value,
     params: &Value,
 ) -> JsonRpcResponse {
-    let workspace_id = match workspace_id_param(params, &id) {
-        Ok(w) => w,
-        Err(e) => return e,
-    };
     let task_id = match task_id_param(params, &id) {
         Ok(t) => t,
         Err(e) => return e,
@@ -366,6 +391,13 @@ pub fn handle_task_get(
         id,
         params,
         move |tx| {
+            // task 는 id 만으로 찾는다. 지정한 workspace 가 지금 없어도 읽힌다.
+            // 없는 task 만 not found 다. 기록을 읽지 못한 오류는 그대로 올린다.
+            let workspace_id = match tx.task_workspace(&task_id) {
+                Ok(workspace_id) => workspace_id,
+                Err(tasty_agent::AgentError::TaskNotFound(_)) => return Ok(Err(task_id.clone())),
+                Err(error) => return Err(error),
+            };
             let Some((t, revision)) = tx.task_get_with_revision(&scope, workspace_id, &task_id)?
             else {
                 return Ok(Err(task_id.clone()));
@@ -377,7 +409,7 @@ pub fn handle_task_get(
                 None
             };
             let run = tx
-                .task_run_memberships(&scope, workspace_id, std::slice::from_ref(&t))?
+                .task_run_memberships(&scope, std::slice::from_ref(&t))?
                 .remove(&t.id);
             Ok(Ok(StoredTask {
                 task: t,
@@ -442,10 +474,6 @@ pub fn handle_task_cancel(
     id: Value,
     params: &Value,
 ) -> JsonRpcResponse {
-    let workspace_id = match workspace_id_param(params, &id) {
-        Ok(w) => w,
-        Err(e) => return e,
-    };
     let task_id = match task_id_param(params, &id) {
         Ok(t) => t,
         Err(e) => return e,
@@ -455,7 +483,10 @@ pub fn handle_task_cancel(
         core,
         id,
         params,
-        move |tx| tx.task_cancel(&scope, workspace_id, &task_id, now_ms()),
+        move |tx| {
+            let workspace_id = tx.task_workspace(&task_id)?;
+            tx.task_cancel(&scope, workspace_id, &task_id, now_ms())
+        },
         |core, id, (task, cascaded)| {
             mark_durability(
                 core,
@@ -478,10 +509,6 @@ pub fn handle_task_retry(
     id: Value,
     params: &Value,
 ) -> JsonRpcResponse {
-    let workspace_id = match workspace_id_param(params, &id) {
-        Ok(w) => w,
-        Err(e) => return e,
-    };
     let task_id = match task_id_param(params, &id) {
         Ok(t) => t,
         Err(e) => return e,
@@ -495,7 +522,10 @@ pub fn handle_task_retry(
         core,
         id,
         params,
-        move |tx| tx.task_retry(&scope, workspace_id, &task_id, reset_downstream, now_ms()),
+        move |tx| {
+            let workspace_id = tx.task_workspace(&task_id)?;
+            tx.task_retry(&scope, workspace_id, &task_id, reset_downstream, now_ms())
+        },
         |core, id, task| {
             mark_durability(
                 core,
@@ -519,10 +549,6 @@ pub fn await_task_blocking(
 ) -> JsonRpcResponse {
     use tasty_task_runtime::task_waker::AwaitOutcome;
 
-    let workspace_id = match workspace_id_param(params, &rpc_id) {
-        Ok(w) => w,
-        Err(e) => return e,
-    };
     let task_id = match task_id_param(params, &rpc_id) {
         Ok(t) => t,
         Err(e) => return e,
@@ -531,6 +557,10 @@ pub fn await_task_blocking(
         p_try!(params::opt_int::<u64>(params, "timeout_ms", &rpc_id))
             .unwrap_or(DEFAULT_TASK_AWAIT_TIMEOUT_MS),
     );
+    // task 는 id 만으로 찾는다. 지정한 workspace 가 지금 없어도 기다릴 수 있다.
+    let Some(workspace_id) = awaiter.task_workspace(&task_id) else {
+        return JsonRpcResponse::success(rpc_id, json!({ "outcome": "not_found" }));
+    };
 
     let outcome = awaiter.await_terminal(workspace_id, &task_id, timeout_ms);
     match outcome {
@@ -562,22 +592,8 @@ pub fn await_task_blocking(
     }
 }
 
-/// 요청 workspace를 가진 engine이 없으면 다른 허브에서 기다리지 않고 라우터와 같은 대상 없음 오류로 답한다.
-pub(crate) fn unowned_await_workspace(rpc_id: Value, workspace_id: u32) -> JsonRpcResponse {
-    JsonRpcResponse::invalid_params(
-        rpc_id,
-        crate::core::request_target::unowned_target_message(
-            crate::core::request_target::ResourceId {
-                kind: crate::core::request_target::Kind::Workspace,
-                id: u64::from(workspace_id),
-            },
-            "agent.task_await",
-        ),
-    )
-}
-
 /// 메인 루프를 막지 않도록 워커에서 완료를 기다린다.
-/// GUI와 헤드리스의 engine 선택 방식이 달라, 호출자가 소유 engine의 대기 계약을 먼저 고른다.
+/// 호출자가 호스트 작업 범위의 대기 계약을 넘긴다.
 pub(crate) fn spawn_task_await(
     awaiter: tasty_task_runtime::TaskAwaiter,
     rpc_id: Value,
@@ -598,7 +614,7 @@ pub fn handle_task_graph(
     id: Value,
     params: &Value,
 ) -> JsonRpcResponse {
-    let workspace_id = match workspace_id_param(params, &id) {
+    let workspace_id = match super::workspace_or_workflow(core, params, &id) {
         Ok(w) => w,
         Err(e) => return e,
     };
@@ -623,7 +639,7 @@ pub fn handle_task_graph(
     )
 }
 
-/// workspace_id를 생략하면 현재 모든 workspace를 조회한다. 잘못된 타입은 거절한다.
+/// workspace_id를 생략하면 호스트 전체를 조회한다. 잘못된 타입은 거절한다.
 fn optional_workspace_id_param(params: &Value, id: &Value) -> Result<Option<u32>, JsonRpcResponse> {
     crate::adapters::ipc::handler::pipeline::params::optional_u32(params, "workspace_id", id)
 }
@@ -654,13 +670,6 @@ pub fn handle_workflow_list(
     };
 
     let scope = engine.task_scope.clone();
-    let workspaces = crate::app::task_completion::workflow_workspaces(
-        engine
-            .workspaces()
-            .into_iter()
-            .map(|workspace| workspace.id),
-        workspace_id,
-    );
     // 멱등 키로 접수한 실행을 찾는다(제출 응답을 잃은 호출자). 없거나 null 이면 키 필터 없이
     // 목록을 낸다. 문자열이 아닌 값을 무시하면 거르지 않은 목록이 나가므로 거절한다.
     let request_key = match params.get("request_key") {
@@ -677,7 +686,7 @@ pub fn handle_workflow_list(
             id,
             params,
             super::workflow_run::RunKeyQuery {
-                workspaces,
+                requested: workspace_id,
                 key,
                 include_tasks,
                 created_by,
@@ -688,8 +697,11 @@ pub fn handle_workflow_list(
         core,
         id,
         params,
-        move |tx| tx.workflow_list(&scope, &workspaces),
-        move |_, id, workflows: Vec<tasty_agent::WorkflowSummary>| {
+        move |tx| {
+            let workspaces = super::designated_workspaces(tx, &scope, workspace_id)?;
+            tx.workflow_list(&scope, &workspaces)
+        },
+        move |core, id, workflows: Vec<tasty_agent::WorkflowSummary>| {
             let workflows = match created_by {
                 Some(surface) => tasty_agent::workflows_created_by(workflows, surface),
                 None => workflows,
@@ -698,15 +710,18 @@ pub fn handle_workflow_list(
                 .iter()
                 .map(|d| workflow_summary_json(d, include_tasks))
                 .collect();
-            JsonRpcResponse::success(
-                id,
-                json!({
-                    "total": rendered.len(),
-                    "attention":workflows.iter().flat_map(|w|&w.attention).collect::<Vec<_>>(),
-                    "workflows": rendered,
-                    // 삭제된 workspace에 남은 작업은 이 목록에 포함되지 않는다.
-                    "scope": "live_workspaces",
-                }),
+            super::with_legacy_notice(
+                core,
+                JsonRpcResponse::success(
+                    id,
+                    json!({
+                        "total": rendered.len(),
+                        "attention":workflows.iter().flat_map(|w|&w.attention).collect::<Vec<_>>(),
+                        "workflows": rendered,
+                        // 지정한 workspace 가 지금 없는 workflow 도 든다.
+                        "scope": "host",
+                    }),
+                ),
             )
         },
     )
@@ -734,17 +749,16 @@ pub fn handle_workflow_get(
         .to_string();
 
     let scope = engine.task_scope.clone();
-    let workspaces = crate::app::task_completion::workflow_workspaces(
-        engine
-            .workspaces()
-            .into_iter()
-            .map(|workspace| workspace.id),
-        workspace_id,
-    );
     if let Some(run_id) = workflow_id.strip_prefix("w:") {
         let run_id = run_id.to_string();
         return super::workflow_run::reply_run_get(
-            core, engine, id, params, workspaces, run_id, format,
+            core,
+            engine,
+            id,
+            params,
+            workspace_id,
+            run_id,
+            format,
         );
     }
     reply_task(
@@ -752,6 +766,7 @@ pub fn handle_workflow_get(
         id,
         params,
         move |tx| {
+            let workspaces = super::designated_workspaces(tx, &scope, workspace_id)?;
             Ok(match tx.workflow_get(&scope, &workspaces, &workflow_id)? {
                 Some((workflow, list)) => {
                     let runner = tx.runner_status(&scope, workflow.workspace_id);
@@ -778,7 +793,7 @@ pub fn handle_task_reduce(
     id: Value,
     params: &Value,
 ) -> JsonRpcResponse {
-    let workspace_id = match workspace_id_param(params, &id) {
+    let workspace_id = match super::workspace_or_workflow(core, params, &id) {
         Ok(w) => w,
         Err(e) => return e,
     };
@@ -831,7 +846,8 @@ pub fn handle_task_reduce(
     )
 }
 
-/// workspace 러너를 시작·중지하거나 상태를 조회한다. 이미 시작/중지된 경우는 그대로 둔다.
+/// 호스트 러너를 시작·중지하거나 상태를 조회한다. 러너는 호스트에 하나이고 workspace 를 받지 않는다.
+/// 이미 시작/중지된 경우는 그대로 둔다.
 /// stop 은 정지를 요청하고 바로 응답한다. 러너가 아직 끝나지 않았으면 `state` 가 `stopping` 이다.
 /// 상태 조회 실패 시 카운트는 null이고 store_error에 원인을 담는다.
 pub fn handle_task_run(
@@ -841,26 +857,18 @@ pub fn handle_task_run(
     id: Value,
     params: &Value,
 ) -> JsonRpcResponse {
-    let workspace_id = match workspace_id_param(params, &id) {
-        Ok(w) => w,
-        Err(e) => return e,
-    };
     let action = params
         .get("action")
         .and_then(|v| v.as_str())
         .unwrap_or("status");
     match action {
-        "start" => {
-            core.tasks.runner_start(engine.task_scope, workspace_id);
-        }
+        "start" => return start_host_runner(core, engine, id, params),
         "stop" => {
             // 메인 스레드에서 러너 join 을 기다리지 않는다. 러너 tick 은 Custom dispatch 마다 메인 스레드의
             // 응답을 기다리므로, 여기서 기다리면 서로를 기다린다. poll 은 끝난 worker 만 join 하는
             // 비차단 확인이라, 이미 끝난 worker(crash 포함)는 여기서 회수되어 응답이 stopped 가 된다.
             // 아직 도는 worker 는 끝날 때까지 state "stopping" 이고 메인 루프의 poll_runner_stops 가 회수한다.
-            core.tasks
-                .request_stop_workspace(engine.task_scope, workspace_id)
-                .poll();
+            core.tasks.host_runner_stop(engine.task_scope).poll();
         }
         "status" => {}
         other => {
@@ -875,8 +883,37 @@ pub fn handle_task_run(
         core,
         id,
         params,
-        move |tx| Ok(tx.runner_status(&scope, workspace_id)),
+        move |tx| Ok(tx.host_runner_status(&scope)),
         |_, id, status| JsonRpcResponse::success(id, runner_status_value(&status)),
+    )
+}
+
+/// 호스트 러너를 켜고 상태를 답한다. 켜는 일은 요청을 받은 자리에서 끝낸다. 그래야 답이 오기 전에 온
+/// 제출이 러너를 얻고, 답이 오기 전에 온 stop 이 뒤늦은 시작에 덮이지 않는다. task 를 지정받은 다른
+/// workspace 는 저장소 순서 안에서 읽어, 그때도 켜져 있으면 더한다.
+fn start_host_runner(
+    core: &AppServices,
+    engine: &mut EngineMut<'_>,
+    id: Value,
+    params: &Value,
+) -> JsonRpcResponse {
+    let scope = engine.task_scope.clone();
+    let starting = scope.clone();
+    core.tasks.host_runner_start(&scope);
+    reply_task(
+        core,
+        id,
+        params,
+        move |tx| Ok((tx.task_workspaces(&scope), tx.host_task_counts(&scope))),
+        move |core, id, (workspaces, counts)| {
+            let workspaces = workspaces.unwrap_or_else(|error| {
+                tracing::warn!(%error, "task runner start: tasks not listed; a workspace starts its runner at its next submit");
+                Vec::new()
+            });
+            core.tasks.host_runner_cover(&starting, &workspaces);
+            let status = core.tasks.host_runner_status_with(counts);
+            JsonRpcResponse::success(id, runner_status_value(&status))
+        },
     )
 }
 
@@ -892,10 +929,6 @@ pub fn handle_task_set_result(
     id: Value,
     params: &Value,
 ) -> JsonRpcResponse {
-    let workspace_id = match workspace_id_param(params, &id) {
-        Ok(w) => w,
-        Err(e) => return e,
-    };
     let task_id = match task_id_param(params, &id) {
         Ok(t) => t,
         Err(e) => return e,
@@ -950,7 +983,10 @@ pub fn handle_task_set_result(
         core,
         id,
         params,
-        move |tx| tx.task_complete(&scope, workspace_id, &task_id, completion.clone(), now_ms()),
+        move |tx| {
+            let workspace_id = tx.task_workspace(&task_id)?;
+            tx.task_complete(&scope, workspace_id, &task_id, completion.clone(), now_ms())
+        },
         |core, id, receipt| {
             mark_durability(
                 core,
@@ -976,10 +1012,6 @@ pub fn handle_task_delete(
     id: Value,
     params: &Value,
 ) -> JsonRpcResponse {
-    let workspace_id = match workspace_id_param(params, &id) {
-        Ok(w) => w,
-        Err(e) => return e,
-    };
     let task_id = match task_id_param(params, &id) {
         Ok(t) => t,
         Err(e) => return e,
@@ -998,6 +1030,7 @@ pub fn handle_task_delete(
         id,
         params,
         move |tx| {
+            let workspace_id = tx.task_workspace(&task_id)?;
             tx.task_delete(
                 &scope,
                 workspace_id,
@@ -1033,7 +1066,7 @@ pub fn handle_task_purge(
     id: Value,
     params: &Value,
 ) -> JsonRpcResponse {
-    let workspace_id = match workspace_id_param(params, &id) {
+    let workspace_id = match super::workspace_or_workflow(core, params, &id) {
         Ok(w) => w,
         Err(e) => return e,
     };
@@ -1287,7 +1320,6 @@ mod graph_edge_tests {
             name: name.to_string(),
             command: TaskCommand::Run {
                 command: vec!["true".to_string()],
-                workspace_id: 1,
                 cwd: None,
             },
             depends_on: Vec::new(),
@@ -1590,7 +1622,6 @@ mod state_filter_tests {
             name: id.to_string(),
             command: TaskCommand::Run {
                 command: vec!["true".to_string()],
-                workspace_id: 1,
                 cwd: None,
             },
             depends_on: Vec::new(),
@@ -1712,7 +1743,6 @@ mod purge_state_filter_tests {
                     name: name.to_string(),
                     command: TaskCommand::Run {
                         command: vec!["true".to_string()],
-                        workspace_id: 1,
                         cwd: None,
                     },
                     depends_on: Vec::new(),

@@ -28,8 +28,29 @@ fn rows(host: &Host, method: &str, fields: &[&str]) -> Vec<Value> {
     rows
 }
 
+/// workflow workspace 를 뺀 workspace 목록. 그 workspace 는 호스트가 만들어 두는 것이라 따로 센다.
 fn workspaces(host: &Host) -> Vec<Value> {
-    rows(host, "workspace.list", &["id", "name"])
+    let workflow = workflow_workspace(host);
+    let mut rows = rows(host, "workspace.list", &["id", "name"]);
+    rows.retain(|row| row["id"].as_u64() != workflow);
+    rows
+}
+
+/// 호스트의 workflow workspace. 화면이 있는 호스트는 그 workspace 를 창 없이 따로 두므로 목록에 없다.
+fn workflow_workspace(host: &Host) -> Option<u64> {
+    let list = host.call("workspace.list", json!({}));
+    list.as_array()
+        .unwrap_or_else(|| panic!("workspace.list: {list}"))
+        .iter()
+        .find(|row| row["workflow"] == true)
+        .and_then(|row| row["id"].as_u64())
+}
+
+/// workflow workspace 에 속한 줄을 뺀다.
+fn outside_workflow(host: &Host, mut rows: Vec<Value>) -> Vec<Value> {
+    let workflow = workflow_workspace(host);
+    rows.retain(|row| row["workspace_id"].as_u64() != workflow);
+    rows
 }
 
 fn create_workspace(host: &Host, name: &str) -> u64 {
@@ -62,8 +83,8 @@ fn a_restarted_host_restores_every_workspace_and_surface() {
     create_workspace(&host, "alpha");
     create_workspace(&host, "beta");
     let saved = workspaces(&host);
-    let surfaces = rows(&host, "surface.list", &["id", "workspace_id"]);
-    let panes = rows(&host, "pane.list", &["id", "workspace_id"]);
+    let surfaces = outside_workflow(&host, rows(&host, "surface.list", &["id", "workspace_id"]));
+    let panes = outside_workflow(&host, rows(&host, "pane.list", &["id", "workspace_id"]));
     assert_eq!(saved.len(), 3, "{saved:?}");
     assert_eq!(surfaces.len(), 3, "{surfaces:?}");
 
@@ -71,10 +92,13 @@ fn a_restarted_host_restores_every_workspace_and_surface() {
 
     eventually("every workspace is restored", || workspaces(&host) == saved);
     assert_eq!(
-        rows(&host, "surface.list", &["id", "workspace_id"]),
+        outside_workflow(&host, rows(&host, "surface.list", &["id", "workspace_id"])),
         surfaces
     );
-    assert_eq!(rows(&host, "pane.list", &["id", "workspace_id"]), panes);
+    assert_eq!(
+        outside_workflow(&host, rows(&host, "pane.list", &["id", "workspace_id"])),
+        panes
+    );
     let slot = host.call("system.info", json!({}))["layout_slot"].clone();
 
     // 두 번째 재시작도 같은 슬롯에서 같은 구성을 복원한다.
@@ -98,8 +122,8 @@ fn a_restarted_host_keeps_the_runner_off_and_does_not_run_the_task_again() {
                   [ -e \"$0/go\" ] && exit 0; sleep 0.1; done; exit 1";
     let task = host.call(
         "agent.task_create",
-        json!({"workspace_id":ws,"name":"long",
-            "command":{"kind":"run","workspace_id":ws,"command":["sh","-c",script,dir]}}),
+        json!({"name":"long",
+            "command":{"kind":"run","command":["sh","-c",script,dir]}}),
     )["id"]
         .as_str()
         .expect("task id")
@@ -118,7 +142,7 @@ fn a_restarted_host_keeps_the_runner_off_and_does_not_run_the_task_again() {
     eventually("the workspace is restored", || {
         workspaces(&host).iter().any(|row| row["id"] == ws)
     });
-    let list = host.call("agent.task_list", json!({"workspace_id":ws}));
+    let list = host.call("agent.task_list", json!({}));
     assert_eq!(list["runner"]["running"], false, "{list}");
     assert_eq!(task_state(&|m, p| host.call(m, p), ws, &task), "running");
 
@@ -129,6 +153,113 @@ fn a_restarted_host_keeps_the_runner_off_and_does_not_run_the_task_again() {
         task_state(&|m, p| host.call(m, p), ws, &task) == "unknown"
     });
     assert_eq!(runs(), 1);
+}
+
+/// 호스트는 workflow workspace 하나를 갖는다. 닫을 수 없고, 다시 시작한 뒤에도 같은 workspace 다.
+#[test]
+fn the_workflow_workspace_refuses_to_close_and_is_the_same_after_a_restart() {
+    let mut host = Host::start();
+    let mut workflow = None;
+    eventually("the host has a workflow workspace", || {
+        workflow = workflow_workspace(&host);
+        workflow.is_some()
+    });
+    let workflow = workflow.expect("workflow workspace");
+
+    let refusal = host.refusal("workspace.close", json!({"id": workflow}));
+    assert!(refusal.contains("is the workflow workspace"), "{refusal}");
+    assert_eq!(workflow_workspace(&host), Some(workflow));
+
+    // 제출한 task 는 그 workspace 를 기록에 갖는다.
+    let task = host.call(
+        "agent.task_create",
+        json!({"name":"noop","command":{"kind":"run","command":["true"]}}),
+    )["id"]
+        .as_str()
+        .expect("task id")
+        .to_string();
+    let stored = host.call("agent.task_get", json!({"id":task}));
+    assert_eq!(stored["workspace_id"].as_u64(), Some(workflow), "{stored}");
+
+    restart(&mut host);
+
+    eventually("the same workflow workspace is back", || {
+        workflow_workspace(&host) == Some(workflow)
+    });
+}
+
+/// 호스트가 저절로 만드는 workflow workspace 의 첫 터미널에는 `general.startup_command` 를 보내지
+/// 않는다. 사용자가 그 workspace 안에서 연 터미널은 다른 터미널과 같이 받는다.
+#[test]
+fn the_startup_command_does_not_run_in_the_first_terminal_of_the_workflow_workspace() {
+    let mut host = Host::start();
+    host.crash();
+    // 저장된 구성 없이 시작해, 첫 workspace 와 workflow workspace 가 모두 이번 시작에서 만들어지게 한다.
+    let ran = host.tasty_home().join_local("startup-ran");
+    let config = host.tasty_home().join_local("config.toml");
+    let text = std::fs::read_to_string(&config).expect("config");
+    let command = format!("echo $TASTY_SURFACE_ID >> {}", ran.display());
+    let mut text = text;
+    for (from, to) in [
+        (
+            "restore_layout = true",
+            "restore_layout = false".to_string(),
+        ),
+        (
+            "startup_command = \"\"",
+            format!("startup_command = {command:?}"),
+        ),
+    ] {
+        assert!(text.contains(from), "the config has no `{from}`: {text}");
+        text = text.replace(from, &to);
+    }
+    std::fs::write(&config, text).expect("config");
+    host.boot();
+
+    let ran_in = || -> Vec<u64> {
+        std::fs::read_to_string(&ran)
+            .unwrap_or_default()
+            .lines()
+            .filter_map(|line| line.trim().parse().ok())
+            .collect()
+    };
+    let mut workflow = None;
+    eventually("the host has a workflow workspace", || {
+        workflow = workflow_workspace(&host);
+        workflow.is_some()
+    });
+    let workflow = workflow.expect("workflow workspace");
+    let surfaces = rows(&host, "surface.list", &["id", "workspace_id"]);
+    let first_of = |workspace: Option<u64>, inside: bool| -> u64 {
+        surfaces
+            .iter()
+            .find(|row| (row["workspace_id"].as_u64() == workspace) == inside)
+            .and_then(|row| row["id"].as_u64())
+            .unwrap_or_else(|| panic!("no such surface: {surfaces:?}"))
+    };
+    let (ordinary, automatic) = (
+        first_of(Some(workflow), false),
+        first_of(Some(workflow), true),
+    );
+    eventually("the ordinary first terminal ran the command", || {
+        ran_in().contains(&ordinary)
+    });
+
+    // 그 workspace 안에서 직접 연 터미널은 명령을 받는다. 먼저 만들어진 첫 터미널이 받았다면 이보다 앞서
+    // 적혔을 것이다.
+    let pane = rows(&host, "pane.list", &["id", "workspace_id"])
+        .iter()
+        .find(|row| row["workspace_id"].as_u64() == Some(workflow))
+        .and_then(|row| row["id"].as_u64())
+        .expect("the pane of the workflow workspace");
+    let opened = host.call("tab.create", json!({"pane_id": pane}));
+    let opened = opened["surface_id"]
+        .as_u64()
+        .unwrap_or_else(|| panic!("tab.create: {opened}"));
+    eventually("the terminal opened by hand ran the command", || {
+        ran_in().contains(&opened)
+    });
+    assert!(!ran_in().contains(&automatic), "{:?}", ran_in());
 }
 
 /// `general.restore_layout` 을 끄면 저장된 구성을 복원하지 않고 workspace 하나로 시작한다.
@@ -145,6 +276,10 @@ fn a_host_with_restore_turned_off_starts_without_the_saved_workspaces() {
     let after = workspaces(&host);
     assert_eq!(after.len(), 1, "{after:?}");
     assert!(after.iter().all(|row| row["id"] != alpha), "{after:?}");
+    // workflow workspace 는 내용 없이 다시 생긴다.
+    eventually("the host has a workflow workspace again", || {
+        workflow_workspace(&host).is_some()
+    });
 }
 
 /// 호스트를 띄워 실패로 끝나기를 기다리고 stderr 끝을 돌려준다. 준비를 알리는 포트 파일은 생기지 않아야 한다.

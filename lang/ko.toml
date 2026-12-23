@@ -2323,7 +2323,6 @@ workflow_def_no_name = "정의에 `name` 이 없습니다. --name 으로 이름�
 workflow_def_not_found = "'{}' 에 맞는 저장된 워크플로 정의가 없습니다. `tasty agent workflow-def-list` 로 확인하세요."
 workflow_def_delete_needs_version = "'{}@VERSION' 으로 버전을 적거나, 모든 버전을 지우려면 --all 을 붙이세요."
 inputs_empty = "오류: --inputs에 작업 ID가 하나 이상 필요합니다"
-command_workspace_id_overridden = "--command JSON의 workspace_id({})가 --workspace 값({})과 달라 {} 값으로 변경했습니다"
 flag_file_read_failed = "오류: {} 파일을 읽지 못했습니다 ({} 옵션에 사용): {}"
 flag_not_json = "오류: {} 옵션 값을 JSON으로 읽을 수 없습니다: {}"
 purge_filter_required = "오류: --states 또는 --older-than-ms를 지정하세요. 워크스페이스의 모든 작업을 조건 없이 삭제할 수 없습니다."
@@ -2707,7 +2706,7 @@ stalled = "러너 정지 · 대기 {} 개"
 crashed = "러너 비정상 종료 · 대기 {} 개"
 resume_hint_lead = "재개:"
 # 사용자가 셸에 붙여 넣는 명령이므로 번역하지 않는다.
-resume_hint_command = "tasty agent task-run --workspace <N> --action start"
+resume_hint_command = "tasty agent task-run --action start"
 
 [workflow.zoom]
 in = "확대"
@@ -2724,14 +2723,14 @@ lead = "순환 의존성 발견 — 러너가 작업 {}개를 진행하지 못�
 
 [workflow.empty]
 none = "이 워크스페이스에 작업이 없습니다"
-none_hint = "생성: `tasty agent task-create --workspace {} ...`"
+none_hint = "생성: `tasty agent task-create ...`"
 missing = "워크플로를 찾을 수 없습니다: {}"
 missing_hint = "삭제되었을 수 있습니다. 헤더에서 다른 워크플로를 선택하세요."
 
 [workflow.popup]
 # workflow 목록 popup 의 검색 무매치. 자리표시자는 검색어다.
 no_match = "“{}” 검색어와 일치하는 워크플로 없음"
-no_match_hint = "필터를 지우거나 범위를 모든 워크스페이스로 넓히세요."
+no_match_hint = "필터를 지우세요."
 no_match_filtered = "현재 필터와 일치하는 워크플로 없음"
 
 [workflow.status]
@@ -2941,7 +2940,6 @@ status_any = "모든 상태"
 # 자리표시자는 선택한 상태 개수다.
 status_some = "{}개 상태"
 status_all = "상태 전체"
-this_workspace_only = "이 워크스페이스만"
 row_meta = "{} · {}"
 count = "{} / {} 워크플로"
 close = "닫기"
@@ -6683,17 +6681,14 @@ help = "ipc_calls 의 상위 항목 개수 (기본값: 10)"
 about = "에이전트 작업·barrier·자원 풀·reducer·호출 비율 제한을 관리합니다"
 
 [cli.help._root.agent.task-create]
-about = "워크스페이스에 작업을 만들되 바로 실행하지는 않습니다"
-long = "워크스페이스에 작업을 만들되 바로 실행하지는 않습니다.\n\n`task-run --action start`로 워크스페이스의 러너를 직접 시작해야 합니다. 호스트 부팅만으로 러너가 시작되지는 않습니다. 러너가 없으면 Ready 작업이 대기 상태에 남고 task-await는 시간 초과될 수 있습니다."
-
-[cli.help._root.agent.task-create.arg.workspace_id]
-help = "워크스페이스 id (포커스 무관 — 필수)"
+about = "작업을 만들되 바로 실행하지는 않습니다"
+long = "작업을 만들되 바로 실행하지는 않습니다.\n\n`task-run --action start`로 작업 러너를 직접 시작해야 합니다. 호스트 부팅만으로 러너가 시작되지는 않습니다. 러너가 없으면 Ready 작업이 대기 상태에 남고 task-await는 시간 초과될 수 있습니다."
 
 [cli.help._root.agent.task-create.arg.name]
 help = "표시 이름"
 
 [cli.help._root.agent.task-create.arg.command]
-help = "작업 명령의 JSON입니다(예: `{\"kind\":\"run\",\"command\":[\"cargo\",\"build\"]}`). `workspace_id`를 생략하면 `--workspace` 값으로 채웁니다. 두 값이 다르면 `--workspace`를 사용하고 경고합니다. JSON을 직접 지정하거나 `@path/to/file.json`으로 읽을 수 있습니다."
+help = "작업 명령의 JSON입니다(예: `{\"kind\":\"run\",\"command\":[\"cargo\",\"build\"]}`). JSON을 직접 지정하거나 `@path/to/file.json`으로 읽을 수 있습니다."
 
 [cli.help._root.agent.task-create.arg.depends_on]
 help = "쉼표로 구분한 선행 task id 목록"
@@ -6709,10 +6704,7 @@ help = "나중에 task-create --on-failure fallback:<this-id>로 본 작업과 �
 
 [cli.help._root.agent.task-graph-submit]
 about = "타입 계약(contract_version 2) 작업 그래프를 한 번에 제출합니다"
-long = "타입 계약(contract_version 2) 작업 그래프를 한 번에 제출합니다.\n\n먼저 그래프 전체를 검증합니다. id, 참조, 입력 binding, 타입, 매핑, fallback, 순환을 확인합니다. 검증에 실패한 그래프는 아무것도 저장하지 않으며, 오류에는 작업과 제출한 그래프 안의 JSON Pointer 위치가 나옵니다. 올바른 그래프는 한꺼번에 저장하고 활성화하므로 모든 작업이 저장되기 전에는 어떤 작업도 실행되지 않습니다. `workspace_id`가 없는 run·agent 명령(inline fallback 명령 포함)에는 `--workspace` 값을 채웁니다. 다른 종류의 명령에는 이 필드가 없어 그대로 보냅니다."
-
-[cli.help._root.agent.task-graph-submit.arg.workspace_id]
-help = "워크스페이스 id (포커스 무관 — 필수)"
+long = "타입 계약(contract_version 2) 작업 그래프를 한 번에 제출합니다.\n\n먼저 그래프 전체를 검증합니다. id, 참조, 입력 binding, 타입, 매핑, fallback, 순환을 확인합니다. 검증에 실패한 그래프는 아무것도 저장하지 않으며, 오류에는 작업과 제출한 그래프 안의 JSON Pointer 위치가 나옵니다. 올바른 그래프는 한꺼번에 저장하고 활성화하므로 모든 작업이 저장되기 전에는 어떤 작업도 실행되지 않습니다."
 
 [cli.help._root.agent.task-graph-submit.arg.graph]
 help = "그래프 JSON입니다(`{\"contract_version\":2,\"types\":{..},\"tasks\":[..]}`). JSON을 직접 지정하거나 `@path/to/file.json`으로 읽을 수 있습니다."
@@ -6721,10 +6713,10 @@ help = "그래프 JSON입니다(`{\"contract_version\":2,\"types\":{..},\"tasks\
 help = "검증만 합니다. 아무것도 저장하거나 실행하지 않습니다"
 
 [cli.help._root.agent.task-list]
-about = "워크스페이스의 task 를 나열한다"
+about = "이 호스트의 작업을 나열합니다. 워크스페이스가 닫힌 작업도 포함합니다"
 
 [cli.help._root.agent.task-list.arg.workspace_id]
-help = "워크스페이스 id (포커스 무관 — 필수)"
+help = "한 워크스페이스에서 실행하는 작업으로 좁힙니다. 생략하면 이 호스트의 모든 작업"
 
 [cli.help._root.agent.task-list.arg.state]
 help = "상태로 거른다 (쉼표로 구분: waiting,ready,running,succeeded,failed,cancelled,skipped,unknown). 여러 상태를 주면 그중 아무거나 맞는 task 를 전부 낸다 (`--state waiting,ready,running` = 아직 안 끝난 task)"
@@ -6734,10 +6726,6 @@ help = "텍스트 대신 IPC 응답을 JSON 으로 출력한다"
 
 [cli.help._root.agent.task-get]
 about = "task 하나를 가져온다"
-
-[cli.help._root.agent.task-get.arg.workspace_id]
-help = "워크스페이스 id (포커스 무관 — 필수)"
-
 [cli.help._root.agent.task-get.arg.id]
 help = "task id"
 
@@ -6747,10 +6735,6 @@ help = "텍스트 대신 IPC 응답을 JSON 으로 출력한다. `typed_result.r
 [cli.help._root.agent.task-await]
 about = "task 가 종료 상태에 이를 때까지 기다린다 (블로킹). 응답의 `outcome`을 확인한다: 종료 코드 0은 작업 성공을 뜻하지 않는다"
 long = "task 가 종료 상태에 이를 때까지 기다린다 (블로킹). 응답의 `outcome`을 확인한다: 종료 코드 0은 작업 성공을 뜻하지 않는다.\n\n`--timeout-ms`를 생략하면 최대 10분 기다린다(잠정 기본값). `--timeout-ms 0`은 무기한 기다린다. 응답의 `outcome`은 `terminal`(`state`에 succeeded·failed 등), `timed_out`, `not_found` 중 하나다. 셋 다 종료 코드 0이므로 `outcome`을 먼저, 그다음 `state`를 읽는다. 루트 `--response-timeout-ms`는 CLI가 서버 응답을 기다리는 시간의 상한일 뿐 작업의 timeout이 아니다."
-
-[cli.help._root.agent.task-await.arg.workspace_id]
-help = "워크스페이스 id (포커스 무관 — 필수)"
-
 [cli.help._root.agent.task-await.arg.id]
 help = "기다릴 task id"
 
@@ -6759,19 +6743,11 @@ help = "이 밀리초가 지나면 기다리기를 포기한다. `0` = 무기한
 
 [cli.help._root.agent.task-cancel]
 about = "작업을 취소합니다. 후속 작업은 on_failure에 따라 처리합니다."
-
-[cli.help._root.agent.task-cancel.arg.workspace_id]
-help = "워크스페이스 id (포커스 무관 — 필수)"
-
 [cli.help._root.agent.task-cancel.arg.id]
 help = "취소할 task id"
 
 [cli.help._root.agent.task-retry]
 about = "Failed/Cancelled/Skipped/Unknown 인 task 를 다시 돌린다"
-
-[cli.help._root.agent.task-retry.arg.workspace_id]
-help = "워크스페이스 id (포커스 무관 — 필수)"
-
 [cli.help._root.agent.task-retry.arg.id]
 help = "다시 돌릴 task id"
 
@@ -6782,16 +6758,16 @@ help = "하류의 Skipped/Failed task 도 Waiting 으로 되돌린다. 타입 �
 about = "작업 DAG를 부모 ID 표, JSON 또는 Graphviz dot으로 출력합니다"
 
 [cli.help._root.agent.task-graph.arg.workspace_id]
-help = "워크스페이스 id (포커스 무관 — 필수)"
+help = "워크스페이스 id. 생략하면 이 호스트의 워크플로 워크스페이스입니다"
 
 [cli.help._root.agent.task-graph.arg.format]
 help = "형식: `table` | `json` | `dot`. 기본값: `table` (부모 ID 표). 표는 모든 간선의 출발점을 부모로 나열합니다. 간선 종류를 확인하려면 `json` 또는 `dot`을 사용하세요"
 
 [cli.help._root.agent.workflow-list]
-about = "등록된 작업의 워크플로 목록을 세 종류로 냅니다. 저장된 워크플로 실행(`workflow-submit`)에 속한 작업은 `run` 항목 하나가 됩니다. 나머지 가운데 같은 `metadata.workflow` 문자열을 가진 작업은 `keyed` 그룹으로 묶고, 그 나머지는 `depends_on` / `Fallback.task` / `Reduce.inputs` / `metadata.fallback_of` / v2 `bindings` / v2 `transitions` 연결을 방향과 무관하게 따라 `connected` 그룹으로 묶습니다. 저장되는 것은 실행뿐이고 나머지 둘은 계산한 결과입니다. `--workspace`를 생략하면 현재 있는 모든 워크스페이스를 조회합니다."
+about = "등록된 작업의 워크플로 목록을 세 종류로 냅니다. 저장된 워크플로 실행(`workflow-submit`)에 속한 작업은 `run` 항목 하나가 됩니다. 나머지 가운데 같은 `metadata.workflow` 문자열을 가진 작업은 `keyed` 그룹으로 묶고, 그 나머지는 `depends_on` / `Fallback.task` / `Reduce.inputs` / `metadata.fallback_of` / v2 `bindings` / v2 `transitions` 연결을 방향과 무관하게 따라 `connected` 그룹으로 묶습니다. 저장되는 것은 실행뿐이고 나머지 둘은 계산한 결과입니다. 목록은 이 호스트 전체이며 워크스페이스가 닫힌 워크플로도 포함합니다."
 
 [cli.help._root.agent.workflow-list.arg.workspace_id]
-help = "한 워크스페이스로 좁힌다. 생략하면 살아 있는 워크스페이스 전부"
+help = "한 워크스페이스에서 실행하는 워크플로로 좁힙니다. 생략하면 이 호스트의 모든 워크플로"
 
 [cli.help._root.agent.workflow-list.arg.include_tasks]
 help = "각 워크플로의 task id 목록(`task_ids`)도 함께 낸다"
@@ -6813,13 +6789,10 @@ help = "형식: `table` | `json` | `dot`. 기본값: `table` (부모 ID 표). �
 
 [cli.help._root.agent.workflow-submit]
 about = "저장되는 워크플로 실행을 제출합니다. 실행은 job 여러 개이고, job 하나는 task 그래프 하나이며, 필요한 job 이 모두 끝나고 시작 조건이 참이면 열립니다"
-long = "저장되는 워크플로 실행을 제출합니다. 실행은 job 여러 개이고, job 하나는 task 그래프 하나이며, 필요한 job 이 모두 끝나고 시작 조건이 참이면 열립니다.\n\n실행 전체를 먼저 검증하고 원자적 쓰기 한 번으로 저장합니다. 검증에 실패하면 아무것도 저장하지 않습니다. 앞선 job 이 없는 job 은 저장 직후 열립니다. `workspace_id` 가 없는 run·agent 명령에는 `task-graph-submit` 처럼 `--workspace` 를 넣습니다."
+long = "저장되는 워크플로 실행을 제출합니다. 실행은 job 여러 개이고, job 하나는 task 그래프 하나이며, 필요한 job 이 모두 끝나고 시작 조건이 참이면 열립니다.\n\n실행 전체를 먼저 검증하고 원자적 쓰기 한 번으로 저장합니다. 검증에 실패하면 아무것도 저장하지 않습니다. 앞선 job 이 없는 job 은 저장 직후 열립니다."
 
 [cli.help._root.agent.workflow-submit.arg.dry_run]
 help = "워크플로를 저장하거나 실행하지 않고 검증만 합니다"
-
-[cli.help._root.agent.workflow-submit.arg.workspace_id]
-help = "워크스페이스 id (포커스 무관 — 필수)"
 
 [cli.help._root.agent.workflow-submit.arg.file]
 help = "워크플로 JSON 파일. `-` 이면 표준 입력에서 읽는다"
@@ -6850,9 +6823,6 @@ about = "저장한 워크플로 정의를 실행합니다. `workflow-def-save` �
 
 [cli.help._root.agent.workflow-run.arg.dry_run]
 help = "워크플로를 저장하거나 실행하지 않고 검증만 합니다"
-
-[cli.help._root.agent.workflow-run.arg.workspace_id]
-help = "워크스페이스 ID (포커스와 무관, 필수)"
 
 [cli.help._root.agent.workflow-run.arg.definition]
 help = "저장한 정의를 `NAME` 또는 `NAME@VERSION` 으로 적는다. 버전을 생략하면 가장 최근에 저장한 것을 실행한다"
@@ -6904,10 +6874,6 @@ help = "그 이름의 저장된 버전을 모두 지운다"
 
 [cli.help._root.agent.workflow-delete]
 about = "끝난 워크플로 실행을 통째로 지웁니다(task, job 기록, 실행 기록). 실행의 task 는 하나씩 지울 수 없습니다"
-
-[cli.help._root.agent.workflow-delete.arg.workspace_id]
-help = "워크스페이스 id (포커스 무관 — 필수)"
-
 [cli.help._root.agent.workflow-delete.arg.run_id]
 help = "실행 id (`w-<ms>-<순번>`, 또는 워크플로 id `w:<실행 id>`)"
 
@@ -6921,7 +6887,7 @@ about = "워크플로의 report 를 낸다 — task 마다 저장된 상태에�
 help = "`workflow-list` 의 워크플로 id (`m:<metadata.workflow>` 또는 `c:<루트 task id>`)"
 
 [cli.help._root.agent.workflow-report.arg.workspace_id]
-help = "한 워크스페이스에서만 찾는다. 생략하면 살아 있는 모든 워크스페이스"
+help = "한 워크스페이스에서 실행하는 워크플로에서만 찾습니다. 생략하면 이 호스트의 모든 워크플로"
 
 [cli.help._root.agent.workflow-report.arg.task]
 help = "이 task 만"
@@ -6948,21 +6914,13 @@ help = "기록. 일반 텍스트이며 호출 한 번이 항목 하나다"
 about = "report 기록 방법을 출력한다"
 
 [cli.help._root.agent.task-run]
-about = "워크스페이스 러너를 시작·중지하거나 상태를 조회합니다. start를 반복해도 중복 실행하지 않습니다. 호스트는 부팅 시 저장 상태를 복구하지만 러너는 중지 상태로 둡니다"
-long = "워크스페이스 러너를 시작·중지하거나 상태를 조회합니다. start를 반복해도 중복 실행하지 않습니다. 호스트는 부팅 시 저장 상태를 복구하지만 러너는 중지 상태로 둡니다.\n\nrunner를 멈춰도 이미 시작한 프로세스는 계속 실행되며 작업은 Running으로 남습니다. 예외로 실행 중인 후처리는 끝내고 취소로 기록하며, 그 작업은 러너를 다시 시작할 때 실패합니다. 다시 시작하면 핸들을 복원하고 프로세스 생존 여부와 저장된 종료 결과를 확인합니다."
-
-[cli.help._root.agent.task-run.arg.workspace_id]
-help = "러너를 조작할 워크스페이스 id (포커스 무관 — 필수)"
-
+about = "이 호스트의 작업 러너를 시작·중지하거나 상태를 조회합니다. 러너는 모든 워크스페이스에 하나입니다. start를 반복해도 중복 실행하지 않습니다. 호스트는 부팅 시 저장 상태를 복구하지만 러너는 중지 상태로 둡니다"
+long = "이 호스트의 작업 러너를 시작·중지하거나 상태를 조회합니다. 러너는 모든 워크스페이스에 하나입니다. start를 반복해도 중복 실행하지 않습니다. 호스트는 부팅 시 저장 상태를 복구하지만 러너는 중지 상태로 둡니다.\n\nrunner를 멈춰도 이미 시작한 프로세스는 계속 실행되며 작업은 Running으로 남습니다. 예외로 실행 중인 후처리는 끝내고 취소로 기록하며, 그 작업은 러너를 다시 시작할 때 실패합니다. 다시 시작하면 핸들을 복원하고 프로세스 생존 여부와 저장된 종료 결과를 확인합니다."
 [cli.help._root.agent.task-run.arg.action]
 help = "start | stop | status. 기본값: status"
 
 [cli.help._root.agent.task-set-result]
 about = "task 의 종료 결과를 손으로 보고한다 (succeeded | failed). 러너 스레드가 dispatch 하지 않은 외부·수동 task 의 완료를 알리는 용도다"
-
-[cli.help._root.agent.task-set-result.arg.workspace_id]
-help = "워크스페이스 id (포커스 무관 — 필수)"
-
 [cli.help._root.agent.task-set-result.arg.id]
 help = "결과를 보고할 task id"
 
@@ -7001,10 +6959,6 @@ help = "결과 JSON. 인라인 JSON 또는 `@path/to/file.json`"
 
 [cli.help._root.agent.task-answer]
 about = "작업의 열린 입력 대기에 답합니다. `human_input` 작업은 답을 출력으로 삼아 끝납니다. 열린 대기와 그 id, 선택지는 `task-get` 에 나옵니다. 대기는 답을 하나만 받고, 두 번째 답은 기록된 답과 함께 거절됩니다"
-
-[cli.help._root.agent.task-answer.arg.workspace_id]
-help = "워크스페이스 id (포커스 무관 — 필수)"
-
 [cli.help._root.agent.task-answer.arg.id]
 help = "작업 ID"
 
@@ -7055,10 +7009,6 @@ help = "대기가 닫힐 때까지 기다립니다(`run` 작업용. agent 작업
 
 [cli.help._root.agent.task-delete]
 about = "작업을 삭제합니다. depends_on / on_failure.fallback.task / reduce.inputs에서 참조 중이면 기본적으로 거절하고 참조하는 작업 ID를 반환합니다. `Running` 작업은 `--cascade`나 `--force`가 있어도 삭제할 수 없습니다. 먼저 취소하세요."
-
-[cli.help._root.agent.task-delete.arg.workspace_id]
-help = "워크스페이스 id (포커스 무관 — 필수)"
-
 [cli.help._root.agent.task-delete.arg.id]
 help = "지울 task id"
 
@@ -7072,7 +7022,7 @@ help = "참조 검사만 건너뛴다 — 상태 제약(Running)은 그대로 �
 about = "상태와 경과 시간 조건에 맞는 작업을 일괄 삭제합니다. `--states` 또는 `--older-than-ms`가 필요합니다. Running이거나 삭제 후보 밖의 작업에서 참조하는 항목은 남기고 응답에 보고합니다."
 
 [cli.help._root.agent.task-purge.arg.workspace_id]
-help = "워크스페이스 id (포커스 무관 — 필수)"
+help = "워크스페이스 id. 생략하면 이 호스트의 워크플로 워크스페이스입니다"
 
 [cli.help._root.agent.task-purge.arg.states]
 help = "쉼표로 구분한 상태 이름 (waiting|ready|running|succeeded|failed|cancelled|skipped|unknown)"
@@ -7087,11 +7037,8 @@ help = "아무것도 지우지 않고 계획만 계산해서 찍는다"
 about = "신호 N개를 받으면 완료되는 barrier를 만듭니다"
 long = "신호 N개를 받으면 완료되는 barrier를 만듭니다.\n\n만료는 타이머가 아니라 다음 barrier-signal·barrier-state·barrier-list 호출에서 확인합니다. 만료된 barrier는 신호를 거절하며 barrier-delete로 지울 때까지 남습니다."
 
-[cli.help._root.agent.barrier-create.arg.workspace_id]
-help = "워크스페이스 id (포커스 무관 — 필수)"
-
 [cli.help._root.agent.barrier-create.arg.name]
-help = "barrier 이름 (워크스페이스 안에서 유일)"
+help = "barrier 이름 (이 호스트에서 유일)"
 
 [cli.help._root.agent.barrier-create.arg.count_required]
 help = "필요한 신호 수 (1 이상)"
@@ -7102,17 +7049,11 @@ help = "생성 시각부터 재는 선택적 timeout (밀리초). 생략하면 �
 [cli.help._root.agent.barrier-signal]
 about = "barrier 에 신호를 보낸다 (count_signaled++)"
 
-[cli.help._root.agent.barrier-signal.arg.workspace_id]
-help = "워크스페이스 id (포커스 무관 — 필수)"
-
 [cli.help._root.agent.barrier-signal.arg.name]
 help = "신호를 보낼 barrier 이름"
 
 [cli.help._root.agent.barrier-await]
 about = "barrier 의 현재 상태를 읽는다 (barrier-state 의 예전 이름). 즉시 반환하며 기다리지 않는다"
-
-[cli.help._root.agent.barrier-await.arg.workspace_id]
-help = "워크스페이스 id (포커스 무관 — 필수)"
 
 [cli.help._root.agent.barrier-await.arg.name]
 help = "폴링할 barrier 이름"
@@ -7120,23 +7061,14 @@ help = "폴링할 barrier 이름"
 [cli.help._root.agent.barrier-state]
 about = "barrier 의 현재 상태를 읽는다. 즉시 반환하며 barrier 가 닫히기를 기다리지 않는다"
 
-[cli.help._root.agent.barrier-state.arg.workspace_id]
-help = "워크스페이스 id (포커스 무관 — 필수)"
-
 [cli.help._root.agent.barrier-state.arg.name]
 help = "읽을 barrier 이름"
 
 [cli.help._root.agent.barrier-list]
-about = "워크스페이스의 barrier 를 전부 나열한다"
-
-[cli.help._root.agent.barrier-list.arg.workspace_id]
-help = "워크스페이스 id (포커스 무관 — 필수)"
+about = "이 호스트의 barrier 를 전부 나열한다"
 
 [cli.help._root.agent.barrier-delete]
 about = "barrier 를 지운다 (없으면 no-op)"
-
-[cli.help._root.agent.barrier-delete.arg.workspace_id]
-help = "워크스페이스 id (포커스 무관 — 필수)"
 
 [cli.help._root.agent.barrier-delete.arg.name]
 help = "지울 barrier 이름"
@@ -7277,7 +7209,7 @@ help = "요소 id. `pool-list` 에 나온 값. 생략하면 풀의 모든 표시
 about = "task N 개의 결과를 하나의 값으로 합친다 (전략: first_success | all | merge_json | concat_text | custom:<cmd>)"
 
 [cli.help._root.agent.task-reduce.arg.workspace_id]
-help = "워크스페이스 id (포커스 무관 — 필수)"
+help = "워크스페이스 id. 생략하면 이 호스트의 워크플로 워크스페이스입니다"
 
 [cli.help._root.agent.task-reduce.arg.inputs]
 help = "쉼표로 구분한 입력 task id 목록 (합치는 순서대로)"

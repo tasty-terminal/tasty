@@ -60,15 +60,20 @@ impl<'a> TaskStore<'a> {
         format!("t-{now_ms}-{s:06}")
     }
 
-    /// 이 workspace 에 아직 없는 새 task ID. 순번은 프로세스마다 0 부터라, 재시작 앞뒤로 시계가
+    /// 이 호스트에 아직 없는 새 task ID. 순번은 프로세스마다 0 부터라, 재시작 앞뒤로 시계가
     /// 뒤로 가면 같은 ID 가 다시 나올 수 있다. 그때 저장된 task 를 덮어쓰지 않고 다음 순번을 쓴다.
-    fn unused_id(&self, now_ms: u64, existing: &[Task]) -> TaskId {
+    fn unused_id(&self, now_ms: u64) -> Result<TaskId> {
         loop {
             let id = self.new_id(now_ms);
-            if !existing.iter().any(|t| t.id == id) {
-                return id;
+            if !self.id_taken(&id)? {
+                return Ok(id);
             }
         }
+    }
+
+    /// 이 id 의 task 가 어느 workspace 지정으로든 저장돼 있는가. task id 는 호스트 전체에서 하나다.
+    pub(super) fn id_taken(&self, id: &TaskId) -> Result<bool> {
+        Ok(Self::locate(self.mem, id)?.is_some())
     }
 
     /// memory 값 상한에 맞춘 결과 전 레코드 상한([`record_limit::limit_for`]).
@@ -79,7 +84,7 @@ impl<'a> TaskStore<'a> {
     /// task 영속. 신규/갱신 모두 동일 (overwrite). v2 task 는 별도 namespace 에
     /// envelope 로 감싸 저장한다.
     pub fn put(&mut self, task: &Task) -> Result<()> {
-        let scope = Scope::Workspace(task.workspace_id);
+        let scope = Scope::Global;
         let (key, value) = if task.is_typed() {
             (
                 typed_task_key(&task.id)?,
@@ -122,13 +127,20 @@ impl<'a> TaskStore<'a> {
         Self::read_record(self.mem, workspace_id, id).map(|row| row.map(|(task, _)| task))
     }
 
-    /// Read a validated task and its revision without requiring mutable storage access.
+    /// Read a validated task and its revision without requiring mutable storage access. A task
+    /// designated for another workspace is not found here.
     pub fn read_record(
         mem: &dyn MemoryStorage,
         workspace_id: WorkspaceId,
         id: &TaskId,
     ) -> Result<Option<(Task, u64)>> {
-        let scope = Scope::Workspace(workspace_id);
+        Ok(Self::locate(mem, id)?.filter(|(task, _)| task.workspace_id == workspace_id))
+    }
+
+    /// id 만으로 task 와 revision 을 찾는다. 기록은 workspace 밖에 있고 task 는 실행할 workspace 를
+    /// 속성으로 가진다.
+    pub fn locate(mem: &dyn MemoryStorage, id: &TaskId) -> Result<Option<(Task, u64)>> {
+        let scope = Scope::Global;
         if let Some(e) = mem.get(&scope, &task_key(id)?)? {
             return decode_v1_record(e.value, id).map(|task| Some((task, e.version)));
         }
@@ -141,19 +153,19 @@ impl<'a> TaskStore<'a> {
     /// 레코드 revision. task 를 담은 memory 키의 version 이며 쓸 때마다 커진다. 사건을 받은 쪽이
     /// 다시 읽은 레코드가 그 사건 이후의 것인지 비교할 때 쓴다. 레코드가 없으면 `None`.
     pub fn revision(&self, workspace_id: WorkspaceId, id: &TaskId) -> Result<Option<u64>> {
-        let scope = Scope::Workspace(workspace_id);
-        if let Some(e) = self.mem.get(&scope, &task_key(id)?)? {
-            return Ok(Some(e.version));
-        }
-        Ok(self
-            .mem
-            .get(&scope, &typed_task_key(id)?)?
-            .map(|e| e.version))
+        Ok(Self::read_record(self.mem, workspace_id, id)?.map(|(_, revision)| revision))
     }
 
-    /// 워크스페이스 전체 task 목록(v1 뒤에 v2).
+    /// 그 workspace 를 지정한 task 목록(v1 뒤에 v2).
     pub fn list(&self, workspace_id: WorkspaceId) -> Result<Vec<Task>> {
-        let scope = Scope::Workspace(workspace_id);
+        let mut tasks = self.list_all()?;
+        tasks.retain(|t| t.workspace_id == workspace_id);
+        Ok(tasks)
+    }
+
+    /// 이 호스트의 task 전체(v1 뒤에 v2).
+    pub fn list_all(&self) -> Result<Vec<Task>> {
+        let scope = Scope::Global;
         let list_prefix = |prefix: &str| {
             self.mem.list(
                 &scope,
@@ -179,7 +191,7 @@ impl<'a> TaskStore<'a> {
 
     /// 실행에 선언된 v2 작업은 id가 실행 id로 시작한다. 동적으로 생긴 inline fallback은 v1이다.
     pub(super) fn run_tasks(&self, ws: WorkspaceId, run: &str) -> Result<Vec<Task>> {
-        let scope = Scope::Workspace(ws);
+        let scope = Scope::Global;
         let prefix = format!("{TYPED_TASK_KEY_PREFIX}{run}.");
         let mut tasks = Vec::new();
         for entry in self.mem.list(
@@ -216,7 +228,11 @@ impl<'a> TaskStore<'a> {
 
     /// task 삭제 (드물게 사용; 보통은 Cancelled 상태로 유지).
     pub fn delete(&mut self, workspace_id: WorkspaceId, id: &TaskId) -> Result<()> {
-        let scope = Scope::Workspace(workspace_id);
+        let scope = Scope::Global;
+        // 같은 id 가 다른 workspace 지정의 task 면 이 호출의 대상이 아니다.
+        if Self::locate(self.mem, id)?.is_some_and(|(task, _)| task.workspace_id != workspace_id) {
+            return Ok(());
+        }
         let key = if self.mem.get(&scope, &typed_task_key(id)?)?.is_some() {
             if let Some(task) = self.get(workspace_id, id)? {
                 self.delete_report_blocks(&task)?;
@@ -287,7 +303,7 @@ impl<'a> TaskStore<'a> {
             }
         }
         let mut existing = self.list(workspace_id)?;
-        let id = self.unused_id(now_ms, &existing);
+        let id = self.unused_id(now_ms)?;
 
         if let OnFailure::Fallback {
             task: fb_task,
@@ -376,7 +392,7 @@ impl<'a> TaskStore<'a> {
             ));
         }
 
-        let inactive = self.inactive_task_ids(workspace_id, &existing)?;
+        let inactive = self.inactive_task_ids(&existing)?;
         existing.push(new_task.clone());
         {
             let graph = TaskGraph::build(&existing).with_inactive(inactive);
@@ -439,7 +455,7 @@ impl<'a> TaskStore<'a> {
         let task = self
             .get(workspace_id, id)?
             .ok_or_else(|| AgentError::TaskNotFound(id.clone()))?;
-        self.guard_run_task(workspace_id, &task, workflow_own::RunTaskOp::Cancel)?;
+        self.guard_run_task(&task, workflow_own::RunTaskOp::Cancel)?;
         if task.state.is_terminal() {
             return Err(AgentError::AlreadyTerminal(task.state.name().to_string()));
         }
@@ -453,12 +469,8 @@ impl<'a> TaskStore<'a> {
 
 impl TaskStore<'_> {
     /// 활성화 레코드가 없는 그래프의 task id.
-    pub(super) fn inactive_task_ids(
-        &self,
-        workspace_id: WorkspaceId,
-        tasks: &[Task],
-    ) -> Result<HashSet<TaskId>> {
-        let scope = Scope::Workspace(workspace_id);
+    pub(super) fn inactive_task_ids(&self, tasks: &[Task]) -> Result<HashSet<TaskId>> {
+        let scope = Scope::Global;
         let mut active: std::collections::HashMap<&str, bool> = Default::default();
         let mut out = HashSet::new();
         for t in tasks {
@@ -481,12 +493,8 @@ impl TaskStore<'_> {
     }
 
     /// readiness 평가용 그래프. 활성화되지 않은 그래프의 task 는 대기로 둔다.
-    pub(super) fn readiness_graph<'t>(
-        &self,
-        workspace_id: WorkspaceId,
-        tasks: &'t [Task],
-    ) -> Result<TaskGraph<'t>> {
-        Ok(TaskGraph::build(tasks).with_inactive(self.inactive_task_ids(workspace_id, tasks)?))
+    pub(super) fn readiness_graph<'t>(&self, tasks: &'t [Task]) -> Result<TaskGraph<'t>> {
+        Ok(TaskGraph::build(tasks).with_inactive(self.inactive_task_ids(tasks)?))
     }
 
     /// 성공으로 끝나는 v2 task 의 경로를 고른다. 고르지 못하면 `route` 단계 실패로 바꾼다.

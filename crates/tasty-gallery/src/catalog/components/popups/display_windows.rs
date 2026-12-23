@@ -16,6 +16,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
         subtitle: path.into(),
         open,
         busy,
+        deletable: true,
     });
     for (index, items) in [&rows[..0], &rows[..], &rows[..]].into_iter().enumerate() {
         ui.push_id(index, |ui| {

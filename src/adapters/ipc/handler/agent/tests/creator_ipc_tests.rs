@@ -45,8 +45,8 @@ fn create(
     workflow: &str,
     caller: Option<u32>,
 ) -> Value {
-    let mut params = json!({"workspace_id": 1, "name": workflow,
-        "command": {"kind": "run", "workspace_id": 1, "command": ["true"]},
+    let mut params = json!({"name": workflow,
+        "command": {"kind": "run", "command": ["true"]},
         "metadata": {"workflow": workflow}});
     if let Some(c) = caller {
         params["caller_surface_id"] = json!(c);
@@ -109,14 +109,14 @@ fn task_create_records_the_caller_surface_and_workflow_list_reports_it() {
 fn task_graph_submit_records_the_caller_surface_on_every_task() {
     let mut core = core();
     let graph = json!({"contract_version": 2, "durability": "best_effort", "tasks": [
-        {"id": "g.a", "command": {"kind": "run", "workspace_id": 1, "command": ["true"]},
+        {"id": "g.a", "command": {"kind": "run", "command": ["true"]},
          "metadata": {"workflow": "graph"}},
-        {"id": "g.b", "command": {"kind": "run", "workspace_id": 1, "command": ["true"]},
+        {"id": "g.b", "command": {"kind": "run", "command": ["true"]},
          "depends_on": ["g.a"], "metadata": {"workflow": "graph"}}]});
     let submitted = ok(call(
         &mut core,
         "agent.task_graph_submit",
-        json!({"workspace_id": 1, "graph": graph, "caller_surface_id": 4}),
+        json!({"graph": graph, "caller_surface_id": 4}),
     ));
     for t in submitted["tasks"].as_array().expect("tasks") {
         assert_eq!(t["created_by_surface"], json!(4), "{t}");
@@ -133,8 +133,8 @@ fn task_graph_submit_records_the_caller_surface_on_every_task() {
 fn task_create_ignores_a_malformed_caller_surface_while_the_workflow_list_filter_rejects_it() {
     let mut core = core();
     for (workflow, bad) in [("word", json!("seven")), ("over", json!(4_294_967_296u64))] {
-        let mut params = json!({"workspace_id": 1, "name": workflow,
-            "command": {"kind": "run", "workspace_id": 1, "command": ["true"]},
+        let mut params = json!({"name": workflow,
+            "command": {"kind": "run", "command": ["true"]},
             "metadata": {"workflow": workflow}});
         params["caller_surface_id"] = bad;
         let made = ok(call(&mut core, "agent.task_create", params));

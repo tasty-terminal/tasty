@@ -312,7 +312,6 @@ fn shift_escape_over_the_graph_clears_only_the_selection() {
         budget: None,
     };
     let data = WorkflowData {
-        workspace_id: 1,
         workflows: Vec::new(),
         current: Some(WorkflowGraphData {
             id: "m:esc".to_string(),

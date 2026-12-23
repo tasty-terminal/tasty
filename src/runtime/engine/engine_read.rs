@@ -62,6 +62,9 @@ pub(crate) struct EngineRead<'a> {
     child_registry: &'a super::super::terminals::child_terminal::ChildTerminalRegistry,
     #[cfg(feature = "gui")]
     workflow_source: super::super::workflow_query::WorkflowSource<'a>,
+    /// 이 호스트의 workflow workspace id. 아직 준비되지 않았으면 없다.
+    #[cfg(feature = "gui")]
+    workflow_workspace: Option<u32>,
 }
 #[derive(Clone, Copy)]
 pub(crate) struct TerminalRead<'a>(&'a TerminalStore);
@@ -147,6 +150,8 @@ impl<'a> EngineRef<'a> {
             child_registry: &self.runtime.child_terminals,
             #[cfg(feature = "gui")]
             workflow_source: self.runtime.workflow_reads.source(self.journal_binding),
+            #[cfg(feature = "gui")]
+            workflow_workspace: self.task_scope.runner_registry().workflow_workspace(),
         }
     }
 }
@@ -500,6 +505,24 @@ impl<'a> EngineRead<'a> {
         } else {
             self.workflow_source.request_with_mirrors(local, remote)
         }
+    }
+    /// 이 호스트의 workflow workspace id. 모든 task 가 그 workspace 에서 돈다.
+    #[cfg(feature = "gui")]
+    pub(crate) fn workflow_workspace(&self) -> Option<u32> {
+        self.workflow_workspace
+    }
+    /// 이 호스트의 workflow 전체와, `workspaces` 가운데 mirror 가 보여 주는 원격 workflow 를 읽는다.
+    #[cfg(feature = "gui")]
+    pub(crate) fn request_host_workflows(
+        &self,
+        workspaces: Vec<u32>,
+    ) -> super::super::workflow_query::WorkflowQuery {
+        let (remote, local): (Vec<_>, Vec<_>) = workspaces.into_iter().partition(|id| {
+            self.find_workspace_index_for_id(*id)
+                .and_then(|i| self.workspace_at(i))
+                .is_some_and(|ws| ws.mirror)
+        });
+        self.workflow_source.request_host(local, remote)
     }
     #[cfg(feature = "gui")]
     pub(crate) fn workflow_source(&self) -> super::super::workflow_query::WorkflowSource<'_> {

@@ -78,8 +78,8 @@ fn a_tick_between_staging_and_activation_dispatches_nothing() {
     let (_td, ctx) = fresh_ctx();
     let mut runner = RunnerLoop::new(HostExecutor::new(ctx.clone()));
     let graph = json!({"contract_version": 2, "tasks": [
-        {"id": "first", "command": {"kind": "run", "command": ["true"], "workspace_id": 1}},
-        {"id": "second", "command": {"kind": "run", "command": ["true"], "workspace_id": 1},
+        {"id": "first", "command": {"kind": "run", "command": ["true"]}},
+        {"id": "second", "command": {"kind": "run", "command": ["true"]},
          "depends_on": ["first"]}
     ]});
     let plan = store_op(&ctx, |s| {
@@ -110,7 +110,7 @@ fn run_inputs_reach_argv_and_stdin_as_values_without_reinterpretation() {
         {"id": "p", "command": {"kind": "custom", "ipc_method": "system.ping"},
          "output_schema": {"type": "object", "fields": {"msg": {"type": "string"}}}},
         {"id": "c",
-         "command": {"kind": "run", "workspace_id": 1,
+         "command": {"kind": "run",
              "command": ["sh", "-c", "printf '%s|' \"$@\"; cat", "sh"]},
          "input_schema": {"type": "object", "fields": {
              "text": {"type": "string"}, "n": {"type": "int64"}}},
@@ -189,7 +189,7 @@ fn an_unresolvable_input_fails_at_the_input_stage_without_running() {
     let graph = json!({"contract_version": 2, "tasks": [
         {"id": "p", "command": {"kind": "custom", "ipc_method": "system.ping"}},
         {"id": "c",
-         "command": {"kind": "run", "workspace_id": 1, "command": ["touch", "should-not-exist"]},
+         "command": {"kind": "run", "command": ["touch", "should-not-exist"]},
          "input_schema": {"type": "object", "fields": {"n": {"type": "int64"}}},
          "bindings": {"n": {"from_task": "p", "pointer": "/count", "convert": "assert"}},
          "input_mapping": {"args": ["/n"]}}
@@ -205,6 +205,34 @@ fn an_unresolvable_input_fails_at_the_input_stage_without_running() {
     assert_eq!(err.location.as_deref(), Some("/bindings/n"));
     assert!(err.message.contains("/count"), "{}", err.message);
     assert!(c.input_snapshot.unwrap().failure.is_some());
+}
+
+/// task 가 지정한 workspace 의 저장 범위가 지워져도(그 workspace 가 닫혔다) 기다리던 barrier 는 남는다.
+#[test]
+fn a_wait_barrier_outlives_the_storage_scope_of_its_workspace() {
+    use tasty_agent::BarrierStore;
+    let (_td, ctx) = fresh_ctx();
+    let mut runner = RunnerLoop::new(HostExecutor::new(ctx.clone()));
+    let graph = json!({"contract_version": 2, "tasks": [
+        {"id": "w", "command": {"kind": "wait_barrier", "name": "gate"}}
+    ]});
+    store_op(&ctx, |s| s.submit_graph(1, spec(graph), 0).unwrap());
+    ctx.with_store(|mem| BarrierStore::new(mem, HOST_OWNER).create("gate", 1, None, 0))
+        .unwrap();
+    for n in 0..5 {
+        tick(&ctx, &mut runner, 10 + n);
+    }
+    assert_eq!(get(&ctx, "w").state, TaskState::Running);
+    ctx.with_store(|mem| mem.purge_scope(&tasty_memory::Scope::Workspace(1)))
+        .unwrap();
+    for n in 0..5 {
+        tick(&ctx, &mut runner, 20 + n);
+    }
+    assert_eq!(get(&ctx, "w").state, TaskState::Running);
+    ctx.with_store(|mem| BarrierStore::new(mem, HOST_OWNER).signal("gate", 40))
+        .unwrap();
+    tick_until_terminal(&ctx, &mut runner, "w");
+    assert_eq!(get(&ctx, "w").state, TaskState::Succeeded);
 }
 
 /// 입력에서 받은 이름의 barrier 를 기다린다. 그 barrier 가 닫혀야 끝난다.
@@ -224,8 +252,8 @@ fn a_wait_barrier_waits_on_the_barrier_named_by_its_input() {
     store_op(&ctx, |s| s.submit_graph(1, spec(graph), 0).unwrap());
     ctx.with_store(|mem| {
         let mut b = BarrierStore::new(mem, HOST_OWNER);
-        b.create(1, "gate.a", 1, None, 0).unwrap();
-        b.create(1, "gate.b", 1, None, 0).unwrap();
+        b.create("gate.a", 1, None, 0).unwrap();
+        b.create("gate.b", 1, None, 0).unwrap();
     });
     finish(&ctx, "p", json!({"gate": "gate.b"}));
     for n in 0..5 {
@@ -235,13 +263,13 @@ fn a_wait_barrier_waits_on_the_barrier_named_by_its_input() {
     assert_eq!(w.state, TaskState::Running);
     assert_eq!(w.barrier_name(), Some("gate.b"));
     // 다른 barrier 가 닫혀도 끝나지 않는다.
-    ctx.with_store(|mem| BarrierStore::new(mem, HOST_OWNER).signal(1, "gate.a", 20))
+    ctx.with_store(|mem| BarrierStore::new(mem, HOST_OWNER).signal("gate.a", 20))
         .unwrap();
     for n in 0..5 {
         tick(&ctx, &mut runner, 30 + n);
     }
     assert_eq!(get(&ctx, "w").state, TaskState::Running);
-    ctx.with_store(|mem| BarrierStore::new(mem, HOST_OWNER).signal(1, "gate.b", 40))
+    ctx.with_store(|mem| BarrierStore::new(mem, HOST_OWNER).signal("gate.b", 40))
         .unwrap();
     tick_until_terminal(&ctx, &mut runner, "w");
     let w = get(&ctx, "w");
@@ -256,7 +284,7 @@ fn a_wait_barrier_waits_on_the_barrier_named_by_its_input() {
 
 #[cfg(unix)]
 fn run_with_file_arg(path: &str, cwd: Option<&std::path::Path>, marker: &std::path::Path) -> Value {
-    let mut command = json!({"kind": "run", "workspace_id": 1,
+    let mut command = json!({"kind": "run",
         "command": ["sh", "-c", "touch \"$1\"; cat \"$2\"", "sh", marker]});
     if let Some(cwd) = cwd {
         command["cwd"] = json!(cwd);
@@ -352,7 +380,7 @@ fn mapped_cwd_is_resolved_when_the_task_runs() {
     let dir = td.path().join_local("new $(dir)");
     let task = |id: &str| {
         json!({"id":id,
-        "command":{"kind":"run","workspace_id":1,"command":["sh","-c","test -f marker"]},
+        "command":{"kind":"run","command":["sh","-c","test -f marker"]},
         "input_schema":{"type":"object","fields":{"path":{"type":"string"}}},
         "bindings":{"path":{"literal":dir}},"input_mapping":{"cwd":"/path"}})
     };
@@ -399,7 +427,7 @@ fn a_pool_element_taken_for_the_task_reaches_the_input_snapshot_and_the_command(
     );
     let graph = json!({"contract_version": 2, "tasks": [
         {"id": "c",
-         "command": {"kind": "run", "workspace_id": 1,
+         "command": {"kind": "run",
              "command": ["sh", "-c", "test -f marker && printf '%s' \"$1\"", "sh"]},
          "input_schema": {"type": "object", "fields": {
              "tree": {"type": "pool_element", "pool": "wt", "value": {"type": "string"}}}},
@@ -442,7 +470,7 @@ fn run_nested_batch(max_rounds: usize, command: &str, expected: &str) {
     let (_td, ctx) = fresh_ctx();
     let child = json!({"contract_version":2,"inputs":{"value":{"type":"string"},"previous":{"type":"json","optional":true}},
         "jobs":[{"id":"out","graph":{"tasks":[{"id":"check",
-        "command":{"kind":"run","workspace_id":1,"command":["sh","-c",command,"check"]},
+        "command":{"kind":"run","command":["sh","-c",command,"check"]},
         "input_schema":{"type":"object","fields":{"value":{"type":"string"},"previous":{"type":"json","optional":true}}},
         "bindings":{"value":{"from_input":"value"},"previous":{"from_input":"previous"}},
         "input_mapping":{"args":["/value"],"stdin":true},"allowed_exit_codes":[0,1]}]},
@@ -460,7 +488,7 @@ fn run_nested_batch(max_rounds: usize, command: &str, expected: &str) {
             {"compare":{"path":"/0/outputs/exhausted","op":"eq","value":false}},
             {"compare":{"path":"/1/outputs/exhausted","op":"eq","value":false}}
         ]},"to":["c"]}],"no_match":"finish"}
-    },{"id":"c","command":{"kind":"run","workspace_id":1,"command":["true"]}}]}}]});
+    },{"id":"c","command":{"kind":"run","command":["true"]}}]}}]});
     let id = store_op(&ctx, |s| {
         let plan = s
             .plan_workflow(1, WorkflowSpec::from_json(&parent).unwrap(), 1)
@@ -592,7 +620,7 @@ fn foreach_preserves_mixed_results_and_references_in_input_order() {
     for mode in ["strict", "settled", "references"] {
         let (_td, ctx) = fresh_ctx();
         let child = json!({"contract_version":2,"inputs":{"x":{"type":"string"}},"jobs":[{"id":"out","graph":{"tasks":[{"id":"cmd",
-            "command":{"kind":"run","workspace_id":1,"command":["sh","-c","if test \"$1\" = bad; then exit 7; fi","test"]},
+            "command":{"kind":"run","command":["sh","-c","if test \"$1\" = bad; then exit 7; fi","test"]},
             "input_schema":{"type":"object","fields":{"x":{"type":"string"}}},"bindings":{"x":{"from_input":"x"}},"input_mapping":{"args":["/x"]}}]},
             "result":{"code":{"from_task":"cmd"}}}]});
         let parent = json!({"contract_version":2,"jobs":[{"id":"parent","graph":{"tasks":[{"id":"batch",

@@ -110,7 +110,12 @@ impl crate::app::engine_registry::SessionRoots {
         } else {
             owner.or(focus)
         };
+        // 창에 없는 workspace 를 문자열로 지정했으면 그 workspace 를 가진 보관 engine 이 먼저다.
+        let parked = (owner.is_none() && named.is_none())
+            .then(|| self.parked_with_workspace_target(&request.params))
+            .flatten();
         fixed
+            .or(parked)
             .or_else(|| self.journal_engine(window, named))
             .ok_or_else(|| unavailable_engine_message(request))
     }

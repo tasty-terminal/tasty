@@ -394,9 +394,7 @@ fn the_view_names_the_source_the_question_and_a_pasteable_answer_command() {
     assert_eq!(view["deadline_passed"], json!(false));
     assert_eq!(
         view["answer_command"],
-        json!(
-            "tasty agent task-answer --workspace 1 --id ask --wait-id 1.1 --choice <pass|revise>"
-        )
+        json!("tasty agent task-answer --id ask --wait-id 1.1 --choice <pass|revise>")
     );
     // 기한이 지났지만 아직 아무 쓰기도 닫지 않았다.
     assert_eq!(
@@ -418,9 +416,7 @@ fn the_view_names_the_source_the_question_and_a_pasteable_answer_command() {
     let view = input_wait::awaiting_view(&free_form, 50).expect("view");
     assert_eq!(
         view["answer_command"],
-        json!(
-            "tasty agent task-answer --workspace 1 --id 'it'\\''s' --wait-id 1.1 --text <answer>"
-        )
+        json!("tasty agent task-answer --id 'it'\\''s' --wait-id 1.1 --text <answer>")
     );
     assert_eq!(view.get("deadline_passed"), None);
 }
@@ -495,7 +491,7 @@ fn running_run(store: &mut TaskStore) {
     submit(
         store,
         json!({"contract_version": 2, "tasks": [
-            {"id": "job", "command": {"kind": "run", "workspace_id": 1, "command": ["true"]}},
+            {"id": "job", "command": {"kind": "run", "command": ["true"]}},
             {"id": "ping", "command": custom()}]}),
     );
     store

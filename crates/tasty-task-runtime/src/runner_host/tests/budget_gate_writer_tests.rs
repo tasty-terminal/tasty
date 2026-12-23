@@ -30,7 +30,6 @@ fn create(mem: &mut dyn MemoryStorage, memory: &str) -> Task {
             name: "build".into(),
             command: TaskCommand::Run {
                 command: vec!["true".into()],
-                workspace_id: 1,
                 cwd: None,
             },
             depends_on: vec![],
@@ -159,9 +158,12 @@ fn a_cancelled_run_keeps_its_share_until_its_end_is_confirmed() {
     ctx.with_store(|mem| {
         mem.put(
             HOST_OWNER,
-            &tasty_memory::Scope::Workspace(1),
+            &tasty_memory::Scope::Global,
             &super::handle_key(&task.id),
-            &tasty_memory::MemoryValue::Json(handle),
+            &crate::runner_host::store_keys::with_workspace(
+                &tasty_memory::MemoryValue::Json(handle),
+                1,
+            ),
             &Default::default(),
         )
         .unwrap();
@@ -180,7 +182,7 @@ fn a_cancelled_run_keeps_its_share_until_its_end_is_confirmed() {
     ctx.with_store(|mem| {
         mem.delete(
             HOST_OWNER,
-            &tasty_memory::Scope::Workspace(1),
+            &tasty_memory::Scope::Global,
             &super::handle_key(&task.id),
             None,
         )

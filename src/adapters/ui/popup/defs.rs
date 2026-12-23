@@ -497,7 +497,6 @@ pub fn all_defs() -> &'static [PopupDef] {
                 on_open: None,
                 draw_fn: |ui, state, engine, cx| super::kinds::workflow_list::draw_workflow_list_popup(
                     ui,
-                    state.active_workspace_index(engine),
                     |surface| state.reveal_surface(engine, surface),
                     engine,
                     cx,

@@ -44,8 +44,8 @@ fn a_task_definition_over_the_record_limit_is_invalid_params() {
     let resp = call(
         &mut core,
         "agent.task_create",
-        json!({"workspace_id": 1, "name": "t",
-               "command": {"kind": "run", "workspace_id": 1, "command": ["true"]},
+        json!({"name": "t",
+               "command": {"kind": "run", "command": ["true"]},
                "metadata": {"pad": pad()}}),
     );
     let err = resp.error.expect("큰 정의를 받았다");
@@ -66,9 +66,9 @@ fn a_task_definition_over_the_record_limit_is_invalid_params() {
 #[test]
 fn a_graph_task_over_the_record_limit_is_invalid_params_with_its_location() {
     let mut core = core();
-    let graph = json!({"workspace_id": 1, "graph": {"contract_version": 2, "tasks": [
-        {"id": "a", "command": {"kind": "run", "workspace_id": 1, "command": ["true"]}},
-        {"id": "b", "command": {"kind": "run", "workspace_id": 1, "command": ["true"]},
+    let graph = json!({"graph": {"contract_version": 2, "tasks": [
+        {"id": "a", "command": {"kind": "run", "command": ["true"]}},
+        {"id": "b", "command": {"kind": "run", "command": ["true"]},
          "metadata": {"pad": pad()}}
     ]}});
     for method in ["agent.task_graph_validate", "agent.task_graph_submit"] {

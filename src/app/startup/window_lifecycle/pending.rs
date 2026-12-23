@@ -126,14 +126,7 @@ impl App {
             let Some(session) = self.engines.session_mut(id) else {
                 continue;
             };
-            if matches!(
-                session.poll_runner_stop(&self.services.tasks),
-                tasty_task_runtime::RunnerStopObservation::Waiting
-            ) {
-                continue;
-            }
-            // WorkerFailed is an actual joined worker failure, reported once by the registry.
-            // It does not cancel tasks; physical EngineRelease still needs its own receipts.
+            // The task runners belong to the host and outlive this engine.
             if self.journal.is_halted() {
                 if !self
                     .journal
@@ -221,7 +214,7 @@ impl App {
         }
     }
 
-    fn release_failed_pending_window(&mut self, id: EngineId) {
+    pub(in crate::app) fn release_failed_pending_window(&mut self, id: EngineId) {
         // 실패한 창에 걸린 외부 활성화는 다음 창으로 넘기지 않는다.
         self.pending_external_activation = None;
         let Some(session) = self.engines.session_mut(id) else {

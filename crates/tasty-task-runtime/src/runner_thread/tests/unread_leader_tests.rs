@@ -268,7 +268,7 @@ fn the_cancel_cleanup_ends_the_process_once_its_leader_can_be_read() {
         let (task, revision) = TaskStore::read_record(&*guard, 1, &task.id)
             .unwrap()
             .unwrap();
-        let entry = guard.get(&Scope::Workspace(1), &handle_key(&task.id));
+        let entry = guard.get(&Scope::Global, &handle_key(&task.id));
         super::super::settle::CapturedSettlement::new(task, revision, entry.unwrap().unwrap())
     };
     lookup_faults::fail(leader, u32::MAX);

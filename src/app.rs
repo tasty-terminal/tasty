@@ -181,6 +181,9 @@ pub(crate) struct App {
     plugin_windows: plugins::plugin_windows::Book,
     #[cfg(feature = "gui")]
     pub(crate) pending_window: Option<startup::window_lifecycle::PendingWindow>,
+    /// workflow workspace 를 담는 engine 을 여는 단계.
+    #[cfg(feature = "gui")]
+    pub(crate) workflow_engine: display::workflow_engine::WorkflowEngine,
     #[cfg(feature = "gui")]
     pub(crate) setup_probe: Option<startup::first_run::probe::FirstRunProbe>,
     #[cfg(feature = "gui")]
@@ -429,6 +432,8 @@ impl App {
             display_queue: Default::default(),
             plugin_windows: Default::default(),
             pending_window: None,
+            #[cfg(feature = "gui")]
+            workflow_engine: Default::default(),
             setup_probe: None,
             setup_screen: None,
             shell_setup_gpu: None,

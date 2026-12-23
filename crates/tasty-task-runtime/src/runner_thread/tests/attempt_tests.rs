@@ -29,6 +29,7 @@ fn ctx() -> (tempfile::TempDir, RunnerContext) {
         budget: Default::default(),
         pools: Default::default(),
         host_dispatch_timeout: crate::runner_host::HOST_DISPATCH_TIMEOUT,
+        workflow_workspace: Default::default(),
     };
     (td, ctx)
 }
@@ -145,11 +146,17 @@ fn put_dead_handle(ctx: &RunnerContext, attempt: &str) {
     put(ctx, &handle_key("p"), v);
 }
 
-fn put(ctx: &RunnerContext, key: &str, v: serde_json::Value) {
+fn put(ctx: &RunnerContext, key: &str, mut v: serde_json::Value) {
+    // handle 은 그 task 가 지정한 workspace 를 값에 싣는다.
+    if key.starts_with(crate::runner_host::HANDLE_KEY_PREFIX)
+        && let Some(handle) = v.as_object_mut()
+    {
+        handle.insert("workspace_id".into(), 1.into());
+    }
     ctx.with_store(|mem| {
         mem.put(
             HOST_OWNER,
-            &Scope::Workspace(1),
+            &Scope::Global,
             key,
             &MemoryValue::Json(v),
             &PutOpts::default(),
@@ -159,7 +166,7 @@ fn put(ctx: &RunnerContext, key: &str, v: serde_json::Value) {
 }
 
 fn handle_left(ctx: &RunnerContext) -> bool {
-    ctx.with_store(|mem| mem.get(&Scope::Workspace(1), &handle_key("p")).unwrap())
+    ctx.with_store(|mem| mem.get(&Scope::Global, &handle_key("p")).unwrap())
         .is_some()
 }
 

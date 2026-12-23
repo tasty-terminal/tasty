@@ -57,6 +57,9 @@ impl SessionList {
         }
         let mut rows = Vec::new();
         for (_, scope, session) in sessions {
+            // workflow workspace 를 담은 engine 의 줄에는 `workflow: true` 를 싣는다.
+            let workflow = session.persistence.is_workflow();
+            let from = rows.len();
             let response = match self {
                 Self::Workspaces => workspace::handle_workspace_list(&scope, &session, id.clone()),
                 Self::Surfaces => surface::handle_surface_list(&session, id.clone()),
@@ -66,6 +69,11 @@ impl SessionList {
                         scope.active_workspace_index(session.core),
                         &session.read(),
                     ));
+                    if workflow {
+                        for row in &mut rows[from..] {
+                            row["workflow"] = serde_json::json!(true);
+                        }
+                    }
                     continue;
                 }
                 Self::Panes => {
@@ -73,6 +81,11 @@ impl SessionList {
                 }
             };
             if let Some(serde_json::Value::Array(mut result)) = response.result {
+                if workflow && matches!(self, Self::Workspaces) {
+                    for row in &mut result {
+                        row["workflow"] = serde_json::json!(true);
+                    }
+                }
                 rows.append(&mut result);
             }
         }

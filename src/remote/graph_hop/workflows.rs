@@ -468,7 +468,6 @@ mod holder_tests {
                         name: name.into(),
                         command: TaskCommand::Run {
                             command: vec!["true".into()],
-                            workspace_id: ws,
                             cwd: None,
                         },
                         depends_on: Vec::new(),

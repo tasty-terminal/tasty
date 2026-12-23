@@ -42,7 +42,6 @@ fn create_wanting(
         name: "build".into(),
         command: TaskCommand::Run {
             command: vec!["true".into()],
-            workspace_id: 1,
             cwd: None,
         },
         depends_on: vec![],
@@ -477,9 +476,12 @@ fn put_handle(
     let attempt = task.attempt.as_ref().map(|a| a.id.as_str());
     mem.put(
         HOST_OWNER,
-        &tasty_memory::Scope::Workspace(1),
+        &tasty_memory::Scope::Global,
         &super::handle_key(&task.id),
-        &super::handle_value(serde_json::to_value(handle).unwrap(), attempt),
+        &crate::runner_host::store_keys::with_workspace(
+            &super::handle_value(serde_json::to_value(handle).unwrap(), attempt),
+            1,
+        ),
         &tasty_memory::PutOpts::default(),
     )
     .unwrap();
@@ -548,7 +550,7 @@ fn a_restart_keeps_a_reservation_whose_task_cannot_be_read() {
     let task = granted_running(&ctx, &mut exec);
     // 키 형식을 복제하지 않고 실제 저장된 task 키의 값만 손상시킨다.
     let (key, saved) = ctx.with_store(|mem| {
-        let scope = tasty_memory::Scope::Workspace(1);
+        let scope = tasty_memory::Scope::Global;
         let entry = mem
             .list(&scope, &tasty_memory::ListOpts::default())
             .unwrap()
@@ -571,7 +573,7 @@ fn a_restart_keeps_a_reservation_whose_task_cannot_be_read() {
     ctx.with_store(|mem| {
         mem.put(
             HOST_OWNER,
-            &tasty_memory::Scope::Workspace(1),
+            &tasty_memory::Scope::Global,
             &key,
             &saved,
             &tasty_memory::PutOpts::default(),

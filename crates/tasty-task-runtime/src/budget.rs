@@ -188,12 +188,9 @@ pub(crate) fn runner_presence(
 }
 
 /// 그 task 의 저장 handle 이 없는가(읽지 못하면 아니다).
-fn no_handle(mem: &dyn MemoryStorage, workspace_id: u32, task_id: &str) -> bool {
+fn no_handle(mem: &dyn MemoryStorage, _workspace_id: u32, task_id: &str) -> bool {
     let key = crate::runner_host::handle_key(task_id);
-    matches!(
-        mem.get(&tasty_memory::Scope::Workspace(workspace_id), &key),
-        Ok(None)
-    )
+    matches!(mem.get(&tasty_memory::Scope::Global, &key), Ok(None))
 }
 
 /// 예산 장부 정리 간격.

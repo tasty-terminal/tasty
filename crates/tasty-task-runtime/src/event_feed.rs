@@ -21,7 +21,6 @@ pub enum AgentEvent {
         skip: Option<tasty_agent::SkipReason>,
     },
     BarrierClosed {
-        workspace_id: u32,
         name: String,
         count_required: u32,
     },
@@ -117,7 +116,6 @@ mod tests {
         let q = AgentEventQueue::new();
         q.push(finished("t-1"));
         q.push(AgentEvent::BarrierClosed {
-            workspace_id: 1,
             name: "wave".into(),
             count_required: 2,
         });

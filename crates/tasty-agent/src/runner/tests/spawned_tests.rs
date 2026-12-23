@@ -48,7 +48,6 @@ fn task(state: TaskState) -> Task {
         name: "t-1".into(),
         command: TaskCommand::Run {
             command: vec!["true".into()],
-            workspace_id: 1,
             cwd: None as Option<PathBuf>,
         },
         depends_on: vec![],

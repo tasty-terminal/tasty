@@ -140,6 +140,25 @@ impl App {
         let checked = with_open_surfaces.as_ref().unwrap_or(checked);
         let target_id = match self.find_request_owner(&cmd.request.method, &cmd.request.params) {
             Ok(id) if named.is_some() => id,
+            // 창에 없는 workspace 를 문자열로 지정했고 보관 engine 이 그것을 가졌으면 그 engine 이 받는다.
+            Ok(None)
+                if let Some(parked) = self
+                    .engines
+                    .sessions
+                    .parked_with_workspace_target(&cmd.request.params) =>
+            {
+                if let Some((state, mut engine)) = engines_mut!(self).parked_session(parked) {
+                    let response = host_ipc::handler::handle_checked_request(
+                        &mut self.services,
+                        state,
+                        &mut engine,
+                        checked,
+                    );
+                    self.send_routed_response(cmd, response);
+                    self.dispatch_pending_intents();
+                }
+                return IpcStep::Handled;
+            }
             Ok(id) => id.or(self.view.focused_view_id),
             Err(msg) => {
                 let id = cmd.request.id.clone().unwrap_or(serde_json::Value::Null);

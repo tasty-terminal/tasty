@@ -48,6 +48,7 @@ pub(crate) fn test_core_builder() -> crate::app::services::builder::AppServicesB
             tasty_presets::PresetStore::load_default(),
         )))
         .with_settings_storage(Arc::new(tasty_settings::FileSettingsStorage))
+        .with_workflow_workspace(1)
 }
 
 #[test]

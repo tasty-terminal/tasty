@@ -18,7 +18,6 @@ fn fresh() -> (TempDir, MemoryStore, AtomicU64) {
 fn run_cmd() -> TaskCommand {
     TaskCommand::Run {
         command: vec!["true".into()],
-        workspace_id: 1,
         cwd: None,
     }
 }

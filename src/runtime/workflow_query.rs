@@ -130,17 +130,26 @@ impl WorkflowSource<'_> {
         workspaces: Vec<u32>,
         mirrors: Vec<u32>,
     ) -> WorkflowQuery {
+        self.enqueue(workspaces, mirrors, false)
+    }
+    /// 이 호스트의 task 기록 전체를 읽는다. `workspaces` 에 더해, 기록이 지정한 workspace 를 모두 읽는다
+    /// (지금 없는 workspace 포함).
+    pub(crate) fn request_host(&self, workspaces: Vec<u32>, mirrors: Vec<u32>) -> WorkflowQuery {
+        self.enqueue(workspaces, mirrors, true)
+    }
+    fn enqueue(&self, workspaces: Vec<u32>, mirrors: Vec<u32>, host: bool) -> WorkflowQuery {
         let (reply, receiver) = mpsc::sync_channel(1);
         let lifetime = Arc::new(());
         let source = Arc::downgrade(&self.queue.identity);
         let binding = BindingKey::capture(self.binding);
-        let remote_only = workspaces.is_empty() && !mirrors.is_empty();
+        let remote_only = !host && workspaces.is_empty() && !mirrors.is_empty();
         let pending = if remote_only {
             assert!(reply.send(Ok(Vec::new())).is_ok(), "live query receiver");
             None
         } else {
             self.queue.enqueue(PendingRead {
                 workspaces,
+                host,
                 reply,
                 lifetime: Arc::downgrade(&lifetime),
                 source: source.clone(),
@@ -259,6 +268,8 @@ pub(crate) struct PendingRead {
     #[cfg(test)]
     pub(crate) waiting: Arc<std::sync::atomic::AtomicBool>,
     pub(crate) workspaces: Vec<u32>,
+    /// 기록이 지정한 workspace 를 모두 더해 읽는다.
+    pub(crate) host: bool,
     reply: mpsc::SyncSender<ReadResult>,
     lifetime: Weak<()>,
     source: Weak<()>,

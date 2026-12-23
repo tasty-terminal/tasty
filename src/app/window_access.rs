@@ -250,9 +250,11 @@ impl<'a> EngineScanMut<'a> {
         self.engines.parked_session_mut(id)
     }
 
-    /// 가장 먼저 보관한 parked 항목. 대상 없는 요청의 기본 engine이다.
+    /// 가장 먼저 보관한 parked 항목. 대상 없는 요청의 기본 engine이다. workflow workspace 의 engine 은
+    /// 창이 없어도 늘 보관돼 있으므로 기본 engine 으로 고르지 않는다.
     pub(crate) fn first_parked_session(self) -> Option<(&'a mut MainViewState, EngineMut<'a>)> {
-        self.parked_sessions().next()
+        self.parked_sessions()
+            .find(|(_, engine)| !engine.persistence.is_workflow())
     }
 
     /// 요청 대상 자원을 가진 parked 항목. 창의 소유 판정과 같은 `engine_has_resource`를 쓴다.

@@ -287,7 +287,9 @@ impl Creation {
                             .settings
                             .performance
                             .scrollback_disk_cap(),
-                        startup_command: session.runtime.settings.general.startup_command.clone(),
+                        startup_command: super::commands::workflow::first_terminal_startup_command(
+                            session,
+                        ),
                         restore_command: None,
                     }),
             },
@@ -440,7 +442,10 @@ impl Creation {
                             workspace: id(IdKind::Workspace)?,
                             pane: id(IdKind::Pane)?,
                             tab: id(IdKind::Tab)?,
-                            name: "Workspace 1".into(),
+                            name: crate::app::display::guards::first_workspace_name(
+                                &session.persistence,
+                            )
+                            .into(),
                             category: 0,
                             subtitle: String::new(),
                             description: String::new(),

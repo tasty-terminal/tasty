@@ -241,7 +241,7 @@ fn failed_and_unknown_ack_keep_claim_until_ordered_confirmation() {
             unknown.schema = 999;
             mem.put(
                 HOST_OWNER,
-                &tasty_memory::Scope::Workspace(1),
+                &tasty_memory::Scope::Global,
                 &key,
                 &tasty_memory::MemoryValue::Json(serde_json::to_value(unknown).unwrap()),
                 &Default::default(),
@@ -253,12 +253,12 @@ fn failed_and_unknown_ack_keep_claim_until_ordered_confirmation() {
         {
             let mut mem = f.memory.lock().unwrap();
             if after_commit {
-                mem.delete(HOST_OWNER, &tasty_memory::Scope::Workspace(1), &key, None)
+                mem.delete(HOST_OWNER, &tasty_memory::Scope::Global, &key, None)
                     .unwrap();
             } else {
                 mem.put(
                     HOST_OWNER,
-                    &tasty_memory::Scope::Workspace(1),
+                    &tasty_memory::Scope::Global,
                     &key,
                     &tasty_memory::MemoryValue::Json(serde_json::to_value(original).unwrap()),
                     &Default::default(),
@@ -299,7 +299,7 @@ fn cached_settlement_after_retry(typed: bool) {
     if typed {
         let graph = serde_json::from_value(serde_json::json!({
             "contract_version":2,"tasks":[{"id":"p",
-            "command":{"kind":"run","workspace_id":1,"command":["true"]},
+            "command":{"kind":"run","command":["true"]},
             "output_schema":{"type":"int64"},
             "input_schema":{"type":"object","fields":{"owned":{"type":"pool_element"}}},
             "bindings":{"owned":{"take":"owned"}}}]
@@ -343,9 +343,12 @@ fn cached_settlement_after_retry(typed: bool) {
             .unwrap()
             .put(
                 HOST_OWNER,
-                &Scope::Workspace(1),
+                &Scope::Global,
                 &handle_key("p"),
-                &MemoryValue::Json(record(attempt)),
+                &crate::runner_host::store_keys::with_workspace(
+                    &MemoryValue::Json(record(attempt)),
+                    1,
+                ),
                 &Default::default(),
             )
             .unwrap();
@@ -400,7 +403,7 @@ fn cached_settlement_after_retry(typed: bool) {
             f.memory
                 .lock()
                 .unwrap()
-                .get(&Scope::Workspace(1), &handle_key("p"))
+                .get(&Scope::Global, &handle_key("p"))
                 .unwrap()
                 .is_none()
         }
@@ -431,10 +434,16 @@ fn cached_settlement_after_retry(typed: bool) {
     while Instant::now() < until {
         let mem = f.memory.lock().unwrap();
         let entry = mem
-            .get(&Scope::Workspace(1), &handle_key("p"))
+            .get(&Scope::Global, &handle_key("p"))
             .unwrap()
             .expect("cached old settlement deleted the new running handle");
-        assert_eq!(entry.value, MemoryValue::Json(record(new_id.as_deref())));
+        assert_eq!(
+            entry.value,
+            crate::runner_host::store_keys::with_workspace(
+                &MemoryValue::Json(record(new_id.as_deref())),
+                1
+            )
+        );
         drop(mem);
         let mut holders = crate::pool::fixture::holders(pools, "owned");
         holders.sort();

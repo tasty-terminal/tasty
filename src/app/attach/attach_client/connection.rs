@@ -741,7 +741,6 @@ pub(super) fn remove_mirror_workspace_from_engine(
     else {
         return false;
     };
-    let _ = engine.task_scope.request_stop_workspace(local_workspace); // RunnerRegistry retains and joins the stop control.
     for &local in remote_to_local.values() {
         drop(engine.take_surface_object(local));
         engine.runtime.terminals.remove(local);

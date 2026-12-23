@@ -117,10 +117,8 @@ impl App {
         self.native_calls.reject_all();
         self.gate_queue.reject_all(self.plugin_manager.as_mut());
         self.row_waits.reject_all(self.plugin_manager.as_mut());
-        for session in self.engines.all_sessions_mut() {
-            // Begin stop now; the retained session receipt is observed by the shutdown phase.
-            let _ = session.poll_runner_stop(&self.services.tasks);
-        }
+        // Begin stop now; the shutdown phase observes the same retained request.
+        let _ = self.services.tasks.poll_host_shutdown();
         self.services.webhooks.begin_shutdown();
         self.services.queue_notices.begin_shutdown();
         self.port_scans.begin_shutdown();
@@ -298,7 +296,9 @@ impl App {
             self.flush_layout_persistence(true);
             if !self.journal.is_halted() {
                 for session in self.engines.all_sessions_mut() {
+                    // workflow workspace 의 레이아웃은 은퇴하지 않는다. 다음 시작이 내용을 비운다.
                     if !session.runtime.settings.general.restore_layout
+                        && !session.persistence.is_workflow()
                         && let Some(binding) = session.journal_binding.clone()
                     {
                         self.journal.retire_engine(session.id, binding, false);
@@ -396,17 +396,10 @@ impl App {
         if self.wait_for_plugin_file_pipelines() {
             return StepOutcome::Waiting;
         }
-        let remaining = self
-            .engines
-            .all_sessions_mut()
-            .map(|session| session.poll_runner_stop(&self.services.tasks))
-            .filter(|observation| {
-                matches!(
-                    observation,
-                    tasty_task_runtime::RunnerStopObservation::Waiting
-                )
-            })
-            .count();
+        let remaining = usize::from(matches!(
+            self.services.tasks.poll_host_shutdown(),
+            tasty_task_runtime::RunnerStopObservation::Waiting
+        ));
         if remaining != 0 {
             if self
                 .state

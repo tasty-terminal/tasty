@@ -886,7 +886,6 @@ mod tests {
                     name: "push-wait".to_string(),
                     command: TaskCommand::Run {
                         command: vec!["true".into()],
-                        workspace_id: ws,
                         cwd: None,
                     },
                     depends_on: Vec::new(),

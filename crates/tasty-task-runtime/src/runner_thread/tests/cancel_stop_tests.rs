@@ -49,6 +49,7 @@ fn ctx_on(memory: Arc<Mutex<dyn MemoryStorage>>) -> RunnerContext {
         budget: Default::default(),
         pools: Default::default(),
         host_dispatch_timeout: crate::runner_host::HOST_DISPATCH_TIMEOUT,
+        workflow_workspace: Default::default(),
     }
 }
 
@@ -105,7 +106,6 @@ fn run_task(mem: &Arc<Mutex<dyn MemoryStorage>>, seq: &AtomicU64, pid_file: &Pat
                 name: "family".into(),
                 command: TaskCommand::Run {
                     command: family_command(pid_file),
-                    workspace_id: 1,
                     cwd: None,
                 },
                 depends_on: vec![],
@@ -156,7 +156,7 @@ fn gpu_holders(pools: &PoolManager) -> Vec<String> {
 fn handle_left(mem: &Arc<Mutex<dyn MemoryStorage>>, id: &str) -> bool {
     let guard = mem.lock().unwrap();
     guard
-        .get(&Scope::Workspace(1), &handle_key(id))
+        .get(&Scope::Global, &handle_key(id))
         .unwrap()
         .is_some()
 }
@@ -353,7 +353,6 @@ fn a_reused_pid_is_neither_killed_nor_taken_for_the_run() {
             name: "other".into(),
             command: TaskCommand::Run {
                 command: vec!["true".into()],
-                workspace_id: 1,
                 cwd: None,
             },
             depends_on: vec![],
@@ -392,7 +391,6 @@ fn leader_exits_member_holds_output(pid_file: &Path) -> Vec<String> {
 fn set_command(task: &mut Task, argv: Vec<String>) {
     task.command = TaskCommand::Run {
         command: argv,
-        workspace_id: 1,
         cwd: None,
     };
 }
@@ -644,9 +642,9 @@ fn put_handle(mem: &Arc<Mutex<dyn MemoryStorage>>, id: &str, record: &serde_json
         .unwrap()
         .put(
             HOST_OWNER,
-            &Scope::Workspace(1),
+            &Scope::Global,
             &handle_key(id),
-            &MemoryValue::Json(record.clone()),
+            &crate::runner_host::store_keys::with_workspace(&MemoryValue::Json(record.clone()), 1),
             &PutOpts::default(),
         )
         .unwrap();
@@ -954,7 +952,6 @@ fn a_cascade_delete_is_refused_when_a_referencer_is_still_confirming_its_exit() 
                 name: "down".into(),
                 command: TaskCommand::Run {
                     command: vec!["true".into()],
-                    workspace_id: 1,
                     cwd: None,
                 },
                 depends_on: vec![up.id.clone()],

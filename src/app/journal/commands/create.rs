@@ -698,7 +698,10 @@ impl JournalApplication {
         // 새 workspace는 언제나 이 인스턴스에 있다.
         super::create_spec::resolve_relative_file(&mut pending.request.params, true);
         match Request::resolve(&pending.request, session, cwd) {
-            Ok(request) => {
+            Ok(mut request) => {
+                if pending.workflow_workspace {
+                    request.without_startup_command();
+                }
                 pending.resource = Some(request);
                 pending.request.params = serde_json::Value::Null;
                 pending.queued = Some(Work::Reserve(vec![

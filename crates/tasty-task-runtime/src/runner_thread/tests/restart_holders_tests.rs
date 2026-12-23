@@ -37,6 +37,7 @@ fn ctx() -> (tempfile::TempDir, RunnerContext) {
         budget: Default::default(),
         pools: Default::default(),
         host_dispatch_timeout: crate::runner_host::HOST_DISPATCH_TIMEOUT,
+        workflow_workspace: Default::default(),
     };
     // 요소 하나짜리 풀 둘.
     define_slots(&ctx.pools, td.path(), "gpu", 1);
@@ -58,7 +59,6 @@ fn running_holder(ctx: &RunnerContext, pools: &[&str]) -> String {
 fn sleeps() -> TaskCommand {
     TaskCommand::Run {
         command: vec!["sleep".into(), "40".into()],
-        workspace_id: 1,
         cwd: None,
     }
 }
@@ -104,11 +104,17 @@ fn of_current_attempt(ctx: &RunnerContext, task_id: &str, mut handle: Value) -> 
     handle
 }
 
-fn put(ctx: &RunnerContext, key: &str, v: serde_json::Value) {
+fn put(ctx: &RunnerContext, key: &str, mut v: serde_json::Value) {
+    // handle 은 그 task 가 지정한 workspace 를 값에 싣는다.
+    if key.starts_with(crate::runner_host::HANDLE_KEY_PREFIX)
+        && let Some(handle) = v.as_object_mut()
+    {
+        handle.insert("workspace_id".into(), 1.into());
+    }
     ctx.with_store(|mem| {
         mem.put(
             HOST_OWNER,
-            &Scope::Workspace(1),
+            &Scope::Global,
             key,
             &MemoryValue::Json(v),
             &PutOpts::default(),
@@ -369,11 +375,7 @@ fn running_run_with_holdings(ctx: &RunnerContext) -> String {
 }
 
 fn handle_left(ctx: &RunnerContext, id: &str) -> bool {
-    ctx.with_store(|mem| {
-        mem.get(&Scope::Workspace(1), &handle_key(id))
-            .unwrap()
-            .is_some()
-    })
+    ctx.with_store(|mem| mem.get(&Scope::Global, &handle_key(id)).unwrap().is_some())
 }
 
 /// 러너를 켜기 전에 취소한 run: 다음 정리가 남은 요소를 반환한다.

@@ -471,7 +471,7 @@ pub fn draw_empty(
         (
             icons::GIT_TREE,
             t("workflow.empty.none").to_string(),
-            t_fmt("workflow.empty.none_hint", &data.workspace_id.to_string()),
+            t("workflow.empty.none_hint").to_string(),
         )
     };
     egui::Frame::NONE.fill(canvas_bg).show(ui, |ui| {

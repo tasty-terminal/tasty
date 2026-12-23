@@ -311,7 +311,16 @@ impl TastyInstance {
         // 부모가 종료돼 Drop이 실행되지 않는 경우의 자식 정리는 spawn_child가 맡는다. Self 생성 전 panic도 process 소유 객체가 처리한다.
         let started = Instant::now();
         let process = spawn_diag::spawn_child(command).expect("failed to spawn tasty");
-        Self::finish_startup(process, port_file, home_owner, started)
+        let instance = Self::finish_startup(process, port_file, home_owner, started);
+        // workflow workspace 는 첫 창이 뜬 뒤에 준비된다. 첫 device 를 만들기 전에 멈추게 한 인스턴스는 멈춘
+        // 동안의 요청을 보려는 것이므로 기다리지 않는다.
+        let stalls_before_the_first_device = extra_env
+            .iter()
+            .any(|(key, _)| *key == "TASTY_DEBUG_INITIAL_DEVICE_STALL_MS");
+        if !stalls_before_the_first_device {
+            instance.wait_for_workflow_workspace();
+        }
+        instance
     }
 
     /// 소유한 자식으로 정상 시작 절차를 진행한다. 회귀 시험은 모의 자식을 주입한다.
@@ -387,6 +396,23 @@ impl TastyInstance {
         instance.startup.shell_ready();
 
         instance
+    }
+
+    /// 호스트가 workflow workspace 를 준비할 때까지 기다린다. 그 전의 task 제출은 거절된다.
+    fn wait_for_workflow_workspace(&self) {
+        let ready = tasty_utils::test_wait::holds_by_every(
+            Instant::now() + SPAWN_SHELL_TIMEOUT,
+            Duration::from_millis(50),
+            |_| {
+                self.call_raw("workspace.list", serde_json::json!({}))["result"]
+                    .as_array()
+                    .is_some_and(|rows| rows.iter().any(|row| row["workflow"] == true))
+            },
+        );
+        assert!(
+            ready,
+            "the host prepared no workflow workspace within {SPAWN_SHELL_TIMEOUT:?}"
+        );
     }
 
     /// 새 surface를 사용하기 전에 PTY의 첫 출력을 기다린다.

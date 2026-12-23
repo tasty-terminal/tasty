@@ -438,3 +438,19 @@ fn preserved_display_can_retire_in_the_same_worker() {
     pump(&mut journal, &mut session, |j| !j.has_pending_retirements());
     assert!(journal.display_ledger().entry(id).unwrap().retired);
 }
+
+/// workflow workspace 의 레이아웃은 보관 중이어도 은퇴하지 않는다.
+#[test]
+fn the_workflow_display_is_never_retired() {
+    let mut session = session();
+    write_display_stream(&mut session, DisplayId::WORKFLOW);
+    write_display_stream(&mut session, DisplayId(2));
+    let mut journal = open_main(&mut session, true, false);
+    assert_eq!(kept_ids(&journal), vec![DisplayId::WORKFLOW, DisplayId(2)]);
+
+    assert!(!journal.retire_kept_display(DisplayId::WORKFLOW, &Default::default()));
+    journal.retire_kept_displays_except(&Default::default());
+    pump(&mut journal, &mut session, |j| !j.has_pending_retirements());
+
+    assert_eq!(kept_ids(&journal), vec![DisplayId::WORKFLOW]);
+}

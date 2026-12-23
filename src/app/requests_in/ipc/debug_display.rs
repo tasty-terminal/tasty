@@ -49,8 +49,8 @@ impl App {
                 Request::New
             }
             method => {
-                let Some(id) = id.ok().flatten().filter(|i| *i > 0).map(DisplayId) else {
-                    reply.reply_err(-32602, "display_id must be a positive integer");
+                let Some(id) = id.ok().flatten().map(DisplayId) else {
+                    reply.reply_err(-32602, "display_id must be a non-negative integer");
                     return IpcStep::Handled;
                 };
                 if method == "debug.display.delete" {

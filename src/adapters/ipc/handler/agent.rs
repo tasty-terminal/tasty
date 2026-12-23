@@ -25,6 +25,83 @@ pub(super) fn workspace_id_param(params: &Value, id: &Value) -> Result<u32, Json
     super::pipeline::params::require_u32(params, "workspace_id", id)
 }
 
+/// 제출한 task 가 기록에 갖는 workspace 인 이 호스트의 workflow workspace. 제출은 workspace 를 지정하지
+/// 않는다. `workspace_id` 가 적혀 있으면 무시하지 않고 거절한다.
+pub(super) fn submit_workspace(
+    core: &crate::app::services::AppServices,
+    params: &Value,
+    id: &Value,
+) -> Result<u32, JsonRpcResponse> {
+    if params.get("workspace_id").is_some() {
+        return Err(JsonRpcResponse::invalid_params(
+            id.clone(),
+            "'workspace_id' is not accepted: every task runs in the workflow workspace of this \
+             host, so a submission names no workspace",
+        ));
+    }
+    core.tasks
+        .workflow_workspace_for_submission()
+        .ok_or_else(|| JsonRpcResponse::invalid_params(id.clone(), WORKFLOW_WORKSPACE_NOT_READY))
+}
+
+const WORKFLOW_WORKSPACE_NOT_READY: &str = "the workflow workspace of this host is not ready";
+
+/// 이 호스트의 workflow workspace. 아직 준비되지 않았으면 그 사실로 거절한다.
+pub(super) fn workflow_workspace(
+    core: &crate::app::services::AppServices,
+    id: &Value,
+) -> Result<u32, JsonRpcResponse> {
+    core.tasks
+        .workflow_workspace()
+        .ok_or_else(|| JsonRpcResponse::invalid_params(id.clone(), WORKFLOW_WORKSPACE_NOT_READY))
+}
+
+/// 조회·정리할 workspace. 적지 않으면 이 호스트의 workflow workspace 다.
+pub(super) fn workspace_or_workflow(
+    core: &crate::app::services::AppServices,
+    params: &Value,
+    id: &Value,
+) -> Result<u32, JsonRpcResponse> {
+    match params.get("workspace_id") {
+        None | Some(Value::Null) => workflow_workspace(core, id),
+        Some(_) => workspace_id_param(params, id),
+    }
+}
+
+/// 조회할 workspace. 요청이 하나를 지정했으면 그것이고, 아니면 task 를 지정받은 workspace 전체다
+/// (지금 없는 workspace 포함).
+pub(super) fn designated_workspaces(
+    tx: &mut tasty_task_runtime::TaskTx<'_>,
+    scope: &tasty_task_runtime::TaskScope,
+    requested: Option<u32>,
+) -> Result<Vec<u32>, AgentError> {
+    match requested {
+        Some(workspace) => Ok(vec![workspace]),
+        None => tx.task_workspaces(scope),
+    }
+}
+
+/// 이전 버전이 workspace 저장 범위에 남긴 끝나지 않은 task 기록이 있으면 응답에 그 사실 한 줄을
+/// 싣는다. 그 기록은 목록에 나오지 않고 실행되지 않는다.
+pub(super) fn with_legacy_notice(
+    core: &crate::app::services::AppServices,
+    mut response: JsonRpcResponse,
+) -> JsonRpcResponse {
+    let count = core.tasks.legacy_unfinished();
+    if count != 0
+        && let Some(Value::Object(result)) = response.result.as_mut()
+    {
+        result.insert(
+            "legacy_notice".into(),
+            Value::from(format!(
+                "{count} unfinished task record(s) written by an earlier version remain in \
+                 workspace storage; they are not listed, run or deleted"
+            )),
+        );
+    }
+    response
+}
+
 pub(super) fn task_id_param(params: &Value, id: &Value) -> Result<TaskId, JsonRpcResponse> {
     params
         .get("id")
@@ -287,6 +364,10 @@ mod input_wait_ipc_tests;
 #[path = "agent/tests/workflow_run_ipc_tests.rs"]
 #[cfg(test)]
 mod workflow_run_ipc_tests;
+
+#[path = "agent/tests/host_scope_ipc_tests.rs"]
+#[cfg(test)]
+mod host_scope_ipc_tests;
 
 #[cfg(test)]
 mod tests {

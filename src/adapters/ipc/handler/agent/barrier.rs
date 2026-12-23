@@ -7,7 +7,19 @@ use tasty_ipc::caller::CallerContext;
 use tasty_ipc::protocol::JsonRpcResponse;
 
 use super::super::memory::mark_durability;
-use super::{name_param, now_ms, reply_agent, workspace_id_param};
+use super::{name_param, now_ms, reply_agent};
+
+/// barrier 는 호스트 전체에서 이름 하나다. `workspace_id` 가 적혀 있으면 무시하지 않고 거절한다.
+fn host_wide(params: &Value, id: &Value) -> Result<(), JsonRpcResponse> {
+    if params.get("workspace_id").is_some() {
+        return Err(JsonRpcResponse::invalid_params(
+            id.clone(),
+            "'workspace_id' is not accepted: a barrier belongs to the host, so its name is the \
+             only address",
+        ));
+    }
+    Ok(())
+}
 
 fn serialize<T: serde::Serialize>(id: Value, value: T) -> JsonRpcResponse {
     match serde_json::to_value(value) {
@@ -23,10 +35,9 @@ pub fn handle_barrier_create(
     id: Value,
     params: &Value,
 ) -> JsonRpcResponse {
-    let workspace_id = match workspace_id_param(params, &id) {
-        Ok(w) => w,
-        Err(e) => return e,
-    };
+    if let Err(refused) = host_wide(params, &id) {
+        return refused;
+    }
     let name = match name_param(params, &id) {
         Ok(n) => n,
         Err(e) => return e,
@@ -48,7 +59,6 @@ pub fn handle_barrier_create(
         move |mem| {
             crate::app::services::barrier::create(
                 mem,
-                workspace_id,
                 name.clone(),
                 count_required,
                 timeout_ms,
@@ -66,10 +76,9 @@ pub fn handle_barrier_signal(
     id: Value,
     params: &Value,
 ) -> JsonRpcResponse {
-    let workspace_id = match workspace_id_param(params, &id) {
-        Ok(w) => w,
-        Err(e) => return e,
-    };
+    if let Err(refused) = host_wide(params, &id) {
+        return refused;
+    }
     let name = match name_param(params, &id) {
         Ok(n) => n,
         Err(e) => return e,
@@ -79,12 +88,11 @@ pub fn handle_barrier_signal(
         core,
         id,
         params,
-        move |mem| crate::app::services::barrier::signal(mem, workspace_id, &name, now_ms()),
+        move |mem| crate::app::services::barrier::signal(mem, &name, now_ms()),
         move |core, id, b| {
             // 신호가 요구 수를 채우면 commit 뒤에 Closed 이벤트를 넣는다.
             if b.state == tasty_agent::BarrierState::Closed {
                 events.push(tasty_task_runtime::event_feed::AgentEvent::BarrierClosed {
-                    workspace_id,
                     name: b.name.clone(),
                     count_required: b.count_required,
                 });
@@ -101,10 +109,9 @@ pub fn handle_barrier_state(
     id: Value,
     params: &Value,
 ) -> JsonRpcResponse {
-    let workspace_id = match workspace_id_param(params, &id) {
-        Ok(w) => w,
-        Err(e) => return e,
-    };
+    if let Err(refused) = host_wide(params, &id) {
+        return refused;
+    }
     let name = match name_param(params, &id) {
         Ok(n) => n,
         Err(e) => return e,
@@ -113,7 +120,7 @@ pub fn handle_barrier_state(
         core,
         id,
         params,
-        move |mem| crate::app::services::barrier::state(mem, workspace_id, &name, now_ms()),
+        move |mem| crate::app::services::barrier::state(mem, &name, now_ms()),
         move |_, id, b| serialize(id, b),
     )
 }
@@ -136,15 +143,14 @@ pub fn handle_barrier_list(
     id: Value,
     params: &Value,
 ) -> JsonRpcResponse {
-    let workspace_id = match workspace_id_param(params, &id) {
-        Ok(w) => w,
-        Err(e) => return e,
-    };
+    if let Err(refused) = host_wide(params, &id) {
+        return refused;
+    }
     reply_agent(
         core,
         id,
         params,
-        move |mem| crate::app::services::barrier::list(mem, workspace_id, Some(now_ms())),
+        move |mem| crate::app::services::barrier::list(mem, Some(now_ms())),
         move |_, id, barriers| {
             JsonRpcResponse::success(id, json!({ "total": barriers.len(), "barriers": barriers }))
         },
@@ -158,10 +164,9 @@ pub fn handle_barrier_delete(
     id: Value,
     params: &Value,
 ) -> JsonRpcResponse {
-    let workspace_id = match workspace_id_param(params, &id) {
-        Ok(w) => w,
-        Err(e) => return e,
-    };
+    if let Err(refused) = host_wide(params, &id) {
+        return refused;
+    }
     let name = match name_param(params, &id) {
         Ok(n) => n,
         Err(e) => return e,
@@ -170,7 +175,7 @@ pub fn handle_barrier_delete(
         core,
         id,
         params,
-        move |mem| crate::app::services::barrier::delete(mem, workspace_id, &name),
+        move |mem| crate::app::services::barrier::delete(mem, &name),
         move |core, id, ()| {
             mark_durability(
                 core,

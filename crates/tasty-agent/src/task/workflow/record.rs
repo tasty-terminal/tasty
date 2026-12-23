@@ -32,6 +32,8 @@ pub enum RunState {
 pub struct RunHead {
     pub record_format: String,
     pub run_id: String,
+    /// 이 실행의 task 를 실행할 workspace. 기록은 workspace 밖에 있고 이 값은 지정일 뿐이다.
+    pub workspace_id: WorkspaceId,
     pub name: Option<String>,
     pub created_at: u64,
     pub durability: GraphDurability,
@@ -149,19 +151,19 @@ pub fn read_head(
     ws: WorkspaceId,
     run_id: &str,
 ) -> Result<Option<RunHead>> {
-    match mem.get(&Scope::Workspace(ws), &run_key(run_id)?)? {
+    Ok(locate_head(mem, run_id)?.filter(|head| head.workspace_id == ws))
+}
+
+/// 실행 id 만으로 머리를 찾는다. 실행 id 는 호스트 전체에서 하나다.
+pub fn locate_head(mem: &dyn MemoryStorage, run_id: &str) -> Result<Option<RunHead>> {
+    match mem.get(&Scope::Global, &run_key(run_id)?)? {
         Some(e) => decode(e.value, &e.key, RUN_RECORD_FORMAT).map(Some),
         None => Ok(None),
     }
 }
 
-pub fn read_job(
-    mem: &dyn MemoryStorage,
-    ws: WorkspaceId,
-    run_id: &str,
-    job_id: &str,
-) -> Result<Option<JobRecord>> {
-    match mem.get(&Scope::Workspace(ws), &job_key(run_id, job_id)?)? {
+pub fn read_job(mem: &dyn MemoryStorage, run_id: &str, job_id: &str) -> Result<Option<JobRecord>> {
+    match mem.get(&Scope::Global, &job_key(run_id, job_id)?)? {
         Some(e) => decode(e.value, &e.key, JOB_RECORD_FORMAT).map(Some),
         None => Ok(None),
     }
@@ -207,11 +209,32 @@ fn kept_request_key(value: &MemoryValue) -> Option<Option<String>> {
     }
 }
 
-/// workspace 의 실행 머리 전체. 깨진 머리는 [`HeadList::broken`] 에 따로 둬서 호출자가 그 실행만의
-/// 오류로 다루고 다른 실행은 계속 처리하게 한다.
+/// 해석하지 못한 레코드에 남은 workspace 지정. 수가 아니면 알 수 없다.
+fn kept_workspace(value: &MemoryValue) -> Option<WorkspaceId> {
+    let MemoryValue::Json(record) = value else {
+        return None;
+    };
+    WorkspaceId::try_from(record.get("workspace_id")?.as_u64()?).ok()
+}
+
+/// 그 workspace 를 지정한 실행 머리 전체. 깨진 머리는 [`HeadList::broken`] 에 따로 둬서 호출자가 그
+/// 실행만의 오류로 다루고 다른 실행은 계속 처리하게 한다. 지정을 읽을 수 없는 깨진 머리는 어느
+/// workspace 에서나 그 실행의 오류로 보인다.
 pub fn list_heads(mem: &dyn MemoryStorage, ws: WorkspaceId) -> Result<HeadList> {
+    list_heads_where(mem, |of| of.is_none_or(|of| of == ws))
+}
+
+/// 이 호스트의 실행 머리 전체.
+pub fn list_all_heads(mem: &dyn MemoryStorage) -> Result<HeadList> {
+    list_heads_where(mem, |_| true)
+}
+
+fn list_heads_where(
+    mem: &dyn MemoryStorage,
+    keep: impl Fn(Option<WorkspaceId>) -> bool,
+) -> Result<HeadList> {
     let rows = mem.list(
-        &Scope::Workspace(ws),
+        &Scope::Global,
         &ListOpts {
             prefix: Some(RUN_KEY_PREFIX.to_string()),
             ..Default::default()
@@ -225,8 +248,11 @@ pub fn list_heads(mem: &dyn MemoryStorage, ws: WorkspaceId) -> Result<HeadList> 
             .unwrap_or(&e.key)
             .to_string();
         let request_key = kept_request_key(&e.value);
-        match decode(e.value, &e.key, RUN_RECORD_FORMAT) {
-            Ok(head) => out.heads.push(head),
+        let designated = kept_workspace(&e.value);
+        match decode::<RunHead>(e.value, &e.key, RUN_RECORD_FORMAT) {
+            Ok(head) if keep(Some(head.workspace_id)) => out.heads.push(head),
+            Ok(_) => {}
+            Err(_) if !keep(designated) => {}
             Err(error) => out.broken.push(BrokenHead {
                 run_id,
                 error,
@@ -240,13 +266,12 @@ pub fn list_heads(mem: &dyn MemoryStorage, ws: WorkspaceId) -> Result<HeadList> 
 pub fn put_record<T: Serialize>(
     mem: &mut dyn MemoryStorage,
     owner: &str,
-    ws: WorkspaceId,
     key: &str,
     record: &T,
 ) -> Result<()> {
     mem.put(
         owner,
-        &Scope::Workspace(ws),
+        &Scope::Global,
         key,
         &MemoryValue::Json(serde_json::to_value(record)?),
         &Default::default(),

@@ -196,14 +196,14 @@ mod tests {
             "tasks": {
                 "check": {
                     "input_schema": {"type": "object", "fields": {"sha": {"type": "string"}}},
-                    "command": {"kind": "run", "workspace_id": 1, "command": ["true"]},
+                    "command": {"kind": "run", "command": ["true"]},
                     "input_mapping": {"stdin": true}},
-                "plain": {"command": {"kind": "run", "workspace_id": 1, "command": ["true"]}}},
+                "plain": {"command": {"kind": "run", "command": ["true"]}}},
             "jobs": [{"id": "main", "graph": {"tasks": [
                 {"id": "a", "use": "check", "bindings": {"sha": {"from_input": "sha"}}},
                 {"id": "b", "use": "check", "depends_on": ["a"],
                  "bindings": {"sha": {"literal": "fixed"}}},
-                {"id": "c", "command": {"kind": "run", "workspace_id": 1, "command": ["true"]}}]}}]})
+                {"id": "c", "command": {"kind": "run", "command": ["true"]}}]}}]})
     }
 
     /// 참조는 선언의 내용과 참조하는 쪽의 연결을 합친 task 가 된다. 같은 선언을 다른 값으로 두 번

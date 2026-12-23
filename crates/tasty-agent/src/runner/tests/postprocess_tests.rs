@@ -94,7 +94,7 @@ fn setup(postprocess: serde_json::Value, supports: bool) -> (tempfile::TempDir, 
         let spec: TaskGraphSpec = serde_json::from_value(json!({
             "contract_version": 2,
             "tasks": [
-                {"id": "judge", "command": {"kind": "run", "command": ["true"], "workspace_id": 1},
+                {"id": "judge", "command": {"kind": "run", "command": ["true"]},
                  "output_schema": {"type": "boolean"}, "postprocess": postprocess},
                 {"id": "after", "command": {"kind": "custom", "ipc_method": "system.ping", "params": {}},
                  "depends_on": ["judge"]}

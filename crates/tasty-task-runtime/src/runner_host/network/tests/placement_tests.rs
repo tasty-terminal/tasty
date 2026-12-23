@@ -8,7 +8,6 @@ const MACHINE: &str = "no-such-machine-in-tests";
 fn sent() -> Target {
     Target {
         machine: MACHINE.into(),
-        workspace_id: 4,
         key: "placed:1:t:a1".into(),
         resend: Resend::Allowed,
         runner_on: None,
@@ -150,6 +149,7 @@ mod answered {
             budget: Default::default(),
             pools: Default::default(),
             host_dispatch_timeout: crate::runner_host::HOST_DISPATCH_TIMEOUT,
+            workflow_workspace: Default::default(),
         }
     }
 
@@ -518,9 +518,9 @@ mod answered {
                     let value = handle_value(record, attempt.as_deref());
                     mem.put(
                         HOST_OWNER,
-                        &Scope::Workspace(1),
+                        &Scope::Global,
                         &handle_key(&id),
-                        &value,
+                        &crate::runner_host::store_keys::with_workspace(&value, 1),
                         &PutOpts::default(),
                     )
                     .unwrap();
@@ -593,7 +593,6 @@ mod answered {
                     || cmd.request.idempotency_key.as_ref() == Some(&old);
                 match cmd.request.method.as_str() {
                     "agent.budget_list" => Step::answer(json!({"limits": {}, "used": {}})),
-                    "workspace.list" => Step::answer(json!([{"id": 4, "name": REMOTE_WORKSPACE}])),
                     "system.info" => host("first"),
                     "agent.task_run" => Step::answer(runner(true, "running")),
                     "agent.workflow_list" if of_old => {
@@ -1139,7 +1138,7 @@ mod answered {
                 (json!({}), true),
             ] {
                 let (reach, scripted) = machine(vec![Step::answer(answer.clone())]);
-                assert_eq!(start_runner(&reach, 4).is_ok(), started, "{answer}");
+                assert_eq!(start_runner(&reach).is_ok(), started, "{answer}");
                 scripted.assert_all_steps_used();
             }
         }
@@ -1198,7 +1197,7 @@ mod answered {
             let handle = with_placed(handle, &later.status("placing"));
             let machine = Refusing::behind(&f, -32064, move || {
                 let value = handle_value(handle.clone(), Some("a later attempt"));
-                let (scope, key) = (Scope::Workspace(1), handle_key(&id));
+                let (scope, key) = (Scope::Global, handle_key(&id));
                 ctx.with_store(|mem| {
                     mem.put(HOST_OWNER, &scope, &key, &value, &PutOpts::default())
                 })
@@ -1225,13 +1224,8 @@ mod answered {
             Faults::arm(&f.faults.key_reads, 1);
             assert!(matches!(exec.dispatch(&f.task), DispatchOutcome::Deferred));
             f.ctx.with_store(|mem| {
-                mem.delete(
-                    HOST_OWNER,
-                    &Scope::Workspace(1),
-                    &handle_key(&f.task.id),
-                    None,
-                )
-                .unwrap();
+                mem.delete(HOST_OWNER, &Scope::Global, &handle_key(&f.task.id), None)
+                    .unwrap();
                 TaskStore::new(mem, HOST_OWNER, f.ctx.agent_seq.as_ref())
                     .cancel(1, &f.task.id, 1200)
                     .unwrap();

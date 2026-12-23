@@ -371,12 +371,11 @@ impl<'a> TaskTx<'a> {
     pub fn task_run_memberships(
         &mut self,
         scope: &TaskScope,
-        workspace_id: u32,
         tasks: &[Task],
     ) -> Result<std::collections::HashMap<TaskId, tasty_agent::task::RunMembership>, AgentError>
     {
         let seq = scope.agent_seq().clone();
-        self.store(&seq).run_memberships(workspace_id, tasks)
+        self.store(&seq).run_memberships(tasks)
     }
 
     /// `request_key` 로 접수한 실행의 요약. workspace 순, 그 안에서 오래된 것부터. job 기록을 읽지
@@ -468,6 +467,22 @@ impl<'a> TaskTx<'a> {
     ) -> Result<Option<Task>, AgentError> {
         let seq = scope.agent_seq().clone();
         self.store(&seq).get(workspace_id, task_id)
+    }
+
+    /// 그 task 가 지정한 workspace. task id 는 호스트 전체에서 하나라 id 만으로 찾는다. 없으면
+    /// [`AgentError::TaskNotFound`] 다.
+    pub fn task_workspace(&mut self, task_id: &TaskId) -> Result<u32, AgentError> {
+        tasty_agent::TaskStore::locate(&*self.mem, task_id)?
+            .map(|(task, _)| task.workspace_id)
+            .ok_or_else(|| AgentError::TaskNotFound(task_id.clone()))
+    }
+
+    /// 그 실행이 지정한 workspace. 실행 id 는 호스트 전체에서 하나다. 없으면 `None` 이다.
+    pub fn run_workspace(&mut self, run_id: &str) -> Result<Option<u32>, AgentError> {
+        Ok(
+            tasty_agent::task::workflow::record::locate_head(&*self.mem, run_id)?
+                .map(|head| head.workspace_id),
+        )
     }
 
     /// task 와 그 레코드 revision 을 같은 단위에서 읽는다.
@@ -764,6 +779,29 @@ impl<'a> TaskTx<'a> {
         self.svc
             .runner_registry()
             .status_with(scope.waker_hub(), workspace_id, counts)
+    }
+
+    /// 호스트 러너의 상태와 호스트 전체의 실제 작업 수.
+    pub fn host_runner_status(&mut self, scope: &TaskScope) -> RunnerStatus {
+        let counts = self.host_task_counts(scope);
+        self.svc.runner_registry().host_status_with(counts)
+    }
+
+    /// 호스트 전체의 Ready·Running task 수. 읽지 못하면 그 오류다.
+    pub fn host_task_counts(&mut self, scope: &TaskScope) -> Result<(u32, u32), String> {
+        crate::runner_thread::count_host_ready_running_in(&mut *self.mem, scope.agent_seq())
+    }
+
+    /// task 를 지정받은 workspace 전체(오름차순). 지금 없는 workspace 도 든다.
+    pub fn task_workspaces(&mut self, scope: &TaskScope) -> Result<Vec<u32>, AgentError> {
+        let seq = scope.agent_seq().clone();
+        let workspaces: std::collections::BTreeSet<u32> = self
+            .store(&seq)
+            .list_all()?
+            .iter()
+            .map(|task| task.workspace_id)
+            .collect();
+        Ok(workspaces.into_iter().collect())
     }
 
     /// 외부 완료 신호를 기다리는 작업의 저장된 dispatch handle.

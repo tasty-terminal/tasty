@@ -1,17 +1,15 @@
 //! `workflow-submit`·`workflow-run` 의 요청 만들기: 정의 파일 읽기, 입력 값 모으기, 멱등 키.
 
-use super::{inject_graph_workspace_id, put_caller_surface, put_cli_warnings};
+use super::put_caller_surface;
 
 pub(super) fn workflow_submit(
     dry_run: bool,
-    workspace_id: u32,
     file: &str,
     inputs: &[(String, String)],
     json_inputs: &[(String, serde_json::Value)],
     task: Option<&str>,
 ) -> (&'static str, serde_json::Value) {
-    let (method, mut p) =
-        build_workflow_submit_params(workspace_id, file, inputs, json_inputs, task);
+    let (method, mut p) = build_workflow_submit_params(file, inputs, json_inputs, task);
     if let Some(task) = task {
         p["task"] = serde_json::Value::from(task);
     }
@@ -92,10 +90,8 @@ pub(super) fn stored_definition(reference: &str) -> String {
     }
 }
 
-/// `workflow-submit`: 파일(`-` 는 표준 입력)의 실행 정의를 읽고 job 마다 그래프 task 의 workspace_id 를
-/// 채운다.
+/// `workflow-submit`: 파일(`-` 는 표준 입력)의 실행 정의를 읽고 이름으로 가리킨 정의를 그 내용으로 바꾼다.
 fn build_workflow_submit_params(
-    workspace_id: u32,
     file: &str,
     inputs: &[(String, String)],
     json_inputs: &[(String, serde_json::Value)],
@@ -111,19 +107,14 @@ fn build_workflow_submit_params(
             root.remove("jobs");
         }
     }
-    let mut warnings = Vec::new();
     let mut stack = Vec::new();
-    if let Err(e) = prepare_definition(
-        &mut workflow,
-        workspace_id,
-        &mut warnings,
-        &mut stack,
-        &|name| read_json_file(&stored_definition(name)),
-    ) {
+    if let Err(e) = prepare_definition(&mut workflow, &mut stack, &|name| {
+        read_json_file(&stored_definition(name))
+    }) {
         crate::out::errln!("{}", tasty_i18n::t_fmt("cli.agent.workflow_def_error", &e));
         std::process::exit(1)
     }
-    let mut p = serde_json::json!({ "workspace_id": workspace_id, "workflow": workflow });
+    let mut p = serde_json::json!({ "workflow": workflow });
     // 같은 이름을 둘 다 주면 뒤에 넣는 JSON 값이 남는다.
     let mut values = serde_json::Map::new();
     for (name, value) in inputs {
@@ -136,7 +127,6 @@ fn build_workflow_submit_params(
         p["inputs"] = serde_json::Value::Object(values);
     }
     put_caller_surface(&mut p);
-    put_cli_warnings(&mut p, warnings);
     ("agent.workflow_submit", p)
 }
 
@@ -152,36 +142,12 @@ pub(crate) fn workflow_submit_key(given: Option<&str>) -> String {
 }
 
 // Resolve references in the submitting CLI's library. The runner receives a self-contained
-// definition, including workspace defaults for commands in nested definitions.
+// definition.
 fn prepare_definition(
     workflow: &mut serde_json::Value,
-    workspace_id: u32,
-    warnings: &mut Vec<String>,
     stack: &mut Vec<String>,
     read: &impl Fn(&str) -> serde_json::Value,
 ) -> Result<(), String> {
-    // 선언한 task 의 명령에도 같은 workspace 를 채운다. 선언은 이름 → task 라 목록으로 바꿔 넘긴다.
-    if let Some(declared) = workflow.get_mut("tasks").and_then(|t| t.as_object_mut()) {
-        let names: Vec<String> = declared.keys().cloned().collect();
-        let mut graph = serde_json::json!({
-            "tasks": names.iter().map(|n| declared[n].clone()).collect::<Vec<_>>()
-        });
-        inject_graph_workspace_id(&mut graph, workspace_id, warnings);
-        for (name, task) in names
-            .iter()
-            .zip(graph["tasks"].as_array().into_iter().flatten())
-        {
-            declared.insert(name.clone(), task.clone());
-        }
-    }
-    if let Some(jobs) = workflow.get_mut("jobs").and_then(|j| j.as_array_mut()) {
-        for job in jobs {
-            if let Some(graph) = job.get_mut("graph") {
-                inject_graph_workspace_id(graph, workspace_id, warnings);
-            }
-        }
-    }
-
     let mut prepare = |task: &mut serde_json::Value| -> Result<(), String> {
         if task.pointer("/command/kind").and_then(|v| v.as_str()) != Some("workflow") {
             return Ok(());
@@ -198,10 +164,10 @@ fn prepare_definition(
             }
             stack.push(name.to_owned());
             *def = read(name);
-            prepare_definition(def, workspace_id, warnings, stack, read)?;
+            prepare_definition(def, stack, read)?;
             stack.pop();
         } else if def.is_object() {
-            prepare_definition(def, workspace_id, warnings, stack, read)?;
+            prepare_definition(def, stack, read)?;
         }
         Ok(())
     };
@@ -233,19 +199,18 @@ fn nested_workflow_references_are_resolved_and_cycles_reported() {
     use serde_json::json;
     let root = json!({"jobs":[{"graph":{"tasks":[{"command":{"kind":"workflow","definition":"nested@1"}}]}}]});
     let mut body = root.clone();
-    prepare_definition(&mut body, 7, &mut vec![], &mut vec![], &|name| {
+    prepare_definition(&mut body, &mut vec![], &|name| {
         assert_eq!(name, "nested@1");
         json!({"tasks":{"work":{"command":{"kind":"run","command":["true"]}}}})
     })
     .unwrap();
     assert_eq!(
-        body.pointer("/jobs/0/graph/tasks/0/command/definition/tasks/work/command/workspace_id"),
-        Some(&json!(7))
+        body.pointer("/jobs/0/graph/tasks/0/command/definition/tasks/work/command"),
+        Some(&json!({"kind":"run","command":["true"]}))
     );
     assert!(
-        prepare_definition(&mut root.clone(), 7, &mut vec![], &mut vec![], &|_| root
-            .clone())
-        .unwrap_err()
-        .contains("cycle")
+        prepare_definition(&mut root.clone(), &mut vec![], &|_| root.clone())
+            .unwrap_err()
+            .contains("cycle")
     );
 }

@@ -151,7 +151,7 @@ impl TaskStore<'_> {
         spec: TaskGraphSpec,
         now_ms: u64,
     ) -> Result<GraphPlan> {
-        let existing = self.list(workspace_id)?;
+        let existing = self.list_all()?;
         let taken = HashSet::new();
         let scope = PlanScope {
             existing: &existing,
@@ -221,7 +221,7 @@ impl TaskStore<'_> {
             }
             if existing_ids.contains(&t.id) {
                 return Err(graph_error(
-                    format!("task id {} already exists in this workspace", t.id),
+                    format!("task id {} already exists", t.id),
                     format!("{at}/id"),
                 ));
             }
@@ -367,10 +367,11 @@ impl TaskStore<'_> {
             existing
         };
         let lookup = |id: &TaskId| {
-            planned
-                .iter()
-                .find(|t| &t.id == id)
-                .or_else(|| visible.iter().find(|t| &t.id == id))
+            planned.iter().find(|t| &t.id == id).or_else(|| {
+                visible
+                    .iter()
+                    .find(|t| &t.id == id && t.workspace_id == workspace_id)
+            })
         };
         let not_found = |what: &str, id: &TaskId| match &scope.member {
             Some(member) if scope.taken.contains(id) || existing.iter().any(|t| &t.id == id) => {
@@ -544,7 +545,7 @@ impl TaskStore<'_> {
             self.mem
                 .put(
                     &self.owner,
-                    &Scope::Workspace(ws),
+                    &Scope::Global,
                     &key,
                     &MemoryValue::Json(record),
                     &PutOpts::default(),
@@ -584,7 +585,7 @@ impl TaskStore<'_> {
         now_ms: u64,
     ) -> Result<Vec<Task>> {
         let mut all = self.list(ws)?;
-        let settled = self.settle_waiting(ws, &mut all, ids, now_ms)?;
+        let settled = self.settle_waiting(&mut all, ids, now_ms)?;
         let mut changed = settled.clone();
         for t in settled.iter().filter(|t| t.state.is_terminal()) {
             changed.extend(self.cascade_downstream(ws, &t.id, now_ms)?);
@@ -606,8 +607,8 @@ impl TaskStore<'_> {
     }
 
     /// 남은 task 가 없는 그래프의 활성화 레코드를 지운다.
-    pub(super) fn prune_graph_records(&mut self, workspace_id: WorkspaceId) -> Result<()> {
-        let scope = Scope::Workspace(workspace_id);
+    pub(super) fn prune_graph_records(&mut self) -> Result<()> {
+        let scope = Scope::Global;
         let records = self.mem.list(
             &scope,
             &ListOpts {
@@ -618,8 +619,9 @@ impl TaskStore<'_> {
         if records.is_empty() {
             return Ok(());
         }
+        // 그래프 레코드는 호스트 전체가 한 곳에 있으므로 남은 task 도 전체에서 센다.
         let live: HashSet<String> = self
-            .list(workspace_id)?
+            .list_all()?
             .into_iter()
             .filter_map(|t| t.graph_id)
             .collect();

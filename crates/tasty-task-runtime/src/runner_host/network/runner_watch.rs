@@ -62,7 +62,7 @@ impl RunnerWatch {
         if same {
             return Ok(None);
         }
-        start_runner(link, at.workspace_id)?;
+        start_runner(link)?;
         Ok(Some(Placed {
             runner_on: now,
             ..at.clone()

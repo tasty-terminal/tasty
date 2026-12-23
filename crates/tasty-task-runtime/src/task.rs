@@ -480,14 +480,14 @@ mod tests {
         let ok = task(json!({"kind": "custom", "ipc_method": "system.ping",
                              "params": {"cwd": "${other.value}"}}));
         assert!(reject_output_placeholders(0, &ok).is_ok());
-        let bad = task(json!({"kind": "run", "workspace_id": 1,
+        let bad = task(json!({"kind": "run",
                               "command": ["echo", "${task.p.output/x}"]}));
         let Err(AgentError::TypeContract(f)) = reject_output_placeholders(3, &bad) else {
             panic!("expected a refusal");
         };
         assert_eq!(f.location.as_deref(), Some("/tasks/3/command"));
         assert!(f.message.contains("bindings"), "{}", f.message);
-        let malformed = task(json!({"kind": "run", "workspace_id": 1,
+        let malformed = task(json!({"kind": "run",
                                     "command": ["echo", "${task.x}"]}));
         assert!(reject_output_placeholders(0, &malformed).is_err());
     }

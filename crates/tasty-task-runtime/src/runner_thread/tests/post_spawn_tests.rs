@@ -32,6 +32,7 @@ fn ctx_on(memory: Arc<Mutex<dyn MemoryStorage>>) -> RunnerContext {
         budget: Default::default(),
         pools: Default::default(),
         host_dispatch_timeout: crate::runner_host::HOST_DISPATCH_TIMEOUT,
+        workflow_workspace: Default::default(),
     }
 }
 
@@ -68,7 +69,6 @@ fn fixture(faults: Faults) -> Fixture {
                         m = marker.display()
                     ),
                 ],
-                workspace_id: 1,
                 cwd: None,
             },
             depends_on: vec![],

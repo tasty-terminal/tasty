@@ -27,6 +27,8 @@ pub(crate) mod headless_plugins;
 mod headless_settings_tests;
 #[cfg(not(feature = "gui"))]
 pub(crate) mod headless_stream;
+#[cfg(not(feature = "gui"))]
+mod headless_workflow_workspace;
 #[cfg(feature = "gui")]
 pub(crate) mod home_in_use;
 mod home_lock;
@@ -838,6 +840,7 @@ fn run_headless(
     }
 
     let mut session = bootstrap_engine(&mut app, &boot_settings, factory)?;
+    let mut workflow_workspace = headless_workflow_workspace::begin(&mut app, &session);
     let engine_id = session.id;
     let mut engine = session.borrow_mut();
     let preset_store = app.services.preset_store.clone();
@@ -864,6 +867,7 @@ fn run_headless(
     loop {
         app.services.poll_memory_writer();
         app.services.poll_file_writer();
+        workflow_workspace.poll(&mut app, &engine);
         engine.poll_child_registry_effects();
         app.finish_preset_files();
         app.finish_plugin_files();
@@ -1041,12 +1045,12 @@ fn finish_headless_shutdown(
     headless_layout::save_at_shutdown(app, session);
     app.journal.begin_process_shutdown();
     // Begin stop now; the loop below observes this same retained receipt until its deadline.
-    let _ = session.poll_runner_stop(&app.services.tasks);
+    let _ = app.services.tasks.poll_host_shutdown();
     app.services.profile_detections.begin_shutdown();
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     loop {
         let profiles = app.services.profile_detections.poll_shutdown();
-        let runners = session.poll_runner_stop(&app.services.tasks);
+        let runners = app.services.tasks.poll_host_shutdown();
         // The control pump processes disposal acknowledgements only. It must never start a new
         // plugin creation or replay input while the publication owner is shutting down.
         let retained = app

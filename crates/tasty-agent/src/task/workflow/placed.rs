@@ -339,20 +339,21 @@ pub fn rewrite(workflow: &mut Value) -> Result<(), Located> {
 }
 
 /// 맡은 머신에 낼 제출 요청(`agent.workflow_submit` 의 params). `params` 는 [`RUN_METHOD`] task 의
-/// 해석된 params 이고, 명령의 workspace 는 그 머신의 것으로 바꾼다.
-pub fn submission(params: &Value, workspace_id: u32) -> Result<Value, String> {
-    let mut definition = params
+/// 해석된 params 다. 맡은 머신은 자기 workflow workspace 에서 돌린다.
+pub fn submission(params: &Value) -> Result<Value, String> {
+    let definition = params
         .get("definition")
         .filter(|d| d.is_object())
         .cloned()
         .ok_or("the placed task has no definition")?;
-    let command = definition
-        .pointer_mut(&format!("/tasks/{REMOTE_TASK}/command"))
-        .and_then(Value::as_object_mut)
-        .ok_or("the placed task definition has no command")?;
-    command.insert("workspace_id".into(), json!(workspace_id));
+    if definition
+        .pointer(&format!("/tasks/{REMOTE_TASK}/command"))
+        .and_then(Value::as_object)
+        .is_none()
+    {
+        return Err("the placed task definition has no command".into());
+    }
     let mut request = json!({
-        "workspace_id": workspace_id,
         "workflow": definition,
         "task": REMOTE_TASK,
     });
@@ -382,7 +383,7 @@ mod tests {
             "input_mapping": {"stdin": true},
             "metadata": {"resources": {"cpu": "4"}},
             "postprocess": {"command": ["cat"], "timeout_ms": 1000},
-            "command": {"kind": "run", "workspace_id": 3, "command": ["make"]}}));
+            "command": {"kind": "run", "command": ["make"]}}));
         rewrite(&mut workflow).unwrap();
         let task = &workflow["jobs"][0]["graph"]["tasks"][0];
         assert_eq!(task["id"], "build");
@@ -413,8 +414,7 @@ mod tests {
 
     #[test]
     fn a_local_task_only_loses_the_placement_key() {
-        let plain =
-            json!({"id": "a", "command": {"kind": "run", "workspace_id": 1, "command": ["true"]}});
+        let plain = json!({"id": "a", "command": {"kind": "run", "command": ["true"]}});
         let mut marked = plain.clone();
         marked["placement"] = json!("local");
         let mut workflow = definition(marked);
@@ -424,7 +424,7 @@ mod tests {
 
     #[test]
     fn rewrite_refuses_what_it_cannot_place() {
-        let run = json!({"kind": "run", "workspace_id": 1, "command": ["true"]});
+        let run = json!({"kind": "run", "command": ["true"]});
         let refused = |task: Value| rewrite(&mut definition(task)).unwrap_err().1;
         assert_eq!(
             refused(json!({"id": "a", "placement": "cloud", "command": run})),
@@ -479,7 +479,7 @@ mod tests {
             "input_schema": {"type": "object", "fields": {
                 "slot": {"type": "pool_element", "pool": "gpu"},
                 "tree": {"type": "pool_element"}}},
-            "command": {"kind": "run", "workspace_id": 3, "command": ["make"]}}));
+            "command": {"kind": "run", "command": ["make"]}}));
         rewrite(&mut workflow).unwrap();
         let task = &workflow["jobs"][0]["graph"]["tasks"][0];
         assert_eq!(
@@ -513,7 +513,7 @@ mod tests {
             json!({"id": "work", "placement": "network",
                 "input_schema": {"type": "object", "fields": {"brief": {"type": "string"}}},
                 "input_mapping": {"input_block": true},
-                "command": {"kind": "agent", "provider": "claude", "workspace_id": 3,
+                "command": {"kind": "agent", "provider": "claude",
                     "session": session, "instruction": "do it"}})
         };
         let mut workflow = definition(agent(json!({"kind": "new", "cwd": "/work"})));
@@ -548,7 +548,7 @@ mod tests {
         for mapped in [false, true] {
             let mut task = json!({
                 "id": "work", "placement": "network",
-                "command": {"kind": "agent", "provider": "claude", "workspace_id": 3,
+                "command": {"kind": "agent", "provider": "claude",
                     "session": {"kind": "new"}, "instruction": "do it"}
             });
             if mapped {
@@ -564,9 +564,9 @@ mod tests {
             if mapped {
                 params["input"] = json!({"opts": options});
             }
-            let request = submission(&params, 8).unwrap();
+            let request = submission(&params).unwrap();
             let remote = &request["workflow"]["tasks"][REMOTE_TASK];
-            assert_eq!(remote["command"]["workspace_id"], 8);
+            assert_eq!(remote["command"].get("workspace_id"), None);
             assert_eq!(remote["command"]["session"]["close_when_done"], true);
             if mapped {
                 assert_eq!(remote["input_mapping"], json!({"session_options": "/opts"}));
@@ -580,18 +580,14 @@ mod tests {
     }
 
     #[test]
-    fn the_submission_runs_the_one_task_alone_in_the_other_workspace() {
+    fn the_submission_runs_the_one_task_alone_and_names_no_workspace() {
         let params = json!({"labels": [], "input": {"sha": "abc"},
             "definition": {"contract_version": 2, "tasks": {REMOTE_TASK: {
-                "command": {"kind": "run", "workspace_id": 3, "command": ["make"]}}}}});
-        let request = submission(&params, 9).unwrap();
-        assert_eq!(request["workspace_id"], 9);
+                "command": {"kind": "run", "command": ["make"]}}}}});
+        let request = submission(&params).unwrap();
+        assert_eq!(request.get("workspace_id"), None);
         assert_eq!(request["task"], REMOTE_TASK);
         assert_eq!(request["inputs"], json!({"sha": "abc"}));
-        assert_eq!(
-            request["workflow"]["tasks"][REMOTE_TASK]["command"]["workspace_id"],
-            9
-        );
-        assert!(submission(&json!({}), 9).is_err());
+        assert!(submission(&json!({})).is_err());
     }
 }

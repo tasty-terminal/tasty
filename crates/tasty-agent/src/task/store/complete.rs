@@ -165,7 +165,7 @@ impl TaskStore<'_> {
             .filter(|t| matches!(t.state, TaskState::Waiting))
             .map(|t| t.id.clone())
             .collect();
-        let settled = self.settle_waiting(workspace_id, &mut all, &ids, now_ms)?;
+        let settled = self.settle_waiting(&mut all, &ids, now_ms)?;
         let mut changed = settled.clone();
         for t in settled.iter().filter(|t| t.state.is_terminal()) {
             changed.extend(self.cascade_downstream(workspace_id, &t.id, now_ms)?);

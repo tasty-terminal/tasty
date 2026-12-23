@@ -175,7 +175,7 @@ fn a_job_result_carries_the_session_as_an_ordinary_output() {
     let spec: WorkflowSpec = serde_json::from_value(json!({"contract_version": 2, "jobs": [
         {"id": "issue", "result": {"worker": {"from_task": "work", "read": "session"}},
          "graph": {"tasks": [{"id": "work", "command": {
-            "kind": "agent", "provider": "claude", "workspace_id": 1,
+            "kind": "agent", "provider": "claude",
             "session": {"kind": "new", "parent_surface": 3}, "instruction": "work"}}]}}]}))
     .expect("spec");
     let seq = ctx.agent_seq.clone();
@@ -207,7 +207,7 @@ fn a_job_result_carries_the_session_as_an_ordinary_output() {
     });
     crate::workflow_run::judge_open_runs(&ctx, 1);
     let doc = ctx.with_store(|mem| {
-        record::read_job(&*mem, 1, &run, "issue")
+        record::read_job(&*mem, &run, "issue")
             .unwrap()
             .expect("job record")
             .result

@@ -77,6 +77,7 @@ impl TaskStore<'_> {
             let head = RunHead {
                 record_format: RUN_RECORD_FORMAT.to_string(),
                 run_id: plan.run_id.clone(),
+                workspace_id: ws,
                 name: plan.name.clone(),
                 created_at: plan.created_at,
                 durability: plan.durability,
@@ -98,19 +99,12 @@ impl TaskStore<'_> {
                     })
                     .collect(),
             };
-            record::put_record(
-                store.mem,
-                &owner,
-                ws,
-                &record::run_key(&plan.run_id)?,
-                &head,
-            )?;
+            record::put_record(store.mem, &owner, &record::run_key(&plan.run_id)?, &head)?;
             for j in &plan.jobs {
                 let rec = JobRecord::pending(&plan.run_id, &j.id, &j.graph.graph_id);
                 record::put_record(
                     store.mem,
                     &owner,
-                    ws,
                     &record::job_key(&plan.run_id, &j.id)?,
                     &rec,
                 )?;
@@ -198,13 +192,13 @@ impl TaskStore<'_> {
         }
         let mut all_terminal = true;
         for job in &head.jobs {
-            all_terminal &= self.job_state(ws, run_id, job)?.is_terminal();
+            all_terminal &= self.job_state(run_id, job)?.is_terminal();
         }
         if all_terminal {
             head.state = RunState::Finished;
             head.finished_at = Some(now_ms);
             let owner = self.owner.clone();
-            record::put_record(self.mem, &owner, ws, &record::run_key(run_id)?, &head)?;
+            record::put_record(self.mem, &owner, &record::run_key(run_id)?, &head)?;
             report.run_finished = true;
         }
         Ok(report)
@@ -221,13 +215,8 @@ impl TaskStore<'_> {
     }
 
     /// 같은 실행의 job 결과 문서. job 이 종결되지 않았거나 레코드가 없으면 없다. `from_job` 해석이 쓴다.
-    pub fn workflow_job_result(
-        &self,
-        ws: WorkspaceId,
-        run_id: &str,
-        job_id: &str,
-    ) -> Option<serde_json::Value> {
-        record::read_job(&*self.mem, ws, run_id, job_id)
+    pub fn workflow_job_result(&self, run_id: &str, job_id: &str) -> Option<serde_json::Value> {
+        record::read_job(&*self.mem, run_id, job_id)
             .ok()
             .flatten()
             .filter(|r| r.state.is_terminal())
@@ -245,9 +234,8 @@ impl TaskStore<'_> {
         Ok(())
     }
 
-    fn job_state(&self, ws: WorkspaceId, run_id: &str, job: &HeadJob) -> Result<JobState> {
-        Ok(record::read_job(&*self.mem, ws, run_id, &job.id)?
-            .map_or(JobState::Pending, |r| r.state))
+    fn job_state(&self, run_id: &str, job: &HeadJob) -> Result<JobState> {
+        Ok(record::read_job(&*self.mem, run_id, &job.id)?.map_or(JobState::Pending, |r| r.state))
     }
 
     /// job 하나를 판정한다. 바꾼 것이 있으면 참.
@@ -263,7 +251,7 @@ impl TaskStore<'_> {
         report: &mut JudgeReport,
     ) -> Result<bool> {
         let key = record::job_key(run_id, &job.id)?;
-        let mut rec = record::read_job(&*self.mem, ws, run_id, &job.id)?
+        let mut rec = record::read_job(&*self.mem, run_id, &job.id)?
             .unwrap_or_else(|| JobRecord::pending(run_id, &job.id, &job.graph_id));
         if rec.state.is_terminal() {
             return Ok(false);
@@ -273,7 +261,7 @@ impl TaskStore<'_> {
             .filter(|t| job_of(t) == Some(job.id.as_str()))
             .collect();
         let owner = self.owner.clone();
-        let scope = Scope::Workspace(ws);
+        let scope = Scope::Global;
         // 이미 활성화된 job 은 다시 열지 않는다. job 레코드만 활성화 레코드에 맞추고 종결을 본다.
         if let Some(activation) = self.mem.get(&scope, &graph_key(&job.graph_id)?)? {
             let mut dirty = false;
@@ -294,14 +282,14 @@ impl TaskStore<'_> {
                 dirty = true;
             }
             if dirty {
-                record::put_record(self.mem, &owner, ws, &key, &rec)?;
+                record::put_record(self.mem, &owner, &key, &rec)?;
             }
             return Ok(dirty);
         }
         let mut needs = Vec::with_capacity(job.needs.len());
         for n in &job.needs {
             let state =
-                record::read_job(&*self.mem, ws, run_id, n)?.map_or(JobState::Pending, |r| r.state);
+                record::read_job(&*self.mem, run_id, n)?.map_or(JobState::Pending, |r| r.state);
             if !state.is_terminal() {
                 return Ok(false);
             }
@@ -334,7 +322,7 @@ impl TaskStore<'_> {
             let mut own: Vec<_> = job_tasks.into_iter().cloned().collect();
             report
                 .tasks
-                .extend(self.settle_waiting(ws, &mut own, &ids, now_ms)?);
+                .extend(self.settle_waiting(&mut own, &ids, now_ms)?);
             rec.state = JobState::Active;
             rec.opened_at = Some(now_ms);
             report.opened.push(job.id.clone());
@@ -358,7 +346,7 @@ impl TaskStore<'_> {
             self.freeze_result(ws, job, &mut rec)?;
             report.finished.push((job.id.clone(), JobState::NotStarted));
         }
-        record::put_record(self.mem, &owner, ws, &key, &rec)?;
+        record::put_record(self.mem, &owner, &key, &rec)?;
         Ok(true)
     }
 }

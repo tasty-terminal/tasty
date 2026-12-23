@@ -57,7 +57,7 @@ impl App {
             self.journal.queue_view(capture);
         }
         for session in self.engines.all_sessions_mut() {
-            if session.first_plugin_surface.is_some() {
+            if !captures_on_save(session) {
                 continue;
             }
             self.journal.queue_surface_capture(
@@ -105,6 +105,25 @@ pub(crate) fn schedulable_dirty_since(
         dirty_since
     } else {
         None
+    }
+}
+
+/// 저장할 때 내용을 capture할 engine인가. 아직 저널에 묶이지 않은 engine(여는 중인 창이나 workflow
+/// workspace의 engine)은 capture할 확정 구조가 없다. 묶인 뒤의 저장에서 capture한다.
+#[cfg(feature = "gui")]
+fn captures_on_save(session: &crate::runtime::engine::engine_session::EngineSession) -> bool {
+    session.first_plugin_surface.is_none() && session.journal_binding.is_some()
+}
+
+#[cfg(all(test, feature = "gui"))]
+mod captures_on_save_tests {
+    /// 여는 중이라 저널에 묶이지 않은 engine은 저장 대상이 아니다. 대상에 넣으면 묶임 없는 capture가
+    /// 저널을 멈춘다.
+    #[test]
+    fn an_engine_that_is_not_bound_to_the_journal_yet_is_left_out() {
+        let (_state, mut session) = crate::state::tests::test_state();
+        session.journal_binding = None;
+        assert!(!super::captures_on_save(&session));
     }
 }
 

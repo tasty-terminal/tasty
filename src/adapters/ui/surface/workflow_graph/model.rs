@@ -615,9 +615,7 @@ impl RunnerBadgeData {
 /// 한 번의 폴링이 만들어낸 화면 데이터 전부.
 #[derive(Debug, Clone)]
 pub struct WorkflowData {
-    /// 관찰 중인 workspace.
-    pub workspace_id: u32,
-    /// 그 workspace 의 workflow 목록(드롭다운).
+    /// 관찰 중인 workspace 의 workflow 목록(드롭다운).
     pub workflows: Vec<WorkflowListEntry>,
     /// 지금 그리는 workflow. 목록이 비었거나 지정 id 가 사라졌으면 `None`.
     pub current: Option<WorkflowGraphData>,
@@ -876,7 +874,6 @@ mod tests {
             name: id.to_string(),
             command: TaskCommand::Run {
                 command: vec!["true".to_string()],
-                workspace_id: 1,
                 cwd: None,
             },
             depends_on: Vec::new(),
@@ -1111,7 +1108,6 @@ mod tests {
         );
         awaiting.command = TaskCommand::Agent {
             provider: "claude".into(),
-            workspace_id: 1,
             session: tasty_agent::task::agent::AgentSession::Existing { surface_id: 7 },
             instruction: "review".into(),
             timeout_ms: None,

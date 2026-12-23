@@ -41,7 +41,6 @@ fn custom() -> TaskCommand {
 fn run() -> TaskCommand {
     TaskCommand::Run {
         command: vec!["true".into()],
-        workspace_id: 1,
         cwd: None,
     }
 }
@@ -52,7 +51,7 @@ fn contract(v: Value) -> TaskContract {
 
 fn raw_keys(mem: &MemoryStore, prefix: &str) -> Vec<String> {
     mem.list(
-        &Scope::Workspace(1),
+        &Scope::Global,
         &ListOpts {
             prefix: Some(prefix.to_string()),
             ..Default::default()
@@ -66,7 +65,7 @@ fn raw_keys(mem: &MemoryStore, prefix: &str) -> Vec<String> {
 
 fn raw_json(mem: &MemoryStore, key: &str) -> Value {
     match mem
-        .get(&Scope::Workspace(1), key)
+        .get(&Scope::Global, key)
         .expect("get")
         .expect("entry")
         .value
@@ -153,7 +152,7 @@ fn contract_records_in_the_v1_namespace_and_bad_envelopes_are_reported() {
     let put = |mem: &mut MemoryStore, key: String, v: Value| {
         mem.put(
             "_host",
-            &Scope::Workspace(1),
+            &Scope::Global,
             &key,
             &MemoryValue::Json(v),
             &PutOpts::default(),
@@ -184,7 +183,7 @@ fn v1_fixtures() -> Vec<Value> {
     vec![
         json!({
             "id": "t-1-000000", "workspace_id": 1, "name": "build",
-            "command": {"kind": "run", "command": ["make"], "workspace_id": 1},
+            "command": {"kind": "run", "command": ["make"]},
             "depends_on": [], "state": {"kind": "succeeded"},
             "created_at": 1, "started_at": 2, "finished_at": 3,
             "result": {"exit_code": 0, "output": {"pid": 9,
@@ -219,7 +218,7 @@ fn v1_fixtures_read_and_resave_to_the_same_record() {
         let key = format!("{TASK_KEY_PREFIX}{}", f["id"].as_str().unwrap());
         mem.put(
             "_host",
-            &Scope::Workspace(1),
+            &Scope::Global,
             &key,
             &MemoryValue::Json(f),
             &PutOpts::default(),
@@ -520,7 +519,7 @@ fn stored_int64_that_is_not_an_integer_fails_to_read() {
     record["task"]["typed_result"]["output"] = json!("5.5");
     mem.put(
         "_host",
-        &Scope::Workspace(1),
+        &Scope::Global,
         &key,
         &MemoryValue::Json(record),
         &PutOpts::default(),
@@ -659,7 +658,7 @@ fn a_stored_result_with_the_removed_artifacts_key_still_reads() {
         json!([{"name": "log", "uri": "file:///tmp/log", "bytes": 3}]);
     mem.put(
         "_host",
-        &Scope::Workspace(1),
+        &Scope::Global,
         &key,
         &MemoryValue::Json(record),
         &PutOpts::default(),

@@ -14,7 +14,6 @@ fn fresh_store() -> (TempDir, MemoryStore, AtomicU64) {
 fn run_cmd() -> TaskCommand {
     TaskCommand::Run {
         command: vec!["echo".into(), "hi".into()],
-        workspace_id: 1,
         cwd: None,
     }
 }
@@ -2695,7 +2694,7 @@ fn list_reports_error_on_corrupt_task_entry() {
     }
     mem.put(
         "_host",
-        &tasty_memory::Scope::Workspace(1),
+        &tasty_memory::Scope::Global,
         &format!("{TASK_KEY_PREFIX}corrupt"),
         &tasty_memory::MemoryValue::Json(serde_json::json!({ "not": "a task" })),
         &tasty_memory::PutOpts::default(),

@@ -32,6 +32,7 @@ fn setup() -> (Arc<Faults>, RunnerContext, Arc<AgentEventQueue>) {
         budget: Default::default(),
         pools: Default::default(),
         host_dispatch_timeout: crate::runner_host::HOST_DISPATCH_TIMEOUT,
+        workflow_workspace: Default::default(),
     };
     ctx.with_store(|mem| {
         let mut s = TaskStore::new(mem, HOST_OWNER, ctx.agent_seq.as_ref());

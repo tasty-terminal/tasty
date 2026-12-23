@@ -103,6 +103,7 @@ impl WorkflowReads {
         let wake = self.wake.clone();
         let ticket = request.ticket();
         let workspaces = request.workspaces.clone();
+        let host = request.host;
         let budget = self.budget.clone();
         let (sender, receiver) = mpsc::sync_channel(1);
         match std::thread::Builder::new()
@@ -110,7 +111,7 @@ impl WorkflowReads {
             .spawn(move || {
                 let result = read(
                     &ticket,
-                    &workspaces,
+                    (&workspaces, host),
                     &memory,
                     (&sequence, &budget),
                     stopping.as_ref(),
@@ -180,7 +181,7 @@ type WorkspaceGroups = (
 /// worker 는 종료 요청을 보고 끝난다.
 fn read(
     ticket: &ReadTicket,
-    workspaces: &[u32],
+    (workspaces, host): (&[u32], bool),
     memory: &tasty_memory::writer::MemoryAccess,
     (sequence, budget): (
         &Arc<AtomicU64>,
@@ -197,6 +198,20 @@ fn read(
         .map_or(0, |d| d.as_millis() as u64);
     let request = tasty_memory::writer::MemoryRequest::unit(0, move |mem| {
         let ledger = rt.ledger_view(&mut *mem, now_ms);
+        // 호스트 전체를 읽을 때는 기록이 지정한 workspace 를 모두 더한다. 지금 없는 workspace 도 든다.
+        let mut ids = ids.clone();
+        if host {
+            let recorded =
+                tasty_agent::TaskStore::new(&mut *mem, tasty_memory::HOST_OWNER, seq.as_ref())
+                    .list_all()
+                    .map_err(|error| error.to_string());
+            match recorded {
+                Ok(tasks) => ids.extend(tasks.iter().map(|task| task.workspace_id)),
+                Err(error) => return Ok(Err(error)),
+            }
+            ids.sort_unstable();
+            ids.dedup();
+        }
         Ok(ids
             .iter()
             .map(|workspace| {
@@ -282,22 +297,20 @@ impl super::App {
                     .workflow_reads
                     .take(session.journal_binding.as_ref())
             {
-                let targets: Option<Vec<_>> = request
+                // task 기록은 workspace 밖에 있어 지금 없는 workspace 의 것도 읽는다. 러너 상태는 주인을
+                // 찾은 workspace 에만 싣는다.
+                let targets: Vec<_> = request
                     .workspaces
                     .iter()
-                    .map(|id| target(&self.engines, *id))
+                    .filter_map(|id| target(&self.engines, *id))
                     .collect();
-                if let Some(targets) = targets {
-                    self.workflow_reads.start(
-                        session.id,
-                        request,
-                        self.services.memory_access().clone(),
-                        session.task_scope.agent_seq().clone(),
-                        targets,
-                    );
-                } else {
-                    request.complete(Err(ReadError::Retired));
-                }
+                self.workflow_reads.start(
+                    session.id,
+                    request,
+                    self.services.memory_access().clone(),
+                    session.task_scope.agent_seq().clone(),
+                    targets,
+                );
             }
         }
     }

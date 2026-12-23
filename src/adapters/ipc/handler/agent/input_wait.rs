@@ -82,10 +82,6 @@ pub fn handle_task_answer(
     id: Value,
     params: &Value,
 ) -> JsonRpcResponse {
-    let workspace_id = match workspace_id_param(params, &id) {
-        Ok(w) => w,
-        Err(e) => return e,
-    };
     let task_id = match task_id_param(params, &id) {
         Ok(t) => t,
         Err(e) => return e,
@@ -122,7 +118,10 @@ pub fn handle_task_answer(
         core,
         id,
         params,
-        move |tx| tx.task_answer(&scope, workspace_id, &task_id, request.clone(), now_ms()),
+        move |tx| {
+            let workspace_id = tx.task_workspace(&task_id)?;
+            tx.task_answer(&scope, workspace_id, &task_id, request.clone(), now_ms())
+        },
         move |core, id, outcome| match outcome {
             AnswerOutcome::Accepted {
                 task,
@@ -316,10 +315,6 @@ pub fn handle_task_input_state(
 ) -> JsonRpcResponse {
     use tasty_agent::task::{WaitStatus, wait_status};
 
-    let workspace_id = match workspace_id_param(params, &id) {
-        Ok(w) => w,
-        Err(e) => return e,
-    };
     let task_id = match task_id_param(params, &id) {
         Ok(t) => t,
         Err(e) => return e,
@@ -334,12 +329,17 @@ pub fn handle_task_input_state(
         core,
         id,
         params,
-        move |tx| tx.task_get(&scope, workspace_id, &lookup),
+        move |tx| match tx.task_workspace(&lookup) {
+            Ok(workspace_id) => tx.task_get(&scope, workspace_id, &lookup),
+            Err(tasty_agent::AgentError::TaskNotFound(_)) => Ok(None),
+            Err(error) => Err(error),
+        },
         move |_, id, task| {
             let Some(task) = task else {
                 return JsonRpcResponse::invalid_params(id, format!("task not found: {task_id}"));
             };
-            let mut view = json!({"workspace_id": workspace_id, "id": task_id, "wait_id": wait_id});
+            let mut view =
+                json!({"workspace_id": task.workspace_id, "id": task_id, "wait_id": wait_id});
             match wait_status(&task, &wait_id) {
                 WaitStatus::Open => {
                     view["status"] = json!("open");

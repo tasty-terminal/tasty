@@ -2321,7 +2321,6 @@ workflow_def_no_name = "定義に `name` がありません。--name で名前�
 workflow_def_not_found = "'{}' に一致する保存済みワークフロー定義がありません。`tasty agent workflow-def-list` で確認してください。"
 workflow_def_delete_needs_version = "'{}@VERSION' でバージョンを指定するか、すべてのバージョンを削除するには --all を付けてください。"
 inputs_empty = "エラー: --inputs にタスク ID を 1 つ以上指定してください"
-command_workspace_id_overridden = "--command JSON の workspace_id({}) が --workspace フラグの値({}) と異なるため {} で上書きしました"
 flag_file_read_failed = "エラー: {} を読み込めませんでした ({} 用): {}"
 flag_not_json = "エラー: {} を JSON として解析できませんでした: {}"
 purge_filter_required = "エラー: --states または --older-than-ms を指定してください。条件なしでワークスペース内の全タスクを削除することはできません。"
@@ -2705,7 +2704,7 @@ stalled = "ランナー停止 · 待機 {} 件"
 crashed = "ランナー異常終了 · 待機 {} 件"
 resume_hint_lead = "再開:"
 # 사용자가 셸에 붙여 넣는 명령이므로 번역하지 않는다.
-resume_hint_command = "tasty agent task-run --workspace <N> --action start"
+resume_hint_command = "tasty agent task-run --action start"
 
 [workflow.zoom]
 in = "拡大"
@@ -2722,14 +2721,14 @@ lead = "循環依存を検出 — ランナーはタスク {} 件を進められ
 
 [workflow.empty]
 none = "このワークスペースにタスクがありません"
-none_hint = "作成: `tasty agent task-create --workspace {} ...`"
+none_hint = "作成: `tasty agent task-create ...`"
 missing = "ワークフローが見つかりません: {}"
 missing_hint = "削除された可能性があります。ヘッダーから別のワークフローを選択してください。"
 
 [workflow.popup]
 # workflow 목록 popup 의 검색 무매치. 자리표시자는 검색어다.
 no_match = "“{}” に一致するワークフローはありません"
-no_match_hint = "フィルターを消すか、範囲をすべてのワークスペースに広げてください。"
+no_match_hint = "フィルターを消してください。"
 no_match_filtered = "現在のフィルターに一致するワークフローはありません"
 
 [workflow.status]
@@ -2939,7 +2938,6 @@ status_any = "すべての状態"
 # 자리표시자는 선택한 상태 개수다.
 status_some = "{}件の状態"
 status_all = "状態すべて"
-this_workspace_only = "このワークスペースのみ"
 row_meta = "{} · {}"
 count = "{} / {} ワークフロー"
 close = "閉じる"
@@ -6681,17 +6679,14 @@ help = "ipc_calls の上位項目の件数 (既定: 10)"
 about = "エージェントのタスク、barrier、リソースプール、reducer、呼び出しレート制限を管理します"
 
 [cli.help._root.agent.task-create]
-about = "ワークスペースにタスクを作成します。まだ実行はしません"
-long = "ワークスペースにタスクを作成します。まだ実行はしません。\n\n`task-run --action start`でワークスペースのrunnerを明示的に起動してください。ホストの起動だけではrunnerは開始されません。runnerがないとReadyのタスクは待機したままとなり、task-awaitがタイムアウトすることがあります。"
-
-[cli.help._root.agent.task-create.arg.workspace_id]
-help = "ワークスペース id（フォーカス非依存 — 必須）"
+about = "タスクを作成します。まだ実行はしません"
+long = "タスクを作成します。まだ実行はしません。\n\n`task-run --action start`でタスクrunnerを明示的に起動してください。ホストの起動だけではrunnerは開始されません。runnerがないとReadyのタスクは待機したままとなり、task-awaitがタイムアウトすることがあります。"
 
 [cli.help._root.agent.task-create.arg.name]
 help = "表示名"
 
 [cli.help._root.agent.task-create.arg.command]
-help = "タスクのコマンドを JSON で指定します (例: `{\"kind\":\"run\",\"command\":[\"cargo\",\"build\"]}`)。`workspace_id` を省略すると `--workspace` から補います。両者が異なる場合は `--workspace` を使い、警告を出します。JSON を直接指定するか `@path/to/file.json` から読み取れます。"
+help = "タスクのコマンドを JSON で指定します (例: `{\"kind\":\"run\",\"command\":[\"cargo\",\"build\"]}`)。JSON を直接指定するか `@path/to/file.json` から読み取れます。"
 
 [cli.help._root.agent.task-create.arg.depends_on]
 help = "カンマ区切りの依存 task id 一覧"
@@ -6707,10 +6702,7 @@ help = "後のtask-create --on-failure fallback:<this-id>で主タスクに関�
 
 [cli.help._root.agent.task-graph-submit]
 about = "型付き（contract_version 2）のタスクグラフを一度に送信します"
-long = "型付き（contract_version 2）のタスクグラフを一度に送信します。\n\nまずグラフ全体を検証します。id、参照、入力 binding、型、マッピング、fallback、循環を確認します。検証に失敗したグラフは何も保存せず、エラーにはタスクと送信したグラフ内の JSON Pointer の位置が示されます。正しいグラフはまとめて保存して有効化するため、すべてのタスクが保存されるまでどのタスクも実行されません。`workspace_id` のない run・agent コマンド（inline fallback のコマンドを含む）には `--workspace` の値を補います。ほかの種類のコマンドにはこのフィールドがないため、そのまま送ります。"
-
-[cli.help._root.agent.task-graph-submit.arg.workspace_id]
-help = "ワークスペース id（フォーカス非依存 — 必須）"
+long = "型付き（contract_version 2）のタスクグラフを一度に送信します。\n\nまずグラフ全体を検証します。id、参照、入力 binding、型、マッピング、fallback、循環を確認します。検証に失敗したグラフは何も保存せず、エラーにはタスクと送信したグラフ内の JSON Pointer の位置が示されます。正しいグラフはまとめて保存して有効化するため、すべてのタスクが保存されるまでどのタスクも実行されません。"
 
 [cli.help._root.agent.task-graph-submit.arg.graph]
 help = "グラフ JSON（`{\"contract_version\":2,\"types\":{..},\"tasks\":[..]}`）。JSON を直接指定するか `@path/to/file.json` から読み込みます"
@@ -6719,10 +6711,10 @@ help = "グラフ JSON（`{\"contract_version\":2,\"types\":{..},\"tasks\":[..]}
 help = "検証のみ行います。何も保存も実行もしません"
 
 [cli.help._root.agent.task-list]
-about = "ワークスペースの task を並べる"
+about = "このホストのタスクを一覧します。ワークスペースが閉じられたタスクも含みます"
 
 [cli.help._root.agent.task-list.arg.workspace_id]
-help = "ワークスペース id（フォーカス非依存 — 必須）"
+help = "1 つのワークスペースで実行するタスクに絞ります。省略するとこのホストの全タスク"
 
 [cli.help._root.agent.task-list.arg.state]
 help = "状態で絞り込む（カンマ区切り: waiting,ready,running,succeeded,failed,cancelled,skipped,unknown）。複数の状態を与えると、そのいずれかに合う task を全て出す（`--state waiting,ready,running` = まだ終わっていない task）"
@@ -6732,10 +6724,6 @@ help = "テキストの代わりに IPC 応答を JSON で出力する"
 
 [cli.help._root.agent.task-get]
 about = "task を 1 つ取得する"
-
-[cli.help._root.agent.task-get.arg.workspace_id]
-help = "ワークスペース id（フォーカス非依存 — 必須）"
-
 [cli.help._root.agent.task-get.arg.id]
 help = "task id"
 
@@ -6745,10 +6733,6 @@ help = "テキストの代わりに IPC 応答を JSON で出力する。`typed_
 [cli.help._root.agent.task-await]
 about = "task が終端状態に達するまで待つ（ブロッキング）。応答の `outcome` を確認する: 終了コード 0 はタスクの成功を意味しない"
 long = "task が終端状態に達するまで待つ（ブロッキング）。応答の `outcome` を確認する: 終了コード 0 はタスクの成功を意味しない。\n\n`--timeout-ms` を省略すると最大 10 分待つ（暫定のデフォルト）。`--timeout-ms 0` は無期限に待つ。応答の `outcome` は `terminal`（`state` に succeeded・failed など）、`timed_out`、`not_found` のいずれか。いずれも終了コード 0 なので、まず `outcome`、次に `state` を読む。ルートの `--response-timeout-ms` は CLI がサーバーの応答を待つ上限であり、タスクのタイムアウトではない。"
-
-[cli.help._root.agent.task-await.arg.workspace_id]
-help = "ワークスペース id（フォーカス非依存 — 必須）"
-
 [cli.help._root.agent.task-await.arg.id]
 help = "待つ task id"
 
@@ -6757,19 +6741,11 @@ help = "このミリ秒を過ぎたら待つのをやめる。`0` = 無期限に
 
 [cli.help._root.agent.task-cancel]
 about = "タスクをキャンセルします。後続タスクは on_failure に従って処理します。"
-
-[cli.help._root.agent.task-cancel.arg.workspace_id]
-help = "ワークスペース id（フォーカス非依存 — 必須）"
-
 [cli.help._root.agent.task-cancel.arg.id]
 help = "キャンセルする task id"
 
 [cli.help._root.agent.task-retry]
 about = "Failed/Cancelled/Skipped/Unknown の task をやり直す"
-
-[cli.help._root.agent.task-retry.arg.workspace_id]
-help = "ワークスペース id（フォーカス非依存 — 必須）"
-
 [cli.help._root.agent.task-retry.arg.id]
 help = "やり直す task id"
 
@@ -6780,16 +6756,16 @@ help = "下流の Skipped/Failed の task も Waiting に戻す。型契約 (con
 about = "タスク DAG を親 ID 表、JSON または Graphviz dot で出力します"
 
 [cli.help._root.agent.task-graph.arg.workspace_id]
-help = "ワークスペース id（フォーカス非依存 — 必須）"
+help = "ワークスペース id。省略するとこのホストのワークフロー用ワークスペースになります"
 
 [cli.help._root.agent.task-graph.arg.format]
 help = "形式: `table` | `json` | `dot`. デフォルト: `table` (親 ID 表). 表では、すべてのエッジの始点を親として一覧表示します。エッジの種類を確認するには、`json` または `dot` を使用してください"
 
 [cli.help._root.agent.workflow-list]
-about = "登録済みタスクのワークフロー一覧を 3 種類で出力します。保存されたワークフロー実行（`workflow-submit`）に属するタスクは `run` 項目 1 つになります。残りのうち、同じ `metadata.workflow` 文字列を持つタスクは `keyed` グループにまとめ、その残りは `depends_on` / `Fallback.task` / `Reduce.inputs` / `metadata.fallback_of` / v2 `bindings` / v2 `transitions` の接続を方向に関係なくたどって `connected` グループにまとめます。保存されるのは実行だけで、残りの 2 種類は計算した結果です。`--workspace` を省略すると現在の全ワークスペースを調べます。"
+about = "登録済みタスクのワークフロー一覧を 3 種類で出力します。保存されたワークフロー実行（`workflow-submit`）に属するタスクは `run` 項目 1 つになります。残りのうち、同じ `metadata.workflow` 文字列を持つタスクは `keyed` グループにまとめ、その残りは `depends_on` / `Fallback.task` / `Reduce.inputs` / `metadata.fallback_of` / v2 `bindings` / v2 `transitions` の接続を方向に関係なくたどって `connected` グループにまとめます。保存されるのは実行だけで、残りの 2 種類は計算した結果です。一覧はこのホスト全体で、ワークスペースが閉じられたワークフローも含みます。"
 
 [cli.help._root.agent.workflow-list.arg.workspace_id]
-help = "1 つのワークスペースに絞る。省略すると生きているワークスペース全部"
+help = "1 つのワークスペースで実行するワークフローに絞ります。省略するとこのホストの全ワークフロー"
 
 [cli.help._root.agent.workflow-list.arg.include_tasks]
 help = "各ワークフローの task id 一覧（`task_ids`）も一緒に出す"
@@ -6811,13 +6787,10 @@ help = "形式: `table` | `json` | `dot`. デフォルト: `table` (親 ID 表).
 
 [cli.help._root.agent.workflow-submit]
 about = "保存されるワークフロー実行を提出します。実行は複数の job からなり、job 1 つは task グラフ 1 つで、必要な job がすべて終わり開始条件が真になると開きます"
-long = "保存されるワークフロー実行を提出します。実行は複数の job からなり、job 1 つは task グラフ 1 つで、必要な job がすべて終わり開始条件が真になると開きます。\n\n実行全体を先に検証し、1 回のアトミックな書き込みで保存します。検証に失敗すると何も保存しません。前の job がない job は保存直後に開きます。`workspace_id` のない run・agent コマンドには `task-graph-submit` と同じく `--workspace` を入れます。"
+long = "保存されるワークフロー実行を提出します。実行は複数の job からなり、job 1 つは task グラフ 1 つで、必要な job がすべて終わり開始条件が真になると開きます。\n\n実行全体を先に検証し、1 回のアトミックな書き込みで保存します。検証に失敗すると何も保存しません。前の job がない job は保存直後に開きます。"
 
 [cli.help._root.agent.workflow-submit.arg.dry_run]
 help = "ワークフローを保存も実行もせず、検証のみ行います"
-
-[cli.help._root.agent.workflow-submit.arg.workspace_id]
-help = "ワークスペース id（フォーカス非依存 — 必須）"
 
 [cli.help._root.agent.workflow-submit.arg.file]
 help = "ワークフロー JSON ファイル。`-` なら標準入力から読む"
@@ -6848,9 +6821,6 @@ about = "保存したワークフロー定義を実行します。`workflow-def-
 
 [cli.help._root.agent.workflow-run.arg.dry_run]
 help = "ワークフローを保存も実行もせず、検証のみ行います"
-
-[cli.help._root.agent.workflow-run.arg.workspace_id]
-help = "ワークスペース ID（フォーカスに依存しない、必須）"
 
 [cli.help._root.agent.workflow-run.arg.definition]
 help = "保存した定義を `NAME` または `NAME@VERSION` で指定する。バージョンを省略すると最後に保存したものを実行する"
@@ -6902,10 +6872,6 @@ help = "その名前の保存済みバージョンをすべて削除する"
 
 [cli.help._root.agent.workflow-delete]
 about = "終わったワークフロー実行をまとめて削除します（task、job 記録、実行記録）。実行の task は 1 つずつ削除できません"
-
-[cli.help._root.agent.workflow-delete.arg.workspace_id]
-help = "ワークスペース id（フォーカス非依存 — 必須）"
-
 [cli.help._root.agent.workflow-delete.arg.run_id]
 help = "実行 id（`w-<ms>-<連番>`、またはワークフロー id `w:<実行 id>`）"
 
@@ -6919,7 +6885,7 @@ about = "ワークフローの report を出す — task ごとに保存され�
 help = "`workflow-list` のワークフロー id (`m:<metadata.workflow>` または `c:<ルート task id>`)"
 
 [cli.help._root.agent.workflow-report.arg.workspace_id]
-help = "1 つのワークスペースだけで探す。省略すると稼働中の全ワークスペース"
+help = "1 つのワークスペースで実行するワークフローだけを探します。省略するとこのホストの全ワークフロー"
 
 [cli.help._root.agent.workflow-report.arg.task]
 help = "この task だけ"
@@ -6946,21 +6912,13 @@ help = "記録。プレーンテキストで、1 回の呼び出しが 1 項目�
 about = "report の書き方を出力する"
 
 [cli.help._root.agent.task-run]
-about = "ワークスペースのrunnerを起動・停止し、状態を確認します。startを繰り返しても重複起動しません。ホスト起動時に保存済みの状態は復元されますが、runnerは停止したままです"
-long = "ワークスペースのrunnerを起動・停止し、状態を確認します。startを繰り返しても重複起動しません。ホスト起動時に保存済みの状態は復元されますが、runnerは停止したままです。\n\nrunnerを停止しても、開始済みのプロセスは実行を続け、タスクはRunningのまま残ります。ただし実行中の後処理は終了してキャンセルとして記録し、そのタスクはrunnerを再起動したときに失敗します。再起動するとハンドルを復元し、プロセスが動いているか、終了結果が保存されているかを確認します。"
-
-[cli.help._root.agent.task-run.arg.workspace_id]
-help = "runner を操作するワークスペース id（フォーカス非依存 — 必須）"
-
+about = "このホストのタスクrunnerを起動・停止し、状態を確認します。runnerはすべてのワークスペースに対して 1 つです。startを繰り返しても重複起動しません。ホスト起動時に保存済みの状態は復元されますが、runnerは停止したままです"
+long = "このホストのタスクrunnerを起動・停止し、状態を確認します。runnerはすべてのワークスペースに対して 1 つです。startを繰り返しても重複起動しません。ホスト起動時に保存済みの状態は復元されますが、runnerは停止したままです。\n\nrunnerを停止しても、開始済みのプロセスは実行を続け、タスクはRunningのまま残ります。ただし実行中の後処理は終了してキャンセルとして記録し、そのタスクはrunnerを再起動したときに失敗します。再起動するとハンドルを復元し、プロセスが動いているか、終了結果が保存されているかを確認します。"
 [cli.help._root.agent.task-run.arg.action]
 help = "start | stop | status。デフォルト: status"
 
 [cli.help._root.agent.task-set-result]
 about = "task の終端の結果を手で報告する（succeeded | failed）。runner スレッドが dispatch していない外部・手動の task の完了を知らせるためのものだ"
-
-[cli.help._root.agent.task-set-result.arg.workspace_id]
-help = "ワークスペース id（フォーカス非依存 — 必須）"
-
 [cli.help._root.agent.task-set-result.arg.id]
 help = "結果を報告する task id"
 
@@ -6999,10 +6957,6 @@ help = "結果 JSON。インライン JSON または `@path/to/file.json`"
 
 [cli.help._root.agent.task-answer]
 about = "タスクの開いている入力待ちに回答します。`human_input` タスクは回答を出力として終わります。開いている待ちとその id、選択肢は `task-get` に出ます。待ちが受け取る回答は一つで、二つ目は記録済みの回答とともに拒否されます"
-
-[cli.help._root.agent.task-answer.arg.workspace_id]
-help = "ワークスペース id（フォーカス非依存 — 必須）"
-
 [cli.help._root.agent.task-answer.arg.id]
 help = "タスク ID"
 
@@ -7053,10 +7007,6 @@ help = "待ちが閉じるまで待ちます（`run` タスク用。agent タス
 
 [cli.help._root.agent.task-delete]
 about = "タスクを削除します。depends_on / on_failure.fallback.task / reduce.inputs から参照されていれば既定では拒否し、参照元のタスク ID を返します。`Running` のタスクは `--cascade` や `--force` があっても削除できません。先にキャンセルしてください。"
-
-[cli.help._root.agent.task-delete.arg.workspace_id]
-help = "ワークスペース id（フォーカス非依存 — 必須）"
-
 [cli.help._root.agent.task-delete.arg.id]
 help = "削除する task id"
 
@@ -7070,7 +7020,7 @@ help = "参照チェックだけを飛ばす — 状態の制約（Running）は
 about = "状態と経過時間の条件に一致するタスクを一括削除します。`--states` または `--older-than-ms` の少なくとも 1 つが必要です。Running の項目や、削除候補以外のタスクから参照される項目は残し、応答で報告します。"
 
 [cli.help._root.agent.task-purge.arg.workspace_id]
-help = "ワークスペース id（フォーカス非依存 — 必須）"
+help = "ワークスペース id。省略するとこのホストのワークフロー用ワークスペースになります"
 
 [cli.help._root.agent.task-purge.arg.states]
 help = "カンマ区切りの状態名（waiting|ready|running|succeeded|failed|cancelled|skipped|unknown）"
@@ -7085,11 +7035,8 @@ help = "何も削除せず計画だけ計算して表示する"
 about = "N個の信号を受け取ると完了するbarrierを作成します"
 long = "N個の信号を受け取ると完了するbarrierを作成します。\n\n期限はタイマーではなく、次のbarrier-signal、barrier-state、barrier-listの呼び出しで確認します。期限切れのbarrierは信号を拒否し、barrier-deleteで削除するまで残ります。"
 
-[cli.help._root.agent.barrier-create.arg.workspace_id]
-help = "ワークスペース id（フォーカス非依存 — 必須）"
-
 [cli.help._root.agent.barrier-create.arg.name]
-help = "barrier 名（ワークスペース内で一意）"
+help = "barrier 名（このホスト内で一意）"
 
 [cli.help._root.agent.barrier-create.arg.count_required]
 help = "必要な signal 数（1 以上）"
@@ -7100,17 +7047,11 @@ help = "作成時刻から測る任意の timeout（ミリ秒）。省略する�
 [cli.help._root.agent.barrier-signal]
 about = "barrier に signal を送る（count_signaled++）"
 
-[cli.help._root.agent.barrier-signal.arg.workspace_id]
-help = "ワークスペース id（フォーカス非依存 — 必須）"
-
 [cli.help._root.agent.barrier-signal.arg.name]
 help = "signal を送る barrier 名"
 
 [cli.help._root.agent.barrier-await]
 about = "barrier の現在の状態を読む（barrier-state の旧名）。すぐに返り、待たない"
-
-[cli.help._root.agent.barrier-await.arg.workspace_id]
-help = "ワークスペース id（フォーカス非依存 — 必須）"
 
 [cli.help._root.agent.barrier-await.arg.name]
 help = "ポーリングする barrier 名"
@@ -7118,23 +7059,14 @@ help = "ポーリングする barrier 名"
 [cli.help._root.agent.barrier-state]
 about = "barrier の現在の状態を読む。すぐに返り、barrier が閉じるのを待たない"
 
-[cli.help._root.agent.barrier-state.arg.workspace_id]
-help = "ワークスペース id（フォーカス非依存 — 必須）"
-
 [cli.help._root.agent.barrier-state.arg.name]
 help = "読む barrier 名"
 
 [cli.help._root.agent.barrier-list]
-about = "ワークスペースの barrier を全て並べる"
-
-[cli.help._root.agent.barrier-list.arg.workspace_id]
-help = "ワークスペース id（フォーカス非依存 — 必須）"
+about = "このホストの barrier を全て並べる"
 
 [cli.help._root.agent.barrier-delete]
 about = "barrier を削除する（無ければ no-op）"
-
-[cli.help._root.agent.barrier-delete.arg.workspace_id]
-help = "ワークスペース id（フォーカス非依存 — 必須）"
 
 [cli.help._root.agent.barrier-delete.arg.name]
 help = "削除する barrier 名"
@@ -7275,7 +7207,7 @@ help = "要素 id。`pool-list` に表示された値。省略するとプール
 about = "N 個の task の結果を 1 つの値にまとめる（戦略: first_success | all | merge_json | concat_text | custom:<cmd>）"
 
 [cli.help._root.agent.task-reduce.arg.workspace_id]
-help = "ワークスペース id（フォーカス非依存 — 必須）"
+help = "ワークスペース id。省略するとこのホストのワークフロー用ワークスペースになります"
 
 [cli.help._root.agent.task-reduce.arg.inputs]
 help = "カンマ区切りの入力 task id 一覧（まとめる順に）"

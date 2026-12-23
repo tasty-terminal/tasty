@@ -22,21 +22,16 @@ impl TaskRunAction {
 
 #[derive(Subcommand)]
 pub enum AgentCommands {
-    /// Create a task in a workspace without starting it.
+    /// Create a task without starting it.
     ///
-    /// Start the workspace runner explicitly with `task-run --action start`;
+    /// Start the task runner explicitly with `task-run --action start`;
     /// host startup does not start it for you.
     /// Without a runner, ready tasks remain queued and task-await can time out.
     TaskCreate {
-        /// Workspace id (focus-independent — required).
-        #[arg(long = "workspace", visible_alias = "workspace-id")]
-        workspace_id: u32,
         /// Display name.
         #[arg(long)]
         name: String,
         /// TaskCommand as JSON (e.g. `{"kind":"run","command":["cargo","build"]}`).
-        /// `workspace_id` is auto-filled from `--workspace` if omitted; if present
-        /// and different, `--workspace` wins and a warning is returned.
         /// Accepts inline JSON or `@path/to/file.json`.
         #[arg(long)]
         command: String,
@@ -66,13 +61,8 @@ pub enum AgentCommands {
     /// types, mappings, fallbacks and cycles. A graph that fails validation
     /// stores nothing; the error names the task and a JSON pointer into the
     /// submitted graph. A valid graph is stored and activated together, so no
-    /// task of it runs before every task exists. Run and agent commands without
-    /// a `workspace_id`, including inline fallback commands, get `--workspace`.
-    /// Other command kinds have no such field and are sent unchanged.
+    /// task of it runs before every task exists.
     TaskGraphSubmit {
-        /// Workspace id (focus-independent — required).
-        #[arg(long = "workspace", visible_alias = "workspace-id")]
-        workspace_id: u32,
         /// Graph JSON (`{"contract_version":2,"types":{..},"tasks":[..]}`).
         /// Accepts inline JSON or `@path/to/file.json`.
         #[arg(long)]
@@ -81,11 +71,11 @@ pub enum AgentCommands {
         #[arg(long, default_value_t = false)]
         dry_run: bool,
     },
-    /// List tasks in a workspace.
+    /// List the tasks on this host, including those whose workspace is closed.
     TaskList {
-        /// Workspace id (focus-independent — required).
+        /// Restrict to the tasks that run in one workspace. Omitted = every task on this host.
         #[arg(long = "workspace", visible_alias = "workspace-id")]
-        workspace_id: u32,
+        workspace_id: Option<u32>,
         /// Filter by state (comma-separated: waiting,ready,running,succeeded,failed,cancelled,skipped,unknown).
         /// With several states, every task matching any of them is returned
         /// (`--state waiting,ready,running` = tasks that have not finished yet).
@@ -97,9 +87,6 @@ pub enum AgentCommands {
     },
     /// Fetch a single task.
     TaskGet {
-        /// Workspace id (focus-independent — required).
-        #[arg(long = "workspace", visible_alias = "workspace-id")]
-        workspace_id: u32,
         /// Task id.
         #[arg(long)]
         id: String,
@@ -117,9 +104,6 @@ pub enum AgentCommands {
     /// The root `--response-timeout-ms` only bounds how long the CLI waits for the
     /// server's reply; it is not the task's timeout.
     TaskAwait {
-        /// Workspace id (focus-independent — required).
-        #[arg(long = "workspace", visible_alias = "workspace-id")]
-        workspace_id: u32,
         /// Task id to wait on.
         #[arg(long)]
         id: String,
@@ -129,18 +113,12 @@ pub enum AgentCommands {
     },
     /// Cancel a task. Downstream is cascaded according to on_failure.
     TaskCancel {
-        /// Workspace id (focus-independent — required).
-        #[arg(long = "workspace", visible_alias = "workspace-id")]
-        workspace_id: u32,
         /// Task id to cancel.
         #[arg(long)]
         id: String,
     },
     /// Retry a Failed/Cancelled/Skipped/Unknown task.
     TaskRetry {
-        /// Workspace id (focus-independent — required).
-        #[arg(long = "workspace", visible_alias = "workspace-id")]
-        workspace_id: u32,
         /// Task id to retry.
         #[arg(long)]
         id: String,
@@ -151,9 +129,9 @@ pub enum AgentCommands {
     },
     /// Output the task DAG as a parent ID table, JSON or Graphviz dot.
     TaskGraph {
-        /// Workspace id (focus-independent — required).
+        /// Workspace id. Omitted = the workflow workspace of this host.
         #[arg(long = "workspace", visible_alias = "workspace-id")]
-        workspace_id: u32,
+        workspace_id: Option<u32>,
         /// Format: table | json | dot. Default: table (parent ID table). The table lists every edge source as a parent; use json or dot to see edge kinds.
         #[arg(long, default_value = "table")]
         format: String,
@@ -163,10 +141,10 @@ pub enum AgentCommands {
     /// with the same `metadata.workflow` string form one `keyed` group, and the
     /// remaining tasks form `connected` groups by weak connectivity (`depends_on` /
     /// `Fallback.task` / `Reduce.inputs` / `metadata.fallback_of` / v2 `bindings` / v2
-    /// `transitions`). Only runs are stored; the other two are derived. Omit
-    /// `--workspace` to scan every live workspace.
+    /// `transitions`). Only runs are stored; the other two are derived. The list
+    /// covers this host, including workflows whose workspace is closed.
     WorkflowList {
-        /// Restrict to one workspace. Omitted = every live workspace.
+        /// Restrict to the workflows that run in one workspace. Omitted = every workflow on this host.
         #[arg(long = "workspace", visible_alias = "workspace-id")]
         workspace_id: Option<u32>,
         /// Also include each workflow's task id list (`task_ids`).
@@ -182,15 +160,11 @@ pub enum AgentCommands {
     ///
     /// The whole run is validated first and stored in one atomic write; a run
     /// that fails validation stores nothing. Root jobs open right after the
-    /// run is stored. Run and agent commands without a `workspace_id` get
-    /// `--workspace`, as in `task-graph-submit`.
+    /// run is stored.
     WorkflowSubmit {
         /// Validate without storing or executing the workflow.
         #[arg(long)]
         dry_run: bool,
-        /// Workspace id (focus-independent — required).
-        #[arg(long = "workspace", visible_alias = "workspace-id")]
-        workspace_id: u32,
         /// Workflow JSON file, or `-` to read standard input.
         file: String,
         /// Request key sent with the submission. Sending the same key again
@@ -235,9 +209,6 @@ pub enum AgentCommands {
         /// Validate without storing or executing the workflow.
         #[arg(long)]
         dry_run: bool,
-        /// Workspace id (focus-independent — required).
-        #[arg(long = "workspace", visible_alias = "workspace-id")]
-        workspace_id: u32,
         /// Saved definition as `NAME` or `NAME@VERSION`. Without a version the
         /// most recently saved one runs.
         definition: String,
@@ -300,9 +271,6 @@ pub enum AgentCommands {
     /// Delete a finished workflow run as a whole: its tasks, job records and
     /// run record. Tasks of a run cannot be deleted one by one.
     WorkflowDelete {
-        /// Workspace id (focus-independent — required).
-        #[arg(long = "workspace", visible_alias = "workspace-id")]
-        workspace_id: u32,
         /// Run id (`w-<ms>-<seq>`, or the workflow id `w:<run id>`).
         run_id: String,
         /// Report what would be deleted. Nothing is deleted.
@@ -331,7 +299,7 @@ pub enum AgentCommands {
     WorkflowReport {
         /// Workflow id from `workflow-list` (`m:<metadata.workflow>` or `c:<root task id>`).
         workflow: String,
-        /// Restrict the lookup to one workspace. Omitted = every live workspace.
+        /// Restrict the lookup to the workflows that run in one workspace. Omitted = every workflow on this host.
         #[arg(long = "workspace", visible_alias = "workspace-id")]
         workspace_id: Option<u32>,
         /// Only this task.
@@ -351,7 +319,8 @@ pub enum AgentCommands {
         #[command(subcommand)]
         command: ReportCommands,
     },
-    /// Start, stop, or inspect a workspace runner. Starting it twice is idempotent.
+    /// Start, stop, or inspect the task runner of this host. There is one runner for
+    /// every workspace. Starting it twice is idempotent.
     /// The host restores saved state at startup but leaves runners stopped.
     ///
     /// Stopping a runner stops completion checks, not its dispatched processes.
@@ -366,9 +335,6 @@ pub enum AgentCommands {
     /// end. Until it ends, the runner state reads stopping and start does not
     /// begin a new runner. Check with the status action until it reads stopped.
     TaskRun {
-        /// Workspace id whose runner is being controlled (focus-independent — required).
-        #[arg(long = "workspace", visible_alias = "workspace-id")]
-        workspace_id: u32,
         /// start | stop | status. Default: status.
         #[arg(long, value_enum, default_value_t = TaskRunAction::Status)]
         action: TaskRunAction,
@@ -377,9 +343,6 @@ pub enum AgentCommands {
     /// For signalling completion of external/manual tasks that the runner
     /// thread did not dispatch.
     TaskSetResult {
-        /// Workspace id (focus-independent — required).
-        #[arg(long = "workspace", visible_alias = "workspace-id")]
-        workspace_id: u32,
         /// Task id whose result is being reported.
         #[arg(long)]
         id: String,
@@ -424,9 +387,6 @@ pub enum AgentCommands {
     /// answer as its output. `task-get` shows the open wait, its id and the choices.
     /// A wait takes one answer; a second one is rejected with the recorded answer.
     TaskAnswer {
-        /// Workspace id (focus-independent — required).
-        #[arg(long = "workspace", visible_alias = "workspace-id")]
-        workspace_id: u32,
         /// Task id.
         #[arg(long)]
         id: String,
@@ -488,9 +448,6 @@ pub enum AgentCommands {
     /// referencing task IDs are returned. `Running` tasks are always
     /// rejected regardless of `--cascade`/`--force` (cancel first).
     TaskDelete {
-        /// Workspace id (focus-independent — required).
-        #[arg(long = "workspace", visible_alias = "workspace-id")]
-        workspace_id: u32,
         /// Task id to delete.
         #[arg(long)]
         id: String,
@@ -506,9 +463,9 @@ pub enum AgentCommands {
     /// to delete (not Running, not referenced from outside the matched set)
     /// are actually removed; the rest are reported as retained.
     TaskPurge {
-        /// Workspace id (focus-independent — required).
+        /// Workspace id. Omitted = the workflow workspace of this host.
         #[arg(long = "workspace", visible_alias = "workspace-id")]
-        workspace_id: u32,
+        workspace_id: Option<u32>,
         /// Comma-separated state names (waiting|ready|running|succeeded|failed|cancelled|skipped|unknown).
         #[arg(long, value_delimiter = ',')]
         states: Vec<String>,
@@ -526,10 +483,7 @@ pub enum AgentCommands {
     /// barrier-list call, not by a timer.
     /// A timed-out barrier rejects signals and remains until barrier-delete.
     BarrierCreate {
-        /// Workspace id (focus-independent — required).
-        #[arg(long = "workspace", visible_alias = "workspace-id")]
-        workspace_id: u32,
-        /// Barrier name (unique within the workspace).
+        /// Barrier name (unique on this host).
         #[arg(long)]
         name: String,
         /// Required signal count (must be >= 1).
@@ -542,42 +496,26 @@ pub enum AgentCommands {
     },
     /// Signal a barrier (count_signaled++).
     BarrierSignal {
-        /// Workspace id (focus-independent — required).
-        #[arg(long = "workspace", visible_alias = "workspace-id")]
-        workspace_id: u32,
         /// Barrier name to signal.
         #[arg(long)]
         name: String,
     },
     /// Read a barrier's current state (older name of barrier-state). Returns immediately; it does not wait.
     BarrierAwait {
-        /// Workspace id (focus-independent — required).
-        #[arg(long = "workspace", visible_alias = "workspace-id")]
-        workspace_id: u32,
         /// Barrier name to poll.
         #[arg(long)]
         name: String,
     },
     /// Read a barrier's current state. Returns immediately; it does not wait for the barrier to close.
     BarrierState {
-        /// Workspace id (focus-independent — required).
-        #[arg(long = "workspace", visible_alias = "workspace-id")]
-        workspace_id: u32,
         /// Barrier name to read.
         #[arg(long)]
         name: String,
     },
-    /// List all barriers in a workspace.
-    BarrierList {
-        /// Workspace id (focus-independent — required).
-        #[arg(long = "workspace", visible_alias = "workspace-id")]
-        workspace_id: u32,
-    },
+    /// List all barriers of this host.
+    BarrierList,
     /// Delete a barrier (no-op if missing).
     BarrierDelete {
-        /// Workspace id (focus-independent — required).
-        #[arg(long = "workspace", visible_alias = "workspace-id")]
-        workspace_id: u32,
         /// Barrier name to delete.
         #[arg(long)]
         name: String,
@@ -757,9 +695,9 @@ pub enum AgentCommands {
     },
     /// Combine results from N tasks into one value (strategies: first_success | all | merge_json | concat_text | custom:<cmd>).
     TaskReduce {
-        /// Workspace id (focus-independent — required).
+        /// Workspace id. Omitted = the workflow workspace of this host.
         #[arg(long = "workspace", visible_alias = "workspace-id")]
-        workspace_id: u32,
+        workspace_id: Option<u32>,
         /// Comma-separated input task IDs (in reduce order).
         #[arg(long, value_delimiter = ',')]
         inputs: Vec<String>,

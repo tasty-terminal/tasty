@@ -216,6 +216,15 @@ impl JournalApplication {
                 {
                     return Err(reject("invalid transfer owners"));
                 }
+                let workspace = tasty_core::IdKind::Workspace;
+                if (source.persistence.is_workflow() && incoming.replacement.source.kind == workspace)
+                    || (session.persistence.is_workflow()
+                        && target.replacement.target.kind == workspace)
+                {
+                    return Err(reject(
+                        "the workflow workspace cannot be moved or replaced: open it from the display window list instead",
+                    ));
+                }
                 let a = source
                     .journal_binding
                     .as_ref()
@@ -250,7 +259,7 @@ impl JournalApplication {
                         }
                     }
                 }
-                if source.persistence.display.is_none()
+                if (source.persistence.display.is_none() || source.persistence.is_workflow())
                     && source.core_state.workspaces().len() == 1
                     && source
                         .core_state

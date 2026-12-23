@@ -60,7 +60,7 @@ impl TaskStore<'_> {
     ) -> Result<(AppendOutcome, u64)> {
         let mut block = self.open_report_block(addr, writer_may)?;
         let outcome = block.append_cut(addr.source, text, cut_before, limits, now_ms);
-        self.put_report_block(addr.workspace_id, &addr.task_id, &block)?;
+        self.put_report_block(&addr.task_id, &block)?;
         Ok((outcome, block.room(limits)))
     }
 
@@ -69,7 +69,7 @@ impl TaskStore<'_> {
     pub fn count_report_omissions(&mut self, addr: &ReportAddress, count: u64) -> Result<()> {
         let mut block = self.open_report_block(addr, || true)?;
         block.omitted_appends += count;
-        self.put_report_block(addr.workspace_id, &addr.task_id, &block)
+        self.put_report_block(&addr.task_id, &block)
     }
 
     /// 주소가 가리키는 열린 회차의 블록. 토큰·닫힘·호출자 검사를 여기서 한다.
@@ -98,7 +98,7 @@ impl TaskStore<'_> {
             return Err(reject(ReportRejection::Closed, Some(task.state.name())));
         }
         let block = self
-            .report_block(addr.workspace_id, &addr.task_id, addr.attempt)?
+            .report_block(&addr.task_id, addr.attempt)?
             .unwrap_or_else(|| ReportBlock::new(addr.attempt));
         // retry 가 닫은 회차. 다음 dispatch 전에는 레코드가 Ready 이고 토큰도 이 회차 것이다.
         if let Some(settled) = &block.settled {
@@ -111,14 +111,9 @@ impl TaskStore<'_> {
     }
 
     /// 회차 하나의 custom 블록. 기록이 없으면 `None`.
-    pub fn report_block(
-        &self,
-        workspace_id: WorkspaceId,
-        id: &TaskId,
-        attempt: u32,
-    ) -> Result<Option<ReportBlock>> {
+    pub fn report_block(&self, id: &TaskId, attempt: u32) -> Result<Option<ReportBlock>> {
         let key = report_key(id, attempt)?;
-        let Some(entry) = self.mem.get(&Scope::Workspace(workspace_id), &key)? else {
+        let Some(entry) = self.mem.get(&Scope::Global, &key)? else {
             return Ok(None);
         };
         let MemoryValue::Json(v) = entry.value else {
@@ -133,7 +128,7 @@ impl TaskStore<'_> {
     pub fn report_blocks(&self, task: &Task) -> Result<Vec<ReportBlock>> {
         let mut out = Vec::new();
         for n in 1..=max_attempt(task) {
-            if let Some(b) = self.report_block(task.workspace_id, &task.id, n)? {
+            if let Some(b) = self.report_block(&task.id, n)? {
                 out.push(b);
             }
         }
@@ -142,7 +137,7 @@ impl TaskStore<'_> {
 
     /// retry 로 닫힌 회차들의 굳힌 auto(회차 오름차순). raw 를 담고 있다.
     pub fn sealed_autos(&self, task: &Task) -> Result<Vec<(u32, Value)>> {
-        let scope = Scope::Workspace(task.workspace_id);
+        let scope = Scope::Global;
         let mut out = Vec::new();
         for n in 1..=max_attempt(task) {
             if let Some(entry) = self.mem.get(&scope, &report_auto_key(&task.id, n)?)?
@@ -154,15 +149,10 @@ impl TaskStore<'_> {
         Ok(out)
     }
 
-    fn put_report_block(
-        &mut self,
-        workspace_id: WorkspaceId,
-        id: &TaskId,
-        block: &ReportBlock,
-    ) -> Result<()> {
+    fn put_report_block(&mut self, id: &TaskId, block: &ReportBlock) -> Result<()> {
         self.mem.put(
             &self.owner,
-            &Scope::Workspace(workspace_id),
+            &Scope::Global,
             &report_key(id, block.attempt)?,
             &MemoryValue::Json(serde_json::to_value(block)?),
             &PutOpts::default(),
@@ -186,7 +176,7 @@ impl TaskStore<'_> {
             return Ok(());
         }
         let mut block = self
-            .report_block(task.workspace_id, &task.id, n)?
+            .report_block(&task.id, n)?
             .unwrap_or_else(|| ReportBlock::new(n));
         // 새 회차 없이 두 번째 retry 를 하면(retry 뒤 실행 전에 cancel 등) 이 회차는 이미 남겼다.
         if block.settled.is_some() {
@@ -196,17 +186,17 @@ impl TaskStore<'_> {
         // auto 는 task 레코드의 일부만 담으므로 레코드처럼 memory 값 상한 안에 들어간다.
         self.mem.put(
             &self.owner,
-            &Scope::Workspace(task.workspace_id),
+            &Scope::Global,
             &report_auto_key(&task.id, n)?,
             &MemoryValue::Json(project_auto(task, true, now_ms)),
             &PutOpts::default(),
         )?;
-        self.put_report_block(task.workspace_id, &task.id, &block)
+        self.put_report_block(&task.id, &block)
     }
 
     /// task 를 지울 때 그 task 의 블록도 지운다.
     pub(super) fn delete_report_blocks(&mut self, task: &Task) -> Result<()> {
-        let scope = Scope::Workspace(task.workspace_id);
+        let scope = Scope::Global;
         if check_report_key_room(&task.id).is_err() {
             return Ok(());
         }

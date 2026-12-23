@@ -16,7 +16,6 @@ fn task(id: &str, state: TaskState) -> Task {
         name: id.to_string(),
         command: TaskCommand::Run {
             command: vec!["true".to_string()],
-            workspace_id: 1,
             cwd: None,
         },
         depends_on: Vec::new(),
@@ -279,7 +278,6 @@ fn input_waits_of_every_source_take_the_needs_input_look() {
         "deploy",
         TaskCommand::Run {
             command: vec!["./deploy.sh".into()],
-            workspace_id: 1,
             cwd: None,
         },
         json!({"wait_id": "1.1", "source": "declared", "prompt": "Deploy?", "opened_at": 5_000,
@@ -311,7 +309,7 @@ fn input_waits_of_every_source_take_the_needs_input_look() {
     );
     assert_eq!(
         wait.answer_command,
-        "tasty agent task-answer --workspace 1 --id approve --wait-id 1.1 --choice <ship|hold>"
+        "tasty agent task-answer --id approve --wait-id 1.1 --choice <ship|hold>"
     );
 
     let d = &g.nodes[1];

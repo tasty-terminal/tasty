@@ -396,7 +396,7 @@ impl HostExecutor {
 /// 실행 결과를 회차·실행 번호와 함께 저장한다. 실패하면 경고만 한다(재시작 뒤에는 결과 불명이 된다).
 fn persist_report(
     memory: &tasty_memory::writer::MemoryAccess,
-    workspace_id: u32,
+    _workspace_id: u32,
     task_id: &str,
     attempt_id: &str,
     report: &PostprocessReport,
@@ -409,7 +409,7 @@ fn persist_report(
     let res = crate::store_call::blocking(memory, move |mem| {
         mem.put(
             HOST_OWNER,
-            &Scope::Workspace(workspace_id),
+            &Scope::Global,
             &key,
             &value,
             &PutOpts::default(),
@@ -423,15 +423,14 @@ fn persist_report(
 /// 그 실행의 저장된 보고. 없으면 `None` 이고 읽지 못하면 오류다.
 fn load_report(
     ctx: &RunnerContext,
-    workspace_id: u32,
+    _workspace_id: u32,
     task_id: &str,
     attempt_id: &str,
     run: u32,
 ) -> tasty_agent::Result<Option<PostprocessReport>> {
     let key = postprocess_result_key(task_id);
-    let entry = ctx.with_memory(move |mem| -> tasty_agent::Result<_> {
-        Ok(mem.get(&Scope::Workspace(workspace_id), &key)?)
-    })?;
+    let entry = ctx
+        .with_memory(move |mem| -> tasty_agent::Result<_> { Ok(mem.get(&Scope::Global, &key)?) })?;
     let Some(MemoryValue::Json(mut v)) = entry.map(|entry| entry.value) else {
         return Ok(None);
     };
@@ -442,11 +441,9 @@ fn load_report(
     Ok(report.filter(|report| report.run == run))
 }
 
-pub(crate) fn evict_postprocess_result(ctx: &RunnerContext, workspace_id: u32, task_id: &str) {
+pub(crate) fn evict_postprocess_result(ctx: &RunnerContext, _workspace_id: u32, task_id: &str) {
     let key = postprocess_result_key(task_id);
-    let res = ctx.with_memory(move |mem| {
-        mem.delete(HOST_OWNER, &Scope::Workspace(workspace_id), &key, None)
-    });
+    let res = ctx.with_memory(move |mem| mem.delete(HOST_OWNER, &Scope::Global, &key, None));
     if let Err(e) = res {
         tracing::warn!("evict postprocess result {task_id}: {e}");
     }

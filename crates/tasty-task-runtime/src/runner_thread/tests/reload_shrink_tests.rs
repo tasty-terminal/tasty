@@ -28,6 +28,7 @@ fn fresh_ctx() -> (tempfile::TempDir, RunnerContext) {
         budget: Default::default(),
         pools: Default::default(),
         host_dispatch_timeout: crate::runner_host::HOST_DISPATCH_TIMEOUT,
+        workflow_workspace: Default::default(),
     };
     (td, ctx)
 }
@@ -53,7 +54,6 @@ fn a_reload_failure_with_a_long_single_line_reason_is_stored_after_one_shrink() 
                 name: "t".into(),
                 command: TaskCommand::Run {
                     command: vec!["true".into()],
-                    workspace_id: 1,
                     cwd: None,
                 },
                 depends_on: vec![],

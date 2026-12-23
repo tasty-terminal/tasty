@@ -79,7 +79,8 @@ impl JournalApplication {
         id: DisplayId,
         open: &std::collections::HashSet<DisplayId>,
     ) -> bool {
-        if self.display_in_use(id, open) {
+        // workflow workspace 의 레이아웃은 은퇴하지 않는다.
+        if id.is_workflow() || self.display_in_use(id, open) {
             return false;
         }
         let Some(entry) = self.known_displays.entry(id) else {

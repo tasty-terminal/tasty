@@ -18,7 +18,7 @@ impl TaskStore<'_> {
         let mut task = self
             .get(workspace_id, id)?
             .ok_or_else(|| AgentError::TaskNotFound(id.clone()))?;
-        self.guard_run_task(workspace_id, &task, RunTaskOp::Retry)?;
+        self.guard_run_task(&task, RunTaskOp::Retry)?;
         match &task.state {
             TaskState::Failed { .. }
             | TaskState::Cancelled
@@ -61,8 +61,7 @@ impl TaskStore<'_> {
         // 곧장 Skipped 로 되돌아갈 수 있다. set_state 를 거치지 않는 직접-put 이므로, 그
         // terminal 타임스탬프 기록을 여기서 재현한다(cascade_downstream 과 동일 이유).
         let all = self.list(workspace_id)?;
-        if let Some((next, skip)) =
-            settle_target(&self.readiness_graph(workspace_id, &all)?, &task, &all)
+        if let Some((next, skip)) = settle_target(&self.readiness_graph(&all)?, &task, &all)
             && next != TaskState::Waiting
         {
             let is_terminal = next.is_terminal();
@@ -144,8 +143,7 @@ impl TaskStore<'_> {
         }
         let all = self.list(workspace_id)?;
         if matches!(
-            self.readiness_graph(workspace_id, &all)?
-                .readiness(&task.id),
+            self.readiness_graph(&all)?.readiness(&task.id),
             Some(Readiness::NotSelected)
         ) {
             return Err(AgentError::InvalidArgument(format!(

@@ -117,7 +117,8 @@ fn create(ctx: &RunnerContext, session: AgentSession, c: TaskContract) -> Task {
     create_in(ctx, 1, 1, session, c)
 }
 
-/// workspace `ws` 에 task 를 만든다. 세션은 workspace `session_ws` 에 뜬다.
+/// workspace `ws` 를 기록에 가진 task 를 만든다. 이 호스트의 workflow workspace 는 `session_ws` 이고
+/// 새 세션은 거기에 뜬다.
 fn create_in(
     ctx: &RunnerContext,
     ws: u32,
@@ -126,6 +127,8 @@ fn create_in(
     c: TaskContract,
 ) -> Task {
     tasty_test_support::namespace_owners::publish_fixture();
+    ctx.workflow_workspace
+        .store(session_ws, std::sync::atomic::Ordering::Release);
     let seq = ctx.agent_seq.clone();
     ctx.with_store(|mem| {
         TaskStore::new(mem, HOST_OWNER, seq.as_ref())
@@ -136,7 +139,6 @@ fn create_in(
                     name: "review".into(),
                     command: TaskCommand::Agent {
                         provider: "claude".into(),
-                        workspace_id: session_ws,
                         session,
                         instruction: "review".into(),
                         timeout_ms: None,
@@ -441,55 +443,6 @@ fn a_session_marked_close_when_done_is_closed_when_the_task_ends() {
     assert_eq!(sent.len(), 1, "{sent:?}");
     assert_eq!(sent[0]["surface_id"], 42);
     assert!(closes(false).is_empty());
-}
-
-#[test]
-fn the_same_task_name_in_two_workspaces_keeps_its_own_turn() {
-    let (_td, ctx) = fresh_ctx();
-    let fake = FakeProvider::install(&ctx, "idle");
-    let mut exec1 = HostExecutor::new(ctx.clone());
-    let mut exec2 = HostExecutor::new(ctx.clone());
-    let t1 = create_in(&ctx, 1, 1, existing(), v2());
-    let mut t2 = t1.clone();
-    t2.workspace_id = 2;
-    t2.command = TaskCommand::Agent {
-        provider: "claude".into(),
-        workspace_id: 2,
-        session: AgentSession::Existing { surface_id: 9 },
-        instruction: "review".into(),
-        timeout_ms: None,
-    };
-    let seq = ctx.agent_seq.clone();
-    ctx.with_store(|mem| TaskStore::new(mem, HOST_OWNER, seq.as_ref()).put(&t2))
-        .expect("put");
-    assert_eq!(t1.id, t2.id);
-    let h1 = dispatch(&mut exec1, &ctx, &t1);
-    let h2 = dispatch(&mut exec2, &ctx, &t2);
-    assert!(matches!(exec1.poll(&h1), PollOutcome::Active));
-    assert!(matches!(exec2.poll(&h2), PollOutcome::Active));
-    assert_eq!(fake.sent(".tell").len(), 2);
-    for (surface, answer) in [(7, "one"), (9, "two")] {
-        ctx.agent_turns
-            .report(surface, "claude", ours(&ctx, surface));
-        ctx.agent_turns.report(
-            surface,
-            "claude",
-            TurnEvent::Ended(TurnEnd::Answer(Some(answer.into()))),
-        );
-    }
-    let PollOutcome::Done(r1) = exec1.poll(&h1) else {
-        panic!("ws1 should finish");
-    };
-    assert_eq!(r1.output.unwrap()[report::FINAL_ANSWER], "one");
-    exec1.release_permit(&t1.id);
-    assert!(ctx.agent_turns.get(7).is_none());
-    let PollOutcome::Done(r2) = exec2.poll(&h2) else {
-        panic!("ws2 should still have its turn after ws1 released");
-    };
-    let out = r2.output.unwrap();
-    assert_eq!(out[report::FINAL_ANSWER], "two");
-    assert_eq!(out[report::SURFACE_ID], 9);
-    assert_eq!(fake.sent(".tell").len(), 2, "다시 보내지 않는다");
 }
 
 /// 세션이 다른 workspace 에 떠도 제출 안내와 회차 기록은 task 자신의 workspace 를 쓴다.

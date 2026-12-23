@@ -273,7 +273,7 @@ fn persisted_handle_resumes_in_runner_without_redispatch_and_cancel_skips_poll()
     ));
     let restored = ctx.with_store(|mem| {
         let entry = mem
-            .get(&Scope::Workspace(1), &super::handle_key(&task.id))
+            .get(&Scope::Global, &super::handle_key(&task.id))
             .unwrap()
             .unwrap();
         let MemoryValue::Json(value) = entry.value else {

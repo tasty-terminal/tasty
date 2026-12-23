@@ -70,7 +70,7 @@ fn run_to(store: &mut TaskStore, id: &str, output: Option<Value>) {
 }
 
 fn doc(store: &TaskStore, run: &str, job: &str) -> Value {
-    let rec = record::read_job(store.memory(), WS, run, job)
+    let rec = record::read_job(store.memory(), run, job)
         .unwrap()
         .expect("job record");
     assert!(rec.state.is_terminal(), "{job} is {:?}", rec.state);
@@ -216,7 +216,7 @@ fn resolve_decide(store: &TaskStore, run: &str) -> binding::InputSnapshot {
     let decide = store.get(WS, &sid(store, "decide")).unwrap().unwrap();
     assert_eq!(decide.state, TaskState::Ready);
     let lookup = |id: &TaskId| store.get(WS, id).ok().flatten();
-    let jobs = |job: &str| store.workflow_job_result(WS, run, job);
+    let jobs = |job: &str| store.workflow_job_result(run, job);
     resolve_inputs_with_jobs(
         &decide,
         decide.contract.as_ref().unwrap(),

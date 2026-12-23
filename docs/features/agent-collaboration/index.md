@@ -13,7 +13,7 @@
 
 ## 목적
 
-여러 AI 에이전트가 같은 인스턴스에서 작업을 조율하는 5가지 기능이다. 모두 `agent`(AgentManage) 권한으로 사용한다 — `agent.*` 단일 네임스페이스 + `<verb>_<modifier>` 패턴. 영속은 `tasty.agent.*` memory 키(task/barrier 는 `workspace:<id>` scope, rate-limit 은 `global`).
+여러 AI 에이전트가 같은 인스턴스에서 작업을 조율하는 5가지 기능이다. 모두 `agent`(AgentManage) 권한으로 사용한다 — `agent.*` 단일 네임스페이스 + `<verb>_<modifier>` 패턴. 영속은 `tasty.agent.*` memory 키이고 모두 호스트 전체(`global`) scope 다. task 는 제출을 받은 때의 workflow workspace id 를 기록 안에 갖고, barrier 는 workspace 와 관계가 없다.
 
 ## 내부 동작
 
@@ -104,7 +104,7 @@ ID는 `run`의 `w:<실행 id>`, `keyed`의 `m:<metadata.workflow 값>`, `connect
 
 작업을 만든 surface는 생성 요청의 `caller_surface_id`로 받아 작업의 `created_by_surface`에 남긴다. `task_create`와 `task_graph_submit`(그래프의 모든 작업)이 받고, CLI `task-create`·`task-graph-submit`은 `TASTY_SURFACE_ID`를 이 값으로 싣는다. 실패 뒤 만든 inline fallback은 실패한 작업의 값을 물려받는다. 값이 없거나 틀리면 남기지 않고 요청은 그대로 받는다. 이 값은 호출자가 밝힌 부가 정보이며 인증된 신원이 아니다. 기록하기 전에 만든 작업에는 없다. `workflow_list`에 `created_by_surface`를 주면 그 surface가 만든 작업이 하나라도 있는 workflow만 낸다.
 
-workspace_id를 생략하면 살아 있는 모든 workspace를 조회하고 `scope: "live_workspaces"`로 범위를 알린다. 삭제된 workspace의 고아 작업은 제외하며 부팅 GC가 정리한다. `workflow_get`은 선택한 workflow의 부분집합으로 `task_graph`와 같은 nodes·edges 또는 dot을 만든다. CLI `task-graph`·`workflow-get`의 기본 출력은 이 응답의 `nodes`·`edges`로 CLI가 만든 [부모 ID 표](../../dev-guide/cli-structure.md#부모-id-표-formatparent_tablers)이고, IPC 응답과 `--format json|dot`은 그대로다.
+workspace_id를 생략하면 호스트의 workflow 전부를 조회하고 `scope: "host"`로 범위를 알린다. workspace를 지운 뒤에도 그 workspace를 지정한 작업과 workflow는 남아 이 목록에 나온다. `workflow_get`은 선택한 workflow의 부분집합으로 `task_graph`와 같은 nodes·edges 또는 dot을 만든다. CLI `task-graph`·`workflow-get`의 기본 출력은 이 응답의 `nodes`·`edges`로 CLI가 만든 [부모 ID 표](../../dev-guide/cli-structure.md#부모-id-표-formatparent_tablers)이고, IPC 응답과 `--format json|dot`은 그대로다.
 
 #### agent task
 
@@ -133,6 +133,8 @@ running 작업은 옵션과 관계없이 삭제하지 않는다(`-32011`). 먼�
 #### Barrier
 
 N회 signal을 받으면 닫힌다. `timeout_ms`가 지났는지는 signal·state·list 호출 때 확인해 `timed_out`으로 바꾸며 별도 스레드를 만들지 않는다.
+
+barrier 는 호스트에 속한다. 이름은 호스트 전체에서 하나이고, barrier 명령(`barrier-create`·`barrier-signal`·`barrier-state`·`barrier-await`·`barrier-list`·`barrier-delete`)과 IPC `agent.barrier_*` 는 workspace 를 받지 않는다. 요청에 `workspace_id` 가 있으면 `-32602` 로 거절한다. workspace 가 닫히거나 새로 만들어져도 barrier 와 그것을 기다리는 `wait_barrier` task 는 그대로다. 이전 버전이 workspace 범위에 저장한 barrier 는 옮기지 않으며 새 범위에서는 보이지 않는다.
 
 #### 자원 풀
 
@@ -215,7 +217,7 @@ CLI `workflow-run`·`workflow-submit`은 요소 타입 입력을 `--input-pool <
 Claude / Codex 자식을 **띄우고 그 완료를 기다리는 일**을 Task DAG 노드 하나로 표현할 수 있다. 전용 command kind 는 없다 — `custom` 노드로 plugin 의 spawn 메서드를 호출하면 된다. 코어는 어떤 에이전트인지 모른 채 IPC dispatch → 폴링만 한다.
 
 ```sh
-tasty agent task-create --workspace 1 --name spawn-worker \
+tasty agent task-create --name spawn-worker \
   --command '{"kind":"custom","ipc_method":"claude.spawn",
               "params":{"surface_id":560,"workspace":"11",
                         "cwd":"/home/me/work/sample","prompt":"이 디렉토리의 테스트를 고쳐라"}}'
@@ -247,7 +249,7 @@ poll 파라미터 키가 다른 것은 각 plugin 의 state 핸들러가 요구�
 `tell` 에도 기본 전략(`tell-wait`)이 있어 **자식이 그 지시를 마칠 때까지** 노드가 `running` 에 머문다. Claude 자식의 서브에이전트 종료나 백그라운드 작업을 남긴 채 끝난 응답은 지시를 마친 것으로 보지 않는다. 단 남은 작업이 Monitor뿐이면 마친 것으로 본다. 그래서 workflow의 `spawn-wait`·`tell-wait` 노드가 끝나고, Monitor가 아직 실행 중인 채 다음 노드가 시작될 수 있다. Monitor가 아닌 백그라운드 작업이 남았으면 그 작업이 끝난 뒤 이어지는 턴의 응답이 끝나야 노드가 끝난다. 끝나지 않는 백그라운드 명령(개발 서버 등)을 남기면 노드도 끝나지 않으므로 제한 시간을 둔다([Claude 통합](https://github.com/tasty-terminal/tasty-official-plugins/blob/develop/docs/plugins/claude/index.md)). spawn 노드와 달리 `surface_id` 는 **자식** surface 다:
 
 ```sh
-tasty agent task-create --workspace 1 --name tell-worker \
+tasty agent task-create --name tell-worker \
   --command '{"kind":"custom","ipc_method":"claude.tell",
               "params":{"surface_id":561,"message":"방금 고친 테스트를 다시 돌려라"}}'
 ```
@@ -286,16 +288,16 @@ plugin 이 아닌 쪽은 `events.fetch` 로 같은 사건을 **위치로** 읽�
 
 ## 재시작 동작
 
-task 는 영속되지만(`Scope::Workspace`) runner thread 는 in-memory 다 — 호스트 재시작 후 **runner 는 자동으로 켜지지 않는다.** 대신:
+task 는 영속되지만(workspace 밖의 호스트 전체 저장 범위. 지정 workspace 는 task 의 속성이다) runner thread 는 in-memory 다 — 호스트 재시작 후 **runner 는 자동으로 켜지지 않는다.** 대신:
 
 - **취소는 실행 중인 프로세스를 끝낸다** — 실행 중인 `run` 작업(과 후처리)을 취소하면 그 명령과 명령이 띄운 프로세스(Unix 프로세스 그룹, Windows job)를 끝내고, 끝난 것을 확인한 뒤 그 작업에 이어진 풀 요소와 예산 예약을 반환한다. 명령이 먼저 끝났어도 그 명령이 띄운 프로세스가 출력을 쥐고 있어 작업이 아직 실행 중이면 그 프로세스들을 끝낸다. 출력을 닫고 남은 데몬은 작업이 끝나면 작업의 일부가 아니다. 러너가 꺼져 있으면 취소 요청은 프로세스 종료를 기다리지 않고 응답하고, 종료 확인과 반환은 백그라운드에서 한다. 반환 전까지 점유는 남는다. 끝낼 프로세스는 저장한 PID 와 시작 시각으로 같은 프로세스임을 확인하며, Tasty 가 다시 시작한 뒤에도 Windows 는 그 Run 의 job 을 다시 열어 job 에 든 프로세스(명령과, job 에 넣은 뒤 명령이 띄운 프로세스)를 끝내고, job 이 빈 것을 확인한 뒤 반환한다. job 을 다시 열지 못하면(이름을 붙이지 못한 job 등) 같은 명령임을 확인할 수 있을 때 명령만 끝내고, 그때 명령이 띄운 프로세스는 남을 수 있다. job 에 넣기 전에 명령이 띄운 프로세스는 어느 경우에도 끝내는 대상에 들지 않는다. 러너 정지는 취소가 아니라 프로세스를 끝내지 않는다.
-- **부팅 시 상태 정리 1회** — 라이브 workspace 전부에 대해 풀 요소를 입력으로 받는 `Running` task 를 `Failed("host restart")` 로 마감하고 그 요소를 풀로 돌려준다(풀 배정은 파일에 남아 재시작 뒤에도 task 에 이어져 있다. 단 저장된 Run handle 로 다시 감시할 task 는 프로세스가 살아 있는 동안 점유를 유지하고 끝난 뒤 반환한다. 후처리를 기다리던 task 는 점유를 쥔 채 예약대로 후처리를 실행한다) + persisted `DispatchHandle` reload(살아있는 `ShellProcess`/`PolledDispatch`/`BarrierPoll`/미만료 `AwaitExternal` 는 복원, 죽은 건 마감, 이미 Running 이 아닌 task 는 남은 프로세스를 끝내고 종료를 확인한 뒤 handle 을 지우고 그 task 가 쥔 점유를 반환). Run 의 종료 결과를 회수할 수 없으면(죽은 pid 에 저장된 결과가 없거나, 복원한 pid 가 나중에 끝남) 그 task 는 `unknown` 이 되고 `retry`·`cancel` 을 기다린다. runner thread 는 여전히 안 켜져 있으므로 복원된 handle 을 실제로 poll 하려면 수동(또는 plugin) `agent.task_run --action start` 가 필요하다.
+- **부팅 시 상태 정리 1회** — 살아 있는 workspace 와 task 가 지정한 workspace 전부(닫힌 workspace 포함)에 대해 풀 요소를 입력으로 받는 `Running` task 를 `Failed("host restart")` 로 마감하고 그 요소를 풀로 돌려준다(풀 배정은 파일에 남아 재시작 뒤에도 task 에 이어져 있다. 단 저장된 Run handle 로 다시 감시할 task 는 프로세스가 살아 있는 동안 점유를 유지하고 끝난 뒤 반환한다. 후처리를 기다리던 task 는 점유를 쥔 채 예약대로 후처리를 실행한다) + persisted `DispatchHandle` reload(살아있는 `ShellProcess`/`PolledDispatch`/`BarrierPoll`/미만료 `AwaitExternal` 는 복원, 죽은 건 마감, 이미 Running 이 아닌 task 는 남은 프로세스를 끝내고 종료를 확인한 뒤 handle 을 지우고 그 task 가 쥔 점유를 반환). Run 의 종료 결과를 회수할 수 없으면(죽은 pid 에 저장된 결과가 없거나, 복원한 pid 가 나중에 끝남) 그 task 는 `unknown` 이 되고 `retry`·`cancel` 을 기다린다. runner thread 는 여전히 안 켜져 있으므로 복원된 handle 을 실제로 poll 하려면 수동(또는 plugin) `agent.task_run --action start` 가 필요하다.
 - **같은 부팅 정리 경로에서 자동 GC 도 함께 돈다** — 상태 무관 + 잠정 임계값(7일) 이상 방치된 task 를 `task_purge` 와 동일한 참조 안전 로직(`plan_sweep`/`apply_sweep_plan`)으로 쓸어낸다. memory 자체 TTL(`PutOpts.expires_at`)은 쓰지 않는다 — TTL 만료는 참조 무결성·상태 검사를 우회해 dangling 참조를 재도입하기 때문. 상세: [dev-guide/agent-runner](../../dev-guide/agent-runner.md#자동-gc).
 - **정지 상태는 조회로 드러난다** — `task_list`/`task_graph` 응답에 `runner: { running, crashed, state, ready_count, running_count, store_error, list_failures }` 가 동반된다. `state` 는 `running`·`stopping`·`stopped`·`crashed` 중 하나다. runner 가 꺼져 있어도 `ready_count`/`running_count` 는 store 의 실제 값이라, "할 일은 있는데 아무도 안 돌리고 있다"가 이 응답만으로 드러난다. store 를 못 읽으면 두 카운트는 `null` + `store_error` 이고(0 으로 흡수하지 않는다), 러너가 살아 있는데 계속 못 읽는 상태는 `list_failures` 로 드러난다. `task_get` 은 `AwaitExternal` 로 외부 신호를 기다리는 task 에 `awaiting_external: { wait_key, deadline_ms }` 를 실어 "그냥 running" 과 구분한다.
 - **후처리 단계의 v2 task 는 회차의 진행으로 복원한다** — 예약만 된 실행은 이어서 실행하고, 시작했는데 저장된 보고가 없으면 `outcome_unknown` 으로 끝내며 다시 실행하지 않는다. 그 후처리 프로세스가 재시작 뒤에도 살아 있으면(저장한 PID·시작 시각으로 확인) 끝날 때까지 Running 으로 두고 점유를 쥔 뒤 `outcome_unknown` 으로 끝내며 반환한다.
 - **`hook_task_waits`(push 완료 전략의 hook_id → task_id 매핑)는 비영속** — 재시작하면 그 task 는 훅으로는 깨어날 수 없다. 대신 `AwaitExternal` handle 자체가 `deadline_ms` 를 들고 다니므로(핸들은 영속), 다음 재시작의 reload 가 만료 여부를 독자적으로 판정해 마감한다.
 - **stop 은 기다리지 않는다** — `agent.task_run` stop 은 정지를 요청하고 바로 응답한다. 정지 요청 뒤에는 아직 보내지 않은 Ready task 를 dispatch 하지 않는다. 이미 진행 중인 dispatch, Running task 의 poll, 후처리 정리 대기가 끝날 때까지 runner 가 살아 있을 수 있어 종료까지 걸리는 시간의 상한은 없다. runner 가 끝나기 전까지 응답과 이후 status 의 `state` 는 `stopping` 이고, 그동안 start 는 새 runner 를 띄우지 않는다(오류는 아니다). 이미 끝난 runner(crash 포함)에 보낸 stop 은 `stopped` 로 답한다. 정지 완료는 status 의 `state: stopped` 로 확인한다.
-- `agent.task_run` 은 plugin 도 토큰 없이 호출 가능(Agent 는 `AgentManage`) — 자동 시작이 없으므로 plugin 이 자기 workspace 의 runner를 직접 시작할 수 있어야 하기 때문이다.
+- `agent.task_run` 은 plugin 도 토큰 없이 호출 가능(Agent 는 `AgentManage`) — 부팅 뒤 자동 시작이 없으므로 plugin 이 호스트의 runner를 직접 시작할 수 있어야 하기 때문이다. runner 제어는 호스트에 하나이고 `workspace_id` 를 받지 않는다.
 
 상세: [dev-guide/agent-runner](../../dev-guide/agent-runner.md#재시작-계약).
 

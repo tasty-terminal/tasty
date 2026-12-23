@@ -409,8 +409,19 @@ impl App {
         let checked = with_open_surfaces.as_ref().unwrap_or(checked);
         let named =
             crate::core::request_target::request_resource_id(&request.method, &request.params);
+        let mut workspace_owner = None;
         let target_id = match self.find_request_owner(&request.method, &request.params) {
             Ok(id) if named.is_some() => id,
+            // 창에 없는 workspace 를 문자열로 지정했고 보관 engine 이 그것을 가졌으면 그 engine 이 받는다.
+            Ok(None)
+                if let Some(parked) = self
+                    .engines
+                    .sessions
+                    .parked_with_workspace_target(&request.params) =>
+            {
+                workspace_owner = Some(parked);
+                None
+            }
             Ok(id) => id.or(self.view.focused_view_id),
             Err(msg) => {
                 let id = request.id.clone().unwrap_or(serde_json::Value::Null);
@@ -448,6 +459,7 @@ impl App {
         }
         let owner_in_parked = match popup_owner {
             Some(RootId::Parked(engine)) => Some(engine),
+            _ if workspace_owner.is_some() => workspace_owner,
             _ => named.and_then(|rid| {
                 engines_mut!(self)
                     .parked_sessions_with_ids()
@@ -488,7 +500,7 @@ impl App {
         let mgr = self.plugin_manager.as_ref();
         let first_parked = engines_mut!(self)
             .parked_sessions_with_ids()
-            .next()
+            .find(|(_, _, engine)| !engine.persistence.is_workflow())
             .map(|(engine, _, _)| engine);
         if let Some(parked) = first_parked
             && let Some((state, mut engine)) = engines_mut!(self).parked_session(parked)

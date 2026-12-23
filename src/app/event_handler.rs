@@ -105,15 +105,28 @@ impl ApplicationHandler<AppEvent> for App {
             AppEvent::Display(request, completion) => {
                 self.dispatch_display(event_loop, request, completion)
             }
-            AppEvent::PluginWindow(id) => self.open_plugin_window(event_loop, id),
-            AppEvent::CreateWindow(origin, completion) => {
-                let outcome = self.create_new_window(event_loop, origin);
-                if let Some(pending) = self.pending_window.as_mut()
-                    && outcome.as_ref().is_ok_and(|id| *id == pending.window.id())
+            AppEvent::PluginWindow(id) => {
+                if self
+                    .workflow_engine
+                    .hold(AppEvent::PluginWindow(id))
+                    .is_some()
                 {
-                    pending.completion = completion;
-                } else if let Some(completion) = completion {
-                    completion.reply_window_create(outcome.map(u64::from));
+                    self.open_plugin_window(event_loop, id);
+                }
+            }
+            AppEvent::CreateWindow(origin, completion) => {
+                if let Some(AppEvent::CreateWindow(origin, completion)) = self
+                    .workflow_engine
+                    .hold(AppEvent::CreateWindow(origin, completion))
+                {
+                    let outcome = self.create_new_window(event_loop, origin);
+                    if let Some(pending) = self.pending_window.as_mut()
+                        && outcome.as_ref().is_ok_and(|id| *id == pending.window.id())
+                    {
+                        pending.completion = completion;
+                    } else if let Some(completion) = completion {
+                        completion.reply_window_create(outcome.map(u64::from));
+                    }
                 }
             }
             AppEvent::RunLuaScript {
@@ -211,7 +224,12 @@ impl ApplicationHandler<AppEvent> for App {
             }
             #[cfg(any(windows, target_os = "linux"))]
             AppEvent::ExternalActivate(request) => {
-                self.handle_external_activation(event_loop, request);
+                if let Some(AppEvent::ExternalActivate(request)) = self
+                    .workflow_engine
+                    .hold(AppEvent::ExternalActivate(request))
+                {
+                    self.handle_external_activation(event_loop, request);
+                }
             }
             // 타이머 실행은 이어지는 about_to_wait가 담당한다.
             AppEvent::TimerTick => {
@@ -507,6 +525,7 @@ impl ApplicationHandler<AppEvent> for App {
         self.track_publication_pause();
         if !self.journal.pauses_observation() {
             self.poll_pending_window();
+            self.poll_workflow_engine();
         }
         if self.journal.is_halted() {
             self.run_halted_round(event_loop);

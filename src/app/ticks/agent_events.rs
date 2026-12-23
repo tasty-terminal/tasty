@@ -78,12 +78,10 @@ pub(crate) fn emit(mgr: Option<&mut PluginManager>, events: Vec<AgentEvent>, dro
                 mgr.emit_host_event("agent.task_finished", &payload, EventScope::System);
             }
             AgentEvent::BarrierClosed {
-                workspace_id,
                 name,
                 count_required,
             } => {
                 let payload = AgentBarrierClosed {
-                    workspace_id,
                     name,
                     count_required,
                 };
@@ -110,7 +108,6 @@ mod tests {
             skip: None,
         });
         q.push(AgentEvent::BarrierClosed {
-            workspace_id: 1,
             name: "ready".to_string(),
             count_required: 2,
         });

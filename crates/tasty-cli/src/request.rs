@@ -1193,25 +1193,8 @@ mod tests {
     fn json_output_flag_does_not_change_the_task_request() {
         for (plain, json) in [
             (
-                &[
-                    "tasty",
-                    "agent",
-                    "task-get",
-                    "--workspace-id",
-                    "1",
-                    "--id",
-                    "a",
-                ][..],
-                &[
-                    "tasty",
-                    "agent",
-                    "task-get",
-                    "--workspace-id",
-                    "1",
-                    "--id",
-                    "a",
-                    "--json",
-                ][..],
+                &["tasty", "agent", "task-get", "--id", "a"][..],
+                &["tasty", "agent", "task-get", "--id", "a", "--json"][..],
             ),
             (
                 &["tasty", "agent", "task-list", "--workspace-id", "1"][..],
@@ -1370,8 +1353,6 @@ mod tests {
                 "tasty",
                 "agent",
                 "task-create",
-                "--workspace-id",
-                "1",
                 "--name",
                 "t",
                 "--command",
@@ -1381,8 +1362,6 @@ mod tests {
                 "tasty",
                 "agent",
                 "task-graph-submit",
-                "--workspace-id",
-                "1",
                 "--graph",
                 r#"{"contract_version":2,"tasks":[]}"#,
             ]),

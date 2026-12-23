@@ -171,7 +171,7 @@ fn list_view(ui: &mut egui::Ui, theme: &Theme, body: egui::Rect, entries: &[Entr
                 ui,
                 theme,
                 &mut on,
-                "This workspace only",
+                crate::i18n::t("workflow_list.attention"),
                 true,
                 tasty_ui_widgets::Ground::Panel,
             );

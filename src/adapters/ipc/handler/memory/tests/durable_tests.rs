@@ -92,12 +92,9 @@ fn writes_outside_memory() -> Vec<(&'static str, Value)> {
         ),
         (
             "agent.barrier_create",
-            json!({ "workspace_id": 1, "name": "s", "count_required": 1 }),
+            json!({ "name": "s", "count_required": 1 }),
         ),
-        (
-            "agent.barrier_delete",
-            json!({ "workspace_id": 1, "name": "s" }),
-        ),
+        ("agent.barrier_delete", json!({ "name": "s" })),
         (
             "telemetry.cap.set",
             json!({ "agent": "a", "metric": "m", "threshold": 1.0, "window": "total", "action": "notify" }),
@@ -368,7 +365,7 @@ fn graph(durability: Option<&str>) -> Value {
     if let Some(d) = durability {
         g["durability"] = json!(d);
     }
-    json!({"workspace_id": 1, "graph": g})
+    json!({"graph": g})
 }
 
 #[test]

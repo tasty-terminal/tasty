@@ -39,7 +39,6 @@ fn task(id: &str, command: TaskCommand, contract: Option<TaskContract>) -> Task 
 fn run() -> TaskCommand {
     TaskCommand::Run {
         command: vec!["true".into()],
-        workspace_id: 1,
         cwd: None,
     }
 }

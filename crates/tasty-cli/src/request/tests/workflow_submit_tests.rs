@@ -12,7 +12,7 @@ fn req(args: &[&str]) -> tasty_ipc::protocol::JsonRpcRequest {
 }
 
 #[test]
-fn workflow_submit_reads_the_file_fills_job_workspaces_and_sends_a_request_key() {
+fn workflow_submit_reads_the_file_names_no_workspace_and_sends_a_request_key() {
     let _guard = super::SURFACE_ENV_LOCK.lock().unwrap();
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join_local("run.json");
@@ -24,25 +24,30 @@ fn workflow_submit_reads_the_file_fills_job_workspaces_and_sends_a_request_key()
     )
     .unwrap();
     let file = path.to_str().unwrap();
-    let r = req(&[
-        "tasty",
-        "agent",
-        "workflow-submit",
-        "--workspace",
-        "3",
-        file,
-    ]);
+    let r = req(&["tasty", "agent", "workflow-submit", file]);
     assert_eq!(r.method, "agent.workflow_submit");
-    assert_eq!(r.params["workspace_id"], 3);
+    assert!(r.params.get("workspace_id").is_none());
     let tasks = &r.params["workflow"]["jobs"][0]["graph"]["tasks"];
-    assert_eq!(tasks[0]["command"]["workspace_id"], 3);
-    assert!(tasks[1]["command"].get("workspace_id").is_none());
+    assert_eq!(
+        tasks[0]["command"],
+        serde_json::json!({"kind": "run", "command": ["true"]})
+    );
+    assert!(
+        Cli::try_parse_from([
+            "tasty",
+            "agent",
+            "workflow-submit",
+            "--workspace",
+            "3",
+            file
+        ])
+        .is_err(),
+        "a submission names no workspace"
+    );
     let check = req(&[
         "tasty",
         "agent",
         "workflow-submit",
-        "--workspace",
-        "3",
         file,
         "--dry-run",
         "--request-key",
@@ -58,8 +63,6 @@ fn workflow_submit_reads_the_file_fills_job_workspaces_and_sends_a_request_key()
         "tasty",
         "agent",
         "workflow-submit",
-        "--workspace",
-        "3",
         file,
         "--request-key",
         "batch-1209a",
@@ -73,8 +76,6 @@ fn workflow_delete_and_list_by_request_key_map_to_ipc() {
         "tasty",
         "agent",
         "workflow-delete",
-        "--workspace",
-        "2",
         "w-1-000001",
         "--dry-run",
     ]);
@@ -105,8 +106,6 @@ fn workflow_submit_sends_inputs_as_strings_and_json_values() {
         "tasty",
         "agent",
         "workflow-submit",
-        "--workspace",
-        "3",
         file,
         "--input",
         "sha=1234567",
@@ -119,22 +118,13 @@ fn workflow_submit_sends_inputs_as_strings_and_json_values() {
         r.params["inputs"],
         serde_json::json!({"sha": "1234567", "note": "a=b", "jobs": 4})
     );
-    let plain = req(&[
-        "tasty",
-        "agent",
-        "workflow-submit",
-        "--workspace",
-        "3",
-        file,
-    ]);
+    let plain = req(&["tasty", "agent", "workflow-submit", file]);
     assert!(plain.params.get("inputs").is_none());
     assert!(
         Cli::try_parse_from([
             "tasty",
             "agent",
             "workflow-submit",
-            "--workspace",
-            "3",
             file,
             "--input",
             "novalue"
@@ -160,8 +150,6 @@ fn workflow_submit_sends_the_text_of_a_file_as_a_string_input() {
         "tasty",
         "agent",
         "workflow-submit",
-        "--workspace",
-        "3",
         path.to_str().unwrap(),
         "--input",
         "sha=abc",
@@ -174,9 +162,9 @@ fn workflow_submit_sends_the_text_of_a_file_as_a_string_input() {
     );
 }
 
-/// 선언한 task 의 명령에도 workspace 가 채워지고, `--task` 는 요청의 `task` 로 간다.
+/// 선언한 task 의 명령은 적힌 그대로 가고, `--task` 는 요청의 `task` 로 간다.
 #[test]
-fn workflow_submit_fills_declared_tasks_and_names_the_task_to_run_alone() {
+fn workflow_submit_keeps_declared_tasks_and_names_the_task_to_run_alone() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join_local("run.json");
     std::fs::write(
@@ -187,28 +175,12 @@ fn workflow_submit_fills_declared_tasks_and_names_the_task_to_run_alone() {
     )
     .unwrap();
     let file = path.to_str().unwrap();
-    let r = req(&[
-        "tasty",
-        "agent",
-        "workflow-submit",
-        "--workspace",
-        "3",
-        file,
-        "--task",
-        "check",
-    ]);
+    let r = req(&["tasty", "agent", "workflow-submit", file, "--task", "check"]);
     assert_eq!(
-        r.params["workflow"]["tasks"]["check"]["command"]["workspace_id"],
-        3
+        r.params["workflow"]["tasks"]["check"]["command"],
+        serde_json::json!({"kind": "run", "command": ["true"]})
     );
     assert_eq!(r.params["task"], "check");
-    let all = req(&[
-        "tasty",
-        "agent",
-        "workflow-submit",
-        "--workspace",
-        "3",
-        file,
-    ]);
+    let all = req(&["tasty", "agent", "workflow-submit", file]);
     assert!(all.params.get("task").is_none());
 }

@@ -2,7 +2,8 @@
 //!
 //! 상태 조회는 즉시 반환하며, 대기는 호출자가 반복 조회해 구현한다.
 //!
-//! 영속: `tasty.agent.barrier.<name>` (workspace scope).
+//! 영속: `tasty.agent.barrier.<name>` (호스트 전체 scope). 이름은 호스트에서 하나다. barrier 를 기다리는
+//! task 는 workspace 가 닫히거나 새로 만들어져도 같은 barrier 를 본다.
 //!
 //! 상태 전이:
 //! - `Open`: 신호 누적 중. `signal` 으로 count_signaled++.
@@ -12,7 +13,6 @@
 
 use serde::{Deserialize, Serialize};
 use tasty_memory::{ListOpts, MemoryStorage, MemoryValue, PutOpts, Scope};
-use tasty_utils::id::WorkspaceId;
 
 use crate::{AgentError, Result};
 
@@ -43,7 +43,6 @@ impl BarrierState {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Barrier {
-    pub workspace_id: WorkspaceId,
     pub name: String,
     pub count_required: u32,
     pub count_signaled: u32,
@@ -90,7 +89,7 @@ impl<'a> BarrierStore<'a> {
     }
 
     fn put(&mut self, b: &Barrier) -> Result<()> {
-        let scope = Scope::Workspace(b.workspace_id);
+        let scope = Scope::Global;
         let value = MemoryValue::Json(serde_json::to_value(b)?);
         self.mem.put(
             &self.owner,
@@ -102,8 +101,8 @@ impl<'a> BarrierStore<'a> {
         Ok(())
     }
 
-    pub fn get(&self, workspace_id: WorkspaceId, name: &str) -> Result<Option<Barrier>> {
-        let scope = Scope::Workspace(workspace_id);
+    pub fn get(&self, name: &str) -> Result<Option<Barrier>> {
+        let scope = Scope::Global;
         let entry = self.mem.get(&scope, &barrier_key(name)?)?;
         match entry {
             Some(e) => match e.value {
@@ -117,8 +116,8 @@ impl<'a> BarrierStore<'a> {
     }
 
     /// 모든 barrier를 조회한다. now_ms가 있으면 만료 상태도 저장한다.
-    pub fn list(&mut self, workspace_id: WorkspaceId, now_ms: Option<u64>) -> Result<Vec<Barrier>> {
-        let scope = Scope::Workspace(workspace_id);
+    pub fn list(&mut self, now_ms: Option<u64>) -> Result<Vec<Barrier>> {
+        let scope = Scope::Global;
         let opts = ListOpts {
             prefix: Some(BARRIER_KEY_PREFIX.to_string()),
             ..Default::default()
@@ -143,7 +142,6 @@ impl<'a> BarrierStore<'a> {
     /// 새 barrier 생성. 같은 이름이 이미 존재하면 거부 (`InvalidArgument`).
     pub fn create(
         &mut self,
-        workspace_id: WorkspaceId,
         name: impl Into<String>,
         count_required: u32,
         timeout_ms: Option<u64>,
@@ -155,14 +153,13 @@ impl<'a> BarrierStore<'a> {
                 "barrier.count_required must be >= 1".into(),
             ));
         }
-        if let Some(existing) = self.get(workspace_id, &name)? {
+        if let Some(existing) = self.get(&name)? {
             return Err(AgentError::InvalidArgument(format!(
                 "barrier '{name}' already exists (state={:?})",
                 existing.state
             )));
         }
         let b = Barrier {
-            workspace_id,
             name,
             count_required,
             count_signaled: 0,
@@ -177,14 +174,9 @@ impl<'a> BarrierStore<'a> {
 
     /// 신호 1회 누적. count_signaled 이 count_required 에 도달하면 `Closed`.
     /// timeout 이 지난 상태라면 먼저 `TimedOut` 으로 전이하고 signal 은 거부.
-    pub fn signal(
-        &mut self,
-        workspace_id: WorkspaceId,
-        name: &str,
-        now_ms: u64,
-    ) -> Result<Barrier> {
+    pub fn signal(&mut self, name: &str, now_ms: u64) -> Result<Barrier> {
         let mut b = self
-            .get(workspace_id, name)?
+            .get(name)?
             .ok_or_else(|| AgentError::InvalidArgument(format!("barrier not found: {name}")))?;
         if b.maybe_timeout(now_ms) {
             self.put(&b)?;
@@ -207,9 +199,9 @@ impl<'a> BarrierStore<'a> {
     }
 
     /// 만료 상태를 반영한 뒤 조회한다.
-    pub fn state(&mut self, workspace_id: WorkspaceId, name: &str, now_ms: u64) -> Result<Barrier> {
+    pub fn state(&mut self, name: &str, now_ms: u64) -> Result<Barrier> {
         let mut b = self
-            .get(workspace_id, name)?
+            .get(name)?
             .ok_or_else(|| AgentError::InvalidArgument(format!("barrier not found: {name}")))?;
         if b.maybe_timeout(now_ms) {
             self.put(&b)?;
@@ -217,8 +209,8 @@ impl<'a> BarrierStore<'a> {
         Ok(b)
     }
 
-    pub fn delete(&mut self, workspace_id: WorkspaceId, name: &str) -> Result<()> {
-        let scope = Scope::Workspace(workspace_id);
+    pub fn delete(&mut self, name: &str) -> Result<()> {
+        let scope = Scope::Global;
         self.mem
             .delete(&self.owner, &scope, &barrier_key(name)?, None)?;
         Ok(())
@@ -242,12 +234,12 @@ mod tests {
     fn create_then_signals_close_barrier() {
         let (_td, mut mem) = fresh();
         let mut store = BarrierStore::new(&mut mem, "_host");
-        let b = store.create(1, "b1", 3, None, 1000).unwrap();
+        let b = store.create("b1", 3, None, 1000).unwrap();
         assert_eq!(b.state, BarrierState::Open);
-        store.signal(1, "b1", 1100).unwrap();
-        let b2 = store.signal(1, "b1", 1200).unwrap();
+        store.signal("b1", 1100).unwrap();
+        let b2 = store.signal("b1", 1200).unwrap();
         assert_eq!(b2.state, BarrierState::Open);
-        let b3 = store.signal(1, "b1", 1300).unwrap();
+        let b3 = store.signal("b1", 1300).unwrap();
         assert_eq!(b3.state, BarrierState::Closed);
         assert_eq!(b3.count_signaled, 3);
         assert_eq!(b3.finished_at, Some(1300));
@@ -257,8 +249,8 @@ mod tests {
     fn duplicate_create_rejected() {
         let (_td, mut mem) = fresh();
         let mut store = BarrierStore::new(&mut mem, "_host");
-        store.create(1, "b1", 2, None, 1000).unwrap();
-        let err = store.create(1, "b1", 2, None, 1001).unwrap_err();
+        store.create("b1", 2, None, 1000).unwrap();
+        let err = store.create("b1", 2, None, 1001).unwrap_err();
         assert!(matches!(err, AgentError::InvalidArgument(_)));
     }
 
@@ -266,10 +258,10 @@ mod tests {
     fn timeout_transitions_on_state_query() {
         let (_td, mut mem) = fresh();
         let mut store = BarrierStore::new(&mut mem, "_host");
-        store.create(1, "b1", 5, Some(500), 1000).unwrap();
-        let b = store.state(1, "b1", 1499).unwrap();
+        store.create("b1", 5, Some(500), 1000).unwrap();
+        let b = store.state("b1", 1499).unwrap();
         assert_eq!(b.state, BarrierState::Open);
-        let b = store.state(1, "b1", 1500).unwrap();
+        let b = store.state("b1", 1500).unwrap();
         assert_eq!(b.state, BarrierState::TimedOut);
         assert_eq!(b.finished_at, Some(1500));
     }
@@ -278,10 +270,10 @@ mod tests {
     fn signal_rejected_after_timeout() {
         let (_td, mut mem) = fresh();
         let mut store = BarrierStore::new(&mut mem, "_host");
-        store.create(1, "b1", 3, Some(500), 1000).unwrap();
-        let err = store.signal(1, "b1", 2000).unwrap_err();
+        store.create("b1", 3, Some(500), 1000).unwrap();
+        let err = store.signal("b1", 2000).unwrap_err();
         assert!(matches!(err, AgentError::InvalidArgument(_)));
-        let b = store.state(1, "b1", 2001).unwrap();
+        let b = store.state("b1", 2001).unwrap();
         assert_eq!(b.state, BarrierState::TimedOut);
     }
 
@@ -289,9 +281,9 @@ mod tests {
     fn signal_after_close_rejected() {
         let (_td, mut mem) = fresh();
         let mut store = BarrierStore::new(&mut mem, "_host");
-        store.create(1, "b1", 1, None, 1000).unwrap();
-        store.signal(1, "b1", 1100).unwrap();
-        let err = store.signal(1, "b1", 1200).unwrap_err();
+        store.create("b1", 1, None, 1000).unwrap();
+        store.signal("b1", 1100).unwrap();
+        let err = store.signal("b1", 1200).unwrap_err();
         assert!(matches!(err, AgentError::AlreadyTerminal(_)));
     }
 
@@ -299,18 +291,40 @@ mod tests {
     fn count_required_zero_rejected() {
         let (_td, mut mem) = fresh();
         let mut store = BarrierStore::new(&mut mem, "_host");
-        let err = store.create(1, "b1", 0, None, 1000).unwrap_err();
+        let err = store.create("b1", 0, None, 1000).unwrap_err();
         assert!(matches!(err, AgentError::InvalidArgument(_)));
     }
 
     #[test]
-    fn list_returns_workspace_scoped() {
+    fn list_returns_every_barrier_of_the_host() {
         let (_td, mut mem) = fresh();
         let mut store = BarrierStore::new(&mut mem, "_host");
-        store.create(1, "b1", 2, None, 1000).unwrap();
-        store.create(1, "b2", 3, None, 1001).unwrap();
-        store.create(2, "b3", 1, None, 1002).unwrap();
-        assert_eq!(store.list(1, None).unwrap().len(), 2);
-        assert_eq!(store.list(2, None).unwrap().len(), 1);
+        store.create("b1", 2, None, 1000).unwrap();
+        store.create("b2", 3, None, 1001).unwrap();
+        assert_eq!(store.list(None).unwrap().len(), 2);
+    }
+
+    /// 옛 workspace 범위의 barrier 기록은 옮기지도 지우지도 않는다. 호스트 범위에서는 보이지 않는다.
+    #[test]
+    fn a_workspace_scoped_record_is_neither_read_nor_removed() {
+        let (_td, mut mem) = fresh();
+        let old = MemoryValue::Json(serde_json::json!({
+            "workspace_id": 1, "name": "b1", "count_required": 1, "count_signaled": 0,
+            "state": "open", "created_at": 1,
+        }));
+        let key = barrier_key("b1").unwrap();
+        mem.put(
+            "_host",
+            &Scope::Workspace(1),
+            &key,
+            &old,
+            &PutOpts::default(),
+        )
+        .unwrap();
+        let mut store = BarrierStore::new(&mut mem, "_host");
+        assert!(store.get("b1").unwrap().is_none());
+        assert!(store.list(None).unwrap().is_empty());
+        store.create("b1", 1, None, 2).unwrap();
+        assert!(mem.get(&Scope::Workspace(1), &key).unwrap().is_some());
     }
 }

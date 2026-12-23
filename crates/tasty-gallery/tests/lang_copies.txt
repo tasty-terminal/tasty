@@ -726,7 +726,6 @@ src/catalog/components/viewers/workflow/window.rs	All statuses	workflow_list.sta
 src/catalog/components/viewers/workflow/window.rs	Any status	workflow_list.status_any
 src/catalog/components/viewers/workflow/window.rs	Close	about.close,attach.pending.dismiss_error,explorer.find.close,explorer.properties.close,gallery_plugin_setup.close,hub.install.close,notice.close,port_scanner.close,remote_attach.close,remote_tool.close,titlebar.close,workflow_list.close
 src/catalog/components/viewers/workflow/window.rs	Filter workflows…	workflow_list.search_placeholder
-src/catalog/components/viewers/workflow/window.rs	This workspace only	workflow_list.this_workspace_only
 src/catalog/components/viewers/workflow/window.rs	Workflows	workflow_list.title,workflow_list.tools_menu_item
 src/catalog/components/viewers/workflow/window.rs	{} of {} workflows	workflow_list.count
 src/catalog/components_settled.rs	Split pane right	settings.file_handler.handlers.placement_pane_right

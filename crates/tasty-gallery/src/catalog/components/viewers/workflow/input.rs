@@ -306,7 +306,7 @@ pub fn node_wait() -> Node {
             "3m 10s",
             "Release 1.8.0 is built and signed. Ship it to the stable channel?\nThe changelog and \
              the artifact list are in the build job's result.",
-            "tasty agent task-answer --workspace 3 --task r_check --wait w_7f3a --choice <key>",
+            "tasty agent task-answer --task r_check --wait w_7f3a --choice <key>",
         )
     });
     n
@@ -331,7 +331,7 @@ fn agent_wait() -> Node {
             "1m 12s",
             "Two migrations touch the sessions table. Run them in one transaction, or apply them \
              separately so the first can ship today?",
-            "tasty agent task-answer --workspace 3 --task a_migrate --wait w_19c2 --choice <key>",
+            "tasty agent task-answer --task a_migrate --wait w_19c2 --choice <key>",
         )
     });
     n
@@ -351,7 +351,7 @@ fn run_wait() -> Node {
             Source::Declared,
             "45s",
             "Deploy to production now? The canary has been healthy for 30 minutes.",
-            "tasty agent task-answer --workspace 3 --task deploy_prod --wait w_2b81 --answer <text>",
+            "tasty agent task-answer --task deploy_prod --wait w_2b81 --answer <text>",
         )
     });
     n
@@ -388,7 +388,7 @@ fn passed_wait() -> Node {
             Source::Node,
             "1h 2m",
             "Apply the hotfix to the 1.7 branch?",
-            "tasty agent task-answer --workspace 3 --task h_passed --wait w_0d44 --choice <key>",
+            "tasty agent task-answer --task h_passed --wait w_0d44 --choice <key>",
         )
     });
     n

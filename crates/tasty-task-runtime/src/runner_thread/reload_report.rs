@@ -51,8 +51,8 @@ fn reload_completion_unrecorded(task_id: &TaskId, e: tasty_agent::AgentError) ->
     }
 }
 
-pub(super) fn evict_handle(ctx: &RunnerContext, workspace_id: u32, task_id: &TaskId) {
-    let (scope, key) = (Scope::Workspace(workspace_id), handle_key(task_id));
+pub(super) fn evict_handle(ctx: &RunnerContext, _workspace_id: u32, task_id: &TaskId) {
+    let (scope, key) = (Scope::Global, handle_key(task_id));
     ctx.with_memory(move |mem| {
         mem.delete(HOST_OWNER, &scope, &key, None)
             .unwrap_or_else(|error| {

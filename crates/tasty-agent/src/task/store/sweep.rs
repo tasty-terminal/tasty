@@ -114,7 +114,7 @@ impl TaskStore<'_> {
         for t_id in &targets {
             self.delete(workspace_id, t_id)?;
         }
-        self.prune_graph_records(workspace_id)?;
+        self.prune_graph_records()?;
         Ok(TaskDeleteReport { deleted: targets })
     }
 
@@ -268,7 +268,7 @@ impl TaskStore<'_> {
             let jobs: Vec<String> = head.jobs.iter().map(|j| j.id.clone()).collect();
             self.delete_run_records(workspace_id, run, &tasks, &jobs)?;
         }
-        self.prune_graph_records(workspace_id)
+        self.prune_graph_records()
     }
 }
 

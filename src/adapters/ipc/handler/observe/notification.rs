@@ -38,6 +38,17 @@ pub(crate) fn latest_notifications(mut rows: Vec<serde_json::Value>) -> Vec<serd
     rows
 }
 
+/// 호스트의 workflow workspace 를 뺀 workspace 의 id.
+fn regular_workspaces(engine: &crate::runtime::engine::engine_access::EngineMut<'_>) -> Vec<u32> {
+    let workflow = engine.task_scope.runner_registry().workflow_workspace();
+    engine
+        .workspaces()
+        .iter()
+        .map(|workspace| workspace.id)
+        .filter(|id| Some(*id) != workflow)
+        .collect()
+}
+
 pub fn handle_notification_create(
     out: &mut crate::ipc::window_port::IntentOutbox,
     engine: &mut crate::runtime::engine::engine_access::EngineMut<'_>,
@@ -97,13 +108,14 @@ pub fn handle_notification_create(
                     );
                 }
             // workspace가 하나뿐이면 호환 동작으로 그 대상을 쓴다.
-            } else if engine.workspaces().len() == 1 {
+            // 호스트의 workflow workspace 는 세지 않는다.
+            } else if let [only] = regular_workspaces(engine).as_slice() {
                 tracing::warn!(
                     "notification.create called without 'workspace_id' or 'surface_id'; \
                      auto-routing to the only workspace."
                 );
                 belonging = crate::app::command::NotificationBelonging::Placed;
-                engine.workspace_at(0).expect("workspace index is valid").id
+                *only
             } else {
                 return JsonRpcResponse::invalid_params(
                     id,

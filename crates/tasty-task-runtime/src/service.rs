@@ -14,8 +14,7 @@ use crate::runner_thread::{RunnerRegistry, RunnerStatus, RunnerStopReceipt};
 use crate::task_waker::{AwaitOutcome, TaskWakerHub, TerminalSnapshot};
 
 /// engine 하나의 작업 실행 범위. 완료 대기 허브와 사건 큐는 engine마다 따로 두며,
-/// 완료 통지는 task가 속한 workspace를 가진 engine의 범위로만 간다.
-/// 복제본은 같은 순번·허브·큐를 가리킨다.
+/// 호스트에 하나이고 engine 은 그 복제본을 든다. 복제본은 같은 순번·허브·큐를 가리킨다.
 #[derive(Clone)]
 pub struct TaskScope {
     stopping: Arc<std::sync::atomic::AtomicBool>,
@@ -29,22 +28,47 @@ pub struct TaskScope {
     runner_registry: Arc<RunnerRegistry>,
 }
 
-impl TaskScope {
-    /// runner 등록부는 TaskService의 것을 넘긴다. 다른 등록부를 넘기면 화면의 runner 상태가 틀린다.
-    pub fn new(runner_registry: Arc<RunnerRegistry>) -> Self {
-        Self::with_seq(Arc::new(AtomicU64::new(0)), runner_registry)
-    }
+/// 호스트에 하나뿐인 작업 범위의 실체. 러너 등록부가 든다. 같은 등록부로 만든 [`TaskScope`] 는 모두
+/// 이것을 가리킨다.
+pub(crate) struct HostScope {
+    stopping: Arc<std::sync::atomic::AtomicBool>,
+    agent_seq: Arc<AtomicU64>,
+    waker_hub: Arc<TaskWakerHub>,
+    event_queue: Arc<AgentEventQueue>,
+    /// 호스트 러너가 켜져 있는가. 켜져 있는 동안 task 를 지정받은 workspace 마다 러너 스레드가 돈다.
+    pub(crate) on: std::sync::atomic::AtomicBool,
+    /// 켜져 있는 동안 러너 스레드가 있어야 하는 workspace. 정지 중인 스레드가 끝난 뒤 다시 시작한다.
+    pub(crate) wanted: std::sync::Mutex<std::collections::BTreeSet<u32>>,
+    /// 호스트 종료 때 요청한 정지. 한 번만 요청하고 끝날 때까지 같은 것을 본다.
+    pub(crate) shutdown: std::sync::Mutex<Option<RunnerStopReceipt>>,
+}
 
-    /// 허브·사건 큐는 새로 만들고 task ID 순번은 받은 것을 쓴다.
-    /// 새 창의 engine은 기존 engine의 순번을 넘겨 ID 발급을 공유한다.
-    pub fn with_seq(agent_seq: Arc<AtomicU64>, runner_registry: Arc<RunnerRegistry>) -> Self {
+impl HostScope {
+    pub(crate) fn new() -> Self {
         // 허브가 기록하는 큐와 메인 루프가 비우는 큐가 같아야 한다.
         let event_queue = Arc::new(AgentEventQueue::new());
         Self {
             stopping: Arc::new(std::sync::atomic::AtomicBool::new(false)),
-            agent_seq,
+            agent_seq: Arc::new(AtomicU64::new(0)),
             waker_hub: Arc::new(TaskWakerHub::with_feed(Arc::clone(&event_queue))),
             event_queue,
+            on: std::sync::atomic::AtomicBool::new(false),
+            wanted: Default::default(),
+            shutdown: Default::default(),
+        }
+    }
+}
+
+impl TaskScope {
+    /// 그 등록부의 호스트 범위. runner 등록부는 TaskService의 것을 넘긴다. 같은 등록부로 만든 범위는
+    /// 순번·허브·큐가 같다. 창이 여럿이어도 workflow 는 호스트에 속하고 어느 창의 것도 아니다.
+    pub fn new(runner_registry: Arc<RunnerRegistry>) -> Self {
+        let host = runner_registry.host();
+        Self {
+            stopping: Arc::clone(&host.stopping),
+            agent_seq: Arc::clone(&host.agent_seq),
+            waker_hub: Arc::clone(&host.waker_hub),
+            event_queue: Arc::clone(&host.event_queue),
             runner_registry,
         }
     }
@@ -59,12 +83,6 @@ impl TaskScope {
 
     pub fn event_queue(&self) -> &Arc<AgentEventQueue> {
         &self.event_queue
-    }
-
-    /// Retire this scope's original runner only; dropping TaskScope itself does not stop it.
-    pub fn request_stop_workspace(&self, workspace: u32) -> RunnerStopReceipt {
-        self.runner_registry
-            .request_stop(&self.waker_hub, Some(workspace))
     }
 
     pub fn runner_registry(&self) -> &Arc<RunnerRegistry> {
@@ -99,6 +117,10 @@ pub struct TaskService {
     store_fallback: Option<String>,
     /// 러너의 host IPC 응답 대기 상한(밀리초). 다음에 시작하는 러너부터 쓴다. 시험만 바꾼다.
     host_dispatch_timeout_ms: Arc<std::sync::atomic::AtomicU64>,
+    /// 부팅 때 센, 옛 자리(workspace 저장 범위)에 남은 끝나지 않은 task 기록 수.
+    legacy_unfinished: Arc<AtomicU64>,
+    /// 이 호스트의 workflow workspace id. 모든 task 실행이 쓰는 workspace 다. 아직 없으면 0 이다.
+    workflow_workspace: Arc<std::sync::atomic::AtomicU32>,
 }
 
 impl TaskService {
@@ -107,11 +129,13 @@ impl TaskService {
         host_ipc: Arc<OnceLock<HostIpcInjector>>,
         completion: Arc<dyn crate::completion::CompletionResolver>,
     ) -> Self {
+        let runner_registry = Arc::new(RunnerRegistry::new());
         Self {
             memory,
             host_ipc,
             completion,
-            runner_registry: Arc::new(RunnerRegistry::new()),
+            workflow_workspace: runner_registry.workflow_workspace_cell(),
+            runner_registry,
             hook_task_waits: Arc::new(HookTaskWaits::new()),
             agent_turns: Arc::new(crate::agent_turns::AgentTurns::new()),
             report_limits: Default::default(),
@@ -121,6 +145,7 @@ impl TaskService {
             host_dispatch_timeout_ms: Arc::new(std::sync::atomic::AtomicU64::new(
                 crate::runner_host::HOST_DISPATCH_TIMEOUT.as_millis() as u64,
             )),
+            legacy_unfinished: Default::default(),
         }
     }
 
@@ -179,7 +204,38 @@ impl TaskService {
                 self.host_dispatch_timeout_ms
                     .load(std::sync::atomic::Ordering::Acquire),
             ),
+            workflow_workspace: self.workflow_workspace.clone(),
         }
+    }
+
+    /// 이 호스트의 workflow workspace 를 알린다. 그 workspace 가 바뀌면(다시 만들어졌으면) 다시 부른다.
+    pub fn set_workflow_workspace(&self, workspace_id: u32) {
+        self.workflow_workspace
+            .store(workspace_id, std::sync::atomic::Ordering::Release);
+    }
+
+    /// 이 호스트의 workflow workspace id. 아직 준비되지 않았으면 없다.
+    pub fn workflow_workspace(&self) -> Option<u32> {
+        self.runner_registry.workflow_workspace()
+    }
+
+    /// workflow workspace 가 없어졌다. 다시 정해질 때까지 제출은 닫힌 id 를 쓰지 않고 거절된다.
+    pub fn clear_workflow_workspace(&self) {
+        self.set_workflow_workspace(0);
+    }
+
+    /// 제출할 workflow workspace. 없으면 그 사실을 남겨, 만들기에 실패했던 호스트가 한 번 더 만들게 한다.
+    pub fn workflow_workspace_for_submission(&self) -> Option<u32> {
+        let workspace = self.workflow_workspace();
+        if workspace.is_none() {
+            self.runner_registry.want_workflow_workspace();
+        }
+        workspace
+    }
+
+    /// workflow workspace 가 없어 거절된 제출이 있었는가. 읽으면 지워진다.
+    pub fn take_workflow_workspace_wanted(&self) -> bool {
+        self.runner_registry.take_workflow_workspace_wanted()
     }
 
     /// 시험 전용. 다음에 시작하는 러너의 host IPC 응답 대기 상한을 바꾼다. 시험이 쥔 요청보다 상한이
@@ -192,7 +248,10 @@ impl TaskService {
         );
     }
 
-    /// 받은 workspace에 남은 runner 상태를 정리한다. runner 스레드를 자동 시작하지는 않는다.
+    /// 이전 실행이 남긴 runner 상태를 정리한다. runner 스레드를 자동 시작하지는 않는다. 정리 대상은
+    /// task 와 handle 이 지정한 workspace 전체이고(지금 없는 workspace 포함), 받은 것은 지금 살아 있는
+    /// workspace 다. 살아 있는 workspace 의 옛 저장 자리에 끝나지 않은 task 기록이 남았으면 그 수를 세어
+    /// 알린다(옮기거나 지우거나 실행하지 않는다).
     /// 부팅 단계가 첫 창을 띄우기 전에 부른다. 정리는 저장소를 여러 번 읽고 쓰므로 별도 스레드에서
     /// writer 요청을 하나씩 기다리며 하고, 부팅 단계는 그 스레드가 끝나기를 기다린다. 이전 실행의
     /// 점유·handle 정리가 부팅 뒤 처리하는 IPC 요청보다 먼저 확정되게 하려는 것이다.
@@ -205,7 +264,10 @@ impl TaskService {
             let spawned = std::thread::Builder::new()
                 .name("agent-boot-purge".into())
                 .spawn_scoped(s, || {
-                    crate::runner_thread::purge_stale_agent_state_on_boot(&ctx, workspace_ids)
+                    self.count_legacy_unfinished(&ctx, workspace_ids);
+                    let designated =
+                        crate::runner_thread::designated_workspaces(&ctx, workspace_ids);
+                    crate::runner_thread::purge_stale_agent_state_on_boot(&ctx, &designated)
                 });
             match spawned {
                 Ok(handle) => {
@@ -216,6 +278,35 @@ impl TaskService {
                 Err(error) => tracing::error!(%error, "agent boot purge thread not started"),
             }
         });
+    }
+
+    fn count_legacy_unfinished(&self, ctx: &RunnerContext, live: &[u32]) {
+        let workspaces = live.to_vec();
+        let counted = ctx.with_memory(move |mem| {
+            tasty_agent::task::legacy::count_unfinished(&*mem, &workspaces)
+        });
+        match counted {
+            Ok(count) => {
+                self.legacy_unfinished
+                    .store(count, std::sync::atomic::Ordering::Release);
+                if count != 0 {
+                    tracing::warn!(
+                        count,
+                        "unfinished task records written by an earlier version remain in workspace storage; they are not listed, run or deleted"
+                    );
+                }
+            }
+            Err(error) => {
+                tracing::warn!(%error, "task records of an earlier version were not counted")
+            }
+        }
+    }
+
+    /// 부팅 때 센, 이전 버전이 workspace 저장 범위에 남긴 끝나지 않은 task 기록 수. 그 기록은 목록에
+    /// 나오지 않고 실행되지 않는다.
+    pub fn legacy_unfinished(&self) -> u64 {
+        self.legacy_unfinished
+            .load(std::sync::atomic::Ordering::Acquire)
     }
 
     pub fn agent_turns(&self) -> &crate::agent_turns::AgentTurns {
@@ -250,8 +341,105 @@ impl TaskService {
             .store(true, std::sync::atomic::Ordering::Release);
         self.runner_registry.request_stop(scope.waker_hub(), None)
     }
+
+    /// 호스트가 끝날 때 러너 전체의 정지를 요청하고 그 끝을 본다. 처음 부를 때 요청하고 그 뒤로는 같은
+    /// 요청의 진행을 돌려준다. 이 뒤로는 러너를 다시 켤 수 없다. 창 하나를 닫는 것은 호스트의 끝이 아니다.
+    pub fn poll_host_shutdown(&self) -> crate::RunnerStopObservation {
+        let scope = self.host_scope();
+        let host = self.runner_registry.host();
+        host.on.store(false, std::sync::atomic::Ordering::Release);
+        let mut slot = host
+            .shutdown
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        slot.get_or_insert_with(|| self.request_stop_scope(&scope))
+            .poll()
+    }
+
+    /// 이 호스트의 작업 범위.
+    pub fn host_scope(&self) -> TaskScope {
+        TaskScope::new(Arc::clone(&self.runner_registry))
+    }
+
+    /// 호스트 러너를 켠다. 지금의 workflow workspace 는 저장소에 task 기록이 있든 없든 늘 러너 스레드를
+    /// 갖는다. 켜는 요청과 겹친 첫 제출이 러너 없이 남지 않게 하기 위해서다. 이미 켜져 있었으면 false 다.
+    /// 저장소를 읽지 않으므로 메인 스레드에서 부를 수 있다. task 를 지정받은 다른 workspace 는 저장소를
+    /// 읽은 뒤 [`Self::host_runner_cover`] 로 더한다.
+    pub fn host_runner_start(&self, scope: &TaskScope) -> bool {
+        let host = self.runner_registry.host();
+        let was_on = host.on.swap(true, std::sync::atomic::Ordering::AcqRel);
+        if let Some(workspace) = self.workflow_workspace() {
+            self.ensure_runner(scope, workspace);
+        }
+        !was_on
+    }
+
+    /// 켜져 있는 호스트 러너가 `workspaces`(task 를 지정받은 workspace, [`crate::TaskTx::task_workspaces`])의
+    /// task 도 돌리게 한다. 그 사이에 러너가 꺼졌으면 아무것도 하지 않는다.
+    pub fn host_runner_cover(&self, scope: &TaskScope, workspaces: &[u32]) {
+        for workspace in workspaces {
+            self.ensure_runner(scope, *workspace);
+        }
+    }
+
+    /// 저장소에서 센 호스트 전체의 Ready·Running 수([`crate::TaskTx::host_task_counts`])로 만든 호스트
+    /// 러너의 상태.
+    pub fn host_runner_status_with(&self, counts: Result<(u32, u32), String>) -> RunnerStatus {
+        self.runner_registry.host_status_with(counts)
+    }
+
+    /// 호스트 러너가 켜져 있으면 그 workspace 의 러너 스레드가 돌게 한다. 꺼져 있으면 아무것도 하지 않는다.
+    pub fn ensure_runner(&self, scope: &TaskScope, workspace_id: u32) {
+        let host = self.runner_registry.host();
+        if !host.on.load(std::sync::atomic::Ordering::Acquire) {
+            return;
+        }
+        host.wanted
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(workspace_id);
+        self.runner_start(scope, workspace_id);
+    }
+
+    /// 호스트 러너를 끈다. 러너 스레드 전체에 정지만 요청하고 바로 돌아온다. 작업 상태를 바꾸거나 실행
+    /// 중인 자식 프로세스를 종료하지 않는다.
+    pub fn host_runner_stop(&self, scope: &TaskScope) -> RunnerStopReceipt {
+        let host = self.runner_registry.host();
+        host.on.store(false, std::sync::atomic::Ordering::Release);
+        host.wanted
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clear();
+        self.runner_registry.request_stop(scope.waker_hub(), None)
+    }
+
+    /// 호스트 러너의 상태. 작업 수는 호스트 전체에서 센다.
+    pub fn host_runner_status(&self, scope: &TaskScope) -> RunnerStatus {
+        self.runner_registry
+            .host_status(&self.runner_context(scope))
+    }
+
+    /// 끝난 러너 스레드를 회수한다. 호스트 러너가 켜져 있으면, 정지 중이라 다시 시작하지 못한 workspace 의
+    /// 러너를 그 스레드가 끝난 뒤 시작한다. 아직 끝나지 않은 스레드 수를 돌려준다.
     pub fn poll_runner_stops(&self) -> usize {
-        self.runner_registry.poll_stops()
+        let remaining = self.runner_registry.poll_stops();
+        let host = self.runner_registry.host();
+        if host.on.load(std::sync::atomic::Ordering::Acquire) {
+            let wanted: Vec<u32> = host
+                .wanted
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .iter()
+                .copied()
+                .collect();
+            let scope = self.host_scope();
+            for workspace in wanted {
+                if self.runner_registry.is_vacant(workspace) {
+                    self.runner_start(&scope, workspace);
+                }
+            }
+        }
+        remaining
     }
 
     /// 시험 전용. workspace 러너 스레드가 실제로 끝났는가. 회수하지 않는다.
@@ -295,6 +483,17 @@ pub struct TaskAwaiter {
 }
 
 impl TaskAwaiter {
+    /// 그 task 가 지정한 workspace. 없거나 읽지 못하면 `None` 이다.
+    pub fn task_workspace(&self, task_id: &tasty_agent::TaskId) -> Option<u32> {
+        let id = task_id.clone();
+        crate::store_call::blocking(&self.memory, move |mem| {
+            tasty_agent::TaskStore::locate(&*mem, &id)
+        })
+        .ok()
+        .flatten()
+        .map(|(task, _)| task.workspace_id)
+    }
+
     /// None·Some(0)은 무기한 대기다. 저장소 조회가 실패하면 작업이 없는 것으로 본다.
     pub fn await_terminal(
         &self,

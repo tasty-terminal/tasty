@@ -92,6 +92,11 @@ impl JournalApplication {
                 }
             })
             .ok_or_else(|| reject("pop-out source disappeared"))?;
+        if source.persistence.is_workflow() && root.kind == IdKind::Workspace {
+            return Err(reject(
+                "the workflow workspace cannot be moved: open it from the display window list instead",
+            ));
+        }
         if !self.commands.can_advance(ticket, Some(source.id)) {
             if let Some(p) = self.commands.pending.get_mut(&ticket) {
                 p.needs_resolution = true;
@@ -130,7 +135,7 @@ impl JournalApplication {
             .pending
             .get_mut(&ticket)
             .ok_or_else(|| reject("pop-out admission missing"))?;
-        if source.persistence.display.is_none()
+        if (source.persistence.display.is_none() || source.persistence.is_workflow())
             && source.core_state.workspaces().len() == 1
             && source
                 .core_state

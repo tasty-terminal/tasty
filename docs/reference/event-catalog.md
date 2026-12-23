@@ -214,7 +214,7 @@ scope=global command 단축키는 조합키만, scope=surface 는 단일 키도 
 | 키 | 시점 | payload | 등급 |
 |----|------|---------|------|
 | `agent.task_finished` | task 가 종결 상태에 들어간 직후 | `workspace_id, task_id, state`, 선택 `attempt_id, revision, skip, terminal_id` | Experimental |
-| `agent.barrier_closed` | barrier 가 요구 수를 채워 닫힌 직후 | `workspace_id, name, count_required` | Experimental |
+| `agent.barrier_closed` | barrier 가 요구 수를 채워 닫힌 직후 | `name, count_required` | Experimental |
 
 - `state` 는 `succeeded` · `failed` · `cancelled` · `skipped` 넷 중 하나다. **비종결 전이(`waiting`/`ready`/`running`)는 발행하지 않는다** — 종결에는 모든 진입 경로가 지나는 공통 처리 지점이 있고(`agent.task_await` 가 그것으로 깨어난다) 비종결에는 없다. 종결 쓰기의 응답을 잃어도 후속 확인 읽기나 재시작에서 영속 종결 의무를 확인하면 발행한다. 복구 범위는 [agent-runner §실행 회차와 완료](../dev-guide/agent-runner.md#실행-회차와-완료)에 있다.
 - `terminal_id`는 영속 종결 의무의 UUID다. 같은 허브에서 같은 ID는 한 번 발행한다. 전달 뒤 확인 전에 프로세스가 종료되면 재시작 후 같은 ID가 다시 올 수 있어 소비자는 이 필드로 재전달을 구분한다. 다른 회차와 삭제 후 같은 task ID의 재생성은 새 UUID를 받는다. 영속 의무가 없는 내부 직접 통지는 생략할 수 있다. 피드는 휘발성 bounded 큐이며 수신 확인까지 영속 보장하지 않는다.

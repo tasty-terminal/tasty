@@ -32,6 +32,7 @@ fn ctx(faults: &Arc<Faults>) -> (tempfile::TempDir, RunnerContext) {
         budget: Default::default(),
         pools: Default::default(),
         host_dispatch_timeout: crate::runner_host::HOST_DISPATCH_TIMEOUT,
+        workflow_workspace: Default::default(),
     };
     let dir = tempfile::tempdir().unwrap();
     define_slots(&ctx.pools, dir.path(), "gpu", 1);
@@ -40,7 +41,7 @@ fn ctx(faults: &Arc<Faults>) -> (tempfile::TempDir, RunnerContext) {
 
 fn saved(ctx: &RunnerContext, id: &str) -> Option<serde_json::Value> {
     let key = handle_key(id);
-    let entry = ctx.with_store(|mem| mem.get(&Scope::Workspace(1), &key).unwrap())?;
+    let entry = ctx.with_store(|mem| mem.get(&Scope::Global, &key).unwrap())?;
     match entry.value {
         MemoryValue::Json(value) => Some(value),
         other => panic!("{other:?}"),
@@ -58,7 +59,6 @@ fn running(ctx: &RunnerContext) -> Task {
             name: "unsaved".into(),
             command: TaskCommand::Run {
                 command: vec!["true".into()],
-                workspace_id: 1,
                 cwd: None,
             },
             depends_on: vec![],
@@ -200,11 +200,11 @@ fn an_unsaved_handle_does_not_replace_one_that_names_where_the_task_was_placed()
     while_storage_fails(&faults, || {
         exec.persist_handle(1, &id, &DispatchHandle::ShellProcess { pid: 7 }, None);
     });
-    let placed = json!({"placed": {"state": "running", "machine": "m"}});
+    let placed = json!({"placed": {"state": "running", "machine": "m"}, "workspace_id": 1});
     ctx.with_store(|mem| {
         mem.put(
             HOST_OWNER,
-            &Scope::Workspace(1),
+            &Scope::Global,
             &handle_key(&id),
             &MemoryValue::Json(placed.clone()),
             &PutOpts::default(),
@@ -228,7 +228,7 @@ fn a_handle_that_was_already_settled_is_not_brought_back() {
         while_storage_fails(&faults, || exec.persist_handle(1, &id, &handle, None));
         ctx.with_store(|mem| {
             let value = MemoryValue::Json(serde_json::to_value(&handle).unwrap());
-            let (scope, key) = (Scope::Workspace(1), handle_key(&id));
+            let (scope, key) = (Scope::Global, handle_key(&id));
             mem.put(HOST_OWNER, &scope, &key, &value, &PutOpts::default())
                 .unwrap()
         });

@@ -29,6 +29,7 @@ fn ctx_on(memory: Arc<Mutex<dyn MemoryStorage>>) -> RunnerContext {
         budget: Default::default(),
         pools: Default::default(),
         host_dispatch_timeout: crate::runner_host::HOST_DISPATCH_TIMEOUT,
+        workflow_workspace: Default::default(),
     }
 }
 
@@ -50,7 +51,6 @@ fn plain_task(marker: &std::path::Path, metadata: serde_json::Value) -> Task {
                 "-c".into(),
                 format!("echo run >> {}", marker.display()),
             ],
-            workspace_id: 1,
             cwd: None,
         },
         state: TaskState::Running,

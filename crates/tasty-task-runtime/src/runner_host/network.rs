@@ -45,12 +45,10 @@ use super::{DISPATCH_OUTCOME_UNKNOWN, HostExecutor, RunnerContext, dispatch_atte
 use crate::task_waker::PlacementWork;
 use machine::{
     Handed, Lookup, Meaning, Reach, find_run, instance, meaning, open, settled, start_runner,
-    submit, workspace,
+    submit,
 };
 use runner_watch::RunnerWatch;
 
-/// 맡은 머신에서 task 를 돌리는 workspace 의 이름. 없으면 만든다.
-pub(crate) const REMOTE_WORKSPACE: &str = "remote-tasks";
 /// 맡긴 실행의 상태를 묻는 간격.
 const POLL_EVERY: Duration = Duration::from_millis(500);
 /// 받을 머신이 없거나 머신에 닿지 못했을 때 다시 해 보기까지의 간격.
@@ -65,7 +63,6 @@ static STATUS_POISON_REPORTED: AtomicBool = AtomicBool::new(false);
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Placed {
     machine: String,
-    workspace_id: u32,
     /// 그 머신의 workflow id(`w:<실행 id>`).
     workflow: String,
     run_id: String,
@@ -88,7 +85,7 @@ fn runner_on(status: &Value) -> Option<String> {
 impl Placed {
     fn status(&self, state: &str) -> Value {
         let status = json!({"state": state, "machine": self.machine,
-            "workspace_id": self.workspace_id, "workflow": self.workflow, "run_id": self.run_id});
+            "workflow": self.workflow, "run_id": self.run_id});
         with_runner_on(status, self.runner_on.as_deref())
     }
 
@@ -96,7 +93,6 @@ impl Placed {
     fn from_status(status: &Value) -> Option<Self> {
         Some(Self {
             machine: status.get("machine")?.as_str()?.to_string(),
-            workspace_id: u32::try_from(status.get("workspace_id")?.as_u64()?).ok()?,
             workflow: status.get("workflow")?.as_str()?.to_string(),
             run_id: status.get("run_id")?.as_str()?.to_string(),
             runner_on: runner_on(status),
@@ -108,7 +104,6 @@ impl Placed {
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Target {
     machine: String,
-    workspace_id: u32,
     key: String,
     /// 같은 제출을 다시 보내도 되는가.
     resend: Resend,
@@ -139,8 +134,7 @@ impl Resend {
 
 impl Target {
     fn status(&self, state: &str) -> Value {
-        let mut status = json!({"state": state, "machine": self.machine,
-            "workspace_id": self.workspace_id, "request_key": self.key});
+        let mut status = json!({"state": state, "machine": self.machine, "request_key": self.key});
         if let Some(name) = self.resend.name() {
             status["submission"] = json!(name);
         }
@@ -150,7 +144,6 @@ impl Target {
     fn from_status(status: &Value) -> Option<Self> {
         Some(Self {
             machine: status.get("machine")?.as_str()?.to_string(),
-            workspace_id: u32::try_from(status.get("workspace_id")?.as_u64()?).ok()?,
             key: status.get("request_key")?.as_str()?.to_string(),
             resend: [Resend::Ran, Resend::KeyTaken]
                 .into_iter()
@@ -163,7 +156,6 @@ impl Target {
     fn accepted_as(&self, workflow: &str) -> Placed {
         Placed {
             machine: self.machine.clone(),
-            workspace_id: self.workspace_id,
             workflow: workflow.to_string(),
             run_id: workflow.strip_prefix("w:").unwrap_or(workflow).to_string(),
             runner_on: self.runner_on.clone(),
@@ -503,12 +495,9 @@ fn place_among(
     ranked.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(b.1)));
     for (_, name, link) in ranked {
         // 제출 전의 실패는 남긴 것이 없으므로 다른 머신을 본다.
-        let ready = workspace(&link).and_then(|id| {
-            // 호스트를 먼저 읽는다. 그 뒤에 다시 시작하면 적어 둔 것과 달라 러너를 다시 켠다.
-            let on = instance(&link)?;
-            start_runner(&link, id).map(|()| (id, on))
-        });
-        let (workspace_id, runner_on) = match ready {
+        // 호스트를 먼저 읽는다. 그 뒤에 다시 시작하면 적어 둔 것과 달라 러너를 다시 켠다.
+        let ready = instance(&link).and_then(|on| start_runner(&link).map(|()| on));
+        let runner_on = match ready {
             Ok(ready) => ready,
             Err(error) => {
                 notes.push(format!("{name}: {error}"));
@@ -517,7 +506,6 @@ fn place_among(
         };
         let sent = Target {
             machine: name.to_string(),
-            workspace_id,
             key: key.to_string(),
             resend: Resend::Allowed,
             runner_on,
@@ -749,7 +737,7 @@ impl Pilot<'_> {
         // 러너를 켠 뒤로 그 머신이 다시 시작했으면 러너가 꺼져 있다.
         let on = instance(&opened).and_then(|now| {
             if now.is_none() || now != sent.runner_on {
-                start_runner(&opened, sent.workspace_id)?;
+                start_runner(&opened)?;
             }
             Ok(now)
         });
@@ -814,7 +802,7 @@ impl Pilot<'_> {
         };
         let view = match opened.request(
             "agent.workflow_get",
-            json!({"workspace_id": at.workspace_id, "id": at.workflow, "format": "json"}),
+            json!({"id": at.workflow, "format": "json"}),
             None,
         ) {
             Ok(view) => view,
@@ -929,7 +917,7 @@ impl HostExecutor {
     ) -> tasty_agent::Result<Option<(Value, Stand)>> {
         let (seq, id) = (self.ctx.agent_seq.clone(), id.clone());
         self.ctx.with_memory(move |mem| {
-            let entry = mem.get(&Scope::Workspace(ws), &handle_key(&id))?;
+            let entry = mem.get(&Scope::Global, &handle_key(&id))?;
             let Some(MemoryValue::Json(handle)) = entry.map(|entry| entry.value) else {
                 return Ok(None);
             };
@@ -950,7 +938,7 @@ impl HostExecutor {
         let fresh = handle_value(fresh, ticket["attempt"].as_str());
         let (seq, id, status) = (self.ctx.agent_seq.clone(), id.clone(), status.clone());
         self.ctx.with_memory(move |mem| {
-            let (scope, key) = (Scope::Workspace(ws), handle_key(&id));
+            let (scope, key) = (Scope::Global, handle_key(&id));
             let current = match mem.get(&scope, &key)?.map(|entry| entry.value) {
                 Some(MemoryValue::Json(value)) => MemoryValue::Json(value),
                 _ => fresh.clone(),
@@ -1131,7 +1119,7 @@ pub(crate) fn move_place_to_handle(ctx: &RunnerContext, ws: u32, task: &Task, ha
 /// 저장된 handle 이 `of` 와 같은 회차의 것일 때만 맡긴 곳을 적는다. 재시도한 새 회차의 기록을 덮지 않는다.
 fn write_place(
     ctx: &RunnerContext,
-    ws: u32,
+    _ws: u32,
     id: &TaskId,
     of: &Value,
     status: &Value,
@@ -1139,7 +1127,7 @@ fn write_place(
     let attempt = of.get(HANDLE_ATTEMPT_FIELD).cloned();
     let (key, status) = (handle_key(id), status.clone());
     ctx.with_memory(move |mem| {
-        let scope = Scope::Workspace(ws);
+        let scope = Scope::Global;
         let Some(MemoryValue::Json(stored)) = mem.get(&scope, &key)?.map(|entry| entry.value)
         else {
             return Ok(());

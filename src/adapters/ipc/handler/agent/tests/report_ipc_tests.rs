@@ -77,9 +77,9 @@ fn a_running_attempt_takes_notes_by_its_address_and_the_workflow_report_shows_th
     call(
         &mut core,
         "agent.task_graph_submit",
-        json!({"workspace_id": 1, "graph": {"contract_version": 2, "tasks": [
+        json!({"graph": {"contract_version": 2, "tasks": [
             {"id": "a", "metadata": {"workflow": "rep"}, "output_schema": {"type": "int64"},
-             "command": {"kind": "run", "workspace_id": 1, "command": ["true"]}}]}}),
+             "command": {"kind": "run", "command": ["true"]}}]}}),
     );
     // runner 의 dispatch 와 Running 전이를 저장소로 만든다.
     let id = "a".to_string();
@@ -184,10 +184,10 @@ fn a_binding_cannot_read_a_report() {
     let graph = |source: Value| {
         json!({"workspace_id": 1, "graph": {"contract_version": 2, "tasks": [
             {"id": "p", "output_schema": {"type": "int64"},
-             "command": {"kind": "run", "workspace_id": 1, "command": ["true"]}},
+             "command": {"kind": "run", "command": ["true"]}},
             {"id": "c", "input_schema": {"type": "object", "fields": {"n": {"type": "string"}}},
              "bindings": {"n": source},
-             "command": {"kind": "run", "workspace_id": 1, "command": ["true"]}}]}})
+             "command": {"kind": "run", "command": ["true"]}}]}})
     };
     for source in [
         json!({"from_task": "p", "pointer": "", "report": true}),
@@ -217,8 +217,8 @@ fn an_agent_session_writes_only_to_the_attempt_bound_to_its_session() {
     call(
         &mut core,
         "agent.task_graph_submit",
-        json!({"workspace_id": 1, "graph": {"contract_version": 2, "tasks": [
-            {"id": "s", "command": {"kind": "run", "workspace_id": 1, "command": ["true"]}}]}}),
+        json!({"graph": {"contract_version": 2, "tasks": [
+            {"id": "s", "command": {"kind": "run", "command": ["true"]}}]}}),
     );
     let id = "s".to_string();
     with_store(&memory, |s| {

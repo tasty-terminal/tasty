@@ -21,6 +21,13 @@ impl App {
         request: Request,
         completion: Option<IpcCompletion>,
     ) {
+        // workflow workspace 를 여는 동안에는 맡겨 두었다가 그 뒤에 이어서 처리한다.
+        let Some(crate::AppEvent::Display(request, completion)) = self
+            .workflow_engine
+            .hold(crate::AppEvent::Display(request, completion))
+        else {
+            return;
+        };
         let origin = if completion.is_some() {
             WindowRequestOrigin::Agent
         } else {
@@ -71,6 +78,9 @@ impl App {
                 None,
             ),
             Request::Open(id) | Request::Delete(id) => {
+                if matches!(request, Request::Delete(_)) && id.is_workflow() {
+                    return Err("the workflow workspace cannot be deleted".into());
+                }
                 if self.journal.deleting_display(id) {
                     return Ok(None);
                 }
@@ -136,8 +146,10 @@ impl App {
             .engines()
             .windows()
             .filter_map(|(wid, engine)| {
-                (engine.persistence.display.is_some() && engine.core.workspaces().is_empty())
-                    .then_some(wid)
+                (engine.persistence.display.is_some()
+                    && !engine.persistence.is_workflow()
+                    && engine.core.workspaces().is_empty())
+                .then_some(wid)
             })
             .collect();
         for wid in windows {
@@ -187,8 +199,11 @@ impl App {
                     id,
                     name: summary.name.clone(),
                     subtitle: summary.subtitle.clone(),
-                    open: owner.is_some(),
+                    // 창 없이 보관 중인 workflow workspace 는 열린 것으로 보이지 않는다.
+                    open: owner
+                        .is_some_and(|e| !id.is_workflow() || self.engines.window_of(e).is_some()),
                     busy,
+                    deletable: !id.is_workflow(),
                 })
             })
             .collect();
