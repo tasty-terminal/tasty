@@ -13,8 +13,6 @@ use super::*;
 struct SavedAssignment {
     owner: Owner,
     value: Value,
-    #[serde(default)]
-    same_machine: bool,
     since_ms: u64,
     /// 확보하기 전에 쥐고 있던 터미널. 확보된 요소에만 있다.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -96,7 +94,6 @@ impl PoolManager {
                 at.assigned.entry(id).or_insert(Assignment {
                     owner: a.owner,
                     value: a.value,
-                    same_machine: a.same_machine,
                     phase: Phase::Held,
                     since_ms: a.since_ms,
                     origin: a.origin,
@@ -192,7 +189,6 @@ impl PoolManager {
                 .map(|a| SavedAssignment {
                     owner: (*owner).clone(),
                     value: a.value.clone(),
-                    same_machine: a.same_machine,
                     since_ms: *since_ms,
                     origin: a.origin_for(owner),
                 });
@@ -218,7 +214,6 @@ impl PoolManager {
                     let saved = SavedAssignment {
                         owner: a.owner.clone(),
                         value: a.value.clone(),
-                        same_machine: a.same_machine,
                         since_ms: a.since_ms,
                         origin: a.origin.clone(),
                     };

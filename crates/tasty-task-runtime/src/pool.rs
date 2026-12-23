@@ -165,8 +165,6 @@ pub enum ElementState {
 pub struct ElementView {
     pub id: String,
     pub value: Value,
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub same_machine: bool,
     pub state: ElementState,
     /// 배정받은 주인.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -224,7 +222,6 @@ impl Phase {
 struct Assignment {
     owner: Owner,
     value: Value,
-    same_machine: bool,
     phase: Phase,
     since_ms: u64,
     /// 확보하기 전에 쥐고 있던 터미널과 그 배정의 시각. 확보를 물리면 그 배정이 아직 살아 있을 때 여기로
@@ -274,7 +271,6 @@ impl Assignment {
         PoolElement {
             id: id.to_string(),
             value: self.value.clone(),
-            same_machine: self.same_machine,
         }
     }
 }
@@ -842,7 +838,6 @@ impl PoolManager {
             Assignment {
                 owner: owner.clone(),
                 value: element.value.clone(),
-                same_machine: element.same_machine,
                 phase: Phase::Preparing,
                 since_ms: self.now_ms(),
                 origin: None,

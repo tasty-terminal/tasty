@@ -301,7 +301,7 @@ fn place(content: &Value, origin: &mut RunOrigin) -> Result<Value, TaskFailure> 
             }],
         },
     });
-    // 고르는 쪽이 본다: 같은 머신에 묶일 수 있는 요소 입력.
+    // 고르는 쪽이 본다: 이 머신의 요소를 받은 입력. 하나라도 있으면 이 머신에서만 돈다.
     if !held.is_empty() {
         params["elements"] = json!(held);
     }

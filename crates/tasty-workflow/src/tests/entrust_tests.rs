@@ -812,7 +812,7 @@ fn a_held_element_stays_and_a_taken_one_is_taken_there() {
     let together = json!({"same_machine_as": "a"});
     let mut definition = one_job(vec![
         takes_tree("a", json!({"take": "trees"}), json!({})),
-        takes_tree("b", handed.clone(), together.clone()),
+        takes_tree("b", handed.clone(), json!({})),
         takes_tree(
             "c",
             json!({"from_input": "mine"}),
@@ -868,6 +868,41 @@ fn a_held_element_stays_and_a_taken_one_is_taken_there() {
     wrong["inputs"] = definition["inputs"].clone();
     let refused = w.refused_with(wrong, json!({"mine": held}));
     assert_eq!(refused.location, "/jobs/0/graph/tasks/1/bindings/tree/read");
+}
+
+/// 풀에서 받은 요소를 넘기는 자리들은 `same_machine_as` 를 적지 않아도 실행 하나로 맡긴다. 풀은 바인딩에 적었든
+/// 실행 입력으로 주었든 같다. 제출한 쪽이 쥔 요소는 이 머신의 실행에서 실행으로 넘어가므로 자리마다 맡긴다.
+#[test]
+fn tasks_that_hand_an_element_on_are_placed_together() {
+    let tree = |id: &str, binding: Value| {
+        let schema = object(json!({"tree": {"type": "pool_element"}}));
+        let mut out = slot(id, json!({"input_schema": schema}), json!({}));
+        out["bindings"] = json!({"tree": binding});
+        out
+    };
+    let handed = |from: &str| json!({"from_task": from, "read": "element", "pointer": "/tree"});
+    let placed = |first: Value, inputs: Value| {
+        let mut definition = one_job(vec![
+            tree("a", first),
+            step("x", json!({"depends_on": ["a"]})),
+            tree("b", handed("a")),
+            tree("c", handed("b")),
+        ]);
+        definition["inputs"] = json!({"mine": {"type": "pool_element"}});
+        let mut w = World::with_a_machine();
+        let run = w.submit_with(definition, inputs);
+        let bundles = w.view(&run).run.bundles.clone();
+        bundles.into_iter().map(|b| b.slots).collect::<Vec<_>>()
+    };
+    let mine = json!({"from_input": "mine"});
+    let taken = json!({"mine": {"take": "trees"}});
+    let held = json!({"mine": {"held": {"pool": "trees", "id": "t1"}}});
+    assert_eq!(
+        placed(json!({"take": "trees"}), json!({})),
+        [["a", "b", "c"]]
+    );
+    assert_eq!(placed(mine.clone(), taken), [["a", "b", "c"]]);
+    assert_eq!(placed(mine, held), Vec::<Vec<String>>::new());
 }
 
 /// 세션을 읽는 자리는 연 자리와 한 머신에 간다. 이어받는 agent 는 그 연결이 있어야 한다.

@@ -21,7 +21,7 @@ fn names(params: &Value, field: &str) -> Vec<String> {
 /// 맡길 workflow 가 머신에 요구하는 것. 맡길 내용은 [`tasty_agent::task::placed::submission`] 이 만든다.
 pub(super) struct Entrust {
     pub(super) needs: Needs,
-    /// 같은 머신에서만 쓸 수 있는 요소를 실행 입력으로 받았다. 그런 workflow 는 이 머신에서 돈다.
+    /// 이 머신의 풀 요소를 받았다. 그런 workflow 는 이 머신에서만 돈다.
     pub(super) only_here: bool,
 }
 
@@ -33,7 +33,7 @@ impl Entrust {
             needs: Needs {
                 tasks: tasks.map(needs).collect::<Result<_, _>>()?,
             },
-            only_here: bound_here(params),
+            only_here: !names(params, "elements").is_empty(),
         })
     }
 }
@@ -54,13 +54,6 @@ pub(crate) fn needs(task: &Value) -> Result<TaskNeeds, String> {
         needs.limits = tasty_agent::budget::units::parse_limits(resources)?;
     }
     Ok(needs)
-}
-
-/// 같은 머신에서만 쓸 수 있는 요소를 받은 입력. 그런 task 는 이 머신에서 돈다.
-fn bound_here(params: &Value) -> bool {
-    names(params, "elements")
-        .iter()
-        .any(|field| params["input"][field]["same_machine"] == true)
 }
 
 /// 머신을 골라 맡긴다. 맡기는 것은 task 하나나, 같은 머신에서 돌아야 하는 task 들의 workflow 다. `Err` 는 기다려도 풀리지 않는 실패다.

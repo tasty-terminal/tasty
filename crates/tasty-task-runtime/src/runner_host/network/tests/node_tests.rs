@@ -82,6 +82,18 @@ fn a_machine_that_refuses_or_is_not_reached_is_followed_by_the_next() {
     assert_eq!(task.pools, ["gpu"]);
 }
 
+/// 이 머신의 풀 요소를 받은 task 는 이 머신에서만 돈다.
+#[test]
+fn a_task_that_was_given_an_element_of_this_machine_is_placed_only_here() {
+    let mut holding = params();
+    holding["elements"] = json!(["place"]);
+    holding["input"] = json!({"place": {"pool": "trees", "id": "t1", "value": "/t1"}});
+    for (params, only_here) in [(params(), false), (holding, true)] {
+        let entrust = super::nodes::Entrust::read(&params).expect("the needs");
+        assert_eq!(entrust.only_here, only_here, "{params}");
+    }
+}
+
 #[test]
 fn a_submission_without_an_answer_keeps_its_machine() {
     let (network, choice) = placed_on(

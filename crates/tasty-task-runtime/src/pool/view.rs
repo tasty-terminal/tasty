@@ -47,7 +47,6 @@ impl PoolManager {
             let faulty = at.faults.keys().map(|id| PoolElement {
                 id: id.clone(),
                 value: Value::Null,
-                same_machine: false,
             });
             for element in held.chain(faulty).collect::<Vec<_>>() {
                 if !elements.iter().any(|e| e.id == element.id) {
@@ -77,7 +76,6 @@ impl PoolManager {
                 ElementView {
                     id: element.id,
                     value: element.value,
-                    same_machine: element.same_machine,
                     state,
                     owner: filed.as_ref().map(|(owner, _)| owner.clone()),
                     since_ms: filed.map(|(_, since)| since),

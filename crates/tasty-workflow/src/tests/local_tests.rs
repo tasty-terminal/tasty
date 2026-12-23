@@ -112,28 +112,36 @@ fn a_session_leaves_its_job_only_inside_a_local_workflow() {
     only_local(calling(kept), Value::Null, &format!("{child}{at}"));
 }
 
+/// 요소를 넘겨받는 자리는 앞 자리와 한 묶음이므로 따로 적지 않아도 받는다. 머신에 맡기지 않는 자리로는 넘길 수 없다.
 #[test]
-fn an_element_taken_from_a_pool_is_handed_on_only_inside_a_local_workflow() {
+fn an_element_taken_from_a_pool_is_handed_on_to_a_task_that_a_machine_takes() {
     let take = json!({"take": "trees"});
-    let chain = vec![
+    let mut w = World::with_a_machine();
+    let run = w.graph(vec![
         element("a", take.clone()),
         handed("b", "a"),
         handed("c", "b"),
-    ];
-    let at = "/jobs/0/graph/tasks/1/bindings/tree/read";
-    only_local(one_job(chain), Value::Null, at);
+    ]);
+    assert!(!w.view(&run).run.local);
+
+    let mut here = handed("b", "a");
+    here["task"]["here"] = json!(true);
+    let at = "/jobs/0/graph/tasks/1/bindings/tree";
+    only_local(
+        one_job(vec![element("a", take.clone()), here]),
+        Value::Null,
+        at,
+    );
 
     let mut given = one_job(vec![
         element("a", json!({"from_input": "tree"})),
         handed("b", "a"),
     ]);
     given["inputs"] = json!({"tree": {"type": "pool_element"}});
-    only_local(given.clone(), json!({"tree": take}), at);
-    // 제출한 쪽이 쥐고 있던 요소는 넘길 수 있다. 받기만 하는 자리도 괜찮다.
-    let mut w = World::new();
+    w.submit_with(given.clone(), json!({"tree": take}));
+    // 제출한 쪽이 쥐고 있던 요소도 넘길 수 있다.
     let held = json!({"tree": {"held": {"pool": "trees", "id": "t1"}}});
     w.submit_with(given, held);
-    w.graph(vec![element("a", json!({"take": "trees"}))]);
 }
 
 /// 다른 머신에 맡길 수 없는 task 는 자리의 위치에 그 task 안의 위치를 붙여 거절한다.

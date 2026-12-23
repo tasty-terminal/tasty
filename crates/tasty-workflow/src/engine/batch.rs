@@ -143,7 +143,7 @@ impl<'b> Batch<'b> {
         let bundles = if local {
             Vec::new()
         } else {
-            entrust::plans(&template, self.runners.definitions())?
+            entrust::plans(&template, &inputs.values, self.runners.definitions())?
         };
         let run_id = loop {
             let id = format!("w-{}-{:06}", self.now, self.next_run);

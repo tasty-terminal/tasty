@@ -43,10 +43,6 @@ pub struct PoolElement {
     pub id: String,
     #[serde(default)]
     pub value: Value,
-    /// 이 요소는 풀이 있는 머신에서만 쓸 수 있다(그 머신의 경로 등). 이 요소를 받은 task 는 다른 머신에
-    /// 맡기지 않는다.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub same_machine: bool,
 }
 
 /// 풀 정의.
@@ -342,11 +338,7 @@ impl ElementSource {
 
 /// task 에 이어진 요소의 문서. 입력 값으로 들어가는 모양이다.
 pub fn element_document(pool: &str, element: &PoolElement) -> Value {
-    let mut doc = json!({"pool": pool, "id": element.id, "value": element.value});
-    if element.same_machine {
-        doc["same_machine"] = json!(true);
-    }
-    doc
+    json!({"pool": pool, "id": element.id, "value": element.value})
 }
 
 /// 없어진 표기를 쓴 metadata 를 거절하는 이유. 쓰지 않았으면 없다.
@@ -464,14 +456,13 @@ mod tests {
 
         let fixed = PoolDef::from_value(json!({
             "name": "one",
-            "elements": [{"id": "db", "value": "/srv/db", "same_machine": true}, {"id": "b"}]
+            "elements": [{"id": "db", "value": "/srv/db"}, {"id": "b"}]
         }))
         .unwrap();
         assert!(!fixed.runs_scripts());
         let elements = fixed.elements.unwrap();
         assert_eq!(elements[0].value, json!("/srv/db"));
-        assert!(elements[0].same_machine);
-        assert!(!elements[1].same_machine);
+        assert_eq!(elements[1].value, Value::Null);
     }
 
     #[test]
@@ -597,7 +588,6 @@ mod tests {
         let element = PoolElement {
             id: "a".into(),
             value: json!("/a"),
-            same_machine: false,
         };
         assert_eq!(
             script_input("wt", "read", None, None),
@@ -645,20 +635,14 @@ mod tests {
     }
 
     #[test]
-    fn the_element_document_carries_the_pool_and_the_machine_mark() {
-        let mut element = PoolElement {
+    fn the_element_document_carries_the_pool() {
+        let element = PoolElement {
             id: "wt-1".into(),
             value: json!("/src/wt-1"),
-            same_machine: false,
         };
         assert_eq!(
             element_document("wt", &element),
             json!({"pool": "wt", "id": "wt-1", "value": "/src/wt-1"})
-        );
-        element.same_machine = true;
-        assert_eq!(
-            element_document("wt", &element)["same_machine"],
-            json!(true)
         );
     }
 

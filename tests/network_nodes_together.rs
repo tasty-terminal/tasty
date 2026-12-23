@@ -68,6 +68,17 @@ impl Steps {
         slot
     }
 
+    /// 풀 요소를 `tree`로 받는 자리. 받은 요소 문서를 `in.<자리>`에 적는다.
+    fn with_tree(&self, id: &str, binding: Value, labels: Value) -> Value {
+        let mut slot = self.step(id, &[], labels);
+        slot["bindings"] = json!({"tree": binding});
+        slot["task"]["input_schema"] =
+            json!({"type": "object", "fields": {"tree": {"type": "pool_element"}}});
+        slot["task"]["input_mapping"] = json!({"stdin": true});
+        slot["task"]["command"]["command"][5] = json!("tree");
+        slot
+    }
+
     fn started(&self) -> Vec<(String, String)> {
         let text = std::fs::read_to_string(self.at("order")).unwrap_or_default();
         let pair = |line: &str| line.split_once(' ').map(|(a, b)| (a.into(), b.into()));
@@ -226,6 +237,96 @@ fn tasks_on_one_machine_wait_for_a_task_elsewhere() {
     eventually("the attempt is settled", || {
         settled(&net.master, &placed(&net, &run))
     });
+}
+
+/// 요소 하나짜리 풀 `trees`를 정의한다.
+fn define_trees(host: &Restartable, value: &str) {
+    let pools = host.data_home().join_local("pools");
+    std::fs::create_dir_all(&pools).expect("pools");
+    let trees = json!({"name": "trees", "elements": [{"id": "t1", "value": value}]});
+    std::fs::write(pools.join_local("trees.json"), trees.to_string()).expect("definition");
+}
+
+fn tree_is_free_again(host: &Restartable) {
+    eventually("the element is free again", || {
+        let listed = host.call("agent.pool_list", json!({"pool": "trees"}));
+        listed["pools"][0]["elements"][0]["state"] == "free"
+    });
+}
+
+fn handed_from(id: &str) -> Value {
+    json!({"from_task": id, "read": "element", "pointer": "/tree"})
+}
+
+/// 요소를 넘겨받는 자리는 따로 적지 않아도 요소를 받은 머신에서 돌고, 같은 요소를 쓴다.
+#[test]
+fn a_task_that_is_handed_an_element_runs_where_it_was_taken() {
+    let net = net();
+    define_trees(&net.leaf, "of-the-leaf");
+    define_trees(&net.hub, "of-the-hub");
+    let steps = Steps::new();
+    let run = submit(
+        &net,
+        &graph(&[
+            steps.with_tree(
+                "a",
+                json!({"take": "trees"}),
+                json!({"labels": [LEAF_ONLY]}),
+            ),
+            steps.with_tree("b", handed_from("a"), json!({})),
+        ]),
+    );
+    steps.go("a");
+    steps.starts("a b");
+    steps.go("b");
+    reaches(&net.master, &run, "a=succeeded b=succeeded");
+    let leaf = net.leaf.data_home().display().to_string();
+    let homes = steps.started().into_iter().map(|(_, home)| home);
+    assert_eq!(homes.collect::<Vec<_>>(), [leaf.clone(), leaf]);
+    let tree = json!({"tree": {"pool": "trees", "id": "t1", "value": "of-the-leaf"}});
+    assert_eq!((steps.input("a"), steps.input("b")), (tree.clone(), tree));
+    assert_eq!(runs(&net.leaf).len(), 1);
+    tree_is_free_again(&net.leaf);
+}
+
+/// 제출한 쪽이 쥔 요소를 받은 자리와 그것을 넘겨받은 자리는 마스터에서만 돈다. 다른 머신에만 있는 라벨을 요구하면
+/// 그 머신으로 가지 않고 실패한다.
+#[test]
+fn a_task_that_is_given_a_held_element_runs_only_on_the_master() {
+    let net = net();
+    define_trees(&net.master, "of-the-master");
+    let steps = Steps::new();
+    let submitted = |labels: Value| {
+        let acquire = json!({"pool": "trees", "owner": {"pid": std::process::id()}});
+        let acquired = net.master.call("agent.pool_acquire", acquire);
+        assert_eq!(acquired["acquired"], true, "{acquired}");
+        let mut workflow = graph(&[
+            steps.with_tree("a", json!({"from_input": "mine"}), labels),
+            steps.with_tree("b", handed_from("a"), json!({})),
+        ]);
+        workflow["inputs"] = json!({"mine": {"type": "pool_element"}});
+        let inputs = json!({"mine": {"held": {"pool": "trees", "id": "t1"}}});
+        let asked = json!({"workflow": workflow, "inputs": inputs});
+        let submitted = net.master.call("agent.workflow_submit", asked);
+        submitted["run_id"].as_str().expect("run id").to_string()
+    };
+    steps.go("a");
+    steps.go("b");
+    let elsewhere = submitted(json!({"labels": [LEAF_ONLY]}));
+    reaches(&net.master, &elsewhere, "a=failed b=skipped");
+    let error = slots(&net.master, &elsewhere)[0]["error"].to_string();
+    assert!(error.contains("stays on this machine"), "{error}");
+    assert_eq!(steps.started(), []);
+    tree_is_free_again(&net.master);
+
+    let run = submitted(json!({}));
+    reaches(&net.master, &run, "a=succeeded b=succeeded");
+    let master = net.master.data_home().display().to_string();
+    let homes = steps.started().into_iter().map(|(_, home)| home);
+    assert_eq!(homes.collect::<Vec<_>>(), [master.clone(), master]);
+    let tree = json!({"tree": {"pool": "trees", "id": "t1", "value": "of-the-master"}});
+    assert_eq!((steps.input("a"), steps.input("b")), (tree.clone(), tree));
+    tree_is_free_again(&net.master);
 }
 
 /// 도는 자리 하나를 취소하면 그 프로세스만 멈추고 함께 맡긴 나머지는 계속 돈다.

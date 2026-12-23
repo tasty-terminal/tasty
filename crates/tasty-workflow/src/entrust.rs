@@ -58,19 +58,27 @@ fn element_name(slot: &str, field: &str) -> String {
 }
 
 /// 정의에서 자리가 둘 이상인 묶음. 혼자인 자리는 자리 하나짜리 요청으로 맡긴다.
-pub(crate) fn plans(template: &Template, tasks: &dyn TaskRuns) -> Result<Vec<BundlePlan>> {
+/// `inputs` 는 실행 입력의 값이다.
+pub(crate) fn plans(
+    template: &Template,
+    inputs: &Value,
+    tasks: &dyn TaskRuns,
+) -> Result<Vec<BundlePlan>> {
     let mut out = Vec::new();
     for job in &template.jobs {
         // 자리 하나로는 묶이지 않으므로 task 의 내용을 읽지 않는다.
         if job.slots.len() < 2 {
             continue;
         }
-        for bundle in split(job, tasks)?.into_iter().filter(|b| b.slots.len() > 1) {
-            let inputs = declared(template, job, &bundle.slots, tasks)?;
+        for bundle in split(job, inputs, tasks)?
+            .into_iter()
+            .filter(|b| b.slots.len() > 1)
+        {
+            let declared = declared(template, job, &bundle.slots, tasks)?;
             out.push(BundlePlan {
                 slots: bundle.slots,
                 outside: bundle.outside,
-                inputs,
+                inputs: declared,
             });
         }
     }
@@ -238,13 +246,18 @@ pub struct Planned {
     pub request: BundleRequest,
 }
 
-/// 정의와 하위 정의의, 자리가 둘 이상인 묶음마다의 요청. 입력의 값은 싣지 않는다. 이 머신에서만 도는 정의면 없다.
-pub(crate) fn planned(template: &Template, tasks: &dyn TaskRuns) -> Result<Vec<Planned>> {
+/// 정의와 하위 정의의, 자리가 둘 이상인 묶음마다의 요청. 입력의 값은 싣지 않는다. `inputs` 는 묶음을 나누는 데만
+/// 쓴다. 이 머신에서만 도는 정의면 없다.
+pub(crate) fn planned(
+    template: &Template,
+    inputs: &Value,
+    tasks: &dyn TaskRuns,
+) -> Result<Vec<Planned>> {
     let mut out = Vec::new();
     if template.local {
         return Ok(out);
     }
-    let plans = plans(template, tasks)?;
+    let plans = plans(template, inputs, tasks)?;
     for (i, job) in template.jobs.iter().enumerate() {
         let pending = |slot: &Slot| (slot.id.clone(), SlotRecord::pending("", &slot.id));
         let slots = job.slots.iter().map(pending).collect();
@@ -265,7 +278,7 @@ pub(crate) fn planned(template: &Template, tasks: &dyn TaskRuns) -> Result<Vec<P
             }
             if let Work::Call(call) = &slot.work {
                 let within = |inner: &String| format!("{}/call/definition{inner}", at(j));
-                let inner = planned(&call.template, tasks)?.into_iter();
+                let inner = planned(&call.template, &Value::Null, tasks)?.into_iter();
                 out.extend(inner.map(|p| Planned {
                     locations: p.locations.iter().map(within).collect(),
                     ..p

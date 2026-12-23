@@ -60,7 +60,7 @@ pub enum TypeKind {
     Json,
     /// 같은 계약의 `types` 에 선언한 이름 있는 타입.
     Ref(String),
-    /// 자원 풀의 요소 하나. 값은 `{pool, id, value, same_machine?}` 문서이고 `fields` 가 그 모양이다.
+    /// 자원 풀의 요소 하나. 값은 `{pool, id, value}` 문서이고 `fields` 가 그 모양이다.
     /// `pool` 을 적으면 그 풀의 요소만 받는다. 값은 스크립트 출력이 아니라 풀 배정에서 온다.
     PoolElement {
         pool: Option<String>,
@@ -102,19 +102,15 @@ impl TypeSchema {
 
     /// 자원 풀 요소 타입. `value` 는 요소 값의 타입이다.
     pub fn pool_element(pool: Option<String>, value: TypeSchema) -> Self {
-        let field = |schema, optional| FieldSchema {
+        let field = |schema| FieldSchema {
             schema,
-            optional,
+            optional: false,
             default: None,
         };
         let fields = [
-            ("pool".to_string(), field(Self::string(), false)),
-            ("id".to_string(), field(Self::string(), false)),
-            ("value".to_string(), field(value, false)),
-            (
-                "same_machine".to_string(),
-                field(Self::new(TypeKind::Boolean), true),
-            ),
+            ("pool".to_string(), field(Self::string())),
+            ("id".to_string(), field(Self::string())),
+            ("value".to_string(), field(value)),
         ]
         .into();
         Self::new(TypeKind::PoolElement { pool, fields })

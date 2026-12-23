@@ -107,12 +107,12 @@ impl Prepared {
 
     /// 머신을 골라 맡길 task 를, 한 머신에서 함께 도는 것끼리 모은 것. 하위 workflow 의 것도 든다.
     pub fn shared(&self, tasks: &dyn TaskRuns) -> Result<Vec<Shared>> {
-        network::shared(&self.template, tasks)
+        network::shared(&self.template, &self.inputs.values, tasks)
     }
 
     /// 자리가 둘 이상인 묶음을 맡길 요청. 하위 workflow 의 것도 든다. 실제 요청은 여기에 입력의 값이 더해진다.
     pub fn planned(&self, tasks: &dyn TaskRuns) -> Result<Vec<Planned>> {
-        entrust::planned(&self.template, tasks)
+        entrust::planned(&self.template, &self.inputs.values, tasks)
     }
 
     /// 실행 입력이 가리키는, 이미 누가 쥐고 있는 풀 요소의 (풀, 요소 id). 실행을 만들기 전에 확보해 두면
