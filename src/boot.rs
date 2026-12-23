@@ -505,6 +505,7 @@ fn bootstrap_engine(
         app.services.registries.clone(),
     )?;
     engine.runtime.waker_factory = Some(factory);
+    headless_workflow_workspace::recall(app, &engine);
     headless_layout::open(app, &mut engine)?;
     crate::app::settings::task_report::apply(&app.services, boot_settings);
     crate::app::settings::budget_settings::apply_at_boot(

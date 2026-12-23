@@ -2,7 +2,7 @@
 
 use serde_json::Value;
 
-use super::super::types::{FieldSchema, TypeDefs, TypeError, TypeErrorKind, TypeKind, TypeSchema};
+use crate::types::{FieldSchema, TypeDefs, TypeError, TypeErrorKind, TypeKind, TypeSchema};
 
 /// RFC 6901 pointer 를 토큰으로 나눈다. 빈 문자열은 전체다.
 pub fn pointer_tokens(pointer: &str) -> Result<Vec<String>, String> {
@@ -38,7 +38,8 @@ pub fn pointer_tokens(pointer: &str) -> Result<Vec<String>, String> {
         .collect()
 }
 
-pub(super) fn is_array_index(token: &str) -> bool {
+/// 앞자리 0 이 없는 10진 배열 인덱스인가.
+pub fn is_array_index(token: &str) -> bool {
     !token.is_empty()
         && token.bytes().all(|b| b.is_ascii_digit())
         && (token == "0" || !token.starts_with('0'))
@@ -108,7 +109,8 @@ pub fn schema_at(
     Ok((cur, may_be_absent))
 }
 
-pub(super) fn value_at<'v>(value: &'v Value, pointer: &str) -> Option<&'v Value> {
+/// 값 안에서 pointer 가 가리키는 자리. 그 자리가 없으면 없다.
+pub fn value_at<'v>(value: &'v Value, pointer: &str) -> Option<&'v Value> {
     let tokens = pointer_tokens(pointer).ok()?;
     let mut cur = value;
     for t in &tokens {
@@ -120,3 +122,7 @@ pub(super) fn value_at<'v>(value: &'v Value, pointer: &str) -> Option<&'v Value>
     }
     Some(cur)
 }
+
+#[cfg(test)]
+#[path = "tests/pointer_tests.rs"]
+mod tests;

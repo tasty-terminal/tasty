@@ -52,8 +52,14 @@ pub(crate) fn describe(
     let shell = crate::core::state::ShellConfig::from_settings(&engine.runtime.settings);
     core.local_workspaces()
         .iter()
-        .flat_map(|workspace| workspace.all_surface_ids())
-        .filter_map(|id| {
+        .flat_map(|workspace| {
+            let startup_command = restored_startup_command(engine, workspace.id);
+            workspace
+                .all_surface_ids()
+                .into_iter()
+                .map(move |id| (id, startup_command.clone()))
+        })
+        .filter_map(|(id, startup_command)| {
             let placeholder = engine
                 .surface_object(id)?
                 .as_any()
@@ -102,13 +108,27 @@ pub(crate) fn describe(
                             .settings
                             .performance
                             .scrollback_disk_cap(),
-                        startup_command: engine.runtime.settings.general.startup_command.clone(),
+                        startup_command,
                         restore_command: None,
                     }),
                 },
             })
         })
         .collect()
+}
+
+/// 복원하는 터미널에 보낼 시작 명령. workflow workspace 안의 터미널에는 보내지 않는다: 그 workspace 는
+/// 호스트가 task 를 돌리려고 두는 곳이라, 다시 시작할 때마다 사용자의 명령이 그 안에서 돌지 않게 한다.
+fn restored_startup_command(
+    engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
+    workspace: u32,
+) -> String {
+    let workflow = engine.persistence.is_workflow()
+        || engine.task_scope.runner_registry().workflow_workspace() == Some(workspace);
+    if workflow {
+        return String::new();
+    }
+    engine.runtime.settings.general.startup_command.clone()
 }
 
 pub(crate) fn from_saved(id: u32, value: &tasty_core::Surface, shell: ShellRecipe) -> RestoreInput {

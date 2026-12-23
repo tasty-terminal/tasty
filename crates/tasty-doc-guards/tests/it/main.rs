@@ -7,6 +7,7 @@ mod ci_build_cache_prepare_is_wired;
 mod cited_anchors_resolve;
 mod cited_coordinates_exist;
 mod cited_just_recipes_exist;
+mod contract_crate_depends_on_no_workspace_crate;
 mod debug_handlers_live_in_cfg_declared_modules;
 mod design_source_icons_match_the_app_transcription;
 mod design_source_tokens_track_the_app_export;

@@ -179,7 +179,7 @@ Parked engine은 슬롯을 점유하지만 윈도우 ID가 없어 `window.list`�
 - 은퇴하지 않는다. 지우기(`debug.display.delete`의 `display_id: 0` 포함)를 거절하고, `general.restore_layout`이 꺼진 종료에서도 0번은 남긴다. 그 설정이 꺼져 있으면 다음 시작 때 내용 없이 새 workspace로 시작한다.
 - 안의 마지막 surface를 닫으면 창을 닫거나 레이아웃을 지우지 않고 이름이 `Workflow`인 새 workspace로 채운다.
 - 워크스페이스가 하나도 없는 0번 기록(첫 워크스페이스가 저장되기 전에 끝난 실행이 남긴다)은 손상으로 보지 않고 비운 뒤 새로 만든다. 여는 데 실패하면 그 실행에서는 되풀이하지 않고, workflow workspace가 없어 거절된 제출이 있을 때마다 한 번 더 연다. 기록 자체를 읽지 못한 0번은 열지 않으며 원본을 지우지 않는다.
-- 저절로 만들어지는 첫 터미널에는 `general.startup_command`를 보내지 않는다.
+- 저절로 만들어지는 첫 터미널에는 `general.startup_command`를 보내지 않는다. 다시 시작해 복원하는 이 workspace의 터미널에도 보내지 않는다.
 - workspace를 닫거나(`workspace.close`) 새 창으로 꺼내는 요청을 거절한다.
 - 대상을 지정하지 않은 요청은 이 engine으로 가지 않는다. workspace id나 surface id로 지정한 요청은 창이 없어도 이 engine에 닿는다.
 

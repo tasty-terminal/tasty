@@ -344,7 +344,7 @@ tick 머리의 `TaskStore::list` 가 실패하면 **빈 목록으로 흡수하�
 - 데스크톱 앱은 그 workspace 를 어느 창에도 두지 않고 디스플레이 0번으로 보관한다. [디스플레이 창 목록](../features/layout-persistence/index.md#workflow-workspace의-디스플레이)에서 열어 볼 수 있고, 그 창을 닫아도 workspace 와 그 안의 터미널은 남는다. 안의 surface 를 모두 닫으면 새 workspace 로 채운다(id 가 바뀐다).
 - headless 는 다른 workspace 와 같은 engine 에 그 workspace 를 두고, 그 id 를 호스트 범위 메모리의 `tasty.workflow.workspace` 에 적는다. 다시 시작한 뒤 그 id 의 workspace 가 복원돼 있으면 그대로 쓰고, 없으면 이름이 `Workflow` 인 workspace 를 새로 만든다. 마지막 surface 가 닫혀 workspace 가 없어져도 새로 만든다.
 - 그 workspace 가 없는 동안(시작 직후, 안의 마지막 surface 가 닫힌 뒤 새로 만들어지기 전, 만들기에 실패한 뒤)의 제출은 닫힌 id 를 쓰지 않고 `the workflow workspace of this host is not ready` 로 거절한다. 만들기나 열기가 한 번 실패하면 되풀이하지 않고, 이렇게 거절된 제출이 있을 때마다 한 번 더 시도한다(headless 의 `workspace.create`, 데스크톱 앱의 디스플레이 0번 열기 모두 같다). 거절된 제출은 다시 내야 한다.
-- 호스트가 저절로 만드는 그 workspace 의 첫 터미널에는 `general.startup_command` 를 보내지 않는다. 사용자가 그 workspace 안에서 연 터미널은 다른 터미널과 같이 받는다.
+- 호스트가 저절로 만드는 그 workspace 의 첫 터미널에는 `general.startup_command` 를 보내지 않는다. 사용자가 그 workspace 안에서 연 터미널은 열 때 다른 터미널과 같이 받는다. 다시 시작해 복원하는 터미널은 누가 열었든 받지 않는다.
 - 러너를 켜면(`task-run --action start`) 지금의 workflow workspace 는 task 기록이 없어도 러너 스레드를 갖는다. 켜는 일은 요청을 받은 자리에서 끝나므로 켜는 요청과 겹친 첫 제출도 실행되고, 답이 오기 전에 온 stop 은 그대로 꺼진 상태로 남는다.
 - `general.restore_layout` 이 꺼져 있으면 다시 시작할 때 그 workspace 는 내용 없이 새로 생긴다.
 
@@ -1014,7 +1014,7 @@ tasty agent task-purge --states succeeded,failed --older-than-ms 604800000 --dry
 
 task 는 선택적으로 타입 계약(`TaskContract`)을 가진다. 계약이 없는 task 가 v1 이며, 결과 형식·reducer 동작·저장 형식이 바뀌지 않는다. v2 task 는 IPC `agent.task_graph_submit`(CLI `tasty agent task-graph-submit`)으로 그래프 단위로 만들거나 Rust API `TaskStore::create_typed` 로 하나씩 만든다. `task_create` 는 계약을 받지 않는다.
 
-코드: 타입 `crates/tasty-agent/src/task/types.rs`, 계약·결과 `crates/tasty-agent/src/task/contract.rs`, 입력 binding `crates/tasty-agent/src/task/binding.rs`(입력 매핑 `binding/mapping.rs`), 그래프 제출 `crates/tasty-agent/src/task/store/graph_submit.rs`(형식 읽기 `store/graph_parse.rs`), 실행 시 입력 해석 `crates/tasty-task-runtime/src/runner_host/typed_inputs.rs`, 회차 완료 기록과 handle 의 회차 `crates/tasty-task-runtime/src/runner_host/attempt_record.rs`, v2 reduce `crates/tasty-agent/src/reducer.rs::reduce_typed`, 후처리 계약·결과 확정 `crates/tasty-agent/src/task/postprocess.rs`, 후처리 단계의 완료 기록 `crates/tasty-agent/src/task/store/postprocess.rs`, 후처리 프로세스 실행 `crates/tasty-task-runtime/src/runner_host/postprocess.rs`, 전이와 경로 선택 `crates/tasty-agent/src/task/route.rs`, 자식 환경 `crates/tasty-agent/src/child_env.rs`, agent task 계약 `crates/tasty-agent/src/task/agent.rs`, 턴 표 `crates/tasty-task-runtime/src/agent_turns.rs`, agent task 실행 `crates/tasty-task-runtime/src/runner_host/agent.rs`.
+코드: 타입 `crates/tasty-contract/src/types.rs`(JSON Pointer `pointer.rs`, 명시 변환 `convert.rs`. `tasty-agent` 는 `task::types` 로 다시 내보낸다), 계약·결과 `crates/tasty-agent/src/task/contract.rs`, 입력 binding `crates/tasty-agent/src/task/binding.rs`(입력 매핑 `binding/mapping.rs`), 그래프 제출 `crates/tasty-agent/src/task/store/graph_submit.rs`(형식 읽기 `store/graph_parse.rs`), 실행 시 입력 해석 `crates/tasty-task-runtime/src/runner_host/typed_inputs.rs`, 회차 완료 기록과 handle 의 회차 `crates/tasty-task-runtime/src/runner_host/attempt_record.rs`, v2 reduce `crates/tasty-agent/src/reducer.rs::reduce_typed`, 후처리 계약·결과 확정 `crates/tasty-agent/src/task/postprocess.rs`, 후처리 단계의 완료 기록 `crates/tasty-agent/src/task/store/postprocess.rs`, 후처리 프로세스 실행 `crates/tasty-task-runtime/src/runner_host/postprocess.rs`, 전이와 경로 선택 `crates/tasty-agent/src/task/route.rs`, 자식 환경 `crates/tasty-agent/src/child_env.rs`, agent task 계약 `crates/tasty-agent/src/task/agent.rs`, 턴 표 `crates/tasty-task-runtime/src/agent_turns.rs`, agent task 실행 `crates/tasty-task-runtime/src/runner_host/agent.rs`.
 
 ### 계약 형식
 
@@ -1042,7 +1042,7 @@ task 는 선택적으로 타입 계약(`TaskContract`)을 가진다. 계약이 �
 
 ### int64 와 JSON 숫자
 
-확정된 출력은 선언 타입을 아는 값(`TypedValue`, `task/types/value.rs`)으로 든다. 메모리 안에서 int64 는 i64 이고, reducer·결과 확정·이후 조건 평가는 이 값을 그대로 쓴다. 문자열은 wire 표현일 뿐이다. 변환은 `TypedValue` 의 `Serialize` 에 있어서 저장·IPC 응답·CLI 출력, 그리고 `typed_result` 만 따로 내보내는 경로까지 어떤 경로로 직렬화해도 int64 는 10진 문자열이 된다(proto3 JSON 과 같은 관례). 숫자를 f64 로 읽는 소비자(JavaScript 의 `JSON.parse` 등)를 지나도 i64 최솟값·최댓값과 9007199254740993 이 같은 정수로 돌아온다. wire 형식만으로는 int64 와 string 을 구별할 수 없으므로 역직렬화에는 스키마가 필요하다. `TypedValueSeed` 가 스키마를 받는 역직렬화이고, `Task` 의 역직렬화(`task/record.rs`)는 같은 레코드의 계약에서 출력 스키마를 얻어 읽는다. int64 자리에 정수가 아닌 값이 있으면 읽기 오류다.
+확정된 출력은 선언 타입을 아는 값(`TypedValue`, `crates/tasty-contract/src/types/value.rs`)으로 든다. 메모리 안에서 int64 는 i64 이고, reducer·결과 확정·이후 조건 평가는 이 값을 그대로 쓴다. 문자열은 wire 표현일 뿐이다. 변환은 `TypedValue` 의 `Serialize` 에 있어서 저장·IPC 응답·CLI 출력, 그리고 `typed_result` 만 따로 내보내는 경로까지 어떤 경로로 직렬화해도 int64 는 10진 문자열이 된다(proto3 JSON 과 같은 관례). 숫자를 f64 로 읽는 소비자(JavaScript 의 `JSON.parse` 등)를 지나도 i64 최솟값·최댓값과 9007199254740993 이 같은 정수로 돌아온다. wire 형식만으로는 int64 와 string 을 구별할 수 없으므로 역직렬화에는 스키마가 필요하다. `TypedValueSeed` 가 스키마를 받는 역직렬화이고, `Task` 의 역직렬화(`task/record.rs`)는 같은 레코드의 계약에서 출력 스키마를 얻어 읽는다. int64 자리에 정수가 아닌 값이 있으면 읽기 오류다.
 
 - 입력으로는 JSON 정수 토큰과 10진 문자열을 모두 받는다. 문자열은 `-?(0|[1-9][0-9]*)` 꼴만 받고 `-0`·앞자리 0·`+`·공백·지수 표기는 `type_mismatch` 다.
 - 범위를 넘는 값(토큰·문자열)과 |값| ≥ 2^63 인 정수형 실수는 `out_of_range`, 소수(`1.5`, `"1.5"`, `42.0`)는 `not_integer` 다.

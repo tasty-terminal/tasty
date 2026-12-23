@@ -6,6 +6,7 @@ license = "MIT"
 description = "Agent collaboration primitives: tasks (DAG), barrier, resource pools, machine budget, reducer, rate-limit"
 
 [dependencies]
+tasty-contract = { path = "../tasty-contract" }
 tasty-memory = { path = "../tasty-memory" }
 tasty-utils = { path = "../tasty-utils" }
 serde = { version = "1", features = ["derive"] }

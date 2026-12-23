@@ -464,8 +464,10 @@ pub mod route;
 mod store;
 pub mod terminal;
 pub mod timing;
-pub mod types;
 pub mod workflow;
+
+/// task 계약의 값 타입. 정의는 `tasty-contract` 에 있다.
+pub use tasty_contract::types;
 
 pub use agent::{AgentLink, AgentSession};
 pub use attempt::{Completion, CompletionOutcome, CompletionReceipt, TaskAttempt};

@@ -16,8 +16,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tasty_utils::local_path::LocalPathExt as _;
 
-/// 풀 이름의 길이 상한. 이름은 파일 이름이 된다.
-pub const MAX_POOL_NAME_LEN: usize = 64;
+pub use tasty_contract::pool_name::{MAX_POOL_NAME_LEN, valid_pool_name};
+
 /// 스크립트 `timeout_ms` 상한(24시간). 유한한 제한만 받는다.
 pub const MAX_POOL_SCRIPT_TIMEOUT_MS: u64 = 86_400_000;
 /// 데이터 홈 아래 정의 폴더 이름.
@@ -107,15 +107,6 @@ impl std::fmt::Display for PoolDefError {
 }
 
 impl std::error::Error for PoolDefError {}
-
-/// 풀 이름으로 쓸 수 있는가.
-pub fn valid_pool_name(name: &str) -> bool {
-    !name.is_empty()
-        && name.len() <= MAX_POOL_NAME_LEN
-        && name
-            .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
-}
 
 /// 정의 폴더. 데이터 홈을 정할 수 없으면 없다.
 pub fn pools_dir() -> Option<PathBuf> {

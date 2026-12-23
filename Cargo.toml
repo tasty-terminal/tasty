@@ -502,6 +502,8 @@ opt-level = 2
 opt-level = 3
 [profile.dev.package.tasty-approval]
 opt-level = 3
+[profile.dev.package.tasty-contract]
+opt-level = 3
 [profile.dev.package.tasty-cli]
 opt-level = 3
 [profile.dev.package.tasty-font]

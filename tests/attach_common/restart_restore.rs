@@ -262,6 +262,86 @@ fn the_startup_command_does_not_run_in_the_first_terminal_of_the_workflow_worksp
     assert!(!ran_in().contains(&automatic), "{:?}", ran_in());
 }
 
+/// 다시 시작해 복원하는 workflow workspace 의 터미널에는 `general.startup_command` 를 보내지 않는다.
+/// 호스트가 만든 첫 터미널과 그 안에서 직접 열었던 터미널이 모두 그렇다. 다른 workspace 의 터미널은
+/// 복원될 때 받는다.
+#[test]
+fn the_startup_command_does_not_run_in_the_restored_terminals_of_the_workflow_workspace() {
+    let mut host = Host::start();
+    let mut workflow = None;
+    eventually("the host has a workflow workspace", || {
+        workflow = workflow_workspace(&host);
+        workflow.is_some()
+    });
+    let workflow = workflow.expect("workflow workspace");
+    let pane_of = |host: &Host| -> u64 {
+        rows(host, "pane.list", &["id", "workspace_id"])
+            .iter()
+            .find(|row| row["workspace_id"].as_u64() == Some(workflow))
+            .and_then(|row| row["id"].as_u64())
+            .expect("the pane of the workflow workspace")
+    };
+    let by_hand = host.call("tab.create", json!({"pane_id": pane_of(&host)}));
+    assert!(by_hand["surface_id"].is_u64(), "tab.create: {by_hand}");
+    let surfaces = rows(&host, "surface.list", &["id", "workspace_id"]);
+    let inside = |inside: bool| -> Vec<u64> {
+        surfaces
+            .iter()
+            .filter(|row| (row["workspace_id"].as_u64() == Some(workflow)) == inside)
+            .filter_map(|row| row["id"].as_u64())
+            .collect()
+    };
+    let (ordinary, automatic) = (inside(false), inside(true));
+    assert_eq!(automatic.len(), 2, "{surfaces:?}");
+    assert!(!ordinary.is_empty(), "{surfaces:?}");
+
+    host.crash();
+    let ran = host.tasty_home().join_local("startup-ran");
+    let config = host.tasty_home().join_local("config.toml");
+    let text = std::fs::read_to_string(&config).expect("config");
+    let from = "startup_command = \"\"";
+    assert!(text.contains(from), "the config has no `{from}`: {text}");
+    let command = format!("echo $TASTY_SURFACE_ID >> {}", ran.display());
+    let text = text.replace(from, &format!("startup_command = {command:?}"));
+    std::fs::write(&config, text).expect("config");
+    host.boot();
+
+    let ran_in = || -> Vec<u64> {
+        std::fs::read_to_string(&ran)
+            .unwrap_or_default()
+            .lines()
+            .filter_map(|line| line.trim().parse().ok())
+            .collect()
+    };
+    eventually("the workflow workspace is restored", || {
+        workflow_workspace(&host) == Some(workflow)
+    });
+    eventually("a restored ordinary terminal ran the command", || {
+        ordinary.iter().any(|surface| ran_in().contains(surface))
+    });
+    // 복원된 터미널은 처음 쓰일 때 열린다. 그 workspace 의 것을 모두 열어 둔다.
+    for surface in &automatic {
+        let woke = host.call("surface.wake", json!({"surface_id": surface}));
+        assert_eq!(woke["pty_ready"], true, "surface.wake: {woke}");
+    }
+    // 복원된 뒤에 그 workspace 안에서 연 터미널은 받는다. 복원된 터미널이 받았다면 이보다 앞서 적혔을
+    // 것이다.
+    let opened = host.call("tab.create", json!({"pane_id": pane_of(&host)}));
+    let opened = opened["surface_id"]
+        .as_u64()
+        .unwrap_or_else(|| panic!("tab.create: {opened}"));
+    eventually(
+        "the terminal opened after the restart ran the command",
+        || ran_in().contains(&opened),
+    );
+    let restored: Vec<u64> = automatic
+        .iter()
+        .copied()
+        .filter(|surface| ran_in().contains(surface))
+        .collect();
+    assert!(restored.is_empty(), "{restored:?} of {:?}", ran_in());
+}
+
 /// `general.restore_layout` 을 끄면 저장된 구성을 복원하지 않고 workspace 하나로 시작한다.
 #[test]
 fn a_host_with_restore_turned_off_starts_without_the_saved_workspaces() {

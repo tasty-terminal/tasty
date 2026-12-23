@@ -29,23 +29,36 @@ fn is_open(session: &EngineSession, id: u32) -> bool {
         .any(|workspace| workspace.id == id)
 }
 
-/// 기록된 workspace 가 살아 있으면 그것을 쓰고, 아니면 만들기를 요청한다.
+/// 기록된 workflow workspace id 를 저장된 구성을 복원하기 전에 알린다. 복원이 그 workspace 의 터미널을
+/// 알아보고 시작 명령을 보내지 않는다. 그 workspace 가 실제로 복원됐는지는 [`begin`] 이 본다.
+pub(super) fn recall(app: &App, session: &EngineSession) {
+    match app
+        .services
+        .tasks
+        .recorded_workflow_workspace(&session.task_scope)
+    {
+        Ok(Some(id)) => app.services.tasks.set_workflow_workspace(id),
+        Ok(None) => {}
+        Err(error) => {
+            tracing::error!(%error, "the workflow workspace record was not read");
+        }
+    }
+}
+
+/// [`recall`] 이 알린 workspace 가 살아 있으면 그것을 쓰고, 아니면 만들기를 요청한다.
 pub(super) fn begin(app: &mut App, session: &EngineSession) -> WorkflowWorkspace {
     let tasks = &app.services.tasks;
     let mut workspace = WorkflowWorkspace {
         creating: None,
         recreation: Recreation::default(),
     };
-    match tasks.recorded_workflow_workspace(&session.task_scope) {
-        Ok(Some(id)) if is_open(session, id) => {
-            tasks.set_workflow_workspace(id);
-            return workspace;
-        }
-        Ok(_) => {}
-        Err(error) => {
-            tracing::error!(%error, "the workflow workspace record was not read");
-        }
+    if tasks
+        .workflow_workspace()
+        .is_some_and(|id| is_open(session, id))
+    {
+        return workspace;
     }
+    tasks.clear_workflow_workspace();
     workspace.request(app);
     workspace
 }

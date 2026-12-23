@@ -525,7 +525,7 @@ fn parse_schema(
             "pool_element" => {
                 let pool = match m.get("pool") {
                     None => None,
-                    Some(Value::String(name)) if crate::pool::valid_pool_name(name) => {
+                    Some(Value::String(name)) if crate::pool_name::valid_pool_name(name) => {
                         Some(name.clone())
                     }
                     Some(other) => {
