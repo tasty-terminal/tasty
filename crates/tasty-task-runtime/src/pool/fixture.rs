@@ -2,6 +2,7 @@
 
 use std::path::Path;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 use tasty_agent::pool::{PoolElement, def_path};
@@ -9,6 +10,9 @@ use tasty_agent::task::contract::TaskContract;
 
 use super::{ElementState, Owner, PoolManager, TerminalOwner};
 use crate::script_exec::ScriptStop;
+
+/// 끝난 task 의 요소 정리를 기다리는 상한.
+const CLEANUP_WAIT: Duration = Duration::from_secs(10);
 
 /// `dir` 에 정의 `def` 를 쓰고 관리자가 그 폴더를 읽게 한다.
 pub(crate) fn define(pools: &PoolManager, dir: &Path, def: Value) {
@@ -47,6 +51,41 @@ pub(crate) fn holders(pools: &PoolManager, name: &str) -> Vec<String> {
                 .to_string()
         })
         .collect()
+}
+
+/// 끝난 task 의 요소 정리가 끝나기를 기다린 뒤 [`holders`] 를 읽는다. 정리는 저장소에서 handle 을 지운 뒤에 요소를
+/// 돌려주므로 handle 이 없어진 직후에는 요소가 아직 `Releasing` 이고 주인이 없어 `other` 로 보인다. 요소가 비었어도
+/// 정리의 표지가 내려가기 전에는 그 task 의 요소를 한 번 더 돌려줄 수 있어 표지도 함께 본다.
+pub(crate) fn holders_after_cleanup(
+    pools: &PoolManager,
+    name: &str,
+    workspace_id: u32,
+    task_id: &str,
+) -> Vec<String> {
+    let mut seen = String::new();
+    let cleaned = tasty_utils::test_wait::holds_by_every(
+        Instant::now() + CLEANUP_WAIT,
+        Duration::from_millis(1),
+        |_| {
+            let clearing = pools.is_clearing(workspace_id, task_id);
+            let views = pools.list(Some(name)).expect("a pool list");
+            let states: Vec<(String, ElementState)> = views
+                .into_iter()
+                .flat_map(|view| view.elements)
+                .map(|element| (element.id, element.state))
+                .collect();
+            let releasing = states
+                .iter()
+                .any(|(_, state)| *state == ElementState::Releasing);
+            seen = format!("clearing {task_id}: {clearing}, elements: {states:?}");
+            !clearing && !releasing
+        },
+    );
+    assert!(
+        cleaned,
+        "the cleanup of pool '{name}' did not end within {CLEANUP_WAIT:?}: {seen}"
+    );
+    holders(pools, name)
 }
 
 /// surface `id` 의 터미널 주인.

@@ -121,23 +121,11 @@ unsafe impl Sync for GuiTestInstance {}
 const GUI_SPAWN_PORT_TIMEOUT: Duration = Duration::from_secs(15);
 
 impl GuiTestInstance {
-    pub fn spawn() -> Self {
-        Self::spawn_with_intent_log(false)
-    }
-
     pub fn diag_tail(&self) -> String {
         self.stderr.tail()
     }
-    pub fn last_tab_request(&self) -> Option<String> {
-        self.stderr
-            .tail()
-            .lines()
-            .rev()
-            .find(|s| s.contains("NewTab {"))
-            .map(str::to_owned)
-    }
 
-    pub fn spawn_with_intent_log(watch: bool) -> Self {
+    pub fn spawn() -> Self {
         // 경로를 정한 즉시 시험 루트를 소유한다. 아래 spawn·포트 대기 중 panic해도 자식 회수(ChildReaper) 뒤 지운다.
         let root = spawn_diag::owned_root(&format!("tasty-gui-test-{}-", std::process::id()));
         let port_file = spawn_diag::private_port_dir(root.path()).join_local("tasty-gui-test.port");
@@ -167,9 +155,6 @@ impl GuiTestInstance {
             .env_remove("TASTY_SESSION_TOKEN")
             .stderr(std::process::Stdio::piped());
 
-        if watch {
-            command.env(spawn_diag::LOG_ENV, "warn,tasty::intent::watch=debug");
-        }
         // OS 열기가 기존 사용자 프로세스에 전달되지 않도록 기록 모드를 사용한다.
         spawn_diag::apply_os_open_record(&mut command, &isolated_home);
         // 번들 사용 여부와 준비는 spawn_diag의 공통 목록을 따른다.

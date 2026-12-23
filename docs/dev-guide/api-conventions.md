@@ -371,12 +371,13 @@ IPC·CLI 양면 기준은 debug 빌드에서 에이전트가 사용하는 기능
 아래 표는 `DEBUG_METHODS`에 있으면서 `tasty debug …`로 호출할 수 없는 메서드다.
 위 release 메서드 목록과는 빌드 조건이 달라 따로 정리한다.
 
-debug 표 기준 총 14개.
+debug 표 기준 총 15개.
 
 | 이유 | debug 메서드 | 왜 CLI 가 없나 |
 |---|---|---|
 | 윈도우 시험 | `debug.display.attach` · `debug.display.detach` · `debug.display.open` · `debug.display.close` · `debug.display.delete` | 통합 시험에서 윈도우 연결과 수명 주기를 재현하는 디버그 제어다 |
 | 윈도우 시험 | `debug.display.kept` · `debug.display.relations` · `debug.display.pin` · `debug.display.unpin` | 통합 시험에서 보존한 윈도우와 연결 관계, 선택 고정을 제어하고 관찰한다 |
+| 순서 시험 | `debug.intent.hold_completions` | 통합 시험에서 구조 변경의 완료와 사용자 조작의 순서를 정하는 디버그 제어다 |
 | 복원 시험 | `debug.layout.loading` | 시험 하네스가 레이아웃 복원 진행 상태를 관찰한다 |
 | 사용자 행동 | `system.shutdown` | 호스트 종료는 사용자가 직접 하는 동작이다. debug IPC 에 local 전용으로만 있고 CLI 진입점은 두지 않는다 |
 | 사용자 행동 | `window.focus` · `view.focus` | 포커스 전환은 사용자의 단축키/마우스 영역이다([포커스 정책](../design/policies/focus.md)). debug IPC 에 재현 수단이 있는 것과, 그것을 CLI 한 줄로 상시 노출하는 것은 다르다 |

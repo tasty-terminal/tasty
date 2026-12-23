@@ -390,7 +390,7 @@ event bus 두 건은 매니저를 **메타데이터 층까지만** 세운다 —
 | `debug.close_workspace` · `debug.switch_workspace` · `debug.switch_tab` | 워크스페이스 닫기와 워크스페이스·탭 전환을 재현한다 |
 | `debug.surface.set_display_mode` | surface 표시 모드를 바꾼다 |
 
-#### 없는 것이 정답 (55)
+#### 없는 것이 정답 (56)
 
 | 메서드 | 왜 |
 |--------|-----|
@@ -400,6 +400,7 @@ event bus 두 건은 매니저를 **메타데이터 층까지만** 세운다 —
 | `debug.toast` | 토스트 스택은 창마다 따로 있다. 창이 없다 |
 | `debug.remote_download.*` (3) | 다운로드는 attach 클라이언트 연결로 오가고 받은 파일은 창에서 연다. 헤드리스에는 둘 다 없다 |
 | `debug.webview.history` · `debug.webview.overlay` · `debug.webview.snapshot` | 창마다 있는 네이티브 WebView를 다룬다 |
+| `debug.intent.hold_completions` | 구조 변경의 결과를 창의 선택·포커스에 잇는 처리를 붙잡는다. 이을 창이 없다 |
 | `debug.layout.loading` · `debug.surface.set_empty_reason` | 레이아웃 대기 표시와 빈 자리의 사유를 화면에 재현한다. 그릴 창이 없다 |
 | `debug.window.list` | 메인 창과 보조 창을 `self.view.views` 에서 나열한다. 창이 없다 |
 | `debug.native_menu.answer` | 창이 여는 native 메뉴의 응답이다. 메뉴를 여는 창이 없다 |

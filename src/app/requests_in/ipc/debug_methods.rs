@@ -58,6 +58,11 @@ impl App {
         if cmd.request.method == "debug.inject_egui_clipboard" {
             return self.ipc_handle_debug_egui_clipboard(cmd);
         }
+        // 완료 대기열은 App 의 저널이 가진다.
+        #[cfg(feature = "gui")]
+        if cmd.request.method == "debug.intent.hold_completions" {
+            return self.ipc_handle_debug_intent_hold(cmd);
+        }
         // 보조 창까지 나열하려면 App 의 창 목록이 필요하다.
         #[cfg(feature = "gui")]
         if cmd.request.method == "debug.window.list" {

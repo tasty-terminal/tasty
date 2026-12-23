@@ -22,6 +22,16 @@ fn mem_budget(gib: u32) -> Budget {
     }
 }
 
+/// 바로 성공으로 끝나는 명령. Windows 에는 `true` 실행 파일이 없다.
+fn succeeding_command() -> Vec<String> {
+    let argv: &[&str] = if cfg!(windows) {
+        &["cmd", "/C", "exit", "0"]
+    } else {
+        &["true"]
+    };
+    argv.iter().map(|arg| arg.to_string()).collect()
+}
+
 fn create(mem: &mut dyn MemoryStorage, metadata: serde_json::Value) -> Task {
     create_wanting(mem, metadata, &[])
 }
@@ -41,7 +51,7 @@ fn create_wanting(
         workspace_id: 1,
         name: "build".into(),
         command: TaskCommand::Run {
-            command: vec!["true".into()],
+            command: succeeding_command(),
             cwd: None,
         },
         depends_on: vec![],

@@ -423,8 +423,11 @@ fn cached_settlement_after_retry(typed: bool) {
         assert_ne!(old_id, new_id);
     }
     install(new_id.as_deref());
-    // 취소한 회차의 요소는 handle 을 지우기 전에 반납됐다. 새 회차가 다시 받는다.
-    assert_eq!(crate::pool::fixture::holders(pools, "owned"), ["other"]);
+    // 취소한 회차의 요소는 handle 을 지운 뒤에 반납된다. 러너처럼 그 정리가 끝난 뒤에 새 회차가 다시 받는다.
+    assert_eq!(
+        crate::pool::fixture::holders_after_cleanup(pools, "owned", 1, "p"),
+        ["other"]
+    );
     crate::pool::fixture::task_takes(pools, "owned", 1, "p");
     deliver(delayed, f.service.memory_access());
     f.drain();

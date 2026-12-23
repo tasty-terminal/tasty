@@ -236,6 +236,9 @@ pub(super) struct Commands {
     completed_dividers: Vec<(EngineId, u64, crate::intent::IntentOrigin, JsonRpcResponse)>,
     completed_plugins: Vec<(String, u64, std::sync::Weak<()>, JsonRpcResponse)>,
     completed_intents: Vec<IntentResult>,
+    /// 켜져 있으면 사용자 요청의 완료를 `completed_intents`에 남겨 둔다.
+    #[cfg(all(debug_assertions, feature = "gui"))]
+    hold_user_intents: bool,
     /// 다음 `admit_intent_request`가 가져갈 run. 호출자가 admission 앞뒤로 넣고 비운다.
     intent_completion: Option<u64>,
     completed_live: Vec<(live_resume::Resume, JsonRpcResponse)>,

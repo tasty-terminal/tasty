@@ -1,4 +1,7 @@
 //! Resolve fixed GUI requests and deliver their original live View continuations.
+#[cfg(debug_assertions)]
+mod hold;
+
 use super::*;
 
 #[cfg(feature = "gui")]
@@ -24,7 +27,10 @@ impl crate::app::App {
         self.finish_divider_results();
         self.finish_structural_host_events();
         self.journal.finish_opened_sessions(&self.services);
-        for result in std::mem::take(&mut self.journal.commands.completed_intents) {
+        let completed = std::mem::take(&mut self.journal.commands.completed_intents);
+        #[cfg(debug_assertions)]
+        let completed = self.journal.keep_held_intents(completed);
+        for result in completed {
             self.finish_structural_intent(result);
         }
         self.reconcile_journal_views();

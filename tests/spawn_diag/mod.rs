@@ -1060,8 +1060,9 @@ TU: error: ../src/freedreno/vulkan/tu_knl.cc:387: failed to open device /dev/dri
         #[cfg(windows)]
         let mut cmd = {
             let mut c = std::process::Command::new("cmd");
+            // echo 는 뒤에 오는 리다이렉션 앞의 공백까지 출력하므로 반복문 전체를 묶어 리다이렉션한다.
             c.arg("/C")
-                .arg(format!("for /L %i in (1,1,{n}) do @echo line %i 1>&2"));
+                .arg(format!("(for /L %i in (1,1,{n}) do @echo line %i)1>&2"));
             c
         };
         #[cfg(not(windows))]

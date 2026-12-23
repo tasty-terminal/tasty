@@ -1008,6 +1008,11 @@ pub const DEBUG_METHODS: &[(&str, MethodMeta)] = &[
         "debug.remote_download.cancel",
         local_only(MethodEffect::Idempotent),
     ),
+    // 사용자 구조 변경의 완료 처리를 붙잡았다가 놓는다 — 완료보다 앞선 조작의 순서를 시험에서 정한다. release 미노출.
+    (
+        "debug.intent.hold_completions",
+        local_only(MethodEffect::Idempotent),
+    ),
     // 지정한 레이아웃 범위의 대기 표시와 입력 경계를 검사한다.
     ("debug.layout.loading", local_only(MethodEffect::Idempotent)),
     // plugin 때문에 빈 자리가 된 사유를 채운다 — 사유를 채우는 사용자 경로 전의 화면 재현. release 미노출.

@@ -12,6 +12,8 @@ mod debug_egui_key;
 mod debug_egui_window;
 #[cfg(all(debug_assertions, feature = "gui"))]
 mod debug_input_entry;
+#[cfg(all(debug_assertions, feature = "gui"))]
+mod debug_intent_hold;
 #[cfg(debug_assertions)]
 mod debug_methods;
 #[cfg(all(debug_assertions, feature = "gui"))]

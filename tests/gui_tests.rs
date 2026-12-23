@@ -2018,71 +2018,60 @@ fn surface_ids(inst: &gui_common::GuiTestInstance) -> std::collections::BTreeSet
         .collect()
 }
 
-/// surface 가 든 pane(`surface.list` 의 `pane_id`).
-fn surface_pane(inst: &gui_common::GuiTestInstance, surface: u64) -> Option<u64> {
-    inst.call("surface.list", json!({}))
-        .as_array()
-        .cloned()
-        .unwrap_or_default()
-        .iter()
-        .find(|s| s["id"].as_u64() == Some(surface))
-        .and_then(|s| s["pane_id"].as_u64())
+/// 사용자가 낸 구조 변경의 완료 처리를 붙잡거나(`true`) 놓는다(`false`).
+fn hold_completions(inst: &gui_common::GuiTestInstance, hold: bool) {
+    inst.call("debug.intent.hold_completions", json!({ "hold": hold }));
 }
 
-/// 새 탭(Alt+T) 요청 하나와 그 생성이 끝나기 전의 누름 하나(`press`, 없으면 누르지 않음). 반환은
-/// (누르기 직전 새 surface 가 이미 있었는지, 누름 직후 포커스, 생성이 끝나고 1초 뒤 포커스, 새 surface).
+/// 처리되지 않은 사용자 완료가 `count` 개가 될 때까지 기다린다.
+fn wait_for_held_completions(inst: &gui_common::GuiTestInstance, count: u64) {
+    let mut held = None;
+    assert!(
+        tasty_utils::test_wait::holds_by_every(
+            Instant::now() + Duration::from_secs(10),
+            Duration::from_millis(20),
+            |_| {
+                held = inst.call("debug.intent.hold_completions", json!({}))["held"].as_u64();
+                held == Some(count)
+            }
+        ),
+        "처리되지 않은 완료가 {count}개가 되지 않았다: {held:?} {}",
+        inst.diag_tail()
+    );
+}
+
+/// 새 탭(Alt+T)의 완료 처리를 붙잡은 동안 `press` 를 누르고(없으면 누르지 않음) 놓는다. 반환은
+/// (누름 직후 포커스, 완료를 처리한 뒤 포커스, 새 surface).
 fn late_new_tab_with_press(
     inst: &mut gui_common::GuiTestInstance,
     press: Option<u64>,
-) -> (bool, Option<u64>, Option<u64>, u64) {
+) -> (Option<u64>, Option<u64>, u64) {
     let before = surface_ids(inst);
-    // press_alt waits after the chord. That wait can exceed the entire creation, so send
-    // the chord directly and use the new tab's pane below to verify event ordering.
-    use enigo::{Direction, Keyboard};
-    let previous = inst.last_tab_request();
-    inst.enigo.key(Key::Alt, Direction::Press).unwrap();
-    inst.enigo.key(Key::Unicode('t'), Direction::Click).unwrap();
-    inst.enigo.key(Key::Alt, Direction::Release).unwrap();
-    // The IPC press must follow dispatch of this specific X key. An early press can
-    // otherwise precede capture of the navigation generation even in the same pane.
-    assert!(
-        tasty_utils::test_wait::holds_by_every(
-            Instant::now() + Duration::from_secs(4),
-            Duration::from_millis(1),
-            |_| inst
-                .last_tab_request()
-                .is_some_and(|line| Some(&line) != previous.as_ref())
-        ),
-        "missing Alt+T dispatch {}",
-        inst.diag_tail()
-    );
-    let existed = surface_ids(inst).len() > before.len();
+    hold_completions(inst, true);
+    inst.press_alt(Key::Unicode('t'));
+    wait_for_held_completions(inst, 1);
+    let created = *surface_ids(inst)
+        .difference(&before)
+        .next()
+        .expect("the new tab's surface");
     if let Some(target) = press {
         inst.inject_mouse(target, 0.5, 0.5, "press", 0);
         inst.inject_mouse(target, 0.5, 0.5, "release", 0);
     }
     let after_press = inst.debug_focused_surface();
-    let deadline = Instant::now() + Duration::from_secs(10);
-    let created = loop {
-        let now = surface_ids(inst);
-        if let Some(new) = now.difference(&before).next() {
-            break *new;
-        }
-        assert!(Instant::now() < deadline, "새 탭이 10초 안에 생기지 않았다");
-        tasty_utils::time::sleep(Duration::from_millis(20));
-    };
-    tasty_utils::time::sleep(Duration::from_secs(1));
-    (existed, after_press, inst.debug_focused_surface(), created)
+    hold_completions(inst, false);
+    wait_for_held_completions(inst, 0);
+    (after_press, inst.debug_focused_surface(), created)
 }
 
-/// 기점 측정(계획 §5.2 E2-8, 늦게 끝난 새 탭과 그 사이 사용자 누름): Given 같은 workspace 의 두 pane 의 surface
-/// A(포커스)·B 와 B 의 출력 부하, When Alt+T 직후 생성이 끝나기 전에 B 를 누르면, Then 생성이 끝난 뒤에도 포커스는 B 다. 대조: 누름이 없으면 새 탭이
+/// 늦게 끝난 새 탭과 그 사이의 사용자 누름: Given 같은 workspace 의 두 pane 의 surface A(포커스)·B, When Alt+T 로 만든
+/// 탭의 완료를 처리하기 전에 B 를 누르면, Then 완료를 처리한 뒤에도 포커스는 B 다. 대조: 누름이 없으면 새 탭이
 /// 포커스를 받는다. 이미 포커스인 A 를 누르는 장면은 선택이 바뀌지 않아 완료 처리의 선택 세대 비교
 /// (`activate_completed_intent`)를 통과한다. 그 장면의 끝 포커스는 정책 판단 거리라 단정하지 않는다.
 #[test]
 #[ignore]
 fn late_new_tab_and_an_intervening_press_baseline() {
-    let mut inst = gui_common::GuiTestInstance::spawn_with_intent_log(true);
+    let mut inst = gui_common::GuiTestInstance::spawn();
     let initial_ws = inst.ui_state().workspace_count;
     inst.press_alt(Key::Unicode('n'));
     inst.wait_for_ui("ws created", Duration::from_secs(3), |s| {
@@ -2105,57 +2094,30 @@ fn late_new_tab_and_an_intervening_press_baseline() {
         "IPC split keeps the focus"
     );
 
-    let mut rows = Vec::new();
     for (label, press) in [("none", None), ("other", Some(b)), ("same", Some(a))] {
-        // 성립한 회차가 둘이 되거나 12회를 채우면 멈춘다(누름 없는 대조는 6회).
-        let limit = if press.is_none() { 6 } else { 12 };
-        let mut held = 0;
-        for _ in 0..limit {
-            if held == 2 {
-                break;
+        // 장면마다 A 에서 시작한다.
+        inst.inject_mouse(a, 0.5, 0.5, "press", 0);
+        inst.inject_mouse(a, 0.5, 0.5, "release", 0);
+        settle();
+        assert_eq!(inst.debug_focused_surface(), Some(a));
+        let (after_press, end, created) = late_new_tab_with_press(&mut inst, press);
+        match label {
+            "none" => {
+                assert_eq!(
+                    after_press, None,
+                    "완료 전에는 새 탭의 대기 자리가 선택돼 있다"
+                );
+                assert_eq!(end, Some(created), "대조: 누름이 없으면 새 탭이 포커스");
             }
-            // 장면마다 A 에서 시작한다.
-            inst.inject_mouse(a, 0.5, 0.5, "press", 0);
-            inst.inject_mouse(a, 0.5, 0.5, "release", 0);
-            settle();
-            assert_eq!(inst.debug_focused_surface(), Some(a));
-            // 생성이 늦게 끝나도록 B 터미널에 출력 부하를 건다.
-            inst.call(
-                "surface.send",
-                json!({ "surface_id": b, "text": "seq 1 300000\r" }),
-            );
-            tasty_utils::time::sleep(Duration::from_millis(300));
-            let (existed, after_press, end, created) = late_new_tab_with_press(&mut inst, press);
-            // 새 탭이 A 의 pane 에 생겼으면 Alt+T 를 누름보다 먼저 처리했다. B 의 pane 이면 키보다 IPC 누름이
-            // 먼저 처리된 회차라 장면이 성립하지 않는다.
-            let in_a_pane = surface_pane(&inst, created) == surface_pane(&inst, a);
-            let skipped = existed || !in_a_pane;
-            held += usize::from(!skipped);
-            rows.push((label, skipped, after_press, end, created));
-            inst.call("surface.close", json!({ "surface_id": created }));
-            settle();
-        }
-    }
-    // 두째 값은 장면이 성립하지 않은 회차(누르기 전에 생성이 끝났거나 키를 누름 뒤에 처리했다)다.
-    for (label, skipped, after_press, end, created) in &rows {
-        match *label {
-            "none" => assert_eq!(
-                *end,
-                Some(*created),
-                "대조: 누름이 없으면 새 탭이 포커스: {rows:?}"
-            ),
-            "other" if !skipped => {
-                assert_eq!(*after_press, Some(b), "누름 직후 포커스는 B: {rows:?}");
-                assert_eq!(*end, Some(b), "생성 전의 B 누름이 이긴다: {rows:?}");
+            "other" => {
+                assert_eq!(after_press, Some(b), "누름 직후 포커스는 B");
+                assert_eq!(end, Some(b), "완료 전의 B 누름이 이긴다");
             }
             _ => {}
         }
+        inst.call("surface.close", json!({ "surface_id": created }));
+        settle();
     }
-    assert!(
-        rows.iter()
-            .any(|(label, skipped, ..)| *label == "other" && !skipped),
-        "생성 전에 누른 회차가 하나도 없어 장면이 성립하지 않았다: {rows:?}"
-    );
 
     inst.press_alt_shift(Key::Unicode('w'));
     inst.wait_for_ui("ws closed", Duration::from_secs(3), |s| {
