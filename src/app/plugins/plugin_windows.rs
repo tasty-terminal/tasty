@@ -12,6 +12,41 @@ use winit::{
 
 type Key = (String, String);
 
+/// 플러그인이 선언한 창. 창 스레드가 멈춘 동안에는 세션 스레드가 넘겨받아 선언을 적는다.
+#[derive(Default)]
+pub(in super::super) struct Declarations(HashMap<Key, (Declaration, PendingPluginCall)>);
+
+impl Declarations {
+    /// `window.declare` 하나를 검사해 적는다. 창을 만들거나 찾지 않는다.
+    pub(in super::super) fn declare(
+        &mut self,
+        manager: Option<&crate::plugin::PluginManager>,
+        call: &PendingPluginCall,
+    ) -> Result<(), String> {
+        let key = declared_key(call)?;
+        let decl: Declaration =
+            serde_json::from_value(call.params.clone()).map_err(|e| e.to_string())?;
+        decl.validate()?;
+        if !manager.is_some_and(|mgr| {
+            mgr.packages().iter().any(|p| {
+                p.manifest.id == call.plugin_id
+                    && p.manifest.surface_kinds.iter().any(|k| k.kind == decl.kind)
+            })
+        }) {
+            return Err("plugin does not declare this surface kind".into());
+        }
+        let mut binding = call.clone();
+        binding.params = Value::Null;
+        self.0.insert(key, (decl, binding));
+        Ok(())
+    }
+}
+
+fn declared_key(call: &PendingPluginCall) -> Result<Key, String> {
+    let id = call.params["id"].as_str().ok_or("missing window id")?;
+    Ok((call.plugin_id.clone(), id.to_owned()))
+}
+
 #[derive(Clone)]
 pub(in super::super) struct Request {
     key: Key,
@@ -39,7 +74,7 @@ impl Request {
 
 #[derive(Default)]
 pub(in super::super) struct Book {
-    declarations: HashMap<Key, (Declaration, PendingPluginCall)>,
+    pub(in super::super) declarations: Declarations,
     queued: HashMap<u64, Request>,
     open: HashMap<WindowId, (Key, Option<WindowId>)>,
     pub(in super::super) creating: Option<Request>,
@@ -97,6 +132,7 @@ impl App {
         };
         self.plugin_windows
             .declarations
+            .0
             .insert(key.clone(), (decl, call.clone()));
         self.queue_plugin_window(key, json!({}), None, false, Some(call))
             .expect("the declared window is queued");
@@ -176,29 +212,14 @@ impl App {
         }
     }
     fn route_plugin_window(&mut self, call: &PendingPluginCall) -> Result<Option<Value>, String> {
-        let id = call.params["id"].as_str().ok_or("missing window id")?;
-        let key = (call.plugin_id.clone(), id.to_owned());
+        let key = declared_key(call)?;
         match call.method.as_str() {
-            "window.declare" => {
-                let decl: Declaration =
-                    serde_json::from_value(call.params.clone()).map_err(|e| e.to_string())?;
-                decl.validate()?;
-                if !self.plugin_manager.as_ref().is_some_and(|mgr| {
-                    mgr.packages().iter().any(|p| {
-                        p.manifest.id == call.plugin_id
-                            && p.manifest.surface_kinds.iter().any(|k| k.kind == decl.kind)
-                    })
-                }) {
-                    return Err("plugin does not declare this surface kind".into());
-                }
-                let mut binding = call.clone();
-                binding.params = Value::Null;
-                self.plugin_windows
-                    .declarations
-                    .insert(key, (decl, binding));
-            }
+            "window.declare" => self
+                .plugin_windows
+                .declarations
+                .declare(self.plugin_manager.as_ref(), call)?,
             "window.undeclare" => {
-                self.plugin_windows.declarations.remove(&key);
+                self.plugin_windows.declarations.0.remove(&key);
             }
             "window.open" => {
                 let origin = call.params.get("origin_request_id").and_then(Value::as_u64);
@@ -263,6 +284,7 @@ impl App {
         let (decl, binding) = self
             .plugin_windows
             .declarations
+            .0
             .get(&key)
             .ok_or("window not declared")?;
         if !self
@@ -331,6 +353,7 @@ impl App {
         let valid = self
             .plugin_windows
             .declarations
+            .0
             .get(&request.key)
             .is_some_and(|(current, binding)| {
                 *current == request.decl
@@ -470,6 +493,7 @@ impl App {
     pub(crate) fn close_plugin_windows(&mut self, plugin: &str) {
         self.plugin_windows
             .declarations
+            .0
             .retain(|key, _| key.0 != plugin);
         self.plugin_windows.queued.retain(|_, r| r.key.0 != plugin);
         let ids: Vec<_> = self

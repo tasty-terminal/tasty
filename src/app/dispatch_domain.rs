@@ -310,6 +310,41 @@ impl App {
         Ok(())
     }
 
+    /// 창 스레드가 멈춘 동안 접수해 이미 회신한 설정 변경을 적용한다. 창의 Intent 큐를 거치지 않으므로 그 창이 닫히거나
+    /// 프레임을 기다리느라 큐를 멈춰도 적용된다.
+    pub(in crate::app) fn apply_accepted_change(
+        &mut self,
+        id: crate::runtime::engine::engine_session::EngineId,
+        accepted: crate::ipc::handler::Accepted,
+    ) {
+        for dispatched in accepted.into_intents() {
+            let Intent::Domain(intent) = dispatched.body else {
+                unreachable!("an accepted reply holds domain intents only");
+            };
+            let Some(mut engine) = self.engines.get_mut(id) else {
+                tracing::error!(?id, "the engine that accepted a change is gone");
+                continue;
+            };
+            match self.services.apply_live(&mut engine, intent) {
+                Ok(events) => {
+                    for event in events {
+                        self.handle_core_event(
+                            DispatchSource::Engine(id),
+                            &dispatched.origin,
+                            event,
+                        );
+                    }
+                }
+                Err(error) => crate::intent::report_apply_error(
+                    None,
+                    &dispatched.origin,
+                    crate::intent::FailureContext::General,
+                    &error,
+                ),
+            }
+        }
+    }
+
     /// journal 완료 뒤 요청한 창에서 이어 할 일. 창이 없는 engine이면 없다.
     fn view_continuation(
         &mut self,
@@ -752,11 +787,8 @@ impl App {
         crate::app::attach::attach_heartbeat::apply(&self.services, &new_settings);
         crate::network_nodes::apply(&self.services, &new_settings);
         crate::view::install_redraw_caps(&new_settings.performance);
-        let prev_settings = self
-            .engines()
-            .windowed_and_parked()
-            .next()
-            .map(|e| &e.runtime.settings);
+        // 첫 창을 만드는 중이면 임시 engine뿐이다.
+        let prev_settings = self.engines().all().next().map(|e| &e.runtime.settings);
         let prev_appearance = prev_settings.map(|s| s.appearance.clone());
         let prev_language = prev_settings.map(|s| s.general.language.clone());
         let content_restore_turned_off = prev_settings

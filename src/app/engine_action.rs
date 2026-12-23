@@ -50,6 +50,10 @@ pub(crate) enum SettingsPatch {
     ExplorerMode(String),
     SuppressMouseHint(String),
     DisableMouseCapture(String),
+    /// 테마를 이 id로 바꾼다.
+    Theme(&'static str),
+    /// 단축키 도움말의 자리와 크기.
+    ModifierHint(egui::Rect),
 }
 impl SettingsPatch {
     pub(crate) fn apply(&self, settings: &mut crate::settings::Settings) {
@@ -80,6 +84,13 @@ impl SettingsPatch {
             }
             Self::DisableMouseCapture(name) => {
                 add_app_pattern(&mut settings.general.mouse_capture_blacklist, name)
+            }
+            Self::Theme(id) => tasty_themes::apply_theme(&mut settings.appearance, id),
+            Self::ModifierHint(rect) => {
+                use tasty_type_geometry::length::LogicalPx;
+                settings.modifier_hint.pos = Some((LogicalPx(rect.left()), LogicalPx(rect.top())));
+                settings.modifier_hint.size =
+                    Some((LogicalPx(rect.width()), LogicalPx(rect.height())));
             }
         }
     }

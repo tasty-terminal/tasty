@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::state::tests::test_state;
+use tasty_type_geometry::length::LogicalPx;
 
 const ID: PopupId = MODIFIER_HINT_POPUP_ID;
 
@@ -13,6 +14,19 @@ fn hold_ctrl_long(state: &mut MainViewState) {
     state
         .modifier_hint
         .debug_backdate(std::time::Duration::from_millis(5000));
+}
+
+/// 저장 요청을 지금 설정에 적용한 결과. 요청은 도움말 값만 담아, 그 사이에 바뀐 다른 설정을 되돌리지 않는다.
+fn saved_by(
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
+    intent: &crate::intent::DispatchedIntent,
+) -> crate::settings::Settings {
+    let crate::intent::Intent::PatchSettings(patch) = &intent.body else {
+        panic!("expected PatchSettings, got {:?}", intent.body);
+    };
+    let mut settings = engine.settings.clone();
+    patch.apply(&mut settings);
+    settings
 }
 
 enum Pointer {
@@ -88,7 +102,7 @@ fn frame_output(
             &[],
         );
         state.popups = popups;
-        persist_released(state, engine, &drawn.released);
+        persist_released(state, &drawn.released);
         layers = drawn.layers.into_iter().map(|(_, layer)| layer).collect();
     });
     output.textures_delta.clear();
@@ -209,11 +223,7 @@ fn dragging_the_hint_persists_geometry_on_release() {
         assert_eq!(hint_rect(&state), moved, "grabbed {dx}px into the strip");
         let intents = state.take_pending_intents();
         assert_eq!(intents.len(), 1, "grabbed {dx}px into the strip");
-        let crate::intent::Intent::Domain(crate::app::command::DomainIntent::UpdateSettings(saved)) =
-            &intents[0].body
-        else {
-            panic!("expected UpdateSettings, got {:?}", intents[0].body);
-        };
+        let saved = saved_by(&read, &intents[0]);
         assert_eq!(
             saved.modifier_hint.pos,
             Some((LogicalPx(moved.left()), LogicalPx(moved.top())))
@@ -354,11 +364,7 @@ fn dragging_the_grip_resizes_the_hint_over_its_scrollbar() {
     assert_eq!(hint_rect(&state), resized);
     let intents = state.take_pending_intents();
     assert_eq!(intents.len(), 1);
-    let crate::intent::Intent::Domain(crate::app::command::DomainIntent::UpdateSettings(saved)) =
-        &intents[0].body
-    else {
-        panic!("expected UpdateSettings, got {:?}", intents[0].body);
-    };
+    let saved = saved_by(&read, &intents[0]);
     assert_eq!(
         saved.modifier_hint.size,
         Some((LogicalPx(resized.width()), LogicalPx(resized.height())))

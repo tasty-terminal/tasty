@@ -44,6 +44,7 @@ fn calls() -> Vec<(&'static str, Value)> {
         ),
         ("popup.show", json!({})),
         ("banner.open", json!({})),
+        ("window.declare", json!({})),
         ("window.open", json!({})),
         ("settings.initialize_input_rule", json!({})),
         ("workspace.create", json!({})),

@@ -117,11 +117,11 @@ pub fn draw_status_bar(
                 } else {
                     tasty_themes::BUILTIN_LATTE_ID
                 };
-                let mut new_settings = engine.settings.clone();
-                tasty_themes::apply_theme(&mut new_settings.appearance, target);
                 state.dispatch_intent(
-                    crate::app::command::DomainIntent::UpdateSettings(new_settings)
-                        .from_user_menu("status_bar.theme_toggle"),
+                    crate::intent::Intent::PatchSettings(
+                        crate::app::engine_action::SettingsPatch::Theme(target),
+                    )
+                    .from_user_menu("status_bar.theme_toggle"),
                 );
             }
         }

@@ -707,15 +707,7 @@ impl App {
             );
         }
 
-        let latest = self.services.latest_settings();
-        let submitted = latest.is_some();
-        let settings = settings_for_new_engine(latest, crate::settings::Settings::load);
-        let (settings, invalid_theme_name, changed) =
-            normalize_window_settings(settings, submitted);
-        if changed {
-            self.services
-                .submit_settings_save(settings.clone(), None, None);
-        }
+        let (settings, invalid_theme_name) = self.new_window_settings();
         let gpu = match self.create_gpu_state(window.clone(), &settings.appearance) {
             Ok(g) => g,
             Err(e) => {
@@ -727,6 +719,9 @@ impl App {
                 ));
             }
         };
+        // GPU를 만드는 동안 접수한 설정 변경은 이미 적용됐다. 앞서 읽은 사본으로 engine을 만들면 그 변경이 빠진다.
+        let (settings, invalid_again) = self.new_window_settings();
+        let invalid_theme_name = invalid_theme_name.or(invalid_again);
 
         let parked = match display {
             None if plugin.is_some() => None,
@@ -821,6 +816,20 @@ impl App {
         self.apply_pending_external_activation(window_id);
         tracing::info!("created new window {window_id:?} ({origin:?})");
         Ok(window_id)
+    }
+
+    /// 새 창에 쓸 설정과, 테마를 찾지 못해 바꿨으면 그 테마 이름. 바꾼 값은 저장한다.
+    fn new_window_settings(&mut self) -> (crate::settings::Settings, Option<String>) {
+        let latest = self.services.latest_settings();
+        let submitted = latest.is_some();
+        let settings = settings_for_new_engine(latest, crate::settings::Settings::load);
+        let (settings, invalid_theme_name, changed) =
+            normalize_window_settings(settings, submitted);
+        if changed {
+            self.services
+                .submit_settings_save(settings.clone(), None, None);
+        }
+        (settings, invalid_theme_name)
     }
 
     /// 사용자 요청 실패는 기존 MainView에 알리고, 에이전트 요청 실패는 반환 문자열로만 돌려준다.

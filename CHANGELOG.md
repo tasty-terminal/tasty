@@ -77,6 +77,7 @@
 
 - `tasty agent task-reduce`의 custom 전략이 셸 명령을 실행하는 동안 창과 다른 명령이 멈추던 것을 고쳤다. 끝나지 않는 명령을 적어도 Tasty는 계속 응답한다.
 - `reduce` [task 정의](docs/dev-guide/agent-runner.md#task-실행-요청)를 저장할 수 있다. 합칠 레코드를 입력으로 받으며, `inputs`와 `input_schema`는 적을 수 없다.
+- Tasty를 시작한 직후 화면이 멈추면, 플러그인이 [창을 선언](docs/dev-guide/plugin-development.md)하거나 입력 기본값을 등록하는 요청 뒤에 온 외부 요청이 화면이 풀릴 때까지 답을 받지 못하던 문제를 고쳤다. 복원한 터미널에 보낸 첫 입력도 여기에 걸렸다.
 - Windows에서 task의 실행이 끝난 직후 다른 러너가 그 결과를 확인하면, 결과를 거두는 중인데도 결과 불명으로 끝낼 수 있던 문제를 고쳤다.
 - 활성 탭이 아닌 탭에 포인터를 올려 [닫기 버튼](docs/features/workspace-tabs/index.md)을 눌러도 탭이 닫히지 않던 문제를 고쳤다. Explorer 안의 탭도 같다.
 - workspace나 탭을 클릭하거나 우클릭하거나 끄는 순간 그 앞의 workspace나 탭이 닫히면 옆 항목에 실행될 수 있던 문제를 고쳤다. 우클릭은 옆 항목의 [메뉴](docs/dev-guide/context-menu.md#여는-시점과-소유자)를 열었고, 탭의 닫기 버튼은 옆 탭을 닫았다. 이제 누른 항목이 먼저 닫히면 옆 항목에는 아무 일도 하지 않는다.

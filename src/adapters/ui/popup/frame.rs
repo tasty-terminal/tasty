@@ -311,7 +311,6 @@ pub(crate) fn draw_popup_layer(
     };
     crate::adapters::ui::overlays::modifier_hint_overlay::persist_released(
         state,
-        engine,
         &draw_result.released,
     );
     for iid in dispatch_unfocused {

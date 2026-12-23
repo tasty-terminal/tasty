@@ -49,7 +49,7 @@
 
 실제 키 상태는 winit `ModifiersChanged`에서만 읽는다. `held: Option<Combo>`는 네 보조키 상태를 보관하고 `update_hold`는 조합이 바뀌면 다시 그리도록 알린다. 창 포커스를 잃으면 비운다. `reveal_delay_ms`는 Theme의 `modhint_hold_delay()`와 `motion_hold_reveal_shift()`를 사용하며, 후자의 1200ms는 대응 디자인 토큰이 없어 수기 접근자에 남아 있다.
 
-위치와 크기는 `ModifierHintSettings`의 `pos`·`size`(`Option<(LogicalPx, LogicalPx)>`, 기본 None)에 저장한다. 기본 크기는 180×400, 최소는 180×240이다. 사용자가 옮기거나 크기를 바꿀 때 UpdateSettings로 저장하며 여러 창에서는 마지막 저장값을 사용한다. 창 축소로 화면 밖이 돼도 저장값은 바꾸지 않고 그릴 때 경계를 제한한다.
+위치와 크기는 `ModifierHintSettings`의 `pos`·`size`(`Option<(LogicalPx, LogicalPx)>`, 기본 None)에 저장한다. 기본 크기는 180×400, 최소는 180×240이다. 사용자가 옮기거나 크기를 바꿀 때 이 두 값만 `PatchSettings`로 저장하며 여러 창에서는 마지막 저장값을 사용한다. 창 축소로 화면 밖이 돼도 저장값은 바꾸지 않고 그릴 때 경계를 제한한다.
 
 ## 인터페이스
 

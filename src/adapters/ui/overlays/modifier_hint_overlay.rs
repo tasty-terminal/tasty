@@ -9,7 +9,6 @@
 use std::time::Instant;
 
 use tasty_type_appearance::theme::Theme;
-use tasty_type_geometry::length::LogicalPx;
 
 use super::super::input::shortcuts::modifier_hint::{
     Combo, HintRole, HintRowSource, HintSection, binding_leaf, build_hint_sections,
@@ -306,7 +305,6 @@ pub(crate) fn sync(
 /// 다른 창과 공유하며 마지막 저장값이 남는다.
 pub(crate) fn persist_released(
     state: &mut MainViewState,
-    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
     released: &[(PopupInstanceId, egui::Rect)],
 ) {
     let Some(rect) = released
@@ -322,12 +320,11 @@ pub(crate) fn persist_released(
     else {
         return;
     };
-    let mut new_settings = engine.settings.clone();
-    new_settings.modifier_hint.pos = Some((LogicalPx(rect.left()), LogicalPx(rect.top())));
-    new_settings.modifier_hint.size = Some((LogicalPx(rect.width()), LogicalPx(rect.height())));
     state.dispatch_intent(
-        crate::app::command::DomainIntent::UpdateSettings(new_settings)
-            .from_user_menu("modifier_hint.geometry"),
+        crate::intent::Intent::PatchSettings(
+            crate::app::engine_action::SettingsPatch::ModifierHint(rect),
+        )
+        .from_user_menu("modifier_hint.geometry"),
     );
 }
 

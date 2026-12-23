@@ -643,6 +643,10 @@ impl App {
         font: Option<crate::gpu::BootFont>,
         theme_runtime: Option<tasty_themes::ThemeRuntime>,
     ) -> anyhow::Result<GpuState> {
+        #[cfg(test)]
+        if let Some(before) = self.during_present.take() {
+            before(self)();
+        }
         let instance = Arc::clone(&self.gpu_instance);
         // 첫 창은 CoreState보다 먼저 만들어질 수 있어 없으면 기본 휠 거리를 사용한다.
         let wheel_line_scroll = self

@@ -1054,6 +1054,10 @@ fn closing_a_hidden_owner_retires_its_expanded_plugin_descendants_once() {
 }
 
 #[cfg(target_os = "linux")]
+#[path = "plugin_lent_tests.rs"]
+mod lent_tests;
+
+#[cfg(target_os = "linux")]
 #[path = "plugin_halt_tests.rs"]
 mod halt_tests;
 

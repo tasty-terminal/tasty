@@ -89,6 +89,8 @@ struct Domain {
     blocked: bool,
     plugin_calls_resumed: bool,
     tool_registry_dirty: bool,
+    window_declarations: super::plugins::plugin_windows::Declarations,
+    accepted: plugin::AcceptedChanges,
     window_calls: ipc::WindowCalls,
     effects: Vec<(
         crate::runtime::engine::engine_session::EngineId,
@@ -383,6 +385,8 @@ impl super::App {
             blocked: false,
             plugin_calls_resumed: false,
             tool_registry_dirty: false,
+            window_declarations: std::mem::take(&mut self.plugin_windows.declarations),
+            accepted: Vec::new(),
             window_calls: std::mem::take(&mut self.native_calls),
             effects: Vec::new(),
         };
@@ -439,10 +443,16 @@ impl super::App {
             crate::shortcuts::send_app_event(&self.view.proxy, crate::AppEvent::JournalReady);
         }
         self.gate_queue = domain.gates;
+        self.plugin_windows.declarations = domain.window_declarations;
         self.receive_domain_results(domain.waiting, domain.window_calls, domain.effects);
         self.plugin_calls_resumed |= domain.plugin_calls_resumed;
         if domain.tool_registry_dirty {
             self.refresh_tool_registry();
+        }
+        // The caller has not looked at the domain yet, so no window event or request can run
+        // before an already acknowledged change.
+        for (engine, accepted) in domain.accepted {
+            self.apply_accepted_change(engine, accepted);
         }
     }
 
