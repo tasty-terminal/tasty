@@ -36,14 +36,24 @@ pub fn pty_drop_totals() -> (Duration, u64) {
 /// Minimum interval between child-alive `try_wait` syscalls.
 pub(crate) const ALIVE_CHECK_INTERVAL: Duration = Duration::from_millis(500);
 
-/// Initial post-EOF wake interval, doubled up to ALIVE_CHECK_INTERVAL until exit is handled.
+/// Initial wake interval after EOF or a child exit, doubled up to ALIVE_CHECK_INTERVAL until exit is handled.
 pub(crate) const EOF_REWAKE_FIRST: Duration = Duration::from_millis(10);
+
+/// How long the reader must have been blocked in an empty pipe, counted from the child's end at the
+/// earliest, before its output counts as read. The Windows console host never reports the end of the
+/// file. In 60 measured runs the last bytes came 8 to 65 ms before the process ended, never after.
+#[cfg(windows)]
+const OUTPUT_QUIET: Duration = Duration::from_millis(50);
+
+/// Upper bound of that wait. Another process in the same console can keep writing.
+#[cfg(windows)]
+const OUTPUT_DRAIN_LIMIT: Duration = Duration::from_secs(1);
 
 /// Throttle interval for OS resize notifications.
 const RESIZE_THROTTLE: Duration = Duration::from_millis(100);
 
 /// reader worker가 읽은 raw byte를 받는 쪽의 계약.
-pub(crate) trait PtyOutput: Send + 'static {
+pub(crate) trait PtyOutput: Send + Sync + 'static {
     /// 읽은 청크를 처리한다. 받는 쪽이 사라졌으면 false를 반환해 reader를 멈춘다.
     fn on_bytes(&self, data: &[u8]) -> bool;
     /// EOF/읽기 오류를 알린다. 이 호출 전에 [`PtyState::reader_eof`]가 설정된다.
@@ -138,6 +148,9 @@ pub struct PtyState {
     pub(crate) exit_observed: bool,
     pub(crate) reader_eof: Arc<AtomicBool>,
     pub(crate) exit_settled: Arc<AtomicBool>,
+    /// 자식의 끝을 따로 기다리는 스레드가 있으면 `Some`이고, 남은 출력까지 읽었으면 true다. 그 전에는
+    /// 종료를 확정하지 않는다. EOF로 출력의 끝을 아는 Unix는 항상 `None`이다.
+    output_drained: Option<Arc<AtomicBool>>,
     connection: ConnectionLease,
     standalone: Option<StandalonePty>,
     exit: ExitCell,
@@ -153,6 +166,7 @@ impl PtyState {
             exit_observed: false,
             reader_eof: Arc::new(AtomicBool::new(false)),
             exit_settled: Arc::new(AtomicBool::new(false)),
+            output_drained: None,
             connection: ConnectionLease::new(),
             standalone: None,
             exit: Arc::new(Mutex::new(PtyObservation {
@@ -193,6 +207,46 @@ impl PtyRetirement {
 /// spawn 직후 아직 worker를 시작하지 않은 PTY 읽기 끝.
 pub(crate) struct PtyReader(Box<dyn Read + Send>);
 type PreparedIo = (Box<dyn Write + Send>, Box<dyn Read + Send>);
+
+/// reader가 빈 파이프에서 기다리기 시작한 시각. 읽은 청크를 넘기는 동안은 `None`이다.
+#[cfg(windows)]
+fn set_idle_since(cell: &Mutex<Option<Instant>>, since: Option<Instant>) {
+    static POISON_REPORTED: AtomicBool = AtomicBool::new(false);
+    *tasty_utils::poison::recover_mutex(cell.lock(), "PTY reader idle time", &POISON_REPORTED) =
+        since;
+}
+
+/// 자식이 끝난 뒤 reader가 [`OUTPUT_QUIET`] 동안 읽을 것이 없을 때까지, 길어도 [`OUTPUT_DRAIN_LIMIT`]까지
+/// 기다린다.
+#[cfg(windows)]
+fn wait_for_output(idle_since: &Mutex<Option<Instant>>) {
+    static POISON_REPORTED: AtomicBool = AtomicBool::new(false);
+    let ended = Instant::now();
+    while ended.elapsed() < OUTPUT_DRAIN_LIMIT {
+        let idle = *tasty_utils::poison::recover_mutex(
+            idle_since.lock(),
+            "PTY reader idle time",
+            &POISON_REPORTED,
+        );
+        if idle.is_some_and(|since| since.max(ended).elapsed() >= OUTPUT_QUIET) {
+            return;
+        }
+        tasty_utils::time::sleep(Duration::from_millis(5));
+    }
+}
+
+/// 종료를 관측하거나 자원이 무효화되거나 받는 쪽이 사라질 때까지 간격을 늘려 깨운다.
+fn wake_until_settled(output: &impl PtyOutput, settled: &AtomicBool) {
+    let mut gap = EOF_REWAKE_FIRST;
+    loop {
+        output.wake();
+        tasty_utils::time::sleep(gap);
+        if settled.load(Ordering::Acquire) || !output.is_attached() {
+            break;
+        }
+        gap = (gap * 2).min(ALIVE_CHECK_INTERVAL);
+    }
+}
 
 /// OS PTY와 자식 프로세스의 소유자.
 pub struct Pty {
@@ -336,12 +390,20 @@ impl Pty {
     }
 
     /// raw read worker를 시작한다. 청크마다 `output.on_bytes`를 호출하고 EOF 뒤에는
-    /// 종료를 관측하거나 자원이 무효화되거나 받는 쪽이 사라질 때까지 간격을 늘려 깨운다.
+    /// [`wake_until_settled`]로 깨운다. Windows의 콘솔 호스트는 자식이 끝나도 출력 파이프를 닫지 않아
+    /// EOF가 오지 않으므로, 자식 프로세스의 끝과 남은 출력을 따로 기다려 같은 방식으로 깨운다.
     pub(crate) fn start_reader(
         &mut self,
         reader: PtyReader,
         output: impl PtyOutput,
     ) -> std::io::Result<()> {
+        let output = Arc::new(output);
+        #[cfg(windows)]
+        let idle_since = {
+            let idle_since = Arc::new(Mutex::new(None));
+            self.start_exit_waiter(Arc::clone(&output), Arc::clone(&idle_since))?;
+            idle_since
+        };
         let mut reader = reader.0;
         let eof = Arc::clone(&self.state.reader_eof);
         let settled = Arc::clone(&self.state.exit_settled);
@@ -349,7 +411,14 @@ impl Pty {
             move || {
                 let mut buf = [0u8; 8192];
                 loop {
-                    match reader.read(&mut buf) {
+                    #[cfg(windows)]
+                    set_idle_since(&idle_since, Some(Instant::now()));
+                    let read = reader.read(&mut buf);
+                    #[cfg(windows)]
+                    if matches!(read, Ok(n) if n > 0) {
+                        set_idle_since(&idle_since, None);
+                    }
+                    match read {
                         Ok(0) => break,
                         Ok(n) => {
                             if !output.on_bytes(&buf[..n]) {
@@ -362,19 +431,43 @@ impl Pty {
                 // PTY EOF/error: the next observation checks immediately (bypassing the throttle).
                 eof.store(true, Ordering::Release);
                 output.on_eof();
-                // EOF can precede a waitable child exit. Keep waking with increasing intervals
-                // until the exit is observed, the connection is retired, or the receiver is gone.
-                let mut gap = EOF_REWAKE_FIRST;
-                loop {
-                    output.wake();
-                    tasty_utils::time::sleep(gap);
-                    if settled.load(Ordering::Acquire) || !output.is_attached() {
-                        break;
-                    }
-                    gap = (gap * 2).min(ALIVE_CHECK_INTERVAL);
-                }
+                // EOF can precede a waitable child exit.
+                wake_until_settled(output.as_ref(), &settled);
             },
         )?);
+        Ok(())
+    }
+
+    /// 자식이 끝나고 reader가 남은 출력을 넘길 때까지 기다렸다가 받는 쪽을 깨우는 스레드. `Drop`도 자식을
+    /// 끝내므로 스레드가 남지 않는다.
+    #[cfg(windows)]
+    fn start_exit_waiter(
+        &mut self,
+        output: Arc<impl PtyOutput>,
+        idle_since: Arc<Mutex<Option<Instant>>>,
+    ) -> std::io::Result<()> {
+        use std::os::windows::io::{AsRawHandle, BorrowedHandle};
+        use windows::Win32::Foundation::HANDLE;
+        use windows::Win32::System::Threading::{INFINITE, WaitForSingleObject};
+
+        let Some(raw) = self.child.as_ref().and_then(|child| child.as_raw_handle()) else {
+            return Ok(());
+        };
+        // SAFETY: `self.child`가 이 호출 동안 핸들을 열어 둔다. 스레드는 복제한 핸들을 소유한다.
+        let process = unsafe { BorrowedHandle::borrow_raw(raw) }.try_clone_to_owned()?;
+        let settled = Arc::clone(&self.state.exit_settled);
+        let drained = Arc::new(AtomicBool::new(false));
+        let drained_by_waiter = Arc::clone(&drained);
+        thread::Builder::new()
+            .name("pty-exit".into())
+            .spawn(move || {
+                // SAFETY: 이 스레드가 소유한 프로세스 핸들이고 기다리는 동안 닫지 않는다.
+                unsafe { WaitForSingleObject(HANDLE(process.as_raw_handle()), INFINITE) };
+                wait_for_output(&idle_since);
+                drained_by_waiter.store(true, Ordering::Release);
+                wake_until_settled(output.as_ref(), &settled);
+            })?;
+        self.state.output_drained = Some(drained);
         Ok(())
     }
 
@@ -454,13 +547,19 @@ impl Pty {
     }
 
     /// 자식 종료를 관측한다. 이번 호출에서 처음 종료를 확인했으면 true다.
-    /// `try_wait`는 ALIVE_CHECK_INTERVAL마다 한 번이며 reader EOF 뒤에는 즉시 확인한다.
+    /// `try_wait`는 ALIVE_CHECK_INTERVAL마다 한 번이며 출력이 끝난 뒤에는 즉시 확인한다. 끝을 기다리는 스레드가
+    /// 있으면 남은 출력을 읽기 전에는 종료로 보지 않는다. 먼저 정리하면 마지막 출력을 버리기 때문이다.
     pub fn observe_exit(&mut self) -> bool {
         if self.state.exit_observed {
             return false;
         }
-        let reader_gone = self.state.reader_eof.load(Ordering::Acquire);
-        if !reader_gone
+        let drained = self
+            .state
+            .output_drained
+            .as_ref()
+            .map(|drained| drained.load(Ordering::Acquire));
+        let output_ended = self.state.reader_eof.load(Ordering::Acquire) || drained == Some(true);
+        if !output_ended
             && self
                 .state
                 .last_alive_check
@@ -469,6 +568,9 @@ impl Pty {
             return false;
         }
         self.state.last_alive_check = Some(Instant::now());
+        if !output_ended && drained == Some(false) {
+            return false;
+        }
         if self.check_alive() {
             return false;
         }

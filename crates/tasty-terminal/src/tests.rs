@@ -2054,6 +2054,102 @@ fn process_exited_eventually_emitted() {
     }
 }
 
+/// 셸이 끝나면 폴링 없이 wake만 받아도 ProcessExited가 나와야 한다. Windows는 이때 EOF가 오지 않는다.
+#[test]
+fn a_shell_exit_is_seen_by_wakes_alone() {
+    let (tx, rx) = std::sync::mpsc::sync_channel::<()>(1);
+    let waker: Waker = Arc::new(move || {
+        // 버퍼(1)가 차 있으면 이미 깨우기 신호가 대기 중이라 이번 실패는 버려도 된다.
+        let _ = tx.try_send(());
+    });
+    let (mut t, mut pty) = spawn_terminal(
+        TerminalConfig {
+            cols: 80,
+            rows: 24,
+            shell: if cfg!(unix) { Some("sh") } else { TEST_SHELL },
+            args: &[],
+            surface_id: 0,
+            working_dir: None,
+            initial_input: Some("exit\r"),
+            extra_env: &[],
+        },
+        waker,
+    )
+    .expect("terminal creation");
+
+    const BUDGET: std::time::Duration = std::time::Duration::from_secs(30);
+    let deadline = std::time::Instant::now() + BUDGET;
+    // holds_by 로 바꾸지 않는다. 기한 뒤 wake 없이 process_pair 를 돌리면 폴링이 종료를 찾아 계약이 약해진다.
+    loop {
+        let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+        assert!(
+            rx.recv_timeout(remaining).is_ok(),
+            "no wake within {BUDGET:?} (child alive: {}) — the shell exit was never driven",
+            pty.check_alive()
+        );
+        process_pair(&mut t, &mut pty);
+        if t.lock_state()
+            .events
+            .iter()
+            .any(|e| matches!(e.kind, TerminalEventKind::ProcessExited))
+        {
+            break;
+        }
+    }
+}
+
+/// 한동안 조용하던 셸이 마지막 줄을 쓰고 바로 끝나도 그 줄을 넘긴 뒤에 종료로 본다. reader가 밀린 상황을
+/// 만들려고 마지막 줄을 종료 확인 간격보다 늦게 넘기고, 다른 까닭으로 온 깨움을 대신해 계속 확인한다.
+#[cfg(windows)]
+#[test]
+fn the_last_line_is_delivered_before_the_exit_is_seen() {
+    use std::sync::Mutex;
+    use std::time::Duration;
+
+    struct SlowReceiver(Arc<Mutex<Vec<u8>>>);
+    impl crate::pty::PtyOutput for SlowReceiver {
+        fn on_bytes(&self, data: &[u8]) -> bool {
+            if String::from_utf8_lossy(data).contains("LAST") {
+                tasty_utils::time::sleep(ALIVE_CHECK_INTERVAL + Duration::from_millis(300));
+            }
+            self.0.lock().expect("received").extend_from_slice(data);
+            true
+        }
+        fn on_eof(&self) {}
+        fn wake(&self) {}
+        fn is_attached(&self) -> bool {
+            true
+        }
+    }
+
+    let (mut pty, reader, sink) = Pty::spawn(&TerminalConfig {
+        cols: 80,
+        rows: 24,
+        shell: TEST_SHELL,
+        args: &["-c", "sleep 1; echo LAST''LINE; exit"],
+        surface_id: 0,
+        working_dir: None,
+        initial_input: None,
+        extra_env: &[],
+    })
+    .expect("pty spawn");
+    // 콘솔 호스트는 시작할 때 커서 위치를 묻고 답을 기다린다.
+    sink.send(b"\x1b[1;1R".to_vec()).expect("writer alive");
+    let received = Arc::new(Mutex::new(Vec::new()));
+    pty.start_reader(reader, SlowReceiver(Arc::clone(&received)))
+        .expect("reader start");
+
+    let deadline = std::time::Instant::now() + Duration::from_secs(30);
+    // 끝난 자식을 거두는 확인이라 기한 뒤에 한 번 더 불러도 된다.
+    assert!(
+        tasty_utils::test_wait::holds_by_every(deadline, Duration::from_millis(5), |_| pty
+            .observe_exit()),
+        "the shell exit was never seen"
+    );
+    let text = String::from_utf8_lossy(&received.lock().expect("received")).into_owned();
+    assert!(text.contains("LASTLINE"), "{text:?}");
+}
+
 /// 자식이 PTY를 닫고 1초 뒤 종료하게 해 EOF가 종료보다 먼저 오는 상황을 만든다.
 /// 폴링 없이 wake만 받아도 ProcessExited가 나와야 한다.
 /// macOS는 자식이 PTY fd를 모두 닫아도 master EOF가 자식 종료와 함께 와서 이 상황을 만들 수 없다.
