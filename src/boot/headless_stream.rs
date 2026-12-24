@@ -355,9 +355,8 @@ fn apply_file_requests(app: &mut App, engine: &mut EngineMut<'_>, outcome: &mut 
                 app.services.memory_access(),
                 &app.services.tasks.cards(),
                 &app.stream_hub,
-                peer,
-                id,
-                workspace,
+                &app.stream_wake.waker(),
+                (peer, id, workspace),
             ) {
                 hops::workflows::fail(peer, id, tasty_ipc::graph_hop::Gap::Gone);
             }

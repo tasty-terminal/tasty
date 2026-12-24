@@ -105,6 +105,7 @@
 ### Fixed
 
 - 상대 머신의 디스크가 느리고 터미널이 많으면, [원격 workspace 만들기](docs/features/remote-attach/index.md)가 상대에는 workspace를 만들고도 답을 받지 못해 실패로 끝나는 일을 줄였다.
+- 헤드리스 Tasty의 workspace를 다른 머신에서 열었을 때 그 머신의 [workflow 실행과 러너 상태](docs/dev-guide/attach-behavior.md#자식-그래프와-workflow-조회)가 5초 뒤 시간 초과로 보이지 않던 문제를 고쳤다.
 - Windows에서 셸이 끝난 뒤에도 탭이나 분할 화면이 10초 넘게 남던 문제를 고쳤다.
 - 다시 시작한 뒤 아직 셸이 뜨지 않은 터미널에 입력을 잇따라 보내면 가끔 [뒤에 보낸 입력이 먼저 들어가던](docs/architecture/index.md) 문제를 고쳤다. `tasty send text`와 플러그인이 보낸 입력, 키보드와 붙여넣기가 모두 온 순서대로 들어간다.
 - 느린 디스크나 응답 없는 네트워크 마운트, 응답 없는 다른 프로그램 때문에 창과 다른 명령이 함께 멈추던 자리를 고쳤다. 터미널을 닫거나 끌 때의 기록 저장, 출력 observer, `pty.spawn`, 스크린샷 저장, 원격 프로필·passkey·hook 설정 읽기, 설정 창의 테마·단축키 가져오기·플러그인 폴더 확인, hub 설치, 탐색기의 경로 확인, OSC 52 클립보드 읽기(X11), 알림음과 Lua 자동실행이 그렇다([메인 루프에서 기다리지 않기](docs/dev-guide/main-loop-waits.md)).

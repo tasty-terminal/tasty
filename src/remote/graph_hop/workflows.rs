@@ -6,6 +6,7 @@ use crate::runtime::engine::engine_access::EngineMut;
 use std::sync::mpsc;
 use std::time::Duration;
 use tasty_ipc::graph_hop::RemoteWorkflows;
+use tasty_ipc::server::IpcWaker;
 use tasty_memory::MemoryStorage;
 use tasty_memory::writer::{MemoryAccess, MemoryRequest, MemoryTicket};
 use tasty_task_runtime::run_card::CardReader;
@@ -88,18 +89,17 @@ fn reply(st: &mut State, peer: Peer, id: u64, result: Result<RemoteWorkflows, Ga
         ));
     }
 }
+/// Starts the read of one request, or answers it when its read has finished. `wake` opens a stream
+/// round, the round both hosts call this from. The headless host has no other reason to call it again.
 pub(crate) fn poll(
     engine: &EngineMut<'_>,
     memory: &MemoryAccess,
     cards: &CardReader,
     hub: &StreamHub,
-    peer: Peer,
-    id: u64,
-    workspace: u32,
+    wake: &IpcWaker,
+    request: (Peer, u64, u32),
 ) -> bool {
-    let Peer::Holder(client, _) = peer else {
-        return false;
-    };
+    let (.., workspace) = request;
     if engine.find_workspace_index_for_id(workspace).is_none() {
         return false;
     }
@@ -111,20 +111,23 @@ pub(crate) fn poll(
         memory,
         move |mem| HostWorkflows::read(mem, &cards, now_ms),
         hub,
-        client,
-        (peer, id, workspace),
+        wake,
+        request,
     )
 }
-/// [`poll`] past its checks that need no lock. `client` is the holder connection of the peer.
+/// [`poll`] past its check that needs no lock.
 fn poll_in(
     st: &mut State,
     engine: &EngineMut<'_>,
     memory: &MemoryAccess,
     mut read: impl FnMut(&mut dyn MemoryStorage) -> Result<HostWorkflows, String> + Send + 'static,
     hub: &StreamHub,
-    client: u32,
+    wake: &IpcWaker,
     (peer, id, workspace): (Peer, u64, u32),
 ) -> bool {
+    let Peer::Holder(client, _) = peer else {
+        return false;
+    };
     let key = (peer, id);
     if st
         .workflows
@@ -153,7 +156,11 @@ fn poll_in(
                 Gap::Gone
             }))
         });
-        let Some(answer) = memory.submit(request).ok().and_then(finish_read) else {
+        let Some(answer) = memory
+            .submit(request)
+            .ok()
+            .and_then(|records| finish_read(records, wake.clone()))
+        else {
             reply(st, peer, id, Err(Gap::Limit));
             return true;
         };
@@ -180,8 +187,8 @@ fn poll_in(
     true
 }
 /// Waits for the read of the records and adds the task definitions, which are files, on a thread of its
-/// own. `None` when the thread did not start.
-fn finish_read(mut records: MemoryTicket) -> Option<mpsc::Receiver<Answer>> {
+/// own, then calls `wake`. `None` when the thread did not start.
+fn finish_read(mut records: MemoryTicket, wake: IpcWaker) -> Option<mpsc::Receiver<Answer>> {
     let (sender, answer) = mpsc::sync_channel(1);
     let mut read = move || {
         let done = records.wait_timeout(READ_LIMIT).ok_or(Gap::Timeout)?;
@@ -196,6 +203,7 @@ fn finish_read(mut records: MemoryTicket) -> Option<mpsc::Receiver<Answer>> {
             if sender.send(read()).is_err() {
                 tracing::debug!("graph workflow read ended after its request");
             }
+            wake();
         });
     match started {
         Ok(_) => Some(answer),
@@ -460,6 +468,10 @@ mod holder_tests {
         let memory = MemoryAccess::inline(storage);
         let mut st = State::default();
         st.router.peers.insert(peer, "mirror".into());
+        let (woken, wakes) = mpsc::channel();
+        let wake: IpcWaker = Arc::new(move || {
+            woken.send(()).ok();
+        });
         let mut ask = |engine: &_, request_id| {
             receive(
                 &mut st,
@@ -478,19 +490,15 @@ mod holder_tests {
                 })
             };
             assert!(poll_in(
-                &mut st, engine, &memory, read, &hub, client, request
+                &mut st, engine, &memory, read, &hub, &wake, request
             ));
-            // 읽기는 따로 도는 스레드가 끝내므로 답이 나올 때까지 다시 묻는다.
-            let deadline = Instant::now() + READ_LIMIT;
-            let answered =
-                tasty_utils::test_wait::holds_by_every(deadline, Duration::from_millis(1), |_| {
-                    let Some(request) = st.workflows.incoming.pop_front() else {
-                        return true;
-                    };
-                    poll_in(&mut st, engine, &memory, read, &hub, client, request);
-                    false
-                });
-            assert!(answered, "the read never finished");
+            // 읽기는 따로 도는 스레드가 끝낸다. 끝났다는 깨움을 받은 뒤 한 번만 더 물으면 답이 나온다.
+            if let Some(request) = st.workflows.incoming.pop_front() {
+                wakes
+                    .recv_timeout(READ_LIMIT)
+                    .expect("the finished read wakes the loop");
+                poll_in(&mut st, engine, &memory, read, &hub, &wake, request);
+            }
             match st.router.outgoing.pop_back() {
                 Some((to, GraphHopMsg::GraphWorkflowResult { result, .. })) if to == peer => result,
                 other => panic!("workflow answer: {other:?}"),
