@@ -223,6 +223,16 @@ IPC dispatch 한 회차의 시간 예산(제품값 16 ms)을 밀리초로 **줄�
 처음 회차에서 한 번 읽는다. debug 격리(`#[cfg(debug_assertions)]`), release 미노출 — release 의
 회차 예산은 늘 제품값이다.
 
+### 메모리 측정값 고정하기 (`TASTY_DEBUG_MEMORY_MIB`)
+
+`TASTY_DEBUG_MEMORY_MIB=<가용>/<전체>`(MiB, 예: `16384/32768`)로 띄우면 장비의 메모리를 재지 않고 그 값을 잰
+값으로 쓴다. 예산을 정한 호스트는 가용 메모리가 진입선 아래면 새 작업을 보류하므로([agent-runner](agent-runner.md)의
+"메모리 압박 보류"), 고정하지 않으면 예산을 쓰는 시험이 그 장비의 남은 메모리에 따라 실패한다. e2e 하네스
+`tests/common`이 띄우는 호스트는 모두 넉넉한 값으로 고정한다. 가용을 진입선 아래로 적으면 보류를 재현할 수 있고,
+시험은 `spawn_with_env`로 값을 바꾼다. 처음 잴 때 한 번 읽고, 모양이 틀린 값은 경고를 남기고 무시한다. 구현은
+`crates/tasty-task-runtime/src/budget/debug_memory.rs`(모듈 선언에 `#[cfg(debug_assertions)]`), debug 격리,
+release 미노출.
+
 ### 문자 주입은 키 주입과 다른 채널이다
 
 egui의 `Event::Text(String)`은 문자를 입력하고 `Event::Key`는 키 동작을 전달한다.

@@ -341,6 +341,7 @@ impl TastyInstance {
             // stderr는 계속 비우고 로그 수준도 제한해 파이프 역압에 자식이 멈추지 않도록 한다.
             .env(spawn_diag::LOG_ENV, spawn_diag::LOG_FILTER)
             .stderr(Stdio::piped());
+        spawn_diag::apply_fixed_memory(&mut command);
         command.envs(extra_env.iter().copied());
         // 시험이 사용자 데스크톱에서 브라우저·파일 관리자를 열지 않도록 기록 모드를 사용한다.
         spawn_diag::apply_os_open_record(&mut command, &isolated_home);
@@ -835,6 +836,7 @@ impl SharedHome {
                 None => command.env_remove(key),
             };
         }
+        spawn_diag::apply_fixed_memory(&mut command);
         spawn_diag::apply_os_open_record(&mut command, &self.root);
         spawn_diag::apply_display_policy(&mut command);
         command

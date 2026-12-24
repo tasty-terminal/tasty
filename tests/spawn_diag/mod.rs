@@ -1766,6 +1766,16 @@ pub fn apply_os_open_record(
     log
 }
 
+/// debug 자식이 재는 메모리를 넉넉한 값으로 고정한다. 예산을 정한 호스트는 가용 메모리가 부족하면 새 작업을
+/// 보류하므로, 고정하지 않으면 시험의 결과가 그 장비의 남은 메모리에 달린다. release는 이 스위치를 사용하지 않는다.
+pub fn apply_fixed_memory(command: &mut std::process::Command) {
+    #[cfg(debug_assertions)]
+    command.env(tasty_task_runtime::budget::debug_memory::ENV, "16384/32768");
+    // 이유: release 자식에는 넘길 값이 없다.
+    #[cfg(not(debug_assertions))]
+    let _ = command;
+}
+
 pub const FAKE_BROWSER_FILE: &str = "os-open-browser.sh";
 
 /// BROWSER를 읽는 Linux·BSD의 webbrowser 경로를 기록용 스크립트로 대체한다.

@@ -10,6 +10,10 @@ pub struct SystemMemory;
 
 impl MemoryProbe for SystemMemory {
     fn read(&self) -> PressureReading {
+        #[cfg(debug_assertions)]
+        if let Some(fixed) = super::debug_memory::fixed() {
+            return fixed;
+        }
         read_system()
     }
 }

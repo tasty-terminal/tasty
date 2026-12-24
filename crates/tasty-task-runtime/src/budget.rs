@@ -12,6 +12,8 @@ use tasty_agent::budget::{
 use tasty_memory::{HOST_OWNER, MemoryStorage};
 
 mod boot;
+#[cfg(debug_assertions)]
+pub mod debug_memory;
 mod memory;
 pub(crate) mod sessions;
 #[cfg(test)]
