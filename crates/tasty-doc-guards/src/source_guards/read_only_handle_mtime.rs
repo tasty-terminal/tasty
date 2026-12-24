@@ -47,6 +47,8 @@ const EXPECTED_MTIME_SITES: &[(&str, usize)] = &[
     // 전역 file 훅 시험이 파일시스템 시각 해상도와 무관하게 변경을 만들려고 쓰기 핸들(write(true))로
     // 수정 시각을 정한다.
     ("src/hook_runtime/tests/global_pending_tests.rs", 1),
+    // git 조회 시험이 내용은 같고 stat 정보만 오래된 index를 만들려고 쓰기 핸들(write(true))로 수정 시각을 정한다.
+    ("crates/tasty-git-core/src/lib.rs", 1),
 ];
 
 fn scan_site_population() -> BTreeMap<String, usize> {

@@ -176,7 +176,7 @@ pub fn collect_worktrees(repo: &Repository, current_workdir: &Path) -> Result<Ve
     }
 
     if let Ok(names) = repo.worktrees() {
-        for name in names.iter().filter_map(|n| n.ok().flatten()) {
+        for name in names.iter().flatten() {
             if let Some((entry, entry_canon)) =
                 linked_worktree_entry(repo, name, &current_canon, &seen_canon)
             {
@@ -280,7 +280,10 @@ pub fn discover_repo(start: &Path) -> Option<Repository> {
 
 pub fn collect_status(repo: &Repository) -> Result<Vec<StatusEntry>> {
     let mut opts = StatusOptions::new();
-    opts.include_untracked(true).recurse_untracked_dirs(true);
+    // 끄지 않으면 libgit2가 stat 정보가 오래된 항목을 고쳐 `.git/index`에 쓴다.
+    opts.include_untracked(true)
+        .recurse_untracked_dirs(true)
+        .update_index(false);
 
     let statuses = repo
         .statuses(Some(&mut opts))
@@ -385,7 +388,12 @@ pub fn collect_diff(repo: &Repository, path: &str) -> Result<DiffData> {
     let head_tree = repo.head().and_then(|r| r.peel_to_tree()).ok();
 
     let mut diff_opts = git2::DiffOptions::new();
-    diff_opts.pathspec(path).context_lines(3);
+    // 끄지 않으면 libgit2가 stat 정보가 오래된 항목을 고쳐 `.git/index`에 쓴다.
+    diff_opts
+        .pathspec(path)
+        .context("diff pathspec is invalid")?
+        .context_lines(3)
+        .update_index(false);
 
     let diff = match &head_tree {
         Some(tree) => repo
@@ -517,6 +525,48 @@ mod tests {
         );
         assert_eq!(log[1].summary, "", "빈 메시지는 빈 문자열: {:?}", log[1]);
         assert_eq!(log[1].author, "test");
+    }
+
+    /// 내용은 같고 stat 정보만 달라진 파일이 있어도 조회가 `.git/index`를 쓰지 않는다.
+    #[test]
+    fn status_and_diff_leave_a_stale_index_untouched() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = Repository::init(tmp.path()).unwrap();
+        let file = tmp.path().join_local("a.txt");
+        std::fs::write(&file, "hello\n").unwrap();
+        let sig = git2::Signature::now("test", "test@example.com").unwrap();
+        let tree_oid = {
+            let mut idx = repo.index().unwrap();
+            idx.add_path(Path::new("a.txt")).unwrap();
+            idx.write().unwrap();
+            idx.write_tree().unwrap()
+        };
+        let tree = repo.find_tree(tree_oid).unwrap();
+        repo.commit(Some("HEAD"), &sig, &sig, "init", &tree, &[])
+            .unwrap();
+
+        std::fs::File::options()
+            .write(true)
+            .open(&file)
+            .unwrap()
+            .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000))
+            .unwrap();
+        let index_path = repo.path().join_local("index");
+        let before = std::fs::read(&index_path).unwrap();
+
+        let status = collect_status(&Repository::open(tmp.path()).unwrap()).unwrap();
+        assert!(status.is_empty(), "내용이 같은 파일: {status:?}");
+        assert!(
+            std::fs::read(&index_path).unwrap() == before,
+            "상태 조회가 index를 썼다"
+        );
+
+        let diff = collect_diff(&Repository::open(tmp.path()).unwrap(), "a.txt").unwrap();
+        assert!(diff.hunks.is_empty(), "내용이 같은 파일: {diff:?}");
+        assert!(
+            std::fs::read(&index_path).unwrap() == before,
+            "diff 조회가 index를 썼다"
+        );
     }
 
     #[test]
