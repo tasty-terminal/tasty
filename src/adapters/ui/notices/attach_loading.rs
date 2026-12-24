@@ -306,23 +306,7 @@ impl NoticeColumnPlace {
 }
 
 fn elapsed_label(seconds: u64) -> String {
-    let part = |key, n: u64| crate::i18n::t_fmt(key, &n.to_string());
-    let padded = |key, n: u64| crate::i18n::t_fmt(key, &format!("{n:02}"));
-    if seconds < 60 {
-        part("attach.pending.seconds", seconds)
-    } else if seconds < 3600 {
-        format!(
-            "{} {}",
-            part("attach.pending.minutes", seconds / 60),
-            padded("attach.pending.seconds", seconds % 60)
-        )
-    } else {
-        format!(
-            "{} {}",
-            part("attach.pending.hours", seconds / 3600),
-            padded("attach.pending.minutes", seconds % 3600 / 60)
-        )
-    }
+    tasty_i18n::elapsed_label(seconds, |key| crate::i18n::t(key).to_owned())
 }
 
 #[cfg(test)]

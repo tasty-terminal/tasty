@@ -215,7 +215,7 @@ impl<'a> Routing<'a> {
             KeyNode::Notice(id) => {
                 self.overlay(node, PopupKeyboard::None, KeyReceiver::Notice(*id))
             }
-            KeyNode::Tutorial => {
+            KeyNode::Tutorial { .. } => {
                 self.overlay(node, PopupKeyboard::None, AttachedNode::Tutorial.receiver())
             }
         }

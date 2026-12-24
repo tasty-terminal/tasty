@@ -494,14 +494,27 @@ fn a_notice_start_takes_its_widget_keys() {
 /// 튜토리얼 말풍선: Esc·Enter·Space는 말풍선, 글자는 PTY 아님.
 #[test]
 fn a_tutorial_start_takes_its_widget_keys() {
-    let path = on(
-        KeyNode::Tutorial,
-        scopes_from(KeyLevel::Window, ScopeContent::None),
-    );
-    for k in [esc(), key(Key::Enter), key(Key::Space)] {
-        assert_eq!(route(&path, k, &[]), KeyReceiver::Tutorial);
+    for choices in [false, true] {
+        let path = on(
+            KeyNode::Tutorial { choices },
+            scopes_from(KeyLevel::Window, ScopeContent::None),
+        );
+        for k in [esc(), key(Key::Enter), key(Key::Space)] {
+            assert_eq!(route(&path, k, &[]), KeyReceiver::Tutorial);
+        }
+        // 위아래 키는 고를 목록이 있을 때만 말풍선이 쓴다.
+        for k in [key(Key::ArrowUp), key(Key::ArrowDown)] {
+            let expected = if choices {
+                KeyReceiver::Tutorial
+            } else {
+                KeyReceiver::Drop
+            };
+            assert_eq!(route(&path, k, &[]), expected, "{choices}");
+        }
+        for k in [key(Key::A), key(Key::ArrowLeft)] {
+            assert_eq!(route(&path, k, &[]), KeyReceiver::Drop);
+        }
     }
-    assert_eq!(route(&path, key(Key::A), &[]), KeyReceiver::Drop);
 }
 
 /// 주소 띠: 키맵에 맞거나 `Text` 집합이면 주소 띠, 쓰지 않는 명령 키는 surface 키맵 위로(WebView 내용 아님).
@@ -602,7 +615,7 @@ fn one_start_node_has_at_most_one_egui_receiver() {
             scopes_from(KeyLevel::Window, ScopeContent::None),
         ),
         on(
-            KeyNode::Tutorial,
+            KeyNode::Tutorial { choices: true },
             scopes_from(KeyLevel::Window, ScopeContent::None),
         ),
         on(

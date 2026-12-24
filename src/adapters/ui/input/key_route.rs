@@ -138,7 +138,10 @@ pub(crate) enum KeyNode {
     Popup(PopupKeyNode),
     /// 복원 안내(사건 시점에 안쪽 포커스를 가진 안내 인스턴스).
     Notice(PopupInstanceId),
-    Tutorial,
+    /// tutorial 말풍선. `choices`는 지금 단계에 고를 목록이 있는지다. 있으면 위아래 키도 받는다.
+    Tutorial {
+        choices: bool,
+    },
     /// 주소 띠 입력칸. `keymap`은 주소 띠 키맵 수신 판정이다.
     HtmlAddress {
         sid: u32,
@@ -253,7 +256,11 @@ pub(crate) fn start_takes(node: &KeyNode, key: RouteKey, edits: &EditBindings) -
                     | egui::Key::ArrowRight
             )
         ),
-        KeyNode::Tutorial => key.is(BasicKey::Confirm) || key.is(BasicKey::Expand),
+        KeyNode::Tutorial { choices } => {
+            key.is(BasicKey::Confirm)
+                || key.is(BasicKey::Expand)
+                || (*choices && (key.is(BasicKey::Up) || key.is(BasicKey::Down)))
+        }
         KeyNode::HtmlAddress { keymap, .. } => *keymap || text(),
         // 무대 종료 바인딩이 무대 내용보다 먼저다.
         KeyNode::Stage { exit } => *exit || text(),

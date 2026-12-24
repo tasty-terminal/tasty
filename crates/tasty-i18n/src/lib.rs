@@ -1117,6 +1117,28 @@ fn numbered_placeholders(
     })
 }
 
+/// 기다린 시간의 글. 1분부터는 두 단위를 쓰고 뒤 단위는 두 자리다(`1m 04s`, `2h 05m`). `template`은 번역 키의
+/// 문구를 준다.
+pub fn elapsed_label(seconds: u64, template: impl Fn(&str) -> String) -> String {
+    let part = |key, n: u64| fill_args(&template(key), &[&n.to_string()]);
+    let padded = |key, n: u64| fill_args(&template(key), &[&format!("{n:02}")]);
+    if seconds < 60 {
+        part("attach.pending.seconds", seconds)
+    } else if seconds < 3600 {
+        format!(
+            "{} {}",
+            part("attach.pending.minutes", seconds / 60),
+            padded("attach.pending.seconds", seconds % 60)
+        )
+    } else {
+        format!(
+            "{} {}",
+            part("attach.pending.hours", seconds / 3600),
+            padded("attach.pending.minutes", seconds % 3600 / 60)
+        )
+    }
+}
+
 /// Put `args` into the placeholders of a translated string.
 ///
 /// A string uses one of two forms. With numbered placeholders `{0}`, `{1}`, …

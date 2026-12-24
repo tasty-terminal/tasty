@@ -84,7 +84,7 @@ pub(crate) struct PeerAddress {
 }
 
 /// 시험마다 새로 만들 필요가 없는 가짜 상대의 기기 키. 실제 데이터 루트 밖에 둔다.
-fn peer_key() -> remote_link::DeviceKey {
+pub(super) fn peer_key() -> remote_link::DeviceKey {
     // 이유: 시험 기기 키는 실행마다 같아도 된다. 동시에 처음 만들 때는 라이브러리가 먼저 게시한 키를 함께 읽는다(load_or_create).
     remote_link::device_key_in(&std::env::temp_dir().join_local("tasty-test-fake-peer-key"))
         .expect("fake peer device key")
@@ -104,13 +104,35 @@ pub(crate) fn serve(
 /// handshake v2 를 마친 뒤 `attached_workspace` 대신 `refusal` 을 첫 Control 로 보내고 받는 쪽을 넘기는
 /// 상대(서버의 attach 거절). 레코드는 임시 폴더에 둔다.
 pub(crate) fn refusing_peer(refusal: serde_json::Value) -> (PeerAddress, Receiver<PeerSide>) {
+    peer_sending(refusal)
+}
+
+/// 터미널 하나가 있는 workspace 를 보내는 상대.
+pub(crate) fn terminal_peer() -> (PeerAddress, Receiver<PeerSide>) {
+    peer_sending(terminal_workspace())
+}
+
+/// 터미널 하나가 있는 workspace 의 `attached_workspace`.
+pub(super) fn terminal_workspace() -> serde_json::Value {
+    serde_json::json!({
+        "event": "attached_workspace",
+        "name": "remote",
+        "tree": {"focused_pane": 11, "panes": [{"id": 11, "tabs": [{
+            "id": 12, "active": true, "focused_surface": 13,
+            "layout": {"type": "Leaf", "id": 13, "kind": "terminal"},
+        }]}]},
+        "surfaces": [{"remote_id": 13, "role": "terminal", "cols": 80, "rows": 24}],
+    })
+}
+
+fn peer_sending(first: serde_json::Value) -> (PeerAddress, Receiver<PeerSide>) {
     let dir = tempfile::tempdir().expect("record dir");
     let record = record_path_for(&dir.path().join_local("tasty.port"));
     serve_keeping(
         &record,
         Some(dir),
         INSTANCE,
-        refusal,
+        first,
         PeerGates::default(),
         |_| {},
     )

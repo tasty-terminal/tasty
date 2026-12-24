@@ -259,6 +259,8 @@ impl RequestContext {
             #[cfg(feature = "gui")]
             tutorial_history: Default::default(),
             #[cfg(feature = "gui")]
+            tutorial_network: Default::default(),
+            #[cfg(feature = "gui")]
             dialogs: DialogState::new(),
             #[cfg(any(feature = "gui", test))]
             tab_bar_height: PhysicalPx(0.0),

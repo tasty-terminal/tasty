@@ -1,20 +1,21 @@
-//! Files a popup shows, read off the window thread. The popup draws the last value it received.
+//! Files a popup or the tutorial shows, read off the window thread. The view draws the last value it received.
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tasty_utils::path::tasty_home;
 
-/// A popup that keeps drawing reads its files at most this often.
+/// A view that keeps drawing reads its files at most this often unless it asks for another interval.
 const REREAD: Duration = Duration::from_millis(250);
 
 struct Slot<T> {
     value: Option<Arc<T>>,
     reading: bool,
     started: Option<Instant>,
+    interval: Duration,
 }
 
-/// Clones share one slot, so the popup state can be copied between frames.
-pub(super) struct FileView<T>(Arc<Mutex<Slot<T>>>);
+/// Clones share one slot, so the view state can be copied between frames.
+pub(in crate::adapters::ui) struct FileView<T>(Arc<Mutex<Slot<T>>>);
 
 impl<T> Clone for FileView<T> {
     fn clone(&self) -> Self {
@@ -23,15 +24,11 @@ impl<T> Clone for FileView<T> {
 }
 impl<T> Default for FileView<T> {
     fn default() -> Self {
-        Self(Arc::new(Mutex::new(Slot {
-            value: None,
-            reading: false,
-            started: None,
-        })))
+        Self::every(REREAD)
     }
 }
 
-/// Ends a read even if `read` panicked, so the popup can ask again.
+/// Ends a read even if `read` panicked, so the view can ask again.
 struct Reading<T>(FileView<T>);
 impl<T> Drop for Reading<T> {
     fn drop(&mut self) {
@@ -43,7 +40,7 @@ impl<T: PartialEq + Send + Sync + 'static> FileView<T> {
     /// The value read last, or `None` until the first read ends. Starts another read when none is
     /// running and the last one started long enough ago; otherwise asks for a frame that will.
     /// `read` receives the data root, resolved here on the calling thread, and the previous value.
-    pub(super) fn latest(
+    pub(in crate::adapters::ui) fn latest(
         &self,
         ctx: &egui::Context,
         read: impl FnOnce(Option<&Path>, Option<&T>) -> T + Send + 'static,
@@ -55,11 +52,11 @@ impl<T: PartialEq + Send + Sync + 'static> FileView<T> {
             return Some(value);
         }
         let mut slot = self.slot();
-        let wait = slot
-            .started
-            .map_or(Duration::ZERO, |at| REREAD.saturating_sub(at.elapsed()));
+        let wait = slot.started.map_or(Duration::ZERO, |at| {
+            slot.interval.saturating_sub(at.elapsed())
+        });
         if slot.reading || !wait.is_zero() {
-            ctx.request_repaint_after(if slot.reading { REREAD } else { wait });
+            ctx.request_repaint_after(if slot.reading { slot.interval } else { wait });
             return slot.value.clone();
         }
         slot.reading = true;
@@ -71,9 +68,9 @@ impl<T: PartialEq + Send + Sync + 'static> FileView<T> {
         let previous = shown.clone();
         let home = tasty_home();
         if let Err(error) = std::thread::Builder::new()
-            .name("popup-files".into())
+            .name("view-files".into())
             .spawn(move || {
-                tasty_utils::loop_thread::assert_may_wait("popup file read");
+                tasty_utils::loop_thread::assert_may_wait("view file read");
                 let value = read(home.as_deref(), previous.as_deref());
                 let changed = previous.as_deref() != Some(&value);
                 if changed {
@@ -85,14 +82,24 @@ impl<T: PartialEq + Send + Sync + 'static> FileView<T> {
                 }
             })
         {
-            tracing::warn!(%error, "popup file read could not start");
+            tracing::warn!(%error, "view file read could not start");
         }
         shown
     }
 }
 impl<T> FileView<T> {
+    /// Reads at most once per `interval`.
+    pub(super) fn every(interval: Duration) -> Self {
+        Self(Arc::new(Mutex::new(Slot {
+            value: None,
+            reading: false,
+            started: None,
+            interval,
+        })))
+    }
+
     /// The files were just written: the next frame reads them without waiting.
-    pub(super) fn reread(&self) {
+    pub(in crate::adapters::ui) fn reread(&self) {
         self.slot().started = None;
     }
 
@@ -160,6 +167,20 @@ mod tests {
                 .as_deref(),
             Some(&2)
         );
+    }
+
+    #[test]
+    fn a_view_with_its_own_interval_waits_that_long() {
+        ON_WORKER.set(true);
+        let ctx = egui::Context::default();
+        let view = FileView::<u32>::every(Duration::from_secs(60));
+        view.latest(&ctx, |_, _| 1);
+        until(|| !view.slot().reading);
+        view.slot().started = Some(Instant::now() - REREAD * 2);
+        view.latest(&ctx, |_, _| panic!("read again too soon"));
+        view.slot().started = Some(Instant::now() - Duration::from_secs(60));
+        view.latest(&ctx, |_, _| 2);
+        until(|| view.slot().value.as_deref() == Some(&2));
     }
 
     #[test]

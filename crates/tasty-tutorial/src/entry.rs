@@ -1,5 +1,5 @@
 //! Built-in and plugin-owned topics share progress IDs and picker navigation.
-use crate::catalog::{Requirement, Step, Track, all_topics};
+use crate::catalog::{Branch, Requirement, Step, Track};
 use crate::{MarkerTarget, TutorialRuntime};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -16,6 +16,7 @@ pub struct Entry<'a> {
     pub title_key: &'a str,
     pub description: &'a str,
     pub steps: &'static [Step],
+    pub branches: &'static [Branch],
     pub track: Track,
     pub plugin: Option<&'a PluginGuide>,
     pub visible: bool,
@@ -37,29 +38,32 @@ const PLUGIN_STEPS: &[Step] = &[Step {
     body_key: "",
     requirement: Requirement::Read,
     action: None,
+    card: crate::Card::Callout,
 }];
 
 impl TutorialRuntime {
     pub fn entry(&self, index: usize) -> Entry<'_> {
-        if let Some(topic) = all_topics().get(index) {
+        if let Some(topic) = self.topics.get(index) {
             return Entry {
                 id: topic.id,
                 revision: topic.revision,
                 title_key: topic.title_key,
                 description: topic.desc_key,
                 steps: topic.steps,
+                branches: topic.branches,
                 track: topic.track,
                 plugin: None,
                 visible: true,
             };
         }
-        let (guide, enabled) = &self.plugin_guides[index - all_topics().len()];
+        let (guide, enabled) = &self.plugin_guides[index - self.topics.len()];
         Entry {
             id: &guide.owner,
             revision: 1,
             title_key: &guide.title_key,
             description: &guide.owner,
             steps: PLUGIN_STEPS,
+            branches: &[],
             track: Track::Custom,
             plugin: Some(guide),
             visible: *enabled,
@@ -97,6 +101,7 @@ impl TutorialRuntime {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::all_topics;
     #[test]
     fn refreshing_plugins_keeps_progress_attached_to_its_provider() {
         let mut runtime = TutorialRuntime::default();

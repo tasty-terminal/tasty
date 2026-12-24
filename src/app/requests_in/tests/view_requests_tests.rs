@@ -5,39 +5,14 @@
 use std::time::Instant;
 
 use tasty_utils::test_wait::holds_by;
-use winit::event_loop::ActiveEventLoop;
 use winit::window::WindowId;
 
 use crate::adapters::ui::popup::kinds::port_scanner::{PortScanState, ScanScope, ScanSnapshot};
 use crate::adapters::ui::popup::{kinds::remote_attach, kinds::remote_tool};
 use crate::app::App;
-use crate::app::attach::auto_attach::test_rig::restore_hidden_window;
+use crate::app::attach::auto_attach::test_rig::{restore_hidden_window, with_window};
 use crate::app::files::file_writer::settle::HANG_LIMIT;
 use crate::state::MainViewState;
-
-fn with_window(body: impl FnOnce(&mut App, WindowId, &ActiveEventLoop)) {
-    use winit::platform::pump_events::EventLoopExtPumpEvents;
-    let _home = crate::test_support::IsolatedHome::new();
-    let mut event_loop = crate::x11_test_loop::x11_event_loop();
-    let mut app = crate::app::preset_shutdown_tests::make_gui(event_loop.create_proxy());
-    let (state, session) = crate::state::tests::test_state();
-    app.engines.park_for_test(state, session);
-    let mut body = Some(body);
-    // reason: One Resumed turn's ActiveEventLoop is enough; pump_app_events needs a handler.
-    #[allow(deprecated)]
-    event_loop.pump_events(Some(std::time::Duration::ZERO), |event, active| {
-        if !matches!(event, winit::event::Event::Resumed) {
-            return;
-        }
-        let Some(body) = body.take() else {
-            return;
-        };
-        let id = restore_hidden_window(&mut app, active);
-        body(&mut app, id, active);
-    });
-    assert!(body.is_none(), "the event loop never resumed");
-    app.view.views.clear();
-}
 
 fn window_state(app: &mut App, id: WindowId) -> &mut MainViewState {
     let view = app.view.views.get_mut(&id).expect("an open window");

@@ -11,6 +11,12 @@ pub fn paint_spotlight(ctx: &egui::Context, screen: egui::Rect, hole: egui::Rect
     paint_marker(&painter, hole, theme);
 }
 
+/// 화면 전체를 어둡게 한다. 짚을 대상이 없는 그림 카드가 쓴다.
+pub fn paint_backdrop(ctx: &egui::Context, screen: egui::Rect, theme: &Theme) {
+    ctx.layer_painter(super::callout::callout_layer())
+        .rect_filled(screen, 0.0, theme.scrim().to_egui());
+}
+
 /// 대상 영역은 원래 밝기로 남기고 나머지 화면을 네 영역으로 나누어 어둡게 한다.
 fn paint_spotlight_scrim(p: &egui::Painter, screen: egui::Rect, hole: egui::Rect, theme: &Theme) {
     let scrim = theme.scrim().to_egui();
@@ -112,6 +118,7 @@ mod tests {
                     screenshot: None,
                     step: 3,
                     total: 5,
+                    dots: true,
                     title: "Tabs",
                     body: "body",
                     first: false,

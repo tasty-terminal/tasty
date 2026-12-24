@@ -81,7 +81,7 @@ pub struct UiState {
     request: Option<u64>,
     ready: bool,
     created: Option<u32>,
-    profiles: super::file_view::FileView<RemoteProfiles>,
+    profiles: crate::adapters::ui::file_view::FileView<RemoteProfiles>,
 }
 
 impl UiState {
@@ -182,6 +182,19 @@ fn attach_summaries(profiles: &RemoteProfiles) -> Vec<ProfileSummary> {
         .collect()
 }
 
+/// 튜토리얼이 보일 attach 프로필. 이 팝업의 목록과 같은 순서와 값이다.
+pub(crate) fn tutorial_profiles(profiles: &RemoteProfiles) -> Vec<tasty_tutorial::AttachProfile> {
+    attach_summaries(profiles)
+        .into_iter()
+        .map(|profile| tasty_tutorial::AttachProfile {
+            name: profile.name,
+            label: profile.label,
+            target: profile.target,
+            inactive: profile.inactive,
+        })
+        .collect()
+}
+
 pub(in super::super) fn enqueue(state: &mut MainViewState, request: BrowserRequest) {
     state.dispatch_intent(crate::intent::Intent::RemoteBrowser(request).from_user_context_menu());
 }
@@ -194,8 +207,7 @@ fn connect(
     if let Some(id) = st.request.take() {
         send(BrowserRequest::Cancel { id });
     }
-    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-    let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let id = crate::app::remote::remote_browser::next_id();
     st.request = Some(id);
     st.offer = None;
     st.attach_sel = Some(name.clone());
@@ -272,7 +284,11 @@ pub(crate) fn receive_update(
             state.created = Some(id);
             state.phase = NewWsPhase::Rest;
         }
-        tasty_remote::browser::BrowserUpdate::Failed { creating, message } => {
+        // 이 팝업은 네트워크 상태를 묻지 않는다.
+        tasty_remote::browser::BrowserUpdate::Checked(_) => {}
+        tasty_remote::browser::BrowserUpdate::Failed {
+            creating, message, ..
+        } => {
             if creating {
                 state.phase = NewWsPhase::Failed(message);
             } else {
@@ -1336,6 +1352,7 @@ mod tests {
     fn failed(message: &str) -> BrowserUpdate {
         BrowserUpdate::Failed {
             creating: false,
+            cause: tasty_remote::browser::FailureCause::Other,
             message: message.into(),
         }
     }

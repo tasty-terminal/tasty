@@ -113,6 +113,78 @@ fn a_resume_step_saved_under_the_old_inspect_id_resumes_at_the_workflow_step() {
     assert_eq!(runtime.progress[topic].resume, step);
 }
 
+/// 갈래 안의 단계에서 멈춘 기록을 다른 View가 읽으면, 보던 단계를 잇는 갈래는 그 단계에서, 연습 공간이 있는 갈래는
+/// 그 갈래의 첫 단계에서 시작한다.
+#[test]
+fn a_saved_step_inside_a_branch_resumes_in_that_branch() {
+    use tasty_tutorial::{Branch, BranchResume, MarkerTarget, Requirement, Step, Topic, Track};
+    const fn step(id: &'static str, requirement: Requirement) -> Step {
+        Step {
+            id,
+            target: MarkerTarget::Summary,
+            title_key: "",
+            body_key: "",
+            requirement,
+            action: None,
+            card: tasty_tutorial::Card::Callout,
+        }
+    }
+    const fn branch(id: &'static str, start: usize, resume: BranchResume) -> Branch {
+        Branch {
+            id,
+            title_key: "",
+            desc_key: "",
+            start,
+            resume,
+        }
+    }
+    static TOPICS: [Topic; 1] = [Topic {
+        track: Track::InDepth,
+        id: "branched",
+        revision: 1,
+        title_key: "",
+        desc_key: "",
+        steps: &[
+            step("choose", Requirement::ChooseBranch),
+            step("practice_first", Requirement::Read),
+            step("practice_second", Requirement::Read),
+            step("reading_first", Requirement::Read),
+            step("reading_second", Requirement::Read),
+        ],
+        branches: &[
+            branch("practice", 1, BranchResume::FirstStep),
+            branch("reading", 3, BranchResume::SameStep),
+        ],
+    }];
+
+    for (branch, saved, resumed) in [(0, 2, 1), (1, 4, 4)] {
+        let (_dir, _parts, queue) = writer();
+        let closed = Arc::new(AtomicBool::new(false));
+        let mut first = TutorialRuntime::with_topics(&TOPICS);
+        first.request_start(0);
+        first.start_pending();
+        first.choose_branch(branch);
+        first.advance();
+        first.advance();
+        first.interrupt();
+        let mut history = History::default();
+        history.client = TutorialProgress::client_on(Some(queue.clone()), closed.clone());
+        history.save_progress(&mut first, 0);
+        poll_until_settled(&mut history, &mut first);
+
+        let mut second = TutorialRuntime::with_topics(&TOPICS);
+        let mut history = History::default();
+        history.client = TutorialProgress::client_on(Some(queue), closed);
+        history.load_progress(&mut second);
+        poll_until_settled(&mut history, &mut second);
+        assert_eq!(second.progress[0].resume, saved);
+        second.request_start(0);
+        second.start_pending();
+        assert_eq!(second.active.map(|active| active.step), Some(resumed));
+        assert_eq!(second.selected_branch(), Some(branch));
+    }
+}
+
 /// state.db가 없으면 최근 파일 핸들은 서로 공유되지 않는 새 캐시다(현재 계약).
 #[test]
 fn without_a_state_database_each_recent_handle_starts_empty() {

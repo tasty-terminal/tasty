@@ -98,6 +98,33 @@ pub(crate) fn restore_hidden_window(
     id
 }
 
+/// 숨긴 창 하나를 가진 `App`으로 `body`를 돌린다. 새 프로세스에서 혼자 돌아야 한다.
+pub(crate) fn with_window(
+    body: impl FnOnce(&mut App, WindowId, &winit::event_loop::ActiveEventLoop),
+) {
+    use winit::platform::pump_events::EventLoopExtPumpEvents;
+    let _home = crate::test_support::IsolatedHome::new();
+    let mut event_loop = crate::x11_test_loop::x11_event_loop();
+    let mut app = crate::app::preset_shutdown_tests::make_gui(event_loop.create_proxy());
+    let (state, session) = crate::state::tests::test_state();
+    app.engines.park_for_test(state, session);
+    let mut body = Some(body);
+    // reason: One Resumed turn's ActiveEventLoop is enough; pump_app_events needs a handler.
+    #[allow(deprecated)]
+    event_loop.pump_events(Some(std::time::Duration::ZERO), |event, active| {
+        if !matches!(event, winit::event::Event::Resumed) {
+            return;
+        }
+        let Some(body) = body.take() else {
+            return;
+        };
+        let id = restore_hidden_window(&mut app, active);
+        body(&mut app, id, active);
+    });
+    assert!(body.is_none(), "the event loop never resumed");
+    app.view.views.clear();
+}
+
 #[test]
 #[ignore = "requires an isolated X11 display and a GPU adapter"]
 fn gpu_pixels_follow_the_popup_stack_on_the_window_and_two_webview_pages() {

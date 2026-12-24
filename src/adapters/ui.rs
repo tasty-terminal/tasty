@@ -1,6 +1,7 @@
 pub(crate) mod chrome;
 mod draw;
 pub(crate) mod egui_panels;
+mod file_view;
 pub(crate) mod fonts;
 pub(crate) mod menus;
 pub(crate) mod notices;

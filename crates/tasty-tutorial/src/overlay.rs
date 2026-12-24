@@ -1,4 +1,5 @@
-use crate::{MarkerTarget, TutorialRuntime, callout, catalog, marker};
+use crate::lesson::{CardBounds, LessonCard, LessonEvent, LessonLayout, LessonResponse, draw_card};
+use crate::{ActiveTutorial, MarkerTarget, TutorialRuntime, callout, catalog, marker};
 use tasty_i18n::t;
 use tasty_type_appearance::theme::Theme;
 
@@ -15,7 +16,12 @@ pub struct OverlayLayout {
 pub enum TutorialAction {
     None,
     Prepare(std::sync::Weak<()>),
-    Save { topic: usize, completed: bool },
+    /// 고른 프로필의 확인을 시작했다. 값은 `begin_check`가 준 표다.
+    Check(std::sync::Weak<()>),
+    Save {
+        topic: usize,
+        completed: bool,
+    },
     OpenCatalog,
 }
 
@@ -60,6 +66,9 @@ impl TutorialRuntime {
         let Some(a) = self.active else {
             return TutorialAction::None;
         };
+        let Some(position) = self.position() else {
+            return TutorialAction::None;
+        };
         let topic = self.entry(a.topic);
         let step = &topic.steps[a.step];
         let title = t(topic
@@ -91,6 +100,16 @@ impl TutorialRuntime {
         if let Some(rect) = target {
             marker::paint_spotlight(ctx, screen, rect, theme);
         }
+        let card = self.lesson_card(&|key| t(key).to_owned());
+        if let Some(card) = card {
+            let card = if missing {
+                card.target_missing(&|key| t(key).to_owned())
+            } else {
+                card
+            };
+            return self.draw_lesson(ctx, theme, card, target, keyboard_focus);
+        }
+        let dots = topic.branches.is_empty();
         let mut body = if missing {
             t("tutorial.target_missing").to_owned()
         } else {
@@ -116,7 +135,7 @@ impl TutorialRuntime {
         if self.save_error {
             body.push_str(&format!("\n\n{}", t("tutorial.save_error")));
         }
-        if self.setup_error {
+        if self.setup_error.is_some() {
             body.push_str(&format!("\n\n{}", t("tutorial.setup_error")));
         }
         let prepare = step.requirement == catalog::Requirement::Prepare && !ready;
@@ -140,7 +159,6 @@ impl TutorialRuntime {
         let focus_next = keyboard_focus
             && button_enabled
             && (self.focused_step != Some(a) || ctx.memory(|m| m.focused().is_none()));
-        let total = topic.steps.len();
         if focus_next {
             self.focused_step = Some(a);
         }
@@ -150,12 +168,13 @@ impl TutorialRuntime {
             placement,
             callout::CalloutProps {
                 screenshot: screenshot.as_ref(),
-                step: a.step + 1,
-                total,
+                step: position.number,
+                total: position.total,
+                dots,
                 title: &title,
                 body: &body,
-                first: a.step == 0,
-                last: a.step + 1 == total,
+                first: position.first,
+                last: position.last,
                 size,
                 ready: button_enabled,
                 prepare,
@@ -196,6 +215,144 @@ impl TutorialRuntime {
                 TutorialAction::None
             }
             callout::CalloutClick::None => TutorialAction::None,
+        }
+    }
+}
+
+impl TutorialRuntime {
+    fn draw_lesson(
+        &mut self,
+        ctx: &egui::Context,
+        theme: &Theme,
+        card: LessonCard,
+        target: Option<egui::Rect>,
+        keyboard_focus: bool,
+    ) -> TutorialAction {
+        let Some(active) = self.active else {
+            return TutorialAction::None;
+        };
+        let screen = ctx.viewport_rect();
+        if card.is_picture() {
+            marker::paint_backdrop(ctx, screen, theme);
+        }
+        let waited = self.waited(ctx, active, card.waiting_on());
+        let card = card.waited(waited, &|key| t(key).to_owned());
+        let margin = theme.spacing_lg.value() * 2.0;
+        let bounds = CardBounds {
+            width: screen.width() - margin,
+            height: screen.height() - margin,
+        };
+        let layer = callout::callout_layer();
+        let measure = egui::Ui::new(
+            ctx.clone(),
+            egui::Id::unique("tutorial_card_measure"),
+            egui::UiBuilder::new().layer_id(layer).invisible(),
+        );
+        let layout = LessonLayout::new(&measure, theme, &card, bounds);
+        let (gap, safe) = (theme.spacing_md.value(), theme.spacing_sm.value());
+        let (pos, placement) = callout::place_card(target, layout.size, screen, gap, safe);
+        let focus = keyboard_focus
+            && (self.focused_step != Some(active) || ctx.memory(|m| m.focused().is_none()));
+        let id = egui::Id::unique(("tutorial_card", active.topic, active.step));
+        let area = egui::Area::new(layer.id)
+            .order(layer.order)
+            .fixed_pos(pos)
+            .show(ctx, |ui| draw_card(ui, theme, &card, &layout, id, focus));
+        let LessonResponse {
+            event,
+            rect,
+            focused,
+        } = area.inner;
+        if let Some(placement) = placement {
+            let painter = ctx.layer_painter(area.response.layer_id);
+            callout::paint_tail(&painter, rect, theme, placement);
+        }
+        if focused {
+            self.focused_step = Some(active);
+        }
+        self.callout_rect = Some(rect);
+        self.callout_drawn = true;
+        let pressed = ctx.input(|input| {
+            input.pointer.any_pressed()
+                && input
+                    .pointer
+                    .interact_pos()
+                    .is_some_and(|at| rect.contains(at))
+        });
+        if pressed || !matches!(event, LessonEvent::None | LessonEvent::Practice) {
+            self.keyboard_focus = true;
+        }
+        self.apply_lesson(ctx, active, event)
+    }
+
+    /// 같은 상태를 기다린 초. 단계나 기다리는 것이 바뀌면 다시 센다.
+    fn waited(&mut self, ctx: &egui::Context, active: ActiveTutorial, on: Option<&str>) -> u64 {
+        let Some(on) = on else {
+            self.waiting = None;
+            return 0;
+        };
+        let now = ctx.input(|input| input.time);
+        let since = match &self.waiting {
+            Some((step, text, since)) if *step == active && text == on => *since,
+            _ => {
+                self.waiting = Some((active, on.to_owned(), now));
+                now
+            }
+        };
+        // 움직임을 줄인 화면에서도 시간 글이 바뀐다.
+        ctx.request_repaint_after(std::time::Duration::from_secs(1));
+        (now - since).max(0.0) as u64
+    }
+
+    fn apply_lesson(
+        &mut self,
+        ctx: &egui::Context,
+        active: ActiveTutorial,
+        event: LessonEvent,
+    ) -> TutorialAction {
+        let requirement = self.requirement();
+        match event {
+            LessonEvent::None => TutorialAction::None,
+            LessonEvent::Move(direction) => {
+                self.move_choice(direction);
+                TutorialAction::None
+            }
+            LessonEvent::Choose(row) => {
+                self.choose_row(row);
+                TutorialAction::None
+            }
+            LessonEvent::Primary if self.ready() => TutorialAction::Save {
+                topic: active.topic,
+                completed: self.advance(),
+            },
+            LessonEvent::Primary if requirement == Some(catalog::Requirement::Prepare) => {
+                TutorialAction::Prepare(self.begin_preparation())
+            }
+            LessonEvent::Primary => self
+                .begin_check()
+                .map_or(TutorialAction::None, TutorialAction::Check),
+            LessonEvent::Cancel => {
+                self.cancel_check();
+                self.cancel_preparation();
+                TutorialAction::None
+            }
+            LessonEvent::Back => {
+                self.back();
+                TutorialAction::Save {
+                    topic: active.topic,
+                    completed: false,
+                }
+            }
+            LessonEvent::Topics => TutorialAction::OpenCatalog,
+            LessonEvent::Practice => {
+                ctx.memory_mut(|memory| {
+                    if let Some(id) = memory.focused() {
+                        memory.surrender_focus(id);
+                    }
+                });
+                self.keyboard_focus = false;
+                TutorialAction::None
+            }
         }
     }
 }

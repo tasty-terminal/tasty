@@ -37,7 +37,7 @@
 | 닫은 터미널과 터미널 끄기의 화면 기록 저장 | 메인 루프는 줄을 나눠 갖는 `HistorySnapshot`만 뜨고 저장 worker가 직렬화한다 |
 | 터미널 출력 observer의 파싱·필터·저장 | `src/runtime/terminals/output_observer/`의 sink별 worker |
 | 구조에 들어가는 터미널 띄우기와 셸 통합 파일 쓰기 | `src/runtime/journaling/effect_runner/spawner.rs`의 `TerminalSpawner` |
-| 팝업이 화면에 보이는 설정 파일의 다시 읽기 | `src/adapters/ui/popup/kinds/file_view.rs`의 `FileView` |
+| 팝업과 튜토리얼이 화면에 보이는 설정 파일의 다시 읽기 | `src/adapters/ui/file_view.rs`의 `FileView` |
 | 자동실행 스크립트의 읽기와 승인 확인 | Lua worker(`LuaEngine::submit_loaded`) |
 | 창 캡처의 GPU 결과 대기와 PNG 저장 | `src/gfx/gpu/screenshot.rs`의 `Saves`. 스레드 하나가 받은 순서대로 쓴다 |
 | 경로가 폴더인지, 있는지 한 번 묻기 | `tasty_utils::path_probe` |

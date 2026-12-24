@@ -29,6 +29,7 @@ fn mirror(
         remote_workspace: None,
         resolve_attempt: None,
         graph_surface: None,
+        tutorial: None,
         endpoint_port: None,
     }
 }

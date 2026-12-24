@@ -3,6 +3,8 @@
 //! design_token_adherence는 일부 인라인 여백을 검사하지만 이 상수들의 설계 적합성은 검사하지 않는다.
 //! 따라서 상수의 역할과 중복 여부는 직접 검토해야 한다.
 
+pub mod network;
+
 use tasty_tutorial::BASICS_STEPS;
 use tasty_type_appearance::theme::Theme;
 use tasty_type_geometry::length::LogicalPx;

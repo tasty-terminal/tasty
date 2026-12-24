@@ -118,7 +118,7 @@ pub struct UiState {
     filter_open: bool,
     /// 팝업을 여는 동안 한 번 읽는 SSH config 캐시. 닫으면 지우며 파일 변경 감시는 하지 않는다.
     local: Option<LocalSshCache>,
-    files: super::file_view::FileView<ToolFiles>,
+    files: crate::adapters::ui::file_view::FileView<ToolFiles>,
 }
 
 /// 팝업이 보여 주는 파일들. 창 스레드 밖에서 읽는다.

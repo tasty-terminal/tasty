@@ -159,6 +159,7 @@ fn a_popup_takeover_keeps_held_requests_and_joined_runs_for_its_result() {
         remote_workspace: Some(3),
         resolve_attempt: None,
         graph_surface: None,
+        tutorial: None,
         endpoint_port: None,
     };
     app.fail_pending_mirror(
@@ -360,6 +361,7 @@ fn queue_first_connect_install(app: &mut App, user: bool) {
         remote_workspace: Some(3),
         resolve_attempt: None,
         graph_surface: None,
+        tutorial: None,
         endpoint_port: None,
     };
     app.state.mirror_attempts.register_connection(

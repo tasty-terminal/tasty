@@ -92,6 +92,7 @@ fn first_connect_target(
         remote_workspace: Some(3),
         resolve_attempt: None,
         graph_surface: None,
+        tutorial: None,
         endpoint_port: None,
     }
 }

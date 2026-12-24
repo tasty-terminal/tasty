@@ -2449,8 +2449,23 @@ pub mod trigger {
 pub mod tutorial {
     use tasty_type_geometry::length::LogicalPx;
 
+    /// `component.tutorial-callout-wide-width` → `{primitive.size-320}` = 320px
+    pub const CALLOUT_WIDE_WIDTH: LogicalPx = crate::generated::primitive::SIZE_320;
+
     /// `component.tutorial-marker-specimen-min-width` → `{primitive.size-320}` = 320px
     pub const MARKER_SPECIMEN_MIN_WIDTH: LogicalPx = crate::generated::primitive::SIZE_320;
+
+    /// `component.tutorial-picker-size` → `{primitive.size-510}` = 510px
+    pub const PICKER_SIZE: LogicalPx = crate::generated::primitive::SIZE_510;
+
+    /// `component.tutorial-picture-card-width` → `{primitive.size-680}` = 680px
+    pub const PICTURE_CARD_WIDTH: LogicalPx = crate::generated::primitive::SIZE_680;
+
+    /// `component.tutorial-picture-min-width` → `{primitive.size-440}` = 440px
+    pub const PICTURE_MIN_WIDTH: LogicalPx = crate::generated::primitive::SIZE_440;
+
+    /// `component.tutorial-profile-list-max-height` → `{primitive.size-220}` = 220px
+    pub const PROFILE_LIST_MAX_HEIGHT: LogicalPx = crate::generated::primitive::SIZE_220;
 
     /// `component.tutorial-step-specimen-min-width` → `{primitive.size-440}` = 440px
     pub const STEP_SPECIMEN_MIN_WIDTH: LogicalPx = crate::generated::primitive::SIZE_440;

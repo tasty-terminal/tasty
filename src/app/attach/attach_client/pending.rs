@@ -53,6 +53,9 @@ pub(crate) struct PendingMirrorInstall {
     pub endpoint_port: Option<u16>,
     /// A new mirror for a graph retry must contain this terminal before installation.
     pub graph_surface: Option<u32>,
+    /// 튜토리얼의 연습 공간이면 그 준비 표. 설치의 성공이나 실패를 그 튜토리얼이 받는다. 튜토리얼이 준비를
+    /// 그만두면 이 시도를 버린다.
+    pub tutorial: Option<std::sync::Weak<()>>,
 }
 
 impl PendingMirrorInstall {
@@ -210,6 +213,7 @@ impl App {
             resolve_attempt: None,
             graph_surface: None,
             endpoint_port: None,
+            tutorial: None,
         })
     }
     pub(crate) fn mirror_install_target_is_current(&self, target: &PendingMirrorInstall) -> bool {
@@ -258,6 +262,9 @@ impl App {
                             .view
                             .as_ref()
                             .is_some_and(|identity| main.base.state.matches_identity(identity))
+                            && target.tutorial.as_ref().is_none_or(|ticket| {
+                                main.state.tutorial.matches_preparation(ticket)
+                            })
                     })
         })
     }
@@ -503,6 +510,7 @@ impl App {
                     {
                         self.focus_mirror_workspace(workspace);
                     }
+                    self.finish_tutorial_practice(&target, workspace);
                     if let Some(row) = target.row {
                         crate::app::attach::auto_attach::forget_row_backoff(&mut self.remote, row);
                         self.remote.refusals.clear_notice(row);
@@ -568,7 +576,20 @@ impl App {
         } else {
             target.fail_run(format!("the mirror could not be installed: {shown}"));
         }
-        if target.user {
+        let shown_in_tutorial = target.tutorial.as_ref().is_some_and(|ticket| {
+            use tasty_remote::transport::{REJECTED_TARGET_CHANGED, attach_rejection_reason};
+            use tasty_tutorial::SetupError;
+            let failure = match attach_rejection_reason(&error) {
+                Some(REJECTED_TARGET_CHANGED) => SetupError::TargetChanged,
+                _ => SetupError::Other(Some(shown.clone())),
+            };
+            let missing = crate::app::attach::auto_attach::failure_notice(
+                &anyhow::anyhow!(error.clone()),
+                origin,
+            ) == Some(tasty_remote::refusal::RowNoticeKind::RemoteWorkspaceMissing);
+            self.fail_tutorial_connection(ticket, missing, failure)
+        });
+        if target.user && !shown_in_tutorial {
             self.toast_attach_failure(target, &shown);
         }
         if target.resync

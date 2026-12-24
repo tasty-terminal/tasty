@@ -769,6 +769,10 @@
       "$type": "dimension",
       "$value": "700px"
     },
+    "size-510": {
+      "$type": "dimension",
+      "$value": "510px"
+    },
     "size-520": {
       "$type": "dimension",
       "$value": "520px"
@@ -4839,6 +4843,26 @@
     "tutorial-marker-specimen-min-width": {
       "$type": "dimension",
       "$value": "{primitive.size-320}"
+    },
+    "tutorial-picker-size": {
+      "$type": "dimension",
+      "$value": "{primitive.size-510}"
+    },
+    "tutorial-callout-wide-width": {
+      "$type": "dimension",
+      "$value": "{primitive.size-320}"
+    },
+    "tutorial-profile-list-max-height": {
+      "$type": "dimension",
+      "$value": "{primitive.size-220}"
+    },
+    "tutorial-picture-card-width": {
+      "$type": "dimension",
+      "$value": "{primitive.size-680}"
+    },
+    "tutorial-picture-min-width": {
+      "$type": "dimension",
+      "$value": "{primitive.size-440}"
     },
     "remote-form-specimen-width": {
       "$type": "dimension",

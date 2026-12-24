@@ -1,5 +1,17 @@
 //! View-local tour transitions. Geometry, input routing and persistence are adapters.
-use super::catalog::{Requirement, all_topics};
+mod branch;
+mod check;
+mod created;
+#[cfg(test)]
+mod network_tests;
+mod observe;
+
+use super::catalog::{BranchResume, Requirement, Topic, all_topics, segment};
+use super::lesson::CommandShell;
+use super::network::NetworkObservation;
+use super::request::{CheckState, SetupError, Ticket};
+
+pub use branch::{ChoiceMove, StepPosition};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ActiveTutorial {
@@ -50,6 +62,7 @@ pub struct Progress {
 }
 
 pub struct TutorialRuntime {
+    pub(crate) topics: &'static [Topic],
     pub active: Option<ActiveTutorial>,
     pub pending_start: Option<usize>,
     pub popup_selected: usize,
@@ -57,64 +70,110 @@ pub struct TutorialRuntime {
     pub(crate) plugin_guides: Vec<(crate::PluginGuide, bool)>,
     pub progress: Vec<Progress>,
     pub practice: Option<PracticeContext>,
+    /// 연습 터미널에서 마지막으로 본 셸.
+    pub(crate) practice_shell: CommandShell,
     pub preparing: bool,
-    preparation: Option<std::sync::Arc<()>>,
+    /// 원격에 연습 공간을 만들었고 그곳에 연결하는 중이다.
+    pub(crate) connecting: bool,
+    preparation: Ticket,
+    /// 원격에 만들었지만 아직 연습 공간으로 열지 못한 workspace. 앱을 끄면 잊는다.
+    created: Option<created::CreatedPractice>,
     pub keyboard_focus: bool,
     pub(crate) focused_step: Option<ActiveTutorial>,
+    /// 카드가 기다리는 것: 단계, 상태 글, 시작한 때(egui 시각).
+    pub(crate) waiting: Option<(ActiveTutorial, String, f64)>,
     pub callout_rect: Option<egui::Rect>,
     /// 직전 패스에 말풍선을 실제로 그렸는지(메인 창 패스 시작 `InputPassState::begin_key_pass` 가 거짓으로 비우고
     /// `draw_tutorial_overlay` 가 그린 뒤 참으로 적는다. 중단도 비운다). 경로의 Window 붙은
     /// 노드 생산자(`key_nodes::attached_popups`)가 이 값만 읽는다.
     pub callout_drawn: bool,
     pub save_error: bool,
-    pub setup_error: bool,
+    pub setup_error: Option<SetupError>,
     pub catalog_loaded: bool,
     fulfilled: Vec<bool>,
+    /// 고른 갈래(`Entry::branches`의 번호)와 프로필 이름.
+    branch: Option<usize>,
+    profile: Option<String>,
+    check: CheckState,
+    master_device: Option<String>,
+    check_ticket: Ticket,
+    network: NetworkObservation,
+    /// 새 실행을 기다리기 시작할 때 이미 있던 실행의 id.
+    known_runs: Option<Vec<String>>,
 }
 
 impl Default for TutorialRuntime {
     fn default() -> Self {
+        Self::with_topics(all_topics())
+    }
+}
+
+impl TutorialRuntime {
+    /// 내장 목록 대신 `topics`를 쓴다.
+    pub fn with_topics(topics: &'static [Topic]) -> Self {
         Self {
+            topics,
             active: None,
             pending_start: None,
             popup_selected: 0,
             track: Default::default(),
             plugin_guides: Vec::new(),
-            progress: vec![Progress::default(); all_topics().len()],
+            progress: vec![Progress::default(); topics.len()],
             practice: None,
+            practice_shell: CommandShell::default(),
             preparing: false,
-            preparation: None,
+            connecting: false,
+            preparation: Ticket::default(),
+            created: None,
             keyboard_focus: false,
             focused_step: None,
+            waiting: None,
             callout_rect: None,
             callout_drawn: false,
             save_error: false,
-            setup_error: false,
+            setup_error: None,
             catalog_loaded: false,
             fulfilled: Vec::new(),
+            branch: None,
+            profile: None,
+            check: CheckState::Idle,
+            master_device: None,
+            check_ticket: Ticket::default(),
+            network: NetworkObservation::default(),
+            known_runs: None,
         }
     }
-}
 
-impl TutorialRuntime {
     pub fn begin_preparation(&mut self) -> std::sync::Weak<()> {
-        let owner = std::sync::Arc::new(());
-        let ticket = std::sync::Arc::downgrade(&owner);
-        self.preparation = Some(owner);
         self.preparing = true;
-        self.setup_error = false;
-        ticket
+        self.connecting = false;
+        self.setup_error = None;
+        self.preparation.issue()
     }
     pub fn matches_preparation(&self, ticket: &std::sync::Weak<()>) -> bool {
-        self.preparing
-            && self.preparation.as_ref().is_some_and(|owner| {
-                std::sync::Weak::ptr_eq(&std::sync::Arc::downgrade(owner), ticket)
-            })
+        self.preparing && self.preparation.matches(ticket)
     }
-    pub fn preparation_failed(&mut self) {
-        self.preparation = None;
+    pub fn preparation_failed(&mut self, error: SetupError) {
+        self.cancel_preparation();
+        self.setup_error = Some(error);
+    }
+    /// 진행 중인 준비 요청을 버린다. 그 요청의 늦은 결과는 표가 맞지 않는다.
+    pub fn cancel_preparation(&mut self) {
+        self.preparation.cancel();
         self.preparing = false;
-        self.setup_error = true;
+        self.connecting = false;
+    }
+    /// 연습 공간을 만들었고 이제 연결한다. 그만둔 준비의 표면 무시한다.
+    pub fn preparation_connecting(&mut self, ticket: &std::sync::Weak<()>) {
+        if self.matches_preparation(ticket) {
+            self.connecting = true;
+        }
+    }
+    /// 연결하려던 workspace가 없어 새로 만든다. 그만둔 준비의 표면 무시한다.
+    pub fn preparation_creating(&mut self, ticket: &std::sync::Weak<()>) {
+        if self.matches_preparation(ticket) {
+            self.connecting = false;
+        }
     }
 
     pub fn request_start(&mut self, topic: usize) {
@@ -128,57 +187,67 @@ impl TutorialRuntime {
             return;
         };
         let def = self.entry(topic);
-        let steps = def.steps;
+        let (steps, branches) = (def.steps, def.branches);
         // Runtime object IDs cannot be resumed after returning to the catalog.
-        let step = if def.plugin.is_none() && matches!(def.id, "layout-practice" | "layout") {
+        let mut step = if def.plugin.is_none() && matches!(def.id, "layout-practice" | "layout") {
             0
         } else {
             self.progress[topic].resume.min(steps.len() - 1)
         };
+        let start = segment(steps, branches, step).start;
+        let branch = branches.iter().position(|branch| branch.start == start);
+        if branch.is_some_and(|branch| branches[branch].resume == BranchResume::FirstStep) {
+            step = start;
+        }
         self.focused_step = None;
         self.active = Some(ActiveTutorial { topic, step });
         self.progress[topic].started = true;
         self.fulfilled = vec![false; steps.len()];
-        self.practice = None;
-        self.preparation = None;
-        self.preparing = false;
-        self.setup_error = false;
+        self.cancel_preparation();
+        self.setup_error = None;
+        self.forget_master();
+        self.branch = branch;
+        self.profile = None;
         self.keyboard_focus = true;
     }
 
     pub fn ready(&self) -> bool {
-        self.active.is_some_and(|a| {
-            self.entry(a.topic).steps[a.step].requirement == Requirement::Read
-                || self.fulfilled[a.step]
-        })
+        let Some(active) = self.active else {
+            return false;
+        };
+        match self.entry(active.topic).steps[active.step].requirement {
+            Requirement::Read => true,
+            Requirement::ChooseBranch => self.branch.is_some(),
+            Requirement::ConfirmMaster => matches!(self.check, CheckState::Succeeded { .. }),
+            _ => match self.judgement() {
+                Some(judgement) => judgement == crate::Judgement::Met,
+                None => self.fulfilled[active.step],
+            },
+        }
     }
 
     /// True only when the final step completes. A disabled Next never advances.
     pub fn advance(&mut self) -> bool {
-        let Some(mut active) = self.active else {
+        let Some(active) = self.active else {
             return false;
         };
         if !self.ready() {
             return false;
         }
-        if active.step + 1 == self.entry(active.topic).steps.len() {
+        let Some(next) = self.next_step(active) else {
             self.progress[active.topic].completed = true;
             self.interrupt();
             self.progress[active.topic].resume = 0;
             return true;
-        }
-        active.step += 1;
-        self.progress[active.topic].resume = active.step;
-        self.progress[active.topic].dirty = true;
-        self.active = Some(active);
+        };
+        self.move_to(active.topic, next);
         false
     }
 
     pub fn back(&mut self) {
-        if let Some(ref mut a) = self.active {
-            a.step = a.step.saturating_sub(1);
-            self.progress[a.topic].resume = a.step;
-            self.progress[a.topic].dirty = true;
+        if let Some(active) = self.active {
+            let step = self.previous_step(active).unwrap_or(active.step);
+            self.move_to(active.topic, step);
         }
     }
 
@@ -188,9 +257,8 @@ impl TutorialRuntime {
             self.progress[a.topic].resume = a.step;
             self.progress[a.topic].dirty = true;
         }
-        self.preparation = None;
-        self.preparing = false;
-        self.practice = None;
+        self.cancel_preparation();
+        self.forget_master();
         self.keyboard_focus = false;
         self.callout_rect = None;
         self.callout_drawn = false;
@@ -200,12 +268,17 @@ impl TutorialRuntime {
         if !self.preparing {
             return;
         }
-        self.preparation = None;
-        self.preparing = false;
+        self.cancel_preparation();
         self.practice = Some(context);
+        self.practice_shell = CommandShell::default();
         if let Some(a) = self.active {
             self.fulfilled[a.step] = true;
         }
+    }
+
+    /// 연습 터미널에 셸이 보일 때 부른다. 다른 프로그램이 도는 동안에는 부르지 않아 앞의 셸을 유지한다.
+    pub fn observe_practice_shell(&mut self, shell: CommandShell) {
+        self.practice_shell = shell;
     }
 
     pub fn observe(&mut self, event: PracticeEvent) {
@@ -272,9 +345,12 @@ mod tests {
         let current = runtime.begin_preparation();
         assert!(!runtime.matches_preparation(&old));
         assert!(runtime.matches_preparation(&current));
-        runtime.preparation_failed();
+        runtime.preparation_failed(SetupError::Other(Some("disk full".into())));
         assert!(!runtime.matches_preparation(&current));
-        assert!(runtime.setup_error);
+        assert_eq!(
+            runtime.setup_error,
+            Some(SetupError::Other(Some("disk full".into())))
+        );
     }
 
     #[test]

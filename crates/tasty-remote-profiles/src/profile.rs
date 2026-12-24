@@ -325,6 +325,24 @@ pub struct RemoteProfiles {
     pub profiles: Vec<RemoteProfile>,
 }
 
+/// 프로필 파일이 있지만 목록을 읽지 못한 까닭. 파일의 내용은 담지 않는다.
+#[derive(Debug)]
+pub enum ProfilesUnreadable {
+    Io(std::io::Error),
+    InvalidToml,
+}
+
+impl std::fmt::Display for ProfilesUnreadable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Io(error) => error.fmt(f),
+            Self::InvalidToml => f.write_str("invalid TOML"),
+        }
+    }
+}
+
+impl std::error::Error for ProfilesUnreadable {}
+
 impl RemoteProfiles {
     /// 저장 파일 경로: `~/.tasty/remote-profiles.toml`.
     pub fn path() -> Option<PathBuf> {
@@ -350,48 +368,48 @@ impl RemoteProfiles {
     }
 
     /// 데이터 루트를 받는 [`Self::load`]. 다른 스레드에서 읽을 때는 부르는 쪽이 루트를 구해 넘긴다.
-    #[allow(clippy::cognitive_complexity)] // complexity-exempt: 파일 없음/읽기 실패/파싱 실패 3갈래를 각각 로그 후 기본값 폴백 — Passkeys::load 와 동형 패턴.
     pub fn load_in(home: Option<&Path>) -> Self {
+        Self::try_load_in(home).unwrap_or_else(|cause| {
+            tracing::warn!(
+                file = "remote-profiles.toml",
+                %cause,
+                "could not load remote profile list; original preserved, using empty list"
+            );
+            Self::default()
+        })
+    }
+
+    /// [`Self::load_in`]과 같되 있는 파일을 읽지 못하면 까닭을 돌려준다. 파일이 없으면 빈 목록이다.
+    pub fn try_load_in(home: Option<&Path>) -> Result<Self, ProfilesUnreadable> {
         let Some(path) = home.map(Self::path_in) else {
             tracing::info!("no remote-profiles path available, using empty list");
-            return Self::default();
+            return Ok(Self::default());
         };
-        match fs::read_to_string(&path) {
-            Ok(contents) => match toml::from_str::<RemoteProfiles>(&contents) {
-                Ok(mut p) => {
-                    if crate::profile_names::assign(&mut p)
-                        && let Err(error) = crate::profile_names::persist(&path, &contents, &p)
-                    {
-                        tracing::warn!(%error, "using repaired profile names in memory only");
-                    }
-                    tracing::info!(
-                        "loaded {} remote profile(s) from {}",
-                        p.profiles.len(),
-                        path.display()
-                    );
-                    p
-                }
-                Err(_) => {
-                    tracing::warn!(
-                        file = "remote-profiles.toml",
-                        cause = "invalid TOML",
-                        "could not load remote profile list; original preserved, using empty list"
-                    );
-                    Self::default()
-                }
-            },
+        let contents = match fs::read_to_string(&path) {
+            Ok(contents) => contents,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 tracing::info!(
                     file = "remote-profiles.toml",
                     "no remote profile file, using empty list"
                 );
-                Self::default()
+                return Ok(Self::default());
             }
-            Err(error) => {
-                tracing::warn!(file = "remote-profiles.toml", cause = ?error.kind(), "could not read remote profile list; original preserved, using empty list");
-                Self::default()
-            }
+            Err(error) => return Err(ProfilesUnreadable::Io(error)),
+        };
+        // toml의 오류 문구는 파일의 내용을 담으므로 넘기지 않는다.
+        let mut profiles = toml::from_str::<RemoteProfiles>(&contents)
+            .map_err(|_| ProfilesUnreadable::InvalidToml)?;
+        if crate::profile_names::assign(&mut profiles)
+            && let Err(error) = crate::profile_names::persist(&path, &contents, &profiles)
+        {
+            tracing::warn!(%error, "using repaired profile names in memory only");
         }
+        tracing::info!(
+            "loaded {} remote profile(s) from {}",
+            profiles.profiles.len(),
+            path.display()
+        );
+        Ok(profiles)
     }
 
     /// pretty TOML 로 전체를 덮어쓴다(`version` 미설정이면 1 로 채운다).

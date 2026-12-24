@@ -1,12 +1,16 @@
 //! Host layout, popup routing and progress storage for the in-app tutorial.
+pub(crate) mod network;
 mod observation;
 mod progress;
 pub mod topic_popup;
 
+pub(crate) use network::NetworkReader;
 pub(crate) use progress::History;
-use tasty_tutorial::{OverlayLayout, TutorialAction};
+use tasty_tutorial::{CommandShell, OverlayLayout, TutorialAction};
 
 use crate::adapters::ui::LayoutContext;
+use crate::app::remote::remote_browser::BrowserRequest;
+use crate::app::remote::tutorial_remote::TutorialRequest;
 use crate::intent::UiIntent;
 use crate::state::MainViewState;
 use crate::state::focusing::focus_node::FocusNode;
@@ -36,6 +40,34 @@ pub fn interrupt_and_reopen(state: &mut MainViewState) {
     );
 }
 
+/// 전경 프로세스의 이름이 뜻하는 셸. 셸이 아닌 프로그램이면 `None`이다. WSL은 POSIX 셸을 띄운다.
+fn command_shell(foreground: &str) -> Option<CommandShell> {
+    let shell = tasty_terminal::foreground_process::is_known_shell_name(foreground)
+        || tasty_utils::program_stem(foreground).eq_ignore_ascii_case("wsl");
+    shell.then(|| CommandShell::of_process(foreground))
+}
+
+#[test]
+fn a_program_in_the_practice_terminal_does_not_change_the_shell() {
+    for (name, expected) in [
+        ("powershell.exe", Some(CommandShell::WindowsPowerShell)),
+        ("cmd.exe", Some(CommandShell::Cmd)),
+        ("pwsh.exe", Some(CommandShell::Standard)),
+        ("wsl.exe", Some(CommandShell::Standard)),
+        ("claude", None),
+        ("node.exe", None),
+    ] {
+        assert_eq!(command_shell(name), expected, "{name}");
+    }
+}
+
+fn send_remote(state: &mut MainViewState, request: TutorialRequest) {
+    state.dispatch_intent(
+        crate::intent::Intent::RemoteBrowser(BrowserRequest::Tutorial(request))
+            .from_user_menu("tutorial.remote"),
+    );
+}
+
 pub fn draw_tutorial_overlay(
     ctx: &egui::Context,
     state: &mut MainViewState,
@@ -47,6 +79,11 @@ pub fn draw_tutorial_overlay(
     if !state.tutorial_history.loading() {
         state.tutorial.start_pending();
     }
+    state
+        .tutorial_network
+        .poll(ctx, &mut state.tutorial, engine, || {
+            crate::network_nodes::serving().map(|nodes| nodes.show(false))
+        });
     let Some(active) = state.tutorial.active else {
         return;
     };
@@ -55,7 +92,7 @@ pub fn draw_tutorial_overlay(
     if example_layout
         && state.tutorial.practice.is_none()
         && !state.tutorial.preparing
-        && !state.tutorial.setup_error
+        && state.tutorial.setup_error.is_none()
     {
         let ticket = state.tutorial.begin_preparation();
         state.dispatch_intent(
@@ -96,6 +133,12 @@ pub fn draw_tutorial_overlay(
     } else {
         state.focused_surface_id(engine)
     };
+    if state.tutorial.practice.is_some()
+        && let Some(name) = surface_id.and_then(|id| engine.foreground_name(id))
+        && let Some(shell) = command_shell(name)
+    {
+        state.tutorial.observe_practice_shell(shell);
+    }
     let surface = surface_id
         .and_then(|id| layout.surface_rects.iter().find(|(sid, _)| *sid == id))
         .map(|(_, r)| *r);
@@ -131,6 +174,14 @@ pub fn draw_tutorial_overlay(
             })
     });
     match action {
+        TutorialAction::Prepare(ticket) if state.tutorial.remote_master().is_some() => {
+            send_remote(state, TutorialRequest::Prepare { ticket });
+        }
+        TutorialAction::Check(ticket) => {
+            if let Some(profile) = state.tutorial.selected_profile().map(str::to_owned) {
+                send_remote(state, TutorialRequest::Check { ticket, profile });
+            }
+        }
         TutorialAction::Prepare(ticket) => {
             let cwd_source = state.focused_surface_id(engine);
             state.dispatch_intent(

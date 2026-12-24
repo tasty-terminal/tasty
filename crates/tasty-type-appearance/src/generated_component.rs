@@ -6860,10 +6860,40 @@ impl crate::theme::Theme {
         self.field_width_lg
     }
 
+    /// `component.tutorial-callout-wide-width` → `{primitive.size-320}` = 320px
+    #[inline]
+    pub fn tutorial_callout_wide_width(&self) -> LogicalPx {
+        LogicalPx((320.0 * self.ui_zoom).round())
+    }
+
     /// `component.tutorial-marker-specimen-min-width` → `{primitive.size-320}` = 320px
     #[inline]
     pub fn tutorial_marker_specimen_min_width(&self) -> LogicalPx {
         LogicalPx((320.0 * self.ui_zoom).round())
+    }
+
+    /// `component.tutorial-picker-size` → `{primitive.size-510}` = 510px
+    #[inline]
+    pub fn tutorial_picker_size(&self) -> LogicalPx {
+        LogicalPx((510.0 * self.ui_zoom).round())
+    }
+
+    /// `component.tutorial-picture-card-width` → `{primitive.size-680}` = 680px
+    #[inline]
+    pub fn tutorial_picture_card_width(&self) -> LogicalPx {
+        LogicalPx((680.0 * self.ui_zoom).round())
+    }
+
+    /// `component.tutorial-picture-min-width` → `{primitive.size-440}` = 440px
+    #[inline]
+    pub fn tutorial_picture_min_width(&self) -> LogicalPx {
+        LogicalPx((440.0 * self.ui_zoom).round())
+    }
+
+    /// `component.tutorial-profile-list-max-height` → `{primitive.size-220}` = 220px
+    #[inline]
+    pub fn tutorial_profile_list_max_height(&self) -> LogicalPx {
+        LogicalPx((220.0 * self.ui_zoom).round())
     }
 
     /// `component.tutorial-step-specimen-min-width` → `{primitive.size-440}` = 440px

@@ -338,6 +338,18 @@ pub fn check(
 pub struct Forwarding {
     _tunnel: SshTunnel,
 }
+
+impl Forwarding {
+    /// 다음 요청의 리스너 없음 판정. 그 요청을 보내기 직전에 받는다.
+    pub(crate) fn listener_verdict(&self) -> ssh::ListenerVerdict {
+        self._tunnel.listener_verdict()
+    }
+
+    pub(crate) fn remote_port(&self) -> u16 {
+        self._tunnel.remote_port
+    }
+}
+
 #[cfg(test)]
 pub(crate) fn probe_home(port: u16) -> tasty_test_support::IsolatedHome {
     use tasty_ipc::connection_record::{InstanceIdentity, PublishedRecord, record_path_for};

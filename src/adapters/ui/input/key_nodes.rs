@@ -450,7 +450,9 @@ fn window_key_path(
             return popups;
         }
         (_, Some(iid)) => KeyNode::Notice(iid),
-        (FocusNode::Tutorial, None) => KeyNode::Tutorial,
+        (FocusNode::Tutorial, None) => KeyNode::Tutorial {
+            choices: state.tutorial.has_choices(),
+        },
         (FocusNode::HtmlAddress(sid), None) => KeyNode::HtmlAddress {
             sid,
             keymap: crate::view::main::address_keymap_receives(kb, lookup, mods),

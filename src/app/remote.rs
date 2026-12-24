@@ -7,3 +7,5 @@ pub(crate) mod remote_browser;
 pub(crate) mod remote_file_commands;
 #[cfg(feature = "gui")]
 pub(crate) mod remote_tool_files;
+#[cfg(feature = "gui")]
+pub(crate) mod tutorial_remote;

@@ -11,7 +11,6 @@ pub(crate) mod explorer_conflict;
 pub(crate) mod explorer_properties;
 pub(crate) mod file_handler_picker;
 pub(crate) mod file_picker;
-mod file_view;
 pub(crate) mod hub_install;
 pub(crate) mod port_scanner;
 pub(crate) mod port_scanner_close;

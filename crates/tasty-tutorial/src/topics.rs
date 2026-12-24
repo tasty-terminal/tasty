@@ -1,20 +1,17 @@
 //! Tutorial topic picker drawn inside the host popup.
 use crate::{TutorialRuntime, catalog::TRACKS};
+use tasty_design_tokens::generated::component::tutorial::PICKER_SIZE;
 use tasty_i18n::t;
 use tasty_type_appearance::theme::Theme;
-use tasty_ui_widgets::tokens::{
-    STRUCT_GAP_2, TUTORIAL_STEP_GAP_X, TUTORIAL_TOPICS_HEIGHT, TUTORIAL_TOPICS_WIDTH,
-};
+use tasty_ui_widgets::tokens::{STRUCT_GAP_2, TUTORIAL_STEP_GAP_X};
 use tasty_ui_widgets::{
     Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, margin_all,
 };
 
 /// 기본 크기(510 × 510). 리스트는 헤더·탭과 푸터 사이 남는 높이를 채우고 넘치면 내부 스크롤한다.
 pub fn tutorial_topics_default_size() -> egui::Vec2 {
-    egui::vec2(
-        TUTORIAL_TOPICS_WIDTH.value(),
-        TUTORIAL_TOPICS_HEIGHT.value(),
-    )
+    // UI 배율은 팝업을 등록하는 쪽이 곱한다.
+    egui::Vec2::splat(PICKER_SIZE.value())
 }
 
 #[derive(Default)]
@@ -131,6 +128,11 @@ pub fn draw_topics(
         position
     };
     tutorial.popup_selected = rows[position];
+    // 키로 옮긴 선택과 열 때의 선택이 보이는 범위 밖이면 스크롤이 따라간다. 누른 행은 이미 보인다.
+    let shown_id = ui.scope_id().with("shown_selection");
+    let shown = ui.data(|data| data.get_temp::<usize>(shown_id));
+    let follow = shown != Some(tutorial.popup_selected);
+    ui.data_mut(|data| data.insert_temp(shown_id, tutorial.popup_selected));
     let save_error = tutorial.save_error.then(|| {
         egui::WidgetText::from(t("tutorial.save_error")).into_galley(
             ui,
@@ -187,8 +189,12 @@ pub fn draw_topics(
                         selected: sel,
                         status,
                     };
-                    if ui.push_id(topic.id, |ui| topic_row(ui, th, row)).inner {
+                    let row = ui.push_id(topic.id, |ui| topic_row(ui, th, row));
+                    if row.inner {
                         tutorial.popup_selected = i;
+                    }
+                    if follow && sel {
+                        ui.scroll_to_rect(row.response.rect, None);
                     }
                 }
             });
@@ -411,6 +417,69 @@ mod tests {
         }
         assert_eq!(found.len(), 1, "{track:?} {size:?}: 시작 단추 수");
         found[0]
+    }
+
+    /// 심화 탭을 작은 높이로 열고 아래 키와 위 키로 끝까지 오가면, 고른 행은 늘 목록 안에 온전히 보인다.
+    #[test]
+    fn the_list_scrolls_to_the_row_chosen_with_the_arrow_keys() {
+        fn fills(shape: &egui::Shape, out: &mut Vec<egui::epaint::RectShape>) {
+            match shape {
+                egui::Shape::Rect(rect) => out.push(rect.clone()),
+                egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| fills(shape, out)),
+                _ => {}
+            }
+        }
+        let th = tasty_themes::mocha_fallback();
+        let ctx = egui::Context::default();
+        ctx.global_style_mut(|style| style.animation_time = 0.0);
+        let mut tutorial = TutorialRuntime::default();
+        tutorial.track = crate::Track::InDepth;
+        let rows = crate::all_topics()
+            .iter()
+            .filter(|topic| topic.track == crate::Track::InDepth)
+            .count();
+        let size = egui::vec2(tutorial_topics_default_size().x, 260.0);
+        let mut time = 0.0;
+        let mut clipped = 0;
+        for down in [vec![true; rows], vec![false; rows]].concat() {
+            let mut selected = None;
+            for pass in 0..20 {
+                time += 0.1;
+                let input = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                    time: Some(time),
+                    ..Default::default()
+                };
+                let keys = TopicKeys {
+                    down: down && pass == 0,
+                    up: !down && pass == 0,
+                    ..Default::default()
+                };
+                let mut keys = Some(keys);
+                let mut out = ctx.run_pass(input, |ctx| {
+                    ctx.root_ui(|ui| {
+                        let keys = keys.take().unwrap_or_default();
+                        draw_topics(ui, &th, &mut tutorial, keys);
+                    });
+                });
+                out.textures_delta.clear();
+                let active = th.surface_active().to_egui();
+                selected = out.shapes.iter().find_map(|shape| {
+                    let mut rects = Vec::new();
+                    fills(&shape.shape, &mut rects);
+                    let row = rects.iter().find(|rect| rect.fill == active)?;
+                    Some((row.rect, shape.clip_rect))
+                });
+            }
+            let (row, clip) = selected.expect("the chosen row is drawn");
+            assert!(
+                row.top() >= clip.top() - 0.5 && row.bottom() <= clip.bottom() + 0.5,
+                "{} {row:?} {clip:?}",
+                tutorial.popup_selected
+            );
+            clipped += usize::from(row.height() * rows as f32 > clip.height());
+        }
+        assert!(clipped > 0, "목록이 다 보이면 스크롤을 가리지 못한다");
     }
 
     /// 푸터는 기본 크기에서도 작은 창에 맞춰 줄인 크기에서도 바닥에 붙는다. 저장 실패 문구는 그 아래에 보인다.

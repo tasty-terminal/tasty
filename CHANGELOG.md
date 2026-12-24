@@ -21,6 +21,7 @@
 
 ### Added
 
+- 튜토리얼 심화단계에 [네트워크로 여러 컴퓨터에 일 나누기](docs/features/tutorial/index.md#네트워크-주제)를 추가했다. 네트워크를 이미 구성한 경우, 아직 구성하지 않은 경우, 컴퓨터가 한 대뿐인 경우 가운데 고르면 그에 맞춰 안내한다. 구성과 맡긴 일의 결과는 실제 상태를 읽어 확인한다. 이때 한 구성과 연습 워크스페이스는 튜토리얼이 끝나도 남는다.
 - [task 정의](docs/design/systems/workflow.md#정의-형식)를 따로 저장하고 여러 workflow 정의에서 id로 가리킬 수 있다. `tasty agent task-def-save`·`task-def-list`·`task-def-get`·`task-def-delete`로 다루고, 정의의 자리에 `"task": "<task id>"`를 적는다. 같은 id로 다시 저장하면 다음 실행부터 새 내용을 쓴다. 저장한 정의나 실행 기록이 쓰는 task는 지울 수 없다. `tasty agent task-create --task <id>`는 저장한 task 하나를 실행한다.
 - `tasty agent workflow-cancel`·`workflow-retry <실행 id> <자리 id>`로 workflow 실행의 자리 하나를 취소하거나 [다시 실행한다](docs/design/systems/workflow.md#실패와-재시도).
 - `tasty agent task-create`에 `--local`(이 머신에서 실행)과 `--label <라벨>`(돌릴 머신이 가져야 하는 라벨)을 추가했다.

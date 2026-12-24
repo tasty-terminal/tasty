@@ -169,6 +169,8 @@ pub struct MainViewState {
     pub(crate) tutorial: tasty_tutorial::TutorialRuntime,
     #[cfg(feature = "gui")]
     pub(crate) tutorial_history: crate::adapters::ui::tutorial::History,
+    #[cfg(feature = "gui")]
+    pub(crate) tutorial_network: crate::adapters::ui::tutorial::NetworkReader,
     /// All transient dialog/popup state.
     #[cfg(feature = "gui")]
     pub(crate) dialogs: DialogState,

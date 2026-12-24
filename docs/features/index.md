@@ -30,7 +30,7 @@ Surface 종류(kind)마다의 명세는 제공 주체와 관계없이 [`surfaces
 | [plugin-system](plugin-system/index.md) — 플러그인 관리 (시작 시 번들 업데이트 · 설치 패키지 활성/비활성 · 사이드바 플러그인 버튼) | 로컬 사용자 · AI Agent | [창](plugin-system/index.md#화면) |
 | [command-palette](command-palette/index.md) — 명령 팔레트 (도구 메뉴 항목) | 로컬 사용자 | [화면](command-palette/index.md#화면) |
 | [fullscreen-stage](../design/systems/fullscreen-stage.md#기능-명세--상태--인터페이스--acceptance-criteria) — 전체화면 무대 (창 전체를 독점하는 독립 표면 · 기획은 design 시스템 문서의 절) | 로컬 사용자 | 없음 (무대 자체가 화면) |
-| [tutorial](tutorial/index.md) — 튜토리얼 (화면 구조·분할 실습·업무 활용·심화 안내·플러그인 가이드, 완료/재개 기록) | 로컬 사용자 | 마커+말풍선+주제 팝업 |
+| [tutorial](tutorial/index.md) — 튜토리얼 (화면 구조·분할 실습·업무 활용·심화 안내·네트워크 구성과 일 맡기기 실습·플러그인 가이드, 완료/재개 기록) | 로컬 사용자 | 마커+말풍선+주제 팝업 |
 | [remote-profiles](remote-profiles/index.md) — 원격 접속 프로필 · 비동기 파일 저장·탐지 receipt·지연 Reveal 편집 보호 + Passkey (도구 메뉴 항목) | 로컬 사용자 · AI Agent | [창](remote-profiles/screens/remote-tool.md) |
 | [machines](machines/index.md) — 머신 목록 (요청을 보낼 수 있는 머신 등록 · 접속 통로 · 한도와 사용량 조회) | 로컬 사용자 · AI Agent | 없음 (headless 전용) |
 | [network-nodes](network-nodes/index.md) — 네트워크 노드 (마스터·허브·leaf 역할 · 구성과 그래프 · 허브를 거친 맡기기 · 주기 통신 — 설계 단계) | 로컬 사용자 · AI Agent | 없음 (디자인 대기) |

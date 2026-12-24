@@ -6835,6 +6835,8 @@ version = "0.1.0"
 dependencies = [
  "egui",
  "image",
+ "tasty-design-tokens",
+ "tasty-egui-theme",
  "tasty-i18n",
  "tasty-icons",
  "tasty-themes",

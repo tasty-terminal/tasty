@@ -1482,6 +1482,26 @@ pub fn pages() -> Vec<Page> {
                             Some(widgets::tutorial::COMPOSITE_WHEN);
                     },
                 ),
+                section(
+                    "network-lesson",
+                    "Network lesson — choices, checks, commands and pictures",
+                    specs!{
+                        "tutorial-network-situation", "Situation — pick one of three", widgets::tutorial::network::draw_situation =>
+                            "320 wide callout, centred without a tail · no step number · the answer picks the branch";
+                        "tutorial-network-profile", "Choose your master — attach profiles, then check", widgets::tutorial::network::draw_profile =>
+                            "name and label, target in mono · inactive profiles stay visible · the list is the only scroller";
+                        "tutorial-network-connect", "Check and connect — the status line", widgets::tutorial::network::draw_connect =>
+                            "wait · done · answer · error · Cancel while a request runs · Retry after an error";
+                        "tutorial-network-command", "Command block — copy it, run it yourself", widgets::tutorial::network::draw_command =>
+                            "recessed block · terminal glyph for a command, agent glyph for a message · copied for 2 seconds";
+                        "tutorial-network-practice", "Practice check — waiting, done, failed", widgets::tutorial::network::draw_practice =>
+                            "the status line follows the real network · Next turns on by itself and never advances alone";
+                        "tutorial-network-in-place", "A command step in place", widgets::tutorial::network::draw_in_place =>
+                            "inside the terminal's top end corner when no side has room";
+                        "tutorial-network-picture", "Picture card — for one computer", widgets::tutorial::network::draw_picture =>
+                            "680 wide callout over the dimmed window · 16:9 capture in the current theme";
+                    },
+                ),
                 single(
                     "notifications",
                     "Notification panel",

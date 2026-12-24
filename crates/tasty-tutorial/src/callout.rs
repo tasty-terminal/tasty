@@ -55,6 +55,19 @@ pub fn place_callout(
     safe: f32,
 ) -> Placement {
     let safe_rect = screen.shrink(safe);
+    let (candidates, below) = candidates(marker, size, gap);
+    let (pos, tail) = candidates
+        .into_iter()
+        .find(|(pos, _)| fits(egui::Rect::from_min_size(*pos, size), safe_rect))
+        .unwrap_or(below);
+    let pos = clamp_into(pos, size, safe_rect);
+    aim(marker, size, pos, tail)
+}
+
+type Candidate = (egui::Pos2, Tail);
+
+/// 마커 둘레의 네 자리(선호 순서)와 맞는 자리가 없을 때 쓰는 아래 자리.
+fn candidates(marker: egui::Rect, size: egui::Vec2, gap: f32) -> ([Candidate; 4], Candidate) {
     let below = (
         egui::pos2(
             marker.center().x - TAIL_OFF_H.value(),
@@ -81,20 +94,55 @@ pub fn place_callout(
         Tail::Right,
     );
 
-    let (mut pos, tail) = [below, above, right, left]
+    ([below, above, right, left], below)
+}
+
+fn clamp_into(pos: egui::Pos2, size: egui::Vec2, safe: egui::Rect) -> egui::Pos2 {
+    egui::pos2(
+        pos.x
+            .clamp(safe.min.x, (safe.max.x - size.x).max(safe.min.x)),
+        pos.y
+            .clamp(safe.min.y, (safe.max.y - size.y).max(safe.min.y)),
+    )
+}
+
+/// 넓은 카드의 배치. 대상이 없으면 창 가운데, 대상 둘레에 자리가 없으면 대상의 오른쪽 위 안쪽에 둔다. 둘 다 꼬리가
+/// 없다. 셸은 왼쪽 위에서 시작하므로 터미널에서 오른쪽 위가 가장 덜 쓰인다.
+pub fn place_card(
+    marker: Option<egui::Rect>,
+    size: egui::Vec2,
+    screen: egui::Rect,
+    gap: f32,
+    safe: f32,
+) -> (egui::Pos2, Option<Placement>) {
+    let safe_rect = screen.shrink(safe);
+    let Some(marker) = marker else {
+        let pos = screen.center() - size / 2.0;
+        return (clamp_into(pos, size, safe_rect), None);
+    };
+    let around = candidates(marker, size, gap)
+        .0
         .into_iter()
-        .find(|(pos, _)| fits(egui::Rect::from_min_size(*pos, size), safe_rect))
-        .unwrap_or(below);
+        .map(|(pos, tail)| {
+            // 꼬리가 대상을 향하는 한 카드를 옆으로 밀어 창 안에 넣는다.
+            let inside = clamp_into(pos, size, safe_rect);
+            match tail {
+                Tail::Up | Tail::Down => (egui::pos2(inside.x, pos.y), tail),
+                Tail::Left | Tail::Right => (egui::pos2(pos.x, inside.y), tail),
+            }
+        })
+        .find(|(pos, _)| fits(egui::Rect::from_min_size(*pos, size), safe_rect));
+    match around {
+        Some((pos, tail)) => (pos, Some(aim(marker, size, pos, tail))),
+        None => {
+            let pos = egui::pos2(marker.right() - gap - size.x, marker.top() + gap);
+            (clamp_into(pos, size, safe_rect), None)
+        }
+    }
+}
 
-    pos.x = pos.x.clamp(
-        safe_rect.min.x,
-        (safe_rect.max.x - size.x).max(safe_rect.min.x),
-    );
-    pos.y = pos.y.clamp(
-        safe_rect.min.y,
-        (safe_rect.max.y - size.y).max(safe_rect.min.y),
-    );
-
+/// 꼬리가 마커 가운데를 향하게 한다.
+fn aim(marker: egui::Rect, size: egui::Vec2, pos: egui::Pos2, tail: Tail) -> Placement {
     let tail_offset = match tail {
         Tail::Up | Tail::Down => {
             LogicalPx(marker.center().x - pos.x).clamp(TAIL, LogicalPx(size.x) - TAIL)
@@ -187,6 +235,8 @@ pub struct CalloutProps<'a> {
     pub screenshot: Option<&'a egui::TextureHandle>,
     pub step: usize,
     pub total: usize,
+    /// 단계 점을 그린다. 갈래가 있는 주제는 숫자만 보인다.
+    pub dots: bool,
     pub title: &'a str,
     pub body: &'a str,
     pub first: bool,
@@ -283,7 +333,8 @@ pub fn draw_callout(
                             );
                         });
                     ui.horizontal(|ui| {
-                        for i in 0..props.total {
+                        let dots = if props.dots { props.total } else { 0 };
+                        for i in 0..dots {
                             let (r, _) = ui.allocate_exact_size(
                                 egui::vec2(STEP_RAIL_DOT_SIZE.value(), STEP_RAIL_DOT_SIZE.value()),
                                 egui::Sense::hover(),
@@ -381,7 +432,7 @@ pub fn draw_callout(
 }
 
 /// tail 삼각형 — bubble 모서리에서 마커 방향으로 튀어나온다. 외곽 2변만 stroke.
-fn paint_tail(p: &egui::Painter, bubble: egui::Rect, theme: &Theme, pl: Placement) {
+pub(crate) fn paint_tail(p: &egui::Painter, bubble: egui::Rect, theme: &Theme, pl: Placement) {
     let fill = theme.surface_raised().to_egui();
     let stroke = egui::Stroke::new(theme.border_width.value(), theme.border_frame().to_egui());
     let h = TAIL / 2.0;
@@ -509,6 +560,7 @@ mod tests {
                                 screenshot: None,
                                 step: 2,
                                 total: 6,
+                                dots: true,
                                 title,
                                 body: &body,
                                 first: false,
@@ -605,6 +657,7 @@ mod tests {
                             screenshot: None,
                             step: 2,
                             total: 6,
+                            dots: true,
                             title: "Title",
                             body: "Body",
                             first: false,

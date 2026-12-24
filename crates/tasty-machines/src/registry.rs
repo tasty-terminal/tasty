@@ -83,8 +83,13 @@ impl Machines {
     /// 데이터 홈의 목록 파일 경로.
     pub fn path() -> Result<PathBuf, RegistryError> {
         tasty_utils::path::tasty_home()
-            .map(|home| home.join_local("machines.json"))
+            .map(|home| Self::path_in(&home))
             .ok_or(RegistryError::NoHome)
+    }
+
+    /// 데이터 홈 `home`의 목록 파일 경로. 다른 스레드에서 읽을 때는 부르는 쪽이 홈을 구해 넘긴다.
+    pub fn path_in(home: &Path) -> PathBuf {
+        home.join_local("machines.json")
     }
 
     /// 파일에서 읽는다. 파일이 없으면 빈 목록이다.

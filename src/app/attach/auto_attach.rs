@@ -7,6 +7,9 @@
 // handshake v2 로 attach 를 받는 가짜 원격 Tasty(시험 전용).
 #[cfg(all(test, target_os = "linux"))]
 pub(crate) mod attach_peer;
+// 확인과 만들기까지 받는 가짜 마스터(시험 전용).
+#[cfg(all(test, target_os = "linux"))]
+pub(crate) mod master_peer;
 // X11 이벤트 루프로 App 을 만드는 시험이라 Linux 에서만 컴파일한다(preset_shutdown_tests 와 같다).
 #[cfg(all(test, target_os = "linux"))]
 #[path = "auto_attach/tests/explicit_after_stop_tests.rs"]

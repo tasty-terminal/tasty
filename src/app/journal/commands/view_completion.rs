@@ -235,7 +235,16 @@ impl crate::app::App {
             if let Some(practice) = practice {
                 context.state.tutorial.prepared(practice);
             } else {
-                context.state.tutorial.preparation_failed();
+                context
+                    .state
+                    .tutorial
+                    .preparation_failed(tasty_tutorial::SetupError::Other(
+                        result
+                            .response
+                            .error
+                            .as_ref()
+                            .map(|error| error.message.clone()),
+                    ));
             }
             if let Some(view) = context.view {
                 view.mark_dirty();

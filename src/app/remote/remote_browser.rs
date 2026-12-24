@@ -1,7 +1,8 @@
 //! App binds Remote browse tickets to the requesting engine and View incarnation.
 use super::super::App;
+use super::tutorial_remote::{TutorialRequest, TutorialStage};
 use crate::adapters::ui::popup::kinds::remote_attach::receive_update;
-use tasty_remote::browser::BrowserUpdate;
+use tasty_remote::browser::{BrowserUpdate, FailureCause};
 #[derive(Clone, Debug)]
 pub(crate) enum BrowserRequest {
     Browse {
@@ -24,13 +25,21 @@ pub(crate) enum BrowserRequest {
     Cancel {
         id: u64,
     },
+    Tutorial(TutorialRequest),
+}
+/// 조회 번호. 앱 전체에서 하나뿐이다.
+pub(crate) fn next_id() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 pub(crate) struct BrowserTarget {
-    engine: crate::runtime::engine::engine_session::EngineId,
+    pub(super) engine: crate::runtime::engine::engine_session::EngineId,
     /// 요청한 창 상태의 표지. 창은 필요할 때 이 표지로 찾는다(보관 중이면 없다).
-    view: std::sync::Weak<()>,
+    pub(super) view: std::sync::Weak<()>,
     /// 이 창에서 고른 attach 프로필 이름. 연결한 mirror의 호스트 글자가 된다.
-    profile: String,
+    pub(super) profile: String,
+    /// 튜토리얼이 연 조회면 지금 하는 일. 결과는 팝업 대신 튜토리얼이 받는다.
+    pub(super) tutorial: Option<TutorialStage>,
 }
 
 impl App {
@@ -40,6 +49,10 @@ impl App {
         request: BrowserRequest,
     ) -> Result<(), String> {
         let id = match &request {
+            BrowserRequest::Tutorial(request) => {
+                self.tutorial_remote_request(request.clone());
+                return Ok(());
+            }
             BrowserRequest::Browse { id, .. }
             | BrowserRequest::Offer { id, .. }
             | BrowserRequest::Create { id }
@@ -51,12 +64,7 @@ impl App {
             self.state.remote_browsers.remove(&id);
             return Ok(());
         }
-        let proxy = self.view.proxy.clone();
-        let wake: std::sync::Arc<dyn Fn() + Send + Sync> = std::sync::Arc::new(move || {
-            if proxy.send_event(crate::AppEvent::AutoAttachReady).is_err() {
-                tracing::debug!("remote browser wake receiver closed");
-            }
-        });
+        let wake = self.browser_wake();
         match request {
             BrowserRequest::Browse { id, profile, view } => {
                 if self.view_state_engine(&view) != Some(engine) {
@@ -67,6 +75,7 @@ impl App {
                     engine,
                     view,
                     profile: profile.clone(),
+                    tutorial: None,
                 };
                 self.state.remote_browsers.insert(id, target);
                 if let Err(message) = self.remote.begin_browser(id, profile, wake) {
@@ -74,6 +83,7 @@ impl App {
                         id,
                         BrowserUpdate::Failed {
                             creating: false,
+                            cause: FailureCause::Other,
                             message,
                         },
                     );
@@ -89,6 +99,7 @@ impl App {
                         id,
                         BrowserUpdate::Failed {
                             creating: true,
+                            cause: FailureCause::Other,
                             message,
                         },
                     );
@@ -123,45 +134,77 @@ impl App {
                     self.state.remote_browsers.remove(&id);
                     return Ok(());
                 }
-                let profile = self
-                    .state
-                    .remote_browsers
-                    .get(&id)
-                    .map(|browser| browser.profile.clone());
-                // 같은 대상의 저장된 원격 행이 있으면 새 행을 만들지 않고 그 행으로 연결한다.
-                let existing = profile.as_ref().and_then(|profile| {
-                    self.saved_row_for_binding(&tasty_model::RemoteBinding {
-                        profile: profile.clone(),
-                        remote_workspace: workspace,
-                    })
-                });
-                if let Some(row) = existing
-                    && self
-                        .remote
-                        .sessions
-                        .iter()
-                        .any(|session| session.state.saved_row == Some(row))
-                {
-                    // 형상이 남은 행은 그 행의 재연결 경로로 붙인다. 팝업이 연 연결은 쓰지 않는다.
-                    self.remote.cancel_browser(id);
-                    self.state.remote_browsers.remove(&id);
-                    self.remote.user_disconnected.remove(&row);
-                    self.connect_saved_row(row, true);
-                    self.focus_mirror_workspace(row);
-                    return Ok(());
-                }
-                if let Some(row) = existing {
-                    self.take_over_saved_row(row);
-                }
-                let queued = self.queue_popup_mirror(id, engine, existing, profile, workspace);
-                if let (Err(error), Some(row)) = (&queued, existing) {
-                    self.end_taken_over_row(row, error);
-                }
-                queued?;
+                self.connect_browser(id, engine, workspace, None)?;
             }
-            BrowserRequest::Cancel { .. } => {}
+            BrowserRequest::Cancel { .. } | BrowserRequest::Tutorial(_) => {}
         }
         Ok(())
+    }
+    /// 조회 결과가 오면 메인 루프를 깨운다.
+    pub(super) fn browser_wake(&self) -> std::sync::Arc<dyn Fn() + Send + Sync> {
+        let proxy = self.view.proxy.clone();
+        std::sync::Arc::new(move || {
+            if proxy.send_event(crate::AppEvent::AutoAttachReady).is_err() {
+                tracing::debug!("remote browser wake receiver closed");
+            }
+        })
+    }
+    fn saved_row_of(&self, profile: &str, workspace: u32) -> Option<u32> {
+        self.saved_row_for_binding(&tasty_model::RemoteBinding {
+            profile: profile.to_owned(),
+            remote_workspace: workspace,
+        })
+    }
+    fn row_is_connected(&self, row: u32) -> bool {
+        self.remote
+            .sessions
+            .iter()
+            .any(|session| session.state.saved_row == Some(row))
+    }
+    /// 조회 `id`의 상대에 있는 `workspace`가 이미 이 창들에 연결돼 있는지.
+    pub(super) fn browser_workspace_is_open(&self, id: u64, workspace: u32) -> bool {
+        self.state
+            .remote_browsers
+            .get(&id)
+            .and_then(|browser| self.saved_row_of(&browser.profile, workspace))
+            .is_some_and(|row| self.row_is_connected(row))
+    }
+    /// 조회한 상대의 `workspace`에 붙는다. `tutorial`은 그 결과를 기다리는 튜토리얼의 준비 표다.
+    pub(super) fn connect_browser(
+        &mut self,
+        id: u64,
+        engine: crate::runtime::engine::engine_session::EngineId,
+        workspace: u32,
+        tutorial: Option<std::sync::Weak<()>>,
+    ) -> Result<(), String> {
+        let profile = self
+            .state
+            .remote_browsers
+            .get(&id)
+            .map(|browser| browser.profile.clone());
+        // 같은 대상의 저장된 원격 행이 있으면 새 행을 만들지 않고 그 행으로 연결한다.
+        let existing = profile
+            .as_ref()
+            .and_then(|profile| self.saved_row_of(profile, workspace));
+        if let Some(row) = existing
+            && self.row_is_connected(row)
+        {
+            // 형상이 남은 행은 그 행의 재연결 경로로 붙인다. 팝업이 연 연결은 쓰지 않는다.
+            self.remote.cancel_browser(id);
+            self.state.remote_browsers.remove(&id);
+            self.remote.user_disconnected.remove(&row);
+            self.connect_saved_row(row, true);
+            self.focus_mirror_workspace(row);
+            return Ok(());
+        }
+        if let Some(row) = existing {
+            self.take_over_saved_row(row);
+        }
+        let queued = self.queue_popup_mirror(id, engine, existing, profile, workspace, tutorial);
+        if let (Err(error), Some(row)) = (&queued, existing) {
+            self.end_taken_over_row(row, error);
+        }
+        queued
     }
     /// 팝업 연결을 그 창(저장 행이면 그 행)의 mirror 로 설치하도록 넘긴다.
     fn queue_popup_mirror(
@@ -171,14 +214,22 @@ impl App {
         existing: Option<u32>,
         profile: Option<String>,
         workspace: u32,
+        tutorial: Option<std::sync::Weak<()>>,
     ) -> Result<(), String> {
         let mut target = self
             .mirror_install_target(existing.is_none().then_some(engine), existing, None, true)
             .map_err(|error| error.to_string())?;
         target.user = true;
         target.profile = profile.clone();
-        let endpoint = self.remote.take_browser_connection(id)?;
-        self.state.remote_browsers.remove(&id);
+        // 튜토리얼은 연결이 실패하면 같은 상대에 다시 만들 수 있게 조회를 남긴다.
+        let endpoint = if tutorial.is_some() {
+            self.remote.browser_connection(id)?
+        } else {
+            let endpoint = self.remote.take_browser_connection(id)?;
+            self.state.remote_browsers.remove(&id);
+            endpoint
+        };
+        target.tutorial = tutorial;
         self.queue_browser_mirror(target, endpoint.port(), workspace, Some(endpoint))
             .map_err(|error| error.to_string())
     }
@@ -213,7 +264,7 @@ impl App {
     /// mirror 터미널이면 그 원격 ID 를 싣는다. client `inherit_cwd`가 꺼져 있으면 "상속 안 함"이다. 같은
     /// 서버인지 판정할 수 없으면(포커스가 로컬 surface, 프로필 없이 붙은 mirror, 다른 프로필) 싣지 않아
     /// 원격 Tasty가 자기 포커스와 자기 설정으로 정한다.
-    fn browser_inherit_cwd(&mut self, id: u64) -> Option<tasty_ipc::stream::InheritCwd> {
+    pub(super) fn browser_inherit_cwd(&mut self, id: u64) -> Option<tasty_ipc::stream::InheritCwd> {
         let (engine, view, profile) = self
             .state
             .remote_browsers
@@ -263,6 +314,10 @@ impl App {
         if !self.browser_target_is_current(id, target.engine) {
             return;
         }
+        if target.tutorial.is_some() {
+            self.apply_tutorial_update(id, update);
+            return;
+        }
         let view = target.view.clone();
         // 최초 조회가 실패하면 세션도 끝났다(`Remote::poll_browsers`).
         if let BrowserUpdate::Failed {
@@ -283,6 +338,7 @@ impl App {
         for state in open.chain(self.engines.parked_popup_views_mut()) {
             let update = BrowserUpdate::Failed {
                 creating: false,
+                cause: FailureCause::Other,
                 message: crate::i18n::t("remote_attach.owner_not_found").into(),
             };
             receive_update(state, id, update);
@@ -315,6 +371,7 @@ impl App {
         }
     }
     pub(crate) fn poll_remote_browsers(&mut self) {
+        self.settle_tutorial_browsers();
         let retired: Vec<_> = self
             .state
             .remote_browsers
@@ -361,6 +418,7 @@ impl App {
             engine,
             view: main.expect("a main window").base.state.identity(),
             profile: "host".into(),
+            tutorial: None,
         };
         self.state.remote_browsers.insert(id, target);
     }
@@ -371,6 +429,7 @@ impl App {
             id,
             BrowserUpdate::Failed {
                 creating: false,
+                cause: FailureCause::Other,
                 message: message.into(),
             },
         );

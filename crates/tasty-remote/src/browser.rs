@@ -5,9 +5,16 @@ use crate::{
 };
 use std::{
     collections::HashMap,
-    sync::{Arc, mpsc},
+    sync::{
+        Arc,
+        atomic::{AtomicU8, Ordering},
+        mpsc,
+    },
     time::{Duration, Instant},
 };
+mod check;
+pub use check::CheckedPeer;
+
 /// Browse timeout shared with the host's progress display.
 pub const BROWSE_DEADLINE: Duration = Duration::from_secs(20);
 
@@ -15,7 +22,49 @@ pub type BrowserId = u64;
 pub enum BrowserUpdate {
     Listed(Vec<RemoteWorkspace>),
     Created(u32),
-    Failed { creating: bool, message: String },
+    /// 네트워크 상태를 물은 답. 이 뒤의 생성과 연결은 답한 인스턴스에만 간다.
+    Checked(CheckedPeer),
+    Failed {
+        creating: bool,
+        cause: FailureCause,
+        message: String,
+    },
+}
+/// 부르는 쪽이 글이 아니라 종류로 가려야 하는 실패.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FailureCause {
+    /// 제한 시간 안에 답이 오지 않았다.
+    TimedOut,
+    /// 프로필이 조회한 것과 다른 Tasty를 가리킨다.
+    TargetChanged,
+    Other,
+}
+
+impl FailureCause {
+    fn of(error: &anyhow::Error) -> Self {
+        use crate::ssh::{PortDiscoveryError, PortDiscoveryFailureKind};
+        use std::io::ErrorKind;
+        use tasty_ipc::remote_link::RequestError;
+        for cause in error.chain() {
+            if cause.is::<crate::transport::TargetChanged>() {
+                return Self::TargetChanged;
+            }
+            let timed_out = if let Some(io) = cause.downcast_ref::<std::io::Error>() {
+                // 읽기 기한이 지난 소켓은 OS에 따라 둘 중 하나로 답한다.
+                matches!(io.kind(), ErrorKind::TimedOut | ErrorKind::WouldBlock)
+            } else if let Some(request) = cause.downcast_ref::<RequestError>() {
+                matches!(request, RequestError::TimedOut)
+            } else {
+                cause
+                    .downcast_ref::<PortDiscoveryError>()
+                    .is_some_and(|error| error.kind == PortDiscoveryFailureKind::TimedOut)
+            };
+            if timed_out {
+                return Self::TimedOut;
+            }
+        }
+        Self::Other
+    }
 }
 struct Session {
     attempt: Option<AttemptToken>,
@@ -23,6 +72,21 @@ struct Session {
     instance: Option<String>,
     started: Instant,
     creating: bool,
+    /// 마지막 만들기 요청을 보냈는지.
+    sending: Arc<SendGate>,
+}
+/// 만들기 요청을 보내는 worker와 그만두는 쪽 가운데 하나만 통과시킨다.
+#[derive(Default)]
+struct SendGate(AtomicU8);
+impl SendGate {
+    const SENT: u8 = 1;
+    const WITHDRAWN: u8 = 2;
+
+    fn pass(&self, as_state: u8) -> bool {
+        self.0
+            .compare_exchange(0, as_state, Ordering::AcqRel, Ordering::Acquire)
+            .is_ok()
+    }
 }
 enum ResultValue {
     Listed {
@@ -30,11 +94,27 @@ enum ResultValue {
         rows: Vec<RemoteWorkspace>,
     },
     Created(u32),
+    Checked {
+        instance: Option<String>,
+        peer: CheckedPeer,
+    },
+}
+struct Failure {
+    cause: FailureCause,
+    message: String,
+}
+impl From<String> for Failure {
+    fn from(message: String) -> Self {
+        Self {
+            cause: FailureCause::Other,
+            message,
+        }
+    }
 }
 struct Outcome {
     id: BrowserId,
     attempt: AttemptToken,
-    result: Result<ResultValue, String>,
+    result: Result<ResultValue, Failure>,
 }
 pub(crate) struct Browsers {
     sessions: HashMap<BrowserId, Session>,
@@ -86,6 +166,34 @@ impl Remote {
         profile: String,
         wake: Arc<dyn Fn() + Send + Sync>,
     ) -> Result<(), String> {
+        self.open_session(id, profile, wake, |profile, token| {
+            open(profile.to_owned(), None, token)
+                .and_then(|client| {
+                    Ok(ResultValue::Listed {
+                        instance: client.peer().instance_id().to_owned(),
+                        rows: crate::browse::list_on(&client)?,
+                    })
+                })
+                .map_err(|error| browser_error_text(error, profile).into())
+        })
+    }
+    /// 프로필의 상대에게 네트워크 역할과 그래프를 묻는다. 결과는 [`BrowserUpdate::Checked`]로 온다.
+    pub fn begin_check(
+        &mut self,
+        id: BrowserId,
+        profile: String,
+        wake: Arc<dyn Fn() + Send + Sync>,
+    ) -> Result<(), String> {
+        self.open_session(id, profile, wake, check::ask)
+    }
+    /// 세션을 새로 만들고 `work`를 worker에서 돌린다. 같은 `id`의 앞 세션은 취소한다.
+    fn open_session(
+        &mut self,
+        id: BrowserId,
+        profile: String,
+        wake: Arc<dyn Fn() + Send + Sync>,
+        work: impl FnOnce(&str, &AttemptToken) -> Result<ResultValue, Failure> + Send + 'static,
+    ) -> Result<(), String> {
         self.cancel_browser(id);
         if self.browsers.sessions.len() >= 64 {
             return Err("remote browser capacity exhausted".into());
@@ -103,19 +211,12 @@ impl Remote {
                 started: Instant::now(),
                 creating: false,
                 instance: None,
+                sending: Arc::default(),
             },
         );
-        let shown_profile = profile.clone();
         let result = self.spawn_attempt(attempt, move || {
             let _scope = cancel.scope();
-            let result = open(profile, None, &token)
-                .and_then(|client| {
-                    Ok(ResultValue::Listed {
-                        instance: client.peer().instance_id().to_owned(),
-                        rows: crate::browse::list_on(&client)?,
-                    })
-                })
-                .map_err(|error| browser_error_text(error, &shown_profile));
+            let result = work(&profile, &token);
             crate::outbound::send_attempt_result(
                 &tx,
                 &token,
@@ -156,10 +257,12 @@ impl Remote {
         let attempt = self.begin_attempt(None, None).map_err(str::to_owned)?;
         let token = attempt.clone();
         let tx = self.browsers.tx.clone();
+        let sending = Arc::new(SendGate::default());
         if let Some(session) = self.browsers.sessions.get_mut(&id) {
             session.attempt = Some(attempt.clone());
             session.started = Instant::now();
             session.creating = true;
+            session.sending = sending.clone();
         }
         let mut params = serde_json::json!({});
         if let Some(inherit_cwd) = &inherit_cwd {
@@ -168,12 +271,15 @@ impl Remote {
         let result = self.spawn_attempt(attempt, move || {
             let result = open(profile.clone(), Some(instance), &token)
                 .and_then(|client| {
-                    if !token.is_active() {
+                    if !token.is_active() || !sending.pass(SendGate::SENT) {
                         anyhow::bail!("remote browser cancelled");
                     }
                     Ok(client.call("workspace.create", params, crate::browse::PROBE_TIMEOUT)?)
                 })
-                .map_err(|error| browser_error_text(error, &profile))
+                .map_err(|error| Failure {
+                    cause: FailureCause::of(&error),
+                    message: browser_error_text(error, &profile),
+                })
                 .and_then(|value| {
                     value
                         .get("id")
@@ -181,7 +287,9 @@ impl Remote {
                         .and_then(|id| u32::try_from(id).ok())
                         .map(ResultValue::Created)
                         .ok_or_else(|| {
-                            tasty_i18n::t("remote_attach.create_failed_generic").to_owned()
+                            tasty_i18n::t("remote_attach.create_failed_generic")
+                                .to_owned()
+                                .into()
                         })
                 });
             crate::outbound::send_attempt_result(
@@ -202,6 +310,24 @@ impl Remote {
         }
         result
     }
+    /// 만들기 요청을 아직 보내지 않았으면 보내지 않게 하고 조회는 남긴다. 이미 보냈으면 거짓이고, 그 결과는 그대로
+    /// 온다.
+    pub fn withdraw_creation(&mut self, id: BrowserId) -> bool {
+        let Some(session) = self.browsers.sessions.get_mut(&id) else {
+            return true;
+        };
+        if session.attempt.is_some() && !session.sending.pass(SendGate::WITHDRAWN) {
+            return false;
+        }
+        if let Some(attempt) = session.attempt.take() {
+            self.cancel_attempt(&attempt);
+        }
+        true
+    }
+    /// 조회에 답한 인스턴스. 이어서 하는 요청은 이 인스턴스에만 간다. 조회가 끝나 세션이 없으면 `None`이다.
+    pub fn browser_instance(&self, id: BrowserId) -> Option<&str> {
+        self.browsers.sessions.get(&id)?.instance.as_deref()
+    }
     pub fn cancel_browser(&mut self, id: BrowserId) {
         if let Some(session) = self.browsers.sessions.remove(&id)
             && let Some(attempt) = session.attempt
@@ -212,6 +338,15 @@ impl Remote {
     /// 조회한 인스턴스를 고정해 새 연결이 다른 서버에 붙지 않도록 한다.
     pub fn take_browser_connection(
         &mut self,
+        id: BrowserId,
+    ) -> Result<crate::transport::AttachEndpoint, String> {
+        let endpoint = self.browser_connection(id)?;
+        self.browsers.sessions.remove(&id);
+        Ok(endpoint)
+    }
+    /// [`Self::take_browser_connection`]과 같되 세션을 남긴다. 연결이 실패하면 같은 세션으로 다시 만들 수 있다.
+    pub fn browser_connection(
+        &self,
         id: BrowserId,
     ) -> Result<crate::transport::AttachEndpoint, String> {
         let session = self
@@ -226,10 +361,10 @@ impl Remote {
             .instance
             .clone()
             .ok_or("remote browser has no endpoint")?;
-        let endpoint = crate::transport::AttachEndpoint::profile(session.profile.clone())
-            .expecting_instance(Some(instance));
-        self.browsers.sessions.remove(&id);
-        Ok(endpoint)
+        Ok(
+            crate::transport::AttachEndpoint::profile(session.profile.clone())
+                .expecting_instance(Some(instance)),
+        )
     }
     pub fn poll_browsers(&mut self) -> Vec<(BrowserId, BrowserUpdate)> {
         self.reap_attempts();
@@ -260,13 +395,21 @@ impl Remote {
                     BrowserUpdate::Listed(rows)
                 }
                 Ok(ResultValue::Created(id)) => BrowserUpdate::Created(id),
-                Err(message) => {
+                Ok(ResultValue::Checked { instance, peer }) => {
+                    session.instance = instance;
+                    BrowserUpdate::Checked(peer)
+                }
+                Err(Failure { cause, message }) => {
                     let creating = session.creating;
                     // 목록을 받지 못한 세션에는 연결할 원격 인스턴스가 없다. 다시 시도는 새 조회로 시작한다.
                     if session.instance.is_none() {
                         self.browsers.sessions.remove(&outcome.id);
                     }
-                    BrowserUpdate::Failed { creating, message }
+                    BrowserUpdate::Failed {
+                        creating,
+                        cause,
+                        message,
+                    }
                 }
             };
             updates.push((outcome.id, update));
@@ -299,6 +442,7 @@ impl Remote {
                 id,
                 BrowserUpdate::Failed {
                     creating,
+                    cause: FailureCause::TimedOut,
                     message: tasty_i18n::t(if creating {
                         "remote_attach.create_timeout"
                     } else {
@@ -369,6 +513,7 @@ mod tests {
                 instance: listed.then(|| "peer".to_owned()),
                 started: Instant::now(),
                 creating: listed,
+                sending: Arc::default(),
             },
         );
         attempt
@@ -378,7 +523,7 @@ mod tests {
         let outcome = Outcome {
             id,
             attempt,
-            result: Err("refused".into()),
+            result: Err("refused".to_owned().into()),
         };
         assert!(remote.browsers.tx.try_send(outcome).is_ok());
         failed(remote)
@@ -436,6 +581,7 @@ mod tests {
                 profile: "test".to_owned(),
                 started: Instant::now(),
                 creating: false,
+                sending: Arc::default(),
                 attempt: None,
                 instance: None,
             },
@@ -445,5 +591,92 @@ mod tests {
         let endpoint = remote.take_browser_connection(1).unwrap();
         assert_eq!(endpoint.expected_instance(), Some("peer"));
         assert!(remote.take_browser_connection(1).is_err());
+    }
+
+    fn answered(remote: &Remote, attempt: AttemptToken, instance: Option<&str>) {
+        let outcome = Outcome {
+            id: 1,
+            attempt,
+            result: Ok(ResultValue::Checked {
+                instance: instance.map(str::to_owned),
+                peer: CheckedPeer::default(),
+            }),
+        };
+        assert!(remote.browsers.tx.try_send(outcome).is_ok());
+    }
+
+    /// 확인한 세션의 연결은 답한 인스턴스에 묶이고, 연결을 얻어도 세션이 남는다. 인스턴스를 모르는 상대에는
+    /// 만들거나 붙지 않는다.
+    #[test]
+    fn a_checked_session_binds_later_connections_to_the_peer_that_answered() {
+        let mut remote = Remote::new();
+        let attempt = running(&mut remote, 1, false);
+        answered(&remote, attempt, Some("peer"));
+        assert!(matches!(
+            remote.poll_browsers().as_slice(),
+            [(1, BrowserUpdate::Checked(_))]
+        ));
+        for _ in 0..2 {
+            let endpoint = remote.browser_connection(1).unwrap();
+            assert_eq!(endpoint.expected_instance(), Some("peer"));
+        }
+
+        let attempt = running(&mut remote, 1, false);
+        answered(&remote, attempt, None);
+        assert_eq!(remote.poll_browsers().len(), 1);
+        assert!(remote.browser_connection(1).is_err());
+    }
+
+    #[test]
+    fn a_late_answer_of_a_cancelled_check_is_dropped() {
+        let mut remote = Remote::new();
+        let attempt = running(&mut remote, 1, false);
+        remote.cancel_browser(1);
+        answered(&remote, attempt, Some("peer"));
+        assert!(remote.poll_browsers().is_empty());
+        assert!(remote.browser_connection(1).is_err());
+    }
+
+    /// 보내지 않은 만들기는 그만두고, 보낸 만들기는 결과를 받을 때까지 남긴다.
+    #[test]
+    fn only_a_creation_that_was_not_sent_can_be_withdrawn() {
+        let mut remote = Remote::new();
+        let attempt = running(&mut remote, 1, true);
+        assert!(remote.withdraw_creation(1));
+        assert!(!attempt.is_active());
+        assert!(!remote.browsers.sessions[&1].sending.pass(SendGate::SENT));
+        assert!(remote.browser_connection(1).is_ok());
+
+        let attempt = running(&mut remote, 1, true);
+        assert!(remote.browsers.sessions[&1].sending.pass(SendGate::SENT));
+        assert!(!remote.withdraw_creation(1));
+        assert!(attempt.is_active());
+        let outcome = Outcome {
+            id: 1,
+            attempt,
+            result: Ok(ResultValue::Created(41)),
+        };
+        assert!(remote.browsers.tx.try_send(outcome).is_ok());
+        assert!(matches!(
+            remote.poll_browsers().as_slice(),
+            [(1, BrowserUpdate::Created(41))]
+        ));
+    }
+
+    #[test]
+    fn a_check_without_an_answer_times_out() {
+        let mut remote = Remote::new();
+        running(&mut remote, 1, false);
+        expire(&mut remote, 1);
+        assert!(matches!(
+            remote.poll_browsers().as_slice(),
+            [(
+                1,
+                BrowserUpdate::Failed {
+                    cause: FailureCause::TimedOut,
+                    ..
+                }
+            )]
+        ));
     }
 }

@@ -385,6 +385,7 @@ fn connection_runs(app: &mut App) -> [u64; 3] {
             remote_workspace: None,
             resolve_attempt: None,
             endpoint_port: None,
+            tutorial: None,
             graph_surface: None,
         }
         .with_run(Some(run))
