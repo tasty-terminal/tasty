@@ -3,13 +3,16 @@ mod approval;
 mod clipboard;
 mod debug;
 mod memory;
+mod network;
 mod output;
 mod plugin_cmd;
 mod presets;
 mod remote;
 mod settings;
+mod surface_meta;
 mod telemetry;
 mod terminal;
+mod webhook;
 
 use agent::agent_command_to_method_params;
 pub(crate) use agent::read_json_file;
@@ -18,6 +21,7 @@ use clipboard::clipboard_command_to_method_params;
 #[cfg(debug_assertions)]
 use debug::debug_command_to_method_params;
 use memory::memory_command_to_method_params;
+use network::network_command_to_method_params;
 use output::output_command_to_method_params;
 use plugin_cmd::plugin_command_to_method_params;
 use presets::{
@@ -25,13 +29,15 @@ use presets::{
     hook_handler_command_to_method_params, preset_command_to_method_params,
 };
 use settings::settings_command_to_method_params;
+use surface_meta::surface_meta_command_to_method_params;
 use telemetry::telemetry_command_to_method_params;
 use terminal::{pty_command_to_method_params, terminal_command_to_method_params};
+use webhook::webhook_command_to_method_params;
 
 use super::{
     CloseCommands, Commands, EventsCommands, ListCommands, MoveCommands, NewCommands,
     NotificationCommands, ReadCommands, RemoteCommands, SendCommands, SessionCommands, SetCommands,
-    SurfaceAttentionCommands, SurfaceCommands, SurfaceMetaCommands, ToolCommands, UnsetCommands,
+    SurfaceAttentionCommands, SurfaceCommands, ToolCommands, UnsetCommands,
     WorkspaceCategoryCommands,
 };
 use tasty_ipc::protocol::JsonRpcRequest;
@@ -828,69 +834,6 @@ fn workspace_category_command_to_method_params(
     }
 }
 
-fn webhook_command_to_method_params(
-    command: &crate::commands::WebhookCommands,
-) -> (&'static str, serde_json::Value) {
-    use crate::commands::WebhookCommands as W;
-    match command {
-        W::Register {
-            methods,
-            handler,
-            sequence,
-            persistent,
-            ttl_secs,
-            count,
-            auth_location,
-            auth_key,
-            auth_token,
-        } => {
-            // 파싱 오류를 null로 보내면 서버가 다른 사유로 거절하므로 여기서 알린다.
-            let sequence_value = sequence
-                .as_deref()
-                .map(|s| parse_json_arg_or_exit("--sequence", s));
-            let auth_value = auth_location.as_deref().map(|loc| {
-                serde_json::json!({
-                    "location": loc,
-                    "key": auth_key,
-                    "token": auth_token,
-                })
-            });
-            (
-                "webhook.register",
-                serde_json::json!({
-                    // 빈 배열은 거절되므로 미지정은 null로 보내 서버 기본값 POST를 사용한다.
-                    "methods": (!methods.is_empty()).then_some(methods),
-                    "handler": handler,
-                    "sequence": sequence_value,
-                    "persistent": persistent,
-                    "ttl_secs": ttl_secs,
-                    "count": count,
-                    "auth": auth_value,
-                }),
-            )
-        }
-        W::List => ("webhook.list", serde_json::json!({})),
-        W::Info { id } => ("webhook.info", serde_json::json!({ "id": id })),
-        W::Unregister { id } => ("webhook.unregister", serde_json::json!({ "id": id })),
-        W::Sweep => ("webhook.sweep", serde_json::json!({})),
-        W::Port { port, unset } => (
-            "webhook.config",
-            serde_json::json!({ "port": port, "unset_port": unset }),
-        ),
-        W::AllowExternal { value } => (
-            "webhook.config",
-            serde_json::json!({ "allow_external": value.as_deref().map(|v| v == "on") }),
-        ),
-        W::Config { port } => (
-            "webhook.config",
-            serde_json::json!({
-                "port": port,
-                CLI_WARNINGS_PARAMS_KEY: [WEBHOOK_CONFIG_DEPRECATED],
-            }),
-        ),
-    }
-}
-
 fn move_command_to_method_params(command: &MoveCommands) -> (&'static str, serde_json::Value) {
     match command {
         MoveCommands::Tab { pane, from, to } => (
@@ -925,45 +868,6 @@ fn unset_command_to_method_params(command: &UnsetCommands) -> (&'static str, ser
     }
 }
 
-fn surface_meta_command_to_method_params(
-    command: &SurfaceMetaCommands,
-) -> (&'static str, serde_json::Value) {
-    match command {
-        SurfaceMetaCommands::Set {
-            key,
-            value,
-            surface,
-        } => (
-            "surface.meta.set",
-            serde_json::json!({
-                "surface_id": resolve_surface_id(*surface),
-                "key": key,
-                "value": value,
-            }),
-        ),
-        SurfaceMetaCommands::Get { key, surface } => (
-            "surface.meta.get",
-            serde_json::json!({
-                "surface_id": resolve_surface_id(*surface),
-                "key": key,
-            }),
-        ),
-        SurfaceMetaCommands::Unset { key, surface } => (
-            "surface.meta.unset",
-            serde_json::json!({
-                "surface_id": resolve_surface_id(*surface),
-                "key": key,
-            }),
-        ),
-        SurfaceMetaCommands::List { surface } => (
-            "surface.meta.list",
-            serde_json::json!({
-                "surface_id": resolve_surface_id(*surface),
-            }),
-        ),
-    }
-}
-
 fn tool_command_to_method_params(command: &ToolCommands) -> (&'static str, serde_json::Value) {
     match command {
         // 아래 명령은 dispatch::classify가 ClientDriven으로 처리한다.
@@ -974,114 +878,6 @@ fn tool_command_to_method_params(command: &ToolCommands) -> (&'static str, serde
         ToolCommands::Passkey { .. } => ("tool.passkey.noop", serde_json::json!({})),
         ToolCommands::Machine { .. } => ("tool.machine.noop", serde_json::json!({})),
         ToolCommands::Network { command } => network_command_to_method_params(command),
-    }
-}
-
-fn network_command_to_method_params(
-    command: &crate::commands::network::NetworkCommands,
-) -> (&'static str, serde_json::Value) {
-    use crate::commands::network::{
-        NetworkCommands, NetworkExcludeCommands, NetworkLabelsCommands, NetworkMembershipCommands,
-        NetworkPendingCommands, NetworkRejectCommands, NetworkSwitchArg,
-    };
-    match command {
-        NetworkCommands::Role { role: None } => ("network.role_get", serde_json::json!({})),
-        NetworkCommands::Role { role: Some(role) } => (
-            "network.role_set",
-            serde_json::json!({ "role": role.as_str() }),
-        ),
-        NetworkCommands::Labels { command: None } => ("network.labels_get", serde_json::json!({})),
-        NetworkCommands::Labels {
-            command: Some(NetworkLabelsCommands::Set { labels }),
-        } => (
-            "network.labels_set",
-            serde_json::json!({ "labels": labels }),
-        ),
-        NetworkCommands::Labels {
-            command: Some(NetworkLabelsCommands::Refresh { node }),
-        } => (
-            "network.labels_refresh",
-            match node {
-                Some(node) => serde_json::json!({ "device_id": node }),
-                None => serde_json::json!({}),
-            },
-        ),
-        NetworkCommands::Membership { command: None } => {
-            ("network.membership", serde_json::json!({}))
-        }
-        NetworkCommands::Membership {
-            command: Some(NetworkMembershipCommands::Leave),
-        } => ("network.membership_leave", serde_json::json!({})),
-        NetworkCommands::Reject {
-            command: None | Some(NetworkRejectCommands::List),
-        } => ("network.reject_list", serde_json::json!({})),
-        NetworkCommands::Reject {
-            command: Some(NetworkRejectCommands::Add { device_id }),
-        } => (
-            "network.reject_add",
-            serde_json::json!({ "device_id": device_id }),
-        ),
-        NetworkCommands::Reject {
-            command: Some(NetworkRejectCommands::Remove { device_id }),
-        } => (
-            "network.reject_remove",
-            serde_json::json!({ "device_id": device_id }),
-        ),
-        NetworkCommands::DeclineNew { state: None } => {
-            ("network.decline_new_get", serde_json::json!({}))
-        }
-        NetworkCommands::DeclineNew { state: Some(state) } => (
-            "network.decline_new_set",
-            serde_json::json!({ "decline_new": *state == NetworkSwitchArg::On }),
-        ),
-        NetworkCommands::Pending { command: None } => ("network.pending", serde_json::json!({})),
-        NetworkCommands::Pending {
-            command: Some(NetworkPendingCommands::RunLocal { item, origin }),
-        } => (
-            "network.pending_run_local",
-            serde_json::json!({ "seq": item, "origin": origin }),
-        ),
-        NetworkCommands::HandedOver { item } => {
-            ("network.handed_over", serde_json::json!({ "seq": item }))
-        }
-        NetworkCommands::RecordAdd { run } => {
-            ("network.record_add", serde_json::json!({ "run_id": run }))
-        }
-        NetworkCommands::Configure {
-            timeout,
-            max_response,
-            under,
-        } => {
-            let mut params = serde_json::Map::new();
-            if let Some(secs) = timeout {
-                params.insert("timeout_ms".into(), secs.saturating_mul(1000).into());
-            }
-            if let Some(bytes) = max_response {
-                params.insert("max_response_bytes".into(), (*bytes).into());
-            }
-            if let Some(under) = under {
-                params.insert("under".into(), under.clone().into());
-            }
-            ("network.configure", serde_json::Value::Object(params))
-        }
-        NetworkCommands::Exclude {
-            command: None | Some(NetworkExcludeCommands::List),
-        } => ("network.exclude_list", serde_json::json!({})),
-        NetworkCommands::Exclude {
-            command: Some(NetworkExcludeCommands::Add { device_id }),
-        } => (
-            "network.exclude_add",
-            serde_json::json!({ "device_id": device_id }),
-        ),
-        NetworkCommands::Exclude {
-            command: Some(NetworkExcludeCommands::Remove { device_id }),
-        } => (
-            "network.exclude_remove",
-            serde_json::json!({ "device_id": device_id }),
-        ),
-        NetworkCommands::Show { failed } => {
-            ("network.show", serde_json::json!({ "failed": failed }))
-        }
     }
 }
 
