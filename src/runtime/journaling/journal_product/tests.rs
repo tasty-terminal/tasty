@@ -1168,3 +1168,34 @@ fn kind_withdrawal_or_replacement_after_prepare_rejects_installation_before_publ
         );
     }
 }
+
+/// 생성 요청은 네 종류의 ID를 함께 예약한다. 종류마다 commit하면 그만큼 디스크 sync를 더 기다린다.
+#[test]
+fn reserving_several_kinds_takes_one_commit() {
+    let home = tempfile::tempdir().unwrap();
+    let worker = start(home.path());
+    submit(&worker, 1, Work::Admit(header("create")));
+    finished(&worker, 1).unwrap();
+    let commits = || {
+        let store = worker.metrics_snapshot().store.unwrap();
+        store.commits.physical_commits
+    };
+    let before = commits();
+    let kinds = [
+        IdKind::Workspace,
+        IdKind::Pane,
+        IdKind::Tab,
+        IdKind::Surface,
+    ];
+    submit(
+        &worker,
+        1,
+        Work::Reserve(kinds.map(|kind| (kind, 1)).to_vec()),
+    );
+    let ResultValue::Reserved(ranges) = finished(&worker, 1).unwrap() else {
+        panic!("IDs")
+    };
+    let reserved: Vec<_> = ranges.iter().map(|range| range.kind.as_str()).collect();
+    assert_eq!(reserved, kinds.map(IdKind::label));
+    assert_eq!(commits() - before, 1);
+}

@@ -39,6 +39,13 @@ Resolve와 검증된 effect 결과의 순수 commit 부분만 후보이며, 실�
 남아 있는 Resolve는 기존 단건 경로를 쓴다. capture의 memory writer 대기, ID 예약, claim,
 외부 실행, 조회, import, 복구와 maintenance는 앞 그룹을 확정·공개한 뒤 처리하는 barrier다.
 
+뒤 요청은 앞 barrier의 COMMIT마다 디스크 sync를 기다린다. surface마다 COMMIT하면 디스크가 느릴 때 터미널
+수만큼 뒤 요청의 답이 늦어진다. 그래서 runtime capture(`Work::Capture`)는 모든 surface의 세대 번호를 COMMIT 한 번으로
+예약하고 payload도 한 번에 저장한다. payload의 합계가 [논리 쓰기 상한](#신규-admission과-저장량)을 넘을 때만 앞에서부터
+상한 안의 묶음으로 나누어 묶음마다 COMMIT한다(`put_payload_groups_pinned`). 뒤 묶음이 실패하면 앞 묶음은 admission
+holder를 풀 때까지 남는다. 다음 세대 번호가 모델에 이미 있는 최댓값보다 크지 않으면 그 값까지 따라잡는 예약을 먼저
+따로 COMMIT한다.
+
 executor는 그룹 전용 모델에서 앞 요청의 실제 저장 batch를 적용한 뒤 다음 decide를 수행한다.
 거절된 요청은 다음 상태에 남지 않으며, 물리 COMMIT이 실패하면 이 사적 모델을 버리고
 공개·실행을 멈춘다. COMMIT 결과가 불명일 때 저장 사실을 확인하지 않고 다시 실행하지 않는다.
@@ -104,6 +111,7 @@ WAL 전환은 transaction 밖에서 하며, 다른 연결의 전환과 겹쳐 �
 
 - 첫 ID는 1이다. 0은 호출자가 예약 상수로 쓸 수 있도록 내주지 않는다.
 - 호출자가 준 상한과 SQLite 정수에 저장할 수 있는 상한 중 작은 값을 넘는 예약은 되감지 않고 거절하며 상태를 바꾸지 않는다. 0개 예약도 거절한다.
+- `Work::Reserve`와 `Work::ReserveExecutionIds`는 여러 종류를 `reserve_id_ranges`로 한 transaction에서 예약한다. 하나라도 거절되면 모두 예약하지 않는다. 레이아웃 import와 닫은 항목을 되돌릴 때의 ID 재배정(`reserve_remap`)은 종류마다 COMMIT하므로, 뒤 종류가 거절되어도 앞 종류의 예약은 남는다.
 
 ## 로그 보존
 
@@ -199,6 +207,8 @@ CommitRequest의 모든 문자열·바이트 필드와 참조당 8 bytes, envelo
 검사하므로 capture·snapshot·View manifest·import도 우회하지 않는다. snapshot/manifest는
 본문과 참조 목록의 논리 합계도 검사하고, import의 commit+snapshot+manifest 및 payload 복사
 transaction도 합계를 제한한다. 단독 effect 전이도 같은 논리 상한을 적용한다.
+여러 payload를 한 transaction에 저장하는 `put_payloads_pinned`도 payload마다 256 bytes를 더한 합계를 제한한다.
+payload가 하나면 단일 BLOB 상한만 적용한다.
 Global/scoped projection의 incremental/replace도 같은 64 MiB 논리 쓰기 상한을 쓴다.
 consumer·scope 이름·upsert key와 row payload·모든 delete key를 합산하고 각 항목의
 고정 비용도 센다. row payload는 단일 BLOB 상한도 검사한다. scope/digest 구성과 기존

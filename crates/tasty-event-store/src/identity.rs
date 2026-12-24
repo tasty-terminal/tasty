@@ -51,39 +51,63 @@ impl EventStore {
         count: u64,
         max_id: u64,
     ) -> StoreResult<IdRange> {
-        if count == 0 {
-            return Err(StoreError::EmptyReservation(kind.to_owned()));
+        let tx = self.write_tx(epoch)?;
+        let range = reserve_in(&tx, kind, count, max_id)?;
+        tx.commit()?;
+        Ok(range)
+    }
+
+    /// 여러 kind를 transaction 하나로 예약한다. `requests`는 `(kind, count, max_id)`이고 결과는 같은
+    /// 순서다. 하나라도 거절되면 아무것도 예약하지 않는다. 호출마다 디스크 sync를 한 번만 기다린다.
+    pub fn reserve_id_ranges(
+        &mut self,
+        epoch: WriterEpoch,
+        requests: &[(&str, u64, u64)],
+    ) -> StoreResult<Vec<IdRange>> {
+        if requests.is_empty() {
+            return Ok(Vec::new());
         }
         let tx = self.write_tx(epoch)?;
-        let start = next_id(&tx, kind)?;
-        let limit = max_id.min(STORABLE_MAX_ID);
-        let last = start
-            .checked_add(count - 1)
-            .filter(|last| *last <= limit)
-            .ok_or_else(|| StoreError::IdSpaceExhausted {
-                kind: kind.to_owned(),
-                next: start,
-                count,
-                max_id,
-            })?;
-        let end = last + 1;
-        tx.execute(
-            "INSERT INTO id_reservations (kind, next) VALUES (?1, ?2)
-             ON CONFLICT(kind) DO UPDATE SET next = excluded.next",
-            params![kind, to_i64(end)?],
-        )?;
+        let ranges = requests
+            .iter()
+            .map(|&(kind, count, max_id)| reserve_in(&tx, kind, count, max_id))
+            .collect::<StoreResult<Vec<_>>>()?;
         tx.commit()?;
-        Ok(IdRange {
-            kind: kind.to_owned(),
-            start,
-            end,
-        })
+        Ok(ranges)
     }
 
     /// `kind`에서 다음에 예약될 ID. 아직 예약한 적이 없으면 첫 ID다.
     pub fn next_unreserved_id(&self, kind: &str) -> StoreResult<u64> {
         next_id(&self.conn, kind)
     }
+}
+
+fn reserve_in(conn: &Connection, kind: &str, count: u64, max_id: u64) -> StoreResult<IdRange> {
+    if count == 0 {
+        return Err(StoreError::EmptyReservation(kind.to_owned()));
+    }
+    let start = next_id(conn, kind)?;
+    let limit = max_id.min(STORABLE_MAX_ID);
+    let last = start
+        .checked_add(count - 1)
+        .filter(|last| *last <= limit)
+        .ok_or_else(|| StoreError::IdSpaceExhausted {
+            kind: kind.to_owned(),
+            next: start,
+            count,
+            max_id,
+        })?;
+    let end = last + 1;
+    conn.execute(
+        "INSERT INTO id_reservations (kind, next) VALUES (?1, ?2)
+         ON CONFLICT(kind) DO UPDATE SET next = excluded.next",
+        params![kind, to_i64(end)?],
+    )?;
+    Ok(IdRange {
+        kind: kind.to_owned(),
+        start,
+        end,
+    })
 }
 
 fn next_id(conn: &Connection, kind: &str) -> StoreResult<u64> {

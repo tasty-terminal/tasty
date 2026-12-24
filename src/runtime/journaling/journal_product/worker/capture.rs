@@ -92,18 +92,25 @@ pub(super) fn persist(
                 .reserve_ids(epoch, "capture", high_water - next + 1, i64::MAX as u64)
                 .map_err(|error| error.to_string())?;
         }
+        // Later requests wait behind this capture, so the number of disk syncs must not grow with
+        // the number of surfaces: one commit reserves every generation, and one stores the payloads
+        // unless their total exceeds the store's write limit.
         let mut changes = Vec::new();
-        for capture in captures {
-            let generation = inner
+        let mut stored = Vec::new();
+        if !captures.is_empty() {
+            let generations = inner
                 .store
-                .reserve_ids(epoch, "capture", 1, i64::MAX as u64)
-                .map_err(|error| error.to_string())?
-                .start;
-            let holder = format!("admission/{}/{ticket}", epoch.0);
-            let reference = inner
-                .store
-                .put_payload_pinned(epoch, &capture.bytes, &holder)
+                .reserve_ids(epoch, "capture", captures.len() as u64, i64::MAX as u64)
                 .map_err(|error| error.to_string())?;
+            let holder = format!("admission/{}/{ticket}", epoch.0);
+            let contents: Vec<_> = captures.iter().map(|c| c.bytes.as_slice()).collect();
+            let references = inner
+                .store
+                .put_payload_groups_pinned(epoch, &contents, &holder)
+                .map_err(|error| error.to_string())?;
+            stored = generations.ids().zip(references).collect();
+        }
+        for (capture, (generation, reference)) in captures.into_iter().zip(stored) {
             changes.push(StreamCommand {
                 stream: binding.stream.clone(),
                 command: tasty_core::StructuralCommand::RecordCapture {

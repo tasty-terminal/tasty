@@ -108,3 +108,28 @@ fn an_exhausted_space_is_refused_without_wrapping() {
     );
     assert_eq!(store.next_unreserved_id("big").expect("next"), 1);
 }
+
+#[test]
+fn several_kinds_are_reserved_by_one_commit_or_not_at_all() {
+    let (_dir, mut store, epoch) = fresh();
+    let before = store.commit_statistics().physical_commits;
+    let ranges = store
+        .reserve_id_ranges(
+            epoch,
+            &[("pane", 2, MAX), ("tab", 1, MAX), ("pane", 3, MAX)],
+        )
+        .expect("reserve");
+    let ids: Vec<_> = ranges.iter().map(|r| (r.kind.as_str(), r.ids())).collect();
+    assert_eq!(ids, [("pane", 1..3), ("tab", 1..2), ("pane", 3..6)]);
+    assert_eq!(store.commit_statistics().physical_commits - before, 1);
+
+    let err = store
+        .reserve_id_ranges(epoch, &[("pane", 1, MAX), ("tab", 5, 4)])
+        .expect_err("past max");
+    assert!(
+        matches!(err, StoreError::IdSpaceExhausted { .. }),
+        "{err:?}"
+    );
+    assert_eq!(store.next_unreserved_id("pane").expect("next"), 6);
+    assert_eq!(store.next_unreserved_id("tab").expect("next"), 2);
+}

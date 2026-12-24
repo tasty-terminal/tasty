@@ -35,6 +35,58 @@ impl EventStore {
         Ok(payload)
     }
 
+    /// Store and pin several payloads in one transaction, in the given order: all of them or none.
+    /// Together they must fit the logical write limit, 256 bytes per record included, otherwise
+    /// nothing is written and the result is [`StoreError::WriteSizeExceeded`]. A single payload has
+    /// only the BLOB limit, as in [`Self::put_payload_pinned`].
+    pub fn put_payloads_pinned(
+        &mut self,
+        epoch: WriterEpoch,
+        contents: &[&[u8]],
+        holder: &str,
+    ) -> StoreResult<Vec<PayloadRef>> {
+        if contents.len() > 1 {
+            let mut size = crate::write_limits::Budget::new();
+            for bytes in contents {
+                size.payload(bytes)?;
+            }
+        }
+        let tx = self.write_tx(epoch)?;
+        let mut stored = Vec::with_capacity(contents.len());
+        for bytes in contents {
+            let payload = insert(&tx, bytes)?;
+            pin_in(&tx, payload, holder)?;
+            stored.push(payload);
+        }
+        tx.commit()?;
+        Ok(stored)
+    }
+
+    /// [`Self::put_payloads_pinned`] without a limit on the total: consecutive payloads share a
+    /// transaction until the next one would exceed the write limit. Only each group is atomic. When
+    /// a later group fails, the earlier ones stay pinned until the caller releases `holder`.
+    pub fn put_payload_groups_pinned(
+        &mut self,
+        epoch: WriterEpoch,
+        contents: &[&[u8]],
+        holder: &str,
+    ) -> StoreResult<Vec<PayloadRef>> {
+        let mut stored = Vec::with_capacity(contents.len());
+        let mut rest = contents;
+        while !rest.is_empty() {
+            let mut size = crate::write_limits::Budget::new();
+            let fitting = rest
+                .iter()
+                .take_while(|bytes| size.payload(bytes).is_ok())
+                .count();
+            // A payload that does not fit even alone goes by itself; the BLOB limit judges it.
+            let (group, later) = rest.split_at(fitting.max(1));
+            stored.extend(self.put_payloads_pinned(epoch, group, holder)?);
+            rest = later;
+        }
+        Ok(stored)
+    }
+
     /// Cumulative preparation bound for one unresolved admission. This is not an effect-result
     /// write: accepted effect completion continues to use put_payload_pinned under pressure.
     pub fn put_admission_payload_pinned(

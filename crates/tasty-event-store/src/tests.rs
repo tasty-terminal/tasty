@@ -12,6 +12,7 @@ mod identity;
 mod manifest_alias;
 mod manifest_rebase;
 mod metrics;
+mod payload_groups;
 mod projection;
 mod schema;
 mod snapshots;

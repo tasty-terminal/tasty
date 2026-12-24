@@ -3,6 +3,9 @@ mod assembly;
 mod binding;
 mod capture;
 #[cfg(test)]
+#[path = "worker/tests/capture_commit_tests.rs"]
+mod capture_commit_tests;
+#[cfg(test)]
 #[path = "worker/tests/credit_tests.rs"]
 mod credit_tests;
 mod effects;
@@ -468,6 +471,21 @@ pub(super) fn retry_unpreserved(executor: &Executor<StructureDecider>) -> Result
     Ok(())
 }
 
+/// One store reservation per kind, bounded by the ID space the structure gives that kind.
+fn structure_id_requests(kinds: &[(tasty_core::IdKind, u32)]) -> Vec<(&'static str, u64, u64)> {
+    kinds
+        .iter()
+        .map(|(kind, count)| {
+            let max = if *kind == tasty_core::IdKind::Surface {
+                0x7fff_ffff
+            } else {
+                u32::MAX
+            };
+            (kind.label(), u64::from(*count), u64::from(max))
+        })
+        .collect()
+}
+
 fn handle_work(
     executor: &Executor<StructureDecider>,
     home: &std::path::Path,
@@ -640,23 +658,16 @@ fn handle_work(
             if kinds.len() > 4 {
                 return Err("invalid execution reservation kind count".into());
             }
-            let mut ranges = Vec::new();
-            for (kind, count) in kinds {
-                if kind == tasty_core::IdKind::Category || count == 0 {
-                    return Err("execution reservation has invalid kind/count".into());
-                }
-                let max = if kind == tasty_core::IdKind::Surface {
-                    0x7fff_ffff
-                } else {
-                    u32::MAX
-                };
-                ranges.push(
-                    inner
-                        .store
-                        .reserve_ids(epoch, kind.label(), u64::from(count), u64::from(max))
-                        .map_err(|error| error.to_string())?,
-                );
+            if kinds
+                .iter()
+                .any(|(kind, count)| *kind == tasty_core::IdKind::Category || *count == 0)
+            {
+                return Err("execution reservation has invalid kind/count".into());
             }
+            let ranges = inner
+                .store
+                .reserve_id_ranges(epoch, &structure_id_requests(&kinds))
+                .map_err(|error| error.to_string())?;
             Ok(ResultValue::ExecutionIds { binding, ranges })
         }
         Work::Reserve(kinds) => {
@@ -672,24 +683,15 @@ fn handle_work(
                 .check_ids(kinds.iter().map(|(_, count)| u64::from(*count)).sum())?;
             let mut inner = executor.inner.lock().map_err(|e| e.to_string())?;
             let epoch = inner.epoch;
-            let mut ranges = Vec::new();
-            for (kind, count) in kinds {
-                let max = if kind == tasty_core::IdKind::Surface {
-                    0x7fff_ffff
-                } else {
-                    u32::MAX
-                };
-                let range = inner
-                    .store
-                    .reserve_ids(epoch, kind.label(), u64::from(count), u64::from(max))
-                    .map_err(|e| e.to_string())?;
-                pending
-                    .get_mut(&ticket)
-                    .expect("admitted request exists")
-                    .reservations
-                    .push(range.clone());
-                ranges.push(range);
-            }
+            let ranges = inner
+                .store
+                .reserve_id_ranges(epoch, &structure_id_requests(&kinds))
+                .map_err(|e| e.to_string())?;
+            pending
+                .get_mut(&ticket)
+                .expect("admitted request exists")
+                .reservations
+                .extend(ranges.iter().cloned());
             Ok(ResultValue::Reserved(ranges))
         }
         #[cfg(feature = "gui")]

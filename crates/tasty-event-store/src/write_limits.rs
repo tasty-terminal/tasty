@@ -48,6 +48,10 @@ impl Budget {
         }
         Ok(())
     }
+    pub(crate) fn payload(&mut self, bytes: &[u8]) -> StoreResult<()> {
+        self.record()?;
+        self.bytes(bytes)
+    }
     pub(crate) fn snapshot(&mut self, snapshot: &crate::NewSnapshot) -> StoreResult<()> {
         self.record()?;
         self.bytes(&snapshot.bytes)?;
