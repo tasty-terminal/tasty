@@ -74,6 +74,42 @@ fn a_run_that_has_to_stop_is_cancelled_and_confirmed_before_the_next_attempt() {
     assert_eq!(stopped_first(&network, &at), None);
 }
 
+/// 취소가 해제보다 먼저 닿으면 맡은 머신은 멈춤 확인을 보내지 않는다.
+#[test]
+fn a_run_on_a_machine_that_is_being_released_is_not_cancelled_first() {
+    let at = Stand::At(accepted_on("a"));
+    let network = must_stop(
+        false,
+        FakeNetwork {
+            reads: answers(vec![running(), running(), finished(cancelled())]),
+            leaving: true.into(),
+            ..Default::default()
+        },
+    );
+    assert_eq!(stopped_first(&network, &at), Some(Ok(Some(at.clone()))));
+    assert_eq!(network.calls(), ["read id-a k"]);
+    // 해제를 보낸 뒤에도 닿는 머신이면 취소를 보낸다.
+    network.leaving.store(false, Ordering::Relaxed);
+    assert_eq!(stopped_first(&network, &at), Some(Ok(Some(at))));
+    assert_eq!(network.calls()[..2], ["read id-a k", "cancel id-a k"]);
+}
+
+/// 해제를 보내는 중이어도 이미 스스로 끝난 실행의 결과는 읽는다.
+#[test]
+fn a_run_that_ended_before_its_machine_is_released_gives_its_result() {
+    let network = must_stop(
+        false,
+        FakeNetwork {
+            reads: answers(vec![finished(success())]),
+            leaving: true.into(),
+            ..Default::default()
+        },
+    );
+    let done = Err(Status::Done(json!(7), Remote::Gone));
+    let at = Stand::At(accepted_on("a"));
+    assert_eq!(stopped_first(&network, &at), Some(done));
+}
+
 #[test]
 fn a_run_whose_processes_remain_is_not_confirmed() {
     let at = Stand::At(accepted_on("a"));

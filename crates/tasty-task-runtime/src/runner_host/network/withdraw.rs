@@ -41,7 +41,7 @@ pub(super) enum Step {
     Over,
     /// 남은 실행이 없는데, 취소되지 않고 스스로 끝난 것이다. 결과가 있다.
     Finished,
-    /// 취소를 받았고 끝나기를 기다린다.
+    /// 끝나기를 기다린다. 취소를 받았거나, 그 머신이 해제를 받고 스스로 멈출 것이다.
     Ending,
     /// 확인하지 못했다.
     Unknown(String),
@@ -283,6 +283,10 @@ pub(super) fn cancel_and_wait(node: &Node, at: &Placed, going_on: &dyn Fn() -> b
         Ok(Progress::Stopped) => return Step::Over,
         Ok(Progress::Stopping { give_up: true }) => return Step::GivenUp,
         Ok(Progress::Open(_) | Progress::Stopping { .. } | Progress::NotExpected) | Err(_) => {}
+    }
+    // 해제를 받은 머신이 스스로 멈추고 알린다. 취소가 해제보다 먼저 닿으면 그 알림이 오지 않는다.
+    if results.is_leaving(&at.device_id) {
+        return Step::Ending;
     }
     let cancelled = cancel_run(node, at);
     if let Err(error) = &cancelled {

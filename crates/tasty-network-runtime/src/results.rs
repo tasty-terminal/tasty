@@ -308,6 +308,10 @@ impl WorkflowResults for NetworkNodes {
             .map_err(text)
     }
 
+    fn is_leaving(&self, node: &str) -> bool {
+        self.is_releasing(node)
+    }
+
     fn stop_cause(&self, key: &str) -> Result<Option<StopCause>, String> {
         let inbox = self.seen(|view| view.inbox.clone()).map_err(text)?;
         Ok(inbox.expected.get(key).and_then(|one| one.stop))

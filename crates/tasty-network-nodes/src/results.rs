@@ -33,10 +33,11 @@
 //! 6. 맡은 노드가 그 키의 실행이 없다고 답하면 [`WorkflowResults::on_the_way`]를 부르고, 거짓이면 그 뒤에
 //!    [`WorkflowResults::progress`]를 본다. 끝난 실행의 기록이 지워진 뒤 결과가 아직 올라오는 중일 수 있다. 올라오는
 //!    것도 온 것도 없을 때만 실행을 잃은 것이다.
-//! 7. [`Progress::Stopping`]이면 그 실행을 멈춰야 한다. 맡은 머신에 취소를 보내고, 프로세스와 쥔 자원의 정리까지
-//!    확인하면 [`WorkflowResults::confirm_stop`]을 부른 뒤 새 키로 맡긴다. `give_up`이 참이면 확인 없이 새 키로
-//!    맡겨도 된다. 그렇게 `done`을 부른 키는 [`WorkflowResults::stops_left`]에 남으므로, 거기 남은 것마다 되풀이해
-//!    멈추라고 알리고 멈춘 것을 확인하면 `confirm_stop`을 부른다.
+//! 7. [`Progress::Stopping`]이면 그 실행을 멈춰야 한다. [`WorkflowResults::is_leaving`]이 거짓일 때 맡은 머신에
+//!    취소를 보내고, 프로세스와 쥔 자원의 정리까지 확인하면 [`WorkflowResults::confirm_stop`]을 부른 뒤 새 키로
+//!    맡긴다. `give_up`이 참이면 확인 없이 새 키로 맡겨도 된다. 그렇게 `done`을 부른 키는
+//!    [`WorkflowResults::stops_left`]에 남으므로, 거기 남은 것마다 되풀이해 멈추라고 알리고 멈춘 것을 확인하면
+//!    `confirm_stop`을 부른다.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
@@ -346,6 +347,10 @@ pub trait WorkflowResults: Send + Sync {
 
     /// 기다리는 `key`의 회차를 멈추고 새로 시작해야 한다. 끝났거나 이미 멈추는 중이면 그대로 둔다. 디스크에 쓴다.
     fn must_stop(&self, key: &str, cause: StopCause) -> Result<(), String>;
+
+    /// 이 마스터가 `node`를 해제하려 하고 아직 해제를 보내 보지 않았는가. 참인 동안에는 취소를 보내지 않는다. 해제를 받은 노드가 맡은 것을
+    /// 스스로 멈추고 멈춤 확인을 보낸다. 취소가 먼저 닿아 끝난 실행의 멈춤 확인은 오지 않는다. 기다리지 않는다.
+    fn is_leaving(&self, node: &str) -> bool;
 
     /// 기다리는 `key`의 회차를 멈추는 까닭. 멈춘 뒤에도 [`Self::done`]을 부를 때까지 남는다. 기다리지 않는다.
     fn stop_cause(&self, key: &str) -> Result<Option<StopCause>, String>;

@@ -3,7 +3,7 @@
 use tasty_network_nodes::WorkflowNodes;
 use tasty_network_nodes::results::{Progress, WorkflowReports, WorkflowResults};
 
-use super::leave::{chain, eventually, fast, rejecting, state};
+use super::leave::{chain, eventually, fast, network, rejecting, state};
 use super::membership::membership;
 use super::placement::Programs;
 use super::results::{entrust, left, received};
@@ -175,10 +175,15 @@ fn a_leave_while_a_submission_is_taken_stops_it_once_it_is_in() {
 
 /// "위로 올릴 목록"을 저장할 수 없게 한다. 돌려준 폴더를 지우면 다시 저장된다.
 fn block_the_list(net: &Net, id: &str) -> PathBuf {
+    block(net, id, crate::store::OUTBOX_FILE)
+}
+
+/// 노드의 네트워크 파일 하나를 저장할 수 없게 한다.
+fn block(net: &Net, id: &str, file: &str) -> PathBuf {
     let file = lock(&net.homes)[id]
         .path()
         .join_local("network")
-        .join_local(crate::store::OUTBOX_FILE);
+        .join_local(file);
     std::fs::remove_file(&file).expect("the list");
     std::fs::create_dir(&file).expect("a folder in the way");
     file
@@ -214,6 +219,105 @@ fn what_is_taken_after_joining_again_is_not_stopped_with_what_was_left() {
     entrust(&master, "l", "new");
     assert_eq!(leaf.runs_to_stop(), ["old"]);
     assert_eq!(leaf.entrusted(), Ok(vec!["new".to_string()]));
+}
+
+/// 멈춰야 하는 것으로 적힌 때부터 해제를 보낼 때까지 취소를 막는다. 그래야 해제를 받은 leaf가 스스로 멈추고 알린다.
+#[test]
+fn an_excluded_leaf_is_released_before_its_run_may_be_cancelled() {
+    let (_net, master, _hub, leaf) = entrusted();
+    assert!(!master.is_leaving("l"));
+    exclude(&master, &["l"]);
+    let marked = crate::seam::hold(&master, "left_marked");
+    std::thread::scope(|scope| {
+        let configured = scope.spawn(|| configure(&master));
+        marked.wait_reached();
+        assert_eq!(progress(&master), WAITING);
+        assert!(master.is_leaving("l") && !master.is_leaving("h"));
+        assert_eq!(leaf.entrusted(), Ok(vec!["k".to_string()]));
+        marked.release();
+        let ended = configured.join().expect("configured");
+        assert_eq!(ended["state"], "completed", "{ended}");
+    });
+    assert!(!master.is_leaving("l"));
+    assert_eq!(stops(&leaf), ["k"]);
+    leaf.run_stopped("k").expect("told");
+    the_master_sees(&master, &Progress::Stopped);
+}
+
+fn exclude(master: &NetworkNodes, ids: &[&str]) {
+    master.apply(&NetworkSettings {
+        exclude: ids.iter().map(|id| (*id).to_string()).collect(),
+        ..master.settings()
+    });
+}
+
+/// 해제는 하나씩 간다. 앞 머신의 답이 통지 기간보다 늦어도, 아직 해제를 보내지 않은 머신의 실행은 포기하지 않는다.
+#[test]
+fn a_leaf_that_waits_for_its_release_behind_a_slow_one_is_not_given_up() {
+    let net = Net::new();
+    let nodes = network(
+        &net,
+        &[
+            ("m", NetworkRole::Master, &["a", "b"]),
+            ("a", NetworkRole::Leaf, &[]),
+            ("b", NetworkRole::Leaf, &[]),
+        ],
+    );
+    let (master, a, b) = (&nodes[0], &nodes[1], &nodes[2]);
+    Programs::install(&net);
+    // 당기던 하위라야 흐름에서 빠진 뒤에도 더 당긴다.
+    eventually("the master pulls the second leaf", || {
+        let pulled = master.pulled(|_, status| status);
+        pulled.iter().any(|(id, _)| id == "b")
+    });
+    entrust(master, "b", "k");
+    exclude(master, &["a", "b"]);
+    let marked = crate::seam::hold(master, "left_marked");
+    std::thread::scope(|scope| {
+        let configured = scope.spawn(|| configure(master));
+        marked.wait_reached();
+        // 구성 요청은 끝났다. 이 뒤로 가는 해제만 늦다.
+        net.swap("a", Peer::Slow(a.clone(), PAST_THE_NOTICE));
+        net.swap("b", Peer::Slow(b.clone(), Duration::from_millis(500)));
+        marked.release();
+        let mut only_b_waits = false;
+        while membership(b) != Value::Null {
+            assert_eq!(progress(master), WAITING);
+            only_b_waits |= master.is_leaving("b") && !master.is_leaving("a");
+            tasty_utils::time::sleep(Duration::from_millis(10));
+        }
+        assert!(only_b_waits, "the first leaf is let go on its own");
+        net.swap("b", Peer::Node(b.clone()));
+        let ended = configured.join().expect("configured");
+        assert_eq!(ended["state"], "completed", "{ended}");
+    });
+    assert!(!master.is_leaving("b"));
+    assert_eq!(stops(b), ["k"]);
+    b.run_stopped("k").expect("told");
+    the_master_sees(master, &Progress::Stopped);
+}
+
+/// 그래프를 저장하는 사이에 맡긴 회차를 적지 못하면 구성은 실패로 답하지만, 저장한 그래프의 해제는 보낸다.
+#[test]
+fn a_release_that_was_saved_is_sent_even_when_a_later_mark_is_not() {
+    let (net, master, _hub, leaf) = entrusted();
+    exclude(&master, &["l"]);
+    let marked = crate::seam::hold(&master, "left_marked");
+    let blocked = std::thread::scope(|scope| {
+        let configured = scope.spawn(|| configure(&master));
+        marked.wait_reached();
+        master.expect("l", "late").expect("expected");
+        let blocked = block(&net, "m", crate::store::INBOX_FILE);
+        marked.release();
+        let ended = configured.join().expect("configured");
+        assert_eq!(ended["state"], "failed", "{ended}");
+        blocked
+    });
+    assert_eq!(membership(&leaf), Value::Null);
+    assert_eq!(stops(&leaf), ["k"]);
+    std::fs::remove_dir(&blocked).expect("cleared");
+    leaf.run_stopped("k").expect("told");
+    the_master_sees(&master, &Progress::Stopped);
 }
 
 /// 흐름에서 빠진 하위는 다른 길로 마스터에 답하고 있을 수 있다.

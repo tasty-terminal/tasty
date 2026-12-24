@@ -40,9 +40,61 @@ pub(crate) struct Stops {
     unmoved: Mutex<BTreeSet<String>>,
     /// 마스터가 벗은 것을 안 기기 → 그때나, 그 뒤 멈추는 중이라고 마지막으로 들은 때.
     left_at: Mutex<BTreeMap<String, Instant>>,
+    /// 마스터가 구성으로 해제할 기기 가운데 아직 해제를 보내 보지 않은 것.
+    releasing: Mutex<BTreeSet<String>>,
+}
+
+/// 마스터가 한 구성의 해제를 보내는 동안 쥔다. 기기마다 해제 시도가 끝난 대로 풀고([`Self::tried`]), 버리면 남은
+/// 것을 모두 푼다.
+pub(crate) struct Releasing {
+    service: NetworkNodes,
+    /// 해제가 닿아 벗을 기기 → 그것이 받을 해제의 대상. 자기 앞으로 가는 해제가 없으면 위의 허브가 전파한다.
+    by: BTreeMap<String, String>,
+}
+
+impl Releasing {
+    /// `target`에 해제를 보내 보았다. 닿았든 아니든 그 해제로 벗는 기기의 통지 기간과, 흐름에서 빠진 뒤 더 당기는
+    /// 기간을 지금부터 센다.
+    pub(crate) fn tried(&self, target: &str) {
+        let stops = &self.service.inner.stops;
+        let now = Instant::now();
+        let until = now + self.service.watch_after_leave();
+        // 푼 것을 본 스레드가 앞의 시각으로 기간을 재지 않게, 시각을 먼저 적는다.
+        let done = self.by.iter().filter(|(_, by)| *by == target);
+        for (device_id, _) in done {
+            lock(&stops.left_at).insert(device_id.clone(), now);
+            if let Some(one) = lock(&stops.lingering).get_mut(device_id) {
+                one.until = until;
+            }
+            lock(&stops.releasing).remove(device_id);
+        }
+    }
+}
+
+impl Drop for Releasing {
+    fn drop(&mut self) {
+        lock(&self.service.inner.stops.releasing).clear();
+    }
 }
 
 impl NetworkNodes {
+    /// 마스터: 곧 해제를 보낸다. `by`는 벗을 기기마다 그것이 받을 해제의 대상이다. 거기 맡긴 회차를 멈춰야 하는
+    /// 것으로 적기 전에 부른다. 해제를 보내 볼 때까지 그 회차에 취소를 보내지 않고([`Self::is_releasing`]) 멈춤
+    /// 확인을 포기하지도 않는다([`Self::stop_is_out_of_reach`]). 구성은 하나씩 돌므로 한 번에 하나만 있다.
+    pub(crate) fn releasing(&self, by: BTreeMap<String, String>) -> Releasing {
+        *lock(&self.inner.stops.releasing) = by.keys().cloned().collect();
+        Releasing {
+            service: self.clone(),
+            by,
+        }
+    }
+
+    /// 마스터가 해제할 그 기기에 해제를 아직 보내 보지 않았는가. 해제보다 취소가 먼저 닿아 실행이 끝나면 그 노드에는
+    /// 벗을 때 멈출 것이 남지 않아 멈춤 확인을 보내지 않는다. 마스터는 해제한 노드에 물을 길도 없다.
+    pub(crate) fn is_releasing(&self, device_id: &str) -> bool {
+        lock(&self.inner.stops.releasing).contains(device_id)
+    }
+
     fn notice(&self) -> Duration {
         Duration::from_secs(self.settings().leave_notice_secs)
     }
@@ -142,11 +194,15 @@ impl NetworkNodes {
         }
     }
 
-    /// 더 당길 하위. 다시 흐름에 든 것(`in_flow`)과 기간이 지난 것은 뺀다.
+    /// 더 당길 하위. 다시 흐름에 든 것(`in_flow`)과 기간이 지난 것은 뺀다. 아직 해제를 보내 보지 않은 하위는 기간이
+    /// 지나도 남긴다. 멈춤 확인은 해제를 받은 뒤에야 온다.
     pub(crate) fn lingering(&self, in_flow: &[String]) -> Vec<String> {
         let now = Instant::now();
+        // 먼저 읽는다. 여기 없는 것은 기간을 이미 다시 셌다([`Releasing::tried`]).
+        let releasing = lock(&self.inner.stops.releasing).clone();
         let mut lingering = lock(&self.inner.stops.lingering);
-        lingering.retain(|id, one| now < one.until && !in_flow.contains(id));
+        lingering
+            .retain(|id, one| (now < one.until || releasing.contains(id)) && !in_flow.contains(id));
         lingering.keys().cloned().collect()
     }
 
@@ -297,7 +353,8 @@ impl NetworkNodes {
     }
 
     /// 마스터: 그 기기의 멈춤 확인을 더 기다리지 않는가. 흐름이 없거나 그 기기나 길 위의 노드가 주기 통신에 답하지
-    /// 않을 때만이다. 네트워크에서 벗은 기기는 그 뒤로도 통지 기간만큼 기다린다.
+    /// 않을 때만이다. 네트워크에서 벗은 기기는 그 뒤로도 통지 기간만큼 기다린다. 해제할 기기는 해제를 보내 볼 때까지
+    /// 기다리고 그때부터 기간을 센다.
     pub(crate) fn stop_is_out_of_reach(&self, device_id: &str, cause: StopCause) -> bool {
         // 이 머신에는 언제나 닿는다. 흐름에는 자기에게 가는 길이 없다.
         if self.device_id().is_ok_and(|me| me == device_id) {
@@ -316,6 +373,7 @@ impl NetworkNodes {
         }
         match cause {
             StopCause::StartUnknown | StopCause::ResultLost => true,
+            StopCause::Left if self.is_releasing(device_id) => false,
             StopCause::Left => {
                 let mut left_at = lock(&self.inner.stops.left_at);
                 // 다시 켜진 마스터는 그때부터 센다.

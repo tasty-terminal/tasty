@@ -38,6 +38,8 @@ pub(super) struct FakeNetwork {
     /// 멈춰야 하는 실행이다. 값은 확인을 더 기다리지 않는지다.
     pub(super) stopping: Mutex<Option<bool>>,
     pub(super) cause: Mutex<Option<StopCause>>,
+    /// 마스터가 해제를 보내는 중이다.
+    pub(super) leaving: AtomicBool,
     /// 맡은 머신이 마지막으로 올린 도는 중의 상태.
     pub(super) told: Mutex<Option<Report>>,
     /// 멈추라고 계속 알릴 실행.
@@ -216,6 +218,10 @@ impl WorkflowResults for FakeNetwork {
         *self.stopping.lock().unwrap() = Some(false);
         *self.cause.lock().unwrap() = Some(cause);
         Ok(())
+    }
+
+    fn is_leaving(&self, _: &str) -> bool {
+        self.leaving.load(Ordering::Relaxed)
     }
 
     fn stop_cause(&self, _: &str) -> Result<Option<StopCause>, String> {

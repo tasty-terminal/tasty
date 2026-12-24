@@ -353,14 +353,18 @@ impl NetworkNodes {
             .map(|prev| plan::releases(prev, &graph))
             .unwrap_or_default();
         // 해제를 받은 허브의 아래에 있던 노드도 전파된 해제를 받아 맡은 것을 멈춘다.
-        let mut left = std::collections::BTreeSet::new();
-        for step in &releases {
-            left.insert(step.device_id.clone());
-            left.extend(
-                prev.iter()
-                    .flat_map(|prev| prev.flow_below(&step.device_id)),
-            );
+        // 자기 앞으로 가는 해제가 있으면 그것으로 벗고, 없으면 해제를 받는 가장 가까운 허브가 전파한 것으로 벗는다.
+        let own = |step: &plan::ReleaseStep| (step.device_id.clone(), step.device_id.clone());
+        let mut by: std::collections::BTreeMap<String, String> = releases.iter().map(own).collect();
+        for (step, prev) in releases
+            .iter()
+            .flat_map(|step| prev.map(|prev| (step, prev)))
+        {
+            for id in prev.flow_below(&step.device_id) {
+                by.entry(id).or_insert_with(|| step.device_id.clone());
+            }
         }
+        let left: std::collections::BTreeSet<String> = by.keys().cloned().collect();
         // 앞에서 전하지도 적어 두지도 못한 해제를 함께 보낸다.
         for left in prev
             .map(|prev| prev.releasing.as_slice())
@@ -384,18 +388,22 @@ impl NetworkNodes {
             .collect();
         let steps = plan::applies(&graph, config_id);
         graph.applying = plan::applying_of(&steps);
+        // 표시를 본 스레드가 해제보다 먼저 취소를 보내지 않게, 표시하기 전에 둔다.
+        let releasing = self.releasing(by);
         if let Err(refusal) = self.mark_left(&left) {
             return (graph, Err(refusal.message), Value::Null);
         }
+        #[cfg(test)]
+        crate::seam::reach(self, "left_marked");
         if let Err(error) = self.keep_graph(dir, GRAPH_FILE, &graph) {
             return (graph, Err(error), Value::Null);
         }
-        // 새 그래프를 저장하기 전에 고른 머신에 그사이 맡긴 것도 멈춰야 한다.
-        if let Err(refusal) = self.mark_left(&left) {
-            return (graph, Err(refusal.message), Value::Null);
-        }
-        let (graph, membership) = self.establish(dir, &releases, graph, steps);
+        // 새 그래프를 저장하기 전에 고른 머신에 그사이 맡긴 것도 멈춰야 한다. 적지 못했어도 저장한 그래프의 해제는
+        // 보낸다. 그 머신으로 가는 흐름이 이미 없어, 보내지 않으면 앞에 적은 회차도 멈출 길이 없다.
+        let marked = self.mark_left(&left).map_err(|refusal| refusal.message);
+        let (graph, membership) = self.establish(dir, &releases, releasing, graph, steps);
         let saved = self.keep_graph(dir, GRAPH_FILE, &graph);
+        let saved = marked.and(saved);
         self.refresh_polling();
         (graph, saved, membership)
     }

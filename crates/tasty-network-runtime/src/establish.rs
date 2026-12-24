@@ -14,6 +14,7 @@ use crate::channels::CallError;
 use crate::membership::describe;
 use crate::relay::{failed_on_the_way, reason_of};
 use crate::release::{Passed, outcome_of};
+use crate::stops::Releasing;
 
 /// 해제나 구성 적용 하나의 답을 기다리는 시간.
 const STEP_TIMEOUT: Duration = Duration::from_secs(30);
@@ -23,11 +24,12 @@ impl NetworkNodes {
     /// 해제고, `steps`는 "연결됨" 노드 모두에 보낼 구성 적용이다. 둘 다 `graph`에 내려보내는 중으로 적혀
     /// 저장돼 있다. 돌려주는 그래프에는 노드마다 적용한 `config_id`가 적혀 있고, 구성 적용을 거절한 노드는
     /// "다른 네트워크 소속"이나 "거부함"으로 고쳐져 있고, 전하지도 적어 두지도 못한 해제만 내려보내는
-    /// 중으로 남아 있다. 둘째 값은 노드마다의 결과다.
+    /// 중으로 남아 있다. 둘째 값은 노드마다의 결과다. `releasing`은 해제를 하나 보낼 때마다 그만큼 푼다.
     pub(crate) fn establish(
         &self,
         dir: &Path,
         releases: &[ReleaseStep],
+        releasing: Releasing,
         mut graph: Graph,
         steps: Vec<ApplyStep>,
     ) -> (Graph, Value) {
@@ -38,6 +40,7 @@ impl NetworkNodes {
         for step in releases {
             let (result, lost) = self.release_step(&master, step);
             released.push(result);
+            releasing.tried(&step.device_id);
             if !lost {
                 // 전했거나 이 노드나 길 위의 노드가 적어 둔 해제만 그래프에서 비운다.
                 graph.releasing.retain(|left| {
@@ -45,6 +48,7 @@ impl NetworkNodes {
                 });
             }
         }
+        drop(releasing);
         self.hold(&graph.flow_children(&master));
         let (graph, applied) = self.apply_rounds(dir, &master, graph, steps);
         (graph, json!({ "released": released, "applied": applied }))

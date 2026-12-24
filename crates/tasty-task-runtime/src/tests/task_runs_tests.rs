@@ -901,6 +901,10 @@ impl WorkflowResults for OneMachine {
         Ok(())
     }
 
+    fn is_leaving(&self, _: &str) -> bool {
+        false
+    }
+
     fn stop_cause(&self, _: &str) -> Result<Option<StopCause>, String> {
         Ok(None)
     }
