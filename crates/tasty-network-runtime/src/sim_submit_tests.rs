@@ -3,6 +3,7 @@
 use tasty_network_nodes::submit::{HandError, Stand, Submission, Submissions};
 use tasty_network_nodes::upward::ITEM_BYTES;
 
+use super::handover::not_written;
 use super::leave::{chain, eventually, fast};
 use super::placement::Programs;
 use super::results::{Hop, left, quiet, received};
@@ -200,7 +201,8 @@ fn a_submission_that_only_a_watching_hub_saw_goes_to_the_next_network() {
     let net = Net::new();
     let (_master, hub, leaf) = chain(&net);
     Programs::install(&net);
-    net.swap("l", Peer::Down);
+    // 채널은 열리지만 요청이 닿지 않는다.
+    net.swap("l", not_written());
     // 끊기 전에 시작한 당기기가 끝나야 한다. 남아 있으면 제출을 실어 간다.
     eventually("the hub cannot reach the leaf", || {
         hub.pending().expect("pending")["pulling"][0]["failures"]
@@ -208,7 +210,17 @@ fn a_submission_that_only_a_watching_hub_saw_goes_to_the_next_network() {
             .is_some_and(|failures| failures > 0)
     });
     leaf.hand_over(submission("k")).expect("handed over");
+    // 허브가 벗은 하위를 아래의 기다림보다 오래 당기게 한다.
+    hub.apply(&NetworkSettings {
+        leave_notice_secs: 60,
+        ..hub.settings()
+    });
     hub.leave().expect("left");
+    // 벗은 직후의 당기기는 벗기 전에 정한 대로 제출까지 달라고 할 수 있다. 그런 요청이 leaf에 닿으면 제출은
+    // 벗기 전에 실어 보낸 것과 같아진다. 상태만 묻기 시작한 뒤에 leaf를 다시 잇는다.
+    eventually("the hub asks the leaf only for its status", || {
+        net.pulled_for_status_only("l")
+    });
     net.swap("l", Peer::Node(leaf.clone()));
     eventually("the release arrives", || {
         super::membership::membership(&leaf) == Value::Null

@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use tasty_ipc::remote_link::{ReadFailure, RequestError};
 use tasty_network_nodes::{
-    CONFIGURE_METHOD, DEFAULT_MAX_RESPONSE_BYTES, MIN_MAX_RESPONSE_BYTES, RELAY_METHOD,
+    CONFIGURE_METHOD, DEFAULT_MAX_RESPONSE_BYTES, MIN_MAX_RESPONSE_BYTES, PULL_METHOD, RELAY_METHOD,
 };
 use tasty_settings::{NetworkRole, NetworkSettings};
 use tasty_utils::local_path::LocalPathExt as _;
@@ -84,6 +84,8 @@ struct Net {
     asked: Mutex<BTreeMap<String, u32>>,
     /// 프로필마다 넘기는 요청(`network.relay`)을 받은 횟수.
     relayed: Mutex<BTreeMap<String, u32>>,
+    /// 노드마다, 마지막으로 온 주기 통신이 상태만 달라는 것이었는가.
+    status_only: Mutex<BTreeMap<String, bool>>,
     /// 노드마다 다시 시작한 횟수. 그 전에 연 채널은 끊긴다.
     restarts: Mutex<BTreeMap<String, u32>>,
     homes: Mutex<BTreeMap<String, tempfile::TempDir>>,
@@ -144,6 +146,8 @@ impl Below for SimBelow {
     fn open(&self, profile: &str) -> Result<Box<dyn Channel>, String> {
         let to = self.net.pointed(&self.me, profile);
         let profile = profile.to_string();
+        // 상대보다 먼저 읽는다. 그사이에 상대가 바뀌면(`swap`) 이 채널은 끊긴 것이 된다.
+        let restarts = self.net.restarts(&to);
         let peer = lock(&self.net.peers).get(&to).cloned();
         match peer {
             None | Some(Peer::Down) => Err("the machine is down".to_string()),
@@ -156,7 +160,7 @@ impl Below for SimBelow {
                 Ok(Box::new(SimChannel {
                     net: Arc::clone(&self.net),
                     from: self.me.clone(),
-                    restarts: self.net.restarts(&to),
+                    restarts,
                     to,
                     profile,
                     peer: Peer::Node(node),
@@ -165,7 +169,7 @@ impl Below for SimBelow {
             Some(peer) => Ok(Box::new(SimChannel {
                 net: Arc::clone(&self.net),
                 from: self.me.clone(),
-                restarts: self.net.restarts(&to),
+                restarts,
                 to,
                 profile,
                 peer,
@@ -214,6 +218,10 @@ impl Channel for SimChannel {
     fn call(&self, method: &str, params: Value, timeout: Duration) -> Result<Value, RequestError> {
         if self.net.restarts(&self.to) != self.restarts {
             return Err(RequestError::Io(std::io::ErrorKind::BrokenPipe.into()));
+        }
+        if method == PULL_METHOD {
+            let status_only = params["status_only"] == true;
+            lock(&self.net.status_only).insert(self.to.clone(), status_only);
         }
         let counted = match method {
             CONFIGURE_METHOD => Some(&self.net.asked),
@@ -311,7 +319,8 @@ impl Net {
         let old = self.node(id);
         old.stop_polling();
         let settings = old.settings();
-        *lock(&self.restarts).entry(id.to_string()).or_default() += 1;
+        // 새 서비스가 뜨기 전에 다시 여는 채널이 옛 서비스에 닿지 않게 한다.
+        self.swap(id, Peer::Down);
         self.start(id, &settings)
     }
 
@@ -346,8 +355,9 @@ impl Net {
 
     /// 프로필이 가리키는 상대를 바꾸고, 그 노드로 열려 있던 채널을 끊는다.
     fn swap(&self, id: &str, peer: Peer) {
-        *lock(&self.restarts).entry(id.to_string()).or_default() += 1;
+        // 상대를 먼저 바꾼다. 횟수를 먼저 올리면 그사이에 연 채널이 끊기지 않은 채 앞의 상대에 닿는다.
         self.set(id, peer);
+        *lock(&self.restarts).entry(id.to_string()).or_default() += 1;
     }
 
     fn set(&self, id: &str, peer: Peer) {
@@ -372,6 +382,11 @@ impl Net {
     ) -> Result<Value, Value> {
         let program = lock(&self.program).clone().expect("a program");
         program(id, method, params, key)
+    }
+
+    /// 그 노드에 마지막으로 온 주기 통신이 상태만 달라는 것이었는가.
+    fn pulled_for_status_only(&self, id: &str) -> bool {
+        lock(&self.status_only).get(id).copied().unwrap_or(false)
     }
 
     fn asked(&self, id: &str) -> u32 {

@@ -23,7 +23,7 @@ fn refuses(code: i32, data: Value) -> Peer {
     fails(move || RequestError::Remote(json!({"code": code, "message": "not taken", "data": data})))
 }
 
-fn not_written() -> Peer {
+pub(super) fn not_written() -> Peer {
     fails(|| RequestError::Io(std::io::ErrorKind::BrokenPipe.into()))
 }
 
