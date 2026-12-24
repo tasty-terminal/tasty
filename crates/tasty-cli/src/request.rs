@@ -1047,9 +1047,6 @@ fn network_command_to_method_params(
         NetworkCommands::RecordAdd { run } => {
             ("network.record_add", serde_json::json!({ "run_id": run }))
         }
-        NetworkCommands::Shutdown { resume } => {
-            ("network.shutdown", serde_json::json!({ "resume": resume }))
-        }
         NetworkCommands::Configure {
             timeout,
             max_response,
@@ -1111,18 +1108,6 @@ mod tests {
             list_command_to_method_params(&ListCommands::Pins { window: u64::MAX });
         assert_eq!(method, "pin.list");
         assert_eq!(params, serde_json::json!({"window_id":u64::MAX}));
-    }
-
-    #[test]
-    fn a_shutdown_resumes_only_when_the_flag_is_given() {
-        for (args, resume) in [
-            (&["tasty", "tool", "network", "shutdown"][..], false),
-            (&["tasty", "tool", "network", "shutdown", "--resume"], true),
-        ] {
-            let request = command_to_request(&parsed(args));
-            assert_eq!(request.method, "network.shutdown");
-            assert_eq!(request.params, serde_json::json!({ "resume": resume }));
-        }
     }
 
     #[test]

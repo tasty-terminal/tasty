@@ -73,17 +73,15 @@ pub(crate) struct ShutdownState {
 }
 
 impl ShutdownState {
-    /// `left`는 종료 시한에서 이미 쓴 시간을 뺀 것을 돌려준다.
-    pub(in super::super) fn saving_layout(left: impl Fn(Duration) -> Duration) -> Self {
-        let within = |limit| Instant::now() + left(limit);
+    pub(in super::super) fn saving_layout() -> Self {
         Self {
             phase: ShutdownPhase::SavingLayout,
             final_view_sequence: None,
-            port_scan_deadline: Some(within(PORT_SCAN_RECLAIM_TIMEOUT)),
-            profile_detection_deadline: Some(within(Duration::from_secs(5))),
-            screenshot_deadline: Some(within(Duration::from_secs(5))),
-            explorer_files_deadline: Some(within(Duration::from_secs(5))),
-            runner_stop_deadline: within(Duration::from_secs(5)),
+            port_scan_deadline: Some(Instant::now() + PORT_SCAN_RECLAIM_TIMEOUT),
+            profile_detection_deadline: Some(Instant::now() + Duration::from_secs(5)),
+            screenshot_deadline: Some(Instant::now() + Duration::from_secs(5)),
+            explorer_files_deadline: Some(Instant::now() + Duration::from_secs(5)),
+            runner_stop_deadline: Instant::now() + Duration::from_secs(5),
             observer_drain: Default::default(),
             observer_started: None,
             observer_reported: false,
@@ -107,37 +105,16 @@ impl App {
         self.start_shutdown(event_loop);
     }
 
-    /// 계획한 종료의 답을 보내고, 때가 됐으면 종료를 시작한다. 저널이 멈췄거나 부팅 중인 회차에도 부른다.
-    pub(crate) fn advance_planned_shutdown(&mut self, event_loop: &ActiveEventLoop) {
-        if self.state.shutdown.is_some() || !self.services.planned_shutdown.under_way() {
-            return;
-        }
-        // 깨우기를 먼저 확인해야 아래에서 보지 못한 진행이 다시 깨운다.
-        self.services.poll_memory_writer();
-        let due = self.services.planned_shutdown.due();
-        self.services
-            .poll_memory_replies(self.plugin_manager.as_mut());
-        if due {
-            self.begin_shutdown(event_loop);
-        }
-    }
-
     fn start_shutdown(&mut self, event_loop: &ActiveEventLoop) {
         if self.state.shutdown.is_some() {
             return;
         }
         self.stop_plugin_file_producers();
         shutdown_trace::mark_start();
-        self.state.shutdown = Some(ShutdownState::saving_layout(|limit| {
-            self.services.planned_shutdown.left_of(limit)
-        }));
+        self.state.shutdown = Some(ShutdownState::saving_layout());
 
         // 게이트 결과를 기다리던 요청은 실행하지 않고 종료 오류로 답한다. IPC 서버가 닫히기 전이다.
-        self.native_calls.reject_all();
-        self.gate_queue.reject_all(self.plugin_manager.as_mut());
-        self.row_waits.reject_all(self.plugin_manager.as_mut());
-        // Begin stop now; the shutdown phase observes the same retained request.
-        let _ = self.services.poll_task_shutdown();
+        self.reject_pending_ipc();
         self.services.webhooks.begin_shutdown();
         self.services.queue_notices.begin_shutdown();
         self.port_scans.begin_shutdown();
@@ -234,7 +211,10 @@ impl App {
     }
 
     /// 일반 핸들러를 실행하지 않고 종료 오류를 돌려줘 정리된 상태를 건드리지 않는다.
+    /// 러너의 정지를 먼저 요청한다. 거꾸로면 러너가 그 거절을 task의 실패로 저장한다.
     fn reject_pending_ipc(&mut self) {
+        // 처음 부를 때만 요청한다. 진행은 종료 단계가 보므로 여기서는 값을 쓰지 않는다.
+        let _ = self.services.poll_task_shutdown();
         self.native_calls.reject_all();
         self.gate_queue.reject_all(self.plugin_manager.as_mut());
         self.row_waits.reject_all(self.plugin_manager.as_mut());

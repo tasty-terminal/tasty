@@ -295,8 +295,7 @@ pub trait WorkflowReports: Send + Sync {
 
     /// 상태 하나를 올린다. 디스크에 저장한 뒤에 참으로 돌아온다. 로컬 실행으로 바꾼 것이면 끝난 것만 적고 올리지 않는다. 네트워크로 맡은 키가 아니거나 이미 끝났다고
     /// 알린 키면 거짓이고 아무것도 담지 않는다. 한 번에 보낼 수 없는 크기면 큰 출력부터 비우고, 그래도 넘으면
-    /// `jobs` 없이 상태와 원래 크기([`Report::too_large`])만 올린다. 표지 없는 종료로 멈춘 workflow가 취소로
-    /// 끝난 것이면 올리지 않고 거짓이며, 그 키는 맡은 것으로 남는다. 오류면 담기지 않았으니 다시 부른다.
+    /// `jobs` 없이 상태와 원래 크기([`Report::too_large`])만 올린다. 오류면 담기지 않았으니 다시 부른다.
     ///
     /// `needed`는 맡긴 쪽이 출력을 읽는 자리다([`Report::shrink`]).
     fn report(&self, report: Report, needed: &BTreeSet<String>) -> Result<bool, String>;
@@ -321,8 +320,7 @@ pub trait WorkflowReports: Send + Sync {
 /// [`crate::WorkflowNodes::find`]와 [`crate::WorkflowNodes::read`]로 본다.
 pub trait WorkflowResults: Send + Sync {
     /// `node`가 돌리는 `key`의 항목을 기다린다. 제출하기 전에 부른다. 같은 머신으로 다시 부르면 이미 온 것을
-    /// 그대로 두고, 다른 머신으로 부르면 앞 머신의 것을 버리고 새로 기다린다. 이 프로그램이 계획한 종료를 시작한
-    /// 뒤에는 새로 기다리는 것이 오류다. 그때는 제출하지 않는다.
+    /// 그대로 두고, 다른 머신으로 부르면 앞 머신의 것을 버리고 새로 기다린다.
     fn expect(&self, node: &str, key: &str) -> Result<(), String>;
 
     /// 지금까지 온 것. 기다리지 않는다.

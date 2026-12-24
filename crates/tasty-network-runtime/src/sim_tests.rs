@@ -973,9 +973,6 @@ mod submit;
 #[path = "sim_replies_tests.rs"]
 mod replies;
 
-#[path = "sim_shutdown_tests.rs"]
-mod shutdown;
-
 #[path = "sim_verdicts_tests.rs"]
 mod verdicts;
 

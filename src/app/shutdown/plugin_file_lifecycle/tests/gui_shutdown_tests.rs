@@ -94,6 +94,9 @@ fn gui_shutdown_body() {
             .unwrap_or_else(|_| panic!("owned engine slot"));
         drain(app, Default::default());
     };
+    crate::app::shutdown::stop_order_tests::refuses_after_the_stop_request(&mut make(), |app| {
+        app.reject_pending_ipc()
+    });
     cases::mixed_child_webhook_and_plugin_pipeline(make, drain_engine);
     cases::ready_receipts_precede_l1_continuation(make, drain_engine);
     crate::app::preset_shutdown_tests::run_case(make, observer, false);

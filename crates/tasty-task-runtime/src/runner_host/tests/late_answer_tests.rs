@@ -216,3 +216,32 @@ fn an_awaited_answer_this_executor_does_not_hold_is_an_unknown_outcome() {
         other => panic!("expected an unknown outcome, got {other:?}"),
     }
 }
+
+/// 시작한 요청을 기다리는 동안 호스트가 꺼지며 오류로 답했다. 실패로 끝내지 않고 응답 대기로 남겨, 다시 켜면 강제로
+/// 끈 것과 같이 결과 불명이다.
+#[test]
+fn a_late_refusal_after_a_stop_request_does_not_end_the_task() {
+    let (_td, ctx) = fresh_ctx();
+    let ipc = scripted_ipc::install(&ctx, vec![Step::Hold], false);
+    let mut exec = HostExecutor::new(ctx.clone());
+    let task = spawn_task(&ctx);
+    let DispatchOutcome::Started(handle) = exec.dispatch(&task) else {
+        panic!("expected a started request");
+    };
+    let held = ipc.rx.try_recv().expect("the request was held");
+    ctx.scope_stopping
+        .store(true, std::sync::atomic::Ordering::Release);
+    held.response_tx
+        .send(JsonRpcResponse::error(json!(1), -32000, "refused"))
+        .expect("send resp");
+    let outcome = exec.poll(&handle);
+    assert!(matches!(outcome, PollOutcome::Active), "{outcome:?}");
+    ctx.scope_stopping
+        .store(false, std::sync::atomic::Ordering::Release);
+    match HostExecutor::new(ctx).poll(&handle) {
+        PollOutcome::Lost(reason) => {
+            assert!(reason.starts_with(DISPATCH_OUTCOME_UNKNOWN), "{reason}")
+        }
+        other => panic!("expected an unknown outcome, got {other:?}"),
+    }
+}

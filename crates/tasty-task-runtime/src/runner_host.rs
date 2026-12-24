@@ -201,6 +201,13 @@ impl RunnerContext {
         self.memory.run_blocking(0, f)
     }
 
+    /// 호스트가 꺼지는 중인가. 이때 온 오류는 실행하지 않은 요청의 거절일 수 있어 task 의 실패로 저장하지 않는다.
+    /// 호스트는 요청을 거절하기 전에 정지를 요청하므로, 거절을 받은 러너는 늘 이 표시를 본다.
+    pub(crate) fn host_going_off(&self) -> bool {
+        self.scope_stopping
+            .load(std::sync::atomic::Ordering::Acquire)
+    }
+
     /// 큐 입장 거절을 여기서 재시도하면 적체를 늘리므로 오류를 그대로 전달한다.
     pub(crate) fn dispatch_plugin(
         &self,

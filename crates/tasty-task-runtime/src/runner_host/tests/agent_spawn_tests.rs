@@ -305,3 +305,31 @@ fn a_session_that_starts_after_the_runner_stopped_is_closed() {
     assert_eq!(closed[0]["surface_id"], 42);
     assert_eq!(ctx.agent_turns.holder(42), None);
 }
+
+/// 세션을 띄우는 동안 호스트가 꺼지며 오류로 답했다. 회차를 끝내지 않고, 다시 켜면 결과 불명으로 읽을 응답 대기를
+/// 남긴다.
+#[test]
+fn a_spawn_error_after_a_stop_request_does_not_end_the_attempt() {
+    let (_td, ctx) = fresh_ctx();
+    let fake = FakeProvider::install_with(&ctx, "idle", true);
+    let mut exec = HostExecutor::new(ctx.clone());
+    let task = create(&ctx, new_session(), untyped());
+    let h = dispatch(&mut exec, &ctx, &task);
+    let spawn = fake.held_spawn();
+    ctx.scope_stopping
+        .store(true, std::sync::atomic::Ordering::Release);
+    let refused = tasty_ipc::protocol::JsonRpcResponse::error(json!(1), -32000, "refused");
+    spawn.response_tx.send(refused).expect("send resp");
+    // 답은 spawn 을 기다리는 스레드를 거쳐 온다. 거둔 뒤에는 기다리는 spawn 이 남지 않는다.
+    let until = Instant::now() + Duration::from_secs(10);
+    let taken = tasty_utils::test_wait::holds_by_every(until, Duration::from_millis(5), |_| {
+        let outcome = exec.poll(&h);
+        assert!(matches!(outcome, PollOutcome::Active), "{outcome:?}");
+        !exec.late.spawns.contains_key(&task.id)
+    });
+    assert!(taken, "the answer never came");
+    assert!(matches!(
+        load_dispatch_handle(&ctx, &task.id),
+        Some(DispatchHandle::AwaitDispatchAnswer { .. })
+    ));
+}

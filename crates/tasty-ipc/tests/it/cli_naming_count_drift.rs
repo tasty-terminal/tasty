@@ -24,7 +24,7 @@ const EXPECTED: &[(&str, usize)] = &[
     ("memory", 49),
     ("message", 4),
     ("mirror", 2),
-    ("network", 24),
+    ("network", 23),
     ("notification", 4),
     ("output", 4),
     ("pane", 2),

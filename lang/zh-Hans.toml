@@ -5424,12 +5424,6 @@ about = "把由 `tool network pending run-local` 启动并已结束的运行的�
 [cli.help._root.tool.network.record-add.arg.run]
 help = "此机器上已结束的 workflow 运行的 ID"
 
-[cli.help._root.tool.network.shutdown]
-about = "关闭此机器上正在运行的 Tasty,不属于任何网络时也可以。不带 `--resume` 时,先停止此机器承接并正在运行的网络 workflow,主节点会把它们作为新的运行重新开始。Tasty 先发送应答再退出;无法保存关闭记录时不会退出。以 JSON 输出应答"
-
-[cli.help._root.tool.network.shutdown.arg.resume]
-help = "不停止网络 workflow,下次启动后继续运行。关闭时正在运行的 `run` 命令会继续运行,但无法得知其退出码,因此结束后可能会再运行一次"
-
 [cli.help._root.tool.network.exclude]
 about = "仅主节点: 打印所有配置都会排除的设备 ID 列表,用 `add` 和 `remove` 修改"
 

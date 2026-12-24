@@ -5275,12 +5275,6 @@ about = "`tool network pending run-local`로 시작해 끝난 실행의 기록�
 [cli.help._root.tool.network.record-add.arg.run]
 help = "이 머신에서 끝난 workflow 실행의 ID"
 
-[cli.help._root.tool.network.shutdown]
-about = "이 머신에서 실행 중인 Tasty를 끈다. 네트워크에 속하지 않아도 된다. `--resume`이 없으면 이 머신이 맡아 돌리던 네트워크 workflow를 먼저 멈추고, 마스터가 그것을 새 실행으로 다시 시작한다. 답을 보낸 뒤 꺼지며, 종료 기록을 저장하지 못하면 끄지 않는다. 답을 JSON으로 출력한다"
-
-[cli.help._root.tool.network.shutdown.arg.resume]
-help = "네트워크 workflow를 멈추지 않고, 다시 켜진 뒤 이어서 한다. 끌 때 돌던 `run` 명령은 계속 돌지만, 종료 코드를 알 수 없어서 끝난 뒤 한 번 더 실행될 수 있다"
-
 [cli.help._root.tool.network.exclude]
 about = "마스터 전용: 모든 구성에서 빼는 기기 ID 목록을 출력한다. `add`와 `remove`로 바꾼다"
 

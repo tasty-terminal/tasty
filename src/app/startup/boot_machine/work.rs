@@ -207,9 +207,10 @@ impl BootWork {
                         .collect::<Vec<_>>(),
                 );
                 services.workflows.start(&services.tasks);
-                crate::app::services::workflows::restart::start(services);
                 crate::app::attach::attach_heartbeat::apply(services, &self.progress.settings);
+                // 자기 마스터를 거부하는 설정이면 앞서 맡은 실행을 잇지 않으므로 설정을 먼저 옮긴다.
                 crate::network_nodes::apply(services, &self.progress.settings);
+                crate::app::services::workflows::restart::start(services);
                 if let Some((launch, mut hub)) = self.transport.take() {
                     engine.remote.set_notifier(launch.stream_ctx.hub.clone());
                     launch.start(&mut hub, services);

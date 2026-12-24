@@ -3,7 +3,6 @@
 //!
 //! 역할과 라벨, 제외 목록, 거부 목록은 설정(`[network]`)이라 설정 변경 경계를 지난다. 구성은 다른 머신에
 //! 접속해 기다리므로 여기서는 시작만 하고 진행은 `network.configure_status`로 읽는다. 라벨 재조회도 같다.
-//! 종료(`network.shutdown`)는 기록을 남긴 뒤에 답하고 끈다(`crate::app::services::planned_shutdown`).
 //! 소속 벗기, 손으로 하는 로컬 실행과 그 기록 넣기, 넘긴 workflow의 질의는 파일이나 엔진을 기다리므로 따로 띄운
 //! 스레드에서 하고, 끝나면 답한다.
 
@@ -11,7 +10,6 @@ use serde_json::{Value, json};
 use tasty_settings::{NetworkRole, Settings};
 
 use crate::app::services::AppServices;
-use crate::app::services::planned_shutdown::Recorded;
 use crate::app::settings::settings_change::SettingsChange;
 use crate::ipc::protocol::JsonRpcResponse;
 use tasty_network_runtime::{ERR_NETWORK_REFUSED, Refusal};
@@ -177,11 +175,6 @@ pub(crate) fn handle(
             Some(run_id) => record_add(core, id, run_id.to_string()),
             None => JsonRpcResponse::invalid_params(id, "Missing required 'run_id'"),
         },
-        "network.shutdown" => match params.get("resume") {
-            None | Some(Value::Null) => shut_down(core, id, false),
-            Some(Value::Bool(resume)) => shut_down(core, id, *resume),
-            Some(_) => JsonRpcResponse::invalid_params(id, "'resume' must be a boolean"),
-        },
         "network.profile_changed" => match params.get("name").and_then(Value::as_str) {
             Some(name) => {
                 core.network.profile_changed(name);
@@ -290,36 +283,6 @@ fn seq_param(params: &Value) -> Result<Option<u64>, String> {
         Some(0) => Err("'seq' must be a whole number from 1".to_string()),
         other => Ok(other),
     }
-}
-
-/// 기록을 남기면 답하고 이 Tasty를 끈다. 남기지 못하면 끄지 않고 까닭을 답한다. 네트워크에 속하지 않아도 된다.
-fn shut_down(core: &AppServices, id: Value, resume: bool) -> JsonRpcResponse {
-    let recorded = match core.plan_shutdown(resume) {
-        Ok(recorded) => recorded,
-        Err(refusal) => return answer(id, Err(refusal)),
-    };
-    let reply_id = id.clone();
-    core.reply_with_file(
-        id,
-        move || match recorded.try_recv() {
-            Ok(outcome) => Some(outcome),
-            Err(std::sync::mpsc::TryRecvError::Empty) => None,
-            Err(std::sync::mpsc::TryRecvError::Disconnected) => Some(Err(Refusal {
-                reason: "shutdown_unsaved",
-                message: "recording the shutdown ended without a result".into(),
-            })),
-        },
-        move |_, outcome| {
-            let view = |recorded: Recorded| {
-                json!({
-                    "shutting_down": true,
-                    "resume": recorded.resume,
-                    "stopping": recorded.stopping,
-                })
-            };
-            answer(reply_id, outcome.map(view))
-        },
-    )
 }
 
 /// 기기 ID의 모양인가. 공개키 32바이트를 소문자 16진수로 적은 64자다.

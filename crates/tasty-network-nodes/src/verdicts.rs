@@ -1,11 +1,12 @@
-//! 다시 켜진 노드가 맡아 돌리던 workflow마다 내린 판정.
+//! 소속을 벗은 노드가 맡아 돌리던 workflow마다 내린 "새로 시작한다" 판정. 그 workflow는 되살리지 않고 마스터가 새로
+//! 맡긴다. 벗지 않은 노드는 꺼졌다 켜져도 맡은 것을 이어서 하고, 그것은 마스터에 알리지 않는다.
 //!
 //! 판정은 "위로 올릴 목록"과 같은 파일에 둔다. 판정을 적는 것, 그 항목을 담는 것, 맡은 키를 빼는 것, 마스터의
 //! 확인을 받고 지우는 것이 각각 한 번의 쓰기가 되어 두 파일 사이에 꺼지는 경우가 없다.
 //!
-//! - 이어서 한다: 바로 항목을 담는다. workflow는 계속 맡은 것이다.
-//! - 새로 시작한다: 맡은 키에서 빼고 workflow를 멈춘다. 프로세스와 쥔 자원의 정리까지 확인한 뒤에 항목을
-//!   담는다([`Outbox::stopped`]). 그래서 마스터에게 이 판정은 앞 실행이 멈췄다는 확인이기도 하다.
+//! 판정을 적으면 맡은 키에서 빼고 workflow를 멈춘다. 프로세스와 쥔 자원의 정리까지 확인한 뒤에 항목을
+//! 담는다([`Outbox::stopped`]). 그래서 마스터에게 이 판정은 앞 실행이 멈췄다는 확인이기도 하다. 항목은 같은
+//! 네트워크에 다시 들어간 뒤에 올라간다. 그 전에는 옛 상위의 주기 통신에 멈춤 확인으로 답한다([`crate::stops`]).
 //!
 //! 판정은 마스터가 처리했다는 확인이 내려올 때까지 남는다. 상위가 바뀌거나 다시 켜졌는데 항목이 목록에 없으면
 //! 같은 순번으로 다시 담는다([`Outbox::carry_verdicts`]).
@@ -20,28 +21,16 @@ use crate::upward::{Carried, Outbox};
 /// 판정을 싣는 항목의 종류.
 pub const VERDICT_KIND: &str = "verdict";
 
-/// 다시 켜진 노드가 맡아 돌리던 workflow를 어떻게 하는가.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Decision {
-    /// 이어서 한다.
-    Resume,
-    /// 되살리지 않는다. 마스터가 새로 맡긴다.
-    Restart,
-}
-
 /// 판정 항목의 내용.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Judged {
     /// 제출의 요청 키. 새 회차는 늘 새 키로 맡기므로 키 하나가 회차 하나다.
     pub key: String,
-    pub decision: Decision,
 }
 
 /// 마스터의 확인을 기다리는 판정.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Verdict {
-    pub decision: Decision,
     /// 맡긴 마스터의 기기 ID.
     pub master: String,
     /// 담은 항목의 순번. 없으면 workflow가 멈췄는지 확인하는 중이다.
@@ -53,34 +42,18 @@ pub struct Verdict {
 pub type Verdicts = BTreeMap<String, Verdict>;
 
 impl Outbox {
-    /// 맡은 workflow `key`의 판정을 적는다. 맡은 것이 아니면 거짓이다. 확인을 기다리는 "새로 시작한다"가 있으면
-    /// 그 키는 이미 맡은 것에서 빠졌으므로 바뀌지 않는다. 앞에 올린 "이어서 한다"는 새 판정으로 바꾼다. 마스터가
-    /// 자기 자신에게 맡긴 것(`me`)을 이어서 하면 알릴 곳이 없어 적지 않는다.
-    pub fn judge(&mut self, me: &str, key: &str, decision: Decision) -> bool {
-        let Some(master) = self.entrusted.get(key).cloned() else {
+    /// 맡은 workflow `key`를 새로 시작하는 것으로 적고 맡은 것에서 뺀다. 맡은 것이 아니면 거짓이다.
+    pub fn start_over(&mut self, key: &str) -> bool {
+        let Some(master) = self.entrusted.remove(key) else {
             return false;
         };
-        let known = self.verdicts.get(key).map(|verdict| verdict.decision);
-        if known == Some(decision) || (decision == Decision::Resume && master == me) {
-            return false;
-        }
         self.drop_verdict(key);
-        if decision == Decision::Restart {
-            self.entrusted.remove(key);
-        }
-        let verdict = Verdict {
-            decision,
-            master,
-            seq: None,
-        };
-        self.verdicts.insert(key.to_string(), verdict);
-        if decision == Decision::Resume {
-            self.carry_verdict(me, key);
-        }
+        self.verdicts
+            .insert(key.to_string(), Verdict { master, seq: None });
         true
     }
 
-    /// 멈춰야 하는 workflow의 키. 멈춘 것을 아직 확인하지 않은 "새로 시작한다"다.
+    /// 멈춰야 하는 workflow의 키. 멈춘 것을 아직 확인하지 않은 판정이다.
     pub fn stopping(&self) -> Vec<String> {
         let open = self.verdicts.iter().filter(|(_, one)| one.seq.is_none());
         open.map(|(key, _)| key.clone()).collect()
@@ -107,7 +80,6 @@ impl Outbox {
         });
         let judged = Judged {
             key: key.to_string(),
-            decision: verdict.decision,
         };
         let master = Some(verdict.master.clone());
         self.replies.expect(me, seq, None);

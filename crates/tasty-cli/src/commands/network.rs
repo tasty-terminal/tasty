@@ -84,12 +84,6 @@ pub enum NetworkCommands {
         /// ID of the finished workflow run on this machine
         run: String,
     },
-    /// Shut down the running Tasty on this machine, in a network or not. Without `--resume` it first stops the network workflows this machine runs, and the master starts them again as new runs. Tasty replies before it quits, and keeps running when it cannot save the record of the shutdown. Prints the reply as JSON
-    Shutdown {
-        /// Leave the network workflows as they are and go on with them after the next start. A `run` command that is running at the shutdown keeps running, but its exit code cannot be known, so it may run once more after it ends
-        #[arg(long)]
-        resume: bool,
-    },
     /// Master only: print the device IDs left out of every configure, or change them with `add` and `remove`
     Exclude {
         #[command(subcommand)]

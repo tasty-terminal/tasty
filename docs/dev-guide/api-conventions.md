@@ -378,7 +378,7 @@ debug 표 기준 총 15개.
 | 윈도우 시험 | `debug.display.kept` · `debug.display.relations` · `debug.display.pin` · `debug.display.unpin` | 통합 시험에서 보존한 윈도우와 연결 관계, 선택 고정을 제어하고 관찰한다 |
 | 순서 시험 | `debug.intent.hold_completions` | 통합 시험에서 구조 변경의 완료와 사용자 조작의 순서를 정하는 디버그 제어다 |
 | 복원 시험 | `debug.layout.loading` | 시험 하네스가 레이아웃 복원 진행 상태를 관찰한다 |
-| 사용자 행동 | `system.shutdown` | 시험이 기록과 멈춤 없이 바로 끄는 데 쓴다. 사용자가 끄는 명령은 `tasty tool network shutdown`(`network.shutdown`)이다 |
+| 사용자 행동 | `system.shutdown` | 시험이 창 없이 종료 메뉴와 같은 정상 종료를 시작하는 데 쓴다 |
 | 사용자 행동 | `window.focus` · `view.focus` | 포커스 전환은 사용자의 단축키/마우스 영역이다([포커스 정책](../design/policies/focus.md)). debug IPC 에 재현 수단이 있는 것과, 그것을 CLI 한 줄로 상시 노출하는 것은 다르다 |
 | 사용자 행동 | `debug.surface.set_display_mode` | surface 최소화는 사용자가 메뉴·단축키·CLI로 켜고 끄는 명령이다. 그 공개 진입은 요약 화면과 함께 열고, 그 전에는 debug IPC 로만 재현한다 |
 

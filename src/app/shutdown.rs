@@ -12,3 +12,7 @@ pub(super) mod shutdown_observers;
 #[cfg(feature = "gui")]
 pub(crate) mod shutdown_trace;
 pub(crate) mod writer_drain;
+
+#[cfg(test)]
+#[path = "shutdown/tests/stop_order_tests.rs"]
+pub(crate) mod stop_order_tests;

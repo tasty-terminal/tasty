@@ -875,14 +875,8 @@ fn run_headless(
         engine.poll_child_registry_effects();
         settings_import::finish_file_work(&mut app, &mut engine);
         engine.runtime.terminals.adopt_started();
-        // 참이면 종료 명령의 답이 이미 나와 있으므로 바로 아래에서 보낸다.
-        let leaving = app.services.planned_shutdown.due();
         app.services
             .poll_memory_replies(app.plugin_manager.as_mut());
-        if leaving {
-            app.stop_plugin_file_producers();
-            break;
-        }
         crate::intent::headless::settle_settings_saves(&mut app.services);
         crate::app::settings::settings_change::plugin_changes::announce_written_plugin_settings(
             app.services.settings_saves_mut(),
@@ -1046,6 +1040,9 @@ fn finish_headless_shutdown(
     app: &mut crate::app::App,
     session: &mut crate::runtime::engine::engine_session::EngineSession,
 ) {
+    // 아래에서 요청을 거절하기 전에 러너의 정지를 요청한다. 거꾸로면 러너가 그 거절을 task의 실패로 저장한다.
+    // The loop below observes this same retained receipt until its deadline.
+    let _ = app.services.poll_task_shutdown();
     app.services.webhooks.begin_shutdown();
     app.services.queue_notices.begin_shutdown();
     let file_drain = file_drain::begin(app, session);
@@ -1054,11 +1051,8 @@ fn finish_headless_shutdown(
     drain_headless_publication(app, session);
     headless_layout::save_at_shutdown(app, session);
     app.journal.begin_process_shutdown();
-    // Begin stop now; the loop below observes this same retained receipt until its deadline.
-    let _ = app.services.poll_task_shutdown();
     app.services.profile_detections.begin_shutdown();
-    let limit = std::time::Duration::from_secs(5);
-    let deadline = std::time::Instant::now() + app.services.planned_shutdown.left_of(limit);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     loop {
         let profiles = app.services.profile_detections.poll_shutdown();
         // 접수한 원격 파일 전송은 저장을 마친다.

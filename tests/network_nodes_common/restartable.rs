@@ -91,6 +91,22 @@ impl Restartable {
         status
     }
 
+    /// 종료 순서를 밟아 끝낸다. GUI에서는 종료 메뉴와 같은 이벤트다. 같은 홈으로 [`Self::boot`] 할 수 있다.
+    pub fn quit(&mut self) {
+        self.call("system.shutdown", json!({}));
+        assert!(self.exited().success());
+    }
+
+    /// SIGTERM으로 끝낸다. 같은 홈으로 [`Self::boot`] 할 수 있다.
+    #[cfg(unix)]
+    pub fn terminate(&mut self) {
+        let (child, _) = self.running.as_mut().expect("a running host");
+        let pid = i32::try_from(child.child().id()).expect("a pid");
+        // SAFETY: 아직 회수하지 않은 자식의 PID라 다른 프로세스를 가리키지 않는다.
+        assert_eq!(unsafe { libc::kill(pid, libc::SIGTERM) }, 0);
+        self.exited();
+    }
+
     /// 정리할 틈을 주지 않고 끝낸다. 같은 홈으로 [`Self::boot`] 할 수 있다.
     pub fn crash(&mut self) {
         if let Some((child, mut stderr)) = self.running.take() {

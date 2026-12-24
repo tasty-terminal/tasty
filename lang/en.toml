@@ -5374,12 +5374,6 @@ about = "Send the record of a finished run that `tool network pending run-local`
 [cli.help._root.tool.network.record-add.arg.run]
 help = "ID of the finished workflow run on this machine"
 
-[cli.help._root.tool.network.shutdown]
-about = "Shut down the running Tasty on this machine, in a network or not. Without `--resume` it first stops the network workflows this machine runs, and the master starts them again as new runs. Tasty replies before it quits, and keeps running when it cannot save the record of the shutdown. Prints the reply as JSON"
-
-[cli.help._root.tool.network.shutdown.arg.resume]
-help = "Leave the network workflows as they are and go on with them after the next start. A `run` command that is running at the shutdown keeps running, but its exit code cannot be known, so it may run once more after it ends"
-
 [cli.help._root.tool.network.exclude]
 about = "Master only: print the device IDs left out of every configure, or change them with `add` and `remove`"
 

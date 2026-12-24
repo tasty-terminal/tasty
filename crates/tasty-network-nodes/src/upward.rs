@@ -17,7 +17,7 @@ use crate::replies::{Replies, Reply};
 use crate::results::{Expected, Progress, Report, WORKFLOW_KIND};
 use crate::stops::{STOPPED_KIND, StoppedRun};
 use crate::submit::{HandError, SUBMISSION_KIND, Submission};
-use crate::verdicts::{Decision, Judged, VERDICT_KIND, Verdicts};
+use crate::verdicts::{Judged, VERDICT_KIND, Verdicts};
 
 /// 주기 통신의 메서드 이름.
 pub const PULL_METHOD: &str = "network.pull";
@@ -228,7 +228,7 @@ pub struct Outbox {
     /// 아래로 내려가는 답과 그 길. 항목을 더하는 것과 그 답의 길을 적는 것이 함께 저장되게 같은 파일에 둔다.
     #[serde(default, skip_serializing_if = "Replies::is_empty")]
     pub replies: Replies,
-    /// 다시 켜진 뒤 맡은 workflow마다 내린 판정. 마스터의 확인이 올 때까지 남는다.
+    /// 소속을 벗으며 맡은 workflow마다 내린 "새로 시작한다" 판정. 마스터의 확인이 올 때까지 남는다.
     #[serde(default, skip_serializing_if = "Verdicts::is_empty")]
     pub verdicts: Verdicts,
     /// 이 노드가 마스터에 넘긴 제출: 항목의 순번 → 그 뒤의 일.
@@ -556,7 +556,7 @@ fn about_runs(item: &Carried) -> bool {
 
 /// 마스터의 받은 항목 목록. 받아 저장한 항목(`waiting`)을 처리한 뒤에 꺼내고, 처리한 항목의
 /// `(처음 만든 기기 ID, 순번)`을 남겨 같은 항목이 다시 와도 한 번만 처리한다. 제출처럼 실행의 일인 항목과 그 밖의 항목은
-/// 따로 처리해, 어느 쪽이 막혀도 다른 쪽은 나아간다. workflow의 상태와 다시 켜진 노드의 판정은
+/// 따로 처리해, 어느 쪽이 막혀도 다른 쪽은 나아간다. workflow의 상태와 소속을 벗은 노드의 판정은
 /// 여기 두지 않고 받는 그때 `expected`에 반영한다. 앞 항목의 처리가 막혀도 결과가 기다리지 않게 하려는 것이다.
 /// 다시 온 것은 `expected`가 순번과 종결로 가린다.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -618,12 +618,10 @@ impl Inbox {
         }
     }
 
-    /// 다시 켜진 노드의 판정. 반영했든 버렸든 처리했다는 확인을 같은 쓰기에서 둔다. 같은 판정이 다시 오면
+    /// 소속을 벗은 노드의 판정. 반영했든 버렸든 처리했다는 확인을 같은 쓰기에서 둔다. 같은 판정이 다시 오면
     /// 확인도 다시 둔다. 앞의 확인이 내려가던 길에서 사라졌을 수 있다.
     fn judged(&mut self, item: Carried) {
-        if let Ok(judged) = serde_json::from_value::<Judged>(item.body)
-            && judged.decision == Decision::Restart
-        {
+        if let Ok(judged) = serde_json::from_value::<Judged>(item.body) {
             if let Some(expected) = self.expected.get_mut(&judged.key) {
                 expected.stopped(&item.origin, item.seq);
             }

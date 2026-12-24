@@ -1,5 +1,4 @@
-//! 네트워크로 맡은 실행을 요청 키로 찾아 멈춘다. 꺼지기 전의 종료 단계와, 다시 켜졌거나 네트워크에서 벗은 뒤의
-//! 멈춤([`super::restart`])이 함께 쓴다.
+//! 네트워크로 맡은 실행을 요청 키로 찾아 멈춘다. 네트워크에서 벗은 뒤의 멈춤([`super::restart`])이 쓴다.
 
 use tasty_workflow::{Error, Refusal, RunState, SlotState};
 use tasty_workflow_runtime::view::SlotView;

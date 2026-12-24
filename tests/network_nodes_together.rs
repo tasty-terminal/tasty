@@ -500,28 +500,6 @@ fn a_machine_that_crashed_goes_on_with_the_tasks_it_took() {
     each_ran_once(&net, &steps, &run);
 }
 
-/// 표지 없이 끈 머신의 자리들은 모두 새 회차에서 처음부터 돈다. 밖에서 끝난 자리는 다시 돌지 않는다.
-#[test]
-fn a_machine_that_does_not_go_on_starts_all_its_tasks_again() {
-    let mut net = net();
-    let steps = Steps::new();
-    let run = submit(&net, &sandwich(&steps));
-    steps.go("a");
-    steps.go("x");
-    steps.starts("a x b");
-    net.leaf.call("network.shutdown", json!({"resume": false}));
-    assert!(net.leaf.exited().success());
-    steps.stops("b");
-    net.boot_leaf();
-    steps.starts("a x b a b");
-    steps.go("b");
-    reaches(&net.master, &run, DONE);
-    let ended = unconfirmed(&net.master, &placed(&net, &run));
-    assert_eq!(ended.len(), 1, "{ended:?}");
-    assert_eq!(ended[0]["reason"], "run_stopped", "{ended:?}");
-    assert_eq!(steps.order(), "a x b a b");
-}
-
 /// 맡은 머신이 네트워크에서 벗으면 멈춘 것을 확인한 뒤 다른 머신에서 모두 다시 돈다.
 #[test]
 fn the_tasks_of_a_machine_that_left_run_again_on_another() {
@@ -687,9 +665,11 @@ fn outputs_too_large_for_one_request_all_arrive() {
     reaches(&net.master, &run, &expected);
     assert_eq!(read(), count);
 
-    net.leaf.call("network.shutdown", json!({"resume": false}));
-    assert!(net.leaf.exited().success());
-    net.boot_leaf();
+    // 맡은 머신이 벗으면 허브가 새 회차를 맡는다.
+    let labels = json!({"labels": [HUB_ONLY, LEAF_ONLY]});
+    net.hub.call("network.labels_set", labels);
+    assert_eq!(configure(&net.master, json!({}))["state"], "completed");
+    net.leaf.call("network.membership_leave", json!({}));
     steps.starts("a c a c");
     // 마스터가 보이는 상태는 새 회차의 첫 보고가 오기 전까지 앞 회차의 것이다.
     eventually("the new attempt reads all of them", || read() == 2 * count);

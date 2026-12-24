@@ -30,8 +30,6 @@ pub(crate) const OUTBOX_FILE: &str = "outbox.json";
 pub(crate) const INBOX_FILE: &str = "inbox.json";
 /// 넘긴 workflow의 질의에 받은 답을 항목마다 두는 폴더.
 pub(crate) const ANSWERS_DIR: &str = "answers";
-/// 계획한 종료의 기록.
-pub(crate) const SHUTDOWN_FILE: &str = "shutdown.json";
 
 /// JSON 파일을 읽는다. 파일이 없으면 `None`이고, 읽었는데 그 모양이 아니면 오류다.
 pub(crate) fn read_json<T: DeserializeOwned>(path: &Path) -> io::Result<Option<T>> {

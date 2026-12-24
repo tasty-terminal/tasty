@@ -5,7 +5,6 @@
 //! 마스터가 자기 자신에게 맡긴 것은 당겨 갈 상위가 없으므로 받은 항목 목록에 바로 둔다.
 
 use std::collections::BTreeSet;
-use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
@@ -95,17 +94,14 @@ impl NetworkNodes {
         };
         // 앞에 벗으면서 멈출 것으로 옮기지 못한 것이 있으면 먼저 옮긴다. 그 뒤에 맡는 것과 섞이지 않는다.
         self.move_left_runs()?;
-        // 종료 기록은 이 목록을 읽어 적는다. 같은 잠금 안에서 보므로, 여기 적은 키는 기록에 들거나 받지 않은 것이다.
+        self.takes_work()?;
         taking.added = self.with_outbox(|outbox| {
-            if let Err(refusal) = self.takes_work() {
-                return (Err(refusal), false);
-            }
             let known = outbox.entrusted.get(key).map(String::as_str) == Some(master);
             if !known {
                 outbox.entrusted.insert(key.to_string(), master.to_string());
             }
-            (Ok(!known), !known)
-        })??;
+            (!known, !known)
+        })?;
         // 소속을 확인한 뒤 적기 전에 벗었으면, 벗을 때 멈출 것으로 옮긴 목록에 이 키가 없다.
         if self.device_id()? != master
             && self
@@ -173,9 +169,6 @@ impl WorkflowReports for NetworkNodes {
     }
 
     fn report(&self, report: Report, needed: &BTreeSet<String>) -> Result<bool, String> {
-        if self.stopped_by_shutdown(&report).map_err(text)? {
-            return Ok(false);
-        }
         // 로컬 실행은 올리지 않고 끝난 것만 적는다.
         let local = self.with_outbox(|outbox| match outbox.local_run_mut(&report.key) {
             Some(run) => {
@@ -248,20 +241,8 @@ impl WorkflowReports for NetworkNodes {
 
 impl WorkflowResults for NetworkNodes {
     fn expect(&self, node: &str, key: &str) -> Result<(), String> {
-        // 종료 기록은 이 목록을 읽어 적는다. 같은 잠금 안에서 보므로, 여기 적은 키는 기록에 들거나 맡기지 않은 것이다.
-        self.with_inbox(|inbox| {
-            let known = inbox.expected.get(key);
-            if known.is_some_and(|one| one.device_id == node) {
-                return (Ok(()), false);
-            }
-            if self.inner.shutting_down.load(Ordering::SeqCst) {
-                let why = "this Tasty is shutting down and hands over nothing new";
-                return (Err(Refusal::new("shutting_down", why)), false);
-            }
-            (Ok(()), inbox.expect(node, key))
-        })
-        .and_then(|kept| kept)
-        .map_err(text)
+        self.with_inbox(|inbox| ((), inbox.expect(node, key)))
+            .map_err(text)
     }
 
     fn progress(&self, key: &str) -> Result<Progress, String> {

@@ -319,7 +319,6 @@ impl AppServicesBuilder {
                 .0,
             tasks,
             workflows,
-            planned_shutdown: Default::default(),
             pressure: tasty_telemetry::PressureStats::default(),
             gate: tasty_telemetry::GateStats::default(),
             plugin_wait: std::sync::Arc::new(tasty_telemetry::PluginWaitStats::default()),

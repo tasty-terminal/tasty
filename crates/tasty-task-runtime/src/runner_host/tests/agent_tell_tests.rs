@@ -173,3 +173,51 @@ fn a_tell_that_fails_late_fails_the_attempt() {
     );
     assert_eq!(ctx.agent_turns.holder(7), None);
 }
+
+/// 꺼지는 호스트의 러너는 지시를 보내지 않는다. 저장된 지시는 다시 켠 뒤 한 번 보낸다.
+#[test]
+fn a_host_going_off_leaves_the_instruction_for_the_next_start() {
+    let (_td, ctx) = fresh_ctx();
+    let ipc = scripted_ipc::install(&ctx, vec![Step::answer(json!({ "ok": true }))], true);
+    let going_off = |yes| {
+        ctx.scope_stopping
+            .store(yes, std::sync::atomic::Ordering::Release)
+    };
+    going_off(true);
+    let mut exec = HostExecutor::new(ctx.clone());
+    let task = create(&ctx, existing(), untyped());
+    let h = dispatch(&mut exec, &ctx, &task);
+    assert!(matches!(exec.poll(&h), PollOutcome::Active));
+    assert_eq!(ctx.agent_turns.holder(7), None, "nothing was sent");
+    drop(exec);
+
+    going_off(false);
+    let restored = stored(&ctx, &task.id).expect("a stored handle");
+    let mut exec = HostExecutor::new(ctx.clone());
+    assert!(matches!(exec.poll(&restored), PollOutcome::Active));
+    assert_eq!(ctx.agent_turns.holder(7), Some(task.id.clone()));
+    ipc.assert_all_steps_used();
+}
+
+/// 상한을 넘긴 지시를 기다리는 동안 호스트가 꺼지며 오류로 답했다. 전달됐는지 모르는 요청으로 남긴다.
+#[test]
+fn a_late_tell_error_after_a_stop_request_does_not_end_the_attempt() {
+    let (_td, ctx) = fresh_ctx();
+    let ipc = scripted_ipc::install(&ctx, vec![Step::Hold], true);
+    let mut exec = HostExecutor::new(ctx.clone());
+    let task = create(&ctx, existing(), untyped());
+    let h = dispatch(&mut exec, &ctx, &task);
+    assert!(matches!(exec.poll(&h), PollOutcome::Active));
+    let tell = ipc.rx.try_recv().expect("the tell was held");
+    ctx.scope_stopping
+        .store(true, std::sync::atomic::Ordering::Release);
+    tell.response_tx
+        .send(JsonRpcResponse::error(json!(1), -32000, "refused"))
+        .expect("send resp");
+    let outcome = exec.poll(&h);
+    assert!(matches!(outcome, PollOutcome::Active), "{outcome:?}");
+    assert!(matches!(
+        stored(&ctx, &task.id),
+        Some(DispatchHandle::AwaitDispatchAnswer { .. })
+    ));
+}

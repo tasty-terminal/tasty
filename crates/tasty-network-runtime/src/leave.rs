@@ -204,6 +204,20 @@ impl NetworkNodes {
         }
     }
 
+    /// 꺼지기 전에 `master`의 네트워크를 벗었다. 켜진 뒤에 벗은 기억이 이미 있으면 그대로 둔다.
+    fn remember_earlier_departure(&self, master: &str) {
+        let before = {
+            let mut departure = lock(&self.inner.departure);
+            if departure.as_ref().is_some_and(|kept| kept.master == master) {
+                return;
+            }
+            departure.replace(Departed::from(master, None))
+        };
+        if let Some(before) = before {
+            self.forget_verdicts(&before.master);
+        }
+    }
+
     /// `master`의 네트워크에 다시 들어갔다. 그 소속을 벗은 기억을 지운다. 다른 마스터의 네트워크를 벗은 기억은
     /// 남아 옛 상위에 계속 답한다.
     pub(crate) fn forget_departure(&self, master: &str) {
@@ -239,7 +253,9 @@ impl NetworkNodes {
     /// 꺼진 것이고, 남은 판정은 멈추거나 알리다 꺼진 것이다.
     pub(crate) fn resume_leaving(&self) -> Result<(), Refusal> {
         let me = self.device_id()?;
+        // 거부한 마스터의 소속은 곧 벗는다([`Self::leave_rejected_master_later`]). 거부한 직후 꺼졌을 수 있다.
         let own = self.read_membership()?.map(|own| own.master);
+        let own = own.filter(|master| !self.rejects(master));
         let left = self.with_outbox(|outbox| {
             let verdicts = outbox.verdicts.values().map(|one| &one.master);
             let masters: BTreeSet<String> = outbox
@@ -251,14 +267,12 @@ impl NetworkNodes {
                 .collect();
             let mut changed = false;
             for master in &masters {
-                changed |= outbox.leave(&me, master);
+                changed |= outbox.leave(master);
             }
             (masters, changed)
         })?;
         for master in left {
-            if !self.departed_from(&master) {
-                self.remember_departure(Departed::from(&master, None));
-            }
+            self.remember_earlier_departure(&master);
         }
         self.mind_departure();
         self.refresh_polling();

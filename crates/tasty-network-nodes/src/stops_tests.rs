@@ -17,7 +17,7 @@ fn stopping() -> Inbox {
     let mut master = Inbox::default();
     master.expect("l", "k");
     assert!(master.must_stop(StopCause::Left, |_, device| device == "l"));
-    assert!(!master.must_stop(StopCause::Restarted, |_, _| true));
+    assert!(!master.must_stop(StopCause::ResultLost, |_, _| true));
     master
 }
 
@@ -56,12 +56,8 @@ fn leaving_moves_what_that_network_entrusted_to_the_runs_to_stop() {
     for (key, master) in [("a", "m"), ("b", "m"), ("other", "n")] {
         leaf.entrusted.insert(key.into(), master.into());
     }
-    leaf.judge("l", "a", Decision::Resume);
-    assert_eq!(leaf.items.len(), 1);
-    assert!(leaf.leave("l", "m"));
-    assert!(!leaf.leave("l", "m"));
-    // 이어서 한다던 판정도 멈추는 것으로 바뀌고 그 항목은 없어진다.
-    assert!(leaf.items.is_empty());
+    assert!(leaf.leave("m"));
+    assert!(!leaf.leave("m"));
     assert_eq!(leaf.stopping(), ["a", "b"]);
     assert_eq!(leaf.entrusted.keys().collect::<Vec<_>>(), ["other"]);
     assert!(leaf.is_stopping("m") && !leaf.is_stopping("n"));
@@ -105,10 +101,7 @@ fn an_end_made_by_the_stop_is_not_a_result() {
 
 #[test]
 fn a_run_let_go_without_a_confirmation_is_kept_until_one_comes() {
-    let judged = json!(Judged {
-        key: "k".into(),
-        decision: Decision::Restart,
-    });
+    let judged = json!(Judged { key: "k".into() });
     for (kind, origin, body) in [
         (STOPPED_KIND, "h", json!(run("l", "k"))),
         (crate::verdicts::VERDICT_KIND, "l", judged),

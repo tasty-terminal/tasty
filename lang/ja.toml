@@ -5273,12 +5273,6 @@ about = "`tool network pending run-local` で始めて終了した実行の記�
 [cli.help._root.tool.network.record-add.arg.run]
 help = "このマシンで終了した workflow 実行の ID"
 
-[cli.help._root.tool.network.shutdown]
-about = "このマシンで実行中の Tasty を終了する。ネットワークに属していなくてもよい。`--resume` がなければ、このマシンが引き受けて実行中のネットワーク workflow を先に止め、マスターがそれを新しい実行として始め直す。応答を送ってから終了し、終了の記録を保存できなければ終了しない。応答を JSON で出力する"
-
-[cli.help._root.tool.network.shutdown.arg.resume]
-help = "ネットワーク workflow を止めず、次に起動した後に続ける。終了時に実行中だった `run` コマンドは動き続けるが、終了コードが分からないため、終わった後にもう一度実行されることがある"
-
 [cli.help._root.tool.network.exclude]
 about = "マスター専用: すべての構成から外すデバイス ID の一覧を表示する。`add` と `remove` で変更する"
 

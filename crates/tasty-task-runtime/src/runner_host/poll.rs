@@ -86,6 +86,11 @@ impl HostExecutor {
                             "{poll_method}: injector grace expired ({INJECTOR_GRACE_MS}ms)"
                         ));
                     }
+                    // 저장된 handle 이 남아 다시 켜면 조회를 잇는다. 기한도 그때의 조회 뒤에 본다.
+                    Err(e) if self.ctx.host_going_off() => {
+                        tracing::info!("{poll_method}: {e}; asking again after the next start");
+                        return PollOutcome::Active;
+                    }
                     // 상태 조회는 다시 물어도 된다. 호스트가 늦어 한 번 답하지 못한 것으로 task 를
                     // 끝내지 않고, 기한(있으면) 안에서 다음 poll 에 다시 묻는다.
                     Err(e) if e.is_host_slow() => {

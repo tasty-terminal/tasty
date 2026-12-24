@@ -93,7 +93,7 @@ fn halted_requests_carry_the_halt_cause() {
 fn a_halted_journal_still_lets_the_shutdown_through() {
     let (journal, _) = halt_with_unowned(Work::ReadEngine("structure:slot-1".into()));
     let request: crate::ipc::protocol::JsonRpcRequest = serde_json::from_value(
-        serde_json::json!({"jsonrpc":"2.0","method":"network.shutdown","params":{},"id":1}),
+        serde_json::json!({"jsonrpc":"2.0","method":"system.shutdown","params":{},"id":1}),
     )
     .unwrap();
     assert!(journal.reject_halted_request(&request).is_none());

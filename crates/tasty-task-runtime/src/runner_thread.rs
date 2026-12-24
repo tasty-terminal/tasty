@@ -1912,5 +1912,9 @@ mod unanswered_completion_tests;
 mod stop_dispatch_tests;
 
 #[cfg(test)]
+#[path = "runner_thread/tests/stop_refusal_tests.rs"]
+mod stop_refusal_tests;
+
+#[cfg(test)]
 #[path = "runner_thread/tests/host_runner_tests.rs"]
 mod host_runner_tests;

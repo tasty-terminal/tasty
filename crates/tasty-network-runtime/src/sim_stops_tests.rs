@@ -8,7 +8,6 @@ use super::membership::membership;
 use super::placement::Programs;
 use super::results::{entrust, left, received};
 use super::*;
-use crate::RunSeen;
 
 /// 통지 기간([`fast`])보다 넉넉히 긴 시간.
 const PAST_THE_NOTICE: Duration = Duration::from_millis(2500);
@@ -148,7 +147,7 @@ fn a_node_that_was_off_while_it_left_finishes_the_stop_after_it_starts() {
     assert_eq!(stops(&leaf), ["k"]);
     the_master_sees(&master, &WAITING);
     let leaf = net.restart("l");
-    let stopping = leaf.judge_restart(&|_| Ok(RunSeen::Open)).expect("judged");
+    let stopping = leaf.resume_stops().expect("read");
     assert_eq!(stopping, ["k"]);
     leaf.start_polling();
     leaf.run_stopped("k").expect("told");

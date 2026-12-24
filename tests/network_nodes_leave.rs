@@ -6,7 +6,10 @@ mod attach_common;
 mod common;
 mod network_nodes_common;
 
+use std::time::Duration;
+
 use network_nodes_common::placed::*;
+use network_nodes_common::restartable::Restartable;
 use network_nodes_common::{Node as _, configure, device_id, register};
 use serde_json::{Value, json};
 
@@ -104,4 +107,57 @@ fn a_result_left_on_a_hub_that_leaves_is_not_run_again() {
     assert_eq!(unconfirmed(&net.master, &placed), Vec::<Value>::new());
     assert_eq!(work.runs(), 1);
     assert!(left(&net.hub) > 0, "the hub still holds the result");
+}
+
+/// leaf가 그 방법으로 네트워크에서 벗는다. 답을 받으면 바로 돌아온다.
+fn leave_by(net: &Net, way: &str) {
+    let params = match way {
+        "network.reject_add" => json!({"device_id": device_id(&net.master)}),
+        _ => json!({}),
+    };
+    net.leaf.call(way, params);
+}
+
+const WAYS_OUT: [&str; 2] = ["network.membership_leave", "network.reject_add"];
+
+/// 벗는 명령의 답을 받자마자 꺼도, 다시 켜지면 이어받지 않고 남은 명령을 끝낸 뒤 마스터에 알린다.
+#[test]
+fn a_leaf_that_goes_off_right_after_it_left_does_not_go_on_with_the_run() {
+    let ways_off: [fn(&mut Restartable); 2] = [Restartable::quit, Restartable::crash];
+    for way in WAYS_OUT {
+        for off in ways_off {
+            let mut net = Net::new();
+            let (work, own) = (Work::new(), Work::new());
+            let placed = place_watched(&net, &work);
+            submit_local(&net.leaf, &own);
+            master_can_take_it(&net);
+            leave_by(&net, way);
+            off(&mut net.leaf);
+            net.boot_leaf();
+            runs_again_on_the_master(&net, &work, &placed);
+            own.stays_running();
+            assert_eq!(own.runs(), 1, "{way}");
+        }
+    }
+}
+
+/// 마스터가 듣기 전에 꺼진 노드는 갑자기 꺼진 것과 같게 보인다. 마스터는 새 회차를 열지 않고 기다리다가, 그 노드가
+/// 다시 켜져 멈춘 것을 알리면 새 회차를 맡긴다.
+#[test]
+fn a_master_that_did_not_hear_of_the_leave_waits_until_the_leaf_is_back() {
+    for way in WAYS_OUT {
+        let mut net = Net::new();
+        let work = Work::new();
+        let placed = place_watched(&net, &work);
+        master_can_take_it(&net);
+        net.hub.crash();
+        leave_by(&net, way);
+        net.leaf.quit();
+        net.boot_hub();
+        tasty_utils::time::sleep(Duration::from_secs(8));
+        assert_eq!(work.runs(), 1, "{way}");
+        assert_eq!(unconfirmed(&net.master, &placed), Vec::<Value>::new());
+        net.boot_leaf();
+        runs_again_on_the_master(&net, &work, &placed);
+    }
 }

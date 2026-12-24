@@ -353,6 +353,8 @@ impl HostExecutor {
         let pending = self.late.spawns.remove(task_id)?;
         let surface = match got {
             Ok(surface) => surface,
+            // 저장된 응답 대기가 남아 다시 켜면 결과 불명으로 끝난다.
+            Err(_) if self.ctx.host_going_off() => return Some(PollOutcome::Active),
             Err(e) => {
                 return Some(PollOutcome::Failed(unavailable(format!(
                     "{}: {e}",

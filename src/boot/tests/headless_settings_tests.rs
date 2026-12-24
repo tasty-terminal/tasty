@@ -69,3 +69,20 @@ fn invalid_file_boot_uses_and_persists_one_normalized_snapshot() {
     assert_eq!(session.runtime.settings.general.language, "ko");
     finish_headless_shutdown(&mut app, &mut session);
 }
+
+#[test]
+fn a_headless_shutdown_stops_the_runners_before_it_refuses_requests() {
+    let _home = crate::test_support::TastyHomeGuard::new();
+    let (tx, _events) = mpsc::channel();
+    let waker = crate::adapters::production::headless_waker::HeadlessWaker::new(tx);
+    let memory = Arc::new(Mutex::new(
+        tasty_memory::MemoryStore::open_in_memory().unwrap(),
+    ));
+    let mut app =
+        crate::app::App::new_headless(waker.journal_waker(), None, Some(memory), None).unwrap();
+    let settings = load_headless_settings();
+    let mut session = bootstrap_engine(&mut app, &settings, waker.waker_factory()).unwrap();
+    crate::app::shutdown::stop_order_tests::refuses_after_the_stop_request(&mut app, |app| {
+        finish_headless_shutdown(app, &mut session)
+    });
+}

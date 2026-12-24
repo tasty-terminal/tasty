@@ -22,7 +22,6 @@ pub(crate) mod impl_pty;
 pub(crate) mod impl_tab;
 pub(crate) mod ipc_facade;
 mod live_intent;
-pub(crate) mod planned_shutdown;
 pub(crate) mod session;
 mod shutdown_observation;
 pub(crate) mod workflows;
@@ -89,8 +88,6 @@ pub(crate) struct AppServices {
     pub(crate) tasks: tasty_task_runtime::TaskService,
     /// workflow 엔진과 그것이 쓰는 task 실행 요청 자리.
     pub(crate) workflows: workflows::Workflows,
-    /// 종료 명령으로 시작한 계획한 종료.
-    pub(crate) planned_shutdown: planned_shutdown::PlannedShutdown,
 
     /// GUI·헤드리스 큐와 핸들러가 같은 요청 압력 계측을 사용한다.
     pressure: tasty_telemetry::PressureStats,

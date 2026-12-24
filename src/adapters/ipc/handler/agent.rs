@@ -278,9 +278,9 @@ mod workflow_run_ipc_tests;
 #[cfg(test)]
 mod local_run_tests;
 
-#[path = "agent/tests/planned_shutdown_tests.rs"]
+#[path = "agent/tests/left_network_tests.rs"]
 #[cfg(test)]
-mod planned_shutdown_tests;
+mod left_network_tests;
 
 #[path = "agent/tests/host_scope_ipc_tests.rs"]
 #[cfg(test)]

@@ -13,7 +13,7 @@ use tasty_workflow::{Error, Prepared};
 use tasty_workflow_runtime::{Submission, WorkflowService};
 
 use super::host::{Host, WS};
-use super::planned_shutdown_tests::{Alone, At};
+use super::left_network_tests::{Alone, At};
 use crate::app::services::workflows::records::{LocalRuns, finished};
 use crate::app::services::workflows::submission::{Origin, Outcome, Submitter};
 use crate::app::services::workflows::wait_engine;

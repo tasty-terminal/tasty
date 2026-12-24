@@ -56,7 +56,7 @@ impl NetworkNodes {
 
     /// `master`의 네트워크에서 벗었다. 그 마스터가 맡긴 workflow를 멈춰야 하는 것으로 옮긴다. 적지 못하면 켜져
     /// 있는 동안 다시 하고([`NetworkNodes::mind_departure`]), 꺼졌으면 다시 켜질 때 옮긴다
-    /// ([`NetworkNodes::judge_restart`]).
+    /// ([`NetworkNodes::resume_stops`]).
     pub(crate) fn stop_runs_of(&self, master: &str) {
         lock_io(&self.inner.stops.unmoved).insert(master.to_string());
         if let Err(refusal) = self.move_left_runs() {
@@ -76,11 +76,10 @@ impl NetworkNodes {
         if unmoved.is_empty() {
             return Ok(());
         }
-        let me = self.device_id()?;
         self.with_outbox(|outbox| {
             let mut changed = false;
             for master in unmoved.iter() {
-                changed |= outbox.leave(&me, master);
+                changed |= outbox.leave(master);
             }
             ((), changed)
         })?;
@@ -316,7 +315,7 @@ impl NetworkNodes {
             return false;
         }
         match cause {
-            StopCause::Restarted | StopCause::StartUnknown | StopCause::ResultLost => true,
+            StopCause::StartUnknown | StopCause::ResultLost => true,
             StopCause::Left => {
                 let mut left_at = lock(&self.inner.stops.left_at);
                 // 다시 켜진 마스터는 그때부터 센다.

@@ -1,8 +1,8 @@
 //! 멈춰야 하는 회차. 소속을 벗은 노드는 그 네트워크에서 맡은 workflow를 멈추고, 마스터는 멈췄다는 확인을 받은
 //! 뒤에 새 회차를 맡긴다.
 //!
-//! - 벗은 노드: 맡은 키를 "새로 시작한다" 판정으로 옮긴다([`Outbox::leave`]). 멈추고 정리하는 일, 꺼졌다 켜진 뒤
-//!   마저 하는 일은 다시 켜진 노드의 판정([`crate::verdicts`])과 같다. 멈춤 확인은 옛 상위의 주기 통신에 대한
+//! - 벗은 노드: 맡은 키를 "새로 시작한다" 판정([`crate::verdicts`])으로 옮긴다([`Outbox::leave`]). 멈추고 정리하기
+//!   전에 꺼졌으면 다시 켜진 뒤 마저 한다. 멈춤 확인은 옛 상위의 주기 통신에 대한
 //!   답([`crate::upward::Status::stopped`])에 싣는다.
 //! - 소속이 남은 허브: 아래에서 받은 확인을 항목([`STOPPED_KIND`])으로 올린다.
 //! - 마스터: 멈춰야 하는 회차에 까닭을 적어 두고([`Inbox::must_stop`]) 확인을 기다린다. 확인을 받지 못한 채 더
@@ -12,7 +12,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::upward::{Inbox, Outbox, PushError};
-use crate::verdicts::Decision;
 
 /// 아래 노드의 멈춤 확인을 싣는 항목의 종류.
 pub const STOPPED_KIND: &str = "run_stopped";
@@ -32,8 +31,6 @@ pub struct StoppedRun {
 pub enum StopCause {
     /// 맡은 노드가 네트워크에서 벗었다.
     Left,
-    /// 마스터가 이어서 한다는 표지 없이 꺼졌다 켜졌다.
-    Restarted,
     /// 함께 맡긴 task 가운데 시작했는지 모르는 것이 있다. 나머지는 아직 돌 수 있다.
     StartUnknown,
     /// 함께 맡긴 task 가운데 결과를 잃은 것이 있다. 나머지는 아직 돌 수 있다.
@@ -41,24 +38,15 @@ pub enum StopCause {
 }
 
 impl Outbox {
-    /// `master`의 네트워크에서 벗었다. 그 마스터가 맡긴 workflow를 멈춰야 하는 것으로 옮긴다. 이어서 한다는
-    /// 판정은 지운다. 바뀐 것이 있으면 참이다.
-    pub fn leave(&mut self, me: &str, master: &str) -> bool {
+    /// `master`의 네트워크에서 벗었다. 그 마스터가 맡긴 workflow를 멈춰야 하는 것으로 옮긴다. 바뀐 것이 있으면
+    /// 참이다.
+    pub fn leave(&mut self, master: &str) -> bool {
         let of_it = |(key, own): (&String, &String)| (own == master).then(|| key.clone());
         let keys: Vec<String> = self.entrusted.iter().filter_map(of_it).collect();
         for key in &keys {
-            self.judge(me, key, Decision::Restart);
+            self.start_over(key);
         }
-        let resumed: Vec<String> = self
-            .verdicts
-            .iter()
-            .filter(|(_, one)| one.master == master && one.decision == Decision::Resume)
-            .map(|(key, _)| key.clone())
-            .collect();
-        for key in &resumed {
-            self.drop_verdict(key);
-        }
-        !keys.is_empty() || !resumed.is_empty()
+        !keys.is_empty()
     }
 
     /// `master`가 맡긴 workflow 가운데 멈춘 것을 아직 확인하지 않은 것이 있는가.
@@ -72,9 +60,7 @@ impl Outbox {
     pub fn stopped_runs(&self, me: &str, master: &str) -> Vec<StoppedRun> {
         self.verdicts
             .iter()
-            .filter(|(_, one)| {
-                one.master == master && one.decision == Decision::Restart && one.seq.is_some()
-            })
+            .filter(|(_, one)| one.master == master && one.seq.is_some())
             .map(|(key, _)| StoppedRun {
                 device_id: me.to_string(),
                 key: key.clone(),

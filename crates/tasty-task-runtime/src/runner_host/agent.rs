@@ -283,7 +283,7 @@ impl HostExecutor {
             }
         };
         // 종료 보고에는 표지가 없다. 대기를 선언한 턴의 종료를 본 뒤에만 다음 턴을 연다.
-        if !turn_ended || state != Some("idle") {
+        if !turn_ended || state != Some("idle") || self.ctx.host_going_off() {
             return PollOutcome::Active;
         }
         let marker = new_attempt_token();
@@ -339,6 +339,8 @@ impl HostExecutor {
                     "surface {surface_id} exited before the instruction was sent"
                 )));
             }
+            // 보내도 거절된다. 저장된 handle 에 지시가 남아 다시 켠 뒤 보낸다.
+            Some("idle") if self.ctx.host_going_off() => return PollOutcome::Active,
             Some("idle") => {}
             // 사용자의 턴이 진행 중이거나 입력을 기다린다. 끼어들지 않는다.
             _ => {
@@ -487,6 +489,8 @@ impl HostExecutor {
                  without an answer; check whether the session received the instruction before \
                  retrying"
             ))),
+            // 저장된 응답 대기가 남아 다시 켜면 결과 불명으로 끝난다.
+            Err(_) if self.ctx.host_going_off() => Some(PollOutcome::Active),
             Err(e) => {
                 self.ctx.agent_turns.release(task_id);
                 Some(PollOutcome::Failed(

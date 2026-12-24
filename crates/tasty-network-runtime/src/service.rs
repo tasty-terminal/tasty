@@ -1,7 +1,6 @@
 //! 역할과 라벨, 구성의 진행 상태를 든 서비스.
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use serde_json::Value;
@@ -59,16 +58,12 @@ pub(crate) struct Inner {
     pub(crate) departure: Mutex<Option<crate::leave::Departed>>,
     /// 멈춰야 하는 회차와 멈춤 확인.
     pub(crate) stops: crate::stops::Stops,
-    /// 앞 종료나 지금 하는 종료의 기록. 파일을 읽고 쓰는 동안 쥔다.
-    pub(crate) shutdown: Mutex<crate::shutdown::Kept>,
     /// 이 머신을 머신 목록에 한 번 올리는 동안 쥔다.
     pub(crate) seeding: Mutex<()>,
     /// 이 프로그램이 workflow를 맡지 않는 까닭. 맡으면 없다.
     takes_no_work: OnceLock<String>,
     /// 네트워크의 새 작업을 접수하는 문. 임시 거부가 닫는다.
     pub(crate) intake: Arc<Intake>,
-    /// 계획한 종료를 적기 시작했다. 적지 못했으면 다시 거짓이다.
-    pub(crate) shutting_down: AtomicBool,
 }
 
 /// 이 프로세스의 네트워크 노드 서비스. 복제본은 같은 상태를 본다.
@@ -105,11 +100,9 @@ impl NetworkNodes {
                 releases: crate::release::Releases::default(),
                 departure: Mutex::new(None),
                 stops: crate::stops::Stops::default(),
-                shutdown: Mutex::default(),
                 seeding: Mutex::new(()),
                 takes_no_work: OnceLock::new(),
                 intake: Arc::default(),
-                shutting_down: AtomicBool::default(),
             }),
         };
         let loader = service.clone();
@@ -148,9 +141,6 @@ impl NetworkNodes {
 
     /// 제출을 받는가. 받지 않으면 그 까닭이다.
     pub(crate) fn takes_work(&self) -> Result<(), Refusal> {
-        if self.inner.shutting_down.load(Ordering::SeqCst) {
-            return Err(Refusal::new("shutting_down", "this Tasty is shutting down"));
-        }
         match self.inner.takes_no_work.get() {
             None => Ok(()),
             Some(why) => Err(Refusal::new("store_not_durable", why)),
@@ -174,6 +164,12 @@ impl NetworkNodes {
         // 시작할 때의 파일 읽기가 설정보다 먼저 끝났으면 마스터가 내려보내다 만 구성 적용을 여기서 본다.
         self.resume_applies_later();
         self.list_this_machine_later();
+    }
+
+    /// 설정만 바꾼다. 설정이 바뀌어 하는 일은 시작하지 않는다.
+    #[cfg(test)]
+    pub(crate) fn set_settings_only(&self, settings: NetworkSettings) {
+        *lock(&self.inner.settings) = settings;
     }
 
     pub(crate) fn host(&self) -> &dyn Host {

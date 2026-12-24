@@ -114,6 +114,8 @@ impl HostExecutor {
                      channel closed without an answer; check whether it took effect before retrying"
                 ));
             }
+            // 저장된 응답 대기가 남아 다시 켜면 결과 불명으로 끝난다.
+            Err(_) if self.ctx.host_going_off() => return PollOutcome::Active,
             Err(e) => return PollOutcome::Failed(format!("Custom '{ipc_method}': {e}")),
         };
         tracing::info!("agent task {task_id}: Custom '{ipc_method}' answered late");

@@ -713,6 +713,22 @@ fn a_declared_wait_resumes_the_same_attempt_with_the_answer_in_a_new_turn() {
     assert_eq!(fake.sent(".tell").len(), 2);
 }
 
+/// 꺼지는 호스트의 러너는 답을 보내지 않고 다음 턴도 열지 않는다.
+#[test]
+fn a_host_going_off_does_not_send_the_answer() {
+    let (_td, ctx) = fresh_ctx();
+    let (fake, mut exec, task, h) = told(&ctx, untyped());
+    let wait_id = declare_wait(&ctx, &task, 7, "Which branch?");
+    answer_wait(&ctx, &task, &wait_id, json!("main"));
+    end(&ctx, 7, "I asked and will wait");
+    let token = ctx.agent_turns.get(7).expect("bound").token;
+    ctx.scope_stopping
+        .store(true, std::sync::atomic::Ordering::Release);
+    assert!(matches!(exec.poll(&h), PollOutcome::Active));
+    assert_eq!(fake.sent(".tell").len(), 1);
+    assert_eq!(ctx.agent_turns.get(7).expect("bound").token, token);
+}
+
 /// 다음 턴의 지시는 답을 싣고 새 영숫자 표지로 끝난다. 회차 토큰은 바뀌지 않는다.
 #[test]
 fn the_next_turn_instruction_carries_the_answer_and_a_fresh_alphanumeric_marker() {

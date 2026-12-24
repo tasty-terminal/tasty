@@ -10,7 +10,7 @@
 //! 끝난 실행의 결과가 올라오다 사라질 수 있다. 결과를 받아 둔 허브가 네트워크에서 벗은 경우다. 끝난 실행을 봤는데
 //! 올라오는 것도 온 것도 없으면 그 조회의 결과를 쓴다([`Pilot::read_there`]).
 //!
-//! 맡은 머신이 네트워크에서 벗었거나 이 마스터가 이어서 하지 않기로 했으면 앞 실행을 멈추고, 멈춘 것을 확인한 뒤에
+//! 맡은 머신이 네트워크에서 벗었으면 앞 실행을 멈추고, 멈춘 것을 확인한 뒤에
 //! 다음 회차를 연다([`Pilot::stop_first`]).
 //!
 //! 함께 맡긴 task 가운데 하나의 결과를 알 수 없으면 나머지는 아직 돌 수 있다. 이때도 앞 실행을 같은 길로 멈춘 뒤에
@@ -213,7 +213,7 @@ impl Pilot<'_> {
         let cause = match stopped_for {
             Some(StopCause::StartUnknown) => UnconfirmedCause::StartUnknown,
             Some(StopCause::ResultLost) => UnconfirmedCause::ResultLost,
-            Some(StopCause::Left | StopCause::Restarted) | None => cause,
+            Some(StopCause::Left) | None => cause,
         };
         tracing::warn!("machine {machine}: {why}; the task is placed again");
         Status::Unconfirmed(UnconfirmedRun {
