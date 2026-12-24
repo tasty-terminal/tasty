@@ -1,5 +1,5 @@
 use super::*;
-use common::TastyInstance;
+use common::{ISOLATED_SHELL, TastyInstance};
 use std::time::Instant;
 use tasty_utils::local_path::LocalPathExt as _;
 
@@ -18,7 +18,7 @@ fn competing_runs_cannot_both_take_the_last_cpu() {
             json!({"workflow":{"contract_version":2,"local":true,"jobs":[{"id":"execute","graph":{"tasks":[
               {"id":"hold","task":{
                 "metadata":{"workflow_admission":mode,"resources":{"cpu":"1"}},
-                "command":{"kind":"run","command":["sleep","10"]}}}
+                "command":{"kind":"run","command":[ISOLATED_SHELL,"-c","sleep 10"]}}}
             ]}}]}}),
         )
     };
@@ -100,7 +100,7 @@ fn a_task_gets_the_workflow_input_in_a_job_and_alone() {
     let check = json!({
         "local":true,
         "input_schema":{"type":"object","fields":{"sha":{"type":"string"}}},
-        "command":{"kind":"run","command":["sh","-c","grep -q -e abc123 -e def456"]},
+        "command":{"kind":"run","command":[ISOLATED_SHELL,"-c","grep -q -e abc123 -e def456"]},
         "input_mapping":{"stdin":true}});
     let definition = json!({
         "contract_version":2,"local":true,
@@ -151,9 +151,9 @@ fn a_preprocess_runs_before_the_command_and_stops_it_when_it_fails() {
         json!({
             "local":true,
             "input_schema":{"type":"object","fields":{"brief":{"type":"string"}}},
-            "preprocess":{"command":["sh","-c",pre,"pre",note.to_str().expect("path")],
+            "preprocess":{"command":[ISOLATED_SHELL,"-c",pre,"pre",note.to_str().expect("path")],
                 "timeout_ms":10000},
-            "command":{"kind":"run","command":["sh","-c",
+            "command":{"kind":"run","command":[ISOLATED_SHELL,"-c",
                 "touch \"$2\"; grep -q 'ship it' \"$1\"","main",
                 note.to_str().expect("path"),started.to_str().expect("path")]}})
     };
@@ -198,7 +198,7 @@ fn a_workflow_call_passes_a_directory_and_returns_the_child_job_document() {
     let child = json!({"contract_version":2,"inputs":{"dir":{"type":"string"}},"jobs":[
         {"id":"read","graph":{"tasks":[{"id":"check",
             "task":{
-                "command":{"kind":"run","command":["sh","-c","test -f marker"]},
+                "command":{"kind":"run","command":[ISOLATED_SHELL,"-c","test -f marker"]},
                 "input_schema":{"type":"object","fields":{"dir":{"type":"string"}}},
                 "input_mapping":{"cwd":"/dir"}},
             "bindings":{"dir":{"from_input":"dir"}}}]},
@@ -237,7 +237,7 @@ fn a_run_takes_a_pool_element_or_is_not_admitted() {
         json!({"contract_version":2,"local":true,
             "inputs":inputs,
             "jobs":[{"id":"work","graph":{"tasks":[{"id":"build","bindings":{"tree":from},
-                "task":{"command":{"kind":"run","command":["sleep","30"]},"metadata":metadata,
+                "task":{"command":{"kind":"run","command":[ISOLATED_SHELL,"-c","sleep 30"]},"metadata":metadata,
                     "input_schema":{"type":"object","fields":{"tree":{"type":"pool_element"}}}}}]}}]})
     };
     let taking = || {

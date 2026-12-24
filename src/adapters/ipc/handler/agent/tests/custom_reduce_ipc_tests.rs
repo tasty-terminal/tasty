@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use tasty_ipc::caller::CallerContext;
 use tasty_ipc::protocol::JsonRpcResponse;
+#[cfg(unix)]
 use tasty_utils::local_path::LocalPathExt as _;
 use tasty_utils::test_wait::holds_by_every;
 

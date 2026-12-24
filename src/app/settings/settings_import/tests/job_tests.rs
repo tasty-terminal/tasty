@@ -3,14 +3,14 @@
 use serde_json::{Value, json};
 use tasty_plugin_manifest::SettingsPageContribute;
 use tasty_settings::PluginSettingValue;
-use tasty_settings_share::doc::SectionKind;
+use tasty_settings_share::doc::{MAX_DOCUMENT_BYTES, SectionKind};
 use tasty_settings_share::{PluginRules, Policy};
 
 use super::*;
 use crate::app::plugins::plugin_file_lifecycle::Failure;
 use crate::app::settings::settings_export::ExportJob;
 use crate::app::settings::settings_import::job::{
-    ImportFailure, ImportJob, Installed, InstalledPlugin,
+    self, ImportFailure, ImportJob, Installed, InstalledPlugin,
 };
 use crate::app::settings::settings_import::{shortcut_changes, with_reason};
 
@@ -257,4 +257,25 @@ fn every_failure_gets_a_reason() {
     let mut known = Failure::before("known");
     known.details = json!({ "reason": "busy" });
     assert_eq!(reason(known), "busy");
+}
+
+struct Counted(usize);
+impl std::io::Read for Counted {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        buffer.fill(b'#');
+        self.0 += buffer.len();
+        Ok(buffer.len())
+    }
+}
+
+/// 끝나지 않는 입력도 상한을 넘는 만큼만 읽는다.
+#[test]
+fn a_document_over_the_limit_is_not_read_to_the_end() {
+    let mut source = Counted(0);
+    let error = job::read_limited(&mut source).expect_err("too large");
+    assert_eq!(error.reason, "too_large");
+    assert_eq!(source.0, MAX_DOCUMENT_BYTES + 1);
+    let folder = tempfile::tempdir().expect("tempdir");
+    let error = job::read_document(folder.path()).expect_err("a folder");
+    assert_eq!(error.reason, "file_unreadable");
 }

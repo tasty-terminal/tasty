@@ -1,7 +1,6 @@
 //! 복구 기록의 검증, 되돌리지 못한 동안의 저장 거절, 파일마다의 잠금과 게시.
 
-use std::sync::{Arc, Mutex, mpsc};
-use std::time::Duration;
+use std::sync::{Arc, Mutex};
 
 use tasty_host_plugin::PluginsConfig;
 use tasty_host_plugin::file_persistence::ConfigUpdate;
@@ -137,6 +136,9 @@ fn nothing_is_saved_between_a_failed_rollback_and_the_next_one() {
 #[cfg(unix)]
 #[test]
 fn files_that_share_a_lock_are_refused() {
+    use std::sync::mpsc;
+    use std::time::Duration;
+
     let home = TastyHomeGuard::new();
     Settings::load().save().expect("save");
     std::os::unix::fs::symlink("config.toml", Target::Plugins.path(home.path())).expect("link");

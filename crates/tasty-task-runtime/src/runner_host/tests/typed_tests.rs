@@ -6,7 +6,9 @@ use tasty_agent::task::TaskStore;
 
 use super::tests::fresh_ctx;
 use super::*;
-use crate::test_runs::{read_in, run_of, run_with, sh, stored_in};
+#[cfg(unix)]
+use crate::test_runs::sh;
+use crate::test_runs::{read_in, run_of, run_with, stored_in};
 
 #[cfg(unix)]
 fn wait_outcome(exec: &mut HostExecutor, handle: &DispatchHandle) -> PollOutcome {

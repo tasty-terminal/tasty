@@ -106,6 +106,7 @@ impl Host {
     }
 
     /// 저장된 실행. 없으면 없다.
+    #[cfg(unix)]
     pub(super) fn stored(&self, run_id: &str) -> Option<WorkflowRun> {
         let id = run_id.to_string();
         let memory = self.core.memory_access();

@@ -12,10 +12,11 @@ use tasty_settings::Settings;
 use tasty_settings_share::doc::{MAX_DOCUMENT_BYTES, SectionKind};
 use tasty_utils::local_path::LocalPathExt as _;
 
-use super::{ImportOptions, shortcuts};
+use super::shortcuts;
 use crate::app::App;
 use crate::app::plugins::plugin_file_lifecycle::{Failure, Reply};
 use crate::app::settings::settings_export::{ExportFailure, ExportJob, all_sections};
+use crate::app::settings::settings_import::ImportOptions;
 use crate::test_support::IsolatedHome;
 use tasty_settings::import_record::IMPORT_RECORD_FILE;
 
@@ -428,7 +429,7 @@ fn every_case(make: impl Fn() -> App) {
 #[cfg(not(feature = "gui"))]
 #[test]
 fn a_headless_app_applies_an_import() {
-    every_case(crate::app::preset_shutdown_tests::make_headless);
+    every_case(|| App::new_headless(Arc::new(|| {}), None, None, None).expect("app"));
 }
 
 /// winit `EventLoop`는 프로세스에 하나뿐이라 새 프로세스에서 혼자 돈다.
@@ -440,26 +441,4 @@ fn a_gui_app_applies_an_import() {
     }
     let event_loop = crate::x11_test_loop::x11_event_loop::<crate::AppEvent>();
     every_case(|| crate::app::preset_shutdown_tests::make_gui(event_loop.create_proxy()));
-}
-
-struct Counted(usize);
-impl std::io::Read for Counted {
-    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
-        buffer.fill(b'#');
-        self.0 += buffer.len();
-        Ok(buffer.len())
-    }
-}
-
-/// 끝나지 않는 입력도 상한을 넘는 만큼만 읽는다.
-#[test]
-fn a_document_over_the_limit_is_not_read_to_the_end() {
-    use crate::app::settings::settings_import::job;
-    let mut source = Counted(0);
-    let error = job::read_limited(&mut source).expect_err("too large");
-    assert_eq!(error.reason, "too_large");
-    assert_eq!(source.0, MAX_DOCUMENT_BYTES + 1);
-    let folder = tempfile::tempdir().expect("tempdir");
-    let error = job::read_document(folder.path()).expect_err("a folder");
-    assert_eq!(error.reason, "file_unreadable");
 }

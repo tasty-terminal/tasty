@@ -16,8 +16,7 @@ struct Host {
 
 fn settings(restore_layout: bool) -> crate::settings::Settings {
     let mut settings = crate::settings::Settings::default();
-    settings.general.shell = "/bin/sh".into();
-    settings.general.startup_command = "exec sleep 60".into();
+    crate::app::journal::test_shell::use_quiet_shell(&mut settings);
     settings.general.restore_layout = restore_layout;
     settings
 }

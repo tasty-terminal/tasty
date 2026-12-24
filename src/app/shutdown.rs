@@ -13,6 +13,7 @@ pub(super) mod shutdown_observers;
 pub(crate) mod shutdown_trace;
 pub(crate) mod writer_drain;
 
-#[cfg(test)]
+// GUI에서 이 도우미를 부르는 시험은 Linux에서만 컴파일한다.
+#[cfg(all(test, any(target_os = "linux", not(feature = "gui"))))]
 #[path = "shutdown/tests/stop_order_tests.rs"]
 pub(crate) mod stop_order_tests;

@@ -235,8 +235,12 @@ impl Rig {
     }
 }
 
+/// What was sent to the terminal. The Windows console host asks for the cursor position when it starts,
+/// and the terminal's answer goes through the same channel at any point, so it is left out.
 fn text(input: &Receiver<Vec<u8>>) -> String {
-    String::from_utf8(input.try_iter().flatten().collect()).expect("text input")
+    String::from_utf8(input.try_iter().flatten().collect::<Vec<u8>>())
+        .expect("text input")
+        .replace("\u{1b}[1;1R", "")
 }
 
 /// The second input arrives after the shell is registered and before the first one is written.

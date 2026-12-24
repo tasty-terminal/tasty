@@ -1132,8 +1132,7 @@ mod journal_event_tests {
         let mut app =
             crate::app::App::new_headless(waker.journal_waker(), None, Some(memory), None).unwrap();
         let mut settings = crate::settings::Settings::default();
-        settings.general.shell = "/bin/sh".into();
-        settings.general.startup_command = "exec sleep 60".into();
+        crate::app::journal::test_shell::use_quiet_shell(&mut settings);
         let mut session = crate::runtime::engine::engine_session::EngineSession::for_journal(
             crate::runtime::engine::engine_session::EngineSessionSpec {
                 cols: 80,

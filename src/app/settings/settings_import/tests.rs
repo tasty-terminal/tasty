@@ -1,3 +1,5 @@
+// GUI App은 X11 이벤트 루프로만 시험에서 만들 수 있어 Linux에서만 잰다. headless App은 모든 OS에서 잰다.
+#[cfg(any(target_os = "linux", not(feature = "gui")))]
 mod app_tests;
 mod job_tests;
 mod record_tests;
@@ -12,7 +14,6 @@ use tasty_settings::Settings;
 use tasty_settings_share::NewTheme;
 use tasty_utils::local_path::LocalPathExt as _;
 
-use super::ImportOptions;
 use super::commit::{Commit, CommitError, Committed, Step};
 use super::recovery::{self, Recovery, Target};
 use crate::test_support::TastyHomeGuard;

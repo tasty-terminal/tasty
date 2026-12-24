@@ -3503,10 +3503,12 @@ fn webview_lets_the_first_press_drag_the_pane_divider_below_it_at_scale_two() {
     );
 }
 
+#[cfg(unix)]
 const ROUNDTRIP_INTS: [i64; 3] = [i64::MIN, i64::MAX, 9_007_199_254_740_993];
 
 /// v2 int64 wire 값(10진 문자열)을 읽는다. 정수 토큰도 받아, 문자열화가 빠졌을 때
 /// 값이 바뀌어서 실패하도록 한다(형식만 달라서 실패하지 않게).
+#[cfg(unix)]
 fn wire_int64s(v: &serde_json::Value) -> Vec<Option<i64>> {
     v.as_array()
         .unwrap_or_else(|| panic!("not an array: {v}"))
@@ -3521,6 +3523,7 @@ fn wire_int64s(v: &serde_json::Value) -> Vec<Option<i64>> {
 
 /// JavaScript 소비자처럼 숫자를 f64 로 읽고 다시 쓴다. node 가 있으면 `JSON.parse` →
 /// `JSON.stringify` 를 그대로 거치고, 없으면 같은 IEEE double 변환을 Rust 로 흉내 낸다.
+#[cfg(unix)]
 fn through_javascript(v: &serde_json::Value) -> serde_json::Value {
     use std::io::Write;
     let text = serde_json::to_string(v).expect("serialize");
@@ -3699,6 +3702,7 @@ fn typed_workflow(
     ]}}]})
 }
 
+#[cfg(unix)]
 fn publish_cli_connection(
     tasty: &TastyInstance,
     home: &std::path::Path,

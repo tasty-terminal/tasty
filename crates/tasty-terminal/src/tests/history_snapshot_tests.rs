@@ -1,6 +1,8 @@
 use termwiz::cell::CellAttributes;
 
-use crate::disk_scrollback::{DiskScrollback, serialize_lines};
+#[cfg(unix)]
+use crate::disk_scrollback::DiskScrollback;
+use crate::disk_scrollback::serialize_lines;
 use crate::{HistorySnapshot, ScrollbackLine, Terminal};
 
 fn row(i: usize) -> ScrollbackLine {

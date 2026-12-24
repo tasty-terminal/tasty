@@ -1,22 +1,26 @@
 //! 바로 받을 수 있을 때만 받는 제출(`metadata.workflow_admission: "try"`)은 정해진 뒤에만 답한다.
 
 use std::path::Path;
-use std::sync::atomic::Ordering;
-use std::sync::mpsc;
-use std::thread::JoinHandle;
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use tasty_ipc::server::IpcCommand;
 use tasty_task_runtime::pool::Owner;
 use tasty_task_runtime::script_exec::ScriptStop;
-use tasty_utils::local_path::LocalPathExt as _;
-use tasty_workflow::Error;
 
-use super::host::{Host, WS, plain, two_jobs};
+use super::host::{Host, plain, two_jobs};
 use crate::adapters::ipc::handler::pipeline::deferred::CallerWatch;
 use crate::adapters::ipc::handler::pipeline::deferred::tests::make_request;
-use crate::app::services::workflows::submission::{Origin, Outcome, Submitter};
+#[cfg(unix)]
+use {
+    super::host::WS,
+    crate::app::services::workflows::submission::{Origin, Outcome, Submitter},
+    std::sync::atomic::Ordering,
+    std::sync::mpsc,
+    std::thread::JoinHandle,
+    tasty_ipc::server::IpcCommand,
+    tasty_utils::local_path::LocalPathExt as _,
+    tasty_workflow::Error,
+};
 
 pub(super) const KEY: &str = "asked-once";
 
@@ -37,6 +41,7 @@ fn with_tree() -> Value {
     trying(task)
 }
 
+#[cfg(unix)]
 pub(super) fn taking() -> Value {
     one(with_tree(), json!({"tree": {"take": "slots"}}), json!({}))
 }
@@ -109,6 +114,7 @@ fn nothing_after_a_task_that_was_not_admitted_runs() {
 }
 
 /// 별도 스레드에서 내는 제출.
+#[cfg(unix)]
 pub(super) fn submitting(
     host: &Host,
     workflow: Value,
@@ -126,6 +132,7 @@ pub(super) fn submitting(
     std::thread::spawn(move || submitter.submit(&workflow, &inputs, origin))
 }
 
+#[cfg(unix)]
 pub(super) fn busy(done: JoinHandle<Result<Outcome, Error>>) -> String {
     match done.join().expect("the submission") {
         Ok(Outcome::Busy(why)) => why,
@@ -140,6 +147,7 @@ pub(super) fn total(host: &mut Host) -> Value {
     host.ok("agent.workflow_list", json!({}))["total"].clone()
 }
 
+#[cfg(unix)]
 fn found(host: &mut Host) -> (Value, usize) {
     let listed = host.ok("agent.workflow_list", json!({ "request_key": KEY }));
     let unread = listed["unreadable"].as_array().expect("a list").len();
@@ -160,6 +168,7 @@ fn define_slow(host: &Host, dir: &Path) -> std::path::PathBuf {
     gate
 }
 
+#[cfg(unix)]
 pub(super) fn start_runner(host: &Host) {
     let tasks = &host.core.tasks;
     tasks.set_workflow_workspace(WS);

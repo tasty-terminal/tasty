@@ -47,7 +47,9 @@ fn a_submission_on_the_leaf_becomes_one_run_of_the_master() {
     // 그 실행은 마스터가 자기에게 맡긴 것이 아니다.
     assert_eq!(Submissions::entrusted(&master, "k"), Ok(false));
 
-    // 앞 항목이 이미 올라간 뒤 같은 키로 다시 내면 항목은 새로 생기지만 실행은 그대로다.
+    // 앞 항목이 이미 올라간 뒤 같은 키로 다시 내면 항목은 새로 생기지만 실행은 그대로다. 마스터가 처리한 뒤에도
+    // leaf는 허브의 다음 당기기에서 확인을 받을 때까지 앞 항목을 갖고 있고, 그동안은 새 항목이 생기지 않는다.
+    eventually("the first item left the leaf", || left(&leaf) == 0);
     leaf.hand_over(submission("k")).expect("handed over");
     eventually("the second item is handled", || {
         received(&master, "handled").len() == 2
@@ -199,6 +201,12 @@ fn a_submission_that_only_a_watching_hub_saw_goes_to_the_next_network() {
     let (_master, hub, leaf) = chain(&net);
     Programs::install(&net);
     net.swap("l", Peer::Down);
+    // 끊기 전에 시작한 당기기가 끝나야 한다. 남아 있으면 제출을 실어 간다.
+    eventually("the hub cannot reach the leaf", || {
+        hub.pending().expect("pending")["pulling"][0]["failures"]
+            .as_u64()
+            .is_some_and(|failures| failures > 0)
+    });
     leaf.hand_over(submission("k")).expect("handed over");
     hub.leave().expect("left");
     net.swap("l", Peer::Node(leaf.clone()));

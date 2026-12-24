@@ -41,6 +41,7 @@ fn call_as(instance: &TastyInstance, token: &str, method: &str, params: Value) -
 #[cfg(feature = "gui")]
 mod gui {
     use std::time::{Duration, Instant};
+    #[cfg(unix)]
     use tasty_utils::local_path::LocalPathExt as _;
 
     use super::*;
@@ -50,6 +51,9 @@ mod gui {
     /// 서버의 연결 레코드를 클라이언트 사용자의 알려진 데이터 루트(`~/.tasty-debug`)에 게시한다.
     /// loopback 직결은 같은 사용자의 다른 Tasty가 그 자리에 둔 레코드에서 토큰을 얻는데, 시험의 두
     /// 인스턴스는 홈이 따로라 서버의 레코드가 그 자리에 없다.
+    /// Windows는 사용자 홈을 환경 변수로 옮길 수 없어 실제 사용자의 폴더에 써야 하므로 이 도우미를 쓰는
+    /// 시험은 Unix에서만 돈다.
+    #[cfg(unix)]
     fn publish_for_the_client_user(
         server: &TastyInstance,
         client: &TastyInstance,
@@ -76,6 +80,7 @@ mod gui {
             .collect()
     }
 
+    #[cfg(unix)]
     fn wait_for_mirror(client: &TastyInstance, name: &str) {
         let appeared = tasty_utils::test_wait::holds_by_every(
             Instant::now() + CONNECT_WAIT,
@@ -102,6 +107,7 @@ mod gui {
     }
 
     /// 활성 workspace와 포커스 surface. 호출 전후가 같아야 한다.
+    #[cfg(unix)]
     fn user_position(client: &TastyInstance) -> Vec<Value> {
         let info = client.call("system.info", json!({}));
         let active = info["active_workspace_id"].clone();
@@ -119,6 +125,7 @@ mod gui {
 
     /// 대상이 다른 프로세스여야 하므로 서버만 전용 인스턴스로 띄운다. 격리 단위는 workspace라
     /// 기존 workspace와 새 workspace를 한 서버로 잰다.
+    #[cfg(unix)]
     #[test]
     fn a_token_without_permissions_makes_mirrors_and_leaves_focus_alone() {
         let server = TastyInstance::spawn();
@@ -202,6 +209,7 @@ mod gui {
 
     /// 자기 포트는 접수한 뒤 handshake가 거절한다. 레코드를 자기 홈에 게시해야 handshake까지 가므로, 같은
     /// 자리에 다른 서버의 레코드를 두는 시험과 겹치지 않게 전용 인스턴스를 쓴다.
+    #[cfg(unix)]
     #[test]
     fn the_own_port_is_refused_for_a_token_too() {
         let client = TastyInstance::spawn();

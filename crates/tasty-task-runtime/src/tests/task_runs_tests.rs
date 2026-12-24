@@ -209,8 +209,15 @@ fn success() -> tasty_agent::task::Completion {
     tasty_agent::task::Completion::succeeded(None, exited(0))
 }
 
+/// Windows 에는 PATH 에 `sh` 가 없어 Git Bash 를 경로로 부른다.
+const TEST_SHELL: &str = if cfg!(windows) {
+    "C:/Program Files/Git/bin/bash.exe"
+} else {
+    "sh"
+};
+
 fn sh(script: &str) -> Value {
-    json!({"command": {"kind": "run", "command": ["sh", "-c", script]}})
+    json!({"command": {"kind": "run", "command": [TEST_SHELL, "-c", script]}})
 }
 
 fn placed(script: &str) -> Value {
